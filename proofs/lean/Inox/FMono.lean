@@ -15,8 +15,12 @@ namespace Inox.FMono
 open Inox.Semantics
 open Inox.Bridge (Le Le.ok Le.stuck Le.refl)
 
+/-- A graph answers the calls of some functions: `G f = some g` gives the result `g vs` to the
+calls of `f` to the values `vs`. -/
+abbrev _root_.Inox.Semantics.Graph := Id → Option (List Value → Result Value)
+
 section
-variable {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program} {n m : Int}
+variable {G : Graph} {O : Oracle} {P : Program} {n m : Int}
 
 theorem le_bool {env : Env} {e : Expr} (h : Le (feval G O P n env e) (feval G O P m env e)) :
     Le (feval_bool G O P n env e) (feval_bool G O P m env e) := by
@@ -353,5 +357,202 @@ theorem fapply_ok_unique {f : Value} {vs : List Value} {v v' : Value}
   · have := (fapply_mono_all hnm f vs).ok h'; rw [h] at this; cases this; rfl
 
 end
+
+/-! ## Without a graph, `feval` is `eval`
+
+With `G = none` no call is answered by the graph, and a quantifier is evaluated as the sound
+oracle evaluates it, so `feval none` and `eval` have the same results (`feval_none`). -/
+
+/-- The graph of no function. -/
+abbrev _root_.Inox.Semantics.noGraph : Graph := fun _ => none
+
+macro "eq_step " h:term : tactic => `(tactic| (split <;> rename_i heq <;>
+  (rw [(Eq.symm $h).trans heq]; try dsimp only)))
+
+section
+variable {O : Oracle} {P : Program} {n : Int}
+
+local notation "F" => feval noGraph O P n
+
+theorem eq_bool {env : Env} {e : Expr} (h : F env e = eval O P n env e) :
+    feval_bool noGraph O P n env e = eval_bool O P n env e := by
+  rw [feval_bool, eval_bool, h]; rfl
+
+theorem eq_set {env : Env} {e : Expr} (h : F env e = eval O P n env e) :
+    feval_set noGraph O P n env e = eval_set O P n env e := by
+  rw [feval_set, eval_set, h]; rfl
+
+theorem eq_int {env : Env} {e : Expr} (h : F env e = eval O P n env e) :
+    feval_int noGraph O P n env e = eval_int O P n env e := by
+  rw [feval_int, eval_int, h]; rfl
+
+theorem eq_rm {env : Env} {e : Expr} (h : F env e = eval O P n env e) :
+    feval_rm noGraph O P n env e = eval_rm O P n env e := by
+  rw [feval_rm, eval_rm, h]; rfl
+
+theorem eq_string {env : Env} {e : Expr} (h : F env e = eval O P n env e) :
+    feval_string noGraph O P n env e = eval_string O P n env e := by
+  rw [feval_string, eval_string, h]; rfl
+
+theorem eq_bag {env : Env} {e : Expr} (h : F env e = eval O P n env e) :
+    feval_bag noGraph O P n env e = eval_bag O P n env e := by
+  rw [feval_bag, eval_bag, h]; rfl
+
+theorem eq_list {env : Env} {es : List Expr} (h : ∀ a ∈ es, F env a = eval O P n env a) :
+    feval_list noGraph O P n env es = eval_list O P n env es := by
+  induction es with
+  | nil => rw [feval_list, eval_list]
+  | cons e rest ih =>
+    rw [feval_list, eval_list, h e List.mem_cons_self,
+      ih fun a ha => h a (List.mem_cons_of_mem _ ha)]; rfl
+
+theorem eq_and {env : Env} {es : List Expr} (h : ∀ a ∈ es, F env a = eval O P n env a) :
+    feval_and noGraph O P n env es = eval_and O P n env es := by
+  induction es with
+  | nil => rw [feval_and, eval_and]
+  | cons e rest ih =>
+    rw [feval_and, eval_and, eq_bool (h e List.mem_cons_self),
+      ih fun a ha => h a (List.mem_cons_of_mem _ ha)]; rfl
+
+theorem eq_or {env : Env} {es : List Expr} (h : ∀ a ∈ es, F env a = eval O P n env a) :
+    feval_or noGraph O P n env es = eval_or O P n env es := by
+  induction es with
+  | nil => rw [feval_or, eval_or]
+  | cons e rest ih =>
+    rw [feval_or, eval_or, eq_bool (h e List.mem_cons_self),
+      ih fun a ha => h a (List.mem_cons_of_mem _ ha)]; rfl
+
+theorem eq_bag_entries {env : Env} :
+    ∀ {es : List ExprPair} (acc : List BagEntry),
+      (∀ k c, ExprPair.ExprPair k c ∈ es →
+        F env k = eval O P n env k ∧ F env c = eval O P n env c) →
+      feval_bag_entries noGraph O P n env acc es = eval_bag_entries O P n env acc es
+  | [], acc, _ => by rw [feval_bag_entries, eval_bag_entries]
+  | .ExprPair k c :: rest, acc, h => by
+    rw [feval_bag_entries, eval_bag_entries]
+    have h1 := h k c List.mem_cons_self
+    rw [h1.1, eq_int h1.2]
+    have ih := fun acc => eq_bag_entries (es := rest) acc
+      fun k c hm => h k c (List.mem_cons_of_mem _ hm)
+    simp only [ih]; rfl
+
+theorem eq_map_entries {env : Env} :
+    ∀ {es : List ExprPair} (acc : List MapEntry),
+      (∀ k c, ExprPair.ExprPair k c ∈ es →
+        F env k = eval O P n env k ∧ F env c = eval O P n env c) →
+      feval_map_entries noGraph O P n env acc es = eval_map_entries O P n env acc es
+  | [], acc, _ => by rw [feval_map_entries, eval_map_entries]
+  | .ExprPair k c :: rest, acc, h => by
+    rw [feval_map_entries, eval_map_entries]
+    have h1 := h k c List.mem_cons_self
+    rw [h1.1, h1.2]
+    have ih := fun acc => eq_map_entries (es := rest) acc
+      fun k c hm => h k c (List.mem_cons_of_mem _ hm)
+    simp only [ih]; rfl
+
+theorem eq_instance {env : Env} {ps : List Param} {body : Expr}
+    (h : ∀ env', F env' body = eval O P n env' body) (vs : List Value) :
+    finstance noGraph O P n env ps vs body = instance_ O P n env ps vs body := by
+  cases env
+  rw [finstance]; simp only [instance_, h]; rfl
+
+theorem eq_forall (hO : O.Sound) {env : Env} {ps : List Param} {body : Expr}
+    (h : ∀ vs, finstance noGraph O P n env ps vs body = instance_ O P n env ps vs body) :
+    forallOf (fun vs => O.params_have_types P env vs ps)
+      (fun vs => finstance noGraph O P n env ps vs body) = O.forall_result P n env ps body := by
+  rw [show (fun vs => finstance noGraph O P n env ps vs body) =
+      (fun vs => instance_ O P n env ps vs body) from funext h, hO.forall_result]
+  rfl
+
+theorem eq_call_of (hpred : 0 < n → ∀ e env,
+      feval noGraph O P (n - 1) env e = eval O P (n - 1) env e)
+    (f tps tenv vs) : fcall noGraph O P n f tps tenv vs = call O P n f tps tenv vs := by
+  by_cases h0 : n ≤ 0
+  · rw [fcall, call, dite_eq_left_of_eq_true (eq_true h0), dite_eq_left_of_eq_true (eq_true h0)]
+  cases P with
+  | Program fs cs ss is eq =>
+    rw [fcall, call, dite_eq_right_of_eq_false (eq_false h0),
+      dite_eq_right_of_eq_false (eq_false h0)]
+    simp only [hpred (by omega)]
+    rfl
+
+theorem eq_apply_of (hpred : 0 < n → ∀ e env,
+      feval noGraph O P (n - 1) env e = eval O P (n - 1) env e)
+    (f : Value) (vs : List Value) : fapply noGraph O P n f vs = apply O P n f vs := by
+  unfold fapply apply
+  cases f <;> try rfl
+  rename_i ps body cenv
+  cases cenv
+  dsimp only
+  split
+  · rfl
+  · simp only [hpred (by omega)]; rfl
+
+set_option hygiene false in
+/-- One step of the proof of `feval_none`: the subexpressions are smaller than `s`. -/
+macro "eq_auto" : tactic => `(tactic| repeat' (first
+  | rfl
+  | eq_step (ih _ (by omega) _)
+  | eq_step (eq_bool (ih _ (by omega) _))
+  | eq_step (eq_int (ih _ (by omega) _))
+  | eq_step (eq_set (ih _ (by omega) _))
+  | eq_step (eq_bag (ih _ (by omega) _))
+  | eq_step (eq_rm (ih _ (by omega) _))
+  | eq_step (eq_string (ih _ (by omega) _))
+  | eq_step (eq_list fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _)
+  | eq_step (eq_bag_entries _ fun k c hm => by
+      have h1 := List.sizeOf_lt_of_mem hm; rw [ExprPair.ExprPair.sizeOf_spec] at h1
+      exact ⟨ih k (by omega) _, ih c (by omega) _⟩)
+  | eq_step (eq_map_entries _ fun k c hm => by
+      have h1 := List.sizeOf_lt_of_mem hm; rw [ExprPair.ExprPair.sizeOf_spec] at h1
+      exact ⟨ih k (by omega) _, ih c (by omega) _⟩)
+  | eq_step (hpred (by omega) _ _)
+  | eq_step (hcall _ _ _ _)
+  | eq_step (happ _ _)
+  | exact ih _ (by omega) _
+  | exact hpred (by omega) _ _
+  | exact hcall _ _ _ _
+  | exact happ _ _
+  | exact eq_and fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
+  | exact eq_or fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
+  | exact eq_forall hO (eq_instance fun env' => ih _ (by omega) env')
+  | rw [fconstruct, construct]
+  | (split <;> rename_i heq <;> (try rw [heq]) <;> try dsimp only)
+  | (exfalso; omega)))
+
+theorem feval_none_step (hO : O.Sound)
+    (hpred : 0 < n → ∀ e env, feval noGraph O P (n - 1) env e = eval O P (n - 1) env e) :
+    ∀ e env, F env e = eval O P n env e := by
+  have hcall := eq_call_of hpred
+  have happ := eq_apply_of hpred
+  suffices h : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, F env e = eval O P n env e from
+    fun e => h _ e (Nat.lt_succ_self _)
+  intro s
+  induction s with
+  | zero => intro e hs; omega
+  | succ s ih =>
+    intro e hs env
+    cases e <;> (try simp at hs) <;> rw [feval, eval] <;> eq_auto
+
+end
+
+theorem feval_none_k {O : Oracle} {P : Program} (hO : O.Sound) :
+    ∀ k : Nat, ∀ n : Int, n.toNat ≤ k → ∀ e env,
+      feval noGraph O P n env e = eval O P n env e
+  | 0 => fun _ hn => feval_none_step hO fun h => absurd h (by omega)
+  | k + 1 => fun _ hn => feval_none_step hO fun _ => feval_none_k hO k _ (by omega)
+
+/-- Without a graph, `feval` is the evaluator of the semantics. -/
+theorem feval_none {O : Oracle} {P : Program} (hO : O.Sound) (n : Int) (env : Env) (e : Expr) :
+    feval noGraph O P n env e = eval O P n env e :=
+  feval_none_k hO _ n (Nat.le_refl _) e env
+
+theorem fcall_none {O : Oracle} {P : Program} (hO : O.Sound) (n : Int) (f tps tenv vs) :
+    fcall noGraph O P n f tps tenv vs = call O P n f tps tenv vs :=
+  eq_call_of (fun _ e env => feval_none hO _ env e) f tps tenv vs
+
+theorem fapply_none {O : Oracle} {P : Program} (hO : O.Sound) (n : Int) (f : Value)
+    (vs : List Value) : fapply noGraph O P n f vs = apply O P n f vs :=
+  eq_apply_of (fun _ e env => feval_none hO _ env e) f vs
 
 end Inox.FMono

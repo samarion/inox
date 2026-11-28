@@ -170,10 +170,10 @@ theorem simpleTy_field {D : List Data} (h : simpleData D = true) {d : Data} (hd 
   exact h d hd c hc f hf
 
 section Agree
-variable {O : Oracle} {P : Program} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {S : List Sig}
 
-theorem callsOk_push {n : Int} {M : SmtModel} (hc : CallsOk O P D S n M) (s : native_String)
-    (T : SmtType) (w : SmtValue) : CallsOk O P D S n (native_model_push M s T w) := by
+theorem callsOk_push {n : Int} {M : SmtModel} (hc : CallsOk G O P D S n M) (s : native_String)
+    (T : SmtType) (w : SmtValue) : CallsOk G O P D S n (native_model_push M s T w) := by
   intro s' hs' tenv vs v hvs hcall
   have := hc s' hs' tenv vs v hvs hcall
   simp only [__smtx_model_eval] at this ⊢
@@ -241,8 +241,8 @@ theorem lookup_bound_self (M : SmtModel) (x : Id) (T : Ty) (w : SmtValue) :
   simp [bindingOf]
 
 theorem callsOk_bound {S : List Sig} {x : Id} {T : Ty} (hB : QBinder D S x T) {n : Int}
-    {M : SmtModel} (hc : CallsOk O P D S n M) (w : SmtValue) :
-    CallsOk O P D S n (boundModel D M x T w) := by
+    {M : SmtModel} (hc : CallsOk G O P D S n M) (w : SmtValue) :
+    CallsOk G O P D S n (boundModel D M x T w) := by
   intro s' hs' tenv vs v hvs hcall
   have := hc s' hs' tenv vs v hvs hcall
   simp only [__smtx_model_eval] at this ⊢
@@ -656,7 +656,7 @@ theorem has_type_iff_k {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk 
 /-! ## The agreement -/
 
 section Agree
-variable {O : Oracle} {P : Program} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {S : List Sig}
 
 theorem pht_one (hO : O.Sound) (P : Program) (env : Env) (x : Id) (T : Ty) (vs : List Value) :
     O.params_have_types P env vs [.Param x T] = true ↔
@@ -693,10 +693,10 @@ theorem value_of_typeof (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : Prog
       (has_type_iff_k hO hD hsd hPD _ u T env (Nat.lt_succ_self _) hB.ty.1 hB.ty.2).mpr hv⟩
 
 theorem instance_one (env : Env) (x : Id) (T : Ty) (u : Value) (b : Expr) (n : Int) :
-    instance_ O P n env [.Param x T] [u] b =
-      eval O P n (.Env (env_types env) (.Binding x u :: env_vars env)) b := by
+    finstance G O P n env [.Param x T] [u] b =
+      feval G O P n (.Env (env_types env) (.Binding x u :: env_vars env)) b := by
   cases env
-  simp [instance_, param_ids, bind_all, append_env, env_types, env_vars]
+  simp [finstance, param_ids, bind_all, append_env, env_types, env_vars]
 
 theorem tr_forall (Γ : List (Id × Ty)) (x : Id) (T : Ty) (b : Expr) :
     tr D S Γ (.Forall [.Param x T] b) =
@@ -735,12 +735,12 @@ theorem eval_exists_false {M : SmtModel} {s : native_String} {T : SmtType} {body
 theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
     {Γ : List (Id × Ty)} {x : Id}
     {T : Ty} {b : Expr} (hB : QBinder D S x T) (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
-    (ih : Ev O P D S n ((x, T) :: Γ) b .BooleanType) :
-    Ev O P D S n Γ (.Forall [.Param x T] b) .BooleanType := by
+    (ih : Ev G O P D S n ((x, T) :: Γ) b .BooleanType) :
+    Ev G O P D S n Γ (.Forall [.Param x T] b) .BooleanType := by
   intro env v hE he
   cases env with
   | Env tys vars =>
-  rw [eval, hO.forall_result] at he
+  rw [feval] at he
   split at he
   · next h1 =>
     simp only [decide_eq_true_eq] at h1
@@ -863,22 +863,22 @@ theorem tr_of_q {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e') :
   | not _ ih => simp only [tr, ih]
 
 section Eval
-variable {O : Oracle} {P : Program} {n : Int}
+variable {G : Graph} {O : Oracle} {P : Program} {n : Int}
 
 theorem eval_bool_of {env : Env} {e e' : Expr}
-    (h : ∀ v, eval O P n env e = .Ok v → eval O P n env e' = .Ok v) {b : Bool}
-    (hb : eval_bool O P n env e = .Ok b) : eval_bool O P n env e' = .Ok b := by
-  rw [Semantics.eval_bool, h _ (eval_bool_ok hb)]
+    (h : ∀ v, feval G O P n env e = .Ok v → feval G O P n env e' = .Ok v) {b : Bool}
+    (hb : feval_bool G O P n env e = .Ok b) : feval_bool G O P n env e' = .Ok b := by
+  rw [Semantics.feval_bool, h _ (eval_bool_ok hb)]
 
 theorem eval_and_of {env : Env} :
     ∀ {es es' : List Expr}, es.length = es'.length →
-      (∀ q ∈ es.zip es', ∀ v, eval O P n env q.1 = .Ok v → eval O P n env q.2 = .Ok v) →
-      ∀ {v}, eval_and O P n env es = .Ok v → eval_and O P n env es' = .Ok v
+      (∀ q ∈ es.zip es', ∀ v, feval G O P n env q.1 = .Ok v → feval G O P n env q.2 = .Ok v) →
+      ∀ {v}, feval_and G O P n env es = .Ok v → feval_and G O P n env es' = .Ok v
   | [], [], _, _, _, h => h
   | [], _ :: _, hl, _, _, _ => by simp at hl
   | _ :: _, [], hl, _, _, _ => by simp at hl
   | e :: es, e' :: es', hl, hq, v, h => by
-    rw [eval_and] at h ⊢
+    rw [feval_and] at h ⊢
     ok_split h
     rename_i b hb
     rw [eval_bool_of (hq (e, e') (by simp)) hb]
@@ -891,13 +891,13 @@ theorem eval_and_of {env : Env} :
 
 theorem eval_or_of {env : Env} :
     ∀ {es es' : List Expr}, es.length = es'.length →
-      (∀ q ∈ es.zip es', ∀ v, eval O P n env q.1 = .Ok v → eval O P n env q.2 = .Ok v) →
-      ∀ {v}, eval_or O P n env es = .Ok v → eval_or O P n env es' = .Ok v
+      (∀ q ∈ es.zip es', ∀ v, feval G O P n env q.1 = .Ok v → feval G O P n env q.2 = .Ok v) →
+      ∀ {v}, feval_or G O P n env es = .Ok v → feval_or G O P n env es' = .Ok v
   | [], [], _, _, _, h => h
   | [], _ :: _, hl, _, _, _ => by simp at hl
   | _ :: _, [], hl, _, _, _ => by simp at hl
   | e :: es, e' :: es', hl, hq, v, h => by
-    rw [eval_or] at h ⊢
+    rw [feval_or] at h ⊢
     ok_split h
     rename_i b hb
     rw [eval_bool_of (hq (e, e') (by simp)) hb]
@@ -910,12 +910,12 @@ theorem eval_or_of {env : Env} :
 
 /-- An expression of the query has the value of its expression of the fragment. -/
 theorem eval_of_q {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e') :
-    ∀ env v, eval O P n env e = .Ok v → eval O P n env e' = .Ok v := by
+    ∀ env v, feval G O P n env e = .Ok v → feval G O P n env e' = .Ok v := by
   induction h with
   | leaf => exact fun _ _ h => h
   | assume _ _ ih =>
     intro env v he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i b hb
     cases b
@@ -925,7 +925,7 @@ theorem eval_of_q {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e') :
       exact ih env v he
   | ite _ _ _ iha ihb =>
     intro env v he
-    rw [eval] at he ⊢
+    rw [feval] at he ⊢
     ok_split he
     rename_i b hb
     cases b
@@ -935,15 +935,15 @@ theorem eval_of_q {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e') :
       exact iha env v he
   | and hl _ ih =>
     intro env v he
-    rw [eval] at he ⊢
+    rw [feval] at he ⊢
     exact eval_and_of hl (fun q hq => ih q hq env) he
   | or hl _ ih =>
     intro env v he
-    rw [eval] at he ⊢
+    rw [feval] at he ⊢
     exact eval_or_of hl (fun q hq => ih q hq env) he
   | not _ ih =>
     intro env v he
-    rw [eval] at he ⊢
+    rw [feval] at he ⊢
     ok_split he
     rename_i b hb
     rw [eval_bool_of (ih env) hb]
@@ -952,33 +952,34 @@ theorem eval_of_q {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e') :
 end Eval
 
 section Assumed
-variable {O : Oracle} {P : Program} {n : Int}
+variable {G : Graph} {O : Oracle} {P : Program} {n : Int}
 
 /-- The agreement of an assumption of the query. -/
 theorem ev_formula (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
-    (hct : CallTy O P D S n) {Γ : List (Id × Ty)} {p : Expr} (h : Formula D S Γ p) :
-    Ev O P D S n Γ p .BooleanType := by
+    (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {p : Expr} (h : Formula D S Γ p) :
+    Ev G O P D S n Γ p .BooleanType := by
   cases h with
   | leaf h => exact ev hO hty hS hPD hct h
   | forall_ hB hb => exact ev_forall hO hS hPD hB hb (ev hO hty hS hPD hct hb)
 
 /-- What `q_holds_of_assumes` says of `e`: `Assumed` with the terms as they are. -/
-def QAssumed (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (n : Int)
+def QAssumed (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (n : Int)
     (Γ : List (Id × Ty)) (e : Expr) : Prop :=
-  ∀ env v, EnvTy D Γ env → eval O P n env e = .Ok v →
-    ∀ M, model_wf M → CallsOk O P D S n M → VarsOk D Γ env M → ∀ K, KSound M K →
+  ∀ env v, EnvTy D Γ env → feval G O P n env e = .Ok v →
+    ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M → ∀ K, KSound M K →
       ∀ φ, assumesW D S Γ (fun t => t) K φ e = true → __smtx_model_eval M φ = SmtValue.Boolean true
 
-theorem qAssumed_of (h : Assumed O P D S n Γ e) : QAssumed O P D S n Γ e :=
+theorem qAssumed_of (h : Assumed G O P D S n Γ e) : QAssumed G O P D S n Γ e :=
   fun env v hE he M hw hc hV K hK φ hr =>
     h env v hE he M hw hc hV M (fun t => t) hw (fun _ _ _ => rfl) K hK φ hr
 
 /-- The term of an expression of the query is that of a value of its expression of the fragment,
 where it has one. -/
 theorem q_agrees (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
-    (hct : CallTy O P D S n) {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e')
-    {env : Env} (hE : EnvTy D Γ env) {b : Bool} (hb : eval_bool O P n env e = .Ok b) {M : SmtModel}
-    (hw : model_wf M) (hc : CallsOk O P D S n M) (hV : VarsOk D Γ env M) :
+    (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e')
+    {env : Env} (hE : EnvTy D Γ env) {b : Bool} (hb : feval_bool G O P n env e = .Ok b)
+    {M : SmtModel}
+    (hw : model_wf M) (hc : CallsOk G O P D S n M) (hV : VarsOk D Γ env M) :
     __smtx_model_eval M (tr D S Γ e) = trV D (.BoolV b) := by
   rw [tr_of_q h]
   exact (ev hO hty hS hPD hct (hasTy_of_q h) env _ hE
@@ -986,20 +987,20 @@ theorem q_agrees (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : Prog
 
 section Lists
 variable {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {M : SmtModel}
-  (hw : model_wf M) (hc : CallsOk O P D S n M) (hV : VarsOk D Γ env M)
+  (hw : model_wf M) (hc : CallsOk G O P D S n M) (hV : VarsOk D Γ env M)
   {K : List (SmtTerm × Bool)} (hK : KSound M K) {φ : SmtTerm}
 include hE hw hc hV hK
 
 theorem q_assumed_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
-    (hct : CallTy O P D S n) :
+    (hct : CallTy G O P D S n) :
     ∀ (es es' : List Expr) (v : Value), es.length = es'.length →
-      (∀ q ∈ es.zip es', QTy D S Γ q.1 q.2) → (∀ q ∈ es.zip es', QAssumed O P D S n Γ q.1) →
-      eval_and O P n env es = .Ok v →
+      (∀ q ∈ es.zip es', QTy D S Γ q.1 q.2) → (∀ q ∈ es.zip es', QAssumed G O P D S n Γ q.1) →
+      feval_and G O P n env es = .Ok v →
       assumesAnd D S Γ (fun t => t) K φ es = true → __smtx_model_eval M φ = SmtValue.Boolean true
   | [], _, _, _, _, _, _, hr => by simp [assumesAnd] at hr
   | _ :: _, [], _, hl, _, _, _, _ => by simp at hl
   | e :: es, e' :: es', v, hl, hq, ih, h, hr => by
-    rw [eval_and] at h
+    rw [feval_and] at h
     ok_split h
     rename_i b hb
     simp only [assumesAnd, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
@@ -1013,15 +1014,15 @@ theorem q_assumed_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD :
         (fun q hq' => hq q (by simp [hq'])) (fun q hq' => ih q (by simp [hq'])) h hr
 
 theorem q_assumed_or (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
-    (hct : CallTy O P D S n) :
+    (hct : CallTy G O P D S n) :
     ∀ (es es' : List Expr) (v : Value), es.length = es'.length →
-      (∀ q ∈ es.zip es', QTy D S Γ q.1 q.2) → (∀ q ∈ es.zip es', QAssumed O P D S n Γ q.1) →
-      eval_or O P n env es = .Ok v →
+      (∀ q ∈ es.zip es', QTy D S Γ q.1 q.2) → (∀ q ∈ es.zip es', QAssumed G O P D S n Γ q.1) →
+      feval_or G O P n env es = .Ok v →
       assumesOr D S Γ (fun t => t) K φ es = true → __smtx_model_eval M φ = SmtValue.Boolean true
   | [], _, _, _, _, _, _, hr => by simp [assumesOr] at hr
   | _ :: _, [], _, hl, _, _, _, _ => by simp at hl
   | e :: es, e' :: es', v, hl, hq, ih, h, hr => by
-    rw [eval_or] at h
+    rw [feval_or] at h
     ok_split h
     rename_i b hb
     simp only [assumesOr, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
@@ -1041,13 +1042,13 @@ has a value, in the models where the calls and the variables agree: those of its
 the fragment (`holds_of_assumesW`), and its assumptions, which are true there, by the agreement of
 their quantifiers. -/
 theorem q_holds_of_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hPD : ProgData D P) (hct : CallTy O P D S n) {Γ : List (Id × Ty)} {e e' : Expr}
-    (h : QTy D S Γ e e') : QAssumed O P D S n Γ e := by
+    (hPD : ProgData D P) (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {e e' : Expr}
+    (h : QTy D S Γ e e') : QAssumed G O P D S n Γ e := by
   induction h with
   | leaf h => exact qAssumed_of (holds_of_assumesW hO hty hS hPD hct h)
   | @assume p b b' hp _ ih =>
     intro env v hE he M hw hc hV K hK φ hr
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i x hx
     cases x
@@ -1066,7 +1067,7 @@ theorem q_holds_of_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     · exact ih env v hE he M hw hc hV K hK φ hr
   | ite htc _ _ iha ihb =>
     intro env v hE he M hw hc hV K hK φ hr
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i b hb
     have hcM := (ev hO hty hS hPD hct htc env _ hE (eval_bool_ok hb)).2 M hw hc hV
@@ -1089,17 +1090,17 @@ theorem q_holds_of_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         exact iha env v hE he M hw hc hV K hK φ hra
   | @and es es' hl hq ih =>
     intro env v hE he M hw hc hV K hK φ hr
-    rw [eval] at he
+    rw [feval] at he
     simp only [assumesW] at hr
     exact q_assumed_and hE hw hc hV hK hO hty hS hPD hct es es' v hl hq ih he hr
   | @or es es' hl hq ih =>
     intro env v hE he M hw hc hV K hK φ hr
-    rw [eval] at he
+    rw [feval] at he
     simp only [assumesW] at hr
     exact q_assumed_or hE hw hc hV hK hO hty hS hPD hct es es' v hl hq ih he hr
   | not _ ih =>
     intro env v hE he M hw hc hV K hK φ hr
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i b hb
     simp only [assumesW] at hr

@@ -1170,11 +1170,15 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp h.1
     rw [kind_spec hk]
     exact infer_sound hD _ _ _ k (h.2.trans hk)
-  have hns : ∀ vs, ¬ Solution O (linkProgram R r) (dataOf r) (varsOf (sigsR r) r.query)
-      (queryOf r.query) vs :=
-    no_solution_of_reached sound hO hty hAccept hr hcheck hsrc hreached hbodies
-  refine hns _
-    ⟨hvs', bs', hbs', fun q' hq' => ?_⟩
+  have hns : ∀ vs, ¬ Solution noGraph O (linkProgram R r) (dataOf r) (varsOf (sigsR r) r.query)
+      (queryOf r.query) vs := by
+    have hsrc' := hsrc
+    simp only [sourceCheck, Bool.and_eq_true] at hsrc'
+    exact no_solution_of_reached sound hO hty hAccept hr hcheck hsrc hreached
+      (fun _ _ => rfl) (freeOk_of_bodies (dataOk_of_check hsrc'.1.1.1.1) hsrc'.1.1.1.2 hbodies)
+  refine hns _ ⟨hvs', bs', hbs', fun q' hq' => ?_⟩
+  suffices h : ∃ n, eval O (linkProgram R r) n (Env.Env [] bs') q' = .Ok (.BoolV true) by
+    obtain ⟨n, h⟩ := h; exact ⟨n, (Inox.FMono.feval_none hO _ _ _).trans h⟩
   have hq1 := hq q' hq'
   simp only [Bool.or_eq_true, List.any_eq_true] at hq1
   rcases hq1 with hlit | ⟨q, hqf, hqq⟩

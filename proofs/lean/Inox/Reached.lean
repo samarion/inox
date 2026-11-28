@@ -317,29 +317,28 @@ theorem kSound_closeK {M : SmtModel} {defs : List (SmtTerm × SmtTerm)}
 /-! ## The models of a solution -/
 
 section Sound
-variable {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
 /-- What the check is about: a well-formed model where the calls and the variables of the query
 agree, the base clauses are expressions of the query that have values, the definitions and the
 known literals hold, and an activation literal holds only if one of its blockers does. -/
-structure Ctx (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (env :
-    Env)
-    (p : Paths) (M : SmtModel) : Prop where
+structure Ctx (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
+    (Γ : List (Id × Ty)) (env : Env) (p : Paths) (M : SmtModel) : Prop where
   wf : model_wf M
-  calls : ∀ m, CallsOk O P D S m M
+  calls : ∀ m, CallsOk G O P D S m M
   vars : VarsOk D Γ env M
   base : ∀ t ∈ p.base, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-    ∃ n v, eval O P n env q = .Ok v
+    ∃ n v, feval G O P n env q = .Ok v
   defs : ∀ d ∈ p.defs, __smtx_model_eval M (.eq d.1 d.2) = SmtValue.Boolean true
   enab : ∀ q ∈ p.enab, q.2 ≠ [] → __smtx_model_eval M q.1 = SmtValue.Boolean true →
     ∃ b ∈ q.2, __smtx_model_eval M b = SmtValue.Boolean true
   known : KSound M p.K0
-  eqs : ∀ e ∈ p.eqs, ∃ s ∈ S, EqFor P D S s e
+  eqs : ∀ e ∈ p.eqs, ∃ s ∈ S, EqFor G P D S s e
 
 /-- The guards of `J` imply that their calls give values. -/
-def Inv (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (M : SmtModel)
+def Inv (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (M : SmtModel)
     (J : List (SmtTerm × SmtTerm)) : Prop :=
-  ∀ q ∈ J, __smtx_model_eval M q.1 = SmtValue.Boolean true → Called O P D S M q.2
+  ∀ q ∈ J, __smtx_model_eval M q.1 = SmtValue.Boolean true → Called G O P D S M q.2
 
 theorem uconst_inj {a b : native_String} {A B : SmtType}
     (h : SmtTerm.UConst a A = SmtTerm.UConst b B) : a = b := by
@@ -347,10 +346,10 @@ theorem uconst_inj {a b : native_String} {A B : SmtType}
 
 /-- A call that the body of a call that gives a value reaches gives a value. -/
 theorem called_of_reachesBody (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy D S P) {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor P D S s e)
-    {M : SmtModel} (hw : model_wf M) (hcalls : ∀ m, CallsOk O P D S m M)
+    (hP : ProgTy G D S P) {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e)
+    {M : SmtModel} (hw : model_wf M) (hcalls : ∀ m, CallsOk G O P D S m M)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {c c' : SmtTerm}
-    (hpar : Called O P D S M c') (h : reachesBody eqs K c c' = true) : Called O P D S M c := by
+    (hpar : Called G O P D S M c') (h : reachesBody eqs K c c' = true) : Called G O P D S M c := by
   obtain ⟨e, he, h⟩ := List.any_eq_true.mp h
   obtain ⟨s, hs, body, hbody, hbty, hpe, hterm⟩ := hE e he
   obtain ⟨s', hs', us, vs, rfl, hus, hvs, n, v, hcall⟩ := hpar
@@ -361,7 +360,7 @@ theorem called_of_reachesBody (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
   have hss : s = s' := sig_eq_of_name hS.nodup hs hs' (nm_inj (uconst_inj hhead))
   subst hss
   obtain ⟨hσ, _⟩ := params_of_paramsB hty hw hparams
-  obtain ⟨hw', hc0', hV'⟩ := bound_model (O := O) (P := P) hS hs hw hvs
+  obtain ⟨hw', hc0', hV'⟩ := bound_model (G := G) (O := O) (P := P) hS hs hw hvs
   have hc' := fun m => hc0' m (hcalls m)
   have hM' : setConsts M (bindingValues M (bindParams e.params us)) =
       setConsts M (bindValues (ptys D s.params) (vs.map (trV D))) := by
@@ -392,10 +391,10 @@ theorem called_of_reachesBody (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
 /-- A call that evaluation goes through, from the query or from a call that gives a value, gives
 a value. -/
 theorem called_of_reachedBy (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths}
-    {M : SmtModel} (hM : Ctx O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)}
-    (hJ : Inv O P D S M J) {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : SmtTerm}
-    (h : reachedBy p.eqs p.base J K c = true) : Called O P D S M c := by
+    (hP : ProgTy G D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths}
+    {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)}
+    (hJ : Inv G O P D S M J) {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : SmtTerm}
+    (h : reachedBy p.eqs p.base J K c = true) : Called G O P D S M c := by
   simp only [reachedBy, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true,
     decide_eq_true_eq] at h
   rcases h with ⟨t, ht, h⟩ | ⟨q, hq, hk, h⟩
@@ -407,10 +406,10 @@ theorem called_of_reachedBy (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       (hJ q hq (hK _ (known_mem hk))) h
 
 /-- An activation literal that guards a call implies that the call gives a value. -/
-theorem inv_guards (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy D S P)
+theorem inv_guards (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
-    (hM : Ctx O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv O P D S M J)
-    {d c : SmtTerm} (h : p.guards J d c = true) : Inv O P D S M ((d, c) :: J) := by
+    (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
+    {d c : SmtTerm} (h : p.guards J d c = true) : Inv G O P D S M ((d, c) :: J) := by
   intro q hq hd
   rcases List.mem_cons.mp hq with rfl | hq
   · simp only [Paths.guards, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq,
@@ -422,12 +421,12 @@ theorem inv_guards (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
       (kSound_append (kSound_closeK hM.defs _ (lits_sound b true hbv)) hM.known) (hall b hb)
   · exact hJ q hq hd
 
-theorem inv_calls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy D S P)
+theorem inv_calls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
-    (hM : Ctx O P D S Γ env p M) (cands : List (SmtTerm × SmtTerm)) :
-    Inv O P D S M (p.calls cands) := by
-  have : ∀ (cands : List (SmtTerm × SmtTerm)) (J : List (SmtTerm × SmtTerm)), Inv O P D S M J →
-      Inv O P D S M (cands.foldl (fun J q => if p.guards J q.1 q.2 then q :: J else J) J) := by
+    (hM : Ctx G O P D S Γ env p M) (cands : List (SmtTerm × SmtTerm)) :
+    Inv G O P D S M (p.calls cands) := by
+  have : ∀ (cands : List (SmtTerm × SmtTerm)) (J : List (SmtTerm × SmtTerm)), Inv G O P D S M J →
+      Inv G O P D S M (cands.foldl (fun J q => if p.guards J q.1 q.2 then q :: J else J) J) := by
     intro cands
     induction cands with
     | nil => exact fun _ h => h
@@ -440,9 +439,9 @@ theorem inv_calls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Prog
   exact this cands [] (fun _ h => by cases h)
 
 /-- An instance of a defining equation whose guard guards its call holds. -/
-theorem guardedEq_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy D S P)
-    {Γ : List (Id × Ty)} {env : Env} {p : Paths} {M : SmtModel} (hM : Ctx O P D S Γ env p M)
-    {J : List (SmtTerm × SmtTerm)} (hJ : Inv O P D S M J) {φ : SmtTerm}
+theorem guardedEq_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
+    {Γ : List (Id × Ty)} {env : Env} {p : Paths} {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {φ : SmtTerm}
     (h : guardedEq p.eqs J φ = true) : __smtx_model_eval M φ = SmtValue.Boolean true := by
   unfold guardedEq at h
   split at h
@@ -478,8 +477,8 @@ theorem guardedEq_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP 
   · simp at h
 
 /-- The equation `e` is that of the function read from it, with the body read from it. -/
-def EqBody (P : Program) (D : List Data) (S : List Sig) (e : Equation) : Prop :=
-  sigOf e ∈ S ∧ HasBody P (sigOf e) (bodyOf e) ∧
+def EqBody (G : Graph) (P : Program) (D : List Data) (S : List Sig) (e : Equation) : Prop :=
+  sigOf e ∈ S ∧ HasBody G P (sigOf e) (bodyOf e) ∧
     HasTy D S (sigOf e).params (bodyOf e) (sigOf e).ret ∧ e.params = ptys D (sigOf e).params ∧
     __eo_to_smt e.term = .eq
       (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)
@@ -487,10 +486,10 @@ def EqBody (P : Program) (D : List Data) (S : List Sig) (e : Equation) : Prop :=
       (tr D S (sigOf e).params (bodyOf e))
 
 /-- An assumption that the body of a call that gives a value goes through holds. -/
-theorem assumesBody_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy D S P)
-    {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody P D S e) {M : SmtModel} (hw : model_wf M)
-    (hcalls : ∀ m, CallsOk O P D S m M) {K : List (SmtTerm × Bool)} (hK : KSound M K)
-    {ψ c' : SmtTerm} (hpar : Called O P D S M c') (h : assumesBody D S eqs K ψ c' = true) :
+theorem assumesBody_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
+    {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e) {M : SmtModel} (hw : model_wf M)
+    (hcalls : ∀ m, CallsOk G O P D S m M) {K : List (SmtTerm × Bool)} (hK : KSound M K)
+    {ψ c' : SmtTerm} (hpar : Called G O P D S M c') (h : assumesBody D S eqs K ψ c' = true) :
     __smtx_model_eval M ψ = SmtValue.Boolean true := by
   obtain ⟨e, he, h⟩ := List.any_eq_true.mp h
   obtain ⟨hs, hbody, hbty, hpe, hterm⟩ := hE e he
@@ -501,7 +500,7 @@ theorem assumesBody_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (h
   have hss : sigOf e = s' := sig_eq_of_name hS.nodup hs hs' (nm_inj (uconst_inj hhead))
   subst hss
   obtain ⟨hσ, _⟩ := params_of_paramsB hty hw hparams
-  obtain ⟨hw', hc0', hV'⟩ := bound_model (O := O) (P := P) hS hs hw hvs
+  obtain ⟨hw', hc0', hV'⟩ := bound_model (G := G) (O := O) (P := P) hS hs hw hvs
   have hc' := fun m => hc0' m (hcalls m)
   have hM' : setConsts M (bindingValues M (bindParams e.params us)) =
       setConsts M (bindValues (ptys D (sigOf e).params) (vs.map (trV D))) := by
@@ -514,9 +513,9 @@ theorem assumesBody_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (h
   exact assumed_of_call hO hty hS hP hbody hbty hvs hcall hw' hc' hV' hw hT hK hr
 
 /-- A clause that states an assumption of a call whose guard holds is true. -/
-theorem assumed_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy D S P)
-    {Γ : List (Id × Ty)} {env : Env} {p : Paths} {M : SmtModel} (hM : Ctx O P D S Γ env p M)
-    (hE : ∀ e ∈ p.eqs, EqBody P D S e) {J : List (SmtTerm × SmtTerm)} (hJ : Inv O P D S M J)
+theorem assumed_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
+    {Γ : List (Id × Ty)} {env : Env} {p : Paths} {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
+    (hE : ∀ e ∈ p.eqs, EqBody G P D S e) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     {φ : SmtTerm} (h : p.assumed D S J φ = true) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
   unfold Paths.assumed at h
@@ -538,10 +537,10 @@ theorem assumed_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
   · simp at h
 
 /-- A clause that states an assumption of the query is true, where the query has values. -/
-theorem assumedQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy D S P)
+theorem assumedQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths} {M : SmtModel}
-    (hM : Ctx O P D S Γ env p M) {qs : List Expr}
-    (hqs : ∀ q ∈ qs, (∃ q', QTy D S Γ q q') ∧ ∃ n v, eval O P n env q = .Ok v)
+    (hM : Ctx G O P D S Γ env p M) {qs : List Expr}
+    (hqs : ∀ q ∈ qs, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {φ : SmtTerm} (h : p.assumedQuery D S Γ qs φ = true) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
   unfold Paths.assumedQuery at h
@@ -565,10 +564,10 @@ theorem assumedQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
 
 /-- A clause that states an instance of a quantifier that is an assumption of the query is true,
 where the query has values. -/
-theorem instQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy D S P)
+theorem instQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths} {M : SmtModel}
-    (hM : Ctx O P D S Γ env p M) {qs : List Expr}
-    (hqs : ∀ q ∈ qs, (∃ q', QTy D S Γ q q') ∧ ∃ n v, eval O P n env q = .Ok v)
+    (hM : Ctx G O P D S Γ env p M) {qs : List Expr}
+    (hqs : ∀ q ∈ qs, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {Qs : List Term} {t : Term} (h : p.instQuery D S Γ qs Qs t = true) :
     __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
   unfold Paths.instQuery at h
@@ -597,14 +596,13 @@ end Sound
 /-! ## The steps of a certificate -/
 
 section Steps
-variable {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
 /-- The models that the check is about: those where the calls and the variables of the query
 agree. -/
-def Agrees (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (env :
-    Env)
-    (M : SmtModel) : Prop :=
-  (∀ m, CallsOk O P D S m M) ∧ VarsOk D Γ env M
+def Agrees (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
+    (Γ : List (Id × Ty)) (env : Env) (M : SmtModel) : Prop :=
+  (∀ m, CallsOk G O P D S m M) ∧ VarsOk D Γ env M
 
 theorem applyAll_setConst (s : native_String) (T : SmtType) (M : SmtModel) (v : SmtValue) :
     ∀ fv ws, applyAll (setConst s T M v) fv ws = applyAll M fv ws
@@ -627,7 +625,7 @@ theorem eval_uconst_setConst {s a : native_String} {T A : SmtType} (M : SmtModel
 /-- Reinterpreting a fresh symbol keeps the models where the calls and the variables agree, when
 the fresh symbols are apart from them. -/
 theorem keeps_of_apart {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
-    (h : apart D S Γ r = true) : ∀ st ∈ r.fresh, KeepsConst (Agrees O P D S Γ env) st.const := by
+    (h : apart D S Γ r = true) : ∀ st ∈ r.fresh, KeepsConst (Agrees G O P D S Γ env) st.const := by
   intro st hst s T hc M v ⟨hcalls, hvars⟩
   have h := List.all_eq_true.mp h st hst
   simp only [hc, asConst, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true',
@@ -644,11 +642,11 @@ theorem keeps_of_apart {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
 /-- A model of the clauses of the steps where the calls and the variables agree, and where the
 activation literals hold only as their blockers do, is one that the check is about. -/
 theorem ctx_of {Γ : List (Id × Ty)} {env : Env} (hty : LogosTyping) {r : TermSteps}
-    {M : SmtModel} (hA : Agrees O P D S Γ env M) (honly : ∀ st ∈ r.fresh, st.Only M)
+    {M : SmtModel} (hA : Agrees G O P D S Γ env M) (honly : ∀ st ∈ r.fresh, st.Only M)
     {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums) (hsat : Satisfies M assums)
     (hbase : ∀ t ∈ r.base, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, eval O P n env q = .Ok v)
-    (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor P D S s e) : Ctx O P D S Γ env (pathsOf r) M where
+      ∃ n v, feval G O P n env q = .Ok v)
+    (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor G P D S s e) : Ctx G O P D S Γ env (pathsOf r) M where
   wf := hsat.1
   calls := hA.1
   vars := hA.2
@@ -711,16 +709,16 @@ theorem eval_of_substituted (hty : LogosTyping) {r : TermSteps} {M : SmtModel}
 
 /-- A fact that `reachedCovered0` accepts holds in the models that the check is about. -/
 theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {r : TermSteps}
+    (hP : ProgTy G D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {r : TermSteps}
     (hbase : ∀ t ∈ r.base, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, eval O P n env q = .Ok v)
-    (hDr : D = dataOf r) (hSr : S = sigsR r) (hE : ∀ e ∈ r.equations, EqBody P D S e)
+      ∃ n v, feval G O P n env q = .Ok v)
+    (hDr : D = dataOf r) (hSr : S = sigsR r) (hE : ∀ e ∈ r.equations, EqBody G P D S e)
     (hΓr : Γ = varsOf (sigsR r) r.query)
-    (hqs : ∀ q ∈ queryOf r.query, (∃ q', QTy D S Γ q q') ∧ ∃ n v, eval O P n env q = .Ok v)
+    (hqs : ∀ q ∈ queryOf r.query, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {t : Term}
     (h : reachedCovered0 r t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
-    Holds (fun M => Agrees O P D S Γ env M ∧ ∀ st ∈ r.fresh, st.Only M) assums t := by
+    Holds (fun M => Agrees G O P D S Γ env M ∧ ∀ st ∈ r.fresh, st.Only M) assums t := by
   subst hDr
   intro M ⟨hA, honly⟩ hsat
   have hM := ctx_of hty hA honly hsub hsat hbase
@@ -755,16 +753,16 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
 
 /-- A fact that `reachedCovered` accepts holds in the models that the check is about. -/
 theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {r : TermSteps}
+    (hP : ProgTy G D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {r : TermSteps}
     (hbase : ∀ t ∈ r.base, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, eval O P n env q = .Ok v)
-    (hDr : D = dataOf r) (hSr : S = sigsR r) (hE : ∀ e ∈ r.equations, EqBody P D S e)
+      ∃ n v, feval G O P n env q = .Ok v)
+    (hDr : D = dataOf r) (hSr : S = sigsR r) (hE : ∀ e ∈ r.equations, EqBody G P D S e)
     (hΓr : Γ = varsOf (sigsR r) r.query)
-    (hqs : ∀ q ∈ queryOf r.query, (∃ q', QTy D S Γ q q') ∧ ∃ n v, eval O P n env q = .Ok v)
+    (hqs : ∀ q ∈ queryOf r.query, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {t : Term}
     (h : reachedCovered r t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
-    Holds (fun M => Agrees O P D S Γ env M ∧ ∀ st ∈ r.fresh, st.Only M) assums t := by
+    Holds (fun M => Agrees G O P D S Γ env M ∧ ∀ st ∈ r.fresh, st.Only M) assums t := by
   intro M hG hsat
   simp only [reachedCovered, Bool.or_eq_true] at h
   rcases h with h | h
@@ -806,32 +804,34 @@ end Steps
 a program that has the functions `extra` after them. -/
 theorem eqBody_of_check {D : List Data} (hD : DataOk D) {eqs : List Equation} {U : List Sig}
     {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true) {e : Equation} (he : e ∈ eqs)
-    (h : eqCheck D (sigsOf eqs ++ U) e = true) :
-    EqBody (programWith D eqs extra) D (sigsOf eqs ++ U) e := by
+    (h : eqCheck D (sigsOf eqs ++ U) e = true) {G : Graph} (hG : G (sigOf e).name = none) :
+    EqBody G (programWith D eqs extra) D (sigsOf eqs ++ U) e := by
   refine ⟨List.mem_append_left _ (List.mem_map_of_mem he), ?_⟩
   simp only [eqCheck, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨hp, ht⟩, hk⟩, hi⟩ := h
   obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hk
   have hnd := (sigOk_of_check hD hS).nodup
   rw [List.map_append] at hnd
-  refine ⟨lookup_fun_append_left extra (lookup_funOf (List.nodup_append.mp hnd).1 e he), ?_, hp,
-    ht⟩
+  refine ⟨⟨hG, lookup_fun_append_left extra (lookup_funOf (List.nodup_append.mp hnd).1 e he)⟩, ?_,
+    hp, ht⟩
   rw [kind_spec hk]
   exact infer_sound hD _ _ _ k (hi.trans hk)
 
 /-- The query of an accepted certificate has no solution in the program of the certificate, when
-the checks of `Inox/Source.lean` and of this file hold, whatever the bodies of the functions that
-it calls and that no equation defines (`freeSigs`), among those of their types. Nothing is
-assumed of the calls of the program: those that the evaluation of a solution goes through give
+the checks of `Inox/Source.lean` and of this file hold, whatever the functions that it calls and
+that no equation defines are (`freeSigs`): bodies of their types in the program, or a graph `G`
+of their types (`FreeOk`), which answers no call of a function of the equations (`hG`). Nothing
+is assumed of the calls of the program: those that the evaluation of a solution goes through give
 values, and the checker has checked that the certificate only uses the defining equations of such
 calls. -/
-theorem no_solution_of_reached {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+theorem no_solution_of_reached {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
     (hcheck : r.check = true) (hsrc : sourceCheck r = true)
-    (hreached : reachedCheck r = true) {bodies : List Expr}
-    (hbodies : FreeBodies (dataOf r) (sigsR r) (freeSigs r) bodies) :
-    ∀ vs, ¬ Solution O (programWith (dataOf r) r.equations (freeDefs (freeSigs r) bodies))
+    (hreached : reachedCheck r = true) {extra : List FunDef}
+    (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
+    (hU : FreeOk G (programWith (dataOf r) r.equations extra) (dataOf r) (sigsR r) (freeSigs r)) :
+    ∀ vs, ¬ Solution G O (programWith (dataOf r) r.equations extra)
       (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs := by
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   obtain ⟨⟨⟨⟨hD', hS'⟩, hE'⟩, hΓ'⟩, hB'⟩ := hsrc
@@ -839,11 +839,10 @@ theorem no_solution_of_reached {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   simp only [reachedCheck, Bool.and_eq_true] at hreached
   obtain ⟨hapart, hall⟩ := hreached
   have hS := sigOk_of_check hD hS'
-  have hPF := progFrag_of_check hD hS' hE' hbodies
-  have hP := progTy_of_check hD hS' hE' hbodies
-  have hE : ∀ e ∈ r.equations, EqBody (programWith (dataOf r) r.equations
-      (freeDefs (freeSigs r) bodies)) (dataOf r) (sigsR r) e :=
-    fun e he => eqBody_of_check (U := freeSigs r) hD hS' he (List.all_eq_true.mp hE' e he)
+  have hP := progTy_of_check hD hS' hE' hG hU
+  have hE : ∀ e ∈ r.equations, EqBody G (programWith (dataOf r) r.equations extra) (dataOf r)
+      (sigsR r) e :=
+    fun e he => eqBody_of_check (U := freeSigs r) hD hS' he (List.all_eq_true.mp hE' e he) (hG e he)
   have hΓ := varsFresh_of_check hΓ'
   have hB := baseFor_of_check hD hB'
   intro vs ⟨hvs, bs, hbs, hsol⟩
@@ -855,14 +854,14 @@ theorem no_solution_of_reached {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     rw [lookup_var_det hw' hu]; exact huT
   have hbase : ∀ t ∈ r.base, ∃ q, HasTy (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) q
       .BooleanType ∧ __eo_to_smt t = tr (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) q ∧
-      ∃ n v, eval O (programWith (dataOf r) r.equations (freeDefs (freeSigs r) bodies)) n
+      ∃ n v, feval G O (programWith (dataOf r) r.equations extra) n
         (Env.Env [] bs) q = .Ok v := by
     intro t ht
     obtain ⟨q, hq, q', hqq, htr⟩ := hB t ht
     obtain ⟨n, hn⟩ := hsol q hq
     exact ⟨q', hasTy_of_q hqq, htr.trans (tr_of_q hqq), n, _, eval_of_q hqq _ _ hn⟩
   refine no_good_model_of_accept_only sound hty
-    (Agrees O (programWith (dataOf r) r.equations (freeDefs (freeSigs r) bodies)) (dataOf r)
+    (Agrees G O (programWith (dataOf r) r.equations extra) (dataOf r)
       (sigsR r) (varsOf (sigsR r) r.query) (Env.Env [] bs)) hAccept hr hcheck
     (keeps_of_apart hapart)
     (factsHold_of_except_sub
@@ -870,9 +869,9 @@ theorem no_solution_of_reached {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         (fun q hq => ⟨query_ty_of_check hD hB' q hq, (hsol q hq).imp fun _ hn => ⟨_, hn⟩⟩) h hsub)
       (fun _ h => h)
       (factsHoldExcept_of_all hall)) _
-    ⟨fun m => callsOk_star hO hty hS hPF hP cd hM0 (wf_varsModel hS.data hM0 hvs) rfl m,
+    ⟨fun m => callsOk_star hO hty hS hP cd hM0 (wf_varsModel hS.data hM0 hvs) rfl m,
       varsOk_star hΓ M0 cd hbs []⟩
-    (satisfies_star hO hty hS hPF hP hΓ hM0 cd hvs hbs [] ?_)
+    (satisfies_star hO hty hS hP hΓ hM0 cd hvs hbs [] ?_)
   intro t ht
   obtain ⟨q, hq, q', hqq, htr⟩ := hB t ht
   obtain ⟨n, hn⟩ := hsol q hq
@@ -880,15 +879,16 @@ theorem no_solution_of_reached {O : Oracle} (sound : LogosSound) (hO : O.Sound)
 
 /-- `no_solution_of_reached` for a certificate whose query and equations call only functions that
 the equations define: the query has no solution in the program of the equations. -/
-theorem no_solution_of_reached_closed {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+theorem no_solution_of_reached_closed {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
     (hcheck : r.check = true) (hsrc : sourceCheck r = true)
-    (hreached : reachedCheck r = true) (hfree : freeSigs r = []) :
-    ∀ vs, ¬ Solution O (programOf (dataOf r) r.equations) (dataOf r)
+    (hreached : reachedCheck r = true) (hfree : freeSigs r = [])
+    (hG : ∀ e ∈ r.equations, G (sigOf e).name = none) :
+    ∀ vs, ¬ Solution G O (programOf (dataOf r) r.equations) (dataOf r)
       (varsOf (sigsOf r.equations) r.query) (queryOf r.query) vs := by
-  have h := no_solution_of_reached (O := O) sound hO hty hAccept hr hcheck hsrc hreached
-    (bodies := []) ⟨by simp [hfree], by simp⟩
-  simpa [hfree, freeDefs, programWith_nil, sigsR] using h
+  have h := no_solution_of_reached (G := G) (O := O) sound hO hty hAccept hr hcheck hsrc hreached
+    (extra := []) hG (by rw [hfree]; intro s hs; cases hs)
+  simpa [hfree, programWith_nil, sigsR] using h
 
 end Inox.Bridge

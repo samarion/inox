@@ -1285,8 +1285,8 @@ def freeSig (h : native_String × SmtType) : Sig where
   ret := tyOf (resultTy (argSorts h.2).length h.2)
 
 /-- The signatures of the functions that the query and the equations of `r` call and that no
-equation defines. Nothing is known of them: the theorems hold whatever their bodies are, among
-those of their types. -/
+equation defines. Nothing is known of them: the theorems hold whatever their bodies or their
+graphs are, among those of their types. -/
 def freeSigs (r : TermSteps) : List Sig :=
   (((r.query.map __eo_to_smt ++ r.equations.map fun e => __eo_to_smt e.term).flatMap
       heads).eraseDups.filter fun h => (sigsOf r.equations).all fun s => s.name != idOf h.1).map
@@ -1508,66 +1508,60 @@ theorem lookup_freeDefs : ∀ {U : List Sig} {bodies : List Expr}, (U.map Sig.na
       rw [dite_eq_right_of_eq_false (eq_false hne)]
       exact lookup_freeDefs hnd.2 p hp
 
-variable {O : Oracle} {D : List Data}
+variable {G : Graph} {O : Oracle} {D : List Data}
 
 /-- What the check gives for a function of the equations, in a program that has the functions
 `extra` after them. -/
 theorem eqCheck_spec (hD : DataOk D) {eqs : List Equation} {U : List Sig}
     {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true) {e : Equation}
-    (he : e ∈ eqs) (h : eqCheck D (sigsOf eqs ++ U) e = true) :
-    EqFor (programWith D eqs extra) D (sigsOf eqs ++ U) (sigOf e) e := by
+    (he : e ∈ eqs) (h : eqCheck D (sigsOf eqs ++ U) e = true) (hG : G (sigOf e).name = none) :
+    EqFor G (programWith D eqs extra) D (sigsOf eqs ++ U) (sigOf e) e := by
   simp only [eqCheck, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨hp, ht⟩, hk⟩, hi⟩ := h
   obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hk
   have hnd := (sigOk_of_check hD hS).nodup
   rw [List.map_append] at hnd
-  refine ⟨bodyOf e, lookup_fun_append_left extra (lookup_funOf (List.nodup_append.mp hnd).1 e he),
-    ?_, hp, ht⟩
+  refine ⟨bodyOf e,
+    ⟨hG, lookup_fun_append_left extra (lookup_funOf (List.nodup_append.mp hnd).1 e he)⟩, ?_, hp, ht⟩
   rw [kind_spec hk]
   exact infer_sound hD _ _ _ k (hi.trans hk)
 
+/-- The functions `U` that no equation defines have bodies of their types in `P`, or the graph
+`G` answers their calls with values of their types. -/
+def FreeOk (G : Graph) (P : Program) (D : List Data) (S U : List Sig) : Prop :=
+  ∀ s ∈ U, (∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s
+
 theorem progTy_of_check (hD : DataOk D) {eqs : List Equation} {U : List Sig}
-    {bodies : List Expr} (hS : sigCheck D (sigsOf eqs ++ U) = true)
+    {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true)
     (h : eqs.all (eqCheck D (sigsOf eqs ++ U)) = true)
-    (hB : FreeBodies D (sigsOf eqs ++ U) U bodies) :
-    ProgTy D (sigsOf eqs ++ U) (programWith D eqs (freeDefs U bodies)) := by
+    (hG : ∀ e ∈ eqs, G (sigOf e).name = none)
+    (hU : FreeOk G (programWith D eqs extra) D (sigsOf eqs ++ U) U) :
+    ProgTy G D (sigsOf eqs ++ U) (programWith D eqs extra) := by
   refine ⟨fun s hs => ?_, progData_programWith D eqs _⟩
   rcases List.mem_append.mp hs with hs | hs
   · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hs
-    obtain ⟨body, hb, hty, _⟩ := eqCheck_spec hD hS he (List.all_eq_true.mp h e he)
-    exact ⟨body, hb, hty⟩
-  · have hnd := (sigOk_of_check hD hS).nodup
-    rw [List.map_append] at hnd
-    obtain ⟨hnd1, hnd2, hdis⟩ := List.nodup_append.mp hnd
-    obtain ⟨b, hp⟩ := exists_zip_left hB.1.symm hs
-    refine ⟨b, ?_, hB.2 _ hp⟩
-    show lookup_fun (eqs.map funOf ++ freeDefs U bodies) s.name = _
-    rw [lookup_fun_append_right _ (fun fd hfd heq => by
-      obtain ⟨e, he, rfl⟩ := List.mem_map.mp hfd
-      exact hdis _ (List.mem_map_of_mem (List.mem_map_of_mem he)) _
-        (List.mem_map_of_mem hs) heq)]
-    exact lookup_freeDefs hnd2 (s, b) hp
+    obtain ⟨body, hb, hty, _⟩ := eqCheck_spec hD hS he (List.all_eq_true.mp h e he) (hG e he)
+    exact .inl ⟨body, hb, hty⟩
+  · exact hU s hs
 
-theorem progFrag_of_check (hD : DataOk D) {eqs : List Equation} {U : List Sig}
+/-- Bodies of their types for the functions that no equation defines, as functions of the
+program, without a graph. -/
+theorem freeOk_of_bodies (hD : DataOk D) {eqs : List Equation} {U : List Sig}
     {bodies : List Expr} (hS : sigCheck D (sigsOf eqs ++ U) = true)
-    (h : eqs.all (eqCheck D (sigsOf eqs ++ U)) = true)
     (hB : FreeBodies D (sigsOf eqs ++ U) U bodies) :
-    ProgFrag (programWith D eqs (freeDefs U bodies)) := by
-  intro g tps ps body hmem
-  rcases List.mem_append.mp hmem with hmem | hmem
-  · obtain ⟨e, he, heq⟩ := List.mem_map.mp hmem
-    obtain ⟨body', hb, hty, _⟩ :=
-      eqCheck_spec (extra := []) hD hS he (List.all_eq_true.mp h e he)
-    have hnd := (sigOk_of_check hD hS).nodup
-    rw [List.map_append] at hnd
-    have hl := lookup_funOf (List.nodup_append.mp hnd).1 e he
-    simp only [HasBody, programWith, List.append_nil] at hb
-    rw [hl, heq] at hb
-    cases hb
-    exact hty.frag
-  · obtain ⟨p, hp, heq⟩ := List.mem_map.mp hmem
-    cases heq
-    exact (hB.2 p hp).frag
+    FreeOk noGraph (programWith D eqs (freeDefs U bodies)) D (sigsOf eqs ++ U) U := by
+  intro s hs
+  have hnd := (sigOk_of_check hD hS).nodup
+  rw [List.map_append] at hnd
+  obtain ⟨hnd1, hnd2, hdis⟩ := List.nodup_append.mp hnd
+  obtain ⟨b, hp⟩ := exists_zip_left hB.1.symm hs
+  refine .inl ⟨b, ⟨by rfl, ?_⟩, hB.2 _ hp⟩
+  show lookup_fun (eqs.map funOf ++ freeDefs U bodies) s.name = _
+  rw [lookup_fun_append_right _ (fun fd hfd heq => by
+    obtain ⟨e, he, rfl⟩ := List.mem_map.mp hfd
+    exact hdis _ (List.mem_map_of_mem (List.mem_map_of_mem he)) _
+      (List.mem_map_of_mem hs) heq)]
+  exact lookup_freeDefs hnd2 (s, b) hp
 
 theorem varsFresh_of_check {S : List Sig} {Γ : List (Id × Ty)} (h : varsCheck D S Γ = true) :
     VarsFresh D S Γ := by
@@ -1668,24 +1662,25 @@ theorem query_ty_of_check (hD : DataOk D) {S : List Sig} {Γ : List (Id × Ty)}
 /-- The query of an accepted certificate has no solution in the program of the certificate, when
 the check of this file holds (`hsrc`) and every call of the program gives a value (`htot`), given
 that the facts that the check of the certificate doesn't cover hold in the models of the defining
-equations (`hfacts`). -/
+equations (`hfacts`). The functions that no equation defines have bodies of their types in the
+program, or the graph `G` answers their calls (`hU`). -/
 theorem no_solution_of_check (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
     (hcheck : r.check = true) (hkeeps : r.keeps = true) (hsrc : sourceCheck r = true)
-    {bodies : List Expr} (hB : FreeBodies (dataOf r) (sigsR r) (freeSigs r) bodies)
-    (htot : Total O (programWith (dataOf r) r.equations (freeDefs (freeSigs r) bodies)) (dataOf r)
-      (sigsR r))
+    {extra : List FunDef} (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
+    (hU : FreeOk G (programWith (dataOf r) r.equations extra) (dataOf r) (sigsR r) (freeSigs r))
+    (htot : Total G O (programWith (dataOf r) r.equations extra) (dataOf r) (sigsR r))
     (hfacts : FactsHoldExcept (Good r.equations) r.covered (extend r.base r.fresh) r.facts) :
-    ∀ vs, ¬ Solution O (programWith (dataOf r) r.equations (freeDefs (freeSigs r) bodies))
+    ∀ vs, ¬ Solution G O (programWith (dataOf r) r.equations extra)
       (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs := by
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   obtain ⟨⟨⟨⟨hD, hS⟩, hE⟩, hΓ⟩, hB'⟩ := hsrc
   have hD := dataOk_of_check hD
-  exact no_solution sound hO hty (sigOk_of_check hD hS) (progFrag_of_check hD hS hE hB)
-    (progTy_of_check hD hS hE hB) htot hAccept hr hcheck hkeeps
+  exact no_solution sound hO hty (sigOk_of_check hD hS)
+    (progTy_of_check hD hS hE hG hU) htot hAccept hr hcheck hkeeps
     (fun e he => ⟨sigOf e, List.mem_append_left _ (List.mem_map_of_mem he),
-      eqCheck_spec (U := freeSigs r) hD hS he (List.all_eq_true.mp hE e he)⟩)
+      eqCheck_spec (U := freeSigs r) hD hS he (List.all_eq_true.mp hE e he) (hG e he)⟩)
     (varsFresh_of_check hΓ) (baseFor_of_check hD hB') hfacts
 
 /-- As `no_solution_of_check`, for a certificate of which the check covers every fact
@@ -1695,12 +1690,12 @@ theorem no_solution_of_covered (sound : LogosSound) (hO : O.Sound) (hty : LogosT
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
     (hcheck : r.check = true) (hkeeps : r.keeps = true) (hsrc : sourceCheck r = true)
     (hcovered : r.facts.all r.covered = true)
-    {bodies : List Expr} (hB : FreeBodies (dataOf r) (sigsR r) (freeSigs r) bodies)
-    (htot : Total O (programWith (dataOf r) r.equations (freeDefs (freeSigs r) bodies)) (dataOf r)
-      (sigsR r)) :
-    ∀ vs, ¬ Solution O (programWith (dataOf r) r.equations (freeDefs (freeSigs r) bodies))
+    {extra : List FunDef} (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
+    (hU : FreeOk G (programWith (dataOf r) r.equations extra) (dataOf r) (sigsR r) (freeSigs r))
+    (htot : Total G O (programWith (dataOf r) r.equations extra) (dataOf r) (sigsR r)) :
+    ∀ vs, ¬ Solution G O (programWith (dataOf r) r.equations extra)
       (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs :=
-  no_solution_of_check sound hO hty hAccept hr hcheck hkeeps hsrc hB htot
+  no_solution_of_check sound hO hty hAccept hr hcheck hkeeps hsrc hG hU htot
     (factsHoldExcept_of_all hcovered)
 
 end Inox.Bridge

@@ -788,10 +788,10 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 --     __smtx_model_eval M (tr D S Γ e) = trV D v
 ```
 
-The intended model is `Model.star (defs D S) (interpOf O P D S) M0 cd N`, with
-`interpOf` giving the function of `s` on `vs.map (trV D)` the value of
-`call O P n s.name [] [] vs` for some fuel `n` where it is `Ok` (unique by fuel
-monotonicity, and the same for the values with these translations, by
+The intended model is `Model.star (defs D S) (interpOf G O P D S) M0 cd N`,
+with `interpOf` giving the function of `s` on `vs.map (trV D)` the value of
+`fcall G O P n s.name [] [] vs` for some fuel `n` where it is `Ok` (unique by
+fuel monotonicity, and the same for the values with these translations, by
 `call_congr`). `callsOk_star` shows that it satisfies `CallsOk` at every fuel.
 `goodOn_star` then shows that it satisfies the defining equations (the equation
 of `s` relates the spine of its constant to `tr D S s.params body`, `EqFor`) on
@@ -799,20 +799,20 @@ the arguments where the calls give values (`okCall`), and so:
 
 ```lean
 theorem no_star_model (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
-    (hS : SigOk D S) (hPF : ProgFrag P) (hP : ProgTy D S P)
+    (hS : SigOk D S) (hP : ProgTy G D S P) (hdis : Discrete D S)
     (hAccept : accept certificate = .ok checked)
     (hr : termSteps checked = .ok r)
     (hcheck : r.check = true) (hkeeps : r.keeps = true)
-    (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor P D S s e)
-    (hfacts : FactsHoldBy (GoodOn (okCall O P D S) r.equations)
-      (GuardedUnfold (okCall O P D S) r.equations)
+    (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor G P D S s e)
+    (hfacts : FactsHoldBy (GoodOn (okCall G O P D S) r.equations)
+      (GuardedUnfold (okCall G O P D S) r.equations)
       (extend r.base r.fresh) r.facts)
     (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
     (hu : N.usortDom = M0.usortDom) :
-    ¬ Satisfies (Model.star (defs D S) (interpOf O P D S) M0 cd N) r.base
+    ¬ Satisfies (Model.star (defs D S) (interpOf G O P D S) M0 cd N) r.base
 ```
 
-`GuardOk (okCall O P D S)` is discharged for programs whose functions all
+`GuardOk (okCall G O P D S)` is discharged for programs whose functions all
 terminate on values of their parameter types (`guardOk_total`). For others it
 stays a hypothesis, inside `hfacts`.
 
@@ -858,23 +858,22 @@ the translation of an expression of the query that the solution makes true
 (`satisfies_star`, by `ev` and `varsOk_star`). So:
 
 ```lean
-def Solution (O : Oracle) (P : Program) (D : List Data)
+def Solution (G : Graph) (O : Oracle) (P : Program) (D : List Data)
     (Γ : List (Id × Ty)) (qs : List Expr) (vs : List Value) : Prop :=
   List.Forall₂ (HasV D) vs (Γ.map Prod.snd) ∧
     ∃ bs, bind_all (Γ.map Prod.fst) vs = .Ok bs ∧
-      ∀ q ∈ qs, ∃ n, eval O P n (Env.Env [] bs) q = .Ok (.BoolV true)
+      ∀ q ∈ qs, ∃ n, feval G O P n (Env.Env [] bs) q = .Ok (.BoolV true)
 
 theorem no_solution (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
-    (hS : SigOk D S) (hPF : ProgFrag P) (hP : ProgTy D S P)
-    (htot : Total O P D S)
+    (hS : SigOk D S) (hP : ProgTy G D S P) (htot : Total G O P D S)
     (hAccept : accept certificate = .ok checked)
     (hr : termSteps checked = .ok r)
     (hcheck : r.check = true) (hkeeps : r.keeps = true)
-    (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor P D S s e)
+    (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor G P D S s e)
     (hΓ : VarsFresh D S Γ) (hbase : BaseFor D S Γ qs r.base)
     (hfacts : FactsHoldExcept (Good r.equations) r.covered
       (extend r.base r.fresh) r.facts) :
-    ∀ vs, ¬ Solution O P D Γ qs vs
+    ∀ vs, ¬ Solution G O P D Γ qs vs
 ```
 
 `BaseFor D S Γ qs base` says that each base clause is `tr D S Γ q` for a
@@ -908,7 +907,7 @@ Inox on its operands turned signed (`BVUnsignedToSigned`), and `bvsdiv`,
 result with the terms, types the bodies and the query (`infer`, with
 `infer_sound`), and checks the names, the types and the datatypes
 (`dataCheck`), which gives `DataOk`, `ProgData`, `EqFor`, `BaseFor`, `SigOk`,
-`ProgTy`, `ProgFrag` and `VarsFresh`:
+`ProgTy` and `VarsFresh`:
 
 ```lean
 theorem no_solution_of_check (sound : LogosSound) (hO : O.Sound)
@@ -917,12 +916,15 @@ theorem no_solution_of_check (sound : LogosSound) (hO : O.Sound)
     (hr : termSteps checked = .ok r)
     (hcheck : r.check = true) (hkeeps : r.keeps = true)
     (hsrc : sourceCheck r = true)
-    (htot : Total O (programOf (dataOf r) r.equations) (dataOf r)
-      (sigsOf r.equations))
+    {extra : List FunDef} (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
+    (hU : FreeOk G (programWith (dataOf r) r.equations extra) (dataOf r)
+      (sigsR r) (freeSigs r))
+    (htot : Total G O (programWith (dataOf r) r.equations extra) (dataOf r)
+      (sigsR r))
     (hfacts : FactsHoldExcept (Good r.equations) r.covered
       (extend r.base r.fresh) r.facts) :
-    ∀ vs, ¬ Solution O (programOf (dataOf r) r.equations) (dataOf r)
-      (varsOf (sigsOf r.equations) r.query) (queryOf r.query) vs
+    ∀ vs, ¬ Solution G O (programWith (dataOf r) r.equations extra)
+      (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs
 ```
 
 The program read is the one that the certificate states, as Logos reads it: its
@@ -979,22 +981,30 @@ calls and the variables agree (`Agrees`), which the intended model of a
 solution is one of:
 
 ```lean
-theorem no_solution_of_reached {O : Oracle} (sound : LogosSound) (hO : O.Sound)
-    (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked}
-    {r : TermSteps} (hAccept : accept certificate = .ok checked)
+theorem no_solution_of_reached {G : Graph} {O : Oracle} (sound : LogosSound)
+    (hO : O.Sound) (hty : LogosTyping) {certificate : Logos.Sexp}
+    {checked : Checked} {r : TermSteps}
+    (hAccept : accept certificate = .ok checked)
     (hr : termSteps checked = .ok r) (hcheck : r.check = true)
     (hsrc : sourceCheck r = true) (hreached : reachedCheck r = true)
-    {bodies : List Expr}
-    (hbodies : FreeBodies (dataOf r) (sigsR r) (freeSigs r) bodies) :
-    ∀ vs, ¬ Solution O
-      (programWith (dataOf r) r.equations (freeDefs (freeSigs r) bodies))
+    {extra : List FunDef} (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
+    (hU : FreeOk G (programWith (dataOf r) r.equations extra) (dataOf r)
+      (sigsR r) (freeSigs r)) :
+    ∀ vs, ¬ Solution G O (programWith (dataOf r) r.equations extra)
       (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs
 ```
 
 The functions that the query and the equations call and that no equation
-defines (`freeSigs`) are parameters: the query has no solution whatever their
-bodies, of their types. `no_solution_of_reached_closed` is the theorem when
-there is none, in the program of the equations. The query may assume universal
+defines (`freeSigs`) are parameters: the query has no solution whatever they
+are, bodies of their types among the functions `extra` of the program, or any
+graph `G` of their types (`FreeOk`, `GraphTy`). A graph answers the calls of
+the functions that it gives in `feval G`
+([`Inox/FEval.lean`](Inox/FEval.lean)), a copy of `eval` with that one change,
+of which `Solution` is; it gives the same value of Logos to arguments with the
+same values of Logos, and `feval` without a graph is `eval` (`feval_none`, in
+[`Inox/FMono.lean`](Inox/FMono.lean), with the fuel monotonicity of `feval`).
+`no_solution_of_reached_closed` is the theorem when there is none, in the
+program of the equations. The query may assume universal
 quantifiers over integers, Booleans and datatypes whose fields are such values
 ([`Inox/Quant.lean`](Inox/Quant.lean)), which its translation leaves out:
 each value of Logos of such a datatype is that of a value of Inox
@@ -1089,7 +1099,7 @@ body with many nested assumptions is read slowly.
   the oracle of `Forall` and `UninterpretedCall` agrees with the semantics
   (unused on the fragment but required by `call`).
 - For `no_solution` and `no_star_model`, the shape of the program
-  (`ProgFrag P`, `ProgTy D S P`, `SigOk D S`) and that the equations and the
+  (`ProgTy G D S P`, `SigOk D S`) and that the equations and the
   base clauses of the certificate are the translations of its bodies and of the
   query (`EqFor`, `BaseFor`). `sourceCheck` decides them for the program and
   the query read from the certificate, so `no_solution_of_check` has
