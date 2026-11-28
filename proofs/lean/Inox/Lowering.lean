@@ -476,10 +476,6 @@ partial def unmark (meanings : List (Sexp × Sexp)) (seen : List Sexp) (e : Sexp
     | .expr items => .expr (items.map (unmark meanings seen))
     | a => a
 
-/-- `e` without the conjuncts that have markers, of its conjunctions that hold where `e` does and
-of the conditions of its assumptions there, and without the assumptions whose conditions are
-then `true` or still have a marker, `(assume c b)` being `b`, there and inside its other
-subterms (`unassume`). The other assumptions are kept, for the readings of `Inox/Terms.lean`. -/
 /-- `e` without the assumptions whose conditions have a marker or are `true`, outside of the
 bodies of binders, `(assume c b)` being `b`. The value of `e`, where it has one, is that of the
 result. -/
@@ -494,6 +490,10 @@ partial def unassume (e : Sexp) : Sexp :=
   | .expr items => .expr (items.map unassume)
   | other => other
 
+/-- `e` without the conjuncts that have markers, of its conjunctions that hold where `e` does and
+of the conditions of its assumptions there, and without the assumptions whose conditions are
+then `true` or still have a marker, `(assume c b)` being `b`, there and inside its other
+subterms (`unassume`). The other assumptions are kept, for the readings of `Inox/Terms.lean`. -/
 partial def strip (e : Sexp) : Sexp :=
   match e with
   | .expr [.atom "assume", c, b] =>
