@@ -79,6 +79,7 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
       (wasFreed, interrupted)
     }
     if (!wasFreed) transcript.foreach(_.close())
+    if (!wasFreed) stats.foreach(_.close())
     if (!wasFreed && (wasInterrupted || !recycle())) interpreter.free()
   }
 
@@ -87,8 +88,16 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
   private lazy val transcript: Option[SMTTranscript#Session] =
     context.options.findOptionOrDefault(optSMTTranscript).map(_.session())
 
+  private lazy val stats: Option[SMTSessionStats.Session] =
+    if (SMTSessionStats.enabled) Some(new SMTSessionStats.Session(targetName)) else None
+
   /* Send a command to the solver */
-  def emit(cmd: SExpr, rawOut: Boolean = false): SExpr = transcript match {
+  def emit(cmd: SExpr, rawOut: Boolean = false): SExpr = stats match {
+    case Some(s) => s(cmd)(emitTranscribed(cmd, rawOut))
+    case None => emitTranscribed(cmd, rawOut)
+  }
+
+  private def emitTranscribed(cmd: SExpr, rawOut: Boolean): SExpr = transcript match {
     case Some(session) =>
       try session(cmd)(send(cmd, rawOut))
       catch { case e: SMTTranscript.MismatchException => throw new InternalSolverError(targetName, e.getMessage) }

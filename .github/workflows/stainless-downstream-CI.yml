@@ -17,6 +17,14 @@ on:
         type: boolean
         required: false
         default: false
+      stainless_ref:
+        description: 'Measurement: the Stainless commit to test (empty: the one that the skip lines give)'
+        required: false
+        default: ''
+      stats_base_run:
+        description: 'Measurement: a run of this workflow whose SMT sessions to compare this one with'
+        required: false
+        default: ''
   # Fork: manual only. The full Stainless suite takes about 40 minutes on a
   # hosted runner, and upstream epfl-lara runs it on every PR anyway.
 
@@ -132,7 +140,7 @@ jobs:
       uses: actions/checkout@v7
       with:
         repository: epfl-lara/stainless
-        ref: ${{ needs.check-skip.outputs.stainless }}
+        ref: ${{ inputs.stainless_ref || needs.check-skip.outputs.stainless }}
         path: stainless
         submodules: recursive
     - name: Update Stainless Inox checkout
@@ -209,7 +217,22 @@ jobs:
       run: ./stainless-ci.sh --build-only && echo "PATH=$STAINLESS_DIR/frontends/dotty/target/universal/stage/bin:$PATH" >> "$GITHUB_ENV"
     - name: Run tests
       working-directory: ${{ env.STAINLESS_DIR }}
-      run: ${{ matrix.shard.run }}
+      # Measurement: each SMT-LIB solver session writes its answered commands to smt-stats
+      run: |
+        export JAVA_OPTS="$JAVA_OPTS -Dinox.smt-stats-dir=$GITHUB_WORKSPACE/smt-stats"
+        ${{ matrix.shard.run }}
+    - name: Archive the SMT session stats
+      if: ${{ !cancelled() }}
+      run: |
+        python3 "$INOX_DIR/scripts/smt_session_stats.py" summary "$GITHUB_WORKSPACE/smt-stats" | tee -a "$GITHUB_STEP_SUMMARY"
+        tar -I 'zstd -T0' -cf smt-stats.tar.zst -C "$GITHUB_WORKSPACE" smt-stats
+    - name: Upload the SMT session stats
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: smt-stats-${{ strategy.job-index }}
+        path: smt-stats.tar.zst
+        compression-level: 0
     - name: Clean up
       # Even after a failure, a timeout or a cancellation, so that jobs don't fill the runners' disk
       if: always()
@@ -252,3 +275,45 @@ jobs:
       with:
         name: stainless-test-timings-${{ strategy.job-index }}
         path: stainless-test-timings/
+
+  # Measurement: the SMT sessions of all shards, and how many of their answers
+  # a cache filled by the base run would have given back.
+  smt-stats:
+    needs: tests
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+    - name: Checkout Inox
+      uses: actions/checkout@v7
+    - name: Download this run's stats
+      uses: actions/download-artifact@v7
+      with:
+        pattern: smt-stats-*
+        path: head
+    - name: Download the base run's stats
+      if: inputs.stats_base_run != ''
+      uses: actions/download-artifact@v7
+      with:
+        pattern: smt-stats-*
+        path: base
+        run-id: ${{ inputs.stats_base_run }}
+        github-token: ${{ github.token }}
+    - name: Summarize and compare
+      run: |
+        for d in head base; do
+          [ -d "$d" ] || continue
+          for t in "$d"/*/smt-stats.tar.zst; do
+            mkdir -p "$d/x/$(basename "$(dirname "$t")")" && tar -I zstd -xf "$t" -C "$d/x/$(basename "$(dirname "$t")")"
+          done
+        done
+        du -sh head/x
+        {
+          echo "## This run"; python3 scripts/smt_session_stats.py summary head/x
+          if [ -d base ]; then
+            echo; echo "## Against run ${{ inputs.stats_base_run }}"
+            python3 scripts/smt_session_stats.py compare base/x head/x
+          fi
+        } | tee -a "$GITHUB_STEP_SUMMARY"
