@@ -57,40 +57,15 @@ jobs:
         IGNORE_SKIP: ${{ inputs.ignore_skip }}
         INOX_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
 
-  tests:
+  # Builds Stainless against this Inox once, with the classes of its tests, and
+  # hands the build to the test shards, which would otherwise each spend about
+  # 3 minutes compiling the same code.
+  build:
     needs: check-skip
     if: inputs.ignore_skip || needs.check-skip.outputs.all != 'true'
-    # Fork: GitHub-hosted runner (4 cores, 16 GB) instead of the EPFL
-    # self-hosted one, with a smaller heap to leave room for the solvers.
-    # The integration tests take about 110 CPU-minutes, so they are split
-    # into five shards of similar cost that run on separate runners. The last
-    # shard runs every suite the others don't name, so new suites are
-    # still covered.
-    name: ${{ matrix.shard.name }}
+    name: Build Stainless
     runs-on: ubuntu-latest
-    timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        shard:
-          - name: VerificationSuite (z3), unit tests
-            run: |
-              sbt -batch -Dtestcase-parallelism=5 "it:testOnly stainless.verification.VerificationSuite -- -z solver=smt-z3"
-              sbt -batch -Dtestsuite-parallelism=5 test
-          - name: VerificationSuite (cvc5, princess), sbt plugin
-            run: |
-              sbt -batch -Dtestcase-parallelism=5 "it:testOnly stainless.verification.VerificationSuite -- -z solver=smt-cvc5 -z solver=princess"
-              sbt -batch scripted
-          - name: TerminationSuite, ImperativeSuite
-            run: |
-              sbt -batch -Dtestsuite-parallelism=2 -Dtestcase-parallelism=5 "it:testOnly stainless.termination.TerminationSuite stainless.verification.ImperativeSuite"
-          # A single test that verifies the whole library, for about 7 minutes.
-          - name: LibrarySuite
-            run: |
-              sbt -batch "it:testOnly stainless.LibrarySuite"
-          - name: Other integration tests
-            run: |
-              sbt -batch -Dtestsuite-parallelism=6 -Dtestcase-parallelism=5 "it:testOnly * -stainless.verification.VerificationSuite -stainless.termination.TerminationSuite -stainless.verification.ImperativeSuite -stainless.LibrarySuite"
+    timeout-minutes: 60
     env:
       JAVA_OPTS: -Dsbt.io.implicit.relative.glob.conversion=allow -Xss512M -Xms1024M -Xmx10G -XX:MaxMetaspaceSize=2G -XX:+UseCodeCacheFlushing -XX:ReservedCodeCacheSize=768M
       JAVA_OPTS_TMP_DIR: /tmp/tmp_${{ github.run_id }}_${{ github.run_attempt }}
@@ -101,11 +76,6 @@ jobs:
       # the pull request comment compares with main.
       RESOURCE_USAGE_DIR: ${{ github.workspace }}/stainless-resource-usage
     steps:
-    # The self-hosted runners keep the workspace between runs, and a run that is
-    # stopped while checking out can leave a repository that the next checkout
-    # stops on without an error. Start from a fresh clone.
-    - name: Remove previous Inox checkout
-      run: rm -rf "$INOX_DIR"
     - name: Checkout Inox
       uses: actions/checkout@v7
       with:
@@ -121,13 +91,6 @@ jobs:
           git merge --no-edit "pr-$pr"
         done
         git log --oneline -n 10
-    # The self-hosted runners keep the workspace between runs. Checkout's
-    # post-step can't remove the auth header it set in the inox submodule's
-    # git config once the next step replaces that submodule, and a stale header
-    # makes the next submodule fetch fail with "Duplicate header:
-    # Authorization". Start from a fresh clone instead.
-    - name: Remove previous Stainless checkout
-      run: rm -rf "$STAINLESS_DIR"
     - name: Checkout Stainless
       uses: actions/checkout@v7
       with:
@@ -174,6 +137,93 @@ jobs:
         java-version: 21
         cache: sbt
     - name: Setup java options
+      # The sbt plugin tests publish Inox and Stainless locally, under the same versions in every
+      # run: each run publishes them to an Ivy home of its own, as Stainless's CI does, since runs
+      # that share ~/.ivy2/local overwrite each other's jars while they are in use (and fail with
+      # NoClassDefFoundError).
+      run: |
+          echo "JAVA_OPTS=$JAVA_OPTS -XX:ActiveProcessorCount=$(nproc) -Djava.io.tmpdir=$JAVA_OPTS_TMP_DIR" >> "$GITHUB_ENV" && \
+          echo "SBT_OPTS=-Djava.io.tmpdir=$JAVA_OPTS_TMP_DIR --sbt-dir $JAVA_OPTS_TMP_DIR --ivy $JAVA_OPTS_TMP_DIR/ivy2" >> "$GITHUB_ENV"
+    - name: Creating temp folder
+      run: rm -rf "$JAVA_OPTS_TMP_DIR" && mkdir -p "$JAVA_OPTS_TMP_DIR" && chmod 777 "$JAVA_OPTS_TMP_DIR"
+    - name: Install and unpack sbt
+      working-directory: ${{ env.STAINLESS_DIR }}
+      run: |
+        wget -q https://github.com/sbt/sbt/releases/download/v1.10.1/sbt-1.10.1.tgz
+        tar xfz sbt-1.10.1.tgz && rm sbt-1.10.1.tgz
+        echo "PATH=$STAINLESS_DIR/sbt/bin:$PATH" >> "$GITHUB_ENV"
+    - name: Build and Package
+      # The package, as stainless-ci.sh --build-only makes it, and the classes
+      # of the unit and integration tests, which the shards run.
+      working-directory: ${{ env.STAINLESS_DIR }}
+      run: sbt -batch sbtVersion Universal/stage test:compile it:compile
+    - name: Archive the build
+      # Both checkouts with their targets, sources and git directories, at the
+      # paths that the shards use: tar keeps the modification times, so sbt
+      # finds nothing to recompile, and the timing step reads the commits.
+      run: tar -I 'zstd -T0' -cf stainless-build.tar.zst inox stainless
+    - name: Upload the build
+      uses: actions/upload-artifact@v7
+      with:
+        name: stainless-build
+        path: stainless-build.tar.zst
+        compression-level: 0
+        retention-days: 1
+
+  tests:
+    needs: [check-skip, build]
+    # Fork: GitHub-hosted runner (4 cores, 16 GB) instead of the EPFL
+    # self-hosted one, with a smaller heap to leave room for the solvers.
+    # The integration tests take about 110 CPU-minutes, so they are split
+    # into five shards of similar cost that run on separate runners. The last
+    # shard runs every suite the others don't name, so new suites are
+    # still covered.
+    name: ${{ matrix.shard.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - name: VerificationSuite (z3), unit tests
+            run: |
+              sbt -batch -Dtestcase-parallelism=5 "it:testOnly stainless.verification.VerificationSuite -- -z solver=smt-z3"
+              sbt -batch -Dtestsuite-parallelism=5 test
+          - name: VerificationSuite (cvc5, princess), sbt plugin
+            run: |
+              sbt -batch -Dtestcase-parallelism=5 "it:testOnly stainless.verification.VerificationSuite -- -z solver=smt-cvc5 -z solver=princess"
+              sbt -batch scripted
+          - name: TerminationSuite, ImperativeSuite
+            run: |
+              sbt -batch -Dtestsuite-parallelism=2 -Dtestcase-parallelism=5 "it:testOnly stainless.termination.TerminationSuite stainless.verification.ImperativeSuite"
+          # A single test that verifies the whole library, for about 7 minutes.
+          - name: LibrarySuite
+            run: |
+              sbt -batch "it:testOnly stainless.LibrarySuite"
+          - name: Other integration tests
+            run: |
+              sbt -batch -Dtestsuite-parallelism=6 -Dtestcase-parallelism=5 "it:testOnly * -stainless.verification.VerificationSuite -stainless.termination.TerminationSuite -stainless.verification.ImperativeSuite -stainless.LibrarySuite"
+    env:
+      JAVA_OPTS: -Dsbt.io.implicit.relative.glob.conversion=allow -Xss512M -Xms1024M -Xmx10G -XX:MaxMetaspaceSize=2G -XX:+UseCodeCacheFlushing -XX:ReservedCodeCacheSize=768M
+      JAVA_OPTS_TMP_DIR: /tmp/tmp_${{ github.run_id }}_${{ github.run_attempt }}
+      INOX_DIR: ${{ github.workspace }}/inox
+      STAINLESS_DIR: ${{ github.workspace }}/stainless
+    steps:
+    - name: Download the build
+      uses: actions/download-artifact@v7
+      with:
+        name: stainless-build
+    - name: Unpack the build
+      run: |
+        rm -rf "$INOX_DIR" "$STAINLESS_DIR"
+        tar -I zstd -xf stainless-build.tar.zst && rm stainless-build.tar.zst
+    - name: Setup JDK
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: 21
+        cache: sbt
+    - name: Setup java options
       # The runners share one machine, with each other and with its users. Without
       # -XX:ActiveProcessorCount, each JVM sizes its GC threads, its JIT threads and its default
       # thread pools for all the processors of the machine. The option replaces the number of
@@ -191,12 +241,8 @@ jobs:
           echo "SBT_OPTS=-Djava.io.tmpdir=$JAVA_OPTS_TMP_DIR --sbt-dir $JAVA_OPTS_TMP_DIR --ivy $JAVA_OPTS_TMP_DIR/ivy2" >> "$GITHUB_ENV"
     - name: Creating temp folder
       run: rm -rf "$JAVA_OPTS_TMP_DIR" && mkdir -p "$JAVA_OPTS_TMP_DIR" && chmod 777 "$JAVA_OPTS_TMP_DIR"
-    - name: Install and unpack sbt
-      working-directory: ${{ env.STAINLESS_DIR }}
-      run: |
-        wget https://github.com/sbt/sbt/releases/download/v1.10.1/sbt-1.10.1.tgz
-        tar xfz sbt-1.10.1.tgz
-        echo "PATH=$STAINLESS_DIR/sbt/bin:$PATH" >> "$GITHUB_ENV"
+    - name: Put sbt on the PATH
+      run: echo "PATH=$STAINLESS_DIR/sbt/bin:$PATH" >> "$GITHUB_ENV"
     - name: Install solvers
       # Inox is checked out under inox/, so its actions are too
       uses: ./inox/.github/actions/install-solvers
@@ -204,9 +250,8 @@ jobs:
         stainless-dir: stainless
     - name: Test solvers availability
       run: cvc5 --version && z3 --version && cvc4 --version
-    - name: Build and Package
-      working-directory: ${{ env.STAINLESS_DIR }}
-      run: ./stainless-ci.sh --build-only && echo "PATH=$STAINLESS_DIR/frontends/dotty/target/universal/stage/bin:$PATH" >> "$GITHUB_ENV"
+    - name: Put Stainless on the PATH
+      run: echo "PATH=$STAINLESS_DIR/frontends/dotty/target/universal/stage/bin:$PATH" >> "$GITHUB_ENV"
     - name: Run tests
       working-directory: ${{ env.STAINLESS_DIR }}
       run: ${{ matrix.shard.run }}
