@@ -501,10 +501,18 @@ theorem setSplit_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
 theorem verify_base (hty : LogosTyping) {eqs : List Equation} {M : SmtModel} (hM : Good eqs M)
     (hwf : model_wf M) {K : List (SmtTerm × Bool)} (hK : KSound M K) (φ : SmtTerm)
     (hv : (decide (red K φ = SmtTerm.Boolean true) || eqInst eqs φ || mpInst eqs K φ ||
-      congEq K φ || setSplit K φ) = true) :
+      congEq K φ || setSplit K φ || clash K) = true) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
   simp only [Bool.or_eq_true, decide_eq_true_eq] at hv
-  rcases hv with (((hv | hv) | hv) | hv) | hv
+  rcases hv with ((((hv | hv) | hv) | hv) | hv) | hv
+  rotate_right
+  · exfalso
+    simp only [clash, List.any_eq_true, decide_eq_true_eq] at hv
+    obtain ⟨⟨t, b⟩, hm, ht⟩ := hv
+    have h1 := hK _ hm
+    have h2 := eval_red hty hwf (K := []) (fun _ h => by cases h) t
+    rw [ht, h1] at h2
+    cases b <;> simp [__smtx_model_eval] at h2
   rotate_right
   · exact setSplit_sound hty hwf hK hv
   · rw [← eval_red hty hwf hK, hv]; rfl

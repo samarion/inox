@@ -334,6 +334,10 @@ accepts:
 - **Modus ponens on the defining equations** (`mpInst`, `mpInst_sound`): `q`
   when a defining equation, with the last arguments of `q` for its parameters,
   is `(=> A q)` and `A` reduces to true under the known literals.
+- **Known literals that clash** (`clash`): any fact, when a known literal
+  reduces to the other value under no literals, as the base clause
+  `(not (= 2 2))` of an expression whose let of a division is not used does.
+  No model has the values of the literals.
 - **Reflexivity**: the `Reflexivity` facts are `(=> (and g (= a b)) (eq a b))`
   for an `eq` that applies the program's equality on a type
   (`(dynLambda!2 |eqBag[BigInt]!0| a b)`). It is not valid in every model: `eq`
@@ -1034,7 +1038,7 @@ cd proofs/lean/verification && lake build inox-solution
 
 The first build compiles the modules that the executable imports, those of
 Mathlib too, which takes a quarter of an hour. Of the 72 certificates of the
-corpus, the checks hold of 40. Most of the others have first-class functions,
+corpus, the checks hold of 42. Most of the others have first-class functions,
 which the fragment doesn't have: free variables of function types, lambdas,
 and the functions that Inox lifts out of them, which have no equation. 2 have
 a proof with a constant array, which Logos doesn't read.
@@ -1358,13 +1362,14 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   a variable is the application of its value (`appGraph`). A call of a
   function of the input may be lowered to its body, where its parameters are
   its arguments, variables or integers (`Lowers.inline`), the bound variable
-  of a quantifier may be renamed, and a constraint that holds through a
+  of a quantifier may be renamed, a constraint that holds through a
   conditional is lowered to the conditional of what its branches are lowered
-  to. On the corpus, it holds of the 3
+  to, and the selection of a component of a tuple that is constructed to the
+  component (`Lowers.tupleSel`). On the corpus, it holds of the 3
   certificates of `error-is-infeasible`, the first 5 of
   `lets-and-assumptions-around-partial-terms`, the first 5 of
   `ground-terms-that-evaluate`, the first 4 of
-  `arithmetic-over-partial-operands`, the 1st, 3rd and 4th of
+  `arithmetic-over-partial-operands`, the 4 of
   `selections-of-constructions-with-partial-fields`, the first of
   `real-division-by-zero-is-infeasible` and the 1st and 3rd of
   `constructions-under-invariants`, that of
@@ -1375,7 +1380,7 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   3rd and 6th of `lambdas-with-partial-bodies-extensional`, the 4 of
   `functions-in-sets-and-fields-extensional` and the regression certificates of
   `LambdaPointers-Issue115` and `FunctionMatchers` and the first 2 of
-  `propositional-bound-quantifier`, 39 in all, as `inox-solution --input`
+  `propositional-bound-quantifier`, 40 in all, as `inox-solution --input`
   says.
   The encoders aren't in this theorem yet.
 - **The link between the proof and the script.** The checker checks that each

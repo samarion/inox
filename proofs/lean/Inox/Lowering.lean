@@ -478,8 +478,22 @@ partial def unmark (meanings : List (Sexp × Sexp)) (seen : List Sexp) (e : Sexp
 
 /-- `e` without the conjuncts that have markers, of its conjunctions that hold where `e` does and
 of the conditions of its assumptions there, and without the assumptions whose conditions are
-then `true` or still have a marker, `(assume c b)` being `b`. The other assumptions are kept,
-for the readings of `Inox/Terms.lean`. -/
+then `true` or still have a marker, `(assume c b)` being `b`, there and inside its other
+subterms (`unassume`). The other assumptions are kept, for the readings of `Inox/Terms.lean`. -/
+/-- `e` without the assumptions whose conditions have a marker or are `true`, outside of the
+bodies of binders, `(assume c b)` being `b`. The value of `e`, where it has one, is that of the
+result. -/
+partial def unassume (e : Sexp) : Sexp :=
+  match e with
+  | .expr [.atom "assume", c, b] =>
+    let c := unassume c
+    if t.hasMarker c || c == tt then unassume b else .expr [.atom "assume", c, unassume b]
+  | .expr (.atom q :: rest) =>
+    if q == "forall" || q == "exists" || q == "lambda" then e
+    else .expr (.atom q :: rest.map unassume)
+  | .expr items => .expr (items.map unassume)
+  | other => other
+
 partial def strip (e : Sexp) : Sexp :=
   match e with
   | .expr [.atom "assume", c, b] =>
@@ -490,7 +504,7 @@ partial def strip (e : Sexp) : Sexp :=
     | [] => tt
     | [c] => c
     | kept => .expr (.atom "and" :: kept)
-  | other => other
+  | other => t.unassume other
 
 /-- What the checker in Lean states of the expression of a lowered source of kind `expression`,
 which an instance of `expression` kind asserts: the expression, with the meanings that the source

@@ -133,6 +133,33 @@ theorem zip_lookup_eval {Q : Program} {fuel : Int} {env : Env} :
       all_goals cases hl
     all_goals cases hl
 
+/-- The expression at the position `i` of `es`, from 1, as `nth` finds a value. -/
+def nthE : List Expr → Int → Option Expr
+  | [], _ => none
+  | e :: es, i => if i = 1 then some e else nthE es (i - 1)
+
+theorem nth_eval {Q : Program} {fuel : Int} {env : Env} :
+    ∀ (es : List Expr) {vs : List Value} {i : Int} {e : Expr} {v : Value},
+      feval_list G O Q fuel env es = .Ok vs → nthE es i = some e → nth vs i = .Ok v →
+        feval G O Q fuel env e = .Ok v
+  | [], _, _, _, _, _, he, _ => by simp [nthE] at he
+  | a :: es, vs, i, e, v, hl, he, hn => by
+    rw [feval_list] at hl
+    split at hl
+    · next w hw =>
+      split at hl
+      · next ws hws =>
+        cases hl
+        simp only [nthE] at he
+        rw [nth] at hn
+        by_cases hi : i = 1
+        · simp only [hi, ↓reduceIte, Option.some.injEq, ↓reduceDIte, Result.Ok.injEq] at he hn
+          subst he; subst hn; exact hw
+        · simp only [hi, ↓reduceIte, ↓reduceDIte] at he hn
+          exact nth_eval es hws he hn
+      all_goals cases hl
+    all_goals cases hl
+
 end Calls
 
 /-- The kinds of values that the relation follows: integers, which a trailing `+ 0` keeps,
@@ -432,6 +459,10 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       {k : LK} {ps : List Id} {body : Expr} (hf : S.inl f = some (ps, body))
       (hl : ps.length = es.length) (hb : Lowers S (inlineCtx Γ ps es) body e' k) :
       Lowers S Γ (.FunctionInvocation f tps es) e' k
+  /-- The selection of a component of a tuple that is constructed: the component. -/
+  | tupleSel {Γ : Id → Option (Expr × LK)} {es : List Expr} {i : Int} {e e' : Expr} {k : LK}
+      (hi : nthE es i = some e) (h : Lowers S Γ e e' k) :
+      Lowers S Γ (.TupleSelect (.Tuple es) i) e' k
   /-- A construction, of a constructor of a sort without an invariant (`Ctors`). -/
   | adt {Γ : Id → Option (Expr × LK)} {c c' : Id} {ks : List LK} {tps tps' : List Ty}
       {es es' : List Expr} (hc : S.ctors c = some c')
@@ -1943,6 +1974,17 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       exact ⟨hk, v', rv, fun f' hf' => e2 f' (by omega)⟩
     · cases hv
     · cases hv
+  | @tupleSel Γ es i e e' k hi _ ih =>
+    intro Bf env env' hΓ fuel hfn v hv
+    simp only [feval] at hv
+    split at hv
+    · next t ht =>
+      split at hv
+      · exact ih Bf env env' hΓ fuel hfn v (nth_eval es
+          (eval_tuple_inv (by simp only [feval]; exact ht)) hi hv)
+      · cases hv
+    · cases hv
+    · cases hv
   | @adt _ c c' ks tps tps' es es' hc _ iha =>
     intro Bf env env' hΓ fuel hfn v hv
     obtain ⟨fs, fs', hS, hP, _⟩ := hC.ctor c c' hc
@@ -2405,6 +2447,10 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         | .IntegerType, .IntegerType => lowersCheck S n (forallCtx Γ x x' .int) b b' .any
         | .BooleanType, .BooleanType => lowersCheck S n (forallCtx Γ x x' .prim) b b' .any
         | _, _ => false
+    | .TupleSelect (.Tuple es) i, e' =>
+      match nthE es i with
+      | some e => lowersCheck S n Γ e e' k
+      | none => false
     | _, _ => false
 
 /-- Whether each of `es` is lowered to the expression of `es'` at its position, with any
@@ -2631,6 +2677,9 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         split at h
         · exact .weaken (.forallQ (.inl ⟨rfl, rfl⟩) (ih _ _ _ _ h)) hs
         · exact .weaken (.forallQ (.inr ⟨rfl, rfl⟩) (ih _ _ _ _ h)) hs
+        · cases h
+      · split at h
+        · next e hi => exact .tupleSel hi (ih _ _ _ _ h)
         · cases h
       · cases h
     · cases es with

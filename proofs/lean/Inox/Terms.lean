@@ -1585,14 +1585,19 @@ def setSplit (K : List (SmtTerm × Bool)) : SmtTerm → Bool
       decide (__smtx_typeof s = .Set T) && known K (.eq s (.set_empty T)) == some false
   | _ => false
 
+/-- The literals `K` can't all have their values: one of them reduces to the other value. -/
+def clash (K : List (SmtTerm × Bool)) : Bool :=
+  K.any fun (t, b) => decide (red [] t = .Boolean !b)
+
 /-- `φ` holds in the models of the defining equations `eqs` where the literals `K` have their
 values: an implication whose premise makes its conclusion hold, or a term that reduces to true, or
 an instance of a defining equation, or the conclusion of one whose premise holds, or an equality
-by congruence, or the split of a set that is not empty. -/
+by congruence, or the split of a set that is not empty, or any term if the literals clash. -/
 def verify (eqs : List Equation) (K : List (SmtTerm × Bool)) : SmtTerm → Bool
   | .imp p q => decide (__smtx_typeof p = .Bool) && decide (__smtx_typeof q = .Bool) &&
       verifyUnder (fun K' => verify eqs K' q) K p
-  | φ => red K φ = .Boolean true || eqInst eqs φ || mpInst eqs K φ || congEq K φ || setSplit K φ
+  | φ => red K φ = .Boolean true || eqInst eqs φ || mpInst eqs K φ || congEq K φ ||
+      setSplit K φ || clash K
 
 /-- The binding of the constant that a definition `(= v D)` defines to `D`, if `v` is a constant
 whose name Logos doesn't reserve, of a sort that has values and is not that of regular languages,
