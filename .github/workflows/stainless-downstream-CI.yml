@@ -291,6 +291,19 @@ jobs:
         PR_NUMBER: ${{ github.event.pull_request.number }}
         PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         REQUESTED_PRS: ${{ inputs.prs }}
+    - name: Slowest tests
+      # In the log and the job summary, to see which tests hold up the shard
+      if: ${{ !cancelled() }}
+      run: |
+        python3 - "$GITHUB_WORKSPACE/stainless-test-timings/timings.json" <<'EOF' | tee -a "$GITHUB_STEP_SUMMARY"
+        import json, sys
+        tests = json.load(open(sys.argv[1]))['tests']
+        total = sum(t['time'] for t in tests.values())
+        print(f"{len(tests)} tests, {total:.0f} s in all. The slowest:\n")
+        print("| time | status | test |\n|---:|---|---|")
+        for k, t in sorted(tests.items(), key=lambda kt: -kt[1]['time'])[:25]:
+            print(f"| {t['time']:.1f} s | {t['status']} | {k} |")
+        EOF
     - name: Upload test durations
       if: ${{ !cancelled() }}
       uses: actions/upload-artifact@v7
