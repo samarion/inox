@@ -1321,9 +1321,10 @@ def freeDefs (U : List Sig) (bodies : List Expr) : List FunDef :=
   (U.zip bodies).map fun p => .FunDef p.1.name [] (p.1.params.map Prod.fst) p.2
 
 /-- The bodies `bodies` of the functions of `U` are of their types, where the functions have the
-signatures `S`. -/
-def FreeBodies (D : List Data) (S U : List Sig) (bodies : List Expr) : Prop :=
-  bodies.length = U.length ∧ ∀ p ∈ U.zip bodies, HasTy D S p.1.params p.2 p.1.ret
+signatures `S`, or the graph `G` answers their calls with values of their types. -/
+def FreeBodies (G : Graph) (D : List Data) (S U : List Sig) (bodies : List Expr) : Prop :=
+  bodies.length = U.length ∧ ∀ p ∈ U.zip bodies,
+    (G p.1.name = none ∧ HasTy D S p.1.params p.2 p.1.ret) ∨ GraphTy G D p.1
 
 /-- The program of the functions that the equations define, then of the functions `extra`, with
 the datatypes `D`. -/
@@ -1545,17 +1546,20 @@ theorem progTy_of_check (hD : DataOk D) {eqs : List Equation} {U : List Sig}
   · exact hU s hs
 
 /-- Bodies of their types for the functions that no equation defines, as functions of the
-program, without a graph. -/
-theorem freeOk_of_bodies (hD : DataOk D) {eqs : List Equation} {U : List Sig}
+program, or a graph that answers their calls. -/
+theorem freeOk_of_bodies (hD : DataOk D) {G : Graph} {eqs : List Equation} {U : List Sig}
     {bodies : List Expr} (hS : sigCheck D (sigsOf eqs ++ U) = true)
-    (hB : FreeBodies D (sigsOf eqs ++ U) U bodies) :
-    FreeOk noGraph (programWith D eqs (freeDefs U bodies)) D (sigsOf eqs ++ U) U := by
+    (hB : FreeBodies G D (sigsOf eqs ++ U) U bodies) :
+    FreeOk G (programWith D eqs (freeDefs U bodies)) D (sigsOf eqs ++ U) U := by
   intro s hs
   have hnd := (sigOk_of_check hD hS).nodup
   rw [List.map_append] at hnd
   obtain ⟨hnd1, hnd2, hdis⟩ := List.nodup_append.mp hnd
   obtain ⟨b, hp⟩ := exists_zip_left hB.1.symm hs
-  refine .inl ⟨b, ⟨by rfl, ?_⟩, hB.2 _ hp⟩
+  rcases hB.2 _ hp with ⟨hG, hty⟩ | hgr
+  swap
+  · exact .inr hgr
+  refine .inl ⟨b, ⟨hG, ?_⟩, hty⟩
   show lookup_fun (eqs.map funOf ++ freeDefs U bodies) s.name = _
   rw [lookup_fun_append_right _ (fun fd hfd heq => by
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp hfd

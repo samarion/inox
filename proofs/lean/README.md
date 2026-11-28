@@ -1333,8 +1333,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   holds and the constraints after their steps and the functions of the input
   are lowered to the query and the program that Logos reads (`linkCheck`), no
   values of the variables of the input, of their types, make all its
-  constraints evaluate to `true` in its program. It covers first-order inputs,
-  with type parameters, over integers, booleans, reals and datatypes, whose
+  constraints evaluate to `true` in its program, where a function value is of
+  its type when its applications to values of the types of its parameters
+  have values of the type of its result (`FunTyped`). It covers inputs, with
+  type parameters, over integers, booleans, reals and datatypes, whose
   constructors, testers and selectors have other names in the reading of Logos,
   and whose fields of integers are known to be integers, with lets, which the
   lowering inlines or drops, and universal quantifiers over integers and
@@ -1348,7 +1350,17 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   (`holdsCheck`), the query may assume boolean variables of its own (`litOk`),
   and the functions that it calls and that no equation defines have the bodies
   that those of the input are lowered to (`freeBodies`), which the theorem of
-  `no_solution_of_reached` allows. On the corpus, it holds of the 3
+  `no_solution_of_reached` allows. A variable of function values of integers to
+  integers or booleans is lowered to an integer, its code, and its
+  applications to calls of the function of Logos of its type with the code
+  and the arguments (`Lowers.app`), which no equation defines: the theorem of
+  `no_solution_of_reached` is that of the graph whose function of the code of
+  a variable is the application of its value (`appGraph`). A call of a
+  function of the input may be lowered to its body, where its parameters are
+  its arguments, variables or integers (`Lowers.inline`), the bound variable
+  of a quantifier may be renamed, and a constraint that holds through a
+  conditional is lowered to the conditional of what its branches are lowered
+  to. On the corpus, it holds of the 3
   certificates of `error-is-infeasible`, the first 5 of
   `lets-and-assumptions-around-partial-terms`, the first 5 of
   `ground-terms-that-evaluate`, the first 4 of
@@ -1362,8 +1374,9 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   the first of `none-comparisons-with-constructors-without-functions`, the 2nd,
   3rd and 6th of `lambdas-with-partial-bodies-extensional`, the 4 of
   `functions-in-sets-and-fields-extensional` and the regression certificates of
-  `LambdaPointers-Issue115` and `FunctionMatchers`, 37 in all, as
-  `inox-solution --input` says.
+  `LambdaPointers-Issue115` and `FunctionMatchers` and the first 2 of
+  `propositional-bound-quantifier`, 39 in all, as `inox-solution --input`
+  says.
   The encoders aren't in this theorem yet.
 - **The link between the proof and the script.** The checker checks that each
   assumption of the proof is the text of an assert of the script, up to how
