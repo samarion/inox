@@ -8,7 +8,7 @@ import java.io.{BufferedWriter, File, FileWriter}
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicLong
 
-import _root_.smtlib.trees.Terms.{SExpr, SList, SSymbol}
+import _root_.smtlib.trees.Terms.SExpr
 import _root_.smtlib.printer.RecursivePrinter
 
 /** Measurement only: with `-Dinox.smt-stats-dir=<dir>`, each SMT-LIB solver session writes one file to
@@ -44,14 +44,15 @@ object SMTSessionStats {
       digest.update(bytes)
       digest.update(0.toByte)
       val hash = digest.clone().asInstanceOf[MessageDigest].digest().take(16).map("%02x".format(_)).mkString
-      val head = cmd match {
-        case SList(SSymbol(s) :: _) => s
-        case _ => "?"
+      // the commands are mostly smtlib's command classes, not lists, so the head is read from the text
+      val head = command.dropWhile(c => c == '(' || c.isWhitespace).takeWhile(c => !c.isWhitespace && c != '(' && c != ')') match {
+        case "" => "?"
+        case h => h
       }
       val start = System.nanoTime()
       val res = try Right(run) catch { case e: Exception => Left(e) }
       val micros = (System.nanoTime() - start) / 1000
-      val answer = res.fold(e => String.valueOf(e.getMessage), r => RecursivePrinter.toString(r))
+      val answer = res.fold(e => String.valueOf(e.getMessage), r => RecursivePrinter.toString(r)).trim
       // the answer itself for short ones (sat, unsat, unknown, success), its size otherwise
       val shortAnswer = if (answer.length <= 16 && !answer.exists(_.isWhitespace)) answer else "-"
       lines.synchronized {
