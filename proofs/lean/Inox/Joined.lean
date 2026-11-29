@@ -1120,6 +1120,26 @@ def Names.app (a b : Names) : Names :=
   ⟨a.vars ++ b.vars, a.funs ++ b.funs, a.ctors ++ b.ctors, a.fields ++ b.fields,
     a.apps ++ b.apps⟩
 
+/-- The expressions that hold where `q` does: the conjuncts of a conjunction, and the premise
+and the negation of the conclusion of the negation of an implication, `n` deep. -/
+def conjs : Nat → Expr → List Expr
+  | 0, q => [q]
+  | n + 1, .And qs => qs.flatMap (conjs n)
+  | n + 1, .Not (.Implies a b) => conjs n a ++ conjs n (.Not b)
+  | _ + 1, q => [q]
+
+/-- Whether there are no names. -/
+def Names.isEmpty (N : Names) : Bool :=
+  N.vars.isEmpty && N.funs.isEmpty && N.ctors.isEmpty && N.fields.isEmpty && N.apps.isEmpty
+
+/-- The names of the expressions `es'` with those of `es` that `pr` gives, where each of `es'`
+is matched with the first of `es` after the previous match that gives names. -/
+def alignBy (pr : Expr → Expr → Names) : List Expr → List Expr → Names
+  | [], _ | _, [] => {}
+  | a :: as, a' :: as' =>
+    let p := pr a a'
+    if p.isEmpty then alignBy pr as (a' :: as') else p.app (alignBy pr as as')
+
 /-- The names of `e` with those of `e'` at the same positions. They are only candidates, which
 the check checks. -/
 def pairs : Nat → Expr → Expr → Names
@@ -1153,6 +1173,7 @@ def pairs : Nat → Expr → Expr → Names
     | e, .Assume p (.BooleanLiteral true) => pairs n e p
     | .Forall _ b, e' => pairs n b e'
     | .Not (.Implies a b), .And [a', b'] => all [a, .Not b] [a', b']
+    | .Not (.Implies a b), .And qs' => alignBy (pairs n) (conjs 1000 (.Not (.Implies a b))) qs'
     | .Not (.Forall _ b), .Not b' => pairs n b b'
     | .Not (.Not a), e' => pairs n a e'
     | .Implies a b, .Implies (.BooleanLiteral true) (.Or [na, b']) => all [.Not a, b] [na, b']
@@ -1317,6 +1338,48 @@ def ctxVar : Expr → Option Id
 theorem ctxVar_ctxOf (y : Id) (T : Ty) : ctxVar (ctxOf y T).1 = some y := by
   unfold ctxOf; split <;> rfl
 
+/-- The sorts of the input whose values are integers and values of such sorts. -/
+def InputRead.plainSorts (R : InputRead) : List Id :=
+  plainOf R.ctors R.sorts (R.sorts.length + 1) (R.sorts.map fun | .Sort s _ _ _ => s)
+
+/-- The plain sorts of the input whose constructors `κ` all matches, and whose fields are of
+such sorts. -/
+def Link.dataSorts (L : Link) (R : InputRead) : List Id :=
+  let ok := fun s => R.ctors.all fun
+    | .Constructor c s0 _ => s0 != s || (L.κ.lookup c).isSome
+  plainOf R.ctors R.sorts (R.sorts.length + 1) (R.plainSorts.filter ok)
+
+/-- The sort `s` of the input is one of the sorts `dataSorts`, which `plainSort` holds of, and
+whose constructors `κ` all matches. -/
+def Link.dataKind (L : Link) (R : InputRead) (s : Id) : Bool :=
+  let S := L.dataSorts R
+  S.contains s && S.all (plainSort R.ctors R.sorts S) &&
+  R.ctors.all fun | .Constructor c s0 _ => !S.contains s0 || (L.κ.lookup c).isSome
+
+/-- What a variable of the input of the type `T` is lowered to, where it is matched with the
+variable `y` of the query: of the kind of the values of its sort for a sort of `dataKind`. -/
+def Link.ctxD (L : Link) (R : InputRead) (y : Id) (T : Ty) : Expr × LK :=
+  match T with
+  | .ADTType s [] => if L.dataKind R s then (.Variable y, .data s) else ctxOf y T
+  | _ => ctxOf y T
+
+theorem ctxVar_ctxD (L : Link) (R : InputRead) (y : Id) (T : Ty) :
+    ctxVar (L.ctxD R y T).1 = some y := by
+  unfold Link.ctxD; split
+  · split
+    · rfl
+    · exact ctxVar_ctxOf _ _
+  · exact ctxVar_ctxOf _ _
+
+theorem ctxD_cases (L : Link) (R : InputRead) (y : Id) (T : Ty) :
+    L.ctxD R y T = ctxOf y T ∨
+      ∃ s, T = .ADTType s [] ∧ L.dataKind R s = true ∧ L.ctxD R y T = (.Variable y, .data s) := by
+  unfold Link.ctxD; split
+  · split
+    · next h => exact .inr ⟨_, rfl, h, rfl⟩
+    · exact .inl rfl
+  · exact .inl rfl
+
 /-- The variables of the input that are matched, with their kinds. -/
 def Link.ctx (L : Link) (R : InputRead) : Id → Option (Expr × LK) := fun x =>
   match L.ρ.lookup x, R.vars.lookup x with
@@ -1324,7 +1387,7 @@ def Link.ctx (L : Link) (R : InputRead) : Id → Option (Expr × LK) := fun x =>
     if isFunTy T then (L.ψ.lookup x).map fun g => (.Variable y, .code g) else
       match wrapTy L.τ T with
       | some c => some (.Variable y, .wrap c)
-      | none => some (ctxOf y T)
+      | none => some (L.ctxD R y T)
   | _, _ => none
 
 /-- The results of the type `U` of function values are lowered to those of the type `T'` of
@@ -1343,10 +1406,6 @@ theorem baseTy_of_resOk {D : List Data} {τ : List (Id × Id)} {U T' : Ty}
 
 /-- The variable of the input that is matched with the variable `y` of the query. -/
 def Link.pre (L : Link) (y : Id) : Option Id := (L.ρ.find? (·.2 == y)).map (·.1)
-
-/-- The sorts of the input whose values are integers and values of such sorts. -/
-def InputRead.plainSorts (R : InputRead) : List Id :=
-  plainOf R.ctors R.sorts (R.sorts.length + 1) (R.sorts.map fun | .Sort s _ _ _ => s)
 
 /-- The applications of the variable `x` of the input call the function `g` of Logos: `x` is of
 the type of function values of `g`, and `g` is a function that no equation defines and that
@@ -2663,16 +2722,24 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
         · cases he
       · cases h
 
+/-- The conjuncts of a conjunction. -/
+def andArgs : Expr → Option (List Expr)
+  | .And qs => some qs
+  | _ => none
+
 /-- Whether the constraint `q` of the input is lowered to the expression `q'` of the query where
 it holds: as an expression (`lowersCheck`), as the assumption that it holds, `(assume q' true)`,
 conjunct by conjunct, or, the negation of an implication, as the conjunction of its premise and
-of the negation of its conclusion. The query may also assume what an expression of `T`, which
+of the negation of its conclusion, or as a conjunction of what expressions that hold where it
+does (`conjs`) are lowered to. The query may also assume what an expression of `T`, which
 holds, is lowered to. -/
 def holdsCheck (S : LSig) (M : List (Id × List Ty × Id)) (Γ : Id → Option (Expr × LK))
     (T : List Expr) (ω : List (Id × Id)) (X : List Expr) : Nat → Expr → Expr → Bool
   | 0, _, _ => false
   | n + 1, q, q' =>
     lowersCheck S 1000 Γ q q' .any ||
+    (andArgs q').any (fun qs' =>
+      qs'.all fun a' => (conjs 1000 q).any fun a => holdsCheck S M Γ T ω X n a a') ||
     match q, q' with
     | q, .Assume p (.BooleanLiteral true) => holdsCheck S M Γ T ω X n q p
     | q, .Assume p b' =>
@@ -2972,6 +3039,50 @@ theorem has_of_typed {K : Id → Option (Id × List LK)} {cs : List Constructor}
   | _, _, .bv _ => .prim rfl
   | _, _, .tparam _ _ => .prim rfl
   | _, _, .refine h => by rw [kindOfTy]; exact has_of_typed h
+
+mutual
+/-- A value of a field type of the sorts `S`, which `plainSort` holds of, is of the kind of the
+field, where the constructors of those sorts are of their fields' kinds in `K`. -/
+theorem has_data_of_ofTy {K : Id → Option (Id × List LK)} {cs : List Constructor}
+    {ss : List ADTSort} {S : List Id} (hS : S.all (plainSort cs ss S) = true)
+    (hK : ∀ c s fs, lookup_ctor cs c = .Ok (.Constructor c s fs) → s ∈ S →
+      K c = some (s, fs.map fieldKindOf)) :
+    ∀ {T : Ty} {v : Value}, OfTy cs ss T v → plainField S T = true →
+      Has K Cd (fieldKindOfTy T) v
+  | _, _, .int _, _ => .int _
+  | _, _, .bool _, h => by simp [plainField] at h
+  | _, _, .real _, h => by simp [plainField] at h
+  | _, _, .bv _, h => by simp [plainField] at h
+  | _, _, .tparam _ _, h => by simp [plainField] at h
+  | _, _, .refine hv, h => by
+    rw [fieldKindOfTy]; exact has_data_of_ofTy hS hK hv (by rw [plainField] at h; exact h)
+  | _, _, @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs hl hvs, h => by
+    cases tps with
+    | cons _ _ => simp [plainField] at h
+    | nil =>
+    simp only [plainField, List.contains_iff_mem] at h
+    have hp := List.all_eq_true.mp hS s h
+    simp only [plainSort, Bool.and_eq_true, List.all_eq_true] at hp
+    have hf := hp.2 _ (lookup_ctor_mem hc).1
+    simp only [bne_self_eq_false, Bool.false_or] at hf
+    have h0 : tparams = [] := List.eq_nil_of_length_eq_zero hl
+    subst h0
+    simp only [List.zip_nil_left, Inox.Simplified.substParams_nil] at hvs
+    rw [fieldKindOfTy]
+    exact .data (hK c s fs hc h) (has_data_of_ofTys hS hK hvs hf)
+/-- `has_data_of_ofTy` of each field. -/
+theorem has_data_of_ofTys {K : Id → Option (Id × List LK)} {cs : List Constructor}
+    {ss : List ADTSort} {S : List Id} (hS : S.all (plainSort cs ss S) = true)
+    (hK : ∀ c s fs, lookup_ctor cs c = .Ok (.Constructor c s fs) → s ∈ S →
+      K c = some (s, fs.map fieldKindOf)) :
+    ∀ {fs : List Param} {vs : List Value}, OfTys cs ss fs vs →
+      (fs.all fun | .Param _ T => plainField S T) = true →
+      Has K Cd (.tuple (fs.map fieldKindOf)) (.TupleV vs)
+  | _, _, .nil, _ => .tupleNil
+  | _, _, .cons hv hr, h => by
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    exact .tupleCons (has_data_of_ofTy hS hK hv h.1) (has_data_of_ofTys hS hK hr h.2)
+end
 
 /-- A value of a primitive type is lowered to its unsigned view. -/
 theorem lowerV_prim {K : Id → Option Id} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
@@ -3417,6 +3528,23 @@ theorem lookup_nodup {β : Type} {l : List (Id × β)} {p : Id × β}
 
 /-- Where a constraint of the input holds, the expression of the query that it is lowered to
 holds (`holdsCheck`). -/
+theorem conjs_true {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} :
+    ∀ (n : Nat) (q : Expr), feval G O P f env q = .Ok (.BoolV true) →
+      ∀ a ∈ conjs n q, feval G O P f env a = .Ok (.BoolV true)
+  | 0, q, h, a, ha => by simp only [conjs, List.mem_singleton] at ha; subst ha; exact h
+  | n + 1, q, h, a, ha => by
+    unfold conjs at ha
+    split at ha
+    all_goals first
+      | (simp only [List.mem_singleton] at ha; subst ha; exact h)
+      | (obtain ⟨e, he, hae⟩ := List.mem_flatMap.mp ha
+         simp only [feval] at h
+         exact conjs_true _ e ((eval_and_true _).mp h e he) a hae)
+      | (obtain ⟨h1, h2⟩ := not_implies_true h
+         rcases List.mem_append.mp ha with ha | ha
+         · exact conjs_true _ _ h1 a ha
+         · exact conjs_true _ _ h2 a ha)
+
 theorem holds_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound)
     (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
@@ -3439,12 +3567,22 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
   | n + 1, q, q', fuel, h0, hT, h, hq => by
     unfold holdsCheck at h
     simp only [Bool.or_eq_true] at h
-    rcases h with h | h
+    rcases h with (h | h) | h
     · obtain ⟨_, v', rv, hm⟩ :=
         lowers_eval hO hF hC hG hApp hInl fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ h)
         B env env' hE fuel (Int.self_le_toNat fuel) _ hq
       rw [vr_bool rv] at hm
       exact hm
+    · cases q' <;> simp only [andArgs, Option.any_none, Bool.false_eq_true,
+        Option.any_some] at h
+      next qs' =>
+      intro f hf
+      simp only [feval]
+      rw [eval_and_true]
+      intro a' ha'
+      obtain ⟨a, ha, hh⟩ := List.any_eq_true.mp (List.all_eq_true.mp h a' ha')
+      exact holds_sound hO hF hC hG hApp hInl hU hty hE hW n a a' fuel h0 hT hh
+        (conjs_true 1000 q hq a ha) f hf
     · split at h
       · next p =>
         intro f hf
@@ -4331,9 +4469,9 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           refine ⟨_, hv1, .wrap i, _, ⟨i, [], rfl, rfl⟩, fun _ _ => ?_⟩
           simp only [feval, env_vars, hl, hgv]
        · next hw =>
-        have hyk : ctxOf y0 T = (y, k) := Option.some.inj hx'
+        have hyk : L.ctxD R y0 T = (y, k) := Option.some.inj hx'
         have hyv : ctxVar y = some y0 := by
-          rw [show y = (ctxOf y0 T).1 by rw [hyk]]; exact ctxVar_ctxOf y0 T
+          rw [show y = (L.ctxD R y0 T).1 by rw [hyk]]; exact ctxVar_ctxD L R y0 T
         simp only [hx, hyv, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at hc
         obtain ⟨hpre, y1, hy1, hy⟩ := hc
         obtain ⟨v, hv1, hv2, hgv⟩ := hg x T y0 h2 hpre
@@ -4347,19 +4485,10 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         have hlv : lookup_var (env_vars (Env.Env [] bs')) y0 =
             .Ok (lowerV (L.sig R).ctors v) := by
           rw [← lowerIn_none hw, ← hgv]; exact hl
-        unfold ctxOf at hyk
-        split at hyk
-        · next hs =>
-          cases hyk
-          cases hv2 <;> simp [isSignedTy] at hs
-          subst hs
-          refine ⟨.prim rfl, _, .prim rfl, fun _ _ => ?_⟩
-          simp only [feval, hlv, lowerV]
-        · next hs =>
-          cases hyk
-          have hk := has_of_typed (K := (L.sig R).kinds) (Cd := CodeTy O R L) hv2
-          refine ⟨hk, lowerV (L.sig R).ctors v, ?_, fun _ _ => by simp only [feval, hlv]⟩
-          apply vk_of_vr (kindOfTy_plain T)
+        have hk := has_of_typed (K := (L.sig R).kinds) (Cd := CodeTy O R L) hv2
+        have hvr : isSignedTy T = false →
+            VR (L.sig R).ctors (codes R bs) v (lowerV (L.sig R).ctors v) := by
+          intro hs
           rcases hc'.1 with ((hp | hd) | hfn) | hwr
           · have hTp := primEq_prim hp
             have hu : lowerV (L.sig R).ctors v = v := by
@@ -4370,6 +4499,35 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           · exact (lower_ty hdm hv2 hd).1
           · simp_all
           · simp [hw] at hwr
+        rcases ctxD_cases L R y0 T with he | ⟨s, rfl, hdk, he⟩
+        · rw [he] at hyk
+          unfold ctxOf at hyk
+          split at hyk
+          · next hs =>
+            cases hyk
+            cases hv2 <;> simp [isSignedTy] at hs
+            subst hs
+            refine ⟨.prim rfl, _, .prim rfl, fun _ _ => ?_⟩
+            simp only [feval, hlv, lowerV]
+          · next hs =>
+            cases hyk
+            refine ⟨hk, lowerV (L.sig R).ctors v, ?_, fun _ _ => by simp only [feval, hlv]⟩
+            exact vk_of_vr (kindOfTy_plain T) (hvr (by simpa using hs))
+        · rw [he] at hyk
+          cases hyk
+          simp only [Link.dataKind, Bool.and_eq_true, List.all_eq_true] at hdk
+          obtain ⟨⟨hsS, hS⟩, hκc⟩ := hdk
+          have hK : ∀ c s fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) →
+              s ∈ L.dataSorts R → (L.sig R).kinds c = some (s, fs.map fieldKindOf) := by
+            intro c s fs hc hs
+            have := hκc _ (lookup_ctor_mem hc).1
+            simp [hs, Option.isSome_iff_exists] at this
+            obtain ⟨c', hc'⟩ := this
+            simp only [Link.sig, hc', hc]
+          have hd := has_data_of_ofTy (Cd := CodeTy O R L) (List.all_eq_true.mpr hS) hK hv2
+            (by simpa [plainField] using hsS)
+          exact ⟨hd, lowerV (L.sig R).ctors v, vk_of_vr rfl (hvr rfl),
+            fun _ _ => by simp only [feval, hlv]⟩
     · cases hx'
   have hAWsub : List.Sublist (AW.map Prod.fst) ((L.wkeys R).map Prod.fst) :=
     flatMap_sub fun e _ => wits_sub O R.program L.ω _ e

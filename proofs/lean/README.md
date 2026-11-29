@@ -1417,6 +1417,11 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   applications (`unintApps`), so that the solutions are of all its function
   values, its interpretations among them; the others are called in the
   program, of any interpretations, one per type instance.
+  A variable of a sort whose constructors are all lowered, and whose fields
+  are integers and values of such sorts, is of the kind of the values of the
+  sort (`Link.dataSorts`, `has_data_of_ofTy`), so that its selections are
+  lowered, and a conjunction is lowered to one whose conjuncts are those that
+  it holds through (`conjs`, `alignBy`).
   Their results may be refined, by their parameters where those are named, as
   Inox's dependent types of function values do: the solutions are of these
   types (`funTys`), which are lowered without their refinements (`plainTy`).
@@ -1463,16 +1468,17 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   `constructions-under-invariants`, that of
   `bitvector-division-by-zero-is-total`, the first of
   `empty-function-codomains`, that of `empty-type-parameter`, that of
-  `unification`, the second of
+  `unification`, the 2 of
   `cache-tree-inside-and-outside-of-a-quantifier-domain`, the first of
   `quantifiers-in-connectives-over-partial-bodies` and its last 3, that of
   `size-negative`, the first of
   `none-comparisons-with-constructors-without-functions`, the 2nd, 3rd and 6th
   of `lambdas-with-partial-bodies-extensional`, the 4 of
   `functions-in-sets-and-fields-extensional` and the regression certificates of
-  `LambdaPointers-Issue115`, `FunctionMatchers` and the second of `Lambdas3`,
-  and the first 2 of `propositional-bound-quantifier`, 48 in all, as
-  `inox-solution --input` says.
+  `LambdaPointers-Issue115`, `FunctionMatchers`, the second of `Lambdas3` and
+  the third of `STLCTerms`, and the first 2 of
+  `propositional-bound-quantifier`, 50 in all, as `inox-solution --input`
+  says.
   The encoders aren't in this theorem yet.
 - **The link between the proof and the script.** The checker checks that each
   assumption of the proof is the text of an assert of the script, up to how
