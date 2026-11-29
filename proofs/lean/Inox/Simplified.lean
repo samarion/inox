@@ -113,6 +113,10 @@ inductive OfTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Pr
   /-- A value of a type parameter that no type argument binds, such as an uninterpreted sort of
   the input: an integer, as Inox types it. -/
   | tparam (a : Id) (i : Int) : OfTy cs ss (.TypeParameter a) (.IntV i)
+  /-- A value of a refinement type: of the type it refines. Whether the predicate holds of it is
+  what `has_type` checks. -/
+  | refine {x : Id} {T : Ty} {p : Expr} {v : Value} (h : OfTy cs ss T v) :
+      OfTy cs ss (.RefinementType x T p) v
 /-- The values `vs` are of the types of the fields `fs`, position by position. -/
 inductive OfTys (cs : List Constructor) (ss : List ADTSort) :
     List Param → List Value → Prop where
@@ -3250,6 +3254,7 @@ theorem typed_refl (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
   | _, _, .real _ => by rw [hO.value_eq]; simp
   | _, _, .bv _ => by rw [hO.value_eq]; simp
   | _, _, .tparam _ _ => by rw [hO.value_eq]; simp
+  | _, _, .refine h => typed_refl hO hEq h
   | _, _, .adt _ _ _ hvs => by
     rw [hO.value_eq]
     simp only [hEq, dite_true]
@@ -3264,6 +3269,15 @@ theorem fields_refl (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
     simp only [typed_refl hO hEq h, dite_true]
     exact fields_refl hO hEq hr
 end
+
+/-- A value of a type is of a type that isn't a refinement type: the type that it refines, if
+it is one. -/
+theorem ofTy_base {cs : List Constructor} {ss : List ADTSort} :
+    ∀ {T : Ty} {v : Value}, OfTy cs ss T v →
+      ∃ T0, OfTy cs ss T0 v ∧ (T0 matches .RefinementType _ _ _) = false
+  | _, _, .refine h => ofTy_base h
+  | _, _, h@(.int _) | _, _, h@(.bool _) | _, _, h@(.real _) | _, _, h@(.bv _)
+  | _, _, h@(.tparam _ _) | _, _, h@(.adt _ _ _ _) => ⟨_, h, rfl⟩
 
 theorem fields_length {cs : List Constructor} {ss : List ADTSort} :
     ∀ {fs : List Param} {vs : List Value},
@@ -3427,7 +3441,9 @@ theorem etaCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Construct
           obtain ⟨rfl, rfl⟩ := hsel0
           rw [eval] at hw0
           simp only [eval, hx] at hw0
+          obtain ⟨T0, ht, hnr⟩ := ofTy_base ht
           cases ht with
+          | refine _ => simp at hnr
           | int _ => simp at hw0
           | bool _ => simp at hw0
           | real _ => simp at hw0
