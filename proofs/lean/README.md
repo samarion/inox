@@ -1445,7 +1445,17 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   without type parameters is lowered to the application of the code of its
   interpretation, which a function of Logos of no parameters gives
   (`Lowers.unint`, `unintsCheck`), so that its interpretation is a function
-  value of its type without refinements (`InputRead.fvTy`). Where that type
+  value of its type without refinements (`InputRead.fvTy`). A function of
+  the input with type parameters whose body calls such a function with type
+  arguments is lowered at the one instance of the function of Logos that it
+  is matched with (`Link.θs`, `LSig.finst`), where its type parameters have
+  the types of the instance (`LSig.scope`, `TyOk`), its calls with type
+  arguments of those types (`TysAt`), and a call of an uninterpreted
+  function with type arguments of the types of its one instance is lowered
+  to the application of the code of its interpretation at that instance
+  (`Lowers.unintT`), whose interpretations are of their types at their type
+  arguments (`tyAt`). Boolean arguments of these applications are of the
+  kind of the Booleans (`LK.bool`). Where that type
   is a dependent type of integers to integers whose result is refined by
   comparisons, the refinement of the results of the calls of the function of
   Logos of its applications, with its code, is assumed (`Link.resultRefs`),
