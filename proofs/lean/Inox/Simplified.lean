@@ -118,6 +118,9 @@ inductive OfTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Pr
   what `has_type` checks. -/
   | refine {x : Id} {T : Ty} {p : Expr} {v : Value} (h : OfTy cs ss T v) :
       OfTy cs ss (.RefinementType x T p) v
+  /-- A function value: a closure. What its applications are is what `has_type` checks. -/
+  | fn {Ts : List Ty} {U : Ty} {ps : List Param} {b : Expr} {e : Env} :
+      OfTy cs ss (.FunctionType Ts U) (.ClosureV ps b e)
 /-- The values `vs` are of the types of the fields `fs`, position by position. -/
 inductive OfTys (cs : List Constructor) (ss : List ADTSort) :
     List Param → List Value → Prop where
@@ -3175,6 +3178,73 @@ def typedVar (Fs : List Fact) (x : Id) : Bool :=
     | .typed y _ => y == x
     | _ => false
 
+mutual
+/-- The type has no types of function values: its values are compared by `value_eq` without
+comparing closures. -/
+def noFnTy : Ty → Bool
+  | .IntegerType | .BooleanType | .RealType | .BVType _ _ | .TypeParameter _ => true
+  | .ADTType _ args => noFnTys args
+  | .RefinementType _ T _ => noFnTy T
+  | _ => false
+/-- `noFnTy` of each type. -/
+def noFnTys : List Ty → Bool
+  | [] => true
+  | T :: Ts => noFnTy T && noFnTys Ts
+end
+
+/-- The fields of the constructors have no types of function values. -/
+def ctorsNoFn (cs : List Constructor) : Bool :=
+  cs.all fun | .Constructor _ _ fs => fs.all fun | .Param _ T => noFnTy T
+
+/-- `x` has a type without types of function values in the facts. -/
+def typedVarNF (Fs : List Fact) (x : Id) : Bool :=
+  Fs.any fun
+    | .typed y T => y == x && noFnTy T
+    | _ => false
+
+theorem noFnTys_mem : ∀ {Ts : List Ty}, noFnTys Ts = true → ∀ T ∈ Ts, noFnTy T = true
+  | [], _, _, h => by cases h
+  | T :: Ts, h, U, hU => by
+    simp only [noFnTys, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hU with rfl | hU
+    · exact h.1
+    · exact noFnTys_mem h.2 U hU
+
+theorem noFn_lookup_zip : ∀ {xs : List Id} {Ts : List Ty} {a : Id} {U : Ty},
+    noFnTys Ts = true → (xs.zip Ts).lookup a = some U → noFnTy U = true
+  | [], _, _, _, _, h => by simp at h
+  | _ :: _, [], _, _, _, h => by simp at h
+  | x :: xs, T :: Ts, a, U, hT, h => by
+    simp only [noFnTys, Bool.and_eq_true] at hT
+    simp only [List.zip_cons_cons, List.lookup_cons] at h
+    split at h
+    · cases h; exact hT.1
+    · exact noFn_lookup_zip hT.2 h
+
+mutual
+theorem noFn_substTy {σ : List (Id × Ty)} (hσ : ∀ a U, σ.lookup a = some U → noFnTy U = true) :
+    ∀ T : Ty, noFnTy T = true → noFnTy (substTy σ T) = true
+  | .TypeParameter a, _ => by
+    simp only [substTy]
+    cases h : σ.lookup a with
+    | none => rfl
+    | some U => exact hσ a U h
+  | .ADTType s args, h => by
+    simp only [substTy, noFnTy] at h ⊢
+    exact noFn_substTys hσ args h
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h
+  | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
+  | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
+    simpa only [substTy] using h
+theorem noFn_substTys {σ : List (Id × Ty)} (hσ : ∀ a U, σ.lookup a = some U → noFnTy U = true) :
+    ∀ Ts : List Ty, noFnTys Ts = true → noFnTys (substTys σ Ts) = true
+  | [], _ => rfl
+  | T :: Ts, h => by
+    simp only [noFnTys, Bool.and_eq_true, substTys] at h ⊢
+    exact ⟨noFn_substTy hσ T h.1, noFn_substTys hσ Ts h.2⟩
+end
+
 /-- No datatype of `ss` has an equality of its own. -/
 def noEq (ss : List ADTSort) : Bool :=
   ss.all fun | .Sort _ _ _ eq => eq.isNone
@@ -3248,27 +3318,43 @@ variable {O : Oracle} {P : Program}
 
 mutual
 theorem typed_refl (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
-    {cs : List Constructor} {ss : List ADTSort} :
-    ∀ {T : Ty} {v : Value}, OfTy cs ss T v → O.value_eq P v v = .Ok true
-  | _, _, .int _ => by rw [hO.value_eq]; simp
-  | _, _, .bool _ => by rw [hO.value_eq]; simp
-  | _, _, .real _ => by rw [hO.value_eq]; simp
-  | _, _, .bv _ => by rw [hO.value_eq]; simp
-  | _, _, .tparam _ _ => by rw [hO.value_eq]; simp
-  | _, _, .refine h => typed_refl hO hEq h
-  | _, _, .adt _ _ _ hvs => by
+    {cs : List Constructor} {ss : List ADTSort} (hcs : ctorsNoFn cs = true) :
+    ∀ {T : Ty} {v : Value}, OfTy cs ss T v → noFnTy T = true → O.value_eq P v v = .Ok true
+  | _, _, .int _, _ => by rw [hO.value_eq]; simp
+  | _, _, .bool _, _ => by rw [hO.value_eq]; simp
+  | _, _, .real _, _ => by rw [hO.value_eq]; simp
+  | _, _, .bv _, _ => by rw [hO.value_eq]; simp
+  | _, _, .tparam _ _, _ => by rw [hO.value_eq]; simp
+  | _, _, .fn, hT => by simp [noFnTy] at hT
+  | _, _, .refine h, hT => typed_refl hO hEq hcs h (by simpa [noFnTy] using hT)
+  | _, _, @OfTy.adt _ _ c s tps fs vs tparams _ _ hc _ _ hvs _ _, hT => by
     rw [hO.value_eq]
     simp only [hEq, dite_true]
-    exact fields_refl hO hEq hvs
+    refine fields_refl hO hEq hcs hvs ?_
+    have hfs : ∀ p ∈ fs, (match p with | .Param _ T => noFnTy T) = true := by
+      obtain ⟨hm, -⟩ := lookup_ctor_mem hc
+      have := List.all_eq_true.mp hcs _ hm
+      simpa using this
+    simp only [noFnTy] at hT
+    clear hvs hc
+    induction fs with
+    | nil => rfl
+    | cons q fs ih =>
+      cases q with
+      | Param f T =>
+      simp only [substParams, List.all_cons, Bool.and_eq_true]
+      exact ⟨noFn_substTy (fun a U h => noFn_lookup_zip hT h) T (hfs _ List.mem_cons_self),
+        ih fun p hp => hfs p (List.mem_cons_of_mem _ hp)⟩
 theorem fields_refl (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
-    {cs : List Constructor} {ss : List ADTSort} :
+    {cs : List Constructor} {ss : List ADTSort} (hcs : ctorsNoFn cs = true) :
     ∀ {fs : List Param} {vs : List Value}, OfTys cs ss fs vs →
-      O.values_eq P vs vs = .Ok true
-  | _, _, .nil => by rw [hO.values_eq]
-  | _, _, .cons h hr => by
+      fs.all (fun | .Param _ T => noFnTy T) = true → O.values_eq P vs vs = .Ok true
+  | _, _, .nil, _ => by rw [hO.values_eq]
+  | _, _, .cons h hr, hT => by
+    simp only [List.all_cons, Bool.and_eq_true] at hT
     rw [hO.values_eq]
-    simp only [typed_refl hO hEq h, dite_true]
-    exact fields_refl hO hEq hr
+    simp only [typed_refl hO hEq hcs h hT.1, dite_true]
+    exact fields_refl hO hEq hcs hr hT.2
 end
 
 /-- A value of a type is of a type that isn't a refinement type: the type that it refines, if
@@ -3278,7 +3364,7 @@ theorem ofTy_base {cs : List Constructor} {ss : List ADTSort} :
       ∃ T0, OfTy cs ss T0 v ∧ (T0 matches .RefinementType _ _ _) = false
   | _, _, .refine h => ofTy_base h
   | _, _, h@(.int _) | _, _, h@(.bool _) | _, _, h@(.real _) | _, _, h@(.bv _)
-  | _, _, h@(.tparam _ _) => ⟨_, h, rfl⟩
+  | _, _, h@(.tparam _ _) | _, _, h@.fn => ⟨_, h, rfl⟩
   | _, _, .adt hc hs hl hvs he => ⟨_, .adt hc hs hl hvs he, rfl⟩
 
 theorem fields_length {cs : List Constructor} {ss : List ADTSort} :
@@ -3362,6 +3448,19 @@ theorem typedVar_holds {Fs : List Fact} {x : Id} {fuel : Int} {env : Env}
     exact ⟨T, w, hw, ht⟩
   | _ => simp at hm
 
+theorem typedVarNF_holds {Fs : List Fact} {x : Id} {fuel : Int} {env : Env}
+    (h : typedVarNF Fs x = true) (hF : ∀ f ∈ Fs, f.Holds O P fuel env) :
+    ∃ T w, lookup_var (env_vars env) x = .Ok w ∧ OfTy (ctorsOf P) (sortsOf P) T w ∧
+      noFnTy T = true := by
+  obtain ⟨f, hf, hm⟩ := List.any_eq_true.mp h
+  cases f with
+  | typed y T =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at hm
+    obtain ⟨rfl, hT⟩ := hm
+    obtain ⟨w, hw, ht⟩ := hF _ hf
+    exact ⟨T, w, hw, ht, hT⟩
+  | _ => simp at hm
+
 theorem noInvOf_eq {ss : List ADTSort} {s : Id} (h : noInvOf ss s = true) :
     ∃ t eq, lookup_sort ss s = .Ok (.Sort t [] none eq) := by
   unfold noInvOf at h
@@ -3371,28 +3470,29 @@ theorem noInvOf_eq {ss : List ADTSort} {s : Id} (h : noInvOf ss s = true) :
 
 /-- `arith` on the equality of a variable of a datatype without an equality of its own with
 itself, which is `true`. -/
-def reflCheck (ss : List ADTSort) (Fs : List Fact) (t t' : Expr) : Bool :=
+def reflCheck (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) (t t' : Expr) :
+    Bool :=
   match t with
   | .Equals a b =>
-    isTrue t' && exprEq 1000 a b && noEq ss &&
+    isTrue t' && exprEq 1000 a b && noEq ss && ctorsNoFn cs &&
       match a with
-      | .Variable x => typedVar Fs x
+      | .Variable x => typedVarNF Fs x
       | _ => false
   | _ => false
 
 theorem reflCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
     (hP : P = .Program fns cs ss is eqm) {Fs : List Fact} {t t' : Expr}
-    (h : reflCheck ss Fs t t' = true) : Refines O P Fs t t' := by
+    (h : reflCheck cs ss Fs t t' = true) : Refines O P Fs t t' := by
   intro fuel env v hF hv
   unfold reflCheck at h
   split at h
   · next a b =>
     simp only [Bool.and_eq_true] at h
-    obtain ⟨⟨⟨ht, he⟩, hq⟩, hx⟩ := h
+    obtain ⟨⟨⟨⟨ht, he⟩, hq⟩, hcs⟩, hx⟩ := h
     split at hx
     · next x =>
-      obtain ⟨T, w, hw, hty⟩ := typedVar_holds hx hF
+      obtain ⟨T, w, hw, hty, hT⟩ := typedVarNF_holds hx hF
       obtain ⟨x1, y1, s1, hx1, hy1, hs1, rfl⟩ := eval_equals_ok hv
       rw [← exprEq_eq _ _ _ he, hx1] at hy1
       cases hy1
@@ -3401,7 +3501,7 @@ theorem reflCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Construc
       cases hx1
       have hEq : ∀ c, sort_equality P c = none := by
         subst hP; exact sort_equality_none hq
-      rw [typed_refl hO hEq hty] at hs1
+      rw [typed_refl hO hEq (by subst hP; exact hcs) hty hT] at hs1
       cases hs1
       rw [isTrue_eq ht]; simp [eval]
     · cases hx
@@ -3451,6 +3551,7 @@ theorem etaCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Construct
           | real _ => simp at hw0
           | bv _ => simp at hw0
           | tparam _ _ => simp at hw0
+          | fn => simp at hw0
           | @adt c0 s0 tps0 fs0 vs0 tparams0 inv0 eq0 hc0 hs0 hl0 hvs0 vtps0 he0 =>
             simp only [ctorsOf] at hc0
             simp only [hc0] at hw0
@@ -3665,7 +3766,7 @@ def ruleCheck (cs : List Constructor) (ss : List ADTSort) :
   | "select", _, t, t' => selectCheck cs t t'
   | "bind", _, t, t' => bindCheck t t'
   | "expand", Fs, t, t' => expandCheck Fs t t'
-  | "arith", Fs, t, t' => arithCheck Fs t t' || reflCheck ss Fs t t'
+  | "arith", Fs, t, t' => arithCheck Fs t t' || reflCheck cs ss Fs t t'
   | "eta", Fs, t, t' => etaCheck cs ss Fs t t'
   | "evaluate", _, t, t' => evaluateCheck t t' || lamNeCheck t t' || alphaCheck t t'
   | "unused", _, t, t' => unusedCheck t t'

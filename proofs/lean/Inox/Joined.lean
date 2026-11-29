@@ -108,6 +108,12 @@ def kindOfTy : Ty → LK
   | .RefinementType _ T _ => kindOfTy T
   | _ => .prim
 
+/-- A type of function values, possibly refined. -/
+def isFnTy : Ty → Bool
+  | .FunctionType _ _ | .PiType _ _ => true
+  | .RefinementType _ T _ => isFnTy T
+  | _ => false
+
 /-- The type of function values that are read: of parameters that are integers, of datatypes
 or of type parameters, and of an integer, Boolean or type parameter
 result. -/
@@ -943,7 +949,8 @@ function value is of its type where its applications to values of the types of i
 have values of the type of its result, as Inox types them (`FunTyped`). -/
 def InputSolution (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
   List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
-      O.has_type R.program (Env.Env [] []) v T = true) ∨ FunTyped O R T v) vs
+      O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
+      FunTyped O R T v) vs
     (R.vars.map fun p => R.tyOf p.1 p.2) ∧
     ∃ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs ∧
       ∀ q ∈ R.query, ∃ n, eval O R.program n (Env.Env [] bs) q = .Ok (.BoolV true)
@@ -955,27 +962,29 @@ def InputRead.funTysOk (R : InputRead) : Bool :=
     | none => true
 
 theorem not_ofTy_fun {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : Value}
-    (h : OfTy cs ss T v) (hT : plainTy T ≠ T) : False := by
-  cases h <;> simp [plainTy] at hT
+    (h : OfTy cs ss T v) (hT : plainTy T ≠ T) (hf : isFnTy T = false) : False := by
+  cases h <;> simp_all [plainTy, isFnTy]
 
 /-- Values of the types of the variables of the input are values of the types of `vars`. -/
 theorem typed_vars {O : Oracle} {R : InputRead} (hR : R.funTysOk = true) :
     ∀ (ps : List (Id × Ty)) (vs : List Value), (∀ p ∈ ps, p ∈ R.vars) →
     List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
-      O.has_type R.program (Env.Env [] []) v T = true) ∨ FunTyped O R T v) vs
+      O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
+      FunTyped O R T v) vs
       (ps.map fun p => R.tyOf p.1 p.2) →
     List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
-      O.has_type R.program (Env.Env [] []) v T = true) ∨ FunPlain O R T v) vs
+      O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
+      FunPlain O R T v) vs
       (ps.map Prod.snd)
   | [], _, _, h => by simpa using h
   | (x, T) :: ps, v :: vs, hm, .cons h hs => by
     refine .cons ?_ (typed_vars hR ps vs (fun p hp => hm p (by simp [hp])) hs)
     have hx := List.all_eq_true.mp hR (x, T) (hm (x, T) (by simp))
     change (OfTy R.ctors R.sorts (R.tyOf x T) v ∧
-      O.has_type R.program (Env.Env [] []) v (R.tyOf x T) = true) ∨
-        FunTyped O R (R.tyOf x T) v at h
-    change (OfTy R.ctors R.sorts T v ∧ O.has_type R.program (Env.Env [] []) v T = true) ∨
-      FunPlain O R T v
+      O.has_type R.program (Env.Env [] []) v (R.tyOf x T) = true ∧
+        isFnTy (R.tyOf x T) = false) ∨ FunTyped O R (R.tyOf x T) v at h
+    change (OfTy R.ctors R.sorts T v ∧ O.has_type R.program (Env.Env [] []) v T = true ∧
+      isFnTy T = false) ∨ FunPlain O R T v
     unfold InputRead.tyOf at h
     cases hl : R.funTys.lookup x with
     | none =>
@@ -989,7 +998,7 @@ theorem typed_vars {O : Oracle} {R : InputRead} (hR : R.funTysOk = true) :
       rcases h with h | h
       · by_cases hp : plainTy T' = T'
         · rw [hp]; exact .inl h
-        · exact absurd h.1 (fun h1 => not_ofTy_fun h1 hp)
+        · exact absurd h.1 (fun h1 => not_ofTy_fun h1 hp h.2.2)
       · exact .inr (funTyped_plain h)
 
 /-- What the constraint `q` is after the steps of its simplification, if they hold. -/
@@ -3472,14 +3481,16 @@ theorem prim_of_kind {K : Id → Option (Id × List Ty × List LK)} {T : Ty} (hT
 
 /-- A value of a type has the kind of the type. -/
 theorem has_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : List Constructor}
-    {ss : List ADTSort} : ∀ {T : Ty} {v : Value}, OfTy cs ss T v → Has K Cd (kindOfTy T) v
-  | _, _, .int _ => .int _
-  | _, _, .bool _ => .prim rfl
-  | _, _, .real _ => .prim rfl
-  | _, _, .adt _ _ _ _ => .any _
-  | _, _, .bv _ => .prim rfl
-  | _, _, .tparam _ _ => .prim rfl
-  | _, _, .refine h => by rw [kindOfTy]; exact has_of_typed h
+    {ss : List ADTSort} : ∀ {T : Ty} {v : Value}, OfTy cs ss T v → isFnTy T = false →
+      Has K Cd (kindOfTy T) v
+  | _, _, .int _, _ => .int _
+  | _, _, .bool _, _ => .prim rfl
+  | _, _, .real _, _ => .prim rfl
+  | _, _, .adt _ _ _ _, _ => .any _
+  | _, _, .bv _, _ => .prim rfl
+  | _, _, .tparam _ _, _ => .prim rfl
+  | _, _, .fn, hf => by simp [isFnTy] at hf
+  | _, _, .refine h, hf => by rw [kindOfTy]; exact has_of_typed h (by simpa [isFnTy] using hf)
 
 theorem instFields_eq (L : Link) (R : InputRead) (s : Id) (fs : List Param) :
     L.instFields R s fs = instFieldsA R.sorts (L.instTargs R) s fs := by
@@ -4059,7 +4070,8 @@ with enough fuel. -/
 theorem typings_hold {O : Oracle} (hO : O.Sound) {R : InputRead} {vs : List Value}
     {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs)
     (hvs : List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
-      O.has_type R.program (Env.Env [] []) v T = true) ∨ FunPlain O R T v) vs
+      O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
+      FunPlain O R T v) vs
       (R.vars.map Prod.snd)) :
     ∀ e ∈ typings R, ∃ N : Int, ∀ m, N ≤ m →
       feval noGraph O R.program m (.Env [] bs) e = .Ok (.BoolV true) := by
@@ -4078,7 +4090,7 @@ theorem typings_hold {O : Oracle} (hO : O.Sound) {R : InputRead} {vs : List Valu
           cases he
           obtain ⟨v, hx, hv⟩ := bind_lookup_typed R.vars vs bs hbs hvs p.1 _ hT
           rcases hv with hv | hv
-          · exact typing_holds hO hx hv.2 hs hc hU hs'
+          · exact typing_holds hO hx hv.2.1 hs hc hU hs'
           · simp [FunPlain] at hv
         · cases he
       · cases he
@@ -4330,19 +4342,24 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
       · cases h
 
 theorem typed_of_not_fun {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
-    (h : OfTy R.ctors R.sorts T v ∨ FunPlain O R T v) (hT : (isPrimTy T || isDataTy T) = true) :
+    (h : (OfTy R.ctors R.sorts T v ∧ isFnTy T = false) ∨ FunPlain O R T v)
+    (hT : (isPrimTy T || isDataTy T) = true) :
     OfTy R.ctors R.sorts T v := by
   rcases h with h | h
-  · exact h
+  · exact h.1
   · cases T <;> simp_all [isPrimTy, isDataTy, FunPlain]
 
 theorem funTyped_of {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
-    (h : OfTy R.ctors R.sorts T v ∨ FunPlain O R T v) (hT : isFunTy T = true) :
+    (h : (OfTy R.ctors R.sorts T v ∧ isFnTy T = false) ∨ FunPlain O R T v)
+    (hT : isFunTy T = true) :
     FunPlain O R T v := by
   rcases h with h | h
   · cases T <;> simp [isFunTy] at hT
-    cases h
+    simp [isFnTy] at h
   · exact h
+
+theorem nfn_of_prim {T : Ty} (h : (isPrimTy T || isDataTy T) = true) : isFnTy T = false := by
+  cases T <;> simp_all [isPrimTy, isDataTy, isFnTy]
 
 theorem not_fun_of_prim {T : Ty} (h : (isPrimTy T || isDataTy T) = true) : isFunTy T = false := by
   cases T <;> simp_all [isPrimTy, isDataTy, isFunTy]
@@ -4460,21 +4477,31 @@ theorem args_of_has {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {S :
   cases hws
   exact ofTys_params "" hofs
 
-theorem ofTy_not_closure {cs : List Constructor} {ss : List ADTSort} {T : Ty} {ps : List Param}
-    {b : Expr} {e : Env} (h : OfTy cs ss T (.ClosureV ps b e)) : False := by
+/-- A closure of a type is of a type of function values. -/
+theorem ofTy_closure_fn {cs : List Constructor} {ss : List ADTSort} {T : Ty} {ps : List Param}
+    {b : Expr} {e : Env} (h : OfTy cs ss T (.ClosureV ps b e)) : isFnTy T = true := by
   cases h with
-  | refine h => exact ofTy_not_closure h
+  | refine h => simpa [isFnTy] using ofTy_closure_fn h
+  | fn => rfl
+
+/-- A primitive value of a type is not of a type of function values. -/
+theorem ofTy_prim_nfn {cs : List Constructor} {ss : List ADTSort} :
+    ∀ {T : Ty} {v : Value}, OfTy cs ss T v → IsPrim v = true → isFnTy T = false
+  | _, _, .refine h, hp => by simpa [isFnTy] using ofTy_prim_nfn h hp
+  | _, _, .fn, hp => by simp [IsPrim] at hp
+  | _, _, .int _, _ | _, _, .bool _, _ | _, _, .real _, _ | _, _, .bv _, _
+  | _, _, .tparam _ _, _ | _, _, .adt _ _ _ _ _, _ => rfl
 
 theorem vr_unique_prim {K : Id → Option Id} {C : Int → Option Value} {cs : List Constructor}
-    {ss : List ADTSort} {T : Ty} {v u v' : Value} (hp : IsPrim v = true) (hu : OfTy cs ss T u)
-    (h1 : VR K C v v') (h2 : VR K C u v') : v = u := by
+    {ss : List ADTSort} {T : Ty} {v u v' : Value} (hp : IsPrim v = true) (hv : OfTy cs ss T v)
+    (hu : OfTy cs ss T u) (h1 : VR K C v v') (h2 : VR K C u v') : v = u := by
   have := vr_prim h1 hp
   subst this
   cases h2 with
   | prim _ => rfl
   | adt _ _ => simp [IsPrim] at hp
   | tuple _ => simp [IsPrim] at hp
-  | code _ => exact (ofTy_not_closure hu).elim
+  | code _ => exact absurd (ofTy_prim_nfn hv hp) (by simp [ofTy_closure_fn hu])
 
 mutual
 /-- Values of a type that are lowered to the same value are the same, where `K` maps distinct
@@ -4483,14 +4510,21 @@ theorem vr_unique {K : Id → Option Id} {C : Int → Option Value} {cs : List C
     {ss : List ADTSort} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) :
     ∀ {T : Ty} {v u v' : Value}, OfTy cs ss T v → OfTy cs ss T u → VR K C v v' → VR K C u v' →
       v = u
-  | _, _, _, _, .int _, hu, h1, h2 => vr_unique_prim rfl hu h1 h2
-  | _, _, _, _, .bool _, hu, h1, h2 => vr_unique_prim rfl hu h1 h2
-  | _, _, _, _, .real _, hu, h1, h2 => vr_unique_prim rfl hu h1 h2
-  | _, _, _, _, .bv _, hu, h1, h2 => vr_unique_prim rfl hu h1 h2
-  | _, _, _, _, .tparam _ _, hu, h1, h2 => vr_unique_prim rfl hu h1 h2
+  | _, _, _, _, hv@(.int _), hu, h1, h2 => vr_unique_prim rfl hv hu h1 h2
+  | _, _, _, _, hv@(.bool _), hu, h1, h2 => vr_unique_prim rfl hv hu h1 h2
+  | _, _, _, _, hv@(.real _), hu, h1, h2 => vr_unique_prim rfl hv hu h1 h2
+  | _, _, _, _, hv@(.bv _), hu, h1, h2 => vr_unique_prim rfl hv hu h1 h2
+  | _, _, _, _, hv@(.tparam _ _), hu, h1, h2 => vr_unique_prim rfl hv hu h1 h2
   | _, _, _, _, .refine h, hu, h1, h2 => by
     cases hu with
     | refine hu => exact vr_unique hK h hu h1 h2
+  | _, _, _, _, .fn, hu, h1, h2 => by
+    cases h1 with
+    | prim hp => simp [IsPrim] at hp
+    | code hc1 =>
+      cases h2 with
+      | prim hp => exact absurd (ofTy_prim_nfn hu hp) (by simp [isFnTy])
+      | code hc2 => rw [hc1] at hc2; cases hc2; rfl
   | _, _, _, _, .adt hc hs _ hvs he, hu, h1, h2 => by
     cases hu with
     | adt hc' hs' _ hus he' =>
@@ -4661,7 +4695,8 @@ theorem resOk_vk {D : List Data} {cs : List Constructor} {ss : List ADTSort}
     have hl : lowerV K r = r := by
       rcases h.2 with hU | hU <;> cases U <;> simp at hU <;> cases hr <;> rfl
     rw [hl]
-    exact ⟨has_of_typed hr, vk_of_vr (kindOfTy_plain U) (.prim hp)⟩
+    exact ⟨has_of_typed hr (by cases hr <;> simp_all [IsPrim, isFnTy]),
+      vk_of_vr (kindOfTy_plain U) (.prim hp)⟩
 
 /-- The arguments of the kinds of parameters of the types `plainField S`, or of type parameters
 that `τ` matches with wrappers, are of those types. -/
@@ -5263,6 +5298,7 @@ theorem witV_has_type {O : Oracle} (hO : O.Sound) {P : Program} {E : Env} {v : V
   · rw [hO.has_type]
   · exact h.elim
 
+set_option maxHeartbeats 400000 in
 /-- `no_input_solution`, of an input with any interpretations of its uninterpreted functions. -/
 theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
@@ -5275,7 +5311,7 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     ∀ vs, ¬ InputSolution O R vs := by
   intro vs ⟨hvsT, bs, hbs, hsol⟩
   have hvsI := typed_vars hft R.vars vs (fun _ h => h) hvsT
-  have hvs := hvsI.imp fun {_ _} h => h.imp_left And.left
+  have hvs := hvsI.imp fun {_ _} h => h.imp_left (And.imp_right And.right)
   unfold linkCheck at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hdl, hfree⟩, hprim⟩, hq⟩, hfuns⟩, hvars⟩, hρ⟩, hctors⟩, hκ⟩, hσ⟩, hfk⟩,
@@ -5488,7 +5524,8 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         | some .IntegerType => .IntV 0
         | _ => .BoolV (!negated (queryOf r.query) y)
   have hg : ∀ x T y, R.vars.lookup x = some T → L.pre y = some x →
-      ∃ v, lookup_var bs x = .Ok v ∧ (OfTy R.ctors R.sorts T v ∨ FunPlain O R T v) ∧
+      ∃ v, lookup_var bs x = .Ok v ∧
+        ((OfTy R.ctors R.sorts T v ∧ isFnTy T = false) ∨ FunPlain O R T v) ∧
         g y = if isFunTy T then .IntV (Inox.Countable.valueCode v) else lowerIn (L.sig R).ctors L.τ T v := by
     intro x T y hx hy
     obtain ⟨v, hv1, hv2⟩ := bind_lookup_typed R.vars vs bs hbs hvs x T hx
@@ -5562,6 +5599,7 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
             .Ok (lowerV (L.sig R).ctors v) := by
           rw [← lowerIn_none hw, ← hgv]; exact hl
         have hk := has_of_typed (K := (L.sig R).kinds) (Cd := CodeTy O R L) hv2
+          (nfn_of_prim (hpd x T h2 (by simpa using hft)))
         have hvr : isSignedTy T = false →
             VR (L.sig R).ctors codes v (lowerV (L.sig R).ctors v) := by
           intro hs
@@ -5752,7 +5790,8 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   -- the values of the variables of the query are of their types in the program of Logos
   have hg2 : ∀ x T y, R.vars.lookup x = some T → L.pre y = some x →
       ∃ v, lookup_var bs x = .Ok v ∧ ((OfTy R.ctors R.sorts T v ∧
-        O.has_type R.program (Env.Env [] []) v T = true) ∨ FunPlain O R T v) ∧
+        O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
+      FunPlain O R T v) ∧
         g y = if isFunTy T then .IntV (Inox.Countable.valueCode v)
           else lowerIn (L.sig R).ctors L.τ T v := by
     intro x T y hx hy
@@ -5781,14 +5820,14 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         rcases hT with ((hT | hT) | ⟨hft, hT⟩) | hT
         · have hpT : (isPrimTy T' || isDataTy T') = true := by simp [primEq_prim hT]
           simp only [not_fun_of_prim hpT, Bool.false_eq_true, ↓reduceIte]
-          have hv := typed_of_not_fun (hv.imp_left And.left) hpT
+          have hv := typed_of_not_fun (hv.imp_left (And.imp_right And.right)) hpT
           have hw : wrapTy L.τ T' = none := by cases T' <;> first | rfl | simp [primEq] at hT
           rw [lowerIn_none hw, lowerV_prim (primEq_prim hT) hv]
           exact prim_has_type hO hT hv
         · simp only [not_fun_of_field hT, Bool.false_eq_true, ↓reduceIte]
           have hw : wrapTy L.τ T' = none := by cases T' <;> first | rfl | simp [fieldTyOk] at hT
           rw [lowerIn_none hw]
-          rcases hv with ⟨-, ht⟩ | hf
+          rcases hv with ⟨-, ht, -⟩ | hf
           · show O.has_type (programWithR (dataOf r) ((Link.of R r).refinements R) r.equations
               (freeDefs (freeSigs r) (freeBodies R r))) _ _ _ = true
             rw [hL]
@@ -5807,7 +5846,7 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
             next a =>
             have hpT : (isPrimTy (.TypeParameter a) || isDataTy (.TypeParameter a)) = true := rfl
             simp only [not_fun_of_prim hpT, Bool.false_eq_true, ↓reduceIte]
-            cases typed_of_not_fun (hv.imp_left And.left) hpT with
+            cases typed_of_not_fun (hv.imp_left (And.imp_right And.right)) hpT with
             | tparam _ i =>
               simp only [lowerIn, wrapTy, hw]
               rw [hT2]

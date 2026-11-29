@@ -1352,7 +1352,8 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   the term always evaluates, to a variable that it doesn't mention), `expand`
   (a variable is the value of its let), `arith` (a product with a factor `0` is
   `0`, a sum with an operand `0` is the other, and an equality of an expression
-  of a primitive type, or a variable of a datatype, with itself is `true`),
+  of a primitive type, or a variable of a datatype whose fields have no
+  function values, with itself is `true`),
   `evaluate` (a ground term of literals, arithmetic, comparisons, conditionals
   and concatenations of strings is its value, and two lambdas of an integer
   are different where their bodies are different values at an integer, and
