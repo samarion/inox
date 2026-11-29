@@ -82,9 +82,22 @@ def unsignedOf : Value → Value
   | .BVV _ w x => .BVV false w x
   | v => v
 
-/-- The type of a datatype. -/
+/-- The type of a datatype, or a type parameter that no type argument binds, as an uninterpreted
+sort of the input is, whose values are integers that Logos wraps in a datatype. -/
 def isDataTy : Ty → Bool
-  | .ADTType _ _ => true
+  | .ADTType _ _ | .TypeParameter _ => true
+  | _ => false
+
+/-- The constructor of the datatype of Logos that wraps the integers of the type parameter `T`,
+where `τ` matches it with one. -/
+def wrapTy (τ : List (Id × Id)) : Ty → Option Id
+  | .TypeParameter a => τ.lookup a
+  | _ => none
+
+/-- `c` is the constructor of the datatype `s` of `D` of a single integer field. -/
+def wrapOk (D : List Data) (c s : Id) : Bool :=
+  match findCtor D c with
+  | some (d, _, [(_, .IntegerType)]) => d.name == s
   | _ => false
 
 /-- The kind of the values of a type. -/
@@ -114,6 +127,26 @@ def lowerVs (K : Id → Option Id) : List Value → List Value
   | [] => []
   | v :: vs => lowerV K v :: lowerVs K vs
 end
+
+/-- The value of the query of a value of the input of the type `T`: the wrapper of an integer
+of a type parameter that `τ` matches, or as `lowerV` lowers it. -/
+def lowerIn (K : Id → Option Id) (τ : List (Id × Id)) (T : Ty) (v : Value) : Value :=
+  match wrapTy τ T, v with
+  | some c, .IntV i => .ADTV c [] [.IntV i]
+  | _, _ => lowerV K v
+
+theorem wrapOk_hasV {D : List Data} {c s : Id} (h : wrapOk D c s = true) (i : Int) :
+    HasV D (.ADTV c [] [.IntV i]) (.ADTType s []) := by
+  unfold wrapOk at h
+  split at h
+  · next d k f hf =>
+    simp only [beq_iff_eq] at h
+    exact ⟨rfl, d, k, _, hf, h, by simp [HasVs, HasV]⟩
+  · cases h
+
+theorem lowerIn_none {K : Id → Option Id} {τ : List (Id × Id)} {T : Ty} (h : wrapTy τ T = none)
+    (v : Value) : lowerIn K τ T v = lowerV K v := by
+  simp [lowerIn, h]
 
 /-- The sort of a type of a datatype. -/
 def sortOfTy : Ty → Option Id
@@ -967,6 +1000,8 @@ structure Link where
   /-- the parameters of the quantifiers of the input, with the variables of the query that
   witness them -/
   ω : List (Id × Id)
+  /-- the type parameters of the input, with the constructors of Logos that wrap their values -/
+  τ : List (Id × Id)
 
 /-- Whether an expression of the query is a Boolean variable or its negation, which the solver
 may assume of its own, or `true`. -/
@@ -1008,9 +1043,25 @@ def Link.of (R : InputRead) (r : TermSteps) : Link :=
       | some (.ADTType s tps), .ADTType s' [] => some (.ADTType s tps, s')
       | _, _ => none
     | none => none
+  -- the wrappers of the type parameters: of the variables of the query, and of the parameters
+  -- and the results of the functions that applications of function values call
+  let wrapOf (T T' : Ty) : Option (Id × Id) := match T, T' with
+    | .TypeParameter a, .ADTType s [] => (findData D s).bind fun d => match d.ctors with
+      | [(c, [(_, .IntegerType)])] => some (a, c)
+      | _ => none
+    | _, _ => none
+  let τv := Γt.filterMap fun (y, T') => match (ρ.find? (·.2 == y)).map (·.1) with
+    | some x => (R.vars.lookup x).bind (wrapOf · T')
+    | none => none
+  let τf := N.apps.eraseDups.flatMap fun (x, g) => match R.vars.lookup x with
+    | some (.FunctionType Ts U) => match (freeSigs r).find? (·.name == g) with
+      | some s => ((U :: Ts).zip (s.ret :: (s.params.map Prod.snd).drop 1)).filterMap
+          fun (T, T') => wrapOf T T'
+      | none => []
+    | _ => []
   ⟨ρ, N.funs.eraseDups, κ, σ,
     tyClosure R.ctors R.sorts (fun c => κ.lookup c) D (R.ctors.length + 1) μ0, N.apps.eraseDups,
-    N.vars.eraseDups⟩
+    N.vars.eraseDups, (τv ++ τf).eraseDups⟩
 
 /-- The type of the function values whose applications call `g`: that of the first variable
 that `ψ` matches with it. -/
@@ -1059,7 +1110,10 @@ theorem ctxVar_ctxOf (y : Id) (T : Ty) : ctxVar (ctxOf y T).1 = some y := by
 def Link.ctx (L : Link) (R : InputRead) : Id → Option (Expr × LK) := fun x =>
   match L.ρ.lookup x, R.vars.lookup x with
   | some y, some T =>
-    if isFunTy T then (L.ψ.lookup x).map fun g => (.Variable y, .code g) else some (ctxOf y T)
+    if isFunTy T then (L.ψ.lookup x).map fun g => (.Variable y, .code g) else
+      match wrapTy L.τ T with
+      | some c => some (.Variable y, .wrap c)
+      | none => some (ctxOf y T)
   | _, _ => none
 
 /-- The variable of the input that is matched with the variable `y` of the query. -/
@@ -1864,7 +1918,10 @@ def linkCheck (R : InputRead) (r : TermSteps) : Bool :=
       | some x =>
         (match R.vars.lookup x with
           | some T' => primEq T' T || fieldTyOk L.μ T' T ||
-            (isFunTy T' && T matches .IntegerType)
+            (isFunTy T' && T matches .IntegerType) ||
+            (match wrapTy L.τ T', T with
+              | some c, .ADTType s [] => wrapOk D c s
+              | _, _ => false)
           | none => false) &&
         (match Γ x with
           | some (e, _) => ctxVar e == some y
@@ -2932,7 +2989,8 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   let AW := (Link.exs R).flatMap (wits O R.program L.ω (Env.Env [] bs))
   let g : Id → Value := fun y => match L.pre y with
     | some x => match R.vars.lookup x, lookup_var bs x with
-      | some T, .Ok v => if isFunTy T then .IntV (codeOf R x) else lowerV (L.sig R).ctors v
+      | some T, .Ok v =>
+        if isFunTy T then .IntV (codeOf R x) else lowerIn (L.sig R).ctors L.τ T v
       | _, _ => .UnitV
     | none => match AW.lookup y with
       | some v => v
@@ -2941,7 +2999,7 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         | _ => .BoolV (!negated (queryOf r.query) y)
   have hg : ∀ x T y, R.vars.lookup x = some T → L.pre y = some x →
       ∃ v, lookup_var bs x = .Ok v ∧ (OfTy R.ctors R.sorts T v ∨ FunTyped O R T v) ∧
-        g y = if isFunTy T then .IntV (codeOf R x) else lowerV (L.sig R).ctors v := by
+        g y = if isFunTy T then .IntV (codeOf R x) else lowerIn (L.sig R).ctors L.τ T v := by
     intro x T y hx hy
     obtain ⟨v, hv1, hv2⟩ := bind_lookup_typed R.vars vs bs hbs hvs x T hx
     exact ⟨v, hv1, hv2, by simp only [g, hy, hx, hv1]⟩
@@ -2981,6 +3039,22 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           .code (codes_codeOf (hmemx x _ h2) hv1), fun _ _ => ?_⟩
         simp only [feval, env_vars, hl, hgv]
       · next hft =>
+       split at hx'
+       · next c hw =>
+        cases hx'
+        simp only [hx, ctxVar, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at hc
+        obtain ⟨hpre, y1, hy1, hy⟩ := hc
+        obtain ⟨v, hv1, hv2, hgv⟩ := hg x T y0 h2 hpre
+        simp only [hft, Bool.false_eq_true, ↓reduceIte] at hgv
+        have hv2 := typed_of_not_fun hv2 (hpd x T h2 (by simpa using hft))
+        have hl := hl' y0 (List.mem_map.mpr ⟨y1, hy1, hy⟩)
+        cases T <;> simp [wrapTy] at hw
+        cases hv2 with
+        | tparam _ i =>
+          simp only [lowerIn, wrapTy, hw] at hgv
+          refine ⟨_, hv1, .wrap i, _, ⟨i, [], rfl, rfl⟩, fun _ _ => ?_⟩
+          simp only [feval, env_vars, hl, hgv]
+       · next hw =>
         have hyk : ctxOf y0 T = (y, k) := Option.some.inj hx'
         have hyv : ctxVar y = some y0 := by
           rw [show y = (ctxOf y0 T).1 by rw [hyk]]; exact ctxVar_ctxOf y0 T
@@ -2996,7 +3070,7 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         refine ⟨v, hv1, ?_⟩
         have hlv : lookup_var (env_vars (Env.Env [] bs')) y0 =
             .Ok (lowerV (L.sig R).ctors v) := by
-          rw [← hgv]; exact hl
+          rw [← lowerIn_none hw, ← hgv]; exact hl
         unfold ctxOf at hyk
         split at hyk
         · next hs =>
@@ -3010,7 +3084,7 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           have hk := has_of_typed (K := (L.sig R).kinds) (Cd := CodeTy O R L) hv2
           refine ⟨hk, lowerV (L.sig R).ctors v, ?_, fun _ _ => by simp only [feval, hlv]⟩
           apply vk_of_vr (kindOfTy_plain T)
-          rcases hc'.1 with (hp | hd) | hfn
+          rcases hc'.1 with ((hp | hd) | hfn) | hwr
           · have hTp := primEq_prim hp
             have hu : lowerV (L.sig R).ctors v = v := by
               rw [lowerV_prim hTp hv2]
@@ -3019,6 +3093,7 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
             exact .prim (prim_of_kind hTp hk)
           · exact (lower_ty hdm hv2 hd).1
           · simp_all
+          · simp [hw] at hwr
     · cases hx'
   have hAWsub : List.Sublist (AW.map Prod.fst) ((L.wkeys R).map Prod.fst) :=
     flatMap_sub fun e _ => wits_sub O R.program L.ω _ e
@@ -3057,19 +3132,34 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         obtain ⟨v, _, hv, hgv⟩ := hg x T' p.1 hx hpre
         rw [hgv]
         simp only [Bool.or_eq_true, Bool.and_eq_true] at hT
-        rcases hT with (hT | hT) | ⟨hft, hT⟩
+        rcases hT with ((hT | hT) | ⟨hft, hT⟩) | hT
         · have hpT : (isPrimTy T' || isDataTy T') = true := by simp [primEq_prim hT]
           simp only [not_fun_of_prim hpT, Bool.false_eq_true, ↓reduceIte]
           have hv := typed_of_not_fun hv hpT
-          rw [lowerV_prim (primEq_prim hT) hv]
+          have hw : wrapTy L.τ T' = none := by cases T' <;> first | rfl | simp [primEq] at hT
+          rw [lowerIn_none hw, lowerV_prim (primEq_prim hT) hv]
           exact hasV_query hT hv
         · simp only [not_fun_of_field hT, Bool.false_eq_true, ↓reduceIte]
           have hv := typed_of_not_fun hv (hpd x T' hx (not_fun_of_field hT))
+          have hw : wrapTy L.τ T' = none := by cases T' <;> first | rfl | simp [fieldTyOk] at hT
+          rw [lowerIn_none hw]
           exact (lower_ty (C := fun _ => none) hdm hv hT).2
         · simp only [hft, ↓reduceIte]
           obtain ⟨y, T⟩ := p
           cases T <;> simp at hT
           simp [HasV]
+        · split at hT
+          · next c s hw hT2 =>
+            cases T' <;> simp [wrapTy] at hw
+            next a =>
+            have hpT : (isPrimTy (.TypeParameter a) || isDataTy (.TypeParameter a)) = true := rfl
+            simp only [not_fun_of_prim hpT, Bool.false_eq_true, ↓reduceIte]
+            cases typed_of_not_fun hv hpT with
+            | tparam _ i =>
+              simp only [lowerIn, wrapTy, hw]
+              rw [hT2]
+              exact wrapOk_hasV hT i
+          · cases hT
       · cases hT
     · next hpre =>
       obtain ⟨y, T⟩ := p
