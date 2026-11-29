@@ -1717,16 +1717,22 @@ def readLowering (certificate : Sexp) (checked : Checked) : Option Names :=
       (pairsOf "invariants").map fun (a, b) => (t.id a ++ "$inv", b)
     ctors := (ofKind "constructor").map fun (a, b) => (t.id a, b)
     fields := (ofKind "selector").map fun (a, b) => (t.field a, b)
-    apps := (pairsOf "dispatchers").map fun (a, b) => (if asVar a then a else t.id a, b)
+    apps := (pairsOf "dispatchers").map fun (a, b) =>
+      (if asVar a then a else if t.kind a == "selector" then t.field a else t.id a, b)
     unints := ((pairsOf "interpretations").filter (!asVar ·.1)).map fun (a, b) => (t.id a, b) }
   let session := (W.vars ++ W.funs ++ W.ctors ++ W.fields ++ W.apps ++ W.unints).map (·.2)
   some (W.rename (logosNames checked session.eraseDups))
 
-/-- The link of the input with the query of the lowering witness `W`: its names, and the
-parameters of the quantifiers of the input, which the witness doesn't name, with the variables of
-the query that `pairs` matches with them. -/
+/-- The link of the input with the query of the lowering witness `W`: its names, and what the
+witness doesn't name, which `pairs` matches: the parameters of the quantifiers of the input, with
+variables of the query, and the fields of function values of types with type parameters, with the
+functions of Logos that the applications of the instances that the query selects them from
+call. -/
 def Link.ofWitness (R : InputRead) (r : TermSteps) (W : Names) : Link :=
-  Link.ofNames R r { W with vars := W.vars ++ (Link.found R r).vars }
+  let F := Link.found R r
+  Link.ofNames R r { W with
+    vars := W.vars ++ F.vars
+    apps := W.apps ++ F.apps.filter fun (x, _) => W.apps.all (·.1 != x) }
 
 /-- The type of the function value `x` that the input applies: that of the variable `x`, or that
 of the uninterpreted function `x` without type parameters, without the refinements and the

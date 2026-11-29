@@ -32,7 +32,8 @@ object Certificates {
   final case class Encoding[E](encoders: Seq[String], printer: Printer[E], constraints: Seq[(E, E)],
                                definitions: () => Seq[(E, E)] = () => Seq(),
                                interpretations: () => Seq[(Ref.Uninterpreted, Ref.Variable)] = () => Seq(),
-                               invariants: () => Seq[(Identifier, Identifier)] = () => Seq())
+                               invariants: () => Seq[(Identifier, Identifier)] = () => Seq(),
+                               fields: (Identifier, Seq[inox.trees.Type], Int) => Option[inox.trees.Type] = (_, _, _) => None)
 
   /** An assumption of the check, and whether it states that an open conjunction or disjunction
     * is complete, which refutations may assume (see [[unrolling.OpenJunctions]]), or is one of
@@ -240,7 +241,7 @@ object Certificates {
       }
       val (complete, query) = (clauses.size until asserts).partition(i => assumptions(i - clauses.size).complete)
       // what the encoders make of the constraints of the input are sources
-      val encoded = encoding.map { case Encoding(encoders, _, constraints, _, _, _) =>
+      val encoded = encoding.map { case Encoding(encoders, _, constraints, _, _, _, _) =>
         Input(encoders, Seq(), printer.printSources(constraints.map(_._2)).terms.map(a => Constraint(a, a)))
       }
       // the functions that the sources define, after those of `done`: printing a function may
@@ -278,7 +279,7 @@ object Certificates {
       }
       val sourceSorts = sourceSortsOf(withSorts)
       // the input: its constraints are printed by its printer, whose declarations they make
-      val input = encoding.map { case Encoding(encoders, inputPrinter, constraints, _, _, _) =>
+      val input = encoding.map { case Encoding(encoders, inputPrinter, constraints, _, _, _, _) =>
         val before = inputPrinter.printSources(constraints.map(_._1)).terms
         val in = Input(encoders, inputPrinter.declarations, (before zip encoded.get.constraints).map { case (b, c) => c.copy(input = b) },
           functions = withSorts.input.get.functions)
@@ -289,7 +290,7 @@ object Certificates {
       val result = withSorts.copy(sourceDefinitions = printer.declarations, solverSorts = solverSorts, sourceSorts = sourceSorts,
         input = input)
       Right(result.copy(lowering = (input zip encoding).toSeq.flatMap { (in, e) =>
-        lowering(in.symbols, result.solverSymbols, e.interpretations(), e.invariants())
+        lowering(in.symbols, result.solverSymbols, e.interpretations(), e.invariants(), e.fields)
       }))
     } catch {
       case e: Throwable if !e.isInstanceOf[VirtualMachineError] =>
@@ -316,7 +317,8 @@ object Certificates {
     * applications call, that of its type without refinements. */
   private[certificates] def lowering(input: Seq[(String, Ref)], session: Seq[(String, Ref)],
                                      interpretations: Seq[(Ref.Uninterpreted, Ref.Variable)],
-                                     invariants: Seq[(Identifier, Identifier)] = Seq()): Seq[SExpr] = {
+                                     invariants: Seq[(Identifier, Identifier)] = Seq(),
+                                     fields: (Identifier, Seq[inox.trees.Type], Int) => Option[inox.trees.Type] = (_, _, _) => None): Seq[SExpr] = {
     import inox.trees as t
     def same(a: Ref, b: Ref): Boolean = (a, b) match {
       case (Ref.Variable(v), Ref.Variable(w)) => v.id == w.id
@@ -348,9 +350,18 @@ object Certificates {
       case (a, Ref.Variable(v)) <- input
       case (b, Ref.Variable(w)) <- session if a == b && v.id == w.id
     } yield (a, w)
+    // the fields of function values, whose applications call the dispatcher of their type; that
+    // of a field whose type has type parameters depends on the instance that the query selects
+    // it from, which the witness doesn't say
+    val functionFields: Seq[SExpr] = for {
+      case (a, Ref.Selector(Some(c), t.ADTType(_, tps), i)) <- input
+      tpe <- fields(c, tps, i).toSeq
+      if erased(tpe).isInstanceOf[t.FunctionType] && t.typeOps.typeParamsOf(tpe).isEmpty
+      b <- dispatcher(tpe).toSeq
+    } yield pair(a, b)
     val dispatchers = (variables ++ interpreted.map((a, _, v) => (a, v))).flatMap { (a, v) =>
       dispatcher(v.tpe).map(pair(a, _))
-    }
+    } ++ functionFields
     // the function of the session that is the invariant of each sort of the input
     val invariantsOf = for {
       case (a, Ref.Sort(t.ADTType(s, _))) <- input

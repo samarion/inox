@@ -42,7 +42,7 @@ certificate of that query on standard output:
     (lowering
     (names (<symbol of the input> <symbol of the script>) ...)
     (interpretations (<uninterpreted function of the input> <variable of the script>) ...)
-    (dispatchers (<variable or uninterpreted function of the input> <application of the script>) ...)
+    (dispatchers (<variable, uninterpreted function or selector of the input> <application of the script>) ...)
     (invariants (<sort of the input> <invariant function of the script>) ...))
     (cpc
     <cvc5's proof that the script has no model>
@@ -182,9 +182,9 @@ stand for the same Inox definition (`names`: the variables, the functions, one
 pair for each instance of a function that the script has, the constructors,
 the selectors, the testers and the datatypes), each uninterpreted function of
 the input with the variable of the script whose applications are its calls
-(`interpretations`), and each variable of a function type and each
-uninterpreted function with the function of the script that its applications
-call, that of its type without refinements (`dispatchers`), and each datatype of
+(`interpretations`), and each variable of a function type, each
+uninterpreted function and each selector of a field of a function type with the
+function of the script that its applications call, that of its type without refinements (`dispatchers`), and each datatype of
 the input that has an invariant with the function of the script that the
 invariant is (`invariants`). A checker that
 relates the input to the script may take its names from it rather than find
