@@ -225,6 +225,8 @@ inductive LK where
   | data (s : Id)
   | code (g : Id)
   | wrap (c : Id)
+  /-- the Booleans -/
+  | bool
 
 /-- The value `v` is of the kind `k`, where the constructors of `T` construct values of their
 datatypes from fields of their kinds. -/
@@ -240,6 +242,7 @@ inductive Has (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value 
       (h : Has T Cd (.tuple ks) (.TupleV vs)) : Has T Cd (.data s) (.ADTV c tps vs)
   | code {g : Id} {v : Value} (h : Cd g v) : Has T Cd (.code g) v
   | wrap {c : Id} (i : Int) : Has T Cd (.wrap c) (.IntV i)
+  | bool (b : Bool) : Has T Cd .bool (.BoolV b)
 
 /-- The kind `k` is in the kind `k'`. -/
 def Sub : LK → LK → Bool
@@ -249,6 +252,7 @@ def Sub : LK → LK → Bool
   | .code g, .code g' => g == g'
   | .code _, .any => true
   | .wrap c, .wrap c' => c == c'
+  | .bool, .bool | .bool, .prim | .bool, .any => true
   | _, _ => false
 
 theorem has_sub {T : Id → Option (Id × List Ty × List LK)} {k k' : LK} (hs : Sub k k' = true) {v : Value}
@@ -286,6 +290,94 @@ structure LSig where
   inl : Id → Option (List Id × Expr) := fun _ => none
   /-- the constructor and the datatype that wrap the integers of each type parameter -/
   wraps : Id → Option (Id × Id) := fun _ => none
+  /-- the types of the type parameters in scope: those of the instance of the function whose
+  body is lowered -/
+  tenv : List (Id × Ty) := []
+  /-- the type arguments of the one instance of each function of the input with type
+  parameters that the lowering lowers at an instance -/
+  finst : Id → Option (List Ty) := fun _ => none
+  /-- the uninterpreted functions of the input that calls with type arguments call, with the
+  type arguments of the one instance of the calls, the function of no parameters of Logos that
+  gives the code of its interpretation, and the function that applications of function values of
+  that code call -/
+  unintsT : Id → Option (List Ty × Id × Id) := fun _ => none
+
+/-- `S` where the types of the type parameters in scope are `Θ`. -/
+def LSig.at (S : LSig) (Θ : List (Id × Ty)) : LSig := { S with tenv := Θ }
+
+/-- `S` in the body of the function `f` of the type parameters `tparams`: where these have the
+types of the instance of `f`, if the lowering lowers it at one, and no other. -/
+def LSig.scope (S : LSig) (f : Id) (tparams : List Id) : LSig :=
+  S.at (match S.finst f with
+    | some θ => tparams.zip θ
+    | none => [])
+
+/-- The types that are the same in all type environments: the integers and the Booleans. -/
+def atomTy : Ty → Bool
+  | .IntegerType | .BooleanType => true
+  | _ => false
+
+/-- The type arguments `tps` are the types `θ`, the integers or the Booleans, where the type
+parameters have the types `Θ`. -/
+def TysAt (Θ : List (Id × Ty)) : List Ty → List Ty → Prop
+  | [], [] => True
+  | t :: ts, u :: us => (atomTy u = true ∧ (t = u ∨ ∃ a, t = .TypeParameter a ∧
+    Θ.lookup a = some u)) ∧ TysAt Θ ts us
+  | _, _ => False
+
+/-- The type parameters have the types `Θ` in the type environment of `env`. -/
+def TyOk (O : Oracle) (Θ : List (Id × Ty)) (env : Env) : Prop :=
+  ∀ a u, Θ.lookup a = some u → O.resolve (env_types env) (.TypeParameter a) = u
+
+theorem tyOk_nil (O : Oracle) (env : Env) : TyOk O [] env := fun _ _ h => by simp at h
+
+theorem tyOk_types {O : Oracle} {Θ : List (Id × Ty)} {env env' : Env} (h : TyOk O Θ env)
+    (he : env_types env' = env_types env) : TyOk O Θ env' := fun a u hu => by
+  rw [he]; exact h a u hu
+
+theorem resolve_atom {O : Oracle} (hO : O.Sound) (tenv : List TypeBinding) {u : Ty}
+    (h : atomTy u = true) : O.resolve tenv u = u := by
+  cases u <;> simp [atomTy] at h <;> rw [hO.resolve]
+
+/-- Type arguments of their types resolve to them. -/
+theorem tysAt_resolve {O : Oracle} (hO : O.Sound) {Θ : List (Id × Ty)} {env : Env}
+    (hT : TyOk O Θ env) : ∀ {tps θ : List Ty}, TysAt Θ tps θ →
+      O.resolve_all (env_types env) tps = θ
+  | [], [], _ => by rw [hO.resolve_all]
+  | t :: ts, u :: us, ⟨⟨hu, h⟩, hs⟩ => by
+    rw [hO.resolve_all]
+    show O.resolve _ t :: O.resolve_all _ ts = u :: us
+    rw [tysAt_resolve hO hT hs]
+    rcases h with rfl | ⟨a, rfl, ha⟩
+    · rw [resolve_atom hO _ hu]
+    · rw [hT a u ha]
+  | [], _ :: _, h | _ :: _, [], h => h.elim
+
+/-- The type parameters of a function, where its type arguments resolve to `θ`, have the types
+of `θ` in the type environment of its body. -/
+theorem tyOk_bind {O : Oracle} (hO : O.Sound) {tenv : List TypeBinding} {bs : List Binding} :
+    ∀ {tparams : List Id} {tps θ : List Ty}, O.resolve_all tenv tps = θ →
+      TyOk O (tparams.zip θ) (Env.Env (bind_types tparams tps tenv) bs)
+  | [], _, _, _ => fun _ _ h => by simp at h
+  | _ :: _, [], θ, h => by
+    rw [hO.resolve_all] at h; subst h; intro _ _ h; simp at h
+  | a :: as, t :: ts, θ, h => by
+    rw [hO.resolve_all] at h; subst h
+    intro b u hb
+    have ih := tyOk_bind hO (bs := bs) (tparams := as) (tps := ts) (θ := O.resolve_all tenv ts) rfl
+    simp only [List.zip_cons_cons, List.lookup_cons] at hb
+    rw [hO.resolve]
+    simp only [env_types, bind_types, lookup_type]
+    by_cases hab : b = a
+    · subst hab
+      simp only [beq_self_eq_true, Option.some.injEq] at hb
+      subst hb
+      simp
+    · have hb' : (b == a) = false := by simp [hab]
+      rw [hb'] at hb
+      have := ih b u hb
+      rw [hO.resolve] at this
+      simpa [env_types, hab] using this
 
 mutual
 /-- The value `v` of the input is the value `v'` of the lowered program up to the names of
@@ -333,6 +425,7 @@ def VK (K : Id → Option Id) (C : Int → Option Value) : LK → Value → Valu
   | .data _, v, v' => VR K C v v'
   | .code _, v, v' => VR K C v v'
   | .wrap c, v, v' => ∃ i tps, v = .IntV i ∧ v' = .ADTV c tps [.IntV i]
+  | .bool, v, v' => VR K C v v'
   | .tuple ks, .TupleV vs, .TupleV vs' => VKs K C ks vs vs'
   | .tuple _, _, _ => False
 /-- `VK` of each value, of the kind at its position. -/
@@ -441,7 +534,7 @@ def instInv (p : Id) (fields : List Param) (args : List Expr) : Nat → Expr →
 
 /-- `Γ` where the variable `x` is `true`. -/
 def trueCtx (Γ : Id → Option (Expr × LK)) (x : Id) : Id → Option (Expr × LK) :=
-  fun z => if z = x then some (.BooleanLiteral true, .prim) else Γ z
+  fun z => if z = x then some (.BooleanLiteral true, .bool) else Γ z
 
 /-- `Γ` in the body of a universal quantifier of the parameter `x`, of the kind `k`: `x` itself,
 and the variables that `Γ` lowers to variables other than `x`. -/
@@ -480,7 +573,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | int {Γ : Id → Option (Expr × LK)} (n : Int) :
       Lowers S Γ (.IntegerLiteral n) (.IntegerLiteral n) .int
   | bool {Γ : Id → Option (Expr × LK)} (b : Bool) :
-      Lowers S Γ (.BooleanLiteral b) (.BooleanLiteral b) .prim
+      Lowers S Γ (.BooleanLiteral b) (.BooleanLiteral b) .bool
   | frac {Γ : Id → Option (Expr × LK)} (n d : Int) :
       Lowers S Γ (.FractionLiteral n d) (.FractionLiteral n d) .prim
   | bvLit {Γ : Id → Option (Expr × LK)} (s : Bool) (w x : Int) :
@@ -614,6 +707,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- A call of a function, whatever its type arguments. -/
   | call {Γ : Id → Option (Expr × LK)} {f g : Id} {ks : List LK} {k : LK} {tps tps' : List Ty}
       {es es' : List Expr} (hf : S.funs f = some (g, ks, k))
+      (hi : ∀ θ, S.finst f = some θ → TysAt S.tenv tps θ)
       (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
       Lowers S Γ (.FunctionInvocation f tps es) (.FunctionInvocation g tps' es') k
   /-- An application of a function value, of the code kind of `g`, which is a call of `g` with
@@ -630,11 +724,22 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hg : S.apps g = some (ks, k)) (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
       Lowers S Γ (.UninterpretedCall f [] es)
         (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es')) k
+  /-- A call of an uninterpreted function with type arguments, of their types at its one
+  instance: the call of the function that applications of function values of the code of its
+  interpretation at that instance call, with that code, which a function of no parameters gives,
+  and the arguments. -/
+  | unintT {Γ : Id → Option (Expr × LK)} {f c g : Id} {ks : List LK} {k : LK}
+      {tps θ tps' tpc : List Ty} {es es' : List Expr} (hu : S.unintsT f = some (θ, c, g))
+      (ht : TysAt S.tenv tps θ) (hg : S.apps g = some (ks, k))
+      (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
+      Lowers S Γ (.UninterpretedCall f tps es)
+        (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es')) k
   /-- A call of a function of the input that is inlined: its body, where its parameters are
   its arguments. -/
   | inline {Γ : Id → Option (Expr × LK)} {f : Id} {tps : List Ty} {es : List Expr} {e' : Expr}
       {k : LK} {ps : List Id} {body : Expr} (hf : S.inl f = some (ps, body))
-      (hl : ps.length = es.length) (hb : Lowers S (inlineCtx Γ ps es) body e' k) :
+      (h0 : S.tenv = []) (hl : ps.length = es.length)
+      (hb : Lowers S (inlineCtx Γ ps es) body e' k) :
       Lowers S Γ (.FunctionInvocation f tps es) e' k
   /-- The selection of a component of a tuple that is constructed: the component. -/
   | tupleSel {Γ : Id → Option (Expr × LK)} {es : List Expr} {i : Int} {e e' : Expr} {k : LK}
@@ -689,7 +794,7 @@ def Funs (Ps P : Program) (S : LSig) : Prop :=
   ∀ f g ks k, S.funs f = some (g, ks, k) → ∃ tparams params params' body body',
     FunIn f tparams params body Ps ∧ FunIn g [] params' body' P ∧ params'.Nodup ∧
       params.length = ks.length ∧ params'.length = ks.length ∧
-      Lowers S (paramsCtx params params' ks) body body' k
+      Lowers (S.scope f tparams) (paramsCtx params params' ks) body body' k
 
 /-- The program has the constructor `c`, with the fields `fs`, of a sort without an
 invariant. -/
@@ -1021,6 +1126,42 @@ theorem feval_unint {O : Oracle} (hO : O.Sound) {Ps : Program} {fuel : Int} {env
     | Program _ _ _ is _ =>
     simp only
     cases lookup_interpretation is f [] with
+    | Ok i => cases i; rfl
+    | Stuck => rfl
+    | OutOfFuel => rfl
+
+/-- The value of a call of the uninterpreted function `f` with the arguments `vs`, where its type
+arguments resolve to `θ`, as the semantics evaluates it: its interpretation at `θ` in `Ps`, where
+its parameters are the arguments. -/
+noncomputable def unintEvalAt (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (θ : List Ty)
+    (vs : List Value) : Result Value :=
+  if fuel ≤ 0 then .OutOfFuel else
+  match Ps with
+  | .Program _ _ _ is _ => match lookup_interpretation is f θ with
+    | .Ok (.Interpretation _ _ params body) => match bind_all params vs with
+      | .Ok bs => feval noGraph O Ps (fuel - 1) (.Env [] bs) body
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel
+    | .Stuck => .Stuck
+    | .OutOfFuel => .OutOfFuel
+
+theorem unintEval_at (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (vs : List Value) :
+    unintEvalAt O Ps fuel f [] vs = unintEval O Ps fuel f vs := rfl
+
+theorem feval_unintAt {O : Oracle} {Ps : Program} {fuel : Int} {env : Env}
+    {f : Id} {tps θ : List Ty} {es : List Expr} {vs : List Value}
+    (ht : O.resolve_all (env_types env) tps = θ)
+    (h : feval_list noGraph O Ps fuel env es = .Ok vs) :
+    feval noGraph O Ps fuel env (.UninterpretedCall f tps es) = unintEvalAt O Ps fuel f θ vs := by
+  rw [feval, h]
+  simp only [ht, unintEvalAt]
+  by_cases hf : fuel ≤ 0
+  · simp [hf]
+  · simp only [hf, dite_false, if_false]
+    cases Ps with
+    | Program _ _ _ is _ =>
+    simp only
+    cases lookup_interpretation is f θ with
     | Ok i => cases i; rfl
     | Stuck => rfl
     | OutOfFuel => rfl
@@ -1382,91 +1523,98 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
       ∃ w j, Cd g w ∧ C j = some w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
+      unintEvalAt O Ps fuel f θ vs = .Ok r →
+      ∃ w j, Cd g w ∧ C j = some w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps) :
-    ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}, Lowers S Γ e e' k →
+    ∀ (n : Nat) {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
+      Lowers (S.at Θ) Γ e e' k →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
-        ∀ (fuel : Int), fuel ≤ n → ∀ (v : Value), feval noGraph O Ps fuel env e = .Ok v →
+        TyOk O Θ env → ∀ (fuel : Int), fuel ≤ n → ∀ (v : Value), feval noGraph O Ps fuel env e =
+            .Ok v →
           Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.ctors C k v v' ∧
             ∀ fuel' : Int, max fuel B ≤ fuel' → feval G O P fuel' env' e' = .Ok v' := by
   intro n
   induction n using Nat.strongRecOn with
   | _ n ihn =>
-  intro Γ e e' k h
+  intro Θ Γ e e' k h
   induction h with
   | var hx =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨w, h1, hk, w', hr, h2⟩ := hΓ _ _ _ hx
     simp only [feval, h1] at hv
     cases hv
     exact ⟨hk, w', hr, fun f hf => h2 f (by omega)⟩
   | letIn _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
-      obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
+      obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
       obtain ⟨hk, v', rv, e2⟩ := ihb (max fuel Bf) _ env'
-        (envOk_letIn (envOk_mono hΓ (by omega)) hka ra e1) fuel hfn v hv
+        (envOk_letIn (envOk_mono hΓ (by omega)) hka ra e1) (tyOk_types hTy (by cases env; rfl))
+        fuel hfn v hv
       exact ⟨hk, v', rv, fun f hf => e2 f (by omega)⟩
     · cases hv
     · cases hv
   | letDrop _ ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
-    · exact ihb Bf _ env' (envOk_letDrop hΓ) fuel hfn v hv
+    · exact ihb Bf _ env' (envOk_letDrop hΓ) (tyOk_types hTy (by cases env; rfl)) fuel hfn v hv
     · cases hv
     · cases hv
   | int n =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     cases hv
     exact ⟨.int n, _, .prim rfl, fun _ _ => by simp only [feval]⟩
   | bool b =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     cases hv
-    exact ⟨.prim rfl, _, .prim rfl, fun _ _ => by simp only [feval]⟩
+    exact ⟨.bool b, _, .prim rfl, fun _ _ => by simp only [feval]⟩
   | frac n d =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     exact ⟨.prim (real_prim hv), v, .prim (real_prim hv),
       fun _ _ => by simp only [feval]; exact hv⟩
   | error e' k =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     cases hv
   | bvLit s w x =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     cases hv
     exact ⟨.prim rfl, _, .prim rfl, fun _ _ => by simp only [feval]⟩
   | bvSignedLit w x =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     cases hv
     exact ⟨.prim rfl, _, .prim rfl, fun _ _ => by simp only [feval]⟩
   | toUnsigned _ iha =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨w, x, rfl, ha⟩ := toUnsigned_inv hv
-    obtain ⟨_, v', r1, e1⟩ := iha Bf env env' hΓ fuel hfn _ ha
+    obtain ⟨_, v', r1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ ha
     rw [vr_prim r1 rfl] at e1
     exact ⟨.prim rfl, _, .prim rfl, unsigned_of e1⟩
   | toSigned _ iha =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨w, x, rfl, ha⟩ := toSigned_inv hv
-    obtain ⟨_, v', r1, e1⟩ := iha Bf env env' hΓ fuel hfn _ ha
+    obtain ⟨_, v', r1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ ha
     rw [vr_prim r1 rfl] at e1
     exact ⟨.prim rfl, _, .prim rfl, fun f hf => by simp only [feval, e1 f hf]⟩
   | eqSigned _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
       split at hv
       · next vb hb =>
-        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
-        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         cases hka with
         | prim hpa =>
         cases hkb with
@@ -1491,18 +1639,18 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | weaken _ hs ih =>
-    intro Bf env env' hΓ fuel hfn v hv
-    obtain ⟨hk, v', hr, e1⟩ := ih Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨hk, v', hr, e1⟩ := ih Bf env env' hΓ hTy fuel hfn v hv
     exact ⟨has_sub hs hk, v', vk_sub hs hr, e1⟩
   | plusInt _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
       split at hv
       · next vb hb =>
-        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
-        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         cases hka; cases hkb
         rw [vr_prim ra rfl] at e1; rw [vr_prim rb rfl] at e2
         simp only [arith_plus] at hv; cases hv
@@ -1513,14 +1661,14 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | plusZero _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
       split at hv
       · next vb hb =>
-        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
-        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         cases hka; cases hkb
         rw [vr_prim ra rfl] at e1; rw [vr_prim rb rfl] at e2
         simp only [arith_plus] at hv; cases hv
@@ -1531,14 +1679,14 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | plus _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
       split at hv
       · next vb hb =>
-        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
-        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         obtain ⟨pa, pb⟩ := plus_args hv
         rw [vr_prim ra pa] at e1; rw [vr_prim rb pb] at e2
         refine ⟨.prim (plus_prim hv), v, .prim (plus_prim hv), fun f hf => ?_⟩
@@ -1549,14 +1697,14 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | minusInt _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
       split at hv
       · next vb hb =>
-        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
-        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         cases hka; cases hkb
         rw [vr_prim ra rfl] at e1; rw [vr_prim rb rfl] at e2
         simp only [arith_minus] at hv; cases hv
@@ -1567,14 +1715,14 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | minus _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
       split at hv
       · next vb hb =>
-        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
-        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         obtain ⟨pa, pb⟩ := minus_args hv
         rw [vr_prim ra pa] at e1; rw [vr_prim rb pb] at e2
         refine ⟨.prim (minus_prim hv), v, .prim (minus_prim hv), fun f hf => ?_⟩
@@ -1585,14 +1733,14 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | timesInt _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
       split at hv
       · next vb hb =>
-        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
-        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         cases hka; cases hkb
         rw [vr_prim ra rfl] at e1; rw [vr_prim rb rfl] at e2
         simp only [arith_times] at hv; cases hv
@@ -1603,14 +1751,14 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | times _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
       split at hv
       · next vb hb =>
-        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
-        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         obtain ⟨pa, pb⟩ := times_args hv
         rw [vr_prim ra pa] at e1; rw [vr_prim rb pb] at e2
         refine ⟨.prim (times_prim hv), v, .prim (times_prim hv), fun f hf => ?_⟩
@@ -1621,11 +1769,11 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | uminusInt _ iha =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
-      obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
+      obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
       cases hka
       rw [vr_prim ra rfl] at e1
       simp only [arith_neg] at hv; cases hv
@@ -1633,25 +1781,25 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | uminus _ iha =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
-      obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
+      obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
       rw [vr_prim ra (neg_args hv)] at e1
       exact ⟨.prim (neg_prim hv), v, .prim (neg_prim hv),
         fun f hf => by simp only [feval, e1 f hf]; exact hv⟩
     · cases hv
     · cases hv
   | timesOne _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
       split at hv
       · next vb hb =>
-        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
-        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         cases hka; cases hkb
         rw [vr_prim ra rfl] at e1; rw [vr_prim rb rfl] at e2
         simp only [arith_times] at hv; cases hv
@@ -1662,14 +1810,14 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | divInt _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
       split at hv
       · next vb hb =>
-        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
-        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         cases hka; cases hkb
         rw [vr_prim ra rfl] at e1; rw [vr_prim rb rfl] at e2
         simp only [arith_div] at hv
@@ -1684,14 +1832,14 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | modInt _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
       split at hv
       · next vb hb =>
-        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
-        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         cases hka; cases hkb
         rw [vr_prim ra rfl] at e1; rw [vr_prim rb rfl] at e2
         simp only [arith_mod] at hv
@@ -1706,14 +1854,14 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | remInt _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
       split at hv
       · next vb hb =>
-        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
-        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         cases hka; cases hkb
         rw [vr_prim ra rfl] at e1; rw [vr_prim rb rfl] at e2
         simp only [arith_rem] at hv
@@ -1728,14 +1876,14 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | div _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
       split at hv
       · next vb hb =>
-        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
-        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         obtain ⟨pa, pb⟩ := div_args hv
         rw [vr_prim ra pa] at e1; rw [vr_prim rb pb] at e2
         refine ⟨.prim (div_prim hv), v, .prim (div_prim hv), fun f hf => ?_⟩
@@ -1746,14 +1894,14 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | rem _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
       split at hv
       · next vb hb =>
-        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
-        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         obtain ⟨pa, pb⟩ := rem_args hv
         rw [vr_prim ra pa] at e1; rw [vr_prim rb pb] at e2
         refine ⟨.prim (rem_prim hv), v, .prim (rem_prim hv), fun f hf => ?_⟩
@@ -1764,14 +1912,14 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | mod _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
       split at hv
       · next vb hb =>
-        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
-        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         obtain ⟨pa, pb⟩ := mod_args hv
         rw [vr_prim ra pa] at e1; rw [vr_prim rb pb] at e2
         refine ⟨.prim (mod_prim hv), v, .prim (mod_prim hv), fun f hf => ?_⟩
@@ -1782,14 +1930,14 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | lt _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
       split at hv
       · next vb hb =>
-        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
-        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         split at hv
         · next r hr =>
           cases hv
@@ -1810,14 +1958,14 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | gt _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
       split at hv
       · next vb hb =>
-        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
-        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         split at hv
         · next r hr =>
           cases hv
@@ -1837,14 +1985,14 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | le _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
       split at hv
       · next vb hb =>
-        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
-        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         split at hv
         · next r hr =>
           cases hv
@@ -1864,14 +2012,14 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | ge _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
       split at hv
       · next vb hb =>
-        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
-        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         split at hv
         · next r hr =>
           cases hv
@@ -1891,14 +2039,14 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | eq _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
       split at hv
       · next vb hb =>
-        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
-        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+        obtain ⟨hka, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨hkb, vb', rb, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         split at hv
         · next r hr =>
           cases hv
@@ -1916,87 +2064,87 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | not _ iha =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next b hb =>
-      obtain ⟨_, _, r1, e1⟩ := iha Bf env env' hΓ fuel hfn _ (eval_bool_ok hb)
+      obtain ⟨_, _, r1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ (eval_bool_ok hb)
       rw [vr_bool r1] at e1
       cases hv
       exact ⟨.prim rfl, _, .prim rfl, fun f hf => by simp [feval, feval_bool, e1 f hf]⟩
     · cases hv
     · cases hv
   | notGt _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨c, hc, rfl⟩ := not_ok hv
     obtain ⟨va, vb, r, ha, hb, hr, hrv⟩ :=
       cmp_ok (c := .GreaterThan) (op := fun va vb => arith_lt vb va)
         (fun _ _ => by simp only [feval]; rfl) hc
     cases hrv
-    obtain ⟨_, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
-    obtain ⟨_, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+    obtain ⟨_, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+    obtain ⟨_, vb', rb, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
     have hp := (fun h => (lt_args h).symm) hr
     rw [vr_prim ra hp.1] at e1; rw [vr_prim rb hp.2] at e2
     refine ⟨.prim rfl, _, .prim rfl, fun f hf => ?_⟩
     simp only [feval, e1 f (by omega), e2 f (by omega), arith_le, hr]
   | notGe _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨c, hc, rfl⟩ := not_ok hv
     obtain ⟨va, vb, r, ha, hb, hr, hrv⟩ :=
       cmp_ok (c := .GreaterEquals) (op := fun va vb => arith_le vb va)
         (fun _ _ => by simp only [feval]; rfl) hc
     cases hrv
-    obtain ⟨_, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
-    obtain ⟨_, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+    obtain ⟨_, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+    obtain ⟨_, vb', rb, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
     have hp := (fun h => (le_args h).symm) hr
     rw [vr_prim ra hp.1] at e1; rw [vr_prim rb hp.2] at e2
     refine ⟨.prim rfl, _, .prim rfl, fun f hf => ?_⟩
     simp only [feval, e1 f (by omega), e2 f (by omega), le_lt hr, Bool.not_not]
   | notLt _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨c, hc, rfl⟩ := not_ok hv
     obtain ⟨va, vb, r, ha, hb, hr, hrv⟩ :=
       cmp_ok (c := .LessThan) (op := arith_lt)
         (fun _ _ => by simp only [feval]; rfl) hc
     cases hrv
-    obtain ⟨_, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
-    obtain ⟨_, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+    obtain ⟨_, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+    obtain ⟨_, vb', rb, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
     have hp := lt_args hr
     rw [vr_prim ra hp.1] at e1; rw [vr_prim rb hp.2] at e2
     refine ⟨.prim rfl, _, .prim rfl, fun f hf => ?_⟩
     simp only [feval, e1 f (by omega), e2 f (by omega), arith_le, hr, Bool.not_not]
   | notLe _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨c, hc, rfl⟩ := not_ok hv
     obtain ⟨va, vb, r, ha, hb, hr, hrv⟩ :=
       cmp_ok (c := .LessEquals) (op := arith_le)
         (fun _ _ => by simp only [feval]; rfl) hc
     cases hrv
-    obtain ⟨_, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
-    obtain ⟨_, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+    obtain ⟨_, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+    obtain ⟨_, vb', rb, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
     have hp := le_args hr
     rw [vr_prim ra hp.1] at e1; rw [vr_prim rb hp.2] at e2
     refine ⟨.prim rfl, _, .prim rfl, fun f hf => ?_⟩
     simp only [feval, e1 f (by omega), e2 f (by omega), le_lt hr, Bool.not_not]
   | notTrue _ iha =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨c, hc, rfl⟩ := not_ok hv
-    obtain ⟨_, _, r1, e1⟩ := iha Bf env env' hΓ fuel hfn _ (not_of hc)
+    obtain ⟨_, _, r1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ (not_of hc)
     rw [vr_bool r1] at e1
     exact ⟨.prim rfl, _, .prim rfl, fun f hf => by simp [feval, feval_bool, e1 f hf]⟩
   | implOr _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next c hc =>
-      obtain ⟨_, _, r1, e1⟩ := iha Bf env env' hΓ fuel hfn _ (not_of (eval_bool_ok hc))
+      obtain ⟨_, _, r1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ (not_of (eval_bool_ok hc))
       rw [vr_bool r1] at e1
       cases c with
       | true =>
         simp only [dite_true] at hv
         split at hv
         · next d hd =>
-          obtain ⟨_, _, r2, e2⟩ := ihb Bf env env' hΓ fuel hfn _ (eval_bool_ok hd)
+          obtain ⟨_, _, r2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ (eval_bool_ok hd)
           rw [vr_bool r2] at e2
           cases hv
           refine ⟨.prim rfl, _, .prim rfl, fun f hf => ?_⟩
@@ -2015,7 +2163,7 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | implTrue _ ih =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     have hb : ∃ c, v = .BoolV c := by
       simp only [feval] at hv
       split at hv
@@ -2028,29 +2176,29 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       · cases hv
       · cases hv
     obtain ⟨c, rfl⟩ := hb
-    obtain ⟨_, _, r1, e1⟩ := ih Bf env env' hΓ fuel hfn _ hv
+    obtain ⟨_, _, r1, e1⟩ := ih Bf env env' hΓ hTy fuel hfn _ hv
     rw [vr_bool r1] at e1
     exact ⟨.prim rfl, _, .prim rfl, fun f hf => by simp [feval, feval_bool, e1 f hf]⟩
   | notAndNil =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨c, hc, rfl⟩ := not_ok hv
     simp only [feval] at hc
     rw [feval_and] at hc
     cases hc
     exact ⟨.prim rfl, _, .prim rfl, fun _ _ => by simp only [feval]; rw [feval_or]; rfl⟩
   | notAndCons _ _ iha ihr =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨c, hc, rfl⟩ := not_ok hv
     simp only [feval] at hc
     rw [feval_and] at hc
     split at hc
     · next b hb =>
-      obtain ⟨_, _, r1, e1⟩ := iha Bf env env' hΓ fuel hfn _ (not_of (eval_bool_ok hb))
+      obtain ⟨_, _, r1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ (not_of (eval_bool_ok hb))
       rw [vr_bool r1] at e1
       cases b with
       | true =>
         simp only [dite_true] at hc
-        obtain ⟨_, v', r2, e2⟩ := ihr Bf env env' hΓ fuel hfn _
+        obtain ⟨_, v', r2, e2⟩ := ihr Bf env env' hΓ hTy fuel hfn _
           (not_of (by simp only [feval]; exact hc))
         rw [vr_bool r2] at e2
         refine ⟨.prim rfl, _, .prim rfl, fun f hf => ?_⟩
@@ -2068,18 +2216,18 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hc
     · cases hc
   | implies _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next a ha =>
-      obtain ⟨_, _, r1, e1⟩ := iha Bf env env' hΓ fuel hfn _ (eval_bool_ok ha)
+      obtain ⟨_, _, r1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ (eval_bool_ok ha)
       rw [vr_bool r1] at e1
       cases a with
       | true =>
         simp only [dite_true] at hv
         split at hv
         · next b hb =>
-          obtain ⟨_, _, r2, e2⟩ := ihb Bf env env' hΓ fuel hfn _ (eval_bool_ok hb)
+          obtain ⟨_, _, r2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ (eval_bool_ok hb)
           rw [vr_bool r2] at e2
           cases hv
           exact ⟨.prim rfl, _, .prim rfl, fun f hf => by
@@ -2093,23 +2241,24 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | andNil =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     rw [feval_and] at hv
     cases hv
     exact ⟨.prim rfl, _, .prim rfl, fun _ _ => by simp only [feval]; rw [feval_and]⟩
   | andCons _ _ iha ihr =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     rw [feval_and] at hv
     split at hv
     · next b hb =>
-      obtain ⟨_, _, r1, e1⟩ := iha Bf env env' hΓ fuel hfn _ (eval_bool_ok hb)
+      obtain ⟨_, _, r1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ (eval_bool_ok hb)
       rw [vr_bool r1] at e1
       cases b with
       | true =>
         simp only [dite_true] at hv
-        obtain ⟨hk, v', r2, e2⟩ := ihr Bf env env' hΓ fuel hfn v (by simp only [feval]; exact hv)
+        obtain ⟨hk, v', r2, e2⟩ := ihr Bf env env' hΓ hTy fuel hfn v (by simp only [feval]; exact
+            hv)
         refine ⟨hk, v', r2, fun f hf => ?_⟩
         have h2 := e2 f (by omega)
         simp only [feval] at h2 ⊢
@@ -2125,23 +2274,24 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | orNil =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     rw [feval_or] at hv
     cases hv
     exact ⟨.prim rfl, _, .prim rfl, fun _ _ => by simp only [feval]; rw [feval_or]⟩
   | orCons _ _ iha ihr =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     rw [feval_or] at hv
     split at hv
     · next b hb =>
-      obtain ⟨_, _, r1, e1⟩ := iha Bf env env' hΓ fuel hfn _ (eval_bool_ok hb)
+      obtain ⟨_, _, r1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ (eval_bool_ok hb)
       rw [vr_bool r1] at e1
       cases b with
       | false =>
         simp at hv
-        obtain ⟨hk, v', r2, e2⟩ := ihr Bf env env' hΓ fuel hfn v (by simp only [feval]; exact hv)
+        obtain ⟨hk, v', r2, e2⟩ := ihr Bf env env' hΓ hTy fuel hfn v (by simp only [feval]; exact
+            hv)
         refine ⟨hk, v', r2, fun f hf => ?_⟩
         have h2 := e2 f (by omega)
         simp only [feval] at h2 ⊢
@@ -2157,31 +2307,31 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | ite _ _ _ ihc iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next c hc =>
-      obtain ⟨_, _, r1, e1⟩ := ihc Bf env env' hΓ fuel hfn _ (eval_bool_ok hc)
+      obtain ⟨_, _, r1, e1⟩ := ihc Bf env env' hΓ hTy fuel hfn _ (eval_bool_ok hc)
       rw [vr_bool r1] at e1
       cases c with
       | true =>
         simp only [dite_true] at hv
-        obtain ⟨hk, v', r2, e2⟩ := iha Bf env env' hΓ fuel hfn v hv
+        obtain ⟨hk, v', r2, e2⟩ := iha Bf env env' hΓ hTy fuel hfn v hv
         exact ⟨hk, v', r2, fun f hf => by
           simp [feval, feval_bool, e1 f (by omega), e2 f (by omega)]⟩
       | false =>
         simp at hv
-        obtain ⟨hk, v', r2, e2⟩ := ihb Bf env env' hΓ fuel hfn v hv
+        obtain ⟨hk, v', r2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn v hv
         exact ⟨hk, v', r2, fun f hf => by
           simp [feval, feval_bool, e1 f (by omega), e2 f (by omega)]⟩
     · cases hv
     · cases hv
   | @iteVar Γ x _ _ _ _ _ _ _ _ _ ihc iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next c hc =>
-      obtain ⟨_, _, r1, e1⟩ := ihc Bf env env' hΓ fuel hfn _ (eval_bool_ok hc)
+      obtain ⟨_, _, r1, e1⟩ := ihc Bf env env' hΓ hTy fuel hfn _ (eval_bool_ok hc)
       rw [vr_bool r1] at e1
       cases c with
       | true =>
@@ -2196,29 +2346,29 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
             subst hzx
             simp only [Option.some.injEq, Prod.mk.injEq] at hz
             obtain ⟨rfl, rfl⟩ := hz
-            exact ⟨_, hx, .prim rfl, _, .prim rfl, fun f _ => by simp [feval]⟩
+            exact ⟨_, hx, .bool true, _, .prim rfl, fun f _ => by simp [feval]⟩
           · exact hΓ z y k' hz
-        obtain ⟨hk, v', r2, e2⟩ := iha Bf env env' hΓ' fuel hfn v hv
+        obtain ⟨hk, v', r2, e2⟩ := iha Bf env env' hΓ' hTy fuel hfn v hv
         exact ⟨hk, v', r2, fun f hf => by
           simp [feval, feval_bool, e1 f (by omega), e2 f (by omega)]⟩
       | false =>
         simp at hv
-        obtain ⟨hk, v', r2, e2⟩ := ihb Bf env env' hΓ fuel hfn v hv
+        obtain ⟨hk, v', r2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn v hv
         exact ⟨hk, v', r2, fun f hf => by
           simp [feval, feval_bool, e1 f (by omega), e2 f (by omega)]⟩
     · cases hv
     · cases hv
   | assume _ _ ihp ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next c hc =>
-      obtain ⟨_, _, r1, e1⟩ := ihp Bf env env' hΓ fuel hfn _ (eval_bool_ok hc)
+      obtain ⟨_, _, r1, e1⟩ := ihp Bf env env' hΓ hTy fuel hfn _ (eval_bool_ok hc)
       rw [vr_bool r1] at e1
       cases c with
       | true =>
         simp only [dite_true] at hv
-        obtain ⟨hk, v', r2, e2⟩ := ihb Bf env env' hΓ fuel hfn v hv
+        obtain ⟨hk, v', r2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn v hv
         exact ⟨hk, v', r2, fun f hf => by
           simp [feval, feval_bool, e1 f (by omega), e2 f (by omega)]⟩
       | false =>
@@ -2226,7 +2376,7 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | @forallQ Γ x x' T k b b' hT _ ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     cases env with
     | Env tys vars =>
     cases env' with
@@ -2239,7 +2389,7 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       intro w hw r hr f hf
       obtain ⟨hk, hp⟩ := has_primOf (K := S.kinds) hT hw
       obtain ⟨_, v', rv, e⟩ := ihb Bf _ _
-        (envOk_forall hΓ hk hp (by rcases hT with ⟨-, rfl⟩ | ⟨-, rfl⟩ <;> rfl)) fuel hfn _ hr
+        (envOk_forall hΓ hk hp (by rcases hT with ⟨-, rfl⟩ | ⟨-, rfl⟩ <;> rfl)) hTy fuel hfn _ hr
       rw [vr_prim rv rfl] at e
       exact e f hf
     simp only [feval] at hv
@@ -2309,12 +2459,12 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
             Bool.false_eq_true, implies_true]
         · cases hv
   | tupleNil =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval, feval_list] at hv
     cases hv
     exact ⟨.tupleNil, .TupleV [], trivial, fun _ _ => by simp only [feval, feval_list]⟩
   | tupleCons _ _ ihe ihr =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     rw [feval_list] at hv
     split at hv
@@ -2325,9 +2475,9 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
         split at hvs
         · next ws hws =>
           cases hvs
-          obtain ⟨hk1, w', r1, e1⟩ := ihe Bf env env' hΓ fuel hfn w hw
+          obtain ⟨hk1, w', r1, e1⟩ := ihe Bf env env' hΓ hTy fuel hfn w hw
           obtain ⟨hk2, t', r2, e2⟩ :=
-            ihr Bf env env' hΓ fuel hfn (.TupleV ws) (by simp only [feval, hws])
+            ihr Bf env env' hΓ hTy fuel hfn (.TupleV ws) (by simp only [feval, hws])
           obtain ⟨ws', rfl, hws'⟩ := vk_tuple_inv r2
           refine ⟨.tupleCons hk1 hk2, .TupleV (w' :: ws'), ⟨r1, hws'⟩, fun f hf => ?_⟩
           simp only [feval]
@@ -2339,8 +2489,8 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       · cases hvs
     · cases hv
     · cases hv
-  | @call _ f g ks k tps tps' es es' hf _ iha =>
-    intro Bf env env' hΓ fuel hfn v hv
+  | @call _ f g ks k tps tps' es es' hf hi _ iha =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨tparams, params, params', body, body', hFS, hFP, hnd, hl1, hl2, hlow⟩ :=
       hF f g ks k hf
     simp only [feval] at hv
@@ -2348,15 +2498,21 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · next vs hvs =>
       obtain ⟨hpos, bs, hbs, hbody⟩ := fcall_inv rfl hFS hv
       obtain ⟨hHas, t', rt, e1⟩ :=
-        iha Bf env env' hΓ fuel hfn (.TupleV vs) (by simp only [feval, hvs])
+        iha Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [feval, hvs])
       obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
       obtain ⟨bs', hbs', hl⟩ := bind_lowered hnd hl1 hl2 hHas hvrs hbs
       cases n with
       | zero => omega
       | succ m =>
+      have hTyf : TyOk O (match S.finst f with
+          | some θ => tparams.zip θ
+          | none => []) (Env.Env (bind_types tparams tps (env_types env)) bs) := by
+        rcases hfi : S.finst f with _ | θ
+        · exact tyOk_nil _ _
+        · exact tyOk_bind hO (tysAt_resolve hO hTy (hi θ hfi))
       obtain ⟨hk, v', rv, e2⟩ := ihn m (Nat.lt_succ_self m) hlow 0
         (Env.Env (bind_types tparams tps (env_types env)) bs)
-        (Env.Env (bind_types [] tps' (env_types env')) bs') (envOk_params hl 0) (fuel - 1)
+        (Env.Env (bind_types [] tps' (env_types env')) bs') (envOk_params hl 0) hTyf (fuel - 1)
         (by omega) v hbody
       refine ⟨hk, v', rv, fun f' hf' => ?_⟩
       simp only [feval, eval_tuple_inv (e1 f' (by omega))]
@@ -2365,11 +2521,11 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | @app _ f f2 g ks k tps' es es' _ hg _ ihf iha =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next w hw =>
-      obtain ⟨hk, w', hr, h2⟩ := ihf Bf env env' hΓ fuel hfn w hw
+      obtain ⟨hk, w', hr, h2⟩ := ihf Bf env env' hΓ hTy fuel hfn w hw
       cases hk with
       | code hcd =>
       split at hv
@@ -2379,7 +2535,7 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
         | prim hp => simp [IsPrim] at hp
         | @code _ _ _ j hc =>
         obtain ⟨hHas, t', rt, e1⟩ :=
-          iha Bf env env' hΓ fuel hfn (.TupleV vs) (by simp only [feval, hvs])
+          iha Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [feval, hvs])
         obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
         obtain ⟨hkr, r', rr, gg, hgg, hggv⟩ :=
           hApp g ks k hg _ hcd j hc vs vs' hHas hvrs fuel v hv
@@ -2394,7 +2550,7 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | @unint _ f c g ks k tps' tpc es es' hu hg _ iha =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next vs hvs =>
@@ -2404,7 +2560,7 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
         intro h0; simp [unintEval, h0] at hu'
       obtain ⟨w, j, hcd, hc, hfa, gc, hgc, hgcv⟩ := hUn f c g hu fuel vs v hu'
       obtain ⟨hHas, t', rt, e1⟩ :=
-        iha Bf env env' hΓ fuel hfn (.TupleV vs) (by simp only [feval, hvs])
+        iha Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [feval, hvs])
       obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
       obtain ⟨hkr, r', rr, gg, hgg, hggv⟩ :=
         hApp g ks k hg _ hcd j hc vs vs' hHas hvrs fuel v hfa
@@ -2419,8 +2575,34 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       exact hggv
     · cases hv
     · cases hv
-  | @inline Γ f tps es e' k ps body hf hl _ ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+  | @unintT _ f c g ks k tps θ tps' tpc es es' hu ht hg _ iha =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval] at hv
+    split at hv
+    · next vs hvs =>
+      have hu' : unintEvalAt O Ps fuel f θ vs = .Ok v := by
+        rw [← feval_unintAt (tysAt_resolve hO hTy ht) hvs]; simp only [feval, hvs]; exact hv
+      have hpos : ¬ fuel ≤ 0 := by
+        intro h0; simp [unintEvalAt, h0] at hu'
+      obtain ⟨w, j, hcd, hc, hfa, gc, hgc, hgcv⟩ := hUnT f θ c g hu fuel vs v hu'
+      obtain ⟨hHas, t', rt, e1⟩ :=
+        iha Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [feval, hvs])
+      obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
+      obtain ⟨hkr, r', rr, gg, hgg, hggv⟩ :=
+        hApp g ks k hg _ hcd j hc vs vs' hHas hvrs fuel v hfa
+      refine ⟨hkr, r', rr, fun f' hf' => ?_⟩
+      have ey : feval G O P f' env' (.FunctionInvocation c tpc []) = .Ok (.IntV j) := by
+        simp only [feval, feval_list]
+        rw [fcall, dite_eq_right_of_eq_false (eq_false (by omega)), hgc]
+        exact hgcv
+      have es := eval_tuple_inv (e1 f' (by omega))
+      simp only [feval, feval_list, ey, es]
+      rw [fcall, dite_eq_right_of_eq_false (eq_false (by omega)), hgg]
+      exact hggv
+    · cases hv
+    · cases hv
+  | @inline Γ f tps es e' k ps body hf h0 hl _ ihb =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨tparams, hFS⟩ := hInl f ps body hf
     simp only [feval] at hv
     split at hv
@@ -2446,30 +2628,33 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
           exact ⟨_, by simpa [env_vars] using hw1, .int i, _, .prim rfl,
             fun _ _ => by simp only [feval]⟩
         · cases hp
-      obtain ⟨hk, v', rv, e2⟩ := ihb Bf _ env' hE (fuel - 1) (by omega) v hbody
+      have hTy0 : TyOk O Θ (Env.Env (bind_types tparams tps (env_types env)) bs) := by
+        have h0' : Θ = [] := h0
+        subst h0'; exact tyOk_nil _ _
+      obtain ⟨hk, v', rv, e2⟩ := ihb Bf _ env' hE hTy0 (fuel - 1) (by omega) v hbody
       exact ⟨hk, v', rv, fun f' hf' => e2 f' (by omega)⟩
     · cases hv
     · cases hv
   | @tupleSel Γ es i e e' k hi _ ih =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next t ht =>
       split at hv
-      · exact ih Bf env env' hΓ fuel hfn v (nth_eval es
+      · exact ih Bf env env' hΓ hTy fuel hfn v (nth_eval es
           (eval_tuple_inv (by simp only [feval]; exact ht)) hi hv)
       · cases hv
     · cases hv
     · cases hv
   | @adt _ c c' ks tps tps' es es' hc _ hp iha =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨fs, fs', hS, hP, _⟩ := hC.ctor c c' hc
     simp only [feval] at hv
     split at hv
     · next vs hvs =>
       cases fconstruct_ok hv
       obtain ⟨_, t', rt, e1⟩ :=
-        iha Bf env env' hΓ fuel hfn (.TupleV vs) (by simp only [feval, hvs])
+        iha Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [feval, hvs])
       obtain ⟨vs', rfl, hvks⟩ := vk_tuple_inv rt
       have hvrs := vks_vrs hp hvks
       refine ⟨.any _, .ADTV c' (erase_all (O.resolve_all (env_types env') tps')) vs', .adt hc hvrs,
@@ -2479,7 +2664,7 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | @adtInv _ c c' p fields B I J n0 ks k0 tps tps' es es' hc hv0 hI _ _ hk0 hp ihi iha =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨fs, fs', _, hP, _⟩ := hC.ctor c c' hc
     obtain ⟨fns, cs, ss, is, eqm, c0, s, s0, tpsS, eq, inv, tparams, hPs, hcs, hss, hfun⟩ :=
       hC.inv c p fields B hv0
@@ -2504,10 +2689,10 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
                 [.Binding p (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)])
               (by simp [env_vars, lookup_var]) ⟨fns, cs, ss, is, eqm, c0, rfl, hcs⟩ hvs n0 B I hI]
             exact hB
-          obtain ⟨_, w', r1, e1⟩ := ihi Bf env env' hΓ fuel hfn _ hI'
+          obtain ⟨_, w', r1, e1⟩ := ihi Bf env env' hΓ hTy fuel hfn _ hI'
           rw [vr_bool r1] at e1
           obtain ⟨hks, t', rt, e2⟩ :=
-            iha Bf env env' hΓ fuel hfn (.TupleV vs) (by simp only [feval, hvs])
+            iha Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [feval, hvs])
           obtain ⟨vs', rfl, hvks⟩ := vk_tuple_inv rt
           have hvrs := vks_vrs hp hvks
           have hk : Has S.kinds Cd k0 (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) := by
@@ -2525,11 +2710,11 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | @isCtor _ e e' c c' hc _ ihe =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
-      obtain ⟨_, va', ra, e1⟩ := ihe Bf env env' hΓ fuel hfn va ha
+      obtain ⟨_, va', ra, e1⟩ := ihe Bf env env' hΓ hTy fuel hfn va ha
       cases ra with
       | prim hp => cases va <;> simp [IsPrim] at hp <;> simp at hv
       | tuple _ => simp at hv
@@ -2539,7 +2724,7 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
         cases hv
         have hiff : (c = d) ↔ (c' = d') := by
           constructor
-          · intro h; subst h; rw [hc] at hd; cases hd; rfl
+          · intro h; subst h; rw [show S.ctors _ = _ from hc] at hd; cases hd; rfl
           · intro h; subst h; exact hC.ctorInj _ _ _ hc hd
         refine ⟨.prim rfl, _, .prim rfl, fun f hf => ?_⟩
         simp only [feval, e1 f hf]
@@ -2547,11 +2732,11 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | @sel _ e e' f0 f0' hf _ ihe =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
-      obtain ⟨_, va', ra, e1⟩ := ihe Bf env env' hΓ fuel hfn va ha
+      obtain ⟨_, va', ra, e1⟩ := ihe Bf env env' hΓ hTy fuel hfn va ha
       cases ra with
       | prim hp => cases va <;> simp [IsPrim] at hp <;> simp at hv
       | tuple _ => simp at hv
@@ -2571,14 +2756,14 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | @adtData _ c c' s ks tps tps' es es' tps0 hc hk htp _ hp iha =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨fs, fs', hS, hP, _⟩ := hC.ctor c c' hc
     simp only [feval] at hv
     split at hv
     · next vs hvs =>
       cases fconstruct_ok hv
       obtain ⟨hks, t', rt, e1⟩ :=
-        iha Bf env env' hΓ fuel hfn (.TupleV vs) (by simp only [feval, hvs])
+        iha Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [feval, hvs])
       obtain ⟨vs', rfl, hvks⟩ := vk_tuple_inv rt
       have hvrs := vks_vrs hp hvks
       obtain ⟨hcl, rfl⟩ := htp
@@ -2590,11 +2775,11 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | @selData _ e e' f0 f0' s0 k0 hf hk hpk _ ihe =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
-      obtain ⟨hka, va', ra, e1⟩ := ihe Bf env env' hΓ fuel hfn va ha
+      obtain ⟨hka, va', ra, e1⟩ := ihe Bf env env' hΓ hTy fuel hfn va ha
       cases ra with
       | prim hp => cases va <;> simp [IsPrim] at hp <;> simp at hv
       | tuple _ => simp at hv
@@ -2620,14 +2805,14 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     · cases hv
     · cases hv
   | @eqWrap _ a a' b b' c _ _ iha ihb =>
-    intro Bf env env' hΓ fuel hfn v hv
+    intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
     · next va ha =>
       split at hv
       · next vb hb =>
-        obtain ⟨_, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
-        obtain ⟨_, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+        obtain ⟨_, va', ra, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨_, vb', rb, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         obtain ⟨i, tpa, rfl, rfl⟩ := ra
         obtain ⟨j, tpb, rfl, rfl⟩ := rb
         split at hv
@@ -2659,6 +2844,33 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
 end Evaluation
 
 /-! ## The check -/
+
+theorem LSig.at_self (S : LSig) (h : S.tenv = []) : S.at [] = S := by
+  cases S; simp only [LSig.at] at h ⊢; rw [h]
+
+/-- `lowers_eval` where no type parameters are in scope. -/
+theorem lowers_eval0 (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
+    (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w → ∀ j, C j = some w →
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
+        ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
+          ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
+    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
+      ∃ w j, Cd g w ∧ C j = some w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
+      unintEvalAt O Ps fuel f θ vs = .Ok r →
+      ∃ w j, Cd g w ∧ C j = some w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps)
+    (hS0 : S.tenv = []) (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
+    (h : Lowers S Γ e e' k) (B : Int) (env env' : Env)
+    (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env') (fuel : Int) (hf : fuel ≤ n)
+    (v : Value) (hv : feval noGraph O Ps fuel env e = .Ok v) :
+    Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.ctors C k v v' ∧
+      ∀ fuel' : Int, max fuel B ≤ fuel' → feval G O P fuel' env' e' = .Ok v' :=
+  lowers_eval hO hF hC hG hApp hUn hUnT hInl n (Θ := []) (by rw [LSig.at_self S hS0]; exact h)
+    B env env' hE (tyOk_nil _ _) fuel hf v hv
 
 theorem list_eq_of_all {α : Type} {r : α → α → Bool} (hr : ∀ a b, r a b = true → a = b) :
     ∀ {es es' : List α}, es.length = es'.length → (∀ p ∈ es.zip es', r p.1 p.2 = true) →
@@ -2798,6 +3010,43 @@ theorem tyEq_eq : ∀ n T T', tyEq n T T' = true → T = T'
       | (obtain ⟨rfl, h1, h2⟩ := h; rw [list_eq_of_all ih (by simpa using h1) h2])
       | (obtain ⟨⟨rfl, h1⟩, h2⟩ := h; rw [ih _ _ h1, predEq_eq _ _ _ h2])
       | cases h
+
+/-- `TysAt`, as a check. -/
+def tysAtB (Θ : List (Id × Ty)) : List Ty → List Ty → Bool
+  | [], [] => true
+  | t :: ts, u :: us => atomTy u && (tyEq 100 t u || (match t with
+      | .TypeParameter a => (match Θ.lookup a with
+        | some u' => tyEq 100 u' u
+        | none => false)
+      | _ => false)) && tysAtB Θ ts us
+  | _, _ => false
+
+theorem tysAt_of {Θ : List (Id × Ty)} : ∀ {tps θ : List Ty}, tysAtB Θ tps θ = true →
+    TysAt Θ tps θ
+  | [], [], _ => trivial
+  | t :: ts, u :: us, h => by
+    simp only [tysAtB, Bool.and_eq_true, Bool.or_eq_true] at h
+    obtain ⟨⟨hu, h | h⟩, hs⟩ := h
+    · exact ⟨⟨hu, .inl (tyEq_eq _ _ _ h)⟩, tysAt_of hs⟩
+    · split at h
+      · next a =>
+        split at h
+        · next u' hl => exact ⟨⟨hu, .inr ⟨a, rfl, by rw [hl, tyEq_eq _ _ _ h]⟩⟩, tysAt_of hs⟩
+        · cases h
+      · cases h
+  | [], _ :: _, h | _ :: _, [], h => by simp [tysAtB] at h
+
+/-- The type arguments `tps` of a call of `f` are of the types of its instance, if it has one. -/
+def finstOk (S : LSig) (f : Id) (tps : List Ty) : Bool :=
+  match S.finst f with
+  | some θ => tysAtB S.tenv tps θ
+  | none => true
+
+theorem finstOk_spec {S : LSig} {f : Id} {tps : List Ty} (h : finstOk S f tps = true) :
+    ∀ θ, S.finst f = some θ → TysAt S.tenv tps θ := by
+  intro θ hθ
+  simp only [finstOk, hθ] at h
+  exact tysAt_of h
 
 theorem paramsEq_eq {n : Nat} {ps ps' : List Param} (h : paramsEq n ps ps' = true) : ps = ps' := by
   unfold paramsEq at h
@@ -2954,7 +3203,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         (lowersCheck S n Γ a a' .any && lowersCheck S n (bindCtx Γ x (some (a', .any))) b e' k)
       | none => lowersCheck S n (bindCtx Γ x none) b e' k
     | .IntegerLiteral a, .IntegerLiteral b => a == b && Sub .int k
-    | .BooleanLiteral a, .BooleanLiteral b => a == b && Sub .prim k
+    | .BooleanLiteral a, .BooleanLiteral b => a == b && Sub .bool k
     | .FractionLiteral a b, .FractionLiteral c d => a == c && b == d && Sub .prim k
     | .BVLiteral s w x, .BVLiteral s' w' x' => s == s' && w == w' && x == x' && Sub .prim k
     | .BVLiteral s w x, .BVUnsignedToSigned (.BVLiteral s' w' x') =>
@@ -3016,9 +3265,9 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           | .Variable x => lowersCheck S n (trueCtx Γ x) a a' k
           | _ => false)
     | .Assume p a, .Assume p' a' => lowersCheck S n Γ p p' .any && lowersCheck S n Γ a a' k
-    | .FunctionInvocation f _ es, .FunctionInvocation g _ es' =>
+    | .FunctionInvocation f tps es, .FunctionInvocation g _ es' =>
       match S.funs f with
-      | some (g0, ks, k0) => g0 == g && Sub k0 k && lowersArgs S n Γ es es' ks
+      | some (g0, ks, k0) => g0 == g && Sub k0 k && finstOk S f tps && lowersArgs S n Γ es es' ks
       | none => false
     | .Application f es, .FunctionInvocation g _ (f' :: es') =>
       match S.apps g with
@@ -3026,14 +3275,20 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         lowersCheck S n Γ f f' (.code g) && Sub k0 k && lowersArgs S n Γ es es' ks
       | none => false
     | .UninterpretedCall f tps es, .FunctionInvocation g _ (c' :: es') =>
-      match S.unints f, S.apps g with
+      (match S.unints f, S.apps g with
       | some (c, g'), some (ks, k0) =>
         tps.isEmpty && g' == g && nullaryOf c' == some c && Sub k0 k &&
           lowersArgs S n Γ es es' ks
-      | _, _ => false
+      | _, _ => false) ||
+      (match S.unintsT f, S.apps g with
+      | some (θ, c, g'), some (ks, k0) =>
+        tysAtB S.tenv tps θ && g' == g && nullaryOf c' == some c && Sub k0 k &&
+          lowersArgs S n Γ es es' ks
+      | _, _ => false)
     | .FunctionInvocation f _ es, e' =>
       match S.inl f with
-      | some (ps, b) => ps.length == es.length && lowersCheck S n (inlineCtx Γ ps es) b e' k
+      | some (ps, b) => S.tenv.isEmpty && ps.length == es.length &&
+        lowersCheck S n (inlineCtx Γ ps es) b e' k
       | none => false
     | .ADT c tps es, .ADT c' _ es' =>
       match S.ctors c with
@@ -3262,8 +3517,8 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · split at h
         · next hf =>
           simp only [Bool.and_eq_true, beq_iff_eq] at h
-          obtain ⟨⟨rfl, hs⟩, ha⟩ := h
-          exact .weaken (.call hf (ihs _ _ _ _ ha)) hs
+          obtain ⟨⟨⟨rfl, hs⟩, hi⟩, ha⟩ := h
+          exact .weaken (.call hf (finstOk_spec hi) (ihs _ _ _ _ ha)) hs
         · cases h
       · split at h
         · next ks k0 hg =>
@@ -3271,17 +3526,25 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           obtain ⟨⟨hf, hs⟩, ha⟩ := h
           exact .weaken (.app (ih _ _ _ _ hf) hg (ihs _ _ _ _ ha)) hs
         · cases h
-      · split at h
-        · next c g' ks k0 hu hg =>
-          simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
-          obtain ⟨⟨⟨⟨rfl, rfl⟩, hn⟩, hs⟩, ha⟩ := h
-          obtain ⟨tpc, rfl⟩ := nullaryOf_spec hn
-          exact .weaken (.unint hu hg (ihs _ _ _ _ ha)) hs
-        · cases h
+      · rcases Bool.or_eq_true_iff.mp h with h | h
+        · split at h
+          · next c g' ks k0 hu hg =>
+            simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
+            obtain ⟨⟨⟨⟨rfl, rfl⟩, hn⟩, hs⟩, ha⟩ := h
+            obtain ⟨tpc, rfl⟩ := nullaryOf_spec hn
+            exact .weaken (.unint hu hg (ihs _ _ _ _ ha)) hs
+          · cases h
+        · split at h
+          · next θ c g' ks k0 hu hg =>
+            simp only [Bool.and_eq_true, beq_iff_eq] at h
+            obtain ⟨⟨⟨⟨ht, rfl⟩, hn⟩, hs⟩, ha⟩ := h
+            obtain ⟨tpc, rfl⟩ := nullaryOf_spec hn
+            exact .weaken (.unintT hu (tysAt_of ht) hg (ihs _ _ _ _ ha)) hs
+          · cases h
       · split at h
         · next ps b hi =>
-          simp only [Bool.and_eq_true, beq_iff_eq] at h
-          exact .inline hi h.1 (ih _ _ _ _ h.2)
+          simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
+          exact .inline hi h.1.1 h.1.2 (ih _ _ _ _ h.2)
         · cases h
       · split at h
         · next hc =>
