@@ -814,14 +814,40 @@ def readSteps (c : Ctx) (k : Nat) (steps : List Sexp) : Option (List Step) :=
       pure ⟨rule, p.drop k, e⟩
     | _ => none
 
+/-- The uninterpreted functions of the input without type parameters: their names, with the
+sorts of their parameters and of their results. -/
+def unintsOf (definitions : List Sexp) : List (String × List Sexp × Sexp) :=
+  definitions.filterMap fun
+    | .expr [.atom "declare-fun", .atom f, .expr ps, ret] => some (f, ps, ret)
+    | _ => none
+
+/-- `s`, `n` deep, where the calls of the uninterpreted functions `us` are applications of
+variables of function values, which is how they are read: an uninterpreted function of the
+input is a variable of the type of function values of its sorts, so that the solutions of the
+input are of all its function values, and among them those of every interpretation of it. -/
+def unintApps (us : List String) : Nat → Sexp → Sexp
+  | 0, s => s
+  | n + 1, .expr (.atom f :: a :: args) =>
+    let args' := (a :: args).map (unintApps us n)
+    if us.contains f then .expr (.expr [.atom "as", .atom "@", .atom "_"] :: .atom f :: args')
+    else .expr (.atom f :: args')
+  | n + 1, .expr items => .expr (items.map (unintApps us n))
+  | _, s => s
+
+/-- The symbols, but those of the uninterpreted functions `us`, which are read as variables. -/
+def unintTable (us : List String) (symbols : List Sexp) : Table :=
+  Table.of (symbols.filter fun | .expr (.atom a :: _) => !us.contains a | _ => true)
+
 /-- The source expressions of the simplifications, with their steps, whose symbols are those of
 the sources. The names that the solver gives their subterms don't matter, since the steps are
 checked on the expressions as they are read. -/
-def readSimps (certificate : Sexp) : List (Expr × List Step) :=
-  let c : Ctx := ⟨Table.of (sectionOf certificate "source-symbols"), "Int", true, []⟩
+def readSimps (certificate : Sexp) (us : List String) : List (Expr × List Step) :=
+  let c : Ctx := ⟨unintTable us (sectionOf certificate "source-symbols"), "Int", true, []⟩
   (sectionOf certificate "simplifications").filterMap fun
     | .expr [.atom "expression", _, original, .expr (.atom "names" :: _),
         .expr (.atom "steps" :: ss)] =>
+      let original := unintApps us 1000 original
+      let ss := ss.map (unintApps us 1000)
       let (k, body) := untyped 100 original
       match (readExpr c 1000 body).toOption, readSteps c k ss with
       | some e, some steps => some (e, steps)
@@ -856,10 +882,14 @@ def readInput (certificate : Sexp) : Except String InputRead := do
   let input := sectionOf certificate "input"
   let symbols := input.flatMap fun | .expr (.atom "symbols" :: rows) => rows | _ => []
   let definitions := input.flatMap fun | .expr (.atom "definitions" :: ds) => ds | _ => []
+  -- the uninterpreted functions, which are read as variables of function values
+  let unints := unintsOf definitions
+  let us := unints.map (·.1)
+  let definitions := definitions.map (unintApps us 1000)
   let constraints := input.filterMap fun
-    | .expr (.atom "constraint" :: i :: _) => some i
+    | .expr (.atom "constraint" :: i :: _) => some (unintApps us 1000 i)
     | _ => none
-  let t := Table.of symbols
+  let t := unintTable us symbols
   let c : Ctx := ⟨t, "Int", true, []⟩
   let fs := funsOf t true "Int" definitions
   let sorts := Inox.Input.sortsOf t true "Int" definitions
@@ -867,7 +897,7 @@ def readInput (certificate : Sexp) : Except String InputRead := do
   let invs := definitions.filterMap fun
     | .expr [.atom "datatype-invariant", .atom p, .atom sort, body] => some (t.id sort, p, body)
     | _ => none
-  if fs.length + sorts.length + invs.length != definitions.length then
+  if fs.length + sorts.length + invs.length + unints.length != definitions.length then
     throw "a definition of the input is not that of a function or a datatype that is read"
   -- the kind of a sort: that of its type, or of the values of a datatype
   let kindOf (B : List Id) (s : Sexp) : Option LK := match primTy s, s with
@@ -891,9 +921,12 @@ def readInput (certificate : Sexp) : Except String InputRead := do
     pure (FunDef.FunDef (s ++ "$inv") [] [p] b)
   let query ← constraints.mapM fun i =>
     (readExpr c 1000 i).mapError (s!"a constraint has `{·}`")
-  let vars ← (symbols.filterMap fun
+  let declared : List (String × Sexp) := symbols.filterMap fun
     | .expr [.atom x, .atom "variable", _, _, sort] => some (x, sort)
-    | _ => none).mapM fun (x, s) =>
+    | _ => none
+  let unintVars : List (String × Sexp) := unints.map fun (f, ps, ret) =>
+    (f, if ps.isEmpty then ret else Sexp.expr (Sexp.atom "->" :: ps ++ [ret]))
+  let vars ← (declared ++ unintVars).mapM fun (x, s) =>
       match primTy s, s with
       | some T, _ => pure (x, T)
       | none, _ =>
@@ -914,7 +947,7 @@ def readInput (certificate : Sexp) : Except String InputRead := do
         .Sort s tps (if invs.any (·.1 == s) then some (s ++ "$inv") else none) none
       extEq := !(sectionOf certificate "simplifications").contains
         (.expr [.atom "function-equality", .atom "none"])
-      simps := readSimps certificate }
+      simps := readSimps certificate us }
 
 /-! ## Matching the names -/
 

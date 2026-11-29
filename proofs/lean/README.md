@@ -1405,6 +1405,9 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   input that are lowered to the arguments (`appGraph`), which are unique where
   distinct constructors are lowered to distinct ones (`vr_unique`), as values
   of the datatypes of Logos that are the same SMT values are (`trV_inj_plain`).
+  An uninterpreted function of the input without type parameters is read as
+  such a variable, whose calls are its applications (`unintApps`), so that the
+  solutions are of all its function values, its interpretations among them.
   A call of a
   function of the input may be lowered to its body, where its parameters are
   its arguments, variables or integers (`Lowers.inline`), the bound variable
