@@ -1023,6 +1023,15 @@ value of Inox (`value_of_sort_k`), so the quantifier of Logos is true where
 that of Inox is (`ev_forall`, and `ev_foralls` for several parameters, whose
 values are pushed in turn).
 
+The program of a certificate may also refine the fields of its constructors,
+as the input's do (`programWithR`, with a refinement `(c, f, y, p)` for the
+field `f` of `c`, of type `{y | p}` of the field's type): its constructions are
+those of `programWith`, which `programWithR` is without refinements
+(`programWithR_nil`), and its quantifiers range over the values whose fields
+satisfy their refinements. `ProgData` allows such fields, and the agreement of
+a quantifier over a datatype asks for the program without them (`ProgPlain`),
+in which every value of Logos of the sort is that of a value of the type.
+
 Nothing is assumed of the calls of the program, and `r.keeps` is not needed.
 The checks hold of the two certificates above, and of the certificate of a
 function that doesn't terminate on negative integers, with a query that only

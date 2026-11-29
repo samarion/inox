@@ -580,6 +580,7 @@ theorem assumed_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
 
 /-- A clause that states an assumption of the query is true, where the query has values. -/
 theorem assumedQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
+    (hpl : ProgPlain D P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) {qs : List Expr}
     (hqs : ∀ q ∈ qs, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
@@ -599,7 +600,7 @@ theorem assumedQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
     · have hK := kSound_append (kSound_closeK hM.defs p.defs.length (lits_sound g true hbg))
         hM.known
       obtain ⟨⟨q', hqt⟩, n, v, hn⟩ := hqs q hq
-      rw [q_holds_of_assumes hO hty hS hP.2 (call_ty' hO hty hS hP n) hqt env v hEnv hn M hM.wf
+      rw [q_holds_of_assumes hO hty hS hP.2 hpl (call_ty' hO hty hS hP n) hqt env v hEnv hn M hM.wf
         (hM.calls n) hM.vars _ hK ψ ha]
       exact eval_imp_true hty hM.wf hg
   · simp at h
@@ -607,6 +608,7 @@ theorem assumedQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
 /-- A clause that states an instance of a quantifier that is an assumption of the query is true,
 where the query has values. -/
 theorem instQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
+    (hpl : ProgPlain D P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) {qs : List Expr}
     (hqs : ∀ q ∈ qs, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
@@ -627,8 +629,8 @@ theorem instQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP 
     · have hK := kSound_append (kSound_closeK hM.defs p.defs.length (lits_sound _ true hbg))
         hM.known
       obtain ⟨⟨q', hqt⟩, n, v, hn⟩ := hqs q hq
-      have hQv := q_holds_of_assumes hO hty hS hP.2 (call_ty' hO hty hS hP n) hqt env v hEnv hn M
-        hM.wf (hM.calls n) hM.vars _ hK _ ha
+      have hQv := q_holds_of_assumes hO hty hS hP.2 hpl (call_ty' hO hty hS hP n) hqt env v hEnv hn
+        M hM.wf (hM.calls n) hM.vars _ hK _ ha
       rw [instanceOfW_sound hty hM.wf hi hQv]
       exact eval_imp_true hty hM.wf hg
   · simp at h
@@ -751,7 +753,8 @@ theorem eval_of_substituted (hty : LogosTyping) {r : TermSteps} {M : SmtModel}
 
 /-- A fact that `reachedCovered0` accepts holds in the models that the check is about. -/
 theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {r : TermSteps}
+    (hP : ProgTy G D S P) (hpl : ProgPlain D P) {Γ : List (Id × Ty)} {env : Env}
+    (hEnv : EnvTy D Γ env) {r : TermSteps}
     (hbase : ∀ t ∈ r.base, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hDr : D = dataOf r) (hSr : S = sigsR r) (hE : ∀ e ∈ r.equations, EqBody G P D S e)
@@ -779,7 +782,7 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
       · exact guardedEq_sound hO hty hS hP hM hJ hφ
       · exact assumed_sound hO hty hS hP hM hE hJ (hSr ▸ hφ)
     · subst hSr hΓr
-      exact assumedQuery_sound hO hty hS hP hEnv hM hqs hφ
+      exact assumedQuery_sound hO hty hS hP hpl hEnv hM hqs hφ
   simp only [reachedCovered0, Bool.or_eq_true, Std.HashSet.contains_ofList,
     List.contains_iff_mem] at h
   rcases h with ((h | h) | h) | h
@@ -791,11 +794,12 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
     rw [eval_of_substituted hty hsub hsat hmem]
     exact hok _ (by simpa using hg)
   · subst hSr hΓr
-    exact instQuery_sound hO hty hS hP hEnv hM hqs h
+    exact instQuery_sound hO hty hS hP hpl hEnv hM hqs h
 
 /-- A fact that `reachedCovered` accepts holds in the models that the check is about. -/
 theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {r : TermSteps}
+    (hP : ProgTy G D S P) (hpl : ProgPlain D P) {Γ : List (Id × Ty)} {env : Env}
+    (hEnv : EnvTy D Γ env) {r : TermSteps}
     (hbase : ∀ t ∈ r.base, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hDr : D = dataOf r) (hSr : S = sigsR r) (hE : ∀ e ∈ r.equations, EqBody G P D S e)
@@ -808,7 +812,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   intro M hG hsat
   simp only [reachedCovered, Bool.or_eq_true] at h
   rcases h with h | h
-  · exact holds_reachedCovered0 hO hty hS hP hEnv hbase hDr hSr hE hΓr hqs h hsub M hG hsat
+  · exact holds_reachedCovered0 hO hty hS hP hpl hEnv hbase hDr hSr hE hΓr hqs h hsub M hG hsat
   · have hC : ∀ c ∈ (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter
         (reachedCovered0 r)).map __eo_to_smt ++ guardedTrue r,
         __smtx_model_eval M c = SmtValue.Boolean true := by
@@ -817,7 +821,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hc
         rcases List.mem_append.mp hu with hu | hu
         · exact hsat.2 u (hsub hu)
-        · exact holds_reachedCovered0 hO hty hS hP hEnv hbase hDr hSr hE hΓr hqs
+        · exact holds_reachedCovered0 hO hty hS hP hpl hEnv hbase hDr hSr hE hΓr hqs
             (List.of_mem_filter hu) hsub M hG hsat
       · obtain ⟨st, hst, hc⟩ := List.mem_filterMap.mp hc
         cases st <;> simp only [reduceCtorEq] at hc
@@ -910,7 +914,7 @@ theorem no_solution_of_reached {G : Graph} {O : Oracle} (sound : LogosSound) (hO
       (sigsR r) (varsOf (sigsR r) r.query) (Env.Env [] bs)) hAccept hr hcheck
     (keeps_of_apart hapart)
     (factsHold_of_except_sub
-      (fun _ h _ hsub => holds_reachedCovered hO hty hS hP hEnv hbase rfl rfl hE rfl
+      (fun _ h _ hsub => holds_reachedCovered hO hty hS hP (progPlain_programWith _ _ _) hEnv hbase rfl rfl hE rfl
         (fun q hq => ⟨query_ty_of_check hD hB' q hq, (hsol q hq).imp fun _ hn => ⟨_, hn⟩⟩) h hsub)
       (fun _ h => h)
       (factsHoldExcept_of_all hall)) _

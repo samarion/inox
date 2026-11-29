@@ -592,7 +592,7 @@ theorem pht_iff {O : Oracle} (hO : O.Sound) {P : Program} {D : List Data} {k : N
 /-- The values of Inox of a type of `simpleTy`, in datatypes whose fields are of such types, are
 those that the bridge gives the type. -/
 theorem has_type_iff_k {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk D)
-    (hsd : simpleData D = true) {P : Program} (hPD : ProgData D P) :
+    (hsd : simpleData D = true) {P : Program} (hPD : ProgData D P) (hpl : ProgPlain D P) :
     ∀ (k : Nat) (u : Value) (T : Ty) (env : Env), sizeOf u < k → simpleTy T = true →
       FragTy D T → (O.has_type P env u T = true ↔ HasV D u T)
   | 0, _, _, _, h, _, _ => by omega
@@ -614,7 +614,8 @@ theorem has_type_iff_k {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk 
         cases hl : lookup_ctor cs c with
         | Ok kc =>
           obtain ⟨d, i, fs, hc⟩ := hPD.2 c kc hl
-          obtain ⟨hlc, hls⟩ := hPD.1 c d i fs hc
+          obtain ⟨_, hls⟩ := hPD.1 c d i fs hc
+          have hlc := hpl c d i fs hc
           obtain ⟨hd, hi⟩ := findCtor_spec hc
           have hmem : (c, fs) ∈ d.ctors := List.mem_of_getElem? hi
           have hf : ∀ f ∈ fs, simpleTy f.2 = true ∧ FragTy D f.2 := fun f hf =>
@@ -625,7 +626,7 @@ theorem has_type_iff_k {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk 
           · subst hsn
             simp only [hls, decide_true, Bool.true_and, Bool.and_true, Bool.and_eq_true,
               decide_eq_true_eq, hO.resolve_all]
-            rw [pht_iff hO (has_type_iff_k hO hD hsd hPD k) vs fs _ hv hf]
+            rw [pht_iff hO (has_type_iff_k hO hD hsd hPD hpl k) vs fs _ hv hf]
             constructor
             · intro ⟨h1, h2⟩
               exact ⟨h1, d, i, fs, hc, rfl, h2⟩
@@ -648,7 +649,7 @@ theorem has_type_iff_k {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk 
           constructor
           · intro h; simp at h
           · intro ⟨_, d', i', fs', hc', _, _⟩
-            obtain ⟨hlc, _⟩ := hPD.1 c d' i' fs' hc'
+            obtain ⟨⟨_, hlc, _⟩, _⟩ := hPD.1 c d' i' fs' hc'
             rw [hlc] at hl
             cases hl
       all_goals rw [hO.has_type]; simp [HasV]
@@ -670,16 +671,18 @@ theorem pht_one (hO : O.Sound) (P : Program) (env : Env) (x : Id) (T : Ty) (vs :
     | cons _ _ => simp [hO.params_have_types]
 
 theorem hasV_of_has_type (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
+    (hpl : ProgPlain D P)
     {env : Env} {x : Id} {T : Ty} (hB : QBinder D S x T) {u : Value}
     (h : O.has_type P env u T = true) : HasV D u T := by
   rcases hB.data with rfl | rfl | hsd
   · rw [hO.has_type] at h; cases u <;> simp_all [HasV]
   · rw [hO.has_type] at h; cases u <;> simp_all [HasV]
-  · exact (has_type_iff_k hO hD hsd hPD _ u T env (Nat.lt_succ_self _) hB.ty.1 hB.ty.2).mp h
+  · exact (has_type_iff_k hO hD hsd hPD hpl _ u T env (Nat.lt_succ_self _) hB.ty.1 hB.ty.2).mp h
 
 /-- A value of Logos of the sort of the type of the parameter of a quantifier is that of a value
 of Inox of its type. -/
 theorem value_of_typeof (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
+    (hpl : ProgPlain D P)
     (env : Env) {x : Id} {T : Ty} (hB : QBinder D S x T) {w : SmtValue}
     (h : __smtx_typeof_value w = trT D T) :
     ∃ u, trV D u = w ∧ HasV D u T ∧ O.has_type P env u T = true := by
@@ -690,7 +693,7 @@ theorem value_of_typeof (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : Prog
     exact ⟨.BoolV b, rfl, trivial, by rw [hO.has_type]⟩
   · obtain ⟨u, hu, hv⟩ := value_of_sort_k hD hsd _ w T (Nat.lt_succ_self _) hB.ty.1 hB.ty.2 h
     exact ⟨u, hu, hv,
-      (has_type_iff_k hO hD hsd hPD _ u T env (Nat.lt_succ_self _) hB.ty.1 hB.ty.2).mpr hv⟩
+      (has_type_iff_k hO hD hsd hPD hpl _ u T env (Nat.lt_succ_self _) hB.ty.1 hB.ty.2).mpr hv⟩
 
 theorem instance_one (env : Env) (x : Id) (T : Ty) (u : Value) (b : Expr) (n : Int) :
     finstance G O P n env [.Param x T] [u] b =
@@ -732,7 +735,8 @@ theorem eval_exists_false {M : SmtModel} {s : native_String} {T : SmtType} {body
   rw [dite_eq_right (fun ⟨w, hT, hc, hv⟩ => h w hT hc hv)]
 
 /-- The agreement of a universal quantifier. -/
-theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
+theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
+    (hpl : ProgPlain D P) {n : Int}
     {Γ : List (Id × Ty)} {x : Id}
     {T : Ty} {b : Expr} (hB : QBinder D S x T) (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
     (ih : Ev G O P D S n ((x, T) :: Γ) b .BooleanType) :
@@ -749,7 +753,7 @@ theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
     obtain ⟨hp, hi⟩ := hvs
     obtain ⟨u, rfl, hu⟩ := (pht_one hO P _ x T vs).1 hp
     cases he
-    have huT : HasV D u T := hasV_of_has_type hO hS.data hPD hB hu
+    have huT : HasV D u T := hasV_of_has_type hO hS.data hPD hpl hB hu
     rw [instance_one] at hi
     obtain ⟨_, hM⟩ := ih _ _ (envTy_bound hE huT) hi
     refine ⟨trivial, fun M hw hc hV => ?_⟩
@@ -768,7 +772,7 @@ theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
       rw [tr_forall, eval_not_def, eval_exists_false]
       · rfl
       intro w hwT hwc hwv
-      obtain ⟨u, rfl, huT, hu⟩ := value_of_typeof hO hS.data hPD (.Env tys vars) hB hwT
+      obtain ⟨u, rfl, huT, hu⟩ := value_of_typeof hO hS.data hPD hpl (.Env tys vars) hB hwT
       simp only [decide_eq_true_eq] at h3
       have hi := h3 [u]
       rw [(pht_one hO P _ x T [u]).2 ⟨u, rfl, hu⟩] at hi
@@ -1176,12 +1180,13 @@ theorem callsOk_bounds {S : List Sig} {ps : List (Id × Ty)} (hB : ∀ p ∈ ps,
 
 
 theorem has_type_of_hasV (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
+    (hpl : ProgPlain D P)
     {x : Id} {T : Ty} (hB : QBinder D S x T) {u : Value} (h : HasV D u T) (env : Env) :
     O.has_type P env u T = true := by
   rcases hB.data with rfl | rfl | hsd
   · cases u <;> simp_all [HasV, hO.has_type]
   · cases u <;> simp_all [HasV, hO.has_type]
-  · exact (has_type_iff_k hO hD hsd hPD _ u T env (Nat.lt_succ_self _) hB.ty.1 hB.ty.2).mpr h
+  · exact (has_type_iff_k hO hD hsd hPD hpl _ u T env (Nat.lt_succ_self _) hB.ty.1 hB.ty.2).mpr h
 
 theorem params_map_ids : ∀ ps : List (Id × Ty),
     param_ids (ps.map fun p => Param.Param p.1 p.2) = ps.map Prod.fst
@@ -1193,7 +1198,8 @@ theorem paramPairs_map : ∀ ps : List (Id × Ty),
   | [] => rfl
   | _ :: ps => by simp [paramPairs, paramPairs_map ps]
 
-theorem pht_bounds (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P) :
+theorem pht_bounds (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
+    (hpl : ProgPlain D P) :
     ∀ {ps : List (Id × Ty)}, (∀ p ∈ ps, QBinder D S p.1 p.2) → ∀ (vs : List Value) (env : Env),
       O.params_have_types P env vs (ps.map fun p => Param.Param p.1 p.2) = true ↔
         List.Forall₂ (fun u p => HasV D u p.2) vs ps
@@ -1205,8 +1211,9 @@ theorem pht_bounds (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData 
       rw [hO.params_have_types]
       simp only [List.map_cons, Bool.and_eq_true, List.forall₂_cons]
       have hB0 := hB (x, T) List.mem_cons_self
-      rw [pht_bounds hO hD hPD (fun p hp => hB p (List.mem_cons_of_mem _ hp))]
-      exact and_congr ⟨hasV_of_has_type hO hD hPD hB0, fun h => has_type_of_hasV hO hD hPD hB0 h _⟩
+      rw [pht_bounds hO hD hPD hpl (fun p hp => hB p (List.mem_cons_of_mem _ hp))]
+      exact and_congr
+        ⟨hasV_of_has_type hO hD hPD hpl hB0, fun h => has_type_of_hasV hO hD hPD hpl hB0 h _⟩
         Iff.rfl
 
 theorem bind_all_ok : ∀ {ids : List Id} {vs : List Value}, ids.length = vs.length →
@@ -1224,14 +1231,15 @@ theorem typedAll_trV (hD : DataOk D) (M : SmtModel) : ∀ {us : List Value} {ps 
   | _ :: _, (x, _) :: _, .cons h hs => ⟨typed_trV hD M (nm x) h, typedAll_trV hD M hs⟩
 
 theorem values_of_typedAll (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
+    (hpl : ProgPlain D P)
     (M : SmtModel) : ∀ {ps : List (Id × Ty)} {ws : List SmtValue},
     (∀ p ∈ ps, QBinder D S p.1 p.2) → TypedAll M (ptys D ps) ws →
     ∃ us, us.map (trV D) = ws ∧ List.Forall₂ (fun u p => HasV D u p.2) us ps
   | [], [], _, _ => ⟨[], rfl, .nil⟩
   | (x, T) :: ps, w :: ws, hB, h => by
-    obtain ⟨u, hu, huT, _⟩ := value_of_typeof hO hD hPD (.Env [] []) (hB _ List.mem_cons_self)
+    obtain ⟨u, hu, huT, _⟩ := value_of_typeof hO hD hPD hpl (.Env [] []) (hB _ List.mem_cons_self)
       h.1.1
-    obtain ⟨us, hus, hR⟩ := values_of_typedAll hO hD hPD M
+    obtain ⟨us, hus, hR⟩ := values_of_typedAll hO hD hPD hpl M
       (fun p hp => hB p (List.mem_cons_of_mem _ hp)) h.2
     exact ⟨u :: us, by simp [hu, hus], .cons huT hR⟩
   | [], _ :: _, _, h => by cases h
@@ -1243,7 +1251,8 @@ theorem forall₂_length {α β : Type} {R : α → β → Prop} :
   | _ :: _, _ :: _, .cons _ h => by simp [forall₂_length h]
 
 /-- The agreement of a universal quantifier of several parameters. -/
-theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
+theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
+    (hpl : ProgPlain D P) {n : Int}
     {Γ : List (Id × Ty)} {ps : List (Id × Ty)} {b : Expr} (hne : ps ≠ [])
     (hB : ∀ p ∈ ps, QBinder D S p.1 p.2) (hn : (ps.map Prod.fst).Nodup)
     (hb : HasTy D S (ps ++ Γ) b .BooleanType) (ih : Ev G O P D S n (ps ++ Γ) b .BooleanType) :
@@ -1261,7 +1270,7 @@ theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {n : Int
     obtain ⟨vs, hvs⟩ := h1
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hvs
     obtain ⟨hp, hi⟩ := hvs
-    have hus := (pht_bounds hO hS.data hPD hB vs _).1 hp
+    have hus := (pht_bounds hO hS.data hPD hpl hB vs _).1 hp
     cases he
     obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := vs)
       (by simp [forall₂_length hus])
@@ -1288,10 +1297,10 @@ theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {n : Int
       · rfl
       intro ws hws hwv
       rw [← hks] at hws hwv
-      obtain ⟨us, rfl, hus⟩ := values_of_typedAll hO hS.data hPD M hB hws
+      obtain ⟨us, rfl, hus⟩ := values_of_typedAll hO hS.data hPD hpl M hB hws
       simp only [decide_eq_true_eq] at h3
       have hi := h3 us
-      rw [(pht_bounds hO hS.data hPD hB us _).2 hus] at hi
+      rw [(pht_bounds hO hS.data hPD hpl hB us _).2 hus] at hi
       simp only [Bool.not_true, Bool.false_or, decide_eq_true_eq] at hi
       obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := us)
         (by simp [forall₂_length hus])
@@ -1537,12 +1546,13 @@ variable {G : Graph} {O : Oracle} {P : Program} {n : Int}
 
 /-- The agreement of an assumption of the query. -/
 theorem ev_formula (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+    (hpl : ProgPlain D P)
     (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {p : Expr} (h : Formula D S Γ p) :
     Ev G O P D S n Γ p .BooleanType := by
   cases h with
   | leaf h => exact ev hO hty hS hPD hct h
-  | forall_ hB hb => exact ev_forall hO hS hPD hB hb (ev hO hty hS hPD hct hb)
-  | foralls hne hB hn hb => exact ev_foralls hO hS hPD hne hB hn hb (ev hO hty hS hPD hct hb)
+  | forall_ hB hb => exact ev_forall hO hS hPD hpl hB hb (ev hO hty hS hPD hct hb)
+  | foralls hne hB hn hb => exact ev_foralls hO hS hPD hpl hne hB hn hb (ev hO hty hS hPD hct hb)
 
 /-- What `q_holds_of_assumes` says of `e`: `Assumed` with the terms as they are. -/
 def QAssumed (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (n : Int)
@@ -1624,7 +1634,8 @@ has a value, in the models where the calls and the variables agree: those of its
 the fragment (`holds_of_assumesW`), and its assumptions, which are true there, by the agreement of
 their quantifiers. -/
 theorem q_holds_of_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hPD : ProgData D P) (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {e e' : Expr}
+    (hPD : ProgData D P)
+    (hpl : ProgPlain D P) (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {e e' : Expr}
     (h : QTy D S Γ e e') : QAssumed G O P D S n Γ e := by
   induction h with
   | leaf h => exact qAssumed_of (holds_of_assumesW hO hty hS hPD hct h)
@@ -1640,7 +1651,7 @@ theorem q_holds_of_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
     rcases hr with (hr | hr) | hr
     · subst hr
-      exact (ev_formula hO hty hS hPD hct hp env _ hE (eval_bool_ok hx)).2 M hw hc hV
+      exact (ev_formula hO hty hS hPD hpl hct hp env _ hE (eval_bool_ok hx)).2 M hw hc hV
     · cases hp with
       | leaf hp =>
         exact holds_of_assumesW hO hty hS hPD hct hp env _ hE (eval_bool_ok hx) M hw hc hV M
