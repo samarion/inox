@@ -552,12 +552,12 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       {es es' : List Expr} (hf : S.funs f = some (g, ks, k))
       (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
       Lowers S Γ (.FunctionInvocation f tps es) (.FunctionInvocation g tps' es') k
-  /-- An application of a variable of a function value, of the code kind of `g`, which is a
-  call of `g` with its code and the arguments. -/
-  | app {Γ : Id → Option (Expr × LK)} {x g : Id} {y : Expr} {ks : List LK} {k : LK}
-      {tps' : List Ty} {es es' : List Expr} (hx : Γ x = some (y, .code g))
+  /-- An application of a function value, of the code kind of `g`, which is a call of `g` with
+  its code and the arguments. -/
+  | app {Γ : Id → Option (Expr × LK)} {f f' : Expr} {g : Id} {ks : List LK} {k : LK}
+      {tps' : List Ty} {es es' : List Expr} (hf : Lowers S Γ f f' (.code g))
       (hg : S.apps g = some (ks, k)) (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
-      Lowers S Γ (.Application (.Variable x) es) (.FunctionInvocation g tps' (y :: es')) k
+      Lowers S Γ (.Application f es) (.FunctionInvocation g tps' (f' :: es')) k
   /-- A call of a function of the input that is inlined: its body, where its parameters are
   its arguments. -/
   | inline {Γ : Id → Option (Expr × LK)} {f : Id} {tps : List Ty} {es : List Expr} {e' : Expr}
@@ -2223,28 +2223,33 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       exact e2 (f' - 1) (by omega)
     · cases hv
     · cases hv
-  | @app _ x g y ks k tps' es es' hx hg _ iha =>
+  | @app _ f f2 g ks k tps' es es' _ hg _ ihf iha =>
     intro Bf env env' hΓ fuel hfn v hv
-    obtain ⟨w, h1, hk, w', hr, h2⟩ := hΓ _ _ _ hx
-    cases hk with
-    | code hcd =>
-    simp only [feval, h1] at hv
+    simp only [feval] at hv
     split at hv
-    · next vs hvs =>
-      obtain ⟨hpos, ps, b, e0, rfl⟩ := fapply_closure hv
-      cases hr with
-      | prim hp => simp [IsPrim] at hp
-      | @code _ _ _ j hc =>
-      obtain ⟨hHas, t', rt, e1⟩ :=
-        iha Bf env env' hΓ fuel hfn (.TupleV vs) (by simp only [feval, hvs])
-      obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
-      obtain ⟨hkr, r', rr, gg, hgg, hggv⟩ := hApp g ks k hg _ hcd j hc vs vs' hHas hvrs fuel v hv
-      refine ⟨hkr, r', rr, fun f' hf' => ?_⟩
-      have ey := h2 f' (by omega)
-      have es := eval_tuple_inv (e1 f' (by omega))
-      simp only [feval, feval_list, ey, es]
-      rw [fcall, dite_eq_right_of_eq_false (eq_false (by omega)), hgg]
-      exact hggv
+    · next w hw =>
+      obtain ⟨hk, w', hr, h2⟩ := ihf Bf env env' hΓ fuel hfn w hw
+      cases hk with
+      | code hcd =>
+      split at hv
+      · next vs hvs =>
+        obtain ⟨hpos, ps, b, e0, rfl⟩ := fapply_closure hv
+        cases hr with
+        | prim hp => simp [IsPrim] at hp
+        | @code _ _ _ j hc =>
+        obtain ⟨hHas, t', rt, e1⟩ :=
+          iha Bf env env' hΓ fuel hfn (.TupleV vs) (by simp only [feval, hvs])
+        obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
+        obtain ⟨hkr, r', rr, gg, hgg, hggv⟩ :=
+          hApp g ks k hg _ hcd j hc vs vs' hHas hvrs fuel v hv
+        refine ⟨hkr, r', rr, fun f' hf' => ?_⟩
+        have ey := h2 f' (by omega)
+        have es := eval_tuple_inv (e1 f' (by omega))
+        simp only [feval, feval_list, ey, es]
+        rw [fcall, dite_eq_right_of_eq_false (eq_false (by omega)), hgg]
+        exact hggv
+      · cases hv
+      · cases hv
     · cases hv
     · cases hv
   | @inline Γ f tps es e' k ps body hf hl _ ihb =>
@@ -2819,11 +2824,11 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       match S.funs f with
       | some (g0, ks, k0) => g0 == g && Sub k0 k && lowersArgs S n Γ es es' ks
       | none => false
-    | .Application (.Variable x) es, .FunctionInvocation g _ (y' :: es') =>
-      match Γ x, S.apps g with
-      | some (y, .code g0), some (ks, k0) =>
-        g0 == g && exprEq 1000 y y' && Sub k0 k && lowersArgs S n Γ es es' ks
-      | _, _ => false
+    | .Application f es, .FunctionInvocation g _ (f' :: es') =>
+      match S.apps g with
+      | some (ks, k0) =>
+        lowersCheck S n Γ f f' (.code g) && Sub k0 k && lowersArgs S n Γ es es' ks
+      | none => false
     | .FunctionInvocation f _ es, e' =>
       match S.inl f with
       | some (ps, b) => ps.length == es.length && lowersCheck S n (inlineCtx Γ ps es) b e' k
@@ -3054,11 +3059,10 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           exact .weaken (.call hf (ihs _ _ _ _ ha)) hs
         · cases h
       · split at h
-        · next hx hg =>
-          simp only [Bool.and_eq_true, beq_iff_eq] at h
-          obtain ⟨⟨⟨rfl, he⟩, hs⟩, ha⟩ := h
-          rw [← exprEq_eq _ _ _ he]
-          exact .weaken (.app hx hg (ihs _ _ _ _ ha)) hs
+        · next ks k0 hg =>
+          simp only [Bool.and_eq_true] at h
+          obtain ⟨⟨hf, hs⟩, ha⟩ := h
+          exact .weaken (.app (ih _ _ _ _ hf) hg (ihs _ _ _ _ ha)) hs
         · cases h
       · split at h
         · next ps b hi =>
