@@ -33,10 +33,10 @@ fork's `main` and must never end up in a branch meant for upstream.
 - `Inox CI` runs on GitHub-hosted runners, as upstream's does: Linux on JDK 21
   and macOS ARM64 on JDK 21 and 25. Linux on JDK 25, the JDK that Stainless's
   CI uses, runs in `Inox coverage`.
-- Pull requests run `Inox coverage`, the certificates job of `Inox CI`, the
-  Scala Native build, and `Lean proofs` when the proofs change. Pushes to
-  `main` also run the `Inox CI` tests (Linux JDK 21, macOS) and the GraalVM
-  image, so a break there shows up after the merge. Run `Inox CI` by hand with
+- Pull requests run `Inox coverage`, `Certificates`, `Native builds` (Scala
+  Native), and `Lean proofs` when the proofs change. Pushes to `main` also run
+  `Inox CI` (Linux JDK 21, macOS) and `GraalVM native image`, which don't run
+  on pull requests at all, so a break there shows up after the merge. Run `Inox CI` by hand with
   `prs` to check a risky PR first.
 - To test several PRs together, run `Inox CI` manually with the `prs` input,
   e.g. `2 3`. It merges those PR heads into `main` before testing.
