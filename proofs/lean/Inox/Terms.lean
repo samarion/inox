@@ -1563,9 +1563,26 @@ def lookupOr (K : List (SmtTerm × Bool)) (t r : SmtTerm) : SmtTerm :=
   | some b => .Boolean b
   | none => r
 
+/-- The constructor at the head of the application `t` of a constructor, if it is one. -/
+def ctorHead : SmtTerm → Option (SmtEval.native_String × SmtDatatypeDecl × SmtEval.native_Nat)
+  | .DtCons s d j => some (s, d, j)
+  | .Apply f _ => ctorHead f
+  | _ => none
+
+/-- The tester `(is C x)` of the constructor `i` of `s`, decided when `x` is a term of a sort that
+applies a constructor. -/
+def testerR (s : SmtEval.native_String) (d : SmtDatatypeDecl) (i : SmtEval.native_Nat)
+    (x : SmtTerm) : SmtTerm :=
+  match ctorHead x with
+  | some (s', d', j) =>
+    if __smtx_typeof x ≠ .None then .Boolean (decide (SmtTerm.DtCons s' d' j = .DtCons s d i))
+    else .Apply (.DtTester s d i) x
+  | none => .Apply (.DtTester s d i) x
+
 /-- `t` reduced under the literals `K`: the subterms that `K` gives a value are that value, an
 `ite` whose condition reduces to a literal is its branch, Boolean operators of literals are
-reduced, and an equality of two terms that reduce to the same term is true. -/
+reduced, an equality of two terms that reduce to the same term is true, and the tester of a
+constructor applied to a constructor is decided. -/
 def red (K : List (SmtTerm × Bool)) : SmtTerm → SmtTerm
   | .ite c a b => lookupOr K (.ite c a b) (match red K c with
     | .Boolean true => red K a
@@ -1579,6 +1596,7 @@ def red (K : List (SmtTerm × Bool)) : SmtTerm → SmtTerm
   | .imp x y => lookupOr K (.imp x y) (impR (red K x) (red K y))
   | .eq x y =>
     lookupOr K (.eq x y) (if red K x = red K y then .Boolean true else .eq (red K x) (red K y))
+  | .Apply (.DtTester s d i) x => lookupOr K (.Apply (.DtTester s d i) x) (testerR s d i x)
   | t => lookupOr K t t
 
 /-- The literals that the true disjunctions of `K` with an operand that reduces to false under `K`
