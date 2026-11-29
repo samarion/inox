@@ -2360,6 +2360,51 @@ end Evaluation
 
 /-! ## The check -/
 
+theorem list_eq_of_all {α : Type} {r : α → α → Bool} (hr : ∀ a b, r a b = true → a = b) :
+    ∀ {es es' : List α}, es.length = es'.length → (∀ p ∈ es.zip es', r p.1 p.2 = true) →
+      es = es'
+  | [], [], _, _ => rfl
+  | [], _ :: _, hl, _ => by simp at hl
+  | _ :: _, [], hl, _ => by simp at hl
+  | a :: as, b :: bs, hl, h => by
+    simp only [List.zip_cons_cons, List.mem_cons, forall_eq_or_imp] at h
+    rw [hr a b h.1, list_eq_of_all hr (by simpa using hl) h.2]
+
+/-- Whether two predicates of refinements are the same, `n` deep, where they are of
+comparisons, arithmetic and connectives of variables and literals. -/
+def predEq : Nat → Expr → Expr → Bool
+  | 0, _, _ => false
+  | n + 1, e, e' =>
+    let all (es es' : List Expr) : Bool :=
+      es.length == es'.length && (es.zip es').all fun p => predEq n p.1 p.2
+    match e, e' with
+    | .Variable x, .Variable y => x == y
+    | .IntegerLiteral a, .IntegerLiteral b => a == b
+    | .BooleanLiteral a, .BooleanLiteral b => a == b
+    | .Plus a b, .Plus a' b' | .Minus a b, .Minus a' b' | .Times a b, .Times a' b'
+    | .LessThan a b, .LessThan a' b' | .GreaterThan a b, .GreaterThan a' b'
+    | .LessEquals a b, .LessEquals a' b' | .GreaterEquals a b, .GreaterEquals a' b'
+    | .Equals a b, .Equals a' b' | .Implies a b, .Implies a' b' =>
+      predEq n a a' && predEq n b b'
+    | .Not a, .Not a' | .UMinus a, .UMinus a' => predEq n a a'
+    | .And es, .And es' | .Or es, .Or es' => all es es'
+    | _, _ => false
+
+theorem predEq_eq : ∀ n e e', predEq n e e' = true → e = e'
+  | 0, _, _, h => by simp [predEq] at h
+  | n + 1, e, e', h => by
+    have ih := predEq_eq n
+    unfold predEq at h
+    split at h <;>
+      simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h <;>
+      first
+      | rfl
+      | (subst h; rfl)
+      | (obtain ⟨h1, h2⟩ := h; rw [ih _ _ h1, ih _ _ h2])
+      | (rw [ih _ _ h])
+      | (obtain ⟨h1, h2⟩ := h; rw [list_eq_of_all ih (by simpa using h1) h2])
+      | cases h
+
 /-- Whether two types are the same, `n` deep, where they are of the fragment. -/
 def tyEq : Nat → Ty → Ty → Bool
   | 0, _, _ => false
@@ -2373,6 +2418,8 @@ def tyEq : Nat → Ty → Ty → Bool
     | .TypeParameter a, .TypeParameter b => a == b
     | .FunctionType Ts U, .FunctionType Ts' U' => all Ts Ts' && tyEq n U U'
     | .ADTType s Ts, .ADTType s' Ts' => s == s' && all Ts Ts'
+    | .RefinementType x T p, .RefinementType x' T' p' =>
+      x == x' && tyEq n T T' && predEq 100 p p'
     | _, _ => false
 
 /-- Whether two parameters are the same, with types of the fragment. -/
@@ -2434,16 +2481,6 @@ def exprEq : Nat → Expr → Expr → Bool
     | .FiniteSet es t, .FiniteSet es' t' => all es es' && tyEq 100 t t'
     | _, _ => false
 
-theorem list_eq_of_all {α : Type} {r : α → α → Bool} (hr : ∀ a b, r a b = true → a = b) :
-    ∀ {es es' : List α}, es.length = es'.length → (∀ p ∈ es.zip es', r p.1 p.2 = true) →
-      es = es'
-  | [], [], _, _ => rfl
-  | [], _ :: _, hl, _ => by simp at hl
-  | _ :: _, [], hl, _ => by simp at hl
-  | a :: as, b :: bs, hl, h => by
-    simp only [List.zip_cons_cons, List.mem_cons, forall_eq_or_imp] at h
-    rw [hr a b h.1, list_eq_of_all hr (by simpa using hl) h.2]
-
 theorem tyEq_eq : ∀ n T T', tyEq n T T' = true → T = T'
   | 0, _, _, h => by simp [tyEq] at h
   | n + 1, T, T', h => by
@@ -2457,6 +2494,7 @@ theorem tyEq_eq : ∀ n T T', tyEq n T T' = true → T = T'
       | (subst h; rfl)
       | (obtain ⟨⟨h1, h2⟩, h3⟩ := h; rw [list_eq_of_all ih (by simpa using h1) h2, ih _ _ h3])
       | (obtain ⟨rfl, h1, h2⟩ := h; rw [list_eq_of_all ih (by simpa using h1) h2])
+      | (obtain ⟨⟨rfl, h1⟩, h2⟩ := h; rw [ih _ _ h1, predEq_eq _ _ _ h2])
       | cases h
 
 theorem paramsEq_eq {n : Nat} {ps ps' : List Param} (h : paramsEq n ps ps' = true) : ps = ps' := by
