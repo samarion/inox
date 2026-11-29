@@ -162,6 +162,55 @@ theorem nth_eval {Q : Program} {fuel : Int} {env : Env} :
 
 end Calls
 
+mutual
+/-- A type without type parameters, which resolves to itself in any environment. -/
+def closedTy : Ty → Bool
+  | .TypeParameter _ => false
+  | .TupleType ts => closedTys ts
+  | .SetType u | .BagType u => closedTy u
+  | .MapType u w => closedTy u && closedTy w
+  | .FunctionType ts u => closedTys ts && closedTy u
+  | .ADTType _ ts => closedTys ts
+  | .RefinementType _ u _ => closedTy u
+  | .PiType _ _ | .SigmaType _ _ => false
+  | _ => true
+/-- `closedTy` of each type. -/
+def closedTys : List Ty → Bool
+  | [] => true
+  | t :: ts => closedTy t && closedTys ts
+end
+
+mutual
+theorem resolve_closed {O : Oracle} (hO : O.Sound) (tenv : List TypeBinding) :
+    ∀ {t : Ty}, closedTy t = true → O.resolve tenv t = t
+  | .TypeParameter _, h => by simp [closedTy] at h
+  | .TupleType ts, h => by
+    rw [hO.resolve]; dsimp only; simp only [closedTy] at h; rw [resolve_all_closed hO tenv h]
+  | .SetType u, h => by rw [hO.resolve]; dsimp only; simp only [closedTy] at h; rw [resolve_closed hO tenv h]
+  | .BagType u, h => by rw [hO.resolve]; dsimp only; simp only [closedTy] at h; rw [resolve_closed hO tenv h]
+  | .MapType u w, h => by
+    rw [hO.resolve]; dsimp only; simp only [closedTy, Bool.and_eq_true] at h
+    rw [resolve_closed hO tenv h.1, resolve_closed hO tenv h.2]
+  | .FunctionType ts u, h => by
+    rw [hO.resolve]; dsimp only; simp only [closedTy, Bool.and_eq_true] at h
+    rw [resolve_all_closed hO tenv h.1, resolve_closed hO tenv h.2]
+  | .ADTType _ ts, h => by
+    rw [hO.resolve]; dsimp only; simp only [closedTy] at h; rw [resolve_all_closed hO tenv h]
+  | .RefinementType _ u _, h => by
+    rw [hO.resolve]; dsimp only; simp only [closedTy] at h; rw [resolve_closed hO tenv h]
+  | .PiType _ _, h => by simp [closedTy] at h
+  | .SigmaType _ _, h => by simp [closedTy] at h
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ => by
+    rw [hO.resolve]
+theorem resolve_all_closed {O : Oracle} (hO : O.Sound) (tenv : List TypeBinding) :
+    ∀ {ts : List Ty}, closedTys ts = true → O.resolve_all tenv ts = ts
+  | [], _ => by rw [hO.resolve_all]
+  | t :: ts, h => by
+    simp only [closedTys, Bool.and_eq_true] at h
+    rw [hO.resolve_all]; dsimp only; rw [resolve_closed hO tenv h.1, resolve_all_closed hO tenv h.2]
+end
+
 /-- The kinds of values that the relation follows: integers, which a trailing `+ 0` keeps,
 primitive values, whose equality is that of the values whatever the program, any value,
 tuples, of the arguments of calls, values of the datatype `s`, whose fields are of their
@@ -179,15 +228,16 @@ inductive LK where
 
 /-- The value `v` is of the kind `k`, where the constructors of `T` construct values of their
 datatypes from fields of their kinds. -/
-inductive Has (T : Id → Option (Id × List LK)) (Cd : Id → Value → Prop) : LK → Value → Prop where
+inductive Has (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop) :
+    LK → Value → Prop where
   | int (n : Int) : Has T Cd .int (.IntV n)
   | prim {v : Value} (h : IsPrim v = true) : Has T Cd .prim v
   | any (v : Value) : Has T Cd .any v
   | tupleNil : Has T Cd (.tuple []) (.TupleV [])
   | tupleCons {k : LK} {ks : List LK} {v : Value} {vs : List Value} (h : Has T Cd k v)
       (hr : Has T Cd (.tuple ks) (.TupleV vs)) : Has T Cd (.tuple (k :: ks)) (.TupleV (v :: vs))
-  | data {s c : Id} {ks : List LK} {vs : List Value} (hc : T c = some (s, ks))
-      (h : Has T Cd (.tuple ks) (.TupleV vs)) : Has T Cd (.data s) (.ADTV c [] vs)
+  | data {s c : Id} {tps : List Ty} {ks : List LK} {vs : List Value} (hc : T c = some (s, tps, ks))
+      (h : Has T Cd (.tuple ks) (.TupleV vs)) : Has T Cd (.data s) (.ADTV c tps vs)
   | code {g : Id} {v : Value} (h : Cd g v) : Has T Cd (.code g) v
   | wrap {c : Id} (i : Int) : Has T Cd (.wrap c) (.IntV i)
 
@@ -201,7 +251,7 @@ def Sub : LK → LK → Bool
   | .wrap c, .wrap c' => c == c'
   | _, _ => false
 
-theorem has_sub {T : Id → Option (Id × List LK)} {k k' : LK} (hs : Sub k k' = true) {v : Value}
+theorem has_sub {T : Id → Option (Id × List Ty × List LK)} {k k' : LK} (hs : Sub k k' = true) {v : Value}
     (h : Has T Cd k v) : Has T Cd k' v := by
   cases k <;> cases k' <;> simp [Sub] at hs
   all_goals first
@@ -217,8 +267,9 @@ structure LSig where
   funs : Id → Option (Id × List LK × LK)
   ctors : Id → Option Id
   fields : Id → Option Id
-  /-- the datatype of each constructor, with the kinds of its fields -/
-  kinds : Id → Option (Id × List LK) := fun _ => none
+  /-- the datatype of each constructor, with the type arguments of its values, without
+  refinements, and the kinds of its fields at these type arguments -/
+  kinds : Id → Option (Id × List Ty × List LK) := fun _ => none
   /-- the datatype of each field, with its kind -/
   fieldKinds : Id → Option (Id × LK) := fun _ => none
   /-- the parameter of the invariant of each constructor of a sort with an invariant, its fields
@@ -256,7 +307,7 @@ theorem vr_prim {K : Id → Option Id} {v v' : Value} (h : VR K C v v') (hp : Is
   | tuple _ => simp [IsPrim] at hp
   | code _ => simp [IsPrim] at hp
 
-theorem vr_has {K : Id → Option Id} {T : Id → Option (Id × List LK)} {v v' : Value}
+theorem vr_has {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {v v' : Value}
     (h : VR K C v v') : ∀ {k : LK}, Has T Cd k v → k = .int ∨ k = .prim → v' = v
   | _, .int _, _ => vr_prim h rfl
   | _, .prim hp, _ => vr_prim h hp
@@ -579,8 +630,9 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (he : Lowers S Γ e e' .any) : Lowers S Γ (.ADTSelector e f) (.ADTSelector e' f') .any
   /-- A construction of a value of a datatype, from fields of their kinds. -/
   | adtData {Γ : Id → Option (Expr × LK)} {c c' s : Id} {ks : List LK} {tps tps' : List Ty}
-      {es es' : List Expr} (hc : S.ctors c = some c') (hk : S.kinds c = some (s, ks))
-      (htp : tps = []) (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks))
+      {es es' : List Expr} {tps0 : List Ty} (hc : S.ctors c = some c')
+      (hk : S.kinds c = some (s, tps0, ks))
+      (htp : closedTys tps = true ∧ erase_all tps = tps0) (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks))
       (hp : ks.all LK.plain = true) :
       Lowers S Γ (.ADT c tps es) (.ADT c' tps' es') (.data s)
   /-- A construction of a constructor of a sort with an invariant, which holds of the arguments
@@ -591,7 +643,8 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hc : S.ctors c = some c') (hv : S.invs c = some (p, fields, B))
       (hI : instInv p fields es n B = some I) (hi : Lowers S Γ I J .any)
       (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks))
-      (hk : k = .any ∨ ∃ s, k = .data s ∧ S.kinds c = some (s, ks) ∧ tps = [])
+      (hk : k = .any ∨ ∃ s tps0, k = .data s ∧ S.kinds c = some (s, tps0, ks) ∧
+        closedTys tps = true ∧ erase_all tps = tps0)
       (hp : ks.all LK.plain = true) :
       Lowers S Γ (.ADT c tps es) (.Assume J (.ADT c' tps' es')) k
   /-- A selection of a field of a value of a datatype, of the kind of the field. -/
@@ -655,7 +708,7 @@ structure Ctors (Ps P : Program) (S : LSig) : Prop where
     FieldsOk S.fields (fieldNames fs) (fieldNames fs')
   ctorInj : ∀ c d c', S.ctors c = some c' → S.ctors d = some c' → c = d
   fieldInj : ∀ f g f', S.fields f = some f' → S.fields g = some f' → f = g
-  kinds : ∀ c s ks, S.kinds c = some (s, ks) →
+  kinds : ∀ c s tps ks, S.kinds c = some (s, tps, ks) →
     ∃ fs, CtorIn c fs Ps ∧ FieldKinds S.fieldKinds s fs ks
   inv : ∀ c p fs B, S.invs c = some (p, fs, B) → ∃ fns cs ss is eqm c0 s s0 tps eq inv tparams,
     Ps = .Program fns cs ss is eqm ∧ lookup_ctor cs c = .Ok (.Constructor c0 s fs) ∧
@@ -782,7 +835,7 @@ theorem select_lowered {S : LSig} (hinj : ∀ f g f', S.fields f = some f' → S
   | .Param _ _ :: _, [], _, _, hf, _, _, _, _, _, _ => by simp [fieldNames, FieldsOk] at hf
 
 /-- The field `sel` of the values `vs` of the fields `fs` is of its kind. -/
-theorem select_has {T : Id → Option (Id × List LK)} {F : Id → Option (Id × LK)} {s : Id} :
+theorem select_has {T : Id → Option (Id × List Ty × List LK)} {F : Id → Option (Id × LK)} {s : Id} :
     ∀ {fs : List Param} {ks : List LK} {vs : List Value}, FieldKinds F s fs ks →
       Has T Cd (.tuple ks) (.TupleV vs) → ∀ {sel : Id} {k : LK} {v : Value}, F sel = some (s, k) →
         select_field fs vs sel = .Ok v → Has T Cd k v
@@ -804,7 +857,7 @@ theorem select_has {T : Id → Option (Id × List LK)} {F : Id → Option (Id ×
 
 /-- Binding the arguments of a call to the parameters of a function and the lowered arguments
 to those of the function that it is lowered to gives the variables of its body their values. -/
-theorem bind_lowered {K : Id → Option Id} {T : Id → Option (Id × List LK)} :
+theorem bind_lowered {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} :
     ∀ {params params' : List Id} {ks : List LK} {vs vs' : List Value},
     params'.Nodup → params.length = ks.length → params'.length = ks.length →
     Has T Cd (.tuple ks) (.TupleV vs) → VKs K C ks vs vs' → ∀ {bs : List Binding},
@@ -1099,20 +1152,20 @@ theorem instInv_eval {p : Id} {fields : List Param} {args : List Expr} {f1 f2 : 
 
 /-- The variables of `Γ` have values in `env` and `env'` that relate, of their kinds. -/
 def EnvOk (G : Graph) (O : Oracle) (P : Program) (K : Id → Option Id)
-    (C : Int → Option Value) (T : Id → Option (Id × List LK)) (Cd : Id → Value → Prop) (B : Int)
+    (C : Int → Option Value) (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop) (B : Int)
     (Γ : Id → Option (Expr × LK)) (env env' : Env) : Prop :=
   ∀ x y k, Γ x = some (y, k) → ∃ v, lookup_var (env_vars env) x = .Ok v ∧ Has T Cd k v ∧
     ∃ v' : Value, VK K C k v v' ∧ ∀ fuel : Int, B ≤ fuel → feval G O P fuel env' y = .Ok v'
 
 theorem envOk_mono {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
-    {T : Id → Option (Id × List LK)} {B B' : Int} {Γ : Id → Option (Expr × LK)} {env env' : Env}
+    {T : Id → Option (Id × List Ty × List LK)} {B B' : Int} {Γ : Id → Option (Expr × LK)} {env env' : Env}
     (h : EnvOk G O P K C T Cd B Γ env env') (hB : B ≤ B') : EnvOk G O P K C T Cd B' Γ env env' := by
   intro x y k hx
   obtain ⟨v, h1, h2, v', h3, h4⟩ := h x y k hx
   exact ⟨v, h1, h2, v', h3, fun f hf => h4 f (by omega)⟩
 
 theorem envOk_params {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
-    {T : Id → Option (Id × List LK)}
+    {T : Id → Option (Id × List Ty × List LK)}
     {params params' : List Id} {ks : List LK} {tys tys' : List TypeBinding} {bs bs' : List Binding}
     (h : ∀ x y k, (params.zip (params'.zip ks)).lookup x = some (y, k) →
       ∃ v v', lookup_var bs x = .Ok v ∧ lookup_var bs' y = .Ok v' ∧ VK K C k v v' ∧ Has T Cd k v)
@@ -1126,7 +1179,7 @@ theorem envOk_params {G : Graph} {O : Oracle} {P : Program} {K : Id → Option I
   exact ⟨v, h1, h4, v', h3, fun _ _ => by simp only [feval, env_vars, h2]⟩
 
 theorem envOk_letIn {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
-    {T : Id → Option (Id × List LK)}
+    {T : Id → Option (Id × List Ty × List LK)}
     {Γ : Id → Option (Expr × LK)} {env env' : Env} {x : Id} {a' : Expr} {ka : LK} {va va' : Value}
     {B : Int} (h : EnvOk G O P K C T Cd B Γ env env') (hk : Has T Cd ka va) (hr : VK K C ka va va')
     (he : ∀ fuel : Int, B ≤ fuel → feval G O P fuel env' a' = .Ok va') :
@@ -1144,7 +1197,7 @@ theorem envOk_letIn {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id
     exact ⟨v, by simpa [env_bind, env_vars, lookup_var, hzx] using h1, h2, h3⟩
 
 theorem envOk_letDrop {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
-    {T : Id → Option (Id × List LK)} {Γ : Id → Option (Expr × LK)} {env env' : Env} {x : Id}
+    {T : Id → Option (Id × List Ty × List LK)} {Γ : Id → Option (Expr × LK)} {env env' : Env} {x : Id}
     {va : Value} {B : Int} (h : EnvOk G O P K C T Cd B Γ env env') :
     EnvOk G O P K C T Cd B (bindCtx Γ x none) (env_bind env x va) env' := by
   intro z y k hz
@@ -1193,7 +1246,7 @@ theorem unsigned_of {Q : Program} {env : Env} {a' : Expr} {w x : Int} {m : Int}
 
 /-- The variables of `Γ` in the body of a quantifier, where its parameter is the value `w` of
 its kind. -/
-theorem envOk_forall {K : Id → Option Id} {T : Id → Option (Id × List LK)} {B : Int}
+theorem envOk_forall {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {B : Int}
     {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
     {x x' : Id} {k : LK} {w : Value}
     (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars')) (hk : Has T Cd k w)
@@ -1241,7 +1294,7 @@ def primOf : Ty → Value → Bool
   | .IntegerType, .IntV _ | .BooleanType, .BoolV _ => true
   | _, _ => false
 
-theorem has_primOf {K : Id → Option (Id × List LK)} {T : Ty} {k : LK} {w : Value}
+theorem has_primOf {K : Id → Option (Id × List Ty × List LK)} {T : Ty} {k : LK} {w : Value}
     (hT : (T = .IntegerType ∧ k = .int) ∨ (T = .BooleanType ∧ k = .prim))
     (h : primOf T w = true) : Has K Cd k w ∧ IsPrim w = true := by
   rcases hT with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> cases w <;> simp [primOf] at h
@@ -2344,11 +2397,11 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
           obtain ⟨vs', rfl, hvks⟩ := vk_tuple_inv rt
           have hvrs := vks_vrs hp hvks
           have hk : Has S.kinds Cd k0 (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) := by
-            rcases hk0 with rfl | ⟨s1, rfl, hs1, rfl⟩
+            rcases hk0 with rfl | ⟨s1, tps0, rfl, hs1, hcl, rfl⟩
             · exact .any _
-            · rw [hO.resolve_all]; exact .data hs1 hks
+            · rw [resolve_all_closed hO _ hcl]; exact .data hs1 hks
           refine ⟨hk, .ADTV c' (erase_all (O.resolve_all (env_types env') tps')) vs',
-            vk_of_vr (by rcases hk0 with rfl | ⟨s1, rfl, -⟩ <;> rfl) (.adt hc hvrs), fun f hf => ?_⟩
+            vk_of_vr (by rcases hk0 with rfl | ⟨s1, tps0, rfl, -⟩ <;> rfl) (.adt hc hvrs), fun f hf => ?_⟩
           simp only [feval, feval_bool, e1 f (by omega), dite_true,
             eval_tuple_inv (e2 f (by omega))]
           rw [construct_of hP]
@@ -2403,7 +2456,7 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
         simp only [feval, e1 f hf', hcs', hv']
     · cases hv
     · cases hv
-  | @adtData _ c c' s ks tps tps' es es' hc hk htp _ hp iha =>
+  | @adtData _ c c' s ks tps tps' es es' tps0 hc hk htp _ hp iha =>
     intro Bf env env' hΓ fuel hfn v hv
     obtain ⟨fs, fs', hS, hP, _⟩ := hC.ctor c c' hc
     simp only [feval] at hv
@@ -2414,8 +2467,8 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
         iha Bf env env' hΓ fuel hfn (.TupleV vs) (by simp only [feval, hvs])
       obtain ⟨vs', rfl, hvks⟩ := vk_tuple_inv rt
       have hvrs := vks_vrs hp hvks
-      subst htp
-      refine ⟨by rw [hO.resolve_all]; exact .data hk hks,
+      obtain ⟨hcl, rfl⟩ := htp
+      refine ⟨by rw [resolve_all_closed hO _ hcl]; exact .data hk hks,
         .ADTV c' (erase_all (O.resolve_all (env_types env') tps')) vs',
         .adt hc hvrs, fun f hf => ?_⟩
       simp only [feval, eval_tuple_inv (e1 f hf)]
@@ -2434,9 +2487,9 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       | code _ => simp at hv
       | @adt c c' tps tps' ws ws' hc hws =>
         cases hka with
-        | @data _ _ ks _ hck hks =>
+        | @data _ _ _ ks _ hck hks =>
         obtain ⟨fs, fs', hS, hP, hfs⟩ := hC.ctor c c' hc
-        obtain ⟨fs0, hS0, hfk⟩ := hC.kinds c s0 ks hck
+        obtain ⟨fs0, hS0, hfk⟩ := hC.kinds c s0 _ ks hck
         cases Ps with
         | Program fns cs ss is eqs =>
         cases P with
@@ -2669,6 +2722,20 @@ theorem exprEq_eq : ∀ n e e', exprEq n e e' = true → e = e'
            list_eq_of_all ih (by simpa using h3) h4])
       | cases h
 
+
+/-- The types `Ts` and `Ts'` are the same, position by position (`tyEq`). -/
+def tysEqB : List Ty → List Ty → Bool
+  | [], [] => true
+  | T :: Ts, T' :: Ts' => tyEq 100 T T' && tysEqB Ts Ts'
+  | _, _ => false
+
+theorem tysEqB_eq : ∀ {Ts Ts' : List Ty}, tysEqB Ts Ts' = true → Ts = Ts'
+  | [], [], _ => rfl
+  | T :: Ts, T' :: Ts', h => by
+    simp only [tysEqB, Bool.and_eq_true] at h
+    rw [tyEq_eq _ _ _ h.1, tysEqB_eq h.2]
+  | [], _ :: _, h | _ :: _, [], h => by simp [tysEqB] at h
+
 /-- The operations whose operands are matched position by position, by a tag. -/
 def kids : Expr → Option (Nat × List Expr)
   | .Plus a b => some (0, [a, b])
@@ -2837,7 +2904,8 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       match S.ctors c with
       | some c0 => c0 == c' &&
         ((match S.kinds c with
-          | some (s, ks) => tps.isEmpty && Sub (.data s) k && lowersArgs S n Γ es es' ks &&
+          | some (s, tps0, ks) => closedTys tps && tysEqB (erase_all tps) tps0 && Sub (.data s) k &&
+            lowersArgs S n Γ es es' ks &&
             ks.all LK.plain
           | none => false) ||
           (Sub .any k && lowersArgs S n Γ es es' (es.map fun _ => .any)))
@@ -2849,7 +2917,8 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           | some I => lowersCheck S n Γ I J .any
           | none => false) &&
         ((match S.kinds c with
-          | some (s, ks) => tps.isEmpty && Sub (.data s) k && lowersArgs S n Γ es es' ks &&
+          | some (s, tps0, ks) => closedTys tps && tysEqB (erase_all tps) tps0 && Sub (.data s) k &&
+            lowersArgs S n Γ es es' ks &&
             ks.all LK.plain
           | none => false) ||
           (Sub .any k && lowersArgs S n Γ es es' (es.map fun _ => .any)))
@@ -3074,10 +3143,10 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
           obtain ⟨rfl, h | h⟩ := h
           · split at h
-            · next s0 ks hk =>
-              simp only [Bool.and_eq_true, List.isEmpty_iff] at h
-              obtain ⟨⟨⟨htp, hs⟩, ha⟩, hp⟩ := h
-              exact .weaken (.adtData hc hk htp (ihs _ _ _ _ ha) hp) hs
+            · next s0 tps0 ks hk =>
+              simp only [Bool.and_eq_true] at h
+              obtain ⟨⟨⟨⟨hcl, htp⟩, hs⟩, ha⟩, hp⟩ := h
+              exact .weaken (.adtData hc hk ⟨hcl, tysEqB_eq htp⟩ (ihs _ _ _ _ ha) hp) hs
             · cases h
           · obtain ⟨hs, ha⟩ := h
             exact .weaken (.adt hc (ihs _ _ _ _ ha) (by simp [LK.plain])) hs
@@ -3090,11 +3159,11 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           · next I hI0 =>
             rcases h with h | ⟨hs, ha⟩
             · split at h
-              · next s0 ks hk =>
-                simp only [Bool.and_eq_true, List.isEmpty_iff] at h
-                obtain ⟨⟨⟨htp, hs⟩, ha⟩, hp⟩ := h
+              · next s0 tps0 ks hk =>
+                simp only [Bool.and_eq_true] at h
+                obtain ⟨⟨⟨⟨hcl, htp⟩, hs⟩, ha⟩, hp⟩ := h
                 exact .weaken (.adtInv hc hv hI0 (ih _ _ _ _ hI) (ihs _ _ _ _ ha)
-                  (.inr ⟨s0, rfl, hk, htp⟩) hp) hs
+                  (.inr ⟨s0, tps0, rfl, hk, hcl, tysEqB_eq htp⟩) hp) hs
               · cases h
             · exact .weaken (.adtInv hc hv hI0 (ih _ _ _ _ hI) (ihs _ _ _ _ ha) (.inl rfl)
                 (by simp [LK.plain])) hs
