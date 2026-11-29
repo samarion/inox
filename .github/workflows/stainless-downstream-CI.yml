@@ -18,10 +18,18 @@ on:
         required: false
         default: false
       slow_benchmarks:
-        description: 'Also run the slowest equivalence-checking benchmarks (skipped by default)'
+        description: 'Also run the benchmarks that Stainless marks as slow (skipped by default)'
         type: boolean
         required: false
         default: false
+      stainless_repo:
+        description: 'The Stainless repository to test against (default epfl-lara/stainless)'
+        required: false
+        default: ''
+      stainless_ref:
+        description: 'The Stainless commit or branch to test against (default: the one check-skip picks)'
+        required: false
+        default: ''
   # Fork: manual only. The full Stainless suite takes about 40 minutes on a
   # hosted runner, and upstream epfl-lara runs it on every PR anyway.
 
@@ -99,8 +107,8 @@ jobs:
     - name: Checkout Stainless
       uses: actions/checkout@v7
       with:
-        repository: epfl-lara/stainless
-        ref: ${{ needs.check-skip.outputs.stainless }}
+        repository: ${{ inputs.stainless_repo || 'epfl-lara/stainless' }}
+        ref: ${{ inputs.stainless_ref || needs.check-skip.outputs.stainless }}
         path: stainless
         submodules: recursive
     - name: Update Stainless Inox checkout
@@ -119,15 +127,6 @@ jobs:
       working-directory: ${{ env.STAINLESS_DIR }}/frontends/benchmarks
       run: |
         rm -fv verification/false-valid/*.scala termination/false-invalid/*.scala
-    - name: Skip the slowest equivalence-checking benchmarks
-      # EquivChkSuite runs on the critical-path shard, and these benchmarks
-      # take 25 to 100 s each (about 5 minutes together). They exercise the
-      # equivalence checker more than Inox.
-      if: ${{ !inputs.slow_benchmarks }}
-      working-directory: ${{ env.STAINLESS_DIR }}/frontends/benchmarks/equivalence
-      run: |
-        rm -rfv uniq2 max1 max3 cloudSculpting unfoldingSorted
-        rm -fv separate/test_conf_2.json
     - name: Skip the benchmarks named by Stainless skip lines
       if: ${{ !inputs.ignore_skip && needs.check-skip.outputs.benchmarks != '' }}
       working-directory: ${{ env.STAINLESS_DIR }}/frontends/benchmarks
@@ -248,10 +247,12 @@ jobs:
       # NoClassDefFoundError).
       # -Dresource-usage makes the integration tests record the solvers' work
       # (Stainless versions without the option ignore it).
+      # -Dskip-slow-tests leaves out the benchmarks that Stainless marks as slow, which mostly
+      # exercise Stainless rather than Inox; Stainless's own runs keep them.
       run: |
           PROCESSORS=$(( $(nproc) < 16 ? $(nproc) : 16 )) && \
           rm -rf "$RESOURCE_USAGE_DIR" && \
-          echo "JAVA_OPTS=$JAVA_OPTS -XX:ActiveProcessorCount=$PROCESSORS -Djava.io.tmpdir=$JAVA_OPTS_TMP_DIR -Dresource-usage=$RESOURCE_USAGE_DIR" >> "$GITHUB_ENV" && \
+          echo "JAVA_OPTS=$JAVA_OPTS -XX:ActiveProcessorCount=$PROCESSORS -Djava.io.tmpdir=$JAVA_OPTS_TMP_DIR -Dresource-usage=$RESOURCE_USAGE_DIR -Dskip-slow-tests=${{ !inputs.slow_benchmarks }}" >> "$GITHUB_ENV" && \
           echo "SBT_OPTS=-Djava.io.tmpdir=$JAVA_OPTS_TMP_DIR --sbt-dir $JAVA_OPTS_TMP_DIR --ivy $JAVA_OPTS_TMP_DIR/ivy2" >> "$GITHUB_ENV"
     - name: Creating temp folder
       run: rm -rf "$JAVA_OPTS_TMP_DIR" && mkdir -p "$JAVA_OPTS_TMP_DIR" && chmod 777 "$JAVA_OPTS_TMP_DIR"
