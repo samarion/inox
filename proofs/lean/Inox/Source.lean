@@ -81,6 +81,11 @@ def back : SmtTerm → Expr
   | .Boolean b => .BooleanLiteral b
   | .ite (.xor c (.Boolean false)) a _ => .Assume (back c) (back a)
   | .ite c a b => .IfExpr (back c) (back a) (back b)
+  | .not (.exists s T (.exists s' T' (.exists s'' T'' (.not b)))) =>
+    .Forall [.Param (idOf s) (tyOf T), .Param (idOf s') (tyOf T'), .Param (idOf s'') (tyOf T'')]
+      (back b)
+  | .not (.exists s T (.exists s' T' (.not b))) =>
+    .Forall [.Param (idOf s) (tyOf T), .Param (idOf s') (tyOf T')] (back b)
   | .not (.exists s T (.not b)) => .Forall [.Param (idOf s) (tyOf T)] (back b)
   | .not a => .Not (back a)
   | .Var s _ => .Variable (idOf s)
@@ -1389,11 +1394,18 @@ theorem bindsTy_spec {D : List Data} {S : List Sig} {x : Id} {T : Ty} (h : binds
   · exact .inr (.inr hd)
 
 /-- Whether `p` is an assumption of the query (`Formula`): a Boolean, or the universal
-quantifier of one parameter of a type of `bindsTy`, named after no function, over a Boolean. -/
+quantifier of parameters of types of `bindsTy`, of distinct names, named after no function, over
+a Boolean. -/
 def formulaCheck (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
   | .Forall [.Param x T] b =>
     bindsTy D T && S.all (fun s => x != s.name) &&
       decide (Unreserved (nm x)) && decide (infer D S ((x, T) :: Γ) b = some .bool)
+  | .Forall ps b =>
+    let qs := paramPairs ps
+    !qs.isEmpty && decide (qs.map Prod.fst).Nodup &&
+      qs.all (fun p => bindsTy D p.2 && S.all (fun s => p.1 != s.name) &&
+        decide (Unreserved (nm p.1))) &&
+      decide (infer D S (qs ++ Γ) b = some .bool)
   | p => decide (infer D S Γ p = some .bool)
 
 mutual
@@ -1575,6 +1587,11 @@ theorem varsFresh_of_check {S : List Sig} {Γ : List (Id × Ty)} (h : varsCheck 
   simp only [varsCheck, Bool.and_eq_true, List.all_eq_true, bne_iff_ne] at h
   exact ⟨fun p hp => fragTy_of_kind (h p hp).1, fun p hp s hs => (h p hp).2 s hs⟩
 
+theorem map_paramPairs : ∀ ps : List Param,
+    (paramPairs ps).map (fun p => Param.Param p.1 p.2) = ps
+  | [] => rfl
+  | .Param _ _ :: ps => by simp [paramPairs, map_paramPairs ps]
+
 theorem formula_sound (hD : DataOk D) (S : List Sig) (Γ : List (Id × Ty)) (p : Expr)
     (h : formulaCheck D S Γ p = true) : Formula D S Γ p := by
   unfold formulaCheck at h
@@ -1583,6 +1600,14 @@ theorem formula_sound (hD : DataOk D) (S : List Sig) (Γ : List (Id × Ty)) (p :
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, bne_iff_ne] at h
     obtain ⟨⟨⟨hT, hx⟩, hu⟩, hb⟩ := h
     exact .forall_ (bindsTy_spec hT (fun s hs => hx s hs) hu) (infer_sound hD S _ b .bool hb)
+  · next ps b _ =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, bne_iff_ne,
+      Bool.not_eq_true', List.isEmpty_eq_false_iff] at h
+    obtain ⟨⟨⟨hne, hn⟩, hall⟩, hb⟩ := h
+    have hps : (paramPairs ps).map (fun p => Param.Param p.1 p.2) = ps := map_paramPairs ps
+    rw [← hps]
+    exact .foralls hne (fun p hp => bindsTy_spec (hall p hp).1.1 (fun s hs => (hall p hp).1.2 s hs)
+      (hall p hp).2) hn (infer_sound hD S _ b .bool hb)
   · exact .leaf (infer_sound hD S Γ p .bool (by simpa using h))
 
 mutual

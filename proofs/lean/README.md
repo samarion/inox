@@ -1008,11 +1008,13 @@ of which `Solution` is; it gives the same value of Logos to arguments with the
 same values of Logos, and `feval` without a graph is `eval` (`feval_none`, in
 [`Inox/FMono.lean`](Inox/FMono.lean), with the fuel monotonicity of `feval`).
 `no_solution_of_reached_closed` is the theorem when there is none, in the
-program of the equations. The query may assume universal
-quantifiers over integers, Booleans and datatypes whose fields are such values
-([`Inox/Quant.lean`](Inox/Quant.lean)), which its translation leaves out:
-each value of Logos of such a datatype is that of a value of Inox
-(`value_of_sort_k`), so the quantifier of Logos is true where that of Inox is.
+program of the equations. The query may assume universal quantifiers of one
+parameter or more, of distinct names, over integers, Booleans and datatypes
+whose fields are such values ([`Inox/Quant.lean`](Inox/Quant.lean)), which its
+translation leaves out: each value of Logos of such a datatype is that of a
+value of Inox (`value_of_sort_k`), so the quantifier of Logos is true where
+that of Inox is (`ev_forall`, and `ev_foralls` for several parameters, whose
+values are pushed in turn).
 
 Nothing is assumed of the calls of the program, and `r.keeps` is not needed.
 The checks hold of the two certificates above, and of the certificate of a
@@ -1038,7 +1040,7 @@ cd proofs/lean/verification && lake build inox-solution
 
 The first build compiles the modules that the executable imports, those of
 Mathlib too, which takes a quarter of an hour. Of the 72 certificates of the
-corpus, the checks hold of 43. Most of the others have first-class functions,
+corpus, the checks hold of 44. Most of the others have first-class functions,
 which the fragment doesn't have: free variables of function types, lambdas,
 and the functions that Inox lifts out of them, which have no equation. 2 have
 a proof with a constant array, which Logos doesn't read.

@@ -780,16 +780,541 @@ theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
       simp [trV, __smtx_model_eval_not, native_not] at hwv
     · cases he
 
+/-! ## Quantifiers of several parameters -/
+
+/-- The model `M` where the bound variables `ks` have the values `ws`, the first pushed first. -/
+def pushAll (M : SmtModel) : List (native_String × SmtType) → List SmtValue → SmtModel
+  | (s, T) :: ks, w :: ws => pushAll (native_model_push M s T w) ks ws
+  | _, _ => M
+
+/-- The bound variables `ks` with the values `ws`. -/
+def triples : List (native_String × SmtType) → List SmtValue →
+    List (native_String × SmtType × SmtValue)
+  | (s, T) :: ks, w :: ws => (s, T, w) :: triples ks ws
+  | _, _ => []
+
+theorem usortDom_pushAll : ∀ (M : SmtModel) (ks : List (native_String × SmtType))
+    (ws : List SmtValue), (pushAll M ks ws).usortDom = M.usortDom
+  | _, (_, _) :: ks, _ :: ws => usortDom_pushAll _ ks ws
+  | _, [], _ => rfl
+  | _, _ :: _, [] => rfl
+
+theorem lookup_pushAll (a : native_String) (A : SmtType) : ∀ (M : SmtModel)
+    (ks : List (native_String × SmtType)) (ws : List SmtValue),
+    native_model_lookup (pushAll M ks ws) a A = native_model_lookup M a A
+  | M, (s, T) :: ks, w :: ws => by
+    rw [pushAll, lookup_pushAll a A _ ks ws, lookup_push]
+  | _, [], _ => rfl
+  | _, _ :: _, [] => rfl
+
+theorem model_eval_apply_pushAll : ∀ (M : SmtModel) (ks : List (native_String × SmtType))
+    (ws : List SmtValue), __smtx_model_eval_apply (pushAll M ks ws) = __smtx_model_eval_apply M
+  | M, (s, T) :: ks, w :: ws => by
+    rw [pushAll, model_eval_apply_pushAll _ ks ws, model_eval_apply_push]
+  | _, [], _ => rfl
+  | _, _ :: _, [] => rfl
+
+theorem applyAll_pushAll (M : SmtModel) (ks : List (native_String × SmtType))
+    (ws : List SmtValue) : ∀ fv us, applyAll (pushAll M ks ws) fv us = applyAll M fv us
+  | _, [] => rfl
+  | fv, u :: us => by
+    simp only [applyAll]
+    rw [model_eval_apply_pushAll]
+    exact applyAll_pushAll M ks ws _ us
+
+theorem var_push_other (M : SmtModel) {s s' : native_String} (T T' : SmtType) (w : SmtValue)
+    (h : s' ≠ s) : native_model_var_lookup (native_model_push M s T w) s' T' =
+      native_model_var_lookup M s' T' := by
+  simp [native_model_var_lookup, native_model_push, h]
+
+theorem var_pushAll_other {s : native_String} (T : SmtType) : ∀ (M : SmtModel)
+    (ks : List (native_String × SmtType)) (ws : List SmtValue), s ∉ ks.map Prod.fst →
+    native_model_var_lookup (pushAll M ks ws) s T = native_model_var_lookup M s T
+  | M, (s', T') :: ks, w :: ws, h => by
+    simp only [List.map_cons, List.mem_cons, not_or] at h
+    rw [pushAll, var_pushAll_other T _ ks ws h.2, var_push_other _ _ _ _ h.1]
+  | _, [], _, _ => rfl
+  | _, _ :: _, [], _ => rfl
+
+theorem bindingValues_pushAll : ∀ (M : SmtModel) (ks : List (native_String × SmtType))
+    (ws : List SmtValue), (ks.map Prod.fst).Nodup → ks.length = ws.length →
+    bindingValues (pushAll M ks ws) (boundSubst ks) = triples ks ws
+  | _, [], [], _, _ => rfl
+  | M, (s, T) :: ks, w :: ws, hn, hl => by
+    simp only [List.map_cons, List.nodup_cons] at hn
+    have ih := bindingValues_pushAll (native_model_push M s T w) ks ws hn.2 (by simpa using hl)
+    simp only [bindingValues, boundSubst, List.map_cons] at ih ⊢
+    rw [pushAll, ih]
+    simp only [triples, __smtx_model_eval, List.cons.injEq, and_true]
+    rw [var_pushAll_other _ _ ks ws hn.1, var_push]
+  | _, [], _ :: _, _, hl => by simp at hl
+  | _, _ :: _, [], _, hl => by simp at hl
+
+/-- The values `ws` are of the sorts of `ks`, and canonical. -/
+def TypedAll (M : SmtModel) : List (native_String × SmtType) → List SmtValue → Prop
+  | [], [] => True
+  | (_, T) :: ks, w :: ws => (__smtx_typeof_value w = T ∧
+      __smtx_value_canonical M.usortDom w = true) ∧ TypedAll M ks ws
+  | _, _ => False
+
+theorem typedAll_length : ∀ {M : SmtModel} {ks : List (native_String × SmtType)}
+    {ws : List SmtValue}, TypedAll M ks ws → ks.length = ws.length
+  | _, [], [], _ => rfl
+  | _, _ :: _, _ :: _, h => by simp [typedAll_length h.2]
+  | _, [], _ :: _, h => by cases h
+  | _, _ :: _, [], h => by cases h
+
+theorem typedAll_push {M : SmtModel} (s : native_String) (T : SmtType) (w : SmtValue) :
+    ∀ {ks : List (native_String × SmtType)} {ws : List SmtValue}, TypedAll M ks ws →
+      TypedAll (native_model_push M s T w) ks ws
+  | [], [], _ => trivial
+  | _ :: _, _ :: _, h => ⟨h.1, typedAll_push s T w h.2⟩
+  | [], _ :: _, h => by cases h
+  | _ :: _, [], h => by cases h
+
+theorem typedAll_dom {M M' : SmtModel} (hd : M'.usortDom = M.usortDom) :
+    ∀ {ks : List (native_String × SmtType)} {ws : List SmtValue}, TypedAll M' ks ws →
+      TypedAll M ks ws
+  | [], [], _ => trivial
+  | _ :: _, _ :: _, h => ⟨⟨h.1.1, hd ▸ h.1.2⟩, typedAll_dom hd h.2⟩
+  | [], _ :: _, h => by cases h
+  | _ :: _, [], h => by cases h
+
+theorem wf_pushAll : ∀ {M : SmtModel} {ks : List (native_String × SmtType)}
+    {ws : List SmtValue}, model_wf M → TypedAll M ks ws → model_wf (pushAll M ks ws)
+  | _, [], [], hw, _ => hw
+  | _, (s, _) :: _, _ :: _, hw, h => by
+    rw [pushAll]
+    exact wf_pushAll (wf_push hw s h.1.1 h.1.2) (typedAll_push _ _ _ h.2)
+  | _, [], _ :: _, _, h => by cases h
+  | _, _ :: _, [], _, h => by cases h
+
+theorem mem_triples : ∀ {ks : List (native_String × SmtType)} {ws : List SmtValue}
+    {e : native_String × SmtType × SmtValue}, e ∈ triples ks ws →
+      ∃ i : Nat, ks[i]? = some (e.1, e.2.1) ∧ ws[i]? = some e.2.2
+  | [], _, _, h => by simp [triples] at h
+  | _ :: _, [], _, h => by simp [triples] at h
+  | (s, T) :: ks, w :: ws, e, h => by
+    simp only [triples, List.mem_cons] at h
+    rcases h with rfl | h
+    · exact ⟨0, rfl, rfl⟩
+    · obtain ⟨i, h1, h2⟩ := mem_triples h
+      exact ⟨i + 1, h1, h2⟩
+
+theorem typed_triples : ∀ {M : SmtModel} {ks : List (native_String × SmtType)}
+    {ws : List SmtValue}, TypedAll M ks ws → ∀ e ∈ triples ks ws,
+      __smtx_typeof_value e.2.2 = e.2.1 ∧ __smtx_value_canonical M.usortDom e.2.2 = true
+  | _, [], _, _, e, he => by simp [triples] at he
+  | _, _ :: _, [], _, e, he => by simp [triples] at he
+  | _, (s, T) :: ks, w :: ws, h, e, he => by
+    simp only [triples, List.mem_cons] at he
+    rcases he with rfl | he
+    · exact h.1
+    · exact typed_triples h.2 e he
+
+/-- An existential quantifier of the variables `ks` is true where its body is at some values of
+their sorts. -/
+theorem eval_exs_true : ∀ {M : SmtModel} {ks : List (native_String × SmtType)}
+    {ws : List SmtValue} {body : SmtTerm}, TypedAll M ks ws →
+    __smtx_model_eval (pushAll M ks ws) body = .Boolean true →
+    __smtx_model_eval M (exs ks body) = .Boolean true
+  | _, [], [], _, _, hv => hv
+  | M, (s, T) :: ks, w :: ws, body, h, hv => by
+    simp only [exs]
+    exact eval_exists_true w h.1.1 h.1.2 (eval_exs_true (typedAll_push s T w h.2) hv)
+  | _, [], _ :: _, _, h, _ => by cases h
+  | _, _ :: _, [], _, h, _ => by cases h
+
+/-- An existential quantifier of the variables `k :: ks` is false where its body is not true at
+any values of their sorts. -/
+theorem eval_exs_false : ∀ {M : SmtModel} {k : native_String × SmtType}
+    {ks : List (native_String × SmtType)} {body : SmtTerm},
+    (∀ ws, TypedAll M (k :: ks) ws → __smtx_model_eval (pushAll M (k :: ks) ws) body ≠
+      .Boolean true) →
+    __smtx_model_eval M (exs (k :: ks) body) = .Boolean false
+  | M, (s, T), [], body, h => by
+    simp only [exs]
+    exact eval_exists_false fun w hT hc hv =>
+      h [w] ⟨⟨hT, hc⟩, trivial⟩ (by simpa [pushAll] using hv)
+  | M, (s, T), k' :: ks, body, h => by
+    simp only [exs]
+    refine eval_exists_false fun w hT hc hv => ?_
+    have := eval_exs_false (M := native_model_push M s T w) (k := k') (ks := ks) (body := body)
+      (fun ws hws => by
+        have := h (w :: ws)
+          ⟨⟨hT, hc⟩, typedAll_dom (M := M) (M' := native_model_push M s T w) rfl hws⟩
+        simpa [pushAll] using this)
+    simp only [exs] at this
+    rw [this] at hv
+    cases hv
+
+
+/-- The model `M` where the bound variables and the constants of the parameters `ps` have the
+values `ws`. -/
+def boundModels (D : List Data) (M : SmtModel) (ps : List (Id × Ty)) (ws : List SmtValue) :
+    SmtModel :=
+  setConsts (pushAll M (ptys D ps) ws) (triples (ptys D ps) ws)
+
+theorem names_ptys (ps : List (Id × Ty)) :
+    (ptys D ps).map Prod.fst = ps.map fun p => nm p.1 := by
+  simp [ptys]
+
+theorem nodup_ptys {ps : List (Id × Ty)} (hn : (ps.map Prod.fst).Nodup) :
+    ((ptys D ps).map Prod.fst).Nodup := by
+  rw [names_ptys]
+  have : (ps.map fun p => nm p.1) = (ps.map Prod.fst).map nm := by simp
+  rw [this]
+  exact hn.map (fun _ _ h => nm_inj h)
+
+theorem length_ptys (ps : List (Id × Ty)) : (ptys D ps).length = ps.length := by simp [ptys]
+
+/-- The term of the body of a quantifier, with the bound variables for the constants of its
+parameters, has, where the bound variables have the values `ws`, the value of the term in the
+model where the constants have them. -/
+theorem eval_bounds {S : List Sig} {ps : List (Id × Ty)} (hB : ∀ p ∈ ps, QBinder D S p.1 p.2)
+    (hn : (ps.map Prod.fst).Nodup) (M : SmtModel) {ws : List SmtValue}
+    (hl : ps.length = ws.length) {Γ : List (Id × Ty)} {b : Expr} {U : Ty}
+    (hb : HasTy D S (ps ++ Γ) b U) :
+    __smtx_model_eval (pushAll M (ptys D ps) ws)
+        (substSmt (boundSubst (ptys D ps)) (tr D S (ps ++ Γ) b)) =
+      __smtx_model_eval (boundModels D M ps ws) (tr D S (ps ++ Γ) b) := by
+  rw [eval_subst _ _ _ (noBinder_tr hb),
+    bindingValues_pushAll _ _ _ (nodup_ptys hn) (by rw [length_ptys]; exact hl)]
+  · rfl
+  · intro e he
+    simp only [boundSubst, List.mem_map] at he
+    obtain ⟨k, hk, rfl⟩ := he
+    simp only [ptys, List.mem_map] at hk
+    obtain ⟨p, hp, rfl⟩ := hk
+    exact ⟨(hB p hp).unreserved, rfl⟩
+
+theorem wf_bounds {M : SmtModel} (hw : model_wf M) {ps : List (Id × Ty)} {ws : List SmtValue}
+    (ht : TypedAll M (ptys D ps) ws) : model_wf (boundModels D M ps ws) := by
+  refine wf_setConsts (wf_pushAll hw ht) fun e he => ?_
+  rw [usortDom_pushAll]
+  exact typed_triples ht e he
+
+theorem bindingOf_none {α : Type} {σ : List (native_String × SmtType × α)} {a : native_String}
+    (A : SmtType) (h : ∀ e ∈ σ, e.1 ≠ a) : bindingOf σ a A = none := by
+  simp only [bindingOf, List.find?_eq_none, Bool.and_eq_true, beq_iff_eq, not_and]
+  exact fun e he h1 => absurd h1 (h e he)
+
+theorem names_triples : ∀ {ks : List (native_String × SmtType)} {ws : List SmtValue}
+    {e : native_String × SmtType × SmtValue}, e ∈ triples ks ws → e.1 ∈ ks.map Prod.fst
+  | [], _, _, h => by simp [triples] at h
+  | _ :: _, [], _, h => by simp [triples] at h
+  | (s, T) :: ks, w :: ws, e, h => by
+    simp only [triples, List.mem_cons] at h
+    rcases h with rfl | h
+    · simp
+    · exact List.mem_cons_of_mem _ (names_triples h)
+
+theorem bindingOf_bounds_none {ps : List (Id × Ty)} {ws : List SmtValue} {a : native_String}
+    (A : SmtType) (h : a ∉ ps.map fun p => nm p.1) :
+    bindingOf (triples (ptys D ps) ws) a A = none :=
+  bindingOf_none A fun e he hea => h (by
+    have := names_triples he
+    rw [names_ptys, hea] at this
+    exact this)
+
+theorem bindingOf_bounds_found {f : Value → SmtValue} : ∀ {ps : List (Id × Ty)}
+    {us : List Value} {x : Id} {T : Ty} {u : Value}, (ps.map Prod.fst).Nodup →
+    (ps.zip us).find? (·.1.1 == x) = some ((x, T), u) →
+    bindingOf (triples (ptys D ps) (us.map f)) (nm x) (trT D T) = some (nm x, trT D T, f u)
+  | [], _, _, _, _, _, h => by simp at h
+  | _ :: _, [], _, _, _, _, h => by simp at h
+  | (y, U) :: ps, v :: us, x, T, u, hn, h => by
+    simp only [List.map_cons, List.nodup_cons] at hn
+    simp only [List.zip_cons_cons, List.find?_cons] at h
+    by_cases hyx : y = x
+    · subst hyx
+      simp only [beq_self_eq_true, Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨⟨_, rfl⟩, rfl⟩ := h
+      simp [bindingOf, triples, ptys]
+    · have hb : (y == x) = false := by simp [hyx]
+      simp only [hb] at h
+      have ih := bindingOf_bounds_found (f := f) hn.2 h
+      have hne : (nm y == nm x) = false := by
+        simpa using fun e => hyx (nm_inj e)
+      simp only [bindingOf, List.map_cons, triples, ptys, List.find?_cons, hne,
+        Bool.false_and] at ih ⊢
+      exact ih
+
+theorem lookup_bind_not : ∀ {ids : List Id} {us : List Value} {bs : List Binding}
+    (vars : List Binding) {x : Id}, bind_all ids us = .Ok bs → x ∉ ids →
+    lookup_var (append_env bs vars) x = lookup_var vars x
+  | [], [], bs, vars, x, h, _ => by simp [bind_all] at h; subst h; simp [append_env]
+  | [], _ :: _, _, _, _, h, _ => by simp [bind_all] at h
+  | _ :: _, [], _, _, _, h, _ => by simp [bind_all] at h
+  | y :: ids, v :: us, bs, vars, x, h, hx => by
+    simp only [List.mem_cons, not_or] at hx
+    simp only [bind_all] at h
+    cases hr : bind_all ids us with
+    | Ok rest =>
+      rw [hr] at h
+      cases h
+      simp only [append_env, lookup_var, hx.1, dite_false]
+      exact lookup_bind_not vars hr hx.2
+    | _ => rw [hr] at h; cases h
+
+theorem lookup_bind_found : ∀ {ps : List (Id × Ty)} {us : List Value} {bs : List Binding}
+    (vars : List Binding) {x : Id} {T : Ty} {u : Value},
+    bind_all (ps.map Prod.fst) us = .Ok bs → (ps.zip us).find? (·.1.1 == x) = some ((x, T), u) →
+    lookup_var (append_env bs vars) x = .Ok u
+  | [], _, _, _, _, _, _, _, h => by simp at h
+  | _ :: _, [], _, _, _, _, _, _, h => by simp at h
+  | (y, U) :: ps, v :: us, bs, vars, x, T, u, hb, h => by
+    simp only [List.map_cons, bind_all] at hb
+    cases hr : bind_all (ps.map Prod.fst) us with
+    | Ok rest =>
+      rw [hr] at hb
+      cases hb
+      simp only [List.zip_cons_cons, List.find?_cons] at h
+      by_cases hyx : y = x
+      · subst hyx
+        simp only [beq_self_eq_true, Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨_, rfl⟩ := h
+        simp [append_env, lookup_var]
+      · have hb' : (y == x) = false := by simp [hyx]
+        simp only [hb'] at h
+        simp only [append_env, lookup_var, Ne.symm hyx, dite_false]
+        exact lookup_bind_found vars hr h
+    | _ => rw [hr] at hb; cases hb
+
+/-- A variable of `ps ++ Γ`: one of the parameters `ps`, at the position of its value of `us`,
+or one of `Γ`. -/
+theorem bound_cases {Q : Value → Ty → Prop} : ∀ {ps : List (Id × Ty)} {us : List Value},
+    List.Forall₂ (fun u p => Q u p.2) us ps → ∀ x,
+    (∃ T u, ps.lookup x = some T ∧ Q u T ∧ (ps.zip us).find? (·.1.1 == x) = some ((x, T), u)) ∨
+    (ps.lookup x = none ∧ x ∉ ps.map Prod.fst)
+  | [], [], _, x => .inr ⟨rfl, by simp⟩
+  | (y, U) :: ps, v :: us, .cons hv hr, x => by
+    by_cases hyx : y = x
+    · subst hyx
+      exact .inl ⟨U, v, by simp, hv, by simp⟩
+    · have hb : (x == y) = false := by simp [Ne.symm hyx]
+      have hb' : (y == x) = false := by simp [hyx]
+      rcases bound_cases hr x with ⟨T, u, h1, h2, h3⟩ | ⟨h1, h2⟩
+      · exact .inl ⟨T, u, by simp [List.lookup, hb, h1], h2, by simp [hb', h3]⟩
+      · exact .inr ⟨by simp [List.lookup, hb, h1], by simp [Ne.symm hyx, h2]⟩
+
+theorem lookup_append_none {ps Γ : List (Id × Ty)} {x : Id} (h : ps.lookup x = none) :
+    (ps ++ Γ).lookup x = Γ.lookup x := by
+  induction ps with
+  | nil => rfl
+  | cons p ps ih =>
+    simp only [List.lookup] at h ⊢
+    simp only [List.cons_append, List.lookup]
+    split at h
+    · cases h
+    · exact ih h
+
+theorem lookup_append_some {ps Γ : List (Id × Ty)} {x : Id} {T : Ty}
+    (h : ps.lookup x = some T) : (ps ++ Γ).lookup x = some T := by
+  induction ps with
+  | nil => simp at h
+  | cons p ps ih =>
+    simp only [List.cons_append, List.lookup] at h ⊢
+    split at h
+    · exact h
+    · exact ih h
+
+/-- The environment of the body of a quantifier, at the values `us` of its parameters. -/
+theorem envTy_bounds {Γ ps : List (Id × Ty)} {tys : List TypeBinding} {vars bs : List Binding}
+    (hE : EnvTy D Γ (.Env tys vars)) {us : List Value}
+    (hus : List.Forall₂ (fun u p => HasV D u p.2) us ps)
+    (hb : bind_all (ps.map Prod.fst) us = .Ok bs) :
+    EnvTy D (ps ++ Γ) (.Env tys (append_env bs vars)) := by
+  intro y U hy v hv
+  simp only [env_vars] at hv
+  rcases bound_cases hus y with ⟨T, u, h1, h2, h3⟩ | ⟨h1, h2⟩
+  · rw [lookup_append_some h1] at hy
+    cases hy
+    rw [lookup_bind_found vars hb h3] at hv
+    cases hv
+    exact h2
+  · rw [lookup_append_none h1] at hy
+    rw [lookup_bind_not vars hb h2] at hv
+    exact hE y U hy v hv
+
+theorem varsOk_bounds {Γ ps : List (Id × Ty)} (hn : (ps.map Prod.fst).Nodup)
+    {tys : List TypeBinding} {vars bs : List Binding} {M : SmtModel}
+    (hV : VarsOk D Γ (.Env tys vars) M) {us : List Value}
+    (hus : List.Forall₂ (fun u p => HasV D u p.2) us ps)
+    (hb : bind_all (ps.map Prod.fst) us = .Ok bs) :
+    VarsOk D (ps ++ Γ) (.Env tys (append_env bs vars))
+      (boundModels D M ps (us.map (trV D))) := by
+  intro y U hy v hv
+  simp only [env_vars] at hv
+  simp only [__smtx_model_eval, boundModels]
+  rw [lookup_setConsts]
+  rcases bound_cases hus y with ⟨T, u, h1, _, h3⟩ | ⟨h1, h2⟩
+  · rw [lookup_append_some h1] at hy
+    cases hy
+    rw [lookup_bind_found vars hb h3] at hv
+    cases hv
+    rw [bindingOf_bounds_found hn h3]
+  · rw [lookup_append_none h1] at hy
+    rw [lookup_bind_not vars hb h2] at hv
+    rw [bindingOf_bounds_none _ (fun h => h2 (by
+      obtain ⟨p, hp, he⟩ := List.mem_map.mp h
+      exact List.mem_map.mpr ⟨p, hp, nm_inj he⟩)), lookup_pushAll]
+    have := hV y U hy v hv
+    simpa only [__smtx_model_eval] using this
+
+theorem callsOk_bounds {S : List Sig} {ps : List (Id × Ty)} (hB : ∀ p ∈ ps, QBinder D S p.1 p.2)
+    {n : Int} {M : SmtModel} (hc : CallsOk G O P D S n M) (ws : List SmtValue) :
+    CallsOk G O P D S n (boundModels D M ps ws) := by
+  intro s' hs' tenv vs v hvs hcall
+  have := hc s' hs' tenv vs v hvs hcall
+  simp only [__smtx_model_eval] at this ⊢
+  rw [boundModels, applyAll_setConsts, applyAll_pushAll, lookup_setConsts,
+    bindingOf_bounds_none _ (fun h => by
+      obtain ⟨p, hp, he⟩ := List.mem_map.mp h
+      exact (hB p hp).fresh s' hs' (nm_inj he)), lookup_pushAll]
+  exact this
+
+
+theorem has_type_of_hasV (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
+    {x : Id} {T : Ty} (hB : QBinder D S x T) {u : Value} (h : HasV D u T) (env : Env) :
+    O.has_type P env u T = true := by
+  rcases hB.data with rfl | rfl | hsd
+  · cases u <;> simp_all [HasV, hO.has_type]
+  · cases u <;> simp_all [HasV, hO.has_type]
+  · exact (has_type_iff_k hO hD hsd hPD _ u T env (Nat.lt_succ_self _) hB.ty.1 hB.ty.2).mpr h
+
+theorem params_map_ids : ∀ ps : List (Id × Ty),
+    param_ids (ps.map fun p => Param.Param p.1 p.2) = ps.map Prod.fst
+  | [] => rfl
+  | _ :: ps => by simp [param_ids, params_map_ids ps]
+
+theorem paramPairs_map : ∀ ps : List (Id × Ty),
+    paramPairs (ps.map fun p => Param.Param p.1 p.2) = ps
+  | [] => rfl
+  | _ :: ps => by simp [paramPairs, paramPairs_map ps]
+
+theorem pht_bounds (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P) :
+    ∀ {ps : List (Id × Ty)}, (∀ p ∈ ps, QBinder D S p.1 p.2) → ∀ (vs : List Value) (env : Env),
+      O.params_have_types P env vs (ps.map fun p => Param.Param p.1 p.2) = true ↔
+        List.Forall₂ (fun u p => HasV D u p.2) vs ps
+  | [], _, vs, env => by cases vs <;> simp [hO.params_have_types]
+  | (x, T) :: ps, hB, vs, env => by
+    cases vs with
+    | nil => simp [hO.params_have_types]
+    | cons v vs =>
+      rw [hO.params_have_types]
+      simp only [List.map_cons, Bool.and_eq_true, List.forall₂_cons]
+      have hB0 := hB (x, T) List.mem_cons_self
+      rw [pht_bounds hO hD hPD (fun p hp => hB p (List.mem_cons_of_mem _ hp))]
+      exact and_congr ⟨hasV_of_has_type hO hD hPD hB0, fun h => has_type_of_hasV hO hD hPD hB0 h _⟩
+        Iff.rfl
+
+theorem bind_all_ok : ∀ {ids : List Id} {vs : List Value}, ids.length = vs.length →
+    ∃ bs, bind_all ids vs = .Ok bs
+  | [], [], _ => ⟨[], by simp [bind_all]⟩
+  | [], _ :: _, h => by simp at h
+  | _ :: _, [], h => by simp at h
+  | x :: ids, v :: vs, h => by
+    obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ids) (vs := vs) (by simpa using h)
+    exact ⟨.Binding x v :: bs, by simp [bind_all, hbs]⟩
+
+theorem typedAll_trV (hD : DataOk D) (M : SmtModel) : ∀ {us : List Value} {ps : List (Id × Ty)},
+    List.Forall₂ (fun u p => HasV D u p.2) us ps → TypedAll M (ptys D ps) (us.map (trV D))
+  | [], [], _ => trivial
+  | _ :: _, (x, _) :: _, .cons h hs => ⟨typed_trV hD M (nm x) h, typedAll_trV hD M hs⟩
+
+theorem values_of_typedAll (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
+    (M : SmtModel) : ∀ {ps : List (Id × Ty)} {ws : List SmtValue},
+    (∀ p ∈ ps, QBinder D S p.1 p.2) → TypedAll M (ptys D ps) ws →
+    ∃ us, us.map (trV D) = ws ∧ List.Forall₂ (fun u p => HasV D u p.2) us ps
+  | [], [], _, _ => ⟨[], rfl, .nil⟩
+  | (x, T) :: ps, w :: ws, hB, h => by
+    obtain ⟨u, hu, huT, _⟩ := value_of_typeof hO hD hPD (.Env [] []) (hB _ List.mem_cons_self)
+      h.1.1
+    obtain ⟨us, hus, hR⟩ := values_of_typedAll hO hD hPD M
+      (fun p hp => hB p (List.mem_cons_of_mem _ hp)) h.2
+    exact ⟨u :: us, by simp [hu, hus], .cons huT hR⟩
+  | [], _ :: _, _, h => by cases h
+  | _ :: _, [], _, h => by cases h
+
+theorem forall₂_length {α β : Type} {R : α → β → Prop} :
+    ∀ {l : List α} {m : List β}, List.Forall₂ R l m → l.length = m.length
+  | [], [], _ => rfl
+  | _ :: _, _ :: _, .cons _ h => by simp [forall₂_length h]
+
+/-- The agreement of a universal quantifier of several parameters. -/
+theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
+    {Γ : List (Id × Ty)} {ps : List (Id × Ty)} {b : Expr} (hne : ps ≠ [])
+    (hB : ∀ p ∈ ps, QBinder D S p.1 p.2) (hn : (ps.map Prod.fst).Nodup)
+    (hb : HasTy D S (ps ++ Γ) b .BooleanType) (ih : Ev G O P D S n (ps ++ Γ) b .BooleanType) :
+    Ev G O P D S n Γ (.Forall (ps.map fun p => .Param p.1 p.2) b) .BooleanType := by
+  intro env v hE he
+  cases env with
+  | Env tys vars =>
+  have htr : tr D S Γ (.Forall (ps.map fun p => .Param p.1 p.2) b) =
+      .not (exs (ptys D ps) (.not (substSmt (boundSubst (ptys D ps)) (tr D S (ps ++ Γ) b)))) := by
+    simp [tr, paramPairs_map]
+  rw [feval] at he
+  split at he
+  · next h1 =>
+    simp only [decide_eq_true_eq] at h1
+    obtain ⟨vs, hvs⟩ := h1
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hvs
+    obtain ⟨hp, hi⟩ := hvs
+    have hus := (pht_bounds hO hS.data hPD hB vs _).1 hp
+    cases he
+    obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := vs)
+      (by simp [forall₂_length hus])
+    simp only [finstance, params_map_ids, hbs] at hi
+    obtain ⟨_, hM⟩ := ih _ _ (envTy_bounds hE hus hbs) hi
+    refine ⟨trivial, fun M hw hc hV => ?_⟩
+    have ht := typedAll_trV hS.data M hus
+    rw [htr, eval_not_def, eval_exs_true ht]
+    · rfl
+    rw [eval_not_def, eval_bounds hB hn M (by simp [forall₂_length hus]) hb,
+      hM _ (wf_bounds hw ht) (callsOk_bounds hB hc _) (varsOk_bounds hn hV hus hbs)]
+    rfl
+  · split at he
+    · cases he
+    split at he
+    · next h3 =>
+      cases he
+      refine ⟨trivial, fun M hw hc hV => ?_⟩
+      obtain ⟨k, ks, hks⟩ : ∃ k ks, ptys D ps = k :: ks := by
+        cases ps with
+        | nil => exact absurd rfl hne
+        | cons p ps => exact ⟨_, _, rfl⟩
+      rw [htr, eval_not_def, hks, eval_exs_false]
+      · rfl
+      intro ws hws hwv
+      rw [← hks] at hws hwv
+      obtain ⟨us, rfl, hus⟩ := values_of_typedAll hO hS.data hPD M hB hws
+      simp only [decide_eq_true_eq] at h3
+      have hi := h3 us
+      rw [(pht_bounds hO hS.data hPD hB us _).2 hus] at hi
+      simp only [Bool.not_true, Bool.false_or, decide_eq_true_eq] at hi
+      obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := us)
+        (by simp [forall₂_length hus])
+      simp only [finstance, params_map_ids, hbs] at hi
+      obtain ⟨_, hM⟩ := ih _ _ (envTy_bounds hE hus hbs) hi
+      rw [eval_not_def, eval_bounds hB hn M (by simp [forall₂_length hus]) hb,
+        hM _ (wf_bounds hw hws) (callsOk_bounds hB hc _) (varsOk_bounds hn hV hus hbs)] at hwv
+      simp [trV, __smtx_model_eval_not, native_not] at hwv
+    · cases he
+
 end Agree
 
 /-! ## The expressions of the query -/
 
 /-- The assumptions of the query: the Booleans of the fragment, and the universal quantifiers of
-one parameter whose bodies are. -/
+one parameter or more whose bodies are. -/
 inductive Formula (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Prop where
   | leaf {p : Expr} : HasTy D S Γ p .BooleanType → Formula D S Γ p
   | forall_ {x : Id} {T : Ty} {b : Expr} : QBinder D S x T →
       HasTy D S ((x, T) :: Γ) b .BooleanType → Formula D S Γ (.Forall [.Param x T] b)
+  | foralls {ps : List (Id × Ty)} {b : Expr} : ps ≠ [] → (∀ p ∈ ps, QBinder D S p.1 p.2) →
+      (ps.map Prod.fst).Nodup → HasTy D S (ps ++ Γ) b .BooleanType →
+      Formula D S Γ (.Forall (ps.map fun p => .Param p.1 p.2) b)
 
 /-- The expressions of the query: `QTy e e'` where `e` is the Boolean `e'` of the fragment with
 assumptions (`Formula`) around Booleans, under conjunctions, disjunctions, negations and the
@@ -1017,6 +1542,7 @@ theorem ev_formula (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : Pr
   cases h with
   | leaf h => exact ev hO hty hS hPD hct h
   | forall_ hB hb => exact ev_forall hO hS hPD hB hb (ev hO hty hS hPD hct hb)
+  | foralls hne hB hn hb => exact ev_foralls hO hS hPD hne hB hn hb (ev hO hty hS hPD hct hb)
 
 /-- What `q_holds_of_assumes` says of `e`: `Assumed` with the terms as they are. -/
 def QAssumed (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (n : Int)
@@ -1120,6 +1646,7 @@ theorem q_holds_of_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         exact holds_of_assumesW hO hty hS hPD hct hp env _ hE (eval_bool_ok hx) M hw hc hV M
           (fun t => t) hw (fun _ _ _ => rfl) K hK φ hr
       | forall_ => simp [assumesW] at hr
+      | foralls => simp [assumesW] at hr
     · exact ih env v hE he M hw hc hV K hK φ hr
   | ite htc _ _ iha ihb =>
     intro env v hE he M hw hc hV K hK φ hr
