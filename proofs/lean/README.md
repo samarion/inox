@@ -1387,7 +1387,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   its type when its applications to values of the types of its parameters have
   values of the type of its result, as Inox types them, refinements included
   (`FunTyped`), whatever the interpretations of the uninterpreted functions in
-  the program, which the proof doesn't depend on (`no_input_solution_at`).
+  the program, which the proof doesn't depend on (`no_input_solution_at`), where
+  the interpretations are function values of the types of the functions, at
+  their type arguments, as the variables of function values are
+  (`InterpsTyped`).
   It covers inputs, with
   type parameters, over integers, booleans, reals and datatypes, whose
   constructors, testers and selectors have other names in the reading of Logos,

@@ -368,6 +368,9 @@ structure InputRead where
   funTys : List (Id × Ty) := []
   /-- the interpretations of the uninterpreted functions that the definitions call -/
   interps : List Interpretation := []
+  /-- the uninterpreted functions that the definitions call, with their type parameters and
+  their types of function values, where these are read -/
+  unintTys : List (Id × List Id × Ty) := []
 
 /-- The type of the variable `x` of the input, of the type `T` in `vars`. -/
 def InputRead.tyOf (R : InputRead) (x : Id) (T : Ty) : Ty := (R.funTys.lookup x).getD T
@@ -656,6 +659,24 @@ def FunTyped (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
         OfTy R.ctors R.sorts (baseTy U) r ∧ ∃ bs, bind_all (param_ids ps) xs = .Ok bs ∧
           RefHolds O R (Env.Env [] (append_env bs [])) U r
   | _ => False
+
+/-- The closure that the interpretation of an uninterpreted function of the type `T`, of the
+parameters `ps` and the body `b`, is: its calls evaluate `b` where `ps` are the arguments. -/
+def interpClosure (T : Ty) (ps : List Id) (b : Expr) : Value :=
+  let Ts := match T with
+    | .FunctionType Ts _ => Ts
+    | .PiType qs _ => param_types qs
+    | _ => []
+  .ClosureV ((ps.zip Ts).map fun (x, T) => .Param x T) b (.Env [] [])
+
+/-- The interpretations of the uninterpreted functions that the definitions call are function
+values of their types, at the type arguments of the interpretation: their results are of the
+type of the result, refinements included, as those of the variables of function values are. -/
+def InputRead.InterpsTyped (O : Oracle) (R : InputRead) : Prop :=
+  ∀ f tparams T, (f, tparams, T) ∈ R.unintTys → ∀ tps ps b,
+    Interpretation.Interpretation f tps ps b ∈ R.interps → tparams.length = tps.length →
+      let T' := Inox.Simplified.substTy (tparams.zip tps) T
+      FunTyped O R T' (interpClosure T' ps b)
 
 /-- The type of function values without the refinements of its result, and without the
 dependency of its result on its parameters. -/
@@ -1016,6 +1037,7 @@ def readInput (certificate : Sexp) : Except String InputRead := do
   let unints := (unintsOf definitions).filter fun (f, _, _) => !called f
   let us := unints.map (·.1)
   let decls := (definitions.filter fun | .expr (.atom "declare-fun" :: _) => true | _ => false).length
+  let definitions0 := definitions
   let definitions := (definitions.map (unintApps us 1000)).flatMap splitDatatypes
   let constraints := input.filterMap fun
     | .expr (.atom "constraint" :: i :: _) => some (unintApps us 1000 i)
@@ -1092,8 +1114,31 @@ def readInput (certificate : Sexp) : Except String InputRead := do
         | _ => match uninterpTy t s with
           | some T => pure (x, T)
           | none => throw s!"the variable {x} is of a sort that isn't read"
+  -- the types of the uninterpreted functions that definitions call, where they are read
+  let unintTys : List (Id × List Id × Ty) := definitions0.filterMap fun d => do
+    let (f, tps, ps, ret) ← match d with
+      | .expr [.atom "declare-fun", .atom f, .expr ps, ret] => some (f, [], ps, ret)
+      | .expr [.atom "declare-fun",
+          .expr [.atom "par", .expr tps, .expr [.atom f, .expr ps, ret]]] =>
+        some (f, tps.filterMap (fun | .atom a => some a | _ => none), ps, ret)
+      | _ => none
+    if ps.isEmpty || !called f then none
+    -- a refinement of the result may call the functions of the input
+    let U ← match ret with
+      | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] => do
+        pure (.RefinementType y (← Inox.Input.readSortTy c tps 100 base)
+          (← (readExpr c 1000 p).toOption))
+      | _ => Inox.Input.readSortTy c tps 100 ret
+    let named : Option (List (String × Sexp)) := ps.mapM fun
+      | .expr [.atom x, s] => some (x, s)
+      | _ => none
+    let T ← match named with
+      | some nps => (nps.mapM fun (x, s) =>
+          (Inox.Input.readSortTy c tps 100 s).map (Param.Param x)).map (Ty.PiType · U)
+      | none => (ps.mapM (Inox.Input.readSortTy c tps 100)).map (Ty.FunctionType · U)
+    pure (t.id f, tps, T)
   pure
-    { funs := read.map (·.1) ++ invFuns, query
+    { funs := read.map (·.1) ++ invFuns, query, unintTys
       vars := vars ++ funTys.map fun (f, T) => (f, plainTy T)
       sigs := read.map (·.2) ++ invs.map fun (s, _, _) =>
         (s ++ "$inv", [.any], kindOfTy .BooleanType)
@@ -4804,8 +4849,9 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     {R : InputRead} (hreached : reachedCheckR r ((Link.of R r).refinements R) = true)
     (_hR : readInput certificate = .ok R)
     (hlink : linkCheck R r = true) (hft : R.funTysOk = true) :
-    ∀ (is : List Interpretation) vs, ¬ InputSolution O { R with interps := is } vs := by
-  intro is
+    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+      ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
+  intro is _hit
   have e1 : reachedCheckR r ((Link.of { R with interps := is } r).refinements
       { R with interps := is }) = reachedCheckR r ((Link.of R r).refinements R) := by
     rw [link_interps]; rfl
