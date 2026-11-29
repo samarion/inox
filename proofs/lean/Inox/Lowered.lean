@@ -416,6 +416,27 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hb : Lowers S Γ b b' .prim) : Lowers S Γ (.Equals a b) (.Equals a' b') .prim
   | not {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .any) :
       Lowers S Γ (.Not a) (.Not a') .prim
+  /-- The negation of a comparison, as Logos reads it: the opposite comparison. -/
+  | notGt {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .any)
+      (hb : Lowers S Γ b b' .any) :
+      Lowers S Γ (.Not (.GreaterThan a b)) (.LessEquals a' b') .prim
+  | notGe {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .any)
+      (hb : Lowers S Γ b b' .any) :
+      Lowers S Γ (.Not (.GreaterEquals a b)) (.LessThan a' b') .prim
+  | notLt {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .any)
+      (hb : Lowers S Γ b b' .any) :
+      Lowers S Γ (.Not (.LessThan a b)) (.GreaterEquals a' b') .prim
+  | notLe {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .any)
+      (hb : Lowers S Γ b b' .any) :
+      Lowers S Γ (.Not (.LessEquals a b)) (.GreaterThan a' b') .prim
+  /-- A negation, as what is implied by true. -/
+  | notTrue {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ (.Not a) a' .any) :
+      Lowers S Γ (.Not a) (.Implies (.BooleanLiteral true) a') .prim
+  /-- The negation of a conjunction, as the disjunction of the negations. -/
+  | notAndNil {Γ : Id → Option (Expr × LK)} : Lowers S Γ (.Not (.And [])) (.Or []) .prim
+  | notAndCons {Γ : Id → Option (Expr × LK)} {a a' : Expr} {es es' : List Expr}
+      (ha : Lowers S Γ (.Not a) a' .any) (hr : Lowers S Γ (.Not (.And es)) (.Or es') .prim) :
+      Lowers S Γ (.Not (.And (a :: es))) (.Or (a' :: es')) .prim
   | implies {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .any)
       (hb : Lowers S Γ b b' .any) : Lowers S Γ (.Implies a b) (.Implies a' b') .prim
   | andNil {Γ : Id → Option (Expr × LK)} : Lowers S Γ (.And []) (.And []) .prim
@@ -747,6 +768,54 @@ theorem vr_tuple_inv {K : Id → Option Id} {vs : List Value} {t : Value}
 theorem vr_bool {K : Id → Option Id} {b : Bool} {t : Value} (h : VR K C (.BoolV b) t) :
     t = .BoolV b :=
   vr_prim h rfl
+
+theorem not_ok {Q : Program} {fuel : Int} {env : Env} {e : Expr} {v : Value}
+    (h : feval G O Q fuel env (.Not e) = .Ok v) :
+    ∃ b, feval G O Q fuel env e = .Ok (.BoolV b) ∧ v = .BoolV (!b) := by
+  simp only [feval] at h
+  split at h
+  · next b hb => cases h; exact ⟨b, eval_bool_ok hb, rfl⟩
+  · cases h
+  · cases h
+
+theorem not_of {Q : Program} {fuel : Int} {env : Env} {e : Expr} {b : Bool}
+    (h : feval G O Q fuel env e = .Ok (.BoolV b)) :
+    feval G O Q fuel env (.Not e) = .Ok (.BoolV (!b)) := by
+  simp [feval, feval_bool, h]
+
+theorem le_lt {a b : Value} {r : Bool} (h : arith_le a b = .Ok r) :
+    arith_lt b a = .Ok (!r) := by
+  unfold arith_le at h
+  split at h <;> cases h
+  simp_all
+
+/-- What a comparison of `a` and `b` evaluates to: a comparison of their values. -/
+theorem cmp_ok {Q : Program} {fuel : Int} {env : Env} {a b : Expr} {v : Value}
+    {c : Expr → Expr → Expr} {op : Value → Value → Result Bool}
+    (hc : ∀ x y, feval G O Q fuel env (c x y) = match feval G O Q fuel env x with
+      | .Ok va => (match feval G O Q fuel env y with
+        | .Ok vb => (match op va vb with
+          | .Ok r => .Ok (.BoolV r)
+          | .Stuck => .Stuck
+          | .OutOfFuel => .OutOfFuel)
+        | .Stuck => .Stuck
+        | .OutOfFuel => .OutOfFuel)
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel)
+    (h : feval G O Q fuel env (c a b) = .Ok v) :
+    ∃ va vb r, feval G O Q fuel env a = .Ok va ∧ feval G O Q fuel env b = .Ok vb ∧
+      op va vb = .Ok r ∧ v = .BoolV r := by
+  rw [hc] at h
+  split at h
+  · split at h
+    · split at h
+      · cases h; exact ⟨_, _, _, by assumption, by assumption, by assumption, rfl⟩
+      · cases h
+      · cases h
+    · cases h
+    · cases h
+  · cases h
+  · cases h
 
 theorem construct_of {G : Graph} {O : Oracle} {Q : Program} {c : Id} {fs : List Param}
     (h : CtorOf c fs Q) (fuel : Int) (env : Env) (tps : List Ty) (vs : List Value) :
@@ -1655,6 +1724,100 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       exact ⟨.prim rfl, _, .prim rfl, fun f hf => by simp [feval, feval_bool, e1 f hf]⟩
     · cases hv
     · cases hv
+  | notGt _ _ iha ihb =>
+    intro Bf env env' hΓ fuel hfn v hv
+    obtain ⟨c, hc, rfl⟩ := not_ok hv
+    obtain ⟨va, vb, r, ha, hb, hr, hrv⟩ :=
+      cmp_ok (c := .GreaterThan) (op := fun va vb => arith_lt vb va)
+        (fun _ _ => by simp only [feval]; rfl) hc
+    cases hrv
+    obtain ⟨_, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
+    obtain ⟨_, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+    have hp := (fun h => (lt_args h).symm) hr
+    rw [vr_prim ra hp.1] at e1; rw [vr_prim rb hp.2] at e2
+    refine ⟨.prim rfl, _, .prim rfl, fun f hf => ?_⟩
+    simp only [feval, e1 f (by omega), e2 f (by omega), arith_le, hr]
+  | notGe _ _ iha ihb =>
+    intro Bf env env' hΓ fuel hfn v hv
+    obtain ⟨c, hc, rfl⟩ := not_ok hv
+    obtain ⟨va, vb, r, ha, hb, hr, hrv⟩ :=
+      cmp_ok (c := .GreaterEquals) (op := fun va vb => arith_le vb va)
+        (fun _ _ => by simp only [feval]; rfl) hc
+    cases hrv
+    obtain ⟨_, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
+    obtain ⟨_, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+    have hp := (fun h => (le_args h).symm) hr
+    rw [vr_prim ra hp.1] at e1; rw [vr_prim rb hp.2] at e2
+    refine ⟨.prim rfl, _, .prim rfl, fun f hf => ?_⟩
+    simp only [feval, e1 f (by omega), e2 f (by omega), le_lt hr, Bool.not_not]
+  | notLt _ _ iha ihb =>
+    intro Bf env env' hΓ fuel hfn v hv
+    obtain ⟨c, hc, rfl⟩ := not_ok hv
+    obtain ⟨va, vb, r, ha, hb, hr, hrv⟩ :=
+      cmp_ok (c := .LessThan) (op := arith_lt)
+        (fun _ _ => by simp only [feval]; rfl) hc
+    cases hrv
+    obtain ⟨_, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
+    obtain ⟨_, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+    have hp := lt_args hr
+    rw [vr_prim ra hp.1] at e1; rw [vr_prim rb hp.2] at e2
+    refine ⟨.prim rfl, _, .prim rfl, fun f hf => ?_⟩
+    simp only [feval, e1 f (by omega), e2 f (by omega), arith_le, hr, Bool.not_not]
+  | notLe _ _ iha ihb =>
+    intro Bf env env' hΓ fuel hfn v hv
+    obtain ⟨c, hc, rfl⟩ := not_ok hv
+    obtain ⟨va, vb, r, ha, hb, hr, hrv⟩ :=
+      cmp_ok (c := .LessEquals) (op := arith_le)
+        (fun _ _ => by simp only [feval]; rfl) hc
+    cases hrv
+    obtain ⟨_, va', ra, e1⟩ := iha Bf env env' hΓ fuel hfn va ha
+    obtain ⟨_, vb', rb, e2⟩ := ihb Bf env env' hΓ fuel hfn vb hb
+    have hp := le_args hr
+    rw [vr_prim ra hp.1] at e1; rw [vr_prim rb hp.2] at e2
+    refine ⟨.prim rfl, _, .prim rfl, fun f hf => ?_⟩
+    simp only [feval, e1 f (by omega), e2 f (by omega), le_lt hr, Bool.not_not]
+  | notTrue _ iha =>
+    intro Bf env env' hΓ fuel hfn v hv
+    obtain ⟨c, hc, rfl⟩ := not_ok hv
+    obtain ⟨_, _, r1, e1⟩ := iha Bf env env' hΓ fuel hfn _ (not_of hc)
+    rw [vr_bool r1] at e1
+    exact ⟨.prim rfl, _, .prim rfl, fun f hf => by simp [feval, feval_bool, e1 f hf]⟩
+  | notAndNil =>
+    intro Bf env env' hΓ fuel hfn v hv
+    obtain ⟨c, hc, rfl⟩ := not_ok hv
+    simp only [feval] at hc
+    rw [feval_and] at hc
+    cases hc
+    exact ⟨.prim rfl, _, .prim rfl, fun _ _ => by simp only [feval]; rw [feval_or]; rfl⟩
+  | notAndCons _ _ iha ihr =>
+    intro Bf env env' hΓ fuel hfn v hv
+    obtain ⟨c, hc, rfl⟩ := not_ok hv
+    simp only [feval] at hc
+    rw [feval_and] at hc
+    split at hc
+    · next b hb =>
+      obtain ⟨_, _, r1, e1⟩ := iha Bf env env' hΓ fuel hfn _ (not_of (eval_bool_ok hb))
+      rw [vr_bool r1] at e1
+      cases b with
+      | true =>
+        simp only [dite_true] at hc
+        obtain ⟨_, v', r2, e2⟩ := ihr Bf env env' hΓ fuel hfn _
+          (not_of (by simp only [feval]; exact hc))
+        rw [vr_bool r2] at e2
+        refine ⟨.prim rfl, _, .prim rfl, fun f hf => ?_⟩
+        have h2 := e2 f (by omega)
+        simp only [feval] at h2 ⊢
+        rw [feval_or]
+        simp [feval_bool, e1 f (by omega), h2]
+      | false =>
+        simp at hc
+        cases hc
+        refine ⟨.prim rfl, _, .prim rfl, fun f hf => ?_⟩
+        simp only [feval]
+        rw [feval_or]
+        simp [feval_bool, e1 f hf]
+    · cases hc
+    · cases hc
   | implies _ _ iha ihb =>
     intro Bf env env' hΓ fuel hfn v hv
     simp only [feval] at hv
@@ -2451,6 +2614,20 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       match nthE es i with
       | some e => lowersCheck S n Γ e e' k
       | none => false
+    | .Not (.GreaterThan a b), .LessEquals a' b' =>
+      Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any
+    | .Not (.GreaterEquals a b), .LessThan a' b' =>
+      Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any
+    | .Not (.LessThan a b), .GreaterEquals a' b' =>
+      Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any
+    | .Not (.LessEquals a b), .GreaterThan a' b' =>
+      Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any
+    | .Not a, .Implies (.BooleanLiteral true) a' =>
+      Sub .prim k && lowersCheck S n Γ (.Not a) a' .any
+    | .Not (.And []), .Or [] => Sub .prim k
+    | .Not (.And (a :: es)), .Or (a' :: es') =>
+      Sub .prim k && lowersCheck S n Γ (.Not a) a' .any &&
+        lowersCheck S n Γ (.Not (.And es)) (.Or es') .prim
     | _, _ => false
 
 /-- Whether each of `es` is lowered to the expression of `es'` at its position, with any
@@ -2681,6 +2858,25 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · split at h
         · next e hi => exact .tupleSel hi (ih _ _ _ _ h)
         · cases h
+      · simp only [Bool.and_eq_true] at h
+        obtain ⟨⟨hs, ha⟩, hb⟩ := h
+        exact .weaken (.notGt (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
+      · simp only [Bool.and_eq_true] at h
+        obtain ⟨⟨hs, ha⟩, hb⟩ := h
+        exact .weaken (.notGe (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
+      · simp only [Bool.and_eq_true] at h
+        obtain ⟨⟨hs, ha⟩, hb⟩ := h
+        exact .weaken (.notLt (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
+      · simp only [Bool.and_eq_true] at h
+        obtain ⟨⟨hs, ha⟩, hb⟩ := h
+        exact .weaken (.notLe (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
+      · simp only [Bool.and_eq_true] at h
+        obtain ⟨hs, ha⟩ := h
+        exact .weaken (.notTrue (ih _ _ _ _ ha)) hs
+      · exact .weaken .notAndNil h
+      · simp only [Bool.and_eq_true] at h
+        obtain ⟨⟨hs, ha⟩, hr⟩ := h
+        exact .weaken (.notAndCons (ih _ _ _ _ ha) (ih _ _ _ _ hr)) hs
       · cases h
     · cases es with
       | nil =>
