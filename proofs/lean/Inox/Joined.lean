@@ -1648,7 +1648,8 @@ variable `y` of the query: of the kind of the values of its sort for a sort of `
 def Link.ctxD (L : Link) (R : InputRead) (y : Id) (T : Ty) : Expr × LK :=
   match T with
   | .ADTType s Us =>
-    if L.dataKind R s && tysEqB Us (L.instTargs R s) then (.Variable y, .data s) else ctxOf y T
+    if L.dataKind R s && tysEqB (erase_all Us) (L.instTargs R s) then (.Variable y, .data s)
+    else ctxOf y T
   | _ => ctxOf y T
 
 theorem ctxVar_ctxD (L : Link) (R : InputRead) (y : Id) (T : Ty) :
@@ -1661,7 +1662,8 @@ theorem ctxVar_ctxD (L : Link) (R : InputRead) (y : Id) (T : Ty) :
 
 theorem ctxD_cases (L : Link) (R : InputRead) (y : Id) (T : Ty) :
     L.ctxD R y T = ctxOf y T ∨
-      ∃ s Us, T = .ADTType s Us ∧ L.dataKind R s = true ∧ tysEqB Us (L.instTargs R s) = true ∧
+      ∃ s Us, T = .ADTType s Us ∧ L.dataKind R s = true ∧
+        tysEqB (erase_all Us) (L.instTargs R s) = true ∧
         L.ctxD R y T = (.Variable y, .data s) := by
   unfold Link.ctxD; split
   · split
@@ -3438,49 +3440,157 @@ theorem sig_kinds {L : Link} {R : InputRead} {c s : Id} {fs : List Param}
   obtain ⟨c', hc'⟩ := Option.isSome_iff_exists.mp hκ
   simp [Link.sig, hc', hc, instFields_eq]
 
+/-- A type of a field of a sort of `S` whose type arguments, without their refinements, are
+`A s`: the integers, such a sort, or a refinement of one of those. -/
+def PlainFieldE (S : List Id) (A : Id → List Ty) : Ty → Prop
+  | .IntegerType => True
+  | .ADTType s Us => s ∈ S ∧ erase_all Us = A s
+  | .RefinementType _ T _ => PlainFieldE S A T
+  | _ => False
+
+theorem plainFieldE_of {S : List Id} {A : Id → List Ty} (hA : ∀ s ∈ S, erase_all (A s) = A s) :
+    ∀ {T : Ty}, plainField S A T = true → PlainFieldE S A T
+  | .IntegerType, _ => trivial
+  | .ADTType s Us, h => by
+    simp only [plainField, List.contains_iff_mem, Bool.and_eq_true] at h
+    cases tysEqB_eq h.2
+    exact ⟨h.1, hA s h.1⟩
+  | .RefinementType _ T _, h => plainFieldE_of hA (T := T) (by simpa [plainField] using h)
+  | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
+  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h | .SetType _, h
+  | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .PropType, h | .PiType _ _, h
+  | .SigmaType _ _, h | .TypeParameter _, h => by simp [plainField] at h
+
+theorem plainFieldE_erase {S : List Id} {A : Id → List Ty} :
+    ∀ U : Ty, PlainFieldE S A (erase U) ↔ PlainFieldE S A U
+  | .RefinementType x u p => by
+    rw [erase_refinement]; exact plainFieldE_erase u
+  | .ADTType s Us => by
+    rw [erase_adt]; simp only [PlainFieldE, erase_all_erase_all]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TupleType _ | .SetType _ | .BagType _
+  | .MapType _ _ | .FunctionType _ _ | .PropType | .PiType _ _ | .SigmaType _ _
+  | .TypeParameter _ => Iff.rfl
+
+mutual
+theorem erase_subst (tps : List Id) (Us : List Ty) : ∀ T : Ty,
+    erase (Inox.Simplified.substTy (tps.zip Us) T) =
+      erase (Inox.Simplified.substTy (tps.zip (erase_all Us)) T)
+  | .TypeParameter a => by
+    simp only [Inox.Simplified.substTy]
+    rw [lookup_zip_erase]
+    cases (tps.zip Us).lookup a <;> simp [erase_erase]
+  | .ADTType s Ts => by
+    simp only [Inox.Simplified.substTy, erase_adt]
+    rw [erase_substs tps Us Ts]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TupleType _ | .SetType _ | .BagType _
+  | .MapType _ _ | .FunctionType _ _ | .PropType | .PiType _ _ | .SigmaType _ _
+  | .RefinementType _ _ _ => rfl
+theorem erase_substs (tps : List Id) (Us : List Ty) : ∀ Ts : List Ty,
+    erase_all (Inox.Simplified.substTys (tps.zip Us) Ts) =
+      erase_all (Inox.Simplified.substTys (tps.zip (erase_all Us)) Ts)
+  | [] => rfl
+  | T :: Ts => by
+    simp only [Inox.Simplified.substTys, erase_all_cons, erase_subst tps Us T,
+      erase_substs tps Us Ts]
+end
+
+theorem plainFieldE_subst {S : List Id} {A : Id → List Ty} (tps : List Id) (Us : List Ty) :
+    ∀ T : Ty, PlainFieldE S A (Inox.Simplified.substTy (tps.zip Us) T) ↔
+      PlainFieldE S A (Inox.Simplified.substTy (tps.zip (erase_all Us)) T)
+  | .TypeParameter a => by
+    simp only [Inox.Simplified.substTy]
+    rw [lookup_zip_erase]
+    cases (tps.zip Us).lookup a with
+    | none => exact Iff.rfl
+    | some U => exact (plainFieldE_erase U).symm
+  | .ADTType s Ts => by
+    simp only [Inox.Simplified.substTy, PlainFieldE]
+    rw [erase_substs tps Us Ts]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TupleType _ | .SetType _ | .BagType _
+  | .MapType _ _ | .FunctionType _ _ | .PropType | .PiType _ _ | .SigmaType _ _
+  | .RefinementType _ _ _ => Iff.rfl
+
+theorem mem_substParams {σ : List (Id × Ty)} : ∀ {fs : List Param} {f : Id} {T : Ty},
+    Param.Param f T ∈ Inox.Simplified.substParams σ fs →
+      ∃ T0, Param.Param f T0 ∈ fs ∧ T = Inox.Simplified.substTy σ T0
+  | [], _, _, h => by simp [Inox.Simplified.substParams] at h
+  | .Param g U :: fs, f, T, h => by
+    simp only [Inox.Simplified.substParams, List.mem_cons, Param.Param.injEq] at h
+    rcases h with ⟨rfl, rfl⟩ | h
+    · exact ⟨U, by simp, rfl⟩
+    · obtain ⟨T0, hm, rfl⟩ := mem_substParams h
+      exact ⟨T0, by simp [hm], rfl⟩
+
+theorem substParams_mem {σ : List (Id × Ty)} : ∀ {fs : List Param} {f : Id} {T : Ty},
+    Param.Param f T ∈ fs →
+      Param.Param f (Inox.Simplified.substTy σ T) ∈ Inox.Simplified.substParams σ fs
+  | [], _, _, h => by simp at h
+  | .Param g U :: fs, f, T, h => by
+    simp only [Inox.Simplified.substParams, List.mem_cons, Param.Param.injEq] at h ⊢
+    rcases h with ⟨rfl, rfl⟩ | h
+    · exact .inl ⟨rfl, rfl⟩
+    · exact .inr (substParams_mem h)
+
+theorem fieldKinds_subst_erase (tps : List Id) (Ts : List Ty) : ∀ fs : List Param,
+    (Inox.Simplified.substParams (tps.zip (erase_all Ts)) fs).map fieldKindOf =
+      (Inox.Simplified.substParams (tps.zip Ts) fs).map fieldKindOf
+  | [] => rfl
+  | .Param f T :: fs => by
+    simp only [Inox.Simplified.substParams, List.map_cons, fieldKindOf,
+      fieldKindOfTy_subst_erase, fieldKinds_subst_erase tps Ts fs]
+
 mutual
 /-- A value of a field type of the sorts `S`, which `plainSort` holds of at the type arguments
 `A`, is of the kind of the field, where the constructors of those sorts are of their fields'
-kinds in `K`. -/
+kinds in `K`, whatever the refinements of the type arguments of the type. -/
 theorem has_data_of_ofTy {K : Id → Option (Id × List Ty × List LK)} {cs : List Constructor}
     {ss : List ADTSort} {S : List Id} {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true)
     (hK : ∀ c s fs, lookup_ctor cs c = .Ok (.Constructor c s fs) → s ∈ S →
       K c = some (s, A s, (instFieldsA ss A s fs).map fieldKindOf)) :
-    ∀ {T : Ty} {v : Value}, OfTy cs ss T v → plainField S A T = true →
+    ∀ {T : Ty} {v : Value}, OfTy cs ss T v → PlainFieldE S A T →
       Has K Cd (fieldKindOfTy T) v
   | _, _, .int _, _ => .int _
-  | _, _, .bool _, h => by simp [plainField] at h
-  | _, _, .real _, h => by simp [plainField] at h
-  | _, _, .bv _, h => by simp [plainField] at h
-  | _, _, .tparam _ _, h => by simp [plainField] at h
+  | _, _, .bool _, h => h.elim
+  | _, _, .real _, h => h.elim
+  | _, _, .bv _, h => h.elim
+  | _, _, .tparam _ _, h => h.elim
   | _, _, .refine hv, h => by
-    rw [fieldKindOfTy]; exact has_data_of_ofTy hS hK hv (by rw [plainField] at h; exact h)
+    rw [fieldKindOfTy]; exact has_data_of_ofTy hS hK hv h
   | _, _, @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs hl hvs vtps he, h => by
-    simp only [plainField, List.contains_iff_mem, Bool.and_eq_true] at h
     obtain ⟨h, htp⟩ := h
-    cases tysEqB_eq htp
-    obtain ⟨tparams', inv', eq', hls, -, herase, hcs⟩ := plainSort_spec (List.all_eq_true.mp hS s h)
+    have hA : ∀ s ∈ S, erase_all (A s) = A s := fun s hs =>
+      (plainSort_spec (List.all_eq_true.mp hS s hs)).choose_spec.choose_spec.choose_spec.2.2.1
+    obtain ⟨tparams', inv', eq', hls, -, -, hcs⟩ := plainSort_spec (List.all_eq_true.mp hS s h)
     rw [hs] at hls
     cases hls
-    rw [herase] at he
+    rw [htp] at he
     subst he
     have hf := hcs _ _ _ (lookup_ctor_mem hc).1 rfl
     rw [fieldKindOfTy]
     have hk := hK c s fs hc h
-    rw [instFieldsA_of hs] at hk
-    exact .data hk (has_data_of_ofTys hS hK hvs hf)
+    rw [instFieldsA_of hs, show (Inox.Simplified.substParams (tparams.zip (A s)) fs).map
+      fieldKindOf = (Inox.Simplified.substParams (tparams.zip tps) fs).map fieldKindOf by
+        rw [← htp, fieldKinds_subst_erase]] at hk
+    refine .data hk (has_data_of_ofTys hS hK hvs fun f T hm => ?_)
+    obtain ⟨T0, hm0, rfl⟩ := mem_substParams hm
+    have := List.all_eq_true.mp hf _ (substParams_mem (σ := tparams.zip (A s)) hm0)
+    rw [plainFieldE_subst, htp]
+    exact plainFieldE_of hA this
 /-- `has_data_of_ofTy` of each field. -/
 theorem has_data_of_ofTys {K : Id → Option (Id × List Ty × List LK)} {cs : List Constructor}
     {ss : List ADTSort} {S : List Id} {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true)
     (hK : ∀ c s fs, lookup_ctor cs c = .Ok (.Constructor c s fs) → s ∈ S →
       K c = some (s, A s, (instFieldsA ss A s fs).map fieldKindOf)) :
     ∀ {fs : List Param} {vs : List Value}, OfTys cs ss fs vs →
-      (fs.all fun | .Param _ T => plainField S A T) = true →
+      (∀ f T, Param.Param f T ∈ fs → PlainFieldE S A T) →
       Has K Cd (.tuple (fs.map fieldKindOf)) (.TupleV vs)
   | _, _, .nil, _ => .tupleNil
-  | _, _, .cons hv hr, h => by
-    simp only [List.all_cons, Bool.and_eq_true] at h
-    exact .tupleCons (has_data_of_ofTy hS hK hv h.1) (has_data_of_ofTys hS hK hr h.2)
+  | _, _, @OfTys.cons _ _ f T _ _ _ hv hr, h =>
+    .tupleCons (has_data_of_ofTy hS hK hv (h f T (by simp)))
+      (has_data_of_ofTys hS hK hr fun g U hm => h g U (by simp [hm]))
 end
 
 /-- A value of a primitive type is lowered to its unsigned view. -/
@@ -5276,7 +5386,7 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
             obtain ⟨c', hc'⟩ := this
             exact sig_kinds hc (by simp [hc'])
           have hd := has_data_of_ofTy (Cd := CodeTy O R L) (List.all_eq_true.mpr hS) hK hv2
-            (by simp only [plainField, Bool.and_eq_true]; exact ⟨hsS, htp⟩)
+            ⟨by simpa using hsS, tysEqB_eq htp⟩
           exact ⟨hd, lowerV (L.sig R).ctors v, vk_of_vr rfl (hvr rfl),
             fun _ _ => by simp only [feval, hlv]⟩
     · cases hx'
