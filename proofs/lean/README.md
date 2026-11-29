@@ -1370,9 +1370,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   type parameters, over integers, booleans, reals and datatypes, whose
   constructors, testers and selectors have other names in the reading of Logos,
   and whose fields of integers are known to be integers, with lets, which the
-  lowering inlines or drops, and universal quantifiers over integers and
-  booleans, where each step of a constraint is of these rules, and variables of
-  datatypes, which the steps remove or which are of datatypes of Logos. A
+  lowering inlines or drops, and universal quantifiers over integers, booleans
+  and datatypes, where each step of a constraint is of these rules, and
+  variables of datatypes, which the steps remove or which are of datatypes of
+  Logos. A
   construction of a sort with an invariant is lowered to the assumption of the
   invariant of its arguments (`instInv`), where the body of the invariant
   doesn't depend on the fuel or the types, and a variable of a signed
@@ -1381,12 +1382,16 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   (`holdsCheck`), the query may assume boolean variables of its own (`litOk`),
   and the functions that it calls and that no equation defines have the bodies
   that those of the input are lowered to (`freeBodies`), which the theorem of
-  `no_solution_of_reached` allows. A variable of function values of integers to
-  integers or booleans is lowered to an integer, its code, and its
-  applications to calls of the function of Logos of its type with the code
-  and the arguments (`Lowers.app`), which no equation defines: the theorem of
-  `no_solution_of_reached` is that of the graph whose function of the code of
-  a variable is the application of its value (`appGraph`). A call of a
+  `no_solution_of_reached` allows. A variable of function values of integers
+  and values of datatypes to integers or booleans is lowered to an integer, its
+  code, and its applications to calls of the function of Logos of its type with
+  the code and the arguments (`Lowers.app`), which no equation defines: the
+  theorem of `no_solution_of_reached` is that of the graph whose function of
+  the code of a variable is the application of its value to the values of the
+  input that are lowered to the arguments (`appGraph`), which are unique where
+  distinct constructors are lowered to distinct ones (`vr_unique`), as values
+  of the datatypes of Logos that are the same SMT values are (`trV_inj_plain`).
+  A call of a
   function of the input may be lowered to its body, where its parameters are
   its arguments, variables or integers (`Lowers.inline`), the bound variable
   of a quantifier may be renamed, a constraint that holds through a
@@ -1404,7 +1409,11 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   comparisons and to disjunctions, and implications to disjunctions. A
   constraint that is a quantifier is lowered, where it holds, to a quantifier
   over several parameters, whose values are those of the quantifiers of the
-  constraint and of its conclusions (`trueCheck`, `true_sound`).
+  constraint and of its conclusions (`trueCheck`, `true_sound`). A parameter
+  of a datatype of the input is the value that the value of the query is
+  lowered from (`upV`), which Inox gives the type of the parameter where Logos
+  gives the value its type, as the fields of the datatype of Logos are of the
+  types of those of the input, refinements included (`up_typed`).
   `no_input_solution_of_false` says that the input has no solution, without
   the certificate, where a constraint is, after the steps of its
   simplification that hold, one that never evaluates to `true` (`never`), as
