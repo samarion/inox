@@ -229,6 +229,8 @@ structure LSig where
   apps : Id → Option (List LK × LK) := fun _ => none
   /-- the parameters and the body of each function of the input that the lowering inlines -/
   inl : Id → Option (List Id × Expr) := fun _ => none
+  /-- the constructor and the datatype that wrap the integers of each type parameter -/
+  wraps : Id → Option (Id × Id) := fun _ => none
 
 mutual
 /-- The value `v` of the input is the value `v'` of the lowered program up to the names of
