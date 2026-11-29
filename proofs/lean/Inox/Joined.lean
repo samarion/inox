@@ -1278,6 +1278,16 @@ def orThrow {α : Type} (o : Option α) (why : String) : Except String α :=
   | some a => .ok a
   | none => .error why
 
+/-- Whether the definitions `definitions` of the input call the function `f`. -/
+def calledIn (definitions : List Sexp) (f : String) : Bool :=
+  let rec mentions (f : String) : Nat → Sexp → Bool
+    | 0, _ => true
+    | _ + 1, .atom a => a == f
+    | n + 1, .expr items => items.any (mentions f n)
+  definitions.any fun d => match d with
+    | .expr (.atom "declare-fun" :: _) => false
+    | d => mentions f 1000 d
+
 /-- The input of the certificate, or why it isn't read: every definition is that of a function
 over the sorts that are read, that of a datatype or that of the invariant of a datatype, which
 is the function `s$inv` of the datatype `s`, and every constraint is read. -/
@@ -1289,13 +1299,7 @@ def readInput (certificate : Sexp) : Except String InputRead := do
   -- the uninterpreted functions that no definition calls, without type parameters: those
   -- that definitions call are called in the program, where they have interpretations, since
   -- a body doesn't bind variables
-  let rec mentions (f : String) : Nat → Sexp → Bool
-    | 0, _ => true
-    | _ + 1, .atom a => a == f
-    | n + 1, .expr items => items.any (mentions f n)
-  let called (f : String) : Bool := definitions.any fun d => match d with
-    | .expr (.atom "declare-fun" :: _) => false
-    | d => mentions f 1000 d
+  let called := calledIn definitions
   let unints := (unintsOf definitions).filter fun (f, _, _) => !called f
   let us := unints.map (·.1)
   let decls := (definitions.filter fun | .expr (.atom "declare-fun" :: _) => true | _ => false).length
@@ -1556,7 +1560,9 @@ def litShape : Expr → Bool
   | .Variable _ | .Not (.Variable _) | .BooleanLiteral true => true
   | _ => false
 
-def Link.of (R : InputRead) (r : TermSteps) : Link :=
+/-- The names of the input that `pairs` matches with those of the query, position by position,
+and those that the bodies of the functions that they match call. -/
+def Link.found (R : InputRead) (r : TermSteps) : Names :=
   let P := r.equations.map funOf
   let Qt := queryOf r.query
   -- the expressions of the query that are those of the constraints, position by position
@@ -1569,7 +1575,13 @@ def Link.of (R : InputRead) (r : TermSteps) : Link :=
     | _ => {}
   let N0 := ((R.final.zip Qc).map fun (q, q') => (pairs 1000 q q').app (under q q')).foldl
     Names.app {}
-  let N := funPairs R P (R.funs.length + 1) N0
+  funPairs R P (R.funs.length + 1) N0
+
+/-- The link of the names `N` of the input with those of the query: the names themselves, and
+what follows from them, the constructors of the sorts of the variables and of their fields, the
+fields of the constructors, the datatypes of the types of the variables and the wrappers of the
+type parameters. -/
+def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   let D := dataOf r
   let Γt := varsOf (sigsR r) r.query
   let cs := D.flatMap ctorsOfData
@@ -1628,6 +1640,93 @@ def Link.of (R : InputRead) (r : TermSteps) : Link :=
   ⟨ρ, N.funs.eraseDups, κ, σ, μ, N.apps.eraseDups,
     N.vars.eraseDups, ((τv ++ τf).eraseDups).map (fun (a, c, _) => (a, c)),
     ((τv ++ τf).eraseDups).map (fun (a, _, s) => (a, s)), N.unints.eraseDups⟩
+
+/-- The link of the input with the query that `pairs` finds. -/
+def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.found R r)
+
+/-- The names that Logos reads the symbols `ss` of the session with, after the declarations of
+the certificate `checked`, as the equations are read: a constructor or a selector by its position in its datatype
+(`ctorName`, `fieldName`), and a constant as what Logos reads it as, in an `assume` of its
+equality with itself. A symbol that Logos doesn't read is left out. -/
+def logosNames (checked : Checked) (ss : List String) : List (String × Id) :=
+  -- as the equations are read (`equationText`): the declarations of the clauses, then those of
+  -- the templates' script that declare other names
+  let decls0 := declarations checked
+  let names : Std.HashSet String :=
+    Std.HashSet.ofList (decls0.flatMap fun c => (declaredNames c).getD [])
+  let decls := decls0 ++ checked.templateScript.filter fun c => match declaredNames c with
+    | some ns => !ns.isEmpty && ns.all (!names.contains ·)
+    | none => false
+  let ofData : List (String × Id) := decls.flatMap fun
+    | .expr [.atom "declare-datatypes", .expr sorts, .expr bodies] =>
+      (sorts.zip bodies).flatMap fun
+        | (.expr (.atom d :: _), .expr cs) => cs.zipIdx.flatMap fun
+          | (.expr (.atom c :: fs), i) =>
+            (c, d ++ "#" ++ toString i) :: fs.zipIdx.filterMap fun
+              | (.expr [.atom f, _], j) => some (f, d ++ "#" ++ toString i ++ "." ++ toString j)
+              | _ => none
+          | (.atom c, i) => [(c, d ++ "#" ++ toString i)]
+          | _ => []
+        | _ => []
+    | _ => []
+  let consts := ss.filter fun x => !ofData.any (·.1 == x)
+  let probes := consts.zipIdx.map fun (x, i) =>
+    Sexp.expr [.atom "assume", .atom s!"inox.witness.{i}", .expr [.atom "=", .atom x, .atom x]]
+  match Eo.parseProof ("\n".intercalate ((decls ++ probes).map text) ++ "\n") with
+  | .ok (terms, _) =>
+    if terms.length != consts.length then ofData else
+    ofData ++ (consts.zip terms).filterMap fun (x, t) => match back (__eo_to_smt t) with
+      | .Equals (.Variable y) _ => some (x, y)
+      | .Equals (.FunctionInvocation y _ []) _ => some (x, y)
+      | _ => none
+  | .error _ => ofData
+
+/-- The names `N` with the names of the query that `ρ` gives for theirs, without those that it
+gives none for. -/
+def Names.rename (N : Names) (ρ : List (String × Id)) : Names :=
+  let r (ps : List (Id × String)) : List (Id × Id) :=
+    ps.filterMap fun (a, b) => (ρ.lookup b).map (a, ·)
+  ⟨r N.vars, r N.funs, r N.ctors, r N.fields, r N.apps, r N.unints⟩
+
+/-- The names of the lowering witness of a certificate (the section `lowering`, which Inox
+prints), as the names of the input are read (`readInput`): the identifiers of its functions and
+constructors, the fields of its selectors, and its variables, among which the uninterpreted
+functions that no definition calls, with the names that Logos reads the symbols of the session
+with (`logosNames`); none when the certificate has no witness. -/
+def readLowering (certificate : Sexp) (checked : Checked) : Option Names :=
+  let rows := sectionOf certificate "lowering"
+  if rows.isEmpty then none else
+  let input := sectionOf certificate "input"
+  let symbols := input.flatMap fun | .expr (.atom "symbols" :: rows) => rows | _ => []
+  let definitions := input.flatMap fun | .expr (.atom "definitions" :: ds) => ds | _ => []
+  let us := ((unintsOf definitions).filter fun (f, _, _) => !calledIn definitions f).map (·.1)
+  let t := unintTable us symbols
+  let pairsOf (name : String) : List (String × String) := rows.flatMap fun
+    | .expr (.atom n :: ps) =>
+      if n == name then ps.filterMap fun | .expr [.atom a, .atom b] => some (a, b) | _ => none
+      else []
+    | _ => []
+  let names := pairsOf "names"
+  let ofKind (k : String) := names.filter fun (a, _) => t.kind a == k
+  -- an uninterpreted function that no definition calls is read as a variable
+  let asVar (a : String) : Bool := us.contains a || t.kind a == "variable"
+  let W : Names := {
+    vars := ofKind "variable" ++ (pairsOf "interpretations").filter (asVar ·.1)
+    -- the invariant of the sort `s` is read as the function `s$inv`
+    funs := (ofKind "function").map (fun (a, b) => (t.id a, b)) ++
+      (pairsOf "invariants").map fun (a, b) => (t.id a ++ "$inv", b)
+    ctors := (ofKind "constructor").map fun (a, b) => (t.id a, b)
+    fields := (ofKind "selector").map fun (a, b) => (t.field a, b)
+    apps := (pairsOf "dispatchers").map fun (a, b) => (if asVar a then a else t.id a, b)
+    unints := ((pairsOf "interpretations").filter (!asVar ·.1)).map fun (a, b) => (t.id a, b) }
+  let session := (W.vars ++ W.funs ++ W.ctors ++ W.fields ++ W.apps ++ W.unints).map (·.2)
+  some (W.rename (logosNames checked session.eraseDups))
+
+/-- The link of the input with the query of the lowering witness `W`: its names, and the
+parameters of the quantifiers of the input, which the witness doesn't name, with the variables of
+the query that `pairs` matches with them. -/
+def Link.ofWitness (R : InputRead) (r : TermSteps) (W : Names) : Link :=
+  Link.ofNames R r { W with vars := W.vars ++ (Link.found R r).vars }
 
 /-- The type of the function value `x` that the input applies: that of the variable `x`, or that
 of the uninterpreted function `x` without type parameters, without the refinements and the
@@ -3470,8 +3569,8 @@ def freeBody (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
   | none => none
 
 /-- The bodies of the functions of the query that no equation defines. -/
-def freeBodies (R : InputRead) (r : TermSteps) : List Expr :=
-  (freeSigs r).map fun s => ((freeBody R (Link.of R r) s).getD (.BooleanLiteral true))
+def freeBodies (R : InputRead) (r : TermSteps) (L : Link) : List Expr :=
+  (freeSigs r).map fun s => ((freeBody R L s).getD (.BooleanLiteral true))
 
 /-- The refinements of the fields of the constructors of Logos: those of the fields of the
 constructors of the input that `κ` and `σ` match with them, at the type arguments of the values
@@ -3492,9 +3591,9 @@ def Link.refinements (L : Link) (R : InputRead) : List Refinement :=
       | none => []
 
 /-- The program of Logos, with the functions that no equation defines lowered from the input. -/
-def linkProgram (R : InputRead) (r : TermSteps) : Program :=
-  programWithR (dataOf r) ((Link.of R r).refinements R) r.equations
-    (freeDefs (freeSigs r) (freeBodies R r))
+def linkProgram (R : InputRead) (r : TermSteps) (L : Link) : Program :=
+  programWithR (dataOf r) (L.refinements R) r.equations
+    (freeDefs (freeSigs r) (freeBodies R r L))
 
 /-- The function `f` of the input is lowered to the function `g` of `P`. -/
 def funCheck (S : LSig) (fs P : List FunDef) (f g : Id) (ks : List LK) (k : LK) : Bool :=
@@ -3582,22 +3681,48 @@ def unintsCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
     (sigsOf r.equations).all (·.name != c) && L.φ.all (·.2 != c) && L.ψ.all (·.2 != c) &&
     (freeSigs r).any fun s => s.name == c && s.params.isEmpty && s.ret matches .IntegerType
 
+/-- The link `L` without the variables that the query doesn't have, and without the constructors
+and the uninterpreted functions that the check of their own entries refuses, which the input then
+doesn't use: a witness names
+every constructor and uninterpreted function of the input, which the constraints may not need. -/
+def Link.prune (R : InputRead) (r : TermSteps) (L : Link) : Link :=
+  let S := L.sig R
+  let Γt := varsOf (sigsR r) r.query
+  { L with
+    ρ := L.ρ.filter fun (_, y) => Γt.any (·.1 == y)
+    κ := L.κ.filter fun (c, _) => match S.ctors c with
+      | some c' => ctorCheck S R.ctors R.sorts ((dataOf r).flatMap (ctorsOfDataR (L.refinements R)))
+          ((dataOf r).map fun d => .Sort d.name [] none none) c c'
+      | none => true
+    υ := L.υ.filter fun (f, c) =>
+      (R.unintTys.find? (·.1 == f)).any (fun (_, tps, _) => tps.isEmpty) &&
+      (R.vars.lookup f).isNone && (L.ψ.lookup f).isSome &&
+      (sigsOf r.equations).all (·.name != c) && L.φ.all (·.2 != c) && L.ψ.all (·.2 != c) &&
+      (freeSigs r).any fun s => s.name == c && s.params.isEmpty && s.ret matches .IntegerType }
+
+/-- The link that the checks are of: that of the certificate's lowering witness where it has
+one, and the one that `pairs` finds otherwise. Any link will do for the theorem
+(`no_input_solution`): a wrong one makes the checks fail. -/
+def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps) : Link :=
+  match readLowering certificate checked with
+  | some W => Link.prune R r (Link.ofWitness R r W)
+  | none => Link.of R r
+
 /-- The input is lowered to the program and the query that Logos reads from the certificate:
 the equations define every function that the query calls, each expression of the query is what a
 constraint is lowered to or one that the solver assumed of its own (`litOk`), the functions that
 they call are lowered to those of the program, and each variable of the query is a variable of
 the input of its type, matched with no other, or a Boolean. -/
-def linkCheck (R : InputRead) (r : TermSteps) : Bool :=
-  let L := Link.of R r
+def linkCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   let S := L.sig R
   let Γ := L.ctx R
   let Γt := varsOf (sigsR r) r.query
   let Qt := queryOf r.query
   let D := dataOf r
   let W := L.wkeys R
-  let M := if dataLinkCheck R L (linkProgram R r) L.sortPairs then L.sortPairs else []
-  dataLinkCheck R L (linkProgram R r) M &&
-  ((freeSigs r).zip (freeBodies R r)).all (fun (s, b) => (S.apps s.name).isSome ||
+  let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
+  dataLinkCheck R L (linkProgram R r L) M &&
+  ((freeSigs r).zip (freeBodies R r L)).all (fun (s, b) => (S.apps s.name).isSome ||
     L.υ.any (·.2 == s.name) ||
       (kind D s.ret).isSome && infer D (sigsR r) s.params b == kind D s.ret) &&
     R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunTy p.2) &&
@@ -3605,7 +3730,7 @@ def linkCheck (R : InputRead) (r : TermSteps) : Bool :=
       R.final.any fun q => holdsCheck S M Γ (typings R) L.ω (Link.exs R) 1000 q q') &&
     L.φ.all (fun (f, _) => match S.funs f with
       | some (g, ks, k) => funCheck S R.funs
-          (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r)) f g ks k
+          (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) f g ks k
       | none => true) &&
     Γt.all (fun (y, T) => match L.pre y with
       | some x =>
@@ -3642,7 +3767,7 @@ def linkCheck (R : InputRead) (r : TermSteps) : Bool :=
     unintsCheck R r L &&
     decide (W.map Prod.fst).Nodup &&
     W.all (fun (y, _) => L.pre y == none && Γt.any (·.1 == y)) &&
-    wrapLinkCheck L (linkProgram R r)
+    wrapLinkCheck L (linkProgram R r L)
 
 /-! ## The theorem -/
 
@@ -5238,8 +5363,8 @@ def Link.resultRefs (L : Link) (R : InputRead) (r : TermSteps) : List ResultRef 
   L.υ.filterMap fun (f, c) => (L.ψ.lookup f).bind (unintRef R r f c)
 
 /-- `Link.resultRefs` of the link of the input to the query. -/
-def resultRefsOf (R : InputRead) (r : TermSteps) : List ResultRef :=
-  (Link.of R r).resultRefs R r
+def resultRefsOf (R : InputRead) (r : TermSteps) (L : Link) : List ResultRef :=
+  L.resultRefs R r
 
 theorem param_types_len : ∀ ps : List Param, (param_types ps).length = ps.length
   | [] => rfl
@@ -5634,8 +5759,7 @@ theorem rrOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {P : P
 /-- The refinements of the fields of Logos, which the input gives the fields that they are
 lowered from, are of the predicates of those fields at the type arguments of the instance that is
 lowered (`RefCtors`), and the wrappers of type parameters have no refinements. -/
-def typedCheck (R : InputRead) (r : TermSteps) : Bool :=
-  let L := Link.of R r
+def typedCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   refCtorsCheck R.ctors R.sorts (L.sig R).ctors (dataOf r) (L.refinements R) L.μ &&
     L.τ.all fun (_, c) => (L.refinements R).all (·.1 != c)
 
@@ -5897,9 +6021,9 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
     (hcheck : r.check = true) (hsrc : sourceCheck r = true)
-    {R : InputRead}
-    (hreached : reachedCheckT r ((Link.of R r).refinements R) (resultRefsOf R r) = true)
-    (hlink : linkCheck R r = true) (htyped : typedCheck R r = true) (hft : R.funTysOk = true)
+    {R : InputRead} {L : Link}
+    (hreached : reachedCheckT r (L.refinements R) (resultRefsOf R r L) = true)
+    (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hit : R.InterpsTyped O) :
     ∀ vs, ¬ InputSolution O R vs := by
   intro vs ⟨hvsT, hff, bs, hbs, hsol⟩
@@ -5909,11 +6033,7 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hdl, hfree⟩, hprim⟩, hq⟩, hfuns⟩, hvars⟩, hρ⟩, hctors⟩, hκ⟩, hσ⟩, hfk⟩,
     hdm⟩, hψ⟩, hυ⟩, hnd⟩, hwk⟩, hwl⟩ := hlink
-  revert hwl
-  revert hwk
-  generalize hL : Link.of R r = L at hdl hfree hq hfuns hvars hρ hctors hκ hσ hfk hdm hψ hυ hnd ⊢
-  intro hwk hwl
-  have hF : Funs R.program (linkProgram R r) (L.sig R) := by
+  have hF : Funs R.program (linkProgram R r L) (L.sig R) := by
     intro f g ks k hf
     have hf' := hf
     simp only [Link.sig] at hf'
@@ -5930,7 +6050,7 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         exact ⟨tp, ps, ps', b, b', hb, hb', hnd, hl1, hl2, (lowers_sound _ 1000).1 _ _ _ _ hl⟩
       · cases hc
     · cases hf'
-  have hC : Ctors R.program (linkProgram R r) (L.sig R) := by
+  have hC : Ctors R.program (linkProgram R r L) (L.sig R) := by
     refine ⟨fun c c' hc => ?_, fun c d c' hc hd => ?_, fun f g f' hf hg => ?_,
       fun c s tps ks hk => ?_, fun c p fs B hv => ?_, sortEq_programWithR _ _ _ _⟩
     · have hk := hctors (c, c') (Inox.Lowered.mem_of_lookup hc)
@@ -5940,7 +6060,6 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       · next c0 s fs c1 s' fs' h1 h2 =>
         simp only [Bool.and_eq_true, beq_iff_eq] at hk
         obtain ⟨⟨⟨rfl, rfl⟩, hs'⟩, hfs⟩ := hk
-        rw [← hL] at h2
         exact ⟨fs, fs', ⟨s, h1⟩, ctorOf_of h2 hs', fieldsOk_of hfs⟩
       · cases hk
     · have hk := hκ (c, c') (Inox.Lowered.mem_of_lookup hc) (d, c')
@@ -6069,9 +6188,9 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       by simp only [appGraph, hgT], appFun_app hO hC.ctorInj hj hvr hxs1 hv hr⟩
   -- the values of the input of sorts that the values of the query of their datatypes are
   -- lowered from
-  have hUp : UpOk O R.program (linkProgram R r) (L.sig R) codes (CodeTy O R L)
+  have hUp : UpOk O R.program (linkProgram R r L) (L.sig R) codes (CodeTy O R L)
       (upV L (L.targs R))
-      (if dataLinkCheck R L (linkProgram R r) L.sortPairs then L.sortPairs else []) := by
+      (if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []) := by
     refine ⟨fun v hv => upV_prim hv, fun v' s Ts s' E E' hm hE h => ?_,
       fun v' a c s' E' hw h => ?_⟩
     · have hc := List.all_eq_true.mp hdl _ hm
@@ -6130,7 +6249,7 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     simp only [hf, Bool.or_false] at this
     exact this
   obtain ⟨bs', hbs', hl'⟩ := bind_map g ((varsOf (sigsR r) r.query).map Prod.fst)
-  have hEnv : EnvOk (appGraph O R L codes) O (linkProgram R r)
+  have hEnv : EnvOk (appGraph O R L codes) O (linkProgram R r L)
       (L.sig R).ctors codes (L.sig R).kinds (CodeTy O R L) 0
       (L.ctx R) (Env.Env [] bs) (Env.Env [] bs') := by
     intro x y k hx
@@ -6399,13 +6518,12 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     intro x T y hx hy
     obtain ⟨v, hv1, hv2⟩ := bind_lookup_typed R.vars vs bs hbs hvsI x T hx
     exact ⟨v, hv1, hv2, by simp only [g, hy, hx, hv1]⟩
-  have hvsT' : List.Forall₂ (fun v T => O.has_type (linkProgram R r) (Env.Env [] []) v T = true)
+  have hvsT' : List.Forall₂ (fun v T => O.has_type (linkProgram R r L) (Env.Env [] []) v T = true)
       (((varsOf (sigsR r) r.query).map Prod.fst).map g)
       ((varsOf (sigsR r) r.query).map Prod.snd) := by
     have ht := htyped
     simp only [typedCheck, Bool.and_eq_true, List.all_eq_true] at ht
     obtain ⟨hrc, hwr⟩ := ht
-    rw [hL] at hrc hwr
     have hRC := refCtors_of hrc
     clear hrc
     refine forall₂_mapP g fun p hp => ?_
@@ -6430,9 +6548,8 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           have hw : wrapTy L.τ T' = none := by cases T' <;> first | rfl | simp [fieldTyOk] at hT
           rw [lowerIn_none hw]
           rcases hv with ⟨-, ht, -⟩ | hf
-          · show O.has_type (programWithR (dataOf r) ((Link.of R r).refinements R) r.equations
-              (freeDefs (freeSigs r) (freeBodies R r))) _ _ _ = true
-            rw [hL]
+          · show O.has_type (programWithR (dataOf r) (L.refinements R) r.equations
+              (freeDefs (freeSigs r) (freeBodies R r L))) _ _ _ = true
             exact lower_typed (fns := R.funs) (is := R.interps) (eqm := _) hO hdm hRC
               (sizeOf v + 1) v (by omega) (sizeOf (env_types (Env.Env [] [])) + sizeOf T' + 1)
               T' p.2 (.Env [] []) (.Env [] []) (by omega) ht
@@ -6452,9 +6569,8 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
             | tparam _ i =>
               simp only [lowerIn, wrapTy, hw]
               rw [hT2]
-              show O.has_type (programWithR (dataOf r) ((Link.of R r).refinements R) r.equations
-                (freeDefs (freeSigs r) (freeBodies R r))) _ _ _ = true
-              rw [hL]
+              show O.has_type (programWithR (dataOf r) (L.refinements R) r.equations
+                (freeDefs (freeSigs r) (freeBodies R r L))) _ _ _ = true
               exact wrap_has_type hO hT (List.all_eq_true.mpr (hwr (a, c)
                 (Inox.Lowered.mem_of_lookup hw))) i _
           · cases hT
@@ -6476,7 +6592,7 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           rw [hK] at hc
           obtain ⟨rfl, hT | hT⟩ := witTyEq_eq hc <;> subst hT <;> rw [hO.has_type]
   have hbodies : FreeBodies (appGraph O R L codes) (dataOf r) (sigsR r)
-      (freeSigs r) (freeBodies R r) := by
+      (freeSigs r) (freeBodies R r L) := by
     refine ⟨by simp [freeBodies], fun p hp => ?_⟩
     have hsrc' := hsrc
     simp only [sourceCheck, Bool.and_eq_true] at hsrc'
@@ -6539,14 +6655,13 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp h.1
       rw [kind_spec hk]
       exact infer_sound hD _ _ _ k (h.2.trans hk)
-  have hRr : RrOk (appGraph O R L codes) O (linkProgram R r) (dataOf r) (sigsR r)
-      (resultRefsOf R r) := by
+  have hRr : RrOk (appGraph O R L codes) O (linkProgram R r L) (dataOf r) (sigsR r)
+      (resultRefsOf R r L) := by
     unfold resultRefsOf
-    rw [hL]
     exact rrOk_link hO hit hυ hψ hC.ctorInj
-  have hns : ∀ vs, List.Forall₂ (fun v T => O.has_type (linkProgram R r) (Env.Env [] []) v T =
+  have hns : ∀ vs, List.Forall₂ (fun v T => O.has_type (linkProgram R r L) (Env.Env [] []) v T =
       true) vs ((varsOf (sigsR r) r.query).map Prod.snd) →
-      ¬ Solution (appGraph O R L codes) O (linkProgram R r)
+      ¬ Solution (appGraph O R L codes) O (linkProgram R r L)
       (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs := by
     have hsrc' := hsrc
     simp only [sourceCheck, Bool.and_eq_true] at hsrc'
@@ -6622,16 +6737,6 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (le_max_right _ _) (fun e he => hNt e he _ ((le_max_right n Nt).trans (le_max_left _ 0)))
     hqq hqN _ (Int.le_refl _)⟩
 
-theorem funPairs_interps (R : InputRead) (is : List Interpretation) (P : List FunDef) :
-    ∀ n N, funPairs { R with interps := is } P n N = funPairs R P n N
-  | 0, _ => rfl
-  | n + 1, N => by simp only [funPairs, funPairs_interps R is P n]
-
-theorem link_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) :
-    Link.of { R with interps := is } r = Link.of R r := by
-  simp only [Link.of, funPairs_interps]
-  rfl
-
 section Interps
 variable (R : InputRead) (is : List Interpretation)
 theorem wkeys_interps (L : Link) : L.wkeys { R with interps := is } = L.wkeys R := rfl
@@ -6639,12 +6744,11 @@ theorem dlc_interps (L : Link) (P : Program) (M : List (Id × List Ty × Id)) :
     dataLinkCheck { R with interps := is } L P M = dataLinkCheck R L P M := rfl
 theorem refs_interps (L : Link) : L.refinements { R with interps := is } = L.refinements R := by
   simp only [Link.refinements, Link.targs]
-theorem lp_interps (r : TermSteps) :
-    linkProgram { R with interps := is } r = linkProgram R r := by
-  unfold linkProgram freeBodies; rw [link_interps, refs_interps]; rfl
-theorem fb_interps (r : TermSteps) :
-    freeBodies { R with interps := is } r = freeBodies R r := by
-  unfold freeBodies; rw [link_interps]; rfl
+theorem fb_interps (r : TermSteps) (L : Link) :
+    freeBodies { R with interps := is } r L = freeBodies R r L := rfl
+theorem lp_interps (r : TermSteps) (L : Link) :
+    linkProgram { R with interps := is } r L = linkProgram R r L := by
+  unfold linkProgram; rw [refs_interps, fb_interps]
 theorem final_interps : InputRead.final { R with interps := is } = R.final := rfl
 theorem typings_interps : typings { R with interps := is } = typings R := rfl
 theorem exs_interps : Link.exs { R with interps := is } = Link.exs R := rfl
@@ -6669,27 +6773,28 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
     (hcheck : r.check = true) (hsrc : sourceCheck r = true)
-    {R : InputRead}
-    (hreached : reachedCheckT r ((Link.of R r).refinements R) (resultRefsOf R r) = true)
+    {R : InputRead} (L : Link)
+    (hreached : reachedCheckT r (L.refinements R) (resultRefsOf R r L) = true)
     (_hR : readInput certificate = .ok R)
-    (hlink : linkCheck R r = true) (htyped : typedCheck R r = true) (hft : R.funTysOk = true) :
+    (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is hit
-  have e1 : reachedCheckT r ((Link.of { R with interps := is } r).refinements
-      { R with interps := is }) (resultRefsOf { R with interps := is } r) =
-      reachedCheckT r ((Link.of R r).refinements R) (resultRefsOf R r) := by
-    rw [resultRefsOf, resultRefsOf, link_interps, refs_interps]
+  have e1 : reachedCheckT r (L.refinements { R with interps := is })
+      (resultRefsOf { R with interps := is } r L) =
+      reachedCheckT r (L.refinements R) (resultRefsOf R r L) := by
+    rw [refs_interps]
     rfl
-  have e2 : linkCheck { R with interps := is } r = linkCheck R r := by
+  have e2 : linkCheck { R with interps := is } r L = linkCheck R r L := by
     unfold linkCheck
-    simp only [link_interps, sig_interps, ctx_interps, wkeys_interps, dlc_interps, lp_interps,
+    simp only [sig_interps, ctx_interps, wkeys_interps, dlc_interps, lp_interps,
       fb_interps, final_interps, typings_interps, exs_interps, refs_interps, app_interps,
       instFields_interps, unints_interps, fieldKind_interps]
+    rfl
   have e3 : InputRead.funTysOk { R with interps := is } = R.funTysOk := rfl
-  have e4 : typedCheck { R with interps := is } r = typedCheck R r := by
+  have e4 : typedCheck { R with interps := is } r L = typedCheck R r L := by
     unfold typedCheck
-    simp only [link_interps, sig_interps, refs_interps]
+    simp only [sig_interps, refs_interps]
   exact no_input_solution_at sound hO hty hAccept hr hcheck hsrc (R := { R with interps := is })
     (by rw [e1]; exact hreached) (by rw [e2]; exact hlink) (by rw [e4]; exact htyped)
     (by rw [e3]; exact hft) hit
