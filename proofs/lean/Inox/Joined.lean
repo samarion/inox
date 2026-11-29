@@ -2855,6 +2855,205 @@ theorem lower_tys (hM : dataMapOk cs ss K D M = true) : ∀ {fs : List Param} {v
 end
 end
 
+/-! ## Values of the input lowered to values of the refined program of Logos -/
+
+/-- The refinements `Rf` of the fields `fs'` of the constructor `c'` of Logos, position by
+position: none, or that of the field of `fs` of the input, a refinement of the integers or the
+Booleans by a predicate on the value alone; and the fields of `fs` are of `instTy`. -/
+def refPos (Rf : List Refinement) (c' : Id) : List Param → List (Id × Ty) → Bool
+  | [], [] => true
+  | .Param _ T :: fs, (f', _) :: fs' => instTy T &&
+    (match Rf.find? (fun r => r.1 == c' && r.2.1 == f') with
+      | none => true
+      | some (_, _, y, q) => match T with
+        | .RefinementType y' U p => y' == y && Inox.Lowered.exprEq 100 p q && intOrBool U &&
+            Inox.Input.pureExprCheck y p
+        | _ => false) && refPos Rf c' fs fs'
+  | _, _ => false
+
+/-- The constructors of the input that `K` lowers have fields of `refPos` with those of Logos. -/
+def RefCtors (cs : List Constructor) (K : Id → Option Id) (D : List Data) (Rf : List Refinement) :
+    Prop :=
+  ∀ c s fs c' d i fs', lookup_ctor cs c = .Ok (.Constructor c s fs) → K c = some c' →
+    findCtor D c' = some (d, i, fs') → refPos Rf c' fs fs' = true
+
+section Down
+variable {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+  {is : List Interpretation} {eqm : FunctionEquality} {K : Id → Option Id} {D : List Data}
+  {M : List (Ty × Id)} {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef}
+
+/-- The induction hypothesis of `lower_fields`. -/
+def DownIH (O : Oracle) (Pin Pout : Program) (K : Id → Option Id) (M : List (Ty × Id))
+    (n : Nat) : Prop :=
+  ∀ v, sizeOf v < n → ∀ (m : Nat) (T T' : Ty) (E E' : Env), sizeOf (env_types E) + sizeOf T < m →
+    O.has_type Pin E v T = true → fieldTyOk M (O.resolve (env_types E) T) T' = true →
+    O.has_type Pout E' (lowerV K v) T' = true
+
+theorem lower_fields (hO : O.Sound) {Pin : Program} {n : Nat}
+    (ih : DownIH O Pin (programWithR D Rf eqs extra) K M n) {c' : Id} {tps : List Id}
+    {args : List Ty} {tenv : List TypeBinding} :
+    ∀ (fs : List Param) (fs' : List (Id × Ty)) (vs : List Value) (E E' : Env),
+      env_types E = bind_types tps args tenv → (∀ v ∈ vs, sizeOf v < n) →
+      refPos Rf c' fs fs' = true →
+      fieldsMatch M (Inox.Simplified.substParams (tps.zip (O.resolve_all tenv args)) fs) fs' =
+        true →
+      O.params_have_types Pin E vs fs = true →
+      O.params_have_types (programWithR D Rf eqs extra) E' (lowerVs K vs) (refineParams Rf c' fs')
+        = true
+  | [], [], [], _, _, _, _, _, _, _ => by
+    simp only [lowerVs, refineParams, List.map_nil]
+    rw [hO.params_have_types]
+  | [], [], _ :: _, _, _, _, _, _, _, h => by rw [hO.params_have_types] at h; simp at h
+  | .Param _ _ :: _, _ :: _, [], _, _, _, _, _, _, h => by
+    rw [hO.params_have_types] at h; simp at h
+  | .Param f T :: fs, (f', T') :: fs', v :: vs, E, E', henv, hsz, hr, hm, h => by
+    simp only [refPos, Bool.and_eq_true] at hr
+    obtain ⟨⟨hinst, href⟩, hr⟩ := hr
+    simp only [Inox.Simplified.substParams, fieldsMatch, Bool.and_eq_true] at hm
+    rw [hO.params_have_types] at h
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨hv, hvs⟩ := h
+    have hT : fieldTyOk M (O.resolve (env_types E) T) T' = true := by
+      rw [henv, resolve_inst hO tps args tenv hinst]
+      exact hm.1
+    have hv' := ih v (hsz v (by simp)) (sizeOf (env_types E) + sizeOf T + 1) T T' E E'
+      (by omega) hv hT
+    have hrest := lower_fields hO ih fs fs' vs (env_bind E f v)
+      (env_bind E' f' (lowerV K v)) (by rw [Inox.Simplified.env_types_bind]; exact henv)
+      (fun w hw => hsz w (by simp [hw])) hr hm.2 hvs
+    simp only [lowerVs, refineParams, List.map_cons]
+    rw [hO.params_have_types]
+    simp only [refineParams] at hrest
+    simp only [hrest, Bool.and_true]
+    unfold refineTy
+    split at href
+    · next hf => simp only [hf]; exact hv'
+    · next a b y q hf =>
+      simp only [hf]
+      split at href
+      · next y' U p =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at href
+        obtain ⟨⟨⟨rfl, he⟩, hU⟩, hpure⟩ := href
+        have := Inox.Lowered.exprEq_eq _ _ _ he
+        subst this
+        rw [hO.has_type] at hv
+        simp only [Bool.and_eq_true] at hv
+        obtain ⟨hv1, hv2⟩ := hv
+        have hprim : lowerV K v = v := by
+          cases U <;> simp [intOrBool] at hU <;> rw [hO.has_type] at hv1 <;> cases v <;>
+            simp_all [lowerV]
+        rw [hO.has_type]
+        simp only [hv', Bool.true_and]
+        rw [hO.holds] at hv2 ⊢
+        simp only [decide_eq_true_eq] at hv2 ⊢
+        obtain ⟨fuel, hfu⟩ := hv2
+        refine ⟨fuel, ?_⟩
+        rw [hprim]
+        cases E with
+        | Env t vs0 =>
+        cases E' with
+        | Env t' vs0' =>
+        simp only [env_bind] at hfu ⊢
+        rw [Inox.Typing.eval_pure (Q' := Pin) (Inox.Input.pureExprCheck_sound hpure) fuel t' t vs0'
+          vs0]
+        exact hfu
+      · cases href
+  | [], _ :: _, _, _, _, _, _, _, hm, _ => by
+    revert hm; simp [Inox.Simplified.substParams, fieldsMatch]
+  | .Param _ _ :: _, [], _, _, _, _, _, _, hm, _ => by
+    revert hm; simp [Inox.Simplified.substParams, fieldsMatch]
+
+/-- A value of the input of its type, where the type is lowered to a type of Logos, is lowered
+to a value of that type in the program of Logos with the refinements `Rf` of the fields of its
+constructors, which are those of the fields of the input they are lowered from. -/
+theorem lower_typed (hO : O.Sound) (hM : dataMapOk cs ss K D M = true) (hRC : RefCtors cs K D Rf) :
+    ∀ n, DownIH O (.Program fns cs ss is eqm) (programWithR D Rf eqs extra) K M n
+  | 0, _, h, _, _, _, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
+  | _ + 1, _, _, 0, _, _, _, _, hm, _, _ => absurd hm (Nat.not_lt_zero _)
+  | n + 1, v, hsz, m + 1, T, T', E, E', hm, h, hT => by
+    rw [hO.resolve] at hT
+    cases T with
+    | IntegerType =>
+      cases T' <;> simp [fieldTyOk] at hT
+      rw [hO.has_type] at h ⊢
+      cases v <;> simp_all [lowerV]
+    | BooleanType =>
+      cases T' <;> simp [fieldTyOk] at hT
+      rw [hO.has_type] at h ⊢
+      cases v <;> simp_all [lowerV]
+    | RealType =>
+      cases T' <;> simp [fieldTyOk] at hT
+      rw [hO.has_type] at h ⊢
+      cases v <;> simp_all [lowerV]
+    | TypeParameter a =>
+      simp only at hT
+      split at hT
+      · next b u uenv hl =>
+        have hs := lookup_type_size2 hl
+        rw [hO.has_type] at h
+        simp only [hl] at h
+        exact lower_typed hO hM hRC (n + 1) v hsz m u T' (.Env uenv []) E'
+          (by
+            have : sizeOf (Ty.TypeParameter a) = 1 + sizeOf a := rfl
+            show sizeOf uenv + sizeOf u < m
+            omega) h hT
+      · cases T' <;> simp [fieldTyOk] at hT
+    | RefinementType y U p =>
+      simp only [fieldTyOk] at hT
+      rw [hO.has_type] at h
+      simp only [Bool.and_eq_true] at h
+      exact lower_typed hO hM hRC (n + 1) v hsz m U T' E E'
+        (by simp only [Ty.RefinementType.sizeOf_spec] at hm; omega) h.1 hT
+    | ADTType s args =>
+      simp only at hT
+      obtain ⟨s', rfl, hmem⟩ := fieldTyOk_adt hT
+      rw [hO.has_type] at h
+      cases v with
+      | ADTV c tps vs =>
+        simp only at h
+        split at h
+        · next c0 s2 fields hlc =>
+          split at h
+          · next s3 tparams inv eq hls =>
+            simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+            obtain ⟨⟨rfl, rfl⟩, hpv, -⟩ := h
+            obtain ⟨hcm, _, _, hk⟩ := lookup_ctor_mem hlc
+            cases hk
+            have hd := List.all_eq_true.mp hM _ hmem
+            simp only [hls] at hd
+            have hk := List.all_eq_true.mp hd _ hcm
+            simp only [bne_self_eq_false, Bool.false_or] at hk
+            split at hk
+            · next c' hK =>
+              split at hk
+              · next d i fs' hf =>
+                simp only [Bool.and_eq_true, beq_iff_eq] at hk
+                obtain ⟨hn, hfs⟩ := hk
+                have hvs : ∀ w ∈ vs, sizeOf w < n := fun w hw => by
+                  have := List.sizeOf_lt_of_mem hw
+                  simp only [Value.ADTV.sizeOf_spec] at hsz
+                  omega
+                have hfl := lower_fields (Pin := .Program fns cs ss is eqm) hO
+                  (lower_typed hO hM hRC n) (c' := c') (tps := tparams) (args := args)
+                  (tenv := env_types E) fields fs' vs
+                  (.Env (bind_types tparams args (env_types E)) []) (.Env [] []) rfl hvs
+                  (hRC c s fields c' d i fs' hlc hK hf) hfs hpv
+                simp only [lowerV, hK, Option.getD_some]
+                rw [hO.has_type]
+                simp only [programWithR]
+                rw [lookup_ctor_ofR Rf hf]
+                simp only [← hn]
+                rw [lookup_sort_of (findCtor_spec hf).1]
+                simp only [decide_true, Bool.true_and, Bool.and_true, hO.resolve_all, bind_types]
+                simpa [bind_types, programWithR] using hfl
+              · cases hk
+            · cases hk
+          · cases h
+        · cases h
+      | _ => simp at h
+    | _ => cases T' <;> simp [fieldTyOk] at hT
+end Down
+
 /-- Binding the names `ys` to the values that `g` gives them. -/
 theorem bind_map (g : Id → Value) : ∀ ys : List Id,
     ∃ bs, bind_all ys (ys.map g) = .Ok bs ∧ ∀ y ∈ ys, lookup_var bs y = .Ok (g y)
