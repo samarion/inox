@@ -400,12 +400,13 @@ def reachedCovered0R (r : TermSteps) (R : List Refinement) : Term → Bool :=
 def reachedCovered0 (r : TermSteps) : Term → Bool := reachedCovered0R r []
 
 /-- The disjunctions `(or g c)` of the guarded definitions `(=> g (= c rhs))` of Booleans of the
-steps: the constant is true where the guard is false (`Step.Only`). -/
+steps: the constant is true where the guard is false (`Step.Only`), and so `c` itself when `rhs`
+is `true`. -/
 def guardedTrue (r : TermSteps) : List SmtTerm :=
   r.fresh.filterMap fun st => match st with
-    | .defineGuarded c g _ =>
+    | .defineGuarded c g rhs =>
       if __smtx_typeof (__eo_to_smt c) = .Bool ∧ __smtx_typeof (__eo_to_smt g) = .Bool then
-        some (.or (__eo_to_smt g) (__eo_to_smt c))
+        some (if rhs = .Boolean true then __eo_to_smt c else .or (__eo_to_smt g) (__eo_to_smt c))
       else none
     | _ => none
 
@@ -1482,13 +1483,25 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
             (List.of_mem_filter hu) hsub M hG hsat
       · obtain ⟨st, hst, hc⟩ := List.mem_filterMap.mp hc
         cases st <;> simp only [reduceCtorEq] at hc
-        rename_i a g _
+        rename_i a g rhs
         split at hc
         · next hT =>
           cases hc
           have ho := hG.2 _ hst hT.1
           obtain ⟨bg, hbg⟩ := eval_bool hty hsat.1 hT.2
           obtain ⟨ba, hba⟩ := eval_bool hty hsat.1 hT.1
+          split
+          · next hr =>
+            subst hr
+            cases bg
+            · exact ho hbg
+            · have hcl := hsat.2 _ (hsub (clause_mem_extend hst (List.mem_singleton.mpr rfl)))
+              simp only [eo_to_smt_mkImp, eo_to_smt_mkEq, __smtx_model_eval, hbg] at hcl
+              rcases imp_true hcl with h' | h'
+              · cases h'
+              · exact Inox.eval_eq_bool (M := M) (x := __eo_to_smt a)
+                  (y := __eo_to_smt (.Boolean true)) (by simpa only [__smtx_model_eval] using h')
+                  (by simp [__eo_to_smt, __smtx_model_eval])
           cases bg
           · rw [ho hbg] at hba
             cases hba
