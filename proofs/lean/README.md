@@ -1050,6 +1050,12 @@ applied to literals and to such terms, whose values satisfy the refinements of
 their fields as a small evaluator of comparisons decides (`groundV`, `refOk`,
 `peval`), whose values are of the type of the variable
 (`groundV_has_type`), where the quantifier of Inox holds (`forall_at`).
+`no_solution_of_reachedX` adds refinements `Rr` of the results of the free
+functions (`ResultRef`: a predicate of the parameters and of the result,
+where a parameter is the value of a function of no parameters), which it
+assumes of the calls that give values (`RrOk`), and which `reachedCheckX r Rf
+Rr` decides with them: a fact `(=> g ψ)` whose `ψ` is the predicate of a call
+that evaluation goes through under `g` holds (`Paths.refined`).
 
 Nothing is assumed of the calls of the program, and `r.keeps` is not needed.
 The checks hold of the two certificates above, and of the certificate of a
