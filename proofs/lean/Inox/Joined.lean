@@ -1441,7 +1441,7 @@ mutual
 /-- The value of the input that is lowered to the value `v` of the query: its constructors are
 those that `κ` matches with those of `v`, of the type arguments that `A` gives of them. -/
 def upV (L : Link) (A : Id → List Ty) : Value → Value
-  | .ADTV c' _ vs => .ADTV ((L.ctorPre c').getD c') (A c') (upVs L A vs)
+  | .ADTV c' _ vs => .ADTV ((L.ctorPre c').getD c') (erase_all (A c')) (upVs L A vs)
   | v => v
 /-- `upV` of each value. -/
 def upVs (L : Link) (A : Id → List Ty) : List Value → List Value

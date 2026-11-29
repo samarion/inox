@@ -911,7 +911,7 @@ theorem cmp_ok {Q : Program} {fuel : Int} {env : Env} {a b : Expr} {v : Value}
 
 theorem construct_of {G : Graph} {O : Oracle} {Q : Program} {c : Id} {fs : List Param}
     (h : CtorOf c fs Q) (fuel : Int) (env : Env) (tps : List Ty) (vs : List Value) :
-    fconstruct G O Q fuel env c tps vs = .Ok (.ADTV c (O.resolve_all (env_types env) tps) vs) := by
+    fconstruct G O Q fuel env c tps vs = .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) := by
   cases Q with
   | Program fns cs ss is eqs =>
   obtain ⟨s, tps0, eq, hc, hs⟩ := h
@@ -1013,7 +1013,7 @@ theorem pick_eq {fuel : Int} {env : Env} :
 
 theorem fconstruct_ok {fuel : Int} {env : Env} {c : Id} {tps : List Ty} {vs : List Value}
     {w : Value} (h : fconstruct G O P fuel env c tps vs = .Ok w) :
-    w = .ADTV c (O.resolve_all (env_types env) tps) vs := by
+    w = .ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs := by
   rw [fconstruct] at h
   repeat' (split at h)
   all_goals first | (cases h; rfl) | cases h
@@ -2305,7 +2305,7 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
         iha Bf env env' hΓ fuel hfn (.TupleV vs) (by simp only [feval, hvs])
       obtain ⟨vs', rfl, hvks⟩ := vk_tuple_inv rt
       have hvrs := vks_vrs hp hvks
-      refine ⟨.any _, .ADTV c' (O.resolve_all (env_types env') tps') vs', .adt hc hvrs,
+      refine ⟨.any _, .ADTV c' (erase_all (O.resolve_all (env_types env') tps')) vs', .adt hc hvrs,
         fun f hf => ?_⟩
       simp only [feval, eval_tuple_inv (e1 f hf)]
       rw [construct_of hP]
@@ -2332,9 +2332,9 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
           subst hbs
           have hI' :
               feval noGraph O (.Program fns cs ss is eqm) fuel env I = .Ok (.BoolV true) := by
-            rw [← instInv_eval (f1 := fuel - 1) (tps := O.resolve_all (env_types env) tps)
+            rw [← instInv_eval (f1 := fuel - 1) (tps := erase_all (O.resolve_all (env_types env) tps))
               (env1 := Env.Env (bind_types tparams tps (env_types env))
-                [.Binding p (.ADTV c (O.resolve_all (env_types env) tps) vs)])
+                [.Binding p (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)])
               (by simp [env_vars, lookup_var]) ⟨fns, cs, ss, is, eqm, c0, rfl, hcs⟩ hvs n0 B I hI]
             exact hB
           obtain ⟨_, w', r1, e1⟩ := ihi Bf env env' hΓ fuel hfn _ hI'
@@ -2343,11 +2343,11 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
             iha Bf env env' hΓ fuel hfn (.TupleV vs) (by simp only [feval, hvs])
           obtain ⟨vs', rfl, hvks⟩ := vk_tuple_inv rt
           have hvrs := vks_vrs hp hvks
-          have hk : Has S.kinds Cd k0 (.ADTV c (O.resolve_all (env_types env) tps) vs) := by
+          have hk : Has S.kinds Cd k0 (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) := by
             rcases hk0 with rfl | ⟨s1, rfl, hs1, rfl⟩
             · exact .any _
             · rw [hO.resolve_all]; exact .data hs1 hks
-          refine ⟨hk, .ADTV c' (O.resolve_all (env_types env') tps') vs',
+          refine ⟨hk, .ADTV c' (erase_all (O.resolve_all (env_types env') tps')) vs',
             vk_of_vr (by rcases hk0 with rfl | ⟨s1, rfl, -⟩ <;> rfl) (.adt hc hvrs), fun f hf => ?_⟩
           simp only [feval, feval_bool, e1 f (by omega), dite_true,
             eval_tuple_inv (e2 f (by omega))]
@@ -2416,7 +2416,7 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       have hvrs := vks_vrs hp hvks
       subst htp
       refine ⟨by rw [hO.resolve_all]; exact .data hk hks,
-        .ADTV c' (O.resolve_all (env_types env') tps') vs',
+        .ADTV c' (erase_all (O.resolve_all (env_types env') tps')) vs',
         .adt hc hvrs, fun f hf => ?_⟩
       simp only [feval, eval_tuple_inv (e1 f hf)]
       rw [construct_of hP]

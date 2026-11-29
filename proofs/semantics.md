@@ -486,7 +486,10 @@ A function call evaluates its arguments, then the call (see Calls above).
 ```
 
 Building a value of a sort that has an invariant calls the invariant on it,
-and gets stuck unless it holds. Testing a constructor never gets stuck, and
+and gets stuck unless it holds. The value holds its type arguments without
+their refinements (`erase-all`), as Inox's evaluator builds it (`tps.map(_.getType)`):
+the values of `List[{y: Int | y > 0}]` are values of `List[Int]` whose
+elements are positive, and `Nil[{y: Int | y > 0}]` is `Nil[Int]`. Testing a constructor never gets stuck, and
 selecting a field of a value built with a constructor that doesn't have it
 does.
 
@@ -503,12 +506,12 @@ does.
           ((Constructor _ s _)
             (let! ((srt (lookup-sort ss s)))
               (match srt
-                ((Sort _ _ (None) _) (Ok (ADTV c (resolve-all (env-types env) tps) vs)))
+                ((Sort _ _ (None) _) (Ok (ADTV c (erase-all (resolve-all (env-types env) tps)) vs)))
                 ((Sort _ _ (Some inv) _)
                   (let! ((holds (call P fuel inv tps (env-types env)
-                                  (Cons (ADTV c (resolve-all (env-types env) tps) vs) (Nil)))))
+                                  (Cons (ADTV c (erase-all (resolve-all (env-types env) tps)) vs) (Nil)))))
                     (match holds
-                      ((BoolV true) (Ok (ADTV c (resolve-all (env-types env) tps) vs)))
+                      ((BoolV true) (Ok (ADTV c (erase-all (resolve-all (env-types env) tps)) vs)))
                       (_ (Stuck)))))))))))))
 
 (case eval (IsConstructor adt c)
@@ -2070,6 +2073,34 @@ model rather than by the program.
     ((Nil) (Nil))
     ((Cons t rest) (Cons (resolve tenv t) (resolve-all tenv rest)))))
 
+(define (erase (t Type)) Type
+  (match t
+    ((TupleType ts) (TupleType (erase-all ts)))
+    ((SetType u) (SetType (erase u)))
+    ((BagType u) (BagType (erase u)))
+    ((MapType u w) (MapType (erase u) (erase w)))
+    ((FunctionType ts u) (FunctionType (erase-all ts) (erase u)))
+    ((ADTType s ts) (ADTType s (erase-all ts)))
+    ((RefinementType _ u _) (erase u))
+    ((PiType ps u) (FunctionType (erase-params ps) (erase u)))
+    ((SigmaType ps u) (TupleType (append-types (erase-params ps) (Cons (erase u) (Nil)))))
+    (_ t)))
+
+(define (erase-all (ts (List Type))) (List Type)
+  (match ts
+    ((Nil) (Nil))
+    ((Cons t rest) (Cons (erase t) (erase-all rest)))))
+
+(define (erase-params (ps (List Param))) (List Type)
+  (match ps
+    ((Nil) (Nil))
+    ((Cons (Param _ t) rest) (Cons (erase t) (erase-params rest)))))
+
+(define (append-types (ts (List Type)) (us (List Type))) (List Type)
+  (match ts
+    ((Nil) us)
+    ((Cons t rest) (Cons t (append-types rest us)))))
+
 (define (lookup-interpretation (is (List Interpretation)) (f Id) (tps (List Type))) (Result Interpretation)
   (match is
     ((Nil) (Stuck))
@@ -2097,8 +2128,9 @@ A value has a type when it has the type's shape, and is in the canonical form
 that the operations above build: a real in lowest terms, a set, a bag or a map
 without repeated elements or keys, a bag with positive multiplicities, a
 character code below 2^16, and string characters at most `0x2FFFF`, as in
-SMT-LIB. A value of an ADT type holds the type arguments of the type, also
-satisfies its sort's invariant, and a value of a refinement type its predicate,
+SMT-LIB. A value of an ADT type holds the type arguments of the type without
+their refinements, has fields of the field types at the type arguments,
+refinements included, also satisfies its sort's invariant, and a value of a refinement type its predicate,
 for some fuel. A type parameter stands for the type it is bound to, and for the
 integers if it isn't bound. `PropType`, the type of propositions, has the
 Booleans as values.
@@ -2209,7 +2241,7 @@ The quantifiers over values and fuel are in their own functions, so that
             ((Ok (Constructor _ s2 fields))
               (match (lookup-sort ss s)
                 ((Ok (Sort _ tparams inv _))
-                  (and (and (= s s2) (= tps (resolve-all (env-types env) args)))
+                  (and (and (= s s2) (= tps (erase-all (resolve-all (env-types env) args))))
                     (and (params-have-types P (Env (bind-types tparams args (env-types env)) (Nil)) vs fields)
                       (match inv
                         ((None) true)

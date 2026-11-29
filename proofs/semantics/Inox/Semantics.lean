@@ -491,6 +491,52 @@ def fp_canonical (e : Int) (s : Int) (x : Int) : Int :=
   else
     x)
 
+def append_types (ts : List Ty) (us : List Ty) : List Ty :=
+  (match ts with
+  | List.nil =>
+    us
+  | (List.cons t rest) =>
+    (List.cons t (append_types rest us)))
+
+mutual
+def erase (t : Ty) : Ty :=
+  (match t with
+  | (Ty.TupleType ts) =>
+    (Ty.TupleType (erase_all ts))
+  | (Ty.SetType u) =>
+    (Ty.SetType (erase u))
+  | (Ty.BagType u) =>
+    (Ty.BagType (erase u))
+  | (Ty.MapType u w) =>
+    (Ty.MapType (erase u) (erase w))
+  | (Ty.FunctionType ts u) =>
+    (Ty.FunctionType (erase_all ts) (erase u))
+  | (Ty.ADTType s ts) =>
+    (Ty.ADTType s (erase_all ts))
+  | (Ty.RefinementType _ u _) =>
+    (erase u)
+  | (Ty.PiType ps u) =>
+    (Ty.FunctionType (erase_params ps) (erase u))
+  | (Ty.SigmaType ps u) =>
+    (Ty.TupleType (append_types (erase_params ps) (List.cons (erase u) List.nil)))
+  | _ =>
+    t)
+
+def erase_all (ts : List Ty) : List Ty :=
+  (match ts with
+  | List.nil =>
+    List.nil
+  | (List.cons t rest) =>
+    (List.cons (erase t) (erase_all rest)))
+
+def erase_params (ps : List Param) : List Ty :=
+  (match ps with
+  | List.nil =>
+    List.nil
+  | (List.cons (Param.Param _ t) rest) =>
+    (List.cons (erase t) (erase_params rest)))
+end
+
 def append_chars (xs : List Int) (ys : List Int) : List Int :=
   (match xs with
   | List.nil =>
@@ -2692,13 +2738,13 @@ def construct (O : Oracle) (P : Program) (fuel : Int) (env : Env) (c : Id) (tps 
         | Result.Ok srt =>
           (match srt with
           | (ADTSort.Sort _ _ Option.none _) =>
-            (Result.Ok (Value.ADTV c (O.resolve_all (env_types env) tps) vs))
+            (Result.Ok (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
           | (ADTSort.Sort _ _ (Option.some inv) _) =>
-            (match (call O P fuel inv tps (env_types env) (List.cons (Value.ADTV c (O.resolve_all (env_types env) tps) vs) List.nil)) with
+            (match (call O P fuel inv tps (env_types env) (List.cons (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) List.nil)) with
             | Result.Ok holds =>
               (match holds with
               | (Value.BoolV true) =>
-                (Result.Ok (Value.ADTV c (O.resolve_all (env_types env) tps) vs))
+                (Result.Ok (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
               | _ =>
                 Result.Stuck)
             | Result.Stuck => Result.Stuck
@@ -3282,7 +3328,7 @@ structure Oracle.Sound (O : Oracle) : Prop where
           | (Result.Ok (Constructor.Constructor _ s2 fields)) =>
             (match (lookup_sort ss s) with
             | (Result.Ok (ADTSort.Sort _ tparams inv _)) =>
-              (((decide (s = s2)) && (decide (tps = (O.resolve_all (env_types env) args)))) && ((O.params_have_types P (Env.Env (bind_types tparams args (env_types env)) List.nil) vs fields) && (match inv with
+              (((decide (s = s2)) && (decide (tps = (erase_all (O.resolve_all (env_types env) args))))) && ((O.params_have_types P (Env.Env (bind_types tparams args (env_types env)) List.nil) vs fields) && (match inv with
               | Option.none =>
                 true
               | (Option.some f) =>
