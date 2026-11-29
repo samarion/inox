@@ -1002,6 +1002,15 @@ def readInput (certificate : Sexp) : Except String InputRead := do
   -- the uninterpreted functions, which are read as variables of function values
   let unints := unintsOf definitions
   let us := unints.map (·.1)
+  -- a definition that calls one would call a variable that its body doesn't bind
+  let rec mentions : Nat → Sexp → Bool
+    | 0, _ => true
+    | _ + 1, .atom a => us.contains a
+    | n + 1, .expr items => items.any (mentions n)
+  if definitions.any fun d => match d with
+      | .expr (.atom "declare-fun" :: _) => false
+      | d => mentions 1000 d then
+    throw "a definition of the input calls an uninterpreted function"
   let definitions := (definitions.map (unintApps us 1000)).flatMap splitDatatypes
   let constraints := input.filterMap fun
     | .expr (.atom "constraint" :: i :: _) => some (unintApps us 1000 i)
