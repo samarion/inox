@@ -36,6 +36,8 @@ fork's `main` and must never end up in a branch meant for upstream.
   e.g. `2 3`. It merges those PR heads into `main` before testing.
 - `Stainless downstream CI` builds epfl-lara/stainless against this Inox and
   runs its tests (Bolts excluded), split across five `ubuntu-latest` shards.
+  The build and the shards are defined by `stainless-tests.yml` on
+  samarion/stainless main, which the workflow calls.
   It takes about 15 minutes (110 CPU-minutes of tests), so it only runs when
   triggered manually, with the same `prs` input:
   `gh workflow run stainless-downstream-CI.yml -R samarion/inox -f prs="1 2"`.
