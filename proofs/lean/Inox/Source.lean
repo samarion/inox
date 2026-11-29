@@ -74,98 +74,100 @@ def widthOf (t : SmtTerm) : Int :=
 mutual
 /-- The expression that the term `t` is read as. A term outside the fragment is read as `Error`,
 which no check accepts. An assumption is read from its mark (`markAssumes` of
-`Inox/Terms.lean`), and `mod` as `Modulo`, which is `Remainder` on integers. -/
-def back : SmtTerm → Expr
-  | .UConst s _ => .Variable (idOf s)
+`Inox/Terms.lean`), and `mod` as `Modulo`, which is `Remainder` on integers. A constant of `gl`
+is read as a call of the function of no parameters of its name. -/
+def backG (gl : List native_String) : SmtTerm → Expr
+  | .UConst s _ => if gl.contains s then .FunctionInvocation (idOf s) [] [] else .Variable (idOf s)
   | .Numeral i => .IntegerLiteral i
   | .Boolean b => .BooleanLiteral b
-  | .ite (.xor c (.Boolean false)) a _ => .Assume (back c) (back a)
-  | .ite c a b => .IfExpr (back c) (back a) (back b)
+  | .ite (.xor c (.Boolean false)) a _ => .Assume (backG gl c) (backG gl a)
+  | .ite c a b => .IfExpr (backG gl c) (backG gl a) (backG gl b)
   | .not (.exists s T (.exists s' T' (.exists s'' T'' (.not b)))) =>
     .Forall [.Param (idOf s) (tyOf T), .Param (idOf s') (tyOf T'), .Param (idOf s'') (tyOf T'')]
-      (back b)
+      (backG gl b)
   | .not (.exists s T (.exists s' T' (.not b))) =>
-    .Forall [.Param (idOf s) (tyOf T), .Param (idOf s') (tyOf T')] (back b)
-  | .not (.exists s T (.not b)) => .Forall [.Param (idOf s) (tyOf T)] (back b)
-  | .not a => .Not (back a)
+    .Forall [.Param (idOf s) (tyOf T), .Param (idOf s') (tyOf T')] (backG gl b)
+  | .not (.exists s T (.not b)) => .Forall [.Param (idOf s) (tyOf T)] (backG gl b)
+  | .not a => .Not (backG gl a)
   | .Var s _ => .Variable (idOf s)
-  | .imp a b => .Implies (back a) (back b)
-  | .eq a b => .Equals (back a) (back b)
-  | .plus a b => .Plus (back a) (back b)
-  | .neg a b => .Minus (back a) (back b)
-  | .mult a b => .Times (back a) (back b)
-  | .div a b => .Division (back a) (back b)
+  | .imp a b => .Implies (backG gl a) (backG gl b)
+  | .eq a b => .Equals (backG gl a) (backG gl b)
+  | .plus a b => .Plus (backG gl a) (backG gl b)
+  | .neg a b => .Minus (backG gl a) (backG gl b)
+  | .mult a b => .Times (backG gl a) (backG gl b)
+  | .div a b => .Division (backG gl a) (backG gl b)
   | .qdiv (.Numeral n) (.Numeral d) => .FractionLiteral n d
   | .qdiv (.uneg (.Numeral n)) (.Numeral d) => .FractionLiteral (-n) d
-  | .qdiv a b => .Division (back a) (back b)
-  | .mod a b => .Modulo (back a) (back b)
-  | .uneg a => .UMinus (back a)
-  | .lt a b => .LessThan (back a) (back b)
-  | .gt a b => .GreaterThan (back a) (back b)
-  | .leq a b => .LessEquals (back a) (back b)
-  | .geq a b => .GreaterEquals (back a) (back b)
+  | .qdiv a b => .Division (backG gl a) (backG gl b)
+  | .mod a b => .Modulo (backG gl a) (backG gl b)
+  | .uneg a => .UMinus (backG gl a)
+  | .lt a b => .LessThan (backG gl a) (backG gl b)
+  | .gt a b => .GreaterThan (backG gl a) (backG gl b)
+  | .leq a b => .LessEquals (backG gl a) (backG gl b)
+  | .geq a b => .GreaterEquals (backG gl a) (backG gl b)
   | .Binary w x => .BVLiteral false w x
-  | .bvadd a b => .Plus (back a) (back b)
-  | .bvsub a b => .Minus (back a) (back b)
-  | .bvmul a b => .Times (back a) (back b)
-  | .bvudiv a b => .Division (back a) (back b)
-  | .bvurem a b => .Remainder (back a) (back b)
-  | .bvneg a => .UMinus (back a)
-  | .bvnot a => .BVNot (back a)
-  | .bvult a b => .LessThan (back a) (back b)
-  | .bvugt a b => .GreaterThan (back a) (back b)
-  | .bvule a b => .LessEquals (back a) (back b)
-  | .bvuge a b => .GreaterEquals (back a) (back b)
+  | .bvadd a b => .Plus (backG gl a) (backG gl b)
+  | .bvsub a b => .Minus (backG gl a) (backG gl b)
+  | .bvmul a b => .Times (backG gl a) (backG gl b)
+  | .bvudiv a b => .Division (backG gl a) (backG gl b)
+  | .bvurem a b => .Remainder (backG gl a) (backG gl b)
+  | .bvneg a => .UMinus (backG gl a)
+  | .bvnot a => .BVNot (backG gl a)
+  | .bvult a b => .LessThan (backG gl a) (backG gl b)
+  | .bvugt a b => .GreaterThan (backG gl a) (backG gl b)
+  | .bvule a b => .LessEquals (backG gl a) (backG gl b)
+  | .bvuge a b => .GreaterEquals (backG gl a) (backG gl b)
   | .bvsdiv a b =>
     .BVSignedToUnsigned
-      (.Division (.BVUnsignedToSigned (back a)) (.BVUnsignedToSigned (back b)))
+      (.Division (.BVUnsignedToSigned (backG gl a)) (.BVUnsignedToSigned (backG gl b)))
   | .bvsrem a b =>
     .BVSignedToUnsigned
-      (.Remainder (.BVUnsignedToSigned (back a)) (.BVUnsignedToSigned (back b)))
+      (.Remainder (.BVUnsignedToSigned (backG gl a)) (.BVUnsignedToSigned (backG gl b)))
   | .bvsmod a b =>
     .BVSignedToUnsigned
-      (.Modulo (.BVUnsignedToSigned (back a)) (.BVUnsignedToSigned (back b)))
-  | .bvslt a b => .LessThan (.BVUnsignedToSigned (back a)) (.BVUnsignedToSigned (back b))
-  | .bvsgt a b => .GreaterThan (.BVUnsignedToSigned (back a)) (.BVUnsignedToSigned (back b))
-  | .bvsle a b => .LessEquals (.BVUnsignedToSigned (back a)) (.BVUnsignedToSigned (back b))
-  | .bvsge a b => .GreaterEquals (.BVUnsignedToSigned (back a)) (.BVUnsignedToSigned (back b))
-  | .bvand a b => .BVAnd (back a) (back b)
-  | .bvor a b => .BVOr (back a) (back b)
-  | .bvxor a b => .BVXor (back a) (back b)
-  | .bvshl a b => .BVShiftLeft (back a) (back b)
-  | .bvashr a b => .BVAShiftRight (back a) (back b)
-  | .bvlshr a b => .BVLShiftRight (back a) (back b)
-  | .extract (.Numeral i) (.Numeral 0) a => .BVNarrowingCast (back a) (i + 1)
-  | .zero_extend (.Numeral k) a => .BVWideningCast (back a) (k + widthOf a)
+      (.Modulo (.BVUnsignedToSigned (backG gl a)) (.BVUnsignedToSigned (backG gl b)))
+  | .bvslt a b => .LessThan (.BVUnsignedToSigned (backG gl a)) (.BVUnsignedToSigned (backG gl b))
+  | .bvsgt a b => .GreaterThan (.BVUnsignedToSigned (backG gl a)) (.BVUnsignedToSigned (backG gl b))
+  | .bvsle a b => .LessEquals (.BVUnsignedToSigned (backG gl a)) (.BVUnsignedToSigned (backG gl b))
+  | .bvsge a b =>
+    .GreaterEquals (.BVUnsignedToSigned (backG gl a)) (.BVUnsignedToSigned (backG gl b))
+  | .bvand a b => .BVAnd (backG gl a) (backG gl b)
+  | .bvor a b => .BVOr (backG gl a) (backG gl b)
+  | .bvxor a b => .BVXor (backG gl a) (backG gl b)
+  | .bvshl a b => .BVShiftLeft (backG gl a) (backG gl b)
+  | .bvashr a b => .BVAShiftRight (backG gl a) (backG gl b)
+  | .bvlshr a b => .BVLShiftRight (backG gl a) (backG gl b)
+  | .extract (.Numeral i) (.Numeral 0) a => .BVNarrowingCast (backG gl a) (i + 1)
+  | .zero_extend (.Numeral k) a => .BVWideningCast (backG gl a) (k + widthOf a)
   | .sign_extend (.Numeral k) a =>
-    .BVSignedToUnsigned (.BVWideningCast (.BVUnsignedToSigned (back a)) (k + widthOf a))
-  | .and a r => .And (back a :: backAnd r)
-  | .or a r => .Or (back a :: backOr r)
+    .BVSignedToUnsigned (.BVWideningCast (.BVUnsignedToSigned (backG gl a)) (k + widthOf a))
+  | .and a r => .And (backG gl a :: backAndG gl r)
+  | .or a r => .Or (backG gl a :: backOrG gl r)
   | .set_empty T => .FiniteSet [] (tyOf T)
-  | .set_singleton a => .FiniteSet [back a] (tyOf (__smtx_typeof a))
-  | .set_union (.set_singleton a) s => .SetAdd (back s) (back a)
-  | .set_union a b => .SetUnion (back a) (back b)
-  | .set_inter a b => .SetIntersection (back a) (back b)
-  | .set_minus a b => .SetDifference (back a) (back b)
-  | .set_member a s => .ElementOfSet (back a) (back s)
-  | .set_subset a b => .SubsetOf (back a) (back b)
+  | .set_singleton a => .FiniteSet [backG gl a] (tyOf (__smtx_typeof a))
+  | .set_union (.set_singleton a) s => .SetAdd (backG gl s) (backG gl a)
+  | .set_union a b => .SetUnion (backG gl a) (backG gl b)
+  | .set_inter a b => .SetIntersection (backG gl a) (backG gl b)
+  | .set_minus a b => .SetDifference (backG gl a) (backG gl b)
+  | .set_member a s => .ElementOfSet (backG gl a) (backG gl s)
+  | .set_subset a b => .SubsetOf (backG gl a) (backG gl b)
   | .DtCons s _ i => .ADT (ctorName s i) [] []
-  | .Apply (.DtTester s _ i) a => .IsConstructor (back a) (ctorName s i)
-  | .Apply (.DtSel s _ i j) a => .ADTSelector (back a) (fieldName s i j)
+  | .Apply (.DtTester s _ i) a => .IsConstructor (backG gl a) (ctorName s i)
+  | .Apply (.DtSel s _ i j) a => .ADTSelector (backG gl a) (fieldName s i j)
   | .Apply f a =>
     match backCtor f with
-    | some c => .ADT c [] (backArgs f ++ [back a])
-    | none => .FunctionInvocation (backHead f) [] (backArgs f ++ [back a])
+    | some c => .ADT c [] (backArgsG gl f ++ [backG gl a])
+    | none => .FunctionInvocation (backHead f) [] (backArgsG gl f ++ [backG gl a])
   | _ => .Error
 
 /-- The conjuncts of the rest `r` of a conjunction, which ends with `true`. -/
-def backAnd : SmtTerm → List Expr
-  | .and a r => back a :: backAnd r
+def backAndG (gl : List native_String) : SmtTerm → List Expr
+  | .and a r => backG gl a :: backAndG gl r
   | _ => []
 
 /-- The disjuncts of the rest `r` of a disjunction, which ends with `false`. -/
-def backOr : SmtTerm → List Expr
-  | .or a r => back a :: backOr r
+def backOrG (gl : List native_String) : SmtTerm → List Expr
+  | .or a r => backG gl a :: backOrG gl r
   | _ => []
 
 /-- The function that the head `f` of an application applies. -/
@@ -175,10 +177,16 @@ def backHead : SmtTerm → Id
   | _ => ""
 
 /-- The arguments that the head `f` of an application already has. -/
-def backArgs : SmtTerm → List Expr
-  | .Apply f a => backArgs f ++ [back a]
+def backArgsG (gl : List native_String) : SmtTerm → List Expr
+  | .Apply f a => backArgsG gl f ++ [backG gl a]
   | _ => []
 end
+
+/-- The expression that the term `t` is read as, its constants as variables. -/
+def back : SmtTerm → Expr := backG []
+
+/-- The arguments that the head `f` of an application already has. -/
+def backArgs : SmtTerm → List Expr := backArgsG []
 
 /-- The constants that `t` mentions other than as the function of an application, with their
 sorts. -/
@@ -1348,11 +1356,19 @@ def sigOf (e : Equation) : Sig :=
       ret := tyOf (resultTy e.params.length (headTy lhs)) }
   | _ => { name := "", params := [], ret := .UnitType }
 
+/-- The constants that the body of the equation `e` mentions other than its parameters and as
+the function of an application: the functions of no parameters that it calls. -/
+def globalsOf (e : Equation) : List (native_String × SmtType) :=
+  match __eo_to_smt (e.source.getD e.term) with
+  | .eq _ rhs => ((consts rhs).filter fun p => !e.params.contains p).eraseDups
+  | _ => []
+
 /-- The body of the function that the equation `e` defines, with its assumptions when the
-equation has its source. -/
+equation has its source, and the calls of the functions of no parameters that it mentions
+(`globalsOf`). -/
 def bodyOf (e : Equation) : Expr :=
   match __eo_to_smt (e.source.getD e.term) with
-  | .eq _ rhs => back rhs
+  | .eq _ rhs => backG ((globalsOf e).map Prod.fst) rhs
   | _ => .Error
 
 /-- The function that the equation `e` defines. -/
@@ -1376,12 +1392,13 @@ def freeSig (h : native_String × SmtType) : Sig where
   ret := tyOf (resultTy (argSorts h.2).length h.2)
 
 /-- The signatures of the functions that the query and the equations of `r` call and that no
-equation defines. Nothing is known of them: the theorems hold whatever their bodies or their
+equation defines, those of no parameters that the bodies mention as constants included
+(`globalsOf`). Nothing is known of them: the theorems hold whatever their bodies or their
 graphs are, among those of their types. -/
 def freeSigs (r : TermSteps) : List Sig :=
-  (((r.query.map __eo_to_smt ++ r.equations.map fun e => __eo_to_smt e.term).flatMap
-      heads).eraseDups.filter fun h => (sigsOf r.equations).all fun s => s.name != idOf h.1).map
-    freeSig
+  (((r.query.map __eo_to_smt ++ r.equations.map fun e => __eo_to_smt e.term).flatMap heads ++
+      r.equations.flatMap globalsOf).eraseDups.filter fun h =>
+    (sigsOf r.equations).all fun s => s.name != idOf h.1).map freeSig
 
 /-- The signatures of the functions of `r`: those that its equations define, then the others. -/
 def sigsR (r : TermSteps) : List Sig := sigsOf r.equations ++ freeSigs r
