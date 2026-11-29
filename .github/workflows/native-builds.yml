@@ -3,17 +3,19 @@ name: Native builds
 # compile.
 on:
   workflow_dispatch:
-  pull_request:
+  # Not on pull requests, which Inox coverage tests: after the merge, or by hand.
+  push:
+    branches:
+      - main
     paths-ignore:
       - 'proofs/lean/**'
       - 'proofs/semantics/**'
       - '**.md'
       - '.github/workflows/lean-proofs.yml'
 
-# Cancel a pull request's superseded runs when new commits are pushed.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 # Builds the two native versions of the inox command line and checks their
 # answers on the TIP regression files (scripts/check-native-binary.sh). The

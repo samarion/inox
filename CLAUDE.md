@@ -32,9 +32,10 @@ fork's `main` and must never end up in a branch meant for upstream.
 
 - `Inox CI` runs on GitHub-hosted runners, as upstream's does: Linux on JDK 25
   and macOS ARM64 on JDK 21 and 25. Linux on JDK 21 runs in `Inox coverage`.
-- Pull requests run `Inox CI`, `Inox coverage` and `Native builds`. Pushes to
-  `main` run only `Inox coverage`, which tests main on Linux and is the
-  baseline that the pull request comments compare coverage and timings with.
+- Pull requests run only `Inox coverage` (and `Lean proofs` when the proofs
+  change). Pushes to `main` also run `Inox CI` and `Native builds`, so a break
+  on macOS, JDK 25, the certificates or the native images shows up after the
+  merge. Run `Inox CI` by hand with `prs` to check a risky PR first.
 - To test several PRs together, run `Inox CI` manually with the `prs` input,
   e.g. `2 3`. It merges those PR heads into `main` before testing.
 - `Stainless downstream CI` builds epfl-lara/stainless against this Inox and
