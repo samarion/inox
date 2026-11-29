@@ -1431,7 +1431,12 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   distinct constructors are lowered to distinct ones (`vr_unique`), as values
   of the datatypes of Logos that are the same SMT values are (`trV_inj_plain`).
   A field of function values of a datatype is lowered to a field of integers,
-  the codes of its values (`lowerV`, `fieldsMatch`).
+  the codes of its values (`lowerV`, `fieldsMatch`), and the applications of
+  its selections to calls of the function of Logos of its type
+  (`Link.fieldKind`), whose results of datatypes are stuck where they are not
+  of the graph (`resDfltR`). A variable of such a datatype is one whose
+  function values in fields are of the types of their fields
+  (`InputSolution`, `FieldFns`, `Link.fnSort`).
   An uninterpreted function of the input without type parameters that no
   definition calls is read as such a variable, whose calls are its
   applications (`unintApps`), so that the solutions are of all its function
