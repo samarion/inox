@@ -183,8 +183,8 @@ inductive Has (T : Id → Option (Id × List LK)) (Cd : Id → Value → Prop) :
   | tupleNil : Has T Cd (.tuple []) (.TupleV [])
   | tupleCons {k : LK} {ks : List LK} {v : Value} {vs : List Value} (h : Has T Cd k v)
       (hr : Has T Cd (.tuple ks) (.TupleV vs)) : Has T Cd (.tuple (k :: ks)) (.TupleV (v :: vs))
-  | data {s c : Id} {ks : List LK} {tps : List Ty} {vs : List Value} (hc : T c = some (s, ks))
-      (h : Has T Cd (.tuple ks) (.TupleV vs)) : Has T Cd (.data s) (.ADTV c tps vs)
+  | data {s c : Id} {ks : List LK} {vs : List Value} (hc : T c = some (s, ks))
+      (h : Has T Cd (.tuple ks) (.TupleV vs)) : Has T Cd (.data s) (.ADTV c [] vs)
   | code {g : Id} {v : Value} (h : Cd g v) : Has T Cd (.code g) v
 
 /-- The kind `k` is in the kind `k'`. -/
@@ -503,7 +503,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- A construction of a value of a datatype, from fields of their kinds. -/
   | adtData {Γ : Id → Option (Expr × LK)} {c c' s : Id} {ks : List LK} {tps tps' : List Ty}
       {es es' : List Expr} (hc : S.ctors c = some c') (hk : S.kinds c = some (s, ks))
-      (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
+      (htp : tps = []) (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
       Lowers S Γ (.ADT c tps es) (.ADT c' tps' es') (.data s)
   /-- A construction of a constructor of a sort with an invariant, which holds of the arguments
   where the construction has a value: any value, or one of the datatype of the constructor where
@@ -513,7 +513,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hc : S.ctors c = some c') (hv : S.invs c = some (p, fields, B))
       (hI : instInv p fields es n B = some I) (hi : Lowers S Γ I J .any)
       (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks))
-      (hk : k = .any ∨ ∃ s, k = .data s ∧ S.kinds c = some (s, ks)) :
+      (hk : k = .any ∨ ∃ s, k = .data s ∧ S.kinds c = some (s, ks) ∧ tps = []) :
       Lowers S Γ (.ADT c tps es) (.Assume J (.ADT c' tps' es')) k
   /-- A selection of a field of a value of a datatype, of the kind of the field. -/
   | selData {Γ : Id → Option (Expr × LK)} {e e' : Expr} {f f' s : Id} {k : LK}
@@ -927,10 +927,11 @@ theorem pick_eq {fuel : Int} {env : Env} :
 
 
 theorem fconstruct_ok {fuel : Int} {env : Env} {c : Id} {tps : List Ty} {vs : List Value}
-    {w : Value} (h : fconstruct G O P fuel env c tps vs = .Ok w) : ∃ tps', w = .ADTV c tps' vs := by
+    {w : Value} (h : fconstruct G O P fuel env c tps vs = .Ok w) :
+    w = .ADTV c (O.resolve_all (env_types env) tps) vs := by
   rw [fconstruct] at h
   repeat' (split at h)
-  all_goals first | (cases h; exact ⟨_, rfl⟩) | cases h
+  all_goals first | (cases h; rfl) | cases h
 
 theorem fpick_eq {fuel : Int} {env : Env} :
     ∀ (fields : List Param) (args : List Expr) (vs : List Value) (sel : Id) {a : Expr},
@@ -2208,7 +2209,7 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     simp only [feval] at hv
     split at hv
     · next vs hvs =>
-      obtain ⟨tps0, rfl⟩ := fconstruct_ok hv
+      cases fconstruct_ok hv
       obtain ⟨_, t', rt, e1⟩ :=
         iha Bf env env' hΓ fuel hfn (.TupleV vs) (by simp only [feval, hvs])
       obtain ⟨vs', rfl, hvrs⟩ := vr_tuple_inv rt
@@ -2227,7 +2228,7 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     split at hv
     · next vs hvs =>
       have hw := hv
-      obtain ⟨tps0, rfl⟩ := fconstruct_ok hw
+      cases fconstruct_ok hw
       subst hPs
       rw [fconstruct] at hv
       simp only [hcs, hss] at hv
@@ -2249,10 +2250,10 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
           obtain ⟨hks, t', rt, e2⟩ :=
             iha Bf env env' hΓ fuel hfn (.TupleV vs) (by simp only [feval, hvs])
           obtain ⟨vs', rfl, hvrs⟩ := vr_tuple_inv rt
-          have hk : Has S.kinds Cd k0 (.ADTV c tps0 vs) := by
-            rcases hk0 with rfl | ⟨s1, rfl, hs1⟩
+          have hk : Has S.kinds Cd k0 (.ADTV c (O.resolve_all (env_types env) tps) vs) := by
+            rcases hk0 with rfl | ⟨s1, rfl, hs1, rfl⟩
             · exact .any _
-            · exact .data hs1 hks
+            · rw [hO.resolve_all]; exact .data hs1 hks
           refine ⟨hk, .ADTV c' (O.resolve_all (env_types env') tps') vs',
             .adt hc hvrs, fun f hf => ?_⟩
           simp only [feval, feval_bool, e1 f (by omega), dite_true,
@@ -2309,17 +2310,19 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
         simp only [feval, e1 f hf', hcs', hv']
     · cases hv
     · cases hv
-  | @adtData _ c c' s ks tps tps' es es' hc hk _ iha =>
+  | @adtData _ c c' s ks tps tps' es es' hc hk htp _ iha =>
     intro Bf env env' hΓ fuel hfn v hv
     obtain ⟨fs, fs', hS, hP, _⟩ := hC.ctor c c' hc
     simp only [feval] at hv
     split at hv
     · next vs hvs =>
-      obtain ⟨tps0, rfl⟩ := fconstruct_ok hv
+      cases fconstruct_ok hv
       obtain ⟨hks, t', rt, e1⟩ :=
         iha Bf env env' hΓ fuel hfn (.TupleV vs) (by simp only [feval, hvs])
       obtain ⟨vs', rfl, hvrs⟩ := vr_tuple_inv rt
-      refine ⟨.data hk hks, .ADTV c' (O.resolve_all (env_types env') tps') vs',
+      subst htp
+      refine ⟨by rw [hO.resolve_all]; exact .data hk hks,
+        .ADTV c' (O.resolve_all (env_types env') tps') vs',
         .adt hc hvrs, fun f hf => ?_⟩
       simp only [feval, eval_tuple_inv (e1 f hf)]
       rw [construct_of hP]
@@ -2337,7 +2340,7 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       | code _ => simp at hv
       | @adt c c' tps tps' ws ws' hc hws =>
         cases hka with
-        | @data _ _ ks _ _ hck hks =>
+        | @data _ _ ks _ hck hks =>
         obtain ⟨fs, fs', hS, hP, hfs⟩ := hC.ctor c c' hc
         obtain ⟨fs0, hS0, hfk⟩ := hC.kinds c s0 ks hck
         cases Ps with
@@ -2682,22 +2685,22 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       match S.inl f with
       | some (ps, b) => ps.length == es.length && lowersCheck S n (inlineCtx Γ ps es) b e' k
       | none => false
-    | .ADT c _ es, .ADT c' _ es' =>
+    | .ADT c tps es, .ADT c' _ es' =>
       match S.ctors c with
       | some c0 => c0 == c' &&
         ((match S.kinds c with
-          | some (s, ks) => Sub (.data s) k && lowersArgs S n Γ es es' ks
+          | some (s, ks) => tps.isEmpty && Sub (.data s) k && lowersArgs S n Γ es es' ks
           | none => false) ||
           (Sub .any k && lowersArgs S n Γ es es' (es.map fun _ => .any)))
       | none => false
-    | .ADT c _ es, .Assume J (.ADT c' _ es') =>
+    | .ADT c tps es, .Assume J (.ADT c' _ es') =>
       match S.ctors c, S.invs c with
       | some c0, some (p, fields, B) => c0 == c' &&
         (match instInv p fields es 1000 B with
           | some I => lowersCheck S n Γ I J .any
           | none => false) &&
         ((match S.kinds c with
-          | some (s, ks) => Sub (.data s) k && lowersArgs S n Γ es es' ks
+          | some (s, ks) => tps.isEmpty && Sub (.data s) k && lowersArgs S n Γ es es' ks
           | none => false) ||
           (Sub .any k && lowersArgs S n Γ es es' (es.map fun _ => .any)))
       | _, _ => false
@@ -2919,9 +2922,9 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           obtain ⟨rfl, h | h⟩ := h
           · split at h
             · next s0 ks hk =>
-              simp only [Bool.and_eq_true] at h
-              obtain ⟨hs, ha⟩ := h
-              exact .weaken (.adtData hc hk (ihs _ _ _ _ ha)) hs
+              simp only [Bool.and_eq_true, List.isEmpty_iff] at h
+              obtain ⟨⟨htp, hs⟩, ha⟩ := h
+              exact .weaken (.adtData hc hk htp (ihs _ _ _ _ ha)) hs
             · cases h
           · obtain ⟨hs, ha⟩ := h
             exact .weaken (.adt hc (ihs _ _ _ _ ha)) hs
@@ -2935,10 +2938,10 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
             rcases h with h | ⟨hs, ha⟩
             · split at h
               · next s0 ks hk =>
-                simp only [Bool.and_eq_true] at h
-                obtain ⟨hs, ha⟩ := h
+                simp only [Bool.and_eq_true, List.isEmpty_iff] at h
+                obtain ⟨⟨htp, hs⟩, ha⟩ := h
                 exact .weaken (.adtInv hc hv hI0 (ih _ _ _ _ hI) (ihs _ _ _ _ ha)
-                  (.inr ⟨s0, rfl, hk⟩)) hs
+                  (.inr ⟨s0, rfl, hk, htp⟩)) hs
               · cases h
             · exact .weaken (.adtInv hc hv hI0 (ih _ _ _ _ hI) (ihs _ _ _ _ ha) (.inl rfl)) hs
           · cases hI
