@@ -278,6 +278,10 @@ structure LSig where
   /-- the kinds of the arguments and of the result of each function that applications of
   function values are lowered to, whose first argument is the code of the function value -/
   apps : Id → Option (List LK × LK) := fun _ => none
+  /-- the uninterpreted functions of the input that calls without type arguments call, with
+  the function of no parameters of Logos that gives the code of their interpretation and the
+  function that applications of function values of that code call -/
+  unints : Id → Option (Id × Id) := fun _ => none
   /-- the parameters and the body of each function of the input that the lowering inlines -/
   inl : Id → Option (List Id × Expr) := fun _ => none
   /-- the constructor and the datatype that wrap the integers of each type parameter -/
@@ -609,6 +613,14 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       {tps' : List Ty} {es es' : List Expr} (hf : Lowers S Γ f f' (.code g))
       (hg : S.apps g = some (ks, k)) (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
       Lowers S Γ (.Application f es) (.FunctionInvocation g tps' (f' :: es')) k
+  /-- A call of an uninterpreted function without type arguments: the call of the function that
+  applications of function values of the code of its interpretation call, with that code, which
+  a function of no parameters gives, and the arguments. -/
+  | unint {Γ : Id → Option (Expr × LK)} {f c g : Id} {ks : List LK} {k : LK}
+      {tps' tpc : List Ty} {es es' : List Expr} (hu : S.unints f = some (c, g))
+      (hg : S.apps g = some (ks, k)) (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
+      Lowers S Γ (.UninterpretedCall f [] es)
+        (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es')) k
   /-- A call of a function of the input that is inlined: its body, where its parameters are
   its arguments. -/
   | inline {Γ : Id → Option (Expr × LK)} {f : Id} {tps : List Ty} {es : List Expr} {e' : Expr}
@@ -972,6 +984,38 @@ theorem construct_of {G : Graph} {O : Oracle} {Q : Program} {c : Id} {fs : List 
 
 /-! ## Evaluation -/
 
+/-- The value of a call of the uninterpreted function `f` without type arguments with the
+arguments `vs`, as the semantics evaluates it: its interpretation in `Ps`, where its parameters
+are the arguments. -/
+noncomputable def unintEval (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (vs : List Value) :
+    Result Value :=
+  if fuel ≤ 0 then .OutOfFuel else
+  match Ps with
+  | .Program _ _ _ is _ => match lookup_interpretation is f [] with
+    | .Ok (.Interpretation _ _ params body) => match bind_all params vs with
+      | .Ok bs => feval noGraph O Ps (fuel - 1) (.Env [] bs) body
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel
+    | .Stuck => .Stuck
+    | .OutOfFuel => .OutOfFuel
+
+theorem feval_unint {O : Oracle} (hO : O.Sound) {Ps : Program} {fuel : Int} {env : Env}
+    {f : Id} {es : List Expr} {vs : List Value}
+    (h : feval_list noGraph O Ps fuel env es = .Ok vs) :
+    feval noGraph O Ps fuel env (.UninterpretedCall f [] es) = unintEval O Ps fuel f vs := by
+  rw [feval, h]
+  simp only [hO.resolve_all, unintEval]
+  by_cases hf : fuel ≤ 0
+  · simp [hf]
+  · simp only [hf, dite_false, if_false]
+    cases Ps with
+    | Program _ _ _ is _ =>
+    simp only
+    cases lookup_interpretation is f [] with
+    | Ok i => cases i; rfl
+    | Stuck => rfl
+    | OutOfFuel => rfl
+
 section Evaluation
 variable {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig}
 
@@ -1326,6 +1370,9 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
         ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
+    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
+      ∃ w j, Cd g w ∧ C j = some w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps) :
     ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}, Lowers S Γ e e' k →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
@@ -2305,6 +2352,32 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       · cases hv
     · cases hv
     · cases hv
+  | @unint _ f c g ks k tps' tpc es es' hu hg _ iha =>
+    intro Bf env env' hΓ fuel hfn v hv
+    simp only [feval] at hv
+    split at hv
+    · next vs hvs =>
+      have hu' : unintEval O Ps fuel f vs = .Ok v := by
+        rw [← feval_unint hO hvs]; simp only [feval, hvs]; exact hv
+      have hpos : ¬ fuel ≤ 0 := by
+        intro h0; simp [unintEval, h0] at hu'
+      obtain ⟨w, j, hcd, hc, hfa, gc, hgc, hgcv⟩ := hUn f c g hu fuel vs v hu'
+      obtain ⟨hHas, t', rt, e1⟩ :=
+        iha Bf env env' hΓ fuel hfn (.TupleV vs) (by simp only [feval, hvs])
+      obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
+      obtain ⟨hkr, r', rr, gg, hgg, hggv⟩ :=
+        hApp g ks k hg _ hcd j hc vs vs' hHas hvrs fuel v hfa
+      refine ⟨hkr, r', rr, fun f' hf' => ?_⟩
+      have ey : feval G O P f' env' (.FunctionInvocation c tpc []) = .Ok (.IntV j) := by
+        simp only [feval, feval_list]
+        rw [fcall, dite_eq_right_of_eq_false (eq_false (by omega)), hgc]
+        exact hgcv
+      have es := eval_tuple_inv (e1 f' (by omega))
+      simp only [feval, feval_list, ey, es]
+      rw [fcall, dite_eq_right_of_eq_false (eq_false (by omega)), hgg]
+      exact hggv
+    · cases hv
+    · cases hv
   | @inline Γ f tps es e' k ps body hf hl _ ihb =>
     intro Bf env env' hΓ fuel hfn v hv
     obtain ⟨tparams, hFS⟩ := hInl f ps body hf
@@ -2807,6 +2880,18 @@ def wrapOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option Id
     | _ => none
   | _ => none
 
+/-- The function of a call of a function of no parameters. -/
+def nullaryOf : Expr → Option Id
+  | .FunctionInvocation c _ [] => some c
+  | _ => none
+
+theorem nullaryOf_spec {e : Expr} {c : Id} (h : nullaryOf e = some c) :
+    ∃ tpc, e = .FunctionInvocation c tpc [] := by
+  unfold nullaryOf at h
+  split at h
+  · cases h; exact ⟨_, rfl⟩
+  · cases h
+
 mutual
 /-- Whether `e` is lowered to `e'` with values of the kind `k`, in at most `n` steps of the
 check. -/
@@ -2896,6 +2981,12 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | some (ks, k0) =>
         lowersCheck S n Γ f f' (.code g) && Sub k0 k && lowersArgs S n Γ es es' ks
       | none => false
+    | .UninterpretedCall f tps es, .FunctionInvocation g _ (c' :: es') =>
+      match S.unints f, S.apps g with
+      | some (c, g'), some (ks, k0) =>
+        tps.isEmpty && g' == g && nullaryOf c' == some c && Sub k0 k &&
+          lowersArgs S n Γ es es' ks
+      | _, _ => false
     | .FunctionInvocation f _ es, e' =>
       match S.inl f with
       | some (ps, b) => ps.length == es.length && lowersCheck S n (inlineCtx Γ ps es) b e' k
@@ -3132,6 +3223,13 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           simp only [Bool.and_eq_true] at h
           obtain ⟨⟨hf, hs⟩, ha⟩ := h
           exact .weaken (.app (ih _ _ _ _ hf) hg (ihs _ _ _ _ ha)) hs
+        · cases h
+      · split at h
+        · next c g' ks k0 hu hg =>
+          simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
+          obtain ⟨⟨⟨⟨rfl, rfl⟩, hn⟩, hs⟩, ha⟩ := h
+          obtain ⟨tpc, rfl⟩ := nullaryOf_spec hn
+          exact .weaken (.unint hu hg (ihs _ _ _ _ ha)) hs
         · cases h
       · split at h
         · next ps b hi =>

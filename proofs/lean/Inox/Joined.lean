@@ -2301,6 +2301,9 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
         ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
+    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
+      ∃ w j, Cd g w ∧ C j = some w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps)
     {ω : List (Id × Id)} {B : Int} {env' : Env} :
     ∀ (n : Nat) (Γ : Id → Option (Expr × LK)) (env : Env) (e b' : Expr) (fuel : Int),
@@ -2315,7 +2318,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
     simp only [Bool.or_eq_true] at h
     rcases h with h | h
     · obtain ⟨_, v', rv, hm⟩ :=
-        lowers_eval hO hF hC hG hApp hInl fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ h)
+        lowers_eval hO hF hC hG hApp hUn hInl fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ h)
         B env env' hE fuel (Int.self_le_toNat fuel) _ he
       rw [vr_bool rv] at hm
       exact hm
@@ -2326,10 +2329,10 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
         simp only [wits, List.mem_append] at hw
         have hE' := envOk_wctx (ω := ω) hO hE hp hbs (fun p hp' => hw p (.inl hp'))
         rw [hx] at hb hw
-        exact false_sound hO hF hC hG hApp hInl n _ _ body b' fuel h0 hE' h hb
+        exact false_sound hO hF hC hG hApp hUn hInl n _ _ body b' fuel h0 hE' h hb
           (fun p hp' => hw p (.inr hp'))
       · next e =>
-        exact false_sound hO hF hC hG hApp hInl n _ _ e b' fuel h0 hE h (not_not_false he)
+        exact false_sound hO hF hC hG hApp hUn hInl n _ _ e b' fuel h0 hE h (not_not_false he)
           (by simpa [wits] using hw)
       · cases h
 
@@ -2795,6 +2798,9 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
         ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
+    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
+      ∃ w j, Cd g w ∧ C j = some w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps)
     {up : Value → Value} {M : List (Id × List Ty × Id)} (hU : UpOk O Ps P S C Cd up M)
     {ω : List (Id × Id)} {tps : List (Id × Ty)} {B : Int} {env' : Env}
@@ -2811,7 +2817,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
     simp only [Bool.or_eq_true] at h
     rcases h with h | h
     · obtain ⟨_, v', rv, hm⟩ :=
-        lowers_eval hO hF hC hG hApp hInl fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ h)
+        lowers_eval hO hF hC hG hApp hUn hInl fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ h)
         B env env' hE fuel (Int.self_le_toNat fuel) _ he
       rw [vr_bool rv] at hm
       exact hm
@@ -2823,7 +2829,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
         obtain ⟨hb, tys, vars, bs, rfl, hbs, hx⟩ := finst_ok (forall_true he _ hp)
         have hE' := envOk_uwctx (ω := ω) hE hbs hn
         rw [hx] at hb
-        exact true_sound hO hF hC hG hApp hInl hU htps n _ _ body b' fuel
+        exact true_sound hO hF hC hG hApp hUn hInl hU htps n _ _ body b' fuel
           (by simpa [env_types] using hty) hE' hr hb
       · next p q na b'' =>
         simp only [Bool.and_eq_true] at h
@@ -2833,7 +2839,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
         split at he
         · next c hc =>
           obtain ⟨_, _, r1, e1⟩ :=
-            lowers_eval hO hF hC hG hApp hInl fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ hna)
+            lowers_eval hO hF hC hG hApp hUn hInl fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ hna)
             B env env' hE fuel (Int.self_le_toNat fuel) _ (not_of (Lowered.eval_bool_ok hc))
           rw [vr_bool r1] at e1
           cases c with
@@ -2842,7 +2848,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
             split at he
             · next d hd =>
               cases he
-              have e2 := true_sound hO hF hC hG hApp hInl hU htps n Γ env q b'' fuel hty hE hq
+              have e2 := true_sound hO hF hC hG hApp hUn hInl hU htps n Γ env q b'' fuel hty hE hq
                 (Lowered.eval_bool_ok hd) f hf
               simp only [feval]
               rw [feval_or, feval_or]
@@ -3732,6 +3738,9 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
         ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
+    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
+      ∃ w j, Cd g w ∧ C j = some w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps)
     {up : Value → Value} {M : List (Id × List Ty × Id)} (hU : UpOk O Ps P S C Cd up M)
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} {T : List Expr}
@@ -3749,7 +3758,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
     simp only [Bool.or_eq_true] at h
     rcases h with (h | h) | h
     · obtain ⟨_, v', rv, hm⟩ :=
-        lowers_eval hO hF hC hG hApp hInl fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ h)
+        lowers_eval hO hF hC hG hApp hUn hInl fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ h)
         B env env' hE fuel (Int.self_le_toNat fuel) _ hq
       rw [vr_bool rv] at hm
       exact hm
@@ -3761,22 +3770,22 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
       rw [eval_and_true]
       intro a' ha'
       obtain ⟨a, ha, hh⟩ := List.any_eq_true.mp (List.all_eq_true.mp h a' ha')
-      exact holds_sound hO hF hC hG hApp hInl hU hty hE hW n a a' fuel h0 hT hh
+      exact holds_sound hO hF hC hG hApp hUn hInl hU hty hE hW n a a' fuel h0 hT hh
         (conjs_true 1000 q hq a ha) f hf
     · split at h
       · next p =>
         intro f hf
-        have := holds_sound hO hF hC hG hApp hInl hU hty hE hW n q p fuel h0 hT h hq f hf
+        have := holds_sound hO hF hC hG hApp hUn hInl hU hty hE hW n q p fuel h0 hT h hq f hf
         simp only [feval, feval_bool, this, dite_true]
       · next p b' _ =>
         simp only [Bool.and_eq_true, List.any_eq_true] at h
         obtain ⟨hb, e, he, hep⟩ := h
         intro f hf
         obtain ⟨_, v', rv, hm⟩ :=
-          lowers_eval hO hF hC hG hApp hInl fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ hep)
+          lowers_eval hO hF hC hG hApp hUn hInl fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ hep)
           B env env' hE fuel (Int.self_le_toNat fuel) _ (hT e he)
         rw [vr_bool rv] at hm
-        have := holds_sound hO hF hC hG hApp hInl hU hty hE hW n q b' fuel h0 hT hb hq f hf
+        have := holds_sound hO hF hC hG hApp hUn hInl hU hty hE hW n q b' fuel h0 hT hb hq f hf
         simp only [feval, feval_bool, hm f hf, this, dite_true]
       · next qs qs' _ =>
         simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
@@ -3785,15 +3794,15 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
         rw [eval_and_true] at hq ⊢
         intro e' he'
         obtain ⟨e, he, hh⟩ := forall_zip_holds h.1 h.2
-          (fun a b hab => holds_sound hO hF hC hG hApp hInl hU hty hE hW n a b fuel h0 hT hab)
+          (fun a b hab => holds_sound hO hF hC hG hApp hUn hInl hU hty hE hW n a b fuel h0 hT hab)
           e' he'
         exact hh (hq e he) f hf
       · next a b a' b' =>
         simp only [Bool.and_eq_true] at h
         intro f hf
         obtain ⟨h1, h2⟩ := not_implies_true hq
-        have e1 := holds_sound hO hF hC hG hApp hInl hU hty hE hW n _ _ fuel h0 hT h.1 h1 f hf
-        have e2 := holds_sound hO hF hC hG hApp hInl hU hty hE hW n _ _ fuel h0 hT h.2 h2 f hf
+        have e1 := holds_sound hO hF hC hG hApp hUn hInl hU hty hE hW n _ _ fuel h0 hT h.1 h1 f hf
+        have e2 := holds_sound hO hF hC hG hApp hUn hInl hU hty hE hW n _ _ fuel h0 hT h.2 h2 f hf
         simp only [feval, feval_and, feval_bool, e1, e2, dite_true]
       · next c a b c' a' b' =>
         simp only [Bool.and_eq_true] at h
@@ -3803,16 +3812,16 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
         split at hq
         · next bc hbc =>
           obtain ⟨_, v', rv, hm⟩ :=
-            lowers_eval hO hF hC hG hApp hInl fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ hc)
+            lowers_eval hO hF hC hG hApp hUn hInl fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ hc)
             B env env' hE fuel (Int.self_le_toNat fuel) _ (Lowered.eval_bool_ok hbc)
           rw [vr_bool rv] at hm
           have hc' : feval_bool G O P f env' c' = .Ok bc := by simp [feval_bool, hm f hf]
           rw [hc']
           cases bc
           · simp only [Bool.false_eq_true, dite_false] at hq ⊢
-            exact holds_sound hO hF hC hG hApp hInl hU hty hE hW n _ _ fuel h0 hT hb hq f hf
+            exact holds_sound hO hF hC hG hApp hUn hInl hU hty hE hW n _ _ fuel h0 hT hb hq f hf
           · simp only [dite_true] at hq ⊢
-            exact holds_sound hO hF hC hG hApp hInl hU hty hE hW n _ _ fuel h0 hT ha hq f hf
+            exact holds_sound hO hF hC hG hApp hUn hInl hU hty hE hW n _ _ fuel h0 hT ha hq f hf
         · cases hq
         · cases hq
       · next ps b ps' b' =>
@@ -3825,7 +3834,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
         obtain ⟨bs, hbs⟩ := bind_all_ok (pht_len hO hws)
         have hE' := envOk_shadow hE hbs
         have htps := tps_spec hO vars' hws hbs
-        have := true_sound hO hF hC hG hApp hInl hU (env' := .Env tys' (append_env bs vars'))
+        have := true_sound hO hF hC hG hApp hUn hInl hU (env' := .Env tys' (append_env bs vars'))
           (fun y T h1 h2 => by simpa only [env_vars] using htps y T h1 h2) 1000 _ env _ b' fuel
           hty hE' ht hq f hf
         simp only [finstance, hbs]
@@ -3839,7 +3848,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
         have hc' : feval noGraph O Ps fuel env (.Forall ps body) = .Ok (.BoolV false) := by
           cases c <;> simp_all
         intro f hf'
-        have := false_sound hO hF hC hG hApp hInl 1000 Γ env _ b' fuel h0 hE hf hc'
+        have := false_sound hO hF hC hG hApp hUn hInl 1000 Γ env _ b' fuel h0 hE hf hc'
           (hW _ he) f hf'
         simp [feval, feval_bool, this]
       · next x a b a1 a2 b' =>
@@ -3855,16 +3864,16 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
             rw [← Inox.Simplified.subst_eval hva 1000 b b hs]
             exact hq
           intro f hf
-          have e2 := holds_sound hO hF hC hG hApp hInl hU hty hE hW n _ _ fuel h0 hT hb hbq f hf
+          have e2 := holds_sound hO hF hC hG hApp hUn hInl hU hty hE hW n _ _ fuel h0 hT hb hbq f hf
           have hv : ∃ v', feval G O P f env' a1 = .Ok v' ∧ IsPrim v' = true := by
             rcases hk with hk | hk
             · obtain ⟨hh, v', rv, hm⟩ :=
-                lowers_eval hO hF hC hG hApp hInl fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ hk)
+                lowers_eval hO hF hC hG hApp hUn hInl fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ hk)
                 B env env' hE fuel (Int.self_le_toNat fuel) _ hva
               cases hh
               exact ⟨v', hm f hf, by rw [vr_prim rv rfl]; rfl⟩
             · obtain ⟨hh, v', rv, hm⟩ :=
-                lowers_eval hO hF hC hG hApp hInl fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ hk)
+                lowers_eval hO hF hC hG hApp hUn hInl fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ hk)
                 B env env' hE fuel (Int.self_le_toNat fuel) _ hva
               cases hh with
               | prim hp => exact ⟨v', hm f hf, by rw [vr_prim rv hp]; exact hp⟩
@@ -4741,6 +4750,15 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           exact ⟨hd, lowerV (L.sig R).ctors v, vk_of_vr rfl (hvr rfl),
             fun _ _ => by simp only [feval, hlv]⟩
     · cases hx'
+  have hUn : ∀ f c g, (L.sig R).unints f = some (c, g) → ∀ fuel vs r,
+      unintEval O R.program fuel f vs = .Ok r →
+      ∃ w j, CodeTy O R L g w ∧ codes j = some w ∧
+        fapply noGraph O R.program fuel w vs = .Ok r ∧
+        ∃ gc, appGraph O R L codes c = some gc ∧ gc [] = .Ok (.IntV j) := by
+    intro f c g h
+    have h0 : (L.sig R).unints f = none := rfl
+    rw [h0] at h
+    cases h
   have hAWsub : List.Sublist (AW.map Prod.fst) ((L.wkeys R).map Prod.fst) :=
     flatMap_sub fun e _ => wits_sub O R.program L.ω _ e
   have hnd' := of_decide_eq_true hnd
@@ -4935,7 +4953,7 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     have hl := hl' p.1 (List.mem_map.mpr ⟨y1, hy1, hy⟩)
     simp only [g, hpre, lookup_nodup hAWnd hpA] at hl
     simpa only [env_vars] using hl
-  exact ⟨_, holds_sound hO hF hC hGf hApp hInl hUp rfl hEnv hW 1000 q q' (max (max n Nt) 0)
+  exact ⟨_, holds_sound hO hF hC hGf hApp hUn hInl hUp rfl hEnv hW 1000 q q' (max (max n Nt) 0)
     (le_max_right _ _) (fun e he => hNt e he _ ((le_max_right n Nt).trans (le_max_left _ 0)))
     hqq hqN _ (Int.le_refl _)⟩
 
