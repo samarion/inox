@@ -1423,12 +1423,15 @@ def inferQs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List Expr �
 end
 
 /-- Each expression of the query is of `QTy`, and each base clause is the translation of one,
-which leaves its assumptions out. -/
+which leaves its assumptions out, or of a condition of its assumptions that holds where it is
+true, which is a Boolean of the fragment. -/
 def baseCheck (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (base query : List Term) :
     Bool :=
   (query.all fun s => (inferQ D S Γ (back (__eo_to_smt s))).isSome) &&
     base.all fun t => query.any fun s =>
-      decide (__eo_to_smt t = tr D S Γ (back (__eo_to_smt s)))
+      decide (__eo_to_smt t = tr D S Γ (back (__eo_to_smt s))) ||
+        (condsE (back (__eo_to_smt s))).any fun p =>
+          decide (infer D S Γ p = some .bool) && decide (__eo_to_smt t = tr D S Γ p)
 
 /-- The equations and the base clauses of `r` are the translations of the program and of the
 query read from them, which are of the fragment, with the datatypes that they mention. -/
@@ -1650,8 +1653,12 @@ theorem baseFor_of_check (hD : DataOk D) {S : List Sig} {Γ : List (Id × Ty)}
     List.any_eq_true] at h
   intro t ht
   obtain ⟨s, hs, hts⟩ := h.2 t ht
-  obtain ⟨q', hq'⟩ := Option.isSome_iff_exists.mp (h.1 s hs)
-  exact ⟨_, List.mem_map_of_mem hs, q', inferQ_sound hD S Γ _ _ hq', hts⟩
+  refine ⟨_, List.mem_map_of_mem hs, ?_⟩
+  simp only [Bool.or_eq_true, decide_eq_true_eq, List.any_eq_true, Bool.and_eq_true] at hts
+  rcases hts with hts | ⟨p, hp, hpi, hpt⟩
+  · obtain ⟨q', hq'⟩ := Option.isSome_iff_exists.mp (h.1 s hs)
+    exact .inl ⟨q', inferQ_sound hD S Γ _ _ hq', hts⟩
+  · exact .inr ⟨p, hp, infer_sound hD S Γ p .bool hpi, hpt⟩
 
 /-- The expressions of the query are of `QTy`. -/
 theorem query_ty_of_check (hD : DataOk D) {S : List Sig} {Γ : List (Id × Ty)}

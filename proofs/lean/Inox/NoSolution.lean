@@ -129,10 +129,12 @@ theorem satisfies_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   rfl
 
 /-- The base clauses `base` are the translations of the expressions `qs` of a query over the
-free variables `Γ`, which are of `QTy`. -/
+free variables `Γ`, which are of `QTy`, or of the conditions of their assumptions that hold where
+they are true (`condsE`), which are Booleans of the fragment. -/
 def BaseFor (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (qs : List Expr)
     (base : List Term) : Prop :=
-  ∀ t ∈ base, ∃ q ∈ qs, ∃ q', QTy D S Γ q q' ∧ __eo_to_smt t = tr D S Γ q
+  ∀ t ∈ base, ∃ q ∈ qs, (∃ q', QTy D S Γ q q' ∧ __eo_to_smt t = tr D S Γ q) ∨
+    ∃ p ∈ condsE q, HasTy D S Γ p .BooleanType ∧ __eo_to_smt t = tr D S Γ p
 
 /-- The values `vs` of the free variables `Γ` are a solution of the query `qs`: each of its
 expressions evaluates to `true`, with some fuel. -/
@@ -166,8 +168,10 @@ theorem no_solution (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping) (hS 
     (good_star hO hty hS hP htot hE cd hM0 (wf_varsModel hS.data hM0 hvs) rfl)
     (satisfies_star hO hty hS hP hΓ hM0 cd hvs hbs [] ?_)
   intro t ht
-  obtain ⟨q, hq, q', hqq, htr⟩ := hbase t ht
+  obtain ⟨q, hq, h⟩ := hbase t ht
   obtain ⟨n, hn⟩ := hsol q hq
-  exact ⟨q', hasTy_of_q hqq, htr.trans (tr_of_q hqq), n, eval_of_q hqq _ _ hn⟩
+  rcases h with ⟨q', hqq, htr⟩ | ⟨p, hp, hpt, htr⟩
+  · exact ⟨q', hasTy_of_q hqq, htr.trans (tr_of_q hqq), n, eval_of_q hqq _ _ hn⟩
+  · exact ⟨p, hpt, htr, n, cond_eval q hn p hp⟩
 
 end Inox.Bridge

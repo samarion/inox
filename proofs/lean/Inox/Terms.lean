@@ -1155,16 +1155,27 @@ def addDefinitions (eqs : List Equation) (base : List Term) (fresh : List Step) 
   return orderSteps (fresh ++ kept)
 
 /-- The source expressions and the definitions of the local symbols of the instances, as Logos
-reads them, if it can read them with the other clauses; failing that, the definitions alone; and
-failing that, neither. -/
+reads them, without the definitions of the symbols that nothing declares, which no clause
+mentions, if it can read them with the other clauses; failing that, the definitions alone, or the
+source expressions alone; and failing that, neither. -/
 def usableDefinitions (checked : Checked) : Checked :=
+  let names : Std.HashSet String := Std.HashSet.ofList
+    ((declarations checked).flatMap fun c => (declaredNames c).getD [])
+  let checked := { checked with defined := checked.defined.map (·.filter fun (v, _) =>
+    match v with
+    | .atom n => names.contains n
+    | _ => true) }
   match parseProof (clauseText checked) with
   | .ok _ => checked
   | .error _ =>
-    let checked := { checked with expressions := [] }
-    match parseProof (clauseText checked) with
-    | .ok _ => checked
-    | .error _ => { checked with defined := [] }
+    let defs := { checked with expressions := [] }
+    match parseProof (clauseText defs) with
+    | .ok _ => defs
+    | .error _ =>
+      let exprs := { checked with defined := [] }
+      match parseProof (clauseText exprs) with
+      | .ok _ => exprs
+      | .error _ => { defs with defined := [] }
 
 /-- The kind of each fact of the rules, with its clause as the certificate states it: the kinds of
 the rules that state facts, in the order of `applied`. -/
@@ -1334,6 +1345,21 @@ def termStepsOf (checked : Checked) (terms : List Term) : Except String TermStep
           completeBase := completeBase.length,
           kinds := factKinds checked ++ completeFacts.map fun (_, c) => ("complete", c) }
 
+/-- The marked assumption `(ite (xor c false) b b)` (`markAssumes`) is in `t`. -/
+def hasMark : Term → Bool
+  | .Apply (.Apply (.Apply (.UOp .ite) (.Apply (.Apply (.UOp .xor) _) (.Boolean false))) _) _ =>
+    true
+  | .Apply f a => hasMark f || hasMark a
+  | _ => false
+
+/-- The conditions of the marked assumptions of `t` (`markAssumes`) that hold where `t` is true:
+those around it and those of its conjuncts. -/
+def condTerms : Term → List Term
+  | .Apply (.Apply (.Apply (.UOp .ite) (.Apply (.Apply (.UOp .xor) c) (.Boolean false))) b) _ =>
+    c :: condTerms b
+  | .Apply (.Apply (.UOp .and) a) b => condTerms a ++ condTerms b
+  | _ => []
+
 /-- Parses the proof and the clauses, and makes the steps of the rules. -/
 def termSteps (checked : Checked) : Except String TermSteps :=
   match parseProof checked.proof with
@@ -1350,8 +1376,13 @@ def termSteps (checked : Checked) : Except String TermSteps :=
           | .ok (ms, _) => (expressionTerms checked terms).zip (expressionTerms checked ms)
           | .error _ => []
         else []
-      { r with assums,
-               query := r.base.map fun t => ((marked.find? (·.1 == t)).map (·.2)).getD t }
+      let query := r.base.map fun t => ((marked.find? (·.1 == t)).map (·.2)).getD t
+      -- the conditions of the assumptions that hold where the query does, which have no
+      -- assumption or binder and mention no constant of the steps, are base clauses too
+      let conds := ((query.flatMap condTerms).filter fun c =>
+        !hasMark c && noBinder (__eo_to_smt c) && mentionsNone r.fresh c &&
+          !r.base.contains c).eraseDups
+      { r with assums, query, base := r.base ++ conds }
 
 /-- A hash of a term, for the set of the clauses: equal terms have equal hashes, which is all
 `Std.HashSet` needs of it. -/
@@ -1450,6 +1481,8 @@ def lits (t : SmtTerm) (b : Bool) : List (SmtTerm × Bool) :=
     | .and x y, true => lits x true ++ lits y true
     | .or x y, false => lits x false ++ lits y false
     | .not x, b => lits x (!b)
+    | .ite c x y, b =>
+      if c = .Boolean true then lits x b else if c = .Boolean false then lits y b else []
     | .lt x y, b => [(.geq x y, !b)]
     | .geq x y, b => [(.lt x y, !b)]
     | .leq x y, b => [(.gt x y, !b)]

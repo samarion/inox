@@ -247,6 +247,21 @@ theorem lits_sound {M : SmtModel} (t : SmtTerm) (b : Bool)
     · exact h
     · simp only [__smtx_model_eval] at h
       exact lits_sound x (!b) (not_eq h) p hp
+  case ite c x y =>
+    simp only [lits, List.mem_cons] at hp
+    rcases hp with rfl | hp
+    · exact h
+    · by_cases hc : c = .Boolean true
+      · subst hc
+        simp only [↓reduceIte] at hp
+        simp only [__smtx_model_eval, __smtx_model_eval_ite] at h
+        exact lits_sound x b h p hp
+      · by_cases hc' : c = .Boolean false
+        · subst hc'
+          simp only [SmtTerm.Boolean.injEq, Bool.false_eq_true, ↓reduceIte] at hp
+          simp only [__smtx_model_eval, __smtx_model_eval_ite] at h
+          exact lits_sound y b h p hp
+        · simp [hc, hc'] at hp
   case lt x y =>
     simp only [lits, List.mem_cons, List.not_mem_nil, or_false] at hp
     simp only [__smtx_model_eval] at h

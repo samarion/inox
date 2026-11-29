@@ -862,8 +862,64 @@ theorem tr_of_q {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e') :
   | or hl _ ih => simp only [tr, trs_eq]; rw [map_zip_eq _ hl ih]
   | not _ ih => simp only [tr, ih]
 
+/-- The conditions of the assumptions of `q` that hold where `q` is true: those of the
+assumptions around it, and of those of its conjuncts. -/
+def condsE : Expr → List Expr
+  | .Assume p b => p :: condsE b
+  | .And es => es.attach.flatMap fun ⟨e, _⟩ => condsE e
+  | _ => []
+
 section Eval
 variable {G : Graph} {O : Oracle} {P : Program} {n : Int}
+
+theorem and_true_mem {env : Env} : ∀ {es : List Expr},
+    feval_and G O P n env es = .Ok (.BoolV true) →
+      ∀ e ∈ es, feval G O P n env e = .Ok (.BoolV true)
+  | [], _, e, he => by simp at he
+  | a :: es, h, e, he => by
+    rw [feval_and] at h
+    ok_split h
+    rename_i b hb
+    split at h
+    · next hbt =>
+      subst hbt
+      rcases List.mem_cons.mp he with rfl | he
+      · exact eval_bool_ok hb
+      · exact and_true_mem h e he
+    · cases h
+
+theorem cond_eval_lt {env : Env} : ∀ (k : Nat) (q : Expr), sizeOf q < k →
+    feval G O P n env q = .Ok (.BoolV true) →
+      ∀ p ∈ condsE q, feval G O P n env p = .Ok (.BoolV true)
+  | 0, _, hk, _, _, _ => absurd hk (Nat.not_lt_zero _)
+  | k + 1, q, hk, h, p, hp => by
+    cases q
+    all_goals first | (simp [condsE] at hp; done) | skip
+    case Assume a b =>
+      simp only [condsE] at hp
+      simp only [Expr.Assume.sizeOf_spec] at hk
+      rw [feval] at h
+      ok_split h
+      rename_i c hc
+      split at h
+      · next hct =>
+        subst hct
+        rcases List.mem_cons.mp hp with rfl | hp
+        · exact eval_bool_ok hc
+        · exact cond_eval_lt k b (by omega) h p hp
+      · cases h
+    case And es =>
+      simp only [condsE, List.mem_flatMap] at hp
+      simp only [Expr.And.sizeOf_spec] at hk
+      rw [feval] at h
+      obtain ⟨⟨e, he⟩, _, hpe⟩ := hp
+      have := List.sizeOf_lt_of_mem he
+      exact cond_eval_lt k e (by omega) (and_true_mem h e he) p hpe
+
+/-- Where `q` is true, so are the conditions of its assumptions. -/
+theorem cond_eval {env : Env} (q : Expr) (h : feval G O P n env q = .Ok (.BoolV true)) :
+    ∀ p ∈ condsE q, feval G O P n env p = .Ok (.BoolV true) :=
+  cond_eval_lt _ q (Nat.lt_succ_self _) h
 
 theorem eval_bool_of {env : Env} {e e' : Expr}
     (h : ∀ v, feval G O P n env e = .Ok v → feval G O P n env e' = .Ok v) {b : Bool}

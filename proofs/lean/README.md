@@ -1038,7 +1038,7 @@ cd proofs/lean/verification && lake build inox-solution
 
 The first build compiles the modules that the executable imports, those of
 Mathlib too, which takes a quarter of an hour. Of the 72 certificates of the
-corpus, the checks hold of 42. Most of the others have first-class functions,
+corpus, the checks hold of 43. Most of the others have first-class functions,
 which the fragment doesn't have: free variables of function types, lambdas,
 and the functions that Inox lifts out of them, which have no equation. 2 have
 a proof with a constant array, which Logos doesn't read.
@@ -1083,7 +1083,11 @@ assumptions inside them, for the base clauses, and once with them marked, for
 `r.query`, which `sourceCheck` checks the base clauses to be the translations
 of. `reachedCovered` accepts the clause of an assumption, of a divisor or of an
 error that the evaluation of an expression of the query goes through
-(`Paths.assumedQuery`), since a solution gives the query a value. The checks
+(`Paths.assumedQuery`), since a solution gives the query a value. The
+conditions of the assumptions around an expression of the query and its
+conjuncts hold where it is true (`condsE`, `cond_eval`), so those without
+assumptions or binders that mention no fresh symbol are base clauses too
+(`condTerms`, `BaseFor`), and the calls in them are reached. The checks
 hold of the certificates of queries that divide by zero, that reach an error,
 and that assume what doesn't hold. An assumption whose condition still has a
 marker, such as the typing of a free variable of a type that is not a sort of

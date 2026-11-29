@@ -857,9 +857,11 @@ theorem no_solution_of_reached {G : Graph} {O : Oracle} (sound : LogosSound) (hO
       ∃ n v, feval G O (programWith (dataOf r) r.equations extra) n
         (Env.Env [] bs) q = .Ok v := by
     intro t ht
-    obtain ⟨q, hq, q', hqq, htr⟩ := hB t ht
+    obtain ⟨q, hq, h⟩ := hB t ht
     obtain ⟨n, hn⟩ := hsol q hq
-    exact ⟨q', hasTy_of_q hqq, htr.trans (tr_of_q hqq), n, _, eval_of_q hqq _ _ hn⟩
+    rcases h with ⟨q', hqq, htr⟩ | ⟨p, hp, hpt, htr⟩
+    · exact ⟨q', hasTy_of_q hqq, htr.trans (tr_of_q hqq), n, _, eval_of_q hqq _ _ hn⟩
+    · exact ⟨p, hpt, htr, n, _, cond_eval q hn p hp⟩
   refine no_good_model_of_accept_only sound hty
     (Agrees G O (programWith (dataOf r) r.equations extra) (dataOf r)
       (sigsR r) (varsOf (sigsR r) r.query) (Env.Env [] bs)) hAccept hr hcheck
@@ -873,9 +875,11 @@ theorem no_solution_of_reached {G : Graph} {O : Oracle} (sound : LogosSound) (hO
       varsOk_star hΓ M0 cd hbs []⟩
     (satisfies_star hO hty hS hP hΓ hM0 cd hvs hbs [] ?_)
   intro t ht
-  obtain ⟨q, hq, q', hqq, htr⟩ := hB t ht
+  obtain ⟨q, hq, h⟩ := hB t ht
   obtain ⟨n, hn⟩ := hsol q hq
-  exact ⟨q', hasTy_of_q hqq, htr.trans (tr_of_q hqq), n, eval_of_q hqq _ _ hn⟩
+  rcases h with ⟨q', hqq, htr⟩ | ⟨p, hp, hpt, htr⟩
+  · exact ⟨q', hasTy_of_q hqq, htr.trans (tr_of_q hqq), n, eval_of_q hqq _ _ hn⟩
+  · exact ⟨p, hpt, htr, n, cond_eval q hn p hp⟩
 
 /-- `no_solution_of_reached` for a certificate whose query and equations call only functions that
 the equations define: the query has no solution in the program of the equations. -/
