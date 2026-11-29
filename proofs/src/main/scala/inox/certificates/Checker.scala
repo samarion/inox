@@ -31,7 +31,7 @@ object Checker {
   private[certificates] def fail(msg: String): Nothing = throw new Failure(msg)
 
   /** The version of the certificates that the checker checks. */
-  val Version = "6"
+  val Version = "7"
 
   /** The s-expressions of `text`, whose atoms keep their text. */
   def parse(text: String): List[SExpr] = {
@@ -306,6 +306,8 @@ object Checker {
       SList(Atom("source-symbols") :: sourceSymbols),
       SList(Atom("simplifications") :: simplifications),
       SList(Atom("input") :: input),
+      // the lowering witness, which only the checker in Lean reads (see `inox.solvers.certificates`)
+      SList(Atom("lowering") :: _),
       SList(Atom("cpc") :: cpc))) =>
 
       if (version != Version) fail(s"the certificate has version $version, and the checker checks version $Version")
