@@ -361,6 +361,125 @@ theorem ofTy_of_has_type {O : Oracle} (hO : O.Sound) {fns cs ss is eqs}
         · simp at h
       | _ => simp at h
 
+/-- The type of the first field `sel` of the fields `fs`. -/
+def fieldTy : List Param → Id → Option Ty
+  | [], _ => none
+  | .Param f T :: fs, sel => if f = sel then some T else fieldTy fs sel
+
+/-- The constructor of the sort `s` of the constructors `cs`, where it has only one. -/
+def onlyCtor (cs : List Constructor) (s : Id) : Option Constructor :=
+  match cs.filter (fun | .Constructor _ s' _ => s' == s) with
+  | [k] => some k
+  | _ => none
+
+/-- The invariant `f` of the field `sel` of the variable `x`, as Inox assumes it of a variable of
+a datatype: `(ite true (f x.sel) true)`. -/
+def invTyping (x sel f : Id) : Expr :=
+  .IfExpr (.BooleanLiteral true) (.FunctionInvocation f [] [.ADTSelector (.Variable x) sel])
+    (.BooleanLiteral true)
+
+/-- The invariants of the fields of the variables of the input of datatypes without type
+parameters and with one constructor, which hold of the values of their types. -/
+def typings (R : InputRead) : List Expr :=
+  R.vars.flatMap fun p => match R.vars.lookup p.1 with
+    | some (.ADTType s []) => match lookup_sort R.sorts s, onlyCtor R.ctors s with
+      | .Ok (.Sort _ [] _ _), some (.Constructor _ _ fs) =>
+        (fieldNames fs).filterMap fun sel => match fieldTy fs sel with
+          | some (.ADTType s' []) => match lookup_sort R.sorts s' with
+            | .Ok (.Sort _ _ (some f) _) => some (invTyping p.1 sel f)
+            | _ => none
+          | _ => none
+      | _, _ => []
+    | _ => []
+
+theorem select_typed {O : Oracle} (hO : O.Sound) {P : Program} {sel : Id} {U : Ty} :
+    ∀ (fs : List Param) (vs : List Value) (env : Env),
+      O.params_have_types P env vs fs = true → fieldTy fs sel = some U →
+      ∃ w env', select_field fs vs sel = .Ok w ∧ O.has_type P env' w U = true ∧
+        env_types env' = env_types env
+  | [], _, _, _, hU => by simp [fieldTy] at hU
+  | .Param f T :: fs, vs, env, h, hU => by
+    rw [hO.params_have_types] at h
+    cases vs with
+    | nil => simp at h
+    | cons v vs =>
+      simp only [Bool.and_eq_true] at h
+      simp only [fieldTy] at hU
+      by_cases hf : f = sel
+      · simp only [hf, if_true, Option.some.injEq] at hU
+        subst hU
+        exact ⟨v, env, by simp [select_field, hf], h.1, rfl⟩
+      · simp only [hf, if_false] at hU
+        obtain ⟨w, env', hw, ht, he⟩ := select_typed hO fs vs _ h.2 hU
+        refine ⟨w, env', by simp [select_field, hf, hw], ht, ?_⟩
+        rw [he]; cases env; rfl
+
+theorem onlyCtor_eq {cs : List Constructor} {s c s2 : Id} {fs2 : List Param} {k : Constructor}
+    (hk : onlyCtor cs s = some k) (hm : Constructor.Constructor c s2 fs2 ∈ cs) (hs : s2 = s) :
+    k = .Constructor c s2 fs2 := by
+  unfold onlyCtor at hk
+  split at hk
+  · next k' hf =>
+    cases hk
+    have : Constructor.Constructor c s2 fs2 ∈ cs.filter
+        (fun | .Constructor _ s' _ => s' == s) := List.mem_filter.mpr ⟨hm, by simp [hs]⟩
+    rw [hf] at this
+    simp at this
+    exact this.symm
+  · cases hk
+
+/-- The invariant of a field of a variable of a datatype holds of a value of its type, with
+enough fuel. -/
+theorem typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} {bs : List Binding}
+    {x s sel f s0 c0 s1 s' s'0 : Id} {inv eq eq' : Option Id} {tp' : List Id} {fs : List Param}
+    {v : Value} (hx : lookup_var bs x = .Ok v)
+    (hv : O.has_type R.program (.Env [] []) v (.ADTType s []) = true)
+    (hs : lookup_sort R.sorts s = .Ok (.Sort s0 [] inv eq))
+    (hc : onlyCtor R.ctors s = some (.Constructor c0 s1 fs))
+    (hU : fieldTy fs sel = some (.ADTType s' []))
+    (hs' : lookup_sort R.sorts s' = .Ok (.Sort s'0 tp' (some f) eq')) :
+    ∃ N : Int, ∀ m, N ≤ m →
+      feval noGraph O R.program m (.Env [] bs) (invTyping x sel f) = .Ok (.BoolV true) := by
+  simp only [InputRead.program] at hv ⊢
+  rw [hO.has_type] at hv
+  cases v with
+  | ADTV c tps vs =>
+    simp only at hv
+    split at hv
+    · next c' s2 fs2 hc' =>
+      rw [hs] at hv
+      simp only [Bool.and_eq_true, decide_eq_true_eq, hO.resolve_all] at hv
+      obtain ⟨⟨rfl, rfl⟩, hp, _⟩ := hv
+      obtain ⟨hmem, _, _, hk⟩ := lookup_ctor_mem hc'
+      cases hk
+      have := onlyCtor_eq hc hmem rfl
+      cases this
+      obtain ⟨w, env', hw, hwt, hwe⟩ := select_typed hO fs vs _ hp hU
+      rw [hO.has_type] at hwt
+      cases w with
+      | ADTV d tps' ws =>
+        simp only at hwt
+        split at hwt
+        · next _ _ _ _ =>
+          rw [hs'] at hwt
+          simp only [Bool.and_eq_true, hO.invariant_holds, decide_eq_true_eq] at hwt
+          obtain ⟨_, _, N, hN⟩ := hwt
+          rw [hwe] at hN
+          simp only [env_types, bind_types] at hN
+          refine ⟨N, fun m hm => ?_⟩
+          rw [Inox.FMono.feval_none hO]
+          have hcall := (Inox.FMono.fcall_mono_all (G := noGraph) (O := O)
+            (P := .Program R.funs R.ctors R.sorts []
+              (if R.extEq then .ExtensionalEquality else .NoFunctionEquality)) hm f []
+            [] [.ADTV d tps' ws]).ok (by rw [Inox.FMono.fcall_none hO]; exact hN)
+          rw [Inox.FMono.fcall_none hO] at hcall
+          simp [invTyping, eval, eval_bool, eval_list, lookup_var, hx, hc', hw, hcall, env_types,
+            env_vars]
+        · simp at hwt
+      | _ => simp at hwt
+    · simp at hv
+  | _ => simp at hv
+
 /-- The value `v` is a function value of the type `T` of function values: a closure that,
 applied to values of the types of its parameters, has values of the type of its result. -/
 def FunTyped (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
@@ -504,7 +623,9 @@ def readInput (certificate : Sexp) : Except String InputRead := do
           else throw s!"the variable {x} is of a sort that isn't read"
         | _ => throw s!"the variable {x} is of a sort that isn't read"
   pure
-    { funs := read.map (·.1) ++ invFuns, sigs := read.map (·.2), query, vars
+    { funs := read.map (·.1) ++ invFuns, query, vars
+      sigs := read.map (·.2) ++ invs.map fun (s, _, _) =>
+        (s ++ "$inv", [.any], kindOfTy .BooleanType)
       ctors := sorts.flatMap fun (s, _, cs) => cs.map fun (c, ps) => .Constructor c s ps
       sorts := sorts.map fun (s, tps, _) =>
         .Sort s tps (if invs.any (·.1 == s) then some (s ++ "$inv") else none) none
@@ -611,7 +732,14 @@ def Link.of (R : InputRead) (r : TermSteps) : Link :=
   let Qt := queryOf r.query
   -- the expressions of the query that are those of the constraints, position by position
   let Qc := if Qt.length == R.final.length then Qt else Qt.filter (!litShape ·)
-  let N0 := ((R.final.zip Qc).map fun (q, q') => pairs 1000 q q').foldl Names.app {}
+  -- under an assumption that is not `true`, the names of `typings`, which it may assume
+  let under (q q' : Expr) : Names := match q' with
+    | .Assume _ (.BooleanLiteral true) => {}
+    | .Assume p b' =>
+      (typings R).foldl (fun acc e => acc.app (pairs 1000 e p)) (pairs 1000 q b')
+    | _ => {}
+  let N0 := ((R.final.zip Qc).map fun (q, q') => (pairs 1000 q q').app (under q q')).foldl
+    Names.app {}
   let N := funPairs R P (R.funs.length + 1) N0
   let D := dataOf r
   let Γt := varsOf (sigsR r) r.query
@@ -706,19 +834,23 @@ def appCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
 /-- Whether the constraint `q` of the input is lowered to the expression `q'` of the query where
 it holds: as an expression (`lowersCheck`), as the assumption that it holds, `(assume q' true)`,
 conjunct by conjunct, or, the negation of an implication, as the conjunction of its premise and
-of the negation of its conclusion. -/
-def holdsCheck (S : LSig) (Γ : Id → Option (Expr × LK)) : Nat → Expr → Expr → Bool
+of the negation of its conclusion. The query may also assume what an expression of `T`, which
+holds, is lowered to. -/
+def holdsCheck (S : LSig) (Γ : Id → Option (Expr × LK)) (T : List Expr) :
+    Nat → Expr → Expr → Bool
   | 0, _, _ => false
   | n + 1, q, q' =>
     lowersCheck S 1000 Γ q q' .any ||
     match q, q' with
-    | q, .Assume p (.BooleanLiteral true) => holdsCheck S Γ n q p
+    | q, .Assume p (.BooleanLiteral true) => holdsCheck S Γ T n q p
+    | q, .Assume p b' =>
+      holdsCheck S Γ T n q b' && T.any fun e => lowersCheck S 1000 Γ e p .any
     | .And qs, .And qs' =>
-      qs.length == qs'.length && (qs.zip qs').all fun (a, a') => holdsCheck S Γ n a a'
+      qs.length == qs'.length && (qs.zip qs').all fun (a, a') => holdsCheck S Γ T n a a'
     | .Not (.Implies a b), .And [a', b'] =>
-      holdsCheck S Γ n a a' && holdsCheck S Γ n (.Not b) b'
+      holdsCheck S Γ T n a a' && holdsCheck S Γ T n (.Not b) b'
     | .IfExpr c a b, .IfExpr c' a' b' =>
-      lowersCheck S 1000 Γ c c' .any && holdsCheck S Γ n a a' && holdsCheck S Γ n b b'
+      lowersCheck S 1000 Γ c c' .any && holdsCheck S Γ T n a a' && holdsCheck S Γ T n b b'
     | _, _ => false
 
 /-- Whether the variable `y` of the query is negated in `Qt`. -/
@@ -832,7 +964,7 @@ def linkCheck (R : InputRead) (r : TermSteps) : Bool :=
     (kind D s.ret).isSome && infer D (sigsR r) s.params b == kind D s.ret) &&
     R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunTy p.2) &&
     Qt.all (fun q' => litOk L Γt Qt q' ||
-      R.final.any fun q => holdsCheck S Γ 1000 q q') &&
+      R.final.any fun q => holdsCheck S Γ (typings R) 1000 q q') &&
     L.φ.all (fun (f, _) => match S.funs f with
       | some (g, ks, k) => funCheck S R.funs
           (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r)) f g ks k
@@ -1104,6 +1236,50 @@ theorem forall_zip_holds {α : Type} {p : α → α → Prop} {f : α → α →
   | [], _ :: _, hl, _, _, _, _ => by simp at hl
   | _ :: _, [], hl, _, _, _, _ => by simp at hl
 
+/-- The expressions of `typings` hold of values of the variables of the input of their types,
+with enough fuel. -/
+theorem typings_hold {O : Oracle} (hO : O.Sound) {R : InputRead} {vs : List Value}
+    {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs)
+    (hvs : List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
+      O.has_type R.program (Env.Env [] []) v T = true) ∨ FunTyped O R T v) vs
+      (R.vars.map Prod.snd)) :
+    ∀ e ∈ typings R, ∃ N : Int, ∀ m, N ≤ m →
+      feval noGraph O R.program m (.Env [] bs) e = .Ok (.BoolV true) := by
+  intro e he
+  simp only [typings, List.mem_flatMap] at he
+  obtain ⟨p, _, he⟩ := he
+  split at he
+  · next s hT =>
+    split at he
+    · next s0 inv eq c0 s1 fs hs hc =>
+      obtain ⟨sel, _, he⟩ := List.mem_filterMap.mp he
+      split at he
+      · next s' hU =>
+        split at he
+        · next s'0 tp' f eq' hs' =>
+          cases he
+          obtain ⟨v, hx, hv⟩ := bind_lookup_typed R.vars vs bs hbs hvs p.1 _ hT
+          rcases hv with hv | hv
+          · exact typing_holds hO hx hv.2 hs hc hU hs'
+          · simp [FunTyped] at hv
+        · cases he
+      · cases he
+    · simp at he
+  · simp at he
+
+/-- Fuel enough for each of a list of expressions is fuel enough for all. -/
+theorem fuel_all {Q : Int → Expr → Prop} :
+    ∀ (es : List Expr), (∀ e ∈ es, ∃ N : Int, ∀ m, N ≤ m → Q m e) →
+      ∃ N : Int, ∀ e ∈ es, ∀ m, N ≤ m → Q m e
+  | [], _ => ⟨0, by simp⟩
+  | e :: es, h => by
+    obtain ⟨N, hN⟩ := h e List.mem_cons_self
+    obtain ⟨N', hN'⟩ := fuel_all es fun e' he' => h e' (List.mem_cons_of_mem _ he')
+    refine ⟨max N N', fun e' he' m hm => ?_⟩
+    rcases List.mem_cons.mp he' with rfl | he'
+    · exact hN m (le_trans (le_max_left _ _) hm)
+    · exact hN' e' he' m (le_trans (le_max_right _ _) hm)
+
 /-- Where a constraint of the input holds, the expression of the query that it is lowered to
 holds (`holdsCheck`). -/
 theorem holds_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound)
@@ -1114,13 +1290,15 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
         ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VR S.ctors C r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps)
-    {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env}
+    {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} {T : List Expr}
     (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env') :
-    ∀ (n : Nat) (q q' : Expr) (fuel : Int), holdsCheck S Γ n q q' = true →
+    ∀ (n : Nat) (q q' : Expr) (fuel : Int),
+      (∀ e ∈ T, feval noGraph O Ps fuel env e = .Ok (.BoolV true)) →
+      holdsCheck S Γ T n q q' = true →
       feval noGraph O Ps fuel env q = .Ok (.BoolV true) →
       ∀ f, max fuel B ≤ f → feval G O P f env' q' = .Ok (.BoolV true)
-  | 0, _, _, _, h, _ => by simp [holdsCheck] at h
-  | n + 1, q, q', fuel, h, hq => by
+  | 0, _, _, _, _, h, _ => by simp [holdsCheck] at h
+  | n + 1, q, q', fuel, hT, h, hq => by
     unfold holdsCheck at h
     simp only [Bool.or_eq_true] at h
     rcases h with h | h
@@ -1132,8 +1310,18 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
     · split at h
       · next p =>
         intro f hf
-        have := holds_sound hO hF hC hG hApp hInl hE n q p fuel h hq f hf
+        have := holds_sound hO hF hC hG hApp hInl hE n q p fuel hT h hq f hf
         simp only [feval, feval_bool, this, dite_true]
+      · next p b' _ =>
+        simp only [Bool.and_eq_true, List.any_eq_true] at h
+        obtain ⟨hb, e, he, hep⟩ := h
+        intro f hf
+        obtain ⟨_, v', rv, hm⟩ :=
+          lowers_eval hO hF hC hG hApp hInl fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ hep)
+          B env env' hE fuel (Int.self_le_toNat fuel) _ (hT e he)
+        rw [vr_bool rv] at hm
+        have := holds_sound hO hF hC hG hApp hInl hE n q b' fuel hT hb hq f hf
+        simp only [feval, feval_bool, hm f hf, this, dite_true]
       · next qs qs' _ =>
         simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
         intro f hf
@@ -1141,14 +1329,14 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
         rw [eval_and_true] at hq ⊢
         intro e' he'
         obtain ⟨e, he, hh⟩ := forall_zip_holds h.1 h.2
-          (fun a b hab => holds_sound hO hF hC hG hApp hInl hE n a b fuel hab) e' he'
+          (fun a b hab => holds_sound hO hF hC hG hApp hInl hE n a b fuel hT hab) e' he'
         exact hh (hq e he) f hf
       · next a b a' b' =>
         simp only [Bool.and_eq_true] at h
         intro f hf
         obtain ⟨h1, h2⟩ := not_implies_true hq
-        have e1 := holds_sound hO hF hC hG hApp hInl hE n _ _ fuel h.1 h1 f hf
-        have e2 := holds_sound hO hF hC hG hApp hInl hE n _ _ fuel h.2 h2 f hf
+        have e1 := holds_sound hO hF hC hG hApp hInl hE n _ _ fuel hT h.1 h1 f hf
+        have e2 := holds_sound hO hF hC hG hApp hInl hE n _ _ fuel hT h.2 h2 f hf
         simp only [feval, feval_and, feval_bool, e1, e2, dite_true]
       · next c a b c' a' b' =>
         simp only [Bool.and_eq_true] at h
@@ -1165,9 +1353,9 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
           rw [hc']
           cases bc
           · simp only [Bool.false_eq_true, dite_false] at hq ⊢
-            exact holds_sound hO hF hC hG hApp hInl hE n _ _ fuel hb hq f hf
+            exact holds_sound hO hF hC hG hApp hInl hE n _ _ fuel hT hb hq f hf
           · simp only [dite_true] at hq ⊢
-            exact holds_sound hO hF hC hG hApp hInl hE n _ _ fuel ha hq f hf
+            exact holds_sound hO hF hC hG hApp hInl hE n _ _ fuel hT ha hq f hf
         · cases hq
         · cases hq
       · cases h
@@ -1758,7 +1946,10 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       · cases hpf
   obtain ⟨_, hn, hx⟩ := finalOf_refines hO R q0 n _ _ hfacts hn0
   rw [Inox.Closures.ext_bool hx, hfq] at hn
-  exact ⟨_, holds_sound hO hF hC hGf hApp hInl hEnv 1000 q q' n hqq
-    ((Inox.FMono.feval_none hO _ _ _).trans hn) _ (Int.le_refl _)⟩
+  obtain ⟨Nt, hNt⟩ := fuel_all _ (typings_hold hO hbs hvsI)
+  have hqN := (Inox.FMono.feval_mono_all (le_max_left n Nt) q _).ok
+    ((Inox.FMono.feval_none hO _ _ _).trans hn)
+  exact ⟨_, holds_sound hO hF hC hGf hApp hInl hEnv 1000 q q' (max n Nt)
+    (fun e he => hNt e he _ (le_max_right _ _)) hqq hqN _ (Int.le_refl _)⟩
 
 end Inox.Joined

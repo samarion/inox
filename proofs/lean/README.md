@@ -1371,13 +1371,16 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   of a quantifier may be renamed, a constraint that holds through a
   conditional is lowered to the conditional of what its branches are lowered
   to, and the selection of a component of a tuple that is constructed to the
-  component (`Lowers.tupleSel`). On the corpus, it holds of the 3
-  certificates of `error-is-infeasible`, the first 5 of
+  component (`Lowers.tupleSel`). The query may assume the invariant of a field
+  of a variable of a datatype with one constructor, as Inox assumes it of the
+  values of the datatype (`typings`), which holds of the values that Inox gives
+  their types (`typing_holds`), with enough fuel. On the corpus, it holds of
+  the 3 certificates of `error-is-infeasible`, the first 5 of
   `lets-and-assumptions-around-partial-terms`, the first 5 of
   `ground-terms-that-evaluate`, the first 4 of
   `arithmetic-over-partial-operands`, the 4 of
   `selections-of-constructions-with-partial-fields`, the first of
-  `real-division-by-zero-is-infeasible` and the 1st and 3rd of
+  `real-division-by-zero-is-infeasible` and the 3 of
   `constructions-under-invariants`, that of
   `bitvector-division-by-zero-is-total`, the first of
   `empty-function-codomains`, the first of
@@ -1386,7 +1389,7 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   3rd and 6th of `lambdas-with-partial-bodies-extensional`, the 4 of
   `functions-in-sets-and-fields-extensional` and the regression certificates of
   `LambdaPointers-Issue115` and `FunctionMatchers` and the first 2 of
-  `propositional-bound-quantifier`, 40 in all, as `inox-solution --input`
+  `propositional-bound-quantifier`, 41 in all, as `inox-solution --input`
   says.
   The encoders aren't in this theorem yet.
 - **The link between the proof and the script.** The checker checks that each
