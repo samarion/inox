@@ -530,10 +530,105 @@ def InputRead.partialOf (R : InputRead) (q : Expr) : Expr :=
   | some (_, ss) => Inox.Closures.stepsPartialX R.ctors R.sorts R.funs R.extEq [] ss q
   | none => q
 
+/-- The types whose values `dfltOf` gives, at the top level of a constraint: integers,
+booleans, and the type parameters, which no type argument binds there, such as the uninterpreted
+sorts of the input, whose values are the integers. -/
+def inhabited : Ty → Bool
+  | .IntegerType | .BooleanType | .TypeParameter _ => true
+  | _ => false
+
+/-- A value of an `inhabited` type. -/
+def inhabitant : Ty → Value
+  | .BooleanType => .BoolV false
+  | _ => .IntV 0
+
+/-- Whether a constraint never evaluates to `true` at the top level, where no type argument binds
+type parameters: as `never` finds, or it is a conjunction or an assumption of one that doesn't,
+or a universal quantifier over inhabited types of a body that is never `true`. -/
+def neverTop : Nat → Expr → Bool
+  | 0, _ => false
+  | n + 1, e => Inox.Closures.never 1000 true e ||
+    match e with
+    | .And es => es.any (neverTop n)
+    | .Assume _ a => neverTop n a
+    | .Forall ps body => ps.all (fun | .Param _ T => inhabited T) &&
+      Inox.Closures.never 1000 true body
+    | _ => false
+
 /-- Whether a constraint of the input is, after the steps of its simplification that hold, one
 that never evaluates to `true`. -/
 def InputRead.isFalse (R : InputRead) : Bool :=
-  R.query.any fun q => Inox.Closures.never 1000 true (R.partialOf q)
+  R.query.any fun q => neverTop 1000 (R.partialOf q)
+
+theorem pht_inhabitants {O : Oracle} (hO : O.Sound) {P : Program} :
+    ∀ (ps : List Param) (vars : List Binding),
+      ps.all (fun | .Param _ T => inhabited T) = true →
+      O.params_have_types P (.Env [] vars) (ps.map fun | .Param _ T => inhabitant T) ps = true
+  | [], _, _ => by rw [hO.params_have_types]; rfl
+  | .Param x T :: ps, vars, h => by
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    rw [hO.params_have_types]
+    simp only [List.map_cons, Bool.and_eq_true]
+    refine ⟨?_, by simpa [env_bind] using pht_inhabitants hO ps _ h.2⟩
+    rw [hO.has_type]
+    cases T <;> simp_all [inhabited, inhabitant, env_types, lookup_type]
+
+open Classical in
+/-- The body of a universal quantifier that is `true` is `true` at the values `vs` of the types
+of its parameters. -/
+theorem forall_inst_true {O : Oracle} {P : Program} {fuel : Int} {vars : List Binding}
+    {ps : List Param} {body : Expr} {vs : List Value}
+    (h : feval noGraph O P fuel (.Env [] vars) (.Forall ps body) = .Ok (.BoolV true))
+    (hvs : O.params_have_types P (.Env [] vars) vs ps = true) :
+    ∃ bs, feval noGraph O P fuel (.Env [] (append_env bs vars)) body = .Ok (.BoolV true) := by
+  simp only [feval] at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · split at h
+      · next hx =>
+        have := of_decide_eq_true hx vs
+        simp only [hvs, Bool.not_true, Bool.false_or, decide_eq_true_eq] at this
+        simp only [finstance] at this
+        split at this
+        · next bs _ => exact ⟨bs, this⟩
+        · cases this
+        · cases this
+      · cases h
+
+theorem neverTop_sound {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int} :
+    ∀ (n : Nat) (vars : List Binding) (e : Expr), neverTop n e = true →
+      eval O P fuel (.Env [] vars) e ≠ .Ok (.BoolV true)
+  | 0, _, _, h => by simp [neverTop] at h
+  | n + 1, vars, e, h => by
+    unfold neverTop at h
+    simp only [Bool.or_eq_true] at h
+    rcases h with h | h
+    · exact Inox.Closures.never_sound 1000 true e h
+    · intro hv
+      split at h
+      · next es =>
+        obtain ⟨x, hx, hn⟩ := List.any_eq_true.mp h
+        simp only [eval] at hv
+        exact neverTop_sound hO n vars x hn (Inox.Closures.eval_and_true hv x hx)
+      · next q a =>
+        simp only [eval] at hv
+        cases hq : eval_bool O P fuel (.Env [] vars) q with
+        | Ok b =>
+          rw [hq] at hv
+          simp only at hv
+          split at hv
+          · exact neverTop_sound hO n vars a h hv
+          · cases hv
+        | _ => rw [hq] at hv; cases hv
+      · next ps body =>
+        simp only [Bool.and_eq_true] at h
+        rw [← Inox.FMono.feval_none hO] at hv
+        obtain ⟨bs, hb⟩ := forall_inst_true hv (pht_inhabitants hO ps vars h.1)
+        rw [Inox.FMono.feval_none hO] at hb
+        exact Inox.Closures.never_sound 1000 true body h.2 hb
+      · cases h
 
 /-- The input has no solution where a constraint of it is, after the steps of its simplification
 that hold, one that never evaluates to `true`: the steps keep the values of the constraints up to
@@ -551,7 +646,7 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead}
     · exact Inox.Closures.refinesX_of Inox.Simplified.refines_refl
   obtain ⟨v', hv', hx⟩ := hr n _ _ (fun _ h => by simp at h) hv
   rw [Inox.Closures.ext_bool hx] at hv'
-  exact Inox.Closures.never_sound 1000 true _ hn hv'
+  exact neverTop_sound hO 1000 bs _ hn hv'
 
 /-- The expression that a source expression of the simplifications assumes the typing of its
 free variables of, and how many of them it assumes. -/
@@ -592,6 +687,22 @@ def readSimps (certificate : Sexp) : List (Expr × List Step) :=
       | some e, some steps => some (e, steps)
       | _, _ => none
     | _ => none
+
+/-- The type of a variable of the input of an uninterpreted sort, a symbol without a declaration,
+which Inox reads as a type parameter, or of function values over those and primitive sorts. -/
+def uninterpTy (t : Table) (s : Sexp) : Option Ty :=
+  let un (a : String) : Bool := a.contains '!' && t.kind a == ""
+  let base : Sexp → Option Ty := fun
+    | .atom a => if un a then some (.TypeParameter a) else primTy (.atom a)
+    | s => primTy s
+  match s with
+  | .atom a => if un a then some (.TypeParameter a) else none
+  | .expr (.atom "->" :: xs) => do
+    let Ts ← xs.mapM base
+    match Ts.reverse with
+    | U :: rest => pure (.FunctionType rest.reverse U)
+    | [] => none
+  | _ => none
 
 def orThrow {α : Type} (o : Option α) (why : String) : Except String α :=
   match o with
@@ -651,7 +762,9 @@ def readInput (certificate : Sexp) : Except String InputRead := do
         | some (.FunctionType Ts U) =>
           if U :: Ts |>.all fun T => isPrimTy T || isDataTy T then pure (x, .FunctionType Ts U)
           else throw s!"the variable {x} is of a sort that isn't read"
-        | _ => throw s!"the variable {x} is of a sort that isn't read"
+        | _ => match uninterpTy t s with
+          | some T => pure (x, T)
+          | none => throw s!"the variable {x} is of a sort that isn't read"
   pure
     { funs := read.map (·.1) ++ invFuns, query, vars
       sigs := read.map (·.2) ++ invs.map fun (s, _, _) =>
@@ -1772,6 +1885,7 @@ theorem has_of_typed {K : Id → Option (Id × List LK)} {cs : List Constructor}
   · exact .prim rfl
   · exact .prim rfl
   · exact .any _
+  · exact .prim rfl
   · exact .prim rfl
 
 /-- A value of a primitive type is lowered to its unsigned view. -/

@@ -95,9 +95,9 @@ theorem substParams_length (σ : List (Id × Ty)) :
 
 mutual
 /-- `v` is a value of the type `T` for the constructors `cs` and the sorts `ss`: an integer, a
-boolean, a real, a bit-vector, or a construction of a datatype, of the type arguments of the
+boolean, a real, a bit-vector, a construction of a datatype, of the type arguments of the
 type, whose fields are of their types, where the type parameters of the datatype are its type
-arguments. -/
+arguments, or an integer of a type parameter. -/
 inductive OfTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Prop where
   | int (i : Int) : OfTy cs ss .IntegerType (.IntV i)
   | bool (b : Bool) : OfTy cs ss .BooleanType (.BoolV b)
@@ -110,6 +110,9 @@ inductive OfTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Pr
       OfTy cs ss (.ADTType s tps) (.ADTV c tps vs)
   | bv {s : Bool} {w x : Int} (h : 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat) :
       OfTy cs ss (.BVType s w) (.BVV s w x)
+  /-- A value of a type parameter that no type argument binds, such as an uninterpreted sort of
+  the input: an integer, as Inox types it. -/
+  | tparam (a : Id) (i : Int) : OfTy cs ss (.TypeParameter a) (.IntV i)
 /-- The values `vs` are of the types of the fields `fs`, position by position. -/
 inductive OfTys (cs : List Constructor) (ss : List ADTSort) :
     List Param → List Value → Prop where
@@ -3246,6 +3249,7 @@ theorem typed_refl (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
   | _, _, .bool _ => by rw [hO.value_eq]; simp
   | _, _, .real _ => by rw [hO.value_eq]; simp
   | _, _, .bv _ => by rw [hO.value_eq]; simp
+  | _, _, .tparam _ _ => by rw [hO.value_eq]; simp
   | _, _, .adt _ _ _ hvs => by
     rw [hO.value_eq]
     simp only [hEq, dite_true]
@@ -3428,6 +3432,7 @@ theorem etaCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Construct
           | bool _ => simp at hw0
           | real _ => simp at hw0
           | bv _ => simp at hw0
+          | tparam _ _ => simp at hw0
           | @adt c0 s0 tps0 fs0 vs0 tparams0 inv0 eq0 hc0 hs0 hl0 hvs0 =>
             simp only [ctorsOf] at hc0
             simp only [hc0] at hw0
