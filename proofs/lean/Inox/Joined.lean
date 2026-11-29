@@ -834,6 +834,16 @@ def unintApps (us : List String) : Nat → Sexp → Sexp
   | n + 1, .expr items => .expr (items.map (unintApps us n))
   | _, s => s
 
+/-- The declarations of the datatypes of a declaration of mutually recursive ones, one by one,
+which are the same sorts of the program. -/
+def splitDatatypes : Sexp → List Sexp
+  | .expr [.atom "declare-datatypes", .expr sorts, .expr decls] =>
+    if sorts.length == decls.length && sorts.length > 1 then
+      (sorts.zip decls).map fun (s, d) =>
+        .expr [.atom "declare-datatypes", .expr [s], .expr [d]]
+    else [.expr [.atom "declare-datatypes", .expr sorts, .expr decls]]
+  | d => [d]
+
 /-- The symbols, but those of the uninterpreted functions `us`, which are read as variables. -/
 def unintTable (us : List String) (symbols : List Sexp) : Table :=
   Table.of (symbols.filter fun | .expr (.atom a :: _) => !us.contains a | _ => true)
@@ -885,7 +895,7 @@ def readInput (certificate : Sexp) : Except String InputRead := do
   -- the uninterpreted functions, which are read as variables of function values
   let unints := unintsOf definitions
   let us := unints.map (·.1)
-  let definitions := definitions.map (unintApps us 1000)
+  let definitions := (definitions.map (unintApps us 1000)).flatMap splitDatatypes
   let constraints := input.filterMap fun
     | .expr (.atom "constraint" :: i :: _) => some (unintApps us 1000 i)
     | _ => none
@@ -905,6 +915,7 @@ def readInput (certificate : Sexp) : Except String InputRead := do
     | none, .atom a =>
       if B.contains a then some .any else if t.kind a == "sort" then some (.data (t.id a)) else none
     | none, .expr (.atom "->" :: _) => some .any
+    | none, .expr [.atom "Set", _] => some .any
     | none, .expr (.atom a :: _ :: _) => if t.kind a == "sort" then some .any else none
     | none, _ => none
   let read ← fs.mapM fun f => do
