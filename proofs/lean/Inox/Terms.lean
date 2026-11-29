@@ -1289,7 +1289,8 @@ def typingConsts : Term → List Term
 `(=> (not d) …)`, as the rest of a dispatch of an application, and that neither the base clauses,
 the equations, the steps `fresh` nor the definitions `defs` mention, or that concludes an
 implication in the value of a definition of `fresh`, as the result of a function that no clause
-constrains in the conjunction of a typing, or that is the typing of a term in the unrolling of a
+constrains in the conjunction of a typing, or that ends the disjunction of such a value, as the
+rest of the dispatch of an application, or that is the typing of a term in the unrolling of a
 typing (`typingConsts`) of a definition, or that a fact `(=> b (= tp e))` unfolds, which the
 definitions may mention, and that is not the constant of a step: such a constant may be true. Nothing relies on this: the check decides that the steps are fresh. -/
 def unconstrained (eqs : List Equation) (base : List Term) (fresh : List Step) (defs : List Term)
@@ -1303,7 +1304,7 @@ def unconstrained (eqs : List Equation) (base : List Term) (fresh : List Step) (
     | .Apply (.Apply (.UOp .imp) _) c => lastDisjunct c
     | c => lastDisjunct c
   let results := fresh.flatMap fun st => match st with
-    | .define _ rhs => concluded rhs
+    | .define _ rhs => concluded rhs ++ (lastDisjunct rhs).toList
     | _ => []
   let typings := defs.flatMap (fun d => match d with
     | .Apply (.Apply (.UOp .eq) _) rhs => typingConsts rhs
