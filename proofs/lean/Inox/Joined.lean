@@ -410,10 +410,10 @@ theorem lookup_sort_noEq : ∀ {D : List Data} {s : Id} {x : ADTSort},
     · exact lookup_sort_noEq h
 
 /-- The sorts of the program of Logos have no equalities of their own. -/
-theorem sortEq_programWith (D : List Data) (eqs : List Equation) (extra : List FunDef) (c : Id) :
-    sort_equality (programWith D eqs extra) c = none := by
-  simp only [sort_equality, programWith]
-  cases lookup_ctor (D.flatMap ctorsOfData) c with
+theorem sortEq_programWithR (D : List Data) (Rf : List Refinement) (eqs : List Equation)
+    (extra : List FunDef) (c : Id) : sort_equality (programWithR D Rf eqs extra) c = none := by
+  simp only [sort_equality, programWithR]
+  cases lookup_ctor (D.flatMap (ctorsOfDataR Rf)) c with
   | Ok k =>
     cases k with
     | Constructor _ s _ =>
@@ -2359,7 +2359,8 @@ def Link.refinements (L : Link) (R : InputRead) : List Refinement :=
 
 /-- The program of Logos, with the functions that no equation defines lowered from the input. -/
 def linkProgram (R : InputRead) (r : TermSteps) : Program :=
-  programWith (dataOf r) r.equations (freeDefs (freeSigs r) (freeBodies R r))
+  programWithR (dataOf r) ((Link.of R r).refinements R) r.equations
+    (freeDefs (freeSigs r) (freeBodies R r))
 
 /-- The function `f` of the input is lowered to the function `g` of `P`. -/
 def funCheck (S : LSig) (fs P : List FunDef) (f g : Id) (ks : List LK) (k : LK) : Bool :=
@@ -2465,7 +2466,7 @@ def linkCheck (R : InputRead) (r : TermSteps) : Bool :=
         | none => true
       | _ => true) &&
     L.κ.all (fun (c, _) => match S.ctors c with
-      | some c' => ctorCheck S R.ctors R.sorts ((dataOf r).flatMap ctorsOfData)
+      | some c' => ctorCheck S R.ctors R.sorts ((dataOf r).flatMap (ctorsOfDataR (L.refinements R)))
           ((dataOf r).map fun d => .Sort d.name [] none none) c c'
       | none => true) &&
     L.κ.all (fun (c, _) => L.κ.all fun (d, _) => !(S.ctors c == S.ctors d) || c == d) &&
@@ -3467,15 +3468,16 @@ theorem appCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
     | _ => simp [isFunTy] at hf
   · cases h
 
-/-- The input has no solution: where the theorem of `no_solution_of_reached` holds of a
-certificate and its input is lowered to the program and the query that Logos reads from it
+/-- The input has no solution: where the theorem of `no_solution_of_reachedR` holds of a
+certificate, with the refinements of the fields of the input, and its input is lowered to the program and the query that Logos reads from it
 (`linkCheck`), no values of the variables of the input, of their types, make all its
 constraints evaluate to `true` in its program. -/
 theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
     (hcheck : r.check = true) (hsrc : sourceCheck r = true)
-    (hreached : reachedCheck r = true) {R : InputRead} (_hR : readInput certificate = .ok R)
+    {R : InputRead} (hreached : reachedCheckR r ((Link.of R r).refinements R) = true)
+    (_hR : readInput certificate = .ok R)
     (hlink : linkCheck R r = true) :
     ∀ vs, ¬ InputSolution O R vs := by
   intro vs ⟨hvsI, bs, hbs, hsol⟩
@@ -3506,7 +3508,7 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     · cases hf'
   have hC : Ctors R.program (linkProgram R r) (L.sig R) := by
     refine ⟨fun c c' hc => ?_, fun c d c' hc hd => ?_, fun f g f' hf hg => ?_,
-      fun c s ks hk => ?_, fun c p fs B hv => ?_, sortEq_programWith _ _ _⟩
+      fun c s ks hk => ?_, fun c p fs B hv => ?_, sortEq_programWithR _ _ _ _⟩
     · have hk := hctors (c, c') (Inox.Lowered.mem_of_lookup hc)
       simp only [show (L.sig R).ctors c = some c' from hc] at hk
       unfold ctorCheck at hk
@@ -3514,6 +3516,7 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       · next c0 s fs c1 s' fs' h1 h2 =>
         simp only [Bool.and_eq_true, beq_iff_eq] at hk
         obtain ⟨⟨⟨rfl, rfl⟩, hs'⟩, hfs⟩ := hk
+        rw [← hL] at h2
         exact ⟨fs, fs', ⟨s, h1⟩, ctorOf_of h2 hs', fieldsOk_of hfs⟩
       · cases hk
     · have hk := hκ (c, c') (Inox.Lowered.mem_of_lookup hc) (d, c')
@@ -3901,8 +3904,8 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs := by
     have hsrc' := hsrc
     simp only [sourceCheck, Bool.and_eq_true] at hsrc'
-    exact no_solution_of_reached sound hO hty hAccept hr hcheck hsrc hreached hGe
-      (freeOk_of_bodies (dataOk_of_check hsrc'.1.1.1.1) hsrc'.1.1.1.2 hbodies)
+    exact no_solution_of_reachedR sound hO hty hAccept hr hcheck hsrc hreached hGe
+      (freeOk_of_bodiesR _ (dataOk_of_check hsrc'.1.1.1.1) hsrc'.1.1.1.2 hbodies)
   refine hns _ ⟨hvs', bs', hbs', fun q' hq' => ?_⟩
   have hq1 := hq q' hq'
   simp only [Bool.or_eq_true, List.any_eq_true] at hq1

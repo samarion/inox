@@ -1421,28 +1421,32 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   of a datatype of the input is the value that the value of the query is
   lowered from (`upV`), which Inox gives the type of the parameter where Logos
   gives the value its type, as the fields of the datatype of Logos are of the
-  types of those of the input, refinements included (`up_typed`).
+  types of those of the input, refinements included (`up_typed`). The program
+  that the input is lowered to refines the fields of Logos as the input refines
+  the fields that they are lowered from (`Link.refinements`, `linkProgram`), so
+  the theorem on the terms that it takes is `no_solution_of_reachedR`.
   `no_input_solution_of_false` says that the input has no solution, without
   the certificate, where a constraint is, after the steps of its
   simplification that hold, one that never evaluates to `true` (`never`), as
-  the negation of a disjunction of `true`. On the corpus, they hold of
-  the 3 certificates of `error-is-infeasible`, the first 5 of
-  `lets-and-assumptions-around-partial-terms`, the first 5 of
-  `ground-terms-that-evaluate`, the first 4 of
-  `arithmetic-over-partial-operands`, the 4 of
-  `selections-of-constructions-with-partial-fields`, the first of
+  the negation of a disjunction of `true`. On the corpus, they hold of the 3
+  certificates of `error-is-infeasible`, the 5 of
+  `lets-and-assumptions-around-partial-terms`, the 5 of
+  `ground-terms-that-evaluate`, the 4 of `arithmetic-over-partial-operands`,
+  the 4 of `selections-of-constructions-with-partial-fields`, the first of
   `real-division-by-zero-is-infeasible` and the 3 of
   `constructions-under-invariants`, that of
   `bitvector-division-by-zero-is-total`, the first of
-  `empty-function-codomains`, the first of
+  `empty-function-codomains`, that of `empty-type-parameter`, that of
+  `unification`, the second of
+  `cache-tree-inside-and-outside-of-a-quantifier-domain`, the first of
   `quantifiers-in-connectives-over-partial-bodies` and its last 3, that of
-  `size-negative`,
-  the first of `none-comparisons-with-constructors-without-functions`, the 2nd,
-  3rd and 6th of `lambdas-with-partial-bodies-extensional`, the 4 of
+  `size-negative`, the first of
+  `none-comparisons-with-constructors-without-functions`, the 2nd, 3rd and 6th
+  of `lambdas-with-partial-bodies-extensional`, the 4 of
   `functions-in-sets-and-fields-extensional` and the regression certificates of
-  `LambdaPointers-Issue115`, `FunctionMatchers` and the second of
-  `Lambdas3`, and the first 2 of `propositional-bound-quantifier`, 45 in all,
-  as `inox-solution --input` says.
+  `LambdaPointers-Issue115`, `FunctionMatchers` and the second of `Lambdas3`,
+  and the first 2 of `propositional-bound-quantifier`, 48 in all, as
+  `inox-solution --input` says.
   The encoders aren't in this theorem yet.
 - **The link between the proof and the script.** The checker checks that each
   assumption of the proof is the text of an assert of the script, up to how

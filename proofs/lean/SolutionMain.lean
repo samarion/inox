@@ -72,13 +72,25 @@ def applies (certificate : Logos.Sexp) (remaining : Bool) : Option TermSteps × 
       else (some r, s!"{r.equations.length} functions, {r.query.length} expressions of the " ++
         s!"query, {r.facts.length} facts")
 
-/-- Whether `no_input_solution` applies to `certificate`, of which `no_solution_of_reached`
-holds with the terms `r`, and what to say of it. -/
+/-- The terms that Logos reads from `certificate`, where they are checked and in the fragment. -/
+def terms (certificate : Logos.Sexp) : Option TermSteps :=
+  match accept certificate with
+  | .error _ => none
+  | .ok checked =>
+    match termSteps checked with
+    | .error _ => none
+    | .ok r => if r.check && sourceCheck r then some r else none
+
+/-- Whether `no_input_solution` applies to `certificate`, of which Logos reads the terms `r`,
+and what to say of it. -/
 def joined (certificate : Logos.Sexp) (r : Option TermSteps) : Bool × String :=
   match Inox.Joined.readInput certificate, r with
   | .ok R, some r =>
-    if Inox.Joined.linkCheck R r then (true, "the input has no solution")
+    if reachedCheckR r ((Inox.Joined.Link.of R r).refinements R) && Inox.Joined.linkCheck R r then
+      (true, "the input has no solution")
     else if R.isFalse then (true, "the input has no solution: a constraint simplifies to false")
+    else if !reachedCheckR r ((Inox.Joined.Link.of R r).refinements R) then
+      (false, "the facts aren't reached in the program of the refined fields of the input")
     else (false, "the input isn't lowered to the query without simplifications")
   | .ok R, none =>
     if R.isFalse then (true, "the input has no solution: a constraint simplifies to false")
@@ -118,7 +130,7 @@ def main (args : List String) : IO UInt32 := do
             | some why => s!"; of the first other, {why}"
             | none => ""
           IO.println s!"  input: {c.covered.length} of {c.constraints} constraints{first}"
-          let (holds, why) := joined certificate r
+          let (holds, why) := joined certificate (terms certificate)
           if holds then inputs := inputs + 1
           IO.println s!"  no_input_solution: {why}"
       (← IO.getStdout).flush
