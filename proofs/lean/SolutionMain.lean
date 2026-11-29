@@ -18,7 +18,8 @@ With `--input` it also says, for each certificate, how many constraints of its i
 on the encoders covers (`Inox.Input.covers_encoded`: where they all evaluate to `true`, so do
 their encoded terms), and what the first of the others has that isn't read, and whether the
 theorem on the input itself applies (`Inox.Joined.no_input_solution`: the input has no
-solution), or why not.
+solution, or `Inox.Joined.no_input_solution_of_false`, where a constraint simplifies to one
+that is never `true`), or why not.
 
 It is an executable of the verification package, since the last two checks are defined over the
 semantics of Inox: `lake build inox-solution` in `proofs/lean/verification`.
@@ -74,14 +75,16 @@ def applies (certificate : Logos.Sexp) (remaining : Bool) : Option TermSteps × 
 /-- Whether `no_input_solution` applies to `certificate`, of which `no_solution_of_reached`
 holds with the terms `r`, and what to say of it. -/
 def joined (certificate : Logos.Sexp) (r : Option TermSteps) : Bool × String :=
-  match r with
-  | none => (false, "the theorem on the terms doesn't apply")
-  | some r =>
-    match Inox.Joined.readInput certificate with
-    | .error why => (false, s!"the input isn't read: {why}")
-    | .ok R =>
-      if Inox.Joined.linkCheck R r then (true, "the input has no solution")
-      else (false, "the input isn't lowered to the query without simplifications")
+  match Inox.Joined.readInput certificate, r with
+  | .ok R, some r =>
+    if Inox.Joined.linkCheck R r then (true, "the input has no solution")
+    else if R.isFalse then (true, "the input has no solution: a constraint simplifies to false")
+    else (false, "the input isn't lowered to the query without simplifications")
+  | .ok R, none =>
+    if R.isFalse then (true, "the input has no solution: a constraint simplifies to false")
+    else (false, "the theorem on the terms doesn't apply")
+  | .error _, none => (false, "the theorem on the terms doesn't apply")
+  | .error why, some _ => (false, s!"the input isn't read: {why}")
 
 def main (args : List String) : IO UInt32 := do
   let remaining := args.contains "--remaining"

@@ -523,6 +523,36 @@ theorem finalOf_refines {O : Oracle} (hO : O.Sound) (R : InputRead) (q : Expr) :
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) R.facts ss q e h
   · exact Inox.Closures.refinesX_of Inox.Simplified.refines_refl
 
+/-- What the constraint `q` is after the steps of its simplification that hold, each where those
+before it that hold have been taken, without the facts of the variables. -/
+def InputRead.partialOf (R : InputRead) (q : Expr) : Expr :=
+  match R.simps.find? (fun p => exprEq 1000 p.1 q) with
+  | some (_, ss) => Inox.Closures.stepsPartialX R.ctors R.sorts R.funs R.extEq [] ss q
+  | none => q
+
+/-- Whether a constraint of the input is, after the steps of its simplification that hold, one
+that never evaluates to `true`. -/
+def InputRead.isFalse (R : InputRead) : Bool :=
+  R.query.any fun q => Inox.Closures.never 1000 true (R.partialOf q)
+
+/-- The input has no solution where a constraint of it is, after the steps of its simplification
+that hold, one that never evaluates to `true`: the steps keep the values of the constraints up to
+closures, so at a Boolean they keep them. -/
+theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead}
+    (h : R.isFalse = true) : ∀ vs, ¬ InputSolution O R vs := by
+  intro vs ⟨_, bs, _, hsol⟩
+  obtain ⟨q, hq, hn⟩ := List.any_eq_true.mp h
+  obtain ⟨n, hv⟩ := hsol q hq
+  have hr : Inox.Closures.RefinesX (O := O) (P := R.program) [] q (R.partialOf q) := by
+    unfold InputRead.partialOf
+    split
+    · exact Inox.Closures.stepsPartialX_refines (P := R.program) hO rfl
+        (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) [] _ q
+    · exact Inox.Closures.refinesX_of Inox.Simplified.refines_refl
+  obtain ⟨v', hv', hx⟩ := hr n _ _ (fun _ h => by simp at h) hv
+  rw [Inox.Closures.ext_bool hx] at hv'
+  exact Inox.Closures.never_sound 1000 true _ hn hv'
+
 /-- The expression that a source expression of the simplifications assumes the typing of its
 free variables of, and how many of them it assumes. -/
 def untyped : Nat → Sexp → Nat × Sexp

@@ -1330,9 +1330,11 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   closure is in a set of closures where it is equal to one of them, a tester
   of a construction is a literal, and a conditional on a literal is its
   branch, through comparisons, negations, selectors, testers, applications,
-  memberships, insertions, conditionals and lets, and, where functions
-  aren't compared, the values of lets and the bodies of lambdas, where a
-  variable bound to a lambda of a ground body is that lambda. It proves that
+  memberships, insertions, conditionals, lets, implications, assumptions,
+  conjunctions, disjunctions, the bodies of quantifiers and the fields of
+  constructions of sorts without invariants, and, where functions aren't
+  compared, the values of lets and the bodies of lambdas, where a variable
+  bound to a lambda of a ground body is that lambda. It proves that
   the equality compares such values alike (`ext_same`), where the sorts have
   no equalities of their own, that a term that reads closures only through
   these operands has related values where they are related (`fl_ext`), so
@@ -1389,8 +1391,11 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   comparisons and to disjunctions, and implications to disjunctions. A
   constraint that is a quantifier is lowered, where it holds, to a quantifier
   over several parameters, whose values are those of the quantifiers of the
-  constraint and of its conclusions (`trueCheck`, `true_sound`). On the
-  corpus, it holds of
+  constraint and of its conclusions (`trueCheck`, `true_sound`).
+  `no_input_solution_of_false` says that the input has no solution, without
+  the certificate, where a constraint is, after the steps of its
+  simplification that hold, one that never evaluates to `true` (`never`), as
+  the negation of a disjunction of `true`. On the corpus, they hold of
   the 3 certificates of `error-is-infeasible`, the first 5 of
   `lets-and-assumptions-around-partial-terms`, the first 5 of
   `ground-terms-that-evaluate`, the first 4 of
@@ -1405,9 +1410,9 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   the first of `none-comparisons-with-constructors-without-functions`, the 2nd,
   3rd and 6th of `lambdas-with-partial-bodies-extensional`, the 4 of
   `functions-in-sets-and-fields-extensional` and the regression certificates of
-  `LambdaPointers-Issue115` and `FunctionMatchers` and the first 2 of
-  `propositional-bound-quantifier`, 44 in all, as `inox-solution --input`
-  says.
+  `LambdaPointers-Issue115`, `FunctionMatchers` and the second of
+  `Lambdas3`, and the first 2 of `propositional-bound-quantifier`, 45 in all,
+  as `inox-solution --input` says.
   The encoders aren't in this theorem yet.
 - **The link between the proof and the script.** The checker checks that each
   assumption of the proof is the text of an assert of the script, up to how

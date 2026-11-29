@@ -2422,7 +2422,9 @@ def exprEq : Nat → Expr → Expr → Bool
     | .Or es, .Or es' => all es es'
     | .Tuple es, .Tuple es' => all es es'
     | .FunctionInvocation f [] es, .FunctionInvocation g [] es' => f == g && all es es'
-    | .ADT c [] es, .ADT c' [] es' => c == c' && all es es'
+    | .ADT c tps es, .ADT c' tps' es' =>
+      c == c' && (tps.length == tps'.length && (tps.zip tps').all fun p => tyEq 100 p.1 p.2) &&
+        all es es'
     | .Let x a b, .Let y a' b' => x == y && exprEq n a a' && exprEq n b b'
     | .Forall ps b, .Forall ps' b' => paramsEq 1000 ps ps' && exprEq n b b'
     | .Lambda ps b, .Lambda ps' b' => paramsEq 1000 ps ps' && exprEq n b b'
@@ -2489,6 +2491,9 @@ theorem exprEq_eq : ∀ n e e', exprEq n e e' = true → e = e'
       | (obtain ⟨h1, h2, h3⟩ := h; rw [ih _ _ h1, list_eq_of_all ih (by simpa using h2) h3])
       | (obtain ⟨⟨h1, h2⟩, h3⟩ := h
          rw [list_eq_of_all ih (by simpa using h1) h2, tyEq_eq _ _ _ h3])
+      | (obtain ⟨⟨rfl, h1, h2⟩, h3, h4⟩ := h
+         rw [list_eq_of_all (tyEq_eq 100) (by simpa using h1) h2,
+           list_eq_of_all ih (by simpa using h3) h4])
       | cases h
 
 /-- The operations whose operands are matched position by position, by a tag. -/
