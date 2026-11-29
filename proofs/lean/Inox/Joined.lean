@@ -157,11 +157,12 @@ def sortOfTy : Ty → Option Id
 
 /-- A field of the type `T` of the input is lowered to a field of the type `T'` of Logos: they
 are the same type of integers, booleans or reals, or `M` matches the type of a datatype `T`
-with the datatype `T'`. -/
+with the datatype `T'`, or `T` refines a type that is lowered to `T'`. -/
 def fieldTyOk (M : List (Ty × Id)) (T T' : Ty) : Bool :=
   match T, T' with
   | .IntegerType, .IntegerType | .BooleanType, .BooleanType | .RealType, .RealType => true
   | .ADTType _ _, .ADTType s' [] => M.any fun (U, t) => tyEq 100 U T && t == s'
+  | .RefinementType _ U _, T' => fieldTyOk M U T'
   | _, _ => false
 
 /-- The fields `fs` of the input are lowered to the fields `fs'` of Logos, position by
@@ -2228,6 +2229,16 @@ def freeBody (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
 def freeBodies (R : InputRead) (r : TermSteps) : List Expr :=
   (freeSigs r).map fun s => ((freeBody R (Link.of R r) s).getD (.BooleanLiteral true))
 
+/-- The refinements of the fields of the constructors of Logos: those of the fields of the
+constructors of the input that `κ` and `σ` match with them. -/
+def Link.refinements (L : Link) (R : InputRead) : List Refinement :=
+  R.ctors.flatMap fun
+    | .Constructor c _ fs => match L.κ.lookup c with
+      | some c' => fs.filterMap fun
+        | .Param f (.RefinementType y _ p) => (L.σ.lookup f).map fun f' => (c', f', y, p)
+        | _ => none
+      | none => []
+
 /-- The program of Logos, with the functions that no equation defines lowered from the input. -/
 def linkProgram (R : InputRead) (r : TermSteps) : Program :=
   programWith (dataOf r) r.equations (freeDefs (freeSigs r) (freeBodies R r))
@@ -2489,6 +2500,7 @@ theorem lower_ty (hM : dataMapOk cs ss K D M = true) : ∀ {T : Ty} {v : Value} 
     cases T' <;> simp [fieldTyOk] at h
     exact ⟨.prim rfl, hr⟩
   | _, _, T', .bv _, h => by cases T' <;> simp [fieldTyOk] at h
+  | _, _, T', .refine hv, h => lower_ty hM hv (by rw [fieldTyOk] at h; exact h)
   | _, _, T', @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs _ hvs, h => by
     obtain ⟨s', rfl, hm⟩ := fieldTyOk_adt h
     have hd := List.all_eq_true.mp hM _ hm
@@ -2920,7 +2932,8 @@ theorem ofTy_of_has {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {S :
       simp only [bne_self_eq_false, Bool.false_or, List.all_eq_true] at hfs
       obtain ⟨ws, hws, hofs⟩ := ih.2.1 fs rfl (fun f T hm => hfs (.Param f T) hm)
       cases hws
-      exact .adt hl hls rfl (by simpa [List.zip_nil_left, Inox.Simplified.substParams_nil] using hofs)
+      exact .adt hl hls rfl
+        (by simpa [List.zip_nil_left, Inox.Simplified.substParams_nil] using hofs)
     · cases hs
   | wrap _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | code _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
