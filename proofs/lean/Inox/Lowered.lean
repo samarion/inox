@@ -432,6 +432,13 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- A negation, as what is implied by true. -/
   | notTrue {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ (.Not a) a' .any) :
       Lowers S Γ (.Not a) (.Implies (.BooleanLiteral true) a') .prim
+  /-- An implication, as the disjunction of the negation of its premise and its conclusion. -/
+  | implOr {Γ : Id → Option (Expr × LK)} {a b na b' : Expr} (ha : Lowers S Γ (.Not a) na .any)
+      (hb : Lowers S Γ b b' .any) : Lowers S Γ (.Implies a b) (.Or [na, b']) .prim
+  /-- An implication, as what is implied by true. -/
+  | implTrue {Γ : Id → Option (Expr × LK)} {a b e' : Expr}
+      (h : Lowers S Γ (.Implies a b) e' .any) :
+      Lowers S Γ (.Implies a b) (.Implies (.BooleanLiteral true) e') .prim
   /-- The negation of a conjunction, as the disjunction of the negations. -/
   | notAndNil {Γ : Id → Option (Expr × LK)} : Lowers S Γ (.Not (.And [])) (.Or []) .prim
   | notAndCons {Γ : Id → Option (Expr × LK)} {a a' : Expr} {es es' : List Expr}
@@ -1782,6 +1789,53 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     obtain ⟨_, _, r1, e1⟩ := iha Bf env env' hΓ fuel hfn _ (not_of hc)
     rw [vr_bool r1] at e1
     exact ⟨.prim rfl, _, .prim rfl, fun f hf => by simp [feval, feval_bool, e1 f hf]⟩
+  | implOr _ _ iha ihb =>
+    intro Bf env env' hΓ fuel hfn v hv
+    simp only [feval] at hv
+    split at hv
+    · next c hc =>
+      obtain ⟨_, _, r1, e1⟩ := iha Bf env env' hΓ fuel hfn _ (not_of (eval_bool_ok hc))
+      rw [vr_bool r1] at e1
+      cases c with
+      | true =>
+        simp only [dite_true] at hv
+        split at hv
+        · next d hd =>
+          obtain ⟨_, _, r2, e2⟩ := ihb Bf env env' hΓ fuel hfn _ (eval_bool_ok hd)
+          rw [vr_bool r2] at e2
+          cases hv
+          refine ⟨.prim rfl, _, .prim rfl, fun f hf => ?_⟩
+          simp only [feval]
+          rw [feval_or, feval_or, feval_or]
+          cases d <;> simp [feval_bool, e1 f (by omega), e2 f (by omega)]
+        · cases hv
+        · cases hv
+      | false =>
+        simp at hv
+        cases hv
+        refine ⟨.prim rfl, _, .prim rfl, fun f hf => ?_⟩
+        simp only [feval]
+        rw [feval_or]
+        simp [feval_bool, e1 f hf]
+    · cases hv
+    · cases hv
+  | implTrue _ ih =>
+    intro Bf env env' hΓ fuel hfn v hv
+    have hb : ∃ c, v = .BoolV c := by
+      simp only [feval] at hv
+      split at hv
+      · split at hv
+        · split at hv
+          · cases hv; exact ⟨_, rfl⟩
+          · cases hv
+          · cases hv
+        · cases hv; exact ⟨_, rfl⟩
+      · cases hv
+      · cases hv
+    obtain ⟨c, rfl⟩ := hb
+    obtain ⟨_, _, r1, e1⟩ := ih Bf env env' hΓ fuel hfn _ hv
+    rw [vr_bool r1] at e1
+    exact ⟨.prim rfl, _, .prim rfl, fun f hf => by simp [feval, feval_bool, e1 f hf]⟩
   | notAndNil =>
     intro Bf env env' hΓ fuel hfn v hv
     obtain ⟨c, hc, rfl⟩ := not_ok hv
@@ -2484,6 +2538,17 @@ def findVar (x : Id) : Nat → Expr → Expr → Option Expr
       | some (i, es), some (j, es') => if i == j then all es es' else none
       | _, _ => none
 
+/-- Whether `e` is `true`. -/
+def isTrueLit : Expr → Bool
+  | .BooleanLiteral true => true
+  | _ => false
+
+theorem isTrueLit_eq {e : Expr} (h : isTrueLit e = true) : e = .BooleanLiteral true := by
+  unfold isTrueLit at h
+  split at h
+  · rfl
+  · cases h
+
 mutual
 /-- Whether `e` is lowered to `e'` with values of the kind `k`, in at most `n` steps of the
 check. -/
@@ -2554,7 +2619,8 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         lowersCheck S n Γ b (.BVUnsignedToSigned b') .prim)
     | .Not a, .Not a' => Sub .prim k && lowersCheck S n Γ a a' .any
     | .Implies a b, .Implies a' b' =>
-      Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any
+      Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any ||
+      Sub .prim k && isTrueLit a' && lowersCheck S n Γ (.Implies a b) b' .any
     | .And es, .And es' => Sub .prim k && lowersAll S n Γ es es'
     | .Or es, .Or es' => Sub .prim k && lowersAll S n Γ es es'
     | .IfExpr c a b, .IfExpr c' a' b' =>
@@ -2628,6 +2694,8 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .Not (.And (a :: es)), .Or (a' :: es') =>
       Sub .prim k && lowersCheck S n Γ (.Not a) a' .any &&
         lowersCheck S n Γ (.Not (.And es)) (.Or es') .prim
+    | .Implies a b, .Or [na, b'] =>
+      Sub .prim k && lowersCheck S n Γ (.Not a) na .any && lowersCheck S n Γ b b' .any
     | _, _ => false
 
 /-- Whether each of `es` is lowered to the expression of `es'` at its position, with any
@@ -2767,9 +2835,11 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · simp only [Bool.and_eq_true] at h
         obtain ⟨hs, ha⟩ := h
         exact .weaken (.not (ih _ _ _ _ ha)) hs
-      · simp only [Bool.and_eq_true] at h
-        obtain ⟨⟨hs, ha⟩, hb⟩ := h
-        exact .weaken (.implies (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
+      · simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+        rcases h with ⟨⟨hs, ha⟩, hb⟩ | ⟨⟨hs, ht⟩, hb⟩
+        · exact .weaken (.implies (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
+        · rw [isTrueLit_eq ht]
+          exact .weaken (.implTrue (ih _ _ _ _ hb)) hs
       · simp only [Bool.and_eq_true] at h
         obtain ⟨hs, ha⟩ := h
         exact .weaken (iha _ _ _ ha).1 hs
@@ -2877,6 +2947,9 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · simp only [Bool.and_eq_true] at h
         obtain ⟨⟨hs, ha⟩, hr⟩ := h
         exact .weaken (.notAndCons (ih _ _ _ _ ha) (ih _ _ _ _ hr)) hs
+      · simp only [Bool.and_eq_true] at h
+        obtain ⟨⟨hs, ha⟩, hb⟩ := h
+        exact .weaken (.implOr (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
       · cases h
     · cases es with
       | nil =>

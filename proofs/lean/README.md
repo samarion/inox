@@ -1386,7 +1386,11 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   witness its parameters (`falseCheck`), whose values are values of the
   parameters that make its body false (`witness`, `false_sound`), and
   negations of comparisons and conjunctions are lowered to the opposite
-  comparisons and to disjunctions. On the corpus, it holds of
+  comparisons and to disjunctions, and implications to disjunctions. A
+  constraint that is a quantifier is lowered, where it holds, to a quantifier
+  over several parameters, whose values are those of the quantifiers of the
+  constraint and of its conclusions (`trueCheck`, `true_sound`). On the
+  corpus, it holds of
   the 3 certificates of `error-is-infeasible`, the first 5 of
   `lets-and-assumptions-around-partial-terms`, the first 5 of
   `ground-terms-that-evaluate`, the first 4 of
@@ -1396,13 +1400,13 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   `constructions-under-invariants`, that of
   `bitvector-division-by-zero-is-total`, the first of
   `empty-function-codomains`, the first of
-  `quantifiers-in-connectives-over-partial-bodies` and its 5th, that of
+  `quantifiers-in-connectives-over-partial-bodies` and its last 3, that of
   `size-negative`,
   the first of `none-comparisons-with-constructors-without-functions`, the 2nd,
   3rd and 6th of `lambdas-with-partial-bodies-extensional`, the 4 of
   `functions-in-sets-and-fields-extensional` and the regression certificates of
   `LambdaPointers-Issue115` and `FunctionMatchers` and the first 2 of
-  `propositional-bound-quantifier`, 42 in all, as `inox-solution --input`
+  `propositional-bound-quantifier`, 44 in all, as `inox-solution --input`
   says.
   The encoders aren't in this theorem yet.
 - **The link between the proof and the script.** The checker checks that each
