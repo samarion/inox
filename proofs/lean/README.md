@@ -1395,8 +1395,11 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   function is of its type when Inox gives it that type (`has_type`), so that
   the values of datatypes satisfy their invariants, and a function value is of
   its type when its applications to values of the types of its parameters have
-  values of the type of its result, as Inox types them, refinements included
-  (`FunTyped`), whatever the interpretations of the uninterpreted functions in
+  values of the type of its result, without refinements, and, where the
+  arguments are of the types of the parameters as Inox types them, refinements
+  included, the results are of the type of the result as Inox types them,
+  refinements included, those nested in it too, with the parameters of a
+  dependent type bound to the arguments (`FunTyped`), whatever the interpretations of the uninterpreted functions in
   the program, which the proof doesn't depend on (`no_input_solution_at`), where
   the interpretations are function values of the types of the functions, at
   their type arguments, as the variables of function values are
