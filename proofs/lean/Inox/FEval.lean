@@ -1134,13 +1134,13 @@ def fconstruct (G : Id → Option (List Value → Result Value)) (O : Oracle) (P
         | Result.Ok srt =>
           (match srt with
           | (ADTSort.Sort _ _ Option.none _) =>
-            (Result.Ok (Value.ADTV c (O.resolve_all (env_types env) tps) vs))
+            (Result.Ok (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
           | (ADTSort.Sort _ _ (Option.some inv) _) =>
-            (match (fcall G O P fuel inv tps (env_types env) (List.cons (Value.ADTV c (O.resolve_all (env_types env) tps) vs) List.nil)) with
+            (match (fcall G O P fuel inv tps (env_types env) (List.cons (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) List.nil)) with
             | Result.Ok holds =>
               (match holds with
               | (Value.BoolV true) =>
-                (Result.Ok (Value.ADTV c (O.resolve_all (env_types env) tps) vs))
+                (Result.Ok (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
               | _ =>
                 Result.Stuck)
             | Result.Stuck => Result.Stuck

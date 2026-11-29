@@ -1078,7 +1078,7 @@ theorem construct_noinv' (hO : O.Sound) {fns : List FunDef} {cs : List Construct
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
     (hP : P = .Program fns cs ss is eqm) {c : Id} (h : noInvCtor cs ss c = true) {tps : List Ty}
     (fuel : Int) (env : Env) (vs : List Value) :
-    construct O P fuel env c tps vs = .Ok (.ADTV c (O.resolve_all (env_types env) tps) vs) := by
+    construct O P fuel env c tps vs = .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) := by
   subst hP
   unfold noInvCtor at h
   cases hc : lookup_ctor cs c with
@@ -2179,7 +2179,7 @@ theorem eval_list_at {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr}
 theorem refinesG_ADT {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr} {i : Nat} {c : Id}
     {tps : List Ty} {es post : List Expr}
     (hc : ∀ fuel env vs, construct O P fuel env c tps vs =
-      .Ok (.ADTV c (O.resolve_all (env_types env) tps) vs))
+      .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
     (hd : es.drop i = t :: post) (h : RefinesG (O := O) (P := P) Fs G t t') :
     RefinesG (O := O) (P := P) Fs G (.ADT c tps es) (.ADT c tps (es.take i ++ t' :: post)) := by
   intro fuel env v hF hG hv
@@ -2307,7 +2307,7 @@ variable {O : Oracle} {P : Program}
 theorem rewriteX_refines (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {fe : Bool}
     (hfe : fe = false → funEq P = false)
     {nc : Id → Bool} (hnc : ∀ c, nc c = true → ∀ tps fuel env vs,
-      construct O P fuel env c tps vs = .Ok (.ADTV c (O.resolve_all (env_types env) tps) vs))
+      construct O P fuel env c tps vs = .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
     {r : List Fact → List (Id × Expr) → Expr → Option Expr}
     (hr : ∀ Fs G t t', r Fs G t = some t' → RefinesG (O := O) (P := P) Fs G t t') :
     ∀ (Fs : List Fact) (G : List (Id × Expr)) (p : List Nat) (e e' : Expr),

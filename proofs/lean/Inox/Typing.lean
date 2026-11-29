@@ -11,6 +11,23 @@ sorts alike type their values alike (`has_type_same`), whatever else they define
 values of the variables.
 -/
 
+namespace Inox.Semantics
+
+/-! The erasure of the refinements of types, which the type arguments of ADT values go through. -/
+
+@[simp] theorem erase_all_nil : erase_all [] = [] := rfl
+@[simp] theorem erase_all_cons (t : Ty) (ts : List Ty) :
+    erase_all (t :: ts) = erase t :: erase_all ts := rfl
+@[simp] theorem erase_int : erase .IntegerType = .IntegerType := rfl
+@[simp] theorem erase_bool : erase .BooleanType = .BooleanType := rfl
+@[simp] theorem erase_tparam (x : Id) : erase (.TypeParameter x) = .TypeParameter x := rfl
+@[simp] theorem erase_refinement (x : Id) (u : Ty) (p : Expr) :
+    erase (.RefinementType x u p) = erase u := rfl
+@[simp] theorem erase_adt (s : Id) (ts : List Ty) :
+    erase (.ADTType s ts) = .ADTType s (erase_all ts) := rfl
+
+end Inox.Semantics
+
 namespace Inox.Typing
 
 open Inox.Semantics
@@ -196,7 +213,7 @@ theorem has_type_adt (hO : O.Sound) {D : Sorts} {Q : Program} (hQ : SortsIn D Q)
     (tenv : List TypeBinding) (vars : List Binding) (c : Id) (vtps : List Ty)
     (vs : List Value) (args : List Ty) :
     O.has_type Q (.Env tenv vars) (.ADTV c vtps vs) (.ADTType s args) = true ↔
-      ∃ fs, ctors.lookup c = some fs ∧ vtps = O.resolve_all tenv args ∧
+      ∃ fs, ctors.lookup c = some fs ∧ vtps = erase_all (O.resolve_all tenv args) ∧
         O.params_have_types Q (.Env (bind_types tps args tenv) []) vs fs = true := by
   cases Q with
   | Program fns cs ss is eqs =>

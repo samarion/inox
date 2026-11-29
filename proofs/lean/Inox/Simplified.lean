@@ -3757,7 +3757,7 @@ theorem closedLit_eval {fns : List FunDef} {cs : List Constructor} {ss : List AD
         obtain ⟨t0, eq0, hs⟩ := noInvOf_eq hc
         obtain ⟨vs, hvs⟩ := eval_list_all (O := O) (P := .Program fns cs ss is eqm) (fuel := fuel)
           (env := env) es fun a ha => closedLit_eval n a (hes a ha)
-        refine ⟨.ADTV c (O.resolve_all (env_types env) tps) vs, ?_⟩
+        refine ⟨.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs, ?_⟩
         rw [eval, hvs]
         simp only [construct, hl, hs]
       · cases hc
