@@ -2859,13 +2859,21 @@ def freeBodies (R : InputRead) (r : TermSteps) : List Expr :=
   (freeSigs r).map fun s => ((freeBody R (Link.of R r) s).getD (.BooleanLiteral true))
 
 /-- The refinements of the fields of the constructors of Logos: those of the fields of the
-constructors of the input that `κ` and `σ` match with them. -/
+constructors of the input that `κ` and `σ` match with them, at the type arguments of the values
+that are lowered to them (`targs`). -/
 def Link.refinements (L : Link) (R : InputRead) : List Refinement :=
   R.ctors.flatMap fun
-    | .Constructor c _ fs => match L.κ.lookup c with
-      | some c' => fs.filterMap fun
-        | .Param f (.RefinementType y _ p) => (L.σ.lookup f).map fun f' => (c', f', y, p)
-        | _ => none
+    | .Constructor c s fs => match L.κ.lookup c with
+      | some c' =>
+        -- the fields at the type arguments of the values lowered to `c'`, whose refinements
+        -- may come from the type arguments, as that of `head : A` at `A = {y | y > 0}`
+        let tps := match lookup_sort R.sorts s with
+          | .Ok (.Sort _ tps _ _) => tps
+          | _ => []
+        fs.filterMap fun
+        | .Param f T => match Inox.Simplified.substTy (tps.zip (L.targs R c')) T with
+          | .RefinementType y _ p => (L.σ.lookup f).map fun f' => (c', f', y, p)
+          | _ => none
       | none => []
 
 /-- The program of Logos, with the functions that no equation defines lowered from the input. -/
@@ -4817,16 +4825,17 @@ variable (R : InputRead) (is : List Interpretation)
 theorem wkeys_interps (L : Link) : L.wkeys { R with interps := is } = L.wkeys R := rfl
 theorem dlc_interps (L : Link) (P : Program) (M : List (Id × List Ty × Id)) :
     dataLinkCheck { R with interps := is } L P M = dataLinkCheck R L P M := rfl
+theorem refs_interps (L : Link) : L.refinements { R with interps := is } = L.refinements R := by
+  simp only [Link.refinements, Link.targs]
 theorem lp_interps (r : TermSteps) :
     linkProgram { R with interps := is } r = linkProgram R r := by
-  unfold linkProgram freeBodies; rw [link_interps]; rfl
+  unfold linkProgram freeBodies; rw [link_interps, refs_interps]; rfl
 theorem fb_interps (r : TermSteps) :
     freeBodies { R with interps := is } r = freeBodies R r := by
   unfold freeBodies; rw [link_interps]; rfl
 theorem final_interps : InputRead.final { R with interps := is } = R.final := rfl
 theorem typings_interps : typings { R with interps := is } = typings R := rfl
 theorem exs_interps : Link.exs { R with interps := is } = Link.exs R := rfl
-theorem refs_interps (L : Link) : L.refinements { R with interps := is } = L.refinements R := rfl
 theorem app_interps (r : TermSteps) (L : Link) (x g : Id) :
     appCheck { R with interps := is } r L x g = appCheck R r L x g := rfl
 end Interps
@@ -4854,7 +4863,7 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   intro is _hit
   have e1 : reachedCheckR r ((Link.of { R with interps := is } r).refinements
       { R with interps := is }) = reachedCheckR r ((Link.of R r).refinements R) := by
-    rw [link_interps]; rfl
+    rw [link_interps, refs_interps]
   have e2 : linkCheck { R with interps := is } r = linkCheck R r := by
     unfold linkCheck
     simp only [link_interps, sig_interps, ctx_interps, wkeys_interps, dlc_interps, lp_interps,
