@@ -1468,7 +1468,13 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   (`resolve_inst`). The program that the input is lowered to refines the fields
   of Logos as the input refines the fields that they are lowered from
   (`Link.refinements`, `linkProgram`), so the theorem on the terms that it
-  takes is `no_solution_of_reachedR`.
+  takes is `no_solution_of_reachedR`. A value of such a datatype holds its type
+  arguments without their refinements, as Inox's evaluator builds it, so the
+  values of `List[{y > 0}]` and of `List[Int]` are of the same type arguments
+  (`OfTy.adt`), and the kinds of the constructors are those of their fields at
+  the type arguments of the instance that is matched (`Link.instTargs`,
+  `Link.instFields`), so that the parameters of function values may be of such
+  instances (`plainSort`, `plainField`).
   `no_input_solution_of_false` says that the input has no solution, without
   the certificate, where a constraint is, after the steps of its
   simplification that hold, one that never evaluates to `true` (`never`), as
@@ -1490,8 +1496,9 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   `functions-in-sets-and-fields-extensional` and the regression certificates of
   `LambdaPointers-Issue115`, `FunctionMatchers`, the second of `Lambdas3` and
   the third of `STLCTerms`, and the first 2 of
-  `propositional-bound-quantifier`, 50 in all, as `inox-solution --input`
-  says.
+  `propositional-bound-quantifier`, and the first 2 of
+  `cache-inductive-adt-inside-and-outside-of-a-quantifier-domain`, 52 in all,
+  as `inox-solution --input` says.
   The encoders aren't in this theorem yet.
 - **The link between the proof and the script.** The checker checks that each
   assumption of the proof is the text of an assert of the script, up to how

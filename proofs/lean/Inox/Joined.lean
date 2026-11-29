@@ -109,11 +109,11 @@ def kindOfTy : Ty → LK
   | _ => .prim
 
 /-- The type of function values that are read: of parameters that are integers, of datatypes
-without type arguments or of type parameters, and of an integer, Boolean or type parameter
+or of type parameters, and of an integer, Boolean or type parameter
 result. -/
 def isFunTy : Ty → Bool
   | .FunctionType Ts U =>
-    Ts.all (fun T => T matches .IntegerType || T matches .ADTType _ [] ||
+    Ts.all (fun T => T matches .IntegerType || T matches .ADTType _ _ ||
       T matches .TypeParameter _) &&
       (U matches .IntegerType || U matches .BooleanType || U matches .TypeParameter _)
   | _ => false
@@ -271,30 +271,66 @@ def funKinds (τ : List (Id × Id)) : Ty → Option (List LK × LK)
   | .FunctionType Ts U => some (Ts.map (paramKind τ), resKind τ U)
   | _ => none
 
-/-- A type of a field of a sort of `S`: the integers, a sort of `S` without type arguments, or a
-refinement of one of those. -/
-def plainField (S : List Id) : Ty → Bool
+/-- A type of a field of a sort of `S`: the integers, a sort `s` of `S` at the type arguments
+`A s`, or a refinement of one of those. -/
+def plainField (S : List Id) (A : Id → List Ty) : Ty → Bool
   | .IntegerType => true
-  | .ADTType s [] => S.contains s
-  | .RefinementType _ T _ => plainField S T
+  | .ADTType s Us => S.contains s && tysEqB Us (A s)
+  | .RefinementType _ T _ => plainField S A T
   | _ => false
 
-/-- The sort `s` of the input has no type parameters, and the fields of its constructors are of
-the types `plainField S`. -/
-def plainSort (cs : List Constructor) (ss : List ADTSort) (S : List Id) (s : Id) : Bool :=
-  (match lookup_sort ss s with
-    | .Ok (.Sort s' tparams _ _) => s' == s && tparams.isEmpty
-    | _ => false) &&
-  cs.all fun
-    | .Constructor _ s0 fs => s0 != s || fs.all fun | .Param _ T => plainField S T
+/-- The sort `s` of the input has as many type parameters as the type arguments `A s`, which
+have no refinements, and the fields of its constructors, at these type arguments, are of the
+types `plainField S A`. -/
+def plainSort (cs : List Constructor) (ss : List ADTSort) (S : List Id) (A : Id → List Ty)
+    (s : Id) : Bool :=
+  match lookup_sort ss s with
+  | .Ok (.Sort s' tparams _ _) => s' == s && tparams.length == (A s).length &&
+    tysEqB (erase_all (A s)) (A s) &&
+    cs.all fun
+      | .Constructor _ s0 fs => s0 != s ||
+        (Inox.Simplified.substParams (tparams.zip (A s)) fs).all fun
+          | .Param _ T => plainField S A T
+  | _ => false
+
+/-- The fields `fs` of a constructor of the sort `s` at the type arguments `A s`. -/
+def instFieldsA (ss : List ADTSort) (A : Id → List Ty) (s : Id) (fs : List Param) :
+    List Param :=
+  match lookup_sort ss s with
+  | .Ok (.Sort _ tparams _ _) => Inox.Simplified.substParams (tparams.zip (A s)) fs
+  | _ => fs
+
+theorem instFieldsA_of {ss : List ADTSort} {A : Id → List Ty} {s s' : Id} {tparams : List Id}
+    {inv eq : Option Id} (h : lookup_sort ss s = .Ok (.Sort s' tparams inv eq)) (fs : List Param) :
+    instFieldsA ss A s fs = Inox.Simplified.substParams (tparams.zip (A s)) fs := by
+  simp [instFieldsA, h]
+
+theorem plainSort_spec {cs : List Constructor} {ss : List ADTSort} {S : List Id}
+    {A : Id → List Ty} {s : Id} (h : plainSort cs ss S A s = true) :
+    ∃ tparams inv eq, lookup_sort ss s = .Ok (.Sort s tparams inv eq) ∧
+      tparams.length = (A s).length ∧ erase_all (A s) = A s ∧
+      ∀ c s0 fs, Constructor.Constructor c s0 fs ∈ cs → s0 = s →
+        ((Inox.Simplified.substParams (tparams.zip (A s)) fs).all fun
+          | .Param _ T => plainField S A T) = true := by
+  unfold plainSort at h
+  split at h
+  · next s' tparams inv eq hls =>
+    simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
+    obtain ⟨⟨⟨rfl, hl⟩, he⟩, hcs⟩ := h
+    refine ⟨tparams, inv, eq, hls, hl, tysEqB_eq he, fun c s0 fs hm hs => ?_⟩
+    have := hcs _ hm
+    subst hs
+    simpa using this
+  · cases h
 
 /-- The sorts of `S` that remain where those that `plainSort` doesn't hold of are left out, at
 most `n` times. -/
-def plainOf (cs : List Constructor) (ss : List ADTSort) : Nat → List Id → List Id
+def plainOf (cs : List Constructor) (ss : List ADTSort) (A : Id → List Ty) :
+    Nat → List Id → List Id
   | 0, S => S
   | n + 1, S =>
-    let S' := S.filter (plainSort cs ss S)
-    if S'.length == S.length then S else plainOf cs ss n S'
+    let S' := S.filter (plainSort cs ss S A)
+    if S'.length == S.length then S else plainOf cs ss A n S'
 
 /-- A type of a field of a datatype of `S` of Logos: the integers, the Booleans, or a datatype of
 `S`. -/
@@ -1433,29 +1469,32 @@ def ctxVar : Expr → Option Id
 theorem ctxVar_ctxOf (y : Id) (T : Ty) : ctxVar (ctxOf y T).1 = some y := by
   unfold ctxOf; split <;> rfl
 
-/-- The sorts of the input whose values are integers and values of such sorts. -/
-def InputRead.plainSorts (R : InputRead) : List Id :=
-  plainOf R.ctors R.sorts (R.sorts.length + 1) (R.sorts.map fun | .Sort s _ _ _ => s)
+/-- The sorts of the input whose values, at the type arguments of the instance that is matched,
+are integers and values of such sorts. -/
+def Link.plainSorts (L : Link) (R : InputRead) : List Id :=
+  plainOf R.ctors R.sorts (L.instTargs R) (R.sorts.length + 1)
+    (R.sorts.map fun | .Sort s _ _ _ => s)
 
 /-- The plain sorts of the input whose constructors `κ` all matches, and whose fields are of
 such sorts. -/
 def Link.dataSorts (L : Link) (R : InputRead) : List Id :=
   let ok := fun s => R.ctors.all fun
     | .Constructor c s0 _ => s0 != s || (L.κ.lookup c).isSome
-  plainOf R.ctors R.sorts (R.sorts.length + 1) (R.plainSorts.filter ok)
+  plainOf R.ctors R.sorts (L.instTargs R) (R.sorts.length + 1) ((L.plainSorts R).filter ok)
 
 /-- The sort `s` of the input is one of the sorts `dataSorts`, which `plainSort` holds of, and
 whose constructors `κ` all matches. -/
 def Link.dataKind (L : Link) (R : InputRead) (s : Id) : Bool :=
   let S := L.dataSorts R
-  S.contains s && S.all (plainSort R.ctors R.sorts S) &&
+  S.contains s && S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
   R.ctors.all fun | .Constructor c s0 _ => !S.contains s0 || (L.κ.lookup c).isSome
 
 /-- What a variable of the input of the type `T` is lowered to, where it is matched with the
 variable `y` of the query: of the kind of the values of its sort for a sort of `dataKind`. -/
 def Link.ctxD (L : Link) (R : InputRead) (y : Id) (T : Ty) : Expr × LK :=
   match T with
-  | .ADTType s [] => if L.dataKind R s then (.Variable y, .data s) else ctxOf y T
+  | .ADTType s Us =>
+    if L.dataKind R s && tysEqB Us (L.instTargs R s) then (.Variable y, .data s) else ctxOf y T
   | _ => ctxOf y T
 
 theorem ctxVar_ctxD (L : Link) (R : InputRead) (y : Id) (T : Ty) :
@@ -1468,10 +1507,13 @@ theorem ctxVar_ctxD (L : Link) (R : InputRead) (y : Id) (T : Ty) :
 
 theorem ctxD_cases (L : Link) (R : InputRead) (y : Id) (T : Ty) :
     L.ctxD R y T = ctxOf y T ∨
-      ∃ s, T = .ADTType s [] ∧ L.dataKind R s = true ∧ L.ctxD R y T = (.Variable y, .data s) := by
+      ∃ s Us, T = .ADTType s Us ∧ L.dataKind R s = true ∧ tysEqB Us (L.instTargs R s) = true ∧
+        L.ctxD R y T = (.Variable y, .data s) := by
   unfold Link.ctxD; split
   · split
-    · next h => exact .inr ⟨_, rfl, h, rfl⟩
+    · next h =>
+      simp only [Bool.and_eq_true] at h
+      exact .inr ⟨_, _, rfl, h.1, h.2, rfl⟩
     · exact .inl rfl
   · exact .inl rfl
 
@@ -1515,10 +1557,10 @@ def appCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
     (sigsOf r.equations).all (·.name != g) && L.φ.all (·.2 != g) &&
     match T with
     | .FunctionType Ts U =>
-      let S := R.plainSorts
+      let S := L.plainSorts R
       let SD := plainDatas (dataOf r)
-      S.all (plainSort R.ctors R.sorts S) &&
-      Ts.all (fun T => plainField S T || (wrapTy L.τ T).isSome) &&
+      S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
+      Ts.all (fun T => plainField S (L.instTargs R) T || (wrapTy L.τ T).isSome) &&
       SD.all (plainData (dataOf r) SD) &&
       (freeSigs r).any fun s => s.name == g && resOk (dataOf r) L.τ U s.ret &&
         match s.params.map Prod.snd with
@@ -3210,30 +3252,33 @@ theorem has_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : List C
   | _, _, .tparam _ _ => .prim rfl
   | _, _, .refine h => by rw [kindOfTy]; exact has_of_typed h
 
-/-- The kinds of a constructor of a sort without type parameters are those of its fields. -/
-theorem sig_kinds_plain {L : Link} {R : InputRead} {S : List Id} {c s : Id} {fs : List Param}
-    (hc : lookup_ctor R.ctors c = .Ok (.Constructor c s fs)) (hκ : (L.κ.lookup c).isSome = true)
-    (hp : plainSort R.ctors R.sorts S s = true) :
-    (L.sig R).kinds c = some (s, [], fs.map fieldKindOf) := by
-  simp only [plainSort, Bool.and_eq_true] at hp
-  obtain ⟨hs, -⟩ := hp
+theorem instFields_eq (L : Link) (R : InputRead) (s : Id) (fs : List Param) :
+    L.instFields R s fs = instFieldsA R.sorts (L.instTargs R) s fs := by
+  unfold Link.instFields instFieldsA Link.instTargs
+  split
+  · next tps _ _ h =>
+    simp only [h]
+    cases tps <;> simp
+  · rfl
+
+/-- The kinds of a constructor that `κ` matches are those of its fields at the type arguments
+of the instance of its sort that is matched. -/
+theorem sig_kinds {L : Link} {R : InputRead} {c s : Id} {fs : List Param}
+    (hc : lookup_ctor R.ctors c = .Ok (.Constructor c s fs)) (hκ : (L.κ.lookup c).isSome = true) :
+    (L.sig R).kinds c =
+      some (s, L.instTargs R s, (instFieldsA R.sorts (L.instTargs R) s fs).map fieldKindOf) := by
   obtain ⟨c', hc'⟩ := Option.isSome_iff_exists.mp hκ
-  split at hs
-  · next s' tparams inv eq hls =>
-    simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at hs
-    obtain ⟨rfl, rfl⟩ := hs
-    simp [Link.sig, hc', hc, Link.instTargs, Link.instFields, hls,
-      Inox.Simplified.substParams_nil]
-  · cases hs
+  simp [Link.sig, hc', hc, instFields_eq]
 
 mutual
-/-- A value of a field type of the sorts `S`, which `plainSort` holds of, is of the kind of the
-field, where the constructors of those sorts are of their fields' kinds in `K`. -/
+/-- A value of a field type of the sorts `S`, which `plainSort` holds of at the type arguments
+`A`, is of the kind of the field, where the constructors of those sorts are of their fields'
+kinds in `K`. -/
 theorem has_data_of_ofTy {K : Id → Option (Id × List Ty × List LK)} {cs : List Constructor}
-    {ss : List ADTSort} {S : List Id} (hS : S.all (plainSort cs ss S) = true)
+    {ss : List ADTSort} {S : List Id} {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true)
     (hK : ∀ c s fs, lookup_ctor cs c = .Ok (.Constructor c s fs) → s ∈ S →
-      K c = some (s, [], fs.map fieldKindOf)) :
-    ∀ {T : Ty} {v : Value}, OfTy cs ss T v → plainField S T = true →
+      K c = some (s, A s, (instFieldsA ss A s fs).map fieldKindOf)) :
+    ∀ {T : Ty} {v : Value}, OfTy cs ss T v → plainField S A T = true →
       Has K Cd (fieldKindOfTy T) v
   | _, _, .int _, _ => .int _
   | _, _, .bool _, h => by simp [plainField] at h
@@ -3242,27 +3287,27 @@ theorem has_data_of_ofTy {K : Id → Option (Id × List Ty × List LK)} {cs : Li
   | _, _, .tparam _ _, h => by simp [plainField] at h
   | _, _, .refine hv, h => by
     rw [fieldKindOfTy]; exact has_data_of_ofTy hS hK hv (by rw [plainField] at h; exact h)
-  | _, _, @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs hl hvs, h => by
-    cases tps with
-    | cons _ _ => simp [plainField] at h
-    | nil =>
-    simp only [plainField, List.contains_iff_mem] at h
-    have hp := List.all_eq_true.mp hS s h
-    simp only [plainSort, Bool.and_eq_true, List.all_eq_true] at hp
-    have hf := hp.2 _ (lookup_ctor_mem hc).1
-    simp only [bne_self_eq_false, Bool.false_or] at hf
-    have h0 : tparams = [] := List.eq_nil_of_length_eq_zero hl
-    subst h0
-    simp only [List.zip_nil_left, Inox.Simplified.substParams_nil] at hvs
+  | _, _, @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs hl hvs vtps he, h => by
+    simp only [plainField, List.contains_iff_mem, Bool.and_eq_true] at h
+    obtain ⟨h, htp⟩ := h
+    cases tysEqB_eq htp
+    obtain ⟨tparams', inv', eq', hls, -, herase, hcs⟩ := plainSort_spec (List.all_eq_true.mp hS s h)
+    rw [hs] at hls
+    cases hls
+    rw [herase] at he
+    subst he
+    have hf := hcs _ _ _ (lookup_ctor_mem hc).1 rfl
     rw [fieldKindOfTy]
-    exact .data (hK c s fs hc h) (has_data_of_ofTys hS hK hvs hf)
+    have hk := hK c s fs hc h
+    rw [instFieldsA_of hs] at hk
+    exact .data hk (has_data_of_ofTys hS hK hvs hf)
 /-- `has_data_of_ofTy` of each field. -/
 theorem has_data_of_ofTys {K : Id → Option (Id × List Ty × List LK)} {cs : List Constructor}
-    {ss : List ADTSort} {S : List Id} (hS : S.all (plainSort cs ss S) = true)
+    {ss : List ADTSort} {S : List Id} {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true)
     (hK : ∀ c s fs, lookup_ctor cs c = .Ok (.Constructor c s fs) → s ∈ S →
-      K c = some (s, [], fs.map fieldKindOf)) :
+      K c = some (s, A s, (instFieldsA ss A s fs).map fieldKindOf)) :
     ∀ {fs : List Param} {vs : List Value}, OfTys cs ss fs vs →
-      (fs.all fun | .Param _ T => plainField S T) = true →
+      (fs.all fun | .Param _ T => plainField S A T) = true →
       Has K Cd (.tuple (fs.map fieldKindOf)) (.TupleV vs)
   | _, _, .nil, _ => .tupleNil
   | _, _, .cons hv hr, h => by
@@ -3311,7 +3356,7 @@ theorem lower_ty (hM : dataMapOk cs ss K D M = true) : ∀ {T : Ty} {v : Value} 
     exact ⟨.prim rfl, hr⟩
   | _, _, T', .bv _, h => by cases T' <;> simp [fieldTyOk] at h
   | _, _, T', .refine hv, h => lower_ty hM hv (by rw [fieldTyOk] at h; exact h)
-  | _, _, T', @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs _ hvs, h => by
+  | _, _, T', @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs _ hvs vtps he, h => by
     obtain ⟨s', rfl, hm⟩ := fieldTyOk_adt h
     have hd := List.all_eq_true.mp hM _ hm
     simp only [hs] at hd
@@ -3324,7 +3369,7 @@ theorem lower_ty (hM : dataMapOk cs ss K D M = true) : ∀ {T : Ty} {v : Value} 
         simp only [Bool.and_eq_true, beq_iff_eq] at hk
         obtain ⟨hn, hfs⟩ := hk
         obtain ⟨hr, hv⟩ := lower_tys hM hvs hfs
-        have hl : lowerV K (.ADTV c tps vs) = .ADTV c' [] (lowerVs K vs) := by
+        have hl : lowerV K (.ADTV c vtps vs) = .ADTV c' [] (lowerVs K vs) := by
           simp only [lowerV, hK, Option.getD_some]
         rw [hl]
         exact ⟨.adt hK hr, by simp only [HasV, true_and]; exact ⟨d, i, fs', hf, hn, hv⟩⟩
@@ -3921,21 +3966,19 @@ theorem codes_code (v : Value) : codes (Inox.Countable.valueCode v) = some v := 
 
 /-! ## Applications of function values over datatypes -/
 
-theorem ofTy_field {R : InputRead} {S : List Id} {k : LK} {v : Value}
-    (h1 : ∀ s, k = .data s → s ∈ S → OfTy R.ctors R.sorts (.ADTType s []) v)
+theorem ofTy_field {R : InputRead} {S : List Id} {A : Id → List Ty} {k : LK} {v : Value}
+    (h1 : ∀ s, k = .data s → s ∈ S → OfTy R.ctors R.sorts (.ADTType s (A s)) v)
     (h3 : k = .int → ∃ n, v = .IntV n) :
-    ∀ T, plainField S T = true → k = fieldKindOfTy T → OfTy R.ctors R.sorts T v := by
+    ∀ T, plainField S A T = true → k = fieldKindOfTy T → OfTy R.ctors R.sorts T v := by
   intro T hp hk
   cases T with
   | IntegerType =>
     obtain ⟨n, rfl⟩ := h3 hk
     exact .int n
   | ADTType s args =>
-    cases args with
-    | nil =>
-      simp only [plainField, List.contains_iff_mem] at hp
-      exact h1 s hk hp
-    | cons _ _ => simp [plainField] at hp
+    simp only [plainField, List.contains_iff_mem, Bool.and_eq_true] at hp
+    cases tysEqB_eq hp.2
+    exact h1 s hk hp.1
   | RefinementType x T p => exact .refine (ofTy_field h1 h3 T hp hk)
   | _ => simp [plainField] at hp
 
@@ -3943,11 +3986,11 @@ theorem ofTy_field {R : InputRead} {S : List Id} {k : LK} {v : Value}
 fields of the types `plainField S` are of those types, and a value of the kind of the integers is
 an integer. -/
 theorem ofTy_of_has {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {S : List Id}
-    (hS : S.all (plainSort R.ctors R.sorts S) = true) {k : LK} {v : Value}
+    (hS : S.all (plainSort R.ctors R.sorts S (L.instTargs R)) = true) {k : LK} {v : Value}
     (h : Has (L.sig R).kinds Cd k v) :
-    (∀ s, k = .data s → s ∈ S → OfTy R.ctors R.sorts (.ADTType s []) v) ∧
+    (∀ s, k = .data s → s ∈ S → OfTy R.ctors R.sorts (.ADTType s (L.instTargs R s)) v) ∧
     (∀ fs : List Param, k = .tuple (fs.map fieldKindOf) →
-      (∀ f T, .Param f T ∈ fs → plainField S T = true) →
+      (∀ f T, .Param f T ∈ fs → plainField S (L.instTargs R) T = true) →
         ∃ vs, v = .TupleV vs ∧ OfTys R.ctors R.sorts fs vs) ∧
     (k = .int → ∃ n, v = .IntV n) := by
   induction h with
@@ -3987,25 +4030,13 @@ theorem ofTy_of_has {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {S :
         cases hc
     obtain ⟨hmem, _, _, hk⟩ := Inox.Simplified.lookup_ctor_mem hl
     cases hk
-    have hp := List.all_eq_true.mp hS s hm
-    simp only [plainSort, Bool.and_eq_true, List.all_eq_true] at hp
-    obtain ⟨hs, hcs⟩ := hp
-    split at hs
-    · next s1 tparams inv eq hls =>
-      simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at hs
-      obtain ⟨rfl, rfl⟩ := hs
-      have hI : L.instFields R s1 fs = fs := by
-        simp [Link.instFields, hls, Inox.Simplified.substParams_nil]
-      have hT : L.instTargs R s1 = [] := by simp [Link.instTargs, hls]
-      rw [hI] at ih
-      rw [hT]
-      have hfs := hcs _ hmem
-      simp only [bne_self_eq_false, Bool.false_or, List.all_eq_true] at hfs
-      obtain ⟨ws, hws, hofs⟩ := ih.2.1 fs rfl (fun f T hm => hfs (.Param f T) hm)
-      cases hws
-      exact .adt hl hls rfl
-        (by simpa [List.zip_nil_left, Inox.Simplified.substParams_nil] using hofs)
-    · cases hs
+    obtain ⟨tparams, inv, eq, hls, hlen, herase, hcs⟩ := plainSort_spec (List.all_eq_true.mp hS s hm)
+    rw [instFields_eq, instFieldsA_of hls] at ih
+    have hfs := hcs _ _ _ hmem rfl
+    simp only [List.all_eq_true] at hfs
+    obtain ⟨ws, hws, hofs⟩ := ih.2.1 _ rfl (fun f T hm => hfs (.Param f T) hm)
+    cases hws
+    exact .adt hl hls hlen hofs herase
   | wrap _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | code _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
 
@@ -4017,8 +4048,8 @@ theorem ofTys_params {cs : List Constructor} {ss : List ADTSort} (x : Id) :
 
 /-- The arguments of the kinds of parameters of the types `plainField S` are of those types. -/
 theorem args_of_has {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {S : List Id}
-    (hS : S.all (plainSort R.ctors R.sorts S) = true) {Ts : List Ty} {xs : List Value}
-    (hTs : ∀ T ∈ Ts, plainField S T = true)
+    (hS : S.all (plainSort R.ctors R.sorts S (L.instTargs R)) = true) {Ts : List Ty}
+    {xs : List Value} (hTs : ∀ T ∈ Ts, plainField S (L.instTargs R) T = true)
     (h : Has (L.sig R).kinds Cd (.tuple (Ts.map fieldKindOfTy)) (.TupleV xs)) :
     List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts := by
   have he : Ts.map fieldKindOfTy = (Ts.map (Param.Param "")).map fieldKindOf := by
@@ -4062,9 +4093,10 @@ theorem vr_unique {K : Id → Option Id} {C : Int → Option Value} {cs : List C
   | _, _, _, _, .refine h, hu, h1, h2 => by
     cases hu with
     | refine hu => exact vr_unique hK h hu h1 h2
-  | _, _, _, _, .adt hc hs _ hvs, hu, h1, h2 => by
+  | _, _, _, _, .adt hc hs _ hvs he, hu, h1, h2 => by
     cases hu with
-    | adt hc' hs' _ hus =>
+    | adt hc' hs' _ hus he' =>
+      subst he he'
       rw [hs] at hs'
       cases hs'
       cases h1 with
@@ -4236,9 +4268,9 @@ theorem resOk_vk {D : List Data} {cs : List Constructor} {ss : List ADTSort}
 /-- The arguments of the kinds of parameters of the types `plainField S`, or of type parameters
 that `τ` matches with wrappers, are of those types. -/
 theorem args_of_has_wrap {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {S : List Id}
-    (hS : S.all (plainSort R.ctors R.sorts S) = true) {τ : List (Id × Id)} :
+    (hS : S.all (plainSort R.ctors R.sorts S (L.instTargs R)) = true) {τ : List (Id × Id)} :
     ∀ {Ts : List Ty} {xs : List Value},
-      (∀ T ∈ Ts, plainField S T = true ∨ (wrapTy τ T).isSome = true) →
+      (∀ T ∈ Ts, plainField S (L.instTargs R) T = true ∨ (wrapTy τ T).isSome = true) →
       Has (L.sig R).kinds Cd (.tuple (Ts.map (paramKind τ))) (.TupleV xs) →
       List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts
   | [], [], _, _ => .nil
@@ -4389,8 +4421,9 @@ theorem eq_of_nodup_map {α β : Type} {f : α → β} : ∀ {l : List α}, (l.m
 theorem appCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
     (h : appCheck R r L x g = true) : ∃ Ts U, R.vars.lookup x = some (.FunctionType Ts U) ∧
       L.appTy R g = some (.FunctionType Ts U) ∧
-      R.plainSorts.all (plainSort R.ctors R.sorts R.plainSorts) = true ∧
-      (∀ T ∈ Ts, plainField R.plainSorts T = true ∨ (wrapTy L.τ T).isSome = true) ∧
+      (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) = true ∧
+      (∀ T ∈ Ts, plainField (L.plainSorts R) (L.instTargs R) T = true ∨
+        (wrapTy L.τ T).isSome = true) ∧
       (∀ e ∈ r.equations, (sigOf e).name ≠ g) ∧
       (∀ p ∈ L.φ, p.2 ≠ g) ∧
       (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) = true ∧
@@ -4720,7 +4753,7 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           · exact (lower_ty hdm hv2 hd).1
           · simp_all
           · simp [hw] at hwr
-        rcases ctxD_cases L R y0 T with he | ⟨s, rfl, hdk, he⟩
+        rcases ctxD_cases L R y0 T with he | ⟨s, Us, rfl, hdk, htp, he⟩
         · rw [he] at hyk
           unfold ctxOf at hyk
           split at hyk
@@ -4739,14 +4772,16 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           simp only [Link.dataKind, Bool.and_eq_true, List.all_eq_true] at hdk
           obtain ⟨⟨hsS, hS⟩, hκc⟩ := hdk
           have hK : ∀ c s fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) →
-              s ∈ L.dataSorts R → (L.sig R).kinds c = some (s, [], fs.map fieldKindOf) := by
+              s ∈ L.dataSorts R → (L.sig R).kinds c =
+                some (s, L.instTargs R s, (instFieldsA R.sorts (L.instTargs R) s fs).map
+                  fieldKindOf) := by
             intro c s fs hc hs
             have := hκc _ (lookup_ctor_mem hc).1
             simp [hs, Option.isSome_iff_exists] at this
             obtain ⟨c', hc'⟩ := this
-            exact sig_kinds_plain hc (by simp [hc']) (hS s hs)
+            exact sig_kinds hc (by simp [hc'])
           have hd := has_data_of_ofTy (Cd := CodeTy O R L) (List.all_eq_true.mpr hS) hK hv2
-            (by simpa [plainField] using hsS)
+            (by simp only [plainField, Bool.and_eq_true]; exact ⟨hsS, htp⟩)
           exact ⟨hd, lowerV (L.sig R).ctors v, vk_of_vr rfl (hvr rfl),
             fun _ _ => by simp only [feval, hlv]⟩
     · cases hx'

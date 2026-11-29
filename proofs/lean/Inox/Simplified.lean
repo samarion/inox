@@ -96,7 +96,7 @@ theorem substParams_length (σ : List (Id × Ty)) :
 mutual
 /-- `v` is a value of the type `T` for the constructors `cs` and the sorts `ss`: an integer, a
 boolean, a real, a bit-vector, a construction of a datatype, of the type arguments of the
-type, whose fields are of their types, where the type parameters of the datatype are its type
+type without their refinements, as Inox's evaluator builds it, whose fields are of their types, where the type parameters of the datatype are its type
 arguments, or an integer of a type parameter. -/
 inductive OfTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Prop where
   | int (i : Int) : OfTy cs ss .IntegerType (.IntV i)
@@ -106,8 +106,9 @@ inductive OfTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Pr
   | adt {c s : Id} {tps : List Ty} {fs : List Param} {vs : List Value} {tparams : List Id}
       {inv eq : Option Id} (hc : lookup_ctor cs c = .Ok (.Constructor c s fs))
       (hs : lookup_sort ss s = .Ok (.Sort s tparams inv eq)) (hl : tparams.length = tps.length)
-      (hvs : OfTys cs ss (substParams (tparams.zip tps) fs) vs) :
-      OfTy cs ss (.ADTType s tps) (.ADTV c tps vs)
+      (hvs : OfTys cs ss (substParams (tparams.zip tps) fs) vs) {vtps : List Ty}
+      (he : erase_all tps = vtps := by rfl) :
+      OfTy cs ss (.ADTType s tps) (.ADTV c vtps vs)
   | bv {s : Bool} {w x : Int} (h : 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat) :
       OfTy cs ss (.BVType s w) (.BVV s w x)
   /-- A value of a type parameter that no type argument binds, such as an uninterpreted sort of
@@ -3277,7 +3278,8 @@ theorem ofTy_base {cs : List Constructor} {ss : List ADTSort} :
       ∃ T0, OfTy cs ss T0 v ∧ (T0 matches .RefinementType _ _ _) = false
   | _, _, .refine h => ofTy_base h
   | _, _, h@(.int _) | _, _, h@(.bool _) | _, _, h@(.real _) | _, _, h@(.bv _)
-  | _, _, h@(.tparam _ _) | _, _, h@(.adt _ _ _ _) => ⟨_, h, rfl⟩
+  | _, _, h@(.tparam _ _) => ⟨_, h, rfl⟩
+  | _, _, .adt hc hs hl hvs he => ⟨_, .adt hc hs hl hvs he, rfl⟩
 
 theorem fields_length {cs : List Constructor} {ss : List ADTSort} :
     ∀ {fs : List Param} {vs : List Value},
@@ -3449,7 +3451,7 @@ theorem etaCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Construct
           | real _ => simp at hw0
           | bv _ => simp at hw0
           | tparam _ _ => simp at hw0
-          | @adt c0 s0 tps0 fs0 vs0 tparams0 inv0 eq0 hc0 hs0 hl0 hvs0 =>
+          | @adt c0 s0 tps0 fs0 vs0 tparams0 inv0 eq0 hc0 hs0 hl0 hvs0 vtps0 he0 =>
             simp only [ctorsOf] at hc0
             simp only [hc0] at hw0
             have hm := select_mem hw0
@@ -3469,6 +3471,7 @@ theorem etaCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Construct
             cases tps0 with
             | cons _ _ => simp at hl0
             | nil =>
+            cases he0
             simp only [List.zip_nil_left, substParams_nil] at hvs0
             have hl := eval_sels (O := O) (P := .Program fns cs ss is eqm) (fuel := fuel) hx hc0
               hnd (fields_length hvs0) [] (p :: fs') [] vs0 _ rfl rfl rfl hle hall
