@@ -260,10 +260,14 @@ def trP (σ : List (Id × SmtTerm)) : Expr → SmtTerm
   | .Not a => .not (trP σ a)
   | _ => .Boolean false
 
-/-- The refinements `Rr` hold of the calls that give values: those of their functions of no
-parameters that their guards name give values too. -/
-def RrOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (Rr : List ResultRef) : Prop :=
-  ∀ e ∈ Rr, ∀ n vs v, fcall G O P n e.g [] [] vs = .Ok v → vs.length = e.xs.length →
+/-- The refinements `Rr` hold of the calls of the functions of `S` to values of the types of
+their parameters that give values: those of their functions of no parameters that their guards
+name give values too. -/
+def RrOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
+    (Rr : List ResultRef) : Prop :=
+  ∀ e ∈ Rr, ∀ s ∈ S, s.name = e.g → ∀ n vs v,
+    List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
+    fcall G O P n e.g [] [] vs = .Ok v → vs.length = e.xs.length →
     match e.guard with
     | some (x, h) => (∃ m w, fcall G O P m h [] [] [] = .Ok w) ∧
         ∀ m w, fcall G O P m h [] [] [] = .Ok w → ∀ w', (e.xs.zip vs).lookup x = some w' →
@@ -1252,7 +1256,7 @@ theorem lookup_snoc_vals {M : SmtModel} {D : List Data} {xs : List Id} {us : Lis
 theorem refined_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
-    {Rr : List ResultRef} (hRr : RrOk G O P D Rr)
+    {Rr : List ResultRef} (hRr : RrOk G O P D S Rr)
     {φ : SmtTerm} (h : p.refined D S J Rr φ = true) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
   unfold Paths.refined at h
@@ -1282,7 +1286,7 @@ theorem refined_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
         exact hM.calls n s hs [] vs v hvs hv
       rw [hname] at hv
       have hp : pevalE (e.xs.zip vs ++ [(e.y, v)]) e.p = some (.BoolV true) := by
-        have hr := hRr e he n vs v hv hvlen
+        have hr := hRr e he s hs hname n vs v hvs hv hvlen
         unfold guardB at hgd
         split at hgd
         · next hnone => rw [hnone] at hr; exact hr
@@ -1629,7 +1633,7 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
     (hΓr : Γ = varsOf (sigsR r) r.query)
     (hqs : ∀ q ∈ queryOf r.query, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {t : Term}
-    {Rr : List ResultRef} (hRr : RrOk G O P D Rr)
+    {Rr : List ResultRef} (hRr : RrOk G O P D S Rr)
     (h : reachedCovered0X r R Rr t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (fun M => Agrees G O P D S Γ env M ∧ ∀ st ∈ r.fresh, st.Only M) assums t := by
@@ -1735,7 +1739,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hΓr : Γ = varsOf (sigsR r) r.query)
     (hqs : ∀ q ∈ queryOf r.query, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {t : Term}
-    {Rr : List ResultRef} (hRr : RrOk G O P D Rr)
+    {Rr : List ResultRef} (hRr : RrOk G O P D S Rr)
     (h : reachedCoveredX r R Rr t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (fun M => Agrees G O P D S Γ env M ∧ ∀ st ∈ r.fresh, st.Only M) assums t := by
@@ -1829,7 +1833,8 @@ theorem no_solution_of_reachedX {G : Graph} {O : Oracle} (sound : LogosSound) (h
     (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
     (hU : FreeOk G (programWithR (dataOf r) Rf r.equations extra) (dataOf r) (sigsR r)
       (freeSigs r))
-    (hRr : RrOk G O (programWithR (dataOf r) Rf r.equations extra) (dataOf r) Rr) :
+    (hRr : RrOk G O (programWithR (dataOf r) Rf r.equations extra) (dataOf r) (sigsR r)
+      Rr) :
     ∀ vs, ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra)
       (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs := by
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
