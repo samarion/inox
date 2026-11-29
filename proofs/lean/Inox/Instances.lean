@@ -119,6 +119,56 @@ theorem eval_impR (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) (x y : S
     rw [h.1, hb]; cases b <;> rfl
   rfl
 
+/-- An application of a constructor has a value headed by the constructor, if it has a value. -/
+theorem eval_ctorHead (M : SmtModel) (x : SmtTerm) {s : SmtEval.native_String}
+    {d : SmtDatatypeDecl} {j : SmtEval.native_Nat} (h : ctorHead x = some (s, d, j)) :
+    __smtx_model_eval M x = .NotValue ∨
+      __smtx_apply_head_value (__smtx_model_eval M x) = .DtCons s d j := by
+  cases x
+  case DtCons =>
+    simp only [ctorHead, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl, rfl⟩ := h
+    right; simp [__smtx_model_eval, __smtx_apply_head_value]
+  case Apply f a =>
+    simp only [ctorHead] at h
+    have hf : plainHead f = true := by
+      cases f <;> simp_all [ctorHead, plainHead]
+    rw [eval_apply_plain M hf]
+    rcases eval_ctorHead M f h with h' | h'
+    · left; rw [h']; cases __smtx_model_eval M a <;> rfl
+    · generalize __smtx_model_eval M f = vf at h'
+      generalize __smtx_model_eval M a = va
+      cases va <;> cases vf <;> simp_all [__smtx_model_eval_apply, __smtx_apply_head_value]
+  all_goals simp [ctorHead] at h
+termination_by structural x
+
+theorem eval_testerR (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    (s : SmtEval.native_String) (d : SmtDatatypeDecl) (i : SmtEval.native_Nat) (x : SmtTerm) :
+    __smtx_model_eval M (testerR s d i x) = __smtx_model_eval M (.Apply (.DtTester s d i) x) := by
+  unfold testerR
+  split
+  · next s' d' j hx =>
+    split
+    · next hT =>
+      have hv := (hty.1 M x hwf hT).1
+      simp only [__smtx_model_eval, __smtx_model_eval_dt_tester, native_veq]
+      rcases eval_ctorHead M x hx with h | h
+      · rw [h] at hv; simp [__smtx_typeof_value] at hv; exact absurd hv.symm hT
+      · rw [h]
+        congr 1
+        by_cases he : SmtTerm.DtCons s' d' j = SmtTerm.DtCons s d i
+        · simp only [SmtTerm.DtCons.injEq] at he
+          obtain ⟨rfl, rfl, rfl⟩ := he
+          simp
+        · have hv' : SmtValue.DtCons s' d' j ≠ SmtValue.DtCons s d i := by
+            intro hv'
+            simp only [SmtValue.DtCons.injEq] at hv'
+            obtain ⟨rfl, rfl, rfl⟩ := hv'
+            exact he rfl
+          simp [he, hv']
+    · rfl
+  · rfl
+
 /-- Reducing a term under literals that have their values keeps its value. -/
 theorem eval_red (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {K : List (SmtTerm × Bool)}
     (hK : KSound M K) (t : SmtTerm) : __smtx_model_eval M (red K t) = __smtx_model_eval M t := by
@@ -160,6 +210,14 @@ theorem eval_red (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {K : List
       rw [h] at hx
       simp only [__smtx_model_eval, ← hx, ← hy, eval_eq_self]
     · simp only [__smtx_model_eval, eval_red hty hwf hK x, eval_red hty hwf hK y]
+  case Apply f x =>
+    cases f
+    case DtTester s d i =>
+      simp only [red]
+      exact eval_lookupOr hK (eval_testerR hty hwf s d i x)
+    all_goals
+      simp only [red]
+      exact eval_lookupOr hK rfl
   all_goals
     simp only [red]
     exact eval_lookupOr hK rfl

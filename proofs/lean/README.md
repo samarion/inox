@@ -239,8 +239,9 @@ holds under the literals that `p` being true makes known, for each disjunct of
 `p`, or when `p` reduces to false under them; a term holds when it reduces to
 `true` under the known literals (`red`: a known subterm is its value, an `ite`
 whose condition reduces to a literal is its branch, Boolean operators of
-literals are reduced, and `(= x y)` is true when `x` and `y` reduce to the same
-term); and an instance of a defining equation holds. The known literals include
+literals are reduced, `(= x y)` is true when `x` and `y` reduce to the same
+term, and the tester of a constructor applied to a constructor is decided,
+`testerR`); and an instance of a defining equation holds. The known literals include
 those that a true disjunction with an operand that reduces to false makes
 known, those of its other operand (`unitLits`, `kSound_unitLits`): on the
 branch of `(or b t)` where `b` is false, a query that states the disjunction
@@ -969,7 +970,9 @@ only. It does, and `reachedCheck` decides it:
 - the other facts hold without the equations (`TermSteps.covered` with none),
   or are instances of a universal quantifier that the query assumes
   (`Paths.instQuery`, by the theorem of Logos on its rule `instantiate`, in
-  [`Inox/Instantiate.lean`](Inox/Instantiate.lean)), or follow from the clauses
+  [`Inox/Instantiate.lean`](Inox/Instantiate.lean)), maybe implied by the
+  typing of their terms, `(=> τ φ)`, as an instance of a template of Inox
+  states it (`instanceOfW`), or follow from the clauses
   of the steps and the facts accepted otherwise (`entailedBy` of
   [`Inox/Entailed.lean`](Inox/Entailed.lean)): under each value of a Boolean
   that is the premise of an implication, the literals that the clauses make
@@ -1044,7 +1047,7 @@ cd proofs/lean/verification && lake build inox-solution
 
 The first build compiles the modules that the executable imports, those of
 Mathlib too, which takes a quarter of an hour. Of the 72 certificates of the
-corpus, the checks hold of 47. Most of the others have first-class functions,
+corpus, the checks hold of 50. Most of the others have first-class functions,
 which the fragment doesn't have: free variables of function types, lambdas,
 and the functions that Inox lifts out of them, which have no equation. 2 have
 a proof with a constant array, which Logos doesn't read.

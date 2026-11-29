@@ -200,15 +200,55 @@ def Paths.assumedQuery (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id
         assumesW D S Γ (fun t => t) (closeK p.defs p.defs.length (lits g true) ++ p.K0) ψ q
   | _ => false
 
+/-- The premise and the conclusion of an implication. -/
+def impOf : Term → Option (Term × Term)
+  | .Apply (.Apply (.UOp .imp) τ) φ => some (τ, φ)
+  | _ => none
+
+theorem impOf_eq {ψ τ φ : Term} (h : impOf ψ = some (τ, φ)) :
+    ψ = .Apply (.Apply (.UOp .imp) τ) φ := by
+  unfold impOf at h
+  split at h
+  · simp only [Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    rfl
+  · cases h
+
+/-- `ψ` is an instance of the quantifier `Q`, maybe implied by a Boolean `τ`, `(=> τ φ)`: the
+typing of the terms of the instance that an instance of a template of Inox has. -/
+def instanceOfW (Q ψ : Term) : Bool :=
+  Inox.Instantiate.instanceOf Q ψ || match impOf ψ with
+    | some (τ, φ) =>
+      decide (__smtx_typeof (__eo_to_smt τ) = .Bool) && Inox.Instantiate.instanceOf Q φ
+    | none => false
+
+theorem instanceOfW_sound (hty : LogosTyping) {M : SmtModel} (hM : model_wf M) {Q ψ : Term}
+    (h : instanceOfW Q ψ = true) (hQ : __smtx_model_eval M (__eo_to_smt Q) = .Boolean true) :
+    __smtx_model_eval M (__eo_to_smt ψ) = .Boolean true := by
+  unfold instanceOfW at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · exact Inox.Instantiate.instanceOf_sound hM h hQ
+  · cases hi : impOf ψ with
+    | none => rw [hi] at h; cases h
+    | some p =>
+      obtain ⟨τ, φ⟩ := p
+      rw [hi] at h
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      rw [impOf_eq hi]
+      show __smtx_model_eval_imp (__smtx_model_eval M (__eo_to_smt τ))
+        (__smtx_model_eval M (__eo_to_smt φ)) = _
+      rw [Inox.Instantiate.instanceOf_sound hM h.2 hQ]
+      exact eval_imp_true hty hM h.1
+
 /-- `t` is `(=> g ψ)`, where `ψ` is an instance of a universal quantifier `Q` of `Qs` that is an
 assumption that the evaluation of an expression of the query `qs` goes through, under the literals
-that `g` makes known. -/
+that `g` makes known, maybe implied by the typing of its terms (`instanceOfW`). -/
 def Paths.instQuery (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     (qs : List Expr) (Qs : List Term) : Term → Bool
   | .Apply (.Apply (.UOp .imp) g) ψ =>
     decide (__smtx_typeof (__eo_to_smt g) = .Bool) &&
       decide (__smtx_typeof (__eo_to_smt ψ) = .Bool) &&
-      Qs.any fun Q => Inox.Instantiate.instanceOf Q ψ &&
+      Qs.any fun Q => instanceOfW Q ψ &&
         qs.any fun q => assumesW D S Γ (fun t => t)
           (closeK p.defs p.defs.length (lits (__eo_to_smt g) true) ++ p.K0) (__eo_to_smt Q) q
   | _ => false
@@ -589,7 +629,7 @@ theorem instQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP 
       obtain ⟨⟨q', hqt⟩, n, v, hn⟩ := hqs q hq
       have hQv := q_holds_of_assumes hO hty hS hP.2 (call_ty' hO hty hS hP n) hqt env v hEnv hn M
         hM.wf (hM.calls n) hM.vars _ hK _ ha
-      rw [Inox.Instantiate.instanceOf_sound hM.wf hi hQv]
+      rw [instanceOfW_sound hty hM.wf hi hQv]
       exact eval_imp_true hty hM.wf hg
   · simp at h
 
