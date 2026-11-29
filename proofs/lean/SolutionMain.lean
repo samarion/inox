@@ -86,7 +86,8 @@ and what to say of it. -/
 def joined (certificate : Logos.Sexp) (r : Option TermSteps) : Bool × String :=
   match Inox.Joined.readInput certificate, r with
   | .ok R, some r =>
-    if reachedCheckR r ((Inox.Joined.Link.of R r).refinements R) && Inox.Joined.linkCheck R r then
+    if reachedCheckR r ((Inox.Joined.Link.of R r).refinements R) && Inox.Joined.linkCheck R r &&
+        R.funTysOk then
       (true, "the input has no solution")
     else if R.isFalse then (true, "the input has no solution: a constraint simplifies to false")
     else if !reachedCheckR r ((Inox.Joined.Link.of R r).refinements R) then

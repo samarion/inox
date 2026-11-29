@@ -362,6 +362,12 @@ structure InputRead where
   /-- the source expressions that the solver simplified, before it did, with the steps that
   rewrite them -/
   simps : List (Expr × List Step) := []
+  /-- the types of the variables of function values whose results are refined, which `vars`
+  gives without the refinements (`plainTy`) -/
+  funTys : List (Id × Ty) := []
+
+/-- The type of the variable `x` of the input, of the type `T` in `vars`. -/
+def InputRead.tyOf (R : InputRead) (x : Id) (T : Ty) : Ty := (R.funTys.lookup x).getD T
 
 /-- The program of the input. -/
 def InputRead.program (R : InputRead) : Program :=
@@ -625,16 +631,66 @@ def baseTy : Ty → Ty
   | .RefinementType _ U _ => baseTy U
   | T => T
 
+/-- The refinements of the type `U` hold of the value `r` in the environment `env`, as Inox
+checks them where it types `r` (`has_type`). -/
+def RefHolds (O : Oracle) (R : InputRead) (env : Env) : Ty → Value → Prop
+  | .RefinementType y B p, r => O.holds R.program (env_bind env y r) p = true ∧ RefHolds O R env B r
+  | _, _ => True
+
 /-- The value `v` is a function value of the type `T` of function values: a closure that,
 applied to values of the types of its parameters, has values of the type of its result, as
-`OfTy` types them without its refinements and as Inox types them (`has_type`), with them. -/
+`OfTy` types them without its refinements, which hold of them, where those of a dependent type
+of function values have the parameters bound to the arguments. -/
 def FunTyped (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
   match T with
   | .FunctionType Ts U => (∃ ps b e, v = .ClosureV ps b e) ∧
     ∀ xs, List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts → ∀ n r,
       apply O R.program n v xs = .Ok r →
-        OfTy R.ctors R.sorts (baseTy U) r ∧ O.has_type R.program (Env.Env [] []) r U = true
+        OfTy R.ctors R.sorts (baseTy U) r ∧ RefHolds O R (Env.Env [] []) U r
+  | .PiType ps U => (∃ ps b e, v = .ClosureV ps b e) ∧
+    ∀ xs, List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs (param_types ps) → ∀ n r,
+      apply O R.program n v xs = .Ok r →
+        OfTy R.ctors R.sorts (baseTy U) r ∧ ∃ bs, bind_all (param_ids ps) xs = .Ok bs ∧
+          RefHolds O R (Env.Env [] (append_env bs [])) U r
   | _ => False
+
+/-- The type of function values without the refinements of its result, and without the
+dependency of its result on its parameters. -/
+def plainTy : Ty → Ty
+  | .FunctionType Ts U => .FunctionType Ts (baseTy U)
+  | .PiType ps U => .FunctionType (param_types ps) (baseTy U)
+  | T => T
+
+theorem refHolds_base {O : Oracle} {R : InputRead} {env : Env} {r : Value} :
+    ∀ U, RefHolds O R env (baseTy U) r
+  | .RefinementType _ B _ => refHolds_base B
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .TupleType _
+  | .SetType _ | .BagType _ | .MapType _ _
+  | .FunctionType _ _ | .ADTType _ _ | .PropType | .PiType _ _ | .SigmaType _ _ => by
+    simp [baseTy, RefHolds]
+
+theorem baseTy_baseTy : ∀ U, baseTy (baseTy U) = baseTy U
+  | .RefinementType _ B _ => baseTy_baseTy B
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .TupleType _
+  | .SetType _ | .BagType _ | .MapType _ _
+  | .FunctionType _ _ | .ADTType _ _ | .PropType | .PiType _ _ | .SigmaType _ _ => by
+    simp [baseTy]
+
+/-- A function value of a type is one of the type without refinements or dependency. -/
+theorem funTyped_plain {O : Oracle} {R : InputRead} {T : Ty} {v : Value} (h : FunTyped O R T v) :
+    FunTyped O R (plainTy T) v := by
+  cases T
+  case FunctionType Ts U =>
+    refine ⟨h.1, fun xs hxs n r ha => ?_⟩
+    rw [baseTy_baseTy]
+    exact ⟨(h.2 xs hxs n r ha).1, refHolds_base U⟩
+  all_goals first | (simp [FunTyped] at h; done) | skip
+  next ps U =>
+    refine ⟨h.1, fun xs hxs n r ha => ?_⟩
+    rw [baseTy_baseTy]
+    exact ⟨(h.2 xs hxs n r ha).1, refHolds_base U⟩
 
 /-- Values of the variables of the input, of their types, that make all its constraints evaluate
 to `true` in its program. A value other than a function value is of its type as Inox types it
@@ -644,9 +700,53 @@ have values of the type of its result, as Inox types them (`FunTyped`). -/
 def InputSolution (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
   List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
       O.has_type R.program (Env.Env [] []) v T = true) ∨ FunTyped O R T v) vs
-    (R.vars.map Prod.snd) ∧
+    (R.vars.map fun p => R.tyOf p.1 p.2) ∧
     ∃ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs ∧
       ∀ q ∈ R.query, ∃ n, eval O R.program n (Env.Env [] bs) q = .Ok (.BoolV true)
+
+/-- The types of `vars` are those of `funTys` without their refinements (`plainTy`). -/
+def InputRead.funTysOk (R : InputRead) : Bool :=
+  R.vars.all fun (x, T) => match R.funTys.lookup x with
+    | some T' => tyEq 100 (plainTy T') T
+    | none => true
+
+theorem not_ofTy_fun {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : Value}
+    (h : OfTy cs ss T v) (hT : plainTy T ≠ T) : False := by
+  cases h <;> simp [plainTy] at hT
+
+/-- Values of the types of the variables of the input are values of the types of `vars`. -/
+theorem typed_vars {O : Oracle} {R : InputRead} (hR : R.funTysOk = true) :
+    ∀ (ps : List (Id × Ty)) (vs : List Value), (∀ p ∈ ps, p ∈ R.vars) →
+    List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
+      O.has_type R.program (Env.Env [] []) v T = true) ∨ FunTyped O R T v) vs
+      (ps.map fun p => R.tyOf p.1 p.2) →
+    List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
+      O.has_type R.program (Env.Env [] []) v T = true) ∨ FunTyped O R T v) vs
+      (ps.map Prod.snd)
+  | [], _, _, h => by simpa using h
+  | (x, T) :: ps, v :: vs, hm, .cons h hs => by
+    refine .cons ?_ (typed_vars hR ps vs (fun p hp => hm p (by simp [hp])) hs)
+    have hx := List.all_eq_true.mp hR (x, T) (hm (x, T) (by simp))
+    change (OfTy R.ctors R.sorts (R.tyOf x T) v ∧
+      O.has_type R.program (Env.Env [] []) v (R.tyOf x T) = true) ∨
+        FunTyped O R (R.tyOf x T) v at h
+    change (OfTy R.ctors R.sorts T v ∧ O.has_type R.program (Env.Env [] []) v T = true) ∨
+      FunTyped O R T v
+    unfold InputRead.tyOf at h
+    cases hl : R.funTys.lookup x with
+    | none =>
+      rw [hl, Option.getD_none] at h
+      exact h
+    | some T' =>
+      rw [hl, Option.getD_some] at h
+      simp only [hl] at hx
+      have he := Inox.Lowered.tyEq_eq _ _ _ hx
+      subst he
+      rcases h with h | h
+      · by_cases hp : plainTy T' = T'
+        · rw [hp]; exact .inl h
+        · exact absurd h.1 (fun h1 => not_ofTy_fun h1 hp)
+      · exact .inr (funTyped_plain h)
 
 /-- What the constraint `q` is after the steps of its simplification, if they hold. -/
 def InputRead.finalOf (R : InputRead) (q : Expr) : Expr :=
@@ -3933,9 +4033,10 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hcheck : r.check = true) (hsrc : sourceCheck r = true)
     {R : InputRead} (hreached : reachedCheckR r ((Link.of R r).refinements R) = true)
     (_hR : readInput certificate = .ok R)
-    (hlink : linkCheck R r = true) :
+    (hlink : linkCheck R r = true) (hft : R.funTysOk = true) :
     ∀ vs, ¬ InputSolution O R vs := by
-  intro vs ⟨hvsI, bs, hbs, hsol⟩
+  intro vs ⟨hvsT, bs, hbs, hsol⟩
+  have hvsI := typed_vars hft R.vars vs (fun _ h => h) hvsT
   have hvs := hvsI.imp fun {_ _} h => h.imp_left And.left
   unfold linkCheck at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
