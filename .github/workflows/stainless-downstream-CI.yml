@@ -22,8 +22,11 @@ on:
         type: boolean
         required: false
         default: false
-  # Fork: manual only. The full Stainless suite takes about 40 minutes on a
-  # hosted runner, and upstream epfl-lara runs it on every PR anyway.
+  # Fork: manual, and nightly on main with the slow benchmarks. The full
+  # Stainless suite takes about 40 minutes on a hosted runner, and upstream
+  # epfl-lara runs it on every PR anyway.
+  schedule:
+    - cron: '0 2 * * *'
 
 permissions:
   contents: read
@@ -122,8 +125,8 @@ jobs:
     - name: Skip the slowest equivalence-checking benchmarks
       # EquivChkSuite runs on the critical-path shard, and these benchmarks
       # take 25 to 100 s each (about 5 minutes together). They exercise the
-      # equivalence checker more than Inox.
-      if: ${{ !inputs.slow_benchmarks }}
+      # equivalence checker more than Inox. The nightly run keeps them.
+      if: ${{ github.event_name != 'schedule' && !inputs.slow_benchmarks }}
       working-directory: ${{ env.STAINLESS_DIR }}/frontends/benchmarks/equivalence
       run: |
         rm -rfv uniq2 max1 max3 cloudSculpting unfoldingSorted
