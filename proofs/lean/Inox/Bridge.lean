@@ -1907,7 +1907,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     have hv : v = .ADTV c [] vs := by
       cases P with
       | Program fns cs ss is eq =>
-      obtain ⟨hlc, hls⟩ := hPD.1 c d i fs hc
+      obtain ⟨⟨ps, hlc, _⟩, hls⟩ := hPD.1 c d i fs hc
       rw [fconstruct] at he
       simp only [hlc, hls, hO.resolve_all] at he
       cases he; rfl
@@ -1968,8 +1968,9 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     have hsel : select_field (fs'.map fun f => Param.Param f.1 f.2) vs x = .Ok v := by
       cases P with
       | Program fns cs ss is eq =>
-      obtain ⟨hlc, _⟩ := hPD.1 c' d' i' fs' hc'
+      obtain ⟨⟨ps, hlc, hps⟩, _⟩ := hPD.1 c' d' i' fs' hc'
       simp only [hlc] at he
+      rw [← select_field_params hps]
       exact he
     obtain ⟨j', T', hj', hvj⟩ := select_field_spec fs' vs hsel
     have hfs := findSel_of hS.data hd' hi' hj'

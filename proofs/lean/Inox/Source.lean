@@ -1240,6 +1240,92 @@ theorem lookup_sort_of : ∀ {D : List Data} {d : Data}, d ∈ D →
       · exact absurd rfl hn
       · exact lookup_sort_of h'
 
+/-! ## Refinements of the fields -/
+
+/-- A refinement of a field of a constructor: the constructor, the field, and the variable and the
+predicate of the refinement. -/
+abbrev Refinement := Id × Id × Id × Expr
+
+/-- The type of the field `f` of the constructor `c`, of type `T` in its datatype, as the program
+of the refinements `R` has it: refined when `R` refines it. -/
+def refineTy (R : List Refinement) (c f : Id) (T : Ty) : Ty :=
+  match R.find? (fun r => r.1 == c && r.2.1 == f) with
+  | some (_, _, y, q) => .RefinementType y T q
+  | none => T
+
+/-- The parameters of the constructor `c` of fields `fs`, with the refinements `R`. -/
+def refineParams (R : List Refinement) (c : Id) (fs : List (Id × Ty)) : List Param :=
+  fs.map fun f => .Param f.1 (refineTy R c f.1 f.2)
+
+theorem fieldParams_refine (R : List Refinement) (c : Id) :
+    ∀ fs : List (Id × Ty), List.Forall₂ FieldParam (refineParams R c fs) fs
+  | [] => .nil
+  | f :: fs => by
+    refine .cons ⟨rfl, ?_⟩ (fieldParams_refine R c fs)
+    unfold refineTy
+    split
+    · exact .inr ⟨_, _, rfl⟩
+    · exact .inl rfl
+
+theorem refineParams_nil (c : Id) (fs : List (Id × Ty)) :
+    refineParams [] c fs = fs.map fun f => .Param f.1 f.2 := by
+  simp [refineParams, refineTy]
+
+/-- The constructors of the datatype `d`, as those of the program of the refinements `R`. -/
+def ctorsOfDataR (R : List Refinement) (d : Data) : List Constructor :=
+  d.ctors.map fun c => .Constructor c.1 d.name (refineParams R c.1 c.2)
+
+theorem ctorsOfDataR_nil : ctorsOfDataR [] = ctorsOfData := by
+  funext d
+  simp [ctorsOfDataR, ctorsOfData, refineParams_nil]
+
+theorem lookup_ctor_dataR (R : List Refinement) (name : Id) (rest : List Constructor) (c : Id) :
+    ∀ cs : List (Id × List (Id × Ty)),
+      lookup_ctor ((cs.map fun k => Constructor.Constructor k.1 name
+        (refineParams R k.1 k.2)) ++ rest) c =
+      match lookupIdx c cs with
+      | some r => .Ok (.Constructor c name (refineParams R c r.2))
+      | none => lookup_ctor rest c
+  | [] => by simp [lookupIdx]
+  | k :: cs => by
+    rw [List.map_cons, List.cons_append, lookup_ctor]
+    by_cases hk : c = k.1
+    · subst hk
+      simp [lookupIdx]
+    · rw [dite_eq_right_of_eq_false (eq_false hk), lookup_ctor_dataR R name rest c cs]
+      have hk' : ¬k.1 = c := fun e => hk e.symm
+      simp only [lookupIdx, hk', ↓reduceIte]
+      cases lookupIdx c cs <;> rfl
+
+theorem lookup_ctor_ofR (R : List Refinement) :
+    ∀ {D : List Data} {c : Id} {d : Data} {i : Nat} {fs : List (Id × Ty)},
+    findCtor D c = some (d, i, fs) →
+    lookup_ctor (D.flatMap (ctorsOfDataR R)) c = .Ok (.Constructor c d.name (refineParams R c fs))
+  | [], _, _, _, _, h => by cases h
+  | a :: D, c, d, i, fs, h => by
+    rw [List.flatMap_cons, ctorsOfDataR, lookup_ctor_dataR]
+    simp only [findCtor, List.findSome?_cons, ctorIn] at h
+    cases hl : lookupIdx c a.ctors with
+    | some r =>
+      simp only [hl, Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      rfl
+    | none =>
+      simp only [hl, Option.map_none] at h
+      exact lookup_ctor_ofR R h
+
+theorem findCtor_of_lookupR (R : List Refinement) : ∀ {D : List Data} {c : Id} {k : Constructor},
+    lookup_ctor (D.flatMap (ctorsOfDataR R)) c = .Ok k → ∃ d i fs, findCtor D c = some (d, i, fs)
+  | [], _, _, h => by simp [lookup_ctor] at h
+  | a :: D, c, k, h => by
+    rw [List.flatMap_cons, ctorsOfDataR, lookup_ctor_dataR] at h
+    simp only [findCtor, List.findSome?_cons, ctorIn]
+    cases hl : lookupIdx c a.ctors with
+    | some r => exact ⟨a, r.1, r.2, by simp⟩
+    | none =>
+      simp only [hl] at h
+      simpa [findCtor, ctorIn] using findCtor_of_lookupR R h
+
 /-! ## The program and the query of a certificate -/
 
 /-- The sort of the function that the head `f` of an application applies. -/
@@ -1318,7 +1404,8 @@ def programOf (D : List Data) (eqs : List Equation) : Program :=
 theorem progData_programOf (D : List Data) (eqs : List Equation) :
     ProgData D (programOf D eqs) := by
   simp only [programOf, ProgData]
-  exact ⟨fun c d i fs h => ⟨lookup_ctor_of h, lookup_sort_of (findCtor_spec h).1⟩,
+  exact ⟨fun c d i fs h => ⟨⟨_, lookup_ctor_of h, fieldParams_map fs⟩,
+      lookup_sort_of (findCtor_spec h).1⟩,
     fun c k h => findCtor_of_lookup h⟩
 
 /-- The functions of the signatures `U`, with the bodies `bodies`. -/
@@ -1337,6 +1424,28 @@ def programWith (D : List Data) (eqs : List Equation) (extra : List FunDef) : Pr
   .Program (eqs.map funOf ++ extra) (D.flatMap ctorsOfData)
     (D.map fun d => .Sort d.name [] none none) [] .NoFunctionEquality
 
+/-- `programWith` where the fields of the constructors have the refinements `R`. -/
+def programWithR (D : List Data) (R : List Refinement) (eqs : List Equation)
+    (extra : List FunDef) : Program :=
+  .Program (eqs.map funOf ++ extra) (D.flatMap (ctorsOfDataR R))
+    (D.map fun d => .Sort d.name [] none none) [] .NoFunctionEquality
+
+theorem programWithR_nil (D : List Data) (eqs : List Equation) (extra : List FunDef) :
+    programWithR D [] eqs extra = programWith D eqs extra := by
+  simp [programWithR, programWith, ctorsOfDataR_nil]
+
+theorem progData_programWithR (D : List Data) (R : List Refinement) (eqs : List Equation)
+    (extra : List FunDef) : ProgData D (programWithR D R eqs extra) := by
+  simp only [programWithR, ProgData]
+  exact ⟨fun c d i fs h => ⟨⟨_, lookup_ctor_ofR R h, fieldParams_refine R c fs⟩,
+      lookup_sort_of (findCtor_spec h).1⟩,
+    fun c k h => findCtor_of_lookupR R h⟩
+
+theorem progPlain_programWith (D : List Data) (eqs : List Equation) (extra : List FunDef) :
+    ProgPlain D (programWith D eqs extra) := by
+  simp only [programWith, ProgPlain]
+  exact fun c d i fs h => lookup_ctor_of h
+
 theorem programWith_nil (D : List Data) (eqs : List Equation) :
     programWith D eqs [] = programOf D eqs := by
   simp [programWith, programOf]
@@ -1344,7 +1453,8 @@ theorem programWith_nil (D : List Data) (eqs : List Equation) :
 theorem progData_programWith (D : List Data) (eqs : List Equation) (extra : List FunDef) :
     ProgData D (programWith D eqs extra) := by
   simp only [programWith, ProgData]
-  exact ⟨fun c d i fs h => ⟨lookup_ctor_of h, lookup_sort_of (findCtor_spec h).1⟩,
+  exact ⟨fun c d i fs h => ⟨⟨_, lookup_ctor_of h, fieldParams_map fs⟩,
+      lookup_sort_of (findCtor_spec h).1⟩,
     fun c k h => findCtor_of_lookup h⟩
 
 /-- The free variables of the clauses `base`: their constants, other than the functions of `S`. -/
