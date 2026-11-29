@@ -1400,7 +1400,22 @@ def termStepsOf (checked : Checked) (terms : List Term) : Except String TermStep
           else out
         (out, cs.drop n, ds.drop nd)) ([], ruleTerms, defs)
     let facts := facts ++ completeFacts.map (·.1)
-    let fresh := unconstrained eqs base fresh defs facts ++ fresh
+    -- a constant that a definition of a local symbol of an instance of a quantifier defines,
+    -- other than the unrolling of a typing, is not a root: its step is that of its definition,
+    -- where it can be one
+    let instDefs := ((counts.zip ndefs).foldl
+      (fun (acc : List Term × List Term) ((k, _), nd) =>
+        let (out, ds) := acc
+        ((if k == "Instance" then out ++ ds.take nd else out), ds.drop nd)) ([], defs)).1
+    let instDefined : Std.HashSet SmtEval.native_String :=
+      Std.HashSet.ofList (instDefs.filterMap fun d => match d with
+        -- the unrollings of typings, conditionals on testers, stay roots
+        | .Apply (.Apply (.UOp .eq) _) (.Apply (.Apply (.Apply (.UOp .ite) _) _) _) => none
+        | .Apply (.Apply (.UOp .eq) v) _ => (asConst (__eo_to_smt v)).map (·.1)
+        | _ => none)
+    let roots := (unconstrained eqs base fresh defs facts).filter fun st =>
+      (asConst (__eo_to_smt st.const)).all fun (s, _) => !instDefined.contains s
+    let fresh := roots ++ fresh
     .ok { assums := [], base, fresh := addDefinitions eqs base fresh defs,
           facts, derived, equations := eqs,
           instances := instances.1, shared := trues, axioms := axioms.length,
