@@ -1426,7 +1426,11 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   definition calls is read as such a variable, whose calls are its
   applications (`unintApps`), so that the solutions are of all its function
   values, its interpretations among them; the others are called in the
-  program, of any interpretations, one per type instance.
+  program, of any interpretations, one per type instance. A call of one
+  without type parameters is lowered to the application of the code of its
+  interpretation, which a function of Logos of no parameters gives
+  (`Lowers.unint`, `unintsCheck`), so that its interpretation is a function
+  value of its type without refinements (`InputRead.fvTy`).
   A variable of a sort whose constructors are all lowered, and whose fields
   are integers and values of such sorts, is of the kind of the values of the
   sort (`Link.dataSorts`, `has_data_of_ofTy`), so that its selections are
