@@ -125,7 +125,7 @@ jobs:
   # picks, or the inputs'.
   stainless:
     needs: [check-skip, inox]
-    uses: samarion/stainless/.github/workflows/stainless-tests.yml@main
+    uses: samarion/stainless/.github/workflows/stainless-tests.yml@hosted-ci
     with:
       stainless-repository: ${{ inputs.stainless_repo || 'epfl-lara/stainless' }}
       stainless-ref: ${{ inputs.stainless_ref || needs.check-skip.outputs.stainless }}
