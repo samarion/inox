@@ -6,19 +6,22 @@ on:
         description: 'Space-separated PR numbers to merge into main and test together (empty tests main)'
         required: false
         default: ''
-  # Not on pull requests, which Inox coverage tests on Linux: the other
-  # platforms run after the merge, or by hand for a risky pull request.
+  pull_request:
   push:
     branches:
       - main
 
-# Runs on main are never cancelled, so every merge gets a result.
+# Cancel a pull request's superseded runs when new commits are pushed.
+# Runs on main are never cancelled, so every merge still gets a result.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   tests:
+    # Not on pull requests, which Inox coverage tests on Linux: the other
+    # platforms run after the merge, or by hand for a risky pull request.
+    if: github.event_name != 'pull_request'
     name: ${{ matrix.runners.name }} / JDK ${{ matrix.java-version }}
     runs-on: ${{ matrix.runners.labels }}
     timeout-minutes: 300
