@@ -975,7 +975,11 @@ only. It does, and `reachedCheck` decides it:
   that is the premise of an implication, the literals that the clauses make
   known make the fact true or a clause false. A guarded definition of a
   Boolean is true where its guard is false (`Step.Only`), which the facts may
-  use too (`guardedTrue`);
+  use too (`guardedTrue`). The counterexample `(=> g (= c u))` of a quantifier
+  that the query negates defines its symbol `c`, a fresh-symbol step, and the
+  source expressions have `u` in its place (`cxDefs`), so that the constants of
+  its variables are variables of the query; the instance `(=> g u)` that it
+  states of a quantifier that the query assumes may be used too (`cxInst`);
 - no fresh symbol is a function of the program or a variable of the query
   (`apart`).
 
@@ -1040,7 +1044,7 @@ cd proofs/lean/verification && lake build inox-solution
 
 The first build compiles the modules that the executable imports, those of
 Mathlib too, which takes a quarter of an hour. Of the 72 certificates of the
-corpus, the checks hold of 44. Most of the others have first-class functions,
+corpus, the checks hold of 47. Most of the others have first-class functions,
 which the fragment doesn't have: free variables of function types, lambdas,
 and the functions that Inox lifts out of them, which have no equation. 2 have
 a proof with a constant array, which Logos doesn't read.

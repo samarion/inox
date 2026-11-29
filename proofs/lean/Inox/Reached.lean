@@ -243,10 +243,12 @@ def guardedTrue (r : TermSteps) : List SmtTerm :=
 
 /-- The fact `t` holds where the calls that evaluation goes through have values: as
 `reachedCovered0` decides, or since it follows from the clauses of the steps, what the steps
-make true (`guardedTrue`) and the facts that `reachedCovered0` accepts. -/
+make true (`guardedTrue`) and the facts and the instances of the counterexamples (`cxInst`) that
+`reachedCovered0` accepts. -/
 def reachedCovered (r : TermSteps) : Term → Bool :=
   let covered := reachedCovered0 r
-  let C := (extend r.base r.fresh ++ r.facts.filter covered).map __eo_to_smt ++ guardedTrue r
+  let C := (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter covered).map __eo_to_smt ++
+    guardedTrue r
   fun t => covered t || entailedBy [] C r.baseLits (__eo_to_smt t)
 
 /-- No fresh symbol is a function of `S` or a variable of `Γ`. -/
@@ -767,8 +769,9 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   simp only [reachedCovered, Bool.or_eq_true] at h
   rcases h with h | h
   · exact holds_reachedCovered0 hO hty hS hP hEnv hbase hDr hSr hE hΓr hqs h hsub M hG hsat
-  · have hC : ∀ c ∈ (extend r.base r.fresh ++ r.facts.filter (reachedCovered0 r)).map
-        __eo_to_smt ++ guardedTrue r, __smtx_model_eval M c = SmtValue.Boolean true := by
+  · have hC : ∀ c ∈ (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter
+        (reachedCovered0 r)).map __eo_to_smt ++ guardedTrue r,
+        __smtx_model_eval M c = SmtValue.Boolean true := by
       intro c hc
       rcases List.mem_append.mp hc with hc | hc
       · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hc

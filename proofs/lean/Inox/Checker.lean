@@ -206,6 +206,8 @@ structure Checked where
   /-- the source `t` of each instance of a template whose source is an expression `(expression t)`,
   that an `Instance` rule of kind `expression` names, with the instance's values for its symbols -/
   expressions : List Sexp := []
+  /-- the positions in `applied` of the `Instance` rules of kind `counterexample` -/
+  counterexamples : List Nat := []
 
 /-- The text of the proof of a certificate, for a CPC checker. -/
 def Checked.proof (c : Checked) : String := "\n".intercalate (c.cpc.map text) ++ "\n"
@@ -246,6 +248,8 @@ structure Rules where
   expressions : Array Sexp := #[]
   /-- the symbols that instances introduce (see `freshSymbol`), each with the instance's template -/
   byInstances : Std.HashMap String Nat := {}
+  /-- the positions in `applied` of the `Instance` rules of kind `counterexample` -/
+  counterexamples : Array Nat := #[]
 
 def Rules.introduce (state : Rules) (symbol : Sexp) (kind : String) : Check Rules :=
   match symbol with
@@ -335,6 +339,8 @@ def checkRule (clauses : Array Sexp) (templates : Array Template) (sources : Arr
       let state ← match fresh[ti]?.join with
         | some (symbol, again) => state.introduceBy (substitute values terms symbol) ti again
         | none => pure state
+      let counterexamples := if kind == "Instance" && arguments.has "counterexample" then
+        state.counterexamples.push state.applied.size else state.counterexamples
       let applied := state.applied.push (kind, instClauses)
       -- the definitions of the instance's local symbols, which nothing relies on
       let ms := match state.meanings.get? ti with
@@ -353,6 +359,7 @@ def checkRule (clauses : Array Sexp) (templates : Array Template) (sources : Arr
             state.expressions.push (testers (substitute values terms t)) else state.expressions
         | none => state.expressions
       pure { state with instances := state.instances + 1, applied := applied, expressions,
+                        counterexamples,
                         defined := state.defined.push defs,
                         meanings := state.meanings.insert ti ms }
     | none =>
@@ -513,7 +520,7 @@ def check (certificate : Sexp) : Check Checked := do
       query := queryIndices.map fun i => testers clauses[i]!,
       complete := completeIndices.map fun i => testers clauses[i]!,
       templateScript := templateScript, sources := sources.toList, defined := defined.toList,
-      expressions := state.expressions.toList }
+      expressions := state.expressions.toList, counterexamples := state.counterexamples.toList }
   | .expr (.atom "inox-certificate" :: .atom v :: _) =>
     if v != version then fail s!"the certificate has version {v}, and the checker checks version {version}"
     else fail "this is not a certificate"

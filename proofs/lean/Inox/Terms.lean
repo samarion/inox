@@ -1034,6 +1034,12 @@ structure TermSteps where
   completeBase : Nat := 0
   /-- the kind of each fact, with its clause as the certificate states it -/
   kinds : List (String × Sexp) := []
+  /-- the local symbols that the counterexamples of quantifiers define, with their definitions,
+  which the source expressions have in their place -/
+  cx : List (Term × Term) := []
+  /-- the instances `(=> g u)` that the counterexamples `(=> g (= c u))` state of the
+  quantifiers -/
+  cxInst : List Term := []
 
 /-- The steps of the clauses `terms` of the rules `applied`, the terms of the completeness
 assumptions following them, and the `Enables` clauses that follow from a definition: those whose
@@ -1079,6 +1085,11 @@ def ruleSteps (applied : List (String × Nat)) (terms : List Term) :
             targets := targets.insert i (c, #[b])
             targetOrder := targetOrder.push i
         | _ => throw "a clause of an Enables rule doesn't have the shape of its kind"
+    | "Counterexample" =>
+      for t in ts do
+        match freshStep "Define" t with
+        | .ok st => fresh := fresh.push st
+        | .error _ => facts := facts.push t
     | _ => facts := facts ++ ts.toArray
   for i in targetOrder do
     if let some (c, bs) := targets.get? i then fresh := fresh.push (.enables c bs.toList)
@@ -1178,11 +1189,16 @@ def usableDefinitions (checked : Checked) : Checked :=
       | .error _ => { defs with defined := [] }
 
 /-- The kind of each fact of the rules, with its clause as the certificate states it: the kinds of
-the rules that state facts, in the order of `applied`. -/
-def factKinds (checked : Checked) : List (String × Sexp) :=
-  let stated := checked.applied.filter fun (k, _) =>
-    !["Define", "Hypothesis", "Root", "Enables"].contains k
-  stated.flatMap fun (k, cs) => cs.map (k, ·)
+the rules that state facts, in the order of `applied`, but for the clauses of counterexamples that
+are definitions, which are steps. -/
+def factKinds (checked : Checked) (counts : List (String × Nat)) (terms : List Term) :
+    List (String × Sexp) :=
+  let entries := (checked.applied.zip counts).flatMap fun ((k, cs), (k', _)) =>
+    cs.map fun c => (k, k', c)
+  (entries.zip terms).filterMap fun ((k, k', c), t) =>
+    if ["Define", "Hypothesis", "Root", "Enables"].contains k then none
+    else if k' == "Counterexample" && (freshStep "Define" t matches .ok _) then none
+    else some (k, c)
 
 /-- The terms `ts`, each with the kind of the rule of `counts` that it is a clause of. -/
 def withKinds : List (String × Nat) → List Term → List (String × Term)
@@ -1287,6 +1303,28 @@ def expressionTerms (checked : Checked) (terms : List Term) : List Term :=
   terms.drop (checked.query.length + ((checked.applied.map fun (_, cs) => cs.length).sum) +
     checked.complete.length + (checked.defined.map List.length).sum)
 
+/-- The term `t` with `u` in the place of each `c` of the pairs `(c, u)` of `σ`. -/
+def replaceAll (σ : List (Term × Term)) (t : Term) : Term :=
+  match σ.lookup t with
+  | some u => u
+  | none => match t with
+    | .Apply f a => .Apply (replaceAll σ f) (replaceAll σ a)
+    | t => t
+
+/-- The local symbols that the clauses `(=> g (= c u))` of the counterexamples of quantifiers
+define, with their definitions. -/
+def cxDefs (applied : List (String × Nat)) (terms : List Term) : List (Term × Term × Term) :=
+  let rec go : List (String × Nat) → List Term → List (Term × Term × Term)
+    | [], _ => []
+    | (k, n) :: rest, ts =>
+      let here := if k == "Counterexample" then (ts.take n).filterMap fun t => match t with
+          | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .eq) c) u) =>
+            if (asConst (__eo_to_smt c)).isSome then some (c, u, g) else none
+          | _ => none
+        else []
+      here ++ go rest (ts.drop n)
+  go applied terms
+
 /-- The steps of the clauses `terms` of the second parse: the base clauses are the query's
 assumptions, the source expressions of the instances of `expression` kind and the completeness
 assumptions, those of the latter two that mention none of the constants of the steps of the
@@ -1296,7 +1334,8 @@ disjunctions of facts (`unconstrained`), and the definitions of the local symbol
 that can be steps (`addDefinitions`). -/
 def termStepsOf (checked : Checked) (terms : List Term) : Except String TermSteps :=
   let nq := checked.query.length
-  let counts := checked.applied.map fun (k, cs) => (k, cs.length)
+  let counts := checked.applied.zipIdx.map fun ((k, cs), i) =>
+    (if checked.counterexamples.contains i then "Counterexample" else k, cs.length)
   let ndefs := checked.defined.map List.length
   let nrules := (counts.map (·.2)).sum
   let nc := checked.complete.length
@@ -1304,7 +1343,9 @@ def termStepsOf (checked : Checked) (terms : List Term) : Except String TermStep
   let ruleTerms := rest.take nrules
   let completeTerms := (rest.drop nrules).take nc
   let defs := (rest.drop (nrules + nc)).take ndefs.sum
-  let exprTerms := rest.drop (nrules + nc + ndefs.sum)
+  let cxs := cxDefs counts ruleTerms
+  let cx := cxs.map fun (c, u, _) => (c, u)
+  let exprTerms := (rest.drop (nrules + nc + ndefs.sum)).map (replaceAll cx)
   match ruleSteps counts ruleTerms with
   | .error e => .error e
   | .ok (fresh, facts, derived) =>
@@ -1333,7 +1374,8 @@ def termStepsOf (checked : Checked) (terms : List Term) : Except String TermStep
       (fun (acc : List (List Term × List Term) × List Term × List Term) ((k, n), nd) =>
         let (out, cs, ds) := acc
         let out :=
-          if k == "Unfold" || k == "Instance" then out ++ [(ds.take nd ++ trues, cs.take n)]
+          if k == "Unfold" || k == "Instance" || k == "Counterexample" then
+            out ++ [(ds.take nd ++ trues, cs.take n)]
           else out
         (out, cs.drop n, ds.drop nd)) ([], ruleTerms, defs)
     let facts := facts ++ completeFacts.map (·.1)
@@ -1343,7 +1385,9 @@ def termStepsOf (checked : Checked) (terms : List Term) : Except String TermStep
           instances := instances.1, shared := trues, axioms := axioms.length,
           expressions := exprs.length,
           completeBase := completeBase.length,
-          kinds := factKinds checked ++ completeFacts.map fun (_, c) => ("complete", c) }
+          kinds := factKinds checked counts ruleTerms ++
+            completeFacts.map fun (_, c) => ("complete", c), cx,
+          cxInst := cxs.map fun (_, u, g) => .Apply (.Apply (.UOp .imp) g) u }
 
 /-- The marked assumption `(ite (xor c false) b b)` (`markAssumes`) is in `t`. -/
 def hasMark : Term → Bool
@@ -1373,7 +1417,8 @@ def termSteps (checked : Checked) : Except String TermSteps :=
       let marked :=
         if checked.expressions.any hasAssume then
           match parseProof (clauseText checked markAssumes) with
-          | .ok (ms, _) => (expressionTerms checked terms).zip (expressionTerms checked ms)
+          | .ok (ms, _) => ((expressionTerms checked terms).map (replaceAll r.cx)).zip
+              ((expressionTerms checked ms).map (replaceAll r.cx))
           | .error _ => []
         else []
       let query := r.base.map fun t => ((marked.find? (·.1 == t)).map (·.2)).getD t
