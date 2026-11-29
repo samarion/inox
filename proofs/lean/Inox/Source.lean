@@ -1637,11 +1637,11 @@ theorem lookup_freeDefs : ∀ {U : List Sig} {bodies : List Expr}, (U.map Sig.na
 variable {G : Graph} {O : Oracle} {D : List Data}
 
 /-- What the check gives for a function of the equations, in a program that has the functions
-`extra` after them. -/
-theorem eqCheck_spec (hD : DataOk D) {eqs : List Equation} {U : List Sig}
+`extra` after them and the refinements `R`. -/
+theorem eqCheck_specR (R : List Refinement) (hD : DataOk D) {eqs : List Equation} {U : List Sig}
     {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true) {e : Equation}
     (he : e ∈ eqs) (h : eqCheck D (sigsOf eqs ++ U) e = true) (hG : G (sigOf e).name = none) :
-    EqFor G (programWith D eqs extra) D (sigsOf eqs ++ U) (sigOf e) e := by
+    EqFor G (programWithR D R eqs extra) D (sigsOf eqs ++ U) (sigOf e) e := by
   simp only [eqCheck, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨hp, ht⟩, hk⟩, hi⟩ := h
   obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hk
@@ -1652,10 +1652,29 @@ theorem eqCheck_spec (hD : DataOk D) {eqs : List Equation} {U : List Sig}
   rw [kind_spec hk]
   exact infer_sound hD _ _ _ k (hi.trans hk)
 
+theorem eqCheck_spec (hD : DataOk D) {eqs : List Equation} {U : List Sig}
+    {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true) {e : Equation}
+    (he : e ∈ eqs) (h : eqCheck D (sigsOf eqs ++ U) e = true) (hG : G (sigOf e).name = none) :
+    EqFor G (programWith D eqs extra) D (sigsOf eqs ++ U) (sigOf e) e := by
+  simpa only [programWithR_nil] using eqCheck_specR [] (extra := extra) hD hS he h hG
+
 /-- The functions `U` that no equation defines have bodies of their types in `P`, or the graph
 `G` answers their calls with values of their types. -/
 def FreeOk (G : Graph) (P : Program) (D : List Data) (S U : List Sig) : Prop :=
   ∀ s ∈ U, (∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s
+
+theorem progTy_of_checkR (R : List Refinement) (hD : DataOk D) {eqs : List Equation} {U : List Sig}
+    {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true)
+    (h : eqs.all (eqCheck D (sigsOf eqs ++ U)) = true)
+    (hG : ∀ e ∈ eqs, G (sigOf e).name = none)
+    (hU : FreeOk G (programWithR D R eqs extra) D (sigsOf eqs ++ U) U) :
+    ProgTy G D (sigsOf eqs ++ U) (programWithR D R eqs extra) := by
+  refine ⟨fun s hs => ?_, progData_programWithR D R eqs _⟩
+  rcases List.mem_append.mp hs with hs | hs
+  · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hs
+    obtain ⟨body, hb, hty, _⟩ := eqCheck_specR R hD hS he (List.all_eq_true.mp h e he) (hG e he)
+    exact .inl ⟨body, hb, hty⟩
+  · exact hU s hs
 
 theorem progTy_of_check (hD : DataOk D) {eqs : List Equation} {U : List Sig}
     {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true)
@@ -1663,19 +1682,15 @@ theorem progTy_of_check (hD : DataOk D) {eqs : List Equation} {U : List Sig}
     (hG : ∀ e ∈ eqs, G (sigOf e).name = none)
     (hU : FreeOk G (programWith D eqs extra) D (sigsOf eqs ++ U) U) :
     ProgTy G D (sigsOf eqs ++ U) (programWith D eqs extra) := by
-  refine ⟨fun s hs => ?_, progData_programWith D eqs _⟩
-  rcases List.mem_append.mp hs with hs | hs
-  · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hs
-    obtain ⟨body, hb, hty, _⟩ := eqCheck_spec hD hS he (List.all_eq_true.mp h e he) (hG e he)
-    exact .inl ⟨body, hb, hty⟩
-  · exact hU s hs
+  simpa only [programWithR_nil] using
+    progTy_of_checkR [] hD hS h hG (by simpa only [programWithR_nil] using hU)
 
 /-- Bodies of their types for the functions that no equation defines, as functions of the
 program, or a graph that answers their calls. -/
-theorem freeOk_of_bodies (hD : DataOk D) {G : Graph} {eqs : List Equation} {U : List Sig}
-    {bodies : List Expr} (hS : sigCheck D (sigsOf eqs ++ U) = true)
+theorem freeOk_of_bodiesR (R : List Refinement) (hD : DataOk D) {G : Graph} {eqs : List Equation}
+    {U : List Sig} {bodies : List Expr} (hS : sigCheck D (sigsOf eqs ++ U) = true)
     (hB : FreeBodies G D (sigsOf eqs ++ U) U bodies) :
-    FreeOk G (programWith D eqs (freeDefs U bodies)) D (sigsOf eqs ++ U) U := by
+    FreeOk G (programWithR D R eqs (freeDefs U bodies)) D (sigsOf eqs ++ U) U := by
   intro s hs
   have hnd := (sigOk_of_check hD hS).nodup
   rw [List.map_append] at hnd
@@ -1691,6 +1706,12 @@ theorem freeOk_of_bodies (hD : DataOk D) {G : Graph} {eqs : List Equation} {U : 
     exact hdis _ (List.mem_map_of_mem (List.mem_map_of_mem he)) _
       (List.mem_map_of_mem hs) heq)]
   exact lookup_freeDefs hnd2 (s, b) hp
+
+theorem freeOk_of_bodies (hD : DataOk D) {G : Graph} {eqs : List Equation} {U : List Sig}
+    {bodies : List Expr} (hS : sigCheck D (sigsOf eqs ++ U) = true)
+    (hB : FreeBodies G D (sigsOf eqs ++ U) U bodies) :
+    FreeOk G (programWith D eqs (freeDefs U bodies)) D (sigsOf eqs ++ U) U := by
+  simpa only [programWithR_nil] using freeOk_of_bodiesR [] hD hS hB
 
 theorem varsFresh_of_check {S : List Sig} {Γ : List (Id × Ty)} (h : varsCheck D S Γ = true) :
     VarsFresh D S Γ := by

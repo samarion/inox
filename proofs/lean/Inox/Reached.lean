@@ -190,13 +190,13 @@ def Paths.assumed (p : Paths) (D : List Data) (S : List Sig) (J : List (SmtTerm 
 
 /-- `φ` is `(=> g ψ)`, where `ψ` is an assumption that the evaluation of an expression of the
 query `qs` goes through, or that a divisor of it is not zero, under the literals that `g` makes
-known. -/
-def Paths.assumedQuery (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (qs : List
-    Expr) :
-    SmtTerm → Bool
+known. Unless the program has no refinements (`plain`), `ψ` is not a quantifier, whose term
+agrees with it only there. -/
+def Paths.assumedQuery (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
+    (qs : List Expr) (plain : Bool) : SmtTerm → Bool
   | .imp g ψ =>
     decide (__smtx_typeof g = .Bool) && decide (__smtx_typeof ψ = .Bool) &&
-      qs.any fun q =>
+      (plain || !isQuant ψ) && qs.any fun q =>
         assumesW D S Γ (fun t => t) (closeK p.defs p.defs.length (lits g true) ++ p.K0) ψ q
   | _ => false
 
@@ -240,15 +240,86 @@ theorem instanceOfW_sound (hty : LogosTyping) {M : SmtModel} (hM : model_wf M) {
       rw [Inox.Instantiate.instanceOf_sound hM h.2 hQ]
       exact eval_imp_true hty hM h.1
 
+/-! ## Instances at ground terms -/
+
+/-- The type of `D` of the sort `U`, of the types of quantifiers. -/
+def tyOfD (D : List Data) : SmtType → Option Ty
+  | .Int => some .IntegerType
+  | .Bool => some .BooleanType
+  | .Datatype s _ => (D.find? fun d => decide (nm d.name = s)).map fun d => .ADTType d.name []
+  | _ => none
+
+/-- The field `f` of the constructor `c` has no refinement of `R`. -/
+def unrefined (R : List Refinement) (c f : Id) : Bool :=
+  (R.find? fun r => r.1 == c && r.2.1 == f).isNone
+
+mutual
+/-- The value of type `T` of the ground term `t`, of the program with the refinements `R`: a
+literal, or a constructor applied to such terms, which fill no refined field, within `n`
+levels. -/
+def groundV (D : List Data) (R : List Refinement) : Nat → SmtTerm → Ty → Option Value
+  | 0, _, _ => none
+  | n + 1, t, T =>
+    match T with
+    | .IntegerType => match t with
+      | .Numeral k => some (.IntV k)
+      | _ => none
+    | .BooleanType => match t with
+      | .Boolean b => some (.BoolV b)
+      | _ => none
+    | .ADTType a [] =>
+      match ctorHead t, findData D a with
+      | some (s, dd, i), some d =>
+        if nm a = s ∧ d.decl = dd then
+          match d.ctors[i]? with
+          | some (c, fs) => (groundVs D R n c (smtArgs t) fs).map (.ADTV c [])
+          | none => none
+        else none
+      | _, _ => none
+    | _ => none
+
+/-- The values of the fields `fs` of the constructor `c` of the ground terms `ts`. -/
+def groundVs (D : List Data) (R : List Refinement) (n : Nat) (c : Id) :
+    List SmtTerm → List (Id × Ty) → Option (List Value)
+  | [], [] => some []
+  | t :: ts, f :: fs =>
+    if unrefined R c f.1 then
+      match groundV D R n t f.2, groundVs D R n c ts fs with
+      | some v, some vs => some (v :: vs)
+      | _, _ => none
+    else none
+  | _, _ => none
+end
+set_option linter.internalConstructors false in
+/-- `ψ` is an instance of `Q`, a quantifier of one variable, at a ground term of a value of the
+type of the variable in the program with the refinements `R` (`groundV`). -/
+def groundInst (D : List Data) (R : List Refinement) (Q ψ : Term) : Bool :=
+  match Q with
+  | .Apply (.Apply (.UOp .forall)
+      (.Apply (.Apply .__eo_List_cons (.Var (.String _) T)) .__eo_List_nil)) _ =>
+    Inox.Instantiate.instanceOf Q ψ &&
+      match Inox.Instantiate.instTerm Q ψ, tyOfD D (__eo_to_smt_type T) with
+      | some u, some A => (groundV D R 64 (__eo_to_smt u) A).isSome
+      | _, _ => false
+  | _ => false
+
+/-- `groundInst`, maybe implied by a Boolean `τ`, `(=> τ φ)`. -/
+def groundInstW (D : List Data) (R : List Refinement) (Q ψ : Term) : Bool :=
+  groundInst D R Q ψ || match impOf ψ with
+    | some (τ, φ) => decide (__smtx_typeof (__eo_to_smt τ) = .Bool) && groundInst D R Q φ
+    | none => false
+
 /-- `t` is `(=> g ψ)`, where `ψ` is an instance of a universal quantifier `Q` of `Qs` that is an
 assumption that the evaluation of an expression of the query `qs` goes through, under the literals
-that `g` makes known, maybe implied by the typing of its terms (`instanceOfW`). -/
+that `g` makes known, maybe implied by the typing of its terms (`instanceOfW`). Where the program
+has the refinements `R`, the instance is at a ground term of a value of the program
+(`groundInstW`). -/
 def Paths.instQuery (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
-    (qs : List Expr) (Qs : List Term) : Term → Bool
+    (qs : List Expr) (Qs : List Term) (R : List Refinement) : Term → Bool
   | .Apply (.Apply (.UOp .imp) g) ψ =>
     decide (__smtx_typeof (__eo_to_smt g) = .Bool) &&
       decide (__smtx_typeof (__eo_to_smt ψ) = .Bool) &&
-      Qs.any fun Q => instanceOfW Q ψ &&
+      Qs.any fun Q => (R.isEmpty && instanceOfW Q ψ || groundInstW D R Q ψ) &&
         qs.any fun q => assumesW D S Γ (fun t => t)
           (closeK p.defs p.defs.length (lits (__eo_to_smt g) true) ++ p.K0) (__eo_to_smt Q) q
   | _ => false
@@ -256,20 +327,24 @@ def Paths.instQuery (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id ×
 /-- The fact `t` holds where the calls that evaluation goes through have values: it holds without
 the defining equations, or it is, as it is or as the clause of an instance of a template, an
 instance of a defining equation whose guard guards its call, or an assumption of a call whose
-guard holds, or one of the query. -/
-def reachedCovered0 (r : TermSteps) : Term → Bool :=
+guard holds, or one of the query, in the program with the refinements `R`. -/
+def reachedCovered0R (r : TermSteps) (R : List Refinement) : Term → Bool :=
   let J := guardedCalls r
   let p := pathsOf r
   let D := dataOf r
   let S := sigsR r
   let Γ := varsOf S r.query
   let qs := queryOf r.query
-  let ok := fun φ => guardedEq r.equations J φ || p.assumed D S J φ || p.assumedQuery D S Γ qs φ
+  let ok := fun φ => guardedEq r.equations J φ || p.assumed D S J φ ||
+    p.assumedQuery D S Γ qs R.isEmpty φ
   let sub := (substituted r).filter fun q => ok q.2
   let inst := Std.HashSet.ofList (sub.map Prod.fst)
   let Qs := r.query.flatMap Inox.Instantiate.foralls
   fun t => ({ r with equations := [] } : TermSteps).covered t || ok (__eo_to_smt t) ||
-    inst.contains t || p.instQuery D S Γ qs Qs t
+    inst.contains t || p.instQuery D S Γ qs Qs R t
+
+/-- `reachedCovered0R` in the program without refinements. -/
+def reachedCovered0 (r : TermSteps) : Term → Bool := reachedCovered0R r []
 
 /-- The disjunctions `(or g c)` of the guarded definitions `(=> g (= c rhs))` of Booleans of the
 steps: the constant is true where the guard is false (`Step.Only`). -/
@@ -284,12 +359,15 @@ def guardedTrue (r : TermSteps) : List SmtTerm :=
 /-- The fact `t` holds where the calls that evaluation goes through have values: as
 `reachedCovered0` decides, or since it follows from the clauses of the steps, what the steps
 make true (`guardedTrue`) and the facts and the instances of the counterexamples (`cxInst`) that
-`reachedCovered0` accepts. -/
-def reachedCovered (r : TermSteps) : Term → Bool :=
-  let covered := reachedCovered0 r
+`reachedCovered0R` accepts. -/
+def reachedCoveredR (r : TermSteps) (R : List Refinement) : Term → Bool :=
+  let covered := reachedCovered0R r R
   let C := (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter covered).map __eo_to_smt ++
     guardedTrue r
   fun t => covered t || entailedBy [] C r.baseLits (__eo_to_smt t)
+
+/-- `reachedCoveredR` in the program without refinements. -/
+def reachedCovered (r : TermSteps) : Term → Bool := reachedCoveredR r []
 
 /-- No fresh symbol is a function of `S` or a variable of `Γ`. -/
 def apart (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (r : TermSteps) : Bool :=
@@ -300,10 +378,14 @@ def apart (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (r : TermSteps) 
     | none => true
 
 /-- The check: the fresh symbols are apart from the program and the query, and every fact is
-covered where the calls that evaluation goes through have values. -/
-def reachedCheck (r : TermSteps) : Bool :=
+covered where the calls that evaluation goes through have values, in the program with the
+refinements `R`. -/
+def reachedCheckR (r : TermSteps) (R : List Refinement) : Bool :=
   apart (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r &&
-    r.facts.all (reachedCovered r)
+    r.facts.all (reachedCoveredR r R)
+
+/-- `reachedCheckR` in the program without refinements. -/
+def reachedCheck (r : TermSteps) : Bool := reachedCheckR r []
 
 /-! ## Applications and substitutions -/
 
@@ -357,6 +439,180 @@ theorem kSound_closeK {M : SmtModel} {defs : List (SmtTerm × SmtTerm)}
     · simp at hq
 
 /-! ## The models of a solution -/
+
+/-! ## Ground terms -/
+
+theorem spine_snoc (a : SmtTerm) : ∀ (as : List SmtTerm) (f : SmtTerm),
+    spine f (as ++ [a]) = .Apply (spine f as) a
+  | [], _ => rfl
+  | b :: bs, f => by simp only [List.cons_append, spine]; exact spine_snoc a bs _
+
+theorem spine_ctorHead (t : SmtTerm) {s : SmtEval.native_String} {dd : SmtDatatypeDecl}
+    {i : SmtEval.native_Nat} (h : ctorHead t = some (s, dd, i)) :
+    t = spine (.DtCons s dd i) (smtArgs t) := by
+  cases t
+  case DtCons =>
+    simp only [ctorHead, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl, rfl⟩ := h
+    rfl
+  case Apply f a =>
+    simp only [ctorHead] at h
+    rw [smtArgs, spine_snoc, ← spine_ctorHead f h]
+  all_goals simp [ctorHead] at h
+termination_by structural t
+
+theorem tyOfD_trT {D : List Data} {T : Ty} (hs : simpleTy T = true) (hT : FragTy D T) :
+    tyOfD D (trT D T) = some T := by
+  cases T <;> simp only [simpleTy, List.isEmpty_iff] at hs <;> try cases hs
+  · rfl
+  · rfl
+  · rename_i a
+    simp only [FragTy] at hT
+    obtain ⟨d, hd⟩ := Option.isSome_iff_exists.mp hT
+    obtain ⟨hdm, rfl⟩ := findData_spec hd
+    simp only [trT, hd, tyOfD]
+    cases hf : D.find? (fun d' => decide (nm d'.name = nm d.name)) with
+    | none =>
+      exact absurd (List.find?_eq_none.mp hf d hdm) (by simp)
+    | some d' =>
+      have := List.find?_some hf
+      simp only [decide_eq_true_eq] at this
+      simp [nm_inj this]
+
+theorem refineTy_unrefined {R : List Refinement} {c f : Id} (h : unrefined R c f = true)
+    (T : Ty) : refineTy R c f T = T := by
+  unfold unrefined at h
+  unfold refineTy
+  rw [Option.isNone_iff_eq_none.mp h]
+
+section Ground
+variable {O : Oracle} {D : List Data} {R : List Refinement}
+
+theorem groundVs_spec (hD : DataOk D) (M : SmtModel) {n : Nat}
+    (ih : ∀ t T v, groundV D R n t T = some v →
+      __smtx_model_eval M t = trV D v ∧ HasV D v T) :
+    ∀ {c : Id} {ts : List SmtTerm} {fs : List (Id × Ty)} {vs : List Value},
+      groundVs D R n c ts fs = some vs →
+        ts.map (__smtx_model_eval M) = vs.map (trV D) ∧
+          List.Forall₂ (HasV D) vs (fs.map Prod.snd)
+  | _, [], [], vs, h => by
+    unfold groundVs at h; cases h; exact ⟨rfl, .nil⟩
+  | _, [], _ :: _, _, h => by unfold groundVs at h; cases h
+  | _, _ :: _, [], _, h => by unfold groundVs at h; cases h
+  | c, t :: ts, f :: fs, vs, h => by
+    unfold groundVs at h
+    split at h
+    · split at h
+      · next v vs' hv hvs =>
+        cases h
+        obtain ⟨h1, h2⟩ := ih _ _ _ hv
+        obtain ⟨h3, h4⟩ := groundVs_spec hD M ih hvs
+        exact ⟨by simp [h1, h3], .cons h2 h4⟩
+      · cases h
+    · cases h
+
+/-- A ground term has the value of `groundV`, of its type. -/
+theorem groundV_spec (hD : DataOk D) (M : SmtModel) : ∀ (n : Nat) (t : SmtTerm) (T : Ty)
+    (v : Value), groundV D R n t T = some v → __smtx_model_eval M t = trV D v ∧ HasV D v T
+  | 0, _, _, _, h => by simp [groundV] at h
+  | n + 1, t, T, v, h => by
+    unfold groundV at h
+    split at h
+    · split at h
+      · cases h; exact ⟨rfl, trivial⟩
+      · cases h
+    · split at h
+      · cases h; exact ⟨rfl, trivial⟩
+      · cases h
+    · next a =>
+      split at h
+      · next s dd i d hh hd =>
+        split at h
+        · next hsd =>
+          obtain ⟨hs, rfl⟩ := hsd
+          split at h
+          · next c fs hci =>
+            obtain ⟨vs, hvs, rfl⟩ := Option.map_eq_some_iff.mp h
+            obtain ⟨hdm, rfl⟩ := findData_spec hd
+            have hfc := findCtor_of hD hdm hci
+            obtain ⟨h1, h2⟩ := groundVs_spec hD M (groundV_spec hD M n) hvs
+            refine ⟨?_, hasV_adt hfc h2⟩
+            subst hs
+            rw [spine_ctorHead t hh, eval_spine M _ _ rfl]
+            simp only [trV, hfc, trVs_eq]
+            rw [h1]
+            apply applyAll_ctor M _ _ (by simp [__smtx_model_eval, ctorLike])
+            intro w hw
+            obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hw
+            clear h1 hvs h hw
+            generalize fs.map Prod.snd = Ts at h2
+            induction h2 with
+            | nil => cases hu
+            | cons hx _ ihh =>
+              rcases List.mem_cons.mp hu with rfl | hu'
+              · exact trV_ne hD hx
+              · exact ihh hu'
+          · cases h
+        · cases h
+      · cases h
+    · cases h
+
+theorem groundVs_types (hO : O.Sound) (hD : DataOk D) {P : Program} {n : Nat}
+    (ih : ∀ t T v env, groundV D R n t T = some v → O.has_type P env v T = true) :
+    ∀ {c : Id} {ts : List SmtTerm} {fs : List (Id × Ty)} {vs : List Value} (env : Env),
+      groundVs D R n c ts fs = some vs → O.params_have_types P env vs (refineParams R c fs) = true
+  | _, [], [], vs, _, h => by
+    unfold groundVs at h; cases h; simp [refineParams, hO.params_have_types]
+  | _, [], _ :: _, _, _, h => by unfold groundVs at h; cases h
+  | _, _ :: _, [], _, _, h => by unfold groundVs at h; cases h
+  | c, t :: ts, f :: fs, vs, env, h => by
+    unfold groundVs at h
+    split at h
+    · next hu =>
+      split at h
+      · next v vs' hv hvs =>
+        cases h
+        simp only [refineParams, List.map_cons] at *
+        rw [hO.params_have_types]
+        simp only [refineTy_unrefined hu, Bool.and_eq_true]
+        exact ⟨ih _ _ _ env hv, groundVs_types hO hD ih _ hvs⟩
+      · cases h
+    · cases h
+
+/-- The value of a ground term is of its type in the program with the refinements `R`. -/
+theorem groundV_has_type (hO : O.Sound) (hD : DataOk D) (eqs : List Equation)
+    (extra : List FunDef) : ∀ (n : Nat) (t : SmtTerm) (T : Ty) (v : Value) (env : Env),
+      groundV D R n t T = some v → O.has_type (programWithR D R eqs extra) env v T = true
+  | 0, _, _, _, _, h => by simp [groundV] at h
+  | n + 1, t, T, v, env, h => by
+    unfold groundV at h
+    split at h
+    · split at h
+      · cases h; rw [hO.has_type]
+      · cases h
+    · split at h
+      · cases h; rw [hO.has_type]
+      · cases h
+    · next a =>
+      split at h
+      · next s dd i d hh hd =>
+        split at h
+        · split at h
+          · next c fs hci =>
+            obtain ⟨vs, hvs, rfl⟩ := Option.map_eq_some_iff.mp h
+            obtain ⟨hdm, rfl⟩ := findData_spec hd
+            have hfc := findCtor_of hD hdm hci
+            rw [hO.has_type]
+            simp only [programWithR]
+            rw [lookup_ctor_ofR R hfc, lookup_sort_of hdm]
+            simp only [decide_true, Bool.true_and, Bool.and_true, hO.resolve_all]
+            exact groundVs_types hO hD (groundV_has_type hO hD eqs extra n) _ hvs
+          · cases h
+        · cases h
+      · cases h
+    · cases h
+
+end Ground
 
 section Sound
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
@@ -578,19 +834,132 @@ theorem assumed_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
       exact eval_imp_true hty hM.wf hg
   · simp at h
 
+set_option linter.internalConstructors false in
+/-- The instance at a ground term of a quantifier of one variable whose Inox quantifier is true. -/
+theorem groundInst_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) {R : List Refinement}
+    {eqs : List Equation} {extra : List FunDef} (hpw : P = programWithR D R eqs extra) {n : Int}
+    (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
+    {M : SmtModel} (hw : model_wf M) (hc : CallsOk G O P D S n M) (hV : VarsOk D Γ env M)
+    {x : Id} {T : Ty} {b : Expr} (hB : QBinder D S x T)
+    (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
+    (hp : feval G O P n env (.Forall [.Param x T] b) = .Ok (.BoolV true))
+    {s : native_String} {T' F ψ : Term}
+    (htr : tr D S Γ (.Forall [.Param x T] b) = __eo_to_smt (.Apply (.Apply (.UOp .forall)
+      (.Apply (.Apply .__eo_List_cons (.Var (.String s) T')) .__eo_List_nil)) F))
+    (hi : Inox.Instantiate.instanceOf (.Apply (.Apply (.UOp .forall)
+      (.Apply (.Apply .__eo_List_cons (.Var (.String s) T')) .__eo_List_nil)) F) ψ = true)
+    {u : Term} (hu : Inox.Instantiate.instTerm (.Apply (.Apply (.UOp .forall)
+      (.Apply (.Apply .__eo_List_cons (.Var (.String s) T')) .__eo_List_nil)) F) ψ = some u)
+    {A : Ty} (hA : tyOfD D (__eo_to_smt_type T') = some A) {v : Value}
+    (hv : groundV D R 64 (__eo_to_smt u) A = some v) :
+    __smtx_model_eval M (__eo_to_smt ψ) = SmtValue.Boolean true := by
+  have hPD : ProgData D P := hpw ▸ progData_programWithR D R eqs extra
+  simp only [tr, paramPairs, ptys, exs, List.map, List.cons_append, List.nil_append,
+    __eo_to_smt, __eo_to_smt_exists, SmtTerm.not.injEq, SmtTerm.exists.injEq] at htr
+  obtain ⟨rfl, hT, hF⟩ := htr
+  rw [← hT, tyOfD_trT hB.ty.1 hB.ty.2] at hA
+  cases hA
+  obtain ⟨u', hu', _, himp⟩ := Inox.Instantiate.instanceOf_eval hw hi
+  rw [hu] at hu'
+  cases hu'
+  obtain ⟨hvM, _⟩ := groundV_spec hS.data M 64 _ _ _ hv
+  have hht := groundV_has_type (R := R) hO hS.data eqs extra 64 _ _ _ env hv
+  rw [← hpw] at hht
+  have hat := forall_at hO hS hPD hB hb (ev hO hty hS hPD hct hb) hE hp hht hw hc hV
+  apply himp
+  rw [← hT, hvM, ← hF]
+  exact hat
+
+/-- An instance at a ground term of a quantifier of one variable that holds as `QHolds` says. -/
+theorem groundInst_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
+    (hpw : P = programWithR D R eqs extra) {n : Int} (hct : CallTy G O P D S n)
+    {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {M : SmtModel} (hw : model_wf M)
+    (hc : CallsOk G O P D S n M) (hV : VarsOk D Γ env M) {Q ψ : Term}
+    (h : groundInst D R Q ψ = true) (hQ : QHolds G O P D S n Γ env M (__eo_to_smt Q)) :
+    __smtx_model_eval M (__eo_to_smt ψ) = SmtValue.Boolean true := by
+  have hPD : ProgData D P := hpw ▸ progData_programWithR D R eqs extra
+  unfold groundInst at h
+  split at h
+  · next s T' F =>
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨hi, hg⟩ := h
+    split at hg
+    · next u A hu hA =>
+      obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp hg
+      rcases hQ with hQ | ⟨p, hp, htr, hpv, _⟩
+      · exact Inox.Instantiate.instanceOf_sound hw hi hQ
+      cases hp with
+      | leaf hb =>
+        have := (ev hO hty hS hPD hct hb env _ hE hpv).2 M hw hc hV
+        rw [htr] at this
+        exact Inox.Instantiate.instanceOf_sound hw hi this
+      | forall_ hB hb =>
+        exact groundInst_at hO hty hS hpw hct hE hw hc hV hB hb hpv htr hi hu hA hv
+      | foralls hne hB hn hb =>
+        rename_i ps b
+        match ps, hne, hB, hb, hpv, htr with
+        | [(x, T)], _, hB, hb, hpv, htr =>
+          exact groundInst_at hO hty hS hpw hct hE hw hc hV (hB _ (.head _)) hb hpv htr hi hu
+            hA hv
+        | _ :: _ :: _, _, _, _, _, htr =>
+          simp [tr, paramPairs, ptys, exs, __eo_to_smt, __eo_to_smt_exists] at htr
+    · cases hg
+  · cases h
+
+theorem groundInstW_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
+    (hpw : P = programWithR D R eqs extra) {n : Int} (hct : CallTy G O P D S n)
+    {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {M : SmtModel} (hw : model_wf M)
+    (hc : CallsOk G O P D S n M) (hV : VarsOk D Γ env M) {Q ψ : Term}
+    (h : groundInstW D R Q ψ = true) (hQ : QHolds G O P D S n Γ env M (__eo_to_smt Q)) :
+    __smtx_model_eval M (__eo_to_smt ψ) = SmtValue.Boolean true := by
+  unfold groundInstW at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · exact groundInst_sound hO hty hS hpw hct hE hw hc hV h hQ
+  · cases hi : impOf ψ with
+    | none => rw [hi] at h; cases h
+    | some q =>
+      obtain ⟨τ, φ⟩ := q
+      rw [hi] at h
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      rw [impOf_eq hi]
+      show __smtx_model_eval_imp (__smtx_model_eval M (__eo_to_smt τ))
+        (__smtx_model_eval M (__eo_to_smt φ)) = _
+      rw [groundInst_sound hO hty hS hpw hct hE hw hc hV h.2 hQ]
+      exact eval_imp_true hty hw h.1
+
+/-- What `QHolds` says, in a program without refinements. -/
+theorem qHolds_eval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+    (hpl : ProgPlain D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {env : Env}
+    (hE : EnvTy D Γ env) {M : SmtModel} (hw : model_wf M) (hc : CallsOk G O P D S n M)
+    (hV : VarsOk D Γ env M) {φ : SmtTerm} (h : QHolds G O P D S n Γ env M φ) :
+    __smtx_model_eval M φ = SmtValue.Boolean true := by
+  rcases h with h | ⟨p, hp, rfl, hp', _⟩
+  · exact h
+  · exact (ev_formula hO hty hS hPD hpl hct hp env _ hE hp').2 M hw hc hV
+
+theorem progPlain_programWithR_nil {D : List Data} {R : List Refinement} {eqs : List Equation}
+    {extra : List FunDef} {P : Program} (hpw : P = programWithR D R eqs extra) (hR : R = []) :
+    ProgPlain D P := by
+  subst hpw hR
+  rw [programWithR_nil]
+  exact progPlain_programWith _ _ _
+
 /-- A clause that states an assumption of the query is true, where the query has values. -/
 theorem assumedQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
-    (hpl : ProgPlain D P)
+    {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
+    (hpw : P = programWithR D R eqs extra)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) {qs : List Expr}
     (hqs : ∀ q ∈ qs, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
-    {φ : SmtTerm} (h : p.assumedQuery D S Γ qs φ = true) :
+    {φ : SmtTerm} (h : p.assumedQuery D S Γ qs R.isEmpty φ = true) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
   unfold Paths.assumedQuery at h
   split at h
   · next g ψ =>
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at h
-    obtain ⟨⟨hg, hψ⟩, q, hq, ha⟩ := h
+    obtain ⟨⟨⟨hg, hψ⟩, hpq⟩, q, hq, ha⟩ := h
     show __smtx_model_eval_imp (__smtx_model_eval M g) (__smtx_model_eval M ψ) = _
     obtain ⟨bg, hbg⟩ := eval_bool hty hM.wf hg
     cases bg
@@ -600,19 +969,29 @@ theorem assumedQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
     · have hK := kSound_append (kSound_closeK hM.defs p.defs.length (lits_sound g true hbg))
         hM.known
       obtain ⟨⟨q', hqt⟩, n, v, hn⟩ := hqs q hq
-      rw [q_holds_of_assumes hO hty hS hP.2 hpl (call_ty' hO hty hS hP n) hqt env v hEnv hn M hM.wf
-        (hM.calls n) hM.vars _ hK ψ ha]
+      have hct := call_ty' hO hty hS hP n
+      have hQ := q_assumes hO hty hS hP.2 hct hqt env v hEnv hn M hM.wf (hM.calls n) hM.vars _ hK
+        ψ ha
+      have hψv : __smtx_model_eval M ψ = SmtValue.Boolean true := by
+        rcases id hQ with hQ' | ⟨_, _, _, _, hiq⟩
+        · exact hQ'
+        · rw [hiq] at hpq
+          simp only [Bool.not_true, Bool.or_false, List.isEmpty_iff] at hpq
+          exact qHolds_eval hO hty hS hP.2 (progPlain_programWithR_nil hpw hpq) hct hEnv hM.wf
+            (hM.calls n) hM.vars hQ
+      rw [hψv]
       exact eval_imp_true hty hM.wf hg
   · simp at h
 
 /-- A clause that states an instance of a quantifier that is an assumption of the query is true,
 where the query has values. -/
 theorem instQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
-    (hpl : ProgPlain D P)
+    {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
+    (hpw : P = programWithR D R eqs extra)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) {qs : List Expr}
     (hqs : ∀ q ∈ qs, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
-    {Qs : List Term} {t : Term} (h : p.instQuery D S Γ qs Qs t = true) :
+    {Qs : List Term} {t : Term} (h : p.instQuery D S Γ qs Qs R t = true) :
     __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
   unfold Paths.instQuery at h
   split at h
@@ -629,9 +1008,16 @@ theorem instQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP 
     · have hK := kSound_append (kSound_closeK hM.defs p.defs.length (lits_sound _ true hbg))
         hM.known
       obtain ⟨⟨q', hqt⟩, n, v, hn⟩ := hqs q hq
-      have hQv := q_holds_of_assumes hO hty hS hP.2 hpl (call_ty' hO hty hS hP n) hqt env v hEnv hn
-        M hM.wf (hM.calls n) hM.vars _ hK _ ha
-      rw [instanceOfW_sound hty hM.wf hi hQv]
+      have hct := call_ty' hO hty hS hP n
+      have hQ := q_assumes hO hty hS hP.2 hct hqt env v hEnv hn M hM.wf (hM.calls n) hM.vars _ hK
+        _ ha
+      have hψv : __smtx_model_eval M (__eo_to_smt ψ) = SmtValue.Boolean true := by
+        rcases Bool.or_eq_true_iff.mp hi with hi | hi
+        · simp only [Bool.and_eq_true, List.isEmpty_iff] at hi
+          exact instanceOfW_sound hty hM.wf hi.2 (qHolds_eval hO hty hS hP.2
+            (progPlain_programWithR_nil hpw hi.1) hct hEnv hM.wf (hM.calls n) hM.vars hQ)
+        · exact groundInstW_sound hO hty hS hpw hct hEnv hM.wf (hM.calls n) hM.vars hi hQ
+      rw [hψv]
       exact eval_imp_true hty hM.wf hg
   · simp at h
 
@@ -753,7 +1139,8 @@ theorem eval_of_substituted (hty : LogosTyping) {r : TermSteps} {M : SmtModel}
 
 /-- A fact that `reachedCovered0` accepts holds in the models that the check is about. -/
 theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G D S P) (hpl : ProgPlain D P) {Γ : List (Id × Ty)} {env : Env}
+    (hP : ProgTy G D S P) {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
+    (hpw : P = programWithR D R eqs extra) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {r : TermSteps}
     (hbase : ∀ t ∈ r.base, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
@@ -761,7 +1148,7 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
     (hΓr : Γ = varsOf (sigsR r) r.query)
     (hqs : ∀ q ∈ queryOf r.query, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {t : Term}
-    (h : reachedCovered0 r t = true) {assums : List Term}
+    (h : reachedCovered0R r R t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (fun M => Agrees G O P D S Γ env M ∧ ∀ st ∈ r.fresh, st.Only M) assums t := by
   subst hDr
@@ -774,7 +1161,7 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
   have hok : ∀ φ, (guardedEq r.equations (guardedCalls r) φ ||
       (pathsOf r).assumed (dataOf r) (sigsR r) (guardedCalls r) φ ||
       (pathsOf r).assumedQuery (dataOf r) (sigsR r) (varsOf (sigsR r) r.query)
-        (queryOf r.query) φ) = true →
+        (queryOf r.query) R.isEmpty φ) = true →
       __smtx_model_eval M φ = SmtValue.Boolean true := by
     intro φ hφ
     rcases Bool.or_eq_true_iff.mp hφ with hφ | hφ
@@ -782,8 +1169,8 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
       · exact guardedEq_sound hO hty hS hP hM hJ hφ
       · exact assumed_sound hO hty hS hP hM hE hJ (hSr ▸ hφ)
     · subst hSr hΓr
-      exact assumedQuery_sound hO hty hS hP hpl hEnv hM hqs hφ
-  simp only [reachedCovered0, Bool.or_eq_true, Std.HashSet.contains_ofList,
+      exact assumedQuery_sound hO hty hS hP hpw hEnv hM hqs hφ
+  simp only [reachedCovered0R, Bool.or_eq_true, Std.HashSet.contains_ofList,
     List.contains_iff_mem] at h
   rcases h with ((h | h) | h) | h
   · exact holds_covered hty (r := { r with equations := [] }) h hsub M
@@ -794,11 +1181,12 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
     rw [eval_of_substituted hty hsub hsat hmem]
     exact hok _ (by simpa using hg)
   · subst hSr hΓr
-    exact instQuery_sound hO hty hS hP hpl hEnv hM hqs h
+    exact instQuery_sound hO hty hS hP hpw hEnv hM hqs h
 
 /-- A fact that `reachedCovered` accepts holds in the models that the check is about. -/
 theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G D S P) (hpl : ProgPlain D P) {Γ : List (Id × Ty)} {env : Env}
+    (hP : ProgTy G D S P) {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
+    (hpw : P = programWithR D R eqs extra) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {r : TermSteps}
     (hbase : ∀ t ∈ r.base, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
@@ -806,22 +1194,22 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hΓr : Γ = varsOf (sigsR r) r.query)
     (hqs : ∀ q ∈ queryOf r.query, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {t : Term}
-    (h : reachedCovered r t = true) {assums : List Term}
+    (h : reachedCoveredR r R t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (fun M => Agrees G O P D S Γ env M ∧ ∀ st ∈ r.fresh, st.Only M) assums t := by
   intro M hG hsat
-  simp only [reachedCovered, Bool.or_eq_true] at h
+  simp only [reachedCoveredR, Bool.or_eq_true] at h
   rcases h with h | h
-  · exact holds_reachedCovered0 hO hty hS hP hpl hEnv hbase hDr hSr hE hΓr hqs h hsub M hG hsat
+  · exact holds_reachedCovered0 hO hty hS hP hpw hEnv hbase hDr hSr hE hΓr hqs h hsub M hG hsat
   · have hC : ∀ c ∈ (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter
-        (reachedCovered0 r)).map __eo_to_smt ++ guardedTrue r,
+        (reachedCovered0R r R)).map __eo_to_smt ++ guardedTrue r,
         __smtx_model_eval M c = SmtValue.Boolean true := by
       intro c hc
       rcases List.mem_append.mp hc with hc | hc
       · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hc
         rcases List.mem_append.mp hu with hu | hu
         · exact hsat.2 u (hsub hu)
-        · exact holds_reachedCovered0 hO hty hS hP hpl hEnv hbase hDr hSr hE hΓr hqs
+        · exact holds_reachedCovered0 hO hty hS hP hpw hEnv hbase hDr hSr hE hΓr hqs
             (List.of_mem_filter hu) hsub M hG hsat
       · obtain ⟨st, hst, hc⟩ := List.mem_filterMap.mp hc
         cases st <;> simp only [reduceCtorEq] at hc
@@ -848,11 +1236,13 @@ end Steps
 /-! ## The theorem -/
 
 /-- What the check of `Inox/Source.lean` gives for a function of the equations, with its body, in
-a program that has the functions `extra` after them. -/
-theorem eqBody_of_check {D : List Data} (hD : DataOk D) {eqs : List Equation} {U : List Sig}
+a program that has the functions `extra` after them
+and the refinements `R`. -/
+theorem eqBody_of_checkR (R : List Refinement) {D : List Data} (hD : DataOk D)
+    {eqs : List Equation} {U : List Sig}
     {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true) {e : Equation} (he : e ∈ eqs)
     (h : eqCheck D (sigsOf eqs ++ U) e = true) {G : Graph} (hG : G (sigOf e).name = none) :
-    EqBody G (programWith D eqs extra) D (sigsOf eqs ++ U) e := by
+    EqBody G (programWithR D R eqs extra) D (sigsOf eqs ++ U) e := by
   refine ⟨List.mem_append_left _ (List.mem_map_of_mem he), ?_⟩
   simp only [eqCheck, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨hp, ht⟩, hk⟩, hi⟩ := h
@@ -870,26 +1260,30 @@ that no equation defines are (`freeSigs`): bodies of their types in the program,
 of their types (`FreeOk`), which answers no call of a function of the equations (`hG`). Nothing
 is assumed of the calls of the program: those that the evaluation of a solution goes through give
 values, and the checker has checked that the certificate only uses the defining equations of such
-calls. -/
-theorem no_solution_of_reached {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+calls. The program has the refinements `Rf` of the fields of its constructors, over which its
+quantifiers range. -/
+theorem no_solution_of_reachedR {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    {Rf : List Refinement}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
     (hcheck : r.check = true) (hsrc : sourceCheck r = true)
-    (hreached : reachedCheck r = true) {extra : List FunDef}
+    (hreached : reachedCheckR r Rf = true) {extra : List FunDef}
     (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
-    (hU : FreeOk G (programWith (dataOf r) r.equations extra) (dataOf r) (sigsR r) (freeSigs r)) :
-    ∀ vs, ¬ Solution G O (programWith (dataOf r) r.equations extra)
+    (hU : FreeOk G (programWithR (dataOf r) Rf r.equations extra) (dataOf r) (sigsR r)
+      (freeSigs r)) :
+    ∀ vs, ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra)
       (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs := by
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   obtain ⟨⟨⟨⟨hD', hS'⟩, hE'⟩, hΓ'⟩, hB'⟩ := hsrc
   have hD := dataOk_of_check hD'
-  simp only [reachedCheck, Bool.and_eq_true] at hreached
+  simp only [reachedCheckR, Bool.and_eq_true] at hreached
   obtain ⟨hapart, hall⟩ := hreached
   have hS := sigOk_of_check hD hS'
-  have hP := progTy_of_check hD hS' hE' hG hU
-  have hE : ∀ e ∈ r.equations, EqBody G (programWith (dataOf r) r.equations extra) (dataOf r)
-      (sigsR r) e :=
-    fun e he => eqBody_of_check (U := freeSigs r) hD hS' he (List.all_eq_true.mp hE' e he) (hG e he)
+  have hP := progTy_of_checkR Rf hD hS' hE' hG hU
+  have hE : ∀ e ∈ r.equations, EqBody G (programWithR (dataOf r) Rf r.equations extra)
+      (dataOf r) (sigsR r) e :=
+    fun e he => eqBody_of_checkR Rf (U := freeSigs r) hD hS' he (List.all_eq_true.mp hE' e he)
+      (hG e he)
   have hΓ := varsFresh_of_check hΓ'
   have hB := baseFor_of_check hD hB'
   intro vs ⟨hvs, bs, hbs, hsol⟩
@@ -901,7 +1295,7 @@ theorem no_solution_of_reached {G : Graph} {O : Oracle} (sound : LogosSound) (hO
     rw [lookup_var_det hw' hu]; exact huT
   have hbase : ∀ t ∈ r.base, ∃ q, HasTy (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) q
       .BooleanType ∧ __eo_to_smt t = tr (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) q ∧
-      ∃ n v, feval G O (programWith (dataOf r) r.equations extra) n
+      ∃ n v, feval G O (programWithR (dataOf r) Rf r.equations extra) n
         (Env.Env [] bs) q = .Ok v := by
     intro t ht
     obtain ⟨q, hq, h⟩ := hB t ht
@@ -910,11 +1304,11 @@ theorem no_solution_of_reached {G : Graph} {O : Oracle} (sound : LogosSound) (hO
     · exact ⟨q', hasTy_of_q hqq, htr.trans (tr_of_q hqq), n, _, eval_of_q hqq _ _ hn⟩
     · exact ⟨p, hpt, htr, n, _, cond_eval q hn p hp⟩
   refine no_good_model_of_accept_only sound hty
-    (Agrees G O (programWith (dataOf r) r.equations extra) (dataOf r)
+    (Agrees G O (programWithR (dataOf r) Rf r.equations extra) (dataOf r)
       (sigsR r) (varsOf (sigsR r) r.query) (Env.Env [] bs)) hAccept hr hcheck
     (keeps_of_apart hapart)
     (factsHold_of_except_sub
-      (fun _ h _ hsub => holds_reachedCovered hO hty hS hP (progPlain_programWith _ _ _) hEnv hbase rfl rfl hE rfl
+      (fun _ h _ hsub => holds_reachedCovered hO hty hS hP rfl hEnv hbase rfl rfl hE rfl
         (fun q hq => ⟨query_ty_of_check hD hB' q hq, (hsol q hq).imp fun _ hn => ⟨_, hn⟩⟩) h hsub)
       (fun _ h => h)
       (factsHoldExcept_of_all hall)) _
@@ -927,6 +1321,19 @@ theorem no_solution_of_reached {G : Graph} {O : Oracle} (sound : LogosSound) (hO
   rcases h with ⟨q', hqq, htr⟩ | ⟨p, hp, hpt, htr⟩
   · exact ⟨q', hasTy_of_q hqq, htr.trans (tr_of_q hqq), n, eval_of_q hqq _ _ hn⟩
   · exact ⟨p, hpt, htr, n, cond_eval q hn p hp⟩
+
+/-- `no_solution_of_reachedR` in the program without refinements. -/
+theorem no_solution_of_reached {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+    (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hcheck : r.check = true) (hsrc : sourceCheck r = true)
+    (hreached : reachedCheck r = true) {extra : List FunDef}
+    (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
+    (hU : FreeOk G (programWith (dataOf r) r.equations extra) (dataOf r) (sigsR r) (freeSigs r)) :
+    ∀ vs, ¬ Solution G O (programWith (dataOf r) r.equations extra)
+      (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs := by
+  simpa only [programWithR_nil] using no_solution_of_reachedR (Rf := []) sound hO hty hAccept hr
+    hcheck hsrc hreached hG (by simpa only [programWithR_nil] using hU)
 
 /-- `no_solution_of_reached` for a certificate whose query and equations call only functions that
 the equations define: the query has no solution in the program of the equations. -/
