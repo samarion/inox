@@ -1031,6 +1031,14 @@ those of `programWith`, which `programWithR` is without refinements
 satisfy their refinements. `ProgData` allows such fields, and the agreement of
 a quantifier over a datatype asks for the program without them (`ProgPlain`),
 in which every value of Logos of the sort is that of a value of the type.
+`no_solution_of_reachedR` is the theorem in the program with refinements `Rf`,
+which `reachedCheckR r Rf` decides; `no_solution_of_reached` is the one for
+`Rf = []`. Where `Rf` isn't empty, the check doesn't take a quantifier that the
+query assumes to hold in Logos (`isQuant`, `QHolds`): it takes its instances
+at ground terms of values of the program only (`groundInstW`), constructors
+applied to literals and to such terms that fill no refined field
+(`groundV`), whose values are of the type of the variable
+(`groundV_has_type`), where the quantifier of Inox holds (`forall_at`).
 
 Nothing is assumed of the calls of the program, and `r.keeps` is not needed.
 The checks hold of the two certificates above, and of the certificate of a

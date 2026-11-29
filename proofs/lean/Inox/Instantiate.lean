@@ -154,6 +154,70 @@ theorem instanceOf_sound {M : SmtModel} (hM : model_wf M) {Q ψ : Term}
     · cases h
   · cases h
 
+theorem actualsOk_one {s : native_String} {T ts : Term}
+    (h : actualsOk (.Apply (.Apply .__eo_List_cons (.Var (.String s) T)) .__eo_List_nil) ts =
+      true) :
+    ∃ u ts', ts = .Apply (.Apply .__eo_List_cons u) ts' ∧
+      __smtx_typeof (__eo_to_smt u) = __eo_to_smt_type T := by
+  unfold actualsOk at h
+  split at h
+  · next s' T' env t ts'' heq =>
+    simp only [Term.Apply.injEq, Term.Var.injEq, Term.String.injEq] at heq
+    obtain ⟨⟨_, rfl, rfl⟩, rfl⟩ := heq
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    exact ⟨t, ts'', rfl, h.1.2⟩
+  · next heq => cases heq
+  · cases h
+
+/-- The term of the instance `ψ` of a quantifier `Q` of one variable. -/
+def instTerm (Q ψ : Term) : Option Term :=
+  match instArgs Q (unguard ψ) with
+  | some (.Apply (.Apply .__eo_List_cons u) _) => some u
+  | _ => none
+
+/-- The value of an instance of a quantifier `(forall ((s T)) F)` of one variable: that of its
+body where the variable has the value of the term `u` of the instance (`instTerm`). -/
+theorem instanceOf_eval {M : SmtModel} (hM : model_wf M) {s : native_String} {T F ψ : Term}
+    (h : instanceOf (.Apply (.Apply (.UOp .forall)
+      (.Apply (.Apply .__eo_List_cons (.Var (.String s) T)) .__eo_List_nil)) F) ψ = true) :
+    ∃ u, instTerm (.Apply (.Apply (.UOp .forall)
+      (.Apply (.Apply .__eo_List_cons (.Var (.String s) T)) .__eo_List_nil)) F) ψ = some u ∧
+      __smtx_typeof (__eo_to_smt u) = __eo_to_smt_type T ∧
+      (__smtx_model_eval
+        (native_model_push M s (__eo_to_smt_type T) (__smtx_model_eval M (__eo_to_smt u)))
+        (__eo_to_smt F) = .Boolean true →
+          __smtx_model_eval M (__eo_to_smt ψ) = .Boolean true) := by
+  unfold instanceOf at h
+  cases hia : instArgs (.Apply (.Apply (.UOp .forall)
+      (.Apply (.Apply .__eo_List_cons (.Var (.String s) T)) .__eo_List_nil)) F) (unguard ψ) with
+  | none => rw [hia] at h; cases h
+  | some ts =>
+    rw [hia] at h
+    simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨⟨⟨⟨hQty, hts'⟩, hact⟩, hψty⟩, hsub⟩, hψ⟩ := h
+    have hWf : RuleProofs.eo_has_smt_translation (.Apply (.Apply (.UOp .forall)
+        (.Apply (.Apply .__eo_List_cons (.Var (.String s) T)) .__eo_List_nil)) F) := by
+      unfold RuleProofs.eo_has_smt_translation; rw [hQty]; simp
+    have hFTrans := forall_body_has_smt_translation_of_has_smt_translation _ F hWf
+    have hSubstTrans : RuleProofs.eo_has_smt_translation (__substitute_simul_rec (.Boolean false)
+        F (.Apply (.Apply .__eo_List_cons (.Var (.String s) T)) .__eo_List_nil) ts
+        .__eo_List_nil) := by
+      unfold RuleProofs.eo_has_smt_translation; rw [hsub, hψty]; simp
+    have hE := InstantiateRule.substitute_simul_eval M hM F _ ts hFTrans
+      (allTranslate_sound ts hts') (actualsOk_sound _ ts hact) hSubstTrans
+    rw [hsub] at hE
+    obtain ⟨u, ts', rfl, hu⟩ := actualsOk_one hact
+    refine ⟨u, by simp only [instTerm, hia], hu, fun hF => ?_⟩
+    have hv : __smtx_model_eval M (__eo_to_smt (unguard ψ)) = .Boolean true := by
+      rw [hE]
+      simpa only [InstantiateRule.pushSubstModel, InstantiateRule.pushSubstModel_nil_left]
+        using hF
+    rcases hψ with hψ | hψ
+    · rw [hψ]; exact hv
+    · rw [hψ]
+      simp only [__eo_to_smt, __smtx_model_eval, hv]
+      rfl
+
 end Inox.Instantiate
 
 end
