@@ -9,14 +9,6 @@ on:
       - 'proofs/semantics/**'
       - '**.md'
       - '.github/workflows/lean-proofs.yml'
-  push:
-    branches:
-      - main
-    paths-ignore:
-      - 'proofs/lean/**'
-      - 'proofs/semantics/**'
-      - '**.md'
-      - '.github/workflows/lean-proofs.yml'
 
 # Cancel a pull request's superseded runs when new commits are pushed.
 concurrency:

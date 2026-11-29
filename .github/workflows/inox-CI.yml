@@ -6,10 +6,9 @@ on:
         description: 'Space-separated PR numbers to merge into main and test together (empty tests main)'
         required: false
         default: ''
+  # Not on pushes to main: Inox coverage tests main on Linux, and gives the
+  # pull request comments their baseline.
   pull_request:
-  push:
-    branches:
-      - main
 
 # Cancel a pull request's superseded runs when new commits are pushed.
 # Runs on main are never cancelled, so every merge still gets a result.
