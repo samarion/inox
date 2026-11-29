@@ -198,17 +198,9 @@ jobs:
       fail-fast: false
       matrix:
         shard:
-          - name: TerminationSuite calibration
+          - name: TerminationSuite
             run: |
-              C=$GITHUB_WORKSPACE/calibration
-              sbt -batch -Dtestcase-parallelism=5 -Dcalibrate=$C/run1 "it:testOnly stainless.termination.TerminationSuite" || true
-              sbt -batch -Dtestcase-parallelism=5 -Dcalibrate=$C/run2 -Dcalibrate-id-shift=100003 "it:testOnly stainless.termination.TerminationSuite" || true
-              python3 scripts/propose-budgets.py --out $C/budgets --report $C/report.md $C/run1 $C/run2 || true
-              cat $C/report.md || true
-              cat $C/report.md >> "$GITHUB_STEP_SUMMARY" || true
-              cat $C/budgets/TerminationSuite.json || true
-              echo "== termination work over 0.25"
-              grep -l '"terminationWork" : [^0]' -r $C/run1 $C/run2 | xargs -r grep -H '"terminationWork"\|"seconds"' || true
+              sbt -batch -Dtestcase-parallelism=5 "it:testOnly stainless.termination.TerminationSuite"
     env:
       JAVA_OPTS: -Dsbt.io.implicit.relative.glob.conversion=allow -Xss512M -Xms1024M -Xmx10G -XX:MaxMetaspaceSize=2G -XX:+UseCodeCacheFlushing -XX:ReservedCodeCacheSize=768M
       JAVA_OPTS_TMP_DIR: /tmp/tmp_${{ github.run_id }}_${{ github.run_attempt }}
