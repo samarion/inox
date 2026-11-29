@@ -439,6 +439,10 @@ def instInv (p : Id) (fields : List Param) (args : List Expr) : Nat → Expr →
     | .Or es => (es.mapM r).map .Or
     | _ => none
 
+/-- `Γ` where the variable `x` is `true`. -/
+def trueCtx (Γ : Id → Option (Expr × LK)) (x : Id) : Id → Option (Expr × LK) :=
+  fun z => if z = x then some (.BooleanLiteral true, .prim) else Γ z
+
 /-- `Γ` in the body of a universal quantifier of the parameter `x`, of the kind `k`: `x` itself,
 and the variables that `Γ` lowers to variables other than `x`. -/
 def forallCtx (Γ : Id → Option (Expr × LK)) (x x' : Id) (k : LK) :
@@ -589,6 +593,11 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | ite {Γ : Id → Option (Expr × LK)} {c c' a a' b b' : Expr} {k : LK}
       (hc : Lowers S Γ c c' .any) (ha : Lowers S Γ a a' k) (hb : Lowers S Γ b b' k) :
       Lowers S Γ (.IfExpr c a b) (.IfExpr c' a' b') k
+  /-- A conditional on a variable, whose first branch is lowered where the variable is
+  `true`. -/
+  | iteVar {Γ : Id → Option (Expr × LK)} {x : Id} {c' a a' b b' : Expr} {k : LK}
+      (hc : Lowers S Γ (.Variable x) c' .any) (ha : Lowers S (trueCtx Γ x) a a' k)
+      (hb : Lowers S Γ b b' k) : Lowers S Γ (.IfExpr (.Variable x) a b) (.IfExpr c' a' b') k
   | assume {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK}
       (hp : Lowers S Γ p p' .any) (ha : Lowers S Γ a a' k) :
       Lowers S Γ (.Assume p a) (.Assume p' a') k
@@ -2167,6 +2176,38 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
           simp [feval, feval_bool, e1 f (by omega), e2 f (by omega)]⟩
     · cases hv
     · cases hv
+  | @iteVar Γ x _ _ _ _ _ _ _ _ _ ihc iha ihb =>
+    intro Bf env env' hΓ fuel hfn v hv
+    simp only [feval] at hv
+    split at hv
+    · next c hc =>
+      obtain ⟨_, _, r1, e1⟩ := ihc Bf env env' hΓ fuel hfn _ (eval_bool_ok hc)
+      rw [vr_bool r1] at e1
+      cases c with
+      | true =>
+        simp only [dite_true] at hv
+        have hx := eval_bool_ok hc
+        simp only [feval] at hx
+        have hΓ' : EnvOk G O P S.ctors C S.kinds Cd Bf (trueCtx Γ x) env env' := by
+          intro z y k' hz
+          unfold trueCtx at hz
+          split at hz
+          · next hzx =>
+            subst hzx
+            simp only [Option.some.injEq, Prod.mk.injEq] at hz
+            obtain ⟨rfl, rfl⟩ := hz
+            exact ⟨_, hx, .prim rfl, _, .prim rfl, fun f _ => by simp [feval]⟩
+          · exact hΓ z y k' hz
+        obtain ⟨hk, v', r2, e2⟩ := iha Bf env env' hΓ' fuel hfn v hv
+        exact ⟨hk, v', r2, fun f hf => by
+          simp [feval, feval_bool, e1 f (by omega), e2 f (by omega)]⟩
+      | false =>
+        simp at hv
+        obtain ⟨hk, v', r2, e2⟩ := ihb Bf env env' hΓ fuel hfn v hv
+        exact ⟨hk, v', r2, fun f hf => by
+          simp [feval, feval_bool, e1 f (by omega), e2 f (by omega)]⟩
+    · cases hv
+    · cases hv
   | assume _ _ ihp ihb =>
     intro Bf env env' hΓ fuel hfn v hv
     simp only [feval] at hv
@@ -2970,7 +3011,10 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .And es, .And es' => Sub .prim k && lowersAll S n Γ es es'
     | .Or es, .Or es' => Sub .prim k && lowersAll S n Γ es es'
     | .IfExpr c a b, .IfExpr c' a' b' =>
-      lowersCheck S n Γ c c' .any && lowersCheck S n Γ a a' k && lowersCheck S n Γ b b' k
+      lowersCheck S n Γ c c' .any && lowersCheck S n Γ b b' k &&
+        (lowersCheck S n Γ a a' k || match c with
+          | .Variable x => lowersCheck S n (trueCtx Γ x) a a' k
+          | _ => false)
     | .Assume p a, .Assume p' a' => lowersCheck S n Γ p p' .any && lowersCheck S n Γ a a' k
     | .FunctionInvocation f _ es, .FunctionInvocation g _ es' =>
       match S.funs f with
@@ -3206,9 +3250,12 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · simp only [Bool.and_eq_true] at h
         obtain ⟨hs, ha⟩ := h
         exact .weaken (iha _ _ _ ha).2 hs
-      · simp only [Bool.and_eq_true] at h
-        obtain ⟨⟨hc, ha⟩, hb⟩ := h
-        exact .ite (ih _ _ _ _ hc) (ih _ _ _ _ ha) (ih _ _ _ _ hb)
+      · simp only [Bool.and_eq_true, Bool.or_eq_true] at h
+        obtain ⟨⟨hc, hb⟩, ha | ha⟩ := h
+        · exact .ite (ih _ _ _ _ hc) (ih _ _ _ _ ha) (ih _ _ _ _ hb)
+        · split at ha
+          · exact .iteVar (ih _ _ _ _ hc) (ih _ _ _ _ ha) (ih _ _ _ _ hb)
+          · cases ha
       · simp only [Bool.and_eq_true] at h
         obtain ⟨hp, ha⟩ := h
         exact .assume (ih _ _ _ _ hp) (ih _ _ _ _ ha)
