@@ -4532,6 +4532,136 @@ noncomputable def appGraph (O : Oracle) (R : InputRead) (L : Link) (C : Int → 
     | some (f, _) => some fun _ => .Ok (.IntV (Inox.Countable.valueCode (interpOf R f)))
     | none => none
 
+/-- The refinement of the results of the calls of the function `g` of Logos that the
+applications of the code of the interpretation of the uninterpreted function `f`, the result of
+`c`, call: that of the result of the type of `f`, a dependent type of integers to integers,
+where the parameters of `g` are integers, the first one the code. -/
+def unintRef (R : InputRead) (r : TermSteps) (f c g : Id) : Option ResultRef :=
+  match R.unintTy f with
+  | .PiType ps (.RefinementType y .IntegerType p) =>
+    if (param_types ps).all (· matches .IntegerType) && pShape p && decide (y ∉ param_ids ps) &&
+        decide ("$code" ∉ param_ids ps) && decide ("$code" ≠ y) &&
+        (sigsR r).all (fun s => s.name != g || s.params.all (·.2 matches .IntegerType)) then
+      some ⟨g, "$code" :: param_ids ps, y, some ("$code", c), p⟩
+    else none
+  | _ => none
+
+/-- The refinements of the results of the calls of the functions of Logos that the applications
+of the codes of the interpretations of the uninterpreted functions call. -/
+def Link.resultRefs (L : Link) (R : InputRead) (r : TermSteps) : List ResultRef :=
+  L.υ.filterMap fun (f, c) => (L.ψ.lookup f).bind (unintRef R r f c)
+
+/-- `Link.resultRefs` of the link of the input to the query. -/
+def resultRefsOf (R : InputRead) (r : TermSteps) : List ResultRef :=
+  (Link.of R r).resultRefs R r
+
+theorem param_types_len : ∀ ps : List Param, (param_types ps).length = ps.length
+  | [] => rfl
+  | .Param _ _ :: ps => by simp [param_types, param_types_len ps]
+
+theorem lookup_interpretation_some : ∀ {is : List Interpretation} {f : Id} {tps : List Ty}
+    {ps : List Id} {b : Expr}, Interpretation.Interpretation f tps ps b ∈ is →
+      ∃ i, lookup_interpretation is f tps = .Ok i
+  | [], _, _, _, _, h => by cases h
+  | .Interpretation g us ps' b' :: is, f, tps, ps, b, h => by
+    rw [lookup_interpretation]
+    split
+    · exact ⟨_, rfl⟩
+    · next hne =>
+      rcases List.mem_cons.mp h with h | h
+      · simp only [Interpretation.Interpretation.injEq] at h
+        exact absurd ⟨h.1, h.2.1⟩ hne
+      · exact lookup_interpretation_some h
+
+theorem bind_all_lookup : ∀ {xs : List Id} {as : List Value} {bs : List Binding} {x : Id}
+    {w : Value}, bind_all xs as = .Ok bs → lookup_var bs x = .Ok w →
+      (xs.zip as).lookup x = some w ∧ x ∈ xs ∧ w ∈ as
+  | [], [], bs, x, w, h, hl => by
+    simp only [bind_all, Result.Ok.injEq] at h; subst h; simp [lookup_var] at hl
+  | [], _ :: _, _, _, _, h, _ => by simp [bind_all] at h
+  | _ :: _, [], _, _, _, h, _ => by simp [bind_all] at h
+  | y :: xs, a :: as, bs, x, w, h, hl => by
+    simp only [bind_all] at h
+    split at h
+    · next bs' hbs =>
+      simp only [Result.Ok.injEq] at h
+      subst h
+      rw [lookup_var] at hl
+      split at hl
+      · next hx =>
+        subst hx
+        simp only [Result.Ok.injEq] at hl
+        subst hl
+        simp
+      · next hx =>
+        obtain ⟨h1, h2, h3⟩ := bind_all_lookup hbs hl
+        refine ⟨?_, List.mem_cons_of_mem _ h2, List.mem_cons_of_mem _ h3⟩
+        simp only [List.zip_cons_cons, List.lookup_cons]
+        rw [show (x == y) = false from by simpa using hx]
+        exact h1
+    · cases h
+    · cases h
+
+theorem lookup_zip_mem : ∀ {xs : List Id} {as : List Value} {x : Id} {w : Value},
+    (xs.zip as).lookup x = some w → x ∈ xs
+  | [], _, _, _, h => by simp at h
+  | _ :: _, [], _, _, h => by simp at h
+  | y :: xs, a :: as, x, w, h => by
+    simp only [List.zip_cons_cons, List.lookup_cons] at h
+    split at h
+    · next hx => simp only [beq_iff_eq] at hx; subst hx; exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (lookup_zip_mem h)
+
+theorem lookup_append_some {l l' : List (Id × Value)} {x : Id} {w : Value}
+    (h : l.lookup x = some w) : (l ++ l').lookup x = some w := by
+  induction l with
+  | nil => simp at h
+  | cons q l ih =>
+    obtain ⟨a, b⟩ := q
+    by_cases hx : x = a
+    · subst hx; simpa [List.lookup] using h
+    · simp only [List.cons_append, List.lookup, show (x == a) = false from by simpa using hx] at h ⊢
+      exact ih h
+
+theorem lookup_append_none {l l' : List (Id × Value)} {x : Id}
+    (h : l.lookup x = none) : (l ++ l').lookup x = l'.lookup x := by
+  induction l with
+  | nil => rfl
+  | cons q l ih =>
+    obtain ⟨a, b⟩ := q
+    by_cases hx : x = a
+    · subst hx; simp [List.lookup] at h
+    · simp only [List.cons_append, List.lookup, show (x == a) = false from by simpa using hx] at h ⊢
+      exact ih h
+
+/-- Integers of integer types are values of them, and related to themselves as values of their
+kinds. -/
+theorem ints_typed {cs : List Constructor} {ss : List ADTSort} {K : Id → Option Id}
+    {C : Int → Option Value} {τ : List (Id × Id)} :
+    ∀ {as : List Value} {Ts : List Ty}, (∀ a ∈ as, ∃ i, a = .IntV i) →
+      (∀ T ∈ Ts, T = .IntegerType) → as.length = Ts.length →
+      List.Forall₂ (fun x T => OfTy cs ss T x) as Ts ∧ VKs K C (Ts.map (paramKind τ)) as as
+  | [], [], _, _, _ => ⟨.nil, trivial⟩
+  | [], _ :: _, _, _, h => by simp at h
+  | _ :: _, [], _, _, h => by simp at h
+  | a :: as, T :: Ts, ha, hT, h => by
+    obtain ⟨i, rfl⟩ := ha a List.mem_cons_self
+    have hT0 := hT T List.mem_cons_self
+    subst hT0
+    obtain ⟨h1, h2⟩ := ints_typed (cs := cs) (ss := ss) (K := K) (C := C) (τ := τ)
+      (fun a h => ha a (List.mem_cons_of_mem _ h)) (fun T h => hT T (List.mem_cons_of_mem _ h))
+      (by simpa using h)
+    exact ⟨.cons (.int i) h1, .prim rfl, h2⟩
+
+theorem hasVs_ints {D : List Data} : ∀ {as : List Value} {Ts : List Ty},
+    List.Forall₂ (HasV D) as Ts → (∀ T ∈ Ts, T = .IntegerType) → ∀ a ∈ as, ∃ i, a = .IntV i
+  | [], _, _, _, a, h => by cases h
+  | a :: as, T :: Ts, .cons h hs, hT, a', ha' => by
+    rcases List.mem_cons.mp ha' with rfl | ha'
+    · rw [hT T List.mem_cons_self] at h
+      exact hasV_int h
+    · exact hasVs_ints hs (fun T h => hT T (List.mem_cons_of_mem _ h)) a' ha'
+
 theorem appFun_ty {O : Oracle} {R : InputRead} {D : List Data} {K : Id → Option Id}
     {C : Int → Option Value} {τ : List (Id × Id)} {Ts : List Ty} {U T' : Ty}
     (hU : resOk D τ U T' = true) (vs : List Value) (v : Value)
@@ -4657,12 +4787,162 @@ theorem unintsCheck_spec {R : InputRead} {r : TermSteps} {L : Link}
 theorem instFields_interps (L : Link) (R : InputRead) (is : List Interpretation) :
     L.instFields { R with interps := is } = L.instFields R := rfl
 
+/-- The function of no parameters of the code of the interpretation of an uninterpreted
+function gives the code. -/
+theorem unint_graph {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
+    (hυ : unintsCheck R r L = true) {f c : Id} (hm : (f, c) ∈ L.υ) :
+    appGraph O R L codes c =
+      some fun _ => .Ok (.IntV (Inox.Countable.valueCode (interpOf R f))) := by
+  have hU := unintsCheck_spec hυ
+  obtain ⟨-, -, -, -, -, hψc, -⟩ := hU.2 _ _ hm
+  have hT : L.appTy R c = none := by
+    unfold Link.appTy
+    rw [List.find?_eq_none.mpr fun q hq he => hψc q hq (by simpa using he)]
+    rfl
+  obtain ⟨q, hq⟩ : ∃ q, L.υ.find? (·.2 == c) = some q := by
+    rcases h' : L.υ.find? (·.2 == c) with _ | q
+    · exact absurd (List.find?_eq_none.mp h' _ hm) (by simp)
+    · exact ⟨q, h'⟩
+  have hq1 : q = (f, c) := by
+    have hqm := List.mem_of_find?_eq_some hq
+    have hqe : q.2 = c := by simpa using List.find?_some hq
+    exact eq_of_nodup_map hU.1 hqm hm hqe
+  subst hq1
+  simp only [appGraph, hT, hq]
+
+/-- The refinements of the results of the calls of the functions of Logos that the
+applications of the codes of the interpretations call hold where the interpretations are of
+the types of the uninterpreted functions. -/
+theorem rrOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {P : Program}
+    (hO : O.Sound) (hit : R.InterpsTyped O) (hυ : unintsCheck R r L = true)
+    (hψ : ∀ p ∈ L.ψ, appCheck R r L p.1 p.2 = true)
+    (hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d) :
+    RrOk (appGraph O R L codes) O P (dataOf r) (sigsR r) (L.resultRefs R r) := by
+  have hU := unintsCheck_spec hυ
+  intro e he s hs hse n vs v hvs hv hlen
+  obtain ⟨⟨f, c⟩, hm, he'⟩ := List.mem_filterMap.mp he
+  obtain ⟨g, hg, he''⟩ := Option.bind_eq_some_iff.mp he'
+  obtain ⟨⟨f', T, hfd⟩, hvn, -, -, -, -, -⟩ := hU.2 _ _ hm
+  have hfm := List.mem_of_find?_eq_some hfd
+  have hff : f' = f := by simpa using List.find?_some hfd
+  subst hff
+  have hty : R.unintTy f' = T := by simp [InputRead.unintTy, hfd]
+  unfold unintRef at he''
+  split at he''
+  · next ps y p hT =>
+    split at he''
+    · next hc =>
+      simp only [Option.some.injEq] at he''
+      subst he''
+      simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, bne_iff_ne, ne_eq,
+        Bool.or_eq_true] at hc
+      obtain ⟨⟨⟨⟨⟨hpi, hp⟩, hy⟩, hk⟩, hky⟩, hsg⟩ := hc
+      dsimp only at hse hlen ⊢
+      rw [hty] at hT
+      subst hT
+      -- the parameters of `g` are integers
+      have hsi : ∀ q ∈ s.params, q.2 = .IntegerType := by
+        intro q hq
+        rcases hsg s hs with h | h
+        · exact absurd hse h
+        · have := h q hq
+          revert this; cases q.2 <;> simp
+      obtain ⟨w0, args, rfl⟩ : ∃ w0 args, vs = w0 :: args := by
+        cases vs with
+        | nil => simp at hlen
+        | cons w0 args => exact ⟨w0, args, rfl⟩
+      have hvi : ∀ a ∈ w0 :: args, ∃ i, a = .IntV i :=
+        hasVs_ints hvs (fun T hT => by
+          obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hT
+          exact hsi q hq)
+      have hlen' : args.length = (param_types ps).length := by
+        simp only [List.length_cons, Nat.add_right_cancel_iff] at hlen
+        rw [hlen, Inox.Encoded.param_ids_length, param_types_len]
+      -- the interpretation of `f`
+      obtain ⟨ps0, b0, hmi0⟩ := hit.1 f' _ hfm
+      obtain ⟨i0, hl⟩ := lookup_interpretation_some hmi0
+      obtain ⟨hmi, ps', b', rfl⟩ := lookup_interpretation_mem hl
+      have hw : interpOf R f' = interpClosure (.PiType ps (.RefinementType y .IntegerType p))
+          ps' b' := by
+        simp only [interpOf, hl, hty]
+      have hit2 := hit.2 f' [] _ hfm [] ps' b' hmi rfl
+      simp only [List.zip_nil_left, Inox.Simplified.substTy_nil] at hit2
+      obtain ⟨hft, htot⟩ := hit2
+      -- the function of `g`
+      obtain ⟨Ts, U, hxT, hgT, -⟩ := appCheck_spec (hψ _ (Inox.Lowered.mem_of_lookup hg))
+      rw [fvTy_unint hvn hfd] at hxT
+      simp only [plainTy, baseTy, Option.some.injEq, Ty.FunctionType.injEq] at hxT
+      obtain ⟨rfl, rfl⟩ := hxT
+      have hn : ¬ n ≤ 0 := by
+        intro h0; rw [fcall, dif_pos h0] at hv; cases hv
+      rw [fcall_graph (by simp only [appGraph, hgT]; rfl) hn] at hv
+      refine ⟨⟨1, _, fcall_graph (unint_graph hυ hm) (by omega) _ _ _⟩, ?_⟩
+      intro m w hwm w' hw' htr
+      have hm0 : ¬ m ≤ 0 := by
+        intro h0; rw [fcall, dif_pos h0] at hwm; cases hwm
+      rw [fcall_graph (unint_graph hυ hm) hm0] at hwm
+      cases hwm
+      simp only [List.zip_cons_cons, List.lookup_cons, beq_self_eq_true,
+        Option.some.injEq] at hw'
+      subst hw'
+      obtain ⟨i, rfl⟩ := hvi w0 List.mem_cons_self
+      simp only [trV] at htr
+      cases htr
+      -- the application of the interpretation to the arguments
+      have hai : ∀ a ∈ args, ∃ i, a = .IntV i := fun a h => hvi a (List.mem_cons_of_mem _ h)
+      obtain ⟨hxs, hvk⟩ := ints_typed (cs := R.ctors) (ss := R.sorts) (K := (L.sig R).ctors)
+        (C := codes) (τ := L.τ) hai (fun T h => by have := hpi T h; revert this; cases T <;> simp)
+        hlen'
+      obtain ⟨n', r0, ha⟩ := htot args hxs
+      obtain ⟨hr0, bs, hbs, hrh⟩ := hft.2 args hxs n' r0 ha
+      simp only [baseTy] at hr0
+      rw [← hw] at ha
+      rw [appFun_app hO hK (codes_code _) hvk hxs ha hr0] at hv
+      cases hr0 with
+      | int k =>
+      simp only [Result.Ok.injEq] at hv
+      have hv' : v = .IntV k := by
+        rw [← hv]; simp [lowerIn, wrapTy, lowerV]
+      subst hv'
+      simp only [RefHolds, and_true] at hrh
+      rw [hO.holds] at hrh
+      simp only [decide_eq_true_eq] at hrh
+      obtain ⟨fuel, hev⟩ := hrh
+      refine (eval_pevalE ?_ p hp _ hev).1
+      intro x w hx
+      simp only [env_bind, env_vars, append_env_nil] at hx
+      rw [lookup_var] at hx
+      split at hx
+      · next hxy =>
+        subst hxy
+        simp only [Result.Ok.injEq] at hx
+        subst hx
+        refine ⟨?_, k, rfl⟩
+        simp only [List.zip_cons_cons, List.cons_append, List.lookup_cons]
+        rw [show (x == "$code") = false from by simpa using fun h => hky h.symm]
+        have hnone : (List.zip (param_ids ps) args).lookup x = none := by
+          rcases h : (List.zip (param_ids ps) args).lookup x with _ | w
+          · rfl
+          · exact absurd (lookup_zip_mem h) hy
+        rw [lookup_append_none hnone]
+        simp
+      · next hxy =>
+        obtain ⟨h1, h2, h3⟩ := bind_all_lookup hbs hx
+        refine ⟨?_, hai w h3⟩
+        simp only [List.zip_cons_cons, List.cons_append, List.lookup_cons]
+        have hxk : x ≠ "$code" := fun h => hk (h ▸ h2)
+        rw [show (x == "$code") = false from by simpa using hxk]
+        exact lookup_append_some h1
+    · cases he''
+  · cases he''
+
 /-- `no_input_solution`, of an input with any interpretations of its uninterpreted functions. -/
 theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
     (hcheck : r.check = true) (hsrc : sourceCheck r = true)
-    {R : InputRead} (hreached : reachedCheckR r ((Link.of R r).refinements R) = true)
+    {R : InputRead}
+    (hreached : reachedCheckX r ((Link.of R r).refinements R) (resultRefsOf R r) = true)
     (hlink : linkCheck R r = true) (hft : R.funTysOk = true) (hit : R.InterpsTyped O) :
     ∀ vs, ¬ InputSolution O R vs := by
   intro vs ⟨hvsT, bs, hbs, hsol⟩
@@ -5205,12 +5485,17 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp h.1
       rw [kind_spec hk]
       exact infer_sound hD _ _ _ k (h.2.trans hk)
+  have hRr : RrOk (appGraph O R L codes) O (linkProgram R r) (dataOf r) (sigsR r)
+      (resultRefsOf R r) := by
+    unfold resultRefsOf
+    rw [hL]
+    exact rrOk_link hO hit hυ hψ hC.ctorInj
   have hns : ∀ vs, ¬ Solution (appGraph O R L codes) O (linkProgram R r)
       (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs := by
     have hsrc' := hsrc
     simp only [sourceCheck, Bool.and_eq_true] at hsrc'
-    exact no_solution_of_reachedR sound hO hty hAccept hr hcheck hsrc hreached hGe
-      (freeOk_of_bodiesR _ (dataOk_of_check hsrc'.1.1.1.1) hsrc'.1.1.1.2 hbodies)
+    exact no_solution_of_reachedX sound hO hty hAccept hr hcheck hsrc hreached hGe
+      (freeOk_of_bodiesR _ (dataOk_of_check hsrc'.1.1.1.1) hsrc'.1.1.1.2 hbodies) hRr
   refine hns _ ⟨hvs', bs', hbs', fun q' hq' => ?_⟩
   have hq1 := hq q' hq'
   simp only [Bool.or_eq_true, List.any_eq_true] at hq1
@@ -5328,15 +5613,18 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
     (hcheck : r.check = true) (hsrc : sourceCheck r = true)
-    {R : InputRead} (hreached : reachedCheckR r ((Link.of R r).refinements R) = true)
+    {R : InputRead}
+    (hreached : reachedCheckX r ((Link.of R r).refinements R) (resultRefsOf R r) = true)
     (_hR : readInput certificate = .ok R)
     (hlink : linkCheck R r = true) (hft : R.funTysOk = true) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is hit
-  have e1 : reachedCheckR r ((Link.of { R with interps := is } r).refinements
-      { R with interps := is }) = reachedCheckR r ((Link.of R r).refinements R) := by
-    rw [link_interps, refs_interps]
+  have e1 : reachedCheckX r ((Link.of { R with interps := is } r).refinements
+      { R with interps := is }) (resultRefsOf { R with interps := is } r) =
+      reachedCheckX r ((Link.of R r).refinements R) (resultRefsOf R r) := by
+    rw [resultRefsOf, resultRefsOf, link_interps, refs_interps]
+    rfl
   have e2 : linkCheck { R with interps := is } r = linkCheck R r := by
     unfold linkCheck
     simp only [link_interps, sig_interps, ctx_interps, wkeys_interps, dlc_interps, lp_interps,

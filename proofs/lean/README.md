@@ -1430,7 +1430,11 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   without type parameters is lowered to the application of the code of its
   interpretation, which a function of Logos of no parameters gives
   (`Lowers.unint`, `unintsCheck`), so that its interpretation is a function
-  value of its type without refinements (`InputRead.fvTy`).
+  value of its type without refinements (`InputRead.fvTy`). Where that type
+  is a dependent type of integers to integers whose result is refined by
+  comparisons, the refinement of the results of the calls of the function of
+  Logos of its applications, with its code, is assumed (`Link.resultRefs`),
+  which holds since the interpretation is of that type (`rrOk_link`).
   A variable of a sort whose constructors are all lowered, and whose fields
   are integers and values of such sorts, is of the kind of the values of the
   sort (`Link.dataSorts`, `has_data_of_ofTy`), so that its selections are
@@ -1501,8 +1505,8 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   `LambdaPointers-Issue115`, `FunctionMatchers`, the second of `Lambdas3` and
   the third of `STLCTerms`, and the first 2 of
   `propositional-bound-quantifier`, and the first 2 of
-  `cache-inductive-adt-inside-and-outside-of-a-quantifier-domain`, 52 in all,
-  as `inox-solution --input` says.
+  `cache-inductive-adt-inside-and-outside-of-a-quantifier-domain`, and that of
+  `in-recursive-function-3`, 53 in all, as `inox-solution --input` says.
   The encoders aren't in this theorem yet.
 - **The link between the proof and the script.** The checker checks that each
   assumption of the proof is the text of an assert of the script, up to how
