@@ -1422,7 +1422,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   are integers and values of such sorts, is of the kind of the values of the
   sort (`Link.dataSorts`, `has_data_of_ofTy`), so that its selections are
   lowered, and a conjunction is lowered to one whose conjuncts are those that
-  it holds through (`conjs`, `alignBy`).
+  it holds through (`conjs`, `alignBy`). A let whose variable its body doesn't
+  mention is lowered to the conjunction of the equality of what its value is
+  lowered to with itself, which holds where the value is an integer or a
+  primitive value, and of what its body is lowered to.
   Their results may be refined, by their parameters where those are named, as
   Inox's dependent types of function values do: the solutions are of these
   types (`funTys`), which are lowered without their refinements (`plainTy`).

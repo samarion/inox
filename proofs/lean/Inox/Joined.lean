@@ -1151,10 +1151,10 @@ def pairs : Nat → Expr → Expr → Names
     match e, e' with
     | .Variable x, .Variable y => { vars := [(x, y)] }
     | .Let x a b, e' =>
-      let inner := pairs n b e'
-      match findVar x 1000 b e' with
-      | some a' => inner.app (pairs n a a')
-      | none => inner
+      match findVar x 1000 b e', e' with
+      | some a', _ => (pairs n b e').app (pairs n a a')
+      | none, .And [.Equals a1 _, b'] => (pairs n a a1).app (pairs n b b')
+      | none, _ => pairs n b e'
     | .FunctionInvocation f _ es, .FunctionInvocation g _ es' =>
       ({ funs := [(f, g)] } : Names).app (all es es')
     | .Application (.Variable x) es, .FunctionInvocation g _ (.Variable y :: es') =>
@@ -2758,6 +2758,11 @@ def holdsCheck (S : LSig) (M : List (Id × List Ty × Id)) (Γ : Id → Option (
     | .Not (.Forall ps body), .Not b' =>
       X.any (Inox.Lowered.exprEq 1000 (.Forall ps body)) &&
         falseCheck S ω 1000 Γ (.Forall ps body) b'
+    | .Let x a b, .And [.Equals a1 a2, b'] =>
+      (Inox.Simplified.subst x a 1000 b).any (Inox.Lowered.exprEq 1000 · b) &&
+        Inox.Lowered.exprEq 1000 a1 a2 &&
+        (lowersCheck S 1000 Γ a a1 .int || lowersCheck S 1000 Γ a a1 .prim) &&
+        holdsCheck S M Γ T ω X n b b'
     | _, _ => false
 
 /-- The quantifiers of the constraint `q` whose negations `holdsCheck` may find where `q` holds. -/
@@ -3663,6 +3668,39 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
         have := false_sound hO hF hC hG hApp hInl 1000 Γ env _ b' fuel h0 hE hf hc'
           (hW _ he) f hf'
         simp [feval, feval_bool, this]
+      · next x a b a1 a2 b' =>
+        simp only [Bool.and_eq_true, Bool.or_eq_true, Option.any_eq_true] at h
+        obtain ⟨⟨⟨⟨b0, hs, hb0⟩, h12⟩, hk⟩, hb⟩ := h
+        rw [Inox.Lowered.exprEq_eq _ _ _ hb0] at hs
+        rw [← Inox.Lowered.exprEq_eq _ _ _ h12]
+        simp only [feval] at hq
+        split at hq
+        · next va hva =>
+          have hbq : feval noGraph O Ps fuel env b = .Ok (.BoolV true) := by
+            rw [Inox.FMono.feval_none hO] at hq hva ⊢
+            rw [← Inox.Simplified.subst_eval hva 1000 b b hs]
+            exact hq
+          intro f hf
+          have e2 := holds_sound hO hF hC hG hApp hInl hU hty hE hW n _ _ fuel h0 hT hb hbq f hf
+          have hv : ∃ v', feval G O P f env' a1 = .Ok v' ∧ IsPrim v' = true := by
+            rcases hk with hk | hk
+            · obtain ⟨hh, v', rv, hm⟩ :=
+                lowers_eval hO hF hC hG hApp hInl fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ hk)
+                B env env' hE fuel (Int.self_le_toNat fuel) _ hva
+              cases hh
+              exact ⟨v', hm f hf, by rw [vr_prim rv rfl]; rfl⟩
+            · obtain ⟨hh, v', rv, hm⟩ :=
+                lowers_eval hO hF hC hG hApp hInl fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ hk)
+                B env env' hE fuel (Int.self_le_toNat fuel) _ hva
+              cases hh with
+              | prim hp => exact ⟨v', hm f hf, by rw [vr_prim rv hp]; exact hp⟩
+          obtain ⟨v', hv1, hv2⟩ := hv
+          have heq : O.value_eq P v' v' = .Ok true := by
+            rw [hO.value_eq]
+            cases v' <;> simp_all [IsPrim]
+          simp only [feval, feval_and, feval_bool, hv1, heq, e2, dite_true]
+        · cases hq
+        · cases hq
       · cases h
 
 theorem typed_of_not_fun {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
