@@ -1409,6 +1409,9 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   An uninterpreted function of the input without type parameters is read as
   such a variable, whose calls are its applications (`unintApps`), so that the
   solutions are of all its function values, its interpretations among them.
+  Their results may be refined, by their parameters where those are named, as
+  Inox's dependent types of function values do: the solutions are of these
+  types (`funTys`), which are lowered without their refinements (`plainTy`).
   A call of a
   function of the input may be lowered to its body, where its parameters are
   its arguments, variables or integers (`Lowers.inline`), the bound variable

@@ -1042,8 +1042,30 @@ def readInput (certificate : Sexp) : Except String InputRead := do
   let declared : List (String × Sexp) := symbols.filterMap fun
     | .expr [.atom x, .atom "variable", _, _, sort] => some (x, sort)
     | _ => none
-  let unintVars : List (String × Sexp) := unints.map fun (f, ps, ret) =>
-    (f, if ps.isEmpty then ret else Sexp.expr (Sexp.atom "->" :: ps ++ [ret]))
+  -- the uninterpreted functions without parameters are variables of the sorts of their results
+  let unintVars : List (String × Sexp) := unints.filterMap fun (f, ps, ret) =>
+    if ps.isEmpty then some (f, ret) else none
+  -- those with parameters are variables of function values, whose results may be refined, and
+  -- refined by their parameters where those are named
+  let funTys ← unints.filterMapM fun ((f, ps, ret) : String × List Sexp × Sexp) => do
+    if ps.isEmpty then return none
+    let why := s!"the uninterpreted function {f} is of sorts that aren't read"
+    let named : Option (List (String × Sexp)) := ps.mapM fun
+      | .expr [.atom x, s] => some (x, s)
+      | _ => none
+    let U ← orThrow (Inox.Input.readSortTy c [] 100 ret) why
+    let T ← match named with
+      | some nps => do
+        let ts ← orThrow (nps.mapM fun (x, s) =>
+          (Inox.Input.readSortTy c [] 100 s).map (Param.Param x)) why
+        pure (Ty.PiType ts U)
+      | none => do
+        pure (Ty.FunctionType (← orThrow (ps.mapM (Inox.Input.readSortTy c [] 100)) why) U)
+    match plainTy T with
+    | .FunctionType Ts U' =>
+      if U' :: Ts |>.all fun T => isPrimTy T || isDataTy T then pure (some (f, T))
+      else throw why
+    | _ => throw why
   let vars ← (declared ++ unintVars).mapM fun (x, s) =>
       match primTy s, s with
       | some T, _ => pure (x, T)
@@ -1057,7 +1079,8 @@ def readInput (certificate : Sexp) : Except String InputRead := do
           | some T => pure (x, T)
           | none => throw s!"the variable {x} is of a sort that isn't read"
   pure
-    { funs := read.map (·.1) ++ invFuns, query, vars
+    { funs := read.map (·.1) ++ invFuns, query
+      vars := vars ++ funTys.map fun (f, T) => (f, plainTy T)
       sigs := read.map (·.2) ++ invs.map fun (s, _, _) =>
         (s ++ "$inv", [.any], kindOfTy .BooleanType)
       ctors := sorts.flatMap fun (s, _, cs) => cs.map fun (c, ps) => .Constructor c s ps
@@ -1065,7 +1088,8 @@ def readInput (certificate : Sexp) : Except String InputRead := do
         .Sort s tps (if invs.any (·.1 == s) then some (s ++ "$inv") else none) none
       extEq := !(sectionOf certificate "simplifications").contains
         (.expr [.atom "function-equality", .atom "none"])
-      simps := readSimps certificate us }
+      simps := readSimps certificate us
+      funTys := funTys.filter fun (_, T) => !tyEq 100 (plainTy T) T }
 
 /-! ## Matching the names -/
 
