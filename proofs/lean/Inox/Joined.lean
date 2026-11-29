@@ -274,6 +274,93 @@ def InputRead.facts (R : InputRead) : List Fact :=
     R.vars.filterMap fun p => (R.vars.lookup p.1).bind fun T =>
       if isPrimTy T then some (.prim p.1) else none
 
+/-- The types of values whose typing in Inox is that of `OfTy`: integers, Booleans, and
+datatypes without type arguments. -/
+def monoTy : Ty → Bool
+  | .IntegerType | .BooleanType | .ADTType _ [] => true
+  | _ => false
+
+/-- The datatypes of the constructors `cs` and the sorts `ss` have no type parameters, and fields
+of `monoTy` types. -/
+def MonoSorts (cs : List Constructor) (ss : List ADTSort) : Prop :=
+  ∀ c c' s fs, lookup_ctor cs c = .Ok (.Constructor c' s fs) →
+    (∀ f T, Param.Param f T ∈ fs → monoTy T = true) ∧
+    ∀ s' tps inv eq, lookup_sort ss s = .Ok (.Sort s' tps inv eq) → tps = []
+
+theorem lookup_sort_name : ∀ {ss : List ADTSort} {s t : Id} {tps : List Id} {inv eq : Option Id},
+    lookup_sort ss s = .Ok (.Sort t tps inv eq) → t = s
+  | [], _, _, _, _, _, h => by simp [lookup_sort] at h
+  | .Sort u a b c :: ss, s, t, tps, inv, eq, h => by
+    rw [lookup_sort] at h
+    split at h
+    · next hs => cases h; exact hs.symm
+    · exact lookup_sort_name h
+
+theorem ofTys_of_pht {O : Oracle} (hO : O.Sound) {fns cs ss is eqs}
+    (ih : ∀ (v : Value) (T : Ty) (env : Env), v ∈ vs → monoTy T = true →
+      O.has_type (.Program fns cs ss is eqs) env v T = true → OfTy cs ss T v) :
+    ∀ (fs : List Param) (env : Env), (∀ f T, Param.Param f T ∈ fs → monoTy T = true) →
+      O.params_have_types (.Program fns cs ss is eqs) env vs fs = true → OfTys cs ss fs vs := by
+  induction vs with
+  | nil =>
+    intro fs env _ h
+    cases fs with
+    | nil => exact .nil
+    | cons _ _ => rw [hO.params_have_types] at h; simp at h
+  | cons v vs ihv =>
+    intro fs env hf h
+    cases fs with
+    | nil => rw [hO.params_have_types] at h; simp at h
+    | cons p fs =>
+      cases p with
+      | Param x T =>
+      rw [hO.params_have_types] at h
+      simp only [Bool.and_eq_true] at h
+      exact .cons (ih v T env (.head _) (hf x T (.head _)) h.1)
+        (ihv (fun w U e hw => ih w U e (.tail _ hw)) fs _ (fun f U hq => hf f U (.tail _ hq)) h.2)
+
+/-- A value that Inox gives a type of `monoTy` is of it for `OfTy`, in datatypes of
+`MonoSorts`. -/
+theorem ofTy_of_has_type {O : Oracle} (hO : O.Sound) {fns cs ss is eqs}
+    (hm : MonoSorts cs ss) : ∀ (k : Nat) (v : Value) (T : Ty) (env : Env), sizeOf v < k →
+      monoTy T = true → O.has_type (.Program fns cs ss is eqs) env v T = true → OfTy cs ss T v
+  | 0, _, _, _, hk, _, _ => absurd hk (Nat.not_lt_zero _)
+  | k + 1, v, T, env, hk, hT, h => by
+    cases T <;> simp only [monoTy] at hT <;> try cases hT
+    · rw [hO.has_type] at h; cases v <;> simp at h; exact .int _
+    · rw [hO.has_type] at h; cases v <;> simp at h; exact .bool _
+    · rename_i s args
+      cases args with
+      | cons _ _ => simp at hT
+      | nil =>
+      rw [hO.has_type] at h
+      cases v with
+      | ADTV c tps vs =>
+        simp only at h
+        split at h
+        · next c' s2 fs hc =>
+          split at h
+          · next s' tparams inv eq hs =>
+            simp only [Bool.and_eq_true, decide_eq_true_eq, hO.resolve_all] at h
+            obtain ⟨⟨rfl, rfl⟩, hp, _⟩ := h
+            obtain ⟨hf, ht⟩ := hm c c' s fs hc
+            have h0 := ht s' tparams inv eq hs
+            subst h0
+            obtain ⟨_, _, _, hk⟩ := lookup_ctor_mem hc
+            cases hk
+            obtain rfl := lookup_sort_name hs
+            refine OfTy.adt (tps := []) hc hs rfl ?_
+            rw [List.zip_nil_left, Simplified.substParams_nil]
+            refine ofTys_of_pht hO
+                (fun w U e hw hU hwt => ofTy_of_has_type hO hm k w U e ?_ hU hwt)
+                fs _ hf hp
+            have := List.sizeOf_lt_of_mem hw
+            simp only [Value.ADTV.sizeOf_spec] at hk
+            omega
+          · simp at h
+        · simp at h
+      | _ => simp at h
+
 /-- The value `v` is a function value of the type `T` of function values: a closure that,
 applied to values of the types of its parameters, has values of the type of its result. -/
 def FunTyped (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
