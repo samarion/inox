@@ -296,6 +296,36 @@ theorem lookup_sort_name : ∀ {ss : List ADTSort} {s t : Id} {tps : List Id} {i
     · next hs => cases h; exact hs.symm
     · exact lookup_sort_name h
 
+theorem lookup_sort_noEq : ∀ {D : List Data} {s : Id} {x : ADTSort},
+    lookup_sort (D.map fun d => .Sort d.name [] none none) s = .Ok x →
+      ∃ t, x = .Sort t [] none none
+  | [], _, _, h => by simp [lookup_sort] at h
+  | d :: D, s, x, h => by
+    simp only [List.map_cons] at h
+    rw [lookup_sort] at h
+    split at h
+    · cases h; exact ⟨_, rfl⟩
+    · exact lookup_sort_noEq h
+
+/-- The sorts of the program of Logos have no equalities of their own. -/
+theorem sortEq_programWith (D : List Data) (eqs : List Equation) (extra : List FunDef) (c : Id) :
+    sort_equality (programWith D eqs extra) c = none := by
+  simp only [sort_equality, programWith]
+  cases lookup_ctor (D.flatMap ctorsOfData) c with
+  | Ok k =>
+    cases k with
+    | Constructor _ s _ =>
+      simp only []
+      cases h2 : lookup_sort (D.map fun d => .Sort d.name [] none none) s with
+      | Ok x =>
+        obtain ⟨t, rfl⟩ := lookup_sort_noEq h2
+        rfl
+      | _ => rfl
+  | _ => rfl
+
+theorem kindOfTy_plain (T : Ty) : (kindOfTy T).plain = true := by
+  cases T <;> rfl
+
 theorem ofTys_of_pht {O : Oracle} (hO : O.Sound) {fns cs ss is eqs}
     (ih : ∀ (v : Value) (T : Ty) (env : Env), v ∈ vs → monoTy T = true →
       O.has_type (.Program fns cs ss is eqs) env v T = true → OfTy cs ss T v) :
@@ -1207,12 +1237,12 @@ theorem envOk_wctx {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
         · next y1 k1 _ hk =>
           simp only [Option.some.injEq, Prod.mk.injEq] at hw
           obtain ⟨rfl, rfl⟩ := hw
-          have hv : ∃ hk : Has T Cd k1 v, IsPrim v = true := by
+          have hv : ∃ hk : Has T Cd k1 v, IsPrim v = true ∧ k1.plain = true := by
             cases U <;> simp [witKind] at hk <;> subst hk <;> cases v <;> simp at ht
-            · exact ⟨.int _, rfl⟩
-            · exact ⟨.prim rfl, rfl⟩
-          obtain ⟨hk', hpv⟩ := hv
-          exact ⟨v, by simp [env_vars, append_env, lookup_var], hk', v, .prim hpv,
+            · exact ⟨.int _, rfl, rfl⟩
+            · exact ⟨.prim rfl, rfl, rfl⟩
+          obtain ⟨hk', hpv, hpl⟩ := hv
+          exact ⟨v, by simp [env_vars, append_env, lookup_var], hk', v, vk_of_vr hpl (.prim hpv),
             fun _ _ => by simp only [feval]; exact hl⟩
         · cases hw
       · simp only [hzx, ite_false] at hz
@@ -1237,9 +1267,9 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
     (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w → ∀ j, C j = some w →
-      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VRs S.ctors C vs vs' →
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
         ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
-          ∃ r', VR S.ctors C r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
+          ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps)
     {ω : List (Id × Id)} {B : Int} {env' : Env} :
     ∀ (n : Nat) (Γ : Id → Option (Expr × LK)) (env : Env) (e b' : Expr) (fuel : Int),
@@ -1532,9 +1562,9 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
     (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w → ∀ j, C j = some w →
-      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VRs S.ctors C vs vs' →
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
         ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
-          ∃ r', VR S.ctors C r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
+          ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps)
     {ω : List (Id × Id)} {tps : List (Id × Ty)} {B : Int} {env' : Env}
     (htps : ∀ y T, tps.lookup y = some T → (witKind T).isSome = true →
@@ -2136,9 +2166,9 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
     (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w → ∀ j, C j = some w →
-      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VRs S.ctors C vs vs' →
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
         ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
-          ∃ r', VR S.ctors C r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
+          ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps)
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} {T : List Expr}
     {ω : List (Id × Id)} {X : List Expr}
@@ -2471,7 +2501,7 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     · cases hf'
   have hC : Ctors R.program (linkProgram R r) (L.sig R) := by
     refine ⟨fun c c' hc => ?_, fun c d c' hc hd => ?_, fun f g f' hf hg => ?_,
-      fun c s ks hk => ?_, fun c p fs B hv => ?_⟩
+      fun c s ks hk => ?_, fun c p fs B hv => ?_, sortEq_programWith _ _ _⟩
     · have hk := hctors (c, c') (Inox.Lowered.mem_of_lookup hc)
       simp only [show (L.sig R).ctors c = some c' from hc] at hk
       unfold ctorCheck at hk
@@ -2568,10 +2598,10 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   -- gives them
   have hApp : ∀ g' ks k, (L.sig R).apps g' = some (ks, k) → ∀ w, CodeTy O R L g' w →
       ∀ j, codes R bs j = some w → ∀ xs xs', Has (L.sig R).kinds (CodeTy O R L) (.tuple ks)
-        (.TupleV xs) → VRs (L.sig R).ctors (codes R bs) xs xs' → ∀ fuel v,
+        (.TupleV xs) → VKs (L.sig R).ctors (codes R bs) ks xs xs' → ∀ fuel v,
           fapply noGraph O R.program fuel w xs = .Ok v →
             Has (L.sig R).kinds (CodeTy O R L) k v ∧
-            ∃ v', VR (L.sig R).ctors (codes R bs) v v' ∧ ∃ gg,
+            ∃ v', VK (L.sig R).ctors (codes R bs) k v v' ∧ ∃ gg,
               appGraph O R L (dataOf r) (codes R bs) g' = some gg ∧
                 gg (.IntV j :: xs') = .Ok v' := by
     intro g' ks k hk w ⟨T, hT, hw⟩ j hj xs xs' hxs hvr fuel v hv
@@ -2589,11 +2619,12 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     simp only [Option.bind_some, funKinds, Option.some.injEq, Prod.mk.injEq] at hk'
     obtain ⟨rfl, rfl⟩ := hk'
     obtain ⟨hxs1, hxs2⟩ := has_ints (cs := R.ctors) (ss := R.sorts) hTs hxs
-    rw [vrs_prims hvr hxs2]
+    rw [vrs_prims (vks_vrs (by simp [kindOfTy_plain]) hvr) hxs2]
     rw [Inox.FMono.fapply_none hO] at hv
     have hr := hw.2 xs hxs1 fuel v hv
     have hp : IsPrim v = true := by rcases hU with rfl | rfl <;> cases hr <;> rfl
-    refine ⟨has_of_typed hr, v, .prim hp, appFun O R (dataOf r) (codes R bs) U,
+    refine ⟨has_of_typed hr, v, vk_of_vr (kindOfTy_plain U) (.prim hp),
+      appFun O R (dataOf r) (codes R bs) U,
       by simp only [appGraph, hgT], appFun_app hO hj hv ?_⟩
     rcases hU with rfl | rfl <;> cases hr <;> simp [HasV]
   have hInl : ∀ f ps b, (L.sig R).inl f = some (ps, b) →
@@ -2693,6 +2724,7 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           cases hyk
           have hk := has_of_typed (K := (L.sig R).kinds) (Cd := CodeTy O R L) hv2
           refine ⟨hk, lowerV (L.sig R).ctors v, ?_, fun _ _ => by simp only [feval, hlv]⟩
+          apply vk_of_vr (kindOfTy_plain T)
           rcases hc'.1 with (hp | hd) | hfn
           · have hTp := primEq_prim hp
             have hu : lowerV (L.sig R).ctors v = v := by
