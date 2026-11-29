@@ -442,13 +442,16 @@ def check (certificate : Sexp) : Check Checked := do
             | .function call _ _ => some call
             | _ => none)
           -- the defining equation of a function is kept for the check of the rules on terms
-          -- (`Inox/Unfold.lean`), unless it has markers, which Logos can't read; that of a defined
-          -- function whose source names subterms of its body is also kept with the body of its
-          -- definition, when that lowers. So is an expression, which the instances of `expression`
+          -- (`Inox/Unfold.lean`), without the conjuncts of the conditions of its assumptions that
+          -- have markers, nor the assumptions that are then `true` (`strip`: the call equals the
+          -- body without them where it has a value), unless it still has markers, which Logos
+          -- can't read; that of a defined function whose source names subterms of its body is
+          -- also kept with the body of its definition, when that lowers. So is an expression, which the instances of `expression`
           -- kind state of the query (`Inox/Terms.lean`), as `Lowering.Tables.statement` states it
           match source with
           | .function call body _ =>
             for body in [body] ++ (definition.filter (· != body)).toList do
+              let body := tables.strip body
               if !tables.hasMarker call && !tables.hasMarker body then
                 sources := sources.push (testers (.expr [.atom "=", call, body]))
             expressions := expressions.push none
