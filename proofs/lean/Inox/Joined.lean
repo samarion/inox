@@ -1002,17 +1002,19 @@ def readInput (certificate : Sexp) : Except String InputRead := do
   let symbols := input.flatMap fun | .expr (.atom "symbols" :: rows) => rows | _ => []
   let definitions := input.flatMap fun | .expr (.atom "definitions" :: ds) => ds | _ => []
   -- the uninterpreted functions, which are read as variables of function values
-  let unints := unintsOf definitions
-  let us := unints.map (·.1)
-  -- a definition that calls one would call a variable that its body doesn't bind
-  let rec mentions : Nat → Sexp → Bool
+  -- the uninterpreted functions that no definition calls, without type parameters: those
+  -- that definitions call are called in the program, where they have interpretations, since
+  -- a body doesn't bind variables
+  let rec mentions (f : String) : Nat → Sexp → Bool
     | 0, _ => true
-    | _ + 1, .atom a => us.contains a
-    | n + 1, .expr items => items.any (mentions n)
-  if definitions.any fun d => match d with
-      | .expr (.atom "declare-fun" :: _) => false
-      | d => mentions 1000 d then
-    throw "a definition of the input calls an uninterpreted function"
+    | _ + 1, .atom a => a == f
+    | n + 1, .expr items => items.any (mentions f n)
+  let called (f : String) : Bool := definitions.any fun d => match d with
+    | .expr (.atom "declare-fun" :: _) => false
+    | d => mentions f 1000 d
+  let unints := (unintsOf definitions).filter fun (f, _, _) => !called f
+  let us := unints.map (·.1)
+  let decls := (definitions.filter fun | .expr (.atom "declare-fun" :: _) => true | _ => false).length
   let definitions := (definitions.map (unintApps us 1000)).flatMap splitDatatypes
   let constraints := input.filterMap fun
     | .expr (.atom "constraint" :: i :: _) => some (unintApps us 1000 i)
@@ -1025,7 +1027,7 @@ def readInput (certificate : Sexp) : Except String InputRead := do
   let invs := definitions.filterMap fun
     | .expr [.atom "datatype-invariant", .atom p, .atom sort, body] => some (t.id sort, p, body)
     | _ => none
-  if fs.length + sorts.length + invs.length + unints.length != definitions.length then
+  if fs.length + sorts.length + invs.length + decls != definitions.length then
     throw "a definition of the input is not that of a function or a datatype that is read"
   -- the kind of a sort: that of its type, or of the values of a datatype
   let kindOf (B : List Id) (s : Sexp) : Option LK := match primTy s, s with

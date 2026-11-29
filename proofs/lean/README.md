@@ -1408,9 +1408,11 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   input that are lowered to the arguments (`appGraph`), which are unique where
   distinct constructors are lowered to distinct ones (`vr_unique`), as values
   of the datatypes of Logos that are the same SMT values are (`trV_inj_plain`).
-  An uninterpreted function of the input without type parameters is read as
-  such a variable, whose calls are its applications (`unintApps`), so that the
-  solutions are of all its function values, its interpretations among them.
+  An uninterpreted function of the input without type parameters that no
+  definition calls is read as such a variable, whose calls are its
+  applications (`unintApps`), so that the solutions are of all its function
+  values, its interpretations among them; the others are called in the
+  program, of any interpretations, one per type instance.
   Their results may be refined, by their parameters where those are named, as
   Inox's dependent types of function values do: the solutions are of these
   types (`funTys`), which are lowered without their refinements (`plainTy`).
