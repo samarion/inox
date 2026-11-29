@@ -2596,7 +2596,9 @@ def exprEq : Nat → Expr → Expr → Bool
     | .And es, .And es' => all es es'
     | .Or es, .Or es' => all es es'
     | .Tuple es, .Tuple es' => all es es'
-    | .FunctionInvocation f [] es, .FunctionInvocation g [] es' => f == g && all es es'
+    | .FunctionInvocation f tps es, .FunctionInvocation g tps' es' =>
+      f == g && (tps.length == tps'.length && (tps.zip tps').all fun p => tyEq 100 p.1 p.2) &&
+        all es es'
     | .ADT c tps es, .ADT c' tps' es' =>
       c == c' && (tps.length == tps'.length && (tps.zip tps').all fun p => tyEq 100 p.1 p.2) &&
         all es es'
