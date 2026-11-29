@@ -620,20 +620,27 @@ theorem typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} {bs : List Bind
     · simp at hv
   | _ => simp at hv
 
+/-- The type `T` without its refinements. -/
+def baseTy : Ty → Ty
+  | .RefinementType _ U _ => baseTy U
+  | T => T
+
 /-- The value `v` is a function value of the type `T` of function values: a closure that,
-applied to values of the types of its parameters, has values of the type of its result. -/
+applied to values of the types of its parameters, has values of the type of its result, as
+`OfTy` types them without its refinements and as Inox types them (`has_type`), with them. -/
 def FunTyped (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
   match T with
   | .FunctionType Ts U => (∃ ps b e, v = .ClosureV ps b e) ∧
     ∀ xs, List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts → ∀ n r,
-      apply O R.program n v xs = .Ok r → OfTy R.ctors R.sorts U r
+      apply O R.program n v xs = .Ok r →
+        OfTy R.ctors R.sorts (baseTy U) r ∧ O.has_type R.program (Env.Env [] []) r U = true
   | _ => False
 
 /-- Values of the variables of the input, of their types, that make all its constraints evaluate
 to `true` in its program. A value other than a function value is of its type as Inox types it
 (`has_type`), which asks the invariants of its datatypes to hold of it, and as `OfTy` does. A
 function value is of its type where its applications to values of the types of its parameters
-have values of the type of its result (`FunTyped`). -/
+have values of the type of its result, as Inox types them (`FunTyped`). -/
 def InputSolution (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
   List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
       O.has_type R.program (Env.Env [] []) v T = true) ∨ FunTyped O R T v) vs
@@ -1191,6 +1198,11 @@ def resOk (D : List Data) (τ : List (Id × Id)) (U T' : Ty) : Bool :=
     | .ADTType d [] => wrapOk D c d
     | _ => false
   | none => tyEq 100 T' U && (U matches .IntegerType || U matches .BooleanType)
+
+theorem baseTy_of_resOk {D : List Data} {τ : List (Id × Id)} {U T' : Ty}
+    (h : resOk D τ U T' = true) : baseTy U = U := by
+  unfold resOk at h
+  cases U <;> simp_all [wrapTy, baseTy]
 
 /-- The variable of the input that is matched with the variable `y` of the query. -/
 def Link.pre (L : Link) (y : Id) : Option Id := (L.ρ.find? (·.2 == y)).map (·.1)
@@ -4072,7 +4084,8 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     obtain ⟨rfl, rfl⟩ := hk'
     have hxs1 := args_of_has_wrap hS hTs hxs
     rw [Inox.FMono.fapply_none hO] at hv
-    have hr := hw.2 xs hxs1 fuel v hv
+    have hr : OfTy R.ctors R.sorts U v := by
+      rw [← baseTy_of_resOk hU]; exact (hw.2 xs hxs1 fuel v hv).1
     obtain ⟨hk1, hk2⟩ := resOk_vk (K := (L.sig R).ctors) (C := codes R bs) (T := (L.sig R).kinds)
       (Cd := CodeTy O R L) hU hr
     exact ⟨hk1, _, hk2, appFun O R (L.sig R).ctors (codes R bs) L.τ Ts U,

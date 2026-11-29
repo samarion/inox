@@ -1380,7 +1380,8 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   function is of its type when Inox gives it that type (`has_type`), so that
   the values of datatypes satisfy their invariants, and a function value is of
   its type when its applications to values of the types of its parameters have
-  values of the type of its result (`FunTyped`). It covers inputs, with
+  values of the type of its result, as Inox types them, refinements included
+  (`FunTyped`). It covers inputs, with
   type parameters, over integers, booleans, reals and datatypes, whose
   constructors, testers and selectors have other names in the reading of Logos,
   and whose fields of integers are known to be integers, with lets, which the
