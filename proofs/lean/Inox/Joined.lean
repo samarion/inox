@@ -371,10 +371,13 @@ def FunTyped (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
   | _ => False
 
 /-- Values of the variables of the input, of their types, that make all its constraints evaluate
-to `true` in its program. A function value is of its type where its applications to values of
-the types of its parameters have values of the type of its result (`FunTyped`). -/
+to `true` in its program. A value other than a function value is of its type as Inox types it
+(`has_type`), which asks the invariants of its datatypes to hold of it, and as `OfTy` does. A
+function value is of its type where its applications to values of the types of its parameters
+have values of the type of its result (`FunTyped`). -/
 def InputSolution (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
-  List.Forall₂ (fun v T => OfTy R.ctors R.sorts T v ∨ FunTyped O R T v) vs
+  List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
+      O.has_type R.program (Env.Env [] []) v T = true) ∨ FunTyped O R T v) vs
     (R.vars.map Prod.snd) ∧
     ∃ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs ∧
       ∀ q ∈ R.query, ∃ n, eval O R.program n (Env.Env [] bs) q = .Ok (.BoolV true)
@@ -1375,7 +1378,8 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hreached : reachedCheck r = true) {R : InputRead} (_hR : readInput certificate = .ok R)
     (hlink : linkCheck R r = true) :
     ∀ vs, ¬ InputSolution O R vs := by
-  intro vs ⟨hvs, bs, hbs, hsol⟩
+  intro vs ⟨hvsI, bs, hbs, hsol⟩
+  have hvs := hvsI.imp fun {_ _} h => h.imp_left And.left
   unfold linkCheck at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hfree, hprim⟩, hq⟩, hfuns⟩, hvars⟩, hρ⟩, hctors⟩, hκ⟩, hσ⟩, hfk⟩,

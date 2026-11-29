@@ -1341,9 +1341,11 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   holds and the constraints after their steps and the functions of the input
   are lowered to the query and the program that Logos reads (`linkCheck`), no
   values of the variables of the input, of their types, make all its
-  constraints evaluate to `true` in its program, where a function value is of
-  its type when its applications to values of the types of its parameters
-  have values of the type of its result (`FunTyped`). It covers inputs, with
+  constraints evaluate to `true` in its program, where a value that isn't a
+  function is of its type when Inox gives it that type (`has_type`), so that
+  the values of datatypes satisfy their invariants, and a function value is of
+  its type when its applications to values of the types of its parameters have
+  values of the type of its result (`FunTyped`). It covers inputs, with
   type parameters, over integers, booleans, reals and datatypes, whose
   constructors, testers and selectors have other names in the reading of Logos,
   and whose fields of integers are known to be integers, with lets, which the
