@@ -1381,7 +1381,9 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   the values of datatypes satisfy their invariants, and a function value is of
   its type when its applications to values of the types of its parameters have
   values of the type of its result, as Inox types them, refinements included
-  (`FunTyped`). It covers inputs, with
+  (`FunTyped`), whatever the interpretations of the uninterpreted functions in
+  the program, which the proof doesn't depend on (`no_input_solution_at`).
+  It covers inputs, with
   type parameters, over integers, booleans, reals and datatypes, whose
   constructors, testers and selectors have other names in the reading of Logos,
   and whose fields of integers are known to be integers, with lets, which the
