@@ -1305,7 +1305,8 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   certificate records of the simplification of each constraint, for the rules
   `logic` (three-valued propositional reasoning over the atoms of the subterm
   that a step rewrites, under the facts of the path to it, once the variables
-  of its lets are their values), `select` (the selection of a field of a
+  of its lets are their values, and where a quantifier of a double negation
+  is one of what it negates), `select` (the selection of a field of a
   construction is the argument of the field), `bind` (a let of a subterm that
   the term always evaluates, to a variable that it doesn't mention), `expand`
   (a variable is the value of its let), `arith` (a product with a factor `0` is

@@ -3493,6 +3493,135 @@ theorem iteCheck_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Exp
 
 /-! ## The steps -/
 
+/-- `e` where the quantifiers of its propositional structure over a double negation are over what
+it negates, as the reading of an existential quantifier of a negation has them, `n` deep. -/
+def qnorm : Nat → Expr → Expr
+  | 0, e => e
+  | n + 1, e =>
+    match e with
+    | .Not a => .Not (qnorm n a)
+    | .And es => .And (es.map (qnorm n))
+    | .Or es => .Or (es.map (qnorm n))
+    | .Implies a b => .Implies (qnorm n a) (qnorm n b)
+    | .Forall ps (.Not (.Not b)) => .Forall ps b
+    | e => e
+
+section
+variable {O : Oracle} {P : Program}
+
+theorem eval_and_map {fuel : Int} {env : Env} {f : Expr → Expr}
+    (hf : ∀ e, eval O P fuel env (f e) = eval O P fuel env e) :
+    ∀ es : List Expr, eval_and O P fuel env (es.map f) = eval_and O P fuel env es
+  | [] => by simp only [List.map_nil]
+  | e :: es => by
+    simp only [List.map_cons]
+    rw [eval_and, eval_and, eval_bool, eval_bool, hf, eval_and_map hf es]
+
+theorem eval_or_map {fuel : Int} {env : Env} {f : Expr → Expr}
+    (hf : ∀ e, eval O P fuel env (f e) = eval O P fuel env e) :
+    ∀ es : List Expr, eval_or O P fuel env (es.map f) = eval_or O P fuel env es
+  | [] => by simp only [List.map_nil]
+  | e :: es => by
+    simp only [List.map_cons]
+    rw [eval_or, eval_or, eval_bool, eval_bool, hf, eval_or_map hf es]
+
+theorem notNot_ok {fuel : Int} {env : Env} {b : Expr} {x : Bool} :
+    eval O P fuel env (.Not (.Not b)) = .Ok (.BoolV x) ↔ eval O P fuel env b = .Ok (.BoolV x) := by
+  simp only [eval, eval_bool]
+  cases eval O P fuel env b with
+  | Ok v => cases v <;> simp
+  | _ => simp
+
+theorem notNot_oof {fuel : Int} {env : Env} {b : Expr} :
+    eval O P fuel env (.Not (.Not b)) = .OutOfFuel ↔ eval O P fuel env b = .OutOfFuel := by
+  simp only [eval, eval_bool]
+  cases eval O P fuel env b with
+  | Ok v => cases v <;> simp
+  | _ => simp
+
+theorem inst_notNot {fuel : Int} {env : Env} {ps : List Param} {vs : List Value} {b : Expr}
+    {x : Bool} : instance_ O P fuel env ps vs (.Not (.Not b)) = .Ok (.BoolV x) ↔
+      instance_ O P fuel env ps vs b = .Ok (.BoolV x) := by
+  obtain ⟨tys, vars⟩ := env
+  simp only [instance_]
+  cases bind_all (param_ids ps) vs with
+  | Ok bs => exact notNot_ok
+  | _ => simp
+
+theorem inst_notNot_oof {fuel : Int} {env : Env} {ps : List Param} {vs : List Value} {b : Expr} :
+    instance_ O P fuel env ps vs (.Not (.Not b)) = .OutOfFuel ↔
+      instance_ O P fuel env ps vs b = .OutOfFuel := by
+  obtain ⟨tys, vars⟩ := env
+  simp only [instance_]
+  cases bind_all (param_ids ps) vs with
+  | Ok bs => exact notNot_oof
+  | _ => simp
+
+open Classical in
+theorem forall_result_congr (hO : O.Sound) {fuel : Int} {env : Env} {ps : List Param}
+    {b b' : Expr}
+    (h1 : ∀ vs, instance_ O P fuel env ps vs b = .Ok (.BoolV false) ↔
+      instance_ O P fuel env ps vs b' = .Ok (.BoolV false))
+    (h2 : ∀ vs, instance_ O P fuel env ps vs b = .OutOfFuel ↔
+      instance_ O P fuel env ps vs b' = .OutOfFuel)
+    (h3 : ∀ vs, instance_ O P fuel env ps vs b = .Ok (.BoolV true) ↔
+      instance_ O P fuel env ps vs b' = .Ok (.BoolV true)) :
+    O.forall_result P fuel env ps b = O.forall_result P fuel env ps b' := by
+  rw [hO.forall_result, hO.forall_result]
+  have e1 : (∃ vs, (O.params_have_types P env vs ps &&
+      decide (instance_ O P fuel env ps vs b = .Ok (.BoolV false))) = true) ↔
+      (∃ vs, (O.params_have_types P env vs ps &&
+        decide (instance_ O P fuel env ps vs b' = .Ok (.BoolV false))) = true) := by
+    simp only [Bool.and_eq_true, decide_eq_true_eq, h1]
+  have e2 : (∃ vs, (O.params_have_types P env vs ps &&
+      decide (instance_ O P fuel env ps vs b = .OutOfFuel)) = true) ↔
+      (∃ vs, (O.params_have_types P env vs ps &&
+        decide (instance_ O P fuel env ps vs b' = .OutOfFuel)) = true) := by
+    simp only [Bool.and_eq_true, decide_eq_true_eq, h2]
+  have e3 : (∀ vs, (!O.params_have_types P env vs ps ||
+      decide (instance_ O P fuel env ps vs b = .Ok (.BoolV true))) = true) ↔
+      (∀ vs, (!O.params_have_types P env vs ps ||
+        decide (instance_ O P fuel env ps vs b' = .Ok (.BoolV true))) = true) := by
+    simp only [Bool.or_eq_true, decide_eq_true_eq, h3]
+  split
+  · next c1 => rw [dif_pos (decide_eq_true (e1.mp (of_decide_eq_true c1)))]
+  · next c1 =>
+    rw [dif_neg (fun h => c1 (decide_eq_true (e1.mpr (of_decide_eq_true h))))]
+    split
+    · next c2 => rw [dif_pos (decide_eq_true (e2.mp (of_decide_eq_true c2)))]
+    · next c2 =>
+      rw [dif_neg (fun h => c2 (decide_eq_true (e2.mpr (of_decide_eq_true h))))]
+      split
+      · next c3 => rw [dif_pos (decide_eq_true (e3.mp (of_decide_eq_true c3)))]
+      · next c3 => rw [dif_neg (fun h => c3 (decide_eq_true (e3.mpr (of_decide_eq_true h))))]
+
+/-- `qnorm` keeps the values. -/
+theorem qnorm_eval (hO : O.Sound) :
+    ∀ (n : Nat) (fuel : Int) (env : Env) (e : Expr),
+      eval O P fuel env (qnorm n e) = eval O P fuel env e
+  | 0, _, _, _ => rfl
+  | n + 1, fuel, env, e => by
+    have ih := qnorm_eval hO n fuel env
+    unfold qnorm
+    split
+    · simp only [eval, eval_bool, ih]
+    · simp only [eval]; exact eval_and_map ih _
+    · simp only [eval]; exact eval_or_map ih _
+    · simp only [eval, eval_bool, ih]
+    · next ps b =>
+      simp only [eval]
+      exact forall_result_congr hO (fun _ => inst_notNot.symm) (fun _ => inst_notNot_oof.symm)
+        (fun _ => inst_notNot.symm)
+    · rfl
+
+theorem qnorm_refines (hO : O.Sound) {Fs : List Fact} {n : Nat} {t t' : Expr}
+    (h : Refines O P Fs (qnorm n t) (qnorm n t')) : Refines O P Fs t t' := by
+  intro fuel env v hF hv
+  rw [← qnorm_eval hO n] at hv ⊢
+  exact h fuel env v hF hv
+
+end
+
 /-- A step of a simplification: its rule, the position of the subterm that it rewrites, and what
 the subterm becomes. -/
 structure Step where
@@ -3507,7 +3636,8 @@ def ruleCheck (cs : List Constructor) (ss : List ADTSort) :
     String → List Fact → Expr → Expr → Bool
   | "logic", Fs, t, t' =>
     exprEq 1000 (unlet 100 t) t' || logicCheck (Fs.filterMap Fact.expr?) (unlet 100 t) t' ||
-      iteCheck t t'
+      iteCheck t t' ||
+      logicCheck (Fs.filterMap Fact.expr?) (qnorm 100 (unlet 100 t)) (qnorm 100 t')
   | "select", _, t, t' => selectCheck cs t t'
   | "bind", _, t, t' => bindCheck t t'
   | "expand", Fs, t, t' => expandCheck Fs t t'
@@ -3525,10 +3655,11 @@ theorem ruleCheck_refines {O : Oracle} {P : Program} {cs : List Constructor}
   unfold ruleCheck at h
   split at h
   · simp only [Bool.or_eq_true] at h
-    rcases h with (h | h) | h
+    rcases h with ((h | h) | h) | h
     · exact refines_trans (unlet_refines 100 t) (by rw [exprEq_eq _ _ _ h]; exact refines_refl)
     · exact refines_trans (unlet_refines 100 t) (logicCheck_refines h)
     · exact iteCheck_refines h
+    · exact refines_trans (unlet_refines 100 t) (qnorm_refines hO (logicCheck_refines h))
   · exact selectCheck_refines ⟨fns, ss, is, eqm, hP'⟩ h
   · exact bindCheck_refines h
   · exact expandCheck_refines h

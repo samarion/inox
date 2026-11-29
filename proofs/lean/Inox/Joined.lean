@@ -649,7 +649,7 @@ def readInput (certificate : Sexp) : Except String InputRead := do
         match Inox.Input.readSortTy c [] 100 s with
         | some (.ADTType a tps) => pure (x, .ADTType a tps)
         | some (.FunctionType Ts U) =>
-          if (U :: Ts).all isPrimTy then pure (x, .FunctionType Ts U)
+          if U :: Ts |>.all fun T => isPrimTy T || isDataTy T then pure (x, .FunctionType Ts U)
           else throw s!"the variable {x} is of a sort that isn't read"
         | _ => throw s!"the variable {x} is of a sort that isn't read"
   pure
