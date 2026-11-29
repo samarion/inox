@@ -1430,6 +1430,8 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   input that are lowered to the arguments (`appGraph`), which are unique where
   distinct constructors are lowered to distinct ones (`vr_unique`), as values
   of the datatypes of Logos that are the same SMT values are (`trV_inj_plain`).
+  A field of function values of a datatype is lowered to a field of integers,
+  the codes of its values (`lowerV`, `fieldsMatch`).
   An uninterpreted function of the input without type parameters that no
   definition calls is read as such a variable, whose calls are its
   applications (`unintApps`), so that the solutions are of all its function

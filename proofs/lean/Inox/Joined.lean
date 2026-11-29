@@ -126,20 +126,23 @@ def isFunTy : Ty → Bool
 
 mutual
 /-- The value of the query of a value of the input: its constructors are those that `K` matches
-them with, without type arguments, and its bit-vectors are unsigned, as Logos reads them. -/
-def lowerV (K : Id → Option Id) : Value → Value
+them with, without type arguments, its bit-vectors are unsigned, as Logos reads them, and its
+function values are their codes. -/
+noncomputable def lowerV (K : Id → Option Id) : Value → Value
   | .BVV _ w x => .BVV false w x
   | .ADTV c _ vs => .ADTV ((K c).getD c) [] (lowerVs K vs)
+  | .ClosureV ps b e => .IntV (Inox.Countable.valueCode (.ClosureV ps b e))
   | v => v
 /-- `lowerV` of each value. -/
-def lowerVs (K : Id → Option Id) : List Value → List Value
+noncomputable def lowerVs (K : Id → Option Id) : List Value → List Value
   | [] => []
   | v :: vs => lowerV K v :: lowerVs K vs
 end
 
 /-- The value of the query of a value of the input of the type `T`: the wrapper of an integer
 of a type parameter that `τ` matches, or as `lowerV` lowers it. -/
-def lowerIn (K : Id → Option Id) (τ : List (Id × Id)) (T : Ty) (v : Value) : Value :=
+noncomputable def lowerIn (K : Id → Option Id) (τ : List (Id × Id)) (T : Ty) (v : Value) :
+    Value :=
   match wrapTy τ T, v with
   | some c, .IntV i => .ADTV c [] [.IntV i]
   | _, _ => lowerV K v
@@ -176,7 +179,9 @@ def fieldTyOk (M : List (Ty × Id)) (T T' : Ty) : Bool :=
 position. -/
 def fieldsMatch (M : List (Ty × Id)) : List Param → List (Id × Ty) → Bool
   | [], [] => true
-  | .Param _ T :: fs, (_, T') :: fs' => fieldTyOk M T T' && fieldsMatch M fs fs'
+  | .Param _ T :: fs, (_, T') :: fs' =>
+    (fieldTyOk M T T' || (T matches .FunctionType _ _) && (T' matches .IntegerType)) &&
+      fieldsMatch M fs fs'
   | _, _ => false
 
 /-- The types of datatypes of the input that `M` matches with datatypes of `D` are lowered to
@@ -3691,7 +3696,8 @@ variable {cs : List Constructor} {ss : List ADTSort} {K : Id → Option Id} {D :
 mutual
 /-- A value of a type of the input that is lowered to a type of Logos is related to its
 lowering, which is of that type. -/
-theorem lower_ty (hM : dataMapOk cs ss K D M = true) : ∀ {T : Ty} {v : Value} {T' : Ty},
+theorem lower_ty (hM : dataMapOk cs ss K D M = true)
+    (hC : ∀ v, C (Inox.Countable.valueCode v) = some v) : ∀ {T : Ty} {v : Value} {T' : Ty},
     OfTy cs ss T v → fieldTyOk M T T' = true → VR K C v (lowerV K v) ∧ HasV D (lowerV K v) T'
   | _, _, T', .int _, h => by
     cases T' <;> simp [fieldTyOk] at h
@@ -3703,7 +3709,7 @@ theorem lower_ty (hM : dataMapOk cs ss K D M = true) : ∀ {T : Ty} {v : Value} 
     cases T' <;> simp [fieldTyOk] at h
     exact ⟨.prim rfl, hr⟩
   | _, _, T', .bv _, h => by cases T' <;> simp [fieldTyOk] at h
-  | _, _, T', .refine hv, h => lower_ty hM hv (by rw [fieldTyOk] at h; exact h)
+  | _, _, T', .refine hv, h => lower_ty hM hC hv (by rw [fieldTyOk] at h; exact h)
   | _, _, T', @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs _ hvs vtps he, h => by
     obtain ⟨s', rfl, hm⟩ := fieldTyOk_adt h
     have hd := List.all_eq_true.mp hM _ hm
@@ -3716,7 +3722,7 @@ theorem lower_ty (hM : dataMapOk cs ss K D M = true) : ∀ {T : Ty} {v : Value} 
       · next d i fs' hf =>
         simp only [Bool.and_eq_true, beq_iff_eq] at hk
         obtain ⟨hn, hfs⟩ := hk
-        obtain ⟨hr, hv⟩ := lower_tys hM hvs hfs
+        obtain ⟨hr, hv⟩ := lower_tys hM hC hvs hfs
         have hl : lowerV K (.ADTV c vtps vs) = .ADTV c' [] (lowerVs K vs) := by
           simp only [lowerV, hK, Option.getD_some]
         rw [hl]
@@ -3724,17 +3730,26 @@ theorem lower_ty (hM : dataMapOk cs ss K D M = true) : ∀ {T : Ty} {v : Value} 
       · cases hk
     · cases hk
 /-- `lower_ty` of each field. -/
-theorem lower_tys (hM : dataMapOk cs ss K D M = true) : ∀ {fs : List Param} {vs : List Value}
+theorem lower_tys (hM : dataMapOk cs ss K D M = true)
+    (hC : ∀ v, C (Inox.Countable.valueCode v) = some v) : ∀ {fs : List Param} {vs : List Value}
     {fs' : List (Id × Ty)}, OfTys cs ss fs vs → fieldsMatch M fs fs' = true →
     VRs K C vs (lowerVs K vs) ∧ HasVs D (lowerVs K vs) (fs'.map Prod.snd)
   | _, _, [], .nil, _ => ⟨.nil, by simp [lowerVs, HasVs]⟩
   | _, _, _ :: _, .nil, h => by simp [fieldsMatch] at h
   | _, _, [], .cons _ _, h => by simp [fieldsMatch] at h
-  | _, _, (_, _) :: _, .cons hv hr, h => by
-    simp only [fieldsMatch, Bool.and_eq_true] at h
-    obtain ⟨h1, h2⟩ := lower_ty hM hv h.1
-    obtain ⟨h3, h4⟩ := lower_tys hM hr h.2
-    exact ⟨.cons h1 h3, by simp only [lowerVs, List.map_cons, HasVs]; exact ⟨h2, h4⟩⟩
+  | _, _, (_, T') :: _, @OfTys.cons _ _ _ T _ _ _ hv hr, h => by
+    simp only [fieldsMatch, Bool.and_eq_true, Bool.or_eq_true] at h
+    obtain ⟨h3, h4⟩ := lower_tys hM hC hr h.2
+    rcases h.1 with h1 | h1
+    · obtain ⟨h1, h2⟩ := lower_ty hM hC hv h1
+      exact ⟨.cons h1 h3, by simp only [lowerVs, List.map_cons, HasVs]; exact ⟨h2, h4⟩⟩
+    · obtain ⟨h1a, h1b⟩ := h1
+      cases T <;> simp at h1a
+      cases T' <;> simp at h1b
+      cases hv
+      refine ⟨.cons (.code (hC _)) h3, ?_⟩
+      simp only [lowerVs, lowerV, List.map_cons, HasVs]
+      exact ⟨trivial, h4⟩
 end
 end
 
@@ -3817,6 +3832,61 @@ theorem has_type_refined {O : Oracle} (hO : O.Sound) {P : Program} {y : Id} {U :
       exact ⟨E, h.2⟩
     | _ => simp at hr
 
+/-- A type that Inox gives a function value is a type of function values, once resolved. -/
+theorem closure_resolve {O : Oracle} (hO : O.Sound) {P : Program} {ps : List Param} {b : Expr}
+    {e : Env} : ∀ (m : Nat) (T : Ty) (E : Env), sizeOf (env_types E) + sizeOf T < m →
+      O.has_type P E (.ClosureV ps b e) T = true → isFnTy (O.resolve (env_types E) T) = true
+  | 0, _, _, hm, _ => absurd hm (Nat.not_lt_zero _)
+  | m + 1, T, E, hm, h => by
+    rw [hO.resolve]
+    cases T with
+    | TypeParameter a =>
+      simp only
+      rw [hO.has_type] at h
+      split
+      · next b u uenv hl =>
+        have hs := lookup_type_size2 hl
+        simp only [hl] at h
+        exact closure_resolve hO m u (.Env uenv []) (by
+            have : sizeOf (Ty.TypeParameter a) = 1 + sizeOf a := rfl
+            show sizeOf uenv + sizeOf u < m
+            omega) h
+      · next hl => simp [hl] at h
+    | RefinementType x u q =>
+      rw [hO.has_type, Bool.and_eq_true] at h
+      simp only [isFnTy]
+      exact closure_resolve hO m u E (by simp only [Ty.RefinementType.sizeOf_spec] at hm; omega)
+        h.1
+    | _ => first | (simp [isFnTy]; done) | (rw [hO.has_type] at h; simp at h)
+
+/-- A value that Inox gives a type of function values is a closure. -/
+theorem fn_of_has_type {O : Oracle} (hO : O.Sound) {P : Program} {Ts : List Ty} {U : Ty} :
+    ∀ (m : Nat) (T : Ty) (E : Env) (v : Value), sizeOf (env_types E) + sizeOf T < m →
+      O.has_type P E v T = true → O.resolve (env_types E) T = .FunctionType Ts U →
+        ∃ ps b e, v = .ClosureV ps b e
+  | 0, _, _, _, hm, _, _ => absurd hm (Nat.not_lt_zero _)
+  | m + 1, T, E, v, hm, h, hr => by
+    rw [hO.resolve] at hr
+    cases T with
+    | TypeParameter a =>
+      simp only at hr
+      split at hr
+      · next b u uenv hl =>
+        have hs := lookup_type_size2 hl
+        rw [hO.has_type] at h
+        simp only [hl] at h
+        exact fn_of_has_type hO m u (.Env uenv []) v
+          (by
+            have : sizeOf (Ty.TypeParameter a) = 1 + sizeOf a := rfl
+            show sizeOf uenv + sizeOf u < m
+            omega) h hr
+      · cases hr
+    | FunctionType _ _ =>
+      rw [hO.has_type] at h
+      cases v <;> simp at h
+      exact ⟨_, _, _, rfl⟩
+    | _ => simp at hr
+
 section Down
 variable {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
   {is : List Interpretation} {eqm : FunctionEquality} {K : Id → Option Id} {D : List Data}
@@ -3853,6 +3923,34 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} {n : Nat}
     rw [hO.params_have_types] at h
     simp only [Bool.and_eq_true] at h
     obtain ⟨hv, hvs⟩ := h
+    simp only [Bool.or_eq_true] at hm
+    rcases hm with ⟨hm1 | hm1, hm2⟩
+    swap
+    · have hrest := lower_fields hO ih fs fs' vs (env_bind E f v)
+        (env_bind E' f' (lowerV K v)) (by rw [Inox.Simplified.env_types_bind]; exact henv)
+        (fun w hw => hsz w (by simp [hw])) hr hm2 hvs
+      simp only [Bool.and_eq_true] at hm1
+      obtain ⟨hm1, hm1'⟩ := hm1
+      have hres := resolve_inst hO tps args tenv hinst
+      rw [← henv] at hres
+      generalize hsT : Inox.Simplified.substTy (tps.zip (O.resolve_all tenv args)) T = sT
+        at hm1 hres
+      cases sT <;> simp at hm1
+      cases T' <;> simp at hm1'
+      obtain ⟨ps, b, e, rfl⟩ := fn_of_has_type hO (sizeOf (env_types E) + sizeOf T + 1) T E v
+        (by omega) hv hres
+      simp only [lowerVs, refineParams, List.map_cons]
+      rw [hO.params_have_types]
+      simp only [refineParams] at hrest
+      simp only [hrest, Bool.and_true]
+      unfold refineTy
+      split at href
+      · next hf => simp only [hf]; rw [hO.has_type]; simp [lowerV]
+      · next a b y q hf =>
+        split at href
+        · next y' U p hsub => rw [hsub] at hsT; cases hsT
+        · cases href
+    have hm := And.intro hm1 hm2
     have hT : fieldTyOk M (O.resolve (env_types E) T) T' = true := by
       rw [henv, resolve_inst hO tps args tenv hinst]
       exact hm.1
@@ -3883,8 +3981,14 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} {n : Nat}
         rw [hres] at hT
         simp only [fieldTyOk] at hT
         have hprim : lowerV K v = v := by
-          cases U <;> simp [intOrBool] at hU <;> cases T' <;> simp [fieldTyOk] at hT <;>
-            rw [hO.has_type] at hv' <;> cases v <;> simp_all [lowerV]
+          cases v with
+          | ClosureV =>
+            have := closure_resolve hO (sizeOf (env_types E) + sizeOf T + 1) T E (by omega) hv
+            rw [hres] at this
+            cases U <;> simp [intOrBool] at hU <;> simp [isFnTy] at this
+          | _ =>
+            cases U <;> simp [intOrBool] at hU <;> cases T' <;> simp [fieldTyOk] at hT <;>
+              rw [hO.has_type] at hv' <;> simp_all [lowerV]
         rw [hO.has_type]
         simp only [hv', Bool.true_and]
         rw [hO.holds] at hv2 ⊢
@@ -5611,7 +5715,7 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
               cases hv2 <;> simp_all [isSignedTy, unsignedOf, isPrimTy]
             rw [hu]
             exact .prim (prim_of_kind hTp hk)
-          · exact (lower_ty hdm hv2 hd).1
+          · exact (lower_ty hdm codes_code hv2 hd).1
           · simp_all
           · simp [hw] at hwr
         rcases ctxD_cases L R y0 T with he | ⟨s, Us, rfl, hdk, htp, he⟩
@@ -5753,7 +5857,7 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           have hv := typed_of_not_fun hv (hpd x T' hx (not_fun_of_field hT))
           have hw : wrapTy L.τ T' = none := by cases T' <;> first | rfl | simp [fieldTyOk] at hT
           rw [lowerIn_none hw]
-          exact (lower_ty (C := fun _ => none) hdm hv hT).2
+          exact (lower_ty (C := codes) hdm codes_code hv hT).2
         · simp only [hft, ↓reduceIte]
           obtain ⟨y, T⟩ := p
           cases T <;> simp at hT
