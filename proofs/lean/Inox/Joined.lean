@@ -108,6 +108,11 @@ def kindOfTy : Ty → LK
   | .RefinementType _ T _ => kindOfTy T
   | _ => .prim
 
+/-- A type of function values, not dependent and not refined. -/
+def isArrow : Ty → Bool
+  | .FunctionType _ _ => true
+  | _ => false
+
 /-- A type of function values, possibly refined. -/
 def isFnTy : Ty → Bool
   | .FunctionType _ _ | .PiType _ _ => true
@@ -180,7 +185,7 @@ position. -/
 def fieldsMatch (M : List (Ty × Id)) : List Param → List (Id × Ty) → Bool
   | [], [] => true
   | .Param _ T :: fs, (_, T') :: fs' =>
-    (fieldTyOk M T T' || (T matches .FunctionType _ _) && (T' matches .IntegerType)) &&
+    (fieldTyOk M T T' || isArrow T && (T' matches .IntegerType)) &&
       fieldsMatch M fs fs'
   | _, _ => false
 
@@ -375,6 +380,7 @@ def paramName : Param → Id
 def kindEq : LK → LK → Bool
   | .int, .int | .prim, .prim | .any, .any => true
   | .data s, .data s' => s == s'
+  | .code g, .code g' => g == g'
   | _, _ => false
 
 theorem kindEq_eq {a b : LK} (h : kindEq a b = true) : a = b := by
@@ -382,13 +388,13 @@ theorem kindEq_eq {a b : LK} (h : kindEq a b = true) : a = b := by
   split at h <;> simp_all
 
 /-- `F` gives the field `p` the datatype `s` and its kind. -/
-def fieldKindOk (F : Id → Option (Id × LK)) (s : Id) (p : Param) : Bool :=
+def fieldKindOk (F : Id → Option (Id × LK)) (K : Param → LK) (s : Id) (p : Param) : Bool :=
   match F (paramName p) with
-  | some (s', k) => s' == s && kindEq k (fieldKindOf p)
+  | some (s', k) => s' == s && kindEq k (K p)
   | none => false
 
-theorem fieldKindOk_eq {F : Id → Option (Id × LK)} {s : Id} {p : Param}
-    (h : fieldKindOk F s p = true) : F (paramName p) = some (s, fieldKindOf p) := by
+theorem fieldKindOk_eq {F : Id → Option (Id × LK)} {K : Param → LK} {s : Id} {p : Param}
+    (h : fieldKindOk F K s p = true) : F (paramName p) = some (s, K p) := by
   unfold fieldKindOk at h
   split at h
   · next s' k he =>
@@ -1444,6 +1450,8 @@ def pairs : Nat → Expr → Expr → Names
       ({ apps := [(f, g)], unints := [(f, c)] } : Names).app (all es es')
     | .Application (.Variable x) es, .FunctionInvocation g _ (.Variable y :: es') =>
       ({ vars := [(x, y)], apps := [(x, g)] } : Names).app (all es es')
+    | .Application (.ADTSelector a f) es, .FunctionInvocation g _ (.ADTSelector a' f' :: es') =>
+      ({ fields := [(f, f')], apps := [(f, g)] } : Names).app ((pairs n a a').app (all es es'))
     | .ADT c _ es, .ADT c' _ es' => ({ ctors := [(c, c')] } : Names).app (all es es')
     | .ADT c _ es, .Assume _ (.ADT c' _ es') => ({ ctors := [(c, c')] } : Names).app (all es es')
     | .BVUnsignedToSigned a, .BVUnsignedToSigned a' => pairs n a a'
@@ -1542,24 +1550,43 @@ def Link.of (R : InputRead) (r : TermSteps) : Link :=
   let N := funPairs R P (R.funs.length + 1) N0
   let D := dataOf r
   let Γt := varsOf (sigsR r) r.query
-  -- the constructors of the sorts of the variables of the query, and of their fields
-  let κ0 := N.ctors ++ N.vars.flatMap fun (x, y) =>
+  let cs := D.flatMap ctorsOfData
+  -- the constructor of a field
+  let ctorOfField (cs : List Constructor) (f : Id) : Option (Id × Id) := cs.findSome? fun
+    | .Constructor c s fs => if (fieldNames fs).contains f then some (c, s) else none
+  -- the constructors of the sorts of the variables of the query, of their fields, and of the
+  -- fields that are matched
+  let κ0 := N.ctors ++ (N.fields.filterMap fun (f, f') =>
+      match ctorOfField R.ctors f, ctorOfField cs f' with
+      | some (c, _), some (c', _) => some (c, c')
+      | _, _ => none) ++ N.vars.flatMap fun (x, y) =>
     match (R.vars.lookup x).bind sortOfTy, (Γt.lookup y).bind sortOfTy with
     | some s, some s' => sortPairs R.ctors D s s'
     | _, _ => []
-  let κ := ctorClosure R.ctors D (R.ctors.length + 1) κ0.eraseDups
-  let cs := D.flatMap ctorsOfData
-  -- the fields of the constructors, position by position
-  let σ := (N.fields ++
-    κ.flatMap fun (c, c') => (fieldsOf R.ctors c).zip (fieldsOf cs c')).eraseDups
-  -- the types of the datatypes of the variables of the query, and of their fields
+  let κ1 := ctorClosure R.ctors D (R.ctors.length + 1) κ0.eraseDups
   -- the parameters of quantifiers, which are not variables of the input, are left out
   let ρ := N.vars.eraseDups.filter fun (x, _) => (R.vars.lookup x).isSome
-  let μ0 := Γt.filterMap fun (y, T') => match (ρ.find? (·.2 == y)).map (·.1) with
+  -- the types of the datatypes of the variables of the query, and of their fields, and the sorts
+  -- without type parameters of the fields that are matched
+  let μ0 := (Γt.filterMap fun (y, T') => match (ρ.find? (·.2 == y)).map (·.1) with
     | some x => match R.vars.lookup x, T' with
       | some (.ADTType s tps), .ADTType s' [] => some (.ADTType s tps, s')
       | _, _ => none
-    | none => none
+    | none => none) ++ N.fields.filterMap fun (f, f') =>
+      match ctorOfField R.ctors f, ctorOfField cs f' with
+      | some (_, s), some (_, s') => match lookup_sort R.sorts s with
+        | .Ok (.Sort _ [] _ _) => some (.ADTType s [], s')
+        | _ => none
+      | _, _ => none
+  let μ1 := tyClosure R.ctors R.sorts (fun c => κ1.lookup c) D (R.ctors.length + 1) μ0
+  -- the constructors of the sorts of the types of `μ1`, and of their fields
+  let κ := ctorClosure R.ctors D (R.ctors.length + 1) (κ1 ++ μ1.flatMap fun
+    | (.ADTType s _, s') => sortPairs R.ctors D s s'
+    | _ => []).eraseDups
+  let μ := tyClosure R.ctors R.sorts (fun c => κ.lookup c) D (R.ctors.length + 1) μ0
+  -- the fields of the constructors, position by position
+  let σ := (N.fields ++
+    κ.flatMap fun (c, c') => (fieldsOf R.ctors c).zip (fieldsOf cs c')).eraseDups
   -- the wrappers of the type parameters: of the variables of the query, and of the parameters
   -- and the results of the functions that applications of function values call
   let wrapOf (T T' : Ty) : Option (Id × Id × Id) := match T, T' with
@@ -1576,8 +1603,7 @@ def Link.of (R : InputRead) (r : TermSteps) : Link :=
           fun (T, T') => wrapOf T T'
       | none => []
     | _ => []
-  ⟨ρ, N.funs.eraseDups, κ, σ,
-    tyClosure R.ctors R.sorts (fun c => κ.lookup c) D (R.ctors.length + 1) μ0, N.apps.eraseDups,
+  ⟨ρ, N.funs.eraseDups, κ, σ, μ, N.apps.eraseDups,
     N.vars.eraseDups, ((τv ++ τf).eraseDups).map (fun (a, c, _) => (a, c)),
     ((τv ++ τf).eraseDups).map (fun (a, _, s) => (a, s)), N.unints.eraseDups⟩
 
@@ -1597,11 +1623,6 @@ theorem fvTy_var {R : InputRead} {x : Id} {T : Ty} (h : R.vars.lookup x = some T
 theorem fvTy_unint {R : InputRead} {f f' : Id} {T : Ty} (hv : R.vars.lookup f = none)
     (h : R.unintTys.find? (·.1 == f) = some (f', [], T)) : R.fvTy f = some (plainTy T) := by
   simp [InputRead.fvTy, hv, h]
-
-/-- The type of the function values whose applications call `g`: that of the first function
-value that `ψ` matches with it. -/
-def Link.appTy (L : Link) (R : InputRead) (g : Id) : Option Ty :=
-  (L.ψ.find? (·.2 == g)).bind fun (x, _) => R.fvTy x
 
 /-- The integers or the Booleans. -/
 def intOrBool : Ty → Bool
@@ -1650,6 +1671,65 @@ def Link.instFields (L : Link) (R : InputRead) (s : Id) (fs : List Param) : List
   | .Ok (.Sort _ tps _ _) => Inox.Simplified.substParams (tps.zip (erase_all (L.sortTargs s))) fs
   | _ => fs
 
+/-- The type of function values `T` of a field of the sort `s`, at the type arguments of the
+instance of `s` that is matched. -/
+def Link.instArrow (L : Link) (R : InputRead) (s : Id) (T : Ty) : Ty :=
+  match lookup_sort R.sorts s, T with
+  | .Ok (.Sort _ tps _ _), .FunctionType Ts U =>
+    let σ := tps.zip (erase_all (L.sortTargs s))
+    .FunctionType (Inox.Simplified.substTys σ Ts) (Inox.Simplified.substTy σ U)
+  | _, _ => T
+
+/-- The type of the field `f` of the input of function values, at the type arguments of the
+instance of its sort that is matched, where `f` is not a variable or an uninterpreted
+function. -/
+def Link.fieldFnTy (L : Link) (R : InputRead) (f : Id) : Option Ty :=
+  if (R.fvTy f).isSome then none else
+  R.ctors.findSome? fun
+    | .Constructor _ s fs => ((L.instFields R s fs).find? (paramName · == f)).bind fun
+      | .Param _ T => if isArrow T then some (L.instArrow R s T) else none
+
+/-- The type of the function values `x` that the input applies: of the variable or the
+uninterpreted function `x` (`InputRead.fvTy`), or of the field `x` (`Link.fieldFnTy`). -/
+def Link.xTy (L : Link) (R : InputRead) (x : Id) : Option Ty :=
+  match R.fvTy x with
+  | some T => some T
+  | none => L.fieldFnTy R x
+
+theorem xTy_fv {L : Link} {R : InputRead} {x : Id} {T : Ty} (h : R.fvTy x = some T) :
+    L.xTy R x = some T := by simp [Link.xTy, h]
+
+/-- The type of the function values whose applications call `g`: that of the first function
+value that `ψ` matches with it. -/
+def Link.appTy (L : Link) (R : InputRead) (g : Id) : Option Ty :=
+  (L.ψ.find? (·.2 == g)).bind fun (x, _) => L.xTy R x
+
+/-- The kind of a field of the input, at the type arguments of the instance of its sort that is
+matched: the code kind of the function that `ψ` matches with it, for a field of function values
+that is not a variable or an uninterpreted function, or that of its type. -/
+def Link.fieldKind (L : Link) (R : InputRead) : Param → LK
+  | .Param f T =>
+    if isArrow T && (R.fvTy f).isNone then
+      match L.ψ.lookup f with
+      | some g => .code g
+      | none => fieldKindOfTy T
+    else fieldKindOfTy T
+
+theorem fieldKind_nfn (L : Link) (R : InputRead) {f : Id} {T : Ty}
+    (h : isArrow T = false) : L.fieldKind R (.Param f T) = fieldKindOf (.Param f T) := by
+  simp [Link.fieldKind, h, fieldKindOf]
+
+/-- The fields have no function types. -/
+def noFnParams (ps : List Param) : Prop := ∀ f T, Param.Param f T ∈ ps → isArrow T = false
+
+theorem fieldKinds_nfn (L : Link) (R : InputRead) : ∀ {ps : List Param}, noFnParams ps →
+    ps.map (L.fieldKind R) = ps.map fieldKindOf
+  | [], _ => rfl
+  | .Param f T :: ps, h => by
+    simp only [List.map_cons]
+    rw [fieldKind_nfn L R (h f T (by simp)),
+      fieldKinds_nfn L R (ps := ps) fun g U hm => h g U (by simp [hm])]
+
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
   funs f := match L.φ.lookup f, R.sigs.lookup f with
@@ -1659,14 +1739,14 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   fields f := L.σ.lookup f
   kinds c := match L.κ.lookup c, lookup_ctor R.ctors c with
     | some _, .Ok (.Constructor _ s fs) =>
-      some (s, L.instTargs R s, (L.instFields R s fs).map fieldKindOf)
+      some (s, L.instTargs R s, (L.instFields R s fs).map (L.fieldKind R))
     | _, _ => none
   wraps a := match L.τ.lookup a, L.τs.lookup a with
     | some c, some s => some (c, s)
     | _, _ => none
   fieldKinds f := R.ctors.findSome? fun
     | .Constructor _ s fs =>
-      ((L.instFields R s fs).find? (paramName · == f)).map fun p => (s, fieldKindOf p)
+      ((L.instFields R s fs).find? (paramName · == f)).map fun p => (s, L.fieldKind R p)
   invs c := match lookup_ctor R.ctors c with
     | .Ok (.Constructor _ s fs) => match lookup_sort R.sorts s with
       | .Ok (.Sort _ _ (some inv) _) => match lookup_fun R.funs inv with
@@ -1781,7 +1861,7 @@ The arguments are integers or values of sorts whose values are integers and valu
 and so are the parameters of `g` after the first, with Booleans also, so that values of them
 that are the same SMT values are the same. -/
 def appCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
-  match R.fvTy x, L.appTy R g with
+  match L.xTy R x, L.appTy R g with
   | some T, some T' => isFunTy T && tyEq 100 T T' &&
     (sigsOf r.equations).all (·.name != g) && L.φ.all (·.2 != g) &&
     match T with
@@ -1894,6 +1974,96 @@ def dataLinkCheck (R : InputRead) (L : Link) (P : Program) (M : List (Id × List
             | _ => false
           | none => false
     | _ => false
+
+theorem argTy_erase_nfn : ∀ {V : Ty}, argTy V = true → isArrow (erase V) = false
+  | .IntegerType, _ | .BooleanType, _ => rfl
+  | .ADTType _ _, _ => by simp [erase_adt, isArrow]
+  | .RefinementType _ T _, h => by
+    rw [erase_refinement]
+    cases T <;> simp_all [argTy, intOrBool, erase, isArrow]
+  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
+  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h | .SetType _, h
+  | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .PropType, h | .PiType _ _, h
+  | .SigmaType _ _, h | .TypeParameter _, h => by simp [argTy] at h
+
+theorem erase_all_mem : ∀ {Vs : List Ty} {U : Ty}, U ∈ erase_all Vs → ∃ V ∈ Vs, U = erase V
+  | [], _, h => by simp [erase_all] at h
+  | V :: Vs, U, h => by
+    rw [erase_all] at h
+    rcases List.mem_cons.mp h with rfl | h
+    · exact ⟨V, by simp, rfl⟩
+    · obtain ⟨W, hW, rfl⟩ := erase_all_mem h
+      exact ⟨W, by simp [hW], rfl⟩
+
+theorem argTys_mem : ∀ {Vs : List Ty} {V : Ty}, argTys Vs = true → V ∈ Vs → argTy V = true
+  | [], _, _, h => by simp at h
+  | W :: Vs, V, h, hm => by
+    simp only [argTys, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hm with rfl | hm
+    · exact h.1
+    · exact argTys_mem h.2 hm
+
+theorem sortTargs_argTys (L : Link) (s : Id) : argTys (L.sortTargs s) = true := by
+  unfold Link.sortTargs
+  split
+  · next a Ts b hf =>
+    have hm := List.mem_of_find?_eq_some hf
+    unfold Link.sortPairs at hm
+    obtain ⟨⟨T, s'⟩, _, he⟩ := List.mem_filterMap.mp hm
+    split at he
+    · split at he
+      · next h => cases he; exact h
+      · cases he
+    · cases he
+  · rfl
+
+theorem lookup_zip_mem' : ∀ {tps : List Id} {Us : List Ty} {a : Id} {U : Ty},
+    (tps.zip Us).lookup a = some U → U ∈ Us
+  | [], _, _, _, h => by simp at h
+  | _ :: _, [], _, _, h => by simp at h
+  | b :: tps, V :: Us, a, U, h => by
+    simp only [List.zip_cons_cons, List.lookup_cons] at h
+    split at h
+    · cases h; simp
+    · exact List.mem_cons_of_mem _ (lookup_zip_mem' h)
+
+theorem instTy_of_zip {X : Ty → Ty → Bool} : ∀ {fs fs' : List Param}, fs.length = fs'.length →
+    ((fs.zip fs').all fun
+      | (.Param _ T, .Param _ T') => instTy T && X T T') = true →
+    ∀ f T, Param.Param f T ∈ fs → instTy T = true
+  | [], _, _, _, f, T, hm => by simp at hm
+  | .Param g U :: fs, .Param _ _ :: fs', hl, h, f, T, hm => by
+    simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hm with he | hm
+    · cases he; exact h.1.1
+    · exact instTy_of_zip (by simpa using hl) h.2 f T hm
+  | _ :: _, [], hl, _, _, _, _ => by simp at hl
+
+/-- The fields of types of `instTy`, where the type parameters are types other than of function
+values, have no function types. -/
+theorem subst_nfn {tps : List Id} {Us : List Ty} (hU : ∀ U ∈ Us, isArrow U = false) :
+    ∀ {fs : List Param}, (∀ f T, Param.Param f T ∈ fs → instTy T = true) →
+      noFnParams (Inox.Simplified.substParams (tps.zip Us) fs)
+  | [], _ => by intro f T hm; simp [Inox.Simplified.substParams] at hm
+  | .Param g T0 :: fs, hfs => by
+    intro f T hm
+    simp only [Inox.Simplified.substParams, List.mem_cons, Param.Param.injEq] at hm
+    rcases hm with ⟨rfl, rfl⟩ | hm
+    · have hi := hfs f T0 (by simp)
+      cases T0 with
+      | TypeParameter a =>
+        simp only [Inox.Simplified.substTy]
+        cases hl : (tps.zip Us).lookup a with
+        | none => rfl
+        | some U => exact hU U (lookup_zip_mem' hl)
+      | _ => first | rfl | simp [instTy] at hi
+    · exact subst_nfn hU (fun f T h => hfs f T (by simp [h])) f T hm
+
+theorem instTargs_nfn (L : Link) (s : Id) :
+    ∀ U ∈ erase_all (L.sortTargs s), isArrow U = false := by
+  intro U hU
+  obtain ⟨V, hV, rfl⟩ := erase_all_mem hU
+  exact argTy_erase_nfn (argTys_mem (sortTargs_argTys L s) hV)
 
 section Up
 variable {O : Oracle} {R : InputRead} {L : Link} {M : List (Id × List Ty × Id)}
@@ -2301,7 +2471,12 @@ theorem up_typed (hO : O.Sound) {Q : Program} (hM : dataLinkCheck R L Q M = true
                   have hK : (L.sig R).kinds c0 = some (s0, erase_all Ts,
                       (Inox.Simplified.substParams (tps4.zip (erase_all Ts)) fs).map
                         fieldKindOf) := by
+                    have hn : noFnParams
+                        (Inox.Simplified.substParams (tps4.zip (erase_all Ts)) fs) :=
+                      subst_nfn (by rw [← hT]; exact instTargs_nfn L s0)
+                        (instTy_of_zip (by simpa using hl) hfs)
                     simp only [Link.sig, hκ, hlc0, Link.instTargs, Link.instFields, hls4, hT]
+                    rw [← fieldKinds_nfn L R hn]
                     cases tps4 with
                     | nil =>
                       cases Ts with
@@ -3207,16 +3382,44 @@ def litOk (L : Link) (W : List (Id × Ty)) (Γt : List (Id × Ty)) (Qt : List Ex
   | .Not (.Variable y) => L.pre y == none && (W.lookup y).isNone && Γt.any (·.1 == y)
   | _ => false
 
+/-- The expression `e` of the input with the constructors, the fields and the functions that `κ`,
+`σ` and `φ` match, `n` deep, and without type arguments. -/
+def renameE (κ σ φ : List (Id × Id)) : Nat → Expr → Expr
+  | 0, e => e
+  | n + 1, e =>
+    let r := renameE κ σ φ n
+    match e with
+    | .IsConstructor a c => .IsConstructor (r a) ((κ.lookup c).getD c)
+    | .ADT c _ es => .ADT ((κ.lookup c).getD c) [] (es.map r)
+    | .ADTSelector a f => .ADTSelector (r a) ((σ.lookup f).getD f)
+    | .FunctionInvocation f _ es => .FunctionInvocation ((φ.lookup f).getD f) [] (es.map r)
+    | .IfExpr c a b => .IfExpr (r c) (r a) (r b)
+    | .Not a => .Not (r a)
+    | .And es => .And (es.map r)
+    | .Or es => .Or (es.map r)
+    | .Implies a b => .Implies (r a) (r b)
+    | .Equals a b => .Equals (r a) (r b)
+    | .Let x a b => .Let x (r a) (r b)
+    | .Plus a b => .Plus (r a) (r b)
+    | .Minus a b => .Minus (r a) (r b)
+    | .Times a b => .Times (r a) (r b)
+    | .LessThan a b => .LessThan (r a) (r b)
+    | .GreaterThan a b => .GreaterThan (r a) (r b)
+    | .LessEquals a b => .LessEquals (r a) (r b)
+    | .GreaterEquals a b => .GreaterEquals (r a) (r b)
+    | e => e
+
 /-- The body of the function of the program of Logos that the function `s` of the query, which
 no equation defines, is: that of the function of the input that is matched with it, with the
-parameters named after those of `s`. -/
+parameters named after those of `s` and the names that `L` matches (`renameE`). -/
 def freeBody (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
   match L.φ.find? (·.2 == s.name) with
   | some (f, _) => match lookup_fun R.funs f with
     | .Ok (.FunDef _ _ ps b) =>
       if ps.length == s.params.length then
-        (ps.zip s.params).foldlM (fun e (x, y, _) => Inox.Simplified.subst x (.Variable y) 1000 e)
-          b
+        ((ps.zip s.params).foldlM (m := Option)
+          (fun e (x, y, _) => Inox.Simplified.subst x (.Variable y) 1000 e)
+          b).map (renameE L.κ L.σ L.φ 1000)
       else none
     | _ => none
   | none => none
@@ -3288,8 +3491,8 @@ def ctorCheck (S : LSig) (cs : List Constructor) (ss : List ADTSort) (cs' : List
       fieldsOkB S.fields (fieldNames fs) (fieldNames fs')
   | _, _ => false
 
-theorem fieldKinds_of {F : Id → Option (Id × LK)} {s : Id} : ∀ {fs : List Param},
-    fs.all (fieldKindOk F s) = true → FieldKinds F s fs (fs.map fieldKindOf)
+theorem fieldKinds_of {F : Id → Option (Id × LK)} {K : Param → LK} {s : Id} :
+    ∀ {fs : List Param}, fs.all (fieldKindOk F K s) = true → FieldKinds F s fs (fs.map K)
   | [], _ => trivial
   | .Param f T :: fs, h => by
     simp only [List.all_cons, Bool.and_eq_true] at h
@@ -3386,7 +3589,8 @@ def linkCheck (R : InputRead) (r : TermSteps) : Bool :=
     L.κ.all (fun (c, _) => L.κ.all fun (d, _) => !(S.ctors c == S.ctors d) || c == d) &&
     L.σ.all (fun (f, _) => L.σ.all fun (g, _) => !(S.fields f == S.fields g) || f == g) &&
     L.κ.all (fun (c, _) => match lookup_ctor R.ctors c with
-      | .Ok (.Constructor _ s fs) => (L.instFields R s fs).all (fieldKindOk S.fieldKinds s)
+      | .Ok (.Constructor _ s fs) =>
+        (L.instFields R s fs).all (fieldKindOk S.fieldKinds (L.fieldKind R) s)
       | _ => true) &&
     dataMapOk R.ctors R.sorts S.ctors (dataOf r) L.μ &&
     L.ψ.all (fun (x, g) => appCheck R r L x g) &&
@@ -3509,11 +3713,26 @@ theorem instFields_eq (L : Link) (R : InputRead) (s : Id) (fs : List Param) :
 /-- The kinds of a constructor that `κ` matches are those of its fields at the type arguments
 of the instance of its sort that is matched. -/
 theorem sig_kinds {L : Link} {R : InputRead} {c s : Id} {fs : List Param}
-    (hc : lookup_ctor R.ctors c = .Ok (.Constructor c s fs)) (hκ : (L.κ.lookup c).isSome = true) :
+    (hc : lookup_ctor R.ctors c = .Ok (.Constructor c s fs)) (hκ : (L.κ.lookup c).isSome = true)
+    (hn : noFnParams (instFieldsA R.sorts (L.instTargs R) s fs)) :
     (L.sig R).kinds c =
       some (s, L.instTargs R s, (instFieldsA R.sorts (L.instTargs R) s fs).map fieldKindOf) := by
   obtain ⟨c', hc'⟩ := Option.isSome_iff_exists.mp hκ
+  rw [← fieldKinds_nfn L R hn]
   simp [Link.sig, hc', hc, instFields_eq]
+
+theorem nfn_of_plainField {S : List Id} {A : Id → List Ty} {T : Ty}
+    (h : plainField S A T = true) : isArrow T = false := by
+  cases T <;> simp [isArrow] <;> simp [plainField] at h
+
+theorem plain_noFn {cs : List Constructor} {ss : List ADTSort} {S : List Id} {A : Id → List Ty}
+    {s c : Id} {fs : List Param} (hS : plainSort cs ss S A s = true)
+    (hc : lookup_ctor cs c = .Ok (.Constructor c s fs)) : noFnParams (instFieldsA ss A s fs) := by
+  obtain ⟨tparams, inv, eq, hls, -, -, hcs⟩ := plainSort_spec hS
+  obtain ⟨hmem, _⟩ := Inox.Simplified.lookup_ctor_mem hc
+  rw [instFieldsA_of hls]
+  intro f T hm
+  exact nfn_of_plainField (List.all_eq_true.mp (hcs _ _ _ hmem rfl) _ hm)
 
 /-- A type of a field of a sort of `S` whose type arguments, without their refinements, are
 `A s`: the integers, such a sort, or a refinement of one of those. -/
@@ -3744,7 +3963,7 @@ theorem lower_tys (hM : dataMapOk cs ss K D M = true)
     · obtain ⟨h1, h2⟩ := lower_ty hM hC hv h1
       exact ⟨.cons h1 h3, by simp only [lowerVs, List.map_cons, HasVs]; exact ⟨h2, h4⟩⟩
     · obtain ⟨h1a, h1b⟩ := h1
-      cases T <;> simp at h1a
+      cases T <;> simp [isArrow] at h1a
       cases T' <;> simp at h1b
       cases hv
       refine ⟨.cons (.code (hC _)) h3, ?_⟩
@@ -3935,7 +4154,7 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} {n : Nat}
       rw [← henv] at hres
       generalize hsT : Inox.Simplified.substTy (tps.zip (O.resolve_all tenv args)) T = sT
         at hm1 hres
-      cases sT <;> simp at hm1
+      cases sT <;> simp [isArrow] at hm1
       cases T' <;> simp at hm1'
       obtain ⟨ps, b, e, rfl⟩ := fn_of_has_type hO (sizeOf (env_types E) + sizeOf T + 1) T E v
         (by omega) hv hres
@@ -4538,7 +4757,7 @@ theorem ofTy_of_has {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {S :
     refine ⟨fun s0 hs0 hm => ?_, fun _ h => (by cases h), fun h => (by cases h)⟩
     cases hs0
     obtain ⟨fs, c0, hl, rfl, rfl⟩ : ∃ fs c0, lookup_ctor R.ctors c = .Ok (.Constructor c0 s fs) ∧
-        tps = L.instTargs R s ∧ ks = (L.instFields R s fs).map fieldKindOf := by
+        tps = L.instTargs R s ∧ ks = (L.instFields R s fs).map (L.fieldKind R) := by
       revert hc
       simp only [Link.sig]
       split
@@ -4553,6 +4772,7 @@ theorem ofTy_of_has {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {S :
     rw [instFields_eq, instFieldsA_of hls] at ih
     have hfs := hcs _ _ _ hmem rfl
     simp only [List.all_eq_true] at hfs
+    rw [fieldKinds_nfn L R (fun f T hm => nfn_of_plainField (hfs (.Param f T) hm))] at ih
     obtain ⟨ws, hws, hofs⟩ := ih.2.1 _ rfl (fun f T hm => hfs (.Param f T) hm)
     cases hws
     exact .adt hl hls hlen hofs herase
@@ -5100,7 +5320,7 @@ theorem eq_of_nodup_map {α β : Type} {f : α → β} : ∀ {l : List α}, (l.m
 
 /-- What `appCheck` checks. -/
 theorem appCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
-    (h : appCheck R r L x g = true) : ∃ Ts U, R.fvTy x = some (.FunctionType Ts U) ∧
+    (h : appCheck R r L x g = true) : ∃ Ts U, L.xTy R x = some (.FunctionType Ts U) ∧
       L.appTy R g = some (.FunctionType Ts U) ∧
       (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) = true ∧
       (∀ T ∈ Ts, plainField (L.plainSorts R) (L.instTargs R) T = true ∨
@@ -5155,6 +5375,9 @@ theorem unintsCheck_spec {R : InputRead} {r : TermSteps} {L : Link}
 
 theorem instFields_interps (L : Link) (R : InputRead) (is : List Interpretation) :
     L.instFields { R with interps := is } = L.instFields R := rfl
+
+theorem fieldKind_interps (L : Link) (R : InputRead) (is : List Interpretation) :
+    L.fieldKind { R with interps := is } = L.fieldKind R := rfl
 
 /-- The function of no parameters of the code of the interpretation of an uninterpreted
 function gives the code. -/
@@ -5239,7 +5462,7 @@ theorem rrOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {P : P
       obtain ⟨hft, htot⟩ := hit2
       -- the function of `g`
       obtain ⟨Ts, U, hxT, hgT, -⟩ := appCheck_spec (hψ _ (Inox.Lowered.mem_of_lookup hg))
-      rw [fvTy_unint hvn hfd] at hxT
+      rw [xTy_fv (fvTy_unint hvn hfd)] at hxT
       simp only [plainTy, baseTy, Option.some.injEq, Ty.FunctionType.injEq] at hxT
       obtain ⟨rfl, rfl⟩ := hxT
       have hn : ¬ n ≤ 0 := by
@@ -5663,7 +5886,7 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         have hft' := funTyped_of hv2 hft
         obtain ⟨Ts, U, hxT, hgT, -⟩ :=
           appCheck_spec (hψ (x, gn) (Inox.Lowered.mem_of_lookup hgn))
-        rw [fvTy_var h2] at hxT
+        rw [xTy_fv (fvTy_var h2)] at hxT
         cases hxT
         obtain ⟨⟨ps, b, e, rfl⟩, _⟩ := hft'
         refine ⟨_, hv1, .code ⟨_, hgT, funTyped_of hv2 hft⟩, .IntV (Inox.Countable.valueCode _),
@@ -5744,7 +5967,7 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
             have := hκc _ (lookup_ctor_mem hc).1
             simp [hs, Option.isSome_iff_exists] at this
             obtain ⟨c', hc'⟩ := this
-            exact sig_kinds hc (by simp [hc'])
+            exact sig_kinds hc (by simp [hc']) (plain_noFn (hS s hs) hc)
           have hd := has_data_of_ofTy (Cd := CodeTy O R L) (List.all_eq_true.mpr hS) hK hv2
             ⟨by simpa using hsS, tysEqB_eq htp⟩
           exact ⟨hd, lowerV (L.sig R).ctors v, vk_of_vr rfl (hvr rfl),
@@ -5786,7 +6009,7 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           refine ⟨interpOf R f', Inox.Countable.valueCode (interpOf R f'), ?_, codes_code _, ?_,
             ?_⟩
           · obtain ⟨Ts, U, hxT, hgT, -⟩ := appCheck_spec (hψ _ (Inox.Lowered.mem_of_lookup hg))
-            rw [fvTy_unint hvn hfd] at hxT
+            rw [xTy_fv (fvTy_unint hvn hfd)] at hxT
             rw [hw]
             exact ⟨_, hgT.trans hxT.symm, funTyped_plain hft⟩
           · rw [hw, fapply_interp hpos hbs]; exact hr
@@ -6187,7 +6410,7 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     unfold linkCheck
     simp only [link_interps, sig_interps, ctx_interps, wkeys_interps, dlc_interps, lp_interps,
       fb_interps, final_interps, typings_interps, exs_interps, refs_interps, app_interps,
-      instFields_interps, unints_interps]
+      instFields_interps, unints_interps, fieldKind_interps]
   have e3 : InputRead.funTysOk { R with interps := is } = R.funTysOk := rfl
   have e4 : typedCheck { R with interps := is } r = typedCheck R r := by
     unfold typedCheck
