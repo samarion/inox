@@ -1272,16 +1272,30 @@ def concluded : Term → List Term
   | .Apply f a => concluded f ++ concluded a
   | _ => []
 
+/-- The constants among the conjuncts of `t`. -/
+def conjConsts : Term → List Term
+  | .Apply (.Apply (.UOp .and) a) b => conjConsts a ++ conjConsts b
+  | t@(.UConst _ _) => [t]
+  | _ => []
+
+/-- The constants among the conjuncts of the branches of the conditionals of `t`, as the typings of
+the fields of a constructor in the unrolling of a typing: `(ite (is C x) (and tp … true) true)`. -/
+def typingConsts : Term → List Term
+  | .Apply (.Apply (.Apply (.UOp .ite) _) a) b => conjConsts a ++ typingConsts b
+  | _ => []
+
 /-- A root step for each constant that ends the disjunction of a fact `(=> b (or … d))` or
 `(or … d)`, as the `diverges` of the decreases clauses, or whose negation implies a fact
 `(=> (not d) …)`, as the rest of a dispatch of an application, and that neither the base clauses,
 the equations, the steps `fresh` nor the definitions `defs` mention, or that concludes an
 implication in the value of a definition of `fresh`, as the result of a function that no clause
-constrains in the conjunction of a typing, and that is not the constant of a step: such a constant
-may be true. Nothing relies on this: the check decides that the steps are fresh. -/
+constrains in the conjunction of a typing, or that is the typing of a term in the unrolling of a
+typing (`typingConsts`) of a definition, or that a fact `(=> b (= tp e))` unfolds, which the
+definitions may mention, and that is not the constant of a step: such a constant may be true. Nothing relies on this: the check decides that the steps are fresh. -/
 def unconstrained (eqs : List Equation) (base : List Term) (fresh : List Step) (defs : List Term)
     (facts : List Term) : List Step :=
-  let names0 := addClauseNames {} (base ++ eqs.map (·.term) ++ defs)
+  let namesB := addClauseNames {} (base ++ eqs.map (·.term))
+  let names0 := addClauseNames namesB defs
   let names := addClauseNames names0 (fresh.flatMap (·.clauses))
   let consts := addClauseNames {} (fresh.map (·.const))
   let ends := facts.filterMap fun t => match t with
@@ -1291,12 +1305,18 @@ def unconstrained (eqs : List Equation) (base : List Term) (fresh : List Step) (
   let results := fresh.flatMap fun st => match st with
     | .define _ rhs => concluded rhs
     | _ => []
+  let typings := defs.flatMap (fun d => match d with
+    | .Apply (.Apply (.UOp .eq) _) rhs => typingConsts rhs
+    | _ => []) ++ facts.filterMap fun t => match t with
+    | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) c@(.UConst _ _)) _) => some c
+    | _ => none
   let ok (names : Std.HashSet SmtEval.native_String) (c : Term) : Bool :=
     match asConst (__eo_to_smt c) with
     | some (s, T) => T == SmtType.Bool && decide (Unreserved s) && !names.contains s &&
         !consts.contains s && eqs.all fun e => !e.params.contains (s, T)
     | none => false
-  ((ends.filter (ok names) ++ results.filter (ok names0)).eraseDups).map Step.root
+  ((ends.filter (ok names) ++ results.filter (ok names0) ++ typings.filter (ok namesB)).eraseDups).map
+    Step.root
 
 /-- The source expressions among the clauses `terms` of the second parse, which come last. -/
 def expressionTerms (checked : Checked) (terms : List Term) : List Term :=
@@ -1569,6 +1589,14 @@ def ctorHead : SmtTerm → Option (SmtEval.native_String × SmtDatatypeDecl × S
   | .Apply f _ => ctorHead f
   | _ => none
 
+/-- The literals `K` make the tester of another constructor of the sort true of `x`, so that the
+tester of the constructor `i` is false of it. -/
+def otherTester (K : List (SmtTerm × Bool)) (s : SmtEval.native_String) (d : SmtDatatypeDecl)
+    (i : SmtEval.native_Nat) (x : SmtTerm) : Bool :=
+  K.any fun p => p.2 && match p.1 with
+    | .Apply (.DtTester s' d' j) x' => decide (s' = s ∧ d' = d ∧ j ≠ i ∧ x' = x)
+    | _ => false
+
 /-- The tester `(is C x)` of the constructor `i` of `s`, decided when `x` is a term of a sort that
 applies a constructor. -/
 def testerR (s : SmtEval.native_String) (d : SmtDatatypeDecl) (i : SmtEval.native_Nat)
@@ -1582,7 +1610,8 @@ def testerR (s : SmtEval.native_String) (d : SmtDatatypeDecl) (i : SmtEval.nativ
 /-- `t` reduced under the literals `K`: the subterms that `K` gives a value are that value, an
 `ite` whose condition reduces to a literal is its branch, Boolean operators of literals are
 reduced, an equality of two terms that reduce to the same term is true, and the tester of a
-constructor applied to a constructor is decided. -/
+constructor applied to a constructor is decided, as is one of `x` where that of another
+constructor is known true of it. -/
 def red (K : List (SmtTerm × Bool)) : SmtTerm → SmtTerm
   | .ite c a b => lookupOr K (.ite c a b) (match red K c with
     | .Boolean true => red K a
@@ -1596,7 +1625,8 @@ def red (K : List (SmtTerm × Bool)) : SmtTerm → SmtTerm
   | .imp x y => lookupOr K (.imp x y) (impR (red K x) (red K y))
   | .eq x y =>
     lookupOr K (.eq x y) (if red K x = red K y then .Boolean true else .eq (red K x) (red K y))
-  | .Apply (.DtTester s d i) x => lookupOr K (.Apply (.DtTester s d i) x) (testerR s d i x)
+  | .Apply (.DtTester s d i) x => lookupOr K (.Apply (.DtTester s d i) x)
+    (if otherTester K s d i x then .Boolean false else testerR s d i x)
   | t => lookupOr K t t
 
 /-- The literals that the true disjunctions of `K` with an operand that reduces to false under `K`

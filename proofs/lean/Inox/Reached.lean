@@ -240,6 +240,31 @@ theorem instanceOfW_sound (hty : LogosTyping) {M : SmtModel} (hM : model_wf M) {
       rw [Inox.Instantiate.instanceOf_sound hM h.2 hQ]
       exact eval_imp_true hty hM h.1
 
+/-! ## Refinements of literals -/
+
+/-- The value of the predicate `e` of a refinement where its variable `y` has the value `w`: of
+comparisons of integers, negations and literals. -/
+def peval (y : Id) (w : Value) : Expr → Option Value
+  | .IntegerLiteral i => some (.IntV i)
+  | .BooleanLiteral b => some (.BoolV b)
+  | .Variable x => if x = y then some w else none
+  | .LessThan a b => match peval y w a, peval y w b with
+    | some (.IntV m), some (.IntV k) => some (.BoolV (decide (m < k)))
+    | _, _ => none
+  | .GreaterThan a b => match peval y w a, peval y w b with
+    | some (.IntV m), some (.IntV k) => some (.BoolV (decide (k < m)))
+    | _, _ => none
+  | .LessEquals a b => match peval y w a, peval y w b with
+    | some (.IntV m), some (.IntV k) => some (.BoolV (!decide (k < m)))
+    | _, _ => none
+  | .GreaterEquals a b => match peval y w a, peval y w b with
+    | some (.IntV m), some (.IntV k) => some (.BoolV (!decide (m < k)))
+    | _, _ => none
+  | .Not a => match peval y w a with
+    | some (.BoolV b) => some (.BoolV !b)
+    | _ => none
+  | _ => none
+
 /-! ## Instances at ground terms -/
 
 /-- The type of `D` of the sort `U`, of the types of quantifiers. -/
@@ -249,14 +274,19 @@ def tyOfD (D : List Data) : SmtType → Option Ty
   | .Datatype s _ => (D.find? fun d => decide (nm d.name = s)).map fun d => .ADTType d.name []
   | _ => none
 
-/-- The field `f` of the constructor `c` has no refinement of `R`. -/
-def unrefined (R : List Refinement) (c f : Id) : Bool :=
-  (R.find? fun r => r.1 == c && r.2.1 == f).isNone
+/-- The value `v` of the field `f` of the constructor `c` satisfies its refinement of `R`, if it
+has one, as `peval` decides. -/
+def refOk (R : List Refinement) (c f : Id) (v : Value) : Bool :=
+  match R.find? fun r => r.1 == c && r.2.1 == f with
+  | some (_, _, y, p) => match peval y v p with
+    | some (.BoolV true) => true
+    | _ => false
+  | none => true
 
 mutual
 /-- The value of type `T` of the ground term `t`, of the program with the refinements `R`: a
-literal, or a constructor applied to such terms, which fill no refined field, within `n`
-levels. -/
+literal, or a constructor applied to such terms, whose values satisfy the refinements of their
+fields (`refOk`), within `n` levels. -/
 def groundV (D : List Data) (R : List Refinement) : Nat → SmtTerm → Ty → Option Value
   | 0, _, _ => none
   | n + 1, t, T =>
@@ -283,11 +313,9 @@ def groundVs (D : List Data) (R : List Refinement) (n : Nat) (c : Id) :
     List SmtTerm → List (Id × Ty) → Option (List Value)
   | [], [] => some []
   | t :: ts, f :: fs =>
-    if unrefined R c f.1 then
-      match groundV D R n t f.2, groundVs D R n c ts fs with
-      | some v, some vs => some (v :: vs)
-      | _, _ => none
-    else none
+    match groundV D R n t f.2, groundVs D R n c ts fs with
+    | some v, some vs => if refOk R c f.1 v then some (v :: vs) else none
+    | _, _ => none
   | _, _ => none
 end
 set_option linter.internalConstructors false in
@@ -479,11 +507,77 @@ theorem tyOfD_trT {D : List Data} {T : Ty} (hs : simpleTy T = true) (hT : FragTy
       simp only [decide_eq_true_eq] at this
       simp [nm_inj this]
 
-theorem refineTy_unrefined {R : List Refinement} {c f : Id} (h : unrefined R c f = true)
-    (T : Ty) : refineTy R c f T = T := by
-  unfold unrefined at h
+theorem peval_sound {O : Oracle} {P : Program} {fuel : Int} {env : Env} {y : Id} {w : Value}
+    (hy : lookup_var (env_vars env) y = .Ok w) (e : Expr) {v : Value}
+    (h : peval y w e = some v) : eval O P fuel env e = .Ok v := by
+  cases e
+  case IntegerLiteral => simp only [peval, Option.some.injEq] at h; subst h; rw [eval]
+  case BooleanLiteral => simp only [peval, Option.some.injEq] at h; subst h; rw [eval]
+  case Variable x =>
+    simp only [peval] at h
+    split at h
+    · next hx => subst hx; cases h; rw [eval]; exact hy
+    · cases h
+  case LessThan a b =>
+    simp only [peval] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      rw [eval, peval_sound hy a ha, peval_sound hy b hb]
+      simp [arith_lt]
+    · cases h
+  case GreaterThan a b =>
+    simp only [peval] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      rw [eval, peval_sound hy a ha, peval_sound hy b hb]
+      simp [arith_lt]
+    · cases h
+  case LessEquals a b =>
+    simp only [peval] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      rw [eval, peval_sound hy a ha, peval_sound hy b hb]
+      simp [arith_le, arith_lt]
+    · cases h
+  case GreaterEquals a b =>
+    simp only [peval] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      rw [eval, peval_sound hy a ha, peval_sound hy b hb]
+      simp [arith_le, arith_lt]
+    · cases h
+  case Not a =>
+    simp only [peval] at h
+    split at h
+    · next b ha =>
+      cases h
+      rw [eval, Semantics.eval_bool, peval_sound hy a ha]
+    · cases h
+  all_goals simp [peval] at h
+termination_by structural e
+
+theorem has_type_refOk {O : Oracle} (hO : O.Sound) {P : Program} {R : List Refinement}
+    {c f : Id} {v : Value} (h : refOk R c f v = true) (env : Env) (T : Ty)
+    (hv : O.has_type P env v T = true) : O.has_type P env v (refineTy R c f T) = true := by
+  unfold refOk at h
   unfold refineTy
-  rw [Option.isNone_iff_eq_none.mp h]
+  split
+  · next y q hf =>
+    rw [hf] at h
+    simp only at h
+    split at h
+    · next hpe =>
+      rw [hO.has_type]
+      simp only [hv, Bool.true_and, hO.holds, decide_eq_true_eq]
+      refine ⟨0, ?_⟩
+      cases env
+      exact peval_sound (by simp [env_bind, env_vars, lookup_var]) q hpe
+    · cases h
+  · exact hv
 
 section Ground
 variable {O : Oracle} {D : List Data} {R : List Refinement}
@@ -502,9 +596,9 @@ theorem groundVs_spec (hD : DataOk D) (M : SmtModel) {n : Nat}
   | c, t :: ts, f :: fs, vs, h => by
     unfold groundVs at h
     split at h
-    · split at h
-      · next v vs' hv hvs =>
-        cases h
+    · next v vs' hv hvs =>
+      split at h
+      · cases h
         obtain ⟨h1, h2⟩ := ih _ _ _ hv
         obtain ⟨h3, h4⟩ := groundVs_spec hD M ih hvs
         exact ⟨by simp [h1, h3], .cons h2 h4⟩
@@ -568,14 +662,14 @@ theorem groundVs_types (hO : O.Sound) (hD : DataOk D) {P : Program} {n : Nat}
   | c, t :: ts, f :: fs, vs, env, h => by
     unfold groundVs at h
     split at h
-    · next hu =>
+    · next v vs' hv hvs =>
       split at h
-      · next v vs' hv hvs =>
+      · next hu =>
         cases h
         simp only [refineParams, List.map_cons] at *
         rw [hO.params_have_types]
-        simp only [refineTy_unrefined hu, Bool.and_eq_true]
-        exact ⟨ih _ _ _ env hv, groundVs_types hO hD ih _ hvs⟩
+        simp only [Bool.and_eq_true]
+        exact ⟨has_type_refOk hO hu env _ (ih _ _ _ env hv), groundVs_types hO hD ih _ hvs⟩
       · cases h
     · cases h
 

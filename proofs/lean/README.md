@@ -241,8 +241,9 @@ holds under the literals that `p` being true makes known, for each disjunct of
 whose condition reduces to a literal is its branch, Boolean operators of
 literals are reduced, `(= x y)` is true when `x` and `y` reduce to the same
 term, and the tester of a constructor applied to a constructor is decided,
-`testerR`); and an instance of a defining equation holds. The known literals include
-those that a true disjunction with an operand that reduces to false makes
+`testerR`, as is one where the tester of another constructor of the same term
+is known true, `otherTester`); and an instance of a defining equation holds.
+The known literals include those that a true disjunction with an operand that reduces to false makes
 known, those of its other operand (`unitLits`, `kSound_unitLits`): on the
 branch of `(or b t)` where `b` is false, a query that states the disjunction
 makes `t` known. So a result defined under the guards of both branches,
@@ -357,7 +358,11 @@ accepts:
   checker adds a root step for each constant that ends the disjunction of a
   fact and that neither the base clauses, the equations, the other steps nor
   the definitions mention (`unconstrained`), which the check of the steps
-  decides as for any other. The constants of the root steps are then known
+  decides as for any other. So are the typings of the fields in the unrolling
+  of a typing, `(ite (is C x) (and tp … true) true)`, and the typing constants
+  that a fact `(=> b (= tp e))` unfolds (`typingConsts`), which only the base
+  clauses and the equations must not mention. The constants of the root steps
+  are then known
   literals (`TermSteps.roots`, `roots_subset_extend`), under which the clause
   reduces to true. The clauses say nothing of the termination of the calls,
   which the theorems about the semantics take as a hypothesis (`Total`) or do
@@ -1036,8 +1041,9 @@ which `reachedCheckR r Rf` decides; `no_solution_of_reached` is the one for
 `Rf = []`. Where `Rf` isn't empty, the check doesn't take a quantifier that the
 query assumes to hold in Logos (`isQuant`, `QHolds`): it takes its instances
 at ground terms of values of the program only (`groundInstW`), constructors
-applied to literals and to such terms that fill no refined field
-(`groundV`), whose values are of the type of the variable
+applied to literals and to such terms, whose values satisfy the refinements of
+their fields as a small evaluator of comparisons decides (`groundV`, `refOk`,
+`peval`), whose values are of the type of the variable
 (`groundV_has_type`), where the quantifier of Inox holds (`forall_at`).
 
 Nothing is assumed of the calls of the program, and `r.keeps` is not needed.
@@ -1064,7 +1070,7 @@ cd proofs/lean/verification && lake build inox-solution
 
 The first build compiles the modules that the executable imports, those of
 Mathlib too, which takes a quarter of an hour. Of the 72 certificates of the
-corpus, the checks hold of 50. Most of the others have first-class functions,
+corpus, the checks hold of 52. Most of the others have first-class functions,
 which the fragment doesn't have: free variables of function types, lambdas,
 and the functions that Inox lifts out of them, which have no equation. 2 have
 a proof with a constant array, which Logos doesn't read.

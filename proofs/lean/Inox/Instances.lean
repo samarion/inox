@@ -169,6 +169,25 @@ theorem eval_testerR (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     · rfl
   · rfl
 
+theorem eval_otherTester {M : SmtModel} {K : List (SmtTerm × Bool)} (hK : KSound M K)
+    {s : SmtEval.native_String} {d : SmtDatatypeDecl} {i : SmtEval.native_Nat} {x : SmtTerm}
+    (h : otherTester K s d i x = true) :
+    __smtx_model_eval M (.Apply (.DtTester s d i) x) = .Boolean false := by
+  obtain ⟨p, hp, hb⟩ := List.any_eq_true.mp h
+  obtain ⟨t, b⟩ := p
+  simp only [Bool.and_eq_true] at hb
+  obtain ⟨rfl, hb⟩ := hb
+  have hv := hK _ hp
+  split at hb
+  · next s' d' j x' =>
+    simp only [decide_eq_true_eq] at hb
+    obtain ⟨rfl, rfl, hj, rfl⟩ := hb
+    simp only [__smtx_model_eval, __smtx_model_eval_dt_tester, SmtValue.Boolean.injEq,
+      native_veq, decide_eq_true_eq] at hv ⊢
+    rw [hv]
+    simp [hj]
+  · cases hb
+
 /-- Reducing a term under literals that have their values keeps its value. -/
 theorem eval_red (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {K : List (SmtTerm × Bool)}
     (hK : KSound M K) (t : SmtTerm) : __smtx_model_eval M (red K t) = __smtx_model_eval M t := by
@@ -214,7 +233,10 @@ theorem eval_red (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {K : List
     cases f
     case DtTester s d i =>
       simp only [red]
-      exact eval_lookupOr hK (eval_testerR hty hwf s d i x)
+      apply eval_lookupOr hK
+      split
+      · next h => exact (eval_otherTester hK h).symm
+      · exact eval_testerR hty hwf s d i x
     all_goals
       simp only [red]
       exact eval_lookupOr hK rfl
