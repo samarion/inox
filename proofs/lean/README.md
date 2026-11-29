@@ -967,7 +967,9 @@ only. It does, and `reachedCheck` decides it:
   of the local symbols of its instance are in place (`guardedEq`);
 - the literal holds only if one of its blockers does (`Step.Only`);
 - under each blocker, with the literals that its definition and those of the
-  constants it mentions make known (`closeK`), evaluation goes through the call
+  constants it mentions make known (`closeK`), and the tester of the one
+  constructor of a term that they don't make false where they make those of
+  all the others false (`testerUnits`), evaluation goes through the call
   (`Paths.guards`): a base clause reaches it, or the body of a call that is
   already guarded, by a literal that is known, reaches it (`reachedBy`). A
   term reaches the calls of its operands that are evaluated: those of a branch
@@ -983,7 +985,9 @@ only. It does, and `reachedCheck` decides it:
   that is the premise of an implication, the literals that the clauses make
   known make the fact true or a clause false. A guarded definition of a
   Boolean is true where its guard is false (`Step.Only`), which the facts may
-  use too (`guardedTrue`). The counterexample `(=> g (= c u))` of a quantifier
+  use too (`guardedTrue`), and so may the disjunction of the testers of the
+  constructors of a term of a datatype that a tester is applied to
+  (`exhaustClauses`). The counterexample `(=> g (= c u))` of a quantifier
   that the query negates defines its symbol `c`, a fresh-symbol step, and the
   source expressions have `u` in its place (`cxDefs`), so that the constants of
   its variables are variables of the query; the instance `(=> g u)` that it
