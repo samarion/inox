@@ -1421,10 +1421,15 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   of a datatype of the input is the value that the value of the query is
   lowered from (`upV`), which Inox gives the type of the parameter where Logos
   gives the value its type, as the fields of the datatype of Logos are of the
-  types of those of the input, refinements included (`up_typed`). The program
-  that the input is lowered to refines the fields of Logos as the input refines
-  the fields that they are lowered from (`Link.refinements`, `linkProgram`), so
-  the theorem on the terms that it takes is `no_solution_of_reachedR`.
+  types of those of the input, refinements included (`up_typed`). The datatype
+  of the input may have type parameters, of type arguments of integers,
+  Booleans, their refinements and such datatypes (`argTys`): the fields are
+  then checked in an environment of the type arguments, in which they resolve
+  to the fields where the type parameters are the type arguments
+  (`resolve_inst`). The program that the input is lowered to refines the fields
+  of Logos as the input refines the fields that they are lowered from
+  (`Link.refinements`, `linkProgram`), so the theorem on the terms that it
+  takes is `no_solution_of_reachedR`.
   `no_input_solution_of_false` says that the input has no solution, without
   the certificate, where a constraint is, after the steps of its
   simplification that hold, one that never evaluates to `true` (`never`), as
