@@ -76,6 +76,24 @@ def closeK (defs : List (SmtTerm × SmtTerm)) : Nat → List (SmtTerm × Bool) �
       if p.2 then (defs.filter fun d => decide (d.1 = p.1)).flatMap fun d => lits d.2 true
       else [])
 
+/-- The number of constructors of a datatype. -/
+def ctorCount : SmtDatatype → Nat
+  | .null => 0
+  | .sum _ d => ctorCount d + 1
+
+/-- The literals that make the tester of the one constructor of `x` that the literals `K` don't
+make false true, where they make the testers of all the others false. -/
+def testerUnits (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool) :=
+  (K.filterMap fun p => match p with
+    | (.Apply (.DtTester s dd _) x, false) =>
+      if __smtx_typeof x = .Datatype s dd then
+        match (List.range (ctorCount (__smtx_dt_resolve (__smtx_dd_lookup s dd) dd))).filter
+            fun j => !K.contains (.Apply (.DtTester s dd j) x, false) with
+        | [j] => some (.Apply (.DtTester s dd j) x, true)
+        | _ => none
+      else none
+    | _ => none)
+
 /-- Evaluating the call `c'` goes through the call `c`, under the literals `K`: the body of the
 equation of the function of `c'`, with the arguments of `c'` for its parameters, reaches `c`. -/
 def reachesBody (eqs : List Equation) (K : List (SmtTerm × Bool)) (c c' : SmtTerm) : Bool :=
@@ -101,11 +119,18 @@ structure Paths where
   enab : List (SmtTerm × List SmtTerm)
   K0 : List (SmtTerm × Bool)
 
+/-- The literals that the Boolean `g` makes known, when it is true: those of `g` and of the
+definitions of the constants that they make true (`closeK`), those of the base, and the testers
+that they leave as the only possible ones (`testerUnits`). -/
+def Paths.under (p : Paths) (g : SmtTerm) : List (SmtTerm × Bool) :=
+  let K := closeK p.defs p.defs.length (lits g true) ++ p.K0
+  K ++ testerUnits K
+
 /-- The activation literal `d` guards the call `c`: it has blockers, and under each, with the
 literals that its definition makes known, evaluation goes through `c`. -/
 def Paths.guards (p : Paths) (J : List (SmtTerm × SmtTerm)) (d c : SmtTerm) : Bool :=
   p.enab.any fun q => decide (q.1 = d) && !q.2.isEmpty && q.2.all fun b =>
-    reachedBy p.eqs p.base J (closeK p.defs p.defs.length (lits b true) ++ p.K0) c
+    reachedBy p.eqs p.base J (p.under b) c
 
 /-- The pairs of `cands` of an activation literal and a call that it guards, each given those
 before it. -/
@@ -184,8 +209,8 @@ def Paths.assumed (p : Paths) (D : List Data) (S : List Sig) (J : List (SmtTerm 
   | .imp g ψ =>
     decide (__smtx_typeof g = .Bool) && decide (__smtx_typeof ψ = .Bool) &&
       J.any fun q =>
-        decide (known (closeK p.defs p.defs.length (lits g true) ++ p.K0) q.1 = some true) &&
-          assumesBody D S p.eqs (closeK p.defs p.defs.length (lits g true) ++ p.K0) ψ q.2
+        decide (known (p.under g) q.1 = some true) &&
+          assumesBody D S p.eqs (p.under g) ψ q.2
   | _ => false
 
 /-- `φ` is `(=> g ψ)`, where `ψ` is an assumption that the evaluation of an expression of the
@@ -197,7 +222,7 @@ def Paths.assumedQuery (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id
   | .imp g ψ =>
     decide (__smtx_typeof g = .Bool) && decide (__smtx_typeof ψ = .Bool) &&
       (plain || !isQuant ψ) && qs.any fun q =>
-        assumesW D S Γ (fun t => t) (closeK p.defs p.defs.length (lits g true) ++ p.K0) ψ q
+        assumesW D S Γ (fun t => t) (p.under g) ψ q
   | _ => false
 
 /-- The premise and the conclusion of an implication. -/
@@ -349,7 +374,7 @@ def Paths.instQuery (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id ×
       decide (__smtx_typeof (__eo_to_smt ψ) = .Bool) &&
       Qs.any fun Q => (R.isEmpty && instanceOfW Q ψ || groundInstW D R Q ψ) &&
         qs.any fun q => assumesW D S Γ (fun t => t)
-          (closeK p.defs p.defs.length (lits (__eo_to_smt g) true) ++ p.K0) (__eo_to_smt Q) q
+          (p.under (__eo_to_smt g)) (__eo_to_smt Q) q
   | _ => false
 
 /-- The fact `t` holds where the calls that evaluation goes through have values: it holds without
@@ -384,14 +409,41 @@ def guardedTrue (r : TermSteps) : List SmtTerm :=
       else none
     | _ => none
 
+/-! ## The constructors of a datatype -/
+
+/-- The terms that testers are applied to in `t`, with the sorts of the testers. -/
+def testedIn : SmtTerm → List (native_String × SmtDatatypeDecl × SmtTerm)
+  | .Apply (.DtTester s dd _) x => (s, dd, x) :: testedIn x
+  | .Apply f a => testedIn f ++ testedIn a
+  | .and x y | .or x y | .imp x y | .eq x y => testedIn x ++ testedIn y
+  | .not x => testedIn x
+  | .ite c a b => testedIn c ++ testedIn a ++ testedIn b
+  | _ => []
+
+/-- The disjunction of the testers of the constructors `is` of `s` of `x`. -/
+def exhaustOr (s : native_String) (dd : SmtDatatypeDecl) (x : SmtTerm) : List Nat → SmtTerm
+  | [] => .Boolean false
+  | i :: is => .or (.Apply (.DtTester s dd i) x) (exhaustOr s dd x is)
+
+/-- That a term of a datatype of `D` that a tester of `ts` is applied to is one of its
+constructors: the disjunction of the testers of all of them. -/
+def exhaustClauses (D : List Data) (ts : List SmtTerm) : List SmtTerm :=
+  ((ts.flatMap testedIn).eraseDups.filterMap fun (s, dd, x) =>
+    match D.find? fun d => decide (nm d.name = s ∧ d.decl = dd) with
+    | some d =>
+      if __smtx_typeof x = .Datatype s dd then some (exhaustOr s dd x (List.range d.ctors.length))
+      else none
+    | none => none)
+
 /-- The fact `t` holds where the calls that evaluation goes through have values: as
 `reachedCovered0` decides, or since it follows from the clauses of the steps, what the steps
-make true (`guardedTrue`) and the facts and the instances of the counterexamples (`cxInst`) that
-`reachedCovered0R` accepts. -/
+make true (`guardedTrue`), that a term of a datatype is one of its constructors (`exhaustClauses`)
+and the facts and the instances of the counterexamples (`cxInst`) that `reachedCovered0R`
+accepts. -/
 def reachedCoveredR (r : TermSteps) (R : List Refinement) : Term → Bool :=
   let covered := reachedCovered0R r R
   let C := (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter covered).map __eo_to_smt ++
-    guardedTrue r
+    guardedTrue r ++ exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt)
   fun t => covered t || entailedBy [] C r.baseLits (__eo_to_smt t)
 
 /-- `reachedCoveredR` in the program without refinements. -/
@@ -465,6 +517,69 @@ theorem kSound_closeK {M : SmtModel} {defs : List (SmtTerm × SmtTerm)}
       simp only [__smtx_model_eval, h1] at h2
       exact lits_sound _ true (Inox.eq_eq_true h2) q hq
     · simp at hq
+
+theorem ctorFields_lt : ∀ (d : SmtDatatype) (i : Nat), ctorFields d i ≠ none → i < ctorCount d
+  | .null, _, h => absurd rfl h
+  | .sum _ _, 0, _ => by simp [ctorCount]
+  | .sum _ d, i + 1, h => by
+    have := ctorFields_lt d i h
+    simp only [ctorCount]; omega
+
+/-- The constructor of a value of a datatype is one of its constructors. -/
+theorem head_of_typeof {s : native_String} {dd : SmtDatatypeDecl} {v : SmtValue}
+    (hv : __smtx_typeof_value v = .Datatype s dd) :
+    ∃ i, __smtx_apply_head_value v = .DtCons s dd i ∧
+      i < ctorCount (__smtx_dt_resolve (__smtx_dd_lookup s dd) dd) := by
+  obtain ⟨s', dd', i, as, Vs, hw, hc, _⟩ := spine_of_typeof (s0 := s) (dd0 := dd) v [] hv
+  simp only [List.append_nil, __smtx_typeof_value, cons_value_rec] at hc
+  cases hcf : ctorFields (__smtx_dt_resolve (__smtx_dd_lookup s' dd') dd') i with
+  | none =>
+    rw [hcf] at hc
+    exact absurd hc.symm (chainT_ne (by simp) Vs)
+  | some Fs =>
+    rw [hcf] at hc
+    obtain ⟨rfl, rfl, rfl⟩ := chainT_inj hc
+    refine ⟨i, by rw [hw, head_applyVs]; rfl, ?_⟩
+    exact ctorFields_lt _ i (by rw [hcf]; simp)
+
+theorem kSound_testerUnits (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) : KSound M (testerUnits K) := by
+  intro q hq
+  obtain ⟨p, hp, hq⟩ := List.mem_filterMap.mp hq
+  split at hq
+  · next s dd i0 x =>
+    split at hq
+    · next hx =>
+      split at hq
+      · next j hj =>
+        cases hq
+        have hv := (hty.1 M x hwf (by rw [hx]; simp)).1
+        rw [hx] at hv
+        obtain ⟨i, hi, hlt⟩ := head_of_typeof hv
+        have ht : ∀ k, __smtx_model_eval M (.Apply (.DtTester s dd k) x) =
+            .Boolean (decide (i = k)) := by
+          intro k
+          simp only [__smtx_model_eval, __smtx_model_eval_dt_tester, hi, native_veq,
+            SmtValue.DtCons.injEq, true_and]
+        have hmem : i ∈ [j] := by
+          rw [← hj, List.mem_filter]
+          refine ⟨List.mem_range.mpr hlt, ?_⟩
+          simp only [Bool.not_eq_true']
+          cases hc : decide ((SmtTerm.Apply (.DtTester s dd i) x, false) ∈ K)
+          · simpa using hc
+          · have := hK _ (of_decide_eq_true hc)
+            rw [ht] at this
+            simp at this
+        simp only [List.mem_singleton] at hmem
+        subst hmem
+        simp [ht]
+      · cases hq
+    · cases hq
+  · cases hq
+
+theorem kSound_under (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) : KSound M (K ++ testerUnits K) :=
+  kSound_append hK (kSound_testerUnits hty hwf hK)
 
 /-! ## The models of a solution -/
 
@@ -810,7 +925,8 @@ theorem inv_guards (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
     subst hxd
     obtain ⟨b, hb, hbv⟩ := hM.enab x hx (by intro h0; simp [h0] at hne) hd
     exact called_of_reachedBy hO hty hS hP hE hM hJ
-      (kSound_append (kSound_closeK hM.defs _ (lits_sound b true hbv)) hM.known) (hall b hb)
+      (kSound_under hty hM.wf
+        (kSound_append (kSound_closeK hM.defs _ (lits_sound b true hbv)) hM.known)) (hall b hb)
   · exact hJ q hq hd
 
 theorem inv_calls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
@@ -921,8 +1037,8 @@ theorem assumed_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
     · obtain ⟨b, hb⟩ := eval_bool hty hM.wf hψ
       rw [hbg, hb]
       cases b <;> rfl
-    · have hK := kSound_append (kSound_closeK hM.defs p.defs.length (lits_sound g true hbg))
-        hM.known
+    · have hK := kSound_under hty hM.wf (kSound_append
+        (kSound_closeK hM.defs p.defs.length (lits_sound g true hbg)) hM.known)
       rw [assumesBody_sound hO hty hS hP hE hM.wf hM.calls hK
         (hJ q hq (hK _ (known_mem hk))) ha]
       exact eval_imp_true hty hM.wf hg
@@ -1060,8 +1176,8 @@ theorem assumedQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
     · obtain ⟨b, hb⟩ := eval_bool hty hM.wf hψ
       rw [hbg, hb]
       cases b <;> rfl
-    · have hK := kSound_append (kSound_closeK hM.defs p.defs.length (lits_sound g true hbg))
-        hM.known
+    · have hK := kSound_under hty hM.wf (kSound_append
+        (kSound_closeK hM.defs p.defs.length (lits_sound g true hbg)) hM.known)
       obtain ⟨⟨q', hqt⟩, n, v, hn⟩ := hqs q hq
       have hct := call_ty' hO hty hS hP n
       have hQ := q_assumes hO hty hS hP.2 hct hqt env v hEnv hn M hM.wf (hM.calls n) hM.vars _ hK
@@ -1099,8 +1215,8 @@ theorem instQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP 
     · obtain ⟨b, hb⟩ := eval_bool hty hM.wf hψ
       rw [hbg, hb]
       cases b <;> rfl
-    · have hK := kSound_append (kSound_closeK hM.defs p.defs.length (lits_sound _ true hbg))
-        hM.known
+    · have hK := kSound_under hty hM.wf (kSound_append
+        (kSound_closeK hM.defs p.defs.length (lits_sound _ true hbg)) hM.known)
       obtain ⟨⟨q', hqt⟩, n, v, hn⟩ := hqs q hq
       have hct := call_ty' hO hty hS hP n
       have hQ := q_assumes hO hty hS hP.2 hct hqt env v hEnv hn M hM.wf (hM.calls n) hM.vars _ hK
@@ -1277,6 +1393,61 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
   · subst hSr hΓr
     exact instQuery_sound hO hty hS hP hpw hEnv hM hqs h
 
+/-- The disjunction of the testers of the constructors `is` of a term whose value is the
+constructor of index `i` is whether `i` is one of them. -/
+theorem eval_exhaustOr {M : SmtModel} {s : native_String} {dd : SmtDatatypeDecl} {x : SmtTerm}
+    {i : Nat} (hx : __smtx_apply_head_value (__smtx_model_eval M x) = .DtCons s dd i) :
+    ∀ is : List Nat, __smtx_model_eval M (exhaustOr s dd x is) = .Boolean (decide (i ∈ is))
+  | [] => by simp [exhaustOr, __smtx_model_eval]
+  | j :: is => by
+    have hr := eval_exhaustOr hx is
+    simp only [exhaustOr, __smtx_model_eval] at hr ⊢
+    rw [hr]
+    simp only [__smtx_model_eval_dt_tester, hx, native_veq, __smtx_model_eval_or, native_or,
+      SmtValue.DtCons.injEq, true_and, List.mem_cons, SmtValue.Boolean.injEq]
+    by_cases h : i = j <;> simp [h]
+
+/-- The exhaustion clauses hold. -/
+theorem eval_exhaustClauses (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {D : List Data}
+    (hD : DataOk D) (ts : List SmtTerm) :
+    ∀ c ∈ exhaustClauses D ts, __smtx_model_eval M c = .Boolean true := by
+  intro c hc
+  obtain ⟨⟨s, dd, x⟩, _, hc⟩ := List.mem_filterMap.mp hc
+  simp only at hc
+  split at hc
+  · next d hfd =>
+    split at hc
+    · next hx =>
+      cases hc
+      have hp := List.find?_some hfd
+      simp only [decide_eq_true_eq] at hp
+      obtain ⟨rfl, rfl⟩ := hp
+      have hd := List.mem_of_find?_eq_some hfd
+      have hv := (hty.1 M x hwf (by rw [hx]; simp)).1
+      rw [hx] at hv
+      obtain ⟨s', dd', i, as, Vs, hw, hc, _⟩ :=
+        spine_of_typeof (s0 := nm d.name) (dd0 := d.decl) (__smtx_model_eval M x) [] hv
+      simp only [List.append_nil, __smtx_typeof_value, cons_value_rec] at hc
+      cases hcf : ctorFields (__smtx_dt_resolve (__smtx_dd_lookup s' dd') dd') i with
+      | none =>
+        rw [hcf] at hc
+        exact absurd hc.symm (chainT_ne (by simp) Vs)
+      | some Fs =>
+        rw [hcf] at hc
+        obtain ⟨rfl, rfl, rfl⟩ := chainT_inj hc
+        rw [ctorFields_data hD hd] at hcf
+        have hi : i < d.ctors.length := by
+          cases hci : d.ctors[i]? with
+          | none => rw [hci] at hcf; cases hcf
+          | some _ => exact (List.getElem?_eq_some_iff.mp hci).1
+        have hx' : __smtx_apply_head_value (__smtx_model_eval M x) =
+            .DtCons (nm d.name) d.decl i := by
+          rw [hw, head_applyVs]; rfl
+        rw [eval_exhaustOr hx']
+        simpa using hi
+    · cases hc
+  · cases hc
+
 /-- A fact that `reachedCovered` accepts holds in the models that the check is about. -/
 theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G D S P) {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
@@ -1296,9 +1467,13 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   rcases h with h | h
   · exact holds_reachedCovered0 hO hty hS hP hpw hEnv hbase hDr hSr hE hΓr hqs h hsub M hG hsat
   · have hC : ∀ c ∈ (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter
-        (reachedCovered0R r R)).map __eo_to_smt ++ guardedTrue r,
+        (reachedCovered0R r R)).map __eo_to_smt ++ guardedTrue r ++
+        exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt),
         __smtx_model_eval M c = SmtValue.Boolean true := by
       intro c hc
+      rcases List.mem_append.mp hc with hc | hc
+      swap
+      · exact eval_exhaustClauses hty hsat.1 (hDr ▸ hS.data) _ c hc
       rcases List.mem_append.mp hc with hc | hc
       · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hc
         rcases List.mem_append.mp hu with hu | hu
