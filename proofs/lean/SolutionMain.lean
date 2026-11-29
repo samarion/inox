@@ -86,14 +86,16 @@ and what to say of it. -/
 def joined (certificate : Logos.Sexp) (r : Option TermSteps) : Bool × String :=
   match Inox.Joined.readInput certificate, r with
   | .ok R, some r =>
-    if reachedCheckX r ((Inox.Joined.Link.of R r).refinements R)
+    if reachedCheckT r ((Inox.Joined.Link.of R r).refinements R)
         (Inox.Joined.resultRefsOf R r) && Inox.Joined.linkCheck R r &&
-        R.funTysOk then
+        Inox.Joined.typedCheck R r && R.funTysOk then
       (true, "the input has no solution")
     else if R.isFalse then (true, "the input has no solution: a constraint simplifies to false")
-    else if !reachedCheckX r ((Inox.Joined.Link.of R r).refinements R)
+    else if !reachedCheckT r ((Inox.Joined.Link.of R r).refinements R)
         (Inox.Joined.resultRefsOf R r) then
       (false, "the facts aren't reached in the program of the refined fields of the input")
+    else if !Inox.Joined.typedCheck R r then
+      (false, "the refinements of the fields of Logos aren't those of the input")
     else (false, "the input isn't lowered to the query without simplifications")
   | .ok R, none =>
     if R.isFalse then (true, "the input has no solution: a constraint simplifies to false")

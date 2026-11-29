@@ -1056,6 +1056,10 @@ where a parameter is the value of a function of no parameters), which it
 assumes of the calls that give values (`RrOk`), and which `reachedCheckX r Rf
 Rr` decides with them: a fact `(=> g ψ)` whose `ψ` is the predicate of a call
 that evaluation goes through under `g` holds (`Paths.refined`).
+`no_solution_of_reachedT` is that theorem for values of the variables of the
+query of their types in the program with the refinements, and `reachedCheckT`
+also takes the instances of a quantifier that the query assumes at a variable
+of the query of its type.
 
 Nothing is assumed of the calls of the program, and `r.keeps` is not needed.
 The checks hold of the two certificates above, and of the certificate of a
@@ -1476,13 +1480,17 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   (`resolve_inst`). The program that the input is lowered to refines the fields
   of Logos as the input refines the fields that they are lowered from
   (`Link.refinements`, `linkProgram`), so the theorem on the terms that it
-  takes is `no_solution_of_reachedR`. A value of such a datatype holds its type
+  takes is `no_solution_of_reachedT`, for values of the variables of the query
+  of their types in that program, which the values that the input's are
+  lowered to are (`lower_typed`, where a refinement of a field may come from the
+  type arguments, `refPos`, `typedCheck`). A value of such a datatype holds its type
   arguments without their refinements, as Inox's evaluator builds it, so the
   values of `List[{y > 0}]` and of `List[Int]` are of the same type arguments
   (`OfTy.adt`), and the kinds of the constructors are those of their fields at
   the type arguments of the instance that is matched (`Link.instTargs`,
   `Link.instFields`), so that the parameters of function values may be of such
-  instances (`plainSort`, `plainField`).
+  instances (`plainSort`, `plainField`), and a variable of a refined instance
+  is of the kind of the values of its sort (`PlainFieldE`, `erase_erase`).
   `no_input_solution_of_false` says that the input has no solution, without
   the certificate, where a constraint is, after the steps of its
   simplification that hold, one that never evaluates to `true` (`never`), as
@@ -1504,9 +1512,9 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   `functions-in-sets-and-fields-extensional` and the regression certificates of
   `LambdaPointers-Issue115`, `FunctionMatchers`, the second of `Lambdas3` and
   the third of `STLCTerms`, and the first 2 of
-  `propositional-bound-quantifier`, and the first 2 of
+  `propositional-bound-quantifier`, the 3 unsatisfiable ones of
   `cache-inductive-adt-inside-and-outside-of-a-quantifier-domain`, and that of
-  `in-recursive-function-3`, 53 in all, as `inox-solution --input` says.
+  `in-recursive-function-3`, 54 in all, as `inox-solution --input` says.
   The encoders aren't in this theorem yet.
 - **The link between the proof and the script.** The checker checks that each
   assumption of the proof is the text of an assert of the script, up to how
