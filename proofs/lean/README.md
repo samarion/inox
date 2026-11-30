@@ -1065,6 +1065,13 @@ of the query of its type. `no_solution_of_reachedA` also assumes refinements
 `Ra` of the results of the calls of a function where an argument is the result
 of a call of another one whose first argument is a variable of the query
 (`AppRef`, `RaOk`), which `reachedCheckU` decides with them (`Paths.refinedA`).
+It also assumes that the equations `Ls` of the applications of lambdas, read
+from their dispatch functions, are those of their bodies at the lambdas, which
+are variables of the query (`LamBody`), and `reachedCheckU` then takes the
+instances of these equations at the applications that evaluation goes through
+under their guards (`Paths.lamEq`). The checker reads these equations apart
+from those of the functions (`lambdaSources`, `lambdaEquations`), and the
+representative of a lambda is a constant that it defines (`defineGuardedR`).
 
 Nothing is assumed of the calls of the program, and `r.keeps` is not needed.
 The checks hold of the two certificates above, and of the certificate of a
