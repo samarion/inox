@@ -151,6 +151,29 @@ theorem define_guarded_extends {g rhs : Term} (hg : mentions s T (__eo_to_smt g)
   exact (define_guarded_sat (cs := []) hs hsat.1 (by simp) hrhs hv hcan hg
     (eval_bool hty hsat.1 hgb)).2.2
 
+/-- Guarded `Define` with the sides of the equality swapped: `(=> g (= rhs c))`, for a fresh
+constant `c` that `g` and `rhs` do not mention. -/
+theorem define_guarded_r_extends {g rhs : Term} (hg : mentions s T (__eo_to_smt g) = false)
+    (hrhs : mentions s T (__eo_to_smt rhs) = false)
+    (hbool : __smtx_typeof (__eo_to_smt (mkImp g (mkEq rhs c))) = SmtType.Bool) :
+    ∃ M', Satisfies M' (assums ++ [mkImp g (mkEq rhs c)]) ∧ Reinterprets c M M' := by
+  rw [eo_to_smt_mkImp, eo_to_smt_mkEq, hc] at hbool
+  obtain ⟨hgb, heqb⟩ := typeof_imp_bool hbool
+  obtain ⟨hr, hne⟩ := typeof_eq_bool heqb
+  rw [typeof_uconst (by rw [hr]; exact hne)] at hr
+  obtain ⟨hv, hcan⟩ := hty.1 M _ hsat.1 hne
+  rw [← hr] at hv
+  refine ⟨_, satisfies_setConst hsat hs hfresh hv hcan ?_, Or.inr ⟨_, _, _, hc, rfl⟩⟩
+  intro t ht
+  rw [List.mem_singleton.mp ht, eo_to_smt_mkImp, eo_to_smt_mkEq, hc]
+  have key := (define_guarded_sat (cs := []) hs hsat.1 (by simp) hrhs hv hcan hg
+    (eval_bool hty hsat.1 hgb)).2.2
+  have h1 := eval_setConst_self M (s := s) (T := T) (__smtx_model_eval M (__eo_to_smt rhs))
+  have h2 := eval_setConst hs M (__smtx_model_eval M (__eo_to_smt rhs)) _ hrhs
+  simp only [__smtx_model_eval] at key h1 ⊢
+  rw [h1, h2] at key ⊢
+  exact key
+
 /-- Guarded `Define`, where the constant, when it is a Boolean, is true where the guard is
 false. -/
 theorem define_guarded_extends_only {g rhs : Term} (hg : mentions s T (__eo_to_smt g) = false)
@@ -334,6 +357,9 @@ theorem extends_reinterprets (hty : LogosTyping) {st : Step} {assums : List Term
     simpa using define_extends hty hsat hc hs hfresh (hparts rhs (by simp)) (hbool _ (by simp))
   case defineGuarded c g rhs =>
     simpa using define_guarded_extends_only hty hsat hc hs hfresh (hparts g (by simp))
+      (hparts rhs (by simp)) (hbool _ (by simp))
+  case defineGuardedR c g rhs =>
+    simpa using define_guarded_r_extends hty hsat hc hs hfresh (hparts g (by simp))
       (hparts rhs (by simp)) (hbool _ (by simp))
   case root c => simpa using root_extends hsat hc hs hfresh (hbool _ (by simp))
   case hypothesis c a f =>

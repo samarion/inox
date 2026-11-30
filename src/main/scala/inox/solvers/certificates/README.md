@@ -3,7 +3,7 @@
 A `(get-proof)` after a `(check-sat)` that Inox answers `unsat` prints the
 certificate of that query on standard output:
 
-    (inox-certificate 6
+    (inox-certificate 7
     (script
     <the SMT-LIB script of the clauses that the unrolling solver checked>
     )
@@ -39,6 +39,11 @@ certificate of that query on standard output:
     (symbols
     (<symbol of the input> <kind> "<identifier, type or index>" ... [<sort>])
     ...))
+    (lowering
+    (names (<symbol of the input> <symbol of the script>) ...)
+    (interpretations (<uninterpreted function of the input> <variable of the script>) ...)
+    (dispatchers (<variable, uninterpreted function or selector of the input> <application of the script>) ...)
+    (invariants (<sort of the input> <invariant function of the script>) ...))
     (cpc
     <cvc5's proof that the script has no model>
     ))
@@ -170,6 +175,23 @@ The generator
 records them where it creates the symbols, so that the checker reads what a
 symbol stands for rather than finds it from the shapes of the clauses. The
 checker doesn't rely on them: under them, each clause must hold for the source.
+
+The lowering is a witness of how the names of the input become those of the
+script: it pairs each symbol of the input with the symbols of the script that
+stand for the same Inox definition (`names`: the variables, the functions, one
+pair for each instance of a function that the script has, the constructors, the
+selectors, the testers and the datatypes), each uninterpreted function of the
+input with the variable of the script whose applications are its calls
+(`interpretations`), and each variable of a function type, each uninterpreted
+function and each selector of a field of a function type with the function of
+the script that its applications call, that of its type without refinements
+(`dispatchers`), and each datatype of the input that has an invariant with the
+function of the script that the invariant is (`invariants`). A checker that
+relates the input to the script may take its names from it rather than find
+them by matching terms; it checks them as it would check names it found, so
+that a wrong witness makes it refuse the certificate, not accept it. The input
+is `(input)` and the lowering `(lowering)` when the solver's program is not one
+that the session's printer prints.
 
 ## Through the solver interface
 
