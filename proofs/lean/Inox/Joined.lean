@@ -7836,7 +7836,8 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     simp only [sourceCheck, Bool.and_eq_true] at hsrc'
     exact fun vs h hra => no_solution_of_reachedA sound hO hty hAccept hr hcheck hsrc hreached
       hGe (freeOk_of_bodiesR _ (dataOk_of_check hsrc'.1.1.1.1) hsrc'.1.1.1.2 hbodies) hRr vs
-      (fun _ => h) hra
+      (fun _ => h) hra (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h)
+      fun _ _ h => absurd rfl h
   refine hns _ hvsT' (fun bs hb => by rw [hbs'] at hb; cases hb; exact hRa)
     ⟨hvs', bs', hbs', fun q' hq' => ?_⟩
   have hq1 := hq q' hq'

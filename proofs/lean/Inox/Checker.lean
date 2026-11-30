@@ -200,6 +200,9 @@ structure Checked where
   templateScript : List Sexp := []
   /-- the defining equation `(= call body)` of each template whose source is a function -/
   sources : List Sexp := []
+  /-- the defining equation `(= (@ l x1 … xn) body)` of each template whose source is the
+  application of a lambda `l` -/
+  lambdaSources : List Sexp := []
   /-- for each rule, in the order of `applied`, the definitions `(symbol, meaning)` of the local
   symbols of its instance (`Inox/Meanings.lean`), when it is the instance of a template -/
   defined : List (List (Sexp × Sexp)) := []
@@ -408,6 +411,7 @@ def check (certificate : Sexp) : Check Checked := do
     let mut templates : Array Template := #[]
     let mut lowered : Array Lowering.Source := #[]
     let mut sources : Array Sexp := #[]
+    let mut lambdaSources : Array Sexp := #[]
     let mut expressions : Array (Option Sexp) := #[]
     let mut given : Array (List (String × Sexp) × Option Sexp) := #[]
     let mut fresh : Array (Option (Sexp × Bool)) := #[]
@@ -424,6 +428,10 @@ def check (certificate : Sexp) : Check Checked := do
         let definition := match source with
           | .definition call (_ :: _) _ => (tables.defined call [] >>= tables.lower {}).toOption
           | _ => none
+        -- the application of a lambda, which its dispatch function states
+        let applies := match source with
+          | .function (.expr (.expr [.atom "as", .atom "@", _] :: _)) _ _ => true
+          | _ => false
         match tables.lowerSource source with
         | .ok source =>
           lowered := lowered.push source
@@ -455,7 +463,9 @@ def check (certificate : Sexp) : Check Checked := do
             for body in [body] ++ (definition.filter (· != body)).toList do
               let body := tables.strip body
               if !tables.hasMarker call && !tables.hasMarker body then
-                sources := sources.push (testers (.expr [.atom "=", call, body]))
+                if applies then
+                  lambdaSources := lambdaSources.push (testers (.expr [.atom "=", call, body]))
+                else sources := sources.push (testers (.expr [.atom "=", call, body]))
             expressions := expressions.push none
           | _ => expressions := expressions.push (tables.statement source)
         | .error why => fail s!"the source of template {i} can't be lowered: {why}"
@@ -524,7 +534,8 @@ def check (certificate : Sexp) : Check Checked := do
       script := script, applied := state.applied.toList,
       query := queryIndices.map fun i => testers clauses[i]!,
       complete := completeIndices.map fun i => testers clauses[i]!,
-      templateScript := templateScript, sources := sources.toList, defined := defined.toList,
+      templateScript := templateScript, sources := sources.toList,
+      lambdaSources := lambdaSources.toList, defined := defined.toList,
       expressions := state.expressions.toList, counterexamples := state.counterexamples.toList }
   | .expr (.atom "inox-certificate" :: .atom v :: _) =>
     if v != version then fail s!"the certificate has version {v}, and the checker checks version {version}"

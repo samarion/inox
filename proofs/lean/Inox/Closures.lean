@@ -50,6 +50,9 @@ inductive Ext : Value → Value → Prop where
       (hback : funEq P = true → ∀ fuel vs,
         (∃ a', apply O P fuel (.ClosureV ps' b' e') vs = .Ok a') →
           (∃ a, apply O P fuel (.ClosureV ps b e) vs = .Ok a))
+      (hoof : funEq P = true → ∀ vs,
+        (∀ fuel, apply O P fuel (.ClosureV ps b e) vs = .OutOfFuel) ↔
+          (∀ fuel, apply O P fuel (.ClosureV ps' b' e') vs = .OutOfFuel))
       (hr : ∀ fuel vs a a', apply O P fuel (.ClosureV ps b e) vs = .Ok a →
         apply O P fuel (.ClosureV ps' b' e') vs = .Ok a' → Ext a a') :
       Ext (.ClosureV ps b e) (.ClosureV ps' b' e')
@@ -121,11 +124,15 @@ theorem subset_left (hO : O.Sound) : ∀ {xs xs' : List Value}, Sames O P xs xs'
     rw [hO.subset, hO.subset]
     simp only [contains_elem hO h ys, subset_left hO hs ys]
 
-/-- Closures that have values at the same arguments and fuel, which are compared alike, are
-compared alike to a value, as the second operand of the comparison of closures. -/
+open Classical in
+/-- Closures that have values at the same arguments and fuel, which are compared alike, and that
+diverge at the same arguments, are compared alike to a value, as the second operand of the
+comparison of closures. -/
 theorem ce_right (hO : O.Sound) {f g g' : Value}
     (hok : ∀ fuel vs, (∃ a, apply O P fuel g vs = .Ok a) ↔
       (∃ a', apply O P fuel g' vs = .Ok a'))
+    (hoof : ∀ vs, (∀ fuel, apply O P fuel g vs = .OutOfFuel) ↔
+      (∀ fuel, apply O P fuel g' vs = .OutOfFuel))
     (hr : ∀ fuel vs a a', apply O P fuel g vs = .Ok a → apply O P fuel g' vs = .Ok a' →
       Same O P a a') :
     O.closures_equal P f g = O.closures_equal P f g' := by
@@ -133,6 +140,61 @@ theorem ce_right (hO : O.Sound) {f g g' : Value}
   cases f with
   | ClosureV ps b e =>
     simp only
+    have hd : ∀ vs, (decide (∀ fuel, decide (apply O P fuel g vs = .OutOfFuel) = true)) =
+        decide (∀ fuel, decide (apply O P fuel g' vs = .OutOfFuel) = true) := by
+      intro vs
+      simp only [decide_eq_true_eq]
+      exact decide_eq_decide.mpr (hoof vs)
+    simp only [hd]
+    split
+    · rfl
+    · congr 1
+      apply Bool.eq_iff_iff.mpr
+      simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true,
+        decide_eq_false_iff_not]
+      refine forall_congr' fun vs => or_congr Iff.rfl (or_congr ?_ ?_)
+      · refine forall_congr' fun fuel => ?_
+        constructor
+        · intro h a
+          refine ⟨(h a).1, fun ha => ?_⟩
+          obtain ⟨a0, ha0⟩ := (hok fuel vs).2 ⟨a, ha⟩
+          exact (h a0).2 ha0
+        · intro h a
+          refine ⟨(h a).1, fun ha => ?_⟩
+          obtain ⟨a0, ha0⟩ := (hok fuel vs).1 ⟨a, ha⟩
+          exact (h a0).2 ha0
+      · constructor
+        · rintro ⟨fuel, a, c, ⟨ha, hc⟩, he⟩
+          obtain ⟨c', hc'⟩ := (hok fuel vs).1 ⟨c, hc⟩
+          exact ⟨fuel, a, c', ⟨ha, hc'⟩, by rw [← ((hr fuel vs c c' hc hc') a).1]; exact he⟩
+        · rintro ⟨fuel, a, c', ⟨ha, hc'⟩, he⟩
+          obtain ⟨c, hc⟩ := (hok fuel vs).2 ⟨c', hc'⟩
+          exact ⟨fuel, a, c, ⟨ha, hc⟩, by rw [((hr fuel vs c c' hc hc') a).1]; exact he⟩
+  | _ => rfl
+
+open Classical in
+/-- `ce_right`, as the first operand. -/
+theorem ce_left (hO : O.Sound) {ps ps' : List Param} {b b' : Expr} {e e' : Env} {g : Value}
+    (hty : ∀ vs, O.params_have_types P e vs ps = O.params_have_types P e' vs ps')
+    (hok : ∀ fuel vs, (∃ a, apply O P fuel (.ClosureV ps b e) vs = .Ok a) ↔
+      (∃ a', apply O P fuel (.ClosureV ps' b' e') vs = .Ok a'))
+    (hoof : ∀ vs, (∀ fuel, apply O P fuel (.ClosureV ps b e) vs = .OutOfFuel) ↔
+      (∀ fuel, apply O P fuel (.ClosureV ps' b' e') vs = .OutOfFuel))
+    (hr : ∀ fuel vs a a', apply O P fuel (.ClosureV ps b e) vs = .Ok a →
+      apply O P fuel (.ClosureV ps' b' e') vs = .Ok a' → Same O P a a') :
+    O.closures_equal P (.ClosureV ps b e) g = O.closures_equal P (.ClosureV ps' b' e') g := by
+  rw [hO.closures_equal, hO.closures_equal]
+  simp only
+  have hd : ∀ vs, (decide (∀ fuel,
+      decide (apply O P fuel (.ClosureV ps b e) vs = .OutOfFuel) = true)) =
+      decide (∀ fuel, decide (apply O P fuel (.ClosureV ps' b' e') vs = .OutOfFuel) = true) := by
+    intro vs
+    simp only [decide_eq_true_eq]
+    exact decide_eq_decide.mpr (hoof vs)
+  simp only [hd, hty]
+  split
+  · rfl
+  · congr 1
     apply Bool.eq_iff_iff.mpr
     simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true,
       decide_eq_false_iff_not]
@@ -140,53 +202,20 @@ theorem ce_right (hO : O.Sound) {f g g' : Value}
     · refine forall_congr' fun fuel => ?_
       constructor
       · intro h a
-        refine ⟨(h a).1, fun ha => ?_⟩
+        refine ⟨fun ha => ?_, (h a).2⟩
         obtain ⟨a0, ha0⟩ := (hok fuel vs).2 ⟨a, ha⟩
-        exact (h a0).2 ha0
+        exact (h a0).1 ha0
       · intro h a
-        refine ⟨(h a).1, fun ha => ?_⟩
+        refine ⟨fun ha => ?_, (h a).2⟩
         obtain ⟨a0, ha0⟩ := (hok fuel vs).1 ⟨a, ha⟩
-        exact (h a0).2 ha0
+        exact (h a0).1 ha0
     · constructor
       · rintro ⟨fuel, a, c, ⟨ha, hc⟩, he⟩
-        obtain ⟨c', hc'⟩ := (hok fuel vs).1 ⟨c, hc⟩
-        exact ⟨fuel, a, c', ⟨ha, hc'⟩, by rw [← ((hr fuel vs c c' hc hc') a).1]; exact he⟩
-      · rintro ⟨fuel, a, c', ⟨ha, hc'⟩, he⟩
-        obtain ⟨c, hc⟩ := (hok fuel vs).2 ⟨c', hc'⟩
-        exact ⟨fuel, a, c, ⟨ha, hc⟩, by rw [((hr fuel vs c c' hc hc') a).1]; exact he⟩
-  | _ => rfl
-
-/-- `ce_right`, as the first operand. -/
-theorem ce_left (hO : O.Sound) {ps ps' : List Param} {b b' : Expr} {e e' : Env} {g : Value}
-    (hty : ∀ vs, O.params_have_types P e vs ps = O.params_have_types P e' vs ps')
-    (hok : ∀ fuel vs, (∃ a, apply O P fuel (.ClosureV ps b e) vs = .Ok a) ↔
-      (∃ a', apply O P fuel (.ClosureV ps' b' e') vs = .Ok a'))
-    (hr : ∀ fuel vs a a', apply O P fuel (.ClosureV ps b e) vs = .Ok a →
-      apply O P fuel (.ClosureV ps' b' e') vs = .Ok a' → Same O P a a') :
-    O.closures_equal P (.ClosureV ps b e) g = O.closures_equal P (.ClosureV ps' b' e') g := by
-  rw [hO.closures_equal, hO.closures_equal]
-  simp only
-  apply Bool.eq_iff_iff.mpr
-  simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true,
-    decide_eq_false_iff_not]
-  refine forall_congr' fun vs => or_congr (by rw [hty vs]) (or_congr ?_ ?_)
-  · refine forall_congr' fun fuel => ?_
-    constructor
-    · intro h a
-      refine ⟨fun ha => ?_, (h a).2⟩
-      obtain ⟨a0, ha0⟩ := (hok fuel vs).2 ⟨a, ha⟩
-      exact (h a0).1 ha0
-    · intro h a
-      refine ⟨fun ha => ?_, (h a).2⟩
-      obtain ⟨a0, ha0⟩ := (hok fuel vs).1 ⟨a, ha⟩
-      exact (h a0).1 ha0
-  · constructor
-    · rintro ⟨fuel, a, c, ⟨ha, hc⟩, he⟩
-      obtain ⟨a', ha'⟩ := (hok fuel vs).1 ⟨a, ha⟩
-      exact ⟨fuel, a', c, ⟨ha', hc⟩, by rw [← ((hr fuel vs a a' ha ha') c).2]; exact he⟩
-    · rintro ⟨fuel, a', c, ⟨ha', hc⟩, he⟩
-      obtain ⟨a, ha⟩ := (hok fuel vs).2 ⟨a', ha'⟩
-      exact ⟨fuel, a, c, ⟨ha, hc⟩, by rw [((hr fuel vs a a' ha ha') c).2]; exact he⟩
+        obtain ⟨a', ha'⟩ := (hok fuel vs).1 ⟨a, ha⟩
+        exact ⟨fuel, a', c, ⟨ha', hc⟩, by rw [← ((hr fuel vs a a' ha ha') c).2]; exact he⟩
+      · rintro ⟨fuel, a', c, ⟨ha', hc⟩, he⟩
+        obtain ⟨a, ha⟩ := (hok fuel vs).2 ⟨a', ha'⟩
+        exact ⟨fuel, a, c, ⟨ha, hc⟩, by rw [((hr fuel vs a a' ha ha') c).2]; exact he⟩
 
 theorem apply_stuck {f : Value} (hf : ∀ ps b e, f ≠ .ClosureV ps b e) (fuel : Int)
     (vs : List Value) : apply O P fuel f vs = .Stuck := by
@@ -199,6 +228,7 @@ theorem ce_nonclo (hO : O.Sound) {f g g' : Value} (hg : ∀ ps b e, g ≠ .Closu
     (hg' : ∀ ps b e, g' ≠ .ClosureV ps b e) :
     O.closures_equal P f g = O.closures_equal P f g' :=
   ce_right hO (fun fuel vs => by simp [apply_stuck hg, apply_stuck hg'])
+    (fun vs => by simp [apply_stuck hg, apply_stuck hg'])
     (fun fuel vs a a' h _ => by simp [apply_stuck hg] at h)
 
 theorem same_adt (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {c : Id} {tps : List Ty}
@@ -248,6 +278,9 @@ theorem same_clo (hO : O.Sound) {ps ps' : List Param} {b b' : Expr} {e e' : Env}
     (hback : funEq P = true → ∀ fuel vs,
       (∃ a', apply O P fuel (.ClosureV ps' b' e') vs = .Ok a') →
         (∃ a, apply O P fuel (.ClosureV ps b e) vs = .Ok a))
+    (hoof : funEq P = true → ∀ vs,
+      (∀ fuel, apply O P fuel (.ClosureV ps b e) vs = .OutOfFuel) ↔
+        (∀ fuel, apply O P fuel (.ClosureV ps' b' e') vs = .OutOfFuel))
     (hr : ∀ fuel vs a a', apply O P fuel (.ClosureV ps b e) vs = .Ok a →
       apply O P fuel (.ClosureV ps' b' e') vs = .Ok a' → Same O P a a') :
     Same O P (.ClosureV ps b e) (.ClosureV ps' b' e') := by
@@ -259,20 +292,22 @@ theorem same_clo (hO : O.Sound) {ps ps' : List Param} {b b' : Expr} {e e' : Env}
       obtain ⟨_, _, _, _, eq⟩ := P
       cases eq
       · rfl
-      · simp only [ce_right hO (fun fuel vs => ⟨hok fuel vs, hback rfl fuel vs⟩) hr]
+      · simp only [ce_right hO (fun fuel vs => ⟨hok fuel vs, hback rfl fuel vs⟩) (hoof rfl) hr]
     | _ => simp
   · rw [hO.value_eq, hO.value_eq]
     obtain ⟨_, _, _, _, eq⟩ := P
     cases eq
     · rfl
-    · simp only [ce_left hO (hty rfl) (fun fuel vs => ⟨hok fuel vs, hback rfl fuel vs⟩) hr]
+    · simp only [ce_left hO (hty rfl) (fun fuel vs => ⟨hok fuel vs, hback rfl fuel vs⟩) (hoof rfl)
+        hr]
 
 /-- The equality compares related values alike, where the sorts have no equalities of their own. -/
 theorem ext_same (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {a a' : Value}
     (h : Ext O P a a') : Same O P a a' :=
   Ext.rec (motive_1 := fun a a' _ => Same O P a a') (motive_2 := fun xs xs' _ => Sames O P xs xs')
     (fun _ _ => ⟨rfl, rfl⟩) (fun _ ih => same_adt hO hEq ih) (fun _ ih => same_set hO ih)
-    (fun hty hok hback _ ih => same_clo hO hty hok hback ih) .nil (fun _ _ ih ihs => .cons ih ihs) h
+    (fun hty hok hback hoof _ ih => same_clo hO hty hok hback hoof ih) .nil
+    (fun _ _ ih ihs => .cons ih ihs) h
 
 theorem ext_bool {b : Bool} {v : Value} (h : Ext O P (.BoolV b) v) : v = .BoolV b := by
   cases h; rfl
@@ -290,13 +325,14 @@ theorem ext_trans {a b c : Value} (h1 : Ext O P a b) (h2 : Ext O P b c) : Ext O 
       cases h2 with
       | refl => exact .set h
       | set h2 => exact .set (ih _ h2))
-    (fun hty hok hback hr ih _ h2 => by
+    (fun hty hok hback hoof hr ih _ h2 => by
       cases h2 with
-      | refl => exact .clo hty hok hback hr
-      | clo hty2 hok2 hback2 hr2 =>
+      | refl => exact .clo hty hok hback hoof hr
+      | clo hty2 hok2 hback2 hoof2 hr2 =>
         refine .clo (fun hf vs => (hty hf vs).trans (hty2 hf vs))
           (fun fuel vs ha => hok2 fuel vs (hok fuel vs ha))
-          (fun hf fuel vs ha => hback hf fuel vs (hback2 hf fuel vs ha)) ?_
+          (fun hf fuel vs ha => hback hf fuel vs (hback2 hf fuel vs ha))
+          (fun hf vs => (hoof hf vs).trans (hoof2 hf vs)) ?_
         intro fuel vs a a'' ha ha''
         obtain ⟨a', ha'⟩ := hok fuel vs ⟨a, ha⟩
         exact ih fuel vs a a' ha ha' _ (hr2 fuel vs a' a'' ha' ha''))
@@ -482,7 +518,7 @@ theorem refinesX_Application {Fs : List Fact} {G : List (Id × Expr)} {a a' : Ex
       | refl => exact ⟨v, hv, .refl v⟩
       | adt _ => unfold apply at hv; cases hv
       | set _ => unfold apply at hv; cases hv
-      | clo hty hok hback hr =>
+      | clo hty hok hback _ hr =>
         obtain ⟨v', hv'⟩ := hok fuel vs ⟨v, hv⟩
         exact ⟨v', hv', hr fuel vs v v' hv hv'⟩
     | _ => rw [hvs] at hv; cases hv
@@ -1215,7 +1251,8 @@ theorem vf_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {fns : Lis
                 rw [geval_eval hO 100 w hu']
                 simp [eval, env_vars, lookup_var, hzx, hl]
       refine ⟨_, rfl, .clo (fun _ vs => ?_) (fun fuel vs h => by rw [← hap]; exact h)
-        (fun _ fuel vs h => by rw [hap]; exact h) (fun fuel vs a a' h1 h2 => ?_)⟩
+        (fun _ fuel vs h => by rw [hap]; exact h) (fun _ vs => by simp only [hap])
+        (fun fuel vs a a' h1 h2 => ?_)⟩
       · cases T <;> simp [primParam] at hT <;>
           (cases vs with
             | nil => simp [hO.params_have_types]
@@ -1696,7 +1733,7 @@ theorem fl_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) (hNo : fun
           | refl => exact ⟨v, hv, .refl v⟩
           | adt _ => unfold apply at hv; cases hv
           | set _ => unfold apply at hv; cases hv
-          | clo hty hok hback hr =>
+          | clo hty hok hback _ hr =>
             obtain ⟨v', hv'⟩ := hok fuel vs ⟨v, hv⟩
             exact ⟨v', hv', hr fuel vs v v' hv hv'⟩
         | _ => rw [hvs] at hv; cases hv
@@ -1724,7 +1761,8 @@ theorem fl_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) (hNo : fun
             exact ih _ b h (envRel_bind hR hb) ha
           | _ => rw [hb] at ha; cases ha
       refine ⟨_, rfl, .clo (fun hf => by simp [hNo] at hf) (fun fuel vs ⟨a, ha⟩ => ?_)
-        (fun hf => by simp [hNo] at hf) (fun fuel vs a a' ha ha' => ?_)⟩
+        (fun hf => by simp [hNo] at hf) (fun hf => by simp [hNo] at hf)
+        (fun fuel vs a a' ha ha' => ?_)⟩
       · obtain ⟨a', ha', _⟩ := key fuel vs a ha
         exact ⟨a', ha'⟩
       · obtain ⟨a'', ha'', hx⟩ := key fuel vs a ha
@@ -1788,7 +1826,8 @@ theorem closedLam_ext (hO : O.Sound) {e : Expr} (h : closedLam e = true) {fuel1 
           | cons _ _ => simp [bind_all]
           | nil => simp only [bind_all, append_env]; exact closed_body hb0
     refine .clo (fun _ vs => ?_) (fun fuel vs h => by rw [← hap]; exact h)
-      (fun _ fuel vs h => by rw [hap]; exact h) (fun fuel vs a a' h1 h2 => ?_)
+      (fun _ fuel vs h => by rw [hap]; exact h) (fun _ vs => by simp only [hap])
+      (fun fuel vs a a' h1 h2 => ?_)
     · cases T <;> simp [primParam] at hT <;>
         (cases vs with
           | nil => simp [hO.params_have_types]
@@ -1983,7 +2022,8 @@ theorem refinesG_Lam (hO : O.Sound) (hNo : funEq P = false) {Fs : List Fact}
         exact hu
       | _ => rw [hb] at ha; cases ha
   refine ⟨_, rfl, .clo (fun hf => by simp [hNo] at hf) (fun fuel vs ⟨a, ha⟩ => ?_)
-    (fun hf => by simp [hNo] at hf) (fun fuel vs a a' ha ha' => ?_)⟩
+    (fun hf => by simp [hNo] at hf) (fun hf => by simp [hNo] at hf)
+        (fun fuel vs a a' ha ha' => ?_)⟩
   · obtain ⟨a', ha', _⟩ := key fuel vs a ha
     exact ⟨a', ha'⟩
   · obtain ⟨a'', ha'', hx⟩ := key fuel vs a ha
@@ -2465,7 +2505,9 @@ theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
       · cases ht
     · intro Fs t t' ht hq
       split at ht
-      · cases ht; exact revCheck_refines hP hq
+      · next hc =>
+        cases ht
+        exact revCheck_equiv hP (ruleCheck_refines hO ⟨fns, is, eqm, hP⟩ hc) hq
       · cases ht
   · split at h
     · next hne =>

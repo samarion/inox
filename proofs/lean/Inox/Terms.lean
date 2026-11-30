@@ -678,6 +678,8 @@ inductive Step where
   | define (c rhs : Term)
   /-- `(=> g (= c rhs))` -/
   | defineGuarded (c g rhs : Term)
+  /-- `(=> g (= rhs c))` -/
+  | defineGuardedR (c g rhs : Term)
   /-- `c` -/
   | root (c : Term)
   /-- `(=> (and c a) f)` -/
@@ -696,12 +698,14 @@ def isFact : Step → Bool
 
 /-- The fresh constant (the fact itself, for a fact). -/
 def const : Step → Term
-  | define c _ | defineGuarded c _ _ | root c | hypothesis c _ _ | enables c _ | fact c => c
+  | define c _ | defineGuarded c _ _ | defineGuardedR c _ _ | root c | hypothesis c _ _
+  | enables c _ | fact c => c
 
 /-- The terms besides the fresh constant that the clauses are built from. -/
 def parts : Step → List Term
   | define _ rhs => [rhs]
   | defineGuarded _ g rhs => [g, rhs]
+  | defineGuardedR _ g rhs => [g, rhs]
   | root _ => []
   | hypothesis _ a f => [a, f]
   | enables _ bs => bs
@@ -711,6 +715,7 @@ def parts : Step → List Term
 def clauses : Step → List Term
   | define c rhs => [mkEq c rhs]
   | defineGuarded c g rhs => [mkImp g (mkEq c rhs)]
+  | defineGuardedR c g rhs => [mkImp g (mkEq rhs c)]
   | root c => [c]
   | hypothesis c a f => [mkImp (mkAnd c a) f]
   | enables c bs => bs.map fun b => mkImp b c
@@ -1011,6 +1016,11 @@ def equations (checked : Checked) : List Equation :=
     else plain
   else plain
 
+/-- The equations of the applications of the lambdas of a certificate to their parameters, which
+their dispatch function states, read as `equations` reads those of the functions. -/
+def lambdaEquations (checked : Checked) : List Equation :=
+  equations { checked with sources := checked.lambdaSources }
+
 /-- What the second parse gives: the proof's assumptions as Logos reads them, the base clauses
 (the query's assumptions), the fresh-symbol steps and the facts. -/
 structure TermSteps where
@@ -1021,6 +1031,8 @@ structure TermSteps where
   derived : List Derived
   /-- the defining equations of the functions -/
   equations : List Equation := []
+  /-- the equations of the applications of the lambdas, by their dispatch function -/
+  lambdas : List Equation := []
   /-- the instances of templates: the definitions of their local symbols, and their clauses -/
   instances : List (List Term × List Term) := []
   /-- the definitions of the symbols that the clauses of every instance may mention -/
@@ -1090,6 +1102,15 @@ def ruleSteps (applied : List (String × Nat)) (terms : List Term) :
         match freshStep "Define" t with
         | .ok st => fresh := fresh.push st
         | .error _ => facts := facts.push t
+    | "SameLambda" =>
+      -- the representative of a lambda is a fresh constant that the lambda defines, unless an
+      -- earlier step has it
+      for t in ts do
+        match t with
+        | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .eq) l) c@(.UConst _ _)) =>
+          if fresh.any (·.const == c) then facts := facts.push t
+          else fresh := fresh.push (.defineGuardedR c g l)
+        | _ => facts := facts.push t
     | _ => facts := facts ++ ts.toArray
   for i in targetOrder do
     if let some (c, bs) := targets.get? i then fresh := fresh.push (.enables c bs.toList)
@@ -1190,14 +1211,20 @@ def usableDefinitions (checked : Checked) : Checked :=
 
 /-- The kind of each fact of the rules, with its clause as the certificate states it: the kinds of
 the rules that state facts, in the order of `applied`, but for the clauses of counterexamples that
-are definitions, which are steps. -/
-def factKinds (checked : Checked) (counts : List (String × Nat)) (terms : List Term) :
-    List (String × Sexp) :=
+are definitions, and the clauses of lambdas that define their representatives in `steps`, which
+are steps. -/
+def factKinds (checked : Checked) (counts : List (String × Nat)) (terms : List Term)
+    (steps : List Step) : List (String × Sexp) :=
   let entries := (checked.applied.zip counts).flatMap fun ((k, cs), (k', _)) =>
     cs.map fun c => (k, k', c)
   (entries.zip terms).filterMap fun ((k, k', c), t) =>
     if ["Define", "Hypothesis", "Root", "Enables"].contains k then none
     else if k' == "Counterexample" && (freshStep "Define" t matches .ok _) then none
+    else if k == "SameLambda" && steps.any (fun st => match st, t with
+      | .defineGuardedR c g l,
+        .Apply (.Apply (.UOp .imp) g') (.Apply (.Apply (.UOp .eq) l') c') =>
+        c == c' && g == g' && l == l'
+      | _, _ => false) then none
     else some (k, c)
 
 /-- The terms `ts`, each with the kind of the rule of `counts` that it is a clause of. -/
@@ -1417,11 +1444,11 @@ def termStepsOf (checked : Checked) (terms : List Term) : Except String TermStep
       | _ => false
     let fresh := unconstrained eqs base fresh defs facts placed ++ fresh
     .ok { assums := [], base, fresh := addDefinitions eqs base fresh defs,
-          facts, derived, equations := eqs,
+          facts, derived, equations := eqs, lambdas := lambdaEquations checked,
           instances := instances.1, shared := trues, axioms := axioms.length,
           expressions := exprs.length,
           completeBase := completeBase.length,
-          kinds := factKinds checked counts ruleTerms ++
+          kinds := factKinds checked counts ruleTerms fresh ++
             completeFacts.map fun (_, c) => ("complete", c), cx,
           cxInst := cxs.map fun (_, u, g) => .Apply (.Apply (.UOp .imp) g) u }
 

@@ -2616,7 +2616,8 @@ variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 /-- A model where the calls agree, with the constants of the parameters of a function set to
 values of their types: it is well-formed, the calls agree in it, and the variables of the function
 have the values. -/
-theorem bound_model (hS : SigOk D S) {s : Sig} (hs : s ∈ S) {M : SmtModel} (hw : model_wf M)
+theorem bound_model' (hS : SigOk D S) {s : Sig} (hfr : ∀ p ∈ s.params, ∀ s' ∈ S, p.1 ≠ s'.name)
+    {M : SmtModel} (hw : model_wf M)
     {vs : List Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) :
     model_wf (setConsts M (bindValues (ptys D s.params) (vs.map (trV D)))) ∧
       (∀ m, CallsOk G O P D S m M →
@@ -2635,7 +2636,7 @@ theorem bound_model (hS : SigOk D S) {s : Sig} (hs : s ∈ S) {M : SmtModel} (hw
     simp only [ptys, List.mem_map] at hm
     obtain ⟨p, hp, hpe⟩ := hm
     have h1 : nm p.1 = e.1 := congrArg Prod.fst hpe
-    exact hS.fresh s hs p hp s' hs' (nm_inj (h1.trans h.1))
+    exact hfr p hp s' hs' (nm_inj (h1.trans h.1))
   refine ⟨wf_setConsts hw (typed_bindValues (typed_map hS.data _ hvs)), ?_, ?_⟩
   · intro m hcalls s' hs' tenv us u hus hu
     have := hcalls s' hs' tenv us u hus hu
@@ -2645,6 +2646,34 @@ theorem bound_model (hS : SigOk D S) {s : Sig} (hs : s ∈ S) {M : SmtModel} (hw
   · intro bs hbs x T hx w hw
     show native_model_lookup _ (nm x) (trT D T) = trV D w
     rw [lookup_setConsts, bindingOf_var s.params vs bs hbs x T hx w hw]
+
+
+theorem bound_model (hS : SigOk D S) {s : Sig} (hs : s ∈ S) {M : SmtModel} (hw : model_wf M)
+    {vs : List Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) :
+    model_wf (setConsts M (bindValues (ptys D s.params) (vs.map (trV D)))) ∧
+      (∀ m, CallsOk G O P D S m M →
+        CallsOk G O P D S m (setConsts M (bindValues (ptys D s.params) (vs.map (trV D))))) ∧
+      ∀ bs, bind_all (s.params.map Prod.fst) vs = .Ok bs →
+        VarsOk D s.params (Env.Env (bind_types [] [] []) bs)
+          (setConsts M (bindValues (ptys D s.params) (vs.map (trV D)))) :=
+  bound_model' hS (hS.fresh s hs) hw hvs
+
+/-- The type of the function of the model of a signature is that of its types. -/
+theorem toDef_ty_eq {s s' : Sig} (hp : s.params.map Prod.snd = s'.params.map Prod.snd)
+    (hr : s.ret = s'.ret) : (s.toDef D).ty = (s'.toDef D).ty := by
+  simp only [Sig.toDef, hr]
+  generalize s.params = ps at hp
+  generalize s'.params = qs at hp
+  induction ps generalizing qs with
+  | nil => cases qs with
+    | nil => rfl
+    | cons _ _ => simp at hp
+  | cons p ps ih => cases qs with
+    | nil => simp at hp
+    | cons q qs =>
+      simp only [List.map_cons, List.cons.injEq] at hp
+      simp only [ptys, List.map_cons, arrow, hp.1]
+      exact congrArg _ (ih qs hp.2)
 
 /-- The value of a call is that of the term of the body of the function, in a well-formed model
 where the calls with less fuel agree and where the constants of the parameters are set to the
