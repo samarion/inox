@@ -1074,6 +1074,11 @@ these equations at the applications that evaluation goes through under their
 guards (`Paths.lamEq`). The checker reads these equations apart
 from those of the functions (`lambdaSources`, `lambdaEquations`), and the
 representative of a lambda is a constant that it defines (`defineGuardedR`).
+`no_solution_of_reachedTr` is that theorem where the facts that the check
+doesn't cover are trusted: it assumes that they hold, given the facts before
+them, in every model that agrees with the evaluation of a solution and in
+which the fresh symbols are only what they define (`TrustedFacts`), which
+holds where the check covers every fact (`trustedFacts_of_all`).
 
 Nothing is assumed of the calls of the program, and `r.keeps` is not needed.
 The checks hold of the two certificates above, and of the certificate of a
@@ -1558,7 +1563,11 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   `no_input_solution_of_false` says that the input has no solution, without the
   certificate, where a constraint is, after the steps of its simplification
   that hold, one that never evaluates to `true` (`never`), as the negation of a
-  disjunction of `true`. `no_input_solution_lamNe`
+  disjunction of `true`. `no_input_solution_tr` is `no_input_solution` where
+  the facts that the check doesn't cover are trusted, in the graph of the
+  function values of the input (`InputTrusted`), and `inox-solution --input`
+  says how many facts it trusts, by the kinds of their rules.
+  `no_input_solution_lamNe`
   ([`LamInput.lean`](Inox/LamInput.lean)) says that an input whose only
   constraint is that two lambdas of an integer differ, whose bodies are linear
   in it (`lin`), has no solution where its query is lowered to the inequality
