@@ -1417,9 +1417,7 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   arguments are of the types of the parameters as Inox types them, refinements
   included, the results are of the type of the result as Inox types them,
   refinements included, those nested in it too, with the parameters of a
-  dependent type bound to the arguments, and, as Inox types a function value of
-  a type that isn't dependent, there are results where the arguments are of the
-  types of the parameters as Inox types them (`FunTyped`), whatever the
+  dependent type bound to the arguments (`FunTyped`), whatever the
   interpretations of the uninterpreted functions in the program, which the
   proof doesn't depend on (`no_input_solution_at`), where the interpretations
   are function values of the types of the functions, at their type arguments,
@@ -1461,13 +1459,15 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   lowered as the others are, where the results of its applications are the
   codes of the function values that they are (`Link.resCode`), whose
   applications call the function of Logos that `ψr` matches with the variable
-  (`rappCheck`), and where its results of results are refined integers, the
-  query may assume the refinement of the results of the calls of that function
-  at the codes of the results of the calls of the function of the variable
-  (`Link.appRefs`), which holds where the value of the variable is of its type
-  (`raOk_link`): its results are function values whose applications have values
-  of the type of their results (`FunInner`), and have results where the
-  arguments are of the types of the parameters.
+  (`rappCheck`). The function of Logos of the applications of the variable is
+  stuck where the application has no value (`resDfltR`), so that where its
+  calls have values, they are applications of the variable, whose results are
+  function values whose applications have values of the type of their results
+  (`FunInner`), as Inox types them. Where its results of results are refined
+  integers, the query may assume the refinement of the results of the calls of
+  the function of `ψr` at the codes of the results of the calls of the function
+  of the variable (`Link.appRefs`), which holds where the value of the variable
+  is of its type (`raOk_link`).
   An uninterpreted function of the input without type parameters that no
   definition calls is read as such a variable, whose calls are its
   applications (`unintApps`), so that the solutions are of all its function
