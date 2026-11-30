@@ -2858,7 +2858,23 @@ theorem bind_lookup_with {Q : Value → Ty → Prop} :
       obtain ⟨w, hw, hwT⟩ := bind_lookup_with ps vs bs' hbs' hvs x T hx'
       exact ⟨w, by rw [lookup_var, dite_eq_right_of_eq_false (eq_false hxy)]; exact hw, hwT⟩
 
-/-- The query of an accepted certificate has no solution in the program of the certificate, when
+/-- The facts that the check doesn't cover, `covered` being what it covers, hold, given the
+facts before them, in every model that agrees with the evaluation of a solution of the query (its
+calls and its variables) at the values `bs` of the variables, and in which the fresh symbols of
+the steps are only what they define: a trusted assumption, which holds where the check covers
+every fact (`trustedFacts_of_all`). -/
+def TrustedFacts (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
+    (Γ : List (Id × Ty)) (r : TermSteps) (covered : Term → Bool) : Prop :=
+  ∀ bs, FactsHoldExcept (fun M => Agrees G O P D S Γ (Env.Env [] bs) M ∧
+    ∀ st ∈ r.fresh, st.Only M) covered (extend r.base r.fresh) r.facts
+
+theorem trustedFacts_of_all {G : Graph} {O : Oracle} {P : Program} {D : List Data}
+    {S : List Sig} {Γ : List (Id × Ty)} {r : TermSteps} {covered : Term → Bool}
+    (h : r.facts.all covered = true) : TrustedFacts G O P D S Γ r covered :=
+  fun _ => factsHoldExcept_of_all h
+
+/-- `no_solution_of_reachedA`, where the facts that the check doesn't cover are trusted
+(`TrustedFacts`). The query of an accepted certificate has no solution in the program of the certificate, when
 the checks of `Inox/Source.lean` and of this file hold, whatever the functions that it calls and
 that no equation defines are (`freeSigs`): bodies of their types in the program, or a graph `G`
 of their types (`FreeOk`), which answers no call of a function of the equations (`hG`). Nothing
@@ -2866,18 +2882,21 @@ is assumed of the calls of the program: those that the evaluation of a solution 
 values, and the checker has checked that the certificate only uses the defining equations of such
 calls. The program has the refinements `Rf` of the fields of its constructors, over which its
 quantifiers range. -/
-theorem no_solution_of_reachedA {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+theorem no_solution_of_reachedTr {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
     {Ls : List Equation}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
     (hcheck : r.check = true) (hsrc : sourceCheck r = true)
-    (hreached : reachedCheckU r Rf Rr typed Ra Ls = true) {extra : List FunDef}
+    (hapart : apart (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r = true)
+    {extra : List FunDef}
     (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
     (hU : FreeOk G (programWithR (dataOf r) Rf r.equations extra) (dataOf r) (sigsR r)
       (freeSigs r))
     (hRr : RrOk G O (programWithR (dataOf r) Rf r.equations extra) (dataOf r) (sigsR r)
-      Rr) :
+      Rr)
+    (htrust : TrustedFacts G O (programWithR (dataOf r) Rf r.equations extra) (dataOf r)
+      (sigsR r) (varsOf (sigsR r) r.query) r (reachedCoveredT r Rf Rr typed Ra Ls)) :
     ∀ vs, (typed = true → List.Forall₂ (fun v T => O.has_type
         (programWithR (dataOf r) Rf r.equations extra) (Env.Env [] []) v T = true) vs
         ((varsOf (sigsR r) r.query).map Prod.snd)) →
@@ -2899,8 +2918,6 @@ theorem no_solution_of_reachedA {G : Graph} {O : Oracle} (sound : LogosSound) (h
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   obtain ⟨⟨⟨⟨hD', hS'⟩, hE'⟩, hΓ'⟩, hB'⟩ := hsrc
   have hD := dataOk_of_check hD'
-  simp only [reachedCheckU, Bool.and_eq_true] at hreached
-  obtain ⟨hapart, hall⟩ := hreached
   have hS := sigOk_of_check hD hS'
   have hP := progTy_of_checkR Rf hD hS' hE' hG hU
   have hE : ∀ e ∈ r.equations, EqBody G (programWithR (dataOf r) Rf r.equations extra)
@@ -2942,7 +2959,7 @@ theorem no_solution_of_reachedA {G : Graph} {O : Oracle} (sound : LogosSound) (h
         (fun q hq => ⟨query_ty_of_check hD hB' q hq, (hsol q hq).imp fun _ hn => ⟨_, hn⟩⟩) hRr hTy
         (hRa bs hbs) (hLs bs hbs) (hFs bs hbs) (hWs bs hbs) h hsub)
       (fun _ h => h)
-      (factsHoldExcept_of_all hall)) _
+      (htrust bs)) _
     ⟨fun m => callsOk_star hO hty hS hP cd hM0 (wf_varsModel hS.data hM0 hvs) rfl m,
       varsOk_star hΓ M0 cd hbs []⟩
     (satisfies_star hO hty hS hP hΓ hM0 cd hvs hbs [] ?_)
@@ -2953,6 +2970,47 @@ theorem no_solution_of_reachedA {G : Graph} {O : Oracle} (sound : LogosSound) (h
   · exact ⟨q', hasTy_of_q hqq, htr.trans (tr_of_q hqq), n, eval_of_q hqq _ _ hn⟩
   · exact ⟨p, hpt, htr, n, cond_eval q hn p hp⟩
 
+/-- The query of an accepted certificate has no solution in the program of the certificate, when
+the checks of `Inox/Source.lean` and of this file hold, whatever the functions that it calls and
+that no equation defines are (`freeSigs`): bodies of their types in the program, or a graph `G`
+of their types (`FreeOk`), which answers no call of a function of the equations (`hG`). Nothing
+is assumed of the calls of the program: those that the evaluation of a solution goes through give
+values, and the checker has checked that the certificate only uses the defining equations of such
+calls. The program has the refinements `Rf` of the fields of its constructors, over which its
+quantifiers range. -/
+theorem no_solution_of_reachedA {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+    (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
+    {Ls : List Equation}
+    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hcheck : r.check = true) (hsrc : sourceCheck r = true)
+    (hreached : reachedCheckU r Rf Rr typed Ra Ls = true) {extra : List FunDef}
+    (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
+    (hU : FreeOk G (programWithR (dataOf r) Rf r.equations extra) (dataOf r) (sigsR r)
+      (freeSigs r))
+    (hRr : RrOk G O (programWithR (dataOf r) Rf r.equations extra) (dataOf r) (sigsR r)
+      Rr) :
+    ∀ vs, (typed = true → List.Forall₂ (fun v T => O.has_type
+        (programWithR (dataOf r) Rf r.equations extra) (Env.Env [] []) v T = true) vs
+        ((varsOf (sigsR r) r.query).map Prod.snd)) →
+      (∀ bs, bind_all ((varsOf (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+        RaOk G O (programWithR (dataOf r) Rf r.equations extra) (dataOf r) (sigsR r)
+          (Env.Env [] bs) Ra) →
+      (∀ bs, bind_all ((varsOf (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+        ∀ e ∈ Ls, LamBody G O (programWithR (dataOf r) Rf r.equations extra) (dataOf r)
+          (sigsR r) (varsOf (sigsR r) r.query) (Env.Env [] bs) e) →
+      (∀ bs, bind_all ((varsOf (sigsR r) r.query).map Prod.fst) vs = .Ok bs → Ls ≠ [] →
+        FailOk G O (programWithR (dataOf r) Rf r.equations extra) (dataOf r) (sigsR r)
+          (varsOf (sigsR r) r.query) (Env.Env [] bs) Ls
+          (failFnsOf r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query))) →
+      (∀ bs, bind_all ((varsOf (sigsR r) r.query).map Prod.fst) vs = .Ok bs → Ls ≠ [] →
+        WitOk G O (programWithR (dataOf r) Rf r.equations extra) (dataOf r) (Env.Env [] bs)
+          (witsOf r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query))) →
+      ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra)
+        (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs := by
+  simp only [reachedCheckU, Bool.and_eq_true] at hreached
+  exact no_solution_of_reachedTr sound hO hty hAccept hr hcheck hsrc hreached.1 hG hU hRr
+    (trustedFacts_of_all hreached.2)
 /-- `no_solution_of_reachedA` without refinements of results at applied codes. -/
 theorem no_solution_of_reachedU {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
