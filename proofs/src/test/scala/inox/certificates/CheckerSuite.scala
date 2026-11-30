@@ -150,6 +150,14 @@ class CheckerSuite extends AnyFunSuite {
     assert(refused(changed("(define @t1 () (> x 0))", "(define @t1 () (> x 1))")).contains("the proof assumes"))
   }
 
+  test("A proof with trusted steps is refused, unless they are trusted") {
+    val trusting = changed("(step @p3 false :rule resolution :premises (@p1 @p2))",
+      "(step @p3 :rule trust :premises () :args (false))")
+    assert(refused(trusting).contains("the proof has 1 trusted steps"))
+    assert(check(certificates(trusting).head, trusted = true).trusted == 1)
+    assert(checked(certificate).trusted == 0)
+  }
+
   test("A proof may assume an assertion with its bindings inlined, unless they would be captured") {
     def inlined(text: String): String = Checker.inlined(parse(text).head).toString
     assert(inlined("(=> start (let ((y (+ x 1))) (> y 0)))") == "(=> start (> (+ x 1) 0))")

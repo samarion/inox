@@ -259,3 +259,12 @@ whose proofs match the CPC signature that the checkers use. cvc5 runs with
 `--arrays-exp` for the constant arrays of Inox's maps and bags, which are in
 cvc5's expert signature (`CpcExpert.eo`): Ethos checks them with it, and Logos
 doesn't support them yet.
+
+Where cvc5 can't prove a step, as of most constraints over floating-point
+numbers, its proof has a trusted step (`:rule trust`), which concludes what it
+trusts. Such a proof gives no certificate, unless `optTrustedSteps` is set
+(`--trusted-steps`, or `(set-option :trusted-steps true)` in the input). The
+certificate then holds only if what the trusted steps conclude does: the
+Scala checker accepts it with `--trusted`, and Ethos says `incomplete` of its
+proof, which `check.sh` accepts with `TRUSTED=1`. The checker in Lean refuses
+it, since no theorem can rest on a trusted step.

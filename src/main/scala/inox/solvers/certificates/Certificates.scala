@@ -12,6 +12,12 @@ import scala.annotation.unchecked.uncheckedVariance
   * that asks for a proof (see [[Main]]). */
 object optProduceProofs extends FlagOptionDef("produce-proofs", false)
 
+/** Has a certificate hold a CPC proof with trusted steps, which cvc5 gives where it can't prove
+  * a step, as of the theory of floating-point numbers. Without it, such a proof gives no
+  * certificate. Each trusted step concludes what it trusts, which the checkers then trust too, and
+  * only when they are asked to: their checks of a proof with trusted steps fail otherwise. */
+object optTrustedSteps extends FlagOptionDef("trusted-steps", false)
+
 object Certificates {
   /** What the unrolling solver checked in a refutation, in its terms `E`: the clauses that it
     * asserted and the assumptions of the check that answered unsat, in the order of the asserts
@@ -340,17 +346,18 @@ object Certificates {
     SList(Seq(Atom("function-equality"), Atom(functionEquality))) +: (functions ++ expressions)
   }
 
-  /** The CPC proof that cvc5 answers to `(get-proof)`, or why it isn't one that checkers accept. */
-  def cpc(answer: String): Either[String, Seq[SExpr]] = SExpr.parse(answer) match {
+  /** The CPC proof that cvc5 answers to `(get-proof)`, or why it isn't one that checkers accept:
+    * one with trusted steps, unless `trusted` (see [[optTrustedSteps]]). */
+  def cpc(answer: String, trusted: Boolean = false): Either[String, Seq[SExpr]] = SExpr.parse(answer) match {
     case Left(why) => Left(s"cvc5's proof can't be read ($why)")
     case Right(Seq(SList(Atom("error") +: _))) => Left(s"cvc5 answered: ${answer.take(200)}")
     // cvc5 wraps the proof in parentheses, which the checkers don't accept
     case Right(Seq(SList(steps))) =>
-      def trusted(step: SExpr): Boolean = step match {
+      def isTrusted(step: SExpr): Boolean = step match {
         case SList(items) => items.sliding(2).exists { case Seq(Atom(":rule"), Atom("trust")) => true; case _ => false }
         case _ => false
       }
-      if (steps.exists(trusted)) Left("cvc5's proof has trusted steps") else Right(steps)
+      if (!trusted && steps.exists(isTrusted)) Left("cvc5's proof has trusted steps") else Right(steps)
     case _ => Left(s"cvc5 answered: ${answer.take(200)}")
   }
 }

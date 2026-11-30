@@ -495,6 +495,14 @@ def check (certificate : Sexp) : Check Checked := do
         if !asserted.contains (text (testers assumed)) && !asserted.contains (text (testers (inlined assumed))) then
           fail s!"the proof assumes {text assumed}, which the script doesn't assert"
       | _ => pure ()
+    -- a trusted step concludes what it trusts, which no theorem can (see Inox's option
+    -- `trusted-steps`): only the checker in Scala accepts them, when asked to
+    let trusted := cpc.filter fun
+      | .expr (.atom "step" :: items) =>
+        (items.zip (items.drop 1)).any fun | (.atom ":rule", .atom "trust") => true | _ => false
+      | _ => false
+    if !trusted.isEmpty then
+      fail s!"the proof has {trusted.length} trusted steps, which the checker doesn't trust"
 
     -- the definitions of local symbols: those of symbols that a rule introduces, or that an
     -- `Enables` rule enables, are left out, and so is a second one of a symbol

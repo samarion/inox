@@ -21,6 +21,7 @@ trait CVC5Certificates extends CVC5Solver with SymbolRefs with certificates.Cert
   import SolverResponses._
 
   private lazy val producesProofs: Boolean = options.findOptionOrDefault(certificates.optProduceProofs)
+  private lazy val trustedSteps: Boolean = options.findOptionOrDefault(certificates.optTrustedSteps)
 
   override def interpreterOpts =
     super.interpreterOpts ++ (if (producesProofs) Seq("--produce-proofs", "--proof-format-mode=cpc") else Seq())
@@ -77,7 +78,7 @@ trait CVC5Certificates extends CVC5Solver with SymbolRefs with certificates.Cert
       case pipelined: PipelinedInterpreter =>
         val table = symbolRefs
         val commands = scopes.reverse.flatten.map(c => proofSExpr(RecursivePrinter.toString(c), table))
-        certificates.Certificates.cpc(pipelined.raw("(get-proof)"))
+        certificates.Certificates.cpc(pipelined.raw("(get-proof)"), trustedSteps)
           .map(steps => certificates.ScriptProof(commands, steps.map(_.resolve(table.get))))
       case _ => Left("the solver can't be asked for its proof")
     } catch {
