@@ -14,6 +14,12 @@ fork's `main` and must never end up in a branch meant for upstream.
   `main` into a feature branch.
 - Work that depends on an unmerged fix stacks on that fix's branch.
 - Upstreaming is a PR from the feature branch to `epfl-lara/inox:main`.
+- When a commit carries a `Stainless: skip` line, put the same line, at the
+  start of a line, in the PR description too (in the fork PR and in the
+  upstream PR body you draft). epfl-lara squash-merges with the PR description
+  as the commit message, so a line only in the branch's commits is lost, and
+  the Stainless downstream CI stops skipping (see
+  `.github/scripts/stainless-skip.sh`).
 
 ## Building and testing
 
