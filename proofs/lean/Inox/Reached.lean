@@ -2261,7 +2261,7 @@ theorem no_solution_of_reachedA {G : Graph} {O : Oracle} (sound : LogosSound) (h
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
-    (hcheck : r.check = true) (hsrc : sourceCheck r = true)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     (hreached : reachedCheckU r Rf Rr typed Ra = true) {extra : List FunDef}
     (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
     (hU : FreeOk G (programWithR (dataOf r) Rf r.equations extra) (dataOf r) (sigsR r)
@@ -2315,7 +2315,7 @@ theorem no_solution_of_reachedA {G : Graph} {O : Oracle} (sound : LogosSound) (h
     · exact ⟨p, hpt, htr, n, _, cond_eval q hn p hp⟩
   refine no_good_model_of_accept_only sound hty
     (Agrees G O (programWithR (dataOf r) Rf r.equations extra) (dataOf r)
-      (sigsR r) (varsOf (sigsR r) r.query) (Env.Env [] bs)) hAccept hr hcheck
+      (sigsR r) (varsOf (sigsR r) r.query) (Env.Env [] bs)) hAccept hr hcheck htrust
     (keeps_of_apart hapart)
     (factsHold_of_except_sub
       (fun _ h _ hsub => holds_reachedCovered hO hty hS hP rfl hEnv hbase rfl rfl hE rfl
@@ -2338,7 +2338,7 @@ theorem no_solution_of_reachedU {G : Graph} {O : Oracle} (sound : LogosSound) (h
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
-    (hcheck : r.check = true) (hsrc : sourceCheck r = true)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     (hreached : reachedCheckU r Rf Rr typed [] = true) {extra : List FunDef}
     (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
     (hU : FreeOk G (programWithR (dataOf r) Rf r.equations extra) (dataOf r) (sigsR r)
@@ -2350,7 +2350,7 @@ theorem no_solution_of_reachedU {G : Graph} {O : Oracle} (sound : LogosSound) (h
         ((varsOf (sigsR r) r.query).map Prod.snd)) →
       ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra)
         (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs :=
-  fun vs htv => no_solution_of_reachedA sound hO hty hAccept hr hcheck hsrc hreached hG hU hRr
+  fun vs htv => no_solution_of_reachedA sound hO hty hAccept hr hcheck htrust hsrc hreached hG hU hRr
     vs htv fun _ _ => raOk_nil _ _ _ _ _ _
 
 /-- `no_solution_of_reachedU` where the variables of the query may not be of their types in the
@@ -2359,7 +2359,7 @@ theorem no_solution_of_reachedX {G : Graph} {O : Oracle} (sound : LogosSound) (h
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement} {Rr : List ResultRef}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
-    (hcheck : r.check = true) (hsrc : sourceCheck r = true)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     (hreached : reachedCheckX r Rf Rr = true) {extra : List FunDef}
     (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
     (hU : FreeOk G (programWithR (dataOf r) Rf r.equations extra) (dataOf r) (sigsR r)
@@ -2368,7 +2368,7 @@ theorem no_solution_of_reachedX {G : Graph} {O : Oracle} (sound : LogosSound) (h
       Rr) :
     ∀ vs, ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra)
       (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs :=
-  fun vs => no_solution_of_reachedU (typed := false) sound hO hty hAccept hr hcheck hsrc hreached
+  fun vs => no_solution_of_reachedU (typed := false) sound hO hty hAccept hr hcheck htrust hsrc hreached
     hG hU hRr vs (fun h => by cases h)
 
 /-- `no_solution_of_reachedU` where the variables of the query are of their types in the program:
@@ -2377,7 +2377,7 @@ theorem no_solution_of_reachedT {G : Graph} {O : Oracle} (sound : LogosSound) (h
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement} {Rr : List ResultRef}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
-    (hcheck : r.check = true) (hsrc : sourceCheck r = true)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     (hreached : reachedCheckT r Rf Rr = true) {extra : List FunDef}
     (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
     (hU : FreeOk G (programWithR (dataOf r) Rf r.equations extra) (dataOf r) (sigsR r)
@@ -2388,7 +2388,7 @@ theorem no_solution_of_reachedT {G : Graph} {O : Oracle} (sound : LogosSound) (h
         (Env.Env [] []) v T = true) vs ((varsOf (sigsR r) r.query).map Prod.snd) →
       ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra)
         (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs :=
-  fun vs h => no_solution_of_reachedU (typed := true) sound hO hty hAccept hr hcheck hsrc
+  fun vs h => no_solution_of_reachedU (typed := true) sound hO hty hAccept hr hcheck htrust hsrc
     hreached hG hU hRr vs (fun _ => h)
 
 /-- `no_solution_of_reachedX` where the results of the free functions have no refinements. -/
@@ -2396,40 +2396,40 @@ theorem no_solution_of_reachedR {G : Graph} {O : Oracle} (sound : LogosSound) (h
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
-    (hcheck : r.check = true) (hsrc : sourceCheck r = true)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     (hreached : reachedCheckR r Rf = true) {extra : List FunDef}
     (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
     (hU : FreeOk G (programWithR (dataOf r) Rf r.equations extra) (dataOf r) (sigsR r)
       (freeSigs r)) :
     ∀ vs, ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra)
       (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs :=
-  no_solution_of_reachedX (Rr := []) sound hO hty hAccept hr hcheck hsrc hreached hG hU
+  no_solution_of_reachedX (Rr := []) sound hO hty hAccept hr hcheck htrust hsrc hreached hG hU
     (fun _ he => by cases he)
 
 /-- `no_solution_of_reachedR` in the program without refinements. -/
 theorem no_solution_of_reached {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
-    (hcheck : r.check = true) (hsrc : sourceCheck r = true)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     (hreached : reachedCheck r = true) {extra : List FunDef}
     (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
     (hU : FreeOk G (programWith (dataOf r) r.equations extra) (dataOf r) (sigsR r) (freeSigs r)) :
     ∀ vs, ¬ Solution G O (programWith (dataOf r) r.equations extra)
       (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs := by
   simpa only [programWithR_nil] using no_solution_of_reachedR (Rf := []) sound hO hty hAccept hr
-    hcheck hsrc hreached hG (by simpa only [programWithR_nil] using hU)
+    hcheck htrust hsrc hreached hG (by simpa only [programWithR_nil] using hU)
 
 /-- `no_solution_of_reached` for a certificate whose query and equations call only functions that
 the equations define: the query has no solution in the program of the equations. -/
 theorem no_solution_of_reached_closed {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
-    (hcheck : r.check = true) (hsrc : sourceCheck r = true)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     (hreached : reachedCheck r = true) (hfree : freeSigs r = [])
     (hG : ∀ e ∈ r.equations, G (sigOf e).name = none) :
     ∀ vs, ¬ Solution G O (programOf (dataOf r) r.equations) (dataOf r)
       (varsOf (sigsOf r.equations) r.query) (queryOf r.query) vs := by
-  have h := no_solution_of_reached (G := G) (O := O) sound hO hty hAccept hr hcheck hsrc hreached
+  have h := no_solution_of_reached (G := G) (O := O) sound hO hty hAccept hr hcheck htrust hsrc hreached
     (extra := []) hG (by rw [hfree]; intro s hs; cases hs)
   simpa [hfree, programWith_nil, sigsR] using h
 

@@ -266,4 +266,6 @@ trusts. The certificate keeps it, and it holds only if what the trusted steps
 conclude does: it is the checkers' to accept or refuse them. The Scala checker
 accepts them only with `--trusted`, and Ethos says `incomplete` of such a
 proof, which `check.sh` accepts only with `TRUSTED=1`. The checker in Lean
-refuses them, since no theorem can rest on a trusted step.
+accepts them only with `--trusted`, reading each as an assumption of what it
+concludes, and its theorems then take as a hypothesis that what they conclude
+holds in every model.

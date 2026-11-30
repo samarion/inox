@@ -208,6 +208,20 @@ structure Checked where
   expressions : List Sexp := []
   /-- the positions in `applied` of the `Instance` rules of kind `counterexample` -/
   counterexamples : List Nat := []
+  /-- what the trusted steps of cvc5's proof conclude, which `cpc` assumes in their place -/
+  trusted : List Sexp := []
+
+/-- The name, the premises and the conclusion of a trusted step of a CPC proof
+`(step @p :rule trust :premises (...) :args (F))`, which concludes `F`. -/
+def trustedStep : Sexp → Option (Sexp × List Sexp × Sexp)
+  | .expr (.atom "step" :: name :: items) =>
+    let field (k : String) : Option Sexp :=
+      ((items.zip (items.drop 1)).find? fun | (.atom k', _) => k' == k | _ => false).map (·.2)
+    match field ":rule", field ":premises", field ":args" with
+    | some (.atom "trust"), ps, some (.expr [formula]) =>
+      some (name, (match ps with | some (.expr ps) => ps | _ => []), formula)
+    | _, _, _ => none
+  | _ => none
 
 /-- The text of the proof of a certificate, for a CPC checker. -/
 def Checked.proof (c : Checked) : String := "\n".intercalate (c.cpc.map text) ++ "\n"
@@ -495,14 +509,25 @@ def check (certificate : Sexp) : Check Checked := do
         if !asserted.contains (text (testers assumed)) && !asserted.contains (text (testers (inlined assumed))) then
           fail s!"the proof assumes {text assumed}, which the script doesn't assert"
       | _ => pure ()
-    -- a trusted step concludes what it trusts, which no theorem can: only the checker in Scala
-    -- accepts them, when asked to
-    let trusted := cpc.filter fun
-      | .expr (.atom "step" :: items) =>
-        (items.zip (items.drop 1)).any fun | (.atom ":rule", .atom "trust") => true | _ => false
-      | _ => false
-    if !trusted.isEmpty then
-      fail s!"the proof has {trusted.length} trusted steps, which the checker doesn't trust"
+    -- a trusted step concludes what it trusts: Logos reads it as an assumption, which the
+    -- theorems then take as a hypothesis that holds in every model (`TermSteps.TrustedHold`)
+    -- (Logos reads the assumptions before the first step, and the declarations and definitions
+    -- before them)
+    let mut trusted : Array Sexp := #[]
+    let mut assumes : Array Sexp := #[]
+    let mut steps : Array Sexp := #[]
+    let mut heads : Array Sexp := #[]
+    for step in cpc do
+      match trustedStep step, step with
+      | some (name, [], formula), _ =>
+        trusted := trusted.push formula
+        assumes := assumes.push (.expr [.atom "assume", name, formula])
+      | some (_, _ :: _, _), _ => fail s!"the trusted step {text step} has premises"
+      | none, .expr (.atom "step" :: _) => steps := steps.push step
+      | none, .expr (.atom "assume" :: _) => assumes := assumes.push step
+      -- a declaration or a definition, which only refers to those before it
+      | none, _ => heads := heads.push step
+    let proof := if trusted.isEmpty then cpc.toArray else heads ++ assumes ++ steps
 
     -- the definitions of local symbols: those of symbols that a rule introduces, or that an
     -- `Enables` rule enables, are left out, and so is a second one of a symbol
@@ -526,7 +551,7 @@ def check (certificate : Sexp) : Check Checked := do
     pure {
       asserts := clauses.size, rules := ruleLines.length, instances := state.instances,
       assumptions := queryIndices.length + completeIndices.length, templates := templates.size,
-      lowered, cpc := cpc,
+      lowered, cpc := proof.toList, trusted := trusted.toList,
       script := script, applied := state.applied.toList,
       query := queryIndices.map fun i => testers clauses[i]!,
       complete := completeIndices.map fun i => testers clauses[i]!,

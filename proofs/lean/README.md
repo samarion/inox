@@ -20,14 +20,22 @@ It accepts a certificate when:
   every assert is named by a rule or is an assumption, each fresh symbol is
   introduced once (as in the Scala checker, also the lambdas whose bodies
   templates are and the symbols that instances of expressions `(= p e)`
-  define), the proof only assumes asserts of the script, and it has no
-  trusted steps, where cvc5 couldn't prove a step. Clauses
+  define), and the proof only assumes asserts of the script. Clauses
   are compared as text, up to how cvc5 prints testers (`(is C e)` for
   `((_ is C) e)`), and the clauses of an instance of a template once their
   conjunctions and disjunctions are built as the solver builds them, with
   the values of its parameters (`simplified`): the Scala checker compares
   them up to a normal form of their connectives;
 - Logos finds its proof `correct` ([`Inox/Accept.lean`](Inox/Accept.lean)).
+
+A proof with trusted steps, which cvc5 gives where it can't prove a step, as
+of most constraints over floating-point numbers, is refused unless the checker
+is run with `--trusted` (so is `inox-solution`). Logos then reads each trusted
+step as an assumption of what it concludes, and `TermSteps.check` takes these
+as assumptions of the proof besides the clauses. The theorems that rest on the
+proof (from `no_good_model_of_accept` to `no_input_solution`) take as a
+hypothesis that what they conclude holds in every model
+(`TermSteps.TrustedHold`), which holds of a proof without any.
 
 With `--rules`, it checks the rules only. With `--terms`, it also checks the
 rules on the terms that Logos reads, and prints which facts it covers (see

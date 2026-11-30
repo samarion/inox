@@ -12,7 +12,9 @@ the base clauses are the translations of the program and of the query read from 
 values (`reachedCheck`). These are the hypotheses of the theorem that are computed, so for such
 a certificate the query that it reads has no solution in the program that it reads, whatever the
 bodies of the functions that no equation defines, given the soundness of Logos. Otherwise it says which check fails, and with `--remaining` it prints the
-facts that are not covered. It exits with 1 unless the theorem applies to every certificate.
+facts that are not covered. It refuses a proof with trusted steps unless run with `--trusted`, and
+the theorems then take what they conclude as a hypothesis (`TermSteps.TrustedHold`). It exits with
+1 unless the theorem applies to every certificate.
 
 With `--input` it also says, for each certificate, how many constraints of its input the theorem
 on the encoders covers (`Inox.Input.covers_encoded`: where they all evaluate to `true`, so do
@@ -59,8 +61,9 @@ def whyReached (r : TermSteps) (remaining : Bool) : String :=
 
 /-- Whether the theorem applies to `certificate`, and what to say of it, with the terms that
 Logos reads where it applies. -/
-def applies (certificate : Logos.Sexp) (remaining : Bool) : Option TermSteps × String :=
-  match accept certificate with
+def applies (certificate : Logos.Sexp) (remaining : Bool) (trusted : Bool := false) :
+    Option TermSteps × String :=
+  match acceptTrusting trusted certificate with
   | .error why => (none, s!"the checker doesn't accept it: {(why.splitOn "\n").headD why}")
   | .ok checked =>
     match termSteps checked with
@@ -73,8 +76,8 @@ def applies (certificate : Logos.Sexp) (remaining : Bool) : Option TermSteps × 
         s!"query, {r.facts.length} facts")
 
 /-- The terms that Logos reads from `certificate`, where they are checked and in the fragment. -/
-def terms (certificate : Logos.Sexp) : Option TermSteps :=
-  match accept certificate with
+def terms (certificate : Logos.Sexp) (trusted : Bool := false) : Option TermSteps :=
+  match acceptTrusting trusted certificate with
   | .error _ => none
   | .ok checked =>
     match termSteps checked with
@@ -105,10 +108,11 @@ def joined (certificate : Logos.Sexp) (r : Option TermSteps) : Bool × String :=
 
 def main (args : List String) : IO UInt32 := do
   let remaining := args.contains "--remaining"
+  let trusted := args.contains "--trusted"
   let input := args.contains "--input"
-  let files := args.filter fun a => a != "--remaining" && a != "--input"
+  let files := args.filter fun a => a != "--remaining" && a != "--input" && a != "--trusted"
   if files.isEmpty then
-    IO.eprintln "usage: inox-solution [--remaining] [--input] <file>..."
+    IO.eprintln "usage: inox-solution [--trusted] [--remaining] [--input] <file>..."
     return 2
   let mut total := 0
   let mut proved := 0
@@ -122,7 +126,7 @@ def main (args : List String) : IO UInt32 := do
       total := total + 1
       let (r, what) := match parsed with
         | .error e => (none, s!"the certificate doesn't parse: {e}")
-        | .ok certificate => applies certificate remaining
+        | .ok certificate => applies certificate remaining trusted
       let ok := r.isSome
       if ok then proved := proved + 1
       IO.println s!"{if ok then "no solution" else "not shown "} {file} {n}: {what}"
@@ -135,7 +139,7 @@ def main (args : List String) : IO UInt32 := do
             | some why => s!"; of the first other, {why}"
             | none => ""
           IO.println s!"  input: {c.covered.length} of {c.constraints} constraints{first}"
-          let (holds, why) := joined certificate (terms certificate)
+          let (holds, why) := joined certificate (terms certificate trusted)
           if holds then inputs := inputs + 1
           IO.println s!"  no_input_solution: {why}"
       (← IO.getStdout).flush

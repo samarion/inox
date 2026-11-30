@@ -6899,7 +6899,7 @@ set_option maxHeartbeats 400000 in
 theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
-    (hcheck : r.check = true) (hsrc : sourceCheck r = true)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R : InputRead}
     (hreached : reachedCheckU r ((Link.of R r).refinements R) (resultRefsOf R r) true
       (appRefsOf R r) = true)
@@ -7637,7 +7637,7 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs := by
     have hsrc' := hsrc
     simp only [sourceCheck, Bool.and_eq_true] at hsrc'
-    exact fun vs h hra => no_solution_of_reachedA sound hO hty hAccept hr hcheck hsrc hreached
+    exact fun vs h hra => no_solution_of_reachedA sound hO hty hAccept hr hcheck htrust hsrc hreached
       hGe (freeOk_of_bodiesR _ (dataOk_of_check hsrc'.1.1.1.1) hsrc'.1.1.1.2 hbodies) hRr vs
       (fun _ => h) hra
   refine hns _ hvsT' (fun bs hb => by rw [hbs'] at hb; cases hb; exact hRa)
@@ -7801,7 +7801,7 @@ the interpretations of its uninterpreted functions. -/
 theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
-    (hcheck : r.check = true) (hsrc : sourceCheck r = true)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R : InputRead}
     (hreached : reachedCheckU r ((Link.of R r).refinements R) (resultRefsOf R r) true
       (appRefsOf R r) = true)
@@ -7827,7 +7827,7 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   have e4 : typedCheck { R with interps := is } r = typedCheck R r := by
     unfold typedCheck
     simp only [link_interps, sig_interps, refs_interps]
-  exact no_input_solution_at sound hO hty hAccept hr hcheck hsrc (R := { R with interps := is })
+  exact no_input_solution_at sound hO hty hAccept hr hcheck htrust hsrc (R := { R with interps := is })
     (by rw [e1]; exact hreached) (by rw [e2]; exact hlink) (by rw [e4]; exact htyped)
     (by rw [e3]; exact hft) hit
 
