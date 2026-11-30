@@ -165,6 +165,32 @@ def substituted (r : TermSteps) : List (Term × SmtTerm) :=
     let σ := (defs.filter ctx.contains).filterMap defBinding
     (cs.filter fun c => substB σ (__eo_to_smt c)).map fun c => (c, subst2 σ (__eo_to_smt c))
 
+/-- `t` with the right sides of the definitions `ρ` in place of their constants. -/
+def replaceConsts (ρ : List (Term × Term)) : Term → Term
+  | t@(.UConst _ _) => (ρ.lookup t).getD t
+  | .Apply f a => .Apply (replaceConsts ρ f) (replaceConsts ρ a)
+  | t => t
+
+/-- `substituted`, with each clause also with the definitions in place as a term of Eo, which is
+the substituted clause where its translation is. -/
+def substitutedE (r : TermSteps) : List (Term × SmtTerm × Term) :=
+  let ctx := Std.HashSet.ofList (extend r.base r.fresh)
+  r.instances.flatMap fun (defs, cs) =>
+    let ds := defs.filter ctx.contains
+    let σ := ds.filterMap defBinding
+    let ρ := ds.filterMap fun d => match d with
+      | .Apply (.Apply (.UOp .eq) v) rhs => some (v, rhs)
+      | _ => none
+    (cs.filter fun c => substB σ (__eo_to_smt c)).map fun c =>
+      (c, subst2 σ (__eo_to_smt c), replaceConsts ρ c)
+
+theorem substitutedE_sub {r : TermSteps} {q : Term × SmtTerm × Term} (hq : q ∈ substitutedE r) :
+    (q.1, q.2.1) ∈ substituted r := by
+  simp only [substitutedE, List.mem_flatMap, List.mem_map] at hq
+  obtain ⟨dc, hdc, c, hc, rfl⟩ := hq
+  simp only [substituted, List.mem_flatMap, List.mem_map]
+  exact ⟨dc, hdc, c, hc, rfl⟩
+
 /-- The definitions that the clauses of every instance may mention, among the clauses of the
 fresh-symbol steps, as bindings. -/
 def sharedBindings (r : TermSteps) : List (native_String × SmtType × SmtTerm) :=
@@ -605,8 +631,10 @@ def reachedCovered0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
   let sub := (substituted r).filter fun q => ok q.2
   let inst := Std.HashSet.ofList (sub.map Prod.fst)
   let Qs := r.query.flatMap Inox.Instantiate.foralls
+  let instE := Std.HashSet.ofList (((substitutedE r).filter fun q =>
+    decide (__eo_to_smt q.2.2 = q.2.1) && p.instQuery D S Γ qs Qs R typed q.2.2).map (·.1))
   fun t => ({ r with equations := [] } : TermSteps).covered t || ok (__eo_to_smt t) ||
-    inst.contains t || p.instQuery D S Γ qs Qs R typed t
+    inst.contains t || p.instQuery D S Γ qs Qs R typed t || instE.contains t
 
 /-- `reachedCovered0T` where the variables of the query may not be of their types. -/
 def reachedCovered0X (r : TermSteps) (R : List Refinement) (Rr : List ResultRef) :
@@ -2067,7 +2095,7 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
       exact assumedQuery_sound hO hty hS hP hpw hEnv hM hqs hφ
   simp only [reachedCovered0T, Bool.or_eq_true, Std.HashSet.contains_ofList,
     List.contains_iff_mem] at h
-  rcases h with ((h | h) | h) | h
+  rcases h with (((h | h) | h) | h) | h
   · exact holds_covered hty (r := { r with equations := [] }) h hsub M
       (fun e he => by cases he) hsat
   · exact hok _ (by simpa using h)
@@ -2077,6 +2105,13 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
     exact hok _ (by simpa using hg)
   · subst hSr hΓr
     exact instQuery_sound hO hty hS hP hpw hEnv hM hqs hTy h
+  · simp only [List.mem_map, List.mem_filter, Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨q, ⟨hmem, he, hi⟩, rfl⟩ := h
+    have hs := eval_of_substituted hty hsub hsat (substitutedE_sub hmem)
+    simp only at hs
+    rw [hs, ← he]
+    subst hSr hΓr
+    exact instQuery_sound hO hty hS hP hpw hEnv hM hqs hTy hi
 
 /-- The disjunction of the testers of the constructors `is` of a term whose value is the
 constructor of index `i` is whether `i` is one of them. -/

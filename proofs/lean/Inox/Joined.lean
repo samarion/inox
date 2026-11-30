@@ -719,19 +719,15 @@ refinements, has values of the type of its result, as `OfTy` types them without 
 refinements; and where the arguments are of the types of the parameters as Inox types them
 (`have_types`, `params_have_types`), refinements included, the results are of the type of the
 result as Inox types them (`has_type`), refinements included, those nested in it too, where
-those of a dependent type of function values have the parameters bound to the arguments. As
-Inox types a function value of a type that is not dependent (`function_has_type`), it has
-results where the arguments are of the types of the parameters. -/
+those of a dependent type of function values have the parameters bound to the arguments. -/
 def FunTyped (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
   match T with
   | .FunctionType Ts U => (∃ ps b e, v = .ClosureV ps b e) ∧
-    (∀ xs, List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts → ∀ n r,
+    ∀ xs, List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts → ∀ n r,
       apply O R.program n v xs = .Ok r →
         OfTy R.ctors R.sorts (baseTy U) r ∧
           (O.have_types R.program (Env.Env [] []) xs Ts = true →
-            O.has_type R.program (Env.Env [] []) r U = true)) ∧
-    ∀ xs, O.have_types R.program (Env.Env [] []) xs Ts = true →
-      ∃ n r, apply O R.program n v xs = .Ok r
+            O.has_type R.program (Env.Env [] []) r U = true)
   | .PiType ps U => (∃ ps b e, v = .ClosureV ps b e) ∧
     ∀ xs, List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs (param_types ps) → ∀ n r,
       apply O R.program n v xs = .Ok r →
@@ -853,8 +849,8 @@ theorem funTyped_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty} {
     (h : FunTyped O R T v) : FunPlain O R T v := by
   unfold FunTyped at h; unfold FunPlain
   split at h
-  · exact ⟨h.1, fun xs hxs n r ha => ⟨(h.2.1 xs hxs n r ha).1,
-      fun hTs => funInner_of hO ((h.2.1 xs hxs n r ha).2 (have_types_intOrBool hO hxs hTs))⟩⟩
+  · exact ⟨h.1, fun xs hxs n r ha => ⟨(h.2 xs hxs n r ha).1,
+      fun hTs => funInner_of hO ((h.2 xs hxs n r ha).2 (have_types_intOrBool hO hxs hTs))⟩⟩
   · exact ⟨h.1, fun xs hxs n r ha => (h.2 xs hxs n r ha).1⟩
   · exact h.elim
 
@@ -1094,9 +1090,9 @@ theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty} {v :
   cases T
   case FunctionType Ts U =>
     refine ⟨h.1, fun xs hxs n r ha => ?_⟩
-    have h1 := plainRes_of (O := O) (h.2.1 xs hxs n r ha).1
+    have h1 := plainRes_of (O := O) (h.2 xs hxs n r ha).1
     exact ⟨h1.1, fun hTs => h1.2 (funInner_of hO
-      (has_type_base hO U ((h.2.1 xs hxs n r ha).2 (have_types_intOrBool hO hxs hTs))))⟩
+      (has_type_base hO U ((h.2 xs hxs n r ha).2 (have_types_intOrBool hO hxs hTs))))⟩
   all_goals first | (simp [FunTyped] at h; done) | skip
   next ps U =>
     refine ⟨h.1, fun xs hxs n r ha => ⟨by rw [baseTy_baseTy]; exact (h.2 xs hxs n r ha).1,
@@ -3308,6 +3304,8 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
       ps.all (pickOk M S.wraps ω tps) && trueCheck S M ω tps n (uwctx Γ S.wraps ω ps) body b'
     | .Implies p q, .Or [na, b''] =>
       lowersCheck S 1000 Γ (.Not p) na .any && trueCheck S M ω tps n Γ q b''
+    | .Or [a, q], .Or [a', b''] =>
+      lowersCheck S 1000 Γ a a' .any && trueCheck S M ω tps n Γ q b''
     | _, _ => false
 
 open Classical in
@@ -3729,6 +3727,45 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
             simp only [feval]
             rw [feval_or]
             simp [feval_bool, e1 f hf]
+        · cases he
+        · cases he
+      · next a q a' b'' =>
+        simp only [Bool.and_eq_true] at h
+        obtain ⟨ha, hq⟩ := h
+        intro f hf
+        simp only [feval] at he
+        rw [feval_or] at he
+        split at he
+        · next c hc =>
+          obtain ⟨_, _, r1, e1⟩ :=
+            lowers_eval0U hO hF hC hG hApp hUn hUnT hInl hRef hBase hS0 hNR fuel.toNat
+                ((lowers_sound _ 1000).1 _
+                _ _ _ ha)
+            B env env' hE fuel (Int.self_le_toNat fuel) _ (Lowered.eval_bool_ok hc)
+          rw [vr_bool r1] at e1
+          cases c with
+          | true =>
+            simp only [feval]
+            rw [feval_or]
+            simp [feval_bool, e1 f hf]
+          | false =>
+            simp only [Bool.false_eq_true, dite_false] at he
+            rw [feval_or] at he
+            split at he
+            · next d hd =>
+              cases d with
+              | true =>
+                have e2 := true_sound hO hF hC hG hApp hUn hUnT hInl hRef hBase hS0 hNR hU htps n
+                    Γ env q b'' fuel hty hE hq (Lowered.eval_bool_ok hd) f hf
+                simp only [feval]
+                rw [feval_or, feval_or]
+                simp [feval_bool, e1 f hf, e2]
+              | false =>
+                simp only [Bool.false_eq_true, dite_false] at he
+                rw [feval_or] at he
+                cases he
+            · cases he
+            · cases he
         · cases he
         · cases he
       · cases h
@@ -5515,14 +5552,15 @@ def resDflt (τ : List (Id × Id)) (U : Ty) : Value :=
   match wrapTy τ U with
   | some c => .ADTV c [] [.IntV 0]
   | none => match U with
-    | .IntegerType | .FunctionType _ _ => .IntV 0
+    | .IntegerType => .IntV 0
     | _ => .BoolV false
 
 /-- What the function that applications of function values of the result type `U` call is where
-it is not the lowering of the value of an application: `resDflt`, or none for a datatype. -/
+it is not the lowering of the value of an application: `resDflt`, or none for a datatype or
+function values. -/
 def resDfltR (τ : List (Id × Id)) (U : Ty) : Result Value :=
   match U with
-  | .ADTType _ _ => .Stuck
+  | .ADTType _ _ | .FunctionType _ _ => .Stuck
   | _ => .Ok (resDflt τ U)
 
 theorem resOk_dflt {D : List Data} {M : List (Ty × Id)} {τ : List (Id × Id)} {U T' : Ty}
@@ -5538,7 +5576,7 @@ theorem resOk_dflt {D : List Data} {M : List (Ty × Id)} {τ : List (Id × Id)} 
     · cases h
   · next hw =>
     cases U with
-    | ADTType _ _ => simp [resDfltR] at hv
+    | ADTType _ _ | FunctionType _ _ => simp [resDfltR] at hv
     | _ =>
       simp only [resDfltR, resDflt, hw, Result.Ok.injEq] at hv
       subst hv
@@ -5925,9 +5963,28 @@ theorem appFun_fn {O : Oracle} {R : InputRead} {K : Id → Option Id} {C : Int �
         generalize hh.choose = w at hr ⊢
         cases hr
         exact ⟨_, rfl⟩
-      · simp [resDfltR, resDflt, wrapTy] at h; exact ⟨0, h.symm⟩
-    · simp [resDfltR, resDflt, wrapTy] at h; exact ⟨0, h.symm⟩
-  · simp [resDfltR, resDflt, wrapTy] at h; exact ⟨0, h.symm⟩
+      · simp [resDfltR] at h
+    · simp [resDfltR] at h
+  · simp [resDfltR] at h
+
+/-- Where an application of function values of results of function values has a value, it is
+that of the application of the value of the code to values related to the arguments. -/
+theorem appFun_ok_fn {O : Oracle} {R : InputRead} {K : Id → Option Id}
+    {C : Int → Option Value} {τ : List (Id × Id)} {Ts Ts1 : List Ty} {U1 : Ty} {j : Int}
+    {xs' : List Value} {v : Value}
+    (h : appFun O R K C τ Ts (.FunctionType Ts1 U1) (.IntV j :: xs') = .Ok v) :
+    ∃ w r xs, C j = some w ∧ VKs K C (Ts.map (paramKind τ)) xs xs' ∧
+      List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts ∧
+      (∃ n, apply O R.program n w xs = .Ok r) := by
+  simp only [appFun] at h
+  split at h
+  · next w hw =>
+    split at h
+    · next hh =>
+      obtain ⟨xs, h1, h2, h3, -⟩ := hh.choose_spec
+      exact ⟨w, _, xs, hw, h1, h2, h3⟩
+    · simp [resDfltR] at h
+  · simp [resDfltR] at h
 
 theorem appFun_app {O : Oracle} (hO : O.Sound) {R : InputRead}
     {K : Id → Option Id} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
@@ -6439,8 +6496,11 @@ theorem raOk_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L
     (C := codes) (τ := L.τ) (fun a h => hwsI a (List.mem_cons_of_mem _ h)) hTsI hwsl
   have hib : ∀ (l : List Ty), (∀ T ∈ l, T = .IntegerType) → ∀ T ∈ l, intOrBool T = true := by
     intro l h T hT; rw [h T hT]; rfl
-  obtain ⟨n1, r0, ha⟩ := hvt.2.2 ws (have_types_intOrBool hO hxs (hib Ts hTsI))
-  obtain ⟨hr0, hth⟩ := hvt.2.1 ws hxs n1 r0 ha
+  obtain ⟨w1, r0, xs1, hw1, hvk1, hxs1, n1, ha⟩ := appFun_ok_fn hw
+  rw [codes_code] at hw1
+  cases hw1
+  rw [vks_unique_tys hK hxs1 hxs hvk1 hvk] at ha
+  obtain ⟨hr0, hth⟩ := hvt.2 ws hxs n1 r0 ha
   have hr0f : OfTy R.ctors R.sorts (.FunctionType Ts' (.RefinementType y .IntegerType p)) r0 :=
     hr0
   obtain ⟨ps0, b0, e0, rfl⟩ : ∃ ps b e, r0 = .ClosureV ps b e := by

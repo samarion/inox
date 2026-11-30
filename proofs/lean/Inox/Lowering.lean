@@ -480,15 +480,16 @@ partial def unmark (meanings : List (Sexp × Sexp)) (seen : List Sexp) (e : Sexp
     | a => a
 
 /-- `e` without the assumptions whose conditions have a marker or are `true`, outside of the
-bodies of binders, `(assume c b)` being `b`. The value of `e`, where it has one, is that of the
-result. -/
+bodies of lambdas, `(assume c b)` being `b`. The value of `e`, where it has one, is that of the
+result: a quantifier whose instances have values has the value of the quantifier of their
+results. -/
 partial def unassume (e : Sexp) : Sexp :=
   match e with
   | .expr [.atom "assume", c, b] =>
     let c := unassume c
     if t.hasMarker c || c == tt then unassume b else .expr [.atom "assume", c, unassume b]
   | .expr (.atom q :: rest) =>
-    if q == "forall" || q == "exists" || q == "lambda" then e
+    if q == "lambda" then e
     else .expr (.atom q :: rest.map unassume)
   | .expr items => .expr (items.map unassume)
   | other => other
