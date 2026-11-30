@@ -1406,7 +1406,7 @@ def termStepsOf (checked : Checked) (terms : List Term) : Except String TermStep
     -- unrolling of a typing, `(ite (is C x) (and tp …) true)`, is that definition, where it can
     -- be a step, and may be true otherwise
     let defd (c : Term) : Bool := defs.any fun d => match d with
-      | .Apply (.Apply (.UOp .eq) v) (.Apply (.Apply (.Apply (.UOp .ite) _) _) (.Boolean true)) =>
+      | .Apply (.Apply (.UOp .eq) _) (.Apply (.Apply (.Apply (.UOp .ite) _) _) (.Boolean true)) =>
         false
       | .Apply (.Apply (.UOp .eq) v) _ => v == c
       | _ => false
