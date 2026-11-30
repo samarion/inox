@@ -1106,6 +1106,20 @@ cd proofs/lean/verification && lake build inox-solution
 .lake/build/bin/inox-solution answers.txt
 ```
 
+The link of the input with the query (`Link`), which `no_input_solution` takes
+as an argument, is that of the certificate's lowering witness where it has one
+(`Link.choose`, `readLowering`): the symbols of the script that the symbols of
+the input stand for, as Inox names them, resolved to the names that Logos gives
+them. Only the parameters of the quantifiers and the fields of function values
+of types with type parameters, which the witness doesn't name, are still found
+by matching terms (`Link.found`), and the link is checked whatever it is
+(`linkCheck`), so that a wrong witness makes the theorem not apply rather than
+apply wrongly. `--compare` says where the link that matching alone finds
+(`Link.of`) gives another answer, and `--links` prints both. For a
+certificate that the theorem doesn't apply to, `--input` prints the parts of
+`linkCheck` that fail, and the first constraint whose lowering is refused, by
+the shapes of the two terms.
+
 The first build compiles the modules that the executable imports, those of
 Mathlib too, which takes a quarter of an hour. Of the 72 certificates of the
 corpus, the checks hold of 54. Most of the others have first-class functions,

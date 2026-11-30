@@ -395,7 +395,7 @@ def checkRule (clauses : Array Sexp) (templates : Array Template) (sources : Arr
   | other => fail s!"{text other} is not a rule"
 
 /-- The version of the format that the checker checks. -/
-def version : String := "6"
+def version : String := "7"
 
 /-- Checks `certificate`, and says why when it doesn't hold. -/
 def check (certificate : Sexp) : Check Checked := do
@@ -412,6 +412,8 @@ def check (certificate : Sexp) : Check Checked := do
       -- replays them; this checker doesn't yet, so its result holds over the simplified program.
       .expr (.atom "simplifications" :: simplifications),
       .expr (.atom "input" :: input),
+      -- the lowering witness of the input, which only the link of the input reads (`Joined.lean`)
+      .expr (.atom "lowering" :: _),
       .expr (.atom "cpc" :: cpc)] =>
     if v != version then fail s!"the certificate has version {v}, and the checker checks version {version}"
     -- the constraints of the input are encoded as the certificate states
