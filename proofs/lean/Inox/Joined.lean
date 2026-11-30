@@ -3872,7 +3872,9 @@ def Link.prune (R : InputRead) (r : TermSteps) (L : Link) : Link :=
           ((dataOf r).map fun d => .Sort d.name [] none none) c c'
       | none => true
     υ := L.υ.filter fun (f, c) =>
-      (R.unintTys.find? (·.1 == f)).any (fun (_, tps, _) => tps.isEmpty) &&
+      (R.unintTys.find? (·.1 == f)).any (fun (_, tps, _) => match L.θs.lookup f with
+        | none => tps.isEmpty
+        | some θ => θ.length == tps.length && (L.fieldFnTy R f).isNone) &&
       (R.vars.lookup f).isNone && (L.ψ.lookup f).isSome &&
       (sigsOf r.equations).all (·.name != c) && L.φ.all (·.2 != c) && L.ψ.all (·.2 != c) &&
       (freeSigs r).any fun s => s.name == c && s.params.isEmpty && s.ret matches .IntegerType }

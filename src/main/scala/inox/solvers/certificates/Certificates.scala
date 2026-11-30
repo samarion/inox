@@ -332,9 +332,16 @@ object Certificates {
     def pair(a: String, b: String): SExpr = SList(Seq(Atom(a), Atom(b)))
     val names = for ((a, ra) <- input; (b, rb) <- session if same(ra, rb)) yield pair(a, b)
     // the variable of the session of each uninterpreted function of the input, at its type arguments
+    // or, of one with type parameters, that of its one instance
     val interpreted: Seq[(String, String, t.Variable)] = for {
-      (a, ra) <- input
-      (u, v) <- interpretations if (u: Ref) == ra
+      case (a, ra @ Ref.Uninterpreted(id, _)) <- input
+      (u, v) <- interpretations.filter((u, _) => (u: Ref) == ra) match {
+        case Seq() => interpretations.filter((u, _) => u.id == id) match {
+          case one @ Seq(_) => one
+          case _ => Seq()
+        }
+        case exact => exact
+      }
       (b, rb) <- session if rb == v
     } yield (a, b, v.v)
     // without refinements, as the session's applications have them (see `SMTLIBTarget.declareLambda`)
