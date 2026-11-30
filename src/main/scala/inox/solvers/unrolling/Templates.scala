@@ -504,7 +504,11 @@ trait Templates
 
     /** What the template is of, when the rules are logged and it has one
       * (see [[Source]]). */
-    val source : Option[Source] = None) {
+    val source : Option[Source] = None,
+
+    /** The tags of the clauses that the template generator tagged, when the rules are logged
+      * (see [[certificates.ClauseTag]]). */
+    val tags : Map[Encoded, certificates.ClauseTag] = Map.empty) {
 
     lazy val args = arguments.map(_._2)
 
@@ -518,7 +522,8 @@ trait Templates
         quantifications.map(_.substitute(substituter, msubst)),
         pointers.map(p => substituter(p._1) -> substituter(p._2)),
         failures.map(_.map(substituter)),
-        source.map(_.map(substituter))
+        source.map(_.map(substituter)),
+        tags.map((c, t) => substituter(c) -> t)
       )
 
     /** Instantiates the contents under `aVar`, where the arguments take the values `args`. */
@@ -537,7 +542,8 @@ trait Templates
       items      : Items,
       lambdas         : Seq[LambdaTemplate],
       quantifications : Seq[QuantificationTemplate],
-      pointers : Pointers
+      pointers : Pointers,
+      tags : Map[Encoded, certificates.ClauseTag] = Map.empty
     ): TemplateContents = TemplateContents(
       pathVar,
       arguments,
@@ -549,7 +555,9 @@ trait Templates
       this.lambdas ++ lambdas,
       this.quantifications ++ quantifications,
       this.pointers ++ pointers,
-      this.failures
+      this.failures,
+      None,
+      tags ++ this.tags
     )
   }
 
@@ -689,7 +697,8 @@ trait Templates
     /** The encoding of [[TemplateClauses]]: the encoded clauses and the items under each blocker,
       * i.e. the calls, applications, matchers and collection reads of the clauses, and their
       * equalities and typings (see [[encode]]). */
-    case class Encoding(clauses: Clauses, items: Items, pointers: Pointers, stringRepr: () => String)
+    case class Encoding(clauses: Clauses, items: Items, pointers: Pointers, stringRepr: () => String,
+                        tags: Map[Encoded, certificates.ClauseTag] = Map.empty)
 
     def extractCalls(
       expr: Expr,
@@ -891,7 +900,12 @@ trait Templates
         }.mkString("\n")
       }
 
-      Encoding(clauses, items, pointers, stringRepr)
+      // the failure literals that the template asserts don't hold are tagged as such
+      val tags = if (!loggingRules) Map.empty[Encoded, certificates.ClauseTag] else
+        tmplClauses.tags.map((c, t) => encoder(c) -> t) ++
+          (if (partial) Map() else failures(exprVars).map(f => mkNot(f) -> certificates.ClauseTag("root", "no-failure")))
+
+      Encoding(clauses, items, pointers, stringRepr, tags)
     }
 
     def contents(
@@ -922,7 +936,8 @@ trait Templates
             ts.init.filter(_.ids._1 != ts.last.ids._1).map(t => (t.ids._1: Expr) -> (ts.last.ids._1: Expr))
           }
           templateSource(tmplClauses, symbols(pathVar, arguments, tmplClauses, substMap), call, expr, sameLambdas, definition, original)
-        }
+        },
+        encoding.tags
       )
 
       (contents, encoding.stringRepr)
