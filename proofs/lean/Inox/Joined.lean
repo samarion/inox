@@ -7088,15 +7088,25 @@ theorem rfuns_funs {L : Link} {R : InputRead} {f : Id} {x : Id × List LK × LK}
     exact ⟨by simp only [h1, h2]; exact h, g, Inox.Lowered.mem_of_lookup h1⟩
   · cases h
 
+/-- The facts that the check doesn't cover hold in the models that agree with the evaluation of
+the values that a solution of the input is lowered to, in the graph of the function values of the
+input, for a matching of names that the check holds of: a trusted assumption, which holds where
+the check covers every fact. -/
+def InputTrusted (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) : Prop :=
+  ∀ L, linkCheckAt R r L = true → TrustedFacts (appGraph O R L codes) O (linkProgram R r L0)
+    (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r
+    (reachedCoveredT r (L0.refinements R) (resultRefsOf R r L0) true (appRefsOf R r L0))
+
 set_option maxHeartbeats 400000 in
-/-- `no_input_solution`, of an input with any interpretations of its uninterpreted functions. -/
-theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+/-- `no_input_solution_at`, where the facts that the check doesn't cover are trusted
+(`InputTrusted`). -/
+theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R : InputRead} {L0 : Link}
-    (hreached : reachedCheckU r (L0.refinements R) (resultRefsOf R r L0) true
-      (appRefsOf R r L0) = true)
+    (hapart : apart (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r = true)
+    (htrustF : InputTrusted O R r L0)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hit : R.InterpsTyped O) :
     ∀ vs, ¬ InputSolution O R vs := by
@@ -7118,6 +7128,7 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     · exact ⟨_, (Bool.and_eq_true_iff.mp h).2, (withRefs_refinements _).symm,
         (withRefs_ctors _).symm, rfl, rfl, (withRefs_resultRefs _).symm, .inr (withRefs_ur _),
         (withRefs_appRefs _).symm, rfl, rfl⟩
+  have hlinkL := hlink
   unfold linkCheckAt at hlink
   rw [← hLp0, ← hFb0] at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
@@ -7834,8 +7845,9 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs := by
     have hsrc' := hsrc
     simp only [sourceCheck, Bool.and_eq_true] at hsrc'
-    exact fun vs h hra => no_solution_of_reachedA sound hO hty hAccept hr hcheck htrust hsrc hreached
-      hGe (freeOk_of_bodiesR _ (dataOk_of_check hsrc'.1.1.1.1) hsrc'.1.1.1.2 hbodies) hRr vs
+    exact fun vs h hra => no_solution_of_reachedTr sound hO hty hAccept hr hcheck htrust hsrc
+      hapart hGe (freeOk_of_bodiesR _ (dataOk_of_check hsrc'.1.1.1.1) hsrc'.1.1.1.2 hbodies) hRr
+      (htrustF L hlinkL) vs
       (fun _ => h) hra (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h)
       fun _ _ h => absurd rfl h
   refine hns _ hvsT' (fun bs hb => by rw [hbs'] at hb; cases hb; exact hRa)
@@ -7979,6 +7991,21 @@ theorem linkCheckAt_interps (R : InputRead) (is : List Interpretation) (r : Term
     instFields_interps, unints_interps, fieldKind_interps]
   rfl
 
+/-- `no_input_solution`, of an input with any interpretations of its uninterpreted functions. -/
+theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+    (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
+    {R : InputRead} {L0 : Link}
+    (hreached : reachedCheckU r (L0.refinements R) (resultRefsOf R r L0) true
+      (appRefsOf R r L0) = true)
+    (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
+    (hit : R.InterpsTyped O) :
+    ∀ vs, ¬ InputSolution O R vs := by
+  simp only [reachedCheckU, Bool.and_eq_true] at hreached
+  exact no_input_solution_atTr sound hO hty hAccept hr hcheck htrust hsrc hreached.1
+    (fun _ _ => trustedFacts_of_all hreached.2) hlink htyped hft hit
+
 /-- The input has no solution: where the theorem of `no_solution_of_reachedR` holds of a
 certificate, with the refinements of the fields of the input, and its input is lowered to the
 program and the query that Logos reads from it (`linkCheck`), no values of the variables of the
@@ -8011,5 +8038,30 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   exact no_input_solution_at sound hO hty hAccept hr hcheck htrust hsrc (R := { R with interps := is })
     (by rw [e1]; exact hreached) (by rw [e2]; exact hlink) (by rw [e4]; exact htyped)
     (by rw [e3]; exact hft) hit
+
+/-- `no_input_solution`, where the facts that the check doesn't cover are trusted, whatever the
+interpretations of the uninterpreted functions (`InputTrusted`). -/
+theorem no_input_solution_tr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+    (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
+    {R : InputRead} (L : Link)
+    (hapart : apart (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r = true)
+    (_hR : readInput certificate = .ok R)
+    (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true) :
+    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+      InputTrusted O { R with interps := is } r L →
+      ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
+  intro is hit htrustF
+  have e2 : linkCheck { R with interps := is } r L = linkCheck R r L := by
+    unfold linkCheck
+    simp only [withRefs_interps, refsOf_interps, linkCheckAt_interps]
+  have e3 : InputRead.funTysOk { R with interps := is } = R.funTysOk := rfl
+  have e4 : typedCheck { R with interps := is } r L = typedCheck R r L := by
+    unfold typedCheck
+    simp only [sig_interps, refs_interps]
+  exact no_input_solution_atTr sound hO hty hAccept hr hcheck htrust hsrc
+    (R := { R with interps := is }) hapart htrustF (by rw [e2]; exact hlink)
+    (by rw [e4]; exact htyped) (by rw [e3]; exact hft) hit
 
 end Inox.Joined

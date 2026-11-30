@@ -3,6 +3,7 @@ import Inox.Reached
 import Inox.Input
 import Inox.Joined
 import Inox.LamInput
+import Inox.Trusted
 
 /-!
 `inox-solution <file>...` says, for each certificate of each file, whether
@@ -25,7 +26,11 @@ solution, or `Inox.Joined.no_input_solution_of_false`, where a constraint simpli
 that is never `true`, or `Inox.LamInput.no_input_solution_lamNe`, where its only constraint is
 that two lambdas of linear bodies differ), or why not. The link of the input with the query is the
 certificate's lowering witness where it has one (`Inox.Joined.Link.choose`); `--compare` also says
-where the link that matching finds (`Inox.Joined.Link.of`) gives another answer.
+where the link that matching finds (`Inox.Joined.Link.of`) gives another answer. Where the input
+is lowered to the query but the check doesn't cover every fact, `Inox.Joined.no_input_solution_tr`
+applies, which trusts the facts that it doesn't cover: it says how many, by the kinds of their
+rules. Where the input is read and the certificate is in the fragment but the check doesn't match
+them, `Inox.Trusted.no_input_solution_lowered` applies, which also trusts the lowering.
 
 It is an executable of the verification package, since the last two checks are defined over the
 semantics of Inox: `lake build inox-solution` in `proofs/lean/verification`.
@@ -113,30 +118,46 @@ def terms (certificate : Logos.Sexp) (trusted : Bool := false) : Option (Checked
     | .error _ => none
     | .ok r => if r.check && sourceCheck r then some (checked, r) else none
 
-/-- Whether `no_input_solution` applies to `certificate`, of which Logos reads the terms `r`,
-and what to say of it. -/
+/-- The facts that `covered` doesn't cover, by the kinds of their rules. -/
+def uncovered (r : TermSteps) (covered : Eo.Term → Bool) : Nat × String :=
+  let left := (r.facts.zip r.kinds).filter fun p => !covered p.1
+  let kinds := (left.map (·.2.1)).eraseDups
+  (left.length, ", ".intercalate (kinds.map fun k => s!"{k} {left.countP (·.2.1 == k)}"))
+
+/-- Whether `no_input_solution` applies to `certificate`, of which Logos reads the terms `r`, how
+many facts it trusts (`no_input_solution_tr`), and what to say of it. -/
 def joined (certificate : Logos.Sexp) (cr : Option (Checked × TermSteps))
-    (heuristic : Bool := false) : Bool × String :=
+    (heuristic : Bool := false) : Bool × Nat × String :=
   match Inox.Joined.readInput certificate, cr with
   | .ok R, some (checked, r) =>
-    let L := if heuristic then Inox.Joined.Link.of R r else Inox.Joined.Link.choose certificate checked R r
-    let reached := reachedCheckU r (L.refinements R) (Inox.Joined.resultRefsOf R r L) true
+    let L := if heuristic then Inox.Joined.Link.of R r
+      else Inox.Joined.Link.choose certificate checked R r
+    let covered := reachedCoveredT r (L.refinements R) (Inox.Joined.resultRefsOf R r L) true
       (Inox.Joined.appRefsOf R r L)
-    if reached && Inox.Joined.linkCheck R r L && Inox.Joined.typedCheck R r L && R.funTysOk then
-      (true, "the input has no solution")
-    else if R.isFalse then (true, "the input has no solution: a constraint simplifies to false")
+    let apart := apart (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r
+    let linked := Inox.Joined.linkCheck R r L && Inox.Joined.typedCheck R r L && R.funTysOk
+    let (n, kinds) := uncovered r covered
+    if apart && linked && n == 0 then (true, 0, "the input has no solution")
+    else if R.isFalse then
+      (true, 0, "the input has no solution: a constraint simplifies to false")
     else if Inox.LamInput.lamNeCheck R r then
-      (true, "the input has no solution: its two lambdas don't differ")
-    else if !reached then
-      (false, "the facts aren't reached in the program of the refined fields of the input")
-    else if !Inox.Joined.typedCheck R r L then
-      (false, "the refinements of the fields of Logos aren't those of the input")
-    else (false, "the input isn't lowered to the query without simplifications")
+      (true, 0, "the input has no solution: its two lambdas don't differ")
+    else if apart && linked then
+      (true, n, s!"the input has no solution, trusting {n} of {r.facts.length} facts [{kinds}]")
+    else if !apart then
+      (false, 0, "a fresh symbol is a function of the program or a variable of the query")
+    else
+      let (m, kinds') := uncovered r (reachedCoveredT r [] [] false [])
+      let why := if !Inox.Joined.typedCheck R r L then
+          "the refinements of the fields of Logos aren't those of the input"
+        else "the input isn't lowered to the query without simplifications"
+      (true, m + 1, s!"the input has no solution, trusting its lowering ({why}) and {m} of " ++
+        s!"{r.facts.length} facts [{kinds'}]")
   | .ok R, none =>
-    if R.isFalse then (true, "the input has no solution: a constraint simplifies to false")
-    else (false, "the theorem on the terms doesn't apply")
-  | .error _, none => (false, "the theorem on the terms doesn't apply")
-  | .error why, some _ => (false, s!"the input isn't read: {why}")
+    if R.isFalse then (true, 0, "the input has no solution: a constraint simplifies to false")
+    else (false, 0, "the theorem on the terms doesn't apply")
+  | .error _, none => (false, 0, "the theorem on the terms doesn't apply")
+  | .error why, some _ => (false, 0, s!"the input isn't read: {why}")
 
 
 /-! ## The census: what the end-to-end check doesn't cover
@@ -390,6 +411,7 @@ def main (args : List String) : IO UInt32 := do
   let mut constraints := 0
   let mut encoded := 0
   let mut inputs := 0
+  let mut trusting := 0
   let mut foundInputs := 0
   for file in files do
     let mut n := 0
@@ -411,8 +433,9 @@ def main (args : List String) : IO UInt32 := do
             | some why => s!"; of the first other, {why}"
             | none => ""
           IO.println s!"  input: {c.covered.length} of {c.constraints} constraints{first}"
-          let (holds, why) := joined certificate (terms certificate trusted)
+          let (holds, k, why) := joined certificate (terms certificate trusted)
           if holds then inputs := inputs + 1
+          if holds && k > 0 then trusting := trusting + 1
           let hasWitness := match accept certificate with
             | .ok c => (Inox.Joined.readLowering certificate c).isSome
             | .error _ => false
@@ -428,7 +451,7 @@ def main (args : List String) : IO UInt32 := do
                 IO.println s!"  found: {L.φ} {L.κ} {L.σ} {L.ρ} {L.ψ} {L.υ} {L.ω}"
                 IO.println s!"  witness: {M.φ} {M.κ} {M.σ} {M.ρ} {M.ψ} {M.υ} {M.ω}"
           if compare then
-            let (found, _) := joined certificate (terms certificate trusted) (heuristic := true)
+            let (found, _, _) := joined certificate (terms certificate trusted) (heuristic := true)
             if found then foundInputs := foundInputs + 1
             if found != holds then
               IO.println s!"  no_input_solution with the link found by matching: {found}"
@@ -436,7 +459,8 @@ def main (args : List String) : IO UInt32 := do
   IO.println s!"no_solution_of_reached applies to {proved} of {total} certificates"
   if input then
     IO.println s!"covers_encoded covers {encoded} of {constraints} constraints of their inputs"
-    IO.println s!"no_input_solution applies to {inputs} of {total} certificates"
+    IO.println (s!"no_input_solution applies to {inputs} of {total} certificates, " ++
+      s!"of which {trusting} trust facts or the lowering")
     if compare then
       IO.println s!"with the links found by matching, it applies to {foundInputs} of {total}"
   return if proved == total && total > 0 then 0 else 1
