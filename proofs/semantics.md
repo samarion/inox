@@ -40,9 +40,11 @@ and the call of an uninterpreted function, whose interpretation in a model can
 call it again; nothing else consumes fuel. Inox has no
 non-deterministic construct, so evaluation is a function, and more fuel never
 changes a result other than `OutOfFuel`. An expression whose evaluation
-diverges is one that runs out of fuel for every amount of fuel, and Inox
-doesn't distinguish it from one that gets stuck: both have no value. The fuel
-a call needs is its rank, the measure that Inox's termination clauses use.
+diverges is one that runs out of fuel for every amount of fuel. Like one that
+gets stuck, it has no value, and the two differ only where functions are
+compared: comparing a function that diverges on some input diverges too. The
+fuel a call needs is its rank, the measure that Inox's termination clauses
+use.
 
 Types play a role in three places only: a quantifier ranges over the values of
 its parameters' types, so does the extensional equality of functions, and a
@@ -561,7 +563,7 @@ environment of type parameters where it was built.
     ((Program _ _ _ _ eq)
       (match eq
         ((NoFunctionEquality) (Stuck))
-        ((ExtensionalEquality) (Ok (closures-equal P a b)))))))
+        ((ExtensionalEquality) (closures-equal P a b))))))
 
 (case value-eq (ADTV c tps xs)
   (match b
@@ -2384,24 +2386,31 @@ else, since `false` takes precedence.
   (forall-result P fuel env params body))
 ```
 
-Under `ExtensionalEquality`, two closures are equal when, on every input of
-the first one's parameter types, either neither has a value, or both have
-equal values, for some fuel. They differ on an input on which only one of
-them has a value, as in Inox.
+Under `ExtensionalEquality`, comparing two closures applies them to every
+input of the first one's parameter types, so it diverges when one of them
+diverges on such an input: it runs out of fuel for every amount of fuel.
+Otherwise, they are equal when, on every such input, either neither has a
+value, or both have equal values, for some fuel. They differ on an input on
+which one of them gets stuck and the other has a value, as in Inox.
 
 ```inox-sem
-(define (closures-equal (P Program) (f Value) (g Value)) Bool
+(define (closures-equal (P Program) (f Value) (g Value)) (Result Bool)
   (match f
     ((ClosureV params _ cenv)
-      (forall ((vs (List Value)))
-        (or (not (params-have-types P cenv vs params))
-          (or
-            (forall ((fuel Int) (a Value))
-              (and (not (= (apply P fuel f vs) (Ok a))) (not (= (apply P fuel g vs) (Ok a)))))
-            (exists ((fuel Int) (a Value) (b Value))
-              (and (and (= (apply P fuel f vs) (Ok a)) (= (apply P fuel g vs) (Ok b)))
-                (= (value-eq P a b) (Ok true))))))))
-    (_ false)))
+      (if (exists ((vs (List Value)))
+            (and (params-have-types P cenv vs params)
+              (or (forall ((fuel Int)) (= (apply P fuel f vs) (OutOfFuel)))
+                (forall ((fuel Int)) (= (apply P fuel g vs) (OutOfFuel))))))
+        (OutOfFuel)
+        (Ok (forall ((vs (List Value)))
+          (or (not (params-have-types P cenv vs params))
+            (or
+              (forall ((fuel Int) (a Value))
+                (and (not (= (apply P fuel f vs) (Ok a))) (not (= (apply P fuel g vs) (Ok a)))))
+              (exists ((fuel Int) (a Value) (b Value))
+                (and (and (= (apply P fuel f vs) (Ok a)) (= (apply P fuel g vs) (Ok b)))
+                  (= (value-eq P a b) (Ok true))))))))))
+    (_ (Ok false))))
 ```
 
 ## The language of the blocks

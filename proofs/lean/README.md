@@ -1377,6 +1377,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   of a ground body, is the body), also in the bodies of quantifiers, and proves
   that what the steps rewrite a constraint into refines it: wherever the
   constraint has a value, what it becomes has the same (`stepsApply_refines`).
+  In the body of a lambda that is compared, where only `logic` and `select`
+  steps are taken, a step must keep the result of what it rewrites, whether a
+  value, stuck or out of fuel (`equivCheck`, four-valued, and
+  `rewriteAt_equiv`), since comparing a function that diverges diverges.
   [`Closures.lean`](Inox/Closures.lean) checks the steps that keep the values
   up to closures with the same results: a call with literal arguments to a
   construction of lambdas is that construction where the parameters of the

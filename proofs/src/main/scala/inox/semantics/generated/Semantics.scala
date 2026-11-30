@@ -1483,7 +1483,7 @@ object Semantics {
         ((v_P) match {
           case Program(_, _, _, _, eq) => ((eq) match {
               case NoFunctionEquality() => Stuck()
-              case ExtensionalEquality() => Ok(closures_equal(v_P, a, b))
+              case ExtensionalEquality() => closures_equal(v_P, a, b)
             })
         })
       case SetV(_, xs) =>
@@ -3359,6 +3359,6 @@ object Semantics {
     def forall_result(v_P: Program, fuel: BigInt, env: Env, params: List[Param], body: Expr): Result[Value]
 
     /** `closures-equal` in the semantics, which quantifies over values: an oracle gives it. */
-    def closures_equal(v_P: Program, f: Value, g: Value): Boolean
+    def closures_equal(v_P: Program, f: Value, g: Value): Result[Boolean]
   }
 }
