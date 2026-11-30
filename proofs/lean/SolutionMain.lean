@@ -2,6 +2,7 @@
 import Inox.Reached
 import Inox.Input
 import Inox.Joined
+import Inox.LamInput
 
 /-!
 `inox-solution <file>...` says, for each certificate of each file, whether
@@ -21,7 +22,8 @@ on the encoders covers (`Inox.Input.covers_encoded`: where they all evaluate to 
 their encoded terms), and what the first of the others has that isn't read, and whether the
 theorem on the input itself applies (`Inox.Joined.no_input_solution`: the input has no
 solution, or `Inox.Joined.no_input_solution_of_false`, where a constraint simplifies to one
-that is never `true`), or why not.
+that is never `true`, or `Inox.LamInput.no_input_solution_lamNe`, where its only constraint is
+that two lambdas of linear bodies differ), or why not.
 
 It is an executable of the verification package, since the last two checks are defined over the
 semantics of Inox: `lake build inox-solution` in `proofs/lean/verification`.
@@ -95,6 +97,8 @@ def joined (certificate : Logos.Sexp) (r : Option TermSteps) : Bool × String :=
         Inox.Joined.typedCheck R r && R.funTysOk then
       (true, "the input has no solution")
     else if R.isFalse then (true, "the input has no solution: a constraint simplifies to false")
+    else if Inox.LamInput.lamNeCheck R r then
+      (true, "the input has no solution: its two lambdas don't differ")
     else if !reached then
       (false, "the facts aren't reached in the program of the refined fields of the input")
     else if !Inox.Joined.typedCheck R r then

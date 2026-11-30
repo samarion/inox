@@ -1391,13 +1391,27 @@ def freeSig (h : native_String × SmtType) : Sig where
     ("@p" ++ toString p.1, tyOf p.2)
   ret := tyOf (resultTy (argSorts h.2).length h.2)
 
+/-- The definition `(= c rhs)` of `c` among the steps. -/
+def defOf (r : TermSteps) (c : SmtTerm) : Option SmtTerm :=
+  r.fresh.findSome? fun st => match st with
+    | .define c' rhs => if __eo_to_smt c' = c then some (__eo_to_smt rhs) else none
+    | _ => none
+
+/-- The functions of the failures of the applications of lambdas: those of the definitions of
+the two constants of a witness that two lambdas differ, `(=> g (or (not (= fa fb)) …))`. -/
+def failHeads (r : TermSteps) : List (native_String × SmtType) :=
+  (r.facts.map __eo_to_smt).flatMap fun φ => match φ with
+    | .imp _ (.or (.not (.eq fa fb)) (.or (.and (.not _) _) (.Boolean false))) =>
+      ([defOf r fa, defOf r fb].filterMap id).flatMap heads
+    | _ => []
+
 /-- The signatures of the functions that the query and the equations of `r` call and that no
 equation defines, those of no parameters that the bodies mention as constants included
 (`globalsOf`). Nothing is known of them: the theorems hold whatever their bodies or their
 graphs are, among those of their types. -/
 def freeSigs (r : TermSteps) : List Sig :=
   (((r.query.map __eo_to_smt ++ r.equations.map fun e => __eo_to_smt e.term).flatMap heads ++
-      r.equations.flatMap globalsOf).eraseDups.filter fun h =>
+      r.equations.flatMap globalsOf ++ failHeads r).eraseDups.filter fun h =>
     (sigsOf r.equations).all fun s => s.name != idOf h.1).map freeSig
 
 /-- The signatures of the functions of `r`: those that its equations define, then the others. -/

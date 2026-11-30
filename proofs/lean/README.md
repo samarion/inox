@@ -1074,6 +1074,15 @@ of the query of its type. `no_solution_of_reachedA` also assumes refinements
 `Ra` of the results of the calls of a function where an argument is the result
 of a call of another one whose first argument is a variable of the query
 (`AppRef`, `RaOk`), which `reachedCheckU` decides with them (`Paths.refinedA`).
+It also assumes that the equations `Ls` of the applications of lambdas, read
+from their dispatch functions, are those of their bodies at the lambdas, which
+are variables of the query, where the dispatch function is a function of the
+certificate up to the names of its parameters, which are distinct and named
+after no function (`LamBody`), and `reachedCheckU` then takes the instances of
+these equations at the applications that evaluation goes through under their
+guards (`Paths.lamEq`). The checker reads these equations apart
+from those of the functions (`lambdaSources`, `lambdaEquations`), and the
+representative of a lambda is a constant that it defines (`defineGuardedR`).
 
 Nothing is assumed of the calls of the program, and `r.keeps` is not needed.
 The checks hold of the two certificates above, and of the certificate of a
@@ -1379,6 +1388,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   of a ground body, is the body), also in the bodies of quantifiers, and proves
   that what the steps rewrite a constraint into refines it: wherever the
   constraint has a value, what it becomes has the same (`stepsApply_refines`).
+  In the body of a lambda that is compared, where only `logic` and `select`
+  steps are taken, a step must keep the result of what it rewrites, whether a
+  value, stuck or out of fuel (`equivCheck`, four-valued, and
+  `rewriteAt_equiv`), since comparing a function that diverges diverges.
   [`Closures.lean`](Inox/Closures.lean) checks the steps that keep the values
   up to closures with the same results: a call with literal arguments to a
   construction of lambdas is that construction where the parameters of the
@@ -1551,30 +1564,40 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   `Link.instFields`), so that the parameters of function values may be of such
   instances (`plainSort`, `plainField`), and a variable of a refined instance
   is of the kind of the values of its sort (`PlainFieldE`, `erase_erase`).
-  `no_input_solution_of_false` says that the input has no solution, without
-  the certificate, where a constraint is, after the steps of its
-  simplification that hold, one that never evaluates to `true` (`never`), as
-  the negation of a disjunction of `true`. On the corpus, they hold of the 3
-  certificates of `error-is-infeasible`, the 5 of
-  `lets-and-assumptions-around-partial-terms`, the 5 of
-  `ground-terms-that-evaluate`, the 4 of `arithmetic-over-partial-operands`,
-  the 4 of `selections-of-constructions-with-partial-fields`, the first of
+  `no_input_solution_of_false` says that the input has no solution, without the
+  certificate, where a constraint is, after the steps of its simplification
+  that hold, one that never evaluates to `true` (`never`), as the negation of a
+  disjunction of `true`. `no_input_solution_lamNe`
+  ([`LamInput.lean`](Inox/LamInput.lean)) says that an input whose only
+  constraint is that two lambdas of an integer differ, whose bodies are linear
+  in it (`lin`), has no solution where its query is lowered to the inequality
+  of integer constants of the lambdas and to whether the applications of their
+  dispatch function differ at a point, and the equations of the dispatch
+  function are the same linear functions (`lamNeCheck`): a solution of the
+  input gives a point where the lambdas differ, so a solution of the query in
+  the graph that answers the dispatch function with the bodies of the lambdas,
+  and the functions of failures with `false`, which `no_solution_of_reachedA`
+  excludes. On the corpus, these theorems hold of the 3 certificates of
+  `error-is-infeasible`, the 5 of `lets-and-assumptions-around-partial-terms`,
+  the 5 of `ground-terms-that-evaluate`, the 4 of
+  `arithmetic-over-partial-operands`, the 4 of
+  `selections-of-constructions-with-partial-fields`, the first of
   `real-division-by-zero-is-infeasible` and the 3 of
   `constructions-under-invariants`, that of
   `bitvector-division-by-zero-is-total`, the first of
   `empty-function-codomains`, that of `empty-type-parameter`, that of
   `unification`, the 2 of
-  `cache-tree-inside-and-outside-of-a-quantifier-domain`, the first of
-  `quantifiers-in-connectives-over-partial-bodies` and its last 3, that of
-  `size-negative`, the first of
-  `none-comparisons-with-constructors-without-functions`, the 2nd, 3rd and 6th
-  of `lambdas-with-partial-bodies-extensional`, the 4 of
-  `functions-in-sets-and-fields-extensional` and the regression certificates of
-  `LambdaPointers-Issue115`, `FunctionMatchers`, the second of `Lambdas3` and
-  the third of `STLCTerms`, and the first 2 of
-  `propositional-bound-quantifier`, the 3 unsatisfiable ones of
+  `cache-tree-inside-and-outside-of-a-quantifier-domain`, the 5 of
+  `quantifiers-in-connectives-over-partial-bodies`, that of `size-negative`,
+  the first of `none-comparisons-with-constructors-without-functions`, the 2nd,
+  3rd, 4th and 6th of `lambdas-with-partial-bodies-extensional`, the 4 of
+  `functions-in-sets-and-fields-extensional`, that of `dependent-not-lucky`,
+  that of `refined-result-of-a-curried-function` and the regression
+  certificates of `LambdaPointers-Issue115`, `FunctionMatchers`,
+  `SchedulerMulti`, the second of `Lambdas3` and the third of `STLCTerms`, and
+  the first 2 of `propositional-bound-quantifier`, the 3 unsatisfiable ones of
   `cache-inductive-adt-inside-and-outside-of-a-quantifier-domain`, and that of
-  `in-recursive-function-3`, 54 in all, as `inox-solution --input` says.
+  `in-recursive-function-3`, 59 in all, as `inox-solution --input` says.
   The encoders aren't in this theorem yet.
 - **The link between the proof and the script.** The checker checks that each
   assumption of the proof is the text of an assert of the script, up to how

@@ -283,7 +283,7 @@ structure Oracle : Type where
   bag_has_type : Program → Env → (List BagEntry) → Ty → Bool
   map_has_type : Program → Env → (List MapEntry) → Ty → Ty → Bool
   forall_result : Program → Int → Env → (List Param) → Expr → (Result Value)
-  closures_equal : Program → Value → Value → Bool
+  closures_equal : Program → Value → Value → (Result Bool)
 
 def lookup_var (vars : List Binding) (x : Id) : Result Value :=
   (match vars with
@@ -2996,7 +2996,7 @@ structure Oracle.Sound (O : Oracle) : Prop where
         | FunctionEquality.NoFunctionEquality =>
           Result.Stuck
         | FunctionEquality.ExtensionalEquality =>
-          (Result.Ok (O.closures_equal P a b))))
+          (O.closures_equal P a b)))
     | (Value.SetV _ xs) =>
       (match b with
       | (Value.SetV _ ys) =>
@@ -3453,9 +3453,12 @@ structure Oracle.Sound (O : Oracle) : Prop where
   closures_equal : ∀ (P : Program) (f : Value) (g : Value), O.closures_equal P f g = (
     (match f with
     | (Value.ClosureV params _ cenv) =>
-      (decide (∀ (vs : List Value), ((!(O.params_have_types P cenv vs params)) || ((decide (∀ (fuel : Int) (a : Value), ((!(decide ((apply O P fuel f vs) = (Result.Ok a)))) && (!(decide ((apply O P fuel g vs) = (Result.Ok a))))) = true)) || (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((apply O P fuel f vs) = (Result.Ok a))) && (decide ((apply O P fuel g vs) = (Result.Ok b)))) && (decide ((O.value_eq P a b) = (Result.Ok true)))) = true)))) = true))
+      (if _h : (decide (∃ (vs : List Value), ((O.params_have_types P cenv vs params) && ((decide (∀ (fuel : Int), (decide ((apply O P fuel f vs) = Result.OutOfFuel)) = true)) || (decide (∀ (fuel : Int), (decide ((apply O P fuel g vs) = Result.OutOfFuel)) = true)))) = true)) = true then
+        Result.OutOfFuel
+      else
+        (Result.Ok (decide (∀ (vs : List Value), ((!(O.params_have_types P cenv vs params)) || ((decide (∀ (fuel : Int) (a : Value), ((!(decide ((apply O P fuel f vs) = (Result.Ok a)))) && (!(decide ((apply O P fuel g vs) = (Result.Ok a))))) = true)) || (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((apply O P fuel f vs) = (Result.Ok a))) && (decide ((apply O P fuel g vs) = (Result.Ok b)))) && (decide ((O.value_eq P a b) = (Result.Ok true)))) = true)))) = true))))
     | _ =>
-      false)
+      (Result.Ok false))
     )
 
 end
