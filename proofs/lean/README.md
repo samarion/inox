@@ -1567,6 +1567,14 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   the facts that the check doesn't cover are trusted, in the graph of the
   function values of the input (`InputTrusted`), and `inox-solution --input`
   says how many facts it trusts, by the kinds of their rules.
+  `no_input_solution_lowered` ([`Trusted.lean`](Inox/Trusted.lean)) also
+  trusts the lowering, where the input is read and the certificate is in the
+  fragment but the check doesn't match them (`LowerTrusted`): a solution of the
+  input gives one of the query, in a graph of the functions that no equation
+  defines, in which the facts that the check doesn't cover hold. On the corpus
+  these two cover 5 more certificates, 64 of 72 in all; the others are outside
+  the fragment, or Logos doesn't read them, or the input has sorts that aren't
+  read.
   `no_input_solution_lamNe`
   ([`LamInput.lean`](Inox/LamInput.lean)) says that an input whose only
   constraint is that two lambdas of an integer differ, whose bodies are linear

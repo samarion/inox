@@ -3,6 +3,7 @@ import Inox.Reached
 import Inox.Input
 import Inox.Joined
 import Inox.LamInput
+import Inox.Trusted
 
 /-!
 `inox-solution <file>...` says, for each certificate of each file, whether
@@ -23,7 +24,9 @@ solution, or `Inox.Joined.no_input_solution_of_false`, where a constraint simpli
 that is never `true`, or `Inox.LamInput.no_input_solution_lamNe`, where its only constraint is
 that two lambdas of linear bodies differ), or why not. Where the input is lowered to the query
 but the check doesn't cover every fact, `Inox.Joined.no_input_solution_tr` applies, which trusts
-the facts that it doesn't cover: it says how many, by the kinds of their rules.
+the facts that it doesn't cover: it says how many, by the kinds of their rules. Where the input
+is read and the certificate is in the fragment but the check doesn't match them,
+`Inox.Trusted.no_input_solution_lowered` applies, which also trusts the lowering.
 
 It is an executable of the verification package, since the last two checks are defined over the
 semantics of Inox: `lake build inox-solution` in `proofs/lean/verification`.
@@ -110,9 +113,13 @@ def joined (certificate : Logos.Sexp) (r : Option TermSteps) : Bool × Nat × St
       (true, n, s!"the input has no solution, trusting {n} of {r.facts.length} facts [{kinds}]")
     else if !apart then
       (false, 0, "a fresh symbol is a function of the program or a variable of the query")
-    else if !Inox.Joined.typedCheck R r then
-      (false, 0, "the refinements of the fields of Logos aren't those of the input")
-    else (false, 0, "the input isn't lowered to the query without simplifications")
+    else
+      let (m, kinds') := uncovered r (reachedCoveredT r [] [] false [])
+      let why := if !Inox.Joined.typedCheck R r then
+          "the refinements of the fields of Logos aren't those of the input"
+        else "the input isn't lowered to the query without simplifications"
+      (true, m + 1, s!"the input has no solution, trusting its lowering ({why}) and {m} of " ++
+        s!"{r.facts.length} facts [{kinds'}]")
   | .ok R, none =>
     if R.isFalse then (true, 0, "the input has no solution: a constraint simplifies to false")
     else (false, 0, "the theorem on the terms doesn't apply")
@@ -161,5 +168,5 @@ def main (args : List String) : IO UInt32 := do
   if input then
     IO.println s!"covers_encoded covers {encoded} of {constraints} constraints of their inputs"
     IO.println (s!"no_input_solution applies to {inputs} of {total} certificates, " ++
-      s!"trusting facts of {trusting} of them")
+      s!"of which {trusting} trust facts or the lowering")
   return if proved == total && total > 0 then 0 else 1
