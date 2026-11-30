@@ -1272,12 +1272,6 @@ def concluded : Term → List Term
   | .Apply f a => concluded f ++ concluded a
   | _ => []
 
-/-- `t` has a conditional. -/
-def hasIte : Term → Bool
-  | .UOp .ite => true
-  | .Apply f a => hasIte f || hasIte a
-  | _ => false
-
 /-- The constants among the conjuncts of `t`. -/
 def conjConsts : Term → List Term
   | .Apply (.Apply (.UOp .and) a) b => conjConsts a ++ conjConsts b
@@ -1408,11 +1402,13 @@ def termStepsOf (checked : Checked) (terms : List Term) : Except String TermStep
           else out
         (out, cs.drop n, ds.drop nd)) ([], ruleTerms, defs)
     let facts := facts ++ completeFacts.map (·.1)
-    -- a constant that a fact `(=> b (= c e))` unfolds and that has a definition over the
-    -- symbols of the query only, without conditionals, as the instance of a quantifier, is that
-    -- definition, where it can be a step, and may be true otherwise
+    -- a constant that a fact `(=> b (= c e))` unfolds and that has a definition other than the
+    -- unrolling of a typing, `(ite (is C x) (and tp …) true)`, is that definition, where it can
+    -- be a step, and may be true otherwise
     let defd (c : Term) : Bool := defs.any fun d => match d with
-      | .Apply (.Apply (.UOp .eq) v) rhs => v == c && ground rhs && !hasIte rhs
+      | .Apply (.Apply (.UOp .eq) v) (.Apply (.Apply (.Apply (.UOp .ite) _) _) (.Boolean true)) =>
+        false
+      | .Apply (.Apply (.UOp .eq) v) _ => v == c
       | _ => false
     let tried :=
       addDefinitions eqs base (unconstrained eqs base fresh defs facts defd ++ fresh) defs
