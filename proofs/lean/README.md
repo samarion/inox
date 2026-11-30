@@ -1474,6 +1474,17 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   comparisons, the refinement of the results of the calls of the function of
   Logos of its applications, with its code, is assumed (`Link.resultRefs`),
   which holds since the interpretation is of that type (`rrOk_link`).
+  A call of an uninterpreted function without type parameters whose result is
+  refined, of a dependent type of integers and Booleans, may also be lowered
+  under the assumption of the refinement, where its parameters are the lowered
+  arguments and its result is the lowered call (`Lowers.unintRef`,
+  `Link.refsOf`), which holds since the interpretation is of that type
+  (`ref_holds`). The refinement is lowered with the functions whose bodies
+  assume none (`LSig.base`, `Link.rfreeOf`, `base_sound`). The fuel that what
+  an expression is lowered to needs is bounded per expression, uniformly in the
+  values where no refinement is assumed, which the lowering of universal
+  quantifiers needs, so these are lowered only where none is, and the input is
+  first checked without assuming any (`linkCheck`).
   A variable of a sort whose constructors are all lowered, and whose fields
   are integers and values of such sorts, is of the kind of the values of the
   sort (`Link.dataSorts`, `has_data_of_ofTy`), so that its selections are
