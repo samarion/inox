@@ -1059,7 +1059,10 @@ that evaluation goes through under `g` holds (`Paths.refined`).
 `no_solution_of_reachedT` is that theorem for values of the variables of the
 query of their types in the program with the refinements, and `reachedCheckT`
 also takes the instances of a quantifier that the query assumes at a variable
-of the query of its type.
+of the query of its type. `no_solution_of_reachedA` also assumes refinements
+`Ra` of the results of the calls of a function where an argument is the result
+of a call of another one whose first argument is a variable of the query
+(`AppRef`, `RaOk`), which `reachedCheckU` decides with them (`Paths.refinedA`).
 
 Nothing is assumed of the calls of the program, and `r.keeps` is not needed.
 The checks hold of the two certificates above, and of the certificate of a
@@ -1400,11 +1403,13 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   arguments are of the types of the parameters as Inox types them, refinements
   included, the results are of the type of the result as Inox types them,
   refinements included, those nested in it too, with the parameters of a
-  dependent type bound to the arguments (`FunTyped`), whatever the interpretations of the uninterpreted functions in
-  the program, which the proof doesn't depend on (`no_input_solution_at`), where
-  the interpretations are function values of the types of the functions, at
-  their type arguments, as the variables of function values are
-  (`InterpsTyped`).
+  dependent type bound to the arguments, and, as Inox types a function value of
+  a type that isn't dependent, there are results where the arguments are of the
+  types of the parameters as Inox types them (`FunTyped`), whatever the
+  interpretations of the uninterpreted functions in the program, which the
+  proof doesn't depend on (`no_input_solution_at`), where the interpretations
+  are function values of the types of the functions, at their type arguments,
+  as the variables of function values are (`InterpsTyped`).
   It covers inputs, with
   type parameters, over integers, booleans, reals and datatypes, whose
   constructors, testers and selectors have other names in the reading of Logos,
@@ -1437,6 +1442,18 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   of the graph (`resDfltR`). A variable of such a datatype is one whose
   function values in fields are of the types of their fields
   (`InputSolution`, `FieldFns`, `Link.fnSort`).
+  A curried variable of function values of integers and booleans to function
+  values of integers and booleans to integers or booleans (`isCurried`) is
+  lowered as the others are, where the results of its applications are the
+  codes of the function values that they are (`Link.resCode`), whose
+  applications call the function of Logos that `ψr` matches with the variable
+  (`rappCheck`), and where its results of results are refined integers, the
+  query may assume the refinement of the results of the calls of that function
+  at the codes of the results of the calls of the function of the variable
+  (`Link.appRefs`), which holds where the value of the variable is of its type
+  (`raOk_link`): its results are function values whose applications have values
+  of the type of their results (`FunInner`), and have results where the
+  arguments are of the types of the parameters.
   An uninterpreted function of the input without type parameters that no
   definition calls is read as such a variable, whose calls are its
   applications (`unintApps`), so that the solutions are of all its function
