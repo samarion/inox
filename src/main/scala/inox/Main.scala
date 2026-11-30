@@ -120,7 +120,6 @@ trait MainHelpers {
     solvers.optNoSimplifications -> Description(Solvers, "Disable selector/quantifier simplifications in solvers"),
     solvers.optStringsBMP -> Description(Solvers, "Restrict the characters of strings to the BMP (0 to 0xFFFF)"),
     solvers.optCheckModels -> Description(Solvers, "Double-check counter-examples with evaluator"),
-    solvers.certificates.optTrustedSteps -> Description(Solvers, "Give certificates whose CPC proofs have steps that cvc5 trusts, such as of floating-point numbers, which the checkers then refuse unless they are asked to trust them too"),
     solvers.optIgnoreModels -> Description(Solvers, s"Do not request models from solvers.\nOverrides and disables ${optCheckModels.name} and ${unrolling.optFeelingLucky.name}."),
     solvers.optSilentErrors -> Description(Solvers, "Fail silently into UNKNOWN when encountering an error"),
     solvers.unrolling.optUnrollBound -> Description(Solvers, "Maximum number of unroll steps to perform"),

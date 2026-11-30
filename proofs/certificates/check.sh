@@ -4,7 +4,7 @@
 # ETHOS names the Ethos binary and CPC the file Cpc.eo (get-ethos.sh prints
 # both). Fails unless Ethos says `correct` of every proof, or, with TRUSTED=1,
 # `incomplete`, which it says of a proof with trusted steps that holds if what
-# they conclude does (see Inox's option --trusted-steps).
+# they conclude does.
 #
 # The signature includes cvc5's expert one (expert/CpcExpert.eo, next to
 # Cpc.eo), which has the constant arrays of Inox's maps and bags.

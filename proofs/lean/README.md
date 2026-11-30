@@ -21,7 +21,7 @@ It accepts a certificate when:
   introduced once (as in the Scala checker, also the lambdas whose bodies
   templates are and the symbols that instances of expressions `(= p e)`
   define), the proof only assumes asserts of the script, and it has no
-  trusted steps (which Inox gives only with `--trusted-steps`). Clauses
+  trusted steps, where cvc5 couldn't prove a step. Clauses
   are compared as text, up to how cvc5 prints testers (`(is C e)` for
   `((_ is C) e)`), and the clauses of an instance of a template once their
   conjunctions and disjunctions are built as the solver builds them, with

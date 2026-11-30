@@ -163,12 +163,11 @@ class ProofsSuite extends AnyFunSuite {
       Left("clause 1 of the solver's session is the clause of no rule"))
   }
 
-  test("A CPC answer is unwrapped, and its errors are refused, and its trusted steps unless they are asked for") {
+  test("A CPC answer is unwrapped, with its trusted steps, and its errors are refused") {
     assert(Certificates.cpc("(\n(assume @p1 a)\n(step @p2 false :rule resolution)\n)") ==
       Right(Seq(parsed("(assume @p1 a)").head, parsed("(step @p2 false :rule resolution)").head)))
     assert(Certificates.cpc("(error \"no proof\")") == Left("cvc5 answered: (error \"no proof\")"))
-    assert(Certificates.cpc("(\n(step @p1 a :rule trust)\n)") == Left("cvc5's proof has trusted steps"))
-    assert(Certificates.cpc("(\n(step @p1 a :rule trust)\n)", trusted = true).map(_.size) == Right(1))
+    assert(Certificates.cpc("(\n(step @p1 a :rule trust)\n)").map(_.size) == Right(1))
     assert(Certificates.cpc("((a)").isLeft)
     assert(Certificates.cpc("unsat") == Left("cvc5 answered: unsat"))
   }

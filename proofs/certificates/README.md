@@ -15,7 +15,7 @@ This directory checks certificates apart from the solver, in two steps.
    the solver may have inlined their bindings). It shares
    no code with the solver. With `--cpc <dir>`, it writes the CPC proof of each
    certificate that holds to `<dir>`. A certificate whose proof has trusted
-   steps, which Inox gives with `--trusted-steps`, is refused unless the
+   steps, where cvc5 couldn't prove a step, is refused unless the
    checker is run with `--trusted`, and then holds only if what they conclude
    does.
 

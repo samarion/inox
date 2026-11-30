@@ -262,9 +262,8 @@ doesn't support them yet.
 
 Where cvc5 can't prove a step, as of most constraints over floating-point
 numbers, its proof has a trusted step (`:rule trust`), which concludes what it
-trusts. Such a proof gives no certificate, unless `optTrustedSteps` is set
-(`--trusted-steps`, or `(set-option :trusted-steps true)` in the input). The
-certificate then holds only if what the trusted steps conclude does: the
-Scala checker accepts it with `--trusted`, and Ethos says `incomplete` of its
-proof, which `check.sh` accepts with `TRUSTED=1`. The checker in Lean refuses
-it, since no theorem can rest on a trusted step.
+trusts. The certificate keeps it, and it holds only if what the trusted steps
+conclude does: it is the checkers' to accept or refuse them. The Scala checker
+accepts them only with `--trusted`, and Ethos says `incomplete` of such a
+proof, which `check.sh` accepts only with `TRUSTED=1`. The checker in Lean
+refuses them, since no theorem can rest on a trusted step.

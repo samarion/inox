@@ -495,8 +495,8 @@ def check (certificate : Sexp) : Check Checked := do
         if !asserted.contains (text (testers assumed)) && !asserted.contains (text (testers (inlined assumed))) then
           fail s!"the proof assumes {text assumed}, which the script doesn't assert"
       | _ => pure ()
-    -- a trusted step concludes what it trusts, which no theorem can (see Inox's option
-    -- `trusted-steps`): only the checker in Scala accepts them, when asked to
+    -- a trusted step concludes what it trusts, which no theorem can: only the checker in Scala
+    -- accepts them, when asked to
     let trusted := cpc.filter fun
       | .expr (.atom "step" :: items) =>
         (items.zip (items.drop 1)).any fun | (.atom ":rule", .atom "trust") => true | _ => false
