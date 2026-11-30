@@ -42,7 +42,14 @@ class ReasonsToUnknownSuite extends AnyFunSuite {
   // Holds by induction only, so unrolling never proves it: f(x) == 0 for every x
   private val needsInduction = Not(FunctionInvocation(fID, Seq(), Seq(x)) === E(BigInt(0)))
 
-  private case class SmtSolver(name: String, available: () => Boolean, rlimit: IntOptionDef)
+  /** A solver with its resource limit options. `limit` is a resource limit that the hard query
+    * exhausts quickly, of `units` resource units. One unit of cvc4 or cvc5 takes much longer than
+    * one of z3: a million (their least `--cvc4-rlimit` and `--cvc5-rlimit`) take seconds, and over a
+    * minute on a loaded CI runner, so they are limited directly with a lower `--rlimit-per`. Units
+    * are counted the same on every platform: only the time they take differs.
+    */
+  private case class SmtSolver(name: String, available: () => Boolean, rlimit: IntOptionDef,
+                               limit: Seq[OptionValue[?]], units: Long)
 
   /** Cancels the test when the solver isn't available, or fails it when the solver is required
     * (see [[SolverTestSuite.requiredSolvers]]).
@@ -51,13 +58,21 @@ class ReasonsToUnknownSuite extends AnyFunSuite {
     if (SolverTestSuite.requiredSolvers(name)) assert(available, s"Solver $name is required but isn't available")
     else assume(available, s"$name is not available")
 
-  private val smtSolvers = Seq(
-    SmtSolver("smt-z3", () => SolverFactory.hasZ3, smtlib.optZ3Rlimit),
-    SmtSolver("nativez3", () => SolverFactory.hasNativeZ3, smtlib.optZ3Rlimit),
-    SmtSolver("unrollz3", () => SolverFactory.hasNativeZ3, smtlib.optZ3Rlimit),
-    SmtSolver("smt-cvc4", () => SolverFactory.hasCVC4, smtlib.optCVC4Rlimit),
-    SmtSolver("smt-cvc5", () => SolverFactory.hasCVC5, smtlib.optCVC5Rlimit)
-  )
+  private val smtSolvers = {
+    val million = 1000000L
+    def z3(name: String, available: () => Boolean) =
+      SmtSolver(name, available, smtlib.optZ3Rlimit, Seq(smtlib.optZ3Rlimit(1)), million)
+    val cvcUnits = 100000L
+    Seq(
+      z3("smt-z3", () => SolverFactory.hasZ3),
+      z3("nativez3", () => SolverFactory.hasNativeZ3),
+      z3("unrollz3", () => SolverFactory.hasNativeZ3),
+      SmtSolver("smt-cvc4", () => SolverFactory.hasCVC4, smtlib.optCVC4Rlimit,
+        Seq(smtlib.optCVC4Options(Set(s"--rlimit-per=$cvcUnits"))), cvcUnits),
+      SmtSolver("smt-cvc5", () => SolverFactory.hasCVC5, smtlib.optCVC5Rlimit,
+        Seq(smtlib.optCVC5Options(Set(s"--rlimit-per=$cvcUnits"))), cvcUnits)
+    )
+  }
 
   /** Checks `expr` with a fresh solver and returns the response with the solver's flags
     * (resourceLimitReached, unrollBoundReached). The timeout keeps a failing test from hanging. */
@@ -76,7 +91,7 @@ class ReasonsToUnknownSuite extends AnyFunSuite {
   for (solver <- smtSolvers) {
     test(s"${solver.name}: exhausting the resource limit is reported") {
       requireSolver(solver.name, solver.available())
-      val (res, resourceOut, boundHit) = check(solver.name, Seq(solver.rlimit(1)), hard)
+      val (res, resourceOut, boundHit) = check(solver.name, solver.limit, hard)
       assert(res == Unknown)
       assert(resourceOut)
       assert(!boundHit)
@@ -84,18 +99,18 @@ class ReasonsToUnknownSuite extends AnyFunSuite {
 
     test(s"${solver.name}: answers within the resource limit aren't resource-outs") {
       requireSolver(solver.name, solver.available())
-      val (unsat, unsatOut, _) = check(solver.name, Seq(solver.rlimit(1)), x > E(BigInt(0)) && x < E(BigInt(0)))
+      val (unsat, unsatOut, _) = check(solver.name, solver.limit, x > E(BigInt(0)) && x < E(BigInt(0)))
       assert(unsat == Unsat)
       assert(!unsatOut)
 
-      val (sat, satOut, _) = check(solver.name, Seq(solver.rlimit(1)), x > E(BigInt(0)))
+      val (sat, satOut, _) = check(solver.name, solver.limit, x > E(BigInt(0)))
       assert(sat == Sat)
       assert(!satOut)
     }
 
     test(s"${solver.name}: the reason describes the last check only") {
       requireSolver(solver.name, solver.available())
-      val ctx = TestContext(Options(Seq(optSelectedSolvers(Set(solver.name)), solver.rlimit(1))))
+      val ctx = TestContext(Options(optSelectedSolvers(Set(solver.name)) +: solver.limit))
       val factory = program.getSolver(ctx).withTimeout(60.seconds)
       val s = factory.getNewSolver()
       try {

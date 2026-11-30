@@ -38,21 +38,34 @@ class ResourceUsageSuite extends AnyFunSuite {
       (for (Seq(p, q) <- pigeons.combinations(2)) yield Not(p === q)))
   }
 
-  private case class SmtSolver(name: String, available: () => Boolean, rlimit: IntOptionDef)
+  /** A solver with its resource limit options. `limit` is a resource limit that the hard query
+    * exhausts quickly, of `units` resource units. One unit of cvc4 or cvc5 takes much longer than
+    * one of z3: a million (their least `--cvc4-rlimit` and `--cvc5-rlimit`) take seconds, and over a
+    * minute on a loaded CI runner, so they are limited directly with a lower `--rlimit-per`. Units
+    * are counted the same on every platform: only the time they take differs.
+    */
+  private case class SmtSolver(name: String, available: () => Boolean, rlimit: IntOptionDef,
+                               limit: Seq[OptionValue[?]], units: Long)
 
   private def requireSolver(name: String, available: Boolean): Unit =
     if (SolverTestSuite.requiredSolvers(name)) assert(available, s"Solver $name is required but isn't available")
     else assume(available, s"$name is not available")
 
-  private val smtSolvers = Seq(
-    SmtSolver("smt-z3", () => SolverFactory.hasZ3, smtlib.optZ3Rlimit),
-    SmtSolver("nativez3", () => SolverFactory.hasNativeZ3, smtlib.optZ3Rlimit),
-    SmtSolver("unrollz3", () => SolverFactory.hasNativeZ3, smtlib.optZ3Rlimit),
-    SmtSolver("smt-cvc4", () => SolverFactory.hasCVC4, smtlib.optCVC4Rlimit),
-    SmtSolver("smt-cvc5", () => SolverFactory.hasCVC5, smtlib.optCVC5Rlimit)
-  )
-
-  private val million = 1000000L
+  private val smtSolvers = {
+    val million = 1000000L
+    def z3(name: String, available: () => Boolean) =
+      SmtSolver(name, available, smtlib.optZ3Rlimit, Seq(smtlib.optZ3Rlimit(1)), million)
+    val cvcUnits = 100000L
+    Seq(
+      z3("smt-z3", () => SolverFactory.hasZ3),
+      z3("nativez3", () => SolverFactory.hasNativeZ3),
+      z3("unrollz3", () => SolverFactory.hasNativeZ3),
+      SmtSolver("smt-cvc4", () => SolverFactory.hasCVC4, smtlib.optCVC4Rlimit,
+        Seq(smtlib.optCVC4Options(Set(s"--rlimit-per=$cvcUnits"))), cvcUnits),
+      SmtSolver("smt-cvc5", () => SolverFactory.hasCVC5, smtlib.optCVC5Rlimit,
+        Seq(smtlib.optCVC5Options(Set(s"--rlimit-per=$cvcUnits"))), cvcUnits)
+    )
+  }
 
   private def fOf(e: Expr): Expr = FunctionInvocation(fID, Seq(), Seq(e))
 
@@ -122,13 +135,13 @@ class ResourceUsageSuite extends AnyFunSuite {
 
     test(s"${solver.name}: a check stopped by the resource limit spent that limit") {
       requireSolver(solver.name, solver.available())
-      withSolver(solver.name, solver.rlimit(1)) { s =>
+      withSolver(solver.name, solver.limit*) { s =>
         s.assertCnstr(hard)
         assert(s.check(Simple) == Unknown)
         assert(s.resourceLimitReached)
         val spent = s.resourceUsage.usage.get
         // cvc5 only notices that it is over its limit after a few more units
-        assert(spent >= million && spent <= million + million / 10)
+        assert(spent >= solver.units && spent <= solver.units + solver.units / 10)
       }
     }
   }
