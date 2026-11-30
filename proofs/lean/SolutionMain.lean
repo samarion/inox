@@ -115,11 +115,12 @@ def joined (certificate : Logos.Sexp) (cr : Option (Checked × TermSteps))
   match Inox.Joined.readInput certificate, cr with
   | .ok R, some (checked, r) =>
     let L := if heuristic then Inox.Joined.Link.of R r else Inox.Joined.Link.choose certificate checked R r
-    if reachedCheckT r (L.refinements R) (Inox.Joined.resultRefsOf R r L) &&
-        Inox.Joined.linkCheck R r L && Inox.Joined.typedCheck R r L && R.funTysOk then
+    let reached := reachedCheckU r (L.refinements R) (Inox.Joined.resultRefsOf R r L) true
+      (Inox.Joined.appRefsOf R r L)
+    if reached && Inox.Joined.linkCheck R r L && Inox.Joined.typedCheck R r L && R.funTysOk then
       (true, "the input has no solution")
     else if R.isFalse then (true, "the input has no solution: a constraint simplifies to false")
-    else if !reachedCheckT r (L.refinements R) (Inox.Joined.resultRefsOf R r L) then
+    else if !reached then
       (false, "the facts aren't reached in the program of the refined fields of the input")
     else if !Inox.Joined.typedCheck R r L then
       (false, "the refinements of the fields of Logos aren't those of the input")
