@@ -1272,6 +1272,12 @@ def concluded : Term → List Term
   | .Apply f a => concluded f ++ concluded a
   | _ => []
 
+/-- `t` has a conditional. -/
+def hasIte : Term → Bool
+  | .UOp .ite => true
+  | .Apply f a => hasIte f || hasIte a
+  | _ => false
+
 /-- The constants among the conjuncts of `t`. -/
 def conjConsts : Term → List Term
   | .Apply (.Apply (.UOp .and) a) b => conjConsts a ++ conjConsts b
@@ -1292,9 +1298,10 @@ implication in the value of a definition of `fresh`, as the result of a function
 constrains in the conjunction of a typing, or that ends the disjunction of such a value, as the
 rest of the dispatch of an application, or that is the typing of a term in the unrolling of a
 typing (`typingConsts`) of a definition, or that a fact `(=> b (= tp e))` unfolds, which the
-definitions may mention, and that is not the constant of a step: such a constant may be true. Nothing relies on this: the check decides that the steps are fresh. -/
+definitions may mention, unless `skip` takes it, and that is not the constant of a step: such a
+constant may be true. Nothing relies on this: the check decides that the steps are fresh. -/
 def unconstrained (eqs : List Equation) (base : List Term) (fresh : List Step) (defs : List Term)
-    (facts : List Term) : List Step :=
+    (facts : List Term) (skip : Term → Bool := fun _ => false) : List Step :=
   let namesB := addClauseNames {} (base ++ eqs.map (·.term))
   let names0 := addClauseNames namesB defs
   let names := addClauseNames names0 (fresh.flatMap (·.clauses))
@@ -1309,7 +1316,8 @@ def unconstrained (eqs : List Equation) (base : List Term) (fresh : List Step) (
   let typings := defs.flatMap (fun d => match d with
     | .Apply (.Apply (.UOp .eq) _) rhs => typingConsts rhs
     | _ => []) ++ facts.filterMap fun t => match t with
-    | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) c@(.UConst _ _)) _) => some c
+    | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) c@(.UConst _ _)) _) =>
+      if skip c then none else some c
     | _ => none
   let ok (names : Std.HashSet SmtEval.native_String) (c : Term) : Bool :=
     match asConst (__eo_to_smt c) with
@@ -1400,7 +1408,18 @@ def termStepsOf (checked : Checked) (terms : List Term) : Except String TermStep
           else out
         (out, cs.drop n, ds.drop nd)) ([], ruleTerms, defs)
     let facts := facts ++ completeFacts.map (·.1)
-    let fresh := unconstrained eqs base fresh defs facts ++ fresh
+    -- a constant that a fact `(=> b (= c e))` unfolds and that has a definition over the
+    -- symbols of the query only, without conditionals, as the instance of a quantifier, is that
+    -- definition, where it can be a step, and may be true otherwise
+    let defd (c : Term) : Bool := defs.any fun d => match d with
+      | .Apply (.Apply (.UOp .eq) v) rhs => v == c && ground rhs && !hasIte rhs
+      | _ => false
+    let tried :=
+      addDefinitions eqs base (unconstrained eqs base fresh defs facts defd ++ fresh) defs
+    let placed (c : Term) : Bool := defd c && tried.any fun st => match st with
+      | .define c' _ => c' == c
+      | _ => false
+    let fresh := unconstrained eqs base fresh defs facts placed ++ fresh
     .ok { assums := [], base, fresh := addDefinitions eqs base fresh defs,
           facts, derived, equations := eqs,
           instances := instances.1, shared := trues, axioms := axioms.length,

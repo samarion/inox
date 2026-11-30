@@ -3304,6 +3304,8 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
       ps.all (pickOk M S.wraps ω tps) && trueCheck S M ω tps n (uwctx Γ S.wraps ω ps) body b'
     | .Implies p q, .Or [na, b''] =>
       lowersCheck S 1000 Γ (.Not p) na .any && trueCheck S M ω tps n Γ q b''
+    | .Or [a, q], .Or [a', b''] =>
+      lowersCheck S 1000 Γ a a' .any && trueCheck S M ω tps n Γ q b''
     | _, _ => false
 
 open Classical in
@@ -3725,6 +3727,45 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
             simp only [feval]
             rw [feval_or]
             simp [feval_bool, e1 f hf]
+        · cases he
+        · cases he
+      · next a q a' b'' =>
+        simp only [Bool.and_eq_true] at h
+        obtain ⟨ha, hq⟩ := h
+        intro f hf
+        simp only [feval] at he
+        rw [feval_or] at he
+        split at he
+        · next c hc =>
+          obtain ⟨_, _, r1, e1⟩ :=
+            lowers_eval0U hO hF hC hG hApp hUn hUnT hInl hRef hBase hS0 hNR fuel.toNat
+                ((lowers_sound _ 1000).1 _
+                _ _ _ ha)
+            B env env' hE fuel (Int.self_le_toNat fuel) _ (Lowered.eval_bool_ok hc)
+          rw [vr_bool r1] at e1
+          cases c with
+          | true =>
+            simp only [feval]
+            rw [feval_or]
+            simp [feval_bool, e1 f hf]
+          | false =>
+            simp only [Bool.false_eq_true, dite_false] at he
+            rw [feval_or] at he
+            split at he
+            · next d hd =>
+              cases d with
+              | true =>
+                have e2 := true_sound hO hF hC hG hApp hUn hUnT hInl hRef hBase hS0 hNR hU htps n
+                    Γ env q b'' fuel hty hE hq (Lowered.eval_bool_ok hd) f hf
+                simp only [feval]
+                rw [feval_or, feval_or]
+                simp [feval_bool, e1 f hf, e2]
+              | false =>
+                simp only [Bool.false_eq_true, dite_false] at he
+                rw [feval_or] at he
+                cases he
+            · cases he
+            · cases he
         · cases he
         · cases he
       · cases h

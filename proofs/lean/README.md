@@ -979,7 +979,9 @@ only. It does, and `reachedCheck` decides it:
   (`Paths.instQuery`, by the theorem of Logos on its rule `instantiate`, in
   [`Inox/Instantiate.lean`](Inox/Instantiate.lean)), maybe implied by the
   typing of their terms, `(=> τ φ)`, as an instance of a template of Inox
-  states it (`instanceOfW`), or follow from the clauses
+  states it (`instanceOfW`), as they are or with the definitions of the local
+  symbols of their instances in place (`substitutedE`, where the definitions as
+  terms of Eo translate to the substituted clause), or follow from the clauses
   of the steps and the facts accepted otherwise (`entailedBy` of
   [`Inox/Entailed.lean`](Inox/Entailed.lean)): under each value of a Boolean
   that is the premise of an implication, the literals that the clauses make
