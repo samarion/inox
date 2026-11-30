@@ -1414,7 +1414,10 @@ it with its body, whose first parameter is the lambda, and where the value of th
 is the first argument of a call that gives a value, its body gives that value too. -/
 def LamBody (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
     (Γ : List (Id × Ty)) (env : Env) (e : Equation) : Prop :=
-  sigOf e ∈ S ∧ HasTy D S (sigOf e).params (bodyOf e) (sigOf e).ret ∧
+  (∃ s ∈ S, s.name = (sigOf e).name ∧ s.params.map Prod.snd = (sigOf e).params.map Prod.snd ∧
+    s.ret = (sigOf e).ret) ∧ ((sigOf e).params.map Prod.fst).Nodup ∧
+    (∀ p ∈ (sigOf e).params, ∀ s' ∈ S, p.1 ≠ s'.name) ∧
+    HasTy D S (sigOf e).params (bodyOf e) (sigOf e).ret ∧
     e.params = ptys D (sigOf e).params ∧
     __eo_to_smt e.term = .eq
       (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)
@@ -1441,7 +1444,7 @@ theorem lamEq_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pr
   · next g lhs rhs =>
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at h
     obtain ⟨⟨hg, hreach⟩, e, he, ⟨⟨⟨hinst, hhead⟩, hvar⟩, hfirst⟩⟩ := h
-    obtain ⟨hs, hbty, hpe, hterm, hsem⟩ := hL e he
+    obtain ⟨⟨s0, hs0, hs0n, hs0p, hs0r⟩, hpnd, hfr, hbty, hpe, hterm, hsem⟩ := hL e he
     simp only [eqInstB, Bool.and_eq_true, decide_eq_true_eq] at hinst
     obtain ⟨⟨hparams, hb⟩, hsubst⟩ := hinst
     obtain ⟨hσ, _⟩ := params_of_paramsB hty hM.wf hparams
@@ -1463,25 +1466,33 @@ theorem lamEq_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pr
       called_of_reachedBy hO hty hS hP hE hM hJ hK hreach
     subst hl
     simp only [lhsOf, hterm, smtHead_spine, smtHead] at hhead
-    have hss : sigOf e = s' := sig_eq_of_name hS.nodup hs hs'S (nm_inj (uconst_inj hhead))
+    have hss : s0 = s' :=
+      sig_eq_of_name hS.nodup hs0 hs'S (hs0n.trans (nm_inj (uconst_inj hhead)))
     subst hss
+    have hvs0 := hvs
+    replace hvs : List.Forall₂ (HasV D) vs ((sigOf e).params.map Prod.snd) := hs0p ▸ hvs
+    have hhd : SmtTerm.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty =
+        .UConst (nm s0.name) (s0.toDef D).ty := by
+      rw [hs0n, toDef_ty_eq hs0p.symm hs0r.symm]
+    replace hcall : fcall G O P n (sigOf e).name [] [] vs = .Ok v := hs0n ▸ hcall
     rw [hs', hterm, eval_eq_term]
     simp only [smtArgs_spine, smtArgs, List.nil_append] at hfirst hs' ⊢
     rw [hus, hpe]
     -- the lambda is a variable of the query, whose value is the first argument
     unfold lamVarB at hvar
     rw [hpe] at hvar hfirst
-    obtain ⟨hwf', hcallsT, hVgen⟩ := bound_model (G := G) (O := O) (P := P) hS hs hM.wf hvs
+    obtain ⟨hwf', hcallsT, hVgen⟩ := bound_model' (G := G) (O := O) (P := P) hS hfr hM.wf hvs
     have hnd : ((ptys D (sigOf e).params).map Prod.fst).Nodup := by
       have : (ptys D (sigOf e).params).map Prod.fst = ((sigOf e).params.map Prod.fst).map nm := by
         simp [ptys, List.map_map, Function.comp_def]
       rw [this]
-      exact (hS.pnodup _ hs).map (fun _ _ h => nm_inj h)
+      exact hpnd.map (fun _ _ h => nm_inj h)
     have hlen : (vs.map (trV D)).length = (ptys D (sigOf e).params).length := by
       simpa [ptys] using hvs.length_eq
     have hlc := eval_consts M (ptys D (sigOf e).params) (vs.map (trV D)) [] hnd hlen (by simp)
     rw [List.nil_append] at hlc
-    rw [eval_spine _ _ _ rfl, hlc, hcallsT n (hM.calls n) _ hs [] vs v hvs hcall]
+    rw [eval_spine _ _ _ rfl, hlc, hhd,
+      hcallsT n (hM.calls n) _ hs0 [] vs v hvs0 (hs0n ▸ hcall)]
     obtain ⟨bs, hbs⟩ := bind_all_ok (ids := (sigOf e).params.map Prod.fst) (vs := vs)
       (by simpa using hvs.length_eq.symm)
     have hEb : EnvTy D (sigOf e).params (Env.Env (bind_types [] [] []) bs) := by
@@ -2492,7 +2503,7 @@ theorem noFail_sound (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env}
     cases b
     · rfl
     exfalso
-    obtain ⟨_, hbty, _, _, _⟩ := hL e he
+    obtain ⟨_, _, _, hbty, _, _, _⟩ := hL e he
     have htyped' : List.Forall₂ (HasV D) (c :: ws) ((sigOf e).params.map Prod.snd) := by
       rw [simpleEqs_eq hetys]; exact htyped
     obtain ⟨bs, hbs⟩ := bind_all_ok (ids := (sigOf e).params.map Prod.fst) (vs := c :: ws)
@@ -2570,7 +2581,8 @@ theorem witClause_sound (hS : SigOk D S) {Γ : List (Id × Ty)} {env : Env}
     · cases h; simp_all
 
 /-- The clauses about the applications of lambdas hold. -/
-theorem lamClauses_sound (hty : LogosTyping) (hS : SigOk D S) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {M : SmtModel}
+theorem lamClauses_sound (hty : LogosTyping) (hS : SigOk D S) {Γ : List (Id × Ty)} {env : Env}
+    (hE : EnvTy D Γ env) {M : SmtModel}
     (hA : Agrees G O P D S Γ env M) (hw : model_wf M) {Ls : List Equation}
     (hL : ∀ e ∈ Ls, LamBody G O P D S Γ env e) {r : TermSteps}
     (hF : Ls ≠ [] → FailOk G O P D S Γ env Ls (failFnsOf r D S Γ))
@@ -2880,7 +2892,8 @@ theorem no_solution_of_reachedA {G : Graph} {O : Oracle} (sound : LogosSound) (h
           (varsOf (sigsR r) r.query) (Env.Env [] bs) Ls
           (failFnsOf r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query))) →
       (∀ bs, bind_all ((varsOf (sigsR r) r.query).map Prod.fst) vs = .Ok bs → Ls ≠ [] →
-        WitOk G O (programWithR (dataOf r) Rf r.equations extra) (dataOf r) (Env.Env [] bs) (witsOf r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query))) →
+        WitOk G O (programWithR (dataOf r) Rf r.equations extra) (dataOf r) (Env.Env [] bs)
+          (witsOf r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query))) →
       ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra)
         (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs := by
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
