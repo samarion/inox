@@ -5,6 +5,7 @@ import Inox.Lowered
 import Inox.MergeFn
 import Inox.Simplified
 import Inox.Closures
+import Inox.ExtSteps
 import Inox.Countable
 
 /-!
@@ -1268,30 +1269,34 @@ theorem typed_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hR : R.funTysOk 
 /-- What the constraint `q` is after the steps of its simplification, if they hold. -/
 def InputRead.finalOf (R : InputRead) (q : Expr) : Expr :=
   match R.simps.find? (fun p => exprEq 1000 p.1 q) with
-  | some (_, ss) => (Inox.Closures.stepsApplyX R.ctors R.sorts R.funs R.extEq R.facts ss q).getD q
+  | some (_, ss) =>
+    (Inox.ExtSteps.stepsApplyXY R.ctors R.sorts R.funs R.extEq R.facts [] ss q).getD q
   | none => q
 
 /-- The constraints after their simplifications. -/
 def InputRead.final (R : InputRead) : List Expr := R.query.map R.finalOf
 
 theorem finalOf_refines {O : Oracle} (hO : O.Sound) (R : InputRead) (q : Expr) :
-    Inox.Closures.RefinesX (O := O) (P := R.program) R.facts q (R.finalOf q) := by
+    Inox.ExtSteps.RefinesB O R.program R.facts q (R.finalOf q) := by
   unfold InputRead.finalOf
   split
   · next ss _ =>
-    cases h : Inox.Closures.stepsApplyX R.ctors R.sorts R.funs R.extEq R.facts ss q with
-    | none => exact Inox.Closures.refinesX_of Inox.Simplified.refines_refl
+    cases h : Inox.ExtSteps.stepsApplyXY R.ctors R.sorts R.funs R.extEq R.facts [] ss q with
+    | none => exact Inox.ExtSteps.refinesB_refl
     | some e =>
       simp only [Option.getD_some]
-      exact Inox.Closures.stepsApplyX_refines (P := R.program) hO rfl
-        (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) R.facts ss q e h
-  · exact Inox.Closures.refinesX_of Inox.Simplified.refines_refl
+      exact Inox.ExtSteps.stepsApplyXY_refines (P := R.program) hO rfl
+        (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) R.facts [] ss q e h
+  · exact Inox.ExtSteps.refinesB_refl
 
 /-- What the constraint `q` is after the steps of its simplification that hold, each where those
 before it that hold have been taken, without the facts of the variables. -/
 def InputRead.partialOf (R : InputRead) (q : Expr) : Expr :=
   match R.simps.find? (fun p => exprEq 1000 p.1 q) with
-  | some (_, ss) => Inox.Closures.stepsPartialX R.ctors R.sorts R.funs R.extEq [] ss q
+  | some (_, ss) =>
+    let e := Inox.ExtSteps.stepsPartialXY R.ctors R.sorts R.funs R.extEq [] [] ss q
+    Inox.ExtSteps.stepsPartialXY R.ctors R.sorts R.funs R.extEq [] []
+      (Inox.ExtSteps.expandSteps [] 1000 e) e
   | none => q
 
 /-- The types of integers, booleans, and the type parameters, which no type argument binds at the
@@ -1399,7 +1404,10 @@ def InputRead.neEmpty (R : InputRead) : Expr → Bool
 /-- Whether a constraint of the input is, after the steps of its simplification that hold, one
 that never evaluates to `true`, or one of `neEmpty`. -/
 def InputRead.isFalse (R : InputRead) : Bool :=
-  R.query.any fun q => neverTop 1000 (R.partialOf q) || R.neEmpty q
+  R.query.any fun q => neverTop 1000 (R.partialOf q) || R.neEmpty q ||
+    (!R.extEq && Inox.Simplified.noEq R.sorts &&
+      Inox.ExtSteps.contraAnd (Inox.ExtSteps.okOf R.ctors R.sorts R.funs) R.ctors R.sorts
+        (R.vars.map Prod.fst) (R.partialOf q))
 
 theorem pht_inhabitants {O : Oracle} (hO : O.Sound) {P : Program} :
     ∀ (ps : List Param) (vars : List Binding),
@@ -1584,28 +1592,56 @@ theorem neEmpty_sound {O : Oracle} (hO : O.Sound) {R : InputRead} {vs : List Val
     · cases hv
     · cases hv
 
+/-- The variables that the bindings of `ids` give values. -/
+theorem bind_names : ∀ {ids : List Id} {vs : List Value} {bs : List Binding},
+    bind_all ids vs = .Ok bs → ∀ y v, lookup_var (env_vars (Env.Env [] bs)) y = .Ok v → y ∈ ids
+  | [], [], bs, h, y, v, hy => by
+    simp [bind_all] at h; subst h; simp [env_vars, lookup_var] at hy
+  | [], _ :: _, _, h, _, _, _ | _ :: _, [], _, h, _, _, _ => by simp [bind_all] at h
+  | x :: ids, u :: vs, bs, h, y, v, hy => by
+    simp only [bind_all] at h
+    cases hr : bind_all ids vs with
+    | Ok rest =>
+      rw [hr] at h
+      cases h
+      by_cases hyx : y = x
+      · exact hyx ▸ List.mem_cons_self
+      · simp only [env_vars, lookup_var, hyx, dite_false] at hy
+        exact List.mem_cons_of_mem _ (bind_names hr y v (by simpa [env_vars] using hy))
+    | _ => rw [hr] at h; cases h
+
 /-- The input has no solution where a constraint of it is, after the steps of its simplification
 that hold, one that never evaluates to `true`: the steps keep the values of the constraints up to
-closures, so at a Boolean they keep them; or where one is that a variable of a type of
-`emptySetTy` isn't the empty set. -/
+closures, so at a Boolean they keep them; or one that is a conjunction with a conjunct and its
+negation up to names; or where one is that a variable of a type of `emptySetTy` isn't the empty
+set. -/
 theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead}
     (h : R.isFalse = true) : ∀ vs, ¬ InputSolution O R vs := by
   intro vs ⟨hvs, _, bs, hbs, hsol⟩
   obtain ⟨q, hq, hn⟩ := List.any_eq_true.mp h
   obtain ⟨n, hv⟩ := hsol q hq
-  rw [Bool.or_eq_true] at hn
-  rcases hn with hn | hn
-  swap
-  · exact neEmpty_sound hO hn hvs hbs hv
-  have hr : Inox.Closures.RefinesX (O := O) (P := R.program) [] q (R.partialOf q) := by
+  have hr : Inox.ExtSteps.RefinesB O R.program [] q (R.partialOf q) := by
     unfold InputRead.partialOf
     split
-    · exact Inox.Closures.stepsPartialX_refines (P := R.program) hO rfl
-        (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) [] _ q
-    · exact Inox.Closures.refinesX_of Inox.Simplified.refines_refl
-  obtain ⟨v', hv', hx⟩ := hr n _ _ (fun _ h => by simp at h) hv
-  rw [Inox.Closures.ext_bool hx] at hv'
-  exact neverTop_sound hO 1000 bs _ hn hv'
+    · exact Inox.ExtSteps.refinesB_trans
+        (Inox.ExtSteps.stepsPartialXY_refines (P := R.program) hO rfl
+          (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) [] [] _ q)
+        (Inox.ExtSteps.stepsPartialXY_refines (P := R.program) hO rfl
+          (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) [] [] _ _)
+    · exact Inox.ExtSteps.refinesB_refl
+  have hv' := hr n _ _ (fun _ h => by simp at h) hv
+  rw [Bool.or_eq_true, Bool.or_eq_true] at hn
+  rcases hn with (hn | hn) | hn
+  · exact neverTop_sound hO 1000 bs _ hn hv'
+  · exact neEmpty_sound hO hn hvs hbs hv
+  · simp only [Bool.and_eq_true, Bool.not_eq_true'] at hn
+    obtain ⟨⟨hfe, hne⟩, hc⟩ := hn
+    have hP : R.program = .Program R.funs R.ctors R.sorts R.interps .NoFunctionEquality := by
+      simp [InputRead.program, hfe]
+    exact Inox.ExtSteps.contraAnd_sound hO
+      (fun c => by rw [hP]; exact Inox.Simplified.sort_equality_none hne c)
+      (by rw [hP]; rfl) hP (Inox.ExtSteps.okOf_sound R.ctors R.sorts R.funs)
+      (fun y v hy => bind_names hbs y v hy) hc hv'
 
 /-- The expression that a source expression of the simplifications assumes the typing of its
 free variables of, and how many of them it assumes. -/
@@ -9375,8 +9411,8 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           obtain ⟨v, hv1, hv2⟩ := bind_lookup_typed R.vars vs bs hbs hvs p.1 T hT
           exact ⟨v, hv1, primValue_of_typed hpT (typed_of_not_fun hv2 (by simp [hpT]))⟩
         · cases hpf
-    obtain ⟨_, hn, hx⟩ := finalOf_refines hO R q0 n _ _ hfacts hn0
-    rw [Inox.Closures.ext_bool hx, hfq] at hn
+    have hn := finalOf_refines hO R q0 n _ _ hfacts hn0
+    rw [hfq] at hn
     obtain ⟨Nt, hNt⟩ := fuel_all _ (typings_hold hO hbs hvsI)
     have hqN := (Inox.FMono.feval_mono_all ((le_max_left n Nt).trans (le_max_left _ 0)) q _).ok
       ((Inox.FMono.feval_none hO _ _ _).trans hn)

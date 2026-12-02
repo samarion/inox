@@ -1603,6 +1603,17 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   disjunction of `true`, or as a universal quantifier, over types that have
   values (`inhabited`), of such a body: a function value to the integers, the
   Booleans or a type parameter is that of a lambda whose body is a literal.
+  Where functions aren't equal extensionally, the steps also rewrite under the
+  arguments of calls and in the bodies of lambdas, unfold calls at variables,
+  and a constraint may be a conjunction of a conjunct and of its negation up to
+  the names of the binders and of variables bound to variables (`contraAnd`).
+  These steps keep values up to a relation between closures
+  ([`ExtEval.lean`](Inox/ExtEval.lean), [`ExtSteps.lean`](Inox/ExtSteps.lean)):
+  two closures are related where their bodies are equal up to the names of
+  their binders and their environments are related, and evaluation keeps it
+  for the expressions of a fragment without equalities of sorts and with
+  functions whose bodies are in the fragment, so a value that is a Boolean is
+  kept.
   It also holds where a constraint is that a variable of a set of a refinement
   whose predicate is `false` isn't the empty set (`neEmpty`): such a set is
   empty, as Inox types it.
@@ -1656,11 +1667,11 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   `functions-in-sets-and-fields-extensional`, that of `dependent-not-lucky`,
   that of `refined-result-of-a-curried-function` and the regression
   certificates of `LambdaPointers-Issue115`, `FunctionMatchers`,
-  `SchedulerMulti`, the second of `Lambdas3` and the third of `STLCTerms`, and
-  the 3 of `propositional-bound-quantifier`, the 3 unsatisfiable ones of
+  `SchedulerMulti`, the first two of `Lambdas3` and the third of `STLCTerms`,
+  and the 3 of `propositional-bound-quantifier`, the 3 unsatisfiable ones of
   `cache-inductive-adt-inside-and-outside-of-a-quantifier-domain`, that of
   `in-recursive-function-3`, that of `element-in-mask` and that of
-  `sets-with-empty-base-type-are-empty`, 65 in all, as
+  `sets-with-empty-base-type-are-empty`, 66 in all, as
   `inox-solution --input` says.
   The encoders aren't in this theorem yet.
 - **The link between the proof and the script.** The checker checks that each

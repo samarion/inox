@@ -2451,6 +2451,18 @@ def renameStep (e : Expr) (s : Step) : Step :=
     | _, _ => s
   else s
 
+/-- The subterm that the step `s` rewrites, if the rewriting holds up to closures, under the
+facts `Fs` and the variables `G` with the values of closed lambdas. -/
+def leafX (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (s : Step)
+    (Fs : List Fact) (G : List (Id × Expr)) (t : Expr) : Option Expr :=
+  if ruleCheck cs ss s.rule Fs t s.result ||
+    ((s.rule == "evaluate" || s.rule == "unfold" || s.rule == "rename") &&
+      (callCheck cs ss fns t s.result ||
+      vfCheck cs ss [] 100 t s.result || memberCheck cs ss Fs t s.result)) ||
+    (s.rule == "beta" && (betaCheck t s.result || betaVarCheck t s.result)) ||
+    (s.rule == "logic" && (letLitCheck t s.result || testerCheck t s.result)) ||
+    (s.rule == "expand" && gExpand G t s.result) then some s.result else none
+
 /-- `e` after the step `s0`, if it holds, in a program whose functions are `fns`, whose
 constructors are `cs` and that compares functions where `fe`, where the facts `Fs` hold: a step
 that doesn't keep the value through the operands of `rewriteAt` may keep it up to closures,
@@ -2462,16 +2474,7 @@ def stepX (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : 
       else none) (fun Fs t t' => revCheck cs ss s.rule Fs t t') Fs s.pos e with
   | some e1 => some e1
   | none =>
-    if noEq ss then
-      rewriteX fe (noInvCtor cs ss) (fun Fs G t =>
-        if ruleCheck cs ss s.rule Fs t s.result ||
-          ((s.rule == "evaluate" || s.rule == "unfold" || s.rule == "rename") &&
-            (callCheck cs ss fns t s.result ||
-            vfCheck cs ss [] 100 t s.result || memberCheck cs ss Fs t s.result)) ||
-          (s.rule == "beta" && (betaCheck t s.result || betaVarCheck t s.result)) ||
-          (s.rule == "logic" && (letLitCheck t s.result || testerCheck t s.result)) ||
-          (s.rule == "expand" && gExpand G t s.result) then some s.result else none)
-        Fs [] s.pos e
+    if noEq ss then rewriteX fe (noInvCtor cs ss) (leafX cs ss fns s) Fs [] s.pos e
     else none
 
 /-- `e` after the steps `ss`, if each of them holds (`stepX`). -/
@@ -2486,6 +2489,36 @@ def stepsPartialX (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef
     (Fs : List Fact) : List Step → Expr → Expr
   | [], e => e
   | s0 :: steps, e => stepsPartialX cs ss fns fe Fs steps ((stepX cs ss fns fe Fs e s0).getD e)
+
+/-- The rewritings of `leafX` hold up to closures. -/
+theorem leafX_refines {O : Oracle} {P : Program} {fns : List FunDef}
+    {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
+    {eqm : FunctionEquality} (hO : O.Sound) (hP : P = .Program fns cs ss is eqm)
+    (hEq : ∀ c, sort_equality P c = none) (s : Step) (Fs : List Fact) (G : List (Id × Expr))
+    (t t' : Expr) (ht : leafX cs ss fns s Fs G t = some t') :
+    RefinesG (O := O) (P := P) Fs G t t' := by
+  unfold leafX at ht
+  split at ht
+  · next hc =>
+    cases ht
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at hc
+    rcases hc with ((((hc | ⟨_, hc⟩) | ⟨_, hc⟩) | ⟨_, hc⟩) | ⟨_, hc⟩)
+    · exact refinesG_of (refinesX_of (ruleCheck_refines hO ⟨fns, is, eqm, hP⟩ hc))
+    · rcases hc with (hc | hc) | hc
+      · exact refinesG_of (callCheck_refinesX hO hEq hP hc)
+      · intro fuel env v _ _ hv
+        cases env with
+        | Env tys vars =>
+        exact vf_ext hO hEq hP (σ := []) (fun _ _ h => by simp at h) 100 t _ hc hv
+      · exact refinesG_of (refinesX_of (memberCheck_refines hO hP hc))
+    · rcases hc with hc | hc
+      · exact refinesG_of (refinesX_of (betaCheck_refines hO hc))
+      · exact refinesG_of (refinesX_of (betaVarCheck_refines hO hc))
+    · rcases hc with hc | hc
+      · exact refinesG_of (refinesX_of (letLitCheck_refines hO hc))
+      · exact refinesG_of (refinesX_of (testerCheck_refines hc))
+    · exact gExpand_refines hc
+  · cases ht
 
 /-- A step that holds refines the expression that it starts from, up to closures. -/
 theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
@@ -2513,29 +2546,8 @@ theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
     · next hne =>
       have hEq := fun c => (hP ▸ sort_equality_none (fs := fns) (is := is) (eqm := eqm) hne c :
         sort_equality P c = none)
-      refine refinesX_of_G (rewriteX_refines hO hEq hfe (fun c hc tps => construct_noinv' hO hP hc)
-        (fun Fs G t t' ht => ?_) Fs [] s.pos e e1 h)
-      split at ht
-      · next hc =>
-        cases ht
-        simp only [Bool.or_eq_true, Bool.and_eq_true] at hc
-        rcases hc with ((((hc | ⟨_, hc⟩) | ⟨_, hc⟩) | ⟨_, hc⟩) | ⟨_, hc⟩)
-        · exact refinesG_of (refinesX_of (ruleCheck_refines hO ⟨fns, is, eqm, hP⟩ hc))
-        · rcases hc with (hc | hc) | hc
-          · exact refinesG_of (callCheck_refinesX hO hEq hP hc)
-          · intro fuel env v _ _ hv
-            cases env with
-            | Env tys vars =>
-            exact vf_ext hO hEq hP (σ := []) (fun _ _ h => by simp at h) 100 t _ hc hv
-          · exact refinesG_of (refinesX_of (memberCheck_refines hO hP hc))
-        · rcases hc with hc | hc
-          · exact refinesG_of (refinesX_of (betaCheck_refines hO hc))
-          · exact refinesG_of (refinesX_of (betaVarCheck_refines hO hc))
-        · rcases hc with hc | hc
-          · exact refinesG_of (refinesX_of (letLitCheck_refines hO hc))
-          · exact refinesG_of (refinesX_of (testerCheck_refines hc))
-        · exact gExpand_refines hc
-      · cases ht
+      exact refinesX_of_G (rewriteX_refines hO hEq hfe (fun c hc tps => construct_noinv' hO hP hc)
+        (leafX_refines hO hP hEq s) Fs [] s.pos e e1 h)
     · cases h
 
 /-- The steps that hold refine the expression that they start from, up to closures. -/
