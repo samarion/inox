@@ -142,18 +142,23 @@ def closeUnderFast (C : List SmtTerm) (K : List (SmtTerm × Bool)) :
   funext C K
   simp only [closeUnder, closeUnderFast, redM_fun]
 
-/-- `t` has an equality among its conjuncts: `eqSides` may make literals known from it. -/
-def hasEq : SmtTerm → Bool
-  | .eq _ _ => true
-  | .and x y => hasEq x || hasEq y
-  | _ => false
+/-- The equalities among the conjuncts of `t` make no literal known that the reduction `r`
+doesn't already give: each is of terms that are not Boolean, or of terms that both reduce to
+Booleans. -/
+def closedEqs (r : SmtTerm → SmtTerm) : SmtTerm → Bool
+  | .eq x y => decide (__smtx_typeof x ≠ .Bool) ||
+    ((match r x with | .Boolean _ => true | _ => false) &&
+      (match r y with | .Boolean _ => true | _ => false))
+  | .and x y => closedEqs r x && closedEqs r y
+  | _ => true
 
-/-- The clause `c` can't make a literal known that `K` doesn't have, once `K` has the literals
-of all the clauses: an implication whose premise reduces to `false`, or a clause that is not an
-implication and has no equality among its conjuncts. -/
+/-- The clause `c` makes no literal known that the reduction `r` doesn't already give, once the
+literals of all the clauses are known: an implication whose premise reduces to `false`, or whose
+conclusion reduces to `true` with closed equalities, or a clause that is not an implication,
+with closed equalities (`closedEqs`). -/
 def closedClause (r : SmtTerm → SmtTerm) : SmtTerm → Bool
-  | .imp a _ => decide (r a = .Boolean false)
-  | t => !hasEq t
+  | .imp a q => decide (r a = .Boolean false) || (decide (r q = .Boolean true) && closedEqs r q)
+  | t => closedEqs r t
 
 /-- The clauses of `C` that can still make a literal known under literals that `K` is among
 (`closedClause`). -/
