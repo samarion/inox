@@ -800,24 +800,27 @@ of the parameters as Inox types them (`have_types`, `params_have_types`), refine
 the results are of the type of the result as Inox types them (`has_type`), refinements included,
 those nested in it too, where those of a dependent type of function values have the parameters
 bound to the arguments. -/
-def FunTyped (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
+def FunTypedE (O : Oracle) (R : InputRead) (E : List Binding) (T : Ty) (v : Value) : Prop :=
   match T with
   | .FunctionType Ts U => (∃ ps b e, v = .ClosureV ps b e ∧
       erase_all (param_types ps) = erase_all Ts) ∧
     ∀ xs, List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts → ∀ n r,
       apply O R.program n v xs = .Ok r →
         OfTy R.ctors R.sorts (baseTy U) r ∧
-          (O.have_types R.program (Env.Env [] []) xs Ts = true →
-            O.has_type R.program (Env.Env [] []) r U = true)
+          (O.have_types R.program (Env.Env [] E) xs Ts = true →
+            O.has_type R.program (Env.Env [] E) r U = true)
   | .PiType ps U => (∃ qs b e, v = .ClosureV qs b e ∧
       erase_all (param_types qs) = erase_params ps) ∧
     ∀ xs, List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs (param_types ps) → ∀ n r,
       apply O R.program n v xs = .Ok r →
         OfTy R.ctors R.sorts (baseTy U) r ∧
-          (O.params_have_types R.program (Env.Env [] []) xs ps = true →
+          (O.params_have_types R.program (Env.Env [] E) xs ps = true →
             ∃ bs, bind_all (param_ids ps) xs = .Ok bs ∧
-              O.has_type R.program (Env.Env [] (append_env bs [])) r U = true)
+              O.has_type R.program (Env.Env [] (append_env bs E)) r U = true)
   | _ => False
+
+/-- `FunTypedE` in the environment without variables. -/
+abbrev FunTyped (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop := FunTypedE O R [] T v
 
 /-- The value `r` of the result type `U` of a type of function values of integers and Booleans
 is, where `U` is a type of function values of integers and Booleans to integers or Booleans, a
@@ -952,7 +955,7 @@ theorem closure_of_typed {v : Value} {p : List Param → Prop}
 
 theorem funTyped_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty} {v : Value}
     (h : FunTyped O R T v) : FunPlain O R T v := by
-  unfold FunTyped at h; unfold FunPlain
+  unfold FunTyped FunTypedE at h; unfold FunPlain
   split at h
   · exact ⟨closure_of_typed h.1, fun xs hxs n r ha => ⟨(h.2 xs hxs n r ha).1,
       fun hTs => funInner_of hO ((h.2 xs hxs n r ha).2 (have_types_intOrBool hO hxs hTs))⟩⟩
@@ -1235,7 +1238,7 @@ theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty} {v :
       unfold plainRes
       revert hA
       cases baseTy U <;> simp [isArrow, FunInner]
-  all_goals first | (simp [FunTyped] at h; done) | skip
+  all_goals first | (simp [FunTyped, FunTypedE] at h; done) | skip
   next ps U =>
     refine ⟨closure_of_typed h.1, fun xs hxs n r ha => ?_⟩
     by_cases hA : isArrow (baseTy U) = true
