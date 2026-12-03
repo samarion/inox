@@ -1051,31 +1051,40 @@ def pShape : Expr → Bool
   | .Not a => pShape a
   | _ => false
 
-/-- Where the variables of the environment are integers that `ρ` gives, a predicate of `pShape`
-has the value that `pevalE` gives it. -/
-theorem eval_pevalE {O : Oracle} {P : Program} {fuel : Int} {env : Env} {ρ : List (Id × Value)}
-    (hρ : ∀ x w, lookup_var (env_vars env) x = .Ok w → ρ.lookup x = some w ∧ ∃ i, w = .IntV i) :
-    ∀ p, pShape p = true → ∀ v, eval O P fuel env p = .Ok v →
+/-- The variables of a predicate of `pShape`. -/
+def pVars : Expr → List Id
+  | .Variable x => [x]
+  | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b => pVars a ++ pVars b
+  | .Not a => pVars a
+  | _ => []
+
+/-- Where the variables of a predicate of `pShape` are integers in the environment that `ρ`
+gives, it has the value that `pevalE` gives it. -/
+theorem eval_pevalV {O : Oracle} {P : Program} {fuel : Int} {env : Env} {ρ : List (Id × Value)} :
+    ∀ p, pShape p = true →
+      (∀ x ∈ pVars p, ∀ w, lookup_var (env_vars env) x = .Ok w →
+        ρ.lookup x = some w ∧ ∃ i, w = .IntV i) →
+      ∀ v, eval O P fuel env p = .Ok v →
       pevalE ρ p = some v ∧ ∀ w, v = w → (∃ i, w = .IntV i) ∨ ∃ b, w = .BoolV b := by
   intro p
   induction hn : sizeOf p using Nat.strong_induction_on generalizing p with
   | _ n ih =>
   cases p with
   | IntegerLiteral i =>
-    intro _ v hv
+    intro _ hρ v hv
     simp only [eval, Result.Ok.injEq] at hv; subst hv
     exact ⟨rfl, fun w hw => .inl ⟨i, hw.symm⟩⟩
   | BooleanLiteral b =>
-    intro _ v hv
+    intro _ hρ v hv
     simp only [eval, Result.Ok.injEq] at hv; subst hv
     exact ⟨rfl, fun w hw => .inr ⟨b, hw.symm⟩⟩
   | Variable x =>
-    intro _ v hv
+    intro _ hρ v hv
     simp only [eval] at hv
-    obtain ⟨h1, i, rfl⟩ := hρ x v hv
+    obtain ⟨h1, i, rfl⟩ := hρ x (by simp [pVars]) v hv
     exact ⟨h1, fun w hw => .inl ⟨i, hw.symm⟩⟩
   | LessThan a b | GreaterThan a b | LessEquals a b | GreaterEquals a b =>
-    intro hs v hv
+    intro hs hρ v hv
     have iha := ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl
     have ihb := ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl
     simp only [pShape, Bool.and_eq_true] at hs
@@ -1084,8 +1093,8 @@ theorem eval_pevalE {O : Oracle} {P : Program} {fuel : Int} {env : Env} {ρ : Li
     · next va hva =>
       split at hv
       · next vb hvb =>
-        obtain ⟨ea, ta⟩ := iha hs.1 va hva
-        obtain ⟨eb, tb⟩ := ihb hs.2 vb hvb
+        obtain ⟨ea, ta⟩ := iha hs.1 (fun x hx => hρ x (by simp [pVars, hx])) va hva
+        obtain ⟨eb, tb⟩ := ihb hs.2 (fun x hx => hρ x (by simp [pVars, hx])) vb hvb
         rcases ta va rfl with ⟨m, rfl⟩ | ⟨m, rfl⟩ <;> rcases tb vb rfl with ⟨k, rfl⟩ | ⟨k, rfl⟩ <;>
           simp [arith_lt, arith_le] at hv <;> subst hv <;>
           exact ⟨by simp [pevalE, ea, eb], fun w hw => .inr ⟨_, hw.symm⟩⟩
@@ -1094,7 +1103,7 @@ theorem eval_pevalE {O : Oracle} {P : Program} {fuel : Int} {env : Env} {ρ : Li
     · cases hv
     · cases hv
   | Not a =>
-    intro hs v hv
+    intro hs hρ v hv
     have iha := ih _ (by subst hn; simp) a rfl
     simp only [pShape] at hs
     simp only [eval, eval_bool] at hv
@@ -1102,7 +1111,7 @@ theorem eval_pevalE {O : Oracle} {P : Program} {fuel : Int} {env : Env} {ρ : Li
     · next ba hba =>
       split at hba
       · next va hva =>
-        obtain ⟨ea, -⟩ := iha hs va hva
+        obtain ⟨ea, -⟩ := iha hs (fun x hx => hρ x (by simp [pVars, hx])) va hva
         split at hba
         · next b =>
           cases hba
@@ -1115,6 +1124,14 @@ theorem eval_pevalE {O : Oracle} {P : Program} {fuel : Int} {env : Env} {ρ : Li
     · cases hv
     · cases hv
   | _ => intro hs; simp [pShape] at hs
+
+/-- Where the variables of the environment are integers that `ρ` gives, a predicate of `pShape`
+has the value that `pevalE` gives it. -/
+theorem eval_pevalE {O : Oracle} {P : Program} {fuel : Int} {env : Env} {ρ : List (Id × Value)}
+    (hρ : ∀ x w, lookup_var (env_vars env) x = .Ok w → ρ.lookup x = some w ∧ ∃ i, w = .IntV i) :
+    ∀ p, pShape p = true → ∀ v, eval O P fuel env p = .Ok v →
+      pevalE ρ p = some v ∧ ∀ w, v = w → (∃ i, w = .IntV i) ∨ ∃ b, w = .BoolV b :=
+  fun p hp => eval_pevalV p hp fun x _ => hρ x
 
 /-- The types of the parameters of a type of function values. -/
 def paramTys : Ty → List Ty
@@ -2278,9 +2295,10 @@ def closedRefs : Nat → Ty → Bool
 /-- The dependent type of function values that a sort `(-> P ... U)` reads as, where the
 refinement of its result mentions the variables of its parameters: a parameter
 `(! Int :var x :restrict q)` is the parameter `x`, an integer refined by `q`, which mentions `x`
-only, and a parameter `Int` is one of a name that no predicate mentions. The names are
-distinct, and the refinement of the result mentions them and its own variable only. -/
-def readPiSort (c : Ctx) : Sexp → Option Ty
+and the integer variables `outs` of the input only, and a parameter `Int` is one of a name that
+no predicate mentions. The names are distinct, and none is one of `outs`; the refinement of the
+result mentions them, its own variable and `outs` only. -/
+def readPiSort (c : Ctx) (outs : List Id) : Sexp → Option Ty
   | .expr (.atom "->" :: xs) => do
     let (ps, u) ← match xs.reverse with
       | u :: rest => some (rest.reverse, u)
@@ -2289,12 +2307,14 @@ def readPiSort (c : Ctx) : Sexp → Option Ty
       | (.atom "Int", i) => some (Param.Param s!"$arg{i}" .IntegerType)
       | (.expr [.atom "!", .atom "Int", .atom ":var", .atom x, .atom ":restrict", q], _) => do
         let q' ← Inox.Input.readPure 100 q
-        if pureOver x q' then some (Param.Param x (.RefinementType x .IntegerType q')) else none
+        if pureIn (x :: outs) q' then some (Param.Param x (.RefinementType x .IntegerType q'))
+        else none
       | _ => none
     let U ← Inox.Input.readSortTy c [] 100 u
     match U with
     | .RefinementType y .IntegerType p =>
-      if pureIn (y :: param_ids params) p && (y :: param_ids params).Nodup then
+      if pureIn (y :: param_ids params ++ outs) p && (y :: param_ids params).Nodup &&
+          outs.all (fun o => !(y :: param_ids params).contains o) then
         some (.PiType params U)
       else none
     | _ => none
@@ -2398,7 +2418,9 @@ def readInput (certificate : Sexp) : Except String InputRead := do
     match primTy s, Inox.Input.readSortTy c [] 100 s with
     | none, some (.FunctionType Ts U) =>
       if closedRefs 100 (.FunctionType Ts U) then some (x, .FunctionType Ts U)
-      else (readPiSort c s).map fun T => (x, T)
+      else (readPiSort c (declared.filterMap fun (o, s') => match primTy s' with
+        | some .IntegerType => some o
+        | _ => none) s).map fun T => (x, T)
     | _, _ => none
   let vars ← (declared ++ unintVars).mapM fun (x, s) =>
       match primTy s, s with
@@ -7476,71 +7498,164 @@ def Link.resultRefs (L : Link) (R : InputRead) (r : TermSteps) : List ResultRef 
   L.υ.filterMap fun (f, c) =>
     if (L.θs.lookup f).isNone then (L.ψ.lookup f).bind (unintRef R r f c) else none
 
-/-- An integer of a predicate of the variable `x`: a literal or `x`. -/
-def pIntOf (x : Id) : Expr → Bool
+/-- An integer of a predicate of the variables `xs`: a literal or one of them. -/
+def pIntIn (xs : List Id) : Expr → Bool
   | .IntegerLiteral _ => true
-  | .Variable z => z == x
+  | .Variable z => decide (z ∈ xs)
   | _ => false
 
-/-- A predicate of the integer variable `x` that `pevalE` evaluates: comparisons of it with
-literals, their negations and literals. -/
-def pBoolOf (x : Id) : Expr → Bool
+/-- A predicate of the integer variables `xs` that `pevalE` evaluates: comparisons of them and
+of literals, their negations and literals. -/
+def pBoolIn (xs : List Id) : Expr → Bool
   | .BooleanLiteral _ => true
   | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b =>
-    pIntOf x a && pIntOf x b
-  | .Not a => pBoolOf x a
+    pIntIn xs a && pIntIn xs b
+  | .Not a => pBoolIn xs a
   | _ => false
 
-theorem pIntOf_eval {O : Oracle} {P : Program} {x : Id} {i : Int} {ρ : List (Id × Value)}
-    (hρ : ρ.lookup x = some (.IntV i)) {env : Env}
-    (henv : lookup_var (env_vars env) x = .Ok (.IntV i)) :
-    ∀ a, pIntOf x a = true →
+theorem pIntIn_eval {O : Oracle} {P : Program} {xs : List Id} {ρ : List (Id × Value)} {env : Env}
+    (hρ : ∀ x ∈ xs, ∃ i, ρ.lookup x = some (.IntV i) ∧
+      lookup_var (env_vars env) x = .Ok (.IntV i)) :
+    ∀ a, pIntIn xs a = true →
       ∃ k, pevalE ρ a = some (.IntV k) ∧ ∀ fuel, eval O P fuel env a = .Ok (.IntV k) := by
   intro a ha
   cases a with
   | IntegerLiteral k => exact ⟨k, rfl, fun _ => by simp [eval]⟩
   | Variable z =>
-    simp only [pIntOf, beq_iff_eq] at ha
-    subst ha
-    exact ⟨i, by simp [pevalE, hρ], fun _ => by simp [eval, henv]⟩
-  | _ => simp [pIntOf] at ha
+    simp only [pIntIn, decide_eq_true_eq] at ha
+    obtain ⟨i, h1, h2⟩ := hρ z ha
+    exact ⟨i, by simp [pevalE, h1], fun _ => by simp [eval, h2]⟩
+  | _ => simp [pIntIn] at ha
 
-/-- A predicate of `pBoolOf` has a Boolean value, the one `pevalE` gives it, where its variable
-is an integer. -/
+/-- A predicate of `pBoolIn` has a Boolean value, the one `pevalE` gives it, where its variables
+are integers. -/
+theorem pBoolIn_eval {O : Oracle} {P : Program} {xs : List Id} {ρ : List (Id × Value)}
+    {env : Env} (hρ : ∀ x ∈ xs, ∃ i, ρ.lookup x = some (.IntV i) ∧
+      lookup_var (env_vars env) x = .Ok (.IntV i)) :
+    ∀ q, pBoolIn xs q = true →
+      ∃ b, pevalE ρ q = some (.BoolV b) ∧ ∀ fuel, eval O P fuel env q = .Ok (.BoolV b)
+  | .BooleanLiteral b, _ => ⟨b, rfl, fun _ => by simp [eval]⟩
+  | .LessThan a b, h => by
+    simp only [pBoolIn, Bool.and_eq_true] at h
+    obtain ⟨m, hm, em⟩ := pIntIn_eval (O := O) (P := P) hρ a h.1
+    obtain ⟨k, hk, ek⟩ := pIntIn_eval (O := O) (P := P) hρ b h.2
+    exact ⟨decide (m < k), by simp [pevalE, hm, hk],
+      fun fuel => by simp [eval, em fuel, ek fuel, arith_lt]⟩
+  | .GreaterThan a b, h => by
+    simp only [pBoolIn, Bool.and_eq_true] at h
+    obtain ⟨m, hm, em⟩ := pIntIn_eval (O := O) (P := P) hρ a h.1
+    obtain ⟨k, hk, ek⟩ := pIntIn_eval (O := O) (P := P) hρ b h.2
+    exact ⟨decide (k < m), by simp [pevalE, hm, hk],
+      fun fuel => by simp [eval, em fuel, ek fuel, arith_lt]⟩
+  | .LessEquals a b, h => by
+    simp only [pBoolIn, Bool.and_eq_true] at h
+    obtain ⟨m, hm, em⟩ := pIntIn_eval (O := O) (P := P) hρ a h.1
+    obtain ⟨k, hk, ek⟩ := pIntIn_eval (O := O) (P := P) hρ b h.2
+    exact ⟨!decide (k < m), by simp [pevalE, hm, hk],
+      fun fuel => by simp [eval, em fuel, ek fuel, arith_lt, arith_le]⟩
+  | .GreaterEquals a b, h => by
+    simp only [pBoolIn, Bool.and_eq_true] at h
+    obtain ⟨m, hm, em⟩ := pIntIn_eval (O := O) (P := P) hρ a h.1
+    obtain ⟨k, hk, ek⟩ := pIntIn_eval (O := O) (P := P) hρ b h.2
+    exact ⟨!decide (m < k), by simp [pevalE, hm, hk],
+      fun fuel => by simp [eval, em fuel, ek fuel, arith_lt, arith_le]⟩
+  | .Not a, h => by
+    simp only [pBoolIn] at h
+    obtain ⟨b, hb, eb⟩ := pBoolIn_eval (O := O) (P := P) hρ a h
+    exact ⟨!b, by simp [pevalE, hb], fun fuel => by simp [eval, eval_bool, eb fuel]⟩
+
+/-- A predicate of the integer variable `x` that `pevalE` evaluates (`pBoolIn`). -/
+def pBoolOf (x : Id) (q : Expr) : Bool := pBoolIn [x] q
+
 theorem pBoolOf_eval {O : Oracle} {P : Program} {x : Id} {i : Int} {ρ : List (Id × Value)}
     (hρ : ρ.lookup x = some (.IntV i)) {env : Env}
     (henv : lookup_var (env_vars env) x = .Ok (.IntV i)) :
     ∀ q, pBoolOf x q = true →
-      ∃ b, pevalE ρ q = some (.BoolV b) ∧ ∀ fuel, eval O P fuel env q = .Ok (.BoolV b)
-  | .BooleanLiteral b, _ => ⟨b, rfl, fun _ => by simp [eval]⟩
-  | .LessThan a b, h => by
-    simp only [pBoolOf, Bool.and_eq_true] at h
-    obtain ⟨m, hm, em⟩ := pIntOf_eval (O := O) (P := P) hρ henv a h.1
-    obtain ⟨k, hk, ek⟩ := pIntOf_eval (O := O) (P := P) hρ henv b h.2
-    exact ⟨decide (m < k), by simp [pevalE, hm, hk],
-      fun fuel => by simp [eval, em fuel, ek fuel, arith_lt]⟩
-  | .GreaterThan a b, h => by
-    simp only [pBoolOf, Bool.and_eq_true] at h
-    obtain ⟨m, hm, em⟩ := pIntOf_eval (O := O) (P := P) hρ henv a h.1
-    obtain ⟨k, hk, ek⟩ := pIntOf_eval (O := O) (P := P) hρ henv b h.2
-    exact ⟨decide (k < m), by simp [pevalE, hm, hk],
-      fun fuel => by simp [eval, em fuel, ek fuel, arith_lt]⟩
-  | .LessEquals a b, h => by
-    simp only [pBoolOf, Bool.and_eq_true] at h
-    obtain ⟨m, hm, em⟩ := pIntOf_eval (O := O) (P := P) hρ henv a h.1
-    obtain ⟨k, hk, ek⟩ := pIntOf_eval (O := O) (P := P) hρ henv b h.2
-    exact ⟨!decide (k < m), by simp [pevalE, hm, hk],
-      fun fuel => by simp [eval, em fuel, ek fuel, arith_lt, arith_le]⟩
-  | .GreaterEquals a b, h => by
-    simp only [pBoolOf, Bool.and_eq_true] at h
-    obtain ⟨m, hm, em⟩ := pIntOf_eval (O := O) (P := P) hρ henv a h.1
-    obtain ⟨k, hk, ek⟩ := pIntOf_eval (O := O) (P := P) hρ henv b h.2
-    exact ⟨!decide (m < k), by simp [pevalE, hm, hk],
-      fun fuel => by simp [eval, em fuel, ek fuel, arith_lt, arith_le]⟩
-  | .Not a, h => by
-    simp only [pBoolOf] at h
-    obtain ⟨b, hb, eb⟩ := pBoolOf_eval (O := O) (P := P) hρ henv a h
-    exact ⟨!b, by simp [pevalE, hb], fun fuel => by simp [eval, eval_bool, eb fuel]⟩
+      ∃ b, pevalE ρ q = some (.BoolV b) ∧ ∀ fuel, eval O P fuel env q = .Ok (.BoolV b) :=
+  pBoolIn_eval fun y hy => by
+    simp only [List.mem_singleton] at hy
+    subst hy
+    exact ⟨i, hρ, henv⟩
+
+theorem lookup_zip_none {xs : List Id} {as : List Value} {x : Id} (h : x ∉ xs) :
+    (xs.zip as).lookup x = none := by
+  induction xs generalizing as with
+  | nil => simp
+  | cons y xs ih =>
+    cases as with
+    | nil => simp
+    | cons a as =>
+      simp only [List.mem_cons, not_or] at h
+      simp only [List.zip_cons_cons, List.lookup_cons, show (x == y) = false from by simpa using h.1]
+      exact ih h.2
+
+/-- A variable of the bindings `bs` before those of `E` has its value in them, or in `E` where
+it has none in them. -/
+theorem lookup_append_env : ∀ {bs E : List Binding} {x : Id} {w : Value},
+    lookup_var (append_env bs E) x = .Ok w →
+      lookup_var bs x = .Ok w ∨ ((∀ w', lookup_var bs x ≠ .Ok w') ∧ lookup_var E x = .Ok w)
+  | [], E, x, w, h => .inr ⟨fun w' h' => by simp [lookup_var] at h', by simpa [append_env] using h⟩
+  | .Binding y v :: bs, E, x, w, h => by
+    simp only [append_env] at h
+    rw [lookup_var] at h
+    split at h
+    · next hx =>
+      left
+      subst hx
+      rw [lookup_var]
+      simpa using h
+    · next hx =>
+      rcases lookup_append_env h with h' | ⟨h1, h2⟩
+      · left
+        rw [lookup_var]
+        simp only [hx, ↓reduceDIte]
+        exact h'
+      · right
+        refine ⟨fun w' hw' => ?_, h2⟩
+        rw [lookup_var] at hw'
+        simp only [hx, ↓reduceDIte] at hw'
+        exact h1 w' hw'
+
+theorem bind_all_mem : ∀ {xs : List Id} {as : List Value} {bs : List Binding} {x : Id},
+    bind_all xs as = .Ok bs → x ∈ xs → ∃ w, lookup_var bs x = .Ok w
+  | [], _, _, _, _, hx => by cases hx
+  | _ :: _, [], _, _, h, _ => by simp [bind_all] at h
+  | y :: xs, a :: as, bs, x, h, hx => by
+    simp only [bind_all] at h
+    split at h
+    · next bs' hbs =>
+      simp only [Result.Ok.injEq] at h
+      subst h
+      rw [lookup_var]
+      split
+      · exact ⟨_, rfl⟩
+      · next hne =>
+        rcases List.mem_cons.mp hx with rfl | hx
+        · exact absurd rfl hne
+        · exact bind_all_mem hbs hx
+    · cases h
+    · cases h
+
+/-- The values of the variables of the query that `os` names, where they are the integers that
+the variables of the input have in `E`. -/
+theorem outerV_of {env : Env} {E : List Binding} : ∀ (os : List (Id × Id)),
+    (∀ q ∈ os, ∃ i, lookup_var (env_vars env) q.2 = .Ok (.IntV i) ∧
+      lookup_var E q.1 = .Ok (.IntV i)) →
+    ∃ ρo, OuterV env os ρo ∧ ∀ o ∈ os.map Prod.fst, ∃ j,
+      ρo.lookup o = some (.IntV j) ∧ lookup_var E o = .Ok (.IntV j)
+  | [], _ => ⟨[], List.Forall₂.nil, fun _ h => by simp at h⟩
+  | q :: os, h => by
+    obtain ⟨i, h1, h2⟩ := h q List.mem_cons_self
+    obtain ⟨ρo, hρ, hl⟩ := outerV_of os fun q' hq' => h q' (List.mem_cons_of_mem _ hq')
+    refine ⟨(q.1, .IntV i) :: ρo, List.Forall₂.cons ⟨rfl, h1⟩ hρ, fun o ho => ?_⟩
+    by_cases hoq : o = q.1
+    · subst hoq
+      exact ⟨i, by simp, h2⟩
+    · simp only [List.map_cons, List.mem_cons] at ho
+      obtain ⟨j, hj, hE⟩ := hl o (ho.resolve_left hoq)
+      refine ⟨j, ?_, hE⟩
+      simp only [List.lookup_cons, show (o == q.1) = false from by simpa using hoq]
+      exact hj
 
 /-- The names of the parameters of the types `Ts`, integers of which at most one is refined, by
 a predicate of `pBoolOf` of its variable: the variable of the refined one, with its predicate,
@@ -7700,7 +7815,7 @@ def Link.appRefs2 (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
             s.params.length == Ts.length + 1 && s.params.all (·.2 matches .IntegerType)) &&
             (s.name != g0 ||
               s.params.length == Ts'.length + 1 && s.params.all (·.2 matches .IntegerType))) then
-        some ⟨g0, "$code" :: Ts'.map (fun _ => "$arg"), y, "$code", [g1], z, p, none⟩
+        some ⟨g0, "$code" :: Ts'.map (fun _ => "$arg"), y, "$code", [g1], z, p, none, []⟩
       else none
     | _, _, _, _ => none
 
@@ -7720,7 +7835,7 @@ def Link.appRefs1 (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
             L.ψ.find? (·.2 == g1) == some (x, g1) && L.ψ.lookup x == some g1 &&
             (sigsR r).all (fun s => s.name != g1 ||
               s.params.length == Ts.length + 1 && s.params.all (·.2 matches .IntegerType)) then
-          some ⟨g1, "$code" :: ns, y, "$code", [], z, p, d.map (·.2)⟩
+          some ⟨g1, "$code" :: ns, y, "$code", [], z, p, d.map (·.2), []⟩
         else none
       | none => none
     | _, _, _ => none
@@ -7736,19 +7851,20 @@ theorem lookup_zip_mem : ∀ {xs : List Id} {as : List Value} {x : Id} {w : Valu
     · exact List.mem_cons_of_mem _ (lookup_zip_mem h)
 
 /-- The predicate of the refined one of the parameters `ps`, integers of which at most one is
-refined, by a predicate of `pBoolOf` of its variable, which is its name. -/
-def piNames : List Param → Option (Option (Id × Expr))
+refined, by a predicate of `pBoolIn` of its variable, which is its name, and of the variables
+`outs`. -/
+def piNames (outs : List Id) : List Param → Option (Option (Id × Expr))
   | [] => some none
-  | .Param _ .IntegerType :: ps => piNames ps
+  | .Param _ .IntegerType :: ps => piNames outs ps
   | .Param x (.RefinementType x' .IntegerType q) :: ps =>
-    if x == x' && (param_types ps).all (· matches .IntegerType) && pBoolOf x q then
+    if x == x' && (param_types ps).all (· matches .IntegerType) && pBoolIn (x :: outs) q then
       some (some (x, q))
     else none
   | _ => none
 
 /-- The parameters of `piNames` are integers, under their refinements. -/
-theorem piNames_tys : ∀ {ps : List Param} {d : Option (Id × Expr)},
-    piNames ps = some d → ∀ T ∈ param_types ps, baseTy T = .IntegerType
+theorem piNames_tys {outs : List Id} : ∀ {ps : List Param} {d : Option (Id × Expr)},
+    piNames outs ps = some d → ∀ T ∈ param_types ps, baseTy T = .IntegerType
   | [], _, _ => fun _ h => by simp [param_types] at h
   | .Param z T :: ps, d, h => by
     unfold piNames at h
@@ -7775,17 +7891,20 @@ theorem piNames_tys : ∀ {ps : List Param} {d : Option (Id × Expr)},
     · cases h
 
 /-- Integers are of the parameters of `piNames` where the predicate of the refined one holds of
-its argument, which its name gives. -/
-theorem piNames_spec {O : Oracle} (hO : O.Sound) {P : Program} :
+its argument, which its name gives, in the environments that have the variables other than the
+parameters as the one of the typing. -/
+theorem piNames_spec {O : Oracle} (hO : O.Sound) {P : Program} {outs : List Id} :
     ∀ {ps : List Param} {d : Option (Id × Expr)} {as : List Value},
-    piNames ps = some d → (∀ a ∈ as, ∃ i, a = .IntV i) → as.length = ps.length →
+    piNames outs ps = some d → (∀ a ∈ as, ∃ i, a = .IntV i) → as.length = ps.length →
     (param_ids ps).Nodup →
       (d = none → ∀ env, O.params_have_types P env as ps = true) ∧
-      ∀ x q, d = some (x, q) → pBoolOf x q = true ∧
+      ∀ x q, d = some (x, q) → pBoolIn (x :: outs) q = true ∧
         ∃ i, ((param_ids ps).zip as).lookup x = some (.IntV i) ∧
-          ((∀ env, lookup_var (env_vars env) x = .Ok (.IntV i) →
-              ∃ fuel, eval O P fuel env q = .Ok (.BoolV true)) →
-            ∀ env, O.params_have_types P env as ps = true)
+          ∀ env, (∀ env', lookup_var (env_vars env') x = .Ok (.IntV i) →
+              (∀ o, o ∉ param_ids ps →
+                lookup_var (env_vars env') o = lookup_var (env_vars env) o) →
+              ∃ fuel, eval O P fuel env' q = .Ok (.BoolV true)) →
+            O.params_have_types P env as ps = true
   | [], d, as, h, _, hl, _ => by
     simp only [piNames, Option.some.injEq] at h
     subst h
@@ -7805,21 +7924,25 @@ theorem piNames_spec {O : Oracle} (hO : O.Sound) {P : Program} :
     · next z0 ps0 heq =>
       cases heq
       obtain ⟨h1, h2⟩ := piNames_spec hO (P := P) h ha' hl' hnd.2
-      have hcons : (∀ env, O.params_have_types P env as ps = true) →
-          ∀ env, O.params_have_types P env (.IntV i :: as) (.Param z .IntegerType :: ps) = true := by
-        intro h env
-        rw [hO.params_have_types]
+      refine ⟨fun hd env => ?_, fun x q hd => ?_⟩
+      · rw [hO.params_have_types]
         simp only [Bool.and_eq_true]
-        exact ⟨by rw [hO.has_type], h _⟩
-      refine ⟨fun hd => hcons (h1 hd), fun x q hd => ?_⟩
+        exact ⟨by rw [hO.has_type], h1 hd _⟩
       obtain ⟨hq, j, hj, hh⟩ := h2 x q hd
       have hx : (x == z) = false := by
         simp only [beq_eq_false_iff_ne, ne_eq]
         rintro rfl
         exact hnd.1 (lookup_zip_mem hj)
-      refine ⟨hq, j, ?_, fun he => hcons (hh he)⟩
-      simp only [param_ids, List.zip_cons_cons, List.lookup_cons, hx]
-      exact hj
+      refine ⟨hq, j, ?_, fun env hex => ?_⟩
+      · simp only [param_ids, List.zip_cons_cons, List.lookup_cons, hx]
+        exact hj
+      rw [hO.params_have_types]
+      simp only [Bool.and_eq_true]
+      refine ⟨by rw [hO.has_type], hh _ fun env' hx' hag => hex env' hx' fun o ho => ?_⟩
+      simp only [param_ids, List.mem_cons, not_or] at ho
+      rw [hag o ho.2]
+      cases env
+      simp [env_bind, env_vars, lookup_var, ho.1]
     · next x x' q ps0 heq =>
       cases heq
       split at h
@@ -7831,7 +7954,7 @@ theorem piNames_spec {O : Oracle} (hO : O.Sound) {P : Program} :
         refine ⟨fun h => (by cases h), fun x' q' hd => ?_⟩
         simp only [Option.some.injEq, Prod.mk.injEq] at hd
         obtain ⟨rfl, rfl⟩ := hd
-        refine ⟨hq, i, by simp [param_ids], fun hex env => ?_⟩
+        refine ⟨hq, i, by simp [param_ids], fun env hex => ?_⟩
         rw [hO.params_have_types]
         simp only [Bool.and_eq_true]
         refine ⟨?_, params_have_types_ints hO ps as _ (all_int hints) ha' hl'⟩
@@ -7840,28 +7963,70 @@ theorem piNames_spec {O : Oracle} (hO : O.Sound) {P : Program} :
         refine ⟨by rw [hO.has_type], ?_⟩
         rw [hO.holds]
         simp only [decide_eq_true_eq]
-        exact hex _ (by cases env; simp [env_bind, env_vars, lookup_var])
+        refine hex _ (by cases env; simp [env_bind, env_vars, lookup_var]) fun o ho => ?_
+        simp only [param_ids, List.mem_cons, not_or] at ho
+        cases env
+        simp [env_bind, env_vars, lookup_var, ho.1]
       · cases h
     · cases h
+
+/-- The integer variables of the input that the predicates of the type `T` of function values
+may mention, with their variables of the query: none where its refinements mention no variable
+of the input (`closedIn`), and those whose names aren't in `avoid` otherwise. -/
+def Link.outerInts (L : Link) (R : InputRead) (T : Ty) (avoid : List Id) : List (Id × Id) :=
+  if closedIn 100 [] T then [] else
+    L.ρ.filter fun (o, z) => (R.vars.lookup o matches some .IntegerType) &&
+      L.ρ.lookup o == some z && !decide (o ∈ avoid)
+
+/-- The variables of `Link.outerInts` have the integers in the query that they have in the
+environment of the typing. -/
+theorem outerInts_spec {L : Link} {R : InputRead} {T : Ty} {avoid : List Id} {env : Env}
+    {bs0 : List Binding}
+    (ho : ∀ o z, L.ρ.lookup o = some z → R.vars.lookup o = some .IntegerType → ∃ i,
+      lookup_var (env_vars env) z = .Ok (.IntV i) ∧ lookup_var bs0 o = .Ok (.IntV i)) :
+    ∀ q ∈ L.outerInts R T avoid, q.1 ∉ avoid ∧ ∃ i,
+      lookup_var (env_vars env) q.2 = .Ok (.IntV i) ∧
+      lookup_var (tyEnv T bs0) q.1 = .Ok (.IntV i) := by
+  intro q hq
+  unfold Link.outerInts at hq
+  split at hq
+  · cases hq
+  · next hcl =>
+    obtain ⟨o, z⟩ := q
+    obtain ⟨-, hc⟩ := List.mem_filter.mp hq
+    simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', decide_eq_false_iff_not] at hc
+    obtain ⟨⟨hT, hz⟩, hav⟩ := hc
+    have hT' : R.vars.lookup o = some .IntegerType := by
+      revert hT
+      cases R.vars.lookup o with
+      | none => simp
+      | some T => cases T <;> simp
+    simp only [tyEnv, hcl, Bool.false_eq_true, ↓reduceIte]
+    exact ⟨hav, ho o z hz hT'⟩
 
 /-- The refinements of the results of the applications of the variables of function values of a
 dependent type, of integers to refined integers, whose refinement may be of the parameters: the
 applications call the function of `ψ` of the variable, whose parameters after the code are
 integers, at the variable of the query of the variable. Where a parameter is refined
-(`piNames`), they hold of the applications to arguments of which its predicate holds. -/
+(`piNames`), they hold of the applications to arguments of which its predicate holds. The
+predicates may mention integer variables of the input (`Link.outerInts`), which are those of
+the query that the link gives them. -/
 def Link.appRefsPi (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
   L.ψ.filterMap fun (x, g1) =>
     match R.funTys.lookup x, R.vars.lookup x, L.ρ.lookup x with
     | some T'@(.PiType ps (.RefinementType y .IntegerType p)), some T, some z =>
-      match piNames ps with
+      match piNames ((L.outerInts R T' ("$code" :: param_ids ps)).map (·.1)) ps with
       | some d =>
-        if closedIn 100 [] T' && tyEq 100 T (plainTy T') && pShape p &&
+        if tyEq 100 T (plainTy T') && pShape p &&
+            (pVars p).all (fun x => decide (x = y ∨ x ∈ param_ids ps ∨
+              x ∈ (L.outerInts R T' ("$code" :: param_ids ps)).map (·.1))) &&
             decide (y ≠ "$code") && decide (y ∉ param_ids ps) &&
             decide ("$code" ∉ param_ids ps) && decide (param_ids ps).Nodup &&
             L.ψ.find? (·.2 == g1) == some (x, g1) && L.ψ.lookup x == some g1 &&
             (sigsR r).all (fun s => s.name != g1 ||
               s.params.length == ps.length + 1 && s.params.all (·.2 matches .IntegerType)) then
-          some ⟨g1, "$code" :: param_ids ps, y, "$code", [], z, p, d.map (·.2)⟩
+          some ⟨g1, "$code" :: param_ids ps, y, "$code", [], z, p, d.map (·.2),
+            L.outerInts R T' ("$code" :: param_ids ps)⟩
         else none
       | none => none
     | _, _, _ => none
@@ -8618,7 +8783,8 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {
       fun T hT => by rw [hint Ts' hTs' T hT]; rfl⟩, rfl⟩
   obtain ⟨hv, hz0, hvt⟩ := hz x z g1 _ hzx hg1 hfT hvT (isFunTy_of_curried hcur) (isFnTy_of_curried hcur)
   simp only [tyEnv, hcl, ↓reduceIte] at hvt
-  refine ⟨⟨_, hz0⟩, ?_⟩
+  refine ⟨⟨_, hz0⟩, [], List.Forall₂.nil, ?_⟩
+  simp only [List.append_nil]
   intro s hs hsn n vs v hvs hv' hlen w' hw' hch
   obtain ⟨sh, hsh, hshn, m, w0', ws, w, hws, hw, htr', w00, hw00, htr⟩ := hch
   rw [hz0] at hw00
@@ -8786,7 +8952,8 @@ theorem raOk_link1 {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {
     exact .inl ⟨fun T hT => by rw [hTsI' T hT]; simp, by simp⟩
   obtain ⟨hv, hz0, hvt⟩ := hz x z g1 _ hzx hg1 hfT hvT hfun rfl
   simp only [tyEnv, hcl, ↓reduceIte] at hvt
-  refine ⟨⟨_, hz0⟩, ?_⟩
+  refine ⟨⟨_, hz0⟩, [], List.Forall₂.nil, ?_⟩
+  simp only [List.append_nil]
   intro s hs hsn n vs v hvs hv' hlen w' hw' hch
   obtain ⟨w00, hw00, htr'⟩ := hch
   rw [hz0] at hw00
@@ -8913,7 +9080,9 @@ theorem raOk_linkPi {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
       R.funTys.lookup x = some T' → R.vars.lookup x = some (plainTy T') →
       isFunTy (plainTy T') = true → isFnTy T' = true → ∃ v,
         lookup_var (env_vars env) z = .Ok (.IntV (vcode v)) ∧
-        FunTypedE O R (tyEnv T' bs0) T' v) :
+        FunTypedE O R (tyEnv T' bs0) T' v)
+    (ho : ∀ o z, L.ρ.lookup o = some z → R.vars.lookup o = some .IntegerType → ∃ i,
+      lookup_var (env_vars env) z = .Ok (.IntV i) ∧ lookup_var bs0 o = .Ok (.IntV i)) :
     RaOk (appGraph O R L (codes O R.program)) O P (dataOf r) (sigsR r) env (L.appRefsPi R r) := by
   intro e he
   obtain ⟨⟨x, g1⟩, hm, he'⟩ := List.mem_filterMap.mp he
@@ -8934,7 +9103,7 @@ theorem raOk_linkPi {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
   subst he'
   simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, beq_iff_eq,
     bne_iff_ne, ne_eq, Bool.or_eq_true] at hc
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hcl, hTT⟩, hp⟩, hy1⟩, hy2⟩, hcn⟩, hnd⟩, hf1⟩, hg1⟩, hsg⟩ := hc
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hTT, hp⟩, hpv⟩, hy1⟩, hy2⟩, hcn⟩, hnd⟩, hf1⟩, hg1⟩, hsg⟩ := hc
   have hTT' := Inox.Lowered.tyEq_eq _ _ _ hTT
   subst hTT'
   have hbase := piNames_tys hns
@@ -8951,8 +9120,18 @@ theorem raOk_linkPi {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
     simp only [isFunTy, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true]
     exact .inl ⟨fun T hT => by rw [hTsI' T hT]; simp, by simp⟩
   obtain ⟨hv, hz0, hvt⟩ := hz x z g1 _ hzx hg1 hfT hvT hfun rfl
-  simp only [tyEnv, hcl, ↓reduceIte] at hvt
-  refine ⟨⟨_, hz0⟩, ?_⟩
+  have hos := outerInts_spec (L := L) (R := R)
+    (T := .PiType ps0 (.RefinementType y .IntegerType p)) (avoid := "$code" :: param_ids ps0) ho
+  have hon : ∀ o ∈ (L.outerInts R (.PiType ps0 (.RefinementType y .IntegerType p))
+      ("$code" :: param_ids ps0)).map (·.1), o ≠ "$code" ∧ o ∉ param_ids ps0 := by
+    intro o ho'
+    obtain ⟨q, hq, rfl⟩ := List.mem_map.mp ho'
+    have := (hos q hq).1
+    simp only [List.mem_cons, not_or] at this
+    exact this
+  generalize tyEnv (.PiType ps0 (.RefinementType y .IntegerType p)) bs0 = E at hvt hos
+  obtain ⟨ρo, hρo, hEo⟩ := outerV_of _ (fun q hq => (hos q hq).2)
+  refine ⟨⟨_, hz0⟩, ρo, hρo, ?_⟩
   intro s hs hsn n vs v hvs hv' hlen w' hw' hch
   obtain ⟨w00, hw00, htr'⟩ := hch
   rw [hz0] at hw00
@@ -8999,28 +9178,58 @@ theorem raOk_linkPi {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
   subst hv'
   obtain ⟨hdn, hds⟩ := piNames_spec hO (P := R.program) hns hasI
     (by rw [hasl0, param_types_len]) hnd
+  -- the values of the parameters and of the variables of the input in the predicates
+  have hρx : ∀ x0 i, ((param_ids ps0).zip as).lookup x0 = some (.IntV i) →
+      ∀ tl, (("$code", Value.IntV (vcode hv)) :: ((param_ids ps0).zip as ++ tl)).lookup x0 =
+        some (.IntV i) := by
+    intro x0 i hi tl
+    have hx0 : (x0 == "$code") = false := by
+      simp only [beq_eq_false_iff_ne, ne_eq]
+      rintro rfl
+      exact hcn (lookup_zip_mem hi)
+    simp only [List.lookup_cons, hx0]
+    rw [List.lookup_append, hi]
+    rfl
+  have hρd : ∀ o ∈ (L.outerInts R (.PiType ps0 (.RefinementType y .IntegerType p))
+      ("$code" :: param_ids ps0)).map (·.1), ∃ j,
+      (("$code", Value.IntV (vcode hv)) :: ((param_ids ps0).zip as ++ ρo)).lookup o =
+        some (.IntV j) ∧ lookup_var E o = .Ok (.IntV j) := by
+    intro o ho'
+    obtain ⟨j, hj, hEj⟩ := hEo o ho'
+    obtain ⟨h1, h2⟩ := hon o ho'
+    refine ⟨j, ?_, hEj⟩
+    simp only [List.lookup_cons, show (o == "$code") = false from by simpa using h1]
+    rw [lookup_append_none (lookup_zip_none h2)]
+    exact hj
   -- the value of the refined parameter, where there is one
   have hdx : ∀ x0 q, d = some (x0, q) → ∃ i b,
       ((param_ids ps0).zip as).lookup x0 = some (.IntV i) ∧
-      pevalE (("$code", Value.IntV (vcode hv)) :: (param_ids ps0).zip as) q = some (.BoolV b) ∧
-      ∀ env, lookup_var (env_vars env) x0 = .Ok (.IntV i) →
-        ∀ fuel, eval O R.program fuel env q = .Ok (.BoolV b) := by
+      pevalE (("$code", Value.IntV (vcode hv)) :: ((param_ids ps0).zip as ++ ρo)) q =
+        some (.BoolV b) ∧
+      ∀ env', lookup_var (env_vars env') x0 = .Ok (.IntV i) →
+        (∀ o, o ∉ param_ids ps0 → lookup_var (env_vars env') o = lookup_var E o) →
+        ∀ fuel, eval O R.program fuel env' q = .Ok (.BoolV b) := by
     intro x0 q hd
     obtain ⟨hq, i, hi, -⟩ := hds x0 q hd
-    have hx0 : (x0 == "$code") = false := by
-      have := lookup_zip_mem hi
-      simp only [beq_eq_false_iff_ne, ne_eq]
-      rintro rfl
-      exact hcn this
-    obtain ⟨b, hb, -⟩ := pBoolOf_eval (O := O) (P := R.program) (x := x0) (i := i)
-      (ρ := ("$code", Value.IntV (vcode hv)) :: (param_ids ps0).zip as)
-      (env := env_bind (.Env [] []) x0 (.IntV i))
-      (by simp only [List.lookup_cons, hx0]; exact hi)
-      (by simp [env_bind, env_vars, lookup_var]) q hq
-    refine ⟨i, b, hi, hb, fun env henv => ?_⟩
-    obtain ⟨b', hb', eb'⟩ := pBoolOf_eval (O := O) (P := R.program) (x := x0) (i := i)
-      (ρ := ("$code", Value.IntV (vcode hv)) :: (param_ids ps0).zip as) (env := env)
-      (by simp only [List.lookup_cons, hx0]; exact hi) henv q hq
+    have hin : ∀ env', lookup_var (env_vars env') x0 = .Ok (.IntV i) →
+        (∀ o, o ∉ param_ids ps0 → lookup_var (env_vars env') o = lookup_var E o) →
+        ∀ x ∈ x0 :: (L.outerInts R (.PiType ps0 (.RefinementType y .IntegerType p))
+          ("$code" :: param_ids ps0)).map (·.1), ∃ j,
+          (("$code", Value.IntV (vcode hv)) :: ((param_ids ps0).zip as ++ ρo)).lookup x =
+            some (.IntV j) ∧ lookup_var (env_vars env') x = .Ok (.IntV j) := by
+      intro env' h1 h2 x hx
+      rcases List.mem_cons.mp hx with rfl | hx
+      · exact ⟨i, hρx _ _ hi _, h1⟩
+      · obtain ⟨j, hj, hEj⟩ := hρd x hx
+        exact ⟨j, hj, by rw [h2 x (hon x hx).2]; exact hEj⟩
+    have h0 := hin (env_bind (.Env [] E) x0 (.IntV i))
+      (by simp [env_bind, env_vars, lookup_var])
+      (fun o ho' => by
+        have hne : o ≠ x0 := by rintro rfl; exact ho' (lookup_zip_mem hi)
+        simp [env_bind, env_vars, lookup_var, hne])
+    obtain ⟨b, hb, -⟩ := pBoolIn_eval (O := O) (P := R.program) h0 q hq
+    refine ⟨i, b, hi, hb, fun env' h1 h2 => ?_⟩
+    obtain ⟨b', hb', eb'⟩ := pBoolIn_eval (O := O) (P := R.program) (hin env' h1 h2) q hq
     rw [hb] at hb'
     simp only [Option.some.injEq, Value.BoolV.injEq] at hb'
     subst hb'
@@ -9030,14 +9239,14 @@ theorem raOk_linkPi {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
     obtain ⟨⟨x0, q0⟩, hd, rfl⟩ := Option.map_eq_some_iff.mp hq
     obtain ⟨i, b, -, hb, -⟩ := hdx x0 q0 hd
     exact ⟨b, hb⟩
-  have hht : O.params_have_types R.program (.Env [] []) as ps0 = true := by
+  have hht : O.params_have_types R.program (.Env [] E) as ps0 = true := by
     cases hd : d with
     | none => exact hdn hd _
     | some xq =>
       obtain ⟨x0, q0⟩ := xq
       obtain ⟨i, b, hi, hb, eb⟩ := hdx x0 q0 hd
-      have hbt : pevalE (("$code", Value.IntV (vcode hv)) :: (param_ids ps0).zip as) q0 =
-          some (.BoolV true) := hprem q0 (by rw [hd]; rfl)
+      have hbt : pevalE (("$code", Value.IntV (vcode hv)) :: ((param_ids ps0).zip as ++ ρo))
+          q0 = some (.BoolV true) := hprem q0 (by rw [hd]; rfl)
       rw [hb] at hbt
       simp only [Option.some.injEq, Value.BoolV.injEq] at hbt
       subst hbt
@@ -9045,16 +9254,16 @@ theorem raOk_linkPi {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
       rw [hi] at hi'
       simp only [Option.some.injEq, Value.IntV.injEq] at hi'
       subst hi'
-      exact hh (fun env henv => ⟨0, eb env henv 0⟩) _
+      exact hh _ (fun env' h1 h2 => ⟨0, eb env' h1 h2 0⟩)
   -- the refinement of the result
   obtain ⟨bs, hbs, htr⟩ := ht1 hht
   have hrh := (refHolds_of_has_type hO _ htr).1
   rw [hO.holds] at hrh
   simp only [decide_eq_true_eq] at hrh
   obtain ⟨fuel, hev⟩ := hrh
-  refine (eval_pevalE ?_ p hp _ hev).1
-  intro x' w hx
-  simp only [env_bind, env_vars, append_env_nil] at hx
+  refine (eval_pevalV p hp ?_ _ hev).1
+  intro x' hx'v w hx
+  simp only [env_bind, env_vars] at hx
   rw [lookup_var] at hx
   split at hx
   · next hxy =>
@@ -9064,20 +9273,30 @@ theorem raOk_linkPi {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
     refine ⟨?_, k1, rfl⟩
     simp only [List.zip_cons_cons, List.cons_append, List.lookup_cons]
     rw [show (x' == "$code") = false from by simpa using hy1]
-    have hnone : ((param_ids ps0).zip as).lookup x' = none := by
-      rcases h : ((param_ids ps0).zip as).lookup x' with _ | w
-      · rfl
-      · exact absurd (lookup_zip_mem h) hy2
-    rw [lookup_append_none hnone]
+    rw [lookup_append_none (lookup_zip_none hy2)]
     simp
   · next hxy =>
-    obtain ⟨hl, hmem, hw⟩ := bind_all_lookup hbs hx
-    refine ⟨?_, hasI w hw⟩
-    simp only [List.zip_cons_cons, List.cons_append, List.lookup_cons]
-    rw [show (x' == "$code") = false from by
-      simp only [beq_eq_false_iff_ne, ne_eq]; rintro rfl; exact hcn hmem]
-    rw [List.lookup_append, hl]
-    rfl
+    rcases lookup_append_env hx with hb | ⟨hnb, hE'⟩
+    · obtain ⟨hl, hmem, hw⟩ := bind_all_lookup hbs hb
+      refine ⟨?_, hasI w hw⟩
+      simp only [List.zip_cons_cons, List.cons_append, List.lookup_cons]
+      rw [show (x' == "$code") = false from by
+        simp only [beq_eq_false_iff_ne, ne_eq]; rintro rfl; exact hcn hmem]
+      rw [List.lookup_append, hl]
+      rfl
+    · have hnp : x' ∉ param_ids ps0 := fun hmem => by
+        obtain ⟨w', hw'⟩ := bind_all_mem hbs hmem
+        exact hnb w' hw'
+      have hout := (hpv x' hx'v).resolve_left hxy |>.resolve_left hnp
+      obtain ⟨j, hj, hEj⟩ := hEo x' hout
+      rw [hEj] at hE'
+      cases hE'
+      refine ⟨?_, j, rfl⟩
+      simp only [List.zip_cons_cons, List.cons_append, List.lookup_cons]
+      rw [show (x' == "$code") = false from by simpa using (hon x' hout).1]
+      rw [lookup_append_none (lookup_zip_none hnp)]
+      simp only [List.lookup_cons, show (x' == y) = false from by simpa using hxy]
+      exact hj
 
 /-- The refinements of the results of the applications of the variables of function values and
 of the applications of their results hold where the variables of the query of those of the
@@ -9085,6 +9304,8 @@ input are the codes of their values, of their types. -/
 theorem raOk_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L : Link}
     {P : Program} {env : Env} {bs0 : List Binding}
     (hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d)
+    (ho : ∀ o z, L.ρ.lookup o = some z → R.vars.lookup o = some .IntegerType → ∃ i,
+      lookup_var (env_vars env) z = .Ok (.IntV i) ∧ lookup_var bs0 o = .Ok (.IntV i))
     (hz : ∀ x z g T', L.ρ.lookup x = some z → L.ψ.lookup x = some g →
       R.funTys.lookup x = some T' → R.vars.lookup x = some (plainTy T') →
       isFunTy (plainTy T') = true → isFnTy T' = true → ∃ v,
@@ -9095,7 +9316,7 @@ theorem raOk_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L
   rcases List.mem_append.mp he with h | h
   · rcases List.mem_append.mp h with h | h
     · exact raOk_link1 hO hK hz e h
-    · exact raOk_linkPi hO hK hz e h
+    · exact raOk_linkPi hO hK hz ho e h
   · exact raOk_link2 hO hK hz e h
 
 /-- The refinements of the fields of Logos, which the input gives the fields that they are
@@ -10555,7 +10776,32 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         (Env.Env [] bs') (appRefsOf R r L0) := by
       unfold appRefsOf
       rw [hLar]
-      refine raOk_link (bs0 := R.bindsOf vs) hO hC.ctorInj ?_
+      refine raOk_link (bs0 := R.bindsOf vs) hO hC.ctorInj ?_ ?_
+      · -- an integer variable of the input has its value in the query
+        intro o z hzo hoT
+        have hc := hρ (o, z) (Inox.Lowered.mem_of_lookup hzo)
+        have hsk : smKind L.τ .IntegerType = none := rfl
+        have hw : wrapTy L.τ .IntegerType = none := rfl
+        obtain ⟨y, k, hyk⟩ : ∃ y k, L.ctxD R z .IntegerType = (y, k) := ⟨_, _, rfl⟩
+        have hctx : L.ctx R o = some (y, k) := by
+          simp [Link.ctx, hzo, hoT, isFunTy, hsk, hw, hyk]
+        have hyv : ctxVar y = some z := by
+          rw [show y = (L.ctxD R z .IntegerType).1 by rw [hyk]]; exact ctxVar_ctxD L R z _
+        simp only [hctx, hyv, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at hc
+        obtain ⟨hpre, y1, hy1, hy⟩ := hc
+        obtain ⟨v, hv1, hv2, hgv⟩ := hg o _ z hoT hpre
+        have hl := hl' z (List.mem_map.mpr ⟨y1, hy1, hy⟩)
+        simp only [isFunTy, Bool.false_eq_true, ↓reduceIte] at hgv
+        rw [lowerQ_none hsk, lowerIn_none hw] at hgv
+        rw [bindsOf_eq hbs]
+        rcases hv2 with ⟨hv2, -⟩ | hv2
+        · cases hv2 with
+          | int i =>
+            refine ⟨i, ?_, hv1⟩
+            show lookup_var bs' z = _
+            rw [hl, hgv]
+            rfl
+        · simp [FunPlain] at hv2
       intro x z g1 T' hzx hg1 hfT hvT hfun hfn
       have hctx : L.ctx R x = some (.Variable z, .code g1) := by
         simp [Link.ctx, hzx, hvT, hfun, hg1]
