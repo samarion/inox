@@ -954,8 +954,8 @@ theorem closure_of_typed {v : Value} {p : List Param → Prop}
   let ⟨ps, b, e, hv, _⟩ := h; ⟨ps, b, e, hv⟩
 
 theorem funTyped_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty} {v : Value}
-    (h : FunTyped O R T v) : FunPlain O R T v := by
-  unfold FunTyped FunTypedE at h; unfold FunPlain
+    {E : List Binding} (h : FunTypedE O R E T v) : FunPlain O R T v := by
+  unfold FunTypedE at h; unfold FunPlain
   split at h
   · exact ⟨closure_of_typed h.1, fun xs hxs n r ha => ⟨(h.2 xs hxs n r ha).1,
       fun hTs => funInner_of hO ((h.2 xs hxs n r ha).2 (have_types_intOrBool hO hxs hTs))⟩⟩
@@ -1223,7 +1223,7 @@ theorem plainRes_of {O : Oracle} {R : InputRead} {U : Ty} {r : Value}
   · exact ⟨by rw [baseTy_baseTy]; exact h1, id⟩
 
 theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty} {v : Value}
-    (h : FunTyped O R T v) : FunPlain O R (plainTy T) v := by
+    {E : List Binding} (h : FunTypedE O R E T v) : FunPlain O R (plainTy T) v := by
   cases T
   case FunctionType Ts U =>
     refine ⟨closure_of_typed h.1, fun xs hxs n r ha => ?_⟩
@@ -1535,9 +1535,9 @@ theorem ofTy_resE {O : Oracle} (hO : O.Sound) {R : InputRead} {vars : List Bindi
 
 /-- A function value that Inox gives a type of `fnTyOk` is of it as `FunTyped` types it. -/
 theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty} {v : Value}
-    (hT : fnTyOk R.ctors R.sorts T = true)
-    (h : O.has_type R.program (Env.Env [] []) v T = true) :
-    FunTyped O R T v := by
+    (hT : fnTyOk R.ctors R.sorts T = true) {E : List Binding}
+    (h : O.has_type R.program (Env.Env [] E) v T = true) :
+    FunTypedE O R E T v := by
   cases T <;> simp only [fnTyOk, Bool.and_eq_true, List.all_eq_true] at hT <;>
     first | (cases hT; done) | skip
   · next Ts U =>
@@ -1587,16 +1587,60 @@ def FieldFns (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
           FunPlain O R (arrowAt (tparams.zip (erase_all Us)) T0) w) fs vs
   | _, _ => True
 
+/-- The predicate mentions no variable other than those of `xs`. -/
+def pureIn (xs : List Id) : Expr → Bool
+  | .IntegerLiteral _ | .BooleanLiteral _ => true
+  | .Variable z => xs.contains z
+  | .Not a => pureIn xs a
+  | .Plus a b | .Minus a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
+  | .GreaterEquals a b => pureIn xs a && pureIn xs b
+  | _ => false
+
+/-- The refinements of the type mention their own variables, those of the parameters of the
+dependent types of function values they are in, and `xs` only. -/
+def closedIn : Nat → List Id → Ty → Bool
+  | 0, _, _ => false
+  | n + 1, xs, T => match T with
+    | .RefinementType y B p => pureIn (y :: xs) p && closedIn n xs B
+    | .FunctionType Ts U => Ts.all (closedIn n xs) && closedIn n xs U
+    | .PiType [] U => closedIn n xs U
+    | .PiType (.Param x T :: ps) U => closedIn n xs T && closedIn n (x :: xs) (.PiType ps U)
+    | .TupleType Ts => Ts.all (closedIn n xs)
+    | .SetType A | .BagType A => closedIn n xs A
+    | .MapType K V => closedIn n xs K && closedIn n xs V
+    | .ADTType _ Ts => Ts.all (closedIn n xs)
+    | .SigmaType _ _ => false
+    | _ => true
+
+/-- The variables in which a value of the type `T` of function values is typed: none where its
+refinements mention no variable of the input (`closedIn`), and those of the input, `bs`,
+otherwise. -/
+def tyEnv (T : Ty) (bs : List Binding) : List Binding :=
+  if closedIn 100 [] T then [] else bs
+
+/-- The variables of the input with the values `vs`. -/
+def InputRead.bindsOf (R : InputRead) (vs : List Value) : List Binding :=
+  match bind_all (R.vars.map Prod.fst) vs with
+  | .Ok bs => bs
+  | _ => []
+
+theorem bindsOf_eq {R : InputRead} {vs : List Value} {bs : List Binding}
+    (h : bind_all (R.vars.map Prod.fst) vs = .Ok bs) : R.bindsOf vs = bs := by
+  simp [InputRead.bindsOf, h]
+
 /-- Values of the variables of the input, of their types, that make all its constraints evaluate
 to `true` in its program. A value other than a function value is of its type as Inox types it
 (`has_type`), which asks the invariants of its datatypes to hold of it, and as `OfTy` does. A
 function value is of its type where its applications to values of the types of its parameters
 have values of the type of its result, as Inox types them too (`has_type`), and so are the function
-values of the fields of the values of datatypes, as `FunPlain` types them (`FieldFns`). -/
+values of the fields of the values of datatypes, as `FunPlain` types them (`FieldFns`). Where the
+refinements of the type of a function value mention variables of the input, these are the
+values of the solution (`tyEnv`). -/
 def InputSolution (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
   List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
       O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
-      (O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = true)) vs
+      (O.has_type R.program (Env.Env [] (tyEnv T (R.bindsOf vs))) v T = true ∧
+        isFnTy T = true)) vs
     (R.vars.map fun p => R.tyOf p.1 p.2) ∧
     List.Forall₂ (fun v T => FieldFns O R T v) vs (R.vars.map Prod.snd) ∧
     ∃ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs ∧
@@ -1611,15 +1655,16 @@ def InputRead.funTysOk (R : InputRead) : Bool :=
 
 /-- The function values of the variables of the input, of their types as Inox types them, are of
 them as `FunTyped` types them, where the types are of `fnTyOk` (`funTysOk`). -/
-theorem funTyped_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hR : R.funTysOk = true) :
+theorem funTyped_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hR : R.funTysOk = true)
+    {E : Ty → List Binding} :
     ∀ (ps : List (Id × Ty)) (vs : List Value), (∀ p ∈ ps, p ∈ R.vars) →
     List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
       O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
-      (O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = true)) vs
+      (O.has_type R.program (Env.Env [] (E T)) v T = true ∧ isFnTy T = true)) vs
       (ps.map fun p => R.tyOf p.1 p.2) →
     List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
       O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
-      FunTyped O R T v) vs
+      FunTypedE O R (E T) T v) vs
       (ps.map fun p => R.tyOf p.1 p.2)
   | [], _, _, h => by simpa using h
   | (x, T) :: ps, v :: vs, hm, .cons h hs => by
@@ -1635,11 +1680,12 @@ theorem not_ofTy_fun {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : V
   cases h <;> simp_all [plainTy, isFnTy]
 
 /-- Values of the types of the variables of the input are values of the types of `vars`. -/
-theorem typed_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hR : R.funTysOk = true) :
+theorem typed_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hR : R.funTysOk = true)
+    {E : Ty → List Binding} :
     ∀ (ps : List (Id × Ty)) (vs : List Value), (∀ p ∈ ps, p ∈ R.vars) →
     List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
       O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
-      FunTyped O R T v) vs
+      FunTypedE O R (E T) T v) vs
       (ps.map fun p => R.tyOf p.1 p.2) →
     List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
       O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
@@ -1651,7 +1697,7 @@ theorem typed_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hR : R.funTysOk 
     have hx := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hR).1 (x, T) (hm (x, T) (by simp))
     change (OfTy R.ctors R.sorts (R.tyOf x T) v ∧
       O.has_type R.program (Env.Env [] []) v (R.tyOf x T) = true ∧
-        isFnTy (R.tyOf x T) = false) ∨ FunTyped O R (R.tyOf x T) v at h
+        isFnTy (R.tyOf x T) = false) ∨ FunTypedE O R (E (R.tyOf x T)) (R.tyOf x T) v at h
     change (OfTy R.ctors R.sorts T v ∧ O.has_type R.program (Env.Env [] []) v T = true ∧
       isFnTy T = false) ∨ FunPlain O R T v
     unfold InputRead.tyOf at h
@@ -1997,9 +2043,10 @@ theorem emptySet_not_fn {T : Ty} (h : emptySetTy T = true) : isFnTy T = false :=
 their types. -/
 theorem neEmpty_sound {O : Oracle} (hO : O.Sound) {R : InputRead} {vs : List Value}
     {bs : List Binding} {fuel : Int} {q : Expr} (hq : R.neEmpty q = true)
+    {E : Ty → List Binding}
     (hvs : List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
       O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
-      (O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = true)) vs
+      (O.has_type R.program (Env.Env [] (E T)) v T = true ∧ isFnTy T = true)) vs
       (R.vars.map fun p => R.tyOf p.1 p.2))
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) :
     eval O R.program fuel (Env.Env [] bs) q ≠ .Ok (.BoolV true) := by
@@ -2227,15 +2274,6 @@ def closedRefs : Nat → Ty → Bool
     | .ADTType _ Ts => Ts.all (closedRefs n)
     | .PiType _ _ | .SigmaType _ _ => false
     | _ => true
-
-/-- The predicate mentions no variable other than those of `xs`. -/
-def pureIn (xs : List Id) : Expr → Bool
-  | .IntegerLiteral _ | .BooleanLiteral _ => true
-  | .Variable z => xs.contains z
-  | .Not a => pureIn xs a
-  | .Plus a b | .Minus a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
-  | .GreaterEquals a b => pureIn xs a && pureIn xs b
-  | _ => false
 
 /-- The dependent type of function values that a sort `(-> P ... U)` reads as, where the
 refinement of its result mentions the variables of its parameters: a parameter
@@ -7654,7 +7692,7 @@ def Link.appRefs2 (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
     match R.funTys.lookup x, R.vars.lookup x, L.ψ.lookup x, L.ρ.lookup x with
     | some T'@(.FunctionType Ts (.FunctionType Ts' (.RefinementType y .IntegerType p))), some T,
         some g1, some z =>
-      if tyEq 100 T (plainTy T') && Ts.all (· matches .IntegerType) &&
+      if closedIn 100 [] T' && tyEq 100 T (plainTy T') && Ts.all (· matches .IntegerType) &&
           Ts'.all (· matches .IntegerType) && pShape p && decide (y ≠ "$code") &&
           decide (y ≠ "$arg") && L.ψ.find? (·.2 == g1) == some (x, g1) &&
           L.ψr.find? (·.2 == g0) == some (x, g0) && L.ψ.all (·.2 != g0) &&
@@ -7677,7 +7715,7 @@ def Link.appRefs1 (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
     | some T'@(.FunctionType Ts (.RefinementType y .IntegerType p)), some T, some z =>
       match refNames Ts with
       | some (ns, d) =>
-        if tyEq 100 T (plainTy T') && pShape p &&
+        if closedIn 100 [] T' && tyEq 100 T (plainTy T') && pShape p &&
             decide (y ≠ "$code") && decide (y ∉ ns) && decide ("$code" ∉ ns) &&
             L.ψ.find? (·.2 == g1) == some (x, g1) && L.ψ.lookup x == some g1 &&
             (sigsR r).all (fun s => s.name != g1 ||
@@ -7817,7 +7855,7 @@ def Link.appRefsPi (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
     | some T'@(.PiType ps (.RefinementType y .IntegerType p)), some T, some z =>
       match piNames ps with
       | some d =>
-        if tyEq 100 T (plainTy T') && pShape p &&
+        if closedIn 100 [] T' && tyEq 100 T (plainTy T') && pShape p &&
             decide (y ≠ "$code") && decide (y ∉ param_ids ps) &&
             decide ("$code" ∉ param_ids ps) && decide (param_ids ps).Nodup &&
             L.ψ.find? (·.2 == g1) == some (x, g1) && L.ψ.lookup x == some g1 &&
@@ -8543,13 +8581,13 @@ theorem plainTy_curried (Ts Ts' : List Ty) (y : Id) (p : Expr) :
 the curried variables of function values hold where the variables of the query of those of
 the input are the codes of their values, of their types. -/
 theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L : Link}
-    {P : Program} {env : Env}
+    {P : Program} {env : Env} {bs0 : List Binding}
     (hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d)
     (hz : ∀ x z g T', L.ρ.lookup x = some z → L.ψ.lookup x = some g →
       R.funTys.lookup x = some T' → R.vars.lookup x = some (plainTy T') →
       isFunTy (plainTy T') = true → isFnTy T' = true → ∃ v,
         lookup_var (env_vars env) z = .Ok (.IntV (vcode v)) ∧
-        FunTyped O R T' v) :
+        FunTypedE O R (tyEnv T' bs0) T' v) :
     RaOk (appGraph O R L (codes O R.program)) O P (dataOf r) (sigsR r) env (L.appRefs2 R r) := by
   intro e he
   obtain ⟨⟨x, g0⟩, hm, he'⟩ := List.mem_filterMap.mp he
@@ -8566,7 +8604,7 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {
   subst he'
   simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, beq_iff_eq,
     bne_iff_ne, ne_eq, Bool.or_eq_true] at hc
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hTT, hTs⟩, hTs'⟩, hp⟩, hy1⟩, hy2⟩, hf1⟩, hf0⟩, hψ0⟩, hsg⟩ := hc
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hcl, hTT⟩, hTs⟩, hTs'⟩, hp⟩, hy1⟩, hy2⟩, hf1⟩, hf0⟩, hψ0⟩, hsg⟩ := hc
   have hTT' := Inox.Lowered.tyEq_eq _ _ _ hTT
   subst hTT'
   have hint : ∀ (l : List Ty), (∀ T ∈ l, (T matches .IntegerType) = true) →
@@ -8579,6 +8617,7 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {
     exact ⟨⟨fun T hT => by rw [hint Ts hTs T hT]; rfl,
       fun T hT => by rw [hint Ts' hTs' T hT]; rfl⟩, rfl⟩
   obtain ⟨hv, hz0, hvt⟩ := hz x z g1 _ hzx hg1 hfT hvT (isFunTy_of_curried hcur) (isFnTy_of_curried hcur)
+  simp only [tyEnv, hcl, ↓reduceIte] at hvt
   refine ⟨⟨_, hz0⟩, ?_⟩
   intro s hs hsn n vs v hvs hv' hlen w' hw' hch
   obtain ⟨sh, hsh, hshn, m, w0', ws, w, hws, hw, htr', w00, hw00, htr⟩ := hch
@@ -8704,13 +8743,13 @@ hold where the variables of the query of those of the input are the codes of the
 their types: an application that has a value has that of the application of the value of the
 variable, which is of the type of its result. -/
 theorem raOk_link1 {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L : Link}
-    {P : Program} {env : Env}
+    {P : Program} {env : Env} {bs0 : List Binding}
     (hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d)
     (hz : ∀ x z g T', L.ρ.lookup x = some z → L.ψ.lookup x = some g →
       R.funTys.lookup x = some T' → R.vars.lookup x = some (plainTy T') →
       isFunTy (plainTy T') = true → isFnTy T' = true → ∃ v,
         lookup_var (env_vars env) z = .Ok (.IntV (vcode v)) ∧
-        FunTyped O R T' v) :
+        FunTypedE O R (tyEnv T' bs0) T' v) :
     RaOk (appGraph O R L (codes O R.program)) O P (dataOf r) (sigsR r) env (L.appRefs1 R r) := by
   intro e he
   obtain ⟨⟨x, g1⟩, hm, he'⟩ := List.mem_filterMap.mp he
@@ -8731,7 +8770,7 @@ theorem raOk_link1 {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {
   subst he'
   simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, beq_iff_eq,
     bne_iff_ne, ne_eq, Bool.or_eq_true] at hc
-  obtain ⟨⟨⟨⟨⟨⟨⟨hTT, hp⟩, hy1⟩, hy2⟩, hcn⟩, hf1⟩, hg1⟩, hsg⟩ := hc
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hcl, hTT⟩, hp⟩, hy1⟩, hy2⟩, hcn⟩, hf1⟩, hg1⟩, hsg⟩ := hc
   have hTT' := Inox.Lowered.tyEq_eq _ _ _ hTT
   subst hTT'
   obtain ⟨hnl, hbase⟩ := refNames_tys hns
@@ -8746,6 +8785,7 @@ theorem raOk_link1 {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {
     simp only [isFunTy, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true]
     exact .inl ⟨fun T hT => by rw [hTsI' T hT]; simp, by simp⟩
   obtain ⟨hv, hz0, hvt⟩ := hz x z g1 _ hzx hg1 hfT hvT hfun rfl
+  simp only [tyEnv, hcl, ↓reduceIte] at hvt
   refine ⟨⟨_, hz0⟩, ?_⟩
   intro s hs hsn n vs v hvs hv' hlen w' hw' hch
   obtain ⟨w00, hw00, htr'⟩ := hch
@@ -8867,13 +8907,13 @@ hold where the variables of the query of those of the input are the codes of the
 their types: an application that has a value has that of the application of the value of the
 variable, which is of the type of its result. -/
 theorem raOk_linkPi {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L : Link}
-    {P : Program} {env : Env}
+    {P : Program} {env : Env} {bs0 : List Binding}
     (hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d)
     (hz : ∀ x z g T', L.ρ.lookup x = some z → L.ψ.lookup x = some g →
       R.funTys.lookup x = some T' → R.vars.lookup x = some (plainTy T') →
       isFunTy (plainTy T') = true → isFnTy T' = true → ∃ v,
         lookup_var (env_vars env) z = .Ok (.IntV (vcode v)) ∧
-        FunTyped O R T' v) :
+        FunTypedE O R (tyEnv T' bs0) T' v) :
     RaOk (appGraph O R L (codes O R.program)) O P (dataOf r) (sigsR r) env (L.appRefsPi R r) := by
   intro e he
   obtain ⟨⟨x, g1⟩, hm, he'⟩ := List.mem_filterMap.mp he
@@ -8894,7 +8934,7 @@ theorem raOk_linkPi {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
   subst he'
   simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, beq_iff_eq,
     bne_iff_ne, ne_eq, Bool.or_eq_true] at hc
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hTT, hp⟩, hy1⟩, hy2⟩, hcn⟩, hnd⟩, hf1⟩, hg1⟩, hsg⟩ := hc
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hcl, hTT⟩, hp⟩, hy1⟩, hy2⟩, hcn⟩, hnd⟩, hf1⟩, hg1⟩, hsg⟩ := hc
   have hTT' := Inox.Lowered.tyEq_eq _ _ _ hTT
   subst hTT'
   have hbase := piNames_tys hns
@@ -8911,6 +8951,7 @@ theorem raOk_linkPi {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
     simp only [isFunTy, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true]
     exact .inl ⟨fun T hT => by rw [hTsI' T hT]; simp, by simp⟩
   obtain ⟨hv, hz0, hvt⟩ := hz x z g1 _ hzx hg1 hfT hvT hfun rfl
+  simp only [tyEnv, hcl, ↓reduceIte] at hvt
   refine ⟨⟨_, hz0⟩, ?_⟩
   intro s hs hsn n vs v hvs hv' hlen w' hw' hch
   obtain ⟨w00, hw00, htr'⟩ := hch
@@ -9042,13 +9083,13 @@ theorem raOk_linkPi {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
 of the applications of their results hold where the variables of the query of those of the
 input are the codes of their values, of their types. -/
 theorem raOk_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L : Link}
-    {P : Program} {env : Env}
+    {P : Program} {env : Env} {bs0 : List Binding}
     (hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d)
     (hz : ∀ x z g T', L.ρ.lookup x = some z → L.ψ.lookup x = some g →
       R.funTys.lookup x = some T' → R.vars.lookup x = some (plainTy T') →
       isFunTy (plainTy T') = true → isFnTy T' = true → ∃ v,
         lookup_var (env_vars env) z = .Ok (.IntV (vcode v)) ∧
-        FunTyped O R T' v) :
+        FunTypedE O R (tyEnv T' bs0) T' v) :
     RaOk (appGraph O R L (codes O R.program)) O P (dataOf r) (sigsR r) env (L.appRefs R r) := by
   intro e he
   rcases List.mem_append.mp he with h | h
@@ -10514,7 +10555,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         (Env.Env [] bs') (appRefsOf R r L0) := by
       unfold appRefsOf
       rw [hLar]
-      refine raOk_link hO hC.ctorInj ?_
+      refine raOk_link (bs0 := R.bindsOf vs) hO hC.ctorInj ?_
       intro x z g1 T' hzx hg1 hfT hvT hfun hfn
       have hctx : L.ctx R x = some (.Variable z, .code g1) := by
         simp [Link.ctx, hzx, hvT, hfun, hg1]
@@ -10526,7 +10567,8 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       have hl := hl' z (List.mem_map.mpr ⟨y1, hy1, hy⟩)
       obtain ⟨v', hv1', hv2'⟩ := bind_lookup_typed
         (Q := fun v T => (OfTy R.ctors R.sorts T v ∧
-          O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨ FunTyped O R T v)
+          O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
+            FunTypedE O R (tyEnv T (R.bindsOf vs)) T v)
         (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) vs bs (by rw [List.map_map]; exact hbs)
         (by simpa using hvsT) x (R.tyOf x (plainTy T'))
         (by rw [lookup_map_snd, hvT]; rfl)
