@@ -1244,6 +1244,16 @@ def reachedCheckR (r : TermSteps) (R : List Refinement) : Bool := reachedCheckX 
 /-- `reachedCheckR` in the program without refinements. -/
 def reachedCheck (r : TermSteps) : Bool := reachedCheckR r []
 
+/-- `reachedCheck`, given what it reads from the certificate: a program that also reports on the
+facts computes it once. -/
+def reachedCheckWith (r : TermSteps) (c : CoverT) : Bool :=
+  apart (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r && r.facts.all fun t => c.covers t
+
+theorem reachedCheck_eq_with (r : TermSteps) :
+    reachedCheck r = reachedCheckWith r (coverT r [] [] false []) := by
+  simp only [reachedCheck, reachedCheckR, reachedCheckX, reachedCheckU_eq_once]
+  rfl
+
 /-! ## Applications and substitutions -/
 
 theorem smtHead_spine : ∀ (us : List SmtTerm) (f : SmtTerm), smtHead (spine f us) = smtHead f
