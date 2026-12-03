@@ -1192,30 +1192,31 @@ theorem reachedCovered0T_eq_cover (r : TermSteps) (R : List Refinement) (Rr : Li
 /-- What `reachedCoveredT` reads from the certificate alone. -/
 structure CoverT where
   c0 : Cover0
-  /-- the clauses that the entailment starts from -/
-  C : List SmtTerm
-  /-- the literals that the base clauses make known -/
-  K : List (SmtTerm × Bool)
+  /-- what the entailment computes from the clauses that it starts from and the literals that
+  the base clauses make known -/
+  e : EntailCache
 
 /-- `reachedCoveredT`, given what it reads from the certificate. -/
 def CoverT.covers (c : CoverT) (t : Term) : Bool :=
-  c.c0.covers t || entailedBy [] c.C c.K (__eo_to_smt t)
+  c.c0.covers t || c.e.entailedBy (__eo_to_smt t)
 
 /-- What `reachedCoveredT r R Rr typed Ra Ls` reads from the certificate. -/
 def coverT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     (typed : Bool) (Ra : List AppRef) (Ls : List Equation := []) : CoverT :=
   let c0 := cover0T r R Rr typed Ra Ls
   { c0
-    C := (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter c0.covers).map __eo_to_smt ++
+    e := entailCache [] ((extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter c0.covers).map __eo_to_smt ++
       guardedTrue r ++ exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt) ++
       lamClauses r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) Ls ++
       (substClauses r c0.covers ++
-        refClauses r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) Ra)
-    K := r.baseLits }
+        refClauses r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) Ra)) r.baseLits }
 
 theorem reachedCoveredT_eq_cover (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     (typed : Bool) (Ra : List AppRef) (Ls : List Equation) :
-    reachedCoveredT r R Rr typed Ra Ls = (coverT r R Rr typed Ra Ls).covers := rfl
+    reachedCoveredT r R Rr typed Ra Ls = (coverT r R Rr typed Ra Ls).covers := by
+  funext t
+  simp only [CoverT.covers, coverT, entailCache_entailedBy]
+  rfl
 
 /-- `reachedCheckU`, reading the certificate once. -/
 def reachedCheckUOnce (r : TermSteps) (R : List Refinement) (Rr : List ResultRef) (typed : Bool)
@@ -1226,7 +1227,7 @@ def reachedCheckUOnce (r : TermSteps) (R : List Refinement) (Rr : List ResultRef
 
 @[csimp] theorem reachedCheckU_eq_once : @reachedCheckU = @reachedCheckUOnce := by
   funext r R Rr typed Ra Ls
-  rfl
+  simp only [reachedCheckU, reachedCheckUOnce, reachedCoveredT_eq_cover]
 
 /-- `reachedCheckU` where the variables of the query may not be of their types. -/
 def reachedCheckX (r : TermSteps) (R : List Refinement) (Rr : List ResultRef) : Bool :=
