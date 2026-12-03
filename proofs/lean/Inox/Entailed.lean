@@ -266,18 +266,19 @@ structure EntailCache where
   plain : List (SmtTerm ×
     Thunk ((List (SmtTerm × Bool) × Bool) × (List (SmtTerm × Bool) × Bool)))
 
-/-- The cache of `entailedBy eqs C K`. -/
-def entailCache (eqs : List Equation) (C : List SmtTerm) (K : List (SmtTerm × Bool)) :
-    EntailCache :=
+/-- The cache of `entailedBy eqs C K`, which also holds the splits on the terms `hint`: the
+Boolean constants of the facts to check, which are split on as the premises are. -/
+def entailCache (eqs : List Equation) (C : List SmtTerm) (K : List (SmtTerm × Bool))
+    (hint : List SmtTerm := []) : EntailCache :=
   let C := C.filter noBinder
   let prem := (C.flatMap premises).eraseDups
   let base : Thunk (List (SmtTerm × Bool) × Bool) := Thunk.mk fun _ => closeUnder C K
   let rest : Thunk (List SmtTerm) := Thunk.mk fun _ => openClauses C base.get.1
   { eqs, C, K, base, rest, prem
-    splits := prem.map fun a =>
+    splits := (prem ++ hint).map fun a =>
       (a, Thunk.mk fun _ => (closeUnder rest.get ((a, true) :: base.get.1),
         closeUnder rest.get ((a, false) :: base.get.1)))
-    plain := prem.map fun a =>
+    plain := (prem ++ hint).map fun a =>
       (a, Thunk.mk fun _ => (closeUnder C ((a, true) :: K), closeUnder C ((a, false) :: K))) }
 
 /-- `closeUnder` of the open clauses and the literals with each value of `a`. -/
@@ -352,7 +353,7 @@ theorem any_eraseDups_append {α : Type} [BEq α] [LawfulBEq α] (A B : List α)
     · exact .inr ⟨x, hx, hp⟩
 
 theorem entailCache_split (eqs : List Equation) (C : List SmtTerm) (K : List (SmtTerm × Bool))
-    (a : SmtTerm) : (entailCache eqs C K).split a =
+    (hint : List SmtTerm) (a : SmtTerm) : (entailCache eqs C K hint).split a =
       (closeUnder (openClauses (C.filter noBinder) (closeUnder (C.filter noBinder) K).1)
           ((a, true) :: (closeUnder (C.filter noBinder) K).1),
         closeUnder (openClauses (C.filter noBinder) (closeUnder (C.filter noBinder) K).1)
@@ -369,7 +370,7 @@ theorem entailCache_split (eqs : List Equation) (C : List SmtTerm) (K : List (Sm
   · rfl
 
 theorem entailCache_splitP (eqs : List Equation) (C : List SmtTerm) (K : List (SmtTerm × Bool))
-    (a : SmtTerm) : (entailCache eqs C K).splitP a =
+    (hint : List SmtTerm) (a : SmtTerm) : (entailCache eqs C K hint).splitP a =
       (closeUnder (C.filter noBinder) ((a, true) :: K),
         closeUnder (C.filter noBinder) ((a, false) :: K)) := by
   unfold EntailCache.splitP
@@ -382,8 +383,8 @@ theorem entailCache_splitP (eqs : List Equation) (C : List SmtTerm) (K : List (S
   · rfl
 
 theorem entailCache_splitOn (eqs : List Equation) (C : List SmtTerm)
-    (K : List (SmtTerm × Bool)) (φ a : SmtTerm) :
-    (entailCache eqs C K).splitOn φ a =
+    (K : List (SmtTerm × Bool)) (hint : List SmtTerm) (φ a : SmtTerm) :
+    (entailCache eqs C K hint).splitOn φ a =
       ((known (closeUnder (C.filter noBinder) K).1 a).isNone &&
         splitOn eqs (openClauses (C.filter noBinder) (closeUnder (C.filter noBinder) K).1)
           (closeUnder (C.filter noBinder) K).1 φ a) := by
@@ -392,34 +393,35 @@ theorem entailCache_splitOn (eqs : List Equation) (C : List SmtTerm)
   rfl
 
 theorem entailCache_splitOnP (eqs : List Equation) (C : List SmtTerm)
-    (K : List (SmtTerm × Bool)) (φ a : SmtTerm) :
-    (entailCache eqs C K).splitOnP φ a = splitOn eqs (C.filter noBinder) K φ a := by
+    (K : List (SmtTerm × Bool)) (hint : List SmtTerm) (φ a : SmtTerm) :
+    (entailCache eqs C K hint).splitOnP φ a = splitOn eqs (C.filter noBinder) K φ a := by
   unfold EntailCache.splitOnP
   rw [entailCache_splitP]
   rfl
 
 theorem entailCache_quick (eqs : List Equation) (C : List SmtTerm)
-    (K : List (SmtTerm × Bool)) (φ : SmtTerm) :
-    (entailCache eqs C K).quick φ = entailedQuick eqs C K φ := by
+    (K : List (SmtTerm × Bool)) (hint : List SmtTerm) (φ : SmtTerm) :
+    (entailCache eqs C K hint).quick φ = entailedQuick eqs C K φ := by
   unfold EntailCache.quick entailedQuick entailsSplitQuick
-  have h : (fun a => (entailCache eqs C K).splitOn φ a) = fun a =>
+  have h : (fun a => (entailCache eqs C K hint).splitOn φ a) = fun a =>
       ((known (closeUnder (C.filter noBinder) K).1 a).isNone &&
         splitOn eqs (openClauses (C.filter noBinder) (closeUnder (C.filter noBinder) K).1)
           (closeUnder (C.filter noBinder) K).1 φ a) :=
-    funext fun a => entailCache_splitOn eqs C K φ a
-  rw [show (entailCache eqs C K).splitOn φ = fun a => (entailCache eqs C K).splitOn φ a from rfl, h]
+    funext fun a => entailCache_splitOn eqs C K hint φ a
+  rw [show (entailCache eqs C K hint).splitOn φ =
+    fun a => (entailCache eqs C K hint).splitOn φ a from rfl, h]
   show (_ && ((_ || ((((C.filter noBinder).flatMap premises).eraseDups.any _ || _))) || _)) = _
   rw [any_eraseDups_append]
   rfl
 
 theorem entailCache_plainly (eqs : List Equation) (C : List SmtTerm)
-    (K : List (SmtTerm × Bool)) (φ : SmtTerm) :
-    (entailCache eqs C K).plainly φ = entailedPlain eqs C K φ := by
+    (K : List (SmtTerm × Bool)) (hint : List SmtTerm) (φ : SmtTerm) :
+    (entailCache eqs C K hint).plainly φ = entailedPlain eqs C K φ := by
   unfold EntailCache.plainly entailedPlain entailsSplit
-  have h : (fun a => (entailCache eqs C K).splitOnP φ a) =
+  have h : (fun a => (entailCache eqs C K hint).splitOnP φ a) =
       fun a => splitOn eqs (C.filter noBinder) K φ a :=
-    funext fun a => entailCache_splitOnP eqs C K φ a
-  rw [show (entailCache eqs C K).splitOnP φ = fun a => (entailCache eqs C K).splitOnP φ a
+    funext fun a => entailCache_splitOnP eqs C K hint φ a
+  rw [show (entailCache eqs C K hint).splitOnP φ = fun a => (entailCache eqs C K hint).splitOnP φ a
     from rfl, h]
   show (_ && ((_ || ((((C.filter noBinder).flatMap premises).eraseDups.any _ || _))) || _)) = _
   rw [any_eraseDups_append]
@@ -427,8 +429,8 @@ theorem entailCache_plainly (eqs : List Equation) (C : List SmtTerm)
 
 /-- The cache gives what `entailedBy` computes. -/
 theorem entailCache_entailedBy (eqs : List Equation) (C : List SmtTerm)
-    (K : List (SmtTerm × Bool)) (φ : SmtTerm) :
-    (entailCache eqs C K).entailedBy φ = entailedBy eqs C K φ := by
+    (K : List (SmtTerm × Bool)) (hint : List SmtTerm) (φ : SmtTerm) :
+    (entailCache eqs C K hint).entailedBy φ = entailedBy eqs C K φ := by
   rw [EntailCache.entailedBy, entailedBy, entailCache_quick, entailCache_plainly]
 
 /-! ## Soundness -/
