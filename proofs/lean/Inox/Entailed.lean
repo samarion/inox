@@ -142,15 +142,28 @@ def closeUnderFast (C : List SmtTerm) (K : List (SmtTerm × Bool)) :
   funext C K
   simp only [closeUnder, closeUnderFast, redM_fun]
 
-/-- The clauses of `C` that the literals `K` don't reduce to `true`: the ones that can still make
-a literal known once `K` holds the literals of all of them. -/
+/-- `t` has an equality among its conjuncts: `eqSides` may make literals known from it. -/
+def hasEq : SmtTerm → Bool
+  | .eq _ _ => true
+  | .and x y => hasEq x || hasEq y
+  | _ => false
+
+/-- The clause `c` can't make a literal known that `K` doesn't have, once `K` has the literals
+of all the clauses: an implication whose premise reduces to `false`, or a clause that is not an
+implication and has no equality among its conjuncts. -/
+def closedClause (r : SmtTerm → SmtTerm) : SmtTerm → Bool
+  | .imp a _ => decide (r a = .Boolean false)
+  | t => !hasEq t
+
+/-- The clauses of `C` that can still make a literal known under literals that `K` is among
+(`closedClause`). -/
 def openClauses (C : List SmtTerm) (K : List (SmtTerm × Bool)) : List SmtTerm :=
-  C.filter fun c => !decide (red K c = .Boolean true)
+  C.filter fun c => !closedClause (red K) c
 
 /-- `openClauses`, with the literals in a table. -/
 def openClausesFast (C : List SmtTerm) (K : List (SmtTerm × Bool)) : List SmtTerm :=
   let m := litMap K
-  C.filter fun c => !decide (redM m K c = .Boolean true)
+  C.filter fun c => !closedClause (redM m K) c
 
 @[csimp] theorem openClauses_eq_fast : @openClauses = @openClausesFast := by
   funext C K
