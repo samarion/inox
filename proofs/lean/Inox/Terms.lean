@@ -1422,6 +1422,17 @@ def replaceAll (σ : List (Term × Term)) (t : Term) : Term :=
     | .Apply f a => .Apply (replaceAll σ f) (replaceAll σ a)
     | t => t
 
+/-- The definitions `(c, u, g)` of the local symbols `c` of the counterexamples, each `u` with the
+definitions of the same guard `g` in place of the symbols that they define, as often as there are
+definitions: the instance of a quantifier over a refined type, `(=> (> lt 0) (> x 0))`, where the
+local symbol `lt` of its refinement is `x` on the same path, is then `(=> (> x 0) (> x 0))`. A
+definition under another guard, such as that of a symbol of the body of the quantifier on the
+path where its premise holds, stays a symbol. -/
+def closeAll (σ : List (Term × Term × Term)) : List (Term × Term) :=
+  ((List.range σ.length).foldl (fun ρ _ => ρ.map fun (c, u, g) =>
+    (c, replaceAll ((ρ.filter (·.2.2 == g)).map fun (c', u', _) => (c', u')) u, g)) σ).map
+    fun (c, u, _) => (c, u)
+
 /-- The local symbols that the clauses `(=> g (= c u))` of the counterexamples of quantifiers
 define, with their definitions. -/
 def cxDefs (applied : List (String × Nat)) (terms : List Term) : List (Term × Term × Term) :=
@@ -1523,7 +1534,7 @@ def termStepsOf (checked : Checked) (terms : List Term) : Except String TermStep
       (terms.take nq ++ completeTerms ++ rest.drop (nrules + nc + ndefs.sum))
     let sks := cxs.filterMap fun (c, u, _) =>
       (counterexampleOf queryNames fresh u).map fun (k, q) => (c, k, q)
-    let cx := cxs.map fun (c, u, _) => (c, u)
+    let cx := closeAll cxs
     let exprTerms := (rest.drop (nrules + nc + ndefs.sum)).map (replaceAll cx)
     let exprs := exprTerms.filter (mentionsNone fresh)
     let (completeBase, completeFacts) :=
@@ -1556,10 +1567,15 @@ def termStepsOf (checked : Checked) (terms : List Term) : Except String TermStep
         (out, cs.drop n, ds.drop nd)) ([], ruleTerms, defs)
     let facts := facts ++ completeFacts.map (·.1)
     -- the facts that the template generator makes as the definition of a local symbol, the
-    -- negation of a quantifier as its instance, which are definitions where they can be steps
+    -- negation of a quantifier as its instance, or as the definition of the result of a typing,
+    -- `(=> b (= result e))`, which is whether the value is of the type and may be false, as that
+    -- of an argument outside of the domain of a function: they are definitions where they can be
+    -- steps
     let tagDefs := (facts.zip (factTags checked counts ruleTerms fresh)).filterMap fun (t, tag) =>
       match tag, t with
       | some ("forall", "negated-instance"), .Apply (.Apply (.UOp .eq) _) _ => some t
+      | some ("typing", "result"),
+        .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) (.UConst _ _)) _) => some t
       | _, _ => none
     let defs := defs ++ tagDefs
     -- a constant that a fact `(=> b (= c e))` unfolds and that has a definition other than the
@@ -1569,11 +1585,13 @@ def termStepsOf (checked : Checked) (terms : List Term) : Except String TermStep
       | .Apply (.Apply (.UOp .eq) _) (.Apply (.Apply (.Apply (.UOp .ite) _) _) (.Boolean true)) =>
         false
       | .Apply (.Apply (.UOp .eq) v) _ => v == c
+      | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) v) _) => v == c
       | _ => false
     let tried :=
       addDefinitions eqs base (unconstrained eqs base fresh defs facts defd ++ fresh) defs
     let placed (c : Term) : Bool := defd c && tried.any fun st => match st with
       | .define c' _ => c' == c
+      | .defineGuarded c' _ _ => c' == c
       | _ => false
     let fresh := unconstrained eqs base fresh defs facts placed ++ fresh
     .ok { assums := [], base,

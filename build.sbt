@@ -8,9 +8,19 @@ ThisBuild / git.useGitDescribe := true
 
 // SemanticDB, for the rules of `sbt "scalafix --check"` (see .scalafix.conf)
 ThisBuild / semanticdbEnabled := true
-// Fetches the Scalafix CLI, which `scalafix` only downloads when it first runs, so that the CI can
-// cache it with the other dependencies
-addCommandAlias("scalafixFetch", "scalafix --help")
+// Fetches what `scalafix --check` would otherwise download when it runs, so that the CI can cache it
+// with the other dependencies: the Scalafix CLI, and the Scala 2.13 library that Scalafix compiles
+// the rules of .scalafix.conf against
+addCommandAlias("scalafixFetch", "; scalafix --help ; scalafixFetchRuleLibrary")
+lazy val scalafixFetchRuleLibrary =
+  taskKey[Unit]("Fetches the Scala library that Scalafix compiles the rules of .scalafix.conf against")
+// Scalafix fetches it with coursier, from its default repositories, only when it compiles the `file:`
+// rules (see IsolatedScala213Compiler in Scalafix): this is the same fetch, into the same cache
+scalafixFetchRuleLibrary := {
+  coursierapi.Fetch.create()
+    .addDependencies(coursierapi.Dependency.of("org.scala-lang", "scala-library", _root_.scalafix.sbt.BuildInfo.scala213))
+    .fetch()
+}
 useJGitOnlyForReads
 
 // Preserve the previous plugin's seven-character descriptions instead of
@@ -68,7 +78,10 @@ libraryDependencies ++= Seq(
   "ch.epfl.lara" %% "scala-smtlib" % "0.2.5",
   ("io.github.uuverifiers" %% "eldarica" % "2.3")
     .cross(CrossVersion.for3Use2_13)
-    .excludeAll(doubleDependencies: _*),
+    .excludeAll(doubleDependencies: _*)
+    // Eldarica declares the ANTLR 3 tool (with antlr-runtime, stringtemplate and ANTLR 2), but none of its classes
+    // or Princess's refer to ANTLR: its parsers are generated with CUP (java-cup-runtime) and JFlex.
+    .exclude("org.antlr", "antlr"),
   ("io.github.uuverifiers" %% "princess" % "2026-05-20")
     .cross(CrossVersion.for3Use2_13)
     .excludeAll(doubleDependencies: _*),

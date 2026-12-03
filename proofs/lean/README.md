@@ -370,8 +370,12 @@ accepts:
   decides as for any other. So are the typings of the fields in the unrolling
   of a typing, `(ite (is C x) (and tp … true) true)`, and the typing constants
   that a fact `(=> b (= tp e))` unfolds (`typingConsts`), which only the base
-  clauses and the equations must not mention. The constants of the root steps
-  are then known
+  clauses and the equations must not mention. The result of a typing, which
+  a clause `(=> b (= result e))` that Inox tags as such states, is whether
+  the value is of the type, and may be false, as that of an argument of a
+  function outside of its domain: where it can be a step, the clause is a
+  guarded definition of it, and the constant is not a root. The constants of
+  the root steps are then known
   literals (`TermSteps.roots`, `roots_subset_extend`), under which the clause
   reduces to true. The clauses say nothing of the termination of the calls,
   which the theorems about the semantics take as a hypothesis (`Total`) or do
@@ -1002,10 +1006,26 @@ only. It does, and `reachedCheck` decides it:
   use too (`guardedTrue`), which is the constant itself where its value is
   `true`, and so may the disjunction of the testers of the
   constructors of a term of a datatype that a tester is applied to
-  (`exhaustClauses`). The counterexample `(=> g (= c u))` of a quantifier
+  (`exhaustClauses`), and so may the clauses of the instances that are
+  clauses of the steps or facts accepted otherwise, with the definitions of
+  their local symbols in place (`substClauses`), and the refinements of the
+  results of the calls that the definitions name, under the guards of the
+  guarded definitions under which evaluation goes through them
+  (`refClauses`, with the refinements `Ra` below): the typing of a variable
+  of function values, `(=> start tp)`, follows from the definitions of the
+  results of the typings of its applications and from these.
+  An implication `(=> g φ)` also follows where `(=> g φ')` does, `φ'` being
+  `φ` with the definitions of the guarded steps that `g` guards in place
+  (`guardedSubst`).
+  The counterexample `(=> g (= c u))` of a quantifier
   that the query negates defines its symbol `c`, a fresh-symbol step, and the
   source expressions have `u` in its place (`cxDefs`), so that the constants of
-  its variables are variables of the query; the instance `(=> g u)` that it
+  its variables are variables of the query; `u` has the definitions of the
+  other local symbols of the counterexamples under the same guard in place
+  (`closeAll`), such as that of the variable of the refinement of a parameter,
+  in `(=> (> lt 0) (> x 0))` where `lt` is `x`, so that the root of the query,
+  `(=> start (not c))`, follows from its source expression by `guardedSubst`;
+  the instance `(=> g u)` that it
   states of a quantifier that the query assumes may be used too (`cxInst`);
 - no fresh symbol is a function of the program or a variable of the query
   (`apart`).
@@ -1077,6 +1097,9 @@ of the query of its type. `no_solution_of_reachedA` also assumes refinements
 `Ra` of the results of the calls of a function where an argument is the result
 of a call of another one whose first argument is a variable of the query
 (`AppRef`, `RaOk`), which `reachedCheckU` decides with them (`Paths.refinedA`).
+Such a refinement may be one of the calls of whose arguments a predicate
+holds: the fact is then the disjunction of the negation of that predicate of
+the arguments and of the refinement (`domForm`).
 It also assumes that the equations `Ls` of the applications of lambdas, read
 from their dispatch functions, are those of their bodies at the lambdas, which
 are variables of the query, where the dispatch function is a function of the
@@ -1441,15 +1464,18 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   holds and the constraints after their steps and the functions of the input
   are lowered to the query and the program that Logos reads (`linkCheck`), no
   values of the variables of the input, of their types, make all its
-  constraints evaluate to `true` in its program, where a value that isn't a
-  function is of its type when Inox gives it that type (`has_type`), so that
-  the values of datatypes satisfy their invariants, and a function value is of
-  its type when its applications to values of the types of its parameters have
-  values of the type of its result, without refinements, and, where the
-  arguments are of the types of the parameters as Inox types them, refinements
-  included, the results are of the type of the result as Inox types them,
-  refinements included, those nested in it too, with the parameters of a
-  dependent type bound to the arguments (`FunTyped`), whatever the
+  constraints evaluate to `true` in its program, where a value is of its type
+  when Inox gives it that type (`has_type`), so that the values of datatypes
+  satisfy their invariants, and the applications of a function value to
+  arguments of the types of its parameters, where they have values, have
+  values of the type of its result, refinements included, with the parameters
+  of a dependent type bound to the arguments. The types of the variables of
+  function values are those of parameters that are integers, Booleans, type
+  parameters or datatypes without type parameters nor invariants
+  (`argTyOk`), and of integer, Boolean, type parameter or function results
+  (`fnTyOk`, which `funTysOk` checks), of which
+  the typing of Inox gives the one that the proof uses (`FunTyped`,
+  `funTyped_of_has_type`), whatever the
   interpretations of the uninterpreted functions in the program, which the
   proof doesn't depend on (`no_input_solution_at`), where the interpretations
   are function values of the types of the functions, at their type arguments,
@@ -1482,8 +1508,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   A field of function values of a datatype is lowered to a field of integers,
   the codes of its values (`lowerV`, `fieldsMatch`), and the applications of
   its selections to calls of the function of Logos of its type
-  (`Link.fieldKind`), whose results of datatypes are stuck where they are not
-  of the graph (`resDfltR`). A variable of such a datatype is one whose
+  (`Link.fieldKind`). The function of Logos of the applications of function
+  values has no value where the application has none (`appFun`), as a function
+  value is typed only where it has a value, so that where its calls have
+  values, they are applications of the function value (`appFun_ok`). A variable of such a datatype is one whose
   function values in fields are of the types of their fields
   (`InputSolution`, `FieldFns`, `Link.fnSort`).
   A curried variable of function values of integers and booleans to function
@@ -1491,15 +1519,29 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   lowered as the others are, where the results of its applications are the
   codes of the function values that they are (`Link.resCode`), whose
   applications call the function of Logos that `ψr` matches with the variable
-  (`rappCheck`). The function of Logos of the applications of the variable is
-  stuck where the application has no value (`resDfltR`), so that where its
-  calls have values, they are applications of the variable, whose results are
-  function values whose applications have values of the type of their results
-  (`FunInner`), as Inox types them. Where its results of results are refined
+  (`rappCheck`). Where the calls of the function of Logos of the applications
+  of the variable have values, they are applications of the variable, whose
+  results are function values whose applications, where they have values, have
+  values of the type of their results (`FunInner`), as Inox types them. Where
+  the results of a variable of function values of integers are refined
   integers, the query may assume the refinement of the results of the calls of
-  the function of `ψr` at the codes of the results of the calls of the function
-  of the variable (`Link.appRefs`), which holds where the value of the variable
-  is of its type (`raOk_link`).
+  the function of the variable at the variable of the query
+  (`Link.appRefs1`), and where its results of results are, that of the results
+  of the calls of the function of `ψr` at the codes of the results of the
+  calls of the function of the variable (`Link.appRefs2`), down a chain of
+  applications (`ChainV`): both hold where the value of the variable is of its
+  type (`raOk_link`), as a call that has a value is an application that has
+  one, of the type of its result. One of the parameters of the variable may be
+  a refined integer, whose predicate compares it with literals (`refNames`,
+  `pBoolOf`): the refinement of the results is then that of the applications
+  to arguments of which the predicate holds, as Inox types the results of the
+  others without their refinements only. A variable is only read at such a
+  type where each refinement mentions its own variable only (`closedRefs`): a
+  sort whose refinements mention the variable of a parameter is a dependent
+  type: the variable is then read at the dependent type of function values of
+  its parameters, the refined one named by its variable (`readPiSort`), whose
+  refinement of the results may mention the parameters (`Link.appRefsPi`,
+  `piNames`, `raOk_linkPi`).
   An uninterpreted function of the input without type parameters that no
   definition calls is read as such a variable, whose calls are its
   applications (`unintApps`), so that the solutions are of all its function
@@ -1544,7 +1586,8 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   primitive value, and of what its body is lowered to.
   Their results may be refined, by their parameters where those are named, as
   Inox's dependent types of function values do: the solutions are of these
-  types (`funTys`), which are lowered without their refinements (`plainTy`).
+  types (`funTys`), which are lowered without their refinements, nor those of
+  their parameters where their results aren't function values (`plainTy`).
   A call of a
   function of the input may be lowered to its body, where its parameters are
   its arguments, variables or integers (`Lowers.inline`), the bound variable
@@ -1601,8 +1644,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   certificate, where a constraint is, after the steps of its simplification
   that hold, one that never evaluates to `true` (`never`), as the negation of a
   disjunction of `true`, or as a universal quantifier, over types that have
-  values (`inhabited`), of such a body: a function value to the integers, the
-  Booleans or a type parameter is that of a lambda whose body is a literal.
+  values (`inhabited`), of such a body: every type of function values has
+  one, that of a lambda whose body is a literal of the integers, the Booleans
+  or a type parameter, or an error for another result type, as a function
+  value is typed only where it has a value, and so has a tuple of such types.
   It also holds where a constraint is that a variable of a set of a refinement
   whose predicate is `false` isn't the empty set (`neEmpty`): such a set is
   empty, as Inox types it.
@@ -1646,10 +1691,9 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   the 4 of `selections-of-constructions-with-partial-fields`, the first of
   `real-division-by-zero-is-infeasible` and the 3 of
   `constructions-under-invariants`, that of
-  `bitvector-division-by-zero-is-total`, the 2 of
+  `bitvector-division-by-zero-is-total`, the 7 of
   `empty-function-codomains`, that of `empty-type-parameter`, that of
-  `unification`, the 2 of
-  `cache-tree-inside-and-outside-of-a-quantifier-domain`, the 5 of
+  `unification`, the 5 of
   `quantifiers-in-connectives-over-partial-bodies`, that of `size-negative`,
   the first of `none-comparisons-with-constructors-without-functions`, the 6 of
   `lambdas-with-partial-bodies-extensional`, the 4 of
@@ -1657,11 +1701,15 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   that of `refined-result-of-a-curried-function` and the regression
   certificates of `LambdaPointers-Issue115`, `FunctionMatchers`,
   `SchedulerMulti`, the second of `Lambdas3` and the third of `STLCTerms`, and
-  the 3 of `propositional-bound-quantifier`, the 3 unsatisfiable ones of
-  `cache-inductive-adt-inside-and-outside-of-a-quantifier-domain`, that of
+  the 3 of `propositional-bound-quantifier`, that of
   `in-recursive-function-3`, that of `element-in-mask` and that of
   `sets-with-empty-base-type-are-empty`, 65 in all, as
-  `inox-solution --input` says.
+  `inox-solution --input` says. The 5 of
+  `cache-tree-inside-and-outside-of-a-quantifier-domain` and
+  `cache-inductive-adt-inside-and-outside-of-a-quantifier-domain` trust their
+  lowering: their variable of function values takes a datatype with a refined
+  field, of which `OfTy` types more values than Inox does, so that the type
+  that Inox gives the variable says nothing of its applications to them.
   The encoders aren't in this theorem yet.
 - **The link between the proof and the script.** The checker checks that each
   assumption of the proof is the text of an assert of the script, up to how
