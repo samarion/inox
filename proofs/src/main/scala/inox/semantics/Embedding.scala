@@ -259,11 +259,13 @@ object Embedding {
       case S.Cons(h, t) => h +: toSeq(t)
     }
     def forall_result(P: S.Program, fuel: BigInt, env: S.Env, params: S.List[S.Param], body: S.Expr): S.Result[S.Value] = {
-      val inputs = product(toSeq(params).map { case S.Param(_, t) => domain(t) })
-        .filter(vs => params_have_types(P, env, list(vs), params))
+      val all = product(toSeq(params).map { case S.Param(_, t) => domain(t) })
+      val inputs = all.filter(vs => params_have_types(P, env, list(vs), params))
       val results = inputs.map(vs => instance(P, fuel, env, params, list(vs), body))
       if (results.contains(S.Ok(S.BoolV(false)))) S.Ok(S.BoolV(false))
       else if (results.contains(S.OutOfFuel())) S.OutOfFuel()
+      else if (all.exists(vs => !params_have_types(P, env, list(vs), params) && !params_lack_types(P, env, list(vs), params)))
+        S.OutOfFuel()
       else if (results.forall(_ == S.Ok(S.BoolV(true)))) S.Ok(S.BoolV(true))
       else S.Stuck()
     }
@@ -271,6 +273,15 @@ object Embedding {
     def invariant_holds(P: S.Program, f: Identifier, args: S.List[S.Type], tenv: S.List[S.TypeBinding], v: S.Value): Boolean =
       call(P, fuel, f, args, tenv, S.Cons(v, S.Nil())) == S.Ok(S.BoolV(true))
     def function_has_type(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type], to: S.Type): Boolean = throw Unsupported()
+    private def failed(r: S.Result[S.Value]): Boolean = r match {
+      case S.OutOfFuel() | S.Ok(S.BoolV(true)) => false
+      case _ => true
+    }
+    def fails(P: S.Program, env: S.Env, prop: S.Expr): Boolean = failed(eval(P, fuel, env, prop))
+    def invariant_fails(P: S.Program, f: Identifier, args: S.List[S.Type], tenv: S.List[S.TypeBinding], v: S.Value): Boolean =
+      failed(call(P, fuel, f, args, tenv, S.Cons(v, S.Nil())))
+    def function_lacks_type(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type], to: S.Type): Boolean = throw Unsupported()
+    def pi_lacks_type(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param], to: S.Type): Boolean = throw Unsupported()
     def pi_has_type(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param], to: S.Type): Boolean = throw Unsupported()
     def closures_equal(P: S.Program, f: S.Value, g: S.Value): S.Result[Boolean] = throw Unsupported()
     // the equality of a sort, with the fuel of the evaluation

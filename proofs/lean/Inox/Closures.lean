@@ -2366,6 +2366,9 @@ theorem refinesG_Forall (hO : O.Sound) {Fs : List Fact} {G : List (Id × Expr)}
     · cases hw
     · next ho =>
       split at hw
+      case isTrue => cases hw
+      rename_i hU
+      split at hw
       · next ht =>
         have ht' := of_decide_eq_true ht
         have hall : ∀ vs, O.params_have_types P (.Env tys vars) vs ps = true →
@@ -2382,6 +2385,7 @@ theorem refinesG_Forall (hO : O.Sound) {Fs : List Fact} {G : List (Id × Expr)}
           simp only [decide_eq_true_eq, not_exists, Bool.and_eq_true, not_and]
           intro vs hty hi
           rw [hall vs hty] at hi; cases hi)]
+        rw [dif_neg hU]
         rw [dif_pos (decide_eq_true (fun vs => by
           cases hty : O.params_have_types P (.Env tys vars) vs ps
           · simp

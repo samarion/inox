@@ -282,6 +282,17 @@ structure Oracle : Type where
   all_have_type : Program → Env → (List Value) → Ty → Bool
   bag_has_type : Program → Env → (List BagEntry) → Ty → Bool
   map_has_type : Program → Env → (List MapEntry) → Ty → Ty → Bool
+  lacks_type : Program → Env → Value → Ty → Bool
+  fails : Program → Env → Expr → Bool
+  invariant_fails : Program → Id → (List Ty) → (List TypeBinding) → Value → Bool
+  function_lacks_type : Program → Env → Value → (List Ty) → Ty → Bool
+  pi_lacks_type : Program → Env → Value → (List Param) → Ty → Bool
+  sigma_lacks_type : Program → Env → (List Value) → (List Param) → Ty → Bool
+  lack_types : Program → Env → (List Value) → (List Ty) → Bool
+  params_lack_types : Program → Env → (List Value) → (List Param) → Bool
+  some_lacks_type : Program → Env → (List Value) → Ty → Bool
+  bag_lacks_type : Program → Env → (List BagEntry) → Ty → Bool
+  map_lacks_type : Program → Env → (List MapEntry) → Ty → Ty → Bool
   forall_result : Program → Int → Env → (List Param) → Expr → (Result Value)
   closures_equal : Program → Value → Value → (Result Bool)
 
@@ -3352,10 +3363,10 @@ structure Oracle.Sound (O : Oracle) : Prop where
     (decide (∃ (fuel : Int), (decide ((call O P fuel f args tenv (List.cons v List.nil)) = (Result.Ok (Value.BoolV true)))) = true))
     )
   function_has_type : ∀ (P : Program) (env : Env) (f : Value) (from_ : List Ty) (to : Ty), O.function_has_type P env f from_ to = (
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply O P fuel f vs) = (Result.Ok r)))) || (((!(O.have_types P env vs (erase_all from_))) || (O.has_type P env r (erase to))) && ((!(O.have_types P env vs from_)) || (O.has_type P env r to)))) = true))
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply O P fuel f vs) = (Result.Ok r)))) || (((O.lack_types P env vs (erase_all from_)) || (O.has_type P env r (erase to))) && ((O.lack_types P env vs from_) || (O.has_type P env r to)))) = true))
     )
   pi_has_type : ∀ (P : Program) (env : Env) (f : Value) (ps : List Param) (to : Ty), O.pi_has_type P env f ps to = (
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply O P fuel f vs) = (Result.Ok r))))) || (((!(O.have_types P env vs (erase_params ps))) || (O.has_type P env r (erase to))) && ((!(O.params_have_types P env vs ps)) || (O.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to)))) = true))
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply O P fuel f vs) = (Result.Ok r))))) || (((O.lack_types P env vs (erase_params ps)) || (O.has_type P env r (erase to))) && ((O.params_lack_types P env vs ps) || (O.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to)))) = true))
     )
   sigma_has_type : ∀ (P : Program) (env : Env) (vs : List Value) (ps : List Param) (to : Ty), O.sigma_has_type P env vs ps to = (
     (match ps with
@@ -3423,6 +3434,193 @@ structure Oracle.Sound (O : Oracle) : Prop where
     | (List.cons (MapEntry.MapEntry k v) rest) =>
       (((O.has_type P env k t) && (O.has_type P env v u)) && (O.map_has_type P env rest t u)))
     )
+  lacks_type : ∀ (P : Program) (env : Env) (v : Value) (t : Ty), O.lacks_type P env v t = (
+    match t with
+    | Ty.IntegerType =>
+      (!(O.has_type P env v Ty.IntegerType))
+    | Ty.BooleanType =>
+      (!(O.has_type P env v Ty.BooleanType))
+    | Ty.UnitType =>
+      (!(O.has_type P env v Ty.UnitType))
+    | Ty.CharType =>
+      (!(O.has_type P env v Ty.CharType))
+    | Ty.RealType =>
+      (!(O.has_type P env v Ty.RealType))
+    | Ty.StringType =>
+      (!(O.has_type P env v Ty.StringType))
+    | (Ty.BVType s w) =>
+      (!(O.has_type P env v (Ty.BVType s w)))
+    | (Ty.FPType e s) =>
+      (!(O.has_type P env v (Ty.FPType e s)))
+    | Ty.RoundingModeType =>
+      (!(O.has_type P env v Ty.RoundingModeType))
+    | (Ty.TypeParameter x) =>
+      (match (lookup_type (env_types env) x) with
+      | (Option.some (TypeBinding.TypeBinding _ u uenv)) =>
+        (O.lacks_type P (Env.Env uenv List.nil) v u)
+      | Option.none =>
+        (match v with
+        | (Value.IntV _) =>
+          false
+        | _ =>
+          true))
+    | (Ty.TupleType ts) =>
+      (match v with
+      | (Value.TupleV vs) =>
+        (O.lack_types P env vs ts)
+      | _ =>
+        true)
+    | (Ty.SetType u) =>
+      (match v with
+      | (Value.SetV _ xs) =>
+        ((O.some_lacks_type P env xs u) || (!(distinct_values O P xs)))
+      | _ =>
+        true)
+    | (Ty.BagType u) =>
+      (match v with
+      | (Value.BagV _ xs) =>
+        ((O.bag_lacks_type P env xs u) || (!(distinct_values O P (bag_elems xs))))
+      | _ =>
+        true)
+    | (Ty.MapType u w) =>
+      (match v with
+      | (Value.MapV _ _ xs d) =>
+        ((O.lacks_type P env d w) || ((O.map_lacks_type P env xs u w) || (!(distinct_values O P (map_keys xs)))))
+      | _ =>
+        true)
+    | (Ty.FunctionType from_ to) =>
+      (match v with
+      | (Value.ClosureV params _ _) =>
+        ((!(decide ((erase_all (param_types params)) = (erase_all from_)))) || (O.function_lacks_type P env v from_ to))
+      | _ =>
+        true)
+    | (Ty.ADTType s args) =>
+      (match v with
+      | (Value.ADTV c tps vs) =>
+        (match P with
+        | (Program.Program _ cs ss _ _) =>
+          (match (lookup_ctor cs c) with
+          | (Result.Ok (Constructor.Constructor _ s2 fields)) =>
+            (match (lookup_sort ss s) with
+            | (Result.Ok (ADTSort.Sort _ tparams inv _)) =>
+              ((!((decide (s = s2)) && (decide (tps = (erase_all (O.resolve_all (env_types env) args)))))) || ((O.params_lack_types P (Env.Env (bind_types tparams args (env_types env)) List.nil) vs fields) || (match inv with
+              | Option.none =>
+                false
+              | (Option.some f) =>
+                (O.invariant_fails P f args (env_types env) v))))
+            | _ =>
+              true)
+          | _ =>
+            true))
+      | _ =>
+        true)
+    | (Ty.RefinementType x u prop) =>
+      ((O.lacks_type P env v u) || (O.fails P (env_bind env x v) prop))
+    | Ty.PropType =>
+      (!(O.has_type P env v Ty.PropType))
+    | (Ty.PiType ps to) =>
+      (match v with
+      | (Value.ClosureV params _ _) =>
+        ((!(decide ((erase_all (param_types params)) = (erase_params ps)))) || (O.pi_lacks_type P env v ps to))
+      | _ =>
+        true)
+    | (Ty.SigmaType ps to) =>
+      (match v with
+      | (Value.TupleV vs) =>
+        (O.sigma_lacks_type P env vs ps to)
+      | _ =>
+        true)
+    )
+  fails : ∀ (P : Program) (env : Env) (prop : Expr), O.fails P env prop = (
+    (decide (∃ (fuel : Int), (match (eval O P fuel env prop) with
+      | Result.OutOfFuel =>
+        false
+      | (Result.Ok (Value.BoolV true)) =>
+        false
+      | _ =>
+        true) = true))
+    )
+  invariant_fails : ∀ (P : Program) (f : Id) (args : List Ty) (tenv : List TypeBinding) (v : Value), O.invariant_fails P f args tenv v = (
+    (decide (∃ (fuel : Int), (match (call O P fuel f args tenv (List.cons v List.nil)) with
+      | Result.OutOfFuel =>
+        false
+      | (Result.Ok (Value.BoolV true)) =>
+        false
+      | _ =>
+        true) = true))
+    )
+  function_lacks_type : ∀ (P : Program) (env : Env) (f : Value) (from_ : List Ty) (to : Ty), O.function_lacks_type P env f from_ to = (
+    (decide (∃ (vs : List Value) (fuel : Int) (r : Value), ((decide ((apply O P fuel f vs) = (Result.Ok r))) && (((O.have_types P env vs (erase_all from_)) && (O.lacks_type P env r (erase to))) || ((O.have_types P env vs from_) && (O.lacks_type P env r to)))) = true))
+    )
+  pi_lacks_type : ∀ (P : Program) (env : Env) (f : Value) (ps : List Param) (to : Ty), O.pi_lacks_type P env f ps to = (
+    (decide (∃ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), (((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply O P fuel f vs) = (Result.Ok r)))) && (((O.have_types P env vs (erase_params ps)) && (O.lacks_type P env r (erase to))) || ((O.params_have_types P env vs ps) && (O.lacks_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to)))) = true))
+    )
+  sigma_lacks_type : ∀ (P : Program) (env : Env) (vs : List Value) (ps : List Param) (to : Ty), O.sigma_lacks_type P env vs ps to = (
+    (match ps with
+    | List.nil =>
+      (match vs with
+      | (List.cons v List.nil) =>
+        (O.lacks_type P env v to)
+      | _ =>
+        true)
+    | (List.cons (Param.Param x t) more) =>
+      (match vs with
+      | (List.cons v rest) =>
+        ((O.lacks_type P env v t) || (O.sigma_lacks_type P (env_bind env x v) rest more to))
+      | _ =>
+        true))
+    )
+  lack_types : ∀ (P : Program) (env : Env) (vs : List Value) (ts : List Ty), O.lack_types P env vs ts = (
+    (match vs with
+    | List.nil =>
+      (match ts with
+      | List.nil =>
+        false
+      | _ =>
+        true)
+    | (List.cons v rest) =>
+      (match ts with
+      | List.nil =>
+        true
+      | (List.cons t more) =>
+        ((O.lacks_type P env v t) || (O.lack_types P env rest more))))
+    )
+  params_lack_types : ∀ (P : Program) (env : Env) (vs : List Value) (ps : List Param), O.params_lack_types P env vs ps = (
+    (match vs with
+    | List.nil =>
+      (match ps with
+      | List.nil =>
+        false
+      | _ =>
+        true)
+    | (List.cons v rest) =>
+      (match ps with
+      | List.nil =>
+        true
+      | (List.cons (Param.Param x t) more) =>
+        ((O.lacks_type P env v t) || (O.params_lack_types P (env_bind env x v) rest more))))
+    )
+  some_lacks_type : ∀ (P : Program) (env : Env) (vs : List Value) (t : Ty), O.some_lacks_type P env vs t = (
+    (match vs with
+    | List.nil =>
+      false
+    | (List.cons v rest) =>
+      ((O.lacks_type P env v t) || (O.some_lacks_type P env rest t)))
+    )
+  bag_lacks_type : ∀ (P : Program) (env : Env) (xs : List BagEntry) (t : Ty), O.bag_lacks_type P env xs t = (
+    (match xs with
+    | List.nil =>
+      false
+    | (List.cons (BagEntry.BagEntry x n) rest) =>
+      (((decide (n ≤ (0 : Int))) || (O.lacks_type P env x t)) || (O.bag_lacks_type P env rest t)))
+    )
+  map_lacks_type : ∀ (P : Program) (env : Env) (xs : List MapEntry) (t : Ty) (u : Ty), O.map_lacks_type P env xs t u = (
+    (match xs with
+    | List.nil =>
+      false
+    | (List.cons (MapEntry.MapEntry k v) rest) =>
+      (((O.lacks_type P env k t) || (O.lacks_type P env v u)) || (O.map_lacks_type P env rest t u)))
+    )
   forall_result : ∀ (P : Program) (fuel : Int) (env : Env) (params : List Param) (body : Expr), O.forall_result P fuel env params body = (
     (if _h : (decide (∃ (vs : List Value), ((O.params_have_types P env vs params) && (decide ((instance_ O P fuel env params vs body) = (Result.Ok (Value.BoolV false))))) = true)) = true then
       (Result.Ok (Value.BoolV false))
@@ -3430,15 +3628,18 @@ structure Oracle.Sound (O : Oracle) : Prop where
       (if _h : (decide (∃ (vs : List Value), ((O.params_have_types P env vs params) && (decide ((instance_ O P fuel env params vs body) = Result.OutOfFuel))) = true)) = true then
         Result.OutOfFuel
       else
-        (if _h : (decide (∀ (vs : List Value), ((!(O.params_have_types P env vs params)) || (decide ((instance_ O P fuel env params vs body) = (Result.Ok (Value.BoolV true))))) = true)) = true then
-          (Result.Ok (Value.BoolV true))
+        (if _h : (decide (∃ (vs : List Value), ((!(O.params_have_types P env vs params)) && (!(O.params_lack_types P env vs params))) = true)) = true then
+          Result.OutOfFuel
         else
-          Result.Stuck)))
+          (if _h : (decide (∀ (vs : List Value), ((!(O.params_have_types P env vs params)) || (decide ((instance_ O P fuel env params vs body) = (Result.Ok (Value.BoolV true))))) = true)) = true then
+            (Result.Ok (Value.BoolV true))
+          else
+            Result.Stuck))))
     )
   closures_equal : ∀ (P : Program) (f : Value) (g : Value), O.closures_equal P f g = (
     (match f with
     | (Value.ClosureV params _ cenv) =>
-      (if _h : (decide (∃ (vs : List Value), ((O.have_types P cenv vs (erase_all (param_types params))) && ((decide (∀ (fuel : Int), (decide ((apply O P fuel f vs) = Result.OutOfFuel)) = true)) || (decide (∀ (fuel : Int), (decide ((apply O P fuel g vs) = Result.OutOfFuel)) = true)))) = true)) = true then
+      (if _h : (decide (∃ (vs : List Value), (((!(O.have_types P cenv vs (erase_all (param_types params)))) && (!(O.lack_types P cenv vs (erase_all (param_types params))))) || ((O.have_types P cenv vs (erase_all (param_types params))) && ((decide (∀ (fuel : Int), (decide ((apply O P fuel f vs) = Result.OutOfFuel)) = true)) || (decide (∀ (fuel : Int), (decide ((apply O P fuel g vs) = Result.OutOfFuel)) = true))))) = true)) = true then
         Result.OutOfFuel
       else
         (Result.Ok (decide (∀ (vs : List Value), ((!(O.have_types P cenv vs (erase_all (param_types params)))) || ((decide (∀ (fuel : Int) (a : Value), ((!(decide ((apply O P fuel f vs) = (Result.Ok a)))) && (!(decide ((apply O P fuel g vs) = (Result.Ok a))))) = true)) || (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((apply O P fuel f vs) = (Result.Ok a))) && (decide ((apply O P fuel g vs) = (Result.Ok b)))) && (decide ((O.value_eq P a b) = (Result.Ok true)))) = true)))) = true))))

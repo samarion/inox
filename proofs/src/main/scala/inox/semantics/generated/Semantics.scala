@@ -3334,6 +3334,156 @@ object Semantics {
         case Cons(MapEntry(k, _), rest) => Cons(k, map_keys(rest))
       })
 
+    def lacks_type(v_P: Program, env: Env, v: Value, t: Type): Boolean = t match {
+      case IntegerType() =>
+        !(has_type(v_P, env, v, IntegerType()))
+      case BooleanType() =>
+        !(has_type(v_P, env, v, BooleanType()))
+      case UnitType() =>
+        !(has_type(v_P, env, v, UnitType()))
+      case CharType() =>
+        !(has_type(v_P, env, v, CharType()))
+      case RealType() =>
+        !(has_type(v_P, env, v, RealType()))
+      case StringType() =>
+        !(has_type(v_P, env, v, StringType()))
+      case BVType(s, w) =>
+        !(has_type(v_P, env, v, BVType(s, w)))
+      case FPType(e, s) =>
+        !(has_type(v_P, env, v, FPType(e, s)))
+      case RoundingModeType() =>
+        !(has_type(v_P, env, v, RoundingModeType()))
+      case TypeParameter(x) =>
+        ((lookup_type(env_types(env), x)) match {
+          case Some(TypeBinding(_, u, uenv)) => lacks_type(v_P, Env(uenv, Nil()), v, u)
+          case None() => ((v) match {
+              case IntV(_) => false
+              case _ => true
+            })
+        })
+      case TupleType(ts) =>
+        ((v) match {
+          case TupleV(vs) => lack_types(v_P, env, vs, ts)
+          case _ => true
+        })
+      case SetType(u) =>
+        ((v) match {
+          case SetV(_, xs) => (some_lacks_type(v_P, env, xs, u) || !(distinct_values(v_P, xs)))
+          case _ => true
+        })
+      case BagType(u) =>
+        ((v) match {
+          case BagV(_, xs) => (bag_lacks_type(v_P, env, xs, u) || !(distinct_values(v_P, bag_elems(xs))))
+          case _ => true
+        })
+      case MapType(u, w) =>
+        ((v) match {
+          case MapV(_, _, xs, d) => (lacks_type(v_P, env, d, w) || (map_lacks_type(v_P, env, xs, u, w) || !(distinct_values(v_P, map_keys(xs)))))
+          case _ => true
+        })
+      case FunctionType(from, to) =>
+        ((v) match {
+          case ClosureV(params, _, _) => (!((erase_all(param_types(params)) == erase_all(from))) || function_lacks_type(v_P, env, v, from, to))
+          case _ => true
+        })
+      case ADTType(s, args) =>
+        ((v) match {
+          case ADTV(c, tps, vs) => ((v_P) match {
+              case Program(_, cs, ss, _, _) => ((lookup_ctor(cs, c)) match {
+                  case Ok(Constructor(_, s2, fields)) => ((lookup_sort(ss, s)) match {
+                      case Ok(Sort(_, tparams, inv, _)) => (!(((s == s2) && (tps == erase_all(resolve_all(env_types(env), args))))) || (params_lack_types(v_P, Env(bind_types(tparams, args, env_types(env)), Nil()), vs, fields) || ((inv) match {
+                          case None() => false
+                          case Some(f) => invariant_fails(v_P, f, args, env_types(env), v)
+                        })))
+                      case _ => true
+                    })
+                  case _ => true
+                })
+            })
+          case _ => true
+        })
+      case RefinementType(x, u, prop) =>
+        (lacks_type(v_P, env, v, u) || fails(v_P, env_bind(env, x, v), prop))
+      case PropType() =>
+        !(has_type(v_P, env, v, PropType()))
+      case PiType(ps, to) =>
+        ((v) match {
+          case ClosureV(params, _, _) => (!((erase_all(param_types(params)) == erase_params(ps))) || pi_lacks_type(v_P, env, v, ps, to))
+          case _ => true
+        })
+      case SigmaType(ps, to) =>
+        ((v) match {
+          case TupleV(vs) => sigma_lacks_type(v_P, env, vs, ps, to)
+          case _ => true
+        })
+    }
+
+    /** `fails` in the semantics, which quantifies over values: an oracle gives it. */
+    def fails(v_P: Program, env: Env, prop: Expr): Boolean
+
+    /** `invariant-fails` in the semantics, which quantifies over values: an oracle gives it. */
+    def invariant_fails(v_P: Program, f: Id, args: List[Type], tenv: List[TypeBinding], v: Value): Boolean
+
+    /** `function-lacks-type` in the semantics, which quantifies over values: an oracle gives it. */
+    def function_lacks_type(v_P: Program, env: Env, f: Value, from: List[Type], to: Type): Boolean
+
+    /** `pi-lacks-type` in the semantics, which quantifies over values: an oracle gives it. */
+    def pi_lacks_type(v_P: Program, env: Env, f: Value, ps: List[Param], to: Type): Boolean
+
+    def sigma_lacks_type(v_P: Program, env: Env, vs: List[Value], ps: List[Param], to: Type): Boolean =
+      ((ps) match {
+        case Nil() => ((vs) match {
+            case Cons(v, Nil()) => lacks_type(v_P, env, v, to)
+            case _ => true
+          })
+        case Cons(Param(x, t), more) => ((vs) match {
+            case Cons(v, rest) => (lacks_type(v_P, env, v, t) || sigma_lacks_type(v_P, env_bind(env, x, v), rest, more, to))
+            case _ => true
+          })
+      })
+
+    def lack_types(v_P: Program, env: Env, vs: List[Value], ts: List[Type]): Boolean =
+      ((vs) match {
+        case Nil() => ((ts) match {
+            case Nil() => false
+            case _ => true
+          })
+        case Cons(v, rest) => ((ts) match {
+            case Nil() => true
+            case Cons(t, more) => (lacks_type(v_P, env, v, t) || lack_types(v_P, env, rest, more))
+          })
+      })
+
+    def params_lack_types(v_P: Program, env: Env, vs: List[Value], ps: List[Param]): Boolean =
+      ((vs) match {
+        case Nil() => ((ps) match {
+            case Nil() => false
+            case _ => true
+          })
+        case Cons(v, rest) => ((ps) match {
+            case Nil() => true
+            case Cons(Param(x, t), more) => (lacks_type(v_P, env, v, t) || params_lack_types(v_P, env_bind(env, x, v), rest, more))
+          })
+      })
+
+    def some_lacks_type(v_P: Program, env: Env, vs: List[Value], t: Type): Boolean =
+      ((vs) match {
+        case Nil() => false
+        case Cons(v, rest) => (lacks_type(v_P, env, v, t) || some_lacks_type(v_P, env, rest, t))
+      })
+
+    def bag_lacks_type(v_P: Program, env: Env, xs: List[BagEntry], t: Type): Boolean =
+      ((xs) match {
+        case Nil() => false
+        case Cons(BagEntry(x, n), rest) => (((n <= BigInt(0)) || lacks_type(v_P, env, x, t)) || bag_lacks_type(v_P, env, rest, t))
+      })
+
+    def map_lacks_type(v_P: Program, env: Env, xs: List[MapEntry], t: Type, u: Type): Boolean =
+      ((xs) match {
+        case Nil() => false
+        case Cons(MapEntry(k, v), rest) => ((lacks_type(v_P, env, k, t) || lacks_type(v_P, env, v, u)) || map_lacks_type(v_P, env, rest, t, u))
+      })
+
     def instance(v_P: Program, fuel: BigInt, env: Env, params: List[Param], vs: List[Value], body: Expr): Result[Value] =
       ((env) match {
         case Env(tys, vars) => bind_all(param_ids(params), vs) match {

@@ -253,6 +253,11 @@ theorem equals_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : 
     (hK : ∀ vs, O.params_have_types P
         (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
         [.Param N.x (.TypeParameter N.T)] = true ↔ ∃ v, vs = [v] ∧ K v)
+    (hL : ∀ vs, O.params_lack_types P
+        (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
+        [.Param N.x (.TypeParameter N.T)] = !O.params_have_types P
+        (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
+        [.Param N.x (.TypeParameter N.T)])
     {f g : Value → Int} {d1 d2 : Nat} (ha : ∀ w, K w → Mult O P N a w d1 (f w))
     (hb : ∀ w, K w → Mult O P N b w d2 (g w)) :
     (∀ fuel : Int,
@@ -321,6 +326,10 @@ theorem equals_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : 
         rw [(hI v hv).2 hf1 hf2] at h
         simp at h
       · rw [dite_eq_right_of_eq_false (eq_false (fun h => c2 (of_decide_eq_true h)))]
+        rw [dite_eq_right_of_eq_false (eq_false (fun h => by
+          obtain ⟨vs, h⟩ := of_decide_eq_true h
+          rw [hL vs] at h
+          simp at h))]
         have hall : ∀ w, K w → f w = g w := by
           intro w hw
           have hw' := (hK [w]).2 ⟨w, rfl, hw⟩
@@ -371,10 +380,15 @@ theorem adt_equal_eq {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN :
     (hK : ∀ vs, O.params_have_types P
         (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
         [.Param N.x (.TypeParameter N.T)] = true ↔ ∃ v, vs = [v] ∧ K v)
+    (hL : ∀ vs, O.params_lack_types P
+        (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
+        [.Param N.x (.TypeParameter N.T)] = !O.params_have_types P
+        (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
+        [.Param N.x (.TypeParameter N.T)])
     {f g : Value → Int} {d1 d2 : Nat} (ha : ∀ w, K w → Mult O P N a w d1 (f w))
     (hb : ∀ w, K w → Mult O P N b w d2 (g w)) :
     O.adt_equal P eq tps a b = .Ok (decide (∀ w, K w → f w = g w)) := by
-  obtain ⟨hany, hd⟩ := equals_eval hO hN hP hE h1x h2x h12 hK ha hb
+  obtain ⟨hany, hd⟩ := equals_eval hO hN hP hE h1x h2x h12 hK hL ha hb
   rw [hO.adt_equal]
   by_cases hall : ∀ w, K w → f w = g w
   · rw [decide_eq_true hall] at hany hd ⊢
@@ -890,13 +904,18 @@ theorem enc_equal {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.
     (hK : ∀ vs, O.params_have_types P
         (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
         [.Param N.x (.TypeParameter N.T)] = true ↔ ∃ v, vs = [v] ∧ K v)
+    (hL : ∀ vs, O.params_lack_types P
+        (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
+        [.Param N.x (.TypeParameter N.T)] = !O.params_have_types P
+        (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
+        [.Param N.x (.TypeParameter N.T)])
     {xs ys : List BagEntry} (hxs : Canon E K xs) (hys : Canon E K ys)
     (ha : Enc O P N K E xs a) (hb : Enc O P N K E ys b) (t u : Ty) :
     O.adt_equal P eq tps a b = O.value_eq P (.BagV t xs) (.BagV u ys) := by
   obtain ⟨d1, h1⟩ := ha
   obtain ⟨d2, h2⟩ := hb
   rw [bag_value_eq hO hE hxs hys]
-  exact adt_equal_eq hO hN hP hQ h1x h2x h12 hK h1 h2
+  exact adt_equal_eq hO hN hP hQ h1x h2x h12 hK hL h1 h2
 
 end Encoding
 

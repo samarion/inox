@@ -2282,15 +2282,15 @@ The quantifiers over values and fuel are in their own functions, so that
 (define (function-has-type (P Program) (env Env) (f Value) (from (List Type)) (to Type)) Bool
   (forall ((vs (List Value)) (fuel Int) (r Value))
     (or (not (= (apply P fuel f vs) (Ok r)))
-      (and (or (not (have-types P env vs (erase-all from))) (has-type P env r (erase to)))
-        (or (not (have-types P env vs from)) (has-type P env r to))))))
+      (and (or (lack-types P env vs (erase-all from)) (has-type P env r (erase to)))
+        (or (lack-types P env vs from) (has-type P env r to))))))
 
 (define (pi-has-type (P Program) (env Env) (f Value) (ps (List Param)) (to Type)) Bool
   (forall ((vs (List Value)) (fuel Int) (r Value) (bs (List Binding)))
     (or (not (and (= (bind-all (param-ids ps) vs) (Ok bs)) (= (apply P fuel f vs) (Ok r))))
       (and
-        (or (not (have-types P env vs (erase-params ps))) (has-type P env r (erase to)))
-        (or (not (params-have-types P env vs ps))
+        (or (lack-types P env vs (erase-params ps)) (has-type P env r (erase to)))
+        (or (params-lack-types P env vs ps)
           (has-type P (Env (env-types env) (append-env bs (env-vars env))) r to))))))
 
 (define (sigma-has-type (P Program) (env Env) (vs (List Value)) (ps (List Param)) (to Type)) Bool
@@ -2360,13 +2360,176 @@ The quantifiers over values and fuel are in their own functions, so that
     ((Cons (MapEntry k _) rest) (Cons k (map-keys rest)))))
 ```
 
+### The values that a type excludes
+
+The predicate of a refinement may have no value on some value `v`, when its
+evaluation diverges: `v` then neither has the type nor is excluded from it.
+`lacks-type` holds of the values that a type excludes: those that fail one of
+its conditions, where a predicate fails when it evaluates, with some fuel, to
+something else than `true`. No value both has and lacks a type. Where a
+definition ranges over the values of a type (a quantifier, the type of a
+function over its inputs, the equality of two functions), it has no value
+while some value neither has nor lacks the type, so that what a type holds
+never depends on a question that is still open. In particular, a predicate
+that is defined in terms of a quantifier over its own refinement has no value,
+like a function that calls itself forever.
+
+```inox-sem
+(define (lacks-type (P Program) (env Env) (v Value) (t Type)) Bool
+  :cases t)
+
+(case lacks-type (IntegerType) (not (has-type P env v (IntegerType))))
+(case lacks-type (BooleanType) (not (has-type P env v (BooleanType))))
+(case lacks-type (PropType) (not (has-type P env v (PropType))))
+(case lacks-type (UnitType) (not (has-type P env v (UnitType))))
+(case lacks-type (CharType) (not (has-type P env v (CharType))))
+(case lacks-type (RealType) (not (has-type P env v (RealType))))
+(case lacks-type (StringType) (not (has-type P env v (StringType))))
+(case lacks-type (BVType s w) (not (has-type P env v (BVType s w))))
+(case lacks-type (FPType e s) (not (has-type P env v (FPType e s))))
+(case lacks-type (RoundingModeType) (not (has-type P env v (RoundingModeType))))
+
+(case lacks-type (TypeParameter x)
+  (match (lookup-type (env-types env) x)
+    ((Some (TypeBinding _ u uenv)) (lacks-type P (Env uenv (Nil)) v u))
+    ((None) (match v ((IntV _) false) (_ true)))))
+
+(case lacks-type (TupleType ts)
+  (match v ((TupleV vs) (lack-types P env vs ts)) (_ true)))
+
+(case lacks-type (SetType u)
+  (match v
+    ((SetV _ xs) (or (some-lacks-type P env xs u) (not (distinct-values P xs))))
+    (_ true)))
+
+(case lacks-type (BagType u)
+  (match v
+    ((BagV _ xs) (or (bag-lacks-type P env xs u) (not (distinct-values P (bag-elems xs)))))
+    (_ true)))
+
+(case lacks-type (MapType u w)
+  (match v
+    ((MapV _ _ xs d)
+      (or (lacks-type P env d w)
+        (or (map-lacks-type P env xs u w) (not (distinct-values P (map-keys xs))))))
+    (_ true)))
+
+(case lacks-type (FunctionType from to)
+  (match v
+    ((ClosureV params _ _)
+      (or (not (= (erase-all (param-types params)) (erase-all from))) (function-lacks-type P env v from to)))
+    (_ true)))
+
+(case lacks-type (PiType ps to)
+  (match v
+    ((ClosureV params _ _)
+      (or (not (= (erase-all (param-types params)) (erase-params ps))) (pi-lacks-type P env v ps to)))
+    (_ true)))
+
+(case lacks-type (SigmaType ps to)
+  (match v
+    ((TupleV vs) (sigma-lacks-type P env vs ps to))
+    (_ true)))
+
+(case lacks-type (ADTType s args)
+  (match v
+    ((ADTV c tps vs)
+      (match P
+        ((Program _ cs ss _ _)
+          (match (lookup-ctor cs c)
+            ((Ok (Constructor _ s2 fields))
+              (match (lookup-sort ss s)
+                ((Ok (Sort _ tparams inv _))
+                  (or (not (and (= s s2) (= tps (erase-all (resolve-all (env-types env) args)))))
+                    (or (params-lack-types P (Env (bind-types tparams args (env-types env)) (Nil)) vs fields)
+                      (match inv
+                        ((None) false)
+                        ((Some f) (invariant-fails P f args (env-types env) v))))))
+                (_ true)))
+            (_ true)))))
+    (_ true)))
+
+(case lacks-type (RefinementType x u prop)
+  (or (lacks-type P env v u) (fails P (env-bind env x v) prop)))
+
+(define (fails (P Program) (env Env) (prop Expr)) Bool
+  (exists ((fuel Int))
+    (match (eval P fuel env prop)
+      ((OutOfFuel) false)
+      ((Ok (BoolV true)) false)
+      (_ true))))
+
+(define (invariant-fails (P Program) (f Id) (args (List Type)) (tenv (List TypeBinding)) (v Value)) Bool
+  (exists ((fuel Int))
+    (match (call P fuel f args tenv (Cons v (Nil)))
+      ((OutOfFuel) false)
+      ((Ok (BoolV true)) false)
+      (_ true))))
+
+(define (function-lacks-type (P Program) (env Env) (f Value) (from (List Type)) (to Type)) Bool
+  (exists ((vs (List Value)) (fuel Int) (r Value))
+    (and (= (apply P fuel f vs) (Ok r))
+      (or (and (have-types P env vs (erase-all from)) (lacks-type P env r (erase to)))
+        (and (have-types P env vs from) (lacks-type P env r to))))))
+
+(define (pi-lacks-type (P Program) (env Env) (f Value) (ps (List Param)) (to Type)) Bool
+  (exists ((vs (List Value)) (fuel Int) (r Value) (bs (List Binding)))
+    (and (and (= (bind-all (param-ids ps) vs) (Ok bs)) (= (apply P fuel f vs) (Ok r)))
+      (or (and (have-types P env vs (erase-params ps)) (lacks-type P env r (erase to)))
+        (and (params-have-types P env vs ps)
+          (lacks-type P (Env (env-types env) (append-env bs (env-vars env))) r to))))))
+
+(define (sigma-lacks-type (P Program) (env Env) (vs (List Value)) (ps (List Param)) (to Type)) Bool
+  (match ps
+    ((Nil) (match vs ((Cons v (Nil)) (lacks-type P env v to)) (_ true)))
+    ((Cons (Param x t) more)
+      (match vs
+        ((Cons v rest) (or (lacks-type P env v t) (sigma-lacks-type P (env-bind env x v) rest more to)))
+        (_ true)))))
+
+(define (lack-types (P Program) (env Env) (vs (List Value)) (ts (List Type))) Bool
+  (match vs
+    ((Nil) (match ts ((Nil) false) (_ true)))
+    ((Cons v rest)
+      (match ts
+        ((Nil) true)
+        ((Cons t more) (or (lacks-type P env v t) (lack-types P env rest more)))))))
+
+(define (params-lack-types (P Program) (env Env) (vs (List Value)) (ps (List Param))) Bool
+  (match vs
+    ((Nil) (match ps ((Nil) false) (_ true)))
+    ((Cons v rest)
+      (match ps
+        ((Nil) true)
+        ((Cons (Param x t) more) (or (lacks-type P env v t) (params-lack-types P (env-bind env x v) rest more)))))))
+
+(define (some-lacks-type (P Program) (env Env) (vs (List Value)) (t Type)) Bool
+  (match vs
+    ((Nil) false)
+    ((Cons v rest) (or (lacks-type P env v t) (some-lacks-type P env rest t)))))
+
+(define (bag-lacks-type (P Program) (env Env) (xs (List BagEntry)) (t Type)) Bool
+  (match xs
+    ((Nil) false)
+    ((Cons (BagEntry x n) rest) (or (or (<= n 0) (lacks-type P env x t)) (bag-lacks-type P env rest t)))))
+
+(define (map-lacks-type (P Program) (env Env) (xs (List MapEntry)) (t Type) (u Type)) Bool
+  (match xs
+    ((Nil) false)
+    ((Cons (MapEntry k v) rest)
+      (or (or (lacks-type P env k t) (lacks-type P env v u)) (map-lacks-type P env rest t u)))))
+```
+
 ### Quantifiers
 
 `(Forall params body)` holds when `body` evaluates to `true` for all the
 values of the parameters' types, and is false as soon as it evaluates to
 `false` for some. Otherwise, it runs out of fuel when the body does for some
 values, and gets stuck when it gets stuck for some, or evaluates to something
-else than a Boolean. More fuel never turns `false` or `Stuck` into anything
+else than a Boolean. It has no value, which is to run out of fuel for every
+amount of fuel, while some values neither have nor lack the parameters'
+types: `body` may rely on the types of the parameters, so that its value at
+such values says nothing. More fuel never turns `false` or `Stuck` into anything
 else, since `false` takes precedence.
 
 ```inox-sem
@@ -2385,11 +2548,14 @@ else, since `false` takes precedence.
           (and (params-have-types P env vs params)
             (= (instance P fuel env params vs body) (OutOfFuel))))
       (OutOfFuel)
-      (if (forall ((vs (List Value)))
-            (or (not (params-have-types P env vs params))
-              (= (instance P fuel env params vs body) (Ok (BoolV true)))))
-        (Ok (BoolV true))
-        (Stuck)))))
+      (if (exists ((vs (List Value)))
+            (and (not (params-have-types P env vs params)) (not (params-lack-types P env vs params))))
+        (OutOfFuel)
+        (if (forall ((vs (List Value)))
+              (or (not (params-have-types P env vs params))
+                (= (instance P fuel env params vs body) (Ok (BoolV true)))))
+          (Ok (BoolV true))
+          (Stuck))))))
 
 (case eval (Forall params body)
   (forall-result P fuel env params body))
@@ -2407,9 +2573,12 @@ which one of them gets stuck and the other has a value, as in Inox.
   (match f
     ((ClosureV params _ cenv)
       (if (exists ((vs (List Value)))
-            (and (have-types P cenv vs (erase-all (param-types params)))
-              (or (forall ((fuel Int)) (= (apply P fuel f vs) (OutOfFuel)))
-                (forall ((fuel Int)) (= (apply P fuel g vs) (OutOfFuel))))))
+            (or
+              (and (not (have-types P cenv vs (erase-all (param-types params))))
+                (not (lack-types P cenv vs (erase-all (param-types params)))))
+              (and (have-types P cenv vs (erase-all (param-types params)))
+                (or (forall ((fuel Int)) (= (apply P fuel f vs) (OutOfFuel)))
+                  (forall ((fuel Int)) (= (apply P fuel g vs) (OutOfFuel)))))))
         (OutOfFuel)
         (Ok (forall ((vs (List Value)))
           (or (not (have-types P cenv vs (erase-all (param-types params))))
@@ -2486,7 +2655,11 @@ compute relative to that oracle. A proof checker defines it as written, unless
 it is defined in terms of itself: the equality of two functions and the type
 of a function evaluate their bodies, which compare and type values in turn.
 Such a function is then also given by an oracle, of which the proofs assume
-that it satisfies the function's definition.
+that it satisfies the function's definition. The oracle that is meant is the
+least one: what it answers is what follows from the definitions in some
+number of steps, possibly infinite, starting from no answer at all, where a
+function of type `Bool` has answered when it is `true`, and one that returns
+a result when the result isn't `OutOfFuel`.
 
 Every function is total: its definition must terminate on all its arguments,
 also on those it is never called with, since a proof checker only accepts a

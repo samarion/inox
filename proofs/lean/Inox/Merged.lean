@@ -424,6 +424,52 @@ theorem params_have_types_ext (hO : O.Sound) :
       dsimp only
       rw [has_type_ext hO t h.1 env env' v, params_have_types_ext hO ps h.2 _ _ rest]
 
+mutual
+/-- A value that doesn't have a simple type lacks it. -/
+theorem lacks_type_simpleTy (hO : O.Sound) :
+    ∀ (T : Ty), simpleTy T = true → ∀ env v, O.lacks_type P env v T = !O.has_type P env v T
+  | .IntegerType, _, _, _ | .BooleanType, _, _, _ | .UnitType, _, _, _
+  | .CharType, _, _, _ | .RealType, _, _, _ | .StringType, _, _, _
+  | .BVType _ _, _, _, _ | .FPType _ _, _, _, _ | .RoundingModeType, _, _, _ => by
+    rw [hO.lacks_type]
+  | .TupleType ts, h, env, v => by
+    rw [hO.has_type, hO.lacks_type]
+    cases v <;> try rfl
+    exact lack_types_simpleTys hO ts (by simpa [simpleTy] using h) env _
+
+theorem lack_types_simpleTys (hO : O.Sound) :
+    ∀ (ts : List Ty), simpleTys ts = true → ∀ env vs,
+      O.lack_types P env vs ts = !O.have_types P env vs ts
+  | [], _, env, vs => by
+    rw [hO.have_types, hO.lack_types]
+    cases vs <;> rfl
+  | t :: ts, h, env, vs => by
+    simp only [simpleTys, Bool.and_eq_true] at h
+    rw [hO.have_types, hO.lack_types]
+    cases vs with
+    | nil => rfl
+    | cons v rest =>
+      dsimp only
+      rw [lacks_type_simpleTy hO t h.1 env v, lack_types_simpleTys hO ts h.2 env rest,
+        Bool.not_and]
+end
+
+theorem params_lack_simplePs (hO : O.Sound) :
+    ∀ (ps : List Param), simplePs ps = true → ∀ env vs,
+      O.params_lack_types P env vs ps = !O.params_have_types P env vs ps
+  | [], _, env, vs => by
+    rw [hO.params_have_types, hO.params_lack_types]
+    cases vs <;> rfl
+  | .Param x t :: ps, h, env, vs => by
+    simp only [simplePs, Bool.and_eq_true] at h
+    rw [hO.params_have_types, hO.params_lack_types]
+    cases vs with
+    | nil => rfl
+    | cons v rest =>
+      dsimp only
+      rw [lacks_type_simpleTy hO t h.1 env v, params_lack_simplePs hO ps h.2 _ rest,
+        Bool.not_and]
+
 /-! ## Evaluation -/
 
 macro "sim_step " h:term : tactic => `(tactic| (split <;> rename_i heq <;> first
@@ -518,6 +564,7 @@ theorem sim_forall (hO : O.Sound) {tys : List TypeBinding} {vs vs' : List Bindin
     · exact Sim.refl _
   have ht := fun xs => params_have_types_ext (P := P) (P' := P') hO ps hps (.Env tys vs)
     (.Env tys vs') xs
+  have hl := fun xs => params_lack_simplePs (P := P') hO ps hps (.Env tys vs') xs
   intro v hv
   rw [hO.forall_result] at hv
   rw [hO.forall_result]
@@ -533,6 +580,8 @@ theorem sim_forall (hO : O.Sound) {tys : List TypeBinding} {vs vs' : List Bindin
   · split at hv
     · cases hv
     · split at hv
+      case isTrue => cases hv
+      split at hv
       · next hC =>
         simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hC
         have hall : ∀ xs, O.params_have_types P' (.Env tys vs') xs ps = true →
@@ -552,6 +601,11 @@ theorem sim_forall (hO : O.Sound) {tys : List TypeBinding} {vs vs' : List Bindin
             obtain ⟨xs, h1, h2⟩ := hB'
             rw [hall xs h1] at h2; cases h2
           · split
+            case isTrue hU' =>
+              obtain ⟨xs, h⟩ := of_decide_eq_true hU'
+              rw [hl xs] at h
+              simp at h
+            split
             · exact hv
             · next hC' =>
               simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hC'

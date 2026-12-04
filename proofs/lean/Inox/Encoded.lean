@@ -215,7 +215,8 @@ inductive Inhab (Te : Ty) : Ty → Prop where
   | int : Inhab Te .IntegerType
   | bool : Inhab Te .BooleanType
   | elem {a : Id} (h : Te = .TypeParameter a) : Inhab Te (.TypeParameter a)
-  | fn {ts : List Ty} {t : Ty} (h : t = .IntegerType ∨ t = .BooleanType ∨ t = Te) :
+  | fn {ts : List Ty} {t : Ty} (hts : ∀ u ∈ ts, u = .IntegerType ∨ u = .BooleanType ∨ u = Te)
+      (h : t = .IntegerType ∨ t = .BooleanType ∨ t = Te) :
       Inhab Te (.FunctionType ts t)
 
 inductive ParamsOk (S : Sig) (Te : Ty) : List Param → List Kind → Prop where
@@ -870,6 +871,66 @@ theorem same_entries_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {kk k
     | Stuck => rfl
     | OutOfFuel => rfl
 
+theorem lookup_type_size : ∀ {tenv : List TypeBinding} {x y : Id} {u : Ty}
+    {uenv : List TypeBinding}, lookup_type tenv x = some (.TypeBinding y u uenv) →
+      sizeOf uenv < sizeOf tenv
+  | [], _, _, _, _, h => by simp [lookup_type] at h
+  | .TypeBinding z w wenv :: rest, x, y, u, uenv, h => by
+    simp only [lookup_type] at h
+    split at h
+    · cases h
+      simp +arith
+    · have := lookup_type_size h
+      simp +arith only [List.cons.sizeOf_spec] at *
+      omega
+
+/-- A value that doesn't have a simple type lacks it. -/
+theorem lacks_type_simple (hO : O.Sound) (Q : Program) {T0 : Ty} (hs : SimpleTy T0) (v : Value) :
+    ∀ (tenv : List TypeBinding) (vars : List Binding) (T : Ty), O.resolve tenv T = T0 →
+      O.lacks_type Q (.Env tenv vars) v T = !O.has_type Q (.Env tenv vars) v T
+  | tenv, vars, T, h => by
+    rw [hO.resolve] at h
+    cases T <;> simp only [] at h
+    case TypeParameter x =>
+      cases hl : lookup_type tenv x with
+      | none =>
+        rw [hO.has_type, hO.lacks_type]
+        cases v <;> simp [env_types, hl]
+      | some b =>
+        cases b with
+        | TypeBinding y u uenv =>
+        rw [hl] at h
+        have := lookup_type_size hl
+        rw [hO.has_type, hO.lacks_type]
+        simp only [env_types, hl]
+        exact lacks_type_simple hO Q hs v uenv [] u h
+    all_goals first
+      | (subst h; simp [SimpleTy] at hs; done)
+      | (rw [hO.lacks_type])
+termination_by tenv => sizeOf tenv
+
+/-- No value is undecided for the type of elements in the encoded program. -/
+theorem elems_decided (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (bs : List Binding)
+    (vs : List Value) :
+    O.params_lack_types P (Env.Env (bind_types [N.T] [T0] []) bs) vs
+        [.Param N.x (.TypeParameter N.T)] =
+      !O.params_have_types P (Env.Env (bind_types [N.T] [T0] []) bs) vs
+        [.Param N.x (.TypeParameter N.T)] := by
+  have hO := hB.sound
+  have hr : O.resolve [] T0 = T0 := by
+    have hs := hB.simple
+    rw [hO.resolve]
+    cases T0 <;> simp [SimpleTy, lookup_type] at hs ⊢
+  cases vs with
+  | nil => simp [hO.params_have_types, hO.params_lack_types]
+  | cons v rest =>
+    rw [hO.params_have_types, hO.params_lack_types]
+    simp only [env_bind]
+    rw [hO.has_type, hO.lacks_type]
+    simp only [env_types, bind_types, lookup_type]
+    cases rest <;> simp [hO.params_have_types, hO.params_lack_types,
+      lacks_type_simple hO P hB.simple v [] [] T0 hr]
+
 theorem closed_resolve (hO : O.Sound) {Te t : Ty} (hc : ClosedTy Te t) {tys tys' : List TypeBinding}
     (h1 : O.resolve_all tys [Te] = [T0]) (h2 : O.resolve_all tys' [Te] = [T0]) :
     O.resolve tys t = O.resolve tys' t := by
@@ -939,7 +1000,7 @@ theorem rel_value_eq (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {A : Id �
     cases hb with
     | bag u ys c2 args2 hys henc2 hc2 =>
       have heq := enc_equal hB.sound hB.names hB.bags hB.equals hB.h1x hB.h2x hB.h12 hB.key
-        (hB.elems _) hxs hys henc henc2 t u
+        (hB.elems _) (elems_decided hB _) hxs hys henc henc2 t u
       rw [bag_value_eq hB.sound hB.key hxs hys] at heq
       rw [← he, bag_value_eq hB.sound hB.keyS hxs hys, hB.sound.value_eq]
       simp only [sort_equality_bag hB.bags hB.sort hc, heq]
@@ -1405,19 +1466,6 @@ theorem resolve_bind (hO : O.Sound) (A : Id) (Te : Ty) (tenv : List TypeBinding)
   rw [hO.resolve (bind_types [A] [Te] tenv) (.TypeParameter A)]
   simp [bind_types, lookup_type]
 
-theorem lookup_type_size : ∀ {tenv : List TypeBinding} {x y : Id} {u : Ty}
-    {uenv : List TypeBinding}, lookup_type tenv x = some (.TypeBinding y u uenv) →
-      sizeOf uenv < sizeOf tenv
-  | [], _, _, _, _, h => by simp [lookup_type] at h
-  | .TypeBinding z w wenv :: rest, x, y, u, uenv, h => by
-    simp only [lookup_type] at h
-    split at h
-    · cases h
-      simp +arith
-    · have := lookup_type_size h
-      simp +arith only [List.cons.sizeOf_spec] at *
-      omega
-
 /-- Values of a simple type have it in an environment whatever the environment, when the type
 resolves to it there. -/
 theorem has_type_simple (hO : O.Sound) (Q : Program) {T0 : Ty} (hs : SimpleTy T0) (v : Value) :
@@ -1640,6 +1688,63 @@ theorem params_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
       simp only [Bool.and_eq_true] at h
       exact .tupleCons (h1.2 h.1) (r2 h.2)
 
+/-- No values are undecided for the parameters of a quantifier, in either program. -/
+theorem params_decided (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok) {Te : Ty} :
+    ∀ {ps : List Param} {ks : List Kind}, ParamsOk S Te ps ks →
+      ∀ (tys tys' : List TypeBinding) (vars vars' : List Binding),
+        O.resolve_all tys [Te] = [T0] → O.resolve_all tys' [Te] = [T0] → ∀ vs,
+          O.params_lack_types Ps (.Env tys vars) vs ps =
+              (!O.params_have_types Ps (.Env tys vars) vs ps) ∧
+            O.params_lack_types P (.Env tys' vars') vs ps =
+              (!O.params_have_types P (.Env tys' vars') vs ps) := by
+  have hO := hB.sound
+  intro ps ks h
+  induction h with
+  | nil =>
+    intro tys tys' vars vars' _ _ vs
+    cases vs <;>
+      simp [hO.params_have_types, hO.params_lack_types]
+  | @cons x t ps k ks hk hr ih =>
+    intro tys tys' vars vars' hT hT' vs
+    cases vs with
+    | nil => simp [hO.params_have_types, hO.params_lack_types]
+    | cons v rest =>
+      rw [hO.params_have_types, hO.params_lack_types, hO.params_have_types (P := P),
+        hO.params_lack_types (P := P)]
+      simp only [env_bind]
+      obtain ⟨e1, e2⟩ := ih tys tys' (.Binding x v :: vars) (.Binding x v :: vars') hT hT' rest
+      have h1 : O.lacks_type Ps (.Env tys vars) v t = (!O.has_type Ps (.Env tys vars) v t) ∧
+          O.lacks_type P (.Env tys' vars') v t = (!O.has_type P (.Env tys' vars') v t) := by
+        cases hk with
+        | @elem a h =>
+          subst h
+          have g1 : O.resolve tys (.TypeParameter a) = T0 := by
+            simp only [hO.resolve_all, List.cons.injEq] at hT
+            exact hT.1
+          have g2 : O.resolve tys' (.TypeParameter a) = T0 := by
+            simp only [hO.resolve_all, List.cons.injEq] at hT'
+            exact hT'.1
+          exact ⟨lacks_type_simple hO Ps hB.simple v tys vars _ g1,
+            lacks_type_simple hO P hB.simple v tys' vars' _ g2⟩
+        | pure h =>
+          exact ⟨lacks_type_pure hO hB.sortsS hSo.1 (sizeOf v) v (Nat.le_refl _) 0
+              (tenv' := tys) vars h (by simp [Cond]),
+            lacks_type_pure hO hB.sortsP hSo.1 (sizeOf v) v (Nat.le_refl _) 0
+              (tenv' := tys') vars' h (by simp [Cond])⟩
+      rw [h1.1, h1.2, e1, e2]
+      simp [Bool.not_and]
+
+/-- Values that don't lack the types of the parameters are as many as these. -/
+theorem plt_len (hO : O.Sound) (Q : Program) : ∀ (env : Env) (vs : List Value) (ps : List Param),
+    O.params_lack_types Q env vs ps = false → vs.length = ps.length
+  | env, [], [], _ => rfl
+  | env, v :: vs, .Param x t :: ps, h => by
+    rw [hO.params_lack_types] at h
+    simp only [Bool.or_eq_false_iff] at h
+    simp [plt_len hO Q _ vs ps h.2]
+  | env, [], _ :: _, h => by rw [hO.params_lack_types] at h; simp at h
+  | env, _ :: _, [], h => by rw [hO.params_lack_types] at h; simp at h
+
 theorem param_ids_length : ∀ (ps : List Param), (param_ids ps).length = ps.length
   | [] => by simp [param_ids]
   | .Param _ _ :: ps => by simp [param_ids, param_ids_length ps]
@@ -1728,7 +1833,7 @@ theorem inhab_typed (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h :
   | @elem a h =>
     subst h
     exact ⟨valOf T0, by rw [has_type_simple hO Q hs _ tys vars _ hT]; exact valOf_typed hO Q hs⟩
-  | @fn ts t ht =>
+  | @fn ts t _ ht =>
     have hpl : erase t = t := by
       rcases ht with rfl | rfl | rfl
       · first | rfl | simp [erase]
@@ -1773,6 +1878,101 @@ theorem params_inhab (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) (Q : Program
       (.Binding x v :: vars)
     have hv' : O.has_type Q (.Env tys vars) v t = true := by simpa [paramTy] using hv
     exact ⟨v :: vs, by rw [hO.params_have_types]; simp [env_bind, hv', hvs]⟩
+
+/-- No value is undecided for the types of integers, of booleans and of the elements, which
+have no refinements to erase. -/
+theorem arg_decided (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) (Q : Program)
+    (tys : List TypeBinding) (hT : O.resolve tys Te = T0) {u : Ty}
+    (hu : u = .IntegerType ∨ u = .BooleanType ∨ u = Te) :
+    erase u = u ∧ ∀ (vars : List Binding) (v : Value),
+      O.lacks_type Q (.Env tys vars) v u = !O.has_type Q (.Env tys vars) v u := by
+  rcases hu with rfl | rfl | rfl
+  · exact ⟨by first | rfl | simp [erase], fun _ _ => by rw [hO.lacks_type]⟩
+  · exact ⟨by first | rfl | simp [erase], fun _ _ => by rw [hO.lacks_type]⟩
+  · exact ⟨erase_of_simple hO hs tys _ hT, fun vars v => lacks_type_simple hO Q hs v tys vars _ hT⟩
+
+theorem args_decided (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) (Q : Program)
+    (tys : List TypeBinding) (hT : O.resolve tys Te = T0) :
+    ∀ (ts : List Ty), (∀ u ∈ ts, u = .IntegerType ∨ u = .BooleanType ∨ u = Te) →
+      erase_all ts = ts ∧ ∀ (vars : List Binding) (vs : List Value),
+        O.lack_types Q (.Env tys vars) vs ts = !O.have_types Q (.Env tys vars) vs ts
+  | [], _ => ⟨by simp [erase_all], fun vars vs => by
+      rw [hO.have_types, hO.lack_types]; cases vs <;> rfl⟩
+  | u :: ts, h => by
+    obtain ⟨e1, d1⟩ := arg_decided hO hs Q tys hT (h u (by simp))
+    obtain ⟨e2, d2⟩ := args_decided hO hs Q tys hT ts (fun w hw => h w (by simp [hw]))
+    refine ⟨by simp [erase_all, e1, e2], fun vars vs => ?_⟩
+    rw [hO.have_types, hO.lack_types]
+    cases vs with
+    | nil => rfl
+    | cons v rest =>
+      dsimp only
+      rw [d1 vars v, d2 vars rest, Bool.not_and]
+
+theorem bool_dual (a b c d e : Bool) :
+    (a && ((b && !c) || (d && !e))) = !(!a || ((!b || c) && (!d || e))) := by
+  cases a <;> cases b <;> cases c <;> cases d <;> cases e <;> rfl
+
+open Classical in
+/-- No value is undecided for a type of `Inhab`. -/
+theorem inhab_decided (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : Inhab Te t)
+    (Q : Program) (tys : List TypeBinding) (vars : List Binding) (hT : O.resolve tys Te = T0)
+    (v : Value) :
+    O.lacks_type Q (.Env tys vars) v t = !O.has_type Q (.Env tys vars) v t := by
+  cases h with
+  | int => rw [hO.lacks_type]
+  | bool => rw [hO.lacks_type]
+  | @elem a h =>
+    subst h
+    exact lacks_type_simple hO Q hs v tys vars _ hT
+  | @fn ts t hts ht =>
+    obtain ⟨e1, d1⟩ := args_decided hO hs Q tys hT ts hts
+    obtain ⟨e2, d2⟩ := arg_decided hO hs Q tys hT ht
+    rw [hO.has_type, hO.lacks_type]
+    cases v <;> try rfl
+    rename_i cps cb cenv
+    dsimp only
+    rw [hO.function_has_type, hO.function_lacks_type]
+    simp only [e1, e2, d1, d2, bool_dual]
+    simp [Bool.not_and]
+    congr 1
+    rw [Bool.eq_iff_iff]
+    simp only [decide_eq_true_eq, Bool.not_eq_true', decide_eq_false_iff_not]
+    constructor
+    · rintro ⟨vs, fuel, r, h1, h2, h3⟩ hall
+      rcases hall vs fuel r with h | h | h
+      · exact h h1
+      · rw [h2] at h; cases h
+      · rw [h3] at h; cases h
+    · intro hn
+      apply Classical.byContradiction
+      intro hne
+      refine hn fun vs fuel r => ?_
+      by_cases a : apply O Q fuel (Value.ClosureV cps cb cenv) vs = .Ok r
+      · cases b : O.have_types Q (.Env tys vars) vs ts
+        · exact .inr (.inl rfl)
+        · cases c : O.has_type Q (.Env tys vars) r t
+          · exact absurd ⟨vs, fuel, r, a, b, c⟩ hne
+          · exact .inr (.inr rfl)
+      · exact .inl a
+
+/-- No values are undecided for parameters of types of `Inhab`. -/
+theorem params_inhab_decided (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) (Q : Program)
+    (tys : List TypeBinding) (hT : O.resolve tys Te = T0) :
+    ∀ (ps : List Param), (∀ p ∈ ps, Inhab Te (paramTy p)) → ∀ (vars : List Binding)
+      (vs : List Value),
+      O.params_lack_types Q (.Env tys vars) vs ps = !O.params_have_types Q (.Env tys vars) vs ps
+  | [], _, vars, vs => by
+    rw [hO.params_have_types, hO.params_lack_types]; cases vs <;> rfl
+  | .Param x t :: ps, h, vars, vs => by
+    rw [hO.params_have_types, hO.params_lack_types]
+    cases vs with
+    | nil => rfl
+    | cons v rest =>
+      dsimp only [env_bind]
+      rw [inhab_decided hO hs (by simpa [paramTy] using h (.Param x t) (by simp)) Q tys vars hT v,
+        params_inhab_decided hO hs Q tys hT ps (fun p hp => h p (by simp [hp])) _ rest,
+        Bool.not_and]
 
 /-- The bound on the fuel of an encoding without operations of bags, from those of its parts. -/
 local macro "bnd" hu:ident : tactic => `(tactic| first
@@ -2677,6 +2877,8 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     · split at hv
       · cases hv
       · split at hv
+        case isTrue => cases hv
+        split at hv
         · next hall =>
           cases hv
           have hall := of_decide_eq_true hall
@@ -2704,6 +2906,10 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
             simp only [Bool.and_eq_true, decide_eq_true_eq] at hvs
             rw [hP vs hvs.1 f hf] at hvs
             cases hvs.2))]
+          rw [dite_eq_right_of_eq_false (eq_false (fun h => by
+            obtain ⟨vs, hvs⟩ := of_decide_eq_true h
+            rw [(params_decided hB hSo hk tys tys' vars vars' hT.1 hT.2 vs).2] at hvs
+            simp at hvs))]
           rw [dite_eq_left_of_eq_true (eq_true (decide_eq_true (fun vs => by
             cases h : O.params_have_types P (.Env tys' vars') vs ps
             · simp
@@ -2726,14 +2932,14 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       exact this.1
     obtain ⟨vsS, hvsS⟩ := params_inhab hO hB.simple Ps tys r1 ps hps vars
     obtain ⟨vsP, hvsP⟩ := params_inhab hO hB.simple P tys' r2 ps hps vars'
-    have inst : ∀ vs vs', O.params_have_types P (.Env tys' vars') vs' ps = true → ∀ w,
+    have inst : ∀ vs vs', vs'.length = ps.length → ∀ w,
         instance_ O Ps fuel (.Env tys vars) ps vs body = .Ok w →
         ∃ w' m, m ≤ max fuel 0 ∧ Rel O P N K E T0 Ko S .bool w w' ∧
           ∀ fuel', m ≤ fuel' →
             instance_ O P fuel' (.Env tys' vars') ps vs' body' = .Ok w' := by
       intro vs vs' hg w hw
       obtain ⟨bs', hbs'⟩ := bind_len (param_ids ps) vs'
-        (by rw [param_ids_length, pht_len hO P _ vs' ps hg])
+        (by rw [param_ids_length, hg])
       simp only [instance_] at hw ⊢
       split at hw
       · next bs hbs =>
@@ -2759,7 +2965,7 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       cases hv
       obtain ⟨vs, hvs⟩ := of_decide_eq_true hex
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hvs
-      obtain ⟨w', m, bd, hR, e⟩ := inst vs vsP hvsP _ hvs.2
+      obtain ⟨w', m, bd, hR, e⟩ := inst vs vsP (pht_len hO P _ vsP ps hvsP) _ hvs.2
       cases hR
       refine ⟨_, m, fun _ => bd, .bool false, fun f hf => ?_⟩
       simp only [eval]
@@ -2768,6 +2974,8 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     · split at hv
       · cases hv
       · split at hv
+        case isTrue => cases hv
+        split at hv
         · next hall =>
           cases hv
           have hall := of_decide_eq_true hall
@@ -2777,7 +2985,7 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
               max fuel 0 ≤ f →
                 instance_ O P f (.Env tys' vars') ps vs body' = .Ok (.BoolV true) := by
             intro vs hg f hf
-            obtain ⟨w', m, bd, hR, e⟩ := inst vsS vs hg _ h1
+            obtain ⟨w', m, bd, hR, e⟩ := inst vsS vs (pht_len hO P _ vs ps hg) _ h1
             cases hR
             exact e f (by omega)
           refine ⟨_, max fuel 0, fun _ => Int.le_refl _, .bool true, fun f hf => ?_⟩
@@ -2793,6 +3001,10 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
             simp only [Bool.and_eq_true, decide_eq_true_eq] at hvs
             rw [hP vs hvs.1 f hf] at hvs
             cases hvs.2))]
+          rw [dite_eq_right_of_eq_false (eq_false (fun h => by
+            obtain ⟨vs, hvs⟩ := of_decide_eq_true h
+            rw [params_inhab_decided hO hB.simple P tys' r2 ps hps vars' vs] at hvs
+            simp at hvs))]
           rw [dite_eq_left_of_eq_true (eq_true (decide_eq_true (fun vs => by
             cases h : O.params_have_types P (.Env tys' vars') vs ps
             · simp

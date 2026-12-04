@@ -151,18 +151,20 @@ theorem le_finstance {env : Env} {ps : List Param} {body : Expr}
 open Classical in
 /-- The result of a quantifier, as `Oracle.Sound.forall_result` states it, of the typing `pht`
 of the instances and of the results `i` of the instances. -/
-noncomputable def forallOf (pht : List Value → Bool) (i : List Value → Result Value) :
+noncomputable def forallOf (pht plt : List Value → Bool) (i : List Value → Result Value) :
     Result Value :=
   if _h : decide (∃ vs, (pht vs && decide (i vs = .Ok (.BoolV false))) = true) = true then
     .Ok (.BoolV false)
   else if _h : decide (∃ vs, (pht vs && decide (i vs = .OutOfFuel)) = true) = true then
     .OutOfFuel
+  else if _h : decide (∃ vs, (!pht vs && !plt vs) = true) = true then
+    .OutOfFuel
   else if _h : decide (∀ vs, (!pht vs || decide (i vs = .Ok (.BoolV true))) = true) = true then
     .Ok (.BoolV true)
   else .Stuck
 
-theorem le_forallOf (pht : List Value → Bool) {i i' : List Value → Result Value}
-    (hi : ∀ vs, Le (i vs) (i' vs)) : Le (forallOf pht i) (forallOf pht i') := by
+theorem le_forallOf (pht plt : List Value → Bool) {i i' : List Value → Result Value}
+    (hi : ∀ vs, Le (i vs) (i' vs)) : Le (forallOf pht plt i) (forallOf pht plt i') := by
   unfold forallOf
   split
   · next hA =>
@@ -195,46 +197,49 @@ theorem le_forallOf (pht : List Value → Bool) {i i' : List Value → Result Va
         · exact absurd ⟨vs, hp, h3⟩ hB
         · exact h3
       split
-      · next hC =>
-        simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hC
+      · exact Or.inl rfl
+      · next hU =>
         split
-        · next hA'' =>
-          simp only [decide_eq_true_eq, Bool.and_eq_true] at hA''
-          exact absurd hA'' hA'
-        · split
-          · next hB'' =>
-            simp only [decide_eq_true_eq, Bool.and_eq_true] at hB''
-            exact absurd hB'' hB'
+        · next hC =>
+          simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hC
+          split
+          · next hA'' =>
+            simp only [decide_eq_true_eq, Bool.and_eq_true] at hA''
+            exact absurd hA'' hA'
           · split
-            · exact Le.refl _
-            · next hC' =>
-              simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hC'
-              refine absurd (fun vs => ?_) hC'
-              rcases hC vs with h1 | h1
-              · exact .inl h1
-              · cases hp : pht vs
-                · exact .inl rfl
-                · exact .inr ((hiff vs hp).trans h1)
-      · next hC =>
-        simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hC
-        split
-        · next hA'' =>
-          simp only [decide_eq_true_eq, Bool.and_eq_true] at hA''
-          exact absurd hA'' hA'
-        · split
-          · next hB'' =>
-            simp only [decide_eq_true_eq, Bool.and_eq_true] at hB''
-            exact absurd hB'' hB'
+            · next hB'' =>
+              simp only [decide_eq_true_eq, Bool.and_eq_true] at hB''
+              exact absurd hB'' hB'
+            · split
+              · exact Le.refl _
+              · next hC' =>
+                simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hC'
+                refine absurd (fun vs => ?_) hC'
+                rcases hC vs with h1 | h1
+                · exact .inl h1
+                · cases hp : pht vs
+                  · exact .inl rfl
+                  · exact .inr ((hiff vs hp).trans h1)
+        · next hC =>
+          simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hC
+          split
+          · next hA'' =>
+            simp only [decide_eq_true_eq, Bool.and_eq_true] at hA''
+            exact absurd hA'' hA'
           · split
-            · next hC' =>
-              simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hC'
-              refine absurd (fun vs => ?_) hC
-              rcases hC' vs with h1 | h1
-              · exact .inl h1
-              · cases hp : pht vs
-                · exact .inl rfl
-                · exact .inr ((hiff vs hp).symm.trans h1)
-            · exact Le.refl _
+            · next hB'' =>
+              simp only [decide_eq_true_eq, Bool.and_eq_true] at hB''
+              exact absurd hB'' hB'
+            · split
+              · next hC' =>
+                simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hC'
+                refine absurd (fun vs => ?_) hC
+                rcases hC' vs with h1 | h1
+                · exact .inl h1
+                · cases hp : pht vs
+                  · exact .inl rfl
+                  · exact .inr ((hiff vs hp).symm.trans h1)
+              · exact Le.refl _
 
 theorem le_call_of (hnm : n ≤ m)
     (hpred : 0 < n → ∀ e env, Le (feval G O P (n - 1) env e) (feval G O P (m - 1) env e))
@@ -303,7 +308,7 @@ macro "mono_auto" : tactic => `(tactic| repeat' (first
   | exact happ _ _
   | exact le_and fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
   | exact le_or fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
-  | exact le_forallOf _ (le_finstance fun env' => ih _ (by omega) env')
+  | exact le_forallOf _ _ (le_finstance fun env' => ih _ (by omega) env')
   | rw [fconstruct, fconstruct]
   | split
   | (exfalso; omega)))
@@ -459,6 +464,7 @@ theorem eq_instance {env : Env} {ps : List Param} {body : Expr}
 theorem eq_forall (hO : O.Sound) {env : Env} {ps : List Param} {body : Expr}
     (h : ∀ vs, finstance noGraph O P n env ps vs body = instance_ O P n env ps vs body) :
     forallOf (fun vs => O.params_have_types P env vs ps)
+      (fun vs => O.params_lack_types P env vs ps)
       (fun vs => finstance noGraph O P n env ps vs body) = O.forall_result P n env ps body := by
   rw [show (fun vs => finstance noGraph O P n env ps vs body) =
       (fun vs => instance_ O P n env ps vs body) from funext h, hO.forall_result]

@@ -111,6 +111,96 @@ theorem eval_pure {Q Q' : Program} {x : Id} {v : Value} {p : Expr} (h : PureExpr
   | ge _ _ iha ihb => simp only [eval, iha, ihb]
   | not _ iha => simp only [eval, eval_bool, iha]
 
+/-- A predicate on `x` evaluates alike with any fuel, and never runs out of it. -/
+theorem eval_pure_fuel {Q : Program} {x : Id} {p : Expr} (h : PureExpr x p)
+    (fuel fuel' : Int) (env : Env) :
+    eval O Q fuel env p = eval O Q fuel' env p := by
+  induction h with
+  | var => simp [eval]
+  | int n => simp [eval]
+  | bool b => simp [eval]
+  | plus _ _ iha ihb => simp only [eval, iha, ihb]
+  | minus _ _ iha ihb => simp only [eval, iha, ihb]
+  | lt _ _ iha ihb => simp only [eval, iha, ihb]
+  | gt _ _ iha ihb => simp only [eval, iha, ihb]
+  | le _ _ iha ihb => simp only [eval, iha, ihb]
+  | ge _ _ iha ihb => simp only [eval, iha, ihb]
+  | not _ iha => simp only [eval, eval_bool, iha]
+
+theorem arith_plus_ne_oof (a b : Value) : arith_plus a b ≠ .OutOfFuel := by
+  unfold arith_plus; repeat' split
+  all_goals first | (intro h; cases h) | (unfold real; repeat' split <;> simp)
+
+theorem arith_minus_ne_oof (a b : Value) : arith_minus a b ≠ .OutOfFuel := by
+  unfold arith_minus; repeat' split
+  all_goals first | (intro h; cases h) | (unfold real; repeat' split <;> simp)
+
+theorem arith_lt_ne_oof (a b : Value) : arith_lt a b ≠ .OutOfFuel := by
+  unfold arith_lt; repeat' split
+  all_goals (intro h; cases h)
+
+theorem arith_le_ne_oof (a b : Value) : arith_le a b ≠ .OutOfFuel := by
+  unfold arith_le
+  cases h : arith_lt b a with
+  | Ok v => simp
+  | Stuck => simp
+  | OutOfFuel => exact absurd h (arith_lt_ne_oof _ _)
+
+theorem eval_bool_ne_oof {Q : Program} {fuel : Int} {env : Env} {e : Expr}
+    (h : eval O Q fuel env e ≠ .OutOfFuel) : eval_bool O Q fuel env e ≠ .OutOfFuel := by
+  unfold eval_bool
+  cases h' : eval O Q fuel env e with
+  | Ok v => cases v <;> simp
+  | Stuck => simp
+  | OutOfFuel => exact absurd h' h
+
+theorem eval_pure_ne_oof {Q : Program} {x : Id} {p : Expr} (h : PureExpr x p)
+    (fuel : Int) (env : Env) : eval O Q fuel env p ≠ .OutOfFuel := by
+  induction h with
+  | var => simp only [eval]; cases env with | Env t vs => induction vs with
+    | nil => simp [env_vars, lookup_var]
+    | cons b vs ih => cases b; simp only [env_vars, lookup_var] at ih ⊢; split <;> simp_all
+  | int n => simp [eval]
+  | bool b => simp [eval]
+  | plus _ _ iha ihb =>
+    simp only [eval]; repeat' split
+    all_goals first | exact arith_plus_ne_oof _ _ | simp_all
+  | minus _ _ iha ihb =>
+    simp only [eval]; repeat' split
+    all_goals first | exact arith_minus_ne_oof _ _ | simp_all
+  | lt _ _ iha ihb =>
+    simp only [eval]; repeat' split
+    all_goals first | (exfalso; exact arith_lt_ne_oof _ _ ‹_›) | simp_all
+  | gt _ _ iha ihb =>
+    simp only [eval]; repeat' split
+    all_goals first | (exfalso; exact arith_lt_ne_oof _ _ ‹_›) | simp_all
+  | le _ _ iha ihb =>
+    simp only [eval]; repeat' split
+    all_goals first | (exfalso; exact arith_le_ne_oof _ _ ‹_›) | simp_all
+  | ge _ _ iha ihb =>
+    simp only [eval]; repeat' split
+    all_goals first | (exfalso; exact arith_le_ne_oof _ _ ‹_›) | simp_all
+  | not _ iha =>
+    simp only [eval]; repeat' split
+    all_goals first | (exfalso; exact eval_bool_ne_oof iha ‹_›) | simp_all
+
+/-- A predicate on `x` fails exactly when it doesn't hold: its evaluation ends. -/
+theorem fails_pure (hO : O.Sound) {Q : Program} {x : Id} {p : Expr} (h : PureExpr x p)
+    (env : Env) : O.fails Q env p = !O.holds Q env p := by
+  rw [Bool.eq_iff_iff, hO.fails, hO.holds]
+  simp only [decide_eq_true_eq, Bool.not_eq_true', decide_eq_false_iff_not]
+  have hf := fun fuel => eval_pure_fuel (O := O) (Q := Q) h fuel 0 env
+  have hn := eval_pure_ne_oof (O := O) (Q := Q) h 0 env
+  constructor
+  · rintro ⟨fuel, h1⟩ ⟨fuel', h2⟩
+    rw [hf] at h1 h2
+    rw [h2] at h1
+    simp at h1
+  · intro h1
+    refine ⟨0, ?_⟩
+    have h2 : eval O Q 0 env p ≠ .Ok (.BoolV true) := fun e => h1 ⟨0, e⟩
+    split <;> simp_all
+
 /-- Sorts: their type parameters and their constructors, with their fields. -/
 abbrev Sorts := Id → Option (List Id × List (Id × List Param))
 
@@ -439,5 +529,125 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Ps P : Prog
       simp only [decide_eq_true_eq, e]
     rw [hO.has_type, hO.has_type]
     simp only [ih vars vars' hC, env_bind, hh]
+
+/-- The values that a type of `PureTy` excludes are those that don't have it: the predicates of
+its refinements always evaluate. -/
+theorem lacks_type_pure (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {P : Program}
+    (hP : SortsIn D P) (hW : SortsWF D ok) :
+    ∀ (sz : Nat) (v : Value), sizeOf v ≤ sz → ∀ (n : Nat) {B : List Id} {T : Ty}
+      {tenv tenv' : List TypeBinding} (vars : List Binding), PureTy D ok B T →
+        Cond D ok n B tenv tenv' →
+          O.lacks_type P (.Env tenv vars) v T = !O.has_type P (.Env tenv vars) v T := by
+  intro sz
+  induction sz using Nat.strongRecOn with
+  | _ sz ihs =>
+  intro v hv n
+  induction n using Nat.strongRecOn with
+  | _ n ihn =>
+  intro B T tenv tenv' vars hT
+  induction hT generalizing tenv tenv' vars with
+  | int => intro _; rw [hO.lacks_type]
+  | bool => intro _; rw [hO.lacks_type]
+  | @tparam a h =>
+    intro hC
+    cases n with
+    | zero => simp only [Cond] at hC; subst hC; simp at h
+    | succ m =>
+      obtain ⟨y, u, uenv, uenv', B', h1, _, hu, _, hC'⟩ := hC a h
+      rw [hO.has_type, hO.lacks_type]
+      simp only [env_types]
+      rw [h1]
+      exact ihn m (Nat.lt_succ_self m) [] hu hC'
+  | @adt s args tps ctors hs hl ha hok iha =>
+    intro hC
+    cases v
+    case ADTV c vtps vs =>
+      have hC2 := cond_bind (tenv := tenv) (tenv' := tenv') ha hok hl hC
+      have hsz : ∀ w ∈ vs, sizeOf w < sz := by
+        intro w hw
+        have := List.sizeOf_lt_of_mem hw
+        simp only [Value.ADTV.sizeOf_spec] at hv
+        omega
+      have hfields : ∀ fs, ctors.lookup c = some fs →
+          O.params_lack_types P (.Env (bind_types tps args tenv) []) vs fs =
+            !O.params_have_types P (.Env (bind_types tps args tenv) []) vs fs := by
+        intro fs hlc
+        have hfs : ∀ p ∈ fs, PureTy D ok tps (paramTy p) :=
+          hW s tps ctors hs c fs (mem_of_lookup' hlc)
+        generalize ([] : List Binding) = vars0
+        clear hlc hv ihn iha
+        induction vs generalizing fs vars0 with
+        | nil =>
+          cases fs <;> rw [hO.params_lack_types, hO.params_have_types] <;> rfl
+        | cons w rest ih =>
+          cases fs with
+          | nil => rw [hO.params_lack_types, hO.params_have_types]; rfl
+          | cons p fs =>
+            cases p with
+            | Param x t =>
+            rw [hO.params_lack_types, hO.params_have_types]
+            simp only [env_bind]
+            rw [ihs (sizeOf w) (hsz w (by simp)) w (Nat.le_refl _) (n + 1) vars0
+                (by simpa [paramTy] using hfs (.Param x t) (by simp)) hC2,
+              ih (fun w hw => hsz w (by simp [hw])) fs (fun p hp => hfs p (by simp [hp]))]
+            simp [Bool.not_and]
+      cases P with
+      | Program fns cs ss is eqs =>
+      obtain ⟨hsort, hctor, hcompl⟩ := hP s tps ctors hs
+      rw [hO.has_type, hO.lacks_type]
+      cases hl' : ctors.lookup c with
+      | some fs =>
+        have hc := hctor c fs (mem_of_lookup' hl')
+        simp only [hc, hsort, env_types, hfields fs hl']
+        simp [Bool.not_and]
+      | none =>
+        cases hc : lookup_ctor cs c with
+        | Ok k =>
+          cases k with
+          | Constructor c1 s2 fs =>
+          by_cases hss : s = s2
+          · subst hss
+            obtain ⟨w, hw⟩ := lookup_of_mem' (hcompl c c1 fs hc)
+            rw [hw] at hl'
+            cases hl'
+          · simp [hc, hsort, hss]
+        | Stuck => simp [hc]
+        | OutOfFuel => simp [hc]
+    all_goals (rw [hO.has_type, hO.lacks_type]; first | rfl | simp)
+  | @map t ht hf ih =>
+    intro hC
+    cases v
+    case MapV kt vt xs d =>
+      have hsz : sizeOf d < sz ∧ ∀ k w, MapEntry.MapEntry k w ∈ xs → sizeOf w < sz := by
+        simp only [Value.MapV.sizeOf_spec] at hv
+        refine ⟨by omega, fun k w hw => ?_⟩
+        have := List.sizeOf_lt_of_mem hw
+        simp only [MapEntry.MapEntry.sizeOf_spec] at this
+        omega
+      have hd := ihs (sizeOf d) hsz.1 d (Nat.le_refl _) n vars ht hC
+      have hm : ∀ ys : List MapEntry, (∀ k w, MapEntry.MapEntry k w ∈ ys → sizeOf w < sz) →
+          O.map_lacks_type P (.Env tenv vars) ys .IntegerType t =
+            !O.map_has_type P (.Env tenv vars) ys .IntegerType t := by
+        intro ys hys
+        induction ys with
+        | nil => rw [hO.map_lacks_type, hO.map_has_type]; rfl
+        | cons e ys ihy =>
+          cases e with
+          | MapEntry k w =>
+          rw [hO.map_lacks_type, hO.map_has_type]
+          simp only [hO.lacks_type (t := .IntegerType),
+            ihs (sizeOf w) (hys k w (by simp)) w (Nat.le_refl _) n vars ht hC,
+            ihy (fun k w hw => hys k w (by simp [hw]))]
+          simp [Bool.not_and]
+      rw [hO.has_type, hO.lacks_type]
+      simp only [hd, hm xs hsz.2]
+      simp [Bool.not_and]
+    all_goals (rw [hO.has_type, hO.lacks_type]; first | rfl | simp)
+  | @refine x t p ht hp ih =>
+    intro hC
+    rw [hO.has_type, hO.lacks_type]
+    simp only [ih vars hC, env_bind]
+    cases hx : (match (Env.Env tenv vars) with | .Env a b => Env.Env a (.Binding x v :: b))
+    simp only [fails_pure hO hp, Bool.not_and]
 
 end Inox.Typing

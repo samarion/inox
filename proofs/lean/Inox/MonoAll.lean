@@ -122,46 +122,49 @@ theorem le_forall (hO : O.Sound) {env : Env} {ps : List Param} {body : Expr}
         · exact absurd ⟨vs, hp, h3⟩ hB
         · exact h3
       split
-      · next hC =>
-        simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hC
+      · exact Or.inl rfl
+      · next hU =>
         split
-        · next hA'' =>
-          simp only [decide_eq_true_eq, Bool.and_eq_true] at hA''
-          exact absurd hA'' hA'
-        · split
-          · next hB'' =>
-            simp only [decide_eq_true_eq, Bool.and_eq_true] at hB''
-            exact absurd hB'' hB'
+        · next hC =>
+          simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hC
+          split
+          · next hA'' =>
+            simp only [decide_eq_true_eq, Bool.and_eq_true] at hA''
+            exact absurd hA'' hA'
           · split
-            · exact Le.refl _
-            · next hC' =>
-              simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hC'
-              refine absurd (fun vs => ?_) hC'
-              rcases hC vs with h1 | h1
-              · exact .inl h1
-              · cases hp : O.params_have_types P env vs ps
-                · exact .inl rfl
-                · exact .inr ((hiff vs hp).trans h1)
-      · next hC =>
-        simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hC
-        split
-        · next hA'' =>
-          simp only [decide_eq_true_eq, Bool.and_eq_true] at hA''
-          exact absurd hA'' hA'
-        · split
-          · next hB'' =>
-            simp only [decide_eq_true_eq, Bool.and_eq_true] at hB''
-            exact absurd hB'' hB'
+            · next hB'' =>
+              simp only [decide_eq_true_eq, Bool.and_eq_true] at hB''
+              exact absurd hB'' hB'
+            · split
+              · exact Le.refl _
+              · next hC' =>
+                simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hC'
+                refine absurd (fun vs => ?_) hC'
+                rcases hC vs with h1 | h1
+                · exact .inl h1
+                · cases hp : O.params_have_types P env vs ps
+                  · exact .inl rfl
+                  · exact .inr ((hiff vs hp).trans h1)
+        · next hC =>
+          simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hC
+          split
+          · next hA'' =>
+            simp only [decide_eq_true_eq, Bool.and_eq_true] at hA''
+            exact absurd hA'' hA'
           · split
-            · next hC' =>
-              simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hC'
-              refine absurd (fun vs => ?_) hC
-              rcases hC' vs with h1 | h1
-              · exact .inl h1
-              · cases hp : O.params_have_types P env vs ps
-                · exact .inl rfl
-                · exact .inr ((hiff vs hp).symm.trans h1)
-            · exact Le.refl _
+            · next hB'' =>
+              simp only [decide_eq_true_eq, Bool.and_eq_true] at hB''
+              exact absurd hB'' hB'
+            · split
+              · next hC' =>
+                simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hC'
+                refine absurd (fun vs => ?_) hC
+                rcases hC' vs with h1 | h1
+                · exact .inl h1
+                · cases hp : O.params_have_types P env vs ps
+                  · exact .inl rfl
+                  · exact .inr ((hiff vs hp).symm.trans h1)
+              · exact Le.refl _
 
 theorem le_call_of (hnm : n ≤ m)
     (hpred : 0 < n → ∀ e env, Le (eval O P (n - 1) env e) (eval O P (m - 1) env e))

@@ -80,10 +80,13 @@ def feval (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Pr
       (if _h : (decide (∃ (vs : List Value), ((O.params_have_types P env vs params) && (decide ((finstance G O P fuel env params vs body) = Result.OutOfFuel))) = true)) = true then
         Result.OutOfFuel
       else
-        (if _h : (decide (∀ (vs : List Value), ((!(O.params_have_types P env vs params)) || (decide ((finstance G O P fuel env params vs body) = (Result.Ok (Value.BoolV true))))) = true)) = true then
-          (Result.Ok (Value.BoolV true))
+        (if _h : (decide (∃ (vs : List Value), ((!(O.params_have_types P env vs params)) && (!(O.params_lack_types P env vs params))) = true)) = true then
+          Result.OutOfFuel
         else
-          Result.Stuck)))
+          (if _h : (decide (∀ (vs : List Value), ((!(O.params_have_types P env vs params)) || (decide ((finstance G O P fuel env params vs body) = (Result.Ok (Value.BoolV true))))) = true)) = true then
+            (Result.Ok (Value.BoolV true))
+          else
+            Result.Stuck))))
   | (Expr.UninterpretedCall f tps args) =>
     (match (feval_list G O P fuel env args) with
     | Result.Ok vs =>

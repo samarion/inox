@@ -2038,6 +2038,9 @@ theorem refines_Forall (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' :
   · split at hv
     · cases hv
     · split at hv
+      case isTrue => cases hv
+      rename_i hU
+      split at hv
       · next hall =>
         cases hv
         simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hall
@@ -2047,12 +2050,13 @@ theorem refines_Forall (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' :
           rcases hall vs with h0 | h0
           · rw [hvs] at h0; cases h0
           · exact hi vs _ hvs h0
-        rw [dif_neg, dif_neg, dif_pos]
+        rw [dif_neg, dif_neg, dif_neg, dif_pos]
         · simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true']
           intro vs
           by_cases hvs : O.params_have_types P env vs ps = true
           · exact .inr (hall' vs hvs)
           · exact .inl (by simpa using hvs)
+        · exact hU
         · simp only [decide_eq_true_eq, Bool.and_eq_true, not_exists, not_and]
           intro vs hvs h0
           rw [hall' vs hvs] at h0; cases h0
@@ -3866,6 +3870,8 @@ theorem forall_const (hO : O.Sound) {ps : List Param} {c : Expr} {vc : Value} {f
   · split at hv
     · cases hv
     · split at hv
+      case isTrue => cases hv
+      split at hv
       · next hall =>
         cases hv
         simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hall
@@ -4456,6 +4462,8 @@ theorem forall_result_congr (hO : O.Sound) {fuel : Int} {env : Env} {ps : List P
     · next c2 => rw [dif_pos (decide_eq_true (e2.mp (of_decide_eq_true c2)))]
     · next c2 =>
       rw [dif_neg (fun h => c2 (decide_eq_true (e2.mpr (of_decide_eq_true h))))]
+      split
+      case isTrue => rfl
       split
       · next c3 => rw [dif_pos (decide_eq_true (e3.mp (of_decide_eq_true c3)))]
       · next c3 => rw [dif_neg (fun h => c3 (decide_eq_true (e3.mpr (of_decide_eq_true h))))]
