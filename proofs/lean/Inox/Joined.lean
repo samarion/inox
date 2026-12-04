@@ -11893,9 +11893,10 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       exact ⟨_, hB' _ (Int.le_refl _)⟩
   obtain ⟨bs0, hbs0, hl0, hvs0, hvsT0, hRa0, hsol0, hFree, hRr⟩ := key fun _ => 0
   refine no_solution_of_reachedTrAt (Rf := L0.refinements R) (Rr := resultRefsOf R r L0)
-    (typed := true) (Ra := appRefsOf R r L0) (Ls := []) sound hO hty hAccept hr hcheck htrust hsrc
+    (typed := true) (Ra := appRefsOf R r L0) (Ls := []) (Xs := []) sound hO hty hAccept hr hcheck htrust hsrc
     hapart hGe hFree hRr _ (fun _ => hvsT0) (fun bs hb => by rw [hbs0] at hb; cases hb; exact hRa0)
-    (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
+    (fun _ _ _ h => by cases h) (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h)
+    (fun _ _ h => absurd rfl h)
     (fun bs hb => ?_) ⟨hvs0, bs0, hbs0, hsol0⟩
   rw [hbs0] at hb
   cases hb
