@@ -364,10 +364,16 @@ accepts:
 - **Decreases**: a decreases clause is `(=> b (or (> r r') diverges))`, where
   `r` and `r'` are the ranks of a call and of a call of its body, and nothing
   else constrains `diverges`. So it is a fresh symbol that may be true: the
-  checker adds a root step for each constant that ends the disjunction of a
-  fact and that neither the base clauses, the equations, the other steps nor
-  the definitions mention (`unconstrained`), which the check of the steps
-  decides as for any other. So are the typings of the fields in the unrolling
+  checker adds a root step for each symbol that the certificate lists as left
+  open by the unrolling (`(unconstrained …)`: `diverges`, the `rest` of an open
+  conjunction or disjunction, such as the dispatch of an application, the
+  result of a typing that wasn't unrolled, and the flag of an empty type
+  parameter) and that neither the base clauses nor the equations mention
+  (`unconstrained`). Without the list, it finds them as the constants that end
+  the disjunction of a fact or conclude an implication in a definition, and
+  that neither the base clauses, the equations, the other steps nor the
+  definitions mention. The check of the steps decides them as for any other.
+  So are the typings of the fields in the unrolling
   of a typing, `(ite (is C x) (and tp … true) true)`, and the typing constants
   that a fact `(=> b (= tp e))` unfolds (`typingConsts`), which only the base
   clauses and the equations must not mention. The result of a typing, which
@@ -800,6 +806,26 @@ translations give values with the same translation (`call_congr`: the value of
 a call is that of the term of its body in a model that depends on the
 translations of the arguments only, by the agreement theorem and induction on
 the fuel).
+
+The tuples are those of types of the fragment. SMT-LIB has no tuples, and Inox
+declares a datatype of one constructor for each type of tuples that a query
+has. A datatype of `D` is marked when it is one of these (`Data.tuple`), and
+`trT D` sends `TupleType Ts` to the first marked datatype of `D` whose
+constructor has fields of the sorts of `Ts` (`findTuple`, on the sorts as the
+declaration has them, `tupSorts`). `trV D` sends `TupleV vs` to the constructor
+of the datatype of the sorts of the translations of `vs`, applied to them: a
+value doesn't carry its type, and the sorts of its components are all that the
+datatype depends on. `HasTy` has `Tuple`, of a type of tuples that has a
+datatype, and `TupleSelect` of an index from one, which `tr` sends to the
+constructor applied to the terms of the components and to the selector of the
+field of the index. Their datatype is that of the type of the expression, which
+`tyE` computes from the variables, the literals and the signatures, as `isBv`
+does for the operators. `DataOk D` asks that a marked datatype have one
+constructor, so that each canonical value of its sort is the translation of a
+tuple (`typed_inv1`), and `value-eq` on two tuples of a type compares their
+components, as the equality of Logos does (`trV_tuple_eq`). Nothing marks a
+datatype yet: the script is read without tuples, and a tuple of the query is
+still a value of a datatype of the program that the script is read as.
 
 ```lean
 theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
@@ -1517,7 +1543,24 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   match have equivalent results in environments that give equivalent values to
   the variables paired (`eval_respects`), for every fuel and every expression
   of the semantics, and so do two equivalent closures on equivalent arguments
-  (`apply_respects`). Nothing uses it yet.
+  (`apply_respects`). [`Classes.lean`](Inox/Classes.lean) gathers the values
+  into classes, by the least equivalence relation that holds of equivalent
+  values (`Same`), and gives each class an integer (`classCode`): applying
+  values of one class to arguments of one class gives results of one class
+  (`apply_same`). The code of a function value in the bridge (`funCode`) is
+  the integer of its class.
+  In the bridge, an application of a function value is a call of a
+  dispatcher, a function of the signatures whose first parameter is the
+  function value (`Sig.app`, `HasTy.app`), and the typing of the program asks
+  that the results of the applications have its type and are the same value
+  of Logos for functions and arguments that are the same values of Logos
+  (`AppSig`). [`Applied.lean`](Inox/Applied.lean) proves both for the
+  applications of the semantics, where the oracle types the function values
+  (`apply_has_type`, `apply_trV`), so that a dispatcher of function values
+  whose arguments and results are integers, Booleans, bit-vectors or function
+  values is one of the typing of the programs without a graph
+  (`appSig_noGraph`). The signatures read from a certificate have no
+  dispatcher yet.
   [`Lowered.lean`](Inox/Lowered.lean) relates an expression of the input to
   what Logos reads of its lowering, whose symbols have other names, whose
   errors are assumptions that fail and whose sums and products of two integers
