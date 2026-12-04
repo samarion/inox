@@ -1034,11 +1034,43 @@ def reachedCovered0R (r : TermSteps) (R : List Refinement) : Term → Bool :=
 /-- `reachedCovered0R` in the program without refinements. -/
 def reachedCovered0 (r : TermSteps) : Term → Bool := reachedCovered0R r []
 
-/-- The disjunctions `(or g c)` of the guarded definitions `(=> g (= c rhs))` of Booleans of the
-steps: the constant is true where the guard is false (`Step.Only`), and so `c` itself when `rhs`
-is `true`. -/
+/-- The disjunction of the terms `bs`. -/
+def orAll : List SmtTerm → SmtTerm
+  | [] => .Boolean false
+  | b :: bs => .or b (orAll bs)
+
+/-- The disjunction of Booleans is a Boolean, and true where one of them is. -/
+theorem eval_orAll {M : SmtModel} : ∀ bs : List SmtTerm,
+    (∀ b ∈ bs, ∃ v, __smtx_model_eval M b = SmtValue.Boolean v) →
+    ∃ v, __smtx_model_eval M (orAll bs) = SmtValue.Boolean v ∧
+      ((∃ b ∈ bs, __smtx_model_eval M b = SmtValue.Boolean true) → v = true)
+  | [], _ => ⟨false, by simp [orAll, __smtx_model_eval], by rintro ⟨b, hb, _⟩; cases hb⟩
+  | b :: bs, h => by
+    obtain ⟨vb, hvb⟩ := h b List.mem_cons_self
+    obtain ⟨v, hv, hv'⟩ := eval_orAll bs fun x hx => h x (List.mem_cons_of_mem _ hx)
+    refine ⟨vb || v, ?_, ?_⟩
+    · simp only [orAll, __smtx_model_eval, hvb, hv]
+      cases vb <;> cases v <;> rfl
+    · rintro ⟨x, hx, hxv⟩
+      rcases List.mem_cons.mp hx with rfl | hx
+      · rw [hvb] at hxv
+        cases hxv
+        rfl
+      · rw [hv' ⟨x, hx, hxv⟩]
+        cases vb <;> rfl
+
+/-- What the models of the steps have that their clauses don't say (`Step.Only`), as clauses. The
+disjunctions `(or g c)` of the guarded definitions `(=> g (= c rhs))` of Booleans: the constant is
+true where the guard is false, and so `c` itself when `rhs` is `true`. The implications
+`(=> c (or b ...))` of the targets `c` of the `Enables` rules: a target holds only if one of the
+blockers that it is introduced with does. -/
 def guardedTrue (r : TermSteps) : List SmtTerm :=
   r.fresh.filterMap fun st => match st with
+    | .enables c bs =>
+      if bs ≠ [] ∧ __smtx_typeof (__eo_to_smt c) = .Bool ∧
+          ∀ b ∈ bs, __smtx_typeof (__eo_to_smt b) = .Bool then
+        some (.imp (__eo_to_smt c) (orAll (bs.map __eo_to_smt)))
+      else none
     | .defineGuarded c g rhs =>
       if __smtx_typeof (__eo_to_smt c) = .Bool ∧ __smtx_typeof (__eo_to_smt g) = .Bool then
         some (if rhs = .Boolean true then __eo_to_smt c else .or (__eo_to_smt g) (__eo_to_smt c))
@@ -2297,7 +2329,7 @@ theorem noVarB_tr {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | sel hx _ ih => simpa [tr, hx, noVarB] using ih
   | frac _ => simp only [tr, lit, noVarB]; split <;> split <;> simp [noVarB]
   | setEmpty _ => simp [tr, trs, noVarB]
-  | setOne _ ih => simpa [tr, trs, noVarB] using ih
+  | setOne _ _ ih => simpa [tr, trs, noVarB] using ih
   | _ => simp only [tr]; (try split) <;> (try split) <;> simp_all [noVarB]
 
 theorem mem_bindParams_snd : ∀ {ps : List (native_String × SmtType)} {us : List SmtTerm}
@@ -4338,6 +4370,24 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
             hRa hL (List.of_mem_filter hu) hsub M hG hsat
       · obtain ⟨st, hst, hc⟩ := List.mem_filterMap.mp hc
         cases st <;> simp only [reduceCtorEq] at hc
+        case enables a bs =>
+          split at hc
+          · next hT =>
+            cases hc
+            obtain ⟨va, hva⟩ := eval_bool hty hsat.1 hT.2.1
+            obtain ⟨v, hv, hv'⟩ := eval_orAll (M := M) (bs.map __eo_to_smt) (by
+              intro b hb
+              obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hb
+              exact eval_bool hty hsat.1 (hT.2.2 t ht))
+            cases va
+            · simp only [__smtx_model_eval, hva, hv]
+              cases v <;> rfl
+            · obtain ⟨b, hb, hbv⟩ := hG.2 _ hst hT.1 hva
+              have hvt := hv' ⟨_, List.mem_map_of_mem hb, hbv⟩
+              subst hvt
+              simp only [__smtx_model_eval, hva, hv]
+              rfl
+          · cases hc
         rename_i a g rhs
         split at hc
         · next hT =>
@@ -4383,7 +4433,7 @@ end Steps
 /-- What the check of `Inox/Source.lean` gives for a function of the equations, with its body, in
 a program that has the functions `extra` after them
 and the refinements `R`. -/
-theorem eqBody_of_checkR (R : List Refinement) {D : List Data} (hD : DataOk D)
+theorem eqBody_of_checkR (R : List Refinement) {D : List Data} (hD : DataOk D) (hF : FoData D)
     {eqs : List Equation} {U : List Sig}
     {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true) {e : Equation} (he : e ∈ eqs)
     (h : eqCheck D (sigsOf eqs ++ U) e = true) {G : Graph} (hG : G (sigOf e).name = none) :
@@ -4392,12 +4442,12 @@ theorem eqBody_of_checkR (R : List Refinement) {D : List Data} (hD : DataOk D)
   simp only [eqCheck, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨hp, ht⟩, hk⟩, hi⟩ := h
   obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hk
-  have hnd := (sigOk_of_check hD hS).nodup
+  have hnd := (sigOk_of_check hD hF hS).nodup
   rw [List.map_append] at hnd
   refine ⟨⟨hG, lookup_fun_append_left extra (lookup_funOf (List.nodup_append.mp hnd).1 e he)⟩, ?_,
     hp, ht⟩
   rw [kind_spec hk]
-  exact infer_sound hD _ _ _ k (hi.trans hk)
+  exact infer_sound hD hF _ _ _ k (hi.trans hk)
 
 /-- The value that a binding of the values `vs` gives a variable, of what `Q` says of `vs`. -/
 theorem bind_lookup_with {Q : Value → Ty → Prop} :
@@ -4486,15 +4536,16 @@ theorem no_solution_of_reachedTrAt {G : Graph} {O : Oracle} (sound : LogosSound)
         (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs := by
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   obtain ⟨⟨⟨⟨hD', hS'⟩, hE'⟩, hΓ'⟩, hB'⟩ := hsrc
+  have hF := foData_of_check hD'
   have hD := dataOk_of_check hD'
-  have hS := sigOk_of_check hD hS'
-  have hP := progTy_of_checkR Rf hD hS' hE' hG hU
+  have hS := sigOk_of_check hD hF hS'
+  have hP := progTy_of_checkR Rf hD hF hS' hE' hG hU
   have hE : ∀ e ∈ r.equations, EqBody G (programWithR (dataOf r) Rf r.equations extra)
       (dataOf r) (sigsR r) e :=
-    fun e he => eqBody_of_checkR Rf (U := freeSigs r) hD hS' he (List.all_eq_true.mp hE' e he)
+    fun e he => eqBody_of_checkR Rf (U := freeSigs r) hD hF hS' he (List.all_eq_true.mp hE' e he)
       (hG e he)
-  have hΓ := varsFresh_of_check hΓ'
-  have hB := baseFor_of_check hD hB'
+  have hΓ := varsFresh_of_check hF hΓ'
+  have hB := baseFor_of_check hD hF hB'
   intro vs htv hRa hLs hFs hWs htrustF ⟨hvs, bs, hbs, hsol⟩
   have hTy : typed = true → ∀ x A, simpleTy A = true →
       (varsOf (sigsR r) r.query).lookup x = some A → ∃ w,
@@ -4525,7 +4576,7 @@ theorem no_solution_of_reachedTrAt {G : Graph} {O : Oracle} (sound : LogosSound)
     (keeps_of_apart hapart)
     (factsHold_of_except_sub
       (fun _ h _ hsub => holds_reachedCovered hO hty hS hP rfl hEnv hbase rfl rfl hE rfl
-        (fun q hq => ⟨query_ty_of_check hD hB' q hq, (hsol q hq).imp fun _ hn => ⟨_, hn⟩⟩) hRr hTy
+        (fun q hq => ⟨query_ty_of_check hD hF hB' q hq, (hsol q hq).imp fun _ hn => ⟨_, hn⟩⟩) hRr hTy
         (hRa bs hbs) (hLs bs hbs) (hFs bs hbs) (hWs bs hbs) h hsub)
       (fun _ h => h)
       (htrustF bs hbs)) _
@@ -4556,10 +4607,11 @@ theorem base_true_of_solution {G : Graph} {O : Oracle} (hO : O.Sound) (hty : Log
     ∀ t ∈ r.base, __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   obtain ⟨⟨⟨⟨hD', hS'⟩, hE'⟩, _⟩, hB'⟩ := hsrc
+  have hF := foData_of_check hD'
   have hD := dataOk_of_check hD'
-  have hS := sigOk_of_check hD hS'
-  have hP := progTy_of_checkR Rf hD hS' hE' hG hU
-  have hB := baseFor_of_check hD hB'
+  have hS := sigOk_of_check hD hF hS'
+  have hP := progTy_of_checkR Rf hD hF hS' hE' hG hU
+  have hB := baseFor_of_check hD hF hB'
   intro t ht
   have hEnv : EnvTy (dataOf r) (varsOf (sigsR r) r.query) (Env.Env [] bs) := by
     intro x T hx w hw'
