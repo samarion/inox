@@ -364,10 +364,16 @@ accepts:
 - **Decreases**: a decreases clause is `(=> b (or (> r r') diverges))`, where
   `r` and `r'` are the ranks of a call and of a call of its body, and nothing
   else constrains `diverges`. So it is a fresh symbol that may be true: the
-  checker adds a root step for each constant that ends the disjunction of a
-  fact and that neither the base clauses, the equations, the other steps nor
-  the definitions mention (`unconstrained`), which the check of the steps
-  decides as for any other. So are the typings of the fields in the unrolling
+  checker adds a root step for each symbol that the certificate lists as left
+  open by the unrolling (`(unconstrained …)`: `diverges`, the `rest` of an open
+  conjunction or disjunction, such as the dispatch of an application, the
+  result of a typing that wasn't unrolled, and the flag of an empty type
+  parameter) and that neither the base clauses nor the equations mention
+  (`unconstrained`). Without the list, it finds them as the constants that end
+  the disjunction of a fact or conclude an implication in a definition, and
+  that neither the base clauses, the equations, the other steps nor the
+  definitions mention. The check of the steps decides them as for any other.
+  So are the typings of the fields in the unrolling
   of a typing, `(ite (is C x) (and tp … true) true)`, and the typing constants
   that a fact `(=> b (= tp e))` unfolds (`typingConsts`), which only the base
   clauses and the equations must not mention. The result of a typing, which
@@ -1517,7 +1523,12 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   match have equivalent results in environments that give equivalent values to
   the variables paired (`eval_respects`), for every fuel and every expression
   of the semantics, and so do two equivalent closures on equivalent arguments
-  (`apply_respects`). Nothing uses it yet.
+  (`apply_respects`). [`Classes.lean`](Inox/Classes.lean) gathers the values
+  into classes, by the least equivalence relation that holds of equivalent
+  values (`Same`), and gives each class an integer (`classCode`): applying
+  values of one class to arguments of one class gives results of one class
+  (`apply_same`). The code of a function value in the bridge (`funCode`) is
+  the integer of its class.
   [`Lowered.lean`](Inox/Lowered.lean) relates an expression of the input to
   what Logos reads of its lowering, whose symbols have other names, whose
   errors are assumptions that fail and whose sums and products of two integers
