@@ -87,12 +87,17 @@ class ProofsSuite extends AnyFunSuite {
         assert(c.toString ==
           "(inox-certificate 8\n(script\n(assert c0)\n(assert c1)\n(assert a)\n(assert r)\n(check-sat)\n)\n" +
           "(templates\n(script\n(declare-const p Bool)\n(assert tc)\n)\n(0 (params p) (expression tc) 0)\n)\n" +
-          "(rules\n(Root (args (start c0)) 0)\n(Unfold (args (blocker c0) (flag)) (instance 0 ((p c0))) 1)\n)\n" +
-          "(assumptions (query 2) (complete 3))\n" +
+          "(rules\n(Root (args (start c0)) 0)\n(Unfold (args (blocker c0) (flag)) (instance 0 ((p c0)) (made)) 1)\n)\n" +
+          "(assumptions (query 2) (complete 3))\n(unconstrained)\n" +
           s"(solver-symbols\n(c0 variable \"${x.id.uniqueName}\" \"BigInt\")\n)\n" +
-          "(source-definitions\n)\n(source-symbols\n)\n(simplifications\n(function-equality none)\n)\n" +
+          "(source-definitions\n)\n(source-symbols\n)\n(simplifications\n(function-equality none)\n(function-types partial)\n)\n" +
           "(input)\n(lowering\n)\n" +
           "(cpc\n(assume @p1 c0)\n))")
+      case Left(why) => fail(why)
+    }
+    // under `--assume-checked`, the function types are total
+    Certificates.certificate(proof, refutation(rules), printer(print, print), totalFunctions = true) match {
+      case Right(c) => assert(c.toString.contains("(simplifications\n(function-equality none)\n(function-types total)\n)"))
       case Left(why) => fail(why)
     }
   }
