@@ -84,6 +84,25 @@ class CheckerSuite extends AnyFunSuite {
     }, 1))
   }
 
+  test("A certificate says whether its function types are partial or total") {
+    // without the entry, as in certificates of partial functions before it
+    assert(!checked(certificate).totalFunctions)
+    assert(!checked(changed("(function-equality none)\n", "(function-equality none)\n(function-types partial)\n")).totalFunctions)
+    assert(checked(changed("(function-equality none)\n", "(function-equality none)\n(function-types total)\n")).totalFunctions)
+    val why = refused(changed("(function-equality none)\n", "(function-equality none)\n(function-types checked)\n"))
+    assert(why.contains("says neither that functions are partial nor that they are total"), why)
+  }
+
+  test("Under --assume-checked, the certificates are of total function types") {
+    assume(solvers.SolverFactory.hasCVC5, "needs cvc5")
+    val text = answers("src/it/resources/regression/smtlib3/type-unrolling/function-type-codomain-only-holds-inside-of-the-domain.smt3")
+    assume(!text.contains("(error \"certificates need cvc5"))
+    // the file sets `assume-checked` for its last two queries
+    val found = certificates(text).map(check(_))
+    assert(found.size == text.linesIterator.count(_ == "unsat"))
+    assert(found.map(_.totalFunctions) == Seq(false, false, false, true, true))
+  }
+
   test("A template without a source, or whose clauses are not those of its source, is refused") {
     assert(refused(changed(" (expression (> p 0))", "")).contains("template 0 has no source"))
     val why = refused(changed("(expression (> p 0))", "(expression (> p 1))"))
@@ -228,11 +247,11 @@ class CheckerSuite extends AnyFunSuite {
       }
       def renameValues(rule: SExpr): SExpr = rule match {
         case SList(kind :: args :: rest) => SList(kind :: rename(args) :: rest.map {
-          case SList(List(i @ Atom("instance"), n, SList(values))) => SList(List(i, n, SList(values.map {
+          case SList((i @ Atom("instance")) :: n :: SList(values) :: made) => SList(i :: n :: SList(values.map {
             case SList(List(symbol, value)) => SList(List(symbol, rename(value)))
             case other => other
           } ++ (if (templates(n) && !values.exists { case SList(List(Atom(`from`), _)) => true; case _ => false })
-            List(SList(List(Atom(from), Atom(to)))) else Nil))))
+            List(SList(List(Atom(from), Atom(to)))) else Nil)) :: made.map(rename))
           case other => other
         })
         case other => other
