@@ -1716,7 +1716,20 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   The arguments are terms of integers or Booleans, or the constants of
   variables of the query, which may be function values (`argOkV`,
   `args_valsV`): another term of the sort of a function value may be the
-  code of none.
+  code of none. They may also be witnesses (`argOkW`, `args_valsW`): the
+  variables of function values that the hints name and that are no variable
+  of the query, no function and no fresh symbol, that no base clause mentions,
+  and of a type of which the query has a variable (`witFnB`, `witFns`). Inox
+  introduces them under hypotheses, as the argument where two copies of
+  lambdas are compared, and the facts state the bodies of the copies there,
+  where these don't fail. Nothing in the clauses gives a witness a value, so
+  the models that the check is about give each one the value of a variable of
+  the query of its type (`WitOkM`): the model of a solution has one
+  (`witModel`), and reinterpreting a fresh symbol keeps it (`keeps_wit`). The
+  facts at a witness then hold without the application being one that
+  evaluation goes through: where the body doesn't fail it has a value at some
+  fuel (`failT_spec`), so the application of the closure has the same one
+  (`AppSig`), and nothing is assumed of termination.
   Where evaluation goes through an application of the dispatcher under the
   guard of a fact, and the literals that the guard makes known make the
   function value the lambda, the body of the lambda has a value at the
