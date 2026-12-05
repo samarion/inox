@@ -2007,8 +2007,12 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   position (`set_insert_pw`, `set_insert_all_pw`, `set_filter_pw`): the
   semantics compares the elements of a kind as it compares what they are
   lowered to (`vh_eq`), which is what these operations need of the relation
-  between them (`EqOn`). The empty set with one more element is lowered to
-  the set of that element (`Lowers.addEmpty`), which is how the script writes
+  between them (`EqOn`). The value of a key in a map, and the map with the
+  value of a key updated, of keys and values of kinds of `EK`, are lowered
+  to the same operations on what their operands are lowered to
+  (`Lowers.mapApply`, `Lowers.mapUpdated`, `map_get_pw`, `map_put_pw`), as
+  the entries of the maps are lowered position by position. The empty set
+  with one more element is lowered to the set of that element (`Lowers.addEmpty`), which is how the script writes
   it. Inox may also write the elements of a set in another order than the
   input does, and once where the input repeats them, which the positions do
   not follow: a set is then related to a set of Logos member by member (the

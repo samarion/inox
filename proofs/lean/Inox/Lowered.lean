@@ -1181,6 +1181,7 @@ def mapKindOf (Γ : Id → Option (Expr × LK)) : Nat → Expr → Option (EK ×
     | some (_, .map kk w) => some (kk, w)
     | _ => none
   | n + 1, .MapMerge _ a _ => mapKindOf Γ n a
+  | n + 1, .MapUpdated m _ _ => mapKindOf Γ n m
   | _ + 1, _ => none
 
 /-- The kinds of the components of the tuple `e`: those of a variable that `Γ` gives the kind of
@@ -1680,6 +1681,12 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         Sub w.lk k && lowersCheck S n Γ m m' (.map kk w) && lowersCheck S n Γ x x' kk.lk &&
           kk.ok S.eqSorts
       | none => false
+    | .MapUpdated m x y, .MapUpdated m' x' y' =>
+      match mapKindOf Γ 100 m with
+      | some (kk, w) =>
+        Sub (.map kk w) k && lowersCheck S n Γ m m' (.map kk w) && lowersCheck S n Γ x x' kk.lk &&
+          lowersCheck S n Γ y y' w.lk && kk.ok S.eqSorts
+      | none => false
     | .MapMerge t a b, .FunctionInvocation g _ [t', a', b'] =>
       match mapKindOf Γ 100 a with
       | some (kk, w) =>
@@ -2073,6 +2080,11 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | mapApply {Γ : Id → Option (Expr × LK)} {m m' x x' : Expr} {kk w : EK}
       (hok : kk.ok S.eqSorts = true) (hm : Lowers S Γ m m' (.map kk w)) (hx : Lowers S Γ x x' kk.lk) :
       Lowers S Γ (.MapApply m x) (.MapApply m' x') w.lk
+  /-- A map with the value of a key updated, of keys and values of kinds of `EK`. -/
+  | mapUpdated {Γ : Id → Option (Expr × LK)} {m m' x x' y y' : Expr} {kk w : EK}
+      (hok : kk.ok S.eqSorts = true) (hm : Lowers S Γ m m' (.map kk w))
+      (hx : Lowers S Γ x x' kk.lk) (hy : Lowers S Γ y y' w.lk) :
+      Lowers S Γ (.MapUpdated m x y) (.MapUpdated m' x' y') (.map kk w)
   /-- A merge of maps, lowered to a call of a function that evaluates to the merge of its
   arguments (`MergeOk`). -/
   | mapMerge {Γ : Id → Option (Expr × LK)} {t t' a a' b b' : Expr} {kk w : EK} {g : Id}
@@ -5428,6 +5440,40 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       · cases hv
     · cases hv
     · cases hv
+  | @mapUpdated _ m m' x x' y y' kk w hok _ _ _ ihm ihx ihy =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval] at hv
+    split at hv
+    · next mv hm =>
+      split at hv
+      · next xv hx =>
+        split at hv
+        · next yv hy =>
+          split at hv
+          · next A B xs d =>
+            split at hv
+            · next ys hys =>
+              cases hv
+              obtain ⟨hkm, mv', rm, Ne1, Ue1, e1⟩ := ihm Bf env env' hΓ hTy fuel hfn _ hm
+              obtain ⟨hkx, xv', rx, Ne2, Ue2, e2⟩ := ihx Bf env env' hΓ hTy fuel hfn xv hx
+              obtain ⟨hky, yv', ry, Ne3, Ue3, e3⟩ := ihy Bf env env' hΓ hTy fuel hfn yv hy
+              cases mv' <;> simp only [VK] at rm
+              next A' B' xs' d' =>
+              cases hkm with
+              | map hmk hmw hmd =>
+              obtain ⟨ys', hys', hr⟩ := map_put_pw hO (hQ hok) (lk_vh hkx rx) (lk_vh hky ry)
+                (pwe_vh (fun a b hm => ⟨hmk a b hm, hmw a b hm⟩) rm.1) hys
+              have hh := vh_hasE hr
+              refine ⟨.map (fun a b h => (hh a b h).1) (fun a b h => (hh a b h).2) hmd,
+                .MapV A' B' ys' d', ⟨vh_ventries hr, rm.2⟩, (max Bf (max Ne1 (max Ne2 Ne3))),
+                fun hu => by have := Ue1 hu; have := Ue2 hu; have := Ue3 hu; omega,
+                fun f hf => ?_⟩
+              simp only [feval, e1 f (by omega), e2 f (by omega), e3 f (by omega), hys']
+            all_goals cases hv
+          all_goals cases hv
+        all_goals cases hv
+      all_goals cases hv
+    all_goals cases hv
   | @mapMerge _ t t' a a' b b' kk w g tps hg hkk hwk _ _ _ iht iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
@@ -6951,6 +6997,11 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         · simp only [Bool.and_eq_true] at h
           obtain ⟨⟨⟨hs, hm⟩, hx⟩, hok⟩ := h
           exact .weaken (.mapApply hok (ih _ _ _ _ hm) (ih _ _ _ _ hx)) hs
+        · cases h
+      · split at h
+        · simp only [Bool.and_eq_true] at h
+          obtain ⟨⟨⟨⟨hs, hm⟩, hx⟩, hy⟩, hok⟩ := h
+          exact .weaken (.mapUpdated hok (ih _ _ _ _ hm) (ih _ _ _ _ hx) (ih _ _ _ _ hy)) hs
         · cases h
       · split at h
         · simp only [Bool.and_eq_true] at h
