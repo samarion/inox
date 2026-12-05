@@ -346,13 +346,13 @@ theorem outOf_inv {funs : Id → Option Fn} {env : List (Id × (Int × Int))} {e
       · cases h
     · cases h
 
-theorem eval_out (hO : O.Sound) {fs : List FunDef} {x1 x2 x3 x4} :
+theorem eval_out (hO : O.Sound) {fs : List FunDef} {x1 x2 x3 x4 x5} :
     ∀ (e : Expr) {env : List (Id × (Int × Int))} {ev : Env} {p : LP} {V : PV},
       (∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) →
       outOf (inFun fs) env e = some (p, V) →
       (evalLP i p = true → ∀ fuel, ¬ fuel ≤ 0 →
-        eval O (.Program fs x1 x2 x3 x4) fuel ev e = .Ok (.IntV (evalPV i V))) ∧
-      (∀ fuel v, eval O (.Program fs x1 x2 x3 x4) fuel ev e = .Ok v →
+        eval O (.Program fs x1 x2 x3 x4 x5) fuel ev e = .Ok (.IntV (evalPV i V))) ∧
+      (∀ fuel v, eval O (.Program fs x1 x2 x3 x4 x5) fuel ev e = .Ok v →
         evalLP i p = true ∧ v = .IntV (evalPV i V)) := by
   intro e env ev p V hρ h
   rcases outOf_inv h with ⟨L, hl, rfl, rfl⟩ | ⟨y, v, b, L, he, hv, hb⟩ |
@@ -369,9 +369,9 @@ theorem eval_out (hO : O.Sound) {fs : List FunDef} {x1 x2 x3 x4} :
     · rw [eval, eval_linE hρ v L hv]; exact h1 hp fuel hf
     · rw [eval, eval_linE hρ v L hv] at hw; exact h2 fuel w hw
   · obtain ⟨g, hg⟩ := inFun_spec hf
-    have hcall : ∀ fuel, eval O (.Program fs x1 x2 x3 x4) fuel ev
+    have hcall : ∀ fuel, eval O (.Program fs x1 x2 x3 x4 x5) fuel ev
         (.FunctionInvocation f [] [arg]) = if fuel ≤ 0 then .OutOfFuel else
-          eval O (.Program fs x1 x2 x3 x4) (fuel - 1)
+          eval O (.Program fs x1 x2 x3 x4 x5) (fuel - 1)
             (.Env (bind_types [] [] (env_types ev)) [.Binding q (.IntV (at_ L i))])
             (.Assume c a) := by
       intro fuel
@@ -402,7 +402,7 @@ theorem eval_out (hO : O.Sound) {fs : List FunDef} {x1 x2 x3 x4} :
     obtain ⟨t1, t2⟩ := eval_out hO t hρ ht
     obtain ⟨f1, f2⟩ := eval_out hO f hρ hf
     subst he
-    have hcq := fun fuel => eval_linP (P := .Program fs x1 x2 x3 x4) (fuel := fuel) hO hρ c q hq
+    have hcq := fun fuel => eval_linP (P := .Program fs x1 x2 x3 x4 x5) (fuel := fuel) hO hρ c q hq
     refine ⟨fun hp fuel hfu => ?_, fun fuel w hw => ?_⟩
     · rw [eval]
       simp only [eval_bool, hcq]
@@ -602,7 +602,7 @@ theorem input_differ {O : Oracle} (hO : O.Sound) {R : InputRead} {x1 x2 : Id} {b
   simp only [eval, eval_bool, hO.value_eq, InputRead.program] at hn
   cases hE : R.extEq <;> simp only [hE, Bool.false_eq_true, ite_false, ite_true] at hn
   · cases hn
-  cases hc : O.closures_equal (.Program R.funs R.ctors R.sorts R.interps .ExtensionalEquality)
+  cases hc : O.closures_equal (.Program R.funs R.ctors R.sorts R.interps .ExtensionalEquality .PartialFunctions)
       (.ClosureV [.Param x1 .IntegerType] b1 (.Env [] bs))
       (.ClosureV [.Param x2 .IntegerType] b2 (.Env [] bs)) with
   | Stuck => simp only [hc] at hn; cases hn
@@ -622,11 +622,11 @@ theorem input_differ {O : Oracle} (hO : O.Sound) {R : InputRead} {x1 x2 : Id} {b
     obtain ⟨hpt, hnone, hne⟩ := hvs'
     obtain ⟨i, rfl⟩ := eht_int hO (by simp [erase]) hpt
     obtain ⟨e1a, e1b⟩ := eval_out (i := i) (O := O) (fs := R.funs) (x1 := R.ctors) (x2 := R.sorts)
-      (x3 := R.interps) (x4 := .ExtensionalEquality) hO b1
+      (x3 := R.interps) (x4 := .ExtensionalEquality) (x5 := .PartialFunctions) hO b1
       (lookups_param (T := []) (vars := .Binding x1 (.IntV i) :: bs) (x := x1)
         (by simp [lookup_var])) h1
     obtain ⟨e2a, e2b⟩ := eval_out (i := i) (O := O) (fs := R.funs) (x1 := R.ctors) (x2 := R.sorts)
-      (x3 := R.interps) (x4 := .ExtensionalEquality) hO b2
+      (x3 := R.interps) (x4 := .ExtensionalEquality) (x5 := .PartialFunctions) hO b2
       (lookups_param (T := []) (vars := .Binding x2 (.IntV i) :: bs) (x := x2)
         (by simp [lookup_var])) h2
     simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not, decide_eq_true_eq,
@@ -850,18 +850,18 @@ def witOk (s : Shape) (fails : List Id) (w : Wit) : Bool :=
 /-- The check of an input whose only constraint is that two lambdas differ, whose bodies have
 outcomes, lowered to the query of the certificate. -/
 def lamNeCheck (R : InputRead) (r : TermSteps) : Bool :=
-  match inputLams R.query, queryShape (queryOf r.query) with
+  match inputLams R.query, queryShape (queryOf r.tuples (appIds r) r.query) with
   | some (x1, b1, x2, b2), some s =>
     match outOf (inFun R.funs) [(x1, (1, 0))] b1, outOf (inFun R.funs) [(x2, (1, 0))] b2 with
     | some D1, some D2 =>
       let fails := (freeSigs r).map Sig.name
-      R.vars.isEmpty && varsShape s (varsOf (sigsR r) r.query) &&
+      R.vars.isEmpty && varsShape s (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) &&
         decide ([s.y1, s.y2, s.d, s.w].Nodup) && decide (s.ya ∈ [s.y1, s.y2]) &&
         decide (s.yb ∈ [s.y1, s.y2]) && s.ya != s.yb && (freeSigs r).all (freeOk s) &&
         (sigsR r).all (fun sg => !fails.contains sg.name || intInt sg) &&
         r.equations.all (fun e => (sigOf e).name != s.f && !fails.contains (sigOf e).name) &&
         r.lambdas.all (lamOk (dataOf r) (sigsR r) r.equations s D1 D2) &&
-        (witsOf r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query)).all (witOk s fails) &&
+        (witsOf r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)).all (witOk s fails) &&
         reachedCheckU r [] [] false [] r.lambdas
     | _, _ => false
   | _, _ => false
@@ -932,9 +932,10 @@ two lambdas differ and of the certificate, no values of its variables make the c
 evaluate to `true`, whatever the interpretations of its uninterpreted functions. -/
 theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked}
-    {r : TermSteps} (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    {r : TermSteps} (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true) {R : InputRead}
-    (_hR : readInput certificate = .ok R) (h : lamNeCheck R r = true) :
+    {sk : Bool} (_hR : readInput certificate sk = .ok R) (h : lamNeCheck R r = true) :
     ∀ (is : List Interpretation) vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is vs hsol
   unfold lamNeCheck at h
@@ -965,7 +966,7 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   have h12 : s.y2 ≠ s.y1 := by intro h; simp [h] at hnd
   obtain ⟨dv, hdv⟩ : ∃ dv, dv = decide (outV D1 i ≠ outV D2 i) := ⟨_, rfl⟩
   have hl := lookups hnd i dv
-  let P := programWithR (dataOf r) [] r.equations []
+  let P := programWithR (dataOf r) [] r.equations [] R.funEq
   have hGe : ∀ e ∈ r.equations, G (sigOf e).name = none := fun e he => by
     obtain ⟨h1, h2⟩ := heqs e he
     simp only [G, graph, h1, ite_false]
@@ -975,12 +976,12 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       cases h2
     · rfl
   have hB : ∀ e ∈ r.equations, HasBody G P (sigOf e) (bodyOf e) := fun e he =>
-    (eqBody_of_checkR [] (U := freeSigs r) (extra := []) hD hF hS' he
+    (eqBody_of_checkR [] (U := freeSigs r) (extra := []) (fe := R.funEq) hD hF hS' he
       (List.all_eq_true.mp hE' e he) (hGe e he)).2.1
-  have hns := no_solution_of_reachedA (G := G) (extra := []) sound hO hty hAccept hr hcheck htrust
+  have hns := no_solution_of_reachedA (G := G) (extra := []) (fe := R.funEq) sound hO hty hAccept hr hcheck htrust
     hsrc hreached hGe
-    (fun sg hsg => by
-      refine Or.inr ?_
+    ⟨(fun sg hsg => by
+      refine Or.inl ⟨freeSigs_app (by rw [Inox.termSteps_fns hr]) sg hsg, Or.inr (Or.inl ?_)⟩
       have hok := hfree sg hsg
       simp only [freeOk, Bool.and_eq_true] at hok
       obtain ⟨hii, hok⟩ := hok
@@ -1023,10 +1024,12 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
             rw [hv] at hv'
             cases hv'
             rfl
-        · cases hok)
-    (fun _ he => by cases he) (vals i dv) (fun h => by cases h)
-    (fun _ _ => raOk_nil _ _ _ _ _ _)
-  have hbs : ∀ bs, bind_all ((varsOf (sigsR r) r.query).map Prod.fst) (vals i dv) = .Ok bs →
+        · cases hok), (fun sg hsg hf => by
+      rw [freeSigs_fail (by rw [Inox.termSteps_fns hr]) sg hsg] at hf; cases hf),
+      ordOk_of_none (freeSigs_ord (by rw [Inox.termSteps_fns hr]))⟩
+    (fun _ he => by cases he) (fun _ => sigsR_app (by rw [Inox.termSteps_fns hr])) (vals i dv)
+    (fun h => by cases h) (fun _ _ => raOk_nil _ _ _ _ _ _)
+  have hbs : ∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) (vals i dv) = .Ok bs →
       bs = binds s i dv := by
     intro bs hb
     rw [hΓ] at hb
@@ -1350,7 +1353,7 @@ theorem no_input_solution_lamApp {O : Oracle} (hO : O.Sound) {R : InputRead}
   cases hX : R.extEq
   · rw [hO.value_eq] at hA
     simp [InputRead.program, hX] at hA
-  have hP : R.program = .Program R.funs R.ctors R.sorts R.interps .ExtensionalEquality := by
+  have hP : R.program = .Program R.funs R.ctors R.sorts R.interps .ExtensionalEquality .PartialFunctions := by
     simp [InputRead.program, hX]
   rw [hP] at hA hB
   rw [hO.value_eq] at hA
@@ -1376,7 +1379,7 @@ theorem no_input_solution_lamApp {O : Oracle} (hO : O.Sound) {R : InputRead}
   split at h2
   · cases h2
   obtain ⟨_, e2⟩ := eval_out (i := k) (O := O) (fs := R.funs) (x1 := R.ctors) (x2 := R.sorts)
-    (x3 := R.interps) (x4 := .ExtensionalEquality) hO b
+    (x3 := R.interps) (x4 := .ExtensionalEquality) (x5 := .PartialFunctions) hO b
     (lookups_param (T := []) (vars := .Binding x (.IntV k) :: _) (x := x)
       (by simp [lookup_var])) hD
   obtain ⟨hp, hv⟩ := e2 _ _ h2
