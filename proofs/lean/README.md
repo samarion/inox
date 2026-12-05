@@ -2072,10 +2072,13 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   functions of the input of sets and maps of integers, booleans and values of
   datatypes may have
   the kinds of sets and maps, in place of the kind of any value, so that the
-  bodies read their members: `readInput` takes whether they do, the theorems
-  are stated for both readings, and `inox-solution` reports the reading with
-  these kinds where the other trusts something and this one trusts less
-  (`joined`). The query may assume the invariant of a field
+  bodies read their members: `readInput` takes whether they do, and whether
+  their sets are related member by member (`LK.mset`), which a set that is
+  an argument needs where the script writes its elements in another order,
+  the theorems are stated for all the readings, and `inox-solution` reports
+  the reading with these kinds where the other trusts something and this one
+  trusts less, and the reading by members where that still trusts something
+  and this one trusts less (`joined`). The query may assume the invariant of a field
   of a variable of a datatype with one constructor, as Inox assumes it of the
   values of the datatype (`typings`), which holds of the values that Inox gives
   their types (`typing_holds`), with enough fuel. A constraint that is the
