@@ -135,12 +135,17 @@ looked up in hash sets, whose lemmas make the lookups equalities:
 ```lean
 theorem no_good_model_of_accept (sound : LogosSound) (hty : LogosTyping)
     (Good : SmtModel → Prop) {certificate : Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hAccept : accept certificate = .ok checked) (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true)
     (hkeep : ∀ st ∈ r.fresh, KeepsConst Good st.const)
     (hfacts : FactsHold Good (extend r.base r.fresh) r.facts) :
     ∀ M, Good M → ¬ Satisfies M r.base
 ```
+
+`termSteps` takes the names `tups` of the datatypes of the script that are read
+back as tuples (see `Inox/Source.lean` below). The theorems hold of any names:
+they are a hint, and the checks decide whether the reading that they give is
+one of the certificate.
 
 What remains is `hfacts`, that each rule that is a fact holds in the models
 that the solutions of the query give, and `hkeep`, that those models don't
@@ -195,7 +200,7 @@ mentions it and it is no parameter (`keepsB`, by coincidence), which
 ```lean
 theorem no_good_model_of_unfold (sound : LogosSound) (hty : LogosTyping)
     {certificate : Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hAccept : accept certificate = .ok checked) (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (hkeeps : r.keeps = true)
     (hfacts : FactsHoldExcept (Good r.equations) (unfoldB r.equations)
       (extend r.base r.fresh) r.facts) :
@@ -234,10 +239,19 @@ introduces, the targets of `Enables` rules, and the duplicates. Logos reads
 them with the other clauses; nothing relies on how they were found.
 
 Each definition is one more fresh-symbol step (`addDefinitions`), ordered with
-the others so that each follows the steps that its term mentions; the
-definitions that can't (those in a cycle with an `Enables` step, where the
-start of an instance is enabled by a blocker whose definition mentions a symbol
-of that instance) are left out, and their clauses stay facts. The check decides
+the others so that each follows the steps that its term mentions. Where the
+certificate lists the values that each instance makes (`(made …)`), these are
+the definitions: those of the values that the instance makes, but those that
+the base clauses mention, such as a lambda of the query, and those of a symbol
+that has two; the clauses of a counterexample's instance only define the values
+that it makes, and the others are facts. An `Enables` step then
+introduces its target with the blocker of the first `Enables` rule of the
+target, in the order in which the solver applied the rules, and the clauses of
+the later ones, which add paths that reach the target afterwards, are facts.
+For an older certificate, the definitions that can't follow the others (those
+in a cycle with an `Enables` step, where the start of an instance is enabled by
+a blocker whose definition mentions a symbol of that instance) are left out,
+and their clauses stay facts. The check decides
 that the steps are fresh, as for the others: together, they extend a `Good`
 model to all the symbols of the instances, by the values of their meanings.
 
@@ -273,7 +287,7 @@ theorem holds_instanceFact (hty : LogosTyping) {r : TermSteps} {t : Term}
 
 theorem no_good_model_of_instances (sound : LogosSound) (hty : LogosTyping)
     {certificate : Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hAccept : accept certificate = .ok checked) (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (hkeeps : r.keeps = true)
     (hfacts : FactsHoldExcept (Good r.equations) r.covered (extend r.base r.fresh) r.facts) :
     ∀ M, Good r.equations M → ¬ Satisfies M r.base
@@ -364,10 +378,16 @@ accepts:
 - **Decreases**: a decreases clause is `(=> b (or (> r r') diverges))`, where
   `r` and `r'` are the ranks of a call and of a call of its body, and nothing
   else constrains `diverges`. So it is a fresh symbol that may be true: the
-  checker adds a root step for each constant that ends the disjunction of a
-  fact and that neither the base clauses, the equations, the other steps nor
-  the definitions mention (`unconstrained`), which the check of the steps
-  decides as for any other. So are the typings of the fields in the unrolling
+  checker adds a root step for each symbol that the certificate lists as left
+  open by the unrolling (`(unconstrained …)`: `diverges`, the `rest` of an open
+  conjunction or disjunction, such as the dispatch of an application, the
+  result of a typing that wasn't unrolled, and the flag of an empty type
+  parameter) and that neither the base clauses nor the equations mention
+  (`unconstrained`). Without the list, it finds them as the constants that end
+  the disjunction of a fact or conclude an implication in a definition, and
+  that neither the base clauses, the equations, the other steps nor the
+  definitions mention. The check of the steps decides them as for any other.
+  So are the typings of the fields in the unrolling
   of a typing, `(ite (is C x) (and tp … true) true)`, and the typing constants
   that a fact `(=> b (= tp e))` unfolds (`typingConsts`), which only the base
   clauses and the equations must not mention. The result of a typing, which
@@ -660,7 +680,7 @@ theorem no_good_model_of_unfold_on (sound : LogosSound) (hty : LogosTyping)
     (ok : Equation → List SmtValue → Prop)
     {certificate : Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked)
-    (hr : termSteps checked = .ok r)
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (hkeeps : r.keeps = true)
     (hfacts : FactsHoldBy (GoodOn ok r.equations)
       (GuardedUnfold ok r.equations) (extend r.base r.fresh) r.facts) :
@@ -801,6 +821,25 @@ a call is that of the term of its body in a model that depends on the
 translations of the arguments only, by the agreement theorem and induction on
 the fuel).
 
+The tuples are those of types of the fragment. SMT-LIB has no tuples, and Inox
+declares a datatype of one constructor for each type of tuples that a query
+has. A datatype of `D` is marked when it is one of these (`Data.tuple`), and
+`trT D` sends `TupleType Ts` to the first marked datatype of `D` whose
+constructor has fields of the sorts of `Ts` (`findTuple`, on the sorts as the
+declaration has them, `tupSorts`). `trV D` sends `TupleV vs` to the constructor
+of the datatype of the sorts of the translations of `vs`, applied to them: a
+value doesn't carry its type, and the sorts of its components are all that the
+datatype depends on. `HasTy` has `Tuple`, of a type of tuples that has a
+datatype, and `TupleSelect` of an index from one, which `tr` sends to the
+constructor applied to the terms of the components and to the selector of the
+field of the index. Their datatype is that of the type of the expression, which
+`tyE` computes from the variables, the literals and the signatures, as `isBv`
+does for the operators. `DataOk D` asks that a marked datatype have one
+constructor, so that each canonical value of its sort is the translation of a
+tuple (`typed_inv1`), and `value-eq` on two tuples of a type compares their
+components, as the equality of Logos does (`trV_tuple_eq`). The reading of the script marks the datatypes that `r.tuples` names (see
+`Inox/Source.lean` below).
+
 ```lean
 theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy O P D S n)
@@ -824,7 +863,7 @@ the arguments where the calls give values (`okCall`), and so:
 theorem no_star_model (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G D S P) (hdis : Discrete D S)
     (hAccept : accept certificate = .ok checked)
-    (hr : termSteps checked = .ok r)
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (hkeeps : r.keeps = true)
     (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor G P D S s e)
     (hfacts : FactsHoldBy (GoodOn (okCall G O P D S) r.equations)
@@ -890,7 +929,7 @@ def Solution (G : Graph) (O : Oracle) (P : Program) (D : List Data)
 theorem no_solution (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G D S P) (htot : Total G O P D S)
     (hAccept : accept certificate = .ok checked)
-    (hr : termSteps checked = .ok r)
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (hkeeps : r.keeps = true)
     (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor G P D S s e)
     (hΓ : VarsFresh D S Γ) (hbase : BaseFor D S Γ qs r.base)
@@ -916,8 +955,8 @@ are their translations. `no_solution_of_check` takes them from the certificate:
 `back` reads a term of Logos as an expression, `dataOf r` is the datatypes that
 its terms and their sorts mention, `programOf (dataOf r) r.equations` is the
 program of their constructors and of the functions that the defining equations
-read as, with the signatures `sigsOf r.equations`, and `queryOf r.query` the
-expressions that the base clauses read as, over the free variables `varsOf`,
+read as, with the signatures `sigsOf r.equations`, and `queryOf r.tuples
+r.query` the expressions that the base clauses read as, over the free variables `varsOf`,
 where `r.query` is the base with the assumptions that are inside the source
 expressions marked, as for the bodies (see below). Logos names a constructor by
 its datatype and its index, so the program has the constructors and their
@@ -925,8 +964,31 @@ fields under names made from these (`ctorName`, `fieldName`), not under those
 of the script, and a sort `BitVec w` is read as the unsigned type, since
 SMT-LIB has one sort for the two: a signed operator is read as the operator of
 Inox on its operands turned signed (`BVUnsignedToSigned`), and `bvsdiv`,
-`bvsrem` and `bvsmod` with their result turned unsigned. Nothing is proved of
-`back`. Instead `sourceCheck r` translates what it gives and compares the
+`bvsrem` and `bvsmod` with their result turned unsigned. The datatypes that
+`r.tuples` names are read as the tuples of the bridge: `dataOfDecl` marks
+them, their sort is read as the type of the tuples of its fields (`tyOf`), an
+application of their constructor as a `Tuple` and an application of a selector
+as a `TupleSelect` (`backG`), and `infer` types the two. The names are a hint
+that nothing relies on, since the reading is translated and compared: they are
+the argument `tups` of `termSteps`, and `inox-solution` gives it the sorts
+that the certificate's table of the solver's symbols has for types of tuples.
+The function values are read from hints of the same standing (`FnHints`, the
+argument `fns` of `termSteps`, whose types `fnTy` reads): `fns.apps` names the uninterpreted functions
+that are dispatchers with the type of the functions that each applies, and
+`fns.vars` the free variables that are function values with their types. A
+call of a dispatcher is read as the `Application` of its first argument to
+the others (`backG`), its signature has that argument at the type of the
+functions and is marked (`freeSigH`), a variable of `fns.vars` has its type
+in place of the one of its sort (`varsOf`), and `infer` types an application
+by the dispatcher of the signatures for the types of its callee (`findApp`).
+The equations have the hints too: a parameter that they name has its type
+(`sigOf`), and a body reads the calls of the dispatchers as applications
+(`bodyOf`).
+The types of the fields of the datatypes, of the elements of sets and of the
+keys and values of maps stay first-order (`K.isFo`), and so do the two sides
+of an equality. The theorems ask of a dispatcher what the typing of the
+program asks (`FreeOk`, with `AppSig`).
+Nothing is proved of `back`. Instead `sourceCheck r` translates what it gives and compares the
 result with the terms, types the bodies and the query (`infer`, with
 `infer_sound`), and checks the names, the types and the datatypes
 (`dataCheck`), which gives `DataOk`, `ProgData`, `EqFor`, `BaseFor`, `SigOk`,
@@ -936,7 +998,7 @@ result with the terms, types the bodies and the query (`infer`, with
 theorem no_solution_of_check (sound : LogosSound) (hO : O.Sound)
     (hty : LogosTyping)
     (hAccept : accept certificate = .ok checked)
-    (hr : termSteps checked = .ok r)
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (hkeeps : r.keeps = true)
     (hsrc : sourceCheck r = true)
     {extra : List FunDef} (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
@@ -949,6 +1011,11 @@ theorem no_solution_of_check (sound : LogosSound) (hO : O.Sound)
     ∀ vs, ¬ Solution G O (programWith (dataOf r) r.equations extra)
       (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs
 ```
+
+The programs of these theorems, and that of the input (`InputRead.program`), have
+partial function types (`PartialFunctions` in `semantics.md`), whatever the
+certificate's `(function-types ...)` says: the theorems of total function types,
+the mode of `--assume-checked`, are still to be proved.
 
 The program read is the one that the certificate states, as Logos reads it: its
 names are those that Logos gives the constants, an n-ary operation is nested
@@ -1079,7 +1146,7 @@ theorem no_solution_of_reached {G : Graph} {O : Oracle} (sound : LogosSound)
     (hO : O.Sound) (hty : LogosTyping) {certificate : Logos.Sexp}
     {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked)
-    (hr : termSteps checked = .ok r) (hcheck : r.check = true)
+    (hr : termSteps checked tups = .ok r) (hcheck : r.check = true)
     (hsrc : sourceCheck r = true) (hreached : reachedCheck r = true)
     {extra : List FunDef} (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
     (hU : FreeOk G (programWith (dataOf r) r.equations extra) (dataOf r)
@@ -1148,6 +1215,19 @@ these equations at the applications that evaluation goes through under their
 guards (`Paths.lamEq`). The checker reads these equations apart
 from those of the functions (`lambdaSources`, `lambdaEquations`), and the
 representative of a lambda is a constant that it defines (`defineGuardedR`).
+`no_solution_of_reachedL` is the theorem for the lambdas that are function
+values: its check also takes the instances of the equations `Lc` of the
+applications of lambdas (`Paths.lamClos`), each the equation of a dispatcher
+at a variable of the query and the parameters of the lambda, whose body is
+typed with these parameters and the variables of the query (`lamClosB`, which
+`lamsOf` filters the equations of the certificate with). It says that the
+query has no solution where each of these variables has the same value of
+Logos as the closure of the body of its equation in the environment of the
+solution, a value of its type (`LamVal`). An application that evaluation goes
+through is one of a value that the script doesn't tell apart from the closure,
+so the closure has a result at the arguments, the same value of Logos
+(`AppSig`), which is the value of its body (`lamClos0_sound`).
+`no_solution_of_reachedLTr` trusts the facts that the check doesn't cover.
 `no_solution_of_reachedTr` is that theorem where the facts that the check
 doesn't cover are trusted: it assumes that they hold, given the facts before
 them, in every model that agrees with the evaluation of a solution and in
@@ -1169,7 +1249,17 @@ that it reads has no solution in the program that it reads. For another it
 prints which check fails: the part of `sourceCheck` that puts it outside the
 fragment, or how many facts `reachedCheck` doesn't cover, by the kinds of their
 rules, and with `--remaining` their clauses. It exits with 1 unless they hold
-of every certificate.
+of every certificate. Where the certificate's table of the solver's symbols
+has sorts for types of tuples, it reads the terms twice, with these datatypes
+as tuples and without, and reports the reading with tuples where it shows more
+and nothing less (`pickRead`); `--tuples` reports it whatever it shows. The
+second reading also has the dispatchers and the function variables of the
+table (`fnHints`): the rows of kind `application`, and the variables whose
+row has a function type or that the script gives a dispatcher as its first
+argument. `no_input_solution` is of the reading without them. Where the
+equations of lambdas of that reading are those of closures (`lamsOf`), the
+reports are of `no_solution_of_reachedL` and say how many lambdas it takes as
+the closures of their bodies.
 
 ```sh
 cd proofs/lean/verification && lake build inox-solution
@@ -1517,7 +1607,48 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   match have equivalent results in environments that give equivalent values to
   the variables paired (`eval_respects`), for every fuel and every expression
   of the semantics, and so do two equivalent closures on equivalent arguments
-  (`apply_respects`). Nothing uses it yet.
+  (`apply_respects`). [`Classes.lean`](Inox/Classes.lean) gathers the values
+  into classes, by the least equivalence relation that holds of equivalent
+  values (`Same`), and gives each class an integer (`classCode`): applying
+  values of one class to arguments of one class gives results of one class
+  (`apply_same`). The code of a function value in the bridge (`funCode`) is
+  by default the integer of its class.
+  In the bridge, an application of a function value is a call of a
+  dispatcher, a function of the signatures whose first parameter is the
+  function value (`Sig.app`, `HasTy.app`), and the typing of the program asks
+  that the results of the applications have its type and are the same value
+  of Logos for functions and arguments that are the same values of Logos,
+  which have a result wherever the others do, with some fuel (`AppSig`). An equality of two
+  expressions of a function type that has a dispatcher is an expression of
+  the fragment (`FunEq`, `HasTy.equals`, `fnEqB` in the source check), and
+  the typing of the program asks that the program's equality of two function
+  values of that type says whether they are the same value of Logos, where it
+  has an answer (the last condition of `AppSig`): a program that doesn't
+  compare functions has none, and for the others it is a condition on the
+  integers of the function values. [`Applied.lean`](Inox/Applied.lean) proves these for the
+  applications of the semantics, where the oracle types the function values
+  (`apply_has_type`, `apply_same`), so that a dispatcher of function values
+  whose arguments and results are integers, Booleans, bit-vectors or function
+  values is one of the typing of the programs without a graph that don't
+  compare functions (`appSig_noGraph`). The integers of the
+  function values are a parameter of the bridge (`FunCodes`): any coding that
+  gives the equivalent values one integer, by default that of the classes.
+  For the programs that compare functions by their values,
+  [`Extensional.lean`](Inox/Extensional.lean) takes the classes of the closures
+  with the same values (`extCodes`) and proves the conditions of a
+  dispatcher of functions from integers, Booleans and bit-vectors to one of
+  these (`appSig_ext`): function values with the same integer have the same
+  values, with some fuel, and the semantics compares two of them equal
+  exactly when they have the same integer. The signatures read from a certificate have the
+  dispatchers that its hints name (see `Inox/Source.lean` above).
+  The script also has, for a type of function values, a function that says
+  where their applications fail. It is a function of the signatures
+  (`Sig.fail`, read from the hints like the dispatchers), and the typing of
+  the program asks that the graph answers its calls by whether the application
+  of the function value to the arguments has no value, whatever the fuel
+  (`FailSig`). The check then takes the facts that say that an application
+  doesn't fail where evaluation goes through it (`Paths.unreach`,
+  `unreach_sound`): the application has a value there.
   [`Lowered.lean`](Inox/Lowered.lean) relates an expression of the input to
   what Logos reads of its lowering, whose symbols have other names, whose
   errors are assumptions that fail and whose sums and products of two integers
@@ -1581,6 +1712,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   values, they are applications of the function value (`appFun_ok`). A variable of such a datatype is one whose
   function values in fields are of the types of their fields
   (`InputSolution`, `FieldFns`, `Link.fnSort`).
+  A value of a type of tuples is a tuple of values of the types of its
+  components (`OfTy.tuple`), of any kind (`kindOfTy`). The input may have
+  variables of such types: the link doesn't relate them to the query yet, whose
+  lowering is then trusted.
   A curried variable of function values of integers and booleans to function
   values of integers and booleans to integers or booleans (`isCurried`) is
   lowered as the others are, where the results of its applications are the
@@ -1667,7 +1802,67 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   of a quantifier may be renamed, a constraint that holds through a
   conditional is lowered to the conditional of what its branches are lowered
   to, and the selection of a component of a tuple that is constructed to the
-  component (`Lowers.tupleSel`). The query may assume the invariant of a field
+  component (`Lowers.tupleSel`). A tuple of components of kinds that relate
+  them as any values is lowered to the tuple of what they are lowered to, as
+  any value, and the selection of a component of such a tuple to the selection
+  of the component (`Lowers.tupAny`, `Lowers.tupSel`, `nth_vrs`): these are the
+  tuples of the reading of the script with tuples. The operations that build a
+  set of elements of a kind of `EK` (integers, booleans and other primitive
+  values, the wrapped values of an uninterpreted sort, or the values of a
+  datatype of `Link.eqList`) are lowered to the
+  same operations on what their operands are lowered to: the finite set, the
+  addition of an element, the union, the intersection and the difference
+  (`Lowers.finiteSet`, `Lowers.setAdd`, `Lowers.setUnion`, `Lowers.setInter`,
+  `Lowers.setDiff`), as the elements of the results are lowered position by
+  position (`set_insert_pw`, `set_insert_all_pw`, `set_filter_pw`): the
+  semantics compares the elements of a kind as it compares what they are
+  lowered to (`vh_eq`), which is what these operations need of the relation
+  between them (`EqOn`). The empty set with one more element is lowered to
+  the set of that element (`Lowers.addEmpty`), which is how the script writes
+  it. Inox may also write the elements of a set in another order than the
+  input does, and once where the input repeats them, which the positions do
+  not follow: a set of primitive or wrapped elements is then related to a set
+  of Logos member by member (the kind `LK.mset`, `MS`), a set that is built
+  of elements, a finite set with more elements added (`flat`), is lowered at
+  that kind to a set that is built of what each of them is lowered to, each
+  of which is what one of them is lowered to (`Lowers.foldSet`, `flat_eval`,
+  `flat_low`), and the membership in a set of that kind is lowered to the
+  membership (`Lowers.memberM`, `contains_src`, `contains_low`). The check
+  picks, for each element, the first that it is lowered to (`foldArm`,
+  `foldOk`, `foldOk_spec`). The
+  equality of two values of a datatype is lowered to the equality of what they
+  are lowered to (`Lowers.eqData`), for the datatypes of `Link.eqList`: those
+  whose fields are integers, booleans, other primitive values or values of
+  these datatypes, where no sort has an equality of its own. The semantics
+  compares such values constructor by constructor and field by field, as it
+  compares what they are lowered to, whose constructors are theirs up to an
+  injective renaming (`vr_eq`). The values of such a datatype are then
+  elements of sets, and keys and values of maps that are read, as the
+  primitive values are (`EK.data`, `EK.ok`); the merges of maps keep to keys
+  and values that are primitive or wrapped (`EK.key`), which the function that
+  they are lowered to compares. A variable of the input of a set or a map of
+  values of such a datatype without type parameters, of the sort of a variable
+  of the query (`Link.elemData`), is of the kind of such sets or maps
+  (`smKind`, `ekOf`), and its value of the query is the set or the map of what
+  its elements are lowered to (`lowerQ`, `lowE`), whose type is that of the
+  datatype of Logos that the link matches with the datatype (`lowTy`,
+  `lowData`, `sm_hasV`), and whose elements are distinct, as those of the
+  input are, since the semantics compares them as it compares what they are
+  lowered to (`distinct_pw`, `sm_has_type`). The functions of the input whose
+  parameters or results are such sets or maps are read (`elemKind`), and the
+  empty set and the constant map of the input are of the type of the sort
+  that they are written with (`tyOf`), so that an empty set of values of a
+  datatype is of the kind of its elements (`elemKindOf`). The value of a key
+  of a map of values of a datatype is of that datatype (`dataKindOf`), so
+  that its equality is lowered. The
+  parameters and the results of the
+  functions of the input of sets and maps of integers, booleans and values of
+  datatypes may have
+  the kinds of sets and maps, in place of the kind of any value, so that the
+  bodies read their members: `readInput` takes whether they do, the theorems
+  are stated for both readings, and `inox-solution` reports the reading with
+  these kinds where the other trusts something and this one trusts less
+  (`joined`). The query may assume the invariant of a field
   of a variable of a datatype with one constructor, as Inox assumes it of the
   values of the datatype (`typings`), which holds of the values that Inox gives
   their types (`typing_holds`), with enough fuel. A constraint that is the
