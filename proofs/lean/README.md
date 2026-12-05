@@ -1518,8 +1518,9 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   variables, literals, sums, differences, comparisons, equalities, connectives,
   conditionals, lets, assumptions, the bag operations above, multiplicities,
   where integers may be the elements of bags when the elements are integers,
-  the operations of sets of elements, integers or booleans and of maps from
-  these to these, which the encoders keep, the merges of maps, which the
+  the operations of sets of elements, integers or booleans, the inclusion of
+  such sets in others, and the operations of maps from these to these, which
+  the encoders keep, the merges of maps, which the
   encoder of merges makes calls of its function, the divisions of reals and of
   bitvectors and the casts of bitvectors between signed and unsigned, which
   they keep too, tuples, the constructors, selectors and testers of the sorts
@@ -2038,7 +2039,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   `Lowers.setDiffM`, `set_insert_pm`, `set_insert_all_pm`, `set_filter_pm`),
   so that a set of elements in another order may be an operand of them, and
   a set of the input, whose elements are related position by position, may be
-  one too. The
+  one too. The inclusion of a set in another and the equality of sets are
+  lowered at that kind to the inclusion and the equality of what they are
+  lowered to (`Lowers.subsetM`, `Lowers.eqSetM`, `subset_pm`, `seteq_pm`):
+  the semantics compares sets by their members. The
   equality of two values of a datatype is lowered to the equality of what they
   are lowered to (`Lowers.eqData`), for the datatypes of `Link.eqList`: those
   whose fields are integers, booleans, other primitive values or values of
