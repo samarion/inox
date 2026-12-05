@@ -18,6 +18,7 @@ certificate of that query on standard output:
     (<kind> (args ...) (instance <template index> ((<template symbol> <value>) ...)) <the indices>)
     ...)
     (assumptions (query <the indices of their asserts>) (complete <the indices of their asserts>))
+    (unconstrained <the symbols of the script that the unrolling left open> ...)
     (solver-symbols
     (<symbol of the script> <kind> "<identifier, type or index>" ... [<sort>])
     ...)
@@ -60,7 +61,11 @@ script holds under the intended interpretation of every solution of the query
 (see `unrolling.RuleKernel`), given that the clauses of each template hold for
 the function, lambda or query that the template is of. Together, they give
 that the query has no solution, which is the theorem of an UNSAT answer in
-[`proofs/semantics.md`](../../../../../../proofs/semantics.md).
+[`proofs/semantics.md`](../../../../../../proofs/semantics.md), for the
+function types that the certificate states (see below): under
+`--assume-checked`, the solutions range over total functions only, and the
+solver also takes the query to apply functions only inside their domains, which
+is a hypothesis of the theorem rather than something the certificate shows.
 
 The source of a template is the expression that its clauses are of:
 
@@ -150,7 +155,13 @@ of the session, after the encoders. The `simplifications` section relates these
 terms to the sources: an encoded constraint, under the typing of its variables,
 is the original of the expression of its template, and the body of a function
 is the original of its entry there, or the body of its source definition when
-the solver left it as it is.
+the solver left it as it is. The section starts with how the program compares
+functions, `(function-equality <none, intensional or extensional>)`, and whether
+the values of function types are partial or total, `(function-types <partial or
+total>)`: they are total under `--assume-checked`, where the front-end has
+checked that functions terminate on their domains, which is then part of their
+types (the `function-types` of the program in
+[`proofs/semantics.md`](../../../../../../proofs/semantics.md)).
 
 A source names what its body doesn't have with markers (`unrolling.TemplateGenerator.markers`), whose
 meanings a `(where (<marker> <meaning>) ...)` after the body gives. A marker
@@ -171,6 +182,15 @@ the source holds, and each symbol that the clauses don't define with one
 equation, such as the result of a conditional, whose clauses give its value on
 each branch, and which means the conditional of those values, or the symbol
 that stands for an error, which no clause defines and which means that error.
+It gives as well the meanings of the symbols that one clause defines: each
+blocker means the conditions of its path, `(and <its parent's blocker> <the
+condition of its branch>)`, or for the blocker that merges the paths of a call,
+the disjunction of their blockers; a failure literal means that its path is
+reached and the condition that it guards doesn't hold; the symbol of a `let`
+means the value that it binds, and so does the symbol that names a value in a
+typing, such as the value of a refinement; and the condition that a set, bag or
+map is empty means that equality. A checker then reads them rather than finds
+them from the shapes of the clauses.
 The literal of a quantifier means that quantifier: the source abstracts a
 quantifier to the literal of its instances, and the `where` gives back the
 quantifier, with its body as the source has it, so that the counterexample of
@@ -214,6 +234,17 @@ them by matching terms; it checks them as it would check names it found, so
 that a wrong witness makes it refuse the certificate, not accept it. The input
 is `(input)` and the lowering `(lowering)` when the solver's program is not one
 that the session's printer prints.
+
+The unconstrained symbols are the Booleans of the script that the unrolling
+would define if it went further, and that no rule defines: the `rest` of an
+open conjunction or disjunction (`unrolling.OpenJunctions`), `diverges`, which
+the decreases clauses of ranked calls end with, the result of a typing that
+the unrolling hasn't unrolled, and the flag of an empty type parameter. The
+solver records them where it creates them (`RuleChecker.leftOpen`). As no
+rule defines them, a checker that extends a model of the query to the fresh
+symbols may interpret them as it likes (the checker in Lean takes them to be
+true), and reads them here rather than finds them from the shapes of the
+clauses. The section is optional: a checker finds them without it.
 
 ## Through the solver interface
 
