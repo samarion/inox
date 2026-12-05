@@ -21,9 +21,10 @@ object Certificates {
   /** What the unrolling solver checked in a refutation, in its terms `E`: the clauses that it
     * asserted and the assumptions of the check that answered unsat, in the order of the asserts
     * of the solver's session, the rules that gave the clauses, and the templates that they
-    * instantiate, which a rule names by their index. */
+    * instantiate, which a rule names by their index, and the symbols that the unrolling left open
+    * (see [[unrolling.RuleChecker.leftOpen]]), which no rule defines. */
   final case class Refutation[E](clauses: Seq[E], assumptions: Seq[Assumed[E]], templates: Seq[TemplateClauses[E]], rules: Seq[AppliedRule[E]],
-                                 input: Option[Encoding[E]] = None)
+                                 input: Option[Encoding[E]] = None, open: Seq[E] = Seq())
 
   /** What relates the sources of a refutation to the input of the solver: the constraints that
     * were asserted, as terms of the program before the encoders `encoders`, which `printer`
@@ -143,9 +144,10 @@ object Certificates {
     * ...)
     * (rules
     * (<kind> (args (<name> <term> ...) ...) <the indices of the asserts of its clauses>)
-    * (<kind> (args ...) (instance <template index> ((<template symbol> <value>) ...)) <the indices>)
+    * (<kind> (args ...) (instance <template index> ((<template symbol> <value>) ...) (made <value> ...)) <the indices>)
     * ...)
     * (assumptions (query <the indices of their asserts>) (complete <the indices of their asserts>))
+    * (unconstrained <the symbols of the session that the unrolling left open> ...)
     * (solver-symbols
     * (<symbol of the session> <kind> "<identifier, type or index>" ... [<sort>])
     * ...)
@@ -203,8 +205,8 @@ object Certificates {
     * each rule is an instance of its kind, that its clauses are the asserts it names, that every
     * assert is named, and the proof (see `proofs/certificates`). */
   def certificate[E](proof: ScriptProof, refutation: Refutation[E], printer: Printer[E],
-                     functionEquality: String = "none"): Either[String, Certificate] = {
-    val Refutation(clauses, assumptions, templates, rules, encoding) = refutation
+                     functionEquality: String = "none", totalFunctions: Boolean = false): Either[String, Certificate] = {
+    val Refutation(clauses, assumptions, templates, rules, encoding, open) = refutation
     val asserts = proof.asserts.size
     val ruled = rules.flatMap(_.clauses).toOrderedSet
     if (asserts != clauses.size + assumptions.size) {
@@ -240,7 +242,12 @@ object Certificates {
         templateAsserts ++= t.clauses.map(_ => SList(Seq(Atom("assert"), it.next())))
         Template(ps, first until templateAsserts.size, source, t.tags)
       }
-      val instances = rules.map(_.instance.map(i => Instance(i.template, i.values.map(_ => Value(it.next(), it.next())))))
+      val instances = rules.map(_.instance.map { i =>
+        val printed = i.values.map(v => v -> Value(it.next(), it.next()))
+        // the values that the instance makes, as the values of its symbols are printed
+        val made = i.made.flatMap(m => printed.collectFirst { case (v, p) if v.value == m => p.value })
+        Instance(i.template, printed.map(_._2), made)
+      })
       val ruleSeq = (rules zip instances).map { case (r, instance) =>
         Rule(r.kind, r.arguments.map(a => Argument(a.name, a.terms.map(_ => it.next()))), instance, names(r.clauses))
       }
@@ -261,7 +268,7 @@ object Certificates {
       }
       // the simplifications of the functions defined so far, and the functions of the input
       def withDefinitions(c: Certificate): Certificate = {
-        val withSimplifications = c.copy(simplifications = simplified(sourceSeq, printer, functionEquality))
+        val withSimplifications = c.copy(simplifications = simplified(sourceSeq, printer, functionEquality, totalFunctions))
         withSimplifications.copy(input = c.input.map(in => in.copy(functions = definitions(in.functions))))
       }
       val certificate = withDefinitions(Certificate(proof, declarations ++ sessionDeclarations ++ templateAsserts, templateSeq,
@@ -292,8 +299,11 @@ object Certificates {
         // the sorts may declare more datatypes
         in.copy(definitions = inputPrinter.declarations, sorts = inputSorts)
       }
+      // the open symbols that the script has; printing the others would only declare them
+      val scriptSymbols = proof.script.flatMap(_.symbols).map(_.text).toOrderedSet
+      val unconstrained = printer.printTerms(open).terms.filter(_.symbols.map(_.text).forall(scriptSymbols))
       val result = withSorts.copy(sourceDefinitions = printer.declarations, solverSorts = solverSorts, sourceSorts = sourceSorts,
-        input = input)
+        input = input, unconstrained = unconstrained)
       Right(result.copy(lowering = (input zip encoding).toSeq.flatMap { (in, e) =>
         lowering(in.symbols, result.solverSymbols, e.interpretations(), e.invariants(), e.fields)
       }))
@@ -391,6 +401,7 @@ object Certificates {
     * certificate has, which the simplifiers recorded (see `transformers.TransformationRecorder`):
     * {{{
     * (function-equality <none, intensional or extensional>)
+    * (function-types <partial or total>)
     * (function <symbol> <original body> <steps>)
     * (expression <template index> <original> (names (<name> <subterm>) ...) <steps>)
     * }}}
@@ -400,8 +411,11 @@ object Certificates {
     * and reports the others. The body of a function is that of its definition, over the
     * parameters of the definition, and the simplified expression is that of the source, where
     * each name is the subterm that it names. The first entry is how the program compares
-    * functions: the checker only checks steps when it doesn't (see `proofs/certificates`). */
-  private def simplified[E](sources: Seq[Source[SExpr]], printer: Printer[E], functionEquality: String): Seq[SExpr] = {
+    * functions: the checker only checks steps when it doesn't (see `proofs/certificates`). The
+    * second is whether the values of function types are total, as under `optAssumeChecked`, or
+    * partial (the `function-types` of the program in `proofs/semantics.md`). */
+  private def simplified[E](sources: Seq[Source[SExpr]], printer: Printer[E], functionEquality: String,
+                            totalFunctions: Boolean): Seq[SExpr] = {
     // A step is recorded as the whole term after it. The certificate only has what the step
     // rewrites: the position of the smallest subterm outside of which the term is the one before
     // the step, and that subterm after the step.
@@ -433,7 +447,8 @@ object Certificates {
         val names_ = SList(Atom("names") +: names.map((n, t) => SList(Seq(n, t))))
         SList(Seq(Atom("expression"), Atom(i.toString), original, names_, steps(original, recorded)))
     }
-    SList(Seq(Atom("function-equality"), Atom(functionEquality))) +: (functions ++ expressions)
+    SList(Seq(Atom("function-equality"), Atom(functionEquality))) +:
+      SList(Seq(Atom("function-types"), Atom(if (totalFunctions) "total" else "partial"))) +: (functions ++ expressions)
   }
 
   /** The CPC proof that cvc5 answers to `(get-proof)`, or why it isn't one. Its trusted steps,
