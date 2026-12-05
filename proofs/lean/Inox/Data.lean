@@ -4,6 +4,7 @@ import Inox.Model
 import Inox.Sets
 import Inox.Maps
 import Inox.Countable
+import Inox.Classes
 import Cpc.Proofs.TypePreservation.Helpers
 
 /-!
@@ -51,6 +52,8 @@ structure Data where
   name : Id
   decl : SmtDatatypeDecl
   ctors : List (Id × List (Id × Ty))
+  /-- Whether the datatype is the one of the tuples of the sorts of its fields. -/
+  tuple : Bool := false
 
 /-- The datatype named `s`. -/
 def findData (D : List Data) (s : Id) : Option Data := D.find? (·.name == s)
@@ -61,9 +64,40 @@ theorem findData_spec {D : List Data} {s : Id} {d : Data} (h : findData D s = so
   simp only [beq_iff_eq] at hp
   exact ⟨List.mem_of_find?_eq_some h, hp⟩
 
+/-- The sorts of the fields of a constructor. -/
+def consFields : SmtDatatypeCons → List SmtType
+  | .unit => []
+  | .cons U c => U :: consFields c
+
+/-- The sorts of the fields of the constructor of index `i`. -/
+def ctorFields : SmtDatatype → Nat → Option (List SmtType)
+  | .null, _ => none
+  | .sum c _, 0 => some (consFields c)
+  | .sum _ d, i + 1 => ctorFields d i
+
+/-- The sorts of the components of the tuples that the datatype `d` is the datatype of, when it
+is one of tuples: the sorts of the fields of its first constructor, as its declaration has
+them. -/
+def tupSorts (d : Data) : Option (List SmtType) :=
+  if d.tuple then
+    ctorFields (__smtx_dt_resolve (__smtx_dd_lookup (nm d.name) d.decl) d.decl) 0
+  else none
+
+/-- The datatype of the tuples of components of the sorts `Us`: tuples are values of a datatype
+in SMT-LIB, one for each list of sorts. -/
+def findTuple (D : List Data) (Us : List SmtType) : Option Data :=
+  D.find? fun d => tupSorts d == some Us
+
+theorem findTuple_spec {D : List Data} {Us : List SmtType} {d : Data}
+    (h : findTuple D Us = some d) : d ∈ D ∧ tupSorts d = some Us := by
+  have hp := List.find?_some h
+  simp only [beq_iff_eq] at hp
+  exact ⟨List.mem_of_find?_eq_some h, hp⟩
+
 /-- The rational of a fraction. -/
 def ratOf (n d : Int) : ℚ := (n : ℚ) / (d : ℚ)
 
+mutual
 /-- The sorts of the types of the bridge. -/
 def trT (D : List Data) : Ty → SmtType
   | .IntegerType => .Int
@@ -77,25 +111,53 @@ def trT (D : List Data) : Ty → SmtType
     | some d => .Datatype (nm s) d.decl
     | none => .None
   | .FunctionType _ _ => .Int
+  | .TupleType Ts =>
+    match findTuple D (trTs D Ts) with
+    | some d => .Datatype (nm d.name) d.decl
+    | none => .None
   | _ => .None
+
+/-- The sorts of the types `Ts`. -/
+def trTs (D : List Data) : List Ty → List SmtType
+  | [] => []
+  | T :: Ts => trT D T :: trTs D Ts
+end
+
+theorem trTs_eq (D : List Data) : ∀ Ts : List Ty, trTs D Ts = Ts.map (trT D)
+  | [] => rfl
+  | T :: Ts => by rw [trTs, trTs_eq D Ts]; rfl
 
 /-- The sort of the type `A` is infinite, in every model: a map of Logos with keys of a finite
 sort has the default of its sort, which the map of a value of the semantics needs not have. -/
 def KeyInf (D : List Data) (A : Ty) : Prop := ∀ uc, __smtx_is_finite_type uc (trT D A) = false
 
-/-- The types of the bridge. -/
+mutual
+/-- The types without a type of functions. -/
 def Fo : Ty → Prop
   | .FunctionType _ _ => False
   | .SetType A => Fo A
   | .MapType A B => Fo A ∧ Fo B
+  | .TupleType Ts => Fos Ts
   | _ => True
+/-- The types `Ts` are without a type of functions. -/
+def Fos : List Ty → Prop
+  | [] => True
+  | T :: Ts => Fo T ∧ Fos Ts
+end
 
+mutual
 /-- A type without a datatype. -/
 def Flat : Ty → Prop
   | .ADTType _ _ => False
   | .SetType A => Flat A
   | .MapType A B => Flat A ∧ Flat B
+  | .TupleType Ts => Flats Ts
   | _ => True
+/-- The types `Ts` are without a datatype. -/
+def Flats : List Ty → Prop
+  | [] => True
+  | T :: Ts => Flat T ∧ Flats Ts
+end
 
 /-- No datatype has a field of a type with functions. -/
 def FoData (D : List Data) : Prop := ∀ d ∈ D, ∀ c ∈ d.ctors, ∀ f ∈ c.2, Fo f.2
@@ -105,6 +167,16 @@ fields of their datatypes too. A closure is not compared unless the program comp
 by their values. -/
 def EqTy (D : List Data) (T : Ty) : Prop := Fo T ∧ (Flat T ∨ FoData D)
 
+/-- A type of functions. -/
+def IsFn : Ty → Prop
+  | .FunctionType _ _ => True
+  | _ => False
+
+/-- The types of the elements of the sets of the bridge: those that the semantics compares
+(`EqTy`), and the types of functions, whose values it compares where it can, which a set of them
+is only made where it could. -/
+def SetEl (D : List Data) (T : Ty) : Prop := EqTy D T ∨ IsFn T
+
 mutual
 /-- The types of the bridge. The elements of a set and the keys and the values of a map are of
 types that the semantics compares (`EqTy`). A type of functions is over types of the bridge. -/
@@ -113,16 +185,56 @@ def FragTy (D : List Data) : Ty → Prop
   | .BooleanType => True
   | .RealType => True
   | .BVType _ w => 0 < w
-  | .SetType A => FragTy D A ∧ EqTy D A
+  | .SetType A => FragTy D A ∧ SetEl D A
   | .MapType A B => FragTy D A ∧ FragTy D B ∧ KeyInf D A ∧ EqTy D A ∧ EqTy D B
   | .ADTType s [] => (findData D s).isSome
   | .FunctionType As B => FragTys D As ∧ FragTy D B
+  | .TupleType Ts => FragTys D Ts ∧ (findTuple D (trTs D Ts)).isSome
   | _ => False
 /-- The types `Ts` are of the bridge. -/
 def FragTys (D : List Data) : List Ty → Prop
   | [] => True
   | T :: Ts => FragTy D T ∧ FragTys D Ts
 end
+
+theorem fos_iff : ∀ {Ts : List Ty}, Fos Ts ↔ ∀ T ∈ Ts, Fo T
+  | [] => by simp [Fos]
+  | T :: Ts => by simp [Fos, fos_iff (Ts := Ts)]
+
+theorem flats_iff : ∀ {Ts : List Ty}, Flats Ts ↔ ∀ T ∈ Ts, Flat T
+  | [] => by simp [Flats]
+  | T :: Ts => by simp [Flats, flats_iff (Ts := Ts)]
+
+theorem fragTys_iff {D : List Data} : ∀ {Ts : List Ty}, FragTys D Ts ↔ ∀ T ∈ Ts, FragTy D T
+  | [] => by simp [FragTys]
+  | T :: Ts => by simp [FragTys, fragTys_iff (Ts := Ts)]
+
+/-- The components of a type of tuples that the semantics compares are compared. -/
+theorem eqTy_tuple {D : List Data} {Ts : List Ty} (h : EqTy D (.TupleType Ts)) :
+    ∀ T ∈ Ts, EqTy D T := by
+  intro T hT
+  have h1 : Fos Ts := by simpa only [Fo] using h.1
+  refine ⟨fos_iff.mp h1 T hT, h.2.imp (fun hf => ?_) id⟩
+  have h2 : Flats Ts := by simpa only [Flat] using hf
+  exact flats_iff.mp h2 T hT
+
+theorem tupSorts_spec {d : Data} {Us : List SmtType} (h : tupSorts d = some Us) :
+    d.tuple = true ∧
+      ctorFields (__smtx_dt_resolve (__smtx_dd_lookup (nm d.name) d.decl) d.decl) 0 = some Us := by
+  unfold tupSorts at h
+  split at h
+  · exact ⟨‹_›, h⟩
+  · cases h
+
+/-- A type of tuples of the bridge: its components are of the bridge and `D` has the datatype of
+their sorts, which is the sort of the type. -/
+theorem fragTy_tuple {D : List Data} {Ts : List Ty} (h : FragTy D (.TupleType Ts)) :
+    (∀ T ∈ Ts, FragTy D T) ∧ ∃ d, findTuple D (trTs D Ts) = some d ∧ d ∈ D ∧
+      tupSorts d = some (trTs D Ts) ∧ trT D (.TupleType Ts) = .Datatype (nm d.name) d.decl := by
+  simp only [FragTy] at h
+  obtain ⟨d, hd⟩ := Option.isSome_iff_exists.mp h.2
+  exact ⟨fragTys_iff.mp h.1, d, hd, (findTuple_spec hd).1, (findTuple_spec hd).2, by
+    simp only [trT, hd]⟩
 
 /-- The fields `fs` of a constructor, as Logos has them once the references to the datatypes of
 its declaration are resolved. -/
@@ -150,6 +262,8 @@ structure DataOk (D : List Data) : Prop where
     __smtx_dt_resolve (__smtx_dd_lookup (nm d.name) d.decl) d.decl = sumT D d.ctors
   /-- The sort of a datatype is well formed. -/
   wf : ∀ d ∈ D, __smtx_type_wf (.Datatype (nm d.name) d.decl) = true
+  /-- A datatype of tuples has one constructor. -/
+  tuples : ∀ d ∈ D, d.tuple = true → d.ctors.length = 1
 
 theorem findData_of_mem {D : List Data} (hD : (D.map (·.name)).Nodup) {d : Data} (hd : d ∈ D) :
     findData D d.name = some d := by
@@ -179,7 +293,7 @@ theorem fragTy_cases {D : List Data} {T : Ty} (h : FragTy D T) :
     T = .IntegerType ∨ T = .BooleanType ∨ T = .RealType ∨ (∃ s w, 0 < w ∧ T = .BVType s w) ∨
       (∃ d ∈ D, T = .ADTType d.name []) ∨ (∃ A, FragTy D A ∧ T = .SetType A) ∨
       (∃ A B, FragTy D A ∧ FragTy D B ∧ KeyInf D A ∧ T = .MapType A B) ∨
-      ∃ As B, T = .FunctionType As B := by
+      (∃ As B, T = .FunctionType As B) ∨ ∃ Ts, T = .TupleType Ts := by
   cases T
   case IntegerType => exact .inl rfl
   case BooleanType => exact .inr (.inl rfl)
@@ -188,7 +302,9 @@ theorem fragTy_cases {D : List Data} {T : Ty} (h : FragTy D T) :
   case SetType A => exact .inr (.inr (.inr (.inr (.inr (.inl ⟨A, h.1, rfl⟩)))))
   case MapType A B =>
     exact .inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨A, B, h.1, h.2.1, h.2.2.1, rfl⟩))))))
-  case FunctionType As B => exact .inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨As, B, rfl⟩))))))
+  case FunctionType As B =>
+    exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨As, B, rfl⟩)))))))
+  case TupleType Ts => exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨Ts, rfl⟩)))))))
   case ADTType s args =>
     cases args with
     | nil =>
@@ -199,6 +315,7 @@ theorem fragTy_cases {D : List Data} {T : Ty} (h : FragTy D T) :
     | cons _ _ => exact absurd h id
   all_goals exact absurd h id
 
+mutual
 /-- The types of the bridge, by induction: a property of the base types that holds of the sets
 of a type where it holds, holds of all. -/
 theorem fragTy_induct {D : List Data} {motive : Ty → Prop} (int : motive .IntegerType)
@@ -207,31 +324,49 @@ theorem fragTy_induct {D : List Data} {motive : Ty → Prop} (int : motive .Inte
     (set : ∀ A, FragTy D A → motive A → motive (.SetType A))
     (map : ∀ A B, FragTy D A → FragTy D B → KeyInf D A → motive A → motive B →
       motive (.MapType A B))
-    (fn : ∀ As B, FragTy D (.FunctionType As B) → motive (.FunctionType As B)) :
+    (fn : ∀ As B, FragTy D (.FunctionType As B) → motive (.FunctionType As B))
+    (tup : ∀ Ts, FragTy D (.TupleType Ts) → (∀ T ∈ Ts, motive T) → motive (.TupleType Ts)) :
     ∀ T, FragTy D T → motive T
   | .IntegerType, _ => int
   | .BooleanType, _ => bool
   | .RealType, _ => real
   | .BVType s w, h => bv s w h
-  | .SetType A, h => set A h.1 (fragTy_induct int bool real bv data set map fn A h.1)
+  | .SetType A, h => set A h.1 (fragTy_induct int bool real bv data set map fn tup A h.1)
   | .MapType A B, h => map A B h.1 h.2.1 h.2.2.1
-    (fragTy_induct int bool real bv data set map fn A h.1)
-    (fragTy_induct int bool real bv data set map fn B h.2.1)
+    (fragTy_induct int bool real bv data set map fn tup A h.1)
+    (fragTy_induct int bool real bv data set map fn tup B h.2.1)
   | .FunctionType As B, h => fn As B h
+  | .TupleType Ts, h => tup Ts h (fragTys_induct int bool real bv data set map fn tup Ts h.1)
   | .ADTType s [], h => by
     simp only [FragTy] at h
     obtain ⟨d, hd⟩ := Option.isSome_iff_exists.mp h
     obtain ⟨hm, rfl⟩ := findData_spec hd
     exact data d hm
   | .ADTType _ (_ :: _), h | .UnitType, h | .CharType, h | .StringType, h | .FPType _ _, h
-  | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h | .BagType _, h
+  | .RoundingModeType, h | .TypeParameter _, h | .BagType _, h
   | .RefinementType _ _ _, h | .PropType, h
   | .PiType _ _, h | .SigmaType _ _, h => absurd h id
+
+theorem fragTys_induct {D : List Data} {motive : Ty → Prop} (int : motive .IntegerType)
+    (bool : motive .BooleanType) (real : motive .RealType)
+    (bv : ∀ s w, 0 < w → motive (.BVType s w)) (data : ∀ d ∈ D, motive (.ADTType d.name []))
+    (set : ∀ A, FragTy D A → motive A → motive (.SetType A))
+    (map : ∀ A B, FragTy D A → FragTy D B → KeyInf D A → motive A → motive B →
+      motive (.MapType A B))
+    (fn : ∀ As B, FragTy D (.FunctionType As B) → motive (.FunctionType As B))
+    (tup : ∀ Ts, FragTy D (.TupleType Ts) → (∀ T ∈ Ts, motive T) → motive (.TupleType Ts)) :
+    ∀ Ts, FragTys D Ts → ∀ T ∈ Ts, motive T
+  | [], _ => fun _ h => nomatch h
+  | T :: Ts, h => fun U hU =>
+    (List.mem_cons.mp hU).elim
+      (fun e => e ▸ fragTy_induct int bool real bv data set map fn tup T h.1)
+      (fun hU => fragTys_induct int bool real bv data set map fn tup Ts h.2 U hU)
+end
 
 theorem trT_component {D : List Data} (hD : DataOk D) {T : Ty} (h : FragTy D T) :
     __smtx_type_wf_component (trT D T) = true := by
   refine fragTy_induct (motive := fun T => __smtx_type_wf_component (trT D T) = true)
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ T h
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ T h
   · simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and]
   · simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and]
   · simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and, __smtx_inhabited_type]
@@ -251,14 +386,21 @@ theorem trT_component {D : List Data} (hD : DataOk D) {T : Ty} (h : FragTy D T) 
       ihb.2, __smtx_inhabited_type]
   · intro As B _
     simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and]
+  · intro Ts h _
+    obtain ⟨_, d, _, hd, _, hT⟩ := fragTy_tuple h
+    rw [hT]
+    have := hD.wf d hd
+    simpa only [__smtx_type_wf] using this
 
 theorem trT_wf {D : List Data} (hD : DataOk D) {T : Ty} (h : FragTy D T) :
     __smtx_type_wf (trT D T) = true := by
   rcases fragTy_cases h with
     rfl | rfl | rfl | ⟨sg, w, _, rfl⟩ | ⟨d, hd, rfl⟩ | ⟨A, _, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
-      ⟨As, B, rfl⟩
-  rotate_right
+      ⟨As, B, rfl⟩ | ⟨Ts, rfl⟩
+  rotate_right 2
   · simp only [trT, __smtx_type_wf]; exact trT_component (T := .IntegerType) hD trivial
+  · obtain ⟨_, d, _, hd, _, hT⟩ := fragTy_tuple h
+    rw [hT]; exact hD.wf d hd
   · simp only [trT, __smtx_type_wf]; exact trT_component (T := .IntegerType) hD h
   · simp only [trT, __smtx_type_wf]; exact trT_component (T := .BooleanType) hD h
   · simp only [trT, __smtx_type_wf]; exact trT_component (T := .RealType) hD h
@@ -270,9 +412,11 @@ theorem trT_wf {D : List Data} (hD : DataOk D) {T : Ty} (h : FragTy D T) :
 theorem trT_ne {D : List Data} (hD : DataOk D) {T : Ty} (h : FragTy D T) : trT D T ≠ .None := by
   rcases fragTy_cases h with
     rfl | rfl | rfl | ⟨sg, w, _, rfl⟩ | ⟨d, hd, rfl⟩ | ⟨A, _, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
-      ⟨As, B, rfl⟩
-  rotate_right
+      ⟨As, B, rfl⟩ | ⟨Ts, rfl⟩
+  rotate_right 2
   · simp [trT]
+  · obtain ⟨_, d, _, _, _, hT⟩ := fragTy_tuple h
+    rw [hT]; simp
   · simp [trT]
   · simp [trT]
   · simp [trT]
@@ -379,13 +523,34 @@ theorem findCtor_of {D : List Data} (hD : DataOk D) {d : Data} (hd : d ∈ D) {c
 
 /-! ## Values -/
 
-/-- The code of a function value, the integer that it is in a model: an injection of the values
-into the integers (`Inox.Countable.valueCode`), so two closures have the same code when they are
-the same closure. Where the program doesn't compare functions, nothing more is asked of codes. -/
-noncomputable def funCode (v : Value) : Int := Inox.Countable.valueCode v
+/-- The integers that function values are in a model, which the bridge takes as given:
+`FunCodes.code v` is the integer of the function value `v`, the same for the values of one class
+of equivalent values (`Inox.Classes.Same`), which evaluation can't tell apart
+(`Inox.Classes.apply_same`). The theorems of the bridge hold of each such coding; the typing of
+the programs asks of it what the program's equality of function values asks (`AppSig`). -/
+class FunCodes where
+  code : Value → Int
+  same : ∀ {a b : Value}, Inox.Classes.Same a b → code a = code b
 
-theorem funCode_inj {a b : Value} (h : funCode a = funCode b) : a = b :=
-  Inox.Countable.valueCode_inj h
+/-- The coding by classes of equivalent values: two closures have the same code exactly when
+they are in the same class, which they are when their lambdas are the same up to the names they
+bind and they capture equivalent values (`Inox.Classes.classCode`). -/
+noncomputable instance (priority := low) FunCodes.classes : FunCodes :=
+  ⟨Inox.Classes.classCode, Inox.Classes.classCode_eq_iff.2⟩
+
+/-- The code of a function value, the integer that it is in a model. -/
+noncomputable def funCode [FunCodes] (v : Value) : Int := FunCodes.code v
+
+theorem funCode_same [FunCodes] {a b : Value} (h : Inox.Classes.Same a b) : funCode a = funCode b :=
+  FunCodes.same h
+
+/-- With the coding by classes, two function values have the same code exactly when they are in
+the same class. -/
+theorem funCode_eq_iff {a b : Value} :
+    @funCode FunCodes.classes a = @funCode FunCodes.classes b ↔ Inox.Classes.Same a b :=
+  Inox.Classes.classCode_eq_iff
+
+variable [FunCodes]
 
 /-- The key of an entry. -/
 def entKey : MapEntry → Value
@@ -412,6 +577,10 @@ noncomputable def trV (D : List Data) : Value → SmtValue
     | some (d, i, _) => trVs D (.DtCons (nm d.name) d.decl i) vs
     | none => .NotValue
   | .ClosureV ps b e => .Numeral (funCode (.ClosureV ps b e))
+  | .TupleV vs =>
+    match findTuple D ((trVl D vs).map __smtx_typeof_value) with
+    | some d => trVs D (.DtCons (nm d.name) d.decl 0) vs
+    | none => .NotValue
   | _ => .NotValue
 
 /-- The value `f` applied to the values `vs`, one at a time. -/
@@ -445,6 +614,20 @@ theorem sizeOf_entries {es : List MapEntry} {e : MapEntry} (he : e ∈ es) :
   cases e with
   | MapEntry a b => simp only [entKey, entVal, MapEntry.MapEntry.sizeOf_spec] at this ⊢; omega
 
+/-- The typing of function values, which the bridge takes as given: `FunTyping.ok v As B` says
+that the function value `v` is of the type of functions from `As` to `B`. The semantics types a
+function value by what its applications return, which the oracle answers, so the bridge doesn't
+define it: the theorems that are about an oracle take the oracle's typing for it. -/
+class FunTyping where
+  ok : Value → List Ty → Ty → Prop
+
+/-- Without a typing of function values, each one is of each type of functions. -/
+instance (priority := low) FunTyping.any : FunTyping := ⟨fun _ _ _ => True⟩
+
+set_option linter.unusedSectionVars false
+
+variable [FunTyping]
+
 mutual
 /-- `v` is a value of type `T`, a type of the bridge. -/
 def HasV (D : List Data) : Value → Ty → Prop
@@ -455,11 +638,13 @@ def HasV (D : List Data) : Value → Ty → Prop
   | .ADTV c tps vs, .ADTType s [] =>
     tps = [] ∧
       ∃ d i fs, findCtor D c = some (d, i, fs) ∧ d.name = s ∧ HasVs D vs (fs.map Prod.snd)
-  | .SetV B xs, .SetType A => B = A ∧ (FragTy D A ∧ EqTy D A) ∧ HasVall D xs A
+  | .SetV B xs, .SetType A => B = A ∧ (FragTy D A ∧ SetEl D A) ∧ HasVall D xs A
   | .MapV A' B' es d, .MapType A B =>
     A' = A ∧ B' = B ∧ FragTy D A ∧ FragTy D B ∧ (KeyInf D A ∧ EqTy D A ∧ EqTy D B) ∧
       HasV D d B ∧ HasEs D es A B
-  | .ClosureV _ _ _, .FunctionType As B => FragTys D As ∧ FragTy D B
+  | .ClosureV ps b e, .FunctionType As B =>
+    (FragTys D As ∧ FragTy D B) ∧ FunTyping.ok (.ClosureV ps b e) As B
+  | .TupleV vs, .TupleType Ts => FragTy D (.TupleType Ts) ∧ HasVs D vs Ts
   | _, _ => False
 
 /-- The values `vs` are of the types `Ts`. -/
@@ -566,6 +751,20 @@ theorem hasV_adt {D : List Data} {c : Id} {vs : List Value} {d : Data} {i : Nat}
   simp only [HasV]
   exact ⟨trivial, d, i, fs, hc, rfl, hasVs_iff.mpr hvs⟩
 
+/-- A value of a type of tuples is a tuple of values of the types of its components. -/
+theorem hasV_tuple {D : List Data} {v : Value} {Ts : List Ty} (h : HasV D v (.TupleType Ts)) :
+    ∃ vs, v = .TupleV vs ∧ List.Forall₂ (HasV D) vs Ts := by
+  cases v <;> try no_hasV h
+  case TupleV vs =>
+    simp only [HasV] at h
+    exact ⟨vs, rfl, hasVs_iff.mp h.2⟩
+
+theorem hasV_tuple_of {D : List Data} {vs : List Value} {Ts : List Ty}
+    (hT : FragTy D (.TupleType Ts)) (hvs : List.Forall₂ (HasV D) vs Ts) :
+    HasV D (.TupleV vs) (.TupleType Ts) := by
+  simp only [HasV]
+  exact ⟨hT, hasVs_iff.mpr hvs⟩
+
 /-- A value of a type of sets is a set of that type, of elements of the type of its elements. -/
 theorem hasV_set {D : List Data} {v : Value} {A : Ty} (h : HasV D v (.SetType A)) :
     ∃ xs, v = .SetV A xs ∧ FragTy D A ∧ ∀ x ∈ xs, HasV D x A := by
@@ -576,7 +775,7 @@ theorem hasV_set {D : List Data} {v : Value} {A : Ty} (h : HasV D v (.SetType A)
     exact ⟨xs, rfl, hA.1, hasVall_iff.mp hxs⟩
 
 theorem hasV_set_of {D : List Data} {A : Ty} {xs : List Value} (hA : FragTy D A)
-    (hE : EqTy D A) (h : ∀ x ∈ xs, HasV D x A) : HasV D (.SetV A xs) (.SetType A) := by
+    (hE : SetEl D A) (h : ∀ x ∈ xs, HasV D x A) : HasV D (.SetV A xs) (.SetType A) := by
   simp only [HasV]
   exact ⟨by trivial, ⟨hA, hE⟩, hasVall_iff.mpr h⟩
 
@@ -624,20 +823,14 @@ theorem hasV_fragTy {D : List Data} {v : Value} {T : Ty} (h : HasV D v T) : Frag
     exact ⟨h.2.2.1, h.2.2.2.1, h.2.2.2.2.1⟩
   case FunctionType As B =>
     cases v <;> try no_hasV h
-    simpa only [HasV, FragTy] using h
+    simp only [HasV] at h
+    simpa only [FragTy] using h.1
+  case TupleType Ts =>
+    cases v <;> try no_hasV h
+    simp only [HasV] at h
+    exact h.1
 
 /-! ## The sorts of the constructors -/
-
-/-- The sorts of the fields of a constructor. -/
-def consFields : SmtDatatypeCons → List SmtType
-  | .unit => []
-  | .cons U c => U :: consFields c
-
-/-- The sorts of the fields of the constructor of index `i`. -/
-def ctorFields : SmtDatatype → Nat → Option (List SmtType)
-  | .null, _ => none
-  | .sum c _, 0 => some (consFields c)
-  | .sum _ d, i + 1 => ctorFields d i
 
 /-- The sort of a constructor of the sort `T` that still takes fields of the sorts `Us`. -/
 def chainT (T : SmtType) : List SmtType → SmtType
@@ -690,6 +883,101 @@ theorem ctorFields_data {D : List Data} (hD : DataOk D) {d : Data} (hd : d ∈ D
     ctorFields (__smtx_dt_resolve (__smtx_dd_lookup (nm d.name) d.decl) d.decl) i =
       (d.ctors[i]?).map fun k => k.2.map fun f => trT D f.2 := by
   rw [hD.resolved d hd, ctorFields_sumT]
+
+/-! ## Equivalent values are the same value of Logos -/
+
+section Equivalent
+open Inox.Equivalent
+
+theorem trV_equiv_k (D : List Data) : ∀ (k : Nat) (v w : Value), sizeOf v < k →
+    equiv_value v w = true → trV D v = trV D w := by
+  intro k
+  induction k with
+  | zero => intro v w h; omega
+  | succ k ih =>
+    intro v w hs h
+    have hl : ∀ (vs ws : List Value), sizeOf vs ≤ k → equiv_values vs ws = true →
+        trVl D vs = trVl D ws := by
+      intro vs
+      induction vs with
+      | nil => intro ws _ h; cases ws <;> simp at h; rfl
+      | cons a vs ihl =>
+        intro ws hk h
+        cases ws with
+        | nil => simp at h
+        | cons b ws =>
+          simp only [values_cons, Bool.and_eq_true] at h
+          simp only [List.cons.sizeOf_spec] at hk
+          rw [trVl, trVl, ih a b (by omega) h.1, ihl ws (by omega) h.2]
+    have hf : ∀ (vs ws : List Value), sizeOf vs ≤ k → equiv_values vs ws = true →
+        ∀ f, trVs D f vs = trVs D f ws := by
+      intro vs
+      induction vs with
+      | nil => intro ws _ h f; cases ws <;> simp at h; rfl
+      | cons a vs ihl =>
+        intro ws hk h f
+        cases ws with
+        | nil => simp at h
+        | cons b ws =>
+          simp only [values_cons, Bool.and_eq_true] at h
+          simp only [List.cons.sizeOf_spec] at hk
+          rw [trVs, trVs, ih a b (by omega) h.1, ihl ws (by omega) h.2]
+    have he : ∀ (xs ys : List MapEntry), sizeOf xs ≤ k → equiv_map xs ys = true →
+        trEs D xs = trEs D ys := by
+      intro xs
+      induction xs with
+      | nil => intro ys _ h; cases ys <;> simp at h; rfl
+      | cons a xs ihl =>
+        intro ys hk h
+        cases ys with
+        | nil => simp at h
+        | cons b ys =>
+          cases a; cases b
+          simp only [map_cons, Bool.and_eq_true] at h
+          simp only [List.cons.sizeOf_spec, MapEntry.MapEntry.sizeOf_spec] at hk
+          rw [trEs, trEs, ih _ _ (by omega) h.1.1, ih _ _ (by omega) h.1.2,
+            ihl ys (by omega) h.2]
+    revert hs
+    refine eqv_elim (motive := fun v w => sizeOf v < k + 1 → trV D v = trV D w) v w h
+      ?_ ?_ ?_ ?_ ?_ ?_ ?_
+    · intro v _ _; rfl
+    · intro vs ws h hs
+      simp only [Value.TupleV.sizeOf_spec] at hs
+      simp only [trV]; rw [hl vs ws (by omega) h]
+      split
+      · exact hf vs ws (by omega) h _
+      · rfl
+    · intro ps b tys vars qs c vars2 pairs h1 h2 _
+      simp only [trV]
+      rw [funCode_same (.step (ev_closure h1 h2))]
+    · intro t xs ys h hs
+      simp only [Value.SetV.sizeOf_spec] at hs
+      simp only [trV]; rw [hl xs ys (by omega) h]
+    · intro t xs ys _ _; simp only [trV]
+    · intro kt t xs ys d e hm hd hs
+      simp only [Value.MapV.sizeOf_spec] at hs
+      simp only [trV]; rw [he xs ys (by omega) hm, ih d e (by omega) hd]
+    · intro c tps vs ws h hs
+      simp only [Value.ADTV.sizeOf_spec] at hs
+      simp only [trV]
+      split
+      · exact hf vs ws (by omega) h _
+      · rfl
+
+/-- Equivalent values are the same value of Logos. -/
+theorem trV_equiv (D : List Data) {v w : Value} (h : equiv_value v w = true) :
+    trV D v = trV D w :=
+  trV_equiv_k D _ v w (Nat.lt_succ_self _) h
+
+/-- Values of the same class are the same value of Logos. -/
+theorem trV_same (D : List Data) {v w : Value} (h : Inox.Classes.Same v w) :
+    trV D v = trV D w := by
+  induction h with
+  | step h => exact trV_equiv D h
+  | symm _ ih => exact ih.symm
+  | trans _ _ ih1 ih2 => exact ih1.trans ih2
+
+end Equivalent
 
 /-! ## Applications of constructors -/
 
@@ -778,6 +1066,52 @@ theorem agrees_adt {D : List Data} (hD : DataOk D) (uc : SmtUSortDom) {c : Id}
       · exact h.2
       · exact ihf hv'
 
+theorem typeof_trVl {D : List Data} : ∀ {vs : List Value} {Ts : List Ty},
+    List.Forall₂ (fun v T => __smtx_typeof_value (trV D v) = trT D T) vs Ts →
+    (vs.map (trV D)).map __smtx_typeof_value = Ts.map (trT D)
+  | [], [], _ => rfl
+  | _ :: _, _ :: _, .cons h hs => by simp only [List.map_cons, h, typeof_trVl hs]
+
+/-- The SMT value of a tuple of values that are of the sorts of the types `Ts`: the constructor
+of the datatype of these sorts, applied to the values. -/
+theorem trV_tuple_of {D : List Data} {vs : List Value} {Ts : List Ty} {d : Data}
+    (hd : findTuple D (trTs D Ts) = some d)
+    (hty : List.Forall₂ (fun v T => __smtx_typeof_value (trV D v) = trT D T) vs Ts) :
+    trV D (.TupleV vs) = applyVs (.DtCons (nm d.name) d.decl 0) (vs.map (trV D)) := by
+  have hkey : (trVl D vs).map __smtx_typeof_value = trTs D Ts := by
+    rw [trVl_eq, trTs_eq]
+    exact typeof_trVl hty
+  simp only [trV, hkey, hd, trVs_eq]
+
+theorem agrees_tuple {D : List Data} (hD : DataOk D) (uc : SmtUSortDom) {vs : List Value}
+    {Ts : List Ty} (hT : FragTy D (.TupleType Ts)) (ih : List.Forall₂ (ValueOk D uc) vs Ts) :
+    ValueOk D uc (.TupleV vs) (.TupleType Ts) := by
+  obtain ⟨hTs, d, hf, hd, hs, hT'⟩ := fragTy_tuple hT
+  have hty : List.Forall₂ (fun v T => __smtx_typeof_value (trV D v) = trT D T) vs Ts :=
+    ih.imp fun _ _ h => h.1
+  simp only [ValueOk, trV_tuple_of hf hty, hT']
+  refine ⟨?_, ?_⟩
+  · apply typeof_applyVs (Us := trTs D Ts)
+    · simp only [__smtx_typeof_value, cons_value_rec, (tupSorts_spec hs).2, Option.map_some,
+        Option.getD_some]
+    · rw [trTs_eq]
+      clear hf hs hT' hty hT
+      induction ih with
+      | nil => exact .nil
+      | cons h _ ihf =>
+        exact .cons ⟨h.1, trT_ne hD (hTs _ (.head _))⟩ (ihf fun T hT => hTs T (.tail _ hT))
+  · apply canonical_applyVs uc _ _ (by simp [__smtx_value_canonical])
+    intro a ha
+    simp only [List.mem_map] at ha
+    obtain ⟨v, hv, rfl⟩ := ha
+    clear hf hs hT' hty hT hTs
+    induction ih with
+    | nil => cases hv
+    | cons h _ ihf =>
+      rcases List.mem_cons.mp hv with rfl | hv'
+      · exact h.2
+      · exact ihf hv'
+
 theorem forall₂_imp_mem {α β : Type} {R Q : α → β → Prop} :
     ∀ {l : List α} {m : List β}, List.Forall₂ R l m → (∀ a ∈ l, ∀ b, R a b → Q a b) → List.Forall₂ Q l m
   | [], [], _, _ => .nil
@@ -790,10 +1124,16 @@ theorem agrees_k {D : List Data} (hD : DataOk D) (uc : SmtUSortDom) :
   | k + 1, v, T, hk, h => by
     rcases fragTy_cases (hasV_fragTy h) with
       rfl | rfl | rfl | ⟨s, w, _, rfl⟩ | ⟨d, hd, rfl⟩ | ⟨A, hA, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
-        ⟨As, B, rfl⟩
-    rotate_right
+        ⟨As, B, rfl⟩ | ⟨Ts, rfl⟩
+    rotate_right 2
     · cases v <;> try no_hasV h
       exact ⟨rfl, rfl⟩
+    · obtain ⟨vs, rfl, hvs⟩ := hasV_tuple h
+      exact agrees_tuple hD uc (hasV_fragTy h) (forall₂_imp_mem hvs fun a ha b hab =>
+        agrees_k hD uc k a b (by
+          have := List.sizeOf_lt_of_mem ha
+          simp only [Value.TupleV.sizeOf_spec] at hk
+          omega) hab)
     · obtain ⟨i, rfl⟩ := hasV_int h
       exact ⟨rfl, rfl⟩
     · obtain ⟨b, rfl⟩ := hasV_bool h
@@ -904,6 +1244,23 @@ theorem trV_adt_eq {D : List Data} (hD : DataOk D) {c c' : Id} {xs ys : List Val
     rw [hc] at hc'
     cases hc'
     rw [hm]
+
+/-- The SMT value of a tuple of a type: the constructor of the datatype of the sorts of its
+components, applied to the values. -/
+theorem trV_tuple {D : List Data} (hD : DataOk D) {vs : List Value} {Ts : List Ty} {d : Data}
+    (hd : findTuple D (trTs D Ts) = some d) (hvs : List.Forall₂ (HasV D) vs Ts) :
+    trV D (.TupleV vs) = applyVs (.DtCons (nm d.name) d.decl 0) (vs.map (trV D)) :=
+  trV_tuple_of hd (hvs.imp fun _ _ h => (agrees_trV hD default _ _ h).1)
+
+/-- Two tuples of a type are the same SMT value when their components are. -/
+theorem trV_tuple_eq {D : List Data} (hD : DataOk D) {xs ys : List Value} {Ts : List Ty}
+    (hT : FragTy D (.TupleType Ts)) (hxs : List.Forall₂ (HasV D) xs Ts)
+    (hys : List.Forall₂ (HasV D) ys Ts) :
+    trV D (.TupleV xs) = trV D (.TupleV ys) ↔ xs.map (trV D) = ys.map (trV D) := by
+  obtain ⟨_, d, hf, _, _, _⟩ := fragTy_tuple hT
+  rw [trV_tuple hD hf hxs, trV_tuple hD hf hys]
+  exact ⟨fun h => (applyVs_inj _ _ _ _ (by simp [hxs.length_eq, hys.length_eq]) h).2,
+    fun h => by rw [h]⟩
 
 /-- Two sets of a type are the same SMT value when their elements are the same SMT values. -/
 theorem trV_set_eq {D : List Data} (hD : DataOk D) {A : Ty} {xs ys : List Value}
@@ -1067,13 +1424,32 @@ theorem exists_entries {D : List Data} {A B : Ty} : ∀ {ps : List (SmtValue × 
       simp only at h1 h2
       simp [trEs, h1, h2]
 
+mutual
 /-- No real is in the type: it is not the reals, nor the sets of such a type. -/
 def NoReal : Ty → Prop
   | .RealType => False
   | .FunctionType _ _ => False
   | .SetType A => NoReal A
   | .MapType A B => NoReal A ∧ NoReal B
+  | .TupleType Ts => NoReals Ts
   | _ => True
+/-- No real is in the types `Ts`. -/
+def NoReals : List Ty → Prop
+  | [] => True
+  | T :: Ts => NoReal T ∧ NoReals Ts
+end
+
+theorem noReals_iff : ∀ {Ts : List Ty}, NoReals Ts ↔ ∀ T ∈ Ts, NoReal T
+  | [] => by simp [NoReals]
+  | T :: Ts => by simp [NoReals, noReals_iff (Ts := Ts)]
+
+theorem exists_tuple {D : List Data} : ∀ {as : List SmtValue} {Ts : List Ty},
+    List.Forall₂ (fun a T => ∃ v, HasV D v T ∧ a = trV D v) as Ts →
+    ∃ vs, List.Forall₂ (HasV D) vs Ts ∧ as = vs.map (trV D)
+  | [], [], _ => ⟨[], .nil, rfl⟩
+  | _ :: _, _ :: _, .cons ⟨v, hv, rfl⟩ hs => by
+    obtain ⟨vs, hvs, rfl⟩ := exists_tuple hs
+    exact ⟨v :: vs, .cons hv hvs, rfl⟩
 
 /-- No datatype has a field with a real. -/
 def RealFree (D : List Data) : Prop := ∀ d ∈ D, ∀ c ∈ d.ctors, ∀ f ∈ c.2, NoReal f.2
@@ -1086,9 +1462,62 @@ theorem typed_inv_k {D : List Data} (hD : DataOk D) (hR : RealFree D)
   | k + 1, w, hk, T, hT, hne, hw, hcw => by
     rcases fragTy_cases hT with
       rfl | rfl | rfl | ⟨sg, u, hu, rfl⟩ | ⟨d, hd, rfl⟩ | ⟨A, hA, rfl⟩ | ⟨A, B, hA, hB, hkA, rfl⟩ |
-        ⟨As, B, rfl⟩
-    rotate_right
+        ⟨As, B, rfl⟩ | ⟨Ts, rfl⟩
+    rotate_right 2
     · exact absurd hne id
+    · obtain ⟨hTs, d, hf, hd, hs, hT'⟩ := fragTy_tuple hT
+      rw [hT'] at hw
+      obtain ⟨s, dd, i, as, fs, rfl, hfs, hch, hall⟩ := spine_inv w (by rw [hw]; trivial)
+      rw [hw] at hch
+      cases hdrop : fs.drop as.length with
+      | cons U rest => rw [hdrop] at hch; cases hch
+      | nil =>
+        rw [hdrop] at hch
+        simp only [chainT, SmtType.Datatype.injEq] at hch
+        obtain ⟨rfl, rfl⟩ := hch
+        have hi : i = 0 := by
+          have h1 := hfs
+          rw [ctorFields_data hD hd] at h1
+          cases hg : d.ctors[i]? with
+          | none => rw [hg] at h1; cases h1
+          | some _ =>
+            obtain ⟨h2, _⟩ := List.getElem?_eq_some_iff.mp hg
+            have h3 : d.ctors.length = 1 := hD.tuples d hd (tupSorts_spec hs).1
+            exact Nat.lt_one_iff.mp (h3 ▸ h2)
+        subst hi
+        rw [(tupSorts_spec hs).2] at hfs
+        cases hfs
+        have htake : (trTs D Ts).take as.length = trTs D Ts :=
+          List.take_of_length_le (List.drop_eq_nil_iff.mp hdrop)
+        rw [htake, trTs_eq] at hall
+        have hfr : ∀ T ∈ Ts, NoReal T := noReals_iff.mp (by simpa only [NoReal] using hne)
+        have hcan := (canonical_applyVs_inv uc as _ hcw).2
+        have hsz : ∀ a ∈ as, sizeOf a < k := fun a ha => by
+          have := sizeOf_applyVs_lt as (.DtCons (nm d.name) d.decl 0) a ha
+          omega
+        have hex : ∀ (Ts : List Ty) (as : List SmtValue),
+            List.Forall₂ (fun a U => __smtx_typeof_value a = U) as (Ts.map (trT D)) →
+            (∀ T ∈ Ts, FragTy D T) → (∀ T ∈ Ts, NoReal T) →
+            (∀ a ∈ as, __smtx_value_canonical uc a = true) → (∀ a ∈ as, sizeOf a < k) →
+            List.Forall₂ (fun a T => ∃ v, HasV D v T ∧ a = trV D v) as Ts := by
+          intro Ts
+          induction Ts with
+          | nil =>
+            intro as h _ _ _ _
+            rw [List.map_nil] at h
+            cases h; exact .nil
+          | cons T Ts ih =>
+            intro as h h1 h2 h3 h4
+            rw [List.map_cons] at h
+            cases h with
+            | cons ha has =>
+              exact .cons (typed_inv_k hD hR uc k _ (h4 _ (.head _)) T (h1 T (.head _))
+                  (h2 T (.head _)) ha (h3 _ (.head _)))
+                (ih _ has (fun g hg => h1 g (.tail _ hg)) (fun g hg => h2 g (.tail _ hg))
+                  (fun b hb => h3 b (.tail _ hb)) fun b hb => h4 b (.tail _ hb))
+        have hex := hex Ts as hall hTs hfr hcan hsz
+        obtain ⟨vs, hvs, rfl⟩ := exists_tuple hex
+        exact ⟨.TupleV vs, hasV_tuple_of hT hvs, (trV_tuple hD hf hvs).symm⟩
     · obtain ⟨i, rfl⟩ := int_value_canonical hw
       exact ⟨.IntV i, by simp [HasV], rfl⟩
     · obtain ⟨b, rfl⟩ := bool_value_canonical hw
@@ -1294,6 +1723,65 @@ theorem set_contains_of {D : List Data} (hO : O.Sound) (P : Program) (v : Value)
       simp [hvx]
 
 open Classical in
+/-- Where a value is looked for in a list, and the comparisons that have results say whether the
+SMT values are the same, the result says whether its SMT value is among theirs. -/
+theorem set_contains_ok {D : List Data} (hO : O.Sound) (P : Program) (v : Value) :
+    ∀ (xs : List Value) (b : Bool),
+      (∀ x ∈ xs, ∀ c, O.value_eq P x v = .Ok c → c = decide (trV D x = trV D v)) →
+      O.set_contains P xs v = .Ok b → b = decide (trV D v ∈ xs.map (trV D))
+  | [], b, _, hb => by
+    rw [hO.set_contains] at hb
+    cases hb
+    simp
+  | x :: xs, b, h, hb => by
+    rw [hO.set_contains] at hb
+    dsimp only at hb
+    split at hb <;> try contradiction
+    rename_i c hc
+    have hc' := h x (.head _) c hc
+    subst hc'
+    by_cases hxv : trV D x = trV D v
+    · rw [dite_eq_left_of_eq_true (by simp [hxv])] at hb
+      cases hb
+      simp [hxv]
+    · have hvx : trV D v ≠ trV D x := fun e => hxv e.symm
+      rw [dite_eq_right_of_eq_false (by simp [hxv])] at hb
+      rw [set_contains_ok hO P v xs b (fun a ha => h a (.tail _ ha)) hb]
+      simp [hvx]
+
+open Classical in
+/-- Where a list of values is looked for in another, and the comparisons that have results say
+whether the SMT values are the same, the result says whether its SMT values are among the
+others. -/
+theorem subset_ok {D : List Data} (hO : O.Sound) (P : Program) (ys : List Value) :
+    ∀ (xs : List Value) (b : Bool),
+      (∀ x ∈ xs, ∀ y ∈ ys, ∀ c, O.value_eq P y x = .Ok c → c = decide (trV D y = trV D x)) →
+      O.subset P xs ys = .Ok b → b = decide (∀ w ∈ xs.map (trV D), w ∈ ys.map (trV D))
+  | [], b, _, hb => by
+    rw [hO.subset] at hb
+    cases hb
+    simp
+  | x :: xs, b, h, hb => by
+    rw [hO.subset] at hb
+    dsimp only at hb
+    split at hb <;> try contradiction
+    rename_i c hc
+    have hc' := set_contains_ok hO P x ys c (fun y hy => h x (.head _) y hy) hc
+    subst hc'
+    by_cases hin : trV D x ∈ ys.map (trV D)
+    · rw [dite_eq_left_of_eq_true (by simp only [decide_eq_true hin])] at hb
+      rw [subset_ok hO P ys xs b (fun a ha => h a (.tail _ ha)) hb]
+      apply decide_eq_decide.mpr
+      simp only [List.map_cons, List.mem_cons, forall_eq_or_imp]
+      exact ⟨fun h' => ⟨hin, h'⟩, fun h' => h'.2⟩
+    · rw [dite_eq_right_of_eq_false (by simp only [decide_eq_false hin]; simp)] at hb
+      cases hb
+      symm
+      apply decide_eq_false
+      simp only [List.map_cons, List.mem_cons, forall_eq_or_imp]
+      exact fun h' => hin h'.1
+
+open Classical in
 theorem subset_of {D : List Data} (hO : O.Sound) (P : Program) (ys : List Value) :
     ∀ xs : List Value,
       (∀ x ∈ xs, ∀ y ∈ ys, O.value_eq P y x = .Ok (decide (trV D y = trV D x))) →
@@ -1484,7 +1972,7 @@ def FieldParam (p : Param) (f : Id × Ty) : Prop :=
 datatypes without type parameters, without invariants and without an equality of their own, and
 no other constructor. -/
 def ProgData (D : List Data) : Program → Prop
-  | .Program _ cs ss _ _ => (∀ c d i fs, findCtor D c = some (d, i, fs) →
+  | .Program _ cs ss _ _ _ => (∀ c d i fs, findCtor D c = some (d, i, fs) →
       (∃ ps, lookup_ctor cs c = .Ok (.Constructor c d.name ps) ∧ List.Forall₂ FieldParam ps fs) ∧
       lookup_sort ss d.name = .Ok (.Sort d.name [] none none)) ∧
     ∀ c k, lookup_ctor cs c = .Ok k → ∃ d i fs, findCtor D c = some (d, i, fs)
@@ -1492,7 +1980,7 @@ def ProgData (D : List Data) : Program → Prop
 /-- `ProgData` where the fields are not refined: the parameters of the constructors are their
 fields. -/
 def ProgPlain (D : List Data) : Program → Prop
-  | .Program _ cs _ _ _ => ∀ c d i fs, findCtor D c = some (d, i, fs) →
+  | .Program _ cs _ _ _ _ => ∀ c d i fs, findCtor D c = some (d, i, fs) →
       lookup_ctor cs c = .Ok (.Constructor c d.name (fs.map fun f => .Param f.1 f.2))
 
 theorem fieldParams_map : ∀ fs : List (Id × Ty),
@@ -1520,7 +2008,7 @@ theorem sort_equality_of {D : List Data} {P : Program} (hPD : ProgData D P) {c :
     {i : Nat} {fs : List (Id × Ty)} (hc : findCtor D c = some (d, i, fs)) :
     sort_equality P c = none := by
   cases P with
-  | Program fns cs ss is eq =>
+  | Program fns cs ss is eq _ =>
   obtain ⟨⟨ps, hlc, _⟩, hls⟩ := hPD.1 c d i fs hc
   simp only [sort_equality, hlc, hls]
 
@@ -1534,9 +2022,24 @@ theorem value_eq_k {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
     have hF := hasV_fragTy ha
     rcases fragTy_cases (hasV_fragTy ha) with
       rfl | rfl | rfl | ⟨sg, w, _, rfl⟩ | ⟨d, hd, rfl⟩ | ⟨A, hA, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
-        ⟨As, B, rfl⟩
-    rotate_right
+        ⟨As, B, rfl⟩ | ⟨Ts, rfl⟩
+    rotate_right 2
     · exact absurd hE.1 id
+    · obtain ⟨xs, rfl, hxs⟩ := hasV_tuple ha
+      obtain ⟨ys, rfl, hys⟩ := hasV_tuple hb
+      rw [hO.value_eq]
+      dsimp only
+      rw [values_eq_of hO P xs ys _ hxs hys fun x hx y hy U hU hxU hyU =>
+        value_eq_k hD hO P hPD k x y U (by
+          have h1 := List.sizeOf_lt_of_mem hx
+          simp only [Value.TupleV.sizeOf_spec] at hka
+          omega) (by
+          have h2 := List.sizeOf_lt_of_mem hy
+          simp only [Value.TupleV.sizeOf_spec] at hkb
+          omega) (eqTy_tuple hE U hU) hxU hyU]
+      congr 1
+      apply decide_eq_decide.mpr
+      exact (trV_tuple_eq hD hF hxs hys).symm
     · obtain ⟨i, rfl⟩ := hasV_int ha
       obtain ⟨j, rfl⟩ := hasV_int hb
       rw [hO.value_eq]; simp [trV]
@@ -1604,13 +2107,13 @@ theorem value_eq_k {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
       rw [hO.value_eq]
       dsimp only
       rw [subset_of hO P ys xs fun x hx y hy => value_eq_k hD hO P hPD k y x A
-        (hsz x hx y hy).2 (hsz x hx y hy).1 hF.2 (hys y hy) (hxs x hx)]
+        (hsz x hx y hy).2 (hsz x hx y hy).1 hE (hys y hy) (hxs x hx)]
       dsimp only
       have hiff := trV_set_eq hD hxs hys
       by_cases h1 : ∀ w ∈ xs.map (trV D), w ∈ ys.map (trV D)
       · rw [dite_eq_left_of_eq_true (by simp only [decide_eq_true h1]),
           subset_of hO P xs ys fun y hy x hx => value_eq_k hD hO P hPD k x y A (hsz x hx y hy).1
-            (hsz x hx y hy).2 hF.2 (hxs x hx) (hys y hy)]
+            (hsz x hx y hy).2 hE (hxs x hx) (hys y hy)]
         congr 1
         apply decide_eq_decide.mpr
         rw [hiff]
@@ -1925,6 +2428,24 @@ theorem findSel_of {D : List Data} (hD : DataOk D) {d : Data} (hd : d ∈ D) {c 
     rw [hin] at h2
     cases h2
     rfl
+
+/-- The component of an index of a tuple: the indices are from one. -/
+theorem nth_spec : ∀ (vs : List Value) (i : Int) (v : Value), nth vs i = .Ok v →
+    1 ≤ i ∧ vs[(i - 1).toNat]? = some v
+  | [], _, _, h => by simp [nth] at h
+  | w :: ws, i, v, h => by
+    rw [nth] at h
+    by_cases hi : i = 1
+    · subst hi
+      rw [dite_eq_left_of_eq_true (eq_true rfl)] at h
+      cases h
+      exact ⟨Int.le_refl _, rfl⟩
+    · rw [dite_eq_right_of_eq_false (eq_false hi)] at h
+      obtain ⟨h1, h2⟩ := nth_spec ws (i - 1) v h
+      refine ⟨by omega, ?_⟩
+      have : (i - 1).toNat = (i - 1 - 1).toNat + 1 := by omega
+      rw [this, List.getElem?_cons_succ]
+      exact h2
 
 theorem select_field_spec : ∀ (fs : List (Id × Ty)) (vs : List Value) {x : Id} {v : Value},
     select_field (fs.map fun f => Param.Param f.1 f.2) vs x = .Ok v →
