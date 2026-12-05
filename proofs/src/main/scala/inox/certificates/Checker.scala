@@ -309,7 +309,12 @@ object Checker {
 
   /** What a certificate has, once checked. */
   final case class Checked(asserts: Int, rules: Int, instances: Int, assumptions: Int, cpc: List[SExpr],
-                           templates: Int = 0, unexplained: List[String] = Nil, trusted: Int = 0) {
+                           templates: Int = 0, unexplained: List[String] = Nil, trusted: Int = 0,
+                           functionTypes: String = "partial") {
+    /** Whether the theorem of the certificate is over total function types (see
+      * [[Simplifications.functionTypes]]). */
+    def totalFunctions: Boolean = functionTypes == "total"
+
     /** Whether the certificate is over the program and the query that the solver was given: whether
       * the steps of all of its simplifications are given (and they then hold). */
     def original: Boolean = unexplained.isEmpty
@@ -324,10 +329,21 @@ object Checker {
     case _ => false
   }
 
+  /** `certificate` without its section `(unconstrained ...)`, which lists the symbols that the
+    * unrolling left open: the checker in Lean reads them in place of finding them, and this one
+    * doesn't use them (see `inox.solvers.certificates`). */
+  private def withoutUnconstrained(certificate: SExpr): SExpr = certificate match {
+    case SList(items) => SList(items.filter {
+      case SList(Atom("unconstrained") :: _) => false
+      case _ => true
+    })
+    case other => other
+  }
+
   /** Checks `certificate`, and fails with a [[Failure]] that says why when it doesn't hold. Its
     * proof may have trusted steps only when `trusted`: the certificate then holds only if what
     * they conclude does. */
-  def check(certificate: SExpr, trusted: Boolean = false): Checked = certificate match {
+  def check(certificate: SExpr, trusted: Boolean = false): Checked = withoutUnconstrained(certificate) match {
     case SList(List(Atom("inox-certificate"), Atom(version),
       SList(Atom("script") :: script),
       SList(Atom("templates") :: SList(Atom("script") :: templateScript) :: templateLines),
@@ -512,7 +528,7 @@ object Checker {
         fail(s"the proof has $trustedSteps trusted steps, which the checker trusts only with --trusted")
 
       Checked(clauses.size, ruleLines.size, instances, queryIndices.size + completeIndices.size, cpc, templates.size, unexplained,
-        trustedSteps)
+        trustedSteps, Simplifications.functionTypes(simplifications))
 
     case SList(Atom("inox-certificate") :: Atom(version) :: _) if version != Version =>
       fail(s"the certificate has version $version, and the checker checks version $Version")
@@ -570,6 +586,7 @@ object Checker {
             println(s"ok   $file ${n + 1}: ${checked.asserts} asserts, ${checked.rules} rules, ${checked.instances} instances, " +
               s"${checked.templates} templates, " +
               (if (checked.original) "over the original program" else s"over the simplified program (${checked.unexplained.head})") +
+              (if (checked.totalFunctions) ", of total function types" else "") +
               (if (checked.trusted > 0) s", trusting ${checked.trusted} steps of the proof" else ""))
             for (dir <- cpcDir)
               Files.writeString(dir.resolve(s"${path.getFileName}.${n + 1}.cpc"), checked.cpc.map(_.toString + "\n").mkString)
