@@ -188,6 +188,49 @@ theorem eval_otherTester {M : SmtModel} {K : List (SmtTerm × Bool)} (hK : KSoun
     simp [hj]
   · cases hb
 
+/-- A term that `numR` gives an integer for has that value. -/
+theorem eval_numR {M : SmtModel} (t : SmtTerm) (i : Int) (h : numR t = some i) :
+    __smtx_model_eval M t = SmtValue.Numeral i := by
+  cases t
+  case Numeral j =>
+    simp only [numR, Option.some.injEq] at h
+    subst h
+    rfl
+  case plus x y =>
+    simp only [numR] at h
+    split at h
+    · next a b ha hb =>
+      simp only [Option.some.injEq] at h
+      subst h
+      simp only [__smtx_model_eval, eval_numR x a ha, eval_numR y b hb, __smtx_model_eval_plus,
+        native_zplus]
+    · cases h
+  case neg x y =>
+    simp only [numR] at h
+    split at h
+    · next a b ha hb =>
+      simp only [Option.some.injEq] at h
+      subst h
+      simp only [__smtx_model_eval, eval_numR x a ha, eval_numR y b hb, __smtx_model_eval__,
+        native_zplus, native_zneg]
+    · cases h
+  all_goals simp [numR] at h
+termination_by structural t
+
+/-- Deciding a comparison of two integers keeps the value of a term. -/
+theorem eval_cmpR {M : SmtModel} (t : SmtTerm) :
+    __smtx_model_eval M (cmpR t) = __smtx_model_eval M t := by
+  unfold cmpR
+  split
+  all_goals first
+    | rfl
+    | (split
+       · next i j hi hj =>
+         simp only [__smtx_model_eval, eval_numR _ _ hi, eval_numR _ _ hj, __smtx_model_eval_lt,
+           __smtx_model_eval_leq, __smtx_model_eval_gt, __smtx_model_eval_geq, native_zlt,
+           native_zleq]
+       · rfl)
+
 /-- Reducing a term under literals that have their values keeps its value. -/
 theorem eval_red (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {K : List (SmtTerm × Bool)}
     (hK : KSound M K) (t : SmtTerm) : __smtx_model_eval M (red K t) = __smtx_model_eval M t := by
@@ -233,13 +276,22 @@ theorem eval_red (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {K : List
   case eq x y =>
     simp only [red]
     apply eval_lookupOr hK
+    have hx := eval_red hty hwf hK x
+    have hy := eval_red hty hwf hK y
+    unfold eqR
     split
     · next h =>
-      have hx := eval_red hty hwf hK x
-      have hy := eval_red hty hwf hK y
       rw [h] at hx
       simp only [__smtx_model_eval, ← hx, ← hy, eval_eq_self]
-    · simp only [__smtx_model_eval, eval_red hty hwf hK x, eval_red hty hwf hK y]
+    · next hne =>
+      split
+      · next i j hi hj =>
+        rw [hi] at hx hne
+        rw [hj] at hy hne
+        have hij : i ≠ j := fun e => hne (by rw [e])
+        simp only [__smtx_model_eval, ← hx, ← hy, __smtx_model_eval_eq, native_veq]
+        simp [hij]
+      · simp only [__smtx_model_eval, hx, hy]
   case Apply f x =>
     cases f
     case DtTester s d i =>
@@ -248,12 +300,24 @@ theorem eval_red (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {K : List
       split
       · next h => exact (eval_otherTester hK h).symm
       · exact eval_testerR hty hwf s d i x
+    case Apply g y =>
+      simp only [red]
+      apply eval_lookupOr hK
+      have hf := eval_red hty hwf hK (.Apply g y)
+      have hx := eval_red hty hwf hK x
+      split
+      · next g' y' h =>
+        rw [h] at hf
+        rw [eval_apply_plain M (f := .Apply g' y') rfl, eval_apply_plain M (f := .Apply g y) rfl,
+          hx, hf]
+      · rw [eval_apply_plain M (f := .Apply g y) rfl, eval_apply_plain M (f := .Apply g y) rfl, hx]
     all_goals
       simp only [red]
-      exact eval_lookupOr hK rfl
+      apply eval_lookupOr hK
+      simp only [__smtx_model_eval, eval_red hty hwf hK x]
   all_goals
     simp only [red]
-    exact eval_lookupOr hK rfl
+    exact eval_lookupOr hK (eval_cmpR _)
 termination_by structural t
 
 theorem or_eq_true {x y : SmtValue} (h : __smtx_model_eval_or x y = SmtValue.Boolean true) :
@@ -866,7 +930,8 @@ markers are only checked by the Scala checker (`Sources.scala`), against the cla
 templates. -/
 theorem no_good_model_of_instances (sound : LogosSound) (hty : LogosTyping)
     {certificate : Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hkeeps : r.keeps = true)
     (hfacts : FactsHoldExcept (Good r.equations) r.covered (extend r.base r.fresh) r.facts) :
     ∀ M, Good r.equations M → ¬ Satisfies M r.base :=
@@ -877,7 +942,8 @@ theorem no_good_model_of_instances (sound : LogosSound) (hty : LogosTyping)
 /-- When every fact is covered, nothing is left to assume of the facts. -/
 theorem no_good_model_of_covered (sound : LogosSound) (hty : LogosTyping)
     {certificate : Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hkeeps : r.keeps = true)
     (hall : r.facts.all r.covered = true) :
     ∀ M, Good r.equations M → ¬ Satisfies M r.base :=

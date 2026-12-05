@@ -46,6 +46,10 @@ open Inox.Model
 open Inox.Semantics
 open Inox.FMono
 
+set_option linter.unusedSectionVars false
+
+variable [FunTyping] [FunCodes]
+
 theorem fragTy_wf_arrow : ∀ {ps : List (native_String × SmtType)} {R : SmtType},
     (∀ p ∈ ps, __smtx_type_wf_component p.2 = true) → __smtx_type_wf R = true →
     __smtx_type_wf (arrow ps R) = true
@@ -61,6 +65,16 @@ structure Sig where
   name : Id
   params : List (Id × Ty)
   ret : Ty
+  /-- Whether the applications of the function values of a type call it: its first parameter is
+  then the function value, and the others the arguments. -/
+  app : Bool := false
+  /-- Whether it says where the applications of the function values of a type fail: its first
+  parameter is then the function value, the others the arguments, and it is true where the
+  application has no value. -/
+  fail : Bool := false
+  /-- Whether it orders the function values of a type, which lambdas capture: its parameter is
+  then a function value, and its result an integer, a rank of the code of the value (`OrdOk`). -/
+  ord : Bool := false
 
 /-- The parameters `ps`, as the constants that stand for them. -/
 def ptys (D : List Data) (ps : List (Id × Ty)) : List (native_String × SmtType) :=
@@ -73,6 +87,92 @@ def Sig.toDef (D : List Data) (s : Sig) : Def where
   ty := arrow (ptys D s.params) (trT D s.ret)
   params := ptys D s.params
   ret := trT D s.ret
+
+mutual
+/-- An equality of the types of the bridge. -/
+def tyBeq : Ty → Ty → Bool
+  | .IntegerType, .IntegerType | .BooleanType, .BooleanType | .RealType, .RealType => true
+  | .BVType s w, .BVType s' w' => s == s' && w == w'
+  | .SetType a, .SetType b => tyBeq a b
+  | .MapType a b, .MapType a' b' => tyBeq a a' && tyBeq b b'
+  | .ADTType s [], .ADTType s' [] => s == s'
+  | .FunctionType ts t, .FunctionType ts' t' => tysBeq ts ts' && tyBeq t t'
+  | .TupleType ts, .TupleType ts' => tysBeq ts ts'
+  | _, _ => false
+/-- `tyBeq` of each type. -/
+def tysBeq : List Ty → List Ty → Bool
+  | [], [] => true
+  | t :: ts, t' :: ts' => tyBeq t t' && tysBeq ts ts'
+  | _, _ => false
+end
+
+theorem tyBeq_eq_k : ∀ (k : Nat) (a b : Ty), sizeOf a < k → tyBeq a b = true → a = b := by
+  intro k
+  induction k with
+  | zero => intro a b h; omega
+  | succ k ih =>
+    intro a b hk h
+    have hl : ∀ (as bs : List Ty), sizeOf as ≤ k → tysBeq as bs = true → as = bs := by
+      intro as
+      induction as with
+      | nil => intro bs _ h; cases bs <;> simp [tysBeq] at h; rfl
+      | cons x as ihl =>
+        intro bs hs h
+        cases bs with
+        | nil => simp [tysBeq] at h
+        | cons y bs =>
+          simp only [tysBeq, Bool.and_eq_true] at h
+          simp only [List.cons.sizeOf_spec] at hs
+          rw [ih x y (by omega) h.1, ihl bs (by omega) h.2]
+    cases a <;> cases b <;> try (simp [tyBeq] at h; done)
+    case IntegerType.IntegerType | BooleanType.BooleanType | RealType.RealType => rfl
+    case BVType.BVType s w s' w' =>
+      simp only [tyBeq, Bool.and_eq_true, beq_iff_eq] at h; rw [h.1, h.2]
+    case SetType.SetType a b =>
+      simp only [tyBeq] at h; simp only [Ty.SetType.sizeOf_spec] at hk
+      rw [ih a b (by omega) h]
+    case MapType.MapType a b a' b' =>
+      simp only [tyBeq, Bool.and_eq_true] at h; simp only [Ty.MapType.sizeOf_spec] at hk
+      rw [ih a a' (by omega) h.1, ih b b' (by omega) h.2]
+    case ADTType.ADTType s as s' bs =>
+      cases as <;> cases bs <;> simp [tyBeq] at h
+      rw [h]
+    case FunctionType.FunctionType ts t ts' t' =>
+      simp only [tyBeq, Bool.and_eq_true] at h; simp only [Ty.FunctionType.sizeOf_spec] at hk
+      rw [hl ts ts' (by omega) h.1, ih t t' (by omega) h.2]
+    case TupleType.TupleType ts ts' =>
+      simp only [tyBeq] at h; simp only [Ty.TupleType.sizeOf_spec] at hk
+      rw [hl ts ts' (by omega) h]
+
+theorem tyBeq_eq (a b : Ty) (h : tyBeq a b = true) : a = b :=
+  tyBeq_eq_k _ a b (Nat.lt_succ_self _) h
+
+theorem tysBeq_eq : ∀ (a b : List Ty), tysBeq a b = true → a = b
+  | [], [], _ => rfl
+  | t :: ts, t' :: ts', h => by
+    simp only [tysBeq, Bool.and_eq_true] at h; rw [tyBeq_eq t t' h.1, tysBeq_eq ts ts' h.2]
+  | [], _ :: _, h | _ :: _, [], h => by simp [tysBeq] at h
+
+/-- The applications of the function values of the type of functions from `As` to `B` call `s`:
+its first parameter is the function value, and the others the arguments. -/
+def IsApp (s : Sig) (As : List Ty) (B : Ty) : Prop :=
+  s.app = true ∧ s.params.map Prod.snd = .FunctionType As B :: As ∧ s.ret = B
+
+/-- The function that the applications of the function values from `As` to `B` call. -/
+def findApp (S : List Sig) (As : List Ty) (B : Ty) : Option Sig :=
+  S.find? fun s =>
+    s.app && tysBeq (s.params.map Prod.snd) (.FunctionType As B :: As) && tyBeq s.ret B
+
+/-- The types of functions whose values the bridge compares: those that a dispatcher of `S`
+applies, whose typing says how the semantics compares them (`AppSig`). -/
+def FunEq (S : List Sig) (T : Ty) : Prop :=
+  ∃ As B, T = .FunctionType As B ∧ (findApp S As B).isSome
+
+theorem findApp_spec {S : List Sig} {As : List Ty} {B : Ty} {s : Sig}
+    (h : findApp S As B = some s) : s ∈ S ∧ IsApp s As B := by
+  have hp := List.find?_some h
+  simp only [Bool.and_eq_true] at hp
+  exact ⟨List.mem_of_find?_eq_some h, hp.1.1, tysBeq_eq _ _ hp.1.2, tyBeq_eq _ _ hp.2⟩
 
 /-- The signature of the function `f`. -/
 def findSig (S : List Sig) (f : Id) : Option Sig := S.find? (·.name == f)
@@ -140,7 +240,7 @@ inductive HasTy (D : List Data) (S : List Sig) : List (Id × Ty) → Expr → Ty
   | implies {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .BooleanType → HasTy D S Γ b .BooleanType →
       HasTy D S Γ (.Implies a b) .BooleanType
   | equals {Γ : List (Id × Ty)} {a b : Expr} {T : Ty} : HasTy D S Γ a T → HasTy D S Γ b T →
-      EqTy D T →
+      EqTy D T ∨ FunEq S T ∨ (∃ A, T = .SetType A ∧ FunEq S A) →
       HasTy D S Γ (.Equals a b) .BooleanType
   | plus {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .IntegerType → HasTy D S Γ b .IntegerType →
       HasTy D S Γ (.Plus a b) .IntegerType
@@ -268,6 +368,12 @@ inductive HasTy (D : List Data) (S : List Sig) : List (Id × Ty) → Expr → Ty
       args.length = s.params.length →
       (∀ p ∈ args.zip (s.params.map Prod.snd), HasTy D S Γ p.1 p.2) →
       HasTy D S Γ (.FunctionInvocation s.name [] args) s.ret
+  /-- An application of a function value, where `S` has the function that the applications of
+  the function values of its type call. -/
+  | app {Γ : List (Id × Ty)} {f : Expr} {args : List Expr} {As : List Ty} {B : Ty} {s : Sig} :
+      findApp S As B = some s → HasTy D S Γ f (.FunctionType As B) →
+      args.length = As.length → (∀ p ∈ args.zip As, HasTy D S Γ p.1 p.2) →
+      HasTy D S Γ (.Application f args) B
   | assume {Γ : List (Id × Ty)} {p b : Expr} {T : Ty} : HasTy D S Γ p .BooleanType → HasTy D S Γ b T →
       HasTy D S Γ (.Assume p b) T
   | adt {Γ : List (Id × Ty)} {c : Id} {d : Data} {i : Nat} {fs : List (Id × Ty)} {args : List Expr} :
@@ -282,24 +388,38 @@ inductive HasTy (D : List Data) (S : List Sig) : List (Id × Ty) → Expr → Ty
       HasTy D S Γ (.ADTSelector a x) T
   | setEmpty {Γ : List (Id × Ty)} {A : Ty} : FragTy D (.SetType A) →
       HasTy D S Γ (.FiniteSet [] A) (.SetType A)
-  | setOne {Γ : List (Id × Ty)} {a : Expr} {A : Ty} : HasTy D S Γ a A → EqTy D A →
+  | setOne {Γ : List (Id × Ty)} {a : Expr} {A : Ty} : HasTy D S Γ a A → SetEl D A →
       HasTy D S Γ (.FiniteSet [a] A) (.SetType A)
   | setAdd {Γ : List (Id × Ty)} {s a : Expr} {A : Ty} : HasTy D S Γ s (.SetType A) → HasTy D S Γ a A →
+      EqTy D A ∨ FunEq S A →
       HasTy D S Γ (.SetAdd s a) (.SetType A)
   | elementOf {Γ : List (Id × Ty)} {a s : Expr} {A : Ty} : HasTy D S Γ a A → HasTy D S Γ s (.SetType A) →
+      EqTy D A ∨ FunEq S A →
       HasTy D S Γ (.ElementOfSet a s) .BooleanType
   | subsetOf {Γ : List (Id × Ty)} {s u : Expr} {A : Ty} : HasTy D S Γ s (.SetType A) → HasTy D S Γ u (.SetType A) →
+      EqTy D A ∨ FunEq S A →
       HasTy D S Γ (.SubsetOf s u) .BooleanType
   | setUnion {Γ : List (Id × Ty)} {s u : Expr} {A : Ty} : HasTy D S Γ s (.SetType A) → HasTy D S Γ u (.SetType A) →
+      EqTy D A ∨ FunEq S A →
       HasTy D S Γ (.SetUnion s u) (.SetType A)
   | setInter {Γ : List (Id × Ty)} {s u : Expr} {A : Ty} : HasTy D S Γ s (.SetType A) → HasTy D S Γ u (.SetType A) →
+      EqTy D A ∨ FunEq S A →
       HasTy D S Γ (.SetIntersection s u) (.SetType A)
   | setDiff {Γ : List (Id × Ty)} {s u : Expr} {A : Ty} : HasTy D S Γ s (.SetType A) → HasTy D S Γ u (.SetType A) →
+      EqTy D A ∨ FunEq S A →
       HasTy D S Γ (.SetDifference s u) (.SetType A)
   | mapApply {Γ : List (Id × Ty)} {m k : Expr} {A B : Ty} : HasTy D S Γ m (.MapType A B) → HasTy D S Γ k A →
       HasTy D S Γ (.MapApply m k) B
   | mapUpdated {Γ : List (Id × Ty)} {m k w : Expr} {A B : Ty} : HasTy D S Γ m (.MapType A B) → HasTy D S Γ k A →
       HasTy D S Γ w B → HasTy D S Γ (.MapUpdated m k w) (.MapType A B)
+  /-- A tuple, of a type of tuples of the bridge. -/
+  | tuple {Γ : List (Id × Ty)} {es : List Expr} {Ts : List Ty} : FragTy D (.TupleType Ts) →
+      es.length = Ts.length → (∀ p ∈ es.zip Ts, HasTy D S Γ p.1 p.2) →
+      HasTy D S Γ (.Tuple es) (.TupleType Ts)
+  /-- The component of index `i` of a tuple, from one. -/
+  | tupSel {Γ : List (Id × Ty)} {e : Expr} {Ts : List Ty} {i : Int} {T : Ty} :
+      HasTy D S Γ e (.TupleType Ts) → 1 ≤ i → Ts[(i - 1).toNat]? = some T →
+      HasTy D S Γ (.TupleSelect e i) T
   /-- An assumption that is a universal quantifier, of one parameter of `QBinder`, over a Boolean
   of the fragment. The term of an assumption is that of its body, so the quantifier has none. -/
   | assumeAll {Γ : List (Id × Ty)} {x : Id} {T U : Ty} {q b : Expr} : QBinder D S x T →
@@ -312,9 +432,11 @@ theorem HasTy.fragTy {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e :
   | var _ hT => exact hT
   | ite _ _ _ _ iha _ => exact iha
   | invoke hs _ _ _ => exact hS.ret _ (findSig_spec hs).1
+  | app _ _ _ _ ihf _ => exact ihf.2
   | assume _ _ _ ihb => exact ihb
   | assumeAll _ _ _ _ ihb => exact ihb
   | adt hc _ _ _ => exact fragTy_data hS.data (findCtor_spec hc).1
+  | tupSel _ _ hT ih => exact (fragTy_tuple ih).1 _ (List.mem_of_getElem? hT)
   | sel hx _ _ =>
     obtain ⟨hd, c, fs, hi, hj⟩ := findSel_spec hx
     exact hS.data.fields _ hd (c, fs) (List.mem_of_getElem? hi) _ (List.mem_of_getElem? hj)
@@ -327,7 +449,7 @@ theorem HasTy.fragTy {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e :
   | widen _ hwv ih => exact Int.lt_trans ih hwv
   | setEmpty hA => exact hA
   | setOne _ hE ih => exact ⟨ih, hE⟩
-  | setAdd _ _ ih _ | setUnion _ _ ih _ | setInter _ _ ih _ | setDiff _ _ ih _ => exact ih
+  | setAdd _ _ _ ih _ | setUnion _ _ _ ih _ | setInter _ _ _ ih _ | setDiff _ _ _ ih _ => exact ih
   | mapApply _ _ ih _ => exact ih.2.1
   | mapUpdated _ _ _ ih _ _ => exact ih
   | _ => trivial
@@ -335,7 +457,7 @@ theorem HasTy.fragTy {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e :
 /-- The body of `s` in `P` is `body`, and the graph `G` doesn't answer its calls. -/
 def HasBody (G : Graph) (P : Program) (s : Sig) (body : Expr) : Prop :=
   G s.name = none ∧ match P with
-  | .Program fs _ _ _ _ =>
+  | .Program fs _ _ _ _ _ =>
     lookup_fun fs s.name = .Ok (.FunDef s.name [] (s.params.map Prod.fst) body)
 
 /-- The graph `G` answers the calls of `s` to values of the types of its parameters by values of
@@ -345,14 +467,124 @@ def GraphTy (G : Graph) (D : List Data) (s : Sig) : Prop :=
     g vs = .Ok v → HasV D v s.ret ∧ ∀ vs' v', List.Forall₂ (HasV D) vs' (s.params.map Prod.snd) →
       vs.map (trV D) = vs'.map (trV D) → g vs' = .Ok v' → trV D v = trV D v'
 
-/-- Each function of `S` has a body of its type in `P`, with no type parameters, or the graph `G`
-answers its calls with values of its type. -/
-def ProgTy (G : Graph) (D : List Data) (S : List Sig) (P : Program) : Prop :=
-  (∀ s ∈ S, (∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s) ∧
-    ProgData D P
+/-- The applications of function values call `s`: it is no function of the program or of the
+graph, the application of a function value of the type of its first parameter to values of the
+types of the others is of its type, and it is the same SMT value for function values and
+arguments with the same SMT values, which have a result too, with some fuel, and where the semantics compares two
+function values of that type, they are equal exactly when they are the same SMT value. -/
+def AppSig (G : Graph) (O : Oracle) (P : Program) (D : List Data) (s : Sig) : Prop :=
+  s.app = true ∧ G s.name = none ∧
+  (match P with
+    | .Program fs _ _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd) ∧
+  (∀ n f vs v, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
+    fapply G O P n f vs = .Ok v → HasV D v s.ret) ∧
+  (∀ n f vs v f' vs', List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
+    List.Forall₂ (HasV D) (f' :: vs') (s.params.map Prod.snd) →
+    (f :: vs).map (trV D) = (f' :: vs').map (trV D) →
+    fapply G O P n f vs = .Ok v → ∃ m v', fapply G O P m f' vs' = .Ok v' ∧ trV D v = trV D v') ∧
+  ∀ T f g c, s.params.head?.map Prod.snd = some T → HasV D f T → HasV D g T →
+    O.value_eq P f g = .Ok c → c = decide (trV D f = trV D g)
 
-theorem ProgTy.data {G : Graph} {D : List Data} {S : List Sig} {P : Program}
-    (h : ProgTy G D S P) : ProgData D P := h.2
+/-- The graph `G` answers the calls of `s` to a function value and arguments by whether the
+application of the function value to the arguments has no value, whatever the fuel: `s` says
+where the applications fail. -/
+def FailSig (G : Graph) (O : Oracle) (P : Program) (s : Sig) : Prop :=
+  ∃ g, G s.name = some g ∧ ∀ f vs, ∃ b, g (f :: vs) = .Ok (.BoolV b) ∧
+    (b = true ↔ ∀ n a, fapply G O P n f vs ≠ .Ok a)
+
+mutual
+/-- Whether the variable `y` occurs in `e` outside of any binder: conservatively, `false` for the
+expressions that bind variables and those that this doesn't look into. -/
+def occursFree (y : Id) : Expr → Bool
+  | .Variable x => decide (x = y)
+  | .Assume p b => occursFree y p || occursFree y b
+  | .Application f args => occursFree y f || occursFreeL y args
+  | .UninterpretedCall _ _ args => occursFreeL y args
+  | .FunctionInvocation _ _ args => occursFreeL y args
+  | .IfExpr c a b => occursFree y c || occursFree y a || occursFree y b
+  | .ADT _ _ args => occursFreeL y args
+  | .IsConstructor a _ => occursFree y a
+  | .ADTSelector a _ => occursFree y a
+  | .Equals a b => occursFree y a || occursFree y b
+  | .And es => occursFreeL y es
+  | .Or es => occursFreeL y es
+  | .Implies a b => occursFree y a || occursFree y b
+  | .Not a => occursFree y a
+  | .Plus a b => occursFree y a || occursFree y b
+  | .Minus a b => occursFree y a || occursFree y b
+  | .UMinus a => occursFree y a
+  | .Times a b => occursFree y a || occursFree y b
+  | .LessThan a b => occursFree y a || occursFree y b
+  | .GreaterThan a b => occursFree y a || occursFree y b
+  | .LessEquals a b => occursFree y a || occursFree y b
+  | .GreaterEquals a b => occursFree y a || occursFree y b
+  | .Tuple es => occursFreeL y es
+  | .TupleSelect a _ => occursFree y a
+  | .FiniteSet es _ => occursFreeL y es
+  | .SetAdd a b => occursFree y a || occursFree y b
+  | .ElementOfSet a b => occursFree y a || occursFree y b
+  | .MapApply a b => occursFree y a || occursFree y b
+  | .MapUpdated a b c => occursFree y a || occursFree y b || occursFree y c
+  | _ => false
+/-- `occursFree` in one of the expressions. -/
+def occursFreeL (y : Id) : List Expr → Bool
+  | [] => false
+  | e :: es => occursFree y e || occursFreeL y es
+end
+
+/-- The values that the closure `c` captures: those of the variables of its environment that occur
+free in its body (`occursFree`) and are none of its parameters. -/
+def Captures (c w : Value) : Prop :=
+  ∃ ps b tys vars y, c = .ClosureV ps b (.Env tys vars) ∧ y ∉ param_ids ps ∧
+    occursFree y b = true ∧ lookup_var vars y = .Ok w
+
+/-- The values that `w` holds: itself, and those that its elements, fields, entries and keys
+hold. -/
+inductive Within : Value → Value → Prop
+  | refl (v : Value) : Within v v
+  | tuple {v x : Value} {xs : List Value} : x ∈ xs → Within v x → Within v (.TupleV xs)
+  | adt {v x : Value} {c : Id} {tps : List Ty} {xs : List Value} : x ∈ xs → Within v x →
+      Within v (.ADTV c tps xs)
+  | set {v x : Value} {t : Ty} {xs : List Value} : x ∈ xs → Within v x → Within v (.SetV t xs)
+  | bag {v x : Value} {t : Ty} {es : List BagEntry} {n : Int} : BagEntry.BagEntry x n ∈ es →
+      Within v x → Within v (.BagV t es)
+  | mapKey {v k x : Value} {a b : Ty} {es : List MapEntry} {d : Value} : MapEntry.MapEntry k x ∈ es →
+      Within v k → Within v (.MapV a b es d)
+  | mapValue {v k x : Value} {a b : Ty} {es : List MapEntry} {d : Value} : MapEntry.MapEntry k x ∈ es →
+      Within v x → Within v (.MapV a b es d)
+  | mapDefault {v d : Value} {a b : Ty} {es : List MapEntry} : Within v d → Within v (.MapV a b es d)
+
+/-- `rank` orders the codes of function values so that a closure comes after the function values
+that the values it captures hold. Under intensional equality, ranking a code by the size of the
+values it codes does: a closure holds the values it captures, and so can't be equal to one. -/
+def CapRanked (rank : Int → Int) : Prop :=
+  ∀ c w ps b e, Captures c w → Within (.ClosureV ps b e) w →
+    rank (funCode (.ClosureV ps b e)) < rank (funCode c)
+
+/-- The functions of `S` that order function values (`Sig.ord`) are answered by the graph `G` with
+a rank of the codes of the values that decreases along captures (`CapRanked`): a condition on the
+coding of function values, which Inox only relies on under intensional equality. -/
+def OrdOk (G : Graph) (S : List Sig) : Prop :=
+  ∃ rank : Int → Int, ∀ s ∈ S, s.ord = true → CapRanked rank ∧
+    ∃ g, G s.name = some g ∧ ∀ v, g [v] = .Ok (.IntV (rank (funCode v)))
+
+/-- Each function of `S` has a body of its type in `P`, with no type parameters, or the graph `G`
+answers its calls with values of its type, or it is what the applications of the function values
+of a type call (`AppSig`), and those that say where the applications of function values fail do
+(`FailSig`), and those that order function values do (`OrdOk`). -/
+def ProgTy (G : Graph) (O : Oracle) (D : List Data) (S : List Sig) (P : Program) : Prop :=
+  (∀ s ∈ S, (s.app = false ∧
+      ((∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s)) ∨
+    AppSig G O P D s) ∧ ProgData D P ∧ (∀ s ∈ S, s.fail = true → FailSig G O P s) ∧ OrdOk G S
+
+theorem ProgTy.data {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
+    (h : ProgTy G O D S P) : ProgData D P := h.2.1
+
+theorem ProgTy.fails {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
+    (h : ProgTy G O D S P) : ∀ s ∈ S, s.fail = true → FailSig G O P s := h.2.2.1
+
+theorem ProgTy.ords {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
+    (h : ProgTy G O D S P) : OrdOk G S := h.2.2.2
 
 section Calls
 variable {G : Graph} {O : Oracle} {P : Program} {n : Int}
@@ -372,10 +604,27 @@ theorem fcall_body {s : Sig} {body : Expr} (h : HasBody G P s body) (hn : ¬n �
       | .OutOfFuel => .OutOfFuel := by
   obtain ⟨hG, hl⟩ := h
   cases P with
-  | Program fs _ _ _ _ =>
+  | Program fs _ _ _ _ _ =>
   dsimp only at hl
   rw [fcall, dite_eq_right_of_eq_false (eq_false hn), hG]
   simp only [hl]; rfl
+
+/-- What the applications of function values call is not called as a function. -/
+theorem AppSig.no_call {D : List Data} {s : Sig} (h : AppSig G O P D s) (tps tenv vs)
+    (v : Value) : fcall G O P n s.name tps tenv vs ≠ .Ok v := by
+  obtain ⟨-, hg, hp, -⟩ := h
+  intro hc
+  by_cases hn : n ≤ 0
+  · rw [fcall_zero hn] at hc; cases hc
+  cases P with
+  | Program fs _ _ _ _ _ =>
+  dsimp only at hp
+  rw [fcall, dite_eq_right_of_eq_false (eq_false hn), hg] at hc
+  dsimp only at hc
+  cases hl : lookup_fun fs s.name with
+  | Ok fd => exact hp fd hl
+  | Stuck => rw [hl] at hc; cases hc
+  | OutOfFuel => rw [hl] at hc; cases hc
 
 end Calls
 
@@ -401,6 +650,97 @@ def _root_.Inox.Semantics.Ty.valTy : Ty → Ty
   | .MapType _ B => B
   | _ => .UnitType
 
+/-- The type of the results of the functions of a type of functions. -/
+def _root_.Inox.Semantics.Ty.res : Ty → Ty
+  | .FunctionType _ B => B
+  | _ => .UnitType
+
+/-- The type of the component of index `i`, from one, of a type of tuples. -/
+def _root_.Inox.Semantics.Ty.comp : Ty → Int → Ty
+  | .TupleType Ts, i => (Ts[(i - 1).toNat]?).getD .UnitType
+  | _, _ => .UnitType
+
+mutual
+/-- The type of the expression `e` of the fragment: the type of a tuple chooses the datatype of
+its term, and that of a component the operators of the terms over it. -/
+def tyE (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Ty
+  | .Variable x => (Γ.lookup x).getD .UnitType
+  | .IntegerLiteral _ => .IntegerType
+  | .BooleanLiteral _ | .And _ | .Or _ | .Not _ | .Implies _ _ | .Equals _ _ | .LessThan _ _
+  | .GreaterThan _ _ | .LessEquals _ _ | .GreaterEquals _ _ | .IsConstructor _ _
+  | .ElementOfSet _ _ | .SubsetOf _ _ | .Forall _ _ => .BooleanType
+  | .BVLiteral s w _ => .BVType s w
+  | .FractionLiteral _ _ => .RealType
+  | .IfExpr _ a _ => tyE D S Γ a
+  | .Plus a _ | .Minus a _ | .Times a _ | .Division a _ | .Remainder a _ | .Modulo a _
+  | .UMinus a | .BVNot a | .BVAnd a _ | .BVOr a _ | .BVXor a _ | .BVShiftLeft a _
+  | .BVAShiftRight a _ | .BVLShiftRight a _ => tyE D S Γ a
+  | .BVUnsignedToSigned a =>
+    match tyE D S Γ a with
+    | .BVType _ w => .BVType true w
+    | _ => .UnitType
+  | .BVSignedToUnsigned a =>
+    match tyE D S Γ a with
+    | .BVType _ w => .BVType false w
+    | _ => .UnitType
+  | .BVNarrowingCast a v | .BVWideningCast a v =>
+    match tyE D S Γ a with
+    | .BVType s _ => .BVType s v
+    | _ => .UnitType
+  | .FunctionInvocation f _ _ =>
+    match findSig S f with
+    | some s => s.ret
+    | none => .UnitType
+  | .Assume _ b => tyE D S Γ b
+  | .ADT c _ _ =>
+    match findCtor D c with
+    | some (d, _, _) => .ADTType d.name []
+    | none => .UnitType
+  | .ADTSelector _ x =>
+    match findSel D x with
+    | some (_, _, _, T) => T
+    | none => .UnitType
+  | .FiniteSet _ A => .SetType A
+  | .SetAdd s _ | .SetUnion s _ | .SetIntersection s _ | .SetDifference s _ => tyE D S Γ s
+  | .MapApply m _ => (tyE D S Γ m).valTy
+  | .MapUpdated m _ _ => tyE D S Γ m
+  | .Tuple es => .TupleType (tyEs D S Γ es)
+  | .Application f _ => (tyE D S Γ f).res
+  | .TupleSelect e i => (tyE D S Γ e).comp i
+  | _ => .UnitType
+
+/-- The types of the expressions `es`. -/
+def tyEs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List Expr → List Ty
+  | [] => []
+  | e :: es => tyE D S Γ e :: tyEs D S Γ es
+end
+
+theorem tyEs_eq (S : List Sig) (Γ : List (Id × Ty)) :
+    ∀ es : List Expr, tyEs D S Γ es = es.map (tyE D S Γ)
+  | [] => rfl
+  | e :: es => by rw [tyEs, tyEs_eq S Γ es]; rfl
+
+theorem map_eq_of_zip {α β : Type} {f : α → β} : ∀ {as : List α} {bs : List β},
+    as.length = bs.length → (∀ p ∈ as.zip bs, f p.1 = p.2) → as.map f = bs
+  | [], [], _, _ => rfl
+  | a :: as, b :: bs, hl, h => by
+    rw [List.map_cons, h (a, b) (by simp), map_eq_of_zip (by simpa using hl) fun p hp =>
+      h p (by simp only [List.zip_cons_cons]; exact .tail _ hp)]
+  | [], _ :: _, hl, _ | _ :: _, [], hl, _ => by simp at hl
+
+theorem tyE_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+    (h : HasTy D S Γ e T) : tyE D S Γ e = T := by
+  induction h with
+  | var hx _ => simp only [tyE, hx, Option.getD_some]
+  | invoke hs _ _ _ => simp only [tyE, hs]
+  | app _ _ _ _ ihf _ => simp only [tyE, ihf, Ty.res]
+  | adt hc _ _ _ => simp only [tyE, hc]
+  | sel hx _ _ => simp only [tyE, hx]
+  | tuple _ hl _ ih => simp only [tyE, tyEs_eq, map_eq_of_zip hl ih]
+  | tupSel _ _ hT ih => simp only [tyE, ih, Ty.comp, hT, Option.getD_some]
+  | mapApply _ _ ihm _ => simp only [tyE, ihm, Ty.valTy]
+  | _ => simp only [tyE, *]
+
 /-- The type of the expression `e` of the fragment, when it is of a type of maps: the type of
 the values of `MapApply` chooses the operators of its term as that of the other expressions. -/
 def mapTyE (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Ty
@@ -415,6 +755,8 @@ def mapTyE (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Ty
     match findSel D x with
     | some (_, _, _, T) => T
     | none => .UnitType
+  | .Application f _ => (tyE D S Γ f).res
+  | .TupleSelect e i => (tyE D S Γ e).comp i
   | .MapApply m _ => (mapTyE D S Γ m).valTy
   | .MapUpdated m _ _ => mapTyE D S Γ m
   | _ => .UnitType
@@ -425,9 +767,11 @@ theorem mapTyE_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | var hx _ => intro _ _ _; simp only [mapTyE, hx, Option.getD_some]
   | ite _ _ _ _ iha _ => intro _ _ h; simpa only [mapTyE] using iha h
   | invoke hs _ _ _ => intro _ _ _; simp only [mapTyE, hs]
+  | app _ hf _ _ _ _ => intro _ _ _; simp only [mapTyE, tyE_eq hf, Ty.res]
   | assume _ _ _ ihb => intro _ _ h; simpa only [mapTyE] using ihb h
   | assumeAll _ _ _ _ ihb => intro _ _ h; simpa only [mapTyE] using ihb h
   | sel hx _ _ => intro _ _ _; simp only [mapTyE, hx]
+  | tupSel he _ hT _ => intro _ _ _; simp only [mapTyE, tyE_eq he, Ty.comp, hT, Option.getD_some]
   | mapApply _ _ ihm _ => intro _ _ _; simp only [mapTyE, ihm rfl, Ty.valTy]
   | mapUpdated _ _ _ ihm _ _ => intro _ _ _; simpa only [mapTyE] using ihm rfl
   | _ => intro _ _ h; cases h
@@ -461,6 +805,8 @@ def isBv (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
     match findSel D x with
     | some (_, _, _, T) => T.isBv
     | none => false
+  | .Application f _ => (tyE D S Γ f).res.isBv
+  | .TupleSelect e i => ((tyE D S Γ e).comp i).isBv
   | _ => false
 
 theorem isBv_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
@@ -469,10 +815,12 @@ theorem isBv_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | var hx _ => simp only [isBv, hx]
   | ite _ _ _ _ iha _ => simpa only [isBv] using iha
   | invoke hs _ _ _ => simp only [isBv, hs]
+  | app _ hf _ _ _ _ => simp only [isBv, tyE_eq hf, Ty.res]
   | assume _ _ _ ihb => simpa only [isBv] using ihb
   | assumeAll _ _ _ _ ihb => simpa only [isBv] using ihb
   | mapApply hm _ _ _ => simp only [isBv, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [isBv, hx]
+  | tupSel he _ hT _ => simp only [isBv, tyE_eq he, Ty.comp, hT, Option.getD_some]
   | plus _ _ iha _ | minus _ _ iha _ | times _ _ iha _ | div _ _ iha _ | rem _ _ iha _
     | mod _ _ iha _
     | uminus _ iha | bvPlus _ _ iha _ | bvMinus _ _ iha _ | bvTimes _ _ iha _
@@ -511,6 +859,8 @@ def isSigned (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bo
     match findSel D x with
     | some (_, _, _, T) => T.isSigned
     | none => false
+  | .Application f _ => (tyE D S Γ f).res.isSigned
+  | .TupleSelect e i => ((tyE D S Γ e).comp i).isSigned
   | _ => false
 
 theorem isSigned_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
@@ -519,10 +869,12 @@ theorem isSigned_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | var hx _ => simp only [isSigned, hx]
   | ite _ _ _ _ iha _ => simpa only [isSigned] using iha
   | invoke hs _ _ _ => simp only [isSigned, hs]
+  | app _ hf _ _ _ _ => simp only [isSigned, tyE_eq hf, Ty.res]
   | assume _ _ _ ihb => simpa only [isSigned] using ihb
   | assumeAll _ _ _ _ ihb => simpa only [isSigned] using ihb
   | mapApply hm _ _ _ => simp only [isSigned, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [isSigned, hx]
+  | tupSel he _ hT _ => simp only [isSigned, tyE_eq he, Ty.comp, hT, Option.getD_some]
   | @bvLit Γ s _ _ _ _ _ => cases s <;> rfl
   | plus _ _ iha _ | minus _ _ iha _ | times _ _ iha _ | div _ _ iha _ | rem _ _ iha _
     | mod _ _ iha _
@@ -565,6 +917,8 @@ def width (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Int
     match findSel D x with
     | some (_, _, _, T) => T.width
     | none => 0
+  | .Application f _ => (tyE D S Γ f).res.width
+  | .TupleSelect e i => ((tyE D S Γ e).comp i).width
   | _ => 0
 
 theorem width_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
@@ -573,10 +927,12 @@ theorem width_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | var hx _ => simp only [width, hx]
   | ite _ _ _ _ iha _ => simpa only [width] using iha
   | invoke hs _ _ _ => simp only [width, hs]
+  | app _ hf _ _ _ _ => simp only [width, tyE_eq hf, Ty.res]
   | assume _ _ _ ihb => simpa only [width] using ihb
   | assumeAll _ _ _ _ ihb => simpa only [width] using ihb
   | mapApply hm _ _ _ => simp only [width, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [width, hx]
+  | tupSel he _ hT _ => simp only [width, tyE_eq he, Ty.comp, hT, Option.getD_some]
   | plus _ _ iha _ | minus _ _ iha _ | times _ _ iha _ | div _ _ iha _ | rem _ _ iha _
     | mod _ _ iha _
     | uminus _ iha | bvPlus _ _ iha _ | bvMinus _ _ iha _ | bvTimes _ _ iha _
@@ -614,6 +970,8 @@ def isReal (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
     match findSel D x with
     | some (_, _, _, T) => T.isReal
     | none => false
+  | .Application f _ => (tyE D S Γ f).res.isReal
+  | .TupleSelect e i => ((tyE D S Γ e).comp i).isReal
   | _ => false
 
 theorem isReal_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
@@ -622,10 +980,12 @@ theorem isReal_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | var hx _ => simp only [isReal, hx]
   | ite _ _ _ _ iha _ => simpa only [isReal] using iha
   | invoke hs _ _ _ => simp only [isReal, hs]
+  | app _ hf _ _ _ _ => simp only [isReal, tyE_eq hf, Ty.res]
   | assume _ _ _ ihb => simpa only [isReal] using ihb
   | assumeAll _ _ _ _ ihb => simpa only [isReal] using ihb
   | mapApply hm _ _ _ => simp only [isReal, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [isReal, hx]
+  | tupSel he _ hT _ => simp only [isReal, tyE_eq he, Ty.comp, hT, Option.getD_some]
   | plus _ _ iha _ | minus _ _ iha _ | times _ _ iha _ | div _ _ iha _ | rem _ _ iha _
     | uminus _ iha | bvPlus _ _ iha _ | bvMinus _ _ iha _ | bvTimes _ _ iha _
     | bvDiv _ _ iha _ | bvRem _ _ iha _ | bvNeg _ iha | bvNot _ iha | rPlus _ _ iha _
@@ -738,6 +1098,13 @@ def tr (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → SmtTerm
     match findSig S f with
     | some s => spine (.UConst (nm f) (s.toDef D).ty) (trs D S Γ args)
     | none => .Boolean false
+  | .Application f args =>
+    match tyE D S Γ f with
+    | .FunctionType As B =>
+      match findApp S As B with
+      | some s => spine (.UConst (nm s.name) (s.toDef D).ty) (tr D S Γ f :: trs D S Γ args)
+      | none => .Boolean false
+    | _ => .Boolean false
   | .Assume _ b => tr D S Γ b
   | .ADT c _ args =>
     match findCtor D c with
@@ -751,6 +1118,14 @@ def tr (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → SmtTerm
     match findSel D x with
     | some (d, i, j, _) => .Apply (.DtSel (nm d.name) d.decl i j) (tr D S Γ a)
     | none => .Boolean false
+  | .Tuple es =>
+    match trT D (.TupleType (tyEs D S Γ es)) with
+    | .Datatype s dd => spine (.DtCons s dd 0) (trs D S Γ es)
+    | _ => .Boolean false
+  | .TupleSelect e i =>
+    match trT D (tyE D S Γ e) with
+    | .Datatype s dd => .Apply (.DtSel s dd 0 (i - 1).toNat) (tr D S Γ e)
+    | _ => .Boolean false
   | .FiniteSet es A =>
     match trs D S Γ es with
     | [] => .set_empty (trT D A)
@@ -886,6 +1261,27 @@ theorem typeof_dtCons {D : List Data} (hD : DataOk D) {d : Data} (hd : d ∈ D) 
   simp only [__smtx_typeof, __smtx_typeof_guard_wf, native_ite, hD.wf d hd, ↓reduceIte, cons_rec,
     ctorFields_data hD hd, hi, Option.map_some, Option.getD_some]
 
+/-- The sort of the constructor of a datatype of tuples. -/
+theorem typeof_tupCons {D : List Data} (hD : DataOk D) {d : Data} (hd : d ∈ D)
+    {Us : List SmtType} (hs : tupSorts d = some Us) :
+    __smtx_typeof (.DtCons (nm d.name) d.decl 0) = chainT (.Datatype (nm d.name) d.decl) Us := by
+  simp only [__smtx_typeof, __smtx_typeof_guard_wf, native_ite, hD.wf d hd, ↓reduceIte, cons_rec,
+    (tupSorts_spec hs).2, Option.map_some, Option.getD_some]
+
+theorem tyEs_of {S : List Sig} {Γ : List (Id × Ty)} {es : List Expr} {Ts : List Ty}
+    (hl : es.length = Ts.length) (h : ∀ p ∈ es.zip Ts, HasTy D S Γ p.1 p.2) :
+    tyEs D S Γ es = Ts := by
+  rw [tyEs_eq]
+  exact map_eq_of_zip hl fun p hp => tyE_eq (h p hp)
+
+theorem forall₂_left_of_mem {α β : Type} {R : α → β → Prop} : ∀ {l : List α} {m : List β},
+    List.Forall₂ R l m → ∀ a ∈ l, ∃ b ∈ m, R a b
+  | _ :: _, _ :: _, .cons h hs, a, ha => by
+    rcases List.mem_cons.mp ha with rfl | ha
+    · exact ⟨_, .head _, h⟩
+    · obtain ⟨b, hb, hr⟩ := forall₂_left_of_mem hs a ha
+      exact ⟨b, .tail _ hb, hr⟩
+
 /-- The translation of an expression of type `T` is a term of the sort of `T`. -/
 theorem tr_typeof {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : HasTy D S Γ e T) : __smtx_typeof (tr D S Γ e) = trT D T := by
@@ -964,6 +1360,25 @@ theorem tr_typeof {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Ex
     apply forall₂_map_left
     exact forall₂_of_zip_map (g := Prod.snd) (R := fun a T => __smtx_typeof (tr D S Γ a) = trT D T)
       (by simpa using hl) ih (hS.params s hmem)
+  | @app Γ f args As B s hs hf hl _ ihf ih =>
+    obtain ⟨hmem, -, hps, hret⟩ := findApp_spec hs
+    simp only [tr, tyE_eq hf, hs, trs_eq]
+    subst hret
+    apply typeof_spine hS.data s.params _ _ rfl
+      (typeof_uconst_wf (toDef_ty_wf hS.data (hS.params s hmem) (hS.ret s hmem)))
+    show List.Forall₂ _ ((f :: args).map (tr D S Γ)) s.params
+    apply forall₂_map_left
+    refine forall₂_of_zip_map (g := Prod.snd)
+      (R := fun a T => __smtx_typeof (tr D S Γ a) = trT D T)
+      (by have := congrArg List.length hps; simp only [List.length_map, List.length_cons] at this ⊢
+          omega) ?_
+      (hS.params s hmem)
+    rw [hps]
+    intro p hp
+    simp only [List.zip_cons_cons, List.mem_cons] at hp
+    rcases hp with rfl | hp
+    · exact ihf
+    · exact ih p hp
   | assume _ _ _ ihb => simpa only [tr] using ihb
   | assumeAll _ _ _ _ ihb => simpa only [tr] using ihb
   | @adt Γ c d i fs args hc hl _ ih =>
@@ -976,6 +1391,23 @@ theorem tr_typeof {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Ex
       (R := fun a T => __smtx_typeof (tr D S Γ a) = trT D T) hl ih
       (hS.data.fields d hd (c, fs) (List.mem_of_getElem? hi))).imp
       fun _ _ h => ⟨h.1, trT_ne hS.data h.2⟩
+  | @tuple Γ es Ts hT hl hes ih =>
+    obtain ⟨hTs, d, hf, hd, hs, hT'⟩ := fragTy_tuple hT
+    simp only [tr, tyEs_of hl hes, hT', trs_eq]
+    apply typeof_spine_chain _ _ _ rfl (typeof_tupCons hS.data hd hs)
+    rw [trTs_eq, List.forall₂_map_left_iff, List.forall₂_map_right_iff]
+    exact forall₂_of_zip hl fun p hp =>
+      ⟨ih p hp, trT_ne hS.data (hTs _ (List.of_mem_zip hp).2)⟩
+  | @tupSel Γ e Ts i T he hi hT ih =>
+    obtain ⟨hTs, d, hf, hd, hs, hT'⟩ := fragTy_tuple (he.fragTy hS)
+    rw [hT'] at ih
+    simp only [tr, tyE_eq he, hT']
+    generalize (i - 1).toNat = j at hT
+    have hret : __smtx_ret_typeof_sel (nm d.name) d.decl 0 j = trT D T := by
+      simp [__smtx_ret_typeof_sel, ret_typeof_sel_rec, (tupSorts_spec hs).2, trTs_eq, hT]
+    simp [__smtx_typeof, ih, hret, __smtx_typeof_guard_wf,
+      trT_wf hS.data (hTs T (List.mem_of_getElem? hT)),
+      __smtx_typeof_guard, __smtx_typeof_apply, native_ite, native_Teq]
   | @setEmpty Γ A hA =>
     have hwf := trT_wf hS.data (T := .SetType A) hA
     simp only [trT] at hwf
@@ -984,18 +1416,18 @@ theorem tr_typeof {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Ex
     have hwf := trT_wf hS.data (T := .SetType A) ⟨ha.fragTy hS, hE⟩
     simp only [trT] at hwf
     simp [tr, trs, __smtx_typeof, ih, __smtx_typeof_guard_wf, hwf, native_ite, trT]
-  | @setAdd Γ s a A hs ha ihs iha =>
+  | @setAdd Γ s a A hs ha _ ihs iha =>
     have hwf := trT_wf hS.data (T := .SetType A) (hs.fragTy hS)
     simp only [trT] at hwf ihs
     simp [tr, __smtx_typeof, ihs, iha, __smtx_typeof_guard_wf, hwf, native_ite, trT,
       __smtx_typeof_sets_op_2, native_Teq]
-  | elementOf _ _ iha ihs =>
+  | elementOf _ _ _ iha ihs =>
     simp only [trT] at ihs
     simp [tr, __smtx_typeof, ihs, iha, __smtx_typeof_set_member, native_ite, native_Teq, trT]
-  | subsetOf _ _ ihs ihu =>
+  | subsetOf _ _ _ ihs ihu =>
     simp only [trT] at ihs ihu
     simp [tr, __smtx_typeof, ihs, ihu, __smtx_typeof_sets_op_2_ret, native_ite, native_Teq, trT]
-  | setUnion _ _ ihs ihu | setInter _ _ ihs ihu | setDiff _ _ ihs ihu =>
+  | setUnion _ _ _ ihs ihu | setInter _ _ _ ihs ihu | setDiff _ _ _ ihs ihu =>
     simp only [trT] at ihs ihu
     simp [tr, __smtx_typeof, ihs, ihu, __smtx_typeof_sets_op_2, native_ite, native_Teq, trT]
   | mapApply _ _ ihm ihk =>
@@ -1109,15 +1541,24 @@ def VarsOk (Γ : List (Id × Ty)) (env : Env) (M : SmtModel) : Prop :=
 /-- The calls with `n` fuel of the functions of `S` to arguments of their types give values of
 their types. -/
 def CallTy (n : Int) : Prop :=
-  ∀ s ∈ S, ∀ tenv vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
-    fcall G O P n s.name [] tenv vs = .Ok v → HasV D v s.ret
+  (∀ s ∈ S, ∀ tenv vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
+    fcall G O P n s.name [] tenv vs = .Ok v → HasV D v s.ret) ∧
+  (∀ s ∈ S, s.app = true → ∀ f vs v, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
+    fapply G O P n f vs = .Ok v → HasV D v s.ret) ∧
+  ∀ s ∈ S, s.app = true → ∀ T f g c, s.params.head?.map Prod.snd = some T → HasV D f T →
+    HasV D g T → O.value_eq P f g = .Ok c → c = decide (trV D f = trV D g)
 
 /-- The calls with `n` fuel of the functions of `S` agree with the constants of the functions in
 `M`. -/
 def CallsOk (n : Int) (M : SmtModel) : Prop :=
-  ∀ s ∈ S, ∀ tenv vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
+  (∀ s ∈ S, ∀ tenv vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
     fcall G O P n s.name [] tenv vs = .Ok v →
-    applyAll M (__smtx_model_eval M (.UConst (nm s.name) (s.toDef D).ty)) (vs.map (trV D)) = trV D v
+    applyAll M (__smtx_model_eval M (.UConst (nm s.name) (s.toDef D).ty)) (vs.map (trV D)) =
+      trV D v) ∧
+  ∀ s ∈ S, s.app = true → ∀ f vs v, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
+    fapply G O P n f vs = .Ok v →
+    applyAll M (__smtx_model_eval M (.UConst (nm s.name) (s.toDef D).ty))
+      ((f :: vs).map (trV D)) = trV D v
 
 /-- What the agreement says of `e`: its values are of type `T`, and are those of its term in the
 models where the calls and the variables agree. -/
@@ -1127,6 +1568,16 @@ def Ev (n : Int) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Prop :=
       __smtx_model_eval M (tr D S Γ e) = trV D v
 
 variable {G O P D S}
+
+/-- The calls agree with the functions of a model whose functions are those of a model that they
+agree with. -/
+theorem CallsOk.of_same {n : Int} {M M' : SmtModel}
+    (h : ∀ s ∈ S, ∀ ws,
+      applyAll M' (__smtx_model_eval M' (.UConst (nm s.name) (s.toDef D).ty)) ws =
+        applyAll M (__smtx_model_eval M (.UConst (nm s.name) (s.toDef D).ty)) ws)
+    (hc : CallsOk G O P D S n M) : CallsOk G O P D S n M' :=
+  ⟨fun s hs tenv vs v hvs hcall => (h s hs _).trans (hc.1 s hs tenv vs v hvs hcall),
+    fun s hs happ f vs v hvs hcall => (h s hs _).trans (hc.2 s hs happ f vs v hvs hcall)⟩
 
 theorem ev_list {n : Int} {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) :
     ∀ (args : List Expr) (Ts : List Ty) (vs : List Value), args.length = Ts.length →
@@ -1230,7 +1681,7 @@ theorem trV_ne_regLan {D : List Data} (hD : DataOk D) {x : Value} {T : Ty} (hx :
   rw [(agrees_trV hD default x T hx).1]
   rcases fragTy_cases (hasV_fragTy hx) with
     rfl | rfl | rfl | ⟨sg, w, _, rfl⟩ | ⟨d, hd, rfl⟩ | ⟨A, _, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
-      ⟨As, B, rfl⟩
+      ⟨As, B, rfl⟩ | ⟨Ts, rfl⟩
   · simp [trT]
   · simp [trT]
   · simp [trT]
@@ -1239,6 +1690,8 @@ theorem trV_ne_regLan {D : List Data} (hD : DataOk D) {x : Value} {T : Ty} (hx :
   · simp [trT]
   · simp [trT]
   · simp [trT]
+  · obtain ⟨_, d, _, _, _, hT⟩ := fragTy_tuple (hasV_fragTy hx)
+    rw [hT]; simp
 
 open Classical in
 /-- The equality of the models on the values of a type is that of their SMT values. -/
@@ -1253,6 +1706,37 @@ theorem eval_eq_trV {D : List Data} (hD : DataOk D) {x y : Value} {T : Ty} (hx :
 section Sets
 variable {G : Graph} {O : Oracle}
 
+theorem resolve_all_of (hO : O.Sound) (tenv : List TypeBinding) : ∀ Ts : List Ty,
+    (∀ T ∈ Ts, O.resolve tenv T = T) → O.resolve_all tenv Ts = Ts
+  | [], _ => by rw [hO.resolve_all]
+  | T :: Ts, h => by
+    rw [hO.resolve_all]
+    dsimp only
+    rw [h T (.head _), resolve_all_of hO tenv Ts fun U hU => h U (.tail _ hU)]
+
+mutual
+/-- A type of the bridge has no type parameter to resolve. -/
+theorem resolve_frag {D : List Data} (hO : O.Sound) (tenv : List TypeBinding) :
+    ∀ T, FragTy D T → O.resolve tenv T = T
+  | .IntegerType, _ | .BooleanType, _ | .RealType, _ | .BVType _ _, _ => by rw [hO.resolve]
+  | .SetType A, h => by rw [hO.resolve]; dsimp only; rw [resolve_frag hO tenv A h.1]
+  | .MapType A B, h => by
+    rw [hO.resolve]; dsimp only; rw [resolve_frag hO tenv A h.1, resolve_frag hO tenv B h.2.1]
+  | .FunctionType As B, h => by
+    rw [hO.resolve]; dsimp only; rw [resolve_frags hO tenv As h.1, resolve_frag hO tenv B h.2]
+  | .TupleType Ts, h => by rw [hO.resolve]; dsimp only; rw [resolve_frags hO tenv Ts h.1]
+  | .ADTType s [], _ => by rw [hO.resolve]; dsimp only; rw [hO.resolve_all]
+  | .ADTType _ (_ :: _), h | .UnitType, h | .CharType, h | .StringType, h | .FPType _ _, h
+  | .RoundingModeType, h | .TypeParameter _, h | .BagType _, h
+  | .RefinementType _ _ _, h | .PropType, h
+  | .PiType _ _, h | .SigmaType _ _, h => absurd h id
+theorem resolve_frags {D : List Data} (hO : O.Sound) (tenv : List TypeBinding) :
+    ∀ Ts, FragTys D Ts → O.resolve_all tenv Ts = Ts
+  | [], _ => by rw [hO.resolve_all]
+  | T :: Ts, h => by
+    rw [hO.resolve_all]; dsimp only; rw [resolve_frag hO tenv T h.1, resolve_frags hO tenv Ts h.2]
+end
+
 theorem resolve_fragTy {D : List Data} (hO : O.Sound) (tenv : List TypeBinding) :
     ∀ T, FragTy D T → Fo T → O.resolve tenv T = T :=
   fragTy_induct (motive := fun T => Fo T → O.resolve tenv T = T)
@@ -1262,16 +1746,50 @@ theorem resolve_fragTy {D : List Data} (hO : O.Sound) (tenv : List TypeBinding) 
     (fun A _ ih h => by rw [hO.resolve]; dsimp only; rw [ih h])
     (fun A B _ _ _ ihA ihB h => by rw [hO.resolve]; dsimp only; rw [ihA h.1, ihB h.2])
     (fun _ _ _ h => absurd h id)
+    (fun Ts _ ih h => by
+      rw [hO.resolve]
+      dsimp only
+      have h1 : ∀ T ∈ Ts, Fo T := fos_iff.mp (by simpa only [Fo] using h)
+      rw [resolve_all_of hO tenv Ts fun T hT => ih T hT (h1 T hT)])
+
+/-- The semantics compares the values of the type `A` as their SMT values, where it compares
+them: always at a type without functions, and where the comparison has a result at a type of
+functions that a dispatcher applies. -/
+def CmpV (O : Oracle) (P : Program) (D : List Data) (A : Ty) : Prop :=
+  ∀ x y c, HasV D x A → HasV D y A → O.value_eq P x y = .Ok c →
+    c = decide (trV D x = trV D y)
+
+theorem cmpV_of_eqTy {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
+    (hPD : ProgData D P) {A : Ty} (hE : EqTy D A) : CmpV O P D A := fun x y c hx hy h => by
+  rw [value_eq_hasV hD hO P hPD hE hx hy] at h
+  cases h
+  rfl
 
 open Classical in
-theorem set_insert_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
-    (hPD : ProgData D P)
-    {xs ys : List Value} {v : Value} {A : Ty} (hE : EqTy D A) (hxs : ∀ x ∈ xs, HasV D x A)
+theorem set_contains_cmp {D : List Data} (hO : O.Sound) (P : Program)
+    {xs : List Value} {v : Value} {A : Ty} {b : Bool} (hC : CmpV O P D A)
+    (hxs : ∀ x ∈ xs, HasV D x A) (hv : HasV D v A) (h : O.set_contains P xs v = .Ok b) :
+    b = decide (trV D v ∈ xs.map (trV D)) :=
+  set_contains_ok hO P v xs b (fun x hx c hc => hC x v c (hxs x hx) hv hc) h
+
+open Classical in
+theorem subset_cmp {D : List Data} (hO : O.Sound) (P : Program)
+    {xs ys : List Value} {A : Ty} {b : Bool} (hC : CmpV O P D A)
+    (hxs : ∀ x ∈ xs, HasV D x A) (hys : ∀ y ∈ ys, HasV D y A) (h : O.subset P xs ys = .Ok b) :
+    b = decide (∀ w ∈ xs.map (trV D), w ∈ ys.map (trV D)) :=
+  subset_ok hO P ys xs b (fun x hx y hy c hc => hC y x c (hys y hy) (hxs x hx) hc) h
+
+open Classical in
+theorem set_insert_hasV {D : List Data} (hO : O.Sound) (P : Program)
+    {xs ys : List Value} {v : Value} {A : Ty} (hC : CmpV O P D A) (hxs : ∀ x ∈ xs, HasV D x A)
     (hv : HasV D v A) (h : set_insert O P xs v = .Ok ys) :
     (∀ y ∈ ys, HasV D y A) ∧
       ∀ w, w ∈ ys.map (trV D) ↔ w = trV D v ∨ w ∈ xs.map (trV D) := by
-  rw [set_insert, set_contains_hasV hD hO P hPD hE hxs hv] at h
-  dsimp only at h
+  rw [set_insert] at h
+  ok_split h
+  rename_i b hb
+  have hb' := set_contains_cmp hO P hC hxs hv hb
+  subst hb'
   by_cases hin : trV D v ∈ xs.map (trV D)
   · rw [dite_eq_left_of_eq_true (by simp only [decide_eq_true hin])] at h
     cases h
@@ -1283,9 +1801,8 @@ theorem set_insert_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Prog
     · exact hv
     · exact hxs y hy'
 
-theorem set_insert_all_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
-    (hPD : ProgData D P)
-    {A : Ty} (hE : EqTy D A) : ∀ (vs xs zs : List Value), (∀ x ∈ xs, HasV D x A) →
+theorem set_insert_all_hasV {D : List Data} (hO : O.Sound) (P : Program)
+    {A : Ty} (hC : CmpV O P D A) : ∀ (vs xs zs : List Value), (∀ x ∈ xs, HasV D x A) →
       (∀ v ∈ vs, HasV D v A) → set_insert_all O P xs vs = .Ok zs →
       (∀ z ∈ zs, HasV D z A) ∧
         ∀ w, w ∈ zs.map (trV D) ↔ w ∈ xs.map (trV D) ∨ w ∈ vs.map (trV D)
@@ -1297,8 +1814,8 @@ theorem set_insert_all_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : 
     rw [set_insert_all] at h
     ok_split h
     rename_i ys hys
-    obtain ⟨hy, hym⟩ := set_insert_hasV hD hO P hPD hE hxs (hvs v (.head _)) hys
-    obtain ⟨hz, hzm⟩ := set_insert_all_hasV hD hO P hPD hE vs ys zs hy
+    obtain ⟨hy, hym⟩ := set_insert_hasV hO P hC hxs (hvs v (.head _)) hys
+    obtain ⟨hz, hzm⟩ := set_insert_all_hasV hO P hC vs ys zs hy
       (fun a ha => hvs a (.tail _ ha)) h
     refine ⟨hz, fun w => ?_⟩
     rw [hzm, hym]
@@ -1306,8 +1823,8 @@ theorem set_insert_all_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : 
     tauto
 
 open Classical in
-theorem set_filter_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
-    (hPD : ProgData D P) {A : Ty} (hE : EqTy D A)
+theorem set_filter_hasV {D : List Data} (hO : O.Sound) (P : Program)
+    {A : Ty} (hC : CmpV O P D A)
     (ys : List Value) (keep : Bool) (hys : ∀ y ∈ ys, HasV D y A) :
     ∀ xs zs : List Value, (∀ x ∈ xs, HasV D x A) → set_filter O P xs ys keep = .Ok zs →
       zs = xs.filter fun x => decide (trV D x ∈ ys.map (trV D)) == keep
@@ -1316,11 +1833,14 @@ theorem set_filter_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Prog
     cases h
     rfl
   | x :: xs, zs, hxs, h => by
-    rw [set_filter, set_contains_hasV hD hO P hPD hE hys (hxs x (.head _))] at h
-    dsimp only at h
+    rw [set_filter] at h
+    ok_split h
+    rename_i b hb
+    have hb' := set_contains_cmp hO P hC hys (hxs x (.head _)) hb
+    subst hb'
     ok_split h
     rename_i ws hws
-    have ih := set_filter_hasV hD hO P hPD hE ys keep hys xs ws (fun a ha => hxs a (.tail _ ha)) hws
+    have ih := set_filter_hasV hO P hC ys keep hys xs ws (fun a ha => hxs a (.tail _ ha)) hws
     subst ih
     by_cases hk : decide (trV D x ∈ ys.map (trV D)) = keep
     · rw [dite_eq_left_of_eq_true (eq_true hk)] at h
@@ -1329,6 +1849,12 @@ theorem set_filter_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Prog
     · rw [dite_eq_right_of_eq_false (eq_false hk)] at h
       cases h
       rw [List.filter_cons, if_neg fun e => hk (beq_iff_eq.mp e)]
+
+/-- The set of one value is made without a comparison. -/
+theorem set_insert_all_one (hO : O.Sound) (P : Program) (x : Value) :
+    set_insert_all O P [] [x] = .Ok [x] := by
+  rw [set_insert_all, set_insert, hO.set_contains]
+  rfl
 
 end Sets
 
@@ -1443,6 +1969,22 @@ theorem ratOf_neg (p : ℚ) : ratOf (-p.num) p.den = -p := by
 theorem den_mul_ne (p q : ℚ) : (p.den : Int) * q.den ≠ 0 :=
   Int.mul_ne_zero (by exact_mod_cast p.den_ne_zero) (by exact_mod_cast q.den_ne_zero)
 
+/-- The semantics compares the values of a type whose values the typing compares as their SMT
+values: those of a type of functions, by what the dispatcher of the type says (`CallTy`). -/
+theorem cmpV_of (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
+    (hct : CallTy G O P D S n) {A : Ty} (h : EqTy D A ∨ FunEq S A) : CmpV O P D A := by
+  rcases h with hE | ⟨As, B, rfl, hfa⟩
+  · exact cmpV_of_eqTy hS.data hO P hPD hE
+  · obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp hfa
+    obtain ⟨hsS, happ, hps, -⟩ := findApp_spec hs
+    exact fun x y c hx hy hc => hct.2.2 s hsS happ _ x y c (by
+      cases hp : s.params with
+      | nil => simp [hp] at hps
+      | cons q qs =>
+        rw [hp] at hps
+        simp only [List.map_cons, List.cons.injEq] at hps
+        simp [hps.1]) hx hy hc
+
 set_option maxHeartbeats 1600000 in
 /-- The agreement: on the fragment, a value of an expression is of its type, and is the value of
 its term in every well-formed model where the calls and the variables agree. -/
@@ -1523,8 +2065,47 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     obtain ⟨hyT, hbM⟩ := ihb env _ hE hy
     refine ⟨trivial, fun M hw hc hV => ?_⟩
     simp only [tr, __smtx_model_eval, haM M hw hc hV, hbM M hw hc hV]
-    rw [value_eq_hasV hS.data hO P hPD hEq hxT hyT] at hsame
-    cases hsame
+    have hsame' : same = decide (trV D x = trV D y) := by
+      rcases hEq with hEq | ⟨As, B, rfl, hfa⟩ | ⟨A, rfl, hA⟩
+      · rw [value_eq_hasV hS.data hO P hPD hEq hxT hyT] at hsame
+        cases hsame
+        rfl
+      swap
+      · -- two sets of function values: each is a subset of the other, as their elements compare
+        obtain ⟨xs, rfl, _, hxs⟩ := hasV_set hxT
+        obtain ⟨ys, rfl, _, hys⟩ := hasV_set hyT
+        have hC := cmpV_of hO hS hPD hct (.inr hA)
+        have hiff := trV_set_eq hS.data hxs hys
+        rw [hO.value_eq] at hsame
+        dsimp only at hsame
+        ok_split hsame
+        rename_i sub hsub
+        have h1 := subset_cmp hO P hC hxs hys hsub
+        cases sub
+        · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at hsame
+          cases hsame
+          symm
+          apply decide_eq_false
+          rw [hiff]
+          intro h
+          have := (decide_eq_false_iff_not.mp h1.symm)
+          exact this fun w hw => (h w).mp hw
+        · rw [dite_eq_left_of_eq_true (eq_true rfl)] at hsame
+          rw [subset_cmp hO P hC hys hxs hsame]
+          apply decide_eq_decide.mpr
+          rw [hiff]
+          have h1' := of_decide_eq_true h1.symm
+          exact ⟨fun h2 w => ⟨h1' w, h2 w⟩, fun h w hw => (h w).mpr hw⟩
+      · obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp hfa
+        obtain ⟨hsS, happ, hps, -⟩ := findApp_spec hs
+        exact hct.2.2 s hsS happ _ x y same (by
+          cases hp : s.params with
+          | nil => simp [hp] at hps
+          | cons q qs =>
+            rw [hp] at hps
+            simp only [List.map_cons, List.cons.injEq] at hps
+            simp [hps.1]) hxT hyT hsame
+    subst hsame'
     exact eval_eq_trV hS.data hxT
   | plus ha _ iha ihb | minus ha _ iha ihb | times ha _ iha ihb =>
     intro env v hE he
@@ -1991,10 +2572,27 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     rename_i vs hvs
     have hmem := (findSig_spec hs).1
     obtain ⟨hvsT, hvsM⟩ := ev_list hE args (s.params.map Prod.snd) vs (by simpa using hl) ih hvs
-    refine ⟨hct s hmem _ vs v hvsT he, fun M hw hc hV => ?_⟩
+    refine ⟨hct.1 s hmem _ vs v hvsT he, fun M hw hc hV => ?_⟩
     simp only [tr, hs, trs_eq]
     rw [eval_spine M _ _ rfl, hvsM M hw hc hV]
-    exact hc s hmem _ vs v hvsT he
+    exact hc.1 s hmem _ vs v hvsT he
+  | @app Γ f args As B s hs hf hl hargs ihf ih =>
+    intro env v hE he
+    rw [feval] at he
+    ok_split he
+    rename_i c hcv
+    ok_split he
+    rename_i vs hvs
+    obtain ⟨hmem, happ, hps, hret⟩ := findApp_spec hs
+    obtain ⟨hcT, hcM⟩ := ihf env c hE hcv
+    obtain ⟨hvsT, hvsM⟩ := ev_list hE args As vs hl ih hvs
+    have hall : List.Forall₂ (HasV D) (c :: vs) (s.params.map Prod.snd) := by
+      rw [hps]; exact .cons hcT hvsT
+    refine ⟨hret ▸ hct.2.1 s hmem happ c vs v hall he, fun M hw hc hV => ?_⟩
+    simp only [tr, tyE_eq hf, hs, trs_eq]
+    rw [eval_spine M _ _ rfl]
+    simp only [List.map_cons, hcM M hw hc hV, hvsM M hw hc hV]
+    exact hc.2 s hmem happ c vs v hall he
   | assume _ _ ihp ihb =>
     intro env v hE he
     rw [feval] at he
@@ -2025,7 +2623,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     obtain ⟨hvsT, hvsM⟩ := ev_list hE args (fs.map Prod.snd) vs (by simpa using hl) ih hvs
     have hv : v = .ADTV c [] vs := by
       cases P with
-      | Program fns cs ss is eq =>
+      | Program fns cs ss is eq _ =>
       obtain ⟨⟨ps, hlc, _⟩, hls⟩ := hPD.1 c d i fs hc
       rw [fconstruct] at he
       simp only [hlc, hls, hO.resolve_all] at he
@@ -2046,6 +2644,45 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
       rcases List.mem_cons.mp hu with rfl | hu'
       · exact trV_ne hS.data h
       · exact ihh hu'
+  | @tuple Γ es Ts hT hl hes ih =>
+    intro env v hE he
+    rw [feval] at he
+    ok_split he
+    rename_i vs hvs
+    cases he
+    obtain ⟨hvsT, hvsM⟩ := ev_list hE es Ts vs hl ih hvs
+    obtain ⟨hTs, d, hf, hd, hs, hT'⟩ := fragTy_tuple hT
+    refine ⟨hasV_tuple_of hT hvsT, fun M hw hcl hV => ?_⟩
+    simp only [tr, tyEs_of hl hes, hT', trs_eq, trV_tuple hS.data hf hvsT]
+    rw [eval_spine M _ _ rfl, hvsM M hw hcl hV]
+    apply applyAll_ctor M _ _ (by simp [__smtx_model_eval, ctorLike])
+    intro a ha
+    simp only [List.mem_map] at ha
+    obtain ⟨u, hu, rfl⟩ := ha
+    obtain ⟨T, _, hT⟩ := forall₂_left_of_mem hvsT u hu
+    exact trV_ne hS.data hT
+  | @tupSel Γ e Ts i T he hi hT ih =>
+    intro env v hE hev
+    rw [feval] at hev
+    ok_split hev
+    rename_i w hw
+    obtain ⟨hwT, hM⟩ := ih env _ hE hw
+    obtain ⟨vs, rfl, hvs⟩ := hasV_tuple hwT
+    dsimp only at hev
+    have hvj := (nth_spec vs i v hev).2
+    have hv : HasV D v T := forall₂_getElem? hvs hvj hT
+    obtain ⟨hTs, d, hf, hd, hs, hT'⟩ := fragTy_tuple (he.fragTy hS)
+    refine ⟨hv, fun M hwf hcl hV => ?_⟩
+    have hlen : vs.length = Ts.length := hvs.length_eq
+    simp only [tr, tyE_eq he, hT', __smtx_model_eval, hM M hwf hcl hV, __smtx_model_eval_dt_sel,
+      trV_tuple hS.data hf hvs, head_applyVs, __smtx_apply_head_value, native_veq, native_ite,
+      decide_true, ↓reduceIte]
+    rw [dt_num_sels d.decl, (tupSorts_spec hs).2]
+    simp only [Option.map_some, trTs_eq, List.length_map, Option.getD_some, ← hlen]
+    generalize (i - 1).toNat = j at hvj ⊢
+    have := arg_nth_applyVs (.DtCons (nm d.name) d.decl 0) (vs.map (trV D)) j
+      (trV D v) (by simp [hvj])
+    simpa using this
   | @isCons Γ a c d i fs hc _ ih =>
     intro env v hE he
     rw [feval] at he
@@ -2086,7 +2723,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     subst hdd
     have hsel : select_field (fs'.map fun f => Param.Param f.1 f.2) vs x = .Ok v := by
       cases P with
-      | Program fns cs ss is eq =>
+      | Program fns cs ss is eq _ =>
       obtain ⟨⟨ps, hlc, hps⟩, _⟩ := hPD.1 c' d' i' fs' hc'
       simp only [hlc] at he
       rw [← select_field_params hps]
@@ -2112,7 +2749,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     rw [feval, feval_list] at he
     dsimp only [set_insert_all] at he
     cases he
-    rw [resolve_fragTy hO _ A hA.1 hA.2.1]
+    rw [resolve_frag hO _ A hA.1]
     exact ⟨hasV_set_of hA.1 hA.2 (fun _ h => nomatch h), fun M _ _ _ => by
       simp only [tr, trs, __smtx_model_eval, trV, trVl, setOf]⟩
   | @setOne Γ a A ha hEA ih =>
@@ -2133,17 +2770,15 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     have hA := hasV_fragTy hxT
     have hx1 : ∀ y ∈ [x], HasV D y A := fun y hy => by
       rw [List.mem_singleton.mp hy]; exact hxT
-    obtain ⟨hzT, hzm⟩ :=
-      set_insert_all_hasV hS.data hO P hPD hEA [x] [] zs (fun _ h => nomatch h) hx1
-      hzs
-    rw [resolve_fragTy hO _ A hA hEA.1]
-    refine ⟨hasV_set_of hA hEA hzT, fun M hw hc hV => ?_⟩
+    rw [set_insert_all_one hO P x] at hzs
+    cases hzs
+    rw [resolve_frag hO _ A hA]
+    refine ⟨hasV_set_of hA hEA hx1, fun M hw hc hV => ?_⟩
     have haM := hvM M hw hc hV
     simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at haM
     simp only [tr, trs, __smtx_model_eval, haM]
     rw [trV_singleton hS.data hxT]
-    exact (trV_set_eq hS.data hx1 hzT).mpr fun w => by rw [hzm]; simp
-  | @setAdd Γ s a A _ _ ihs iha =>
+  | @setAdd Γ s a A _ _ hCA ihs iha =>
     intro env v hE he
     rw [feval] at he
     ok_split he
@@ -2156,16 +2791,16 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     obtain ⟨hsT, hsM⟩ := ihs env _ hE (eval_set_ok hs')
     obtain ⟨hxT, hxM⟩ := iha env _ hE hx
     obtain ⟨xs, rfl, hA, hxs⟩ := hasV_set hsT
-    have hEA : EqTy D A := (hasV_fragTy hsT).2
+    have hEA : SetEl D A := (hasV_fragTy hsT).2
     simp only [set_elems] at hzs
-    obtain ⟨hzT, hzm⟩ := set_insert_hasV hS.data hO P hPD hEA hxs hxT hzs
+    obtain ⟨hzT, hzm⟩ := set_insert_hasV hO P (cmpV_of hO hS hPD hct hCA) hxs hxT hzs
     have hx1 : ∀ y ∈ [x], HasV D y A := fun y hy => by
       rw [List.mem_singleton.mp hy]; exact hxT
     refine ⟨hasV_set_of hA hEA hzT, fun M hw hc hV => ?_⟩
     simp only [tr, __smtx_model_eval, hsM M hw hc hV, hxM M hw hc hV, set_with]
     rw [trV_singleton hS.data hxT]
     exact trV_union hS.data hx1 hxs hzT fun w => by rw [hzm]; simp
-  | @elementOf Γ a s A _ _ iha ihs =>
+  | @elementOf Γ a s A _ _ hCA iha ihs =>
     intro env v hE he
     rw [feval] at he
     ok_split he
@@ -2178,15 +2813,14 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     obtain ⟨hxT, hxM⟩ := iha env _ hE hx
     obtain ⟨hsT, hsM⟩ := ihs env _ hE (eval_set_ok hs')
     obtain ⟨xs, rfl, hA, hxs⟩ := hasV_set hsT
-    have hEA : EqTy D A := (hasV_fragTy hsT).2
     simp only [set_elems] at hb
-    rw [set_contains_hasV hS.data hO P hPD hEA hxs hxT] at hb
-    cases hb
+    have hb' := set_contains_cmp hO P (cmpV_of hO hS hPD hct hCA) hxs hxT hb
+    subst hb'
     refine ⟨trivial, fun M hw hc hV => ?_⟩
     simp only [tr, __smtx_model_eval, hsM M hw hc hV, hxM M hw hc hV]
     rw [trV_member hS.data x hxs]
     simp only [trV]
-  | @subsetOf Γ s u A _ _ ihs ihu =>
+  | @subsetOf Γ s u A _ _ hCA ihs ihu =>
     intro env v hE he
     rw [feval] at he
     ok_split he
@@ -2199,16 +2833,15 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     obtain ⟨hsT, hsM⟩ := ihs env _ hE (eval_set_ok hs')
     obtain ⟨huT, huM⟩ := ihu env _ hE (eval_set_ok hu')
     obtain ⟨xs, rfl, hA, hxs⟩ := hasV_set hsT
-    have hEA : EqTy D A := (hasV_fragTy hsT).2
     obtain ⟨ys, rfl, _, hys⟩ := hasV_set huT
     simp only [set_elems] at hb
-    rw [subset_hasV hS.data hO P hPD hEA hxs hys] at hb
-    cases hb
+    have hb' := subset_cmp hO P (cmpV_of hO hS hPD hct hCA) hxs hys hb
+    subst hb'
     refine ⟨trivial, fun M hw hc hV => ?_⟩
     simp only [tr, __smtx_model_eval, hsM M hw hc hV, huM M hw hc hV]
     rw [trV_subset hS.data hxs hys]
     simp only [trV]
-  | @setUnion Γ s u A _ _ ihs ihu =>
+  | @setUnion Γ s u A _ _ hCA ihs ihu =>
     intro env v hE he
     rw [feval] at he
     ok_split he
@@ -2221,14 +2854,14 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     obtain ⟨hsT, hsM⟩ := ihs env _ hE (eval_set_ok hs')
     obtain ⟨huT, huM⟩ := ihu env _ hE (eval_set_ok hu')
     obtain ⟨xs, rfl, hA, hxs⟩ := hasV_set hsT
-    have hEA : EqTy D A := (hasV_fragTy hsT).2
+    have hEA : SetEl D A := (hasV_fragTy hsT).2
     obtain ⟨ys, rfl, _, hys⟩ := hasV_set huT
     simp only [set_elems] at hzs
-    obtain ⟨hzT, hzm⟩ := set_insert_all_hasV hS.data hO P hPD hEA ys xs zs hxs hys hzs
+    obtain ⟨hzT, hzm⟩ := set_insert_all_hasV hO P (cmpV_of hO hS hPD hct hCA) ys xs zs hxs hys hzs
     refine ⟨hasV_set_of hA hEA hzT, fun M hw hc hV => ?_⟩
     simp only [tr, __smtx_model_eval, hsM M hw hc hV, huM M hw hc hV, set_with]
     exact trV_union hS.data hxs hys hzT hzm
-  | @setInter Γ s u A _ _ ihs ihu =>
+  | @setInter Γ s u A _ _ hCA ihs ihu =>
     intro env v hE he
     rw [feval] at he
     ok_split he
@@ -2241,15 +2874,15 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     obtain ⟨hsT, hsM⟩ := ihs env _ hE (eval_set_ok hs')
     obtain ⟨huT, huM⟩ := ihu env _ hE (eval_set_ok hu')
     obtain ⟨xs, rfl, hA, hxs⟩ := hasV_set hsT
-    have hEA : EqTy D A := (hasV_fragTy hsT).2
+    have hEA : SetEl D A := (hasV_fragTy hsT).2
     obtain ⟨ys, rfl, _, hys⟩ := hasV_set huT
     simp only [set_elems] at hzs
-    have hz := set_filter_hasV hS.data hO P hPD hEA ys true hys xs zs hxs hzs
+    have hz := set_filter_hasV hO P (cmpV_of hO hS hPD hct hCA) ys true hys xs zs hxs hzs
     subst hz
     refine ⟨hasV_set_of hA hEA fun z hz => hxs z (List.mem_filter.mp hz).1, fun M hw hc hV => ?_⟩
     simp only [tr, __smtx_model_eval, hsM M hw hc hV, huM M hw hc hV, set_with]
     exact trV_inter hS.data hxs hys
-  | @setDiff Γ s u A _ _ ihs ihu =>
+  | @setDiff Γ s u A _ _ hCA ihs ihu =>
     intro env v hE he
     rw [feval] at he
     ok_split he
@@ -2262,10 +2895,10 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     obtain ⟨hsT, hsM⟩ := ihs env _ hE (eval_set_ok hs')
     obtain ⟨huT, huM⟩ := ihu env _ hE (eval_set_ok hu')
     obtain ⟨xs, rfl, hA, hxs⟩ := hasV_set hsT
-    have hEA : EqTy D A := (hasV_fragTy hsT).2
+    have hEA : SetEl D A := (hasV_fragTy hsT).2
     obtain ⟨ys, rfl, _, hys⟩ := hasV_set huT
     simp only [set_elems] at hzs
-    have hz := set_filter_hasV hS.data hO P hPD hEA ys false hys xs zs hxs hzs
+    have hz := set_filter_hasV hO P (cmpV_of hO hS hPD hct hCA) ys false hys xs zs hxs hzs
     subst hz
     refine ⟨hasV_set_of hA hEA fun z hz => hxs z (List.mem_filter.mp hz).1, fun M hw hc hV => ?_⟩
     simp only [tr, __smtx_model_eval, hsM M hw hc hV, huM M hw hc hV, set_with]
@@ -2313,17 +2946,34 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
 
 /-- The bodies of the functions of `S` are typed, so their calls give values of their types, with
 any fuel. -/
-theorem call_ty (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P) :
+theorem call_ty (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) :
     ∀ (k : Nat) (n : Int), n.toNat = k → CallTy G O P D S n
   | 0, n, hn => by
-    intro s _ tenv vs v _ hc
-    rw [fcall_zero (by omega)] at hc
-    cases hc
+    refine ⟨?_, fun s hs happ f vs v hvs hc => ?_, fun s hs happ T f g c hT hf hg he => by
+      rcases hP.1 s hs with ⟨hf', -⟩ | ha
+      · rw [hf'] at happ; cases happ
+      · exact ha.2.2.2.2.2 T f g c hT hf hg he⟩
+    · intro s _ tenv vs v _ hc
+      rw [fcall_zero (by omega)] at hc
+      cases hc
+    · rcases hP.1 s hs with ⟨hf, -⟩ | ha
+      · rw [hf] at happ; cases happ
+      · exact ha.2.2.2.1 n f vs v hvs hc
   | k + 1, n, hn => by
     have ih := call_ty hO hty hS hP k (n - 1) (by omega)
+    refine ⟨?_, fun s hs happ f vs v hvs hc => ?_, fun s hs happ T f g c hT hf hg he => by
+      rcases hP.1 s hs with ⟨hf', -⟩ | ha
+      · rw [hf'] at happ; cases happ
+      · exact ha.2.2.2.2.2 T f g c hT hf hg he⟩
+    rotate_left
+    · rcases hP.1 s hs with ⟨hf, -⟩ | ha
+      · rw [hf] at happ; cases happ
+      · exact ha.2.2.2.1 n f vs v hvs hc
     intro s hs tenv vs v hvs hc
     have hn : ¬n ≤ 0 := by omega
-    rcases hP.1 s hs with ⟨body, hbody, hbty⟩ | ⟨g, hg, hgT⟩
+    rcases hP.1 s hs with ⟨-, ⟨body, hbody, hbty⟩ | ⟨g, hg, hgT⟩⟩ | ha
+    rotate_left 2
+    · exact absurd hc (ha.no_call _ _ _ _)
     · rw [fcall_body hbody hn] at hc
       ok_split hc
       rename_i bs hbs
@@ -2331,11 +2981,11 @@ theorem call_ty (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy
         intro x T hx w hw
         obtain ⟨u, hu, huT⟩ := bind_lookup s.params vs bs hbs hvs x T hx
         rw [lookup_var_det hw hu]; exact huT
-      exact (ev hO hty hS hP.2 ih hbty _ _ hE hc).1
+      exact (ev hO hty hS hP.data ih hbty _ _ hE hc).1
     · rw [fcall_graph hg hn] at hc
       exact (hgT vs v hvs hc).1
 
-theorem call_ty' (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
+theorem call_ty' (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     (n : Int) :
     CallTy G O P D S n :=
   call_ty hO hty hS hP _ n rfl
@@ -2410,6 +3060,69 @@ theorem toDef_params_ne {S : List Sig} (hS : SigOk D S) {s : Sig} (hs : s ∈ S)
   obtain ⟨p, hp, rfl⟩ := hq
   exact trT_ne hS.data (hS.params s hs p hp)
 
+/-- A result of the function `s` on the values `vs` with `n` fuel: that of its call, or that of
+the application of the first value to the others, where the applications of function values call
+`s`. -/
+def SRes (G : Graph) (O : Oracle) (P : Program) (n : Int) (s : Sig) (vs : List Value)
+    (v : Value) : Prop :=
+  fcall G O P n s.name [] [] vs = .Ok v ∨
+    (s.app = true ∧ ∃ f xs, vs = f :: xs ∧ fapply G O P n f xs = .Ok v)
+
+theorem SRes.mono {G : Graph} {O : Oracle} {P : Program} {n m : Int} {s : Sig}
+    {vs : List Value} {v : Value} (h : SRes G O P n s vs v) (hnm : n ≤ m) :
+    SRes G O P m s vs v := by
+  rcases h with h | ⟨ha, f, xs, rfl, h⟩
+  · exact .inl ((fcall_mono_all hnm _ _ _ _).ok h)
+  · exact .inr ⟨ha, f, xs, rfl, (fapply_mono_all hnm _ _).ok h⟩
+
+/-- A result of a function is that of its call, or that of an application where the
+applications of function values call it. -/
+theorem sres_cases {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) {n : Int} {vs : List Value} {v : Value}
+    (h : SRes G O P n s vs v) :
+    (s.app = false ∧ fcall G O P n s.name [] [] vs = .Ok v) ∨
+      (AppSig G O P D s ∧ ∃ f xs, vs = f :: xs ∧ fapply G O P n f xs = .Ok v) := by
+  rcases hP.1 s hs with ⟨hf, -⟩ | ha
+  · rcases h with h | ⟨happ, -⟩
+    · exact .inl ⟨hf, h⟩
+    · rw [hf] at happ; cases happ
+  · rcases h with h | ⟨-, h⟩
+    · exact absurd h (ha.no_call _ _ _ _)
+    · exact .inr ⟨ha, h⟩
+
+/-- A result of a function that is no dispatcher is that of its call. -/
+theorem SRes.call_of {G : Graph} {O : Oracle} {P : Program} {n : Int} {s : Sig}
+    {vs : List Value} {v : Value} (h : SRes G O P n s vs v) (hf : s.app = false) :
+    fcall G O P n s.name [] [] vs = .Ok v := by
+  rcases h with h | ⟨happ, -⟩
+  · exact h
+  · rw [hf] at happ; cases happ
+
+/-- A result of a function that has a body is that of its call. -/
+theorem SRes.call {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    {n : Int} {s : Sig} {vs : List Value} {v : Value} (h : SRes G O P n s vs v)
+    (hP : ProgTy G O D S P) (hs : s ∈ S) {body : Expr} (hb : HasBody G P s body) :
+    fcall G O P n s.name [] [] vs = .Ok v := by
+  rcases sres_cases hP hs h with ⟨-, h⟩ | ⟨ha, -⟩
+  · exact h
+  · obtain ⟨-, -, hp, -⟩ := ha
+    cases P with
+    | Program fs _ _ _ _ _ => exact absurd hb.2 (hp _)
+
+/-- No function of `S` is a dispatcher. -/
+def NoApp (S : List Sig) : Prop := ∀ s ∈ S, s.app = false
+
+/-- The functions of a model that agrees with the calls give the results of the functions. -/
+theorem CallsOk.sres {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    {n : Int} {M : SmtModel} (hc : CallsOk G O P D S n M) {s : Sig} (hs : s ∈ S)
+    {vs : List Value} {v : Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd))
+    (h : SRes G O P n s vs v) :
+    applyAll M (__smtx_model_eval M (.UConst (nm s.name) (s.toDef D).ty)) (vs.map (trV D)) =
+      trV D v := by
+  rcases h with h | ⟨ha, f, xs, rfl, h⟩
+  · exact hc.1 s hs [] vs v hvs h
+  · exact hc.2 s hs ha f xs v hvs h
+
 open Classical in
 /-- The interpretation of the functions of `S` by their calls: the value of a call with some fuel
 to values of Inox whose SMT values are `ws`, if one gives a value, and otherwise no value. Two
@@ -2419,7 +3132,7 @@ noncomputable def interpOf (G : Graph) (O : Oracle) (P : Program) (D : List Data
     (d : Def) (ws : List SmtValue) : SmtValue :=
   if h : ∃ v, ∃ s ∈ S, ∃ n vs, (s.toDef D) = d ∧
       List.Forall₂ (HasV D) vs (s.params.map Prod.snd) ∧ ws = vs.map (trV D) ∧
-      fcall G O P n s.name [] [] vs = .Ok v then
+      SRes G O P n s vs v then
     trV D h.choose else .NotValue
 
 open Classical in
@@ -2428,7 +3141,7 @@ noncomputable def interpAt (G : Graph) (O : Oracle) (P : Program) (D : List Data
     (n : Int) (d : Def) (ws : List SmtValue) : SmtValue :=
   if h : ∃ v, ∃ s ∈ S, ∃ vs, (s.toDef D) = d ∧
       List.Forall₂ (HasV D) vs (s.params.map Prod.snd) ∧ ws = vs.map (trV D) ∧
-      fcall G O P n s.name [] [] vs = .Ok v then
+      SRes G O P n s vs v then
     trV D h.choose else .NotValue
 
 /-- The calls with `n` fuel to values that are the same SMT values give the same SMT value. -/
@@ -2436,17 +3149,17 @@ def CallCongr (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List S
     Prop :=
   ∀ s ∈ S, ∀ vs vs' v v', List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
     List.Forall₂ (HasV D) vs' (s.params.map Prod.snd) → vs.map (trV D) = vs'.map (trV D) →
-    fcall G O P n s.name [] [] vs = .Ok v → fcall G O P n s.name [] [] vs' = .Ok v' →
+    SRes G O P n s vs v → SRes G O P n s vs' v' →
     trV D v = trV D v'
 
 theorem interpAt_eq {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (hS : SigOk D S) {n : Int}
     (hcg : CallCongr G O P D S n) {s : Sig} (hs : s ∈ S) {vs : List Value} {v : Value}
     (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd))
-    (hc : fcall G O P n s.name [] [] vs = .Ok v) :
+    (hc : SRes G O P n s vs v) :
     interpAt G O P D S n (s.toDef D) (vs.map (trV D)) = trV D v := by
   have h : ∃ v, ∃ s' ∈ S, ∃ vs', (s'.toDef D) = (s.toDef D) ∧
       List.Forall₂ (HasV D) vs' (s'.params.map Prod.snd) ∧ vs.map (trV D) = vs'.map (trV D) ∧
-      fcall G O P n s'.name [] [] vs' = .Ok v :=
+      SRes G O P n s' vs' v :=
     ⟨v, s, hs, vs, rfl, hvs, rfl, hc⟩
   simp only [interpAt, h, ↓reduceDIte]
   obtain ⟨s', hs', vs', hd, hvs', hm, hc'⟩ := h.choose_spec
@@ -2457,19 +3170,19 @@ theorem interpAt_eq {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (hS : 
 theorem interpOf_eq {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (hS : SigOk D S)
     (hcg : ∀ n, CallCongr G O P D S n) {s : Sig} (hs : s ∈ S) {n : Int} {vs : List Value}
     {v : Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd))
-    (hc : fcall G O P n s.name [] [] vs = .Ok v) :
+    (hc : SRes G O P n s vs v) :
     interpOf G O P D S (s.toDef D) (vs.map (trV D)) = trV D v := by
   have h : ∃ v, ∃ s' ∈ S, ∃ n vs', (s'.toDef D) = (s.toDef D) ∧
       List.Forall₂ (HasV D) vs' (s'.params.map Prod.snd) ∧ vs.map (trV D) = vs'.map (trV D) ∧
-      fcall G O P n s'.name [] [] vs' = .Ok v :=
+      SRes G O P n s' vs' v :=
     ⟨v, s, hs, n, vs, rfl, hvs, rfl, hc⟩
   simp only [interpOf, h, ↓reduceDIte]
   obtain ⟨s', hs', n', vs', hd, hvs', hm, hc'⟩ := h.choose_spec
   have := sig_eq_of_name hS.nodup hs' hs (nm_inj (congrArg Def.name hd))
   subst this
   rcases Int.le_total n n' with hnn | hnn
-  · exact (hcg n' s' hs' vs vs' v _ hvs hvs' hm ((fcall_mono_all hnn _ _ _ _).ok hc) hc').symm
-  · exact (hcg n s' hs' vs vs' v _ hvs hvs' hm hc ((fcall_mono_all hnn _ _ _ _).ok hc')).symm
+  · exact (hcg n' s' hs' vs vs' v _ hvs hvs' hm (hc.mono hnn) hc').symm
+  · exact (hcg n s' hs' vs vs' v _ hvs hvs' hm hc (hc'.mono hnn)).symm
 
 theorem typed_map {D : List Data} (hD : DataOk D) (M : SmtModel) :
     ∀ {ps : List (Id × Ty)} {vs : List Value}, List.Forall₂ (HasV D) vs (ps.map Prod.snd) →
@@ -2555,26 +3268,35 @@ theorem applyAll_funVal {Q : List Def} {I : Def → List SmtValue → SmtValue} 
 
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
-theorem call_tenv (hP : ProgTy G D S P) {s : Sig} (hs : s ∈ S) (n : Int)
+theorem call_tenv (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) (n : Int)
     (tenv : List TypeBinding) (vs : List Value) :
     fcall G O P n s.name [] tenv vs = fcall G O P n s.name [] [] vs := by
   by_cases hn : n ≤ 0
   · rw [fcall_zero hn, fcall_zero hn]
-  rcases hP.1 s hs with ⟨body, hbody, _⟩ | ⟨g, hg, _⟩
+  rcases hP.1 s hs with ⟨-, ⟨body, hbody, _⟩ | ⟨g, hg, _⟩⟩ | ha
   · rw [fcall_body hbody hn, fcall_body hbody hn]; simp only [bind_types]
   · rw [fcall_graph hg hn, fcall_graph hg hn]
+  · obtain ⟨-, hg, hp, -⟩ := ha
+    cases P with
+    | Program fs _ _ _ _ _ =>
+    dsimp only at hp
+    rw [fcall, fcall, dite_eq_right_of_eq_false (eq_false hn),
+      dite_eq_right_of_eq_false (eq_false hn), hg]
+    dsimp only
+    cases hl : lookup_fun fs s.name with
+    | Ok fd => exact absurd hl (hp fd)
+    | Stuck => rfl
+    | OutOfFuel => rfl
 
 /-- The calls with `n` fuel agree with the functions of a model that interprets them by an
 interpretation that agrees with these calls. -/
-theorem callsOk_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
-    (I : Def → List SmtValue → SmtValue) (M0 N : SmtModel) (cd : Codes) (n : Int)
-    (hIn : ∀ s ∈ S, ∀ vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
-      fcall G O P n s.name [] [] vs = .Ok v → I (s.toDef D) (vs.map (trV D)) = trV D v) :
-    CallsOk G O P D S n (Model.star (defs D S) I M0 cd N) := by
-  intro s hs tenv vs v hvs hc
-  rw [call_tenv hP hs] at hc
-  have hv : HasV D v s.ret := call_ty' hO hty hS hP n s hs [] vs v hvs hc
-  have hI : I (s.toDef D) (vs.map (trV D)) = trV D v := hIn s hs vs v hvs hc
+theorem star_apply (hS : SigOk D S) (I : Def → List SmtValue → SmtValue) (M0 N : SmtModel)
+    (cd : Codes) {s : Sig} (hs : s ∈ S) {vs : List Value} {v : Value}
+    (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) (hv : HasV D v s.ret)
+    (hI : I (s.toDef D) (vs.map (trV D)) = trV D v) :
+    applyAll (Model.star (defs D S) I M0 cd N)
+      (__smtx_model_eval (Model.star (defs D S) I M0 cd N)
+        (.UConst (nm s.name) (s.toDef D).ty)) (vs.map (trV D)) = trV D v := by
   have hlook := lookup_toDef (D := D) hS.nodup hs
   have hlen : vs.length = s.params.length := by simpa using hvs.length_eq
   simp only [__smtx_model_eval, native_model_lookup]
@@ -2614,6 +3336,20 @@ theorem callsOk_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
       (by rw [List.length_nil, List.drop_zero]; exact typed_map hS.data M0 hvs)
       (by rw [List.nil_append, hI]; exact typed_trV hS.data M0 _ hv)
     rw [this, List.nil_append]; exact hI
+
+/-- The calls and the applications with `n` fuel agree with the functions of a model that
+interprets them by an interpretation that agrees with their results. -/
+theorem callsOk_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (I : Def → List SmtValue → SmtValue) (M0 N : SmtModel) (cd : Codes) (n : Int)
+    (hIn : ∀ s ∈ S, ∀ vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
+      SRes G O P n s vs v → I (s.toDef D) (vs.map (trV D)) = trV D v) :
+    CallsOk G O P D S n (Model.star (defs D S) I M0 cd N) := by
+  refine ⟨fun s hs tenv vs v hvs hc => ?_, fun s hs happ f vs v hvs hc => ?_⟩
+  · rw [call_tenv hP hs] at hc
+    exact star_apply hS I M0 N cd hs hvs ((call_ty' hO hty hS hP n).1 s hs [] vs v hvs hc)
+      (hIn s hs vs v hvs (.inl hc))
+  · exact star_apply hS I M0 N cd hs hvs ((call_ty' hO hty hS hP n).2.1 s hs happ f vs v hvs hc)
+      (hIn s hs _ v hvs (.inr ⟨happ, f, vs, rfl, hc⟩))
 
 end Star
 
@@ -2803,11 +3539,16 @@ theorem bound_model' (hS : SigOk D S) {s : Sig} (hfr : ∀ p ∈ s.params, ∀ s
     have h1 : nm p.1 = e.1 := congrArg Prod.fst hpe
     exact hfr p hp s' hs' (nm_inj (h1.trans h.1))
   refine ⟨wf_setConsts hw (typed_bindValues (typed_map hS.data _ hvs)), ?_, ?_⟩
-  · intro m hcalls s' hs' tenv us u hus hu
-    have := hcalls s' hs' tenv us u hus hu
-    simp only [__smtx_model_eval] at this ⊢
-    rw [applyAll_setConsts, lookup_setConsts, hσ s' hs']
-    exact this
+  · intro m hcalls
+    refine ⟨fun s' hs' tenv us u hus hu => ?_, fun s' hs' happ f us u hus hu => ?_⟩
+    · have := hcalls.1 s' hs' tenv us u hus hu
+      simp only [__smtx_model_eval] at this ⊢
+      rw [applyAll_setConsts, lookup_setConsts, hσ s' hs']
+      exact this
+    · have := hcalls.2 s' hs' happ f us u hus hu
+      simp only [__smtx_model_eval] at this ⊢
+      rw [applyAll_setConsts, lookup_setConsts, hσ s' hs']
+      exact this
   · intro bs hbs x T hx w hw
     show native_model_lookup _ (nm x) (trT D T) = trV D w
     rw [lookup_setConsts, bindingOf_var s.params vs bs hbs x T hx w hw]
@@ -2843,7 +3584,7 @@ theorem toDef_ty_eq {s s' : Sig} (hp : s.params.map Prod.snd = s'.params.map Pro
 /-- The value of a call is that of the term of the body of the function, in a well-formed model
 where the calls with less fuel agree and where the constants of the parameters are set to the
 arguments. -/
-theorem call_eval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
+theorem call_eval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {s : Sig} (hs : s ∈ S) {body : Expr} (hbody : HasBody G P s body)
     (hbty : HasTy D S s.params body s.ret) {M : SmtModel} (hw : model_wf M) {n : Int}
     (hcalls0 : CallsOk G O P D S (n - 1) M) {vs : List Value} {v : Value}
@@ -2865,26 +3606,44 @@ theorem call_eval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Prog
     obtain ⟨u, hu, huT⟩ := bind_lookup s.params vs bs hbs hvs x T hx
     rw [lookup_var_det hw hu]; exact huT
   have hV := hVgen bs hbs
-  obtain ⟨hvT, hvM⟩ := ev hO hty hS hP.2 (call_ty' hO hty hS hP (n - 1)) hbty _ _ hE hc
+  obtain ⟨hvT, hvM⟩ := ev hO hty hS hP.data (call_ty' hO hty hS hP (n - 1)) hbty _ _ hE hc
   exact ⟨hvT, hvM _ hwf' hcalls hV⟩
 
 /-- The calls to values that are the same SMT values give the same SMT value: the value of a
 call is that of a term in a model that depends on the SMT values of the arguments only. -/
-theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
+theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {M0 N : SmtModel} (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
     (hu : N.usortDom = M0.usortDom) : ∀ (k : Nat) (n : Int), n.toNat = k → CallCongr G O P D S n
-  | 0, n, hn => fun s _ vs vs' v v' _ _ _ hc _ => by
-    rw [fcall_zero (by omega)] at hc
-    cases hc
+  | 0, n, hn => fun s hs vs vs' v v' hvs hvs' hm hc hc' => by
+    rcases sres_cases hP hs hc with ⟨-, hc⟩ | ⟨ha, f, xs, rfl, hca⟩
+    · rw [fcall_zero (by omega)] at hc
+      cases hc
+    · rcases sres_cases hP hs hc' with ⟨hf, -⟩ | ⟨-, f', xs', rfl, hca'⟩
+      · rw [ha.1] at hf; cases hf
+      · obtain ⟨m, w, hw, he⟩ := ha.2.2.2.2.1 n f xs v f' xs' hvs hvs' hm hca
+        rw [Inox.FMono.fapply_ok_unique hca' hw]
+        exact he
   | k + 1, n, hn => by
     have ih := call_congr hO hty hS hP cd hM0 hN hu k (n - 1) (by omega)
     intro s hs vs vs' v v' hvs hvs' hm hc hc'
+    rcases sres_cases hP hs hc with ⟨hf, hc⟩ | ⟨ha, f, xs, rfl, hca⟩
+    rotate_left
+    · rcases sres_cases hP hs hc' with ⟨hf, -⟩ | ⟨-, f', xs', rfl, hca'⟩
+      · rw [ha.1] at hf; cases hf
+      · obtain ⟨m, w, hw, he⟩ := ha.2.2.2.2.1 n f xs v f' xs' hvs hvs' hm hca
+        rw [Inox.FMono.fapply_ok_unique hca' hw]
+        exact he
+    rcases sres_cases hP hs hc' with ⟨-, hc'⟩ | ⟨ha, -⟩
+    rotate_left
+    · rw [ha.1] at hf; cases hf
     have hw : model_wf (Model.star (defs D S) (interpAt G O P D S (n - 1)) M0 cd N) :=
       wf_star (defs D S) _ M0 cd hM0 hN hu
     have hcalls : CallsOk G O P D S (n - 1)
         (Model.star (defs D S) (interpAt G O P D S (n - 1)) M0 cd N) :=
       callsOk_of hO hty hS hP _ M0 N cd (n - 1) fun s hs vs v hvs hc => interpAt_eq hS ih hs hvs hc
-    rcases hP.1 s hs with ⟨body, hlook, hbty⟩ | ⟨g, hg, hgT⟩
+    rcases hP.1 s hs with ⟨-, ⟨body, hlook, hbty⟩ | ⟨g, hg, hgT⟩⟩ | ha
+    rotate_left 2
+    · rw [ha.1] at hf; cases hf
     · have h1 := (call_eval hO hty hS hP hs (body := body) hlook hbty hw hcalls hvs hc).2
       have h2 := (call_eval hO hty hS hP hs (body := body) hlook hbty hw hcalls hvs' hc').2
       rw [hm] at h1
@@ -2894,7 +3653,7 @@ theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
 
 /-- The calls agree with the functions of the intended model. -/
 theorem callsOk_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G D S P) {M0 N : SmtModel} (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
+    (hP : ProgTy G O D S P) {M0 N : SmtModel} (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
     (hu : N.usortDom = M0.usortDom) (n : Int) :
     CallsOk G O P D S n (Model.star (defs D S) (interpOf G O P D S) M0 cd N) :=
   callsOk_of hO hty hS hP _ M0 N cd n fun _ hs _ _ hvs hc =>
@@ -2902,7 +3661,7 @@ theorem callsOk_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 
 /-- A well-formed model where the calls agree satisfies the defining equations of the program on
 the values of Inox where the calls give values. -/
-theorem goodOn_callsV (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
+theorem goodOn_callsV (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e) {M : SmtModel}
     (hw : model_wf M) (hcalls0 : ∀ m, CallsOk G O P D S m M) :
     GoodOn (okCallV G O P D S) eqs M := by
@@ -2923,14 +3682,14 @@ theorem goodOn_callsV (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
     simpa [ptys] using hvs.length_eq
   have hl := eval_consts M (ptys D s.params) (vs.map (trV D)) [] hnd hlen (by simp)
   rw [List.nil_append] at hl
-  rw [eval_spine _ _ _ rfl, hl, hcallsT n (hcalls0 n) s hs [] vs v hvs hc]
+  rw [eval_spine _ _ _ rfl, hl, (hcallsT n (hcalls0 n)).1 s hs [] vs v hvs hc]
   obtain ⟨hvT, hvM⟩ := call_eval hO hty hS hP hs hbody hbty hw (hcalls0 (n - 1)) hvs hc
   rw [hvM]
   exact eval_eq_self hS.data hvT
 
 /-- A well-formed model where the calls agree satisfies the defining equations of the program on
 the arguments where the calls give values, when no real is among the parameters. -/
-theorem goodOn_calls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
+theorem goodOn_calls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     (hdis : Discrete D S)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e) {M : SmtModel}
     (hw : model_wf M) (hcalls0 : ∀ m, CallsOk G O P D S m M) : GoodOn (okCall G O P D S) eqs M := by
@@ -2946,7 +3705,7 @@ theorem goodOn_calls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : P
 /-- The intended model satisfies the defining equations of the program on the arguments where
 the calls give values. -/
 theorem goodOn_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G D S P) (hdis : Discrete D S) {eqs : List Equation}
+    (hP : ProgTy G O D S P) (hdis : Discrete D S) {eqs : List Equation}
     (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e)
     {M0 N : SmtModel} (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
     (hu : N.usortDom = M0.usortDom) :
@@ -2970,9 +3729,10 @@ facts hold in the models where the equations hold on the arguments where the cal
 (except the unfoldings whose guards imply that the calls give values). The hypothesis on the
 facts stays: only the guarded unfoldings are discharged. -/
 theorem no_star_model (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G D S P) (hdis : Discrete D S)
+    (hP : ProgTy G O D S P) (hdis : Discrete D S)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hkeeps : r.keeps = true)
     (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor G P D S s e)
     (hfacts : FactsHoldBy (GoodOn (okCall G O P D S) r.equations)
