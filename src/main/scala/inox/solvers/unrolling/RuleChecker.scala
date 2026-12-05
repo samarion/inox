@@ -67,7 +67,8 @@ trait RuleChecker { self: Templates =>
     * the clauses that the generator gave for `template`, the instantiated template contents with
     * the values of their symbols. */
   protected def logged(kind: String, arguments: Seq[(String, Seq[Encoded])],
-                       template: Option[(TemplateContents, Map[Encoded, Encoded])], clauses: Clauses): Unit = ()
+                       template: Option[(TemplateContents, Map[Encoded, Encoded])], clauses: Clauses,
+                       made: Seq[Encoded] = Seq.empty): Unit = ()
 
   private def tracking: Boolean = checkingRules || loggingRules
 
@@ -107,16 +108,18 @@ trait RuleChecker { self: Templates =>
   }
 
   /** The clauses that the generator gave for `contents`, substituted with `subst`, which give the
-    * values of their start blocker and arguments and the fresh symbols that replace their other
-    * symbols, and which the innermost rule application instantiates. */
-  private[unrolling] def generated(contents: TemplateContents, subst: Map[Encoded, Encoded], clauses: Clauses): Clauses = {
+    * values of their start blocker and arguments and the symbols that replace their other symbols,
+    * of which the instantiation makes `made`, and which the innermost rule application
+    * instantiates. */
+  private[unrolling] def generated(contents: TemplateContents, subst: Map[Encoded, Encoded], made: Seq[Encoded],
+                                   clauses: Clauses): Clauses = {
     if (tracking) instantiations match {
       case (rule, gen) :: _ =>
         gen ++= clauses
         if (loggingRules && clauses.nonEmpty) {
           if (checkingRules && contents.source.isEmpty)
             fail("A template has no source: " + clauses.map(asString).mkString(", "))
-          logged(rule.productPrefix, rule.arguments, Some(contents -> subst), clauses)
+          logged(rule.productPrefix, rule.arguments, Some(contents -> subst), clauses, made)
         }
       case Nil =>
         if (checkingRules) fail("A template is instantiated outside of a rule: " + clauses.map(asString).mkString(", "))
@@ -125,10 +128,29 @@ trait RuleChecker { self: Templates =>
   }
 
   /** Records the open conjunction or disjunction `junction`, whose `rest` may be fresh. */
-  private[unrolling] def declared(junction: OpenJunction[?]): Unit =
+  private[unrolling] def declared(junction: OpenJunction[?]): Unit = {
     if (tracking && junction.assumedComplete == AssumedComplete.Always) {
       refutable += junction.completenessAssumption
     }
+    leftOpen(junction.rest)
+  }
+
+  /** Records, when the rules are logged, that the Boolean `symbol` stands for something that the
+    * unrolling defines only when it goes further, if ever: the `rest` of an open conjunction or
+    * disjunction, which [[OpenJunction.link]] defines, `diverges`, the result of a typing, which
+    * unrolling the typing defines, and the flag of an empty type parameter. Until then no rule
+    * defines it, so that a checker that extends a model of the query to the fresh symbols may
+    * interpret it as it likes. Certificates list those that a refutation leaves open (see
+    * [[openSymbols]]). */
+  private[unrolling] def leftOpen(symbol: Encoded): Unit =
+    if (loggingRules) open += symbol
+
+  /** The symbols that the unrolling may have left open (see [[leftOpen]]), in the order of their
+    * creation. They are kept across scopes, as a symbol such as `diverges` is created once: a
+    * certificate lists those that its script has and that none of its rules defines. */
+  private val open = scala.collection.mutable.LinkedHashSet.empty[Encoded]
+
+  def openSymbols: Seq[Encoded] = open.toSeq
 
   /** Whether `assumption` is the completeness of an open conjunction or disjunction that the
     * refutation checks may assume (see [[OpenJunctions.AssumedComplete]]). The rules are tracked
