@@ -499,7 +499,7 @@ theorem cx_value {M : SmtModel} (hwf : model_wf M) {s : native_String} {T F ψ c
 any value (`Joined.cxVars`), the instance at which follows from the base clauses. -/
 def cxCheck (R : Joined.InputRead) (r : TermSteps) (L : Joined.Link) : Bool :=
   r.skolems.all fun (_, k, q, ψ) => skolemB k q ψ &&
-    (Joined.cxVars R L (varsOf (sigsR r) r.query)).any (fun y =>
+    (Joined.cxVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)).any (fun y =>
       decide (__eo_to_smt k = .UConst (nm y) .Int) && decide (Unreserved (nm y)) &&
         !mentions (nm y) .Int (__eo_to_smt q)) &&
     entailedBy [] (r.base.map __eo_to_smt) [] (__eo_to_smt ψ)
@@ -510,7 +510,7 @@ theorem cxOk_of_free (hty : LogosTyping) {G : Graph} {O : Oracle} {P : Program}
     {R : Joined.InputRead} {r : TermSteps} {L : Joined.Link} {bs : List Binding}
     (hcx : cxCheck R r L = true) (hfree : Joined.SkolemsFree G O P R r L bs) {M : SmtModel}
     (hwf : model_wf M)
-    (hA : Agrees G O P (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) (Env.Env [] bs) M) :
+    (hA : Agrees G O P (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M) :
     CxOk r M := by
   intro c k q ψ hmem _
   by_contra hq
@@ -543,7 +543,7 @@ theorem inputTrusted_of_justified (hty : LogosTyping) {O : Oracle} {R : Joined.I
     {r : TermSteps} {L0 : Joined.Link} (hcx : cxCheck R r L0 = true)
     (h : ∀ L, Joined.linkCheckAt R r L = true →
       TrustedFacts (Joined.appGraph O R L (Joined.codes O R.program)) O
-        (Joined.linkProgram R r L0) (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r
+        (Joined.linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
         (justCovered r (reachedCoveredT r (L0.refinements R) (Joined.resultRefsOf R r L0) true
           (Joined.appRefsOf R r L0)))) :
     Joined.InputTrusted O R r L0 :=
@@ -556,14 +556,15 @@ variable of the query that the link gives any value and follows from the base cl
 (`cxCheck`). -/
 theorem no_input_solution_cx {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R : Joined.InputRead} (L : Joined.Link)
-    (hapart : apart (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r = true)
+    (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
     (hall : r.facts.all (justCovered r (reachedCoveredT r (L.refinements R)
       (Joined.resultRefsOf R r L) true (Joined.appRefsOf R r L))) = true)
     (hcx : cxCheck R r L = true)
-    (hR : Joined.readInput certificate = .ok R)
+    {sk : Bool} (hR : Joined.readInput certificate sk = .ok R)
     (hlink : Joined.linkCheck R r L = true) (htyped : Joined.typedCheck R r L = true)
     (hft : R.funTysOk = true) :
     ∀ (is : List Interpretation), Joined.InputRead.InterpsTyped O { R with interps := is } →
