@@ -3,7 +3,7 @@
 A `(get-proof)` after a `(check-sat)` that Inox answers `unsat` prints the
 certificate of that query on standard output:
 
-    (inox-certificate 8
+    (inox-certificate 9
     (script
     <the SMT-LIB script of the clauses that the unrolling solver checked>
     )
@@ -15,9 +15,10 @@ certificate of that query on standard output:
     ...)
     (rules
     (<kind> (args (<name> <term> ...) ...) <the indices of the asserts of its clauses>)
-    (<kind> (args ...) (instance <template index> ((<template symbol> <value>) ...)) <the indices>)
+    (<kind> (args ...) (instance <template index> ((<template symbol> <value>) ...) (made <value> ...)) <the indices>)
     ...)
     (assumptions (query <the indices of their asserts>) (complete <the indices of their asserts>))
+    (unconstrained <the symbols of the script that the unrolling left open> ...)
     (solver-symbols
     (<symbol of the script> <kind> "<identifier, type or index>" ... [<sort>])
     ...)
@@ -60,7 +61,11 @@ script holds under the intended interpretation of every solution of the query
 (see `unrolling.RuleKernel`), given that the clauses of each template hold for
 the function, lambda or query that the template is of. Together, they give
 that the query has no solution, which is the theorem of an UNSAT answer in
-[`proofs/semantics.md`](../../../../../../proofs/semantics.md).
+[`proofs/semantics.md`](../../../../../../proofs/semantics.md), for the
+function types that the certificate states (see below): under
+`--assume-checked`, the solutions range over total functions only, and the
+solver also takes the query to apply functions only inside their domains, which
+is a hypothesis of the theorem rather than something the certificate shows.
 
 The source of a template is the expression that its clauses are of:
 
@@ -150,7 +155,13 @@ of the session, after the encoders. The `simplifications` section relates these
 terms to the sources: an encoded constraint, under the typing of its variables,
 is the original of the expression of its template, and the body of a function
 is the original of its entry there, or the body of its source definition when
-the solver left it as it is.
+the solver left it as it is. The section starts with how the program compares
+functions, `(function-equality <none, intensional or extensional>)`, and whether
+the values of function types are partial or total, `(function-types <partial or
+total>)`: they are total under `--assume-checked`, where the front-end has
+checked that functions terminate on their domains, which is then part of their
+types (the `function-types` of the program in
+[`proofs/semantics.md`](../../../../../../proofs/semantics.md)).
 
 A source names what its body doesn't have with markers (`unrolling.TemplateGenerator.markers`), whose
 meanings a `(where (<marker> <meaning>) ...)` after the body gives. A marker
@@ -161,7 +172,13 @@ the conditions that its type puts on `x` (and `((as reads!0 <sort>) ...)` those
 on the values that reads of a collection give, `(as inhabited!0 <sort>)` that
 the type has a value), and the functions that a lambda `f` captures through a
 value `x` come before `f`, `((as typing!0 <sort>) "capture" x f)`, which the
-source of the template that orders them assumes. The sort keeps the type's
+source of the template that orders them assumes: `(< (order!1 g) (order!0 f))`
+for each function `g` that `x` holds. The order of the functions of a type is a
+first-order function from that type to the integers (`order!N`, an
+`uninterpreted` symbol of the sources), one for each function type, which is no
+value of the program: the query has no variable for it, and no dispatcher
+applies it. Inox only orders captures under intensional equality, where a model
+can order function values by their size. The sort keeps the type's
 refinements, which are the conditions that the meaning states. The checker checks the clauses against the
 marker and its meaning; it doesn't check that the meaning is that of the type,
 nor that the functions that a capture orders are those of the value.
@@ -171,6 +188,15 @@ the source holds, and each symbol that the clauses don't define with one
 equation, such as the result of a conditional, whose clauses give its value on
 each branch, and which means the conditional of those values, or the symbol
 that stands for an error, which no clause defines and which means that error.
+It gives as well the meanings of the symbols that one clause defines: each
+blocker means the conditions of its path, `(and <its parent's blocker> <the
+condition of its branch>)`, or for the blocker that merges the paths of a call,
+the disjunction of their blockers; a failure literal means that its path is
+reached and the condition that it guards doesn't hold; the symbol of a `let`
+means the value that it binds, and so does the symbol that names a value in a
+typing, such as the value of a refinement; and the condition that a set, bag or
+map is empty means that equality. A checker then reads them rather than finds
+them from the shapes of the clauses.
 The literal of a quantifier means that quantifier: the source abstracts a
 quantifier to the literal of its instances, and the `where` gives back the
 quantifier, with its body as the source has it, so that the counterexample of
@@ -215,6 +241,17 @@ that a wrong witness makes it refuse the certificate, not accept it. The input
 is `(input)` and the lowering `(lowering)` when the solver's program is not one
 that the session's printer prints.
 
+The unconstrained symbols are the Booleans of the script that the unrolling
+would define if it went further, and that no rule defines: the `rest` of an
+open conjunction or disjunction (`unrolling.OpenJunctions`), `diverges`, which
+the decreases clauses of ranked calls end with, the result of a typing that
+the unrolling hasn't unrolled, and the flag of an empty type parameter. The
+solver records them where it creates them (`RuleChecker.leftOpen`). As no
+rule defines them, a checker that extends a model of the query to the fresh
+symbols may interpret them as it likes (the checker in Lean takes them to be
+true), and reads them here rather than finds them from the shapes of the
+clauses. The section is optional: a checker finds them without it.
+
 ## Through the solver interface
 
 A check configuration asks for proofs: under `Proof` and `ModelAndProof`, which
@@ -249,10 +286,21 @@ literal and the value of a `Define`, the blocker and the target of an
 `Enables`, and so on. A rule such as `Unfold`, whose clauses are an instance of
 a template (the clauses of a function's body, of a lambda's body, or of the
 query), names the template and the values of its symbols: its start blocker and
-arguments, then the symbols that replace its other symbols. These are fresh,
-except for the representative that equal lambdas share. The rules that the
-instance applies in turn, such as for the calls that it makes, are logged on
-their own. The log follows the solver's scopes.
+arguments, then the symbols that replace its other symbols, and which of these
+values the instantiation makes (`made`). These are fresh where the instance is:
+the symbols that replace the template's local symbols, and the value of a
+lambda or of the instances of a quantifier that the instance instantiates
+first. A lambda or a quantifier whose structure is that of one instantiated
+before has that one's value, which the instance doesn't make. The rules that
+the instance applies in turn, such as for the calls that it makes, are logged on
+their own. The log follows the solver's scopes and the order in which the
+solver applies the rules: the first `Enables` rule of a target is the one that
+introduces it, and a later one adds a path that reaches it afterwards.
+The `Instance` rule of the counterexample of a quantifier that doesn't hold
+gives the fresh symbols that stand for the quantifier's variables, in their
+order, as the terms of its `counterexample` argument: these are the values of
+the variables in the instance, and the counterexample where the quantifier is
+false.
 
 cvc5 then runs with `:produce-proofs`, and the unrolling solver checks it under
 a proof configuration in each check whose unsat answer can be its own. Under it,

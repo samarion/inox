@@ -247,8 +247,10 @@ final case class Rule(kind: String, arguments: Seq[Argument[SExpr]], instance: O
 /** An argument of a rule, by its name in the rule (see [[unrolling.RuleKernel.Rule.arguments]]). */
 final case class Argument[T](name: String, terms: Seq[T])
 
-/** An instance of the template of index `template`, with the values of its symbols. */
-final case class Instance[T](template: Int, values: Seq[Value[T]])
+/** An instance of the template of index `template`, with the values of its symbols, and those of
+  * these values that the instance makes, which are fresh where it is (see
+  * [[unrolling.Templates.Instantiation.madeValues]]). */
+final case class Instance[T](template: Int, values: Seq[Value[T]], made: Seq[T] = Seq())
 
 /** The value of a template's symbol in an instance. */
 final case class Value[T](symbol: T, value: T)
@@ -285,7 +287,7 @@ final case class Certificate(proof: ScriptProof, templateScript: Seq[SExpr], tem
                              rules: Seq[Rule], assumptions: Assumptions, sourceDefinitions: Seq[SExpr] = Seq(),
                              solverSorts: Map[Ref, SExpr] = OrderedMap(), sourceSorts: Map[Ref, SExpr] = OrderedMap(),
                              simplifications: Seq[SExpr] = Seq(), input: Option[Input] = None,
-                             lowering: Seq[SExpr] = Seq()) extends Proof {
+                             lowering: Seq[SExpr] = Seq(), unconstrained: Seq[SExpr] = Seq()) extends Proof {
   /** What the symbols of the solver's session stand for, by their text and in its order. */
   def solverSymbols: Seq[(String, Ref)] =
     (proof.script ++ templateScript ++ proof.cpc).flatMap(_.symbols).map(s => s.text -> s.ref).distinct.sortBy(_._1)
@@ -306,8 +308,8 @@ final case class Certificate(proof: ScriptProof, templateScript: Seq[SExpr], tem
     }
     val ruleLines = rules.map { case Rule(kind, arguments, instance, asserts) =>
       val args = arguments.map(a => s"(${a.name}${a.terms.map(" " + _).mkString})").mkString(" ")
-      val inst = instance.map { case Instance(i, values) =>
-        s" (instance $i (${values.map(v => s"(${v.symbol} ${v.value})").mkString(" ")}))"
+      val inst = instance.map { case Instance(i, values, made) =>
+        s" (instance $i (${values.map(v => s"(${v.symbol} ${v.value})").mkString(" ")}) (made${made.map(" " + _).mkString}))"
       }.getOrElse("")
       s"($kind (args${if (args.isEmpty) "" else " " + args})$inst${ints(asserts)})"
     }
@@ -319,6 +321,7 @@ final case class Certificate(proof: ScriptProof, templateScript: Seq[SExpr], tem
       "(templates\n" + Proof.block("script", templateScript) + "\n" + templateLines.map(_ + "\n").mkString + ")\n" +
       "(rules\n" + ruleLines.map(_ + "\n").mkString + ")\n" +
       s"(assumptions (query${ints(assumptions.query)}) (complete${ints(assumptions.complete)}))\n" +
+      s"(unconstrained${unconstrained.map(" " + _).mkString})\n" +
       "(solver-symbols\n" + symbolLines(solverSymbols, solverSorts).map(_ + "\n").mkString + ")\n" +
       Proof.block("source-definitions", sourceDefinitions) + "\n" +
       "(source-symbols\n" + symbolLines(sourceSymbols, sourceSorts).map(_ + "\n").mkString + ")\n" +
@@ -336,7 +339,7 @@ final case class Certificate(proof: ScriptProof, templateScript: Seq[SExpr], tem
 
 object Certificate {
   /** The version of the format that certificates print in, which changes with it. */
-  val version = 8
+  val version = 9
 }
 
 object Proof {

@@ -83,7 +83,7 @@ class CertificateSuite extends AnyFunSuite {
         assert(scriptRefs.exists(_.isInstanceOf[Ref.Variable]), scriptRefs)
         assert(certificate.proof.cpc.flatMap(refs).nonEmpty, text)
         assert(certificate.proof.asserts.size == certificate.rules.flatMap(_.asserts).toSet.size + certificate.assumptions.query.size + certificate.assumptions.complete.size, text)
-        assert(text.startsWith("(inox-certificate 8\n(script\n(set-logic ALL)\n"), text)
+        assert(text.startsWith("(inox-certificate 9\n(script\n(set-logic ALL)\n"), text)
         assert(text.contains("\n(templates\n(script\n"), text)
         // the templates of the query and of the function that it unfolds have their sources
         assert(certificate.templates.head.source.isInstanceOf[Source.Expression[?]] && text.contains(") (expression ("), text)
@@ -121,6 +121,25 @@ class CertificateSuite extends AnyFunSuite {
         // the instance of `first` records the sorts of its type arguments, and the sources define it
         assert(text.linesIterator.exists(l => l.contains(" function \"first") && l.trim.endsWith(" (Int))")), text)
         assert(text.contains("(define-fun (par (") || text.contains("(define-fun-rec (par ("), text)
+      case UnsatWithProof(Left(why)) if why.startsWith("certificates need cvc5") => cancel(why)
+      case other => fail(s"Unexpected answer: $other")
+    }
+  }
+
+  test("The unconstrained symbols of a certificate are symbols of its script that no rule defines") {
+    cvc5()
+    // app(f) = f(0), where the dispatch of the application of the free function `f` stays open
+    val f = Variable.fresh("f", IntegerType() =>: IntegerType())
+    check(Not(E(appID)(f) === f(E(BigInt(0)))), Proof) match {
+      case UnsatWithProof(Right(certificate: Certificate)) =>
+        val text = certificate.toString
+        assert(certificate.unconstrained.nonEmpty && text.contains("\n(unconstrained "), text)
+        val scriptSymbols = certificate.proof.script.flatMap(_.symbols).map(_.text)
+        val defined = certificate.rules.flatMap(_.arguments.filter(a => Seq("literal", "start", "target").contains(a.name)))
+          .flatMap(_.terms).map(_.toString)
+        for (u <- certificate.unconstrained) {
+          assert(scriptSymbols.contains(u.toString) && !defined.contains(u.toString), s"$u in $text")
+        }
       case UnsatWithProof(Left(why)) if why.startsWith("certificates need cvc5") => cancel(why)
       case other => fail(s"Unexpected answer: $other")
     }

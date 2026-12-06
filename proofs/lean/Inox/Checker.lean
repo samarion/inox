@@ -215,10 +215,18 @@ structure Checked where
   expressions : List Sexp := []
   /-- the positions in `applied` of the `Instance` rules of kind `counterexample` -/
   counterexamples : List Nat := []
+  /-- the counterexamples of the quantifier of each rule of `counterexamples`, in the order of its
+  variables (`(counterexample k …)`) -/
+  skolems : List (List Sexp) := []
   /-- what the trusted steps of cvc5's proof conclude, which `cpc` assumes in their place -/
   trusted : List Sexp := []
   /-- the tag of each clause of each rule, as `applied` (`Rules.tags`) -/
   tags : List (List ClauseTag) := []
+  /-- the symbols that the unrolling left open, which no rule defines (`(unconstrained …)`) -/
+  unconstrained : List Sexp := []
+  /-- for each rule, in the order of `applied`, the values that its instance makes, which are fresh
+  where it is (`(made …)`), and none for a rule that is no instance -/
+  made : List (List Sexp) := []
 
 /-- The name, the premises and the conclusion of a trusted step of a CPC proof
 `(step @p :rule trust :premises (...) :args (F))`, which concludes `F`. -/
@@ -281,6 +289,9 @@ structure Rules where
   applied : Array (String × List Sexp) := #[]
   /-- the definitions of the local symbols of each rule's instance, as `applied` -/
   defined : Array (List (Sexp × Sexp)) := #[]
+  /-- the values that each rule's instance makes, as `applied`, and the empty list for a rule that
+  is no instance -/
+  made : Array (List Sexp) := #[]
   /-- the meanings of the local symbols of the templates, by template -/
   meanings : Std.HashMap Nat (List (String × Sexp)) := {}
   /-- the source expressions of the instances of `expression` kind, instantiated -/
@@ -289,6 +300,8 @@ structure Rules where
   byInstances : Std.HashMap String Nat := {}
   /-- the positions in `applied` of the `Instance` rules of kind `counterexample` -/
   counterexamples : Array Nat := #[]
+  /-- the counterexamples that each rule of `counterexamples` states -/
+  skolems : Array (List Sexp) := #[]
   /-- the tag of each clause of each rule, as `applied`: those of its template's clauses for an
   instance, and none for the other rules -/
   tags : Array (List ClauseTag) := #[]
@@ -356,9 +369,13 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
   match line with
   | .expr (.atom kind :: .expr (.atom "args" :: args) :: rest) =>
     let arguments ← Arguments.make kind args
-    let (instance?, indices) := match rest with
-      | .expr [.atom "instance", template, .expr values] :: indices => (some (template, values), indices)
-      | indices => (none, indices)
+    let (instance?, made?, indices) := match rest with
+      | .expr [.atom "instance", template, .expr values] :: indices => (some (template, values), none, indices)
+      | .expr [.atom "instance", template, .expr values, .expr (.atom "made" :: made)] :: indices =>
+        (some (template, values), some made, indices)
+      | indices => (none, none, indices)
+    if instance?.isSome && made?.isNone then fail s!"an instance of a {kind} rule doesn't list the values that it makes"
+    let made := made?.getD []
     let is ← indices.mapM (index · clauses.size "the script")
     if is.isEmpty then fail s!"a {kind} rule names no assert"
     let state := { state with named := is.foldl (fun named i => named.set! i true) state.named }
@@ -383,6 +400,15 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
       match (pairs.drop params.length).find? fun pair => !isAtom pair.1 || !isAtom pair.2 with
       | some (symbol, value) => fail s!"{text symbol} is replaced by {text value}, and they are not both symbols"
       | none => pure ()
+      -- the values that the instance makes are values of its template's symbols
+      if let some m := made.find? fun m => !pairs.any (·.2 == m) then
+        fail s!"{text m} is made by an instance, and it is not the value of one of its template's symbols"
+      -- the counterexamples of a quantifier are values of its template's symbols
+      let skolems := (arguments.byName.lookup "counterexample").getD []
+      if kind == "Instance" && arguments.has "counterexample" && skolems.isEmpty then
+        fail "a counterexample instance doesn't give its counterexample"
+      if let some k := skolems.find? fun k => !pairs.any (·.2 == k) then
+        fail s!"{text k} is a counterexample of an instance, and it is not the value of one of its template's symbols"
       -- a parameter is a symbol, or a term that the template has as it is
       let values : Std.HashMap String Sexp := Std.HashMap.ofList (pairs.filterMap fun pair => match pair.1 with
         | .atom symbol => some (symbol, pair.2)
@@ -397,8 +423,10 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
       let state ← match fresh[ti]?.join with
         | some (symbol, again) => state.introduceBy (substitute values terms symbol) ti again
         | none => pure state
-      let counterexamples := if kind == "Instance" && arguments.has "counterexample" then
+      let isCx := kind == "Instance" && arguments.has "counterexample"
+      let counterexamples := if isCx then
         state.counterexamples.push state.applied.size else state.counterexamples
+      let skolemsAll := if isCx then state.skolems.push skolems else state.skolems
       let applied := state.applied.push (kind, instClauses)
       -- the definitions of the instance's local symbols, which nothing relies on
       let ms := match state.meanings.get? ti with
@@ -425,15 +453,16 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
             state.expressions.push (testers (substitute values terms t)) else state.expressions
         | none => state.expressions
       pure { state with instances := state.instances + 1, applied := applied, expressions,
-                        counterexamples, tags := state.tags.push (templateTags[ti]?.getD []),
-                        defined := state.defined.push defs,
+                        counterexamples, skolems := skolemsAll,
+                        tags := state.tags.push (templateTags[ti]?.getD []),
+                        defined := state.defined.push defs, made := state.made.push made,
                         meanings := state.meanings.insert ti ms }
     | none =>
       if isInstance then fail s!"a {kind} rule has no instance"
       let built := (← ruleClauses kind arguments).map testers
       let expected := built.map text
       let state := { state with applied := state.applied.push (kind, built),
-                                defined := state.defined.push [],
+                                defined := state.defined.push [], made := state.made.push [],
                                 tags := state.tags.push (built.map fun _ => none) }
       for i in is do
         if !expected.contains (text (testers clauses[i]!)) then
@@ -445,10 +474,24 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
   | other => fail s!"{text other} is not a rule"
 
 /-- The version of the format that the checker checks. -/
-def version : String := "8"
+def version : String := "9"
+
+/-- Whether `s` is the section of the certificate named `name`. -/
+def isSection (name : String) : Sexp → Bool
+  | .expr (.atom n :: _) => n == name
+  | _ => false
+
+/-- The certificate without its `(unconstrained …)` section, and the symbols that the section
+lists, if it has one: the symbols that the unrolling left open. -/
+def withoutUnconstrained : Sexp → Sexp × Option (List Sexp)
+  | .expr items => match items.find? (isSection "unconstrained") with
+    | some (.expr (_ :: symbols)) => (.expr (items.filter (!isSection "unconstrained" ·)), some symbols)
+    | _ => (.expr items, none)
+  | c => (c, none)
 
 /-- Checks `certificate`, and says why when it doesn't hold. -/
 def check (certificate : Sexp) : Check Checked := do
+  let (certificate, unconstrained) := withoutUnconstrained certificate
   match certificate with
   | .expr [.atom "inox-certificate", .atom v,
       .expr (.atom "script" :: script),
@@ -466,6 +509,7 @@ def check (certificate : Sexp) : Check Checked := do
       .expr (.atom "lowering" :: _),
       .expr (.atom "cpc" :: cpc)] =>
     if v != version then fail s!"the certificate has version {v}, and the checker checks version {version}"
+    let some unconstrained := unconstrained | fail "the certificate doesn't list the symbols that the unrolling left open"
     -- the constraints of the input are encoded as the certificate states
     let _ ← Encoders.check input sourceDefinitions sourceSymbols simplifications
     let clauses := assertsOf script
@@ -615,13 +659,16 @@ def check (certificate : Sexp) : Check Checked := do
         | .expr [.atom "=>", _, target] => some (text target)
         | _ => none
       else [])
+    -- a definition is that of a value that its instance makes
+    let made := state.made.toList
     let mut seen : Std.HashSet String := {}
     let mut defined : Array (List (Sexp × Sexp)) := #[]
-    for defs in state.defined do
+    for (defs, i) in state.defined.toList.zipIdx do
       let mut kept : Array (Sexp × Sexp) := #[]
       for (v, m) in defs do
         let name := text v
-        if !seen.contains name && !state.introduced.contains name && !enabled.contains name then
+        let isMade := (made.getD i []).any (text · == name)
+        if isMade && !seen.contains name && !state.introduced.contains name && !enabled.contains name then
           seen := seen.insert name
           kept := kept.push (v, m)
       defined := defined.push kept.toList
@@ -636,7 +683,8 @@ def check (certificate : Sexp) : Check Checked := do
       templateScript := templateScript, sources := sources.toList,
       lambdaSources := lambdaSources.toList, defined := defined.toList,
       expressions := state.expressions.toList, counterexamples := state.counterexamples.toList,
-      tags := state.tags.toList }
+      skolems := state.skolems.toList,
+      tags := state.tags.toList, unconstrained, made }
   | .expr (.atom "inox-certificate" :: .atom v :: _) =>
     if v != version then fail s!"the certificate has version {v}, and the checker checks version {version}"
     else fail "this is not a certificate"
