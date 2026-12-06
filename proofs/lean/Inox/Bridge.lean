@@ -489,14 +489,76 @@ def FailSig (G : Graph) (O : Oracle) (P : Program) (s : Sig) : Prop :=
   ∃ g, G s.name = some g ∧ ∀ f vs, ∃ b, g (f :: vs) = .Ok (.BoolV b) ∧
     (b = true ↔ ∀ n a, fapply G O P n f vs ≠ .Ok a)
 
+/-! ## Bodies that create lambdas
+
+A function whose body creates lambdas has no equation that holds at every argument: the solver
+gives the lambda of each unfolding a constant of its own. The bodies of this kind that the bridge
+covers have their lambdas at their top, as arguments of calls (`Spine`): `forall(l, λt. …)`. The
+body that the equation translates has a variable in place of each lambda, and the translation
+gives it the constant that the certificate names (`trSp`); the closure of the lambda at the
+arguments of a call is then the value of that constant (`evSpine`). -/
+
+/-- A lambda of a body, with the variable that stands for it and its type. -/
+structure LamName where
+  name : Id
+  ty : Ty
+  params : List Param
+  body : Expr
+
+/-- `e'` is a body of type `T` whose lambdas `L` are at its top, and `e` is the body with the
+variable of each lambda in its place: a call of a function of `S` to such bodies, a lambda of
+`L`, or an expression of the fragment over `Γ`, which it is in both. -/
+inductive Spine (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (L : List LamName) :
+    Expr → Expr → Ty → Prop where
+  | frag {e : Expr} {T : Ty} : HasTy D S Γ e T → Spine D S Γ L e e T
+  | lam {l : LamName} : l ∈ L → Spine D S Γ L (.Variable l.name) (.Lambda l.params l.body) l.ty
+  | invoke {s : Sig} {args args' : List Expr} : findSig S s.name = some s →
+      args.length = s.params.length → args'.length = s.params.length →
+      (∀ p ∈ (args.zip args').zip (s.params.map Prod.snd), Spine D S Γ L p.1.1 p.1.2 p.2) →
+      Spine D S Γ L (.FunctionInvocation s.name [] args) (.FunctionInvocation s.name [] args') s.ret
+
+/-- The variables of the lambdas `L` are distinct, none of `Γ` and named after no function of
+`S`. -/
+def SpineNames (S : List Sig) (Γ : List (Id × Ty)) (L : List LamName) : Prop :=
+  (L.map LamName.name).Nodup ∧ ∀ l ∈ L, Γ.lookup l.name = none ∧ ∀ s ∈ S, l.name ≠ s.name
+
+/-- The function `s` has a body of its type whose lambdas `L` are at its top (`Spine`), and two
+conditions on the function values hold of the closures of these lambdas at the arguments of its
+calls: they are of the types of the lambdas (`FunTyping`), and the closures at arguments that are
+the same values of Logos are the same value of Logos (`FunCodes`). -/
+def SpineFn (G : Graph) (P : Program) (D : List Data) (S : List Sig) (s : Sig) : Prop :=
+  s.app = false ∧ ∃ body body' L, HasBody G P s body ∧ Spine D S s.params L body' body s.ret ∧
+    SpineNames S s.params L ∧
+    (∀ vs bs, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
+      bind_all (s.params.map Prod.fst) vs = .Ok bs →
+      ∀ l ∈ L, HasV D (.ClosureV l.params l.body (.Env [] bs)) l.ty) ∧
+    ∀ vs vs' bs bs', List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
+      List.Forall₂ (HasV D) vs' (s.params.map Prod.snd) → vs.map (trV D) = vs'.map (trV D) →
+      bind_all (s.params.map Prod.fst) vs = .Ok bs → bind_all (s.params.map Prod.fst) vs' = .Ok bs' →
+      ∀ l ∈ L, trV D (.ClosureV l.params l.body (.Env [] bs)) =
+        trV D (.ClosureV l.params l.body (.Env [] bs'))
+
+/-- The two conditions of `SpineFn` on the closures of the lambdas `L` of the body of `s`: at the
+arguments of the types of its parameters, they are of the types of the lambdas, and the closures
+at arguments that are the same values of Logos are the same value of Logos. -/
+def LamsOk (D : List Data) (s : Sig) (L : List LamName) : Prop :=
+  (∀ vs bs, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
+      bind_all (s.params.map Prod.fst) vs = .Ok bs →
+      ∀ l ∈ L, HasV D (.ClosureV l.params l.body (.Env [] bs)) l.ty) ∧
+    ∀ vs vs' bs bs', List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
+      List.Forall₂ (HasV D) vs' (s.params.map Prod.snd) → vs.map (trV D) = vs'.map (trV D) →
+      bind_all (s.params.map Prod.fst) vs = .Ok bs → bind_all (s.params.map Prod.fst) vs' = .Ok bs' →
+      ∀ l ∈ L, trV D (.ClosureV l.params l.body (.Env [] bs)) =
+        trV D (.ClosureV l.params l.body (.Env [] bs'))
+
 /-- Each function of `S` has a body of its type in `P`, with no type parameters, or the graph `G`
 answers its calls with values of its type, or it is what the applications of the function values
-of a type call (`AppSig`), and those that say where the applications of function values fail do
-(`FailSig`). -/
+of a type call (`AppSig`), or it has a body whose lambdas are at its top (`SpineFn`), and those
+that say where the applications of function values fail do (`FailSig`). -/
 def ProgTy (G : Graph) (O : Oracle) (D : List Data) (S : List Sig) (P : Program) : Prop :=
   (∀ s ∈ S, (s.app = false ∧
       ((∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s)) ∨
-    AppSig G O P D s) ∧ ProgData D P ∧ ∀ s ∈ S, s.fail = true → FailSig G O P s
+    AppSig G O P D s ∨ SpineFn G P D S s) ∧ ProgData D P ∧ ∀ s ∈ S, s.fail = true → FailSig G O P s
 
 theorem ProgTy.data {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
     (h : ProgTy G O D S P) : ProgData D P := h.2.1
@@ -1072,6 +1134,63 @@ theorem trs_eq (S : List Sig) (Γ : List (Id × Ty)) :
   | [] => by simp [trs]
   | e :: es => by simp [trs, trs_eq S Γ es]
 
+/-- The type of the lambda of `L` that the variable `x` stands for. -/
+def lamTy (L : List LamName) (x : Id) : Option Ty := (L.find? (·.name == x)).map LamName.ty
+
+mutual
+/-- The term of a body whose lambdas `L` are at its top (`Spine`): that of `tr`, but for the
+variable of a lambda, which is the constant of that name. -/
+def trSp (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (L : List LamName) : Expr → SmtTerm
+  | .Variable x =>
+    match lamTy L x with
+    | some T => .UConst (nm x) (trT D T)
+    | none => tr D S Γ (.Variable x)
+  | .FunctionInvocation f tps args =>
+    match findSig S f with
+    | some s => spine (.UConst (nm f) (s.toDef D).ty) (trSps D S Γ L args)
+    | none => tr D S Γ (.FunctionInvocation f tps args)
+  | e => tr D S Γ e
+
+def trSps (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (L : List LamName) :
+    List Expr → List SmtTerm
+  | [] => []
+  | e :: es => trSp D S Γ L e :: trSps D S Γ L es
+end
+
+theorem trSps_eq {D : List Data} (S : List Sig) (Γ : List (Id × Ty)) (L : List LamName) :
+    ∀ es : List Expr, trSps D S Γ L es = es.map (trSp D S Γ L)
+  | [] => by simp [trSps]
+  | e :: es => by simp [trSps, trSps_eq S Γ L es]
+
+theorem mem_zip_of_mem_left {α β : Type} :
+    ∀ {l : List α} {m : List β}, l.length = m.length → ∀ {a : α}, a ∈ l → ∃ b, (a, b) ∈ l.zip m
+  | [], [], _, _, ha => by simp at ha
+  | [], _ :: _, hl, _, _ => by simp at hl
+  | _ :: _, [], hl, _, _ => by simp at hl
+  | a' :: l, b :: m, hl, a, ha => by
+    rcases List.mem_cons.mp ha with rfl | ha
+    · exact ⟨b, by simp⟩
+    · obtain ⟨b', hb'⟩ := mem_zip_of_mem_left (by simpa using hl) ha
+      exact ⟨b', by simp only [List.zip_cons_cons, List.mem_cons]; exact .inr hb'⟩
+
+/-- On an expression of the fragment over `Γ`, of whose variables none stands for a lambda,
+`trSp` is `tr`. -/
+theorem trSp_frag {D : List Data} {S : List Sig} {L : List LamName} :
+    ∀ {Γ : List (Id × Ty)} {e : Expr} {T : Ty}, HasTy D S Γ e T →
+      (∀ x T', Γ.lookup x = some T' → lamTy L x = none) → trSp D S Γ L e = tr D S Γ e := by
+  intro Γ e T h
+  induction h with
+  | @var Γ x T hx _ => intro hd; simp only [trSp, hd x T hx]
+  | @invoke Γ s args hs hl _ ih =>
+    intro hd
+    simp only [trSp, tr, hs, trSps_eq, trs_eq]
+    congr 1
+    apply List.map_congr_left
+    intro a ha
+    obtain ⟨T, hT⟩ := mem_zip_of_mem_left (m := s.params.map Prod.snd) (by simpa using hl) ha
+    exact ih (a, T) hT hd
+  | _ => intro _; rfl
+
 /-! ## Lists of pairs -/
 
 theorem forall₂_of_zip {α β : Type} {R : α → β → Prop} :
@@ -1485,6 +1604,18 @@ def Ev (n : Int) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Prop :=
     HasV D v T ∧ ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M →
       __smtx_model_eval M (tr D S Γ e) = trV D v
 
+/-- What the agreement says of a body `e'` whose lambdas `L` are at its top (`Spine`), where
+`e` has their variables in their place: its values are of type `T`, and are those of the term of
+`e` in the models where the calls and the variables agree and the constants of the lambdas are
+their closures. -/
+def EvS (n : Int) (Γ : List (Id × Ty)) (L : List LamName) (e e' : Expr) (T : Ty) : Prop :=
+  ∀ env v, EnvTy D Γ env → (∀ l ∈ L, HasV D (.ClosureV l.params l.body env) l.ty) →
+    feval G O P n env e' = .Ok v →
+    HasV D v T ∧ ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M →
+      (∀ l ∈ L, __smtx_model_eval M (.UConst (nm l.name) (trT D l.ty)) =
+        trV D (.ClosureV l.params l.body env)) →
+      __smtx_model_eval M (trSp D S Γ L e) = trV D v
+
 variable {G O P D S}
 
 /-- The calls agree with the functions of a model whose functions are those of a model that they
@@ -1518,6 +1649,36 @@ theorem ev_list {n : Int} {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ en
       (fun p hp => hev p (.tail _ hp)) hws
     exact ⟨.cons hvT hwT, fun M hw hc hV => by
       simp only [List.map_cons, hvM M hw hc hV, hwM M hw hc hV]⟩
+
+theorem evS_list {n : Int} {Γ : List (Id × Ty)} {L : List LamName} {env : Env}
+    (hE : EnvTy D Γ env) (hL : ∀ l ∈ L, HasV D (.ClosureV l.params l.body env) l.ty) :
+    ∀ (args args' : List Expr) (Ts : List Ty) (vs : List Value), args.length = Ts.length →
+      args'.length = Ts.length →
+      (∀ p ∈ (args.zip args').zip Ts, EvS G O P D S n Γ L p.1.1 p.1.2 p.2) →
+      feval_list G O P n env args' = .Ok vs →
+      List.Forall₂ (HasV D) vs Ts ∧ ∀ M, model_wf M → CallsOk G O P D S n M →
+        VarsOk D Γ env M →
+        (∀ l ∈ L, __smtx_model_eval M (.UConst (nm l.name) (trT D l.ty)) =
+          trV D (.ClosureV l.params l.body env)) →
+        (args.map (trSp D S Γ L)).map (__smtx_model_eval M) = vs.map (trV D)
+  | [], [], [], vs, _, _, _, h => by
+    rw [feval_list] at h; cases h; exact ⟨.nil, fun _ _ _ _ _ => rfl⟩
+  | [], _, _ :: _, _, hl, _, _, _ => by simp at hl
+  | _ :: _, _, [], _, hl, _, _, _ => by simp at hl
+  | _, [], _ :: _, _, _, hl', _, _ => by simp at hl'
+  | _, _ :: _, [], _, _, hl', _, _ => by simp at hl'
+  | a :: args, a' :: args', T :: Ts, vs, hl, hl', hev, h => by
+    rw [feval_list] at h
+    ok_split h
+    rename_i v hv
+    ok_split h
+    rename_i ws hws
+    cases h
+    obtain ⟨hvT, hvM⟩ := hev ((a, a'), T) (.head _) env v hE hL hv
+    obtain ⟨hwT, hwM⟩ := evS_list hE hL args args' Ts ws (by simpa using hl) (by simpa using hl')
+      (fun p hp => hev p (.tail _ hp)) hws
+    exact ⟨.cons hvT hwT, fun M hw hc hV hLM => by
+      simp only [List.map_cons, hvM M hw hc hV hLM, hwM M hw hc hV hLM]⟩
 
 theorem ev_and (hty : LogosTyping) {n : Int} {Γ : List (Id × Ty)} {env : Env}
     (hE : EnvTy D Γ env) :
@@ -2862,36 +3023,105 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     simp only [tr, __smtx_model_eval, hmM M hw hc hV, hxM M hw hc hV, hyM M hw hc hV]
     exact trV_store hS.data hkA hd hxs hysT hxT hyT hl
 
+theorem lamTy_mem : ∀ {L : List LamName}, (L.map LamName.name).Nodup → ∀ {l : LamName}, l ∈ L →
+    lamTy L l.name = some l.ty
+  | [], _, _, h => by cases h
+  | l' :: L, hnd, l, h => by
+    simp only [List.map_cons, List.nodup_cons] at hnd
+    rcases List.mem_cons.mp h with rfl | h
+    · simp [lamTy]
+    · have hne : (l'.name == l.name) = false := by
+        simp only [beq_eq_false_iff_ne]
+        exact fun he => hnd.1 (he ▸ List.mem_map_of_mem h)
+      have := lamTy_mem hnd.2 h
+      simp only [lamTy, List.find?_cons, hne] at this ⊢
+      exact this
+
+theorem lamTy_none {S : List Sig} {Γ : List (Id × Ty)} {L : List LamName}
+    (hN : SpineNames S Γ L) {x : Id} {T : Ty} (hx : Γ.lookup x = some T) : lamTy L x = none := by
+  simp only [lamTy, Option.map_eq_none_iff, List.find?_eq_none, beq_iff_eq]
+  intro l hl he
+  have h1 := (hN.2 l hl).1
+  rw [he, hx] at h1
+  cases h1
+
+/-- The agreement theorem for a body whose lambdas are at its top: where the body gives a value,
+the term of the body with the variables of the lambdas in their place evaluates to it in each
+model where the calls and the variables agree and the constants of the lambdas are their
+closures. -/
+theorem evSpine (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+    {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {L : List LamName}
+    (hN : SpineNames S Γ L) {e e' : Expr} {T : Ty} (h : Spine D S Γ L e e' T) :
+    EvS G O P D S n Γ L e e' T := by
+  induction h with
+  | frag hf =>
+    intro env v hE _ he
+    obtain ⟨hv, hM⟩ := ev hO hty hS hPD hct hf env v hE he
+    refine ⟨hv, fun M hw hc hV _ => ?_⟩
+    rw [trSp_frag hf (fun _ _ hx => lamTy_none hN hx)]
+    exact hM M hw hc hV
+  | @lam l hl =>
+    intro env v _ hL he
+    rw [feval] at he
+    cases he
+    refine ⟨hL l hl, fun M _ _ _ hLM => ?_⟩
+    simp only [trSp, lamTy_mem hN.1 hl]
+    exact hLM l hl
+  | @invoke s args args' hs hl hl' _ ih =>
+    intro env v hE hL he
+    rw [feval] at he
+    ok_split he
+    rename_i vs hvs
+    have hmem := (findSig_spec hs).1
+    obtain ⟨hvsT, hvsM⟩ := evS_list hE hL args args' (s.params.map Prod.snd) vs
+      (by simpa using hl) (by simpa using hl') ih hvs
+    refine ⟨hct.1 s hmem _ vs v hvsT he, fun M hw hc hV hLM => ?_⟩
+    simp only [trSp, hs, trSps_eq]
+    rw [eval_spine M _ _ rfl, hvsM M hw hc hV hLM]
+    exact hc.1 s hmem _ vs v hvsT he
+
 /-- The bodies of the functions of `S` are typed, so their calls give values of their types, with
 any fuel. -/
 theorem call_ty (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) :
     ∀ (k : Nat) (n : Int), n.toNat = k → CallTy G O P D S n
   | 0, n, hn => by
     refine ⟨?_, fun s hs happ f vs v hvs hc => ?_, fun s hs happ T f g c hT hf hg he => by
-      rcases hP.1 s hs with ⟨hf', -⟩ | ha
+      rcases hP.1 s hs with ⟨hf', -⟩ | ha | ⟨hf', -⟩
       · rw [hf'] at happ; cases happ
-      · exact ha.2.2.2.2.2 T f g c hT hf hg he⟩
+      · exact ha.2.2.2.2.2 T f g c hT hf hg he
+      · rw [hf'] at happ; cases happ⟩
     · intro s _ tenv vs v _ hc
       rw [fcall_zero (by omega)] at hc
       cases hc
-    · rcases hP.1 s hs with ⟨hf, -⟩ | ha
+    · rcases hP.1 s hs with ⟨hf, -⟩ | ha | ⟨hf, -⟩
       · rw [hf] at happ; cases happ
       · exact ha.2.2.2.1 n f vs v hvs hc
+      · rw [hf] at happ; cases happ
   | k + 1, n, hn => by
     have ih := call_ty hO hty hS hP k (n - 1) (by omega)
     refine ⟨?_, fun s hs happ f vs v hvs hc => ?_, fun s hs happ T f g c hT hf hg he => by
-      rcases hP.1 s hs with ⟨hf', -⟩ | ha
+      rcases hP.1 s hs with ⟨hf', -⟩ | ha | ⟨hf', -⟩
       · rw [hf'] at happ; cases happ
-      · exact ha.2.2.2.2.2 T f g c hT hf hg he⟩
+      · exact ha.2.2.2.2.2 T f g c hT hf hg he
+      · rw [hf'] at happ; cases happ⟩
     rotate_left
-    · rcases hP.1 s hs with ⟨hf, -⟩ | ha
+    · rcases hP.1 s hs with ⟨hf, -⟩ | ha | ⟨hf, -⟩
       · rw [hf] at happ; cases happ
       · exact ha.2.2.2.1 n f vs v hvs hc
+      · rw [hf] at happ; cases happ
     intro s hs tenv vs v hvs hc
     have hn : ¬n ≤ 0 := by omega
-    rcases hP.1 s hs with ⟨-, ⟨body, hbody, hbty⟩ | ⟨g, hg, hgT⟩⟩ | ha
+    rcases hP.1 s hs with ⟨-, ⟨body, hbody, hbty⟩ | ⟨g, hg, hgT⟩⟩ | ha | ⟨-, body, body', L, hbody, hsp, hN, hLT, -⟩
     rotate_left 2
     · exact absurd hc (ha.no_call _ _ _ _)
+    · rw [fcall_body hbody hn] at hc
+      ok_split hc
+      rename_i bs hbs
+      have hE : EnvTy D s.params (Env.Env (bind_types [] [] tenv) bs) := by
+        intro x T hx w hw
+        obtain ⟨u, hu, huT⟩ := bind_lookup s.params vs bs hbs hvs x T hx
+        rw [lookup_var_det hw hu]; exact huT
+      exact (evSpine hO hty hS hP.data ih hN hsp _ _ hE (hLT vs bs hvs hbs) hc).1
     · rw [fcall_body hbody hn] at hc
       ok_split hc
       rename_i bs hbs
@@ -3000,7 +3230,11 @@ theorem sres_cases {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : L
     (h : SRes G O P n s vs v) :
     (s.app = false ∧ fcall G O P n s.name [] [] vs = .Ok v) ∨
       (AppSig G O P D s ∧ ∃ f xs, vs = f :: xs ∧ fapply G O P n f xs = .Ok v) := by
-  rcases hP.1 s hs with ⟨hf, -⟩ | ha
+  rcases hP.1 s hs with ⟨hf, -⟩ | ha | ⟨hf, -⟩
+  · rcases h with h | ⟨happ, -⟩
+    · exact .inl ⟨hf, h⟩
+    · rw [hf] at happ; cases happ
+  rotate_left
   · rcases h with h | ⟨happ, -⟩
     · exact .inl ⟨hf, h⟩
     · rw [hf] at happ; cases happ
@@ -3191,9 +3425,11 @@ theorem call_tenv (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) (n : Int)
     fcall G O P n s.name [] tenv vs = fcall G O P n s.name [] [] vs := by
   by_cases hn : n ≤ 0
   · rw [fcall_zero hn, fcall_zero hn]
-  rcases hP.1 s hs with ⟨-, ⟨body, hbody, _⟩ | ⟨g, hg, _⟩⟩ | ha
+  rcases hP.1 s hs with ⟨-, ⟨body, hbody, _⟩ | ⟨g, hg, _⟩⟩ | ha | ⟨-, body, -, -, hbody, -⟩
   · rw [fcall_body hbody hn, fcall_body hbody hn]; simp only [bind_types]
   · rw [fcall_graph hg hn, fcall_graph hg hn]
+  rotate_left
+  · rw [fcall_body hbody hn, fcall_body hbody hn]; simp only [bind_types]
   · obtain ⟨-, hg, hp, -⟩ := ha
     cases P with
     | Program fs _ _ _ _ _ =>
@@ -3527,6 +3763,124 @@ theorem call_eval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Prog
   obtain ⟨hvT, hvM⟩ := ev hO hty hS hP.data (call_ty' hO hty hS hP (n - 1)) hbty _ _ hE hc
   exact ⟨hvT, hvM _ hwf' hcalls hV⟩
 
+theorem bindingOf_append {α : Type} (a b : List (native_String × SmtType × α))
+    (k : native_String) (T : SmtType) :
+    bindingOf (a ++ b) k T = (bindingOf a k T).or (bindingOf b k T) := by
+  simp [bindingOf, List.find?_append]
+
+theorem forall₂_map_map {α β γ : Type} {R : β → γ → Prop} {f : α → β} {h : α → γ} :
+    ∀ {l : List α}, (∀ a ∈ l, R (f a) (h a)) → List.Forall₂ R (l.map f) (l.map h)
+  | [], _ => .nil
+  | _ :: _, H => .cons (H _ (.head _)) (forall₂_map_map fun a ha => H a (.tail _ ha))
+
+theorem forall₂_append' {α β : Type} {R : α → β → Prop} :
+    ∀ {a b : List α} {c d : List β}, List.Forall₂ R a c → List.Forall₂ R b d →
+      List.Forall₂ R (a ++ b) (c ++ d)
+  | [], _, [], _, .nil, h => h
+  | _ :: _, _, _ :: _, _, .cons h1 h2, h => .cons h1 (forall₂_append' h2 h)
+
+/-- The variables of the lambdas `L`, with their types. -/
+def lamPs (L : List LamName) : List (Id × Ty) := L.map fun l => (l.name, l.ty)
+
+theorem bindingOf_lam (D : List Data) (g : LamName → Value) :
+    ∀ {L : List LamName}, (L.map LamName.name).Nodup → ∀ {l : LamName}, l ∈ L →
+      bindingOf (bindValues (ptys D (lamPs L)) ((L.map g).map (trV D))) (nm l.name) (trT D l.ty) =
+        some (nm l.name, trT D l.ty, trV D (g l))
+  | [], _, _, h => by cases h
+  | l' :: L, hnd, l, h => by
+    simp only [List.map_cons, List.nodup_cons] at hnd
+    rcases List.mem_cons.mp h with rfl | h
+    · simp [bindingOf, bindValues, ptys, lamPs]
+    · have hne : nm l'.name ≠ nm l.name := fun he =>
+        hnd.1 ((nm_inj he) ▸ List.mem_map_of_mem h)
+      have ih := bindingOf_lam D g hnd.2 h
+      simpa [bindingOf, bindValues, ptys, lamPs, List.find?_cons, hne] using ih
+
+/-- The value of a call of a function whose body has its lambdas at its top (`SpineFn`) is that
+of the term of the body, in a well-formed model where the calls with less fuel agree and where
+the constants of the parameters are set to the arguments and those of the lambdas to their
+closures. -/
+theorem call_evalS (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    {s : Sig} (hs : s ∈ S) {body body' : Expr} {L : List LamName} (hbody : HasBody G P s body)
+    (hsp : Spine D S s.params L body' body s.ret) (hN : SpineNames S s.params L)
+    (hLT : ∀ vs bs, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
+      bind_all (s.params.map Prod.fst) vs = .Ok bs →
+      ∀ l ∈ L, HasV D (.ClosureV l.params l.body (.Env [] bs)) l.ty)
+    {M : SmtModel} (hw : model_wf M) {n : Int}
+    (hcalls0 : CallsOk G O P D S (n - 1) M) {vs : List Value} {v : Value}
+    (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd))
+    (hc : fcall G O P n s.name [] [] vs = .Ok v) :
+    ∃ bs, bind_all (s.params.map Prod.fst) vs = .Ok bs ∧ HasV D v s.ret ∧
+      __smtx_model_eval (setConsts M (bindValues (ptys D s.params) (vs.map (trV D)) ++
+        bindValues (ptys D (lamPs L))
+          ((L.map fun l => Value.ClosureV l.params l.body (.Env [] bs)).map (trV D))))
+        (trSp D S s.params L body') = trV D v := by
+  by_cases hn : n ≤ 0
+  · rw [fcall_zero hn] at hc; cases hc
+  rw [fcall_body hbody hn] at hc
+  ok_split hc
+  rename_i bs hbs
+  refine ⟨bs, hbs, ?_⟩
+  have hE : EnvTy D s.params (Env.Env (bind_types [] [] []) bs) := by
+    intro x T hx w hw
+    obtain ⟨u, hu, huT⟩ := bind_lookup s.params vs bs hbs hvs x T hx
+    rw [lookup_var_det hw hu]; exact huT
+  let g : LamName → Value := fun l => .ClosureV l.params l.body (.Env [] bs)
+  let s' : Sig := { s with params := s.params ++ lamPs L }
+  have hvs' : List.Forall₂ (HasV D) (vs ++ L.map g) (s'.params.map Prod.snd) := by
+    simp only [s', List.map_append]
+    refine forall₂_append' hvs ?_
+    simp only [lamPs, List.map_map]
+    exact forall₂_map_map fun l hl => hLT vs bs hvs hbs l hl
+  have hfr : ∀ p ∈ s'.params, ∀ s'' ∈ S, p.1 ≠ s''.name := by
+    intro p hp s'' hs''
+    rcases List.mem_append.mp hp with hp | hp
+    · exact hS.fresh s hs p hp s'' hs''
+    · obtain ⟨l, hl, rfl⟩ := List.mem_map.mp hp
+      exact (hN.2 l hl).2 s'' hs''
+  obtain ⟨hwf', hcallsT, -⟩ := bound_model' (G := G) (O := O) (P := P) hS hfr hw hvs'
+  have hlen : (ptys D s.params).length = (vs.map (trV D)).length := by
+    simpa [ptys] using hvs.length_eq.symm
+  have hσ : bindValues (ptys D s'.params) ((vs ++ L.map g).map (trV D)) =
+      bindValues (ptys D s.params) (vs.map (trV D)) ++
+        bindValues (ptys D (lamPs L)) ((L.map g).map (trV D)) := by
+    simp only [s', ptys, List.map_append, bindValues]
+    exact List.zipWith_append (by simpa [ptys] using hlen)
+  rw [hσ] at hwf' hcallsT
+  have hcalls := hcallsT (n - 1) hcalls0
+  have hV : VarsOk D s.params (Env.Env (bind_types [] [] []) bs)
+      (setConsts M (bindValues (ptys D s.params) (vs.map (trV D)) ++
+        bindValues (ptys D (lamPs L)) ((L.map g).map (trV D)))) := by
+    intro x T hx w hw
+    show native_model_lookup _ (nm x) (trT D T) = trV D w
+    rw [lookup_setConsts, bindingOf_append, bindingOf_var s.params vs bs hbs x T hx w hw]
+    rfl
+  have hLM : ∀ l ∈ L, __smtx_model_eval (setConsts M (bindValues (ptys D s.params) (vs.map (trV D)) ++
+        bindValues (ptys D (lamPs L)) ((L.map g).map (trV D)))) (.UConst (nm l.name) (trT D l.ty)) =
+        trV D (.ClosureV l.params l.body (Env.Env (bind_types [] [] []) bs)) := by
+    intro l hl
+    show native_model_lookup _ (nm l.name) (trT D l.ty) = _
+    have hnone : bindingOf (bindValues (ptys D s.params) (vs.map (trV D))) (nm l.name)
+        (trT D l.ty) = none := by
+      unfold bindingOf
+      apply List.find?_eq_none.mpr
+      intro e he h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      have hm := mem_bindValues he
+      simp only [ptys, List.mem_map] at hm
+      obtain ⟨p, hp, hpe⟩ := hm
+      have h1 : nm p.1 = e.1 := congrArg Prod.fst hpe
+      have hpl : p.1 = l.name := nm_inj (h1.trans h.1)
+      have := (hN.2 l hl).1
+      rw [← hpl] at this
+      have hlk := List.lookup_eq_none_iff.mp this p hp
+      simp at hlk
+    rw [lookup_setConsts, bindingOf_append, hnone, Option.none_or, bindingOf_lam D g hN.1 hl]
+    rfl
+  obtain ⟨hvT, hvM⟩ := evSpine hO hty hS hP.data (call_ty' hO hty hS hP (n - 1)) hN hsp _ _ hE
+    (hLT vs bs hvs hbs) hc
+  exact ⟨hvT, hvM _ hwf' hcalls hV hLM⟩
+
 /-- The calls to values that are the same SMT values give the same SMT value: the value of a
 call is that of a term in a model that depends on the SMT values of the arguments only. -/
 theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
@@ -3559,9 +3913,19 @@ theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
     have hcalls : CallsOk G O P D S (n - 1)
         (Model.star (defs D S) (interpAt G O P D S (n - 1)) M0 cd N) :=
       callsOk_of hO hty hS hP _ M0 N cd (n - 1) fun s hs vs v hvs hc => interpAt_eq hS ih hs hvs hc
-    rcases hP.1 s hs with ⟨-, ⟨body, hlook, hbty⟩ | ⟨g, hg, hgT⟩⟩ | ha
+    rcases hP.1 s hs with ⟨-, ⟨body, hlook, hbty⟩ | ⟨g, hg, hgT⟩⟩ | ha | ⟨-, body, body', L, hlook, hsp, hNs, hLT, hLC⟩
     rotate_left 2
     · rw [ha.1] at hf; cases hf
+    · obtain ⟨bs, hbs, -, h1⟩ :=
+        call_evalS hO hty hS hP hs hlook hsp hNs hLT hw hcalls hvs hc
+      obtain ⟨bs', hbs', -, h2⟩ :=
+        call_evalS hO hty hS hP hs hlook hsp hNs hLT hw hcalls hvs' hc'
+      have hcl : (L.map fun l => Value.ClosureV l.params l.body (.Env [] bs)).map (trV D) =
+          (L.map fun l => Value.ClosureV l.params l.body (.Env [] bs')).map (trV D) := by
+        simp only [List.map_map]
+        exact List.map_congr_left fun l hl => hLC vs vs' bs bs' hvs hvs' hm hbs hbs' l hl
+      rw [hm, hcl] at h1
+      exact h1.symm.trans h2
     · have h1 := (call_eval hO hty hS hP hs (body := body) hlook hbty hw hcalls hvs hc).2
       have h2 := (call_eval hO hty hS hP hs (body := body) hlook hbty hw hcalls hvs' hc').2
       rw [hm] at h1

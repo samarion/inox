@@ -951,6 +951,8 @@ structure FnHints where
   /-- the functions of the script that say where the applications of the function values of a
   type fail, with the type -/
   fails : List (SmtEval.native_String × FnTy) := []
+  /-- whether to read the functions whose bodies create lambdas as such (`TermSteps.spines`) -/
+  spines : Bool := false
 
 /-- The defining equation `(= (f x1 … xn) body)` of a function, as Logos reads it: the term,
 the parameters `x1 … xn` as Logos reads them, and their constants, which the equation holds for
@@ -1100,6 +1102,12 @@ structure TermSteps where
   equations : List Equation := []
   /-- the equations of the applications of the lambdas, by their dispatch function -/
   lambdas : List Equation := []
+  /-- the defining equations of the functions whose bodies create lambdas (`spineLams`), which
+  are not among `equations`: the term of each has the constant of the lambda in its place -/
+  spines : List Equation := []
+  /-- the equations of the applications of the lambdas that the bodies of `spines` create, by
+  the constant of each (`Checked.spineSources`) -/
+  spineLams : List Equation := []
   /-- the instances of templates: the definitions of their local symbols, and their clauses -/
   instances : List (List Term × List Term) := []
   /-- the definitions of the symbols that the clauses of every instance may mention -/
@@ -1728,6 +1736,17 @@ def termStepsOf (checked : Checked) (terms : List Term)
       | _ => false
     let given := unconstrainedTerms checked
     let lams := (lambdaEquations checked).map ({ · with tuples := tups, fns := fns })
+    let sls := if !fns.spines then [] else
+      let c : Checked := { checked with
+        sources := checked.spineSources
+        templateScript := checked.templateScript ++ checked.spineDecls }
+      (equations c).map
+        ({ · with tuples := tups, fns := fns })
+    -- an equation that mentions the constant of a lambda of `sls` is that of a function whose
+    -- body creates it
+    let spine (e : Equation) : Bool := sls.any fun l => match l.params with
+      | (n, T) :: _ => mentions n T (__eo_to_smt e.term)
+      | [] => false
     let copies := lambdaCopies base lams
     let tried :=
       let fresh' := unconstrained eqs base fresh defs facts defd given ++ fresh
@@ -1742,8 +1761,8 @@ def termStepsOf (checked : Checked) (terms : List Term)
     .ok { assums := [], base,
           fresh := withSkolems base sks
             (addDefinitions eqs base fresh (defs ++ copies ++ falses)),
-          facts, derived, equations := eqs, tuples := tups,
-          lambdas := lams,
+          facts, derived, equations := eqs.filter (!spine ·), tuples := tups,
+          lambdas := lams, spines := eqs.filter spine, spineLams := sls,
           instances := instances.1, shared := trues, axioms := axioms.length,
           expressions := exprs.length,
           completeBase := completeBase.length,

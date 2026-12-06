@@ -1894,11 +1894,12 @@ and those of no parameters that the bodies mention as constants included (`globa
 Nothing is known of them: the theorems hold whatever their bodies or their graphs are, among
 those of their types. -/
 def freeSigs (r : TermSteps) : List Sig :=
-  let hs := ((r.query.map __eo_to_smt ++ r.equations.flatMap fun e =>
+  let hs := ((r.query.map __eo_to_smt ++ (r.equations ++ r.spines ++ r.spineLams).flatMap fun e =>
         __eo_to_smt e.term :: (e.source.map __eo_to_smt).toList).flatMap heads ++
       r.equations.flatMap globalsOf ++ failHeads r).eraseDups
+  sigsOf r.spines ++
   ((hs ++ (failHints r ++ appHints r).filter fun p => hs.all (·.1 != p.1)).filter fun h =>
-    (sigsOf r.equations).all fun s => s.name != idOf h.1).map
+    (sigsOf (r.equations ++ r.spines)).all fun s => s.name != idOf h.1).map
       (freeSigH r.tuples (fnApps r.tuples r.fns) · (fnFails r.tuples r.fns))
 
 /-- No function of an equation is a dispatcher. -/
@@ -1915,6 +1916,9 @@ theorem sigOf_fail (e : Equation) : (sigOf e).fail = false := by
 theorem freeSigs_app {r : TermSteps} (hr : r.fns.apps = []) :
     ∀ s ∈ freeSigs r, s.app = false := by
   intro s hs
+  rcases List.mem_append.mp hs with hs | hs
+  · obtain ⟨e, -, rfl⟩ := List.mem_map.mp hs
+    exact sigOf_app e
   obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
   simp only [freeSigH, fnApps, hr, List.map_nil, List.lookup_nil]
   split <;> rfl
@@ -1927,6 +1931,9 @@ those. -/
 theorem freeSigs_fail {r : TermSteps} (hr : r.fns.fails = []) :
     ∀ s ∈ freeSigs r, s.fail = false := by
   intro s hs
+  rcases List.mem_append.mp hs with hs | hs
+  · obtain ⟨e, -, rfl⟩ := List.mem_map.mp hs
+    exact sigOf_fail e
   obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
   simp only [freeSigH, fnFails, hr, List.map_nil, List.lookup_nil]
   split <;> rfl
@@ -2091,6 +2098,266 @@ def inferQs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List Expr �
     | _, _ => none
 end
 
+/-! ## Functions whose bodies create lambdas
+
+The body of such a function is read with a variable in place of each lambda that it creates
+(`bodyOfS`), the variable of the constant that the template names it with; the lambda is read
+from the equation of its applications (`Checked.spineSources`, `lamNameOf`), and the function
+has the body with the lambdas in place of their variables (`spineBody`). -/
+
+/-- The lambda that the equation `l` of its applications states, whose body captures the
+parameters `xs` of the function whose body creates it. -/
+def lamNameOf (xs : List Id) (l : Equation) : Option LamName :=
+  let l := { l with locals := xs }
+  match (sigOf l).params with
+  | (c, _) :: ps => some (LamName.mk c (Ty.FunctionType (ps.map Prod.snd) (sigOf l).ret)
+      (ps.map fun p => Param.Param p.1 p.2) (bodyOf l))
+  | [] => none
+
+/-- The lambdas that the body of the equation `e` creates: those of `r.spineLams` whose constant
+its term mentions. -/
+def spineLamsOf (r : TermSteps) (e : Equation) : List LamName :=
+  r.spineLams.filterMap fun l => match l.params with
+    | (n, T) :: _ =>
+      if mentions n T (__eo_to_smt e.term) then lamNameOf ((sigOf e).params.map Prod.fst) l
+      else none
+    | [] => none
+
+/-- The body of the function that the equation `e` defines, with a variable in place of each
+constant of a lambda `L`. -/
+def bodyOfS (L : List LamName) (e : Equation) : Expr :=
+  match __eo_to_smt (e.source.getD e.term) with
+  | .eq _ rhs =>
+    backG e.tuples
+      { apps := e.fns.apps.map fun p => idOf p.1
+        vars := (fnVars e.tuples e.fns).map fun p => (idOf p.1, p.2) }
+      (((globalsOf e).map Prod.fst).filter fun n => !L.any (·.name == idOf n)) rhs
+  | _ => .Error
+
+mutual
+/-- The body `e` with each lambda of `L` in place of its variable, at the top of `e`. -/
+def spineBody (L : List LamName) : Expr → Expr
+  | .Variable x =>
+    match L.find? (·.name == x) with
+    | some l => .Lambda l.params l.body
+    | none => .Variable x
+  | .FunctionInvocation f tps args => .FunctionInvocation f tps (spineBodies L args)
+  | e => e
+
+def spineBodies (L : List LamName) : List Expr → List Expr
+  | [] => []
+  | e :: es => spineBody L e :: spineBodies L es
+end
+
+theorem spineBodies_eq (L : List LamName) :
+    ∀ es : List Expr, spineBodies L es = es.map (spineBody L)
+  | [] => by simp [spineBodies]
+  | e :: es => by simp [spineBodies, spineBodies_eq L es]
+
+/-- An expression of the fragment, none of whose variables stands for a lambda, is its own body
+with the lambdas in place. -/
+theorem spineBody_frag {D : List Data} {S : List Sig} {L : List LamName} :
+    ∀ {Γ : List (Id × Ty)} {e : Expr} {T : Ty}, HasTy D S Γ e T →
+      (∀ x T', Γ.lookup x = some T' → L.find? (·.name == x) = none) → spineBody L e = e := by
+  intro Γ e T h
+  induction h with
+  | @var Γ x T hx _ => intro hd; simp only [spineBody, hd x T hx]
+  | @invoke Γ s args hs hl _ ih =>
+    intro hd
+    simp only [spineBody, spineBodies_eq]
+    congr 1
+    conv => rhs; rw [← List.map_id args]
+    apply List.map_congr_left
+    intro a ha
+    obtain ⟨T, hT⟩ := mem_zip_of_mem_left (m := s.params.map Prod.snd) (by simpa using hl) ha
+    exact ih (a, T) hT hd
+  | _ => intro _; rfl
+
+mutual
+/-- The type of a body whose lambdas `L` are at its top, read with their variables (`Spine`). -/
+def spineInfer (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (L : List LamName) :
+    Expr → Option Ty
+  | .Variable x =>
+    match infer D S Γ (.Variable x) with
+    | some k => some k.ty
+    | none => lamTy L x
+  | .FunctionInvocation f tps args =>
+    match infer D S Γ (.FunctionInvocation f tps args) with
+    | some k => some k.ty
+    | none =>
+      match findSig S f, tps with
+      | some s, [] => if spineInfers D S Γ L args (s.params.map Prod.snd) then some s.ret else none
+      | _, _ => none
+  | e => (infer D S Γ e).map K.ty
+
+def spineInfers (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (L : List LamName) :
+    List Expr → List Ty → Bool
+  | [], [] => true
+  | e :: es, T :: Ts =>
+    (match spineInfer D S Γ L e with
+      | some T' => tyBeq T' T
+      | none => false) && spineInfers D S Γ L es Ts
+  | _, _ => false
+end
+
+theorem spineInfers_spec {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {L : List LamName} :
+    ∀ {es : List Expr} {Ts : List Ty}, spineInfers D S Γ L es Ts = true →
+      es.length = Ts.length ∧ ∀ p ∈ es.zip Ts, spineInfer D S Γ L p.1 = some p.2
+  | [], [], _ => ⟨rfl, by simp⟩
+  | [], _ :: _, h => by simp [spineInfers] at h
+  | _ :: _, [], h => by simp [spineInfers] at h
+  | e :: es, T :: Ts, h => by
+    simp only [spineInfers, Bool.and_eq_true] at h
+    obtain ⟨h1, h2⟩ := h
+    obtain ⟨hl, hall⟩ := spineInfers_spec h2
+    refine ⟨by simp [hl], fun p hp => ?_⟩
+    rcases List.mem_cons.mp (by simpa using hp) with rfl | hp
+    · split at h1
+      · rename_i T' hT'; exact hT'.trans (congrArg _ (tyBeq_eq _ _ h1))
+      · cases h1
+    · exact hall p hp
+
+theorem spineInfer_cases {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {L : List LamName}
+    {e : Expr} {T : Ty} (h : spineInfer D S Γ L e = some T) :
+    (∃ k, infer D S Γ e = some k ∧ k.ty = T) ∨ (∃ x, e = .Variable x ∧ lamTy L x = some T) ∨
+      ∃ f s args, e = .FunctionInvocation f [] args ∧ findSig S f = some s ∧
+        spineInfers D S Γ L args (s.params.map Prod.snd) = true ∧ T = s.ret := by
+  cases e
+  case Variable x =>
+    simp only [spineInfer] at h
+    split at h
+    · rename_i k hk; cases h; exact .inl ⟨k, hk, rfl⟩
+    · exact .inr (.inl ⟨x, rfl, h⟩)
+  case FunctionInvocation f tps args =>
+    simp only [spineInfer] at h
+    cases hi : infer D S Γ (.FunctionInvocation f tps args) with
+    | some k => rw [hi] at h; cases h; exact .inl ⟨k, rfl, rfl⟩
+    | none =>
+      rw [hi] at h
+      cases hs : findSig S f with
+      | none => rw [hs] at h; cases h
+      | some s =>
+        rw [hs] at h
+        cases tps with
+        | cons _ _ => cases h
+        | nil =>
+          dsimp only at h
+          split at h
+          · rename_i hargs; cases h; exact .inr (.inr ⟨f, s, args, rfl, hs, hargs, rfl⟩)
+          · cases h
+  all_goals
+    simp only [spineInfer, Option.map_eq_some_iff] at h
+    obtain ⟨k, hk, rfl⟩ := h
+    exact .inl ⟨k, hk, rfl⟩
+
+theorem lamTy_some {L : List LamName} {x : Id} {T : Ty} (h : lamTy L x = some T) :
+    ∃ l ∈ L, L.find? (·.name == x) = some l ∧ l.name = x ∧ l.ty = T := by
+  simp only [lamTy, Option.map_eq_some_iff] at h
+  obtain ⟨l, hl, rfl⟩ := h
+  have hm := List.mem_of_find?_eq_some hl
+  have hn := List.find?_some hl
+  simp only [beq_iff_eq] at hn
+  exact ⟨l, hm, hl, hn, rfl⟩
+
+theorem mem_zip_map_spine {L : List LamName} :
+    ∀ {args : List Expr} {Ts : List Ty} {a a' : Expr} {T : Ty},
+      ((a, a'), T) ∈ (args.zip (args.map (spineBody L))).zip Ts →
+      a ∈ args ∧ a' = spineBody L a ∧ (a, T) ∈ args.zip Ts
+  | [], _, _, _, _, h => by simp at h
+  | _ :: _, [], _, _, _, h => by simp at h
+  | b :: bs, U :: Us, a, a', T, h => by
+    simp only [List.map_cons, List.zip_cons_cons, List.mem_cons, Prod.mk.injEq] at h
+    rcases h with ⟨⟨rfl, rfl⟩, rfl⟩ | h
+    · exact ⟨.head _, rfl, .head _⟩
+    · obtain ⟨h1, h2, h3⟩ := mem_zip_map_spine h
+      exact ⟨.tail _ h1, h2, .tail _ h3⟩
+
+/-- What `spineInfer` gives is a body whose lambdas are at its top. -/
+theorem spineInfer_sound {D : List Data} (hD : DataOk D) (hF : FoData D) {S : List Sig}
+    {Γ : List (Id × Ty)} {L : List LamName}
+    (hN : ∀ x T', Γ.lookup x = some T' → L.find? (·.name == x) = none) :
+    ∀ (e : Expr) (T : Ty), spineInfer D S Γ L e = some T → Spine D S Γ L e (spineBody L e) T
+  | e, T, h => by
+    rcases spineInfer_cases h with ⟨k, hk, rfl⟩ | ⟨x, rfl, hx⟩ | ⟨f, s, args, rfl, hs, hargs, rfl⟩
+    · have hty := infer_sound hD hF S Γ e k hk
+      rw [spineBody_frag hty hN]
+      exact .frag hty
+    · obtain ⟨l, hl, hfind, rfl, rfl⟩ := lamTy_some hx
+      simp only [spineBody, hfind]
+      exact .lam hl
+    · obtain ⟨-, rfl⟩ := findSig_spec hs
+      obtain ⟨hl, hall⟩ := spineInfers_spec hargs
+      simp only [spineBody, spineBodies_eq]
+      refine .invoke hs (by simpa using hl) (by simpa using hl) fun p hp => ?_
+      obtain ⟨⟨a, a'⟩, T⟩ := p
+      have hmem : ((a, a'), T) ∈ (args.zip (args.map (spineBody L))).zip
+          (s.params.map Prod.snd) := hp
+      obtain ⟨ha, rfl, hz⟩ := mem_zip_map_spine hmem
+      have hT : spineInfer D S Γ L a = some T := hall (a, T) hz
+      have : sizeOf a < sizeOf (Expr.FunctionInvocation s.name [] args) := by
+        have := List.sizeOf_lt_of_mem ha
+        simp only [Expr.FunctionInvocation.sizeOf_spec]
+        omega
+      exact spineInfer_sound hD hF hN a T hT
+  termination_by e => sizeOf e
+
+/-- The equation `e` of a function whose body creates the lambdas `L` is the translation of its
+body read with their variables, which `spineInfer` types, and the variables of `L` are distinct,
+none of the parameters and named after no function of `S`. -/
+def spineCheck (D : List Data) (S : List Sig) (L : List LamName) (e : Equation) : Bool :=
+  let s := sigOf e
+  let b := bodyOfS L e
+  decide (e.params = ptys D s.params) &&
+    decide (__eo_to_smt e.term = .eq
+      (spine (.UConst (nm s.name) (s.toDef D).ty) ((ptys D s.params).map fun q => .UConst q.1 q.2))
+      (trSp D S s.params L b)) &&
+    (match spineInfer D S s.params L b with
+      | some T => tyBeq T s.ret
+      | none => false) &&
+    decide (L.map LamName.name).Nodup &&
+    L.all fun l => (s.params.lookup l.name).isNone && S.all fun s' => s'.name != l.name
+
+/-- What `spineCheck` says: the equation is the translation of the body read with the variables
+of the lambdas, which is of `Spine`, and the variables of the lambdas are apart. -/
+theorem spineCheck_spec {D : List Data} (hD : DataOk D) (hF : FoData D) {S : List Sig}
+    {L : List LamName} {e : Equation} (h : spineCheck D S L e = true) :
+    e.params = ptys D (sigOf e).params ∧
+    __eo_to_smt e.term = .eq
+      (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)
+        ((ptys D (sigOf e).params).map fun q => .UConst q.1 q.2))
+      (trSp D S (sigOf e).params L (bodyOfS L e)) ∧
+    Spine D S (sigOf e).params L (bodyOfS L e) (spineBody L (bodyOfS L e)) (sigOf e).ret ∧
+    SpineNames S (sigOf e).params L := by
+  simp only [spineCheck, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
+  obtain ⟨⟨⟨⟨hp, ht⟩, hi⟩, hnd⟩, hL⟩ := h
+  refine ⟨hp, ht, ?_, hnd, fun l hl => ⟨?_, fun s' hs' => ?_⟩⟩
+  · split at hi
+    · next T hT =>
+      rw [← tyBeq_eq _ _ hi]
+      refine spineInfer_sound hD hF (fun x T' hx => ?_) _ _ hT
+      cases hf : L.find? (·.name == x) with
+      | none => rfl
+      | some l =>
+        have hl := List.mem_of_find?_eq_some hf
+        have hx' := List.find?_some hf
+        simp only [beq_iff_eq] at hx'
+        subst hx'
+        have := (hL l hl).1
+        rw [hx] at this
+        cases this
+    · cases hi
+  · simpa using (hL l hl).1
+  · have := (hL l hl).2 s' hs'
+    simp only [bne_iff_ne, ne_eq] at this
+    exact fun h => this h.symm
+
+/-- The conditions on the function `e` of `r` whose body creates lambdas: it has, in `P`, the body
+that its equation translates, with the lambdas in their places, and the conditions on the closures
+of these lambdas hold (`LamsOk`). -/
+def SpineOk (G : Graph) (P : Program) (r : TermSteps) (e : Equation) : Prop :=
+  HasBody G P (sigOf e) (spineBody (spineLamsOf r e) (bodyOfS (spineLamsOf r e) e)) ∧
+    LamsOk (dataOf r) (sigOf e) (spineLamsOf r e)
+
 /-- Each expression of the query is of `QTy`, and each base clause is the translation of one,
 which leaves its assumptions out, or of a condition of its assumptions that holds where it is
 true, which is a Boolean of the fragment. -/
@@ -2110,7 +2377,8 @@ def sourceCheck (r : TermSteps) : Bool :=
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
   dataCheck D && sigCheck D S && r.equations.all (eqCheck D S) && varsCheck D S Γ &&
-    baseCheck r.tuples (appIds r) D S Γ r.base r.query
+    (baseCheck r.tuples (appIds r) D S Γ r.base r.query &&
+      r.spines.all fun e => spineCheck D S (spineLamsOf r e) e)
 
 theorem sigOk_of_check {D : List Data} (hD : DataOk D) (hF : FoData D) {S : List Sig}
     (h : sigCheck D S = true) : SigOk D S := by
@@ -2213,7 +2481,7 @@ semantics does (`AppSig`). -/
 def FreeOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S U : List Sig) : Prop :=
   (∀ s ∈ U, (s.app = false ∧
     ((∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s)) ∨
-      AppSig G O P D s) ∧ ∀ s ∈ U, s.fail = true → FailSig G O P s
+      AppSig G O P D s ∨ SpineFn G P D S s) ∧ ∀ s ∈ U, s.fail = true → FailSig G O P s
 
 theorem progTy_of_checkR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {eqs : List Equation} {U : List Sig}
     {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true)
@@ -2412,7 +2680,7 @@ theorem no_solution_of_check (sound : LogosSound) (hO : O.Sound) (hty : LogosTyp
     ∀ vs, ¬ Solution G O (programWith (dataOf r) r.equations extra)
       (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs := by
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
-  obtain ⟨⟨⟨⟨hD, hS⟩, hE⟩, hΓ⟩, hB'⟩ := hsrc
+  obtain ⟨⟨⟨⟨hD, hS⟩, hE⟩, hΓ⟩, hB', -⟩ := hsrc
   have hF := foData_of_check hD
   have hD := dataOk_of_check hD
   exact no_solution sound hO hty (sigOk_of_check hD hF hS)

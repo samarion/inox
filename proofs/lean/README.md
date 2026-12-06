@@ -1747,7 +1747,20 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   The arguments are terms of integers or Booleans, or the constants of
   variables of the query, which may be function values (`argOkV`,
   `args_valsV`): another term of the sort of a function value may be the
-  code of none.
+  code of none. They may also be witnesses (`argOkW`, `args_valsW`): the
+  variables of function values that the hints name and that are no variable
+  of the query, no function and no fresh symbol, that no base clause mentions,
+  and of a type of which the query has a variable (`witFnB`, `witFns`). Inox
+  introduces them under hypotheses, as the argument where two copies of
+  lambdas are compared, and the facts state the bodies of the copies there,
+  where these don't fail. Nothing in the clauses gives a witness a value, so
+  the models that the check is about give each one the value of a variable of
+  the query of its type (`WitOkM`): the model of a solution has one
+  (`witModel`), and reinterpreting a fresh symbol keeps it (`keeps_wit`). The
+  facts at a witness then hold without the application being one that
+  evaluation goes through: where the body doesn't fail it has a value at some
+  fuel (`failT_spec`), so the application of the closure has the same one
+  (`AppSig`), and nothing is assumed of termination.
   Where evaluation goes through an application of the dispatcher under the
   guard of a fact, and the literals that the guard makes known make the
   function value the lambda, the body of the lambda has a value at the
@@ -1794,6 +1807,33 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   (`lamEqClauses`). A `LambdaEquality` whose subterms are function
   values, `(= lambda!2 lambda!0)`, or calls, `(= (_2!0 lt!7) l!0)`, is not
   covered.
+  A function of the program may create lambdas in its body, at its top, as
+  the arguments of calls (`forall(l, λt. …)`): `Spine` types such a body,
+  with each lambda read as a variable of a function value, and `trSp`
+  translates it with the constant of the lambda in its place. The reading with
+  the hints of function values reads these functions apart (`FnHints.spines`,
+  `TermSteps.spines`, with the equations of their lambdas in `spineLams`), and
+  the source check accepts the equation of each that `spineCheck` accepts:
+  the translation of the body read with the lambdas as variables, which
+  `spineInfer` types. The theorems then assume of such a function that the
+  program has this body, and two conditions on the closures of its lambdas at
+  the arguments of the types of its parameters (`SpineOk`, `LamsOk`): they are
+  of the types of the lambdas, and closures at arguments that are the same
+  values of Logos are the same value of Logos. These are conditions on the
+  coding of function values, like `AppSig`; `ProgTy` has such functions as a
+  third kind (`SpineFn`), whose calls give values as `call_evalS` says. The
+  instance of the equation that a fact states under a guard has a constant of
+  its own in the place of each lambda (`spInsts`), which nothing else defines:
+  no function, no variable of the query and no fresh symbol, and no base
+  clause mentions it, nor the arguments of any instance (`spFreeB`, `spArgB`,
+  `spInstsOk`); a variable of the hints of its name is no witness
+  (`witVarsOf`). The models that the check is about give each such
+  constant the value of the closure of its lambda at the values of the
+  arguments of its instance (`SpineOkM`): the model of a solution has one
+  (`spineModel`), and reinterpreting a fresh symbol keeps it (`keeps_spine`).
+  Where the guard guards the call of the instance, the call has a value, so
+  the instance holds (`spineEq`, `spineEq0_sound`). Nothing is assumed of
+  termination.
   The reduction of the entailment reduces the arguments of applications
   (`red`, `eval_red`), so that a call at a conditional argument is the call at
   the branch that the known literals choose. A clause of a step may define a

@@ -1026,7 +1026,7 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
             rfl
         · cases hok), fun sg hsg hf => by
       rw [freeSigs_fail (by rw [Inox.termSteps_fns hr]) sg hsg] at hf; cases hf⟩
-    (fun _ he => by cases he) (fun _ => sigsR_app (by rw [Inox.termSteps_fns hr])) (vals i dv)
+    (fun h => by rw [Inox.termSteps_fns hr] at h; cases h) (fun _ he => by cases he) (fun _ => sigsR_app (by rw [Inox.termSteps_fns hr])) (vals i dv)
     (fun h => by cases h) (fun _ _ => raOk_nil _ _ _ _ _ _)
   have hbs : ∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) (vals i dv) = .Ok bs →
       bs = binds s i dv := by

@@ -207,6 +207,13 @@ structure Checked where
   /-- the defining equation `(= (@ l x1 … xn) body)` of each template whose source is the
   application of a lambda `l` -/
   lambdaSources : List Sexp := []
+  /-- the defining equation `(= (@ l x1 … xn) body)` of each lambda `l` that the source of a
+  template names in the body of a function (`(definition call (names (l (lambda …)))))`): a lambda
+  that the body of the function creates, and that each unfolding of the function gives a constant
+  of its own -/
+  spineSources : List Sexp := []
+  /-- the declarations of the parameters of the lambdas of `spineSources` -/
+  spineDecls : List Sexp := []
   /-- for each rule, in the order of `applied`, the definitions `(symbol, meaning)` of the local
   symbols of its instance (`Inox/Meanings.lean`), when it is the instance of a template -/
   defined : List (List (Sexp × Sexp)) := []
@@ -521,6 +528,8 @@ def check (certificate : Sexp) : Check Checked := do
     let mut lowered : Array Lowering.Source := #[]
     let mut sources : Array Sexp := #[]
     let mut lambdaSources : Array Sexp := #[]
+    let mut spineSources : Array Sexp := #[]
+    let mut spineDecls : Array Sexp := #[]
     let mut expressions : Array (Option Sexp) := #[]
     let mut given : Array (List (String × Sexp) × Option Sexp) := #[]
     let mut fresh : Array (Option (Sexp × Bool)) := #[]
@@ -538,6 +547,32 @@ def check (certificate : Sexp) : Check Checked := do
         let definition := match source with
           | .definition call (_ :: _) _ => (tables.defined call [] >>= tables.lower {}).toOption
           | _ => none
+        -- the lambdas that the source names in the body of a function, with the equations of
+        -- their applications to their parameters
+        let spineLams : List (Sexp × List Sexp) := match source with
+          | .definition _ names@(_ :: _) _ => names.filterMap fun (n, orig) =>
+            match n, orig with
+            | .atom name, .expr [.atom "lambda", .expr ps, body] =>
+              let xs := ps.filterMap fun p => match p with
+                | .expr [.atom x, s] => (tables.lowerSort s).toOption.map (x, ·)
+                | _ => none
+              match ((tables.sessionNames.get? name).bind (·.sort)).orElse
+                  fun _ => (tables.sources.get? name).bind (·.sort),
+                  (tables.lower (Std.HashSet.ofList (xs.map (·.1))) body).toOption with
+              | some sort, some body =>
+                let body := tables.strip body
+                match (tables.lower (Std.HashSet.ofList (xs.map (·.1)))
+                    (.expr (.expr [.atom "as", .atom "@", sort] :: .atom name :: xs.map (.atom ·.1)))).toOption with
+                | none => none
+                | some call =>
+                if tables.hasMarker body || tables.hasMarker call || xs.length != ps.length then none
+                else some (testers (.expr [.atom "=", call, body]),
+                  xs.map fun (x, s) => .expr [.atom "declare-fun", .atom x, .expr [], s])
+              | _, _ => none
+            | _, _ => none
+          | _ => []
+        spineSources := spineSources ++ (spineLams.map (·.1)).toArray
+        spineDecls := spineDecls ++ (spineLams.flatMap (·.2)).toArray
         -- the application of a lambda, which its dispatch function states
         let applies := match source with
           | .function (.expr (.expr [.atom "as", .atom "@", _] :: _)) _ _ => true
@@ -681,7 +716,7 @@ def check (certificate : Sexp) : Check Checked := do
       query := queryIndices.map fun i => testers clauses[i]!,
       complete := completeIndices.map fun i => testers clauses[i]!,
       templateScript := templateScript, sources := sources.toList,
-      lambdaSources := lambdaSources.toList, defined := defined.toList,
+      lambdaSources := lambdaSources.toList, spineSources := spineSources.toList, spineDecls := spineDecls.toList, defined := defined.toList,
       expressions := state.expressions.toList, counterexamples := state.counterexamples.toList,
       skolems := state.skolems.toList,
       tags := state.tags.toList, unconstrained, made }

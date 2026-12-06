@@ -252,6 +252,7 @@ def fnHints : Logos.Sexp → FnHints
       | _ => none).foldl (fun acc p => if acc.any (·.1 == p.1) then acc else acc ++ [p]) []
     { vars
       fails
+      spines := true
       apps := symbols.filterMap fun
         | .expr [.atom name, .atom "application", _, ty] => match hintTy sorts ty with
           | some (.fn as b) => some (nat name, .fn as b)
@@ -273,7 +274,8 @@ def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
         (names.lookup (String.ofList (p.1.map Char.ofNat))).map fun y =>
           (y.toList.map Char.toNat, p.2)
       termSteps checked (tups.map fun s => s.toList.map Char.toNat)
-        { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails }
+        { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails,
+          spines := fns.spines }
   let cover := match steps with
     | .ok r => if r.check && sourceCheck r then some (coverT r [] [] false [] [] (lamsOf r) true) else none
     | .error _ => none
