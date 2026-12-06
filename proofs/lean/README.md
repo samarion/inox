@@ -38,6 +38,39 @@ proof (from `no_good_model_of_accept` to `no_input_solution`) take as a
 hypothesis that what they conclude holds in every model
 (`TermSteps.TrustedHold`), which holds of a proof without any.
 
+Logos reads neither the constant arrays of SMT-LIB, `((as const (Array K V))
+v)`, nor floating-point numbers. Before Logos reads a proof and the clauses,
+the checker makes each of these a symbol that the proof declares
+([`Inox/Opaque.lean`](Inox/Opaque.lean), `Checked.abstracted`): a constant
+array the application `(inox.const v)` of a function of the sort of its values
+to that of the arrays, a floating-point sort `(_ FloatingPoint e s)` the sort
+`inox.fp!e!s` and `RoundingMode` the sort `inox.RoundingMode`, both declared
+without parameters, a literal, a special value or a rounding mode a constant of
+these sorts, and an operation on floating-point numbers the application of a
+function of the sorts of its operands (`inox.fp.lt` for `fp.lt`,
+`inox.to_fp!e!s` for `(_ to_fp e s)`). Logos tells functions of one name apart
+by their sorts. It reads these symbols as uninterpreted ones, so that a step
+that needs what they mean is not one it checks: cvc5 gives the steps about
+floating-point numbers as trusted ones, and the step of the rule
+`arrays-select-const`, whose conclusion is its argument, becomes one. What
+these trusted steps conclude doesn't hold in every model, only in those where
+the symbols mean what SMT-LIB says: the checker makes them facts of the kind
+`Trusted` (`termSteps`), which the theorems take as hypotheses as they take the
+other facts (`hfacts`), and doesn't refuse them without `--trusted`
+(`Checked.trustedSteps`). A term whose sorts the abstraction doesn't find, and
+the skolems that cvc5 introduces when it reduces floating-point numbers to
+bit-vectors (`(@fp.SIGN (_ BitVec 1))`, printed without the term they are the
+sign of, so that two of them can't be told apart), stay as they are, and Logos
+refuses to read them.
+
+A constant map of the input, `(FiniteMap [] d K V)` of primitive keys and
+values, is lowered to the call of the function that Logos reads `inox.const`
+with (`Lowers.constMap`), a free function of the query from the sort of `V` to
+the maps of `K` and `V` (`constCheck`, `Link.cs`), whose graph is the constant
+map of its argument (`Inox.Lowered.constG`, `const_graph`), so that the call
+evaluates to the constant map of what `d` is lowered to (`ConstOk`). The facts
+of `arrays-select-const` then say what this graph gives.
+
 With `--rules`, it checks the rules only. With `--terms`, it also checks the
 rules on the terms that Logos reads, and prints which facts it covers (see
 below); `--remaining` also prints the facts that remain.
@@ -776,7 +809,9 @@ the bit-vectors with `Plus`, `Minus`, `Times`, `Division`, `Remainder`,
 `Modulo`, `UMinus`, `BVNot`, `BVAnd`, `BVOr`, `BVXor`, the three shifts and the
 four comparisons on them, signed or not, `BVUnsignedToSigned` and
 `BVSignedToUnsigned`, which translate to their operand, `BVNarrowingCast` to a
-smaller width and `BVWideningCast` to a larger one, and `ADT`, `IsConstructor`
+smaller width and `BVWideningCast` to a larger one, `BVToInt` of a bit-vector,
+to `ubv_to_int` or `sbv_to_int` by its sign, and `IntToBV` of an integer to a
+positive width, to `int_to_bv`, and `ADT`, `IsConstructor`
 and `ADTSelector` of a constructor or a field of `D`. A bit-vector of the
 semantics is its unsigned integer with a sign, which says how the division, the
 remainder, the modulo and the comparisons read it, and Logos defines the signed
@@ -789,8 +824,11 @@ those of `BitVec` (`bvand_eq`, `bvor_eq`, `bvxor_eq`), of the shifts, where the
 semantics cuts the amount at the width and the arithmetic one of Logos is by
 the cases of the top bit (`bvshl_eq`, `bvlshr_eq`, `bvashr_eq`), and of the
 casts, which Inox prints as `extract`, `sign_extend` and `zero_extend`
-(`extract_eq`, `sign_extend_eq`, `zero_extend_eq`). `BVToInt` and `IntToBV` are
-not there. The reals of the semantics are the fractions in lowest terms, and
+(`extract_eq`, `sign_extend_eq`, `zero_extend_eq`). The integer of a signed
+bit-vector is its two's complement, as `sbv_to_int` has it (`uts_eq`), and the
+bit-vector of an integer is the integer modulo `2 ^ w`, as `int_to_bv` has it.
+`back` reads `ubv_to_int`, `sbv_to_int` and `int_to_bv` back as `BVToInt`, the
+`BVToInt` of the signed view, and the unsigned `IntToBV`. The reals of the semantics are the fractions in lowest terms, and
 those of Logos the real numbers: the operators agree on the fractions
 (`real_eq`, `ratOf_add` and the like), and a real number that is not a fraction
 is the translation of no value. `DataOk D` asks that the names of the
@@ -1216,7 +1254,18 @@ that evaluation goes through under `g` holds (`Paths.refined`).
 `no_solution_of_reachedT` is that theorem for values of the variables of the
 query of their types in the program with the refinements, and `reachedCheckT`
 also takes the instances of a quantifier that the query assumes at a variable
-of the query of its type. `no_solution_of_reachedA` also assumes refinements
+of the query of its type, and the refinements of the fields of the variables of
+datatypes of the query, and of the fields of datatypes of their fields
+(`fieldClauses`, `fieldClauses_sound`): of a selector `(sel_j t)` of a term of
+the base clauses or the facts, where `t` is such a variable under such
+selectors (`pathOf`), whose field is an integer of a refinement `{y | p}` of
+the comparisons of `peval` (`pIntKind`), the clause
+`(=> (and gs (is_i t)) p[y := (sel_j t)])`, where `gs` are the testers of the
+constructors along the path to `t`: the value of `t` is then of its type
+(`pathOf_sound`), so is the field that the selector reads (`sel_sound`), and
+the refinement holds of it, which `peval` evaluates as Logos does `p`
+(`fieldRefClause_sound`). The disjunctions of the testers of these clauses
+(`exhaustClauses`) come with them. `no_solution_of_reachedA` also assumes refinements
 `Ra` of the results of the calls of a function where an argument is the result
 of a call of another one whose first argument is a variable of the query
 (`AppRef`, `RaOk`), which `reachedCheckU` decides with them (`Paths.refinedA`).
@@ -1586,7 +1635,8 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   both `Remainder`, an extraction of the low bits is a `BVNarrowingCast`, and an
   extension a `BVWideningCast` to the width of its operand, which the sort of a
   variable, the digits of a literal or the operations around it give
-  (`widthOf`), and the extension. On the corpus it covers 48 of the 72
+  (`widthOf`), and the extension. `bv2nat` is a `BVToInt`, and `(_ int2bv w)` a
+  signed `IntToBV`, which Inox marks `:unsigned` where it isn't. On the corpus it covers 48 of the 72
   constraints, among which that of `bags/split-preserves-content`, with its two
   recursive functions, and those with quantifiers, uninterpreted functions,
   errors, sets, maps, merges of maps, reals or bitvectors. The others are those
@@ -1907,8 +1957,11 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   values of the type of its result, refinements included, with the parameters
   of a dependent type bound to the arguments. The types of the variables of
   function values are those of parameters that are integers, Booleans, type
-  parameters or datatypes without type parameters nor invariants
-  (`argTyOk`), and of integer, Boolean, type parameter or function results
+  parameters, datatypes without type parameters nor invariants, or datatypes
+  without invariants of type arguments without type parameters, such as
+  `List[Int]`, whose fields are of these types or of their type parameters
+  (`argTyOk`, `groundOk`, `ctorsPlainG`; Inox types their fields where their
+  type parameters are bound to the type arguments, `has_type_gr_all`), and of integer, Boolean, type parameter or function results
   (`fnTyOk`, which `funTysOk` checks), of which
   the typing of Inox gives the one that the proof uses (`FunTyped`,
   `funTyped_of_has_type`), whatever the
@@ -1942,14 +1995,35 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   that (`Lowers.resign`, `signedOut`), and the narrowing of a signed
   bit-vector whose width the form of what it is lowered to shows (`widthE`) to
   the signed view of the narrowing of the unsigned one (`Lowers.narrowSigned`,
-  `twos_low`). Logos reads `bvadd`, `bvmul`, `bvand`, `bvor` and `bvxor` with
-  a trailing neutral element of the width of their operands, as it reads `+`
-  with a trailing `0`: the lowering doesn't know the widths of variables, nor
-  that their values are below `2 ^ w`, which the neutral elements of the
-  bitwise operations need, so these and the narrowing of a variable stay
-  trusted, as do `bv2nat` and `int2bv`, which the translation doesn't
-  translate, and the functions of bit-vectors, whose parameters and results
-  are lowered as values of the kinds of Logos, unsigned. A constraint
+  `twos_low`). A variable of a bit-vector has the kind of its signedness and
+  its width (`LK.bv`, `varKindOfTy`), whose values are bit-vectors of the width
+  whose bits are below `2 ^ w`, as Inox types them; literals of these bits,
+  and the operations of `BvBin` and `BvUn` on operands of a width, keep it
+  (`Lowers.bvLitW`, `Lowers.binW`, `Lowers.binSignedW`, `Lowers.unW`,
+  `Lowers.unSignedW`, `bin_bits`, `un_bits`). Logos reads `bvadd`, `bvmul`,
+  `bvand`, `bvor` and `bvxor` with a trailing neutral element of the width of
+  their operands, as it reads `+` with a trailing `0`: a bit-vector of a width
+  is the operation on it and the neutral element (`Lowers.neutral`,
+  `Lowers.neutralSigned`, `BvBin.unit`, `unit_bits`), which holds because its
+  bits are below `2 ^ w`. The narrowing of a signed bit-vector of a known
+  width is lowered to the signed view of the narrowing of the unsigned one
+  (`Lowers.narrowSignedW`), and a conditional of signed bit-vectors of a width
+  to the signed view of the conditional of their unsigned views at that kind.
+  `bvKindOf` gives the check the widths of operands. `BVToInt` is lowered to
+  the `BVToInt` of what its operand is lowered to, the same bit-vector
+  (`Lowers.bv2int`), and `IntToBV` to the `IntToBV` of what its integer is
+  lowered to, or for a signed one to the signed view of the unsigned one, which
+  has the same bits (`Lowers.int2bv`, `Lowers.int2bvSigned`). The functions of
+  bit-vectors stay out of reach, whose parameters and results are lowered as values
+  of the kinds of Logos, unsigned. A variable of characters is lowered to a
+  variable of bit-vectors of 16 bits, and one of the unit type to a variable of
+  the empty tuple (`LK.char`, `LK.unit`, `convEq`, `lowerV`): a literal of a
+  character is lowered to the literal of its code (`Lowers.charLit`), and an
+  equality of characters or of values of the unit type to the equality of what
+  they are lowered to (`Lowers.eqConv`, `convKindOf`), which holds as the
+  lowering of these values is injective. Their values are those that Inox types
+  (`OfTy.char`, `OfTy.unit`), and the functions of characters and of the unit
+  type stay out of reach. A constraint
   that the query assumes is lowered to the assumption of what it is lowered to
   (`holdsCheck`), the query may assume boolean variables of its own (`litOk`),
   and the functions that it calls and that no equation defines have the bodies
@@ -2066,10 +2140,17 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   their parameters where their results aren't function values (`plainTy`).
   A call of a
   function of the input may be lowered to its body, where its parameters are
-  its arguments, variables or integers (`Lowers.inline`), the bound variable
+  its arguments, variables or integers (`Lowers.inline`), the application of a
+  lambda, or of a call of a function without parameters whose body is a lambda,
+  to the body of the lambda, where its parameters are the arguments and the
+  variables that it captures are what they are lowered to (`Lowers.beta`,
+  `Lowers.betaInl`), the bound variable
   of a quantifier may be renamed, a constraint that holds through a
   conditional is lowered to the conditional of what its branches are lowered
-  to, and the selection of a component of a tuple that is constructed to the
+  to, a conditional whose else branch is `true` and whose then branch is a
+  conjunction, a disjunction, a negation or a literal to the disjunction of
+  the negation of its condition and of its then branch (`Lowers.iteOr`), as
+  Inox lowers the invariants of recursive datatypes, and the selection of a component of a tuple that is constructed to the
   component (`Lowers.tupleSel`). A tuple of components of kinds that relate
   them as any values is lowered to the tuple of what they are lowered to, as
   any value, and the selection of a component of such a tuple to the selection
@@ -2165,10 +2246,13 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   the theorems are stated for all the readings, and `inox-solution` reports
   the reading with these kinds where the other trusts something and this one
   trusts less, and the reading by members where that still trusts something
-  and this one trusts less (`joined`). The query may assume the invariant of a field
-  of a variable of a datatype with one constructor, as Inox assumes it of the
-  values of the datatype (`typings`), which holds of the values that Inox gives
-  their types (`typing_holds`), with enough fuel, and what a constraint of the
+  and this one trusts less (`joined`). The query may assume the invariant of a
+  variable of a datatype without type parameters, and that of a field
+  of a variable of a datatype with one constructor, as Inox assumes them of the
+  values of the datatypes where it reads their fields (`typings`), which hold of
+  the values that Inox gives their types (`var_typing_holds`, `typing_holds`),
+  with enough fuel; the parameter of an invariant is of the kind of the values of
+  its datatype, so that its body reads their fields; and what a constraint of the
   input, after its steps, is lowered to, as that holds where the constraints
   do. A variable of a refinement of an integer, a Boolean, a real or a
   bit-vector whose predicate mentions its own variable only is read as a
@@ -2284,9 +2368,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   input gives one of the query, in a graph of the functions that no equation
   defines, in which the facts that the check doesn't cover hold. On the corpus
   these two cover 3 more certificates, 68 of 72 in all; of the others, 2 have
-  functions of `Unit`, which are outside the fragment, and Logos doesn't read
-  the proofs of the 2 of `domain-map-with-refined-values`, which have constant
-  arrays.
+  functions of `Unit`, which are outside the fragment, and the 2 of
+  `domain-map-with-refined-values`, whose constant arrays Logos reads as
+  declared symbols, are outside the fragment, as their base clauses are not
+  the translations of the input.
   `no_input_solution_lamNe`
   ([`LamInput.lean`](Inox/LamInput.lean)) says that an input whose only
   constraint is that two lambdas of an integer differ has no solution where
