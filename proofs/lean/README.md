@@ -2303,7 +2303,14 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   where `b` is its body at an integer variable of the query that no variable
   of the input is matched with, as Inox lowers a quantifier to its instance at
   a skolem; a call of a function without type arguments is lowered as its
-  body is. The `let`s of propositions of a constraint are lowered this way
+  body is. A quantifier of one parameter of refinements of the integers, which
+  compare it with literals, is lowered to a quantifier over the integers whose
+  body is implied by what the conjunction of the refinements is lowered to, as
+  Inox guards the source of an axiom by the refinements of its domain
+  (`refGuardOk`): where the refinements hold of the integer of the query, it is
+  of the domain and the body holds of it, and they are false otherwise, since
+  they evaluate wherever their variable has a value (`gPred_eval`,
+  `refChain_has`). The `let`s of propositions of a constraint are lowered this way
   where they hold, as conjuncts, or as equal to a conjunct (`letsCheck`,
   `lets_sound`). The link holds whatever integers it gives such skolems, so
   that the base clauses hold at any value of one of them (`SkolemsFree`); the
