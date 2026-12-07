@@ -105,6 +105,89 @@ def propagateFast (C : List SmtTerm) : Nat → List (SmtTerm × Bool) → List (
     have : (fun t => clauseLitsW (red K) t) = clauseLits K := funext (clauseLitsW_red K)
     simp only [show clauseLitsW (red K) = clauseLits K from this]
 
+/-- The subterms of `t` that `red` reduces, with `t` itself: the literals of the others don't
+change what `red` makes of `t`. -/
+def redSubterms : SmtTerm → List SmtTerm
+  | .ite c a b => .ite c a b :: (redSubterms c ++ redSubterms a ++ redSubterms b)
+  | .not x => .not x :: redSubterms x
+  | .or x y => .or x y :: (redSubterms x ++ redSubterms y)
+  | .and x y => .and x y :: (redSubterms x ++ redSubterms y)
+  | .imp x y => .imp x y :: (redSubterms x ++ redSubterms y)
+  | .eq x y => .eq x y :: (redSubterms x ++ redSubterms y)
+  | .Apply (.DtTester s d i) x => .Apply (.DtTester s d i) x :: redSubterms x
+  | .Apply (.Apply g y) x => .Apply (.Apply g y) x :: (redSubterms (.Apply g y) ++ redSubterms x)
+  | .Apply f x => .Apply f x :: redSubterms x
+  | t => [t]
+
+/-- A table from terms to positions of clauses, with `smtBEq`. -/
+abbrev ClauseIndex := @Std.HashMap SmtTerm (List Nat) smtBEq _
+
+/-- For each subterm that `red` reduces, the positions of the clauses of `C` it is in. -/
+def clauseIndex (C : List SmtTerm) : ClauseIndex :=
+  C.zipIdx.foldl (fun m (c, i) =>
+    (redSubterms c).foldl (fun m u => m.insert u (i :: m.getD u [])) m) ∅
+
+/-- The numbers of `l`, each once. -/
+def dedupNat (l : List Nat) : List Nat :=
+  (l.foldl (fun (p : Std.HashSet Nat × List Nat) i =>
+    if p.1.contains i then p else (p.1.insert i, i :: p.2)) (∅, [])).2
+
+/-- Equality of literals, comparing the pointers of their terms first (`smtBEq`). -/
+def litBEq : BEq (SmtTerm × Bool) := ⟨fun a b => smtBEq.beq a.1 b.1 && a.2 == b.2⟩
+
+/-- A hash of a literal, of the top of its term. -/
+def litHash : Hashable (SmtTerm × Bool) := ⟨fun a => mixHash (smtHash a.1) (hash a.2)⟩
+
+/-- The literals of `l`, each once, in a hash set instead of `eraseDups`, which compares each
+literal with all the others. -/
+def dedupLits (l : List (SmtTerm × Bool)) : List (SmtTerm × Bool) :=
+  (l.foldl (fun (p : @Std.HashSet _ litBEq litHash × List (SmtTerm × Bool)) a =>
+    if p.1.contains a then p else (p.1.insert a, a :: p.2)) (∅, [])).2
+
+theorem mem_dedupLits {l : List (SmtTerm × Bool)} {a : SmtTerm × Bool} (h : a ∈ dedupLits l) :
+    a ∈ l := by
+  suffices ∀ (l : List (SmtTerm × Bool)) (p : @Std.HashSet _ litBEq litHash × List (SmtTerm × Bool)),
+      a ∈ (l.foldl (fun (p : @Std.HashSet _ litBEq litHash × List (SmtTerm × Bool)) a =>
+        if p.1.contains a then p else (p.1.insert a, a :: p.2)) p).2 → a ∈ p.2 ∨ a ∈ l by
+    rcases this l _ h with h | h
+    · cases h
+    · exact h
+  intro l
+  induction l with
+  | nil => intro p h; exact .inl h
+  | cons b l ih =>
+    intro p h
+    simp only [List.foldl_cons] at h
+    rcases ih _ h with h | h
+    · split at h
+      · exact .inl h
+      · rcases List.mem_cons.mp h with rfl | h
+        · exact .inr (List.mem_cons_self ..)
+        · exact .inl h
+    · exact .inr (List.mem_cons_of_mem _ h)
+
+/-- `propagate`, where each round reads only the clauses `todo` that a subterm of which the
+previous round made known is in (`idx`), and the first round reads all of them. The clauses that
+it doesn't read give no literal that `K` doesn't have, except where a reduced term that is not a
+subterm of the clause has a literal; only that it adds literals that hold matters
+(`kSound_propagateI`). -/
+def propagateI (C : Array SmtTerm) (idx : ClauseIndex) :
+    Nat → List Nat → List (SmtTerm × Bool) → List (SmtTerm × Bool)
+  | 0, _, K => K
+  | n + 1, todo, K =>
+    let m := litMap K
+    let K2 := todo.flatMap (fun i => match C[i]? with
+      | some c => clauseLitsW (redM m K) c
+      | none => []) ++ K
+    let m2 := litMap K2
+    let s : @Std.HashSet _ litBEq litHash := @Std.HashSet.ofList _ litBEq litHash K
+    let new := dedupLits ((unitLitsW (redM m2 K2) K2 ++ K2).filter fun p => !s.contains p)
+    if new.isEmpty then K else
+      let keys := new.flatMap fun p => match p.1 with
+        | .Apply (.DtTester _ _ _) x => [p.1, x]
+        | t => [t]
+      propagateI C idx n (dedupNat (keys.flatMap fun t => idx.getD t [])) (new ++ K)
+
 /-- The Boolean constants that are premises of implications in `t`. -/
 def premises : SmtTerm → List SmtTerm
   | .imp a q => (match a with
@@ -147,23 +230,6 @@ theorem not_conflict {M : SmtModel} {K : List (SmtTerm × Bool)} (hK : KSound M 
   rw [h1] at h2
   cases h2
 
-/-- The literals that the clauses `C` make known from `K`, and whether a clause then reduces to
-`false`, or a term is both true and false in them (`conflict`). -/
-def closeUnder (C : List SmtTerm) (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool) × Bool :=
-  let K' := propagate C (C.length + 1) K
-  (K', C.any (fun c => decide (red K' c = .Boolean false)) || conflict K')
-
-/-- `closeUnder`, with the literals in a table. -/
-def closeUnderFast (C : List SmtTerm) (K : List (SmtTerm × Bool)) :
-    List (SmtTerm × Bool) × Bool :=
-  let K' := propagate C (C.length + 1) K
-  let m := litMap K'
-  (K', C.any (fun c => decide (redM m K' c = .Boolean false)) || conflictFast K')
-
-@[csimp] theorem closeUnder_eq_fast : @closeUnder = @closeUnderFast := by
-  funext C K
-  simp only [closeUnder, closeUnderFast, redM_fun, conflict_eq_fast]
-
 /-- The equalities among the conjuncts of `t` make no literal known that the reduction `r`
 doesn't already give: each is of terms that are not Boolean, or of terms that both reduce to
 Booleans. -/
@@ -196,70 +262,107 @@ def openClausesFast (C : List SmtTerm) (K : List (SmtTerm × Bool)) : List SmtTe
   funext C K
   simp only [openClauses, openClausesFast, redM_fun]
 
-/-- `φ` holds, in the models of the defining equations `eqs` where the clauses `C` hold and the
-literals `K` have their values: with the literals that the clauses make known, `verify` accepts
-`φ` or a clause reduces to `false`. -/
-def entails (eqs : List Equation) (C : List SmtTerm) (K : List (SmtTerm × Bool)) (φ : SmtTerm) :
-    Bool :=
-  verify eqs (closeUnder C K).1 φ || (closeUnder C K).2
+/-! ## Closing literals under clauses
 
-/-- `entails` under each value of the Boolean term `a`. -/
-def splitOn (eqs : List Equation) (C : List SmtTerm) (K : List (SmtTerm × Bool))
-    (φ a : SmtTerm) : Bool :=
-  decide (__smtx_typeof a = .Bool) &&
-    entails eqs C ((a, true) :: K) φ && entails eqs C ((a, false) :: K) φ
+A check of many facts against the same clauses splits on the values of the same Boolean constants
+for each of them. Each split adds one literal to literals that the clauses already leave closed,
+so only the clauses whose subterms that literal, and those it makes known, are in can make new
+literals known. `Clauses` holds the clauses with that index, built once. -/
 
-/-- `entails` without splitting or by splitting on one of the Boolean constants that are
-premises of implications in the clauses or constants of `φ`. -/
-def entailsSplit (eqs : List Equation) (C : List SmtTerm) (K : List (SmtTerm × Bool))
+/-- The clauses `C`, as an array, with the positions of the clauses that each subterm is in. -/
+structure Clauses where
+  C : List SmtTerm
+  A : Array SmtTerm
+  idx : ClauseIndex
+
+/-- `C` with its index. -/
+def Clauses.of (C : List SmtTerm) : Clauses := ⟨C, C.toArray, clauseIndex C⟩
+
+/-- The positions of the clauses that a subterm whose literal `K` has is in. -/
+def todoOf (idx : ClauseIndex) (K : List (SmtTerm × Bool)) : List Nat :=
+  dedupNat ((K.flatMap fun p => match p.1 with
+    | .Apply (.DtTester _ _ _) x => [p.1, x]
+    | t => [t]).flatMap fun t => idx.getD t [])
+
+/-- The literals that the clauses make known from `K`, reading first the clauses `todo`, and
+whether one of the clauses at the positions `chk` gives reduces to `false`, or a term is both
+true and false in them (`conflict`). -/
+def closeI (D : Clauses) (todo : List Nat) (K : List (SmtTerm × Bool))
+    (chk : List (SmtTerm × Bool) → List Nat) : List (SmtTerm × Bool) × Bool :=
+  let K' := propagateI D.A D.idx (D.C.length + 1) todo K
+  (K', (chk K').any (fun i => match D.A[i]? with
+      | some c => decide (red K' c = .Boolean false)
+      | none => false) || conflict K')
+
+/-- `closeI`, with the literals in a table. -/
+def closeIFast (D : Clauses) (todo : List Nat) (K : List (SmtTerm × Bool))
+    (chk : List (SmtTerm × Bool) → List Nat) : List (SmtTerm × Bool) × Bool :=
+  let K' := propagateI D.A D.idx (D.C.length + 1) todo K
+  let m := litMap K'
+  (K', (chk K').any (fun i => match D.A[i]? with
+      | some c => decide (redM m K' c = .Boolean false)
+      | none => false) || conflictFast K')
+
+@[csimp] theorem closeI_eq_fast : @closeI = @closeIFast := by
+  funext D todo K chk
+  simp only [closeI, closeIFast, redM_fun, conflict_eq_fast]
+
+/-- The literals that the clauses make known from `K`, reading all of them. -/
+def closeEvery (D : Clauses) (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool) × Bool :=
+  closeI D (List.range D.C.length) K fun _ => List.range D.C.length
+
+/-- The literals that the clauses make known from `extra` and `B`, which they leave closed:
+reading only the clauses that the literals `extra` and those they make known have subterms of. -/
+def closeOn (D : Clauses) (extra B : List (SmtTerm × Bool)) : List (SmtTerm × Bool) × Bool :=
+  closeI D (todoOf D.idx extra) (extra ++ B) fun K' => todoOf D.idx (K'.take (K'.length - B.length))
+
+/-- `verify` under the literals `d ++ K`, searching only those of `d` for a clash: those of `K`
+were searched once, where they were made known. -/
+def verifyD (eqs : List Equation) (d K : List (SmtTerm × Bool)) : SmtTerm → Bool
+  | .imp p q => decide (__smtx_typeof p = .Bool) && decide (__smtx_typeof q = .Bool) &&
+      verifyUnder (fun K' => verifyD eqs (K'.take (K'.length - K.length))
+        (K'.drop (K'.length - K.length)) q) (d ++ K) p
+  | φ => decide (redM (litMap (d ++ K)) (d ++ K) φ = .Boolean true) || eqInst eqs φ ||
+      mpInst eqs (d ++ K) φ || congEq (d ++ K) φ || setSplit (d ++ K) φ || clash d
+
+/-- `φ` holds where the literals `R.1` do, unless `R.2`: `verifyD` accepts it from them, searching
+for a clash only those that are not of `B`, or they are contradictory. -/
+def entailsR (eqs : List Equation) (R : List (SmtTerm × Bool) × Bool) (B : List (SmtTerm × Bool))
     (φ : SmtTerm) : Bool :=
-  entails eqs C K φ || ((C.flatMap premises ++ boolConsts φ).eraseDups.any (splitOn eqs C K φ))
+  verifyD eqs (R.1.take (R.1.length - B.length)) (R.1.drop (R.1.length - B.length)) φ || R.2
+
+/-- `entailsR` under each value of the Boolean term `a`, from the literals `B`. -/
+def splitR (eqs : List Equation) (D : Clauses) (B : List (SmtTerm × Bool)) (φ a : SmtTerm) :
+    Bool :=
+  decide (__smtx_typeof a = .Bool) &&
+    entailsR eqs (closeOn D [(a, true)] B) B φ && entailsR eqs (closeOn D [(a, false)] B) B φ
+
+/-- `entailsR` without splitting, or by splitting on one of the terms `as` that `R` gives no
+value. The literals `B`, which `R.1` ends with, were searched for a clash. -/
+def searchR (eqs : List Equation) (D : Clauses) (R : List (SmtTerm × Bool) × Bool)
+    (B : List (SmtTerm × Bool)) (as : List SmtTerm) (φ : SmtTerm) : Bool :=
+  entailsR eqs R B φ || as.any fun a => (known R.1 a).isNone && splitR eqs D R.1 φ a
+
+/-- `closeEvery` of `C` and `K`, contradictory also where its literals clash. -/
+def baseOf (C : List SmtTerm) (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool) × Bool :=
+  let B := closeEvery (Clauses.of C) K
+  (B.1, B.2 || clash B.1)
 
 /-- The fact `φ` follows from the clauses `C`, in the models of the defining equations `eqs`
-where the literals `K` have their values, without splitting or by splitting on one of the Boolean
-constants that are premises of implications in the clauses, and for an implication, also with
-the literals of its premise known before the clauses make others known. -/
-def entailedPlain (eqs : List Equation) (C : List SmtTerm) (K : List (SmtTerm × Bool))
-    (φ : SmtTerm) : Bool :=
-  let C := C.filter noBinder
-  noBinder φ && (entailsSplit eqs C K φ || match φ with
-    | .imp p q => decide (__smtx_typeof p = .Bool) && decide (__smtx_typeof q = .Bool) &&
-      entailsSplit eqs C (lits p true ++ K) q
-    | _ => false)
-
-/-- `entailsSplit`, where a split starts from the literals that the clauses make known from `K`,
-with the clauses that they leave open, on a constant that they give no value: the clauses make
-the literals of a split known in fewer rounds, each of fewer clauses. -/
-def entailsSplitQuick (eqs : List Equation) (C : List SmtTerm) (K : List (SmtTerm × Bool))
-    (φ : SmtTerm) : Bool :=
-  entails eqs C K φ ||
-    ((C.flatMap premises ++ boolConsts φ).eraseDups.any fun a =>
-      (known (closeUnder C K).1 a).isNone &&
-        splitOn eqs (openClauses C (closeUnder C K).1) (closeUnder C K).1 φ a)
-
-/-- `entailedPlain`, with the splits of `entailsSplitQuick`, and for an implication, with the
-literals of its premise on top of those that the clauses make known. It may accept a fact that
-`entailedPlain` doesn't, and the other way around. -/
-def entailedQuick (eqs : List Equation) (C : List SmtTerm) (K : List (SmtTerm × Bool))
-    (φ : SmtTerm) : Bool :=
-  let C := C.filter noBinder
-  noBinder φ && (entailsSplitQuick eqs C K φ || match φ with
-    | .imp p q => decide (__smtx_typeof p = .Bool) && decide (__smtx_typeof q = .Bool) &&
-      entailsSplitQuick eqs (openClauses C (closeUnder C K).1)
-        (lits p true ++ (closeUnder C K).1) q
-    | _ => false)
-
-/-- The fact `φ` follows from the clauses `C`: by `entailedQuick`, which is tried first, or by
-`entailedPlain`. -/
+where the literals `K` have their values: from the literals that the clauses make known from `K`,
+without splitting or by splitting on one of the Boolean constants that are premises of
+implications in the clauses or constants of `φ`, with the clauses that these literals leave open;
+and for an implication, also with the literals of its premise on top of them. -/
 def entailedBy (eqs : List Equation) (C : List SmtTerm) (K : List (SmtTerm × Bool)) (φ : SmtTerm) :
     Bool :=
-  entailedQuick eqs C K φ || entailedPlain eqs C K φ
-
-/-- `entailedBy` accepts each fact that `entailedPlain` accepts: trying `entailedQuick` first
-loses none. -/
-theorem entailedBy_of_plain {eqs : List Equation} {C : List SmtTerm} {K : List (SmtTerm × Bool)}
-    {φ : SmtTerm} (h : entailedPlain eqs C K φ = true) : entailedBy eqs C K φ = true := by
-  simp only [entailedBy, h, Bool.or_true]
+  let C := C.filter noBinder
+  let B := baseOf C K
+  let D := Clauses.of (openClauses C B.1)
+  let ps := (C.flatMap premises).eraseDups
+  noBinder φ && (searchR eqs D B B.1 (ps ++ boolConsts φ) φ || match φ with
+    | .imp p q => decide (__smtx_typeof p = .Bool) && decide (__smtx_typeof q = .Bool) &&
+      searchR eqs D (closeOn D (lits p true) B.1) B.1 (ps ++ boolConsts q) q
+    | _ => false)
 
 /-! ## The entailment, computed once
 
@@ -274,18 +377,14 @@ structure EntailCache where
   /-- the clauses without binders -/
   C : List SmtTerm
   K : List (SmtTerm × Bool)
-  /-- `closeUnder C K` -/
+  /-- `baseOf C K` -/
   base : Thunk (List (SmtTerm × Bool) × Bool)
   /-- the clauses that the literals of `base` leave open -/
-  rest : Thunk (List SmtTerm)
+  D : Thunk Clauses
   /-- the Boolean constants that are premises of implications in the clauses -/
   prem : List SmtTerm
-  /-- `closeUnder` of `rest` and the literals of `base` with each value of each constant of
-  `prem` -/
+  /-- `closeOn` of `D` and the literals of `base` with each value of each constant of `prem` -/
   splits : List (SmtTerm ×
-    Thunk ((List (SmtTerm × Bool) × Bool) × (List (SmtTerm × Bool) × Bool)))
-  /-- `closeUnder` of `C` and `K` with each value of each constant of `prem` -/
-  plain : List (SmtTerm ×
     Thunk ((List (SmtTerm × Bool) × Bool) × (List (SmtTerm × Bool) × Bool)))
 
 /-- The cache of `entailedBy eqs C K`, which also holds the splits on the terms `hint`: the
@@ -294,61 +393,34 @@ def entailCache (eqs : List Equation) (C : List SmtTerm) (K : List (SmtTerm × B
     (hint : List SmtTerm := []) : EntailCache :=
   let C := C.filter noBinder
   let prem := (C.flatMap premises).eraseDups
-  let base : Thunk (List (SmtTerm × Bool) × Bool) := Thunk.mk fun _ => closeUnder C K
-  let rest : Thunk (List SmtTerm) := Thunk.mk fun _ => openClauses C base.get.1
-  { eqs, C, K, base, rest, prem
+  let base : Thunk (List (SmtTerm × Bool) × Bool) := Thunk.mk fun _ => baseOf C K
+  let D : Thunk Clauses := Thunk.mk fun _ => Clauses.of (openClauses C base.get.1)
+  { eqs, C, K, base, D, prem
     splits := (prem ++ hint).map fun a =>
-      (a, Thunk.mk fun _ => (closeUnder rest.get ((a, true) :: base.get.1),
-        closeUnder rest.get ((a, false) :: base.get.1)))
-    plain := (prem ++ hint).map fun a =>
-      (a, Thunk.mk fun _ => (closeUnder C ((a, true) :: K), closeUnder C ((a, false) :: K))) }
+      (a, Thunk.mk fun _ => (closeOn D.get [(a, true)] base.get.1,
+        closeOn D.get [(a, false)] base.get.1)) }
 
-/-- `closeUnder` of the open clauses and the literals with each value of `a`. -/
+/-- `closeOn` of the open clauses and the literals with each value of `a`. -/
 def EntailCache.split (c : EntailCache) (a : SmtTerm) :
     (List (SmtTerm × Bool) × Bool) × (List (SmtTerm × Bool) × Bool) :=
   match c.splits.lookup a with
   | some t => t.get
-  | none => (closeUnder c.rest.get ((a, true) :: c.base.get.1),
-      closeUnder c.rest.get ((a, false) :: c.base.get.1))
+  | none => (closeOn c.D.get [(a, true)] c.base.get.1, closeOn c.D.get [(a, false)] c.base.get.1)
 
-/-- `closeUnder` of the clauses and `K` with each value of `a`. -/
-def EntailCache.splitP (c : EntailCache) (a : SmtTerm) :
-    (List (SmtTerm × Bool) × Bool) × (List (SmtTerm × Bool) × Bool) :=
-  match c.plain.lookup a with
-  | some t => t.get
-  | none => (closeUnder c.C ((a, true) :: c.K), closeUnder c.C ((a, false) :: c.K))
-
-/-- `splitOn` of `entailsSplitQuick`, for a constant that the literals give no value. -/
-def EntailCache.splitOn (c : EntailCache) (φ a : SmtTerm) : Bool :=
-  (known c.base.get.1 a).isNone && (decide (__smtx_typeof a = .Bool) &&
-    (verify c.eqs (c.split a).1.1 φ || (c.split a).1.2) &&
-    (verify c.eqs (c.split a).2.1 φ || (c.split a).2.2))
-
-/-- `splitOn` of `entailsSplit`. -/
-def EntailCache.splitOnP (c : EntailCache) (φ a : SmtTerm) : Bool :=
-  decide (__smtx_typeof a = .Bool) &&
-    (verify c.eqs (c.splitP a).1.1 φ || (c.splitP a).1.2) &&
-    (verify c.eqs (c.splitP a).2.1 φ || (c.splitP a).2.2)
-
-/-- `entailedQuick`, given what it computes from the clauses alone. -/
-def EntailCache.quick (c : EntailCache) (φ : SmtTerm) : Bool :=
-  noBinder φ && (((verify c.eqs c.base.get.1 φ || c.base.get.2) ||
-      (c.prem.any (c.splitOn φ) || (boolConsts φ).any (c.splitOn φ))) || match φ with
-    | .imp p q => decide (__smtx_typeof p = .Bool) && decide (__smtx_typeof q = .Bool) &&
-      entailsSplitQuick c.eqs c.rest.get (lits p true ++ c.base.get.1) q
-    | _ => false)
-
-/-- `entailedPlain`, given what it computes from the clauses alone. -/
-def EntailCache.plainly (c : EntailCache) (φ : SmtTerm) : Bool :=
-  noBinder φ && (((verify c.eqs c.base.get.1 φ || c.base.get.2) ||
-      (c.prem.any (c.splitOnP φ) || (boolConsts φ).any (c.splitOnP φ))) || match φ with
-    | .imp p q => decide (__smtx_typeof p = .Bool) && decide (__smtx_typeof q = .Bool) &&
-      entailsSplit c.eqs c.C (lits p true ++ c.K) q
-    | _ => false)
+/-- `splitR` of the open clauses and the literals. -/
+def EntailCache.splitR (c : EntailCache) (φ a : SmtTerm) : Bool :=
+  decide (__smtx_typeof a = .Bool) && entailsR c.eqs (c.split a).1 c.base.get.1 φ &&
+    entailsR c.eqs (c.split a).2 c.base.get.1 φ
 
 /-- `entailedBy`, given what it computes from the clauses alone. -/
 def EntailCache.entailedBy (c : EntailCache) (φ : SmtTerm) : Bool :=
-  c.quick φ || c.plainly φ
+  noBinder φ && ((entailsR c.eqs c.base.get c.base.get.1 φ ||
+      (c.prem ++ boolConsts φ).any fun a => (known c.base.get.1 a).isNone && c.splitR φ a) ||
+    match φ with
+    | .imp p q => decide (__smtx_typeof p = .Bool) && decide (__smtx_typeof q = .Bool) &&
+      searchR c.eqs c.D.get (closeOn c.D.get (lits p true) c.base.get.1) c.base.get.1
+        (c.prem ++ boolConsts q) q
+    | _ => false)
 
 theorem lookup_map_self {β : Type} (g : SmtTerm → β) (a : SmtTerm) : ∀ (l : List SmtTerm) {t : β},
     (l.map fun a => (a, g a)).lookup a = some t → t = g a
@@ -362,98 +434,50 @@ theorem lookup_map_self {β : Type} (g : SmtTerm → β) (a : SmtTerm) : ∀ (l 
       exact (Option.some.inj h).symm
     · exact lookup_map_self g a l h
 
-theorem any_eraseDups_append {α : Type} [BEq α] [LawfulBEq α] (A B : List α) (p : α → Bool) :
-    (A.eraseDups.any p || B.any p) = (A ++ B).eraseDups.any p := by
-  rw [Bool.eq_iff_iff]
-  simp only [Bool.or_eq_true, List.any_eq_true, List.mem_eraseDups, List.mem_append]
-  constructor
-  · rintro (⟨x, hx, hp⟩ | ⟨x, hx, hp⟩)
-    · exact ⟨x, .inl hx, hp⟩
-    · exact ⟨x, .inr hx, hp⟩
-  · rintro ⟨x, hx | hx, hp⟩
-    · exact .inl ⟨x, hx, hp⟩
-    · exact .inr ⟨x, hx, hp⟩
-
 theorem entailCache_split (eqs : List Equation) (C : List SmtTerm) (K : List (SmtTerm × Bool))
     (hint : List SmtTerm) (a : SmtTerm) : (entailCache eqs C K hint).split a =
-      (closeUnder (openClauses (C.filter noBinder) (closeUnder (C.filter noBinder) K).1)
-          ((a, true) :: (closeUnder (C.filter noBinder) K).1),
-        closeUnder (openClauses (C.filter noBinder) (closeUnder (C.filter noBinder) K).1)
-          ((a, false) :: (closeUnder (C.filter noBinder) K).1)) := by
+      (closeOn (Clauses.of (openClauses (C.filter noBinder)
+          (baseOf (C.filter noBinder) K).1)) [(a, true)]
+          (baseOf (C.filter noBinder) K).1,
+        closeOn (Clauses.of (openClauses (C.filter noBinder)
+          (baseOf (C.filter noBinder) K).1)) [(a, false)]
+          (baseOf (C.filter noBinder) K).1) := by
   unfold EntailCache.split
   split
   · next t ht =>
     rw [lookup_map_self (fun a => Thunk.mk fun _ =>
-      (closeUnder (openClauses (C.filter noBinder) (closeUnder (C.filter noBinder) K).1)
-          ((a, true) :: (closeUnder (C.filter noBinder) K).1),
-        closeUnder (openClauses (C.filter noBinder) (closeUnder (C.filter noBinder) K).1)
-          ((a, false) :: (closeUnder (C.filter noBinder) K).1))) a _ ht]
+      (closeOn (Clauses.of (openClauses (C.filter noBinder)
+          (baseOf (C.filter noBinder) K).1)) [(a, true)]
+          (baseOf (C.filter noBinder) K).1,
+        closeOn (Clauses.of (openClauses (C.filter noBinder)
+          (baseOf (C.filter noBinder) K).1)) [(a, false)]
+          (baseOf (C.filter noBinder) K).1)) a _ ht]
     rfl
   · rfl
 
-theorem entailCache_splitP (eqs : List Equation) (C : List SmtTerm) (K : List (SmtTerm × Bool))
-    (hint : List SmtTerm) (a : SmtTerm) : (entailCache eqs C K hint).splitP a =
-      (closeUnder (C.filter noBinder) ((a, true) :: K),
-        closeUnder (C.filter noBinder) ((a, false) :: K)) := by
-  unfold EntailCache.splitP
-  split
-  · next t ht =>
-    rw [lookup_map_self (fun a => Thunk.mk fun _ =>
-      (closeUnder (C.filter noBinder) ((a, true) :: K),
-        closeUnder (C.filter noBinder) ((a, false) :: K))) a _ ht]
-    rfl
-  · rfl
-
-theorem entailCache_splitOn (eqs : List Equation) (C : List SmtTerm)
-    (K : List (SmtTerm × Bool)) (hint : List SmtTerm) (φ a : SmtTerm) :
-    (entailCache eqs C K hint).splitOn φ a =
-      ((known (closeUnder (C.filter noBinder) K).1 a).isNone &&
-        splitOn eqs (openClauses (C.filter noBinder) (closeUnder (C.filter noBinder) K).1)
-          (closeUnder (C.filter noBinder) K).1 φ a) := by
-  unfold EntailCache.splitOn
+theorem entailCache_splitR (eqs : List Equation) (C : List SmtTerm) (K : List (SmtTerm × Bool))
+    (hint : List SmtTerm) (φ a : SmtTerm) : (entailCache eqs C K hint).splitR φ a =
+      splitR eqs (Clauses.of (openClauses (C.filter noBinder)
+          (baseOf (C.filter noBinder) K).1))
+        (baseOf (C.filter noBinder) K).1 φ a := by
+  unfold EntailCache.splitR
   rw [entailCache_split]
-  rfl
-
-theorem entailCache_splitOnP (eqs : List Equation) (C : List SmtTerm)
-    (K : List (SmtTerm × Bool)) (hint : List SmtTerm) (φ a : SmtTerm) :
-    (entailCache eqs C K hint).splitOnP φ a = splitOn eqs (C.filter noBinder) K φ a := by
-  unfold EntailCache.splitOnP
-  rw [entailCache_splitP]
-  rfl
-
-theorem entailCache_quick (eqs : List Equation) (C : List SmtTerm)
-    (K : List (SmtTerm × Bool)) (hint : List SmtTerm) (φ : SmtTerm) :
-    (entailCache eqs C K hint).quick φ = entailedQuick eqs C K φ := by
-  unfold EntailCache.quick entailedQuick entailsSplitQuick
-  have h : (fun a => (entailCache eqs C K hint).splitOn φ a) = fun a =>
-      ((known (closeUnder (C.filter noBinder) K).1 a).isNone &&
-        splitOn eqs (openClauses (C.filter noBinder) (closeUnder (C.filter noBinder) K).1)
-          (closeUnder (C.filter noBinder) K).1 φ a) :=
-    funext fun a => entailCache_splitOn eqs C K hint φ a
-  rw [show (entailCache eqs C K hint).splitOn φ =
-    fun a => (entailCache eqs C K hint).splitOn φ a from rfl, h]
-  show (_ && ((_ || ((((C.filter noBinder).flatMap premises).eraseDups.any _ || _))) || _)) = _
-  rw [any_eraseDups_append]
-  rfl
-
-theorem entailCache_plainly (eqs : List Equation) (C : List SmtTerm)
-    (K : List (SmtTerm × Bool)) (hint : List SmtTerm) (φ : SmtTerm) :
-    (entailCache eqs C K hint).plainly φ = entailedPlain eqs C K φ := by
-  unfold EntailCache.plainly entailedPlain entailsSplit
-  have h : (fun a => (entailCache eqs C K hint).splitOnP φ a) =
-      fun a => splitOn eqs (C.filter noBinder) K φ a :=
-    funext fun a => entailCache_splitOnP eqs C K hint φ a
-  rw [show (entailCache eqs C K hint).splitOnP φ = fun a => (entailCache eqs C K hint).splitOnP φ a
-    from rfl, h]
-  show (_ && ((_ || ((((C.filter noBinder).flatMap premises).eraseDups.any _ || _))) || _)) = _
-  rw [any_eraseDups_append]
   rfl
 
 /-- The cache gives what `entailedBy` computes. -/
 theorem entailCache_entailedBy (eqs : List Equation) (C : List SmtTerm)
     (K : List (SmtTerm × Bool)) (hint : List SmtTerm) (φ : SmtTerm) :
     (entailCache eqs C K hint).entailedBy φ = entailedBy eqs C K φ := by
-  rw [EntailCache.entailedBy, entailedBy, entailCache_quick, entailCache_plainly]
+  have h : (fun a => (known (entailCache eqs C K hint).base.get.1 a).isNone &&
+      (entailCache eqs C K hint).splitR φ a) = fun a =>
+      (known (baseOf (C.filter noBinder) K).1 a).isNone &&
+        splitR eqs (Clauses.of (openClauses (C.filter noBinder)
+          (baseOf (C.filter noBinder) K).1))
+        (baseOf (C.filter noBinder) K).1 φ a :=
+    funext fun a => by rw [entailCache_splitR]; rfl
+  unfold EntailCache.entailedBy
+  rw [h]
+  rfl
 
 /-! ## Soundness -/
 
@@ -573,66 +597,145 @@ theorem kSound_propagate (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {
     · refine kSound_propagate hty hwf hC n (kSound_append (fun p hp => ?_) hK)
       exact hU p (List.mem_of_mem_filter (List.mem_eraseDups.mp hp))
 
-theorem kSound_closeUnder (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
-    {C : List SmtTerm} (hC : ∀ c ∈ C, __smtx_model_eval M c = SmtValue.Boolean true)
-    {K : List (SmtTerm × Bool)} (hK : KSound M K) : KSound M (closeUnder C K).1 :=
-  kSound_propagate hty hwf hC (C.length + 1) hK
+theorem kSound_propagateI (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    {C : Array SmtTerm} (hC : ∀ c ∈ C, __smtx_model_eval M c = SmtValue.Boolean true)
+    (idx : ClauseIndex) :
+    ∀ (n : Nat) (todo : List Nat) {K : List (SmtTerm × Bool)}, KSound M K →
+      KSound M (propagateI C idx n todo K)
+  | 0, _, _, hK => hK
+  | n + 1, todo, K, hK => by
+    have h2 : KSound M (todo.flatMap (fun i => match C[i]? with
+        | some c => clauseLitsW (redM (litMap K) K) c
+        | none => []) ++ K) := by
+      refine kSound_append (fun p hp => ?_) hK
+      obtain ⟨i, _, hp⟩ := List.mem_flatMap.mp hp
+      split at hp
+      · next c hc =>
+        rw [redM_fun, clauseLitsW_red] at hp
+        exact kSound_clauseLits hty hwf hK (hC c (Array.mem_of_getElem? hc)) p hp
+      · cases hp
+    have hU := kSound_withUnits hty hwf h2
+    simp only [propagateI]
+    split
+    · exact hK
+    · refine kSound_propagateI hty hwf hC idx n _ (kSound_append (fun p hp => ?_) hK)
+      have hp := List.mem_of_mem_filter (mem_dedupLits hp)
+      rw [redM_fun, unitLitsW_red] at hp
+      exact hU p hp
 
-/-- What `entails` accepts holds. -/
-theorem entails_sound (hty : LogosTyping) {eqs : List Equation} {M : SmtModel} (hM : Good eqs M)
-    (hwf : model_wf M) {C : List SmtTerm}
-    (hC : ∀ c ∈ C, __smtx_model_eval M c = SmtValue.Boolean true) {φ : SmtTerm}
-    {K : List (SmtTerm × Bool)} (hK : KSound M K) (h : entails eqs C K φ = true) :
-    __smtx_model_eval M φ = SmtValue.Boolean true := by
-  have hK' := kSound_closeUnder hty hwf hC hK
-  simp only [entails, closeUnder, Bool.or_eq_true, List.any_eq_true, decide_eq_true_eq] at h hK'
-  rcases h with h | ⟨c, hc, hr⟩ | h
-  · exact verify_sound hty hM hwf φ hK' h
-  · have := eval_red hty hwf hK' c
-    rw [hr, hC c hc] at this
-    cases this
-  · exact (not_conflict hK' h).elim
+theorem kSound_closeI (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {D : Clauses}
+    (hA : ∀ c ∈ D.A, __smtx_model_eval M c = SmtValue.Boolean true) (todo : List Nat)
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) (chk : List (SmtTerm × Bool) → List Nat) :
+    KSound M (closeI D todo K chk).1 :=
+  kSound_propagateI hty hwf hA D.idx (D.C.length + 1) todo hK
 
-/-- What `splitOn` accepts holds. -/
-theorem splitOn_sound (hty : LogosTyping) {eqs : List Equation} {M : SmtModel} (hM : Good eqs M)
-    (hwf : model_wf M) {C : List SmtTerm}
-    (hC : ∀ c ∈ C, __smtx_model_eval M c = SmtValue.Boolean true) {φ a : SmtTerm}
-    {K : List (SmtTerm × Bool)} (hK : KSound M K) (h : splitOn eqs C K φ a = true) :
+theorem closeI_snd (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {D : Clauses}
+    (hA : ∀ c ∈ D.A, __smtx_model_eval M c = SmtValue.Boolean true) (todo : List Nat)
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) (chk : List (SmtTerm × Bool) → List Nat)
+    (h : (closeI D todo K chk).2 = true) : False := by
+  have hK' := kSound_closeI hty hwf hA todo hK chk
+  simp only [closeI, Bool.or_eq_true, List.any_eq_true] at h hK'
+  rcases h with ⟨i, _, hi⟩ | h
+  · split at hi
+    · next c hc =>
+      simp only [decide_eq_true_eq] at hi
+      have := eval_red hty hwf hK' c
+      rw [hi, hA c (Array.mem_of_getElem? hc)] at this
+      cases this
+    · cases hi
+  · exact not_conflict hK' h
+
+theorem clauses_of_holds {M : SmtModel} {C : List SmtTerm}
+    (hC : ∀ c ∈ C, __smtx_model_eval M c = SmtValue.Boolean true) :
+    ∀ c ∈ (Clauses.of C).A, __smtx_model_eval M c = SmtValue.Boolean true :=
+  fun c hc => hC c (by simpa [Clauses.of] using hc)
+
+/-- What `verifyD` accepts holds where the literals `d` and `K` have their values. -/
+theorem verifyD_sound (hty : LogosTyping) {eqs : List Equation} {M : SmtModel} (hM : Good eqs M)
+    (hwf : model_wf M) : ∀ (φ : SmtTerm) {d K : List (SmtTerm × Bool)}, KSound M d → KSound M K →
+      verifyD eqs d K φ = true → __smtx_model_eval M φ = SmtValue.Boolean true := by
+  intro φ d K hd hK hv
+  have hdK := kSound_append hd hK
+  cases φ
+  case imp p q =>
+    simp only [verifyD, Bool.and_eq_true, decide_eq_true_eq] at hv
+    obtain ⟨⟨hp, hq⟩, hv⟩ := hv
+    simp only [__smtx_model_eval]
+    obtain ⟨bp, hbp⟩ := eval_bool hty hwf hp
+    obtain ⟨bq, hbq⟩ := eval_bool hty hwf hq
+    cases bp
+    · rw [hbp, hbq]; cases bq <;> rfl
+    · obtain ⟨K', hK', hk⟩ := verifyUnder_sound hty hwf hdK p hv hbp
+      rw [hbp, verifyD_sound hty hM hwf q (fun x hx => hK' x (List.mem_of_mem_take hx))
+        (fun x hx => hK' x (List.mem_of_mem_drop hx)) hk]
+      rfl
+  all_goals
+    simp only [verifyD] at hv
+    rw [redM_fun] at hv
+    refine verify_base hty hM hwf hdK _ ?_
+    simp only [Bool.or_eq_true] at hv ⊢
+    rcases hv with h | h
+    · exact .inl h
+    · refine .inr ?_
+      simp only [clash, List.any_eq_true] at h ⊢
+      obtain ⟨x, hx, h⟩ := h
+      exact ⟨x, List.mem_append_left _ hx, h⟩
+
+/-- Literals that have their values don't clash. -/
+theorem clash_false (hty : LogosTyping) {eqs : List Equation} {M : SmtModel} (hM : Good eqs M)
+    (hwf : model_wf M) {K : List (SmtTerm × Bool)} (hK : KSound M K) (h : clash K = true) :
+    False := by
+  have := verify_base hty hM hwf hK (.Boolean false) (by simp [h])
+  simp [__smtx_model_eval] at this
+
+/-- What `entailsR` accepts holds. -/
+theorem entailsR_sound (hty : LogosTyping) {eqs : List Equation} {M : SmtModel} (hM : Good eqs M)
+    (hwf : model_wf M) {R : List (SmtTerm × Bool) × Bool} (hR : KSound M R.1)
+    (hR2 : R.2 = true → False) {B : List (SmtTerm × Bool)} {φ : SmtTerm}
+    (h : entailsR eqs R B φ = true) : __smtx_model_eval M φ = SmtValue.Boolean true := by
+  simp only [entailsR, Bool.or_eq_true] at h
+  rcases h with h | h
+  · exact verifyD_sound hty hM hwf φ (fun x hx => hR x (List.mem_of_mem_take hx))
+      (fun x hx => hR x (List.mem_of_mem_drop hx)) h
+  · exact (hR2 h).elim
+
+theorem kSound_closeOn (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {D : Clauses}
+    (hA : ∀ c ∈ D.A, __smtx_model_eval M c = SmtValue.Boolean true)
+    {extra B : List (SmtTerm × Bool)} (hE : KSound M extra) (hB : KSound M B) :
+    KSound M (closeOn D extra B).1 ∧ ((closeOn D extra B).2 = true → False) :=
+  ⟨kSound_closeI hty hwf hA _ (kSound_append hE hB) _,
+    closeI_snd hty hwf hA _ (kSound_append hE hB) _⟩
+
+/-- What `splitR` accepts holds. -/
+theorem splitR_sound (hty : LogosTyping) {eqs : List Equation} {M : SmtModel} (hM : Good eqs M)
+    (hwf : model_wf M) {D : Clauses}
+    (hA : ∀ c ∈ D.A, __smtx_model_eval M c = SmtValue.Boolean true) {φ a : SmtTerm}
+    {B : List (SmtTerm × Bool)} (hB : KSound M B) (h : splitR eqs D B φ a = true) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
-  simp only [splitOn, Bool.and_eq_true, decide_eq_true_eq] at h
+  simp only [splitR, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨ha, ht⟩, hf⟩ := h
   obtain ⟨b, hb⟩ := eval_bool hty hwf ha
-  have hK' : KSound M ((a, b) :: K) := by
+  have hE : KSound M [(a, b)] := by
     intro p hp
-    rcases List.mem_cons.mp hp with rfl | hp
-    · exact hb
-    · exact hK p hp
+    rcases List.mem_singleton.mp hp with rfl
+    exact hb
+  obtain ⟨h1, h2⟩ := kSound_closeOn hty hwf hA hE hB
   cases b
-  · exact entails_sound hty hM hwf hC hK' hf
-  · exact entails_sound hty hM hwf hC hK' ht
+  · exact entailsR_sound hty hM hwf h1 h2 hf
+  · exact entailsR_sound hty hM hwf h1 h2 ht
 
-/-- What `entailsSplit` accepts holds. -/
-theorem entailsSplit_sound (hty : LogosTyping) {eqs : List Equation} {M : SmtModel}
-    (hM : Good eqs M) (hwf : model_wf M) {C : List SmtTerm}
-    (hC : ∀ c ∈ C, __smtx_model_eval M c = SmtValue.Boolean true) {K : List (SmtTerm × Bool)}
-    (hK : KSound M K) {φ : SmtTerm} (h : entailsSplit eqs C K φ = true) :
+/-- What `searchR` accepts holds. -/
+theorem searchR_sound (hty : LogosTyping) {eqs : List Equation} {M : SmtModel} (hM : Good eqs M)
+    (hwf : model_wf M) {D : Clauses}
+    (hA : ∀ c ∈ D.A, __smtx_model_eval M c = SmtValue.Boolean true)
+    {R : List (SmtTerm × Bool) × Bool} (hR : KSound M R.1) (hR2 : R.2 = true → False)
+    {B : List (SmtTerm × Bool)} {as : List SmtTerm} {φ : SmtTerm}
+    (h : searchR eqs D R B as φ = true) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
-  simp only [entailsSplit, Bool.or_eq_true, List.any_eq_true] at h
-  rcases h with h | ⟨a, _, h⟩
-  · exact entails_sound hty hM hwf hC hK h
-  · exact splitOn_sound hty hM hwf hC hK h
-
-/-- What `entailsSplitQuick` accepts holds. -/
-theorem entailsSplitQuick_sound (hty : LogosTyping) {eqs : List Equation} {M : SmtModel}
-    (hM : Good eqs M) (hwf : model_wf M) {C : List SmtTerm}
-    (hC : ∀ c ∈ C, __smtx_model_eval M c = SmtValue.Boolean true) {K : List (SmtTerm × Bool)}
-    (hK : KSound M K) {φ : SmtTerm} (h : entailsSplitQuick eqs C K φ = true) :
-    __smtx_model_eval M φ = SmtValue.Boolean true := by
-  simp only [entailsSplitQuick, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true] at h
+  simp only [searchR, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true] at h
   rcases h with h | ⟨a, _, _, h⟩
-  · exact entails_sound hty hM hwf hC hK h
-  · exact splitOn_sound hty hM hwf (fun c hc => hC c (List.mem_of_mem_filter hc))
-      (kSound_closeUnder hty hwf hC hK) h
+  · exact entailsR_sound hty hM hwf hR hR2 h
+  · exact splitR_sound hty hM hwf hA hR h
 
 theorem imp_of_premise (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {p q : SmtTerm}
     (hp : __smtx_typeof p = .Bool) (hq : __smtx_typeof q = .Bool)
@@ -656,28 +759,29 @@ theorem entailedBy_sound (hty : LogosTyping) {eqs : List Equation} {M : SmtModel
     __smtx_model_eval M φ = SmtValue.Boolean true := by
   have hC' : ∀ c ∈ C.filter noBinder, __smtx_model_eval M c = SmtValue.Boolean true :=
     fun c hc => hC c (List.mem_of_mem_filter hc)
-  simp only [entailedBy, Bool.or_eq_true] at h
-  rcases h with h | h
-  · simp only [entailedQuick, Bool.and_eq_true, Bool.or_eq_true] at h
-    rcases h.2 with h | h
-    · exact entailsSplitQuick_sound hty hM hwf hC' hK h
-    · cases φ
-      all_goals try (simp at h; done)
-      rename_i x y
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      obtain ⟨⟨hp, hq⟩, h⟩ := h
-      exact imp_of_premise hty hwf hp hq fun hb => entailsSplitQuick_sound hty hM hwf
-        (fun c hc => hC' c (List.mem_of_mem_filter hc))
-        (kSound_append (lits_sound _ true hb) (kSound_closeUnder hty hwf hC' hK)) h
-  · simp only [entailedPlain, Bool.and_eq_true, Bool.or_eq_true] at h
-    rcases h.2 with h | h
-    · exact entailsSplit_sound hty hM hwf hC' hK h
-    · cases φ
-      all_goals try (simp at h; done)
-      rename_i x y
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      obtain ⟨⟨hp, hq⟩, h⟩ := h
-      exact imp_of_premise hty hwf hp hq fun hb => entailsSplit_sound hty hM hwf hC'
-        (kSound_append (lits_sound _ true hb) hK) h
+  have hA0 := clauses_of_holds hC'
+  have hB : KSound M (baseOf (C.filter noBinder) K).1 :=
+    kSound_closeI hty hwf hA0 _ hK fun _ => List.range (Clauses.of (C.filter noBinder)).C.length
+  have hB2 : (baseOf (C.filter noBinder) K).2 = true → False := by
+    intro h
+    simp only [baseOf, Bool.or_eq_true] at h
+    rcases h with h | h
+    · exact closeI_snd hty hwf hA0 _ hK
+        (fun _ => List.range (Clauses.of (C.filter noBinder)).C.length) h
+    · exact clash_false hty hM hwf hB h
+  have hA := clauses_of_holds (M := M)
+    (C := openClauses (C.filter noBinder) (baseOf (C.filter noBinder) K).1)
+    fun c hc => hC' c (List.mem_of_mem_filter hc)
+  simp only [entailedBy, Bool.and_eq_true, Bool.or_eq_true] at h
+  rcases h.2 with h | h
+  · exact searchR_sound hty hM hwf hA hB hB2 h
+  · cases φ
+    all_goals try (simp at h; done)
+    rename_i x y
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨hp, hq⟩, h⟩ := h
+    exact imp_of_premise hty hwf hp hq fun hb =>
+      have hO := kSound_closeOn hty hwf hA (lits_sound _ true hb) hB
+      searchR_sound hty hM hwf hA hO.1 hO.2 h
 
 end Inox
