@@ -16,7 +16,7 @@ open Inox.Simplified (Fact Step stepsApply stepsApply_refines Refines primValue 
 open Inox.Input (sectionOf Table Ctx funsOf readExpr)
 open Inox.Encoded (FunIn IsPrim)
 
-variable {fe : FunctionEquality}
+variable {fe : FunctionEquality} {cd : Value → Int}
 
 /-! ## The input -/
 
@@ -177,27 +177,27 @@ mutual
 them with, without type arguments, its bit-vectors are unsigned, as Logos reads them, its
 function values are their codes, and its tuples are the tuples of the values of the query of
 their components. -/
-noncomputable def lowerV (K : Id → Option Id) : Value → Value
+noncomputable def lowerV (cd : Value → Int) (K : Id → Option Id) : Value → Value
   | .BVV _ w x => .BVV false w x
   | .CharV c => .BVV false 16 c
   | .UnitV => .TupleV []
-  | .ADTV c _ vs => .ADTV ((K c).getD c) [] (lowerVs K vs)
-  | .ClosureV ps b e => .IntV (vcode (.ClosureV ps b e))
-  | .TupleV vs => .TupleV (lowerVs K vs)
+  | .ADTV c _ vs => .ADTV ((K c).getD c) [] (lowerVs cd K vs)
+  | .ClosureV ps b e => .IntV (cd (.ClosureV ps b e))
+  | .TupleV vs => .TupleV (lowerVs cd K vs)
   | v => v
 /-- `lowerV` of each value. -/
-noncomputable def lowerVs (K : Id → Option Id) : List Value → List Value
+noncomputable def lowerVs (cd : Value → Int) (K : Id → Option Id) : List Value → List Value
   | [] => []
-  | v :: vs => lowerV K v :: lowerVs K vs
+  | v :: vs => lowerV cd K v :: lowerVs cd K vs
 end
 
 /-- The value of the query of a value of the input of the type `T`: the wrapper of an integer
 of a type parameter that `τ` matches, or as `lowerV` lowers it. -/
-noncomputable def lowerIn (K : Id → Option Id) (τ : List (Id × Id)) (T : Ty) (v : Value) :
+noncomputable def lowerIn (cd : Value → Int) (K : Id → Option Id) (τ : List (Id × Id)) (T : Ty) (v : Value) :
     Value :=
   match wrapTy τ T, v with
   | some c, .IntV i => .ADTV c [] [.IntV i]
-  | _, _ => lowerV K v
+  | _, _ => lowerV cd K v
 
 theorem wrapOk_hasV {D : List Data} {c s : Id} (h : wrapOk D c s = true) (i : Int) :
     HasV D (.ADTV c [] [.IntV i]) (.ADTType s []) := by
@@ -209,37 +209,37 @@ theorem wrapOk_hasV {D : List Data} {c s : Id} (h : wrapOk D c s = true) (i : In
   · cases h
 
 theorem lowerIn_none {K : Id → Option Id} {τ : List (Id × Id)} {T : Ty} (h : wrapTy τ T = none)
-    (v : Value) : lowerIn K τ T v = lowerV K v := by
+    (v : Value) : lowerIn cd K τ T v = lowerV cd K v := by
   simp [lowerIn, h]
 
 /-- An element of the kind `e`, as Logos reads it: a value of a type parameter is wrapped
 (`wrapE`), and a value of a datatype is lowered as values are (`lowerV`). -/
-noncomputable def lowE (K : Id → Option Id) : EK → Value → Value
-  | .data _, v => lowerV K v
+noncomputable def lowE (cd : Value → Int) (K : Id → Option Id) : EK → Value → Value
+  | .data _, v => lowerV cd K v
   | e, v => wrapE e v
 
 /-- An entry of a map of keys of the kind `k` and values of the kind `w`, as Logos reads it. -/
-noncomputable def lowEntry (K : Id → Option Id) (k w : EK) : MapEntry → MapEntry
-  | .MapEntry a b => .MapEntry (lowE K k a) (lowE K w b)
+noncomputable def lowEntry (cd : Value → Int) (K : Id → Option Id) (k w : EK) : MapEntry → MapEntry
+  | .MapEntry a b => .MapEntry (lowE cd K k a) (lowE cd K w b)
 
 theorem lowE_key {K : Id → Option Id} {e : EK} (h : e.key = true) (v : Value) :
-    lowE K e v = wrapE e v := by
+    lowE cd K e v = wrapE e v := by
   cases e <;> simp_all [EK.key, lowE]
 
 /-- The value of the query of a value of the input of the type `T`: a set or a map of elements
 of `ekOf` has its elements as Logos reads them (`lowE`), and the others are as `lowerIn` has
 them. -/
-noncomputable def lowerQ (K : Id → Option Id) (τ τs : List (Id × Id)) (ds : Id → Bool)
+noncomputable def lowerQ (cd : Value → Int) (K : Id → Option Id) (τ τs : List (Id × Id)) (ds : Id → Bool)
     (M : List (Ty × Id)) (T : Ty) (v : Value) : Value :=
   match smKind τ ds T, T, v with
-  | some (.set e), .SetType A, .SetV _ xs => .SetV (lowTy τs M A) (xs.map (lowE K e))
+  | some (.set e), .SetType A, .SetV _ xs => .SetV (lowTy τs M A) (xs.map (lowE cd K e))
   | some (.map k w), .MapType A B, .MapV _ _ es d =>
-    .MapV (lowTy τs M A) (lowTy τs M B) (es.map (lowEntry K k w)) (lowE K w d)
-  | _, _, _ => lowerIn K τ T v
+    .MapV (lowTy τs M A) (lowTy τs M B) (es.map (lowEntry cd K k w)) (lowE cd K w d)
+  | _, _, _ => lowerIn cd K τ T v
 
 theorem lowerQ_none {K : Id → Option Id} {τ τs : List (Id × Id)} {ds : Id → Bool}
     {M : List (Ty × Id)} {T : Ty} (h : smKind τ ds T = none)
-    (v : Value) : lowerQ K τ τs ds M T v = lowerIn K τ T v := by
+    (v : Value) : lowerQ cd K τ τs ds M T v = lowerIn cd K τ T v := by
   simp only [lowerQ, h]
 
 /-- The sort of a type of a datatype. -/

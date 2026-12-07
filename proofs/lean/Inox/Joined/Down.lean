@@ -9,7 +9,7 @@ open Inox.Simplified (Fact Step stepsApply stepsApply_refines Refines primValue 
 open Inox.Input (sectionOf Table Ctx funsOf readExpr)
 open Inox.Encoded (FunIn IsPrim)
 
-variable {fe : FunctionEquality}
+variable {fe : FunctionEquality} {cd : Value → Int}
 
 /-! ## Values of the input lowered to values of the refined program of Logos -/
 
@@ -151,14 +151,14 @@ variable {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADT
   {M : List (Ty × Id)} {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef}
 
 /-- The induction hypothesis of `lower_fields`. -/
-def DownIH (O : Oracle) (Pin Pout : Program) (K : Id → Option Id) (M : List (Ty × Id))
+def DownIH (cd : Value → Int) (O : Oracle) (Pin Pout : Program) (K : Id → Option Id) (M : List (Ty × Id))
     (n : Nat) : Prop :=
   ∀ v, sizeOf v < n → ∀ (m : Nat) (T T' : Ty) (E E' : Env), sizeOf (env_types E) + sizeOf T < m →
     O.has_type Pin E v T = true → fieldTyOk M (O.resolve (env_types E) T) T' = true →
-    O.has_type Pout E' (lowerV K v) T' = true
+    O.has_type Pout E' (lowerV cd K v) T' = true
 
 theorem lower_fields (hO : O.Sound) {Pin : Program} {n : Nat}
-    (ih : DownIH O Pin (programWithR D Rf eqs extra fe) K M n) {c' : Id} {tps : List Id}
+    (ih : DownIH cd O Pin (programWithR D Rf eqs extra fe) K M n) {c' : Id} {tps : List Id}
     {args : List Ty} {tenv : List TypeBinding} :
     ∀ (fs : List Param) (fs' : List (Id × Ty)) (vs : List Value) (E E' : Env),
       env_types E = bind_types tps args tenv → (∀ v ∈ vs, sizeOf v < n) →
@@ -166,7 +166,7 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} {n : Nat}
       fieldsMatch M (Inox.Simplified.substParams (tps.zip (O.resolve_all tenv args)) fs) fs' =
         true →
       O.params_have_types Pin E vs fs = true →
-      O.params_have_types (programWithR D Rf eqs extra fe) E' (lowerVs K vs) (refineParams Rf c' fs')
+      O.params_have_types (programWithR D Rf eqs extra fe) E' (lowerVs cd K vs) (refineParams Rf c' fs')
         = true
   | [], [], [], _, _, _, _, _, _, _ => by
     simp only [lowerVs, refineParams, List.map_nil]
@@ -195,7 +195,7 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} {n : Nat}
         simp only [Bool.and_eq_true] at hm1
         cases T' <;> simp at hm1
         have hrest := lower_fields hO ih fs fs' vs (env_bind E f v)
-          (env_bind E' f' (lowerV K v)) (by rw [Inox.Simplified.env_types_bind]; exact henv)
+          (env_bind E' f' (lowerV cd K v)) (by rw [Inox.Simplified.env_types_bind]; exact henv)
           (fun w hw => hsz w (by simp [hw])) hr hm2 hvs
         have hres : O.resolve (env_types E) (.FunctionType Ts U) =
             .FunctionType (O.resolve_all (env_types E) Ts) (O.resolve (env_types E) U) := by
@@ -214,7 +214,7 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} {n : Nat}
     rcases hm with ⟨hm1 | hm1, hm2⟩
     swap
     · have hrest := lower_fields hO ih fs fs' vs (env_bind E f v)
-        (env_bind E' f' (lowerV K v)) (by rw [Inox.Simplified.env_types_bind]; exact henv)
+        (env_bind E' f' (lowerV cd K v)) (by rw [Inox.Simplified.env_types_bind]; exact henv)
         (fun w hw => hsz w (by simp [hw])) hr hm2 hvs
       simp only [Bool.and_eq_true] at hm1
       obtain ⟨hm1, hm1'⟩ := hm1
@@ -244,7 +244,7 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} {n : Nat}
     have hv' := ih v (hsz v (by simp)) (sizeOf (env_types E) + sizeOf T + 1) T T' E E'
       (by omega) hv hT
     have hrest := lower_fields hO ih fs fs' vs (env_bind E f v)
-      (env_bind E' f' (lowerV K v)) (by rw [Inox.Simplified.env_types_bind]; exact henv)
+      (env_bind E' f' (lowerV cd K v)) (by rw [Inox.Simplified.env_types_bind]; exact henv)
       (fun w hw => hsz w (by simp [hw])) hr hm.2 hvs
     simp only [lowerVs, refineParams, List.map_cons]
     rw [hO.params_have_types]
@@ -267,7 +267,7 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} {n : Nat}
           (by omega) hv hres
         rw [hres] at hT
         simp only [fieldTyOk] at hT
-        have hprim : lowerV K v = v := by
+        have hprim : lowerV cd K v = v := by
           cases v with
           | ClosureV =>
             have := closure_resolve hO (sizeOf (env_types E) + sizeOf T + 1) T E (by omega) hv
@@ -302,7 +302,7 @@ to a value of that type in the program of Logos with the refinements `Rf` of the
 constructors, which are those of the fields of the input they are lowered from. -/
 theorem lower_typed (hO : O.Sound) (hM : dataMapOk cs ss K D M = true)
     (hRC : RefCtors cs ss K D Rf M) :
-    ∀ n, DownIH O (.Program fns cs ss is eqm ft) (programWithR D Rf eqs extra fe) K M n
+    ∀ n, DownIH cd O (.Program fns cs ss is eqm ft) (programWithR D Rf eqs extra fe) K M n
   | 0, _, h, _, _, _, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
   | _ + 1, _, _, 0, _, _, _, _, hm, _, _ => absurd hm (Nat.not_lt_zero _)
   | n + 1, v, hsz, m + 1, T, T', E, E', hm, h, hT => by
@@ -406,15 +406,15 @@ variable {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADT
   {M : List (Ty × Id)} {Rf : List Refinement} {C : Codes}
 
 /-- The induction hypothesis of `lower_vh`. -/
-def VhIH (O : Oracle) (Pin : Program) (K : Id → Option Id) (C : Codes) (D : List Data)
+def VhIH (cd : Value → Int) (O : Oracle) (Pin : Program) (K : Id → Option Id) (C : Codes) (D : List Data)
     (M : List (Ty × Id)) (n : Nat) : Prop :=
   ∀ v, sizeOf v < n → ∀ (m : Nat) (T T' : Ty) (E : Env), sizeOf (env_types E) + sizeOf T < m →
     O.has_type Pin E v T = true → fieldTyOk M (O.resolve (env_types E) T) T' = true →
-    VR K C v (lowerV K v) ∧ HasV D (lowerV K v) T'
+    VR K C v (lowerV cd K v) ∧ HasV D (lowerV cd K v) T'
 
 theorem vh_fields (hO : O.Sound) {Pin : Program} {n : Nat}
-    (hC : ∀ v, ∃ B, C (vcode v) = some B ∧ B v)
-    (ih : VhIH O Pin K C D M n) {c' : Id} {tps : List Id} {args : List Ty}
+    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v)
+    (ih : VhIH cd O Pin K C D M n) {c' : Id} {tps : List Id} {args : List Ty}
     {tenv : List TypeBinding} :
     ∀ (fs : List Param) (fs' : List (Id × Ty)) (vs : List Value) (E : Env),
       env_types E = bind_types tps args tenv → (∀ v ∈ vs, sizeOf v < n) →
@@ -422,7 +422,7 @@ theorem vh_fields (hO : O.Sound) {Pin : Program} {n : Nat}
       fieldsMatch M (Inox.Simplified.substParams (tps.zip (O.resolve_all tenv args)) fs) fs' =
         true →
       O.params_have_types Pin E vs fs = true →
-      VRs K C vs (lowerVs K vs) ∧ HasVs D (lowerVs K vs) (fs'.map Prod.snd)
+      VRs K C vs (lowerVs cd K vs) ∧ HasVs D (lowerVs cd K vs) (fs'.map Prod.snd)
   | [], [], [], _, _, _, _, _, _ => ⟨.nil, by simp [lowerVs, HasVs]⟩
   | [], [], _ :: _, _, _, _, _, _, h => by rw [hO.params_have_types] at h; simp at h
   | .Param _ _ :: _, _ :: _, [], _, _, _, _, _, h => by
@@ -439,8 +439,8 @@ theorem vh_fields (hO : O.Sound) {Pin : Program} {n : Nat}
       (by rw [Inox.Simplified.env_types_bind]; exact henv)
       (fun w hw => hsz w (by simp [hw])) hr hm.2 hvs
     have hcode : ∀ ps b e, v = .ClosureV ps b e → T' = .IntegerType →
-        VRs K C (v :: vs) (lowerVs K (v :: vs)) ∧
-          HasVs D (lowerVs K (v :: vs)) (((f', T') :: fs').map Prod.snd) := by
+        VRs K C (v :: vs) (lowerVs cd K (v :: vs)) ∧
+          HasVs D (lowerVs cd K (v :: vs)) (((f', T') :: fs').map Prod.snd) := by
       intro ps b e hv' hT'
       subst hv' hT'
       refine ⟨.cons (.code (hC _).choose_spec.1 (hC _).choose_spec.2) hrest.1, ?_⟩
@@ -489,8 +489,8 @@ theorem vh_fields (hO : O.Sound) {Pin : Program} {n : Nat}
 /-- A value of the input of its type, where the type is lowered to a type of Logos, is related
 to its lowering, which is of that type for `HasV`. -/
 theorem lower_vh (hO : O.Sound) (hM : dataMapOk cs ss K D M = true)
-    (hRC : RefCtors cs ss K D Rf M) (hC : ∀ v, ∃ B, C (vcode v) = some B ∧ B v) :
-    ∀ n, VhIH O (.Program fns cs ss is eqm ft) K C D M n
+    (hRC : RefCtors cs ss K D Rf M) (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) :
+    ∀ n, VhIH cd O (.Program fns cs ss is eqm ft) K C D M n
   | 0, _, h, _, _, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
   | _ + 1, _, _, 0, _, _, _, hm, _, _ => absurd hm (Nat.not_lt_zero _)
   | n + 1, v, hsz, m + 1, T, T', E, hm, h, hT => by
@@ -564,8 +564,8 @@ theorem lower_vh (hO : O.Sound) (hM : dataMapOk cs ss K D M = true)
                   (tenv := env_types E) fields fs' vs
                   (.Env (bind_types tparams args (env_types E)) []) rfl hvs
                   (hRC s _ s' hmem c fields c' d i fs' s3 tparams inv eq hlc hls hK hf) hfs hpv
-                have hl : lowerV K (.ADTV c (erase_all (O.resolve_all (env_types E) args)) vs) =
-                    .ADTV c' [] (lowerVs K vs) := by
+                have hl : lowerV cd K (.ADTV c (erase_all (O.resolve_all (env_types E) args)) vs) =
+                    .ADTV c' [] (lowerVs cd K vs) := by
                   simp only [lowerV, hK, Option.getD_some]
                 rw [hl]
                 exact ⟨.adt hK hr, by simp only [HasV, true_and]; exact ⟨d, i, fs', hf, hn, hv⟩⟩
@@ -1411,17 +1411,17 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
 
 /-- The values of the datatypes of `ds` are of their kinds and lowered as values are
 (`lowerV`): what the elements of a set or a map of a variable need. -/
-abbrev DataHas (Tk : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop)
+abbrev DataHas (cd : Value → Int) (Tk : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop)
     (K : Id → Option Id) (C : Codes) (cs : List Constructor) (ss : List ADTSort)
     (ds : Id → Bool) : Prop :=
   ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x →
-    Has Tk Cd (.data s) x ∧ VR K C x (lowerV K x)
+    Has Tk Cd (.data s) x ∧ VR K C x (lowerV cd K x)
 
 theorem ekOf_ve {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
     {K : Id → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
-    {τ : List (Id × Id)} {ds : Id → Bool} {A : Ty} (hD : DataHas Tk Cd K C cs ss ds)
+    {τ : List (Id × Id)} {ds : Id → Bool} {A : Ty} (hD : DataHas cd Tk Cd K C cs ss ds)
     {e : EK} (he : ekOf τ ds A = some e) {x : Value} (hx : OfTy cs ss A x) :
-    HE Tk Cd e x ∧ VE K C e x (lowE K e x) := by
+    HE Tk Cd e x ∧ VE K C e x (lowE cd K e x) := by
   cases A with
   | IntegerType => cases he; cases hx; exact ⟨.prim rfl, rfl, rfl⟩
   | BooleanType => cases he; cases hx; exact ⟨.prim rfl, rfl, rfl⟩
@@ -1443,9 +1443,9 @@ theorem ekOf_ve {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Val
 
 theorem ekOf_ves {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
     {K : Id → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
-    {τ : List (Id × Id)} {ds : Id → Bool} {A : Ty} (hD : DataHas Tk Cd K C cs ss ds) {e : EK}
+    {τ : List (Id × Id)} {ds : Id → Bool} {A : Ty} (hD : DataHas cd Tk Cd K C cs ss ds) {e : EK}
     (he : ekOf τ ds A = some e) :
-    ∀ {xs : List Value}, (∀ x ∈ xs, OfTy cs ss A x) → VEs K C e xs (xs.map (lowE K e))
+    ∀ {xs : List Value}, (∀ x ∈ xs, OfTy cs ss A x) → VEs K C e xs (xs.map (lowE cd K e))
   | [], _ => trivial
   | x :: xs, h =>
     ⟨(ekOf_ve hD he (h x (.head _))).2, ekOf_ves hD he fun y hy => h y (.tail _ hy)⟩
@@ -1453,11 +1453,11 @@ theorem ekOf_ves {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Va
 theorem ekOf_ventries {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
     {K : Id → Option Id} {C : Codes} {cs : List Constructor}
     {ss : List ADTSort} {τ : List (Id × Id)} {ds : Id → Bool} {A B : Ty}
-    (hD : DataHas Tk Cd K C cs ss ds)
+    (hD : DataHas cd Tk Cd K C cs ss ds)
     {k w : EK} (hk : ekOf τ ds A = some k) (hw : ekOf τ ds B = some w) :
     ∀ {es : List MapEntry}, (∀ a b, MapEntry.MapEntry a b ∈ es → OfTy cs ss A a) →
       (∀ a b, MapEntry.MapEntry a b ∈ es → OfTy cs ss B b) →
-      VEntries K C k w es (es.map (lowEntry K k w))
+      VEntries K C k w es (es.map (lowEntry cd K k w))
   | [], _, _ => trivial
   | .MapEntry a b :: es, h1, h2 =>
     ⟨(ekOf_ve hD hk (h1 a b (.head _))).2, (ekOf_ve hD hw (h2 a b (.head _))).2,
@@ -1469,16 +1469,16 @@ and is lowered to its value of the query (`lowerQ`). -/
 theorem sm_env {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
     {K : Id → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
     {τ τs : List (Id × Id)} {ds : Id → Bool} {M : List (Ty × Id)}
-    (hD : DataHas Tk Cd K C cs ss ds) {T : Ty} {k : LK} (hs : smKind τ ds T = some k) {v : Value}
-    (hv : OfTy cs ss T v) : Has Tk Cd k v ∧ VK K C k v (lowerQ K τ τs ds M T v) := by
+    (hD : DataHas cd Tk Cd K C cs ss ds) {T : Ty} {k : LK} (hs : smKind τ ds T = some k) {v : Value}
+    (hv : OfTy cs ss T v) : Has Tk Cd k v ∧ VK K C k v (lowerQ cd K τ τs ds M T v) := by
   cases T with
   | SetType A =>
     obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp hs
     cases hv with
     | @set _ A' xs h =>
       refine ⟨.set fun x hx => (ekOf_ve hD he (h x hx)).1, ?_⟩
-      have hq : lowerQ K τ τs ds M (.SetType A) (.SetV A' xs) =
-          .SetV (lowTy τs M A) (xs.map (lowE K e)) := by
+      have hq : lowerQ cd K τ τs ds M (.SetType A) (.SetV A' xs) =
+          .SetV (lowTy τs M A) (xs.map (lowE cd K e)) := by
         unfold lowerQ; simp [smKind, he]
       rw [hq]
       exact ekOf_ves hD he h
@@ -1492,8 +1492,8 @@ theorem sm_env {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Valu
         refine ⟨.map (fun a b hm => (ekOf_ve hD hk (h1 a b hm)).1)
           (fun a b hm => (ekOf_ve hD hw (h2 a b hm)).1)
           (ekOf_ve hD hw hd).1, ?_⟩
-        have hq : lowerQ K τ τs ds M (.MapType A B) (.MapV A' B' es d) =
-            .MapV (lowTy τs M A) (lowTy τs M B) (es.map (lowEntry K kk ww)) (lowE K ww d) := by
+        have hq : lowerQ cd K τ τs ds M (.MapType A B) (.MapV A' B' es d) =
+            .MapV (lowTy τs M A) (lowTy τs M B) (es.map (lowEntry cd K kk ww)) (lowE cd K ww d) := by
           unfold lowerQ; simp [smKind, hk, hw]
         rw [hq]
         exact ⟨ekOf_ventries hD hk hw h1 h2, (ekOf_ve hD hw hd).2⟩
@@ -1522,9 +1522,9 @@ theorem ek_frag {D : List Data} {τ τs : List (Id × Id)} {M : List (Ty × Id)}
 theorem ek_hasV {D : List Data} {τ τs : List (Id × Id)} {ds : Id → Bool} {M : List (Ty × Id)}
     {K : Id → Option Id} {A : Ty} {e : EK} {cs : List Constructor} {ss : List ADTSort}
     (hD : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x →
-      HasV D (lowerV K x) (.ADTType (lowData M s) []))
+      HasV D (lowerV cd K x) (.ADTType (lowData M s) []))
     (hok : ekTyOk D τ τs M A = true) (he : ekOf τ ds A = some e) {x : Value}
-    (hx : OfTy cs ss A x) : HasV D (lowE K e x) (lowTy τs M A) := by
+    (hx : OfTy cs ss A x) : HasV D (lowE cd K e x) (lowTy τs M A) := by
   cases A with
   | IntegerType => cases he; cases hx; trivial
   | BooleanType => cases he; cases hx; trivial
@@ -1575,9 +1575,9 @@ theorem sm_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {ds :
     {M : List (Ty × Id)} {T' T : Ty} {K : Id → Option Id}
     {cs : List Constructor} {ss : List ADTSort}
     (hD : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x →
-      HasV D (lowerV K x) (.ADTType (lowData M s) []))
+      HasV D (lowerV cd K x) (.ADTType (lowData M s) []))
     (hT : smTyOk D τ τs ds M T' T = true) {v : Value} (hv : OfTy cs ss T' v) :
-    HasV D (lowerQ K τ τs ds M T' v) T := by
+    HasV D (lowerQ cd K τ τs ds M T' v) T := by
   simp only [smTyOk, Bool.and_eq_true] at hT
   obtain ⟨⟨hk, hty⟩, hel⟩ := hT
   cases Inox.Lowered.tyEq_eq _ _ _ hty
@@ -1587,8 +1587,8 @@ theorem sm_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {ds :
       simpa [smKind] using hk)
     cases hv with
     | @set _ A' xs h =>
-      have hq : lowerQ K τ τs ds M (.SetType A) (.SetV A' xs) =
-          .SetV (lowTy τs M A) (xs.map (lowE K e)) := by
+      have hq : lowerQ cd K τ τs ds M (.SetType A) (.SetV A' xs) =
+          .SetV (lowTy τs M A) (xs.map (lowE cd K e)) := by
         unfold lowerQ; simp [smKind, he]
       rw [hq]
       simp only [smTy, HasV]
@@ -1603,8 +1603,8 @@ theorem sm_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {ds :
     · next kk ww hka hwb =>
       cases hv with
       | @map _ _ A' B' es d h1 h2 hd =>
-        have hq : lowerQ K τ τs ds M (.MapType A B) (.MapV A' B' es d) =
-            .MapV (lowTy τs M A) (lowTy τs M B) (es.map (lowEntry K kk ww)) (lowE K ww d) := by
+        have hq : lowerQ cd K τ τs ds M (.MapType A B) (.MapV A' B' es d) =
+            .MapV (lowTy τs M A) (lowTy τs M B) (es.map (lowEntry cd K kk ww)) (lowE cd K ww d) := by
           unfold lowerQ; simp [smKind, hka, hwb]
         rw [hq]
         simp only [smTy, HasV]
@@ -1685,25 +1685,14 @@ def Beh (O : Oracle) (P : Program) (u v : Value) : Prop :=
   ∀ xs r, (∃ n, apply O P n u xs = .Ok r) ↔ (∃ n, apply O P n v xs = .Ok r)
 
 open Classical in
-/-- The function values by their codes: the even code of a value stands for that value alone,
-and the odd code that follows it for the function values that behave as it does. -/
-noncomputable def codes (O : Oracle) (P : Program) (j : Int) : Option (Value → Prop) :=
-  if h : ∃ v, vcode v = j then some (· = h.choose)
-  else if h : ∃ v, vcode v + 1 = j then some fun u => Beh O P u h.choose
-  else none
+/-- The function values by their codes: a code stands for the function values that `cd` gives
+it. -/
+noncomputable def codes (cd : Value → Int) (j : Int) : Option (Value → Prop) :=
+  if ∃ v, cd v = j then some fun u => cd u = j else none
 
-theorem codes_eq (O : Oracle) (P : Program) (v : Value) : codes O P (vcode v) = some (· = v) := by
-  have h : ∃ w, vcode w = vcode v := ⟨v, rfl⟩
-  simp only [codes, h, dite_true, Option.some.injEq]
-  rw [vcode_inj h.choose_spec]
-
-theorem codes_beh (O : Oracle) (P : Program) (v : Value) :
-    codes O P (vcode v + 1) = some fun u => Beh O P u v := by
-  have h0 : ¬ ∃ w, vcode w = vcode v + 1 := by
-    rintro ⟨w, hw⟩; simp only [vcode] at hw; omega
-  have h : ∃ w, vcode w + 1 = vcode v + 1 := ⟨v, rfl⟩
-  simp only [codes, h0, h, dite_false, dite_true, Option.some.injEq]
-  rw [vcode_inj (by have := h.choose_spec; omega : vcode h.choose = vcode v)]
+theorem codes_eq (cd : Value → Int) (v : Value) :
+    codes cd (cd v) = some fun u => cd u = cd v := by
+  simp only [codes, exists_apply_eq_apply, if_true]
 
 theorem beh_refl (O : Oracle) (P : Program) (v : Value) : Beh O P v v := fun _ _ => Iff.rfl
 
@@ -1714,48 +1703,46 @@ theorem beh_trans {O : Oracle} {P : Program} {u v w : Value} (h1 : Beh O P u v)
     (h2 : Beh O P v w) : Beh O P u w :=
   fun xs r => (h1 xs r).trans (h2 xs r)
 
-/-- The code of the function values that behave as `v` does: the odd code that follows the code
-of one of them, the same for all of them. -/
-noncomputable def lcode (O : Oracle) (P : Program) (v : Value) : Int :=
-  vcode (@Classical.epsilon Value ⟨.UnitV⟩ fun u => Beh O P u v) + 1
+theorem codes_code (cd : Value → Int) (v : Value) :
+    ∃ B, codes cd (cd v) = some B ∧ B v :=
+  ⟨_, codes_eq cd v, rfl⟩
 
-theorem lcode_eq {O : Oracle} {P : Program} {u v : Value} (h : Beh O P u v) :
-    lcode O P u = lcode O P v := by
-  have : (fun w => Beh O P w u) = (fun w => Beh O P w v) :=
-    funext fun w => propext ⟨fun hw => beh_trans hw h, fun hw => beh_trans hw (beh_symm h)⟩
-  simp only [lcode, this]
+/-- The function values that `cd` gives the same code behave the same (`Beh`). -/
+def CodesBeh (O : Oracle) (P : Program) (cd : Value → Int) : Prop :=
+  ∀ {u w : Value}, cd u = cd w → Beh O P u w
 
-theorem codes_lcode (O : Oracle) (P : Program) (v : Value) :
-    codes O P (lcode O P v) = some fun u => Beh O P u v := by
-  have he : Beh O P (@Classical.epsilon Value ⟨.UnitV⟩ fun u => Beh O P u v) v :=
-    @Classical.epsilon_spec Value (fun u => Beh O P u v) ⟨v, beh_refl O P v⟩
-  rw [lcode, codes_beh]
-  congr 1
-  exact funext fun u => propext ⟨fun hu => beh_trans hu he, fun hu => beh_trans hu (beh_symm he)⟩
+/-- The coding of each function value by a code of its own, as `vcode` gives it. -/
+theorem codesBeh_vcode (O : Oracle) (P : Program) : CodesBeh O P vcode := by
+  intro u w h
+  cases vcode_inj h
+  exact beh_refl O P u
 
-theorem codes_code (O : Oracle) (P : Program) (v : Value) :
-    ∃ B, codes O P (vcode v) = some B ∧ B v :=
-  ⟨_, codes_eq O P v, rfl⟩
+/-- The codes of the function values of the link of a program. -/
+noncomputable def linkCode (_O : Oracle) (_P : Program) : Value → Int := vcode
+
+theorem codesBeh_linkCode (O : Oracle) (P : Program) : CodesBeh O P (linkCode O P) :=
+  codesBeh_vcode O P
+
+/-- An application of a member of the class of the code of `v` has its result as an application
+of `v`. -/
+theorem app_of_code {O : Oracle} {P : Program} (hD : CodesBeh O P cd) {v w : Value}
+    (hw : (fun u => cd u = cd v) w) {xs : List Value} {n : Int} {r : Value}
+    (ha : apply O P n w xs = .Ok r) : ∃ n', apply O P n' v xs = .Ok r :=
+  (hD hw xs r).mp ⟨n, ha⟩
 
 /-- The applications of the members of the class of a code to the same arguments have the same
 results. -/
-theorem det_codes {O : Oracle} (hO : O.Sound) {P : Program} {j : Int} {B : Value → Prop}
-    {w : Value} (hj : codes O P j = some B) (hbj : B w) {xs : List Value} {n : Int} {r : Value}
-    (ha : apply O P n w xs = .Ok r) :
+theorem det_codes {O : Oracle} (hO : O.Sound) {P : Program} (hD : CodesBeh O P cd) {j : Int}
+    {B : Value → Prop} {w : Value} (hj : codes cd j = some B) (hbj : B w) {xs : List Value}
+    {n : Int} {r : Value} (ha : apply O P n w xs = .Ok r) :
     ∀ w0 n0 r0, B w0 → apply O P n0 w0 xs = .Ok r0 → r0 = r := by
   intro w0 n0 r0 h h0
   unfold codes at hj
   split at hj
   · cases hj
-    subst h hbj
-    rw [← Inox.FMono.fapply_none hO] at ha h0
-    exact Inox.FMono.fapply_ok_unique h0 ha
-  · split at hj
-    · cases hj
-      obtain ⟨m, hm⟩ := (hbj xs r).mp ⟨n, ha⟩
-      obtain ⟨m0, hm0⟩ := (h xs r0).mp ⟨n0, h0⟩
-      rw [← Inox.FMono.fapply_none hO] at hm hm0
-      exact Inox.FMono.fapply_ok_unique hm0 hm
-    · cases hj
+    obtain ⟨m, hm⟩ := (hD (h.trans hbj.symm) xs r0).mp ⟨n0, h0⟩
+    rw [← Inox.FMono.fapply_none hO] at ha hm
+    exact Inox.FMono.fapply_ok_unique hm ha
+  · cases hj
 
 end Inox.Joined

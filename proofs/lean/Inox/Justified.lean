@@ -542,7 +542,7 @@ query that the link gives any value and follows from the base clauses (`cxCheck`
 theorem inputTrusted_of_justified (hty : LogosTyping) {O : Oracle} {R : Joined.InputRead}
     {r : TermSteps} {L0 : Joined.Link} (hcx : cxCheck R r L0 = true)
     (h : ∀ L, Joined.linkCheckAt R r L = true →
-      TrustedFacts (Joined.appGraph O R L (Joined.codes O R.program)) O
+      TrustedFacts (Joined.appGraph (Joined.linkCode O R.program) O R L (Joined.codes (Joined.linkCode O R.program))) O
         (Joined.linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
         (justCovered r (reachedCoveredT r (L0.refinements R) (Joined.resultRefsOf R r L0) true
           (Joined.appRefsOf R r L0)))) :
