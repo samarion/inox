@@ -33,32 +33,38 @@ trait DependencyGraph extends CallGraph { self =>
 
   protected def getSortCollector: Collector = new ConcreteSortCollector
 
-  private def collectSorts(fd: FunDef): Set[Identifier] = {
-    val collector = getSortCollector
+  /** Collects every identifier a definition depends on in one walk: the functions it calls, as
+    * [[getFunctionCollector]] does, and the sorts it uses, as [[getSortCollector]] does.
+    *
+    * A subclass that extends the function or sort collector must extend this collector alike.
+    */
+  protected trait DependencyCollector extends FunctionCollector with SortCollector
+  // Used as a default implementation for the trait DependencyCollector
+  protected class ConcreteDependencyCollector(override val trees: self.trees.type) extends DependencyCollector {
+    def this() = this(self.trees)
+  }
+
+  protected def getDependencyCollector: Collector = new ConcreteDependencyCollector
+
+  private def collectDependencies(fd: FunDef): Set[Identifier] = {
+    val collector = getDependencyCollector
     collector.traverse(fd)
     collector.result
   }
 
-  private def collectSorts(sort: ADTSort): Set[Identifier] = {
-    val collector = getSortCollector
-    collector.traverse(sort)
-    collector.result
-  }
-
-  private def collectCalls(sort: ADTSort): Set[Identifier] = {
-    val collector = getFunctionCollector
+  private def collectDependencies(sort: ADTSort): Set[Identifier] = {
+    val collector = getDependencyCollector
     collector.traverse(sort)
     collector.result
   }
 
   protected def computeDependencyGraph: DiGraph[Identifier, SimpleEdge[Identifier]] = {
-    var g = callGraph
-    for ((_, fd) <- symbols.functions; id <- collectSorts(fd)) {
+    var g = DiGraph[Identifier, SimpleEdge[Identifier]]()
+    for ((_, fd) <- symbols.functions; id <- collectDependencies(fd)) {
       g += SimpleEdge(fd.id, id)
     }
-    for ((_, sort) <- symbols.sorts) {
-      for (id <- collectSorts(sort)) g += SimpleEdge(sort.id, id)
-      for (id <- collectCalls(sort)) g += SimpleEdge(sort.id, id)
+    for ((_, sort) <- symbols.sorts; id <- collectDependencies(sort)) {
+      g += SimpleEdge(sort.id, id)
     }
     g
   }
