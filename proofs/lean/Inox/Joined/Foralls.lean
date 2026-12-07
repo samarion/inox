@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Witnesses
+import Inox.Joined.Guards
 
 namespace Inox.Joined
 
@@ -167,7 +167,10 @@ def pickOk (M : List (Id × List Ty × Id)) (W : Id → Option (Id × Id)) (ω :
 of the query, which its quantifiers bind, are the parameters of the quantifiers of `e` that `ω`
 matches with them. A quantifier of one parameter may also be lowered to `(=> true b')`, where
 `b'` is its body at a variable of `tps`, as Inox lowers a quantifier to its instance at a
-skolem, and a call of a function without type arguments to what its body is lowered to. -/
+skolem, and a call of a function without type arguments to what its body is lowered to. A
+quantifier over refinements of the integers may be lowered to a quantifier over the integers
+whose body holds where the refinements do (`refGuardOk`), as Inox guards the source of an axiom
+by the typing of its domain, which is read as the refinements. -/
 def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
     (tps : List (Id × Ty)) : Nat → (Id → Option (Expr × LK)) → Expr → Expr → Bool
   | 0, _, _, _ => false
@@ -179,6 +182,11 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
         | some (ps, body) => S.tenv.isEmpty && ps.length == es.length &&
           trueCheck S M ω tps n (inlineCtx Γ ps es) body b'
         | none => false
+      | .Forall [.Param x T] body, .Implies g' b'' => tps.any fun (k, _) =>
+        pickOk M S.wraps ((x, k) :: ω) tps (.Param x .IntegerType) &&
+          refGuardOk S (uwctx Γ S.wraps ((x, k) :: ω) [.Param x .IntegerType]) x T g' &&
+          trueCheck S M ((x, k) :: ω) tps n (uwctx Γ S.wraps ((x, k) :: ω) [.Param x .IntegerType])
+            body b''
       | _, _ => false) ||
     match e, b' with
     | .Forall ps body, b' =>
@@ -633,6 +641,63 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           · cases he
           · cases he
         · cases h
+      · next x T body g' b'' _ =>
+        obtain ⟨⟨k, T1⟩, -, h⟩ := List.any_eq_true.mp h
+        simp only [Bool.and_eq_true] at h
+        obtain ⟨⟨hpk, hg⟩, hb⟩ := h
+        unfold refGuardOk at hg
+        split at hg
+        · next ys hys =>
+          simp only [Bool.and_eq_true] at hg
+          obtain ⟨⟨-, hall⟩, hlow⟩ := hg
+          have hall' : ∀ y p, (y, p) ∈ ys → (gPred y 0 p).isSome = true :=
+            fun y p hm => List.all_eq_true.mp hall (y, p) hm
+          obtain ⟨v, hvd⟩ : ∃ v, pick up S.wraps ((x, k) :: ω) (env_vars env') [.Param x .IntegerType] = [v] :=
+            ⟨_, rfl⟩
+          obtain ⟨hp0, hn⟩ := pick_spec (E := env) (ω := (x, k) :: ω) hO hU htps hty
+            (ps := [.Param x .IntegerType])
+            (by simp only [List.all_cons, List.all_nil, Bool.and_true]; exact hpk)
+          rw [hvd] at hp0 hn
+          rw [hO.params_have_types] at hp0
+          simp only [Bool.and_eq_true] at hp0
+          have hv := hp0.1
+          rw [hO.has_type] at hv
+          obtain ⟨i, rfl⟩ : ∃ i, v = .IntV i := by cases v <;> simp_all
+          cases env with
+          | Env tys vars =>
+          have hbs : bind_all (param_ids [.Param x .IntegerType]) [.IntV i] =
+              .Ok [.Binding x (.IntV i)] := by simp [param_ids, bind_all]
+          have hE' := envOk_uwctx (ps := [.Param x .IntegerType]) hE hbs hn
+          have hx : lookup_var (env_vars (.Env tys (append_env [.Binding x (.IntV i)] vars))) x =
+              .Ok (.IntV i) := by simp [env_vars, append_env, lookup_var]
+          obtain ⟨c, hc, hci⟩ := refGuard_eval (G := noGraph) (O := O) (P := Ps) (fuel := fuel)
+            hx ys hall'
+          obtain ⟨_, v', rv, hm⟩ :=
+            lowers_eval0U hO hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hNR fuel.toNat
+              ((lowers_sound _ 1000).1 _ _ _ _ hlow) B _ env' hE' fuel (Int.self_le_toNat fuel) _ hc
+          rw [vr_bool rv] at hm
+          cases c with
+          | false =>
+            intro f hf
+            simp [feval, feval_bool, hm f hf]
+          | true =>
+            have hT : O.has_type Ps (.Env tys vars) (.IntV i) T = true :=
+              refChain_has hO T hys (hci rfl)
+            have hpT : O.params_have_types Ps (.Env tys vars) [.IntV i] [.Param x T] = true := by
+              rw [hO.params_have_types]
+              simp only [hT, Bool.true_and]
+              rw [hO.params_have_types]
+            obtain ⟨hbody, tys', vars', bs, he', hbs', hx'⟩ := finst_ok (forall_true he _ hpT)
+            simp only [Env.Env.injEq] at he'
+            obtain ⟨rfl, rfl⟩ := he'
+            simp only [param_ids, bind_all, Result.Ok.injEq] at hbs'
+            subst hbs'
+            rw [hx'] at hbody
+            have e2 := true_sound hO hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hNR hU
+              (ω := (x, k) :: ω) htps n _ _ body b'' fuel (by simpa [env_types] using hty) hE' hb hbody
+            intro f hf
+            simp [feval, feval_bool, hm f hf, e2 f hf]
+        · cases hg
       · cases h
     · split at h
       · next _ ps body =>

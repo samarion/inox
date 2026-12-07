@@ -1159,6 +1159,16 @@ conclusion is.
   variable of the query that no variable of the input is matched with, as Inox
   lowers a quantifier to its instance at a skolem; a call of a function without
   type arguments is lowered as its body is.
+- **Domains of axioms.** Inox guards the source of an axiom over refinements of
+  the integers by the typings of its domain, as its quantification template
+  guards its instances, and the statement of the source reads these typings as
+  the refinements. Such a quantifier is lowered to a quantifier over the
+  integers whose body holds where the conjunction of the refinements, compared
+  with literals, does (`refGuardOk`, in
+  [`Joined/Guards.lean`](../Inox/Joined/Guards.lean)): where the guard holds of
+  the integer of the query it is of the domain, and the refinements evaluate
+  wherever their variable has a value, so they are false otherwise
+  (`refChain_has`, `refGuard_eval`).
 - **Lets of propositions.** The `let`s of propositions of a constraint are
   lowered this way where they hold, as conjuncts, or as equal to a conjunct
   (`letsCheck`, `lets_sound`).

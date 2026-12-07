@@ -925,8 +925,8 @@ trait TemplateGenerator { self: Templates =>
                 // the literal that stands for the quantifier of the conjunct in the source
                 if (!p) storeMeaning(res, forall)
                 // an axiom holds where evaluation reaches it, and its instantiations are its
-                // templates' (see [[QuantificationTemplate]])
-                (res, if (p) Assume(forall, BooleanLiteral(true)) else res)
+                // templates', whose domains guard them (see [[QuantificationTemplate]])
+                (res, if (p) Assume(domainGuarded(forall), BooleanLiteral(true)) else res)
               case None =>
                 val (res, negTemplate) = QuantificationTemplate(pathVar -> encodedCond(pathVar), false, forall, localSubst)
 
@@ -1422,6 +1422,35 @@ trait TemplateGenerator { self: Templates =>
     * [[certificates.ClauseTag]]): the name of the tree's class, in lower case words. */
   protected def caseName(tree: Tree): String =
     tree.getClass.getSimpleName.replaceAll("([a-z0-9])([A-Z])", "$1-$2").toLowerCase
+
+  /** The axiom `f` whose body is guarded by the typings of its domain, as the instances of its
+    * quantification template are (see [[QuantificationTemplate]]), where a parameter has a
+    * refinement type, which a reader of its source that reads the parameters at their sorts
+    * would otherwise lose. */
+  protected def domainGuarded(f: Forall): Forall = {
+    // the refinements of the integers and the Booleans whose predicates evaluate wherever their
+    // variable has a value, which the reading of the source reads the typing of as (see
+    // `proofs/lean/Inox/Terms.lean`, `typingsTrue`)
+    def total(e: Expr): Boolean = !exprOps.exists {
+      case _: Assume | _: FunctionInvocation | _: UninterpretedCall | _: Application | _: Lambda
+         | _: Forall | _: Division | _: Remainder | _: Modulo | _: ADTSelector | _: TupleSelect => true
+      case _ => false
+    }(e)
+    def read(tpe: Type): Boolean = tpe match {
+      case RefinementType(vd, prop) => prop != BooleanLiteral(true) && total(prop) &&
+        (vd.tpe match {
+          case IntegerType() | BooleanType() => true
+          case base => base.isInstanceOf[RefinementType] && read(base)
+        })
+      case _ => false
+    }
+    if (!f.params.exists(vd => read(vd.tpe)) || !f.params.forall(vd => !vd.tpe.isInstanceOf[RefinementType] || read(vd.tpe))) f
+    else {
+      val domain = andJoin(f.params.map(vd =>
+        typingMarker(typingMode(ContractGenerator, true, false), vd.tpe, vd.toVariable)))
+      Forall(f.params, implies(domain, f.body)).copiedFrom(f)
+    }
+  }
 
   /** The mode of a typing marker (see [[TemplateGenerator]]). */
   protected def typingMode(generator: TypingGenerator, inDomain: Boolean, ground: Boolean): String =
