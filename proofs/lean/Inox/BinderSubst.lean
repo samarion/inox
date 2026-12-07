@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Unfold
+import Inox.BodyInst
 
 /-!
 # Substituting terms for constants under quantifiers
@@ -345,6 +346,110 @@ theorem typeof_substSmt {σ : List (native_String × SmtType × SmtTerm)}
     | (unfold __smtx_typeof_rotate_right; split <;> split <;> simp_all)
     | (unfold __smtx_typeof_re_exp; split <;> split <;> simp_all)
     | (unfold __smtx_typeof_int_to_bv; split <;> split <;> simp_all)
+termination_by structural t
+
+/-! ## Terms whose binders are quantifiers -/
+
+theorem capFree_of_noBinder (ok : native_String → SmtType → Bool) (t : SmtTerm)
+    (h : noBinder t = true) : capFree ok t = true := by
+  cases t
+  all_goals
+    (try simp only [noBinder, Bool.and_eq_true] at h)
+    (try simp only [capFree, Bool.and_eq_true, capFree_of_noBinder ok _ h])
+    (try simp_all [capFree, noBinder, capFree_of_noBinder ok])
+termination_by structural t
+
+theorem capFree_mono {ok ok' : native_String → SmtType → Bool}
+    (hok : ∀ s T, ok s T = true → ok' s T = true) (t : SmtTerm) (h : capFree ok t = true) :
+    capFree ok' t = true := by
+  cases t
+  all_goals
+    (try simp only [capFree, Bool.and_eq_true] at h)
+    (try simp only [capFree, Bool.and_eq_true, capFree_mono hok _ h])
+    (try simp_all [capFree, capFree_mono hok])
+termination_by structural t
+
+theorem capFree_substSmt {ok : native_String → SmtType → Bool}
+    {σ : List (native_String × SmtType × SmtTerm)}
+    (hσ : ∀ e ∈ σ, capFree ok e.2.2 = true) (t : SmtTerm) (h : capFree ok t = true) :
+    capFree ok (substSmt σ t) = true := by
+  cases t
+  case UConst c U =>
+    simp only [substSmt, substConst]
+    cases he : List.find? (fun e => e.1 == c && e.2.1 == U) σ with
+    | none => rfl
+    | some e => exact hσ e (List.mem_of_find?_eq_some he)
+  all_goals
+    (try simp only [capFree, Bool.and_eq_true] at h)
+    (try simp only [substSmt, capFree, Bool.and_eq_true, capFree_substSmt hσ _ h])
+    (try simp_all [capFree, substSmt, capFree_substSmt hσ])
+termination_by structural t
+
+/-! ## Terms without variables don't depend on the bound ones -/
+
+section Push
+
+variable (M : SmtModel) (s : native_String) (T : SmtType) (w : SmtValue)
+
+theorem lookup_push_const (a : native_String) (A : SmtType) :
+    native_model_lookup (native_model_push M s T w) a A = native_model_lookup M a A := by
+  simp [native_model_lookup, native_model_push, model_key]
+
+theorem model_eval_apply_push' :
+    __smtx_model_eval_apply (native_model_push M s T w) = __smtx_model_eval_apply M := rfl
+
+theorem map_diff_push : __smtx_map_diff (native_model_push M s T w) = __smtx_map_diff M := rfl
+
+theorem seq_nth_push : __smtx_seq_nth (native_model_push M s T w) = __smtx_seq_nth M := by
+  funext a b
+  unfold __smtx_seq_nth __smtx_seq_nth_wrong
+  simp only [lookup_push_const]
+
+theorem dt_sel_push :
+    __smtx_model_eval_dt_sel (native_model_push M s T w) = __smtx_model_eval_dt_sel M := by
+  funext c dd n m a
+  simp only [__smtx_model_eval_dt_sel, lookup_push_const, model_eval_apply_push']
+
+end Push
+
+/-- A term without variables and binders has the same value whatever the variables are. -/
+theorem eval_push_noVarB (M : SmtModel) (s : native_String) (T : SmtType) (w : SmtValue)
+    (t : SmtTerm) (h : noVarB t = true) :
+    __smtx_model_eval (native_model_push M s T w) t = __smtx_model_eval M t := by
+  cases t
+  case UConst a A => simp only [__smtx_model_eval, lookup_push_const]
+  case Apply f x =>
+    simp only [noVarB, Bool.and_eq_true] at h
+    have ihf := eval_push_noVarB M s T w f h.1
+    have ihx := eval_push_noVarB M s T w x h.2
+    cases f
+    all_goals
+      (try simp only [__smtx_model_eval, map_diff_push, seq_nth_push, lookup_push_const,
+        model_eval_apply_push'] at ihf)
+      simp only [__smtx_model_eval, ihf, ihx, dt_sel_push, model_eval_apply_push', map_diff_push,
+        seq_nth_push, lookup_push_const]
+  all_goals
+    (try (simp only [noVarB, Bool.false_eq_true] at h; done))
+    (try simp only [noVarB, Bool.and_eq_true] at h)
+    (try simp only [__smtx_model_eval, map_diff_push, seq_nth_push, lookup_push_const,
+      model_eval_apply_push', eval_push_noVarB M s T w, h])
+    (try rfl)
+termination_by structural t
+
+/-- Terms without variables and binders can be substituted under any quantifier. -/
+theorem stable_of_noVarB {σ : List (native_String × SmtType × SmtTerm)}
+    (hσ : ∀ e ∈ σ, noVarB e.2.2 = true) (s : native_String) (T : SmtType) : Stable σ s T :=
+  fun e he M v => eval_push_noVarB M s T v _ (hσ e he)
+
+/-- Substitution never takes binders away. -/
+theorem noBinder_of_substSmt (σ : List (native_String × SmtType × SmtTerm)) (t : SmtTerm)
+    (h : noBinder (substSmt σ t) = true) : noBinder t = true := by
+  cases t
+  case UConst => rfl
+  all_goals
+    (try simp only [substSmt, noBinder, Bool.and_eq_true] at h)
+    (try simp only [noBinder, Bool.and_eq_true, noBinder_of_substSmt σ _ h])
+    (try simp_all [noBinder, substSmt, noBinder_of_substSmt σ])
 termination_by structural t
 
 end Inox.Fresh

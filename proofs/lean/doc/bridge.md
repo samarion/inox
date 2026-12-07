@@ -23,7 +23,11 @@ unit, `IfExpr`, `And`, `Or`, `Implies`, `Not`, `Equals` on values that are not
 closures, `FunctionInvocation` without type arguments, `ADT` without type
 arguments, `IsConstructor`, `ADTSelector`, `Assume` and `Error`, in a program
 whose functions have no type parameters and whose sorts may have invariants.
-Lambdas, applications, quantifiers, sets, bags, maps, strings, reals,
+`Forall` over one integer or Boolean parameter is in it too, also inside
+function bodies (`HasTy.all`): its translation substitutes the bound variable by
+a fresh constant under the SMT binder, which `eval_subst_q` shows is sound when
+no substituted term mentions a variable the binder captures.
+Lambdas, applications, other quantifiers, sets, bags, maps, strings, reals,
 bit-vectors and floating point come after it. Each needs the same three pieces:
 a translation, a case of the agreement theorem, and the clauses of its
 templates.
