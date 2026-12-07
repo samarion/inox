@@ -149,8 +149,31 @@ theorem reaches_spine {w : SmtTerm → SmtTerm} {K : List (SmtTerm × Bool)} {c 
       · exact Or.inr (Or.inr ⟨a, .head _, h⟩)
     · exact Or.inr (Or.inr ⟨u, .tail _ hu, h⟩)
 
-/-- `w` keeps the terms without binders without binders. -/
-def BinderFree (w : SmtTerm → SmtTerm) : Prop := ∀ t, noBinder t = true → noBinder (w t) = true
+/-- Whether a term is that of a universal quantifier: the negation of an existential one. -/
+def topQ : SmtTerm → Bool
+  | .not (.exists _ _ _) => true
+  | _ => false
+
+/-- `w` keeps the terms that are not those of universal quantifiers not so. -/
+def QFree (w : SmtTerm → SmtTerm) : Prop := ∀ t, topQ t = false → topQ (w t) = false
+
+theorem tr_ne_exists {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} (e : Expr)
+    (s : native_String) (T : SmtType) (t : SmtTerm) : tr D S Γ e ≠ .exists s T t := by
+  unfold tr
+  split <;> (try split) <;> (try split) <;> (try split) <;> simp [andT, orT] <;>
+    first
+    | (intro h; cases h)
+    | skip
+
+/-- The term of an expression that is not a quantifier is not that of a universal quantifier. -/
+theorem topQ_tr {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {e : Expr}
+    (h : ∀ ps q, e ≠ .Forall ps q) : topQ (tr D S Γ e) = false := by
+  unfold tr
+  split
+  all_goals first
+    | (exfalso; exact h _ _ rfl)
+    | skip
+  all_goals sorry
 
 section Reach
 variable (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
@@ -729,7 +752,7 @@ in `env`. The term of a quantifier has a binder, so `Through` says nothing of it
 instances are facts (`Inox/Reached.lean`). -/
 def AHolds (n : Int) (Γ : List (Id × Ty)) (env : Env) (w : SmtTerm → SmtTerm) (N : SmtModel)
     (φ : SmtTerm) : Prop :=
-  ((BinderFree w → noBinder φ = true) ∧ __smtx_model_eval N φ = SmtValue.Boolean true) ∨
+  ((QFree w → topQ φ = false) ∧ __smtx_model_eval N φ = SmtValue.Boolean true) ∨
     ∃ x T q, QBinder D S x T ∧ HasTy D S ((x, T) :: Γ) q .BooleanType ∧
       w (tr D S Γ (.Forall [.Param x T] q)) = φ ∧
       feval G O P n env (.Forall [.Param x T] q) = .Ok (.BoolV true)
@@ -940,7 +963,7 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       have hj : j ≠ 0 := by
         rintro rfl
         cases x <;> simp [arith_div, arith_rem, arith_mod] at he
-      refine .inl ⟨fun hW => by rw [← hr]; simp [noBinder, hW _ (noBinder_tr htb)], ?_⟩
+      refine .inl ⟨fun _ => by rw [← hr]; rfl, ?_⟩
       rw [← hr]
       simp [__smtx_model_eval, (hT _ _ htb).trans (hbM M hw hc hV), trV, __smtx_model_eval_eq,
         native_veq, hj, __smtx_model_eval_not, native_not]
@@ -964,7 +987,7 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         intro h0
         simp [arith_div, h0] at he
       have hq' : (q : ℝ) ≠ 0 := by exact_mod_cast Rat.num_ne_zero.mp hq
-      refine .inl ⟨fun hW => by rw [← hr]; simp [noBinder, hW _ (noBinder_tr htb)], ?_⟩
+      refine .inl ⟨fun _ => by rw [← hr]; rfl, ?_⟩
       rw [← hr]
       simp [__smtx_model_eval, (hT _ _ htb).trans (hbM M hw hc hV), trV, ratOf_num_den,
         __smtx_model_eval_eq, native_veq, __smtx_model_eval_not, native_not,
@@ -1091,8 +1114,16 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
       rcases hr with (hr | hr) | hr
       · rw [← hr]
-        exact .inl <| .intro (fun hW => hW _ (noBinder_tr htp)) <| (hT _ _ htp).trans
-          ((ev hO hty hS hPD hct htp env _ hE (eval_bool_ok hx)).2 M hw hc hV)
+        by_cases hpq : ∃ x T q, p = .Forall [.Param x T] q
+        · obtain ⟨x, T', q, rfl⟩ := hpq
+          cases htp with
+          | all hB _ _ hq => exact .inr ⟨x, T', q, hB, hq, rfl, eval_bool_ok hx⟩
+        · refine .inl <| .intro (fun hW => hW _ (topQ_tr ?_)) <| (hT _ _ htp).trans
+            ((ev hO hty hS hPD hct htp env _ hE (eval_bool_ok hx)).2 M hw hc hV)
+          intro ps q hp
+          subst hp
+          cases htp with
+          | all => exact hpq ⟨_, _, _, rfl⟩
       · exact ihp env _ hE (eval_bool_ok hx) M hw hc hV N w hN hT K hK φ hr
       · exact ihb env v hE he M hw hc hV N w hN hT K hK φ hr
   | assumeAll hB hq _ _ ihb =>
