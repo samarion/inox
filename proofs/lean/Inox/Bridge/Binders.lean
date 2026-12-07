@@ -15,27 +15,38 @@ set_option linter.unusedSectionVars false
 
 variable [FunTyping] [FunCodes]
 
-/-! ## Terms without binders -/
+/-! ## Terms whose binders are the quantifiers of the fragment -/
 
-theorem noBinder_andT : ∀ ts : List SmtTerm, (∀ t ∈ ts, noBinder t = true) →
-    noBinder (andT ts) = true
+/-- Whether `s` is the name of no variable of `Γ`: the bound variables of the term of an expression
+of the fragment are such names, so that substituting for the variables of `Γ` captures none. -/
+def freshIn (Γ : List (Id × Ty)) : native_String → SmtType → Bool :=
+  fun s _ => Γ.all fun p => nm p.1 != s
+
+theorem freshIn_cons {Γ : List (Id × Ty)} {p : Id × Ty} {s : native_String} {U : SmtType}
+    (h : freshIn (p :: Γ) s U = true) : freshIn Γ s U = true := by
+  simp only [freshIn, List.all_cons, Bool.and_eq_true] at h
+  exact h.2
+
+theorem capFree_andT {ok : native_String → SmtType → Bool} :
+    ∀ ts : List SmtTerm, (∀ t ∈ ts, capFree ok t = true) → capFree ok (andT ts) = true
   | [], _ => rfl
   | t :: ts, h => by
-    simp only [andT, noBinder, Bool.and_eq_true]
-    exact ⟨h t (.head _), noBinder_andT ts fun u hu => h u (.tail _ hu)⟩
+    simp only [andT, capFree, Bool.and_eq_true]
+    exact ⟨h t (.head _), capFree_andT ts fun u hu => h u (.tail _ hu)⟩
 
-theorem noBinder_orT : ∀ ts : List SmtTerm, (∀ t ∈ ts, noBinder t = true) →
-    noBinder (orT ts) = true
+theorem capFree_orT {ok : native_String → SmtType → Bool} :
+    ∀ ts : List SmtTerm, (∀ t ∈ ts, capFree ok t = true) → capFree ok (orT ts) = true
   | [], _ => rfl
   | t :: ts, h => by
-    simp only [orT, noBinder, Bool.and_eq_true]
-    exact ⟨h t (.head _), noBinder_orT ts fun u hu => h u (.tail _ hu)⟩
+    simp only [orT, capFree, Bool.and_eq_true]
+    exact ⟨h t (.head _), capFree_orT ts fun u hu => h u (.tail _ hu)⟩
 
-theorem noBinder_spine : ∀ (us : List SmtTerm) (f : SmtTerm), noBinder f = true →
-    (∀ u ∈ us, noBinder u = true) → noBinder (spine f us) = true
+theorem capFree_spine {ok : native_String → SmtType → Bool} :
+    ∀ (us : List SmtTerm) (f : SmtTerm), capFree ok f = true →
+    (∀ u ∈ us, capFree ok u = true) → capFree ok (spine f us) = true
   | [], _, hf, _ => hf
   | a :: as, f, hf, h =>
-    noBinder_spine as (.Apply f a) (by simp [noBinder, hf, h a (.head _)])
+    capFree_spine as (.Apply f a) (by simp [capFree, hf, h a (.head _)])
       fun u hu => h u (.tail _ hu)
 
 theorem all_of_zip {α β : Type} {Q : α → Prop} : ∀ {l : List α} {m : List β},
@@ -47,59 +58,86 @@ theorem all_of_zip {α β : Type} {Q : α → Prop} : ∀ {l : List α} {m : Lis
     · exact h (x, b) (.head _)
     · exact all_of_zip (by simpa using hl) (fun p hp => h p (.tail _ hp)) x hx
 
-section NoBinder
+section CapFree
 variable {D : List Data}
 
-/-- The term of an expression of the fragment has no binder. -/
-theorem noBinder_tr {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
-    (h : HasTy D S Γ e T) : noBinder (tr D S Γ e) = true := by
+/-- The binders of the term of an expression of the fragment are quantifiers of variables that
+are not those of the context. -/
+theorem capFree_tr {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+    (h : HasTy D S Γ e T) : capFree (freshIn Γ) (tr D S Γ e) = true := by
   induction h with
-  | var hx hT => simp [tr, hx, noBinder]
+  | var hx hT => simp [tr, hx, capFree]
   | int i => rfl
   | bool b => rfl
   | @and Γ es _ ih =>
     simp only [tr, trs_eq]
-    exact noBinder_andT _ fun t ht => by
+    exact capFree_andT _ fun t ht => by
       obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
       exact ih e he
   | @or Γ es _ ih =>
     simp only [tr, trs_eq]
-    exact noBinder_orT _ fun t ht => by
+    exact capFree_orT _ fun t ht => by
       obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
       exact ih e he
   | @invoke Γ s args hs hl _ ih =>
     simp only [tr, hs, trs_eq]
-    refine noBinder_spine _ _ rfl fun t ht => ?_
+    refine capFree_spine _ _ rfl fun t ht => ?_
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
-    exact all_of_zip (Q := fun a => noBinder (tr D S Γ a) = true) (by simpa using hl) ih e he
+    exact all_of_zip (Q := fun a => capFree (freshIn Γ) (tr D S Γ a) = true) (by simpa using hl)
+      ih e he
   | @app Γ f args As B s hs hf hl _ ihf ih =>
     simp only [tr, tyE_eq hf, hs, trs_eq]
-    refine noBinder_spine _ _ rfl fun t ht => ?_
+    refine capFree_spine _ _ rfl fun t ht => ?_
     rcases List.mem_cons.mp ht with rfl | ht
     · exact ihf
     · obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
-      exact all_of_zip (Q := fun a => noBinder (tr D S Γ a) = true) hl ih e he
+      exact all_of_zip (Q := fun a => capFree (freshIn Γ) (tr D S Γ a) = true) hl ih e he
   | assume _ _ _ ihb => simpa [tr] using ihb
   | @adt Γ c d i fs args hc hl _ ih =>
     simp only [tr, hc, trs_eq]
-    refine noBinder_spine _ _ rfl fun t ht => ?_
+    refine capFree_spine _ _ rfl fun t ht => ?_
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
-    exact all_of_zip (Q := fun a => noBinder (tr D S Γ a) = true) (by simpa using hl) ih e he
+    exact all_of_zip (Q := fun a => capFree (freshIn Γ) (tr D S Γ a) = true) (by simpa using hl)
+      ih e he
   | @tuple Γ es Ts hT hl hes ih =>
     obtain ⟨_, d, _, _, _, hT'⟩ := fragTy_tuple hT
     simp only [tr, tyEs_of hl hes, hT', trs_eq]
-    refine noBinder_spine _ _ rfl fun t ht => ?_
+    refine capFree_spine _ _ rfl fun t ht => ?_
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
-    exact all_of_zip (Q := fun a => noBinder (tr D S Γ a) = true) hl ih e he
-  | tupSel _ _ _ ih => simp only [tr]; split <;> simp_all [noBinder]
-  | isCons hc _ ih => simpa [tr, hc, noBinder] using ih
-  | sel hx _ ih => simpa [tr, hx, noBinder] using ih
-  | frac _ => simp only [tr, lit, noBinder]; split <;> split <;> simp [noBinder]
-  | setEmpty _ => simp [tr, trs, noBinder]
-  | setOne _ _ ih => simpa [tr, trs, noBinder] using ih
-  | _ => simp only [tr]; (try split) <;> (try split) <;> simp_all [noBinder]
+    exact all_of_zip (Q := fun a => capFree (freshIn Γ) (tr D S Γ a) = true) hl ih e he
+  | tupSel _ _ _ ih => simp only [tr]; split <;> simp_all [capFree]
+  | isCons hc _ ih => simpa [tr, hc, capFree] using ih
+  | sel hx _ ih => simpa [tr, hx, capFree] using ih
+  | frac _ => simp only [tr, lit, capFree]; split <;> split <;> simp [capFree]
+  | setEmpty _ => simp [tr, trs, capFree]
+  | setOne _ _ ih => simpa [tr, trs, capFree] using ih
+  | @all Γ x T b _ _ hx _ ihb =>
+    have hfx : freshIn Γ (nm x) (trT D T) = true := by
+      simp only [freshIn, List.all_eq_true, bne_iff_ne, ne_eq]
+      intro p hp hpx
+      have := nm_inj hpx
+      subst this
+      rw [List.lookup_eq_none_iff] at hx
+      exact absurd (hx p hp) (by simp)
+    simp only [tr, paramPairs, ptys, List.map, exs, List.singleton_append, capFree, hfx,
+      Bool.true_and]
+    refine capFree_substSmt ?_ _ (capFree_mono (fun s U h => freshIn_cons h) _ ihb)
+    intro e he
+    simp only [boundSubst, List.map, List.mem_singleton] at he
+    subst he
+    rfl
+  | _ => simp only [tr]; (try split) <;> (try split) <;> simp_all [capFree]
 
-end NoBinder
+/-- Substituting terms without variables and binders into the term of an expression of the
+fragment gives its value where the constants have the values of the terms. -/
+theorem eval_subst_noVarB {S : List Sig} {σ : List (native_String × SmtType × SmtTerm)}
+    (hσ : ∀ e ∈ σ, Unreserved e.1 ∧ plainHead e.2.2 = true) (hnv : ∀ e ∈ σ, noVarB e.2.2 = true)
+    (M : SmtModel) {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Γ e T) :
+    __smtx_model_eval M (substSmt σ (tr D S Γ e)) =
+      __smtx_model_eval (setConsts M (bindingValues M σ)) (tr D S Γ e) :=
+  eval_subst_q hσ (fun s U _ => stable_of_noVarB hnv s U) M _ (capFree_tr h)
+
+end CapFree
 
 theorem applyAll_setConsts (M : SmtModel) (σ : List (native_String × SmtType × SmtValue)) :
     ∀ fv ws, applyAll (setConsts M σ) fv ws = applyAll M fv ws
@@ -206,12 +244,20 @@ theorem eval_bound {S : List Sig} {x : Id} {T : Ty} (hB : QBinder D S x T) (M : 
     __smtx_model_eval (native_model_push M (nm x) (trT D T) w)
         (substSmt (boundSubst (ptys D [(x, T)])) (tr D S ((x, T) :: Γ) b)) =
       __smtx_model_eval (boundModel D M x T w) (tr D S ((x, T) :: Γ) b) := by
-  rw [eval_subst _ _ _ (noBinder_tr hb), bindingValues_bound]
+  rw [eval_subst_q (ok := freshIn ((x, T) :: Γ)) ?_ ?_ _ _ (capFree_tr hb), bindingValues_bound]
   · rfl
   · intro e he
     simp only [boundSubst, ptys, List.map, List.mem_singleton] at he
     subst he
     exact ⟨hB.unreserved, rfl⟩
+  · intro s U hs e he M' v
+    simp only [boundSubst, ptys, List.map, List.mem_singleton] at he
+    subst he
+    simp only [freshIn, List.all_cons, Bool.and_eq_true, bne_iff_ne, ne_eq] at hs
+    simp only [__smtx_model_eval, native_model_var_lookup, native_model_push]
+    split
+    · next hk => cases hk; exact absurd rfl hs.1
+    · rfl
 
 theorem wf_bound {M : SmtModel} (hw : model_wf M) (x : Id) (T : Ty) {w : SmtValue}
     (hT : __smtx_typeof_value w = trT D T) (hc : __smtx_value_canonical M.usortDom w = true) :

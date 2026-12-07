@@ -53,84 +53,6 @@ variable {D : List Data}
 section Agree
 variable {G : Graph} {O : Oracle} {P : Program} {S : List Sig}
 
-theorem instance_one (env : Env) (x : Id) (T : Ty) (u : Value) (b : Expr) (n : Int) :
-    finstance G O P n env [.Param x T] [u] b =
-      feval G O P n (.Env (env_types env) (.Binding x u :: env_vars env)) b := by
-  cases env
-  simp [finstance, param_ids, bind_all, append_env, env_types, env_vars]
-
-theorem tr_forall (Γ : List (Id × Ty)) (x : Id) (T : Ty) (b : Expr) :
-    tr D S Γ (.BoolForall [.Param x T] b) =
-      .not (.exists (nm x) (trT D T) (.not (substSmt (boundSubst (ptys D [(x, T)]))
-        (tr D S ((x, T) :: Γ) b)))) := by
-  simp [tr, paramPairs, exs, ptys]
-
-theorem eval_not_def (M : SmtModel) (t : SmtTerm) :
-    __smtx_model_eval M (.not t) = __smtx_model_eval_not (__smtx_model_eval M t) := by
-  simp only [__smtx_model_eval]
-
-theorem eval_exists_true {M : SmtModel} {s : native_String} {T : SmtType} {body : SmtTerm}
-    (w : SmtValue) (hT : __smtx_typeof_value w = T)
-    (hc : __smtx_value_canonical M.usortDom w = true)
-    (hv : __smtx_model_eval (native_model_push M s T w) body = .Boolean true) :
-    __smtx_model_eval M (.exists s T body) = .Boolean true := by
-  classical
-  show (if _ : (∃ w : SmtValue, __smtx_typeof_value w = T ∧
-      __smtx_value_canonical M.usortDom w = true ∧
-      __smtx_model_eval (native_model_push M s T w) body = .Boolean true)
-    then SmtValue.Boolean true else SmtValue.Boolean false) = _
-  rw [dite_eq_left ⟨w, hT, hc, hv⟩]
-
-theorem eval_exists_false {M : SmtModel} {s : native_String} {T : SmtType} {body : SmtTerm}
-    (h : ∀ w, __smtx_typeof_value w = T → __smtx_value_canonical M.usortDom w = true →
-      __smtx_model_eval (native_model_push M s T w) body ≠ .Boolean true) :
-    __smtx_model_eval M (.exists s T body) = .Boolean false := by
-  classical
-  show (if _ : (∃ w : SmtValue, __smtx_typeof_value w = T ∧
-      __smtx_value_canonical M.usortDom w = true ∧
-      __smtx_model_eval (native_model_push M s T w) body = .Boolean true)
-    then SmtValue.Boolean true else SmtValue.Boolean false) = _
-  rw [dite_eq_right (fun ⟨w, hT, hc, hv⟩ => h w hT hc hv)]
-
-/-- The agreement of a universal quantifier. -/
-theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
-    (hpl : ProgPlain D P) {n : Int}
-    {Γ : List (Id × Ty)} {x : Id}
-    {T : Ty} {b : Expr} (hB : QBinder D S x T) (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
-    (ih : Ev G O P D S n ((x, T) :: Γ) b .BooleanType) :
-    Ev G O P D S n Γ (.BoolForall [.Param x T] b) .BooleanType := by
-  intro env v hE he
-  cases env with
-  | Env tys vars =>
-  obtain ⟨_, he⟩ := feval_bool_forall_inv he
-  rcases he with ⟨rfl, vs, h1⟩ | ⟨rfl, h3⟩
-  · rcases ftyped_ok hO h1 with ⟨hp, hi⟩ | ⟨_, e⟩
-    · obtain ⟨u, rfl, hu⟩ := (pht_one hO P _ x T vs).1 hp
-      have huT : HasV D u T := hasV_of_has_type hO hS.data hPD hpl hB hu
-      rw [instance_one] at hi
-      obtain ⟨_, hM⟩ := ih _ _ (envTy_bound hE huT) hi
-      refine ⟨trivial, fun M hw hc hV => ?_⟩
-      have hty := typed_trV hS.data M (nm x) huT
-      rw [tr_forall, eval_not_def, eval_exists_true (trV D u) hty.1 hty.2]
-      · rfl
-      rw [eval_not_def, eval_bound hB M _ hb, hM _ (wf_bound hw x T hty.1 hty.2)
-        (callsOk_bound hB hc _) (varsOk_bound hV x T u)]
-      rfl
-    · cases e
-  · refine ⟨trivial, fun M hw hc hV => ?_⟩
-    rw [tr_forall, eval_not_def, eval_exists_false]
-    · rfl
-    intro w hwT hwc hwv
-    obtain ⟨u, rfl, huT, hu⟩ := value_of_typeof hO hS.data hPD hpl (.Env tys vars) hB hwT
-    have hpu := (pht_one hO P (.Env tys vars) x T [u]).2 ⟨u, rfl, hu⟩
-    rcases ftyped_ok hO (h3 [u]) with ⟨_, hi⟩ | ⟨hpf, _⟩
-    · rw [instance_one] at hi
-      obtain ⟨_, hM⟩ := ih _ _ (envTy_bound hE huT) hi
-      rw [eval_not_def, eval_bound hB M _ hb, hM _ (wf_bound hw x T hwT hwc) (callsOk_bound hB hc _)
-        (varsOk_bound hV x T u)] at hwv
-      simp [trV, __smtx_model_eval_not, native_not] at hwv
-    · rw [hpu] at hpf; cases hpf
-
 /-- The value of Inox of a type of `simpleTy` that the program gives it, in datatypes whose fields
 are of such types and may be refined, is a value of the type for the bridge. -/
 theorem hasV_of_has_type_w (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
@@ -368,7 +290,7 @@ theorem eval_bounds {S : List Sig} {ps : List (Id × Ty)} (hB : ∀ p ∈ ps, QB
     __smtx_model_eval (pushAll M (ptys D ps) ws)
         (substSmt (boundSubst (ptys D ps)) (tr D S (ps ++ Γ) b)) =
       __smtx_model_eval (boundModels D M ps ws) (tr D S (ps ++ Γ) b) := by
-  rw [eval_subst _ _ _ (noBinder_tr hb),
+  rw [eval_subst_q (ok := freshIn (ps ++ Γ)) ?_ ?_ _ _ (capFree_tr hb),
     bindingValues_pushAll _ _ _ (nodup_ptys hn) (by rw [length_ptys]; exact hl)]
   · rfl
   · intro e he
@@ -377,6 +299,17 @@ theorem eval_bounds {S : List Sig} {ps : List (Id × Ty)} (hB : ∀ p ∈ ps, QB
     simp only [ptys, List.mem_map] at hk
     obtain ⟨p, hp, rfl⟩ := hk
     exact ⟨(hB p hp).unreserved, rfl⟩
+  · intro s U hs e he M' v
+    simp only [boundSubst, List.mem_map] at he
+    obtain ⟨k, hk, rfl⟩ := he
+    simp only [ptys, List.mem_map] at hk
+    obtain ⟨p, hp, rfl⟩ := hk
+    simp only [freshIn, List.all_eq_true, bne_iff_ne, ne_eq] at hs
+    have hps := hs p (List.mem_append_left _ hp)
+    simp only [__smtx_model_eval, native_model_var_lookup, native_model_push]
+    split
+    · next hk => cases hk; exact absurd rfl hps
+    · rfl
 
 theorem wf_bounds {M : SmtModel} (hw : model_wf M) {ps : List (Id × Ty)} {ws : List SmtValue}
     (ht : TypedAll M (ptys D ps) ws) : model_wf (boundModels D M ps ws) := by

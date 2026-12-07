@@ -306,6 +306,16 @@ theorem uconst_inj {a b : native_String} {A B : SmtType}
     (h : SmtTerm.UConst a A = SmtTerm.UConst b B) : a = b := by
   cases h; rfl
 
+theorem mem_bindParams_snd : ∀ {ps : List (native_String × SmtType)} {us : List SmtTerm}
+    {e : native_String × SmtType × SmtTerm}, e ∈ bindParams ps us → e.2.2 ∈ us
+  | [], _, _, h => by simp [bindParams] at h
+  | _ :: _, [], _, h => by simp [bindParams] at h
+  | _ :: ps, u :: us, e, h => by
+    simp only [bindParams, List.zipWith_cons_cons, List.mem_cons] at h
+    rcases h with rfl | h
+    · exact .head _
+    · exact .tail _ (mem_bindParams_snd (ps := ps) h)
+
 /-- A call that the body of a call that gives a value reaches gives a value. -/
 theorem called_of_reachesBody (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e)
@@ -318,7 +328,7 @@ theorem called_of_reachesBody (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
   rw [hterm] at h
   simp only [Bool.and_eq_true, decide_eq_true_eq, smtHead_spine, smtArgs_spine, smtHead,
     smtArgs, List.nil_append] at h
-  obtain ⟨⟨hhead, hparams⟩, hr⟩ := h
+  obtain ⟨⟨⟨hhead, hparams⟩, hnv⟩, hr⟩ := h
   have hss : s = s' := sig_eq_of_name hS.nodup hs hs' (nm_inj (uconst_inj hhead))
   subst hss
   obtain ⟨hσ, _⟩ := params_of_paramsB hty hw hparams
@@ -331,7 +341,7 @@ theorem called_of_reachesBody (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
       (setConsts M (bindValues (ptys D s.params) (vs.map (trV D)))) := by
     intro e' T' h'
     rw [← hM']
-    exact eval_subst hσ M _ (noBinder_tr h')
+    exact eval_subst_noVarB hσ (fun q hq => List.all_eq_true.mp hnv _ (mem_bindParams_snd hq)) M h'
   obtain ⟨s2, hs2, us0, vs0, rfl, hus0, hvs0, hcall0⟩ :=
     called_of_call hO hty hS hP hbody hbty hvs (hcall.call hP hs hbody) hw' hc' hV' hw hT hK hr
   refine ⟨s2, hs2, us0.map (substSmt (bindParams e.params us)), vs0, ?_, ?_, hvs0, hcall0⟩
@@ -1105,7 +1115,7 @@ theorem assumesBody_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (h
   obtain ⟨s', hs', us, vs, rfl, hus, hvs, n, v, hcall⟩ := hpar
   simp only [lhsOf, hterm, Bool.and_eq_true, decide_eq_true_eq, smtHead_spine, smtArgs_spine,
     smtHead, smtArgs, List.nil_append] at h
-  obtain ⟨⟨⟨hhead, hparams⟩, hr⟩, hnb⟩ := h
+  obtain ⟨⟨⟨⟨hhead, hparams⟩, hnv⟩, hr⟩, hnb⟩ := h
   have hss : sigOf e = s' := sig_eq_of_name hS.nodup hs hs' (nm_inj (uconst_inj hhead))
   subst hss
   obtain ⟨hσ, _⟩ := params_of_paramsB hty hw hparams
@@ -1118,7 +1128,7 @@ theorem assumesBody_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (h
       (setConsts M (bindValues (ptys D (sigOf e).params) (vs.map (trV D)))) := by
     intro e' T' h'
     rw [← hM']
-    exact eval_subst hσ M _ (noBinder_tr h')
+    exact eval_subst_noVarB hσ (fun q hq => List.all_eq_true.mp hnv _ (mem_bindParams_snd hq)) M h'
   obtain ⟨_, _, h | ⟨x, T, q, _, _, rfl, _⟩⟩ :=
     assumed_of_call hO hty hS hP hbody hbty hvs (hcall.call hP hs hbody) hw' hc' hV' hw hT hK hr
   · exact h.2
@@ -1145,65 +1155,97 @@ theorem noVarB_spine : ∀ (us : List SmtTerm) (f : SmtTerm), noVarB f = true �
     noVarB_spine as (.Apply f a) (by simp [noVarB, hf, h a (.head _)])
       fun u hu => h u (.tail _ hu)
 
-/-- The term of an expression of the fragment has no variable. -/
+theorem noBinder_andT_inv : ∀ ts : List SmtTerm, noBinder (andT ts) = true →
+    ∀ t ∈ ts, noBinder t = true
+  | [], _, _, ht => by cases ht
+  | t :: ts, h, u, hu => by
+    simp only [andT, noBinder, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hu with rfl | hu
+    · exact h.1
+    · exact noBinder_andT_inv ts h.2 u hu
+
+theorem noBinder_orT_inv : ∀ ts : List SmtTerm, noBinder (orT ts) = true →
+    ∀ t ∈ ts, noBinder t = true
+  | [], _, _, ht => by cases ht
+  | t :: ts, h, u, hu => by
+    simp only [orT, noBinder, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hu with rfl | hu
+    · exact h.1
+    · exact noBinder_orT_inv ts h.2 u hu
+
+theorem noBinder_spine_inv : ∀ (us : List SmtTerm) (f : SmtTerm), noBinder (spine f us) = true →
+    noBinder f = true ∧ ∀ u ∈ us, noBinder u = true
+  | [], _, h => ⟨h, fun _ hu => by cases hu⟩
+  | a :: as, f, h => by
+    obtain ⟨hf, hu⟩ := noBinder_spine_inv as (.Apply f a) h
+    simp only [noBinder, Bool.and_eq_true] at hf
+    refine ⟨hf.1, fun u hu' => ?_⟩
+    rcases List.mem_cons.mp hu' with rfl | hu'
+    · exact hf.2
+    · exact hu u hu'
+
+/-- The term of an expression of the fragment without binders has no variable: its variables are
+those that its quantifiers bind. -/
 theorem noVarB_tr {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
-    (h : HasTy D S Γ e T) : noVarB (tr D S Γ e) = true := by
+    (h : HasTy D S Γ e T) : noBinder (tr D S Γ e) = true → noVarB (tr D S Γ e) = true := by
   induction h with
-  | var hx hT => simp [tr, hx, noVarB]
-  | int i => rfl
-  | bool b => rfl
+  | var hx hT => intro; simp [tr, hx, noVarB]
+  | int i => intro; rfl
+  | bool b => intro; rfl
   | @and Γ es _ ih =>
     simp only [tr, trs_eq]
+    intro hnb
     exact noVarB_andT _ fun t ht => by
       obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
-      exact ih e he
+      exact ih e he (noBinder_andT_inv _ hnb _ ht)
   | @or Γ es _ ih =>
     simp only [tr, trs_eq]
+    intro hnb
     exact noVarB_orT _ fun t ht => by
       obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
-      exact ih e he
+      exact ih e he (noBinder_orT_inv _ hnb _ ht)
   | @invoke Γ s args hs hl _ ih =>
     simp only [tr, hs, trs_eq]
+    intro hnb
     refine noVarB_spine _ _ rfl fun t ht => ?_
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
-    exact all_of_zip (Q := fun a => noVarB (tr D S Γ a) = true) (by simpa using hl) ih e he
+    exact all_of_zip (Q := fun a => noBinder (tr D S Γ a) = true → noVarB (tr D S Γ a) = true)
+      (by simpa using hl) ih e he ((noBinder_spine_inv _ _ hnb).2 _ ht)
   | @app Γ f args As B s hs hf hl _ ihf ih =>
     simp only [tr, tyE_eq hf, hs, trs_eq]
+    intro hnb
+    have hnb' := (noBinder_spine_inv _ _ hnb).2
     refine noVarB_spine _ _ rfl fun t ht => ?_
-    rcases List.mem_cons.mp ht with rfl | ht
-    · exact ihf
-    · obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
-      exact all_of_zip (Q := fun a => noVarB (tr D S Γ a) = true) hl ih e he
+    rcases List.mem_cons.mp ht with rfl | ht'
+    · exact ihf (hnb' _ ht)
+    · obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht'
+      exact all_of_zip (Q := fun a => noBinder (tr D S Γ a) = true → noVarB (tr D S Γ a) = true)
+        hl ih e he (hnb' _ ht)
   | assume _ _ _ ihb => simpa [tr] using ihb
   | assumeAll _ _ _ _ ihb => simpa [tr] using ihb
   | @adt Γ c d i fs args hc hl _ ih =>
     simp only [tr, hc, trs_eq]
+    intro hnb
     refine noVarB_spine _ _ rfl fun t ht => ?_
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
-    exact all_of_zip (Q := fun a => noVarB (tr D S Γ a) = true) (by simpa using hl) ih e he
+    exact all_of_zip (Q := fun a => noBinder (tr D S Γ a) = true → noVarB (tr D S Γ a) = true)
+      (by simpa using hl) ih e he ((noBinder_spine_inv _ _ hnb).2 _ ht)
   | @tuple Γ es Ts _ hl _ ih =>
     simp only [tr, trs_eq]
     split
-    · refine noVarB_spine _ _ rfl fun t ht => ?_
+    · intro hnb
+      refine noVarB_spine _ _ rfl fun t ht => ?_
       obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
-      exact all_of_zip (Q := fun a => noVarB (tr D S Γ a) = true) hl ih e he
-    · rfl
-  | isCons hc _ ih => simpa [tr, hc, noVarB] using ih
-  | sel hx _ ih => simpa [tr, hx, noVarB] using ih
-  | frac _ => simp only [tr, lit, noVarB]; split <;> split <;> simp [noVarB]
-  | setEmpty _ => simp [tr, trs, noVarB]
-  | setOne _ _ ih => simpa [tr, trs, noVarB] using ih
-  | _ => simp only [tr]; (try split) <;> (try split) <;> simp_all [noVarB]
-
-theorem mem_bindParams_snd : ∀ {ps : List (native_String × SmtType)} {us : List SmtTerm}
-    {e : native_String × SmtType × SmtTerm}, e ∈ bindParams ps us → e.2.2 ∈ us
-  | [], _, _, h => by simp [bindParams] at h
-  | _ :: _, [], _, h => by simp [bindParams] at h
-  | _ :: ps, u :: us, e, h => by
-    simp only [bindParams, List.zipWith_cons_cons, List.mem_cons] at h
-    rcases h with rfl | h
-    · exact .head _
-    · exact .tail _ (mem_bindParams_snd (ps := ps) h)
+      exact all_of_zip (Q := fun a => noBinder (tr D S Γ a) = true → noVarB (tr D S Γ a) = true)
+        hl ih e he ((noBinder_spine_inv _ _ hnb).2 _ ht)
+    · intro; rfl
+  | isCons hc _ ih => simpa [tr, hc, noVarB, noBinder] using ih
+  | sel hx _ ih => simpa [tr, hx, noVarB, noBinder] using ih
+  | frac _ => intro; simp only [tr, lit, noVarB]; split <;> split <;> simp [noVarB]
+  | setEmpty _ => intro; simp [tr, trs, noVarB]
+  | setOne _ _ ih => simpa [tr, trs, noVarB, noBinder] using ih
+  | all => intro hnb; simp [tr, paramPairs, ptys, exs, noBinder] at hnb
+  | _ => simp only [tr]; (try split) <;> (try split) <;> simp_all [noVarB, noBinder]
 
 /-- Where a universal quantifier that a body assumes is true for Inox, its body is true in the
 model where the parameters of the function have the values of the call and its variable a value
@@ -1268,34 +1310,35 @@ theorem bodyInstB_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   have hM' : setConsts M (bindingValues M (bindParams e.params us)) =
       setConsts M (bindValues (ptys D (sigOf e).params) (vs.map (trV D))) := by
     rw [bindingValues_bindParams, hpe, hus]
+  have hnvσ : ∀ q ∈ bindParams e.params us, noVarB q.2.2 = true :=
+    fun q hq => hnv _ (mem_bindParams_snd hq)
   have hT : Through D S (sigOf e).params (substSmt (bindParams e.params us)) M
       (setConsts M (bindValues (ptys D (sigOf e).params) (vs.map (trV D)))) := by
     intro e' T' h'
     rw [← hM']
-    exact eval_subst hσ M _ (noBinder_tr h')
-  have hnvσ : ∀ q ∈ bindParams e.params us, noVarB q.2.2 = true :=
-    fun q hq => hnv _ (mem_bindParams_snd hq)
-  have hWB : BinderFree (substSmt (bindParams e.params us)) :=
-    fun t ht => noBinder_substSmt (fun q hq => noBinder_of_noVarB _ (hnvσ q hq)) t ht
+    exact eval_subst_noVarB hσ hnvσ M h'
+  have hWB : QFree (substSmt (bindParams e.params us)) :=
+    qFree_substSmt fun q hq => noBinder_of_noVarB _ (hnvσ q hq)
   obtain ⟨hr, hm⟩ := h
   split at hm
   · next s T b hφ =>
     simp only [List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hm
-    obtain ⟨kc, _, hpk, rfl⟩ := hm
+    obtain ⟨hnbb, kc, _, hpk, rfl⟩ := hm
     obtain ⟨bs, hbs, hA⟩ :=
       assumed_of_call hO hty hS hP hbody hbty hvs (hcall.call hP hs hbody) hw' hc' hV' hw hT hK hr
     rcases hA with ⟨hnb, _⟩ | ⟨x, T', q, hB, hq, hφ', hF⟩
     · have := hnb hWB
       rw [hφ] at this
-      simp [noBinder] at this
+      simp [topQ] at this
     · rw [hφ, tr_forall] at hφ'
       simp only [substSmt, boundSubst, ptys, List.map, SmtTerm.not.injEq,
         SmtTerm.exists.injEq] at hφ'
       obtain ⟨rfl, rfl, rfl⟩ := hφ'
       obtain ⟨hσk, hk⟩ := params_of_paramsB hty hw hpk
-      rw [substVar_subst _ _ _ hnvσ _ (noVarB_tr hq)]
+      have hqb := noBinder_of_substSmt _ _ (noBinder_of_substSmt _ _ hnbb)
+      rw [substVar_subst _ _ _ hnvσ _ (noVarB_tr hq hqb)]
       have hb := List.forall₂_cons.mp hk
-      rw [eval_subst (by simpa [bindParams] using hσk) M _ (noBinder_tr hq)]
+      rw [eval_subst (by simpa [bindParams] using hσk) M _ hqb]
       have hbv : bindingValues M ((nm x, trT D T', SmtTerm.UConst kc.1 kc.2) ::
           bindParams e.params us) = bindValues ((nm x, trT D T') :: ptys D (sigOf e).params)
             (__smtx_model_eval M (.UConst kc.1 kc.2) :: vs.map (trV D)) := by

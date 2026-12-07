@@ -153,8 +153,100 @@ theorem reaches_spine {w : SmtTerm → SmtTerm} {K : List (SmtTerm × Bool)} {c 
       · exact Or.inr (Or.inr ⟨a, .head _, h⟩)
     · exact Or.inr (Or.inr ⟨u, .tail _ hu, h⟩)
 
-/-- `w` keeps the terms without binders without binders. -/
-def BinderFree (w : SmtTerm → SmtTerm) : Prop := ∀ t, noBinder t = true → noBinder (w t) = true
+/-- Whether a term is that of a universal quantifier: the negation of an existential one. -/
+def topQ : SmtTerm → Bool
+  | .not (.exists _ _ _) => true
+  | _ => false
+
+/-- `w` keeps the terms that are not those of universal quantifiers not so. -/
+def QFree (w : SmtTerm → SmtTerm) : Prop := ∀ t, topQ t = false → topQ (w t) = false
+
+/-- Substituting terms without binders keeps the terms that are not those of universal
+quantifiers not so. -/
+theorem qFree_substSmt {σ : List (native_String × SmtType × SmtTerm)}
+    (hσ : ∀ e ∈ σ, noBinder e.2.2 = true) : QFree (substSmt σ) := by
+  have hc : ∀ c U, topQ (substConst σ c U) = false := by
+    intro c U
+    unfold substConst
+    split
+    · next e he =>
+      have := hσ e (List.mem_of_find?_eq_some he)
+      revert this
+      generalize e.2.2 = u
+      intro hu
+      cases u <;> try rfl
+      rename_i x
+      cases x <;> simp_all [topQ, noBinder]
+    · rfl
+  intro t ht
+  cases t <;> try rfl
+  case UConst c U => exact hc c U
+  case not x =>
+    cases x <;> try rfl
+    case «exists» => simp [topQ] at ht
+    case UConst c U =>
+      simp only [substSmt, topQ]
+      split
+      · next h =>
+        have := hc c U
+        have he := SmtTerm.not.inj h
+        unfold substConst at he
+        split at he
+        · next e hf =>
+          have := hσ e (List.mem_of_find?_eq_some hf)
+          rw [he] at this
+          simp [noBinder] at this
+        · cases he
+      · rfl
+
+theorem spine_ne_exists {f : SmtTerm} (hf : ∀ s T t, f ≠ .exists s T t) :
+    ∀ (us : List SmtTerm) (s : native_String) (T : SmtType) (t : SmtTerm),
+      spine f us ≠ .exists s T t
+  | [], s, T, t => hf s T t
+  | a :: as, s, T, t => spine_ne_exists (f := .Apply f a) (fun _ _ _ h => by cases h) as s T t
+
+theorem spine_topQ {f : SmtTerm} (hf : topQ f = false) :
+    ∀ (us : List SmtTerm), topQ (spine f us) = false
+  | [] => hf
+  | a :: as => spine_topQ (f := .Apply f a) rfl as
+
+theorem andT_topQ : ∀ ts : List SmtTerm, topQ (andT ts) = false
+  | [] => rfl
+  | _ :: _ => rfl
+
+theorem orT_topQ : ∀ ts : List SmtTerm, topQ (orT ts) = false
+  | [] => rfl
+  | _ :: _ => rfl
+
+theorem andT_ne_exists : ∀ (ts : List SmtTerm) (s : native_String) (T : SmtType) (t : SmtTerm),
+    andT ts ≠ .exists s T t
+  | [], _, _, _ => fun h => by cases h
+  | _ :: _, _, _, _ => fun h => by cases h
+
+theorem orT_ne_exists : ∀ (ts : List SmtTerm) (s : native_String) (T : SmtType) (t : SmtTerm),
+    orT ts ≠ .exists s T t
+  | [], _, _, _ => fun h => by cases h
+  | _ :: _, _, _, _ => fun h => by cases h
+
+/-- The term of an expression of the fragment is not an existential quantifier. -/
+theorem tr_ne_exists {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+    (h : HasTy D S Γ e T) : ∀ s U t, tr D S Γ e ≠ .exists s U t := by
+  induction h with
+  | @and Γ es _ _ => simp only [tr, trs_eq]; exact andT_ne_exists _
+  | @or Γ es _ _ => simp only [tr, trs_eq]; exact orT_ne_exists _
+  | @invoke Γ s args hs _ _ _ =>
+    simp only [tr, hs, trs_eq]; exact spine_ne_exists (fun _ _ _ h => by cases h) _
+  | @app Γ f args As B s hs hf _ _ _ _ =>
+    simp only [tr, tyE_eq hf, hs, trs_eq]; exact spine_ne_exists (fun _ _ _ h => by cases h) _
+  | assume _ _ _ ihb => simpa [tr] using ihb
+  | assumeAll _ _ _ _ ihb => simpa [tr] using ihb
+  | @adt Γ c d i fs args hc _ _ _ =>
+    simp only [tr, hc, trs_eq]; exact spine_ne_exists (fun _ _ _ h => by cases h) _
+  | @tuple Γ es Ts hT hl hes _ =>
+    obtain ⟨_, d, _, _, _, hT'⟩ := fragTy_tuple hT
+    simp only [tr, tyEs_of hl hes, hT', trs_eq]; exact spine_ne_exists (fun _ _ _ h => by cases h) _
+  | all => intro s U t h; simp [tr, paramPairs, ptys, exs] at h
+  | _ => intro s U t h; simp only [tr] at h; (try split at h) <;> (try split at h) <;> simp_all
 
 mutual
 /-- Evaluating `e` goes through an operation that is only defined where `φ` holds, in the models
@@ -1551,6 +1643,7 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
     simp [tr, hx, reachesW] at hr
   | int i => intro env v hE he M hw hc hV N w hN hT K hK c hr; simp [tr, reachesW] at hr
   | bool b => intro env v hE he M hw hc hV N w hN hT K hK c hr; simp [tr, reachesW] at hr
+  | all => intro env v hE he M hw hc hV N w hN hT K hK c hr; simp [tr, paramPairs, ptys, exs, reachesW] at hr
   | ite htc _ _ ihc iha ihb => exact reach_ite hO hty hS hPD hct htc ihc iha ihb
   | and hes ih => exact reach_conj hO hty hS hPD hct hes ih
   | or hes ih => exact reach_disj hO hty hS hPD hct hes ih
@@ -1722,7 +1815,7 @@ in `env`. The term of a quantifier has a binder, so `Through` says nothing of it
 instances are facts (`Inox/Reached.lean`). -/
 def AHolds (n : Int) (Γ : List (Id × Ty)) (env : Env) (w : SmtTerm → SmtTerm) (N : SmtModel)
     (φ : SmtTerm) : Prop :=
-  ((BinderFree w → noBinder φ = true) ∧ __smtx_model_eval N φ = SmtValue.Boolean true) ∨
+  ((QFree w → topQ φ = false) ∧ __smtx_model_eval N φ = SmtValue.Boolean true) ∨
     ∃ x T q, QBinder D S x T ∧ HasTy D S ((x, T) :: Γ) q .BooleanType ∧
       w (tr D S Γ (.BoolForall [.Param x T] q)) = φ ∧
       feval G O P n env (.BoolForall [.Param x T] q) = .Ok (.BoolV true)
@@ -1803,6 +1896,76 @@ theorem assumed_or (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : Pr
         (fun e' he' => ih e' (.tail _ he')) h hr
 
 end Lists
+
+set_option maxHeartbeats 1600000 in
+/-- An expression of the fragment whose term is that of a universal quantifier is the quantifier
+under assumptions: where it is true, so is the quantifier, which has the same term. -/
+theorem quant_of_topQ (hS : SigOk D S) {n : Int} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+    (h : HasTy D S Γ e T) :
+    topQ (tr D S Γ e) = true → ∀ env, feval G O P n env e = .Ok (.BoolV true) →
+      ∃ x T' q, QBinder D S x T' ∧ HasTy D S ((x, T') :: Γ) q .BooleanType ∧
+        tr D S Γ e = tr D S Γ (.BoolForall [.Param x T'] q) ∧
+        feval G O P n env (.BoolForall [.Param x T'] q) = .Ok (.BoolV true) := by
+  induction h with
+  | all hB _ _ hq _ => intro _ env he; exact ⟨_, _, _, hB, hq, rfl, he⟩
+  | assume _ _ _ ihb =>
+    intro ht env he
+    rw [feval] at he
+    ok_split he
+    rename_i x hx
+    cases x
+    · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
+      cases he
+    · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
+      obtain ⟨x, T', q, hB, hq, htr, hf⟩ := ihb (by simpa only [tr] using ht) env he
+      exact ⟨x, T', q, hB, hq, by simpa only [tr] using htr, hf⟩
+  | assumeAll _ _ _ _ ihb =>
+    intro ht env he
+    rw [feval] at he
+    ok_split he
+    rename_i x hx
+    cases x
+    · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
+      cases he
+    · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
+      obtain ⟨x, T', q, hB, hq, htr, hf⟩ := ihb (by simpa only [tr] using ht) env he
+      exact ⟨x, T', q, hB, hq, by simpa only [tr] using htr, hf⟩
+  | @not Γ a ha _ =>
+    intro ht
+    exfalso
+    cases hta : tr D S Γ a <;> simp only [tr, hta, topQ, reduceCtorEq] at ht
+    exact tr_ne_exists ha _ _ _ hta
+  | @and Γ es _ _ => intro ht; simp only [tr, trs_eq, andT_topQ, reduceCtorEq] at ht
+  | @or Γ es _ _ => intro ht; simp only [tr, trs_eq, orT_topQ, reduceCtorEq] at ht
+  | @invoke Γ s args hs _ _ _ =>
+    intro ht; simp only [tr, hs, trs_eq] at ht; rw [spine_topQ] at ht
+    · cases ht
+    · rfl
+  | @app Γ f args As B s hs hf _ _ _ _ =>
+    intro ht; simp only [tr, tyE_eq hf, hs, trs_eq] at ht; rw [spine_topQ] at ht
+    · cases ht
+    · rfl
+  | @adt Γ c d i fs args hc _ _ _ =>
+    intro ht; simp only [tr, hc, trs_eq] at ht; rw [spine_topQ] at ht
+    · cases ht
+    · rfl
+  | @tuple Γ es Ts hT hl hes _ =>
+    obtain ⟨_, d, _, _, _, hT'⟩ := fragTy_tuple hT
+    intro ht; simp only [tr, tyEs_of hl hes, hT', trs_eq] at ht; rw [spine_topQ] at ht
+    · cases ht
+    · rfl
+  | @u2s Γ a w ha _ | @s2u Γ a w ha _ =>
+    intro ht
+    exfalso
+    have hty := tr_typeof hS ha
+    simp only [tr] at ht
+    cases hta : tr D S Γ a <;> simp only [hta, topQ, reduceCtorEq] at ht
+    rename_i x
+    cases x <;> simp only [topQ, reduceCtorEq] at ht
+    rw [hta] at hty
+    simp only [__smtx_typeof, native_ite] at hty
+    split at hty <;> (try split at hty) <;> simp [trT] at hty
+  | _ => intro ht; simp only [tr] at ht; (try split at ht) <;> (try split at ht) <;> simp [topQ] at ht
 
 /-- The case of `Plus` of `holds_of_assumesW`. -/
 private theorem assumed_plus {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
@@ -2326,7 +2489,7 @@ private theorem assumed_div (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     have hj : j ≠ 0 := by
       rintro rfl
       cases x <;> simp [arith_div] at he
-    refine .inl ⟨fun hW => by rw [← hr]; simp [noBinder, hW _ (noBinder_tr htb)], ?_⟩
+    refine .inl ⟨fun _ => by rw [← hr]; rfl, ?_⟩
     rw [← hr]
     simp [__smtx_model_eval, (hT _ _ htb).trans (hbM M hw hc hV), trV, __smtx_model_eval_eq,
       native_veq, hj, __smtx_model_eval_not, native_not]
@@ -2353,7 +2516,7 @@ private theorem assumed_rem (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     have hj : j ≠ 0 := by
       rintro rfl
       cases x <;> simp [arith_rem] at he
-    refine .inl ⟨fun hW => by rw [← hr]; simp [noBinder, hW _ (noBinder_tr htb)], ?_⟩
+    refine .inl ⟨fun _ => by rw [← hr]; rfl, ?_⟩
     rw [← hr]
     simp [__smtx_model_eval, (hT _ _ htb).trans (hbM M hw hc hV), trV, __smtx_model_eval_eq,
       native_veq, hj, __smtx_model_eval_not, native_not]
@@ -2380,7 +2543,7 @@ private theorem assumed_mod (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     have hj : j ≠ 0 := by
       rintro rfl
       cases x <;> simp [arith_mod] at he
-    refine .inl ⟨fun hW => by rw [← hr]; simp [noBinder, hW _ (noBinder_tr htb)], ?_⟩
+    refine .inl ⟨fun _ => by rw [← hr]; rfl, ?_⟩
     rw [← hr]
     simp [__smtx_model_eval, (hT _ _ htb).trans (hbM M hw hc hV), trV, __smtx_model_eval_eq,
       native_veq, hj, __smtx_model_eval_not, native_not]
@@ -2410,7 +2573,7 @@ private theorem assumed_rDiv (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       intro h0
       simp [arith_div, h0] at he
     have hq' : (q : ℝ) ≠ 0 := by exact_mod_cast Rat.num_ne_zero.mp hq
-    refine .inl ⟨fun hW => by rw [← hr]; simp [noBinder, hW _ (noBinder_tr htb)], ?_⟩
+    refine .inl ⟨fun _ => by rw [← hr]; rfl, ?_⟩
     rw [← hr]
     simp [__smtx_model_eval, (hT _ _ htb).trans (hbM M hw hc hV), trV, ratOf_num_den,
       __smtx_model_eval_eq, native_veq, __smtx_model_eval_not, native_not,
@@ -2551,8 +2714,11 @@ private theorem assumed_assume (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D 
     simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
     rcases hr with (hr | hr) | hr
     · rw [← hr]
-      exact .inl <| .intro (fun hW => hW _ (noBinder_tr htp)) <| (hT _ _ htp).trans
-        ((ev hO hty hS hPD hct htp env _ hE (eval_bool_ok hx)).2 M hw hc hV)
+      cases hq : topQ (tr D S Γ p)
+      · exact .inl <| .intro (fun hW => hW _ hq) <| (hT _ _ htp).trans
+          ((ev hO hty hS hPD hct htp env _ hE (eval_bool_ok hx)).2 M hw hc hV)
+      · obtain ⟨x, T', q, hB, hq', htr, hf⟩ := quant_of_topQ hS htp hq env (eval_bool_ok hx)
+        exact .inr ⟨x, T', q, hB, hq', by rw [← htr], hf⟩
     · exact ihp env _ hE (eval_bool_ok hx) M hw hc hV N w hN hT K hK φ hr
     · exact ihb env v hE he M hw hc hV N w hN hT K hK φ hr
 
@@ -2614,6 +2780,7 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     simp [assumesW] at hr
   | int i => intro env v hE he M hw hc hV N w hN hT K hK φ hr; simp [assumesW] at hr
   | bool b => intro env v hE he M hw hc hV N w hN hT K hK φ hr; simp [assumesW] at hr
+  | all => intro env v hE he M hw hc hV N w hN hT K hK φ hr; simp [assumesW] at hr
   | ite htc _ _ ihc iha ihb => exact assumed_ite hO hty hS hPD hct htc ihc iha ihb
   | and hes ih => exact assumed_conj hO hty hS hPD hct hes ih
   | or hes ih => exact assumed_disj hO hty hS hPD hct hes ih

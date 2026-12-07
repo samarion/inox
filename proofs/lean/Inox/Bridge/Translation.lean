@@ -3,6 +3,7 @@ import Inox.Data
 import Inox.Bits
 import Inox.Relative
 import Inox.FMono
+import Inox.BinderSubst
 import Cpc.Proofs.TypePreservation.Helpers
 
 namespace Inox.Bridge
@@ -408,6 +409,11 @@ inductive HasTy (D : List Data) (S : List Sig) : List (Id × Ty) → Expr → Ty
   | assumeAll {Γ : List (Id × Ty)} {x : Id} {T U : Ty} {q b : Expr} : QBinder D S x T →
       HasTy D S ((x, T) :: Γ) q .BooleanType → HasTy D S Γ b U →
       HasTy D S Γ (.Assume (.BoolForall [.Param x T] q) b) U
+  /-- A universal quantifier of one parameter of `QBinder`, of type integer or Boolean, whose name
+  no variable of the context has, over a Boolean of the fragment. -/
+  | all {Γ : List (Id × Ty)} {x : Id} {T : Ty} {b : Expr} : QBinder D S x T →
+      (T = .IntegerType ∨ T = .BooleanType) → Γ.lookup x = none →
+      HasTy D S ((x, T) :: Γ) b .BooleanType → HasTy D S Γ (.BoolForall [.Param x T] b) .BooleanType
 
 theorem HasTy.fragTy {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : HasTy D S Γ e T) : FragTy D T := by
@@ -1475,6 +1481,14 @@ theorem tr_typeof {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Ex
     · exact ih p hp
   | assume _ _ _ ihb => simpa only [tr] using ihb
   | assumeAll _ _ _ _ ihb => simpa only [tr] using ihb
+  | @all Γ x T b hB _ _ _ ihb =>
+    have hσ : ∀ e ∈ boundSubst (ptys D [(x, T)]), e.2.2 = .Var e.1 e.2.1 := by
+      simp [boundSubst, ptys]
+    simp only [tr]
+    rw [show exs (ptys D (paramPairs [.Param x T])) = fun t => .exists (nm x) (trT D T) t from rfl]
+    simp only [__smtx_typeof, paramPairs, List.singleton_append]
+    rw [Inox.Fresh.typeof_substSmt hσ, ihb]
+    simp [trT, native_ite, native_Teq, __smtx_typeof_guard_wf, trT_wf hS.data hB.ty.2]
   | @adt Γ c d i fs args hc hl _ ih =>
     obtain ⟨hd, hi⟩ := findCtor_spec hc
     simp only [tr, hc, trs_eq]

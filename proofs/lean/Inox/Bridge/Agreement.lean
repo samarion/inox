@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Bridge.Binders
+import Inox.Bridge.Forall
 
 namespace Inox.Bridge
 
@@ -1379,6 +1379,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
       obtain ⟨hv, hM⟩ := ihb env v hE he
       exact ⟨hv, fun M hw hc hV => by simp only [tr]; exact hM M hw hc hV⟩
+  | @all Γ x T b hB hT _ hb ihb => exact ev_forall_prim hO hS hB hT hb ihb
   | assumeAll _ _ _ _ ihb =>
     intro env v hE he
     rw [feval] at he

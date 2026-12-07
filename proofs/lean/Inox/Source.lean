@@ -643,6 +643,15 @@ theorem cmp_of_kind {D : List Data} (hF : FoData D) {S : List Sig} {k : K}
     | fn ks b => exact .inr ⟨_, _, rfl, hfn⟩
     | _ => cases hfn
 
+/-- Whether `T` is the type of integers or of Booleans, those of the quantifiers of bodies. -/
+def primTy : Ty → Bool
+  | .IntegerType => true
+  | .BooleanType => true
+  | _ => false
+
+theorem primTy_spec {T : Ty} (h : primTy T = true) : T = .IntegerType ∨ T = .BooleanType := by
+  cases T <;> simp_all [primTy]
+
 mutual
 /-- The kind of the type of `e`, if it is an expression of the fragment. -/
 def infer (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Option K
@@ -748,6 +757,13 @@ def infer (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Optio
     | _ => none
   | .Assume p b =>
     if infer D S Γ p = some .bool || inferForall D S Γ p then infer D S Γ b else none
+  | .BoolForall ps q =>
+    match ps with
+    | [.Param x T] =>
+      if primTy T && bindsTy D T &&
+          S.all (fun s => x != s.name) && decide (Unreserved (nm x)) && (Γ.lookup x).isNone &&
+          decide (infer D S ((x, T) :: Γ) q = some .bool) then some .bool else none
+    | _ => none
   | .ADT c [] args =>
     match findCtor D c with
     | some (d, _, fs) =>
@@ -1721,6 +1737,24 @@ private theorem infer_sound_assume (hF : FoData D) (S : List Sig) (Γ : List (Id
           (ih.sInfer Γ b (by simp) k h)
   · cases h
 
+/-- `infer_sound` for `Expr.BoolForall`. -/
+private theorem infer_sound_forall (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.BoolForall ps q)))
+    (h : infer D S Γ (Expr.BoolForall ps q) = some k) : HasTy D S Γ (Expr.BoolForall ps q) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i x T
+    split at h
+    · rename_i hc
+      simp only [Option.some.injEq] at h; subst h
+      simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, bne_iff_ne, ne_eq,
+        Option.isNone_iff_eq_none] at hc
+      obtain ⟨⟨⟨⟨⟨hT, hb⟩, hs⟩, hu⟩, hx⟩, hq⟩ := hc
+      exact .all (bindsTy_spec hF hb hs hu) (primTy_spec hT) hx
+        (ih.sInfer ((x, T) :: Γ) q (by simp; omega) .bool hq)
+    · cases h
+  · cases h
+
 /-- `infer_sound` for `Expr.ADT`. -/
 private theorem infer_sound_adt (S : List Sig) (Γ : List (Id × Ty)) (k : K)
     (ih : SoundBelow D S (sizeOf (Expr.ADT c [] args)))
@@ -1875,6 +1909,7 @@ private theorem infer_sound_step (_hD : DataOk D) (hF : FoData D) (S : List Sig)
   | .FunctionInvocation _ (_ :: _) _, _, k, h => by simp [infer] at h
   | .Application _ _, hlt, k, h => infer_sound_application S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
   | .Assume _ _, hlt, k, h => infer_sound_assume hF S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .BoolForall _ _, hlt, k, h => infer_sound_forall hF S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
   | .ADT _ [] _, hlt, k, h => infer_sound_adt S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
   | .ADT _ (_ :: _) _, _, k, h => by simp [infer] at h
   | .Tuple _, hlt, k, h => infer_sound_tuple hF S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
@@ -1883,7 +1918,7 @@ private theorem infer_sound_step (_hD : DataOk D) (hF : FoData D) (S : List Sig)
   | .IsConstructor _ _, hlt, k, h => infer_sound_isConstructor S Γ k
       (ih.mono (Nat.le_of_lt_succ hlt)) h
   | .ADTSelector _ _, hlt, k, h => infer_sound_adtSelector S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
-  | .Let _ _ _, _, k, h | .Lambda _ _, _, k, h | .BoolForall _ _, _, k, h
+  | .Let _ _ _, _, k, h | .Lambda _ _, _, k, h
   | .UninterpretedCall _ _ _, _, k, h | .Error, _, k, h | .CharLiteral _, _, k, h
   | .FPLiteral _ _ _, _, k, h | .UnitLiteral, _, k, h
   | .RoundNearestTiesToEven, _, k, h | .RoundNearestTiesToAway, _, k, h
