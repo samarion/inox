@@ -811,15 +811,52 @@ def markAssumes : Sexp → Sexp
   | .expr es => .expr (es.attach.map fun ⟨e, _⟩ => markAssumes e)
   | a => a
 
+/-- `e` with `x` in place of the atom `y`, but under the binders of `y` (`forall`, `exists`,
+`lambda`, `let`). -/
+def substAtom (y : String) (x : Sexp) : Sexp → Sexp
+  | .atom a => if a == y then x else .atom a
+  | .expr [.atom b, .expr vs, body] =>
+    let binds := vs.any fun | .expr (.atom v :: _) => v == y | _ => false
+    if (b == "forall" || b == "exists" || b == "lambda" || b == "let") && binds then
+      .expr [.atom b, .expr vs, body]
+    else .expr [.atom b, substAtom y x (.expr vs), substAtom y x body]
+  | .expr es => .expr (es.attach.map fun ⟨e, _⟩ => substAtom y x e)
+
+/-- The predicate of the type `T` at the term `x`, where `T` is a refinement of the integers or
+the Booleans, maybe of a refinement of them, `(! B :var y :restrict p)`: `p` with `x` in place of
+`y`, after the predicate of `B`; or `true` for the integers and the Booleans themselves. -/
+def refinedPred (x : Sexp) : Sexp → Option Sexp
+  | .atom "Int" | .atom "Bool" => some (.atom "true")
+  | .expr [.atom "!", B, .atom ":var", .atom y, .atom ":restrict", p] =>
+    (refinedPred x B).map fun q =>
+      if q == .atom "true" then substAtom y x p else .expr [.atom "and", q, substAtom y x p]
+  | _ => none
+
+/-- A typing of a value whose meaning is part of the formula: that of an element of a domain,
+under a binder (`contract-domain`, `free-domain`, `membership-domain`), unlike that of a free
+variable (`free`), which the solutions are typed by (`Inox.TypedSolutions`). -/
+def domainMode : Sexp → Bool
+  | .atom m => m.startsWith "\"" && m.endsWith "-domain\""
+  | _ => false
+
 /-- `e` with `true` in place of each typing of a value, `((as typing!k T) mode x)`, and each
 inhabitedness of a type, `(as inhabited!k T)`, which Logos can't read: the assumptions of the
 source expressions that are typings are then `true`, and the query that the theorems are about
-assumes no more than Inox's. -/
+assumes no more than Inox's. A typing of an element of a domain (`domainMode`) of a refinement of
+the integers or the Booleans is its predicate instead (`refinedPred`), as Inox means it: a
+quantifier guarded by it, `(forall ((w B)) (=> ((as typing!k T) "contract-domain" w) b))`, is over
+the values of `T` only. Of another type, it is `true`, which makes the quantifier range over more
+values, and the query stronger than Inox's. -/
 def typingsTrue : Sexp → Sexp
   | .expr [.atom "as", .atom a, T] =>
     if a.startsWith "inhabited!" then .atom "true" else .expr [.atom "as", .atom a, T]
   | .expr (.expr [.atom "as", .atom a, T] :: args) =>
-    if a.startsWith "typing!" then .atom "true"
+    if a.startsWith "typing!" then
+      -- the arguments after the value, which some markers carry, don't change the predicate
+      match args with
+      | mode :: x :: _ => if domainMode mode then (refinedPred (typingsTrue x) T).getD (.atom "true")
+        else .atom "true"
+      | _ => .atom "true"
     else .expr (.expr [.atom "as", .atom a, T] :: args.attach.map fun ⟨e, _⟩ => typingsTrue e)
   | .expr es => .expr (es.attach.map fun ⟨e, _⟩ => typingsTrue e)
   | a => a
@@ -1468,13 +1505,6 @@ def closeAll (σ : List (Term × Term × Term)) : List (Term × Term) :=
     (c, replaceAll ((ρ.filter (·.2.2 == g)).map fun (c', u', _) => (c', u')) u, g)) σ).map
     fun (c, u, _) => (c, u)
 
-/-- Whether `t` applies a constant to a constant: a function of the query to a variable, such as
-the invariant of a sort to a counterexample. -/
-def appliesConst : Term → Bool
-  | .Apply (.UConst _ _) (.UConst _ _) => true
-  | .Apply f a => appliesConst f || appliesConst a
-  | _ => false
-
 /-- `t` with the definitions `(= v m)` of `defs` of constants `v` in place, `n` times: in what
 they put too. -/
 def closeDefs (defs : List Term) (n : Nat) (t : Term) : Term :=
@@ -1694,15 +1724,11 @@ def termStepsOf (checked : Checked) (terms : List Term)
     let cx := closeAll cxs
     -- a source expression that the definitions of the counterexamples leave with a local symbol
     -- of another guard, such as the typing of the counterexample, has the definitions of the
-    -- symbols that name values in place too (`closeDefs`), where it applies no function of the
-    -- query to a variable, such as the invariant of a sort to a counterexample, which the link
-    -- doesn't lower typings to
+    -- symbols that name values in place too (`closeDefs`)
     let cxD := cx.map fun (c, u) => (c, closeDefs defs 8 u)
     let exprTerms := (rest.drop (nrules + nc + ndefs.sum)).map fun e =>
       let e1 := replaceAll cx e
-      if mentionsNone fresh e1 then e1 else
-        let e2 := replaceAll cxD e
-        if appliesConst e2 then e1 else e2
+      if mentionsNone fresh e1 then e1 else replaceAll cxD e
     let exprs := exprTerms.filter (mentionsNone fresh)
     let (completeBase, completeFacts) :=
       (completeTerms.zip checked.complete).partition fun (t, _) => mentionsNone fresh t
