@@ -877,6 +877,24 @@ def baseTy : Ty → Ty
   | .RefinementType _ U _ => baseTy U
   | T => T
 
+/-- The refinements of a type are those of the type it refines and its own. -/
+theorem erase_baseTy : ∀ U : Ty, erase U = erase (baseTy U)
+  | .RefinementType _ B _ => by rw [erase, baseTy]; exact erase_baseTy B
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType
+  | .StringType | .BVType _ _ | .FPType _ _ | .RoundingModeType
+  | .TypeParameter _ | .TupleType _ | .SetType _ | .BagType _ | .MapType _ _
+  | .FunctionType _ _ | .ADTType _ _ | .PropType | .PiType _ _
+  | .SigmaType _ _ => rfl
+
+theorem erase_all_map_baseTy : ∀ Ts : List Ty, erase_all (Ts.map baseTy) = erase_all Ts
+  | [] => rfl
+  | T :: Ts => by
+    simp only [List.map_cons, erase_all, ← erase_baseTy T, erase_all_map_baseTy Ts]
+
+theorem erase_params_types : ∀ ps : List Param, erase_params ps = erase_all (param_types ps)
+  | [] => by simp [erase_params, erase_all, param_types]
+  | .Param _ _ :: ps => by simp [erase_params, erase_all, param_types, erase_params_types ps]
+
 /-- The refinements of the type `U` hold of the value `r` in the environment `env`, as Inox
 checks them where it types `r` (`has_type`). -/
 def RefHolds (O : Oracle) (R : InputRead) (env : Env) : Ty → Value → Prop
@@ -919,6 +937,7 @@ function value whose applications to values of the types of its parameters have 
 type of its result, as `OfTy` types them without its refinements. -/
 def FunInner (O : Oracle) (R : InputRead) : Ty → Value → Prop
   | .FunctionType Ts U, r => (∀ T ∈ Ts, intOrBool T = true) → intOrBool (baseTy U) = true →
+    (∃ ps b e, r = .ClosureV ps b e ∧ erase_all (param_types ps) = erase_all Ts) ∧
     ∀ xs, List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts → ∀ n r',
       apply O R.program n r xs = .Ok r' → OfTy R.ctors R.sorts (baseTy U) r'
   | _, _ => True
@@ -929,7 +948,8 @@ result, as `OfTy` types them, which, where the parameters are integers or Boolea
 function values of their type as `FunInner` types them. -/
 def FunPlain (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
   match T with
-  | .FunctionType Ts U => (∃ ps b e, v = .ClosureV ps b e) ∧
+  | .FunctionType Ts U => (∃ ps b e, v = .ClosureV ps b e ∧
+      erase_all (param_types ps) = erase_all Ts) ∧
     ∀ xs, List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts → ∀ n r,
       apply O R.program n v xs = .Ok r → OfTy R.ctors R.sorts (baseTy U) r ∧
         ((∀ T ∈ Ts, intOrBool T = true) → FunInner O R U r)
@@ -1030,11 +1050,12 @@ theorem funInner_of {O : Oracle} (hO : O.Sound) {R : InputRead} {env : Env} {U :
     {r : Value} (hr : O.has_type R.program env r U = true) : FunInner O R U r := by
   cases U with
   | FunctionType Ts' U' =>
-    intro hTs' hU' ys hys n r' ha
+    intro hTs' hU'
     rw [hO.has_type] at hr
     cases r with
     | ClosureV ps b e =>
       simp only [Bool.and_eq_true] at hr
+      refine ⟨⟨ps, b, e, rfl, by simpa using hr.1.1⟩, fun ys hys n r' ha => ?_⟩
       exact ofTy_intOrBool hO U' hU'
         (fht_typed hO hr.1.2 (have_types_intOrBool hO hys hTs') ha)
     | _ => simp at hr
@@ -1048,7 +1069,7 @@ theorem funTyped_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty} {
     {E : List Binding} (h : FunTypedE O R E T v) : FunPlain O R T v := by
   unfold FunTypedE at h; unfold FunPlain
   split at h
-  · exact ⟨closure_of_typed h.1, fun xs hxs n r ha => ⟨(h.2 xs hxs n r ha).1,
+  · exact ⟨h.1, fun xs hxs n r ha => ⟨(h.2 xs hxs n r ha).1,
       fun hTs => funInner_of hO ((h.2 xs hxs n r ha).2 (have_types_intOrBool hO hxs hTs))⟩⟩
   · exact ⟨closure_of_typed h.1, fun xs hxs n r ha => (h.2 xs hxs n r ha).1⟩
   · exact h.elim
@@ -1325,16 +1346,21 @@ theorem plainRes_of {O : Oracle} {R : InputRead} {U : Ty} {r : Value}
   · next Ts U' hb =>
     rw [hb] at h1 ⊢
     cases h1
-    refine ⟨.fn, fun h2 hTs hU ys hys n r' ha => ?_⟩
+    refine ⟨.fn, fun h2 hTs hU => ?_⟩
     rw [baseTy_baseTy] at hU ⊢
-    exact h2 hTs hU ys hys n r' ha
+    exact h2 hTs hU
   · exact ⟨by rw [baseTy_baseTy]; exact h1, id⟩
 
 theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty} {v : Value}
     {E : List Binding} (h : FunTypedE O R E T v) : FunPlain O R (plainTy T) v := by
   cases T
   case FunctionType Ts U =>
-    refine ⟨closure_of_typed h.1, fun xs hxs n r ha => ?_⟩
+    refine ⟨?_, fun xs hxs n r ha => ?_⟩
+    · obtain ⟨ps, b, e, hv, he⟩ := h.1
+      refine ⟨ps, b, e, hv, ?_⟩
+      split
+      · exact he
+      · rw [erase_all_map_baseTy]; exact he
     by_cases hA : isArrow (baseTy U) = true
     · simp only [hA, if_true] at hxs ⊢
       have h1 := plainRes_of (O := O) (h.2 xs hxs n r ha).1
@@ -1348,7 +1374,13 @@ theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty} {v :
       cases baseTy U <;> simp [isArrow, FunInner]
   all_goals first | (simp [FunTyped, FunTypedE] at h; done) | skip
   next ps U =>
-    refine ⟨closure_of_typed h.1, fun xs hxs n r ha => ?_⟩
+    refine ⟨?_, fun xs hxs n r ha => ?_⟩
+    · obtain ⟨qs, b, e, hv, he⟩ := h.1
+      refine ⟨qs, b, e, hv, ?_⟩
+      rw [he, erase_params_types]
+      split
+      · rfl
+      · rw [erase_all_map_baseTy]
     by_cases hA : isArrow (baseTy U) = true
     · simp only [hA, if_true] at hxs ⊢
       refine ⟨by rw [baseTy_baseTy]; exact (h.2 xs hxs n r ha).1, fun hTs => ?_⟩
@@ -1804,14 +1836,6 @@ theorem have_types_argE {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} {vars : L
     exact ⟨has_type_argE hO h (hT T List.mem_cons_self),
       have_types_argE hO hs fun U hU => hT U (List.mem_cons_of_mem _ hU)⟩
 
-/-- The refinements of a type are those of the type it refines and its own. -/
-theorem erase_baseTy : ∀ U : Ty, erase U = erase (baseTy U)
-  | .RefinementType _ B _ => by rw [erase, baseTy]; exact erase_baseTy B
-  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType
-  | .StringType | .BVType _ _ | .FPType _ _ | .RoundingModeType
-  | .TypeParameter _ | .TupleType _ | .SetType _ | .BagType _ | .MapType _ _
-  | .FunctionType _ _ | .ADTType _ _ | .PropType | .PiType _ _
-  | .SigmaType _ _ => rfl
 
 /-- A function value of a type of function values has, on arguments of the types of its
 parameters without their refinements, values of the type of its result without its
@@ -1825,10 +1849,6 @@ theorem fht_erased {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {f : Va
   have := h vs fuel r
   simp only [ha, hvs, decide_true, Bool.not_true, Bool.false_or, Bool.and_eq_true] at this
   exact this.1
-
-theorem erase_params_types : ∀ ps : List Param, erase_params ps = erase_all (param_types ps)
-  | [] => by simp [erase_params, erase_all, param_types]
-  | .Param _ _ :: ps => by simp [erase_params, erase_all, param_types, erase_params_types ps]
 
 /-- A function value of a dependent type of function values has, on arguments of the types of
 its parameters without their refinements, values of the type of its result without its

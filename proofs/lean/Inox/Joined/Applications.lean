@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Down
+import Inox.Joined.Codes
 
 namespace Inox.Joined
 
@@ -1664,7 +1664,7 @@ theorem rrOk_link {O : Oracle} {R : InputRead} (hCB : CodesBeh O R.program cd) {
       obtain ⟨B2, w2, r0, xs2, hw2, hbw2, hvk2, hxs2, ⟨n', ha⟩, -⟩ := appFun_ok hv
       rw [codes_eq] at hw2
       cases hw2
-      obtain ⟨n', ha⟩ := app_of_code hCB hbw2 ha
+      obtain ⟨n', ha⟩ := app_of_code hCB hbw2 (by rw [hw]; exact ptypes_args hO (pi_closure hft.1) hxs2) ha
       rw [vks_unique_tys hK hxs2 hxs (cloFree_ib (fun T h => by
         have := hpi T h; revert this; cases T <;> simp [intOrBool]) hxs2) hvk2 hvk] at ha
       rw [hw] at ha
@@ -1678,7 +1678,7 @@ theorem rrOk_link {O : Oracle} {R : InputRead} (hCB : CodesBeh O R.program cd) {
       rw [appFun_app hO hK (codes_eq _ _) rfl
         (fun _ hx => cloFree_ib (fun T h => by
           have := hpi T h; revert this; cases T <;> simp [intOrBool]) hx)
-        (det_codes hO hCB (codes_eq _ _) rfl ha) hvk hxs ha hr0] at hv
+        (det_codes hO hCB (codes_eq _ _) rfl (by rw [hw]; exact ptypes_args hO (pi_closure hft.1) hxs) ha) hvk hxs ha hr0] at hv
       cases hr0 with
       | int k =>
       simp only [Result.Ok.injEq] at hv
@@ -1761,7 +1761,7 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O R
       (Cd := CodeTy O R L) hdm (codes_code _) hU hr
     exact ⟨hk1, _, hk2, appFun cd O R (L.sig R).ctors (codes cd) L.τ Ts U,
       by simp only [appGraph, hT], appFun_app hO hK hj hbj (fun _ hx => cloFree_wrap hS hTs hx)
-        (det_codes hO hCB hj hbj hv) hvr hxs1 hv hr⟩
+        (det_codes hO hCB hj hbj (ptypes_args hO hw.1 hxs1) hv) hvr hxs1 hv hr⟩
   have hib : ∀ Ts : List Ty, (∀ T ∈ Ts, intOrBool T = true) → ∀ T ∈ Ts,
       plainField (L.plainSorts R) (L.instTargs R) T = true ∨
         (wrapTy L.τ T).isSome = true ∨ T = .BooleanType := by
@@ -1792,13 +1792,16 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O R
       cases hr1' with
       | @fn _ _ ps b e =>
       have hcd : CodeTy O R L g0 (.ClosureV ps b e) := by
-        refine ⟨_, hgT0, ⟨ps, b, e, rfl⟩, fun ys hys n r' ha => ⟨?_, fun _ => ?_⟩⟩
-        · exact hr2 hc0 hc1 (by rw [hbU]; exact hc2) ys hys n r' ha
+        have hin := hr2 hc0 hc1 (by rw [hbU]; exact hc2)
+        obtain ⟨ps', b', e', hpe, hpt⟩ := hin.1
+        cases hpe
+        refine ⟨_, hgT0, ⟨ps, b, e, rfl, hpt⟩, fun ys hys n r' ha => ⟨?_, fun _ => ?_⟩⟩
+        · exact hin.2 ys hys n r' ha
         · cases U1 <;> simp [intOrBool] at hc2 <;> trivial
       refine ⟨.code hcd, _, .code (codes_eq _ _) rfl,
         appFun cd O R (L.sig R).ctors (codes cd) L.τ Ts (.FunctionType Ts1 U1),
         by simp only [appGraph, hT], ?_⟩
-      rw [appFun_app hO hK hj hbj (fun _ hx => cloFree_wrap hS hTs hx) (det_codes hO hCB hj hbj hv) hvr
+      rw [appFun_app hO hK hj hbj (fun _ hx => cloFree_wrap hS hTs hx) (det_codes hO hCB hj hbj (ptypes_args hO hw.1 hxs1) hv) hvr
         hxs1 hv .fn]
       simp [lowerIn, wrapTy, lowerV]
   · obtain ⟨Ts0, Ts1, U1, hxT, hgT0, hc0, hc1, hc2, hS, -, -, -, -, s0, -, -, hU, -⟩ :=
@@ -1916,7 +1919,7 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O
   obtain ⟨B1, w1, r0, xs1, hw1, hbw1, hvk1, hxs1, n1, ha⟩ := appFun_ok_fn hw
   rw [codes_eq] at hw1
   cases hw1
-  obtain ⟨n1, ha⟩ := app_of_code hCB hbw1 ha
+  obtain ⟨n1, ha⟩ := app_of_code hCB hbw1 (ptypes_args hO hvt.1 hxs1) ha
   rw [vks_unique_tys hK hxs1 hxs (cloFree_ib (hib Ts hTsI) hxs1) hvk1 hvk] at ha
   obtain ⟨hr0, hth⟩ := hvt.2 ws hxs n1 r0 ha
   have hr0f : OfTy R.ctors R.sorts (.FunctionType Ts' (.RefinementType y .IntegerType p)) r0 :=
@@ -1924,7 +1927,7 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O
   obtain ⟨ps0, b0, e0, rfl⟩ : ∃ ps b e, r0 = .ClosureV ps b e := by
     cases hr0f; exact ⟨_, _, _, rfl⟩
   rw [appFun_app hO hK (codes_eq _ _) rfl (fun _ hx => cloFree_ib (hib Ts hTsI) hx)
-    (det_codes hO hCB (codes_eq _ _) rfl ha) hvk hxs ha .fn] at hw
+    (det_codes hO hCB (codes_eq _ _) rfl (ptypes_args hO hvt.1 hxs) ha) hvk hxs ha .fn] at hw
   simp only [lowerIn, wrapTy, lowerV, Result.Ok.injEq] at hw
   subst hw
   -- the application of its result
@@ -1951,11 +1954,11 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O
   obtain ⟨B2, w2, r1, xs2, hw2, hbw2, hvk2, hxs2, ⟨fuel1, ha1⟩, hr1⟩ := appFun_ok hv'
   rw [codes_eq] at hw2
   cases hw2
-  obtain ⟨fuel1, ha1⟩ := app_of_code hCB hbw2 ha1
+  obtain ⟨fuel1, ha1⟩ := app_of_code hCB hbw2 (ptypes_args hO ⟨ps0, b0, e0, rfl, by simpa using ht0.1.1⟩ hxs2) ha1
   rw [vks_unique_tys hK hxs2 hys (cloFree_ib (hib Ts' hTsI') hxs2) hvk2 hvk'] at ha1
   have ht1 := fht_typed hO hf (have_types_intOrBool hO hys (hib Ts' hTsI')) ha1
   rw [appFun_app hO hK (codes_eq _ _) rfl (fun _ hx => cloFree_ib (hib Ts' hTsI') hx)
-    (det_codes hO hCB (codes_eq _ _) rfl ha1) hvk' hys ha1 hr1] at hv'
+    (det_codes hO hCB (codes_eq _ _) rfl (ptypes_args hO ⟨ps0, b0, e0, rfl, by simpa using ht0.1.1⟩ hys) ha1) hvk' hys ha1 hr1] at hv'
   cases hr1 with
   | int k1 =>
   simp only [lowerIn, wrapTy, lowerV, Result.Ok.injEq] at hv'
@@ -2079,11 +2082,11 @@ theorem raOk_link1 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O
   obtain ⟨B2, w2, r1, xs2, hw2, hbw2, hvk2, hxs2, ⟨fuel1, ha1⟩, hr1⟩ := appFun_ok hv'
   rw [codes_eq] at hw2
   cases hw2
-  obtain ⟨fuel1, ha1⟩ := app_of_code hCB hbw2 ha1
+  obtain ⟨fuel1, ha1⟩ := app_of_code hCB hbw2 (ptypes_args hO (closure_baseTy hvt.1) hxs2) ha1
   rw [vks_unique_tys hK hxs2 hysB (cloFree_ib (hib _ hTsI') hxs2) hvk2 hvk'] at ha1
   have ht1 := (hvt.2 as hys fuel1 r1 ha1).2
   rw [appFun_app hO hK (codes_eq _ _) rfl (fun _ hx => cloFree_ib (hib _ hTsI') hx)
-    (det_codes hO hCB (codes_eq _ _) rfl ha1) hvk' hysB ha1 hr1] at hv'
+    (det_codes hO hCB (codes_eq _ _) rfl (ptypes_args hO hvt.1 hys) ha1) hvk' hysB ha1 hr1] at hv'
   cases hr1 with
   | int k1 =>
   simp only [lowerIn, wrapTy, lowerV, Result.Ok.injEq] at hv'
@@ -2257,11 +2260,11 @@ theorem raOk_linkPi {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh 
   obtain ⟨B2, w2, r1, xs2, hw2, hbw2, hvk2, hxs2, ⟨fuel1, ha1⟩, hr1⟩ := appFun_ok hv'
   rw [codes_eq] at hw2
   cases hw2
-  obtain ⟨fuel1, ha1⟩ := app_of_code hCB hbw2 ha1
+  obtain ⟨fuel1, ha1⟩ := app_of_code hCB hbw2 (ptypes_args hO (closure_baseTy (pi_closure hvt.1)) hxs2) ha1
   rw [vks_unique_tys hK hxs2 hysB (cloFree_ib (hib _ hTsI') hxs2) hvk2 hvk'] at ha1
   have ht1 := (hvt.2 as hys fuel1 r1 ha1).2
   rw [appFun_app hO hK (codes_eq _ _) rfl (fun _ hx => cloFree_ib (hib _ hTsI') hx)
-    (det_codes hO hCB (codes_eq _ _) rfl ha1) hvk' hysB ha1 hr1] at hv'
+    (det_codes hO hCB (codes_eq _ _) rfl (ptypes_args hO (pi_closure hvt.1) hys) ha1) hvk' hysB ha1 hr1] at hv'
   cases hr1 with
   | int k1 =>
   simp only [lowerIn, wrapTy, lowerV, Result.Ok.injEq] at hv'
@@ -3558,7 +3561,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     ∀ vs, ¬ InputSolution O R vs := by
   intro vs ⟨hvsT, hff, bs, hbs, hsol⟩
   let cd := linkCode O R.program
-  have hCB : CodesBeh O R.program cd := codesBeh_linkCode O R.program
+  have hCB : CodesBeh O R.program cd := codesBeh_linkCode hO
   replace hvsT := closed_vars hO hft R.vars vs (fun _ h => h) hvsT
   replace hvsT := funTyped_vars hO hft R.vars vs (fun _ h => h) hvsT
   have hvsI := typed_vars hO hft R.vars vs (fun _ h => h) hvsT

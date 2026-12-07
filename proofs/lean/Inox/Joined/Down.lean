@@ -1707,42 +1707,4 @@ theorem codes_code (cd : Value → Int) (v : Value) :
     ∃ B, codes cd (cd v) = some B ∧ B v :=
   ⟨_, codes_eq cd v, rfl⟩
 
-/-- The function values that `cd` gives the same code behave the same (`Beh`). -/
-def CodesBeh (O : Oracle) (P : Program) (cd : Value → Int) : Prop :=
-  ∀ {u w : Value}, cd u = cd w → Beh O P u w
-
-/-- The coding of each function value by a code of its own, as `vcode` gives it. -/
-theorem codesBeh_vcode (O : Oracle) (P : Program) : CodesBeh O P vcode := by
-  intro u w h
-  cases vcode_inj h
-  exact beh_refl O P u
-
-/-- The codes of the function values of the link of a program. -/
-noncomputable def linkCode (_O : Oracle) (_P : Program) : Value → Int := vcode
-
-theorem codesBeh_linkCode (O : Oracle) (P : Program) : CodesBeh O P (linkCode O P) :=
-  codesBeh_vcode O P
-
-/-- An application of a member of the class of the code of `v` has its result as an application
-of `v`. -/
-theorem app_of_code {O : Oracle} {P : Program} (hD : CodesBeh O P cd) {v w : Value}
-    (hw : (fun u => cd u = cd v) w) {xs : List Value} {n : Int} {r : Value}
-    (ha : apply O P n w xs = .Ok r) : ∃ n', apply O P n' v xs = .Ok r :=
-  (hD hw xs r).mp ⟨n, ha⟩
-
-/-- The applications of the members of the class of a code to the same arguments have the same
-results. -/
-theorem det_codes {O : Oracle} (hO : O.Sound) {P : Program} (hD : CodesBeh O P cd) {j : Int}
-    {B : Value → Prop} {w : Value} (hj : codes cd j = some B) (hbj : B w) {xs : List Value}
-    {n : Int} {r : Value} (ha : apply O P n w xs = .Ok r) :
-    ∀ w0 n0 r0, B w0 → apply O P n0 w0 xs = .Ok r0 → r0 = r := by
-  intro w0 n0 r0 h h0
-  unfold codes at hj
-  split at hj
-  · cases hj
-    obtain ⟨m, hm⟩ := (hD (h.trans hbj.symm) xs r0).mp ⟨n0, h0⟩
-    rw [← Inox.FMono.fapply_none hO] at ha hm
-    exact Inox.FMono.fapply_ok_unique hm ha
-  · cases hj
-
 end Inox.Joined
