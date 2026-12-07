@@ -274,4 +274,77 @@ theorem eval_subst_q {σ : List (native_String × SmtType × SmtTerm)}
       eval_subst_q hσ hok M, hb]
 termination_by structural t
 
+/-! ## Substitution keeps the sorts -/
+
+theorem typeof_apply_plain {f : SmtTerm} (h : plainHead f = true) (x : SmtTerm) :
+    __smtx_typeof (SmtTerm.Apply f x) = __smtx_typeof_apply (__smtx_typeof f) (__smtx_typeof x) := by
+  cases f <;> first | (simp [plainHead] at h; done) | simp only [__smtx_typeof]
+
+/-- The term that a substitution of variables for constants gives a constant is a variable or the
+constant. -/
+theorem substConst_var {σ : List (native_String × SmtType × SmtTerm)}
+    (hσ : ∀ e ∈ σ, e.2.2 = SmtTerm.Var e.1 e.2.1) (s : native_String) (T : SmtType) :
+    substConst σ s T = SmtTerm.Var s T ∨ substConst σ s T = SmtTerm.UConst s T := by
+  unfold substConst
+  split
+  · next e he =>
+    have := List.find?_some he
+    simp only [Bool.and_eq_true, beq_iff_eq] at this
+    left
+    rw [hσ e (List.mem_of_find?_eq_some he), this.1, this.2]
+  · right; rfl
+
+theorem substSmt_numeral {σ : List (native_String × SmtType × SmtTerm)}
+    (hσ : ∀ e ∈ σ, e.2.2 = SmtTerm.Var e.1 e.2.1) {t : SmtTerm} {n : Int}
+    (h : substSmt σ t = SmtTerm.Numeral n) : t = SmtTerm.Numeral n := by
+  cases t <;> simp only [substSmt, reduceCtorEq] at h
+  case Numeral => exact h ▸ rfl
+  case UConst s T => rcases substConst_var hσ s T with h' | h' <;> rw [h'] at h <;> cases h
+
+theorem substSmt_numeral_iff {σ : List (native_String × SmtType × SmtTerm)}
+    (hσ : ∀ e ∈ σ, e.2.2 = SmtTerm.Var e.1 e.2.1) (t : SmtTerm) (n : Int) :
+    substSmt σ t = SmtTerm.Numeral n ↔ t = SmtTerm.Numeral n :=
+  ⟨substSmt_numeral hσ, fun h => by subst h; rfl⟩
+
+/-- Substituting variables for the constants of their names and sorts keeps the sort of a term. -/
+theorem typeof_substSmt {σ : List (native_String × SmtType × SmtTerm)}
+    (hσ : ∀ e ∈ σ, e.2.2 = SmtTerm.Var e.1 e.2.1) (t : SmtTerm) :
+    __smtx_typeof (substSmt σ t) = __smtx_typeof t := by
+  have hc : ∀ s T, __smtx_typeof (substConst σ s T) = __smtx_typeof (SmtTerm.UConst s T) := by
+    intro s T
+    rcases substConst_var hσ s T with h | h <;> rw [h] <;> rfl
+  have hp : ∀ s T, plainHead (substConst σ s T) = true := by
+    intro s T
+    rcases substConst_var hσ s T with h | h <;> rw [h] <;> rfl
+  have hn := substSmt_numeral_iff hσ
+  cases t
+  case UConst s T => exact hc s T
+  case Apply f x =>
+    have ihf := typeof_substSmt hσ f
+    have ihx := typeof_substSmt hσ x
+    cases hf : plainHead f
+    · cases f <;> simp only [plainHead, reduceCtorEq] at hf <;>
+        simp only [substSmt, __smtx_typeof, ihx]
+    · have hf' : plainHead (substSmt σ f) = true := by
+        cases f
+        case UConst s T => exact hp s T
+        all_goals first | exact hf | rfl
+      rw [show substSmt σ (.Apply f x) = .Apply (substSmt σ f) (substSmt σ x) from rfl,
+        typeof_apply_plain hf', typeof_apply_plain hf, ihf, ihx]
+  all_goals
+    simp only [substSmt, __smtx_typeof, typeof_substSmt hσ]
+  all_goals
+    first
+    | rfl
+    | (unfold __smtx_typeof_extract; split <;> split <;> simp_all)
+    | (unfold __smtx_typeof_re_loop; split <;> split <;> simp_all)
+    | (unfold __smtx_typeof_repeat; split <;> split <;> simp_all)
+    | (unfold __smtx_typeof_zero_extend; split <;> split <;> simp_all)
+    | (unfold __smtx_typeof_sign_extend; split <;> split <;> simp_all)
+    | (unfold __smtx_typeof_rotate_left; split <;> split <;> simp_all)
+    | (unfold __smtx_typeof_rotate_right; split <;> split <;> simp_all)
+    | (unfold __smtx_typeof_re_exp; split <;> split <;> simp_all)
+    | (unfold __smtx_typeof_int_to_bv; split <;> split <;> simp_all)
+termination_by structural t
+
 end Inox.Fresh
