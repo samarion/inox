@@ -157,23 +157,54 @@ def topQ : SmtTerm → Bool
 /-- `w` keeps the terms that are not those of universal quantifiers not so. -/
 def QFree (w : SmtTerm → SmtTerm) : Prop := ∀ t, topQ t = false → topQ (w t) = false
 
-theorem tr_ne_exists {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} (e : Expr)
-    (s : native_String) (T : SmtType) (t : SmtTerm) : tr D S Γ e ≠ .exists s T t := by
-  unfold tr
-  split <;> (try split) <;> (try split) <;> (try split) <;> simp [andT, orT] <;>
-    first
-    | (intro h; cases h)
-    | skip
+theorem spine_ne_exists {f : SmtTerm} (hf : ∀ s T t, f ≠ .exists s T t) :
+    ∀ (us : List SmtTerm) (s : native_String) (T : SmtType) (t : SmtTerm),
+      spine f us ≠ .exists s T t
+  | [], s, T, t => hf s T t
+  | a :: as, s, T, t => spine_ne_exists (f := .Apply f a) (fun _ _ _ h => by cases h) as s T t
 
-/-- The term of an expression that is not a quantifier is not that of a universal quantifier. -/
-theorem topQ_tr {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {e : Expr}
-    (h : ∀ ps q, e ≠ .Forall ps q) : topQ (tr D S Γ e) = false := by
-  unfold tr
-  split
-  all_goals first
-    | (exfalso; exact h _ _ rfl)
-    | skip
-  all_goals sorry
+theorem spine_topQ {f : SmtTerm} (hf : topQ f = false) :
+    ∀ (us : List SmtTerm), topQ (spine f us) = false
+  | [] => hf
+  | a :: as => spine_topQ (f := .Apply f a) rfl as
+
+theorem andT_topQ : ∀ ts : List SmtTerm, topQ (andT ts) = false
+  | [] => rfl
+  | _ :: _ => rfl
+
+theorem orT_topQ : ∀ ts : List SmtTerm, topQ (orT ts) = false
+  | [] => rfl
+  | _ :: _ => rfl
+
+theorem andT_ne_exists : ∀ (ts : List SmtTerm) (s : native_String) (T : SmtType) (t : SmtTerm),
+    andT ts ≠ .exists s T t
+  | [], _, _, _ => fun h => by cases h
+  | _ :: _, _, _, _ => fun h => by cases h
+
+theorem orT_ne_exists : ∀ (ts : List SmtTerm) (s : native_String) (T : SmtType) (t : SmtTerm),
+    orT ts ≠ .exists s T t
+  | [], _, _, _ => fun h => by cases h
+  | _ :: _, _, _, _ => fun h => by cases h
+
+/-- The term of an expression of the fragment is not an existential quantifier. -/
+theorem tr_ne_exists {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+    (h : HasTy D S Γ e T) : ∀ s U t, tr D S Γ e ≠ .exists s U t := by
+  induction h with
+  | @and Γ es _ _ => simp only [tr, trs_eq]; exact andT_ne_exists _
+  | @or Γ es _ _ => simp only [tr, trs_eq]; exact orT_ne_exists _
+  | @invoke Γ s args hs _ _ _ =>
+    simp only [tr, hs, trs_eq]; exact spine_ne_exists (fun _ _ _ h => by cases h) _
+  | @app Γ f args As B s hs hf _ _ _ _ =>
+    simp only [tr, tyE_eq hf, hs, trs_eq]; exact spine_ne_exists (fun _ _ _ h => by cases h) _
+  | assume _ _ _ ihb => simpa [tr] using ihb
+  | assumeAll _ _ _ _ ihb => simpa [tr] using ihb
+  | @adt Γ c d i fs args hc _ _ _ =>
+    simp only [tr, hc, trs_eq]; exact spine_ne_exists (fun _ _ _ h => by cases h) _
+  | @tuple Γ es Ts hT hl hes _ =>
+    obtain ⟨_, d, _, _, _, hT'⟩ := fragTy_tuple hT
+    simp only [tr, tyEs_of hl hes, hT', trs_eq]; exact spine_ne_exists (fun _ _ _ h => by cases h) _
+  | all => intro s U t h; simp [tr, paramPairs, ptys, exs] at h
+  | _ => intro s U t h; simp only [tr] at h; (try split at h) <;> (try split at h) <;> simp_all
 
 section Reach
 variable (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
@@ -315,6 +346,7 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
     simp [tr, hx, reachesW] at hr
   | int i => intro env v hE he M hw hc hV N w hN hT K hK c hr; simp [tr, reachesW] at hr
   | bool b => intro env v hE he M hw hc hV N w hN hT K hK c hr; simp [tr, reachesW] at hr
+  | all => intro env v hE he M hw hc hV N w hN hT K hK c hr; simp [tr, paramPairs, ptys, exs, reachesW] at hr
   | ite htc _ _ ihc iha ihb =>
     intro env v hE he M hw hc hV N w hN hT K hK c hr
     rw [feval] at he
@@ -835,6 +867,76 @@ theorem assumed_or (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : Pr
 end Lists
 
 set_option maxHeartbeats 1600000 in
+/-- An expression of the fragment whose term is that of a universal quantifier is the quantifier
+under assumptions: where it is true, so is the quantifier, which has the same term. -/
+theorem quant_of_topQ (hS : SigOk D S) {n : Int} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+    (h : HasTy D S Γ e T) :
+    topQ (tr D S Γ e) = true → ∀ env, feval G O P n env e = .Ok (.BoolV true) →
+      ∃ x T' q, QBinder D S x T' ∧ HasTy D S ((x, T') :: Γ) q .BooleanType ∧
+        tr D S Γ e = tr D S Γ (.Forall [.Param x T'] q) ∧
+        feval G O P n env (.Forall [.Param x T'] q) = .Ok (.BoolV true) := by
+  induction h with
+  | all hB _ _ hq _ => intro _ env he; exact ⟨_, _, _, hB, hq, rfl, he⟩
+  | assume _ _ _ ihb =>
+    intro ht env he
+    rw [feval] at he
+    ok_split he
+    rename_i x hx
+    cases x
+    · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
+      cases he
+    · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
+      obtain ⟨x, T', q, hB, hq, htr, hf⟩ := ihb (by simpa only [tr] using ht) env he
+      exact ⟨x, T', q, hB, hq, by simpa only [tr] using htr, hf⟩
+  | assumeAll _ _ _ _ ihb =>
+    intro ht env he
+    rw [feval] at he
+    ok_split he
+    rename_i x hx
+    cases x
+    · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
+      cases he
+    · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
+      obtain ⟨x, T', q, hB, hq, htr, hf⟩ := ihb (by simpa only [tr] using ht) env he
+      exact ⟨x, T', q, hB, hq, by simpa only [tr] using htr, hf⟩
+  | @not Γ a ha _ =>
+    intro ht
+    exfalso
+    cases hta : tr D S Γ a <;> simp only [tr, hta, topQ, reduceCtorEq] at ht
+    exact tr_ne_exists ha _ _ _ hta
+  | @and Γ es _ _ => intro ht; simp only [tr, trs_eq, andT_topQ, reduceCtorEq] at ht
+  | @or Γ es _ _ => intro ht; simp only [tr, trs_eq, orT_topQ, reduceCtorEq] at ht
+  | @invoke Γ s args hs _ _ _ =>
+    intro ht; simp only [tr, hs, trs_eq] at ht; rw [spine_topQ] at ht
+    · cases ht
+    · rfl
+  | @app Γ f args As B s hs hf _ _ _ _ =>
+    intro ht; simp only [tr, tyE_eq hf, hs, trs_eq] at ht; rw [spine_topQ] at ht
+    · cases ht
+    · rfl
+  | @adt Γ c d i fs args hc _ _ _ =>
+    intro ht; simp only [tr, hc, trs_eq] at ht; rw [spine_topQ] at ht
+    · cases ht
+    · rfl
+  | @tuple Γ es Ts hT hl hes _ =>
+    obtain ⟨_, d, _, _, _, hT'⟩ := fragTy_tuple hT
+    intro ht; simp only [tr, tyEs_of hl hes, hT', trs_eq] at ht; rw [spine_topQ] at ht
+    · cases ht
+    · rfl
+  | @u2s Γ a w ha _ | @s2u Γ a w ha _ =>
+    intro ht
+    exfalso
+    have hty := tr_typeof hS ha
+    simp only [tr] at ht
+    cases hta : tr D S Γ a <;> simp only [hta, topQ, reduceCtorEq] at ht
+    rename_i x
+    cases x <;> simp only [topQ, reduceCtorEq] at ht
+    rw [hta] at hty
+    simp only [__smtx_typeof, native_ite] at hty
+    split at hty <;> (try split at hty) <;> simp [trT] at hty
+  | _ => intro ht; simp only [tr] at ht; (try split at ht) <;> (try split at ht) <;> simp [topQ] at ht
+
+set_option maxHeartbeats 1600000 in
 /-- The assumptions that evaluation goes through hold: where an expression of the fragment has a
 value in the models where the calls and the variables agree, the term of each assumption that its
 evaluation goes through, through `w` and under literals that have their values in a model where
@@ -850,6 +952,7 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     simp [assumesW] at hr
   | int i => intro env v hE he M hw hc hV N w hN hT K hK φ hr; simp [assumesW] at hr
   | bool b => intro env v hE he M hw hc hV N w hN hT K hK φ hr; simp [assumesW] at hr
+  | all => intro env v hE he M hw hc hV N w hN hT K hK φ hr; simp [assumesW] at hr
   | ite htc _ _ ihc iha ihb =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
     rw [feval] at he
@@ -1114,16 +1217,11 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
       rcases hr with (hr | hr) | hr
       · rw [← hr]
-        by_cases hpq : ∃ x T q, p = .Forall [.Param x T] q
-        · obtain ⟨x, T', q, rfl⟩ := hpq
-          cases htp with
-          | all hB _ _ hq => exact .inr ⟨x, T', q, hB, hq, rfl, eval_bool_ok hx⟩
-        · refine .inl <| .intro (fun hW => hW _ (topQ_tr ?_)) <| (hT _ _ htp).trans
+        cases hq : topQ (tr D S Γ p)
+        · exact .inl <| .intro (fun hW => hW _ hq) <| (hT _ _ htp).trans
             ((ev hO hty hS hPD hct htp env _ hE (eval_bool_ok hx)).2 M hw hc hV)
-          intro ps q hp
-          subst hp
-          cases htp with
-          | all => exact hpq ⟨_, _, _, rfl⟩
+        · obtain ⟨x, T', q, hB, hq', htr, hf⟩ := quant_of_topQ hS htp hq env (eval_bool_ok hx)
+          exact .inr ⟨x, T', q, hB, hq', by rw [← htr], hf⟩
       · exact ihp env _ hE (eval_bool_ok hx) M hw hc hV N w hN hT K hK φ hr
       · exact ihb env v hE he M hw hc hV N w hN hT K hK φ hr
   | assumeAll hB hq _ _ ihb =>
