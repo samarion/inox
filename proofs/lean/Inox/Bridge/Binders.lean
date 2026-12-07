@@ -128,6 +128,15 @@ theorem capFree_tr {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     rfl
   | _ => simp only [tr]; (try split) <;> (try split) <;> simp_all [capFree]
 
+/-- Substituting terms without variables and binders into the term of an expression of the
+fragment gives its value where the constants have the values of the terms. -/
+theorem eval_subst_noVarB {S : List Sig} {σ : List (native_String × SmtType × SmtTerm)}
+    (hσ : ∀ e ∈ σ, Unreserved e.1 ∧ plainHead e.2.2 = true) (hnv : ∀ e ∈ σ, noVarB e.2.2 = true)
+    (M : SmtModel) {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Γ e T) :
+    __smtx_model_eval M (substSmt σ (tr D S Γ e)) =
+      __smtx_model_eval (setConsts M (bindingValues M σ)) (tr D S Γ e) :=
+  eval_subst_q hσ (fun s U _ => stable_of_noVarB hnv s U) M _ (capFree_tr h)
+
 end CapFree
 
 theorem applyAll_setConsts (M : SmtModel) (σ : List (native_String × SmtType × SmtValue)) :

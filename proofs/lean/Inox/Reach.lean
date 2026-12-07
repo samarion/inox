@@ -157,6 +157,44 @@ def topQ : SmtTerm → Bool
 /-- `w` keeps the terms that are not those of universal quantifiers not so. -/
 def QFree (w : SmtTerm → SmtTerm) : Prop := ∀ t, topQ t = false → topQ (w t) = false
 
+/-- Substituting terms without binders keeps the terms that are not those of universal
+quantifiers not so. -/
+theorem qFree_substSmt {σ : List (native_String × SmtType × SmtTerm)}
+    (hσ : ∀ e ∈ σ, noBinder e.2.2 = true) : QFree (substSmt σ) := by
+  have hc : ∀ c U, topQ (substConst σ c U) = false := by
+    intro c U
+    unfold substConst
+    split
+    · next e he =>
+      have := hσ e (List.mem_of_find?_eq_some he)
+      revert this
+      generalize e.2.2 = u
+      intro hu
+      cases u <;> try rfl
+      rename_i x
+      cases x <;> simp_all [topQ, noBinder]
+    · rfl
+  intro t ht
+  cases t <;> try rfl
+  case UConst c U => exact hc c U
+  case not x =>
+    cases x <;> try rfl
+    case «exists» => simp [topQ] at ht
+    case UConst c U =>
+      simp only [substSmt, topQ]
+      split
+      · next h =>
+        have := hc c U
+        have he := SmtTerm.not.inj h
+        unfold substConst at he
+        split at he
+        · next e hf =>
+          have := hσ e (List.mem_of_find?_eq_some hf)
+          rw [he] at this
+          simp [noBinder] at this
+        · cases he
+      · rfl
+
 theorem spine_ne_exists {f : SmtTerm} (hf : ∀ s T t, f ≠ .exists s T t) :
     ∀ (us : List SmtTerm) (s : native_String) (T : SmtType) (t : SmtTerm),
       spine f us ≠ .exists s T t

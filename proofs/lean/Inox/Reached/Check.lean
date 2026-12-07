@@ -65,6 +65,7 @@ def reachesBody (eqs : List Equation) (K : List (SmtTerm × Bool)) (c c' : SmtTe
   eqs.any fun e => match __eo_to_smt e.term with
     | .eq lhs rhs =>
       decide (smtHead lhs = smtHead c') && paramsB e.params (smtArgs c') &&
+        (smtArgs c').all noVarB &&
         reachesW (substSmt (bindParams e.params (smtArgs c'))) K c true rhs
     | _ => false
 
@@ -305,7 +306,7 @@ def reachesLam (D : List Data) (K : List (SmtTerm × Bool)) (c : SmtTerm) (e : E
   match (sigOf e).params, smtArgs t, __eo_to_smt e.term with
   | (l, C) :: _, u :: us, .eq _ rhs =>
     decide (smtHead t = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty) &&
-      paramsB e.params (.UConst (nm l) (trT D C) :: us) &&
+      paramsB e.params (.UConst (nm l) (trT D C) :: us) && us.all noVarB &&
       (decide (u = .UConst (nm l) (trT D C)) ||
         decide (known K (.eq (.UConst (nm l) (trT D C)) u) = some true) ||
         decide (known K (.eq u (.UConst (nm l) (trT D C))) = some true)) &&
@@ -350,6 +351,7 @@ of the function of `c'` has it, with the arguments of `c'` for its parameters. -
 def assumesBody (D : List Data) (S : List Sig) (eqs : List Equation) (K : List (SmtTerm × Bool))
     (ψ c' : SmtTerm) : Bool :=
   eqs.any fun e => decide (smtHead (lhsOf e) = smtHead c') && paramsB e.params (smtArgs c') &&
+    (smtArgs c').all noVarB &&
     assumesW D S (sigOf e).params (substSmt (bindParams e.params (smtArgs c'))) K ψ (bodyOf e) &&
     noBinder ψ
 
@@ -384,7 +386,7 @@ def bodyInstB (D : List Data) (S : List Sig) (eqs : List Equation) (K : List (Sm
         let φ := substSmt σ (tr D S (sigOf e).params a)
         assumesW D S (sigOf e).params (substSmt σ) K φ (bodyOf e) &&
           match φ with
-          | .not (.exists s T (.not b)) => (consts ψ).any fun kc =>
+          | .not (.exists s T (.not b)) => noBinder b && (consts ψ).any fun kc =>
             paramsB ((s, T) :: e.params) (.UConst kc.1 kc.2 :: smtArgs c') &&
               decide (ψ = substVar s T (.UConst kc.1 kc.2) b)
           | _ => false

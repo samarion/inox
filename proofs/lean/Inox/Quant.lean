@@ -296,7 +296,7 @@ theorem eval_bounds {S : List Sig} {ps : List (Id × Ty)} (hB : ∀ p ∈ ps, QB
     __smtx_model_eval (pushAll M (ptys D ps) ws)
         (substSmt (boundSubst (ptys D ps)) (tr D S (ps ++ Γ) b)) =
       __smtx_model_eval (boundModels D M ps ws) (tr D S (ps ++ Γ) b) := by
-  rw [eval_subst _ _ _ (noBinder_tr hb),
+  rw [eval_subst_q (ok := freshIn (ps ++ Γ)) ?_ ?_ _ _ (capFree_tr hb),
     bindingValues_pushAll _ _ _ (nodup_ptys hn) (by rw [length_ptys]; exact hl)]
   · rfl
   · intro e he
@@ -305,6 +305,17 @@ theorem eval_bounds {S : List Sig} {ps : List (Id × Ty)} (hB : ∀ p ∈ ps, QB
     simp only [ptys, List.mem_map] at hk
     obtain ⟨p, hp, rfl⟩ := hk
     exact ⟨(hB p hp).unreserved, rfl⟩
+  · intro s U hs e he M' v
+    simp only [boundSubst, List.mem_map] at he
+    obtain ⟨k, hk, rfl⟩ := he
+    simp only [ptys, List.mem_map] at hk
+    obtain ⟨p, hp, rfl⟩ := hk
+    simp only [freshIn, List.all_eq_true, bne_iff_ne, ne_eq] at hs
+    have hps := hs p (List.mem_append_left _ hp)
+    simp only [__smtx_model_eval, native_model_var_lookup, native_model_push]
+    split
+    · next hk => cases hk; exact absurd rfl hps
+    · rfl
 
 theorem wf_bounds {M : SmtModel} (hw : model_wf M) {ps : List (Id × Ty)} {ws : List SmtValue}
     (ht : TypedAll M (ptys D ps) ws) : model_wf (boundModels D M ps ws) := by

@@ -441,4 +441,15 @@ theorem stable_of_noVarB {σ : List (native_String × SmtType × SmtTerm)}
     (hσ : ∀ e ∈ σ, noVarB e.2.2 = true) (s : native_String) (T : SmtType) : Stable σ s T :=
   fun e he M v => eval_push_noVarB M s T v _ (hσ e he)
 
+/-- Substitution never takes binders away. -/
+theorem noBinder_of_substSmt (σ : List (native_String × SmtType × SmtTerm)) (t : SmtTerm)
+    (h : noBinder (substSmt σ t) = true) : noBinder t = true := by
+  cases t
+  case UConst => rfl
+  all_goals
+    (try simp only [substSmt, noBinder, Bool.and_eq_true] at h)
+    (try simp only [noBinder, Bool.and_eq_true, noBinder_of_substSmt σ _ h])
+    (try simp_all [noBinder, substSmt, noBinder_of_substSmt σ])
+termination_by structural t
+
 end Inox.Fresh
