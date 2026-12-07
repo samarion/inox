@@ -627,6 +627,15 @@ theorem cmp_of_kind {D : List Data} (hF : FoData D) {S : List Sig} {k : K}
     | fn ks b => exact .inr ⟨_, _, rfl, hfn⟩
     | _ => cases hfn
 
+/-- Whether `T` is the type of integers or of Booleans, those of the quantifiers of bodies. -/
+def primTy : Ty → Bool
+  | .IntegerType => true
+  | .BooleanType => true
+  | _ => false
+
+theorem primTy_spec {T : Ty} (h : primTy T = true) : T = .IntegerType ∨ T = .BooleanType := by
+  cases T <;> simp_all [primTy]
+
 mutual
 /-- The kind of the type of `e`, if it is an expression of the fragment. -/
 def infer (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Option K
@@ -724,6 +733,13 @@ def infer (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Optio
     | _ => none
   | .Assume p b =>
     if infer D S Γ p = some .bool || inferForall D S Γ p then infer D S Γ b else none
+  | .Forall ps q =>
+    match ps with
+    | [.Param x T] =>
+      if primTy T && bindsTy D T &&
+          S.all (fun s => x != s.name) && decide (Unreserved (nm x)) && (Γ.lookup x).isNone &&
+          decide (infer D S ((x, T) :: Γ) q = some .bool) then some .bool else none
+    | _ => none
   | .ADT c [] args =>
     match findCtor D c with
     | some (d, _, fs) =>
@@ -1397,6 +1413,22 @@ theorem infer_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (I
           simp only [Expr.Assume.sizeOf_spec, Expr.Forall.sizeOf_spec]; omega
         exact .assumeAll hB (infer_sound hD hF S ((x, T) :: Γ) q .bool hq) (infer_sound hD hF S Γ b k h)
     · cases h
+  | .Forall ps q, k, h => by
+    simp only [infer] at h
+    split at h
+    · rename_i x T
+      split at h
+      · rename_i hc
+        simp only [Option.some.injEq] at h; subst h
+        simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, bne_iff_ne, ne_eq,
+          Option.isNone_iff_eq_none] at hc
+        obtain ⟨⟨⟨⟨⟨hT, hb⟩, hs⟩, hu⟩, hx⟩, hq⟩ := hc
+        have hTT := primTy_spec hT
+        have : sizeOf q < sizeOf (Expr.Forall [.Param x T] q) := by
+          simp only [Expr.Forall.sizeOf_spec]; omega
+        exact .all (bindsTy_spec hF hb hs hu) hTT hx (infer_sound hD hF S ((x, T) :: Γ) q .bool hq)
+      · cases h
+    · cases h
   | .ADT c [] args, k, h => by
     simp only [infer] at h
     split at h
@@ -1453,7 +1485,7 @@ theorem infer_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (I
       · cases h
     · cases h
   | .Let _ _ _, k, h | .Lambda _ _, k, h
-  | .Forall _ _, k, h | .UninterpretedCall _ _ _, k, h | .Error, k, h | .CharLiteral _, k, h
+  | .UninterpretedCall _ _ _, k, h | .Error, k, h | .CharLiteral _, k, h
   | .FPLiteral _ _ _, k, h
   | .StringLiteral _, k, h | .UnitLiteral, k, h | .RoundNearestTiesToEven, k, h
   | .RoundNearestTiesToAway, k, h | .RoundTowardPositive, k, h | .RoundTowardNegative, k, h
