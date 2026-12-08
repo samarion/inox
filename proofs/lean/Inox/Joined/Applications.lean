@@ -4,6 +4,7 @@ import Inox.Joined.LamCodes
 import Inox.Joined.LamTy
 import Inox.Joined.LamSame
 import Inox.Joined.FnArgs
+import Inox.Joined.FnClo
 
 namespace Inox.Joined
 
@@ -748,6 +749,21 @@ noncomputable def appFun (cd : Value → Int) (O : Oracle) (R : InputRead) (K : 
       else .Stuck
     | none => .Stuck
   | _ => .Stuck
+
+/-- `appFun` answers a code and arguments as it answers the code and the same arguments up to
+closures of the same function and code (`SameArg`): it relates the values of the input to the
+arguments through their kinds only. -/
+theorem appFun_congr {O : Oracle} {R : InputRead} {K : Id → Option Id} {C : Codes} {τ : List (Id × Id)}
+    {fg : List (Ty × Id)} {Ts : List Ty} {U : Ty} {j : Int} {vs vs' : List Value}
+    (hs : List.Forall₂ SameArg vs vs') :
+    appFun cd O R K C τ fg Ts U (.IntV j :: vs) = appFun cd O R K C τ fg Ts U (.IntV j :: vs') := by
+  simp only [appFun]
+  split
+  · refine dite_choose_congr (α := Value) (f := fun r => Result.Ok (lowerIn cd K τ U r)) ?_ _
+    intro r
+    exact ⟨fun ⟨xs, h1, h2⟩ => ⟨xs, vks_sameArgs h1 hs, h2⟩,
+      fun ⟨xs, h1, h2⟩ => ⟨xs, vks_sameArgs h1 (sameArgs_symm hs), h2⟩⟩
+  · rfl
 
 /-- The type of the uninterpreted function `f` that definitions call. -/
 def InputRead.unintTy (R : InputRead) (f : Id) : Ty :=
@@ -5590,8 +5606,15 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
             by simp only [appGraph, hT], fun j vs v _ hv => ?_⟩
           rw [hLμ, hLτ] at hres
           exact appFun_ty hdm hres _ v hv
-        · intro vs vs' h1 h2 he
-          exact trVs_inj_plain hD hSD vs vs' _ hAs (hasVs_iff.mpr h1) (hasVs_iff.mpr h2) he
+        · rintro h ⟨Ts, U, hT, -⟩ g hg j vs vs' h1 h2 he
+          rw [hLap] at hT
+          simp only [appGraph, hT, Option.some.injEq] at hg
+          subst hg
+          exact appFun_congr (sameArgs_of_trV (fun v v' A hA => trV_inj_plain hD hSD v v' A hA)
+            (fun A hA' => by
+              have := hAs A hA'
+              revert this
+              cases A <;> simp) h1 h2 he)
       · cases hps
     -- the functions that say where applications of function values fail do so in that typing
     have hFailS : ∀ s ∈ freeSigs r, s.fail = true →
@@ -5631,8 +5654,15 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
         · rintro h ⟨Ts, U, hT, -⟩
           rw [hLap] at hT
           exact ⟨appFun cd O R (L.sig R).ctors (codes cd) L.τ L.fg Ts U, by simp only [appGraph, hT]⟩
-        · intro vs vs' h1 h2 he
-          exact trVs_inj_plain hD hSD vs vs' _ hAs (hasVs_iff.mpr h1) (hasVs_iff.mpr h2) he
+        · rintro h ⟨Ts, U, hT, -⟩ g hg j vs vs' h1 h2 he
+          rw [hLap] at hT
+          simp only [appGraph, hT, Option.some.injEq] at hg
+          subst hg
+          exact appFun_congr (sameArgs_of_trV (fun v v' A hA => trV_inj_plain hD hSD v v' A hA)
+            (fun A hA' => by
+              have := hAs A hA'
+              revert this
+              cases A <;> simp) h1 h2 he)
       · cases hps
     refine ⟨bs', hbs', hl', hvs', hvsT', hRa, ?_,
       freeOk_of_bodiesApp _ (dataOk_of_check hsrc'.1.1.1.1) (foData_of_check hsrc'.1.1.1.1)

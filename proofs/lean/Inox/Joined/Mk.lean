@@ -166,8 +166,8 @@ theorem mkTyping_fun {Hs : List Ty → Ty → Id → Prop} {D : List Data} {f : 
 
 /-- With the typing `mkTyping`, a dispatcher of the function values from `As` to `B` is one of
 the typing of the programs without function equality, where the functions `h` of the type answer
-the codes and arguments of the types `As` by values of the type of the dispatcher, and the
-arguments of these types with the same SMT values are the same: the application of a closure
+the codes and arguments of the types `As` by values of the type of the dispatcher, with the
+same answer at arguments of these types with the same SMT values: the application of a closure
 `mkClo h ps j` is the answer of `h` at the code `j` and the arguments, and closures of the
 same SMT value call the same function on the same code. -/
 theorem appSig_mk {Hs : List Ty → Ty → Id → Prop} {G : Graph} {O : Oracle} {P : Program}
@@ -179,8 +179,9 @@ theorem appSig_mk {Hs : List Ty → Ty → Id → Prop} {G : Graph} {O : Oracle}
     (hgr : ∀ h, Hs As B h → ∃ g, G h = some g ∧ ∀ j vs v,
       List.Forall₂ (@HasV (mkTyping Hs) D) vs As → g (.IntV j :: vs) = .Ok v →
         @HasV (mkTyping Hs) D v s.ret)
-    (hinj : ∀ vs vs', List.Forall₂ (@HasV (mkTyping Hs) D) vs As →
-      List.Forall₂ (@HasV (mkTyping Hs) D) vs' As → vs.map (trV D) = vs'.map (trV D) → vs = vs') :
+    (hinv : ∀ h, Hs As B h → ∀ g, G h = some g → ∀ j vs vs',
+      List.Forall₂ (@HasV (mkTyping Hs) D) vs As → List.Forall₂ (@HasV (mkTyping Hs) D) vs' As →
+      vs.map (trV D) = vs'.map (trV D) → g (.IntV j :: vs) = g (.IntV j :: vs')) :
     @AppSig (mkTyping Hs) _ G O P D s := by
   let _ := mkTyping Hs
   refine ⟨happ, hGs, hno, fun n f vs v hvs ha => ?_, fun n f vs v f' vs' hvs hvs' he ha => ?_,
@@ -202,11 +203,12 @@ theorem appSig_mk {Hs : List Ty → Ty → Id → Prop} {G : Graph} {O : Oracle}
       simp only [mkClo, trV] at this
       injection this
     obtain ⟨rfl, rfl⟩ := mkClo_same (funCode_eq_iff.1 hc)
-    obtain rfl := hinj vs vs' hvs1 hvs1' he.2
     obtain ⟨g, hg, -⟩ := hgr h hH
     have hn := Inox.Lowered.fapply_mkClo_fuel ha
     rw [Inox.Lowered.fapply_mkClo hg hnd j (hlen.trans hvs1.length_eq.symm) hn] at ha
-    exact ⟨n, v, by rw [Inox.Lowered.fapply_mkClo hg hnd' j (hlen'.trans hvs1.length_eq.symm) hn, ha], rfl⟩
+    exact ⟨n, v, by
+      rw [Inox.Lowered.fapply_mkClo hg hnd' j (hlen'.trans hvs1'.length_eq.symm) hn,
+        ← hinv h hH g hg j vs vs' hvs1 hvs1' he.2, ha], rfl⟩
   · have hT' : T = .FunctionType As B := by
       rw [← List.head?_map, hps] at hT
       simpa using hT.symm
@@ -222,15 +224,16 @@ theorem appSig_mk {Hs : List Ty → Ty → Id → Prop} {G : Graph} {O : Oracle}
 /-- A function of Logos that says where the applications of function values of a type fail
 (`FailSig`), in the typing `mkTyping Hs`: the applications of closures `mkClo` fail where their
 graph does, and closures with the same codes, applied to arguments of the same SMT values, have
-the same graph and the same arguments. -/
+the same graph, which answers these arguments alike. -/
 theorem failSig_mk {Hs : List Ty → Ty → Id → Prop} {G : Graph} {O : Oracle} {P : Program}
     {D : List Data} {s : Sig} {As : List Ty} {B : Ty} (hret : s.ret = .BooleanType)
     (hGs : G s.name = none)
     (hno : match P with | .Program fs _ _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd)
     (happ : s.app = false) (hps : s.params.map Prod.snd = .FunctionType As B :: As)
     (hgr : ∀ h, Hs As B h → ∃ g, G h = some g)
-    (hinj : ∀ vs vs', List.Forall₂ (@HasV (mkTyping Hs) D) vs As →
-      List.Forall₂ (@HasV (mkTyping Hs) D) vs' As → vs.map (trV D) = vs'.map (trV D) → vs = vs') :
+    (hinv : ∀ h, Hs As B h → ∀ g, G h = some g → ∀ j vs vs',
+      List.Forall₂ (@HasV (mkTyping Hs) D) vs As → List.Forall₂ (@HasV (mkTyping Hs) D) vs' As →
+      vs.map (trV D) = vs'.map (trV D) → g (.IntV j :: vs) = g (.IntV j :: vs')) :
     @FailSig (mkTyping Hs) _ G O P D s := by
   let _ := mkTyping Hs
   refine ⟨hret, hGs, hno, happ, fun f vs f' vs' hvs hvs' he hnf hF => hnf fun n a ha => ?_⟩
@@ -245,11 +248,12 @@ theorem failSig_mk {Hs : List Ty → Ty → Id → Prop} {G : Graph} {O : Oracle
     simp only [mkClo, trV] at this
     injection this
   obtain ⟨rfl, rfl⟩ := mkClo_same (funCode_eq_iff.1 hc)
-  obtain rfl := hinj vs vs' hvs1 hvs1' he.2
   obtain ⟨g, hg⟩ := hgr h hH
   have hn := Inox.Lowered.fapply_mkClo_fuel ha
   rw [Inox.Lowered.fapply_mkClo hg hnd j (hlen.trans hvs1.length_eq.symm) hn] at ha
-  exact hF n a (by rw [Inox.Lowered.fapply_mkClo hg hnd' j (hlen'.trans hvs1.length_eq.symm) hn, ha])
+  exact hF n a (by
+    rw [Inox.Lowered.fapply_mkClo hg hnd' j (hlen'.trans hvs1'.length_eq.symm) hn,
+      ← hinv h hH g hg j vs vs' hvs1 hvs1' he.2, ha])
 
 end Typing
 

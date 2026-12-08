@@ -1221,7 +1221,8 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
 
 /-- The function `s` of Logos applies the function values of a type (a dispatcher of the
 reading with the hints for function values): the link answers it with no graph, its parameters
-are a function value and its arguments, of plain types, and its result is the function values'.
+are a function value and its arguments, of plain types or function values, and its result is the
+function values'.
 The typing of function values that the link theorem picks (`mkTyping`, `linkHs`) then makes it a dispatcher
 (`AppSig`). -/
 def appSigOk (r : TermSteps) (L : Link) (s : Sig) : Bool :=
@@ -1230,12 +1231,14 @@ def appSigOk (r : TermSteps) (L : Link) (s : Sig) : Bool :=
   let SD := plainDatas (dataOf r)
   SD.all (plainData (dataOf r) SD) &&
   match s.params.map Prod.snd with
-  | .FunctionType As B :: As' => tysEqB As As' && tyEq 100 B s.ret && As.all (plainQField SD)
+  | .FunctionType As B :: As' => tysEqB As As' && tyEq 100 B s.ret &&
+    As.all (fun A => plainQField SD A || A matches .FunctionType _ _)
   | _ => false
 
 /-- The function `s` of Logos says where the applications of the function values of a type fail
 (the reading with the hints for function values): the link answers it with no graph, it is of
-Booleans, and its parameters are a function value and its arguments, of plain types. The typing
+Booleans, and its parameters are a function value and its arguments, of plain types or function
+values. The typing
 of function values that the link theorem picks (`mkTyping`, `linkHs`) then makes it say where
 they fail (`FailSig`). -/
 def failSigOk (r : TermSteps) (L : Link) (s : Sig) : Bool :=
@@ -1245,7 +1248,8 @@ def failSigOk (r : TermSteps) (L : Link) (s : Sig) : Bool :=
   let SD := plainDatas (dataOf r)
   SD.all (plainData (dataOf r) SD) &&
   match s.params.map Prod.snd with
-  | .FunctionType As _ :: As' => tysEqB As As' && As.all (plainQField SD)
+  | .FunctionType As _ :: As' => tysEqB As As' &&
+    As.all (fun A => plainQField SD A || A matches .FunctionType _ _)
   | _ => false
 
 /-- The conjunct `e` of the query with the constants that name the closures of lambdas read as
