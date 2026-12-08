@@ -1147,6 +1147,36 @@ def Link.typedVar (L : Link) (R : InputRead) (r : TermSteps) (x : Id) (T : Ty) :
       | _ => false
   | _, _ => false
 
+/-- The variable `y` of the query of the type `T` names the closures of a closed lambda of the
+link (`lm`), which the link lowers to the closure that applies their code through the function `h`
+of `fnT` of the lambda, of as many arguments as `T`: as `typedVar` asks of `h`. -/
+def Link.lamVar (L : Link) (R : InputRead) (r : TermSteps) (y : Id) (T : Ty) : Bool :=
+  (kind (dataOf r) T).isSome &&
+  match T, L.lm.lookup y with
+  | .FunctionType As B, some (_, _, h) => L.fnT.lookup h == some As.length &&
+      match L.appTy R h with
+      | some (.FunctionType _ U) => resOk (dataOf r) L.μ L.τ U B
+      | _ => false
+  | _, _ => false
+
+theorem lamVar_spec {L : Link} {R : InputRead} {r : TermSteps} {y : Id} {T : Ty}
+    (hv : L.lamVar R r y T = true) : (kind (dataOf r) T).isSome = true ∧
+    ∃ As B ps b h Ts U, T = .FunctionType As B ∧ L.lm.lookup y = some (ps, b, h) ∧
+      L.fnT.lookup h = some As.length ∧ L.appTy R h = some (.FunctionType Ts U) ∧
+      resOk (dataOf r) L.μ L.τ U B = true := by
+  unfold Link.lamVar at hv
+  simp only [Bool.and_eq_true] at hv
+  obtain ⟨hk, hv⟩ := hv
+  refine ⟨hk, ?_⟩
+  split at hv
+  · next As B ps b h hh =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at hv
+    obtain ⟨hn, hv⟩ := hv
+    split at hv
+    · next Ts U hT => exact ⟨As, B, ps, b, h, Ts, U, rfl, hh, hn, hT, hv⟩
+    · cases hv
+  · cases hv
+
 theorem typedVar_spec {L : Link} {R : InputRead} {r : TermSteps} {x : Id} {T : Ty}
     (hv : L.typedVar R r x T = true) : (kind (dataOf r) T).isSome = true ∧
     ∃ As B h Ts U, T = .FunctionType As B ∧ L.ψ.lookup x = some h ∧
