@@ -124,7 +124,7 @@ noncomputable def lamNorm (P : Program) : Value → Value
   | .ClosureV ps b (.Env tys vs) => open Classical in
     if ¬IsExt P ∧ (param_types ps).all intOrBool = true ∧
         inScope (param_ids ps ++ capsOf ps b) b = true then
-      .ClosureV ps b (.Env [] (canon (capsOf ps b) vs))
+      .ClosureV ps b (.Env tys (canon (capsOf ps b) vs))
     else .ClosureV ps b (.Env tys vs)
   | v => v
 
@@ -166,9 +166,9 @@ theorem codesBeh_lamCode {O : Oracle} (hO : O.Sound) (P : Program) :
 outside programs that compare functions. -/
 theorem lamCode_clo {O : Oracle} {P : Program} {ps : List Param} {b : Expr} (hE : ¬IsExt P)
     (hp : (param_types ps).all intOrBool = true)
-    (hs : inScope (param_ids ps ++ capsOf ps b) b = true) {tys tys' : List TypeBinding}
+    (hs : inScope (param_ids ps ++ capsOf ps b) b = true) {tys : List TypeBinding}
     {vs vs' : List Binding} (hv : ∀ x ∈ capsOf ps b, lookup_var vs x = lookup_var vs' x) :
-    lamCode O P (.ClosureV ps b (.Env tys vs)) = lamCode O P (.ClosureV ps b (.Env tys' vs')) := by
+    lamCode O P (.ClosureV ps b (.Env tys vs)) = lamCode O P (.ClosureV ps b (.Env tys vs')) := by
   have hc : canon (capsOf ps b) vs = canon (capsOf ps b) vs' := canon_congr _ hv
   simp only [lamCode, lamNorm]
   rw [if_pos (show ¬IsExt P ∧ _ from ⟨hE, hp, hs⟩), if_pos (show ¬IsExt P ∧ _ from ⟨hE, hp, hs⟩),

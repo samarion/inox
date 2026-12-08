@@ -1472,12 +1472,15 @@ theorem appFun_ok {O : Oracle} {R : InputRead} {K : Id → Option Id}
     · cases h
   · cases h
 
-theorem appFun_app {O : Oracle} (hO : O.Sound) {R : InputRead}
-    {K : Id → Option Id} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
+/-- `appFun` answers with the lowering of the value of an application whose function value has
+the code `j` and whose arguments are related to `xs'`, where all such applications that have
+values have the same one. -/
+theorem appFun_app' {O : Oracle} {R : InputRead} {K : Id → Option Id}
     {C : Codes} {τ : List (Id × Id)} {Ts : List Ty} {U : Ty} {j : Int} {w : Value}
     {B : Value → Prop} {xs xs' : List Value} {n : Int} {r : Value} (hw : C j = some B) (hbw : B w)
-    (hTs : ∀ xs, List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts → ∀ x ∈ xs, CloFree x)
-    (hdet : ∀ w0 n0 r0, B w0 → apply O R.program n0 w0 xs = .Ok r0 → r0 = r)
+    (hdet : ∀ w0 xs0 n0 r0, B w0 → VKs K C (Ts.map (paramKind τ)) xs0 xs' →
+      List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs0 Ts →
+      apply O R.program n0 w0 xs0 = .Ok r0 → r0 = r)
     (hvr : VKs K C (Ts.map (paramKind τ)) xs xs')
     (hxs : List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts)
     (ha : apply O R.program n w xs = .Ok r) (hr : OfTy R.ctors R.sorts U r) :
@@ -1489,9 +1492,22 @@ theorem appFun_app {O : Oracle} (hO : O.Sound) {R : InputRead}
   simp only [appFun, hw]
   rw [dite_cond_eq_true (eq_true h)]
   obtain ⟨xs0, hvr0, hxs0, ⟨w0, m, hb0, hm⟩, _⟩ := h.choose_spec
-  have := vks_unique_tys hK hxs0 hxs (hTs _ hxs0) hvr0 hvr
-  subst this
-  rw [hdet w0 m _ hb0 hm]
+  rw [hdet w0 xs0 m _ hb0 hvr0 hxs0 hm]
+
+theorem appFun_app {O : Oracle} (hO : O.Sound) {R : InputRead}
+    {K : Id → Option Id} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
+    {C : Codes} {τ : List (Id × Id)} {Ts : List Ty} {U : Ty} {j : Int} {w : Value}
+    {B : Value → Prop} {xs xs' : List Value} {n : Int} {r : Value} (hw : C j = some B) (hbw : B w)
+    (hTs : ∀ xs, List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts → ∀ x ∈ xs, CloFree x)
+    (hdet : ∀ w0 n0 r0, B w0 → apply O R.program n0 w0 xs = .Ok r0 → r0 = r)
+    (hvr : VKs K C (Ts.map (paramKind τ)) xs xs')
+    (hxs : List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts)
+    (ha : apply O R.program n w xs = .Ok r) (hr : OfTy R.ctors R.sorts U r) :
+    appFun cd O R K C τ Ts U (.IntV j :: xs') = .Ok (lowerIn cd K τ U r) :=
+  appFun_app' hw hbw (fun w0 xs0 n0 r0 hb0 hvr0 hxs0 hm => by
+    have := vks_unique_tys hK hxs0 hxs (hTs _ hxs0) hvr0 hvr
+    subst this
+    exact hdet w0 n0 r0 hb0 hm) hvr hxs ha hr
 
 theorem appGraph_ty {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D)
     {C : Codes} {s : Sig} {Ts Ts' : List Ty} {U : Ty} {SD : List Id}
@@ -5089,7 +5105,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           (codes cd) j = some B ∧ B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧
           (param_ids ps').length = n ∧
           ∃ gc, appGraph cd O R L (codes cd) c = some gc ∧ gc [] = .Ok (mkClo h ps' j) := by
-      intro _ c ps b h n caps hl env _ _
+      intro _ c ps b h n caps hl env hty0 _
       simp only [Link.sig, Option.map_eq_some_iff] at hl
       obtain ⟨⟨ps0, b0, h0⟩, hlk, he⟩ := hl
       simp only [Prod.mk.injEq] at he
@@ -5110,6 +5126,8 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
             simp only [Bool.not_eq_eq_eq_not, Bool.not_true] at hext
             simp [IsExt, InputRead.program, hext]
           obtain ⟨tys, vs⟩ := env
+          simp only [env_types] at hty0
+          subst hty0
           obtain ⟨-, -, -, hTn, hυc, hmc, hcsc', -, -, -⟩ := lamFree_spec (hlmc _ hmem)
           refine ⟨.fn ⟨_, hT, funPlain_lam hO (Inox.Lowered.tysEqB_eq hpe) (Γ := [])
               (by simpa using hT0) (fun x T hx => by simp [ibVarTy] at hx)⟩,

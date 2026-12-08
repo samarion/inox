@@ -201,20 +201,11 @@ where
       · rfl
       · exact bind_pairs_diag ps h
 
-/-- A closure, if the value is one, in an environment that binds no type parameters. -/
-def TysNil : Value → Prop
-  | .ClosureV _ _ (.Env tys _) => tys = []
-  | _ => True
-
-/-- A closure in an environment that binds no type parameters is of the class of the closure that
-`lamNorm` gives. -/
-theorem same_lamNorm (P : Program) {u : Value} (hu : TysNil u) :
-    Inox.Classes.Same u (lamNorm P u) := by
+/-- A closure is of the class of the closure that `lamNorm` gives. -/
+theorem same_lamNorm (P : Program) (u : Value) : Inox.Classes.Same u (lamNorm P u) := by
   cases u <;> try exact Inox.Classes.Same.refl _
   rename_i ps b env
   obtain ⟨tys, vs⟩ := env
-  simp only [TysNil] at hu
-  subst hu
   simp only [lamNorm]
   split
   · next h =>
@@ -222,13 +213,12 @@ theorem same_lamNorm (P : Program) {u : Value} (hu : TysNil u) :
       fun x hx => (lookup_canon _ vs x hx).symm)
   · exact Inox.Classes.Same.refl _
 
-/-- Outside programs that compare functions, two closures in environments that bind no type
-parameters that `lamCode` codes alike are of one class. -/
+/-- Outside programs that compare functions, two values that `lamCode` codes alike are of one
+class. -/
 theorem same_of_lamCode {O : Oracle} {P : Program} (hE : ¬IsExt P) {u w : Value}
-    (hu : TysNil u) (hw : TysNil w) (h : lamCode O P u = lamCode O P w) :
-    Inox.Classes.Same u w := by
+    (h : lamCode O P u = lamCode O P w) : Inox.Classes.Same u w := by
   simp only [lamCode, linkCode, hE, false_and, if_false] at h
   have hn := vcode_inj h
-  exact .trans (same_lamNorm P hu) (hn ▸ .symm (same_lamNorm P hw))
+  exact .trans (same_lamNorm P u) (hn ▸ .symm (same_lamNorm P w))
 
 end Inox.Joined
