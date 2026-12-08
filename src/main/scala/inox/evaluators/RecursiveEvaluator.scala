@@ -127,10 +127,10 @@ abstract class RecursiveEvaluator(override val program: Program,
   /** Whether values of `tpe` are compared with the custom equality of a sort somewhere (see
     * [[ast.TypeOps.unrollEquality]]), so that structurally distinct values can be equal. */
   private def customEquality(tpe: Type): Boolean =
-    hasCustomEqualities && customEqualities.getOrElseUpdate(tpe, unrollEquality(tpe))
+    hasCustomEqualities && customEqualities.getOrElseUpdate(tpe, unrollEquality(tpe) || reachesQuotient(tpe))
 
   private lazy val hasCustomEqualities: Boolean = sorts.values.exists(_.flags.exists {
-    case HasADTEquality(_) => true
+    case HasADTEquality(_) | IsQuotient(_) => true
     case _ => false
   })
 
@@ -191,6 +191,13 @@ abstract class RecursiveEvaluator(override val program: Program,
     // a sort's equality decides, also under the other ADTs, tuples and collections that hold its values
     case (adt1: ADT, _: ADT) if hasCustomEqualities && adt1.getConstructor.sort.hasEquality =>
       e(adt1.getConstructor.sort.equality.get.applied(Seq(v1, v2))) match {
+        case BooleanLiteral(b) => b
+        case v => throw EvalError(typeErrorMsg(v, BooleanType()))
+      }
+    // the values of a quotient are equal when their representations are equivalent
+    case (ADT(id1, tps, Seq(r1)), ADT(_, _, Seq(r2))) if hasCustomEqualities && getSort(getConstructor(id1).sort).isQuotient =>
+      val sort = getSort(getConstructor(id1).sort)
+      e(FunctionInvocation(sort.quotient.get.id, tps, Seq(r1, r2))) match {
         case BooleanLiteral(b) => b
         case v => throw EvalError(typeErrorMsg(v, BooleanType()))
       }

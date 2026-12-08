@@ -21,6 +21,7 @@ trait Templates
      with LambdaTemplates
      with QuantificationTemplates
      with EqualityTemplates
+     with QuotientTemplates
      with TypeTemplates
      with WitnessTemplates
      with BlockerGraph
@@ -139,6 +140,7 @@ trait Templates
     functionsManager,
     typesManager,
     equalityManager,
+    quotientManager,
     lambdasManager,
     quantificationsManager
   )

@@ -680,6 +680,8 @@ class InoxSerializer(val trees: ast.Trees, serializeProducts: Boolean = false) e
     classSerializer[HasADTInvariant](91),
     classSerializer[HasADTEquality] (92),
     classSerializer[Annotation]     (93),
+    // Stainless uses the identifiers from 120 to 280, and 145 is its `SymbolIdentifier`
+    classSerializer[IsQuotient]     (300),
 
     // Inox Definitions
     mappingSerializer[ValDef](94)(_.toVariable)(_.toVal),

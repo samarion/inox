@@ -41,7 +41,7 @@ trait TypeTemplates { self: Templates =>
     def unroll(tpe: Type): Boolean = tpe match {
       case adt: ADTType =>
         val sort = adt.getSort
-        ((this == FreeUnrolling || this == ReadUnrolling) && sort.invariant.nonEmpty) ||
+        ((this == FreeUnrolling || this == ReadUnrolling) && (sort.invariant.nonEmpty || sort.definition.isQuotient)) ||
         (typeCaches.unroll.get(this -> sort) match {
           case Some(b) => b
           case None =>
@@ -129,6 +129,13 @@ trait TypeTemplates { self: Templates =>
       Collection(substituter(result), closures map (_.substitute(substituter, msubst)), free)
   }
 
+  /** The value `abs` of a quotient, the class of the representation that is the typing's argument,
+    * which is related to the other values of its type (see [[QuotientTemplates]]). */
+  case class QuotientValue(abs: Encoded) extends TemplateInstantiator {
+    override def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): TemplateInstantiator =
+      QuotientValue(substituter(abs))
+  }
+
   case class Capture(encoded: Encoded, tpe: FunctionType) extends TemplateInstantiator {
     override def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): TemplateInstantiator =
       Capture(substituter(encoded), tpe)
@@ -153,6 +160,7 @@ trait TypeTemplates { self: Templates =>
       case Membership(_, _) => ContractUnrolling `unroll` tpe
       case Collection(_, _, free) => (if (free) FreeUnrolling else ContractUnrolling) `unroll` tpe
       case Capture(_, _) => CaptureUnrolling `unroll` tpe
+      case QuotientValue(_) => true
     }
   }
 
@@ -319,7 +327,12 @@ trait TypeTemplates { self: Templates =>
   private case class CollectionInfo(blocker: Encoded, tpe: Type, collection: Encoded, closures: Seq[Arg], typing: Encoded,
                                     free: Boolean)
 
-  def instantiateType(blocker: Encoded, typing: Typing): Clauses = {
+  def instantiateType(blocker: Encoded, typing: Typing): Clauses = typing.instantiator match {
+    case QuotientValue(abs) => registerQuotientValue(blocker, typing.tpe, typing.arg, abs)
+    case _ => instantiateTypeConstraint(blocker, typing)
+  }
+
+  private def instantiateTypeConstraint(blocker: Encoded, typing: Typing): Clauses = {
     typing.instantiator match {
       // the typing of a quantified variable guards the quantifier
       case Constraint(_, _, true, true, _) => unfoldTypeParameters(typing.tpe)

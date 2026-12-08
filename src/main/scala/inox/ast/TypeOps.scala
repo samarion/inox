@@ -173,6 +173,23 @@ trait TypeOps {
     rec(tpe)
   }
 
+  /** Whether the values of `tpe` can hold values of a quotient sort (see [[Definitions.IsQuotient]]),
+    * so that structurally distinct values of `tpe` can be equal. The solvers compare them with
+    * their own equality, unlike the values of sorts with an equality (see [[unrollEquality]]). */
+  def reachesQuotient(tpe: Type): Boolean = {
+    val seen = scala.collection.mutable.LinkedHashSet.empty[ADTType]
+    def rec(tpe: Type): Boolean = tpe match {
+      case (_: FunctionType) | (_: PiType) => false
+      case RefinementType(vd, _) => rec(vd.tpe)
+      case SigmaType(params, to) => params.exists(vd => rec(vd.tpe)) || rec(to)
+      case adt @ ADTType(id, tps) => lookupSort(id, tps).exists { sort =>
+        sort.definition.isQuotient || (seen.add(adt) && sort.constructors.exists(_.fields.exists(vd => rec(vd.tpe))))
+      }
+      case NAryType(tps, _) => tps.exists(rec)
+    }
+    rec(tpe)
+  }
+
   /** Whether the values of `tpe` can hold a function that returns a proposition, as a field,
     * an argument, a result, and so on. */
   private def holdsPropositionalFunction(tpe: Type): Boolean = {

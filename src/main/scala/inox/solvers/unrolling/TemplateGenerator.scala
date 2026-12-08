@@ -140,6 +140,29 @@ trait TemplateGenerator { self: Templates =>
     * so that their models are extracted within their codomains. */
   protected val uninterpretedTypes: MutableMap[(Identifier, Seq[Type]), Type] = MutableOrderedMap.empty
 
+  /** The first-order functions of the underlying solver that stand for the constructors of the
+    * quotients at their types (see [[QuotientTemplates]]), as the identifiers of their
+    * [[UninterpretedCall]]s without type arguments, which the solvers declare as uninterpreted
+    * functions. Unlike the free functions of uninterpreted calls, they are not values, so their
+    * applications are not dispatched to lambdas. They are shared by all templates. */
+  protected val quotientFunctions: MutableMap[ADTType, (Identifier, FunctionType)] = MutableOrderedMap.empty
+
+  /** Whether `tpe` is a quotient (see [[ast.Definitions.IsQuotient]]). */
+  protected def isQuotientType(tpe: Type): Boolean = tpe match {
+    case adt: ADTType => adt.getSort.definition.isQuotient
+    case _ => false
+  }
+
+  /** The class of the representation `rep` in the quotient `tpe`, the application of the function
+    * that stands for the constructor of `tpe`. */
+  protected def quotientClass(tpe: ADTType, rep: Expr): Expr = {
+    val (id, ft) = quotientFunctions.getOrElseUpdate(tpe, {
+      val repTpe = tpe.getSort.constructors.head.fields.head.getType
+      (FreshIdentifier("abs" + tpe.id.name, true), FunctionType(Seq(repTpe), tpe))
+    })
+    UninterpretedCall(id, Seq(), Seq(rep), ft)
+  }
+
   private def uninterpretedFunction(uc: UninterpretedCall): Variable =
     uninterpretedFunctions.getOrElseUpdate(uc.id -> uc.tps, {
       uninterpretedTypes(uc.id -> uc.tps) = uc.tpe
@@ -249,6 +272,9 @@ trait TemplateGenerator { self: Templates =>
   private def isSimple(expr: Expr, facts: Set[Expr] = OrderedSet.empty): Boolean = {
     exprOps.isSimple(expr) && !exprOps.exists {
       case Equals(e1, e2) => unrollEquality(e1.getType)
+      // the constructions of quotients are applications of free functions (see [[QuotientTemplates]])
+      case adt: ADT => isQuotientType(adt.getType)
+      case IsConstructor(e, _) => isQuotientType(e.getType)
       case _ => false
     } (expr) && !hasUnguardedOperation(expr, facts) // unguarded operations are encoded on their own path
   }
@@ -633,6 +659,15 @@ trait TemplateGenerator { self: Templates =>
       equalities = equalities `merge` (b -> Equality(e1.getType, encoder(e1), encoder(e2), defined))
     }
 
+    /** Registers `abs`, the value of a quotient of type `tpe` built from the representation `rep`
+      * under `guardVar`, which is related to the other values of its type that are built so (see
+      * [[QuotientTemplates]]). */
+    def storeQuotient(guardVar: Variable, tpe: ADTType, rep: Expr, abs: Expr): Unit = {
+      val b = encodedCond(guardVar)
+      val encoder = mkEncoder(localSubst)
+      types = types `merge` (b -> Typing(tpe, encoder(rep), QuotientValue(encoder(abs))))
+    }
+
     @inline def localSubst: Map[Variable, Encoded] =
       substMap ++ uninterpretedSubst ++ condVars ++ exprVars ++ lambdas.map(_.ids)
 
@@ -975,6 +1010,26 @@ trait TemplateGenerator { self: Templates =>
         }
         app
 
+      case adt @ ADT(id, tps, Seq(r)) if isQuotientType(adt.getType) =>
+        // The value of a quotient is the class of its representation, which the free function of
+        // its type gives, and the representative of that class is equivalent to the representation
+        // (see [[QuotientTemplates]])
+        val tpe = adt.getType.asInstanceOf[ADTType]
+        val rr = rec(pathVar, r, None)
+        val newExpr = Variable.fresh("abs", tpe, true)
+        storeExpr(newExpr)
+        storeDefinition(pathVar, newExpr, quotientClass(tpe, rr), ADT(id, tps, Seq(rr)))
+        val eqv = tpe.getSort.definition.quotient.get
+        val repId = adt.getConstructor.fields.head.id
+        storeGuarded(pathVar, rec(pathVar, FunctionInvocation(eqv.id, tps, Seq(ADTSelector(newExpr, repId), rr)), Some(true)),
+          "quotient-representative")
+        storeQuotient(pathVar, tpe, rr, newExpr)
+        newExpr
+
+      // the values of a quotient have its only constructor
+      case IsConstructor(e, _) if isQuotientType(e.getType) =>
+        BooleanLiteral(true)
+
       case adt: ADT if guard(adt).isDefined =>
         // The construction fails unless the value satisfies the sort's invariant, which may call the
         // sort's invariant on the constructed value, bound to a variable so as not to construct it again
@@ -1240,6 +1295,18 @@ trait TemplateGenerator { self: Templates =>
         val invariant = sort.invariant
           .filter(_ => generator == FreeGenerator)
           .map(_.applied(Seq(expr)))
+          .orElse(Option.when(generator == FreeGenerator && sort.definition.isQuotient) {
+            // A free value of a quotient is the class of its representative, which relates it to
+            // the values built from representations (see [[QuotientTemplates]]). The class built
+            // here is not typed again, so the unfolding stops.
+            val rep = ADTSelector(expr, sort.constructors.head.fields.head.id)
+            val abs = Variable.fresh("abs", adt, true)
+            storeExpr(abs)
+            storeDefinition(pathVar, abs, quotientClass(adt, rep),
+              ADT(sort.constructors.head.id, adt.tps, Seq(rep)))
+            storeQuotient(pathVar, adt, rep, abs)
+            Equals(expr, abs)
+          })
           .getOrElse(BooleanLiteral(true))
 
         Check(invariant, invariant) and (

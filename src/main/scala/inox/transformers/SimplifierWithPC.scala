@@ -284,7 +284,7 @@ trait SimplifierWithPC extends Transformer { self =>
       val expanded = recordedExpand(e, path)
       val (re, pe) = simplify(expanded, path)
 
-      if (isConstructor(re, s.constructor.id, path) == Some(true)) {
+      if (isConstructor(re, s.constructor.id, path) == Some(true) && !isQuotientRep(s)) {
         val cons = s.constructor
         val index = cons.definition.selectorID2Index(sel)
         re match {
