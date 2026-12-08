@@ -79,8 +79,27 @@ class QuotientSuite extends UnrollingTestSuite {
   val oqID = FreshIdentifier("Sum"); val oabsID = FreshIdentifier("oabs"); val orepID = FreshIdentifier("orep")
   val oqSort = mkSort(oqID, IsQuotient(oeqvID))() { _ => Seq((oabsID, Seq(ValDef(orepID, T(opairID)())))) }
 
-  val symbols = NoSymbols.withSorts(Seq(pairSort, qSort, gpairSort, gqSort, listSort, opairSort, oqSort))
-    .withFunctions(Seq(eqvFd, sumFd, minFd, swapFd, firstFd, geqvFd, oinvFd, oeqvFd))
+  // An equivalence that is recursive: integer lists as sets, which are equivalent when each one has
+  // the elements of the other
+  val IL = T(listID)(IntegerType())
+  val containsID = FreshIdentifier("contains")
+  val containsFd = mkFunDef(containsID)() { _ => (Seq("l" :: IL, "x" :: IntegerType()), BooleanType(), { case Seq(l, x) =>
+    (l `is` consID) && (l.getField(headID) === x || E(containsID)(l.getField(tailID), x)) }) }
+  val subsetID = FreshIdentifier("subset")
+  val subsetFd = mkFunDef(subsetID)() { _ => (Seq("l1" :: IL, "l2" :: IL), BooleanType(), { case Seq(l1, l2) =>
+    !(l1 `is` consID) || (E(containsID)(l2, l1.getField(headID)) && E(subsetID)(l1.getField(tailID), l2)) }) }
+  val seqvID = FreshIdentifier("seqv")
+  val seqvFd = mkFunDef(seqvID)() { _ => (Seq("l1" :: IL, "l2" :: IL), BooleanType(), { case Seq(l1, l2) =>
+    E(subsetID)(l1, l2) && E(subsetID)(l2, l1) }) }
+  val sqID = FreshIdentifier("LSet"); val sabsID = FreshIdentifier("sabs"); val srepID = FreshIdentifier("srep")
+  val sqSort = mkSort(sqID, IsQuotient(seqvID))() { _ => Seq((sabsID, Seq(ValDef(srepID, IL)))) }
+  val SQ = T(sqID)()
+  val insertID = FreshIdentifier("insert")
+  val insertFd = mkFunDef(insertID)() { _ => (Seq("s" :: SQ, "x" :: IntegerType()), SQ, { case Seq(s, x) =>
+    ADT(sabsID, Seq(), Seq(cons(IntegerType(), x, s.getField(srepID)))) }) }
+
+  val symbols = NoSymbols.withSorts(Seq(pairSort, qSort, gpairSort, gqSort, listSort, opairSort, oqSort, sqSort))
+    .withFunctions(Seq(eqvFd, sumFd, minFd, swapFd, firstFd, geqvFd, oinvFd, oeqvFd, containsFd, subsetFd, seqvFd, insertFd))
   val program = InoxProgram(symbols)
 
   def pair(a: Int, b: Int) = ADT(pairID, Seq(), Seq(E(BigInt(a)), E(BigInt(b))))
@@ -197,6 +216,14 @@ class QuotientSuite extends UnrollingTestSuite {
     unsat(Not(E(firstID)(E(swapID)(E(swapID)(abs(pair(1, 2))))) === E(BigInt(1))))
     unsat(Not(E(swapID)(q1) === q1))
     sat(E(firstID)(E(swapID)(abs(x))) === E(BigInt(7)))
+  }
+  test("a value is related to itself") {
+    // each list has its own elements, which the proofs that two lists are equivalent rest on when
+    // the lists share a tail of any length
+    val ls = Variable.fresh("ls", SQ); val i = Variable.fresh("i", IntegerType()); val j = Variable.fresh("j", IntegerType())
+    unsat(Not(E(insertID)(E(insertID)(ls, i), j) === E(insertID)(E(insertID)(ls, j), i)))
+    unsat(Not(E(insertID)(E(insertID)(ls, i), i) === E(insertID)(ls, i)))
+    sat(Not(E(insertID)(ls, i) === ls))
   }
   test("the representative of a value that isn't known to be built is only equivalent") {
     val res = SimpleSolverAPI(program.getSolver).solveSAT(q1 === abs(x) && Not(q1.getField(repID) === x))
