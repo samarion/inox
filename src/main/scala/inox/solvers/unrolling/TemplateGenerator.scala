@@ -1329,11 +1329,33 @@ trait TemplateGenerator { self: Templates =>
         // instead of simply making the type check false.
         val predVar = guardedBy(pathVar, recBase.result, mayFalsifyPath(pred), "rp")
 
-        val (p, predClauses) = mkExprClauses(predVar,
-          exprOps.replaceFromSymbols(OrderedMap(vd -> newExpr), pred), localSubst)
-        builder ++= predClauses
+        // A typing that is assumed (the type of a free value, or of the result of a call) is only
+        // used where it holds: its result is asserted, or guards what else is assumed. The
+        // quantifiers of its predicate are then encoded as axioms, under a blocker that the solver
+        // sets freely and that stands for the result: where the result is asserted the axioms hold,
+        // and elsewhere the solver may only assume less. A typing that is checked needs the
+        // counterexamples of the quantifiers too, which have no polarity.
+        // The predicate is of the value itself when it is of a quotient, whose term says whether
+        // it is built, which the reads of its representative look for (see [[QuotientTemplates]])
+        val value: Expr = if (isQuotientType(vd.getType)) expr else newExpr
 
-        recBase and Check(guardedResult(pathVar, predVar, recBase.result, p, "rr"), exprOps.replaceFromSymbols(OrderedMap(vd -> expr), pred))
+        val assumed = generator != MembershipGenerator && !inDomain &&
+          exprOps.exists { case _: Forall => true case _ => false } (pred)
+
+        if (assumed) {
+          val (w, choice) = membershipGuard(predVar)
+          val (p, predClauses) = mkExprClauses(w,
+            exprOps.replaceFromSymbols(OrderedMap(vd -> value), pred), localSubst, polarity = Some(true))
+          builder ++= predClauses
+          storeGuarded(w, p, "assumed-refinement")
+          recBase and Check(w, exprOps.replaceFromSymbols(OrderedMap(vd -> expr), pred)).under(predVar, choice)
+        } else {
+          val (p, predClauses) = mkExprClauses(predVar,
+            exprOps.replaceFromSymbols(OrderedMap(vd -> value), pred), localSubst)
+          builder ++= predClauses
+
+          recBase and Check(guardedResult(pathVar, predVar, recBase.result, p, "rr"), exprOps.replaceFromSymbols(OrderedMap(vd -> expr), pred))
+        }
 
       case SigmaType(params, to) =>
         val (newExprs, recParams) = params.zipWithIndex.map { case (vd, i) =>
