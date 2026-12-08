@@ -306,6 +306,22 @@ trait Definitions { self: Trees =>
       if (!(sort.constructors forall (cons => cons.sort == sort.id))) throw NotWellFormedException(sort)
       if (!(sort.constructors forall (_.fields forall (_.isTyped)))) throw NotWellFormedException(sort)
       if (sort.constructors.flatMap(_.fields).orderedGroupBy(_.id).exists(_._2.size > 1)) throw NotWellFormedException(sort)
+      sort.quotient.foreach { eqv =>
+        def fail(reason: String) = throw NotWellFormedException(sort, Some(reason))
+        sort.constructors match {
+          case Seq(cons) if cons.fields.size == 1 =>
+            val rep = cons.fields.head.tpe
+            if (eqv.tparams.size != sort.tparams.size) fail("its equivalence doesn't take the type parameters of the sort")
+            val repT = typeOps.instantiateType(rep, (sort.typeArgs zip eqv.typeArgs).toOrderedMap)
+            if (eqv.params.map(_.tpe) != Seq(repT, repT) || eqv.returnType != BooleanType())
+              fail("its equivalence isn't a predicate on two representations")
+            if (typeOps.exists { case adt: ADTType => adt.id == sort.id case _ => false } (rep))
+              fail("its representation holds its own values")
+          case _ => fail("a quotient has one constructor with one field")
+        }
+        if (sort.hasEquality || sort.flags.exists { case HasADTInvariant(_) => true case _ => false })
+          fail("a quotient has neither an equality nor an invariant of its own")
+      }
     }
 
     /** Makes sure that the invariant of each sort and the refinements of its field types don't
@@ -488,6 +504,21 @@ trait Definitions { self: Trees =>
   /** Denotes that this adt has an overriden equality relation given by ''id'' */
   sealed case class HasADTEquality(id: Identifier) extends Flag("equality", Seq(id))
 
+  /** Denotes that this adt is the quotient of the type of its only field (the representation)
+    * by the equivalence ''id'', a function of two representations.
+    *
+    * The sort's only constructor, `abs`, maps a representation to its equivalence class, and the
+    * selector of its field, `rep`, gives a representative of a class. Two values of the sort are
+    * equal when their representations are equivalent, and the solvers compare them with their own
+    * equality, so that the sort can be the element type of sets, bags and maps: they see the sort's
+    * values as the classes, and `rep` only as some representative of each (`rep(abs(r))` is
+    * equivalent to `r`, not equal to it). Functions of the sort's values that read the
+    * representation must give equal results on equivalent representations, which nothing checks.
+    * The equivalence must be reflexive, symmetric and transitive, which nothing checks either.
+    *
+    * @see [[solvers.unrolling.QuotientTemplates]] for how the solvers reason about these sorts */
+  sealed case class IsQuotient(id: Identifier) extends Flag("quotient", Seq(id))
+
   /** Compiler annotations given in the source code as @annot, with their arguments. */
   sealed case class Annotation(override val name: String, val args: Seq[Expr]) extends Flag(name, args)
 
@@ -544,6 +575,12 @@ trait Definitions { self: Trees =>
       flags.collectFirst { case HasADTEquality(id) => s.getFunction(id) }
 
     def hasEquality(using Symbols): Boolean = equality.isDefined
+
+    /** The equivalence of which this [[ADTSort]] is the quotient (see [[IsQuotient]]) */
+    def quotient(using s: Symbols): Option[FunDef] =
+      flags.collectFirst { case IsQuotient(id) => s.getFunction(id) }
+
+    def isQuotient: Boolean = flags.exists { case IsQuotient(_) => true case _ => false }
 
     /** Wraps this [[ADTSort]] in a in [[TypedADTSort]] with its own type parameters */
     def typed(using Symbols): TypedADTSort = typed(tparams.map(_.tp))
