@@ -388,19 +388,7 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
       unsupported(other, s"Could not transform $other into an SMT sort")
   }
 
-  private def isQuotient(tpe: Type): Boolean = tpe match {
-    case adt: ADTType => adt.getSort.definition.isQuotient
-    case _ => false
-  }
-
-  protected def declareDatatypes(allDatatypes: Seq[(Type, DataType)]): Unit = {
-    // The quotients are uninterpreted sorts, whose representative is an uninterpreted function
-    val (quotients, datatypes) = allDatatypes.partition(p => isQuotient(p._1))
-    for ((tpe, DataType(sym, _)) <- quotients) {
-      sorts += tpe -> Sort(SMTIdentifier(id2sym(sym)))
-      emit(DeclareSort(id2sym(sym), 0))
-    }
-
+  protected def declareDatatypes(datatypes: Seq[(Type, DataType)]): Unit = {
     // We pre-declare ADTs
     for ((tpe, DataType(sym, _)) <- datatypes) {
       sorts += tpe -> Sort(SMTIdentifier(id2sym(sym)))
@@ -426,12 +414,6 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
     if (adts.nonEmpty) {
       val cmd = DeclareDatatypes(adts)
       emit(cmd)
-    }
-
-    for ((tpe, DataType(sym, Seq(c))) <- quotients) {
-      val (cs, t) = c.fields.head
-      selectors += (c.tpe, 0) -> id2sym(cs)
-      emit(DeclareFun(id2sym(cs), Seq(sorts.toB(tpe)), declareSort(t)))
     }
   }
 
