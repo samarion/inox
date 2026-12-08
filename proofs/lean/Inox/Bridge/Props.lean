@@ -49,6 +49,8 @@ inductive QH (n : Int) (Γ : List (Id × Ty)) (env : Env) : Expr → Prop where
   | or {es : List Expr} {e : Expr} (he : e ∈ es) (h : QH n Γ env e) : QH n Γ env (.Or es)
   | impL {a b : Expr} (h : QF n Γ env a) : QH n Γ env (.Implies a b)
   | impR {a b : Expr} (h : QH n Γ env b) : QH n Γ env (.Implies a b)
+  | assume {p b : Expr} (hp : feval G O P n env p = .Ok (.BoolV true)) (h : QH n Γ env b) :
+      QH n Γ env (.Assume p b)
   | bool {e : Expr} (h : feval G O P n env e = .Ok (.BoolV true)) : QH n Γ env e
 /-- The Boolean constraint `e` of the query doesn't hold, as `QH`. -/
 inductive QF (n : Int) (Γ : List (Id × Ty)) (env : Env) : Expr → Prop where
@@ -59,6 +61,8 @@ inductive QF (n : Int) (Γ : List (Id × Ty)) (env : Env) : Expr → Prop where
   | and {es : List Expr} {e : Expr} (he : e ∈ es) (h : QF n Γ env e) : QF n Γ env (.And es)
   | or {es : List Expr} (h : ∀ e ∈ es, QF n Γ env e) : QF n Γ env (.Or es)
   | imp {a b : Expr} (ha : QH n Γ env a) (hb : QF n Γ env b) : QF n Γ env (.Implies a b)
+  | assume {p b : Expr} (hp : feval G O P n env p = .Ok (.BoolV true)) (h : QF n Γ env b) :
+      QF n Γ env (.Assume p b)
   | bool {e : Expr} (h : feval G O P n env e = .Ok (.BoolV false)) : QF n Γ env e
 end
 
@@ -196,6 +200,10 @@ theorem qh_sound : ∀ {e : Expr}, QH G O P D S n Γ env e → HasTy D S Γ e .B
       obtain ⟨d, hd⟩ := bool_is hO hty hS hPD hct hE hw hc hV hta
       simp only [tr, __smtx_model_eval, qh_sound h htb, hd]
       cases d <;> rfl
+  | _, .assume _ h, ht => by
+    cases ht with
+    | assume _ htb => simp only [tr]; exact qh_sound h htb
+    | assumeAll _ _ htb => simp only [tr]; exact qh_sound h htb
   | _, .bool h, ht => bool_sound hO hty hS hPD hct hE hw hc hV ht h
 theorem qf_sound : ∀ {e : Expr}, QF G O P D S n Γ env e → HasTy D S Γ e .BooleanType →
     __smtx_model_eval M (tr D S Γ e) = .Boolean false
@@ -229,6 +237,10 @@ theorem qf_sound : ∀ {e : Expr}, QF G O P D S n Γ env e → HasTy D S Γ e .B
     | implies hta htb =>
       simp only [tr, __smtx_model_eval, qh_sound ha hta, qf_sound hb htb]
       rfl
+  | _, .assume _ h, ht => by
+    cases ht with
+    | assume _ htb => simp only [tr]; exact qf_sound h htb
+    | assumeAll _ _ htb => simp only [tr]; exact qf_sound h htb
   | _, .bool h, ht => bool_sound hO hty hS hPD hct hE hw hc hV ht h
 end
 
