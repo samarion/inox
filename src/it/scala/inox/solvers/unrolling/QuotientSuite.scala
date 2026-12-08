@@ -115,10 +115,13 @@ class QuotientSuite extends UnrollingTestSuite {
     val l = Variable.fresh("l", T(listID)(Q))
     sat((l `is` consID) && Not(l.getField(headID) === abs(x)) && E(eqvID)(l.getField(headID).getField(repID), y))
   }
-  test("maps with quotient keys") {
-    val m = Variable.fresh("m", MapType(Q, IntegerType()))
+  test("maps with quotient keys") { ctx ?=>
+    // Princess doesn't support maps
+    assume(ctx.options.findOptionOrDefault(optSelectedSolvers) != Set("princess"))
+    // A map with a constant default, as cvc5 doesn't support those of free maps
+    val m = FiniteMap(Seq(), E(BigInt(0)), Q, IntegerType())
     unsat(Not(MapApply(MapUpdated(m, abs(pair(1, 2)), E(BigInt(5))), abs(pair(2, 1))) === E(BigInt(5))))
-    sat(MapApply(m, abs(x)) === E(BigInt(1)) && MapApply(m, q1) === E(BigInt(2)))
+    sat(MapApply(MapUpdated(MapUpdated(m, abs(x), E(BigInt(1))), q1, E(BigInt(2))), abs(x)) === E(BigInt(1)))
   }
   test("quotients across push and pop") { ctx ?=>
     val solver = program.getSolver.getNewSolver()
@@ -155,5 +158,9 @@ class QuotientSuite extends UnrollingTestSuite {
     assert(!res.isUNSAT, res)
   }
   test("free values in sets") { sat(ElementOfSet(q1, s) && Not(ElementOfSet(q2, s)) && E(sumID)(q1) === E(sumID)(q2)) }
-  test("values of free functions") { sat(Application(f, Seq(q1)) === E(BigInt(3)) && Not(Application(f, Seq(abs(x))) === E(BigInt(3)))) }
+  test("values of free functions") { ctx ?=>
+    // Princess can't give the values of its functions at datatype results, such as those of `abs`
+    assume(ctx.options.findOptionOrDefault(optSelectedSolvers) != Set("princess"))
+    sat(Application(f, Seq(q1)) === E(BigInt(3)) && Not(Application(f, Seq(abs(x))) === E(BigInt(3))))
+  }
 }
