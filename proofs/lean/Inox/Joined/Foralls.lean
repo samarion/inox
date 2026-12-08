@@ -1217,7 +1217,7 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
   let fnT := fnT ++ gt.filterMap fun (h, T) => match T with
     | .FunctionType Ts _ => some (h, Ts.length)
     | _ => none
-  { L with mg := mergesOf r, cs, μ := L.μ ++ μw, ω, fnT, lm := L.lm ++ lm, gt, fg }
+  { L with mg := mergesOf r, cs, μ := L.μ ++ μw, ω, fnT, lm := L.lm ++ lm, gt }
 
 /-- The function `s` of Logos applies the function values of a type (a dispatcher of the
 reading with the hints for function values): the link answers it with no graph, its parameters
@@ -1295,7 +1295,8 @@ def gtCheck (R : InputRead) (r : TermSteps) (L : Link) (p : Id × Ty) : Bool :=
     L.ψ.all (·.2 != p.1) && L.ψr.all (·.2 != p.1) && L.υ.all (·.2 != p.1) &&
     L.mg.all (fun m => m.2.1 != p.1 && m.2.2 != p.1) && L.cs.all (·.1 != p.1) &&
     L.φ.all (·.2 != p.1) && r.equations.all (fun e => (sigOf e).name != p.1) &&
-    (freeSigs r).all (·.name != p.1) && (L.lm.lookup p.1).isNone
+    (freeSigs r).all (·.name != p.1) && (L.lm.lookup p.1).isNone &&
+    (L.gt.filter (·.1 == p.1)).length == 1
   | _ => false
 
 theorem gtCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
@@ -1306,23 +1307,62 @@ theorem gtCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
     (∀ q ∈ L.ψ, q.2 ≠ p.1) ∧ (∀ q ∈ L.ψr, q.2 ≠ p.1) ∧ (∀ q ∈ L.υ, q.2 ≠ p.1) ∧
     (∀ m ∈ L.mg, m.2.1 ≠ p.1 ∧ m.2.2 ≠ p.1) ∧ (∀ q ∈ L.cs, q.1 ≠ p.1) ∧
     (∀ q ∈ L.φ, q.2 ≠ p.1) ∧ (∀ e ∈ r.equations, (sigOf e).name ≠ p.1) ∧
-    (∀ s ∈ freeSigs r, s.name ≠ p.1) ∧ L.lm.lookup p.1 = none := by
+    (∀ s ∈ freeSigs r, s.name ≠ p.1) ∧ L.lm.lookup p.1 = none ∧
+    (L.gt.filter (·.1 == p.1)).length = 1 := by
   unfold gtCheck at h
   split at h
   · next Ts U hp =>
     simp only [Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq, beq_iff_eq,
       Option.isNone_iff_eq_none] at h
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hS, hTs⟩, hres⟩, hfn⟩, hψ⟩, hψr⟩, hυ⟩, hmg⟩, hcs⟩, hφ⟩, he⟩, hf⟩,
-      hlm⟩ := h
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hS, hTs⟩, hres⟩, hfn⟩, hψ⟩, hψr⟩, hυ⟩, hmg⟩, hcs⟩, hφ⟩, he⟩, hf⟩,
+      hlm⟩, hu⟩ := h
     obtain ⟨s, -, hs⟩ := List.any_eq_true.mp hres
-    exact ⟨Ts, U, hp, List.all_eq_true.mpr hS, fun T hT => argL_spec (hTs T hT), ⟨s, hs⟩, hfn, hψ, hψr, hυ, hmg, hcs,
-      hφ, he, hf, hlm⟩
+    exact ⟨Ts, U, hp, List.all_eq_true.mpr hS, fun T hT => argL_spec (hTs T hT), ⟨s, hs⟩, hfn,
+      hψ, hψr, hυ, hmg, hcs, hφ, he, hf, hlm, hu⟩
   · cases h
+
+theorem lookup_of_unique {β : Type} : ∀ {l : List (Id × β)} {h : Id} {b : β}, (h, b) ∈ l →
+    (l.filter (·.1 == h)).length = 1 → l.lookup h = some b
+  | [], _, _, hm, _ => by cases hm
+  | (k, c) :: l, h, b, hm, hu => by
+    by_cases hk : k = h
+    · subst hk
+      simp only [List.lookup_cons, beq_self_eq_true]
+      rcases List.mem_cons.mp hm with he | hm
+      · cases he; rfl
+      · simp only [List.filter_cons, beq_self_eq_true, ite_true, List.length_cons,
+          Nat.add_eq_right, List.length_eq_zero_iff, List.filter_eq_nil_iff, beq_iff_eq] at hu
+        exact absurd rfl (hu _ hm)
+    · have hkh : (h == k) = false := beq_eq_false_iff_ne.mpr (Ne.symm hk)
+      simp only [List.lookup_cons, hkh]
+      rcases List.mem_cons.mp hm with he | hm
+      · cases he; exact absurd rfl hk
+      · simp only [List.filter_cons, show (k == h) = false from beq_eq_false_iff_ne.mpr hk] at hu
+        exact lookup_of_unique hm (by simpa using hu)
+
+/-- The graph that `fg` gives the function values of a type is one of `gt`, of a type with the
+same erasure. -/
+theorem fnTyGraph_gt {R : InputRead} {r : TermSteps} {L : Link}
+    (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true) {T : Ty} {h : Id}
+    (hf : fnTyGraph L.fg T = some h) :
+    ∃ T', L.appTy R h = some T' ∧ erase T' = erase T ∧ gtCheck R r L (h, T') = true := by
+  unfold fnTyGraph Link.fg at hf
+  obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.mp hf
+  have hpe := List.find?_some hp
+  obtain ⟨⟨h', T'⟩, hm, rfl⟩ := List.mem_map.mp (List.mem_of_find?_eq_some hp)
+  have he := Inox.Lowered.tyEq_eq _ _ _ hpe
+  have hc := hgt _ hm
+  obtain ⟨-, -, -, -, -, -, -, hψ, hψr, -, -, -, -, -, -, -, hu⟩ := gtCheck_spec hc
+  refine ⟨T', ?_, he, hc⟩
+  unfold Link.appTy
+  rw [List.find?_eq_none.mpr fun q hq hqe => hψ q hq (by simpa using hqe),
+    List.find?_eq_none.mpr fun q hq hqe => hψr q hq (by simpa using hqe)]
+  exact lookup_of_unique hm hu
 
 theorem gtCheck_names {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
     (h : gtCheck R r L p = true) : (∀ q ∈ L.φ, q.2 ≠ p.1) ∧
     (∀ e ∈ r.equations, (sigOf e).name ≠ p.1) ∧ (∀ s ∈ freeSigs r, s.name ≠ p.1) := by
-  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, hφ, he, hf, -⟩ := gtCheck_spec h
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, hφ, he, hf, -, -⟩ := gtCheck_spec h
   exact ⟨hφ, he, hf⟩
 
 /-- The input is lowered to the program and the query that Logos reads from the certificate:

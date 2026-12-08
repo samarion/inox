@@ -218,14 +218,15 @@ structure Link where
   closures call: the graph answers the call of the variable with the closure that applies the
   code of the lambda through that function (`Inox.Lowered.mkClo`) -/
   lm : List (Id × List Param × Expr × Id) := []
-  /-- the types of function values of parameters of function values, with the functions of
-  `fnT` that apply them: arguments of these types are lowered to the closures that apply their
+  /-- the functions of `fnT` that apply the function values of parameters of function values
+  and the closures of the lambdas of `lm`, one for each type without refinements, with the types
+  of these function values: arguments of these types are lowered to the closures that apply their
   codes through these functions (`Inox.Lowered.mkClo`) -/
-  fg : List (Ty × Id) := []
-  /-- the functions of `fnT` that apply the function values of the types of `fg` and the
-  closures of the lambdas of `lm` that no variable of `ψ` is applied through, with the types of
-  these function values -/
   gt : List (Id × Ty) := []
+
+/-- The types without refinements of the function values that the graphs of `gt` apply, with
+these graphs. -/
+def Link.fg (L : Link) : List (Ty × Id) := L.gt.map fun (h, T) => (erase T, h)
 
 /-- The type parameter that a type is. -/
 def tpOf : Ty → Option Id
@@ -403,7 +404,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   ⟨ρ, N.funs.eraseDups, κ, σ, μ, N.apps.eraseDups,
     N.vars.eraseDups, ((τv ++ τf).eraseDups).map (fun (a, c, _) => (a, c)),
     ((τv ++ τf).eraseDups).map (fun (a, _, s) => (a, s)), N.unints.eraseDups, θu ++ θf, [], [],
-    N.rapps.eraseDups, [], [], [], [], [], []⟩
+    N.rapps.eraseDups, [], [], [], [], []⟩
 
 /-- The link of the input with the query that `pairs` finds. -/
 def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.found R r)
@@ -1224,6 +1225,26 @@ theorem typedVar_spec {L : Link} {R : InputRead} {r : TermSteps} {x : Id} {T : T
     · cases hv
   · cases hv
 
+/-- A type of a parameter of function values whose arguments are function values that a graph
+of `fg` applies, of integer and Boolean parameters and result. -/
+def fnArg (fg : List (Ty × Id)) (T : Ty) : Bool :=
+  (fnTyGraph fg T).isSome && match T with
+    | .FunctionType As B => As.all (fun A => intOrBool (baseTy A)) && intOrBool (baseTy B)
+    | _ => false
+
+theorem fnArg_spec {fg : List (Ty × Id)} {T : Ty} (h : fnArg fg T = true) :
+    (∃ g, fnTyGraph fg T = some g) ∧ ∃ As B, T = .FunctionType As B ∧
+      (∀ A ∈ As, intOrBool (baseTy A) = true) ∧ intOrBool (baseTy B) = true := by
+  unfold fnArg at h
+  simp only [Bool.and_eq_true, Option.isSome_iff_exists] at h
+  refine ⟨h.1, ?_⟩
+  have h2 := h.2
+  split at h2
+  · next As B =>
+    simp only [Bool.and_eq_true, List.all_eq_true] at h2
+    exact ⟨As, B, rfl, h2.1, h2.2⟩
+  · cases h2
+
 /-- The applications of the variable `x` of the input are applications of a typed function
 variable of the query (the reading with the hints for function values), which the link lowers to
 a closure that applies its value through the function `g` of the graph (`fnT`): `x` is of the type
@@ -1239,7 +1260,9 @@ def appCheckT (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
       let S := L.plainSorts R
       let SD := plainDatas (dataOf r)
       S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
-      Ts.all (argL S (L.instTargs R) L.τ) &&
+      (Ts.all (argL S (L.instTargs R) L.τ) ||
+        Ts.all (fun T => argL S (L.instTargs R) L.τ T || fnArg L.fg T) && !R.extEq &&
+          intOrBool (baseTy U)) &&
       SD.all (plainData (dataOf r) SD) &&
       (sigsR r).all (·.name != g) && (L.resCode g).isNone &&
       L.fnT.lookup g == some Ts.length &&
@@ -1247,7 +1270,7 @@ def appCheckT (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
         match s.params.map Prod.snd with
         | .FunctionType As B :: As' => tysEqB As As' && tyEq 100 B s.ret &&
           As.length == Ts.length &&
-          As.all (plainQField SD)
+          As.all (fun A => plainQField SD A || A matches .FunctionType _ _)
         | _ => false
     | _ => false
   | _, _ => false

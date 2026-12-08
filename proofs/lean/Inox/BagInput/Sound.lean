@@ -407,7 +407,7 @@ end
 
 /-- The input with bags has no solution, whatever the interpretations of its uninterpreted
 functions, where its encoding `Re` has none (`no_input_solution_at`) and the check holds. -/
-theorem no_input_solution_bags {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+theorem no_input_solution_bags {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hRsp : O.Respects)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r)
@@ -431,7 +431,7 @@ theorem no_input_solution_bags {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   have hit : Re.InterpsTyped O :=
     ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩
   obtain ⟨vs', hs'⟩ := solution_encoded hO (R0 := { R0 with interps := is }) hbags hs
-  exact no_input_solution_at sound hO hty hAccept hr hcheck htrust hsrc hreached hlink htyped hft
+  exact no_input_solution_at sound hO hRsp hty hAccept hr hcheck htrust hsrc hreached hlink htyped hft
     hfnT hinst hit vs' hs'
 
 theorem unintTys_of_check {certificate : Logos.Sexp} {R0 Re : InputRead}
@@ -444,7 +444,7 @@ theorem unintTys_of_check {certificate : Logos.Sexp} {R0 Re : InputRead}
 
 /-- `no_input_solution_bags`, where the facts that the check doesn't cover are trusted, of the
 encoded input (`InputTrusted`). -/
-theorem no_input_solution_bagsTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+theorem no_input_solution_bagsTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hRsp : O.Respects)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r)
@@ -463,7 +463,7 @@ theorem no_input_solution_bagsTr {O : Oracle} (sound : LogosSound) (hO : O.Sound
   have hit : Re.InterpsTyped O :=
     ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩
   obtain ⟨vs', hs'⟩ := solution_encoded hO (R0 := { R0 with interps := is }) hbags hs
-  exact no_input_solution_atTr sound hO hty hAccept hr hcheck htrust hsrc hapart htrustF hlink
+  exact no_input_solution_atTr sound hO hRsp hty hAccept hr hcheck htrust hsrc hapart htrustF hlink
     htyped hft hfnT hinst hit vs' hs'
 
 end Inox.BagInput

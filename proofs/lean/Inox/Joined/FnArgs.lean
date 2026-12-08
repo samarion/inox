@@ -108,4 +108,51 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} {Ts : L
       · exact .inr (hty _ (.inl rfl) hv)
   · exact .inl ha
 
+theorem intOrBool_baseTy_of_erase :
+    ∀ (T : Ty), intOrBool (erase T) = true → intOrBool (baseTy T) = true
+  | .RefinementType _ B _, h => by
+    simp only [erase] at h; simp only [baseTy]; exact intOrBool_baseTy_of_erase B h
+  | .IntegerType, _ => rfl
+  | .BooleanType, _ => rfl
+  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h
+  | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h
+  | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .ADTType _ _, h
+  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by simp [erase, intOrBool] at h
+
+theorem mem_erase_all : ∀ {Ts : List Ty} {T : Ty}, T ∈ Ts → erase T ∈ erase_all Ts
+  | _ :: _, _, .head _ => by simp only [erase_all]; exact List.mem_cons_self
+  | _ :: _, _, .tail _ h => by simp only [erase_all]; exact List.mem_cons_of_mem _ (mem_erase_all h)
+
+theorem mem_erase_all_inv : ∀ {Ts : List Ty} {E : Ty}, E ∈ erase_all Ts → ∃ T ∈ Ts, erase T = E
+  | [], _, h => by simp [erase_all] at h
+  | T :: Ts, E, h => by
+    simp only [erase_all, List.mem_cons] at h
+    rcases h with rfl | h
+    · exact ⟨T, List.mem_cons_self, rfl⟩
+    · obtain ⟨U, hU, he⟩ := mem_erase_all_inv h
+      exact ⟨U, List.mem_cons_of_mem _ hU, he⟩
+
+/-- `has_type_of_funPlain` at a type of function values with the same erasure as one of integer
+and Boolean parameters and result. -/
+theorem has_type_of_funPlain_erase {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty}
+    {Ts' : List Ty} {U' : Ty} {x : Value}
+    (hT : ∃ As B, T = .FunctionType As B ∧ (∀ A ∈ As, intOrBool (baseTy A) = true) ∧
+      intOrBool (baseTy B) = true)
+    (he : erase (.FunctionType Ts' U') = erase T) (h : FunPlain O R (.FunctionType Ts' U') x)
+    (E : List Binding) :
+    O.has_type R.program (.Env [] E) x (erase T) = true := by
+  obtain ⟨As, B, rfl, hAs, hB⟩ := hT
+  simp only [erase, Ty.FunctionType.injEq] at he
+  have := has_type_of_funPlain hO (fun T0 h0 => ?_) ?_ h E
+  · simp only [erase] at this ⊢
+    rw [he.1, he.2] at this
+    exact this
+  · obtain ⟨A, hA, hAe⟩ := mem_erase_all_inv (he.1 ▸ mem_erase_all h0)
+    apply intOrBool_baseTy_of_erase
+    rw [← hAe, erase_of_intOrBool A (hAs A hA)]
+    exact hAs A hA
+  · apply intOrBool_baseTy_of_erase
+    rw [he.2, erase_of_intOrBool B hB]
+    exact hB
+
 end Inox.Joined
