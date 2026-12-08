@@ -182,7 +182,7 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
         | some (ps, body) => S.tenv.isEmpty && ps.length == es.length &&
           trueCheck S M ω tps n (inlineCtx Γ ps es) body b'
         | none => false
-      | .Forall [.Param x T] body, .Implies g' b'' => tps.any fun (k, _) =>
+      | .BoolForall [.Param x T] body, .Implies g' b'' => tps.any fun (k, _) =>
         pickOk M S.wraps ((x, k) :: ω) tps (.Param x .IntegerType) &&
           refGuardOk S (uwctx Γ S.wraps ((x, k) :: ω) [.Param x .IntegerType]) x T g' &&
           trueCheck S M ((x, k) :: ω) tps n (uwctx Γ S.wraps ((x, k) :: ω) [.Param x .IntegerType])
@@ -687,7 +687,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               rw [hO.params_have_types]
               simp only [hT, Bool.true_and]
               rw [hO.params_have_types]
-            obtain ⟨hbody, tys', vars', bs, he', hbs', hx'⟩ := finst_ok (forall_true he _ hpT)
+            obtain ⟨hbody, tys', vars', bs, he', hbs', hx'⟩ := finst_ok (forall_true hO he _ hpT)
             simp only [Env.Env.injEq] at he'
             obtain ⟨rfl, rfl⟩ := he'
             simp only [param_ids, bind_all, Result.Ok.injEq] at hbs'

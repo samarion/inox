@@ -112,8 +112,9 @@ theorem refChain_has {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {i : 
     refine ⟨refChain_has hO U hz fun z q hq => hp z q (by simp [hq]), ?_⟩
     rw [hO.holds]
     simp only [decide_eq_true_eq]
-    refine ⟨0, ?_⟩
+    refine ⟨0, .BoolV true, ?_⟩
     rw [← Inox.FMono.feval_none hO, gPred_eval p (hp y p (by simp))]
+    simp [value_holds]
   | .BooleanType, _, h, _ | .UnitType, _, h, _ | .CharType, _, h, _ | .RealType, _, h, _
   | .StringType, _, h, _ | .BVType _ _, _, h, _ | .FPType _ _, _, h, _
   | .RoundingModeType, _, h, _ | .TypeParameter _, _, h, _ | .TupleType _, _, h, _
