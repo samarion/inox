@@ -147,6 +147,10 @@ trait TemplateGenerator { self: Templates =>
     * applications are not dispatched to lambdas. They are shared by all templates. */
   protected val quotientFunctions: MutableMap[ADTType, (Identifier, FunctionType)] = MutableOrderedMap.empty
 
+  /** Set while the template of the pairs of a quotient's values is generated, whose equality is
+    * the one that the template defines (see [[QuotientTemplates]]). */
+  protected var relatingQuotients: Boolean = false
+
   /** Whether `tpe` is a quotient (see [[ast.Definitions.IsQuotient]]). */
   protected def isQuotientType(tpe: Type): Boolean = tpe match {
     case adt: ADTType => adt.getSort.definition.isQuotient
@@ -271,10 +275,13 @@ trait TemplateGenerator { self: Templates =>
 
   private def isSimple(expr: Expr, facts: Set[Expr] = OrderedSet.empty): Boolean = {
     exprOps.isSimple(expr) && !exprOps.exists {
-      case Equals(e1, e2) => unrollEquality(e1.getType)
+      // (the equalities of quotients whose equivalence quantifies are encoded at their polarity)
+      case Equals(e1, e2) => unrollEquality(e1.getType) || isQuotientType(e1.getType)
       // the constructions of quotients are applications of free functions (see [[QuotientTemplates]])
       case adt: ADT => isQuotientType(adt.getType)
       case IsConstructor(e, _) => isQuotientType(e.getType)
+      // the representative of a quotient's value is related to its representations where it is read
+      case ADTSelector(e, _) => isQuotientType(e.getType)
       case _ => false
     } (expr) && !hasUnguardedOperation(expr, facts) // unguarded operations are encoded on their own path
   }
@@ -659,6 +666,12 @@ trait TemplateGenerator { self: Templates =>
       equalities = equalities `merge` (b -> Equality(e1.getType, encoder(e1), encoder(e2), defined))
     }
 
+    /** The representations that the values of quotients are built from here. */
+    val quotientBuilds = scala.collection.mutable.LinkedHashMap.empty[Variable, Expr]
+
+    /** The values of quotients whose representatives were read under each path, which are typed once. */
+    val quotientReads = scala.collection.mutable.LinkedHashSet.empty[(Variable, Expr)]
+
     /** Registers `abs`, the value of a quotient of type `tpe` built from the representation `rep`
       * under `guardVar`, which is related to the other values of its type that are built so (see
       * [[QuotientTemplates]]). */
@@ -1012,25 +1025,52 @@ trait TemplateGenerator { self: Templates =>
 
       case adt @ ADT(id, tps, Seq(r)) if isQuotientType(adt.getType) =>
         // The value of a quotient is the class of its representation, which the free function of
-        // its type gives, and the representative of that class is equivalent to the representation
-        // (see [[QuotientTemplates]])
+        // its type gives. Nothing is said of its representative until it is read (see below).
         val tpe = adt.getType.asInstanceOf[ADTType]
         val rr = rec(pathVar, r, None)
         val newExpr = Variable.fresh("abs", tpe, true)
         storeExpr(newExpr)
         storeDefinition(pathVar, newExpr, quotientClass(tpe, rr), ADT(id, tps, Seq(rr)))
-        val eqv = tpe.getSort.definition.quotient.get
-        val repId = adt.getConstructor.fields.head.id
-        storeGuarded(pathVar, rec(pathVar, FunctionInvocation(eqv.id, tps, Seq(ADTSelector(newExpr, repId), rr)), Some(true)),
-          "quotient-representative")
-        // The representative is a value of the representation's type, like the representative of a
-        // free value of the quotient, whose typing unfolds the quotient's constructor
-        val (repTyping, repClauses) = mkTypeClauses(pathVar, adt.getConstructor.fields.head.getType,
-          ADTSelector(newExpr, repId), localSubst)(using FreeGenerator)
-        storeGuarded(pathVar, repTyping, "quotient-representative-typing")
-        builder ++= repClauses
         storeQuotient(pathVar, tpe, rr, newExpr)
+        quotientBuilds(newExpr) = rr
         newExpr
+
+      case Equals(e1, e2) if isQuotientType(e1.getType) && !relatingQuotients && pol == Some(false) &&
+          inlinedEquality(e1.getType.asInstanceOf[ADTType].getSort.definition.quotient.get.id) =>
+        // The solver compares the values of a quotient, and the clauses of their pairs say what
+        // their equality means (see [[QuotientTemplates]]), with a call of the equivalence that
+        // has no polarity. An equality that is refuted says it here as well when the equivalence
+        // quantifies, of the representations of the values that are built here and of the
+        // representatives of the others: the body of the equivalence is encoded at the polarity
+        // of the equality, as for the equalities of sorts, so its quantifiers are skolemized.
+        val tpe = e1.getType.asInstanceOf[ADTType]
+        val eqv = tpe.getSort.definition.quotient.get
+        val repId = tpe.getSort.constructors.head.fields.head.id
+        val re1 = rec(pathVar, e1, None)
+        val re2 = rec(pathVar, e2, None)
+        def repOf(re: Expr): Expr = re match {
+          case v: Variable if quotientBuilds.contains(v) => quotientBuilds(v)
+          case _ => rec(pathVar, ADTSelector(re, repId), None)
+        }
+        val newExpr = Variable.fresh("qe", BooleanType(), true)
+        storeExpr(newExpr)
+        storeDefinition(pathVar, newExpr, Equals(re1, re2))
+        val definition = FunctionInvocation(eqv.id, tpe.tps, Seq(repOf(re1), repOf(re2))).inlined
+        storeGuarded(pathVar, Equals(newExpr, rec(pathVar, definition, pol)), "quotient-equality")
+        newExpr
+
+      case sel @ ADTSelector(e, id) if isQuotientType(e.getType) =>
+        // The value whose representative is read is the class of that representative, as a free
+        // value of the quotient is, and the representative is a value of the representation's
+        // type. This relates the representative to the representations that the value is built
+        // from, if any, which it is equivalent to (see [[QuotientTemplates]]).
+        val re = rec(pathVar, e, None)
+        if (quotientReads.add(pathVar -> re)) {
+          val (typing, typingClauses) = mkTypeClauses(pathVar, e.getType, re, localSubst)(using FreeGenerator)
+          storeGuarded(pathVar, typing, "quotient-representative")
+          builder ++= typingClauses
+        }
+        ADTSelector(re, id)
 
       // the values of a quotient have its only constructor
       case IsConstructor(e, _) if isQuotientType(e.getType) =>
@@ -1310,7 +1350,8 @@ trait TemplateGenerator { self: Templates =>
             storeExpr(abs)
             storeDefinition(pathVar, abs, quotientClass(adt, rep),
               ADT(sort.constructors.head.id, adt.tps, Seq(rep)))
-            storeQuotient(pathVar, adt, rep, abs)
+            // the value is registered as itself, so that it is registered once however often it is typed
+            storeQuotient(pathVar, adt, rep, expr)
             Equals(expr, abs)
           })
           .getOrElse(BooleanLiteral(true))
