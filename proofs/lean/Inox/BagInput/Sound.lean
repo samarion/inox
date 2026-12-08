@@ -358,7 +358,8 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
 /-- A solution of the input with bags gives one of the encoded input, where the check holds. -/
 theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : InputRead}
-    (h : check certificate R0 Re = true) {vs : List Value} (hs : InputSolution O R0 vs) :
+    (h : check certificate R0 Re = true) (hb0 : R0.boolQuery = true) (hbe : Re.boolQuery = true)
+    {vs : List Value} (hs : InputSolution O R0 vs) :
     ∃ vs', InputSolution O Re vs' := by
   unfold check at h
   split at h
@@ -393,14 +394,16 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
       (env := .Env [] bs) (env' := .Env [] (encBinds L.N bs))
       ⟨by rw [hel]; exact resolve_int hO, by rw [hel]; exact resolve_int hO⟩
       (fun x k hk => by rw [hnames]; exact vars_rel hO _ _ _ vs bs hvars hbind hgood x k hk)
-      (fun p hp => hq p.1 (queries_fst _ _ _ hqs p hp))
+      (fun p hp => (hq p.1 (queries_fst _ _ _ hqs p hp)).bool
+        (Joined.InputRead.boolQuery_spec hb0 (queries_fst _ _ _ hqs p hp)))
     have hvt := vars_typed (O := O) hO hN hP hS (encBinds L.N bs) _ _ _ vs hvars hgood
     refine ⟨vs.map (encVal L.N), ?_, hvt.2, encBinds L.N bs, hbind', ?_⟩
     · rw [htyOfE, bindsOf_eq hbind']
       exact hvt.1
     · intro q hq'
+      have hbq := Joined.InputRead.boolQuery_spec hbe hq'
       obtain ⟨p, hp, rfl⟩ := queries_snd _ _ _ hqs q hq'
-      exact henc p hp
+      exact Joined.QHolds.of_bool hbq (henc p hp)
   · cases h
 
 end
@@ -418,7 +421,8 @@ theorem no_input_solution_bags {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     {sk ms : Bool} (_hR0 : readInput certificate sk ms = .ok R0)
     (_hRe : readInput (encodedInput certificate) sk ms true = .ok Re)
     (hlink : linkCheck Re r L0 = true) (htyped : typedCheck Re r L0 = true)
-    (hft : Re.funTysOk = true) (hbags : check certificate R0 Re = true) :
+    (hft : Re.funTysOk = true) (hbags : check certificate R0 Re = true)
+    (hb0 : R0.boolQuery = true) (hbe : Re.boolQuery = true) :
     ∀ (is : List Interpretation) vs, ¬ InputSolution O { R0 with interps := is } vs := by
   intro is vs hs
   have hu : Re.unintTys = [] := by
@@ -429,9 +433,9 @@ theorem no_input_solution_bags {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     · cases hbags
   have hit : Re.InterpsTyped O :=
     ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩
-  obtain ⟨vs', hs'⟩ := solution_encoded hO (R0 := { R0 with interps := is }) hbags hs
+  obtain ⟨vs', hs'⟩ := solution_encoded hO (R0 := { R0 with interps := is }) hbags hb0 hbe hs
   exact no_input_solution_at sound hO hty hAccept hr hcheck htrust hsrc hreached hlink htyped hft
-    hit vs' hs'
+    hbe hit vs' hs'
 
 theorem unintTys_of_check {certificate : Logos.Sexp} {R0 Re : InputRead}
     (h : check certificate R0 Re = true) : Re.unintTys = [] := by
@@ -454,14 +458,15 @@ theorem no_input_solution_bagsTr {O : Oracle} (sound : LogosSound) (hO : O.Sound
     {sk ms : Bool} (_hR0 : readInput certificate sk ms = .ok R0)
     (_hRe : readInput (encodedInput certificate) sk ms true = .ok Re)
     (hlink : linkCheck Re r L0 = true) (htyped : typedCheck Re r L0 = true)
-    (hft : Re.funTysOk = true) (hbags : check certificate R0 Re = true) :
+    (hft : Re.funTysOk = true) (hbags : check certificate R0 Re = true)
+    (hb0 : R0.boolQuery = true) (hbe : Re.boolQuery = true) :
     ∀ (is : List Interpretation) vs, ¬ InputSolution O { R0 with interps := is } vs := by
   intro is vs hs
   have hu := unintTys_of_check hbags
   have hit : Re.InterpsTyped O :=
     ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩
-  obtain ⟨vs', hs'⟩ := solution_encoded hO (R0 := { R0 with interps := is }) hbags hs
+  obtain ⟨vs', hs'⟩ := solution_encoded hO (R0 := { R0 with interps := is }) hbags hb0 hbe hs
   exact no_input_solution_atTr sound hO hty hAccept hr hcheck htrust hsrc hapart htrustF hlink
-    htyped hft hit vs' hs'
+    htyped hft hbe hit vs' hs'
 
 end Inox.BagInput

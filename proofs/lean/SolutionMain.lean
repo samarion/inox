@@ -453,6 +453,7 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
     let apart := apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
     -- `no_input_solution` is of the reading without the hints for function values
     let linked := Inox.Joined.linkCheck R r L && Inox.Joined.typedCheck R r L && R.funTysOk &&
+      R.boolQuery &&
       r.fns.vars.isEmpty && r.fns.apps.isEmpty
     let (n, kinds) := uncovered r flags
     -- the facts that also follow from the clauses of the sets of refined integers of the input
@@ -528,7 +529,7 @@ def joined (certificate : Logos.Sexp) (d : Read)
   let encoded := Inox.Joined.encodedInput certificate
   match Inox.Joined.readInput certificate, Inox.Joined.readInput encoded false false true with
   | .ok R0, .ok Re =>
-    if !Inox.BagInput.check certificate R0 Re then a else
+    if !(Inox.BagInput.check certificate R0 Re && R0.boolQuery) then a else
     let e := joinedAt encoded d (.ok Re) heuristic
     let composes := e.2.2 == "the input has no solution" ||
       ("the input has no solution, trusting ".isPrefixOf e.2.2 &&

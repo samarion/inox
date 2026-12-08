@@ -348,6 +348,7 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
     | none => none
   let others := [("the refinements of the fields of Logos are those of the input",
       Inox.Joined.typedCheck R r L), ("the types of function variables are read", R.funTysOk),
+      ("the constraints are Boolean, not propositions such as extensional equalities", R.boolQuery),
     ("the query has no hints for function variables", r.fns.vars.isEmpty),
     ("the query has no hints for applications", r.fns.apps.isEmpty)].filter (!·.2) |>.map (·.1)
   failed.map (s!"fails: {·}") ++ others.map (s!"fails: {·}") ++ stops ++ funStops ++ unmatched

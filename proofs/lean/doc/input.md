@@ -343,6 +343,17 @@ bit-vectors to one of these (`appSig_ext`): function values with the same
 integer have the same values, with some fuel, and the semantics compares two of
 them equal exactly when they have the same integer.
 
+Where the certificate compares functions (its `function-equality` isn't
+`none`), the reader reads an equality of values of a type that contains
+functions (of function values, or of tuples, datatypes, sets, bags or maps
+with components, fields or elements that do) as the extensional equality of
+the semantics, the proposition `ExtEquals`, and the connectives, conditionals
+and quantifiers over such a proposition as propositional ones
+([`PropRead.lean`](../Inox/PropRead.lean)). A constraint that is then a
+proposition is satisfied where the oracle says that it holds, and a Boolean
+one where it evaluates to `true` (`QHolds`). The theorems on the lowering
+of the input only apply to Boolean constraints (`boolQuery`).
+
 The theorems of the check are of the program of the certificate with either
 equality of functions (`programWithR … fe`). The program that doesn't compare
 functions gets stuck on an equality or a membership of function values, so that

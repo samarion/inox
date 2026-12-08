@@ -8,6 +8,7 @@ import Inox.Simplified
 import Inox.Closures
 import Inox.Countable
 import Inox.ClassCodes
+import Inox.PropRead
 
 namespace Inox.Joined
 
@@ -2434,8 +2435,25 @@ theorem has_type_closed {O : Oracle} (hO : O.Sound) {P : Program} {E : List Bind
   (closed_indep hO 100).1 [] T h E [] (fun _ hx => by cases hx) v
 
 
-/-- Values of the variables of the input, of their types, that make all its constraints evaluate
-to `true` in its program. A value is of its type as Inox types it (`has_type`), in the
+/-- The constraint `q` holds in the environment `env`: a proposition (`Inox.PropRead.isPropE`),
+such as an extensional equality of functions, where the oracle says that it holds (`holds`), and
+otherwise where it evaluates to `true`, with some fuel. -/
+def QHolds (O : Oracle) (P : Program) (env : Env) (q : Expr) : Prop :=
+  if Inox.PropRead.isPropE q then O.holds P env q = true
+  else ∃ n, eval O P n env q = .Ok (.BoolV true)
+
+theorem QHolds.bool {O : Oracle} {P : Program} {env : Env} {q : Expr}
+    (hq : Inox.PropRead.isPropE q = false) (h : QHolds O P env q) :
+    ∃ n, eval O P n env q = .Ok (.BoolV true) := by
+  simpa [QHolds, hq] using h
+
+theorem QHolds.of_bool {O : Oracle} {P : Program} {env : Env} {q : Expr}
+    (hq : Inox.PropRead.isPropE q = false) (h : ∃ n, eval O P n env q = .Ok (.BoolV true)) :
+    QHolds O P env q := by
+  simpa [QHolds, hq] using h
+
+/-- Values of the variables of the input, of their types, that make all its constraints hold
+(`QHolds`: evaluate to `true`, or, for propositions, hold) in its program. A value is of its type as Inox types it (`has_type`), in the
 environment of the values of the solution, which the refinements of the type may mention. A
 value other than a function value is of its type as `OfTy` types it too, and the function values
 of the fields of the values of datatypes are of their types as `FunPlain` types them
@@ -2447,7 +2465,15 @@ def InputSolution (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
     (R.vars.map fun p => R.tyOf p.1 p.2) ∧
     List.Forall₂ (fun v T => FieldFns O R T v) vs (R.vars.map Prod.snd) ∧
     ∃ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs ∧
-      ∀ q ∈ R.query, ∃ n, eval O R.program n (Env.Env [] bs) q = .Ok (.BoolV true)
+      ∀ q ∈ R.query, QHolds O R.program (Env.Env [] bs) q
+
+/-- The constraints of the input are Boolean expressions, which hold where they evaluate to
+`true`: none is a proposition (`Inox.PropRead.isPropE`). -/
+def InputRead.boolQuery (R : InputRead) : Bool := R.query.all (!Inox.PropRead.isPropE ·)
+
+theorem InputRead.boolQuery_spec {R : InputRead} (h : R.boolQuery = true) {q : Expr}
+    (hq : q ∈ R.query) : Inox.PropRead.isPropE q = false := by
+  simpa using List.all_eq_true.mp h q hq
 
 /-- The types of `vars` are those of `funTys` without their refinements (`plainTy`). -/
 def InputRead.funTysOk (R : InputRead) : Bool :=
@@ -2737,7 +2763,7 @@ def InputRead.neEmpty (R : InputRead) : Expr → Bool
 /-- Whether a constraint of the input is, after the steps of its simplification that hold, one
 that never evaluates to `true`, or one of `neEmpty`. -/
 def InputRead.isFalse (R : InputRead) : Bool :=
-  R.query.any fun q => neverTop 1000 (R.partialOf q) || R.neEmpty q
+  R.query.any fun q => !Inox.PropRead.isPropE q && (neverTop 1000 (R.partialOf q) || R.neEmpty q)
 
 theorem pht_inhabitants {O : Oracle} (hO : O.Sound) {P : Program}
     (hPf : Inox.Typing.PartialFns P) :
@@ -2928,7 +2954,9 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead}
     (h : R.isFalse = true) : ∀ vs, ¬ InputSolution O R vs := by
   intro vs ⟨hvs, _, bs, hbs, hsol⟩
   obtain ⟨q, hq, hn⟩ := List.any_eq_true.mp h
-  obtain ⟨n, hv⟩ := hsol q hq
+  simp only [Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at hn
+  obtain ⟨hpq, hn⟩ := hn
+  obtain ⟨n, hv⟩ := (hsol q hq).bool hpq
   rw [Bool.or_eq_true] at hn
   rcases hn with hn | hn
   swap
@@ -3498,8 +3526,23 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
           (Inox.Input.readSortTy c tps 100 s).map (Param.Param x)).map (Ty.PiType · U)
       | none => (ps.mapM (Inox.Input.readSortTy c tps 100)).map (Ty.FunctionType · U)
     pure (t.id f, tps, T)
+  -- where the solver compares functions by their values, an equality of values of a type that
+  -- contains functions is extensional, a proposition (`Inox.PropRead.propify`)
+  let extEq := !(sectionOf certificate "simplifications").contains
+    (.expr [.atom "function-equality", .atom "none"])
+  let ctors : List Constructor := sorts.flatMap fun (s, _, cs) => cs.map fun (c, ps) => .Constructor c s ps
+  let fnRets : List (Id × Ty) := fs.filterMap fun f =>
+    (Inox.Input.readSortTy f.ctx f.tparams 100 f.ret).map (f.name, ·)
+  let prop (Γ : List (Id × Ty)) (e : Expr) : Expr :=
+    if extEq then (Inox.PropRead.propify ctors fnRets 1000 Γ e).1 else e
+  let Γq := vars ++ funTys.map fun (f, T) => (f, plainTy T)
+  let read := (read.zip fs).map fun ((d, sig), f) => match d with
+    | .FunDef g tps ps b =>
+      (FunDef.FunDef g tps ps (prop (ps.zip f.sorts |>.filterMap fun (x, s) =>
+        (Inox.Input.readSortTy f.ctx f.tparams 100 s).map (x, ·)) b), sig)
   pure
-    { funs := read.map (·.1) ++ invFuns, query := query ++ refinedVars.map (·.2.2), unintTys
+    { funs := read.map (·.1) ++ invFuns,
+      query := (query ++ refinedVars.map (·.2.2)).map (prop Γq), unintTys
       ptps := fs.map fun f =>
         let tp : Sexp → Option Id := fun
           | .atom a => if f.tparams.contains a then some a else none
@@ -3513,8 +3556,7 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
         .Sort s tps (match invRefs.lookup s with
           | some f => some f
           | none => if invs.any (·.1 == s) then some (s ++ "$inv") else none) (eqs.lookup s)
-      extEq := !(sectionOf certificate "simplifications").contains
-        (.expr [.atom "function-equality", .atom "none"])
+      extEq
       simps := readSimps certificate us c encs
       funTys := (funTys ++ varFunTys).filter fun (_, T) => !tyEq 100 (plainTy T) T }
 
