@@ -1194,17 +1194,22 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
       | none => (x, g)
     else (x, g)
   let L := { L with ψ }
-  -- the graphs of the applications of typed function variables, which are no functions of Logos
+  -- the graphs of the applications of typed function variables, which are no functions of Logos,
+  -- of variables that the query has as function values (a variable that the query has as a code
+  -- is applied through its dispatcher, even where the query doesn't apply it)
   let fnT := L.ψ.eraseDups.filterMap fun (x, h) =>
-    if (sigsR r).any (·.name == h) then none
+    if (sigsR r).any (·.name == h) ||
+      (L.ρ.lookup x).any (fun y => (Γt.lookup y).any (!· matches .FunctionType _ _)) then none
     else match L.xTy R x with
       | some (.FunctionType Ts _) => some (h, Ts.length)
       | _ => none
   -- the closed lambdas that variables of the query name, applied through the graphs of their
   -- variables
-  -- the graphs of the types of function values of parameters of function values and of the
-  -- lambdas, one for each type without refinements, which apply all their function values
-  let gTys : List Ty := (L.ψ.flatMap fun (x, _) => match L.xTy R x with
+  -- the graphs of the types of function values of parameters of typed function variables and
+  -- of the lambdas, one for each type without refinements, which apply all their function values;
+  -- the variables read as codes pass their function values as codes
+  let gTys : List Ty := (L.ψ.flatMap fun (x, g) =>
+      if (fnT.lookup g).isNone then [] else match L.xTy R x with
       | some (.FunctionType Ts _) => (Ts.filter (· matches .FunctionType _ _)).map plainTy
       | _ => []) ++ F.lams.filterMap fun (y, _, _) => Γt.lookup y
   let gTys := gTys.foldl (fun acc T =>

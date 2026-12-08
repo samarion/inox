@@ -656,6 +656,41 @@ def Link.appTy (L : Link) (R : InputRead) (g : Id) : Option Ty :=
     | some (x, _) => (L.xTy R x).bind resTyOf
     | none => L.gt.lookup g
 
+/-- The functions that apply the function values of a type read as codes, for each type
+without refinements (`fnTyGraph`): the functions of `ψ` that are no graphs of typed function
+variables (`fnT`), at the type of their function values. A function value passed as an argument
+of a type of these is the code of a closure that they apply (`.code`). -/
+def Link.cg (L : Link) (R : InputRead) : List (Ty × Id) :=
+  L.ψ.filterMap fun (_, g) => if (L.fnT.lookup g).isSome then none else
+    match L.appTy R g with
+    | some (.FunctionType Ts U) => some (erase (.FunctionType Ts U), g)
+    | _ => none
+
+/-- The function that `cg` gives the function values of a type applies function values of a
+type with the same erasure. -/
+theorem fnTyGraph_cg {L : Link} {R : InputRead} {T : Ty} {h : Id}
+    (hf : fnTyGraph (L.cg R) T = some h) :
+    ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧ erase (.FunctionType Ts U) = erase T ∧
+      (L.fnT.lookup h).isNone = true := by
+  unfold fnTyGraph at hf
+  obtain ⟨⟨T0, h0⟩, hp, rfl⟩ := Option.map_eq_some_iff.mp hf
+  have hm := List.mem_of_find?_eq_some hp
+  have he := Inox.Lowered.tyEq_eq _ _ _ (by simpa using List.find?_some hp)
+  obtain ⟨⟨x, g⟩, -, hq⟩ := List.mem_filterMap.mp hm
+  simp only at hq ⊢
+  split at hq
+  · cases hq
+  · next hn =>
+    split at hq
+    · next Ts U hT =>
+      simp only [Option.some.injEq, Prod.mk.injEq] at hq
+      obtain ⟨rfl, rfl⟩ := hq
+      refine ⟨Ts, U, hT, he, ?_⟩
+      cases hl : L.fnT.lookup g with
+      | none => rfl
+      | some n => rw [hl] at hn; cases hn rfl
+    · cases hq
+
 /-- The applications that call `g` are of function values of the type of `x`. -/
 def Link.sameApp (L : Link) (R : InputRead) (g x : Id) : Bool :=
   match L.appTy R g, L.xTy R x with
@@ -836,7 +871,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
         | _ => none
       | _ => none
     | _ => none
-  apps g := (L.appTy R g).bind fun T => (funKinds L.τ L.fg T).map fun (ks, k) =>
+  apps g := (L.appTy R g).bind fun T => (funKinds L.τ L.fg (L.cg R) T).map fun (ks, k) =>
     (ks, ((L.resCode g).map LK.code).getD k)
   unints f := match L.υ.lookup f, L.ψ.lookup f, L.θs.lookup f with
     | some c, some g, none => some (c, g)
@@ -1136,11 +1171,31 @@ theorem argL_spec {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {T :
       exact .inr (.inr (.inr ⟨Us, rfl, fun U hU => argW_spec (h U hU)⟩))
     · cases h
 
+/-- A type of a parameter of function values whose arguments are function values that a graph
+of `fg` applies, of integer and Boolean parameters and result. -/
+def fnArg (fg : List (Ty × Id)) (T : Ty) : Bool :=
+  (fnTyGraph fg T).isSome && match T with
+    | .FunctionType As B => As.all (fun A => intOrBool (baseTy A)) && intOrBool (baseTy B)
+    | _ => false
+
+theorem fnArg_spec {fg : List (Ty × Id)} {T : Ty} (h : fnArg fg T = true) :
+    (∃ g, fnTyGraph fg T = some g) ∧ ∃ As B, T = .FunctionType As B ∧
+      (∀ A ∈ As, intOrBool (baseTy A) = true) ∧ intOrBool (baseTy B) = true := by
+  unfold fnArg at h
+  simp only [Bool.and_eq_true, Option.isSome_iff_exists] at h
+  refine ⟨h.1, ?_⟩
+  have h2 := h.2
+  split at h2
+  · next As B =>
+    simp only [Bool.and_eq_true, List.all_eq_true] at h2
+    exact ⟨As, B, rfl, h2.1, h2.2⟩
+  · cases h2
+
 /-- The applications of the variable `x` of the input call the function `g` of Logos: `x` is of
 the type of function values of `g`, and `g` is a function that no equation defines and that
 the lowering doesn't call otherwise, whose parameters are the code of the function value, an
-integer, and its arguments, and whose result is of the type of the result of the function value.
-The arguments are integers or values of sorts whose values are integers and values of such sorts,
+integer, and its arguments, and whose result is of the type of the result of the function value,
+or no function of the query, where the query doesn't apply `x`. The arguments are integers or values of sorts whose values are integers and values of such sorts,
 and so are the parameters of `g` after the first, with Booleans also, so that values of them
 that are the same SMT values are the same. -/
 def appCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
@@ -1152,15 +1207,19 @@ def appCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
       let S := L.plainSorts R
       let SD := plainDatas (dataOf r)
       S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
-      Ts.all (argL S (L.instTargs R) L.τ) &&
+      (Ts.all (argL S (L.instTargs R) L.τ) ||
+        Ts.all (fun T => argL S (L.instTargs R) L.τ T || fnArg (L.cg R) T) && !R.extEq &&
+          intOrBool (baseTy U)) &&
       SD.all (plainData (dataOf r) SD) &&
-      (freeSigs r).any fun s => s.name == g &&
+      (((freeSigs r).any fun s => s.name == g &&
         (match L.resCode g with
           | some _ => (s.ret matches .IntegerType)
           | none => resOk (dataOf r) L.μ L.τ U s.ret) &&
-        match s.params.map Prod.snd with
-        | .IntegerType :: Ts' => Ts'.all (plainQField SD)
-        | _ => false
+        (match s.params.map Prod.snd with
+          | .IntegerType :: Ts' => Ts'.all (plainQField SD)
+          | _ => false)) ||
+        (freeSigs r).all (·.name != g) && (L.resCode g).isNone &&
+          resOk (dataOf r) L.μ L.τ U U)
     | _ => false
   | _, _ => false
 
@@ -1225,25 +1284,6 @@ theorem typedVar_spec {L : Link} {R : InputRead} {r : TermSteps} {x : Id} {T : T
     · cases hv
   · cases hv
 
-/-- A type of a parameter of function values whose arguments are function values that a graph
-of `fg` applies, of integer and Boolean parameters and result. -/
-def fnArg (fg : List (Ty × Id)) (T : Ty) : Bool :=
-  (fnTyGraph fg T).isSome && match T with
-    | .FunctionType As B => As.all (fun A => intOrBool (baseTy A)) && intOrBool (baseTy B)
-    | _ => false
-
-theorem fnArg_spec {fg : List (Ty × Id)} {T : Ty} (h : fnArg fg T = true) :
-    (∃ g, fnTyGraph fg T = some g) ∧ ∃ As B, T = .FunctionType As B ∧
-      (∀ A ∈ As, intOrBool (baseTy A) = true) ∧ intOrBool (baseTy B) = true := by
-  unfold fnArg at h
-  simp only [Bool.and_eq_true, Option.isSome_iff_exists] at h
-  refine ⟨h.1, ?_⟩
-  have h2 := h.2
-  split at h2
-  · next As B =>
-    simp only [Bool.and_eq_true, List.all_eq_true] at h2
-    exact ⟨As, B, rfl, h2.1, h2.2⟩
-  · cases h2
 
 /-- The applications of the variable `x` of the input are applications of a typed function
 variable of the query (the reading with the hints for function values), which the link lowers to

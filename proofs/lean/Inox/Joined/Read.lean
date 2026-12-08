@@ -422,11 +422,13 @@ def fnTyGraph (fg : List (Ty × Id)) (T : Ty) : Option Id :=
 
 /-- `paramKind0`, the tuples of the kinds of the components of a tuple, and, for a type of
 function values that `fg` gives a graph `h`, the closures that apply them through `h`. -/
-def paramKind (τ : List (Id × Id)) (fg : List (Ty × Id)) : Ty → LK
+def paramKind (τ : List (Id × Id)) (fg cg : List (Ty × Id)) : Ty → LK
   | .TupleType Ts => .tuple (Ts.map (paramKind0 τ))
   | .FunctionType As B => match fnTyGraph fg (.FunctionType As B) with
     | some h => .fn h As.length
-    | none => paramKind0 τ (.FunctionType As B)
+    | none => match fnTyGraph cg (.FunctionType As B) with
+      | some h => .code h
+      | none => paramKind0 τ (.FunctionType As B)
   | T => paramKind0 τ T
 
 /-- The kind of the result of the type `U` of a function value: the wrapper of a type parameter
@@ -437,8 +439,8 @@ def resKind (τ : List (Id × Id)) (U : Ty) : LK :=
   | none => kindOfTy U
 
 /-- The kinds of the parameters and of the result of a type of function values. -/
-def funKinds (τ : List (Id × Id)) (fg : List (Ty × Id)) : Ty → Option (List LK × LK)
-  | .FunctionType Ts U => some (Ts.map (paramKind τ fg), resKind τ U)
+def funKinds (τ : List (Id × Id)) (fg cg : List (Ty × Id)) : Ty → Option (List LK × LK)
+  | .FunctionType Ts U => some (Ts.map (paramKind τ fg cg), resKind τ U)
   | _ => none
 
 /-- A type of a field of a sort of `S`: the integers, a sort `s` of `S` at the type arguments
