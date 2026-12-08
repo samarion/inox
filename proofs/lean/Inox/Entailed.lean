@@ -197,39 +197,174 @@ theorem insertLits_litMap (L K : List (SmtTerm × Bool)) :
 def insertSet (L : List (SmtTerm × Bool)) (s : LitSet) : LitSet :=
   L.foldl (fun s p => s.insert p) s
 
-/-- Literals, with the table of their values and their set, which a closure extends as it makes
-literals known instead of building them again in each round. -/
+/-- Literals of testers, by the key of the term that they test. -/
+abbrev TesterMap := Std.HashMap UInt64 (List (SmtTerm × Bool))
+
+/-- `tm`, with the literal `p` under the key of the term that it tests, if it is a tester. -/
+def insT (tm : TesterMap) (p : SmtTerm × Bool) : TesterMap :=
+  match p.1 with
+  | .Apply (.DtTester _ _ _) x => tm.insert (idxKey x) (p :: tm.getD (idxKey x) [])
+  | _ => tm
+
+/-- `tm`, with the testers among the literals `L`. -/
+def insertTesters (L : List (SmtTerm × Bool)) (tm : TesterMap) : TesterMap := L.foldl insT tm
+
+/-- `pre`, with the shallow keys of the terms of the literals `L`. -/
+def insertPre (L : List (SmtTerm × Bool)) (pre : Std.HashSet UInt64) : Std.HashSet UInt64 :=
+  L.foldl (fun s p => s.insert (idxKey p.1)) pre
+
+/-- Literals, with the table of their values, their set, their testers and the shallow keys of
+their terms, which a closure extends as it makes literals known instead of building them again
+in each round. -/
 structure Lits where
   K : List (SmtTerm × Bool)
   m : LitMap
   s : LitSet
+  tm : TesterMap
+  /-- the shallow keys of the terms of the literals -/
+  pre : Std.HashSet UInt64
 
 /-- The literals `K`, with their table and set. -/
-def Lits.of (K : List (SmtTerm × Bool)) : Lits := ⟨K, litMap K, insertSet K ∅⟩
+def Lits.of (K : List (SmtTerm × Bool)) : Lits :=
+  ⟨K, litMap K, insertSet K ∅, insertTesters K ∅, insertPre K ∅⟩
 
 /-- `L` with the literals `new` before its own. -/
 def Lits.add (L : Lits) (new : List (SmtTerm × Bool)) : Lits :=
-  ⟨new ++ L.K, insertLits new L.m, insertSet new L.s⟩
+  ⟨new ++ L.K, insertLits new L.m, insertSet new L.s, insertTesters new L.tm, insertPre new L.pre⟩
+
+/-- `otherTesterM`, among the literals of testers of terms of the key of `x`. -/
+def otherTesterI (tm : TesterMap) (s : SmtEval.native_String) (d : SmtDatatypeDecl)
+    (i : SmtEval.native_Nat) (x : SmtTerm) : Bool :=
+  otherTesterM (tm.getD (idxKey x) []) s d i x
 
 /-- The positions of the clauses that a subterm whose literal `K` has is in. -/
 def todoOf (idx : ClauseIndex) (K : List (SmtTerm × Bool)) : List Nat :=
   dedupNat ((K.flatMap fun p => idxKeys p.1).flatMap fun k => idx.getD k [])
+
+/-- `andR`, for operands that are Boolean: it needn't compute their sorts. -/
+def andRT (x y : SmtTerm) : SmtTerm :=
+  if x = .Boolean false then .Boolean false
+  else if y = .Boolean false then .Boolean false
+  else if x = .Boolean true then y
+  else if y = .Boolean true then x
+  else .and x y
+
+/-- `orR`, for operands that are Boolean. -/
+def orRT (x y : SmtTerm) : SmtTerm :=
+  if x = .Boolean true then .Boolean true
+  else if y = .Boolean true then .Boolean true
+  else if x = .Boolean false then y
+  else if y = .Boolean false then x
+  else .or x y
+
+/-- `impR`, for operands that are Boolean. -/
+def impRT (x y : SmtTerm) : SmtTerm :=
+  if x = .Boolean false then .Boolean true
+  else if y = .Boolean true then .Boolean true
+  else if x = .Boolean true then y
+  else .imp x y
+
+/-- `lookupOrL`, looking `t` up only where the shallow key of a literal's term is that of `t`:
+the full hash of a term reads all of it. -/
+@[inline] def lookupOrP (pre : Std.HashSet UInt64) (m : LitMap) (t : SmtTerm) (r : Unit → SmtTerm) :
+    SmtTerm :=
+  if pre.contains (idxKey t) then lookupOrL m t r else r ()
+
+theorem lookupOrP_eq (pre : Std.HashSet UInt64) (K : List (SmtTerm × Bool)) (t : SmtTerm)
+    (r : Unit → SmtTerm) :
+    lookupOrP pre (litMap K) t r = if pre.contains (idxKey t) then lookupOr K t (r ()) else r () := by
+  simp only [lookupOrP, lookupOrL_eq]
+
+/-- `redM`, finding the literals of testers in the index `tm`. -/
+def redMI (m : LitMap) (pre : Std.HashSet UInt64) (tm : TesterMap) : SmtTerm → SmtTerm
+  | .ite c a b => lookupOrP pre m (.ite c a b) fun _ => (match redMI m pre tm c with
+    | .Boolean true => redMI m pre tm a
+    | .Boolean false => redMI m pre tm b
+    | c' =>
+      let ra := redMI m pre tm a
+      let rb := redMI m pre tm b
+      if ra = rb && __smtx_typeof c = .Bool then ra
+      else .ite c' ra rb)
+  | .not x => lookupOrP pre m (.not x) fun _ => (match redMI m pre tm x with
+    | .Boolean b => .Boolean (SmtEval.native_not b)
+    | x' => .not x')
+  | .or x y => lookupOrP pre m (.or x y) fun _ => (orR (redMI m pre tm x) (redMI m pre tm y))
+  | .and x y => lookupOrP pre m (.and x y) fun _ => (andR (redMI m pre tm x) (redMI m pre tm y))
+  | .imp x y => lookupOrP pre m (.imp x y) fun _ => (impR (redMI m pre tm x) (redMI m pre tm y))
+  | .eq x y =>
+    lookupOrP pre m (.eq x y) fun _ =>
+      (eqR (redMI m pre tm x) (redMI m pre tm y))
+  | .Apply (.DtTester s d i) x => lookupOrP pre m (.Apply (.DtTester s d i) x) fun _ =>
+    (if otherTesterI tm s d i x then .Boolean false else testerR s d i x)
+  | .Apply (.Apply g y) x => lookupOrP pre m (.Apply (.Apply g y) x) fun _ =>
+    (match redMI m pre tm (.Apply g y) with
+    | .Apply g' y' => .Apply (.Apply g' y') (redMI m pre tm x)
+    | _ => .Apply (.Apply g y) (redMI m pre tm x))
+  | .Apply f x => lookupOrP pre m (.Apply f x) fun _ => (.Apply f (redMI m pre tm x))
+  | t => lookupOrP pre m t fun _ => (cmpR t)
+
+/-- `redM` of a term that has a sort: the operands of its connectives are Boolean, so it
+simplifies them without computing their sorts, which costs a pass over the term at each of its
+connectives. -/
+def redMW (m : LitMap) (pre : Std.HashSet UInt64) (tm : TesterMap) : SmtTerm → SmtTerm
+  | .ite c a b => lookupOrP pre m (.ite c a b) fun _ => (match redMW m pre tm c with
+    | .Boolean true => redMW m pre tm a
+    | .Boolean false => redMW m pre tm b
+    | c' =>
+      let ra := redMW m pre tm a
+      let rb := redMW m pre tm b
+      if smtBEq.beq ra rb then ra else .ite c' ra rb)
+  | .not x => lookupOrP pre m (.not x) fun _ => (match redMW m pre tm x with
+    | .Boolean b => .Boolean (SmtEval.native_not b)
+    | x' => .not x')
+  | .or x y => lookupOrP pre m (.or x y) fun _ => orRT (redMW m pre tm x) (redMW m pre tm y)
+  | .and x y => lookupOrP pre m (.and x y) fun _ => andRT (redMW m pre tm x) (redMW m pre tm y)
+  | .imp x y => lookupOrP pre m (.imp x y) fun _ => impRT (redMW m pre tm x) (redMW m pre tm y)
+  | .eq x y => lookupOrP pre m (.eq x y) fun _ => eqR (redMW m pre tm x) (redMW m pre tm y)
+  | .Apply (.DtTester s d i) x => lookupOrP pre m (.Apply (.DtTester s d i) x) fun _ =>
+    (if otherTesterI tm s d i x then .Boolean false else testerR s d i x)
+  | .Apply (.Apply g y) x => lookupOrP pre m (.Apply (.Apply g y) x) fun _ =>
+    (match redMW m pre tm (.Apply g y) with
+    | .Apply g' y' => .Apply (.Apply g' y') (redMW m pre tm x)
+    | _ => .Apply (.Apply g y) (redMW m pre tm x))
+  | .Apply f x => lookupOrP pre m (.Apply f x) fun _ => (.Apply f (redMW m pre tm x))
+  | t => redMI m pre tm t
+
+/-- `clauseLitsW` of a clause that has a sort, reducing it and its subterms with `rT` and the
+terms that it reduces to with `r`. -/
+def clauseLitsT (rT r : SmtTerm → SmtTerm) : SmtTerm → List (SmtTerm × Bool)
+  | .imp a q =>
+    (if rT a = .Boolean true then
+        (lits q true ++ eqSidesW rT q) ++ (lits (rT q) true ++ eqSidesW r (rT q)) else []) ++
+      (if rT q = .Boolean false then lits a false else [])
+  | t => (lits t true ++ eqSidesW rT t) ++ (lits (rT t) true ++ eqSidesW r (rT t))
+
+/-- The literals that the clauses `todo` of `C` make known under `L` and that `L` doesn't have. -/
+def stepX (C : Array SmtTerm) (T : Array Bool) (todo : List Nat) (L : Lits) :
+    List (SmtTerm × Bool) :=
+  dedupLits ((todo.flatMap fun i => match C[i]? with
+    | some c => if T[i]?.getD false then clauseLitsT (redMW L.m L.pre L.tm) (redMI L.m L.pre L.tm) c
+      else clauseLitsW (redM L.m L.K) c
+    | none => []).filter fun p => !L.s.contains p)
+
+/-- The literals that the disjunctions of `L` make known and that `L` doesn't have. -/
+def unitsI (L : Lits) : List (SmtTerm × Bool) :=
+  dedupLits ((unitLitsW (redM L.m L.K) L.K).filter fun p => !L.s.contains p)
 
 /-- `propagate`, where each round reads only the clauses `todo` that a subterm of which the
 previous round made known is in (`idx`), and the first round reads the clauses it is given. The
 clauses that it doesn't read give no literal that the literals don't have, except where a reduced
 term that is not a subterm of the clause has a literal; only that it adds literals that hold
 matters (`kSound_propagateI`). -/
-def propagateI (C : Array SmtTerm) (idx : ClauseIndex) : Nat → List Nat → Lits → Lits
+def propagateI (C : Array SmtTerm) (T : Array Bool) (idx : ClauseIndex) :
+    Nat → List Nat → Lits → Lits
   | 0, _, L => L
   | n + 1, todo, L =>
-    let X := todo.flatMap fun i => match C[i]? with
-      | some c => clauseLitsW (redM L.m L.K) c
-      | none => []
-    let K2 := X ++ L.K
-    let m2 := insertLits X L.m
-    let new := dedupLits ((unitLitsW (redM m2 K2) K2 ++ X).filter fun p => !L.s.contains p)
-    if new.isEmpty then L else propagateI C idx n (todoOf idx new) (L.add new)
+    let X := stepX C T todo L
+    let L1 := L.add X
+    let U := unitsI L1
+    let L2 := L1.add U
+    if X.isEmpty && U.isEmpty then L2 else propagateI C T idx n (todoOf idx (U ++ X)) L2
 
 /-- The Boolean constants that are premises of implications in `t`. -/
 def premises : SmtTerm → List SmtTerm
@@ -316,10 +451,18 @@ literals known. `Clauses` holds the clauses with that index, built once. -/
 structure Clauses where
   C : List SmtTerm
   A : Array SmtTerm
+  /-- for each clause, whether it has a sort, which `redMW` reduces it under -/
+  T : Array Bool
   idx : ClauseIndex
+  typed : ∀ (i : Nat) (c : SmtTerm), A[i]? = some c → T[i]?.getD false = true →
+    __smtx_typeof c ≠ .None
 
 /-- `C` with its index. -/
-def Clauses.of (C : List SmtTerm) : Clauses := ⟨C, C.toArray, clauseIndex C⟩
+def Clauses.of (C : List SmtTerm) : Clauses :=
+  ⟨C, C.toArray, (C.map fun c => decide (__smtx_typeof c ≠ .None)).toArray, clauseIndex C,
+    fun i c hc ht => by
+      simp only [List.getElem?_toArray] at hc
+      simpa [List.getElem?_toArray, List.getElem?_map, hc] using ht⟩
 
 /-- A literal of `d` whose term `s` has with the other value. -/
 def conflictOn (d : List (SmtTerm × Bool)) (s : LitSet) : Bool :=
@@ -330,9 +473,10 @@ whether one of the clauses at the positions `chk` gives reduces to `false`, or `
 term both true and false in them. -/
 def closeI (D : Clauses) (todo : List Nat) (L : Lits) (chk : Lits → List Nat)
     (cf : Lits → Bool) : Lits × Bool :=
-  let L' := propagateI D.A D.idx (D.C.length + 1) todo L
+  let L' := propagateI D.A D.T D.idx (D.C.length + 1) todo L
   (L', (chk L').any (fun i => match D.A[i]? with
-      | some c => decide (redM L'.m L'.K c = .Boolean false)
+      | some c => decide ((if D.T[i]?.getD false then redMW L'.m L'.pre L'.tm c
+          else redMI L'.m L'.pre L'.tm c) = .Boolean false)
       | none => false) || cf L')
 
 /-- The literals that the clauses make known from `K`, reading all of them. -/
@@ -608,6 +752,408 @@ theorem kSound_clauseLits (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     exact kSound_append (kSound_eqLits hty hwf hK h)
       (kSound_eqLits hty hwf hK ((eval_red hty hwf hK _).trans h))
 
+theorem typeofW_bin {x y : SmtTerm}
+    (h : native_ite (native_Teq (__smtx_typeof x) SmtType.Bool)
+      (native_ite (native_Teq (__smtx_typeof y) SmtType.Bool) SmtType.Bool SmtType.None)
+      SmtType.None ≠ SmtType.None) :
+    __smtx_typeof x = SmtType.Bool ∧ __smtx_typeof y = SmtType.Bool := by
+  simp only [native_ite, native_Teq] at h
+  by_cases h1 : __smtx_typeof x = SmtType.Bool <;> by_cases h2 : __smtx_typeof y = SmtType.Bool <;>
+    simp_all
+
+theorem typeofW_not {x : SmtTerm} (h : __smtx_typeof (SmtTerm.not x) ≠ SmtType.None) :
+    __smtx_typeof x = SmtType.Bool := by
+  simp only [__smtx_typeof, native_ite, native_Teq] at h
+  by_cases h1 : __smtx_typeof x = SmtType.Bool <;> simp_all
+
+theorem typeofW_eq {x y : SmtTerm} (h : __smtx_typeof (SmtTerm.eq x y) ≠ SmtType.None) :
+    __smtx_typeof x ≠ SmtType.None ∧ __smtx_typeof y ≠ SmtType.None := by
+  simp only [__smtx_typeof, __smtx_typeof_eq, __smtx_typeof_guard, native_ite, native_Teq] at h
+  by_cases h1 : __smtx_typeof x = SmtType.None <;>
+    by_cases h2 : __smtx_typeof x = __smtx_typeof y <;> simp_all
+
+theorem typeofW_ite {c a b : SmtTerm} (h : __smtx_typeof (SmtTerm.ite c a b) ≠ SmtType.None) :
+    __smtx_typeof c = SmtType.Bool ∧ __smtx_typeof a ≠ SmtType.None ∧
+      __smtx_typeof b ≠ SmtType.None := by
+  simp only [__smtx_typeof] at h
+  unfold __smtx_typeof_ite at h
+  split at h
+  · next hc =>
+    simp only [native_ite, native_Teq] at h
+    by_cases h2 : __smtx_typeof a = __smtx_typeof b <;> simp_all
+  · exact absurd rfl h
+
+theorem typeof_apply_arg {T V : SmtType} (h : __smtx_typeof_apply T V ≠ SmtType.None) :
+    T ≠ SmtType.None ∧ V ≠ SmtType.None := by
+  unfold __smtx_typeof_apply at h
+  split at h
+  · next T' U =>
+    simp only [__smtx_typeof_guard, native_ite, native_Teq] at h
+    by_cases h1 : T' = SmtType.None <;> by_cases h2 : T' = V <;> simp_all
+  · next T' U =>
+    simp only [__smtx_typeof_guard, native_ite, native_Teq] at h
+    by_cases h1 : T' = SmtType.None <;> by_cases h2 : T' = V <;> simp_all
+  · exact absurd rfl h
+
+/-- The argument of an application that has a sort has one. -/
+theorem typeofW_app {f x : SmtTerm} (h : __smtx_typeof (SmtTerm.Apply f x) ≠ SmtType.None) :
+    __smtx_typeof x ≠ SmtType.None := by
+  cases f
+  case DtSel s dd i j =>
+    simp only [__smtx_typeof, __smtx_typeof_guard_wf, native_ite] at h
+    exact (typeof_apply_arg (T := SmtType.FunType (SmtType.Datatype s dd)
+      (__smtx_ret_typeof_sel s dd i j)) (fun h' => h (by simp [h']))).2
+  case DtTester s dd i =>
+    simp only [__smtx_typeof, __smtx_typeof_guard, native_ite, native_Teq] at h
+    exact (typeof_apply_arg (T := SmtType.FunType (SmtType.Datatype s dd) SmtType.Bool)
+      (fun h' => h (by simp [h']))).2
+  all_goals
+    simp only [__smtx_typeof] at h
+    exact (typeof_apply_arg h).2
+
+/-- The function of an application of an application that has a sort has one. -/
+theorem typeofW_app_fun {g y x : SmtTerm}
+    (h : __smtx_typeof (SmtTerm.Apply (SmtTerm.Apply g y) x) ≠ SmtType.None) :
+    __smtx_typeof (SmtTerm.Apply g y) ≠ SmtType.None := by
+  have h' : __smtx_typeof_apply (__smtx_typeof (SmtTerm.Apply g y)) (__smtx_typeof x) ≠
+      SmtType.None := h
+  exact (typeof_apply_arg h').1
+
+theorem typed_of_bool {t : SmtTerm} (h : __smtx_typeof t = SmtType.Bool) :
+    __smtx_typeof t ≠ SmtType.None := by
+  rw [h]; simp
+
+theorem eval_orRT {M : SmtModel} {x y : SmtTerm}
+    (hx : ∃ b, __smtx_model_eval M x = SmtValue.Boolean b)
+    (hy : ∃ b, __smtx_model_eval M y = SmtValue.Boolean b) :
+    __smtx_model_eval M (orRT x y) =
+      __smtx_model_eval_or (__smtx_model_eval M x) (__smtx_model_eval M y) := by
+  obtain ⟨a, ha⟩ := hx
+  obtain ⟨b, hb⟩ := hy
+  unfold orRT
+  split_ifs <;> subst_vars <;>
+    simp_all [__smtx_model_eval, __smtx_model_eval_or, native_or]
+
+theorem eval_andRT {M : SmtModel} {x y : SmtTerm}
+    (hx : ∃ b, __smtx_model_eval M x = SmtValue.Boolean b)
+    (hy : ∃ b, __smtx_model_eval M y = SmtValue.Boolean b) :
+    __smtx_model_eval M (andRT x y) =
+      __smtx_model_eval_and (__smtx_model_eval M x) (__smtx_model_eval M y) := by
+  obtain ⟨a, ha⟩ := hx
+  obtain ⟨b, hb⟩ := hy
+  unfold andRT
+  split_ifs <;> subst_vars <;>
+    simp_all [__smtx_model_eval, __smtx_model_eval_and, native_and]
+
+theorem eval_impRT {M : SmtModel} {x y : SmtTerm}
+    (hx : ∃ b, __smtx_model_eval M x = SmtValue.Boolean b)
+    (hy : ∃ b, __smtx_model_eval M y = SmtValue.Boolean b) :
+    __smtx_model_eval M (impRT x y) =
+      __smtx_model_eval_imp (__smtx_model_eval M x) (__smtx_model_eval M y) := by
+  obtain ⟨a, ha⟩ := hx
+  obtain ⟨b, hb⟩ := hy
+  unfold impRT
+  split_ifs <;> subst_vars <;>
+    simp_all [__smtx_model_eval, __smtx_model_eval_imp, __smtx_model_eval_or,
+      __smtx_model_eval_not, native_or, native_not]
+
+/-- Reducing a term that has a sort with `redMW` keeps its value. -/
+theorem otherTester_sub {L K : List (SmtTerm × Bool)} (hL : ∀ p ∈ L, p ∈ K)
+    {s : SmtEval.native_String} {d : SmtDatatypeDecl} {i : SmtEval.native_Nat} {x : SmtTerm}
+    (h : otherTester L s d i x = true) : otherTester K s d i x = true := by
+  obtain ⟨p, hp, hb⟩ := List.any_eq_true.mp h
+  exact List.any_eq_true.mpr ⟨p, hL p hp, hb⟩
+
+theorem eval_ifLookup {M : SmtModel} {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : Bool}
+    {t x : SmtTerm} (h : __smtx_model_eval M x = __smtx_model_eval M t) :
+    __smtx_model_eval M (if c = true then lookupOr K t x else x) = __smtx_model_eval M t := by
+  split
+  · exact eval_lookupOr hK h
+  · exact h
+
+theorem eval_redMI (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) {pre : Std.HashSet UInt64} {tm : TesterMap}
+    (htm : ∀ k p, p ∈ tm.getD k [] → p ∈ K) (t : SmtTerm) :
+    __smtx_model_eval M (redMI (litMap K) pre tm t) = __smtx_model_eval M t := by
+  cases t
+  case ite c a b =>
+    simp only [redMI, lookupOrP_eq]
+    apply eval_ifLookup hK
+    have hc := eval_redMI hty hwf hK (pre := pre) htm c
+    split
+    · next h => rw [h] at hc; simp only [__smtx_model_eval, ← hc, eval_redMI hty hwf hK (pre := pre) htm a]; rfl
+    · next h => rw [h] at hc; simp only [__smtx_model_eval, ← hc, eval_redMI hty hwf hK (pre := pre) htm b]; rfl
+    · split
+      · next hab =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hab
+        obtain ⟨bc, hbc⟩ := eval_bool hty hwf hab.2
+        have e1 := eval_redMI hty hwf hK (pre := pre) htm a
+        have e2 : __smtx_model_eval M (redMI (litMap K) pre tm a) = __smtx_model_eval M b := by
+          rw [hab.1]; exact eval_redMI hty hwf hK (pre := pre) htm b
+        simp only [__smtx_model_eval, hbc]
+        cases bc
+        · simp only [__smtx_model_eval_ite]; exact e2
+        · simp only [__smtx_model_eval_ite]; exact e1
+      · simp only [__smtx_model_eval, hc, eval_redMI hty hwf hK (pre := pre) htm a, eval_redMI hty hwf hK (pre := pre) htm b]
+  case not x =>
+    simp only [redMI, lookupOrP_eq]
+    apply eval_ifLookup hK
+    have hx := eval_redMI hty hwf hK (pre := pre) htm x
+    split
+    · next b h => rw [h] at hx; simp only [__smtx_model_eval, ← hx]; rfl
+    · simp only [__smtx_model_eval, hx]
+  case or x y =>
+    simp only [redMI, lookupOrP_eq]
+    apply eval_ifLookup hK
+    rw [eval_orR hty hwf, eval_redMI hty hwf hK (pre := pre) htm x, eval_redMI hty hwf hK (pre := pre) htm y]; rfl
+  case and x y =>
+    simp only [redMI, lookupOrP_eq]
+    apply eval_ifLookup hK
+    rw [eval_andR hty hwf, eval_redMI hty hwf hK (pre := pre) htm x, eval_redMI hty hwf hK (pre := pre) htm y]; rfl
+  case imp x y =>
+    simp only [redMI, lookupOrP_eq]
+    apply eval_ifLookup hK
+    rw [eval_impR hty hwf, eval_redMI hty hwf hK (pre := pre) htm x, eval_redMI hty hwf hK (pre := pre) htm y]; rfl
+  case eq x y =>
+    simp only [redMI, lookupOrP_eq]
+    apply eval_ifLookup hK
+    have hx := eval_redMI hty hwf hK (pre := pre) htm x
+    have hy := eval_redMI hty hwf hK (pre := pre) htm y
+    unfold eqR
+    split
+    · next h =>
+      rw [h] at hx
+      simp only [__smtx_model_eval, ← hx, ← hy, eval_eq_self]
+    · next hne =>
+      split
+      · next i j hi hj =>
+        rw [hi] at hx hne
+        rw [hj] at hy hne
+        have hij : i ≠ j := fun e => hne (by rw [e])
+        simp only [__smtx_model_eval, ← hx, ← hy, __smtx_model_eval_eq, native_veq]
+        simp [hij]
+      · simp only [__smtx_model_eval, hx, hy]
+  case Apply f x =>
+    cases f
+    case DtTester s d i =>
+      simp only [redMI, lookupOrP_eq]
+      apply eval_ifLookup hK
+      split
+      · next h =>
+        unfold otherTesterI at h
+        rw [otherTesterM_eq] at h
+        exact (eval_otherTester hK (otherTester_sub (htm _) h)).symm
+      · exact eval_testerR hty hwf s d i x
+    case Apply g y =>
+      simp only [redMI, lookupOrP_eq]
+      apply eval_ifLookup hK
+      have hf := eval_redMI hty hwf hK (pre := pre) htm (.Apply g y)
+      have hx := eval_redMI hty hwf hK (pre := pre) htm x
+      split
+      · next g' y' h =>
+        rw [h] at hf
+        rw [eval_apply_plain M (f := .Apply g' y') rfl, eval_apply_plain M (f := .Apply g y) rfl,
+          hx, hf]
+      · rw [eval_apply_plain M (f := .Apply g y) rfl, eval_apply_plain M (f := .Apply g y) rfl, hx]
+    all_goals
+      simp only [redMI, lookupOrP_eq]
+      apply eval_ifLookup hK
+      simp only [__smtx_model_eval, eval_redMI hty hwf hK (pre := pre) htm x]
+  all_goals
+    simp only [redMI, lookupOrP_eq]
+    exact eval_ifLookup hK (eval_cmpR _)
+termination_by structural t
+
+theorem eval_redMW (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) {pre : Std.HashSet UInt64} {tm : TesterMap}
+    (htm : ∀ k p, p ∈ tm.getD k [] → p ∈ K) (t : SmtTerm)
+    (ht : __smtx_typeof t ≠ SmtType.None) :
+    __smtx_model_eval M (redMW (litMap K) pre tm t) = __smtx_model_eval M t := by
+  cases t
+  case ite c a b =>
+    obtain ⟨hc, ha, hb⟩ := typeofW_ite ht
+    simp only [redMW, lookupOrP_eq]
+    apply eval_ifLookup hK
+    have ec := eval_redMW hty hwf hK (pre := pre) htm c (typed_of_bool hc)
+    split
+    · next h => rw [h] at ec; simp only [__smtx_model_eval, ← ec, eval_redMW hty hwf hK (pre := pre) htm a ha]; rfl
+    · next h => rw [h] at ec; simp only [__smtx_model_eval, ← ec, eval_redMW hty hwf hK (pre := pre) htm b hb]; rfl
+    · split
+      · next hab =>
+        rw [smtBEq_iff] at hab
+        obtain ⟨bc, hbc⟩ := eval_bool hty hwf hc
+        have e1 := eval_redMW hty hwf hK (pre := pre) htm a ha
+        have e2 : __smtx_model_eval M (redMW (litMap K) pre tm a) = __smtx_model_eval M b := by
+          rw [hab]; exact eval_redMW hty hwf hK (pre := pre) htm b hb
+        simp only [__smtx_model_eval, hbc]
+        cases bc
+        · simp only [__smtx_model_eval_ite]; exact e2
+        · simp only [__smtx_model_eval_ite]; exact e1
+      · simp only [__smtx_model_eval, ec, eval_redMW hty hwf hK (pre := pre) htm a ha, eval_redMW hty hwf hK (pre := pre) htm b hb]
+  case not x =>
+    have hx' := typeofW_not ht
+    simp only [redMW, lookupOrP_eq]
+    apply eval_ifLookup hK
+    have hx := eval_redMW hty hwf hK (pre := pre) htm x (typed_of_bool hx')
+    split
+    · next b h => rw [h] at hx; simp only [__smtx_model_eval, ← hx]; rfl
+    · simp only [__smtx_model_eval, hx]
+  case or x y =>
+    obtain ⟨hx, hy⟩ := typeofW_bin (x := x) (y := y) ht
+    simp only [redMW, lookupOrP_eq]
+    apply eval_ifLookup hK
+    have ex := eval_redMW hty hwf hK (pre := pre) htm x (typed_of_bool hx)
+    have ey := eval_redMW hty hwf hK (pre := pre) htm y (typed_of_bool hy)
+    rw [eval_orRT (ex ▸ eval_bool hty hwf hx) (ey ▸ eval_bool hty hwf hy), ex, ey]; rfl
+  case and x y =>
+    obtain ⟨hx, hy⟩ := typeofW_bin (x := x) (y := y) ht
+    simp only [redMW, lookupOrP_eq]
+    apply eval_ifLookup hK
+    have ex := eval_redMW hty hwf hK (pre := pre) htm x (typed_of_bool hx)
+    have ey := eval_redMW hty hwf hK (pre := pre) htm y (typed_of_bool hy)
+    rw [eval_andRT (ex ▸ eval_bool hty hwf hx) (ey ▸ eval_bool hty hwf hy), ex, ey]; rfl
+  case imp x y =>
+    obtain ⟨hx, hy⟩ := typeofW_bin (x := x) (y := y) ht
+    simp only [redMW, lookupOrP_eq]
+    apply eval_ifLookup hK
+    have ex := eval_redMW hty hwf hK (pre := pre) htm x (typed_of_bool hx)
+    have ey := eval_redMW hty hwf hK (pre := pre) htm y (typed_of_bool hy)
+    rw [eval_impRT (ex ▸ eval_bool hty hwf hx) (ey ▸ eval_bool hty hwf hy), ex, ey]; rfl
+  case eq x y =>
+    obtain ⟨htx, hty'⟩ := typeofW_eq ht
+    simp only [redMW, lookupOrP_eq]
+    apply eval_ifLookup hK
+    have hx := eval_redMW hty hwf hK (pre := pre) htm x htx
+    have hy := eval_redMW hty hwf hK (pre := pre) htm y hty'
+    unfold eqR
+    split
+    · next h =>
+      rw [h] at hx
+      simp only [__smtx_model_eval, ← hx, ← hy, eval_eq_self]
+    · next hne =>
+      split
+      · next i j hi hj =>
+        rw [hi] at hx hne
+        rw [hj] at hy hne
+        have hij : i ≠ j := fun e => hne (by rw [e])
+        simp only [__smtx_model_eval, ← hx, ← hy, __smtx_model_eval_eq, native_veq]
+        simp [hij]
+      · simp only [__smtx_model_eval, hx, hy]
+  case Apply f x =>
+    cases f
+    case DtTester s d i =>
+      simp only [redMW, lookupOrP_eq]
+      apply eval_ifLookup hK
+      split
+      · next h =>
+        unfold otherTesterI at h
+        rw [otherTesterM_eq] at h
+        exact (eval_otherTester hK (otherTester_sub (htm _) h)).symm
+      · exact eval_testerR hty hwf s d i x
+    case Apply g y =>
+      have hx := eval_redMW hty hwf hK (pre := pre) htm x (typeofW_app ht)
+      have hf := eval_redMW hty hwf hK (pre := pre) htm (.Apply g y) (typeofW_app_fun ht)
+      simp only [redMW, lookupOrP_eq]
+      apply eval_ifLookup hK
+      split
+      · next g' y' h =>
+        rw [h] at hf
+        rw [eval_apply_plain M (f := .Apply g' y') rfl, eval_apply_plain M (f := .Apply g y) rfl,
+          hx, hf]
+      · rw [eval_apply_plain M (f := .Apply g y) rfl, eval_apply_plain M (f := .Apply g y) rfl, hx]
+    all_goals
+      have hx := eval_redMW hty hwf hK (pre := pre) htm x (typeofW_app ht)
+      simp only [redMW, lookupOrP_eq]
+      apply eval_ifLookup hK
+      simp only [__smtx_model_eval, hx]
+  all_goals
+    simp only [redMW]
+    exact eval_redMI hty hwf hK (pre := pre) htm _
+termination_by structural t
+
+/-- `eqSidesW` with a reduction that keeps the values of the terms `P` holds of, a property that
+the operands of a conjunction or an equality inherit. -/
+theorem kSound_eqSidesW {M : SmtModel} {r : SmtTerm → SmtTerm} (P : SmtTerm → Prop)
+    (hr : ∀ t, P t → __smtx_model_eval M (r t) = __smtx_model_eval M t)
+    (hand : ∀ x y, P (.and x y) → P x ∧ P y) (heq : ∀ x y, P (.eq x y) → P x ∧ P y) :
+    ∀ (t : SmtTerm), P t → __smtx_model_eval M t = SmtValue.Boolean true →
+      KSound M (eqSidesW r t) := by
+  intro t hP h
+  rw [eqSidesW.eq_def]
+  split
+  · next x y =>
+    obtain ⟨hx, hy⟩ := heq x y hP
+    refine kSound_append ?_ ?_
+    · split
+      · next v hv =>
+        have hy' : __smtx_model_eval M y = SmtValue.Boolean v := by
+          rw [← hr y hy, hv]; rfl
+        exact lits_sound x v (eval_eq_bool h hy')
+      · intro p hp; cases hp
+    · split
+      · next v hv =>
+        have hx' : __smtx_model_eval M x = SmtValue.Boolean v := by
+          rw [← hr x hx, hv]; rfl
+        exact lits_sound y v (eval_eq_bool (eval_eq_symm h ⟨v, hx'⟩) hx')
+      · intro p hp; cases hp
+  · next x y =>
+    obtain ⟨hx, hy⟩ := hand x y hP
+    simp only [__smtx_model_eval] at h
+    have hb := and_eq_true' h
+    exact kSound_append (kSound_eqSidesW P hr hand heq x hx hb.1)
+      (kSound_eqSidesW P hr hand heq y hy hb.2)
+  · intro p hp; cases hp
+
+/-- The literals of `clauseLitsT`, with a reduction `rT` that keeps the values of the terms that
+have a sort and one `r` that keeps all values, from a clause that has a sort and holds. -/
+theorem kSound_clauseLitsT {M : SmtModel} {rT r : SmtTerm → SmtTerm}
+    (hrT : ∀ t, __smtx_typeof t ≠ SmtType.None → __smtx_model_eval M (rT t) = __smtx_model_eval M t)
+    (hr : ∀ t, __smtx_model_eval M (r t) = __smtx_model_eval M t) {t : SmtTerm}
+    (ht : __smtx_typeof t ≠ SmtType.None) (h : __smtx_model_eval M t = SmtValue.Boolean true) :
+    KSound M (clauseLitsT rT r t) := by
+  have hT := kSound_eqSidesW (M := M) (r := rT) (fun t => __smtx_typeof t ≠ SmtType.None) hrT
+    (fun x y h => by
+      obtain ⟨hx, hy⟩ := typeofW_bin (x := x) (y := y) h
+      exact ⟨typed_of_bool hx, typed_of_bool hy⟩)
+    (fun x y h => typeofW_eq h)
+  have hR := kSound_eqSidesW (M := M) (r := r) (fun _ => True) (fun t _ => hr t)
+    (fun _ _ _ => ⟨trivial, trivial⟩) (fun _ _ _ => ⟨trivial, trivial⟩)
+  have side : ∀ q, __smtx_typeof q ≠ SmtType.None →
+      __smtx_model_eval M q = SmtValue.Boolean true →
+      KSound M ((lits q true ++ eqSidesW rT q) ++ (lits (rT q) true ++ eqSidesW r (rT q))) :=
+    fun q hq hq' => kSound_append (kSound_append (lits_sound q true hq') (hT q hq hq'))
+      (kSound_append (lits_sound _ true ((hrT q hq).trans hq'))
+        (hR _ trivial ((hrT q hq).trans hq')))
+  cases t
+  case imp a q =>
+    obtain ⟨ha, hq⟩ := typeofW_bin (x := a) (y := q) ht
+    simp only [clauseLitsT]
+    simp only [__smtx_model_eval] at h
+    have ea := hrT a (typed_of_bool ha)
+    have eq := hrT q (typed_of_bool hq)
+    refine kSound_append ?_ ?_
+    · split
+      · next hr' =>
+        rw [hr'] at ea
+        have hq' : __smtx_model_eval M q = SmtValue.Boolean true := by
+          rcases imp_true h with h' | h'
+          · rw [← ea] at h'; cases h'
+          · exact h'
+        exact side q (typed_of_bool hq) hq'
+      · intro p hp; cases hp
+    · split
+      · next hr' =>
+        rw [hr'] at eq
+        have ha' : __smtx_model_eval M a = SmtValue.Boolean false := by
+          rcases imp_true h with h' | h'
+          · exact h'
+          · rw [← eq] at h'; cases h'
+        exact lits_sound a false ha'
+      · intro p hp; cases hp
+  all_goals
+    simp only [clauseLitsT]
+    exact side _ ht h
+
 theorem kSound_propagate (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {C : List SmtTerm}
     (hC : ∀ c ∈ C, __smtx_model_eval M c = SmtValue.Boolean true) :
     ∀ (n : Nat) {K : List (SmtTerm × Bool)}, KSound M K → KSound M (propagate C n K)
@@ -649,51 +1195,101 @@ theorem contains_insertSet : ∀ (L : List (SmtTerm × Bool)) (s : LitSet) (p : 
       · exact .inr h
 
 /-- The table and the set of `L` are those of its literals. -/
-def Lits.Ok (L : Lits) : Prop := L.m = litMap L.K ∧ ∀ p, L.s.contains p = true → p ∈ L.K
+def Lits.Ok (L : Lits) : Prop := L.m = litMap L.K ∧ (∀ p, L.s.contains p = true → p ∈ L.K) ∧
+  ∀ k p, p ∈ L.tm.getD k [] → p ∈ L.K
+
+theorem mem_insT {tm : TesterMap} {q p : SmtTerm × Bool} {k : UInt64}
+    (h : p ∈ (insT tm q).getD k []) : p = q ∨ p ∈ tm.getD k [] := by
+  unfold insT at h
+  split at h
+  · rw [Std.HashMap.getD_insert] at h
+    split at h
+    · next hk =>
+      rw [beq_iff_eq] at hk
+      rcases List.mem_cons.mp h with h | h
+      · exact .inl h
+      · exact .inr (hk ▸ h)
+    · exact .inr h
+  · exact .inr h
+
+theorem mem_insertTesters : ∀ (L : List (SmtTerm × Bool)) (tm : TesterMap) (k : UInt64)
+    (p : SmtTerm × Bool), p ∈ (insertTesters L tm).getD k [] → p ∈ L ∨ p ∈ tm.getD k []
+  | [], _, _, _, h => .inr h
+  | q :: L, tm, k, p, h => by
+    rcases mem_insertTesters L (insT tm q) k p h with h | h
+    · exact .inl (List.mem_cons_of_mem _ h)
+    · rcases mem_insT h with h | h
+      · exact .inl (h ▸ List.mem_cons_self ..)
+      · exact .inr h
 
 theorem Lits.ok_of (K : List (SmtTerm × Bool)) : (Lits.of K).Ok := by
-  refine ⟨rfl, fun p h => ?_⟩
-  rcases contains_insertSet K ∅ p h with h | h
-  · exact h
-  · simp [Std.HashSet.contains_empty] at h
+  refine ⟨rfl, fun p h => ?_, fun k p h => ?_⟩
+  · rcases contains_insertSet K ∅ p h with h | h
+    · exact h
+    · simp [Std.HashSet.contains_empty] at h
+  · rcases mem_insertTesters K ∅ k p h with h | h
+    · exact h
+    · simp at h
 
 theorem Lits.ok_add {L : Lits} (h : L.Ok) (new : List (SmtTerm × Bool)) : (L.add new).Ok := by
-  refine ⟨?_, fun p hp => ?_⟩
+  refine ⟨?_, fun p hp => ?_, fun k p hp => ?_⟩
   · show insertLits new L.m = litMap (new ++ L.K)
     rw [h.1, insertLits_litMap]
   · rcases contains_insertSet new L.s p hp with h' | h'
     · exact List.mem_append_left _ h'
-    · exact List.mem_append_right _ (h.2 p h')
+    · exact List.mem_append_right _ (h.2.1 p h')
+  · rcases mem_insertTesters new L.tm k p hp with h' | h'
+    · exact List.mem_append_left _ h'
+    · exact List.mem_append_right _ (h.2.2 k p h')
+
+theorem kSound_stepX (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    {C : Array SmtTerm} (hA : ∀ c ∈ C, __smtx_model_eval M c = SmtValue.Boolean true)
+    {T : Array Bool}
+    (hT : ∀ (i : Nat) (c : SmtTerm), C[i]? = some c → T[i]?.getD false = true →
+      __smtx_typeof c ≠ .None)
+    (todo : List Nat) {L : Lits} (hL : L.Ok) (hK : KSound M L.K) :
+    KSound M (stepX C T todo L) := by
+  intro p hp
+  have hp := List.mem_of_mem_filter (mem_dedupLits hp)
+  obtain ⟨i, _, hp⟩ := List.mem_flatMap.mp hp
+  split at hp
+  · next c hc =>
+    split at hp
+    · next hti =>
+      rw [hL.1] at hp
+      exact kSound_clauseLitsT (eval_redMW hty hwf hK hL.2.2) (eval_redMI hty hwf hK hL.2.2)
+        (hT i c hc hti) (hA c (Array.mem_of_getElem? hc)) p hp
+    · rw [hL.1, redM_fun, clauseLitsW_red] at hp
+      exact kSound_clauseLits hty hwf hK (hA c (Array.mem_of_getElem? hc)) p hp
+  · cases hp
+
+theorem kSound_unitsI (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {L : Lits}
+    (hL : L.Ok) (hK : KSound M L.K) : KSound M (unitsI L) := by
+  intro p hp
+  have hp := List.mem_of_mem_filter (mem_dedupLits hp)
+  rw [hL.1, redM_fun, unitLitsW_red] at hp
+  exact kSound_unitLits hty hwf hK p hp
 
 theorem kSound_propagateI (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     {C : Array SmtTerm} (hA : ∀ c ∈ C, __smtx_model_eval M c = SmtValue.Boolean true)
+    {T : Array Bool}
+    (hT : ∀ (i : Nat) (c : SmtTerm), C[i]? = some c → T[i]?.getD false = true →
+      __smtx_typeof c ≠ .None)
     (idx : ClauseIndex) :
     ∀ (n : Nat) (todo : List Nat) (L : Lits), L.Ok → KSound M L.K →
-      (propagateI C idx n todo L).Ok ∧ KSound M (propagateI C idx n todo L).K
+      (propagateI C T idx n todo L).Ok ∧ KSound M (propagateI C T idx n todo L).K
   | 0, _, _, hL, hK => ⟨hL, hK⟩
   | n + 1, todo, L, hL, hK => by
-    have hX : KSound M (todo.flatMap fun i => match C[i]? with
-        | some c => clauseLitsW (redM L.m L.K) c
-        | none => []) := by
-      intro p hp
-      obtain ⟨i, _, hp⟩ := List.mem_flatMap.mp hp
-      split at hp
-      · next c hc =>
-        rw [hL.1, redM_fun, clauseLitsW_red] at hp
-        exact kSound_clauseLits hty hwf hK (hA c (Array.mem_of_getElem? hc)) p hp
-      · cases hp
-    have hU := kSound_withUnits hty hwf (kSound_append hX hK)
-    rw [hL.1] at hX hU
+    have hL1 := Lits.ok_add hL (stepX C T todo L)
+    have hK1 : KSound M (L.add (stepX C T todo L)).K :=
+      kSound_append (kSound_stepX hty hwf hA hT todo hL hK) hK
+    have hL2 := Lits.ok_add hL1 (unitsI (L.add (stepX C T todo L)))
+    have hK2 : KSound M ((L.add (stepX C T todo L)).add (unitsI (L.add (stepX C T todo L)))).K :=
+      kSound_append (kSound_unitsI hty hwf hL1 hK1) hK1
     simp only [propagateI]
     split
-    · exact ⟨hL, hK⟩
-    · refine kSound_propagateI hty hwf hA idx n _ _ (Lits.ok_add hL _)
-        (kSound_append (fun p hp => ?_) hK)
-      have hp := List.mem_of_mem_filter (mem_dedupLits hp)
-      rw [hL.1, insertLits_litMap, redM_fun, unitLitsW_red] at hp
-      rcases List.mem_append.mp hp with hp | hp
-      · exact hU p (List.mem_append_left _ hp)
-      · exact hX p hp
+    · exact ⟨hL2, hK2⟩
+    · exact kSound_propagateI hty hwf hA hT idx n _ _ hL2 hK2
 
 theorem conflictOn_false {M : SmtModel} {d K : List (SmtTerm × Bool)} {s : LitSet}
     (hd : ∀ p ∈ d, p ∈ K) (hs : ∀ p, s.contains p = true → p ∈ K) (hK : KSound M K)
@@ -712,16 +1308,19 @@ theorem closeI_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {D : 
     (hcf : ∀ L', L'.Ok → KSound M L'.K → cf L' = true → False) :
     (closeI D todo L chk cf).1.Ok ∧ KSound M (closeI D todo L chk cf).1.K ∧
       ((closeI D todo L chk cf).2 = true → False) := by
-  obtain ⟨h1, h2⟩ := kSound_propagateI hty hwf hA D.idx (D.C.length + 1) todo L hL hK
+  obtain ⟨h1, h2⟩ := kSound_propagateI hty hwf hA D.typed D.idx (D.C.length + 1) todo L hL hK
   refine ⟨h1, h2, fun h => ?_⟩
   simp only [closeI, Bool.or_eq_true, List.any_eq_true] at h
   rcases h with ⟨i, _, hi⟩ | h
   · split at hi
     · next c hc =>
       simp only [decide_eq_true_eq] at hi
-      rw [h1.1, redM_fun] at hi
-      have := eval_red hty hwf h2 c
-      rw [hi, hA c (Array.mem_of_getElem? hc)] at this
+      rw [h1.1] at hi
+      have : __smtx_model_eval M c = SmtValue.Boolean false := by
+        split at hi
+        · next ht => rw [← eval_redMW hty hwf h2 h1.2.2 c (D.typed i c hc ht), hi]; rfl
+        · rw [← eval_redMI hty hwf h2 h1.2.2 c, hi]; rfl
+      rw [hA c (Array.mem_of_getElem? hc)] at this
       cases this
     · cases hi
   · exact hcf _ h1 h2 h
@@ -731,7 +1330,7 @@ theorem closeEvery_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {
     {K : List (SmtTerm × Bool)} (hK : KSound M K) :
     (closeEvery D K).1.Ok ∧ KSound M (closeEvery D K).1.K ∧ ((closeEvery D K).2 = true → False) :=
   closeI_sound hty hwf hA _ (Lits.ok_of K) hK _
-    fun _ hL' hK' h => conflictOn_false (fun _ hp => hp) hL'.2 hK' h
+    fun _ hL' hK' h => conflictOn_false (fun _ hp => hp) hL'.2.1 hK' h
 
 theorem closeOn_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {D : Clauses}
     (hA : ∀ c ∈ D.A, __smtx_model_eval M c = SmtValue.Boolean true)
@@ -740,7 +1339,7 @@ theorem closeOn_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {D :
     (closeOn D extra B).1.Ok ∧ KSound M (closeOn D extra B).1.K ∧
       ((closeOn D extra B).2 = true → False) :=
   closeI_sound hty hwf hA _ (Lits.ok_add hB extra) (kSound_append hE hBK) _
-    fun _ hL' hK' h => conflictOn_false (fun _ hp => List.mem_of_mem_take hp) hL'.2 hK' h
+    fun _ hL' hK' h => conflictOn_false (fun _ hp => List.mem_of_mem_take hp) hL'.2.1 hK' h
 
 theorem clauses_of_holds {M : SmtModel} {C : List SmtTerm}
     (hC : ∀ c ∈ C, __smtx_model_eval M c = SmtValue.Boolean true) :
