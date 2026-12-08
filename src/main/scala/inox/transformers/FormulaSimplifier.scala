@@ -166,7 +166,7 @@ trait FormulaSimplifier extends SimplifierWithPath { self =>
     * of how the function is written and functions are compared as they are written, it is only
     * evaluated if its operation is [[total]]: `10 / 2` stays in `x => x + 10 / 2`. */
   private def evaluated(e: Expr, path: Env, evaluator: Expr => Option[Expr]): Option[Expr] =
-    if (!ofValues(e) || isValue(e) || !isGround(e)) None
+    if (!ofValues(e) || isValue(e) || !isGround(e) || isQuotientRep(e)) None
     else if (!(if (path.underLambda) total(e) else symbols.isPure(e))) None
     else evaluator(e).map { v =>
       val value = freshenLocals(v)

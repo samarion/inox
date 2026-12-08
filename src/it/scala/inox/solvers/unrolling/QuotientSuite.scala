@@ -1,0 +1,159 @@
+/* Copyright 2009-2026 EPFL, Lausanne */
+
+package inox
+package solvers
+package unrolling
+
+/** Quotients (see [[ast.Definitions.IsQuotient]]): values whose equality is an equivalence of their
+  * representations, which the solvers compare with their own equality. */
+class QuotientSuite extends UnrollingTestSuite {
+  import trees._
+  import dsl._
+  import SolverResponses._
+
+
+  // R: a pair, whose order doesn't matter in Q
+  val pairID = FreshIdentifier("Pair")
+  val aID = FreshIdentifier("a"); val bID = FreshIdentifier("b")
+  val pairSort = mkSort(pairID)() { _ => Seq((pairID, Seq(ValDef(aID, IntegerType()), ValDef(bID, IntegerType())))) }
+  val R = T(pairID)()
+
+  val eqvID = FreshIdentifier("eqv")
+  val eqvFd = mkFunDef(eqvID)() { _ => (Seq("x" :: R, "y" :: R), BooleanType(), { case Seq(x, y) =>
+    (x.getField(aID) === y.getField(aID) && x.getField(bID) === y.getField(bID)) ||
+    (x.getField(aID) === y.getField(bID) && x.getField(bID) === y.getField(aID)) }) }
+
+  // Q: unordered pairs
+  val qID = FreshIdentifier("UPair"); val absID = FreshIdentifier("abs"); val repID = FreshIdentifier("rep")
+  val qSort = mkSort(qID, IsQuotient(eqvID))() { _ => Seq((absID, Seq(ValDef(repID, R)))) }
+  val Q = T(qID)()
+  def abs(r: Expr): Expr = ADT(absID, Seq(), Seq(r))
+
+  // A function on Q that respects the equivalence
+  val sumID = FreshIdentifier("sum")
+  val sumFd = mkFunDef(sumID)() { _ => (Seq("q" :: Q), IntegerType(), { case Seq(q) =>
+    q.getField(repID).getField(aID) + q.getField(repID).getField(bID) }) }
+
+  // The smaller element of a pair
+  val minID = FreshIdentifier("min")
+  val minFd = mkFunDef(minID)() { _ => (Seq("q" :: Q), IntegerType(), { case Seq(q) =>
+    val r = q.getField(repID)
+    if_ (r.getField(aID) <= r.getField(bID)) { r.getField(aID) } else_ { r.getField(bID) } }) }
+
+  // A generic quotient: pairs of `T` in any order
+  val gpairID = FreshIdentifier("GPair")
+  val gaID = FreshIdentifier("a"); val gbID = FreshIdentifier("b")
+  val gpairSort = mkSort(gpairID)("T") { case Seq(t) => Seq((gpairID, Seq(ValDef(gaID, t), ValDef(gbID, t)))) }
+  val geqvID = FreshIdentifier("geqv")
+  val geqvFd = mkFunDef(geqvID)("T") { case Seq(t) => (Seq("x" :: T(gpairID)(t), "y" :: T(gpairID)(t)), BooleanType(), { case Seq(x, y) =>
+    (x.getField(gaID) === y.getField(gaID) && x.getField(gbID) === y.getField(gbID)) ||
+    (x.getField(gaID) === y.getField(gbID) && x.getField(gbID) === y.getField(gaID)) }) }
+  val gqID = FreshIdentifier("GUPair"); val gabsID = FreshIdentifier("gabs"); val grepID = FreshIdentifier("grep")
+  val gqSort = mkSort(gqID, IsQuotient(geqvID))("T") { case Seq(t) => Seq((gabsID, Seq(ValDef(grepID, T(gpairID)(t))))) }
+  def gabs(t: Type, a: Expr, b: Expr): Expr = ADT(gabsID, Seq(t), Seq(ADT(gpairID, Seq(t), Seq(a, b))))
+
+  // A list, whose equality compares its elements with theirs
+  val listID = FreshIdentifier("List"); val consID = FreshIdentifier("Cons"); val nilID = FreshIdentifier("Nil")
+  val headID = FreshIdentifier("head"); val tailID = FreshIdentifier("tail")
+  val listSort = mkSort(listID)("A") { case Seq(a) => Seq((nilID, Seq()), (consID, Seq(ValDef(headID, a), ValDef(tailID, T(listID)(a))))) }
+  def cons(t: Type, h: Expr, tl: Expr): Expr = ADT(consID, Seq(t), Seq(h, tl))
+  def nil(t: Type): Expr = ADT(nilID, Seq(t), Seq())
+
+  val symbols = NoSymbols.withSorts(Seq(pairSort, qSort, gpairSort, gqSort, listSort))
+    .withFunctions(Seq(eqvFd, sumFd, minFd, geqvFd))
+  val program = InoxProgram(symbols)
+
+  def pair(a: Int, b: Int) = ADT(pairID, Seq(), Seq(E(BigInt(a)), E(BigInt(b))))
+  def unsat(e: Expr)(using Context) = {
+    val res = SimpleSolverAPI(program.getSolver).solveSAT(e)
+    assert(res.isUNSAT, res)
+  }
+  def sat(e: Expr)(using Context) = {
+    val res = SimpleSolverAPI(program.getSolver).solveSAT(e)
+    res match {
+      case SatWithModel(model) =>
+        val evRes = program.getEvaluator.eval(e, model)
+        assert(evRes.result == Some(BooleanLiteral(true)), s"$evRes in $model")
+      case _ => fail(s"Expected a model, got $res")
+    }
+  }
+  val x = Variable.fresh("x", R); val y = Variable.fresh("y", R)
+  val q1 = Variable.fresh("q1", Q); val q2 = Variable.fresh("q2", Q)
+  val s = Variable.fresh("s", SetType(Q))
+  val f = Variable.fresh("f", FunctionType(Seq(Q), IntegerType()))
+
+  test("swapped pairs are equal") { unsat(Not(abs(pair(1, 2)) === abs(pair(2, 1)))) }
+  test("different pairs differ") { unsat(abs(pair(1, 2)) === abs(pair(1, 3))) }
+  test("equivalent representations give equal values") { unsat(E(eqvID)(x, y) && Not(abs(x) === abs(y))) }
+  test("equal values have equivalent representations") { unsat(abs(x) === abs(y) && Not(E(eqvID)(x, y))) }
+  test("the representative is equivalent to the representation") { unsat(Not(E(eqvID)(abs(x).getField(repID), x))) }
+  test("a free value is the class of its representative") { unsat(Not(abs(q1.getField(repID)) === q1)) }
+  test("free values with equivalent representatives are equal") {
+    unsat(E(eqvID)(q1.getField(repID), q2.getField(repID)) && Not(q1 === q2))
+  }
+  test("membership") { unsat(Not(ElementOfSet(abs(pair(2, 1)), FiniteSet(Seq(abs(pair(1, 2))), Q)))) }
+  test("sets count equal values once") {
+    unsat(Not(FiniteSet(Seq(abs(pair(1, 2)), abs(pair(2, 1))), Q) === FiniteSet(Seq(abs(pair(2, 1))), Q)))
+  }
+  test("membership in free sets") { unsat(ElementOfSet(abs(x), s) && Not(ElementOfSet(abs(Tuple(Seq(x.getField(bID), x.getField(aID))) match {
+    case _ => ADT(pairID, Seq(), Seq(x.getField(bID), x.getField(aID))) }), s))) }
+  test("functions respect equality") { unsat(q1 === q2 && Not(E(sumID)(q1) === E(sumID)(q2))) }
+  test("free functions respect equality") { unsat(Not(Application(f, Seq(abs(pair(1, 2)))) === Application(f, Seq(abs(pair(2, 1)))))) }
+  test("functions that respect the equivalence") { unsat(Not(E(minID)(abs(pair(3, 1))) === E(BigInt(1)))) }
+  test("functions of free values") { unsat(E(minID)(q1) > E(sumID)(q1) - E(minID)(q1)) }
+
+  test("generic quotients") {
+    val tp = TypeParameter.fresh("T")
+    val a = Variable.fresh("a", tp); val b = Variable.fresh("b", tp)
+    unsat(Not(gabs(tp, a, b) === gabs(tp, b, a)))
+    unsat(Not(gabs(IntegerType(), x.getField(aID), x.getField(bID)) === gabs(IntegerType(), x.getField(bID), x.getField(aID))))
+    sat(Not(gabs(tp, a, a) === gabs(tp, a, b)))
+  }
+  test("quotients in other datatypes") {
+    unsat(Not(cons(Q, abs(pair(1, 2)), nil(Q)) === cons(Q, abs(pair(2, 1)), nil(Q))))
+    unsat(Not(Tuple(Seq(abs(x), E(BigInt(1)))) === Tuple(Seq(abs(ADT(pairID, Seq(), Seq(x.getField(bID), x.getField(aID)))), E(BigInt(1))))))
+    val l = Variable.fresh("l", T(listID)(Q))
+    sat((l `is` consID) && Not(l.getField(headID) === abs(x)) && E(eqvID)(l.getField(headID).getField(repID), y))
+  }
+  test("maps with quotient keys") {
+    val m = Variable.fresh("m", MapType(Q, IntegerType()))
+    unsat(Not(MapApply(MapUpdated(m, abs(pair(1, 2)), E(BigInt(5))), abs(pair(2, 1))) === E(BigInt(5))))
+    sat(MapApply(m, abs(x)) === E(BigInt(1)) && MapApply(m, q1) === E(BigInt(2)))
+  }
+  test("quotients across push and pop") { ctx ?=>
+    val solver = program.getSolver.getNewSolver()
+    try {
+      solver.assertCnstr(Not(abs(x) === abs(y)))
+      solver.push()
+      solver.assertCnstr(E(eqvID)(x, y))
+      assert(solver.check(Model).isUNSAT)
+      solver.pop()
+      assert(solver.check(Model).isSAT)
+      solver.assertCnstr(x.getField(aID) === y.getField(bID) && x.getField(bID) === y.getField(aID))
+      assert(solver.check(Model).isUNSAT)
+    } finally solver.free()
+  }
+
+  test("ill-formed quotients") {
+    // a quotient has one constructor with one field, and an equivalence on that field's type
+    val badID = FreshIdentifier("Bad")
+    val twoFields = mkSort(badID, IsQuotient(eqvID))() { _ => Seq((FreshIdentifier("bad"), Seq(ValDef(aID, R), ValDef(bID, R)))) }
+    val wrongEqv = mkSort(badID, IsQuotient(sumID))() { _ => Seq((FreshIdentifier("bad"), Seq(ValDef(aID, R)))) }
+    for (sort <- Seq(twoFields, wrongEqv)) {
+      val syms = NoSymbols.withSorts(Seq(pairSort, sort)).withFunctions(Seq(eqvFd, sumFd, minFd))
+      assert(scala.util.Try(syms.ensureWellFormed).isFailure, sort)
+    }
+  }
+
+  test("distinct values") { sat(Not(q1 === q2)) }
+  test("distinct constructions") { sat(Not(abs(x) === abs(y))) }
+  test("equal values with different representations") { sat(abs(x) === abs(y) && Not(x === y)) }
+  test("the representative is not the representation") {
+    // `rep(abs(x))` is `x` in the evaluator, and only equivalent to it in the solvers: the formula reads
+    // the representation without respecting the equivalence, so its counterexamples don't evaluate
+    val res = SimpleSolverAPI(program.getSolver).solveSAT(Not(abs(x).getField(repID) === x))
+    assert(!res.isUNSAT, res)
+  }
+  test("free values in sets") { sat(ElementOfSet(q1, s) && Not(ElementOfSet(q2, s)) && E(sumID)(q1) === E(sumID)(q2)) }
+  test("values of free functions") { sat(Application(f, Seq(q1)) === E(BigInt(3)) && Not(Application(f, Seq(abs(x))) === E(BigInt(3)))) }
+}
