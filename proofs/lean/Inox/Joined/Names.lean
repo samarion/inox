@@ -105,13 +105,13 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
       ({ fields := [(f, f')] } : Names).app (pairsI I n a a')
     | .Plus a b, .Plus a' (.Plus b' (.IntegerLiteral 0)) => all [a, b] [a', b']
     | .Times a b, .Times a' (.Times b' (.IntegerLiteral 1)) => all [a, b] [a', b']
-    | .Forall _ b, .Forall _ b' => pairsI I n b b'
+    | .BoolForall _ b, .BoolForall _ b' => pairsI I n b b'
     | e, .Assume p (.BooleanLiteral true) => pairsI I n e p
-    | .Forall _ b, e' => pairsI I n b e'
+    | .BoolForall _ b, e' => pairsI I n b e'
     | .Not (.Implies a b), .And [a', b'] => all [a, .Not b] [a', b']
     | .Not (.Implies a b), .And qs' => alignBy (pairsI I n) (conjs 1000 (.Not (.Implies a b))) qs'
-    | .Not (.Forall [.Param _ (.RefinementType _ _ _)] b), .Not (.Implies _ b') => pairsI I n b b'
-    | .Not (.Forall _ b), .Not b' => pairsI I n b b'
+    | .Not (.BoolForall [.Param _ (.RefinementType _ _ _)] b), .Not (.Implies _ b') => pairsI I n b b'
+    | .Not (.BoolForall _ b), .Not b' => pairsI I n b b'
     | .Not (.Not a), e' => pairsI I n a e'
     | .Implies a b, .Implies (.BooleanLiteral true) (.Or [na, b']) => all [.Not a, b] [na, b']
     | .Implies a b, .Or [na, b'] => all [.Not a, b] [na, b']
@@ -253,6 +253,19 @@ def tupPairs : Nat → Ty → Ty → List (Ty × Id)
   | n + 1, .TupleType Ts, .TupleType Ts' => (Ts.zip Ts').flatMap fun (T, T') => tupPairs n T T'
   | _, _, _ => []
 
+/-- The constructors of the constructions of `e`, with their type arguments, `n` deep. -/
+def ctorInsts : Nat → Expr → List (Id × List Ty)
+  | 0, _ => []
+  | n + 1, e => match e with
+    | .ADT c tps es => (c, tps) :: es.flatMap (ctorInsts n)
+    | .FunctionInvocation _ _ es => es.flatMap (ctorInsts n)
+    | .Application f es => ctorInsts n f ++ es.flatMap (ctorInsts n)
+    | .Let _ a b => ctorInsts n a ++ ctorInsts n b
+    | .ADTSelector a _ | .IsConstructor a _ => ctorInsts n a
+    | e => match kids e with
+      | some (_, es) => es.flatMap (ctorInsts n)
+      | none => []
+
 /-- The link of the names `N` of the input with those of the query: the names themselves, and
 what follows from them, the constructors of the sorts of the variables and of their fields, the
 fields of the constructors, the datatypes of the types of the variables and the wrappers of the
@@ -298,6 +311,17 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
         | .Ok (.Sort _ [] _ _) => some (.ADTType s [], s')
         | _ => none
       | _, _ => none
+  -- and the instances of the sorts with type parameters of the constructions of the
+  -- constraints, at integers and Booleans, of the sorts that no variable gives an instance of
+  let μ0 := μ0 ++ ((R.query ++ R.final).flatMap (ctorInsts 1000)).filterMap fun (c, tps) =>
+    if tps.isEmpty || !tps.all intOrBool then none else
+    match lookup_ctor R.ctors c, κ1.lookup c with
+    | .Ok (.Constructor _ s _), some c' =>
+      if μ0.any (fun (p : Ty × Id) => match p.1 with | .ADTType s0 _ => s0 == s | _ => false)
+      then none else
+      (cs.findSome? fun | .Constructor c0 s' _ => if c0 == c' then some s' else none).map
+        fun s' => (.ADTType s tps, s')
+    | _, _ => none
   let μ1 := tyClosure R.ctors R.sorts (fun c => κ1.lookup c) D (R.ctors.length + 1) μ0
   -- the constructors of the sorts of the types of `μ1`, and of their fields
   let κ := ctorClosure R.ctors D (R.ctors.length + 1) (κ1 ++ μ1.flatMap fun
@@ -335,10 +359,9 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   let θf := N.funs.eraseDups.filterMap fun (f, g) =>
     match lookup_fun R.funs f, R.ptps.lookup f with
     | .Ok (.FunDef _ tps@(_ :: _) _ b), some (pos, _) =>
-      if hasUnintT 1000 b then match (sigsR r).find? (·.name == g) with
+      match (sigsR r).find? (·.name == g) with
         | some s => (instOf tps pos (s.params.map Prod.snd)).map (f, ·)
         | none => none
-      else none
     | _, _ => none
   let τf := N.apps.eraseDups.flatMap fun (x, g) => match R.vars.lookup x with
     | some (.FunctionType Ts U) => match (freeSigs r).find? (·.name == g) with
@@ -702,6 +725,47 @@ def Link.eqList (L : Link) (R : InputRead) : List Id :=
   if R.sorts.all (fun | .Sort _ _ _ eq => eq.isNone) && L.eqFields R (l.contains ·) (l.contains ·)
   then l else []
 
+mutual
+/-- The type of a field of a sort of the input that is matched with a sort of Logos, of which the
+type parameters are not yet the type arguments: the integers, the Booleans, a type parameter,
+refinements of the integers or the Booleans, and sorts of such type arguments. -/
+def instTy : Ty → Bool
+  | .IntegerType | .BooleanType | .TypeParameter _ => true
+  | .ADTType _ Ts => instTys Ts
+  | .RefinementType _ T _ => intOrBool T
+  | _ => false
+/-- `instTy` of each type. -/
+def instTys : List Ty → Bool
+  | [] => true
+  | T :: Ts => instTy T && instTys Ts
+end
+
+/-- The sorts of the input whose values, at the type arguments of the instance that is matched,
+are integers and values of such sorts. -/
+def Link.plainSorts (L : Link) (R : InputRead) : List Id :=
+  plainOf R.ctors R.sorts (L.instTargs R) (R.sorts.length + 1)
+    (R.sorts.map fun | .Sort s _ _ _ => s)
+
+/-- The plain sorts of the input whose constructors `κ` all matches, and whose fields are of
+such sorts. -/
+def Link.dataSorts (L : Link) (R : InputRead) : List Id :=
+  let ok := fun s => R.ctors.all fun
+    | .Constructor c s0 _ => s0 != s || (L.κ.lookup c).isSome
+  plainOf R.ctors R.sorts (L.instTargs R) (R.sorts.length + 1) ((L.plainSorts R).filter ok)
+
+/-- The sort `s` of the input is one of the sorts `dataSorts`, which `plainSort` holds of, and
+whose constructors `κ` all matches. -/
+def Link.dataKind (L : Link) (R : InputRead) (s : Id) : Bool :=
+  let S := L.dataSorts R
+  S.contains s && S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
+  R.ctors.all fun | .Constructor c s0 _ => !S.contains s0 || (L.κ.lookup c).isSome
+
+/-- The fields of the constructors of the sorts of `dataSorts` are of `instTy`. -/
+def Link.instCtorsOk (L : Link) (R : InputRead) : Bool :=
+  R.ctors.all fun c => match c with
+    | .Constructor _ s0 fs => !(L.dataSorts R).contains s0 || fs.all fun p => match p with
+      | .Param _ T => instTy T
+
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
   eqSorts s := (L.eqList R).contains s
@@ -723,6 +787,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   fieldKinds f := R.ctors.findSome? fun
     | .Constructor _ s fs =>
       ((L.instFields R s fs).find? (paramName · == f)).map fun p => (s, L.fieldKind R p)
+  dsorts s := L.dataKind R s && (L.instTargs R s).isEmpty && L.instCtorsOk R
   invs c := match lookup_ctor R.ctors c with
     | .Ok (.Constructor _ s fs) => match lookup_sort R.sorts s with
       | .Ok (.Sort _ _ (some inv) _) => match lookup_fun R.funs inv with
@@ -753,7 +818,8 @@ def Link.refsOf (L : Link) (R : InputRead) : List (Id × List Id × Id × Expr) 
   L.υ.filterMap fun (f, _) => match R.unintTys.find? (·.1 == f) with
     | some (_, [], .PiType ps (.RefinementType r _ pred)) =>
       if (L.θs.lookup f).isNone &&
-          (param_types ps).all (fun T => T matches .IntegerType | .BooleanType) then
+          (param_types ps).all (fun T => T matches .IntegerType | .BooleanType) &&
+          boolExpr R.funs pred then
         some (f, param_ids ps, r, pred)
       else none
     | _ => none
@@ -762,7 +828,8 @@ theorem refsOf_spec {L : Link} {R : InputRead} {f : Id} {xs : List Id} {y : Id} 
     (h : (L.refsOf R).lookup f = some (xs, y, pred)) :
     ∃ f' ps B, R.unintTys.find? (·.1 == f) = some (f', [], .PiType ps (.RefinementType y B pred)) ∧
       xs = param_ids ps ∧
-      (param_types ps).all (fun T => T matches .IntegerType | .BooleanType) = true := by
+      (param_types ps).all (fun T => T matches .IntegerType | .BooleanType) = true ∧
+      boolExpr R.funs pred = true := by
   have hm := Inox.Lowered.mem_of_lookup h
   simp only [Link.refsOf, List.mem_filterMap] at hm
   obtain ⟨⟨f0, c0⟩, -, he⟩ := hm
@@ -773,7 +840,7 @@ theorem refsOf_spec {L : Link} {R : InputRead} {f : Id} {xs : List Id} {y : Id} 
       simp only [Option.some.injEq, Prod.mk.injEq] at he
       obtain ⟨rfl, rfl, rfl, rfl⟩ := he
       simp only [Bool.and_eq_true] at hc
-      exact ⟨f1, ps, B, hfd, rfl, hc.2⟩
+      exact ⟨f1, ps, B, hfd, rfl, hc.1.2, hc.2⟩
     · cases he
   · cases he
 
@@ -819,26 +886,6 @@ def ctxVar : Expr → Option Id
 
 theorem ctxVar_ctxOf (y : Id) (T : Ty) : ctxVar (ctxOf y T).1 = some y := by
   unfold ctxOf; split <;> rfl
-
-/-- The sorts of the input whose values, at the type arguments of the instance that is matched,
-are integers and values of such sorts. -/
-def Link.plainSorts (L : Link) (R : InputRead) : List Id :=
-  plainOf R.ctors R.sorts (L.instTargs R) (R.sorts.length + 1)
-    (R.sorts.map fun | .Sort s _ _ _ => s)
-
-/-- The plain sorts of the input whose constructors `κ` all matches, and whose fields are of
-such sorts. -/
-def Link.dataSorts (L : Link) (R : InputRead) : List Id :=
-  let ok := fun s => R.ctors.all fun
-    | .Constructor c s0 _ => s0 != s || (L.κ.lookup c).isSome
-  plainOf R.ctors R.sorts (L.instTargs R) (R.sorts.length + 1) ((L.plainSorts R).filter ok)
-
-/-- The sort `s` of the input is one of the sorts `dataSorts`, which `plainSort` holds of, and
-whose constructors `κ` all matches. -/
-def Link.dataKind (L : Link) (R : InputRead) (s : Id) : Bool :=
-  let S := L.dataSorts R
-  S.contains s && S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
-  R.ctors.all fun | .Constructor c s0 _ => !S.contains s0 || (L.κ.lookup c).isSome
 
 /-- The sort `s` of the input is not one of `dataSorts` but has fields of function values: its
 constructors are those that `κ` matches, and their fields, at the type arguments of the instance

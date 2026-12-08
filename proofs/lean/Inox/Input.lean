@@ -143,6 +143,7 @@ def exprEq : Expr → Expr → Bool
   | _, _ => false
 end
 
+set_option maxHeartbeats 1000000 in
 mutual
 theorem tyEq_eq : ∀ {a b : Ty}, tyEq a b = true → a = b
   | .IntegerType, .IntegerType, _ => rfl
@@ -586,6 +587,13 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
   | Γ, .Assume p b, .Assume p' b', k, u =>
     encodesCheck N S Te g Γ p p' .bool u && encodesCheck N S Te g Γ b b' k u
   | _, .FiniteBag [] _, .ADT c [t] [], .bag, false => c == N.leaf && sameTy t Te
+  | Γ, .FiniteBag [.ExprPair e (.IntegerLiteral n)] _,
+      .IfExpr (.BooleanLiteral b) (.ADT c0 [t0] [])
+        (.ADT c [t] [.IntegerLiteral op, .ADT c1 [t1] [], .ADT c2 [t2] [e', .IntegerLiteral m]]),
+      .bag, false =>
+    !b && c0 == N.leaf && sameTy t0 Te && c == N.node && sameTy t Te && op == 0 &&
+      c1 == N.leaf && sameTy t1 Te && c2 == N.elem && sameTy t2 Te && m == n && decide (0 < n) &&
+      bagKindCheck S.elemKind (g Γ e) && encodesCheck N S Te g Γ e e' (g Γ e) false
   | Γ, .BagAdd b e,
       .ADT c [t] [.IntegerLiteral op, b', .ADT c2 [t2] [e', .IntegerLiteral one]], .bag, false =>
     c == N.node && sameTy t Te && op == 0 && c2 == N.elem && sameTy t2 Te && one == 1 &&
@@ -662,7 +670,7 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
           encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple ks) u
       | none => false)
   | _, .Error, .Error, _, _ => true
-  | Γ, .Forall ps body, .Forall ps' body', .bool, _ =>
+  | Γ, .BoolForall ps body, .BoolForall ps' body', .bool, _ =>
     (match paramsCheck S Te ps ps' with
       | some ks => encodesCheck N S Te g ((param_ids ps).zip ks ++ Γ) body body' .bool true
       | none => paramsEq ps ps' && ps.all (fun p => inhabCheck Te (paramTy p)) &&
@@ -673,6 +681,13 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
     encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
   | Γ, .BVUnsignedToSigned a, .BVUnsignedToSigned a', .prim, u =>
     encodesCheck N S Te g Γ a a' .prim u
+  | _, .StringLiteral cs, .StringLiteral cs', .prim, _ => cs == cs'
+  | Γ, .StringConcat a b, .StringConcat a' b', .prim, u =>
+    encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .StringLength a, .StringLength a', .int, u => encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .SubString a b c, .SubString a' b' c', .prim, u =>
+    encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .int u &&
+      encodesCheck N S Te g Γ c c' .int u
   | Γ, .BVSignedToUnsigned a, .BVSignedToUnsigned a', .prim, u =>
     encodesCheck N S Te g Γ a a' .prim u
   | _, .FiniteSet [] t, .FiniteSet [] t', .set k, _ => sameTy t Te && sameTy t' Te && setKind k
@@ -781,6 +796,14 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
     obtain ⟨rfl, ht⟩ := h
     cases sameTy_eq ht
     exact .empty _
+  · next ihe =>
+    simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', decide_eq_true_eq] at h
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, ht0⟩, rfl⟩, ht⟩, rfl⟩, rfl⟩, ht1⟩, rfl⟩, ht2⟩, rfl⟩, hn⟩, hk⟩, he⟩ := h
+    cases sameTy_eq ht0
+    cases sameTy_eq ht
+    cases sameTy_eq ht1
+    cases sameTy_eq ht2
+    exact .single _ _ hn (bagKindCheck_sound hk) (ihe he)
   · next ihb ihe =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨rfl, ht⟩, rfl⟩, rfl⟩, ht2⟩, rfl⟩, hb⟩, hk⟩, he⟩ := h
@@ -932,6 +955,16 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
     simp only [Bool.and_eq_true] at h
     exact .div (iha h.1) (ihb h.2)
   · next iha => exact .toSigned (iha h)
+  · simp only [beq_iff_eq] at h
+    subst h
+    exact .strLit _
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .strConcat (iha h.1) (ihb h.2)
+  · next iha => exact .strLen (iha h)
+  · next iha ihb ihc =>
+    simp only [Bool.and_eq_true] at h
+    exact .substr (iha h.1.1) (ihb h.1.2) (ihc h.2)
   · next iha => exact .toUnsigned (iha h)
   · simp only [Bool.and_eq_true] at h
     obtain ⟨⟨h1, h2⟩, h3⟩ := h
@@ -1042,7 +1075,7 @@ def kindOfSort (c : Ctx) : Nat → Sexp → Except String Kind
     match s with
     | .atom "Int" => .ok .int
     | .atom "Bool" => .ok .bool
-    | .atom "Real" => .ok .prim
+    | .atom "Real" | .atom "String" => .ok .prim
     | .expr [.atom "_", .atom "BitVec", _] => .ok .prim
     | .atom a =>
       if let some i := c.params.idxOf? a then .ok (.param i)
@@ -1115,8 +1148,9 @@ partial def tyKind : Ty → Kind
   | .MapType k v => .map (tyKind k) (tyKind v)
   | _ => .elem
 
-/-- The predicate of a refinement, of `PureExpr`. -/
-def readPure : Nat → Sexp → Option Expr
+/-- The predicate of a refinement: one of `PureExpr`, or with equalities, connectives,
+assumptions, calls, applications and selections, as the refinements of parameters have. -/
+def readPure (c : Ctx) : Nat → Sexp → Option Expr
   | 0, _ => none
   | n + 1, s =>
     match s with
@@ -1126,13 +1160,28 @@ def readPure : Nat → Sexp → Option Expr
       else if a == "false" then some (.BooleanLiteral false)
       else if a.contains '!' then some (.Variable a)
       else none
-    | .expr [.atom "not", a] => do pure (.Not (← readPure n a))
-    | .expr [.atom "+", a, b] => do pure (.Plus (← readPure n a) (← readPure n b))
-    | .expr [.atom "-", a, b] => do pure (.Minus (← readPure n a) (← readPure n b))
-    | .expr [.atom "<", a, b] => do pure (.LessThan (← readPure n a) (← readPure n b))
-    | .expr [.atom ">", a, b] => do pure (.GreaterThan (← readPure n a) (← readPure n b))
-    | .expr [.atom "<=", a, b] => do pure (.LessEquals (← readPure n a) (← readPure n b))
-    | .expr [.atom ">=", a, b] => do pure (.GreaterEquals (← readPure n a) (← readPure n b))
+    | .expr [.atom "not", a] => do pure (.Not (← readPure c n a))
+    | .expr [.atom "+", a, b] => do pure (.Plus (← readPure c n a) (← readPure c n b))
+    | .expr [.atom "-", a, b] => do pure (.Minus (← readPure c n a) (← readPure c n b))
+    | .expr [.atom "<", a, b] => do pure (.LessThan (← readPure c n a) (← readPure c n b))
+    | .expr [.atom ">", a, b] => do pure (.GreaterThan (← readPure c n a) (← readPure c n b))
+    | .expr [.atom "<=", a, b] => do pure (.LessEquals (← readPure c n a) (← readPure c n b))
+    | .expr [.atom ">=", a, b] => do pure (.GreaterEquals (← readPure c n a) (← readPure c n b))
+    | .expr [.atom "=", a, b] => do pure (.Equals (← readPure c n a) (← readPure c n b))
+    | .expr (.atom "and" :: as) => do pure (.And (← as.mapM (readPure c n)))
+    | .expr (.atom "or" :: as) => do pure (.Or (← as.mapM (readPure c n)))
+    | .expr [.atom "=>", a, b] => do pure (.Implies (← readPure c n a) (← readPure c n b))
+    | .expr [.atom "assume", a, b] => do pure (.Assume (← readPure c n a) (← readPure c n b))
+    | .expr (.atom f :: args@(_ :: _)) =>
+      if c.table.kind f == "function" then do
+        pure (.FunctionInvocation (c.table.id f) [] (← args.mapM (readPure c n)))
+      else if c.table.kind f == "uninterpreted" then do
+        pure (.UninterpretedCall (c.table.id f) [] (← args.mapM (readPure c n)))
+      else none
+    | .expr (.expr [.atom "as", .atom "@", _] :: f :: args) => do
+      pure (.Application (← readPure c n f) (← args.mapM (readPure c n)))
+    | .expr [.expr [.atom "as", .expr [.atom "_", .atom "tuple.select", .atom i], _], e] => do
+      pure (.TupleSelect (← readPure c n e) (i.toNat! + 1))
     | _ => none
 
 /-- The type that a sort reads as, of integers, booleans, the type parameters `B`, the elements,
@@ -1150,17 +1199,18 @@ def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
       else if c.table.kind a == "usort" then some (.TypeParameter a)
       else none
     | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] => do
-      pure (.RefinementType y (← readSortTy c B n base) (← readPure 100 p))
+      pure (.RefinementType y (← readSortTy c B n base) (← readPure c 100 p))
     | .expr [.atom "Array", k, v] => do
       pure (.MapType (← readSortTy c B n k) (← readSortTy c B n v))
     | .expr [.atom "Set", a] => do pure (.SetType (← readSortTy c B n a))
+    | .expr [.atom "Bag", a] => do pure (.BagType (← readSortTy c B n a))
     | .expr (.atom "Tuple" :: xs) => do
       -- a component that is named may be refined, and the components after it may depend on it
       let cs ← xs.mapM fun
         | .expr [.atom "!", base, .atom ":var", .atom y] => do
           pure (some y, ← readSortTy c B n base)
         | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] => do
-          pure (some y, .RefinementType y (← readSortTy c B n base) (← readPure 100 p))
+          pure (some y, .RefinementType y (← readSortTy c B n base) (← readPure c 100 p))
         | s => do pure (none, ← readSortTy c B n s)
       match cs.reverse with
       | (_, U) :: rest =>
@@ -1181,7 +1231,7 @@ def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
           | .expr [.atom "!", base, .atom ":var", .atom y] => do
             pure (Param.Param y (← readSortTy c B n base))
           | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] => do
-            pure (Param.Param y (.RefinementType y (← readSortTy c B n base) (← readPure 100 p)))
+            pure (Param.Param y (.RefinementType y (← readSortTy c B n base) (← readPure c 100 p)))
           | _ => none
         pure (.PiType ps (← readSortTy c B n (← xs.getLast?)))
       else do
@@ -1361,6 +1411,9 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
     | .expr [.atom "bvadd", a, b] => do pure (.Plus (← readExpr c n a) (← readExpr c n b))
     | .expr [.atom "str.++", a, b] => do
       pure (.StringConcat (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "str.len", a] => do pure (.StringLength (← readExpr c n a))
+    | .expr [.atom "str.substr", a, b, d] => do
+      pure (.SubString (← readExpr c n a) (← readExpr c n b) (← readExpr c n d))
     | .expr (.atom "+" :: a :: b :: d :: es) => do
       pure (.Plus (← readExpr c n a) (← readExpr c n (.expr (.atom "+" :: b :: d :: es))))
     | .expr (.atom "*" :: a :: b :: d :: es) => do
@@ -1384,6 +1437,10 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
       | none => do pure (.Let x (← readExpr c n a) (← readExpr c n b))
     | .expr [.atom "assume", p, b] => do pure (.Assume (← readExpr c n p) (← readExpr c n b))
     | .expr [.atom "as", .atom "bag.empty", t] => pure (.FiniteBag [] (readTy t))
+    -- a bag of one element, of the elements, which Inox prints without its sort
+    | .expr [.atom "bag.singleton", e, k] => do
+      pure (.FiniteBag [.ExprPair (← readExpr c n e) (← readExpr c n k)]
+        (if c.ints then .IntegerType else .TypeParameter c.elem))
     | .expr [.atom "as", .atom "emptyset", t] => pure (.FiniteSet [] (tyOf c t))
     | .expr [.atom "/", .atom a, .atom b] =>
       if !a.isEmpty && a.all Char.isDigit && !b.isEmpty && b.all Char.isDigit then
@@ -1533,9 +1590,12 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
       pure (.Tuple (← args.mapM (readExpr c n)))
     | .expr [.atom "lambda", .expr ps, b] => do
       let ps ← ps.mapM fun
-        | .expr [.atom x, .expr (.atom "!" :: _)] => .error s!"the refined parameter {x}"
         | .expr [.atom x, sort] =>
-          if refinedIn 100 sort then .error s!"the refined parameter {x}"
+          -- a sort with refinements is read with them, as the kind of a sort is that of its
+          -- base, of which the lambda would take more values
+          if refinedIn 100 sort then match readSortTy c [] 100 sort with
+            | some t => pure (Param.Param x t)
+            | none => .error s!"the refined parameter {x}"
           else do pure (Param.Param x (kindTy c.elem (← kindOfSort c n sort)))
         | _ => .error "a parameter"
       pure (.Lambda ps (← readExpr c n b))
@@ -1556,7 +1616,7 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
         | _ => .error "a parameter"
       let b ← readExpr c n b
       -- an existential quantifier is the negation of the universal one of the negation
-      pure (if q == "forall" then .Forall ps b else .Not (.Forall ps (.Not b)))
+      pure (if q == "forall" then .BoolForall ps b else .Not (.BoolForall ps (.Not b)))
     | .expr (.expr [.atom "as", .atom "@", _] :: f :: args) => do
       pure (.Application (← readExpr c n f) (← args.mapM (readExpr c n)))
     | .expr [.atom "as", .atom k, .expr (.atom t :: ts)] =>
@@ -1621,10 +1681,11 @@ partial def kindOf (S : CSig) (Γ : List (Id × Kind)) : Expr → Kind
   | .Variable x => (Γ.lookup x).getD .int
   | .BooleanLiteral _ | .LessThan _ _ | .GreaterThan _ _ | .LessEquals _ _
   | .GreaterEquals _ _ | .Equals _ _ | .Not _ | .And _ | .Or _ | .Implies _ _
-  | .IsConstructor _ _ | .Forall _ _ | .ElementOfSet _ _ | .SubsetOf _ _ => .bool
+  | .IsConstructor _ _ | .BoolForall _ _ | .ElementOfSet _ _ | .SubsetOf _ _ => .bool
   | .FiniteSet _ t => .set (tyKind t)
-  | .FractionLiteral _ _ | .BVLiteral _ _ _ | .BVUnsignedToSigned _ | .BVSignedToUnsigned _ =>
-    .prim
+  | .FractionLiteral _ _ | .BVLiteral _ _ _ | .BVUnsignedToSigned _ | .BVSignedToUnsigned _
+  | .StringLiteral _ | .StringConcat _ _ | .SubString _ _ _ => .prim
+  | .StringLength _ => .int
   | .Division a _ => kindOf S Γ a
   | .FiniteMap _ _ kt vt => .map (tyKind kt) (tyKind vt)
   | .MapApply m _ => match kindOf S Γ m with | .map _ v => v | _ => .int
@@ -1893,8 +1954,9 @@ theorem gate_ok (N : Names) (S : CSig) (defs : List (Id × List Id × Expr × Ex
   · exact ⟨by simp [Coverage.none, sigOk], by simp [Coverage.none, defsCheck],
       fun p hp => by simp [Coverage.none] at hp⟩
 
-/-- `covers` where the elements are of the sort `top`. -/
-def coversAt (certificate : Sexp) (top : String) : Coverage :=
+/-- `covers` where the elements are of the sort `top`, with the names `names` of the encoder
+where they are given, and otherwise those that `namesOf` finds by the names Inox gives them. -/
+def coversAt (certificate : Sexp) (top : String) (names : Option Names := none) : Coverage :=
   let input := sectionOf certificate "input"
   let symbols := input.flatMap fun | .expr (.atom "symbols" :: rows) => rows | _ => []
   let definitions := input.flatMap fun | .expr (.atom "definitions" :: ds) => ds | _ => []
@@ -1906,7 +1968,7 @@ def coversAt (certificate : Sexp) (top : String) : Coverage :=
     | _ => none
   let tin := Table.of symbols
   let tout := Table.of (sectionOf certificate "source-symbols")
-  let N := namesOf tout
+  let N := names.getD (namesOf tout)
   let ints := top == "Int"
   let ctors := ctorsOf tin ints definitions
   let pctors := ctorsOf tin ints definitions true
@@ -2010,7 +2072,8 @@ def coversAt (certificate : Sexp) (top : String) : Coverage :=
   gate N S defs Te Γ (checked.filterMap fun r => r.toOption) constraints.length
     (checked.findSome? fun | .error why => some why | .ok _ => none)
 
-theorem coversAt_ok (certificate : Sexp) (top : String) : (coversAt certificate top).Ok := by
+theorem coversAt_ok (certificate : Sexp) (top : String) (names : Option Names := none) :
+    (coversAt certificate top names).Ok := by
   unfold coversAt
   exact gate_ok _ _ _ _ _ _ _ _
 

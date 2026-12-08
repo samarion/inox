@@ -1003,7 +1003,7 @@ theorem closFailClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     · rintro h ⟨k, v, hk⟩
       refine h (max k 0 + 1) v ?_
       rw [fapply_closure hbs (by omega)]
-      have := (Inox.FMono.feval_mono_all (G := G) (O := O) (P := P) (n := k)
+      have := (Inox.FMono.feval_mono_all hO (G := G) (O := O) (P := P) (n := k)
         (m := max k 0 + 1 - 1) (by omega) (bodyOf e) (.Env tys (append_env bs vars))).ok hk
       exact this
     · intro h n a hna
@@ -1253,7 +1253,7 @@ theorem closValClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     have hap : fapply G O P (max k 0 + 1) (.ClosureV (lamParams xs) (bodyOf e) (.Env tys vars)) ws =
         .Ok v := by
       rw [fapply_closure hbs (by omega)]
-      exact (Inox.FMono.feval_mono_all (G := G) (O := O) (P := P) (n := k)
+      exact (Inox.FMono.feval_mono_all hO (G := G) (O := O) (P := P) (n := k)
         (m := max k 0 + 1 - 1) (by omega) (bodyOf e) (.Env tys (append_env bs vars))).ok hk
     have hcA := (hA.1 (max k 0 + 1)).2.1 s0 hs0 happ _ ws v (by rw [hs0p]; exact hvs') hap
     simp only [List.map_cons] at hcA
@@ -1688,7 +1688,7 @@ theorem called_of_reachesLam (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   | nil => simp [hps, hta] at h
   | cons u us =>
   simp only [hps, hta, hterm, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
-  obtain ⟨⟨⟨hhd, hparams⟩, hfirst⟩, hr⟩ := h
+  obtain ⟨⟨⟨⟨hhd, hparams⟩, hnv⟩, hfirst⟩, hr⟩ := h
   obtain ⟨hσ, _⟩ := params_of_paramsB hty hM.wf hparams
   obtain ⟨s', hs'S, us', vs, hl, hus, hvs, n, v, hcall'⟩ := hpar
   have hhead := congrArg smtHead hl
@@ -1738,7 +1738,10 @@ theorem called_of_reachesLam (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       (setConsts M (bindValues (ptys D ((c0, C) :: xs))
         ((Value.ClosureV (lamParams xs) (bodyOf e) env :: ws).map (trV D)))) := by
     intro e' T' h'
-    rw [eval_subst hσ M _ (noBinder_tr h'), bindingValues_bindParams, hpe, hps]
+    rw [eval_subst_noVarB hσ (fun q hq => by
+      rcases List.mem_cons.mp (mem_bindParams_snd hq) with hq' | hq'
+      · rw [hq']; rfl
+      · exact List.all_eq_true.mp hnv _ hq') M h', bindingValues_bindParams, hpe, hps]
     simp only [List.map_cons]
     rw [hcM, hcveq, hus.2]
   cases env with

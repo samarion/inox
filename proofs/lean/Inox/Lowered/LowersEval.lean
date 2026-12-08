@@ -122,6 +122,21 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     rw [vr_prim r1 rfl] at e1
     exact ⟨.prim rfl, _, .prim rfl, (max Bf Ne1), fun hu => by have := Ue1 hu; omega, fun f hf =>
         by simp only [feval, e1 f (by omega)]⟩
+  | sbvOf _ iha =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨hk, v', r1, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn v hv
+    cases hk with
+    | bv hb =>
+      rw [vr_prim r1 rfl] at e1
+      exact ⟨.sbv hb, _, ⟨_, rfl, rfl⟩, Ne1, Ue1, unsigned_of e1⟩
+  | ofSbv _ iha =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨hk, v', r1, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn v hv
+    cases hk with
+    | sbv hb =>
+      obtain ⟨x', h1, rfl⟩ := r1
+      cases h1
+      exact ⟨.bv hb, _, .prim rfl, Ne1, Ue1, fun f hf => toSigned_ok (e1 f hf)⟩
   | eqSigned _ _ iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
@@ -599,6 +614,90 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       exact ⟨.prim (by simp [bv, IsPrim]), _, .prim (by simp [bv, IsPrim]), (max Bf Ne1),
         fun hu => by have := Ue1 hu; omega,
         fun f hf => by simp only [feval, feval_int, e1 f (by omega)]⟩
+    · cases hv
+    · cases hv
+  | strLit cs =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval] at hv
+    cases hv
+    exact ⟨.prim rfl, _, .prim rfl, Bf, fun hu => by omega, fun _ _ => by simp only [feval]⟩
+  | @strConcat _ a _ b _ _ _ iha ihb =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval] at hv
+    split at hv
+    · next x hx =>
+      split at hv
+      · next y hy =>
+        obtain ⟨-, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ (fstr_of hx)
+        obtain ⟨-, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ (fstr_of hy)
+        rw [vr_prim ra rfl] at e1
+        rw [vr_prim rb rfl] at e2
+        cases hv
+        exact ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
+          fun hu => by have := Ue1 hu; have := Ue2 hu; omega,
+          fun f hf => by simp only [feval, feval_string, e1 f (by omega), e2 f (by omega)]⟩
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
+  | @concatNil _ a _ b _ _ _ iha ihb =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval] at hv
+    split at hv
+    · next x hx =>
+      split at hv
+      · next y hy =>
+        obtain ⟨-, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ (fstr_of hx)
+        obtain ⟨-, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ (fstr_of hy)
+        rw [vr_prim ra rfl] at e1
+        rw [vr_prim rb rfl] at e2
+        cases hv
+        exact ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
+          fun hu => by have := Ue1 hu; have := Ue2 hu; omega,
+          fun f hf => by
+            simp only [feval, feval_string, e1 f (by omega), e2 f (by omega), append_nil]⟩
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
+  | @strLen _ a _ _ iha =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval] at hv
+    split at hv
+    · next x hx =>
+      obtain ⟨-, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ (fstr_of hx)
+      rw [vr_prim ra rfl] at e1
+      cases hv
+      exact ⟨.int _, _, .prim rfl, (max Bf Ne1), fun hu => by have := Ue1 hu; omega,
+        fun f hf => by simp only [feval, feval_string, e1 f (by omega)]⟩
+    · cases hv
+    · cases hv
+  | @substr _ a _ b _ c _ _ _ _ iha ihb ihc =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval] at hv
+    split at hv
+    · next x hx =>
+      split at hv
+      · next i hi =>
+        split at hv
+        · next j hj =>
+          obtain ⟨-, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ (fstr_of hx)
+          obtain ⟨-, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ (fint_of hi)
+          obtain ⟨-, vc', rc, Ne3, Ue3, e3⟩ := ihc Bf env env' hΓ hTy fuel hfn _ (fint_of hj)
+          rw [vr_prim ra rfl] at e1
+          rw [vr_prim rb rfl] at e2
+          rw [vr_prim rc rfl] at e3
+          have hp : IsPrim v = true := by split at hv <;> (cases hv; rfl)
+          exact ⟨.prim hp, _, .prim hp, (max Bf (max Ne1 (max Ne2 Ne3))),
+            fun hu => by have := Ue1 hu; have := Ue2 hu; have := Ue3 hu; omega,
+            fun f hf => by
+              simp only [feval, feval_string, feval_int, e1 f (by omega), e2 f (by omega),
+                e3 f (by omega)]
+              exact hv⟩
+        · cases hv
+        · cases hv
+      · cases hv
+      · cases hv
     · cases hv
     · cases hv
   | @int2bvSigned _ a _ w _ iha =>
@@ -2057,74 +2156,47 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       rw [vr_prim rv rfl] at e
       have := Ue hnr
       exact e f (by omega)
-    simp only [feval] at hv
-    split at hv
-    · next h1 =>
-      cases hv
-      simp only [decide_eq_true_eq] at h1
-      obtain ⟨vs, hvs⟩ := h1
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at hvs
-      obtain ⟨w, rfl, hw⟩ := (pht_one hO hT vs).mp hvs.1
-      rw [instance_one] at hvs
+    have hT1 : T = .IntegerType ∨ T = .BooleanType := by
+      rcases hT with ⟨rfl, -⟩ | ⟨rfl, -⟩
+      · exact .inl rfl
+      · exact .inr rfl
+    have hty : ∀ (Q : Program) (f : Int) (env : Env) (y : Id) vs,
+        O.params_typed_at Q f env vs [.Param y T] =
+          .Ok (O.params_have_types Q env vs [.Param y T]) :=
+      fun Q f env y vs => Inox.Typing.params_typed_one hO (Inox.Typing.typed_at_prim hO hT1) vs
+    obtain ⟨hf0, hv⟩ := feval_bool_forall_inv hv
+    rcases hv with ⟨rfl, vs, hvs⟩ | ⟨rfl, hall⟩
+    · rw [ftyped_of (hty _ _ _ _ vs)] at hvs
+      split at hvs
+      · next hg =>
+        obtain ⟨w, rfl, hw⟩ := (pht_one hO hT vs).mp hg
+        rw [instance_one] at hvs
+        refine ⟨.prim rfl, _, .prim rfl, max (max fuel 0 + 2) Bf, fun _ => by omega,
+          fun f hf => ?_⟩
+        refine feval_bool_forall_false (by omega) ⟨[w], ?_⟩
+        rw [ftyped_of (hty _ _ _ _ [w]), (pht_one hO hT _).mpr ⟨w, rfl, hw⟩]
+        simp only [↓reduceIte]
+        rw [instance_one]
+        exact hinst w hw _ hvs f (by omega)
+      · cases hvs
+    · have hall' : ∀ w, primOf T w = true → ∀ f, max (max fuel 0 + 2) Bf ≤ f →
+          feval G O P f (.Env tys' (.Binding x' w :: vars')) b' = .Ok (.BoolV true) := by
+        intro w hw f hf
+        have h := hall [w]
+        rw [ftyped_of (hty _ _ _ _ [w]), (pht_one hO hT _).mpr ⟨w, rfl, hw⟩] at h
+        simp only [↓reduceIte] at h
+        rw [instance_one] at h
+        exact hinst w hw _ h f hf
       refine ⟨.prim rfl, _, .prim rfl, max (max fuel 0 + 2) Bf, fun _ => by omega,
         fun f hf => ?_⟩
-      simp only [feval]
-      rw [dite_eq_left_of_eq_true (eq_true ?_)]
-      simp only [decide_eq_true_eq]
-      refine ⟨[w], ?_⟩
-      simp only [Bool.and_eq_true, decide_eq_true_eq]
-      exact ⟨(pht_one hO hT _).mpr ⟨w, rfl, hw⟩,
-        by rw [instance_one]; exact hinst w hw _ hvs.2 f (by omega)⟩
-    · split at hv
-      · cases hv
-      · split at hv
-        · next h1 h2 h3 =>
-          cases hv
-          have hall : ∀ w, primOf T w = true → ∀ f, max (max fuel 0 + 2) Bf ≤ f →
-              feval G O P f (.Env tys' (.Binding x' w :: vars')) b' = .Ok (.BoolV true) := by
-            intro w hw f hf
-            simp only [decide_eq_true_eq] at h3
-            have h := h3 [w]
-            simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at h
-            rcases h with h | h
-            · rw [(pht_one hO hT _).mpr ⟨w, rfl, hw⟩] at h; cases h
-            · rw [instance_one] at h
-              exact hinst w hw _ h f hf
-          refine ⟨.prim rfl, _, .prim rfl, max (max fuel 0 + 2) Bf, fun _ => by omega,
-        fun f hf => ?_⟩
-          simp only [feval]
-          have hq : ∀ vs, O.params_have_types P (.Env tys' vars') vs [.Param x' T] = true →
-              finstance G O P f (.Env tys' vars') [.Param x' T] vs b' = .Ok (.BoolV true) := by
-            intro vs hvs
-            obtain ⟨w, rfl, hw⟩ := (pht_one hO hT vs).mp hvs
-            rw [instance_one]
-            exact hall w hw f (by omega)
-          open Classical in
-          have hn1 : ¬ ∃ vs, (O.params_have_types P (.Env tys' vars') vs [.Param x' T] &&
-              decide (finstance G O P f (.Env tys' vars') [.Param x' T] vs b' = .Ok (.BoolV false)))
-                = true := by
-            intro ⟨vs, hvs⟩
-            simp only [Bool.and_eq_true, decide_eq_true_eq] at hvs
-            rw [hq vs hvs.1] at hvs
-            cases hvs.2
-          open Classical in
-          have hn2 : ¬ ∃ vs, (O.params_have_types P (.Env tys' vars') vs [.Param x' T] &&
-              decide (finstance G O P f (.Env tys' vars') [.Param x' T] vs b' = .OutOfFuel)) =
-                true := by
-            intro ⟨vs, hvs⟩
-            simp only [Bool.and_eq_true, decide_eq_true_eq] at hvs
-            rw [hq vs hvs.1] at hvs
-            cases hvs.2
-          have hp : ∀ vs, (!O.params_have_types P (.Env tys' vars') vs [.Param x' T] ||
-              decide (finstance G O P f (.Env tys' vars') [.Param x' T] vs b' = .Ok (.BoolV true)))
-                = true := by
-            intro vs
-            cases h : O.params_have_types P (.Env tys' vars') vs [.Param x' T]
-            · rfl
-            · simp only [hq vs h, Bool.not_true, Bool.false_or, decide_true]
-          simp only [hn1, hn2, hp, decide_false, decide_true, dite_false, dite_true,
-            Bool.false_eq_true, implies_true]
-        · cases hv
+      refine feval_bool_forall_true (by omega) (fun vs => ?_)
+      rw [ftyped_of (hty _ _ _ _ vs)]
+      split
+      · next hg =>
+        obtain ⟨w, rfl, hw⟩ := (pht_one hO hT vs).mp hg
+        rw [instance_one]
+        exact hall' w hw f (by omega)
+      · rfl
   | tupleNil =>
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval, feval_list] at hv
@@ -2565,6 +2637,19 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
           simp only [feval, feval_bool, e1 f (by omega), dite_true,
             eval_tuple_inv (e2 f (by omega))]
           rw [construct_of hP]
+        · -- an invariant that is a proposition has no lowering
+          obtain ⟨_, bs, hbs, hB⟩ := fcall_inv rfl hfun hcall
+          simp only [bind_all, Result.Ok.injEq] at hbs
+          subst hbs
+          rw [instInv_eval (f1 := fuel - 1) (tps := erase_all (O.resolve_all (env_types env)
+                tps))
+              (env1 := Env.Env (bind_types tparams tps (env_types env))
+                [.Binding p (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)])
+              (by simp [env_vars, lookup_var]) ⟨fns, cs, ss, is, eqm, ft, c0, rfl, hcs⟩ hvs n0 B I hI]
+            at hB
+          obtain ⟨_, w', r1, -⟩ := ihi Bf env env' hΓ hTy fuel hfn _ hB
+          cases r1 with
+          | prim h => simp [IsPrim] at h
         · cases hv
       · cases hv
       · cases hv

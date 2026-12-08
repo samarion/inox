@@ -28,20 +28,6 @@ def upVs (L : Link) (A : Id → List Ty) : List Value → List Value
   | v :: vs => upV L A v :: upVs L A vs
 end
 
-mutual
-/-- The type of a field of a sort of the input that is matched with a sort of Logos, of which the
-type parameters are not yet the type arguments: the integers, the Booleans, a type parameter,
-refinements of the integers or the Booleans, and sorts of such type arguments. -/
-def instTy : Ty → Bool
-  | .IntegerType | .BooleanType | .TypeParameter _ => true
-  | .ADTType _ Ts => instTys Ts
-  | .RefinementType _ T _ => intOrBool T
-  | _ => false
-/-- `instTy` of each type. -/
-def instTys : List Ty → Bool
-  | [] => true
-  | T :: Ts => instTy T && instTys Ts
-end
 
 /-- The type `T` of a field of the input, of which the type parameters are the type arguments, and
 the type `T'` of the field of Logos it is matched with: both the integers or the Booleans, a sort
@@ -439,9 +425,18 @@ theorem up_field (hO : O.Sound) {Q : Program} {n : Nat} (ih : UpIH O R L M C Cd 
         rw [hO.has_type]
         simp only [a, Bool.true_and]
         rw [hO.holds] at h2 ⊢
-        simp only [decide_eq_true_eq] at h2 ⊢
-        obtain ⟨fuel, hf⟩ := h2
-        refine ⟨fuel, ?_⟩
+        simp only [decide_eq_true_eq, Bool.and_eq_true] at h2 ⊢
+        obtain ⟨fuel, w, hf, hw⟩ := h2
+        have hw' : value_holds O R.program w = true := by
+          by_cases hp' : ∃ t e, w = .PropV t e
+          · exfalso
+            obtain ⟨t0, e0, rfl⟩ := hp'
+            cases E' with
+            | Env t' vs' =>
+            exact eval_pure_noprop (Inox.Input.pureExprCheck_sound hpure)
+              (by intro t e h; subst h; simp [IsPrim] at hprim) hf t0 e0 rfl
+          · cases w <;> simp_all [value_holds]
+        refine ⟨fuel, w, ?_, hw'⟩
         cases E with
         | Env t vs =>
         cases E' with
