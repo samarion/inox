@@ -2,6 +2,8 @@
 import Inox.Joined.Mk
 import Inox.Joined.LamCodes
 import Inox.Joined.LamTy
+import Inox.Joined.LamSame
+import Inox.Joined.FnArgs
 
 namespace Inox.Joined
 
@@ -1515,6 +1517,100 @@ theorem appFun_app {O : Oracle} (hO : O.Sound) {R : InputRead}
     have := vks_unique_tys hK hxs0 hxs (hTs _ hxs0) hvr0 hvr
     subst this
     exact hdet w0 n0 r0 hb0 hm) hvr hxs ha hr
+
+theorem codes_some {cd : Value → Int} {j : Int} {B : Value → Prop} (h : codes cd j = some B)
+    {u : Value} (hu : B u) : cd u = j := by
+  unfold codes at h
+  split at h
+  · cases h; exact hu
+  · cases h
+
+/-- A closure that `VR` relates to an integer is of the code of the integer. -/
+theorem vr_closure_code {K : Id → Option Id} {cd : Value → Int} {ps : List Param} {b : Expr}
+    {e : Env} {j : Int} (h : VR K (codes cd) (.ClosureV ps b e) (.IntV j)) :
+    cd (.ClosureV ps b e) = j := by
+  cases h with
+  | code hj hb => exact codes_some hj hb
+
+theorem mkClo_inj {h : Id} {ps ps' : List Param} {j j' : Int} (he : mkClo h ps j = mkClo h ps' j') :
+    j = j' := by
+  simp only [mkClo, Value.ClosureV.injEq, Expr.FunctionInvocation.injEq, List.cons.injEq,
+    Expr.IntegerLiteral.injEq] at he
+  exact he.2.1.2.2.1
+
+/-- Values of the types `Ts`, related by their kinds to the same values, are of one class where
+closures of the same code are: closure-free values of types other than those of function values
+are the same, and function values are closures of the same code. -/
+theorem sames_of_vks {K : Id → Option Id} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
+    {cd : Value → Int} (hSm : ∀ u w, cd u = cd w → Inox.Classes.Same u w)
+    {cs : List Constructor} {ss : List ADTSort} {τ : List (Id × Id)} {fg : List (Ty × Id)} :
+    ∀ {Ts : List Ty} {vs us vs' : List Value},
+      List.Forall₂ (fun v T => OfTy cs ss T v) vs Ts →
+      List.Forall₂ (fun v T => OfTy cs ss T v) us Ts →
+      (∀ T ∈ Ts, (∃ As B, T = .FunctionType As B) ∨ ∀ x, OfTy cs ss T x → CloFree x) →
+      VKs K (codes cd) (Ts.map (paramKind τ fg)) vs vs' →
+      VKs K (codes cd) (Ts.map (paramKind τ fg)) us vs' → Inox.Classes.Sames vs us
+  | _, _, _, _, .nil, .nil, _, _, _ => Inox.Classes.Sames.nil
+  | T :: Ts, v :: vs, u :: us, vs', .cons h hr, .cons h' hr', hT, h1, h2 => by
+    cases vs' with
+    | nil => simp [VKs] at h1
+    | cons v' vs' =>
+      simp only [List.map_cons, VKs] at h1 h2
+      refine Inox.Classes.Sames.cons ?_
+        (sames_of_vks hK hSm hr hr' (fun U hU => hT U (List.mem_cons_of_mem _ hU)) h1.2 h2.2)
+      rcases hT T List.mem_cons_self with ⟨As, B, rfl⟩ | hcf
+      · cases h with
+        | @fn _ _ ps b e =>
+        cases h' with
+        | @fn _ _ ps' b' e' =>
+        have a := h1.1
+        have c := h2.1
+        simp only [paramKind] at a c
+        split at a
+        · next g hg =>
+          rw [hg] at c
+          obtain ⟨j, qs, hv, rfl, -⟩ := a
+          obtain ⟨j', qs', hu, he, -⟩ := c
+          cases mkClo_inj he
+          exact hSm _ _ ((vr_closure_code hv).trans (vr_closure_code hu).symm)
+        · next hg =>
+          rw [hg] at c
+          simp only [paramKind0, wrapTy, fieldKindOfTy, VK] at a c
+          cases a with
+          | prim hp => simp [IsPrim] at hp
+          | code hj hb =>
+          cases c with
+          | code hj' hb' => exact hSm _ _ ((codes_some hj hb).trans (codes_some hj' hb').symm)
+      · have := vks_unique_tys hK (Ts := [T]) (vs := [v]) (us := [u]) (vs' := [v'])
+          (.cons h .nil) (.cons h' .nil) (fun x hx => by simp at hx; subst hx; exact hcf _ h)
+          (by simpa [VKs] using h1.1) (by simpa [VKs] using h2.1)
+        cases this
+        exact Inox.Classes.Same.refl _
+
+/-- `appFun_app` where the function values of the code `j` are of one class with the closures of
+its code, and arguments of function types are closures of their codes: the results of
+applications of closures of one class to arguments of one class are of one class, so a result
+that holds no other value is that of any of them. -/
+theorem appFun_app_same {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead}
+    {K : Id → Option Id} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
+    {cd : Value → Int} (hSm : ∀ u w, cd u = cd w → Inox.Classes.Same u w)
+    {τ : List (Id × Id)} {fg : List (Ty × Id)} {Ts : List Ty} {U : Ty} {j : Int} {w : Value}
+    {B : Value → Prop} {xs xs' : List Value} {n : Int} {r : Value} (hw : codes cd j = some B)
+    (hbw : B w)
+    (hTs : ∀ T ∈ Ts, (∃ As B, T = .FunctionType As B) ∨
+      ∀ x, OfTy R.ctors R.sorts T x → CloFree x)
+    (hvr : VKs K (codes cd) (Ts.map (paramKind τ fg)) xs xs')
+    (hxs : List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts)
+    (ha : apply O R.program n w xs = .Ok r) (hr : OfTy R.ctors R.sorts U r)
+    (hsc : Inox.Equivalent.scalar r = true) :
+    appFun cd O R K (codes cd) τ fg Ts U (.IntV j :: xs') = .Ok (lowerIn cd K τ U r) :=
+  appFun_app' hw hbw (fun w0 xs0 n0 r0 hb0 hvr0 hxs0 hm => by
+    have hS := sames_of_vks hK hSm hxs0 hxs hTs hvr0 hvr
+    have hw0 := hSm _ _ ((codes_some hw hb0).trans (codes_some hw hbw).symm)
+    obtain ⟨r1, h1, hs1⟩ := (Inox.Classes.apply_same (P := R.program) hR n0 hw0 hS).rr.ok hm
+    have := Inox.Bridge.apply_ok_unique hO h1 ha
+    subst this
+    exact Inox.Classes.Same.scalar (.symm hs1) hsc) hvr hxs ha hr
 
 theorem appGraph_ty {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D)
     {C : Codes} {s : Sig} {Ts Ts' : List Ty} {U : Ty} {SD : List Id}
