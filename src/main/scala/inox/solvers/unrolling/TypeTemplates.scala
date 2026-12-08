@@ -224,6 +224,10 @@ trait TypeTemplates { self: Templates =>
 
       case Typing(tpe, arg, Capture(container, containerType)) =>
         CaptureTemplate(tpe, containerType).instantiate(blocker, container, arg)
+
+      // `instantiateType` registers these directly
+      case Typing(tpe, arg, QuotientValue(abs)) =>
+        registerQuotientValue(blocker, tpe, arg, abs)
     }
   }
 
