@@ -214,6 +214,10 @@ structure Link where
   closures call: the graph answers the call of the variable with the closure that applies the
   code of the lambda through that function (`Inox.Lowered.mkClo`) -/
   lm : List (Id × List Param × Expr × Id) := []
+  /-- the types of function values of parameters of function values, with the functions of
+  `fnT` that apply them: arguments of these types are lowered to the closures that apply their
+  codes through these functions (`Inox.Lowered.mkClo`) -/
+  fg : List (Ty × Id) := []
 
 /-- The type parameter that a type is. -/
 def tpOf : Ty → Option Id
@@ -391,7 +395,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   ⟨ρ, N.funs.eraseDups, κ, σ, μ, N.apps.eraseDups,
     N.vars.eraseDups, ((τv ++ τf).eraseDups).map (fun (a, c, _) => (a, c)),
     ((τv ++ τf).eraseDups).map (fun (a, _, s) => (a, s)), N.unints.eraseDups, θu ++ θf, [], [],
-    N.rapps.eraseDups, [], [], [], []⟩
+    N.rapps.eraseDups, [], [], [], [], []⟩
 
 /-- The link of the input with the query that `pairs` finds. -/
 def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.found R r)
@@ -814,7 +818,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
         | _ => none
       | _ => none
     | _ => none
-  apps g := (L.appTy R g).bind fun T => (funKinds L.τ T).map fun (ks, k) =>
+  apps g := (L.appTy R g).bind fun T => (funKinds L.τ L.fg T).map fun (ks, k) =>
     (ks, ((L.resCode g).map LK.code).getD k)
   unints f := match L.υ.lookup f, L.ψ.lookup f, L.θs.lookup f with
     | some c, some g, none => some (c, g)

@@ -520,9 +520,10 @@ theorem resOk_vk {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
     · cases U <;> try (simp at hU; done)
       exact ⟨.any r, (lower_ty hM hC hr hf).1⟩
 
-theorem paramKind_nt {τ : List (Id × Id)} {T : Ty} (h : ∀ Us, T ≠ .TupleType Us) :
-    paramKind τ T = paramKind0 τ T := by
-  cases T <;> first | rfl | exact absurd rfl (h _)
+theorem paramKind_nt {τ : List (Id × Id)} {fg : List (Ty × Id)} {T : Ty}
+    (h : ∀ Us, T ≠ .TupleType Us) (hf : ∀ As B, T ≠ .FunctionType As B) :
+    paramKind τ fg T = paramKind0 τ T := by
+  cases T <;> first | rfl | exact absurd rfl (h _) | exact absurd rfl (hf _ _)
 
 theorem has_tuple_inv {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
     {ks : List LK} {v : Value} (h : Has T Cd (.tuple ks) v) : ∃ vs, v = .TupleV vs := by
@@ -583,7 +584,7 @@ theorem args_of_has_wrap {L : Link} {R : InputRead} {Cd : Id → Value → Prop}
         T = .BooleanType ∨ ∃ Us, T = .TupleType Us ∧ ∀ U ∈ Us,
           plainField S (L.instTargs R) U = true ∨ (wrapTy τ U).isSome = true ∨
             U = .BooleanType) →
-      Has (L.sig R).kinds Cd (.tuple (Ts.map (paramKind τ))) (.TupleV xs) →
+      Has (L.sig R).kinds Cd (.tuple (Ts.map (paramKind τ fg))) (.TupleV xs) →
       List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts
   | [], [], _, _ => .nil
   | [], _ :: _, _, h => by cases h
@@ -594,9 +595,11 @@ theorem args_of_has_wrap {L : Link} {R : InputRead} {Cd : Id → Value → Prop}
       refine .cons ?_ (args_of_has_wrap hS (fun U hU => hT U (by simp [hU])) hr)
       rcases hT T (by simp) with hp | hp | hp | ⟨Us, rfl, hUs⟩
       · exact arg_of_has_wrap0 hS (.inl hp)
-          (by rwa [paramKind_nt (by rintro _ rfl; simp [plainField] at hp)] at h1)
+          (by rwa [paramKind_nt (by rintro _ rfl; simp [plainField] at hp)
+            (by rintro _ _ rfl; simp [plainField] at hp)] at h1)
       · exact arg_of_has_wrap0 hS (.inr (.inl hp))
-          (by rwa [paramKind_nt (by rintro _ rfl; simp [wrapTy] at hp)] at h1)
+          (by rwa [paramKind_nt (by rintro _ rfl; simp [wrapTy] at hp)
+            (by rintro _ _ rfl; simp [wrapTy] at hp)] at h1)
       · subst hp
         exact arg_of_has_wrap0 (τ := τ) hS (.inr (.inr rfl)) h1
       · simp only [paramKind] at h1
@@ -643,7 +646,7 @@ theorem vks_unique_tys {K : Id → Option Id} {C : Codes} {cs : List Constructor
     {τ : List (Id × Id)} :
     ∀ {Ts : List Ty} {vs us vs' : List Value}, List.Forall₂ (fun v T => OfTy cs ss T v) vs Ts →
       List.Forall₂ (fun v T => OfTy cs ss T v) us Ts → (∀ x ∈ vs, CloFree x) →
-      VKs K C (Ts.map (paramKind τ)) vs vs' → VKs K C (Ts.map (paramKind τ)) us vs' → vs = us
+      VKs K C (Ts.map (paramKind τ fg)) vs vs' → VKs K C (Ts.map (paramKind τ fg)) us vs' → vs = us
   | _, _, _, _, .nil, .nil, _, _, _ => rfl
   | T :: _, v :: _, u :: _, vs', .cons h hr, .cons h' hr', hf, h1, h2 => by
     cases vs' with
@@ -670,7 +673,11 @@ theorem vks_unique_tys {K : Id → Option Id} {C : Codes} {cs : List Constructor
       · have hnt : ∀ Us, T ≠ .TupleType Us := fun Us he => ht ⟨Us, he⟩
         have a := h1.1
         have b := h2.1
-        rw [paramKind_nt hnt] at a b
+        have hnf : ∀ As B, T ≠ .FunctionType As B := by
+          rintro As B rfl
+          cases h
+          exact absurd (hf _ List.mem_cons_self) not_cloFree_closure
+        rw [paramKind_nt hnt hnf] at a b
         have := vks_unique_tys0 hK (.cons h .nil) (.cons h' .nil)
           (fun x hx => hf x (by simp at hx; simp [hx]))
           (show VKs K C ([T].map (paramKind0 τ)) [v] [v'] by simpa [VKs] using a)
@@ -684,12 +691,12 @@ value of the application of the value of the code `j` to the values of the types
 related to the arguments by the kinds of the parameters, where it has one of the type `U`,
 and none where it has none: an application without a value has none in Logos either. -/
 noncomputable def appFun (cd : Value → Int) (O : Oracle) (R : InputRead) (K : Id → Option Id)
-    (C : Codes) (τ : List (Id × Id)) (Ts : List Ty) (U : Ty) (vs : List Value) :
+    (C : Codes) (τ : List (Id × Id)) (fg : List (Ty × Id)) (Ts : List Ty) (U : Ty) (vs : List Value) :
     Result Value :=
   match vs with
   | .IntV j :: xs' => match C j with
     | some B =>
-      if h : ∃ r, ∃ xs, VKs K C (Ts.map (paramKind τ)) xs xs' ∧
+      if h : ∃ r, ∃ xs, VKs K C (Ts.map (paramKind τ fg)) xs xs' ∧
           List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts ∧
           (∃ w n, B w ∧ apply O R.program n w xs = .Ok r) ∧ OfTy R.ctors R.sorts U r then
         .Ok (lowerIn cd K τ U h.choose)
@@ -739,7 +746,7 @@ of no parameters that give the codes of the interpretations of uninterpreted fun
 noncomputable def appGraph (cd : Value → Int) (O : Oracle) (R : InputRead) (L : Link) (C : Codes) :
     Graph := fun g =>
   match L.appTy R g with
-  | some (.FunctionType Ts U) => some (appFun cd O R (L.sig R).ctors C L.τ Ts U)
+  | some (.FunctionType Ts U) => some (appFun cd O R (L.sig R).ctors C L.τ L.fg Ts U)
   | _ => match L.υ.find? (·.2 == g) with
     | some (f, _) => some fun _ =>
       .Ok (.IntV (cd (interpAt R f ((L.θs.lookup f).getD []))))
@@ -1375,7 +1382,7 @@ theorem ints_typed {cs : List Constructor} {ss : List ADTSort} {K : Id → Optio
     {C : Codes} {τ : List (Id × Id)} :
     ∀ {as : List Value} {Ts : List Ty}, (∀ a ∈ as, ∃ i, a = .IntV i) →
       (∀ T ∈ Ts, T = .IntegerType) → as.length = Ts.length →
-      List.Forall₂ (fun x T => OfTy cs ss T x) as Ts ∧ VKs K C (Ts.map (paramKind τ)) as as
+      List.Forall₂ (fun x T => OfTy cs ss T x) as Ts ∧ VKs K C (Ts.map (paramKind τ fg)) as as
   | [], [], _, _, _ => ⟨.nil, trivial⟩
   | [], _ :: _, _, _, h => by simp at h
   | _ :: _, [], _, _, h => by simp at h
@@ -1402,7 +1409,7 @@ theorem appFun_ty {O : Oracle} {R : InputRead} {D : List Data} {K : Id → Optio
     {U T' : Ty}
     (hM : dataMapOk R.ctors R.sorts K D M = true)
     (hU : resOk D M τ U T' = true) (vs : List Value) (v : Value)
-    (h : appFun cd O R K C τ Ts U vs = .Ok v) : HasV D v T' := by
+    (h : appFun cd O R K C τ fg Ts U vs = .Ok v) : HasV D v T' := by
   unfold appFun at h
   split at h
   · split at h
@@ -1419,7 +1426,7 @@ theorem appFun_ty {O : Oracle} {R : InputRead} {D : List Data} {K : Id → Optio
 codes of the results. -/
 theorem appFun_fn {O : Oracle} {R : InputRead} {K : Id → Option Id} {C : Codes}
     {τ : List (Id × Id)} {Ts Ts1 : List Ty} {U1 : Ty} (vs : List Value) (v : Value)
-    (h : appFun cd O R K C τ Ts (.FunctionType Ts1 U1) vs = .Ok v) : ∃ i, v = .IntV i := by
+    (h : appFun cd O R K C τ fg Ts (.FunctionType Ts1 U1) vs = .Ok v) : ∃ i, v = .IntV i := by
   unfold appFun at h
   split at h
   · split at h
@@ -1439,8 +1446,8 @@ that of the application of the value of the code to values related to the argume
 theorem appFun_ok_fn {O : Oracle} {R : InputRead} {K : Id → Option Id}
     {C : Codes} {τ : List (Id × Id)} {Ts Ts1 : List Ty} {U1 : Ty} {j : Int}
     {xs' : List Value} {v : Value}
-    (h : appFun cd O R K C τ Ts (.FunctionType Ts1 U1) (.IntV j :: xs') = .Ok v) :
-    ∃ B w r xs, C j = some B ∧ B w ∧ VKs K C (Ts.map (paramKind τ)) xs xs' ∧
+    (h : appFun cd O R K C τ fg Ts (.FunctionType Ts1 U1) (.IntV j :: xs') = .Ok v) :
+    ∃ B w r xs, C j = some B ∧ B w ∧ VKs K C (Ts.map (paramKind τ fg)) xs xs' ∧
       List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts ∧
       (∃ n, apply O R.program n w xs = .Ok r) := by
   simp only [appFun] at h
@@ -1458,8 +1465,8 @@ application of a value of the code to values related to the arguments. -/
 theorem appFun_ok {O : Oracle} {R : InputRead} {K : Id → Option Id}
     {C : Codes} {τ : List (Id × Id)} {Ts : List Ty} {U : Ty} {j : Int}
     {xs' : List Value} {v : Value}
-    (h : appFun cd O R K C τ Ts U (.IntV j :: xs') = .Ok v) :
-    ∃ B w r xs, C j = some B ∧ B w ∧ VKs K C (Ts.map (paramKind τ)) xs xs' ∧
+    (h : appFun cd O R K C τ fg Ts U (.IntV j :: xs') = .Ok v) :
+    ∃ B w r xs, C j = some B ∧ B w ∧ VKs K C (Ts.map (paramKind τ fg)) xs xs' ∧
       List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts ∧
       (∃ n, apply O R.program n w xs = .Ok r) ∧ OfTy R.ctors R.sorts U r := by
   simp only [appFun] at h
@@ -1478,14 +1485,14 @@ values have the same one. -/
 theorem appFun_app' {O : Oracle} {R : InputRead} {K : Id → Option Id}
     {C : Codes} {τ : List (Id × Id)} {Ts : List Ty} {U : Ty} {j : Int} {w : Value}
     {B : Value → Prop} {xs xs' : List Value} {n : Int} {r : Value} (hw : C j = some B) (hbw : B w)
-    (hdet : ∀ w0 xs0 n0 r0, B w0 → VKs K C (Ts.map (paramKind τ)) xs0 xs' →
+    (hdet : ∀ w0 xs0 n0 r0, B w0 → VKs K C (Ts.map (paramKind τ fg)) xs0 xs' →
       List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs0 Ts →
       apply O R.program n0 w0 xs0 = .Ok r0 → r0 = r)
-    (hvr : VKs K C (Ts.map (paramKind τ)) xs xs')
+    (hvr : VKs K C (Ts.map (paramKind τ fg)) xs xs')
     (hxs : List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts)
     (ha : apply O R.program n w xs = .Ok r) (hr : OfTy R.ctors R.sorts U r) :
-    appFun cd O R K C τ Ts U (.IntV j :: xs') = .Ok (lowerIn cd K τ U r) := by
-  have h : ∃ r, ∃ xs, VKs K C (Ts.map (paramKind τ)) xs xs' ∧
+    appFun cd O R K C τ fg Ts U (.IntV j :: xs') = .Ok (lowerIn cd K τ U r) := by
+  have h : ∃ r, ∃ xs, VKs K C (Ts.map (paramKind τ fg)) xs xs' ∧
       List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts ∧
       (∃ w n, B w ∧ apply O R.program n w xs = .Ok r) ∧ OfTy R.ctors R.sorts U r :=
     ⟨r, xs, hvr, hxs, ⟨w, n, hbw, ha⟩, hr⟩
@@ -1500,10 +1507,10 @@ theorem appFun_app {O : Oracle} (hO : O.Sound) {R : InputRead}
     {B : Value → Prop} {xs xs' : List Value} {n : Int} {r : Value} (hw : C j = some B) (hbw : B w)
     (hTs : ∀ xs, List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts → ∀ x ∈ xs, CloFree x)
     (hdet : ∀ w0 n0 r0, B w0 → apply O R.program n0 w0 xs = .Ok r0 → r0 = r)
-    (hvr : VKs K C (Ts.map (paramKind τ)) xs xs')
+    (hvr : VKs K C (Ts.map (paramKind τ fg)) xs xs')
     (hxs : List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts)
     (ha : apply O R.program n w xs = .Ok r) (hr : OfTy R.ctors R.sorts U r) :
-    appFun cd O R K C τ Ts U (.IntV j :: xs') = .Ok (lowerIn cd K τ U r) :=
+    appFun cd O R K C τ fg Ts U (.IntV j :: xs') = .Ok (lowerIn cd K τ U r) :=
   appFun_app' hw hbw (fun w0 xs0 n0 r0 hb0 hvr0 hxs0 hm => by
     have := vks_unique_tys hK hxs0 hxs (hTs _ hxs0) hvr0 hvr
     subst this
@@ -1517,7 +1524,7 @@ theorem appGraph_ty {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD 
     (hr : resOk D L.μ L.τ U s.ret = true ∨
       (∃ Ts1 U1, U = .FunctionType Ts1 U1) ∧ s.ret = .IntegerType) :
     GraphTy (appGraph cd O R L C) D s := by
-  refine ⟨appFun cd O R (L.sig R).ctors C L.τ Ts U, by simp only [appGraph, hT],
+  refine ⟨appFun cd O R (L.sig R).ctors C L.τ L.fg Ts U, by simp only [appGraph, hT],
     fun vs v hvs hv => ⟨?_, ?_⟩⟩
   · rcases hr with hr | ⟨⟨Ts1, U1, rfl⟩, hsr⟩
     · exact appFun_ty hM hr vs v hv
@@ -2084,7 +2091,7 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O R
               appGraph cd O R L (codes cd) g' = some gg ∧
                 gg (.IntV j :: xs') = .Ok v' := by
   intro g' ks k hk w ⟨T, hT, hw⟩ j B hj hbj xs xs' hxs hvr fuel v hv
-  have hk' : (L.appTy R g').bind (fun T => (funKinds L.τ T).map fun (ks, k) =>
+  have hk' : (L.appTy R g').bind (fun T => (funKinds L.τ L.fg T).map fun (ks, k) =>
       (ks, ((L.resCode g').map LK.code).getD k)) = some (ks, k) := hk
   rw [hT] at hk'
   rw [Inox.FMono.fapply_none hO] at hv
@@ -2108,7 +2115,7 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O R
     obtain ⟨hk1, hk2⟩ := resOk_vk (K := (L.sig R).ctors) (C := (codes cd))
       (T := (L.sig R).kinds)
       (Cd := CodeTy O R L) hdm (codes_code _) hU hr
-    exact ⟨hk1, _, hk2, appFun cd O R (L.sig R).ctors (codes cd) L.τ Ts U,
+    exact ⟨hk1, _, hk2, appFun cd O R (L.sig R).ctors (codes cd) L.τ L.fg Ts U,
       by simp only [appGraph, hT], appFun_app hO hK hj hbj (fun _ hx => cloFree_wrap hS hTs hx)
         (det_codes hO hCB hj hbj (ptypes_args hO hw.1 hxs1) hv) hvr hxs1 hv hr⟩
   have hib : ∀ Ts : List Ty, (∀ T ∈ Ts, intOrBool T = true) → ∀ T ∈ Ts,
@@ -2149,7 +2156,7 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O R
         · exact hin.2 ys (args_ofTy hys) n r' ha
         · cases U1 <;> simp [intOrBool] at hc2 <;> trivial
       refine ⟨.code hcd, _, .code (codes_eq _ _) rfl,
-        appFun cd O R (L.sig R).ctors (codes cd) L.τ Ts (.FunctionType Ts1 U1),
+        appFun cd O R (L.sig R).ctors (codes cd) L.τ L.fg Ts (.FunctionType Ts1 U1),
         by simp only [appGraph, hT], ?_⟩
       rw [appFun_app hO hK hj hbj (fun _ hx => cloFree_wrap hS hTs hx) (det_codes hO hCB hj hbj (ptypes_args hO hw.1 hxs1) hv) hvr
         hxs1 hv .fn]
@@ -3380,7 +3387,7 @@ theorem has_fnSort {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 theorem has_prims {K : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
     {τ : List (Id × Id)} : ∀ {Ts : List Ty} {vs : List Value},
     Ts.all (fun T => T matches .IntegerType | .BooleanType) = true →
-    Has K Cd (.tuple (Ts.map (paramKind τ))) (.TupleV vs) →
+    Has K Cd (.tuple (Ts.map (paramKind τ fg))) (.TupleV vs) →
     List.Forall₂ (fun v T => (T = .IntegerType ∧ ∃ i, v = .IntV i) ∨
       (T = .BooleanType ∧ ∃ b, v = .BoolV b)) vs Ts
   | [], [], _, _ => .nil
@@ -4485,7 +4492,7 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
   · -- a function that applications of function values call
     right
     obtain ⟨⟨ks, k⟩, hk⟩ := Option.isSome_iff_exists.mp ha
-    have hk' : (L.appTy R p.1.name).bind (fun T => (funKinds L.τ T).map fun (ks, k) =>
+    have hk' : (L.appTy R p.1.name).bind (fun T => (funKinds L.τ L.fg T).map fun (ks, k) =>
         (ks, ((L.resCode p.1.name).map LK.code).getD k)) = some (ks, k) := hk
     obtain ⟨T, hT, _⟩ := Option.bind_eq_some_iff.mp hk'
     have hnd := (sigOk_of_check hD hF hsrc'.1.1.1.2).nodup
@@ -4608,13 +4615,13 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
     · exact (lamFree_spec (hlmc q hq)).2.2.2.2.2.2.2.2.2 _ (List.of_mem_zip hp).1 hqe.symm
     · obtain ⟨Ts, U, -, hgT, -⟩ := appCheckL_spec (hψ _ hx)
       apply ha
-      show ((L.appTy R p.1.name).bind (fun T => (funKinds L.τ T).map fun (ks, k) =>
+      show ((L.appTy R p.1.name).bind (fun T => (funKinds L.τ L.fg T).map fun (ks, k) =>
         (ks, ((L.resCode p.1.name).map LK.code).getD k))).isSome = true
       rw [hgT]
       rfl
     · obtain ⟨-, Ts, U, -, hgT, -⟩ := rappCheck_spec (hψr _ hx)
       apply ha
-      show ((L.appTy R p.1.name).bind (fun T => (funKinds L.τ T).map fun (ks, k) =>
+      show ((L.appTy R p.1.name).bind (fun T => (funKinds L.τ L.fg T).map fun (ks, k) =>
         (ks, ((L.resCode p.1.name).map LK.code).getD k))).isSome = true
       rw [hgT]
       rfl
@@ -5356,7 +5363,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           · exact hncs c hc he
         · rintro h ⟨Ts, U, hT, hres⟩
           rw [hLap] at hT
-          refine ⟨appFun cd O R (L.sig R).ctors (codes cd) L.τ Ts U,
+          refine ⟨appFun cd O R (L.sig R).ctors (codes cd) L.τ L.fg Ts U,
             by simp only [appGraph, hT], fun j vs v _ hv => ?_⟩
           rw [hLμ, hLτ] at hres
           exact appFun_ty hdm hres _ v hv
@@ -5398,7 +5405,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           · exact hncs c hc he
         · rintro h ⟨Ts, U, hT, -⟩
           rw [hLap] at hT
-          exact ⟨appFun cd O R (L.sig R).ctors (codes cd) L.τ Ts U, by simp only [appGraph, hT]⟩
+          exact ⟨appFun cd O R (L.sig R).ctors (codes cd) L.τ L.fg Ts U, by simp only [appGraph, hT]⟩
         · intro vs vs' h1 h2 he
           exact trVs_inj_plain hD hSD vs vs' _ hAs (hasVs_iff.mpr h1) (hasVs_iff.mpr h2) he
       · cases hps
