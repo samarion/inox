@@ -940,11 +940,11 @@ def RefHolds (O : Oracle) (R : InputRead) (env : Env) : Ty → Value → Prop
   | _, _ => True
 
 /-- An argument `x` of a parameter of the type `T` of a function value: of `T` as `OfTy` types
-it, and, where `T` is a type of function values, of its erasure as Inox types it, which `OfTy`
-doesn't say of closures. -/
+it, and, where `T` is a type of function values, of its erasure as Inox types it in any
+environment of variables, which `OfTy` doesn't say of closures. -/
 def ArgOf (O : Oracle) (R : InputRead) (x : Value) (T : Ty) : Prop :=
   OfTy R.ctors R.sorts T x ∧
-    (isFnTy T = true → O.has_type R.program (.Env [] []) x (erase T) = true)
+    (isFnTy T = true → ∀ E, O.has_type R.program (.Env [] E) x (erase T) = true)
 
 theorem argOf_ofTy {O : Oracle} {R : InputRead} {T : Ty} {x : Value} (h : ArgOf O R x T) :
     OfTy R.ctors R.sorts T x := h.1
@@ -1999,6 +1999,27 @@ theorem have_types_argE {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} {vars : L
       have_types_argE hO hs fun U hU => hT U (List.mem_cons_of_mem _ hU)⟩
 
 
+/-- The types of the parameters of a type of function values that `ArgOf` arguments are of as
+Inox types them: those of `argTyOkR`, and the types of function values. -/
+def argFnOk (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
+  argTyOkR cs ss T || isFnTy T
+
+theorem have_types_argOf {O : Oracle} (hO : O.Sound) {R : InputRead} {vars : List Binding} :
+    ∀ {xs : List Value} {Ts : List Ty}, List.Forall₂ (ArgOf O R) xs Ts →
+      (∀ T ∈ Ts, argFnOk R.ctors R.sorts T = true) →
+      O.have_types R.program (.Env [] vars) xs (erase_all Ts) = true
+  | [], [], .nil, _ => by simp only [erase_all]; rw [hO.have_types]
+  | _ :: _, T :: _, .cons h hs, hT => by
+    simp only [erase_all]
+    rw [hO.have_types]
+    simp only [Bool.and_eq_true]
+    refine ⟨?_, have_types_argOf hO hs fun U hU => hT U (List.mem_cons_of_mem _ hU)⟩
+    have h1 := hT T List.mem_cons_self
+    simp only [argFnOk, Bool.or_eq_true] at h1
+    by_cases hf : isFnTy T = true
+    · exact h.2 hf vars
+    · exact has_type_argE hO h.1 (h1.resolve_right hf)
+
 /-- A function value of a type of function values has, on arguments of the types of its
 parameters without their refinements, values of the type of its result without its
 refinements. -/
@@ -2027,11 +2048,11 @@ theorem pht_erased {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {f : Va
     Bool.and_eq_true] at this
   exact this.1
 
-/-- The types of function values of which `OfTy` and Inox give the arguments the same types:
-of parameters of `argTyOk`, which a type of function values may refine, and of a result of
-`resTyOk`. -/
+/-- The types of function values of which `ArgOf` and Inox give the arguments the same types:
+of parameters of `argTyOk`, which a type of function values may refine, or, where it is not
+dependent, of function values, and of a result of `resTyOk`. -/
 def fnTyOk (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
-  | .FunctionType Ts U => Ts.all (argTyOkR cs ss) && resTyOk U
+  | .FunctionType Ts U => Ts.all (argFnOk cs ss) && resTyOk U
   | .PiType ps U => (param_types ps).all (argTyOkR cs ss) && resTyOk U
   | _ => false
 
@@ -2098,7 +2119,7 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨⟨hps, hf⟩, -⟩ := h
       refine ⟨⟨ps, b, e, rfl, hps⟩, fun xs hxs n r ha => ?_⟩
-      exact ⟨ofTy_resE hO hU (fht_erased hO hf (have_types_argE hO (args_ofTy hxs) hTs) ha),
+      exact ⟨ofTy_resE hO hU (fht_erased hO hf (have_types_argOf hO hxs hTs) ha),
         fun hht => fht_typed hO hf hht ha⟩
     | _ => simp at h
   · next qs U =>
