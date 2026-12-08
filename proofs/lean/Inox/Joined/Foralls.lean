@@ -1200,7 +1200,13 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
     else match L.xTy R x with
       | some (.FunctionType Ts _) => some (h, Ts.length)
       | _ => none
-  { L with mg := mergesOf r, cs, μ := L.μ ++ μw, ω, fnT }
+  -- the closed lambdas that variables of the query name, applied through the graphs of their
+  -- variables
+  let lm := F.lams.foldl (fun acc (y, ps, b) =>
+    if L.lm.any (·.1 == y) || acc.any (·.1 == y) then acc else acc ++ [(y, ps, b, fnGraph y)]) []
+  let fnT := fnT ++ (lm.map fun (_, ps, _, h) => (h, ps.length)).filter fun (h, _) =>
+    fnT.all (·.1 != h)
+  { L with mg := mergesOf r, cs, μ := L.μ ++ μw, ω, fnT, lm := L.lm ++ lm }
 
 /-- The function `s` of Logos applies the function values of a type (a dispatcher of the
 reading with the hints for function values): the link answers it with no graph, its parameters

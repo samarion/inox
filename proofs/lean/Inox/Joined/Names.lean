@@ -31,10 +31,13 @@ structure Names where
   /-- the variables of curried function values, with the functions that the applications of
   the results of their applications call -/
   rapps : List (Id × Id) := []
+  /-- the variables of the query that name the closures of lambdas, with the parameters and the
+  bodies of the lambdas -/
+  lams : List (Id × List Param × Expr) := []
 
 def Names.app (a b : Names) : Names :=
   ⟨a.vars ++ b.vars, a.funs ++ b.funs, a.ctors ++ b.ctors, a.fields ++ b.fields,
-    a.apps ++ b.apps, a.unints ++ b.unints, a.rapps ++ b.rapps⟩
+    a.apps ++ b.apps, a.unints ++ b.unints, a.rapps ++ b.rapps, a.lams ++ b.lams⟩
 
 /-- The expressions that hold where `q` does: the conjuncts of a conjunction, and the premise
 and the negation of the conclusion of the negation of an implication, `n` deep. -/
@@ -71,6 +74,7 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
       (es.zip es').foldl (fun acc (a, a') => acc.app (pairsI I n a a')) {}
     match e, e' with
     | .Variable x, .Variable y => { vars := [(x, y)] }
+    | .Lambda ps b, .Variable y => { lams := [(y, ps, b)] }
     | .Let x a b, e' =>
       match findVar x 1000 b e', e' with
       | some a', _ => (pairsI I n b e').app (pairsI I n a a')
@@ -442,7 +446,7 @@ gives none for. -/
 def Names.rename (N : Names) (ρ : List (String × Id)) : Names :=
   let r (ps : List (Id × String)) : List (Id × Id) :=
     ps.filterMap fun (a, b) => (ρ.lookup b).map (a, ·)
-  ⟨r N.vars, r N.funs, r N.ctors, r N.fields, r N.apps, r N.unints, r N.rapps⟩
+  ⟨r N.vars, r N.funs, r N.ctors, r N.fields, r N.apps, r N.unints, r N.rapps, N.lams⟩
 
 /-- The names of the lowering witness of a certificate (the section `lowering`, which Inox
 prints), as the names of the input are read (`readInput`): the identifiers of its functions and
