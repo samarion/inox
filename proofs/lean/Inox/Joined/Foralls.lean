@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Witnesses
+import Inox.Subst
 
 namespace Inox.Joined
 
@@ -1230,6 +1231,13 @@ def failSigOk (r : TermSteps) (L : Link) (s : Sig) : Bool :=
   | .FunctionType As _ :: As' => tysEqB As As' && As.all (plainQField SD)
   | _ => false
 
+/-- The conjunct `e` of the query with the constants that name the closures of lambdas read as
+calls, where `e` binds none of them, makes no closure and quantifies over nothing; otherwise `e`.
+The graph answers these calls with the values that the query's variables have
+(`Inox.Subst.feval_substC`). -/
+def lamSub (L : Link) (e : Expr) : Expr :=
+  if Inox.Subst.subOk (L.lm.map Prod.fst) e then Inox.Subst.substC (L.lm.map Prod.fst) e else e
+
 /-- The variable `c` of the query that names the closures of a lambda is no function that the
 graph or the query already has. -/
 def lamFree (R : InputRead) (r : TermSteps) (L : Link) (c : Id) : Bool :=
@@ -1278,8 +1286,9 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
     R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunTy p.2 ||
       (smKind L.τ (L.elemData R) p.2).isSome || isTupTy p.2 || isConvTy p.2) &&
     Qt.all (fun q' => litOk L W Γt Qt q' ||
-      R.final.any fun q => holdsCheck S R.sorted M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000 q q' ||
-        S.urefs.isEmpty && letsCheck S M L.ω (skolemVars L Γt) 1000 Γ [] [] q q') &&
+      R.final.any fun q =>
+        holdsCheck S R.sorted M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000 q (lamSub L q') ||
+        S.urefs.isEmpty && letsCheck S M L.ω (skolemVars L Γt) 1000 Γ [] [] q (lamSub L q')) &&
     L.φ.all (fun (f, _) => match S.funs f with
       | some (g, ks, k) => funCheck S R.funs
           (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) f g ks k

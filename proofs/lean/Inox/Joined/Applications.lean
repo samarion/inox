@@ -5506,16 +5506,36 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         (fun fuel env w => by
           unfold linkProgram programWithR
           exact Inox.MergeFn.typed_at_key hO hcs (fun t x h => lookup_sort_noEq h) fuel env w)
+    -- the conjunct with the constants of lambdas read as calls holds, and so does the conjunct
+    suffices hsub : ∃ B' : Int, ∀ f, B' ≤ f → feval (appGraph cd O R L (codes cd)) O
+        (linkProgram R r L0) f (Env.Env [] bs') (lamSub L q') = .Ok (.BoolV true) by
+      obtain ⟨B', hB'⟩ := hsub
+      refine ⟨max B' 1, ?_⟩
+      have h1 := hB' (max B' 1) (le_max_left _ _)
+      unfold lamSub at h1
+      split at h1
+      · next hsc =>
+        refine (Inox.Subst.feval_substC (by omega) hsc ?_ _).2 h1
+        intro c hc
+        obtain ⟨⟨c', ps', b', h'⟩, hp, rfl⟩ := List.mem_map.mp hc
+        obtain ⟨⟨ps, b, h⟩, hlk, -⟩ := lookup_of_mem hp
+        simp only at hlk
+        obtain ⟨⟨As, B, hΓ⟩, hpre, hnw, hTn, hυc, hmc, hcsc', -, -, -⟩ := lamFree_spec (hlmc _ hp)
+        refine ⟨_, _, lam_graph hlk hTn hυc hmc hcsc', rfl, ?_⟩
+        have hl := hl' c' (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hΓ, rfl⟩)
+        simp only [g, queryVal, hpre, hAWnone c' hnw, hnw, hΓ, hlk] at hl
+        exact hl
+      · exact h1
     simp only [Bool.or_eq_true, Bool.and_eq_true, List.isEmpty_iff] at hqq
     rcases hqq with hqq | ⟨hNR, hqq⟩
     · obtain ⟨B', hB'⟩ := holds_sound hO hF hC hGf hApp hUn hUnT hLam hInl
         hRef hMerge hBase rfl (Pc := R.sorted) ⟨rfl, rfl⟩
         (fun _ _ _ hd ht => dsorts_has hO hd ht) hBI hPT hUp rfl hEnv hW
-            1000 q q'
+            1000 q (lamSub L q')
         (max (max n (max Nt0 Nf)) 0)
         (le_max_right _ _) (fun e he => hNt e he _ ((le_max_right n (max Nt0 Nf)).trans (le_max_left _ 0)))
         hqq hqN
-      exact ⟨_, hB' _ (Int.le_refl _)⟩
+      exact ⟨_, hB'⟩
     · -- the skolems of the quantifiers of the input that hold are integers
       have hSk : ∀ y T, (skolemVars L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)).lookup y = some T →
           (uwitKind T).isSome = true → ∃ v, lookup_var (env_vars (Env.Env [] bs')) y = .Ok v ∧
@@ -5532,9 +5552,9 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         revert ht
         cases g y <;> simp [WitV]
       obtain ⟨B', hB'⟩ := lets_sound hO hF hC hGf hApp hUn hUnT hLam hInl hRef hMerge hBase rfl hNR hUp
-        hSk 1000 _ [] [] _ q q' (max (max n (max Nt0 Nf)) 0) (le_max_right _ _) rfl hEnv (by simp)
+        hSk 1000 _ [] [] _ q (lamSub L q') (max (max n (max Nt0 Nf)) 0) (le_max_right _ _) rfl hEnv (by simp)
         (by simp) hqq hqN
-      exact ⟨_, hB' _ (Int.le_refl _)⟩
+      exact ⟨_, hB'⟩
   obtain ⟨bs0, hbs0, hl0, hvs0, hvsT0, hRa0, hsol0, hFree, hRr⟩ := key fun _ => 0
   -- the sets of refined integers of the input are sets whose members satisfy their predicates
   have hSetOk : SetBsOk bs0 (setQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L0) := by
