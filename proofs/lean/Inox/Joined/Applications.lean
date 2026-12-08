@@ -1371,13 +1371,19 @@ def lamCheck (R : InputRead) (L : Link) : Id × List Param × Expr × Id → Boo
       | none => false
     | _ => false
 
+/-- `Link.appRefs` of the link of the input to the query, of the functions of the query: a
+refinement of the applications of another function is of no term of the query. -/
+def appRefsOf (R : InputRead) (r : TermSteps) (L : Link) : List AppRef :=
+  (L.appRefs R r).filter fun e => (sigsR r).any (·.name == e.g)
+
 /-- A link that lowers function variables to closures (`Link.fnT`) assumes no refinements of the
-results of the applications of function values or of calls: the reading with the hints for
-function values has functions that apply function values, which these refinements don't allow
-(`NoApp`). -/
+results of calls, which the reading with the hints for function values doesn't allow (`NoApp`),
+and none of the results of the applications of function values that are applications of a
+function of the query (`appRefsOf`). -/
 def fnTCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   L.lm.all (lamCheck R L) && r.fns.ords.isEmpty &&
-    (L.fnT.isEmpty && r.fns.apps.isEmpty || (L.appRefs R r).isEmpty && (L.resultRefs R r).isEmpty)
+    (L.fnT.isEmpty && r.fns.apps.isEmpty ||
+      (appRefsOf R r L).isEmpty && (L.resultRefs R r).isEmpty)
 
 /-- The types of the graphs that the link applies typed function variables through (`fnT`): the
 graph `h` gives values of type `B` when it is the graph of the applications of a function
@@ -1386,9 +1392,7 @@ link theorem picks (`mkTyping`) types the closures that call these graphs. -/
 def linkHs (R : InputRead) (r : TermSteps) (L : Link) (_As : List Ty) (B : Ty) (h : Id) : Prop :=
   ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧ resOk (dataOf r) L.μ L.τ U B = true
 
-/-- `Link.appRefs` of the link of the input to the query. -/
-def appRefsOf (R : InputRead) (r : TermSteps) (L : Link) : List AppRef :=
-  L.appRefs R r
+
 
 theorem withRefs_appRefs {R : InputRead} {r : TermSteps} (L : Link) :
     (L.withRefs R r).appRefs R r = L.appRefs R r := rfl
@@ -2482,10 +2486,12 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O
     rw [List.find?_eq_none.mpr fun q hq he => hψ0 q hq (by simpa using he), hf0]
     simp [hxT, resTyOf]
   -- the application of the value of the variable
+  obtain ⟨i, rfl⟩ := hwsI w0' List.mem_cons_self
+  replace hw := hw.call_of_head (by intro _ _ _ h; cases h)
+  rw [hshn] at hw
   have hm0 : ¬ m ≤ 0 := by
     intro h0; rw [fcall, dif_pos h0] at hw; cases hw
   rw [fcall_graph (by simp only [appGraph, hg1T]; rfl) hm0] at hw
-  obtain ⟨i, rfl⟩ := hwsI w0' List.mem_cons_self
   simp only [trV] at htr
   cases htr
   have hwsl : ws.length = Ts.length := by
@@ -2528,6 +2534,8 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O
   rw [hO.has_type] at ht0
   simp only [Bool.and_eq_true] at ht0
   have hf := ht0.1.2
+  replace hv' := hv'.call_of_head (by intro _ _ _ h; cases h)
+  rw [hsn] at hv'
   have hn0 : ¬ n ≤ 0 := by
     intro h0; rw [fcall, dif_pos h0] at hv'; cases hv'
   rw [fcall_graph (by simp only [appGraph, hg0T]; rfl) hn0] at hv'
@@ -2656,6 +2664,8 @@ theorem raOk_link1 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O
   obtain ⟨hysB, hvk'⟩ := ints_typed (cs := R.ctors) (ss := R.sorts) (K := (L.sig R).ctors)
     (C := (codes cd)) (τ := L.τ) hasI hTsI' hasl
   have hys := ofTys_of_base hysB
+  replace hv' := hv'.call_of_head (by intro _ _ _ h; cases h)
+  rw [hsn] at hv'
   have hn0 : ¬ n ≤ 0 := by
     intro h0; rw [fcall, dif_pos h0] at hv'; cases hv'
   rw [fcall_graph (by simp only [appGraph, hg0T]; rfl) hn0] at hv'
@@ -2834,6 +2844,8 @@ theorem raOk_linkPi {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh 
   obtain ⟨hysB, hvk'⟩ := ints_typed (cs := R.ctors) (ss := R.sorts) (K := (L.sig R).ctors)
     (C := (codes cd)) (τ := L.τ) hasI hTsI' hasl
   have hys := ofTys_of_base hysB
+  replace hv' := hv'.call_of_head (by intro _ _ _ h; cases h)
+  rw [hsn] at hv'
   have hn0 : ¬ n ≤ 0 := by
     intro h0; rw [fcall, dif_pos h0] at hv'; cases hv'
   rw [fcall_graph (by simp only [appGraph, hg0T]; rfl) hn0] at hv'
@@ -5498,15 +5510,16 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
       rw [hLar]
       by_cases hfE : L.fnT = []
       swap
-      · have hnil : L.appRefs R r = [] := by
+      · have hnil : (L.appRefs R r).filter (fun e => (sigsR r).any (·.name == e.g)) = [] := by
           have h := hfnT
-          simp only [fnTCheck, Bool.or_eq_true, List.isEmpty_iff, Bool.and_eq_true] at h
+          simp only [fnTCheck, appRefsOf, Bool.or_eq_true, List.isEmpty_iff, Bool.and_eq_true] at h
           rcases h.2 with ⟨h, -⟩ | ⟨h, -⟩
           · exact absurd (hLfnT ▸ h) hfE
           · rw [← hLar]; exact h
         rw [hnil]
         intro e he
         cases he
+      refine raOk_filter ?_
       refine raOk_link (bs0 := R.bindsOf vs) hO hCB hC.ctorInj ?_ ?_
       · -- an integer variable of the input has its value in the query
         intro o z hzo hoT
@@ -5888,9 +5901,8 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
     rcases h.2 with ⟨-, ha⟩ | ⟨ha, hr0⟩
     · exact sigsR_app ha
     · exfalso
-      rcases hne with hne | hne | hne
+      rcases hne with hne | hne
       · exact hne hr0
-      · exact hne ha
       · exact hne rfl
   rw [hbs0] at hb
   cases hb

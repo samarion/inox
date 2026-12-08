@@ -2056,7 +2056,7 @@ theorem lamClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) 
     {Rr : List ResultRef} {Ra : List AppRef} {Ls : List Equation} 
-    (hNA : (Rr ≠ [] ∨ Ra ≠ [] ∨ Ls ≠ []) → NoApp S) {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
+    (hNA : (Rr ≠ [] ∨ Ls ≠ []) → NoApp S) {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     (hpw : P = programWithR D R eqs extra fe) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {r : TermSteps}
     (hbase : ∀ t ∈ r.base, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
@@ -2107,11 +2107,11 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
     rcases Bool.or_eq_true_iff.mp hφ with hφ | hφ
     swap
     · subst hΓr
-      exact lamEq_sound hO hty hS hP (fun h => hNA (.inr (.inr h))) hEnv hM hJ hL hφ
+      exact lamEq_sound hO hty hS hP (fun h => hNA (.inr h)) hEnv hM hJ hL hφ
     rcases Bool.or_eq_true_iff.mp hφ with hφ | hφ
     swap
     · subst hΓr
-      exact refinedA_sound hO hty hS hP (fun h => hNA (.inr (.inl h))) hEnv hM hJ hRa (hSr ▸ hφ)
+      exact refinedA_sound hO hty hS hP hEnv hM hJ hRa (hSr ▸ hφ)
     rcases Bool.or_eq_true_iff.mp hφ with hφ | hφ
     swap
     · exact refined_sound hO hty hS hP (fun h => hNA (.inl h)) hEnv hM hJ hRr (hSr ▸ hφ)
@@ -2454,7 +2454,7 @@ theorem fieldClauses_sound {O : Oracle} (hO : O.Sound) (hty : LogosTyping) {r : 
 theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) 
     {Rr : List ResultRef} {Ra : List AppRef} {Ls : List Equation} 
-    (hNA : (Rr ≠ [] ∨ Ra ≠ [] ∨ Ls ≠ []) → NoApp S) {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
+    (hNA : (Rr ≠ [] ∨ Ls ≠ []) → NoApp S) {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     (hpw : P = programWithR D R eqs extra fe) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {r : TermSteps}
     (hbase : ∀ t ∈ r.base, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
@@ -2523,7 +2523,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
             have hJ := inv_calls hO hty hS hP hEnv hM
               (r.facts.filterMap (fun t => candOf (__eo_to_smt t)) ++
                 (substituted r).filterMap fun q => candOf q.2)
-            exact refinedA_sound hO hty hS hP (fun h => hNA (.inr (.inl h))) hEnv hM hJ hRa (List.mem_filter.mp hc).2
+            exact refinedA_sound hO hty hS hP hEnv hM hJ hRa (List.mem_filter.mp hc).2
       rcases List.mem_append.mp hc with hc | hc
       swap
       · subst hDr hSr hΓr
