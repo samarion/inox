@@ -129,9 +129,25 @@ trait FunctionTemplates { self: Templates =>
         if (modes.partialFunctions) Some { val v = Variable.fresh("fails", BooleanType(), true); v -> encodeSymbol(v) }
         else None
 
+      // A call that returns a value of a quotient that the body builds is a term of that value,
+      // whose representative is read as the representation it is built from (see [[QuotientTemplates]])
+      val builtResult: Types = p match {
+        case v: Variable if bodyClauses.exprVars.contains(v) =>
+          val encodedResult = bodyClauses.exprVars(v)
+          lazy val encodedCall = mkEncoder(substMap ++ bodyClauses.condVars ++ bodyClauses.exprVars)(call)
+          bodyClauses.types.flatMap { case (b, typings) =>
+            val results: Set[Typing] = scala.collection.immutable.ListSet.from(typings.collect {
+              case Typing(tpe, rep, QuotientValue(abs, true)) if abs == encodedResult =>
+                Typing(tpe, rep, QuotientResult(encodedCall))
+            })
+            if (results.isEmpty) None else Some(b -> results)
+          }
+        case _ => OrderedMap.empty
+      }
+
       val tmplClauses: TemplateClauses = {
         val result = self.fold(Equals(call, p): Expr)((v, _) => Implies(Not(orJoin(v +: diverging)), Equals(call, p)))
-        val clauses0 = bodyClauses + (start -> result, ClauseTag("function", "body"))
+        val clauses0 = (bodyClauses + (start -> result, ClauseTag("function", "body"))).copy(types = bodyClauses.types `merge` builtResult)
         val clauses = self.fold(clauses0)(s => clauses0.copy(exprVars = clauses0.exprVars + s))
 
         // Register the function's return as a contract typing to enable

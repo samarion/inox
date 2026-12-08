@@ -131,9 +131,24 @@ trait TypeTemplates { self: Templates =>
 
   /** The value `abs` of a quotient, the class of the representation that is the typing's argument,
     * which is related to the other values of its type (see [[QuotientTemplates]]). */
-  case class QuotientValue(abs: Encoded) extends TemplateInstantiator {
+  case class QuotientValue(abs: Encoded, built: Boolean) extends TemplateInstantiator {
     override def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): TemplateInstantiator =
-      QuotientValue(substituter(abs))
+      QuotientValue(substituter(abs), built)
+  }
+
+  /** Another term `abs` of a value of a quotient that is built from the representation that is the
+    * typing's argument: the call of a function that returns the value. */
+  case class QuotientResult(abs: Encoded) extends TemplateInstantiator {
+    override def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): TemplateInstantiator =
+      QuotientResult(substituter(abs))
+  }
+
+  /** The read `rep` of the representative of the value of a quotient that is the typing's argument,
+    * which is the representation that the value is built from if it is known to be built (see
+    * [[QuotientTemplates]]). */
+  case class QuotientRead(rep: Encoded) extends TemplateInstantiator {
+    override def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): TemplateInstantiator =
+      QuotientRead(substituter(rep))
   }
 
   case class Capture(encoded: Encoded, tpe: FunctionType) extends TemplateInstantiator {
@@ -160,7 +175,9 @@ trait TypeTemplates { self: Templates =>
       case Membership(_, _) => ContractUnrolling `unroll` tpe
       case Collection(_, _, free) => (if (free) FreeUnrolling else ContractUnrolling) `unroll` tpe
       case Capture(_, _) => CaptureUnrolling `unroll` tpe
-      case QuotientValue(_) => true
+      case QuotientValue(_, _) => true
+      case QuotientRead(_) => true
+      case QuotientResult(_) => true
     }
   }
 
@@ -226,8 +243,12 @@ trait TypeTemplates { self: Templates =>
         CaptureTemplate(tpe, containerType).instantiate(blocker, container, arg)
 
       // `instantiateType` registers these directly
-      case Typing(tpe, arg, QuotientValue(abs)) =>
-        registerQuotientValue(blocker, tpe, arg, abs)
+      case Typing(tpe, arg, QuotientValue(abs, built)) =>
+        registerQuotientValue(blocker, tpe, arg, abs, built)
+      case Typing(tpe, arg, QuotientRead(rep)) =>
+        registerQuotientRead(blocker, tpe, arg, rep)
+      case Typing(tpe, arg, QuotientResult(abs)) =>
+        registerQuotientResult(blocker, tpe, arg, abs)
     }
   }
 
@@ -332,7 +353,9 @@ trait TypeTemplates { self: Templates =>
                                     free: Boolean)
 
   def instantiateType(blocker: Encoded, typing: Typing): Clauses = typing.instantiator match {
-    case QuotientValue(abs) => registerQuotientValue(blocker, typing.tpe, typing.arg, abs)
+    case QuotientValue(abs, built) => registerQuotientValue(blocker, typing.tpe, typing.arg, abs, built)
+    case QuotientRead(rep) => registerQuotientRead(blocker, typing.tpe, typing.arg, rep)
+    case QuotientResult(abs) => registerQuotientResult(blocker, typing.tpe, typing.arg, abs)
     case _ => instantiateTypeConstraint(blocker, typing)
   }
 
