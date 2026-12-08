@@ -9,6 +9,15 @@ open Inox.Encoded (IsPrim FunIn)
 section Evaluation
 variable {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig}
 
+/-- A call without type arguments doesn't read the types of its environment. -/
+theorem fcall_nil_tenv {G : Graph} {O : Oracle} {P : Program} {n : Int} (f : Id)
+    (tenv : List TypeBinding) (vs : List Value) :
+    fcall G O P n f [] tenv vs = fcall G O P n f [] [] vs := by
+  rw [fcall, fcall]
+  have : ∀ ids : List Id, bind_types ids [] tenv = bind_types ids [] [] := fun ids => by
+    cases ids <;> rfl
+  simp only [this]
+
 set_option maxHeartbeats 400000 in
 /-- Where an expression of the input evaluates to a value with some fuel, the expression that it
 is lowered to evaluates to a value that relates to it with that fuel or more, when the variables
@@ -29,6 +38,12 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
+      (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
+        lookup_var (env_vars env) p.1 = .Ok w) →
+      Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
+        B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (mkClo h ps' j))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
@@ -1735,6 +1750,33 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       exact hc f (by omega)
     · cases hv
     · cases hv
+  | @lam _ ps b c h n caps tps hl hcap =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval] at hv
+    cases hv
+    have hcaps : ∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
+        lookup_var (env_vars env) p.1 = .Ok w := by
+      intro p hp
+      obtain ⟨k, hk, hkk⟩ := hcap p hp
+      obtain ⟨w, hw, hH, w', hr, he⟩ := hΓ _ _ _ hk
+      have hw' : w' = w := by
+        rcases hkk with rfl | rfl | rfl
+        · cases hH; exact vr_prim hr rfl
+        · cases hH with | prim hp => exact vr_prim hr hp
+        · cases hH; exact vr_prim hr rfl
+      subst hw'
+      refine ⟨w', max Bf 1, ?_, hw⟩
+      have := he (max Bf 1) (by omega)
+      simp only [feval, feval_list] at this
+      rw [fcall_nil_tenv] at this
+      exact this
+    obtain ⟨hHas, j, B, ps', hC, hB, hnd, hlen, gc, hgc, hgcv⟩ :=
+      hLam c ps b h n caps hl env hcaps
+    refine ⟨hHas, mkClo h ps' j, ⟨j, ps', .code hC hB, rfl, hnd, hlen⟩, max Bf 1,
+      fun _ => by omega, fun f' hf' => ?_⟩
+    simp only [feval, feval_list]
+    rw [fcall, dite_eq_right_of_eq_false (eq_false (by omega)), hgc]
+    exact hgcv
   | not _ iha =>
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
@@ -2287,6 +2329,37 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
         have es := eval_tuple_inv (e1 f' (by omega))
         simp only [feval, feval_list, ey, es]
         rw [fcall, dite_eq_right_of_eq_false (eq_false (by omega)), hgg]
+        exact hggv
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
+  | @appFn _ f f2 h m ks k es es' _ hg hm _ ihf iha =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval] at hv
+    split at hv
+    · next w hw =>
+      obtain ⟨hk, w', hr, Nf, Uf, h2⟩ := ihf Bf env env' hΓ hTy fuel hfn w hw
+      cases hk with
+      | fn hcd =>
+      split at hv
+      · next vs hvs =>
+        obtain ⟨hpos, ps, b, e0, rfl⟩ := fapply_closure hv
+        obtain ⟨j, qs, hr, rfl, hnd, hlen⟩ := hr
+        cases hr with
+        | @code _ _ _ _ _ hc hb =>
+        obtain ⟨hHas, t', rt, Ne1, Ue1, e1⟩ :=
+          iha Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [feval, hvs])
+        obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
+        obtain ⟨hkr, r', rr, gg, hgg, hggv⟩ :=
+          hApp h ks k hg _ hcd j _ hc hb vs vs' hHas hvrs fuel v hv
+        have hl := vks_length hvrs
+        refine ⟨hkr, r', rr, max (max Bf (max Nf Ne1)) 2,
+          fun hu => by have := Uf hu; have := Ue1 hu; omega, fun f' hf' => ?_⟩
+        have ey := h2 f' (by omega)
+        have es := eval_tuple_inv (e1 f' (by omega))
+        simp only [feval, ey, es]
+        rw [fapply_mkClo hgg hnd j (by omega) (by omega)]
         exact hggv
       · cases hv
       · cases hv

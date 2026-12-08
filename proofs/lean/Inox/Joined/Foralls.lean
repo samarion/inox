@@ -3,13 +3,16 @@ import Inox.Joined.Witnesses
 
 namespace Inox.Joined
 
+set_option linter.unusedSectionVars false
+variable [Inox.Bridge.FunTyping]
+
 open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Inox.Simplified (Fact Step stepsApply stepsApply_refines Refines primValue OfTy OfTys
   substParams substTy substTys lookup_ctor_mem)
 open Inox.Input (sectionOf Table Ctx funsOf readExpr)
 open Inox.Encoded (FunIn IsPrim)
 
-variable {fe : FunctionEquality}
+variable {fe : FunctionEquality} {cd : Value → Int}
 
 /-! ## Universal quantifiers that hold -/
 
@@ -560,6 +563,12 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
+      (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
+        lookup_var (env_vars env) p.1 = .Ok w) →
+      Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
+        B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (mkClo h ps' j))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
@@ -584,7 +593,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
     simp only [Bool.or_eq_true] at h
     rcases h with (h | h) | h
     · obtain ⟨_, v', rv, hm⟩ :=
-        lowers_eval0U hO hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hNR fuel.toNat ((lowers_sound
+        lowers_eval0U hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hS0 hNR fuel.toNat ((lowers_sound
             _ 1000).1 _ _ _
             _ h)
         B env env' hE fuel (Int.self_le_toNat fuel) _ he
@@ -593,7 +602,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
     · split at h
       · next x T0 body0 b'' =>
         obtain ⟨⟨k, T1⟩, -, hk⟩ := List.any_eq_true.mp h
-        have e2 := true_sound hO hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hNR hU
+        have e2 := true_sound hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hS0 hNR hU
           (ω := (x, k) :: ω) htps n Γ env _ b'' fuel hty hE hk he
         intro f hf
         simp [feval, feval_bool, e2 f hf]
@@ -630,7 +639,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
             have hty' : env_types (Env.Env (bind_types tparams [] (env_types env)) bs) = [] := by
               cases tparams <;> rfl
             intro f' hf'
-            exact true_sound hO hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hNR hU
+            exact true_sound hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hS0 hNR hU
               (ω := ω) htps n _ _ body _ (fuel - 1) hty' hE' hb hbody f' (by omega)
           · cases he
           · cases he
@@ -644,7 +653,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
         obtain ⟨hb, tys, vars, bs, rfl, hbs, hx⟩ := finst_ok (forall_true hO he _ hp)
         have hE' := envOk_uwctx (ω := ω) hE hbs hn
         rw [hx] at hb
-        exact true_sound hO hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hNR hU htps n _ _ body b'
+        exact true_sound hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hS0 hNR hU htps n _ _ body b'
             fuel
           (by simpa [env_types] using hty) hE' hr hb
       · next p q na b'' =>
@@ -655,7 +664,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
         split at he
         · next c hc =>
           obtain ⟨_, _, r1, e1⟩ :=
-            lowers_eval0U hO hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hNR fuel.toNat
+            lowers_eval0U hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hS0 hNR fuel.toNat
                 ((lowers_sound _ 1000).1 _
                 _ _ _ hna)
             B env env' hE fuel (Int.self_le_toNat fuel) _ (not_of (Lowered.eval_bool_ok hc))
@@ -666,7 +675,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
             split at he
             · next d hd =>
               cases he
-              have e2 := true_sound hO hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hNR hU htps n Γ
+              have e2 := true_sound hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hS0 hNR hU htps n Γ
                   env q b'' fuel
                   hty hE hq
                 (Lowered.eval_bool_ok hd) f hf
@@ -691,7 +700,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
         split at he
         · next c hc =>
           obtain ⟨_, _, r1, e1⟩ :=
-            lowers_eval0U hO hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hNR fuel.toNat
+            lowers_eval0U hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hS0 hNR fuel.toNat
                 ((lowers_sound _ 1000).1 _
                 _ _ _ ha)
             B env env' hE fuel (Int.self_le_toNat fuel) _ (Lowered.eval_bool_ok hc)
@@ -708,7 +717,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
             · next d hd =>
               cases d with
               | true =>
-                have e2 := true_sound hO hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hNR hU htps n
+                have e2 := true_sound hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hS0 hNR hU htps n
                     Γ env q b'' fuel hty hE hq (Lowered.eval_bool_ok hd) f hf
                 simp only [feval]
                 rw [feval_or, feval_or]
@@ -970,7 +979,7 @@ def Link.refinements (L : Link) (R : InputRead) : List Refinement :=
 and the equality of functions of the input. -/
 def linkProgram (R : InputRead) (r : TermSteps) (L : Link) : Program :=
   programWithR (dataOf r) (L.refinements R) r.equations
-    (freeDefs (freeSigs r) (freeBodies R r L)) R.funEq
+    (freeDefs (freeSigs r) (freeBodies R r L)) .NoFunctionEquality
 
 /-- The body `b` is lowered to the body `b'` of the kind of the result `k`: a signed bit-vector
 to the unsigned bits of its signed view. -/
@@ -1175,7 +1184,67 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
   -- out the negated quantifier, are left out
   let gone := (L.wkeys R).filter fun (y, _) => !Γt.any (·.1 == y)
   let ω := L.ω.filter fun (_, y) => !gone.any (·.1 == y)
-  { L with mg := mergesOf r, cs, μ := L.μ ++ μw, ω }
+  -- the function variables whose applications call a function of Logos that applies typed
+  -- function values (the reading with the hints) call the graph of their variable of the query
+  let ψ := L.ψ.map fun (x, g) =>
+    if (freeSigs r).any (fun s => s.name == g && s.app) then
+      match L.ρ.lookup x with
+      | some y => (x, fnGraph y)
+      | none => (x, g)
+    else (x, g)
+  let L := { L with ψ }
+  -- the graphs of the applications of typed function variables, which are no functions of Logos
+  let fnT := L.ψ.eraseDups.filterMap fun (x, h) =>
+    if (sigsR r).any (·.name == h) then none
+    else match L.xTy R x with
+      | some (.FunctionType Ts _) => some (h, Ts.length)
+      | _ => none
+  { L with mg := mergesOf r, cs, μ := L.μ ++ μw, ω, fnT }
+
+/-- The function `s` of Logos applies the function values of a type (a dispatcher of the
+reading with the hints for function values): the link answers it with no graph, its parameters
+are a function value and its arguments, of plain types, and its result is the function values'.
+The typing of function values that the link theorem picks (`mkTyping`, `linkHs`) then makes it a dispatcher
+(`AppSig`). -/
+def appSigOk (r : TermSteps) (L : Link) (s : Sig) : Bool :=
+  !(L.ψ.any (·.2 == s.name)) && !(L.ψr.any (·.2 == s.name)) && !(L.υ.any (·.2 == s.name)) &&
+  !(L.mg.any (fun m => m.2.1 == s.name || m.2.2 == s.name)) && !(L.cs.any (·.1 == s.name)) &&
+  let SD := plainDatas (dataOf r)
+  SD.all (plainData (dataOf r) SD) &&
+  match s.params.map Prod.snd with
+  | .FunctionType As B :: As' => tysEqB As As' && tyEq 100 B s.ret && As.all (plainQField SD)
+  | _ => false
+
+/-- The function `s` of Logos says where the applications of the function values of a type fail
+(the reading with the hints for function values): the link answers it with no graph, it is of
+Booleans, and its parameters are a function value and its arguments, of plain types. The typing
+of function values that the link theorem picks (`mkTyping`, `linkHs`) then makes it say where
+they fail (`FailSig`). -/
+def failSigOk (r : TermSteps) (L : Link) (s : Sig) : Bool :=
+  (s.ret matches .BooleanType) && !s.app &&
+  !(L.ψ.any (·.2 == s.name)) && !(L.ψr.any (·.2 == s.name)) && !(L.υ.any (·.2 == s.name)) &&
+  !(L.mg.any (fun m => m.2.1 == s.name || m.2.2 == s.name)) && !(L.cs.any (·.1 == s.name)) &&
+  let SD := plainDatas (dataOf r)
+  SD.all (plainData (dataOf r) SD) &&
+  match s.params.map Prod.snd with
+  | .FunctionType As _ :: As' => tysEqB As As' && As.all (plainQField SD)
+  | _ => false
+
+/-- The variable `c` of the query that names the closures of a lambda is no function that the
+graph or the query already has. -/
+def lamFree (R : InputRead) (r : TermSteps) (L : Link) (c : Id) : Bool :=
+  (L.appTy R c).isNone && L.υ.all (·.2 != c) && L.mg.all (fun m => m.2.1 != c && m.2.2 != c) &&
+    L.cs.all (·.1 != c) && L.φ.all (·.2 != c) && r.equations.all (fun e => (sigOf e).name != c) &&
+    (freeSigs r).all (·.name != c)
+
+theorem lamFree_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id}
+    (h : lamFree R r L c = true) : L.appTy R c = none ∧ (∀ p ∈ L.υ, p.2 ≠ c) ∧
+    (∀ m ∈ L.mg, m.2.1 ≠ c ∧ m.2.2 ≠ c) ∧ (∀ p ∈ L.cs, p.1 ≠ c) ∧ (∀ p ∈ L.φ, p.2 ≠ c) ∧
+    (∀ e ∈ r.equations, (sigOf e).name ≠ c) ∧ (∀ s ∈ freeSigs r, s.name ≠ c) := by
+  simp only [lamFree, Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq,
+    Option.isNone_iff_eq_none] at h
+  obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩ := h
+  exact ⟨h1, h2, h3, h4, h5, h6, h7⟩
 
 /-- The input is lowered to the program and the query that Logos reads from the certificate:
 the equations define every function that the query calls, each expression of the query is what a
@@ -1191,7 +1260,9 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   let W := L.wkeys R
   let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
   dataLinkCheck R L (linkProgram R r L) M &&
-  ((freeSigs r).zip (freeBodies R r L)).all (fun (s, b) => (S.apps s.name).isSome ||
+  ((freeSigs r).zip (freeBodies R r L)).all (fun (s, b) => if s.fail then failSigOk r L s else
+    if s.app then appSigOk r L s else
+    (S.apps s.name).isSome ||
     L.υ.any (·.2 == s.name) || L.mg.any (fun m => m.2.1 == s.name || m.2.2 == s.name) ||
       L.cs.any (·.1 == s.name) ||
       (kind D s.ret).isSome && infer D (sigsR r) s.params b == kind D s.ret) &&
@@ -1208,7 +1279,8 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
       | some x =>
         (match R.vars.lookup x with
           | some T' => primEq T' T || fieldTyOk L.μ T' T ||
-            (isFunTy T' && T matches .IntegerType) ||
+            (isFunTy T' && (T matches .IntegerType &&
+              (L.ψ.lookup x).all (fun g => (L.fnT.lookup g).isNone) || L.typedVar R r x T)) ||
             (match wrapTy L.τ T', T with
               | some c, .ADTType s [] => wrapOk D c s
               | _, _ => false) ||
@@ -1239,7 +1311,7 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
         (L.instFields R s fs).all (fieldKindOk S.fieldKinds (L.fieldKind R) s)
       | _ => true) &&
     dataMapOk R.ctors R.sorts S.ctors (dataOf r) L.μ &&
-    L.ψ.all (fun (x, g) => appCheck R r L x g) &&
+    L.ψ.all (fun (x, g) => appCheckL R r L x g) &&
     L.ψr.all (fun (x, g) => rappCheck R r L x g) &&
     unintsCheck R r L &&
     decide (W.map Prod.fst).Nodup &&
@@ -1251,7 +1323,8 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
       | none => true) &&
     L.mg.all (mergeCheck R r L) &&
     L.cs.all (constCheck R r L) &&
-    invsBool R.funs R.sorts
+    invsBool R.funs R.sorts &&
+    L.lm.all (fun p => lamFree R r L p.1)
 
 /-- The functions of `φ` whose bodies are lowered without assuming refinements of results of
 calls, where those of `rf` are: those that remain where the others are left out, `n` times. -/

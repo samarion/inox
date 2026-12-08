@@ -425,6 +425,9 @@ theorem factsHoldExcept_weaken {Good : SmtModel → Prop} {cov1 cov2 : Term → 
         (by simpa using h2)
       simpa using this
 
+set_option linter.unusedSectionVars false
+variable [Inox.Bridge.FunTyping]
+
 /-- Where the counterexamples have values that are ones (`CxOk`) in the models that agree with
 the values `bs`, trusting the facts that `justCovered` doesn't cover at them trusts those that
 `covered` doesn't. -/
@@ -542,9 +545,9 @@ query that the link gives any value and follows from the base clauses (`cxCheck`
 theorem inputTrusted_of_justified (hty : LogosTyping) {O : Oracle} {R : Joined.InputRead}
     {r : TermSteps} {L0 : Joined.Link} (hcx : cxCheck R r L0 = true)
     (h : ∀ L, Joined.linkCheckAt R r L = true →
-      TrustedFacts (Joined.appGraph O R L (Joined.codes O R.program)) O
+      TrustedFacts (Joined.appGraph (Joined.linkCode O R.program) O R L (Joined.codes (Joined.linkCode O R.program))) O
         (Joined.linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
-        (justCovered r (reachedCoveredT r (L0.refinements R) (Joined.resultRefsOf R r L0) true
+        (justCovered r (reachedCoveredT r (L0.refinements R) (Joined.resultRefsOf R r L0) L0.fnT.isEmpty
           (Joined.appRefsOf R r L0)))) :
     Joined.InputTrusted O R r L0 :=
   fun L hL bs hfree _ => factsHold_of_justified hty
@@ -556,23 +559,24 @@ variable of the query that the link gives any value and follows from the base cl
 (`cxCheck`). -/
 theorem no_input_solution_cx {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
-    (hr : termSteps checked tups = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R : Joined.InputRead} (L : Joined.Link)
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
     (hall : r.facts.all (justCovered r (reachedCoveredT r (L.refinements R)
-      (Joined.resultRefsOf R r L) true (Joined.appRefsOf R r L))) = true)
+      (Joined.resultRefsOf R r L) L.fnT.isEmpty (Joined.appRefsOf R r L))) = true)
     (hcx : cxCheck R r L = true)
     {sk ms : Bool} (hR : Joined.readInput certificate sk ms = .ok R)
     (hlink : Joined.linkCheck R r L = true) (htyped : Joined.typedCheck R r L = true)
-    (hft : R.funTysOk = true) :
+    (hft : R.funTysOk = true) (hfnT : Joined.fnTCheck R r L = true) :
     ∀ (is : List Interpretation), Joined.InputRead.InterpsTyped O { R with interps := is } →
       ∀ vs, ¬ Joined.InputSolution O { R with interps := is } vs := by
   intro is hit
+  letI : Inox.Bridge.FunTyping := Joined.mkTyping (Joined.linkHs R r L)
   have e1 : L.refinements { R with interps := is } = L.refinements R := Joined.refs_interps R is L
   refine Joined.no_input_solution_tr sound hO hty hAccept hr hcheck htrust hsrc L hapart hR hlink
-    htyped hft is hit (inputTrusted_of_justified hty hcx fun _ _ => trustedFacts_of_all ?_)
+    htyped hft hfnT rfl is hit (inputTrusted_of_justified hty hcx fun _ _ => trustedFacts_of_all ?_)
   rw [e1]
   exact hall
 

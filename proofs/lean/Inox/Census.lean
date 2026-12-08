@@ -223,6 +223,7 @@ def lkStr : Inox.Lowered.LK → String
   | .tuple _ => "tuple" | .data s => s!"data {s}" | .code g => s!"code {g}"
   | .wrap c => s!"wrap {c}" | .set _ => "set" | .map _ _ => "map" | .mset _ => "mset"
   | .bv s w => s!"bv {s} {w}" | .char => "char" | .unit => "unit" | .sbv w => s!"sbv {w}"
+  | .fn h n => s!"fn {h} {n}"
 
 def funNote (S : LSig) (Γ : Id → Option (Expr × LK)) (a' : Expr) : Expr → String
   | .FunctionInvocation h tps es =>
@@ -233,6 +234,35 @@ def funNote (S : LSig) (Γ : Id → Option (Expr × LK)) (a' : Expr) : Expr → 
       | _, _ => "none"
     s!" (funs {h} ↦ {g}, inl {(S.inl h).isSome})"
   | _ => ""
+
+/-- The check of `linkCheckAt` that the variable `y` of the query, of type `T`, is typed as the
+variable of the input it is linked with. -/
+def varTyOk (R : InputRead) (r : TermSteps) (L : Link) : Id × Ty → Bool :=
+  let Γ := L.ctx R
+  let D := dataOf r
+  let W := L.wkeys R
+  let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  fun (y, T) =>
+      match L.pre y with
+      | some x =>
+        (match R.vars.lookup x with
+          | some T' => primEq T' T || fieldTyOk L.μ T' T ||
+            (isFunTy T' && (T matches .IntegerType &&
+              (L.ψ.lookup x).all (fun g => (L.fnT.lookup g).isNone) || L.typedVar R r x T)) ||
+            (match wrapTy L.τ T', T with
+              | some c, .ADTType s [] => wrapOk D c s
+              | _, _ => false) ||
+            smTyOk D L.τ L.τs (L.elemData R) L.μ T' T || tupTyOk D L.μ T' T ||
+            convEq D L.μ T' T
+          | none => false) &&
+        (match Γ x with
+          | some (e, _) => ctxVar e == some y
+          | _ => false)
+      | none => match W.lookup y with
+        | some T' => witTyEq T' T || (fieldTyOk L.μ T' T && adtWitOk R L y) || witTupOk D T' T
+        | none => (match Γt.lookup y with
+          | some .IntegerType => (T matches .IntegerType)
+          | _ => (T matches .BooleanType))
 
 /-- The checks of `linkCheck`, by name, as `linkCheck` makes them. -/
 def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool) :=
@@ -245,7 +275,9 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
   let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
   [("the datatypes of Logos are those of the input", dataLinkCheck R L (linkProgram R r L) M),
    ("the free functions of the query have bodies of their kinds",
-    ((freeSigs r).zip (freeBodies R r L)).all (fun (s, b) => (S.apps s.name).isSome ||
+    ((freeSigs r).zip (freeBodies R r L)).all (fun (s, b) => if s.fail then failSigOk r L s else
+      if s.app then appSigOk r L s else
+      (S.apps s.name).isSome ||
       L.υ.any (·.2 == s.name) || L.mg.any (fun m => m.2.1 == s.name || m.2.2 == s.name) ||
         L.cs.any (·.1 == s.name) ||
         (kind D s.ret).isSome && infer D (sigsR r) s.params b == kind D s.ret)),
@@ -267,26 +299,10 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
       | none => true)),
    ("the types of datatypes are matched", dataMapOk R.ctors R.sorts S.ctors (dataOf r) L.μ),
    ("the variables of function values are linked to their dispatchers",
-    L.ψ.all (fun (x, g) => appCheck R r L x g)),
+    L.ψ.all (fun (x, g) => appCheckL R r L x g)),
    ("the uninterpreted functions are linked to their codes", unintsCheck R r L),
    ("the wrappers of type parameters are those of Logos", wrapLinkCheck L (linkProgram R r L)),
-   ("the variables of the query are typed as those of the input", Γt.all (fun (y, T) =>
-      match L.pre y with
-      | some x =>
-        (match R.vars.lookup x with
-          | some T' => primEq T' T || fieldTyOk L.μ T' T ||
-            (isFunTy T' && T matches .IntegerType) ||
-            (match wrapTy L.τ T', T with
-              | some c, .ADTType s [] => wrapOk D c s
-              | _, _ => false) ||
-            smTyOk D L.τ L.τs (L.elemData R) L.μ T' T || tupTyOk D L.μ T' T
-          | none => false) &&
-        (match Γ x with
-          | some (e, _) => ctxVar e == some y
-          | _ => false)
-      | none => match W.lookup y with
-        | some T' => witTyEq T' T || (fieldTyOk L.μ T' T && adtWitOk R L y) || witTupOk D T' T
-        | none => T matches .BooleanType)),
+   ("the variables of the query are typed as those of the input", Γt.all (varTyOk R r L)),
    ("the variables of the input are those of the query", L.ρ.all (fun (x, _) => match Γ x with
       | some (e, _) => match ctxVar e with
         | some y => L.pre y == some x && Γt.any (·.1 == y)
@@ -348,8 +364,31 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
     | none => none
   let others := [("the refinements of the fields of Logos are those of the input",
       Inox.Joined.typedCheck R r L), ("the types of function variables are read", R.funTysOk),
-    ("the query has no hints for function variables", r.fns.vars.isEmpty),
-    ("the query has no hints for applications", r.fns.apps.isEmpty)].filter (!·.2) |>.map (·.1)
-  failed.map (s!"fails: {·}") ++ others.map (s!"fails: {·}") ++ stops ++ funStops ++ unmatched
+    (s!"the types of the variables are those of their refined types: " ++
+      s!"{(R.vars.filter fun (x, T) => match R.funTys.lookup x with
+        | some T' => !tyEq 100 (plainTy T') T
+        | none => false).map fun (x, T) => s!"{x} : {ppT 4 T} for {(R.funTys.lookup x).map (ppT 4)}"}",
+      R.vars.all fun (x, T) => match R.funTys.lookup x with
+        | some T' => tyEq 100 (plainTy T') T
+        | none => true),
+    (s!"the function types are read (fnTyOk): {(R.vars.filter fun (x, T) =>
+        isFnTy (R.tyOf x T) && !fnTyOk R.ctors R.sorts (R.tyOf x T)).map fun (x, T) =>
+          s!"{x} : {ppT 4 (R.tyOf x T)}"}",
+      R.vars.all fun (x, T) => !isFnTy (R.tyOf x T) || fnTyOk R.ctors R.sorts (R.tyOf x T)),
+    (s!"the other types are closed: {(R.vars.filter fun (x, T) =>
+        !isFnTy (R.tyOf x T) && !closedIn 100 [] (R.tyOf x T)).map fun (x, T) =>
+          s!"{x} : {ppT 4 (R.tyOf x T)}"}",
+      R.vars.all fun (x, T) => isFnTy (R.tyOf x T) || closedIn 100 [] (R.tyOf x T)),
+    (s!"no refinements of results where functions apply function values " ++
+      s!"({(L.appRefs R r).length} of applications, {(L.resultRefs R r).length} of calls; " ++
+      s!"{((freeSigs r).filter (·.fail)).length} failure functions, " ++
+      s!"{((freeSigs r).filter (·.ord)).length} orders, {r.fns.fails.length} failure hints)",
+      Inox.Joined.fnTCheck R r L)].filter (!·.2) |>.map (·.1)
+  let varStops := (Γt.filter (!varTyOk R r L ·)).map fun (y, T) => match L.pre y with
+    | some x => s!"the variable {y} : {ppT 4 T} of the query is not typed as {x} : " ++
+      s!"{(R.vars.lookup x).map (ppT 4)}"
+    | none => s!"the variable {y} : {ppT 4 T} of the query is linked with no variable of the input"
+  failed.map (s!"fails: {·}") ++ others.map (s!"fails: {·}") ++ stops ++ varStops ++ funStops ++
+    unmatched
 
 end Census
