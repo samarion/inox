@@ -1,0 +1,111 @@
+import Inox.Joined.Read
+import Inox.Typing
+
+namespace Inox.Joined
+
+/-!
+# Function values as arguments of function values
+
+A function variable of the input whose parameters are function values (`argFnOk`) is read, as
+`FunPlain` and `FunTypedE` say, on arguments of `ArgOf`: of the types of the parameters as `OfTy`
+types them and, at a function-typed parameter, of its type without refinements as Inox types
+them in every environment. This module gives the latter of the function values whose
+applications the lowering reads as those of a graph of their type (`FunPlain`), where the type
+has integer or Boolean parameters and result: the program's functions are partial, so Inox's
+typing of a closure at a type of function values is that of its applications.
+-/
+
+variable [Inox.Bridge.FunTyping]
+
+open Inox.Semantics
+open Inox.Simplified (OfTy)
+
+theorem erase_of_intOrBool : ∀ (T : Ty), intOrBool (baseTy T) = true → erase T = baseTy T
+  | .RefinementType _ B _, h => by
+    simp only [baseTy] at h ⊢; simp only [erase]; exact erase_of_intOrBool B h
+  | .IntegerType, _ => rfl
+  | .BooleanType, _ => rfl
+  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h
+  | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h
+  | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .ADTType _ _, h
+  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by simp [baseTy, intOrBool] at h
+
+/-- Values that Inox gives the types without refinements of types of integers and Booleans are
+of these types as `OfTy` types them. -/
+theorem ofTys_of_have_types {O : Oracle} (hO : O.Sound) {P : Program} {env : Env}
+    {cs : List Constructor} {ss : List ADTSort} :
+    ∀ {xs : List Value} {Ts : List Ty}, (∀ T ∈ Ts, intOrBool (baseTy T) = true) →
+      O.have_types P env xs (erase_all Ts) = true →
+      List.Forall₂ (fun x T => OfTy cs ss T x) xs Ts
+  | [], [], _, _ => .nil
+  | [], _ :: _, _, h => by simp only [erase_all] at h; rw [hO.have_types] at h; cases h
+  | _ :: _, [], _, h => by simp only [erase_all] at h; rw [hO.have_types] at h; cases h
+  | x :: xs, T :: Ts, hT, h => by
+    simp only [erase_all] at h
+    rw [hO.have_types] at h
+    simp only [Bool.and_eq_true] at h
+    have hb := hT T List.mem_cons_self
+    have h1 : OfTy cs ss (baseTy (erase T)) x :=
+      ofTy_intOrBool hO (erase T) (by rw [erase_of_intOrBool T hb, baseTy_baseTy]; exact hb) h.1
+    rw [erase_of_intOrBool T hb, baseTy_baseTy] at h1
+    exact .cons (ofTy_of_base T h1)
+      (ofTys_of_have_types hO (fun U hU => hT U (List.mem_cons_of_mem _ hU)) h.2)
+
+/-- An integer or a Boolean of a type of integers or Booleans is of its type without
+refinements as Inox types it. -/
+theorem has_type_erase_of_ofTy {O : Oracle} (hO : O.Sound) {P : Program} {env : Env}
+    {cs : List Constructor} {ss : List ADTSort} {U : Ty} {r : Value}
+    (hU : intOrBool (baseTy U) = true) (h : OfTy cs ss (baseTy U) r) :
+    O.has_type P env r (erase U) = true := by
+  rw [erase_of_intOrBool U hU]
+  revert h hU
+  cases baseTy U <;> simp only [intOrBool, Bool.false_eq_true, imp_false, not_true_eq_false,
+    IsEmpty.forall_iff, implies_true, forall_const]
+  · intro h; cases h; rw [hO.has_type]
+  · intro h; cases h; rw [hO.has_type]
+
+/-- A function value of a type of function values of integer and Boolean parameters and result,
+as `FunPlain` reads it, is of the type without refinements as Inox types it, in any environment:
+the functions of the input are partial. -/
+theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} {Ts : List Ty} {U : Ty}
+    {x : Value} (hTs : ∀ T ∈ Ts, intOrBool (baseTy T) = true) (hU : intOrBool (baseTy U) = true)
+    (h : FunPlain O R (.FunctionType Ts U) x) (E : List Binding) :
+    O.has_type R.program (.Env [] E) x (erase (.FunctionType Ts U)) = true := by
+  obtain ⟨⟨ps, b, e, rfl, hpe⟩, happ⟩ := h
+  simp only [erase]
+  rw [hO.has_type]
+  simp only [Bool.and_eq_true, decide_eq_true_eq]
+  refine ⟨⟨by rw [hpe, erase_all_erase_all], ?_⟩,
+    Inox.Typing.function_terminates_of_partial hO (by simp [InputRead.program, Inox.Typing.PartialFns])⟩
+  rw [hO.function_has_type]
+  simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true', decide_eq_false_iff_not,
+    Bool.and_eq_true]
+  intro vs fuel r
+  by_cases ha : apply O R.program fuel (.ClosureV ps b e) vs = .Ok r
+  · right
+    have hty : ∀ Us, (Us = erase_all Ts ∨ Us = erase_all (erase_all Ts)) →
+        O.have_types R.program (.Env [] E) vs Us = true →
+        O.has_type R.program (.Env [] E) r (erase U) = true := by
+      intro Us hUs hv
+      have hv' : O.have_types R.program (.Env [] E) vs (erase_all Ts) = true := by
+        rcases hUs with rfl | rfl
+        · exact hv
+        · rwa [erase_all_erase_all] at hv
+      have hxs := ofTys_of_have_types (cs := R.ctors) (ss := R.sorts) hO hTs hv'
+      have hargs : List.Forall₂ (ArgOf O R) vs Ts :=
+        args_of_ofTy hxs fun T hT => by
+          have := hTs T hT
+          rw [← isFnTy_baseTy]
+          revert this
+          cases baseTy T <;> simp [intOrBool, isFnTy]
+      exact has_type_erase_of_ofTy hO hU (happ vs hargs fuel r ha).1
+    refine ⟨?_, ?_⟩
+    · cases hv : O.have_types R.program (.Env [] E) vs (erase_all (erase_all Ts))
+      · exact .inl rfl
+      · exact .inr (by rw [erase_erase]; exact hty _ (.inr rfl) hv)
+    · cases hv : O.have_types R.program (.Env [] E) vs (erase_all Ts)
+      · exact .inl rfl
+      · exact .inr (hty _ (.inl rfl) hv)
+  · exact .inl ha
+
+end Inox.Joined
