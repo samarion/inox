@@ -1751,7 +1751,7 @@ private theorem infer_sound_forall (hF : FoData D) (S : List Sig) (Γ : List (Id
         Option.isNone_iff_eq_none] at hc
       obtain ⟨⟨⟨⟨⟨hT, hb⟩, hs⟩, hu⟩, hx⟩, hq⟩ := hc
       exact .all (bindsTy_spec hF hb hs hu) (primTy_spec hT) hx
-        (ih.sInfer ((x, T) :: Γ) q (by simp; omega) .bool hq)
+        (ih.sInfer ((x, T) :: Γ) q (by simp <;> omega) .bool hq)
     · cases h
   · cases h
 
