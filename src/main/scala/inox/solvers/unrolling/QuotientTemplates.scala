@@ -29,14 +29,16 @@ import scala.collection.mutable.{Map => MutableMap}
   *    of the previous kind, under both of their blockers, the classes are equal iff the
   *    representations are equivalent: `abs_Q(r1) == abs_Q(r2) <==> eqv(r1, r2)`, where `eqv` is
   *    unrolled like any call. This is quadratic in the number of values of each type, as the
-  *    equalities of lambdas are;
+  *    equalities of lambdas are, so the pairs are related a generation after their values are
+  *    registered, and a model is not trusted before that;
   *  - a construction whose representative is read is a pair of the same value with two
   *    representations, its own and its representative, which says that the two are equivalent:
   *    `eqv(rep(abs_Q(r)), r)`. Such a value is related to the other values through one of its
   *    representations only. A construction whose representative isn't read says nothing of it;
   *  - an equality `q1 == q2` of the program is said to be `eqv` of the representations of `q1` and
-  *    `q2` where it is (see [[TemplateGenerator]]): where the equality is refuted, the body of an
-  *    `eqv` that quantifies is encoded there, at that polarity, as for the equalities of sorts.
+  *    `q2` where it is, without waiting for the pair (see [[TemplateGenerator]]): most proofs
+  *    need no other pair. Where the equality is refuted, the body of an `eqv` that quantifies is
+  *    encoded there, at that polarity.
   *
   * These clauses are satisfiable when `eqv` is an equivalence: take the classes of `eqv` as the
   * values of `Q`, `abs_Q` as the projection and `rep` as any choice of representatives. They hold
@@ -120,11 +122,14 @@ trait QuotientTemplates { self: Templates =>
           clauses ++= blockerClauses
           clauses ++= relate(pairBlocker, QuotientPair(adt, rep, v._2, abs, v._3))
         case None =>
+          // The pairs are related at the next generation: the equalities of the program are
+          // related where they are (see [[TemplateGenerator]]), and often need no other pair
           quotientManager.state.update(s => s.copy(values = s.values.updated(adt, known :+ value)))
           for (v <- known) {
             val (pairBlocker, blockerClauses) = encodeBlockers(OrderedSet(blocker, v._1))
             clauses ++= blockerClauses
-            clauses ++= relate(pairBlocker, QuotientPair(adt, rep, v._2, abs, v._3))
+            quotientManager.state.update(s => s.copy(pairs = s.pairs.register(pairBlocker,
+              nextGeneration(currentGeneration), OrderedSet(QuotientPair(adt, rep, v._2, abs, v._3)))))
           }
       }
 
@@ -143,17 +148,45 @@ trait QuotientTemplates { self: Templates =>
     *               order in which they were registered */
   private[unrolling] case class QuotientState(
     values: Map[ADTType, Seq[(Encoded, Encoded, Encoded)]],
-    aliases: Map[ADTType, Seq[(Encoded, Encoded, Encoded)]])
+    aliases: Map[ADTType, Seq[(Encoded, Encoded, Encoded)]],
+    pairs: Pending[Encoded, QuotientPair])
 
   private[unrolling] object quotientManager extends Manager {
-    private[QuotientTemplates] val state = new Snapshots(QuotientState(OrderedMap.empty, OrderedMap.empty))
+    private[QuotientTemplates] val state = new Snapshots(QuotientState(OrderedMap.empty, OrderedMap.empty, Pending.empty))
+    private val negations: MutableMap[Encoded, Encoded] = MutableOrderedMap.empty
 
     val incrementals: Seq[IncrementalState] = Seq(state)
 
-    def unrollGeneration: Option[Int] = None
-    def unroll: Clauses = Seq.empty
-    def satisfactionAssumptions: Seq[Encoded] = Seq.empty
+    def unrollGeneration: Option[Int] = state.get.pairs.generation
+
+    // a model is one of the program once its pairs of values are related
+    def satisfactionAssumptions: Seq[Encoded] =
+      state.get.pairs.keys.toSeq.map(b => negations.getOrElseUpdate(b, mkNot(b)))
     def refutationAssumptions: Seq[Encoded] = Seq.empty
-    def promoteBlocker(b: Encoded): Boolean = false
+
+    def promoteBlocker(b: Encoded): Boolean = state.get.pairs.promote(b) match {
+      case Some(pairs) =>
+        state.update(_.copy(pairs = pairs))
+        true
+      case None =>
+        false
+    }
+
+    def unroll: Clauses = if (state.get.pairs.isEmpty) Seq.empty else {
+      val newClauses = new scala.collection.mutable.ListBuffer[Encoded]
+
+      val (due, rest) = state.get.pairs.dequeue
+      state.update(_.copy(pairs = rest))
+      for ((blocker, _, pairs) <- due; pair <- pairs) {
+        newClauses ++= relate(blocker, pair)
+      }
+
+      reporter.debug("Relating quotient values (" + newClauses.size + ")")
+      for (cl <- newClauses) {
+        reporter.debug("  . " + cl)
+      }
+
+      newClauses.toSeq
+    }
   }
 }

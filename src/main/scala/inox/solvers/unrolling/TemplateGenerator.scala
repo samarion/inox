@@ -275,7 +275,6 @@ trait TemplateGenerator { self: Templates =>
 
   private def isSimple(expr: Expr, facts: Set[Expr] = OrderedSet.empty): Boolean = {
     exprOps.isSimple(expr) && !exprOps.exists {
-      // (the equalities of quotients whose equivalence quantifies are encoded at their polarity)
       case Equals(e1, e2) => unrollEquality(e1.getType) || isQuotientType(e1.getType)
       // the constructions of quotients are applications of free functions (see [[QuotientTemplates]])
       case adt: ADT => isQuotientType(adt.getType)
@@ -1035,14 +1034,12 @@ trait TemplateGenerator { self: Templates =>
         quotientBuilds(newExpr) = rr
         newExpr
 
-      case Equals(e1, e2) if isQuotientType(e1.getType) && !relatingQuotients && pol == Some(false) &&
-          inlinedEquality(e1.getType.asInstanceOf[ADTType].getSort.definition.quotient.get.id) =>
+      case Equals(e1, e2) if isQuotientType(e1.getType) && !relatingQuotients =>
         // The solver compares the values of a quotient, and the clauses of their pairs say what
-        // their equality means (see [[QuotientTemplates]]), with a call of the equivalence that
-        // has no polarity. An equality that is refuted says it here as well when the equivalence
-        // quantifies, of the representations of the values that are built here and of the
-        // representatives of the others: the body of the equivalence is encoded at the polarity
-        // of the equality, as for the equalities of sorts, so its quantifiers are skolemized.
+        // their equality means (see [[QuotientTemplates]]). An equality of the program says it
+        // here as well, of the representations of the values that are built here and of the
+        // representatives of the others: where the polarity of the equality is known, the body of
+        // an equivalence that quantifies is encoded at that polarity, as for the equalities of sorts.
         val tpe = e1.getType.asInstanceOf[ADTType]
         val eqv = tpe.getSort.definition.quotient.get
         val repId = tpe.getSort.constructors.head.fields.head.id
@@ -1055,8 +1052,10 @@ trait TemplateGenerator { self: Templates =>
         val newExpr = Variable.fresh("qe", BooleanType(), true)
         storeExpr(newExpr)
         storeDefinition(pathVar, newExpr, Equals(re1, re2))
-        val definition = FunctionInvocation(eqv.id, tpe.tps, Seq(repOf(re1), repOf(re2))).inlined
-        storeGuarded(pathVar, Equals(newExpr, rec(pathVar, definition, pol)), "quotient-equality")
+        val call = FunctionInvocation(eqv.id, tpe.tps, Seq(repOf(re1), repOf(re2)))
+        // (a quantifier that holds is instantiated like those of the pairs, behind the call)
+        val meaning = if (pol == Some(false) && inlinedEquality(eqv.id)) call.inlined else call
+        storeGuarded(pathVar, Equals(newExpr, rec(pathVar, meaning, pol)), "quotient-equality")
         newExpr
 
       case sel @ ADTSelector(e, id) if isQuotientType(e.getType) =>
