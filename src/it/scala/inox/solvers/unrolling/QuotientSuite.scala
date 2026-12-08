@@ -25,8 +25,13 @@ class QuotientSuite extends UnrollingTestSuite {
 
   // Q: unordered pairs
   val qID = FreshIdentifier("UPair"); val absID = FreshIdentifier("abs"); val repID = FreshIdentifier("rep")
-  val qSort = mkSort(qID, IsQuotient(eqvID))() { _ => Seq((absID, Seq(ValDef(repID, R)))) }
+  val qeqvID = FreshIdentifier("qeqv")
+  val qSort = mkSort(qID, IsQuotient(qeqvID))() { _ => Seq((absID, Seq(ValDef(repID, R)))) }
   val Q = T(qID)()
+  val qeqvFd = mkFunDef(qeqvID)() { _ => (Seq("q1" :: Q, "q2" :: Q), BooleanType(), { case Seq(q1, q2) =>
+    val (x, y) = (q1.getField(repID), q2.getField(repID))
+    (x.getField(aID) === y.getField(aID) && x.getField(bID) === y.getField(bID)) ||
+    (x.getField(aID) === y.getField(bID) && x.getField(bID) === y.getField(aID)) }) }
   def abs(r: Expr): Expr = ADT(absID, Seq(), Seq(r))
 
   // A function on Q that respects the equivalence
@@ -58,7 +63,10 @@ class QuotientSuite extends UnrollingTestSuite {
     (x.getField(gaID) === y.getField(gaID) && x.getField(gbID) === y.getField(gbID)) ||
     (x.getField(gaID) === y.getField(gbID) && x.getField(gbID) === y.getField(gaID)) }) }
   val gqID = FreshIdentifier("GUPair"); val gabsID = FreshIdentifier("gabs"); val grepID = FreshIdentifier("grep")
-  val gqSort = mkSort(gqID, IsQuotient(geqvID))("T") { case Seq(t) => Seq((gabsID, Seq(ValDef(grepID, T(gpairID)(t))))) }
+  val gqeqvID = FreshIdentifier("gqeqv")
+  val gqSort = mkSort(gqID, IsQuotient(gqeqvID))("T") { case Seq(t) => Seq((gabsID, Seq(ValDef(grepID, T(gpairID)(t))))) }
+  val gqeqvFd = mkFunDef(gqeqvID)("T") { case Seq(t) => (Seq("x" :: T(gqID)(t), "y" :: T(gqID)(t)), BooleanType(), { case Seq(x, y) =>
+    E(geqvID)(t)(x.getField(grepID), y.getField(grepID)) }) }
   def gabs(t: Type, a: Expr, b: Expr): Expr = ADT(gabsID, Seq(t), Seq(ADT(gpairID, Seq(t), Seq(a, b))))
 
   // A list, whose equality compares its elements with theirs
@@ -77,7 +85,10 @@ class QuotientSuite extends UnrollingTestSuite {
   val oeqvFd = mkFunDef(oeqvID)() { _ => (Seq("x" :: T(opairID)(), "y" :: T(opairID)()), BooleanType(), { case Seq(x, y) =>
     x.getField(oaID) + x.getField(obID) === y.getField(oaID) + y.getField(obID) }) }
   val oqID = FreshIdentifier("Sum"); val oabsID = FreshIdentifier("oabs"); val orepID = FreshIdentifier("orep")
-  val oqSort = mkSort(oqID, IsQuotient(oeqvID))() { _ => Seq((oabsID, Seq(ValDef(orepID, T(opairID)())))) }
+  val oqeqvID = FreshIdentifier("oqeqv")
+  val oqSort = mkSort(oqID, IsQuotient(oqeqvID))() { _ => Seq((oabsID, Seq(ValDef(orepID, T(opairID)())))) }
+  val oqeqvFd = mkFunDef(oqeqvID)() { _ => (Seq("x" :: T(oqID)(), "y" :: T(oqID)()), BooleanType(), { case Seq(x, y) =>
+    E(oeqvID)(x.getField(orepID), y.getField(orepID)) }) }
 
   // An equivalence that is recursive: integer lists as sets, which are equivalent when each one has
   // the elements of the other
@@ -92,14 +103,33 @@ class QuotientSuite extends UnrollingTestSuite {
   val seqvFd = mkFunDef(seqvID)() { _ => (Seq("l1" :: IL, "l2" :: IL), BooleanType(), { case Seq(l1, l2) =>
     E(subsetID)(l1, l2) && E(subsetID)(l2, l1) }) }
   val sqID = FreshIdentifier("LSet"); val sabsID = FreshIdentifier("sabs"); val srepID = FreshIdentifier("srep")
-  val sqSort = mkSort(sqID, IsQuotient(seqvID))() { _ => Seq((sabsID, Seq(ValDef(srepID, IL)))) }
+  val sqeqvID = FreshIdentifier("sqeqv")
+  val sqSort = mkSort(sqID, IsQuotient(sqeqvID))() { _ => Seq((sabsID, Seq(ValDef(srepID, IL)))) }
   val SQ = T(sqID)()
+  val sqeqvFd = mkFunDef(sqeqvID)() { _ => (Seq("x" :: SQ, "y" :: SQ), BooleanType(), { case Seq(x, y) =>
+    E(seqvID)(x.getField(srepID), y.getField(srepID)) }) }
+
+  // A quotient of any shape: amounts of one or two parts, which are equal when their totals are
+  val amountID = FreshIdentifier("Amount"); val oneID = FreshIdentifier("One"); val twoID = FreshIdentifier("Two")
+  val wholeID = FreshIdentifier("whole"); val leftID = FreshIdentifier("left"); val rightID = FreshIdentifier("right")
+  val aeqvID = FreshIdentifier("aeqv"); val totalID = FreshIdentifier("total")
+  val amountSort = mkSort(amountID, IsQuotient(aeqvID))() { _ => Seq(
+    (oneID, Seq(ValDef(wholeID, IntegerType()))),
+    (twoID, Seq(ValDef(leftID, IntegerType()), ValDef(rightID, IntegerType())))) }
+  val AQ = T(amountID)()
+  val totalFd = mkFunDef(totalID)() { _ => (Seq("x" :: AQ), IntegerType(), { case Seq(x) =>
+    if_ (x `is` oneID) { x.getField(wholeID) } else_ { x.getField(leftID) + x.getField(rightID) } }) }
+  val aeqvFd = mkFunDef(aeqvID)() { _ => (Seq("x" :: AQ, "y" :: AQ), BooleanType(), { case Seq(x, y) =>
+    E(totalID)(x) === E(totalID)(y) }) }
+  def one(e: Expr): Expr = ADT(oneID, Seq(), Seq(e))
+  def two(l: Expr, r: Expr): Expr = ADT(twoID, Seq(), Seq(l, r))
   val insertID = FreshIdentifier("insert")
   val insertFd = mkFunDef(insertID)() { _ => (Seq("s" :: SQ, "x" :: IntegerType()), SQ, { case Seq(s, x) =>
     ADT(sabsID, Seq(), Seq(cons(IntegerType(), x, s.getField(srepID)))) }) }
 
-  val symbols = NoSymbols.withSorts(Seq(pairSort, qSort, gpairSort, gqSort, listSort, opairSort, oqSort, sqSort))
-    .withFunctions(Seq(eqvFd, sumFd, minFd, swapFd, firstFd, geqvFd, oinvFd, oeqvFd, containsFd, subsetFd, seqvFd, insertFd))
+  val symbols = NoSymbols.withSorts(Seq(pairSort, qSort, gpairSort, gqSort, listSort, opairSort, oqSort, sqSort, amountSort))
+    .withFunctions(Seq(eqvFd, sumFd, minFd, swapFd, firstFd, geqvFd, oinvFd, oeqvFd, containsFd, subsetFd, seqvFd, insertFd,
+      qeqvFd, gqeqvFd, oqeqvFd, sqeqvFd, totalFd, aeqvFd))
   val program = InoxProgram(symbols)
 
   def pair(a: Int, b: Int) = ADT(pairID, Seq(), Seq(E(BigInt(a)), E(BigInt(b))))
@@ -137,8 +167,8 @@ class QuotientSuite extends UnrollingTestSuite {
   }
   test("values that nothing compares are related") {
     // by the congruence of `f`, and by the elements of a set
-    unsat(E(eqvID)(x, y) && Not(Application(f, Seq(abs(x))) === Application(f, Seq(abs(y)))))
-    unsat(E(eqvID)(q1.getField(repID), x) && ElementOfSet(q1, s) && Not(ElementOfSet(abs(x), s)))
+    unsat(E(qeqvID)(abs(x), abs(y)) && Not(Application(f, Seq(abs(x))) === Application(f, Seq(abs(y)))))
+    unsat(E(qeqvID)(q1, abs(x)) && ElementOfSet(q1, s) && Not(ElementOfSet(abs(x), s)))
   }
   test("a free value is the class of its representative") { unsat(Not(abs(q1.getField(repID)) === q1)) }
   test("free values with equivalent representatives are equal") {
@@ -196,7 +226,7 @@ class QuotientSuite extends UnrollingTestSuite {
     val twoFields = mkSort(badID, IsQuotient(eqvID))() { _ => Seq((FreshIdentifier("bad"), Seq(ValDef(aID, R), ValDef(bID, R)))) }
     val wrongEqv = mkSort(badID, IsQuotient(sumID))() { _ => Seq((FreshIdentifier("bad"), Seq(ValDef(aID, R)))) }
     for (sort <- Seq(twoFields, wrongEqv)) {
-      val syms = NoSymbols.withSorts(Seq(pairSort, sort)).withFunctions(Seq(eqvFd, sumFd, minFd))
+      val syms = NoSymbols.withSorts(Seq(pairSort, sort)).withFunctions(Seq(eqvFd, qeqvFd, sumFd, minFd))
       assert(scala.util.Try(syms.ensureWellFormed).isFailure, sort)
     }
   }
@@ -225,6 +255,26 @@ class QuotientSuite extends UnrollingTestSuite {
     unsat(Not(E(insertID)(E(insertID)(ls, i), i) === E(insertID)(ls, i)))
     sat(Not(E(insertID)(ls, i) === ls))
   }
+  test("quotients of any shape") {
+    val i = Variable.fresh("i", IntegerType()); val j = Variable.fresh("j", IntegerType())
+    val a1 = Variable.fresh("a1", AQ); val a2 = Variable.fresh("a2", AQ)
+    val g = Variable.fresh("g", FunctionType(Seq(AQ), IntegerType()))
+    unsat(Not(one(E(BigInt(3))) === two(E(BigInt(1)), E(BigInt(2)))))
+    unsat(one(E(BigInt(3))) === two(E(BigInt(1)), E(BigInt(1))))
+    unsat(Not(two(i, j) === two(j, i)))
+    unsat(Not(two(i, j) === one(i + j)))
+    unsat(a1 === a2 && Not(E(totalID)(a1) === E(totalID)(a2)))
+    unsat(E(totalID)(a1) === E(totalID)(a2) && Not(a1 === a2))
+    unsat(Not(Application(g, Seq(two(i, j))) === Application(g, Seq(one(i + j)))))
+    unsat(Not(ElementOfSet(two(i, j), FiniteSet(Seq(one(j + i)), AQ))))
+    // a built value is read as it is built, and a free one has any representative
+    unsat(Not(two(i, j) `is` twoID))
+    unsat(Not(two(i, j).getField(leftID) === i))
+    sat(a1 === two(i, j) && (a1 `is` oneID))
+    sat(a1 === one(i) && (a1 `is` twoID) && Not(a1.getField(leftID) === i))
+    sat(Not(a1 === a2) && (a1 `is` oneID) && (a2 `is` twoID))
+  }
+
   test("the representative of a value that isn't known to be built is only equivalent") {
     val res = SimpleSolverAPI(program.getSolver).solveSAT(q1 === abs(x) && Not(q1.getField(repID) === x))
     assert(!res.isUNSAT, res)

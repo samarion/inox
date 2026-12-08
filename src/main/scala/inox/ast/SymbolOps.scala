@@ -1378,9 +1378,9 @@ trait SymbolOps extends TypeOps { self =>
   }
 
 
-  /** Whether `e` selects the representative of a value of a quotient (see [[Definitions.IsQuotient]]),
-    * which the solvers only know to be equivalent to the representation the value was built from,
-    * so that the simplifiers neither select it from a construction nor evaluate it. */
+  /** Whether `e` selects a field of a value of a quotient (see [[Definitions.IsQuotient]]): the
+    * simplifiers neither select it from a construction nor evaluate it, and leave it to the
+    * solvers and the evaluator to say what the value is read as. */
   def isQuotientRep(e: Expr): Boolean = e match {
     case ADTSelector(adt, _) => adt.getType match {
       case tpe: ADTType => lookupSort(tpe.id).exists(_.isQuotient)
