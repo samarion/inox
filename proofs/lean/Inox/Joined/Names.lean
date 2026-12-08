@@ -222,6 +222,10 @@ structure Link where
   `fnT` that apply them: arguments of these types are lowered to the closures that apply their
   codes through these functions (`Inox.Lowered.mkClo`) -/
   fg : List (Ty × Id) := []
+  /-- the functions of `fnT` that apply the function values of the types of `fg` and the
+  closures of the lambdas of `lm` that no variable of `ψ` is applied through, with the types of
+  these function values -/
+  gt : List (Id × Ty) := []
 
 /-- The type parameter that a type is. -/
 def tpOf : Ty → Option Id
@@ -399,7 +403,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   ⟨ρ, N.funs.eraseDups, κ, σ, μ, N.apps.eraseDups,
     N.vars.eraseDups, ((τv ++ τf).eraseDups).map (fun (a, c, _) => (a, c)),
     ((τv ++ τf).eraseDups).map (fun (a, _, s) => (a, s)), N.unints.eraseDups, θu ++ θf, [], [],
-    N.rapps.eraseDups, [], [], [], [], []⟩
+    N.rapps.eraseDups, [], [], [], [], [], []⟩
 
 /-- The link of the input with the query that `pairs` finds. -/
 def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.found R r)
@@ -647,7 +651,9 @@ value that `ψ` matches with it, or the type of the results of the applications 
 def Link.appTy (L : Link) (R : InputRead) (g : Id) : Option Ty :=
   match L.ψ.find? (·.2 == g) with
   | some (x, _) => L.xTy R x
-  | none => (L.ψr.find? (·.2 == g)).bind fun (x, _) => (L.xTy R x).bind resTyOf
+  | none => match L.ψr.find? (·.2 == g) with
+    | some (x, _) => (L.xTy R x).bind resTyOf
+    | none => L.gt.lookup g
 
 /-- The applications that call `g` are of function values of the type of `x`. -/
 def Link.sameApp (L : Link) (R : InputRead) (g x : Id) : Bool :=
@@ -673,7 +679,9 @@ def Link.resCode (L : Link) (g : Id) : Option Id :=
 theorem appTy_cases {L : Link} {R : InputRead} {g : Id} {T : Ty} (h : L.appTy R g = some T) :
     (∃ x, L.ψ.find? (·.2 == g) = some (x, g) ∧ L.xTy R x = some T) ∨
       (L.ψ.find? (·.2 == g) = none ∧ ∃ x T0, L.ψr.find? (·.2 == g) = some (x, g) ∧
-        L.xTy R x = some T0 ∧ resTyOf T0 = some T) := by
+        L.xTy R x = some T0 ∧ resTyOf T0 = some T) ∨
+      (L.ψ.find? (·.2 == g) = none ∧ L.ψr.find? (·.2 == g) = none ∧
+        L.gt.lookup g = some T) := by
   unfold Link.appTy at h
   split at h
   · next x g' hf =>
@@ -682,19 +690,24 @@ theorem appTy_cases {L : Link} {R : InputRead} {g : Id} {T : Ty} (h : L.appTy R 
     subst he
     exact .inl ⟨x, hf, h⟩
   · next hf =>
-    obtain ⟨⟨x, g'⟩, hf', h'⟩ := Option.bind_eq_some_iff.mp h
-    obtain ⟨T0, h1, h2⟩ := Option.bind_eq_some_iff.mp h'
-    have he := List.find?_some hf'
-    simp only [beq_iff_eq] at he
-    subst he
-    exact .inr ⟨hf, x, T0, hf', h1, h2⟩
+    split at h
+    · next x g' hf' =>
+      obtain ⟨T0, h1, h2⟩ := Option.bind_eq_some_iff.mp h
+      have he := List.find?_some hf'
+      simp only [beq_iff_eq] at he
+      subst he
+      exact .inr (.inl ⟨hf, x, T0, hf', h1, h2⟩)
+    · next hf' => exact .inr (.inr ⟨hf, hf', h⟩)
 
 theorem appTy_none {L : Link} {R : InputRead} {g : Id} (h1 : ∀ p ∈ L.ψ, p.2 ≠ g)
-    (h2 : ∀ p ∈ L.ψr, p.2 ≠ g) : L.appTy R g = none := by
+    (h2 : (∀ p ∈ L.ψr, p.2 ≠ g) ∧ ∀ p ∈ L.gt, p.1 ≠ g) : L.appTy R g = none := by
   unfold Link.appTy
   rw [List.find?_eq_none.mpr fun q hq he => h1 q hq (by simpa using he),
-    List.find?_eq_none.mpr fun q hq he => h2 q hq (by simpa using he)]
-  rfl
+    List.find?_eq_none.mpr fun q hq he => h2.1 q hq (by simpa using he)]
+  simp only
+  cases hl : L.gt.lookup g with
+  | none => rfl
+  | some T => exact absurd rfl (h2.2 _ (Inox.Lowered.mem_of_lookup hl))
 
 /-- The kind of a field of the input, at the type arguments of the instance of its sort that is
 matched: the code kind of the function that `ψ` matches with it, for a field of function values

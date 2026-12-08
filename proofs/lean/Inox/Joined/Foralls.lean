@@ -1080,7 +1080,7 @@ def unintsCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
       | some θ => θ.length == tps.length && (L.fieldFnTy R f).isNone) &&
     (R.vars.lookup f).isNone && (L.ψ.lookup f).isSome &&
     (sigsOf r.equations).all (·.name != c) && L.φ.all (·.2 != c) && L.ψ.all (·.2 != c) &&
-    L.ψr.all (·.2 != c) &&
+    L.ψr.all (·.2 != c) && L.gt.all (·.1 != c) &&
     (freeSigs r).any fun s => s.name == c && s.params.isEmpty && s.ret matches .IntegerType
 
 /-- The link `L` without the variables that the query doesn't have, and without the constructors
@@ -1202,11 +1202,22 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
       | _ => none
   -- the closed lambdas that variables of the query name, applied through the graphs of their
   -- variables
+  -- the graphs of the types of function values of parameters of function values and of the
+  -- lambdas, one for each type without refinements, which apply all their function values
+  let gTys : List Ty := (L.ψ.flatMap fun (x, _) => match L.xTy R x with
+      | some (.FunctionType Ts _) => Ts.filter (· matches .FunctionType _ _)
+      | _ => []) ++ F.lams.filterMap fun (y, _, _) => Γt.lookup y
+  let gTys := gTys.foldl (fun acc T =>
+    if acc.any (fun U => tyEq 100 (erase U) (erase T)) then acc else acc ++ [T]) []
+  let gt := gTys.zipIdx.map fun (T, i) => ("fnT$" ++ toString i, T)
+  let fg := gt.map fun (h, T) => (erase T, h)
   let lm := F.lams.foldl (fun acc (y, ps, b) =>
-    if L.lm.any (·.1 == y) || acc.any (·.1 == y) then acc else acc ++ [(y, ps, b, fnGraph y)]) []
-  let fnT := fnT ++ (lm.map fun (_, ps, _, h) => (h, ps.length)).filter fun (h, _) =>
-    fnT.all (·.1 != h)
-  { L with mg := mergesOf r, cs, μ := L.μ ++ μw, ω, fnT, lm := L.lm ++ lm }
+    if L.lm.any (·.1 == y) || acc.any (·.1 == y) then acc
+    else acc ++ [(y, ps, b, ((Γt.lookup y).bind (fnTyGraph fg)).getD (fnGraph y))]) []
+  let fnT := fnT ++ gt.filterMap fun (h, T) => match T with
+    | .FunctionType Ts _ => some (h, Ts.length)
+    | _ => none
+  { L with mg := mergesOf r, cs, μ := L.μ ++ μw, ω, fnT, lm := L.lm ++ lm, gt, fg }
 
 /-- The function `s` of Logos applies the function values of a type (a dispatcher of the
 reading with the hints for function values): the link answers it with no graph, its parameters
@@ -1268,6 +1279,51 @@ theorem lamFree_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id}
   split at hv
   · next As B hl => exact ⟨As, B, hl⟩
   · cases hv
+
+/-- The graph `p.1` of `gt` applies the function values of the type `p.2`, of parameters of
+`argL` and of a result that `resOk` reads as integers or Booleans: `fnT` gives it the number of
+parameters of the type, and it is no function of Logos and no function that the link names
+otherwise. -/
+def gtCheck (R : InputRead) (r : TermSteps) (L : Link) (p : Id × Ty) : Bool :=
+  match p.2 with
+  | .FunctionType Ts U =>
+    let S := L.plainSorts R
+    S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
+    Ts.all (argL S (L.instTargs R) L.τ) &&
+    [Ty.IntegerType, .BooleanType].any (resOk (dataOf r) L.μ L.τ U) &&
+    L.fnT.lookup p.1 == some Ts.length &&
+    L.ψ.all (·.2 != p.1) && L.ψr.all (·.2 != p.1) && L.υ.all (·.2 != p.1) &&
+    L.mg.all (fun m => m.2.1 != p.1 && m.2.2 != p.1) && L.cs.all (·.1 != p.1) &&
+    L.φ.all (·.2 != p.1) && r.equations.all (fun e => (sigOf e).name != p.1) &&
+    (freeSigs r).all (·.name != p.1) && (L.lm.lookup p.1).isNone
+  | _ => false
+
+theorem gtCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
+    (h : gtCheck R r L p = true) : ∃ Ts U, p.2 = .FunctionType Ts U ∧
+    (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) = true ∧
+    (∀ T ∈ Ts, ArgL (L.plainSorts R) (L.instTargs R) L.τ T) ∧
+    (∃ s, resOk (dataOf r) L.μ L.τ U s = true) ∧ L.fnT.lookup p.1 = some Ts.length ∧
+    (∀ q ∈ L.ψ, q.2 ≠ p.1) ∧ (∀ q ∈ L.ψr, q.2 ≠ p.1) ∧ (∀ q ∈ L.υ, q.2 ≠ p.1) ∧
+    (∀ m ∈ L.mg, m.2.1 ≠ p.1 ∧ m.2.2 ≠ p.1) ∧ (∀ q ∈ L.cs, q.1 ≠ p.1) ∧
+    (∀ q ∈ L.φ, q.2 ≠ p.1) ∧ (∀ e ∈ r.equations, (sigOf e).name ≠ p.1) ∧
+    (∀ s ∈ freeSigs r, s.name ≠ p.1) ∧ L.lm.lookup p.1 = none := by
+  unfold gtCheck at h
+  split at h
+  · next Ts U hp =>
+    simp only [Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq, beq_iff_eq,
+      Option.isNone_iff_eq_none] at h
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hS, hTs⟩, hres⟩, hfn⟩, hψ⟩, hψr⟩, hυ⟩, hmg⟩, hcs⟩, hφ⟩, he⟩, hf⟩,
+      hlm⟩ := h
+    obtain ⟨s, -, hs⟩ := List.any_eq_true.mp hres
+    exact ⟨Ts, U, hp, List.all_eq_true.mpr hS, fun T hT => argL_spec (hTs T hT), ⟨s, hs⟩, hfn, hψ, hψr, hυ, hmg, hcs,
+      hφ, he, hf, hlm⟩
+  · cases h
+
+theorem gtCheck_names {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
+    (h : gtCheck R r L p = true) : (∀ q ∈ L.φ, q.2 ≠ p.1) ∧
+    (∀ e ∈ r.equations, (sigOf e).name ≠ p.1) ∧ (∀ s ∈ freeSigs r, s.name ≠ p.1) := by
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, hφ, he, hf, -⟩ := gtCheck_spec h
+  exact ⟨hφ, he, hf⟩
 
 /-- The input is lowered to the program and the query that Logos reads from the certificate:
 the equations define every function that the query calls, each expression of the query is what a
@@ -1348,7 +1404,8 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
     L.mg.all (mergeCheck R r L) &&
     L.cs.all (constCheck R r L) &&
     invsBool R.funs R.sorts &&
-    L.lm.all (fun p => lamFree R r L p.1)
+    L.lm.all (fun p => lamFree R r L p.1) &&
+    L.gt.all (gtCheck R r L)
 
 /-- The functions of `φ` whose bodies are lowered without assuming refinements of results of
 calls, where those of `rf` are: those that remain where the others are left out, `n` times. -/

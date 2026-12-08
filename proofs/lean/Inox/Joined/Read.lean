@@ -414,9 +414,10 @@ def paramKind0 (τ : List (Id × Id)) (T : Ty) : LK :=
     | .BooleanType => .bool
     | T => fieldKindOfTy T
 
-/-- The graph of `fg` that applies the function values of the type `T`. -/
+/-- The graph of `fg` that applies the function values of the type `T`, without its
+refinements. -/
 def fnTyGraph (fg : List (Ty × Id)) (T : Ty) : Option Id :=
-  (fg.find? fun p => Inox.Lowered.tyEq 100 p.1 T).map (·.2)
+  (fg.find? fun p => Inox.Lowered.tyEq 100 p.1 (erase T)).map (·.2)
 
 /-- `paramKind0`, the tuples of the kinds of the components of a tuple, and, for a type of
 function values that `fg` gives a graph `h`, the closures that apply them through `h`. -/
