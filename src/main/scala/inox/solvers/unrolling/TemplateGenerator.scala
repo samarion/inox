@@ -669,16 +669,24 @@ trait TemplateGenerator { self: Templates =>
     /** The representations that the values of quotients are built from here. */
     val quotientBuilds: MutableMap[Variable, Expr] = MutableOrderedMap.empty
 
-    /** The values of quotients whose representatives were read under each path, which are typed once. */
-    val quotientReads: MutableSet[(Variable, Expr)] = LinkedHashSet.empty
+    /** The reads of the representatives of the values of quotients under each path. */
+    val quotientReads: MutableMap[(Variable, Expr), Variable] = MutableOrderedMap.empty
 
     /** Registers `abs`, the value of a quotient of type `tpe` built from the representation `rep`
       * under `guardVar`, which is related to the other values of its type that are built so (see
       * [[QuotientTemplates]]). */
-    def storeQuotient(guardVar: Variable, tpe: ADTType, rep: Expr, abs: Expr): Unit = {
+    def storeQuotient(guardVar: Variable, tpe: ADTType, rep: Expr, abs: Expr, built: Boolean): Unit = {
       val b = encodedCond(guardVar)
       val encoder = mkEncoder(localSubst)
-      types = types `merge` (b -> Typing(tpe, encoder(rep), QuotientValue(encoder(abs))))
+      types = types `merge` (b -> Typing(tpe, encoder(rep), QuotientValue(encoder(abs), built)))
+    }
+
+    /** Registers `rep`, the read of the representative of the value `value` of the quotient `tpe`
+      * under `guardVar`, which is defined once the value is known (see [[QuotientTemplates]]). */
+    def storeQuotientRead(guardVar: Variable, tpe: ADTType, value: Expr, rep: Expr): Unit = {
+      val b = encodedCond(guardVar)
+      val encoder = mkEncoder(localSubst)
+      types = types `merge` (b -> Typing(tpe, encoder(value), QuotientRead(encoder(rep))))
     }
 
     @inline def localSubst: Map[Variable, Encoded] =
@@ -1031,7 +1039,7 @@ trait TemplateGenerator { self: Templates =>
         val newExpr = Variable.fresh("abs", tpe, true)
         storeExpr(newExpr)
         storeDefinition(pathVar, newExpr, quotientClass(tpe, rr), ADT(id, tps, Seq(rr)))
-        storeQuotient(pathVar, tpe, rr, newExpr)
+        storeQuotient(pathVar, tpe, rr, newExpr, built = true)
         quotientBuilds(newExpr) = rr
         newExpr
 
@@ -1059,18 +1067,29 @@ trait TemplateGenerator { self: Templates =>
         storeGuarded(pathVar, Equals(newExpr, rec(pathVar, definition, pol)), "quotient-equality")
         newExpr
 
-      case sel @ ADTSelector(e, id) if isQuotientType(e.getType) =>
-        // The value whose representative is read is the class of that representative, as a free
-        // value of the quotient is, and the representative is a value of the representation's
-        // type. This relates the representative to the representations that the value is built
-        // from, if any, which it is equivalent to (see [[QuotientTemplates]]).
-        val re = rec(pathVar, e, None)
-        if (quotientReads.add(pathVar -> re)) {
-          val (typing, typingClauses) = mkTypeClauses(pathVar, e.getType, re, localSubst)(using FreeGenerator)
-          storeGuarded(pathVar, typing, "quotient-representative")
-          builder ++= typingClauses
+      case sel @ ADTSelector(e, id) if isQuotientType(e.getType) && !relatingQuotients =>
+        // The representative of a value that is built from a representation is read as that
+        // representation: the functions of the program respect the equivalence, so they are the
+        // same of any representation of the value (see [[QuotientTemplates]]). A value that is
+        // built here is known, and the others are once the template is instantiated.
+        rec(pathVar, e, None) match {
+          case v: Variable if quotientBuilds.contains(v) => quotientBuilds(v)
+          case re => quotientReads.getOrElseUpdate(pathVar -> re, {
+            val newExpr = Variable.fresh("rep", sel.getType, true)
+            storeExpr(newExpr)
+            storeMeaning(newExpr, ADTSelector(re, id))
+            // a value that isn't a variable is in a clause, so that its calls are unfolded
+            re match {
+              case _: Variable =>
+              case _ =>
+                val value = Variable.fresh("q", e.getType, true)
+                storeExpr(value)
+                storeDefinition(pathVar, value, re)
+            }
+            storeQuotientRead(pathVar, e.getType.asInstanceOf[ADTType], re, newExpr)
+            newExpr
+          })
         }
-        ADTSelector(re, id)
 
       // the values of a quotient have its only constructor
       case IsConstructor(e, _) if isQuotientType(e.getType) =>
@@ -1351,7 +1370,7 @@ trait TemplateGenerator { self: Templates =>
             storeDefinition(pathVar, abs, quotientClass(adt, rep),
               ADT(sort.constructors.head.id, adt.tps, Seq(rep)))
             // the value is registered as itself, so that it is registered once however often it is typed
-            storeQuotient(pathVar, adt, rep, expr)
+            storeQuotient(pathVar, adt, rep, expr, built = false)
             Equals(expr, abs)
           })
           .getOrElse(BooleanLiteral(true))

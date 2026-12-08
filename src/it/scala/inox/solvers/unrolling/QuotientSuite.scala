@@ -40,6 +40,15 @@ class QuotientSuite extends UnrollingTestSuite {
     val r = q.getField(repID)
     if_ (r.getField(aID) <= r.getField(bID)) { r.getField(aID) } else_ { r.getField(bID) } }) }
 
+  // A function that builds a value of the quotient from another
+  val swapID = FreshIdentifier("swap")
+  val swapFd = mkFunDef(swapID)() { _ => (Seq("q" :: Q), Q, { case Seq(q) =>
+    abs(ADT(pairID, Seq(), Seq(q.getField(repID).getField(bID), q.getField(repID).getField(aID)))) }) }
+
+  // A function that doesn't respect the equivalence, which the solvers assume no function does
+  val firstID = FreshIdentifier("first")
+  val firstFd = mkFunDef(firstID)() { _ => (Seq("q" :: Q), IntegerType(), { case Seq(q) => q.getField(repID).getField(aID) }) }
+
   // A generic quotient: pairs of `T` in any order
   val gpairID = FreshIdentifier("GPair")
   val gaID = FreshIdentifier("a"); val gbID = FreshIdentifier("b")
@@ -71,7 +80,7 @@ class QuotientSuite extends UnrollingTestSuite {
   val oqSort = mkSort(oqID, IsQuotient(oeqvID))() { _ => Seq((oabsID, Seq(ValDef(orepID, T(opairID)())))) }
 
   val symbols = NoSymbols.withSorts(Seq(pairSort, qSort, gpairSort, gqSort, listSort, opairSort, oqSort))
-    .withFunctions(Seq(eqvFd, sumFd, minFd, geqvFd, oinvFd, oeqvFd))
+    .withFunctions(Seq(eqvFd, sumFd, minFd, swapFd, firstFd, geqvFd, oinvFd, oeqvFd))
   val program = InoxProgram(symbols)
 
   def pair(a: Int, b: Int) = ADT(pairID, Seq(), Seq(E(BigInt(a)), E(BigInt(b))))
@@ -176,11 +185,23 @@ class QuotientSuite extends UnrollingTestSuite {
   test("distinct values") { sat(Not(q1 === q2)) }
   test("distinct constructions") { sat(Not(abs(x) === abs(y))) }
   test("equal values with different representations") { sat(abs(x) === abs(y) && Not(x === y)) }
-  test("the representative is not the representation") {
-    // `rep(abs(x))` is `x` in the evaluator, and only equivalent to it in the solvers: the formula reads
-    // the representation without respecting the equivalence, so its counterexamples don't evaluate
-    val res = SimpleSolverAPI(program.getSolver).solveSAT(Not(abs(x).getField(repID) === x))
+  test("the representative of a built value is its representation") {
+    // as in the evaluator: a value that is known to be built from a representation is read as it
+    unsat(Not(abs(x).getField(repID) === x))
+    unsat(Not(E(minID)(abs(pair(3, 1))) === E(BigInt(1))))
+    unsat(Not(E(firstID)(abs(x)) === x.getField(aID)))
+  }
+  test("the representative of a value that a call builds is its representation") {
+    // the value is known once the call is unfolded, whichever of the call and the read comes first
+    unsat(Not(E(swapID)(abs(x)).getField(repID) === ADT(pairID, Seq(), Seq(x.getField(bID), x.getField(aID)))))
+    unsat(Not(E(firstID)(E(swapID)(E(swapID)(abs(pair(1, 2))))) === E(BigInt(1))))
+    unsat(Not(E(swapID)(q1) === q1))
+    sat(E(firstID)(E(swapID)(abs(x))) === E(BigInt(7)))
+  }
+  test("the representative of a value that isn't known to be built is only equivalent") {
+    val res = SimpleSolverAPI(program.getSolver).solveSAT(q1 === abs(x) && Not(q1.getField(repID) === x))
     assert(!res.isUNSAT, res)
+    unsat(q1 === abs(x) && Not(E(eqvID)(q1.getField(repID), x)))
   }
   test("free values in sets") { sat(ElementOfSet(q1, s) && Not(ElementOfSet(q2, s)) && E(sumID)(q1) === E(sumID)(q2)) }
   test("values of free functions") { ctx ?=>
