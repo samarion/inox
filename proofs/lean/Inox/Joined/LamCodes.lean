@@ -122,7 +122,8 @@ captures, outside programs that compare functions: the closure in the environmen
 of these variables only. -/
 noncomputable def lamNorm (P : Program) : Value → Value
   | .ClosureV ps b (.Env tys vs) => open Classical in
-    if ¬IsExt P ∧ inScope (param_ids ps ++ capsOf ps b) b = true then
+    if ¬IsExt P ∧ (param_types ps).all intOrBool = true ∧
+        inScope (param_ids ps ++ capsOf ps b) b = true then
       .ClosureV ps b (.Env [] (canon (capsOf ps b) vs))
     else .ClosureV ps b (.Env tys vs)
   | v => v
@@ -152,9 +153,9 @@ theorem apply_lamNorm {O : Oracle} (hO : O.Sound) (P : Program) (u : Value) (xs 
       fun x hx => (lookup_canon _ vs x hx).symm
     refine ⟨fun ⟨n, hn⟩ => ⟨n, ?_⟩, fun ⟨n, hn⟩ => ⟨n, ?_⟩⟩
     · rw [← Inox.FMono.fapply_none hO] at hn ⊢
-      exact (fapply_scoped hO h.2 hv xs r).mp hn
+      exact (fapply_scoped hO h.2.2 hv xs r).mp hn
     · rw [← Inox.FMono.fapply_none hO] at hn ⊢
-      exact (fapply_scoped hO h.2 hv xs r).mpr hn
+      exact (fapply_scoped hO h.2.2 hv xs r).mpr hn
   · exact Iff.rfl
 
 theorem codesBeh_lamCode {O : Oracle} (hO : O.Sound) (P : Program) :
@@ -164,11 +165,13 @@ theorem codesBeh_lamCode {O : Oracle} (hO : O.Sound) (P : Program) :
 /-- The closures of a lambda whose captured variables have the same values have one code,
 outside programs that compare functions. -/
 theorem lamCode_clo {O : Oracle} {P : Program} {ps : List Param} {b : Expr} (hE : ¬IsExt P)
+    (hp : (param_types ps).all intOrBool = true)
     (hs : inScope (param_ids ps ++ capsOf ps b) b = true) {tys tys' : List TypeBinding}
     {vs vs' : List Binding} (hv : ∀ x ∈ capsOf ps b, lookup_var vs x = lookup_var vs' x) :
     lamCode O P (.ClosureV ps b (.Env tys vs)) = lamCode O P (.ClosureV ps b (.Env tys' vs')) := by
   have hc : canon (capsOf ps b) vs = canon (capsOf ps b) vs' := canon_congr _ hv
   simp only [lamCode, lamNorm]
-  rw [if_pos (show ¬IsExt P ∧ _ from ⟨hE, hs⟩), if_pos (show ¬IsExt P ∧ _ from ⟨hE, hs⟩), hc]
+  rw [if_pos (show ¬IsExt P ∧ _ from ⟨hE, hp, hs⟩), if_pos (show ¬IsExt P ∧ _ from ⟨hE, hp, hs⟩),
+    hc]
 
 end Inox.Joined

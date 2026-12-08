@@ -18,7 +18,22 @@ theorem fcall_nil_tenv {G : Graph} {O : Oracle} {P : Program} {n : Int} (f : Id)
     cases ids <;> rfl
   simp only [this]
 
-set_option maxHeartbeats 400000 in
+theorem tyL_types {S : LSig} {O : Oracle} {Θ : List (Id × Ty)} {env env' : Env}
+    (h : TyOk O Θ env ∧ LamTy S env) (he : env_types env' = env_types env) :
+    TyOk O Θ env' ∧ LamTy S env' := ⟨tyOk_types h.1 he, lamTy_types h.2 he⟩
+
+/-- Where the signature lowers lambdas, the functions have no type parameters. -/
+def NoTP (S : LSig) (Ps : Program) : Prop :=
+  (∀ c, S.lams c = none) ∨ ∀ f tparams ps b, FunIn f tparams ps b Ps → tparams = []
+
+theorem lamTy_bind {S : LSig} {Ps : Program} (hTP : NoTP S Ps) {f : Id} {tparams ps : List Id}
+    {b : Expr} (hf : FunIn f tparams ps b Ps) (tps : List Ty) (tys : List TypeBinding)
+    (bs : List Binding) : LamTy S (.Env (bind_types tparams tps tys) bs) := by
+  rcases hTP with h | h
+  · exact .inr h
+  · rw [h f tparams ps b hf]; exact .inl (by simp [env_types, bind_types])
+
+set_option maxHeartbeats 800000 in
 /-- Where an expression of the input evaluates to a value with some fuel, the expression that it
 is lowered to evaluates to a value that relates to it with that fuel or more, when the variables
 have their values with the fuel `B` or more, and the value is of the kind of the relation. The
@@ -39,7 +54,7 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
-      (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
+      env_types env = [] → (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
         lookup_var (env_vars env) p.1 = .Ok w) →
       Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
         B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
@@ -51,11 +66,11 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
         feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
-    (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) :
+    (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hTP : NoTP S Ps) :
     ∀ (n : Nat) {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
       Lowers (S.at Θ) Γ e e' k →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
-        TyOk O Θ env → ∀ (fuel : Int), fuel ≤ n → ∀ (v : Value), feval noGraph O Ps fuel env e =
+        TyOk O Θ env ∧ LamTy S env → ∀ (fuel : Int), fuel ≤ n → ∀ (v : Value), feval noGraph O Ps fuel env e =
             .Ok v →
           Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.ctors C k v v' ∧
             ∃ B' : Int, (S.urefs = [] → B' ≤ max (max fuel 0 + 2) B) ∧
@@ -81,7 +96,7 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
       obtain ⟨hk, v', rv, Ne2, Ue2, e2⟩ := ihb (max (max fuel Bf) (max fuel Ne1)) _ env'
         (envOk_letIn (envOk_mono hΓ (by omega)) hka ra (fun f hf => e1 f (by omega)))
-        (tyOk_types hTy (by cases env; rfl))
+        (tyL_types hTy (by cases env; rfl))
         fuel hfn v hv
       exact ⟨hk, v', rv, (max Bf (max Ne1 Ne2)),
           fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => e2 f (by omega)⟩
@@ -91,7 +106,7 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
     split at hv
-    · exact ihb Bf _ env' (envOk_letDrop hΓ) (tyOk_types hTy (by cases env; rfl)) fuel hfn v hv
+    · exact ihb Bf _ env' (envOk_letDrop hΓ) (tyL_types hTy (by cases env; rfl)) fuel hfn v hv
     · cases hv
     · cases hv
   | int n =>
@@ -1771,7 +1786,8 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       rw [fcall_nil_tenv] at this
       exact this
     obtain ⟨hHas, j, B, ps', hC, hB, hnd, hlen, gc, hgc, hgcv⟩ :=
-      hLam c ps b h n caps hl env hcaps
+      hLam c ps b h n caps hl env (hTy.2.resolve_right fun hn => by simp [LSig.at, hn c] at hl)
+        hcaps
     refine ⟨hHas, mkClo h ps' j, ⟨j, ps', .code hC hB, rfl, hnd, hlen⟩, max Bf 1,
       fun _ => by omega, fun f' hf' => ?_⟩
     simp only [feval, feval_list]
@@ -2292,10 +2308,11 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
           | none => []) (Env.Env (bind_types tparams tps (env_types env)) bs) := by
         rcases hfi : S.finst f with _ | θ
         · exact tyOk_nil _ _
-        · exact tyOk_bind hO (tysAt_resolve hO hTy (hi θ hfi))
+        · exact tyOk_bind hO (tysAt_resolve hO hTy.1 (hi θ hfi))
       obtain ⟨hk, v', rv, Ne2, Ue2, e2⟩ := ihn m (Nat.lt_succ_self m) hlow 0
         (Env.Env (bind_types tparams tps (env_types env)) bs)
-        (Env.Env (bind_types [] tps' (env_types env')) bs') (envOk_params hl 0) hTyf (fuel - 1)
+        (Env.Env (bind_types [] tps' (env_types env')) bs') (envOk_params hl 0)
+        ⟨hTyf, lamTy_bind hTP hFS _ _ _⟩ (fuel - 1)
         (by omega) v hbody
       refine ⟨hk, v', rv, (max Bf (max Ne1 (Ne2 + 1))),
         fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f' hf' => ?_⟩
@@ -2397,7 +2414,7 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     split at hv
     · next vs hvs =>
       have hu' : unintEvalAt O Ps fuel f θ vs = .Ok v := by
-        rw [← feval_unintAt (tysAt_resolve hO hTy ht) hvs]; simp only [feval, hvs]; exact hv
+        rw [← feval_unintAt (tysAt_resolve hO hTy.1 ht) hvs]; simp only [feval, hvs]; exact hv
       have hpos : ¬ fuel ≤ 0 := by
         intro h0; simp [unintEvalAt, h0] at hu'
       obtain ⟨w, j, B, hcd, hc, hb, hfa, gc, hgc, hgcv⟩ := hUnT f θ c g hu fuel vs v hu'
@@ -2448,7 +2465,7 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       obtain ⟨fuel0, bs, hbs, hpred⟩ := hRef f xs r pred hr c g ks k hu hg fuel vs v hHas hu'
       have hE := envOk_ref (B := max fuel (max Bf Ne1)) (r := r) (tys := []) hHas hvrs
         (fun f' hf' => eval_tuple_inv (e1 f' (by omega))) hbs hkr rr ecall
-      obtain ⟨_, pv, rp, Bp, hp'⟩ := hBase hne m _ _ _ _ hp _ _ _ hE fuel0 _ hpred
+      obtain ⟨_, pv, rp, Bp, hp'⟩ := hBase hne m _ _ _ _ hp _ _ _ hE (.inl rfl) fuel0 _ hpred
       rw [vr_bool rp] at hp'
       refine ⟨hkr, r', rr, max (max Bf Ne1) Bp, fun hu => absurd hu hne, fun f' hf' => ?_⟩
       simp [feval, feval_bool, hp' f' (by omega), ecall f' (by omega)]
@@ -2484,7 +2501,7 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       have hTy0 : TyOk O Θ (Env.Env (bind_types tparams tps (env_types env)) bs) := by
         have h0' : Θ = [] := h0
         subst h0'; exact tyOk_nil _ _
-      obtain ⟨hk, v', rv, Ne2, Ue2, e2⟩ := ihb Bf _ env' hE hTy0 (fuel - 1) (by omega) v hbody
+      obtain ⟨hk, v', rv, Ne2, Ue2, e2⟩ := ihb Bf _ env' hE ⟨hTy0, lamTy_bind hTP hFS _ _ _⟩ (fuel - 1) (by omega) v hbody
       exact ⟨hk, v', rv, (max Bf Ne2), fun hu => by have := Ue2 hu; omega, fun f' hf' => e2 f'
           (by omega)⟩
     · cases hv
@@ -2587,7 +2604,7 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
                   (append_env bs [])) := by
                 have h0' : Θ = [] := h0
                 subst h0'; exact tyOk_nil _ _
-              obtain ⟨hk, v', rv, Ne2, Ue2, e2⟩ := ihb Bf _ env' hE hTy0 (fuel - 1) (by omega) v hv
+              obtain ⟨hk, v', rv, Ne2, Ue2, e2⟩ := ihb Bf _ env' hE ⟨hTy0, lamTy_bind hTP hFS _ _ _⟩ (fuel - 1) (by omega) v hv
               exact ⟨hk, v', rv, (max Bf Ne2), fun hu => by have := Ue2 hu; omega,
                 fun f' hf' => e2 f' (by omega)⟩
             · cases hv

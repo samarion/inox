@@ -1292,7 +1292,8 @@ that compare functions, with its free variables among its parameters, applied th
 result is the type of its body of integer and Boolean operations (`ibTy`). -/
 def lamCheck (R : InputRead) (L : Link) : Id × List Param × Expr × Id → Bool
   | (_, ps, b, h) =>
-    !R.extEq &&
+    !R.extEq && (param_types ps).all intOrBool &&
+    R.funs.all (fun fd => match fd with | .FunDef _ tps _ _ => tps.isEmpty) &&
     (capsOf ps b).isEmpty && Inox.Scoped.inScope (param_ids ps) b && L.fnT.lookup h == some ps.length &&
     match L.appTy R h with
     | some (.FunctionType Ts U) =>
@@ -5082,13 +5083,13 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       rw [hLfnT, hLap] at h'
       exact h'
     have hLam : ∀ {Pq : Program} c ps b h n caps, (L.sig R).lams c = some (ps, b, h, n, caps) →
-        ∀ env, (∀ p ∈ caps, ∃ w fuel, fcall (appGraph cd O R L (codes cd)) O Pq fuel
+        ∀ env, env_types env = [] → (∀ p ∈ caps, ∃ w fuel, fcall (appGraph cd O R L (codes cd)) O Pq fuel
           p.2 [] [] [] = .Ok w ∧ lookup_var (env_vars env) p.1 = .Ok w) →
         Has (L.sig R).kinds (CodeTy O R L) (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps',
           (codes cd) j = some B ∧ B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧
           (param_ids ps').length = n ∧
           ∃ gc, appGraph cd O R L (codes cd) c = some gc ∧ gc [] = .Ok (mkClo h ps' j) := by
-      intro _ c ps b h n caps hl env _
+      intro _ c ps b h n caps hl env _ _
       simp only [Link.sig, Option.map_eq_some_iff] at hl
       obtain ⟨⟨ps0, b0, h0⟩, hlk, he⟩ := hl
       simp only [Prod.mk.injEq] at he
@@ -5097,7 +5098,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       have hmem := Inox.Lowered.mem_of_lookup hlk
       have hc := hlc _ hmem
       simp only [lamCheck, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at hc
-      obtain ⟨⟨⟨⟨hext, hcaps⟩, hsc⟩, -⟩, hty⟩ := hc
+      obtain ⟨⟨⟨⟨⟨⟨hext, hpi⟩, -⟩, hcaps⟩, hsc⟩, -⟩, hty⟩ := hc
       split at hty
       · next Ts U hT =>
         simp only [Bool.and_eq_true] at hty
@@ -5115,7 +5116,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
             cd (.ClosureV ps0 b0 (.Env [] [])), _, Inox.Lowered.fnParams ps0.length,
             codes_eq _ _, ?_, Inox.Lowered.fnParams_nodup _, Inox.Lowered.fnParams_length _,
             _, lam_graph hlk hTn hυc hmc hcsc', rfl⟩
-          exact lamCode_clo hE (by rw [hcaps, List.append_nil]; exact hsc)
+          exact lamCode_clo hE hpi (by rw [hcaps, List.append_nil]; exact hsc)
             (fun x hx => by rw [hcaps] at hx; cases hx)
         · cases hib
       · cases hty
@@ -5468,11 +5469,24 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       · rw [h0] at hr; cases hr
       · rw [h0] at hr
         exact ref_holds hO hit hυ hψ f xs y pred hr
+    -- where the link names lambdas, the functions of the input have no type parameters
+    have hTP : Inox.Lowered.NoTP (L.sig R) R.program := by
+      cases hlm : L.lm with
+      | nil => exact .inl fun c => by simp [Link.sig, hlm]
+      | cons p ps =>
+        have h' := hlc p (by rw [hlm]; exact List.mem_cons_self)
+        obtain ⟨c0, ps0, b0, h0⟩ := p
+        simp only [lamCheck, Bool.and_eq_true, List.all_eq_true] at h'
+        refine .inr fun f tparams ps' b' hf => ?_
+        have hm := Inox.Bridge.lookup_fun_mem (show lookup_fun R.funs f = _ from hf)
+        have := h'.1.1.1.1.2 _ hm
+        simpa using this
     have hBase : (L.sig R).urefs ≠ [] →
         BaseSound (appGraph cd O R L (codes cd)) O R.program (linkProgram R r L0)
           (codes cd) (CodeTy O R L)
           (L.sig R) := fun _ =>
       base_sound hO hFb hC (fun f g ks k h => hGf f g ks k (rfuns_funs h).1) hApp hUn hUnT hLam hInl
+        hTP
     have hMerge : Inox.Lowered.MapsOk (appGraph cd O R L (codes cd)) O
         (linkProgram R r L0) (L.sig R) := by
       refine ⟨fun g h => ?_, fun g h => ?_⟩
@@ -5529,7 +5543,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     simp only [Bool.or_eq_true, Bool.and_eq_true, List.isEmpty_iff] at hqq
     rcases hqq with hqq | ⟨hNR, hqq⟩
     · obtain ⟨B', hB'⟩ := holds_sound hO hF hC hGf hApp hUn hUnT hLam hInl
-        hRef hMerge hBase rfl (Pc := R.sorted) ⟨rfl, rfl⟩
+        hRef hMerge hBase hTP rfl (Pc := R.sorted) ⟨rfl, rfl⟩
         (fun _ _ _ hd ht => dsorts_has hO hd ht) hBI hPT hUp rfl hEnv hW
             1000 q (lamSub L q')
         (max (max n (max Nt0 Nf)) 0)
@@ -5551,7 +5565,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         rw [hO.has_type] at ht
         revert ht
         cases g y <;> simp [WitV]
-      obtain ⟨B', hB'⟩ := lets_sound hO hF hC hGf hApp hUn hUnT hLam hInl hRef hMerge hBase rfl hNR hUp
+      obtain ⟨B', hB'⟩ := lets_sound hO hF hC hGf hApp hUn hUnT hLam hInl hRef hMerge hBase hTP rfl hNR hUp
         hSk 1000 _ [] [] _ q (lamSub L q') (max (max n (max Nt0 Nf)) 0) (le_max_right _ _) rfl hEnv (by simp)
         (by simp) hqq hqN
       exact ⟨_, hB'⟩
