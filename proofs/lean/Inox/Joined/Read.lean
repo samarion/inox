@@ -159,13 +159,14 @@ def isCurried : Ty → Bool
   | .FunctionType Ts (.FunctionType Ts' U) => Ts.all intOrBool && Ts'.all intOrBool && intOrBool U
   | _ => false
 
-/-- The type of function values that are read: of parameters that are integers, of datatypes
-or of type parameters, and of an integer, Boolean, type parameter or datatype without type
-arguments result, or curried (`isCurried`). -/
+/-- The type of function values that are read: of parameters that are integers, Booleans, of
+datatypes, of type parameters, tuples or function values, and of an integer, Boolean, type
+parameter or datatype without type arguments result, or curried (`isCurried`). -/
 def isFunTy : Ty → Bool
   | .FunctionType Ts U =>
     Ts.all (fun T => T matches .IntegerType || T matches .BooleanType ||
-      T matches .ADTType _ _ || T matches .TypeParameter _ || T matches .TupleType _) &&
+      T matches .ADTType _ _ || T matches .TypeParameter _ || T matches .TupleType _ ||
+      T matches .FunctionType _ _) &&
       (U matches .IntegerType || U matches .BooleanType || U matches .TypeParameter _ ||
         U matches .ADTType _ []) || isCurried (.FunctionType Ts U)
   | _ => false

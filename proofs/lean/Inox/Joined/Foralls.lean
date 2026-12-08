@@ -1205,7 +1205,7 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
   -- the graphs of the types of function values of parameters of function values and of the
   -- lambdas, one for each type without refinements, which apply all their function values
   let gTys : List Ty := (L.ψ.flatMap fun (x, _) => match L.xTy R x with
-      | some (.FunctionType Ts _) => Ts.filter (· matches .FunctionType _ _)
+      | some (.FunctionType Ts _) => (Ts.filter (· matches .FunctionType _ _)).map plainTy
       | _ => []) ++ F.lams.filterMap fun (y, _, _) => Γt.lookup y
   let gTys := gTys.foldl (fun acc T =>
     if acc.any (fun U => tyEq 100 (erase U) (erase T)) then acc else acc ++ [T]) []
