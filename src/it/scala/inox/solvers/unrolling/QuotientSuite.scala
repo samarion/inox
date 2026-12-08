@@ -102,6 +102,16 @@ class QuotientSuite extends UnrollingTestSuite {
     val r = ADT(oabsID, Seq(), Seq(ADT(opairID, Seq(), Seq(E(BigInt(0)), E(BigInt(5)))))).getField(orepID)
     unsat(r.getField(oaID) > r.getField(obID))
   }
+  test("the representative of a construction that is read out of a datatype") {
+    unsat(Not(E(eqvID)(cons(Q, abs(x), nil(Q)).getField(headID).getField(repID), x)))
+    val l = Variable.fresh("l", T(listID)(Q))
+    unsat((l `is` consID) && l.getField(headID) === abs(x) && Not(E(eqvID)(l.getField(headID).getField(repID), x)))
+  }
+  test("values that nothing compares are related") {
+    // by the congruence of `f`, and by the elements of a set
+    unsat(E(eqvID)(x, y) && Not(Application(f, Seq(abs(x))) === Application(f, Seq(abs(y)))))
+    unsat(E(eqvID)(q1.getField(repID), x) && ElementOfSet(q1, s) && Not(ElementOfSet(abs(x), s)))
+  }
   test("a free value is the class of its representative") { unsat(Not(abs(q1.getField(repID)) === q1)) }
   test("free values with equivalent representatives are equal") {
     unsat(E(eqvID)(q1.getField(repID), q2.getField(repID)) && Not(q1 === q2))
