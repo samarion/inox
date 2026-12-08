@@ -65,7 +65,8 @@ that the elements have an equality that is an equivalence. `BagNames.lean`
 checks all of these definitions in a program (`bagsCheck`), each with its own
 names, such as the type parameter of each function and the variable of the
 quantifier of `equals`, which it reads from the definition of `get`
-(`namesOfGet`) rather than from the names Inox gives them, and `BagValues.lean`
+(`namesOfGet`, of the `get` among the definitions that the `encoders` witness
+gives for the encoder of bags) rather than from the names Inox gives them, and `BagValues.lean`
 gives the encoding of the bags of a solution (`encodeEntries`): a bag of its
 type is canonical (`canon_of_typed`), and its encoding is of the encoder's
 datatype (`has_type_entries`, `ofTy_entries`) and relates to it
@@ -341,6 +342,17 @@ the conditions of a dispatcher of functions from integers, Booleans and
 bit-vectors to one of these (`appSig_ext`): function values with the same
 integer have the same values, with some fuel, and the semantics compares two of
 them equal exactly when they have the same integer.
+
+Where the certificate compares functions (its `function-equality` isn't
+`none`), the reader reads an equality of values of a type that contains
+functions (of function values, or of tuples, datatypes, sets, bags or maps
+with components, fields or elements that do) as the extensional equality of
+the semantics, the proposition `ExtEquals`, and the connectives, conditionals
+and quantifiers over such a proposition as propositional ones
+([`PropRead.lean`](../Inox/PropRead.lean)). A constraint that is then a
+proposition is satisfied where the oracle says that it holds, and a Boolean
+one where it evaluates to `true` (`QHolds`). The theorems on the lowering
+of the input only apply to Boolean constraints (`boolQuery`).
 
 The theorems of the check are of the program of the certificate with either
 equality of functions (`programWithR … fe`). The program that doesn't compare
@@ -1217,8 +1229,13 @@ inputs of variables of the integers, the Booleans and the bags of integers,
 with no functions or datatypes of their own. `no_input_solution_bagsTr` is the
 variant that trusts the facts that the check on the terms doesn't cover.
 
-The constraints of `expressions/bags` with one bag operation and no bag
-literal have no solution so.
+A bag literal of one element with a positive multiplicity, `(bag.singleton e
+n)`, is encoded as the `Node` of a `Leaf` and of the `Elem` of `e` and `n`, under
+an `ite` whose condition is `false` (the encoder's test for the elements before
+it, of which there are none): `Encodes.single`, which `encodesCheck` checks.
+
+The constraints of `expressions/bags` with one bag operation, and those with
+bag literals of one element, have no solution so.
 
 ## The variants that trust something
 

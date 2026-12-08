@@ -364,6 +364,8 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
     | none => none
   let others := [("the refinements of the fields of Logos are those of the input",
       Inox.Joined.typedCheck R r L), ("the types of function variables are read", R.funTysOk),
+    ("the constraints are Boolean, not propositions such as extensional equalities",
+      R.boolQuery),
     (s!"the types of the variables are those of their refined types: " ++
       s!"{(R.vars.filter fun (x, T) => match R.funTys.lookup x with
         | some T' => !tyEq 100 (plainTy T') T

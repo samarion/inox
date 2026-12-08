@@ -4961,6 +4961,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
     (htrustF : InputTrusted O R r L0)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
+    (hbq : R.boolQuery = true)
     (hit : R.InterpsTyped O) :
     ∀ vs, ¬ InputSolution O R vs := by
   intro vs ⟨hvsT, hff, bs, hbs, hsol⟩
@@ -5494,7 +5495,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
         feval noGraph O R.program m (.Env [] bs) e = .Ok (.BoolV true) := by
       intro e he
       obtain ⟨e0, he0, hfe⟩ := List.mem_map.mp he
-      obtain ⟨n1, hn1⟩ := hsol e0 he0
+      obtain ⟨n1, hn1⟩ := (hsol e0 he0).bool (InputRead.boolQuery_spec hbq he0)
       obtain ⟨_, hm, hx1⟩ := finalOf_refines hO R e0 n1 _ _ (hfacts' n1) hn1
       rw [Inox.Closures.ext_bool hx1, hfe] at hm
       exact ⟨n1, fun m hm' => (Inox.FMono.feval_mono_all hO hm' e _).ok
@@ -5790,7 +5791,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
           simp only [feval, feval_bool, hlv y hy hpre hnw hyb, hn, Bool.not_true, Bool.not_false]⟩
       · cases hlit
     obtain ⟨q0, hq0, hfq⟩ := List.mem_map.mp hqf
-    obtain ⟨n, hn0⟩ := hsol q0 hq0
+    obtain ⟨n, hn0⟩ := (hsol q0 hq0).bool (InputRead.boolQuery_spec hbq hq0)
     obtain ⟨_, hn, hx⟩ := finalOf_refines hO R q0 n _ _ (hfacts' n) hn0
     rw [Inox.Closures.ext_bool hx, hfq] at hn
     obtain ⟨Nt0, hNt0⟩ := fuel_all _ (typings_hold hO hBI hbs hvsI)
@@ -5960,7 +5961,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
             smKind, ekOf, Option.map_some, lowTy, List.map_congr_left hid, List.map_id_fun, id_eq,
             List.map_id']
         · obtain ⟨a, rfl⟩ := hints w hw
-          obtain ⟨n, hn⟩ := hsol _ hqm
+          obtain ⟨n, hn⟩ := (hsol _ hqm).bool (InputRead.boolQuery_spec hbq hqm)
           exact ⟨⟨a, rfl⟩, setForall_members hO hxy hsh hpv hv1 hints hn a hw⟩
     · exact (hfp : False).elim
   refine no_solution_of_reachedTrAt (Rf := L0.refinements R) (Rr := resultRefsOf R r L0)
@@ -6096,11 +6097,12 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound) (h
       (appRefsOf R r L0) = true)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
+    (hbq : R.boolQuery = true)
     (hit : R.InterpsTyped O) :
     ∀ vs, ¬ InputSolution O R vs := by
   simp only [reachedCheckU, Bool.and_eq_true] at hreached
   exact no_input_solution_atTr sound hO hRsp hty hAccept hr hcheck htrust hsrc hreached.1
-    (fun _ _ _ _ _ => factsHoldExcept_of_all hreached.2) hlink htyped hft hfnT hinst hit
+    (fun _ _ _ _ _ => factsHoldExcept_of_all hreached.2) hlink htyped hft hfnT hinst hbq hit
 
 /-- The input has no solution: where the theorem of `no_solution_of_reachedR` holds of a
 certificate, with the refinements of the fields of the input, and its input is lowered to the
@@ -6117,7 +6119,8 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hRsp
       (appRefsOf R r L) = true)
     {sk ms : Bool} (_hR : readInput certificate sk ms = .ok R)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
-    (hfnT : fnTCheck R r L = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L)) :
+    (hfnT : fnTCheck R r L = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
+    (hbq : R.boolQuery = true) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is hit
@@ -6135,7 +6138,7 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hRsp
     simp only [sig_interps, refs_interps]
   exact no_input_solution_at sound hO hRsp hty hAccept hr hcheck htrust hsrc (R := { R with interps := is })
     (by rw [e1]; exact hreached) (by rw [e2]; exact hlink) (by rw [e4]; exact htyped)
-    (by rw [e3]; exact hft) (by rw [fnTCheck_interps]; exact hfnT) hinst hit
+    (by rw [e3]; exact hft) (by rw [fnTCheck_interps]; exact hfnT) hinst hbq hit
 
 /-- `no_input_solution`, where the facts that the check doesn't cover are trusted, whatever the
 interpretations of the uninterpreted functions (`InputTrusted`). -/
@@ -6148,7 +6151,8 @@ theorem no_input_solution_tr {O : Oracle} (sound : LogosSound) (hO : O.Sound) (h
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
     {sk ms : Bool} (_hR : readInput certificate sk ms = .ok R)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
-    (hfnT : fnTCheck R r L = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L)) :
+    (hfnT : fnTCheck R r L = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
+    (hbq : R.boolQuery = true) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       InputTrusted O { R with interps := is } r L →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
@@ -6162,6 +6166,6 @@ theorem no_input_solution_tr {O : Oracle} (sound : LogosSound) (hO : O.Sound) (h
     simp only [sig_interps, refs_interps]
   exact no_input_solution_atTr sound hO hRsp hty hAccept hr hcheck htrust hsrc
     (R := { R with interps := is }) hapart htrustF (by rw [e2]; exact hlink)
-    (by rw [e4]; exact htyped) (by rw [e3]; exact hft) (by rw [fnTCheck_interps]; exact hfnT) hinst hit
+    (by rw [e4]; exact htyped) (by rw [e3]; exact hft) (by rw [fnTCheck_interps]; exact hfnT) hinst hbq hit
 
 end Inox.Joined

@@ -561,14 +561,15 @@ theorem no_input_solution_sets {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
     (hcx : Inox.Justified.cxCheck R r L = true)
     {sk ms : Bool} (hR : Joined.readInput certificate sk ms = .ok R)
     (hlink : Joined.linkCheck R r L = true) (htyped : Joined.typedCheck R r L = true)
-    (hft : R.funTysOk = true) (hfnT : Joined.fnTCheck R r L = true) :
+    (hft : R.funTysOk = true) (hfnT : Joined.fnTCheck R r L = true)
+    (hbq : R.boolQuery = true) :
     ∀ (is : List Interpretation), Joined.InputRead.InterpsTyped O { R with interps := is } →
       ∀ vs, ¬ Joined.InputSolution O { R with interps := is } vs := by
   intro is hit
   letI : Inox.Bridge.FunTyping := Joined.mkTyping (Joined.linkHs R r L)
   have e1 : L.refinements { R with interps := is } = L.refinements R := Joined.refs_interps R is L
   refine Joined.no_input_solution_tr sound hO hRsp hty hAccept hr hcheck htrust hsrc L hapart hR hlink
-    htyped hft hfnT rfl is hit (inputTrusted_of_setsCx hty hcx fun _ _ => trustedFacts_of_all ?_)
+    htyped hft hfnT rfl hbq is hit (inputTrusted_of_setsCx hty hcx fun _ _ => trustedFacts_of_all ?_)
   rw [e1]
   exact hall
 
@@ -587,14 +588,15 @@ theorem no_input_solution_setsNoCx {O : Oracle} (sound : LogosSound) (hO : O.Sou
         (Joined.resultRefsOf R r L) L.fnT.isEmpty (Joined.appRefsOf R r L))) = true)
     {sk ms : Bool} (hR : Joined.readInput certificate sk ms = .ok R)
     (hlink : Joined.linkCheck R r L = true) (htyped : Joined.typedCheck R r L = true)
-    (hft : R.funTysOk = true) (hfnT : Joined.fnTCheck R r L = true) :
+    (hft : R.funTysOk = true) (hfnT : Joined.fnTCheck R r L = true)
+    (hbq : R.boolQuery = true) :
     ∀ (is : List Interpretation), Joined.InputRead.InterpsTyped O { R with interps := is } →
       ∀ vs, ¬ Joined.InputSolution O { R with interps := is } vs := by
   intro is hit
   letI : Inox.Bridge.FunTyping := Joined.mkTyping (Joined.linkHs R r L)
   have e1 : L.refinements { R with interps := is } = L.refinements R := Joined.refs_interps R is L
   refine Joined.no_input_solution_tr sound hO hRsp hty hAccept hr hcheck htrust hsrc L hapart hR hlink
-    htyped hft hfnT rfl is hit (inputTrusted_of_sets hty fun _ _ => trustedFacts_of_all ?_)
+    htyped hft hfnT rfl hbq is hit (inputTrusted_of_sets hty fun _ _ => trustedFacts_of_all ?_)
   rw [e1]
   exact hall
 
