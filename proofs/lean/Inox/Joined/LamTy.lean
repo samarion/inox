@@ -266,7 +266,7 @@ theorem funPlain_lam {O : Oracle} (hO : O.Sound) {R : InputRead} {Γ : List (Id 
   · cases hr
   split at hr
   · rename_i bs hbs
-    have hpv := feval_primTy hU (ibEnv_bind hE hxs hbs) hr
+    have hpv := feval_primTy hU (ibEnv_bind hE (args_ofTy hxs) hbs) hr
     refine ⟨ofTy_of_ibv hpv, fun _ => ?_⟩
     cases U <;> simp_all [FunInner, baseTy, IBV]
   · cases hr

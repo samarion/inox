@@ -1083,6 +1083,14 @@ def ArgL (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) (T : Ty) : Pr
     ∃ Us, T = .TupleType Us ∧ ∀ U ∈ Us,
       plainField S A U = true ∨ (wrapTy τ U).isSome = true ∨ U = .BooleanType
 
+theorem argL_isFnTy {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {T : Ty}
+    (h : ArgL S A τ T) : isFnTy T = false := by
+  rcases h with h | h | h | ⟨Us, h, -⟩
+  · exact plainField_isFnTy T h
+  · cases T <;> simp_all [wrapTy, isFnTy]
+  · subst h; rfl
+  · subst h; rfl
+
 theorem argW_spec {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {T : Ty}
     (h : argW S A τ T = true) :
     plainField S A T = true ∨ (wrapTy τ T).isSome = true ∨ T = .BooleanType := by

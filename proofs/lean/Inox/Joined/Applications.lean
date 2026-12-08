@@ -2104,7 +2104,7 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O R
     obtain ⟨rfl, rfl⟩ := hk'
     have hxs1 := args_of_has_wrap hS hTs hxs
     have hr : OfTy R.ctors R.sorts U v := by
-      rw [← baseTy_of_resOk hU]; exact (hw.2 xs hxs1 fuel v hv).1
+      rw [← baseTy_of_resOk hU]; exact (hw.2 xs (args_of_ofTy hxs1 fun T h => argL_isFnTy (hTs T h)) fuel v hv).1
     obtain ⟨hk1, hk2⟩ := resOk_vk (K := (L.sig R).ctors) (C := (codes cd))
       (T := (L.sig R).kinds)
       (Cd := CodeTy O R L) hdm (codes_code _) hU hr
@@ -2136,7 +2136,7 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O R
         Option.some.injEq, Prod.mk.injEq] at hk'
       obtain ⟨rfl, rfl⟩ := hk'
       have hxs1 := args_of_has_wrap hS hTs hxs
-      obtain ⟨hr1, hr2⟩ := hw.2 xs hxs1 fuel v hv
+      obtain ⟨hr1, hr2⟩ := hw.2 xs (args_of_ofTy hxs1 fun T h => argL_isFnTy (hTs T h)) fuel v hv
       have hbU : baseTy U1 = U1 := by cases U1 <;> simp [intOrBool] at hc2 <;> rfl
       have hr1' : OfTy R.ctors R.sorts (.FunctionType Ts1 U1) v := hr1
       cases hr1' with
@@ -2146,7 +2146,7 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O R
         obtain ⟨ps', b', e', hpe, hpt⟩ := hin.1
         cases hpe
         refine ⟨_, hgT0, ⟨ps, b, e, rfl, hpt⟩, fun ys hys n r' ha => ⟨?_, fun _ => ?_⟩⟩
-        · exact hin.2 ys hys n r' ha
+        · exact hin.2 ys (args_ofTy hys) n r' ha
         · cases U1 <;> simp [intOrBool] at hc2 <;> trivial
       refine ⟨.code hcd, _, .code (codes_eq _ _) rfl,
         appFun cd O R (L.sig R).ctors (codes cd) L.τ Ts (.FunctionType Ts1 U1),
@@ -2271,7 +2271,7 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O
   cases hw1
   obtain ⟨n1, ha⟩ := app_of_code hCB hbw1 (ptypes_args hO hvt.1 hxs1) ha
   rw [vks_unique_tys hK hxs1 hxs (cloFree_ib (hib Ts hTsI) hxs1) hvk1 hvk] at ha
-  obtain ⟨hr0, hth⟩ := hvt.2 ws hxs n1 r0 ha
+  obtain ⟨hr0, hth⟩ := hvt.2 ws (args_of_intOrBool hxs (hib Ts hTsI)) n1 r0 ha
   have hr0f : OfTy R.ctors R.sorts (.FunctionType Ts' (.RefinementType y .IntegerType p)) r0 :=
     hr0
   obtain ⟨ps0, b0, e0, rfl⟩ : ∃ ps b e, r0 = .ClosureV ps b e := by
@@ -2434,7 +2434,7 @@ theorem raOk_link1 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O
   cases hw2
   obtain ⟨fuel1, ha1⟩ := app_of_code hCB hbw2 (ptypes_args hO (closure_baseTy hvt.1) hxs2) ha1
   rw [vks_unique_tys hK hxs2 hysB (cloFree_ib (hib _ hTsI') hxs2) hvk2 hvk'] at ha1
-  have ht1 := (hvt.2 as hys fuel1 r1 ha1).2
+  have ht1 := (hvt.2 as (args_of_ofTy hys fun T h => by rw [← isFnTy_baseTy, hbase T h]; rfl) fuel1 r1 ha1).2
   rw [appFun_app hO hK (codes_eq _ _) rfl (fun _ hx => cloFree_ib (hib _ hTsI') hx)
     (det_codes hO hCB (codes_eq _ _) rfl (ptypes_args hO hvt.1 hys) ha1) hvk' hysB ha1 hr1] at hv'
   cases hr1 with

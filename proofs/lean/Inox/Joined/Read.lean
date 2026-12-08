@@ -439,6 +439,16 @@ def plainField (S : List Id) (A : Id → List Ty) : Ty → Bool
   | .RefinementType _ T _ => plainField S A T
   | _ => false
 
+theorem plainField_isFnTy {S : List Id} {A : Id → List Ty} :
+    ∀ T, plainField S A T = true → isFnTy T = false
+  | .RefinementType _ B _, h => by
+    simp only [plainField] at h; simp only [isFnTy]; exact plainField_isFnTy B h
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
+  | .TypeParameter _, _ | .TupleType _, _ | .SetType _, _ | .BagType _, _ | .MapType _ _, _
+  | .FunctionType _ _, _ | .ADTType _ _, _ | .PropType, _ | .PiType _ _, _
+  | .SigmaType _ _, _ => by simp_all [plainField, isFnTy]
+
 /-- The sort `s` of the input has as many type parameters as the type arguments `A s`, which
 have no refinements, and the fields of its constructors, at these type arguments, are of the
 types `plainField S A`. -/
@@ -929,6 +939,40 @@ def RefHolds (O : Oracle) (R : InputRead) (env : Env) : Ty → Value → Prop
   | .RefinementType y B p, r => O.holds R.program (env_bind env y r) p = true ∧ RefHolds O R env B r
   | _, _ => True
 
+/-- An argument `x` of a parameter of the type `T` of a function value: of `T` as `OfTy` types
+it, and, where `T` is a type of function values, of its erasure as Inox types it, which `OfTy`
+doesn't say of closures. -/
+def ArgOf (O : Oracle) (R : InputRead) (x : Value) (T : Ty) : Prop :=
+  OfTy R.ctors R.sorts T x ∧
+    (isFnTy T = true → O.has_type R.program (.Env [] []) x (erase T) = true)
+
+theorem argOf_ofTy {O : Oracle} {R : InputRead} {T : Ty} {x : Value} (h : ArgOf O R x T) :
+    OfTy R.ctors R.sorts T x := h.1
+
+theorem args_ofTy {O : Oracle} {R : InputRead} {xs : List Value} {Ts : List Ty}
+    (h : List.Forall₂ (ArgOf O R) xs Ts) :
+    List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts := List.Forall₂.imp (fun _ _ h => h.1) h
+
+theorem argOf_of_ofTy {O : Oracle} {R : InputRead} {T : Ty} {x : Value}
+    (h : OfTy R.ctors R.sorts T x) (hT : isFnTy T = false) : ArgOf O R x T :=
+  ⟨h, fun h' => by simp [hT] at h'⟩
+
+theorem args_of_ofTy {O : Oracle} {R : InputRead} :
+    ∀ {xs : List Value} {Ts : List Ty}, List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts →
+      (∀ T ∈ Ts, isFnTy T = false) → List.Forall₂ (ArgOf O R) xs Ts
+  | [], [], .nil, _ => .nil
+  | _ :: _, T :: _, .cons h hs, hT =>
+    .cons (argOf_of_ofTy h (hT T List.mem_cons_self))
+      (args_of_ofTy hs fun T' h' => hT T' (List.mem_cons_of_mem _ h'))
+
+theorem intOrBool_isFnTy {T : Ty} (h : intOrBool T = true) : isFnTy T = false := by
+  cases T <;> simp_all [intOrBool, isFnTy]
+
+theorem args_of_intOrBool {O : Oracle} {R : InputRead} {xs : List Value} {Ts : List Ty}
+    (h : List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts)
+    (hT : ∀ T ∈ Ts, intOrBool T = true) : List.Forall₂ (ArgOf O R) xs Ts :=
+  args_of_ofTy h fun T hm => intOrBool_isFnTy (hT T hm)
+
 /-- The value `v` is a function value of the type `T` of function values: a closure whose
 parameters have the types of those of `T`, up to their refinements, that, applied to values of the types of its
 parameters, as `OfTy` types them without their refinements, has values of the type of its
@@ -941,7 +985,7 @@ def FunTypedE (O : Oracle) (R : InputRead) (E : List Binding) (T : Ty) (v : Valu
   match T with
   | .FunctionType Ts U => (∃ ps b e, v = .ClosureV ps b e ∧
       erase_all (param_types ps) = erase_all Ts) ∧
-    ∀ xs, List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts → ∀ n r,
+    ∀ xs, List.Forall₂ (ArgOf O R) xs Ts → ∀ n r,
       apply O R.program n v xs = .Ok r →
         OfTy R.ctors R.sorts (baseTy U) r ∧
           (O.have_types R.program (Env.Env [] E) xs Ts = true →
@@ -978,7 +1022,7 @@ def FunPlain (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
   match T with
   | .FunctionType Ts U => (∃ ps b e, v = .ClosureV ps b e ∧
       erase_all (param_types ps) = erase_all Ts) ∧
-    ∀ xs, List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts → ∀ n r,
+    ∀ xs, List.Forall₂ (ArgOf O R) xs Ts → ∀ n r,
       apply O R.program n v xs = .Ok r → OfTy R.ctors R.sorts (baseTy U) r ∧
         ((∀ T ∈ Ts, intOrBool T = true) → FunInner O R U r)
   | .PiType ps U => (∃ ps b e, v = .ClosureV ps b e) ∧
@@ -1098,7 +1142,7 @@ theorem funTyped_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty} {
   unfold FunTypedE at h; unfold FunPlain
   split at h
   · exact ⟨h.1, fun xs hxs n r ha => ⟨(h.2 xs hxs n r ha).1,
-      fun hTs => funInner_of hO ((h.2 xs hxs n r ha).2 (have_types_intOrBool hO hxs hTs))⟩⟩
+      fun hTs => funInner_of hO ((h.2 xs hxs n r ha).2 (have_types_intOrBool hO (args_ofTy hxs) hTs))⟩⟩
   · exact ⟨closure_of_typed h.1, fun xs hxs n r ha => (h.2 xs hxs n r ha).1⟩
   · exact h.elim
 
@@ -1349,6 +1393,25 @@ theorem ofTys_of_base {cs : List Constructor} {ss : List ADTSort} :
   | [], _ :: _, h => by cases h
   | _ :: _, T :: _, .cons h hs => .cons (ofTy_of_base T h) (ofTys_of_base hs)
 
+theorem isFnTy_baseTy : ∀ U, isFnTy (baseTy U) = isFnTy U
+  | .RefinementType _ B _ => by simp only [baseTy, isFnTy]; exact isFnTy_baseTy B
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .TupleType _
+  | .SetType _ | .BagType _ | .MapType _ _
+  | .FunctionType _ _ | .ADTType _ _ | .PropType | .PiType _ _ | .SigmaType _ _ => by
+    simp [baseTy]
+
+theorem argOfs_of_base {O : Oracle} {R : InputRead} :
+    ∀ {xs : List Value} {Ts : List Ty},
+      List.Forall₂ (ArgOf O R) xs (Ts.map baseTy) → List.Forall₂ (ArgOf O R) xs Ts
+  | [], [], _ => .nil
+  | _ :: _, [], h => by cases h
+  | [], _ :: _, h => by cases h
+  | _ :: _, T :: _, .cons h hs =>
+    .cons ⟨ofTy_of_base T h.1, fun hT => by
+        rw [erase_baseTy]; exact h.2 (by rw [isFnTy_baseTy]; exact hT)⟩
+      (argOfs_of_base hs)
+
 /-- The type of function values without the refinements of its result, without the dependency
 of its result on its parameters, and, where its result is not a function value, without the
 refinements of its parameters. -/
@@ -1415,9 +1478,9 @@ theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty} {v :
     · simp only [hA, if_true] at hxs ⊢
       have h1 := plainRes_of (O := O) (h.2 xs hxs n r ha).1
       exact ⟨h1.1, fun hTs => h1.2 (funInner_of hO
-        (has_type_base hO U ((h.2 xs hxs n r ha).2 (have_types_intOrBool hO hxs hTs))))⟩
+        (has_type_base hO U ((h.2 xs hxs n r ha).2 (have_types_intOrBool hO (args_ofTy hxs) hTs))))⟩
     · simp only [hA] at hxs ⊢
-      have h1 := plainRes_of (O := O) (h.2 xs (ofTys_of_base hxs) n r ha).1
+      have h1 := plainRes_of (O := O) (h.2 xs (argOfs_of_base hxs) n r ha).1
       refine ⟨h1.1, fun _ => ?_⟩
       unfold plainRes
       revert hA
@@ -1433,11 +1496,11 @@ theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty} {v :
       · rw [erase_all_map_baseTy]
     by_cases hA : isArrow (baseTy U) = true
     · simp only [hA, if_true] at hxs ⊢
-      refine ⟨by rw [baseTy_baseTy]; exact (h.2 xs hxs n r ha).1, fun hTs => ?_⟩
-      obtain ⟨bs, -, ht⟩ := (h.2 xs hxs n r ha).2 (params_have_types_intOrBool hO hxs hTs)
+      refine ⟨by rw [baseTy_baseTy]; exact (h.2 xs (args_ofTy hxs) n r ha).1, fun hTs => ?_⟩
+      obtain ⟨bs, -, ht⟩ := (h.2 xs (args_ofTy hxs) n r ha).2 (params_have_types_intOrBool hO (args_ofTy hxs) hTs)
       exact funInner_of hO (has_type_base hO U ht)
     · simp only [hA] at hxs ⊢
-      refine ⟨by rw [baseTy_baseTy]; exact (h.2 xs (ofTys_of_base hxs) n r ha).1, fun _ => ?_⟩
+      refine ⟨by rw [baseTy_baseTy]; exact (h.2 xs (ofTys_of_base (args_ofTy hxs)) n r ha).1, fun _ => ?_⟩
       revert hA
       cases baseTy U <;> simp [isArrow, FunInner]
 
@@ -2035,7 +2098,7 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨⟨hps, hf⟩, -⟩ := h
       refine ⟨⟨ps, b, e, rfl, hps⟩, fun xs hxs n r ha => ?_⟩
-      exact ⟨ofTy_resE hO hU (fht_erased hO hf (have_types_argE hO hxs hTs) ha),
+      exact ⟨ofTy_resE hO hU (fht_erased hO hf (have_types_argE hO (args_ofTy hxs) hTs) ha),
         fun hht => fht_typed hO hf hht ha⟩
     | _ => simp at h
   · next qs U =>
