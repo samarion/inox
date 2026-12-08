@@ -1023,6 +1023,12 @@ trait TemplateGenerator { self: Templates =>
         val repId = adt.getConstructor.fields.head.id
         storeGuarded(pathVar, rec(pathVar, FunctionInvocation(eqv.id, tps, Seq(ADTSelector(newExpr, repId), rr)), Some(true)),
           "quotient-representative")
+        // The representative is a value of the representation's type, like the representative of a
+        // free value of the quotient, whose typing unfolds the quotient's constructor
+        val (repTyping, repClauses) = mkTypeClauses(pathVar, adt.getConstructor.fields.head.getType,
+          ADTSelector(newExpr, repId), localSubst)(using FreeGenerator)
+        storeGuarded(pathVar, repTyping, "quotient-representative-typing")
+        builder ++= repClauses
         storeQuotient(pathVar, tpe, rr, newExpr)
         newExpr
 

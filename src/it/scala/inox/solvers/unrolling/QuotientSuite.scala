@@ -59,8 +59,19 @@ class QuotientSuite extends UnrollingTestSuite {
   def cons(t: Type, h: Expr, tl: Expr): Expr = ADT(consID, Seq(t), Seq(h, tl))
   def nil(t: Type): Expr = ADT(nilID, Seq(t), Seq())
 
-  val symbols = NoSymbols.withSorts(Seq(pairSort, qSort, gpairSort, gqSort, listSort))
-    .withFunctions(Seq(eqvFd, sumFd, minFd, geqvFd))
+  // A representation with an invariant: ordered pairs, which are equivalent when their sums are
+  val opairID = FreshIdentifier("OPair"); val oinvID = FreshIdentifier("oinv")
+  val oaID = FreshIdentifier("a"); val obID = FreshIdentifier("b")
+  val oinvFd = mkFunDef(oinvID)() { _ => (Seq("x" :: T(opairID)()), BooleanType(), { case Seq(x) => x.getField(oaID) <= x.getField(obID) }) }
+  val opairSort = mkSort(opairID, HasADTInvariant(oinvID))() { _ => Seq((opairID, Seq(ValDef(oaID, IntegerType()), ValDef(obID, IntegerType())))) }
+  val oeqvID = FreshIdentifier("oeqv")
+  val oeqvFd = mkFunDef(oeqvID)() { _ => (Seq("x" :: T(opairID)(), "y" :: T(opairID)()), BooleanType(), { case Seq(x, y) =>
+    x.getField(oaID) + x.getField(obID) === y.getField(oaID) + y.getField(obID) }) }
+  val oqID = FreshIdentifier("Sum"); val oabsID = FreshIdentifier("oabs"); val orepID = FreshIdentifier("orep")
+  val oqSort = mkSort(oqID, IsQuotient(oeqvID))() { _ => Seq((oabsID, Seq(ValDef(orepID, T(opairID)())))) }
+
+  val symbols = NoSymbols.withSorts(Seq(pairSort, qSort, gpairSort, gqSort, listSort, opairSort, oqSort))
+    .withFunctions(Seq(eqvFd, sumFd, minFd, geqvFd, oinvFd, oeqvFd))
   val program = InoxProgram(symbols)
 
   def pair(a: Int, b: Int) = ADT(pairID, Seq(), Seq(E(BigInt(a)), E(BigInt(b))))
@@ -87,6 +98,10 @@ class QuotientSuite extends UnrollingTestSuite {
   test("equivalent representations give equal values") { unsat(E(eqvID)(x, y) && Not(abs(x) === abs(y))) }
   test("equal values have equivalent representations") { unsat(abs(x) === abs(y) && Not(E(eqvID)(x, y))) }
   test("the representative is equivalent to the representation") { unsat(Not(E(eqvID)(abs(x).getField(repID), x))) }
+  test("the representative of a construction satisfies the invariant of the representation") {
+    val r = ADT(oabsID, Seq(), Seq(ADT(opairID, Seq(), Seq(E(BigInt(0)), E(BigInt(5)))))).getField(orepID)
+    unsat(r.getField(oaID) > r.getField(obID))
+  }
   test("a free value is the class of its representative") { unsat(Not(abs(q1.getField(repID)) === q1)) }
   test("free values with equivalent representatives are equal") {
     unsat(E(eqvID)(q1.getField(repID), q2.getField(repID)) && Not(q1 === q2))
