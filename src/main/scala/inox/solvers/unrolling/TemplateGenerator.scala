@@ -667,10 +667,10 @@ trait TemplateGenerator { self: Templates =>
     }
 
     /** The representations that the values of quotients are built from here. */
-    val quotientBuilds = scala.collection.mutable.LinkedHashMap.empty[Variable, Expr]
+    val quotientBuilds: MutableMap[Variable, Expr] = MutableOrderedMap.empty
 
     /** The values of quotients whose representatives were read under each path, which are typed once. */
-    val quotientReads = scala.collection.mutable.LinkedHashSet.empty[(Variable, Expr)]
+    val quotientReads: MutableSet[(Variable, Expr)] = LinkedHashSet.empty
 
     /** Registers `abs`, the value of a quotient of type `tpe` built from the representation `rep`
       * under `guardVar`, which is related to the other values of its type that are built so (see
