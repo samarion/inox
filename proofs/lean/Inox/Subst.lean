@@ -122,6 +122,7 @@ def subOk (cs : List Id) : Expr → Bool
   | .MapApply _ _ => false
   | .MapUpdated _ _ _ => false
   | .MapMerge _ _ _ => false
+  | _ => false
 /-- `subOk` of each expression. -/
 def subOkL (cs : List Id) : List Expr → Bool
   | [] => true

@@ -124,6 +124,7 @@ def inScope (X : List Id) : Expr → Bool
   | .MapApply _ _ => false
   | .MapUpdated _ _ _ => false
   | .MapMerge _ _ _ => false
+  | _ => false
 
 /-- `inScope` of each expression. -/
 def inScopeL (X : List Id) : List Expr → Bool

@@ -409,16 +409,17 @@ end
 functions, where its encoding `Re` has none (`no_input_solution_at`) and the check holds. -/
 theorem no_input_solution_bags {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
-    (hr : termSteps checked tups = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R0 Re : InputRead} {L0 : Link}
-    (hreached : reachedCheckU r (L0.refinements Re) (resultRefsOf Re r L0) true
+    (hreached : reachedCheckU r (L0.refinements Re) (resultRefsOf Re r L0) L0.fnT.isEmpty
       (appRefsOf Re r L0) = true)
     {sk ms : Bool} (_hR0 : readInput certificate sk ms = .ok R0)
     (_hRe : readInput (encodedInput certificate) sk ms true = .ok Re)
     (hlink : linkCheck Re r L0 = true) (htyped : typedCheck Re r L0 = true)
-    (hft : Re.funTysOk = true) (hbags : check certificate R0 Re = true) :
+    (hft : Re.funTysOk = true) (hfnT : fnTCheck Re r L0 = true)
+    (hinst : (inferInstance : FunTyping) = mkTyping (linkHs Re r L0)) (hbags : check certificate R0 Re = true) :
     ∀ (is : List Interpretation) vs, ¬ InputSolution O { R0 with interps := is } vs := by
   intro is vs hs
   have hu : Re.unintTys = [] := by
@@ -431,7 +432,7 @@ theorem no_input_solution_bags {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩
   obtain ⟨vs', hs'⟩ := solution_encoded hO (R0 := { R0 with interps := is }) hbags hs
   exact no_input_solution_at sound hO hty hAccept hr hcheck htrust hsrc hreached hlink htyped hft
-    hit vs' hs'
+    hfnT hinst hit vs' hs'
 
 theorem unintTys_of_check {certificate : Logos.Sexp} {R0 Re : InputRead}
     (h : check certificate R0 Re = true) : Re.unintTys = [] := by
@@ -445,8 +446,8 @@ theorem unintTys_of_check {certificate : Logos.Sexp} {R0 Re : InputRead}
 encoded input (`InputTrusted`). -/
 theorem no_input_solution_bagsTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
-    (hr : termSteps checked tups = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R0 Re : InputRead} {L0 : Link}
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
@@ -454,7 +455,8 @@ theorem no_input_solution_bagsTr {O : Oracle} (sound : LogosSound) (hO : O.Sound
     {sk ms : Bool} (_hR0 : readInput certificate sk ms = .ok R0)
     (_hRe : readInput (encodedInput certificate) sk ms true = .ok Re)
     (hlink : linkCheck Re r L0 = true) (htyped : typedCheck Re r L0 = true)
-    (hft : Re.funTysOk = true) (hbags : check certificate R0 Re = true) :
+    (hft : Re.funTysOk = true) (hfnT : fnTCheck Re r L0 = true)
+    (hinst : (inferInstance : FunTyping) = mkTyping (linkHs Re r L0)) (hbags : check certificate R0 Re = true) :
     ∀ (is : List Interpretation) vs, ¬ InputSolution O { R0 with interps := is } vs := by
   intro is vs hs
   have hu := unintTys_of_check hbags
@@ -462,6 +464,6 @@ theorem no_input_solution_bagsTr {O : Oracle} (sound : LogosSound) (hO : O.Sound
     ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩
   obtain ⟨vs', hs'⟩ := solution_encoded hO (R0 := { R0 with interps := is }) hbags hs
   exact no_input_solution_atTr sound hO hty hAccept hr hcheck htrust hsrc hapart htrustF hlink
-    htyped hft hit vs' hs'
+    htyped hft hfnT hinst hit vs' hs'
 
 end Inox.BagInput
