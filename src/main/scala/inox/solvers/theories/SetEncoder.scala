@@ -22,23 +22,31 @@ private class SetTheory[Trees <: ast.Trees](val trees: Trees) {
   import trees._
   import trees.dsl._
 
+  // A set is the quotient of the trees that build it by the equality of their elements (see
+  // `ast.Definitions.IsQuotient`): the solvers then compare sets with their own equality, also as
+  // the elements of sets and bags and the keys of maps.
   val SetID = FreshIdentifier("Set")
+  val AbsID = FreshIdentifier("abs")
+  val TreeID = FreshIdentifier("SetTree")
   val SumID = FreshIdentifier("Sum")
   val ElemID = FreshIdentifier("Elem")
   val LeafID = FreshIdentifier("Leaf")
 
+  val rep = FreshIdentifier("rep")
   val left = FreshIdentifier("left")
   val right = FreshIdentifier("right")
   val value = FreshIdentifier("value")
 
   val Set = T(SetID)
+  val Abs = C(AbsID)
+  val Tree = T(TreeID)
   val Sum  = C(SumID)
   val Elem = C(ElemID)
   val Leaf = C(LeafID)
 
   val ContainsID = FreshIdentifier("contains")
   val Contains = mkFunDef(ContainsID)("T") { case Seq(aT) => (
-    Seq("set" :: Set(aT), "x" :: aT), BooleanType(), {
+    Seq("set" :: Tree(aT), "x" :: aT), BooleanType(), {
     case Seq(set, x) => !set.is(LeafID) && (if_ (set.is(SumID)) {
       E(ContainsID)(aT)(set.getField(left), x) ||
         E(ContainsID)(aT)(set.getField(right), x)
@@ -50,7 +58,7 @@ private class SetTheory[Trees <: ast.Trees](val trees: Trees) {
 
   val RemoveID = FreshIdentifier("remove")
   val Remove = mkFunDef(RemoveID)("T") { case Seq(aT) => (
-    Seq("set" :: Set(aT), "x" :: aT), Set(aT), {
+    Seq("set" :: Tree(aT), "x" :: aT), Tree(aT), {
     case Seq(set, x) => if_ (set.is(SumID)) {
       Sum(aT)(E(RemoveID)(aT)(set.getField(left), x),
         E(RemoveID)(aT)(set.getField(right), x))
@@ -66,21 +74,21 @@ private class SetTheory[Trees <: ast.Trees](val trees: Trees) {
 
   val AddID = FreshIdentifier("add")
   val Add = mkFunDef(AddID)("T") { case Seq(aT) => (
-    Seq("set" :: Set(aT), "x" :: aT), Set(aT), {
+    Seq("set" :: Tree(aT), "x" :: aT), Tree(aT), {
     case Seq(set, x) => Sum(aT)(set, Elem(aT)(x))
   })
   }
 
   val UnionID = FreshIdentifier("union")
   val Union = mkFunDef(UnionID)("T") { case Seq(aT) => (
-    Seq("s1" :: Set(aT), "s2" :: Set(aT)), Set(aT), {
+    Seq("s1" :: Tree(aT), "s2" :: Tree(aT)), Tree(aT), {
     case Seq(s1, s2) => Sum(aT)(s1, s2)
   })
   }
 
   val DifferenceID = FreshIdentifier("difference")
   val Difference = mkFunDef(DifferenceID)("T") { case Seq(aT) => (
-    Seq("s1" :: Set(aT), "s2" :: Set(aT)), Set(aT), {
+    Seq("s1" :: Tree(aT), "s2" :: Tree(aT)), Tree(aT), {
     case Seq(s1, s2) => if_ (s2.is(SumID)) {
       E(DifferenceID)(aT)(
         E(DifferenceID)(aT)(s1, s2.getField(left)),
@@ -98,7 +106,7 @@ private class SetTheory[Trees <: ast.Trees](val trees: Trees) {
 
   val IntersectID = FreshIdentifier("intersect")
   val Intersect = mkFunDef(IntersectID)("T") { case Seq(aT) => (
-    Seq("s1" :: Set(aT), "s2" :: Set(aT)), Set(aT), {
+    Seq("s1" :: Tree(aT), "s2" :: Tree(aT)), Tree(aT), {
     case Seq(s1, s2) => if_ (s1.is(SumID)) {
       Sum(aT)(E(IntersectID)(aT)(s1.getField(left), s2),
         E(IntersectID)(aT)(s1.getField(right), s2))
@@ -114,7 +122,7 @@ private class SetTheory[Trees <: ast.Trees](val trees: Trees) {
 
   val EqualsID = FreshIdentifier("equals")
   val SetEquals = mkFunDef(EqualsID)("T") { case Seq(aT) => (
-    Seq("s1" :: Set(aT), "s2" :: Set(aT)), BooleanType(), {
+    Seq("s1" :: Tree(aT), "s2" :: Tree(aT)), BooleanType(), {
     case Seq(s1, s2) => forall("y" :: aT) { y =>
       E(ContainsID)(aT)(s1, y) === E(ContainsID)(aT)(s2, y)
     }
@@ -123,23 +131,37 @@ private class SetTheory[Trees <: ast.Trees](val trees: Trees) {
 
   val SubsetID = FreshIdentifier("subset")
   val Subset = mkFunDef(SubsetID)("T") { case Seq(aT) => (
-    Seq("s1" :: Set(aT), "s2" :: Set(aT)), BooleanType(), {
+    Seq("s1" :: Tree(aT), "s2" :: Tree(aT)), BooleanType(), {
     case Seq(s1, s2) => forall("y" :: aT) { y =>
       E(ContainsID)(aT)(s1, y) ==> E(ContainsID)(aT)(s2, y)
     }
   })
   }
 
-  val setSort = mkSort(SetID, HasADTEquality(EqualsID))("T") {
+  val treeSort = mkSort(TreeID)("T") {
     case Seq(aT) => Seq(
-      (SumID, Seq(ValDef(left, Set(aT)), ValDef(right, Set(aT)))),
+      (SumID, Seq(ValDef(left, Tree(aT)), ValDef(right, Tree(aT)))),
       (ElemID, Seq(ValDef(value, aT))),
       (LeafID, Seq.empty)
     )
   }
 
+  val setSort = mkSort(SetID, IsQuotient(EqualsID))("T") {
+    case Seq(aT) => Seq((AbsID, Seq(ValDef(rep, Tree(aT)))))
+  }
+
+  /** The representation of the set `s`, which is its tree when `s` is built from it. */
+  def repOf(s: Expr): Expr = s match {
+    case ADT(AbsID, _, Seq(tree)) => tree
+    case _ => s.getField(rep)
+  }
+
+  /** The operation `f` on trees, on the sets `args`. */
+  def onSets(f: FunDef, aT: Type)(args: Expr*): Expr = f(aT)(args.map(repOf)*)
+  def toSet(aT: Type)(tree: Expr): Expr = Abs(aT)(tree)
+
   val extraFunctions = Seq(Contains, Remove, Add, Union, Difference, Intersect, SetEquals, Subset)
-  val extraSorts = Seq(setSort)
+  val extraSorts = Seq(treeSort, setSort)
 }
 
 def setEnc(sourceProgram: Program)
@@ -155,33 +177,33 @@ def setEnc(sourceProgram: Program)
       case FiniteSet(elems, tpe) =>
         val newTpe = transform(tpe)
         val newElems = elems.map(transform)
-        newElems.foldLeft(Leaf(newTpe).copiedFrom(e)().copiedFrom(e)) {
+        toSet(newTpe)(newElems.foldLeft(Leaf(newTpe).copiedFrom(e)().copiedFrom(e)) {
           (acc, x) => Sum(newTpe).copiedFrom(e)(acc, Elem(newTpe).copiedFrom(e)(x).copiedFrom(e)).copiedFrom(e)
-        }
+        }).copiedFrom(e)
 
       case SetAdd(set, elem) =>
         val SetType(base) = set.getType: @unchecked
-        Add(transform(base))(transform(set), transform(elem)).copiedFrom(e)
+        toSet(transform(base))(Add(transform(base))(repOf(transform(set)), transform(elem))).copiedFrom(e)
 
       case ElementOfSet(elem, set) =>
         val SetType(base) = set.getType: @unchecked
-        Contains(transform(base))(transform(set), transform(elem)).copiedFrom(e)
+        Contains(transform(base))(repOf(transform(set)), transform(elem)).copiedFrom(e)
 
       case SubsetOf(s1, s2) =>
         val SetType(base) = s1.getType: @unchecked
-        Subset(transform(base))(transform(s1), transform(s2)).copiedFrom(e)
+        onSets(Subset, transform(base))(transform(s1), transform(s2)).copiedFrom(e)
 
       case SetIntersection(s1, s2) =>
         val SetType(base) = s1.getType: @unchecked
-        Intersect(transform(base))(transform(s1), transform(s2)).copiedFrom(e)
+        toSet(transform(base))(onSets(Intersect, transform(base))(transform(s1), transform(s2))).copiedFrom(e)
 
       case SetUnion(s1, s2) =>
         val SetType(base) = s1.getType: @unchecked
-        Union(transform(base))(transform(s1), transform(s2)).copiedFrom(e)
+        toSet(transform(base))(onSets(Union, transform(base))(transform(s1), transform(s2))).copiedFrom(e)
 
       case SetDifference(s1, s2) =>
         val SetType(base) = s1.getType: @unchecked
-        Difference(transform(base))(transform(s1), transform(s2)).copiedFrom(e)
+        toSet(transform(base))(onSets(Difference, transform(base))(transform(s1), transform(s2))).copiedFrom(e)
 
       case _ => super.transform(e)
     }
@@ -203,6 +225,9 @@ def setDec(sourceProgram: Program)
     import theory.trees.dsl._
 
     override def transform(e: Expr): Expr = e match {
+      case ADT(AbsID, Seq(_), Seq(tree)) => transform(tree)
+      case ADTSelector(set, `rep`) => transform(set)
+
       case ADT(SumID, Seq(tpe), Seq(e1, e2)) =>
         val FiniteSet(els1, _) = transform(e1): @unchecked
         val FiniteSet(els2, _) = transform(e2): @unchecked
@@ -236,7 +261,7 @@ def setDec(sourceProgram: Program)
     }
 
     override def transform(tpe: Type): Type = tpe match {
-      case ADTType(SetID, Seq(base)) => SetType(transform(base)).copiedFrom(tpe)
+      case ADTType(SetID | TreeID, Seq(base)) => SetType(transform(base)).copiedFrom(tpe)
       case _ => super.transform(tpe)
     }
   }
