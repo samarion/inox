@@ -25,6 +25,12 @@ private class RealTheory[Trees <: ast.Trees](val trees: Trees, val guardDivision
   val num = FreshIdentifier("num")
   val denom = FreshIdentifier("denom")
   val fractionID = FreshIdentifier("fraction")
+  // A real is the quotient of the fractions by the equality of their values (see
+  // `ast.Definitions.IsQuotient`): the solvers then compare reals with their own equality, also as
+  // the elements of sets and bags and the keys of maps.
+  val realID = FreshIdentifier("real")
+  val absID = FreshIdentifier("abs")
+  val repID = FreshIdentifier("rep")
 
   // Denominators are kept strictly positive so that comparisons can be encoded
   // by cross-multiplication without having to account for signs.
@@ -40,22 +46,34 @@ private class RealTheory[Trees <: ast.Trees](val trees: Trees, val guardDivision
 
   // Fractions are not normalized, so equality must be checked by cross-multiplication
   // (e.g. 1/2 == 2/4) rather than structurally.
-  val fraction = mkSort(fractionID, HasADTInvariant(fraction_inv.id), HasADTEquality(fraction_eq.id))()(_ => Seq(
+  val fractionSort = mkSort(fractionID, HasADTInvariant(fraction_inv.id))()(_ => Seq(
     (fractionID.freshen, Seq(ValDef(num, IntegerType()), ValDef(denom, IntegerType())))
   ))
 
-  val fractionCons = fraction.constructors.head
+  val fractionCons = fractionSort.constructors.head
+
+  val realSort = mkSort(realID, IsQuotient(fraction_eq.id))()(_ => Seq((absID, Seq(ValDef(repID, T(fractionID)())))))
+
+  /** The type of the encoded reals. */
+  def fraction(): Type = T(realID)()
+  /** The real `n / d`. */
+  def mkReal(n: Expr, d: Expr): Expr = ADT(absID, Seq(), Seq(fractionCons(n, d)))
+  /** The fraction of the real `r`, which is its fraction when `r` is built from it. */
+  def repOf(r: Expr): Expr = r match {
+    case ADT(`absID`, _, Seq(f)) => f
+    case _ => r.getField(repID)
+  }
 
   // Without `guardDivisions`, division by zero yields an unspecified value that only depends on
   // the dividend, as in SMT-LIB. As fractions are not normalized, this function may give different results for
   // different representations of the same dividend, which only adds models.
   val divByZero = mkFunDef(FreshIdentifier("div_by_zero"))()(_ => (
-    Seq("x" :: T(fractionID)()), T(fractionID)(), { case Seq(x) =>
-    exprOps.uninterpretedBody("div_by_zero", Seq.empty, Seq(x.toVal), T(fractionID)())
+    Seq("x" :: T(realID)()), T(realID)(), { case Seq(x) =>
+    exprOps.uninterpretedBody("div_by_zero", Seq.empty, Seq(x.toVal), T(realID)())
   }))
 
   val extraFunctions = Seq(fraction_inv, fraction_eq, divByZero)
-  val extraSorts = Seq(fraction)
+  val extraSorts = Seq(fractionSort, realSort)
 }
 def realEnc(sourceProgram: Program)
            (theory: RealTheory[sourceProgram.trees.type]): transformers.TreeTransformer { val s: sourceProgram.trees.type; val t: sourceProgram.trees.type } = {
@@ -66,54 +84,54 @@ def realEnc(sourceProgram: Program)
     import sourceProgram.symbols.{given, _}
 
     protected def fields(e: Expr): (Expr, Expr) = {
-      val te = transform(e)
+      val te = repOf(transform(e))
       (te.getField(num), te.getField(denom))
     }
 
     override def transform(e: Expr): Expr = e match {
       case fl @ FractionLiteral(num, denom) if denom != 0 =>
         val FractionLiteral(n, d) = exprOps.normalizeFraction(fl)
-        fractionCons(E(n), E(d))
+        mkReal(E(n), E(d))
 
-      case FractionLiteral(num, denom) => fractionCons(E(num), E(denom))
+      case FractionLiteral(num, denom) => mkReal(E(num), E(denom))
 
       case Plus(IsTyped(i1, RealType()), i2) =>
         val ((ni1, di1), (ni2, di2)) = (fields(i1), fields(i2))
-        fractionCons(ni1 * di2 + ni2 * di1, di1 * di2)
+        mkReal(ni1 * di2 + ni2 * di1, di1 * di2)
 
       case Minus(IsTyped(i1, RealType()), i2) =>
         val ((ni1, di1), (ni2, di2)) = (fields(i1), fields(i2))
-        fractionCons(ni1 * di2 - ni2 * di1, di1 * di2)
+        mkReal(ni1 * di2 - ni2 * di1, di1 * di2)
 
       case UMinus(IsTyped(i, RealType())) =>
         val (ni, di) = fields(i)
-        fractionCons(- ni, di)
+        mkReal(- ni, di)
 
       case Times(IsTyped(i1, RealType()), i2) =>
         val ((ni1, di1), (ni2, di2)) = (fields(i1), fields(i2))
-        fractionCons(ni1 * ni2, di1 * di2)
+        mkReal(ni1 * ni2, di1 * di2)
 
       case Division(IsTyped(i1, RealType()), i2) =>
         dsl.let("x" :: fraction(), transform(i1)) { x =>
-          val ((ni1, di1), (ni2, di2)) = ((x.getField(num), x.getField(denom)), fields(i2))
+          val ((ni1, di1), (ni2, di2)) = ((x.getField(repID).getField(num), x.getField(repID).getField(denom)), fields(i2))
           // The sign of the divisor's numerator must be moved to the numerator
           // in order to keep the denominator positive.
           dsl.let("n" :: IntegerType(), ni1 * di2) { n =>
             dsl.let("d" :: IntegerType(), di1 * ni2) { d =>
               if (guardDivisions) {
                 Assume(Not(d === E(BigInt(0))), if_ (d < E(BigInt(0))) {
-                  fractionCons(-n, -d)
+                  mkReal(-n, -d)
                 } else_ {
-                  fractionCons(n, d)
+                  mkReal(n, d)
                 })
               } else {
                 if_ (d < E(BigInt(0))) {
-                  fractionCons(-n, -d)
+                  mkReal(-n, -d)
                 } else_ {
                   if_ (d === E(BigInt(0))) {
                     E(divByZero.id)(x)
                   } else_ {
-                    fractionCons(n, d)
+                    mkReal(n, d)
                   }
                 }
               }
@@ -156,6 +174,7 @@ def realDec(sourceProgram: Program)
     import theory.trees.dsl._
 
     override def transform(e: Expr): Expr = e match {
+      case ADT(`absID`, Seq(), Seq(f)) => transform(f)
       // A model that is extracted before the solver has seen the invariant of a fraction, as
       // feeling-lucky models are, may give it a zero denominator. It stands for no real, so any
       // real will do: such models are only candidates that are checked before they are used.
@@ -167,7 +186,7 @@ def realDec(sourceProgram: Program)
     }
 
     override def transform(tpe: Type): Type = tpe match {
-      case ADTType(`fractionID`, Seq()) => RealType()
+      case ADTType(`fractionID` | `realID`, Seq()) => RealType()
       case _ => super.transform(tpe)
     }
   }
