@@ -1,5 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Mk
+import Inox.Joined.LamCodes
+import Inox.Joined.LamTy
 
 namespace Inox.Joined
 
@@ -1280,12 +1282,28 @@ def Link.appRefsPi (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
 def Link.appRefs (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
   L.appRefs1 R r ++ L.appRefsPi R r ++ L.appRefs2 R r
 
+/-- A lambda without captures that the link names by a constant (`Link.lm`): outside programs
+that compare functions, with its free variables among its parameters, applied through a function
+`h` of `fnT` of as many arguments, of a type whose parameters are those of the lambda and whose
+result is the type of its body of integer and Boolean operations (`ibTy`). -/
+def lamCheck (R : InputRead) (L : Link) : Id × List Param × Expr × Id → Bool
+  | (_, ps, b, h) =>
+    !R.extEq &&
+    (capsOf ps b).isEmpty && Inox.Scoped.inScope (param_ids ps) b && L.fnT.lookup h == some ps.length &&
+    match L.appTy R h with
+    | some (.FunctionType Ts U) =>
+      Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts) &&
+      match ibTy (ibCtx (param_ids ps) Ts) b with
+      | some T => tyEq 100 T (baseTy U)
+      | none => false
+    | _ => false
+
 /-- A link that lowers function variables to closures (`Link.fnT`) assumes no refinements of the
 results of the applications of function values or of calls: the reading with the hints for
 function values has functions that apply function values, which these refinements don't allow
 (`NoApp`). -/
 def fnTCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
-  r.fns.ords.isEmpty &&
+  L.lm.all (lamCheck R L) && r.fns.ords.isEmpty &&
     (L.fnT.isEmpty && r.fns.apps.isEmpty || (L.appRefs R r).isEmpty && (L.resultRefs R r).isEmpty)
 
 /-- The types of the graphs that the link applies typed function variables through (`fnT`): the
@@ -1823,6 +1841,29 @@ theorem const_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {g : Id}
       obtain ⟨m, hm', he⟩ := List.any_eq_true.mp h
       exact (hm m hm').2 (by simpa using he)
   rw [if_neg (by simp only [h1]; decide), if_neg (by simp only [h2]; decide), hf]
+
+/-- The graph answers the constant of a closed lambda of the link with the closure that applies
+the code of the lambda's closure in the empty environment through its function `h`. -/
+theorem lam_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {c h : Id}
+    {ps : List Param} {b : Expr} (hl : L.lm.lookup c = some (ps, b, h))
+    (hT : L.appTy R c = none) (hυ : ∀ p ∈ L.υ, p.2 ≠ c)
+    (hm : ∀ m ∈ L.mg, m.2.1 ≠ c ∧ m.2.2 ≠ c) (hcs : ∀ p ∈ L.cs, p.1 ≠ c) :
+    appGraph cd O R L C c = some fun _ =>
+      .Ok (mkClo h (Inox.Lowered.fnParams ps.length) (cd (.ClosureV ps b (.Env [] [])))) := by
+  unfold appGraph
+  rw [hT, List.find?_eq_none.mpr fun q hq he => hυ q hq (by simpa using he)]
+  simp only [mergeGraph]
+  have h1 : L.mg.any (·.2.1 == c) = false :=
+    Bool.eq_false_iff.mpr fun h => by
+      obtain ⟨m, hm', he⟩ := List.any_eq_true.mp h
+      exact (hm m hm').1 (by simpa using he)
+  have h2 : L.mg.any (·.2.2 == c) = false :=
+    Bool.eq_false_iff.mpr fun h => by
+      obtain ⟨m, hm', he⟩ := List.any_eq_true.mp h
+      exact (hm m hm').2 (by simpa using he)
+  rw [if_neg (by simp only [h1]; decide), if_neg (by simp only [h2]; decide),
+    List.find?_eq_none.mpr fun q hq he => hcs q hq (by simpa using he), hl]
+  rfl
 
 theorem instFields_interps (L : Link) (R : InputRead) (is : List Interpretation) :
     L.instFields { R with interps := is } = L.instFields R := rfl
@@ -3827,7 +3868,7 @@ input, for a matching of names that the check holds of: a trusted assumption, wh
 the check covers every fact. The values are those at which the base clauses hold whatever the
 values of `cxVars` (`SkolemsFree`). -/
 def InputTrusted (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) : Prop :=
-  let cd := linkCode O R.program
+  let cd := lamCode O R.program
   ∀ L, linkCheckAt R r L = true → ∀ bs,
     SkolemsFree (appGraph cd O R L (codes cd)) O (linkProgram R r L0) R r L0 bs →
     SetBsOk bs (setQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L0) →
@@ -3838,7 +3879,7 @@ def InputTrusted (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) : Prop
     (extend r.base r.fresh) r.facts
 
 theorem inputTrusted_of_trusted {O : Oracle} {R : InputRead} {r : TermSteps} {L0 : Link}
-    (h : ∀ L, linkCheckAt R r L = true → TrustedFacts (appGraph (linkCode O R.program) O R L (codes (linkCode O R.program))) O
+    (h : ∀ L, linkCheckAt R r L = true → TrustedFacts (appGraph (lamCode O R.program) O R L (codes (lamCode O R.program))) O
       (linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
       (reachedCoveredT r (L0.refinements R) (resultRefsOf R r L0) L0.fnT.isEmpty (appRefsOf R r L0))) :
     InputTrusted O R r L0 :=
@@ -4553,15 +4594,15 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hit : R.InterpsTyped O) :
     ∀ vs, ¬ InputSolution O R vs := by
   intro vs ⟨hvsT, hff, bs, hbs, hsol⟩
-  let cd := linkCode O R.program
-  have hCB : CodesBeh O R.program cd := codesBeh_linkCode hO
+  let cd := lamCode O R.program
+  have hCB : CodesBeh O R.program cd := codesBeh_lamCode hO R.program
   replace hvsT := closed_vars hO hft R.vars vs (fun _ h => h) hvsT
   replace hvsT := funTyped_vars hO hft R.vars vs (fun _ h => h) hvsT
   have hvsI := typed_vars hO hft R.vars vs (fun _ h => h) hvsT
   have hvs := hvsI.imp fun {_ _} h => h.imp_left (And.imp_right And.right)
   -- the link that the check holds of: `L0`, or it with refinements of
   -- results of calls assumed, which differ in nothing else
-  obtain ⟨L, hlink, hLrefs, hLc, hLμ, hLτ, hLrr, hLur, hLar, hLp0, hFb0, hLcx, hLρ, hLfnT, hLap⟩ : ∃ L,
+  obtain ⟨L, hlink, hLrefs, hLc, hLμ, hLτ, hLrr, hLur, hLar, hLp0, hFb0, hLcx, hLρ, hLfnT, hLap, hLlm⟩ : ∃ L,
       linkCheckAt R r L = true ∧
       L0.refinements R = L.refinements R ∧
       (L0.sig R).ctors = (L.sig R).ctors ∧ L0.μ = L.μ ∧
@@ -4569,13 +4610,13 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       (L.ur = [] ∨ L.ur = L.refsOf R) ∧ L0.appRefs R r = L.appRefs R r ∧
       linkProgram R r L0 = linkProgram R r L ∧ freeBodies R r L0 = freeBodies R r L ∧
       cxVars R L0 (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) = cxVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) ∧
-      L0.ρ = L.ρ ∧ L0.fnT = L.fnT ∧ L0.appTy R = L.appTy R := by
+      L0.ρ = L.ρ ∧ L0.fnT = L.fnT ∧ L0.appTy R = L.appTy R ∧ L0.lm = L.lm := by
     unfold linkCheck at hlink
     rcases Bool.or_eq_true_iff.mp hlink with h | h
-    · exact ⟨_, h, rfl, rfl, rfl, rfl, rfl, .inl rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · exact ⟨_, h, rfl, rfl, rfl, rfl, rfl, .inl rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     · exact ⟨_, (Bool.and_eq_true_iff.mp h).2, (withRefs_refinements _).symm,
         (withRefs_ctors _).symm, rfl, rfl, (withRefs_resultRefs _).symm, .inr (withRefs_ur _),
-        (withRefs_appRefs _).symm, rfl, rfl, rfl, rfl, rfl, rfl⟩
+        (withRefs_appRefs _).symm, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hlinkL := hlink
   unfold linkCheckAt at hlink
   rw [← hLp0, ← hFb0] at hlink
@@ -4997,7 +5038,16 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         obtain ⟨rfl, rfl, rfl⟩ := h
         exact hUnG f c0 g0 θ0 hc hg (by rw [hθ]; rfl) fuel vs r hr
       · cases h
-    -- the link names no lambda constants yet
+    -- the closed lambdas that the link names by constants
+    have hlc : ∀ p ∈ L.lm, lamCheck R L p = true := by
+      intro p hp
+      have h := hfnT
+      simp only [fnTCheck, Bool.and_eq_true, List.all_eq_true] at h
+      have h' := h.1.1 p (hLlm ▸ hp)
+      obtain ⟨c0, ps0, b0, h0⟩ := p
+      simp only [lamCheck] at h' ⊢
+      rw [hLfnT, hLap] at h'
+      exact h'
     have hLam : ∀ {Pq : Program} c ps b h n caps, (L.sig R).lams c = some (ps, b, h, n, caps) →
         ∀ env, (∀ p ∈ caps, ∃ w fuel, fcall (appGraph cd O R L (codes cd)) O Pq fuel
           p.2 [] [] [] = .Ok w ∧ lookup_var (env_vars env) p.1 = .Ok w) →
@@ -5005,8 +5055,37 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           (codes cd) j = some B ∧ B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧
           (param_ids ps').length = n ∧
           ∃ gc, appGraph cd O R L (codes cd) c = some gc ∧ gc [] = .Ok (mkClo h ps' j) := by
-      intro _ c ps b h n caps hl
-      simp [Link.sig] at hl
+      intro _ c ps b h n caps hl env _
+      simp only [Link.sig, Option.map_eq_some_iff] at hl
+      obtain ⟨⟨ps0, b0, h0⟩, hlk, he⟩ := hl
+      simp only [Prod.mk.injEq] at he
+      obtain ⟨e1, e2, e3, e4, e5⟩ := he
+      subst e1 e2 e3 e4 e5
+      have hmem := Inox.Lowered.mem_of_lookup hlk
+      have hc := hlc _ hmem
+      simp only [lamCheck, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at hc
+      obtain ⟨⟨⟨⟨hext, hcaps⟩, hsc⟩, -⟩, hty⟩ := hc
+      split at hty
+      · next Ts U hT =>
+        simp only [Bool.and_eq_true] at hty
+        obtain ⟨hpe, hib⟩ := hty
+        split at hib
+        · next T0 hT0 =>
+          cases tyEq_eq _ _ _ hib
+          have hE : ¬ IsExt R.program := by
+            simp only [Bool.not_eq_eq_eq_not, Bool.not_true] at hext
+            simp [IsExt, InputRead.program, hext]
+          obtain ⟨tys, vs⟩ := env
+          obtain ⟨hTn, hυc, hmc, hcsc', -, -, -⟩ := lamFree_spec (hlmc _ hmem)
+          refine ⟨.fn ⟨_, hT, funPlain_lam hO (Inox.Lowered.tysEqB_eq hpe) (Γ := [])
+              (by simpa using hT0) (fun x T hx => by simp [ibVarTy] at hx)⟩,
+            cd (.ClosureV ps0 b0 (.Env [] [])), _, Inox.Lowered.fnParams ps0.length,
+            codes_eq _ _, ?_, Inox.Lowered.fnParams_nodup _, Inox.Lowered.fnParams_length _,
+            _, lam_graph hlk hTn hυc hmc hcsc', rfl⟩
+          exact lamCode_clo hE (by rw [hcaps, List.append_nil]; exact hsc)
+            (fun x hx => by rw [hcaps] at hx; cases hx)
+        · cases hib
+      · cases hty
     have hfacts' : ∀ n : Int, ∀ f ∈ R.facts, f.Holds O R.program n (Env.Env [] bs) := by
       intro n f hf
       rcases List.mem_append.mp hf with hf | hf
@@ -5267,7 +5346,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       · cases hps
     refine ⟨bs', hbs', hl', hvs', hvsT', hRa, ?_,
       freeOk_of_bodiesApp _ (dataOk_of_check hsrc'.1.1.1.1) (foData_of_check hsrc'.1.1.1.1)
-        hsrc'.1.1.1.2 hbodies hDisp hFailS (freeSigs_ord hfo.1), hRr⟩
+        hsrc'.1.1.1.2 hbodies hDisp hFailS (freeSigs_ord hfo.1.2), hRr⟩
     intro q' hq'
     have hq1 := hq q' hq'
     simp only [Bool.or_eq_true, List.any_eq_true] at hq1
@@ -5565,6 +5644,9 @@ theorem linkCheckAt_interps (R : InputRead) (is : List Interpretation) (r : Term
     instFields_interps, unints_interps, fieldKind_interps]
   rfl
 
+theorem fnTCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    fnTCheck { R with interps := is } r L = fnTCheck R r L := rfl
+
 /-- `no_input_solution`, of an input with any interpretations of its uninterpreted functions. -/
 theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
@@ -5615,7 +5697,7 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     simp only [sig_interps, refs_interps]
   exact no_input_solution_at sound hO hty hAccept hr hcheck htrust hsrc (R := { R with interps := is })
     (by rw [e1]; exact hreached) (by rw [e2]; exact hlink) (by rw [e4]; exact htyped)
-    (by rw [e3]; exact hft) hfnT hinst hit
+    (by rw [e3]; exact hft) (by rw [fnTCheck_interps]; exact hfnT) hinst hit
 
 /-- `no_input_solution`, where the facts that the check doesn't cover are trusted, whatever the
 interpretations of the uninterpreted functions (`InputTrusted`). -/
@@ -5642,6 +5724,6 @@ theorem no_input_solution_tr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     simp only [sig_interps, refs_interps]
   exact no_input_solution_atTr sound hO hty hAccept hr hcheck htrust hsrc
     (R := { R with interps := is }) hapart htrustF (by rw [e2]; exact hlink)
-    (by rw [e4]; exact htyped) (by rw [e3]; exact hft) hfnT hinst hit
+    (by rw [e4]; exact htyped) (by rw [e3]; exact hft) (by rw [fnTCheck_interps]; exact hfnT) hinst hit
 
 end Inox.Joined

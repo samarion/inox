@@ -829,6 +829,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   rfuns f := match L.rf.contains f, L.φ.lookup f, R.sigs.lookup f with
     | true, some g, some (ks, k) => some (g, L.instKinds R f ks k)
     | _, _, _ => none
+  lams c := (L.lm.lookup c).map fun (ps, b, h) => (ps, b, h, ps.length, [])
 
 /-- The uninterpreted functions of the input without type parameters whose results are refined,
 of parameters of integers and Booleans, that have codes: their parameters, the result and the
