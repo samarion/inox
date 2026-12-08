@@ -215,6 +215,9 @@ trait QuotientTemplates { self: Templates =>
           clauses ++= relate(pairBlocker, QuotientPair(adt, rep, v._2, abs, v._3))
         case None =>
           quotientManager.state.update(s => s.copy(values = s.values.updated(adt, known :+ value)))
+          // The value is equal to itself, so its representation is equivalent to itself: a proof
+          // that two representations are equivalent often rests on what this unfolds to
+          clauses ++= relate(blocker, QuotientPair(adt, rep, rep, abs, abs))
           for (v <- known) {
             val (pairBlocker, blockerClauses) = encodeBlockers(OrderedSet(blocker, v._1))
             clauses ++= blockerClauses
