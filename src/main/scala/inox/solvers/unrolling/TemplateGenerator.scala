@@ -40,6 +40,32 @@ trait TemplateGenerator { self: Templates =>
   import program.trees._
   import program.symbols.{given, _}
 
+  /** The typing of the result of the Boolean function `tfd` at `args`, by the truth of the result,
+    * where the type of the result refines `Boolean` and the arguments lie in the types of the
+    * parameters (as they do where these aren't refined, or where the front-end checked them): the
+    * refinement where the call holds, and where it doesn't. `{ r | r == p }` is `p` and `!p`, and
+    * any other refinement is itself at `r = true` and at `r = false`.
+    *
+    * Where the polarity of a call is known, the solver states the one that the polarity needs with
+    * the call itself (see [[mkExprClauses]]), next to the whole typing that the call has once it
+    * is unfolded (see [[FunctionTemplate]]): each quantifier of the refinement then also has a
+    * polarity, so that it is only instantiated where the call must hold, and only has a
+    * counterexample where it must not, and it is there before the call is unfolded. */
+  protected def typingByTruth(tfd: TypedFunDef, args: Seq[Expr]): Option[(Expr, Expr)] = tfd.returnType match {
+    case RefinementType(r, pred) if r.getType == BooleanType() &&
+        (modes.assumeChecked || tfd.params.forall(vd => !(ContractUnrolling `unroll` vd.tpe))) =>
+      val inst = exprOps.freshenLocals(exprOps.replaceFromSymbols((tfd.params.map(_.toVariable) zip args).toOrderedMap, pred))
+      val res = r.toVariable
+      inst match {
+        case Equals(`res`, p) if !exprOps.variablesOf(p).contains(res) => Some((p, Not(p)))
+        case Equals(p, `res`) if !exprOps.variablesOf(p).contains(res) => Some((p, Not(p)))
+        case _ =>
+          def at(b: Boolean): Expr = exprOps.replaceFromSymbols(OrderedMap(res -> BooleanLiteral(b)), inst)
+          Some((at(true), at(false)))
+      }
+    case _ => None
+  }
+
   /** Whether the equalities of a sort with the equality function `id` are also encoded by the
     * body of the function where their polarity is known: the simplifier inlines the calls of the
     * function, for the polarity of its quantifiers, and keeps the equalities of the sort (see
@@ -718,6 +744,13 @@ trait TemplateGenerator { self: Templates =>
       SeqUtils.groupWhile(parts zip facts)(isSimple(_, _)).map(_.map(_._1))
     }
 
+    // Under `pathVar`, where the Boolean `term` must be `p`, states what the type of its result
+    // says that it is then, of the typing by truth `(holds, fails)` (see [[typingByTruth]])
+    def storeTypingByTruth(pathVar: Variable, term: Expr, byTruth: (Expr, Expr), p: Boolean): Unit = {
+      val typing = rec(pathVar, if (p) byTruth._1 else byTruth._2, Some(true))
+      storeGuarded(pathVar, if (p) Implies(term, typing) else Implies(Not(term), typing), "typing-by-truth")
+    }
+
     def rec(pathVar: Variable, expr: Expr, pol: Option[Boolean]): Expr = inCase(caseName(expr)) { expr match {
       case a @ Assume(cond, body) =>
         // The condition only holds positively unless the assumption may fail (see [[storeFailure]]),
@@ -974,6 +1007,16 @@ trait TemplateGenerator { self: Templates =>
             storeEquality(pathVar, re1, re2)
         }
         app
+
+      // A call of a Boolean function whose result type refines `Boolean`, where its polarity is
+      // known, also implies the refinement at `true` where it must hold, and its negation the
+      // refinement at `false` where it must not (see [[typingByTruth]])
+      case fi: FunctionInvocation if pol.isDefined && typingByTruth(fi.tfd, fi.args).isDefined =>
+        val Operator(as, r) = fi: @unchecked
+        val call = r(as.map(a => rec(pathVar, a, None))).asInstanceOf[FunctionInvocation]
+        if (guard(fi).isDefined && !guard(fi).exists(factsOf(pathVar))) definedness(call).foreach(storeFailure(pathVar, _))
+        storeTypingByTruth(pathVar, call, typingByTruth(call.tfd, call.args).get, pol.get)
+        call
 
       case adt: ADT if guard(adt).isDefined =>
         // The construction fails unless the value satisfies the sort's invariant, which may call the
