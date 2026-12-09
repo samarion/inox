@@ -5757,7 +5757,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
     intro q' hq'
     have hq1 := hq q' hq'
     simp only [Bool.or_eq_true, List.any_eq_true] at hq1
-    rcases hq1 with ((hlit | hwit) | ⟨q, hqf, hqq⟩) | ⟨qp, hqp, hplow⟩
+    rcases hq1 with ((hlit | hwit) | ⟨q, hqf, hqq⟩) | hplow
     pick_goal 4
     · sorry -- PROTOTYPE
     pick_goal 2

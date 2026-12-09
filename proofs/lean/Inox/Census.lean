@@ -287,7 +287,7 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
    ("each expression of the query is what a constraint is lowered to",
     Qt.all (fun q' => litOk L W Γt Qt q' || witOk L W Γt Qt q' ||
       (R.final.any fun q => holdsCheck S R.sorted M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000 q (lamSub L q')) ||
-      R.query.any fun q => Inox.PropRead.isPropE q && Inox.Joined.plowP S Γ (holdsCheck S R.sorted M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000) 1000 q (lamSub L q'))),
+      R.query.any fun q => Inox.PropRead.isPropE q && Inox.Joined.plowP S Γ (holdsCheck S R.sorted M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000) Inox.Joined.fnKind 1000 q (lamSub L q'))),
    ("the functions of the input are lowered to those of Logos", L.φ.all (fun (f, _) =>
       match S.funs f with
       | some (g, ks, k) => funCheck S R.funs
@@ -325,7 +325,7 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
 /-- Where `plowP` (or `plowN` when `neg`) fails on a proposition lowered to `p'`. -/
 partial def plowBlame (S : Inox.Lowered.LSig) (Γ : Id → Option (Expr × Inox.Lowered.LK))
     (H : Expr → Expr → Bool) (neg : Bool) (p p' : Expr) : String :=
-  let ok := if neg then Inox.Joined.plowN S Γ H 1000 p p' else Inox.Joined.plowP S Γ H 1000 p p'
+  let ok := if neg then Inox.Joined.plowN S Γ H Inox.Joined.fnKind 1000 p p' else Inox.Joined.plowP S Γ H Inox.Joined.fnKind 1000 p p'
   if ok then "" else
   match p, p' with
   | .ExtEquals a b, .Equals a' b' =>
@@ -360,7 +360,7 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
   let Qc := if Qt.length == R.finalAll.length then Qt else Qt.filter (!litShape ·)
   let stops := (R.finalAll.zip Qc).filterMap fun (q, q') =>
     if litOk L W Γt Qt q' || witOk L W Γt Qt q' || holdsCheck S R.sorted M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000 q (lamSub L q') ||
-      Inox.PropRead.isPropE q && Inox.Joined.plowP S Γ (holdsCheck S R.sorted M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000) 1000 q (lamSub L q') then none
+      Inox.PropRead.isPropE q && Inox.Joined.plowP S Γ (holdsCheck S R.sorted M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000) Inox.Joined.fnKind 1000 q (lamSub L q') then none
     else if Inox.PropRead.isPropE q then
       some s!"proposition stops: {plowBlame S Γ (holdsCheck S R.sorted M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000) false q (lamSub L q')}"
     else (blame S Γ 1000 q (lamSub L q')).map fun (a, a') =>
@@ -379,7 +379,7 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
     [s!"{R.finalAll.length} constraints for {Qt.length} expressions of the query"] ++
     ((Qt.filter fun q' => !(litOk L W Γt Qt q' || witOk L W Γt Qt q' ||
       (R.final.any fun q => holdsCheck S R.sorted M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000 q (lamSub L q')) ||
-      R.query.any fun q => Inox.PropRead.isPropE q && Inox.Joined.plowP S Γ (holdsCheck S R.sorted M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000) 1000 q (lamSub L q'))).map
+      R.query.any fun q => Inox.PropRead.isPropE q && Inox.Joined.plowP S Γ (holdsCheck S R.sorted M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000) Inox.Joined.fnKind 1000 q (lamSub L q'))).map
       fun q' => s!"unmatched expression of the query: {ppE 8 q'}") ++
     Qt.map (fun q' => s!"query expression [lit {litOk L W Γt Qt q'}]: {ppE 8 q'}")
   -- the functions of the input whose bodies aren't lowered to those of Logos, with where
