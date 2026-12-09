@@ -286,4 +286,12 @@ class QuotientSuite extends UnrollingTestSuite {
     assume(ctx.options.findOptionOrDefault(optSelectedSolvers) != Set("princess"))
     sat(Application(f, Seq(q1)) === E(BigInt(3)) && Not(Application(f, Seq(abs(x))) === E(BigInt(3))))
   }
+  test("built values in models") { ctx ?=>
+    assume(ctx.options.findOptionOrDefault(optSelectedSolvers) != Set("princess"))
+    // a model shows a built value as a representative that is equivalent to its representation
+    val g = Variable.fresh("g", FunctionType(Seq(AQ), IntegerType()))
+    sat(Application(g, Seq(two(E(BigInt(1)), E(BigInt(2))))) === E(BigInt(1)) &&
+      Not(Application(g, Seq(one(E(BigInt(5))))) === E(BigInt(1))))
+    sat(Application(f, Seq(abs(pair(1, 2)))) === E(BigInt(3)) && Not(Application(f, Seq(abs(pair(3, 4)))) === E(BigInt(3))))
+  }
 }

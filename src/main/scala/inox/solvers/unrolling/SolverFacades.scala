@@ -56,6 +56,9 @@ trait SolverFacades { self: Templates =>
     /** @see [[QuotientTemplates.modelQuotients]] */
     def ofModel(holds: Encoded => Option[Boolean], value: (Encoded, Type) => Option[Expr]): Clauses =
       self.modelQuotients(holds, value)
+
+    /** @see [[QuotientTemplates.modelTies]] */
+    def tiesOfModel(holds: Encoded => Option[Boolean]): Clauses = self.modelTies(holds)
   }
 
   /** The distinguishing inputs of first-class functions (see [[WitnessTemplates]]). */

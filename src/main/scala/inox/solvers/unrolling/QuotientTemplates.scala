@@ -37,6 +37,10 @@ import scala.collection.mutable.{Map => MutableMap}
   *    and otherwise when the read is instantiated: at once if its term is registered as built, and
   *    after the calls of the next generation are unfolded if not, as the term may be one of these
   *    calls. A model is not trusted before that;
+  *  - a model shows a built value as the representative of its class, which nothing above makes
+  *    equivalent to the representation the value is built from. Before a model is extracted, the
+  *    representatives of the built values that it defines are tied to their representations
+  *    (see [[modelTies]]);
   *  - an equality `q1 == q2` of the program that is refuted is said to be `eqv(q1, q2)` where it is
   *    when `eqv` quantifies (see [[TemplateGenerator]]): the body of `eqv` is encoded there at that
   *    polarity, as for the equalities of sorts.
@@ -66,6 +70,8 @@ trait QuotientTemplates { self: Templates =>
     val reads: MutableMap[(ADTType, Boolean), QuotientReadTemplate] = MutableOrderedMap.empty
     /** The templates of the halves of the relation of each quotient type (see [[QuotientHalfTemplate]]). */
     val halves: MutableMap[(ADTType, Boolean), QuotientHalfTemplate] = MutableOrderedMap.empty
+    /** The templates of the ties of the representatives of each quotient type (see [[QuotientTieTemplate]]). */
+    val ties: MutableMap[ADTType, QuotientTieTemplate] = MutableOrderedMap.empty
   }
 
   /** The template that relates two values `a1` and `a2` of the quotient type `tpe`:
@@ -340,6 +346,74 @@ trait QuotientTemplates { self: Templates =>
     }
   }
 
+  /** The template that ties the representative `z` of the class of a built value `a` of the
+    * quotient type `tpe` to the representation `r` that `a` is built from:
+    * `z == a && (z == r || eqv(z, a))`, where `z` is read as it is and `a` as its representation.
+    * The representative that is the representation itself needs no unfolding of the equivalence. */
+  class QuotientTieTemplate private(val tpe: ADTType, val contents: TemplateContents) extends Template
+
+  object QuotientTieTemplate {
+    def apply(tpe: ADTType): QuotientTieTemplate = quotientCaches.ties.getOrElse(tpe, {
+      val eqv = tpe.getSort.definition.quotient.get
+
+      val args @ Seq(z, a, r) = Seq("z", "a", "r").map(s => Variable.fresh(s, tpe))
+      val argsT = args.map(encodeSymbol)
+
+      val pathVar = Variable.fresh("b", BooleanType(), true)
+      val pathVarT = encodeSymbol(pathVar)
+
+      val call = FunctionInvocation(eqv.id, tpe.tps, Seq(z, a))
+      val equivalent = if (inlinedEquality(eqv.id)) call.inlined else call
+      val body = And(Equals(z, a), IfExpr(Equals(z, r), BooleanLiteral(true), equivalent))
+      val bindings = (args zip argsT).toOrderedMap + (pathVar -> pathVarT)
+      val tmplClauses = mkClauses0(pathVar, body, bindings, polarity = Some(true))
+
+      val (contents, _) = Template.contents(
+        pathVar -> pathVarT, args zip argsT, tmplClauses,
+        source = Some((None, body))
+      )
+
+      val res = new QuotientTieTemplate(tpe, contents)
+      quotientCaches.ties(tpe) = res
+      res
+    })
+  }
+
+  /** The clauses that tie the representatives of the built values that a model defines to the
+    * representations these values are built from, where `holds` tells whether the model
+    * satisfies a literal, if it says.
+    *
+    * The underlying solver gives a built value as the representative of its class, a value of
+    * the datatype that the clauses of [[QuotientTemplates]] only compare with the other values of
+    * its type. Nothing there makes it equivalent to the representation that the value is built
+    * from, which refutations don't need: such a representative exists. A model shows it,
+    * however, and the evaluator reads it, so the representatives of the built values of a model
+    * are said to be equivalent to their representations before the model is trusted. The
+    * representative is a fresh term that is equal to the value and that is read as it is. */
+  protected def modelTies(holds: Encoded => Option[Boolean]): Clauses = {
+    val state = quotientManager.state.get
+    val untied = state.built.toSeq.flatMap { case (tpe, values) =>
+      values.collect { case (blocker, rep, abs) if rep != abs && !state.tied(abs) && holds(blocker) != Some(false) => (blocker, tpe, rep, abs) }
+    }
+
+    val clauses = untied.flatMap { case (blocker, tpe, rep, abs) =>
+      val z = encodeSymbol(Variable.fresh("rep", tpe, true))
+      quotientManager.state.update(s => s.copy(
+        built = s.built.updated(tpe, s.built.getOrElse(tpe, Seq.empty) :+ (blocker, z, z)),
+        tied = s.tied + abs))
+      Rule.Unfold(QuotientTieTemplate(tpe), blocker, Seq(Left(z), Left(abs), Left(rep)), None).clauses
+    }
+
+    if (clauses.nonEmpty) {
+      reporter.debug("Tying the representatives of the model (" + clauses.size + ")")
+      for (cl <- clauses) {
+        reporter.debug("  . " + cl)
+      }
+    }
+
+    clauses
+  }
+
   /** The state of [[quotientManager]], which push saves and pop restores as a whole.
     *
     * @param values the values of each quotient type, with their blockers and representations, in the
@@ -356,7 +430,8 @@ trait QuotientTemplates { self: Templates =>
     built: Map[ADTType, Seq[(Encoded, Encoded, Encoded)]],
     reads: Pending[Encoded, QuotientReading],
     waiting: Seq[(Encoded, Encoded, QuotientPair)] = Seq.empty,
-    halves: Set[(QuotientPair, Boolean)] = OrderedSet.empty)
+    halves: Set[(QuotientPair, Boolean)] = OrderedSet.empty,
+    tied: Set[Encoded] = OrderedSet.empty)
 
   private[unrolling] object quotientManager extends Manager {
     private[QuotientTemplates] val state = new Snapshots(
