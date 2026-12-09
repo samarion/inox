@@ -187,7 +187,20 @@ trait QuotientTemplates { self: Templates =>
   /** Records the fields of the representation `rep` that are values of quotients. */
   def registerQuotientFields(blocker: Encoded, tpe: Type, rep: Encoded, fields: Seq[(Identifier, Encoded)]): Clauses = {
     quotientManager.state.update(s => s.copy(fields = s.fields.updated(rep, fields)))
-    Seq.empty
+    // The values that a representation of another quotient holds, such as the elements of an
+    // encoded set, are related to the values of their type at once: the equivalence of the
+    // quotient that holds them compares them with terms that only unfolding reaches. The
+    // operands that a value of the same quotient is built from are read, and not compared.
+    val adt = tpe.asInstanceOf[ADTType]
+    val fieldTypes = adt.getSort.constructors.flatMap(_.fields).map(vd => vd.id -> vd.getType).toMap
+    val held = fields.collect { case (id, value) if fieldTypes.get(id).exists(_ != adt) => value }
+    quotientManager.state.update(s => s.copy(held = s.held ++ held))
+    for {
+      value <- held
+      (_, _, pair) <- quotientManager.state.get.waiting if pair.abs1 == value || pair.abs2 == value
+      equal <- Seq(true, false)
+      clause <- relateHalf(pair.abs1, pair.abs2, equal)
+    } yield clause
   }
 
   private def readQuotient(blocker: Encoded, read: QuotientReading): Clauses = {
@@ -504,6 +517,10 @@ trait QuotientTemplates { self: Templates =>
             // the other values are related once a model needs it (see [[modelQuotients]])
             quotientManager.state.update(s => s.copy(waiting =
               s.waiting ++ known.map(v => (blocker, v._1, QuotientPair(adt, abs, v._3)))))
+            // except for the values that a representation of another quotient holds
+            val held = quotientManager.state.get.held
+            for (v <- known if held(abs) || held(v._3); equal <- Seq(true, false))
+              clauses ++= relateHalf(abs, v._3, equal)
           }
       }
 
@@ -627,6 +644,7 @@ trait QuotientTemplates { self: Templates =>
     distinct: Map[QuotientPair, (Encoded, Encoded, Encoded)] = OrderedMap.empty,
     fields: Map[Encoded, Seq[(Identifier, Encoded)]] = OrderedMap.empty,
     same: Map[Encoded, Encoded] = OrderedMap.empty,
+    held: Set[Encoded] = OrderedSet.empty,
     merged: Set[(Encoded, Encoded)] = OrderedSet.empty,
     branches: Map[Encoded, Seq[(Encoded, Encoded, Boolean)]] = OrderedMap.empty,
     direct: Map[(Encoded, Encoded), Encoded] = OrderedMap.empty,
