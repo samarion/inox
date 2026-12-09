@@ -44,7 +44,7 @@ trait TemplateGenerator { self: Templates =>
     * body of the function where their polarity is known: the simplifier inlines the calls of the
     * function, for the polarity of its quantifiers, and keeps the equalities of the sort (see
     * `FormulaSimplifier.inlines`). */
-  private def inlinedEquality(id: Identifier): Boolean =
+  protected def inlinedEquality(id: Identifier): Boolean =
     formulaSimplifier(using PurityOptions(context)).inlines(id)
 
   /** The clauses that [[mkExprClauses]] generates for an expression, before [[Template.encode]]
@@ -568,7 +568,8 @@ trait TemplateGenerator { self: Templates =>
 
     // The typings and equalities are kept in the order in which they are stored (see [[Items]])
     var types: Map[Encoded, Set[Typing]] = OrderedMap.empty
-    def storeType(pathVar: Variable, tpe: Type, arg: Expr, inDomain: Boolean = false, ground: Boolean = false)
+    def storeType(pathVar: Variable, tpe: Type, arg: Expr, inDomain: Boolean = false, ground: Boolean = false,
+                  representation: Boolean = false)
                  (using generator: TypingGenerator): Check = {
       val b = encodedCond(pathVar)
       val encoder = mkEncoder(localSubst)
@@ -582,7 +583,7 @@ trait TemplateGenerator { self: Templates =>
           // Function types are unfolded by `registerFunction`, which doesn't use the flag, unless they
           // are checked as fresh grounds (see `ensureGrounds`)
           val domain = inDomain && (ground || !tpe.isInstanceOf[FunctionType | PiType])
-          val constraint = Constraint(exprVars(typeCall), closures, generator == FreeGenerator, domain, ground && domain)
+          val constraint = Constraint(exprVars(typeCall), closures, generator == FreeGenerator, domain, ground && domain, representation)
           (typeCall, Typing(tpe, encoder(arg), constraint), typingMarker(typingMode(generator, domain, ground && domain), tpe, arg))
 
         case MembershipGenerator =>
@@ -678,6 +679,14 @@ trait TemplateGenerator { self: Templates =>
       val b = encodedCond(guardVar)
       val encoder = mkEncoder(localSubst)
       types = types `merge` (b -> Typing(tpe, encoder(rep), QuotientValue(encoder(abs), built)))
+    }
+
+    /** Registers `value` as a representation of the quotient `tpe` under `guardVar`, which is read
+      * as itself and isn't related to the values of its type (see [[QuotientTemplates]]). */
+    def storeQuotientRepresentation(guardVar: Variable, tpe: ADTType, value: Expr): Unit = {
+      val b = encodedCond(guardVar)
+      val encoder = mkEncoder(localSubst)
+      types = types `merge` (b -> Typing(tpe, encoder(value), QuotientResult(encoder(value))))
     }
 
     /** Registers `rep`, the read of the representative of the value `value` of the quotient `tpe`
@@ -1193,7 +1202,8 @@ trait TemplateGenerator { self: Templates =>
     expr: Expr,
     substMap: Map[Variable, Encoded],
     inDomain: Boolean = false,
-    ground: Boolean = false
+    ground: Boolean = false,
+    representation: Boolean = false
   )(using generator: TypingGenerator): (Expr, TemplateClauses) = {
     val builder = new Builder(pathVar, substMap)
     import builder._
@@ -1205,7 +1215,10 @@ trait TemplateGenerator { self: Templates =>
       recurseAdt: Boolean, // visit adt children/fields
       recurseMap: Boolean, // unroll map definition
       recurseSet: Boolean, // unroll set definition
-      recurseBag: Boolean  // unroll bag definition
+      recurseBag: Boolean, // unroll bag definition
+      // the quotients whose representations hold the value: a value of one of them is a
+      // representation, which isn't related to the values of its type (see [[QuotientTemplates]])
+      representations: Set[Identifier] = OrderedSet.empty
     )
 
     // Returns a blocker that holds iff both `pathVar` and `cond` hold. The extra blocker is only
@@ -1390,7 +1403,10 @@ trait TemplateGenerator { self: Templates =>
         val sortInvariant = sort.invariant
           .filter(_ => generator == FreeGenerator)
           .map(_.applied(Seq(expr)))
-        val quotientInvariant = (Option.when(generator == FreeGenerator && sort.definition.isQuotient) {
+        val nested = state.representations(adt.id)
+        if (generator == FreeGenerator && sort.definition.isQuotient && nested) storeQuotientRepresentation(pathVar, adt, expr)
+        val fieldState = if (sort.definition.isQuotient) state.copy(representations = state.representations + adt.id) else state
+        val quotientInvariant = (Option.when(generator == FreeGenerator && sort.definition.isQuotient && !nested) {
             // A free value of a quotient is the class of its representative, which relates it to
             // the values built from representations (see [[QuotientTemplates]]). The class built
             // here is not typed again, so the unfolding stops.
@@ -1406,7 +1422,7 @@ trait TemplateGenerator { self: Templates =>
 
         Check(invariant, invariant) and (
           if (sort.definition.isInductive && !state.recurseAdt) {
-            storeType(pathVar, tpe, expr, inDomain, ground)
+            storeType(pathVar, tpe, expr, inDomain, ground, representation = nested)
           } else {
             val newExpr = Variable.fresh("e", BooleanType(), true)
             storeExpr(newExpr)
@@ -1421,7 +1437,7 @@ trait TemplateGenerator { self: Templates =>
                 val fieldSubst = tcons.fields.map(vd => vd -> ADTSelector(expr, vd.id)).toOrderedMap
                 val recProps = Check.and(tcons.fields.map { vd =>
                   val fieldType = typeOps.replaceFromSymbols(fieldSubst, vd.tpe)
-                  rec(newBool, fieldType, ADTSelector(expr, vd.id), state.copy(recurseAdt = false))
+                  rec(newBool, fieldType, ADTSelector(expr, vd.id), fieldState.copy(recurseAdt = false))
                 }*)
 
                 defineBlocker(and(pathVar, isCons(expr, tcons.id)), newBool)
@@ -1575,7 +1591,10 @@ trait TemplateGenerator { self: Templates =>
       case _ => throw new InternalSolverError(s"Unexpected unrollable: ${tpe.asString}")
     }}
 
-    val check = rec(pathVar, tpe, expr, RecursionState(true, true, true, true))
+    val check = rec(pathVar, tpe, expr, RecursionState(true, true, true, true, tpe match {
+      case ADTType(id, _) if representation => OrderedSet(id)
+      case _ => OrderedSet.empty
+    }))
     storeMeaning(typingSource(generator, tpe, expr, inDomain, ground), check.source)
     (check.result, builder.result)
   }

@@ -204,7 +204,8 @@ trait QuotientTemplates { self: Templates =>
           quotientManager.state.update(s => s.copy(values = s.values.updated(adt, known :+ value)))
           // The value is equal to itself, so its representation is equivalent to itself: a proof
           // that two representations are equivalent often rests on what this unfolds to
-          clauses ++= relate(blocker, QuotientPair(adt, abs, abs))
+          // (an equivalence that quantifies holds of a value and itself at once)
+          if (!inlinedEquality(adt.getSort.definition.quotient.get.id)) clauses ++= relate(blocker, QuotientPair(adt, abs, abs))
           for (v <- known) {
             val (pairBlocker, blockerClauses) = encodeBlockers(OrderedSet(blocker, v._1))
             clauses ++= blockerClauses

@@ -94,10 +94,10 @@ trait TypeTemplates { self: Templates =>
     *                 (see `ensureGrounds`), where values of function types are checked rather than
     *                 assumed to lie in their type (see `TemplateGenerator.mkTypeClauses`) */
   case class Constraint(result: Encoded, closures: Seq[Arg], free: Boolean, inDomain: Boolean = false,
-                        ground: Boolean = false)
+                        ground: Boolean = false, representation: Boolean = false)
     extends TemplateInstantiator {
     override def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): TemplateInstantiator =
-      Constraint(substituter(result), closures map (_.substitute(substituter, msubst)), free, inDomain, ground)
+      Constraint(substituter(result), closures map (_.substitute(substituter, msubst)), free, inDomain, ground, representation)
   }
 
   /** Checks whether a value lies in a type, where the result must be exact in models and may only be
@@ -171,7 +171,7 @@ trait TypeTemplates { self: Templates =>
     )
 
     def unroll: Boolean = instantiator match {
-      case Constraint(_, _, free, _, _) => (if (free) FreeUnrolling else ContractUnrolling) `unroll` tpe
+      case Constraint(_, _, free, _, _, _) => (if (free) FreeUnrolling else ContractUnrolling) `unroll` tpe
       case Membership(_, _) => ContractUnrolling `unroll` tpe
       case Collection(_, _, free) => (if (free) FreeUnrolling else ContractUnrolling) `unroll` tpe
       case Capture(_, _) => CaptureUnrolling `unroll` tpe
@@ -224,7 +224,7 @@ trait TypeTemplates { self: Templates =>
           ConstraintTemplate(tpe, MembershipGenerator, true).instantiate(blocker, result, arg, closures)
         }
 
-      case Typing(tpe, arg, Constraint(result, closures, free, inDomain, ground)) =>
+      case Typing(tpe, arg, Constraint(result, closures, free, inDomain, ground, representation)) =>
         val generator = if (free) FreeGenerator else ContractGenerator
         cached(tpe, arg, closures, generator, inDomain, result, ground) {
           tpe match {
@@ -232,7 +232,7 @@ trait TypeTemplates { self: Templates =>
             case (_: FunctionType | _: PiType) if !ground =>
               registerFunction(blocker, result, tpe, arg, closures, free)
             case _ =>
-              ConstraintTemplate(tpe, generator, inDomain, ground).instantiate(blocker, result, arg, closures)
+              ConstraintTemplate(tpe, generator, inDomain, ground, representation).instantiate(blocker, result, arg, closures)
           }
         }
 
@@ -362,20 +362,20 @@ trait TypeTemplates { self: Templates =>
   private def instantiateTypeConstraint(blocker: Encoded, typing: Typing): Clauses = {
     typing.instantiator match {
       // the typing of a quantified variable guards the quantifier
-      case Constraint(_, _, true, true, _) => unfoldTypeParameters(typing.tpe)
+      case Constraint(_, _, true, true, _, _) => unfoldTypeParameters(typing.tpe)
       case _ =>
     }
 
     // the result of the typing is open until a rule defines it, which unrolling the typing does
     typing.instantiator match {
-      case Constraint(res, _, _, _, _) => leftOpen(res)
+      case Constraint(res, _, _, _, _, _) => leftOpen(res)
       case Membership(res, _) => leftOpen(res)
       case Collection(res, _, _) => leftOpen(res)
       case _ =>
     }
 
     def holds: Clauses = typing.instantiator match {
-      case Constraint(res, _, _, _, _) => Rule.Define(Some(blocker), res, trueT).clauses
+      case Constraint(res, _, _, _, _, _) => Rule.Define(Some(blocker), res, trueT).clauses
       case Membership(res, _) => Rule.Define(Some(blocker), res, trueT).clauses
       case Collection(res, _, _) => Rule.Define(Some(blocker), res, trueT).clauses
       case _ => Seq.empty
@@ -389,7 +389,7 @@ trait TypeTemplates { self: Templates =>
       case _ if deferTyping(typing) =>
         trackWitnessDepth(blocker)
         state.update(s => s.copy(deferredTypings = s.deferredTypings :+ (blocker -> typing)))
-        val Constraint(result, _, _, _, _) = typing.instantiator: @unchecked
+        val Constraint(result, _, _, _, _, _) = typing.instantiator: @unchecked
         Rule.Typed(blocker, result).clauses
 
       // In certain non-recursive cases, we want to instantiate the typing
@@ -422,8 +422,9 @@ trait TypeTemplates { self: Templates =>
 
   /** Generator for [[ConstraintTemplate]] instances. */
   object ConstraintTemplate {
-    def apply(tpe: Type, generator: TypingGenerator, inDomain: Boolean, ground: Boolean = false): ConstraintTemplate =
-      typeCaches.constraints.getOrElse((tpe, generator, inDomain, ground), {
+    def apply(tpe: Type, generator: TypingGenerator, inDomain: Boolean, ground: Boolean = false,
+              representation: Boolean = false): ConstraintTemplate =
+      typeCaches.constraints.getOrElse((tpe, generator, inDomain, ground, representation), {
       val v = Variable.fresh("x", tpe.getType, true)
       val pathVar = Variable.fresh("b", BooleanType(), true)
       val result = Variable.fresh("result", BooleanType(), true)
@@ -433,14 +434,14 @@ trait TypeTemplates { self: Templates =>
 
       val substMap = OrderedMap(v -> idT, pathVar -> pathVarT) ++ arguments
 
-      val (p, tmplClauses) = mkTypeClauses(pathVar, tpe, v, substMap, inDomain, ground)(using generator)
+      val (p, tmplClauses) = mkTypeClauses(pathVar, tpe, v, substMap, inDomain, ground, representation)(using generator)
       val (contents, _) = Template.contents(
         pathVar -> pathVarT, Seq(result -> resultT, v -> idT) ++ arguments,
         tmplClauses + (pathVar -> Equals(result, p), ClauseTag("typing", "result")),
         source = Some((None, Equals(result, typingMarker(typingMode(generator, inDomain, ground), tpe, v)))))
 
       val res = new ConstraintTemplate(contents)
-      typeCaches.constraints((tpe, generator, inDomain, ground)) = res
+      typeCaches.constraints((tpe, generator, inDomain, ground, representation)) = res
       res
     })
   }
@@ -567,7 +568,7 @@ trait TypeTemplates { self: Templates =>
     /** Whether each kind of unrolling unrolls the values of each sort (see [[TypeUnrolling]]). */
     val unroll: MutableMap[(TypeUnrolling, TypedADTSort), Boolean] = MutableOrderedMap.empty
     /** The template of each typing (see [[ConstraintTemplate]]). */
-    val constraints: MutableMap[(Type, TypingGenerator, Boolean, Boolean), ConstraintTemplate] = MutableOrderedMap.empty
+    val constraints: MutableMap[(Type, TypingGenerator, Boolean, Boolean, Boolean), ConstraintTemplate] = MutableOrderedMap.empty
     /** The template of each capture, and the order of the functions of each type (see [[CaptureTemplate]]). */
     val captures: MutableMap[(Type, FunctionType), CaptureTemplate] = MutableOrderedMap.empty
     val orders: MutableMap[FunctionType, Function] = MutableOrderedMap.empty
@@ -657,7 +658,7 @@ trait TypeTemplates { self: Templates =>
     }
 
     private[TypeTemplates] def deferTyping(typing: Typing): Boolean = typing.instantiator match {
-      case Constraint(_, _, free, inDomain, _) => free && !inDomain && isParameterTyping(typing.tpe)
+      case Constraint(_, _, free, inDomain, _, _) => free && !inDomain && isParameterTyping(typing.tpe)
       case _ => false
     }
 
