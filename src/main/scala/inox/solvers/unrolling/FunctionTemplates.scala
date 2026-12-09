@@ -139,6 +139,8 @@ trait FunctionTemplates { self: Templates =>
             val results: Set[Typing] = scala.collection.immutable.ListSet.from(typings.collect {
               case Typing(tpe, rep, QuotientValue(abs, true)) if abs == encodedResult =>
                 Typing(tpe, rep, QuotientResult(encodedCall))
+              case Typing(tpe, rep, QuotientBranch(abs, total)) if abs == encodedResult =>
+                Typing(tpe, rep, QuotientBranch(encodedCall, total))
             })
             if (results.isEmpty) None else Some(b -> results)
           }

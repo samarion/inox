@@ -153,7 +153,7 @@ trait QuotientTemplates { self: Templates =>
     * the result of one of them (see [[registerQuotientResult]]). */
   def registerQuotientRead(blocker: Encoded, tpe: Type, value: Encoded, rep: Encoded): Clauses = {
     val adt = tpe.asInstanceOf[ADTType]
-    if (builtFrom(adt, value).isDefined) readQuotient(blocker, QuotientReading(adt, value, rep)) else {
+    if (builtFrom(adt, value).isDefined || branchesOf(value).nonEmpty) readQuotient(blocker, QuotientReading(adt, value, rep)) else {
       quotientManager.state.update(s => s.copy(reads = s.reads.register(blocker,
         nextGeneration(currentGeneration), OrderedSet(QuotientReading(adt, value, rep)))))
       Seq.empty
@@ -168,6 +168,20 @@ trait QuotientTemplates { self: Templates =>
     val state = quotientManager.state.get
     state.built.getOrElse(tpe, Seq.empty).find(_._3 == value).map(_._2)
       .orElse(state.same.get(value).flatMap(builtFrom(tpe, _)))
+  }
+
+  // the branches of a term of a value that is built under conditions, with their representations
+  private def branchesOf(value: Encoded): Seq[(Encoded, Encoded, Boolean)] = {
+    val state = quotientManager.state.get
+    state.branches.getOrElse(value, state.same.get(value).map(branchesOf).getOrElse(Seq.empty))
+  }
+
+  /** Records that `abs` is a term of a value of the quotient type `tpe` that is built from `rep`
+    * where `blocker` holds. */
+  def registerQuotientBranch(blocker: Encoded, tpe: Type, rep: Encoded, abs: Encoded, total: Boolean): Clauses = {
+    quotientManager.state.update(s => s.copy(branches =
+      s.branches.updated(abs, s.branches.getOrElse(abs, Seq.empty) :+ (blocker, rep, total))))
+    Seq.empty
   }
 
   /** Records the fields of the representation `rep` that are values of quotients. */
@@ -187,6 +201,32 @@ trait QuotientTemplates { self: Templates =>
           quotientManager.state.update(s => s.copy(same = s.same.updated(field, value)))
         }
         Rule.Unfold(QuotientReadTemplate(read.tpe, true), blocker, Seq(Left(read.value), Left(read.rep), Left(r)), None).clauses
+      case None if branchesOf(read.value).nonEmpty =>
+        // the value is read as the representation of the branch that holds
+        val branches = branchesOf(read.value)
+        val total = branches.forall(_._3)
+        val state = quotientManager.state.get
+        val buffer = new scala.collection.mutable.ListBuffer[Encoded]
+        // a field that one branch alone has is the value it holds there
+        if (total) {
+          val v = Variable.fresh("v", read.tpe)
+          val fields = branches.flatMap(b => state.fields.getOrElse(b._2, Seq.empty))
+          for ((id, value) <- fields if fields.count(_._1 == id) == 1) {
+            val field = mkEncoder(OrderedMap(v -> read.rep))(ADTSelector(v, id))
+            quotientManager.state.update(s => s.copy(same = s.same.updated(field, value)))
+          }
+        }
+        for ((b, r, _) <- branches) {
+          val (guard, guardClauses) = encodeBlockers(OrderedSet(blocker, b))
+          buffer ++= guardClauses
+          buffer ++= Rule.Unfold(QuotientReadTemplate(read.tpe, true), guard, Seq(Left(read.value), Left(read.rep), Left(r)), None).clauses
+        }
+        if (!total) {
+          val other = encodeSymbol(Variable.fresh("b", BooleanType(), true))
+          buffer ++= Rule.Define(None, other, mkAnd((blocker +: branches.map(b => mkNot(b._1)))*)).clauses
+          buffer ++= Rule.Unfold(QuotientReadTemplate(read.tpe, false), other, Seq(Left(read.value), Left(read.rep)), None).clauses
+        }
+        buffer.toSeq
       case None =>
         Rule.Unfold(QuotientReadTemplate(read.tpe, false), blocker, Seq(Left(read.value), Left(read.rep)), None).clauses
     }
@@ -347,6 +387,19 @@ trait QuotientTemplates { self: Templates =>
     (clauses.toSeq, literals.toSeq)
   }
 
+  // the half of the relation of the waiting pair of `v1` and `v2`, if it is still missing
+  private def relateHalf(v1: Encoded, v2: Encoded, equal: Boolean): Clauses = {
+    val state = quotientManager.state.get
+    state.waiting.find { case (_, _, p) => (p.abs1 == v1 && p.abs2 == v2) || (p.abs1 == v2 && p.abs2 == v1) } match {
+      case Some((b1, b2, pair)) if !state.halves(pair -> equal) =>
+        val (pairBlocker, blockerClauses) = encodeBlockers(OrderedSet(b1, b2))
+        quotientManager.state.update(s => s.copy(halves = s.halves + (pair -> equal)))
+        blockerClauses ++ Rule.Unfold(QuotientHalfTemplate(pair.tpe, equal), pairBlocker,
+          Seq(Left(pair.abs1), Left(pair.abs2)), None).clauses
+      case _ => Seq.empty
+    }
+  }
+
   /** The clauses that say that the values of the pairs that `literals` stand for are equivalent
     * if they are equal (see [[equatedQuotients]]). */
   protected def forcedQuotients(literals: Set[Encoded]): Clauses = {
@@ -357,9 +410,16 @@ trait QuotientTemplates { self: Templates =>
       clauses ++= blockerClauses
       clauses ++= Rule.Unfold(QuotientHalfTemplate(pair.tpe, true), pairBlocker,
         Seq(Left(pair.abs1), Left(pair.abs2)), None).clauses
-      quotientManager.state.update(s => s.copy(halves = s.halves + (pair -> true)))
+      quotientManager.state.update(s => s.copy(halves = s.halves + (pair -> true),
+        merged = s.merged + (pair.abs1 -> pair.abs2) + (pair.abs2 -> pair.abs1)))
       if (quotientManager.state.get.halves(pair -> false))
         quotientManager.state.update(s => s.copy(waiting = s.waiting.filterNot(_._3 == pair)))
+      // What a value is compared with is compared with the values it must be equal to: the
+      // solver chains its own equalities, and not the equivalences
+      for (((QuotientPair(_, x, y), equal), _) <- quotientManager.state.get.compared.toSeq;
+           (v, other) <- Seq(pair.abs1 -> pair.abs2, pair.abs2 -> pair.abs1) if x == v && y != other) {
+        clauses ++= relateHalf(other, y, equal)
+      }
     }
     if (clauses.nonEmpty) reporter.debug("Relating the quotient values that must be equal (" + clauses.size + ")")
     clauses.toSeq
@@ -382,7 +442,14 @@ trait QuotientTemplates { self: Templates =>
     quotientManager.state.update(s => s.copy(compared = keys.foldLeft(s.compared) {
       (acc, key) => acc.updated(key, acc.getOrElse(key, Seq.empty) :+ blocker)
     }))
-    Seq.empty
+    // the values that these must be equal to are compared as well (see [[forcedQuotients]])
+    val merged = quotientManager.state.get.merged
+    (for {
+      (v, w) <- Seq(v1 -> v2, v2 -> v1)
+      (x, other) <- merged.toSeq if x == v && other != w
+      equal <- pol.map(Seq(_)).getOrElse(Seq(true, false))
+      clause <- relateHalf(other, w, equal)
+    } yield clause)
   }
 
   /** The clauses that relate the value `abs`, the application of the free function of the
@@ -390,7 +457,7 @@ trait QuotientTemplates { self: Templates =>
   def registerQuotientValue(blocker: Encoded, tpe: Type, rep: Encoded, abs: Encoded, built: Boolean): Clauses = {
     val adt = tpe.asInstanceOf[ADTType]
     // a field of a representation that is read as the built value it holds is no other value
-    if (quotientManager.state.get.same.get(abs).exists(builtFrom(adt, _).isDefined)) return Seq.empty
+    if (quotientManager.state.get.same.get(abs).exists(v => builtFrom(adt, v).isDefined || branchesOf(v).nonEmpty)) return Seq.empty
     if (built) quotientManager.state.update(s => s.copy(built =
       s.built.updated(adt, s.built.getOrElse(adt, Seq.empty) :+ (blocker, rep, abs))))
     val value = (blocker, rep, abs)
@@ -524,6 +591,8 @@ trait QuotientTemplates { self: Templates =>
     distinct: Map[QuotientPair, (Encoded, Encoded, Encoded)] = OrderedMap.empty,
     fields: Map[Encoded, Seq[(Identifier, Encoded)]] = OrderedMap.empty,
     same: Map[Encoded, Encoded] = OrderedMap.empty,
+    merged: Set[(Encoded, Encoded)] = OrderedSet.empty,
+    branches: Map[Encoded, Seq[(Encoded, Encoded, Boolean)]] = OrderedMap.empty,
     tied: Set[Encoded] = OrderedSet.empty)
 
   private[unrolling] object quotientManager extends Manager {

@@ -994,6 +994,25 @@ trait TemplateGenerator { self: Templates =>
                                   eClauses + (newBool2 -> Equals(newExpr, erec), ClauseTag("if-expr", "else")))
           storeMeaning(newExpr, IfExpr(crec, trec, erec))
 
+          // The result of a conditional whose branches build values of a quotient is a term of
+          // each of them where its branch holds, and is read as the representation it is built
+          // from there (see [[QuotientTemplates]]).
+          if (isQuotientType(i.getType)) {
+            val tpe = i.getType.asInstanceOf[ADTType]
+            val branches = for ((brec, bClauses) <- Seq(trec -> tClauses, erec -> eClauses)) yield brec match {
+              case v: Variable if bClauses.exprVars.contains(v) =>
+                val encoded = bClauses.exprVars(v)
+                bClauses.types.toSeq.flatMap { case (b, typings) => typings.toSeq.collect {
+                  case Typing(_, rep, QuotientValue(abs, true)) if abs == encoded => (b, rep, true)
+                  case Typing(_, rep, QuotientBranch(abs, total)) if abs == encoded => (b, rep, total)
+                }}
+              case _ => Seq.empty
+            }
+            val total = branches.forall(bs => bs.nonEmpty && bs.forall(_._3))
+            for ((b, rep, _) <- branches.flatten)
+              types = types `merge` (b -> Typing(tpe, rep, QuotientBranch(exprVars(newExpr), total)))
+          }
+
           newExpr
         }
       }
