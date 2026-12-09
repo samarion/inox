@@ -1617,6 +1617,11 @@ abstract class AbstractUnrollingSolver private
           case Abort() =>
             CheckResult.cast(Unknown)
 
+          // the representatives of the built quotient values that the model defines must be
+          // equivalent to the representations of these values before the model is extracted
+          case SatWithModel(model) if tieQuotients(model) =>
+            ModelCheck
+
           // distinguishing inputs only matter once we have a model, in which distinct functions
           // may still agree on every input: check again with these assumed equal
           case _: Satisfiable if witnessLevel == 0 && templates.witnesses.equalities.nonEmpty =>
@@ -2053,6 +2058,16 @@ abstract class AbstractUnrollingSolver private
         templates.quantifiers.promote()
         Unroll
       }
+    }
+
+    /** Ties the representatives of the built quotient values that the model defines, and returns
+      * whether there were any to tie (see [[QuotientTemplates.modelTies]]). */
+    private def tieQuotients(model: underlying.Model): Boolean = {
+      val wrapped = wrapModel(model)
+      val clauses = templates.quotients.tiesOfModel(
+        e => wrapped.modelEval(e, t.BooleanType()).collect { case t.BooleanLiteral(b) => b })
+      for (cl <- clauses) assertClause(cl)
+      clauses.nonEmpty
     }
 
     /** Checks the query without the blockers: UNSAT proves the query unsatisfiable. */

@@ -44,7 +44,7 @@ trait TemplateGenerator { self: Templates =>
     * body of the function where their polarity is known: the simplifier inlines the calls of the
     * function, for the polarity of its quantifiers, and keeps the equalities of the sort (see
     * `FormulaSimplifier.inlines`). */
-  private def inlinedEquality(id: Identifier): Boolean =
+  protected def inlinedEquality(id: Identifier): Boolean =
     formulaSimplifier(using PurityOptions(context)).inlines(id)
 
   /** The clauses that [[mkExprClauses]] generates for an expression, before [[Template.encode]]
