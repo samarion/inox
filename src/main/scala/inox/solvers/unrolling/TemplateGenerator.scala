@@ -1120,6 +1120,12 @@ trait TemplateGenerator { self: Templates =>
         }
         newExpr
 
+      // a call of the equivalence of a quotient on two of its values compares them
+      case FunctionInvocation(id, _, Seq(e1, e2)) if !relatingQuotients && !plainQuotientEqualities &&
+          isQuotientType(e1.getType) && e1.getType == e2.getType &&
+          e1.getType.asInstanceOf[ADTType].getSort.definition.quotient.exists(_.id == id) =>
+        rec(pathVar, Equals(e1, e2), pol)
+
       case Equals(e1, e2) if isQuotientType(e1.getType) && !relatingQuotients && !plainQuotientEqualities =>
         // The solver compares the values of a quotient, and what their equality means is said
         // here, where they are compared: the other pairs of values wait for a model to relate
@@ -1135,7 +1141,10 @@ trait TemplateGenerator { self: Templates =>
         storeDefinition(pathVar, newExpr, Equals(re1, re2))
         val call = FunctionInvocation(eqv.id, tpe.tps, Seq(re1, re2))
         val known = pol.filter(_ => inlinedEquality(eqv.id))
-        val definition = if (known.isDefined) rec(pathVar, call.inlined, pol) else rec(pathVar, call, None)
+        val definition = if (known.isDefined) rec(pathVar, call.inlined, pol) else {
+          plainQuotientEqualities = true
+          try rec(pathVar, call, None) finally plainQuotientEqualities = false
+        }
         storeGuarded(pathVar, Equals(newExpr, definition), "quotient-equality")
         storeQuotientComparison(pathVar, tpe, re1, re2, known)
         newExpr
