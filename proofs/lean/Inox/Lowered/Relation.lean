@@ -423,6 +423,14 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | some (ks, k0) =>
         lowersCheck S n Γ f f' (.code g) && Sub k0 k && lowersArgs S n Γ es es' ks
       | none => false
+    | .Application (.Variable x) es, .Application f' es' =>
+      match Γ x with
+      | some (_, .fn h m) =>
+        match S.apps h with
+        | some (ks, k0) => ks.length == m &&
+          lowersCheck S n Γ (.Variable x) f' (.fn h m) && Sub k0 k && lowersArgs S n Γ es es' ks
+        | none => false
+      | _ => false
     | .Application (.Lambda ps b) es, e' =>
       lowersCheck S n (betaCtx Γ (param_ids ps) es) b e' k
     | .Application (.FunctionInvocation f _ []) es, e' =>
@@ -622,6 +630,15 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .FiniteSet es T, .SetAdd t' a' =>
       foldArm S Γ (fun el x x' => lowersCheck S n Γ x x' el.lk) k (.FiniteSet es T)
         (.SetAdd t' a')
+    | .Lambda ps b, .FunctionInvocation c _ [] =>
+      match S.lams c with
+      | some (ps0, b0, h, m, caps) =>
+        exprEq 10000 (.Lambda ps0 b0) (.Lambda ps b) && Sub (.fn h m) k && caps.all fun p =>
+          match Γ p.1 with
+          | some (.FunctionInvocation y [] [], .int) | some (.FunctionInvocation y [] [], .prim)
+          | some (.FunctionInvocation y [] [], .bool) => y == p.2
+          | _ => false
+      | none => false
     | e, e' => Sub .prim k && bvArm (lowersCheck S n) Γ e e' || bvWArm (lowersCheck S n) Γ e e' k
 
 /-- Whether each of `es` is lowered to the expression of `es'` at its position, with any
@@ -935,6 +952,12 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       {tps' : List Ty} {es es' : List Expr} (hf : Lowers S Γ f f' (.code g))
       (hg : S.apps g = some (ks, k)) (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
       Lowers S Γ (.Application f es) (.FunctionInvocation g tps' (f' :: es')) k
+  /-- An application of a function value of the kind `.fn h n`, which is lowered to a closure
+  that applies it through `h` (`mkClo`): the application of the closure to the arguments. -/
+  | appFn {Γ : Id → Option (Expr × LK)} {f f' : Expr} {h : Id} {n : Nat} {ks : List LK} {k : LK}
+      {es es' : List Expr} (hf : Lowers S Γ f f' (.fn h n)) (hg : S.apps h = some (ks, k))
+      (hn : ks.length = n) (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
+      Lowers S Γ (.Application f es) (.Application f' es') k
   /-- The application of a lambda: its body, where its parameters are its arguments, variables
   or integers, and the variables that it captures are those of `Γ`. -/
   | beta {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr} {es : List Expr} {e' : Expr}
@@ -1133,6 +1156,15 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | constMap {Γ : Id → Option (Expr × LK)} {d d' : Expr} {K V : Ty} {kk w : EK} {g : Id}
       {tps : List Ty} (hg : S.consts g = true) (hd : Lowers S Γ d d' w.lk) :
       Lowers S Γ (.FiniteMap [] d K V) (.FunctionInvocation g tps [d']) (.map kk w)
+  /-- A lambda whose closures the query names by the constant `c`, read as a call of a function
+without parameters: its value applies the code of the lambda's closures through `h` (`mkClo`).
+Each variable of primitive values that it captures is lowered to the call of a constant, whose
+value doesn't depend on the environment. -/
+  | lam {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr} {c h : Id} {n : Nat}
+      {caps : List (Id × Id)} {tps : List Ty} (hl : S.lams c = some (ps, b, h, n, caps))
+      (hcap : ∀ p ∈ caps, ∃ k, Γ p.1 = some (.FunctionInvocation p.2 [] [], k) ∧
+        (k = .int ∨ k = .prim ∨ k = .bool)) :
+      Lowers S Γ (.Lambda ps b) (.FunctionInvocation c tps []) (.fn h n)
 
 /-- The variables of the body of a function: its parameters `params`, which are the parameters
 `params'` of the function that it is lowered to, of the kinds `ks`. -/
