@@ -454,7 +454,8 @@ trait QuotientTemplates { self: Templates =>
       val equivalent = if (inlinedEquality(eqv.id)) call.inlined else call
       val body = And(Equals(z, a), IfExpr(Equals(z, r), BooleanLiteral(true), equivalent))
       val bindings = (args zip argsT).toOrderedMap + (pathVar -> pathVarT)
-      val tmplClauses = mkClauses0(pathVar, body, bindings, polarity = Some(true))
+      plainQuotientEqualities = true
+      val tmplClauses = try mkClauses0(pathVar, body, bindings, polarity = Some(true)) finally plainQuotientEqualities = false
 
       val (contents, _) = Template.contents(
         pathVar -> pathVarT, args zip argsT, tmplClauses,

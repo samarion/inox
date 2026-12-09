@@ -151,6 +151,10 @@ trait TemplateGenerator { self: Templates =>
     * the one that the template defines (see [[QuotientTemplates]]). */
   protected var relatingQuotients: Boolean = false
 
+  /** Whether the equalities of quotient values being encoded are those of the solver, with
+    * nothing said of what they mean. */
+  protected var plainQuotientEqualities: Boolean = false
+
   /** Whether `tpe` is a quotient (see [[ast.Definitions.IsQuotient]]). */
   protected def isQuotientType(tpe: Type): Boolean = tpe match {
     case adt: ADTType => adt.getSort.definition.isQuotient
@@ -1097,7 +1101,7 @@ trait TemplateGenerator { self: Templates =>
         }
         newExpr
 
-      case Equals(e1, e2) if isQuotientType(e1.getType) && !relatingQuotients =>
+      case Equals(e1, e2) if isQuotientType(e1.getType) && !relatingQuotients && !plainQuotientEqualities =>
         // The solver compares the values of a quotient, and what their equality means is said
         // here, where they are compared: the other pairs of values wait for a model to relate
         // them (see [[QuotientTemplates]]). When the equivalence quantifies and the polarity of
