@@ -2,6 +2,7 @@
 import Inox.Reach
 import Inox.Quant
 import Inox.Source
+import Inox.FnEq
 import Inox.Instantiate
 import Inox.Entailed
 import Inox.Failures
@@ -269,7 +270,7 @@ def sharedBindings (r : TermSteps) : List (native_String × SmtType × SmtTerm) 
 place, as the clauses of the instances are. -/
 def pathsOf (r : TermSteps) : Paths where
   eqs := r.equations
-  base := r.base
+  base := baseEv r
   defs := r.fresh.filterMap fun st => match st with
     | .define c rhs =>
       some (__eo_to_smt c, if noBinder (__eo_to_smt rhs) then

@@ -32,7 +32,7 @@ section Props
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
 /-- Whether `T` is a type of functions. -/
-def isFnTy : Ty → Bool
+def arrowTyB : Ty → Bool
   | .FunctionType _ _ => true
   | _ => false
 
@@ -41,7 +41,7 @@ mutual
 /-- The Boolean constraint `e` of the query holds in the environment `env`, at the fuel `n`,
 where equalities of function values compare them by their values. -/
 inductive QH (n : Int) (Γ : List (Id × Ty)) (env : Env) : Expr → Prop where
-  | fnEq {a b : Expr} {x y : Value} (hT : isFnTy (tyE D S Γ a) = true)
+  | fnEq {a b : Expr} {x y : Value} (hT : arrowTyB (tyE D S Γ a) = true)
       (ha : feval G O P n env a = .Ok x) (hb : feval G O P n env b = .Ok y)
       (h : trV D x = trV D y) : QH n Γ env (.Equals a b)
   | not {a : Expr} (h : QF n Γ env a) : QH n Γ env (.Not a)
@@ -54,7 +54,7 @@ inductive QH (n : Int) (Γ : List (Id × Ty)) (env : Env) : Expr → Prop where
   | bool {e : Expr} (h : feval G O P n env e = .Ok (.BoolV true)) : QH n Γ env e
 /-- The Boolean constraint `e` of the query doesn't hold, as `QH`. -/
 inductive QF (n : Int) (Γ : List (Id × Ty)) (env : Env) : Expr → Prop where
-  | fnEq {a b : Expr} {x y : Value} (hT : isFnTy (tyE D S Γ a) = true)
+  | fnEq {a b : Expr} {x y : Value} (hT : arrowTyB (tyE D S Γ a) = true)
       (ha : feval G O P n env a = .Ok x) (hb : feval G O P n env b = .Ok y)
       (h : trV D x ≠ trV D y) : QF n Γ env (.Equals a b)
   | not {a : Expr} (h : QH n Γ env a) : QF n Γ env (.Not a)
@@ -146,14 +146,14 @@ theorem bool_is {e : Expr} (ht : HasTy D S Γ e .BooleanType) :
   Inox.Extend.eval_bool hty hw (tr_typeof hS ht)
 
 theorem fnEq_sound {a b : Expr} (ht : HasTy D S Γ (.Equals a b) .BooleanType)
-    (hT : isFnTy (tyE D S Γ a) = true) {x y : Value} (ha : feval G O P n env a = .Ok x)
+    (hT : arrowTyB (tyE D S Γ a) = true) {x y : Value} (ha : feval G O P n env a = .Ok x)
     (hb : feval G O P n env b = .Ok y) :
     __smtx_model_eval M (tr D S Γ (.Equals a b)) = .Boolean (decide (trV D x = trV D y)) := by
   cases ht with
   | @equals _ _ _ T hta htb _ =>
     rw [tyE_eq hta] at hT
     obtain ⟨As, B, rfl⟩ : ∃ As B, T = .FunctionType As B := by
-      cases T <;> simp [isFnTy] at hT; exact ⟨_, _, rfl⟩
+      cases T <;> simp [arrowTyB] at hT; exact ⟨_, _, rfl⟩
     obtain ⟨hxT, haM⟩ := ev hO hty hS hPD hct hta env _ hE ha
     obtain ⟨hyT, hbM⟩ := ev hO hty hS hPD hct htb env _ hE hb
     simp only [tr, __smtx_model_eval, haM M hw hc hV, hbM M hw hc hV]

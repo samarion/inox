@@ -1,6 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.NoSolution
-import Inox.Bridge.Props
+import Inox.FnEq
 
 /-!
 # Solutions of the query where it compares functions by their values
@@ -18,7 +17,9 @@ namespace Inox.Bridge
 open Eo
 open SmtEval
 open Smtm
+open Inox.Fresh
 open Inox.Extend
+open Inox.Model
 open Inox.Semantics
 
 set_option linter.unusedSectionVars false
@@ -34,13 +35,23 @@ def SolutionQ (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List S
     (Γ : List (Id × Ty)) (qs : List Expr) (vs : List Value) : Prop :=
   List.Forall₂ (HasV D) vs (Γ.map Prod.snd) ∧
     ∃ bs, bind_all (Γ.map Prod.fst) vs = .Ok bs ∧
-      ∀ q ∈ qs, ∃ n, QH G O P D S n Γ (Env.Env [] bs) q
+      ∀ q ∈ qs, ∃ n, feval G O P n (Env.Env [] bs) q = .Ok (.BoolV true) ∨
+        hasFnEq D S Γ q = true ∧ QH G O P D S n Γ (Env.Env [] bs) q
 
 /-- A solution is one in the reading `QH`. -/
 theorem solutionQ_of {Γ : List (Id × Ty)} {qs : List Expr} {vs : List Value}
     (h : Solution G O P D Γ qs vs) : SolutionQ G O P D S Γ qs vs := by
   obtain ⟨hv, bs, hbs, hq⟩ := h
-  exact ⟨hv, bs, hbs, fun q hq' => let ⟨n, hn⟩ := hq q hq'; ⟨n, .bool hn⟩⟩
+  exact ⟨hv, bs, hbs, fun q hq' => let ⟨n, hn⟩ := hq q hq'; ⟨n, .inl hn⟩⟩
+
+/-- An expression of a solution holds in the reading `QH`. -/
+theorem SolutionQ.qh {Γ : List (Id × Ty)} {qs : List Expr} {bs : List Binding} {q : Expr} {n : Int}
+    (h : feval G O P n (Env.Env [] bs) q = .Ok (.BoolV true) ∨
+        hasFnEq D S Γ q = true ∧ QH G O P D S n Γ (Env.Env [] bs) q) :
+    QH G O P D S n Γ (Env.Env [] bs) q := by
+  rcases h with h | ⟨_, h⟩
+  · exact .bool h
+  · exact h
 
 /-- `QH` and `QF` carry over to the expressions without the marks of the assumptions. -/
 theorem qh_of_q {n : Int} {Γ : List (Id × Ty)} {env : Env} {e e' : Expr}
@@ -133,17 +144,40 @@ theorem base_true_of_solutionQ (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D 
     (hPD : ProgData D P) (hct : ∀ n, CallTy G O P D S n) {Γ : List (Id × Ty)} {qs : List Expr}
     {base : List Term} (hB : BaseFor D S Γ qs base) {bs : List Binding}
     (hE : EnvTy D Γ (Env.Env [] bs))
-    (hsol : ∀ q ∈ qs, ∃ n, QH G O P D S n Γ (Env.Env [] bs) q) {M : SmtModel}
+    (hsol : ∀ q ∈ qs, ∃ n, feval G O P n (Env.Env [] bs) q = .Ok (.BoolV true) ∨
+        hasFnEq D S Γ q = true ∧ QH G O P D S n Γ (Env.Env [] bs) q) {M : SmtModel}
     (hw : model_wf M) (hc : ∀ n, CallsOk G O P D S n M) (hV : VarsOk D Γ (Env.Env [] bs) M) :
     ∀ t ∈ base, __smtx_model_eval M (__eo_to_smt t) = .Boolean true := by
   intro t ht
   obtain ⟨q, hq, h⟩ := hB t ht
   obtain ⟨n, hn⟩ := hsol q hq
+  replace hn := SolutionQ.qh (qs := qs) hn
   rcases h with ⟨q', hqq, htr⟩ | ⟨p, hp, hpt, htr⟩
   · rw [htr, tr_of_q hqq]
     exact qh_sound hO hty hS hPD (hct n) hE hw (hc n) hV ((qh_of_q hqq).1 hn) (hasTy_of_q hqq)
   · rw [htr]
     exact bool_sound hO hty hS hPD (hct n) hE hw (hc n) hV hpt (qh_conds hn p hp)
+
+/-- `satisfies_star`, where the expressions of the base clauses hold in the reading `QH`. -/
+theorem satisfies_starQ (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} (hΓ : VarsFresh D S Γ) {M0 : SmtModel}
+    (hM0 : model_wf M0) (cd : Codes) {vs : List Value} {bs : List Binding}
+    (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd))
+    (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs) {base : List Term}
+    (hbase : ∀ t ∈ base, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
+      ∃ n, QH G O P D S n Γ (Env.Env [] bs) q) :
+    Satisfies (Model.star (defs D S) (interpOf G O P D S) M0 cd (varsModel D M0 Γ vs)) base := by
+  have hw := wf_star (defs D S) (interpOf G O P D S) M0 cd hM0 (wf_varsModel hS.data hM0 hvs) rfl
+  refine ⟨hw, fun t ht => ?_⟩
+  obtain ⟨q, hq, htr, n, hn⟩ := hbase t ht
+  have hE : EnvTy D Γ (Env.Env [] bs) := by
+    intro x T hx w hw'
+    obtain ⟨u, hu, huT⟩ := bind_lookup Γ vs bs hbs hvs x T hx
+    rw [lookup_var_det hw' hu]; exact huT
+  rw [htr]
+  exact qh_sound hO hty hS hP.data (call_ty' hO hty hS hP n) hE hw
+    (callsOk_star hO hty hS hP cd hM0 (wf_varsModel hS.data hM0 hvs) rfl n)
+    (varsOk_star hΓ M0 cd hbs []) hn hq
 
 end PropQuery
 
