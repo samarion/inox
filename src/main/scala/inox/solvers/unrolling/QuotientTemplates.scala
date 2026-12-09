@@ -64,6 +64,8 @@ trait QuotientTemplates { self: Templates =>
     val templates: MutableMap[ADTType, QuotientPairTemplate] = MutableOrderedMap.empty
     /** The templates of the reads of the representatives of each quotient type (see [[QuotientReadTemplate]]). */
     val reads: MutableMap[(ADTType, Boolean), QuotientReadTemplate] = MutableOrderedMap.empty
+    /** The templates of the halves of the relation of each quotient type (see [[QuotientHalfTemplate]]). */
+    val halves: MutableMap[(ADTType, Boolean), QuotientHalfTemplate] = MutableOrderedMap.empty
   }
 
   /** The template that relates two values `a1` and `a2` of the quotient type `tpe`:
@@ -175,6 +177,116 @@ trait QuotientTemplates { self: Templates =>
     clauses
   }
 
+  /** The template of one half of what relates two values `a1` and `a2` of the quotient type `tpe`:
+    * `a1 == a2 ==> eqv(a1, a2)` if `equal`, and `a1 != a2 ==> !eqv(a1, a2)` otherwise. Each half
+    * says the equivalence at a known polarity, so an equivalence that quantifies is encoded by its
+    * body, whose quantifiers are instantiated in the first half and skolemized in the second. */
+  class QuotientHalfTemplate private(val tpe: ADTType, val equal: Boolean, val contents: TemplateContents) extends Template
+
+  object QuotientHalfTemplate {
+    def apply(tpe: ADTType, equal: Boolean): QuotientHalfTemplate = quotientCaches.halves.getOrElse(tpe -> equal, {
+      val eqv = tpe.getSort.definition.quotient.get
+
+      val args @ Seq(a1, a2) = Seq("a1", "a2").map(s => Variable.fresh(s, tpe))
+      val argsT = args.map(encodeSymbol)
+
+      val pathVar = Variable.fresh("b", BooleanType(), true)
+      val pathVarT = encodeSymbol(pathVar)
+
+      val call = FunctionInvocation(eqv.id, tpe.tps, Seq(a1, a2))
+      val equivalent = if (inlinedEquality(eqv.id)) call.inlined else call
+      val body =
+        if (equal) IfExpr(Equals(a1, a2), equivalent, BooleanLiteral(true))
+        else IfExpr(Equals(a1, a2), BooleanLiteral(true), Not(equivalent))
+      val bindings = (args zip argsT).toOrderedMap + (pathVar -> pathVarT)
+      val tmplClauses = mkClauses0(pathVar, body, bindings, polarity = Some(true))
+
+      val (contents, _) = Template.contents(
+        pathVar -> pathVarT, args zip argsT, tmplClauses,
+        source = Some((None, body))
+      )
+
+      val res = new QuotientHalfTemplate(tpe, equal, contents)
+      quotientCaches.halves(tpe -> equal) = res
+      res
+    })
+  }
+
+  // whether the pairs of values are related as they are registered, rather than when a model
+  // needs it (to compare the two)
+  private val eagerPairs: Boolean = java.lang.Boolean.getBoolean("inox.quotient.eager")
+
+  private val structural: MutableMap[Type, Boolean] = MutableOrderedMap.empty
+
+  /** Whether equal values of type `tpe` have the same structure in the underlying solver. */
+  private def structuralValues(tpe: Type): Boolean = structural.getOrElseUpdate(tpe, {
+    var seen: Set[Type] = OrderedSet.empty
+    def rec(tpe: Type): Boolean = seen(tpe) || { seen += tpe; tpe match {
+      case _: SetType | _: BagType | _: MapType | _: FunctionType | _: TypeParameter => false
+      case adt: ADTType => adt.getSort.constructors.forall(_.fields.forall(vd => rec(vd.getType)))
+      case NAryType(tps, _) => tps.forall(rec)
+    }}
+    rec(tpe)
+  })
+
+  /** Whether pairs of values wait for a model to relate them (see [[modelQuotients]]). */
+  protected def hasWaitingQuotients: Boolean = quotientManager.state.get.waiting.nonEmpty
+
+  /** The clauses that relate the pairs of values that a model defines and doesn't relate yet,
+    * where `holds` tells whether the model satisfies a literal, if it says.
+    *
+    * The values of a quotient are not related to each other as they are registered: the solver
+    * is free to make them equal or distinct, which only makes it harder to refute the clauses.
+    * A model must respect the equivalence, however, so each of its pairs gets the half of its
+    * relation that the model depends on: equal values must be equivalent, and distinct ones must
+    * not be. The other half follows if a later model makes the other choice. This keeps the
+    * equivalence away from the pairs that no model reaches, and says it at a known polarity. */
+  protected def modelQuotients(holds: Encoded => Option[Boolean], value: (Encoded, Type) => Option[Expr]): Clauses = {
+    val cache = MutableOrderedMap.empty[Encoded, Option[Boolean]]
+    def cached(e: Encoded): Option[Boolean] = cache.getOrElseUpdate(e, holds(e))
+
+    // The values of the model are compared as the underlying solver compares them, which is by
+    // structure, and not with the equivalence as the evaluator would. Values that hold
+    // collections or functions have several structures, so the model doesn't say.
+    val values = MutableOrderedMap.empty[Encoded, Option[Expr]]
+    def same(pair: QuotientPair): Option[Boolean] = if (!structuralValues(pair.tpe)) None else for {
+      v1 <- values.getOrElseUpdate(pair.abs1, value(pair.abs1, pair.tpe))
+      v2 <- values.getOrElseUpdate(pair.abs2, value(pair.abs2, pair.tpe))
+    } yield v1 == v2
+
+    val clauses = new scala.collection.mutable.ListBuffer[Encoded]
+    for ((b1, b2, pair) <- quotientManager.state.get.waiting
+         if cached(b1) != Some(false) && cached(b2) != Some(false)) {
+      val related = quotientManager.state.get.halves
+      val needed = (same(pair) match {
+        case Some(equal) => Seq(equal)
+        case None => Seq(true, false)
+      }).filterNot(equal => related(pair -> equal))
+
+      if (needed.nonEmpty) {
+        val (pairBlocker, blockerClauses) = encodeBlockers(OrderedSet(b1, b2))
+        clauses ++= blockerClauses
+        for (equal <- needed) {
+          clauses ++= Rule.Unfold(QuotientHalfTemplate(pair.tpe, equal), pairBlocker,
+            Seq(Left(pair.abs1), Left(pair.abs2)), None).clauses
+          quotientManager.state.update(s => s.copy(halves = s.halves + (pair -> equal)))
+        }
+        val done = quotientManager.state.get.halves
+        if (done(pair -> true) && done(pair -> false))
+          quotientManager.state.update(s => s.copy(waiting = s.waiting.filterNot(_._3 == pair)))
+      }
+    }
+
+    if (clauses.nonEmpty) {
+      reporter.debug("Relating the quotient values of the model (" + clauses.size + ")")
+      for (cl <- clauses) {
+        reporter.debug("  . " + cl)
+      }
+    }
+
+    clauses.toSeq
+  }
+
   /** Two values `abs1` and `abs2` of the quotient type `tpe`. */
   private[unrolling] case class QuotientPair(tpe: ADTType, abs1: Encoded, abs2: Encoded)
 
@@ -206,10 +318,16 @@ trait QuotientTemplates { self: Templates =>
           // that two representations are equivalent often rests on what this unfolds to
           // (an equivalence that quantifies holds of a value and itself at once)
           if (!inlinedEquality(adt.getSort.definition.quotient.get.id)) clauses ++= relate(blocker, QuotientPair(adt, abs, abs))
-          for (v <- known) {
-            val (pairBlocker, blockerClauses) = encodeBlockers(OrderedSet(blocker, v._1))
-            clauses ++= blockerClauses
-            clauses ++= relate(pairBlocker, QuotientPair(adt, abs, v._3))
+          if (eagerPairs) {
+            for (v <- known) {
+              val (pairBlocker, blockerClauses) = encodeBlockers(OrderedSet(blocker, v._1))
+              clauses ++= blockerClauses
+              clauses ++= relate(pairBlocker, QuotientPair(adt, abs, v._3))
+            }
+          } else {
+            // the other values are related once a model needs it (see [[modelQuotients]])
+            quotientManager.state.update(s => s.copy(waiting =
+              s.waiting ++ known.map(v => (blocker, v._1, QuotientPair(adt, abs, v._3)))))
           }
       }
 
@@ -229,12 +347,16 @@ trait QuotientTemplates { self: Templates =>
     * @param aliases the other representations of these values, which are related to them only
     * @param built the terms of the values that are built, with the representations they are built from
     * @param reads the reads of the values that aren't known to be built, which are defined with
-    *              their blocker */
+    *              their blocker
+    * @param waiting the pairs of values that aren't fully related yet, with the blockers of both
+    * @param halves the halves of the relations of the pairs that were instantiated */
   private[unrolling] case class QuotientState(
     values: Map[ADTType, Seq[(Encoded, Encoded, Encoded)]],
     aliases: Map[ADTType, Seq[(Encoded, Encoded, Encoded)]],
     built: Map[ADTType, Seq[(Encoded, Encoded, Encoded)]],
-    reads: Pending[Encoded, QuotientReading])
+    reads: Pending[Encoded, QuotientReading],
+    waiting: Seq[(Encoded, Encoded, QuotientPair)] = Seq.empty,
+    halves: Set[(QuotientPair, Boolean)] = OrderedSet.empty)
 
   private[unrolling] object quotientManager extends Manager {
     private[QuotientTemplates] val state = new Snapshots(

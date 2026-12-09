@@ -48,6 +48,16 @@ trait SolverFacades { self: Templates =>
     def ofModel(holds: Encoded => Boolean): Clauses = self.modelCongruences(holds)
   }
 
+  /** The relations of the values of quotients, which the models call for (see
+    * [[QuotientTemplates.modelQuotients]]). */
+  object quotients {
+    def hasWaiting: Boolean = self.hasWaitingQuotients
+
+    /** @see [[QuotientTemplates.modelQuotients]] */
+    def ofModel(holds: Encoded => Option[Boolean], value: (Encoded, Type) => Option[Expr]): Clauses =
+      self.modelQuotients(holds, value)
+  }
+
   /** The distinguishing inputs of first-class functions (see [[WitnessTemplates]]). */
   object witnesses {
     /** @see [[WitnessTemplates.witnessEqualities]] */

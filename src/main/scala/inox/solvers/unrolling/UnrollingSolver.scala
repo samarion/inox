@@ -1589,7 +1589,7 @@ abstract class AbstractUnrollingSolver private
       def check(equalities: Iterable[Encoded]): Response =
         context.timers.solvers.unrolling.check.run {
           // the lambdas that a model makes equal are checked even when models are ignored
-          val model = (getModel && !ignoreModels) || templates.witnesses.hasLambdaPairs
+          val model = (getModel && !ignoreModels) || templates.witnesses.hasLambdaPairs || templates.quotients.hasWaiting
           val checkConfig = Configuration(model = model, unsatAssumptions = getAssumptions || equalities.nonEmpty)
           // its unsat answer is that of the solver once nothing is left to unroll or to assume
           val refutes = !templates.unfolding.canUnroll && templates.unfolding.satisfactionAssumptions.isEmpty
@@ -1616,6 +1616,10 @@ abstract class AbstractUnrollingSolver private
         case Right(res) => res match {
           case Abort() =>
             CheckResult.cast(Unknown)
+
+          // the model must respect the equivalences of the quotient values that it defines
+          case SatWithModel(model) if relateQuotients(Some(model)) =>
+            ModelCheck
 
           // distinguishing inputs only matter once we have a model, in which distinct functions
           // may still agree on every input: check again with these assumed equal
@@ -2055,13 +2059,26 @@ abstract class AbstractUnrollingSolver private
       }
     }
 
+    /** Relates the quotient values that the model defines and that aren't related yet (all of
+      * those that wait without a model), and returns whether there were any (see
+      * [[QuotientTemplates.modelQuotients]]). */
+    private def relateQuotients(model: Option[underlying.Model]): Boolean =
+      templates.quotients.hasWaiting && {
+        val wrapped = model.map(wrapModel)
+        val clauses = templates.quotients.ofModel(
+          e => wrapped.flatMap(_.eval(e, BooleanType())).collect { case BooleanLiteral(b) => b },
+          (e, tpe) => wrapped.flatMap(_.modelEval(e, tpe)))
+        for (cl <- clauses) assertClause(cl)
+        clauses.nonEmpty
+      }
+
     /** Checks the query without the blockers: UNSAT proves the query unsatisfiable. */
     private def proofCheck(): CheckState = {
       // The model of a proof check only serves to test whether we got lucky, to prioritize blockers
       // during unrolling and to find the congruences of calls that it breaks, so we don't request it
       // when none of these applies.
       if (ignoreModels || !(feelingLucky || modelFinding || templates.quantifiers.hasInstantiationsWithBlockers ||
-          templates.congruences.hasWaiting)) {
+          templates.congruences.hasWaiting || templates.quotients.hasWaiting)) {
         proofCheckWithoutModel()
       } else {
         proofCheckWithModel()
@@ -2091,7 +2108,8 @@ abstract class AbstractUnrollingSolver private
           // without a model, every congruence of calls that waits for one may refute the check
           val congruences = templates.congruences.ofModel(_ => true)
           for (cl <- congruences) assertClause(cl)
-          if (congruences.nonEmpty) ProofCheck else Unroll
+          val related = relateQuotients(None)
+          if (congruences.nonEmpty || related) ProofCheck else Unroll
 
         case otherwise => sys.error(s"Unexpected case: $otherwise")
       }
@@ -2142,7 +2160,10 @@ abstract class AbstractUnrollingSolver private
             val congruences = templates.congruences.ofModel(e => wrapped.eval(e, BooleanType()) == Some(BooleanLiteral(true)))
             for (cl <- congruences) assertClause(cl)
 
-            if (congruences.nonEmpty) ProofCheck else {
+            // as may the equivalences of the quotient values that it defines
+            val related = relateQuotients(Some(model))
+
+            if (congruences.nonEmpty || related) ProofCheck else {
               if (modelFinding) {
                 for {
                   b <- templates.unfolding.satisfactionAssumptions
