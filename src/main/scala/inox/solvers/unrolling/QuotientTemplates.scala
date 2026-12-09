@@ -164,12 +164,28 @@ trait QuotientTemplates { self: Templates =>
 
   // The term of a built value is only met where the value is built, or in what unfolds from
   // there (the body of a call on it, and so on), so the blocker of the construction holds
-  private def builtFrom(tpe: ADTType, value: Encoded): Option[Encoded] =
-    quotientManager.state.get.built.getOrElse(tpe, Seq.empty).find(_._3 == value).map(_._2)
+  private def builtFrom(tpe: ADTType, value: Encoded): Option[Encoded] = {
+    val state = quotientManager.state.get
+    state.built.getOrElse(tpe, Seq.empty).find(_._3 == value).map(_._2)
+      .orElse(state.same.get(value).flatMap(builtFrom(tpe, _)))
+  }
+
+  /** Records the fields of the representation `rep` that are values of quotients. */
+  def registerQuotientFields(blocker: Encoded, tpe: Type, rep: Encoded, fields: Seq[(Identifier, Encoded)]): Clauses = {
+    quotientManager.state.update(s => s.copy(fields = s.fields.updated(rep, fields)))
+    Seq.empty
+  }
 
   private def readQuotient(blocker: Encoded, read: QuotientReading): Clauses = {
     val clauses = builtFrom(read.tpe, read.value) match {
       case Some(r) =>
+        // the fields of the read that are values of quotients are terms of the values that the
+        // representation holds there, which may be built as well
+        val v = Variable.fresh("v", read.tpe)
+        for ((id, value) <- quotientManager.state.get.fields.getOrElse(r, Seq.empty)) {
+          val field = mkEncoder(OrderedMap(v -> read.rep))(ADTSelector(v, id))
+          quotientManager.state.update(s => s.copy(same = s.same.updated(field, value)))
+        }
         Rule.Unfold(QuotientReadTemplate(read.tpe, true), blocker, Seq(Left(read.value), Left(read.rep), Left(r)), None).clauses
       case None =>
         Rule.Unfold(QuotientReadTemplate(read.tpe, false), blocker, Seq(Left(read.value), Left(read.rep)), None).clauses
@@ -322,7 +338,7 @@ trait QuotientTemplates { self: Templates =>
           !state.compared.getOrElse(pair -> true, Seq.empty).exists(b => cached(b) == Some(true))) {
         literals += state.distinct.getOrElse(pair, {
           val lit = encodeSymbol(Variable.fresh("ne", BooleanType(), true))
-          clauses += mkImplies(lit, mkNot(mkEquals(pair.abs1, pair.abs2)))
+          clauses ++= Rule.Define(None, lit, mkNot(mkEquals(pair.abs1, pair.abs2))).clauses
           quotientManager.state.update(s => s.copy(distinct = s.distinct.updated(pair, (lit, b1, b2))))
           (lit, b1, b2)
         })._1
@@ -373,6 +389,8 @@ trait QuotientTemplates { self: Templates =>
     * quotient type `tpe` to `rep` under `blocker`, to the values of its type registered so far. */
   def registerQuotientValue(blocker: Encoded, tpe: Type, rep: Encoded, abs: Encoded, built: Boolean): Clauses = {
     val adt = tpe.asInstanceOf[ADTType]
+    // a field of a representation that is read as the built value it holds is no other value
+    if (quotientManager.state.get.same.get(abs).exists(builtFrom(adt, _).isDefined)) return Seq.empty
     if (built) quotientManager.state.update(s => s.copy(built =
       s.built.updated(adt, s.built.getOrElse(adt, Seq.empty) :+ (blocker, rep, abs))))
     val value = (blocker, rep, abs)
@@ -503,6 +521,8 @@ trait QuotientTemplates { self: Templates =>
     halves: Set[(QuotientPair, Boolean)] = OrderedSet.empty,
     compared: Map[(QuotientPair, Boolean), Seq[Encoded]] = OrderedMap.empty,
     distinct: Map[QuotientPair, (Encoded, Encoded, Encoded)] = OrderedMap.empty,
+    fields: Map[Encoded, Seq[(Identifier, Encoded)]] = OrderedMap.empty,
+    same: Map[Encoded, Encoded] = OrderedMap.empty,
     tied: Set[Encoded] = OrderedSet.empty)
 
   private[unrolling] object quotientManager extends Manager {

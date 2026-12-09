@@ -689,6 +689,12 @@ trait TemplateGenerator { self: Templates =>
       types = types `merge` (b -> Typing(tpe, encoder(v1), QuotientCompared(encoder(v2), pol)))
     }
 
+    def storeQuotientFields(guardVar: Variable, tpe: ADTType, rep: Expr, fields: Seq[(Identifier, Expr)]): Unit = {
+      val b = encodedCond(guardVar)
+      val encoder: Expr => Encoded = mkEncoder(localSubst)
+      types = types `merge` (b -> Typing(tpe, encoder(rep), QuotientFields(fields.map(p => p._1 -> encoder(p._2)))))
+    }
+
     def storeQuotientRepresentation(guardVar: Variable, tpe: ADTType, value: Expr): Unit = {
       val b = encodedCond(guardVar)
       val encoder = mkEncoder(localSubst)
@@ -1077,6 +1083,13 @@ trait TemplateGenerator { self: Templates =>
         storeExpr(newExpr)
         storeDefinition(pathVar, newExpr, quotientClass(tpe, rr), rr)
         storeQuotient(pathVar, tpe, rr, newExpr, built = true)
+        // the fields of the representation that are values of quotients are these values, however
+        // the representation is read
+        val quotientFields = for {
+          (vd, arg) <- tpe.getSort.constructors.find(_.id == id).get.fields zip rr.args
+          if isQuotientType(vd.getType)
+        } yield (vd.id, arg)
+        if (quotientFields.nonEmpty) storeQuotientFields(pathVar, tpe, rr, quotientFields)
         quotientBuilds(newExpr) = rr
         // the construction fails unless the value satisfies the sort's invariant (see below)
         if (guard(adt).isDefined && !guard(adt).exists(factsOf(pathVar))) constructionInvariant(rr).foreach { inv =>
