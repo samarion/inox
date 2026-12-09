@@ -195,7 +195,7 @@ abstract class RecursiveEvaluator(override val program: Program,
         case v => throw EvalError(typeErrorMsg(v, BooleanType()))
       }
     // the values of a quotient are equal when their representations are equivalent
-    case (ADT(id1, tps, _), _: ADT) if hasCustomEqualities && getSort(getConstructor(id1).sort).isQuotient =>
+    case (ADT(id1, tps, _), _: ADT) if hasCustomEqualities && getSort(getConstructor(id1).sort).isClassQuotient =>
       val sort = getSort(getConstructor(id1).sort)
       e(FunctionInvocation(sort.quotient.get.id, tps, Seq(v1, v2))) match {
         case BooleanLiteral(b) => b

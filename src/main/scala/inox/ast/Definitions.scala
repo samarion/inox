@@ -134,6 +134,71 @@ trait Definitions { self: Trees =>
 
     given givenSymbols: symbols.type = symbols
 
+    /** The quotient sorts whose values the solvers compare with their own equality, as classes
+      * (see [[IsQuotient]]): those whose values can be elements of sets and bags or keys of maps
+      * in the program. The equalities of the values of the other quotient sorts are unfolded as
+      * calls of their equivalences, on the representations themselves, which is cheaper but
+      * doesn't extend to these collections.
+      *
+      * The values of a type are such elements when the type is within an element or key type, be
+      * it through the fields of a sort, or when it instantiates a type parameter of a sort or of
+      * a function whose values are. */
+    lazy val classQuotients: Set[Identifier] = {
+      val quotients = sorts.values.filter(_.isQuotient).map(_.id).toSet
+      if (quotients.isEmpty) Set.empty[Identifier] else {
+        var params = Set.empty[Identifier]
+        var within = Set.empty[Identifier]
+        var changed = true
+
+        def arguments(tparams: Seq[TypeParameterDef], tps: Seq[Type]): Unit =
+          for ((tparam, tp) <- tparams zip tps) if (params(tparam.id)) element(tp) else collector.traverse(tp)
+
+        def element(tpe: Type): Unit = tpe match {
+          case TypeParameter(id, _) => if (!params(id)) { params += id; changed = true }
+          case ADTType(id, tps) =>
+            if (!within(id) && sorts.contains(id)) { within += id; changed = true }
+            for (sort <- sorts.get(id)) arguments(sort.tparams, tps)
+          case NAryType(tps, _) => tps.foreach(element)
+        }
+
+        object collector extends trees.ConcreteSelfTreeTraverser(trees) {
+          override def traverse(tpe: Type): Unit = tpe match {
+            case SetType(base) => element(base)
+            case BagType(base) => element(base)
+            case MapType(from, to) => element(from); traverse(to)
+            case ADTType(id, tps) if sorts.contains(id) => arguments(sorts(id).tparams, tps)
+            case _ => super.traverse(tpe)
+          }
+
+          override def traverse(e: Expr): Unit = e match {
+            case FunctionInvocation(id, tps, args) if functions.contains(id) =>
+              arguments(functions(id).tparams, tps)
+              args.foreach(traverse)
+            case ADT(id, tps, args) if lookupConstructor(id).nonEmpty =>
+              arguments(sorts(lookupConstructor(id).get.sort).tparams, tps)
+              args.foreach(traverse)
+            case FiniteSet(elems, base) => element(base); elems.foreach(traverse)
+            case FiniteBag(elems, base) =>
+              element(base)
+              elems.foreach { case (k, v) => traverse(k); traverse(v) }
+            case FiniteMap(elems, default, from, to) =>
+              element(from); traverse(to); traverse(default)
+              elems.foreach { case (k, v) => traverse(k); traverse(v) }
+            case _ => super.traverse(e)
+          }
+        }
+
+        while (changed) {
+          changed = false
+          sorts.values.foreach(collector.traverse)
+          functions.values.foreach(collector.traverse)
+          for (id <- within; cons <- sorts(id).constructors; vd <- cons.fields) element(vd.tpe)
+        }
+
+        quotients.intersect(within)
+      }
+    }
+
     /** Identifies this symbol table in the type caches of the trees (see `CachingTyped`).
       *
       * A tree caches its type together with this object, and not with the symbol table that the type
@@ -312,7 +377,7 @@ trait Definitions { self: Trees =>
         val tpe = ADTType(sort.id, eqv.typeArgs)
         if (eqv.params.map(_.tpe) != Seq(tpe, tpe) || eqv.returnType != BooleanType())
           fail("its equivalence isn't a predicate on two of its values")
-        if (sort.hasEquality) fail("a quotient has no equality of its own")
+        if (sort.flags.exists { case HasADTEquality(_) => true case _ => false }) fail("a quotient has no equality of its own")
       }
     }
 
@@ -563,8 +628,11 @@ trait Definitions { self: Trees =>
     def hasInvariant(using Symbols): Boolean = invariant.isDefined
 
     /** An equality relation defined on this [[ADTSort]] */
-    def equality(using s: Symbols): Option[FunDef] =
-      flags.collectFirst { case HasADTEquality(id) => s.getFunction(id) }
+    def equality(using s: Symbols): Option[FunDef] = flags.collectFirst {
+      case HasADTEquality(id) => s.getFunction(id)
+      // the equalities of a quotient that isn't encoded with classes are those of its equivalence
+      case IsQuotient(id) if !s.classQuotients(this.id) => s.getFunction(id)
+    }
 
     def hasEquality(using Symbols): Boolean = equality.isDefined
 
@@ -573,6 +641,10 @@ trait Definitions { self: Trees =>
       flags.collectFirst { case IsQuotient(id) => s.getFunction(id) }
 
     def isQuotient: Boolean = flags.exists { case IsQuotient(_) => true case _ => false }
+
+    /** Whether the solvers compare the values of this quotient with their own equality (see
+      * [[AbstractSymbols.classQuotients]]). */
+    def isClassQuotient(using s: Symbols): Boolean = isQuotient && s.classQuotients(id)
 
     /** Wraps this [[ADTSort]] in a in [[TypedADTSort]] with its own type parameters */
     def typed(using Symbols): TypedADTSort = typed(tparams.map(_.tp))

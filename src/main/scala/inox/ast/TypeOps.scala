@@ -183,7 +183,7 @@ trait TypeOps {
       case RefinementType(vd, _) => rec(vd.tpe)
       case SigmaType(params, to) => params.exists(vd => rec(vd.tpe)) || rec(to)
       case adt @ ADTType(id, tps) => lookupSort(id, tps).exists { sort =>
-        sort.definition.isQuotient || (seen.add(adt) && sort.constructors.exists(_.fields.exists(vd => rec(vd.tpe))))
+        sort.definition.isClassQuotient || (seen.add(adt) && sort.constructors.exists(_.fields.exists(vd => rec(vd.tpe))))
       }
       case NAryType(tps, _) => tps.exists(rec)
     }

@@ -47,7 +47,7 @@ trait EqualityTemplates { self: Templates =>
     equalityCaches.unroll.getOrElseUpdate(tpe, symbols.unrollEquality(tpe))
 
   private lazy val hasCustomEqualities: Boolean = sorts.values.exists(_.flags.exists {
-    case HasADTEquality(_) => true
+    case HasADTEquality(_) | IsQuotient(_) => true
     case _ => false
   })
 

@@ -41,7 +41,7 @@ trait TypeTemplates { self: Templates =>
     def unroll(tpe: Type): Boolean = tpe match {
       case adt: ADTType =>
         val sort = adt.getSort
-        ((this == FreeUnrolling || this == ReadUnrolling) && (sort.invariant.nonEmpty || sort.definition.isQuotient)) ||
+        ((this == FreeUnrolling || this == ReadUnrolling) && (sort.invariant.nonEmpty || sort.definition.isClassQuotient)) ||
         (typeCaches.unroll.get(this -> sort) match {
           case Some(b) => b
           case None =>

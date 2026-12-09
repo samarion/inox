@@ -40,7 +40,7 @@ private class RealTheory[Trees <: ast.Trees](val trees: Trees, val guardDivision
 
   // Fractions are not normalized, so equality must be checked by cross-multiplication
   // (e.g. 1/2 == 2/4) rather than structurally.
-  val fraction = mkSort(fractionID, HasADTInvariant(fraction_inv.id), HasADTEquality(fraction_eq.id))()(_ => Seq(
+  val fraction = mkSort(fractionID, HasADTInvariant(fraction_inv.id), IsQuotient(fraction_eq.id))()(_ => Seq(
     (fractionID.freshen, Seq(ValDef(num, IntegerType()), ValDef(denom, IntegerType())))
   ))
 

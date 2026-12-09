@@ -153,7 +153,7 @@ trait TemplateGenerator { self: Templates =>
 
   /** Whether `tpe` is a quotient (see [[ast.Definitions.IsQuotient]]). */
   protected def isQuotientType(tpe: Type): Boolean = tpe match {
-    case adt: ADTType => adt.getSort.definition.isQuotient
+    case adt: ADTType => adt.getSort.definition.isClassQuotient
     case _ => false
   }
 
@@ -1390,7 +1390,7 @@ trait TemplateGenerator { self: Templates =>
         val sortInvariant = sort.invariant
           .filter(_ => generator == FreeGenerator)
           .map(_.applied(Seq(expr)))
-        val quotientInvariant = (Option.when(generator == FreeGenerator && sort.definition.isQuotient) {
+        val quotientInvariant = (Option.when(generator == FreeGenerator && sort.definition.isClassQuotient) {
             // A free value of a quotient is the class of its representative, which relates it to
             // the values built from representations (see [[QuotientTemplates]]). The class built
             // here is not typed again, so the unfolding stops.

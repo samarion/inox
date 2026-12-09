@@ -103,7 +103,7 @@ private class BagTheory[Trees <: ast.Trees](val trees: Trees) {
   })
   }
 
-  val bagSort = mkSort(BagID, HasADTEquality(EqualsID), HasADTInvariant(InvID))("T") {
+  val bagSort = mkSort(BagID, IsQuotient(EqualsID), HasADTInvariant(InvID))("T") {
     case Seq(aT) => Seq(
       (NodeID, Seq(ValDef(op, IntegerType()), ValDef(left, Bag(aT)), ValDef(right, Bag(aT)))),
       (ElemID, Seq(ValDef(key, aT), ValDef(value, IntegerType()))),

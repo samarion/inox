@@ -1383,7 +1383,7 @@ trait SymbolOps extends TypeOps { self =>
     * solvers and the evaluator to say what the value is read as. */
   def isQuotientRep(e: Expr): Boolean = e match {
     case ADTSelector(adt, _) => adt.getType match {
-      case tpe: ADTType => lookupSort(tpe.id).exists(_.isQuotient)
+      case tpe: ADTType => lookupSort(tpe.id).exists(_.isClassQuotient)
       case _ => false
     }
     case _ => false
@@ -1397,7 +1397,7 @@ trait SymbolOps extends TypeOps { self =>
       case a @ ADT(id, tps, fields) =>
         val cons = a.getConstructor
         // the representative of a quotient's class is only equivalent to the representation it was built from
-        if (!cons.sort.hasInvariant && !cons.sort.definition.isQuotient &&
+        if (!cons.sort.hasInvariant && !cons.sort.definition.isClassQuotient &&
             cons.fields.exists(_.id == selector) && fields.forall(isAlwaysPure)) {
           fields(cons.definition.selectorID2Index(selector))
         } else {
