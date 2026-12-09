@@ -8,6 +8,7 @@ import Inox.Simplified
 import Inox.Closures
 import Inox.Countable
 import Inox.ClassCodes
+import Inox.PropRead
 
 namespace Inox.Joined
 
@@ -3533,8 +3534,23 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
           (Inox.Input.readSortTy c tps 100 s).map (Param.Param x)).map (Ty.PiType · U)
       | none => (ps.mapM (Inox.Input.readSortTy c tps 100)).map (Ty.FunctionType · U)
     pure (t.id f, tps, T)
+  -- where the solver compares functions by their values, an equality of values of a type that
+  -- contains functions is extensional, a proposition (`Inox.PropRead.propify`)
+  let extEq := !(sectionOf certificate "simplifications").contains
+    (.expr [.atom "function-equality", .atom "none"])
+  let ctors : List Constructor := sorts.flatMap fun (s, _, cs) => cs.map fun (c, ps) => .Constructor c s ps
+  let fnRets : List (Id × Ty) := fs.filterMap fun f =>
+    (Inox.Input.readSortTy f.ctx f.tparams 100 f.ret).map (f.name, ·)
+  let prop (Γ : List (Id × Ty)) (e : Expr) : Expr :=
+    if extEq then Inox.PropRead.propify ctors fnRets 1000 Γ e else e
+  let Γq := vars ++ funTys.map fun (f, T) => (f, plainTy T)
+  let read := (read.zip fs).map fun ((d, sig), f) => match d with
+    | .FunDef g tps ps b =>
+      (FunDef.FunDef g tps ps (prop (ps.zip f.sorts |>.filterMap fun (x, s) =>
+        (Inox.Input.readSortTy f.ctx f.tparams 100 s).map (x, ·)) b), sig)
   pure
-    { funs := read.map (·.1) ++ invFuns, query := query ++ refinedVars.map (·.2.2), unintTys
+    { funs := read.map (·.1) ++ invFuns,
+      query := (query ++ refinedVars.map (·.2.2)).map (prop Γq), unintTys
       ptps := fs.map fun f =>
         let tp : Sexp → Option Id := fun
           | .atom a => if f.tparams.contains a then some a else none
@@ -3548,8 +3564,7 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
         .Sort s tps (match invRefs.lookup s with
           | some f => some f
           | none => if invs.any (·.1 == s) then some (s ++ "$inv") else none) (eqs.lookup s)
-      extEq := !(sectionOf certificate "simplifications").contains
-        (.expr [.atom "function-equality", .atom "none"])
+      extEq
       simps := readSimps certificate us c encs
       funTys := (funTys ++ varFunTys).filter fun (_, T) => !tyEq 100 (plainTy T) T }
 
