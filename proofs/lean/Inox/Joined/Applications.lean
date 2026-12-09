@@ -5757,8 +5757,10 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
     intro q' hq'
     have hq1 := hq q' hq'
     simp only [Bool.or_eq_true, List.any_eq_true] at hq1
-    rcases hq1 with (hlit | ⟨q, hqf, hqq⟩) | ⟨qp, hqp, hplow⟩
-    rotate_left 2
+    rcases hq1 with ((hlit | hwit) | ⟨q, hqf, hqq⟩) | ⟨qp, hqp, hplow⟩
+    pick_goal 4
+    · sorry -- PROTOTYPE
+    pick_goal 2
     · sorry -- PROTOTYPE
     · -- an expression that the solver assumed of its own
       have hlv : ∀ y, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).any (·.1 == y) = true →

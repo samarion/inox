@@ -908,6 +908,20 @@ def litOk (L : Link) (W : List (Id × Ty)) (Γt : List (Id × Ty)) (Qt : List Ex
     (Γt.lookup y matches some .BooleanType)
   | _ => false
 
+/-- An expression of the query that defines a Boolean variable `d` of its own as whether two
+function values `a` and `b` differ at a point `w`, both variables of the query that are matched
+with no variable of the input: the values of `d` and `w` make it true. -/
+def witOk (L : Link) (W : List (Id × Ty)) (Γt : List (Id × Ty)) (Qt : List Expr) : Expr → Bool
+  | .Equals (.Variable d) (.Not (.Equals (.Application (.Variable a) [.Variable w])
+      (.Application (.Variable b) [.Variable w']))) =>
+    w == w' && L.pre d == none && (W.lookup d).isNone && (Γt.lookup d matches some .BooleanType) &&
+      L.pre w == none && (W.lookup w).isNone && (Γt.lookup w).isSome &&
+      Qt.all (fun q => match q with
+        | .Variable z | .Not (.Variable z) => z != d && z != w
+        | _ => true) &&
+      (Γt.lookup a matches some (.FunctionType _ _)) && (Γt.lookup b matches some (.FunctionType _ _))
+  | _ => false
+
 /-- The variables of the query of the integers that are matched with no variable of the input,
 which may be the skolems of quantifiers of the input that hold (`letsCheck`). -/
 def skolemVars (L : Link) (Γt : List (Id × Ty)) : List (Id × Ty) :=
@@ -1397,7 +1411,7 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
       (kind D s.ret).isSome && infer D (sigsR r) s.params b == kind D s.ret) &&
     R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunTy p.2 ||
       (smKind L.τ (L.elemData R) p.2).isSome || isTupTy p.2 || isConvTy p.2) &&
-    Qt.all (fun q' => litOk L W Γt Qt q' ||
+    Qt.all (fun q' => litOk L W Γt Qt q' || witOk L W Γt Qt q' ||
       (R.final.any fun q =>
         holdsCheck S R.sorted M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000 q (lamSub L q') ||
         S.urefs.isEmpty && letsCheck S M L.ω (skolemVars L Γt) 1000 Γ [] [] q (lamSub L q')) ||
