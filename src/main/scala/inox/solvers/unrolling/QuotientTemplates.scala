@@ -193,7 +193,12 @@ trait QuotientTemplates { self: Templates =>
     // operands that a value of the same quotient is built from are read, and not compared.
     val adt = tpe.asInstanceOf[ADTType]
     val fieldTypes = adt.getSort.constructors.flatMap(_.fields).map(vd => vd.id -> vd.getType).toMap
-    val held = fields.collect { case (id, value) if fieldTypes.get(id).exists(_ != adt) => value }
+    registerQuotientHolds(fields.collect { case (id, value) if fieldTypes.get(id).exists(_ != adt) => value })
+  }
+
+  /** The clauses that relate at once the values `held`, which a representation of another
+    * quotient holds, to the values of their types. */
+  def registerQuotientHolds(held: Seq[Encoded]): Clauses = {
     quotientManager.state.update(s => s.copy(held = s.held ++ held))
     for {
       value <- held
@@ -416,10 +421,10 @@ trait QuotientTemplates { self: Templates =>
   }
 
   // the half of the relation of the waiting pair of `v1` and `v2`, if it is still missing
-  private def relateHalf(v1: Encoded, v2: Encoded, equal: Boolean): Clauses = {
+  protected def relateHalf(v1: Encoded, v2: Encoded, equal: Boolean, unlessCompared: Boolean = false): Clauses = {
     val state = quotientManager.state.get
     state.waiting.find { case (_, _, p) => (p.abs1 == v1 && p.abs2 == v2) || (p.abs1 == v2 && p.abs2 == v1) } match {
-      case Some((b1, b2, pair)) if !state.halves(pair -> equal) =>
+      case Some((b1, b2, pair)) if !state.halves(pair -> equal) && !(unlessCompared && state.compared.contains(pair -> equal)) =>
         val (pairBlocker, blockerClauses) = encodeBlockers(OrderedSet(b1, b2))
         quotientManager.state.update(s => s.copy(halves = s.halves + (pair -> equal)))
         blockerClauses ++ Rule.Unfold(QuotientHalfTemplate(pair.tpe, equal), pairBlocker,

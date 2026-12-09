@@ -174,6 +174,13 @@ trait TypeTemplates { self: Templates =>
       QuotientBranch(substituter(abs), total)
   }
 
+  /** The values of other quotients that the representation of a value of a quotient, the
+    * typing's argument, holds below its fields. */
+  case class QuotientHolds(values: Seq[Encoded]) extends TemplateInstantiator {
+    override def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): TemplateInstantiator =
+      QuotientHolds(values.map(substituter))
+  }
+
   case class Capture(encoded: Encoded, tpe: FunctionType) extends TemplateInstantiator {
     override def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): TemplateInstantiator =
       Capture(substituter(encoded), tpe)
@@ -201,6 +208,7 @@ trait TypeTemplates { self: Templates =>
       case QuotientValue(_, _) => true
       case QuotientCompared(_, _) => true
       case QuotientFields(_) => true
+      case QuotientHolds(_) => true
       case QuotientBranch(_, _) => true
       case QuotientRead(_) => true
       case QuotientResult(_) => true
@@ -275,6 +283,8 @@ trait TypeTemplates { self: Templates =>
         registerQuotientComparison(blocker, tpe, arg, other, pol)
       case Typing(tpe, arg, QuotientFields(fields)) =>
         registerQuotientFields(blocker, tpe, arg, fields)
+      case Typing(tpe, arg, QuotientHolds(values)) =>
+        registerQuotientHolds(values)
       case Typing(tpe, arg, QuotientBranch(abs, total)) =>
         registerQuotientBranch(blocker, tpe, arg, abs, total)
       case Typing(tpe, arg, QuotientRead(rep)) =>
@@ -388,6 +398,7 @@ trait TypeTemplates { self: Templates =>
     case QuotientValue(abs, built) => registerQuotientValue(blocker, typing.tpe, typing.arg, abs, built)
     case QuotientCompared(other, pol) => registerQuotientComparison(blocker, typing.tpe, typing.arg, other, pol)
     case QuotientFields(fields) => registerQuotientFields(blocker, typing.tpe, typing.arg, fields)
+    case QuotientHolds(values) => registerQuotientHolds(values)
     case QuotientBranch(abs, total) => registerQuotientBranch(blocker, typing.tpe, typing.arg, abs, total)
     case QuotientRead(rep) => registerQuotientRead(blocker, typing.tpe, typing.arg, rep)
     case QuotientResult(abs) => registerQuotientResult(blocker, typing.tpe, typing.arg, abs)

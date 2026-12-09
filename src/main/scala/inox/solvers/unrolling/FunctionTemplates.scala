@@ -388,6 +388,44 @@ trait FunctionTemplates { self: Templates =>
     }
   }
 
+  /** The clauses that say that the values of quotients on which two unfolded calls of a function
+    * differ, when they differ on nothing else, are not equivalent if they are distinct, for the
+    * calls that the model of a proof check reaches. The solver knows that such calls are equal
+    * once the values are, and nothing else may compare the values (see [[QuotientTemplates]]). */
+  protected def quotientCongruences(holds: Encoded => Boolean, value: (Encoded, Type) => Option[Expr]): Clauses = {
+    // the calls that the model gives the same result have nothing to gain from equal arguments
+    def sameResult(tfd: TypedFunDef, call1: Call, call2: Call): Boolean = (for {
+      v1 <- value(mkCall(tfd, call1.args.map(_.encoded)), tfd.getType)
+      v2 <- value(mkCall(tfd, call2.args.map(_.encoded)), tfd.getType)
+    } yield v1 == v2).getOrElse(false)
+
+    // the calls of an equivalence are how the values of its quotient are compared in the first place
+    val equivalences = symbols.sorts.values.flatMap(_.quotient.map(_.id)).toSet
+
+    // an equivalence that quantifies makes calls of its own for each pair it relates, whose
+    // arguments this would relate in turn
+    def cheap(tpe: Type): Boolean = tpe match {
+      case adt: ADTType => adt.getSort.definition.quotient.exists(eqv => !inlinedEquality(eqv.id))
+      case _ => false
+    }
+
+    val calls = state.get.defBlockers.toSeq.collect {
+      case (call @ Call(Defined(tfd), _, _), blocker)
+      if tfd.params.exists(vd => isQuotientType(vd.getType)) && !equivalences(tfd.id) => (tfd, call, blocker)
+    }.groupBy(_._2.callee)
+
+    (for {
+      (_, group) <- calls.toSeq if group.size > 1
+      ((tfd, call1, blocker1), i) <- group.zipWithIndex
+      (_, call2, blocker2) <- group.drop(i + 1)
+      differing = (tfd.params zip (call1.args zip call2.args)).filter(p => p._2._1.encoded != p._2._2.encoded)
+      if differing.nonEmpty && differing.forall(p => cheap(p._1.getType)) && holds(blocker1) && holds(blocker2)
+      if !sameResult(tfd, call1, call2)
+      (_, (e1, e2)) <- differing
+      clause <- relateHalf(e1.encoded, e2.encoded, false, unlessCompared = true)
+    } yield clause)
+  }
+
   /** The template of the call `tfd(args)` under `blocker`, as the value that the evaluator computed
     * for it. */
   private def valueTemplate(tfd: TypedFunDef, value: Expr, blocker: Encoded, args: Seq[Arg]): Template = {

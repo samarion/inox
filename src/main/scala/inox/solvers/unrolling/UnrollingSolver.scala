@@ -2247,7 +2247,15 @@ abstract class AbstractUnrollingSolver private
               }
             }
 
-            if (congruences.nonEmpty || related) ProofCheck else {
+            // and, when nothing else does, those of the quotient values on which its calls differ
+            lazy val differing = {
+              val clauses = templates.congruences.ofQuotients(
+                e => wrapped.eval(e, BooleanType()) == Some(BooleanLiteral(true)), (e, tpe) => wrapped.modelEval(e, tpe))
+              for (cl <- clauses) assertClause(cl)
+              clauses.nonEmpty
+            }
+
+            if (congruences.nonEmpty || related || differing) ProofCheck else {
               if (modelFinding) {
                 for {
                   b <- templates.unfolding.satisfactionAssumptions

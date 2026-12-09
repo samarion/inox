@@ -46,6 +46,10 @@ trait SolverFacades { self: Templates =>
 
     /** @see [[FunctionTemplates.modelCongruences]] */
     def ofModel(holds: Encoded => Boolean): Clauses = self.modelCongruences(holds)
+
+    /** @see [[FunctionTemplates.quotientCongruences]] */
+    def ofQuotients(holds: Encoded => Boolean, value: (Encoded, Type) => Option[Expr]): Clauses =
+      self.quotientCongruences(holds, value)
   }
 
   /** The relations of the values of quotients, which the models call for (see

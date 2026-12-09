@@ -170,8 +170,6 @@ class QuotientSuite extends UnrollingTestSuite {
     unsat(E(qeqvID)(abs(x), abs(y)) && Not(Application(f, Seq(abs(x))) === Application(f, Seq(abs(y)))))
   }
   test("values that nothing compares are related as elements") { ctx ?=>
-    // Princess encodes sets as a quotient of their own, and stalls on those of quotient values
-    assume(ctx.options.findOptionOrDefault(optSelectedSolvers) != Set("princess"))
     unsat(E(qeqvID)(q1, abs(x)) && ElementOfSet(q1, s) && Not(ElementOfSet(abs(x), s)))
   }
   test("a free value is the class of its representative") { unsat(Not(abs(q1.getField(repID)) === q1)) }
@@ -179,18 +177,12 @@ class QuotientSuite extends UnrollingTestSuite {
     unsat(E(eqvID)(q1.getField(repID), q2.getField(repID)) && Not(q1 === q2))
   }
   test("membership") { ctx ?=>
-    // Princess encodes sets as a quotient of their own, and stalls on those of quotient values
-    assume(ctx.options.findOptionOrDefault(optSelectedSolvers) != Set("princess"))
     unsat(Not(ElementOfSet(abs(pair(2, 1)), FiniteSet(Seq(abs(pair(1, 2))), Q))))
   }
   test("sets count equal values once") { ctx ?=>
-    // Princess encodes sets as a quotient of their own, and stalls on those of quotient values
-    assume(ctx.options.findOptionOrDefault(optSelectedSolvers) != Set("princess"))
     unsat(Not(FiniteSet(Seq(abs(pair(1, 2)), abs(pair(2, 1))), Q) === FiniteSet(Seq(abs(pair(2, 1))), Q)))
   }
   test("membership in free sets") { ctx ?=>
-    // Princess encodes sets as a quotient of their own, and stalls on those of quotient values
-    assume(ctx.options.findOptionOrDefault(optSelectedSolvers) != Set("princess"))
     unsat(ElementOfSet(abs(x), s) && Not(ElementOfSet(abs(Tuple(Seq(x.getField(bID), x.getField(aID))) match {
       case _ => ADT(pairID, Seq(), Seq(x.getField(bID), x.getField(aID))) }), s)))
   }
@@ -295,7 +287,7 @@ class QuotientSuite extends UnrollingTestSuite {
     unsat(q1 === abs(x) && Not(E(eqvID)(q1.getField(repID), x)))
   }
   test("free values in sets") { ctx ?=>
-    // Princess encodes sets as a quotient of their own, and stalls on those of quotient values
+    // Princess encodes sets, and stalls on the search for a free set of quotient values
     assume(ctx.options.findOptionOrDefault(optSelectedSolvers) != Set("princess"))
     sat(ElementOfSet(q1, s) && Not(ElementOfSet(q2, s)) && E(sumID)(q1) === E(sumID)(q2))
   }

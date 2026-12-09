@@ -699,6 +699,12 @@ trait TemplateGenerator { self: Templates =>
       types = types `merge` (b -> Typing(tpe, encoder(rep), QuotientFields(fields.map(p => p._1 -> encoder(p._2)))))
     }
 
+    def storeQuotientHolds(guardVar: Variable, tpe: ADTType, rep: Expr, values: Seq[Expr]): Unit = {
+      val b = encodedCond(guardVar)
+      val encoder: Expr => Encoded = mkEncoder(localSubst)
+      types = types `merge` (b -> Typing(tpe, encoder(rep), QuotientHolds(values.map(encoder))))
+    }
+
     def storeQuotientRepresentation(guardVar: Variable, tpe: ADTType, value: Expr): Unit = {
       val b = encodedCond(guardVar)
       val encoder = mkEncoder(localSubst)
@@ -1113,6 +1119,14 @@ trait TemplateGenerator { self: Templates =>
           if isQuotientType(vd.getType)
         } yield (vd.id, arg)
         if (quotientFields.nonEmpty) storeQuotientFields(pathVar, tpe, rr, quotientFields)
+        // as are the values of other quotients that it holds deeper, such as the elements of the
+        // tree of an encoded set, which are related to the values of their types at once
+        val direct = quotientFields.map(_._2).toSet
+        val deeper = exprOps.collect[Variable] {
+          case v: Variable if isQuotientType(v.getType) && v.getType != tpe && !direct(v) => scala.collection.immutable.Set(v)
+          case _ => scala.collection.immutable.Set.empty
+        } (rr)
+        if (deeper.nonEmpty) storeQuotientHolds(pathVar, tpe, rr, deeper.toSeq)
         quotientBuilds(newExpr) = rr
         // the construction fails unless the value satisfies the sort's invariant (see below)
         if (guard(adt).isDefined && !guard(adt).exists(factsOf(pathVar))) constructionInvariant(rr).foreach { inv =>
