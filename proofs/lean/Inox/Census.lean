@@ -304,6 +304,20 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
    ("the functions of the constant arrays are free functions to maps", L.cs.all (constCheck R r L)),
    ("all of linkCheck", linkCheck R r L)]
 
+/-- The first step of `steps` from `e` that doesn't hold (`Inox.Closures.stepX`), counting from
+`i`. -/
+def firstStop (R : InputRead) (n i : Nat) (e : Expr) : List Inox.Simplified.Step → Option String
+  | [] => none
+  | s :: ss => match Inox.Closures.stepX R.ctors R.sorts R.funs R.extEq R.facts e s with
+    | some e' => firstStop R n (i + 1) e' ss
+    | none =>
+      let sub := (Inox.Closures.subAt s.pos e).getD e
+      some s!"step {i + 1} of {n} doesn't hold: {s.rule} at {s.pos}: {ppE 6 sub} ~> {ppE 6 s.result}"
+
+/-- The simplifications of the constraints whose steps don't all hold. -/
+def stepStops (R : InputRead) : List String :=
+  R.simps.filterMap fun (e, steps) => firstStop R steps.length 0 e steps
+
 /-- Where the input of `certificate` isn't lowered to its query `r`: the first check of
 `linkCheck` that fails, and for the expressions of the query that no constraint is lowered to,
 where the lowering of the constraint at their position stops. -/
@@ -349,6 +363,7 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
       Inox.Joined.typedCheck R r L), ("the types of function variables are read", R.funTysOk),
     ("the query has no hints for function variables", r.fns.vars.isEmpty),
     ("the query has no hints for applications", r.fns.apps.isEmpty)].filter (!·.2) |>.map (·.1)
-  failed.map (s!"fails: {·}") ++ others.map (s!"fails: {·}") ++ stops ++ funStops ++ unmatched
+  failed.map (s!"fails: {·}") ++ others.map (s!"fails: {·}") ++ stepStops R ++ stops ++
+    funStops ++ unmatched
 
 end Census
