@@ -159,7 +159,7 @@ jobs:
         awk '/^(no solution|not shown ) /{cert=$0; trust=0; next}
              /no_input_solution: .*trusting its lowering/{trust=1; print "== " FILENAME ": " cert; next}
              trust && /^  census: /{print}
-             trust && /^    /{print}' *.out | cut -c1-400 > "$RUNNER_TEMP/measure/lowering.txt"
+             trust && /^    /{print}' *.out | cut -c1-1500 > "$RUNNER_TEMP/measure/lowering.txt"
         echo "certificates that trust their lowering: $(grep -c '^== ' "$RUNNER_TEMP/measure/lowering.txt")"
         echo "--- first unmet step, by rule (one per simplification):"
         grep -o "doesn't hold: [a-z-]*" "$RUNNER_TEMP/measure/lowering.txt" | sort | uniq -c | sort -rn

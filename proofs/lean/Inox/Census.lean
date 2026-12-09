@@ -213,6 +213,11 @@ def ppE : Nat → Inox.Semantics.Expr → String
     | .Lambda ps b => s!"(lambda ({" ".intercalate (ps.map fun | .Param x T => s!"{x}:{ppT 4 T}")}) {ppE n b})"
     | .Forall ps b => s!"(forall ({" ".intercalate (ps.map fun | .Param x T => s!"{x}:{ppT 4 T}")}) {ppE n b})"
     | .Assume p b => s!"(assume {ppE n p} {ppE n b})"
+    | .PropAssume p b => s!"(PROPassume {ppE n p} {ppE n b})"
+    | .PropNot a => s!"(PROPnot {ppE n a})"
+    | .PropAnd es => s!"(PROPand{String.join (es.map fun a => " " ++ ppE n a)})"
+    | .PropOr es => s!"(PROPor{String.join (es.map fun a => " " ++ ppE n a)})"
+    | .PropImplies a b => s!"(PROP=> {ppE n a} {ppE n b})"
     | e => match kids e with
       | some (_, es) => s!"({headName e}{String.join (es.map fun a => " " ++ ppE n a)})"
       | none => headName e
@@ -304,6 +309,21 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
    ("the functions of the constant arrays are free functions to maps", L.cs.all (constCheck R r L)),
    ("all of linkCheck", linkCheck R r L)]
 
+/-- The subterm at a position, through propositions too. -/
+def subAtT : List Nat → Expr → Option Expr
+  | [], e => some e
+  | 1 :: p, .PropNot a => subAtT p a
+  | 2 :: p, .PropNot (.Forall _ (.PropNot b)) => subAtT p b
+  | 2 :: p, .PropNot (.Forall _ (.Not b)) => subAtT p b
+  | 2 :: p, .Forall _ b => subAtT p b
+  | 1 :: p, .PropImplies a _ => subAtT p a
+  | 2 :: p, .PropImplies _ b => subAtT p b
+  | (i + 1) :: p, .PropAnd es | (i + 1) :: p, .PropOr es =>
+    match es.drop i with
+    | t :: _ => subAtT p t
+    | [] => none
+  | p, e => Inox.Closures.subAt p e
+
 /-- The first step of `steps` from `e` that doesn't hold (`Inox.Closures.stepX`), counting from
 `i`. -/
 def firstStop (R : InputRead) (n i : Nat) (e : Expr) : List Inox.Simplified.Step → Option String
@@ -311,8 +331,8 @@ def firstStop (R : InputRead) (n i : Nat) (e : Expr) : List Inox.Simplified.Step
   | s :: ss => match Inox.Closures.stepX R.ctors R.sorts R.funs R.extEq R.facts e s with
     | some e' => firstStop R n (i + 1) e' ss
     | none =>
-      let sub := (Inox.Closures.subAt s.pos e).getD e
-      some s!"step {i + 1} of {n} doesn't hold: {s.rule} at {s.pos}: {ppE 6 sub} ~> {ppE 6 s.result}"
+      let sub := (subAtT s.pos e).getD e
+      some s!"step {i + 1} of {n} doesn't hold: {s.rule} at {s.pos}: {ppE 9 sub} ~> {ppE 9 s.result}"
 
 /-- The simplifications of the constraints whose steps don't all hold. -/
 def stepStops (R : InputRead) : List String :=
