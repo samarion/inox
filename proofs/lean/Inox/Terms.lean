@@ -756,6 +756,20 @@ end Step
 def extend (assums : List Term) (sts : List Step) : List Term :=
   sts.foldl (fun acc st => acc ++ st.clauses) assums
 
+/-- `extend`, appending the clauses of the steps to each other first: the appends of `extend`
+copy what is before each step. -/
+def extendFast (assums : List Term) (sts : List Step) : List Term :=
+  assums ++ sts.flatMap Step.clauses
+
+@[csimp] theorem extend_eq_fast : @extend = @extendFast := by
+  funext assums sts
+  induction sts generalizing assums with
+  | nil => simp [extend, extendFast]
+  | cons st sts ih =>
+    have := ih (assums ++ st.clauses)
+    simp only [extend, extendFast, List.foldl_cons, List.flatMap_cons, List.append_assoc] at this ⊢
+    exact this
+
 end Inox.Extend
 
 namespace Inox
@@ -2118,7 +2132,7 @@ def unitLits (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool) :=
 
 `red K` looks each subterm up in the list `K`. `redM` looks it up in a hash table of `K`
 instead, and the functions that reduce many terms under the same literals are compiled with it
-(`unitLits` here, `propagate` and `closeUnder` in `Inox/Entailed.lean`), building the table once
+(`unitLits` here, `verifyD` in `Inox/Entailed.lean`), building the table once
 for each set of literals. -/
 
 /-- A hash of the top `n` levels of a term, for the table of the literals: equal terms have equal
