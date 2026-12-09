@@ -991,6 +991,17 @@ trait TemplateGenerator { self: Templates =>
         // the equality symbol is of these terms: the equality is not unfolded, and still has
         // the rules of its symbol (see [[instantiateEquality]]).
         (e1.getType, pol) match {
+          // Where the polarity of the equality is known and the type of the result of the sort's
+          // equality function refines it, the equality is unfolded into the call as anywhere else
+          // (see [[EqualityTemplate]]), and it also implies the refinement at `true` where it must
+          // hold, and its negation the refinement at `false` where it must not (see [[typingByTruth]])
+          case (adt: ADTType, Some(p)) if adt.getSort.hasEquality &&
+              typingByTruth(adt.getSort.equality.get, Seq(re1, re2)).isDefined =>
+            storeEquality(pathVar, re1, re2)
+            storeTypingByTruth(pathVar, app, typingByTruth(adt.getSort.equality.get, Seq(re1, re2)).get, p)
+            // the application of the equality symbol means the call of the equality function, whose
+            // result the clause types
+            storeMeaning(app, adt.getSort.equality.get.applied(Seq(re1, re2)))
           case (adt: ADTType, Some(_)) if adt.getSort.hasEquality && inlinedEquality(adt.getSort.equality.get.id) =>
             storeEquality(pathVar, re1, re2, defined = true)
             val definition = adt.getSort.equality.get.applied(Seq(re1, re2)).inlined

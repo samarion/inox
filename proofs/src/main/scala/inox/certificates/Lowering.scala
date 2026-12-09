@@ -401,14 +401,19 @@ object Lowering {
           } catch { case _: Refused => None }
         } yield marked
       }
-      def pairs = s.where.map {
+      def equality(l: SExpr, r: SExpr): List[(SExpr, SExpr)] = {
+        val lowered = lower(l)
+        (lowered -> app(Sources.InlinedEquality, lower(defined(r, Nil)))) :: byTruthAt(r, Set.empty).map(lowered -> _).toList
+      }
+      def pairs = s.where.flatMap {
         // the application of the equality symbol of a sort means the call of the equality
         // function of the sort, which the session doesn't have: its body, at the sorts and the
-        // arguments of the call, marked as such (see [[Sources.InlinedEquality]])
-        case (l: SList, r @ Keyed(f: Atom, _, _)) if equalities(f) => lower(l) -> app(Sources.InlinedEquality, lower(defined(r, Nil)))
-        case (l: SList, r @ SList((f: Atom) :: _)) if equalities(f) => lower(l) -> app(Sources.InlinedEquality, lower(defined(r, Nil)))
-        case (l: Atom, r) => l -> lower(r)
-        case (l, r) => lower(l) -> lower(r)
+        // arguments of the call, marked as such (see [[Sources.InlinedEquality]]), and what the
+        // type of the result of the call says
+        case (l: SList, r @ Keyed(f: Atom, _, _)) if equalities(f) => equality(l, r)
+        case (l: SList, r @ SList((f: Atom) :: _)) if equalities(f) => equality(l, r)
+        case (l: Atom, r) => List(l -> lower(r))
+        case (l, r) => List(lower(l) -> lower(r))
       }
       // the calls of the source of functions whose result type refines `Boolean`, each with what
       // it says where the call holds and where it doesn't, marked as such (see [[Sources.ByTruth]])
