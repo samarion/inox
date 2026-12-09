@@ -599,7 +599,7 @@ trait QuotientTemplates { self: Templates =>
       if rep != abs && !quotientManager.state.get.tied(abs) && holds(blocker) != Some(false)
     } yield abs -> quotientManager.state.get.direct.getOrElse(abs -> rep, {
       val lit = encodeSymbol(Variable.fresh("tie", BooleanType(), true))
-      clauses ++= Rule.Define(None, lit, mkImplies(blocker, mkEquals(abs, rep))).clauses
+      clauses ++= Rule.Hypothesis(lit, blocker, mkEquals(abs, rep)).clauses
       quotientManager.state.update(s => s.copy(direct = s.direct.updated(abs -> rep, lit)))
       lit
     })
