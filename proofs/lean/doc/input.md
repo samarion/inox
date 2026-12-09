@@ -629,8 +629,9 @@ the solutions of the semantics whose constraints `ftruth` decides
 and `no_input_solution_sem` reads `no_input_solution` in the semantics: of
 values of their types whose constraints `ftruth` decides, one constraint
 doesn't hold. `ftruth` decides a constraint where its evaluation goes only
-through assumptions of propositions that hold and reaches no equality of
-functions (`ExtEquals`), which `ftruth` leaves undecided; a proposition value
+through assumptions of propositions that hold, and decides an equality of
+functions (`ExtEquals`) where the oracle's answer to `ext_equal` of the values
+of its operands is determined; a proposition value
 whose term isn't a proposition, which the type of propositions admits, neither
 holds nor fails, in `ftruth` as in the semantics.
 

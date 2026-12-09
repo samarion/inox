@@ -16,7 +16,8 @@ proofs decides every constraint, one of them doesn't hold in the semantics
 (`no_input_solution_sem`).
 
 `ftruth` decides a constraint where its evaluation goes only through assumptions of propositions
-that hold, and reaches no equality of functions (`ExtEquals`), which `ftruth` leaves undecided.
+that hold, and through equalities of functions (`ExtEquals`) only where the oracle's answer to
+`ext_equal` of the values of their operands is determined.
 -/
 
 namespace Inox.Joined
