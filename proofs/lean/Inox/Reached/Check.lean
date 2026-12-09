@@ -334,7 +334,7 @@ def pathsOf (r : TermSteps) : Paths where
 def pathsOfOnce (r : TermSteps) : Paths :=
   let sb := sharedBindings r
   { eqs := r.equations
-    base := r.base
+    base := baseEv r
     defs := r.fresh.filterMap fun st => match st with
       | .define c rhs =>
         some (__eo_to_smt c, if noBinder (__eo_to_smt rhs) then

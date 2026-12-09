@@ -203,7 +203,6 @@ theorem qh_sound : ∀ {e : Expr}, QH G O P D S n Γ env e → HasTy D S Γ e .B
   | _, .assume _ h, ht => by
     cases ht with
     | assume _ htb => simp only [tr]; exact qh_sound h htb
-    | assumeAll _ _ htb => simp only [tr]; exact qh_sound h htb
   | _, .bool h, ht => bool_sound hO hty hS hPD hct hE hw hc hV ht h
 theorem qf_sound : ∀ {e : Expr}, QF G O P D S n Γ env e → HasTy D S Γ e .BooleanType →
     __smtx_model_eval M (tr D S Γ e) = .Boolean false
@@ -240,7 +239,6 @@ theorem qf_sound : ∀ {e : Expr}, QF G O P D S n Γ env e → HasTy D S Γ e .B
   | _, .assume _ h, ht => by
     cases ht with
     | assume _ htb => simp only [tr]; exact qf_sound h htb
-    | assumeAll _ _ htb => simp only [tr]; exact qf_sound h htb
   | _, .bool h, ht => bool_sound hO hty hS hPD hct hE hw hc hV ht h
 end
 

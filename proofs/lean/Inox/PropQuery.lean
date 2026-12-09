@@ -68,6 +68,12 @@ theorem qh_of_q {n : Int} {Γ : List (Id × Ty)} {env : Env} {e e' : Expr}
     · cases hf with
       | assume _ h => exact ih.2 h
       | bool h => exact .bool (eval_of_q (.assume ‹_› hq) _ _ h)
+  | assumeQ hf hq _ =>
+    refine ⟨fun hh => ?_, fun hf' => ?_⟩
+    · cases hh with
+      | bool h => exact .bool (eval_of_q (.assumeQ hf hq) _ _ h)
+    · cases hf' with
+      | bool h => exact .bool (eval_of_q (.assumeQ hf hq) _ _ h)
   | ite hc ha hb _ _ =>
     refine ⟨fun hh => ?_, fun hf => ?_⟩
     · cases hh with
@@ -112,7 +118,7 @@ theorem qh_of_q {n : Int} {Γ : List (Id × Ty)} {env : Env} {e e' : Expr}
 /-- The assumptions of an expression that holds in the reading `QH` are true. -/
 theorem qh_conds_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
     ∀ (k : Nat) (q : Expr), sizeOf q < k → QH G O P D S n Γ env q →
-      ∀ p ∈ condsE q, feval G O P n env p = .Ok (.BoolV true)
+      ∀ p ∈ condsE q, PHolds G O P n env p
   | 0, _, hk, _, _, _ => absurd hk (Nat.not_lt_zero _)
   | k + 1, q, hk, h, p, hp => by
     cases h with
@@ -120,7 +126,7 @@ theorem qh_conds_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
     | assume hp0 h =>
       simp only [condsE, List.mem_cons] at hp
       rcases hp with rfl | hp
-      · exact hp0
+      · exact pHolds_of_eval hp0
       · exact qh_conds_lt k _ (by simp at hk; omega) h p hp
     | and h =>
       rename_i es
@@ -135,7 +141,7 @@ theorem qh_conds_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
     | impR _ => simp [condsE] at hp
 
 theorem qh_conds {n : Int} {Γ : List (Id × Ty)} {env : Env} {q : Expr}
-    (h : QH G O P D S n Γ env q) : ∀ p ∈ condsE q, feval G O P n env p = .Ok (.BoolV true) :=
+    (h : QH G O P D S n Γ env q) : ∀ p ∈ condsE q, PHolds G O P n env p :=
   qh_conds_lt _ q (Nat.lt_succ_self _) h
 
 /-- The base clauses are true in the models that agree with the calls and with a solution of the
@@ -156,7 +162,7 @@ theorem base_true_of_solutionQ (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D 
   · rw [htr, tr_of_q hqq]
     exact qh_sound hO hty hS hPD (hct n) hE hw (hc n) hV ((qh_of_q hqq).1 hn) (hasTy_of_q hqq)
   · rw [htr]
-    exact bool_sound hO hty hS hPD (hct n) hE hw (hc n) hV hpt (qh_conds hn p hp)
+    exact bool_sound hO hty hS hPD (hct n) hE hw (hc n) hV hpt (eval_of_pHolds hpt (qh_conds hn p hp))
 
 /-- `satisfies_star`, where the expressions of the base clauses hold in the reading `QH`. -/
 theorem satisfies_starQ (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
