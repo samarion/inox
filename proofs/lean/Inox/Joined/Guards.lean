@@ -65,9 +65,9 @@ theorem gTerm_eval {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {E : Env}
     · subst hz
       simp only [if_true, Option.some.injEq] at h
       subst h
-      cases E; simp [feval, env_bind, env_vars, lookup_var]
+      cases E; simp [fevalA, env_bind, env_vars, lookup_var]
     · simp [hz] at h
-  · cases h; simp only [feval]
+  · cases h; simp only [fevalA]
   · cases h
 
 theorem gPred_eval {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {E : Env} {y : Id}
@@ -75,13 +75,13 @@ theorem gPred_eval {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {E : Env}
     feval G O P fuel (env_bind E y (.IntV i)) e = .Ok (.BoolV c) := by
   unfold gPred at h
   split at h
-  · cases h; simp only [feval]
+  · cases h; simp only [fevalA]
   all_goals try (cases h; done)
   all_goals
     rename_i a b
     cases ha : gTerm y i a <;> cases hb : gTerm y i b <;> simp [ha, hb] at h
     subst h
-    simp only [feval, gTerm_eval a ha, gTerm_eval b hb, arith_lt, arith_le]
+    simp only [fevalA, gTerm_eval a ha, gTerm_eval b hb, arith_lt, arith_le]
   all_goals (congr 2; simp only [← decide_not, Int.not_lt])
 
 /-- The refinements of the integers that `T` is, innermost first, if it is one, with their
@@ -99,22 +99,24 @@ def refGuard (x : Id) (ys : List (Id × Expr)) : Expr :=
   | gs => .And gs
 
 /-- An integer that the refinements of `refChain` hold of has their type. -/
-theorem refChain_has {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {i : Int} :
+theorem refChain_has {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : Env}
+    {i : Int} :
     ∀ (T : Ty) {ys : List (Id × Expr)}, refChain T = some ys →
       (∀ y p, (y, p) ∈ ys → gPred y i p = some true) →
       O.has_type P env (.IntV i) T = true
-  | .IntegerType, _, _, _ => by rw [hO.has_type]
+  | .IntegerType, _, _, _ => by (rw [hO.has_type] <;> try (first | twf | rfl))
   | .RefinementType y U p, ys, h, hp => by
     simp only [refChain, Option.map_eq_some_iff] at h
     obtain ⟨zs, hz, rfl⟩ := h
-    rw [hO.has_type]
+    have hU := refChain_has hO hTW (env := env) U hz fun z q hq => hp z q (by simp [hq])
+    (rw [hO.has_type] <;> try (first | twf | rfl))
     simp only [Bool.and_eq_true]
-    refine ⟨refChain_has hO U hz fun z q hq => hp z q (by simp [hq]), ?_⟩
-    rw [hO.holds]
+    refine ⟨hU, ?_⟩
+    (rw [hO.holds] <;> try exact hO.wf_refinement_holds' (hTW _ _ _) hU)
     simp only [decide_eq_true_eq]
     refine ⟨0, .BoolV true, ?_⟩
-    rw [← Inox.FMono.feval_none hO, gPred_eval p (hp y p (by simp))]
-    simp [value_holds]
+    have := gPred_eval (G := noGraph) (O := O) (P := P) (fuel := 0) (E := env) p (hp y p (by simp))
+    simp [Inox.FMono.feval_sound this, value_holds]
   | .BooleanType, _, h, _ | .UnitType, _, h, _ | .CharType, _, h, _ | .RealType, _, h, _
   | .StringType, _, h, _ | .BVType _ _, _, h, _ | .FPType _ _, _, h, _
   | .RoundingModeType, _, h, _ | .TypeParameter _, _, h, _ | .TupleType _, _, h, _
@@ -127,24 +129,24 @@ theorem refGuards_eval {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {E : 
     ∀ (ys : List (Id × Expr)), (∀ y p, (y, p) ∈ ys → (gPred y 0 p).isSome = true) →
       ∃ c, feval_and G O P fuel E (ys.map fun (y, p) => Expr.Let y (.Variable x) p) =
         .Ok (.BoolV c) ∧ (c = true → ∀ y p, (y, p) ∈ ys → gPred y i p = some true)
-  | [], _ => ⟨true, by rw [List.map_nil, feval_and], fun _ _ _ h => by simp at h⟩
+  | [], _ => ⟨true, by rw [List.map_nil, feval_andA], fun _ _ _ h => by simp at h⟩
   | (y, p) :: ys, hs => by
     obtain ⟨d, hd⟩ := Option.isSome_iff_exists.mp (gPred_some (j := i) p (hs y p (by simp)))
     have hl : feval G O P fuel E (.Let y (.Variable x) p) = .Ok (.BoolV d) := by
-      simp [feval, hx, gPred_eval p hd]
+      simp [fevalA, hx, gPred_eval p hd]
     obtain ⟨c, hc, hci⟩ := refGuards_eval (G := G) (O := O) (P := P) (fuel := fuel) hx ys
       fun z q hq => hs z q (by simp [hq])
     cases d with
     | false =>
       refine ⟨false, ?_, fun h => by cases h⟩
       simp only [List.map_cons]
-      rw [feval_and]
-      simp [feval_bool, hl]
+      rw [feval_andA]
+      simp [feval_boolA, hl]
     | true =>
       refine ⟨c, ?_, fun h z q hq => ?_⟩
       · simp only [List.map_cons]
-        rw [feval_and]
-        simp [feval_bool, hl, hc]
+        rw [feval_andA]
+        simp [feval_boolA, hl, hc]
       · simp only [List.mem_cons, Prod.mk.injEq] at hq
         rcases hq with ⟨rfl, rfl⟩ | hq
         · exact hd
@@ -165,12 +167,12 @@ theorem refGuard_eval {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {E : E
       subst hg
       obtain ⟨d, hd⟩ := Option.isSome_iff_exists.mp (gPred_some (j := i) p (hs y p (by simp)))
       have hl : feval G O P fuel E (.Let y (.Variable x) p) = .Ok (.BoolV d) := by
-        simp [feval, hx, gPred_eval p hd]
+        simp [fevalA, hx, gPred_eval p hd]
       refine ⟨d, hl, fun h z q hq => ?_⟩
       simp only [List.mem_singleton, Prod.mk.injEq] at hq
       obtain ⟨rfl, rfl⟩ := hq
       subst h; exact hd
-  · exact ⟨c, by simp only [feval]; exact hc, hci⟩
+  · exact ⟨c, by simp only [fevalA]; exact hc, hci⟩
 
 /-- Whether the parameter `x` of the type `T` of a quantifier of the input is of refinements of
 the integers of `gPred`, whose conjunction is lowered to `g'`, as Inox guards the body of the

@@ -182,7 +182,7 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
         | some (ps, body) => S.tenv.isEmpty && ps.length == es.length &&
           trueCheck S M ω tps n (inlineCtx Γ ps es) body b'
         | none => false
-      | .BoolForall [.Param x T] body, .Implies g' b'' => tps.any fun (k, _) =>
+      | .Forall [.Param x T] body, .Implies g' b'' => tps.any fun (k, _) =>
         pickOk M S.wraps ((x, k) :: ω) tps (.Param x .IntegerType) &&
           refGuardOk S (uwctx Γ S.wraps ((x, k) :: ω) [.Param x .IntegerType]) x T g' &&
           trueCheck S M ((x, k) :: ω) tps n (uwctx Γ S.wraps ((x, k) :: ω) [.Param x .IntegerType])
@@ -654,15 +654,15 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
             fun y p hm => List.all_eq_true.mp hall (y, p) hm
           obtain ⟨v, hvd⟩ : ∃ v, pick up S.wraps ((x, k) :: ω) (env_vars env') [.Param x .IntegerType] = [v] :=
             ⟨_, rfl⟩
-          obtain ⟨hp0, hn⟩ := pick_spec (E := env) (ω := (x, k) :: ω) hO hU htps hty
+          obtain ⟨hp0, hn⟩ := pick_spec (E := env) (ω := (x, k) :: ω) hO hTW hU htps hty
             (ps := [.Param x .IntegerType])
             (by simp only [List.all_cons, List.all_nil, Bool.and_true]; exact hpk)
           rw [hvd] at hp0 hn
-          rw [hO.params_have_types] at hp0
+          (rw [hO.params_have_types] at hp0 <;> try (first | twf | rfl))
           simp only [Bool.and_eq_true] at hp0
           have hv := hp0.1
-          rw [hO.has_type] at hv
-          obtain ⟨i, rfl⟩ : ∃ i, v = .IntV i := by cases v <;> simp_all
+          (rw [hO.has_type] at hv <;> try (first | twf | rfl))
+          obtain ⟨i, rfl⟩ : ∃ i, v = .IntV i := by cases v <;> simp_all [prim_has_type]
           cases env with
           | Env tys vars =>
           have hbs : bind_all (param_ids [.Param x .IntegerType]) [.IntV i] =
@@ -678,25 +678,25 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           rw [vr_bool rv] at hm
           cases c with
           | false =>
-            intro f hf
-            simp [feval, feval_bool, hm f hf]
+            exact ⟨max (max fuel 0 + 2) B, fun f hf => by simp [fevalA, feval_boolA, hm f hf]⟩
           | true =>
             have hT : O.has_type Ps (.Env tys vars) (.IntV i) T = true :=
-              refChain_has hO T hys (hci rfl)
+              refChain_has hO hTW T hys (hci rfl)
             have hpT : O.params_have_types Ps (.Env tys vars) [.IntV i] [.Param x T] = true := by
-              rw [hO.params_have_types]
+              (rw [hO.params_have_types] <;> try (first | twf | rfl))
               simp only [hT, Bool.true_and]
-              rw [hO.params_have_types]
-            obtain ⟨hbody, tys', vars', bs, he', hbs', hx'⟩ := finst_ok (forall_true hO he _ hpT)
+              (rw [hO.params_have_types] <;> try (first | twf | rfl))
+            obtain ⟨m, hm'⟩ := forall_true hO he _ hpT
+            obtain ⟨hbody, tys', vars', bs, he', hbs', hx'⟩ := finst_ok hm'
             simp only [Env.Env.injEq] at he'
             obtain ⟨rfl, rfl⟩ := he'
             simp only [param_ids, bind_all, Result.Ok.injEq] at hbs'
             subst hbs'
             rw [hx'] at hbody
-            have e2 := true_sound hO hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hNR hU
-              (ω := (x, k) :: ω) htps n _ _ body b'' fuel (by simpa [env_types] using hty) hE' hb hbody
-            intro f hf
-            simp [feval, feval_bool, hm f hf, e2 f hf]
+            obtain ⟨N, e2⟩ := true_sound hO hTW hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hNR hU
+              (ω := (x, k) :: ω) htps n _ _ body b'' m (by simpa [env_types] using hty) hE' hb hbody
+            exact ⟨max N (max fuel (max (max fuel 0 + 2) B)), fun f hf => by
+              simp [fevalA, feval_boolA, hm f (by omega), e2 f (by omega)]⟩
         · cases hg
       · cases h
     · split at h
