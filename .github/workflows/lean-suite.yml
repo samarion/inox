@@ -151,6 +151,8 @@ jobs:
           ${BASE:+-B "$BASE"} "$RUNNER_TEMP/answers" | tee "$RUNNER_TEMP/measure.log"
       env:
         BASE: ${{ steps.base.outputs.dir }}
+    - name: Certificates that trust facts
+      run: grep -E 'trusting [0-9]+ of [0-9]+ facts' "$RUNNER_TEMP/measure/verdicts.tsv" || true
     - name: Summary
       run: |
         {
