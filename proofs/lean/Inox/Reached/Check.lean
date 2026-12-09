@@ -41,6 +41,55 @@ def closeK (defs : List (SmtTerm × SmtTerm)) : Nat → List (SmtTerm × Bool) �
       if p.2 then (defs.filter fun d => decide (d.1 = p.1)).flatMap fun d => lits d.2 true
       else [])
 
+/-- `closeK` on definitions that come with the hashes of their constants, stopping at the round
+that makes no literal known. -/
+def closeKH (defsH : List (UInt64 × SmtTerm × SmtTerm)) : Nat → List (SmtTerm × Bool) →
+    List (SmtTerm × Bool)
+  | 0, K => K
+  | n + 1, K =>
+    if K.isEmpty then []
+    else K ++ closeKH defsH n (K.flatMap fun p =>
+      if p.2 then
+        let h := smtHash p.1
+        (defsH.filter fun d => d.1 == h && decide (d.2.1 = p.1)).flatMap fun d => lits d.2.2 true
+      else [])
+
+/-- `closeK`, comparing a literal with the constant of a definition only where their hashes
+agree, and stopping at the round that makes no literal known. -/
+def closeKFast (defs : List (SmtTerm × SmtTerm)) (n : Nat) (K : List (SmtTerm × Bool)) :
+    List (SmtTerm × Bool) :=
+  closeKH (defs.map fun d => (smtHash d.1, d)) n K
+
+omit [FunTyping] [FunCodes] in
+theorem closeK_nil (defs : List (SmtTerm × SmtTerm)) : ∀ n, closeK defs n [] = []
+  | 0 => rfl
+  | n + 1 => by simp [closeK, closeK_nil defs n]
+
+omit [FunTyping] [FunCodes] in
+theorem filter_hashed (x : SmtTerm) : ∀ defs : List (SmtTerm × SmtTerm),
+    (((defs.map fun d => (smtHash d.1, d)).filter fun d =>
+      d.1 == smtHash x && decide (d.2.1 = x)).flatMap fun d => lits d.2.2 true) =
+    (defs.filter fun d => decide (d.1 = x)).flatMap fun d => lits d.2 true
+  | [] => rfl
+  | d :: defs => by
+    by_cases h : d.1 = x
+    · simp [h, filter_hashed x defs]
+    · simp [h, filter_hashed x defs]
+
+omit [FunTyping] [FunCodes] in
+theorem closeKH_eq (defs : List (SmtTerm × SmtTerm)) : ∀ (n : Nat) (K : List (SmtTerm × Bool)),
+    closeKH (defs.map fun d => (smtHash d.1, d)) n K = closeK defs n K
+  | 0, _ => rfl
+  | n + 1, [] => by rw [closeK_nil]; simp [closeKH]
+  | n + 1, p :: K => by
+    simp only [closeK, closeKH, List.isEmpty_cons, Bool.false_eq_true, ite_false, filter_hashed,
+      closeKH_eq defs n]
+
+omit [FunTyping] [FunCodes] in
+@[csimp] theorem closeK_eq_fast : @closeK = @closeKFast := by
+  funext defs n K
+  exact (closeKH_eq defs n K).symm
+
 /-- The number of constructors of a datatype. -/
 def ctorCount : SmtDatatype → Nat
   | .null => 0
@@ -279,6 +328,24 @@ def pathsOf (r : TermSteps) : Paths where
     | .enables c bs => some (__eo_to_smt c, bs.map __eo_to_smt)
     | _ => none
   K0 := r.baseLits
+
+/-- `pathsOf`, reading the shared definitions once and not at each definition. -/
+def pathsOfOnce (r : TermSteps) : Paths :=
+  let sb := sharedBindings r
+  { eqs := r.equations
+    base := r.base
+    defs := r.fresh.filterMap fun st => match st with
+      | .define c rhs =>
+        some (__eo_to_smt c, if noBinder (__eo_to_smt rhs) then
+          substSmt sb (__eo_to_smt rhs) else __eo_to_smt rhs)
+      | _ => none
+    enab := r.fresh.filterMap fun st => match st with
+      | .enables c bs => some (__eo_to_smt c, bs.map __eo_to_smt)
+      | _ => none
+    K0 := r.baseLits }
+
+omit [FunTyping] [FunCodes] in
+@[csimp] theorem pathsOf_eq_once : @pathsOf = @pathsOfOnce := rfl
 
 /-- The calls that the activation literals of `r` guard, among those of its facts and of the
 clauses of its instances. -/
@@ -634,6 +701,21 @@ def Paths.assumedQuery (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id
         assumesW D S Γ (fun t => t) (p.under g) ψ q
   | _ => false
 
+/-- `Paths.assumedQuery`, reading the literals that `g` makes known once. -/
+def Paths.assumedQueryOnce (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
+    (qs : List Expr) (plain : Bool) : SmtTerm → Bool
+  | .imp g ψ =>
+    decide (__smtx_typeof g = .Bool) && decide (__smtx_typeof ψ = .Bool) &&
+      (plain || !isQuant ψ) &&
+        (let K := p.under g
+         qs.any fun q => assumesW D S Γ (fun t => t) K ψ q)
+  | _ => false
+
+omit [FunTyping] [FunCodes] in
+@[csimp] theorem Paths.assumedQuery_eq_once : @Paths.assumedQuery = @Paths.assumedQueryOnce := by
+  funext p D S Γ qs plain φ
+  cases φ <;> rfl
+
 /-- The premise and the conclusion of an implication. -/
 def impOf : Term → Option (Term × Term)
   | .Apply (.Apply (.UOp .imp) τ) φ => some (τ, φ)
@@ -720,10 +802,21 @@ theorem tyOfD_simple {D : List Data} {T : SmtType} {A : Ty} (h : tyOfD D T = som
 /-- The values of a type of a quantifier are those of the type whatever the values of the
 variables. -/
 theorem has_type_vars {O : Oracle} (hO : O.Sound) {P : Program} {tys : List TypeBinding}
-    (vs vs' : List Binding) (v : Value) {A : Ty} (hA : simpleTy A = true) :
+    (vs vs' : List Binding) (v : Value) {A : Ty} (hA : simpleTy A = true)
+    (hw : ∀ vs, O.WF (.has_type P (Env.Env tys vs) v A)) :
     O.has_type P (Env.Env tys vs) v A = O.has_type P (Env.Env tys vs') v A := by
+  rw [hO.has_type _ _ _ _ (hw vs), hO.has_type _ _ _ _ (hw vs')]
   cases A <;> simp only [simpleTy] at hA <;> try cases hA
-  all_goals (rw [hO.has_type, hO.has_type]; try rfl)
+  all_goals try rfl
+
+/-- The values of a type of a quantifier are determined to be of the type whatever the values of
+the variables. -/
+theorem has_type_vars_det {O : Oracle} {P : Program} {tys : List TypeBinding}
+    (vs vs' : List Binding) (v : Value) {A : Ty} (hA : simpleTy A = true) {β : Bool}
+    (h : O.Det (.has_type P (Env.Env tys vs') v A) β) :
+    O.Det (.has_type P (Env.Env tys vs) v A) β :=
+  h.of_rhs fun qa => by
+    cases A <;> simp only [simpleTy] at hA <;> (try cases hA) <;> rfl
 
 /-- The value `v` of the field `f` of the constructor `c` satisfies its refinement of `R`, if it
 has one, as `peval` decides. -/
