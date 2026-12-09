@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Down
+import Inox.Joined.Held
 
 namespace Inox.Joined
 
@@ -3124,7 +3125,7 @@ theorem pht_prims {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
 results of their interpretations, with some fuel, where their arguments are of the kinds of the
 parameters of the functions that applications of their codes call. -/
 theorem ref_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {r : TermSteps} {L : Link}
-    {Cd : Id → Value → Prop} (hRH : RefsHeld O R.program) (hit : R.InterpsTyped O) (hυ : unintsCheck R r L = true)
+    {Cd : Id → Value → Prop} (hRH : RefsHeld O R.program (heldSet R.funs)) (hit : R.InterpsTyped O) (hυ : unintsCheck R r L = true)
     (hψ : ∀ p ∈ L.ψ, appCheck R r L p.1 p.2 = true) :
     ∀ f xs y pred, (L.refsOf R).lookup f = some (xs, y, pred) → ∀ c g ks k,
       (L.sig R).unints f = some (c, g) → (L.sig R).apps g = some (ks, k) → ∀ fuel vs v,
@@ -3133,7 +3134,7 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
         feval noGraph O R.program fuel0 (.Env [] (.Binding y v :: bs)) pred =
           .Ok (.BoolV true) := by
   intro f xs y pred hr c g ks k hu hg fuel vs v hHas hv
-  obtain ⟨f', ps, B, hfd, rfl, hpt, hbe⟩ := refsOf_spec hr
+  obtain ⟨f', ps, B, hfd, rfl, hpt, hbe, hhe⟩ := refsOf_spec hr
   simp only [Link.sig] at hu
   split at hu
   · next c0 g0 hc hgψ _ =>
@@ -3181,7 +3182,7 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
           simp only [InputRead.program] at he
           exact boolExpr_eval hO hbe he) hw0
         refine ⟨fuel0, bs, hbs, ?_⟩
-        simpa [env_bind, append_env_nil] using hRH _ _ _ _ _ ht _ _ he
+        simpa [env_bind, append_env_nil] using hRH _ _ _ _ _ ht hhe _ _ he
       · cases hv
       · cases hv
     · cases hv
@@ -4275,8 +4276,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (htrustF : InputTrusted O R r L0)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
-    (hTQ : O.TypingWF (linkProgram R r L0))
-    (hIH : InvsHeld O R.program) (hRH : RefsHeld O R.program) :
+    (hTQ : O.TypingWF (linkProgram R r L0)) :
     ∀ vs, ¬ InputSolution O R vs := by
   intro vs ⟨hvsT, hff, bs, hbs, hsol⟩
   replace hvsT := closed_vars hO hTW hft R.vars vs (fun _ h => h) hvsT
@@ -4305,8 +4305,10 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   rw [← hLp0, ← hFb0] at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hdl, hfree⟩, hprim⟩, hq⟩, hfuns⟩, hvars⟩, hρ⟩, hctors⟩, hκ⟩, hσ⟩,
-    hfk⟩, hdm⟩, hψ⟩, hψr⟩, hυ⟩, hnd⟩, hwk⟩, hwl⟩, hrfuns⟩, hmgc⟩, hcsc⟩, hinvb⟩ := hlink
+    hfk⟩, hdm⟩, hψ⟩, hψr⟩, hυ⟩, hnd⟩, hwk⟩, hwl⟩, hrfuns⟩, hmgc⟩, hcsc⟩, hinvb⟩, hheld⟩ := hlink
   have hBI : InvsBool O R.program := invsBool_sound hO hinvb
+  have hIH : InvsHeld O R.program := invsHeld_of_heldOk hheld
+  have hRH : RefsHeld O R.program (heldSet R.funs) := refsHeld_of_heldOk hheld
   have hF : Funs R.program (linkProgram R r L0) (L.sig R) := by
     intro f g ks k hf
     have hf' := hf
@@ -5162,12 +5164,11 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       (appRefsOf R r L0) = true)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
-    (hTQ : O.TypingWF (linkProgram R r L0))
-    (hIH : InvsHeld O R.program) (hRH : RefsHeld O R.program) :
+    (hTQ : O.TypingWF (linkProgram R r L0)) :
     ∀ vs, ¬ InputSolution O R vs := by
   simp only [reachedCheckU, Bool.and_eq_true] at hreached
   exact no_input_solution_atTr sound hO hty hAccept hr hcheck htrust hsrc hreached.1
-    (fun _ _ _ _ _ => factsHoldExcept_of_all hreached.2) hlink htyped hft hit hTW hTQ hIH hRH
+    (fun _ _ _ _ _ => factsHoldExcept_of_all hreached.2) hlink htyped hft hit hTW hTQ
 
 /-- The input has no solution: where the theorem of `no_solution_of_reachedR` holds of a
 certificate, with the refinements of the fields of the input, and its input is lowered to the
@@ -5187,10 +5188,8 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hTQ : O.TypingWF (linkProgram R r L)) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
-      InvsHeld O { R with interps := is }.program →
-      RefsHeld O { R with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
-  intro is hit hTW hIH hRH
+  intro is hit hTW
   have e1 : reachedCheckU r (L.refinements { R with interps := is })
       (resultRefsOf { R with interps := is } r L) true (appRefsOf { R with interps := is } r L) =
       reachedCheckU r (L.refinements R) (resultRefsOf R r L) true (appRefsOf R r L) := by
@@ -5205,7 +5204,7 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     simp only [sig_interps, refs_interps]
   exact no_input_solution_at sound hO hty hAccept hr hcheck htrust hsrc (R := { R with interps := is })
     (by rw [e1]; exact hreached) (by rw [e2]; exact hlink) (by rw [e4]; exact htyped)
-    (by rw [e3]; exact hft) hit hTW (by rw [lp_interps]; exact hTQ) hIH hRH
+    (by rw [e3]; exact hft) hit hTW (by rw [lp_interps]; exact hTQ)
 
 /-- `no_input_solution`, where the facts that the check doesn't cover are trusted, whatever the
 interpretations of the uninterpreted functions (`InputTrusted`). -/
@@ -5222,10 +5221,8 @@ theorem no_input_solution_tr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       InputTrusted O { R with interps := is } r L →
-      InvsHeld O { R with interps := is }.program →
-      RefsHeld O { R with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
-  intro is hit hTW htrustF hIH hRH
+  intro is hit hTW htrustF
   have e2 : linkCheck { R with interps := is } r L = linkCheck R r L := by
     unfold linkCheck
     simp only [withRefs_interps, refsOf_interps, linkCheckAt_interps]
@@ -5235,6 +5232,6 @@ theorem no_input_solution_tr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     simp only [sig_interps, refs_interps]
   exact no_input_solution_atTr sound hO hty hAccept hr hcheck htrust hsrc
     (R := { R with interps := is }) hapart htrustF (by rw [e2]; exact hlink)
-    (by rw [e4]; exact htyped) (by rw [e3]; exact hft) hit hTW (by rw [lp_interps]; exact hTQ) hIH hRH
+    (by rw [e4]; exact htyped) (by rw [e3]; exact hft) hit hTW (by rw [lp_interps]; exact hTQ)
 
 end Inox.Joined

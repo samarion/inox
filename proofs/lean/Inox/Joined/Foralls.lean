@@ -1246,7 +1246,8 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
       | none => true) &&
     L.mg.all (mergeCheck R r L) &&
     L.cs.all (constCheck R r L) &&
-    invsBool R.funs R.sorts
+    invsBool R.funs R.sorts &&
+    heldOk R.funs R.sorts
 
 /-- The functions of `φ` whose bodies are lowered without assuming refinements of results of
 calls, where those of `rf` are: those that remain where the others are left out, `n` times. -/

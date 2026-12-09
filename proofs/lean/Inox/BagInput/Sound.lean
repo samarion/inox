@@ -423,8 +423,7 @@ theorem no_input_solution_bags {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (_hRe : readInput (encodedInput certificate) sk ms true = .ok Re)
     (hlink : linkCheck Re r L0 = true) (htyped : typedCheck Re r L0 = true)
     (hft : Re.funTysOk = true) (hbags : check certificate R0 Re = true)
-    (hTW : O.TypingWF Re.program) (hTQ : O.TypingWF (linkProgram Re r L0))
-    (hIH : InvsHeld O Re.program) (hRH : RefsHeld O Re.program) :
+    (hTW : O.TypingWF Re.program) (hTQ : O.TypingWF (linkProgram Re r L0)) :
     ∀ (is : List Interpretation), O.TypingWF { R0 with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   intro is hTW0 vs hs
@@ -438,7 +437,7 @@ theorem no_input_solution_bags {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩
   obtain ⟨vs', hs'⟩ := solution_encoded hO (R0 := { R0 with interps := is }) hTW0 hTW hbags hs
   exact no_input_solution_at sound hO hty hAccept hr hcheck htrust hsrc hreached hlink htyped hft
-    hit hTW hTQ hIH hRH vs' hs'
+    hit hTW hTQ vs' hs'
 
 theorem unintTys_of_check {certificate : Logos.Sexp} {R0 Re : InputRead}
     (h : check certificate R0 Re = true) : Re.unintTys = [] := by
@@ -462,8 +461,7 @@ theorem no_input_solution_bagsTr {O : Oracle} (sound : LogosSound) (hO : O.Sound
     (_hRe : readInput (encodedInput certificate) sk ms true = .ok Re)
     (hlink : linkCheck Re r L0 = true) (htyped : typedCheck Re r L0 = true)
     (hft : Re.funTysOk = true) (hbags : check certificate R0 Re = true)
-    (hTW : O.TypingWF Re.program) (hTQ : O.TypingWF (linkProgram Re r L0))
-    (hIH : InvsHeld O Re.program) (hRH : RefsHeld O Re.program) :
+    (hTW : O.TypingWF Re.program) (hTQ : O.TypingWF (linkProgram Re r L0)) :
     ∀ (is : List Interpretation), O.TypingWF { R0 with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   intro is hTW0 vs hs
@@ -472,6 +470,6 @@ theorem no_input_solution_bagsTr {O : Oracle} (sound : LogosSound) (hO : O.Sound
     ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩
   obtain ⟨vs', hs'⟩ := solution_encoded hO (R0 := { R0 with interps := is }) hTW0 hTW hbags hs
   exact no_input_solution_atTr sound hO hty hAccept hr hcheck htrust hsrc hapart htrustF hlink
-    htyped hft hit hTW hTQ hIH hRH vs' hs'
+    htyped hft hit hTW hTQ vs' hs'
 
 end Inox.BagInput
