@@ -502,6 +502,17 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .PropAssume p a, .PropAssume p' a' =>
       lowersCheck S n Γ p p' (propK p) && lowersCheck S n Γ a a' k
     | .PropNot a, .PropNot a' => Sub .any k && lowersCheck S n Γ a a' (propK a)
+    | .PropImplies a b, .PropImplies a' b' =>
+      Sub .any k && lowersCheck S n Γ a a' (propK a) && lowersCheck S n Γ b b' (propK b)
+    | .PropEquals a b, .PropEquals a' b' =>
+      Sub .any k && lowersCheck S n Γ a a' (propK a) && lowersCheck S n Γ b b' (propK b)
+    | .PropIf c a b, .PropIf c' a' b' =>
+      Sub .any k && lowersCheck S n Γ c c' (propK c) && lowersCheck S n Γ a a' (propK a) &&
+        lowersCheck S n Γ b b' (propK b)
+    | .PropAnd es, .PropAnd es' => Sub .any k && es.length == es'.length &&
+      (es.zip es').all fun p => lowersCheck S n Γ p.1 p.2 (propK p.1)
+    | .PropOr es, .PropOr es' => Sub .any k && es.length == es'.length &&
+      (es.zip es').all fun p => lowersCheck S n Γ p.1 p.2 (propK p.1)
     | .TupleSelect (.Tuple es) i, e' =>
       match nthE es i with
       | some e => lowersCheck S n Γ e e' k
@@ -918,6 +929,28 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- The negation of a proposition. -/
   | propNot {Γ : Id → Option (Expr × LK)} {a a' : Expr}
       (ha : Lowers S Γ a a' (propK a)) : Lowers S Γ (.PropNot a) (.PropNot a') .any
+  /-- An implication of propositions. -/
+  | propImplies {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr}
+      (ha : Lowers S Γ a a' (propK a)) (hb : Lowers S Γ b b' (propK b)) :
+      Lowers S Γ (.PropImplies a b) (.PropImplies a' b') .any
+  /-- An equivalence of propositions. -/
+  | propEquals {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr}
+      (ha : Lowers S Γ a a' (propK a)) (hb : Lowers S Γ b b' (propK b)) :
+      Lowers S Γ (.PropEquals a b) (.PropEquals a' b') .any
+  /-- A conditional of propositions. -/
+  | propIf {Γ : Id → Option (Expr × LK)} {c c' a a' b b' : Expr}
+      (hc : Lowers S Γ c c' (propK c)) (ha : Lowers S Γ a a' (propK a))
+      (hb : Lowers S Γ b b' (propK b)) :
+      Lowers S Γ (.PropIf c a b) (.PropIf c' a' b') .any
+  /-- Conjunctions and disjunctions of propositions. -/
+  | propAndNil {Γ : Id → Option (Expr × LK)} : Lowers S Γ (.PropAnd []) (.PropAnd []) .any
+  | propAndCons {Γ : Id → Option (Expr × LK)} {a a' : Expr} {es es' : List Expr}
+      (ha : Lowers S Γ a a' (propK a)) (hr : Lowers S Γ (.PropAnd es) (.PropAnd es') .any) :
+      Lowers S Γ (.PropAnd (a :: es)) (.PropAnd (a' :: es')) .any
+  | propOrNil {Γ : Id → Option (Expr × LK)} : Lowers S Γ (.PropOr []) (.PropOr []) .any
+  | propOrCons {Γ : Id → Option (Expr × LK)} {a a' : Expr} {es es' : List Expr}
+      (ha : Lowers S Γ a a' (propK a)) (hr : Lowers S Γ (.PropOr es) (.PropOr es') .any) :
+      Lowers S Γ (.PropOr (a :: es)) (.PropOr (a' :: es')) .any
   | tupleNil {Γ : Id → Option (Expr × LK)} : Lowers S Γ (.Tuple []) (.Tuple []) (.tuple [])
   | tupleCons {Γ : Id → Option (Expr × LK)} {e e' : Expr} {es es' : List Expr} {k : LK}
       {ks : List LK} (he : Lowers S Γ e e' k)

@@ -267,6 +267,21 @@ theorem bvWArm_sound {S : LSig} {rec : (Id → Option (Expr × LK)) → Expr →
     · exact .pullIte (ih _ _ _ _ h)
     · cases h
 
+/-- Conjunctions and disjunctions of propositions whose operands are lowered to those at the
+same positions. -/
+theorem lowers_propConn {S : LSig} {Γ : Id → Option (Expr × LK)} :
+    ∀ {es es' : List Expr}, es.length = es'.length →
+      (∀ p ∈ es.zip es', Lowers S Γ p.1 p.2 (propK p.1)) →
+      Lowers S Γ (.PropAnd es) (.PropAnd es') .any ∧ Lowers S Γ (.PropOr es) (.PropOr es') .any
+  | [], [], _, _ => ⟨.propAndNil, .propOrNil⟩
+  | [], _ :: _, hl, _ => by simp at hl
+  | _ :: _, [], hl, _ => by simp at hl
+  | a :: es, a' :: es', hl, h => by
+    have ha := h (a, a') (by simp)
+    have hr := lowers_propConn (es := es) (es' := es') (by simpa using hl)
+      fun p hp => h p (by simp [hp])
+    exact ⟨.propAndCons ha hr.1, .propOrCons ha hr.2⟩
+
 theorem lowers_sound (S : LSig) : ∀ n : Nat,
     (∀ Γ e e' k, lowersCheck S n Γ e e' k = true → Lowers S Γ e e' k) ∧
     (∀ Γ es es', lowersAll S n Γ es es' = true →
@@ -582,6 +597,21 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         exact .propAssume (ih _ _ _ _ h.1) (ih _ _ _ _ h.2)
       · simp only [Bool.and_eq_true] at h
         exact .weaken (.propNot (ih _ _ _ _ h.2)) h.1
+      · simp only [Bool.and_eq_true] at h
+        obtain ⟨⟨hs, ha⟩, hb⟩ := h
+        exact .weaken (.propImplies (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
+      · simp only [Bool.and_eq_true] at h
+        obtain ⟨⟨hs, ha⟩, hb⟩ := h
+        exact .weaken (.propEquals (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
+      · simp only [Bool.and_eq_true] at h
+        obtain ⟨⟨⟨hs, hc⟩, ha⟩, hb⟩ := h
+        exact .weaken (.propIf (ih _ _ _ _ hc) (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
+      · simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
+        obtain ⟨⟨hs, hl⟩, h⟩ := h
+        exact .weaken (lowers_propConn hl fun p hp => ih _ _ _ _ (h p hp)).1 hs
+      · simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
+        obtain ⟨⟨hs, hl⟩, h⟩ := h
+        exact .weaken (lowers_propConn hl fun p hp => ih _ _ _ _ (h p hp)).2 hs
       · split at h
         · next e hi => exact .tupleSel hi (ih _ _ _ _ h)
         · cases h

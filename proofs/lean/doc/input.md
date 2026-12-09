@@ -117,6 +117,8 @@ encoded program.
   their values are typed alike in both.
 - Quantifiers whose bodies don't use their parameters, of types that have
   values in any program, such as functions to integers.
+- The connectives, conditionals and equalities of propositions, whose
+  operands are propositions or Boolean expressions that are encoded so.
 - Calls of uninterpreted functions without type arguments or at the elements,
   whose interpretations in the encoded program are what the encoder makes of
   their interpretations in the input.
@@ -645,8 +647,9 @@ refinements of the types may mention.
 booleans, reals and datatypes, whose constructors, testers and selectors have
 other names in the reading of Logos, and whose fields of integers are known to
 be integers; lets, which the lowering inlines or drops; universal quantifiers
-over integers, booleans and datatypes, where each step of a constraint is of
-the rules above; and variables of datatypes, which the steps remove or which
+over integers, booleans and datatypes, and the connectives, conditionals and
+equalities of propositions, where each step of a constraint is of the rules
+above; and variables of datatypes, which the steps remove or which
 are of datatypes of Logos. The sections below give the rest by construct.
 
 **The fuel.** The fuel that what an expression is lowered to needs is bounded

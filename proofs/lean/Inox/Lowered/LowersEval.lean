@@ -2547,6 +2547,153 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
+  | @propImplies Γ a a' b b' _ _ iha ihb =>
+    refine ⟨?_, fun _ => ?_⟩
+    · intro Bf env env' hΓ hTy fuel hfn v hv
+      simp only [fevalA] at hv
+      cases hv
+      exact ⟨.any _, _, .prop _ _ _ _, Bf, fun _ => by omega, fun f _ => by rw [fevalA]⟩
+    · intro Bf env env' hΓ hTy fuel hfn r hr
+      rw [ftruthA] at hr
+      split at hr
+      · next c hc =>
+        obtain ⟨B1, bd1, e1⟩ := operand_truth (iha.1 Bf env env' hΓ hTy)
+          (fun hp => iha.2 hp Bf env env' hΓ hTy) fuel hfn c hc
+        split at hr
+        · next hct =>
+          subst hct
+          obtain ⟨B2, bd2, e2⟩ := operand_truth (ihb.1 Bf env env' hΓ hTy)
+            (fun hp => ihb.2 hp Bf env env' hΓ hTy) fuel hfn r hr
+          exact ⟨max B1 B2, fun hu => by have := bd1 hu; have := bd2 hu; omega,
+            fun f hf => by rw [ftruthA, e1 f (by omega)]; exact e2 f (by omega)⟩
+        · next hct =>
+          cases hr
+          exact ⟨B1, bd1, fun f hf => by rw [ftruthA, e1 f hf]; simp [hct]⟩
+      · cases hr
+      · cases hr
+  | @propEquals Γ a a' b b' _ _ iha ihb =>
+    refine ⟨?_, fun _ => ?_⟩
+    · intro Bf env env' hΓ hTy fuel hfn v hv
+      simp only [fevalA] at hv
+      cases hv
+      exact ⟨.any _, _, .prop _ _ _ _, Bf, fun _ => by omega, fun f _ => by rw [fevalA]⟩
+    · intro Bf env env' hΓ hTy fuel hfn r hr
+      rw [ftruthA] at hr
+      split at hr
+      · next c hc =>
+        split at hr
+        · next d hd =>
+          cases hr
+          obtain ⟨B1, bd1, e1⟩ := operand_truth (iha.1 Bf env env' hΓ hTy)
+            (fun hp => iha.2 hp Bf env env' hΓ hTy) fuel hfn c hc
+          obtain ⟨B2, bd2, e2⟩ := operand_truth (ihb.1 Bf env env' hΓ hTy)
+            (fun hp => ihb.2 hp Bf env env' hΓ hTy) fuel hfn d hd
+          exact ⟨max B1 B2, fun hu => by have := bd1 hu; have := bd2 hu; omega,
+            fun f hf => by rw [ftruthA, e1 f (by omega), e2 f (by omega)]⟩
+        · cases hr
+        · cases hr
+      · cases hr
+      · cases hr
+  | @propIf Γ c c' a a' b b' _ _ _ ihc iha ihb =>
+    refine ⟨?_, fun _ => ?_⟩
+    · intro Bf env env' hΓ hTy fuel hfn v hv
+      simp only [fevalA] at hv
+      cases hv
+      exact ⟨.any _, _, .prop _ _ _ _, Bf, fun _ => by omega, fun f _ => by rw [fevalA]⟩
+    · intro Bf env env' hΓ hTy fuel hfn r hr
+      rw [ftruthA] at hr
+      split at hr
+      · next t ht =>
+        obtain ⟨B1, bd1, e1⟩ := operand_truth (ihc.1 Bf env env' hΓ hTy)
+          (fun hp => ihc.2 hp Bf env env' hΓ hTy) fuel hfn t ht
+        split at hr
+        · next htt =>
+          subst htt
+          obtain ⟨B2, bd2, e2⟩ := operand_truth (iha.1 Bf env env' hΓ hTy)
+            (fun hp => iha.2 hp Bf env env' hΓ hTy) fuel hfn r hr
+          exact ⟨max B1 B2, fun hu => by have := bd1 hu; have := bd2 hu; omega,
+            fun f hf => by rw [ftruthA, e1 f (by omega)]; exact e2 f (by omega)⟩
+        · next htt =>
+          obtain ⟨B2, bd2, e2⟩ := operand_truth (ihb.1 Bf env env' hΓ hTy)
+            (fun hp => ihb.2 hp Bf env env' hΓ hTy) fuel hfn r hr
+          exact ⟨max B1 B2, fun hu => by have := bd1 hu; have := bd2 hu; omega,
+            fun f hf => by rw [ftruthA, e1 f (by omega)]; simp only [htt, dite_false]; exact e2 f (by omega)⟩
+      · cases hr
+      · cases hr
+  | propAndNil =>
+    refine ⟨?_, fun _ => ?_⟩
+    · intro Bf env env' hΓ hTy fuel hfn v hv
+      simp only [fevalA] at hv
+      cases hv
+      exact ⟨.any _, _, .prop _ _ _ _, Bf, fun _ => by omega, fun f _ => by rw [fevalA]⟩
+    · intro Bf env env' hΓ hTy fuel hfn r hr
+      rw [ftruthA, ftruth_allA] at hr
+      cases hr
+      exact ⟨Bf, fun _ => by omega, fun f _ => by rw [ftruthA, ftruth_allA]⟩
+  | @propAndCons Γ a a' es es' _ _ iha ihr =>
+    refine ⟨?_, fun _ => ?_⟩
+    · intro Bf env env' hΓ hTy fuel hfn v hv
+      simp only [fevalA] at hv
+      cases hv
+      exact ⟨.any _, _, .prop _ _ _ _, Bf, fun _ => by omega, fun f _ => by rw [fevalA]⟩
+    · intro Bf env env' hΓ hTy fuel hfn r hr
+      rw [ftruthA, ftruth_allA] at hr
+      split at hr
+      · next c hc =>
+        obtain ⟨B1, bd1, e1⟩ := operand_truth (iha.1 Bf env env' hΓ hTy)
+          (fun hp => iha.2 hp Bf env env' hΓ hTy) fuel hfn c hc
+        split at hr
+        · next hct =>
+          subst hct
+          obtain ⟨B2, bd2, e2⟩ := ihr.2 rfl Bf env env' hΓ hTy fuel hfn r (by rw [ftruthA]; exact hr)
+          exact ⟨max B1 B2, fun hu => by have := bd1 hu; have := bd2 hu; omega,
+            fun f hf => by
+              have e2' := e2 f (by omega)
+              rw [ftruthA] at e2'
+              rw [ftruthA, ftruth_allA, e1 f (by omega)]
+              exact e2'⟩
+        · next hct =>
+          cases hr
+          exact ⟨B1, bd1, fun f hf => by rw [ftruthA, ftruth_allA, e1 f hf]; simp [hct]⟩
+      · cases hr
+      · cases hr
+  | propOrNil =>
+    refine ⟨?_, fun _ => ?_⟩
+    · intro Bf env env' hΓ hTy fuel hfn v hv
+      simp only [fevalA] at hv
+      cases hv
+      exact ⟨.any _, _, .prop _ _ _ _, Bf, fun _ => by omega, fun f _ => by rw [fevalA]⟩
+    · intro Bf env env' hΓ hTy fuel hfn r hr
+      rw [ftruthA, ftruth_anyA] at hr
+      cases hr
+      exact ⟨Bf, fun _ => by omega, fun f _ => by rw [ftruthA, ftruth_anyA]⟩
+  | @propOrCons Γ a a' es es' _ _ iha ihr =>
+    refine ⟨?_, fun _ => ?_⟩
+    · intro Bf env env' hΓ hTy fuel hfn v hv
+      simp only [fevalA] at hv
+      cases hv
+      exact ⟨.any _, _, .prop _ _ _ _, Bf, fun _ => by omega, fun f _ => by rw [fevalA]⟩
+    · intro Bf env env' hΓ hTy fuel hfn r hr
+      rw [ftruthA, ftruth_anyA] at hr
+      split at hr
+      · next c hc =>
+        obtain ⟨B1, bd1, e1⟩ := operand_truth (iha.1 Bf env env' hΓ hTy)
+          (fun hp => iha.2 hp Bf env env' hΓ hTy) fuel hfn c hc
+        split at hr
+        · next hct =>
+          cases hr
+          exact ⟨B1, bd1, fun f hf => by rw [ftruthA, ftruth_anyA, e1 f hf]; simp [hct]⟩
+        · next hct =>
+          obtain ⟨B2, bd2, e2⟩ := ihr.2 rfl Bf env env' hΓ hTy fuel hfn r (by rw [ftruthA]; exact hr)
+          exact ⟨max B1 B2, fun hu => by have := bd1 hu; have := bd2 hu; omega,
+            fun f hf => by
+              have e2' := e2 f (by omega)
+              rw [ftruthA] at e2'
+              rw [ftruthA, ftruth_anyA, e1 f (by omega)]
+              simp only [hct, dite_false]
+              exact e2'⟩
+      · cases hr
+      · cases hr
   | tupleNil =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv
