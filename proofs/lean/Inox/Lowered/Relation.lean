@@ -291,6 +291,10 @@ def bvWArm (rec : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool
       rec Γ e (.IfExpr c' (.BVUnsignedToSigned a') (.BVUnsignedToSigned b')) k
     | _, _ => false)
 
+/-- The kind that an operand of a proposition is lowered at: any for a proposition, which its
+truth reads, and a primitive value for another expression, whose value is its truth. -/
+def propK (e : Expr) : LK := if Inox.FMono.propForm e = true then .any else .prim
+
 mutual
 /-- Whether `e` is lowered to `e'` with values of the kind `k`, in at most `n` steps of the
 check. -/
@@ -468,7 +472,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       match S.ctors c, S.invs c with
       | some c0, some (p, fields, B) => c0 == c' &&
         (match instInv c p fields es 1000 B with
-          | some I => lowersCheck S n Γ I J .any
+          | some I => lowersCheck S n Γ I J .prim
           | none => false) &&
         ((match S.kinds c with
           | some (s, tps0, ks) => closedTys tps && tysEqB (erase_all tps) tps0 && Sub (.data s) k &&
@@ -489,12 +493,26 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           | none => false) ||
           (Sub .any k && lowersCheck S n Γ a a' .any))
       | none => false
-    | .BoolForall [.Param x T] b, .BoolForall [.Param x' T'] b' =>
-      Sub .prim k && S.urefs.isEmpty &&
+    | .Forall [.Param x T] b, .Forall [.Param x' T'] b' =>
+      Sub .any k && S.urefs.isEmpty &&
         match T, T' with
-        | .IntegerType, .IntegerType => lowersCheck S n (forallCtx Γ x x' .int) b b' .any
-        | .BooleanType, .BooleanType => lowersCheck S n (forallCtx Γ x x' .prim) b b' .any
+        | .IntegerType, .IntegerType => lowersCheck S n (forallCtx Γ x x' .int) b b' (propK b)
+        | .BooleanType, .BooleanType => lowersCheck S n (forallCtx Γ x x' .prim) b b' (propK b)
         | _, _ => false
+    | .PropAssume p a, .PropAssume p' a' =>
+      lowersCheck S n Γ p p' (propK p) && lowersCheck S n Γ a a' k
+    | .PropNot a, .PropNot a' => Sub .any k && lowersCheck S n Γ a a' (propK a)
+    | .PropImplies a b, .PropImplies a' b' =>
+      Sub .any k && lowersCheck S n Γ a a' (propK a) && lowersCheck S n Γ b b' (propK b)
+    | .PropEquals a b, .PropEquals a' b' =>
+      Sub .any k && lowersCheck S n Γ a a' (propK a) && lowersCheck S n Γ b b' (propK b)
+    | .PropIf c a b, .PropIf c' a' b' =>
+      Sub .any k && lowersCheck S n Γ c c' (propK c) && lowersCheck S n Γ a a' (propK a) &&
+        lowersCheck S n Γ b b' (propK b)
+    | .PropAnd es, .PropAnd es' => Sub .any k && es.length == es'.length &&
+      (es.zip es').all fun p => lowersCheck S n Γ p.1 p.2 (propK p.1)
+    | .PropOr es, .PropOr es' => Sub .any k && es.length == es'.length &&
+      (es.zip es').all fun p => lowersCheck S n Γ p.1 p.2 (propK p.1)
     | .TupleSelect (.Tuple es) i, e' =>
       match nthE es i with
       | some e => lowersCheck S n Γ e e' k
@@ -897,12 +915,42 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | assume {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK}
       (hp : Lowers S Γ p p' .any) (ha : Lowers S Γ a a' k) :
       Lowers S Γ (.Assume p a) (.Assume p' a') k
-  /-- A universal quantifier over the integers or the Booleans. -/
+  /-- A universal quantifier over the integers or the Booleans: a proposition, whose body is
+  one or has a primitive value. -/
   | forallQ {Γ : Id → Option (Expr × LK)} {x x' : Id} {T : Ty} {k : LK} {b b' : Expr}
       (hT : (T = .IntegerType ∧ k = .int) ∨ (T = .BooleanType ∧ k = .prim))
       (hnr : S.urefs = [])
-      (hb : Lowers S (forallCtx Γ x x' k) b b' .any) :
-      Lowers S Γ (.BoolForall [.Param x T] b) (.BoolForall [.Param x' T] b') .prim
+      (hb : Lowers S (forallCtx Γ x x' k) b b' (propK b)) :
+      Lowers S Γ (.Forall [.Param x T] b) (.Forall [.Param x' T] b') .any
+  /-- An assumption of a proposition. -/
+  | propAssume {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK}
+      (hp : Lowers S Γ p p' (propK p)) (ha : Lowers S Γ a a' k) :
+      Lowers S Γ (.PropAssume p a) (.PropAssume p' a') k
+  /-- The negation of a proposition. -/
+  | propNot {Γ : Id → Option (Expr × LK)} {a a' : Expr}
+      (ha : Lowers S Γ a a' (propK a)) : Lowers S Γ (.PropNot a) (.PropNot a') .any
+  /-- An implication of propositions. -/
+  | propImplies {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr}
+      (ha : Lowers S Γ a a' (propK a)) (hb : Lowers S Γ b b' (propK b)) :
+      Lowers S Γ (.PropImplies a b) (.PropImplies a' b') .any
+  /-- An equivalence of propositions. -/
+  | propEquals {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr}
+      (ha : Lowers S Γ a a' (propK a)) (hb : Lowers S Γ b b' (propK b)) :
+      Lowers S Γ (.PropEquals a b) (.PropEquals a' b') .any
+  /-- A conditional of propositions. -/
+  | propIf {Γ : Id → Option (Expr × LK)} {c c' a a' b b' : Expr}
+      (hc : Lowers S Γ c c' (propK c)) (ha : Lowers S Γ a a' (propK a))
+      (hb : Lowers S Γ b b' (propK b)) :
+      Lowers S Γ (.PropIf c a b) (.PropIf c' a' b') .any
+  /-- Conjunctions and disjunctions of propositions. -/
+  | propAndNil {Γ : Id → Option (Expr × LK)} : Lowers S Γ (.PropAnd []) (.PropAnd []) .any
+  | propAndCons {Γ : Id → Option (Expr × LK)} {a a' : Expr} {es es' : List Expr}
+      (ha : Lowers S Γ a a' (propK a)) (hr : Lowers S Γ (.PropAnd es) (.PropAnd es') .any) :
+      Lowers S Γ (.PropAnd (a :: es)) (.PropAnd (a' :: es')) .any
+  | propOrNil {Γ : Id → Option (Expr × LK)} : Lowers S Γ (.PropOr []) (.PropOr []) .any
+  | propOrCons {Γ : Id → Option (Expr × LK)} {a a' : Expr} {es es' : List Expr}
+      (ha : Lowers S Γ a a' (propK a)) (hr : Lowers S Γ (.PropOr es) (.PropOr es') .any) :
+      Lowers S Γ (.PropOr (a :: es)) (.PropOr (a' :: es')) .any
   | tupleNil {Γ : Id → Option (Expr × LK)} : Lowers S Γ (.Tuple []) (.Tuple []) (.tuple [])
   | tupleCons {Γ : Id → Option (Expr × LK)} {e e' : Expr} {es es' : List Expr} {k : LK}
       {ks : List LK} (he : Lowers S Γ e e' k)
@@ -1008,7 +1056,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | adtInv {Γ : Id → Option (Expr × LK)} {c c' p : Id} {fields : List Param} {B I J : Expr}
       {n : Nat} {ks : List LK} {k : LK} {tps tps' : List Ty} {es es' : List Expr}
       (hc : S.ctors c = some c') (hv : S.invs c = some (p, fields, B))
-      (hI : instInv c p fields es n B = some I) (hi : Lowers S Γ I J .any)
+      (hI : instInv c p fields es n B = some I) (hi : Lowers S Γ I J .prim)
       (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks))
       (hk : k = .any ∨ ∃ s tps0, k = .data s ∧ S.kinds c = some (s, tps0, ks) ∧
         closedTys tps = true ∧ erase_all tps = tps0)
