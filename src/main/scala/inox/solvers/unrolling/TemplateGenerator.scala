@@ -1063,6 +1063,10 @@ trait TemplateGenerator { self: Templates =>
         storeDefinition(pathVar, newExpr, quotientClass(tpe, rr), rr)
         storeQuotient(pathVar, tpe, rr, newExpr, built = true)
         quotientBuilds(newExpr) = rr
+        // the construction fails unless the value satisfies the sort's invariant (see below)
+        if (guard(adt).isDefined && !guard(adt).exists(factsOf(pathVar))) constructionInvariant(rr).foreach { inv =>
+          storeFailure(pathVar, rec(pathVar, exprOps.replace(OrderedMap(rr -> newExpr), inv), None))
+        }
         newExpr
 
       case Equals(e1, e2) if isQuotientType(e1.getType) && !relatingQuotients && pol == Some(false) &&
@@ -1383,10 +1387,10 @@ trait TemplateGenerator { self: Templates =>
 
       case adt: ADTType =>
         val sort = adt.getSort
-        val invariant = sort.invariant
+        val sortInvariant = sort.invariant
           .filter(_ => generator == FreeGenerator)
           .map(_.applied(Seq(expr)))
-          .orElse(Option.when(generator == FreeGenerator && sort.definition.isQuotient) {
+        val quotientInvariant = (Option.when(generator == FreeGenerator && sort.definition.isQuotient) {
             // A free value of a quotient is the class of its representative, which relates it to
             // the values built from representations (see [[QuotientTemplates]]). The class built
             // here is not typed again, so the unfolding stops.
@@ -1398,7 +1402,7 @@ trait TemplateGenerator { self: Templates =>
             storeQuotient(pathVar, adt, expr, expr, built = true)
             Equals(expr, abs)
           })
-          .getOrElse(BooleanLiteral(true))
+        val invariant = andJoin(quotientInvariant.toSeq ++ sortInvariant)
 
         Check(invariant, invariant) and (
           if (sort.definition.isInductive && !state.recurseAdt) {
