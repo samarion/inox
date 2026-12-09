@@ -151,6 +151,14 @@ trait TypeTemplates { self: Templates =>
       QuotientRead(substituter(rep))
   }
 
+  /** The comparison of the value of a quotient that is the typing's argument with the value
+    * `other`, whose clauses say what their equality means: both ways without a polarity, and
+    * otherwise for an equality that holds (`Some(true)`) or one that doesn't. */
+  case class QuotientCompared(other: Encoded, pol: Option[Boolean]) extends TemplateInstantiator {
+    override def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): TemplateInstantiator =
+      QuotientCompared(substituter(other), pol)
+  }
+
   case class Capture(encoded: Encoded, tpe: FunctionType) extends TemplateInstantiator {
     override def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): TemplateInstantiator =
       Capture(substituter(encoded), tpe)
@@ -176,6 +184,7 @@ trait TypeTemplates { self: Templates =>
       case Collection(_, _, free) => (if (free) FreeUnrolling else ContractUnrolling) `unroll` tpe
       case Capture(_, _) => CaptureUnrolling `unroll` tpe
       case QuotientValue(_, _) => true
+      case QuotientCompared(_, _) => true
       case QuotientRead(_) => true
       case QuotientResult(_) => true
     }
@@ -245,6 +254,8 @@ trait TypeTemplates { self: Templates =>
       // `instantiateType` registers these directly
       case Typing(tpe, arg, QuotientValue(abs, built)) =>
         registerQuotientValue(blocker, tpe, arg, abs, built)
+      case Typing(tpe, arg, QuotientCompared(other, pol)) =>
+        registerQuotientComparison(blocker, tpe, arg, other, pol)
       case Typing(tpe, arg, QuotientRead(rep)) =>
         registerQuotientRead(blocker, tpe, arg, rep)
       case Typing(tpe, arg, QuotientResult(abs)) =>
@@ -354,6 +365,7 @@ trait TypeTemplates { self: Templates =>
 
   def instantiateType(blocker: Encoded, typing: Typing): Clauses = typing.instantiator match {
     case QuotientValue(abs, built) => registerQuotientValue(blocker, typing.tpe, typing.arg, abs, built)
+    case QuotientCompared(other, pol) => registerQuotientComparison(blocker, typing.tpe, typing.arg, other, pol)
     case QuotientRead(rep) => registerQuotientRead(blocker, typing.tpe, typing.arg, rep)
     case QuotientResult(abs) => registerQuotientResult(blocker, typing.tpe, typing.arg, abs)
     case _ => instantiateTypeConstraint(blocker, typing)

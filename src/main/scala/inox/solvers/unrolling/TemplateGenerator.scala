@@ -683,6 +683,12 @@ trait TemplateGenerator { self: Templates =>
 
     /** Registers `value` as a representation of the quotient `tpe` under `guardVar`, which is read
       * as itself and isn't related to the values of its type (see [[QuotientTemplates]]). */
+    def storeQuotientComparison(guardVar: Variable, tpe: ADTType, v1: Expr, v2: Expr, pol: Option[Boolean]): Unit = {
+      val b = encodedCond(guardVar)
+      val encoder: Expr => Encoded = mkEncoder(localSubst)
+      types = types `merge` (b -> Typing(tpe, encoder(v1), QuotientCompared(encoder(v2), pol)))
+    }
+
     def storeQuotientRepresentation(guardVar: Variable, tpe: ADTType, value: Expr): Unit = {
       val b = encodedCond(guardVar)
       val encoder = mkEncoder(localSubst)
@@ -1078,14 +1084,12 @@ trait TemplateGenerator { self: Templates =>
         }
         newExpr
 
-      case Equals(e1, e2) if isQuotientType(e1.getType) && !relatingQuotients && pol == Some(false) &&
-          inlinedEquality(e1.getType.asInstanceOf[ADTType].getSort.definition.quotient.get.id) =>
-        // The solver compares the values of a quotient, and the clauses of their pairs say what
-        // their equality means (see [[QuotientTemplates]]), with a call of the equivalence that
-        // has no polarity. An equality that is refuted says it here as well when the equivalence
-        // quantifies, of the representations of the values that are built here and of the
-        // representatives of the others: the body of the equivalence is encoded at the polarity
-        // of the equality, as for the equalities of sorts, so its quantifiers are skolemized.
+      case Equals(e1, e2) if isQuotientType(e1.getType) && !relatingQuotients =>
+        // The solver compares the values of a quotient, and what their equality means is said
+        // here, where they are compared: the other pairs of values wait for a model to relate
+        // them (see [[QuotientTemplates]]). When the equivalence quantifies and the polarity of
+        // the equality is known, its body is encoded at that polarity, as for the equalities of
+        // sorts, so its quantifiers are instantiated or skolemized and not both.
         val tpe = e1.getType.asInstanceOf[ADTType]
         val eqv = tpe.getSort.definition.quotient.get
         val re1 = rec(pathVar, e1, None)
@@ -1093,8 +1097,11 @@ trait TemplateGenerator { self: Templates =>
         val newExpr = Variable.fresh("qe", BooleanType(), true)
         storeExpr(newExpr)
         storeDefinition(pathVar, newExpr, Equals(re1, re2))
-        val definition = FunctionInvocation(eqv.id, tpe.tps, Seq(re1, re2)).inlined
-        storeGuarded(pathVar, Equals(newExpr, rec(pathVar, definition, pol)), "quotient-equality")
+        val call = FunctionInvocation(eqv.id, tpe.tps, Seq(re1, re2))
+        val known = pol.filter(_ => inlinedEquality(eqv.id))
+        val definition = if (known.isDefined) rec(pathVar, call.inlined, pol) else rec(pathVar, call, None)
+        storeGuarded(pathVar, Equals(newExpr, definition), "quotient-equality")
+        storeQuotientComparison(pathVar, tpe, re1, re2, known)
         newExpr
 
       case sel @ ADTSelector(e, id) if isQuotientType(e.getType) && !relatingQuotients =>

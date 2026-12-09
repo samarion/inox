@@ -205,7 +205,8 @@ trait QuotientTemplates { self: Templates =>
         if (equal) IfExpr(Equals(a1, a2), equivalent, BooleanLiteral(true))
         else IfExpr(Equals(a1, a2), BooleanLiteral(true), Not(equivalent))
       val bindings = (args zip argsT).toOrderedMap + (pathVar -> pathVarT)
-      val tmplClauses = mkClauses0(pathVar, body, bindings, polarity = Some(true))
+      relatingQuotients = true
+      val tmplClauses = try mkClauses0(pathVar, body, bindings, polarity = Some(true)) finally relatingQuotients = false
 
       val (contents, _) = Template.contents(
         pathVar -> pathVarT, args zip argsT, tmplClauses,
@@ -247,7 +248,8 @@ trait QuotientTemplates { self: Templates =>
     * relation that the model depends on: equal values must be equivalent, and distinct ones must
     * not be. The other half follows if a later model makes the other choice. This keeps the
     * equivalence away from the pairs that no model reaches, and says it at a known polarity. */
-  protected def modelQuotients(holds: Encoded => Option[Boolean], value: (Encoded, Type) => Option[Expr]): Clauses = {
+  protected def modelQuotients(holds: Encoded => Option[Boolean], value: (Encoded, Type) => Option[Expr],
+                               proof: Boolean): Clauses = {
     val cache = MutableOrderedMap.empty[Encoded, Option[Boolean]]
     def cached(e: Encoded): Option[Boolean] = cache.getOrElseUpdate(e, holds(e))
 
@@ -264,10 +266,14 @@ trait QuotientTemplates { self: Templates =>
     for ((b1, b2, pair) <- quotientManager.state.get.waiting
          if cached(b1) != Some(false) && cached(b2) != Some(false)) {
       val related = quotientManager.state.get.halves
+      val compared = quotientManager.state.get.compared
+      // The model of a proof check is no model of the query: its distinct values are free to
+      // be, and only those it makes equal are told that they must be equivalent.
       val needed = (same(pair) match {
-        case Some(equal) => Seq(equal)
-        case None => Seq(true, false)
-      }).filterNot(equal => related(pair -> equal))
+        case Some(equal) => if (proof) Seq.empty else Seq(equal)
+        case None => if (proof) Seq.empty else Seq(true, false)
+      }).filterNot(equal => related(pair -> equal) ||
+        compared.getOrElse(pair -> equal, Seq.empty).exists(b => cached(b) == Some(true)))
 
       if (needed.nonEmpty) {
         val (pairBlocker, blockerClauses) = encodeBlockers(OrderedSet(b1, b2))
@@ -293,11 +299,75 @@ trait QuotientTemplates { self: Templates =>
     clauses.toSeq
   }
 
+  /** The pairs of values that the model of a proof check makes equal and that aren't known to be
+    * equivalent, each as a literal that says the two are distinct, with the clauses that define
+    * the new literals. The model is free to make values equal for no reason, in which case the
+    * query holds as well with these literals assumed, and nothing needs to be said. Otherwise the
+    * equalities that the query forces must be equivalences (see [[forcedQuotients]]). */
+  protected def equatedQuotients(holds: Encoded => Option[Boolean], value: (Encoded, Type) => Option[Expr]): (Clauses, Seq[Encoded]) = {
+    val cache = MutableOrderedMap.empty[Encoded, Option[Boolean]]
+    def cached(e: Encoded): Option[Boolean] = cache.getOrElseUpdate(e, holds(e))
+    val values = MutableOrderedMap.empty[Encoded, Option[Expr]]
+
+    val clauses = new scala.collection.mutable.ListBuffer[Encoded]
+    val literals = new scala.collection.mutable.ListBuffer[Encoded]
+    for ((b1, b2, pair) <- quotientManager.state.get.waiting
+         if cached(b1) != Some(false) && cached(b2) != Some(false)) {
+      val state = quotientManager.state.get
+      val equal = !structuralValues(pair.tpe) || (for {
+        v1 <- values.getOrElseUpdate(pair.abs1, value(pair.abs1, pair.tpe))
+        v2 <- values.getOrElseUpdate(pair.abs2, value(pair.abs2, pair.tpe))
+      } yield v1 == v2).getOrElse(true)
+      if (equal && !state.halves(pair -> true) &&
+          !state.compared.getOrElse(pair -> true, Seq.empty).exists(b => cached(b) == Some(true))) {
+        literals += state.distinct.getOrElse(pair, {
+          val lit = encodeSymbol(Variable.fresh("ne", BooleanType(), true))
+          clauses += mkImplies(lit, mkNot(mkEquals(pair.abs1, pair.abs2)))
+          quotientManager.state.update(s => s.copy(distinct = s.distinct.updated(pair, (lit, b1, b2))))
+          (lit, b1, b2)
+        })._1
+      }
+    }
+    (clauses.toSeq, literals.toSeq)
+  }
+
+  /** The clauses that say that the values of the pairs that `literals` stand for are equivalent
+    * if they are equal (see [[equatedQuotients]]). */
+  protected def forcedQuotients(literals: Set[Encoded]): Clauses = {
+    val clauses = new scala.collection.mutable.ListBuffer[Encoded]
+    for ((pair, (lit, b1, b2)) <- quotientManager.state.get.distinct
+         if literals(lit) && !quotientManager.state.get.halves(pair -> true)) {
+      val (pairBlocker, blockerClauses) = encodeBlockers(OrderedSet(b1, b2))
+      clauses ++= blockerClauses
+      clauses ++= Rule.Unfold(QuotientHalfTemplate(pair.tpe, true), pairBlocker,
+        Seq(Left(pair.abs1), Left(pair.abs2)), None).clauses
+      quotientManager.state.update(s => s.copy(halves = s.halves + (pair -> true)))
+      if (quotientManager.state.get.halves(pair -> false))
+        quotientManager.state.update(s => s.copy(waiting = s.waiting.filterNot(_._3 == pair)))
+    }
+    if (clauses.nonEmpty) reporter.debug("Relating the quotient values that must be equal (" + clauses.size + ")")
+    clauses.toSeq
+  }
+
   /** Two values `abs1` and `abs2` of the quotient type `tpe`. */
   private[unrolling] case class QuotientPair(tpe: ADTType, abs1: Encoded, abs2: Encoded)
 
   private def relate(blocker: Encoded, pair: QuotientPair): Clauses =
     Rule.Unfold(QuotientPairTemplate(pair.tpe), blocker, Seq(Left(pair.abs1), Left(pair.abs2)), None).clauses
+
+  /** Records that the clauses under `blocker` say what the equality of `v1` and `v2` means, at
+    * the polarity `pol` if it has one. */
+  def registerQuotientComparison(blocker: Encoded, tpe: Type, v1: Encoded, v2: Encoded, pol: Option[Boolean]): Clauses = {
+    val adt = tpe.asInstanceOf[ADTType]
+    val keys = for {
+      pair <- Seq(QuotientPair(adt, v1, v2), QuotientPair(adt, v2, v1))
+      equal <- pol.map(Seq(_)).getOrElse(Seq(true, false))
+    } yield pair -> equal
+    quotientManager.state.update(s => s.copy(compared = keys.foldLeft(s.compared) {
+      (acc, key) => acc.updated(key, acc.getOrElse(key, Seq.empty) :+ blocker)
+    }))
+    Seq.empty
+  }
 
   /** The clauses that relate the value `abs`, the application of the free function of the
     * quotient type `tpe` to `rep` under `blocker`, to the values of its type registered so far. */
@@ -431,6 +501,8 @@ trait QuotientTemplates { self: Templates =>
     reads: Pending[Encoded, QuotientReading],
     waiting: Seq[(Encoded, Encoded, QuotientPair)] = Seq.empty,
     halves: Set[(QuotientPair, Boolean)] = OrderedSet.empty,
+    compared: Map[(QuotientPair, Boolean), Seq[Encoded]] = OrderedMap.empty,
+    distinct: Map[QuotientPair, (Encoded, Encoded, Encoded)] = OrderedMap.empty,
     tied: Set[Encoded] = OrderedSet.empty)
 
   private[unrolling] object quotientManager extends Manager {

@@ -2067,12 +2067,12 @@ abstract class AbstractUnrollingSolver private
     /** Relates the quotient values that the model defines and that aren't related yet (all of
       * those that wait without a model), and returns whether there were any (see
       * [[QuotientTemplates.modelQuotients]]). */
-    private def relateQuotients(model: Option[underlying.Model]): Boolean =
+    private def relateQuotients(model: Option[underlying.Model], proof: Boolean = false): Boolean =
       templates.quotients.hasWaiting && {
         val wrapped = model.map(wrapModel)
         val clauses = templates.quotients.ofModel(
           e => wrapped.flatMap(_.eval(e, BooleanType())).collect { case BooleanLiteral(b) => b },
-          (e, tpe) => wrapped.flatMap(_.modelEval(e, tpe)))
+          (e, tpe) => wrapped.flatMap(_.modelEval(e, tpe)), proof && wrapped.isDefined)
         for (cl <- clauses) assertClause(cl)
         clauses.nonEmpty
       }
@@ -2175,7 +2175,29 @@ abstract class AbstractUnrollingSolver private
             for (cl <- congruences) assertClause(cl)
 
             // as may the equivalences of the quotient values that it defines
-            val related = relateQuotients(Some(model))
+            val related = templates.quotients.hasWaiting && {
+              val (definitions, literals) = templates.quotients.equated(
+                e => wrapped.eval(e, BooleanType()).collect { case BooleanLiteral(b) => b },
+                (e, tpe) => wrapped.modelEval(e, tpe))
+              for (cl <- definitions) assertClause(cl)
+              literals.nonEmpty && {
+                reporter.debug(" - Running search with distinct quotient values (" + literals.size + ")")
+                val forced: Set[Encoded] = checkUnderlying(Configuration(model = false, unsatAssumptions = true))(
+                  ListSet.from(encodedAssumptions) ++ templates.unfolding.refutationAssumptions ++ literals
+                ) match {
+                  case UnsatWithAssumptions(core) =>
+                    def atom(e: Encoded): Encoded = templates.extractNot(e).getOrElse(e)
+                    val atoms = core.map(atom)
+                    val inCore = literals.filter(l => atoms(atom(l))).toSet
+                    if (inCore.nonEmpty) inCore else literals.toSet
+                  case _: Unsatisfiable => literals.toSet
+                  case _ => Set.empty
+                }
+                val clauses = templates.quotients.forced(forced)
+                for (cl <- clauses) assertClause(cl)
+                clauses.nonEmpty
+              }
+            }
 
             if (congruences.nonEmpty || related) ProofCheck else {
               if (modelFinding) {
