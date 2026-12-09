@@ -2260,7 +2260,19 @@ trait UnrollingSolver extends AbstractUnrollingSolver { self =>
 
     def encodeSymbol(v: Variable): Expr = v.freshen
     def mkEncoder(bindings: Map[Variable, Expr])(e: Expr): Expr = exprOps.replaceFromSymbols(bindings, e)
-    def mkSubstituter(substMap: Map[Expr, Expr]): Expr => Expr = (e: Expr) => exprOps.replace(substMap, e)
+    def mkSubstituter(substMap: Map[Expr, Expr]): Expr => Expr = {
+      // Only variables can equal variables: when the keys are all variables, the other nodes are not
+      // looked up, which would hash each of them, and so their whole subtrees, once per node above them
+      if (substMap.keysIterator.forall(_.isInstanceOf[Variable])) {
+        val lookup: Expr => Option[Expr] = {
+          case v: Variable => substMap.get(v)
+          case _ => None
+        }
+        (e: Expr) => exprOps.postMap(lookup)(e)
+      } else {
+        (e: Expr) => exprOps.replace(substMap, e)
+      }
+    }
 
     def mkNot(e: Expr) = not(e)
     def mkOr(es: Expr*) = orJoin(es)
