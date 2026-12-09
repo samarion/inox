@@ -802,9 +802,10 @@ theorem refs_spec {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingWF P
           r.2.2 = .Ok w ∧ value_holds O Ps w = true
   | 0, _, _, _, r, hr => by simp [refsOf] at hr
   | n + 1, T, h, hb, r, hr => by
-    unfold refsOf at hb hr
-    split at hr
-    · have h0 := h
+    cases T
+    case RefinementType y U p =>
+      simp only [refsOf] at hb hr
+      have h0 := h
       (rw [hO.has_type] at h <;> try twf)
       simp only [Bool.and_eq_true] at h
       obtain ⟨hU, hp⟩ := h
@@ -818,7 +819,7 @@ theorem refs_spec {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingWF P
         obtain ⟨f0, w, hf0, hw⟩ := hp
         have hf0 := hRH _ _ _ _ _ h0 (hb _ (List.mem_append_right _ List.mem_cons_self)) _ _ hf0
         exact ⟨f0, w, by simpa [env_bind] using hf0, hw⟩
-    · simp at hr
+    all_goals simp [refsOf] at hr
 
 section Split
 variable {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {env' : Env}
