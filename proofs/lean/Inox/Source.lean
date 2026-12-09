@@ -138,11 +138,11 @@ def backG (tl : List native_String) (al : BackHints) (gl : List native_String) :
   | .ite (.xor c (.Boolean false)) a _ => .Assume (backG tl al gl c) (backG tl al gl a)
   | .ite c a b => .IfExpr (backG tl al gl c) (backG tl al gl a) (backG tl al gl b)
   | .not (.exists s T (.exists s' T' (.exists s'' T'' (.not b)))) =>
-    .BoolForall [.Param (idOf s) (tyOf tl T), .Param (idOf s') (tyOf tl T'), .Param (idOf s'') (tyOf tl T'')]
+    .Forall [.Param (idOf s) (tyOf tl T), .Param (idOf s') (tyOf tl T'), .Param (idOf s'') (tyOf tl T'')]
       (backG tl al gl b)
   | .not (.exists s T (.exists s' T' (.not b))) =>
-    .BoolForall [.Param (idOf s) (tyOf tl T), .Param (idOf s') (tyOf tl T')] (backG tl al gl b)
-  | .not (.exists s T (.not b)) => .BoolForall [.Param (idOf s) (tyOf tl T)] (backG tl al gl b)
+    .Forall [.Param (idOf s) (tyOf tl T), .Param (idOf s') (tyOf tl T')] (backG tl al gl b)
+  | .not (.exists s T (.not b)) => .Forall [.Param (idOf s) (tyOf tl T)] (backG tl al gl b)
   | .not a => .Not (backG tl al gl a)
   | .Var s _ => .Variable (idOf s)
   | .imp a b => .Implies (backG tl al gl a) (backG tl al gl b)
@@ -747,7 +747,9 @@ def infer (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Optio
       else none
     | _ => none
   | .Assume p b =>
-    if infer D S Γ p = some .bool || inferForall D S Γ p then infer D S Γ b else none
+    if infer D S Γ p = some .bool then infer D S Γ b else none
+  | .PropAssume p b =>
+    if inferForall D S Γ p then infer D S Γ b else none
   | .ADT c [] args =>
     match findCtor D c with
     | some (d, _, fs) =>
@@ -827,7 +829,7 @@ def inferArgs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List Expr 
 /-- `p` is an assumption of `HasTy.assumeAll`: the universal quantifier of a parameter of
 `bindsTy`, named after no function, over a Boolean. -/
 def inferForall (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
-  | .BoolForall ps q =>
+  | .Forall ps q =>
     match ps with
     | [.Param x T] =>
       bindsTy D T && S.all (fun s => x != s.name) && decide (Unreserved (nm x)) &&
@@ -837,11 +839,11 @@ def inferForall (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr →
 end
 
 theorem inferForall_spec {D : List Data} (hF : FoData D) {S : List Sig} {Γ : List (Id × Ty)} :
-    ∀ {p : Expr}, inferForall D S Γ p = true → ∃ x T q, p = .BoolForall [.Param x T] q ∧
+    ∀ {p : Expr}, inferForall D S Γ p = true → ∃ x T q, p = .Forall [.Param x T] q ∧
       QBinder D S x T ∧ infer D S ((x, T) :: Γ) q = some .bool := by
   intro p h
   cases p with
-  | BoolForall ps q =>
+  | Forall ps q =>
     simp only [inferForall] at h
     split at h
     · rename_i x T
@@ -1710,15 +1712,23 @@ private theorem infer_sound_assume (hF : FoData D) (S : List Sig) (Γ : List (Id
     (h : infer D S Γ (Expr.Assume p b) = some k) : HasTy D S Γ (Expr.Assume p b) k.ty := by
   simp only [infer] at h
   split at h
-  · rename_i hc
-    by_cases hp : infer D S Γ p = some .bool
-    · exact .assume (ih.sInfer Γ p (by simp; omega) .bool hp) (ih.sInfer Γ b (by simp) k h)
-    · have hf : inferForall D S Γ p = true := by simpa [hp] using hc
-      obtain ⟨x, T, q, rfl, hB, hq⟩ := inferForall_spec hF hf
-      have : sizeOf q < sizeOf (Expr.Assume (.BoolForall [.Param x T] q) b) := by
-        simp only [Expr.Assume.sizeOf_spec, Expr.BoolForall.sizeOf_spec]; omega
-      exact .assumeAll hB (ih.sInfer ((x, T) :: Γ) q (by simp; omega) .bool hq)
-          (ih.sInfer Γ b (by simp) k h)
+  · rename_i hp
+    exact .assume (ih.sInfer Γ p (by simp; omega) .bool hp) (ih.sInfer Γ b (by simp) k h)
+  · cases h
+
+/-- `infer_sound` for `Expr.PropAssume`. -/
+private theorem infer_sound_propAssume (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty))
+    (k : K) (ih : SoundBelow D S (sizeOf (Expr.PropAssume p b)))
+    (h : infer D S Γ (Expr.PropAssume p b) = some k) :
+    HasTy D S Γ (Expr.PropAssume p b) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i hf
+    obtain ⟨x, T, q, rfl, hB, hq⟩ := inferForall_spec hF hf
+    have : sizeOf q < sizeOf (Expr.PropAssume (.Forall [.Param x T] q) b) := by
+      simp only [Expr.PropAssume.sizeOf_spec, Expr.Forall.sizeOf_spec]; omega
+    exact .assumeAll hB (ih.sInfer ((x, T) :: Γ) q (by simp; omega) .bool hq)
+        (ih.sInfer Γ b (by simp) k h)
   · cases h
 
 /-- `infer_sound` for `Expr.ADT`. -/
@@ -1875,6 +1885,8 @@ private theorem infer_sound_step (_hD : DataOk D) (hF : FoData D) (S : List Sig)
   | .FunctionInvocation _ (_ :: _) _, _, k, h => by simp [infer] at h
   | .Application _ _, hlt, k, h => infer_sound_application S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
   | .Assume _ _, hlt, k, h => infer_sound_assume hF S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .PropAssume _ _, hlt, k, h =>
+    infer_sound_propAssume hF S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
   | .ADT _ [] _, hlt, k, h => infer_sound_adt S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
   | .ADT _ (_ :: _) _, _, k, h => by simp [infer] at h
   | .Tuple _, hlt, k, h => infer_sound_tuple hF S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
@@ -1883,7 +1895,7 @@ private theorem infer_sound_step (_hD : DataOk D) (hF : FoData D) (S : List Sig)
   | .IsConstructor _ _, hlt, k, h => infer_sound_isConstructor S Γ k
       (ih.mono (Nat.le_of_lt_succ hlt)) h
   | .ADTSelector _ _, hlt, k, h => infer_sound_adtSelector S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
-  | .Let _ _ _, _, k, h | .Lambda _ _, _, k, h | .BoolForall _ _, _, k, h
+  | .Let _ _ _, _, k, h | .Lambda _ _, _, k, h | .Forall _ _, _, k, h
   | .UninterpretedCall _ _ _, _, k, h | .Error, _, k, h | .CharLiteral _, _, k, h
   | .FPLiteral _ _ _, _, k, h | .UnitLiteral, _, k, h
   | .RoundNearestTiesToEven, _, k, h | .RoundNearestTiesToAway, _, k, h
@@ -2504,9 +2516,11 @@ theorem progData_programOf (D : List Data) (eqs : List Equation) :
       lookup_sort_of (findCtor_spec h).1⟩,
     fun c k h => findCtor_of_lookup h⟩
 
-/-- The functions of the signatures `U`, with the bodies `bodies`. -/
+/-- The functions of the signatures `U`, with the bodies `bodies`, but for those that apply
+function values (`Sig.app`), which the semantics applies itself (`AppSig`). -/
 def freeDefs (U : List Sig) (bodies : List Expr) : List FunDef :=
-  (U.zip bodies).map fun p => .FunDef p.1.name [] (p.1.params.map Prod.fst) p.2
+  (U.zip bodies).filterMap fun p =>
+    if p.1.app || p.1.fail then none else some (.FunDef p.1.name [] (p.1.params.map Prod.fst) p.2)
 
 /-- The bodies `bodies` of the functions of `U` are of their types, where the functions have the
 signatures `S`, or the graph `G` answers their calls with values of their types. -/
@@ -2597,10 +2611,10 @@ def varsCheck (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Bool :=
 quantifier of parameters of types of `bindsTy`, of distinct names, named after no function, over
 a Boolean. -/
 def formulaCheck (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
-  | .BoolForall [.Param x T] b =>
+  | .Forall [.Param x T] b =>
     bindsTy D T && S.all (fun s => x != s.name) &&
       decide (Unreserved (nm x)) && decide (infer D S ((x, T) :: Γ) b = some .bool)
-  | .BoolForall ps b =>
+  | .Forall ps b =>
     let qs := paramPairs ps
     !qs.isEmpty && decide (qs.map Prod.fst).Nodup &&
       qs.all (fun p => bindsTy D p.2 && S.all (fun s => p.1 != s.name) &&
@@ -2613,7 +2627,9 @@ mutual
 def inferQ (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (e : Expr) : Option Expr :=
   if infer D S Γ e = some .bool then some e else
   match e with
-  | .Assume p b => if formulaCheck D S Γ p then inferQ D S Γ b else none
+  | .Assume p b => if infer D S Γ p = some .bool then inferQ D S Γ b else none
+  | .PropAssume (.Forall ps q) b =>
+    if formulaCheck D S Γ (.Forall ps q) then inferQ D S Γ b else none
   | .IfExpr c a b =>
     if infer D S Γ c = some .bool then
       match inferQ D S Γ a, inferQ D S Γ b with
@@ -2709,21 +2725,69 @@ theorem lookup_fun_append_right {f : Id} :
     rw [dite_eq_right_of_eq_false (eq_false hg)]
     exact lookup_fun_append_right l' fun fd hfd => h fd (.tail _ hfd)
 
+theorem freeDefs_cons (t : Sig) (U : List Sig) (b : Expr) (bodies : List Expr) :
+    freeDefs (t :: U) (b :: bodies) = if t.app || t.fail then freeDefs U bodies else
+      .FunDef t.name [] (t.params.map Prod.fst) b :: freeDefs U bodies := by
+  simp only [freeDefs, List.zip_cons_cons, List.filterMap_cons]
+  cases t.app <;> cases t.fail <;> rfl
+
 theorem lookup_freeDefs : ∀ {U : List Sig} {bodies : List Expr}, (U.map Sig.name).Nodup →
-    ∀ p ∈ U.zip bodies, lookup_fun (freeDefs U bodies) p.1.name =
+    ∀ p ∈ U.zip bodies, (p.1.app || p.1.fail) = false → lookup_fun (freeDefs U bodies) p.1.name =
       .Ok (.FunDef p.1.name [] (p.1.params.map Prod.fst) p.2)
-  | [], _, _, p, hp => by cases hp
-  | _ :: _, [], _, p, hp => by cases hp
-  | s :: U, b :: bodies, hnd, p, hp => by
+  | [], _, _, p, hp, _ => by cases hp
+  | _ :: _, [], _, p, hp, _ => by cases hp
+  | s :: U, b :: bodies, hnd, p, hp, ha => by
     simp only [List.map_cons, List.nodup_cons] at hnd
-    simp only [freeDefs, List.zip_cons_cons, List.map_cons, lookup_fun]
     rw [List.zip_cons_cons] at hp
+    rw [freeDefs_cons]
     rcases List.mem_cons.mp hp with rfl | hp
-    · simp
+    · simp only at ha
+      rw [ha, if_neg (by simp), lookup_fun]
+      simp
     · have hne : p.1.name ≠ s.name := fun heq =>
         hnd.1 (heq ▸ List.mem_map_of_mem (List.of_mem_zip hp).1)
-      rw [dite_eq_right_of_eq_false (eq_false hne)]
-      exact lookup_freeDefs hnd.2 p hp
+      have ih := lookup_freeDefs hnd.2 p hp ha
+      split
+      · exact ih
+      · rw [lookup_fun, dite_eq_right_of_eq_false (eq_false hne)]
+        exact ih
+
+theorem lookup_fun_none_of {f : Id} (l : List FunDef) (h : ∀ fd ∈ l, fdName fd ≠ f) {fd : FunDef} :
+    lookup_fun l f ≠ .Ok fd := by
+  have := lookup_fun_append_right (f := f) (l := l) [] h
+  rw [List.append_nil] at this
+  rw [this]
+  simp [lookup_fun]
+
+theorem fdName_freeDefs : ∀ {U : List Sig} {bodies : List Expr} {fd : FunDef},
+    fd ∈ freeDefs U bodies → fdName fd ∈ U.map Sig.name
+  | [], _, _, h => by simp [freeDefs] at h
+  | _ :: _, [], _, h => by simp [freeDefs] at h
+  | t :: U, b :: bodies, fd, h => by
+    rw [freeDefs_cons] at h
+    split at h
+    · exact List.mem_cons_of_mem _ (fdName_freeDefs h)
+    · rcases List.mem_cons.mp h with rfl | h
+      · simp [fdName]
+      · exact List.mem_cons_of_mem _ (fdName_freeDefs h)
+
+/-- The functions that apply function values are no functions of `freeDefs`. -/
+theorem lookup_freeDefs_app : ∀ {U : List Sig} {bodies : List Expr}, (U.map Sig.name).Nodup →
+    ∀ s ∈ U, (s.app || s.fail) = true → ∀ fd, lookup_fun (freeDefs U bodies) s.name ≠ .Ok fd
+  | [], _, _, s, hs, _, _ => by cases hs
+  | _ :: _, [], _, _, _, _, fd => by simp [freeDefs, lookup_fun]
+  | t :: U, b :: bodies, hnd, s, hs, ha, fd => by
+    simp only [List.map_cons, List.nodup_cons] at hnd
+    rw [freeDefs_cons]
+    rcases List.mem_cons.mp hs with rfl | hs
+    · rw [if_pos ha]
+      exact lookup_fun_none_of _ fun fd' hfd' heq => hnd.1 (by rw [← heq]; exact fdName_freeDefs hfd')
+    · have ih := lookup_freeDefs_app (bodies := bodies) hnd.2 s hs ha fd
+      split
+      · exact ih
+      · have hne : s.name ≠ t.name := fun heq => hnd.1 (heq ▸ List.mem_map_of_mem hs)
+        rw [lookup_fun, dite_eq_right_of_eq_false (eq_false hne)]
+        exact ih
 
 variable {G : Graph} {O : Oracle} {D : List Data}
 
@@ -2826,7 +2890,62 @@ theorem freeOk_of_bodiesR (R : List Refinement) (hD : DataOk D) (hF : FoData D) 
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp hfd
     exact hdis _ (List.mem_map_of_mem (List.mem_map_of_mem he)) _
       (List.mem_map_of_mem hs) heq)]
-  exact lookup_freeDefs hnd2 (s, b) hp
+  exact lookup_freeDefs hnd2 (s, b) hp (by simp [hA s hs, hFl s hs])
+
+/-- The functions that apply function values are no functions of the program of the equations
+and of `freeDefs`. -/
+theorem noFun_app (R : List Refinement) (hD : DataOk D) (hF : FoData D) {eqs : List Equation}
+    {U : List Sig} (bodies : List Expr) (hS : sigCheck D (sigsOf eqs ++ U) = true) {s : Sig}
+    (hs : s ∈ U) (ha : (s.app || s.fail) = true) (fe : FunctionEquality) :
+    match programWithR D R eqs (freeDefs U bodies) fe with
+    | .Program fs _ _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd := by
+  have hnd := (sigOk_of_check hD hF hS).nodup
+  rw [List.map_append] at hnd
+  obtain ⟨-, hnd2, hdis⟩ := List.nodup_append.mp hnd
+  show ∀ fd, lookup_fun (eqs.map funOf ++ freeDefs U bodies) s.name ≠ .Ok fd
+  intro fd
+  rw [lookup_fun_append_right _ (fun fd hfd heq => by
+    obtain ⟨e, he, rfl⟩ := List.mem_map.mp hfd
+    exact hdis _ (List.mem_map_of_mem (List.mem_map_of_mem he)) _
+      (List.mem_map_of_mem hs) heq)]
+  exact lookup_freeDefs_app hnd2 s hs ha fd
+
+/-- `freeOk_of_bodiesR` where some of the functions apply function values as the semantics
+does (`AppSig`): the bodies are of their types, or the graph answers the calls, for the others. -/
+theorem freeOk_of_bodiesApp (R : List Refinement) (hD : DataOk D) (hF : FoData D) {G : Graph}
+    {eqs : List Equation} {U : List Sig} {bodies : List Expr}
+    (hS : sigCheck D (sigsOf eqs ++ U) = true) {fe : FunctionEquality}
+    (hB : bodies.length = U.length ∧ ∀ p ∈ U.zip bodies, p.1.app = false → p.1.fail = false →
+      (G p.1.name = none ∧ HasTy D (sigsOf eqs ++ U) p.1.params p.2 p.1.ret) ∨ GraphTy G D p.1)
+    (hApp : ∀ s ∈ U, s.app = true →
+      AppSig G O (programWithR D R eqs (freeDefs U bodies) fe) D s)
+    (hFail : ∀ s ∈ U, s.fail = true →
+      FailSig G O (programWithR D R eqs (freeDefs U bodies) fe) D s)
+    (hOr : ∀ s ∈ U, s.ord = false) :
+    FreeOk G O (programWithR D R eqs (freeDefs U bodies) fe) D (sigsOf eqs ++ U) U := by
+  refine ⟨?_, hFail, ordOk_of_none hOr⟩
+  intro s hs
+  by_cases hA' : s.app = true
+  · exact .inr (hApp s hs hA')
+  have hA : s.app = false := by simpa using hA'
+  refine .inl ⟨hA, ?_⟩
+  by_cases hFl' : s.fail = true
+  · exact .inr (.inr (hFail s hs hFl'))
+  have hFl : s.fail = false := by simpa using hFl'
+  have hnd := (sigOk_of_check hD hF hS).nodup
+  rw [List.map_append] at hnd
+  obtain ⟨hnd1, hnd2, hdis⟩ := List.nodup_append.mp hnd
+  obtain ⟨b, hp⟩ := exists_zip_left hB.1.symm hs
+  rcases hB.2 _ hp hA hFl with ⟨hG, hty⟩ | hgr
+  swap
+  · exact .inr (.inl hgr)
+  refine .inl ⟨b, ⟨hG, ?_⟩, hty⟩
+  show lookup_fun (eqs.map funOf ++ freeDefs U bodies) s.name = _
+  rw [lookup_fun_append_right _ (fun fd hfd heq => by
+    obtain ⟨e, he, rfl⟩ := List.mem_map.mp hfd
+    exact hdis _ (List.mem_map_of_mem (List.mem_map_of_mem he)) _
+      (List.mem_map_of_mem hs) heq)]
+  exact lookup_freeDefs hnd2 (s, b) hp (by simp [hA, hFl])
 
 theorem freeOk_of_bodies (hD : DataOk D) (hF : FoData D) {G : Graph} {eqs : List Equation} {U : List Sig}
     {bodies : List Expr} (hS : sigCheck D (sigsOf eqs ++ U) = true)
@@ -2876,7 +2995,12 @@ theorem inferQ_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (
     · rename_i p b _
       split at h
       · rename_i hp
-        exact .assume (formula_sound hD hF S Γ p hp) (inferQ_sound hD hF S Γ b e' h)
+        exact .assume (infer_sound hD hF S Γ p .bool hp) (inferQ_sound hD hF S Γ b e' h)
+      · cases h
+    · rename_i ps q b _
+      split at h
+      · rename_i hp
+        exact .assumeQ (formula_sound hD hF S Γ _ hp) (inferQ_sound hD hF S Γ b e' h)
       · cases h
     · rename_i c a b _
       split at h

@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Encoded
 import Inox.FMono
+import Inox.Lowered.Mk
 
 namespace Inox.Lowered
 
@@ -10,16 +11,16 @@ open Inox.Encoded (IsPrim FunIn)
 section Calls
 variable {G : Graph} {O : Oracle}
 
-theorem fcall_inv {Q : Program} {f : Id} {tparams params : List Id} {body : Expr}
+theorem fcall_inv {Am : Asm} {Q : Program} {f : Id} {tparams params : List Id} {body : Expr}
     (hG : G f = none) (h : FunIn f tparams params body Q) {fuel : Int} {tps : List Ty}
     {tenv : List TypeBinding} {vs : List Value} {v : Value}
-    (hc : fcall G O Q fuel f tps tenv vs = .Ok v) :
+    (hc : fcallA Am G O Q fuel f tps tenv vs = .Ok v) :
     0 < fuel ∧ ∃ bs, bind_all params vs = .Ok bs ∧
-      feval G O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body = .Ok v := by
+      fevalA Am G O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body = .Ok v := by
   cases Q with
   | Program fns cs ss is eqs _ =>
   have h : lookup_fun fns f = .Ok (.FunDef f tparams params body) := h
-  rw [fcall] at hc
+  rw [fcallA] at hc
   by_cases hf : fuel ≤ 0
   · rw [dite_eq_left_of_eq_true (eq_true hf)] at hc
     cases hc
@@ -30,30 +31,30 @@ theorem fcall_inv {Q : Program} {f : Id} {tparams params : List Id} {body : Expr
     · cases hc
     · cases hc
 
-theorem fcall_fun {Q : Program} {f : Id} {tparams params : List Id} {body : Expr}
+theorem fcall_fun {Am : Asm} {Q : Program} {f : Id} {tparams params : List Id} {body : Expr}
     (hG : G f = none) (h : FunIn f tparams params body Q) {fuel : Int} (hf : 0 < fuel)
     (tps : List Ty) (tenv : List TypeBinding) {vs : List Value} {bs : List Binding}
     (hbs : bind_all params vs = .Ok bs) :
-    fcall G O Q fuel f tps tenv vs =
-      feval G O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body := by
+    fcallA Am G O Q fuel f tps tenv vs =
+      fevalA Am G O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body := by
   cases Q with
   | Program fns cs ss is eqs _ =>
   have h : lookup_fun fns f = .Ok (.FunDef f tparams params body) := h
-  rw [fcall, dite_eq_right_of_eq_false (eq_false (by omega)), hG]
+  rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hG]
   simp only [h, hbs]
 
-theorem eval_tuple_inv {Q : Program} {fuel : Int} {env : Env} {es : List Expr}
-    {vs : List Value} (h : feval G O Q fuel env (.Tuple es) = .Ok (.TupleV vs)) :
-    feval_list G O Q fuel env es = .Ok vs := by
-  simp only [feval] at h
+theorem eval_tuple_inv {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {es : List Expr}
+    {vs : List Value} (h : fevalA Am G O Q fuel env (.Tuple es) = .Ok (.TupleV vs)) :
+    feval_listA Am G O Q fuel env es = .Ok vs := by
+  simp only [fevalA] at h
   split at h
   · next ws hws => cases h; exact hws
   · cases h
   · cases h
 
-theorem eval_bool_ok {Q : Program} {fuel : Int} {env : Env} {e : Expr} {b : Bool}
-    (h : feval_bool G O Q fuel env e = .Ok b) : feval G O Q fuel env e = .Ok (.BoolV b) := by
-  rw [feval_bool] at h
+theorem eval_bool_ok {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {e : Expr} {b : Bool}
+    (h : feval_boolA Am G O Q fuel env e = .Ok b) : fevalA Am G O Q fuel env e = .Ok (.BoolV b) := by
+  rw [feval_boolA] at h
   split at h
   · next v hv =>
     split at h
@@ -62,11 +63,11 @@ theorem eval_bool_ok {Q : Program} {fuel : Int} {env : Env} {e : Expr} {b : Bool
   · cases h
   · cases h
 
-theorem feval_and_bool {Q : Program} {fuel : Int} {env : Env} :
-    ∀ (es : List Expr) {v : Value}, feval_and G O Q fuel env es = .Ok v → ∃ b, v = .BoolV b
-  | [], _, h => by rw [feval_and] at h; cases h; exact ⟨_, rfl⟩
+theorem feval_and_bool {Am : Asm} {Q : Program} {fuel : Int} {env : Env} :
+    ∀ (es : List Expr) {v : Value}, feval_andA Am G O Q fuel env es = .Ok v → ∃ b, v = .BoolV b
+  | [], _, h => by rw [feval_andA] at h; cases h; exact ⟨_, rfl⟩
   | _ :: es, _, h => by
-    rw [feval_and] at h
+    rw [feval_andA] at h
     split at h
     · split at h
       · exact feval_and_bool es h
@@ -74,11 +75,11 @@ theorem feval_and_bool {Q : Program} {fuel : Int} {env : Env} :
     · cases h
     · cases h
 
-theorem feval_or_bool {Q : Program} {fuel : Int} {env : Env} :
-    ∀ (es : List Expr) {v : Value}, feval_or G O Q fuel env es = .Ok v → ∃ b, v = .BoolV b
-  | [], _, h => by rw [feval_or] at h; cases h; exact ⟨_, rfl⟩
+theorem feval_or_bool {Am : Asm} {Q : Program} {fuel : Int} {env : Env} :
+    ∀ (es : List Expr) {v : Value}, feval_orA Am G O Q fuel env es = .Ok v → ∃ b, v = .BoolV b
+  | [], _, h => by rw [feval_orA] at h; cases h; exact ⟨_, rfl⟩
   | _ :: es, _, h => by
-    rw [feval_or] at h
+    rw [feval_orA] at h
     split at h
     · split at h
       · cases h; exact ⟨_, rfl⟩
@@ -92,46 +93,46 @@ def boolHead : Expr → Bool
   | .And _ | .Or _ | .Not _ | .BooleanLiteral _ => true
   | _ => false
 
-theorem boolHead_bool {Q : Program} {fuel : Int} {env : Env} {e : Expr} {v : Value}
-    (hh : boolHead e = true) (h : feval G O Q fuel env e = .Ok v) : ∃ b, v = .BoolV b := by
+theorem boolHead_bool {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {e : Expr} {v : Value}
+    (hh : boolHead e = true) (h : fevalA Am G O Q fuel env e = .Ok v) : ∃ b, v = .BoolV b := by
   cases e with
-  | And es => simp only [feval] at h; exact feval_and_bool _ h
-  | Or es => simp only [feval] at h; exact feval_or_bool _ h
+  | And es => simp only [fevalA] at h; exact feval_and_bool _ h
+  | Or es => simp only [fevalA] at h; exact feval_or_bool _ h
   | Not a => obtain ⟨b, -, rfl⟩ := not_ok' h; exact ⟨_, rfl⟩
-  | BooleanLiteral b => simp only [feval] at h; cases h; exact ⟨_, rfl⟩
+  | BooleanLiteral b => simp only [fevalA] at h; cases h; exact ⟨_, rfl⟩
   | _ => simp [boolHead] at hh
 where
-  not_ok' {e : Expr} {v : Value} (h : feval G O Q fuel env (.Not e) = .Ok v) :
-      ∃ b, feval G O Q fuel env e = .Ok (.BoolV b) ∧ v = .BoolV (!b) := by
-    simp only [feval] at h
+  not_ok' {e : Expr} {v : Value} (h : fevalA Am G O Q fuel env (.Not e) = .Ok v) :
+      ∃ b, fevalA Am G O Q fuel env e = .Ok (.BoolV b) ∧ v = .BoolV (!b) := by
+    simp only [fevalA] at h
     split at h
     · next b hb => cases h; exact ⟨b, eval_bool_ok hb, rfl⟩
     · cases h
     · cases h
 
-theorem fapply_closure {Q : Program} {fuel : Int} {w : Value} {vs : List Value} {v : Value}
-    (h : fapply G O Q fuel w vs = .Ok v) :
+theorem fapply_closure {Am : Asm} {Q : Program} {fuel : Int} {w : Value} {vs : List Value} {v : Value}
+    (h : fapplyA Am G O Q fuel w vs = .Ok v) :
     0 < fuel ∧ ∃ ps b e, w = .ClosureV ps b e := by
   cases w with
   | ClosureV ps b e =>
     cases e with
     | Env tys vars =>
     refine ⟨?_, ps, b, _, rfl⟩
-    rw [fapply] at h
+    rw [fapplyA] at h
     split at h
     · cases h
     · omega
-  | _ => simp [fapply] at h
+  | _ => simp [fapplyA] at h
 
-theorem zip_lookup_eval {Q : Program} {fuel : Int} {env : Env} :
+theorem zip_lookup_eval {Am : Asm} {Q : Program} {fuel : Int} {env : Env} :
     ∀ (ps : List Id) (es : List Expr) {vs : List Value} {bs : List Binding},
-      feval_list G O Q fuel env es = .Ok vs → bind_all ps vs = .Ok bs → ∀ p e,
+      feval_listA Am G O Q fuel env es = .Ok vs → bind_all ps vs = .Ok bs → ∀ p e,
         (ps.zip es).lookup p = some e → ∃ w, lookup_var bs p = .Ok w ∧
-          feval G O Q fuel env e = .Ok w
+          fevalA Am G O Q fuel env e = .Ok w
   | [], _, _, _, _, _, p, e, h => by simp at h
   | _ :: _, [], _, _, _, _, p, e, h => by simp at h
   | q :: ps, a :: es, vs, bs, hl, hb, p, e, h => by
-    rw [feval_list] at hl
+    rw [feval_listA] at hl
     split at hl
     · next w hw =>
       split at hl
@@ -158,13 +159,13 @@ def nthE : List Expr → Int → Option Expr
   | [], _ => none
   | e :: es, i => if i = 1 then some e else nthE es (i - 1)
 
-theorem nth_eval {Q : Program} {fuel : Int} {env : Env} :
+theorem nth_eval {Am : Asm} {Q : Program} {fuel : Int} {env : Env} :
     ∀ (es : List Expr) {vs : List Value} {i : Int} {e : Expr} {v : Value},
-      feval_list G O Q fuel env es = .Ok vs → nthE es i = some e → nth vs i = .Ok v →
-        feval G O Q fuel env e = .Ok v
+      feval_listA Am G O Q fuel env es = .Ok vs → nthE es i = some e → nth vs i = .Ok v →
+        fevalA Am G O Q fuel env e = .Ok v
   | [], _, _, _, _, _, he, _ => by simp [nthE] at he
   | a :: es, vs, i, e, v, hl, he, hn => by
-    rw [feval_list] at hl
+    rw [feval_listA] at hl
     split at hl
     · next w hw =>
       split at hl
@@ -303,6 +304,9 @@ inductive LK where
   /-- signed bit-vectors of the width `w`, lowered to their unsigned bits: the parameters and
   the results of functions -/
   | sbv (w : Int)
+  /-- function values of the code kind of `h`, lowered to closures of `n` parameters that apply
+  them through `h` (`mkClo`) -/
+  | fn (h : Id) (n : Nat)
 
 mutual
 /-- The equality of kinds. -/
@@ -314,6 +318,7 @@ def LK.eqB : LK → LK → Bool
   | .map k w, .map k' w' => decide (k = k') && decide (w = w')
   | .bv s w, .bv s' w' => s == s' && w == w'
   | .sbv w, .sbv w' => w == w'
+  | .fn h n, .fn h' n' => h == h' && n == n'
   | _, _ => false
 /-- The equality of lists of kinds. -/
 def LK.eqBs : List LK → List LK → Bool
@@ -326,7 +331,7 @@ mutual
 theorem LK.eqB_eq : ∀ (a b : LK), LK.eqB a b = true → a = b
   | .int, b, h | .prim, b, h | .any, b, h | .bool, b, h | .data _, b, h | .code _, b, h
   | .wrap _, b, h | .set _, b, h | .map _ _, b, h | .mset _, b, h | .bv _ _, b, h
-  | .char, b, h | .unit, b, h | .sbv _, b, h => by
+  | .char, b, h | .unit, b, h | .sbv _, b, h | .fn _ _, b, h => by
     cases b <;> simp_all [LK.eqB]
   | .tuple ks, b, h => by
     cases b with
@@ -379,10 +384,11 @@ inductive Has (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value 
   | char {c : Int} (h : 0 ≤ c ∧ c < 65536) : Has T Cd .char (.CharV c)
   | unit : Has T Cd .unit .UnitV
   | sbv {w x : Int} (h : 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat) : Has T Cd (.sbv w) (.BVV true w x)
+  | fn {h : Id} {n : Nat} {v : Value} (hc : Cd h v) : Has T Cd (.fn h n) v
 
 /-- The kinds that `VK` takes as `VR`: other than tuples and uninterpreted sorts. -/
 def LK.plain : LK → Bool
-  | .tuple _ | .wrap _ | .set _ | .map _ _ | .mset _ | .char | .unit | .sbv _ => false
+  | .tuple _ | .wrap _ | .set _ | .map _ _ | .mset _ | .char | .unit | .sbv _ | .fn _ _ => false
   | _ => true
 
 /-- The kind `k` is in the kind `k'`: a tuple of components of kinds that `VK` takes as `VR` is
@@ -403,6 +409,7 @@ def Sub : LK → LK → Bool
   | .bv _ _, .prim | .bv _ _, .any => true
   | .char, .char | .unit, .unit => true
   | .sbv w, .sbv w' => w == w'
+  | .fn h n, .fn h' n' => h == h' && n == n'
   | .tuple ks, .any => ks.all LK.plain
   | .tuple ks, .tuple ks' => LK.eqBs ks ks'
   | _, _ => false
@@ -475,6 +482,11 @@ structure LSig where
   /-- the datatypes of the input whose values the lowering keeps the equality of: those without
   an equality of their own, of fields of the kinds of `eqKind` -/
   eqSorts : Id → Bool := fun _ => false
+  /-- the constants of the lowered program that name the closures of lambdas of the input, with
+the parameters and the body of the lambda, the function that applies their code, the number of
+its parameters, and the variables of the input of primitive values that the lambda captures,
+each with the constant of the lowered program whose call without arguments gives its value -/
+  lams : Id → Option (List Param × Expr × Id × Nat × List (Id × Id)) := fun _ => none
 
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/
@@ -581,6 +593,8 @@ inductive VR (K : Id → Option Id) (C : Codes) : Value → Value → Prop where
   | code {ps : List Param} {body : Expr} {env : Env} {j : Int} {B : Value → Prop}
       (h : C j = some B) (hb : B (.ClosureV ps body env)) :
       VR K C (.ClosureV ps body env) (.IntV j)
+  /-- Propositions, which only their truth reads. -/
+  | prop (p p' : Expr) (env env' : Env) : VR K C (.PropV p env) (.PropV p' env')
 inductive VRs (K : Id → Option Id) (C : Codes) : List Value → List Value → Prop where
   | nil : VRs K C [] []
   | cons {v v' : Value} {vs vs' : List Value} (h : VR K C v v') (hs : VRs K C vs vs') :
@@ -652,6 +666,7 @@ theorem vr_prim {K : Id → Option Id} {v v' : Value} (h : VR K C v v') (hp : Is
   | prim _ => rfl
   | adt _ _ => simp [IsPrim] at hp
   | tuple _ => simp [IsPrim] at hp
+  | prop _ _ _ _ => simp [IsPrim] at hp
   | code _ _ => simp [IsPrim] at hp
 
 theorem vr_has {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {v v' : Value}
@@ -691,6 +706,8 @@ def VK (K : Id → Option Id) (C : Codes) : LK → Value → Value → Prop
   | .char, v, v' => ∃ c, v = .CharV c ∧ v' = .BVV false 16 c
   | .unit, v, v' => v = .UnitV ∧ v' = .TupleV []
   | .sbv w, v, v' => ∃ x, v = .BVV true w x ∧ v' = .BVV false w x
+  | .fn h n, v, v' => ∃ j ps, VR K C v (.IntV j) ∧ v' = mkClo h ps j ∧ (param_ids ps).Nodup ∧
+    (param_ids ps).length = n
 /-- `VK` of each value, of the kind at its position. -/
 def VKs (K : Id → Option Id) (C : Codes) : List LK → List Value → List Value → Prop
   | [], [], [] => True
@@ -1004,7 +1021,7 @@ def exprEq : Nat → Expr → Expr → Bool
       c == c' && (tps.length == tps'.length && (tps.zip tps').all fun p => tyEq 100 p.1 p.2) &&
         all es es'
     | .Let x a b, .Let y a' b' => x == y && exprEq n a a' && exprEq n b b'
-    | .BoolForall ps b, .BoolForall ps' b' => paramsEq 1000 ps ps' && exprEq n b b'
+    | .Forall ps b, .Forall ps' b' => paramsEq 1000 ps ps' && exprEq n b b'
     | .Lambda ps b, .Lambda ps' b' => paramsEq 1000 ps ps' && exprEq n b b'
     | .Application f es, .Application f' es' => exprEq n f f' && all es es'
     | .ElementOfSet a b, .ElementOfSet a' b' => exprEq n a a' && exprEq n b b'
