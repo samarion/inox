@@ -2765,14 +2765,27 @@ theorem typed_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hR : R.funTysOk 
         · exact absurd h.1 (fun h1 => not_ofTy_fun h1 hp h.2.2)
       · exact .inr (funTyped_plain hO h)
 
+/-- A constraint kept by the filter of the Boolean ones is a Boolean constraint of the input. -/
+theorem InputRead.mem_bool {R : InputRead} {q : Expr}
+    (h : q ∈ R.query.filter (!Inox.PropRead.isPropE ·)) :
+    q ∈ R.query ∧ Inox.PropRead.isPropE q = false := by
+  obtain ⟨h1, h2⟩ := List.mem_filter.mp h
+  exact ⟨h1, by simpa using h2⟩
+
 /-- What the constraint `q` is after the steps of its simplification, if they hold. -/
 def InputRead.finalOf (R : InputRead) (q : Expr) : Expr :=
   match R.simps.find? (fun p => exprEq 1000 p.1 q) with
   | some (_, ss) => (Inox.Closures.stepsApplyX R.ctors R.sorts R.funs R.extEq R.facts ss q).getD q
   | none => q
 
-/-- The constraints after their simplifications. -/
-def InputRead.final (R : InputRead) : List Expr := R.query.map R.finalOf
+/-- The Boolean constraints after their simplifications: the propositions are lowered as they
+are (`Inox.Joined.plowP`). -/
+def InputRead.final (R : InputRead) : List Expr :=
+  (R.query.filter (!Inox.PropRead.isPropE ·)).map R.finalOf
+
+/-- Each constraint after its steps, the propositions included, in the order of the
+constraints. -/
+def InputRead.finalAll (R : InputRead) : List Expr := R.query.map R.finalOf
 
 theorem finalOf_refines {O : Oracle} (hO : O.Sound) (R : InputRead) (q : Expr) :
     Inox.Closures.RefinesX (O := O) (P := R.program) R.facts q (R.finalOf q) := by

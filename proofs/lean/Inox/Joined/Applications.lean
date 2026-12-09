@@ -5495,7 +5495,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
         feval noGraph O R.program m (.Env [] bs) e = .Ok (.BoolV true) := by
       intro e he
       obtain ⟨e0, he0, hfe⟩ := List.mem_map.mp he
-      obtain ⟨n1, hn1⟩ := (hsol e0 he0).bool (InputRead.boolQuery_spec hbq he0)
+      obtain ⟨n1, hn1⟩ := (hsol e0 (InputRead.mem_bool he0).1).bool (InputRead.mem_bool he0).2
       obtain ⟨_, hm, hx1⟩ := finalOf_refines hO R e0 n1 _ _ (hfacts' n1) hn1
       rw [Inox.Closures.ext_bool hx1, hfe] at hm
       exact ⟨n1, fun m hm' => (Inox.FMono.feval_mono_all hO hm' e _).ok
@@ -5757,7 +5757,9 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
     intro q' hq'
     have hq1 := hq q' hq'
     simp only [Bool.or_eq_true, List.any_eq_true] at hq1
-    rcases hq1 with hlit | ⟨q, hqf, hqq⟩
+    rcases hq1 with (hlit | ⟨q, hqf, hqq⟩) | ⟨qp, hqp, hplow⟩
+    rotate_left 2
+    · sorry -- PROTOTYPE
     · -- an expression that the solver assumed of its own
       have hlv : ∀ y, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).any (·.1 == y) = true →
           L.pre y = none → (L.wkeys R).lookup y = none →
@@ -5791,7 +5793,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
           simp only [feval, feval_bool, hlv y hy hpre hnw hyb, hn, Bool.not_true, Bool.not_false]⟩
       · cases hlit
     obtain ⟨q0, hq0, hfq⟩ := List.mem_map.mp hqf
-    obtain ⟨n, hn0⟩ := (hsol q0 hq0).bool (InputRead.boolQuery_spec hbq hq0)
+    obtain ⟨n, hn0⟩ := (hsol q0 (InputRead.mem_bool hq0).1).bool (InputRead.mem_bool hq0).2
     obtain ⟨_, hn, hx⟩ := finalOf_refines hO R q0 n _ _ (hfacts' n) hn0
     rw [Inox.Closures.ext_bool hx, hfq] at hn
     obtain ⟨Nt0, hNt0⟩ := fuel_all _ (typings_hold hO hBI hbs hvsI)

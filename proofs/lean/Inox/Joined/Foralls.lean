@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Witnesses
 import Inox.Subst
+import Inox.Joined.PropLink
 
 namespace Inox.Joined
 
@@ -1397,9 +1398,12 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
     R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunTy p.2 ||
       (smKind L.τ (L.elemData R) p.2).isSome || isTupTy p.2 || isConvTy p.2) &&
     Qt.all (fun q' => litOk L W Γt Qt q' ||
-      R.final.any fun q =>
+      (R.final.any fun q =>
         holdsCheck S R.sorted M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000 q (lamSub L q') ||
-        S.urefs.isEmpty && letsCheck S M L.ω (skolemVars L Γt) 1000 Γ [] [] q (lamSub L q')) &&
+        S.urefs.isEmpty && letsCheck S M L.ω (skolemVars L Γt) 1000 Γ [] [] q (lamSub L q')) ||
+      R.query.any fun q => Inox.PropRead.isPropE q &&
+        plowP S Γ (holdsCheck S R.sorted M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000) 1000 q
+          (lamSub L q')) &&
     L.φ.all (fun (f, _) => match S.funs f with
       | some (g, ks, k) => funCheck S R.funs
           (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) f g ks k

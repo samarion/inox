@@ -134,6 +134,10 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     | .Not (.GreaterEquals a b), .LessThan a' b' => all [a, b] [a', b']
     | .Not (.LessThan a b), .GreaterEquals a' b' => all [a, b] [a', b']
     | .Not (.LessEquals a b), .GreaterThan a' b' => all [a, b] [a', b']
+    | .ExtEquals a b, .Equals a' b' => all [a, b] [a', b']
+    | .PropNot a, .Not a' => pairsI I n a a'
+    | .PropAnd es, .And es' => all es es'
+    | .PropImplies a b, .Implies a' b' => all [a, b] [a', b']
     | e, .Implies (.BooleanLiteral true) e' => pairsI I n e e'
     | e, e' =>
       match kids e, kids e' with
@@ -262,7 +266,7 @@ def Link.found (R : InputRead) (r : TermSteps) : Names :=
   let P := r.equations.map funOf
   let Qt := queryOf r.tuples (appIds r) r.query
   -- the expressions of the query that are those of the constraints, position by position
-  let Qc := if Qt.length == R.final.length then Qt else Qt.filter (!litShape ·)
+  let Qc := if Qt.length == R.finalAll.length then Qt else Qt.filter (!litShape ·)
   -- under an assumption that is not `true`, the names of `typings`, which it may assume
   let under (q q' : Expr) : Names := match q' with
     | .Assume _ (.BooleanLiteral true) => {}
@@ -273,7 +277,7 @@ def Link.found (R : InputRead) (r : TermSteps) : Names :=
   let I : Id → Option (List Id × Expr) := fun f => match lookup_fun R.funs f with
     | .Ok (.FunDef f0 _ ps b) => if f0 = f then some (ps, b) else none
     | _ => none
-  let N0 := ((R.final.zip Qc).map fun (q, q') => (pairsI I 1000 q q').app (under q q')).foldl
+  let N0 := ((R.finalAll.zip Qc).map fun (q, q') => (pairsI I 1000 q q').app (under q q')).foldl
     Names.app {}
   funPairs R P (R.funs.length + 1) N0
 
@@ -345,7 +349,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
       | _, _ => none
   -- and the instances of the sorts with type parameters of the constructions of the
   -- constraints, at integers and Booleans, of the sorts that no variable gives an instance of
-  let μ0 := μ0 ++ ((R.query ++ R.final).flatMap (ctorInsts 1000)).filterMap fun (c, tps) =>
+  let μ0 := μ0 ++ ((R.query ++ R.finalAll).flatMap (ctorInsts 1000)).filterMap fun (c, tps) =>
     if tps.isEmpty || !tps.all intOrBool then none else
     match lookup_ctor R.ctors c, κ1.lookup c with
     | .Ok (.Constructor _ s _), some c' =>
