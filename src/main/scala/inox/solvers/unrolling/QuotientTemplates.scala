@@ -589,10 +589,12 @@ trait QuotientTemplates { self: Templates =>
     * literal that says that the representative is the representation that the value is built
     * from, and the clauses that define the new literals. A model that these literals hold in
     * needs no other tie, and the equivalence stays folded (see [[modelTies]]). */
-  protected def untiedQuotients(holds: Encoded => Option[Boolean]): (Clauses, Seq[(Encoded, Encoded)]) = {
+  protected def untiedQuotients(holds: Encoded => Option[Boolean], evaluable: Boolean): (Clauses, Seq[(Encoded, Encoded)]) = {
     val clauses = new scala.collection.mutable.ListBuffer[Encoded]
     val untied = for {
       (tpe, values) <- quotientManager.state.get.built.toSeq
+      // an equivalence that quantifies is not evaluated on the values of a model
+      if evaluable != inlinedEquality(tpe.getSort.definition.quotient.get.id)
       (blocker, rep, abs) <- values
       if rep != abs && !quotientManager.state.get.tied(abs) && holds(blocker) != Some(false)
     } yield abs -> quotientManager.state.get.direct.getOrElse(abs -> rep, {

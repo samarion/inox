@@ -1647,13 +1647,19 @@ abstract class AbstractUnrollingSolver private
           case Abort() =>
             CheckResult.cast(Unknown)
 
-          // the representatives of the built quotient values that the model defines must be
-          // equivalent to the representations of these values before the model is extracted
-          case SatWithModel(model) if tieQuotients(model) =>
+          // The representatives of the values of the quotients whose equivalence is evaluated
+          // are tied first: the values of the model are then compared by evaluation, which has
+          // nothing to add to a model that respects the equivalence.
+          case SatWithModel(model) if tieQuotients(model, evaluable = true) =>
             ModelCheck
 
           // the model must respect the equivalences of the quotient values that it defines
           case SatWithModel(model) if relateQuotients(Some(model)) =>
+            ModelCheck
+
+          // the representatives of the built quotient values that the model defines must be
+          // equivalent to the representations of these values before the model is extracted
+          case SatWithModel(model) if tieQuotients(model, evaluable = false) =>
             ModelCheck
 
           // distinguishing inputs only matter once we have a model, in which distinct functions
@@ -2115,10 +2121,10 @@ abstract class AbstractUnrollingSolver private
       }
     /** Ties the representatives of the built quotient values that the model defines, and returns
       * whether there were any to tie (see [[QuotientTemplates.modelTies]]). */
-    private def tieQuotients(model: underlying.Model): Boolean = {
+    private def tieQuotients(model: underlying.Model, evaluable: Boolean): Boolean = {
       val wrapped = wrapModel(model)
       val holds = (e: Encoded) => wrapped.modelEval(e, t.BooleanType()).collect { case t.BooleanLiteral(b) => b }
-      val (definitions, untied) = templates.quotients.untied(holds)
+      val (definitions, untied) = templates.quotients.untied(holds, evaluable)
       for (cl <- definitions) assertClause(cl)
       val assumed = directTies.toSet
       val direct = untied.filter(p => !refutedTies(p._1) && !assumed(p))
