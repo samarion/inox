@@ -126,6 +126,10 @@ trait TemplateGenerator { self: Templates =>
   protected val uninterpretedFunctions: MutableMap[(Identifier, Seq[Type]), (Variable, Encoded)] = MutableOrderedMap.empty
   private[unrolling] val uninterpretedSubst: MutableMap[Variable, Encoded] = MutableOrderedMap.empty
 
+  /** The symbols of the values of quotients that representations without variables build, which
+    * are those of [[uninterpretedSubst]] as well. */
+  private val closedQuotients: MutableMap[Expr, Variable] = MutableOrderedMap.empty
+
   /** The uninterpreted functions without parameters that the model doesn't interpret, which stand
     * for constants: their free functions are free variables of their result types, whose values are
     * the calls (as for any value, some solvers can't extract the results of nullary functions). */
@@ -1108,8 +1112,20 @@ trait TemplateGenerator { self: Templates =>
         // is said of its representative until it is read (see below).
         val tpe = adt.getType.asInstanceOf[ADTType]
         val rr = ADT(id, tps, args.map(rec(pathVar, _, None)))
-        val newExpr = Variable.fresh("abs", tpe, true)
-        storeExpr(newExpr)
+        // A representation without variables builds the same value wherever it is built, which
+        // has one symbol for all the instances of the templates that build it: a symbol for each
+        // would be another term for each, on which a quantifier that builds the value would be
+        // instantiated without end.
+        val closed = exprOps.variablesOf(rr).forall(uninterpretedSubst.contains)
+        val newExpr = if (closed) closedQuotients.getOrElseUpdate(rr, {
+          val v = Variable.fresh("abs", tpe, true)
+          uninterpretedSubst(v) = encodeSymbol(v)
+          v
+        }) else {
+          val v = Variable.fresh("abs", tpe, true)
+          storeExpr(v)
+          v
+        }
         storeDefinition(pathVar, newExpr, quotientClass(tpe, rr), rr)
         storeQuotient(pathVar, tpe, rr, newExpr, built = true)
         // the fields of the representation that are values of quotients are these values, however
