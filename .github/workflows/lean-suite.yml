@@ -151,6 +151,24 @@ jobs:
           ${BASE:+-B "$BASE"} "$RUNNER_TEMP/answers" | tee "$RUNNER_TEMP/measure.log"
       env:
         BASE: ${{ steps.base.outputs.dir }}
+    - name: Why the lowering is trusted
+      if: always()
+      run: |
+        cd "$RUNNER_TEMP/measure/res"
+        # for each certificate whose input trusts its lowering, the census lines that follow it
+        awk '/^(no solution|not shown ) /{cert=$0; trust=0; next}
+             /no_input_solution: .*trusting its lowering/{trust=1; print "== " FILENAME ": " cert; next}
+             trust && /^  census: /{print}
+             trust && /^    /{print}' *.out | cut -c1-400 > "$RUNNER_TEMP/measure/lowering.txt"
+        echo "certificates that trust their lowering: $(grep -c '^== ' "$RUNNER_TEMP/measure/lowering.txt")"
+        echo "--- first unmet step, by rule (one per simplification):"
+        grep -o "doesn't hold: [a-z-]*" "$RUNNER_TEMP/measure/lowering.txt" | sort | uniq -c | sort -rn
+        echo "--- failed checks:"
+        grep -o "census: fails: .*" "$RUNNER_TEMP/measure/lowering.txt" | sort | uniq -c | sort -rn
+        echo "--- stops, by shape:"
+        grep -o "census: stops at [^:]*" "$RUNNER_TEMP/measure/lowering.txt" | sort | uniq -c | sort -rn | head -40
+        echo "--- all:"
+        cat "$RUNNER_TEMP/measure/lowering.txt"
     - name: Summary
       run: |
         {
