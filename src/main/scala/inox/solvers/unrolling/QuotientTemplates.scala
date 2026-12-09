@@ -305,7 +305,7 @@ trait QuotientTemplates { self: Templates =>
     * not be. The other half follows if a later model makes the other choice. This keeps the
     * equivalence away from the pairs that no model reaches, and says it at a known polarity. */
   protected def modelQuotients(holds: Encoded => Option[Boolean], value: (Encoded, Type) => Option[Expr],
-                               proof: Boolean): Clauses = {
+                               proof: Boolean, equivalent: (ADTType, Expr, Expr) => Option[Boolean] = (_, _, _) => None): Clauses = {
     val cache = MutableOrderedMap.empty[Encoded, Option[Boolean]]
     def cached(e: Encoded): Option[Boolean] = cache.getOrElseUpdate(e, holds(e))
 
@@ -318,6 +318,14 @@ trait QuotientTemplates { self: Templates =>
       v2 <- values.getOrElseUpdate(pair.abs2, value(pair.abs2, pair.tpe))
     } yield v1 == v2
 
+    // the value of the representation that a value is built from, or of its representative
+    val representations = MutableOrderedMap.empty[Encoded, Option[Expr]]
+    def representationValue(tpe: ADTType, abs: Encoded): Option[Expr] = representations.getOrElseUpdate(abs,
+      builtFrom(tpe, abs) match {
+        case Some(rep) => value(rep, tpe)
+        case None => if (branchesOf(abs).isEmpty) value(abs, tpe) else None
+      })
+
     val clauses = new scala.collection.mutable.ListBuffer[Encoded]
     for ((b1, b2, pair) <- quotientManager.state.get.waiting
          if cached(b1) != Some(false) && cached(b2) != Some(false)) {
@@ -329,7 +337,14 @@ trait QuotientTemplates { self: Templates =>
         case Some(equal) => if (proof) Seq.empty else Seq(equal)
         case None => if (proof) Seq.empty else Seq(true, false)
       }).filterNot(equal => related(pair -> equal) ||
-        compared.getOrElse(pair -> equal, Seq.empty).exists(b => cached(b) == Some(true)))
+        compared.getOrElse(pair -> equal, Seq.empty).exists(b => cached(b) == Some(true)) ||
+        // a half that the model satisfies, as the evaluation of the equivalence of the
+        // representations tells, has nothing to add to it
+        (!inlinedEquality(pair.tpe.getSort.definition.quotient.get.id) && (for {
+          r1 <- representationValue(pair.tpe, pair.abs1)
+          r2 <- representationValue(pair.tpe, pair.abs2)
+          eqv <- equivalent(pair.tpe, r1, r2)
+        } yield eqv == equal).getOrElse(false)))
 
       if (needed.nonEmpty) {
         val (pairBlocker, blockerClauses) = encodeBlockers(OrderedSet(b1, b2))
@@ -546,10 +561,10 @@ trait QuotientTemplates { self: Templates =>
     * however, and the evaluator reads it, so the representatives of the built values of a model
     * are said to be equivalent to their representations before the model is trusted. The
     * representative is a fresh term that is equal to the value and that is read as it is. */
-  protected def modelTies(holds: Encoded => Option[Boolean]): Clauses = {
+  protected def modelTies(holds: Encoded => Option[Boolean], only: Set[Encoded]): Clauses = {
     val state = quotientManager.state.get
     val untied = state.built.toSeq.flatMap { case (tpe, values) =>
-      values.collect { case (blocker, rep, abs) if rep != abs && !state.tied(abs) && holds(blocker) != Some(false) => (blocker, tpe, rep, abs) }
+      values.collect { case (blocker, rep, abs) if rep != abs && only(abs) && !state.tied(abs) && holds(blocker) != Some(false) => (blocker, tpe, rep, abs) }
     }
 
     val clauses = untied.flatMap { case (blocker, tpe, rep, abs) =>
@@ -568,6 +583,25 @@ trait QuotientTemplates { self: Templates =>
     }
 
     clauses
+  }
+
+  /** The built values that the model defines and whose representatives aren't tied, each with a
+    * literal that says that the representative is the representation that the value is built
+    * from, and the clauses that define the new literals. A model that these literals hold in
+    * needs no other tie, and the equivalence stays folded (see [[modelTies]]). */
+  protected def untiedQuotients(holds: Encoded => Option[Boolean]): (Clauses, Seq[(Encoded, Encoded)]) = {
+    val clauses = new scala.collection.mutable.ListBuffer[Encoded]
+    val untied = for {
+      (tpe, values) <- quotientManager.state.get.built.toSeq
+      (blocker, rep, abs) <- values
+      if rep != abs && !quotientManager.state.get.tied(abs) && holds(blocker) != Some(false)
+    } yield abs -> quotientManager.state.get.direct.getOrElse(abs -> rep, {
+      val lit = encodeSymbol(Variable.fresh("tie", BooleanType(), true))
+      clauses ++= Rule.Define(None, lit, mkImplies(blocker, mkEquals(abs, rep))).clauses
+      quotientManager.state.update(s => s.copy(direct = s.direct.updated(abs -> rep, lit)))
+      lit
+    })
+    (clauses.toSeq, untied)
   }
 
   /** The state of [[quotientManager]], which push saves and pop restores as a whole.
@@ -593,6 +627,7 @@ trait QuotientTemplates { self: Templates =>
     same: Map[Encoded, Encoded] = OrderedMap.empty,
     merged: Set[(Encoded, Encoded)] = OrderedSet.empty,
     branches: Map[Encoded, Seq[(Encoded, Encoded, Boolean)]] = OrderedMap.empty,
+    direct: Map[(Encoded, Encoded), Encoded] = OrderedMap.empty,
     tied: Set[Encoded] = OrderedSet.empty)
 
   private[unrolling] object quotientManager extends Manager {

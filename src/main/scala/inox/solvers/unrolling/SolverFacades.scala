@@ -54,8 +54,9 @@ trait SolverFacades { self: Templates =>
     def hasWaiting: Boolean = self.hasWaitingQuotients
 
     /** @see [[QuotientTemplates.modelQuotients]] */
-    def ofModel(holds: Encoded => Option[Boolean], value: (Encoded, Type) => Option[Expr], proof: Boolean): Clauses =
-      self.modelQuotients(holds, value, proof)
+    def ofModel(holds: Encoded => Option[Boolean], value: (Encoded, Type) => Option[Expr], proof: Boolean,
+                equivalent: (ADTType, Expr, Expr) => Option[Boolean]): Clauses =
+      self.modelQuotients(holds, value, proof, equivalent)
 
     /** @see [[QuotientTemplates.equatedQuotients]] */
     def equated(holds: Encoded => Option[Boolean], value: (Encoded, Type) => Option[Expr]): (Clauses, Seq[Encoded]) =
@@ -65,7 +66,10 @@ trait SolverFacades { self: Templates =>
     def forced(literals: Set[Encoded]): Clauses = self.forcedQuotients(literals)
 
     /** @see [[QuotientTemplates.modelTies]] */
-    def tiesOfModel(holds: Encoded => Option[Boolean]): Clauses = self.modelTies(holds)
+    def tiesOfModel(holds: Encoded => Option[Boolean], only: Set[Encoded]): Clauses = self.modelTies(holds, only)
+
+    /** @see [[QuotientTemplates.untiedQuotients]] */
+    def untied(holds: Encoded => Option[Boolean]): (Clauses, Seq[(Encoded, Encoded)]) = self.untiedQuotients(holds)
   }
 
   /** The distinguishing inputs of first-class functions (see [[WitnessTemplates]]). */
