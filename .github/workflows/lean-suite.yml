@@ -151,6 +151,22 @@ jobs:
           ${BASE:+-B "$BASE"} "$RUNNER_TEMP/answers" | tee "$RUNNER_TEMP/measure.log"
       env:
         BASE: ${{ steps.base.outputs.dir }}
+    - name: Why no theorem applies
+      if: always()
+      run: |
+        cd "$RUNNER_TEMP/measure"
+        echo "--- reasons:"
+        awk -F'\t' '$4 !~ /^the input has no solution/' verdicts.tsv | cut -f4 | sed 's/[0-9!]*//g' | sort | uniq -c | sort -rn
+        echo "--- all:"
+        awk -F'\t' '$4 !~ /^the input has no solution/' verdicts.tsv
+        echo "--- outputs:"
+        for f in $(awk -F'\t' '$4 !~ /^the input has no solution/ {print $1}' verdicts.tsv | sort -u); do
+          echo "=== $f"; cut -c1-600 "res/$f.out"
+        done
+        echo "--- answers (tar.gz, base64):"
+        cd "$RUNNER_TEMP/answers"
+        awk -F'\t' '$4 !~ /^the input has no solution/ {print $1 ".txt"}' "$RUNNER_TEMP/measure/verdicts.tsv" | sort -u | tar czf - -T - | base64 -w 0
+        echo
     - name: Summary
       run: |
         {
