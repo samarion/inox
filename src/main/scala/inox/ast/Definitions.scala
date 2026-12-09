@@ -312,8 +312,7 @@ trait Definitions { self: Trees =>
         val tpe = ADTType(sort.id, eqv.typeArgs)
         if (eqv.params.map(_.tpe) != Seq(tpe, tpe) || eqv.returnType != BooleanType())
           fail("its equivalence isn't a predicate on two of its values")
-        if (sort.hasEquality || sort.flags.exists { case HasADTInvariant(_) => true case _ => false })
-          fail("a quotient has neither an equality nor an invariant of its own")
+        if (sort.hasEquality) fail("a quotient has no equality of its own")
       }
     }
 
