@@ -37,7 +37,6 @@ class RuleAgreementSuite extends AnyFunSuite {
       import t.Rule
 
       def enc(e: Expr): t.Encoded = e.asInstanceOf[t.Encoded]
-      def tpe(tp: Type): t.program.trees.Type = tp.asInstanceOf[t.program.trees.Type]
       def bool(name: String): t.Encoded = enc(Variable.fresh(name, BooleanType()))
       def int(name: String): t.Encoded = enc(Variable.fresh(name, IntegerType()))
       def fun(name: String): t.Encoded = enc(Variable.fresh(name, FunctionType(Seq(), IntegerType())))
@@ -57,10 +56,6 @@ class RuleAgreementSuite extends AnyFunSuite {
         Rule.Congruence(Seq(bool("p1"), bool("p2"), bool("p3")), bool("r")),
         Rule.Witness(bool("start"), bool("differ"), None),
         Rule.Witness(bool("start"), bool("differ"), Some((bool("err1"), bool("err2")))),
-        Rule.Reflexivity(tpe(IntegerType()), int("e1"), int("e2"), None),
-        Rule.Reflexivity(tpe(IntegerType()), int("e1"), int("e2"), Some(bool("g"))),
-        Rule.Symmetry(tpe(IntegerType()), bool("b"), int("e1"), int("e2")),
-        Rule.Transitivity(tpe(IntegerType()), bool("g"), int("e1"), int("e2"), int("e3")),
         Rule.Dispatched(bool("b"), t.OpenOr("rest", t.AssumedComplete.ForModels)),
         Rule.DispatchFailure(bool("e"), bool("app"), bool("body")),
         Rule.SameLambda(bool("start"), fun("lambda"), fun("representative")),
@@ -79,7 +74,7 @@ class RuleAgreementSuite extends AnyFunSuite {
       }
       // every kind that doesn't instantiate a template is covered
       assert(rules.map(_.productPrefix).toSet == Set("Define", "Enables", "Hypothesis", "Root", "Typed", "Holds", "Unreachable",
-        "Decreases", "Congruence", "Witness", "Reflexivity", "Symmetry", "Transitivity", "Dispatched", "DispatchFailure",
+        "Decreases", "Congruence", "Witness", "Dispatched", "DispatchFailure",
         "SameLambda", "LambdaEquality"))
     } finally factory.reclaim(solver)
   }

@@ -120,12 +120,12 @@ trait FormulaSimplifier extends SimplifierWithPath { self =>
 
   /** Whether the calls of the function `id` are inlined: it has a quantifier outside of
     * assumptions, which then has the polarity of the call, and is not (mutually) recursive. Calls
-    * are followed through the equalities of sorts, which count as calls of the equality function
-    * of the sort.
+    * are followed through the equalities of quotients, which count as calls of the equivalence of
+    * the quotient.
     *
-    * The equalities of a sort whose equality function is inlined are not inlined themselves:
-    * they are kept as equalities, of which the solvers know more than the function says (see
-    * `EqualityTemplates`). The quantifiers of the function are encoded at the polarity of the
+    * The equalities of a quotient whose equivalence is inlined are not inlined themselves: they
+    * are kept as equalities, of which the solvers know more than the function says (see
+    * `QuotientTemplates`). The quantifiers of the function are encoded at the polarity of the
     * equality where its template is generated (see `TemplateGenerator`). */
   def inlines(id: Identifier): Boolean = {
     def hasForall(e: Expr): Boolean = e match {

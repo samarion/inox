@@ -215,13 +215,6 @@ object Checker {
       for (name <- byName.keys if !names.contains(name)) fail(s"a $kind rule has no argument $name")
   }
 
-  /** Checks that `application` applies `symbol` to `args`, where the session may apply it through
-    * a function of its own. */
-  private def checkApplication(application: SExpr, symbol: SExpr, args: List[SExpr]): Unit = application match {
-    case SList(items) if items == symbol :: args || (items.nonEmpty && items.tail == symbol :: args) =>
-    case other => fail(s"$other doesn't apply $symbol to ${args.mkString(", ")}")
-  }
-
   /** The clauses of the rule of kind `kind` on `args`, for the rules that don't instantiate a
     * template (see `unrolling.RuleKernel` in Inox). */
   private def clauses(kind: String, args: Arguments): List[SExpr] = {
@@ -262,24 +255,6 @@ object Checker {
           or(not(equal(err1, err2)), and(not(err1), not(err2), one("differ")))
         }
         List(implies(one("start"), distinguished))
-      case "Reflexivity" =>
-        only("guard", "eq", "terms", "eq12")
-        val List(e1, e2) = several("terms", 2): @unchecked
-        checkApplication(one("eq12"), one("eq"), List(e1, e2))
-        List(implies(opt("guard").fold(equal(e1, e2))(and(_, equal(e1, e2))), one("eq12")))
-      case "Symmetry" =>
-        only("blocker", "eq", "terms", "eq12", "eq21")
-        val List(e1, e2) = several("terms", 2): @unchecked
-        checkApplication(one("eq12"), one("eq"), List(e1, e2))
-        checkApplication(one("eq21"), one("eq"), List(e2, e1))
-        List(implies(one("blocker"), equal(one("eq12"), one("eq21"))))
-      case "Transitivity" =>
-        only("guard", "eq", "terms", "eq12", "eq23", "eq13")
-        val List(e1, e2, e3) = several("terms", 3): @unchecked
-        checkApplication(one("eq12"), one("eq"), List(e1, e2))
-        checkApplication(one("eq23"), one("eq"), List(e2, e3))
-        checkApplication(one("eq13"), one("eq"), List(e1, e3))
-        List(implies(and(one("guard"), one("eq12"), one("eq23")), one("eq13")))
       case "Dispatched" =>
         only("blocker", "rest")
         List(implies(not(one("rest")), not(one("blocker"))))

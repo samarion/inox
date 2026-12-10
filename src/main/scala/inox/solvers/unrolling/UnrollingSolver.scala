@@ -2142,10 +2142,10 @@ abstract class AbstractUnrollingSolver private
     /** Checks the query without the blockers: UNSAT proves the query unsatisfiable. */
     private def proofCheck(): CheckState = {
       // The model of a proof check only serves to test whether we got lucky, to prioritize blockers
-      // during unrolling and to find the congruences of calls that it breaks, so we don't request it
-      // when none of these applies.
+      // during unrolling and to relate the values of quotients that it equates, so we don't request
+      // it when none of these applies.
       if (ignoreModels || !(feelingLucky || modelFinding || templates.quantifiers.hasInstantiationsWithBlockers ||
-          templates.congruences.hasWaiting || templates.quotients.hasWaiting)) {
+          templates.quotients.hasWaiting)) {
         proofCheckWithoutModel()
       } else {
         proofCheckWithModel()
@@ -2172,11 +2172,7 @@ abstract class AbstractUnrollingSolver private
           CheckResult.cast(res)
 
         case _: Satisfiable =>
-          // without a model, every congruence of calls that waits for one may refute the check
-          val congruences = templates.congruences.ofModel(_ => true)
-          for (cl <- congruences) assertClause(cl)
-          val related = relateQuotients(None)
-          if (congruences.nonEmpty || related) ProofCheck else Unroll
+          if (relateQuotients(None)) ProofCheck else Unroll
 
         case otherwise => sys.error(s"Unexpected case: $otherwise")
       }
@@ -2223,11 +2219,7 @@ abstract class AbstractUnrollingSolver private
           } else {
             val wrapped = wrapModel(model)
 
-            // the congruences of the calls whose arguments the model makes equal may refute it
-            val congruences = templates.congruences.ofModel(e => wrapped.eval(e, BooleanType()) == Some(BooleanLiteral(true)))
-            for (cl <- congruences) assertClause(cl)
-
-            // as may the equivalences of the quotient values that it defines
+            // the equivalences of the quotient values that the model defines may refute it
             val related = templates.quotients.hasWaiting && {
               val (definitions, literals) = templates.quotients.equated(
                 e => wrapped.eval(e, BooleanType()).collect { case BooleanLiteral(b) => b },
@@ -2260,7 +2252,7 @@ abstract class AbstractUnrollingSolver private
               clauses.nonEmpty
             }
 
-            if (congruences.nonEmpty || related || differing) ProofCheck else {
+            if (related || differing) ProofCheck else {
               if (modelFinding) {
                 for {
                   b <- templates.unfolding.satisfactionAssumptions

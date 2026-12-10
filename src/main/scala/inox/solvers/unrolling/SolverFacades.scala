@@ -39,14 +39,8 @@ trait SolverFacades { self: Templates =>
       self.instantiateVariable(v, bindings)
   }
 
-  /** The congruences of calls, which the models of the proof checks call for (see
-    * [[FunctionTemplates.modelCongruences]]). */
+  /** The congruences of calls, which the models of the proof checks call for. */
   object congruences {
-    def hasWaiting: Boolean = self.hasWaitingCongruences
-
-    /** @see [[FunctionTemplates.modelCongruences]] */
-    def ofModel(holds: Encoded => Boolean): Clauses = self.modelCongruences(holds)
-
     /** @see [[FunctionTemplates.quotientCongruences]] */
     def ofQuotients(holds: Encoded => Boolean, value: (Encoded, Type) => Option[Expr]): Clauses =
       self.quotientCongruences(holds, value)

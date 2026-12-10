@@ -564,7 +564,7 @@ trait TypeTemplates { self: Templates =>
       given generator: CaptureGenerator = CaptureGenerator(containerT, containerType, container)
       val (p, tmplClauses) = mkTypeClauses(pathVar, tpe, v, substMap)
       import tmplClauses.{condVars, exprVars, types}
-      assert(tmplClauses.equalities.isEmpty && tmplClauses.lambdas.isEmpty && tmplClauses.quantifications.isEmpty,
+      assert(tmplClauses.lambdas.isEmpty && tmplClauses.quantifications.isEmpty,
         "Unexpected complex template clauses in capture template")
 
       val fullSubst = substMap ++ condVars ++ exprVars

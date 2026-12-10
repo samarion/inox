@@ -40,9 +40,9 @@ trait TemplateGenerator { self: Templates =>
   import program.trees._
   import program.symbols.{given, _}
 
-  /** Whether the equalities of a sort with the equality function `id` are also encoded by the
-    * body of the function where their polarity is known: the simplifier inlines the calls of the
-    * function, for the polarity of its quantifiers, and keeps the equalities of the sort (see
+  /** Whether the equalities of a quotient with the equivalence `id` are also encoded by the body
+    * of the function where their polarity is known: the simplifier inlines the calls of the
+    * function, for the polarity of its quantifiers, and keeps the equalities of the quotient (see
     * `FormulaSimplifier.inlines`). */
   protected def inlinedEquality(id: Identifier): Boolean =
     formulaSimplifier(using PurityOptions(context)).inlines(id)
@@ -56,7 +56,6 @@ trait TemplateGenerator { self: Templates =>
     * @param guardedExprs    the clauses under each condition variable
     * @param equations       the unguarded clauses
     * @param types           the typing constraints under each condition variable
-    * @param equalities      the equalities to unroll under each condition variable
     * @param lambdas         the templates of the lambdas in the expression
     * @param quantifications the templates of the quantifiers in the expression
     * @param definitions     the definitions of condition variables that hold their own guard: these
@@ -77,7 +76,6 @@ trait TemplateGenerator { self: Templates =>
     guardedExprs: Map[Variable, Seq[Expr]] = OrderedMap.empty,
     equations: Seq[Expr] = Seq.empty,
     types: Types = OrderedMap.empty,
-    equalities: Equalities = OrderedMap.empty,
     lambdas: Seq[LambdaTemplate] = Seq.empty,
     quantifications: Seq[QuantificationTemplate] = Seq.empty,
     definitions: Map[Variable, Seq[Expr]] = OrderedMap.empty,
@@ -93,7 +91,6 @@ trait TemplateGenerator { self: Templates =>
       guardedExprs `merge` that.guardedExprs,
       equations ++ that.equations,
       types `merge` that.types,
-      equalities `merge` that.equalities,
       lambdas ++ that.lambdas,
       quantifications ++ that.quantifications,
       definitions `merge` that.definitions,
@@ -112,8 +109,7 @@ trait TemplateGenerator { self: Templates =>
 
     /** The encodings of the symbols that the clauses introduce. */
     def symbols: Map[Variable, Encoded] =
-      condVars ++ exprVars ++ lambdas.map(_.ids) ++ quantifications.flatMap(_.mapping) ++
-        equalities.flatMap(_._2.map(_.symbols))
+      condVars ++ exprVars ++ lambdas.map(_.ids) ++ quantifications.flatMap(_.mapping)
   }
 
   /** The interpretation of the uninterpreted function `id` at `tps` in the model that the solver
@@ -267,8 +263,6 @@ trait TemplateGenerator { self: Templates =>
         Some(Assume(freeTyping(f.tpe, f), Assume(andJoin(freeTyping(baseTpe, app) +: preds), app)))
       // a construction needs the sort's invariant (see the case of [[ADT]] in [[mkExprClauses]])
       case adt: ADT if guard(adt).isDefined => constructionInvariant(adt).map(Assume(_, adt))
-      // an equality that is unrolled is an application of the equality symbol of its type
-      case Equals(e1, e2) if unrollEquality(e1.getType) => Some(Application(equalitySymbol(e1.getType)._1, Seq(e1, e2)))
       case _ => None
     }(named(expr, OrderedSet.empty))
   }
@@ -332,7 +326,7 @@ trait TemplateGenerator { self: Templates =>
   private def isSimple(expr: Expr, facts: Set[Expr] = OrderedSet.empty): Boolean = {
     exprOps.isSimple(expr) && !exprOps.exists {
       // (the equalities of quotients whose equivalence quantifies are encoded at their polarity)
-      case Equals(e1, e2) => unrollEquality(e1.getType) || isQuotientType(e1.getType)
+      case Equals(e1, e2) => isQuotientType(e1.getType)
       // the constructions of quotients are applications of free functions (see [[QuotientTemplates]])
       case adt: ADT => isQuotientType(adt.getType)
       case IsConstructor(e, _) => isQuotientType(e.getType)
@@ -623,7 +617,7 @@ trait TemplateGenerator { self: Templates =>
       tag(Implies(fail, guardVar), "failure-path")
     }
 
-    // The typings and equalities are kept in the order in which they are stored (see [[Items]])
+    // The typings are kept in the order in which they are stored (see [[Items]])
     var types: Map[Encoded, Set[Typing]] = OrderedMap.empty
     def storeType(pathVar: Variable, tpe: Type, arg: Expr, inDomain: Boolean = false, ground: Boolean = false,
                   representation: Boolean = false)
@@ -716,13 +710,6 @@ trait TemplateGenerator { self: Templates =>
     @inline def registerQuantification(quantification: QuantificationTemplate): Unit =
       quantifications :+= quantification
 
-    var equalities: Map[Encoded, Set[Equality]] = OrderedMap.empty
-    @inline def storeEquality(guardVar: Variable, e1: Expr, e2: Expr, defined: Boolean = false): Unit = {
-      val b = encodedCond(guardVar)
-      val encoder: Expr => Encoded = mkEncoder(localSubst)
-      equalities = equalities `merge` (b -> Equality(e1.getType, encoder(e1), encoder(e2), defined))
-    }
-
     /** The representations that the values of quotients are built from here. */
     val quotientBuilds: MutableMap[Variable, Expr] = MutableOrderedMap.empty
 
@@ -808,7 +795,7 @@ trait TemplateGenerator { self: Templates =>
     var abstracted = OrderedMap[Expr, Expr]()
 
     def result: TemplateClauses =
-      TemplateClauses(condVars, exprVars, condTree, guardedExprs, equations, types, equalities, lambdas, quantifications,
+      TemplateClauses(condVars, exprVars, condTree, guardedExprs, equations, types, lambdas, quantifications,
         definitions, meanings, bound, abstracted, tags)
 
     def ++=(that: TemplateClauses): this.type = {
@@ -818,7 +805,6 @@ trait TemplateGenerator { self: Templates =>
       guardedExprs = guardedExprs `merge` that.guardedExprs
       equations ++= that.equations
       types = types `merge` that.types
-      equalities ++= that.equalities
       lambdas ++= that.lambdas
       quantifications ++= that.quantifications
       definitions = definitions `merge` that.definitions
@@ -1131,15 +1117,6 @@ trait TemplateGenerator { self: Templates =>
         // a source has the literals of the counterexamples of quantifiers that don't hold
         if (loggingRules) builder.abstracted += f -> assumptions.foldRight(andJoin(conjunctQs.map(_._2)))(Assume(_, _))
         andJoin(conjunctQs.map(_._1))
-
-      case Equals(e1, e2) if unrollEquality(e1.getType) =>
-        val (v, _) = equalitySymbol(e1.getType)
-        val re1 = rec(pathVar, e1, pol)
-        val re2 = rec(pathVar, e2, pol)
-        val app = Application(v, Seq(re1, re2))
-        // the equality is unfolded without a polarity, like the body of a function (see [[EqualityTemplate]])
-        storeEquality(pathVar, re1, re2)
-        app
 
       case adt @ ADT(id, tps, args) if isQuotientType(adt.getType) =>
         // The value of a quotient is the class of its representation, the construction in the
