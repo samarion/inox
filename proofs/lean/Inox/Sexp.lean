@@ -99,6 +99,10 @@ partial def testers : Sexp → Sexp
     .expr (.atom "zero_extend" :: indices ++ [testers x])
   | .expr [.expr (.atom "_" :: .atom "sign_extend" :: indices), x] =>
     .expr (.atom "sign_extend" :: indices ++ [testers x])
+  | .expr (.expr (.atom "_" :: .atom op :: indices) :: args) =>
+    if ["to_fp", "to_fp_unsigned", "fp.to_sbv", "fp.to_ubv"].contains op then
+      .expr (.atom op :: indices ++ args.map testers)
+    else .expr (.expr (.atom "_" :: .atom op :: indices) :: args.map testers)
   | .expr (.atom op :: args) =>
     if op.startsWith "is-" then .expr (.atom "is" :: .atom (op.drop 3).toString :: args.map testers)
     else .expr (.atom op :: args.map testers)
