@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Accept
 import Inox.InstArgs
+import Inox.TypingFold
 import Cpc.SmtTranslate
 
 /-!
@@ -756,6 +757,20 @@ end Step
 def extend (assums : List Term) (sts : List Step) : List Term :=
   sts.foldl (fun acc st => acc ++ st.clauses) assums
 
+/-- `extend`, appending the clauses of the steps to each other first: the appends of `extend`
+copy what is before each step. -/
+def extendFast (assums : List Term) (sts : List Step) : List Term :=
+  assums ++ sts.flatMap Step.clauses
+
+@[csimp] theorem extend_eq_fast : @extend = @extendFast := by
+  funext assums sts
+  induction sts generalizing assums with
+  | nil => simp [extend, extendFast]
+  | cons st sts ih =>
+    have := ih (assums ++ st.clauses)
+    simp only [extend, extendFast, List.foldl_cons, List.flatMap_cons, List.append_assoc] at this ⊢
+    exact this
+
 end Inox.Extend
 
 namespace Inox
@@ -963,6 +978,9 @@ structure FnHints where
   /-- the functions of the script that order the function values of a type, which lambdas capture,
   with the type -/
   ords : List (SmtEval.native_String × FnTy) := []
+  /-- whether the typings of the counterexamples are closed through their unrolling
+  (`TypingFold.closeTyping`) -/
+  fold : Bool := false
 
 /-- The defining equation `(= (f x1 … xn) body)` of a function, as Logos reads it: the term,
 the parameters `x1 … xn` as Logos reads them, and their constants, which the equation holds for
@@ -1128,6 +1146,10 @@ structure TermSteps where
   /-- the local symbols that the counterexamples of quantifiers define, with their definitions,
   which the source expressions have in their place -/
   cx : List (Term × Term) := []
+  /-- whether a source expression still has a local symbol with the definitions of the
+  counterexamples and of the symbols that name values in place, where closing the typings
+  through their unrolling (`FnHints.fold`) may change it -/
+  foldable : Bool := false
   /-- the instances `(=> g u)` that the counterexamples `(=> g (= c u))` state of the
   quantifiers -/
   cxInst : List Term := []
@@ -1698,9 +1720,19 @@ def termStepsOf (checked : Checked) (terms : List Term)
     -- of another guard, such as the typing of the counterexample, has the definitions of the
     -- symbols that name values in place too (`closeDefs`)
     let cxD := cx.map fun (c, u) => (c, closeDefs defs 8 u)
+    -- a typing that the solver unrolls, such as that of a function with a refined codomain, has
+    -- its definitions through the unrolling in place (`TypingFold.closeTyping`), where those of the
+    -- symbols that name values leave a local symbol
+    -- only computed for the folded reading: it is costly on large certificates
+    let cxT := if !fns.fold then [] else cxD.map fun (c, u) => (c, TypingFold.closeTyping
+      (TypingFold.typingSubst defs (ruleTerms ++ facts) (TypingFold.enablesClauses counts ruleTerms)
+        (unconstrainedTerms checked)) 16 u)
     let exprTerms := (rest.drop (nrules + nc + ndefs.sum)).map fun e =>
       let e1 := replaceAll cx e
-      if mentionsNone fresh e1 then e1 else replaceAll cxD e
+      if mentionsNone fresh e1 then e1 else
+      let e2 := replaceAll cxD e
+      if mentionsNone fresh e2 then e2 else
+      if fns.fold then replaceAll cxT e else e2
     let exprs := exprTerms.filter (mentionsNone fresh)
     let (completeBase, completeFacts) :=
       (completeTerms.zip checked.complete).partition fun (t, _) => mentionsNone fresh t
@@ -1772,6 +1804,7 @@ def termStepsOf (checked : Checked) (terms : List Term)
           lambdas := lams,
           instances := instances.1, shared := trues, axioms := axioms.length,
           expressions := exprs.length,
+          foldable := exprTerms.any fun e => !mentionsNone fresh e,
           completeBase := completeBase.length,
           kinds := factKinds checked counts ruleTerms (fresh ++ fresh0) ++
             (completeFacts.map fun (_, c) => ("complete", c)) ++
@@ -2118,7 +2151,7 @@ def unitLits (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool) :=
 
 `red K` looks each subterm up in the list `K`. `redM` looks it up in a hash table of `K`
 instead, and the functions that reduce many terms under the same literals are compiled with it
-(`unitLits` here, `propagate` and `closeUnder` in `Inox/Entailed.lean`), building the table once
+(`unitLits` here, `verifyD` in `Inox/Entailed.lean`), building the table once
 for each set of literals. -/
 
 /-- A hash of the top `n` levels of a term, for the table of the literals: equal terms have equal
