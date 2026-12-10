@@ -68,21 +68,6 @@ def only (args : Arguments) (names : List String) : Check Unit :=
 
 end Arguments
 
-/-- Checks that `application` applies `symbol` to `args`, where the session may apply it through
-a function of its own. -/
-def checkApplication (application symbol : Sexp) (args : List Sexp) : Check Unit :=
-  let applied := (symbol :: args).map text
-  match application with
-  | .expr items =>
-    if items.map text == applied || (!items.isEmpty && items.tail.map text == applied) then pure ()
-    else fail s!"{text application} doesn't apply {text symbol} to its arguments"
-  | other => fail s!"{text other} doesn't apply {text symbol} to its arguments"
-
-def guarded (guard : Option Sexp) (e : Sexp) : Sexp :=
-  match guard with
-  | some g => mkImplies g e
-  | none => e
-
 /-- The clauses of the rule of kind `kind` on `args`, for the rules that don't instantiate a
 template (see `unrolling.RuleKernel` in Inox). -/
 def ruleClauses (kind : String) (args : Arguments) : Check (List Sexp) := do
@@ -128,33 +113,6 @@ def ruleClauses (kind : String) (args : Arguments) : Check (List Sexp) := do
         | _ => fail "a Witness rule has two failures"
       else pure differ
     pure [mkImplies (← args.one "start") distinguished]
-  | "Reflexivity" =>
-    args.only ["guard", "eq", "terms", "eq12"]
-    match ← args.several "terms" (some 2) with
-    | [e1, e2] =>
-      checkApplication (← args.one "eq12") (← args.one "eq") [e1, e2]
-      let condition := match ← args.opt "guard" with
-        | some g => mkAnd [g, mkEq e1 e2]
-        | none => mkEq e1 e2
-      pure [mkImplies condition (← args.one "eq12")]
-    | _ => fail "a Reflexivity rule has two terms"
-  | "Symmetry" =>
-    args.only ["blocker", "eq", "terms", "eq12", "eq21"]
-    match ← args.several "terms" (some 2) with
-    | [e1, e2] =>
-      checkApplication (← args.one "eq12") (← args.one "eq") [e1, e2]
-      checkApplication (← args.one "eq21") (← args.one "eq") [e2, e1]
-      pure [mkImplies (← args.one "blocker") (mkEq (← args.one "eq12") (← args.one "eq21"))]
-    | _ => fail "a Symmetry rule has two terms"
-  | "Transitivity" =>
-    args.only ["guard", "eq", "terms", "eq12", "eq23", "eq13"]
-    match ← args.several "terms" (some 3) with
-    | [e1, e2, e3] =>
-      checkApplication (← args.one "eq12") (← args.one "eq") [e1, e2]
-      checkApplication (← args.one "eq23") (← args.one "eq") [e2, e3]
-      checkApplication (← args.one "eq13") (← args.one "eq") [e1, e3]
-      pure [mkImplies (mkAnd [← args.one "guard", ← args.one "eq12", ← args.one "eq23"]) (← args.one "eq13")]
-    | _ => fail "a Transitivity rule has three terms"
   | "Dispatched" =>
     args.only ["blocker", "rest"]
     pure [mkImplies (mkNot (← args.one "rest")) (mkNot (← args.one "blocker"))]

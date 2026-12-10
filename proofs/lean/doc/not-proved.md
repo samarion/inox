@@ -3,8 +3,7 @@
 - **The rules that are facts.** `no_good_model_of_accept` covers the rules that
   introduce fresh symbols, and `no_good_model_of_instances` the unfoldings, the
   clauses of instances that hold by the meanings of their symbols given the
-  base, and the facts that hold as they are (congruence, the reflexivity of the
-  declared equalities). The theorem to come is the one of an UNSAT answer in
+  base, and the facts that hold as they are (congruence). The theorem to come is the one of an UNSAT answer in
   [`semantics.md`](../../semantics.md): the query has no solution. `no_solution`
   states it for the first-order programs over integers, Booleans, reals,
   bit-vectors, datatypes and sets whose calls all give values, with hypotheses
@@ -12,8 +11,8 @@
   [The bridge to the semantics](bridge.md#the-bridge-to-the-semantics-partly-proved)),
   and `no_solution_of_reached` for those programs whatever their calls, for the
   certificates of which its checks hold. In general it needs the bridge beyond
-  that fragment, that its solutions give `Good` models (where the declared
-  equalities are reflexive and the completeness assumptions hold, and for the
+  that fragment, that its solutions give `Good` models (where the completeness
+  assumptions hold, and for the
   programs with calls that give no value, with the clauses of instances
   relativized as the unfoldings are), and for each other kind of rule, that its
   clauses hold in them (`hfacts`): the preconditions, postconditions, ADT
