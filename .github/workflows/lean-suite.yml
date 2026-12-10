@@ -151,6 +151,12 @@ jobs:
           ${BASE:+-B "$BASE"} "$RUNNER_TEMP/answers" | tee "$RUNNER_TEMP/measure.log"
       env:
         BASE: ${{ steps.base.outputs.dir }}
+    - name: Print the changes and the files of the steps
+      run: |
+        cat "$RUNNER_TEMP/measure/changed.txt" || true
+        for f in lifted-assumptions-dropped-variables quantifiers-in-connectives-over-partial-bodies domain-set-with-refined-elements Predicate.scala-0 regression004; do
+          for o in "$RUNNER_TEMP"/measure/res/*$f*.out; do echo "=== $o"; head -c 20000 "$o"; done
+        done
     - name: Summary
       run: |
         {
