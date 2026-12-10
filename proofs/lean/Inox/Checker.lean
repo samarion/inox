@@ -68,6 +68,11 @@ def only (args : Arguments) (names : List String) : Check Unit :=
 
 end Arguments
 
+def guarded (guard : Option Sexp) (e : Sexp) : Sexp :=
+  match guard with
+  | some g => mkImplies g e
+  | none => e
+
 /-- The clauses of the rule of kind `kind` on `args`, for the rules that don't instantiate a
 template (see `unrolling.RuleKernel` in Inox). -/
 def ruleClauses (kind : String) (args : Arguments) : Check (List Sexp) := do
