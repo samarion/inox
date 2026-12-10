@@ -625,7 +625,7 @@ trait TemplateGenerator { self: Templates =>
     def storeReads(pathVar: Variable, tpe: Type, elemTpe: Type, arg: Expr, inDomain: Boolean)
                   (using generator: TypingGenerator): Check =
       if (!(generator == FreeGenerator || (generator == ContractGenerator && !inDomain)) ||
-          !(ReadUnrolling `unroll` elemTpe) || (tpe.isInstanceOf[MapType] && isQuotientType(elemTpe))) Check.trivial
+          !(ReadUnrolling `unroll` elemTpe)) Check.trivial
       else {
         val b = encodedCond(pathVar)
         val encoder = mkEncoder(localSubst)
@@ -691,13 +691,6 @@ trait TemplateGenerator { self: Templates =>
 
     /** Registers `value` as a representation of the quotient `tpe` under `guardVar`, which is read
       * as itself and isn't related to the values of its type (see [[QuotientTemplates]]). */
-    /** The value `value` of the quotient `tpe` as a map holds it under `guardVar`: it is its own
-      * representative, as the class of what the map holds is what is read. */
-    def stored(guardVar: Variable, tpe: ADTType, value: Expr): Expr = {
-      storeGuarded(guardVar, Equals(quotientClass(tpe, value), value), "stored-quotient")
-      value
-    }
-
     def storeQuotientComparison(guardVar: Variable, tpe: ADTType, v1: Expr, v2: Expr, pol: Option[Boolean]): Unit = {
       val b = encodedCond(guardVar)
       val encoder: Expr => Encoded = mkEncoder(localSubst)
@@ -1113,35 +1106,6 @@ trait TemplateGenerator { self: Templates =>
         }
         app
 
-      // A map of values of a quotient holds representations: its value at a key is the class of
-      // what it holds there. The solvers whose constant maps have literals only then have the
-      // representation of a default that is built from one, and the values that are stored are
-      // their own representatives, so that they are read as they are stored. Maps are compared
-      // by what they hold, so maps whose defaults are distinct representations of a class are
-      // distinct.
-      case FiniteMap(pairs, default, from, to) if isQuotientType(to) =>
-        val tpe = to.asInstanceOf[ADTType]
-        val rpairs = pairs.map { case (k, v) => rec(pathVar, k, None) -> stored(pathVar, tpe, rec(pathVar, v, None)) }
-        val rdefault = rec(pathVar, default, None) match {
-          case v: Variable if quotientBuilds.get(v).exists(rr => exprOps.variablesOf(rr).isEmpty) => quotientBuilds(v)
-          case d => stored(pathVar, tpe, d)
-        }
-        FiniteMap(rpairs, rdefault, from, to)
-
-      case MapUpdated(map, key, value) if isQuotientType(value.getType) =>
-        val tpe = value.getType.asInstanceOf[ADTType]
-        MapUpdated(rec(pathVar, map, None), rec(pathVar, key, None), stored(pathVar, tpe, rec(pathVar, value, None)))
-
-      case ma @ MapApply(map, key) if isQuotientType(ma.getType) =>
-        val tpe = ma.getType.asInstanceOf[ADTType]
-        val held = MapApply(rec(pathVar, map, None), rec(pathVar, key, None))
-        val newExpr = Variable.fresh("abs", tpe, true)
-        storeExpr(newExpr)
-        storeDefinition(pathVar, newExpr, quotientClass(tpe, held), held)
-        storeQuotient(pathVar, tpe, held, newExpr, built = true)
-        quotientBuilds(newExpr) = held
-        newExpr
-
       case adt @ ADT(id, tps, args) if isQuotientType(adt.getType) =>
         // The value of a quotient is the class of its representation, the construction in the
         // datatype of the underlying solver, which the free function of its type gives. Nothing
@@ -1428,9 +1392,6 @@ trait TemplateGenerator { self: Templates =>
       // pick a decomposition whose parts lie outside of the type although the value doesn't, and
       // never completes for collections that may hold infinitely many elements. The keys of maps
       // must be unrefined, as the value of a map at a key outside of `A` must be its default.
-      // a map of values of a quotient holds representations, which are typed where they are read
-      case MapType(from, to) if isQuotientType(to) => Check.trivial
-
       case MapType(from, to) if !(ContractUnrolling `unroll` from) &&
           (generator == MembershipGenerator || (inDomain && (generator == ContractGenerator || ground))) =>
         val (w, choice) = membershipGuard(pathVar)
