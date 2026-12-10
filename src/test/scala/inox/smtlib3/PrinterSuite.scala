@@ -156,6 +156,16 @@ class PrinterSuite extends AnyFunSuite {
       |(assert (and (= (num (rep a)) 1) (= (den (rep a)) 2) (= (num (rep b)) 2) (= (den (rep b)) 4) (not (= a b))))
       |(check-sat)""".stripMargin)
 
+  scriptTest("congruent functions", "unsat")(
+    """(declare-datatype Ratio ((ratio (num Int) (den (! Int :var d :restrict (> d 0))))))
+      |(declare-datatype Frac ((frac (rep Ratio))))
+      |(define-fun same ((a Ratio) (b Ratio)) Bool (= (* (num a) (den b)) (* (num b) (den a))))
+      |(datatype-equality Frac same)
+      |(define-fun top ((x Frac)) Int (num (rep x)))
+      |(congruent top)
+      |(assert (not (= (top (frac (ratio 1 2))) 1)))
+      |(check-sat)""".stripMargin)
+
   scriptTest("unsigned bit-vectors", "unsat")(
     """(declare-const x (! (_ BitVec 8) :unsigned))
       |(declare-const y (_ BitVec 8))

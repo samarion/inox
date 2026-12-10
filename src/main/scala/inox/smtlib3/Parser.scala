@@ -297,6 +297,15 @@ class Parser(reader: Reader, file: Option[File]) extends tip.Parser(reader, file
 
       (None, locs.registerSorts(sorts))
 
+    case Commands.Congruent(sym) =>
+      if (locals.isFunction(sym)) {
+        val fd = locals.symbols.getFunction(locals.getFunction(sym))
+        (None, locals.withSymbols(locals.symbols.withFunctions(Seq(fd.copy(flags = (fd.flags :+ inox.trees.Congruent).distinct)))))
+      } else if (locals.isSort(sym)) {
+        val sort = locals.symbols.getSort(locals.getSort(sym))
+        (None, locals.withSymbols(locals.symbols.withSorts(Seq(sort.copy(flags = (sort.flags :+ inox.trees.Congruent).distinct)))))
+      } else error(s"unknown function or datatype $sym", sym.optPos)
+
     case DatatypeEquality(sortSym, funSym) =>
       if (!locals.isSort(sortSym)) error(s"unknown datatype $sortSym", sortSym.optPos)
       if (!locals.isFunction(funSym)) error(s"unknown function $funSym", funSym.optPos)
@@ -311,7 +320,7 @@ class Parser(reader: Reader, file: Option[File]) extends tip.Parser(reader, file
           fd.getType(using locals.symbols) != BooleanType()) {
         error(s"the equivalence $funSym of $sortSym should take two values of type $tpe and return a Bool", funSym.optPos)
       }
-      // the datatype is the quotient of its values by the function (see [[ast.Definitions.IsQuotient]])
+      // the datatype is the quotient of the values of its field by the function (see [[ast.Definitions.IsQuotient]])
       val newSort = sort.copy(flags = sort.flags.filter { case IsQuotient(_) => false case _ => true } :+ IsQuotient(fd.id))
       (None, locals.withSymbols(locals.symbols.withSorts(Seq(newSort))))
 

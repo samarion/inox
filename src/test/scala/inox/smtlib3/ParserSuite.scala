@@ -356,6 +356,16 @@ class ParserSuite extends AnyFunSuite {
     val Seq(sort) = program.symbols.sorts.values.toSeq.filter(_.id.name == "Frac"): @unchecked
     assert(sort.flags.exists(_.isInstanceOf[IsQuotient]))
 
+    // a congruent function reads a value as the one it is built from
+    val halves = frac +
+      """(define-fun half () Frac (frac (ratio 1 2)))
+        |(define-fun top ((x Frac)) Int (num (rep x)))
+        |""".stripMargin
+    assertUNSAT(halves + "(congruent top)\n(assert (not (= (top half) 1)))\n(check-sat)")
+    val (flagged, _) = parseOne(halves + "(congruent top)\n(congruent Frac)\n(assert (= a b))\n(check-sat)")
+    assert(flagged.symbols.functions.values.exists(fd => fd.id.name == "top" && fd.flags.contains(Congruent)))
+    assert(flagged.symbols.sorts.values.exists(s => s.id.name == "Frac" && s.flags.contains(Congruent)))
+
     intercept[tip.MissformedTIPException] {
       parse(frac.replace("Bool (=", "Int (ite (=").replace("(den a))))", "(den a))) 1 0))") + "(check-sat)")
     }
