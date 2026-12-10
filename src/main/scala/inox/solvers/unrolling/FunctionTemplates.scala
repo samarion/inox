@@ -150,9 +150,19 @@ trait FunctionTemplates { self: Templates =>
         case _ => OrderedMap.empty
       }
 
+      // The representation that the call is read as, where it is read as it is built, is a
+      // function of its arguments (see [[quotientCallRepresentation]])
+      val callRepresentation: Types = quotientCallRepresentation(tfd, fdArgs) match {
+        case Some(rep) =>
+          val encoder = mkEncoder(substMap ++ bodyClauses.condVars ++ bodyClauses.exprVars)
+          OrderedMap(pathVar._2 -> scala.collection.immutable.ListSet[Typing](
+            Typing(tfd.getType, encoder(call), QuotientTerm(encoder(rep)))))
+        case None => OrderedMap.empty
+      }
+
       val tmplClauses: TemplateClauses = {
         val result = self.fold(Equals(call, p): Expr)((v, _) => Implies(Not(orJoin(v +: diverging)), Equals(call, p)))
-        val clauses0 = (bodyClauses + (start -> result, ClauseTag("function", "body"))).copy(types = bodyClauses.types `merge` builtResult)
+        val clauses0 = (bodyClauses + (start -> result, ClauseTag("function", "body"))).copy(types = bodyClauses.types `merge` builtResult `merge` callRepresentation)
         val clauses = self.fold(clauses0)(s => clauses0.copy(exprVars = clauses0.exprVars + s))
 
         // Register the function's return as a contract typing to enable

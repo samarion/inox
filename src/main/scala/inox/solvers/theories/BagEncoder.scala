@@ -33,7 +33,7 @@ private class BagTheory[Trees <: ast.Trees](val trees: Trees) {
   // A bag is the class of a tree of bag operations, under the equivalence of the trees that have
   // the same multiplicities. The tree is a sort of its own, so that the operands of an operation
   // are part of the representation of its result, and only the bags that the program holds are
-  // values of the quotient. A bag that isn't a construction is an operand as the tree of its representative.
+  // values of the quotient. A bag that isn't a construction is an operand as the tree it is read as.
   val BagID  = FreshIdentifier("Bag")
   val TreeID = FreshIdentifier("BagTree")
   val tree = FreshIdentifier("tree")

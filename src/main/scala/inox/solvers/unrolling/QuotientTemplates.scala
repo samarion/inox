@@ -273,7 +273,28 @@ trait QuotientTemplates { self: Templates =>
     } yield clause
   }
 
-  private def readQuotient(blocker: Encoded, read: QuotientReading): Clauses = {
+  /** Records that the value `value`, a call, is built from the representation `rep`, a function
+    * of the arguments of the call, which the reads of the value as it is built are equal to. */
+  def registerQuotientTerm(blocker: Encoded, tpe: Type, value: Encoded, rep: Encoded): Clauses = {
+    val state = quotientManager.state.get
+    if (state.terms.contains(value)) Seq.empty else {
+      quotientManager.state.update(s => s.copy(terms = s.terms.updated(value, rep)))
+      state.builtReads.getOrElse(value, Seq.empty).flatMap { case (b, r) => readTerm(b, tpe.asInstanceOf[ADTType], value, r, rep) }
+    }
+  }
+
+  // the read `rep` of `value` is the representation `term` of the call that `value` is
+  private def readTerm(blocker: Encoded, tpe: ADTType, value: Encoded, rep: Encoded, term: Encoded): Clauses =
+    Rule.Unfold(QuotientReadTemplate(tpe, true), blocker, Seq(Left(value), Left(rep), Left(term)), None).clauses
+
+  private def readQuotient(blocker: Encoded, read: QuotientReading): Clauses =
+    readQuotient0(blocker, read) ++ (if (!read.built) Seq.empty else {
+      quotientManager.state.update(s => s.copy(builtReads =
+        s.builtReads.updated(read.value, s.builtReads.getOrElse(read.value, Seq.empty) :+ (blocker, read.rep))))
+      quotientManager.state.get.terms.get(read.value).toSeq.flatMap(rep => readTerm(blocker, read.tpe, read.value, read.rep, rep))
+    })
+
+  private def readQuotient0(blocker: Encoded, read: QuotientReading): Clauses = {
     val clauses = builtFrom(read.tpe, read.value) match {
       case Some(r) =>
         // the fields of the read that are values of quotients are terms of the values that the
@@ -721,6 +742,8 @@ trait QuotientTemplates { self: Templates =>
     merged: Set[(Encoded, Encoded)] = OrderedSet.empty,
     branches: Map[Encoded, Seq[(Encoded, Encoded, Boolean)]] = OrderedMap.empty,
     direct: Map[(Encoded, Encoded), Encoded] = OrderedMap.empty,
+    terms: Map[Encoded, Encoded] = OrderedMap.empty,
+    builtReads: Map[Encoded, Seq[(Encoded, Encoded)]] = OrderedMap.empty,
     tied: Set[Encoded] = OrderedSet.empty)
 
   private[unrolling] object quotientManager extends Manager {

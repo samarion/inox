@@ -151,6 +151,14 @@ trait TypeTemplates { self: Templates =>
       QuotientRead(substituter(rep), built)
   }
 
+  /** The representation `rep` that the value of a quotient that is the typing's argument, a call,
+    * is built from, as a function of the arguments of the call (see
+    * [[TemplateGenerator.quotientCallRepresentation]]). */
+  case class QuotientTerm(rep: Encoded) extends TemplateInstantiator {
+    def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): TemplateInstantiator =
+      QuotientTerm(substituter(rep))
+  }
+
   /** The comparison of the value of a quotient that is the typing's argument with the value
     * `other`, whose clauses say what their equality means: both ways without a polarity, and
     * otherwise for an equality that holds (`Some(true)`) or one that doesn't. */
@@ -212,6 +220,7 @@ trait TypeTemplates { self: Templates =>
       case QuotientBranch(_, _) => true
       case QuotientRead(_, _) => true
       case QuotientResult(_) => true
+      case QuotientTerm(_) => true
     }
   }
 
@@ -291,6 +300,8 @@ trait TypeTemplates { self: Templates =>
         registerQuotientRead(blocker, tpe, arg, rep, built)
       case Typing(tpe, arg, QuotientResult(abs)) =>
         registerQuotientResult(blocker, tpe, arg, abs)
+      case Typing(tpe, arg, QuotientTerm(rep)) =>
+        registerQuotientTerm(blocker, tpe, arg, rep)
     }
   }
 
@@ -402,6 +413,7 @@ trait TypeTemplates { self: Templates =>
     case QuotientBranch(abs, total) => registerQuotientBranch(blocker, typing.tpe, typing.arg, abs, total)
     case QuotientRead(rep, built) => registerQuotientRead(blocker, typing.tpe, typing.arg, rep, built)
     case QuotientResult(abs) => registerQuotientResult(blocker, typing.tpe, typing.arg, abs)
+    case QuotientTerm(rep) => registerQuotientTerm(blocker, typing.tpe, typing.arg, rep)
     case _ => instantiateTypeConstraint(blocker, typing)
   }
 

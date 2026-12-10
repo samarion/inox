@@ -190,6 +190,39 @@ trait TemplateGenerator { self: Templates =>
     UninterpretedCall(id, Seq(), Seq(rep), ft)
   }
 
+  private val quotientMentions: MutableMap[Type, Boolean] = MutableOrderedMap.empty
+
+  /** Whether a quotient is part of `tpe`, or of the types of the fields of its sorts, in any
+    * position: equal values of `tpe`, functions included, may then be built from several
+    * representations. */
+  private def mentionsQuotient(tpe: Type): Boolean = quotientMentions.getOrElseUpdate(tpe, {
+    val seen = scala.collection.mutable.LinkedHashSet.empty[ADTType]
+    def rec(tpe: Type): Boolean = typeOps.exists {
+      case adt: ADTType => adt.getSort.definition.isQuotient ||
+        (seen.add(adt) && adt.getSort.constructors.exists(_.fields.exists(vd => rec(vd.tpe))))
+      case _: TypeParameter => true
+      case _ => false
+    } (tpe)
+    rec(tpe)
+  })
+
+  /** The first-order functions of the underlying solver that map the arguments of the calls of a
+    * function to the representation that their result, a value of a quotient, is built from. */
+  protected val quotientCallFunctions: MutableMap[(Identifier, Seq[Type]), (Identifier, FunctionType)] = MutableOrderedMap.empty
+
+  /** The representation that the result of the call of `tfd` on `args` is built from, if it is a
+    * value of a quotient, as an application of a function of the underlying solver: the calls on
+    * equal arguments then have the same one, whichever terms the arguments are. This holds of
+    * the arguments that hold no value of a quotient, as equal values of a quotient may be built
+    * from several representations. */
+  protected def quotientCallRepresentation(tfd: TypedFunDef, args: Seq[Expr]): Option[Expr] =
+    if (isQuotientType(tfd.getType) && tfd.tps.forall(tp => typeOps.typeParamsOf(tp).isEmpty) &&
+        !tfd.params.exists(vd => mentionsQuotient(vd.tpe))) {
+      val (id, ft) = quotientCallFunctions.getOrElseUpdate(tfd.id -> tfd.tps,
+        (FreshIdentifier("rep" + tfd.id.name, true), FunctionType(tfd.params.map(_.getType), tfd.getType)))
+      Some(UninterpretedCall(id, Seq(), args, ft))
+    } else None
+
   private def uninterpretedFunction(uc: UninterpretedCall): Variable =
     uninterpretedFunctions.getOrElseUpdate(uc.id -> uc.tps, {
       uninterpretedTypes(uc.id -> uc.tps) = uc.tpe
@@ -822,9 +855,6 @@ trait TemplateGenerator { self: Templates =>
       SeqUtils.groupWhile(parts zip facts)(isSimple(_, _)).map(_.map(_._1))
     }
 
-    // whether the expression being encoded is part of the representation of a construction
-    var operandReads = false
-
     // The representation of the value `e` of a quotient, a value of the datatype of its type in
     // the underlying solver: the one that the value is built from if it is built here, and
     // otherwise a variable that is defined once the value is known (see [[QuotientTemplates]])
@@ -836,13 +866,6 @@ trait TemplateGenerator { self: Templates =>
       val built = builtQuotientReads || sort.flags.contains(Congruent)
       rec(pathVar, e, None) match {
       case v: Variable if built && builder.quotientBuilds.contains(v) => builder.quotientBuilds(v)
-      // The representative of a value that is an operand of a construction is the value itself,
-      // as the solver has it, when the equivalence of its quotient quantifies: the class that is
-      // built is the same whichever representative the operand has, and such an equivalence
-      // compares the representations without looking into them. An equivalence that recurses
-      // over the representations has to know them, as it has no end on a representative that
-      // nothing is known of.
-      case re if built && operandReads && inlinedEquality(sort.quotient.get.id) => re
       case re => builder.quotientReads.getOrElseUpdate(pathVar -> re, {
         val newExpr = Variable.fresh("rep", e.getType, true)
         builder.storeExpr(newExpr)
@@ -1123,9 +1146,7 @@ trait TemplateGenerator { self: Templates =>
         // datatype of the underlying solver, which the free function of its type gives. Nothing
         // is said of its representative until it is read (see below).
         val tpe = adt.getType.asInstanceOf[ADTType]
-        val outer = operandReads
-        operandReads = true
-        val rr = try ADT(id, tps, args.map(rec(pathVar, _, None))) finally operandReads = outer
+        val rr = ADT(id, tps, args.map(rec(pathVar, _, None)))
         // A representation without variables builds the same value wherever it is built, which
         // has one symbol for all the instances of the templates that build it: a symbol for each
         // would be another term for each, on which a quantifier that builds the value would be
@@ -1187,7 +1208,10 @@ trait TemplateGenerator { self: Templates =>
         storeDefinition(pathVar, newExpr, Equals(re1, re2))
         // the values are equal when the representations that they are built from are equivalent
         val repId = tpe.getSort.definition.representation.id
-        val call = FunctionInvocation(eqv.id, tpe.tps, Seq(re1, re2).map(ADTSelector(_, repId)))
+        // The representations are read once, here, and not in the body of an equivalence that
+        // quantifies, where each instance of the quantifier would read them again
+        val reps = withBuiltQuotientReads(true)(Seq(re1, re2).map(re => rec(pathVar, ADTSelector(re, repId), None)))
+        val call = FunctionInvocation(eqv.id, tpe.tps, reps)
         val known = pol.filter(_ => inlinedEquality(eqv.id))
         val definition = withBuiltQuotientReads(true) {
           if (known.isDefined) rec(pathVar, call.inlined, pol) else {
