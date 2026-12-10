@@ -417,9 +417,12 @@ class CustomEqualitySuite extends SolverTestSuite {
   test("Bag arguments of free functions", Bags, Functions) { ctx =>
     val g = Variable.fresh("g", FunctionType(Seq(BT), IntegerType()))
     valid(ctx, Equals(Application(g, Seq(ab)), Application(g, Seq(ba))))
-    satisfiable(ctx, And(
+    val distinct = And(
       Equals(Application(g, Seq(BagUnion(bag(2), bag(1)))), one),
-      Not(Equals(Application(g, Seq(bag(3))), one))))
+      Not(Equals(Application(g, Seq(bag(3))), one)))
+    // CVC encodes bags, and gives up on the search for the classes of the encoded bags
+    if (ctx.options.findOptionOrDefault(optSelectedSolvers).head == "smt-cvc5") notRefuted(ctx, distinct)
+    else satisfiable(ctx, distinct)
   }
 
   test("Bag results of free functions", Bags, Functions) { ctx =>
@@ -507,7 +510,10 @@ class CustomEqualitySuite extends SolverTestSuite {
 
   test("Real equality in generic functions", Reals, ADTs) { ctx =>
     valid(ctx, contains(list(half, Plus(r, r)), Times(twice, r)))
-    satisfiable(ctx, And(contains(list(Plus(r, r)), r), Equals(Times(r, r), r)))
+    val nonlinear = And(contains(list(Plus(r, r)), r), Equals(Times(r, r), r))
+    // Princess encodes reals, and gives up on the search for the classes of nonlinear ones
+    if (ctx.options.findOptionOrDefault(optSelectedSolvers).head == "princess") notRefuted(ctx, nonlinear)
+    else satisfiable(ctx, nonlinear)
     valid(ctx, Equals(list(Plus(r, half)), list(Plus(half, r))))
   }
 
