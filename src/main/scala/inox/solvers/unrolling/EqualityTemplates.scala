@@ -43,26 +43,9 @@ trait EqualityTemplates { self: Templates =>
 
   /** Whether the equality of `tpe` is unrolled (see [[ast.TypeOps.unrollEquality]]). The equality
     * clauses between lambdas compare their closures with `registeredEquality` (see [[LambdaTemplates]]). */
-  def unrollEquality(tpe: Type): Boolean =
-    equalityCaches.unroll.getOrElseUpdate(tpe, symbols.unrollEquality(tpe))
-
-  private lazy val hasCustomEqualities: Boolean = sorts.values.exists(_.flags.exists {
-    case HasADTEquality(_) => true
-    case _ => false
-  })
-
-  /** Whether `tpe` contains a set, bag or map whose elements (or keys) require equality unrolling.
-    *
-    * The solvers compare these elements structurally (e.g. membership in an SMT set), which
-    * disagrees with the custom equality. We therefore reject such types instead of producing
-    * spurious counterexamples or proofs.
-    */
-  def unsupportedContainer(tpe: Type): Boolean = hasCustomEqualities && typeOps.exists {
-    case SetType(base) => unrollEquality(base)
-    case BagType(base) => unrollEquality(base)
-    case MapType(from, _) => unrollEquality(from)
-    case _ => false
-  } (tpe)
+  // No type has an equality of its own since quotients replaced the equality functions of
+  // sorts: the solvers compare every value with their own equality.
+  def unrollEquality(tpe: Type): Boolean = false
 
   def equalitySymbol(tpe: Type): (Variable, Encoded) = {
     equalityCaches.symbols.getOrElseUpdate(tpe, {
@@ -99,15 +82,11 @@ trait EqualityTemplates { self: Templates =>
         case adt: ADTType =>
           val sort = adt.getSort
 
-          if (sort.hasEquality) {
-            sort.equality.get.applied(args)
-          } else {
-            orJoin(sort.constructors.map { tcons =>
-              val instCond = and(isCons(e1, tcons.id), isCons(e2, tcons.id))
-              val fieldConds = tcons.fields.map(vd => Equals(ADTSelector(e1, vd.id), ADTSelector(e2, vd.id)))
-              andJoin(instCond +: fieldConds)
-            })
-          }
+          orJoin(sort.constructors.map { tcons =>
+            val instCond = and(isCons(e1, tcons.id), isCons(e2, tcons.id))
+            val fieldConds = tcons.fields.map(vd => Equals(ADTSelector(e1, vd.id), ADTSelector(e2, vd.id)))
+            andJoin(instCond +: fieldConds)
+          })
 
         case TupleType(tps) =>
           andJoin(tps.indices.map(i => Equals(TupleSelect(e1, i + 1), TupleSelect(e2, i + 1))))

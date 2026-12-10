@@ -509,7 +509,7 @@ class SemanticsSuite extends AnyFunSuite {
     import dsl._
     val (parityId, evenId, eqId, nId) = (FreshIdentifier("Parity"), FreshIdentifier("P"), FreshIdentifier("eq"), FreshIdentifier("n"))
     // integers, up to their parity
-    val Parity = mkSort(parityId, HasADTEquality(eqId))() { _ => Seq((evenId, Seq(ValDef(nId, IntegerType())))) }
+    val Parity = mkSort(parityId, IsQuotient(eqId))() { _ => Seq((evenId, Seq(ValDef(nId, IntegerType())))) }
     val eq = mkFunDef(eqId)() { _ =>
       (Seq("a" :: T(parityId)(), "b" :: T(parityId)()), BooleanType(), { case Seq(a, b) =>
         Modulo(a.getField(nId), E(BigInt(2))) === Modulo(b.getField(nId), E(BigInt(2)))

@@ -312,7 +312,6 @@ trait Definitions { self: Trees =>
         val tpe = ADTType(sort.id, eqv.typeArgs)
         if (eqv.params.map(_.tpe) != Seq(tpe, tpe) || eqv.returnType != BooleanType())
           fail("its equivalence isn't a predicate on two of its values")
-        if (sort.hasEquality) fail("a quotient has no equality of its own")
       }
     }
 
@@ -493,9 +492,6 @@ trait Definitions { self: Trees =>
   /** Denotes that this adt is refined by invariant ''id'' */
   sealed case class HasADTInvariant(id: Identifier) extends Flag("invariant", Seq(id))
 
-  /** Denotes that this adt has an overriden equality relation given by ''id'' */
-  sealed case class HasADTEquality(id: Identifier) extends Flag("equality", Seq(id))
-
   /** Denotes that this adt is the quotient of its values by the equivalence ''id'', a function of
     * two of them.
     *
@@ -561,12 +557,6 @@ trait Definitions { self: Trees =>
       flags.collectFirst { case HasADTInvariant(id) => s.getFunction(id) }
 
     def hasInvariant(using Symbols): Boolean = invariant.isDefined
-
-    /** An equality relation defined on this [[ADTSort]] */
-    def equality(using s: Symbols): Option[FunDef] =
-      flags.collectFirst { case HasADTEquality(id) => s.getFunction(id) }
-
-    def hasEquality(using Symbols): Boolean = equality.isDefined
 
     /** The equivalence of which this [[ADTSort]] is the quotient (see [[IsQuotient]]) */
     def quotient(using s: Symbols): Option[FunDef] =
@@ -639,11 +629,6 @@ trait Definitions { self: Trees =>
     private val _invariant = Lazy(definition.invariant.map(_.typed(tps)))
 
     @inline def hasInvariant: Boolean = invariant.isDefined
-
-    @inline def equality: Option[TypedFunDef] = _equality.get
-    private val _equality = Lazy(definition.equality.map(_.typed(tps)))
-
-    @inline def hasEquality: Boolean = equality.isDefined
 
     @inline def tpSubst: Map[TypeParameter, Type] = _tpSubst.get
     private val _tpSubst = Lazy((definition.typeArgs zip tps).toOrderedMap.filter(tt => tt._1 != tt._2))

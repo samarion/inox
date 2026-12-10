@@ -789,8 +789,6 @@ trait TemplateGenerator { self: Templates =>
     facts: Set[Expr] = OrderedSet.empty
   ): (Expr, TemplateClauses) = {
     exprOps.preTraversal {
-      case e if unsupportedContainer(e.getType) =>
-        throw new Unsupported(s"${e.getType.asString} relies on a custom equality inside a set, bag or map")
       case _ =>
     } (expr)
 
@@ -1083,27 +1081,8 @@ trait TemplateGenerator { self: Templates =>
         val re1 = rec(pathVar, e1, pol)
         val re2 = rec(pathVar, e2, pol)
         val app = Application(v, Seq(re1, re2))
-        // The equality of a sort is unfolded without a polarity, like the body of a function
-        // (see [[EqualityTemplate]]). Where the polarity of the equality is known, the body of an
-        // equality function that quantifies is encoded here instead, at that polarity, as what
-        // the equality symbol is of these terms: the equality is not unfolded, and still has
-        // the rules of its symbol (see [[instantiateEquality]]).
-        (e1.getType, pol) match {
-          case (adt: ADTType, Some(_)) if adt.getSort.hasEquality && inlinedEquality(adt.getSort.equality.get.id) =>
-            storeEquality(pathVar, re1, re2, defined = true)
-            val definition = adt.getSort.equality.get.applied(Seq(re1, re2)).inlined
-            rec(pathVar, definition, pol) match {
-              // an equality that holds has its axioms, and nothing else to say
-              case BooleanLiteral(true) =>
-              case encoded =>
-                storeGuarded(pathVar, Equals(app, encoded), "inlined-equality")
-                // the application of the equality symbol means the call of the equality function,
-                // whose body the clause encodes
-                storeMeaning(app, adt.getSort.equality.get.applied(Seq(re1, re2)))
-            }
-          case _ =>
-            storeEquality(pathVar, re1, re2)
-        }
+        // the equality is unfolded without a polarity, like the body of a function (see [[EqualityTemplate]])
+        storeEquality(pathVar, re1, re2)
         app
 
       case adt @ ADT(id, tps, args) if isQuotientType(adt.getType) =>

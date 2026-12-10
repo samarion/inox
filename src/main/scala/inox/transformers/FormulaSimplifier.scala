@@ -67,10 +67,10 @@ trait FormulaSimplifier extends SimplifierWithPath { self =>
   private val suspendedCallees = ConcurrentLookupMap.empty[Identifier, Set[Identifier]]
   private val suspendedRecursions = ConcurrentLookupMap.empty[Identifier, Boolean]
 
-  // the functions that `e` calls: an equality of a sort calls its equality function
+  // the functions that `e` calls: an equality of a quotient calls its equivalence
   private def calledIn(e: Expr): Set[Identifier] = collect[Identifier] {
     case fi: FunctionInvocation => OrderedSet(fi.id)
-    case Equals(IsTyped(_, adt: ADTType), _) if adt.getSort.hasEquality => OrderedSet(adt.getSort.equality.get.id)
+    case Equals(IsTyped(_, adt: ADTType), _) if adt.getSort.definition.isQuotient => OrderedSet(adt.getSort.definition.quotient.get.id)
     case _ => OrderedSet.empty
   } (e)
 

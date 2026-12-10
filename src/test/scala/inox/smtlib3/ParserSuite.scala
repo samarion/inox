@@ -353,7 +353,7 @@ class ParserSuite extends AnyFunSuite {
 
     val (program, _) = parseOne(frac + "(assert (= a b))\n(check-sat)")
     val Seq(sort) = program.symbols.sorts.values.toSeq: @unchecked
-    assert(sort.flags.exists(_.isInstanceOf[HasADTEquality]))
+    assert(sort.flags.exists(_.isInstanceOf[IsQuotient]))
 
     intercept[tip.MissformedTIPException] {
       parse(frac.replace("Bool (=", "Int (ite (=").replace("(den a))))", "(den a))) 1 0))") + "(check-sat)")

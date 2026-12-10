@@ -5,7 +5,7 @@ package solvers
 
 import Feature._
 
-/** Equalities on sorts with a custom equality (`HasADTEquality`): the sorts of a program, and
+/** Equalities on sorts with a custom equality (`IsQuotient`): the sorts of a program, and
   * those of the encodings of bags on the solvers that use the `BagEncoder`, and of reals and sets
   * on Princess.
   *
@@ -161,7 +161,7 @@ class CustomEqualitySuite extends SolverTestSuite {
   val keyNID = FreshIdentifier("n")
   val keyTagID = FreshIdentifier("tag")
   val keyEqID = FreshIdentifier("keyEq")
-  val keySort = mkSort(keyID, HasADTEquality(keyEqID))() { _ =>
+  val keySort = mkSort(keyID, IsQuotient(keyEqID))() { _ =>
     Seq((keyCons, Seq(ValDef(keyNID, IntegerType()), ValDef(keyTagID, IntegerType()))))
   }
   val keyEqFd = mkFunDef(keyEqID)() { _ => (
@@ -177,7 +177,7 @@ class CustomEqualitySuite extends SolverTestSuite {
   val elemsID = FreshIdentifier("elems")
   val tagID = FreshIdentifier("tag")
   val taggedEqID = FreshIdentifier("taggedEq")
-  val taggedSort = mkSort(taggedID, HasADTEquality(taggedEqID))() { _ =>
+  val taggedSort = mkSort(taggedID, IsQuotient(taggedEqID))() { _ =>
     Seq((taggedCons, Seq(ValDef(elemsID, SetType(IntegerType())), ValDef(tagID, IntegerType()))))
   }
   val taggedEqFd = mkFunDef(taggedEqID)() { _ => (
@@ -753,7 +753,8 @@ class CustomEqualitySuite extends SolverTestSuite {
     valid(ctx, Equals(tagged(es, 1), tagged(es, 2)))
     valid(ctx, Implies(Equals(s.getField(elemsID), t.getField(elemsID)), Equals(s, t)))
     notRefuted(ctx, Not(Equals(s, t)))
-    notRefuted(ctx, And(Equals(s, t), Not(Equals(s.getField(tagID), t.getField(tagID)))))
+    // equal values of a quotient are one class, which has one representative
+    valid(ctx, Implies(Equals(s, t), Equals(s.getField(tagID), t.getField(tagID))))
   }
 
   test("A quantified equality without a polarity", ADTs, Sets, Quantifiers) { ctx =>
@@ -779,16 +780,6 @@ class CustomEqualitySuite extends SolverTestSuite {
     def deep(x: Expr): Expr = FunctionInvocation(deepTaggedID, Seq(), Seq(x, n))
     valid(bounded(ctx), Implies(Equals(s, t), Equals(deep(s), deep(t))))
     notRefuted(bounded(ctx), And(Not(Equals(s, t)), Not(Equals(deep(s), deep(t)))))
-  }
-
-  test("Types whose equality is unrolled") { ctx =>
-    for ((name, hold) <- keyHolders) assert(symbols.unrollEquality(hold(k1).getType), name)
-    assert(symbols.unrollEquality(T(listID)(T(listID)(KT))))
-    assert(!symbols.unrollEquality(T(listID)(IntegerType())))
-    assert(!symbols.unrollEquality(T(listID)(T(listID)(IntegerType()))))
-    // the type argument only appears in the parameter of a function
-    assert(!symbols.unrollEquality(T(callbackID)(KT)))
-    assert(!symbols.unrollEquality(T(listID)(T(callbackID)(KT))))
   }
 
   test("Evaluation of key equality within sets and maps") { ctx =>

@@ -72,8 +72,8 @@ object Embedding {
   def propEquality(t: Type)(using Symbols): Option[TypedFunDef] = propEquality(t, Set.empty)
 
   private def propEquality(t: Type, seen: Set[Identifier])(using symbols: Symbols): Option[TypedFunDef] = t match {
-    case adt: ADTType if adt.getSort.hasEquality =>
-      val tfd = adt.getSort.equality.get
+    case adt: ADTType if adt.getSort.definition.isQuotient =>
+      val tfd = adt.getSort.definition.quotient.get.typed(adt.tps)
       if (!seen(tfd.id) && isProposition(tfd.fd.fullBody, seen + tfd.id, Set.empty)) Some(tfd) else None
     case _ => None
   }
@@ -292,7 +292,7 @@ object Embedding {
         case scala.Some(id) => S.Some(id)
         case scala.None => S.None()
       }
-      S.Sort(s.id, list(s.tparams.map(_.id)), option(s.invariant.map(_.id)), option(s.equality.map(_.id)))
+      S.Sort(s.id, list(s.tparams.map(_.id)), option(s.invariant.map(_.id)), option(s.quotient.map(_.id)))
     }),
     S.Nil(),
     S.NoFunctionEquality(),

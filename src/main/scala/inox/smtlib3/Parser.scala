@@ -307,7 +307,8 @@ class Parser(reader: Reader, file: Option[File]) extends tip.Parser(reader, file
           fd.getType(using locals.symbols) != BooleanType()) {
         error(s"the equality $funSym of $sortSym should take two values of type $tpe and return a Bool", funSym.optPos)
       }
-      val newSort = sort.copy(flags = sort.flags.filter { case HasADTEquality(_) => false case _ => true } :+ HasADTEquality(fd.id))
+      // the datatype is the quotient of its values by the function (see [[ast.Definitions.IsQuotient]])
+      val newSort = sort.copy(flags = sort.flags.filter { case IsQuotient(_) => false case _ => true } :+ IsQuotient(fd.id))
       (None, locals.withSymbols(locals.symbols.withSorts(Seq(newSort))))
 
     case DefineFun(funDef) =>

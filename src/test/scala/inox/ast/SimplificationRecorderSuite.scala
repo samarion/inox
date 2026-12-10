@@ -57,7 +57,7 @@ class SimplificationRecorderSuite extends AnyFunSuite with DatastructureUtils {
   val idf = new FunDef(idfID, Seq(), Seq(), FunctionType(Seq(IntegerType()), IntegerType()), Lambda(Seq(n), n.toVariable), Seq())
   // a sort with an equality, which quantifies
   val (wrapID, wrapConsID, wrapEqID, unwrap) = (FreshIdentifier("Wrap"), FreshIdentifier("Wrap"), FreshIdentifier("wrapEq"), FreshIdentifier("unwrap"))
-  val wrap = new ADTSort(wrapID, Seq(), Seq(new ADTConstructor(wrapConsID, wrapID, Seq(ValDef(unwrap, IntegerType())))), Seq(HasADTEquality(wrapEqID)))
+  val wrap = new ADTSort(wrapID, Seq(), Seq(new ADTConstructor(wrapConsID, wrapID, Seq(ValDef(unwrap, IntegerType())))), Seq(IsQuotient(wrapEqID)))
   val (wa, wb, wk) = (ValDef.fresh("a", ADTType(wrapID, Seq())), ValDef.fresh("b", ADTType(wrapID, Seq())), ValDef.fresh("k", IntegerType()))
   val wrapEq = new FunDef(wrapEqID, Seq(), Seq(wa, wb), BooleanType(),
     Forall(Seq(wk), Equals(GreaterThan(ADTSelector(wa.toVariable, unwrap), wk.toVariable), GreaterThan(ADTSelector(wb.toVariable, unwrap), wk.toVariable))), Seq())
