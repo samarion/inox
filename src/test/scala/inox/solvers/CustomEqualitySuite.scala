@@ -434,7 +434,10 @@ class CustomEqualitySuite extends SolverTestSuite {
   }
 
   test("Bags within maps", Bags, Maps) { ctx =>
-    valid(ctx, Equals(MapApply(FiniteMap(Seq(one -> ab), bag(), IntegerType(), BT), one), ba))
+    val e = Equals(MapApply(FiniteMap(Seq(one -> ab), bag(), IntegerType(), BT), one), ba)
+    // CVC has constant maps of literals only, which the value of a quotient is not
+    if (ctx.options.findOptionOrDefault(optSelectedSolvers).head == "smt-cvc5") notDisproved(ctx, e)
+    else valid(ctx, e)
   }
 
   test("Bags as set elements and map keys", Bags, Sets, Maps) { ctx =>
