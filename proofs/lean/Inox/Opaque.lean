@@ -155,6 +155,7 @@ partial def sortOf (st : St) (loc : List (String × Sexp)) : Sexp → Option Sex
       | some e, some s => some (mkFpSort e s)
       | _, _ => none
     else none
+  | .expr (.atom "_" :: .expr [.atom "@const", _, .expr (.atom "->" :: Ss)] :: _) => Ss.getLast?
   | .expr [.expr [.atom "as", .atom "const", S], _] => some S
   | .expr [.atom "as", _, S] => some S
   | .expr (.expr [.atom "as", _, S] :: _) => some S
@@ -177,7 +178,7 @@ partial def sortOf (st : St) (loc : List (String × Sexp)) : Sexp → Option Sex
       | _, _ => none
     else none
   | .expr (.expr [.atom "_", .atom op, .atom w] :: args) =>
-    if op == "fp.to_sbv" || op == "fp.to_ubv" then w.toNat?.map bvSort
+    if ["fp.to_sbv", "fp.to_ubv", "fp.to_sbv_total", "fp.to_ubv_total"].contains op then w.toNat?.map bvSort
     else if op == "extract" then none
     else if op == "zero_extend" || op == "sign_extend" then
       match args, w.toNat? with
@@ -302,6 +303,19 @@ partial def absTerm (loc : List (String × Sexp)) (t : Sexp) : M Sexp := do
   -- cvc5 prints with its sort but without the term it is of, so that two of them can't be told
   -- apart: each occurrence is a constant of its own, which steps make values at which what cvc5
   -- concludes of them holds, where some values make it hold (`witnessSteps`)
+  | .expr (.atom "_" :: .expr [.atom "@const", .atom n, .expr (.atom "->" :: Ss)] :: args) => do
+      -- SCRATCH: cvc5's function for the unspecified results of a conversion, applied
+      let Ss' ← Ss.mapM absSort
+      let name := s!"inox.fpconst!{n}"
+      declareFun name (Ss'.dropLast) Ss'.getLast!
+      return .expr (.atom name :: (← args.mapM (absTerm loc)))
+  | .expr [.atom "@fp.RMBITBLAST", _] => do
+      -- SCRATCH: the bits of a rounding mode, of a term rather than a sort
+      let i := (← get).skolems
+      modify fun st => { st with skolems := i + 1 }
+      let name := s!"inox.fpsk!{i}"
+      declareFun name [] (bvSort 5)
+      return .atom name
   | .expr [.atom k, S] =>
     if k.startsWith "@fp." then
       let i := (← get).skolems
@@ -360,7 +374,7 @@ partial def absApp (loc : List (String × Sexp)) (t : Sexp) : M Sexp := do
   | .expr (.expr [.atom "_", .atom op, .atom w] :: args) =>
     let args' ← args.mapM (absTerm loc)
     let same := Sexp.expr (.expr [.atom "_", .atom op, .atom w] :: args')
-    if op == "fp.to_sbv" || op == "fp.to_ubv" then
+    if ["fp.to_sbv", "fp.to_ubv", "fp.to_sbv_total", "fp.to_ubv_total"].contains op then
       match w.toNat? with
       | some w' => return orSame (← opApp s!"inox.{op}!{w}" loc args args' (bvSort w')) same
       | none => return same
@@ -376,7 +390,7 @@ partial def smtIndexed : Sexp → Sexp
     let nums := rest.takeWhile (fun a => match a with | .atom a => isNumeral a | _ => false)
     if (op == "to_fp" || op == "to_fp_unsigned") && nums.length == 2 && rest.length > 2 then
       .expr (.expr (.atom "_" :: .atom op :: nums) :: rest.drop 2)
-    else if (op == "fp.to_sbv" || op == "fp.to_ubv") && nums.length ≥ 1 && rest.length > 1 then
+    else if ["fp.to_sbv", "fp.to_ubv", "fp.to_sbv_total", "fp.to_ubv_total"].contains op && nums.length ≥ 1 && rest.length > 1 then
       .expr (.expr [.atom "_", .atom op, rest.head!] :: rest.drop 1)
     else .expr (.atom op :: rest)
   | .expr items => .expr (items.map smtIndexed)
