@@ -247,9 +247,10 @@ class QuotientSuite extends UnrollingTestSuite {
     unsat(Not(E(firstID)(abs(x)) === x.getField(aID)))
   }
   test("the representative of a value that a call builds is its representation") {
-    // the value is known once the call is unfolded, whichever of the call and the read comes first
-    unsat(Not(E(swapID)(abs(x)).getField(repID) === ADT(pairID, Seq(), Seq(x.getField(bID), x.getField(aID)))))
-    unsat(Not(E(firstID)(E(swapID)(E(swapID)(abs(pair(1, 2))))) === E(BigInt(1))))
+    // the representative that is read of the value is equivalent to the representation that the
+    // call builds, and need not be that representation
+    unsat(Not(E(eqvID)(E(swapID)(abs(x)).getField(repID), ADT(pairID, Seq(), Seq(x.getField(bID), x.getField(aID))))))
+    unsat(Not(E(minID)(E(swapID)(E(swapID)(abs(pair(1, 2))))) === E(BigInt(1))))
     unsat(Not(E(swapID)(q1) === q1))
     sat(E(firstID)(E(swapID)(abs(x))) === E(BigInt(7)))
   }

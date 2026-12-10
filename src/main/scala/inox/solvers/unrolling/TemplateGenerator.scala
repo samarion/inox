@@ -815,9 +815,12 @@ trait TemplateGenerator { self: Templates =>
     def quotientRepresentation(pathVar: Variable, e: Expr): Expr = rec(pathVar, e, None) match {
       case v: Variable if builder.quotientBuilds.contains(v) => builder.quotientBuilds(v)
       // The representative of a value that is an operand of a construction is the value itself,
-      // as the solver has it: the class that is built is the same whichever representative the
-      // operand has, so nothing is to gain from knowing how the operand was built.
-      case re if operandReads => re
+      // as the solver has it, when the equivalence of its quotient quantifies: the class that is
+      // built is the same whichever representative the operand has, and such an equivalence
+      // compares the representations without looking into them. An equivalence that recurses
+      // over the representations has to know them, as it has no end on a representative that
+      // nothing is known of.
+      case re if operandReads && inlinedEquality(e.getType.asInstanceOf[ADTType].getSort.definition.quotient.get.id) => re
       case re => builder.quotientReads.getOrElseUpdate(pathVar -> re, {
         val newExpr = Variable.fresh("rep", e.getType, true)
         builder.storeExpr(newExpr)
