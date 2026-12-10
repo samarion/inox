@@ -27,7 +27,7 @@ private theorem ev_ite {c a b : Expr} {T : Ty} (ihc : Ev G O P D S n Γ c .Boole
     (iha : Ev G O P D S n Γ a T) (ihb : Ev G O P D S n Γ b T) :
     Ev G O P D S n Γ (.IfExpr c a b) T := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i b hb
   obtain ⟨_, hcM⟩ := ihc env _ hE (eval_bool_ok hb)
@@ -46,7 +46,7 @@ private theorem ev_implies (hty : LogosTyping) (hS : SigOk D S) {a b : Expr}
     (htb : HasTy D S Γ b .BooleanType) (iha : Ev G O P D S n Γ a .BooleanType)
     (ihb : Ev G O P D S n Γ b .BooleanType) : Ev G O P D S n Γ (.Implies a b) .BooleanType := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   obtain ⟨_, haM⟩ := iha env _ hE (eval_bool_ok hx)
@@ -70,7 +70,7 @@ private theorem ev_equals (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     (hEq : EqTy D T ∨ FunEq S T ∨ (∃ A, T = .SetType A ∧ FunEq S A)) (iha : Ev G O P D S n Γ a T)
     (ihb : Ev G O P D S n Γ b T) : Ev G O P D S n Γ (.Equals a b) .BooleanType := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -115,7 +115,7 @@ private theorem ev_equals (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
         exact ⟨fun h2 w => ⟨h1' w, h2 w⟩, fun h w hw => (h w).mpr hw⟩
     · obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp hfa
       obtain ⟨hsS, happ, hps, -⟩ := findApp_spec hs
-      exact hct.2.2 s hsS happ _ x y same (by
+      exact hct.2.2 s hsS happ _ _ x y same (by
         cases hp : s.params with
         | nil => simp [hp] at hps
         | cons q qs =>
@@ -132,7 +132,7 @@ private theorem ev_arith {a b e : Expr} (ha : HasTy D S Γ a .IntegerType)
   rcases hop with rfl | rfl | rfl
   all_goals
     intro env v hE he
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -157,7 +157,7 @@ private theorem ev_divrem {a b e : Expr} (ha : HasTy D S Γ a .IntegerType)
   rcases hop with rfl | rfl | rfl
   all_goals
     intro env v hE he
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -181,7 +181,7 @@ private theorem ev_divrem {a b e : Expr} (ha : HasTy D S Γ a .IntegerType)
 private theorem ev_uminus {a : Expr} (ha : HasTy D S Γ a .IntegerType)
     (ih : Ev G O P D S n Γ a .IntegerType) : Ev G O P D S n Γ (.UMinus a) .IntegerType := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   obtain ⟨hxT, haM⟩ := ih env _ hE hx
@@ -201,7 +201,7 @@ private theorem ev_cmp {a b e : Expr} (ha : HasTy D S Γ a .IntegerType)
   rcases hop with rfl | rfl | rfl | rfl
   all_goals
     intro env v hE he
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -226,7 +226,7 @@ private theorem ev_bvarith {a b e : Expr} {s : Bool} {w : Int} (ha : HasTy D S �
   rcases hop with rfl | rfl | rfl
   all_goals
     intro env v hE he
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -248,7 +248,7 @@ private theorem ev_bvDiv {a b : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType fa
     (iha : Ev G O P D S n Γ a (.BVType false w)) (ihb : Ev G O P D S n Γ b (.BVType false w)) :
     Ev G O P D S n Γ (.Division a b) (.BVType false w) := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -280,7 +280,7 @@ private theorem ev_bvRem {a b : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType fa
     (iha : Ev G O P D S n Γ a (.BVType false w)) (ihb : Ev G O P D S n Γ b (.BVType false w)) :
     Ev G O P D S n Γ (.Remainder a b) (.BVType false w) := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -312,7 +312,7 @@ private theorem ev_bvRem {a b : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType fa
 private theorem ev_bvNeg {a : Expr} {s : Bool} {w : Int} (ha : HasTy D S Γ a (.BVType s w))
     (ih : Ev G O P D S n Γ a (.BVType s w)) : Ev G O P D S n Γ (.UMinus a) (.BVType s w) := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   obtain ⟨hxT, haM⟩ := ih env _ hE hx
@@ -327,7 +327,7 @@ private theorem ev_bvNeg {a : Expr} {s : Bool} {w : Int} (ha : HasTy D S Γ a (.
 private theorem ev_bvNot {a : Expr} {s : Bool} {w : Int}
     (ih : Ev G O P D S n Γ a (.BVType s w)) : Ev G O P D S n Γ (.BVNot a) (.BVType s w) := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   obtain ⟨hxT, haM⟩ := ih env _ hE hx
@@ -348,7 +348,7 @@ private theorem ev_bvcmp {a b e : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType 
   rcases hop with rfl | rfl | rfl | rfl
   all_goals
     intro env v hE he
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -379,7 +379,7 @@ private theorem ev_bvMod {a b : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType fa
     (iha : Ev G O P D S n Γ a (.BVType false w)) (ihb : Ev G O P D S n Γ b (.BVType false w)) :
     Ev G O P D S n Γ (.Modulo a b) (.BVType false w) := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -415,7 +415,7 @@ private theorem ev_sdiv {a b e : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType t
   rcases hop with rfl | rfl | rfl
   all_goals
     intro env v hE he
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -450,7 +450,7 @@ private theorem ev_scmp {a b e : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType t
   rcases hop with rfl | rfl | rfl | rfl
   all_goals
     intro env v hE he
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -472,7 +472,7 @@ private theorem ev_scmp {a b e : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType t
 private theorem ev_bv2int {a : Expr} {s : Bool} {w : Int} (ha : HasTy D S Γ a (.BVType s w))
     (ih : Ev G O P D S n Γ a (.BVType s w)) : Ev G O P D S n Γ (.BVToInt a) .IntegerType := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   obtain ⟨hxT, haM⟩ := ih env _ hE hx
@@ -492,7 +492,7 @@ private theorem ev_bv2int {a : Expr} {s : Bool} {w : Int} (ha : HasTy D S Γ a (
 private theorem ev_int2bv {a : Expr} {s : Bool} {w : Int} (hw : 0 < w)
     (ih : Ev G O P D S n Γ a .IntegerType) : Ev G O P D S n Γ (.IntToBV w s a) (.BVType s w) := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i i hi
   obtain ⟨-, haM⟩ := ih env _ hE (eval_int_ok hi)
@@ -509,7 +509,7 @@ private theorem ev_bvbit {a b e : Expr} {s : Bool} {w : Int}
   rcases hop with rfl | rfl | rfl
   all_goals
     intro env v hE he
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -543,7 +543,7 @@ private theorem ev_bvshift {a b e : Expr} {s : Bool} {w : Int}
   rcases hop with rfl | rfl | rfl
   all_goals
     intro env v hE he
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -569,7 +569,7 @@ private theorem ev_narrow {a : Expr} {s : Bool} {w v : Int} (hv : 0 < v) (hvw : 
     (ih : Ev G O P D S n Γ a (.BVType s w)) :
     Ev G O P D S n Γ (.BVNarrowingCast a v) (.BVType s v) := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   obtain ⟨hxT, haM⟩ := ih env _ hE hx
@@ -585,7 +585,7 @@ private theorem ev_widen {a : Expr} {s : Bool} {w v : Int} (ha : HasTy D S Γ a 
     (hwv : w < v) (ih : Ev G O P D S n Γ a (.BVType s w)) :
     Ev G O P D S n Γ (.BVWideningCast a v) (.BVType s v) := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   obtain ⟨hxT, haM⟩ := ih env _ hE hx
@@ -605,7 +605,7 @@ private theorem ev_widen {a : Expr} {s : Bool} {w v : Int} (ha : HasTy D S Γ a 
 private theorem ev_frac {k d : Int} (hd : d ≠ 0) :
     Ev G O P D S n Γ (.FractionLiteral k d) .RealType := by
   intro env v hE he
-  rw [feval, real_eq hd] at he
+  rw [fevalA, real_eq hd] at he
   cases he
   refine ⟨hasV_real_of _, fun M _ _ _ => ?_⟩
   have hd' : (d : ℝ) ≠ 0 := by exact_mod_cast hd
@@ -621,7 +621,7 @@ private theorem ev_rarith {a b e : Expr} (ha : HasTy D S Γ a .RealType)
   rcases hop with rfl | rfl | rfl
   all_goals
     intro env v hE he
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -646,7 +646,7 @@ private theorem ev_rDiv {a b : Expr} (ha : HasTy D S Γ a .RealType)
     (iha : Ev G O P D S n Γ a .RealType) (ihb : Ev G O P D S n Γ b .RealType) :
     Ev G O P D S n Γ (.Division a b) .RealType := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -673,7 +673,7 @@ private theorem ev_rDiv {a b : Expr} (ha : HasTy D S Γ a .RealType)
 private theorem ev_rNeg {a : Expr} (ha : HasTy D S Γ a .RealType)
     (ih : Ev G O P D S n Γ a .RealType) : Ev G O P D S n Γ (.UMinus a) .RealType := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   obtain ⟨hxT, haM⟩ := ih env _ hE hx
@@ -695,7 +695,7 @@ private theorem ev_rcmp {a b e : Expr} (ha : HasTy D S Γ a .RealType)
   rcases hop with rfl | rfl | rfl | rfl
   all_goals
     intro env v hE he
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -720,19 +720,19 @@ private theorem ev_rcmp {a b e : Expr} (ha : HasTy D S Γ a .RealType)
 
 /-- The agreement for a call of a function of the program. -/
 private theorem ev_invoke (hct : CallTy G O P D S n) {s : Sig} {args : List Expr}
-    (hs : findSig S s.name = some s) (hl : args.length = s.params.length)
+    (hs : findSig S s.name = some s) (hl : args.length = s.params.length) (hp : s.prop = false)
     (ih : ∀ p ∈ args.zip (s.params.map Prod.snd), Ev G O P D S n Γ p.1 p.2) :
     Ev G O P D S n Γ (.FunctionInvocation s.name [] args) s.ret := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i vs hvs
   have hmem := (findSig_spec hs).1
   obtain ⟨hvsT, hvsM⟩ := ev_list hE args (s.params.map Prod.snd) vs (by simpa using hl) ih hvs
-  refine ⟨hct.1 s hmem _ vs v hvsT he, fun M hw hc hV => ?_⟩
+  refine ⟨hct.1 s hmem hp _ vs v hvsT he, fun M hw hc hV => ?_⟩
   simp only [tr, hs, trs_eq]
   rw [eval_spine M _ _ rfl, hvsM M hw hc hV]
-  exact hc.1 s hmem _ vs v hvsT he
+  exact hc.1 s hmem hp _ vs v hvsT he
 
 /-- The agreement for the application of a function value. -/
 private theorem ev_app (hct : CallTy G O P D S n) {f : Expr} {args : List Expr} {As : List Ty}
@@ -741,7 +741,7 @@ private theorem ev_app (hct : CallTy G O P D S n) {f : Expr} {args : List Expr} 
     (ih : ∀ p ∈ args.zip As, Ev G O P D S n Γ p.1 p.2) :
     Ev G O P D S n Γ (.Application f args) B := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i c hcv
   ok_split he
@@ -764,7 +764,7 @@ private theorem ev_adt (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {c :
     (ih : ∀ p ∈ args.zip (fs.map Prod.snd), Ev G O P D S n Γ p.1 p.2) :
     Ev G O P D S n Γ (.ADT c [] args) (.ADTType d.name []) := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i vs hvs
   obtain ⟨hvsT, hvsM⟩ := ev_list hE args (fs.map Prod.snd) vs (by simpa using hl) ih hvs
@@ -772,7 +772,7 @@ private theorem ev_adt (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {c :
     cases P with
     | Program fns cs ss is eq _ =>
     obtain ⟨⟨ps, hlc, _⟩, hls⟩ := hPD.1 c d i fs hc
-    rw [fconstruct] at he
+    rw [fconstructA] at he
     simp only [hlc, hls, hO.resolve_all] at he
     cases he; rfl
   subst hv
@@ -798,7 +798,7 @@ private theorem ev_tuple (hS : SigOk D S) {es : List Expr} {Ts : List Ty}
     (hes : ∀ p ∈ es.zip Ts, HasTy D S Γ p.1 p.2) (ih : ∀ p ∈ es.zip Ts, Ev G O P D S n Γ p.1 p.2) :
     Ev G O P D S n Γ (.Tuple es) (.TupleType Ts) := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i vs hvs
   cases he
@@ -819,7 +819,7 @@ private theorem ev_tupSel (hS : SigOk D S) {e : Expr} {Ts : List Ty} {i : Int} {
     (he : HasTy D S Γ e (.TupleType Ts)) (hT : Ts[(i - 1).toNat]? = some T)
     (ih : Ev G O P D S n Γ e (.TupleType Ts)) : Ev G O P D S n Γ (.TupleSelect e i) T := by
   intro env v hE hev
-  rw [feval] at hev
+  rw [fevalA] at hev
   ok_split hev
   rename_i w hw
   obtain ⟨hwT, hM⟩ := ih env _ hE hw
@@ -846,7 +846,7 @@ private theorem ev_isCons (hS : SigOk D S) {a : Expr} {c : Id} {d : Data} {i : N
     (ih : Ev G O P D S n Γ a (.ADTType d.name [])) :
     Ev G O P D S n Γ (.IsConstructor a c) .BooleanType := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i w hw
   obtain ⟨hwT, hM⟩ := ih env _ hE hw
@@ -877,7 +877,7 @@ private theorem ev_sel (hS : SigOk D S) (hPD : ProgData D P) {a : Expr} {x : Id}
     {i j : Nat} {T : Ty} (hx : findSel D x = some (d, i, j, T))
     (ih : Ev G O P D S n Γ a (.ADTType d.name [])) : Ev G O P D S n Γ (.ADTSelector a x) T := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i w hw
   obtain ⟨hwT, hM⟩ := ih env _ hE hw
@@ -913,7 +913,7 @@ private theorem ev_sel (hS : SigOk D S) (hPD : ProgData D P) {a : Expr} {x : Id}
 private theorem ev_setOne (hO : O.Sound) (hS : SigOk D S) {a : Expr} {A : Ty} (hEA : SetEl D A)
     (ih : Ev G O P D S n Γ a A) : Ev G O P D S n Γ (.FiniteSet [a] A) (.SetType A) := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i vs hvs
   ok_split he
@@ -944,7 +944,7 @@ private theorem ev_setAdd (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     (ihs : Ev G O P D S n Γ s (.SetType A)) (iha : Ev G O P D S n Γ a A) :
     Ev G O P D S n Γ (.SetAdd s a) (.SetType A) := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i sv hs'
   ok_split he
@@ -971,7 +971,7 @@ private theorem ev_elementOf (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P
     (iha : Ev G O P D S n Γ a A) (ihs : Ev G O P D S n Γ s (.SetType A)) :
     Ev G O P D S n Γ (.ElementOfSet a s) .BooleanType := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -996,7 +996,7 @@ private theorem ev_subsetOf (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     (ihs : Ev G O P D S n Γ s (.SetType A)) (ihu : Ev G O P D S n Γ u (.SetType A)) :
     Ev G O P D S n Γ (.SubsetOf s u) .BooleanType := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i sv hs'
   ok_split he
@@ -1022,7 +1022,7 @@ private theorem ev_setUnion (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     (ihs : Ev G O P D S n Γ s (.SetType A)) (ihu : Ev G O P D S n Γ u (.SetType A)) :
     Ev G O P D S n Γ (.SetUnion s u) (.SetType A) := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i sv hs'
   ok_split he
@@ -1047,7 +1047,7 @@ private theorem ev_setInter (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     (ihs : Ev G O P D S n Γ s (.SetType A)) (ihu : Ev G O P D S n Γ u (.SetType A)) :
     Ev G O P D S n Γ (.SetIntersection s u) (.SetType A) := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i sv hs'
   ok_split he
@@ -1073,7 +1073,7 @@ private theorem ev_setDiff (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     (ihs : Ev G O P D S n Γ s (.SetType A)) (ihu : Ev G O P D S n Γ u (.SetType A)) :
     Ev G O P D S n Γ (.SetDifference s u) (.SetType A) := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i sv hs'
   ok_split he
@@ -1098,7 +1098,7 @@ private theorem ev_mapApply (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     {A B : Ty} (ihm : Ev G O P D S n Γ m (.MapType A B)) (ihk : Ev G O P D S n Γ k A) :
     Ev G O P D S n Γ (.MapApply m k) B := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i mv hm
   ok_split he
@@ -1120,7 +1120,7 @@ private theorem ev_mapUpdated (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D 
     {A B : Ty} (ihm : Ev G O P D S n Γ m (.MapType A B)) (ihk : Ev G O P D S n Γ k A)
     (ihw : Ev G O P D S n Γ w B) : Ev G O P D S n Γ (.MapUpdated m k w) (.MapType A B) := by
   intro env v hE he
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i mv hm
   ok_split he
@@ -1151,25 +1151,25 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
   induction h with
   | var hx hT =>
     intro env v hE he
-    rw [feval] at he
+    rw [fevalA] at he
     exact ⟨hE _ _ hx v he, fun M _ _ hV => by simp only [tr, hx]; exact hV _ _ hx v he⟩
-  | int i => intro env v hE he; rw [feval] at he; cases he; exact ⟨trivial, fun _ _ _ _ => rfl⟩
-  | bool b => intro env v hE he; rw [feval] at he; cases he; exact ⟨trivial, fun _ _ _ _ => rfl⟩
+  | int i => intro env v hE he; rw [fevalA] at he; cases he; exact ⟨trivial, fun _ _ _ _ => rfl⟩
+  | bool b => intro env v hE he; rw [fevalA] at he; cases he; exact ⟨trivial, fun _ _ _ _ => rfl⟩
   | ite _ _ _ ihc iha ihb =>
     exact ev_ite ihc iha ihb
   | @and Γ es hes ih =>
     intro env v hE he
-    rw [feval] at he
+    rw [fevalA] at he
     obtain ⟨hv, hM⟩ := ev_and hty hE es v hes ih hS he
     exact ⟨hv, fun M hw hc hV => by simp only [tr, trs_eq]; exact hM M hw hc hV⟩
   | @or Γ es hes ih =>
     intro env v hE he
-    rw [feval] at he
+    rw [fevalA] at he
     obtain ⟨hv, hM⟩ := ev_or hty hE es v hes ih hS he
     exact ⟨hv, fun M hw hc hV => by simp only [tr, trs_eq]; exact hM M hw hc hV⟩
   | not _ ih =>
     intro env v hE he
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i b hb
     cases he
@@ -1203,7 +1203,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
   | ge ha _ iha ihb =>
     exact ev_cmp ha iha ihb (Or.inr (Or.inr (Or.inr (rfl))))
   | bvLit hw h0 hx =>
-    intro env v hE he; rw [feval] at he; cases he
+    intro env v hE he; rw [fevalA] at he; cases he
     exact ⟨hasV_bv_of hw h0 hx, fun _ _ _ _ => rfl⟩
   | bvPlus ha _ iha ihb =>
     exact ev_bvarith ha iha ihb (Or.inl rfl)
@@ -1249,13 +1249,13 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     exact ev_int2bv hw ih
   | @strLit Γ cs h =>
     intro env v hE he
-    rw [feval] at he
+    rw [fevalA] at he
     cases he
     exact ⟨by simpa only [HasV] using h, fun _ _ _ _ => by
       simp only [tr, __smtx_model_eval, trV]⟩
   | @strConcat Γ _ _ _ _ iha ihb =>
     intro env v hE he
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -1275,7 +1275,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
         native_seq_concat, append_chars_eq, List.map_append]
   | @strLen Γ _ _ ih =>
     intro env v hE he
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i x hx
     obtain ⟨-, haM⟩ := ih env _ hE (eval_string_ok hx)
@@ -1286,7 +1286,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
       Int.ofNat_eq_coe]
   | @substr Γ a b c _ _ _ iha ihb ihc =>
     intro env v hE he
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -1320,7 +1320,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
         simp only [trV, take_eq, drop_eq, native_pack_string, strL]
   | u2s _ ih | s2u _ ih =>
     intro env v hE he
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i x hx
     obtain ⟨hxT, haM⟩ := ih env _ hE hx
@@ -1364,13 +1364,13 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     exact ev_rcmp ha iha ihb (Or.inr (Or.inr (Or.inl rfl)))
   | rGe ha _ iha ihb =>
     exact ev_rcmp ha iha ihb (Or.inr (Or.inr (Or.inr (rfl))))
-  | @invoke Γ s args hs hl _ ih =>
-    exact ev_invoke hct hs hl ih
+  | @invoke Γ s args hs hl _ hp ih =>
+    exact ev_invoke hct hs hl hp ih
   | @app Γ f args As B s hs hf hl _ ihf ih =>
     exact ev_app hct hs hf hl ihf ih
   | assume _ _ ihp ihb =>
     intro env v hE he
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i b hb
     cases b
@@ -1381,15 +1381,12 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
       exact ⟨hv, fun M hw hc hV => by simp only [tr]; exact hM M hw hc hV⟩
   | assumeAll _ _ _ _ ihb =>
     intro env v hE he
-    rw [feval] at he
-    ok_split he
-    rename_i b hb
-    cases b
-    · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
-      cases he
-    · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
-      obtain ⟨hv, hM⟩ := ihb env v hE he
-      exact ⟨hv, fun M hw hc hV => by simp only [tr]; exact hM M hw hc hV⟩
+    obtain ⟨hv, hM⟩ := ihb env v hE (Inox.FMono.feval_propAssume_inv he).2
+    exact ⟨hv, fun M hw hc hV => by simp only [tr]; exact hM M hw hc hV⟩
+  | assumeAlls _ _ _ _ _ _ ihb =>
+    intro env v hE he
+    obtain ⟨hv, hM⟩ := ihb env v hE (Inox.FMono.feval_propAssume_inv he).2
+    exact ⟨hv, fun M hw hc hV => by simp only [tr]; exact hM M hw hc hV⟩
   | @adt Γ c d i fs args hc hl _ ih =>
     exact ev_adt hO hS hPD hc hl ih
   | @tuple Γ es Ts hT hl hes ih =>
@@ -1402,7 +1399,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     exact ev_sel hS hPD hx ih
   | @setEmpty Γ A hA =>
     intro env v hE he
-    rw [feval, feval_list] at he
+    rw [fevalA, feval_listA] at he
     dsimp only [set_insert_all] at he
     cases he
     rw [resolve_frag hO _ A hA.1]
@@ -1432,29 +1429,21 @@ any fuel. -/
 theorem call_ty (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) :
     ∀ (k : Nat) (n : Int), n.toNat = k → CallTy G O P D S n
   | 0, n, hn => by
-    refine ⟨?_, fun s hs happ f vs v hvs hc => ?_, fun s hs happ T f g c hT hf hg he => by
-      rcases hP.1 s hs with ⟨hf', -⟩ | ha
-      · rw [hf'] at happ; cases happ
-      · exact ha.2.2.2.2.2 T f g c hT hf hg he⟩
-    · intro s _ tenv vs v _ hc
+    refine ⟨?_, fun s hs happ f vs v hvs hc => ?_, fun s hs happ T f g c hT hf hg he =>
+      (hP.app hs happ).2.2.2.2.2 T f g c hT hf hg he⟩
+    · intro s _ _ tenv vs v _ hc
       rw [fcall_zero (by omega)] at hc
       cases hc
-    · rcases hP.1 s hs with ⟨hf, -⟩ | ha
-      · rw [hf] at happ; cases happ
-      · exact ha.2.2.2.1 n f vs v hvs hc
+    · exact (hP.app hs happ).2.2.2.1 n f vs v hvs hc
   | k + 1, n, hn => by
     have ih := call_ty hO hty hS hP k (n - 1) (by omega)
-    refine ⟨?_, fun s hs happ f vs v hvs hc => ?_, fun s hs happ T f g c hT hf hg he => by
-      rcases hP.1 s hs with ⟨hf', -⟩ | ha
-      · rw [hf'] at happ; cases happ
-      · exact ha.2.2.2.2.2 T f g c hT hf hg he⟩
+    refine ⟨?_, fun s hs happ f vs v hvs hc => ?_, fun s hs happ T f g c hT hf hg he =>
+      (hP.app hs happ).2.2.2.2.2 T f g c hT hf hg he⟩
     rotate_left
-    · rcases hP.1 s hs with ⟨hf, -⟩ | ha
-      · rw [hf] at happ; cases happ
-      · exact ha.2.2.2.1 n f vs v hvs hc
-    intro s hs tenv vs v hvs hc
+    · exact (hP.app hs happ).2.2.2.1 n f vs v hvs hc
+    intro s hs hp tenv vs v hvs hc
     have hn : ¬n ≤ 0 := by omega
-    rcases hP.1 s hs with ⟨-, ⟨body, hbody, hbty⟩ | ⟨g, hg, hgT⟩ | hfl⟩ | ha
+    rcases hP.np hs hp with ⟨-, ⟨body, hbody, hbty⟩ | ⟨g, hg, hgT⟩ | hfl⟩ | ha
     rotate_left 2
     · exact absurd hc (hfl.no_call _ _ _ _)
     · exact absurd hc (ha.no_call _ _ _ _)
@@ -1549,14 +1538,14 @@ the application of the first value to the others, where the applications of func
 `s`. -/
 def SRes (G : Graph) (O : Oracle) (P : Program) (n : Int) (s : Sig) (vs : List Value)
     (v : Value) : Prop :=
-  fcall G O P n s.name [] [] vs = .Ok v ∨
+  (s.prop = false ∧ fcall G O P n s.name [] [] vs = .Ok v) ∨
     (s.app = true ∧ ∃ f xs, vs = f :: xs ∧ fapply G O P n f xs = .Ok v)
 
 theorem SRes.mono {G : Graph} {O : Oracle} {P : Program} {n m : Int} {s : Sig}
     {vs : List Value} {v : Value} (hO : O.Sound) (h : SRes G O P n s vs v) (hnm : n ≤ m) :
     SRes G O P m s vs v := by
-  rcases h with h | ⟨ha, f, xs, rfl, h⟩
-  · exact .inl ((fcall_mono_all hO hnm _ _ _ _).ok h)
+  rcases h with ⟨hp, h⟩ | ⟨ha, f, xs, rfl, h⟩
+  · exact .inl ⟨hp, (fcall_mono_all hO hnm _ _ _ _).ok h⟩
   · exact .inr ⟨ha, f, xs, rfl, (fapply_mono_all hO hnm _ _).ok h⟩
 
 /-- A result of a function is that of its call, or that of an application where the
@@ -1564,30 +1553,49 @@ applications of function values call it. -/
 theorem sres_cases {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) {n : Int} {vs : List Value} {v : Value}
     (h : SRes G O P n s vs v) :
-    (s.app = false ∧ fcall G O P n s.name [] [] vs = .Ok v) ∨
+    (s.app = false ∧ s.prop = false ∧ fcall G O P n s.name [] [] vs = .Ok v) ∨
       (AppSig G O P D s ∧ ∃ f xs, vs = f :: xs ∧ fapply G O P n f xs = .Ok v) := by
-  rcases hP.1 s hs with ⟨hf, -⟩ | ha
-  · rcases h with h | ⟨happ, -⟩
-    · exact .inl ⟨hf, h⟩
-    · rw [hf] at happ; cases happ
-  · rcases h with h | ⟨-, h⟩
+  rcases h with ⟨hp, h⟩ | ⟨happ, h⟩
+  · rcases hP.np hs hp with ⟨hf, -⟩ | ha
+    · exact .inl ⟨hf, hp, h⟩
     · exact absurd h (ha.no_call _ _ _ _)
-    · exact .inr ⟨ha, h⟩
+  · exact .inr ⟨hP.app hs happ, h⟩
 
 /-- A result of a function that is no dispatcher is that of its call. -/
 theorem SRes.call_of {G : Graph} {O : Oracle} {P : Program} {n : Int} {s : Sig}
     {vs : List Value} {v : Value} (h : SRes G O P n s vs v) (hf : s.app = false) :
     fcall G O P n s.name [] [] vs = .Ok v := by
-  rcases h with h | ⟨happ, -⟩
+  rcases h with ⟨-, h⟩ | ⟨happ, -⟩
   · exact h
   · rw [hf] at happ; cases happ
+
+/-- A function that is no dispatcher and has a result is no predicate. -/
+theorem SRes.prop_of {G : Graph} {O : Oracle} {P : Program} {n : Int} {s : Sig}
+    {vs : List Value} {v : Value} (h : SRes G O P n s vs v) (hf : s.app = false) :
+    s.prop = false := by
+  rcases h with ⟨hp, -⟩ | ⟨happ, -⟩
+  · exact hp
+  · rw [hf] at happ; cases happ
+
+/-- A result of a function on values whose first is no closure is that of its call. -/
+theorem SRes.call_of_head {G : Graph} {O : Oracle} {P : Program} {n : Int} {s : Sig}
+    {w : Value} {vs : List Value} {v : Value} (h : SRes G O P n s (w :: vs) v)
+    (hw : ∀ ps b E, w ≠ .ClosureV ps b E) :
+    fcall G O P n s.name [] [] (w :: vs) = .Ok v := by
+  rcases h with ⟨-, h⟩ | ⟨-, f, xs, he, h⟩
+  · exact h
+  · simp only [List.cons.injEq] at he
+    obtain ⟨rfl, rfl⟩ := he
+    cases w with
+    | ClosureV ps b E => exact absurd rfl (hw ps b E)
+    | _ => simp [fapplyA] at h
 
 /-- A result of a function that has a body is that of its call. -/
 theorem SRes.call {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     {n : Int} {s : Sig} {vs : List Value} {v : Value} (h : SRes G O P n s vs v)
     (hP : ProgTy G O D S P) (hs : s ∈ S) {body : Expr} (hb : HasBody G P s body) :
     fcall G O P n s.name [] [] vs = .Ok v := by
-  rcases sres_cases hP hs h with ⟨-, h⟩ | ⟨ha, -⟩
+  rcases sres_cases hP hs h with ⟨-, -, h⟩ | ⟨ha, -⟩
   · exact h
   · obtain ⟨-, -, hp, -⟩ := ha
     cases P with
@@ -1603,8 +1611,8 @@ theorem CallsOk.sres {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S :
     (h : SRes G O P n s vs v) :
     applyAll M (__smtx_model_eval M (.UConst (nm s.name) (s.toDef D).ty)) (vs.map (trV D)) =
       trV D v := by
-  rcases h with h | ⟨ha, f, xs, rfl, h⟩
-  · exact hc.1 s hs [] vs v hvs h
+  rcases h with ⟨hp, h⟩ | ⟨ha, f, xs, rfl, h⟩
+  · exact hc.1 s hs hp [] vs v hvs h
   · exact hc.2.1 s hs ha f xs v hvs h
 
 /-- A function that says where the applications of function values fail has no result. -/
@@ -1614,7 +1622,7 @@ theorem SRes.not_fail {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S 
   cases hf : s.fail
   · rfl
   have hF := hP.fails s hs hf
-  rcases h with h | ⟨happ, -⟩
+  rcases h with ⟨-, h⟩ | ⟨happ, -⟩
   · exact absurd h (hF.no_call _ _ _ _)
   · rw [hF.2.2.2.1] at happ; cases happ
 
@@ -1805,14 +1813,17 @@ theorem call_tenv (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) (n : Int)
     fcall G O P n s.name [] tenv vs = fcall G O P n s.name [] [] vs := by
   by_cases hn : n ≤ 0
   · rw [fcall_zero hn, fcall_zero hn]
-  rcases hP.1 s hs with ⟨-, ⟨body, hbody, _⟩ | ⟨g, hg, _⟩ | ⟨-, hg, hp, -⟩⟩ | ⟨-, hg, hp, -⟩
+  rcases hP.cases hs with ⟨-, ⟨-, ⟨body, hbody, _⟩ | ⟨g, hg, _⟩ | ⟨-, hg, hp, -⟩⟩ |
+      ⟨-, hg, hp, -⟩⟩ | ⟨-, -, -, -, body, hbody⟩
   · rw [fcall_body hbody hn, fcall_body hbody hn]; simp only [bind_types]
   · rw [fcall_graph hg hn, fcall_graph hg hn]
+  rotate_left 2
+  · rw [fcall_body hbody hn, fcall_body hbody hn]; simp only [bind_types]
   all_goals
     cases P with
     | Program fs _ _ _ _ _ =>
     dsimp only at hp
-    rw [fcall, fcall, dite_eq_right_of_eq_false (eq_false hn),
+    rw [fcallA, fcallA, dite_eq_right_of_eq_false (eq_false hn),
       dite_eq_right_of_eq_false (eq_false hn), hg]
     dsimp only
     cases hl : lookup_fun fs s.name with
@@ -1878,15 +1889,15 @@ theorem callsOk_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
     (hIf : ∀ s ∈ S, s.fail = true → ∀ f vs, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
       I (s.toDef D) ((f :: vs).map (trV D)) = .Boolean (decide (Fails G O P f vs))) :
     CallsOk G O P D S n (Model.star (defs D S) I M0 cd N) := by
-  refine ⟨fun s hs tenv vs v hvs hc => ?_, fun s hs happ f vs v hvs hc => ?_,
+  refine ⟨fun s hs hp tenv vs v hvs hc => ?_, fun s hs happ f vs v hvs hc => ?_,
     fun s hs hfl f vs hvs => ?_⟩
   rotate_left 2
   · have hv : HasV D (.BoolV (decide (Fails G O P f vs))) s.ret := by
       rw [(hP.fails s hs hfl).1]; trivial
     exact star_apply hS I M0 N cd hs hvs hv (hIf s hs hfl f vs hvs)
   · rw [call_tenv hP hs] at hc
-    exact star_apply hS I M0 N cd hs hvs ((call_ty' hO hty hS hP n).1 s hs [] vs v hvs hc)
-      (hIn s hs vs v hvs (.inl hc))
+    exact star_apply hS I M0 N cd hs hvs ((call_ty' hO hty hS hP n).1 s hs hp [] vs v hvs hc)
+      (hIn s hs vs v hvs (.inl ⟨hp, hc⟩))
   · exact star_apply hS I M0 N cd hs hvs ((call_ty' hO hty hS hP n).2.1 s hs happ f vs v hvs hc)
       (hIn s hs _ v hvs (.inr ⟨happ, f, vs, rfl, hc⟩))
 
@@ -1997,6 +2008,7 @@ those of `s`, and its term equates the constant of `s` applied to them with the 
 the body of `s`. -/
 def EqFor (G : Graph) (P : Program) (D : List Data) (S : List Sig) (s : Sig) (e : Equation) :
     Prop :=
+  s.prop = false ∧
   ∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret ∧ e.params = ptys D s.params ∧
     __eo_to_smt e.term = .eq
       (spine (.UConst (nm s.name) (s.toDef D).ty) ((ptys D s.params).map fun q => .UConst q.1 q.2))
@@ -2131,10 +2143,10 @@ theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
     {M0 N : SmtModel} (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
     (hu : N.usortDom = M0.usortDom) : ∀ (k : Nat) (n : Int), n.toNat = k → CallCongr G O P D S n
   | 0, n, hn => fun s hs vs vs' v v' hvs hvs' hm hc hc' => by
-    rcases sres_cases hP hs hc with ⟨-, hc⟩ | ⟨ha, f, xs, rfl, hca⟩
+    rcases sres_cases hP hs hc with ⟨-, -, hc⟩ | ⟨ha, f, xs, rfl, hca⟩
     · rw [fcall_zero (by omega)] at hc
       cases hc
-    · rcases sres_cases hP hs hc' with ⟨hf, -⟩ | ⟨-, f', xs', rfl, hca'⟩
+    · rcases sres_cases hP hs hc' with ⟨hf, -, -⟩ | ⟨-, f', xs', rfl, hca'⟩
       · rw [ha.1] at hf; cases hf
       · obtain ⟨m, w, hw, he⟩ := ha.2.2.2.2.1 n f xs v f' xs' hvs hvs' hm hca
         rw [Inox.FMono.fapply_ok_unique hO hca' hw]
@@ -2142,14 +2154,14 @@ theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
   | k + 1, n, hn => by
     have ih := call_congr hO hty hS hP cd hM0 hN hu k (n - 1) (by omega)
     intro s hs vs vs' v v' hvs hvs' hm hc hc'
-    rcases sres_cases hP hs hc with ⟨hf, hc⟩ | ⟨ha, f, xs, rfl, hca⟩
+    rcases sres_cases hP hs hc with ⟨hf, hp, hc⟩ | ⟨ha, f, xs, rfl, hca⟩
     rotate_left
-    · rcases sres_cases hP hs hc' with ⟨hf, -⟩ | ⟨-, f', xs', rfl, hca'⟩
+    · rcases sres_cases hP hs hc' with ⟨hf, -, -⟩ | ⟨-, f', xs', rfl, hca'⟩
       · rw [ha.1] at hf; cases hf
       · obtain ⟨m, w, hw, he⟩ := ha.2.2.2.2.1 n f xs v f' xs' hvs hvs' hm hca
         rw [Inox.FMono.fapply_ok_unique hO hca' hw]
         exact he
-    rcases sres_cases hP hs hc' with ⟨-, hc'⟩ | ⟨ha, -⟩
+    rcases sres_cases hP hs hc' with ⟨-, -, hc'⟩ | ⟨ha, -⟩
     rotate_left
     · rw [ha.1] at hf; cases hf
     have hw : model_wf (Model.star (defs D S) (interpAt G O P D S (n - 1)) M0 cd N) :=
@@ -2158,7 +2170,7 @@ theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
         (Model.star (defs D S) (interpAt G O P D S (n - 1)) M0 cd N) :=
       callsOk_of hO hty hS hP _ M0 N cd (n - 1) (fun s hs vs v hvs hc => interpAt_eq hS hP ih hs hvs hc)
         fun s hs hfl f vs hvs => failInterp_fail hS hs hfl (hP.fails s hs hfl) hvs _
-    rcases hP.1 s hs with ⟨-, ⟨body, hlook, hbty⟩ | ⟨g, hg, hgT⟩ | hfl⟩ | ha
+    rcases hP.np hs hp with ⟨-, ⟨body, hlook, hbty⟩ | ⟨g, hg, hgT⟩ | hfl⟩ | ha
     rotate_left 2
     · exact absurd hc (hfl.no_call _ _ _ _)
     · rw [ha.1] at hf; cases hf
@@ -2186,11 +2198,11 @@ theorem goodOn_callsV (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
     GoodOn (okCallV G O P D S) eqs M := by
   intro e he ws hws
   obtain ⟨s, hs, hfor⟩ := hE e he
-  obtain ⟨body, hbody, hbty, hpe, hterm⟩ := hfor
+  obtain ⟨hp, body, hbody, hbty, hpe, hterm⟩ := hfor
   rw [hterm, eval_eq_term]
   refine ⟨eval_eq_bool _ _, fun hok => ?_⟩
   rw [hpe] at hws ⊢
-  obtain ⟨vs, hvs, rfl, n, v, hc⟩ := hok s hs ⟨body, hbody, hbty, hpe, hterm⟩
+  obtain ⟨vs, hvs, rfl, n, v, hc⟩ := hok s hs ⟨hp, body, hbody, hbty, hpe, hterm⟩
   obtain ⟨hwf', hcallsT, hVgen⟩ := bound_model (G := G) (O := O) (P := P) hS hs hw hvs
   have hnd : ((ptys D s.params).map Prod.fst).Nodup := by
     have : (ptys D s.params).map Prod.fst = (s.params.map Prod.fst).map nm := by
@@ -2201,7 +2213,7 @@ theorem goodOn_callsV (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
     simpa [ptys] using hvs.length_eq
   have hl := eval_consts M (ptys D s.params) (vs.map (trV D)) [] hnd hlen (by simp)
   rw [List.nil_append] at hl
-  rw [eval_spine _ _ _ rfl, hl, (hcallsT n (hcalls0 n)).1 s hs [] vs v hvs hc]
+  rw [eval_spine _ _ _ rfl, hl, (hcallsT n (hcalls0 n)).1 s hs hp [] vs v hvs hc]
   obtain ⟨hvT, hvM⟩ := call_eval hO hty hS hP hs hbody hbty hw (hcalls0 (n - 1)) hvs hc
   rw [hvM]
   exact eval_eq_self hS.data hvT
@@ -2216,7 +2228,7 @@ theorem goodOn_calls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : P
   have hg := goodOn_callsV hO hty hS hP hE hw hcalls0 e he ws hws
   refine ⟨hg.1, fun hok => hg.2 fun s hs hfor => ?_⟩
   have hfor' := hfor
-  obtain ⟨_, _, _, hpe, _⟩ := hfor'
+  obtain ⟨_, _, _, _, hpe, _⟩ := hfor'
   rw [hpe] at hws
   obtain ⟨vs, hvs, rfl⟩ := typed_inv hS.data hdis.data (hS.params s hs) (hdis.params s hs) hws
   exact ⟨vs, hvs, rfl, hok s hs hfor vs hvs rfl⟩

@@ -93,7 +93,7 @@ trait FunctionTemplates { self: Templates =>
       // without logging, the body is simplified at the type arguments, as it always was
       val body: Expr =
         if (loggingRules) tfd.instantiate(definitionBody(tfd.id))
-        else timers.solvers.simplify.run { simplifyFormula(tfd.fullBody) }
+        else timers.solvers.simplify.run { simplifiedBody(tfd) }
 
       val tpVars = tfd.tps.flatMap(variableSeq).distinct
       val fdArgs: Seq[Variable] = tfd.params.map(_.toVariable)

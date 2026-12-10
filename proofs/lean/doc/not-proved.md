@@ -37,30 +37,47 @@
   `(error S "message")`, is lowered to an assumption that never holds,
   `(assume false v)` with `v` the `0` or the `false` of its sort, since Logos
   reads the terms of a source, and an error of another sort is refused. Only
-  the Scala checker checks that the clauses of a template are those of its
+  the Scala checker checks that every clause of a template is one of its
   source
-  ([`Sources.scala`](../../src/main/scala/inox/certificates/Sources.scala)); this
-  checker only checks the clauses that it covers against the lowered source
-  (`unfoldB`, and the clauses of instances, given the meanings of their
-  symbols).
+  ([`Sources.scala`](../../src/main/scala/inox/certificates/Sources.scala)), and
+  the theorems don't need it: the sources give the equations, which the link
+  relates to the functions of the input (`funCheck`), and each clause of a
+  template is a fact, which the check covers by these equations and the
+  meanings of the template's symbols (`unfoldB`, the clauses of instances,
+  `reachedCheck`) or which `no_input_solution_tr` trusts and counts among the
+  facts it doesn't cover. A clause that is not one of its source is then
+  not covered, so that `no_input_solution` doesn't apply and
+  `no_input_solution_tr` counts it as trusted: it is never relied on
+  unchecked. What remains is
+  covering those facts, as the first item says.
 - **The input and the encoders.** The checker checks that each encoded
   constraint of the certificate's input is what the encoders that the
   certificate names make of its constraint, and relates the input after its
   simplification to the query that Logos reads, so that
   `no_input_solution` says that the input has no solution where its checks
   hold. [The input and the encoders](input.md) says what is checked and
-  proved of each part. What is left: no theorem yet states that an encoded
-  constraint has a solution whenever its constraint has one, nothing relates
-  the encoded constraints to the sources of the templates, so the encoders
-  aren't in the theorem yet; and the constructs that the lowering doesn't
-  relate, whose certificates trust their lowering (`no_input_solution_lowered`)
-  or the facts that the check doesn't cover (`no_input_solution_tr`).
-- **The link between the proof and the script.** The checker checks that each
-  assumption of the proof is the text of an assert of the script, up to how
-  cvc5 prints testers (`(is C e)` for `((_ is C) e)`) and the insertion of
-  several elements into a set, once the terms that the
-  proof defines are in place. The theorem is about the assumptions as Logos
-  reads them.
+  proved of each part. The theorem trusts none of the encoders: it is about
+  the input as it is, with its propositions and merges of maps, and about the
+  encoded input only for bags, where a solution of the input gives one of it
+  (`no_input_solution_bags`). What is left: bags in inputs with functions or
+  datatypes of their own, or of other elements than integers; nothing relates
+  the encoded constraints to the sources of the templates; and the constructs
+  that the lowering doesn't relate, whose certificates trust their lowering
+  (`no_input_solution_lowered`) or the facts that the check doesn't cover
+  (`no_input_solution_tr`).
+- **The link between the proof and the script.** Nothing is left to prove
+  here, but the text of the script is not what the theorems are about. The
+  checker checks that each assumption of the proof is the text of an assert of
+  the script, up to how cvc5 prints testers (`(is C e)` for `((_ is C) e)`)
+  and the insertion of several elements into a set, once the terms that the
+  proof defines are in place; that check only refuses a certificate early.
+  What the theorems rely on is `TermSteps.check`
+  ([`Inox/Terms.lean`](../Inox/Terms.lean)): every assumption of the proof, as
+  Logos reads it, is a clause as Logos reads it, or what a trusted step
+  concludes ([What is proved](proved.md)). The clauses are related to the
+  input by `linkCheck` and `sourceCheck`, so each theorem that concludes that
+  the input has no solution (`no_input_solution` and its variants) has these
+  checks as hypotheses, and none mentions the script's own text.
 
 As for Logos itself: its parser is not verified, it doesn't read the constant
 arrays of Inox's maps and bags, which are in cvc5's expert signature (the

@@ -1194,6 +1194,25 @@ trait SymbolOps extends TypeOps { self =>
   private[inox] def simplifyFormula(e: Expr)(using ctx: Context, sem: symbols.Semantics): Expr =
     if (SimplificationOptions(ctx).simplify) formulaSimplifier(using PurityOptions(ctx)).simplifyFormula(e) else e
 
+  /** The simplified bodies of functions (see [[simplifiedBody]]), by function, options and semantics. */
+  private val simplifiedBodies: ConcurrentLookupMap[(TypedFunDef, Options, AnyRef), Expr] = ConcurrentLookupMap.empty
+
+  /** [[simplifyFormula]] of the body of `tfd`, computed once for all the solvers of these symbols.
+    *
+    * Each solver builds the template of each function it unfolds, and the solvers of one program,
+    * such as those of its verification conditions or of a portfolio, build the same templates
+    * over the same symbols: the simplification of the body is the part of the template that only
+    * depends on the function, the options and the semantics. A body simplified while the context
+    * is interrupted may be simplified less, as evaluations stop, and is not kept. */
+  private[inox] def simplifiedBody(tfd: TypedFunDef)(using ctx: Context, sem: symbols.Semantics): Expr = {
+    val key = (tfd, ctx.options, sem: AnyRef)
+    simplifiedBodies.getOrElse(key, {
+      val body = simplifyFormula(tfd.fullBody)
+      if (!ctx.interruptManager.isInterrupted) simplifiedBodies(key) = body
+      body
+    })
+  }
+
   /** [[simplifyFormula]], with the steps that rewrite `e` into the result, for certificates: the
     * rule of each step and the term after it. */
   private[inox] def simplifyFormulaRecorded(e: Expr)(using ctx: Context, sem: symbols.Semantics):
