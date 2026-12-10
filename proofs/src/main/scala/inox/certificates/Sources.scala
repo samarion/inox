@@ -90,6 +90,9 @@ object Sources {
   private val False = Atom("false")
   private def app(op: String, args: SExpr*): SExpr = SList(Atom(op) :: args.toList)
 
+  /** Whether `e` mentions the symbol `a`. */
+  def mentions(e: SExpr, a: Atom): Boolean = atoms(e)(a)
+
   private def atoms(e: SExpr): Set[Atom] = e match {
     case a: Atom => Set(a)
     case SList(items) => items.flatMap(atoms).toSet
@@ -105,6 +108,9 @@ object Sources {
       case _ => None
     }
   }
+
+  /** `e` where the symbols of `subst` are replaced, apart from where a `let` binds them. */
+  def substituted(e: SExpr, subst: Map[SExpr, SExpr]): SExpr = substitute(e, subst)
 
   private def substitute(e: SExpr, subst: Map[SExpr, SExpr]): SExpr = e match {
     case a: Atom => subst.getOrElse(a, a)
@@ -271,7 +277,8 @@ object Sources {
   /** What the scripts of a certificate declare: its `functions`, with those without parameters
     * that templates define, and the constructor of each of
     * the `selectors` of its datatypes. */
-  final case class Signature(functions: Set[Atom], selectors: Map[Atom, Atom], constructors: Map[Atom, List[Atom]] = Map.empty)
+  final case class Signature(functions: Set[Atom], selectors: Map[Atom, Atom], constructors: Map[Atom, List[Atom]] = Map.empty,
+                             classes: Set[Atom] = Set.empty, quotients: List[(Atom, (SExpr, SExpr) => List[SExpr])] = Nil)
 
   object Signature {
     def apply(script: Seq[SExpr]): Signature = {
@@ -297,7 +304,16 @@ object Sources {
     * must give each function one rank, and each rank to one function. */
   final case class Ranks(ranks: Set[(Atom, Atom)], calls: Set[(Atom, Set[Atom])], diverges: Set[Atom])
 
-  private def trace(params: List[SExpr], clauses: Seq[SExpr], source: Source, signature: Signature): Ranks = {
+  private def trace(params: List[SExpr], sessionClauses: Seq[SExpr], source: Source, signature: Signature): Ranks = {
+    // The class of a representation of a quotient is the value that the source builds from it:
+    // the session compares the values of a quotient through their classes, where the semantics
+    // compares the values themselves, with the equivalence of the quotient.
+    def unclassed(e: SExpr): SExpr = e match {
+      case SList(List(f: Atom, rep)) if signature.classes(f) => unclassed(rep)
+      case SList(items) => SList(items.map(unclassed))
+      case a => a
+    }
+    val clauses = sessionClauses.map(unclassed)
     val logic = new Logic(signature.constructors)
     import logic._
     var ranks = Set.empty[(Atom, Atom)]
@@ -552,6 +568,18 @@ object Sources {
     var related = false
     for ((b, clause) <- guarded; p <- pathsOf(b)) {
       def same(x: SExpr, y: SExpr): Boolean = reduced(x, p) == reduced(y, p)
+      // `eq` is the equality of two values of a quotient, and `eqv` the equivalence of their
+      // representations, as the semantics compares them
+      def quotientEquality(eq: SExpr, eqv: SExpr): Boolean = reduced(eq, p) match {
+        case SList(List(Atom("="), x, y)) =>
+          val equivalence = renamed(reduced(eqv, p))
+          signature.quotients.exists { (sel, forms) =>
+            List((x, y), (y, x)).exists { (a, b) =>
+              forms(SList(List(sel, a)), SList(List(sel, b))).exists(f => renamed(reduced(f, p)) == equivalence)
+            }
+          }
+        case _ => false
+      }
       val justified = clause match {
         // the call of the function is the value of its body
         case SList(List(Atom("="), c, v)) if b == start && call.contains(c) =>
@@ -565,6 +593,7 @@ object Sources {
           related = true
           true
         case SList(List(Atom("="), x, y)) if same(x, y) => true
+        case SList(List(Atom("="), x, y)) if quotientEquality(x, y) || quotientEquality(y, x) => true
         // the application of the equality symbol of a sort is the body of the equality function
         // of the sort, which the template encodes in its place
         case SList(List(Atom("="), t: SList, v)) if equalityMeanings.get(t).exists(b => renamed(reduced(v, p)) == renamed(reduced(b, p))) => true

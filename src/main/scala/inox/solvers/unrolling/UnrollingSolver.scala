@@ -250,7 +250,8 @@ abstract class AbstractUnrollingSolver private
             printer.define(templates.definition)
             printer.defineSteps(templates.definitionSteps)
             certificates.Certificates.certificate(proof,
-              Refutation(clauses, assumed, templateSeq, ruleSeq, certificateInput(printer), open), printer,
+              Refutation(clauses, assumed, templateSeq, ruleSeq, certificateInput(printer), open,
+                id => templates.quotientClassOf(id).map(_.asInstanceOf[inox.trees.Type])), printer,
               functionEquality.toString.toLowerCase, templates.modes.assumeChecked)
           case None => Left("the underlying solver's session doesn't print the solver's terms")
         }

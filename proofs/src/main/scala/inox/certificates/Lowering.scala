@@ -366,6 +366,29 @@ object Lowering {
       }
     }
 
+    /** The equivalences of the quotients of the session: for the selector of the representation
+      * of each quotient that the session has, the forms of the equivalence of two representations
+      * in the session's syntax, its call and the body of its definition, as functions of them. A
+      * value of a quotient is equal to another when their representations are equivalent. */
+    lazy val quotients: List[(Atom, (SExpr, SExpr) => List[SExpr])] = {
+      val (r1, r2) = (Atom("rep!quotient!1"), Atom("rep!quotient!2"))
+      for {
+        case SList(List(Atom("datatype-equality"), s: Atom, f: Atom)) <- declarations.toList
+        e <- session if e.kind == "selector"
+        sorts <- e.sort.toList.flatMap {
+          case `s` => List(Nil)
+          case SList(`s` :: args) => List(args)
+          case _ => Nil
+        }
+      } yield {
+        val call = if (sorts.isEmpty) SList(List(f, r1, r2)) else SList(List(app("as", f, SList(sorts)), r1, r2))
+        val forms = List(call, defined(call, Nil)).flatMap { t =>
+          try List(lower(t, Set(r1, r2))) catch { case _: Refused | _: Missing => Nil }
+        }
+        e.name -> ((x: SExpr, y: SExpr) => forms.map(Sources.substituted(_, Map(r1 -> x, r2 -> y))))
+      }
+    }
+
     /** The source of the template of the call `call` of a defined function: the body of the
       * function's definition at the sorts of its type arguments, which are the key of the call,
       * and at its arguments, where each outermost subterm that is the right of a pair of `names`

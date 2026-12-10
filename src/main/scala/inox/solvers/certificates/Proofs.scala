@@ -64,6 +64,7 @@ sealed trait Ref {
       case Ref.Variable(v) => Seq("variable", v.id.uniqueName, tp(v.tpe))
       case Ref.Function(id, tps) => Seq("function", id.uniqueName) ++ tps.map(tp)
       case Ref.Uninterpreted(id, _) => Seq("uninterpreted", id.uniqueName)
+      case Ref.QuotientClass(tpe) => Seq("quotient-class", tp(tpe))
       case Ref.Lambda(tpe) => Seq("application", tp(tpe))
       case Ref.Sort(tpe) => Seq("sort", tp(tpe))
       case Ref.Constructor(id, tpe) => Seq("constructor") ++ id.map(_.uniqueName) ++ Seq(tp(tpe))
@@ -82,6 +83,9 @@ object Ref {
     * one of the sources, the type arguments that it is the function of: each instantiation of
     * an uninterpreted function is a function of its own. */
   final case class Uninterpreted(id: Identifier, tps: Seq[t.Type] = Seq()) extends Ref
+  /** The function that maps the representations of the quotient `tpe` to their classes (see
+    * [[unrolling.QuotientTemplates]]). */
+  final case class QuotientClass(tpe: t.Type) extends Ref
   /** The application of functions of type `tpe`. */
   final case class Lambda(tpe: t.FunctionType) extends Ref
   final case class Sort(tpe: t.Type) extends Ref
@@ -287,10 +291,16 @@ final case class Certificate(proof: ScriptProof, templateScript: Seq[SExpr], tem
                              rules: Seq[Rule], assumptions: Assumptions, sourceDefinitions: Seq[SExpr] = Seq(),
                              solverSorts: Map[Ref, SExpr] = OrderedMap(), sourceSorts: Map[Ref, SExpr] = OrderedMap(),
                              simplifications: Seq[SExpr] = Seq(), input: Option[Input] = None,
-                             lowering: Seq[SExpr] = Seq(), unconstrained: Seq[SExpr] = Seq()) extends Proof {
-  /** What the symbols of the solver's session stand for, by their text and in its order. */
+                             lowering: Seq[SExpr] = Seq(), unconstrained: Seq[SExpr] = Seq(),
+                             quotientClasses: Identifier => Option[inox.trees.Type] = _ => None) extends Proof {
+  /** What the symbols of the solver's session stand for, by their text and in its order. The
+    * uninterpreted functions that `quotientClasses` gives a type are the class functions of
+    * these quotients, which the session only knows as functions. */
   def solverSymbols: Seq[(String, Ref)] =
-    (proof.script ++ templateScript ++ proof.cpc).flatMap(_.symbols).map(s => s.text -> s.ref).distinct.sortBy(_._1)
+    (proof.script ++ templateScript ++ proof.cpc).flatMap(_.symbols).map(s => s.text -> (s.ref match {
+      case Ref.Uninterpreted(id, Seq()) => quotientClasses(id).fold(s.ref)(Ref.QuotientClass(_))
+      case ref => ref
+    })).distinct.sortBy(_._1)
 
   /** What the symbols of the sources of the templates stand for, by their text and in its order:
     * those of the printer that printed them, and the variables of the session. */

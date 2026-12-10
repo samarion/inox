@@ -180,6 +180,11 @@ trait TemplateGenerator { self: Templates =>
   /** The class of the representation `rep` in the quotient `tpe`, the application of the function
     * of `tpe` that maps a representation, a value of the datatype of `tpe` in the underlying solver,
     * to the representative of its class. */
+  /** The quotient type whose representations the function `id` of the underlying solver maps to
+    * their classes, if it is such a function (see [[quotientClass]]). */
+  def quotientClassOf(id: Identifier): Option[ADTType] =
+    quotientFunctions.collectFirst { case (tpe, (`id`, _)) => tpe }
+
   protected def quotientClass(tpe: ADTType, rep: Expr): Expr = {
     val (id, ft) = quotientFunctions.getOrElseUpdate(tpe,
       (FreshIdentifier("abs" + tpe.id.name, true), FunctionType(Seq(tpe), tpe)))

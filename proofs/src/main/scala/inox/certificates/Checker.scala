@@ -360,7 +360,8 @@ object Checker {
       val declared = Sources.Signature(script ++ templateScript)
       val signature = declared.copy(functions = declared.functions ++ sources.collect {
         case Sources.Function(g: Atom, _, _) => g
-      })
+      }, classes = solverSymbols.map(Lowering.entry).collect { case e if e.kind == "quotient-class" => e.name }.toSet,
+        quotients = tables.quotients)
       var ranks = Set.empty[(Atom, Atom)]
       var calls = Set.empty[(Atom, Set[Atom])]
       var diverges = Set.empty[Atom]
@@ -406,6 +407,17 @@ object Checker {
         }
         case _ => None
       }.toVector
+      // the value `e` of the expression `(= p e)` that the instances of a template define `p` as
+      val definitionValue: Vector[Option[SExpr]] = templateLines.zipWithIndex.map {
+        case (SList(_ :: SList(Atom("params") :: params) :: Sources.Source(Sources.Expression(e, _)) :: _), _) =>
+          def value(e: SExpr): Option[SExpr] = e match {
+            case SList(List(Atom("assume"), _, body)) => value(body)
+            case SList(List(Atom("="), p: Atom, v)) if params.contains(p) && !Sources.mentions(v, p) => Some(v)
+            case _ => None
+          }
+          value(e)
+        case _ => None
+      }.toVector
 
       val named = Array.fill(clauses.size)(false)
       // the symbols that the rules and the instances introduce, with what does
@@ -416,6 +428,11 @@ object Checker {
         introduced(symbol) = by
       }
       var instances = 0
+
+      // the value that each symbol of an instance of an expression `(= p e)` is defined as: the
+      // instances that define a symbol as the same value, such as the read of the representation
+      // of a value of a quotient under several blockers, define it alike
+      val definedAs = scala.collection.mutable.Map[SExpr, SExpr]()
 
       for (line <- ruleLines) line match {
         case SList(Atom(kind) :: SList(Atom("args") :: args) :: rest) =>
@@ -461,8 +478,14 @@ object Checker {
               for (i <- is if !instantiated(clauses(i)) && !normalized(normal(clauses(i))))
                 fail(s"assert $i, ${clauses(i)}, is not a clause of the instance that a $kind rule names")
               // the instances of a lambda's template all define the same lambda
-              for ((symbol, lambda) <- freshSymbols(index(template, templates.size, "the templates")))
-                introduce(subst.getOrElse(symbol, symbol), s"an instance of template $template", again = lambda)
+              val n = index(template, templates.size, "the templates")
+              for ((symbol, lambda) <- freshSymbols(n)) {
+                val s = subst.getOrElse(symbol, symbol)
+                val value = definitionValue(n).map(substitute(_, subst))
+                val same = value.isDefined && definedAs.get(s) == value
+                introduce(s, s"an instance of template $template", again = lambda || same)
+                value.foreach(definedAs(s) = _)
+              }
               instances += 1
 
             case ("Unfold" | "Instance", None) => fail(s"a $kind rule has no instance")
