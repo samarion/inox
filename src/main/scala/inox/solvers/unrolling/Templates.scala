@@ -1011,6 +1011,15 @@ trait Templates
       val freshSubst = contents.exprVars.map { case (v, vT) => vT -> encodeSymbol(v) } ++
                        freshConds(aVar, contents.condVars, contents.condTree)
       subst = freshSubst.view.mapValues(Left(_)).toOrderedMap ++ baseSubst
+      // The representative that is read of a value of a quotient has one symbol for the value,
+      // when the instance makes no part of the value: a symbol for each instance would be
+      // another term for each, which the matchers over it would never be done with.
+      val bound = mkSubstituter(baseSubst.view.mapValues(_.encoded).toOrderedMap)
+      val full = mkSubstituter(substitution)
+      for ((_, tps) <- contents.items.typings; case Typing(_, value, QuotientRead(rep)) <- tps
+           if !baseSubst.contains(rep) && bound(value) == full(value)) {
+        subst += rep -> Left(quotientReadSymbols.getOrElseUpdate(bound(value), full(rep)))
+      }
       made ++= freshSubst.keys.filterNot(baseSubst.contains)
     }
 

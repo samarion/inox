@@ -57,6 +57,12 @@ import scala.collection.mutable.{Map => MutableMap}
   * the functions of a quotient class.
   */
 trait QuotientTemplates { self: Templates =>
+
+  /** The symbol of the representative that is read of each value of a quotient that no instance
+    * of a template makes a part of (see [[Templates.Instantiation]]), which push and pop leave
+    * as they are. */
+  private[unrolling] val quotientReadSymbols: scala.collection.mutable.Map[Encoded, Encoded] =
+    inox.collections.MutableOrderedMap.empty
   import context.{given, _}
   import program._
   import program.trees._

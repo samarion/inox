@@ -806,11 +806,18 @@ trait TemplateGenerator { self: Templates =>
       SeqUtils.groupWhile(parts zip facts)(isSimple(_, _)).map(_.map(_._1))
     }
 
+    // whether the expression being encoded is part of the representation of a construction
+    var operandReads = false
+
     // The representation of the value `e` of a quotient, a value of the datatype of its type in
     // the underlying solver: the one that the value is built from if it is built here, and
     // otherwise a variable that is defined once the value is known (see [[QuotientTemplates]])
     def quotientRepresentation(pathVar: Variable, e: Expr): Expr = rec(pathVar, e, None) match {
       case v: Variable if builder.quotientBuilds.contains(v) => builder.quotientBuilds(v)
+      // The representative of a value that is an operand of a construction is the value itself,
+      // as the solver has it: the class that is built is the same whichever representative the
+      // operand has, so nothing is to gain from knowing how the operand was built.
+      case re if operandReads => re
       case re => builder.quotientReads.getOrElseUpdate(pathVar -> re, {
         val newExpr = Variable.fresh("rep", e.getType, true)
         builder.storeExpr(newExpr)
@@ -1090,7 +1097,9 @@ trait TemplateGenerator { self: Templates =>
         // datatype of the underlying solver, which the free function of its type gives. Nothing
         // is said of its representative until it is read (see below).
         val tpe = adt.getType.asInstanceOf[ADTType]
-        val rr = ADT(id, tps, args.map(rec(pathVar, _, None)))
+        val outer = operandReads
+        operandReads = true
+        val rr = try ADT(id, tps, args.map(rec(pathVar, _, None))) finally operandReads = outer
         // A representation without variables builds the same value wherever it is built, which
         // has one symbol for all the instances of the templates that build it: a symbol for each
         // would be another term for each, on which a quantifier that builds the value would be
