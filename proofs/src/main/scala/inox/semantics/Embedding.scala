@@ -210,7 +210,10 @@ object Embedding {
       case ADTSelector(a, id) => expr(a).map(S.ADTSelector(_, id))
       case Equals(l, r) if !isProposition(l) && !isProposition(r) && propEquality(l.getType).isDefined =>
         val tfd = propEquality(l.getType).get
-        for (ts <- types(tfd.tps); a <- expr(l); b <- expr(r)) yield S.FunctionInvocation(tfd.id, ts, list(Seq(a, b)))
+        // the equivalence is of the representations of the two values
+        val rep = l.getType.asInstanceOf[ADTType].getSort.definition.representation.id
+        for (ts <- types(tfd.tps); a <- expr(l); b <- expr(r))
+          yield S.FunctionInvocation(tfd.id, ts, list(Seq(a, b).map(S.ADTSelector(_, rep))))
       case Equals(l, r) if !isProposition(l) && !isProposition(r) && hasFunctions(l.getType) =>
         two(l, r)(S.ExtEquals(_, _))
       case e @ Equals(l, r) if isProposition(e) => two(l, r)(S.PropEquals(_, _))

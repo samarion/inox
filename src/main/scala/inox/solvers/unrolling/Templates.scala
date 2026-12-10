@@ -1016,9 +1016,9 @@ trait Templates
       // another term for each, which the matchers over it would never be done with.
       val bound = mkSubstituter(baseSubst.view.mapValues(_.encoded).toOrderedMap)
       val full = mkSubstituter(substitution)
-      for ((_, tps) <- contents.items.typings; case Typing(_, value, QuotientRead(rep)) <- tps
+      for ((_, tps) <- contents.items.typings; case Typing(_, value, QuotientRead(rep, built)) <- tps
            if !baseSubst.contains(rep) && bound(value) == full(value)) {
-        subst += rep -> Left(quotientReadSymbols.getOrElseUpdate(bound(value), full(rep)))
+        subst += rep -> Left(quotientReadSymbols.getOrElseUpdate(bound(value) -> built, full(rep)))
       }
       made ++= freshSubst.keys.filterNot(baseSubst.contains)
     }

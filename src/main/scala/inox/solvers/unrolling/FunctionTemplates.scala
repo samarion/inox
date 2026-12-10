@@ -104,7 +104,10 @@ trait FunctionTemplates { self: Templates =>
       val arguments = (fdArgs ++ tpVars).map(v => v -> encodeSymbol(v))
       val substMap = arguments.toOrderedMap + pathVar
 
-      val (p, bodyClauses) = mkExprClauses(start, body, substMap)
+      // the reads of quotient values are those of built representations in a congruent function
+      val (p, bodyClauses) = withBuiltQuotientReads(tfd.fd.flags.contains(Congruent)) {
+        mkExprClauses(start, body, substMap)
+      }
 
       // The calls that evaluating the body reaches, with the blockers of their paths (see `rankClauses`)
       val bodySites: Seq[(Variable, FunctionInvocation)] = {

@@ -21,6 +21,10 @@ object optUnrollBound       extends IntOptionDef("unroll-bound", default = -1, "
 object optUnrollFactor      extends IntOptionDef("unroll-factor", default = 1, "<PosInt>")
 object optFeelingLucky      extends FlagOptionDef("feeling-lucky", false)
 object optUnrollAssumptions extends FlagOptionDef("unroll-assumptions", false)
+/** Whether the queries read the values of quotients as the congruent functions do (see
+  * [[ast.Definitions.Congruent]]): they are parts of such functions, as the verification
+  * conditions of a program whose functions are all congruent are. */
+object optCongruentQueries  extends FlagOptionDef("congruent-queries", false)
 /** How long, in milliseconds, the validation of a lucky model may take (see [[optFeelingLucky]]),
   * unless the solvers have a resource limit (see [[optLuckyWork]]). */
 object optLuckyTimeout      extends IntOptionDef("lucky-timeout", default = 5000, "<PosInt> (milliseconds)")
@@ -2111,7 +2115,8 @@ abstract class AbstractUnrollingSolver private
           (e, tpe) => wrapped.flatMap(_.modelEval(e, tpe)), proof && wrapped.isDefined,
           (tpe, v1, v2) => {
             val eqv = tpe.getSort(using targetProgram.symbols).definition.quotient(using targetProgram.symbols).get
-            modelEvaluator.eval(t.FunctionInvocation(eqv.id, tpe.tps, Seq(v1, v2))) match {
+            val rep = tpe.getSort(using targetProgram.symbols).definition.representation.id
+            modelEvaluator.eval(t.FunctionInvocation(eqv.id, tpe.tps, Seq(v1, v2).map(t.ADTSelector(_, rep)))) match {
               case EvaluationResults.Successful(t.BooleanLiteral(b)) => Some(b)
               case _ => None
             }

@@ -12,56 +12,59 @@ import scala.collection.mutable.{Map => MutableMap}
 
 /** Relates the values of quotients (see [[ast.Definitions.IsQuotient]]).
   *
-  * The solvers compare the values of a quotient with their own equality, so that the quotient
-  * can be the element type of sets, bags and maps, and every function respects that equality.
-  * A quotient `Q` with equivalence `eqv` is a datatype in the underlying solver, whose values stand
-  * both for the representations (the constructions of the program, as the datatype has them) and
-  * for the classes, each of which is one of its representations: its representative. A
-  * first-order function `abs_Q` of the underlying solver (see [[TemplateGenerator.quotientClass]])
-  * maps a representation to the representative of its class. The clauses are:
-  *  - a construction `C(args)` of the program is the class `abs_Q(C(args))` of the construction of
+  * A quotient `Q = abs(rep: R)` with equivalence `eqv` on `R` has the classes of `eqv` as its
+  * values. The solvers compare them with their own equality, so that the quotient can be the
+  * element type of sets, bags and maps, and every function respects that equality. `Q` is a
+  * datatype in the underlying solver, whose values stand both for the constructions of the
+  * program, as the datatype has them (the representations), and for the classes, each of which
+  * is the construction of one of its members: its representative. A first-order function `abs_Q`
+  * of the underlying solver (see [[TemplateGenerator.quotientClass]]) maps a construction to the
+  * representative of its class. The clauses are:
+  *  - a construction `abs(r)` of the program is the class `abs_Q(abs(r))` of the construction of
   *    the datatype, a variable `a` that is registered as built from that representation;
   *  - a value `q` of `Q` that is free (a free variable, a read of a collection, the result of
   *    an application of a free function, and so on, which are typed as their invariants would be)
   *    is its own representative: `q == abs_Q(q)`, and it is registered as built from itself;
   *  - for each pair of values `a1` and `a2`, built or free, under both of their blockers, the
-  *    classes are equal iff they are equivalent: `a1 == a2 <==> eqv(a1, a2)`, where `eqv` is
-  *    unrolled like any call and reads its arguments as below. This is quadratic in the number of
-  *    values of each type, as the equalities of lambdas are. Each value is also related to itself,
-  *    which is what the proofs that two values are equivalent often unfold from;
-  *  - a read of `q` in the program, the selection of a field or the test of a constructor, is
-  *    that of a representation `v` of `q`, a variable. If `q` is known to be built from `r` (the
-  *    term of `q` is registered as built, or is a call that returns such a term), it is that
-  *    representation: `v == r`. Otherwise it is the representative, `v == q`, and `q` is typed as
-  *    a free value is. The value is known where the template is generated if it is built there,
-  *    and otherwise when the read is instantiated: at once if its term is registered as built, and
-  *    after the calls of the next generation are unfolded if not, as the term may be one of these
-  *    calls. A model is not trusted before that;
+  *    classes are equal iff the representations that the values are built from are equivalent:
+  *    `a1 == a2 <==> eqv(r1, r2)`, where `eqv` is unrolled like any call. This is quadratic in
+  *    the number of values of each type, as the equalities of lambdas are. Each value is also
+  *    related to itself, which is what the proofs that two values are equivalent often unfold from;
+  *  - a read `q.rep` in the program is that of the representative of `q`, some member of its
+  *    class, which the solver's value holds: `v == q`, and `eqv(v.rep, r)` if `q` is known to be
+  *    built from `r` (the term of `q` is registered as built, or is a call that returns such a
+  *    term). A value that is not known to be built is typed as a free value is;
+  *  - in the body of a function that is congruent, and for the quotients that are (see
+  *    [[ast.Definitions.Congruent]]), the read of a value that is known to be built from `r` is
+  *    `r` itself, `v == r`, which leaves the equivalence folded: the function gives the same
+  *    result on every member of the class, so it may as well read this one, as the evaluator does;
+  *  - whether a value is built is known where the template is generated if it is built there,
+  *    and otherwise when the read is instantiated: at once if its term is registered as built,
+  *    and after the calls of the next generation are unfolded if not, as the term may be one of
+  *    these calls. A model is not trusted before that;
   *  - a model shows a built value as the representative of its class, which nothing above makes
-  *    equivalent to the representation the value is built from. Before a model is extracted, the
-  *    representatives of the built values that it defines are tied to their representations
-  *    (see [[modelTies]]);
-  *  - an equality `q1 == q2` of the program that is refuted is said to be `eqv(q1, q2)` where it is
+  *    equivalent to the representation the value is built from unless the value is read. Before a
+  *    model is extracted, the representatives of the built values that it defines are tied to
+  *    their representations (see [[modelTies]]);
+  *  - an equality `q1 == q2` of the program that is refuted is said to be `eqv(r1, r2)` where it is
   *    when `eqv` quantifies (see [[TemplateGenerator]]): the body of `eqv` is encoded there at that
   *    polarity, as for the equalities of sorts.
   *
-  * These clauses are satisfiable when `eqv` is an equivalence and the functions of the program that
-  * read the values of `Q` respect it: take a representative in each class of `eqv` and `abs_Q` as
-  * the function that maps a representation to the representative of its class. A function that
-  * respects `eqv` is the same of every representation of a value, so reading a built value as the
-  * representation it is built from, which is what the evaluator does, defines the same function as
-  * reading its representative. Nothing checks that the functions respect `eqv`, nor that `eqv` is an
-  * equivalence: where they don't, the clauses are inconsistent (the calls of a function that reads
-  * the first component of an unordered pair are equal on `(1, 2)` and `(2, 1)`, and are `1` and
-  * `2`), so the users of quotients must ensure it, as Stainless does with the congruence laws of
-  * the functions of a quotient class.
+  * These clauses are satisfiable when `eqv` is an equivalence and the congruent functions of the
+  * program are: take a member in each class of `eqv` and `abs_Q` as the function that maps a
+  * construction to that of the member of its class. Nothing checks that the functions that are
+  * said to be congruent are so, nor that `eqv` is an equivalence: where they aren't, the clauses
+  * are inconsistent (the calls of a function that reads the first component of an unordered pair
+  * as it is built are equal on `(1, 2)` and `(2, 1)`, and are `1` and `2`), so the users of
+  * quotients must ensure it, as Stainless does with the congruence laws of the functions of a
+  * quotient class.
   */
 trait QuotientTemplates { self: Templates =>
 
   /** The symbol of the representative that is read of each value of a quotient that no instance
     * of a template makes a part of (see [[Templates.Instantiation]]), which push and pop leave
     * as they are. */
-  private[unrolling] val quotientReadSymbols: scala.collection.mutable.Map[Encoded, Encoded] =
+  private[unrolling] val quotientReadSymbols: scala.collection.mutable.Map[(Encoded, Boolean), Encoded] =
     inox.collections.MutableOrderedMap.empty
   import context.{given, _}
   import program._
@@ -78,10 +81,12 @@ trait QuotientTemplates { self: Templates =>
     val halves: MutableMap[(ADTType, Boolean), QuotientHalfTemplate] = MutableOrderedMap.empty
     /** The templates of the ties of the representatives of each quotient type (see [[QuotientTieTemplate]]). */
     val ties: MutableMap[ADTType, QuotientTieTemplate] = MutableOrderedMap.empty
+    /** The templates of the reads of the members of the classes of each quotient type (see [[QuotientMemberTemplate]]). */
+    val members: MutableMap[ADTType, QuotientMemberTemplate] = MutableOrderedMap.empty
   }
 
   /** The template that relates two values `a1` and `a2` of the quotient type `tpe`:
-    * `a1 == a2 <==> eqv(a1, a2)`. */
+    * `a1 == a2 <==> eqv(a1.rep, a2.rep)`, where the values are read as they are built. */
   class QuotientPairTemplate private(val tpe: ADTType, val contents: TemplateContents) extends Template
 
   object QuotientPairTemplate {
@@ -94,10 +99,11 @@ trait QuotientTemplates { self: Templates =>
       val pathVar = Variable.fresh("b", BooleanType(), true)
       val pathVarT = encodeSymbol(pathVar)
 
-      val body = Equals(Equals(a1, a2), FunctionInvocation(eqv.id, tpe.tps, Seq(a1, a2)))
+      val rep = tpe.getSort.definition.representation.id
+      val body = Equals(Equals(a1, a2), FunctionInvocation(eqv.id, tpe.tps, Seq(a1, a2).map(ADTSelector(_, rep))))
       val bindings = (args zip argsT).toOrderedMap + (pathVar -> pathVarT)
       relatingQuotients = true
-      val tmplClauses = try mkClauses0(pathVar, body, bindings) finally relatingQuotients = false
+      val tmplClauses = try withBuiltQuotientReads(true)(mkClauses0(pathVar, body, bindings)) finally relatingQuotients = false
 
       val (contents, _) = Template.contents(
         pathVar -> pathVarT, args zip argsT, tmplClauses,
@@ -145,6 +151,50 @@ trait QuotientTemplates { self: Templates =>
     })
   }
 
+  /** The template of the representative `v` that is read of the value `q` of the quotient type
+    * `tpe`, which is built from the representation `r`, where the read isn't known to be
+    * congruent: the representative is the one that the solver's value holds, some member of the
+    * class of `r`, so `v == q && eqv(v.rep, r.rep)`. */
+  class QuotientMemberTemplate private(val tpe: ADTType, val contents: TemplateContents) extends Template
+
+  object QuotientMemberTemplate {
+    def apply(tpe: ADTType): QuotientMemberTemplate = quotientCaches.members.getOrElse(tpe, {
+      val eqv = tpe.getSort.definition.quotient.get
+      val rep = tpe.getSort.definition.representation.id
+
+      val args @ Seq(q, v, r) = Seq("q", "v", "r").map(s => Variable.fresh(s, tpe))
+      val argsT = args.map(encodeSymbol)
+
+      val pathVar = Variable.fresh("b", BooleanType(), true)
+      val pathVarT = encodeSymbol(pathVar)
+      val bindings = (args zip argsT).toOrderedMap + (pathVar -> pathVarT)
+
+      val call = FunctionInvocation(eqv.id, tpe.tps, Seq(v, r).map(ADTSelector(_, rep)))
+      val equivalent = if (inlinedEquality(eqv.id)) call.inlined else call
+      val body = And(Equals(v, q), equivalent)
+      relatingQuotients = true
+      plainQuotientReads = true
+      // the member is a value of the type of the representations, whose invariant it satisfies
+      val member = ADTSelector(v, rep)
+      val tmplClauses = try {
+        mkClauses0(pathVar, body, bindings, polarity = Some(true)) ++
+        mkClauses1(pathVar, member.getType, member, bindings)(using FreeGenerator)
+      } finally {
+        relatingQuotients = false
+        plainQuotientReads = false
+      }
+
+      val (contents, _) = Template.contents(
+        pathVar -> pathVarT, args zip argsT, tmplClauses,
+        source = Some((None, body))
+      )
+
+      val res = new QuotientMemberTemplate(tpe, contents)
+      quotientCaches.members(tpe) = res
+      res
+    })
+  }
+
   /** Records that `abs` is a term of a value of the quotient type `tpe` that is built from `rep`. */
   def registerQuotientResult(blocker: Encoded, tpe: Type, rep: Encoded, abs: Encoded): Clauses = {
     val adt = tpe.asInstanceOf[ADTType]
@@ -157,16 +207,25 @@ trait QuotientTemplates { self: Templates =>
     * quotient type `tpe` under `blocker`. A value that isn't known to be built is read at the next
     * generation, once the calls that are registered with the read are unfolded: the value may be
     * the result of one of them (see [[registerQuotientResult]]). */
-  def registerQuotientRead(blocker: Encoded, tpe: Type, value: Encoded, rep: Encoded): Clauses = {
+  def registerQuotientRead(blocker: Encoded, tpe: Type, value: Encoded, rep: Encoded, built: Boolean): Clauses = {
     val adt = tpe.asInstanceOf[ADTType]
-    if (builtFrom(adt, value).isDefined || branchesOf(value).nonEmpty) readQuotient(blocker, QuotientReading(adt, value, rep)) else {
+    if (builtFrom(adt, value).isDefined || branchesOf(value).nonEmpty) readQuotient(blocker, QuotientReading(adt, value, rep, built)) else {
       quotientManager.state.update(s => s.copy(reads = s.reads.register(blocker,
-        nextGeneration(currentGeneration), OrderedSet(QuotientReading(adt, value, rep)))))
+        nextGeneration(currentGeneration), OrderedSet(QuotientReading(adt, value, rep, built)))))
       Seq.empty
     }
   }
 
-  private[unrolling] case class QuotientReading(tpe: ADTType, value: Encoded, rep: Encoded)
+  /** The read `rep` of the representative of `value`, which is the representation that the value
+    * is built from if `built`, and some member of its class otherwise. */
+  private[unrolling] case class QuotientReading(tpe: ADTType, value: Encoded, rep: Encoded, built: Boolean)
+
+  // the clauses of the read `rep` of `value`, which is built from the representation `r`
+  private def readBuilt(blocker: Encoded, read: QuotientReading, r: Encoded): Clauses =
+    if (read.built || r == read.value)
+      Rule.Unfold(QuotientReadTemplate(read.tpe, true), blocker, Seq(Left(read.value), Left(read.rep), Left(r)), None).clauses
+    else
+      Rule.Unfold(QuotientMemberTemplate(read.tpe), blocker, Seq(Left(read.value), Left(read.rep), Left(r)), None).clauses
 
   // The term of a built value is only met where the value is built, or in what unfolds from
   // there (the body of a call on it, and so on), so the blocker of the construction holds
@@ -220,11 +279,11 @@ trait QuotientTemplates { self: Templates =>
         // the fields of the read that are values of quotients are terms of the values that the
         // representation holds there, which may be built as well
         val v = Variable.fresh("v", read.tpe)
-        for ((id, value) <- quotientManager.state.get.fields.getOrElse(r, Seq.empty)) {
+        for ((id, value) <- quotientManager.state.get.fields.getOrElse(r, Seq.empty) if read.built) {
           val field = mkEncoder(OrderedMap(v -> read.rep))(ADTSelector(v, id))
           quotientManager.state.update(s => s.copy(same = s.same.updated(field, value)))
         }
-        Rule.Unfold(QuotientReadTemplate(read.tpe, true), blocker, Seq(Left(read.value), Left(read.rep), Left(r)), None).clauses
+        readBuilt(blocker, read, r)
       case None if branchesOf(read.value).nonEmpty =>
         // the value is read as the representation of the branch that holds
         val branches = branchesOf(read.value)
@@ -232,7 +291,7 @@ trait QuotientTemplates { self: Templates =>
         val state = quotientManager.state.get
         val buffer = new scala.collection.mutable.ListBuffer[Encoded]
         // a field that one branch alone has is the value it holds there
-        if (total) {
+        if (total && read.built) {
           val v = Variable.fresh("v", read.tpe)
           val fields = branches.flatMap(b => state.fields.getOrElse(b._2, Seq.empty))
           for ((id, value) <- fields if fields.count(_._1 == id) == 1) {
@@ -243,7 +302,7 @@ trait QuotientTemplates { self: Templates =>
         for ((b, r, _) <- branches) {
           val (guard, guardClauses) = encodeBlockers(OrderedSet(blocker, b))
           buffer ++= guardClauses
-          buffer ++= Rule.Unfold(QuotientReadTemplate(read.tpe, true), guard, Seq(Left(read.value), Left(read.rep), Left(r)), None).clauses
+          buffer ++= readBuilt(guard, read, r)
         }
         if (!total) {
           val other = encodeSymbol(Variable.fresh("b", BooleanType(), true))
@@ -264,7 +323,8 @@ trait QuotientTemplates { self: Templates =>
   }
 
   /** The template of one half of what relates two values `a1` and `a2` of the quotient type `tpe`:
-    * `a1 == a2 ==> eqv(a1, a2)` if `equal`, and `a1 != a2 ==> !eqv(a1, a2)` otherwise. Each half
+    * `a1 == a2 ==> eqv(a1.rep, a2.rep)` if `equal`, and `a1 != a2 ==> !eqv(a1.rep, a2.rep)`
+    * otherwise, where the values are read as they are built. Each half
     * says the equivalence at a known polarity, so an equivalence that quantifies is encoded by its
     * body, whose quantifiers are instantiated in the first half and skolemized in the second. */
   class QuotientHalfTemplate private(val tpe: ADTType, val equal: Boolean, val contents: TemplateContents) extends Template
@@ -279,14 +339,15 @@ trait QuotientTemplates { self: Templates =>
       val pathVar = Variable.fresh("b", BooleanType(), true)
       val pathVarT = encodeSymbol(pathVar)
 
-      val call = FunctionInvocation(eqv.id, tpe.tps, Seq(a1, a2))
+      val rep = tpe.getSort.definition.representation.id
+      val call = FunctionInvocation(eqv.id, tpe.tps, Seq(a1, a2).map(ADTSelector(_, rep)))
       val equivalent = if (inlinedEquality(eqv.id)) call.inlined else call
       val body =
         if (equal) IfExpr(Equals(a1, a2), equivalent, BooleanLiteral(true))
         else IfExpr(Equals(a1, a2), BooleanLiteral(true), Not(equivalent))
       val bindings = (args zip argsT).toOrderedMap + (pathVar -> pathVarT)
       relatingQuotients = true
-      val tmplClauses = try mkClauses0(pathVar, body, bindings, polarity = Some(true)) finally relatingQuotients = false
+      val tmplClauses = try withBuiltQuotientReads(true)(mkClauses0(pathVar, body, bindings, polarity = Some(true))) finally relatingQuotients = false
 
       val (contents, _) = Template.contents(
         pathVar -> pathVarT, args zip argsT, tmplClauses,
@@ -546,7 +607,7 @@ trait QuotientTemplates { self: Templates =>
 
   /** The template that ties the representative `z` of the class of a built value `a` of the
     * quotient type `tpe` to the representation `r` that `a` is built from:
-    * `z == a && (z == r || eqv(z, a))`, where `z` is read as it is and `a` as its representation.
+    * `z == a && (z == r || eqv(z.rep, a.rep))`, where `z` is read as it is and `a` as its representation.
     * The representative that is the representation itself needs no unfolding of the equivalence. */
   class QuotientTieTemplate private(val tpe: ADTType, val contents: TemplateContents) extends Template
 
@@ -560,12 +621,13 @@ trait QuotientTemplates { self: Templates =>
       val pathVar = Variable.fresh("b", BooleanType(), true)
       val pathVarT = encodeSymbol(pathVar)
 
-      val call = FunctionInvocation(eqv.id, tpe.tps, Seq(z, a))
+      val rep = tpe.getSort.definition.representation.id
+      val call = FunctionInvocation(eqv.id, tpe.tps, Seq(z, a).map(ADTSelector(_, rep)))
       val equivalent = if (inlinedEquality(eqv.id)) call.inlined else call
       val body = And(Equals(z, a), IfExpr(Equals(z, r), BooleanLiteral(true), equivalent))
       val bindings = (args zip argsT).toOrderedMap + (pathVar -> pathVarT)
       plainQuotientEqualities = true
-      val tmplClauses = try mkClauses0(pathVar, body, bindings, polarity = Some(true)) finally plainQuotientEqualities = false
+      val tmplClauses = try withBuiltQuotientReads(true)(mkClauses0(pathVar, body, bindings, polarity = Some(true))) finally plainQuotientEqualities = false
 
       val (contents, _) = Template.contents(
         pathVar -> pathVarT, args zip argsT, tmplClauses,

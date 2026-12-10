@@ -141,9 +141,9 @@ private class SetTheory[Trees <: ast.Trees](val trees: Trees) {
 
   val EqualsID = FreshIdentifier("equals")
   val SetEquals = mkFunDef(EqualsID)("T") { case Seq(aT) => (
-    Seq("s1" :: Set(aT), "s2" :: Set(aT)), BooleanType(), {
+    Seq("s1" :: Tree(aT), "s2" :: Tree(aT)), BooleanType(), {
     case Seq(s1, s2) => forall("y" :: aT) { y =>
-      E(ContainsID)(aT)(s1, y) === E(ContainsID)(aT)(s2, y)
+      E(TreeContainsID)(aT)(s1, y) === E(TreeContainsID)(aT)(s2, y)
     }
   })
   }
@@ -157,7 +157,7 @@ private class SetTheory[Trees <: ast.Trees](val trees: Trees) {
   })
   }
 
-  val setSort = mkSort(SetID, IsQuotient(EqualsID))("T") {
+  val setSort = mkSort(SetID, IsQuotient(EqualsID), Congruent)("T") {
     case Seq(aT) => Seq((SetID, Seq(ValDef(tree, Tree(aT)))))
   }
 

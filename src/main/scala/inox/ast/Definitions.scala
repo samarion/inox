@@ -309,9 +309,12 @@ trait Definitions { self: Trees =>
       sort.quotient.foreach { eqv =>
         def fail(reason: String) = throw NotWellFormedException(sort, Some(reason))
         if (eqv.tparams.size != sort.tparams.size) fail("its equivalence doesn't take the type parameters of the sort")
-        val tpe = ADTType(sort.id, eqv.typeArgs)
+        if (sort.constructors.size != 1 || sort.constructors.head.fields.size != 1)
+          fail("it doesn't have a single constructor with a single field, the representation")
+        val tpe = typeOps.instantiateType(sort.constructors.head.fields.head.tpe,
+          (sort.typeArgs zip eqv.typeArgs).toOrderedMap)
         if (eqv.params.map(_.tpe) != Seq(tpe, tpe) || eqv.returnType != BooleanType())
-          fail("its equivalence isn't a predicate on two of its values")
+          fail("its equivalence isn't a predicate on two of its representations")
       }
     }
 
@@ -492,20 +495,31 @@ trait Definitions { self: Trees =>
   /** Denotes that this adt is refined by invariant ''id'' */
   sealed case class HasADTInvariant(id: Identifier) extends Flag("invariant", Seq(id))
 
-  /** Denotes that this adt is the quotient of its values by the equivalence ''id'', a function of
-    * two of them.
+  /** Denotes that this adt is the quotient of the values of its field by the equivalence ''id''.
     *
-    * Two values of the sort are equal when they are equivalent, and the solvers compare them with
-    * their own equality, so that the sort can be the element type of sets, bags and maps: they see
-    * the sort's values as the classes of the equivalence. A constructor maps its arguments, a
-    * representation, to their class, and the selectors and the tests of constructors read a
-    * representative of a class: the representation itself when the value is known to be built
-    * from it, and some equivalent one otherwise. Functions that read the sort's values must give
-    * equal results on equivalent ones, which nothing checks. The equivalence must be reflexive,
-    * symmetric and transitive, which nothing checks either.
+    * The sort has a single constructor `abs` with a single field `rep` of some type `R`, the
+    * representations, and the equivalence is a predicate on two values of `R`. The values of the
+    * sort are the classes of the equivalence: `abs(r1) == abs(r2)` iff `id(r1, r2)`, and the
+    * solvers compare them with their own equality, so that the sort can be the element type of
+    * sets, bags and maps. The constructor maps a representation to its class, and the selector
+    * reads a representative of a class, some member of it: `abs(q.rep) == q` for each value `q`,
+    * but `abs(r).rep` is only equivalent to `r`. The equivalence must be reflexive, symmetric and
+    * transitive, which nothing checks.
     *
+    * @see [[Congruent]] for the functions that read representations as they were built
     * @see [[solvers.unrolling.QuotientTemplates]] for how the solvers reason about these sorts */
   sealed case class IsQuotient(id: Identifier) extends Flag("quotient", Seq(id))
+
+  /** Denotes that this function gives equal results whichever representatives it reads of the
+    * values of quotients (see [[IsQuotient]]), which nothing checks.
+    *
+    * The representative that such a function reads of a value that is known to be built from a
+    * representation `r` is then `r` itself, in its body, as is the case when the function is
+    * evaluated: any other member of the class of `r` gives the same result. On a quotient, the
+    * flag denotes that this holds of every read of its values, wherever it is: these are the
+    * quotients whose representations the program doesn't see, such as those that encode the
+    * collections of a solver. */
+  case object Congruent extends Flag("congruent", Seq.empty)
 
   /** Compiler annotations given in the source code as @annot, with their arguments. */
   sealed case class Annotation(override val name: String, val args: Seq[Expr]) extends Flag(name, args)
@@ -563,6 +577,9 @@ trait Definitions { self: Trees =>
       flags.collectFirst { case IsQuotient(id) => s.getFunction(id) }
 
     def isQuotient: Boolean = flags.exists { case IsQuotient(_) => true case _ => false }
+
+    /** The field of the single constructor of a quotient, which holds the representation */
+    def representation: ValDef = constructors.head.fields.head
 
     /** Wraps this [[ADTSort]] in a in [[TypedADTSort]] with its own type parameters */
     def typed(using Symbols): TypedADTSort = typed(tparams.map(_.tp))

@@ -116,8 +116,8 @@ private class BagTheory[Trees <: ast.Trees](val trees: Trees) {
 
   val EqualsID = FreshIdentifier("equals")
   val BagEquals = mkFunDef(EqualsID)("T") { case Seq(aT) => (
-    Seq("b1" :: Bag(aT), "b2" :: Bag(aT)), BooleanType(), {
-    case Seq(b1, b2) => forall("x" :: aT)(x => Get(aT)(b1, x) === Get(aT)(b2, x))
+    Seq("b1" :: Tree(aT), "b2" :: Tree(aT)), BooleanType(), {
+    case Seq(b1, b2) => forall("x" :: aT)(x => E(TreeGetID)(aT)(b1, x) === E(TreeGetID)(aT)(b2, x))
   })
   }
 
@@ -129,7 +129,7 @@ private class BagTheory[Trees <: ast.Trees](val trees: Trees) {
   })
   }
 
-  val bagSort = mkSort(BagID, IsQuotient(EqualsID))("T") {
+  val bagSort = mkSort(BagID, IsQuotient(EqualsID), Congruent)("T") {
     case Seq(aT) => Seq((BagID, Seq(ValDef(tree, Tree(aT)))))
   }
 

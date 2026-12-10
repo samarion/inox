@@ -161,11 +161,15 @@ class CustomEqualitySuite extends SolverTestSuite {
   val keyNID = FreshIdentifier("n")
   val keyTagID = FreshIdentifier("tag")
   val keyEqID = FreshIdentifier("keyEq")
-  val keySort = mkSort(keyID, IsQuotient(keyEqID))() { _ =>
-    Seq((keyCons, Seq(ValDef(keyNID, IntegerType()), ValDef(keyTagID, IntegerType()))))
+  val rawKeyID = FreshIdentifier("RawKey")
+  val rawKeyCons = FreshIdentifier("RawKey")
+  val keyRawID = FreshIdentifier("raw")
+  val rawKeySort = mkSort(rawKeyID)() { _ =>
+    Seq((rawKeyCons, Seq(ValDef(keyNID, IntegerType()), ValDef(keyTagID, IntegerType()))))
   }
+  val keySort = mkSort(keyID, IsQuotient(keyEqID))() { _ => Seq((keyCons, Seq(ValDef(keyRawID, T(rawKeyID)())))) }
   val keyEqFd = mkFunDef(keyEqID)() { _ => (
-    Seq("x" :: T(keyID)(), "y" :: T(keyID)()), BooleanType(), {
+    Seq("x" :: T(rawKeyID)(), "y" :: T(rawKeyID)()), BooleanType(), {
       case Seq(x, y) => Equals(x.getField(keyNID), y.getField(keyNID))
     })
   }
@@ -177,11 +181,15 @@ class CustomEqualitySuite extends SolverTestSuite {
   val elemsID = FreshIdentifier("elems")
   val tagID = FreshIdentifier("tag")
   val taggedEqID = FreshIdentifier("taggedEq")
-  val taggedSort = mkSort(taggedID, IsQuotient(taggedEqID))() { _ =>
-    Seq((taggedCons, Seq(ValDef(elemsID, SetType(IntegerType())), ValDef(tagID, IntegerType()))))
+  val rawTaggedID = FreshIdentifier("RawTagged")
+  val rawTaggedCons = FreshIdentifier("RawTagged")
+  val taggedRawID = FreshIdentifier("raw")
+  val rawTaggedSort = mkSort(rawTaggedID)() { _ =>
+    Seq((rawTaggedCons, Seq(ValDef(elemsID, SetType(IntegerType())), ValDef(tagID, IntegerType()))))
   }
+  val taggedSort = mkSort(taggedID, IsQuotient(taggedEqID))() { _ => Seq((taggedCons, Seq(ValDef(taggedRawID, T(rawTaggedID)())))) }
   val taggedEqFd = mkFunDef(taggedEqID)() { _ => (
-    Seq("x" :: T(taggedID)(), "y" :: T(taggedID)()), BooleanType(), {
+    Seq("x" :: T(rawTaggedID)(), "y" :: T(rawTaggedID)()), BooleanType(), {
       case Seq(x, y) => forall("k" :: IntegerType())(k =>
         ElementOfSet(k, x.getField(elemsID)) === ElementOfSet(k, y.getField(elemsID)))
     })
@@ -192,7 +200,7 @@ class CustomEqualitySuite extends SolverTestSuite {
   val deepTaggedFd = mkFunDef(deepTaggedID)() { _ => (
     Seq("x" :: T(taggedID)(), "n" :: IntegerType()), BooleanType(), {
       case Seq(x, n) =>
-        if_ (n <= E(BigInt(0))) { ElementOfSet(E(BigInt(1)), x.getField(elemsID)) } else_ { E(deepTaggedID)(x, n - E(BigInt(1))) }
+        if_ (n <= E(BigInt(0))) { ElementOfSet(E(BigInt(1)), x.getField(taggedRawID).getField(elemsID)) } else_ { E(deepTaggedID)(x, n - E(BigInt(1))) }
     })
   }
 
@@ -252,8 +260,8 @@ class CustomEqualitySuite extends SolverTestSuite {
   }
 
   override protected def symbols: Symbols =
-    NoSymbols.withSorts(Seq(boxSort, listSort, keySort, taggedSort, wrapSort, treeSort, t1Sort, t2Sort, callbackSort, depSort, refinedSort)).withFunctions(
-      Seq(countFd, pickFd, containsFd, totalFd, deepFd, keepFd, leftFd, rightFd, sameFd, laterFd, keyEqFd, taggedEqFd, deepTaggedFd, sameTaggedFd, contentFd, splitFd))
+    NoSymbols.withSorts(Seq(boxSort, listSort, rawKeySort, keySort, rawTaggedSort, taggedSort, wrapSort, treeSort, t1Sort, t2Sort, callbackSort, depSort, refinedSort)).withFunctions(
+      Seq(countFd, pickFd, containsFd, totalFd, deepFd, keepFd, leftFd, rightFd, sameFd, laterFd, keyEqFd, taggedEqFd, deepTaggedFd.copy(flags = Seq(Congruent)), sameTaggedFd, contentFd, splitFd))
   given Symbols = symbols
 
   override protected def solverInfos = super.solverInfos.map { info =>
@@ -663,7 +671,7 @@ class CustomEqualitySuite extends SolverTestSuite {
   }
 
   val KT = T(keyID)()
-  def key(n: Int, tag: Int): Expr = ADT(keyCons, Seq(), Seq(E(BigInt(n)), E(BigInt(tag))))
+  def key(n: Int, tag: Int): Expr = ADT(keyCons, Seq(), Seq(ADT(rawKeyCons, Seq(), Seq(E(BigInt(n)), E(BigInt(tag))))))
   def wrap(k: Expr): Expr = ADT(wrapCons, Seq(), Seq(k))
   def leaf(k: Expr): Expr = ADT(leafID, Seq(), Seq(k))
   def node(kids: Expr*): Expr = ADT(nodeID, Seq(), Seq(kids.foldRight(nil(T(treeID)()))(cons)))
@@ -674,8 +682,8 @@ class CustomEqualitySuite extends SolverTestSuite {
   val k1 = Variable.fresh("k1", KT)
   val k2 = Variable.fresh("k2", KT)
   /** `k1` and `k2` are equal, but not structurally. */
-  val equalKeys = And(Equals(k1.getField(keyNID), k2.getField(keyNID)), Not(Equals(k1.getField(keyTagID), k2.getField(keyTagID))))
-  val distinctKeys = Not(Equals(k1.getField(keyNID), k2.getField(keyNID)))
+  val equalKeys = And(Equals(k1.getField(keyRawID).getField(keyNID), k2.getField(keyRawID).getField(keyNID)), Not(Equals(k1.getField(keyRawID).getField(keyTagID), k2.getField(keyRawID).getField(keyTagID))))
+  val distinctKeys = Not(Equals(k1.getField(keyRawID).getField(keyNID), k2.getField(keyRawID).getField(keyNID)))
   val (key1, key1b, key2) = (key(1, 0), key(1, 5), key(2, 0))
 
   /** The ways to hold a key in a value whose sort has no custom equality. */
@@ -737,8 +745,8 @@ class CustomEqualitySuite extends SolverTestSuite {
   val TT = T(taggedID)()
   val s = Variable.fresh("s", TT)
   val t = Variable.fresh("t", TT)
-  def member(k: Int, x: Expr): Expr = ElementOfSet(E(BigInt(k)), x.getField(elemsID))
-  def tagged(elems: Expr, tag: Int): Expr = ADT(taggedCons, Seq(), Seq(elems, E(BigInt(tag))))
+  def member(k: Int, x: Expr): Expr = ElementOfSet(E(BigInt(k)), x.getField(taggedRawID).getField(elemsID))
+  def tagged(elems: Expr, tag: Int): Expr = ADT(taggedCons, Seq(), Seq(ADT(rawTaggedCons, Seq(), Seq(elems, E(BigInt(tag))))))
 
   test("A quantified equality that holds is instantiated", ADTs, Sets, Quantifiers) { ctx =>
     valid(ctx, Implies(Equals(s, t), Equals(member(3, s), member(3, t))))
@@ -751,28 +759,28 @@ class CustomEqualitySuite extends SolverTestSuite {
   test("A quantified equality that doesn't hold has an element that tells its sides apart", ADTs, Sets, Quantifiers) { ctx =>
     val es = Variable.fresh("es", SetType(IntegerType()))
     valid(ctx, Equals(tagged(es, 1), tagged(es, 2)))
-    valid(ctx, Implies(Equals(s.getField(elemsID), t.getField(elemsID)), Equals(s, t)))
+    valid(ctx, Implies(Equals(s.getField(taggedRawID).getField(elemsID), t.getField(taggedRawID).getField(elemsID)), Equals(s, t)))
     notRefuted(ctx, Not(Equals(s, t)))
     // equal values of a quotient are one class, which has one representative
-    valid(ctx, Implies(Equals(s, t), Equals(s.getField(tagID), t.getField(tagID))))
+    valid(ctx, Implies(Equals(s, t), Equals(s.getField(taggedRawID).getField(tagID), t.getField(taggedRawID).getField(tagID))))
   }
 
   test("A quantified equality without a polarity", ADTs, Sets, Quantifiers) { ctx =>
     val p = Variable.fresh("p", BooleanType())
     valid(ctx, Implies(And(Equals(p, Equals(s, t)), p), Equals(member(3, s), member(3, t))))
-    valid(ctx, Implies(And(Equals(p, Equals(s, t)), Equals(s.getField(elemsID), t.getField(elemsID))), p))
+    valid(ctx, Implies(And(Equals(p, Equals(s, t)), Equals(s.getField(taggedRawID).getField(elemsID), t.getField(taggedRawID).getField(elemsID))), p))
   }
 
   test("A quantified equality in the body of a function", ADTs, Sets, Quantifiers) { ctx =>
     def same(x: Expr, y: Expr): Expr = FunctionInvocation(sameTaggedID, Seq(), Seq(x, y))
     valid(ctx, Implies(same(s, t), Equals(member(3, s), member(3, t))))
-    valid(ctx, Implies(Equals(s.getField(elemsID), t.getField(elemsID)), same(s, t)))
+    valid(ctx, Implies(Equals(s.getField(taggedRawID).getField(elemsID), t.getField(taggedRawID).getField(elemsID)), same(s, t)))
   }
 
   test("A call of a quantified equality function", ADTs, Sets, Quantifiers) { ctx =>
-    def eq(x: Expr, y: Expr): Expr = FunctionInvocation(taggedEqID, Seq(), Seq(x, y))
+    def eq(x: Expr, y: Expr): Expr = FunctionInvocation(taggedEqID, Seq(), Seq(x, y).map(_.getField(taggedRawID)))
     valid(ctx, Implies(eq(s, t), Equals(member(3, s), member(3, t))))
-    valid(ctx, Implies(Equals(s.getField(elemsID), t.getField(elemsID)), eq(s, t)))
+    valid(ctx, Implies(Equals(s.getField(taggedRawID).getField(elemsID), t.getField(taggedRawID).getField(elemsID)), eq(s, t)))
     valid(ctx, Equals(eq(s, t), Equals(s, t)))
   }
 
