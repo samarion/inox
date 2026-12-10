@@ -574,8 +574,13 @@ object Sources {
         case SList(List(Atom("="), x, y)) =>
           val equivalence = renamed(reduced(eqv, p))
           signature.quotients.exists { (sel, forms) =>
+            // the representation of a value built from it, `(sel (C r))`, is `r`
+            def representation(v: SExpr): SExpr = v match {
+              case SList(List(c: Atom, r)) if signature.selectors.get(sel).contains(c) => r
+              case _ => SList(List(sel, v))
+            }
             List((x, y), (y, x)).exists { (a, b) =>
-              forms(SList(List(sel, a)), SList(List(sel, b))).exists(f => renamed(reduced(f, p)) == equivalence)
+              forms(representation(a), representation(b)).exists(f => renamed(reduced(f, p)) == equivalence)
             }
           }
         case _ => false
