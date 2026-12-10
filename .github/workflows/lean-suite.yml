@@ -155,7 +155,7 @@ jobs:
       run: |
         cat "$RUNNER_TEMP/measure/changed.txt" || true
         for f in lifted-assumptions-dropped-variables quantifiers-in-connectives-over-partial-bodies domain-set-with-refined-elements Predicate.scala-0 regression004; do
-          for o in "$RUNNER_TEMP"/measure/res/*$f*.out; do echo "=== $o"; head -c 20000 "$o"; done
+          for o in "$RUNNER_TEMP"/answers/*$f*.txt; do echo "=== $o"; timeout 600 "$RUNNER_TEMP/bin/inox-solution" --input --links "$o" | grep -v "census: the" | head -c 30000; done
         done
     - name: Summary
       run: |

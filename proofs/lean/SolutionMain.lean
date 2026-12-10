@@ -614,6 +614,14 @@ def pickTerms (remaining : Bool) : Read × Option Read → Read
       | none, some _ => t
       | _, _ => d
 
+/-- Diagnostic: where the steps of a simplification stop holding. -/
+def stepsDiag (R : Inox.Joined.InputRead) : Nat → Inox.Semantics.Expr → List Inox.Simplified.Step → String
+  | _, _, [] => "all steps hold"
+  | i, e, s :: rest =>
+    match Inox.Closures.stepX R.ctors R.sorts R.funs R.extEq R.facts e s with
+    | some e' => stepsDiag R (i + 1) e' rest
+    | none => s!"step {i} ({s.rule} at {s.pos}) fails on {ppE 12 e} ~> {ppE 12 s.result}"
+
 def main (args : List String) : IO UInt32 := do
   let remaining := args.contains "--remaining"
   let trusted := args.contains "--trusted"
@@ -689,6 +697,8 @@ def main (args : List String) : IO UInt32 := do
           if !holds || (links && k > 0) then
             if let (.ok R, some (checked, r)) := (d.inputSets.get, terms d) then
               for line in census certificate checked R r do IO.println s!"  census: {line}"
+              for (q, ss) in R.simps do
+                IO.println s!"  steps of {ppE 6 q}: {stepsDiag R 0 q ss}"
               if links then
                 let L := Inox.Joined.Link.of R r
                 let M := Inox.Joined.Link.choose certificate checked R r
