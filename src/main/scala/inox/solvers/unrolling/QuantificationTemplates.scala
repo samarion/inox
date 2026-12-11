@@ -1072,6 +1072,16 @@ trait QuantificationTemplates { self: Templates =>
       (b, caller, m.args.map(_.encoded))
     }
 
+  /** The arguments of type `tpe` of the matchers that the unfolding has instantiated. */
+  protected def matcherArguments(tpe: Type): Seq[Encoded] = matcherBlockers.toList.flatMap { case (m, _) =>
+    val types = m.key match {
+      case Right(tfd) => tfd.params.map(_.getType)
+      case Left((_, FunctionType(from, _))) => from
+      case Left(_) => Seq.empty
+    }
+    (types zip m.args).collect { case (`tpe`, arg) => arg.encoded }
+  }.distinct
+
   protected def getGroundInstantiations(e: Encoded, tpe: Type): Seq[(Encoded, Seq[Encoded])] = {
     matcherBlockers.toList.flatMap { case (m, b) =>
       val optArgs = matcherKey(m) match {

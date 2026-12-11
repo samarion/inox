@@ -174,6 +174,14 @@ trait TypeTemplates { self: Templates =>
       QuotientFields(fields.map(p => p._1 -> substituter(p._2)))
   }
 
+  /** The fields of a construction of a datatype that is no quotient, the typing's argument, that
+    * are values of quotients: a selection of such a field from the construction is another term
+    * of its value, such as `Cons(v, t).head` of `v`. */
+  case class QuotientHeld(fields: Seq[(Identifier, Encoded)]) extends TemplateInstantiator {
+    override def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): TemplateInstantiator =
+      QuotientHeld(fields.map(p => p._1 -> substituter(p._2)))
+  }
+
   /** A term `abs` of a value of a quotient that is built from the representation that is the
     * typing's argument where the blocker of the typing holds: the result of a conditional, or
     * of a call that returns one. The branches of a `total` term all build its value. */
@@ -216,6 +224,7 @@ trait TypeTemplates { self: Templates =>
       case QuotientValue(_, _) => true
       case QuotientCompared(_, _) => true
       case QuotientFields(_) => true
+      case QuotientHeld(_) => true
       case QuotientHolds(_) => true
       case QuotientBranch(_, _) => true
       case QuotientRead(_, _) => true
@@ -292,6 +301,8 @@ trait TypeTemplates { self: Templates =>
         registerQuotientComparison(blocker, tpe, arg, other, pol)
       case Typing(tpe, arg, QuotientFields(fields)) =>
         registerQuotientFields(blocker, tpe, arg, fields)
+      case Typing(tpe, arg, QuotientHeld(fields)) =>
+        registerQuotientHeld(tpe, arg, fields)
       case Typing(tpe, arg, QuotientHolds(values)) =>
         registerQuotientHolds(values)
       case Typing(tpe, arg, QuotientBranch(abs, total)) =>
@@ -409,6 +420,7 @@ trait TypeTemplates { self: Templates =>
     case QuotientValue(abs, built) => registerQuotientValue(blocker, typing.tpe, typing.arg, abs, built)
     case QuotientCompared(other, pol) => registerQuotientComparison(blocker, typing.tpe, typing.arg, other, pol)
     case QuotientFields(fields) => registerQuotientFields(blocker, typing.tpe, typing.arg, fields)
+    case QuotientHeld(fields) => registerQuotientHeld(typing.tpe, typing.arg, fields)
     case QuotientHolds(values) => registerQuotientHolds(values)
     case QuotientBranch(abs, total) => registerQuotientBranch(blocker, typing.tpe, typing.arg, abs, total)
     case QuotientRead(rep, built) => registerQuotientRead(blocker, typing.tpe, typing.arg, rep, built)

@@ -752,6 +752,12 @@ trait TemplateGenerator { self: Templates =>
       types = types `merge` (b -> Typing(tpe, encoder(rep), QuotientFields(fields.map(p => p._1 -> encoder(p._2)))))
     }
 
+    def storeQuotientHeld(guardVar: Variable, tpe: ADTType, container: Expr, fields: Seq[(Identifier, Expr)]): Unit = {
+      val b = encodedCond(guardVar)
+      val encoder: Expr => Encoded = mkEncoder(localSubst)
+      types = types `merge` (b -> Typing(tpe, encoder(container), QuotientHeld(fields.map(p => p._1 -> encoder(p._2)))))
+    }
+
     def storeQuotientHolds(guardVar: Variable, tpe: ADTType, rep: Expr, values: Seq[Expr]): Unit = {
       val b = encodedCond(guardVar)
       val encoder: Expr => Encoded = mkEncoder(localSubst)
@@ -1130,6 +1136,14 @@ trait TemplateGenerator { self: Templates =>
         // a source has the literals of the counterexamples of quantifiers that don't hold
         if (loggingRules) builder.abstracted += f -> assumptions.foldRight(andJoin(conjunctQs.map(_._2)))(Assume(_, _))
         andJoin(conjunctQs.map(_._1))
+
+      // a construction that holds values of quotients is a term of each, through its selectors
+      case adt @ ADT(id, tps, args) if !isQuotientType(adt.getType) && guard(adt).isEmpty &&
+          adt.getConstructor.fields.exists(vd => isQuotientType(vd.getType)) =>
+        val rr = ADT(id, tps, args.map(rec(pathVar, _, None)))
+        val held = (adt.getConstructor.fields zip rr.args).collect { case (vd, arg) if isQuotientType(vd.getType) => (vd.id, arg) }
+        storeQuotientHeld(pathVar, adt.getType.asInstanceOf[ADTType], rr, held)
+        rr
 
       case adt @ ADT(id, tps, args) if isQuotientType(adt.getType) =>
         // The value of a quotient is the class of its representation, the construction in the

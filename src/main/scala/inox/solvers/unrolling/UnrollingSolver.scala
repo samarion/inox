@@ -2230,11 +2230,11 @@ abstract class AbstractUnrollingSolver private
 
             // the equivalences of the quotient values that the model defines may refute it
             val related = templates.quotients.hasWaiting && {
-              val (definitions, literals) = templates.quotients.equated(
+              val (definitions, literals, pointed) = templates.quotients.equated(
                 e => wrapped.eval(e, BooleanType()).collect { case BooleanLiteral(b) => b },
-                (e, tpe) => wrapped.modelEval(e, tpe))
+                (e, tpe) => wrapped.modelEval(e, tpe), evaluated)
               for (cl <- definitions) assertClause(cl)
-              literals.nonEmpty && {
+              pointed || literals.nonEmpty && {
                 reporter.debug(" - Running search with distinct quotient values (" + literals.size + ")")
                 val forced: Set[Encoded] = checkUnderlying(Configuration(model = false, unsatAssumptions = true))(
                   ListSet.from(encodedAssumptions) ++ templates.unfolding.refutationAssumptions ++ literals
