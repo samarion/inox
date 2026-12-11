@@ -160,6 +160,15 @@ trait RuleKernel { self: Templates =>
       *    equality: otherwise, `() => f()` is equal to the function `f` it captures. */
     case Decreases(blocker: Encoded, decrease: Encoded, unless: Option[Encoded])
 
+    /** `start ==> !(element in set)` for each set of `sets`, where `element` is a fresh symbol of
+      * the integers, of which there are infinitely many, and the sets, of elements of type
+      * `elemType`, don't depend on it.
+      *
+      * Sets are finite, so finitely many of them don't contain all the integers: interpreting
+      * `element` as one that none of them contains satisfies the clauses (see
+      * [[QuantificationTemplates.CollectionReads]]). */
+    case Outside(start: Encoded, element: Encoded, elemType: Type, sets: Seq[Encoded])
+
     // Functions and equality
 
     /** `premise1 && ... && premiseN ==> resultEq`, where the premises are the blockers of two calls,
@@ -257,6 +266,8 @@ trait RuleKernel { self: Templates =>
         case Unreachable(literal, under) => one("literal", literal) ++ opt("under", under)
         case Decreases(blocker, decrease, unless) => one("blocker", blocker) ++ one("decrease", decrease) ++ opt("unless", unless)
         case Congruence(premises, resultEq) => Seq("premises" -> premises) ++ one("result", resultEq)
+        case Outside(start, element, _, sets) =>
+          one("start", start) ++ one("element", element) ++ Seq("sets" -> sets)
         case Witness(start, differ, failures) =>
           one("start", start) ++ one("differ", differ) ++ failures.toSeq.map { case (err1, err2) => "failures" -> Seq(err1, err2) }
         case Reflexivity(tpe, e1, e2, guard) =>
@@ -320,6 +331,11 @@ trait RuleKernel { self: Templates =>
 
       case Congruence(premises, resultEq) =>
         Seq(mkImplies(mkAnd(premises*), resultEq))
+
+      case Outside(start, element, elemType, sets) =>
+        val e = Variable.fresh("e", elemType, true)
+        val c = Variable.fresh("c", SetType(elemType), true)
+        sets.map(set => mkImplies(start, mkEncoder(Map(e -> element, c -> set))(Not(ElementOfSet(e, c)))))
 
       case Witness(start, differ, failures) =>
         val distinguished = failures match {

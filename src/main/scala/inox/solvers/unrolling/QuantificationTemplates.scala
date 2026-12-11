@@ -82,6 +82,7 @@ trait QuantificationTemplates { self: Templates =>
     val structure: TemplateStructure,
     val body: Expr,
     private[QuantificationTemplates] val calleeMatchers: Seq[(Encoded, Matcher)],
+    private[QuantificationTemplates] val collections: CollectionReads,
     stringRepr: () => String,
     private val isConcrete: Boolean,
     private[QuantificationTemplates] val isDeferred: Boolean) {
@@ -100,7 +101,7 @@ trait QuantificationTemplates { self: Templates =>
         contents.substitute(substituter, msubst),
         structure.substitute(substituter, msubst),
         body, calleeMatchers.map { case (b, m) => substituter(b) -> m.substitute(substituter, msubst) },
-        stringRepr, isConcrete, isDeferred
+        collections.substitute(substituter, msubst), stringRepr, isConcrete, isDeferred
       )
 
     def concretize: QuantificationTemplate = {
@@ -109,7 +110,7 @@ trait QuantificationTemplates { self: Templates =>
       new QuantificationTemplate(polarity,
         contents.substitute(substituter, OrderedMap.empty),
         structure, body, calleeMatchers.map { case (b, m) => substituter(b) -> m.substitute(substituter, OrderedMap.empty) },
-        stringRepr, true, isDeferred)
+        collections.substitute(substituter, OrderedMap.empty), stringRepr, true, isDeferred)
     }
 
     private lazy val str : String = stringRepr()
@@ -197,6 +198,80 @@ trait QuantificationTemplates { self: Templates =>
     } yield b -> matcher).distinct
   }
 
+  /** The reads of collections at the variables of an assumed quantifier that its instances on
+    * the matchers of the query miss:
+    *
+    *  - `keys`: the reads of the collections that the body reads at a quantified variable, at the
+    *    keys and elements that build them. A read of an inserted or updated collection only
+    *    matches the reads of that collection, not of the one it is built from, which has the
+    *    reads at its keys, so the quantifier is not instantiated with them otherwise.
+    *  - `outside`: for each quantified variable of the integers that the body reads sets at, its
+    *    type and these sets. Sets are finite, so the quantifier holds at some integer that none of
+    *    them contains, which stands for all the values that no matcher reads (see [[Rule.Outside]]).
+    *    The fresh ground of the quantifier (see [[Axiom.ensureGrounds]]) doesn't, as it may be one
+    *    of their elements.
+    *
+    * Only the collections that are built from the free variables of the body, with keys and
+    * elements that are, are taken. */
+  case class CollectionReads(keys: Seq[Matcher], outside: Seq[(Type, Seq[Encoded])]) {
+    def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): CollectionReads =
+      CollectionReads(keys.map(_.substitute(substituter, msubst)),
+        outside.map { case (tpe, sets) => tpe -> sets.map(substituter) })
+  }
+
+  /** The read of the collection `c` at `key`. */
+  private def collectionRead(c: Expr, key: Expr): Expr = c.getType match {
+    case _: SetType => ElementOfSet(key, c)
+    case _: BagType => MultiplicityInBag(key, c)
+    case _ => MapApply(c, key)
+  }
+
+  private def collectionReads(body: Expr, quantifiers: Set[Variable], subst: Map[Variable, Encoded],
+                              deps: Map[Variable, Expr]): CollectionReads = {
+    val encoder = mkEncoder(subst)
+    // the expression that a variable of the structure of the body stands for
+    def expand(e: Expr): Expr = exprOps.postMap {
+      case v: Variable => deps.get(v).map(expand)
+      case _ => None
+    } (e)
+    // a term of the free variables of the body that the encoder encodes as is
+    def free(e: Expr): Boolean = exprOps.variablesOf(e).forall(subst.contains) && !exprOps.exists {
+      case _: FunctionInvocation | _: Application | _: Lambda | _: Forall | _: Let => true
+      case _ => false
+    } (e)
+
+    val reads: Seq[(Variable, Expr)] = exprOps.collectPreorder[(Variable, Expr)] {
+      case ElementOfSet(v: Variable, c) if quantifiers(v) && free(c) => Seq(v -> c)
+      case MultiplicityInBag(v: Variable, c) if quantifiers(v) && free(c) => Seq(v -> c)
+      case MapApply(c, v: Variable) if quantifiers(v) && free(c) => Seq(v -> c)
+      case _ => Seq.empty
+    } (body).distinct
+
+    val keys = reads.map(_._2).distinct.flatMap { c =>
+      exprOps.collectPreorder[Expr] {
+        case SetAdd(_, k) => Seq(k)
+        case FiniteSet(elems, _) => elems
+        case BagAdd(_, k) => Seq(k)
+        case FiniteBag(elems, _) => elems.map(_._1)
+        case MapUpdated(_, k, _) => Seq(k)
+        case FiniteMap(pairs, _, _, _) => pairs.map(_._1)
+        case _ => Seq.empty
+      } (expand(c)).distinct.filter(free).map { k =>
+        Matcher(Left(encoder(c) -> c.getType), Seq(Left(encoder(k))), encoder(collectionRead(c, k)))
+      }
+    }
+
+    val outside = reads.map(_._1).distinct.flatMap { v =>
+      val sets = reads.collect { case (`v`, c) if c.getType.isInstanceOf[SetType] => encoder(c) }.distinct
+      v.tpe match {
+        case IntegerType() if sets.nonEmpty => Seq(v.tpe -> sets)
+        case _ => Seq.empty
+      }
+    }
+
+    CollectionReads(keys, outside)
+  }
+
   object QuantificationTemplate {
     def apply(
       pathVar: (Variable, Encoded),
@@ -205,8 +280,8 @@ trait QuantificationTemplates { self: Templates =>
       substMap: Map[Variable, Encoded],
       defer: Boolean = false
     ): (Expr, QuantificationTemplate) = {
-      val (Forall(args, body), structure, depSubst) =
-        mkExprStructure(pathVar._1, forall, substMap): @unchecked
+      val (Forall(args, body), structure, depSubst, deps) =
+        mkExprStructureWithDeps(pathVar._1, forall, substMap): @unchecked
 
       val quantifiers = args.map(_.toVariable).toOrderedSet
       val idQuantifiers: Seq[Variable] = args.map(_.toVariable)
@@ -245,6 +320,7 @@ trait QuantificationTemplates { self: Templates =>
 
       val template = new QuantificationTemplate(polarity, contents, structure, body,
         calleeMatchers(contents, body, quantifiers, clauseSubst),
+        if (pol) collectionReads(body, quantifiers, depSubst, deps) else CollectionReads(Seq.empty, Seq.empty),
         () => "Template for " + forall.asString + " is :\n" + str(), false, defer)
 
       (res, template)
@@ -921,6 +997,25 @@ trait QuantificationTemplates { self: Templates =>
 
           for ((m,b) <- matcherBlockers.toList) {
             clauses ++= axiom.instantiate(b, m)
+          }
+
+          // the reads of the collections that the matchers of the query miss (see [[CollectionReads]])
+          val start = newTemplate.contents.pathVar._2
+          for (m <- newTemplate.collections.keys) {
+            clauses ++= instantiateMatcher0(OrderedSet(start), m)
+          }
+          for ((tpe, sets) <- newTemplate.collections.outside) {
+            val element = encodeSymbol(Variable.fresh("outside", tpe, true))
+            val reads = sets.map { set =>
+              val cv = Variable.fresh("c", SetType(tpe), true)
+              val ev = Variable.fresh("e", tpe, true)
+              val read = ElementOfSet(ev, cv)
+              (Matcher(Left(set -> SetType(tpe)), Seq(Left(element)), mkEncoder(OrderedMap(cv -> set, ev -> element))(read)), set)
+            }
+            clauses ++= Rule.Outside(start, element, tpe, sets).clauses
+            for ((m, _) <- reads) {
+              clauses ++= instantiateMatcher0(OrderedSet(start), m)
+            }
           }
 
           updateDeferred(_.deferGrounds(currentGeneration + 3, axiom))

@@ -71,6 +71,11 @@ theorem typeof_and_bool {x y : SmtTerm} (h : __smtx_typeof (SmtTerm.and x y) = S
   by_cases h1 : __smtx_typeof x = SmtType.Bool <;> by_cases h2 : __smtx_typeof y = SmtType.Bool <;>
     simp_all
 
+theorem typeof_not_bool' {x : SmtTerm} (h : __smtx_typeof (SmtTerm.not x) = SmtType.Bool) :
+    __smtx_typeof x = SmtType.Bool := by
+  simp only [__smtx_typeof, native_ite, native_Teq] at h
+  by_cases h1 : __smtx_typeof x = SmtType.Bool <;> simp_all
+
 /-- A constant has the sort it is declared with, if it has a type at all. -/
 theorem typeof_uconst {s : native_String} {T : SmtType}
     (h : __smtx_typeof (SmtTerm.UConst s T) ≠ SmtType.None) :
@@ -113,6 +118,75 @@ def Reinterprets (c : Term) (M M' : SmtModel) : Prop :=
 theorem eval_eq_bool' (x y : SmtValue) : ∃ b, __smtx_model_eval_eq x y = SmtValue.Boolean b := by
   unfold __smtx_model_eval_eq
   split <;> exact ⟨_, rfl⟩
+
+/-! ## Values outside finitely many sets -/
+
+/-- The keys of the entries of a map of Logos. -/
+def mapKeys : SmtMap → List SmtValue
+  | .cons j _ m => j :: mapKeys m
+  | .default _ _ => []
+
+/-- A map of Logos has its default at a value that none of its entries has. -/
+theorem lookup_not_key : ∀ {m : SmtMap} {v : SmtValue}, v ∉ mapKeys m →
+    __smtx_map_lookup m v = __smtx_map_get_default m
+  | .cons j e m, v, h => by
+    have hj : j ≠ v := fun hjv => h (by simp [mapKeys, hjv])
+    have hm : v ∉ mapKeys m := fun hv => h (by simp [mapKeys, hv])
+    simp only [__smtx_map_lookup, __smtx_map_get_default, native_ite, native_veq,
+      decide_eq_true_eq, hj, if_false]
+    exact lookup_not_key hm
+  | .default _ _, _, _ => rfl
+
+/-- The keys of the entries of a set or a map, and none of another value. -/
+def valueKeys : SmtValue → List SmtValue
+  | .Set m => mapKeys m
+  | .Map m => mapKeys m
+  | _ => []
+
+/-- A bound on the absolute values of the integers of a list. -/
+def numeralBound : List SmtValue → Nat
+  | [] => 0
+  | .Numeral i :: ks => i.natAbs + numeralBound ks
+  | _ :: ks => numeralBound ks
+
+theorem le_numeralBound : ∀ {ks : List SmtValue} {i : Int}, SmtValue.Numeral i ∈ ks →
+    i.natAbs ≤ numeralBound ks
+  | [], _, h => absurd h (by simp)
+  | k :: ks, i, h => by
+    rcases List.mem_cons.mp h with h | h
+    · subst h
+      simp [numeralBound]
+    · have ih := le_numeralBound h
+      cases k <;> simp only [numeralBound] <;> omega
+
+/-- Finitely many values leave out some integer. -/
+theorem exists_numeral_not_mem (ks : List SmtValue) : ∃ n : Int, SmtValue.Numeral n ∉ ks := by
+  refine ⟨(numeralBound ks + 1 : Nat), fun h => ?_⟩
+  have := le_numeralBound h
+  omega
+
+/-- The values of a map of Logos are of maps, never of sets. -/
+theorem typeof_map_value_ne_set : ∀ (m : SmtMap) (A : SmtType),
+    __smtx_typeof_map_value m ≠ SmtType.Set A
+  | .cons i e m, A => by
+    have ih := typeof_map_value_ne_set m A
+    simp only [__smtx_typeof_map_value, native_ite]
+    split <;> simp_all
+  | .default _ _, _ => by simp [__smtx_typeof_map_value]
+
+theorem typeof_set_member_bool {a b : SmtType} (h : __smtx_typeof_set_member a b = SmtType.Bool) :
+    b = SmtType.Set a := by
+  cases b
+  case Set x =>
+    simp only [__smtx_typeof_set_member, native_ite, native_Teq] at h
+    by_cases hx : a = x
+    · subst hx; rfl
+    · simp [hx] at h
+  all_goals simp [__smtx_typeof_set_member] at h
+
+@[simp] theorem eo_to_smt_mkNotMember (c S : Term) :
+    __eo_to_smt (mkNotMember c S) = SmtTerm.not (SmtTerm.set_member (__eo_to_smt c) (__eo_to_smt S)) :=
+  rfl
 
 section Rules
 
@@ -291,6 +365,70 @@ theorem enables_extends {bs : List Term}
       rw [eval_setConst hs M _ _ (hbs b hb)]
       simpa using hte
 
+
+/-- `Outside`: `(=> g (not (set.member c S)))` for each set `S` of `sets`, for a fresh integer
+constant `c` that `g` and the sets do not mention. The sets of Logos are finite (their default is
+`false`), so the model makes `c` an integer that none of them contains. -/
+theorem outside_extends {g : Term} {sets : List Term} (hT : T = SmtType.Int)
+    (hg : mentions s T (__eo_to_smt g) = false)
+    (hsets : ∀ S ∈ sets, mentions s T (__eo_to_smt S) = false)
+    (hbool : ∀ S ∈ sets, __smtx_typeof (__eo_to_smt (mkImp g (mkNotMember c S))) = SmtType.Bool) :
+    ∃ M', Satisfies M' (assums ++ sets.map fun S => mkImp g (mkNotMember c S)) ∧
+      Reinterprets c M M' := by
+  subst hT
+  obtain ⟨n, hn⟩ := exists_numeral_not_mem
+    ((sets.map fun S => __smtx_model_eval M (__eo_to_smt S)).flatMap valueKeys)
+  have hv : __smtx_typeof_value (SmtValue.Numeral n) = SmtType.Int := by simp [__smtx_typeof_value]
+  have hcan : __smtx_value_canonical M.usortDom (SmtValue.Numeral n) = true := by
+    simp [__smtx_value_canonical]
+  have hwf' := wf_setConst (s := s) hsat.1 hv hcan
+  refine ⟨_, satisfies_setConst hsat hs hfresh hv hcan ?_, Or.inr ⟨_, _, _, hc, rfl⟩⟩
+  intro t ht
+  obtain ⟨S, hS, rfl⟩ := List.mem_map.mp ht
+  have hb := hbool S hS
+  rw [eo_to_smt_mkImp, eo_to_smt_mkNotMember, hc] at hb ⊢
+  obtain ⟨hgb, hnb⟩ := typeof_imp_bool hb
+  have hmb := typeof_not_bool' hnb
+  have hu : __smtx_typeof (SmtTerm.UConst s SmtType.Int) = SmtType.Int := by
+    simp [__smtx_typeof, __smtx_typeof_guard_wf, native_ite, __smtx_type_wf,
+      __smtx_type_wf_component, __smtx_type_wf_rec, native_and]
+  have hSty : __smtx_typeof (__eo_to_smt S) = SmtType.Set SmtType.Int := by
+    have h := typeof_set_member_bool (show __smtx_typeof_set_member
+      (__smtx_typeof (SmtTerm.UConst s SmtType.Int)) (__smtx_typeof (__eo_to_smt S)) = SmtType.Bool
+      from hmb)
+    rw [h, hu]
+  have hSeval := eval_setConst hs M (SmtValue.Numeral n) _ (hsets S hS)
+  obtain ⟨hwty, hwcan⟩ := hty.1 M _ hsat.1 (by rw [hSty]; simp)
+  rw [hSty] at hwty
+  -- the member is a Boolean, so the set is one of Logos
+  obtain ⟨bm, hbm⟩ := eval_bool hty hwf' hmb
+  have hmem : __smtx_model_eval (setConst s SmtType.Int M (SmtValue.Numeral n))
+      (SmtTerm.set_member (SmtTerm.UConst s SmtType.Int) (__eo_to_smt S)) = SmtValue.Boolean false := by
+    rw [show __smtx_model_eval (setConst s SmtType.Int M (SmtValue.Numeral n))
+        (SmtTerm.set_member (SmtTerm.UConst s SmtType.Int) (__eo_to_smt S)) =
+        __smtx_model_eval_set_member (__smtx_model_eval (setConst s SmtType.Int M (SmtValue.Numeral n))
+          (SmtTerm.UConst s SmtType.Int)) (__smtx_model_eval (setConst s SmtType.Int M (SmtValue.Numeral n))
+          (__eo_to_smt S)) from by rw [__smtx_model_eval.eq_def]] at hbm ⊢
+    rw [eval_setConst_self, hSeval] at hbm ⊢
+    have hkeys : SmtValue.Numeral n ∉ valueKeys (__smtx_model_eval M (__eo_to_smt S)) := fun h =>
+      hn (List.mem_flatMap.mpr ⟨_, List.mem_map_of_mem hS, h⟩)
+    revert hbm hwty hwcan hkeys
+    generalize __smtx_model_eval M (__eo_to_smt S) = w
+    intro hwty hwcan hbm hkeys
+    cases w
+    case Set m =>
+      simp only [__smtx_value_canonical, SmtEval.native_and, Bool.and_eq_true, native_veq,
+        decide_eq_true_eq] at hwcan
+      simp only [__smtx_model_eval_set_member, __smtx_map_select]
+      rw [lookup_not_key hkeys, hwcan.2]
+    case Map m =>
+      exact absurd hwty (typeof_map_value_ne_set m _)
+    all_goals simp [__smtx_model_eval_set_member, __smtx_map_select] at hbm
+  obtain ⟨bg, hbg⟩ := eval_bool hty hwf' hgb
+  show __smtx_model_eval_imp _ (__smtx_model_eval_not _) = _
+  rw [hmem, hbg]
+  cases bg <;> rfl
+
 end Rules
 
 /-- A model extends to one that only reinterprets the fresh constant `c`, which the quantifier
@@ -428,6 +566,11 @@ theorem extends_reinterprets (hty : LogosTyping) {st : Step} {assums : List Term
         · rw [hbψ, himp hbψ]
           rfl
     next => exact absurd hwst (by simp)
+  case outside c g sets =>
+    simp only [wf, outsideB, hc, decide_eq_true_eq] at hwst
+    simpa using outside_extends hty hsat hc hs hfresh hwst (hparts g List.mem_cons_self)
+      (fun S hS => hparts S (List.mem_cons_of_mem _ hS))
+      (fun S hS => hbool _ (List.mem_map_of_mem hS))
 
 /-- A model of `assums` extends to a model of `assums` and the clauses of a step that can follow
 them. -/

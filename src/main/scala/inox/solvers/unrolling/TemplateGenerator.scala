@@ -409,6 +409,16 @@ trait TemplateGenerator { self: Templates =>
     expr: Expr,
     substMap: Map[Variable, Encoded]
   ): (Expr, TemplateStructure, Map[Variable, Encoded]) = {
+    val (e, structure, depSubst, _) = mkExprStructureWithDeps(pathVar, expr, substMap)
+    (e, structure, depSubst)
+  }
+
+  /** [[mkExprStructure]], with the expressions that the variables of the structure stand for. */
+  protected def mkExprStructureWithDeps(
+    pathVar: Variable,
+    expr: Expr,
+    substMap: Map[Variable, Encoded]
+  ): (Expr, TemplateStructure, Map[Variable, Encoded], Map[Variable, Expr]) = {
     val (struct, depsByScope) = normalizeStructure(expr)
     val deps = depsByScope.map { case (v, e, _) => v -> e }.toOrderedMap
 
@@ -475,7 +485,8 @@ trait TemplateGenerator { self: Templates =>
 
     val freshSubst = exprOps.variablesOf(struct).map(v => v -> v.freshen).toOrderedMap
     val freshDeps = depSubst.map { case (v, e) => freshSubst.getOrElse(v, v) -> e }
-    (exprOps.replaceFromSymbols(freshSubst, struct), structure, freshDeps)
+    (exprOps.replaceFromSymbols(freshSubst, struct), structure, freshDeps,
+      sortedDeps.map { case (v, e) => freshSubst(v) -> e }.toOrderedMap)
   }
 
   /** A dependency of a structure that isn't simple: the `result` that the `clauses` give to `expr`
@@ -1414,10 +1425,14 @@ trait TemplateGenerator { self: Templates =>
           storeGuarded(newBool1, newExpr)
           // the source states the element's typing first: the assumptions in it hold wherever the
           // set is not empty, whether or not the rest lies in the set's type
+          // the element is read from the set, so that the quantifiers that read the set are
+          // instantiated with each of its elements
           val parts = assuming(newBool2, Equals(expr, SetUnion(FiniteSet(Seq(elemExpr), base), restExpr))) {
+           assuming(newBool2, ElementOfSet(elemExpr, expr)) {
             val rest = rec(newBool2, tpe, restExpr, state.copy(recurseSet = false))
             val elem = rec(newBool2, base, elemExpr, state)
             Check(and(rest.result, elem.result), and(elem.source, rest.source))
+           }
           }
           storeDefinition(newBool2, newExpr, parts.result, IfExpr(condVar, BooleanLiteral(true), parts.result))
 
@@ -1454,9 +1469,11 @@ trait TemplateGenerator { self: Templates =>
           storeGuarded(newBool1, newExpr)
           val parts = assuming(newBool2, Equals(expr, BagUnion(FiniteBag(Seq((elemExpr, multExpr)), base), restExpr))) {
             assuming(newBool2, GreaterThan(multExpr, IntegerLiteral(0))) {
+             assuming(newBool2, GreaterThan(MultiplicityInBag(elemExpr, expr), IntegerLiteral(0))) {
               rec(newBool2, tpe, restExpr, state.copy(recurseBag = false)) and
               rec(newBool2, base, elemExpr, state) and
               rec(newBool2, IntegerType(), multExpr, state)
+             }
             }
           }
           storeDefinition(newBool2, newExpr, parts.result, IfExpr(condVar, BooleanLiteral(true), parts.result))
