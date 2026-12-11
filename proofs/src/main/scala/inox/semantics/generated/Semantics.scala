@@ -431,7 +431,7 @@ object Semantics {
       case Lambda(params, body) =>
         Ok(ClosureV(params, body, capture(env, e)))
       case Forall(params, body) =>
-        Ok(PropV(e, env))
+        Ok(PropV(e, capture(env, e)))
       case UninterpretedCall(f, tps, args) =>
         eval_list(v_P, fuel, env, args) match {
           case Ok(vs) => (if ((fuel <= BigInt(0))) {
@@ -1410,21 +1410,21 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case PropAnd(exprs) =>
-        Ok(PropV(e, env))
+        Ok(PropV(e, capture(env, e)))
       case PropOr(exprs) =>
-        Ok(PropV(e, env))
+        Ok(PropV(e, capture(env, e)))
       case PropImplies(lhs, rhs) =>
-        Ok(PropV(e, env))
+        Ok(PropV(e, capture(env, e)))
       case PropNot(expr) =>
-        Ok(PropV(e, env))
+        Ok(PropV(e, capture(env, e)))
       case PropEquals(lhs, rhs) =>
-        Ok(PropV(e, env))
+        Ok(PropV(e, capture(env, e)))
       case PropIf(cond, thenn, elze) =>
-        Ok(PropV(e, env))
+        Ok(PropV(e, capture(env, e)))
       case PropAssume(pred, body) =>
         eval(v_P, fuel, env, body)
       case ExtEquals(lhs, rhs) =>
-        Ok(PropV(e, env))
+        Ok(PropV(e, capture(env, e)))
     }
 
     def eval_list(v_P: Program, fuel: BigInt, env: Env, es: List[Expr]): Result[List[Value]] =

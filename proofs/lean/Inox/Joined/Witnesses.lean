@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.FLocal
 import Inox.Joined.Up
 
 namespace Inox.Joined
@@ -458,7 +459,7 @@ theorem forall_false {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {fuel
     ∃ vs, O.params_have_types P env vs ps = true ∧
       ∃ m, ftinstance G O P m env ps vs body = .Ok false := by
   rw [Inox.FMono.ftruth_forall] at h
-  exact ((Inox.FMono.asmC_false_iff hO).1 h).2
+  exact ((Inox.FLocal.asmC_false_iff hO).1 h).2
 
 theorem named_sub (ω : List (Id × Id)) : ∀ (ps : List Param) (vs : List Value),
     List.Sublist ((named ω ps vs).map Prod.fst) ((keysOf ω ps).map Prod.fst)
