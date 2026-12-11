@@ -85,9 +85,9 @@ object SolverTestSuite {
     */
   val solvers: Seq[SolverInfo] = Seq(
     SolverInfo("nativez3", () => SolverFactory.hasNativeZ3,
-      Set(FloatingPoint, Reset)),
+      Set(Reset)),
     SolverInfo("unrollz3", () => SolverFactory.hasNativeZ3,
-      Set(FloatingPoint, Reset)),
+      Set(Reset)),
     SolverInfo("smt-z3", () => SolverFactory.hasZ3,
       Set()),
     SolverInfo("smt-cvc4", () => SolverFactory.hasCVC4,
