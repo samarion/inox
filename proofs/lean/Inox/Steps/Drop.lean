@@ -24,8 +24,9 @@ open Inox.Semantics Inox.Simplified Inox.Lowered
 
 mutual
 /-- The expression reads no variable of `X`, and is made of literals, arithmetic, comparisons,
-equalities, connectives of Booleans, conditionals, assumptions, bindings, operations of sets,
-strings, bit vectors, tuples and constructors, applications and calls. -/
+equalities, connectives of Booleans, conditionals, assumptions, bindings, errors, operations of
+sets, bags, maps, strings, bit vectors, floating-point numbers, tuples and constructors,
+applications and calls, uninterpreted ones too: all but lambdas and propositions. -/
 def avoids (X : List Id) : Expr → Bool
   | .Variable x => !X.contains x
   | .IntegerLiteral _ | .BooleanLiteral _ | .FractionLiteral _ _ | .BVLiteral _ _ _
@@ -41,11 +42,31 @@ def avoids (X : List Id) : Expr → Bool
   | .IfExpr c a b => avoids X c && avoids X a && avoids X b
   | .And es | .Or es | .Tuple es | .FunctionInvocation _ _ es | .ADT _ _ es => avoidsL X es
   | .Application f args => avoids X f && avoidsL X args
+  | .Error | .FPLiteral _ _ _ | .RoundNearestTiesToEven | .RoundNearestTiesToAway
+  | .RoundTowardPositive | .RoundTowardNegative | .RoundTowardZero => true
+  | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVUnsignedToSigned a | .BVSignedToUnsigned a
+  | .IntToBV _ _ a | .FPUMinus a | .FPAbs a | .FPFromBinary _ _ a | .FPToReal a | .FPIsZero a
+  | .FPIsInfinite a | .FPIsNaN a | .FPIsNegative a | .FPIsPositive a | .FPIsNormal a
+  | .FPIsSubnormal a => avoids X a
+  | .FPEquals a b | .FPMax a b | .FPMin a b | .FPRound a b | .Sqrt a b | .FPCast _ _ a b
+  | .FPToBV _ _ a b | .FPLessThan a b | .FPGreaterThan a b | .FPLessEquals a b
+  | .FPGreaterEquals a b | .BagAdd a b | .MultiplicityInBag a b | .BagIntersection a b
+  | .BagUnion a b | .BagDifference a b | .MapApply a b => avoids X a && avoids X b
+  | .SubString a b c | .FPAdd a b c | .FPSub a b c | .FPMul a b c | .FPDiv a b c
+  | .MapUpdated a b c | .MapMerge a b c => avoids X a && avoids X b && avoids X c
+  | .FPFMA a b c d => avoids X a && avoids X b && avoids X c && avoids X d
+  | .FiniteSet es _ | .UninterpretedCall _ _ es => avoidsL X es
+  | .FiniteBag ps _ => avoidsP X ps
+  | .FiniteMap ps d _ _ => avoidsP X ps && avoids X d
   | _ => false
 /-- `avoids` of each expression. -/
 def avoidsL (X : List Id) : List Expr → Bool
   | [] => true
   | e :: es => avoids X e && avoidsL X es
+/-- `avoids` of each expression of each pair. -/
+def avoidsP (X : List Id) : List ExprPair → Bool
+  | [] => true
+  | .ExprPair a b :: ps => avoids X a && avoids X b && avoidsP X ps
 end
 
 theorem avoidsL_mem {X : List Id} : ∀ {es : List Expr} {a : Expr}, avoidsL X es = true →
@@ -105,6 +126,46 @@ theorem listA_agree {env1 env2 : Env} : ∀ es : List Expr,
     simp only [feval_listA, h a List.mem_cons_self,
       listA_agree es fun b hb => h b (List.mem_cons_of_mem _ hb)]
 
+theorem bagE_agree {env1 env2 : Env} : ∀ (ps : List ExprPair) (acc : List BagEntry),
+    (∀ a b, ExprPair.ExprPair a b ∈ ps → fevalA A G O P n env1 a = fevalA A G O P n env2 a ∧
+      fevalA A G O P n env1 b = fevalA A G O P n env2 b) →
+    feval_bag_entriesA A G O P n env1 acc ps = feval_bag_entriesA A G O P n env2 acc ps
+  | [], _, _ => by simp only [feval_bag_entriesA]
+  | .ExprPair a b :: ps, acc, h => by
+    have ih : ∀ acc, feval_bag_entriesA A G O P n env1 acc ps =
+        feval_bag_entriesA A G O P n env2 acc ps :=
+      fun acc => bagE_agree ps acc fun a b hab => h a b (List.mem_cons_of_mem _ hab)
+    have ⟨ha, hb⟩ := h a b List.mem_cons_self
+    simp only [feval_bag_entriesA, feval_intA, ha, hb, ih]
+
+theorem mapE_agree {env1 env2 : Env} : ∀ (ps : List ExprPair) (acc : List MapEntry),
+    (∀ a b, ExprPair.ExprPair a b ∈ ps → fevalA A G O P n env1 a = fevalA A G O P n env2 a ∧
+      fevalA A G O P n env1 b = fevalA A G O P n env2 b) →
+    feval_map_entriesA A G O P n env1 acc ps = feval_map_entriesA A G O P n env2 acc ps
+  | [], _, _ => by simp only [feval_map_entriesA]
+  | .ExprPair a b :: ps, acc, h => by
+    have ih : ∀ acc, feval_map_entriesA A G O P n env1 acc ps =
+        feval_map_entriesA A G O P n env2 acc ps :=
+      fun acc => mapE_agree ps acc fun a b hab => h a b (List.mem_cons_of_mem _ hab)
+    have ⟨ha, hb⟩ := h a b List.mem_cons_self
+    simp only [feval_map_entriesA, ha, hb, ih]
+
+theorem avoidsP_mem {X : List Id} : ∀ {ps : List ExprPair} {a b : Expr}, avoidsP X ps = true →
+    ExprPair.ExprPair a b ∈ ps → avoids X a = true ∧ avoids X b = true
+  | [], _, _, _, hm => by simp at hm
+  | .ExprPair a' b' :: ps, a, b, h, hm => by
+    simp only [avoidsP, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hm with he | hm
+    · cases he; exact ⟨h.1.1, h.1.2⟩
+    · exact avoidsP_mem h.2 hm
+
+theorem sizeOf_pair_lt {a b : Expr} {ps : List ExprPair} (h : ExprPair.ExprPair a b ∈ ps) :
+    sizeOf a < sizeOf ps ∧ sizeOf b < sizeOf ps := by
+  have := List.sizeOf_lt_of_mem h
+  simp at this
+  omega
+
+set_option linter.unusedSimpArgs false in
 /-- An expression of `avoids X` has the same result in environments whose variables outside `X`
 have the same values. -/
 theorem feval_avoids_gen {X : List Id} {tys : List TypeBinding} :
@@ -194,6 +255,64 @@ theorem feval_avoids_gen {X : List Id} {tys : List TypeBinding} :
     simp only [fevalA, ih _ (by subst hn; first | (simp; done) | (simp; omega)) f rfl vs vs' h hp.1,
       listA_agree args fun a ha => ih _ (by subst hn; have := List.sizeOf_lt_of_mem ha; simp; omega)
         a rfl vs vs' h (avoidsL_mem hp.2 ha)]
+  | Error | FPLiteral _ _ _ | RoundNearestTiesToEven | RoundNearestTiesToAway
+  | RoundTowardPositive | RoundTowardNegative | RoundTowardZero => intro _; simp only [fevalA]
+  | BVNarrowingCast a _ | BVWideningCast a _ | BVUnsignedToSigned a | BVSignedToUnsigned a
+  | IntToBV _ _ a | FPUMinus a | FPAbs a | FPFromBinary _ _ a | FPToReal a | FPIsZero a
+  | FPIsInfinite a | FPIsNaN a | FPIsNegative a | FPIsPositive a | FPIsNormal a
+  | FPIsSubnormal a =>
+    intro hp
+    simp only [avoids] at hp
+    simp only [fevalA, feval_boolA, feval_intA, feval_stringA, feval_rmA,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl vs vs' h hp]
+  | FPEquals a b | FPMax a b | FPMin a b | FPRound a b | Sqrt a b | FPCast _ _ a b
+  | FPToBV _ _ a b | FPLessThan a b | FPGreaterThan a b | FPLessEquals a b
+  | FPGreaterEquals a b | BagAdd a b | MultiplicityInBag a b | BagIntersection a b
+  | BagUnion a b | BagDifference a b | MapApply a b =>
+    intro hp
+    simp only [avoids, Bool.and_eq_true] at hp
+    simp only [fevalA, feval_boolA, feval_intA, feval_stringA, feval_rmA, feval_bagA, feval_setA,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl vs vs' h hp.1,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl vs vs' h hp.2]
+  | SubString a b c | FPAdd a b c | FPSub a b c | FPMul a b c | FPDiv a b c
+  | MapUpdated a b c | MapMerge a b c =>
+    intro hp
+    simp only [avoids, Bool.and_eq_true] at hp
+    simp only [fevalA, feval_boolA, feval_intA, feval_stringA, feval_rmA, feval_setA,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl vs vs' h hp.1.1,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl vs vs' h hp.1.2,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) c rfl vs vs' h hp.2]
+  | FPFMA a b c d =>
+    intro hp
+    simp only [avoids, Bool.and_eq_true] at hp
+    simp only [fevalA, feval_rmA,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl vs vs' h hp.1.1.1,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl vs vs' h hp.1.1.2,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) c rfl vs vs' h hp.1.2,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) d rfl vs vs' h hp.2]
+  | FiniteSet es _ | UninterpretedCall _ _ es =>
+    intro hp
+    simp only [avoids] at hp
+    simp only [fevalA, env_types,
+      listA_agree es fun a ha => ih _ (by subst hn; have := List.sizeOf_lt_of_mem ha; simp; omega)
+        a rfl vs vs' h (avoidsL_mem hp ha)]
+  | FiniteBag ps _ =>
+    intro hp
+    simp only [avoids] at hp
+    simp only [fevalA, env_types,
+      bagE_agree ps [] fun a b hab => ⟨ih _ (by subst hn; have := (sizeOf_pair_lt hab).1; simp; omega)
+          a rfl vs vs' h (avoidsP_mem hp hab).1,
+        ih _ (by subst hn; have := (sizeOf_pair_lt hab).2; simp; omega)
+          b rfl vs vs' h (avoidsP_mem hp hab).2⟩]
+  | FiniteMap ps d _ _ =>
+    intro hp
+    simp only [avoids, Bool.and_eq_true] at hp
+    simp only [fevalA, env_types,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) d rfl vs vs' h hp.2,
+      mapE_agree ps [] fun a b hab => ⟨ih _ (by subst hn; have := (sizeOf_pair_lt hab).1; simp; omega)
+          a rfl vs vs' h (avoidsP_mem hp.1 hab).1,
+        ih _ (by subst hn; have := (sizeOf_pair_lt hab).2; simp; omega)
+          b rfl vs vs' h (avoidsP_mem hp.1 hab).2⟩]
   | _ => intro hp; simp [avoids] at hp
 
 theorem feval_avoids {X : List Id} {tys : List TypeBinding} {vs vs' : List Binding}

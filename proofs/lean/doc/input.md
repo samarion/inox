@@ -295,9 +295,10 @@ At the positions of propositions, where a step only needs to keep whether the
 proposition holds or fails, `Closures.lean` also takes the checks of the second
 table of `Steps/Table.lean` (`truthTable`, `TruthRefines`): a quantifier over
 parameters whose types have values, floating-point numbers included, of a body
-of literals, arithmetic, comparisons, connectives of Booleans, operations of
-sets, strings, bit-vectors, tuples and constructors, lets, calls and
-applications that doesn't read them, is its body (`drop-variables`, and
+of any expression but lambdas and propositions (literals, arithmetic,
+comparisons, connectives of Booleans, operations of sets, bags, maps, strings,
+bit-vectors, floating-point numbers, tuples and constructors, errors, lets,
+calls and applications) that doesn't read them, is its body (`drop-variables`, and
 `unused` where the body isn't ground), and a quantifier over parameters of
 types whose typing asks the oracle nothing (primitives, tuples, sets, bags,
 maps and datatypes without invariants of such fields, `Steps/FoTy.lean`) that
