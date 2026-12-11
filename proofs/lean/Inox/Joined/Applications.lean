@@ -5248,7 +5248,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hdl, hfree⟩, hprim⟩, hq⟩, hfuns⟩, hvars⟩, hρ⟩, hctors⟩, hκ⟩, hσ⟩,
     hfk⟩, hdm⟩, hψ⟩, hψr⟩, hυ⟩, hnd⟩, hwk⟩, hwl⟩, hrfuns⟩, hmgc⟩, ⟨hcsc, hfpc⟩⟩, hinvb⟩,
     hlmc⟩,
-    hgtc⟩, hheld⟩ := hlink
+    hgtc⟩, ⟨hheld, htyp⟩⟩ := hlink
   have hBI : InvsBool O R.program := invsBool_sound hO hinvb
   have hIH : InvsHeld O R.program := invsHeld_of_heldOk hheld
   have hRH : RefsHeld O R.program (heldSet R.funs) := refsHeld_of_heldOk hheld
@@ -5493,13 +5493,24 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
     (fun hext _ _ h => same_of_lamCode (by simp [IsExt, InputRead.program, hext]) h) hC.ctorInj
   -- the values of the input of sorts that the values of the query of their datatypes are
   -- lowered from
+  -- the typing functions of the link
+  have htyp' := htyp
+  simp only [typFnsCheck, Bool.and_eq_true, List.all_eq_true, List.any_eq_true, beq_iff_eq]
+    at htyp'
+  rw [← hLp0] at htyp'
+  obtain ⟨htf, htfe⟩ := htyp'
+  have hGtyp : ∀ T g s', (T, g, s') ∈ L.typFns → appGraph cd O R L (codes cd) g = none := by
+    intro T g s' hm
+    obtain ⟨e, he, hn⟩ := htfe _ hm
+    have hn' : (sigOf e).name = g := hn
+    rw [← hn']
+    exact hGe e he
   have hUp : UpOk (appGraph cd O R L (codes cd)) O R.program (linkProgram R r L0) (L.sig R)
       (codes cd) (CodeTy O R L) (upV L (L.targs R))
       (if dataLinkCheck R L (linkProgram R r L0) L.sortPairs then L.sortPairs else []) := by
     refine ⟨fun v hv => upV_prim hv, fun v' s Ts s' E E' hm hE h => ?_,
       fun v' a c s' E' hw h => ?_, fun vs => by simp [upV],
-      fun _ _ _ _ _ _ hm _ => by simp [Link.sig] at hm,
-      fun _ _ _ _ _ _ hm _ _ _ => by simp [Link.sig] at hm⟩
+      fun v' T g s' E tenv hm h => ?_, fun v' T g s' E E' hm hE h hf => ?_⟩
     · have hc := List.all_eq_true.mp hdl _ hm
       simp only [Bool.and_eq_true] at hc
       exact up_typed (C := (codes cd)) (Cd := CodeTy O R L) hO hTW hTQ hdl
@@ -5514,6 +5525,18 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
         simp only [h2] at hc
         exact wrap_typed hO hTQ hc h
       · cases hw
+    · simp only [Link.sig] at hm
+      exact typing_total hO hTQ htf hGtyp (sizeOf v' + 1) v' (by omega) T g s' E tenv hm h
+    · simp only [Link.sig] at hm
+      have hc := List.all_eq_true.mp htf _ hm
+      simp only [typFnEntryOk] at hc
+      cases T with
+      | ADTType s Ts =>
+        simp only [Bool.and_eq_true] at hc
+        exact up_guarded (C := codes cd) (Cd := CodeTy O R L) hO hTW hTQ hdl htf hGtyp
+          (sizeOf v' + 1) v' (by omega) s Ts g s' E E' Ts hm
+          (by rw [hE]; exact resolve_argTys hO [] hc.1.1.1.1) h hf
+      | _ => simp at hc
   have hInl : ∀ f ps b, (L.sig R).inl f = some (ps, b) →
       ∃ tparams, FunIn f tparams ps b R.program := by
     intro f ps b h

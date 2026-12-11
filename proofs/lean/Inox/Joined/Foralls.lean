@@ -3080,6 +3080,41 @@ def fpCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Inox.Lowered.FpFn
   (L.lm.lookup g).isNone && L.φ.all (·.2 != g) &&
   (sigsOf r.equations).all (·.name != g)
 
+/-- The instances of datatypes of the input with refined type arguments that its quantifiers
+are over, with those of the fields of their constructors at these type arguments, `n` deep. -/
+def typCands (R : InputRead) : List Ty :=
+  let keep (U : Ty) : Bool := (U matches .ADTType _ (_ :: _)) && hasRef U
+  let add (acc : List Ty) (U : Ty) : List Ty :=
+    if acc.any (tyEq 100 U) then acc else acc ++ [U]
+  let base := (((R.final ++ R.query).flatMap (qParams 1000)).map Prod.snd).filter keep
+  (List.range 8).foldl (fun acc _ => (acc.flatMap fun
+      | .ADTType s Ts => match lookup_sort R.sorts s with
+        | .Ok (.Sort _ tps _ _) => (instCtors R s).flatMap fun
+          | .Constructor _ _ fs => fs.filterMap fun
+            | .Param _ U =>
+              let U' := Inox.Simplified.substTy (tps.zip Ts) U
+              if keep U' then some U' else none
+        | _ => []
+      | _ => []).foldl add acc) (base.foldl add [])
+
+/-- The typing functions of the certificate, with their datatypes of Logos: the functions of
+the equations named `typing.`, of one parameter of a datatype. -/
+def typingSigs (r : TermSteps) : List (Id × Id) :=
+  (sigsOf r.equations).filterMap fun sg =>
+    if sg.name.startsWith "typing." then match sg.params with
+      | [(_, .ADTType s' [])] => some (sg.name, s')
+      | _ => none
+    else none
+
+/-- The typing functions of the link `L`: the instances of `typCands` with the typing functions
+of their datatypes of Logos whose bodies are theirs (`typFnEntryOk`), where those of the fields
+are, `8` deep. -/
+def chooseTypFns (R : InputRead) (r : TermSteps) (L : Link) : List (Ty × Id × Id) :=
+  let Q := linkProgram R r L
+  let M := if dataLinkCheck R L Q L.sortPairs then L.sortPairs else []
+  let A0 := (typingSigs r).flatMap fun (g, s') => (typCands R).map fun T => (T, g, s')
+  (List.range 8).foldl (fun A _ => A0.filter (typFnEntryOk R L Q M A)) A0
+
 /-- The link that the checks are of: that of the certificate's lowering witness where it has
 one, and the one that `pairs` finds otherwise, with the witnesses of the parameters of quantifiers
 that the certificate gives (`readWitnesses`) in place of those that `pairs` finds. Any link will do for the theorem
@@ -3150,7 +3185,15 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
   let fnT := fnT ++ gt.filterMap fun (h, T) => match T with
     | .FunctionType Ts _ => some (h, Ts.length)
     | _ => none
-  { L with mg := mergesOf r, cs, μ := L.μ ++ μw, ω, fnT, lm := L.lm ++ lm, gt, fps }
+  let L := { L with mg := mergesOf r, cs, μ := L.μ ++ μw, ω, fnT, lm := L.lm ++ lm, gt, fps }
+  -- the datatypes of Logos of instances guarded by typing functions are matched with their
+  -- instances without refinements, as their fields have none
+  let ts := (typingSigs r).map Prod.snd
+  let μ := (L.μ.map fun (T, s') => if ts.contains s' then (erase T, s') else (T, s')).foldl
+    (fun acc (T, s') => if acc.any (fun (U, s'') => s'' == s' && tyEq 100 U T) then acc
+      else acc ++ [(T, s')]) []
+  let L := { L with μ }
+  { L with typFns := chooseTypFns R r L }
 
 /-- The function `s` of Logos applies the function values of a type (a dispatcher of the
 reading with the hints for function values): the link answers it with no graph, its parameters
@@ -3304,6 +3347,13 @@ theorem gtCheck_names {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
   obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, hφ, he, hf, -, -⟩ := gtCheck_spec h
   exact ⟨hφ, he, hf⟩
 
+/-- The typing functions of the link are those of their instances (`typFnOk`), defined by
+equations of the certificate. -/
+def typFnsCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+  let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
+  typFnOk R L (linkProgram R r L) M L.typFns &&
+    L.typFns.all fun (_, g, _) => r.equations.any fun e => (sigOf e).name == g
+
 /-- The input is lowered to the program and the query that Logos reads from the certificate:
 the equations define every function that the query calls, each expression of the query is what a
 constraint is lowered to or one that the solver assumed of its own (`litOk`), the functions that
@@ -3391,7 +3441,7 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
     invsBool R.funs R.sorts &&
     L.lm.all (fun p => lamFree R r L p.1) &&
     L.gt.all (gtCheck R r L) &&
-    heldOk R.funs R.sorts
+    (heldOk R.funs R.sorts && typFnsCheck R r L)
 
 /-- The functions of `φ` whose bodies are lowered without assuming refinements of results of
 calls, where those of `rf` are: those that remain where the others are left out, `n` times. -/

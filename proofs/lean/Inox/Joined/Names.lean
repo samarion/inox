@@ -233,6 +233,10 @@ structure Link where
   that they stand for on the bits of their arguments, whose graph is that operation
   (`Inox.Lowered.FpFn.graph`) -/
   fps : List (Id × Inox.Lowered.FpFn) := []
+  /-- the instances of datatypes of the input with refined type arguments whose quantifiers the
+  query guards by calls of typing functions, with these functions and their datatypes of Logos
+  (`Inox.Joined.typFnOk`) -/
+  typFns : List (Ty × Id × Id) := []
 
 /-- The types without refinements of the function values that the graphs of `gt` apply, with
 these graphs. -/
@@ -456,7 +460,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   ⟨ρ, N.funs.eraseDups, κ, σ, μ, N.apps.eraseDups,
     N.vars.eraseDups, ((τv ++ τf).eraseDups).map (fun (a, c, _) => (a, c)),
     ((τv ++ τf).eraseDups).map (fun (a, _, s) => (a, s)), N.unints.eraseDups, θu ++ θf, [], [],
-    N.rapps.eraseDups, [], [], [], [], [], []⟩
+    N.rapps.eraseDups, [], [], [], [], [], [], []⟩
 
 /-- The link of the input with the query that `pairs` finds. -/
 def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.found R r)
@@ -941,6 +945,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | true, some g, some (ks, k) => some (g, L.instKinds R f ks k)
     | _, _, _ => none
   held := heldSet R.funs
+  typFns := L.typFns
   lams c := (L.lm.lookup c).map fun (ps, b, h) => (ps, b, h, ps.length, [])
 
 /-- The uninterpreted functions of the input without type parameters whose results are refined,

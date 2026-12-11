@@ -209,9 +209,9 @@ type arguments of `argTys`, `s'` is a datatype of Logos without type parameters,
 constructors `κ` matches with one of the sort, of as many fields, of distinct names, at type
 arguments that are those of `T` without their refinements, and the body of `g` checks the fields
 of the constructors of the sort (`branchesOk`), which `κ` matches with distinct constructors. -/
-def typFnOk (R : InputRead) (L : Link) (Q : Program) (M : List (Id × List Ty × Id))
-    (A : List (Ty × Id × Id)) : Bool :=
-  A.all fun (T, g, s') => match T with
+def typFnEntryOk (R : InputRead) (L : Link) (Q : Program) (M : List (Id × List Ty × Id))
+    (A : List (Ty × Id × Id)) : Ty × Id × Id → Bool :=
+  fun (T, g, s') => match T with
   | .ADTType s Ts => argTys Ts &&
     (match lookup_sort (Inox.Simplified.sortsOf Q) s' with
       | .Ok (.Sort s0 tps _ _) => s0 == s' && tps.isEmpty
@@ -233,6 +233,11 @@ def typFnOk (R : InputRead) (L : Link) (Q : Program) (M : List (Id × List Ty ×
           | _ => false
         | none => false
   | _ => false
+
+/-- `typFnEntryOk` of each typing function of `A`. -/
+def typFnOk (R : InputRead) (L : Link) (Q : Program) (M : List (Id × List Ty × Id))
+    (A : List (Ty × Id × Id)) : Bool :=
+  A.all (typFnEntryOk R L Q M A)
 
 /-- What a field of the value `w` of Logos, of the type `T'` there, needs to be lowered from a
 value of the type `U` of the input: the types are matched (`fieldPair`), or `U` is a refinement
@@ -633,6 +638,7 @@ theorem typing_total {As : Asm} {G : Graph} {O : Oracle} {R : InputRead} {L : Li
   | 0, _, h, _, _, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
   | n + 1, v, hsz, U, g, s', E, tenv, hm, h => by
     have hc := List.all_eq_true.mp hA _ hm
+    simp only [typFnEntryOk] at hc
     cases U with
     | ADTType s Ts =>
       simp only [Bool.and_eq_true] at hc
@@ -789,6 +795,7 @@ theorem upG_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
       | _ => simp at hU
     · have hmem := typFnOf_mem hg
       have hT := List.all_eq_true.mp hA _ hmem
+      simp only [typFnEntryOk] at hT
       rw [hO.resolve] at hg hmem hT ⊢
       cases T with
       | TypeParameter a =>
@@ -858,6 +865,7 @@ theorem up_guarded (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
   | 0, _, h, _, _, _, _, _, _, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
   | n + 1, v, hsz, s, Ts, g, s', E, E', args, hm, hres, h, ⟨fuel, tenv, hf⟩ => by
     have hc := List.all_eq_true.mp hA _ hm
+    simp only [typFnEntryOk] at hc
     simp only [Bool.and_eq_true] at hc
     obtain ⟨⟨⟨⟨-, hsQ⟩, hnd⟩, hfn⟩, hcs⟩ := hc
     have hG' := hG _ _ _ hm
