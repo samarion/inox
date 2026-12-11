@@ -256,4 +256,33 @@ class FloatingPointSemanticsSuite extends SolverTestSuite {
     check(s, FPIsNaN(Float32Literal(Float.NaN)), BooleanLiteral(true))
 
   }
+
+  // epfl-lara/inox#687: the native Z3 solvers didn't support floating point
+  test("Floating Point Laws and Models", FloatingPoint) { ctx =>
+    val s = solver(ctx)
+    val x = Variable.fresh("x", FPType(11, 53))
+
+    // every value is NaN or IEEE-equal to itself
+    assert(s.solveVALID(Or(FPIsNaN(x), FPEquals(x, x))) contains true)
+
+    s.solveSAT(Not(FPEquals(x, x))) match {
+      case SatWithModel(model) => assert(model.vars.get(x.toVal) == Some(Float64Literal(Double.NaN)))
+      case res => fail(s"Expected a model with a NaN, got $res")
+    }
+
+    // a value is read back with all its bits: here the largest negative subnormal
+    s.solveSAT(And(Seq(FPIsSubnormal(x), FPIsNegative(x), FPGreaterEquals(x, Float64Literal(-java.lang.Double.MIN_VALUE))))) match {
+      case SatWithModel(model) => assert(model.vars.get(x.toVal) == Some(Float64Literal(-java.lang.Double.MIN_VALUE)))
+      case res => fail(s"Expected a model with a subnormal, got $res")
+    }
+
+    // as are rounding modes
+    val rm = Variable.fresh("rm", RoundingMode)
+    s.solveSAT(Not(FPEquals(FPRound(rm, Float64Literal(0.5)), Float64Literal(0.0)))) match {
+      case SatWithModel(model) =>
+        val value = model.vars.get(rm.toVal)
+        assert(value == Some(RoundTowardPositive) || value == Some(RoundNearestTiesToAway), s"for $value")
+      case res => fail(s"Expected a model with a rounding mode, got $res")
+    }
+  }
 }
