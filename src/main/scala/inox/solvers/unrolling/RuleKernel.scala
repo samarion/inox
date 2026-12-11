@@ -335,7 +335,7 @@ trait RuleKernel { self: Templates =>
       case Outside(start, element, elemType, sets) =>
         val e = Variable.fresh("e", elemType, true)
         val c = Variable.fresh("c", SetType(elemType), true)
-        sets.map(set => mkImplies(start, mkEncoder(Map(e -> element, c -> set))(Not(ElementOfSet(e, c)))))
+        sets.map(set => mkImplies(start, mkEncoder(inox.collections.OrderedMap(e -> element, c -> set))(Not(ElementOfSet(e, c)))))
 
       case Witness(start, differ, failures) =>
         val distinguished = failures match {
