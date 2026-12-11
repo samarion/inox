@@ -83,6 +83,8 @@ trait QuotientTemplates { self: Templates =>
     val ties: MutableMap[ADTType, QuotientTieTemplate] = MutableOrderedMap.empty
     /** The templates of the reads of the members of the classes of each quotient type (see [[QuotientMemberTemplate]]). */
     val members: MutableMap[ADTType, QuotientMemberTemplate] = MutableOrderedMap.empty
+    /** The templates of the instances of the equivalence of each quotient type at points (see [[QuotientPointTemplate]]). */
+    val points: MutableMap[ADTType, Option[QuotientPointTemplate]] = MutableOrderedMap.empty
   }
 
   /** The template that relates two values `a1` and `a2` of the quotient type `tpe`:
@@ -381,6 +383,99 @@ trait QuotientTemplates { self: Templates =>
     })
   }
 
+  /** The template of the instance of the equivalence of the quotient type `tpe` at the points
+    * `xs`, where the equivalence quantifies, `eqv(r1, r2) = forall xs. p(r1, r2, xs)`:
+    * `a1 == a2 ==> p(a1.rep, a2.rep, xs)`, where the values are read as they are built. It is
+    * what the first half of the relation of two values says at `xs`, which a model that makes the
+    * values equal and falsifies `p` there is refuted by: the quantifier is instantiated where the
+    * model needs it, and not wherever its matchers are met. */
+  class QuotientPointTemplate private(val tpe: ADTType, val points: Seq[ValDef], val contents: TemplateContents) extends Template
+
+  object QuotientPointTemplate {
+    def apply(tpe: ADTType): Option[QuotientPointTemplate] = quotientCaches.points.getOrElseUpdate(tpe, {
+      val eqv = tpe.getSort.definition.quotient.get
+      quantifiedEquivalence(tpe).map { case (params, vds, prop) =>
+        val args @ Seq(a1, a2) = Seq("a1", "a2").map(s => Variable.fresh(s, tpe))
+        val xs = vds.map(vd => Variable.fresh(vd.id.name, vd.getType))
+        val argsT = (args ++ xs).map(encodeSymbol)
+
+        val pathVar = Variable.fresh("b", BooleanType(), true)
+        val pathVarT = encodeSymbol(pathVar)
+
+        val rep = tpe.getSort.definition.representation.id
+        val at = exprOps.freshenLocals(exprOps.replaceFromSymbols(
+          (params zip Seq(a1, a2).map(ADTSelector(_, rep))).toMap ++ (vds zip xs).toMap, prop))
+        val body = IfExpr(Equals(a1, a2), at, BooleanLiteral(true))
+        val bindings = ((args ++ xs) zip argsT).toOrderedMap + (pathVar -> pathVarT)
+        relatingQuotients = true
+        val tmplClauses = try withBuiltQuotientReads(true)(mkClauses0(pathVar, body, bindings, polarity = Some(true))) finally relatingQuotients = false
+
+        val (contents, _) = Template.contents(
+          pathVar -> pathVarT, (args ++ xs) zip argsT, tmplClauses,
+          source = Some((None, body))
+        )
+        new QuotientPointTemplate(tpe, xs.map(_.toVal), contents)
+      }
+    })
+  }
+
+  /** The parameters, the quantified variables and the body of the equivalence of the quotient
+    * type `tpe`, if it quantifies at its top: `eqv(r1, r2) = forall xs. p(r1, r2, xs)`. */
+  private def quantifiedEquivalence(tpe: ADTType): Option[(Seq[ValDef], Seq[ValDef], Expr)] = {
+    val eqv = tpe.getSort.definition.quotient.get
+    if (!inlinedEquality(eqv.id)) None else {
+      val tfd = getFunction(eqv.id, tpe.tps)
+      tfd.fullBody match {
+        case Forall(vds, prop) if tfd.params.size == 2 => Some((tfd.params, vds, prop))
+        case _ => None
+      }
+    }
+  }
+
+  /** The values of the model of the representations that the values of `pair` are built from. */
+  private def modelRepresentations(pair: QuotientPair, value: (Encoded, Type) => Option[Expr]): Option[(Expr, Expr)] = {
+    val rep = pair.tpe.getSort.definition.representation.id
+    def of(abs: Encoded): Option[Expr] =
+      builtFrom(pair.tpe, abs).orElse(if (branchesOf(abs).isEmpty) Some(abs) else None).flatMap(value(_, pair.tpe)).collect {
+        case ADT(_, _, Seq(field)) => field
+      }
+    for (r1 <- of(pair.abs1); r2 <- of(pair.abs2)) yield (r1, r2)
+  }
+
+  /** Points at which the model, whose values `value` gives, makes the values of `pair` equal
+    * though their representations are not equivalent there: values of the types of the quantified
+    * variables of the equivalence that the representations hold, at which `evaluated` says that
+    * the body of the equivalence is false. None if the equivalence doesn't quantify, or if the
+    * model doesn't say; Some(None) if the body holds at every such point. */
+  private def violatedAt(pair: QuotientPair, value: (Encoded, Type) => Option[Expr],
+                         evaluated: Expr => Option[Boolean]): Option[Option[Seq[Expr]]] = for {
+    (params, vds, prop) <- quantifiedEquivalence(pair.tpe)
+    _ <- QuotientPointTemplate(pair.tpe)
+    (r1, r2) <- modelRepresentations(pair, value)
+  } yield {
+    def values(tpe: Type): Seq[Expr] = (exprOps.collect[Expr] { e =>
+      if (exprOps.variablesOf(e).isEmpty && e.getType == tpe) Set(e) else Set.empty
+    } (Tuple(Seq(r1, r2)))).toSeq.distinct
+    val candidates = vds.foldLeft(Seq(Seq.empty[Expr])) { (acc, vd) =>
+      for (xs <- acc; v <- values(vd.getType)) yield xs :+ v
+    }.take(64)
+    candidates.find { xs =>
+      evaluated(exprOps.replaceFromSymbols((params zip Seq(r1, r2)).toMap ++ (vds zip xs).toMap, prop)) == Some(false)
+    }
+  }
+
+  /** The instance of the equivalence of the values of `pair` at `xs` under `blocker`, unless it was
+    * instantiated already. */
+  private def pointInstance(blocker: Encoded, pair: QuotientPair, xs: Seq[Expr]): Option[Clauses] = {
+    val state = quotientManager.state.get
+    if (state.instantiated(pair -> xs)) None else QuotientPointTemplate(pair.tpe).flatMap { template =>
+      scala.util.Try(xs.map(x => mkEncoder(Map.empty)(x))).toOption.map { encoded =>
+        quotientManager.state.update(s => s.copy(instantiated = s.instantiated + (pair -> xs)))
+        Rule.Unfold(template, blocker, (Seq(pair.abs1, pair.abs2) ++ encoded).map(Left(_)), None).clauses
+      }
+    }
+  }
+
   // whether the pairs of values are related as they are registered, rather than when a model
   // needs it (to compare the two)
   private val eagerPairs: Boolean = java.lang.Boolean.getBoolean("inox.quotient.eager")
@@ -411,7 +506,8 @@ trait QuotientTemplates { self: Templates =>
     * not be. The other half follows if a later model makes the other choice. This keeps the
     * equivalence away from the pairs that no model reaches, and says it at a known polarity. */
   protected def modelQuotients(holds: Encoded => Option[Boolean], value: (Encoded, Type) => Option[Expr],
-                               proof: Boolean, equivalent: (ADTType, Expr, Expr) => Option[Boolean] = (_, _, _) => None): Clauses = {
+                               proof: Boolean, equivalent: (ADTType, Expr, Expr) => Option[Boolean] = (_, _, _) => None,
+                               evaluated: Expr => Option[Boolean] = _ => None): Clauses = {
     val cache = MutableOrderedMap.empty[Encoded, Option[Boolean]]
     def cached(e: Encoded): Option[Boolean] = cache.getOrElseUpdate(e, holds(e))
 
@@ -456,9 +552,18 @@ trait QuotientTemplates { self: Templates =>
         val (pairBlocker, blockerClauses) = encodeBlockers(OrderedSet(b1, b2))
         clauses ++= blockerClauses
         for (equal <- needed) {
-          clauses ++= Rule.Unfold(QuotientHalfTemplate(pair.tpe, equal), pairBlocker,
-            Seq(Left(pair.abs1), Left(pair.abs2)), None).clauses
-          quotientManager.state.update(s => s.copy(halves = s.halves + (pair -> equal)))
+          // Where the equivalence quantifies, equal values are told that their representations
+          // are equivalent at a point where the model says they aren't, if there is one, rather
+          // than everywhere (see [[QuotientPointTemplate]])
+          val points = if (!equal) None else violatedAt(pair, value, evaluated)
+          points match {
+            case Some(None) =>
+            case Some(Some(xs)) if pointInstance(pairBlocker, pair, xs).map(cls => clauses ++= cls).isDefined =>
+            case _ =>
+              clauses ++= Rule.Unfold(QuotientHalfTemplate(pair.tpe, equal), pairBlocker,
+                Seq(Left(pair.abs1), Left(pair.abs2)), None).clauses
+              quotientManager.state.update(s => s.copy(halves = s.halves + (pair -> equal)))
+          }
         }
         val done = quotientManager.state.get.halves
         if (done(pair -> true) && done(pair -> false))
@@ -495,7 +600,10 @@ trait QuotientTemplates { self: Templates =>
         v1 <- values.getOrElseUpdate(pair.abs1, value(pair.abs1, pair.tpe))
         v2 <- values.getOrElseUpdate(pair.abs2, value(pair.abs2, pair.tpe))
       } yield v1 == v2).getOrElse(true)
-      if (equal && !state.halves(pair -> true) &&
+      // The values whose equivalence quantifies are left to the model check, which relates
+      // them at the points where its models break the equivalence (see [[modelQuotients]]):
+      // the models of the proof check are free to break it at new points in each round
+      if (equal && !state.halves(pair -> true) && QuotientPointTemplate(pair.tpe).isEmpty &&
           !state.compared.getOrElse(pair -> true, Seq.empty).exists(b => cached(b) == Some(true))) {
         literals += state.distinct.getOrElse(pair, {
           val lit = encodeSymbol(Variable.fresh("ne", BooleanType(), true))
@@ -744,7 +852,8 @@ trait QuotientTemplates { self: Templates =>
     direct: Map[(Encoded, Encoded), Encoded] = OrderedMap.empty,
     terms: Map[Encoded, Encoded] = OrderedMap.empty,
     builtReads: Map[Encoded, Seq[(Encoded, Encoded)]] = OrderedMap.empty,
-    tied: Set[Encoded] = OrderedSet.empty)
+    tied: Set[Encoded] = OrderedSet.empty,
+    instantiated: Set[(QuotientPair, Seq[Expr])] = OrderedSet.empty)
 
   private[unrolling] object quotientManager extends Manager {
     private[QuotientTemplates] val state = new Snapshots(
