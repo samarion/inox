@@ -2883,22 +2883,21 @@ theorem leaf_truth {n : Int} {env : Env} {b : Expr} {r : Bool}
     simp only [Inox.FMono.leafT] at h
     split at h
     · cases h
-    · rw [if_pos hp] at h; exact ⟨n - 1, by omega, h⟩
-  · refine ⟨n, le_refl _, ?_⟩
+    · exact ⟨n - 1, by omega, by simpa [hp] using h⟩
+  · refine ⟨n, Int.le_refl _, ?_⟩
     rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (by simpa using hp)]
     exact h
 
 /-- The converse of `leaf_truth`, at each fuel from some on. -/
 theorem truth_leaf (hO : O.Sound) {m : Int} {env : Env} {b : Expr} {r : Bool}
     (h : ftruth noGraph O P m env b = .Ok r) :
-    ∀ n, m + 1 ≤ n → Inox.FMono.leafT (feval noGraph O P n env b) (fun t penv =>
+    ∀ n, m + 1 ≤ n → 0 < n → Inox.FMono.leafT (feval noGraph O P n env b) (fun t penv =>
         if n ≤ 0 then .OutOfFuel else if Inox.FMono.propForm t then ftruth noGraph O P (n - 1) penv t
         else .Stuck) = .Ok r := by
-  intro n hn
+  intro n hn hn0
   by_cases hp : Inox.FMono.propForm b = true
   · rw [Inox.FMono.feval_propForm hp]
-    simp only [Inox.FMono.leafT]
-    rw [if_neg (by omega), if_pos hp]
+    simp only [Inox.FMono.leafT, show ¬ (n ≤ 0) by omega, hp, ite_false, ite_true]
     exact truth_up hO (by omega) h
   · have h' := truth_up hO (show m ≤ n by omega) h
     rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (by simpa using hp)] at h'
@@ -2924,7 +2923,7 @@ theorem refinesT_Assume_2 (hO : O.Sound) {Fs : List Fact} {c b b' : Expr}
   let N : Int := ((fuel.toNat + m'.toNat + 1 : Nat) : Int)
   have hcN : feval_boolA (asmC noGraph O P) noGraph O P N env c = .Ok true :=
     (Inox.FMono.le_bool (Inox.FMono.feval_mono_all hO (show fuel ≤ N by omega) c env)).ok hc
-  exact ⟨N, by rw [ftruth_assume hcN]; exact truth_leaf hO hm' N (by omega)⟩
+  exact ⟨N, by rw [ftruth_assume hcN]; exact truth_leaf hO hm' N (by omega) (by omega)⟩
 
 /-- A quantifier of a ground Boolean body `c`, whose value is `x`, holds or fails as `x` says,
 unless it holds over parameters whose types may have no values. -/
