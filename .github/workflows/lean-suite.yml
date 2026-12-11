@@ -154,7 +154,7 @@ jobs:
     - name: Print the changes and the files of the steps
       run: |
         cat "$RUNNER_TEMP/measure/changed.txt" || true
-        for f in quantifiers-over-datatypes-and-collections; do
+        for f in quantifiers-over-datatypes-and-collections quantifiers-in-connectives-over-partial-bodies; do
           for o in "$RUNNER_TEMP"/answers/*$f*.txt; do echo "=== $o"; timeout 600 "$RUNNER_TEMP/bin/inox-solution" --input --links "$o" | grep -v "census: the" | head -c 30000; done
         done
     - name: Summary
