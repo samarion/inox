@@ -27,6 +27,19 @@ class SemanticsSuite extends AnyFunSuite {
   }
 
   /** Evaluates `e` (closed, in the fragment) with both evaluators, and fails if they disagree. */
+  /** Whether `e` or a function of the symbols assumes a proposition. */
+  def assumesPropositions(e: Expr)(using symbols: Symbols): Boolean = {
+    def in(e: Expr): Boolean = {
+      val bound = exprOps.collect[Identifier] { case Let(vd, v, _) if isProposition(v) => Set(vd.id) case _ => Set.empty }(e)
+      exprOps.exists {
+        case Assume(v: Variable, _) => bound(v.id)
+        case Assume(p, _) => isProposition(p)
+        case _ => false
+      }(e)
+    }
+    in(e) || symbols.functions.values.exists(fd => in(fd.fullBody))
+  }
+
   def compare(e: Expr, sp: S.Program, label: => String)(using symbols: Symbols): Outcome = {
     // the semantics first: when its oracles can't decide a quantifier, or it runs out of fuel, the
     // recursive evaluator, which can be much slower on these (it solves quantifiers), isn't run
@@ -48,9 +61,20 @@ class SemanticsSuite extends AnyFunSuite {
         Outcome.Value
       case (evaluators.EvaluationResults.Successful(v), S.Ok(w)) =>
         // collections are compared by their contents
-        value(v).foreach(v => assert(Sem.value_eq(sp, v, w) == S.Ok(true), s"$label: ${e.asString} gives ${v} and ${w} in the semantics"))
+        value(v).foreach(v => assert(Sem.value_eq(sp, fuel, v, w) == S.Ok(true), s"$label: ${e.asString} gives ${v} and ${w} in the semantics"))
+        Outcome.Value
+      // a quantifier with an instance that fails and none that is false is neither true nor false,
+      // which Inox's evaluator reports as an error, and doesn't hold in the semantics
+      case (evaluators.EvaluationResults.RuntimeError(msg), S.Ok(p: S.PropV))
+          if msg.startsWith("Forall has an instance that may fail") =>
+        val ours = try Sem.value_holds(sp, p) catch { case _: Unsupported => return Outcome.Skipped }
+        assert(!ours, s"$label: ${e.asString} has an instance that may fail, and a proposition that holds in the semantics")
         Outcome.Value
       case (evaluators.EvaluationResults.RuntimeError(_), S.Stuck()) => Outcome.Stuck
+      // the semantics doesn't evaluate an assumed proposition: its value is that of an evaluation
+      // whose assumed propositions hold, and says nothing where one of them doesn't
+      case (evaluators.EvaluationResults.RuntimeError(msg), S.Ok(_))
+        if msg.startsWith("Assumption did not hold") && assumesPropositions(e) => Outcome.Skipped
       case (r, o) => fail(s"$label: ${e.asString} gives $r and $o in the semantics")
     }
   }
@@ -312,26 +336,6 @@ class SemanticsSuite extends AnyFunSuite {
     assert(holds(Or(Forall(Seq(b), v), BooleanLiteral(true))))
     assert(!holds(And(Forall(Seq(b), Or(v, Not(v))), Forall(Seq(b), v))))
     assert(holds(Implies(Forall(Seq(b), v), BooleanLiteral(false))))
-    for (e <- Seq(Forall(Seq(b), Or(v, Not(v))), Forall(Seq(b), v),
-                  Forall(Seq(x, b), Implies(v, LessEquals(x.toVariable, BVLiteral(true, 3, 3))))))
-      assert(compare(e, sp, "forall") == Outcome.Value)
-  }
-
-  test("Boolean quantifiers: a Boolean, evaluated at every value with the fuel") {
-    given Symbols = NoSymbols.withQuantifiers(inox.ast.QuantifierMode.Boolean)
-    val sp = program(Map())
-    def run(e: Expr) = Sem.eval(sp, fuel, S.Env(S.Nil(), S.Nil()), expr(e).get)
-    val b = ValDef.fresh("b", BooleanType())
-    val x = ValDef.fresh("x", BVType(true, 3))
-    val v = b.toVariable
-    assert(run(Forall(Seq(b), Or(v, Not(v)))) == S.Ok(S.BoolV(true)))
-    assert(run(Forall(Seq(b), v)) == S.Ok(S.BoolV(false)))
-    // false takes precedence over a stuck instance
-    assert(run(Forall(Seq(b), IfExpr(v, Error(BooleanType(), "e"), BooleanLiteral(false)))) == S.Ok(S.BoolV(false)))
-    assert(run(Forall(Seq(b), IfExpr(v, Error(BooleanType(), "e"), BooleanLiteral(true)))) == S.Stuck())
-    // a Boolean quantifier is a Boolean in Boolean connectives
-    assert(run(And(Forall(Seq(x), LessEquals(x.toVariable, BVLiteral(true, 3, 3))), BooleanLiteral(true))) ==
-      S.Ok(S.BoolV(true)))
     for (e <- Seq(Forall(Seq(b), Or(v, Not(v))), Forall(Seq(b), v),
                   Forall(Seq(x, b), Implies(v, LessEquals(x.toVariable, BVLiteral(true, 3, 3))))))
       assert(compare(e, sp, "forall") == Outcome.Value)

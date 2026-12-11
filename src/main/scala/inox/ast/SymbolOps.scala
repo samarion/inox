@@ -303,6 +303,22 @@ trait SymbolOps extends TypeOps { self =>
 
   def isAlwaysPure(expr: Expr) = isPure(expr)(using PurityOptions.unchecked)
 
+  /** Whether `expr` is pure as in partial correctness: its evaluation never gets stuck, though it
+    * may diverge. Neither `expr` nor a function that it reaches has an assumption, an error, a
+    * partial operation or an uninterpreted call (whose interpretation in a model may fail) that
+    * may fail. Unlike [[isPure]], recursive calls are then fine, as an evaluation that gets stuck
+    * is finite. The purity of each function
+    * is computed assuming that of the functions on its cycles, so all those that `expr` reaches
+    * must be pure. */
+  def isPartiallyPure(expr: Expr): Boolean = {
+    given PurityOptions = PurityOptions(assumeChecked = false, partial = true)
+    def noUninterpreted(e: Expr) = !exprOps.exists { case _: UninterpretedCall => true case _ => false }(e)
+    val called = exprOps.functionCallsOf(expr).map(_.id)
+    noUninterpreted(expr) && isPure(expr) && (called ++ transitiveCallees(called)).forall { id =>
+      simplifier.isPureFunction(id) && noUninterpreted(getFunction(id).fullBody)
+    }
+  }
+
   /** Returns 'true' iff the evaluation of expression `expr` cannot lead to a crash under the provided path. */
   def isPureIn(e: Expr, path: Path)(using PurityOptions): Boolean = {
     val s = simplifier
@@ -1336,6 +1352,28 @@ trait SymbolOps extends TypeOps { self =>
     case _ if c == BooleanLiteral(true) => t
     case _ if c == BooleanLiteral(false) => e
     case _ => IfExpr(c, t, e)
+  }
+
+  /** The bag `b` as the unions of the empty bag with the singletons of its pairs, in order. In a
+    * bag, a later pair of a key overrides an earlier one, where a union adds them: a pair is
+    * added only where no later key is equal to its own. A later key that is a literal other
+    * than the pair's literal key is not compared. The solvers' matchers and the printers of
+    * SMT-LIB and TIP make a bag of several pairs this term, so that a certificate prints a bag
+    * as what the simplifier rewrites it into. */
+  def bagUnions(b: FiniteBag): Expr = {
+    def literal(e: Expr): Boolean = e match {
+      case _: IntegerLiteral | _: BVLiteral | _: BooleanLiteral | _: CharLiteral | _: StringLiteral | _: UnitLiteral => true
+      case _ => false
+    }
+    val FiniteBag(pairs, base) = b
+    val keys = pairs.map(_._1)
+    pairs.zipWithIndex.foldLeft(FiniteBag(Seq.empty, base).copiedFrom(b): Expr) {
+      case (bag, (pair @ (key, _), i)) =>
+        val added = BagUnion(bag, FiniteBag(Seq(pair), base).copiedFrom(b)).copiedFrom(b)
+        val later = keys.drop(i + 1).filterNot(k => literal(k) && literal(key) && k != key)
+        if (later.isEmpty) added
+        else ifExpr(orJoin(later.map(k => Equals(k, key).copiedFrom(b))), bag, added).copiedFrom(b)
+    }
   }
 
   /** $encodingof simplified `fn(realArgs)` (function application).
