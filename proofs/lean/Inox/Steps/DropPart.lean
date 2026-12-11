@@ -7,8 +7,8 @@ import Inox.Steps.Quant
 Inox's simplifier drops the parameters of a quantifier that its body doesn't read and whose types
 have values, as the rule `drop-variables` or `unused`: `Drop.dropCheck` takes the steps that drop
 them all, and `dropSome` those that keep some, one parameter at a time (`drop1_sound`). The
-parameters are of simple types (`Merged.simplePs`), whose typing doesn't depend on the
-environment, so an instance of the result is one of the source where the dropped parameter has
+parameters are of the types of `FoTy.foPs` of the sorts of the program, whose typing doesn't
+read the variables, so an instance of the result is one of the source where the dropped parameter has
 any value of its type, and the body has the same value there, as it doesn't read it.
 
 A quantifier of the body `true` is `true` (`trueBody`), whatever its parameters.
@@ -16,7 +16,7 @@ A quantifier of the body `true` is `true` (`trueBody`), whatever its parameters.
 
 namespace Inox.Steps.DropPart
 
-open Inox.Semantics Inox.Simplified Inox.Lowered Inox.Steps.Drop Inox.Merged Inox.Steps.Quant
+open Inox.Semantics Inox.Simplified Inox.Lowered Inox.Steps.Drop Inox.Merged Inox.Steps.Quant Inox.Steps.FoTy
 
 /-- `ps` without its first parameter named `z`: the parameters before it, its type and those
 after it. -/
@@ -46,35 +46,37 @@ theorem split1_eq : ∀ {ps : List Param} {z : Id} {pre : List Param} {U : Ty} {
         rw [split1_eq hs]
         rfl
 
-theorem simplePs_left : ∀ (ps qs : List Param), simplePs (ps ++ qs) = true → simplePs ps = true
+theorem foPs_left {G : List Id} : ∀ (ps qs : List Param), foPs G (ps ++ qs) = true →
+    foPs G ps = true
   | [], _, _ => rfl
   | .Param _ _ :: ps, qs, h => by
-    simp only [List.cons_append, simplePs, Bool.and_eq_true] at h
-    simp only [simplePs, h.1, simplePs_left ps qs h.2, Bool.and_self]
+    simp only [List.cons_append, foPs, Bool.and_eq_true] at h
+    simp only [foPs, h.1, foPs_left ps qs h.2, Bool.and_self]
 
-theorem simplePs_right : ∀ (ps qs : List Param), simplePs (ps ++ qs) = true → simplePs qs = true
+theorem foPs_right {G : List Id} : ∀ (ps qs : List Param), foPs G (ps ++ qs) = true →
+    foPs G qs = true
   | [], _, h => h
   | .Param _ _ :: ps, qs, h => by
-    simp only [List.cons_append, simplePs, Bool.and_eq_true] at h
-    exact simplePs_right ps qs h.2
+    simp only [List.cons_append, foPs, Bool.and_eq_true] at h
+    exact foPs_right ps qs h.2
 
 /-- Parameters `ps` without those named in `zs`, one at a time, where each dropped parameter has
-values and isn't read by `b`, and the parameters are of simple types. -/
-def dropNames (b : Expr) : List Id → List Param → Option (List Param)
+values and isn't read by `b`, and the parameters are of `foPs`. -/
+def dropNames (S : Sig) (b : Expr) : List Id → List Param → Option (List Param)
   | [], ps => some ps
   | z :: zs, ps =>
     match split1 ps z with
     | some (pre, U, post) =>
-      if simplePs ps && inhab [.Param z U] && avoids [z] b then dropNames b zs (pre ++ post)
+      if foPs S.G ps && inh S [.Param z U] && avoids [z] b then dropNames S b zs (pre ++ post)
       else none
     | none => none
 
 /-- Drops the parameters of the quantifier `t` that `t'` doesn't have. -/
-def dropSome (_ : List Fact) (t t' : Expr) : Bool :=
+def dropSome (S : Sig) (_ : List Fact) (t t' : Expr) : Bool :=
   match t, t' with
   | .Forall ps b, .Forall ps' b' =>
     exprEq 1000 b b' &&
-      ((dropNames b ((param_ids ps).filter fun y => !(param_ids ps').contains y) ps).any
+      ((dropNames S b ((param_ids ps).filter fun y => !(param_ids ps').contains y) ps).any
         fun qs => exprEq 1000 (.Forall qs b) t')
   | _, _ => false
 
@@ -85,11 +87,11 @@ def trueBody (_ : List Fact) (t t' : Expr) : Bool :=
   | _ => false
 
 section
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {G : List Id} {S : Sig}
 
 /-- The quantifier without a parameter that its body doesn't read, of a type with values. -/
-theorem drop1_sound (hO : O.Sound) {pre post : List Param} {z : Id} {U : Ty} {b : Expr}
-    (hs : simplePs (pre ++ .Param z U :: post) = true) (hin : inhab [.Param z U] = true)
+theorem drop1_sound (hO : O.Sound) (hG : GoodSorts G P) {pre post : List Param} {z : Id} {U : Ty} {b : Expr}
+    (hs : foPs G (pre ++ .Param z U :: post) = true) (hin : ∀ E, ∃ ws, O.params_have_types P E ws [.Param z U] = true)
     (hav : avoids [z] b = true) {fuel : Int} {env : Env} {r : Bool}
     (ht : ftruth noGraph O P fuel env (.Forall (pre ++ .Param z U :: post) b) = .Ok r) :
     ∃ m, ftruth noGraph O P m env (.Forall (pre ++ post) b) = .Ok r := by
@@ -97,14 +99,14 @@ theorem drop1_sound (hO : O.Sound) {pre post : List Param} {z : Id} {U : Ty} {b 
   rw [Inox.FMono.ftruth_forall] at ht ⊢
   cases env with
   | Env tys vars =>
-  have hpre := simplePs_left _ _ hs
-  have hzp := simplePs_right _ _ hs
-  have hpost : simplePs post = true := by
-    simp only [simplePs, Bool.and_eq_true] at hzp; exact hzp.2
-  have hpp := simplePs_append pre post hpre hpost
+  have hpre := foPs_left _ _ hs
+  have hzp := foPs_right _ _ hs
+  have hpost : foPs G post = true := by
+    simp only [foPs, Bool.and_eq_true] at hzp; exact hzp.2
+  have hpp := foPs_append pre post hpre hpost
   obtain ⟨hwo, hcase⟩ := Inox.FMono.asmC_inv hO ht
   have hwm : ∀ us, O.WF (.params_have_types P (.Env tys vars) us (pre ++ post)) :=
-    fun us => simplePs_wf (O := O) (Q := P) _ hpp _ us
+    fun us => foPs_wf (O := O) hG _ hpp _ us
   -- the typing of the source and of the result, at values split after those of `pre`
   have htys : ∀ us1 w us2, us1.length = pre.length →
       O.params_have_types P (.Env tys vars) (us1 ++ w :: us2) (pre ++ .Param z U :: post) =
@@ -112,14 +114,14 @@ theorem drop1_sound (hO : O.Sound) {pre post : List Param} {z : Id} {U : Ty} {b 
           (O.has_type P (.Env tys vars) w U &&
             O.params_have_types P (.Env tys vars) us2 post)) := by
     intro us1 w us2 hl
-    rw [pht_append hO pre _ hpre hzp _ (.Env tys vars) us1 (w :: us2) hl,
-      pht_cons hO (simplePs_wf (O := O) (Q := P) _ hzp _ _),
-      params_have_types_ext hO post hpost _ (.Env tys vars) us2]
+    rw [pht_append hO hG pre _ hpre hzp _ (.Env tys vars) rfl us1 (w :: us2) hl,
+      pht_cons hO (foPs_wf (O := O) hG _ hzp _ _),
+      foPs_ext hO hG post hpost (env_bind (.Env tys vars) z w) (.Env tys vars) rfl us2]
   have htyr : ∀ us1 us2, us1.length = pre.length →
       O.params_have_types P (.Env tys vars) (us1 ++ us2) (pre ++ post) =
         (O.params_have_types P (.Env tys vars) us1 pre &&
           O.params_have_types P (.Env tys vars) us2 post) :=
-    fun us1 us2 hl => pht_append hO pre post hpre hpost _ _ us1 us2 hl
+    fun us1 us2 hl => pht_append hO hG pre post hpre hpost _ _ rfl us1 us2 hl
   -- the instances, where `b` doesn't read `z`
   have hinst : ∀ us1 w us2 m c, us1.length = pre.length → us2.length = post.length →
       ftinstance noGraph O P m (.Env tys vars) (pre ++ .Param z U :: post) (us1 ++ w :: us2) b =
@@ -144,11 +146,11 @@ theorem drop1_sound (hO : O.Sound) {pre post : List Param} {z : Id} {U : Ty} {b 
     rw [ftruth_avoids hag hav] at hi
     exact hi
   have hw1 : ∃ w, O.has_type P (.Env tys vars) w U = true := by
-    obtain ⟨ws, hws⟩ := inhab_vals hO [.Param z U] hin (.Env tys vars)
+    obtain ⟨ws, hws⟩ := hin (.Env tys vars)
     have hl := params_length hO hws
     rcases ws with _ | ⟨w, _ | ⟨_, _⟩⟩ <;> simp at hl
     refine ⟨w, ?_⟩
-    rw [pht_cons hO (simplePs_wf (O := O) (Q := P) _ (by simp only [simplePs, Bool.and_eq_true] at hzp; simp [simplePs, hzp.1]) _ _),
+    rw [pht_cons hO (foPs_wf (O := O) hG _ (by simp only [foPs, Bool.and_eq_true] at hzp; simp [foPs, hzp.1]) _ _),
       pht_nil hO] at hws
     simpa using hws
   rcases hcase with ⟨rfl, us, hus, m, hm⟩ | ⟨rfl, hall⟩
@@ -184,8 +186,8 @@ theorem drop1_sound (hO : O.Sound) {pre post : List Param} {z : Id} {U : Ty} {b 
       (by rw [htys _ _ _ hl1, hus.1, hw, hus.2]; rfl)
     exact ⟨m, hinst _ _ _ m true hl1 hl2 hm⟩
 
-theorem dropNames_sound (hO : O.Sound) {b : Expr} : ∀ (zs : List Id) (ps qs : List Param),
-    dropNames b zs ps = some qs → ∀ (fuel : Int) (env : Env) (r : Bool),
+theorem dropNames_sound (hO : O.Sound) (hS : S.Good P) {b : Expr} :
+    ∀ (zs : List Id) (ps qs : List Param), dropNames S b zs ps = some qs → ∀ (fuel : Int) (env : Env) (r : Bool),
       ftruth noGraph O P fuel env (.Forall ps b) = .Ok r →
         ∃ m, ftruth noGraph O P m env (.Forall qs b) = .Ok r
   | [], ps, qs, h, fuel, _, _, ht => by
@@ -202,15 +204,15 @@ theorem dropNames_sound (hO : O.Sound) {b : Expr} : ∀ (zs : List Id) (ps qs : 
         obtain ⟨⟨hs, hin⟩, hav⟩ := hc
         have he := split1_eq hsp
         rw [he] at ht hs
-        obtain ⟨m, hm⟩ := drop1_sound hO hs hin hav ht
-        exact dropNames_sound hO zs _ qs h m env r hm
+        obtain ⟨m, hm⟩ := drop1_sound hO hS.2 hs (inh_vals hO hS _ hin) hav ht
+        exact dropNames_sound hO hS zs _ qs h m env r hm
       · cases h
     · cases h
 
 end
 
-theorem dropSome_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact}
-    {t t' : Expr} (h : dropSome Fs t t' = true) :
+theorem dropSome_sound {O : Oracle} {P : Program} {S : Sig} (hO : O.Sound)
+    (hS : S.Good P) {Fs : List Fact} {t t' : Expr} (h : dropSome S Fs t t' = true) :
     ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
       ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by
   intro fuel env r _ ht
@@ -220,7 +222,7 @@ theorem dropSome_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact
     simp only [Bool.and_eq_true] at h
     obtain ⟨_, hd⟩ := h
     obtain ⟨qs, hqs, he⟩ := any_some hd
-    obtain ⟨m, hm⟩ := dropNames_sound hO _ ps qs hqs fuel env r ht
+    obtain ⟨m, hm⟩ := dropNames_sound hO hS _ ps qs hqs fuel env r ht
     exact ⟨m, by rw [← exprEq_eq _ _ _ he]; exact hm⟩
   · cases h
 

@@ -2609,7 +2609,9 @@ theorem typed_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
 /-- What the constraint `q` is after the steps of its simplification, if they hold. -/
 def InputRead.finalOf (R : InputRead) (q : Expr) : Expr :=
   match R.simps.find? (fun p => exprEq 1000 p.1 q) with
-  | some (_, ss) => (Inox.Closures.stepsApplyX R.ctors R.sorts R.funs R.extEq R.facts ss q).getD q
+  | some (_, ss) =>
+    (Inox.Closures.stepsApplyX R.ctors R.sorts (Inox.Steps.FoTy.goodG R.ctors R.sorts) R.funs
+      R.extEq R.facts ss q).getD q
   | none => q
 
 /-- The constraints after their simplifications. -/
@@ -2620,19 +2622,22 @@ theorem finalOf_refines {O : Oracle} (hO : O.Sound) (R : InputRead) (q : Expr) :
   unfold InputRead.finalOf
   split
   · next ss _ =>
-    cases h : Inox.Closures.stepsApplyX R.ctors R.sorts R.funs R.extEq R.facts ss q with
+    cases h : Inox.Closures.stepsApplyX R.ctors R.sorts (Inox.Steps.FoTy.goodG R.ctors R.sorts)
+        R.funs R.extEq R.facts ss q with
     | none => exact Inox.Closures.refinesT_refl
     | some e =>
       simp only [Option.getD_some]
       exact Inox.Closures.stepsApplyX_refines (P := R.program) hO rfl
-        (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) R.facts ss q e h
+        (Inox.Steps.FoTy.goodG_sound _ _ _ _ _ _) (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) R.facts ss q e h
   · exact Inox.Closures.refinesT_refl
 
 /-- What the constraint `q` is after the steps of its simplification that hold, each where those
 before it that hold have been taken, without the facts of the variables. -/
 def InputRead.partialOf (R : InputRead) (q : Expr) : Expr :=
   match R.simps.find? (fun p => exprEq 1000 p.1 q) with
-  | some (_, ss) => Inox.Closures.stepsPartialX R.ctors R.sorts R.funs R.extEq [] ss q
+  | some (_, ss) =>
+    Inox.Closures.stepsPartialX R.ctors R.sorts (Inox.Steps.FoTy.goodG R.ctors R.sorts) R.funs
+      R.extEq [] ss q
   | none => q
 
 /-- The types of integers, booleans, and the type parameters, which no type argument binds at the
@@ -3021,7 +3026,7 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead} (
     unfold InputRead.partialOf
     split
     · exact Inox.Closures.stepsPartialX_refines (P := R.program) hO rfl
-        (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) [] _ q
+        (Inox.Steps.FoTy.goodG_sound _ _ _ _ _ _) (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) [] _ q
     · exact Inox.Closures.refinesT_refl
   obtain ⟨m, hm⟩ := hr _ _ _ (fun _ h => by simp at h) hv
   exact neverTop_sound hO hTW (P := R.program) rfl 1000 bs _ hn m hm

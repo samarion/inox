@@ -253,15 +253,16 @@ theorem inhab_vals (hO : O.Sound) (ps : List Param) (h : inhab ps = true) (env :
 
 end
 
-/-- `drop-variables`: a quantifier over parameters whose types have values, of a body that doesn't
-read them, is its body. -/
-def dropCheck (_ : List Fact) (t t' : Expr) : Bool :=
+/-- `drop-variables`: a quantifier over parameters whose types have values (`inhP`), of a body that
+doesn't read them, is its body. -/
+def dropCheck (inhP : List Param → Bool) (_ : List Fact) (t t' : Expr) : Bool :=
   match t with
-  | .Forall ps b => exprEq 1000 b t' && avoids (param_ids ps) b && inhab ps
+  | .Forall ps b => exprEq 1000 b t' && avoids (param_ids ps) b && inhP ps
   | _ => false
 
-theorem dropCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact}
-    {t t' : Expr} (h : dropCheck Fs t t' = true) :
+theorem dropCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {inhP : List Param → Bool}
+    (hI : ∀ ps, inhP ps = true → ∀ env, ∃ vs, O.params_have_types P env vs ps = true)
+    {Fs : List Fact} {t t' : Expr} (h : dropCheck inhP Fs t t' = true) :
     ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
       ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by
   intro fuel env r _ ht
@@ -288,7 +289,7 @@ theorem dropCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fac
       exact ⟨m, (key vs m hvs) ▸ hm⟩
     | true =>
       obtain ⟨_, hall⟩ := (Inox.FMono.asmC_true_iff hO).1 ht
-      obtain ⟨vs, hvs⟩ := inhab_vals hO ps hin env
+      obtain ⟨vs, hvs⟩ := hI ps hin env
       obtain ⟨m, hm⟩ := hall vs hvs
       exact ⟨m, (key vs m hvs) ▸ hm⟩
   · cases h

@@ -3363,27 +3363,28 @@ def stepV (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : 
 
 /-- `e` after the step `s0`, if it holds (`stepV`), or, at a position of a proposition, if it
 keeps its truth (`rewriteT`): `unused` drops a quantifier. -/
-def stepX (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : Bool)
+def stepX (cs : List Constructor) (ss : List ADTSort) (G : List Id) (fns : List FunDef) (fe : Bool)
     (Fs : List Fact) (e : Expr) (s0 : Step) : Option Expr :=
   let s := renameStep e s0
   (stepV cs ss fns fe s Fs s.pos e).or
     (rewriteT (fun Fs t => if (s.rule == "unused" && unusedCheck t s.result) ||
         (s.rule == "logic" && propLogicCheck t s.result) ||
-        Inox.Steps.truthCheck s.rule Fs t s.result then some s.result
+        Inox.Steps.truthCheck s.rule ⟨cs, ss, G⟩ Fs t s.result then some s.result
       else none) (stepV cs ss fns fe s) Fs s.pos e)
 
 /-- `e` after the steps `ss`, if each of them holds (`stepX`). -/
-def stepsApplyX (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : Bool)
-    (Fs : List Fact) : List Step → Expr → Option Expr
+def stepsApplyX (cs : List Constructor) (ss : List ADTSort) (G : List Id) (fns : List FunDef)
+    (fe : Bool) (Fs : List Fact) : List Step → Expr → Option Expr
   | [], e => some e
-  | s0 :: steps, e => (stepX cs ss fns fe Fs e s0).bind (stepsApplyX cs ss fns fe Fs steps)
+  | s0 :: steps, e => (stepX cs ss G fns fe Fs e s0).bind (stepsApplyX cs ss G fns fe Fs steps)
 
 /-- `e` after the steps of `ss` that hold, each where those before it that hold have been
 taken. -/
-def stepsPartialX (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : Bool)
-    (Fs : List Fact) : List Step → Expr → Expr
+def stepsPartialX (cs : List Constructor) (ss : List ADTSort) (G : List Id) (fns : List FunDef)
+    (fe : Bool) (Fs : List Fact) : List Step → Expr → Expr
   | [], e => e
-  | s0 :: steps, e => stepsPartialX cs ss fns fe Fs steps ((stepX cs ss fns fe Fs e s0).getD e)
+  | s0 :: steps, e =>
+    stepsPartialX cs ss G fns fe Fs steps ((stepX cs ss G fns fe Fs e s0).getD e)
 
 /-- A step that holds at a position refines the expression that it starts from, up to
 closures. -/
@@ -3447,9 +3448,10 @@ theorem stepV_refines {O : Oracle} {P : Program} {fns : List FunDef}
 /-- A step that holds refines the expression that it starts from as a proposition. -/
 theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
+    {eqm : FunctionEquality} {G : List Id} (hO : O.Sound) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
+    (hG : Inox.Steps.FoTy.GoodSorts G P)
     (hfe : fe = false → funEq P = false) (Fs : List Fact) (s0 : Step) (e e1 : Expr)
-    (h : stepX cs ss fns fe Fs e s0 = some e1) : RefinesT O P Fs e e1 := by
+    (h : stepX cs ss G fns fe Fs e s0 = some e1) : RefinesT O P Fs e e1 := by
   simp only [stepX] at h
   generalize renameStep e s0 = s at h
   rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
@@ -3463,39 +3465,41 @@ theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
       rcases hc with (hc | hc) | hc
       · exact unusedCheck_refinesT hO hc.2
       · exact propLogicCheck_refinesT hO hc.2
-      · exact Inox.Steps.truthCheck_refines hO hc
+      · exact Inox.Steps.truthCheck_refines hO ⟨⟨fns, is, eqm, ft, hP⟩, hG⟩ hc
     · cases ht
 
 /-- The steps that hold refine the expression that they start from as a proposition. -/
 theorem stepsApplyX_refines {O : Oracle} {P : Program} {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
+    {eqm : FunctionEquality} {G : List Id} (hO : O.Sound) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
+    (hG : Inox.Steps.FoTy.GoodSorts G P)
     (hfe : fe = false → funEq P = false) (Fs : List Fact) :
-    ∀ (steps : List Step) (e e' : Expr), stepsApplyX cs ss fns fe Fs steps e = some e' →
+    ∀ (steps : List Step) (e e' : Expr), stepsApplyX cs ss G fns fe Fs steps e = some e' →
       RefinesT O P Fs e e'
   | [], e, e', h => by
     simp [stepsApplyX] at h; subst h; exact refinesT_refl
   | s0 :: steps, e, e', h => by
     simp only [stepsApplyX] at h
     obtain ⟨e1, h1, h2⟩ := Option.bind_eq_some_iff.mp h
-    exact refinesT_trans hO (stepX_refines hO hP hfe Fs s0 e e1 h1)
-      (stepsApplyX_refines hO hP hfe Fs steps e1 e' h2)
+    exact refinesT_trans hO (stepX_refines hO hP hG hfe Fs s0 e e1 h1)
+      (stepsApplyX_refines hO hP hG hfe Fs steps e1 e' h2)
 
 /-- The steps of a simplification that hold refine the expression that they start from as a
 proposition. -/
 theorem stepsPartialX_refines {O : Oracle} {P : Program} {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
+    {eqm : FunctionEquality} {G : List Id} (hO : O.Sound) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
+    (hG : Inox.Steps.FoTy.GoodSorts G P)
     (hfe : fe = false → funEq P = false) (Fs : List Fact) :
     ∀ (steps : List Step) (e : Expr),
-      RefinesT O P Fs e (stepsPartialX cs ss fns fe Fs steps e)
+      RefinesT O P Fs e (stepsPartialX cs ss G fns fe Fs steps e)
   | [], e => refinesT_refl
   | s0 :: steps, e => by
     simp only [stepsPartialX]
-    refine refinesT_trans hO ?_ (stepsPartialX_refines hO hP hfe Fs steps _)
-    cases h : stepX cs ss fns fe Fs e s0 with
+    refine refinesT_trans hO ?_ (stepsPartialX_refines hO hP hG hfe Fs steps _)
+    cases h : stepX cs ss G fns fe Fs e s0 with
     | none => exact refinesT_refl
-    | some e1 => exact stepX_refines hO hP hfe Fs s0 e e1 h
+    | some e1 => exact stepX_refines hO hP hG hfe Fs s0 e e1 h
 
 /-- Whether `e` never evaluates to `true` (`never` is `true`) or never to `false`, `n` deep: a
 literal, a negation of one that never has the other value, an assumption of one that doesn't, a

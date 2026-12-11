@@ -64,7 +64,8 @@ theorem stepCheck_refines {O : Oracle} {P : Program} (hO : O.Sound) {rule : Stri
 
 A step at a position of a proposition only needs to keep whether it holds or fails, as
 `Closures.RefinesT` says (`TruthRefines`): `Closures.stepX` takes the checks of `truthTable` there,
-as it takes `unused`. -/
+as it takes `unused`. The checks there are given the sorts of the program whose values the
+typing of the parameters of quantifiers doesn't read (`FoTy.Sig`, `FoTy.goodG`). -/
 
 /-- `t'` holds or fails wherever `t` does, with some fuel, where the facts `Fs` hold. -/
 def TruthRefines (O : Oracle) (P : Program) (Fs : List Fact) (t t' : Expr) : Prop :=
@@ -73,32 +74,36 @@ def TruthRefines (O : Oracle) (P : Program) (Fs : List Fact) (t t' : Expr) : Pro
 
 /-- A check of the steps of a rule at the positions of propositions, with its lemma. -/
 structure TruthCheck where
-  check : List Fact → Expr → Expr → Bool
-  sound : ∀ {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}, O.Sound →
-    check Fs t t' = true → TruthRefines O P Fs t t'
+  check : FoTy.Sig → List Fact → Expr → Expr → Bool
+  sound : ∀ {O : Oracle} {P : Program} {S : FoTy.Sig} {Fs : List Fact} {t t' : Expr}, O.Sound →
+    S.Good P → check S Fs t t' = true → TruthRefines O P Fs t t'
 
 /-- The checks of the steps at the positions of propositions, by the name of their rule. -/
 def truthTable : List (String × List TruthCheck) :=
-  [("drop-variables", [⟨Drop.dropCheck, fun hO h => Drop.dropCheck_sound hO h⟩,
-     ⟨DropPart.dropSome, fun hO h => DropPart.dropSome_sound hO h⟩,
-     ⟨DropPart.trueBody, fun hO h => DropPart.trueBody_sound hO h⟩]),
-   ("unused", [⟨Drop.dropCheck, fun hO h => Drop.dropCheck_sound hO h⟩,
-     ⟨DropPart.dropSome, fun hO h => DropPart.dropSome_sound hO h⟩,
-     ⟨DropPart.trueBody, fun hO h => DropPart.trueBody_sound hO h⟩]),
-   ("lift-assumptions", [⟨LiftAsm.liftAsm, fun hO h => LiftAsm.liftAsm_sound hO h⟩]),
-   ("merge", [⟨Merge.mergeCheck, fun hO h => Merge.mergeCheck_sound hO h⟩]),
-   ("prenex", [⟨Prenex.prenexCheck, fun hO h => Prenex.prenexCheck_sound hO h⟩])]
+  [("drop-variables", [⟨fun S => Drop.dropCheck (FoTy.inh S),
+       fun hO hS h => Drop.dropCheck_sound hO (FoTy.inh_vals hO hS) h⟩,
+     ⟨DropPart.dropSome, fun hO hS h => DropPart.dropSome_sound hO hS h⟩,
+     ⟨fun _ => DropPart.trueBody, fun hO _ h => DropPart.trueBody_sound hO h⟩]),
+   ("unused", [⟨fun S => Drop.dropCheck (FoTy.inh S),
+       fun hO hS h => Drop.dropCheck_sound hO (FoTy.inh_vals hO hS) h⟩,
+     ⟨DropPart.dropSome, fun hO hS h => DropPart.dropSome_sound hO hS h⟩,
+     ⟨fun _ => DropPart.trueBody, fun hO _ h => DropPart.trueBody_sound hO h⟩]),
+   ("lift-assumptions", [⟨fun S => LiftAsm.liftAsm (FoTy.inh S),
+       fun hO hS h => LiftAsm.liftAsm_sound hO (FoTy.inh_vals hO hS) h⟩]),
+   ("merge", [⟨Merge.mergeCheck, fun hO hS h => Merge.mergeCheck_sound hO hS h⟩]),
+   ("prenex", [⟨Prenex.prenexCheck, fun hO hS h => Prenex.prenexCheck_sound hO hS h⟩])]
 
 /-- Whether a check of `truthTable` for the rule `rule` accepts the step that rewrites the
 proposition `t` into `t'` under the facts `Fs`. -/
-def truthCheck (rule : String) (Fs : List Fact) (t t' : Expr) : Bool :=
-  ((truthTable.lookup rule).getD []).any fun c => c.check Fs t t'
+def truthCheck (rule : String) (S : FoTy.Sig) (Fs : List Fact) (t t' : Expr) : Bool :=
+  ((truthTable.lookup rule).getD []).any fun c => c.check S Fs t t'
 
-theorem truthCheck_refines {O : Oracle} {P : Program} (hO : O.Sound) {rule : String}
-    {Fs : List Fact} {t t' : Expr} (h : truthCheck rule Fs t t' = true) :
+theorem truthCheck_refines {O : Oracle} {P : Program} {S : FoTy.Sig} (hO : O.Sound)
+    (hS : S.Good P) {rule : String} {Fs : List Fact} {t t' : Expr}
+    (h : truthCheck rule S Fs t t' = true) :
     TruthRefines O P Fs t t' := by
   unfold truthCheck at h
   obtain ⟨c, _, hc⟩ := List.any_eq_true.mp h
-  exact c.sound hO hc
+  exact c.sound hO hS hc
 
 end Inox.Steps

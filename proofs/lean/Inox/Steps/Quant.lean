@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Steps.Drop
+import Inox.Steps.FoTy
 
 /-!
 # Quantifiers over more parameters
@@ -24,7 +24,7 @@ types of a body of that fragment. `tavR` adds the connectives of propositions ov
 
 namespace Inox.Steps.Quant
 
-open Inox.Semantics Inox.Simplified Inox.Lowered Inox.Steps.Drop Inox.Merged
+open Inox.Semantics Inox.Simplified Inox.Lowered Inox.Steps.Drop Inox.Merged Inox.Steps.FoTy
 
 /-! ## Environments -/
 
@@ -134,12 +134,16 @@ theorem zip_pair : ∀ {ids ids' : List Id} {ws : List Value}, ids.length = ws.l
 
 /-! ## Typing of parameters of simple types -/
 
-theorem simplePs_append : ∀ (ps qs : List Param), simplePs ps = true → simplePs qs = true →
-    simplePs (ps ++ qs) = true
+theorem foPs_append {G : List Id} : ∀ (ps qs : List Param), foPs G ps = true → foPs G qs = true →
+    foPs G (ps ++ qs) = true
   | [], _, _, h => h
   | .Param _ _ :: ps, qs, h, h' => by
-    simp only [simplePs, Bool.and_eq_true] at h
-    simp only [List.cons_append, simplePs, h.1, simplePs_append ps qs h.2 h', Bool.and_self]
+    simp only [foPs, Bool.and_eq_true] at h
+    simp only [List.cons_append, foPs, h.1, foPs_append ps qs h.2 h', Bool.and_self]
+
+theorem env_types_bind (env : Env) (x : Id) (v : Value) :
+    env_types (env_bind env x v) = env_types env := by
+  cases env; rfl
 
 /-- Parameters `ps` with the names `ids`. -/
 def rn : List Param → List Id → List Param
@@ -154,16 +158,16 @@ theorem rn_ids : ∀ (ps : List Param) (ys : List Id), ys.length = ps.length →
   | .Param _ _ :: ps, y :: ys, h => by
     simp only [rn, param_ids, rn_ids ps ys (by simpa using h)]
 
-theorem rn_simple : ∀ (ps : List Param) (ys : List Id), simplePs ps = true →
-    simplePs (rn ps ys) = true
+theorem rn_fo {G : List Id} : ∀ (ps : List Param) (ys : List Id), foPs G ps = true →
+    foPs G (rn ps ys) = true
   | [], _, _ => rfl
   | .Param _ _ :: _, [], _ => rfl
   | .Param _ _ :: ps, _ :: ys, h => by
-    simp only [simplePs, Bool.and_eq_true] at h
-    simp only [rn, simplePs, h.1, rn_simple ps ys h.2, Bool.and_self]
+    simp only [foPs, Bool.and_eq_true] at h
+    simp only [rn, foPs, h.1, rn_fo ps ys h.2, Bool.and_self]
 
 section
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {G : List Id}
 
 theorem pht_cons (hO : O.Sound) {env : Env} {v : Value} {vs : List Value} {x : Id} {T : Ty}
     {ps : List Param} (hw : O.WF (.params_have_types P env (v :: vs) (.Param x T :: ps))) :
@@ -175,27 +179,29 @@ theorem pht_nil (hO : O.Sound) (env : Env) :
     O.params_have_types P env [] [] = true := by
   rw [hO.params_have_types _ _ _ _ (by wf_leaf)]
 
-/-- The typing of values of parameters of simple types, then of others of simple types. -/
-theorem pht_append (hO : O.Sound) : ∀ (ps qs : List Param), simplePs ps = true →
-    simplePs qs = true → ∀ (env env' : Env) (vs ws : List Value), vs.length = ps.length →
+/-- The typing of values of parameters of `foPs`, then of others of `foPs`. -/
+theorem pht_append (hO : O.Sound) (hG : GoodSorts G P) : ∀ (ps qs : List Param), foPs G ps = true →
+    foPs G qs = true → ∀ (env env' : Env), env_types env = env_types env' →
+      ∀ (vs ws : List Value), vs.length = ps.length →
       O.params_have_types P env (vs ++ ws) (ps ++ qs) =
         (O.params_have_types P env vs ps && O.params_have_types P env' ws qs)
-  | [], qs, _, hq, env, env', [], ws, _ => by
+  | [], qs, _, hq, env, env', he, [], ws, _ => by
     rw [pht_nil hO env]
-    simpa using params_have_types_ext hO qs hq env env' ws
-  | [], _, _, _, _, _, _ :: _, _, hl => by simp at hl
-  | _ :: _, _, _, _, _, _, [], _, hl => by simp at hl
-  | .Param x T :: ps, qs, hp, hq, env, env', v :: vs, ws, hl => by
+    simpa using foPs_ext hO hG qs hq env env' he ws
+  | [], _, _, _, _, _, _, _ :: _, _, hl => by simp at hl
+  | _ :: _, _, _, _, _, _, _, [], _, hl => by simp at hl
+  | .Param x T :: ps, qs, hp, hq, env, env', he, v :: vs, ws, hl => by
     have hp' := hp
-    simp only [simplePs, Bool.and_eq_true] at hp'
-    have hpq : simplePs (.Param x T :: (ps ++ qs)) = true := simplePs_append _ _ hp hq
+    simp only [foPs, Bool.and_eq_true] at hp'
+    have hpq : foPs G (.Param x T :: (ps ++ qs)) = true := foPs_append _ _ hp hq
     simp only [List.cons_append]
-    rw [pht_cons hO (simplePs_wf (O := O) (Q := P) _ hpq env (v :: (vs ++ ws))),
-      pht_cons hO (simplePs_wf (O := O) (Q := P) _ hp env (v :: vs)),
-      pht_append hO ps qs hp'.2 hq (env_bind env x v) env' vs ws (by simpa using hl), Bool.and_assoc]
+    rw [pht_cons hO (foPs_wf (O := O) hG _ hpq env (v :: (vs ++ ws))),
+      pht_cons hO (foPs_wf (O := O) hG _ hp env (v :: vs)),
+      pht_append hO hG ps qs hp'.2 hq (env_bind env x v) env' (by rw [env_types_bind]; exact he)
+        vs ws (by simpa using hl), Bool.and_assoc]
 
-/-- Renaming parameters of simple types doesn't change their typing. -/
-theorem pht_rn (hO : O.Sound) : ∀ (ps : List Param) (ys : List Id), simplePs ps = true →
+/-- Renaming parameters of `foPs` doesn't change their typing. -/
+theorem pht_rn (hO : O.Sound) (hG : GoodSorts G P) : ∀ (ps : List Param) (ys : List Id), foPs G ps = true →
     ys.length = ps.length → ∀ env vs,
       O.params_have_types P env vs (rn ps ys) = O.params_have_types P env vs ps
   | [], [], _, _, _, _ => rfl
@@ -203,27 +209,28 @@ theorem pht_rn (hO : O.Sound) : ∀ (ps : List Param) (ys : List Id), simplePs p
   | _ :: _, [], _, h, _, _ => by simp at h
   | .Param x T :: ps, y :: ys, h, hl, env, vs => by
     have h' := h
-    simp only [simplePs, Bool.and_eq_true] at h'
-    have hr : simplePs (.Param y T :: rn ps ys) = true := by
-      simpa [rn] using rn_simple (.Param x T :: ps) (y :: ys) h
+    simp only [foPs, Bool.and_eq_true] at h'
+    have hr : foPs G (.Param y T :: rn ps ys) = true := by
+      simpa [rn] using rn_fo (.Param x T :: ps) (y :: ys) h
     cases vs with
     | nil =>
       simp only [rn]
       rw [hO.params_have_types _ _ _ _ (by wf_leaf), hO.params_have_types _ _ _ _ (by wf_leaf)]
     | cons v vs =>
       simp only [rn]
-      rw [pht_cons hO (simplePs_wf (O := O) (Q := P) _ hr env (v :: vs)),
-        pht_cons hO (simplePs_wf (O := O) (Q := P) _ h env (v :: vs)),
-        pht_rn hO ps ys h'.2 (by simpa using hl) (env_bind env y v) vs,
-        params_have_types_ext hO ps h'.2 (env_bind env y v) (env_bind env x v) vs]
+      rw [pht_cons hO (foPs_wf (O := O) hG _ hr env (v :: vs)),
+        pht_cons hO (foPs_wf (O := O) hG _ h env (v :: vs)),
+        pht_rn hO hG ps ys h'.2 (by simpa using hl) (env_bind env y v) vs,
+        foPs_ext hO hG ps h'.2 (env_bind env y v) (env_bind env x v)
+          (by rw [env_types_bind, env_types_bind]) vs]
 
 /-- The typing of a value of the first parameter is well-founded where that of the parameters is,
 when the others have values. -/
 theorem head_wf_inhab (hO : O.Sound) {env : Env} {u : Value} {x : Id} {T : Ty}
-    {xr : List Param} (hin : inhab xr = true)
+    {xr : List Param} (hin : ∀ env, ∃ vs, O.Det (.params_have_types P env vs xr) true)
     (hwo : ∀ vs, O.WF (.params_have_types P env vs (.Param x T :: xr))) :
     O.WF (.has_type P env u T) := by
-  obtain ⟨vs0, hvs0⟩ := inhab_vals_det (P := P) hO xr hin (env_bind env x u)
+  obtain ⟨vs0, hvs0⟩ := hin (env_bind env x u)
   have hw := hwo (u :: vs0)
   have htail : O.params_have_types P (env_bind env x u) vs0 xr = true := hO.det hvs0
   have hq : O.params_have_types P env (u :: vs0) (.Param x T :: xr) = O.has_type P env u T := by
@@ -377,13 +384,13 @@ theorem f2_mid {α : Type} {R : α → α → Prop} {q q' : α} : ∀ {pre post 
 /-! ## Expressions that hold or fail alike in environments -/
 
 /-- `e` holds or fails alike where the variables outside `X` have the same values. -/
-def tav (X : List Id) (e : Expr) : Bool :=
+def tav (G X : List Id) (e : Expr) : Bool :=
   avoids X e || match e with
-    | .Forall ps b => simplePs ps && avoids X b
+    | .Forall ps b => foPs G ps && avoids X b
     | _ => false
 
-theorem tav_transfer (hO : O.Sound) {X : List Id} {tys : List TypeBinding} {vs vs' : List Binding}
-    (h : ∀ y, y ∉ X → lookup_var vs y = lookup_var vs' y) {e : Expr} (he : tav X e = true)
+theorem tav_transfer (hO : O.Sound) (hG : GoodSorts G P) {X : List Id} {tys : List TypeBinding} {vs vs' : List Binding}
+    (h : ∀ y, y ∉ X → lookup_var vs y = lookup_var vs' y) {e : Expr} (he : tav G X e = true)
     {m : Int} {c : Bool} (ht : ftruth noGraph O P m (.Env tys vs) e = .Ok c) :
     ftruth noGraph O P m (.Env tys vs') e = .Ok c := by
   unfold tav at he
@@ -395,10 +402,10 @@ theorem tav_transfer (hO : O.Sound) {X : List Id} {tys : List TypeBinding} {vs v
       obtain ⟨hps, hb⟩ := hf
       rw [Inox.FMono.ftruth_forall] at ht ⊢
       have hw : ∀ us, O.WF (.params_have_types P (.Env tys vs') us ps) :=
-        fun us => simplePs_wf (O := O) (Q := P) ps hps _ us
+        fun us => foPs_wf (O := O) hG ps hps _ us
       have hty : ∀ us, O.params_have_types P (.Env tys vs') us ps =
           O.params_have_types P (.Env tys vs) us ps :=
-        fun us => params_have_types_ext hO ps hps _ _ us
+        fun us => foPs_ext hO hG ps hps (.Env tys vs') (.Env tys vs) rfl us
       have hinst : ∀ us n d, O.params_have_types P (.Env tys vs) us ps = true →
           ftinstance noGraph O P n (.Env tys vs) ps us b = .Ok d →
           ftinstance noGraph O P n (.Env tys vs') ps us b = .Ok d := by
@@ -418,37 +425,37 @@ theorem tav_transfer (hO : O.Sound) {X : List Id} {tys : List TypeBinding} {vs v
     · simp at hf
 
 /-- `tav X` of the expression, or of the operands of a connective of propositions. -/
-def tavR (X : List Id) (e : Expr) : Bool :=
-  tav X e || match e with
-    | .PropAnd es | .PropOr es => es.all (tav X)
-    | .PropImplies a b => tav X a && tav X b
+def tavR (G X : List Id) (e : Expr) : Bool :=
+  tav G X e || match e with
+    | .PropAnd es | .PropOr es => es.all (tav G X)
+    | .PropImplies a b => tav G X a && tav G X b
     | _ => false
 
-theorem tavR_transfer (hO : O.Sound) {X : List Id} {tys : List TypeBinding}
+theorem tavR_transfer (hO : O.Sound) (hG : GoodSorts G P) {X : List Id} {tys : List TypeBinding}
     {vs vs' : List Binding} (h : ∀ y, y ∉ X → lookup_var vs y = lookup_var vs' y) {e : Expr}
-    (he : tavR X e = true) {m : Int} {c : Bool}
+    (he : tavR G X e = true) {m : Int} {c : Bool}
     (ht : ftruth noGraph O P m (.Env tys vs) e = .Ok c) :
     ftruth noGraph O P m (.Env tys vs') e = .Ok c := by
   unfold tavR at he
   rcases Bool.or_eq_true_iff.mp he with ha | hf
-  · exact tav_transfer hO h ha ht
+  · exact tav_transfer hO hG h ha ht
   · split at hf
     · next es =>
       rw [ftruthA] at ht ⊢
       exact allA_rel (forall2_self fun a ha c' hc' =>
-        tav_transfer hO h (List.all_eq_true.mp hf a ha) hc') ht
+        tav_transfer hO hG h (List.all_eq_true.mp hf a ha) hc') ht
     · next es =>
       rw [ftruthA] at ht ⊢
       exact anyA_rel (forall2_self fun a ha c' hc' =>
-        tav_transfer hO h (List.all_eq_true.mp hf a ha) hc') ht
+        tav_transfer hO hG h (List.all_eq_true.mp hf a ha) hc') ht
     · next a b =>
       simp only [Bool.and_eq_true] at hf
       rw [ftruthA] at ht ⊢
       cases hv : ftruthA (asmC noGraph O P) noGraph O P m (.Env tys vs) a with
       | Ok d =>
-        have hd := tav_transfer hO h hf.1 hv
+        have hd := tav_transfer hO hG h hf.1 hv
         cases d with
-        | true => simp [hv] at ht; simp [hd]; exact tav_transfer hO h hf.2 ht
+        | true => simp [hv] at ht; simp [hd]; exact tav_transfer hO hG h hf.2 ht
         | false => simp [hv] at ht; simp [hd]; exact ht
       | Stuck => simp [hv] at ht
       | OutOfFuel => simp [hv] at ht
@@ -462,13 +469,15 @@ def EnvInv (O : Oracle) (P : Program) (R : Expr) : Prop :=
     (∀ y, lookup_var vs y = lookup_var vs' y) →
     ftruth noGraph O P m (.Env tys vs) R = .Ok c → ftruth noGraph O P m (.Env tys vs') R = .Ok c
 
-theorem envInv_of_tavR (hO : O.Sound) {R : Expr} (h : tavR [] R = true) : EnvInv O P R :=
-  fun _ _ _ _ _ hl ht => tavR_transfer hO (X := []) (fun y _ => hl y) h ht
+theorem envInv_of_tavR (hO : O.Sound) (hG : GoodSorts G P) {R : Expr} (h : tavR G [] R = true) :
+    EnvInv O P R :=
+  fun _ _ _ _ _ hl ht => tavR_transfer hO hG (X := []) (fun y _ => hl y) h ht
 
 /-- The quantifier over `x :: xr` of `S` is the quantifier over `x :: xr ++ zs` of `R`, where `S`
 holds where `R` holds for all values of `zs`, and fails where `R` fails for some. -/
-theorem qext (hO : O.Sound) {x : Id} {T : Ty} {xr zs : List Param} {S R : Expr}
-    (hxr : simplePs xr = true) (hin : inhab xr = true) (hzs : simplePs zs = true)
+theorem qext (hO : O.Sound) (hG : GoodSorts G P) {x : Id} {T : Ty} {xr zs : List Param} {S R : Expr}
+    (hxr : foPs G xr = true) (hin : ∀ env, ∃ vs, O.Det (.params_have_types P env vs xr) true)
+    (hzs : foPs G zs = true)
     (hd : ∀ y ∈ param_ids (.Param x T :: xr), y ∉ param_ids zs)
     (hR : EnvInv O P R)
     (hT : ∀ m E, ftruth noGraph O P m E S = .Ok true → ∀ ws,
@@ -483,20 +492,21 @@ theorem qext (hO : O.Sound) {x : Id} {T : Ty} {xr zs : List Param} {S R : Expr}
   cases env with
   | Env tys vars =>
   obtain ⟨hwo, hcase⟩ := Inox.FMono.asmC_inv hO ht
-  have hxzs := simplePs_append xr zs hxr hzs
+  have hxzs := foPs_append xr zs hxr hzs
   have hwm : ∀ us, O.WF (.params_have_types P (.Env tys vars) us (.Param x T :: (xr ++ zs))) := by
     intro us
     cases us with
     | nil => wf_leaf
     | cons u us =>
       exact Oracle.WF.params_cons (head_wf_inhab hO hin hwo)
-        (simplePs_wf (O := O) (Q := P) _ hxzs _ _)
-  have hty : ∀ u vs ws, vs.length = xr.length → ∀ E2,
+        (foPs_wf (O := O) hG _ hxzs _ _)
+  have hty : ∀ u vs ws, vs.length = xr.length → ∀ E2, env_types E2 = tys →
       O.params_have_types P (.Env tys vars) (u :: (vs ++ ws)) (.Param x T :: (xr ++ zs)) =
         (O.params_have_types P (.Env tys vars) (u :: vs) (.Param x T :: xr) &&
           O.params_have_types P E2 ws zs) := by
-    intro u vs ws hl E2
-    rw [pht_cons hO (hwm _), pht_cons hO (hwo _), pht_append hO xr zs hxr hzs _ E2 vs ws hl,
+    intro u vs ws hl E2 hE2
+    rw [pht_cons hO (hwm _), pht_cons hO (hwo _),
+      pht_append hO hG xr zs hxr hzs _ E2 (by rw [hE2]; rfl) vs ws hl,
       Bool.and_assoc]
   have hinst : ∀ u vs ws B m c, bind_all (param_ids (.Param x T :: xr)) (u :: vs) = .Ok B →
       ws.length = zs.length →
@@ -529,7 +539,7 @@ theorem qext (hO : O.Sound) {x : Id} {T : Ty} {xr zs : List Param} {S R : Expr}
       have hlw := params_length hO hws
       refine (Inox.FMono.asmC_false_iff hO).2 ⟨hwm, u :: (vs ++ ws), ?_, m',
         hinst u vs ws B m' false hB hlw hm'⟩
-      rw [hty u vs ws hl' (.Env tys (append_env B vars)), hus, hws, Bool.and_self]
+      rw [hty u vs ws hl' (.Env tys (append_env B vars)) rfl, hus, hws, Bool.and_self]
   · refine (Inox.FMono.asmC_true_iff hO).2 ⟨hwm, fun us hus => ?_⟩
     have hl := params_length hO hus
     cases us with
@@ -543,7 +553,7 @@ theorem qext (hO : O.Sound) {x : Id} {T : Ty} {xr zs : List Param} {S R : Expr}
         rw [List.length_drop]; omega
       obtain ⟨B, hB⟩ := bind_of_length (param_ids (.Param x T :: xr)) (u :: rest.take xr.length)
         (by rw [param_ids_length]; simpa using hl1)
-      rw [hty u _ _ hl1 (.Env tys (append_env B vars)), Bool.and_eq_true] at hus
+      rw [hty u _ _ hl1 (.Env tys (append_env B vars)) rfl, Bool.and_eq_true] at hus
       obtain ⟨m, hm⟩ := hall _ hus.1
       simp only [ftinstanceA, hB] at hm
       obtain ⟨m', hm'⟩ := hT m _ hm _ hus.2
@@ -640,17 +650,17 @@ theorem renames_len {zs : List Param} {ys : List Id} {b b' : Expr} (h : renames 
 
 /-- The environment of an instance of the renamed parameters, where the expressions that don't
 read their names hold or fail as without them. -/
-theorem inst_env (hO : O.Sound) {zs : List Param} {ys : List Id} (hly : ys.length = zs.length)
+theorem inst_env (hO : O.Sound) (hG : GoodSorts G P) {zs : List Param} {ys : List Id} (hly : ys.length = zs.length)
     (E : Env) {ws : List Value} (hl : ws.length = zs.length) :
     ∃ E'', (∀ n e, ftinstance noGraph O P n E (rn zs ys) ws e = ftruth noGraph O P n E'' e) ∧
-      (∀ a n c, tav ys a = true → ftruth noGraph O P n E a = .Ok c →
+      (∀ a n c, tav G ys a = true → ftruth noGraph O P n E a = .Ok c →
         ftruth noGraph O P n E'' a = .Ok c) := by
   cases E with
   | Env tys V =>
   obtain ⟨cs, hcs⟩ := bind_of_length ys ws (by rw [hly]; exact hl)
   refine ⟨.Env tys (append_env cs V), fun n e => by simp only [ftinstanceA, rn_ids zs ys hly, hcs],
     fun a n c ha h => ?_⟩
-  exact tav_transfer hO (fun y hy => (lookup_append_out cs V y
+  exact tav_transfer hO hG (fun y hy => (lookup_append_out cs V y
     (by rw [Inox.Scoped.bind_all_keys hcs]; exact hy)).symm) ha h
 
 end

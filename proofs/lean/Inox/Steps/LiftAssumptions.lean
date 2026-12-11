@@ -144,13 +144,13 @@ def lifts (seen : List Expr) : List Expr → List Expr
 /-- `lift-assumptions`: the assumption of `p` on a quantifier over parameters whose types have
 values, of assumptions of `q1, ..., qn` on `b`, where the `qs` don't read the parameters, is the
 assumption of `p`, `q1`, `q1 => q2`, ... on the quantifier of `b`. -/
-def liftAsm (_ : List Fact) (t t' : Expr) : Bool :=
+def liftAsm (inhP : List Param → Bool) (_ : List Fact) (t t' : Expr) : Bool :=
   match t, t' with
   | .Assume p (.Forall ps B), .Assume (.And (p' :: cs)) f' =>
     match peel cs.length B with
     | some (qs, b) =>
       exprEq 1000 p p' && exprEq 1000 (.And (lifts [] qs)) (.And cs) &&
-        exprEq 1000 (.Forall ps b) f' && qs.all (avoids (param_ids ps)) && inhab ps
+        exprEq 1000 (.Forall ps b) f' && qs.all (avoids (param_ids ps)) && inhP ps
     | none => false
   | _, _ => false
 
@@ -231,8 +231,9 @@ theorem lifts_true {n : Int} {E : Env} : ∀ (seen qs : List Expr),
 
 end
 
-theorem liftAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact}
-    {t t' : Expr} (h : liftAsm Fs t t' = true) :
+theorem liftAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) {inhP : List Param → Bool}
+    (hI : ∀ ps, inhP ps = true → ∀ env, ∃ vs, O.params_have_types P env vs ps = true)
+    {Fs : List Fact} {t t' : Expr} (h : liftAsm inhP Fs t t' = true) :
     ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
       ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by
   intro fuel env r _ ht
@@ -275,7 +276,7 @@ theorem liftAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact}
             exact ⟨vs, hvs, m, hm⟩
           | true =>
             obtain ⟨_, hall⟩ := (Inox.FMono.asmC_true_iff hO).1 hF
-            obtain ⟨vs, hvs⟩ := inhab_vals hO ps hin (.Env tys vars)
+            obtain ⟨vs, hvs⟩ := hI ps hin (.Env tys vars)
             exact ⟨vs, hvs, hall vs hvs⟩
         obtain ⟨bs, hi, hqe⟩ := hagree vs hvs
         rw [hi] at hm
