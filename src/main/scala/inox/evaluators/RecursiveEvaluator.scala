@@ -124,13 +124,48 @@ abstract class RecursiveEvaluator(override val program: Program,
     functionEquality == solvers.unrolling.FunctionEquality.Extensional &&
       solvers.unrolling.FunctionEquality.containsFunctions(program)(tpe)
 
-  /** Whether values of `tpe` are compared with the custom equality of a sort somewhere (see
-    * [[ast.TypeOps.unrollEquality]]), so that structurally distinct values can be equal. */
+  /** Whether values of `tpe` hold values of a quotient somewhere (see
+    * [[ast.TypeOps.reachesQuotient]]), so that structurally distinct values can be equal. */
   private def customEquality(tpe: Type): Boolean =
-    hasCustomEqualities && customEqualities.getOrElseUpdate(tpe, unrollEquality(tpe))
+    hasCustomEqualities && customEqualities.getOrElseUpdate(tpe, reachesQuotient(tpe))
+
+  /** Whether the function that is being evaluated is congruent (see [[ast.Definitions.Congruent]]):
+    * it reads the representation that a value of a quotient is built from. A lambda reads as the
+    * function that applies it does, and the expression that is evaluated as
+    * [[solvers.unrolling.optCongruentQueries]] says. */
+  private var congruentReads: Boolean = context.options.findOptionOrDefault(solvers.unrolling.optCongruentQueries)
+
+  /** The members of the classes of each quotient that an evaluation read where the reads are not
+    * known to be congruent: the representative of a class is some member of it, the same wherever
+    * the class is read. It is the one that the model has, if it has the class, as the values of a
+    * model are the representatives that the solver chose, and otherwise the first one that the
+    * evaluation reads. */
+  private val members = new java.util.WeakHashMap[GlobalContext,  // scalafix:ok NoHashCollections; lookups only
+    MutableOrderedMap[ADTType, scala.collection.mutable.ListBuffer[Expr]]]
+
+  override protected def startEvaluation(values: Iterable[Expr])(using rctx: RC, gctx: GC): Unit =
+    if (hasCustomEqualities) for (value <- values) exprOps.preTraversal {
+      case adt @ ADT(_, _, Seq(rep)) if adt.getConstructor.sort.definition.isQuotient && exprOps.variablesOf(rep).isEmpty =>
+        member(adt.getType.asInstanceOf[ADTType], rep)
+      case _ =>
+    } (value)
+
+  private def member(tpe: ADTType, rep: Expr)(using rctx: RC, gctx: GC): Expr = {
+    val table = members.synchronized {
+      var t = members.get(gctx)
+      if (t == null) { t = MutableOrderedMap.empty; members.put(gctx, t) }
+      t
+    }
+    val known = table.getOrElseUpdate(tpe, scala.collection.mutable.ListBuffer.empty)
+    val eqv = tpe.getSort.definition.quotient.get
+    known.find(m => m == rep || (e(FunctionInvocation(eqv.id, tpe.tps, Seq(m, rep))) match {
+      case BooleanLiteral(b) => b
+      case v => throw EvalError(typeErrorMsg(v, BooleanType()))
+    })).getOrElse { known += rep; rep }
+  }
 
   private lazy val hasCustomEqualities: Boolean = sorts.values.exists(_.flags.exists {
-    case HasADTEquality(_) => true
+    case IsQuotient(_) => true
     case _ => false
   })
 
@@ -188,9 +223,10 @@ abstract class RecursiveEvaluator(override val program: Program,
   }
 
   private def structurallyEqual(v1: Expr, v2: Expr)(using rctx: RC, gctx: GC): Boolean = (v1, v2) match {
-    // a sort's equality decides, also under the other ADTs, tuples and collections that hold its values
-    case (adt1: ADT, _: ADT) if hasCustomEqualities && adt1.getConstructor.sort.hasEquality =>
-      e(adt1.getConstructor.sort.equality.get.applied(Seq(v1, v2))) match {
+    // the values of a quotient are equal when their representations are equivalent
+    case (ADT(id1, tps, Seq(r1)), ADT(_, _, Seq(r2))) if hasCustomEqualities && getSort(getConstructor(id1).sort).isQuotient =>
+      val sort = getSort(getConstructor(id1).sort)
+      e(FunctionInvocation(sort.quotient.get.id, tps, Seq(r1, r2))) match {
         case BooleanLiteral(b) => b
         case v => throw EvalError(typeErrorMsg(v, BooleanType()))
       }
@@ -373,7 +409,9 @@ abstract class RecursiveEvaluator(override val program: Program,
       // build a mapping for the function...
       val frame = rctx.withNewVars(tfd.paramSubst(evArgs)).newTypes(tps)
 
-      e(tfd.fullBody)(using frame, gctx)
+      val outer = congruentReads
+      congruentReads = tfd.fd.flags.contains(Congruent)
+      try e(tfd.fullBody)(using frame, gctx) finally congruentReads = outer
 
     case And(Seq(e1, e2)) => e(e1) match {
       case BooleanLiteral(false) => BooleanLiteral(false)
@@ -433,6 +471,10 @@ abstract class RecursiveEvaluator(override val program: Program,
 
     case ADTSelector(expr, sel) =>
       e(expr) match {
+        case adt @ ADT(id, tps, Seq(rep)) if hasCustomEqualities && !congruentReads && {
+            val sort = adt.getConstructor.sort.definition
+            sort.isQuotient && !sort.flags.contains(Congruent) } =>
+          member(adt.getType.asInstanceOf[ADTType], rep)
         case adt @ ADT(id, tps, args) =>
           if (adt.getConstructor.fields.exists(_.id == sel))
             args(adt.getConstructor.definition.selectorID2Index(sel))

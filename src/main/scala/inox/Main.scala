@@ -129,6 +129,7 @@ trait MainHelpers {
     solvers.unrolling.optUnrollFactor -> Description(Solvers, "Number of unrollings to perform between each interaction with the SMT solver"),
     solvers.unrolling.optFeelingLucky -> Description(Solvers, "Use evaluator to find counter-examples early"),
     solvers.unrolling.optUnrollEvaluation -> Description(Solvers, "Unroll the calls that the evaluation of a model reaches, to find counter-examples early"),
+    solvers.unrolling.optCongruentQueries -> Description(Solvers, "Read the values of quotients in queries as congruent functions do:\nthe representation of a value that is known to be built from one is that representation"),
     solvers.unrolling.optLuckyTimeout -> Description(Solvers, s"Time in milliseconds after which a model found by ${unrolling.optFeelingLucky.name} is given up,\nwhen a solver has no resource limit (--z3-rlimit, --cvc4-rlimit, --cvc5-rlimit)"),
     solvers.unrolling.optLuckyWork -> Description(Solvers, s"Scale how much work the validation of a model found by ${unrolling.optFeelingLucky.name} may do when each solver has a\nresource limit, instead of --lucky-timeout: 1.0 is 50000 function calls, and 5 million resource units per check for z3,\n1 million for cvc4 and cvc5, 8 million for Vik and 8 unrollings for each query of the nested solvers"),
     solvers.unrolling.optCheckRules -> Description(Solvers, "Check the clauses of the unrolling against the rules that build them (slow, for testing)"),

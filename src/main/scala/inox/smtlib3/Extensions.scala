@@ -30,6 +30,7 @@ object Tokens {
   case object DefineConstRec extends ReservedWord
   case object DeclareDatatype extends ReservedWord
   case object DatatypeEquality extends ReservedWord
+  case object Congruent extends ReservedWord
 }
 
 object Terms {
@@ -193,8 +194,22 @@ object Commands {
     override def transform(tt: TreeTransformer)(context: tt.C): (Command, tt.R) = unsupported
   }
 
-  /** `(datatype-equality S f)`: two values of the datatype `S` are equal when `f` holds of them,
-    * where `f` takes two values of `S` (with the type parameters of `S`). */
+  /** `(datatype-equality S f)`: the datatype `S`, which has a single constructor with a single
+    * field, has the classes of `f` as its values, where `f` takes two values of the type of the
+    * field (with the type parameters of `S`): two values of `S` are equal when `f` holds of the
+    * fields that they are built from. */
+  /** `(congruent f)`: the function `f` gives the same result whichever member it reads of the
+    * classes that the values of the datatypes with an equality are, so it reads a value as the
+    * one it is built from. `(congruent S)` says so of every read of the datatype `S`. */
+  case class Congruent(name: SSymbol) extends CommandExtension {
+    override def print(ctx: PrintingContext): Unit = {
+      ctx.print("(congruent ")
+      ctx.print(name)
+      ctx.print(")\n")
+    }
+    override def transform(tt: TreeTransformer)(context: tt.C): (Command, tt.R) = unsupported
+  }
+
   case class DatatypeEquality(sort: SSymbol, function: SSymbol) extends CommandExtension {
     override def print(ctx: PrintingContext): Unit = {
       ctx.print("(datatype-equality ")
@@ -253,6 +268,7 @@ class SMTLIB3Lexer(reader: java.io.Reader) extends TipLexer(reader) {
     case "define-const-rec" => Some(Token(Tokens.DefineConstRec))
     case "declare-datatype" => Some(Token(Tokens.DeclareDatatype))
     case "datatype-equality" => Some(Token(Tokens.DatatypeEquality))
+    case "congruent" => Some(Token(Tokens.Congruent))
     case _ => super.toReserved(s)
   }
 }
@@ -454,6 +470,10 @@ class SMTLIB3Parser(lexer: SMTLIB3Lexer) extends TipParser(lexer) {
       val sort = parseSort
       val body = parseTerm
       DefineConst(name, sort, body, isRec)
+
+    case Tokens.Congruent =>
+      eat(Tokens.Congruent)
+      Congruent(parseSymbol)
 
     case Tokens.DatatypeEquality =>
       eat(Tokens.DatatypeEquality)

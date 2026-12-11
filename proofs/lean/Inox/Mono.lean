@@ -380,9 +380,13 @@ theorem le_value_eq (hO : O.Sound)
         dsimp only
         simp only [Value.ADTV.sizeOf_spec] at hs hs'
         split
-        · rename_i hse
-          le_step (hcall _ _ hse _ _ _)
-          exact Le.refl _
+        · -- the equivalence of a quotient on the representations, the one field of each value
+          rename_i hse
+          rcases xs with _ | ⟨x, _ | ⟨x', xs'⟩⟩ <;> rcases ys with _ | ⟨y, _ | ⟨y', ys'⟩⟩ <;>
+            (try dsimp only) <;> first
+            | exact Le.refl _
+            | (le_step (hcall _ _ hse _ _ _)
+               exact Le.refl _)
         · split
           · exact le_values_eq hO fun x hx y hy =>
               ih x y (by have := sizeOf_mem_lt hx; omega) (by have := sizeOf_mem_lt hy; omega)

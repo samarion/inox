@@ -297,17 +297,31 @@ class Parser(reader: Reader, file: Option[File]) extends tip.Parser(reader, file
 
       (None, locs.registerSorts(sorts))
 
+    case Commands.Congruent(sym) =>
+      if (locals.isFunction(sym)) {
+        val fd = locals.symbols.getFunction(locals.getFunction(sym))
+        (None, locals.withSymbols(locals.symbols.withFunctions(Seq(fd.copy(flags = (fd.flags :+ inox.trees.Congruent).distinct)))))
+      } else if (locals.isSort(sym)) {
+        val sort = locals.symbols.getSort(locals.getSort(sym))
+        (None, locals.withSymbols(locals.symbols.withSorts(Seq(sort.copy(flags = (sort.flags :+ inox.trees.Congruent).distinct)))))
+      } else error(s"unknown function or datatype $sym", sym.optPos)
+
     case DatatypeEquality(sortSym, funSym) =>
       if (!locals.isSort(sortSym)) error(s"unknown datatype $sortSym", sortSym.optPos)
       if (!locals.isFunction(funSym)) error(s"unknown function $funSym", funSym.optPos)
       val sort = locals.symbols.getSort(locals.getSort(sortSym))
       val fd = locals.symbols.getFunction(locals.getFunction(funSym))
-      val tpe = ADTType(sort.id, fd.tparams.map(_.tp))
+      if (sort.constructors.size != 1 || sort.constructors.head.fields.size != 1) {
+        error(s"the quotient $sortSym should have a single constructor with a single field", sortSym.optPos)
+      }
+      val tpe = if (fd.tparams.size != sort.tparams.size) Untyped else typeOps.instantiateType(
+        sort.representation.tpe, (sort.typeArgs zip fd.tparams.map(_.tp)).toOrderedMap)
       if (fd.tparams.size != sort.tparams.size || fd.params.map(_.getType(using locals.symbols)) != Seq(tpe, tpe) ||
           fd.getType(using locals.symbols) != BooleanType()) {
-        error(s"the equality $funSym of $sortSym should take two values of type $tpe and return a Bool", funSym.optPos)
+        error(s"the equivalence $funSym of $sortSym should take two values of type $tpe and return a Bool", funSym.optPos)
       }
-      val newSort = sort.copy(flags = sort.flags.filter { case HasADTEquality(_) => false case _ => true } :+ HasADTEquality(fd.id))
+      // the datatype is the quotient of the values of its field by the function (see [[ast.Definitions.IsQuotient]])
+      val newSort = sort.copy(flags = sort.flags.filter { case IsQuotient(_) => false case _ => true } :+ IsQuotient(fd.id))
       (None, locals.withSymbols(locals.symbols.withSorts(Seq(newSort))))
 
     case DefineFun(funDef) =>
