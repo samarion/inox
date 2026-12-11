@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Reached.Check
+import Inox.Reached.PredCheck
+import Inox.Reached.BodyInst2
 
 namespace Inox.Bridge
 
@@ -39,7 +40,7 @@ def noFailB (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (Ls : List Equ
     match smtArgs φ with
     | l :: us =>
       us.all (fun u => decide (__smtx_typeof u = .Int)) &&
-        S.any fun s => decide (smtHead φ = .UConst (nm s.name) (s.toDef D).ty) &&
+        S.any fun s => decide (smtHead φ = .UConst (nm s.name) (s.toDef D).ty) && !s.prop &&
           simpleEqs (s.params.map Prod.snd) ((l :: us).map fun _ => .IntegerType) &&
           match gvar D Γ l with
           | some (x, .IntegerType) => Ls.any fun e => totalB (bodyOf e) && intBool (sigOf e).ret &&
@@ -87,7 +88,7 @@ def witOfDefs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (A B d : Smt
     let bv ← gvar D Γ b
     let ws ← as.mapM (gvar D Γ)
     let dv ← gvar D Γ d
-    if as = bs ∧ smtHead A = smtHead B ∧ (tysEqB D (s.params.map Prod.snd)
+    if as = bs ∧ smtHead A = smtHead B ∧ (!s.prop && tysEqB D (s.params.map Prod.snd)
         (av.2 :: ws.map Prod.snd) && tyEqB D bv.2 av.2 && simpleEq dv.2 .BooleanType) = true then
       some (s, av, bv, ws, dv)
     else none
@@ -166,13 +167,53 @@ their values differ is true. -/
 def wit0Clause (D : List Data) (w : Wit0) : SmtTerm :=
   .imp (.not (.eq (gconst D w.1) (gconst D w.2.1))) (gconst D w.2.2)
 
+/-- The Boolean of a Boolean literal. -/
+def litB : Expr → Option Bool
+  | .BooleanLiteral c => some c
+  | _ => none
+
+/-- The applications of variables at Boolean literals whose values `e` needs: those of its
+equalities. -/
+def boolApps : Expr → List (Id × List Bool)
+  | .Equals a b => boolApps a ++ boolApps b
+  | .Application (.Variable f) es =>
+    match es.mapM litB with
+    | some cs => [(f, cs)]
+    | none => []
+  | _ => []
+
+/-- `boolApps` of the conjuncts of a conjunction, or of the expression. -/
+def boolAppsT : Expr → List (Id × List Bool)
+  | .And es => es.flatMap boolApps
+  | e => boolApps e
+
+/-- An application of a variable of the query of function values at Boolean literals that a
+constraint of the query needs, which compares no function values, with the function of `S` that
+says where such applications fail. -/
+abbrev AppOk := Sig × (Id × Ty) × List Bool
+
+/-- The applications of `AppOk` of the constraints of the query. -/
+def appOksOf (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List AppOk :=
+  (queryOf r.tuples (appIds r) r.query).flatMap fun q =>
+    (boolAppsT q).filterMap fun (f, cs) => do
+      let T ← Γ.lookup f
+      let s ← S.find? fun s => s.fail &&
+        tysEqB D (s.params.map Prod.snd) (T :: cs.map fun _ => .BooleanType)
+      pure (s, (f, T), cs)
+
+/-- The clause of such an application: it doesn't fail. -/
+def appOkClause (D : List Data) (a : AppOk) : SmtTerm :=
+  .not (spine (.UConst (nm a.1.name) (a.1.toDef D).ty)
+    (gconst D a.2.1 :: a.2.2.map .Boolean))
+
 /-- The clauses of the witnesses, where `wit` asks for them: these hold where the values of the
 variables of the witnesses are witnesses (`WitsV`). -/
 def witClausesV (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     (wit : Bool) : List SmtTerm :=
   if wit then ((witsOf r D S Γ).filter fun w => w.1.fail).map (witClause D) ++
     ((witConstsOf r D S Γ).filter fun q => q.1.1.fail).map
-      (fun (w, fa, fb) => witClauseC D w fa fb) ++ (wits0Of r D Γ).map (wit0Clause D)
+      (fun (w, fa, fb) => witClauseC D w fa fb) ++ (wits0Of r D Γ).map (wit0Clause D) ++
+    (appOksOf r D S Γ).map (appOkClause D)
   else []
 
 /-- `o` is the type `T` of integers or of Booleans. -/
@@ -221,7 +262,7 @@ def callClause (D : List Data) (eqs : List Equation) (t : SmtTerm) : Option SmtT
 
 /-- The clauses of the applications in the facts of functions of an assumption. -/
 def callClauses (r : TermSteps) (D : List Data) : List SmtTerm :=
-  ((r.facts.map __eo_to_smt).flatMap appTerms).eraseDups.filterMap (callClause D r.equations)
+  ((r.facts.map __eo_to_smt).flatMap appTerms).eraseDups.filterMap (callClause D (funEqs r))
 
 /-- The clause of whether the application of the function of failures of the witness `w` to the
 lambda `lv` and the arguments of the witness fails, where the equation `e` of the lambda has a
@@ -269,7 +310,7 @@ equations where they don't fail. -/
 def failClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     (Ls : List Equation) : List SmtTerm :=
   (witsOf r D S Γ).flatMap fun w => [w.2.1, w.2.2.1].flatMap fun lv =>
-    Ls.filterMap (failClause D r.equations w lv) ++ Ls.filterMap (lamFailClause D w lv)
+    Ls.filterMap (failClause D (funEqs r) w lv) ++ Ls.filterMap (lamFailClause D w lv)
 
 /-- The functions of failures: those of the witnesses. -/
 def failFnsOf (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) :
@@ -329,7 +370,7 @@ def closFailClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (I
       fun t => S.any fun sF =>
         sF.fail && decide (smtHead t = .UConst (nm sF.name) (sF.toDef D).ty)).eraseDups.flatMap
     fun t => (Lc.filterMap (closFailClause D S
-      (failK D S (r.equations.map fun e => (sigOf e, bodyOf e)) (r.equations.length + 1)) Γ · t)).flatMap
+      (failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1)) Γ · t)).flatMap
         (guardedAt t)
 
 /-- The failure term `t` is false as it is written: a disjunction of `false`. -/
@@ -371,7 +412,7 @@ def closValClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id
       fun t => Lc.any fun e =>
         decide (smtHead t = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)).eraseDups.flatMap
     fun t => (Lc.filterMap (closValClause D S
-      (failK D S (r.equations.map fun e => (sigOf e, bodyOf e)) (r.equations.length + 1)) Γ · t)).flatMap
+      (failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1)) Γ · t)).flatMap
         (guardedAt t)
 
 /-- The term and the type of an atom of the body of a lambda with the parameters `ps`: a literal of
@@ -506,12 +547,37 @@ def closHoldClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (I
       let K := (pathsOf r).under g
       ts.flatMap fun t => Lc.filterMap
         (closHoldClause D S
-          (failK D S (r.equations.map fun e => (sigOf e, bodyOf e)) (r.equations.length + 1)) Γ
-          (reachedBy (pathsOf r).eqs (pathsOf r).base (guardedCalls r) K) K g · t)
+          (failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1)) Γ
+          (reachedBy (pathsOf r).eqs (pathsOf r).base (pathsOf r).alls (guardedCalls r) K) K g · t)
     let U := under (.Boolean true)
     U ++ (factGuards r).flatMap fun g => (under g).filter fun c => match c with
       | .imp _ q => !U.contains (.imp (.Boolean true) q)
       | _ => true
+
+/-- `closHoldClauses`, reading the paths, the guarded calls and the failure conditions of the
+steps once and not at each application. -/
+def closHoldClausesOnce (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
+    (Lc : List Equation) : List SmtTerm :=
+  if Lc.isEmpty then []
+  else
+    let p := pathsOf r
+    let J := guardedCalls r
+    let fk := failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1)
+    let ts := ((p.defs.map Prod.snd ++ (r.facts.map __eo_to_smt).flatMap appTerms ++
+        (r.base.map __eo_to_smt).flatMap appTerms).filter
+      fun t => Lc.any fun e =>
+        decide (smtHead t = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)).eraseDups
+    let under (g : SmtTerm) : List SmtTerm :=
+      let K := p.under g
+      let reached := reachedBy p.eqs p.base p.alls J K
+      ts.flatMap fun t => Lc.filterMap (closHoldClause D S fk Γ reached K g · t)
+    let U := under (.Boolean true)
+    U ++ (factGuards r).flatMap fun g => (under g).filter fun c => match c with
+      | .imp _ q => !U.contains (.imp (.Boolean true) q)
+      | _ => true
+
+omit [FunTyping] [FunCodes] in
+@[csimp] theorem closHoldClauses_eq_once : @closHoldClauses = @closHoldClausesOnce := rfl
 
 /-- `callClauses`, where the check takes the lambdas of `Lc` as the closures of their bodies:
 their bodies may call the functions of an assumption. -/
@@ -616,11 +682,13 @@ def reachedCovered0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
   let J := guardedCallsL r D Lc
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-  let qs := queryOf r.tuples (appIds r) r.query
-  let ok := fun φ => guardedEq r.equations J φ || p.assumed D S J φ ||
+  let qs := queryEv r
+  let pq := propQuery r
+  let ok := fun φ => guardedEq (funEqs r) J φ || p.assumed D S J φ ||
     p.assumedQuery D S Γ qs R.isEmpty φ || p.refined D S J Rr φ || p.refinedA D S Γ J Ra φ ||
     p.lamEq D Γ J Ls φ || R.isEmpty && p.bodyInst D S J φ || p.lamClos J Lc φ ||
-    p.unreach D S J φ
+    p.unreach D S J φ || R.isEmpty && predEq D S Γ r.equations pq r.fresh φ ||
+    R.isEmpty && p.bodyInst2 D S J φ
   let sub := (substituted r).filter fun q => ok q.2
   let inst := Std.HashSet.ofList (sub.map Prod.fst)
   let Qs := r.query.flatMap Inox.Instantiate.foralls

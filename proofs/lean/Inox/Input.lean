@@ -211,6 +211,8 @@ def pureExprCheck (x : Id) : Expr → Bool
   | .Plus a b | .Minus a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
   | .GreaterEquals a b => pureExprCheck x a && pureExprCheck x b
   | .Not a => pureExprCheck x a
+  | .Equals a (.IntegerLiteral _) => pureExprCheck x a
+  | .Assume a b => pureExprCheck x a && pureExprCheck x b
   | _ => false
 
 theorem pureExprCheck_sound {x : Id} : ∀ {e : Expr}, pureExprCheck x e = true → PureExpr x e
@@ -238,6 +240,12 @@ theorem pureExprCheck_sound {x : Id} : ∀ {e : Expr}, pureExprCheck x e = true 
   | .Not a, h => by
     simp only [pureExprCheck] at h
     exact .not (pureExprCheck_sound h)
+  | .Equals a (.IntegerLiteral n), h => by
+    simp only [pureExprCheck] at h
+    exact .eqInt n (pureExprCheck_sound h)
+  | .Assume a b, h => by
+    simp only [pureExprCheck, Bool.and_eq_true] at h
+    exact .assume (pureExprCheck_sound h.1) (pureExprCheck_sound h.2)
 
 /-- Whether a type is of `FlatTy`. -/
 def flatCheck : Ty → Bool
@@ -533,6 +541,51 @@ where
         S.ctors.all fun (_, s', fs) => s' != s || foKinds A.contains (fs.map Prod.snd)
       if A'.length == A.length then A else go n A'
 
+/-- Whether no constructor of the sorts `B` has a bag in its fields. -/
+def nbSig (S : CSig) (B : List Id) : Bool :=
+  S.ctors.all fun (_, s, fs) => !B.contains s || nbKinds B.contains (fs.map Prod.snd)
+
+theorem nbSig_sound {S : CSig} {B : List Id} (h : nbSig S B = true) :
+    S.sig.nb B.contains := by
+  intro c s fs hc hs
+  have hmem : (c, s, fs) ∈ S.ctors := mem_of_lookup hc
+  have h := List.all_eq_true.1 h _ hmem
+  simp only [Bool.or_eq_true, Bool.not_eq_true'] at h
+  rw [hs] at h
+  simpa using h
+
+/-- The sorts that have no bags in them, removing those that do until none is left. -/
+def nbSorts (S : CSig) : List Id :=
+  go (S.ctors.length + 1) (S.ctors.map (·.2.1))
+where
+  go : Nat → List Id → List Id
+    | 0, B => B
+    | n + 1, B =>
+      let B' := B.filter fun s =>
+        S.ctors.all fun (_, s', fs) => s' != s || nbKinds B.contains (fs.map Prod.snd)
+      if B'.length == B.length then B else go n B'
+
+/-- The kind that an operand of a proposition is encoded at: that of propositions for one, which
+its truth reads, and that of the Booleans for another expression, whose value is its truth. -/
+def propKind (e : Expr) : Kind := if Inox.FMono.propForm e = true then .prop else .bool
+
+theorem propKind_ok (e : Expr) : propKind e = .bool ∨ Inox.FMono.propForm e = true := by
+  unfold propKind
+  split
+  · next h => exact .inr h
+  · exact .inl rfl
+
+/-- Whether no parameter is of a type of functions. -/
+def noFnCheck (ps : List Param) : Bool :=
+  ps.all fun p => match paramTy p with | .FunctionType _ _ => false | _ => true
+
+theorem noFnCheck_sound {ps : List Param} (h : noFnCheck ps = true) :
+    ¬ Inox.Encoded.HasFn ps := by
+  rintro ⟨p, hp, ts, u, e⟩
+  have := List.all_eq_true.1 h p hp
+  rw [e] at this
+  cases this
+
 /-- The variables that a function keeps: those that have the kind that they are listed with. -/
 def keep (Γ : List (Id × Kind)) : List (Id × Kind) :=
   Γ.filter fun p => match Γ.lookup p.1 with | some k => kindEq k p.2 | none => false
@@ -568,6 +621,7 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
     encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
   | Γ, .Equals a b, .Equals a' b', .bool, u =>
     (!S.extEq || foKind (foSorts S).contains (g Γ a) && foSig S (foSorts S)) &&
+      nbSig S (nbSorts S) && (!u || nbKind (nbSorts S).contains (g Γ a)) &&
       encodesCheck N S Te g Γ a a' (g Γ a) u && encodesCheck N S Te g Γ b b' (g Γ a) u
   | Γ, .Not a, .Not a', .bool, u => encodesCheck N S Te g Γ a a' .bool u
   | _, .And [], .And [], .bool, _ => true
@@ -670,11 +724,13 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
           encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple ks) u
       | none => false)
   | _, .Error, .Error, _, _ => true
-  | Γ, .BoolForall ps body, .BoolForall ps' body', .bool, _ =>
+  | Γ, .Forall ps body, .Forall ps' body', .prop, _ =>
     (match paramsCheck S Te ps ps' with
-      | some ks => encodesCheck N S Te g ((param_ids ps).zip ks ++ Γ) body body' .bool true
+      | some ks =>
+        encodesCheck N S Te g ((param_ids ps).zip ks ++ Γ) body body' (propKind body) true
       | none => paramsEq ps ps' && ps.all (fun p => inhabCheck Te (paramTy p)) &&
-          encodesCheck N S Te g (dropIds (param_ids ps) Γ) body body' .bool true)
+          noFnCheck ps &&
+          encodesCheck N S Te g (dropIds (param_ids ps) Γ) body body' (propKind body) true)
   | _, .FractionLiteral n d, .FractionLiteral n' d', .prim, _ => n == n' && d == d'
   | _, .BVLiteral sg w x, .BVLiteral sg' w' x', .prim, _ => sg == sg' && w == w' && x == x'
   | Γ, .Division a b, .Division a' b', .prim, u =>
@@ -718,6 +774,24 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
   | Γ, .MapUpdated m k w, .MapUpdated m' k' w', .map kk kv, u =>
     encodesCheck N S Te g Γ m m' (.map kk kv) u && encodesCheck N S Te g Γ k k' kk u &&
       encodesCheck N S Te g Γ w w' kv u
+  | Γ, .PropNot a, .PropNot a', .prop, u => encodesCheck N S Te g Γ a a' (propKind a) u
+  | Γ, .PropImplies a b, .PropImplies a' b', .prop, u =>
+    encodesCheck N S Te g Γ a a' (propKind a) u && encodesCheck N S Te g Γ b b' (propKind b) u
+  | Γ, .PropEquals a b, .PropEquals a' b', .prop, u =>
+    encodesCheck N S Te g Γ a a' (propKind a) u && encodesCheck N S Te g Γ b b' (propKind b) u
+  | Γ, .PropIf c a b, .PropIf c' a' b', .prop, u =>
+    encodesCheck N S Te g Γ c c' (propKind c) u && encodesCheck N S Te g Γ a a' (propKind a) u &&
+      encodesCheck N S Te g Γ b b' (propKind b) u
+  | _, .PropAnd [], .PropAnd [], .prop, _ => true
+  | Γ, .PropAnd (a :: as), .PropAnd (a' :: as'), .prop, u =>
+    encodesCheck N S Te g Γ a a' (propKind a) u &&
+      encodesCheck N S Te g Γ (.PropAnd as) (.PropAnd as') .prop u
+  | _, .PropOr [], .PropOr [], .prop, _ => true
+  | Γ, .PropOr (a :: as), .PropOr (a' :: as'), .prop, u =>
+    encodesCheck N S Te g Γ a a' (propKind a) u &&
+      encodesCheck N S Te g Γ (.PropOr as) (.PropOr as') .prop u
+  | Γ, .PropAssume p b, .PropAssume p' b', k, u =>
+    encodesCheck N S Te g Γ p p' (propKind p) u && encodesCheck N S Te g Γ b b' k u
   | _, _, _, _, _ => false
 termination_by _ e => sizeOf e
 decreasing_by
@@ -764,11 +838,13 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
     exact .ge (iha h.1) (ihb h.2)
   · next iha ihb =>
     simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
-    obtain ⟨⟨h0, h1⟩, h2⟩ := h
+    obtain ⟨⟨⟨⟨h0, hn⟩, hu⟩, h1⟩, h2⟩ := h
     rcases h0 with hx | ⟨hk, hs⟩
     · exact .eq (A := fun _ => true) (fun h' => by simp [CSig.sig, hx] at h')
-        (.inl (by simpa [CSig.sig] using hx)) (iha h1) (ihb h2)
-    · exact .eq (fun _ => foSig_sound hs) (.inr hk) (iha h1) (ihb h2)
+        (.inl (by simpa [CSig.sig] using hx)) (nbSig_sound hn)
+        (fun e => hu.resolve_left (by simp [e])) (iha h1) (ihb h2)
+    · exact .eq (fun _ => foSig_sound hs) (.inr hk) (nbSig_sound hn)
+        (fun e => hu.resolve_left (by simp [e])) (iha h1) (ihb h2)
   · next iha => exact .not (iha h)
   · exact .andNil
   · next iha ihb =>
@@ -937,14 +1013,15 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
     obtain ⟨rfl, hok⟩ := paramsCheck_sound ‹paramsCheck S Te _ _ = some _›
     have hb := ih h
     simp only [List.lookup_append] at hb
-    exact .forall_ hok hb
+    exact .forall_ hok (propKind_ok _) hb
   · next ih =>
     simp only [Bool.and_eq_true, List.all_eq_true] at h
-    obtain ⟨⟨hp, hi⟩, hb⟩ := h
+    obtain ⟨⟨⟨hp, hi⟩, hnf⟩, hb⟩ := h
     cases paramsEq_eq hp
     have hb := ih hb
     simp only [lookup_drop] at hb
-    exact .forallUnused (fun p hp => inhabCheck_sound (hi p hp)) hb
+    exact .forallUnused (fun p hp => inhabCheck_sound (hi p hp))
+      (noFnCheck_sound hnf) (propKind_ok _) hb
   · simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨rfl, rfl⟩ := h
     exact .frac _ _
@@ -1013,7 +1090,50 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
   · next ihm ihk ihw =>
     simp only [Bool.and_eq_true] at h
     exact .mapUpdated (ihm h.1.1) (ihk h.1.2) (ihw h.2)
+  · next iha => exact .propNot (propKind_ok _) (iha h)
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .propImplies (propKind_ok _) (iha h.1) (propKind_ok _) (ihb h.2)
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .propEquals (propKind_ok _) (iha h.1) (propKind_ok _) (ihb h.2)
+  · next ihc iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .propIf (propKind_ok _) (ihc h.1.1) (propKind_ok _) (iha h.1.2) (propKind_ok _) (ihb h.2)
+  · exact .propAndNil
+  · next iha ihr =>
+    simp only [Bool.and_eq_true] at h
+    exact .propAndCons (propKind_ok _) (iha h.1) (ihr h.2)
+  · exact .propOrNil
+  · next iha ihr =>
+    simp only [Bool.and_eq_true] at h
+    exact .propOrCons (propKind_ok _) (iha h.1) (ihr h.2)
+  · next ihp ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .propAssume (propKind_ok _) (ihp h.1) (ihb h.2)
   · cases h
+
+/-! ## Propositions of the input
+
+The semantics has terms of their own for the propositions, which evaluation doesn't decide: the
+quantifiers, and the connectives, conditions, equalities and assumptions of propositions. The
+reader makes them as the embedding of Inox in the semantics does (`Embedding.isProposition`). -/
+
+/-- Whether an expression that is read is a proposition. -/
+def isProp : Expr → Bool
+  | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
+  | .ExtEquals _ _ => true
+  | .IfExpr _ t f | .PropIf _ t f => isProp t || isProp f
+  | .Assume _ b | .PropAssume _ b | .Let _ _ b => isProp b
+  | _ => false
+
+def mkNot (a : Expr) : Expr := if isProp a then .PropNot a else .Not a
+def mkAnd (es : List Expr) : Expr := if es.any isProp then .PropAnd es else .And es
+def mkOr (es : List Expr) : Expr := if es.any isProp then .PropOr es else .Or es
+def mkImplies (a b : Expr) : Expr := if isProp a || isProp b then .PropImplies a b else .Implies a b
+def mkEquals (a b : Expr) : Expr := if isProp a || isProp b then .PropEquals a b else .Equals a b
+def mkIte (c a b : Expr) : Expr := if isProp c then .PropIf c a b else .IfExpr c a b
+def mkAssume (p b : Expr) : Expr := if isProp p then .PropAssume p b else .Assume p b
 
 /-! ## Reading the input -/
 
@@ -1068,6 +1188,20 @@ def elemKind : Kind → Bool
   | .adt _ => true
   | k => setKind k
 
+/-- The type of a floating-point sort, `(_ FloatingPoint e s)` or one of its abbreviations, or of
+`RoundingMode`. -/
+def fpSortTy : Sexp → Option Ty
+  | .expr [.atom "_", .atom "FloatingPoint", .atom e, .atom s] =>
+    if !e.isEmpty && e.all Char.isDigit && !s.isEmpty && s.all Char.isDigit then
+      some (.FPType e.toNat! s.toNat!)
+    else none
+  | .atom "Float16" => some (.FPType 5 11)
+  | .atom "Float32" => some (.FPType 8 24)
+  | .atom "Float64" => some (.FPType 11 53)
+  | .atom "Float128" => some (.FPType 15 113)
+  | .atom "RoundingMode" => some .RoundingModeType
+  | _ => none
+
 /-- The kind of a sort of the input. -/
 def kindOfSort (c : Ctx) : Nat → Sexp → Except String Kind
   | 0, _ => .error "a sort too deep"
@@ -1077,6 +1211,9 @@ def kindOfSort (c : Ctx) : Nat → Sexp → Except String Kind
     | .atom "Bool" => .ok .bool
     | .atom "Real" | .atom "String" => .ok .prim
     | .expr [.atom "_", .atom "BitVec", _] => .ok .prim
+    | .expr [.atom "_", .atom "FloatingPoint", _, _] => .ok .prim
+    | .atom "RoundingMode" | .atom "Float16" | .atom "Float32" | .atom "Float64"
+    | .atom "Float128" => .ok .prim
     | .atom a =>
       if let some i := c.params.idxOf? a then .ok (.param i)
       else if a == c.elem then .ok (if c.ints then .int else .elem)
@@ -1130,7 +1267,7 @@ def kindTy (elem : Id) : Kind → Ty
   | .set k => .SetType (kindTy elem k)
   | .other a => .TypeParameter a
   | .map k v => .MapType (kindTy elem k) (kindTy elem v)
-  | .prim | .app _ _ | .param _ => .UnitType
+  | .prim | .app _ _ | .param _ | .prop => .UnitType
 def kindTys (elem : Id) : List Kind → List Ty
   | [] => []
   | k :: ks => kindTy elem k :: kindTys elem ks
@@ -1184,6 +1321,11 @@ def readPure (c : Ctx) : Nat → Sexp → Option Expr
       pure (.TupleSelect (← readPure c n e) (i.toNat! + 1))
     | _ => none
 
+/-- Whether the atom `a` occurs in `s`. -/
+partial def sexpMentions (a : String) : Sexp → Bool
+  | .atom b => b == a
+  | .expr xs => xs.any (sexpMentions a)
+
 /-- The type that a sort reads as, of integers, booleans, the type parameters `B`, the elements,
 sorts and refinements, where it is one of these. -/
 def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
@@ -1223,9 +1365,14 @@ def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
           pure (.SigmaType ps U)
       | [] => pure (.TupleType [])
     | .expr (.atom "->" :: xs) =>
-      -- a function sort with a parameter that is only named is dependent: its parameters are
-      -- all named, and the sorts after one may depend on it
-      if xs.dropLast.any (fun | .expr [.atom "!", _, .atom ":var", .atom _] => true | _ => false)
+      -- a function sort with a parameter that is only named, or whose name a later sort mentions,
+      -- is dependent: its parameters are all named, and the sorts after one may depend on it
+      let named := fun (i : Nat) (p : Sexp) => match p with
+        | .expr [.atom "!", _, .atom ":var", .atom _] => true
+        | .expr [.atom "!", _, .atom ":var", .atom y, .atom ":restrict", _] =>
+          (xs.drop (i + 1)).any (sexpMentions y)
+        | _ => false
+      if xs.dropLast.zipIdx.any (fun (p, i) => named i p)
       then do
         let ps ← xs.dropLast.mapM fun
           | .expr [.atom "!", base, .atom ":var", .atom y] => do
@@ -1317,27 +1464,27 @@ def bvLitOf (sg : Bool) (w : Nat) (v : Int) : Sexp → Bool
   | .expr [.atom "!", .atom a, .atom ":unsigned"] => !sg && a == binOf w v
   | _ => false
 
-/-- The width, the signedness and the rounding mode of a conversion of a floating-point number
-to a bit-vector, of which `b` is the body of the `let` of `x` to the number, as Inox prints it:
+/-- The width, the signedness and the rounding mode of a conversion of the floating-point number
+`x` to a bit-vector, of which `b` is the term, as Inox prints it:
 SMT-LIB leaves the conversion of NaN, of infinities and of the numbers out of range unspecified,
 so Inox prints them as its semantics has them, NaN as `0` and the others saturated, around the
 conversion of SMT-LIB. -/
-def fpToBVOf (x : String) : Sexp → Option (Int × Bool × Sexp)
-  | .expr [.atom "ite", .expr [.atom "fp.isNaN", .atom x1], z,
+def fpToBVOf (x : Sexp) : Sexp → Option (Int × Bool × Sexp)
+  | .expr [.atom "ite", .expr [.atom "fp.isNaN", x1], z,
       .expr [.atom "ite", .expr [.atom "fp.geq", r1,
           .expr [.expr [.atom "_", .atom "to_fp", .atom ne1, .atom ns1], .atom "roundTowardPositive",
             hiB]], hiV,
         .expr [.atom "ite", .expr [.atom "fp.lt", r2,
             .expr [.expr [.atom "_", .atom "to_fp", .atom ne2, .atom ns2],
               .atom "roundTowardNegative", loB]], loV,
-          .expr [.expr [.atom "_", .atom op, .atom ws], m, .atom x2]]]] =>
+          .expr [.expr [.atom "_", .atom op, .atom ws], m, x2]]]] =>
     match numeral ws with
     | some w =>
       let sg := op == "fp.to_sbv"
       let wn := w.toNat
       let lo : Int := if sg then -(2 ^ (wn - 1) : Int) else 0
       let hi : Int := if sg then (2 ^ (wn - 1) : Int) else 2 ^ wn
-      let r := Sexp.expr [.atom "fp.roundToIntegral", m, .atom x]
+      let r := Sexp.expr [.atom "fp.roundToIntegral", m, x]
       if (op == "fp.to_sbv" || op == "fp.to_ubv") && 0 < w && x1 == x && x2 == x && r1 == r &&
           r2 == r && ne1 == ne2 && ns1 == ns2 && bvLitOf sg wn 0 z && bvLitOf sg wn (hi - 1) hiV &&
           bvLitOf sg wn lo loV && bvLitOf true (wn + 2) hi hiB && bvLitOf true (wn + 2) lo loB then
@@ -1389,6 +1536,8 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
       if !a.isEmpty && a.all Char.isDigit then .ok (.IntegerLiteral a.toNat!)
       else if a == "true" then .ok (.BooleanLiteral true)
       else if a == "false" then .ok (.BooleanLiteral false)
+      -- the value of the unit type, which the certificate writes `tuple.unit`
+      else if a == "tuple.unit" then .ok .UnitLiteral
       else if let some cs := strChars a then .ok (.StringLiteral cs)
       else if a.startsWith "#b" then
         let bits := a.toList.drop 2
@@ -1403,7 +1552,7 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
       else if c.table.kind a == "constructor" then .ok (.ADT (c.table.id a) [] [])
       else if a.contains '!' then .ok (.Variable a)
       else .error a
-    | .expr [.atom "not", a] => do pure (.Not (← readExpr c n a))
+    | .expr [.atom "not", a] => do pure (mkNot (← readExpr c n a))
     | .expr [.atom "+", a, b] => do pure (.Plus (← readExpr c n a) (← readExpr c n b))
     | .expr [.atom "-", a, b] => do pure (.Minus (← readExpr c n a) (← readExpr c n b))
     | .expr [.atom "-", a] => do pure (.UMinus (← readExpr c n a))
@@ -1425,17 +1574,24 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
     | .expr [.atom "<=", a, b] => do pure (.LessEquals (← readExpr c n a) (← readExpr c n b))
     | .expr [.atom ">=", a, b] => do
       pure (.GreaterEquals (← readExpr c n a) (← readExpr c n b))
-    | .expr [.atom "=", a, b] => do pure (.Equals (← readExpr c n a) (← readExpr c n b))
-    | .expr (.atom "and" :: as) => do pure (.And (← as.mapM (readExpr c n)))
-    | .expr (.atom "or" :: as) => do pure (.Or (← as.mapM (readExpr c n)))
-    | .expr [.atom "=>", a, b] => do pure (.Implies (← readExpr c n a) (← readExpr c n b))
-    | .expr [.atom "ite", i, a, b] => do
-      pure (.IfExpr (← readExpr c n i) (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "=", a, b] => do pure (mkEquals (← readExpr c n a) (← readExpr c n b))
+    | .expr (.atom "and" :: as) => do pure (mkAnd (← as.mapM (readExpr c n)))
+    | .expr (.atom "or" :: as) => do pure (mkOr (← as.mapM (readExpr c n)))
+    | .expr [.atom "=>", a, b] => do pure (mkImplies (← readExpr c n a) (← readExpr c n b))
+    | e@(.expr [.atom "ite", i, a, b]) =>
+      -- the conversion of a floating-point number to a bit-vector repeats the number
+      match i with
+      | .expr [.atom "fp.isNaN", x] =>
+        match fpToBVOf x e with
+        | some (w, sg, m) => do pure (.FPToBV w sg (← readExpr c n m) (← readExpr c n x))
+        | none => do pure (mkIte (← readExpr c n i) (← readExpr c n a) (← readExpr c n b))
+      | _ => do pure (mkIte (← readExpr c n i) (← readExpr c n a) (← readExpr c n b))
     | .expr [.atom "let", .expr [.expr [.atom x, a]], b] =>
-      match fpToBVOf x b with
+      -- as Inox printed the conversion before it repeated the number
+      match fpToBVOf (.atom x) b with
       | some (w, sg, m) => do pure (.FPToBV w sg (← readExpr c n m) (← readExpr c n a))
       | none => do pure (.Let x (← readExpr c n a) (← readExpr c n b))
-    | .expr [.atom "assume", p, b] => do pure (.Assume (← readExpr c n p) (← readExpr c n b))
+    | .expr [.atom "assume", p, b] => do pure (mkAssume (← readExpr c n p) (← readExpr c n b))
     | .expr [.atom "as", .atom "bag.empty", t] => pure (.FiniteBag [] (readTy t))
     -- a bag of one element, of the elements, which Inox prints without its sort
     | .expr [.atom "bag.singleton", e, k] => do
@@ -1616,7 +1772,7 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
         | _ => .error "a parameter"
       let b ← readExpr c n b
       -- an existential quantifier is the negation of the universal one of the negation
-      pure (if q == "forall" then .BoolForall ps b else .Not (.BoolForall ps (.Not b)))
+      pure (if q == "forall" then .Forall ps b else .PropNot (.Forall ps (mkNot b)))
     | .expr (.expr [.atom "as", .atom "@", _] :: f :: args) => do
       pure (.Application (← readExpr c n f) (← args.mapM (readExpr c n)))
     | .expr [.atom "as", .atom k, .expr (.atom t :: ts)] =>
@@ -1681,7 +1837,8 @@ partial def kindOf (S : CSig) (Γ : List (Id × Kind)) : Expr → Kind
   | .Variable x => (Γ.lookup x).getD .int
   | .BooleanLiteral _ | .LessThan _ _ | .GreaterThan _ _ | .LessEquals _ _
   | .GreaterEquals _ _ | .Equals _ _ | .Not _ | .And _ | .Or _ | .Implies _ _
-  | .IsConstructor _ _ | .BoolForall _ _ | .ElementOfSet _ _ | .SubsetOf _ _ => .bool
+  | .IsConstructor _ _ | .ElementOfSet _ _ | .SubsetOf _ _ => .bool
+  | .Forall _ _ | .PropNot _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropEquals _ _ => .prop
   | .FiniteSet _ t => .set (tyKind t)
   | .FractionLiteral _ _ | .BVLiteral _ _ _ | .BVUnsignedToSigned _ | .BVSignedToUnsigned _
   | .StringLiteral _ | .StringConcat _ _ | .SubString _ _ _ => .prim
@@ -1696,7 +1853,7 @@ partial def kindOf (S : CSig) (Γ : List (Id × Kind)) : Expr → Kind
   | .BagIntersection _ _ => .bag
   | .IfExpr _ a b => match a with | .Error => kindOf S Γ b | _ => kindOf S Γ a
   | .Let x a b => kindOf S ((x, kindOf S Γ a) :: Γ) b
-  | .Assume _ b => kindOf S Γ b
+  | .Assume _ b | .PropAssume _ b => kindOf S Γ b
   | .Tuple es => .tuple (es.map (kindOf S Γ))
   | .TupleSelect t i =>
     match kindOf S Γ t with
@@ -1816,7 +1973,9 @@ def funsOf (t : Table) (ints : Bool) (top : String) (definitions : List Sexp) : 
   definitions.filterMap fun d =>
     let read (tparams : List String) (elem : String) (f : String) (params : List Sexp)
         (ret body : Sexp) : Option Fun :=
-      let c : Ctx := ⟨t, elem, ints, []⟩
+      -- the sorts of the parameters, which give the widths of the bit-vectors (`widthOf`)
+      let ss := params.filterMap fun | .expr [.atom p, sort] => some (p, sort) | _ => none
+      let c : Ctx := ⟨{ t with sorts := ss ++ t.sorts }, elem, ints, []⟩
       match params.mapM fun
         | .expr [.atom p, sort] => (kindOfSort c 100 sort).toOption.map fun k => (p, k)
         | _ => none, (kindOfSort c 100 ret).toOption with
@@ -1930,7 +2089,7 @@ def Coverage.none (n : Nat) (why : String) : Coverage :=
 def Coverage.Ok (C : Coverage) : Prop :=
   sigOk C.sig = true ∧ defsCheck C.names C.sig C.defs = true ∧
     ∀ p ∈ C.covered,
-      encodesCheck C.names C.sig C.elem (kindOf C.sig) C.vars p.1 p.2 .bool false = true
+      encodesCheck C.names C.sig C.elem (kindOf C.sig) C.vars p.1 p.2 (propKind p.1) false = true
 
 /-- The coverage of the constraints among `pairs` that the check accepts, where the functions
 are checked. -/
@@ -1939,7 +2098,8 @@ def gate (N : Names) (S : CSig) (defs : List (Id × List Id × Expr × Expr)) (T
     Coverage :=
   if sigOk S && defsCheck N S defs then
     { names := N, sig := S, defs := defs, elem := Te, vars := Γ,
-      covered := pairs.filter fun p => encodesCheck N S Te (kindOf S) Γ p.1 p.2 .bool false,
+      covered := pairs.filter fun p =>
+        encodesCheck N S Te (kindOf S) Γ p.1 p.2 (propKind p.1) false,
       constraints := n, first := first }
   else Coverage.none n "its functions are not checked"
 
@@ -2067,7 +2227,7 @@ def coversAt (certificate : Sexp) (top : String) (names : Option Names := none) 
     | .error what, _ => Except.error s!"`{what}` is not read"
     | _, .error what => Except.error s!"`{what}` is not read in its encoded term"
     | .ok i, .ok e =>
-      if encodesCheck N S Te (kindOf S) Γ i e .bool false then .ok (i, e)
+      if encodesCheck N S Te (kindOf S) Γ i e (propKind i) false then .ok (i, e)
       else .error "it is read, and its encoded term is not what the theorem expects"
   gate N S defs Te Γ (checked.filterMap fun r => r.toOption) constraints.length
     (checked.findSome? fun | .error why => some why | .ok _ => none)
@@ -2136,8 +2296,8 @@ theorem Coverage.encoded {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program
       O.resolve_all (env_types env') [C.elem] = [T0])
     (hΓ : ∀ x k, C.vars.lookup x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
       lookup_var (env_vars env') x = .Ok v' ∧ Rel O P C.names K E T0 Ko C.sig.sig k v v')
-    (hsol : ∀ p ∈ C.covered, ∃ n, eval O Ps n env p.1 = .Ok (.BoolV true)) :
-    ∀ p ∈ C.covered, ∃ n, eval O P n env' p.2 = .Ok (.BoolV true) := by
+    (hsol : ∀ p ∈ C.covered, ∃ n, ftruth noGraph O Ps n env p.1 = .Ok true) :
+    ∀ p ∈ C.covered, ∃ n, ftruth noGraph O P n env' p.2 = .Ok true := by
   have hF : Funs O Ps P C.names T0 C.sig.sig := by
     have hD := hC.2.1
     simp only [defsCheck, Bool.and_eq_true] at hD
@@ -2158,10 +2318,8 @@ theorem Coverage.encoded {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program
       · cases hall
   intro p hp
   obtain ⟨n, hn⟩ := hsol p hp
-  obtain ⟨v', m, _, hR, hm⟩ := encodes_eval hB (sigOk_sound hC.1) hF n.toNat
-    (encodesCheck_sound (hC.2.2 p hp))
-    env env' hT hΓ n (Int.self_le_toNat n) _ hn
-  cases hR
+  obtain ⟨m, hm⟩ := encodes_truth hB (sigOk_sound hC.1) hF
+    (encodesCheck_sound (hC.2.2 p hp)) (propKind_ok _) hT hΓ hn
   exact ⟨m, hm m (Int.le_refl m)⟩
 
 /-- `Coverage.encoded` for the constraints of a certificate that `covers` gives. -/
@@ -2193,8 +2351,8 @@ theorem covers_encoded (certificate : Sexp) {O : Oracle} {Ps P : Program}
       lookup_var (env_vars env) x = .Ok v ∧ lookup_var (env_vars env') x = .Ok v' ∧
         Rel O P (covers certificate).names K E T0 Ko (covers certificate).sig.sig k v v')
     (hsol : ∀ p ∈ (covers certificate).covered,
-      ∃ n, eval O Ps n env p.1 = .Ok (.BoolV true)) :
-    ∀ p ∈ (covers certificate).covered, ∃ n, eval O P n env' p.2 = .Ok (.BoolV true) :=
+      ∃ n, ftruth noGraph O Ps n env p.1 = .Ok true) :
+    ∀ p ∈ (covers certificate).covered, ∃ n, ftruth noGraph O P n env' p.2 = .Ok true :=
   Coverage.encoded (covers_ok certificate) hB hdefs hints hinsts hT hΓ hsol
 
 end Inox.Input

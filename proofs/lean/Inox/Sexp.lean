@@ -54,9 +54,49 @@ the Booleans, maybe of a refinement of them, `(! B :var y :restrict p)`: `p` wit
 def refinedPred (x : Sexp) : Sexp → Option Sexp
   | .atom "Int" | .atom "Bool" => some (.atom "true")
   | .expr [.atom "!", B, .atom ":var", .atom y, .atom ":restrict", p] =>
+    -- a predicate that assumes `c` is false where `c` is, as Inox lowers it under its path
+    let p := match p with
+      | .expr [.atom "assume", c, b] => .expr [.atom "ite", c, b, .atom "false"]
+      | p => p
     (refinedPred x B).map fun q =>
       if q == .atom "true" then substAtom y x p else .expr [.atom "and", q, substAtom y x p]
   | _ => none
+
+/-- Whether the binder `b` of a quantifier is of a refinement of the integers or the Booleans,
+which `refinedPred` reads. -/
+def refinedBinder : Sexp → Bool
+  | .expr [.atom _, T@(.expr (.atom "!" :: _))] => (refinedPred (.atom "x") T).isSome
+  | _ => false
+
+/-- The base of a chain of refinements, `(! B :var y :restrict p)`. -/
+def sortBase : Sexp → Sexp
+  | .expr (.atom "!" :: B :: _) => sortBase B
+  | T => T
+
+/-- `e` where each quantifier over refinements of the integers or the Booleans is over their
+bases, guarded by the predicates of the refinements at its parameters (`refinedPred`), as Inox
+means it: `(forall ((w (! Int :var y :restrict p))) b)` is `(forall ((w Int)) (=> p[w/y] b))`,
+and an existential quantifier is that of the conjunction. -/
+def guardRefined : Sexp → Sexp
+  | .expr [.atom q, .expr bs, body] =>
+    let body := guardRefined body
+    if (q == "forall" || q == "exists") && bs.any refinedBinder then
+      let bs' := bs.map fun b => match b with
+        | .expr [.atom x, T] => .expr [.atom x, sortBase T]
+        | b => b
+      let preds := bs.filterMap fun b => match b with
+        | .expr [.atom x, T] => match refinedPred (.atom x) T with
+          | some (.atom "true") => none
+          | p => p
+        | _ => none
+      let g := match preds with
+        | [p] => p
+        | ps => .expr (.atom "and" :: ps)
+      .expr [.atom q, .expr bs', if q == "forall" then .expr [.atom "=>", g, body]
+        else .expr [.atom "and", g, body]]
+    else .expr [.atom q, .expr (bs.attach.map fun ⟨e, _⟩ => guardRefined e), body]
+  | .expr es => .expr (es.attach.map fun ⟨e, _⟩ => guardRefined e)
+  | a => a
 
 /-- A typing of a value whose meaning is part of the formula: that of an element of a domain,
 under a binder (`contract-domain`, `free-domain`, `membership-domain`), unlike that of a free
@@ -79,7 +119,8 @@ def hexBits (a : String) : Option String :=
 
 /-- `e` with its testers `((_ is C) e)` and `(is-C e)` as cvc5 prints them in its proofs,
 `(is C e)`, likewise its extractions and extensions of bit-vectors `((_ extract i j) e)` as
-`(extract i j e)`, the conversions between bit-vectors and integers by their names of SMT-LIB 2.7,
+`(extract i j e)` and its conversions of floating-point numbers `((_ to_fp e s) rm x)` as
+`(to_fp e s rm x)`, the conversions between bit-vectors and integers by their names of SMT-LIB 2.7,
 hexadecimal literals in binary, the insertion of several elements into a set
 `(set.insert a b s)` as the insertions of each `(set.insert a (set.insert b s))`, and otherwise
 as it is. -/
@@ -99,6 +140,10 @@ partial def testers : Sexp → Sexp
     .expr (.atom "zero_extend" :: indices ++ [testers x])
   | .expr [.expr (.atom "_" :: .atom "sign_extend" :: indices), x] =>
     .expr (.atom "sign_extend" :: indices ++ [testers x])
+  | .expr (.expr (.atom "_" :: .atom op :: indices) :: args) =>
+    if ["to_fp", "to_fp_unsigned", "fp.to_sbv", "fp.to_ubv"].contains op then
+      .expr (.atom op :: indices ++ args.map testers)
+    else .expr (.expr (.atom "_" :: .atom op :: indices) :: args.map testers)
   | .expr (.atom op :: args) =>
     if op.startsWith "is-" then .expr (.atom "is" :: .atom (op.drop 3).toString :: args.map testers)
     else .expr (.atom op :: args.map testers)

@@ -71,6 +71,7 @@ def evalPV (i : Int) : PV → Int
   | .lin L => at_ L i
   | .ite c a b => if evalLP i c then evalPV i a else evalPV i b
 
+mutual
 /-- The comparison of linear functions that the predicate `e` is. -/
 def linP (env : List (Id × (Int × Int))) : Expr → Option LP
   | .BooleanLiteral b => some (.lit b)
@@ -90,7 +91,25 @@ def linP (env : List (Id × (Int × Int))) : Expr → Option LP
     | some L, some L' => some (.le L' L)
     | _, _ => none
   | .Not a => (linP env a).map .not
+  | .And es => linPAnd env es
+  | .Or es => linPOr env es
   | _ => none
+
+/-- The conjunction of the comparisons that the predicates `es` are: each holds where the
+previous ones do. -/
+def linPAnd (env : List (Id × (Int × Int))) : List Expr → Option LP
+  | [] => some (.lit true)
+  | e :: es => match linP env e, linPAnd env es with
+    | some p, some q => some (.ite p q (.lit false))
+    | _, _ => none
+
+/-- The disjunction of the comparisons that the predicates `es` are. -/
+def linPOr (env : List (Id × (Int × Int))) : List Expr → Option LP
+  | [] => some (.lit false)
+  | e :: es => match linP env e, linPOr env es with
+    | some p, some q => some (.ite p (.lit true) q)
+    | _, _ => none
+end
 
 /-- A function of one integer parameter whose body is an assumption of a body: the parameter,
 the assumption and the body. -/
@@ -174,13 +193,13 @@ theorem feval_linE {G : Graph} {P : Program} {fuel : Int} {ev : Env}
       feval G O P fuel ev e = .Ok (.IntV (at_ L i)) := by
   intro e L h
   cases e <;> simp only [linE, reduceCtorEq] at h
-  case Variable y => rw [feval]; exact hρ y L h
-  case IntegerLiteral k => cases h; simp [feval, at_]
+  case Variable y => rw [fevalA]; exact hρ y L h
+  case IntegerLiteral k => cases h; simp [fevalA, at_]
   case Plus a b =>
     split at h
     · next p q p' q' ha hb =>
       cases h
-      rw [feval, feval_linE hρ a _ ha, feval_linE hρ b _ hb]
+      rw [fevalA, feval_linE hρ a _ ha, feval_linE hρ b _ hb]
       simp only [arith_plus, at_, Result.Ok.injEq, Value.IntV.injEq]
       ring
     · cases h
@@ -188,16 +207,17 @@ theorem feval_linE {G : Graph} {P : Program} {fuel : Int} {ev : Env}
     split at h
     · next p q p' q' ha hb =>
       cases h
-      rw [feval, feval_linE hρ a _ ha, feval_linE hρ b _ hb]
+      rw [fevalA, feval_linE hρ a _ ha, feval_linE hρ b _ hb]
       simp only [arith_minus, at_, Result.Ok.injEq, Value.IntV.injEq]
       ring
     · cases h
   case UMinus a =>
     obtain ⟨L', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-    rw [feval, feval_linE hρ a _ ha]
+    rw [fevalA, feval_linE hρ a _ ha]
     simp only [arith_neg, at_, Result.Ok.injEq, Value.IntV.injEq]
     ring
 
+mutual
 theorem eval_linP (hO : O.Sound) {P : Program} {fuel : Int} {ev : Env}
     {env : List (Id × (Int × Int))}
     (hρ : ∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) :
@@ -209,6 +229,8 @@ theorem eval_linP (hO : O.Sound) {P : Program} {fuel : Int} {ev : Env}
   case Not a =>
     obtain ⟨p', ha, rfl⟩ := Option.map_eq_some_iff.mp h
     simp [eval, eval_bool, eval_linP hO hρ a p' ha, evalLP]
+  case And es => rw [eval]; exact eval_linPAnd hO hρ es p h
+  case Or es => rw [eval]; exact eval_linPOr hO hρ es p h
   case Equals a b =>
     split at h
     · next L L' ha hb =>
@@ -227,6 +249,49 @@ theorem eval_linP (hO : O.Sound) {P : Program} {fuel : Int} {ev : Env}
       try (simp only [← decide_not, Int.not_le])
     · cases h
 
+theorem eval_linPAnd (hO : O.Sound) {P : Program} {fuel : Int} {ev : Env}
+    {env : List (Id × (Int × Int))}
+    (hρ : ∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) :
+    ∀ (es : List Expr) (p : LP), linPAnd env es = some p →
+      eval_and O P fuel ev es = .Ok (.BoolV (evalLP i p)) := by
+  intro es p h
+  cases es with
+  | nil => simp only [linPAnd, Option.some.injEq] at h; subst h; simp [eval_and, evalLP]
+  | cons e es =>
+    simp only [linPAnd] at h
+    split at h
+    · next p1 q h1 h2 =>
+      cases h
+      have he := eval_linP hO (P := P) (fuel := fuel) hρ e p1 h1
+      have hr := eval_linPAnd hO (P := P) (fuel := fuel) hρ es q h2
+      rw [eval_and]
+      simp only [eval_bool, he]
+      cases hb : evalLP i p1 <;> simp [hr, evalLP, hb]
+    · cases h
+
+theorem eval_linPOr (hO : O.Sound) {P : Program} {fuel : Int} {ev : Env}
+    {env : List (Id × (Int × Int))}
+    (hρ : ∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) :
+    ∀ (es : List Expr) (p : LP), linPOr env es = some p →
+      eval_or O P fuel ev es = .Ok (.BoolV (evalLP i p)) := by
+  intro es p h
+  cases es with
+  | nil => simp only [linPOr, Option.some.injEq] at h; subst h; simp [eval_or, evalLP]
+  | cons e es =>
+    simp only [linPOr] at h
+    split at h
+    · next p1 q h1 h2 =>
+      cases h
+      have he := eval_linP hO (P := P) (fuel := fuel) hρ e p1 h1
+      have hr := eval_linPOr hO (P := P) (fuel := fuel) hρ es q h2
+      rw [eval_or]
+      simp only [eval_bool, he]
+      cases hb : evalLP i p1 <;> simp [hr, evalLP, hb]
+    · cases h
+end
+
+
+mutual
 theorem feval_linP (hO : O.Sound) {G : Graph} {P : Program} {fuel : Int} {ev : Env}
     {env : List (Id × (Int × Int))}
     (hρ : ∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) :
@@ -234,15 +299,17 @@ theorem feval_linP (hO : O.Sound) {G : Graph} {P : Program} {fuel : Int} {ev : E
       feval G O P fuel ev c = .Ok (.BoolV (evalLP i p)) := by
   intro c p h
   cases c <;> simp only [linP, reduceCtorEq] at h
-  case BooleanLiteral b => cases h; simp [feval, evalLP]
+  case BooleanLiteral b => cases h; simp [fevalA, evalLP]
   case Not a =>
     obtain ⟨p', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-    simp [feval, feval_bool, feval_linP hO hρ a p' ha, evalLP]
+    simp [fevalA, feval_boolA, feval_linP hO hρ a p' ha, evalLP]
+  case And es => rw [fevalA]; exact feval_linPAnd hO hρ es p h
+  case Or es => rw [fevalA]; exact feval_linPOr hO hρ es p h
   case Equals a b =>
     split at h
     · next L L' ha hb =>
       cases h
-      rw [feval, feval_linE hρ a _ ha, feval_linE hρ b _ hb]
+      rw [fevalA, feval_linE hρ a _ ha, feval_linE hρ b _ hb]
       simp only
       rw [hO.value_eq]
       simp [evalLP]
@@ -251,10 +318,51 @@ theorem feval_linP (hO : O.Sound) {G : Graph} {P : Program} {fuel : Int} {ev : E
     split at h
     · next L L' ha hb =>
       cases h
-      rw [feval, feval_linE hρ _ _ ha, feval_linE hρ _ _ hb]
+      rw [fevalA, feval_linE hρ _ _ ha, feval_linE hρ _ _ hb]
       simp [arith_lt, arith_le, evalLP]
       try (simp only [← decide_not, Int.not_le])
     · cases h
+
+theorem feval_linPAnd (hO : O.Sound) {G : Graph} {P : Program} {fuel : Int} {ev : Env}
+    {env : List (Id × (Int × Int))}
+    (hρ : ∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) :
+    ∀ (es : List Expr) (p : LP), linPAnd env es = some p →
+      feval_andA (asmC G O P) G O P fuel ev es = .Ok (.BoolV (evalLP i p)) := by
+  intro es p h
+  cases es with
+  | nil => simp only [linPAnd, Option.some.injEq] at h; subst h; simp [feval_andA, evalLP]
+  | cons e es =>
+    simp only [linPAnd] at h
+    split at h
+    · next p1 q h1 h2 =>
+      cases h
+      have he := feval_linP hO (G := G) (P := P) (fuel := fuel) hρ e p1 h1
+      have hr := feval_linPAnd hO (G := G) (P := P) (fuel := fuel) hρ es q h2
+      rw [feval_andA]
+      simp only [feval_boolA, he]
+      cases hb : evalLP i p1 <;> simp [hr, evalLP, hb]
+    · cases h
+
+theorem feval_linPOr (hO : O.Sound) {G : Graph} {P : Program} {fuel : Int} {ev : Env}
+    {env : List (Id × (Int × Int))}
+    (hρ : ∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) :
+    ∀ (es : List Expr) (p : LP), linPOr env es = some p →
+      feval_orA (asmC G O P) G O P fuel ev es = .Ok (.BoolV (evalLP i p)) := by
+  intro es p h
+  cases es with
+  | nil => simp only [linPOr, Option.some.injEq] at h; subst h; simp [feval_orA, evalLP]
+  | cons e es =>
+    simp only [linPOr] at h
+    split at h
+    · next p1 q h1 h2 =>
+      cases h
+      have he := feval_linP hO (G := G) (P := P) (fuel := fuel) hρ e p1 h1
+      have hr := feval_linPOr hO (G := G) (P := P) (fuel := fuel) hρ es q h2
+      rw [feval_orA]
+      simp only [feval_boolA, he]
+      cases hb : evalLP i p1 <;> simp [hr, evalLP, hb]
+    · cases h
+end
 
 
 theorem inFun_spec {fs : List FunDef} {f q : Id} {c a : Expr}
@@ -442,8 +550,8 @@ theorem feval_out (hO : O.Sound) {G : Graph} {P : Program} {eqs : List Equation}
     obtain ⟨h1, h2⟩ := feval_out hO hB b (lookups_bind hρ y L) hb
     subst he
     refine ⟨fun hp fuel hf => ?_, fun fuel w hw => ?_⟩
-    · rw [feval, feval_linE hρ v L hv]; exact h1 hp fuel hf
-    · rw [feval, feval_linE hρ v L hv] at hw; exact h2 fuel w hw
+    · rw [fevalA, feval_linE hρ v L hv]; exact h1 hp fuel hf
+    · rw [fevalA, feval_linE hρ v L hv] at hw; exact h2 fuel w hw
   · obtain ⟨ef, hef, hname, hps, hbody⟩ := eqFun_spec hf
     have hBe := hB ef hef
     rw [hbody] at hBe
@@ -453,22 +561,22 @@ theorem feval_out (hO : O.Sound) {G : Graph} {P : Program} {eqs : List Equation}
             (.Env (bind_types [] [] (env_types ev)) [.Binding q (.IntV (at_ L i))])
             (.Assume c a) := by
       intro fuel
-      conv_lhs => rw [feval]
-      rw [feval_list.eq_def]
-      simp only [feval_linE hρ arg L hL', feval_list.eq_def]
+      conv_lhs => rw [fevalA]
+      rw [feval_listA.eq_def]
+      simp only [feval_linE hρ arg L hL', feval_listA.eq_def]
       by_cases hfu : fuel ≤ 0
       · simp [hfu, fcall_zero hfu]
       · rw [← hname, fcall_body hBe hfu, hps]
         simp [hfu, bind_all]
     refine ⟨fun hp fuel hf => ?_, fun fuel w hw => ?_⟩
-    · rw [hcall, if_neg_eq hf, feval]
-      simp only [feval_bool, feval_linP hO (lookups_one _ q L) c p hc, hp, dite_true]
+    · rw [hcall, if_neg_eq hf, fevalA]
+      simp only [feval_boolA, feval_linP hO (lookups_one _ q L) c p hc, hp, dite_true]
       exact feval_linE (lookups_one _ q L) a W ha
     · rw [hcall] at hw
       split at hw
       · cases hw
-      rw [feval] at hw
-      simp only [feval_bool, feval_linP hO (lookups_one _ q L) c p hc] at hw
+      rw [fevalA] at hw
+      simp only [feval_boolA, feval_linP hO (lookups_one _ q L) c p hc] at hw
       split at hw
       · next hp =>
         rw [feval_linE (lookups_one _ q L) a W ha] at hw
@@ -482,15 +590,15 @@ theorem feval_out (hO : O.Sound) {G : Graph} {P : Program} {eqs : List Equation}
     subst he
     have hcq := fun fuel => feval_linP (G := G) (P := P) (fuel := fuel) hO hρ c q hq
     refine ⟨fun hp fuel hfu => ?_, fun fuel w hw => ?_⟩
-    · rw [feval]
-      simp only [feval_bool, hcq]
+    · rw [fevalA]
+      simp only [feval_boolA, hcq]
       cases hqv : evalLP i q
       · simp only [evalLP, evalPV, hqv, Bool.false_eq_true, ite_false, dite_false] at hp ⊢
         exact f1 hp fuel hfu
       · simp only [evalLP, evalPV, hqv, ite_true, dite_true] at hp ⊢
         exact t1 hp fuel hfu
-    · rw [feval] at hw
-      simp only [feval_bool, hcq] at hw
+    · rw [fevalA] at hw
+      simp only [feval_boolA, hcq] at hw
       cases hqv : evalLP i q
       · simp only [hqv, Bool.false_eq_true, dite_false] at hw
         simpa [evalLP, evalPV, hqv] using f2 fuel w hw
@@ -526,37 +634,31 @@ theorem eht_int {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {vs : List
     (h : O.have_types P env vs (erase_all (param_types [.Param x T])) = true) :
     ∃ i, vs = [.IntV i] := by
   simp only [param_types, erase_all, hT] at h
-  rw [hO.have_types] at h
-  match vs, h with
-  | [], h => simp at h
-  | [v], h =>
+  have hl := Inox.Typing.have_types_length hO _ _ h
+  match vs, hl, h with
+  | [], hl, _ => simp at hl
+  | _ :: _ :: _, hl, _ => simp at hl
+  | [v], _, h =>
+    (rw [hO.have_types] at h <;> try wf_tys)
     simp only [Bool.and_eq_true] at h
     have h1 := h.1
-    rw [hO.has_type] at h1
+    (rw [hO.has_type] at h1 <;> try wf_leaf)
     cases v <;> simp at h1
     exact ⟨_, rfl⟩
-  | _ :: _ :: _, h =>
-    simp only [Bool.and_eq_true] at h
-    have h2 := h.2
-    rw [hO.have_types] at h2
-    simp at h2
 
 theorem pht_int {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {vs : List Value} {x : Id}
     (h : O.params_have_types P env vs [.Param x .IntegerType] = true) : ∃ i, vs = [.IntV i] := by
-  rw [hO.params_have_types] at h
-  match vs, h with
-  | [], h => simp at h
-  | [v], h =>
+  have hl := Inox.Typing.params_have_types_length hO _ _ h
+  match vs, hl, h with
+  | [], hl, _ => simp at hl
+  | _ :: _ :: _, hl, _ => simp at hl
+  | [v], _, h =>
+    (rw [hO.params_have_types] at h <;> try wf_tys)
     simp only [Bool.and_eq_true] at h
     have h1 := h.1
-    rw [hO.has_type] at h1
+    (rw [hO.has_type] at h1 <;> try wf_leaf)
     cases v <;> simp at h1
     exact ⟨_, rfl⟩
-  | _ :: _ :: _, h =>
-    simp only [Bool.and_eq_true] at h
-    have h2 := h.2
-    rw [hO.params_have_types] at h2
-    simp at h2
 
 /-- The outcome of the body of a lambda: where its comparison holds, the value of its linear
 function. -/
@@ -599,6 +701,8 @@ theorem input_differ {O : Oracle} (hO : O.Sound) {R : InputRead} {x1 x2 : Id} {b
       (evalLP i D1.1 = true ∧ evalLP i D2.1 = true ∧ evalPV i D1.2 ≠ evalPV i D2.2) := by
   obtain ⟨_, _, bs, _, hs⟩ := hsol
   obtain ⟨n, hn⟩ := hs _ (by rw [hq]; exact List.mem_singleton_self _)
+  replace hn := Inox.FMono.feval_sound (Inox.FMono.ftruth_bool hn
+    (fun _ hv => by first | exact feval_not_bool hv | exact feval_and_bool' hv))
   exfalso
   simp [eval, eval_bool, hO.value_eq] at hn
 
@@ -764,7 +868,7 @@ def lamOk (D : List Data) (S : List Sig) (eqs : List Equation) (s : Shape) (D1 D
   (sigOf e).name == s.f && eqCheck D S e &&
     S.any (fun s' => s'.name == (sigOf e).name &&
       Inox.Input.tysEq (s'.params.map Prod.snd) ((sigOf e).params.map Prod.snd) &&
-      Inox.Input.tyEq s'.ret (sigOf e).ret) &&
+      Inox.Input.tyEq s'.ret (sigOf e).ret && !s'.prop) &&
     match (sigOf e).params with
     | [(y, .IntegerType), (p, .IntegerType)] =>
       p != y && S.all (fun s' => s'.name != y && s'.name != p) &&
@@ -884,7 +988,7 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     {r : TermSteps} (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
     (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true) {R : InputRead}
-    {sk ms : Bool} (_hR : readInput certificate sk ms = .ok R) (h : lamNeCheck R r = true) :
+    {sk ms gd : Bool} (_hR : readInput certificate sk ms gd = .ok R) (h : lamNeCheck R r = true) :
     ∀ (is : List Interpretation) vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is vs hsol
   unfold lamNeCheck at h
@@ -925,8 +1029,7 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       cases h2
     · rfl
   have hB : ∀ e ∈ r.equations, HasBody G P (sigOf e) (bodyOf e) := fun e he =>
-    (eqBody_of_checkR [] (U := freeSigs r) (extra := []) (fe := R.funEq) hD hF hS' he
-      (List.all_eq_true.mp hE' e he) (hGe e he)).2.1
+    hasBody_of_eq [] (U := freeSigs r) (extra := []) (fe := R.funEq) hD hF hS' he (hGe e he)
   have hns := no_solution_of_reachedA (G := G) (extra := []) (fe := R.funEq) sound hO hty hAccept hr hcheck htrust
     hsrc hreached hGe
     ⟨(fun sg hsg => by
@@ -993,7 +1096,7 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     rw [hbs bs hb]
     have hok := hlams e he
     simp only [lamOk, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at hok
-    obtain ⟨⟨⟨hname, heq⟩, sg, hsg, ⟨hsn, hsp⟩, hsr⟩, hm⟩ := hok
+    obtain ⟨⟨⟨hname, heq⟩, sg, hsg, ⟨⟨hsn, hsp⟩, hsr⟩, hsnp⟩, hm⟩ := hok
     have heq' := heq
     simp only [eqCheck, Bool.and_eq_true, decide_eq_true_eq] at heq'
     obtain ⟨⟨⟨hp, ht⟩, hk⟩, hi'⟩ := heq'
@@ -1006,7 +1109,8 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     obtain ⟨⟨hpy, hfr⟩, hcase⟩ := hm
     obtain ⟨hyin, hout⟩ := lam_out h12 hcase
     generalize hDk : gD D1 D2 (code s y) = Dk at hout
-    refine ⟨⟨sg, hsg, hsn, Inox.Input.tysEq_eq hsp, Inox.Input.tyEq_eq hsr⟩, ?_, ?_, ?_, hp, ht,
+    refine ⟨⟨sg, hsg, hsn, Inox.Input.tysEq_eq hsp, Inox.Input.tyEq_eq hsr, by simpa using hsnp⟩,
+      ?_, ?_, ?_, hp, ht,
       ?_⟩
     · rw [hps]
       simp [Ne.symm hpy]
@@ -1161,22 +1265,22 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       intro q hq'
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hq'
       rcases hq' with rfl | rfl
-      · refine ⟨1, ?_⟩
-        simp [feval, feval_bool, env_vars, hl.1, hl.2.1, hO.value_eq]
-      · refine ⟨1, ?_⟩
+      · refine ⟨1, Inox.FMono.ftruth_of_bool ?_⟩
+        simp [fevalA, feval_boolA, env_vars, hl.1, hl.2.1, hO.value_eq]
+      · refine ⟨1, Inox.FMono.ftruth_of_bool ?_⟩
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hya hyb
         rcases hya with ha | ha <;> rcases hyb with hb | hb
         · exact absurd (ha.trans hb.symm) hab
         · rw [ha, hb]
-          simp only [feval, env_vars]
-          rw [feval_bool]
-          simp only [feval, feval_list, env_vars, hl.1, hl.2.1, hl.2.2.1, hl.2.2.2,
+          simp only [fevalA, env_vars]
+          rw [feval_boolA]
+          simp only [fevalA, feval_listA, env_vars, hl.1, hl.2.1, hl.2.2.1, hl.2.2.2,
             fcall_graph hGf h1, gdyn0, gdyn1, hO.value_eq]
           simp [hdv]
         · rw [ha, hb]
-          simp only [feval, env_vars]
-          rw [feval_bool]
-          simp only [feval, feval_list, env_vars, hl.1, hl.2.1, hl.2.2.1, hl.2.2.2,
+          simp only [fevalA, env_vars]
+          rw [feval_boolA]
+          simp only [fevalA, feval_listA, env_vars, hl.1, hl.2.1, hl.2.2.1, hl.2.2.2,
             fcall_graph hGf h1, gdyn0, gdyn1, hO.value_eq]
           simp [hdv]
           exact eq_comm
@@ -1235,7 +1339,7 @@ def lamAppCheck (R : InputRead) : Bool :=
 /-- The input has no solution: where `lamAppCheck` holds, the lambda that the variable is fails
 at the argument or has another value, while the application of the variable, which equals it
 on the integers, has the value. -/
-theorem no_input_solution_lamApp {O : Oracle} (hO : O.Sound) {R : InputRead}
+theorem no_input_solution_lamApp {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     (h : lamAppCheck R = true) : ∀ vs, ¬ InputSolution O R vs := by
   intro vs hsol
   unfold lamAppCheck at h
@@ -1259,16 +1363,18 @@ theorem no_input_solution_lamApp {O : Oracle} (hO : O.Sound) {R : InputRead}
       simp only [hT] at h1
       rcases h1 with ⟨_, _, h⟩ | ⟨h, _⟩
       · simp [isFnTy] at h
-      · rw [has_type_closed hO (by rfl)] at h
-        exact ⟨vf, rfl, funTyped_of_has_type hO rfl h⟩
+      · replace h := has_type_closed hO hTW (by rfl) h
+        exact ⟨vf, rfl, funTyped_of_has_type hO hTW rfl h⟩
   obtain ⟨⟨ps, bf, ef, rfl, hps⟩, happ⟩ := hvf
   simp only [List.map, bind_all] at hbs
   cases hbs
   obtain ⟨n, hn⟩ := hs _ (by rw [hq]; exact List.mem_singleton_self _)
+  replace hn := Inox.FMono.feval_sound (Inox.FMono.ftruth_bool hn
+    (fun _ hv => by first | exact feval_not_bool hv | exact feval_and_bool' hv))
   simp only [eval, eval_and, eval_bool, env_vars, lookup_var, eval_list, dite_true] at hn
   generalize hlam : Value.ClosureV [Param.Param x .IntegerType] b
     (Env.Env [] [Binding.Binding f' (Value.ClosureV ps bf ef)]) = lam at hn
-  cases hA : O.value_eq R.program (.ClosureV ps bf ef) lam with
+  cases hA : O.value_eq R.program n (.ClosureV ps bf ef) lam with
   | Stuck => simp [hA] at hn
   | OutOfFuel => simp [hA] at hn
   | Ok same => rw [hO.value_eq] at hA; cases hA
