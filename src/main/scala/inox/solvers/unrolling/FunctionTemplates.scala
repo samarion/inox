@@ -353,7 +353,7 @@ trait FunctionTemplates { self: Templates =>
     } yield v1 == v2).getOrElse(false)
 
     // the calls of an equivalence are how the values of its quotient are compared in the first place
-    val equivalences = symbols.sorts.values.flatMap(_.quotient.map(_.id)).toSet
+    val equivalences = symbols.sorts.values.flatMap(_.quotient.map(_.id)).toOrderedSet
 
     // an equivalence that quantifies makes calls of its own for each pair it relates, whose
     // arguments this would relate in turn
@@ -365,7 +365,7 @@ trait FunctionTemplates { self: Templates =>
     val calls = state.get.defBlockers.toSeq.collect {
       case (call @ Call(Defined(tfd), _, _, _), blocker)
       if tfd.params.exists(vd => isQuotientType(vd.getType)) && !equivalences(tfd.id) => (tfd, call, blocker)
-    }.groupBy(_._2.callee)
+    }.orderedGroupBy(_._2.callee)
 
     (for {
       (_, group) <- calls.toSeq if group.size > 1

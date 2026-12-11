@@ -140,8 +140,8 @@ abstract class RecursiveEvaluator(override val program: Program,
     * the class is read. It is the one that the model has, if it has the class, as the values of a
     * model are the representatives that the solver chose, and otherwise the first one that the
     * evaluation reads. */
-  private val members = new java.util.WeakHashMap[GlobalContext,
-    scala.collection.mutable.Map[ADTType, scala.collection.mutable.ListBuffer[Expr]]]
+  private val members = new java.util.WeakHashMap[GlobalContext,  // scalafix:ok NoHashCollections; lookups only
+    MutableOrderedMap[ADTType, scala.collection.mutable.ListBuffer[Expr]]]
 
   override protected def startEvaluation(values: Iterable[Expr])(using rctx: RC, gctx: GC): Unit =
     if (hasCustomEqualities) for (value <- values) exprOps.preTraversal {
@@ -153,7 +153,7 @@ abstract class RecursiveEvaluator(override val program: Program,
   private def member(tpe: ADTType, rep: Expr)(using rctx: RC, gctx: GC): Expr = {
     val table = members.synchronized {
       var t = members.get(gctx)
-      if (t == null) { t = scala.collection.mutable.Map.empty; members.put(gctx, t) }
+      if (t == null) { t = MutableOrderedMap.empty; members.put(gctx, t) }
       t
     }
     val known = table.getOrElseUpdate(tpe, scala.collection.mutable.ListBuffer.empty)

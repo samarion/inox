@@ -1632,7 +1632,7 @@ abstract class AbstractUnrollingSolver private
           }
           reporter.debug(" - Dropping the ties of representatives that the check refutes (" + blamed.size + ")")
           refutedTies ++= blamed.map(_._1)
-          directTies = assumed.filterNot(blamed.toSet)
+          directTies = assumed.filterNot(blamed.toOrderedSet)
         }
         resWithEqualities = resWithoutTies
       }
@@ -2140,7 +2140,7 @@ abstract class AbstractUnrollingSolver private
       val holds = (e: Encoded) => wrapped.modelEval(e, t.BooleanType()).collect { case t.BooleanLiteral(b) => b }
       val (definitions, untied) = templates.quotients.untied(holds, evaluable)
       for (cl <- definitions) assertClause(cl)
-      val assumed = directTies.toSet
+      val assumed = directTies.toOrderedSet
       val direct = untied.filter(p => !refutedTies(p._1) && !assumed(p))
       directTies ++= direct
       val clauses = templates.quotients.tiesOfModel(holds, refutedTies)
@@ -2242,10 +2242,10 @@ abstract class AbstractUnrollingSolver private
                   case UnsatWithAssumptions(core) =>
                     def atom(e: Encoded): Encoded = templates.extractNot(e).getOrElse(e)
                     val atoms = core.map(atom)
-                    val inCore = literals.filter(l => atoms(atom(l))).toSet
-                    if (inCore.nonEmpty) inCore else literals.toSet
-                  case _: Unsatisfiable => literals.toSet
-                  case _ => Set.empty
+                    val inCore = literals.filter(l => atoms(atom(l))).toOrderedSet
+                    if (inCore.nonEmpty) inCore else literals.toOrderedSet
+                  case _: Unsatisfiable => literals.toOrderedSet
+                  case _ => OrderedSet.empty
                 }
                 val clauses = templates.quotients.forced(forced)
                 for (cl <- clauses) assertClause(cl)

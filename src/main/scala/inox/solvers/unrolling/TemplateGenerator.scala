@@ -1176,10 +1176,10 @@ trait TemplateGenerator { self: Templates =>
         if (quotientFields.nonEmpty) storeQuotientFields(pathVar, tpe, rr, quotientFields)
         // as are the values of other quotients that it holds deeper, such as the elements of the
         // tree of an encoded set, which are related to the values of their types at once
-        val direct = quotientFields.map(_._2).toSet
+        val direct = quotientFields.map(_._2).toOrderedSet
         val deeper = exprOps.collect[Variable] {
-          case v: Variable if isQuotientType(v.getType) && v.getType != tpe && !direct(v) => scala.collection.immutable.Set(v)
-          case _ => scala.collection.immutable.Set.empty
+          case v: Variable if isQuotientType(v.getType) && v.getType != tpe && !direct(v) => OrderedSet(v)
+          case _ => OrderedSet.empty
         } (rr)
         if (deeper.nonEmpty) storeQuotientHolds(pathVar, tpe, rr, deeper.toSeq)
         quotientBuilds(newExpr) = rr

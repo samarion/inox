@@ -270,7 +270,7 @@ trait QuotientTemplates { self: Templates =>
     // quotient that holds them compares them with terms that only unfolding reaches. The
     // operands that a value of the same quotient is built from are read, and not compared.
     val adt = tpe.asInstanceOf[ADTType]
-    val fieldTypes = adt.getSort.constructors.flatMap(_.fields).map(vd => vd.id -> vd.getType).toMap
+    val fieldTypes = adt.getSort.constructors.flatMap(_.fields).map(vd => vd.id -> vd.getType).toOrderedMap
     registerQuotientHolds(fields.collect { case (id, value) if fieldTypes.get(id).exists(_ != adt) => value })
   }
 
@@ -415,7 +415,7 @@ trait QuotientTemplates { self: Templates =>
 
         val rep = tpe.getSort.definition.representation.id
         val at = exprOps.freshenLocals(exprOps.replaceFromSymbols(
-          (params zip Seq(a1, a2).map(ADTSelector(_, rep))).toMap ++ (vds zip xs).toMap, prop))
+          (params zip Seq(a1, a2).map(ADTSelector(_, rep))).toOrderedMap ++ (vds zip xs).toOrderedMap, prop))
         val body = IfExpr(Equals(a1, a2), at, BooleanLiteral(true))
         val bindings = ((args ++ xs) zip argsT).toOrderedMap + (pathVar -> pathVarT)
         relatingQuotients = true
@@ -465,13 +465,13 @@ trait QuotientTemplates { self: Templates =>
     (r1, r2) <- modelRepresentations(pair, value)
   } yield {
     def values(tpe: Type): Seq[Expr] = (exprOps.collect[Expr] { e =>
-      if (exprOps.variablesOf(e).isEmpty && e.getType == tpe) Set(e) else Set.empty
+      if (exprOps.variablesOf(e).isEmpty && e.getType == tpe) OrderedSet(e) else OrderedSet.empty
     } (Tuple(Seq(r1, r2)))).toSeq.distinct
     val candidates = vds.foldLeft(Seq(Seq.empty[Expr])) { (acc, vd) =>
       for (xs <- acc; v <- values(vd.getType)) yield xs :+ v
     }.take(64)
     candidates.find { xs =>
-      evaluated(exprOps.replaceFromSymbols((params zip Seq(r1, r2)).toMap ++ (vds zip xs).toMap, prop)) == Some(false)
+      evaluated(exprOps.replaceFromSymbols((params zip Seq(r1, r2)).toOrderedMap ++ (vds zip xs).toOrderedMap, prop)) == Some(false)
     }
   }
 
@@ -480,7 +480,7 @@ trait QuotientTemplates { self: Templates =>
   private def pointInstance(blocker: Encoded, pair: QuotientPair, xs: Seq[Expr]): Option[Clauses] = {
     val state = quotientManager.state.get
     if (state.instantiated(pair -> xs)) None else QuotientPointTemplate(pair.tpe).flatMap { template =>
-      scala.util.Try(xs.map(x => mkEncoder(Map.empty)(x))).toOption.map { encoded =>
+      scala.util.Try(xs.map(x => mkEncoder(OrderedMap.empty)(x))).toOption.map { encoded =>
         quotientManager.state.update(s => s.copy(instantiated = s.instantiated + (pair -> xs)))
         Rule.Unfold(template, blocker, (Seq(pair.abs1, pair.abs2) ++ encoded).map(Left(_)), None).clauses
       }
@@ -638,7 +638,7 @@ trait QuotientTemplates { self: Templates =>
           val tuples = terms.foldLeft(Seq(Seq.empty[(Encoded, Expr)])) { (acc, ts) => for (a <- acc; t <- ts) yield a :+ t }
           val broken = tuples.filter { ts =>
             !quotientManager.state.get.instantiatedAt(pair -> ts.map(_._1)) &&
-            evaluated(exprOps.replaceFromSymbols((params zip Seq(r1, r2)).toMap ++ (vds zip ts.map(_._2)).toMap, prop)) == Some(false)
+            evaluated(exprOps.replaceFromSymbols((params zip Seq(r1, r2)).toOrderedMap ++ (vds zip ts.map(_._2)).toOrderedMap, prop)) == Some(false)
           }.take(4)
           if (broken.nonEmpty) {
             val (pairBlocker, blockerClauses) = encodeBlockers(OrderedSet(b1, b2))
