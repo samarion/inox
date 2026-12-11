@@ -70,6 +70,66 @@ trait TemplateGenerator { self: Templates =>
     * body of the function where their polarity is known: the simplifier inlines the calls of the
     * function, for the polarity of its quantifiers, and keeps the equalities of the sort (see
     * `FormulaSimplifier.inlines`). */
+  /** Instances of the assumed quantifier `forall` that its matchers miss, where it reads sets, bags
+    * or maps at one of its variables `y`, from collections that don't depend on its variables:
+    *
+    *  - the instances at the keys and elements that build these collections. A read of an inserted
+    *    or updated collection only matches the reads of the collection it is built from.
+    *  - an instance at a fresh value outside the sets and bags that it reads, when the type of `y`
+    *    is infinite. Sets and bags are finite, so the quantifier holds at such a value, and its
+    *    instance stands for all the values that no matcher reads, where these collections don't
+    *    contain `y`. The fresh ground of the quantifier (see [[QuantificationTemplates]]) only does
+    *    when the sets and bags are functions, which may contain all its values. */
+  private def collectionInstances(forall: Forall): Seq[(Option[Variable], Expr)] = {
+    val Forall(params, body) = forall
+    val quantified = params.map(_.toVariable).toSet
+    def independent(e: Expr): Boolean = (exprOps.variablesOf(e) & quantified).isEmpty
+
+    params.flatMap { vd =>
+      val y = vd.toVariable
+      val reads = exprOps.collect[Expr] {
+        case ElementOfSet(`y`, c) if independent(c) => Set(c)
+        case MultiplicityInBag(`y`, c) if independent(c) => Set(c)
+        case MapApply(c, `y`) if independent(c) => Set(c)
+        case _ => Set.empty
+      } (body).toSeq
+
+      def instance(value: Expr): Expr = {
+        val inst = exprOps.replaceFromSymbols(Map(y -> value), body)
+        val rest = params.filterNot(_ == vd)
+        if (rest.isEmpty) inst else Forall(rest, inst)
+      }
+
+      val keys = reads.flatMap(c => exprOps.collect[Expr] {
+        case SetAdd(_, k) => Set(k)
+        case FiniteSet(elems, _) => elems.toSet
+        case BagAdd(_, k) => Set(k)
+        case FiniteBag(elems, _) => elems.map(_._1).toSet
+        case MapUpdated(_, k, _) => Set(k)
+        case FiniteMap(pairs, _, _, _) => pairs.map(_._1).toSet
+        case _ => Set.empty
+      } (c)).distinct
+
+      val finite = reads.filter(c => c.getType match {
+        case _: SetType | _: BagType => true
+        case _ => false
+      })
+
+      val outside = vd.tpe match {
+        case (_: IntegerType | _: RealType | _: StringType) if finite.nonEmpty =>
+          val o = Variable.fresh("outside", vd.tpe, true)
+          val notIn = finite.map(c => c.getType match {
+            case _: SetType => Not(ElementOfSet(o, c))
+            case _ => Equals(MultiplicityInBag(o, c), IntegerLiteral(0))
+          })
+          Seq(Some(o) -> andJoin(notIn :+ instance(o)))
+        case _ => Seq.empty
+      }
+
+      keys.map(k => None -> instance(k)) ++ outside
+    }
+  }
+
   private def inlinedEquality(id: Identifier): Boolean =
     formulaSimplifier(using PurityOptions(context)).inlines(id)
 
@@ -957,9 +1017,12 @@ trait TemplateGenerator { self: Templates =>
                 registerQuantification(template)
                 // the literal that stands for the quantifier of the conjunct in the source
                 if (!p) storeMeaning(res, forall)
+                val instances = if (!p) Seq.empty else collectionInstances(forall)
+                for ((o, _) <- instances) o.foreach(storeExpr)
+                val encodedInstances = instances.map { case (_, inst) => rec(pathVar, inst, Some(true)) }
                 // an axiom holds where evaluation reaches it, and its instantiations are its
                 // templates' (see [[QuantificationTemplate]])
-                (res, if (p) Assume(forall, BooleanLiteral(true)) else res)
+                (andJoin(res +: encodedInstances), if (p) Assume(forall, andJoin(instances.map(_._2))) else res)
               case None =>
                 val (res, negTemplate) = QuantificationTemplate(pathVar -> encodedCond(pathVar), false, forall, localSubst)
 
@@ -1414,10 +1477,14 @@ trait TemplateGenerator { self: Templates =>
           storeGuarded(newBool1, newExpr)
           // the source states the element's typing first: the assumptions in it hold wherever the
           // set is not empty, whether or not the rest lies in the set's type
+          // the element is read from the set, so that the quantifiers that read the set are
+          // instantiated with each of its elements
           val parts = assuming(newBool2, Equals(expr, SetUnion(FiniteSet(Seq(elemExpr), base), restExpr))) {
+           assuming(newBool2, ElementOfSet(elemExpr, expr)) {
             val rest = rec(newBool2, tpe, restExpr, state.copy(recurseSet = false))
             val elem = rec(newBool2, base, elemExpr, state)
             Check(and(rest.result, elem.result), and(elem.source, rest.source))
+           }
           }
           storeDefinition(newBool2, newExpr, parts.result, IfExpr(condVar, BooleanLiteral(true), parts.result))
 
@@ -1454,9 +1521,11 @@ trait TemplateGenerator { self: Templates =>
           storeGuarded(newBool1, newExpr)
           val parts = assuming(newBool2, Equals(expr, BagUnion(FiniteBag(Seq((elemExpr, multExpr)), base), restExpr))) {
             assuming(newBool2, GreaterThan(multExpr, IntegerLiteral(0))) {
+             assuming(newBool2, GreaterThan(MultiplicityInBag(elemExpr, expr), IntegerLiteral(0))) {
               rec(newBool2, tpe, restExpr, state.copy(recurseBag = false)) and
               rec(newBool2, base, elemExpr, state) and
               rec(newBool2, IntegerType(), multExpr, state)
+             }
             }
           }
           storeDefinition(newBool2, newExpr, parts.result, IfExpr(condVar, BooleanLiteral(true), parts.result))
