@@ -1676,7 +1676,10 @@ trait TemplateGenerator { self: Templates =>
                 val fieldSubst = tcons.fields.map(vd => vd -> ADTSelector(expr, vd.id)).toOrderedMap
                 val recProps = Check.and(tcons.fields.map { vd =>
                   val fieldType = typeOps.replaceFromSymbols(fieldSubst, vd.tpe)
-                  rec(newBool, fieldType, ADTSelector(expr, vd.id), fieldState.copy(recurseAdt = false))
+                  // the representation of a quotient is the whole of its value, so it is
+                  // unfolded as far as the value itself would be
+                  val recurseAdt = sort.definition.isQuotient && state.recurseAdt
+                  rec(newBool, fieldType, ADTSelector(expr, vd.id), fieldState.copy(recurseAdt = recurseAdt))
                 }*)
 
                 defineBlocker(and(pathVar, isCons(expr, tcons.id)), newBool)

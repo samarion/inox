@@ -28,7 +28,7 @@ import Lowering.{Entry, entry}
   * (bag.union a b)             is  (Bag (Node 0 <a> <b>))
   * (bag.difference a b)        is  (Bag (Node 1 <a> <b>))
   * (bag.intersection a b)      is  (Bag (Node 2 <a> <b>))
-  * (bag.multiplicity e b)      is  (get b e)
+  * (bag.multiplicity e b)      is  (treeGet <b> e)
   * (bag.singleton k v)         is  (Bag (ite false Leaf (Node 0 Leaf <elem>)))
   * }}}
   * where `<elem>` is `(Elem k v)` when `v` is a positive literal, `Leaf` when it is another
@@ -378,8 +378,8 @@ object Encoders {
         case None => no(in, out)
       }
       case (SList(List(Atom("bag.multiplicity"), e, b)), SList(List(SList(List(Atom("as"), g, SList(List(_)))), b2, e2))) if encoders("bags") =>
-        if (!theory(g, "function", "get")) no(in, out)
-        relate(b, b2, bound); relate(e, e2, bound)
+        if (!theory(g, "function", "treeGet")) no(in, out)
+        operand(b, b2, bound); relate(e, e2, bound)
       case (SList(Atom("bag.multiplicity") :: _), _) if encoders("bags") => no(in, out)
 
       // the merge of two maps

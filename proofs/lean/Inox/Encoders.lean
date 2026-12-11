@@ -23,7 +23,7 @@ The check knows the encoders `propositions`, which changes no term, `bags` and `
     (bag.union a b)             is  (Bag (Node 0 <a> <b>))
     (bag.difference a b)        is  (Bag (Node 1 <a> <b>))
     (bag.intersection a b)      is  (Bag (Node 2 <a> <b>))
-    (bag.multiplicity e b)      is  (get b e)
+    (bag.multiplicity e b)      is  (treeGet <b> e)
     (bag.singleton k v)         is  (Bag (ite false Leaf (Node 0 Leaf <elem>)))
 
 where `<elem>` is `(Elem k v)` when `v` is a positive literal, `Leaf` when it is another literal,
@@ -324,7 +324,7 @@ partial def relate (r : Relation) (i o : Sexp) (bound : List (String × String))
     else if bags && h == "bag.multiplicity" then
       match args, outs with
       | [e, b], [.expr [.atom "as", g, .expr [_]], b2, e2] =>
-        if r.theory g "function" "get" then do r.relate b b2 bound; r.relate e e2 bound
+        if r.theory g "function" "treeGet" then do r.operand b b2 bound; r.relate e e2 bound
         else no i o
       | _, _ => no i o
     else if bags && bagOps.contains h then no i o

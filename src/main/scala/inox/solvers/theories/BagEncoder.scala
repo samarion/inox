@@ -208,7 +208,10 @@ def bagEnc(sourceProgram: Program)
 
       case MultiplicityInBag(elem, bag) =>
         val BagType(base) = bag.getType: @unchecked
-        Get(transform(base))(transform(bag), transform(elem)).copiedFrom(e)
+        // the tree of the bag is read directly, so that the multiplicity unfolds as early as it
+        // would on a tree
+        val newBase = transform(base)
+        E(TreeGetID)(newBase)(operand(newBase)(transform(bag)), transform(elem)).copiedFrom(e)
 
       case BagIntersection(b1, b2) =>
         val BagType(base) = b1.getType: @unchecked
