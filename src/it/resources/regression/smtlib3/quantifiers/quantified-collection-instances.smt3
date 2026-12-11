@@ -1,5 +1,6 @@
 ; A quantifier that reads a set or a map at its quantified variables is instantiated at the keys
-; of the sets and maps it reads, and at an integer outside of its sets, since sets are finite.
+; of the sets and maps it reads, and at an element outside of its sets of integers, reals or strings,
+; which are infinite, while the sets are finite.
 (set-info :status unsat)
 ; a singleton set does not contain every integer
 (push 1)
@@ -25,5 +26,15 @@
 (pop 1)
 (push 1)
 (assert (forall ((y Int)) (= (select (store ((as const (Array Int Int)) 0) 1 5) y) 0)))
+(check-sat)
+(pop 1)
+; the reals and the strings are infinite too
+(push 1)
+(assert (forall ((y Real)) (member y (insert (as emptyset Real) 1.0))))
+(check-sat)
+(pop 1)
+(declare-const u (Set String))
+(push 1)
+(assert (forall ((y String)) (member y u)))
 (check-sat)
 (pop 1)

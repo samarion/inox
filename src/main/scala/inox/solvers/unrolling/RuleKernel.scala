@@ -161,11 +161,11 @@ trait RuleKernel { self: Templates =>
     case Decreases(blocker: Encoded, decrease: Encoded, unless: Option[Encoded])
 
     /** `start ==> !(element in set)` for each set of `sets`, where `element` is a fresh symbol of
-      * the integers, of which there are infinitely many, and the sets, of elements of type
-      * `elemType`, don't depend on it.
+      * type `elemType`, the integers, the reals or the strings, of which there are infinitely many,
+      * and the sets, of elements of type `elemType`, don't depend on it.
       *
-      * Sets are finite, so finitely many of them don't contain all the integers: interpreting
-      * `element` as one that none of them contains satisfies the clauses (see
+      * Sets are finite, so finitely many of them don't contain all the values of `elemType`:
+      * interpreting `element` as one that none of them contains satisfies the clauses (see
       * [[QuantificationTemplates.CollectionReads]]). */
     case Outside(start: Encoded, element: Encoded, elemType: Type, sets: Seq[Encoded])
 

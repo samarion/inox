@@ -110,8 +110,9 @@ the keys and elements that the query reads.
   sets and bags), so each instance is `τ(t) ⇒ p[x/t]`. When it reads a map,
   set or bag built from keys (`SetAdd`, `MapUpdated`, literals), it is also
   instantiated at these keys, which no matcher reads otherwise. When it reads
-  integer sets at a quantified variable, it is instantiated at a fresh integer
-  that none of these sets contains (`Rule.Outside`), as the sets are finite.
+  sets of integers, reals or strings at a quantified variable, it is
+  instantiated at a fresh element that none of these sets contains
+  (`Rule.Outside`), as the sets are finite and these types are not.
 - **Negative polarity** (assumed false). The quantifier gets a fresh skolem
   constant `c` and the clause `τ(c) ∧ ¬p[x/c]`.
 - **Unknown polarity**, for example under an equality. Both templates are

@@ -738,11 +738,11 @@ def clauses : Step → List Term
 
 end Step
 
-/-- `c` is a constant of the integers, which are infinitely many, so that it can be none of the
-members of finitely many sets. -/
+/-- `c` is a constant of the integers, the reals or the strings, which are infinitely many, so that
+it can be none of the members of finitely many sets. -/
 def outsideB (c : Term) : Bool :=
   match __eo_to_smt c with
-  | .UConst _ T => decide (T = SmtType.Int)
+  | .UConst _ T => decide (T = SmtType.Int ∨ T = SmtType.Real ∨ T = SmtType.Seq SmtType.Char)
   | _ => false
 
 /-- `q` is a quantifier `(forall ((x T)) F)` of one variable, and `ψ` its instance at the constant

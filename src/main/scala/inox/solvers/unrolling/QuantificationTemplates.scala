@@ -264,7 +264,7 @@ trait QuantificationTemplates { self: Templates =>
     val outside = reads.map(_._1).distinct.flatMap { v =>
       val sets = reads.collect { case (`v`, c) if c.getType.isInstanceOf[SetType] => encoder(c) }.distinct
       v.tpe match {
-        case IntegerType() if sets.nonEmpty => Seq(v.tpe -> sets)
+        case IntegerType() | RealType() | StringType() if sets.nonEmpty => Seq(v.tpe -> sets)
         case _ => Seq.empty
       }
     }
