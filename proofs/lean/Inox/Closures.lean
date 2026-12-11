@@ -2862,6 +2862,70 @@ theorem refinesT_PropImplies_2 (hO : O.Sound) {Fs : List Fact} {a b b' : Expr}
   · cases ht
   · cases ht
 
+/-- The truth of a Boolean assumption whose condition holds: that of the value of its body. -/
+theorem ftruth_assume {n : Int} {env : Env} {c b : Expr}
+    (hc : feval_boolA (asmC noGraph O P) noGraph O P n env c = .Ok true) :
+    ftruth noGraph O P n env (.Assume c b) =
+      Inox.FMono.leafT (feval noGraph O P n env b) fun t penv =>
+        if n ≤ 0 then .OutOfFuel else if Inox.FMono.propForm t then ftruth noGraph O P (n - 1) penv t
+        else .Stuck := by
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (e := .Assume c b) rfl, fevalA]
+  simp only [hc, dite_true]
+
+/-- The truth of the value of `b`, read as `ftruth_assume` reads it, at a fuel. -/
+theorem leaf_truth {n : Int} {env : Env} {b : Expr} {r : Bool}
+    (h : Inox.FMono.leafT (feval noGraph O P n env b) (fun t penv =>
+        if n ≤ 0 then .OutOfFuel else if Inox.FMono.propForm t then ftruth noGraph O P (n - 1) penv t
+        else .Stuck) = .Ok r) :
+    ∃ m, m ≤ n ∧ ftruth noGraph O P m env b = .Ok r := by
+  by_cases hp : Inox.FMono.propForm b = true
+  · rw [Inox.FMono.feval_propForm hp] at h
+    simp only [Inox.FMono.leafT] at h
+    split at h
+    · cases h
+    · rw [if_pos hp] at h; exact ⟨n - 1, by omega, h⟩
+  · refine ⟨n, le_refl _, ?_⟩
+    rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (by simpa using hp)]
+    exact h
+
+/-- The converse of `leaf_truth`, at each fuel from some on. -/
+theorem truth_leaf (hO : O.Sound) {m : Int} {env : Env} {b : Expr} {r : Bool}
+    (h : ftruth noGraph O P m env b = .Ok r) :
+    ∀ n, m + 1 ≤ n → Inox.FMono.leafT (feval noGraph O P n env b) (fun t penv =>
+        if n ≤ 0 then .OutOfFuel else if Inox.FMono.propForm t then ftruth noGraph O P (n - 1) penv t
+        else .Stuck) = .Ok r := by
+  intro n hn
+  by_cases hp : Inox.FMono.propForm b = true
+  · rw [Inox.FMono.feval_propForm hp]
+    simp only [Inox.FMono.leafT]
+    rw [if_neg (by omega), if_pos hp]
+    exact truth_up hO (by omega) h
+  · have h' := truth_up hO (show m ≤ n by omega) h
+    rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (by simpa using hp)] at h'
+    exact h'
+
+/-- A step in the body of a Boolean assumption, at the position of a proposition. -/
+theorem refinesT_Assume_2 (hO : O.Sound) {Fs : List Fact} {c b b' : Expr}
+    (h : RefinesT O P Fs b b') : RefinesT O P Fs (.Assume c b) (.Assume c b') := by
+  intro fuel env r hF ht
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (e := .Assume c b) rfl] at ht
+  have hc : feval_boolA (asmC noGraph O P) noGraph O P fuel env c = .Ok true := by
+    rw [fevalA] at ht
+    cases hb : feval_boolA (asmC noGraph O P) noGraph O P fuel env c with
+    | Ok x =>
+      cases x
+      · rw [hb] at ht; simp at ht; cases ht
+      · rfl
+    | Stuck => rw [hb] at ht; cases ht
+    | OutOfFuel => rw [hb] at ht; cases ht
+  rw [← Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (e := .Assume c b) rfl, ftruth_assume hc] at ht
+  obtain ⟨m, hmn, hm⟩ := leaf_truth ht
+  obtain ⟨m', hm'⟩ := h fuel env r hF (truth_up hO hmn hm)
+  let N : Int := ((fuel.toNat + m'.toNat + 1 : Nat) : Int)
+  have hcN : feval_boolA (asmC noGraph O P) noGraph O P N env c = .Ok true :=
+    (Inox.FMono.le_bool (Inox.FMono.feval_mono_all hO (show fuel ≤ N by omega) c env)).ok hc
+  exact ⟨N, by rw [ftruth_assume hcN]; exact truth_leaf hO hm' N (by omega)⟩
+
 /-- A quantifier of a ground Boolean body `c`, whose value is `x`, holds or fails as `x` says,
 unless it holds over parameters whose types may have no values. -/
 theorem forall_ground (hO : O.Sound) {n : Nat} {ps : List Param} {c : Expr} {x y : Bool}
@@ -3323,6 +3387,8 @@ def rewriteT (r : List Fact → Expr → Option Expr)
   | _, 2 :: p, .PropNot (.Forall ps (.Not b)) =>
     (fb [] p b).map fun b' => .PropNot (.Forall ps (.Not b'))
   | _, 2 :: p, .Forall ps b => (rewriteT r fb (paramFacts ps) p b).map (.Forall ps ·)
+  | Fs, 2 :: p, .Assume c b =>
+    ((rewriteT r fb Fs p b).map (.Assume c ·)).or (fb Fs (2 :: p) (.Assume c b))
   | Fs, (i + 1) :: p, .PropAnd es => (atIdx (rewriteT r fb Fs p) i es).map .PropAnd
   | Fs, (i + 1) :: p, .PropOr es => (atIdx (rewriteT r fb Fs p) i es).map .PropOr
   | Fs, 1 :: p, .PropImplies a b => (rewriteT r fb Fs p a).map (.PropImplies · b)
@@ -3354,6 +3420,10 @@ theorem rewriteT_refines (hO : O.Sound) {r : List Fact → Expr → Option Expr}
         (refinesX_of_G (refinesX_Not (refinesG_of (hfb _ _ _ _ hb))))))
     · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
       exact refinesT_ForallP hO (rewriteT_refines hO hr hfb _ _ _ _ hb)
+    · rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
+      · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
+        exact refinesT_Assume_2 hO (rewriteT_refines hO hr hfb _ _ _ _ hb)
+      · exact refinesT_of hO (hfb _ _ _ _ h)
     · obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
       obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
       exact refinesT_PropAnd hO hd (rewriteT_refines hO hr hfb _ _ _ _ ht')
