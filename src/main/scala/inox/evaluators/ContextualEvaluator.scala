@@ -75,6 +75,7 @@ trait ContextualEvaluator extends Evaluator {
       val values = exprOps.variablesOf(ex).iterator.map(_.toVal).flatMap { vd =>
         rctx.mappings.get(vd).map(v => vd -> modelValue(v)(using modelRctx))
       }.toOrderedMap
+      startEvaluation(values.values)(using rctx.newVars(values))
       EvaluationResults.Successful(e(ex)(using rctx.newVars(values)))
     } catch {
       case EvalError(msg) =>
@@ -89,6 +90,9 @@ trait ContextualEvaluator extends Evaluator {
   }
 
   protected def e(expr: Expr)(using rctx: RC, gctx: GC): Value
+
+  /** Called before an expression is evaluated, with the values that the model gives to its variables. */
+  protected def startEvaluation(values: Iterable[Expr])(using rctx: RC, gctx: GC): Unit = ()
 
   /** The model value `v` in the form the evaluator gives to the values it builds. */
   protected def modelValue(v: Expr)(using rctx: RC, gctx: GC): Expr = v

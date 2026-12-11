@@ -1400,6 +1400,17 @@ trait SymbolOps extends TypeOps { self =>
   }
 
 
+  /** Whether `e` selects a field of a value of a quotient (see [[Definitions.IsQuotient]]): the
+    * simplifiers neither select it from a construction nor evaluate it, and leave it to the
+    * solvers and the evaluator to say what the value is read as. */
+  def isQuotientRep(e: Expr): Boolean = e match {
+    case ADTSelector(adt, _) => adt.getType match {
+      case tpe: ADTType => lookupSort(tpe.id).exists(_.isQuotient)
+      case _ => false
+    }
+    case _ => false
+  }
+
   /** Simplifies the provided adt selector.
     * @see [[Expressions.ADTSelector ADTSelector]]
     */
@@ -1407,7 +1418,9 @@ trait SymbolOps extends TypeOps { self =>
     adt match {
       case a @ ADT(id, tps, fields) =>
         val cons = a.getConstructor
-        if (!cons.sort.hasInvariant && cons.fields.exists(_.id == selector) && fields.forall(isAlwaysPure)) {
+        // the representative of a quotient's class is only equivalent to the representation it was built from
+        if (!cons.sort.hasInvariant && !cons.sort.definition.isQuotient &&
+            cons.fields.exists(_.id == selector) && fields.forall(isAlwaysPure)) {
           fields(cons.definition.selectorID2Index(selector))
         } else {
           ADTSelector(adt, selector).copiedFrom(adt)

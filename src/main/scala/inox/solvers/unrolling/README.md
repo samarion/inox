@@ -52,7 +52,7 @@ between the two:
 | Implications and equalities between blockers | `BlockerGraph.scala` |
 | Conjunctions and disjunctions that grow with the unrolling (`OpenAnd`, `OpenOr`), and the assumptions that they are complete | `OpenJunctions.scala` |
 | Partial functions: the failure literals of calls and applications | `PartialFunctions.scala` |
-| Custom equality on datatypes (`ADTSort.equality`), unfolded like calls | `EqualityTemplates.scala` |
+| Quotients (`ADTSort.quotient`), whose values the solver compares with its own equality: constructions as first-order functions, the classes of free values, the pairwise equivalence of the representations, and the reads of representatives, as built in congruent functions | `QuotientTemplates.scala` |
 | Uninterpreted calls, as applications of free functions (constants when nullary) | `TemplateGenerator.uninterpretedFunction` |
 | The check/unroll loop and model extraction | `UnrollingSolver.scala` |
 | What the solver sees of the templates: `unfolding`, `witnesses`, `quantifiers` and `model` | `SolverFacades.scala` |

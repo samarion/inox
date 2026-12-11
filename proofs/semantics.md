@@ -566,11 +566,17 @@ does.
 Equality compares values structurally, from left to right, and stops at the
 first difference, except for sets, bags and maps, which are equal when they
 have the same contents, functions, which are compared as the program says
-(see Quantifiers below), and the values of a sort that has an equality, which
-are compared by calling its equality on them, at the type arguments of the
-first one, with the fuel of the evaluation: they are equal when it evaluates
-to `true` and differ when it evaluates to `false`. Comparing them runs out of
-fuel when the call does, and gets stuck when it gives anything else. Values of
+(see Quantifiers below), and the values of a quotient. A quotient is a sort
+that has an equivalence, a function over the type of the one field of its one
+constructor: a value of the sort stands for the class of the field it was
+built with, its representation. Two of its values are compared by calling the
+equivalence on their representations, at the type arguments of the first one,
+with the fuel of the evaluation: they are equal when it evaluates to `true`
+and differ when it evaluates to `false`. Comparing them runs out of fuel when
+the call does, and gets stuck when it gives anything else, or when a value
+doesn't have one field. Selecting the field of a value gives the
+representation that it was built with, so a function can tell equal values
+apart: it is congruent when it doesn't. Values of
 different kinds, such as an integer and a boolean, or a tuple and a value of a
 sort, are not compared: comparing them gets stuck, since a program that has
 its types never compares them. So
@@ -629,10 +635,16 @@ environment of type parameters where it was built.
     ((ADTV d _ ys)
       (match (sort-equality P c)
         ((Some f)
-          (let! ((r (call P fuel f tps (Nil) (Cons a (Cons b (Nil))))))
-            (match r
-              ((BoolV same) (Ok same))
-              (_ (Stuck)))))
+          (match xs
+            ((Cons x (Nil))
+              (match ys
+                ((Cons y (Nil))
+                  (let! ((r (call P fuel f tps (Nil) (Cons x (Cons y (Nil))))))
+                    (match r
+                      ((BoolV same) (Ok same))
+                      (_ (Stuck)))))
+                (_ (Stuck))))
+            (_ (Stuck))))
         ((None) (if (= c d) (values-eq P fuel xs ys) (Ok false)))))
     (_ (Stuck))))
 

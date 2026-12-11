@@ -183,11 +183,19 @@ class Printer(prog: InoxProgram, ctx: inox.Context, writer: Writer) extends tip.
 
   override protected def declareSortProperties(adts: Seq[ADTSort]): Unit = {
     super.declareSortProperties(adts)
-    for (sort <- adts; fd <- sort.equality) {
+    for (sort <- adts; fd <- sort.quotient) {
       val Sort(SMTIdentifier(sortSym, _), _) = declareSort(ADTType(sort.id, sort.typeArgs)): @unchecked
       emit(DatatypeEquality(sortSym, declareFunction(fd.typed)))
+      if (sort.flags.contains(program.trees.Congruent)) emit(Commands.Congruent(sortSym))
+    }
+    // the functions that are declared and that read the values of quotients as they are built
+    for ((tfd, sym) <- functions.iterator.toSeq.sortBy(_._1.id.globalId)
+         if tfd.fd.flags.contains(program.trees.Congruent) && congruent.add(tfd.id)) {
+      emit(Commands.Congruent(sym))
     }
   }
+
+  private val congruent = scala.collection.mutable.LinkedHashSet.empty[Identifier]
 
   override protected def toSMT(e: Expr)(using bindings: Map[Identifier, Term]): Term = e match {
     // The negation of a quantifier is printed as such, and not as an existential quantifier as
