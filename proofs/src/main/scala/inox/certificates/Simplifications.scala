@@ -949,6 +949,37 @@ object Simplifications {
           case SList(Atom("and") :: ps) => ps.flatMap(conjuncts)
           case _ => List(p)
         }
+        /** The assumptions that the solver lifts out of `t` into `t2` (`liftAssumptions` of
+          * `TemplateGenerator`), each under the conditions `conds` on its way, which, like it,
+          * read none of the parameters `bound` of the quantifiers on its way, or `None`. */
+        def lifted(conds: List[SExpr], bound: Set[String], t: SExpr, t2: SExpr): Option[List[SExpr]] = {
+          def implied(q: SExpr): SExpr = conds match {
+            case Nil => q
+            case List(c) => SList(List(Atom("=>"), c, q))
+            case cs => SList(List(Atom("=>"), SList(Atom("and") :: cs), q))
+          }
+          def operands(es: List[SExpr], es2: List[SExpr], conds: List[SExpr]): Option[List[SExpr]] = (es, es2) match {
+            case (Nil, Nil) => Some(Nil)
+            case (e :: es, e2 :: es2) => for {
+              l1 <- lifted(conds, bound, e, e2)
+              l2 <- operands(es, es2, conds ++ conjuncts(e))
+            } yield l1 ++ l2
+            case _ => None
+          }
+          val step = (t, t2) match {
+            case (SList(List(Atom("assume"), q, b)), _) if (conds.flatMap(c => free(c)).toSet ++ free(q) intersect bound).isEmpty =>
+              lifted(conds ++ conjuncts(q), bound, b, t2).map(implied(q) :: _)
+            case (SList(List(Atom("forall"), vars @ SList(decls), b)), SList(List(Atom("forall"), vars2, b2))) if vars == vars2 =>
+              lifted(conds, bound ++ decls.collect { case SList(Atom(x) :: _) => x }, b, b2)
+            case (SList(Atom("and") :: es), SList(Atom("and") :: es2)) => operands(es, es2, conds)
+            case (SList(List(Atom("=>"), a, b)), SList(List(Atom("=>"), a2, b2))) => for {
+              l1 <- lifted(conds, bound, a, a2)
+              l2 <- lifted(conds ++ conjuncts(a), bound, b, b2)
+            } yield l1 ++ l2
+            case _ => None
+          }
+          step.orElse(if (t == t2) Some(Nil) else None)
+        }
         for ((n, t) <- pairs) (n, t) match {
           case (Atom(x), _) => symbol(x)
           case (SList(List(Atom("not"), Atom(x))), _) => symbol(x)
@@ -956,6 +987,14 @@ object Simplifications {
           case (SList(Atom("and") :: xs), _) if symbols(xs) =>
           case (SList(List(Atom("not"), SList(Atom("and") :: xs))), _) if symbols(xs) =>
           case (SList(List(Atom("assume"), q, Atom("true"))), _) if named(q) == t => mustHold(source, n)
+          // a quantifier whose assumptions the solver lifted out of it, under them: it holds where
+          // they and the quantifier without them do, and they hold where it does, as its
+          // parameters, of the sorts of SMT-LIB, have values
+          case (SList(List(Atom("assume"), _, _)), SList(List(Atom("forall"), _, _))) if (assumed(n) match {
+            case (as, Atom("true")) if as.size > 1 =>
+              lifted(Nil, Set(), t, named(as.last)).contains(as.init.map(named(_)))
+            case _ => false
+          }) => mustHold(source, n)
           // an existential quantifier, as the negation of the universal one that must hold
           case (SList(List(Atom("not"), a @ SList(List(Atom("assume"), q, Atom("true"))))), SList(List(Atom("exists"), vars, body)))
               if (named(q) match {
@@ -963,10 +1002,21 @@ object Simplifications {
                 case SList(List(Atom("forall"), `vars`, b)) => body == SList(List(Atom("not"), b))
                 case _ => false
               }) => mustHold(source, a)
-          // a quantifier over a conjunction that must hold, as the quantifiers of its conjuncts
-          case (SList(Atom("and") :: qs), SList(List(Atom("forall"), vars, SList(Atom("and") :: body))))
+          // a quantifier over a conjunction that must hold, as the quantifiers of its conjuncts,
+          // each over the parameters that its conjunct reads, in their order (the sorts of SMT-LIB
+          // have values, so a quantifier over parameters that its body doesn't read holds or fails
+          // as the one without them)
+          case (SList(Atom("and") :: qs), SList(List(Atom("forall"), vars @ SList(decls), SList(Atom("and") :: body))))
               if qs.size == body.size && (qs zip body).forall {
-                case (SList(List(Atom("assume"), q, Atom("true"))), b) => named(q) == SList(List(Atom("forall"), vars, b))
+                case (SList(List(Atom("assume"), q, Atom("true"))), b) => named(q) match {
+                  case SList(List(Atom("forall"), `vars`, `b`)) => true
+                  case SList(List(Atom("forall"), SList(sub), `b`)) =>
+                    val names = decls.collect { case SList(Atom(x) :: _) => x }
+                    val dropped = decls.filterNot(sub.contains).collect { case SList(Atom(x) :: _) => x }.toSet
+                    sub.nonEmpty && names.size == decls.size && names.distinct == names &&
+                      decls.filter(sub.contains) == sub && (free(b) intersect dropped).isEmpty
+                  case _ => false
+                }
                 case _ => false
               } => mustHold(source, n)
           // the equality of a sort is an application of the symbol that the solver made for the

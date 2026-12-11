@@ -25,8 +25,9 @@ where `v` is a value of its sort that Logos reads, `0` or `false`, in place of t
 checker's `(error S')`: the terms of a source are read by Logos. An error of another sort is
 refused.
 
-It refuses a symbol of which the session has no symbol or several, and lambdas, `tuple.unit`,
-bags, string operations and floating points, which it doesn't lower.
+It refuses a symbol of which the session has no symbol, outside of an assumption, which it leaves
+out then, or one of which it has several, and lambdas, bags and string operations, which it
+doesn't lower.
 -/
 
 namespace Inox.Lowering
@@ -36,6 +37,12 @@ open Logos (Sexp)
 abbrev Lower := Except String
 
 def refuse {α : Type} (why : String) : Lower α := .error why
+
+/-- The start of the refusal of a symbol of which the session has no symbol. -/
+def missingPrefix : String := "the session has no "
+
+/-- Whether `why` refuses a symbol of which the session has no symbol. -/
+def missing (why : String) : Bool := why.startsWith missingPrefix
 
 def quoted : Sexp → Bool
   | .atom t => t.startsWith "\""
@@ -249,7 +256,7 @@ def isVariable (bound : Std.HashSet String) (a : String) : Bool :=
 def unique (what : String) (p : Entry → Bool) : Lower Sexp :=
   match t.session.toList.filter p with
   | [e] => pure (.atom e.name)
-  | [] => refuse s!"the session has no {what}"
+  | [] => refuse s!"{missingPrefix}{what}"
   | es => refuse s!"the session has several {what}s: {", ".intercalate (es.map (·.name))}"
 
 /-- The session's sort of the sort `s`. -/
@@ -279,7 +286,11 @@ def same : List String := ["not", "and", "or", "=>", "xor", "=", "distinct", "<"
   "store", "/", "bv2nat", "ite", "select", "str.len", "str.++",
   "fp.lt", "fp.leq", "fp.gt", "fp.geq", "fp.eq", "fp.isNaN", "fp.isZero", "fp.isInfinite", "fp.isNormal",
   "fp.isSubnormal", "fp.isNegative", "fp.isPositive", "fp.neg", "fp.abs", "fp.add", "fp.sub", "fp.mul", "fp.div",
-  "fp.sqrt", "fp.rem", "fp.fma", "fp.roundToIntegral", "fp.min", "fp.max"]
+  "fp.sqrt", "fp.rem", "fp.fma", "fp.roundToIntegral", "fp.min", "fp.max", "fp.to_real"]
+/-- The special floating-point values of SMT-LIB, `(_ +zero e s)` and the like. -/
+def fpSpecials : List String := ["+zero", "-zero", "+oo", "-oo", "NaN"]
+/-- The indexed conversions of floating-point numbers of SMT-LIB. -/
+def fpConversions : List String := ["to_fp", "to_fp_unsigned", "fp.to_sbv", "fp.to_ubv"]
 def setOperations : List (String × String) := [("member", "set.member"), ("subset", "set.subset"),
   ("union", "set.union"), ("intersection", "set.inter"), ("setminus", "set.minus")]
 
@@ -387,7 +398,18 @@ where
     match e with
     | .expr [head@(.expr (.atom "_" :: .atom k :: _)), x] =>
       if ["int2bv", "zero_extend", "sign_extend", "extract"].contains k then pure (.expr [head, ← lower bound x])
+      else if fpConversions.contains k then pure (.expr [head, ← lower bound x])
       else pure (.expr [← t.symbol head none, ← lower bound x])
+    -- floating-point literals and special values, and the conversions of floating-point numbers,
+    -- which are SMT-LIB's own
+    | .expr (.atom "fp" :: args) =>
+      if args.all (fun a => match a with | .atom l => isLiteral l | _ => false) then pure e
+      else pure (applied (← t.symbol (.atom "fp") none) (← args.mapM (lower bound)))
+    | .expr [.atom "_", .atom k, .atom _, .atom _] =>
+      if fpSpecials.contains k then pure e else cannot e
+    | .expr (head@(.expr (.atom "_" :: .atom k :: _)) :: args) =>
+      if fpConversions.contains k then pure (.expr (head :: (← args.mapM (lower bound))))
+      else pure (applied (← t.symbol head none) (← args.mapM (lower bound)))
     | .expr [.atom "let", .expr bs, body] => do
       let bs ← bindings bs
       let values ← bs.mapM fun (x, v) => do pure (Sexp.expr [.atom x, ← lower bound v])
@@ -420,6 +442,12 @@ where
           app "-" [← lower bound stop, ← lower bound start]])
       | _ => pure (app "str.substr" [← lower bound x, ← lower bound start,
           app "-" [← lower bound stop, ← lower bound start]])
+    -- no clause of the session states an assumption of whose symbols it has none, and the
+    -- expression without the assumption has the value of the one with it, wherever it has one
+    | .expr [.atom "assume", c, b] =>
+      match lower bound c with
+      | .ok c' => do pure (app "assume" [c', ← lower bound b])
+      | .error why => if missing why then lower bound b else .error why
     | .expr [.atom "error", s, _] => do
       -- an error is an assumption that never holds, of some value of its sort
       match ← t.lowerSort s with
