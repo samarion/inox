@@ -211,7 +211,6 @@ trait TemplateGenerator { self: Templates =>
     def rec(tpe: Type): Boolean = typeOps.exists {
       case adt: ADTType => adt.getSort.definition.isQuotient ||
         (seen.add(adt) && adt.getSort.constructors.exists(_.fields.exists(vd => rec(vd.tpe))))
-      case _: TypeParameter => true
       case _ => false
     } (tpe)
     rec(tpe)
@@ -227,8 +226,7 @@ trait TemplateGenerator { self: Templates =>
     * the arguments that hold no value of a quotient, as equal values of a quotient may be built
     * from several representations. */
   protected def quotientCallRepresentation(tfd: TypedFunDef, args: Seq[Expr]): Option[Expr] =
-    if (isQuotientType(tfd.getType) && tfd.tps.forall(tp => typeOps.typeParamsOf(tp).isEmpty) &&
-        !tfd.params.exists(vd => mentionsQuotient(vd.tpe))) {
+    if (isQuotientType(tfd.getType) && !tfd.params.exists(vd => mentionsQuotient(vd.tpe))) {
       val (id, ft) = quotientCallFunctions.getOrElseUpdate(tfd.id -> tfd.tps,
         (FreshIdentifier("rep" + tfd.id.name, true), FunctionType(tfd.params.map(_.getType), tfd.getType)))
       Some(UninterpretedCall(id, Seq(), args, ft))
