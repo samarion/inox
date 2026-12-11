@@ -2696,6 +2696,38 @@ theorem refinesT_Forall (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' 
     exact (Inox.FMono.asmC_true_iff hO).2
       ⟨hw, fun vs hvs => let ⟨m, hm⟩ := ht vs hvs; key vs m true hm⟩
 
+/-- A quantifier whose body refines another where the facts of its parameters hold refines the
+quantifier of the other. -/
+theorem refinesT_ForallP (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' : Expr}
+    (h : RefinesT O P (paramFacts ps) b b') : RefinesT O P Fs (.Forall ps b) (.Forall ps b') := by
+  intro fuel env r _ hk
+  rw [Inox.FMono.ftruth_forall] at hk
+  suffices hs : asmC noGraph O P env ps b' = some r from
+    ⟨1, (Inox.FMono.ftruth_forall _ _ _ 1 _ _ _ _).2 hs⟩
+  have key : ∀ vs m x, O.WF (.params_have_types P env vs ps) →
+      O.params_have_types P env vs ps = true → ftinstance noGraph O P m env ps vs b = .Ok x →
+      ∃ m', ftinstance noGraph O P m' env ps vs b' = .Ok x := by
+    intro vs m x hw hvs ha
+    have hd : O.Det (.params_have_types P env vs ps) true := hO.det_true hw hvs
+    cases env with
+    | Env tys vars =>
+    simp only [ftinstanceA] at ha ⊢
+    cases hb : bind_all (param_ids ps) vs with
+    | Ok bs =>
+      rw [hb] at ha
+      simp only at ha ⊢
+      exact h m _ x (paramFacts_hold hO hd hb) ha
+    | _ => rw [hb] at ha; cases ha
+  cases r with
+  | false =>
+    obtain ⟨hw, vs, hvs, m, hm⟩ := (Inox.FMono.asmC_false_iff hO).1 hk
+    obtain ⟨m', hm'⟩ := key vs m false (hw vs) hvs hm
+    exact (Inox.FMono.asmC_false_iff hO).2 ⟨hw, vs, hvs, m', hm'⟩
+  | true =>
+    obtain ⟨hw, ht⟩ := (Inox.FMono.asmC_true_iff hO).1 hk
+    exact (Inox.FMono.asmC_true_iff hO).2
+      ⟨hw, fun vs hvs => let ⟨m, hm⟩ := ht vs hvs; key vs m true (hw vs) hvs hm⟩
+
 theorem all_up (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {es : List Expr} {r : Bool}
     (h : ftruth_all noGraph O P n env es = .Ok r) : ftruth_all noGraph O P m env es = .Ok r := by
   have := truth_up hO hnm (e := .PropAnd es) (by rw [ftruthA]; exact h)
@@ -3290,7 +3322,7 @@ def rewriteT (r : List Fact → Expr → Option Expr)
     (rewriteT r fb [] p b).map fun b' => .PropNot (.Forall ps (.PropNot b'))
   | _, 2 :: p, .PropNot (.Forall ps (.Not b)) =>
     (fb [] p b).map fun b' => .PropNot (.Forall ps (.Not b'))
-  | _, 2 :: p, .Forall ps b => (rewriteT r fb [] p b).map (.Forall ps ·)
+  | _, 2 :: p, .Forall ps b => (rewriteT r fb (paramFacts ps) p b).map (.Forall ps ·)
   | Fs, (i + 1) :: p, .PropAnd es => (atIdx (rewriteT r fb Fs p) i es).map .PropAnd
   | Fs, (i + 1) :: p, .PropOr es => (atIdx (rewriteT r fb Fs p) i es).map .PropOr
   | Fs, 1 :: p, .PropImplies a b => (rewriteT r fb Fs p a).map (.PropImplies · b)
@@ -3321,7 +3353,7 @@ theorem rewriteT_refines (hO : O.Sound) {r : List Fact → Expr → Option Expr}
       exact refinesT_PropNot (refinesT_Forall hO (refinesT_of hO
         (refinesX_of_G (refinesX_Not (refinesG_of (hfb _ _ _ _ hb))))))
     · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refinesT_Forall hO (rewriteT_refines hO hr hfb _ _ _ _ hb)
+      exact refinesT_ForallP hO (rewriteT_refines hO hr hfb _ _ _ _ hb)
     · obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
       obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
       exact refinesT_PropAnd hO hd (rewriteT_refines hO hr hfb _ _ _ _ ht')
