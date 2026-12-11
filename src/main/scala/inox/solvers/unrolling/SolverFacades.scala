@@ -53,8 +53,8 @@ trait SolverFacades { self: Templates =>
 
     /** @see [[QuotientTemplates.modelQuotients]] */
     def ofModel(holds: Encoded => Option[Boolean], value: (Encoded, Type) => Option[Expr], proof: Boolean,
-                equivalent: (ADTType, Expr, Expr) => Option[Boolean]): Clauses =
-      self.modelQuotients(holds, value, proof, equivalent)
+                equivalent: (ADTType, Expr, Expr) => Option[Boolean], evaluated: Expr => Option[Boolean]): Clauses =
+      self.modelQuotients(holds, value, proof, equivalent, evaluated)
 
     /** @see [[QuotientTemplates.equatedQuotients]] */
     def equated(holds: Encoded => Option[Boolean], value: (Encoded, Type) => Option[Expr]): (Clauses, Seq[Encoded]) =
