@@ -242,6 +242,30 @@ def funNote (S : LSig) (Γ : Id → Option (Expr × LK)) (a' : Expr) : Expr → 
         | none => "unbound"
       | _ => "?"
     s!" [fieldKinds {f} = {fk}, fields {S.fields f}, var kind {ak}]"
+  | .UninterpretedCall f tps es =>
+    let body := match a' with
+      | .Assume _ b => b
+      | b => b
+    let g := match body with
+      | .FunctionInvocation g _ _ => g
+      | _ => "?"
+    let args := match S.apps g, body with
+      | some (ks, _), .FunctionInvocation _ _ (_ :: es') =>
+        s!"{((es.zip es').zip ks).map fun ((x, x'), k) => lowersCheck S 1000 Γ x x' k}"
+      | _, _ => "?"
+    let pred := match a', S.apps g, S.urefs.lookup f with
+      | .Assume p' b, some (ks, k0), some (xs, r, pred) => match b with
+        | .FunctionInvocation _ _ (_ :: es') =>
+          let Γr := refCtx xs ks es' r k0 b
+          let sub := match blame S.base Γr 1000 pred p' with
+            | some (x, x') => s!"{ppE 6 x} ~> {ppE 6 x'}"
+            | none => "none"
+          s!"{lowersCheck S.base 1000 Γr pred p' .any} pred {ppE 6 pred}, stops {sub}"
+        | _ => "?"
+      | _, _, _ => "?"
+    s!" [unints {(S.unints f).map (·.2)}, unintsT {(S.unintsT f).isSome}, tps {tps.length}, " ++
+      s!"apps {g} {(S.apps g).isSome}, urefs {(S.urefs.lookup f).isSome}, args {args}, " ++
+      s!"refinement {pred}]"
   | _ => ""
 
 /-- The check of `linkCheckAt` that the variable `y` of the query, of type `T`, is typed as the
@@ -381,7 +405,11 @@ def forallPairs : Nat → Expr → Expr → List (Expr × Expr)
 `linkCheck` that fails, and for the expressions of the query that no constraint is lowered to,
 where the lowering of the constraint at their position stops. -/
 def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : TermSteps) : List String :=
-  let L := Link.choose certificate checked R r
+  let L0 := Link.choose certificate checked R r
+  -- the link where the lowering assumes the refinements of the results of calls, if there are
+  -- some and the link without them fails
+  let L := if !(L0.refsOf R).isEmpty && !linkCheckAt R r { L0 with ur := [] } then
+    L0.withRefs R r else L0
   let S := L.sig R
   let Γ := L.ctx R
   let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
@@ -461,7 +489,17 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
         s!"true={Inox.Joined.trueCheck S M ω' tps 1000 Γ' e b'} " ++
         s!"body={Inox.Lowered.lowersCheck S 1000 (Inox.Joined.uwctx Γ' S.wraps ω' ps) body b' .prim} M={M.length}"
     | _, _ => ""
+  let refStops := L.υ.filterMap fun (f, _) =>
+    if (S.urefs.lookup f).isSome then none else
+    match R.unintTys.find? (·.1 == f) with
+    | some (_, tps, .PiType ps (.RefinementType _ _ pred)) =>
+      some (s!"the refinement of the result of {f} is not assumed: tparams {tps.length}, " ++
+        s!"inst {(L.θs.lookup f).isSome}, params {(param_types ps).map (ppT 3)}, " ++
+        s!"boolExpr {boolExpr R.funs pred}, held {heldE (heldSet R.funs) pred}: {ppE 6 pred}")
+    | some (_, _, T) => if (match T with | .PiType _ (.RefinementType ..) => false | _ => true) then
+        none else none
+    | none => none
   failed.map (s!"fails: {·}") ++ others.map (s!"fails: {·}") ++ stops ++ varStops ++ funStops ++
-    unmatched ++ fdiag
+    refStops ++ unmatched ++ fdiag
 
 end Census

@@ -170,103 +170,6 @@ def pickOk (M : List (Id × List Ty × Id)) (W : Id → Option (Id × Id)) (ω :
     | some (y, _) => tyOk M W (tps.lookup y) (pparam p).2
     | none => (witKind (pparam p).2).isSome
 
-/-- The kind of the values of a predicate of `PureExpr` on the integer `y`: `some true` where they
-are Booleans, `some false` where they are integers, and `none` where they may be neither. -/
-def pureKind (y : Id) : Expr → Option Bool
-  | .Variable z => if z == y then some false else none
-  | .IntegerLiteral _ => some false
-  | .BooleanLiteral _ => some true
-  | .Plus a b | .Minus a b =>
-    if pureKind y a == some false && pureKind y b == some false then some false else none
-  | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b =>
-    if pureKind y a == some false && pureKind y b == some false then some true else none
-  | .Not a => if pureKind y a == some true then some true else none
-  | _ => none
-
-/-- The refinements of a chain of refinements of the integers, innermost first. -/
-def refChain : Ty → Option (List (Id × Expr))
-  | .IntegerType => some []
-  | .RefinementType y t p => (refChain t).map (· ++ [(y, p)])
-  | _ => none
-
-/-- Whether `e` is the literal `true`. -/
-def isTrueLit : Expr → Bool
-  | .BooleanLiteral true => true
-  | _ => false
-
-theorem isTrueLit_eq {e : Expr} (h : isTrueLit e = true) : e = .BooleanLiteral true := by
-  unfold isTrueLit at h; split at h <;> first | rfl | cases h
-
-/-- The conjuncts of a conjunction. -/
-def chainAnds : Expr → List Expr
-  | .And gs => gs
-  | _ => []
-
-/-- What the predicates of the refinements `rs` are lowered to, given the guard `g` of the
-quantifier: `g` itself for one refinement, and the conjuncts of `g` otherwise. -/
-def chainGuards {α : Type} (rs : List α) (g : Expr) : List Expr :=
-  if rs.length = 1 then [g] else chainAnds g
-
-/-- A predicate of `pureKind` on an integer has a value of its kind. -/
-theorem pureKind_eval {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env} {y : Id}
-    {i : Int} (hy : lookup_var (env_vars env) y = .Ok (.IntV i)) :
-    ∀ (e : Expr) (κ : Bool), pureKind y e = some κ → ∃ w, feval G O P fuel env e = .Ok w ∧
-      (κ = true → ∃ c, w = .BoolV c) ∧ (κ = false → ∃ j, w = .IntV j)
-  | e, κ, h => by
-    cases e with
-    | Variable z =>
-      simp only [pureKind] at h
-      split at h
-      · next hz =>
-        cases h
-        simp only [beq_iff_eq] at hz
-        subst hz
-        exact ⟨_, by simp only [fevalA, hy], by simp, fun _ => ⟨i, rfl⟩⟩
-      · cases h
-    | IntegerLiteral n =>
-      simp only [pureKind, Option.some.injEq] at h
-      subst h
-      exact ⟨_, by simp only [fevalA], by simp, fun _ => ⟨n, rfl⟩⟩
-    | BooleanLiteral b =>
-      simp only [pureKind, Option.some.injEq] at h
-      subst h
-      exact ⟨_, by simp only [fevalA], fun _ => ⟨b, rfl⟩, by simp⟩
-    | Plus a b | Minus a b =>
-      simp only [pureKind] at h
-      split at h
-      · next hc =>
-        cases h
-        simp only [Bool.and_eq_true, beq_iff_eq] at hc
-        obtain ⟨wa, ha, -, ha'⟩ := pureKind_eval (G := G) (O := O) (P := P) (fuel := fuel) hy a false hc.1
-        obtain ⟨wb, hb, -, hb'⟩ := pureKind_eval (G := G) (O := O) (P := P) (fuel := fuel) hy b false hc.2
-        obtain ⟨j1, rfl⟩ := ha' rfl
-        obtain ⟨j2, rfl⟩ := hb' rfl
-        exact ⟨_, by simp only [fevalA, ha, hb]; rfl, by simp, fun _ => ⟨_, rfl⟩⟩
-      · cases h
-    | LessThan a b | GreaterThan a b | LessEquals a b | GreaterEquals a b =>
-      simp only [pureKind] at h
-      split at h
-      · next hc =>
-        cases h
-        simp only [Bool.and_eq_true, beq_iff_eq] at hc
-        obtain ⟨wa, ha, -, ha'⟩ := pureKind_eval (G := G) (O := O) (P := P) (fuel := fuel) hy a false hc.1
-        obtain ⟨wb, hb, -, hb'⟩ := pureKind_eval (G := G) (O := O) (P := P) (fuel := fuel) hy b false hc.2
-        obtain ⟨j1, rfl⟩ := ha' rfl
-        obtain ⟨j2, rfl⟩ := hb' rfl
-        exact ⟨_, by simp only [fevalA, ha, hb]; rfl, fun _ => ⟨_, rfl⟩, by simp⟩
-      · cases h
-    | Not a =>
-      simp only [pureKind] at h
-      split at h
-      · next hc =>
-        cases h
-        simp only [beq_iff_eq] at hc
-        obtain ⟨wa, ha, ha', -⟩ := pureKind_eval (G := G) (O := O) (P := P) (fuel := fuel) hy a true hc
-        obtain ⟨c, rfl⟩ := ha' rfl
-        exact ⟨.BoolV (!c), by simp [fevalA, feval_boolA, ha], fun _ => ⟨_, rfl⟩, by simp⟩
-      · cases h
-    | _ => simp [pureKind] at h
-
 /-- Whether `e`, where it holds, is lowered to `b'`, which then holds, where the variables `tps`
 of the query, which its quantifiers bind, are the parameters of the quantifiers of `e` that `ω`
 matches with them. A quantifier of one parameter may also be lowered to `(=> true b')`, where
@@ -299,9 +202,10 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
       match ω.lookup x, refChain T with
       | some k, some rs => pickOk M S.wraps ω tps (.Param x .IntegerType) && !rs.isEmpty &&
           (chainGuards rs g).length == rs.length &&
-          (rs.zip (chainGuards rs g)).all (fun a => pureKind a.1.1 a.1.2 == some true &&
-            lowersCheck S 1000 (uwctx Γ S.wraps ((a.1.1, k) :: ω) [.Param a.1.1 .IntegerType])
-              a.1.2 a.2 .prim) &&
+          (rs.zip (chainGuards rs g)).all (fun a => match predGuard a.1.1 a.1.2 with
+            | some E => lowersCheck S 1000
+                (uwctx Γ S.wraps ((a.1.1, k) :: ω) [.Param a.1.1 .IntegerType]) E a.2 .prim
+            | none => false) &&
           trueCheck S M ω tps n (uwctx Γ S.wraps ω [.Param x .IntegerType]) body b''
       | _, _ => false
     | _, _ => false) ||
@@ -1005,8 +909,12 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               (c = true → O.Det (.holds Ps (env_bind (Env.Env tys vars0) a.1.1 (.IntV i)) a.1.2)
                 true) := by
             rintro ⟨⟨y, p⟩, gy⟩ ha
-            obtain ⟨hκ, hlow⟩ := hcomp _ ha
-            simp only [beq_iff_eq] at hκ hlow
+            have hc0 := hcomp _ ha
+            cases hpg : predGuard y p with
+            | none => simp [hpg] at hc0
+            | some E =>
+            simp only [hpg] at hc0
+            have hlow := hc0
             have huy : uwitVar S.wraps ((y, k) :: ω) y .IntegerType = some (k, .int) := by
               simp [uwitVar, pwitKind, uwitKind, witKind]
             have hall2 : [Param.Param y .IntegerType].all (pickOk M S.wraps ((y, k) :: ω) tps) =
@@ -1026,10 +934,9 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
             simp only [append_env] at hEy
             have htyy : env_types (Env.Env tys (Binding.Binding y (.IntV i) :: vars0)) = [] := by
               simpa [env_types] using hty
-            obtain ⟨w, hev, hwb, -⟩ := pureKind_eval (G := noGraph) (O := O) (P := Ps)
+            obtain ⟨c, hev, hpv⟩ := predGuard_eval (G := noGraph) (O := O) hO (P := Ps)
               (fuel := fuel) (env := Env.Env tys (Binding.Binding y (.IntV i) :: vars0)) (y := y)
-              (i := i) (by simp [env_vars, lookup_var]) p true hκ
-            obtain ⟨c, rfl⟩ := hwb rfl
+              (i := i) (by simp [env_vars, lookup_var]) hpg
             obtain ⟨-, v', rv, hm⟩ :=
               lowers_eval0U hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hNR
                 fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ hlow) B _ env' hEy (.inl htyy) fuel
@@ -1038,7 +945,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
             refine ⟨c, max (max fuel 0 + 2) B, fun f hf => by simp [feval_boolA, hm f hf],
               fun hc => ?_⟩
             subst hc
-            obtain ⟨hhw, hhv⟩ := Inox.Truth.ftruth_holds hO (Inox.FMono.ftruth_of_bool hev)
+            obtain ⟨hhw, hhv⟩ := Inox.Truth.ftruth_holds hO (Inox.FMono.ftruth_of_bool (hpv rfl))
             exact hO.det_true hhw hhv
           obtain ⟨c, N1, hg1, hq⟩ := chainGuard_eval (Q := fun a : Id × Expr =>
               O.Det (.holds Ps (env_bind (Env.Env tys vars0) a.1 (.IntV i)) a.2) true)

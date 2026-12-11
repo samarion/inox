@@ -525,7 +525,14 @@ def lowerSource (s : Source) : Lower Source := do
   match s with
   | .function call body _ => pure (.function (← t.lower {} call) (← t.lower {} body) pairs)
   | .definition call names _ => pure (.function (← t.lower {} call) (← t.lower {} (← t.defined call names)) pairs)
-  | .expression e _ => pure (.expression (← t.lower {} e) pairs)
+  -- a quantifier over refinements is over their bases, guarded by their predicates, as Inox
+  -- means it, while the lowering of its sorts is to their bases (`lowerSort`); where the guards
+  -- can't be lowered (calls of functions that the session doesn't declare), the quantifier as is
+  | .expression e _ =>
+    let e' ← match t.lower {} (guardRefined e) with
+      | .ok e' => pure e'
+      | .error _ => t.lower {} e
+    pure (.expression e' pairs)
 
 /-- `e` where each marker that `meanings` gives a meaning to is replaced by that meaning. -/
 partial def unmark (meanings : List (Sexp × Sexp)) (seen : List Sexp) (e : Sexp) : Sexp :=
