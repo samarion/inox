@@ -1181,7 +1181,9 @@ trait SymbolOps extends TypeOps { self =>
       case Forall(params, _) if !params.forall(vd => certifiablyInhabited(vd.tpe)) => e
       case Assume(pred, body) if (
         ((env `unboundOf` pred) subsetOf vars) &&
-        (env.conditions ++ env.bindings.map(_._2)).forall(isSimple)
+        // the conditions on the way to the assumption are lifted with it: they mustn't read the
+        // parameters of the quantifiers and lambdas on the way either
+        (env.conditions ++ env.bindings.map(_._2)).forall(e => isSimple(e) && ((env `unboundOf` e) subsetOf vars))
       ) =>
         assumptions :+= freshenLocals(env.implies(pred))
         op(body, env `withCond` pred)
