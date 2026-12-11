@@ -140,9 +140,10 @@ trait QuotientTemplates { self: Templates =>
         if (built) clauses else clauses ++ mkClauses1(pathVar, tpe, q, bindings)(using FreeGenerator)
       } finally relatingQuotients = false
 
+      // the value whose representative is read is a value of its type
       val (contents, _) = Template.contents(
         pathVar -> pathVarT, args zip argsT, tmplClauses,
-        source = Some((None, body))
+        source = Some((None, if (built) body else Assume(freeTyping(tpe, q), body)))
       )
 
       val res = new QuotientReadTemplate(tpe, built, contents)
@@ -186,7 +187,7 @@ trait QuotientTemplates { self: Templates =>
 
       val (contents, _) = Template.contents(
         pathVar -> pathVarT, args zip argsT, tmplClauses,
-        source = Some((None, body))
+        source = Some((None, Assume(freeTyping(member.getType, member), body)))
       )
 
       val res = new QuotientMemberTemplate(tpe, contents)
@@ -361,11 +362,15 @@ trait QuotientTemplates { self: Templates =>
       val pathVarT = encodeSymbol(pathVar)
 
       val rep = tpe.getSort.definition.representation.id
-      val call = FunctionInvocation(eqv.id, tpe.tps, Seq(a1, a2).map(ADTSelector(_, rep)))
+      // The representations are read once, outside of the body of an equivalence that
+      // quantifies, where each instance of the quantifier would read them again
+      val reps = Seq(a1, a2).map(a => ValDef.fresh("r", ADTSelector(a, rep).getType))
+      val call = FunctionInvocation(eqv.id, tpe.tps, reps.map(_.toVariable))
       val equivalent = if (inlinedEquality(eqv.id)) call.inlined else call
-      val body =
+      val body = (reps zip Seq(a1, a2)).foldRight[Expr](
         if (equal) IfExpr(Equals(a1, a2), equivalent, BooleanLiteral(true))
         else IfExpr(Equals(a1, a2), BooleanLiteral(true), Not(equivalent))
+      ) { case ((r, a), e) => Let(r, ADTSelector(a, rep), e) }
       val bindings = (args zip argsT).toOrderedMap + (pathVar -> pathVarT)
       relatingQuotients = true
       val tmplClauses = try withBuiltQuotientReads(true)(mkClauses0(pathVar, body, bindings, polarity = Some(true))) finally relatingQuotients = false
@@ -563,9 +568,15 @@ trait QuotientTemplates { self: Templates =>
     quotientManager.state.update(s => s.copy(compared = keys.foldLeft(s.compared) {
       (acc, key) => acc.updated(key, acc.getOrElse(key, Seq.empty) :+ blocker)
     }))
+    // An equivalence that quantifies is said by the half of the relation at the polarity of the
+    // equality, which is not inlined where the equality is
+    val half = pol.filter(_ => inlinedEquality(adt.getSort.definition.quotient.get.id)).toSeq.flatMap { equal =>
+      quotientManager.state.update(s => s.copy(halves = s.halves + (QuotientPair(adt, v1, v2) -> equal)))
+      Rule.Unfold(QuotientHalfTemplate(adt, equal), blocker, Seq(Left(v1), Left(v2)), None).clauses
+    }
     // the values that these must be equal to are compared as well (see [[forcedQuotients]])
     val merged = quotientManager.state.get.merged
-    (for {
+    half ++ (for {
       (v, w) <- Seq(v1 -> v2, v2 -> v1)
       (x, other) <- merged.toSeq if x == v && other != w
       equal <- pol.map(Seq(_)).getOrElse(Seq(true, false))

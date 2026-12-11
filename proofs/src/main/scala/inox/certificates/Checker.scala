@@ -429,10 +429,33 @@ object Checker {
       }
       var instances = 0
 
-      // the value that each symbol of an instance of an expression `(= p e)` is defined as: the
-      // instances that define a symbol as the same value, such as the read of the representation
-      // of a value of a quotient under several blockers, define it alike
-      val definedAs = scala.collection.mutable.Map[SExpr, SExpr]()
+      // the values that the instances of expressions `(= p e)` define each symbol as, with the
+      // blocker of each instance (none for an `Instance` rule): instances that define a symbol as
+      // the same value, such as the read of the representation of a value of a quotient under
+      // several blockers, define it alike, and instances under blockers that can't both hold,
+      // such as the reads of a value in the branches that build it, define it in turn
+      val definedAs = scala.collection.mutable.Map[SExpr, List[(Option[SExpr], SExpr)]]()
+      // the values of the blockers that `Define` rules define, which are conjunctions of literals
+      val blockers = scala.collection.mutable.Map[SExpr, SExpr]()
+      // `b` entails `x`: `x` is `b`, or a literal of what `b` is the conjunction of, or the
+      // conjunction of literals that `b` entails
+      def entails(b: SExpr, x: SExpr, depth: Int = 0): Boolean = depth < 64 && (b == x || (blockers.get(b) match {
+        case Some(SList(Atom("and") :: bs)) => bs.exists(entails(_, x, depth + 1))
+        case _ => false
+      }) || (blockers.get(x) match {
+        case Some(SList(Atom("and") :: xs)) => xs.forall(entails(b, _, depth + 1))
+        case _ => false
+      }))
+      // the negated literals of the conjunction that `b` is
+      def negated(b: SExpr, depth: Int = 0): List[SExpr] = if (depth >= 64) Nil else b match {
+        case SList(List(Atom("not"), x)) => List(x)
+        case _ => blockers.get(b) match {
+          case Some(SList(Atom("and") :: bs)) => bs.flatMap(negated(_, depth + 1))
+          case _ => Nil
+        }
+      }
+      def disjoint(b1: SExpr, b2: SExpr): Boolean =
+        negated(b1).exists(entails(b2, _)) || negated(b2).exists(entails(b1, _))
 
       for (line <- ruleLines) line match {
         case SList(Atom(kind) :: SList(Atom("args") :: args) :: rest) =>
@@ -482,9 +505,15 @@ object Checker {
               for ((symbol, lambda) <- freshSymbols(n)) {
                 val s = subst.getOrElse(symbol, symbol)
                 val value = definitionValue(n).map(substitute(_, subst))
-                val same = value.isDefined && definedAs.get(s) == value
-                introduce(s, s"an instance of template $template", again = lambda || same)
-                value.foreach(definedAs(s) = _)
+                val blocker = if (kind == "Unfold") Some(arguments.one("blocker")) else None
+                // an instance that defines the symbol as the value that each other instance defined
+                // it as, or under a blocker that can't hold with theirs, introduces nothing new
+                val earlier = definedAs.getOrElse(s, Nil)
+                val agrees = value.isDefined && earlier.nonEmpty && earlier.forall { case (b, v) =>
+                  value.contains(v) || (b.isDefined && blocker.isDefined && disjoint(b.get, blocker.get))
+                }
+                if (!agrees) introduce(s, s"an instance of template $template", again = lambda)
+                value.foreach(v => definedAs(s) = earlier :+ (blocker -> v))
               }
               instances += 1
 
@@ -497,7 +526,9 @@ object Checker {
                 fail(s"assert $i, ${clauses(i)}, is not a clause of the $kind rule that names it" +
                   expected.headOption.map(e => s" ($e)").getOrElse(""))
               kind match {
-                case "Define" | "Hypothesis" => introduce(arguments.one("literal"), s"a $kind rule")
+                case "Define" | "Hypothesis" =>
+                  introduce(arguments.one("literal"), s"a $kind rule")
+                  if (kind == "Define" && !arguments.has("guard")) blockers(arguments.one("literal")) = arguments.one("value")
                 case "Root" => introduce(arguments.one("start"), "a Root rule")
                 case _ =>
               }

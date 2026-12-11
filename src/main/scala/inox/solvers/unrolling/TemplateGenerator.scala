@@ -1179,8 +1179,8 @@ trait TemplateGenerator { self: Templates =>
         // The solver compares the values of a quotient, and what their equality means is said
         // here, where they are compared: the other pairs of values wait for a model to relate
         // them (see [[QuotientTemplates]]). When the equivalence quantifies and the polarity of
-        // the equality is known, its body is encoded at that polarity, as for the equalities of
-        // sorts, so its quantifiers are instantiated or skolemized and not both.
+        // the equality is known, its body is encoded at that polarity by the half of the
+        // relation of the values, so its quantifiers are instantiated or skolemized and not both.
         val tpe = e1.getType.asInstanceOf[ADTType]
         val eqv = tpe.getSort.definition.quotient.get
         val re1 = rec(pathVar, e1, None)
@@ -1189,19 +1189,18 @@ trait TemplateGenerator { self: Templates =>
         storeExpr(newExpr)
         storeDefinition(pathVar, newExpr, Equals(re1, re2))
         // the values are equal when the representations that they are built from are equivalent
-        val repId = tpe.getSort.definition.representation.id
-        // The representations are read once, here, and not in the body of an equivalence that
-        // quantifies, where each instance of the quantifier would read them again
-        val reps = withBuiltQuotientReads(true)(Seq(re1, re2).map(re => rec(pathVar, ADTSelector(re, repId), None)))
-        val call = FunctionInvocation(eqv.id, tpe.tps, reps)
         val known = pol.filter(_ => inlinedEquality(eqv.id))
-        val definition = withBuiltQuotientReads(true) {
-          if (known.isDefined) rec(pathVar, call.inlined, pol) else {
-            plainQuotientEqualities = true
-            try rec(pathVar, call, None) finally plainQuotientEqualities = false
-          }
+        // An equivalence that quantifies is said at the known polarity by the half of the relation
+        // of the two values that unfolds where they are compared, whose source states it (see
+        // [[QuotientTemplates.registerQuotientComparison]]), and otherwise by its call here
+        if (known.isEmpty) {
+          val repId = tpe.getSort.definition.representation.id
+          val reps = withBuiltQuotientReads(true)(Seq(re1, re2).map(re => rec(pathVar, ADTSelector(re, repId), None)))
+          val call = FunctionInvocation(eqv.id, tpe.tps, reps)
+          plainQuotientEqualities = true
+          val definition = try withBuiltQuotientReads(true)(rec(pathVar, call, None)) finally plainQuotientEqualities = false
+          storeGuarded(pathVar, Equals(newExpr, definition), "quotient-equality")
         }
-        storeGuarded(pathVar, Equals(newExpr, definition), "quotient-equality")
         storeQuotientComparison(pathVar, tpe, re1, re2, known)
         newExpr
 
