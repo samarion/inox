@@ -3098,22 +3098,24 @@ def typCands (R : InputRead) : List Ty :=
       | _ => []).foldl add acc) (base.foldl add [])
 
 /-- The typing functions of the certificate, with their datatypes of Logos: the functions of
-the equations named `typing.`, of one parameter of a datatype. -/
-def typingSigs (r : TermSteps) : List (Id × Id) :=
+the equations of the names `ns` that Logos reads them with (`typingFunNames`), of one parameter
+of a datatype. -/
+def typingSigs (r : TermSteps) (ns : List String) : List (Id × Id) :=
   (sigsOf r.equations).filterMap fun sg =>
-    if sg.name.startsWith "typing." then match sg.params with
+    if ns.contains sg.name then match sg.params with
       | [(_, .ADTType s' [])] => some (sg.name, s')
       | _ => none
     else none
 
 /-- The typing functions of the link `L`: the instances of `typCands` with the typing functions
-of their datatypes of Logos whose bodies are theirs (`typFnEntryOk`), where those of the fields
-are, `8` deep. -/
-def chooseTypFns (R : InputRead) (r : TermSteps) (L : Link) : List (Ty × Id × Id) :=
+of their datatypes of Logos whose bodies are theirs (`typFnEntryOk`), with their own calls and
+those of the fields of the previous round, `8` rounds. -/
+def chooseTypFns (R : InputRead) (r : TermSteps) (ns : List String) (L : Link) :
+    List (Ty × Id × Id) :=
   let Q := linkProgram R r L
   let M := if dataLinkCheck R L Q L.sortPairs then L.sortPairs else []
-  let A0 := (typingSigs r).flatMap fun (g, s') => (typCands R).map fun T => (T, g, s')
-  (List.range 8).foldl (fun A _ => A0.filter (typFnEntryOk R L Q M A)) A0
+  let A0 := (typingSigs r ns).flatMap fun (g, s') => (typCands R).map fun T => (T, g, s')
+  (List.range 8).foldl (fun A _ => A0.filter fun e => typFnEntryOk R L Q M (e :: A) e) []
 
 /-- The link that the checks are of: that of the certificate's lowering witness where it has
 one, and the one that `pairs` finds otherwise, with the witnesses of the parameters of quantifiers
@@ -3188,12 +3190,13 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
   let L := { L with mg := mergesOf r, cs, μ := L.μ ++ μw, ω, fnT, lm := L.lm ++ lm, gt, fps }
   -- the datatypes of Logos of instances guarded by typing functions are matched with their
   -- instances without refinements, as their fields have none
-  let ts := (typingSigs r).map Prod.snd
+  let ns := typingFunNames checked
+  let ts := (typingSigs r ns).map Prod.snd
   let μ := (L.μ.map fun (T, s') => if ts.contains s' then (erase T, s') else (T, s')).foldl
     (fun acc (T, s') => if acc.any (fun (U, s'') => s'' == s' && tyEq 100 U T) then acc
       else acc ++ [(T, s')]) []
   let L := { L with μ }
-  { L with typFns := chooseTypFns R r L }
+  { L with typFns := chooseTypFns R r ns L }
 
 /-- The function `s` of Logos applies the function values of a type (a dispatcher of the
 reading with the hints for function values): the link answers it with no graph, its parameters
