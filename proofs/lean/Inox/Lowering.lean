@@ -25,8 +25,9 @@ where `v` is a value of its sort that Logos reads, `0` or `false`, in place of t
 checker's `(error S')`: the terms of a source are read by Logos. An error of another sort is
 refused.
 
-It refuses a symbol of which the session has no symbol or several, and lambdas,
-bags and string operations, which it doesn't lower.
+It refuses a symbol of which the session has no symbol, outside of an assumption, which it leaves
+out then, or one of which it has several, and lambdas, bags and string operations, which it
+doesn't lower.
 -/
 
 namespace Inox.Lowering
@@ -36,6 +37,12 @@ open Logos (Sexp)
 abbrev Lower := Except String
 
 def refuse {α : Type} (why : String) : Lower α := .error why
+
+/-- The start of the refusal of a symbol of which the session has no symbol. -/
+def missingPrefix : String := "the session has no "
+
+/-- Whether `why` refuses a symbol of which the session has no symbol. -/
+def missing (why : String) : Bool := why.startsWith missingPrefix
 
 def quoted : Sexp → Bool
   | .atom t => t.startsWith "\""
@@ -249,7 +256,7 @@ def isVariable (bound : Std.HashSet String) (a : String) : Bool :=
 def unique (what : String) (p : Entry → Bool) : Lower Sexp :=
   match t.session.toList.filter p with
   | [e] => pure (.atom e.name)
-  | [] => refuse s!"the session has no {what}"
+  | [] => refuse s!"{missingPrefix}{what}"
   | es => refuse s!"the session has several {what}s: {", ".intercalate (es.map (·.name))}"
 
 /-- The session's sort of the sort `s`. -/
@@ -435,6 +442,12 @@ where
           app "-" [← lower bound stop, ← lower bound start]])
       | _ => pure (app "str.substr" [← lower bound x, ← lower bound start,
           app "-" [← lower bound stop, ← lower bound start]])
+    -- no clause of the session states an assumption of whose symbols it has none, and the
+    -- expression without the assumption has the value of the one with it, wherever it has one
+    | .expr [.atom "assume", c, b] =>
+      match lower bound c with
+      | .ok c' => do pure (app "assume" [c', ← lower bound b])
+      | .error why => if missing why then lower bound b else .error why
     | .expr [.atom "error", s, _] => do
       -- an error is an assumption that never holds, of some value of its sort
       match ← t.lowerSort s with
