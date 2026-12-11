@@ -1146,6 +1146,9 @@ structure TermSteps where
   lambdas : List Equation := []
   /-- the instances of templates: the definitions of their local symbols, and their clauses -/
   instances : List (List Term × List Term) := []
+  /-- the definitions of local symbols of the instances as calls of typing functions, which the
+  unfoldings of these calls in other instances mention -/
+  typingCalls : List Term := []
   /-- the definitions of the symbols that the clauses of every instance may mention -/
   shared : List Term := []
   /-- the base clauses with the assumptions of the source expressions marked (`markAssumes`) -/
@@ -1714,6 +1717,37 @@ def unreachedDefs (fresh : List Step) (defs syms : List Term) : List Term :=
   syms.filterMap fun c =>
     if taken c then none else some (.Apply (.Apply (.UOp .eq) c) (.Boolean false))
 
+/-- The names of the typing functions, as Logos reads them (`typingFunNames`). -/
+structure TypingCalls where
+  names : Std.HashSet SmtEval.native_String
+
+/-- The typing functions named `ns`. -/
+def TypingCalls.ofNames (ns : List String) : TypingCalls :=
+  ⟨Std.HashSet.ofList (ns.map fun n => n.toList.map Char.toNat)⟩
+
+/-- `t` is a call of a typing function. -/
+def TypingCalls.is (c : TypingCalls) (t : Term) : Bool :=
+  match __eo_to_smt t with
+  | .Apply (.UConst n _) _ => c.names.contains n
+  | _ => false
+
+/-- `t` mentions a typing function. -/
+def TypingCalls.mentions (c : TypingCalls) (t : Term) : Bool :=
+  (addClauseNames {} [t]).toList.any c.names.contains
+
+/-- The names that Logos reads the typing functions of the checker (`Inox.typingFnName`) with,
+as `constFunNames`. -/
+def typingFunNames (checked : Checked) : List String := Id.run do
+  let mut i := 0
+  let mut out : List String := []
+  for c in declarations checked do
+    match c with
+    | .expr (.atom "declare-const" :: .atom n :: _) | .expr (.atom "declare-fun" :: .atom n :: _) =>
+      i := i + 1
+      if n.startsWith "typing." then out := s!"@u.{i}" :: out
+    | _ => pure ()
+  return out
+
 /-- The steps of the clauses `terms` of the second parse: the base clauses are the query's
 assumptions, the source expressions of the instances of `expression` kind and the completeness
 assumptions, those of the latter two that mention none of the constants of the steps of the
@@ -1724,6 +1758,7 @@ that can be steps (`addDefinitions`). -/
 def termStepsOf (checked : Checked) (terms : List Term)
     (tups : List SmtEval.native_String := []) (fns : FnHints := {}) :
     Except String TermSteps :=
+  let typingCall := TypingCalls.ofNames (typingFunNames checked)
   let nq := checked.query.length
   let counts := checked.applied.zipIdx.map fun ((k, cs), i) =>
     (if checked.counterexamples.contains i then "Counterexample" else k, cs.length)
@@ -1805,11 +1840,17 @@ def termStepsOf (checked : Checked) (terms : List Term)
     -- `(=> b (= result e))`, which is whether the value is of the type and may be false, as that
     -- of an argument outside of the domain of a function: they are definitions where they can be
     -- steps
+    -- a typing that an instance defines as the call of a typing function (`typingCallsOrTrue`)
+    -- is that call, of which the fact is an unfolding
+    let called (c : Term) : Bool := defs.any fun d => match d with
+      | .Apply (.Apply (.UOp .eq) v) rhs => v == c && typingCall.is rhs
+      | _ => false
     let tagDefs := (facts.zip (factTags checked counts ruleTerms fresh)).filterMap fun (t, tag) =>
       match tag, t with
       | some ("forall", "negated-instance"), .Apply (.Apply (.UOp .eq) _) _ => some t
       | some ("typing", "result"),
-        .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) (.UConst _ _)) _) => some t
+        .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) c@(.UConst _ _)) _) =>
+        if called c then none else some t
       | _, _ => none
     -- the element and the rest that the typing of a set splits a set that is not empty into,
     -- `(=> b (= s (set.union (set.insert e empty) r)))`, are the element that Logos chooses of it
@@ -1852,8 +1893,8 @@ def termStepsOf (checked : Checked) (terms : List Term)
     -- unrolling of a typing, `(ite (is C x) (and tp …) true)`, is that definition, where it can
     -- be a step, and may be true otherwise
     let defd (c : Term) : Bool := defs.any fun d => match d with
-      | .Apply (.Apply (.UOp .eq) _) (.Apply (.Apply (.Apply (.UOp .ite) _) _) (.Boolean true)) =>
-        false
+      | .Apply (.Apply (.UOp .eq) _) rhs@(.Apply (.Apply (.Apply (.UOp .ite) _) _) (.Boolean true)) =>
+        typingCall.mentions rhs
       | .Apply (.Apply (.UOp .eq) v) _ => v == c
       | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) v) _) => v == c
       | _ => false
@@ -1876,6 +1917,9 @@ def termStepsOf (checked : Checked) (terms : List Term)
           facts, derived, equations := eqs, tuples := tups,
           lambdas := lams,
           instances := instances.1, shared := trues, axioms := axioms.length,
+          typingCalls := defs.filter fun d => match d with
+            | .Apply (.Apply (.UOp .eq) _) rhs => typingCall.is rhs
+            | _ => false,
           expressions := exprs.length,
           completeBase := completeBase.length,
           kinds := factKinds checked counts ruleTerms (fresh ++ fresh0) ++
@@ -1942,19 +1986,6 @@ def fpFunNames (checked : Checked) : List (String × String) := Id.run do
     | .expr (.atom "declare-const" :: .atom n :: _) | .expr (.atom "declare-fun" :: .atom n :: _) =>
       i := i + 1
       if n.startsWith "inox.fp." || n.startsWith "inox.to_fp" then out := (s!"@u.{i}", n) :: out
-    | _ => pure ()
-  return out
-
-/-- The names that Logos reads the typing functions of the checker (`Inox.typingFnName`) with,
-as `constFunNames`. -/
-def typingFunNames (checked : Checked) : List String := Id.run do
-  let mut i := 0
-  let mut out : List String := []
-  for c in declarations checked do
-    match c with
-    | .expr (.atom "declare-const" :: .atom n :: _) | .expr (.atom "declare-fun" :: .atom n :: _) =>
-      i := i + 1
-      if n.startsWith "typing." then out := s!"@u.{i}" :: out
     | _ => pure ()
   return out
 
@@ -2552,8 +2583,10 @@ local symbols that are clauses of the fresh-symbol steps. -/
 def TermSteps.instanceFacts (r : TermSteps) : List Term :=
   let ctx := Std.HashSet.ofList (extend r.base r.fresh)
   let K := r.baseLits
+  -- the definitions of the typings as calls of typing functions, which the unfoldings of these
+  -- calls in other instances mention
   r.instances.flatMap fun (defs, cs) =>
-    let σ := (defs.filter ctx.contains).filterMap defBinding
+    let σ := ((defs ++ r.typingCalls).filter ctx.contains).filterMap defBinding
     cs.filter (instClauseB r.equations K σ)
 
 /-- The fact `t` holds given the base clauses, as it is. -/
