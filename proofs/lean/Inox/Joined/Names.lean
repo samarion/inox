@@ -304,6 +304,10 @@ def ctorInsts : Nat → Expr → List (Id × List Ty)
     | .Application f es => ctorInsts n f ++ es.flatMap (ctorInsts n)
     | .Let _ a b => ctorInsts n a ++ ctorInsts n b
     | .ADTSelector a _ | .IsConstructor a _ => ctorInsts n a
+    | .PropAnd es | .PropOr es => es.flatMap (ctorInsts n)
+    | .PropImplies a b | .PropEquals a b | .PropAssume a b => ctorInsts n a ++ ctorInsts n b
+    | .PropNot a | .Forall _ a => ctorInsts n a
+    | .PropIf c a b => ctorInsts n c ++ ctorInsts n a ++ ctorInsts n b
     | e => match kids e with
       | some (_, es) => es.flatMap (ctorInsts n)
       | none => []
