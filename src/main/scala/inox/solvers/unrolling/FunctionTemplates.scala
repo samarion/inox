@@ -322,9 +322,14 @@ trait FunctionTemplates { self: Templates =>
     override def toString : String = str
   }
 
-  def instantiateCall(blocker: Encoded, fi: Call): Clauses = {
-    state.update(s => s.copy(calls = s.calls.register(blocker, nextGeneration(currentGeneration), OrderedSet(fi))))
-    Seq.empty
+  def instantiateCall(blocker: Encoded, fi: Call): Clauses = (fi.callee, fi.polarity) match {
+    // the call of an equivalence that an equality makes at its polarity unfolds with the template
+    // that makes it, under its path, as the body of the equivalence would be there
+    case (Defined(tfd), Some(_)) =>
+      Rule.Unfold(FunctionTemplate(tfd, fi.polarity), blocker, fi.args ++ fi.tpSubst, Some(callFailure(fi))).clauses
+    case _ =>
+      state.update(s => s.copy(calls = s.calls.register(blocker, nextGeneration(currentGeneration), OrderedSet(fi))))
+      Seq.empty
   }
 
   def getCalls: Seq[(Encoded, Call)] = state.get.defBlockers.toList.map(p => p._2 -> p._1)
