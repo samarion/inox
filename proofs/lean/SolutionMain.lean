@@ -618,7 +618,7 @@ def pickTerms (remaining : Bool) : Read × Option Read → Read
 def stepsDiag (R : Inox.Joined.InputRead) : Nat → Inox.Semantics.Expr → List Inox.Simplified.Step → String
   | _, _, [] => "all steps hold"
   | i, e, s :: rest =>
-    match Inox.Closures.stepX R.ctors R.sorts R.funs R.extEq R.facts e s with
+    match Inox.Closures.stepX R.ctors R.sorts (Inox.Steps.FoTy.goodG R.ctors R.sorts) R.funs R.extEq R.facts e s with
     | some e' => stepsDiag R (i + 1) e' rest
     | none => s!"step {i} ({s.rule} at {s.pos}) fails on {ppE 12 e} ~> {ppE 12 s.result}; source: {match Inox.Closures.subAt s.pos e with | some t => ppE 30 t | none => "none"}"
 
