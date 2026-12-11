@@ -213,10 +213,10 @@ trait QuantificationTemplates { self: Templates =>
     *
     * Only the collections that are built from the free variables of the body, with keys and
     * elements that are, are taken. */
-  case class CollectionReads(keys: Seq[Matcher], outside: Seq[(Type, Seq[Encoded])]) {
+  case class CollectionReads(keys: Seq[Matcher], outside: Seq[(Type, Seq[Encoded], Seq[Encoded])]) {
     def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): CollectionReads =
       CollectionReads(keys.map(_.substitute(substituter, msubst)),
-        outside.map { case (tpe, sets) => tpe -> sets.map(substituter) })
+        outside.map { case (tpe, sets, bags) => (tpe, sets.map(substituter), bags.map(substituter)) })
   }
 
   /** The read of the collection `c` at `key`. */
@@ -263,8 +263,9 @@ trait QuantificationTemplates { self: Templates =>
 
     val outside = reads.map(_._1).distinct.flatMap { v =>
       val sets = reads.collect { case (`v`, c) if c.getType.isInstanceOf[SetType] => encoder(c) }.distinct
+      val bags = reads.collect { case (`v`, c) if c.getType.isInstanceOf[BagType] => encoder(c) }.distinct
       v.tpe match {
-        case IntegerType() | RealType() | StringType() if sets.nonEmpty => Seq(v.tpe -> sets)
+        case IntegerType() | RealType() | StringType() if sets.nonEmpty || bags.nonEmpty => Seq((v.tpe, sets, bags))
         case _ => Seq.empty
       }
     }
@@ -1004,15 +1005,17 @@ trait QuantificationTemplates { self: Templates =>
           for (m <- newTemplate.collections.keys) {
             clauses ++= instantiateMatcher0(OrderedSet(start), m)
           }
-          for ((tpe, sets) <- newTemplate.collections.outside) {
+          for ((tpe, sets, bags) <- newTemplate.collections.outside) {
             val element = encodeSymbol(Variable.fresh("outside", tpe, true))
+            val ev = Variable.fresh("e", tpe, true)
             val reads = sets.map { set =>
               val cv = Variable.fresh("c", SetType(tpe), true)
-              val ev = Variable.fresh("e", tpe, true)
-              val read = ElementOfSet(ev, cv)
-              (Matcher(Left(set -> SetType(tpe)), Seq(Left(element)), mkEncoder(OrderedMap(cv -> set, ev -> element))(read)), set)
+              (Matcher(Left(set -> SetType(tpe)), Seq(Left(element)), mkEncoder(OrderedMap(cv -> set, ev -> element))(ElementOfSet(ev, cv))), set)
+            } ++ bags.map { bag =>
+              val bv = Variable.fresh("b", BagType(tpe), true)
+              (Matcher(Left(bag -> BagType(tpe)), Seq(Left(element)), mkEncoder(OrderedMap(bv -> bag, ev -> element))(MultiplicityInBag(ev, bv))), bag)
             }
-            clauses ++= Rule.Outside(start, element, tpe, sets).clauses
+            clauses ++= Rule.Outside(start, element, tpe, sets, bags).clauses
             for ((m, _) <- reads) {
               clauses ++= instantiateMatcher0(OrderedSet(start), m)
             }

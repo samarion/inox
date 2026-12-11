@@ -23,6 +23,7 @@ class RuleAgreementSuite extends AnyFunSuite {
     case Implies(l, r) => SList(List(Atom("=>"), sexpr(l), sexpr(r)))
     case Equals(l, r) => SList(List(Atom("="), sexpr(l), sexpr(r)))
     case ElementOfSet(e, set) => SList(List(Atom("set.member"), sexpr(e), sexpr(set)))
+    case MultiplicityInBag(e, bag) => SList(List(Atom("bag.multiplicity"), sexpr(e), sexpr(bag)))
     case Application(f, args) => SList(Atom("apply") :: sexpr(f) :: args.map(sexpr).toList)
     case other => fail(s"Unexpected term: $other")
   }
@@ -42,6 +43,7 @@ class RuleAgreementSuite extends AnyFunSuite {
       def bool(name: String): t.Encoded = enc(Variable.fresh(name, BooleanType()))
       def int(name: String): t.Encoded = enc(Variable.fresh(name, IntegerType()))
       def intSet(name: String): t.Encoded = enc(Variable.fresh(name, SetType(IntegerType())))
+      def intBag(name: String): t.Encoded = enc(Variable.fresh(name, BagType(IntegerType())))
       def fun(name: String): t.Encoded = enc(Variable.fresh(name, FunctionType(Seq(), IntegerType())))
 
       val rules: Seq[Rule] = Seq(
@@ -57,7 +59,8 @@ class RuleAgreementSuite extends AnyFunSuite {
         Rule.Decreases(bool("b"), bool("d"), None),
         Rule.Decreases(bool("b"), bool("d"), Some(bool("diverges"))),
         Rule.Congruence(Seq(bool("p1"), bool("p2"), bool("p3")), bool("r")),
-        Rule.Outside(bool("start"), int("element"), tpe(IntegerType()), Seq(intSet("s1"), intSet("s2"))),
+        Rule.Outside(bool("start"), int("element"), tpe(IntegerType()), Seq(intSet("s1"), intSet("s2")), Seq.empty),
+        Rule.Outside(bool("start"), int("element"), tpe(IntegerType()), Seq(intSet("s1")), Seq(intBag("b1"))),
         Rule.Witness(bool("start"), bool("differ"), None),
         Rule.Witness(bool("start"), bool("differ"), Some((bool("err1"), bool("err2")))),
         Rule.Reflexivity(tpe(IntegerType()), int("e1"), int("e2"), None),

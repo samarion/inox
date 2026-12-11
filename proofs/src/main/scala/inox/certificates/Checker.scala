@@ -263,13 +263,17 @@ object Checker {
         }
         List(implies(one("start"), distinguished))
       case "Outside" =>
-        only("start", "element", "sets")
+        only("start", "element", "sets", "bags")
         def mentions(e: SExpr): Boolean = e == one("element") || (e match {
           case SList(items) => items.exists(mentions)
           case _ => false
         })
-        if (several("sets").exists(mentions)) fail("a set of an Outside rule mentions its element")
-        several("sets").map(set => implies(one("start"), not(app("set.member", one("element"), set))))
+        val sets = if (has("sets")) several("sets") else Nil
+        val bags = if (has("bags")) several("bags") else Nil
+        if (sets.isEmpty && bags.isEmpty) fail("an Outside rule has no set nor bag")
+        if ((sets ++ bags).exists(mentions)) fail("a set or a bag of an Outside rule mentions its element")
+        sets.map(set => implies(one("start"), not(app("set.member", one("element"), set)))) ++
+          bags.map(bag => implies(one("start"), equal(app("bag.multiplicity", one("element"), bag), Atom("0"))))
       case "Reflexivity" =>
         only("guard", "eq", "terms", "eq12")
         val List(e1, e2) = several("terms", 2): @unchecked
