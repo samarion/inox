@@ -12,8 +12,8 @@ types of the parameters have values, gives that `q` is `true`, as `q` has the va
 instance that it has outside (`Drop.feval_avoids`). Then each instance of `assume q b` holds or
 fails as that of `b` does (`assume_inv`, `assume_of`), and so do the quantifiers.
 
-The condition `q` is of the fragment of `Drop.avoids`, and the types of the parameters are those
-of `Drop.inhab`.
+The condition `q` is of the fragment of `Drop.avoids`, and the types of the parameters have values
+(`FoTy.inh`). `LiftDeep.lean` checks the assumptions lifted from deeper in the body.
 -/
 
 namespace Inox.Steps.LiftAsm

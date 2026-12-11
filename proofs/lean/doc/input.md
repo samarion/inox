@@ -299,14 +299,19 @@ of literals, arithmetic, comparisons, connectives of Booleans, operations of
 sets, strings, bit-vectors, tuples and constructors, lets, calls and
 applications that doesn't read them, is its body (`drop-variables`, and
 `unused` where the body isn't ground), and a quantifier over parameters of
-primitive or tuple types that drops those its body doesn't read is the
-quantifier over the others (`Steps/DropPart.lean`); the assumption of `p` on
-such a quantifier of a chain of assumptions `q1`, ..., `qn` on `b`, where the
-`qi` are of that fragment and don't read the parameters, is the assumption of
-`p` and of `q1`, `q1 => q2`, ... on the quantifier of `b`
-(`lift-assumptions`); a quantifier over `x` and parameters `xr` of a quantifier
-over parameters `qs`, where `xr` and `qs` are of primitive or tuple types, `xr`
-have values and the names are apart, of a body of that fragment, is the
+types whose typing asks the oracle nothing (primitives, tuples, sets, bags,
+maps and datatypes without invariants of such fields, `Steps/FoTy.lean`) that
+drops those its body doesn't read is the quantifier over the others
+(`Steps/DropPart.lean`); the assumption of `p` on such a quantifier of a chain
+of assumptions `q1`, ..., `qn` on `b`, where the `qi` are of that fragment and
+don't read the parameters, is the assumption of `p` and of `q1`, `q1 => q2`,
+... on the quantifier of `b`, and the assumptions deeper in the body of an
+assumption, through quantifiers whose parameters have values, operands of
+conjunctions and implications of propositions, and assumptions, are lifted
+into its condition under the conditions on their way, of Boolean shape
+(`lift-assumptions`, `Steps/LiftDeep.lean`); a quantifier over `x` and
+parameters `xr` of a quantifier over parameters `qs`, where `xr` and `qs` are
+of those types, `xr` have values and the names are apart, of a body of that fragment, is the
 quantifier over all of them (`merge`); and, under a quantifier, the universal
 quantifiers of an operand of a conjunction, of the last operand of a
 disjunction and of the right-hand side of an implication are lifted into it one

@@ -7,8 +7,8 @@ import Inox.Steps.FoTy
 The rules `merge` and `prenex` make a quantifier over the parameters `x :: xr` of a body `S` into
 one over `x :: xr ++ zs` of a body `R`, where `S` holds as `R` does for the values of `zs`:
 where `S` holds, `R` holds for all values of the types of `zs`, and where it fails, `R` fails for
-some (`qext`). The parameters `xr` and `zs` are of simple types (`Merged.simplePs`), whose typing
-doesn't depend on the environment and is well-founded, and `xr` have values (`Drop.inhab`), so
+some (`qext`). The parameters `xr` and `zs` are of the types of `FoTy.foPs`, whose typing
+doesn't depend on the variables and is well-founded, and `xr` have values (`FoTy.inh`), so
 that the typing of `x` is well-founded where that of the outer quantifier is (`head_wf_inhab`).
 The names of `zs` aren't those of `x :: xr`, so the bindings of an instance of the result are
 those of the instances of the outer quantifier and of `zs`, in another order (`lookup_append_comm`),
