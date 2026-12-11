@@ -6,7 +6,7 @@ package solvers.z3
 import inox.collections.*
 
 
-import com.microsoft.z3.{Native, Z3Exception}
+import com.microsoft.z3.Z3Exception
 import Z3Native._
 import utils._
 import utils.CaseSplit.*
@@ -279,12 +279,12 @@ trait Z3Native extends ADTManagers with Interruptible { self: AbstractSolver =>
 
     case tt @ FPType(e, s) =>
       sorts.cached(tt) {
-        InoxWrappers.sort(z3, Native.mkFpaSort(z3.ptr, e, s))
+        z3.mkFPSort(e, s)
       }
 
     case RoundingMode =>
       sorts.cached(RoundingMode) {
-        InoxWrappers.sort(z3, Native.mkFpaRoundingModeSort(z3.ptr))
+        z3.mkFPRoundingModeSort()
       }
 
     case other =>
@@ -603,118 +603,88 @@ trait Z3Native extends ADTManagers with Interruptible { self: AbstractSolver =>
     case _ => unhandled
   }
 
-  /** IEEE floating point, which ScalaZ3 doesn't cover, through Z3's own API (see [[z3.scala.InoxWrappers]]). */
-  protected def toZ3FloatingPoint(ex: Expr)(using bindings: Map[Variable, Z3AST]): Z3AST = {
-    def ast(ptr: Long): Z3AST = InoxWrappers.ast(z3, ptr)
-    def unary(f: (Long, Long) => Long, e: Expr): Z3AST = ast(f(z3.ptr, toZ3(e).ptr))
-    def binary(f: (Long, Long, Long) => Long, a: Expr, b: Expr): Z3AST = ast(f(z3.ptr, toZ3(a).ptr, toZ3(b).ptr))
-    def rounded(f: (Long, Long, Long, Long) => Long, rm: Expr, a: Expr, b: Expr): Z3AST =
-      ast(f(z3.ptr, toZ3(rm).ptr, toZ3(a).ptr, toZ3(b).ptr))
+  /** IEEE floating point. */
+  protected def toZ3FloatingPoint(ex: Expr)(using bindings: Map[Variable, Z3AST]): Z3AST = ex match {
+    case FPLiteral(e, s, bits) =>
+      // The bits of the IEEE representation, from the least significant one (1) to the sign (e + s)
+      z3.mkFPFromIEEEBits(bits.foldLeft(BigInt(0))((v, i) => v.setBit(i - 1)), typeToSort(FPType(e, s)))
 
-    ex match {
-      case FPLiteral(e, s, bits) =>
-        // The bits of the IEEE representation, from the least significant one (1) to the sign (e + s)
-        val value = bits.foldLeft(BigInt(0))((v, i) => v.setBit(i - 1))
-        def bv(v: BigInt, size: Int): Z3AST = z3.mkNumeral(v.toString, z3.mkBVSort(size))
-        val sign = bv(if (value.testBit(e + s - 1)) 1 else 0, 1)
-        val exponent = bv((value >> (s - 1)) & ((BigInt(1) << e) - 1), e)
-        val significand = bv(value & ((BigInt(1) << (s - 1)) - 1), s - 1)
-        ast(Native.mkFpaFp(z3.ptr, sign.ptr, exponent.ptr, significand.ptr))
+    case FPEquals(a, b) => z3.mkFPEq(toZ3(a), toZ3(b))
+    case FPAdd(rm, a, b) => z3.mkFPAdd(toZ3(rm), toZ3(a), toZ3(b))
+    case FPSub(rm, a, b) => z3.mkFPSub(toZ3(rm), toZ3(a), toZ3(b))
+    case FPMul(rm, a, b) => z3.mkFPMul(toZ3(rm), toZ3(a), toZ3(b))
+    case FPDiv(rm, a, b) => z3.mkFPDiv(toZ3(rm), toZ3(a), toZ3(b))
+    case FPUMinus(e) => z3.mkFPNeg(toZ3(e))
+    case FPFMA(rm, e1, e2, e3) => z3.mkFPFma(toZ3(rm), toZ3(e1), toZ3(e2), toZ3(e3))
+    case FPAbs(e) => z3.mkFPAbs(toZ3(e))
+    case Sqrt(rm, e) => z3.mkFPSqrt(toZ3(rm), toZ3(e))
+    case FPMax(a, b) => z3.mkFPMax(toZ3(a), toZ3(b))
+    case FPMin(a, b) => z3.mkFPMin(toZ3(a), toZ3(b))
+    case FPRound(rm, e) => z3.mkFPRoundToIntegral(toZ3(rm), toZ3(e))
 
-      case FPEquals(a, b) => binary(Native.mkFpaEq, a, b)
-      case FPAdd(rm, a, b) => rounded(Native.mkFpaAdd, rm, a, b)
-      case FPSub(rm, a, b) => rounded(Native.mkFpaSub, rm, a, b)
-      case FPMul(rm, a, b) => rounded(Native.mkFpaMul, rm, a, b)
-      case FPDiv(rm, a, b) => rounded(Native.mkFpaDiv, rm, a, b)
-      case FPUMinus(e) => unary(Native.mkFpaNeg, e)
-      case FPFMA(rm, e1, e2, e3) =>
-        ast(Native.mkFpaFma(z3.ptr, toZ3(rm).ptr, toZ3(e1).ptr, toZ3(e2).ptr, toZ3(e3).ptr))
-      case FPAbs(e) => unary(Native.mkFpaAbs, e)
-      case Sqrt(rm, e) => binary(Native.mkFpaSqrt, rm, e)
-      case FPMax(a, b) => binary(Native.mkFpaMax, a, b)
-      case FPMin(a, b) => binary(Native.mkFpaMin, a, b)
-      case FPRound(rm, e) => binary(Native.mkFpaRoundToIntegral, rm, e)
+    case FPCast(ne, ns, rm, e) =>
+      val sort = typeToSort(FPType(ne, ns))
+      e.getType match {
+        case FPType(_, _) => z3.mkFPToFP(toZ3(rm), toZ3(e), sort)
+        case BVType(false, _) => z3.mkFPFromUnsignedBV(toZ3(rm), toZ3(e), sort)
+        case BVType(true, _) => z3.mkFPFromSignedBV(toZ3(rm), toZ3(e), sort)
+        case _ => z3.mkFPFromReal(toZ3(rm), toZ3(e), sort)
+      }
 
-      case FPCast(ne, ns, rm, e) =>
-        val sort = typeToSort(FPType(ne, ns))
-        val (zrm, ze) = (toZ3(rm), toZ3(e))
-        ast(e.getType match {
-          case FPType(_, _) => Native.mkFpaToFpFloat(z3.ptr, zrm.ptr, ze.ptr, sort.ptr)
-          case BVType(false, _) => Native.mkFpaToFpUnsigned(z3.ptr, zrm.ptr, ze.ptr, sort.ptr)
-          case BVType(true, _) => Native.mkFpaToFpSigned(z3.ptr, zrm.ptr, ze.ptr, sort.ptr)
-          case _ => Native.mkFpaToFpReal(z3.ptr, zrm.ptr, ze.ptr, sort.ptr)
-        })
+    case FPFromBinary(ne, ns, e) => z3.mkFPFromBV(toZ3(e), typeToSort(FPType(ne, ns)))
 
-      case FPFromBinary(ne, ns, e) =>
-        ast(Native.mkFpaToFpBv(z3.ptr, toZ3(e).ptr, typeToSort(FPType(ne, ns)).ptr))
+    case FPToBV(s, signed, rm, e) =>
+      // As in `SMTLIBTarget`: SMT-LIB leaves the conversion of NaN, infinities and out-of-range
+      // values unspecified, so they are encoded as in the evaluator: NaN converts to 0, and
+      // out-of-range values saturate
+      val FPType(ne, ns) = e.getType: @unchecked
+      val (zrm, x) = (toZ3(rm), toZ3(e))
+      val (lo, hi) = if (signed) (-BigInt(2).pow(s - 1), BigInt(2).pow(s - 1)) else (BigInt(0), BigInt(2).pow(s))
+      // the bounds are exact, or infinities when the format can't represent them
+      val loFP = toZ3(FPCast(ne, ns, RoundTowardNegative, BVLiteral(true, lo, s + 2)))
+      val hiFP = toZ3(FPCast(ne, ns, RoundTowardPositive, BVLiteral(true, hi, s + 2)))
+      val rounded = z3.mkFPRoundToIntegral(zrm, x)
+      val converted = if (signed) z3.mkFPToSignedBV(zrm, x, s) else z3.mkFPToUnsignedBV(zrm, x, s)
+      z3.mkITE(z3.mkFPIsNaN(x), toZ3(BVLiteral(signed, 0, s)),
+        z3.mkITE(z3.mkFPGE(rounded, hiFP), toZ3(BVLiteral(signed, hi - 1, s)),
+          z3.mkITE(z3.mkFPLT(rounded, loFP), toZ3(BVLiteral(signed, lo, s)), converted)))
 
-      case FPToBV(s, signed, rm, e) =>
-        // As in `SMTLIBTarget`: SMT-LIB leaves the conversion of NaN, infinities and out-of-range
-        // values unspecified, so they are encoded as in the evaluator: NaN converts to 0, and
-        // out-of-range values saturate
-        val FPType(ne, ns) = e.getType: @unchecked
-        val (zrm, x) = (toZ3(rm), toZ3(e))
-        val (lo, hi) = if (signed) (-BigInt(2).pow(s - 1), BigInt(2).pow(s - 1)) else (BigInt(0), BigInt(2).pow(s))
-        // the bounds are exact, or infinities when the format can't represent them
-        val loFP = toZ3(FPCast(ne, ns, RoundTowardNegative, BVLiteral(true, lo, s + 2)))
-        val hiFP = toZ3(FPCast(ne, ns, RoundTowardPositive, BVLiteral(true, hi, s + 2)))
-        val rounded = ast(Native.mkFpaRoundToIntegral(z3.ptr, zrm.ptr, x.ptr))
-        val converted = ast(
-          if (signed) Native.mkFpaToSbv(z3.ptr, zrm.ptr, x.ptr, s)
-          else Native.mkFpaToUbv(z3.ptr, zrm.ptr, x.ptr, s))
-        z3.mkITE(ast(Native.mkFpaIsNan(z3.ptr, x.ptr)), toZ3(BVLiteral(signed, 0, s)),
-          z3.mkITE(ast(Native.mkFpaGeq(z3.ptr, rounded.ptr, hiFP.ptr)), toZ3(BVLiteral(signed, hi - 1, s)),
-            z3.mkITE(ast(Native.mkFpaLt(z3.ptr, rounded.ptr, loFP.ptr)), toZ3(BVLiteral(signed, lo, s)), converted)))
+    case FPToReal(e) => z3.mkFPToReal(toZ3(e))
+    case FPLessThan(a, b) => z3.mkFPLT(toZ3(a), toZ3(b))
+    case FPLessEquals(a, b) => z3.mkFPLE(toZ3(a), toZ3(b))
+    case FPGreaterThan(a, b) => z3.mkFPGT(toZ3(a), toZ3(b))
+    case FPGreaterEquals(a, b) => z3.mkFPGE(toZ3(a), toZ3(b))
+    case FPIsInfinite(e) => z3.mkFPIsInfinite(toZ3(e))
+    case FPIsZero(e) => z3.mkFPIsZero(toZ3(e))
+    case FPIsNaN(e) => z3.mkFPIsNaN(toZ3(e))
+    case FPIsPositive(e) => z3.mkFPIsPositive(toZ3(e))
+    case FPIsNegative(e) => z3.mkFPIsNegative(toZ3(e))
+    case FPIsNormal(e) => z3.mkFPIsNormal(toZ3(e))
+    case FPIsSubnormal(e) => z3.mkFPIsSubnormal(toZ3(e))
 
-      case FPToReal(e) => unary(Native.mkFpaToReal, e)
-      case FPLessThan(a, b) => binary(Native.mkFpaLt, a, b)
-      case FPLessEquals(a, b) => binary(Native.mkFpaLeq, a, b)
-      case FPGreaterThan(a, b) => binary(Native.mkFpaGt, a, b)
-      case FPGreaterEquals(a, b) => binary(Native.mkFpaGeq, a, b)
-      case FPIsInfinite(e) => unary(Native.mkFpaIsInfinite, e)
-      case FPIsZero(e) => unary(Native.mkFpaIsZero, e)
-      case FPIsNaN(e) => unary(Native.mkFpaIsNan, e)
-      case FPIsPositive(e) => unary(Native.mkFpaIsPositive, e)
-      case FPIsNegative(e) => unary(Native.mkFpaIsNegative, e)
-      case FPIsNormal(e) => unary(Native.mkFpaIsNormal, e)
-      case FPIsSubnormal(e) => unary(Native.mkFpaIsSubnormal, e)
+    case RoundTowardZero => z3.mkFPRoundTowardZero()
+    case RoundTowardNegative => z3.mkFPRoundTowardNegative()
+    case RoundTowardPositive => z3.mkFPRoundTowardPositive()
+    case RoundNearestTiesToAway => z3.mkFPRoundNearestTiesToAway()
+    case RoundNearestTiesToEven => z3.mkFPRoundNearestTiesToEven()
 
-      case RoundTowardZero => ast(Native.mkFpaRtz(z3.ptr))
-      case RoundTowardNegative => ast(Native.mkFpaRtn(z3.ptr))
-      case RoundTowardPositive => ast(Native.mkFpaRtp(z3.ptr))
-      case RoundNearestTiesToAway => ast(Native.mkFpaRna(z3.ptr))
-      case RoundNearestTiesToEven => ast(Native.mkFpaRne(z3.ptr))
-
-      case _ => unhandled
-    }
+    case _ => unhandled
   }
 
-  /** The literal of a floating point numeral of Z3, or `None` if `t` isn't one. */
-  private def fromZ3FloatingPoint(t: Z3AST, e: Int, s: Int): Option[Expr] =
-    if (!Native.fpaIsNumeral(z3.ptr, t.ptr)) None
-    // Z3 has a single NaN, as SMT-LIB
-    else if (Native.fpaIsNumeralNan(z3.ptr, t.ptr)) Some(FPLiteral.NaN(e, s))
-    else {
-      val bits = InoxWrappers.ast(z3, Native.simplify(z3.ptr,
-        InoxWrappers.ast(z3, Native.mkFpaToIeeeBv(z3.ptr, t.ptr)).ptr))
-      Some(FPLiteral.fromBV(e, s, BVLiteral(false, BigInt(Native.getNumeralString(z3.ptr, bits.ptr)), e + s)))
-    }
+  /** The literal of a floating point numeral, whose bits Z3 gives except for NaN, of which it has a single one. */
+  private def fromZ3FloatingPoint(num: Z3NumeralFPAST): Expr = num match {
+    case Z3NumeralFPAST(e, s, Some(bits)) => FPLiteral.fromBV(e, s, BVLiteral(false, bits, e + s))
+    case Z3NumeralFPAST(e, s, None) => FPLiteral.NaN(e, s)
+  }
 
-  /** The rounding mode that `t` stands for, or `None` if it isn't one. Z3 counts rounding modes
-    * among its numerals, which ScalaZ3 reads as integers, so they are read through Z3's own API.
-    */
-  private def fromZ3RoundingMode(t: Z3AST): Option[Expr] = {
-    import com.microsoft.z3.enumerations.Z3_decl_kind._
-    if (!Native.isApp(z3.ptr, t.ptr)) None
-    else com.microsoft.z3.enumerations.Z3_decl_kind.fromInt(
-      Native.getDeclKind(z3.ptr, Native.getAppDecl(z3.ptr, t.ptr))) match {
-      case Z3_OP_FPA_RM_NEAREST_TIES_TO_EVEN => Some(RoundNearestTiesToEven)
-      case Z3_OP_FPA_RM_NEAREST_TIES_TO_AWAY => Some(RoundNearestTiesToAway)
-      case Z3_OP_FPA_RM_TOWARD_POSITIVE => Some(RoundTowardPositive)
-      case Z3_OP_FPA_RM_TOWARD_NEGATIVE => Some(RoundTowardNegative)
-      case Z3_OP_FPA_RM_TOWARD_ZERO => Some(RoundTowardZero)
-      case _ => None
-    }
+  /** The rounding mode of a declaration, if it is one. */
+  private def fromZ3RoundingMode(decl: Z3FuncDecl): Option[Expr] = z3.getDeclKind(decl) match {
+    case OpFPARmNearestTiesToEven => Some(RoundNearestTiesToEven)
+    case OpFPARmNearestTiesToAway => Some(RoundNearestTiesToAway)
+    case OpFPARmTowardPositive => Some(RoundTowardPositive)
+    case OpFPARmTowardNegative => Some(RoundTowardNegative)
+    case OpFPARmTowardZero => Some(RoundTowardZero)
+    case _ => None
   }
 
   // The uninterpreted functions of the closures of models, by function value (see `uniquateClosure`)
@@ -728,15 +698,7 @@ trait Z3Native extends ADTManagers with Interruptible { self: AbstractSolver =>
     val z3ToLambdas: MutableMap[Z3AST, Lambda] = MutableOrderedMap.empty
     val closures: MutableMap[Identifier, Lambda] = MutableOrderedMap.empty
 
-    def rec(t: Z3AST, tpe: Type, seen: Set[Z3AST]): Expr = tpe match {
-      case FPType(e, s) =>
-        fromZ3FloatingPoint(t, e, s).getOrElse(unsound(t, "unexpected floating point AST"))
-      case RoundingMode =>
-        fromZ3RoundingMode(t).getOrElse(unsound(t, "unexpected rounding mode AST"))
-      case _ => recOther(t, tpe, seen)
-    }
-
-    def recOther(t: Z3AST, tpe: Type, seen: Set[Z3AST]): Expr = {
+    def rec(t: Z3AST, tpe: Type, seen: Set[Z3AST]): Expr = {
       val kind = z3.getASTKind(t)
       if (tpe == StringType() && com.microsoft.z3.Native.isString(z3.ptr, t.ptr)) {
         val size = com.microsoft.z3.Native.getStringLength(z3.ptr, t.ptr)
@@ -770,6 +732,8 @@ trait Z3Native extends ADTManagers with Interruptible { self: AbstractSolver =>
           }
 
         case Z3NumeralRealAST(n: BigInt, d: BigInt) => FractionLiteral(n, d)
+
+        case num: Z3NumeralFPAST => fromZ3FloatingPoint(num)
 
         case Z3AppAST(decl, args) =>
           val argsSize = args.size
@@ -869,6 +833,7 @@ trait Z3Native extends ADTManagers with Interruptible { self: AbstractSolver =>
                 z3.getDeclKind(decl) match {
                   case OpTrue =>    BooleanLiteral(true)
                   case OpFalse =>   BooleanLiteral(false)
+                  case _ if fromZ3RoundingMode(decl).isDefined => fromZ3RoundingMode(decl).get
             //      case OpEq =>      Equals(rargs(0), rargs(1))
             //      case OpITE =>     IfExpr(rargs(0), rargs(1), rargs(2))
             //      case OpAnd =>     andJoin(rargs)
@@ -913,13 +878,7 @@ trait Z3Native extends ADTManagers with Interruptible { self: AbstractSolver =>
   //   2) we use this precisely in one context, where we know function invocations won't show up, etc.
   protected[z3] def asGround(tree: Z3AST, tpe: Type): Option[Expr] = {
 
-    def rec(t: Z3AST, tpe: Type): Expr = tpe match {
-      case FPType(e, s) => fromZ3FloatingPoint(t, e, s).getOrElse(unsound(t, "Unexpected floating point tree"))
-      case RoundingMode => fromZ3RoundingMode(t).getOrElse(unsound(t, "Unexpected rounding mode tree"))
-      case _ => recOther(t, tpe)
-    }
-
-    def recOther(t: Z3AST, tpe: Type): Expr = z3.getASTKind(t) match {
+    def rec(t: Z3AST, tpe: Type): Expr = z3.getASTKind(t) match {
       case Z3NumeralIntAST(Some(v)) =>
         tpe match {
           case BVType(signed, size) => BVLiteral(signed, BigInt(v), size)
@@ -942,6 +901,8 @@ trait Z3Native extends ADTManagers with Interruptible { self: AbstractSolver =>
         }
 
       case Z3NumeralRealAST(n: BigInt, d: BigInt) => FractionLiteral(n, d)
+
+      case num: Z3NumeralFPAST => fromZ3FloatingPoint(num)
 
       case Z3AppAST(decl, args) => {
         val argsSize = args.size
@@ -980,7 +941,7 @@ trait Z3Native extends ADTManagers with Interruptible { self: AbstractSolver =>
           z3.getDeclKind(decl) match {
             case OpTrue => BooleanLiteral(true)
             case OpFalse => BooleanLiteral(false)
-            case op => unsound(t, "Unexpected decl kind: " + op)
+            case op => fromZ3RoundingMode(decl).getOrElse(unsound(t, "Unexpected decl kind: " + op))
           }
         }
       }
