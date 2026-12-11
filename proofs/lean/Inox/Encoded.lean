@@ -257,6 +257,15 @@ theorem SimpleTy.erase_all {T : Ty} (h : SimpleTy T) : erase_all [T] = [T] := by
 /-- Some parameter is a function. -/
 def HasFn (ps : List Param) : Prop := ∃ p ∈ ps, ∃ ts u, paramTy p = .FunctionType ts u
 
+/-- `t` is the tree of the bag `e`, as the encoder reads the operand of an operation: the tree
+of a bag that it builds, the trees of the branches of a conditional, or the field `tree` of
+another bag. -/
+inductive IsOperand (N : Names) : Expr → Expr → Prop where
+  | wrapped (tps : List Ty) (t : Expr) : IsOperand N (.ADT N.wrap tps [t]) t
+  | sel (e : Expr) : IsOperand N e (.ADTSelector e N.tree)
+  | ite {c x y p q : Expr} (hx : IsOperand N x p) (hy : IsOperand N y q) :
+      IsOperand N (.IfExpr c x y) (.IfExpr c p q)
+
 /-- `e'` is what the encoder makes of `e`, an expression of the kind `k`, with `Te` the type
 of the elements and `Γ` the kinds of the variables. A function keeps the kinds `Γ0` of the
 variables of its body other than its parameters. The encoding is flat (`u`) when it has no
@@ -317,32 +326,38 @@ inductive Encodes (N : Names) (S : Sig) (Te : Ty) :
       (hp : Encodes N S Te Γ p p' .bool u) (hb : Encodes N S Te Γ b b' k u) :
       Encodes N S Te Γ (.Assume p b) (.Assume p' b') k u
   | empty {Γ : Id → Option Kind} (base : Ty) :
-      Encodes N S Te Γ (.FiniteBag [] base) (.ADT N.leaf [Te] []) .bag false
+      Encodes N S Te Γ (.FiniteBag [] base) (.ADT N.wrap [Te] [.ADT N.leaf [Te] []]) .bag false
   | single {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} (base : Ty) (n : Int) (hn : 0 < n)
       (hk : BagKind S.elemKind k) (he : Encodes N S Te Γ e e' k false) :
       Encodes N S Te Γ (.FiniteBag [.ExprPair e (.IntegerLiteral n)] base)
-        (.IfExpr (.BooleanLiteral false) (.ADT N.leaf [Te] [])
+        (.ADT N.wrap [Te] [.IfExpr (.BooleanLiteral false) (.ADT N.leaf [Te] [])
           (.ADT N.node [Te] [.IntegerLiteral 0, .ADT N.leaf [Te] [],
-            .ADT N.elem [Te] [e', .IntegerLiteral n]])) .bag false
-  | add {Γ : Id → Option Kind} {b b' e e' : Expr} {k : Kind} (hk : BagKind S.elemKind k)
-      (hb : Encodes N S Te Γ b b' .bag false) (he : Encodes N S Te Γ e e' k false) :
+            .ADT N.elem [Te] [e', .IntegerLiteral n]])]) .bag false
+  | add {Γ : Id → Option Kind} {b b' b'' e e' : Expr} {k : Kind} (hk : BagKind S.elemKind k)
+      (hb : Encodes N S Te Γ b b' .bag false) (ob : IsOperand N b' b'')
+      (he : Encodes N S Te Γ e e' k false) :
       Encodes N S Te Γ (.BagAdd b e)
-        (.ADT N.node [Te] [.IntegerLiteral 0, b', .ADT N.elem [Te] [e', .IntegerLiteral 1]])
+        (.ADT N.wrap [Te] [.ADT N.node [Te] [.IntegerLiteral 0, b'',
+          .ADT N.elem [Te] [e', .IntegerLiteral 1]]])
         .bag false
-  | union {Γ : Id → Option Kind} {a a' b b' : Expr} (ha : Encodes N S Te Γ a a' .bag false)
-      (hb : Encodes N S Te Γ b b' .bag false) :
-      Encodes N S Te Γ (.BagUnion a b) (.ADT N.node [Te] [.IntegerLiteral 0, a', b']) .bag false
-  | difference {Γ : Id → Option Kind} {a a' b b' : Expr} (ha : Encodes N S Te Γ a a' .bag false)
-      (hb : Encodes N S Te Γ b b' .bag false) :
-      Encodes N S Te Γ (.BagDifference a b) (.ADT N.node [Te] [.IntegerLiteral 1, a', b'])
-        .bag false
-  | intersection {Γ : Id → Option Kind} {a a' b b' : Expr}
-      (ha : Encodes N S Te Γ a a' .bag false) (hb : Encodes N S Te Γ b b' .bag false) :
+  | union {Γ : Id → Option Kind} {a a' a'' b b' b'' : Expr} (ha : Encodes N S Te Γ a a' .bag false)
+      (oa : IsOperand N a' a'') (hb : Encodes N S Te Γ b b' .bag false) (ob : IsOperand N b' b'') :
+      Encodes N S Te Γ (.BagUnion a b)
+        (.ADT N.wrap [Te] [.ADT N.node [Te] [.IntegerLiteral 0, a'', b'']]) .bag false
+  | difference {Γ : Id → Option Kind} {a a' a'' b b' b'' : Expr}
+      (ha : Encodes N S Te Γ a a' .bag false) (oa : IsOperand N a' a'')
+      (hb : Encodes N S Te Γ b b' .bag false) (ob : IsOperand N b' b'') :
+      Encodes N S Te Γ (.BagDifference a b)
+        (.ADT N.wrap [Te] [.ADT N.node [Te] [.IntegerLiteral 1, a'', b'']]) .bag false
+  | intersection {Γ : Id → Option Kind} {a a' a'' b b' b'' : Expr}
+      (ha : Encodes N S Te Γ a a' .bag false) (oa : IsOperand N a' a'')
+      (hb : Encodes N S Te Γ b b' .bag false) (ob : IsOperand N b' b'') :
       Encodes N S Te Γ (.BagIntersection a b)
-        (.ADT N.node [Te] [.IntegerLiteral 2, a', b']) .bag false
-  | mult {Γ : Id → Option Kind} {e e' b b' : Expr} {k : Kind} (hk : BagKind S.elemKind k)
-      (he : Encodes N S Te Γ e e' k false) (hb : Encodes N S Te Γ b b' .bag false) :
-      Encodes N S Te Γ (.MultiplicityInBag e b) (.FunctionInvocation N.get [Te] [b', e'])
+        (.ADT N.wrap [Te] [.ADT N.node [Te] [.IntegerLiteral 2, a'', b'']]) .bag false
+  | mult {Γ : Id → Option Kind} {e e' b b' b'' : Expr} {k : Kind} (hk : BagKind S.elemKind k)
+      (he : Encodes N S Te Γ e e' k false) (hb : Encodes N S Te Γ b b' .bag false)
+      (ob : IsOperand N b' b'') :
+      Encodes N S Te Γ (.MultiplicityInBag e b) (.FunctionInvocation N.get [Te] [b'', e'])
         .int false
   | tupleNil {Γ : Id → Option Kind} {u : Bool} :
       Encodes N S Te Γ (.Tuple []) (.Tuple []) (.tuple []) u
@@ -529,7 +544,7 @@ inductive Rel (O : Oracle) (P : Program) (N : Names) (K : Value → Prop)
   | bag (t : Ty) (xs : List BagEntry) (c : Id) (args : List Value) (hxs : Canon E K xs)
       (henc : Enc O P N K E xs (.ADTV c [T0] args))
       (hc : c = N.node ∨ c = N.elem ∨ c = N.leaf) :
-      Rel O P N K E T0 Ko S .bag (.BagV t xs) (.ADTV c [T0] args)
+      Rel O P N K E T0 Ko S .bag (.BagV t xs) (.ADTV N.wrap [T0] [.ADTV c [T0] args])
   | tupleNil : Rel O P N K E T0 Ko S (.tuple []) (.TupleV []) (.TupleV [])
   | tupleCons {k : Kind} {ks : List Kind} {v v' : Value} {vs vs' : List Value}
       (h : Rel O P N K E T0 Ko S k v v')
@@ -609,6 +624,7 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (K : Value → Prop)
   names : N.Distinct
   bags : HasBags N P
   sort : HasSort N inv bi eq P
+  wrap : HasWrap N eq P
   equals : HasEquals N eq b1 b2 P
   h12 : b1 ≠ b2
   keyS : KeyEq O Ps K E
@@ -1072,7 +1088,7 @@ theorem rel_value_eq (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {A : Id �
         (tps := [T0]) hxs hys henc henc2
       refine ⟨m, fun hk => by simp [nbKind] at hk, fun f hf => ?_⟩
       rw [hB.sound.value_eq]
-      simp only [sort_equality_bag hB.bags hB.sort hc, Inox.FMono.fcall_sound (hm f hf)]
+      simp only [sort_equality_bag hB.wrap, Inox.FMono.fcall_sound (hm f hf)]
   | tupleNil =>
     intro hfo b b' hb r he
     cases hb
@@ -2074,6 +2090,47 @@ theorem params_inhab_wf (hO : O.Sound) (Q : Program) {Te T0 : Ty} (hs : SimpleTy
         params_inhab_wf hO Q hs tys hT ps (fun p hp => h p (by simp [hp]))
           (fun ⟨p, hp, r⟩ => hn ⟨p, by simp [hp], r⟩) _ rest
 
+/-- The operand of a bag evaluates to the tree of the bag. -/
+theorem operand_eval {O : Oracle} {Q : Program} {N : Names} {eq : Id} (hW : HasWrap N eq Q)
+    {fuel : Int} {env : Env} :
+    ∀ {e t : Expr}, IsOperand N e t → ∀ {tps : List Ty} {tv : Value},
+      feval noGraph O Q fuel env e = .Ok (.ADTV N.wrap tps [tv]) →
+      feval noGraph O Q fuel env t = .Ok tv := by
+  intro e t h
+  induction h with
+  | wrapped tps0 t =>
+    intro tps tv he
+    simp only [fevalA] at he
+    split at he
+    · next vs hvs =>
+      rw [construct_wrap hW] at he
+      cases he
+      simp only [feval_listA] at hvs
+      split at hvs
+      · next v hv =>
+        cases hvs
+        exact hv
+      · cases hvs
+      · cases hvs
+    · cases he
+    · cases he
+  | sel e =>
+    intro tps tv he
+    cases Q with
+    | Program fs cs ss is eqs _ =>
+    obtain ⟨hwrap, _⟩ := hW
+    simp [fevalA, he, hwrap, select_field]
+  | ite _ _ ihx ihy =>
+    intro tps tv he
+    simp only [fevalA] at he ⊢
+    split at he
+    · next b hb =>
+      split at he
+      · next hbt => simp only [hbt, dite_true]; exact ihx he
+      · next hbt => simp only [hbt]; exact ihy he
+    · cases he
+    · cases he
+
 /-- The truth of an operand of a proposition, a Boolean or a proposition, from what
 `encodes_both` gives of it. -/
 theorem operand_truth {a a' : Expr} {ka : Kind} {u : Bool}
@@ -2529,10 +2586,11 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     intro env env' hT hΓ fuel hfn v hv
     simp only [fevalA, feval_bag_entriesA] at hv
     cases hv
-    refine ⟨.ADTV N.leaf [T0] [], 1, fun hu => by bnd hu,
+    refine ⟨.ADTV N.wrap [T0] [.ADTV N.leaf [T0] []], 1, fun hu => by bnd hu,
       .bag _ [] N.leaf [] trivial (enc_empty _)
       (Or.inr (Or.inr rfl)), fun f hf => ?_⟩
-    simp only [fevalA, feval_listA, construct_leaf hB.names hB.sort (show 0 < f by omega), hT, hB.simple.erase_all]
+    simp only [fevalA, feval_listA, construct_leaf hB.names hB.sort (show 0 < f by omega),
+      construct_wrap hB.wrap, hT, hB.simple.erase_all]
   | single base n hn hek _ ihe =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihe := ihe.1
@@ -2549,7 +2607,8 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         simp only [feval_intA, fevalA, bag_set_eq hB.keyS (xs := []) trivial hk,
           Bags.set, Bags.remove, if_pos hn, Result.Ok.injEq] at hxs
         subst hxs
-        refine ⟨.ADTV N.node [T0] [.IntV 0, .ADTV N.leaf [T0] [], .ADTV N.elem [T0] [ve, .IntV n]],
+        refine ⟨.ADTV N.wrap [T0]
+            [.ADTV N.node [T0] [.IntV 0, .ADTV N.leaf [T0] [], .ADTV N.elem [T0] [ve, .IntV n]]],
           max n2 1, fun hu => by bnd hu,
           .bag _ _ N.node _ ⟨hk, hn, rfl, trivial⟩ (enc_single hB.key hk n _ _ _) (Or.inl rfl),
           fun f hf => ?_⟩
@@ -2557,13 +2616,14 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
           construct_leaf hB.names hB.sort (show 0 < f by omega),
           construct_elem hB.names hB.bags hB.sort (show 0 < f by omega) env' [Te] ve
             (show (0 : Int) ≤ n by omega),
-          construct_node hB.names hB.bags hB.sort (show 0 < f by omega), hT, hB.simple.erase_all]
+          construct_node hB.names hB.bags hB.sort (show 0 < f by omega),
+          construct_wrap hB.wrap, hT, hB.simple.erase_all]
         rfl
       · cases hxs
       · cases hxs
     · cases hv
     · cases hv
-  | add hek _ _ ihb ihe =>
+  | add hek _ ob _ ihb ihe =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihb := ihb.1
     replace ihe := ihe.1
@@ -2582,18 +2642,20 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         simp only [bag_entries, bag_get_eq hO hB.keyS hxs hk, bag_set_eq hB.keyS hxs hk,
           bag_with] at hv
         cases hv
-        refine ⟨.ADTV N.node [T0] [.IntV 0, .ADTV c [T0] args, .ADTV N.elem [T0] [ve, .IntV 1]],
+        refine ⟨.ADTV N.wrap [T0]
+            [.ADTV N.node [T0] [.IntV 0, .ADTV c [T0] args, .ADTV N.elem [T0] [ve, .IntV 1]]],
           max (max n1 n2) 1, fun hu => by bnd hu, .bag _ _ N.node _ (canon_set hB.key hxs hk _)
             (enc_add hB.key hxs henc hk _ _) (Or.inl rfl), fun f hf => ?_⟩
-        simp only [fevalA, feval_listA, e1 f (by omega), e2 f (by omega),
+        simp only [fevalA, feval_listA, operand_eval hB.wrap ob (e1 f (by omega)), e2 f (by omega),
           construct_elem hB.names hB.bags hB.sort (show 0 < f by omega) env' [Te] ve
             (show (0 : Int) ≤ 1 by omega),
-          construct_node hB.names hB.bags hB.sort (show 0 < f by omega), hT, hB.simple.erase_all]
+          construct_node hB.names hB.bags hB.sort (show 0 < f by omega),
+          construct_wrap hB.wrap, hT, hB.simple.erase_all]
       · cases hv
       · cases hv
     · cases hv
     · cases hv
-  | union _ _ iha ihb =>
+  | union _ oa _ ob iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     replace ihb := ihb.1
@@ -2613,16 +2675,18 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         | bag u ys c2 args2 hys heb hc2 =>
         simp only [bag_entries, bag_add_all_eq hO hB.keyS hxs hys, bag_with] at hv
         cases hv
-        refine ⟨.ADTV N.node [T0] [.IntV 0, .ADTV c [T0] args, .ADTV c2 [T0] args2],
+        refine ⟨.ADTV N.wrap [T0] [.ADTV N.node [T0] [.IntV 0, .ADTV c [T0] args, .ADTV c2 [T0] args2]],
           max (max n1 n2) 1, fun hu => by bnd hu, .bag _ _ N.node _ (canon_addAll hB.key hxs hys)
             (enc_union hB.key hxs hys hea heb _) (Or.inl rfl), fun f hf => ?_⟩
-        simp only [fevalA, feval_listA, e1 f (by omega), e2 f (by omega),
-          construct_node hB.names hB.bags hB.sort (show 0 < f by omega), hT, hB.simple.erase_all]
+        simp only [fevalA, feval_listA, operand_eval hB.wrap oa (e1 f (by omega)),
+          operand_eval hB.wrap ob (e2 f (by omega)),
+          construct_node hB.names hB.bags hB.sort (show 0 < f by omega),
+          construct_wrap hB.wrap, hT, hB.simple.erase_all]
       · cases hv
       · cases hv
     · cases hv
     · cases hv
-  | difference _ _ iha ihb =>
+  | difference _ oa _ ob iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     replace ihb := ihb.1
@@ -2643,17 +2707,19 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         simp only [bag_entries,
           bag_merge_eq hO hB.keyS .DifferenceOp hys (acc := []) trivial hxs, bag_with] at hv
         cases hv
-        refine ⟨.ADTV N.node [T0] [.IntV 1, .ADTV c [T0] args, .ADTV c2 [T0] args2],
+        refine ⟨.ADTV N.wrap [T0] [.ADTV N.node [T0] [.IntV 1, .ADTV c [T0] args, .ADTV c2 [T0] args2]],
           max (max n1 n2) 1, fun hu => by bnd hu,
               .bag _ _ N.node _ (canon_merge hB.key _ ys (acc := []) trivial hxs)
             (enc_difference hB.key hxs hys hea heb _) (Or.inl rfl), fun f hf => ?_⟩
-        simp only [fevalA, feval_listA, e1 f (by omega), e2 f (by omega),
-          construct_node hB.names hB.bags hB.sort (show 0 < f by omega), hT, hB.simple.erase_all]
+        simp only [fevalA, feval_listA, operand_eval hB.wrap oa (e1 f (by omega)),
+          operand_eval hB.wrap ob (e2 f (by omega)),
+          construct_node hB.names hB.bags hB.sort (show 0 < f by omega),
+          construct_wrap hB.wrap, hT, hB.simple.erase_all]
       · cases hv
       · cases hv
     · cases hv
     · cases hv
-  | intersection _ _ iha ihb =>
+  | intersection _ oa _ ob iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     replace ihb := ihb.1
@@ -2674,17 +2740,19 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         simp only [bag_entries,
           bag_merge_eq hO hB.keyS .IntersectionOp hys (acc := []) trivial hxs, bag_with] at hv
         cases hv
-        refine ⟨.ADTV N.node [T0] [.IntV 2, .ADTV c [T0] args, .ADTV c2 [T0] args2],
+        refine ⟨.ADTV N.wrap [T0] [.ADTV N.node [T0] [.IntV 2, .ADTV c [T0] args, .ADTV c2 [T0] args2]],
           max (max n1 n2) 1, fun hu => by bnd hu,
               .bag _ _ N.node _ (canon_merge hB.key _ ys (acc := []) trivial hxs)
             (enc_intersection hB.key hxs hys hea heb _) (Or.inl rfl), fun f hf => ?_⟩
-        simp only [fevalA, feval_listA, e1 f (by omega), e2 f (by omega),
-          construct_node hB.names hB.bags hB.sort (show 0 < f by omega), hT, hB.simple.erase_all]
+        simp only [fevalA, feval_listA, operand_eval hB.wrap oa (e1 f (by omega)),
+          operand_eval hB.wrap ob (e2 f (by omega)),
+          construct_node hB.names hB.bags hB.sort (show 0 < f by omega),
+          construct_wrap hB.wrap, hT, hB.simple.erase_all]
       · cases hv
       · cases hv
     · cases hv
     · cases hv
-  | mult hek _ _ ihe ihb =>
+  | mult hek _ _ ob ihe ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihe := ihe.1
     replace ihb := ihb.1
@@ -2704,7 +2772,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         simp only [bag_entries, bag_get_eq hO hB.keyS hxs hk] at hv
         cases hv
         refine ⟨_, max (max n1 n2) (d + 1), fun hu => by bnd hu, .int _, fun f hf => ?_⟩
-        simp only [fevalA, feval_listA, e1 f (by omega), e2 f (by omega)]
+        simp only [fevalA, feval_listA, operand_eval hB.wrap ob (e1 f (by omega)), e2 f (by omega)]
         exact get_eval hO hB.names hB.bags (hd ve hk) f _ _ (by omega)
       · cases hv
       · cases hv
