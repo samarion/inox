@@ -20,6 +20,7 @@ class EncodersSuite extends AnyFunSuite {
     (Elem!1 constructor "Elem$0" "BagTree$8[T$3]")
     (Leaf!1 constructor "Leaf$0" "BagTree$8[T$3]")
     (get!1 function "get$0")
+    (treeGet!1 function "treeGet$0")
     (size!2 function "size$4")
     (List!2 sort "List$1[A$0]")
     (b!0 variable "b$0" "Bag$7[BigInt]" (Bag!1 Int))
@@ -45,6 +46,7 @@ class EncodersSuite extends AnyFunSuite {
   def node(op: Int, a: String, b: String) = s"((as Node!1 (Tree!1 Int)) $op $a $b)"
   def elem(k: String, v: String) = s"((as Elem!1 (Tree!1 Int)) $k $v)"
   val leaf = "(as Leaf!1 (Tree!1 Int))"
+  def treeGet(t: String, x: String, T: String = "Int") = s"((as treeGet!1 ($T)) $t $x)"
 
   test("a certificate without an input has nothing to check") {
     assert(Encoders.check(Nil, Nil, sourceSymbols) == 0)
@@ -56,7 +58,10 @@ class EncodersSuite extends AnyFunSuite {
       s"(not (= ${wrap(node(0, tree("b!0"), leaf))} b!0))"), Nil, sourceSymbols) == 1)
     assert(Encoders.check(input(
       "(= (bag.multiplicity k!0 (bag.insert (as bag.empty Int) k!0)) 1)",
-      s"(= ((as get!1 (Int)) ${wrap(node(0, leaf, elem("k!0", "1")))} k!0) 1)"), Nil, sourceSymbols) == 1)
+      s"(= ${treeGet(node(0, leaf, elem("k!0", "1")), "k!0")} 1)"), Nil, sourceSymbols) == 1)
+    assert(Encoders.check(input(
+      "(= (bag.multiplicity k!0 b!0) 1)",
+      s"(= ${treeGet(tree("b!0"), "k!0")} 1)"), Nil, sourceSymbols) == 1)
     assert(Encoders.check(input(
       "(= (bag.difference b!0 b!0) (bag.intersection b!0 b!0))",
       s"(= ${wrap(node(1, tree("b!0"), tree("b!0")))} ${wrap(node(2, tree("b!0"), tree("b!0")))})"), Nil, sourceSymbols) == 1)
@@ -73,7 +78,9 @@ class EncodersSuite extends AnyFunSuite {
   test("a term that the encoders don't make of the input is refused") {
     // another operation, other operands, and another element
     assert(refused(input("(= (bag.union b!0 b!0) b!0)", s"(= ${wrap(node(1, tree("b!0"), tree("b!0")))} b!0)")).contains("is not what the encoders make"))
-    assert(refused(input("(= (bag.multiplicity k!0 b!0) 1)", "(= ((as get!1 (Int)) b!0 k!0) 2)")).contains("is not what the encoders make"))
+    assert(refused(input("(= (bag.multiplicity k!0 b!0) 1)", s"(= ${treeGet(tree("b!0"), "k!0")} 2)")).contains("is not what the encoders make"))
+    // the multiplicity is that of the tree of the bag
+    assert(refused(input("(= (bag.multiplicity k!0 b!0) 1)", "(= ((as get!1 (Int)) b!0 k!0) 1)")).contains("is not what the encoders make"))
     assert(refused(input("(= (bag.insert b!0 k!0) b!0)", s"(= ${wrap(node(0, tree("b!0"), elem("k!0", "2")))} b!0)")).contains("is not what"))
     // a tree that is not wrapped, and an operand that is not a tree
     assert(refused(input("(= (bag.union b!0 b!0) b!0)", s"(= ${node(0, tree("b!0"), tree("b!0"))} b!0)")).contains("is not what"))
@@ -88,7 +95,8 @@ class EncodersSuite extends AnyFunSuite {
   // a function `count` of the input, its source definition, and what the certificate says of it
   val counts = sexprs("""
     (define-fun-rec (par (A!1) (count!1 ((b!5 (Bag!1 A!1)) (x!5 A!1)) Int
-      (ite (> ((as get!1 (A!1)) b!5 x!5) 0) ((as get!1 (A!1)) b!5 x!5) 0))))
+      (ite (> ((as treeGet!1 (A!1)) ((as tree!1 (Bag!1 A!1)) b!5) x!5) 0)
+        ((as treeGet!1 (A!1)) ((as tree!1 (Bag!1 A!1)) b!5) x!5) 0))))
   """)
   def function(body: String, encoded: String): List[SExpr] = parse(s"""
     (encoders "bags")
@@ -100,7 +108,8 @@ class EncodersSuite extends AnyFunSuite {
   """)
   val countSymbols = sourceSymbols ++ sexprs("""(count!1 function "count$3")""")
   val count = "(ite (> (bag.multiplicity x!2 b!2) 0) (bag.multiplicity x!2 b!2) 0)"
-  val encodedCount = "(ite (> ((as get!1 (A!1)) b!5 x!5) 0) ((as get!1 (A!1)) b!5 x!5) 0)"
+  val countGet = "((as treeGet!1 (A!1)) ((as tree!1 (Bag!1 A!1)) b!5) x!5)"
+  val encodedCount = s"(ite (> $countGet 0) $countGet 0)"
 
   test("a function of the sources is the encoding of the function of the input, simplified") {
     assert(Encoders.check(function(count, encodedCount), counts, countSymbols) == 1)
@@ -138,7 +147,7 @@ class EncodersSuite extends AnyFunSuite {
   test("bound variables face each other, and an unknown encoder is refused") {
     assert(Encoders.check(input(
       "(forall ((x!1 (Bag Int))) (= (bag.multiplicity k!0 x!1) 0))",
-      "(forall ((x!5 (Bag!1 Int))) (= ((as get!1 (Int)) x!5 k!0) 0))"), Nil, sourceSymbols) == 1)
+      s"(forall ((x!5 (Bag!1 Int))) (= ${treeGet(tree("x!5"), "k!0")} 0))"), Nil, sourceSymbols) == 1)
     assert(refused(input("(forall ((x!1 Int)) (= x!1 k!0))", "(forall ((x!5 Int)) (= k!0 x!5))")).contains("is not what"))
     assert(refused(input("true", "true", "\"strings\"")).contains("doesn't check the encoder strings"))
   }
