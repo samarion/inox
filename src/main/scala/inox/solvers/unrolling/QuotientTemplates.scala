@@ -142,7 +142,7 @@ trait QuotientTemplates { self: Templates =>
 
       val (contents, _) = Template.contents(
         pathVar -> pathVarT, args zip argsT, tmplClauses,
-        source = Some((None, body))
+        source = Some((None, if (built) body else Assume(freeTyping(tpe, q), body)))
       )
 
       val res = new QuotientReadTemplate(tpe, built, contents)
@@ -186,7 +186,7 @@ trait QuotientTemplates { self: Templates =>
 
       val (contents, _) = Template.contents(
         pathVar -> pathVarT, args zip argsT, tmplClauses,
-        source = Some((None, body))
+        source = Some((None, Assume(freeTyping(member.getType, member), body)))
       )
 
       val res = new QuotientMemberTemplate(tpe, contents)

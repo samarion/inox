@@ -28,7 +28,7 @@ trait FunctionTemplates { self: Templates =>
     * later then constrain it anew. */
   private object functionCaches {
     /** The template of each function. */
-    val templates: MutableMap[TypedFunDef, FunctionTemplate] = MutableOrderedMap.empty
+    val templates: MutableMap[(TypedFunDef, Option[Boolean]), FunctionTemplate] = MutableOrderedMap.empty
     /** The body of each function that certificates define it with (see [[definitionBody]]). */
     val bodies: MutableMap[Identifier, Expr] = MutableOrderedMap.empty
     /** The steps of the simplification of each of the [[bodies]] (see [[definitionSteps]]), in
@@ -89,7 +89,10 @@ trait FunctionTemplates { self: Templates =>
   def definition(id: Identifier): Encoded = mkEncoder(OrderedMap.empty)(definitionBody(id))
 
   object FunctionTemplate {
-    def apply(tfd: TypedFunDef): FunctionTemplate = functionCaches.templates.getOrElse(tfd, {
+    /** The template of the body of `tfd`, whose quantifiers are encoded at the polarity
+      * `polarity` of its calls, if it has one: the calls of the equivalence of a quotient that the
+      * equalities of its values make where their polarity is known (see [[TemplateGenerator]]). */
+    def apply(tfd: TypedFunDef, polarity: Option[Boolean] = None): FunctionTemplate = functionCaches.templates.getOrElse(tfd -> polarity, {
       // without logging, the body is simplified at the type arguments, as it always was
       val body: Expr =
         if (loggingRules) tfd.instantiate(definitionBody(tfd.id))
@@ -106,7 +109,7 @@ trait FunctionTemplates { self: Templates =>
 
       // the reads of quotient values are those of built representations in a congruent function
       val (p, bodyClauses) = withBuiltQuotientReads(tfd.fd.flags.contains(Congruent)) {
-        mkExprClauses(start, body, substMap)
+        mkExprClauses(start, body, substMap, polarity)
       }
 
       // The calls that evaluating the body reaches, with the blockers of their paths (see `rankClauses`)
@@ -215,7 +218,7 @@ trait FunctionTemplates { self: Templates =>
       }
 
       val res = new FunctionTemplate(contents, funString)
-      functionCaches.templates(tfd) = res
+      functionCaches.templates(tfd -> polarity) = res
       res
     })
   }
@@ -355,7 +358,7 @@ trait FunctionTemplates { self: Templates =>
     }
 
     val calls = state.get.defBlockers.toSeq.collect {
-      case (call @ Call(Defined(tfd), _, _), blocker)
+      case (call @ Call(Defined(tfd), _, _, _), blocker)
       if tfd.params.exists(vd => isQuotientType(vd.getType)) && !equivalences(tfd.id) => (tfd, call, blocker)
     }.groupBy(_._2.callee)
 
@@ -444,7 +447,7 @@ trait FunctionTemplates { self: Templates =>
       // an interruption stops the unrolling between blockers, never within the calls of one
       for ((blocker, gen, calls) <- thisCallInfos if calls.nonEmpty && !interrupted;
            _ = remainingBlockers -= blocker;
-           call @ Call(callee, args, tpSubst) <- calls) {
+           call @ Call(callee, args, tpSubst, _) <- calls) {
         val newCls = new scala.collection.mutable.ListBuffer[Encoded]
 
         val defBlocker = state.get.defBlockers.get(call) match {
@@ -501,7 +504,7 @@ trait FunctionTemplates { self: Templates =>
                   else inlining.flatMap(_.result) match {
                     case Some(value) =>
                       Rule.Unfold(valueTemplate(tfd, value, defBlocker, args), defBlocker, Seq.empty, Some(callFailure(call)))
-                    case None => Rule.Unfold(FunctionTemplate(tfd), defBlocker, args ++ tpSubst, Some(callFailure(call)))
+                    case None => Rule.Unfold(FunctionTemplate(tfd, call.polarity), defBlocker, args ++ tpSubst, Some(callFailure(call)))
                   }
                 newCls ++= rule.clauses
             }

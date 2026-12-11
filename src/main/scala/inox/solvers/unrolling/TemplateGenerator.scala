@@ -47,6 +47,11 @@ trait TemplateGenerator { self: Templates =>
   protected def inlinedEquality(id: Identifier): Boolean =
     formulaSimplifier(using PurityOptions(context)).inlines(id)
 
+  /** The calls of equivalences that the equalities of quotients make at a known polarity, which
+    * unfold at that polarity (see [[FunctionTemplate]]): the call, in the clauses of its template,
+    * with the polarity. */
+  protected val polarizedCalls: MutableMap[Expr, Boolean] = MutableOrderedMap.empty
+
   /** The clauses that [[mkExprClauses]] generates for an expression, before [[Template.encode]]
     * encodes them.
     *
@@ -1195,11 +1200,15 @@ trait TemplateGenerator { self: Templates =>
         val reps = withBuiltQuotientReads(true)(Seq(re1, re2).map(re => rec(pathVar, ADTSelector(re, repId), None)))
         val call = FunctionInvocation(eqv.id, tpe.tps, reps)
         val known = pol.filter(_ => inlinedEquality(eqv.id))
+        // An equivalence that quantifies is called here, and the call unfolds at the polarity of
+        // the equality, so its quantifiers are instantiated or skolemized and not both
         val definition = withBuiltQuotientReads(true) {
-          if (known.isDefined) rec(pathVar, call.inlined, pol) else {
-            plainQuotientEqualities = true
-            try rec(pathVar, call, None) finally plainQuotientEqualities = false
-          }
+          plainQuotientEqualities = true
+          try rec(pathVar, call, None) finally plainQuotientEqualities = false
+        }
+        for (p <- known) definition match {
+          case fi: FunctionInvocation => polarizedCalls(fi) = p
+          case _ =>
         }
         storeGuarded(pathVar, Equals(newExpr, definition), "quotient-equality")
         storeQuotientComparison(pathVar, tpe, re1, re2, known)

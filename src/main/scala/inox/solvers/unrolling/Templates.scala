@@ -241,7 +241,7 @@ trait Templates
   }
 
   /** Represents a named function call in the unfolding procedure */
-  case class Call(callee: Callee, args: Seq[Arg], tpSubst: Seq[Arg]) extends Item {
+  case class Call(callee: Callee, args: Seq[Arg], tpSubst: Seq[Arg], polarity: Option[Boolean] = None) extends Item {
     override def toString: String = {
       def pArgs(args: Seq[Arg]): String = args.map {
         case Right(m) => m.toString
@@ -751,9 +751,9 @@ trait Templates
 
       // The items are collected in their order of occurrence rather than in hash order (see [[Items]])
       val calls = exprOps.collectPreorder[Call] {
-        case FunctionInvocation(id, tps, args) =>
+        case fi @ FunctionInvocation(id, tps, args) =>
           val tpVars = tps.flatMap(variableSeq).distinct
-          Seq(Call(Defined(getFunction(id, tps)), args.map(encodeArg), tpVars.map(encodeArg)))
+          Seq(Call(Defined(getFunction(id, tps)), args.map(encodeArg), tpVars.map(encodeArg), polarizedCalls.get(fi)))
         // The applications of the free functions of interpreted uninterpreted functions unfold their
         // interpretations
         case Application(f: Variable, args) => interpretedFunctions.get(f) match {
@@ -761,7 +761,7 @@ trait Templates
           case None => Seq.empty
         }
         case _ => Seq.empty
-      } (expr).filter { case Call(callee, args, _) =>
+      } (expr).filter { case Call(callee, args, _, _) =>
         !optCall.exists(p => p._1 == callee && p._2 == args)
       }
 
