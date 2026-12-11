@@ -434,9 +434,72 @@ object Checker {
       // the same value, such as the read of the representation of a value of a quotient under
       // several blockers, define it alike, and instances under blockers that can't both hold,
       // such as the reads of a value in the branches that build it, define it in turn
-      val definedAs = scala.collection.mutable.Map[SExpr, List[(Option[SExpr], SExpr)]]()
-      // the values of the blockers that `Define` rules define, which are conjunctions of literals
+      //
+      // Instances also define a symbol in turn where each value is that of a term of the instance
+      // (a witness) where its blocker holds, which the facts show: the reads of the representation
+      // of a value of a quotient, as the construction that the body of a call builds it from, or as
+      // the representation of the call, are each the value of the call where they are read.
+      val definedAs = scala.collection.mutable.Map[SExpr, List[(Option[SExpr], SExpr, Set[SExpr])]]()
+
+      // The facts that the witnesses are shown from: the clauses of the `Define` rules and of the
+      // instances that define no symbol, such as the bodies of functions, which hold however the
+      // symbols that instances define are defined. The blockers that they define as conjunctions
+      // of literals are the values of these blockers.
       val blockers = scala.collection.mutable.Map[SExpr, SExpr]()
+      val equations = scala.collection.mutable.ListBuffer[(Option[SExpr], SExpr, SExpr)]()
+      for (case SList(Atom(kind) :: SList(Atom("args") :: _) :: rest) <- ruleLines) {
+        val (template, indices) = rest match {
+          case SList(Atom("instance") :: t :: _) :: is => (Some(t), is)
+          case is => (None, is)
+        }
+        val fact = kind == "Define" || template.exists { t =>
+          val n = index(t, templates.size, "the templates")
+          freshSymbols(n).isEmpty && definitionValue(n).isEmpty
+        }
+        if (fact) for (i <- indices.map(index(_, clauses.size, "the script"))) clauses(i) match {
+          case SList(List(Atom("="), b: Atom, v @ SList(Atom("and") :: _))) => blockers(b) = v
+          case SList(List(Atom("="), b: Atom, v: Atom)) if kind == "Define" => blockers(b) = SList(List(Atom("and"), v))
+          case SList(List(Atom("=>"), g, SList(List(Atom("="), l, r)))) => equations += ((Some(g), l, r))
+          case SList(List(Atom("="), l, r)) => equations += ((None, l, r))
+          case _ =>
+        }
+      }
+      // the representations of the calls of functions are the calls, as members of the classes that
+      // the calls are (see `Ref.CallRepresentation` in Inox)
+      val entries = solverSymbols.map(Lowering.entry)
+      val functionsByRef = entries.collect { case e if e.kind == "function" => (e.descriptions, e.sort) -> e.name }.toMap
+      val representations: Map[SExpr, SExpr] = entries.collect {
+        case e if e.kind == "call-representation" && functionsByRef.contains((e.descriptions, e.sort)) =>
+          (e.name: SExpr) -> (functionsByRef((e.descriptions, e.sort)): SExpr)
+      }.toMap
+      val classFunctions: Set[SExpr] = entries.collect { case e if e.kind == "quotient-class" => e.name: SExpr }.toSet
+      // `e` with its classes as their representations (the class functions are the identity on
+      // the classes of the session) and the representations of calls as the calls
+      def normalized(e: SExpr): SExpr = e match {
+        case SList(List(f, x)) if classFunctions(f) => normalized(x)
+        case SList(f :: args) if representations.contains(f) => SList(representations(f) :: args.map(normalized))
+        case SList(items) => SList(items.map(normalized))
+        case a => a
+      }
+      lazy val normalEquations = equations.toList.map((g, l, r) => (g, normalized(l), normalized(r)))
+      // the facts show that `witness` is `value` where `blocker` holds, without the facts that
+      // mention `symbol`, which the instance defines
+      def shows(witness: SExpr, value: SExpr, blocker: Option[SExpr], symbol: SExpr): Boolean = {
+        val target = normalized(value)
+        val seen = scala.collection.mutable.LinkedHashSet[SExpr](normalized(witness))
+        var frontier = seen.toList
+        while (frontier.nonEmpty && !seen(target) && seen.size < 256) {
+          frontier = for {
+            t <- frontier
+            (g, l, r) <- normalEquations
+            if g.forall(g => blocker.exists(entails(_, g))) && !Sources.mentions(l, symbol.asInstanceOf[Atom]) &&
+              !Sources.mentions(r, symbol.asInstanceOf[Atom])
+            next <- (if (l == t) List(r) else Nil) ++ (if (r == t) List(l) else Nil)
+            if seen.add(next)
+          } yield next
+        }
+        seen(target)
+      }
       // `b` entails `x`: `x` is `b`, or a literal of what `b` is the conjunction of, or the
       // conjunction of literals that `b` entails
       def entails(b: SExpr, x: SExpr, depth: Int = 0): Boolean = depth < 64 && (b == x || (blockers.get(b) match {
@@ -509,11 +572,16 @@ object Checker {
                 // an instance that defines the symbol as the value that each other instance defined
                 // it as, or under a blocker that can't hold with theirs, introduces nothing new
                 val earlier = definedAs.getOrElse(s, Nil)
-                val agrees = value.isDefined && earlier.nonEmpty && earlier.forall { case (b, v) =>
-                  value.contains(v) || (b.isDefined && blocker.isDefined && disjoint(b.get, blocker.get))
+                // the terms of the instance that the value is, where its blocker holds
+                val witnesses: Set[SExpr] = value.toSet.flatMap { v =>
+                  pairs.take(params.size).map(_._2).filter(w => w != s && (w == v || shows(w, v, blocker, s)))
+                }
+                val agrees = value.isDefined && earlier.nonEmpty && earlier.forall { case (b, v, ws) =>
+                  value.contains(v) || (b.isDefined && blocker.isDefined && disjoint(b.get, blocker.get)) ||
+                    ws.exists(witnesses)
                 }
                 if (!agrees) introduce(s, s"an instance of template $template", again = lambda)
-                value.foreach(v => definedAs(s) = earlier :+ (blocker -> v))
+                value.foreach(v => definedAs(s) = earlier :+ (blocker, v, witnesses))
               }
               instances += 1
 
@@ -528,7 +596,6 @@ object Checker {
               kind match {
                 case "Define" | "Hypothesis" =>
                   introduce(arguments.one("literal"), s"a $kind rule")
-                  if (kind == "Define" && !arguments.has("guard")) blockers(arguments.one("literal")) = arguments.one("value")
                 case "Root" => introduce(arguments.one("start"), "a Root rule")
                 case _ =>
               }

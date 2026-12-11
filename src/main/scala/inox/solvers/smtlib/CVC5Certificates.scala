@@ -323,6 +323,7 @@ trait CVC5Certificates extends CVC5Solver with SymbolRefs with certificates.Cert
       case Ref.Sort(tpe) => Some(sortSExpr(tpe))
       case Ref.Function(_, tps) => Some(certificates.SList(tps.map(sortSExpr)))
       case Ref.QuotientClass(tpe) => Some(sortSExpr(tpe))
+      case Ref.CallRepresentation(_, tps) => Some(certificates.SList(tps.map(sortSExpr)))
       case Ref.Uninterpreted(_, Seq()) => None
       case Ref.Uninterpreted(_, tps) => Some(certificates.SList(tps.map(sortSExpr)))
     }

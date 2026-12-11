@@ -190,6 +190,11 @@ trait TemplateGenerator { self: Templates =>
   def quotientClassOf(id: Identifier): Option[ADTType] =
     quotientFunctions.collectFirst { case (tpe, (`id`, _)) => tpe }
 
+  /** The function and type arguments whose calls `id` gives the representations of, if `id` is
+    * such a function (see [[quotientCallRepresentation]]). */
+  def callRepresentationOf(id: Identifier): Option[(Identifier, Seq[Type])] =
+    quotientCallFunctions.collectFirst { case ((f, tps), (`id`, _)) => (f, tps) }
+
   protected def quotientClass(tpe: ADTType, rep: Expr): Expr = {
     val (id, ft) = quotientFunctions.getOrElseUpdate(tpe,
       (FreshIdentifier("abs" + tpe.id.name, true), FunctionType(Seq(tpe), tpe)))
