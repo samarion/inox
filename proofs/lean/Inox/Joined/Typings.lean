@@ -200,7 +200,7 @@ def progFuns : Program → List FunDef
 def paramNames (fs : List Param) : List Id := fs.map fun | .Param f _ => f
 
 /-- The constructors of the sort `s` of the input. -/
-def sortCtors (R : InputRead) (s : Id) : List Constructor :=
+def instCtors (R : InputRead) (s : Id) : List Constructor :=
   R.ctors.filter fun | .Constructor _ s1 _ => s1 == s
 
 /-- Each typing function `g` of `A`, of the type `T` of the input, of the values of the datatype
@@ -216,11 +216,11 @@ def typFnOk (R : InputRead) (L : Link) (Q : Program) (M : List (Id × List Ty ×
     (match lookup_sort (Inox.Simplified.sortsOf Q) s' with
       | .Ok (.Sort s0 tps _ _) => s0 == s' && tps.isEmpty
       | _ => false) &&
-    ((sortCtors R s).filterMap fun | .Constructor c _ _ => L.κ.lookup c).Nodup &&
+    ((instCtors R s).filterMap fun | .Constructor c _ _ => L.κ.lookup c).Nodup &&
     (match lookup_fun (progFuns Q) g, lookup_sort R.sorts s with
     | .Ok (.FunDef g0 [] [p] body), .Ok (.Sort s0 tps none _) =>
       g0 == g && s0 == s && tps.length == Ts.length &&
-        branchesOk A M L Q p (tps.zip Ts) (sortCtors R s) body
+        branchesOk A M L Q p (tps.zip Ts) (instCtors R s) body
     | _, _ => false) &&
     (Inox.Simplified.ctorsOf Q).all fun
       | .Constructor c'' s2 fs' => s2 != s' || match L.ctorPre c'' with
@@ -352,7 +352,7 @@ theorem feval_boolA_true {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel
   · cases h
 
 /-- Each conjunct of a conjunction that evaluates to `true` does. -/
-theorem andA_true {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env} :
+theorem andG_true {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env} :
     ∀ {es : List Expr}, feval_andA As G O Q fuel env es = .Ok (.BoolV true) →
       ∀ e ∈ es, fevalA As G O Q fuel env e = .Ok (.BoolV true)
   | [], _, _, he => by simp at he
@@ -365,20 +365,20 @@ theorem andA_true {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int}
         subst hbt
         rcases List.mem_cons.mp he with rfl | he
         · exact feval_boolA_true hb
-        · exact andA_true h e' he
+        · exact andG_true h e' he
       · cases h
     · cases h
     · cases h
 
 /-- Each conjunct of a branch that evaluates to `true` does. -/
-theorem conjs_true {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env}
+theorem conjsG_true {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env}
     {g : Expr} (h : fevalA As G O Q fuel env g = .Ok (.BoolV true)) :
     ∀ e ∈ conjsOf g, fevalA As G O Q fuel env e = .Ok (.BoolV true) := by
   cases g with
   | And es =>
     simp only [conjsOf]
     simp only [fevalA] at h
-    exact andA_true h
+    exact andG_true h
   | _ => intro e he; simp only [conjsOf, List.mem_singleton] at he; subst he; exact h
 
 /-- Where the body of a typing function holds of a value of the constructor that `κ` matches with
@@ -426,7 +426,7 @@ theorem branches_sem {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : I
               obtain ⟨⟨⟨rfl, rfl⟩, hg⟩, -⟩ := h
               simp only [fevalA, feval_boolA, hp] at he
               rw [dif_pos (by simp)] at he
-              exact ⟨_, _, hl1', _, hg, conjs_true he⟩
+              exact ⟨_, _, hl1', _, hg, conjsG_true he⟩
             · cases h
         · have hne := hmem c s fs hm hk
           split at h
@@ -680,7 +680,7 @@ theorem typing_total {As : Asm} {G : Graph} {O : Oracle} {R : InputRead} {L : Li
                   (by simpa [Inox.Simplified.ctorsOf] using hlc) hnodup hpv'
                   (fun w hw U g s'' E' hm' ht' =>
                     typing_total hO hTQ hA hG n w (hvs w hw) U g s'' E' _ hm' ht')
-                  (sortCtors R s) body hbr
+                  (instCtors R s) body hbr
                 refine ⟨b, max f0 0 + 1, fun f hf => ?_⟩
                 unfold fcallA
                 rw [dif_neg (by omega), hG']
@@ -907,11 +907,11 @@ theorem up_guarded (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
                 have hp0 : ∀ w, lookup_var (env_vars (.Env [] [.Binding p w])) p = .Ok w :=
                   fun w => by simp [env_vars, lookup_var]
                 have hp := hp0 (.ADTV c'' (erase_all (O.resolve_all (env_types E') [])) vs)
-                have hcm : Constructor.Constructor c s fs ∈ sortCtors R s := by
-                  simp only [sortCtors, List.mem_filter, beq_self_eq_true, and_true]
+                have hcm : Constructor.Constructor c s fs ∈ instCtors R s := by
+                  simp only [instCtors, List.mem_filter, beq_self_eq_true, and_true]
                   exact (Inox.Simplified.lookup_ctor_mem hlc0).1
                 obtain ⟨s5, fs', hl', gs, hg, hgs⟩ :=
-                  branches_sem hp (sortCtors R s) body hbr hf (by simpa using hnd) c s fs hcm hκ
+                  branches_sem hp (instCtors R s) body hbr hf (by simpa using hnd) c s fs hcm hκ
                 simp only [Inox.Simplified.ctorsOf, hlc, Result.Ok.injEq,
                   Constructor.Constructor.injEq] at hl'
                 obtain ⟨-, -, rfl⟩ := hl'

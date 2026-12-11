@@ -792,6 +792,10 @@ structure LSig where
   of the refinements that the checks read are held with them, so that they have the same values
   in the semantics and in the evaluator of the proofs (`Inox.Joined.RefsHeld`) -/
   held : List Id := []
+  /-- the typing functions of the instances of datatypes of the input with refined type
+  arguments that the lowering guards the quantifiers over them with: each type of the input, with
+  its typing function and the datatype of Logos of its values (`Inox.Joined.typFnOk`) -/
+  typFns : List (Ty × Id × Id) := []
   /-- the constants of the lowered program that name the closures of lambdas of the input, with
 the parameters and the body of the lambda, the function that applies their code, the number of
 its parameters, and the variables of the input of primitive values that the lambda captures,

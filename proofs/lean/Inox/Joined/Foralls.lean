@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Witnesses
+import Inox.Joined.Typings
 import Inox.Subst
 import Inox.Joined.PropKinds
 import Inox.Joined.WitDefs
@@ -473,6 +474,19 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
           trueCheck S M ω tps n (uwctx Γ S.wraps ω [.Param x .IntegerType]) body b''
       | _, _ => false
     | _, _ => false) ||
+    -- a quantifier over an instance of a datatype with refined type arguments, lowered to one
+    -- over its datatype of Logos whose body is guarded by the call of its typing function
+    (match e, b' with
+    | .Forall [.Param x T] body, .Implies (.FunctionInvocation g [] [.Variable k']) b'' =>
+      match ω.lookup x, typFnOf S.typFns T with
+      | some k, some (g0, s') => k' == k && g == g0 &&
+          (match tps.lookup k with
+            | some T' => tyEq 100 T' (.ADTType s' [])
+            | none => false) &&
+          (T matches .ADTType _ (_ :: _)) &&
+          trueCheck S M ω tps n (uwctx Γ S.wraps ω [.Param x T]) body b''
+      | _, _ => false
+    | _, _ => false) ||
     -- a quantifier over refinements of the integers by `true`, lowered to one over the integers
     -- without a guard
     (match e with
@@ -750,7 +764,7 @@ def UWitV (O : Oracle) (Q : Program) (v : Value) (T : Ty) : Prop :=
 /-- The values of the input that `up` gives of values of the query: primitive values are
 themselves, and a value of a sort of the program `P` of the query that `M` matches with a sort of
 the input is lowered from one of that sort, of its kind. -/
-structure UpOk (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
+structure UpOk (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
     (Cd : Id → Value → Prop) (up : Value → Value) (M : List (Id × List Ty × Id)) : Prop where
   prim : ∀ v, IsPrim v = true → up v = v
   data : ∀ v' s Ts s' E E', (s, Ts, s') ∈ M → env_types E = [] →
@@ -763,6 +777,16 @@ structure UpOk (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
     ∃ i, v' = .ADTV c [] [.IntV i]
   /-- tuples are themselves -/
   tuple : ∀ vs, up (.TupleV vs) = .TupleV vs
+  /-- the calls of the typing functions at values of their datatypes have Boolean values -/
+  total : ∀ v' T g s' E tenv, (T, g, s') ∈ S.typFns → O.has_type P E v' (.ADTType s' []) = true →
+    ∃ b f0, ∀ f, f0 ≤ f → fcall G O P f g [] tenv [v'] = .Ok (.BoolV b)
+  /-- a value of the datatype of a typing function that holds of it is lowered from one of the
+  type of the typing function -/
+  guarded : ∀ v' T g s' E E', (T, g, s') ∈ S.typFns → env_types E = [] →
+    O.has_type P E' v' (.ADTType s' []) = true →
+    (∃ f tenv, fcall G O P f g [] tenv [v'] = .Ok (.BoolV true)) →
+    O.has_type Ps E (up v') T = true ∧ VR S.ctors C (up v') v' ∧
+      Has S.kinds Cd (fieldKindOfTy T) (up v')
 
 /-- The values `vs` of the parameters `ps` are of the kinds of the variables of the query that
 stand for them, in `vars`, and lowered to their values. -/
@@ -773,9 +797,9 @@ def UOk (K : Id → Option Id) (C : Codes) (T : Id → Option (Id × List Ty × 
       ∃ v', VK K C k v v' ∧ lookup_var vars y = .Ok v') ∧ UOk K C T Cd W ω vars ps vs
   | _, _ => True
 
-theorem pick_spec {O : Oracle} {Ps Q : Program} {S : LSig} {C : Codes}
+theorem pick_spec {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Codes}
     {Cd : Id → Value → Prop} {up : Value → Value} {M : List (Id × List Ty × Id)} (hO : O.Sound) (hTW : O.TypingWF Ps)
-    (hU : UpOk O Ps Q S C Cd up M) {ω : List (Id × Id)}
+    (hU : UpOk G O Ps Q S C Cd up M) {ω : List (Id × Id)}
     {tps : List (Id × Ty)} {vars : List Binding}
     (htps : ∀ y T, tps.lookup y = some T → (uwitKind T).isSome = true →
       ∃ v, lookup_var vars y = .Ok v ∧ UWitV O Q v T) :
@@ -1915,9 +1939,9 @@ theorem vks_prims {K : Id → Option Id} {C : Codes} :
 
 /-- The value that `pick` gives a parameter of a type of tuples of integers or Booleans, which a
 variable of the query of that type stands for, is the value of that variable. -/
-theorem tup_pick {O : Oracle} {Ps Q : Program} {S : LSig} {C : Codes}
+theorem tup_pick {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Codes}
     {Cd : Id → Value → Prop} {up : Value → Value} {M : List (Id × List Ty × Id)} (hO : O.Sound)
-    (hTW : O.TypingWF Ps) (hU : UpOk O Ps Q S C Cd up M) {ω : List (Id × Id)}
+    (hTW : O.TypingWF Ps) (hU : UpOk G O Ps Q S C Cd up M) {ω : List (Id × Id)}
     {tps : List (Id × Ty)} {vars : List Binding}
     (htps : ∀ y T, tps.lookup y = some T → (uwitKind T).isSome = true →
       ∃ v, lookup_var vars y = .Ok v ∧ UWitV O Q v T)
@@ -1988,7 +2012,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
     (hS0 : S.tenv = []) (hNR : S.urefs = [])
-    {up : Value → Value} {M : List (Id × List Ty × Id)} (hU : UpOk O Ps P S C Cd up M)
+    {up : Value → Value} {M : List (Id × List Ty × Id)} (hU : UpOk G O Ps P S C Cd up M)
     {ω : List (Id × Id)} {tps : List (Id × Ty)} {B : Int} {env' : Env}
     (htps : ∀ y T, tps.lookup y = some T → (uwitKind T).isSome = true →
       ∃ v, lookup_var (env_vars env') y = .Ok v ∧ UWitV O P v T) :
@@ -2001,7 +2025,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
   | n + 1, Γ, env, e, b', fuel, hty, hE, h, he => by
     unfold trueCheck at h
     simp only [Bool.or_eq_true] at h
-    rcases h with (((((h | h) | h) | h) | h) | h) | h
+    rcases h with ((((((h | h) | h) | h) | h) | h) | h) | h
     · obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt he
       obtain ⟨hh, v', rv, hm⟩ :=
         lowers_eval0U hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hNR fuel.toNat ((lowers_sound
@@ -2278,6 +2302,61 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               hBase hNT hS0 hNR hU htps n _ _ body b'' m (by simpa [env_types] using hty) hE' hb hb2
             exact ⟨max N1 N2, fun f hf => by
               simp [fevalA, hg1 f (by omega), feval_boolA, e2 f (by omega)]⟩
+        · cases h
+      · cases h
+    · split at h
+      · next x T body g k' b'' =>
+        split at h
+        · next k g0 s' hk htf =>
+          simp only [Bool.and_eq_true, beq_iff_eq] at h
+          obtain ⟨⟨⟨⟨hkk, hgg⟩, htk⟩, hpw⟩, hb⟩ := h
+          subst k' g0
+          have hmem := typFnOf_mem htf
+          -- the value of the variable of the query, of the datatype of the typing function
+          obtain ⟨T', hlk, hT'⟩ : ∃ T', tps.lookup k = some T' ∧ T' = .ADTType s' [] := by
+            cases hlk : tps.lookup k with
+            | none => simp [hlk] at htk
+            | some T' => simp only [hlk] at htk; exact ⟨T', rfl, Inox.Lowered.tyEq_eq _ _ _ htk⟩
+          subst hT'
+          obtain ⟨v', hl, hwv⟩ := htps k _ hlk (by simp [uwitKind])
+          rcases hwv with hwv | ⟨s'', he', E', ht⟩
+          · cases v' <;> simp [WitV] at hwv
+          cases he'
+          obtain ⟨b, f0, hb0⟩ := hU.total v' T g s' E' (env_types env') hmem ht
+          cases b with
+          | false =>
+            exact ⟨f0, fun f hf => by simp [fevalA, feval_boolA, feval_listA, hl, hb0 f hf]⟩
+          | true =>
+            -- the typing function holds, so the value of the input is of the type, and the
+            -- instance of the quantifier at it holds
+            obtain ⟨hty1, hvr, hhas⟩ :=
+              hU.guarded v' T g s' env E' hmem hty ht ⟨f0, _, hb0 f0 (le_refl _)⟩
+            have hpr : O.params_have_types Ps env [up v'] [.Param x T] = true :=
+              hO.det (Oracle.Det.params_cons (hTW.det_has_type hO hty1) Oracle.Det.params_nil)
+            obtain ⟨m, hm2⟩ := forall_true hO he _ hpr
+            obtain ⟨hb2, tys', vars', bs, heq, hbs, hx⟩ := finst_ok hm2
+            cases heq
+            have hux : uwitVar S.wraps ω x T = some (k, fieldKindOfTy T) := by
+              cases T with
+              | ADTType s0 Ts =>
+                cases Ts with
+                | nil => simp at hpw
+                | cons => simp [uwitVar, hk, pwitKind, fieldKindOfTy]
+              | _ => simp at hpw
+            have hn1 : UOk S.ctors C S.kinds Cd S.wraps ω (env_vars env') [.Param x T] [up v'] := by
+              simp only [UOk, and_true]
+              intro y k1 h1
+              rw [hux] at h1
+              simp only [Option.some.injEq, Prod.mk.injEq] at h1
+              obtain ⟨rfl, rfl⟩ := h1
+              exact ⟨hhas, v', vk_of_vr (fieldKindOfTy_plain _) hvr, hl⟩
+            have hE' := envOk_uwctx (ω := ω) (ps := [Param.Param x T]) hE
+              (by simpa [param_ids] using hbs) hn1
+            rw [hx] at hb2
+            obtain ⟨N2, e2⟩ := true_sound hO hTW hF hC hG hApp hUn hUnT hLam hInl hRef hMerge
+              hBase hNT hS0 hNR hU htps n _ _ body b'' m (by simpa [env_types] using hty) hE' hb hb2
+            exact ⟨max f0 N2, fun f hf => by
+              simp [fevalA, feval_boolA, feval_listA, hl, hb0 f (by omega), e2 f (by omega)]⟩
         · cases h
       · cases h
     · split at h
