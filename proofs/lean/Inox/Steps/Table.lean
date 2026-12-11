@@ -8,6 +8,7 @@ import Inox.Steps.FoldId
 import Inox.Steps.Lift
 import Inox.Steps.Matchers
 import Inox.Steps.LiftAssumptions
+import Inox.Steps.LiftDeep
 import Inox.Steps.Merge
 import Inox.Steps.Prenex
 import Inox.Steps.Logic
@@ -89,7 +90,9 @@ def truthTable : List (String × List TruthCheck) :=
      ⟨DropPart.dropSome, fun hO hS h => DropPart.dropSome_sound hO hS h⟩,
      ⟨fun _ => DropPart.trueBody, fun hO _ h => DropPart.trueBody_sound hO h⟩]),
    ("lift-assumptions", [⟨fun S => LiftAsm.liftAsm (FoTy.inh S),
-       fun hO hS h => LiftAsm.liftAsm_sound hO (FoTy.inh_vals hO hS) h⟩]),
+       fun hO hS h => LiftAsm.liftAsm_sound hO (FoTy.inh_vals hO hS) h⟩,
+     ⟨fun S => LiftDeep.liftDeep (FoTy.inh S),
+       fun hO hS h => LiftDeep.liftDeep_sound hO (FoTy.inh_vals hO hS) h⟩]),
    ("merge", [⟨Merge.mergeCheck, fun hO hS h => Merge.mergeCheck_sound hO hS h⟩]),
    ("prenex", [⟨Prenex.prenexCheck, fun hO hS h => Prenex.prenexCheck_sound hO hS h⟩])]
 
