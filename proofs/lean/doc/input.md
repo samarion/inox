@@ -9,7 +9,8 @@ The short version:
 
 - The checker checks that each encoded constraint is what the encoders make of
   its constraint, and proves that the encoded program evaluates as the input
-  does, for a fragment ([Encoders](#the-encoders)).
+  does, for a fragment ([Encoders](#the-encoders)). The final theorem trusts
+  none of the encoders (below).
 - It checks the steps that simplify a constraint and proves that they refine
   it ([Simplification steps](#the-steps-of-the-simplification)).
 - It proves what the bridge needs of function values: their codes, their
@@ -23,10 +24,26 @@ The short version:
   lowering that it doesn't cover, and say how many
   ([Trusted variants](#the-variants-that-trust-something)).
 
-**The encoders aren't in the final theorem yet.** No theorem states that an
-encoded constraint has a solution whenever its constraint has one, and nothing
-relates the encoded constraints to the sources of the templates: the theorem is
-about the sources.
+**The encoders in the final theorem.** A certificate comes from cvc5, whose
+encoders are `propositions`, `bags` and `map-merge` (the others are Princess's),
+and the final theorem trusts none of them:
+
+- `propositions` changes no term, only the types of propositions, which become
+  Booleans. The lowering reads the constraints of the input as they are, with
+  their propositions ([Props.lean](../Inox/Props.lean)).
+- `map-merge` makes a merge of maps the call of the encoder's function. The
+  lowering relates the merge of the input to that call, which evaluates to the
+  merge (`MergeFn.merge_ok`), so the theorem is about the input with its merges.
+- `bags` is the one whose encoding the theorem goes through: where the input
+  has bags of integers and no functions or datatypes of its own, a solution of
+  the input gives one of the encoded input (`BagInput.solution_encoded`), so
+  that `no_input_solution_bags` says that the input has no solution. Other
+  inputs with bags are not lowered (the bag operations are `none` in the
+  [coverage](coverage.md)) and get no theorem without trusting their lowering.
+
+What is left of the encoders is that fragment of bags. The sources of the
+templates are another matter: nothing relates the encoded constraints to them
+(see [What is not proved yet](not-proved.md)).
 
 ## The encoders
 
@@ -117,6 +134,8 @@ encoded program.
   their values are typed alike in both.
 - Quantifiers whose bodies don't use their parameters, of types that have
   values in any program, such as functions to integers.
+- The connectives, conditionals and equalities of propositions, whose
+  operands are propositions or Boolean expressions that are encoded so.
 - Calls of uninterpreted functions without type arguments or at the elements,
   whose interpretations in the encoded program are what the encoder makes of
   their interpretations in the input.
@@ -251,7 +270,16 @@ same results:
 - a conditional on a literal is its branch.
 
 Rules of their own, such as the conditional on a literal of the encoder of bags,
-are in the modules of [`Steps/`](../Inox/Steps/Table.lean), one per family of
+the assumption on the caller of an application, which becomes one on the
+application (`lift`), or an equality of literals of a primitive type, which is
+its value, and the identities of the arithmetic of bit-vectors and reals, such
+as a sum with `0`, of an operand whose value is normalized (`fold`), an
+assumption of `true`, which is its body (`logic`), an equality of a variable
+whose value is primitive with itself, which is `true` (`arith`), or the application of a
+lambda of one parameter, which is the let of the parameter (`beta`), or a set
+of elements, which is their insertions in the empty set, and a step that reads
+as the term it rewrites, as the certificate prints sets, bags and maps of elements
+(`matchers`), are in the modules of [`Steps/`](../Inox/Steps/Table.lean), one per family of
 rules, each a check with the proof that it refines (`StepCheck`); the table of
 `Steps/Table.lean` gives them by the name of their rule, and `Closures.lean`
 takes a step where its own check or that of the table accepts it.
@@ -262,6 +290,30 @@ assumptions, conjunctions, disjunctions, the bodies of quantifiers and the
 fields of constructions of sorts without invariants. Where functions aren't
 compared, they are also taken in the values of lets and the bodies of lambdas,
 where a variable bound to a lambda of a ground body is that lambda.
+
+At the positions of propositions, where a step only needs to keep whether the
+proposition holds or fails, `Closures.lean` also takes the checks of the second
+table of `Steps/Table.lean` (`truthTable`, `TruthRefines`): a quantifier over
+parameters whose types have values, floating-point numbers included, of a body
+of literals, arithmetic, comparisons, connectives of Booleans, operations of
+sets, strings, bit-vectors, tuples and constructors, lets, calls and
+applications that doesn't read them, is its body (`drop-variables`, and
+`unused` where the body isn't ground), and a quantifier over parameters of
+primitive or tuple types that drops those its body doesn't read is the
+quantifier over the others (`Steps/DropPart.lean`); the assumption of `p` on
+such a quantifier of a chain of assumptions `q1`, ..., `qn` on `b`, where the
+`qi` are of that fragment and don't read the parameters, is the assumption of
+`p` and of `q1`, `q1 => q2`, ... on the quantifier of `b`
+(`lift-assumptions`); a quantifier over `x` and parameters `xr` of a quantifier
+over parameters `qs`, where `xr` and `qs` are of primitive or tuple types, `xr`
+have values and the names are apart, of a body of that fragment, is the
+quantifier over all of them (`merge`); and, under a quantifier, the universal
+quantifiers of an operand of a conjunction, of the last operand of a
+disjunction and of the right-hand side of an implication are lifted into it one
+after the other, renamed apart, where the other operands are of that fragment
+(`prenex`). The last two rest on one lemma, `qext` of `Steps/Quant.lean`: a
+quantifier over more parameters holds or fails as the first one does, where
+the new ones have no say in its body.
 
 It proves that
 
@@ -342,6 +394,15 @@ the conditions of a dispatcher of functions from integers, Booleans and
 bit-vectors to one of these (`appSig_ext`): function values with the same
 integer have the same values, with some fuel, and the semantics compares two of
 them equal exactly when they have the same integer.
+
+Where the certificate compares functions (its `function-equality` isn't
+`none`), the reader reads an equality of values of a type that contains
+functions (of function values, or of tuples, datatypes, sets, bags or maps
+with components, fields or elements that do) as the extensional equality of
+the semantics, the proposition `ExtEquals`, and the connectives, conditionals
+and assumptions over such a proposition as propositional ones, as it does
+those over quantifiers ([`PropRead.lean`](../Inox/PropRead.lean)). A
+constraint then holds where its truth (`ftruth`) is true, as any other.
 
 The theorems of the check are of the program of the certificate with either
 equality of functions (`programWithR … fe`). The program that doesn't compare
@@ -614,6 +675,27 @@ lowered to the query and the program that Logos reads (`linkCheck`), no values
 of the variables of the input, of their types, make all its constraints
 evaluate to `true` in its program.
 
+**In the semantics.** A constraint holds in a solution as the evaluator of the
+proofs reads it (`ftruth`). Where `ftruth` decides an expression, with some
+fuel, the definitions of the semantics determine the same answer
+([`Truth.lean`](../Inox/Truth.lean), `ftruth_det`): the questions whether it
+holds and whether it fails are well-founded, and a sound oracle answers them as
+`ftruth` does (`ftruth_holds`, `ftruth_fails`, and `ftruth_prop` for the
+oracle's `prop-holds` and `prop-fails` of a proposition). The proof is by
+induction on the depth of the truth of quantifiers (`asmD_pd`): a quantifier
+holds where its instances at the values of the types of its parameters do,
+which at a lower depth are determined to. So the solutions of the input are
+the solutions of the semantics whose constraints `ftruth` decides
+(`inputSolution_iff`, [`Joined/Semantic.lean`](../Inox/Joined/Semantic.lean)),
+and `no_input_solution_sem` reads `no_input_solution` in the semantics: of
+values of their types whose constraints `ftruth` decides, one constraint
+doesn't hold. `ftruth` decides a constraint where its evaluation goes only
+through assumptions of propositions that hold, and decides an equality of
+functions (`ExtEquals`) where the oracle's answer to `ext_equal` of the values
+of its operands is determined; a proposition value
+whose term isn't a proposition, which the type of propositions admits, neither
+holds nor fails, in `ftruth` as in the semantics.
+
 **The values it is about.** A value is of its type when Inox gives it that type
 (`has_type`) in the environment of the values of the solution, which the
 refinements of the types may mention.
@@ -645,8 +727,9 @@ refinements of the types may mention.
 booleans, reals and datatypes, whose constructors, testers and selectors have
 other names in the reading of Logos, and whose fields of integers are known to
 be integers; lets, which the lowering inlines or drops; universal quantifiers
-over integers, booleans and datatypes, where each step of a constraint is of
-the rules above; and variables of datatypes, which the steps remove or which
+over integers, booleans and datatypes, and the connectives, conditionals and
+equalities of propositions, where each step of a constraint is of the rules
+above; and variables of datatypes, which the steps remove or which
 are of datatypes of Logos. The sections below give the rest by construct.
 
 **The fuel.** The fuel that what an expression is lowered to needs is bounded
@@ -718,7 +801,10 @@ none is, and the input is first checked without assuming any (`linkCheck`).
   value that the value of the query is lowered from (`upV`), which Inox gives
   the type of the parameter where Logos gives the value its type, as the fields
   of the datatype of Logos are of the types of those of the input, refinements
-  included (`up_typed`).
+  included (`up_typed`). Where no variable or construction of the input gives
+  an instance of the parameter's sort, such as `List[{y > 0}]`, its datatype
+  is matched with that of the parameter of the same name of the quantifier of
+  the query (`qSortPair`).
 - **Type parameters.** The datatype of the input may have type parameters, of
   type arguments of integers, Booleans, their refinements and such datatypes
   (`argTys`): the fields are then checked in an environment of the type
@@ -801,6 +887,16 @@ values of the unit type to the equality of what they are lowered to
 injective. Their values are those that Inox types (`OfTy.char`, `OfTy.unit`).
 The functions of characters and of the unit type have parameters and results
 of these kinds, and the uninterpreted ones stay out of reach.
+
+### Floating-point numbers and rounding modes
+
+A variable of a floating-point type `FPType e s` is lowered to a variable of the
+unsigned bit-vectors of its `e + s` bits, and one of rounding modes to a
+variable of bit-vectors of 3 bits, the code of its mode (`LK.fp`, `LK.rm`,
+`rmCode`, `convEq`, `lowerV`), as the abstraction of what Logos doesn't read
+makes their sorts (`Inox/Opaque.lean`). Their values are those that Inox types
+(`OfTy.fp`, `OfTy.rm`). The operations on them are not lowered yet: a
+constraint with one is linked with its lowering trusted.
 
 ### Strings
 
@@ -921,6 +1017,16 @@ types them.
   whose calls are its applications (`unintApps`), so that the solutions are of
   all its function values, its interpretations among them. The others are
   called in the program, of any interpretations, one per type instance.
+- **Over the sorts of the input.** Inox declares an uninterpreted function
+  that mentions an uninterpreted sort with that sort as a type parameter,
+  `(declare-fun (par (U!2) (p!1 (U!2) Bool)))`, and calls it as
+  `((as p!1 Bool) w!0)`. Where its type parameters are sorts of the variables
+  of the input and every call applies it to variables of its parameter sorts
+  (`parCallsOk`), its type parameters are these sorts at every call, and it is
+  read as the uninterpreted function of these sorts, without type parameters.
+  The sorts of these functions may be sorts that no definition declares, read
+  as type parameters (`uninterpTy`), and the unit type: the link doesn't
+  relate a function of `Unit` to the query, whose lowering is then trusted.
 - **Calls without type parameters.** A call of one without type parameters is
   lowered to the application of the code of its interpretation, which a
   function of Logos of no parameters gives (`Lowers.unint`, `unintsCheck`), so
@@ -1041,6 +1147,19 @@ order. The theorems are stated for all the readings, and `inox-solution`
 reports the reading with these kinds where the other trusts something and this
 one trusts less, and the reading by members where that still trusts something
 and this one trusts less (`joined`).
+
+A parameter or a result of a function of the input of a refinement has the
+kind of its base sort (`peelRefs` in `readInput`), as a parameter or a result
+of a type alias of it does: the functions of the program of the semantics have
+no types, so that the refinement of a result is not part of the function that
+is read, only a fact about its calls, which the encoders state as the typing
+of a call and the link doesn't derive. A certificate that rests on it then
+trusts that fact, or its lowering.
+
+The width of a bit-vector that a parameter of a function is comes from the
+sort of the parameter (`widthOf` reads the sorts of the parameters, with
+those of the variables of the input), so that the body of a function reads
+the extensions of its parameters.
 
 ### Refined variables
 
@@ -1201,7 +1320,8 @@ A typing of an element of a domain under a binder, such as the guard
 `((as typing!k T) "contract-domain" w)` of a quantifier, is part of the
 formula: where `T` is a refinement of the integers or the Booleans, the source
 expressions read it as its predicate at the element (`refinedPred`), and as
-`true` otherwise.
+`true` otherwise. The lowering then doesn't guard the body by the predicate of
+the parameter's refinement a second time (`guardedVars`).
 
 ## Inputs with bags ([`BagInput/`](../Inox/BagInput/Sound.lean))
 

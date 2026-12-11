@@ -3,13 +3,16 @@ import Inox.Joined.Foralls
 
 namespace Inox.Joined
 
+set_option linter.unusedSectionVars false
+variable [Inox.Bridge.FunTyping]
+
 open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Inox.Simplified (Fact Step stepsApply stepsApply_refines Refines primValue OfTy OfTys
   substParams substTy substTys lookup_ctor_mem)
 open Inox.Input (sectionOf Table Ctx funsOf readExpr)
 open Inox.Encoded (FunIn IsPrim)
 
-variable {fe : FunctionEquality}
+variable {fe : FunctionEquality} {cd : Value → Int}
 
 /-! ## The theorem -/
 
@@ -88,14 +91,23 @@ theorem lookup_of_mem {α β : Type} [BEq α] [LawfulBEq α] :
       · next he => exact absurd (beq_iff_eq.mp he) hp
       · exact hb
 
+/-- A rational number is a reduced fraction of a positive denominator, as the semantics types
+the real numbers. -/
+theorem rat_canon (q : ℚ) :
+    0 < (q.den : Int) ∧ Inox.Semantics.gcd (Inox.Semantics.abs q.num) (q.den : Int) = 1 := by
+  have ha : Inox.Semantics.abs q.num = (q.num.natAbs : Int) := by
+    unfold Inox.Semantics.abs; split <;> omega
+  refine ⟨by exact_mod_cast q.den_pos, ?_⟩
+  rw [ha, Inox.Bridge.gcd_nat]
+  exact_mod_cast q.reduced
+
 theorem has_of_hasV {D : List Data} {K : Id → Option (Id × List Ty × List LK)} {T : Ty}
     (hT : isPrimTy T = true) {v : Value} (h : HasV D v T) : Has K Cd (kindOfTy T) v := by
-  cases T <;> simp [isPrimTy] at hT <;> cases v <;> simp [HasV] at h
-  · exact .int _
-  · exact .prim rfl
-  · exact .prim rfl
-  · exact .prim rfl
-  · exact .prim rfl
+  cases T <;> simp [isPrimTy] at hT <;> cases v <;> simp only [HasV] at h <;>
+    first
+    | exact .int _
+    | (obtain ⟨q, rfl, rfl⟩ := h; exact .real (rat_canon q))
+    | exact .prim rfl
 
 theorem prim_of_kind {K : Id → Option (Id × List Ty × List LK)} {T : Ty} (hT : isPrimTy T = true)
     {v : Value} (h : Has K Cd (kindOfTy T) v) : IsPrim v = true := by
@@ -108,11 +120,13 @@ theorem has_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : List C
       Has K Cd (kindOfTy T) v
   | _, _, .int _, _ => .int _
   | _, _, .bool _, _ => .prim rfl
-  | _, _, .real _, _ => .prim rfl
+  | _, _, .real h, _ => by obtain ⟨q, rfl, rfl⟩ := h; exact .real (rat_canon q)
   | _, _, .adt _ _ _ _, _ => .any _
   | _, _, .bv _, _ => .prim rfl
   | _, _, .char _, _ => .prim rfl
   | _, _, .unit, _ => .prim rfl
+  | _, _, .fp _, _ => .prim rfl
+  | _, _, .rm _, _ => .prim rfl
   | _, _, .str _, _ => .prim rfl
   | _, _, .tparam _ _, _ => .prim rfl
   | _, _, .fn, hf => by simp [isFnTy] at hf
@@ -129,6 +143,9 @@ theorem has_var_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : Li
   | BVType s w => cases hv with | bv h => exact .bv h
   | CharType => cases hv with | char h => exact .char h
   | UnitType => cases hv; exact .unit
+  | FPType e s => cases hv with | fp h => exact .fp h
+  | RoundingModeType => cases hv with | rm m => exact .rm m
+  | RealType => cases hv with | real h => obtain ⟨q, rfl, rfl⟩ := h; exact .real (rat_canon q)
   | _ => exact has_of_typed hv hf
 
 theorem instFields_eq (L : Link) (R : InputRead) (s : Id) (fs : List Param) :
@@ -170,20 +187,20 @@ theorem plain_noFn {cs : List Constructor} {ss : List ADTSort} {S : List Id} {A 
 /-- A type of a field of a sort of `S` whose type arguments, without their refinements, are
 `A s`: the integers, such a sort, or a refinement of one of those. -/
 def PlainFieldE (S : List Id) (A : Id → List Ty) : Ty → Prop
-  | .IntegerType => True
+  | .IntegerType | .BooleanType => True
   | .ADTType s Us => s ∈ S ∧ erase_all Us = A s
   | .RefinementType _ T _ => PlainFieldE S A T
   | _ => False
 
 theorem plainFieldE_of {S : List Id} {A : Id → List Ty} (hA : ∀ s ∈ S, erase_all (A s) = A s) :
     ∀ {T : Ty}, plainField S A T = true → PlainFieldE S A T
-  | .IntegerType, _ => trivial
+  | .IntegerType, _ | .BooleanType, _ => trivial
   | .ADTType s Us, h => by
     simp only [plainField, List.contains_iff_mem, Bool.and_eq_true] at h
     cases tysEqB_eq h.2
     exact ⟨h.1, hA s h.1⟩
   | .RefinementType _ T _, h => plainFieldE_of hA (T := T) (by simpa [plainField] using h)
-  | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
+  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
   | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h | .SetType _, h
   | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .PropType, h | .PiType _ _, h
   | .SigmaType _ _, h | .TypeParameter _, h => by simp [plainField] at h
@@ -280,7 +297,7 @@ theorem has_data_of_ofTy {K : Id → Option (Id × List Ty × List LK)} {cs : Li
     ∀ {T : Ty} {v : Value}, OfTy cs ss T v → PlainFieldE S A T →
       Has K Cd (fieldKindOfTy T) v
   | _, _, .int _, _ => .int _
-  | _, _, .bool _, h => h.elim
+  | _, _, .bool _, _ => .bool _
   | _, _, .real _, h => h.elim
   | _, _, .bv _, h => h.elim
   | _, _, .char _, h => h.elim
@@ -324,7 +341,7 @@ end
 
 /-- A value of a primitive type is lowered to its unsigned view. -/
 theorem lowerV_prim {K : Id → Option Id} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
-    (hT : isPrimTy T = true) {v : Value} (h : OfTy cs ss T v) : lowerV K v = unsignedOf v := by
+    (hT : isPrimTy T = true) {v : Value} (h : OfTy cs ss T v) : lowerV cd K v = unsignedOf v := by
   cases h <;> simp [isPrimTy] at hT <;> rfl
 
 theorem fieldTyOk_adt {M : List (Ty × Id)} {s : Id} {tps : List Ty} {T' : Ty}
@@ -351,9 +368,9 @@ mutual
 /-- A value of a type of the input that is lowered to a type of Logos is related to its
 lowering, which is of that type. -/
 theorem lower_ty (hM : dataMapOk cs ss K D M = true)
-    (hC : ∀ v, ∃ B, C (vcode v) = some B ∧ B v) :
+    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) :
     ∀ {T : Ty} {v : Value} {T' : Ty},
-    OfTy cs ss T v → fieldTyOk M T T' = true → VR K C v (lowerV K v) ∧ HasV D (lowerV K v) T'
+    OfTy cs ss T v → fieldTyOk M T T' = true → VR K C v (lowerV cd K v) ∧ HasV D (lowerV cd K v) T'
   | _, _, T', .int _, h => by
     cases T' <;> simp [fieldTyOk] at h
     exact ⟨.prim rfl, trivial⟩
@@ -380,7 +397,7 @@ theorem lower_ty (hM : dataMapOk cs ss K D M = true)
         simp only [Bool.and_eq_true, beq_iff_eq] at hk
         obtain ⟨hn, hfs⟩ := hk
         obtain ⟨hr, hv⟩ := lower_tys hM hC hvs hfs
-        have hl : lowerV K (.ADTV c vtps vs) = .ADTV c' [] (lowerVs K vs) := by
+        have hl : lowerV cd K (.ADTV c vtps vs) = .ADTV c' [] (lowerVs cd K vs) := by
           simp only [lowerV, hK, Option.getD_some]
         rw [hl]
         exact ⟨.adt hK hr, by simp only [HasV, true_and]; exact ⟨d, i, fs', hf, hn, hv⟩⟩
@@ -388,10 +405,10 @@ theorem lower_ty (hM : dataMapOk cs ss K D M = true)
     · cases hk
 /-- `lower_ty` of each field. -/
 theorem lower_tys (hM : dataMapOk cs ss K D M = true)
-    (hC : ∀ v, ∃ B, C (vcode v) = some B ∧ B v) :
+    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) :
     ∀ {fs : List Param} {vs : List Value}
     {fs' : List (Id × Ty)}, OfTys cs ss fs vs → fieldsMatch M fs fs' = true →
-    VRs K C vs (lowerVs K vs) ∧ HasVs D (lowerVs K vs) (fs'.map Prod.snd)
+    VRs K C vs (lowerVs cd K vs) ∧ HasVs D (lowerVs cd K vs) (fs'.map Prod.snd)
   | _, _, [], .nil, _ => ⟨.nil, by simp [lowerVs, HasVs]⟩
   | _, _, _ :: _, .nil, h => by simp [fieldsMatch] at h
   | _, _, [], .cons _ _, h => by simp [fieldsMatch] at h
@@ -419,9 +436,9 @@ mutual
 /-- A value of a type of tuples of the input that is lowered to a type of tuples of Logos is
 related to its lowering, which is of that type. -/
 theorem lower_tup (hM : dataMapOk cs ss K D M = true)
-    (hC : ∀ v, ∃ B, C (vcode v) = some B ∧ B v) :
+    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) :
     ∀ {T : Ty} {v : Value} {T' : Ty},
-    OfTy cs ss T v → tupTyOk D M T T' = true → VR K C v (lowerV K v) ∧ HasV D (lowerV K v) T'
+    OfTy cs ss T v → tupTyOk D M T T' = true → VR K C v (lowerV cd K v) ∧ HasV D (lowerV cd K v) T'
   | _, _, _, @OfTy.tuple _ _ Ts vs h, hT => by
     obtain ⟨Ts0, Ts', he, rfl, hts, hf⟩ := tupTyOk_tup hT
     cases he
@@ -437,10 +454,10 @@ theorem lower_tup (hM : dataMapOk cs ss K D M = true)
     simp [tupTyOk] at hT
 /-- `lower_tup` of each component. -/
 theorem lower_tups (hM : dataMapOk cs ss K D M = true)
-    (hC : ∀ v, ∃ B, C (vcode v) = some B ∧ B v) :
+    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) :
     ∀ {fs : List Param} {vs : List Value} {Ts' : List Ty}, OfTys cs ss fs vs →
       tupTysOk D M (fs.map paramTy) Ts' = true →
-      VRs K C vs (lowerVs K vs) ∧ HasVs D (lowerVs K vs) Ts'
+      VRs K C vs (lowerVs cd K vs) ∧ HasVs D (lowerVs cd K vs) Ts'
   | _, _, [], .nil, _ => ⟨.nil, by simp [lowerVs, HasVs]⟩
   | _, _, _ :: _, .nil, h => by simp [tupTysOk] at h
   | _, _, [], .cons _ _, h => by simp [tupTysOk] at h
@@ -455,11 +472,11 @@ theorem lower_tups (hM : dataMapOk cs ss K D M = true)
 
 end
 
-/-- A character or the value of the unit type of the input, of a type that `convEq` lowers, is
-lowered to a value of that type. -/
+/-- A character, the value of the unit type, a floating-point number or a rounding mode of the
+input, of a type that `convEq` lowers, is lowered to a value of that type. -/
 theorem conv_hasV {C : Codes} (hM : dataMapOk cs ss K D M = true)
-    (hC : ∀ v, ∃ B, C (vcode v) = some B ∧ B v) {T : Ty} {v : Value} {T' : Ty}
-    (hv : OfTy cs ss T v) (h : convEq D M T T' = true) : HasV D (lowerV K v) T' := by
+    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) {T : Ty} {v : Value} {T' : Ty}
+    (hv : OfTy cs ss T v) (h : convEq D M T T' = true) : HasV D (lowerV cd K v) T' := by
   cases hv <;> simp only [convEq, Bool.false_eq_true] at h
   · next c hc =>
     cases T' <;> simp at h
@@ -468,6 +485,16 @@ theorem conv_hasV {C : Codes} (hM : dataMapOk cs ss K D M = true)
     exact ⟨trivial, trivial, by decide, hc.1, by simpa using hc.2⟩
   · have := (lower_tup (K := K) hM hC (.tuple (Ts := []) .nil) h).2
     simpa [lowerV, lowerVs] using this
+  · next e s x hx =>
+    cases T' <;> simp at h
+    obtain ⟨⟨rfl, rfl⟩, hw⟩ := h
+    simp only [lowerV, HasV]
+    exact ⟨trivial, trivial, hw, hx.1, by simpa using hx.2⟩
+  · next m =>
+    cases T' <;> simp at h
+    obtain ⟨rfl, rfl⟩ := h
+    simp only [lowerV, HasV]
+    exact ⟨trivial, trivial, by decide, by cases m <;> decide, by cases m <;> decide⟩
 end
 
 end Inox.Joined
