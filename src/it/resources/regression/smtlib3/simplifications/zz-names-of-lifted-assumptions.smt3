@@ -1,0 +1,7 @@
+(set-info :status unsat)
+(set-option :assume-checked false)
+(declare-const x Int)
+(declare-const y Int)
+(assert (assume (> y 5) (and (forall ((z Int)) (assume (> x 0) (> (+ z x) z))) (forall ((w Int)) (assume (> y 6) (> (+ w y) w))))))
+(assert (< x 0))
+(check-sat)
