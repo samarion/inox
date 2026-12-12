@@ -239,13 +239,22 @@ theorem eval_pure_noprop {O : Oracle} {Q : Program} {x : Id} {v : Value} {p : Ex
   | not _ _ =>
     intro w he t e hw; subst hw; simp only [eval] at he
     revert he; cases eval_bool O Q fuel _ _ <;> simp
+  | implies _ _ _ _ | eq _ _ _ _ _ =>
+    intro w he t e hw; subst hw; simp only [eval, eval_bool] at he
+    repeat' split at he
+    all_goals cases he
+  | assume _ _ _ ihb =>
+    intro w he; simp only [eval, eval_bool] at he
+    repeat' split at he
+    all_goals (try cases he)
+    exact ihb he
   | _ =>
     intro w he t e hw; subst hw; simp only [eval] at he
     repeat' (first | split at he | (simp at he; done))
     all_goals
       rename_i a _ _ b _
       revert he
-      cases a <;> cases b <;> simp [arith_plus, arith_minus, arith_lt, arith_le, real, bv] <;>
+      cases a <;> cases b <;> simp [arith_plus, arith_minus, arith_times, arith_lt, arith_le, real, bv] <;>
         (repeat' split) <;> (try simp)
 
 /-- An expression of `boolExpr` evaluates to a Boolean. -/

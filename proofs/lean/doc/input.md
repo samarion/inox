@@ -817,7 +817,12 @@ none is, and the input is first checked without assuming any (`linkCheck`).
   `no_solution_of_reachedT`, for values of the variables of the query of their
   types in that program, which the values that the input's are lowered to are
   (`lower_typed`, where a refinement of a field may come from the type
-  arguments, `refPos`, `typedCheck`).
+  arguments, `refPos`, `typedCheck`). A refinement of a field is one of the
+  integers or the Booleans, or of a refinement of them, such as
+  `{x: {y: Int | y != 0} | p(x)}` (`refBase`), by a predicate on the value
+  alone (`PureExpr`): arithmetic, comparisons, negations, implications,
+  assumptions, and equalities of which a side evaluates to no structured value
+  (`scalarOut`), so that every program compares them alike (`value_eq_scalar`).
 - **Invariants of fields.** A field of a sort without type parameters whose
   invariant is lowered to a function of Logos that is total in the equations
   of the certificate (`totalFns`), of a parameter of a kind that the values of

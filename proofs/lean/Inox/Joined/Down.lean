@@ -27,13 +27,34 @@ def refPos (Rf : List Refinement) (I : Id → Option Id) (c' : Id) (σ : List (I
     (match Rf.find? (fun r => r.1 == c' && r.2.1 == f') with
       | none => true
       | some (_, _, y, q) => match Inox.Simplified.substTy σ T with
-        | .RefinementType y' U p => y' == y && Inox.Lowered.exprEq 100 p q && intOrBool U &&
+        | .RefinementType y' U p => y' == y && Inox.Lowered.exprEq 100 p q && refBase U &&
             Inox.Input.pureExprCheck y p
         | .ADTType s [] => match q with
           | .FunctionInvocation g [] [.Variable y'] => y' == y && I s == some g
           | _ => false
         | _ => false) && refPos Rf I c' σ fs fs'
   | _, _ => false
+
+theorem refBase_isFnTy : ∀ {U : Ty}, refBase U = true → isFnTy U = false
+  | .IntegerType, _ | .BooleanType, _ => rfl
+  | .RefinementType _ U _, h => by
+    simp only [refBase] at h; simp only [isFnTy]; exact refBase_isFnTy h
+  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .ADTType _ _, h
+  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h | .SetType _, h
+  | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .PropType, h | .PiType _ _, h
+  | .SigmaType _ _, h | .TypeParameter _, h => by simp [refBase] at h
+
+theorem refBase_fieldTyOk {M : List (Ty × Id)} {T' : Ty} : ∀ {U : Ty}, refBase U = true →
+    fieldTyOk M U T' = true → T' = .IntegerType ∨ T' = .BooleanType
+  | .IntegerType, _, h => by cases T' <;> simp_all [fieldTyOk]
+  | .BooleanType, _, h => by cases T' <;> simp_all [fieldTyOk]
+  | .RefinementType _ U _, hU, h => by
+    simp only [refBase] at hU; simp only [fieldTyOk] at h; exact refBase_fieldTyOk hU h
+  | .UnitType, h, _ | .CharType, h, _ | .RealType, h, _ | .StringType, h, _ | .ADTType _ _, h, _
+  | .BVType _ _, h, _ | .FPType _ _, h, _ | .RoundingModeType, h, _ | .TupleType _, h, _
+  | .SetType _, h, _ | .BagType _, h, _ | .MapType _ _, h, _ | .FunctionType _ _, h, _
+  | .PropType, h, _ | .PiType _ _, h, _ | .SigmaType _ _, h, _ | .TypeParameter _, h, _ => by
+    simp [refBase] at h
 
 /-- The constructors of the sorts of the input of the types of `M`, which `K` lowers, have fields
 of `refPos` with those of Logos at the type arguments of the type. -/
@@ -297,9 +318,9 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin)
           | ClosureV =>
             have := closure_resolve hO hTW (sizeOf (env_types E) + sizeOf T + 1) T E (by omega) hv
             rw [hres] at this
-            cases U <;> simp [intOrBool] at hU <;> simp [isFnTy] at this
+            simp [isFnTy, refBase_isFnTy hU] at this
           | _ =>
-            cases U <;> simp [intOrBool] at hU <;> cases T' <;> simp [fieldTyOk] at hT <;>
+            rcases refBase_fieldTyOk hU hT with rfl | rfl <;>
               (rw [hO.has_type] at hv' <;> try twf) <;> simp_all [lowerV]
         refine hTQ.up_has_type hO fun qa hqa => ?_
         simp only [Oracle.rhsWith, hqa (.has_type _ _ _ _) hv', Bool.true_and]
@@ -310,7 +331,7 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin)
         obtain ⟨fuel, w, hfu, hw⟩ := hv2
         have hnp : ∀ a b, v ≠ .PropV a b := by
           intro a b h; subst h
-          cases U <;> simp [intOrBool] at hU <;> cases T' <;> simp [fieldTyOk] at hT <;>
+          rcases refBase_fieldTyOk hU hT with rfl | rfl <;>
             (rw [hO.has_type] at hv' <;> try twf) <;> simp_all
         have hw' : w = .BoolV true := by
           cases E2 with
@@ -325,7 +346,7 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin)
         cases E' with
         | Env t' vs0' =>
         simp only [env_bind] at hfu ⊢
-        rw [Inox.Typing.eval_pure (Q' := Pin) (Inox.Input.pureExprCheck_sound hpure) fuel t' t vs0'
+        rw [Inox.Typing.eval_pure hO (Q' := Pin) (Inox.Input.pureExprCheck_sound hpure) fuel t' t vs0'
           vs0]
         exact hfu
       · next s' hsub =>

@@ -97,12 +97,22 @@ def dataLinkCheck (R : InputRead) (L : Link) (P : Program) (M : List (Id × List
           | none => false
     | _ => false
 
+theorem refBase_erase_nfn : ∀ {V : Ty}, refBase V = true → isArrow (erase V) = false
+  | .IntegerType, _ | .BooleanType, _ => rfl
+  | .RefinementType _ T _, h => by
+    rw [erase_refinement]
+    exact refBase_erase_nfn (by simpa [refBase] using h)
+  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .ADTType _ _, h
+  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h | .SetType _, h
+  | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .PropType, h | .PiType _ _, h
+  | .SigmaType _ _, h | .TypeParameter _, h => by simp [refBase] at h
+
 theorem argTy_erase_nfn : ∀ {V : Ty}, argTy V = true → isArrow (erase V) = false
   | .IntegerType, _ | .BooleanType, _ => rfl
   | .ADTType _ _, _ => by simp [erase_adt, isArrow]
   | .RefinementType _ T _, h => by
     rw [erase_refinement]
-    cases T <;> simp_all [argTy, intOrBool, erase, isArrow]
+    exact refBase_erase_nfn (by simpa [argTy] using h)
   | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
   | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h | .SetType _, h
   | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .PropType, h | .PiType _ _, h
@@ -209,6 +219,18 @@ theorem fieldPair_adt {s : Id} {Ts : List Ty} {T' : Ty}
     | cons _ _ => simp [fieldPair] at h
   | _ => simp [fieldPair] at h
 
+theorem resolve_refBase (hO : O.Sound) (tenv : List TypeBinding) :
+    ∀ {T : Ty}, refBase T = true → O.resolve tenv T = T
+  | .IntegerType, _ | .BooleanType, _ => by rw [hO.resolve]
+  | .RefinementType x T p, h => by
+    rw [hO.resolve]
+    simp only [refBase] at h
+    simp only [resolve_refBase hO tenv h]
+  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h
+  | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h
+  | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .PropType, h
+  | .PiType _ _, h | .SigmaType _ _, h | .ADTType _ _, h => by simp [refBase] at h
+
 mutual
 theorem resolve_argTy (hO : O.Sound) (tenv : List TypeBinding) :
     ∀ {T : Ty}, argTy T = true → O.resolve tenv T = T
@@ -220,7 +242,7 @@ theorem resolve_argTy (hO : O.Sound) (tenv : List TypeBinding) :
   | .RefinementType x T p, h => by
     rw [hO.resolve]
     simp only [argTy] at h
-    cases T <;> simp [intOrBool] at h <;> simp [hO.resolve]
+    simp only [resolve_refBase hO tenv h]
   | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h
   | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h
   | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .PropType, h
@@ -439,7 +461,7 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
           cases E' with
           | Env t' vs' =>
           simp only [env_bind] at hf ⊢
-          rw [Inox.Typing.eval_pure (Q' := Q) (Inox.Input.pureExprCheck_sound hpure) fuel t t' vs vs']
+          rw [Inox.Typing.eval_pure hO (Q' := Q) (Inox.Input.pureExprCheck_sound hpure) fuel t t' vs vs']
           simpa using hf
         have hholds : O.Det (.holds R.program (env_bind E y v) p) true :=
           Oracle.Det.leaf fun qa _ => by

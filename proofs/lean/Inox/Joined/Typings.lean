@@ -36,10 +36,15 @@ def substVar (y : Id) (s : Expr) : Expr → Expr
   | .LessEquals a b => .LessEquals (substVar y s a) (substVar y s b)
   | .GreaterEquals a b => .GreaterEquals (substVar y s a) (substVar y s b)
   | .Not a => .Not (substVar y s a)
+  | .Times a b => .Times (substVar y s a) (substVar y s b)
+  | .Implies a b => .Implies (substVar y s a) (substVar y s b)
+  | .Assume a b => .Assume (substVar y s a) (substVar y s b)
+  | .Equals a b => .Equals (substVar y s a) (substVar y s b)
   | e => e
 
 /-- A predicate on `y`, where `s` is the value of `y`, evaluates as the predicate at `s`. -/
-theorem feval_substVar {A : Asm} {G : Graph} {O : Oracle} {Q Q' : Program} {fuel : Int} {env : Env}
+theorem feval_substVar {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q Q' : Program}
+    {fuel : Int} {env : Env}
     {s : Expr} {w : Value} (hs : fevalA A G O Q fuel env s = .Ok w) {y : Id} {p : Expr}
     (h : Inox.Typing.PureExpr y p) (t : List TypeBinding) (vs : List Binding) :
     fevalA A G O Q fuel env (substVar y s p) = eval O Q' fuel (.Env t (.Binding y w :: vs)) p := by
@@ -54,6 +59,23 @@ theorem feval_substVar {A : Asm} {G : Graph} {O : Oracle} {Q Q' : Program} {fuel
   | le _ _ iha ihb => simp only [substVar, fevalA, eval, iha, ihb]; rfl
   | ge _ _ iha ihb => simp only [substVar, fevalA, eval, iha, ihb]; rfl
   | not _ iha => simp only [substVar, fevalA, feval_boolA, eval, eval_bool, iha]; rfl
+  | times _ _ iha ihb => simp only [substVar, fevalA, eval, iha, ihb]; rfl
+  | implies _ _ iha ihb => simp only [substVar, fevalA, feval_boolA, eval, eval_bool, iha, ihb]; rfl
+  | assume _ _ iha ihb => simp only [substVar, fevalA, feval_boolA, eval, eval_bool, iha, ihb]; rfl
+  | @eq a b _ _ hsc iha ihb =>
+    simp only [substVar, fevalA, eval, iha, ihb]
+    cases ha : eval O Q' fuel (.Env t (.Binding y w :: vs)) a with
+    | Ok wa =>
+      cases hb : eval O Q' fuel (.Env t (.Binding y w :: vs)) b with
+      | Ok wb =>
+        simp only
+        rw [Inox.Typing.value_eq_scalar hO (P' := Q') (by
+          rcases hsc with hsc | hsc
+          · exact .inl (Inox.Typing.eval_scalarOut hsc ha)
+          · exact .inr (Inox.Typing.eval_scalarOut hsc hb))]
+        cases O.value_eq Q' fuel wa wb <;> rfl
+      | _ => rfl
+    | _ => rfl
 
 /-- The kind of a predicate on `y`, a value of the Booleans if `kb` and of the integers otherwise:
 `some true` for a Boolean, `some false` for an integer. -/
@@ -66,6 +88,13 @@ def pkind (kb : Bool) (y : Id) : Expr → Option Bool
   | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b =>
     if pkind kb y a == some false && pkind kb y b == some false then some true else none
   | .Not a => if pkind kb y a == some true then some true else none
+  | .Times a b =>
+    if pkind kb y a == some false && pkind kb y b == some false then some false else none
+  | .Implies a b =>
+    if pkind kb y a == some true && pkind kb y b == some true then some true else none
+  | .Equals a b => match pkind kb y a, pkind kb y b with
+    | some ka, some kb' => if ka == kb' then some true else none
+    | _, _ => none
   | _ => none
 
 /-- A value of the kind `κ`: a Boolean if `κ`, an integer otherwise. -/
@@ -75,7 +104,7 @@ def IsK : Bool → Value → Prop
 
 /-- A predicate on `y` of a kind, where `s` evaluates to a value of the kind of `y`, evaluates to
 a value of its kind. -/
-theorem pkind_eval {A : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env}
+theorem pkind_eval {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Program} {fuel : Int} {env : Env}
     {s : Expr} {w : Value} {kb : Bool} (hs : fevalA A G O Q fuel env s = .Ok w) (hw : IsK kb w)
     {y : Id} {p : Expr} (h : Inox.Typing.PureExpr y p) :
     ∀ κ, pkind kb y p = some κ → ∃ w', fevalA A G O Q fuel env (substVar y s p) = .Ok w' ∧ IsK κ w' := by
@@ -117,6 +146,51 @@ theorem pkind_eval {A : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int}
       simp only [Option.some.injEq] at hk; subst hk
       obtain ⟨wa, ha, c, rfl⟩ := iha _ hc
       exact ⟨.BoolV (!c), by simp [substVar, fevalA, feval_boolA, ha], _, rfl⟩
+    · cases hk
+  | times _ _ iha ihb =>
+    intro κ hk
+    simp only [pkind] at hk
+    split at hk
+    · next hc =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      simp only [Option.some.injEq] at hk; subst hk
+      obtain ⟨wa, ha, i, rfl⟩ := iha _ hc.1
+      obtain ⟨wb, hb, j, rfl⟩ := ihb _ hc.2
+      simp [substVar, fevalA, ha, hb, arith_times, IsK]
+    · cases hk
+  | implies _ _ iha ihb =>
+    intro κ hk
+    simp only [pkind] at hk
+    split at hk
+    · next hc =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      simp only [Option.some.injEq] at hk; subst hk
+      obtain ⟨wa, ha, c, rfl⟩ := iha _ hc.1
+      obtain ⟨wb, hb, d, rfl⟩ := ihb _ hc.2
+      cases c
+      · exact ⟨.BoolV true, by simp [substVar, fevalA, feval_boolA, ha], _, rfl⟩
+      · exact ⟨.BoolV d, by simp [substVar, fevalA, feval_boolA, ha, hb], _, rfl⟩
+    · cases hk
+  | assume _ _ _ _ => intro κ hk; simp [pkind] at hk
+  | eq _ _ _ iha ihb =>
+    intro κ hk
+    simp only [pkind] at hk
+    split at hk
+    · next ka kb' hka hkb =>
+      split at hk
+      · next hc =>
+        simp only [beq_iff_eq] at hc; subst hc
+        simp only [Option.some.injEq] at hk; subst hk
+        obtain ⟨wa, ha, hwa⟩ := iha _ hka
+        obtain ⟨wb, hb, hwb⟩ := ihb _ hkb
+        cases ka
+        · obtain ⟨i, rfl⟩ := hwa; obtain ⟨j, rfl⟩ := hwb
+          refine ⟨.BoolV (decide (i = j)), ?_, _, rfl⟩
+          simp [substVar, fevalA, ha, hb, hO.value_eq]
+        · obtain ⟨i, rfl⟩ := hwa; obtain ⟨j, rfl⟩ := hwb
+          refine ⟨.BoolV (decide (i = j)), ?_, _, rfl⟩
+          simp [substVar, fevalA, ha, hb, hO.value_eq]
+      · cases hk
     · cases hk
 
 /-- Whether a type is that of the Booleans. -/
@@ -291,7 +365,7 @@ theorem feval_sel {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int}
   exact select_field_app pre vpre f' T' rest w vrest hpre hn
 
 /-- The fields whose guards hold, at the selections from the value of `p`, are of `FieldG`. -/
-theorem guards_sem {As : Asm} {G : Graph} {O : Oracle} {Ps Q : Program}
+theorem guards_sem {As : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Ps Q : Program}
     {M : List (Id × List Ty × Id)} {A : List (Ty × Id × Id)} {p : Id} {fuel : Int} {env : Env}
     {c' : Id} {tps : List Ty} {s2 : Id} :
     ∀ (fs fs' pre : List Param) (vpre vs : List Value) (cs : List Expr),
@@ -309,7 +383,7 @@ theorem guards_sem {As : Asm} {G : Graph} {O : Oracle} {Ps Q : Program}
     have hsel := feval_sel (As := As) (G := G) (O := O) (fuel := fuel) hp hc hpre hnf
     have hrec := fun cs' (h' : guardsOk A M p fs fs' cs' = true)
         (hcs' : ∀ e ∈ cs', fevalA As G O Q fuel env e = .Ok (.BoolV true)) =>
-      guards_sem (Ps := Ps) fs fs' (pre ++ [.Param f' T']) (vpre ++ [w]) ws cs'
+      guards_sem hO (Ps := Ps) fs fs' (pre ++ [.Param f' T']) (vpre ++ [w]) ws cs'
         (by simpa using hp) (by simpa using hc) (by simp [hpre]) hn' h' hcs' (by simpa using hl)
     simp only [guardsOk] at h
     split at h
@@ -323,7 +397,7 @@ theorem guards_sem {As : Asm} {G : Graph} {O : Oracle} {Ps Q : Program}
         have := Inox.Lowered.exprEq_eq _ _ _ he
         subst this
         have hct := hcs _ (List.Mem.head _)
-        rw [feval_substVar (Q' := Ps) hsel (Inox.Input.pureExprCheck_sound hq) [] []] at hct
+        rw [feval_substVar hO (Q' := Ps) hsel (Inox.Input.pureExprCheck_sound hq) [] []] at hct
         exact ⟨.inr (.inl ⟨y, B, q, rfl, hB, hq, hfp, fuel, hct⟩),
           hrec cs' h fun e he => hcs e (List.mem_cons_of_mem _ he)⟩
       · cases h
@@ -541,7 +615,7 @@ theorem guards_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O.S
           cases T' <;> simp [intOrBool] at hB <;> cases w <;> simp at hw <;> simp [IsK, isBoolT]
         intro e he
         rcases List.mem_cons.mp he with rfl | he
-        · obtain ⟨w', hw', c, rfl⟩ := pkind_eval (hsel 0) hwk
+        · obtain ⟨w', hw', c, rfl⟩ := pkind_eval hO (hsel 0) hwk
             (Inox.Input.pureExprCheck_sound hq) true hk
           exact tot_of hO hw'
         · exact hrec cs' h e he
@@ -783,7 +857,7 @@ theorem upG_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
           cases E with
           | Env t vs =>
           simp only [env_bind]
-          rw [Inox.Typing.eval_pure (Q' := R.program) (Inox.Input.pureExprCheck_sound hq) fuel t []
+          rw [Inox.Typing.eval_pure hO (Q' := R.program) (Inox.Input.pureExprCheck_sound hq) fuel t []
             vs []]
           exact hev
         have hholds : O.Det (.holds R.program (env_bind E y0 v) p) true :=
@@ -927,7 +1001,7 @@ theorem up_guarded (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
                   have := List.sizeOf_lt_of_mem hw
                   simp only [Value.ADTV.sizeOf_spec] at hsz
                   omega
-                have hFG := guards_sem (Ps := R.program) (fs := Inox.Simplified.substParams
+                have hFG := guards_sem hO (Ps := R.program) (fs := Inox.Simplified.substParams
                     (tps4.zip Ts) fs) fields' [] [] vs gs (by simpa using hp)
                   (by simpa [Inox.Simplified.ctorsOf] using hlc) rfl (by simpa using hnodup) hg hgs
                   (params_len hO hTQ hpv')

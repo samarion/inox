@@ -22,8 +22,9 @@ def pureIn (xs : List Id) : Expr → Bool
   | .IntegerLiteral _ | .BooleanLiteral _ => true
   | .Variable z => xs.contains z
   | .Not a => pureIn xs a
-  | .Plus a b | .Minus a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
-  | .GreaterEquals a b => pureIn xs a && pureIn xs b
+  | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
+  | .GreaterEquals a b | .Equals a b | .Implies a b | .Assume a b => pureIn xs a && pureIn xs b
+  | .IfExpr a b c => pureIn xs a && pureIn xs b && pureIn xs c
   | _ => false
 
 /-- The refinements of the type mention their own variables, those of the parameters of the
@@ -61,11 +62,18 @@ theorem eval_agree {O : Oracle} {P : Program} {fuel : Int} {xs : List Id} {env1 
     intro hp
     simp only [pureIn] at hp
     simp only [eval, eval_bool, ih _ (by subst hn; simp) a rfl hp]
-  | Plus a b | Minus a b | LessThan a b | GreaterThan a b | LessEquals a b | GreaterEquals a b =>
+  | Plus a b | Minus a b | Times a b | LessThan a b | GreaterThan a b | LessEquals a b
+  | GreaterEquals a b | Equals a b | Implies a b | Assume a b =>
     intro hp
     simp only [pureIn, Bool.and_eq_true] at hp
-    simp only [eval, ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl hp.1,
+    simp only [eval, eval_bool, ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl hp.1,
       ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl hp.2]
+  | IfExpr a b c =>
+    intro hp
+    simp only [pureIn, Bool.and_eq_true] at hp
+    simp only [eval, eval_bool, ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl hp.1.1,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl hp.1.2,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) c rfl hp.2]
   | _ => intro hp; simp [pureIn] at hp
 
 
@@ -152,11 +160,18 @@ theorem pureIn_mono {xs ys : List Id} (h : ∀ x ∈ xs, x ∈ ys) :
     intro hp
     simp only [pureIn] at hp ⊢
     exact ih _ (by subst hn; simp) a rfl hp
-  | Plus a b | Minus a b | LessThan a b | GreaterThan a b | LessEquals a b | GreaterEquals a b =>
+  | Plus a b | Minus a b | Times a b | LessThan a b | GreaterThan a b | LessEquals a b
+  | GreaterEquals a b | Equals a b | Implies a b | Assume a b =>
     intro hp
     simp only [pureIn, Bool.and_eq_true] at hp ⊢
     exact ⟨ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl hp.1,
       ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl hp.2⟩
+  | IfExpr a b c =>
+    intro hp
+    simp only [pureIn, Bool.and_eq_true] at hp ⊢
+    exact ⟨⟨ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl hp.1.1,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl hp.1.2⟩,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) c rfl hp.2⟩
   | _ => intro hp; simp [pureIn] at hp
 
 /-- The identifiers of bindings. -/

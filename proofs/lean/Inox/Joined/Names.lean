@@ -622,13 +622,20 @@ theorem fvTy_unint {R : InputRead} {f f' : Id} {T : Ty} (hv : R.vars.lookup f = 
     (h : R.unintTys.find? (·.1 == f) = some (f', [], T)) : R.fvTy f = some (plainTy T) := by
   simp [InputRead.fvTy, hv, h]
 
+/-- The integers, the Booleans, and refinements of types of `refBase`. -/
+def refBase : Ty → Bool
+  | .IntegerType | .BooleanType => true
+  | .RefinementType _ T _ => refBase T
+  | _ => false
+
 mutual
 /-- A type argument of a sort of the input that is matched with a sort of Logos: the integers,
-the Booleans, refinements of them, and sorts of such type arguments. -/
+the Booleans, refinements of them (also of refinements of them), and sorts of such type
+arguments. -/
 def argTy : Ty → Bool
   | .IntegerType | .BooleanType => true
   | .ADTType _ Ts => argTys Ts
-  | .RefinementType _ T _ => intOrBool T
+  | .RefinementType _ T _ => refBase T
   | _ => false
 /-- `argTy` of each type. -/
 def argTys : List Ty → Bool
