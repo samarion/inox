@@ -334,8 +334,8 @@ trait FunctionTemplates { self: Templates =>
     case (Defined(tfd), _) if exactlyTyped(tfd) =>
       state.update(s => s.copy(deferred = s.deferred.register(blocker, currentGeneration, OrderedSet(fi))))
       Seq.empty
-    // the call of an equivalence that an equality makes at its polarity unfolds with the template
-    // that makes it, under its path, as the body of the equivalence would be there
+    // the call of an equivalence that an equality makes at its polarity unfolds at once, at that
+    // polarity, as its body would be encoded there
     case (Defined(tfd), Some(_)) =>
       val failure = if (neverFails(fi.callee)) None else Some(callFailure(fi))
       Rule.Unfold(FunctionTemplate(tfd, fi.polarity), blocker, fi.args ++ fi.tpSubst, failure).clauses
