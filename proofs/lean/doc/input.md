@@ -818,6 +818,17 @@ none is, and the input is first checked without assuming any (`linkCheck`).
   types in that program, which the values that the input's are lowered to are
   (`lower_typed`, where a refinement of a field may come from the type
   arguments, `refPos`, `typedCheck`).
+- **Invariants of fields.** A field of a sort without type parameters whose
+  invariant is lowered to a function of Logos that is total in the equations
+  of the certificate (`totalFns`), of a parameter of a kind that the values of
+  the sort are of (`invKind`: that of the sort's datatype, or any kind) and a
+  result of a primitive kind, is refined by the call of that function (`invLowFn`,
+  `Link.iv`, `Link.refinements`). The lowering of a value of the input is of
+  that refinement (`lower_fields`, `InvLow`): the invariant holds of the field
+  in the semantics, the call of the function it is lowered to gives the same
+  Boolean in the evaluator of the proofs (`lowers_eval0`), and the call of a
+  total function gives the same value with or without the functions of the
+  graph (`total_call`), so the semantics gives it too (`invLow_sound`).
 - **Type arguments of values.** A value of such a datatype holds its type
   arguments without their refinements, as Inox's evaluator builds it, so the
   values of `List[{y > 0}]` and of `List[Int]` are of the same type arguments

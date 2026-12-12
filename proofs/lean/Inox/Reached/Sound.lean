@@ -2452,7 +2452,7 @@ theorem andAll_true {M : SmtModel} : ∀ {gs : List SmtTerm},
 
 /-- The refinement of the field that a selector reads, where the testers hold and the selector
 reads the field of the value of its term, as `peval` evaluates it. -/
-private theorem fieldRef_key {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk D)
+theorem fieldRef_key {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk D)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef} {Γ : List (Id × Ty)}
     {env : Env} {M : SmtModel} (hE : EnvTy D Γ env) (hV : VarsOk D Γ env M)
     (hTy : ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
@@ -2506,60 +2506,5 @@ private theorem fieldRef_key {O : Oracle} (hO : O.Sound) {D : List Data} (hD : D
       · have hb : (x == y) = false := by simpa using hxy
         simp [List.lookup, hb] at hx) p hpv
   simpa [trV] using this
-
-set_option linter.internalConstructors false in
-/-- A clause of `fieldRefClause` is true where the variables of the query have their values, of
-their types in the program with the refinements: if its testers hold, the selector reads the field
-of the value of its term, whose refinement holds, as `peval` evaluates it. -/
-theorem fieldRefClause_sound {O : Oracle} (hO : O.Sound) (hty : LogosTyping) {D : List Data}
-    (hD : DataOk D) {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
-    {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} (hwf : model_wf M) (hE : EnvTy D Γ env)
-    (hV : VarsOk D Γ env M)
-    (hTy : ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
-      lookup_var (env_vars env) x = .Ok w ∧
-        O.Det (.has_type (programWithR D R eqs extra fe) env w A) true)
-    {u φ : SmtTerm} (h : fieldRefClause D Γ R u = some φ) :
-    __smtx_model_eval M φ = .Boolean true := by
-  cases u with
-  | Apply f t =>
-    cases f with
-    | DtSel s dd i j =>
-      simp only [fieldRefClause] at h
-      split at h
-      · next gs d hp hds =>
-        split at h
-        · next c fs hci =>
-          split at h
-          · next f hfj =>
-            split at h
-            · next c0 f0 y p hR =>
-              split at h
-              · next hk =>
-                cases h
-                obtain ⟨hk, hT⟩ := hk
-                have key := fieldRef_key hO hD hE hV hTy hp hds hci hfj hR hk
-                obtain ⟨b, hb⟩ := eval_bool hty hwf hT
-                rw [hb]
-                cases b
-                · exfalso
-                  simp only [__smtx_model_eval, __smtx_model_eval_imp] at hb
-                  revert hb key
-                  generalize __smtx_model_eval M (andAll _) = va
-                  generalize __smtx_model_eval M (trP _ p) = vb
-                  intro key hb
-                  obtain ⟨x, rfl⟩ : ∃ x, va = .Boolean x := by
-                    cases va <;> simp [__smtx_model_eval_or, __smtx_model_eval_not] at hb ⊢
-                  obtain ⟨y, rfl⟩ : ∃ y, vb = .Boolean y := by
-                    cases vb <;> simp [__smtx_model_eval_or, __smtx_model_eval_not] at hb ⊢
-                  cases x <;> cases y <;>
-                    simp_all [__smtx_model_eval_or, __smtx_model_eval_not, native_or, native_not]
-                · rfl
-              · cases h
-            · cases h
-          · cases h
-        · cases h
-      · cases h
-    | _ => simp [fieldRefClause] at h
-  | _ => simp [fieldRefClause] at h
 
 end Inox.Bridge

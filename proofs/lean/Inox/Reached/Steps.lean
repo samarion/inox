@@ -2524,7 +2524,8 @@ theorem typedFn_sound (hty : LogosTyping) {fresh : List Step} {M : SmtModel}
 /-- The clauses of `fieldClauses` hold in the models where the variables of the query have their
 values, of their types in the program with the refinements. -/
 theorem fieldClauses_sound {O : Oracle} (hO : O.Sound) (hty : LogosTyping) {r : TermSteps}
-    (hD : DataOk (dataOf r)) {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
+    (hS : SigOk (dataOf r) (sigsR r)) {R : List Refinement} {eqs : List Equation}
+    {extra : List FunDef}
     {P : Program} (hpw : P = programWithR (dataOf r) R eqs extra fe) {typed : Bool} {env : Env}
     {M : SmtModel} (hwf : model_wf M)
     (hE : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env)
@@ -2532,6 +2533,8 @@ theorem fieldClauses_sound {O : Oracle} (hO : O.Sound) (hty : LogosTyping) {r : 
     (hTy : typed = true → ∀ x A, flatTy A = true →
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some A → ∃ w,
         lookup_var (env_vars env) x = .Ok w ∧ O.Det (.has_type P env w A) true)
+    (hEq : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e)
+    (hC : ∀ m, CallsOk G O P (dataOf r) (sigsR r) m M)
     {c : SmtTerm} (hc : c ∈ fieldClauses r R typed) : __smtx_model_eval M c = .Boolean true := by
   subst hpw
   unfold fieldClauses at hc
@@ -2540,8 +2543,8 @@ theorem fieldClauses_sound {O : Oracle} (hO : O.Sound) (hty : LogosTyping) {r : 
     simp only [Bool.and_eq_true] at ht
     rcases List.mem_append.mp hc with hc | hc
     · obtain ⟨u, _, hu⟩ := List.mem_filterMap.mp hc
-      exact fieldRefClause_sound hO hty hD hwf hE hV (hTy ht.1) hu
-    · exact eval_exhaustClauses hty hwf hD _ c hc
+      exact fieldRefClause_sound hO hty hS.data hS hwf hE hV (hTy ht.1) hEq hC hu
+    · exact eval_exhaustClauses hty hwf hS.data _ c hc
   · cases hc
 
 /-- A fact that `reachedCovered` accepts holds in the models that the check is about. -/
@@ -2610,7 +2613,8 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         rcases List.mem_append.mp hc with hc | hc
         swap
         · subst hDr hΓr
-          exact fieldClauses_sound hO hty hS.data hpw hsat.1 hEnv hG.1.2.1 hTy hc
+          subst hSr
+          exact fieldClauses_sound hO hty hS hpw hsat.1 hEnv hG.1.2.1 hTy hE hG.1.1 hc
         · unfold refClauses at hc
           split at hc
           · cases hc

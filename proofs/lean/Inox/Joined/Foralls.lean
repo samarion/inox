@@ -2749,6 +2749,34 @@ def freeBody (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
 def freeBodies (R : InputRead) (r : TermSteps) (L : Link) : List Expr :=
   (freeSigs r).map fun s => ((freeBody R L s).getD (.BooleanLiteral true))
 
+/-- The variable of the lowering of an invariant. -/
+def invVar : Id := "inv$x"
+
+/-- The context of the lowering of an invariant: its variable, of the kind `k`. -/
+def invGamma (k : LK) : Id → Option (Expr × LK) := fun z =>
+  if z = invVar then some (.Variable invVar, k) else none
+
+/-- The kind of the values of the sort `s` of the input: that of the datatype of the sort where
+the values of the sort are of it (`dsorts`, without type arguments), and otherwise any kind. -/
+def invKind (R : InputRead) (L : Link) (s : Id) : LK :=
+  if (L.sig R).dsorts s && ((L.sig R).dtargs s).isEmpty then .data s else .any
+
+/-- The function of Logos that holds of the lowerings of the values of the sort `s` of the input:
+the function that the invariant of the sort is lowered to, of a parameter of a kind that the
+values of the sort are of (`invKind`) and a result of a primitive kind, where it is total in the equations of the certificate (`totalFns`)
+and of a parameter of the type that the sort is lowered to. -/
+def invLowFn (R : InputRead) (r : TermSteps) (L : Link) (s : Id) : Option Id :=
+  match lookup_sort R.sorts s with
+  | .Ok (.Sort _ [] (some i) _) => match (L.sig R).funs i, (L.sig R).finst i with
+    | some (g, [k1], k0), none =>
+      if Sub (invKind R L s) k1 && Sub k0 .prim && (totalFns (dataOf r) (funEqs r)).contains g &&
+          ((sigsR r).find? (·.name == g)).any (fun sg => match sg.params.map Prod.snd with
+            | [B] => fieldTyOk L.μ (.ADTType s []) B
+            | _ => false)
+      then some g else none
+    | _, _ => none
+  | _ => none
+
 /-- The refinements of the fields of the constructors of Logos: those of the fields of the
 constructors of the input that `κ` and `σ` match with them, at the type arguments of the values
 that are lowered to them (`targs`). -/
@@ -2764,6 +2792,12 @@ def Link.refinements (L : Link) (R : InputRead) : List Refinement :=
         fs.filterMap fun
         | .Param f T => match Inox.Simplified.substTy (tps.zip (L.targs R c')) T with
           | .RefinementType y _ p => (L.σ.lookup f).map fun f' => (c', f', y, p)
+          -- a field of a sort with an invariant, which holds of its values
+          | .ADTType s' [] => if L.iv.contains s' then match lookup_sort R.sorts s' with
+            | .Ok (.Sort _ [] (some i) _) => match L.φ.lookup i, L.σ.lookup f with
+              | some g, some f' => some (c', f', "inv$y", .FunctionInvocation g [] [.Variable "inv$y"])
+              | _, _ => none
+            | _ => none else none
           | _ => none
       | none => []
 
@@ -3196,7 +3230,12 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
     (fun acc (T, s') => if acc.any (fun (U, s'') => s'' == s' && tyEq 100 U T) then acc
       else acc ++ [(T, s')]) []
   let L := { L with μ }
-  { L with typFns := chooseTypFns R r ns L }
+  let L := { L with typFns := chooseTypFns R r ns L }
+  -- the sorts whose invariants refine the fields of their sort: those whose invariants are
+  -- lowered to total functions of Logos
+  { L with iv := R.sorts.filterMap fun
+    | .Sort s [] (some _) _ => if (invLowFn R r L s).isSome then some s else none
+    | _ => none }
 
 /-- The function `s` of Logos applies the function values of a type (a dispatcher of the
 reading with the hints for function values): the link answers it with no graph, its parameters
