@@ -6,7 +6,7 @@ import Inox.Lowered
 # The names of the encoder of bags in a program
 
 The certificate names the definitions of the encoder of bags (its `encoders` witness): its datatype
-and its functions `get`, `inv` and `equals`. `namesOfGet` reads the other names of the encoder
+and its functions `get`, `inv` and `equals`, which names the function that goes through the keys of a bag. `namesOfGet` reads the other names of the encoder
 from the program, from the definition of `get` and the constructors that it tests, and
 `bagsCheck` decides that the program defines them as the encoder does (`HasBags`, `HasSort`,
 `HasEquals`), with distinct names (`Names.Distinct`): nothing is matched by the names that Inox
@@ -27,10 +27,15 @@ def namesOfGet (fs : List FunDef) (cs : List Constructor) (get : Id) : Option Na
     match lookup_ctor cs node, lookup_ctor cs elem with
     | .Ok (.Constructor _ bag [.Param op _, .Param left _, .Param right _]),
       .Ok (.Constructor _ _ [.Param key _, .Param value _]) =>
-      (cs.findSome? fun
-        | .Constructor c s [] => if s = bag then some c else none
-        | _ => none).map fun leaf =>
-        { bag, node, elem, leaf, op, left, right, key, value, get, T, b, x, v1, v2 }
+      match cs.findSome? (fun
+          | .Constructor c s [] => if s = bag then some c else none
+          | _ => none),
+        cs.findSome? (fun
+          | .Constructor c s [.Param f (.ADTType t _)] => if t = bag then some (c, s, f) else none
+          | _ => none) with
+      | some leaf, some (wrap, wbag, tree) =>
+        some (Names.mk bag wbag wrap tree node elem leaf op left right key value get T b x v1 v2)
+      | _, _ => none
     | _, _ => none
   | _ => none
 
@@ -38,12 +43,14 @@ def namesOfGet (fs : List FunDef) (cs : List Constructor) (get : Id) : Option Na
 def distinctCheck (N : Names) : Bool :=
   N.node != N.elem && N.node != N.leaf && N.elem != N.leaf && N.op != N.left &&
     N.op != N.right && N.left != N.right && N.key != N.value && N.b != N.x && N.b != N.v1 &&
-    N.b != N.v2 && N.x != N.v1 && N.x != N.v2 && N.v1 != N.v2
+    N.b != N.v2 && N.x != N.v1 && N.x != N.v2 && N.v1 != N.v2 && N.wrap != N.node &&
+    N.wrap != N.elem && N.wrap != N.leaf
 
 theorem distinctCheck_sound {N : Names} (h : distinctCheck N = true) : N.Distinct := by
   simp only [distinctCheck, Bool.and_eq_true, bne_iff_ne, ne_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩ := h
-  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩, h14⟩,
+    h15⟩, h16⟩ := h
+  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16⟩
 
 /-- Whether `d` is the definition of the function `f` of the type parameters `tps`, the
 parameters `ps` and the body `b`. -/
@@ -105,33 +112,51 @@ def bagsCheck (N : Names) (inv bi eq b1 b2 : Id) : Program → Bool
     ctorIs (lookup_ctor cs N.leaf) N.leaf N.bag [] &&
     funIs (lookup_fun fs inv) inv [N.T] [bi] (invBody N bi) &&
     (match lookup_sort ss N.bag with
-      | .Ok (.Sort s tps (some i) (some e)) => s == N.bag && tps == [N.T] && i == inv && e == eq
+      | .Ok (.Sort s tps (some i) none) => s == N.bag && tps == [N.T] && i == inv
+      | _ => false) &&
+    ctorIs (lookup_ctor cs N.wrap) N.wrap N.wbag [(N.tree, .ADTType N.bag [.TypeParameter N.T])] &&
+    (match lookup_sort ss N.wbag with
+      | .Ok (.Sort s tps none (some e)) => s == N.wbag && tps == [N.T] && e == eq
       | _ => false) &&
     (match lookup_fun fs eq with
-      | .Ok (.FunDef _ _ _ (.Forall [.Param y _] _)) =>
-        b1 != y && b2 != y && funIs (lookup_fun fs eq) eq [N.T] [b1, b2] (equalsBody N b1 b2 y)
+      | .Ok (.FunDef _ _ _ (.And (.FunctionInvocation same _ _ :: _))) =>
+        (match lookup_fun fs same with
+          | .Ok (.FunDef _ _ [keys, c1, c2] _) =>
+            keys != c1 && keys != c2 && c1 != c2 &&
+              funIs (lookup_fun fs eq) eq [N.T] [b1, b2] (equalsBody N same b1 b2) &&
+              funIs (lookup_fun fs same) same [N.T] [keys, c1, c2] (sameBody N same keys c1 c2)
+          | _ => false)
       | _ => false) &&
     b1 != N.x && b2 != N.x && b1 != b2
 
 theorem bagsCheck_sound {N : Names} {inv bi eq b1 b2 : Id} {P : Program}
     (h : bagsCheck N inv bi eq b1 b2 P = true) :
     N.Distinct ∧ HasBags N P ∧ HasSort N inv bi eq P ∧ HasEquals N eq b1 b2 P ∧
-      b1 ≠ N.x ∧ b2 ≠ N.x ∧ b1 ≠ b2 := by
+      b1 ≠ N.x ∧ b2 ≠ N.x ∧ b1 ≠ b2 ∧ HasWrap N eq P := by
   cases P with
   | Program fs cs ss is eqm ft =>
   simp only [bagsCheck, Bool.and_eq_true, bne_iff_ne, ne_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hd, hg⟩, hn⟩, he⟩, hl⟩, hi⟩, hs⟩, hq⟩, h1⟩, h2⟩, h12⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hd, hg⟩, hn⟩, he⟩, hl⟩, hi⟩, hs⟩, hw⟩, hws⟩, hq⟩, h1⟩, h2⟩, h12⟩ := h
   refine ⟨distinctCheck_sound hd, ⟨funIs_sound hg, ctorIs_sound hn, ctorIs_sound he⟩,
-    ⟨funIs_sound hi, ?_, ctorIs_sound hl⟩, ?_, h1, h2, h12⟩
+    ⟨funIs_sound hi, ?_, ctorIs_sound hl⟩, ?_, h1, h2, h12, ctorIs_sound hw, ?_⟩
   rotate_left
   · split at hq
-    · simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hq
-      exact ⟨_, hq.1.1, hq.1.2, funIs_sound hq.2⟩
+    · split at hq
+      · simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hq
+        obtain ⟨⟨⟨⟨k1, k2⟩, k3⟩, k4⟩, k5⟩ := hq
+        exact ⟨_, _, _, _, k1, k2, k3, funIs_sound k4, funIs_sound k5⟩
+      · cases hq
     · cases hq
+  · split at hws
+    · next s tps e hl' =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hws
+      obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hws
+      exact hl'
+    · cases hws
   split at hs
-  · next s tps i e hl' =>
+  · next s tps i hl' =>
     simp only [Bool.and_eq_true, beq_iff_eq] at hs
-    obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩ := hs
+    obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hs
     exact hl'
   · cases hs
 

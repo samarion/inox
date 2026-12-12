@@ -30,8 +30,9 @@ package certificates
   *
   * Each construct lowers as follows, where `t'` is the lowering of `t` and `S'` that of the sort
   * `S`:
-  *  - literals, variables, `let`, `assume`, `ite`, and the Boolean, arithmetic, bit-vector and
-  *    array operations are the same; `(! t :unsigned)`, `(! t :signed)` and `(! t :char)` are `t'`;
+  *  - literals, variables, `let`, `assume`, `ite`, and the Boolean, arithmetic, bit-vector,
+  *    floating-point and array operations are the same, as are floating-point literals
+  *    `(fp s e m)`, special values `(_ +zero e s)` and the conversions `(_ to_fp e s)`; `(! t :unsigned)`, `(! t :signed)` and `(! t :char)` are `t'`;
   *  - `(error S "message")` is `(assume false (error S'))`: an assumption that never holds, of a
   *    value that stands for no other;
   *  - `C`, `(C ts)`, `(s t)` and `((_ is C) t)` are the session's constructor, selector and
@@ -61,8 +62,8 @@ package certificates
   *
   * It refuses a symbol of which the session has no symbol, outside of an assumption, which it
   * leaves out then, or one for which it has several, and
-  * the constructs that the corpus doesn't use and that it doesn't lower: lambdas, `tuple.unit`,
-  * bags, strings operations and floating points. */
+  * the constructs that the corpus doesn't use and that it doesn't lower: lambdas,
+  * bags and strings operations. */
 object Lowering {
   import Checker._
 
@@ -122,8 +123,33 @@ object Lowering {
     case _ => None
   }
 
-  /** The definition of a function of the sources, of type parameters `params`. */
-  private final case class Definition(params: List[Atom], arguments: List[Atom], body: SExpr)
+  /** The definition of a function of the sources, of type parameters `params`, with the sort of its
+    * result, `range`. */
+  private final case class Definition(params: List[Atom], arguments: List[Atom], body: SExpr, range: SExpr = Atom("Bool"))
+
+  /** What the refinement of a Boolean result says where the result holds, and where it doesn't:
+    * `p` and `(not p)` for the range `(! Bool :var r :restrict (= r p))` where `p` doesn't have
+    * `r`, and otherwise the refinement at `r = true` and at `r = false`, as the solver states them
+    * where the polarity of a call is known. */
+  private def byTruth(range: SExpr): Option[(SExpr, SExpr)] = {
+    def has(e: SExpr, r: Atom): Boolean = e match {
+      case SList(items) => items.exists(has(_, r))
+      case a => a == r
+    }
+    def at(e: SExpr, r: Atom, b: Atom): SExpr = e match {
+      case `r` => b
+      case SList(items) => SList(items.map(at(_, r, b)))
+      case a => a
+    }
+    range match {
+      case SList(List(Atom("!"), Atom("Bool"), Atom(":var"), r: Atom, Atom(":restrict"), pred)) => pred match {
+        case SList(List(Atom("="), `r`, p)) if !has(p, r) => Some((p, SList(List(Atom("not"), p))))
+        case SList(List(Atom("="), p, `r`)) if !has(p, r) => Some((p, SList(List(Atom("not"), p))))
+        case _ => Some((at(pred, r, Atom("true")), at(pred, r, Atom("false"))))
+      }
+      case _ => None
+    }
+  }
 
   /** The symbol `x` under the key `k` that picks its symbol of the session, `(as x k)`, and the
     * arguments that it is applied to. */
@@ -159,13 +185,13 @@ object Lowering {
       }
       declarations.flatMap {
         case SList(List(Atom("define-fun" | "define-fun-rec"), f: Atom, SList(xs), range, body)) =>
-          List(f -> Definition(Nil, parameters(xs).map(_._1), body))
+          List(f -> Definition(Nil, parameters(xs).map(_._1), body, range))
         case SList(List(Atom("define-fun" | "define-fun-rec"), SList(List(Atom("par"), SList(ps), SList(List(f: Atom, SList(xs), range, body)))))) =>
-          List(f -> Definition(sortParameters(ps), parameters(xs).map(_._1), body))
+          List(f -> Definition(sortParameters(ps), parameters(xs).map(_._1), body, range))
         case SList(List(Atom("define-funs-rec"), SList(decs), SList(bodies))) if decs.size == bodies.size =>
           (decs zip bodies).map { case (dec, body) =>
             val (f, ps, xs, range) = signature(dec)
-            f -> Definition(ps, xs.map(_._1), body)
+            f -> Definition(ps, xs.map(_._1), body, range)
           }
         case d @ SList(Atom("define-fun" | "define-fun-rec" | "define-funs-rec") :: _) => fail(s"$d is not a definition")
         case _ => Nil
@@ -190,6 +216,13 @@ object Lowering {
     private def source(a: Atom, kind: String): Option[Entry] = sources.get(a).filter(_.kind == kind)
     /** A marker: an uninterpreted function of the sources that the declarations don't declare. */
     private def isMarker(a: Atom): Boolean = source(a, "uninterpreted").nonEmpty && !declared(a)
+
+    /** Whether `e`, a term of the sources, is the typing of a value, `((as typing!k S) mode x ..)`,
+      * which the semantics of the certificates takes as `true` (as `Inox.typingsTrue` does). */
+    def isTyping(e: SExpr): Boolean = e match {
+      case SList(SList(List(Atom("as"), m: Atom, _)) :: _) => isMarker(m) && m.text.startsWith("typing")
+      case _ => false
+    }
 
     /** The one session symbol that `p` holds of. */
     private def unique(what: => String, p: Entry => Boolean): Atom = session.filter(p) match {
@@ -222,7 +255,7 @@ object Lowering {
       "store", "/", "bv2nat", "ite", "select", "str.len", "str.++",
       "fp.lt", "fp.leq", "fp.gt", "fp.geq", "fp.eq", "fp.isNaN", "fp.isZero", "fp.isInfinite", "fp.isNormal",
       "fp.isSubnormal", "fp.isNegative", "fp.isPositive", "fp.neg", "fp.abs", "fp.add", "fp.sub", "fp.mul", "fp.div",
-      "fp.sqrt", "fp.rem", "fp.fma", "fp.roundToIntegral", "fp.min", "fp.max")
+      "fp.sqrt", "fp.rem", "fp.fma", "fp.roundToIntegral", "fp.min", "fp.max", "fp.to_real")
     private val setOperations = Map("member" -> "set.member", "subset" -> "set.subset", "union" -> "set.union",
       "intersection" -> "set.inter", "setminus" -> "set.minus")
 
@@ -305,6 +338,13 @@ object Lowering {
         case SList(List(head @ SList(Atom("_") :: Atom("int2bv" | "zero_extend" | "sign_extend" | "extract") :: _), t)) =>
           SList(List(head, rec(t)))
 
+        // floating-point literals and special values, and the conversions of floating-point
+        // numbers, which are SMT-LIB's own
+        case SList(Atom("fp") :: args) if args.forall { case Atom(a) => isLiteral(a) case _ => false } => e
+        case SList(List(Atom("_"), Atom("+zero" | "-zero" | "+oo" | "-oo" | "NaN"), Atom(_), Atom(_))) => e
+        case SList((head @ SList(Atom("_") :: Atom("to_fp" | "to_fp_unsigned" | "fp.to_sbv" | "fp.to_ubv") :: _)) :: args) =>
+          SList(head :: args.map(rec))
+
         case SList(List(Atom("let"), SList(bs), body)) =>
           val bindings = this.bindings(bs)
           SList(List(Atom("let"), SList(bindings.map { case (x, v) => SList(List(x, rec(v))) }), lower(body, bound ++ bindings.map(_._1))))
@@ -350,19 +390,127 @@ object Lowering {
     /** The lowering of the source `s`, and of its `where`: a symbol of the template that the left
       * of a pair names is kept. */
     def lower(s: Sources.Source): Sources.Source = {
-      def pairs = s.where.map {
+      // what the type of the result of the call `e` of a function of the sources, whose bound
+      // variables are `bound`, says where the call holds, and where it doesn't, marked as such (see
+      // [[Sources.ByTruth]]), where the type refines `Boolean`
+      def byTruthAt(e: SExpr, bound: Set[Atom]): Option[SExpr] = {
+        val call = e match {
+          case Keyed(f: Atom, SList(sorts), args) => definitions.get(f).map((_, sorts, args))
+          case SList((f: Atom) :: args) => definitions.get(f).filter(_.params.isEmpty).map((_, Nil, args))
+          case _ => None
+        }
+        for {
+          (d, sorts, args) <- call if d.params.size == sorts.size && d.arguments.size == args.size
+          (holds, fails) <- byTruth(d.range)
+          subst = (d.params zip sorts).toMap ++ (d.arguments zip args)
+          marked <- try {
+            def at(t: SExpr): SExpr = lower(instance(erase(instantiate(t, subst))), bound)
+            Some(app(Sources.ByTruth, at(holds), at(fails)))
+          } catch { case _: Refused => None }
+        } yield marked
+      }
+      def equality(l: SExpr, r: SExpr): List[(SExpr, SExpr)] = {
+        val lowered = lower(l)
+        (lowered -> app(Sources.InlinedEquality, lower(defined(r, Nil)))) :: byTruthAt(r, Set.empty).map(lowered -> _).toList
+      }
+      def pairs = s.where.flatMap {
         // the application of the equality symbol of a sort means the call of the equality
         // function of the sort, which the session doesn't have: its body, at the sorts and the
-        // arguments of the call, marked as such (see [[Sources.InlinedEquality]])
-        case (l: SList, r @ Keyed(f: Atom, _, _)) if equalities(f) => lower(l) -> app(Sources.InlinedEquality, lower(defined(r, Nil)))
-        case (l: SList, r @ SList((f: Atom) :: _)) if equalities(f) => lower(l) -> app(Sources.InlinedEquality, lower(defined(r, Nil)))
-        case (l: Atom, r) => l -> lower(r)
-        case (l, r) => lower(l) -> lower(r)
+        // arguments of the call, marked as such (see [[Sources.InlinedEquality]]), and what the
+        // type of the result of the call says
+        case (l: SList, r @ Keyed(f: Atom, _, _)) if equalities(f) => equality(l, r)
+        case (l: SList, r @ SList((f: Atom) :: _)) if equalities(f) => equality(l, r)
+        case (l: Atom, r) => List(l -> lower(r))
+        case (l, r) => List(lower(l) -> lower(r))
+      }
+      // the calls of the source of functions whose result type refines `Boolean`, each with what
+      // it says where the call holds and where it doesn't, marked as such (see [[Sources.ByTruth]])
+      def byTruthOf(body: SExpr): List[(SExpr, SExpr)] = {
+        var found = List.empty[(SExpr, SExpr)]
+        def visit(e: SExpr, bound: Set[Atom]): Unit = {
+          for (marked <- byTruthAt(e, bound); lowered <- try Some(lower(e, bound)) catch { case _: Refused => None })
+            found ::= lowered -> marked
+          e match {
+            case SList(List(Atom("let"), SList(bs), b)) =>
+              val bindings = this.bindings(bs)
+              bindings.foreach((_, v) => visit(v, bound))
+              visit(b, bound ++ bindings.map(_._1))
+            case SList(List(Atom("forall" | "exists"), SList(bs), b)) => visit(b, bound ++ this.bindings(bs).map(_._1))
+            case SList(items) => items.foreach(visit(_, bound))
+            case _ =>
+          }
+        }
+        visit(body, Set.empty)
+        found.reverse
       }
       s match {
-        case Sources.Function(call, body, _) => Sources.Function(lower(call), lower(body), pairs)
-        case Sources.Expression(expr, _) => Sources.Expression(lower(expr), pairs)
-        case Sources.Definition(call, names, _) => Sources.Function(lower(call), lower(defined(call, names)), pairs)
+        case Sources.Function(call, body, _) => Sources.Function(lower(call), lower(body), pairs ++ byTruthOf(body))
+        case Sources.Expression(expr, _) => Sources.Expression(lower(expr), pairs ++ byTruthOf(expr))
+        case Sources.Definition(call, names, _) =>
+          val lowered = lower(call)
+          val body = defined(call, names)
+          Sources.Function(lowered, lower(body), pairs ++ byTruthOf(body))
+      }
+    }
+
+    /** The equivalences of the quotients of the session: for the selector of the representation
+      * of each quotient that the session has, the forms of the equivalence of two representations
+      * in the session's syntax, its call, the body of its definition and what the type of its
+      * result says that it is, as functions of them. A
+      * value of a quotient is equal to another when their representations are equivalent. */
+    lazy val quotients: List[(Atom, (SExpr, SExpr) => List[SExpr])] = {
+      val (r1, r2) = (Atom("rep!quotient!1"), Atom("rep!quotient!2"))
+      for {
+        case SList(List(Atom("datatype-equality"), s: Atom, f: Atom)) <- declarations.toList
+        e <- session if e.kind == "selector"
+        sorts <- e.sort.toList.flatMap {
+          case `s` => List(Nil)
+          case SList(`s` :: args) => List(args)
+          case _ => Nil
+        }
+      } yield {
+        val call = if (sorts.isEmpty) SList(List(f, r1, r2)) else SList(List(app("as", f, SList(sorts)), r1, r2))
+        // and what its result type says that it is, where it says so: `{ r | r == p }` is `p`
+        val said = for {
+          d <- definitions.get(f).toList if d.params.size == sorts.size && d.arguments.size == 2
+          p <- d.range match {
+            case SList(List(Atom("!"), Atom("Bool"), Atom(":var"), r: Atom, Atom(":restrict"), SList(List(Atom("="), v, p)))) if v == r => List(p)
+            case _ => Nil
+          }
+        } yield instance(erase(instantiate(p, (d.params zip sorts).toMap ++ (d.arguments zip List(r1, r2)))))
+        val forms = (List(call, defined(call, Nil)) ++ said).flatMap { t =>
+          try List(lower(t, Set(r1, r2))) catch { case _: Refused | _: Missing => Nil }
+        }
+        e.name -> ((x: SExpr, y: SExpr) => forms.map(Sources.substituted(_, Map(r1 -> x, r2 -> y))))
+      }
+    }
+
+    /** What the result types of the equivalences of the quotients of the session say, where the
+      * type refines `Boolean`: for the representations `x` and `y`, the call of the equivalence on
+      * them, and what its result type says where the call holds and where it doesn't, in the
+      * session's syntax. An equality of two values of a quotient is defined by the call on their
+      * representations, at the polarity of the equality (see `TemplateGenerator`). */
+    lazy val quotientTruths: List[(SExpr, SExpr) => Option[(SExpr, SExpr, SExpr)]] = {
+      val (r1, r2) = (Atom("rep!quotient!1"), Atom("rep!quotient!2"))
+      for {
+        case SList(List(Atom("datatype-equality"), s: Atom, f: Atom)) <- declarations.toList
+        e <- session if e.kind == "selector"
+        sorts <- e.sort.toList.flatMap {
+          case `s` => List(Nil)
+          case SList(`s` :: args) => List(args)
+          case _ => Nil
+        }
+        d <- definitions.get(f).toList if d.params.size == sorts.size && d.arguments.size == 2
+        (holds, fails) <- byTruth(d.range).toList
+        lowered <- try {
+          val call = if (sorts.isEmpty) SList(List(f, r1, r2)) else SList(List(app("as", f, SList(sorts)), r1, r2))
+          val subst = (d.params zip sorts).toMap ++ (d.arguments zip List(r1, r2))
+          def at(t: SExpr): SExpr = lower(instance(erase(instantiate(t, subst))), Set(r1, r2))
+          List((lower(call, Set(r1, r2)), at(holds), at(fails)))
+        } catch { case _: Refused | _: Missing => Nil }
+      } yield (x: SExpr, y: SExpr) => {
+        val m: Map[SExpr, SExpr] = Map(r1 -> x, r2 -> y)
+        Some((Sources.substituted(lowered._1, m), Sources.substituted(lowered._2, m), Sources.substituted(lowered._3, m)))
       }
     }
 

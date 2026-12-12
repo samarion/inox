@@ -46,7 +46,9 @@ hypothesis literals (`root_sat`, `hypothesis_sat`) and of `Enables`
 reads from a proof and to `Satisfies`: a model of a list of assumptions extends
 to a model of the list with the clauses of a fresh-symbol rule appended
 (`define_extends`, `define_guarded_extends`, `root_extends`,
-`hypothesis_extends`, `enables_extends`), and so to one of the list with the
+`hypothesis_extends`, `enables_extends`, and `outside_extends`, whose integer,
+real or string is in none of a list of sets, which exists as the sets of Logos
+are finite maps and these sorts are infinite), and so to one of the list with the
 clauses of a sequence of such steps (`extend_sat`, `no_model_of_extend`). What
 a step requires is static and decidable: its constant is not mentioned by the
 assumptions before it nor by the other terms of its clauses, and its clauses
@@ -293,7 +295,7 @@ that is well formed and satisfies the defining equations `r.equations`
 (`Good`), `M` does not satisfy at once the query's assumptions, the source
 expressions of its assertions and the completeness assumptions, given that the
 facts that remain hold in the `Good` models (`hfacts`). `r.equations` are the
-defining equations of the program's functions and the reflexivity axioms below.
+defining equations of the program's functions.
 
 ### The rules that hold in every model
 
@@ -309,8 +311,7 @@ accepts:
   congruence. This holds in every well-formed model, since evaluation is a
   function of the values of the subterms. The `Congruence` facts of the
   certificates that remain are equalities of the instances of quantifiers
-  (`(= inst!1 inst!0)`), whose argument equalities are not clauses; no
-  `Symmetry` or `Transitivity` facts occur.
+  (`(= inst!1 inst!0)`), whose argument equalities are not clauses.
 - **Modus ponens on the defining equations** (`mpInst`, `mpInst_sound`): `q`
   when a defining equation, with the last arguments of `q` for its parameters,
   is `(=> A q)` and `A` reduces to true under the known literals.
@@ -318,18 +319,6 @@ accepts:
   reduces to the other value under no literals, as the base clause
   `(not (= 2 2))` of an expression whose let of a division is not used does.
   No model has the values of the literals.
-- **Reflexivity**: the `Reflexivity` facts are `(=> (and g (= a b)) (eq a b))`
-  for an `eq` that applies the program's equality on a type
-  (`(dynLambda!2 |eqBag[BigInt]!0| a b)`). It is not valid in every model: `eq`
-  is made of symbols of the query. From the certificate's `Reflexivity` rules,
-  the checker states, once for each such `eq`, the axiom
-  `(=> (= x y) (eq x y))` over two new constants as a defining equation
-  (`reflexivities`), when `eq` is made of constants of the query whose names
-  Logos does not reserve (`constApp`; a built-in relation such as `<` would
-  leave no `Good` model) and it mentions no fresh symbol. So the `Good` models
-  are those where `eq` is reflexive, and the facts are its instances by modus
-  ponens. That this holds of the program's equality is a fact about Inox, as
-  the defining equations are.
 - **Decreases**: a decreases clause is `(=> b (or (> r r') diverges))`, where
   `r` and `r'` are the ranks of a call and of a call of its body, and nothing
   else constrains `diverges`. So it is a fresh symbol that may be true: the
@@ -403,8 +392,7 @@ preconditions, postconditions, ADT invariants, refinements), `assertion`
 `definition without source` (a template whose source is not a function),
 `binder`, `completeness`, and the other rules by kind; how many definitions of
 local symbols are steps; the base: how many of its clauses are the query's, how
-many of the source expressions and completeness assumptions are base clauses;
-and how many reflexivity axioms. `--remaining` also prints the remaining facts
+many of the source expressions and completeness assumptions are base clauses. `--remaining` also prints the remaining facts
 and the definitions left out. On the 31 regression certificates that Logos
 reads, 1,825 facts remain once the 46 completeness assumptions are in the base,
 and 1,360 are covered (24 unfoldings, 1,311 clauses of instances, of which the

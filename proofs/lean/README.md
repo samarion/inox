@@ -20,7 +20,8 @@ It accepts a certificate when:
   every assert is named by a rule or is an assumption, each fresh symbol is
   introduced once (as in the Scala checker, also the lambdas whose bodies
   templates are and the symbols that instances of expressions `(= p e)`
-  define), and the proof only assumes asserts of the script. Clauses
+  define, which instances may define again as the Scala checker allows,
+  `Facts`), and the proof only assumes asserts of the script. Clauses
   are compared as text, up to how cvc5 prints testers (`(is C e)` for
   `((_ is C) e)`) and the insertion of several elements into a set
   (`(set.insert a (set.insert b s))` for `(set.insert a b s)`), and the clauses of an instance of a template once their
@@ -44,11 +45,13 @@ the checker makes each of these a symbol that the proof declares
 ([`Inox/Opaque.lean`](Inox/Opaque.lean), `Checked.abstracted`): a constant
 array the application `(inox.const v)` of a function of the sort of its values
 to that of the arrays, a floating-point sort `(_ FloatingPoint e s)` the sort
-`inox.fp!e!s` and `RoundingMode` the sort `inox.RoundingMode`, both declared
-without parameters, a literal, a special value or a rounding mode a constant of
-these sorts, and an operation on floating-point numbers the application of a
-function of the sorts of its operands (`inox.fp.lt` for `fp.lt`,
-`inox.to_fp!e!s` for `(_ to_fp e s)`). Logos tells functions of one name apart
+of the bit-vectors of its bits `(_ BitVec e+s)` and `RoundingMode` that of the
+bit-vectors of 3 bits, a literal, a special value or a rounding mode a constant
+of these sorts, and an operation on floating-point numbers the application of a
+function of the sorts of its operands, named after the formats of its operands,
+which the bit-vectors don't tell apart (`inox.fp.lt!8!24` for `fp.lt` on
+`Float32`, `inox.to_fp!11!53!8!24` for `(_ to_fp 11 53)` of a `Float32`).
+Logos tells functions of one name apart
 by their sorts. It reads these symbols as uninterpreted ones, so that a step
 that needs what they mean is not one it checks: cvc5 gives the steps about
 floating-point numbers as trusted ones, and the step of the rule
@@ -57,11 +60,33 @@ these trusted steps conclude doesn't hold in every model, only in those where
 the symbols mean what SMT-LIB says: the checker makes them facts of the kind
 `Trusted` (`termSteps`), which the theorems take as hypotheses as they take the
 other facts (`hfacts`), and doesn't refuse them without `--trusted`
-(`Checked.trustedSteps`). A term whose sorts the abstraction doesn't find, and
-the skolems that cvc5 introduces when it reduces floating-point numbers to
-bit-vectors (`(@fp.SIGN (_ BitVec 1))`, printed without the term they are the
-sign of, so that two of them can't be told apart), stay as they are, and Logos
-refuses to read them.
+(`Checked.trustedSteps`).
+
+Three kinds of symbols of cvc5 about floating-point numbers are made symbols of
+their own in the same way. The skolems that cvc5 introduces when it reduces
+floating-point numbers to bit-vectors (`(@fp.SIGN (_ BitVec 1))`, printed
+without the term they are the sign of, so that two of them can't be told apart)
+are each a constant of its own, `inox.fpsk!i`; the checker adds steps that make
+them values at which the facts about them hold, where some values do
+(`witnessSteps`), so that they are no more than that. The bits of a rounding mode
+in that reduction, `(@fp.RMBITBLAST r)`, are the application of a function of its
+own, `inox.fprmbits`, from the rounding modes to the bit-vectors of 5 bits. The
+functions of cvc5 that give the values SMT-LIB leaves unspecified, of `fp.to_real`
+of the infinities and NaN, and of `fp.to_ubv` and `fp.to_sbv` out of range, which
+cvc5 writes as `(_ (@const i (-> … R)) x …)`, for instance `(fp.to_real x)` as
+`(fp.to_real_total x (_ (@const i (-> (_ FloatingPoint e s) Real)) x))`, are each
+a function of its own, `inox.fpfn!i` followed by its sorts (`inox.fpfn!i!e!s!Real`),
+and the total forms that take them (`fp.to_real_total`, `fp.to_sbv_total`,
+`fp.to_ubv_total`) operations as the others are.
+
+What the checker trusts without `--trusted` is thus exactly what cvc5's trusted
+steps conclude of these symbols: of the operations on floating-point numbers, of
+their skolems, of the bits of the rounding modes and of the values that SMT-LIB
+leaves unspecified, and of the constant arrays (`arrays-select-const`). Each
+such step is a fact of the kind `Trusted`, which `inox-check` counts (the
+trusted steps of what it prints) and the theorems take as a hypothesis; every
+other trusted step still needs `--trusted`. A term whose sorts the abstraction
+doesn't find stays as it is, and Logos refuses to read it.
 
 A constant map of the input, `(FiniteMap [] d K V)` of primitive keys and
 values, is lowered to the call of the function that Logos reads `inox.const`
@@ -84,4 +109,5 @@ job).
 - [The bridge to the semantics (partly proved)](doc/bridge.md): how the terms that Logos reads relate to the semantics of Inox: the fragment, the translation, the intended model.
 - [What is proved of it so far](doc/bridge-proved.md): the theorems of the bridge, module by module, and how `inox-solution` runs their checks.
 - [The input and the encoders](doc/input.md): what is checked and proved between the input of a certificate and the script: the encoders, the steps of the simplification, function values, the lowering to the query.
+- [What the checker covers of what Inox can emit](doc/coverage.md): each expression of the semantics, kind of rule and rule of a step of the simplification, with what the checker has of it; written and checked by [`coverage.py`](coverage.py).
 - [What is not proved yet](doc/not-proved.md): what the theorems leave out: the rules, the input and the encoders, the link between the proof and the script.

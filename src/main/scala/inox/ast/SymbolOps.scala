@@ -1338,6 +1338,28 @@ trait SymbolOps extends TypeOps { self =>
     case _ => IfExpr(c, t, e)
   }
 
+  /** The bag `b` as the unions of the empty bag with the singletons of its pairs, in order. In a
+    * bag, a later pair of a key overrides an earlier one, where a union adds them: a pair is
+    * added only where no later key is equal to its own. A later key that is a literal other
+    * than the pair's literal key is not compared. The solvers' matchers and the printers of
+    * SMT-LIB and TIP make a bag of several pairs this term, so that a certificate prints a bag
+    * as what the simplifier rewrites it into. */
+  def bagUnions(b: FiniteBag): Expr = {
+    def literal(e: Expr): Boolean = e match {
+      case _: IntegerLiteral | _: BVLiteral | _: BooleanLiteral | _: CharLiteral | _: StringLiteral | _: UnitLiteral => true
+      case _ => false
+    }
+    val FiniteBag(pairs, base) = b
+    val keys = pairs.map(_._1)
+    pairs.zipWithIndex.foldLeft(FiniteBag(Seq.empty, base).copiedFrom(b): Expr) {
+      case (bag, (pair @ (key, _), i)) =>
+        val added = BagUnion(bag, FiniteBag(Seq(pair), base).copiedFrom(b)).copiedFrom(b)
+        val later = keys.drop(i + 1).filterNot(k => literal(k) && literal(key) && k != key)
+        if (later.isEmpty) added
+        else ifExpr(orJoin(later.map(k => Equals(k, key).copiedFrom(b))), bag, added).copiedFrom(b)
+    }
+  }
+
   /** $encodingof simplified `fn(realArgs)` (function application).
    * Transforms
    * {{{ ((x: A, y: B) => g(x, y))(c, d) }}}
@@ -1378,6 +1400,17 @@ trait SymbolOps extends TypeOps { self =>
   }
 
 
+  /** Whether `e` selects a field of a value of a quotient (see [[Definitions.IsQuotient]]): the
+    * simplifiers neither select it from a construction nor evaluate it, and leave it to the
+    * solvers and the evaluator to say what the value is read as. */
+  def isQuotientRep(e: Expr): Boolean = e match {
+    case ADTSelector(adt, _) => adt.getType match {
+      case tpe: ADTType => lookupSort(tpe.id).exists(_.isQuotient)
+      case _ => false
+    }
+    case _ => false
+  }
+
   /** Simplifies the provided adt selector.
     * @see [[Expressions.ADTSelector ADTSelector]]
     */
@@ -1385,7 +1418,9 @@ trait SymbolOps extends TypeOps { self =>
     adt match {
       case a @ ADT(id, tps, fields) =>
         val cons = a.getConstructor
-        if (!cons.sort.hasInvariant && cons.fields.exists(_.id == selector) && fields.forall(isAlwaysPure)) {
+        // the representative of a quotient's class is only equivalent to the representation it was built from
+        if (!cons.sort.hasInvariant && !cons.sort.definition.isQuotient &&
+            cons.fields.exists(_.id == selector) && fields.forall(isAlwaysPure)) {
           fields(cons.definition.selectorID2Index(selector))
         } else {
           ADTSelector(adt, selector).copiedFrom(adt)

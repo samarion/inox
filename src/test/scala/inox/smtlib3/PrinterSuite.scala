@@ -147,12 +147,23 @@ class PrinterSuite extends AnyFunSuite {
       |(check-sat)""".stripMargin)
 
   scriptTest("custom datatype equality", "unsat")(
-    """(declare-datatype Frac ((frac (num Int) (den (! Int :var d :restrict (> d 0))))))
-      |(define-fun same ((a Frac) (b Frac)) Bool (= (* (num a) (den b)) (* (num b) (den a))))
+    """(declare-datatype Ratio ((ratio (num Int) (den (! Int :var d :restrict (> d 0))))))
+      |(declare-datatype Frac ((frac (rep Ratio))))
+      |(define-fun same ((a Ratio) (b Ratio)) Bool (= (* (num a) (den b)) (* (num b) (den a))))
       |(datatype-equality Frac same)
       |(declare-const a Frac)
       |(declare-const b Frac)
-      |(assert (and (= (num a) 1) (= (den a) 2) (= (num b) 2) (= (den b) 4) (not (= a b))))
+      |(assert (and (= (num (rep a)) 1) (= (den (rep a)) 2) (= (num (rep b)) 2) (= (den (rep b)) 4) (not (= a b))))
+      |(check-sat)""".stripMargin)
+
+  scriptTest("congruent functions", "unsat")(
+    """(declare-datatype Ratio ((ratio (num Int) (den (! Int :var d :restrict (> d 0))))))
+      |(declare-datatype Frac ((frac (rep Ratio))))
+      |(define-fun same ((a Ratio) (b Ratio)) Bool (= (* (num a) (den b)) (* (num b) (den a))))
+      |(datatype-equality Frac same)
+      |(define-fun top ((x Frac)) Int (num (rep x)))
+      |(congruent top)
+      |(assert (not (= (top (frac (ratio 1 2))) 1)))
       |(check-sat)""".stripMargin)
 
   scriptTest("unsigned bit-vectors", "unsat")(
@@ -215,6 +226,13 @@ class PrinterSuite extends AnyFunSuite {
         FiniteSet(Seq(IntegerLiteral(2)), IntegerType()))),
       MultiplicityInBag(IntegerLiteral(1), BagAdd(FiniteBag(Seq(IntegerLiteral(1) -> IntegerLiteral(2)), IntegerType()),
         IntegerLiteral(1))),
+      // a later pair of a key overrides an earlier one, whether the keys are literals or not
+      MultiplicityInBag(IntegerLiteral(1), FiniteBag(Seq(IntegerLiteral(1) -> IntegerLiteral(2),
+        IntegerLiteral(2) -> IntegerLiteral(1), IntegerLiteral(1) -> IntegerLiteral(5)), IntegerType())),
+      MultiplicityInBag(IntegerLiteral(1), FiniteBag(Seq(Plus(IntegerLiteral(0), IntegerLiteral(1)) -> IntegerLiteral(2),
+        IntegerLiteral(1) -> IntegerLiteral(3)), IntegerType())),
+      MultiplicityInBag(IntegerLiteral(2), FiniteBag(Seq(IntegerLiteral(2) -> IntegerLiteral(4),
+        IntegerLiteral(3) -> IntegerLiteral(1), IntegerLiteral(2) -> IntegerLiteral(0)), IntegerType())),
       // functions and binders
       locally {
         val x = ValDef.fresh("x", BVType(false, 8))

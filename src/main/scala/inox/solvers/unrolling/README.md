@@ -52,7 +52,7 @@ between the two:
 | Implications and equalities between blockers | `BlockerGraph.scala` |
 | Conjunctions and disjunctions that grow with the unrolling (`OpenAnd`, `OpenOr`), and the assumptions that they are complete | `OpenJunctions.scala` |
 | Partial functions: the failure literals of calls and applications | `PartialFunctions.scala` |
-| Custom equality on datatypes (`ADTSort.equality`), unfolded like calls | `EqualityTemplates.scala` |
+| Quotients (`ADTSort.quotient`), whose values the solver compares with its own equality: constructions as first-order functions, the classes of free values, the pairwise equivalence of the representations, and the reads of representatives, as built in congruent functions | `QuotientTemplates.scala` |
 | Uninterpreted calls, as applications of free functions (constants when nullary) | `TemplateGenerator.uninterpretedFunction` |
 | The check/unroll loop and model extraction | `UnrollingSolver.scala` |
 | What the solver sees of the templates: `unfolding`, `witnesses`, `quantifiers` and `model` | `SolverFacades.scala` |
@@ -107,7 +107,14 @@ the keys and elements that the query reads.
 
 - **Positive polarity** (assumed true). The quantifier is instantiated on the
   ground terms that match its matchers (applications and the reads of maps,
-  sets and bags), so each instance is `τ(t) ⇒ p[x/t]`.
+  sets and bags), so each instance is `τ(t) ⇒ p[x/t]`. Finite maps, sets and
+  bags are matchers at each of their keys. When the quantifier reads a map,
+  set or bag built from keys (`SetAdd`, `MapUpdated`, literals) in its own
+  body, it is also instantiated at these keys, which no matcher of the query
+  reads. When it reads
+  sets of integers, reals or strings at a quantified variable, it is
+  instantiated at a fresh element that none of these sets contains
+  (`Rule.Outside`), as the sets are finite and these types are not.
 - **Negative polarity** (assumed false). The quantifier gets a fresh skolem
   constant `c` and the clause `τ(c) ∧ ¬p[x/c]`.
 - **Unknown polarity**, for example under an equality. Both templates are
@@ -117,9 +124,12 @@ Both templates are in `QuantificationTemplates.scala`. A quantifier that is
 assumed true only gives a counterexample when the model satisfies it
 everywhere. `quantifiers.finiteRangeClauses` (the `FiniteRangeCheck` state) and
 `checkForall` together decide that, for the essentially uninterpreted fragment
-of the thesis (`model_i`). A model outside that fragment is reported as
-`Unknown`, unless evaluating the query in the model shows that it holds, which
-is only attempted for quantifiers that match neither calls nor lambdas.
+of the thesis (`model_i`). Reads of sets and bags at the quantified variables
+are outside it: the fresh ground of a quantifier stands for the values that no
+matcher instantiates it with, which a finite set or bag doesn't contain. A
+model outside that fragment is reported as `Unknown`, unless evaluating the
+query in the model shows that it holds, which is only attempted for
+quantifiers that match neither calls nor lambdas.
 
 ## Guarantees
 

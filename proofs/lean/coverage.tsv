@@ -1,0 +1,150 @@
+# What the Lean checker has of each expression, kind of rule and rule of a step: see coverage.py.
+# kind	name	state	witness	note
+expression	Assume	lowered	smtlib3/inductive-unrolling/size-negative.smt3	
+expression	Variable	lowered	smtlib3/expressions/tuples.smt3	
+expression	Let	lowered	smtlib3/expressions/lets-lambdas-and-applications.smt3	
+expression	Application	lowered	smtlib3/expressions/lets-lambdas-and-applications.smt3	Under the conditions on function values of [the input and the encoders](input.md#function-values).
+expression	Lambda	lowered	smtlib3/expressions/lets-lambdas-and-applications.smt3	Under the conditions on function values of [the input and the encoders](input.md#function-values).
+expression	Forall	lowered	tip/UNSAT/FunctionMatchers.tip	The quantifiers that are false, and those that hold where their checks pass.
+expression	UninterpretedCall	lowered	smtlib3/expressions/chars-and-unit.smt3	
+expression	Error	lowered	smtlib3/partial-operations/error-is-infeasible.smt3	Lowered to an assumption that never holds.
+expression	FunctionInvocation	lowered	smtlib3/expressions/lets-lambdas-and-applications.smt3	
+expression	IfExpr	lowered	smtlib3/expressions/floating-point.smt3	
+expression	CharLiteral	lowered	smtlib3/expressions/chars-and-unit.smt3	
+expression	BVLiteral	lowered	smtlib3/expressions/bitvectors.smt3	
+expression	IntegerLiteral	lowered	smtlib3/expressions/strings.smt3	
+expression	FractionLiteral	lowered	smtlib3/expressions/floating-point.smt3	
+expression	FPLiteral	lowered	smtlib3/expressions/floating-point.smt3	Lowered to the bit-vector of its bits.
+expression	BooleanLiteral	lowered	smtlib3/expressions/tuples.smt3	
+expression	StringLiteral	lowered	smtlib3/expressions/strings.smt3	
+expression	UnitLiteral	lowered	smtlib3/expressions/unit-literal.smt3	Through the variables of the unit type (`LK.unit`); the functions of `Unit` are outside the fragment of the bridge. Inox lowers the literal to the constructor of its datatype `Unit`, as the checkers do.
+expression	RoundNearestTiesToEven	lowered	smtlib3/expressions/floating-point.smt3	Lowered to the bit-vector of its code.
+expression	RoundNearestTiesToAway	lowered	smtlib3/expressions/floating-point.smt3	Lowered to the bit-vector of its code.
+expression	RoundTowardPositive	lowered	smtlib3/expressions/floating-point.smt3	Lowered to the bit-vector of its code.
+expression	RoundTowardNegative	lowered	smtlib3/expressions/floating-point.smt3	Lowered to the bit-vector of its code.
+expression	RoundTowardZero	lowered	smtlib3/expressions/floating-point.smt3	Lowered to the bit-vector of its code.
+expression	ADT	lowered	tip/UNSAT/LambdaPointers-Issue115.tip	
+expression	IsConstructor	lowered	tip/UNSAT/LambdaPointers-Issue115.tip	
+expression	ADTSelector	lowered	tip/UNSAT/LambdaPointers-Issue115.tip	
+expression	Equals	lowered	smtlib3/expressions/tuples.smt3	
+expression	And	lowered	smtlib3/expressions/strings.smt3	
+expression	Or	lowered	tip/UNSAT/Lambdas3.scala-1.tip	
+expression	Implies	lowered	tip/UNSAT/FunctionMatchers.tip	
+expression	Not	lowered	smtlib3/expressions/tuples.smt3	
+expression	StringConcat	lowered	smtlib3/expressions/strings.smt3	
+expression	SubString	lowered	smtlib3/expressions/strings.smt3	
+expression	StringLength	lowered	smtlib3/expressions/strings.smt3	
+expression	Plus	lowered	smtlib3/expressions/strings.smt3	
+expression	Minus	lowered	smtlib3/simplifications/arithmetic-over-partial-operands.smt3	
+expression	UMinus	lowered	smtlib3/simplifications/arithmetic-over-partial-operands.smt3	
+expression	Times	lowered	smtlib3/expressions/lets-lambdas-and-applications.smt3	
+expression	Division	lowered	smtlib3/partial-operations/bitvector-division-by-zero-is-total.smt3	
+expression	Remainder	lowered	smtlib3/expressions/bitvectors.smt3	
+expression	Modulo	lowered	smtlib3/simplifications/lets-and-assumptions-around-partial-terms.smt3	
+expression	LessThan	lowered	smtlib3/expressions/strings.smt3	
+expression	GreaterThan	lowered	smtlib3/expressions/bitvectors.smt3	
+expression	LessEquals	lowered	smtlib3/simplifications/constructions-under-invariants.smt3	
+expression	GreaterEquals	lowered	smtlib3/inductive-unrolling/size-negative.smt3	
+expression	BVNot	lowered	smtlib3/expressions/bitvectors.smt3	
+expression	BVAnd	lowered	smtlib3/expressions/bitvectors.smt3	
+expression	BVOr	lowered	smtlib3/expressions/bitvectors.smt3	
+expression	BVXor	lowered	smtlib3/expressions/bitvectors.smt3	
+expression	BVShiftLeft	lowered	smtlib3/expressions/bitvectors.smt3	
+expression	BVAShiftRight	lowered	smtlib3/expressions/bitvectors.smt3	
+expression	BVLShiftRight	lowered	smtlib3/expressions/bitvectors.smt3	
+expression	BVNarrowingCast	lowered	smtlib3/expressions/bitvectors.smt3	
+expression	BVWideningCast	lowered	smtlib3/expressions/bitvectors.smt3	
+expression	BVUnsignedToSigned	lowered	smtlib3/expressions/bitvectors.smt3	
+expression	BVSignedToUnsigned	lowered	smtlib3/expressions/bitvectors.smt3	
+expression	BVToInt	lowered	smtlib3/expressions/bitvectors.smt3	
+expression	IntToBV	lowered	smtlib3/expressions/bitvectors.smt3	
+expression	FPEquals	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted.
+expression	FPAdd	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the code of its rounding mode and the bits of its operands, for formats of at least one bit of exponent and two of significand; what cvc5 proves about that function stays trusted.
+expression	FPSub	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the code of its rounding mode and the bits of its operands, for formats of at least one bit of exponent and two of significand; what cvc5 proves about that function stays trusted.
+expression	FPUMinus	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the code of its rounding mode and the bits of its operands, for formats of at least one bit of exponent and two of significand; what cvc5 proves about that function stays trusted.
+expression	FPFMA	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the code of its rounding mode and the bits of its operands, for formats of at least one bit of exponent and two of significand; what cvc5 proves about that function stays trusted.
+expression	FPMul	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the code of its rounding mode and the bits of its operands, for formats of at least one bit of exponent and two of significand; what cvc5 proves about that function stays trusted.
+expression	FPDiv	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the code of its rounding mode and the bits of its operands, for formats of at least one bit of exponent and two of significand; what cvc5 proves about that function stays trusted.
+expression	FPAbs	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the code of its rounding mode and the bits of its operands, for formats of at least one bit of exponent and two of significand; what cvc5 proves about that function stays trusted.
+expression	FPMax	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the code of its rounding mode and the bits of its operands, for formats of at least one bit of exponent and two of significand; what cvc5 proves about that function stays trusted.
+expression	FPMin	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the code of its rounding mode and the bits of its operands, for formats of at least one bit of exponent and two of significand; what cvc5 proves about that function stays trusted.
+expression	FPRound	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the code of its rounding mode and the bits of its operands, for formats of at least one bit of exponent and two of significand; what cvc5 proves about that function stays trusted.
+expression	Sqrt	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the code of its rounding mode and the bits of its operands, for formats of at least one bit of exponent and two of significand; what cvc5 proves about that function stays trusted.
+expression	FPCast	lowered	smtlib3/expressions/floating-point.smt3	From floating-point numbers of another format and from bit-vectors, lowered to a call of a function of Logos that stands for it on the code of its rounding mode and its bits, for formats of at least one bit of exponent and two of significand; from real numbers, which the semantics reduces (literals, arithmetic, the real numbers of floating-point numbers, and the variables, parameters, results and fields of real type), to a call of a function that stands for it on its rounding mode and the real number. What cvc5 proves about that function stays trusted.
+expression	FPFromBinary	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the bits, for formats of at least one bit of exponent and two of significand; what cvc5 proves about that function stays trusted.
+expression	FPToBV	lowered	smtlib3/expressions/floating-point.smt3	Lowered as Inox prints it, the conversion of SMT-LIB guarded by the saturation of Inox's semantics, which agrees with it for formats whose integers of as many bits as the significand are numbers of the format; the conversion of SMT-LIB is lowered to a call of a function of Logos that stands for it on the code of its rounding mode and its bits. What cvc5 proves about that function stays trusted.
+expression	FPToReal	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the bits of its operand; what cvc5 proves about that function stays trusted.
+expression	FPLessThan	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted.
+expression	FPGreaterThan	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted.
+expression	FPLessEquals	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted.
+expression	FPGreaterEquals	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted.
+expression	FPIsZero	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted.
+expression	FPIsInfinite	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted.
+expression	FPIsNaN	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted.
+expression	FPIsNegative	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted.
+expression	FPIsPositive	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted.
+expression	FPIsNormal	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted.
+expression	FPIsSubnormal	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted.
+expression	Tuple	lowered	smtlib3/expressions/tuples.smt3	
+expression	TupleSelect	lowered	smtlib3/expressions/tuples.smt3	
+expression	FiniteSet	lowered	smtlib3/expressions/sets.smt3	
+expression	SetAdd	lowered	smtlib3/expressions/sets.smt3	
+expression	ElementOfSet	lowered	smtlib3/expressions/sets.smt3	
+expression	SubsetOf	lowered	smtlib3/expressions/sets.smt3	
+expression	SetIntersection	lowered	smtlib3/expressions/sets.smt3	
+expression	SetUnion	lowered	smtlib3/expressions/sets.smt3	
+expression	SetDifference	lowered	smtlib3/expressions/sets.smt3	
+expression	FiniteBag	none	smtlib3/expressions/bags.smt3	Bags are not lowered as they are: the inputs with bags are covered through the datatype that their encoder makes of them ([`BagInput/`](../Inox/BagInput/Sound.lean)).
+expression	BagAdd	none	smtlib3/expressions/bags.smt3	Bags are not lowered as they are: the inputs with bags are covered through the datatype that their encoder makes of them ([`BagInput/`](../Inox/BagInput/Sound.lean)).
+expression	MultiplicityInBag	none	smtlib3/expressions/bags.smt3	Bags are not lowered as they are: the inputs with bags are covered through the datatype that their encoder makes of them ([`BagInput/`](../Inox/BagInput/Sound.lean)).
+expression	BagIntersection	none	smtlib3/expressions/bags.smt3	Bags are not lowered as they are: the inputs with bags are covered through the datatype that their encoder makes of them ([`BagInput/`](../Inox/BagInput/Sound.lean)).
+expression	BagUnion	none	smtlib3/expressions/bags.smt3	Bags are not lowered as they are: the inputs with bags are covered through the datatype that their encoder makes of them ([`BagInput/`](../Inox/BagInput/Sound.lean)).
+expression	BagDifference	none	smtlib3/expressions/bags.smt3	Bags are not lowered as they are: the inputs with bags are covered through the datatype that their encoder makes of them ([`BagInput/`](../Inox/BagInput/Sound.lean)).
+expression	FiniteMap	lowered	smtlib3/expressions/maps.smt3	The constant maps of primitive keys and values (`Lowers.constMap`).
+expression	MapApply	lowered	smtlib3/expressions/maps.smt3	
+expression	MapUpdated	lowered	smtlib3/expressions/maps.smt3	
+expression	MapMerge	lowered	smtlib3/expressions/maps.smt3	
+expression	PropAnd	lowered	smtlib3/expressions/propositional-connectives.smt3	The reader of the checker makes it of a conjunction of which an operand is a proposition, which the certificate writes as that of Booleans.
+expression	PropOr	lowered	smtlib3/expressions/propositional-connectives.smt3	The reader of the checker makes it of a disjunction of which an operand is a proposition, which the certificate writes as that of Booleans.
+expression	PropImplies	lowered	smtlib3/expressions/propositional-connectives.smt3	The reader of the checker makes it of an implication of which an operand is a proposition, which the certificate writes as that of Booleans.
+expression	PropNot	lowered	smtlib3/expressions/propositional-connectives.smt3	The reader of the checker makes it of a negation of a proposition, which the certificate writes as that of a Boolean, and of an existential quantifier.
+expression	PropEquals	lowered	smtlib3/expressions/propositional-connectives.smt3	The reader of the checker makes it of an equality of which an operand is a proposition, which the certificate writes as that of Booleans.
+expression	PropIf	lowered	smtlib3/expressions/propositional-connectives.smt3	The reader of the checker makes it of a conditional on a proposition, which the certificate writes as that of a Boolean.
+expression	PropAssume	lowered	smtlib3/expressions/propositional-connectives.smt3	The reader of the checker makes it of an assumption of a proposition, which the certificate writes as that of a Boolean.
+expression	ExtEquals	lowered	smtlib3/function-semantics/extensional-lambdas-in-sets.smt3	The reader of the checker makes it of an equality of values of a type that contains functions, where the solver compares functions by their values. Lowered between variables of function values and lambdas, under the propositional connectives ([`PropLink.lean`](../Inox/Joined/PropLink.lean)); the inputs that compare two lambdas over an integer have a theorem of their own ([`LamExt.lean`](../Inox/LamExt.lean)).
+rule	Define	checked	smtlib3/function-semantics/none-comparisons-with-constructors-without-functions.smt3	Introduces its literal (`no_good_model_of_accept`).
+rule	Enables	checked	tip/UNSAT/FunctionMatchers.tip	The `Enables` rules of a target together introduce it (`no_good_model_of_accept`). The clauses of a cycle through several definitions are facts that no check covers ([what is not proved](not-proved.md)).
+rule	Hypothesis	checked	smtlib3/simplifications/lambdas-with-partial-bodies-extensional.smt3	Introduces its literal (`no_good_model_of_accept`).
+rule	Unfold	checked	smtlib3/type-unrolling/empty-type-parameter.smt3	A fact: proved for the bodies of functions of the fragment (`unfoldB`); otherwise the check of each certificate covers it, or it is trusted.
+rule	Instance	checked	smtlib3/partial-operations/bitvector-division-by-zero-is-total.smt3	A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind.
+rule	Root	checked	smtlib3/partial-operations/bitvector-division-by-zero-is-total.smt3	Introduces its literal (`no_good_model_of_accept`).
+rule	Typed	checked	smtlib3/type-unrolling/empty-type-parameter.smt3	A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind.
+rule	Holds	checked		A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind. No certificate of the regression suite has a rule of this name: its clauses come among those of the instances of templates.
+rule	Unreachable	checked	smtlib3/simplifications/lambdas-with-partial-bodies-extensional.smt3	A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind.
+rule	Decreases	checked		A fact that holds in every model once the symbols that the unrolling leaves open are fresh ([what is proved](proved.md#the-rules-that-hold-in-every-model)). No certificate of the regression suite has a rule of this name: its clauses come among those of the instances of templates.
+rule	Congruence	checked	tip/UNSAT/STLCTerms.scala-3.tip	A fact that holds in every model ([what is proved](proved.md#the-rules-that-hold-in-every-model)).
+rule	Outside	checked	smtlib3/quantifiers/quantified-collection-instances.smt3	Introduces its element, an integer, real or string that none of the sets contains, as these sorts are infinite and the sets of Logos are finite (`outside_extends`, `no_good_model_of_accept`).
+rule	Witness	checked	smtlib3/function-semantics/none-nullary-lambda-that-calls-a-captured-function.smt3	A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind.
+rule	Dispatched	checked	smtlib3/quantifiers/unification.smt3	A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind.
+rule	DispatchFailure	checked	smtlib3/simplifications/lambdas-with-partial-bodies-extensional.smt3	A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind.
+rule	SameLambda	checked	smtlib3/function-semantics/none-nullary-lambda-that-calls-a-captured-function.smt3	A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind.
+rule	LambdaEquality	checked	tip/UNSAT/Lambdas3.scala-0.tip	A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind.
+step	expand	values	smtlib3/simplifications/ground-terms-that-evaluate.smt3	
+step	beta	closures	smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3	
+step	logic	values	smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3	
+step	unused	closures	smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3	As a proposition: a quantifier, universal or existential, of a ground Boolean body holds or fails as the body does, over parameters whose types have values (`unusedCheck_refinesT`), and so does a universal one of a body that reads other variables only (`Steps/Drop.lean`). A universal quantifier that drops some of its parameters, of primitive or tuple types that have values, which its body doesn't read, is the quantifier over the others, and one of `true` is `true` (`Steps/DropPart.lean`).
+step	drop-variables	closures	smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3	A quantifier over parameters whose types have values (also floating-point numbers), of a body that doesn't read them, is its body (`Steps/Drop.lean`): the body is of literals, arithmetic, comparisons, connectives of Booleans, operations of sets, strings, bit-vectors, tuples and constructors, lets, calls and applications over other variables. A quantifier that drops some of its parameters only, all of primitive or tuple types, is the quantifier over the others (`Steps/DropPart.lean`). The bodies that make closures, which capture the environment, are not checked. The witness certificate is not read: the input reader has no floating-point sorts.
+step	prenex	closures	smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3	Under a quantifier, the universal quantifier of an operand of a conjunction, over parameters that have values, of the last operand of a disjunction and of the right-hand side of an implication is lifted into it, renamed apart; the step lifts them one after the other, and makes the connectives of propositions that remain connectives of Booleans where their operands are of Boolean shape (`Steps/Prenex.lean`, over the lemma `qext` of `Steps/Quant.lean`). The lifted parameters are of primitive or tuple types, the outer ones after the first have values, and the other operands are of the fragment of `drop-variables`.
+step	merge	closures	smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3	A quantifier over `x` and parameters `xr` of a quantifier over `qs` is the quantifier over `x`, `xr` and `qs`, where `xr` and `qs` are of primitive or tuple types, `xr` have values, the names are apart and the body is of the fragment of `drop-variables` or a connective of such bodies (`Steps/Merge.lean`, over `qext`).
+step	matchers	closures		A set of elements is their insertions in order in the empty set (`Steps/Matchers.lean`). A certificate prints a set of elements as these insertions, a map of pairs as its updates of the constant map and a bag of pairs as the unions of the empty bag with their singletons where no later key is equal (`bagUnions`), as the simplifier rewrites them, so such a step reads as the term it rewrites (`matchSame`). No certificate of the regression suite has the step: the parsers make set literals insertions before the recorded simplification, and the sets that evaluation makes are not simplified again; frontends that build sets, bags and maps of elements, such as Stainless, can record it.
+step	unfold	closures	tip/UNSAT/LambdaPointers-Issue115.tip	
+step	lift-assumptions	closures	smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3	The assumption of `p` on a quantifier, over parameters whose types have values, of a chain of assumptions `q1`, ..., `qn` on `b` is the assumption of `p` and of `q1`, `q1 => q2`, ..., `(q1 and ... and qn-1) => qn` on the quantifier of `b`, where the `qi` are of the fragment of `drop-variables` and don't read the parameters (`Steps/LiftAssumptions.lean`). A step that lifts the assumptions of quantifiers without an outer assumption, or deeper in the body, is not checked.
+step	select	values	smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3	
+step	rename	closures	tip/UNSAT/LambdaPointers-Issue115.tip	
+step	evaluate	values	smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3	
+step	bind	values	smtlib3/simplifications/selections-of-constructions-with-partial-fields.smt3	
+step	eta	values	smtlib3/simplifications/selections-of-constructions-with-partial-fields.smt3	
+step	arith	values	smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3	
+step	tuple	values	smtlib3/expressions/tuples.smt3	
+step	lift	closures	smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3	The application of an assumption on a caller is the assumption on its application (`Steps/Lift.lean`).
+step	fold	closures	smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3	An equality of literals of a primitive type is its value (`Steps/Fold.lean`). The identities of the arithmetic of bit-vectors (a sum or difference with `0`, a product with `1` or `0`, the negation of `0`) and of reals (a sum with `0`) are checked where the other operand has a normalized value: a variable that the facts type, a literal in range or, for bit-vectors, arithmetic (`Steps/FoldId.lean`).

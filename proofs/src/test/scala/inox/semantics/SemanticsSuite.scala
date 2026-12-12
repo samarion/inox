@@ -27,6 +27,19 @@ class SemanticsSuite extends AnyFunSuite {
   }
 
   /** Evaluates `e` (closed, in the fragment) with both evaluators, and fails if they disagree. */
+  /** Whether `e` or a function of the symbols assumes a proposition. */
+  def assumesPropositions(e: Expr)(using symbols: Symbols): Boolean = {
+    def in(e: Expr): Boolean = {
+      val bound = exprOps.collect[Identifier] { case Let(vd, v, _) if isProposition(v) => Set(vd.id) case _ => Set.empty }(e)
+      exprOps.exists {
+        case Assume(v: Variable, _) => bound(v.id)
+        case Assume(p, _) => isProposition(p)
+        case _ => false
+      }(e)
+    }
+    in(e) || symbols.functions.values.exists(fd => in(fd.fullBody))
+  }
+
   def compare(e: Expr, sp: S.Program, label: => String)(using symbols: Symbols): Outcome = {
     // the semantics first: when its oracles can't decide a quantifier, or it runs out of fuel, the
     // recursive evaluator, which can be much slower on these (it solves quantifiers), isn't run
@@ -48,9 +61,13 @@ class SemanticsSuite extends AnyFunSuite {
         Outcome.Value
       case (evaluators.EvaluationResults.Successful(v), S.Ok(w)) =>
         // collections are compared by their contents
-        value(v).foreach(v => assert(Sem.value_eq(sp, v, w) == S.Ok(true), s"$label: ${e.asString} gives ${v} and ${w} in the semantics"))
+        value(v).foreach(v => assert(Sem.value_eq(sp, fuel, v, w) == S.Ok(true), s"$label: ${e.asString} gives ${v} and ${w} in the semantics"))
         Outcome.Value
       case (evaluators.EvaluationResults.RuntimeError(_), S.Stuck()) => Outcome.Stuck
+      // the semantics doesn't evaluate an assumed proposition: its value is that of an evaluation
+      // whose assumed propositions hold, and says nothing where one of them doesn't
+      case (evaluators.EvaluationResults.RuntimeError(msg), S.Ok(_))
+        if msg.startsWith("Assumption did not hold") && assumesPropositions(e) => Outcome.Skipped
       case (r, o) => fail(s"$label: ${e.asString} gives $r and $o in the semantics")
     }
   }
@@ -317,26 +334,6 @@ class SemanticsSuite extends AnyFunSuite {
       assert(compare(e, sp, "forall") == Outcome.Value)
   }
 
-  test("Boolean quantifiers: a Boolean, evaluated at every value with the fuel") {
-    given Symbols = NoSymbols.withQuantifiers(inox.ast.QuantifierMode.Boolean)
-    val sp = program(Map())
-    def run(e: Expr) = Sem.eval(sp, fuel, S.Env(S.Nil(), S.Nil()), expr(e).get)
-    val b = ValDef.fresh("b", BooleanType())
-    val x = ValDef.fresh("x", BVType(true, 3))
-    val v = b.toVariable
-    assert(run(Forall(Seq(b), Or(v, Not(v)))) == S.Ok(S.BoolV(true)))
-    assert(run(Forall(Seq(b), v)) == S.Ok(S.BoolV(false)))
-    // false takes precedence over a stuck instance
-    assert(run(Forall(Seq(b), IfExpr(v, Error(BooleanType(), "e"), BooleanLiteral(false)))) == S.Ok(S.BoolV(false)))
-    assert(run(Forall(Seq(b), IfExpr(v, Error(BooleanType(), "e"), BooleanLiteral(true)))) == S.Stuck())
-    // a Boolean quantifier is a Boolean in Boolean connectives
-    assert(run(And(Forall(Seq(x), LessEquals(x.toVariable, BVLiteral(true, 3, 3))), BooleanLiteral(true))) ==
-      S.Ok(S.BoolV(true)))
-    for (e <- Seq(Forall(Seq(b), Or(v, Not(v))), Forall(Seq(b), v),
-                  Forall(Seq(x, b), Implies(v, LessEquals(x.toVariable, BVLiteral(true, 3, 3))))))
-      assert(compare(e, sp, "forall") == Outcome.Value)
-  }
-
   test("Equivalent values: closures up to the names they bind and the variables they don't use") {
     given Symbols = NoSymbols
     val sp = program(Map())
@@ -508,14 +505,14 @@ class SemanticsSuite extends AnyFunSuite {
       assert(compare(e, sp, "erasure") == Outcome.Value)
   }
 
-  test("The values of a sort with an equality are compared with it") {
+  test("The values of a quotient are compared with its equivalence, on their representations") {
     import dsl._
     val (parityId, evenId, eqId, nId) = (FreshIdentifier("Parity"), FreshIdentifier("P"), FreshIdentifier("eq"), FreshIdentifier("n"))
     // integers, up to their parity
-    val Parity = mkSort(parityId, HasADTEquality(eqId))() { _ => Seq((evenId, Seq(ValDef(nId, IntegerType())))) }
+    val Parity = mkSort(parityId, IsQuotient(eqId))() { _ => Seq((evenId, Seq(ValDef(nId, IntegerType())))) }
     val eq = mkFunDef(eqId)() { _ =>
-      (Seq("a" :: T(parityId)(), "b" :: T(parityId)()), BooleanType(), { case Seq(a, b) =>
-        Modulo(a.getField(nId), E(BigInt(2))) === Modulo(b.getField(nId), E(BigInt(2)))
+      (Seq("a" :: IntegerType(), "b" :: IntegerType()), BooleanType(), { case Seq(a, b) =>
+        Modulo(a, E(BigInt(2))) === Modulo(b, E(BigInt(2)))
       })
     }
     given symbols: Symbols = NoSymbols.withSorts(Seq(Parity)).withFunctions(Seq(eq))

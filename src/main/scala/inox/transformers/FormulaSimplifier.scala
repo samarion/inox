@@ -44,14 +44,7 @@ trait FormulaSimplifier extends SimplifierWithPath { self =>
   private def matcher(e: Expr): Option[Expr] = e match {
     case f @ FiniteSet(elems, base) if elems.nonEmpty =>
       Some(elems.foldLeft(FiniteSet(Seq.empty, base).copiedFrom(f): Expr)(SetAdd(_,_).copiedFrom(f)))
-    case f @ FiniteBag(pairs :+ (pair @ (key, _)), base) if pairs.nonEmpty =>
-      Some(pairs.foldRight((FiniteBag(Seq(pair), base).copiedFrom(f): Expr, Seq(key))) {
-        case (pair @ (key, _), (bag, elems)) => (ifExpr(
-          orJoin(elems.map(e => Equals(e, key).copiedFrom(f))).copiedFrom(f),
-          bag,
-          BagUnion(bag, FiniteBag(Seq(pair), base).copiedFrom(f)).copiedFrom(f)
-        ).copiedFrom(f), key +: elems)
-      }._1)
+    case f @ FiniteBag(pairs, _) if pairs.size > 1 => Some(bagUnions(f))
     case f @ FiniteMap(pairs, dflt, from, to) if pairs.nonEmpty =>
       Some(pairs.foldLeft(FiniteMap(Seq.empty, dflt, from, to).copiedFrom(f): Expr) {
         (map, pair) => MapUpdated(map, pair._1, pair._2).copiedFrom(f)
@@ -67,10 +60,10 @@ trait FormulaSimplifier extends SimplifierWithPath { self =>
   private val suspendedCallees = ConcurrentLookupMap.empty[Identifier, Set[Identifier]]
   private val suspendedRecursions = ConcurrentLookupMap.empty[Identifier, Boolean]
 
-  // the functions that `e` calls: an equality of a sort calls its equality function
+  // the functions that `e` calls: an equality of a quotient calls its equivalence
   private def calledIn(e: Expr): Set[Identifier] = collect[Identifier] {
     case fi: FunctionInvocation => OrderedSet(fi.id)
-    case Equals(IsTyped(_, adt: ADTType), _) if adt.getSort.hasEquality => OrderedSet(adt.getSort.equality.get.id)
+    case Equals(IsTyped(_, adt: ADTType), _) if adt.getSort.definition.isQuotient => OrderedSet(adt.getSort.definition.quotient.get.id)
     case _ => OrderedSet.empty
   } (e)
 
@@ -120,12 +113,12 @@ trait FormulaSimplifier extends SimplifierWithPath { self =>
 
   /** Whether the calls of the function `id` are inlined: it has a quantifier outside of
     * assumptions, which then has the polarity of the call, and is not (mutually) recursive. Calls
-    * are followed through the equalities of sorts, which count as calls of the equality function
-    * of the sort.
+    * are followed through the equalities of quotients, which count as calls of the equivalence of
+    * the quotient.
     *
-    * The equalities of a sort whose equality function is inlined are not inlined themselves:
-    * they are kept as equalities, of which the solvers know more than the function says (see
-    * `EqualityTemplates`). The quantifiers of the function are encoded at the polarity of the
+    * The equalities of a quotient whose equivalence is inlined are not inlined themselves: they
+    * are kept as equalities, of which the solvers know more than the function says (see
+    * `QuotientTemplates`). The quantifiers of the function are encoded at the polarity of the
     * equality where its template is generated (see `TemplateGenerator`). */
   def inlines(id: Identifier): Boolean = {
     def hasForall(e: Expr): Boolean = e match {
@@ -166,7 +159,7 @@ trait FormulaSimplifier extends SimplifierWithPath { self =>
     * of how the function is written and functions are compared as they are written, it is only
     * evaluated if its operation is [[total]]: `10 / 2` stays in `x => x + 10 / 2`. */
   private def evaluated(e: Expr, path: Env, evaluator: Expr => Option[Expr]): Option[Expr] =
-    if (!ofValues(e) || isValue(e) || !isGround(e)) None
+    if (!ofValues(e) || isValue(e) || !isGround(e) || isQuotientRep(e)) None
     else if (!(if (path.underLambda) total(e) else symbols.isPure(e))) None
     else evaluator(e).map { v =>
       val value = freshenLocals(v)
