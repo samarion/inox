@@ -1860,15 +1860,182 @@ theorem inv_guardsL (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pr
         (called_of_reachedBy hO hty hS hP hE hM hJ hK ht) hl
   · exact hJ q hq hd
 
+/-- A condition of `condB` gets a Boolean value wherever its variables have values. -/
+theorem condB_eval (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {Γ : List (Id × Ty)}
+    {env : Env}
+    (hb : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV D v T)
+    (n : Int) : ∀ (q : Expr), HasTy D S Γ q .BooleanType → condB q = true →
+      ∃ b, feval G O P n env q = .Ok (.BoolV b)
+  | q, h, hc => by
+    cases q with
+    | BooleanLiteral b => exact ⟨b, by rw [fevalA]⟩
+    | Not a =>
+      cases h with
+      | not ha =>
+        simp only [condB] at hc
+        obtain ⟨b, hb'⟩ := condB_eval hO hD hPD hb n a ha hc
+        exact ⟨!b, by rw [fevalA]; simp only [feval_boolA, hb']⟩
+    | Equals a b =>
+      cases b <;> simp only [condB, Bool.false_eq_true] at hc
+      rename_i i
+      cases h with
+      | equals ha hi _ =>
+        cases hi
+        obtain ⟨va, hva, hvaT⟩ := total_eval (G := G) (O := O) (P := P) hb n ha hc (.inl rfl)
+        have hiT : HasV D (.IntV i) .IntegerType := trivial
+        have hq := value_eq_hasV (fuel := n) hD hO P hPD (T := .IntegerType) ⟨trivial, .inl trivial⟩
+          hvaT hiT
+        exact ⟨_, by rw [fevalA]; simp only [hva, fevalA, hq]; rfl⟩
+    | LessThan a b =>
+      cases b <;> simp only [condB, Bool.false_eq_true] at hc
+      cases h
+      case lt ha _ =>
+        obtain ⟨va, hva, hvaT⟩ := total_eval (G := G) (O := O) (P := P) hb n ha hc (.inl rfl)
+        obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x :=
+          by cases va <;> first | exact ⟨_, rfl⟩ | exact hvaT.elim
+        exact ⟨_, by rw [fevalA]; simp only [hva, fevalA, arith_lt, arith_le] <;> rfl⟩
+      all_goals (rename_i hb'; cases hb')
+    | GreaterThan a b =>
+      cases b <;> simp only [condB, Bool.false_eq_true] at hc
+      cases h
+      case gt ha _ =>
+        obtain ⟨va, hva, hvaT⟩ := total_eval (G := G) (O := O) (P := P) hb n ha hc (.inl rfl)
+        obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x :=
+          by cases va <;> first | exact ⟨_, rfl⟩ | exact hvaT.elim
+        exact ⟨_, by rw [fevalA]; simp only [hva, fevalA, arith_lt, arith_le] <;> rfl⟩
+      all_goals (rename_i hb'; cases hb')
+    | LessEquals a b =>
+      cases b <;> simp only [condB, Bool.false_eq_true] at hc
+      cases h
+      case le ha _ =>
+        obtain ⟨va, hva, hvaT⟩ := total_eval (G := G) (O := O) (P := P) hb n ha hc (.inl rfl)
+        obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x :=
+          by cases va <;> first | exact ⟨_, rfl⟩ | exact hvaT.elim
+        exact ⟨_, by rw [fevalA]; simp only [hva, fevalA, arith_lt, arith_le] <;> rfl⟩
+      all_goals (rename_i hb'; cases hb')
+    | GreaterEquals a b =>
+      cases b <;> simp only [condB, Bool.false_eq_true] at hc
+      cases h
+      case ge ha _ =>
+        obtain ⟨va, hva, hvaT⟩ := total_eval (G := G) (O := O) (P := P) hb n ha hc (.inl rfl)
+        obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x :=
+          by cases va <;> first | exact ⟨_, rfl⟩ | exact hvaT.elim
+        exact ⟨_, by rw [fevalA]; simp only [hva, fevalA, arith_lt, arith_le] <;> rfl⟩
+      all_goals (rename_i hb'; cases hb')
+    | _ => simp [condB] at hc
+
+/-- The calls of `condCalls` give values where their guards hold. -/
+theorem inv_condCalls {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
+    (hP : ProgTy G O (dataOf r) (sigsR r) P) (hS : SigOk (dataOf r) (sigsR r))
+    (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
+    {M : SmtModel} (hM : Ctx G O P (dataOf r) (sigsR r) Γ env (pathsOf r) M)
+    (cands : List (SmtTerm × SmtTerm)) :
+    Inv G O P (dataOf r) (sigsR r) M (condCalls r cands) := by
+  intro q hq hd
+  unfold condCalls at hq
+  split at hq
+  swap
+  · cases hq
+  rename_i hR
+  have hg := (List.mem_filter.mp hq).2
+  obtain ⟨d, c⟩ := q
+  simp only [Paths.condGuards, Bool.and_eq_true, decide_eq_true_eq] at hg
+  obtain ⟨-, hg⟩ := hg
+  split at hg
+  swap
+  · cases hg
+  rename_i h u
+  obtain ⟨e, he, hg⟩ := List.any_eq_true.mp hg
+  split at hg
+  swap
+  · cases hg
+  rename_i A cnd hcb
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hg
+  obtain ⟨⟨⟨⟨rfl, hut⟩, hne⟩, hpar⟩, hred⟩ := hg
+  unfold condBody at hcb
+  split at hcb
+  swap
+  · cases hcb
+  rename_i x0 A0 q0 b0 hps hbody
+  split at hcb
+  swap
+  · cases hcb
+  rename_i hcnd
+  simp only [Option.some.injEq, Prod.mk.injEq] at hcb
+  obtain ⟨-, hA, hc⟩ := hcb
+  subst hA hc
+  simp only [Bool.and_eq_true] at hcnd
+  obtain ⟨⟨⟨hqc, hbt⟩, hret⟩, hnr⟩ := hcnd
+  obtain ⟨hes, hbd, hbty, hpe, -, hprop⟩ := hE e he
+  -- the argument is the term of a value of the type of the parameter
+  have hfA : FragTy (dataOf r) A0 := hS.params _ hes (x0, A0) (by rw [hps]; exact .head _)
+  have hT := hty.1 M u hM.wf hne
+  rw [hut] at hT
+  obtain ⟨v, hv, hvu⟩ := typed_inv1 hS.data (realFree_of hR) hfA (noRealB_sound hnr) hT.1 hT.2
+  have hvs : List.Forall₂ (HasV (dataOf r)) [v] ((sigOf e).params.map Prod.snd) := by
+    rw [hps]; exact .cons hv .nil
+  obtain ⟨hw', hc0', hV'⟩ := bound_model (G := G) (O := O) (P := P) hS hes hM.wf hvs
+  have hbs : bind_all ((sigOf e).params.map Prod.fst) [v] = .Ok [.Binding x0 v] := by
+    rw [hps]; rfl
+  have hlk : ∀ y T, (sigOf e).params.lookup y = some T →
+      ∃ w, lookup_var (env_vars (Env.Env (bind_types [] [] []) [.Binding x0 v])) y = .Ok w ∧
+        HasV (dataOf r) w T := by
+    intro y T hy
+    rw [hps] at hy
+    simp only [List.lookup] at hy
+    split at hy
+    · next hyx =>
+      simp only [Option.some.injEq] at hy
+      subst hy
+      have : y = x0 := by simpa using hyx
+      subst this
+      exact ⟨v, by simp [env_vars, lookup_var], hv⟩
+    · cases hy
+  have hEnv : EnvTy (dataOf r) (sigOf e).params (Env.Env (bind_types [] [] []) [.Binding x0 v]) := by
+    intro y T hy w hw
+    obtain ⟨w', hw', hwT⟩ := hlk y T hy
+    rw [hw] at hw'
+    cases hw'
+    exact hwT
+  rw [hbody] at hbty
+  cases hbty with
+  | assume hqty hbty' =>
+  -- the condition holds of the value
+  obtain ⟨bc, hbc⟩ := condB_eval (G := G) (O := O) (P := P) hO hS.data hP.data hlk 0 q0 hqty hqc
+  have hK : KSound M ((pathsOf r).under d) := kSound_under hty hM.wf
+    (kSound_append (kSound_closeK hM.close ((pathsOf r).defs.length + (pathsOf r).ones.length)
+      (lits_sound d true hd)) hM.known)
+  obtain ⟨hσ, _⟩ := params_of_paramsB hty hM.wf hpar
+  have hus : [u].map (__smtx_model_eval M) = [v].map (trV (dataOf r)) := by simp [hvu]
+  have hM' : setConsts M (bindingValues M (bindParams e.params [u])) =
+      setConsts M (bindValues (ptys (dataOf r) (sigOf e).params) ([v].map (trV (dataOf r)))) := by
+    rw [bindingValues_bindParams, hpe, hus]
+  have hval := (ev hO hty hS hP.data (call_ty' hO hty hS hP 0) hqty _ _ hEnv hbc).2 _ hw'
+    (hc0' 0 (hM.calls 0)) (hV' _ hbs)
+  rw [← hM', ← eval_subst hσ M _ (noBinder_tr hqty), ← eval_red hty hM.wf hK, hred] at hval
+  simp only [__smtx_model_eval, trV, SmtValue.Boolean.injEq] at hval
+  subst hval
+  -- the body gives a value
+  obtain ⟨w, hw, -⟩ := total_eval (G := G) (O := O) (P := P) hlk 0 hbty' hbt
+    (by cases hrt : (sigOf e).ret <;> simp_all [intBool])
+  have hcall : fcall G O P 1 (sigOf e).name [] [] [v] = .Ok w := by
+    rw [fcall_body hbd (by omega), hbs, hbody]
+    show feval G O P 0 _ (.Assume q0 b0) = _
+    rw [fevalA]
+    simp only [feval_boolA, hbc, hw, dite_true]
+  exact ⟨sigOf e, hes, [u], [v], rfl, hus, hvs, 1, w, .inl ⟨hprop, hcall⟩⟩
+
 /-- The guards of `guardedCalls` imply that their calls give values. -/
 theorem inv_guardedCalls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {r : TermSteps}
     (hDr : D = dataOf r) (hSr : S = sigsR r) (hEq : ∀ e ∈ funEqs r, EqBody G P D S e)
     {M : SmtModel} (hM : Ctx G O P D S Γ env (pathsOf r) M) : Inv G O P D S M (guardedCalls r) := by
   unfold guardedCalls
-  refine inv_append (inv_calls hO hty hS hP hE hM _) ?_
-  subst hDr hSr
-  exact inv_totalCalls hO hty hP hS hEq hM.wf _
+  refine inv_append (inv_append (inv_calls hO hty hS hP hE hM _) ?_) ?_
+  · subst hDr hSr
+    exact inv_totalCalls hO hty hP hS hEq hM.wf _
+  · subst hDr hSr
+    exact inv_condCalls hO hty hP hS hEq hM _
 
 /-- The guards of `guardedCallsL` imply that their calls give values. -/
 theorem inv_callsL (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)

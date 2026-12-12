@@ -464,6 +464,48 @@ def totalCalls (r : TermSteps) (cands : List (SmtTerm × SmtTerm)) : List (SmtTe
     cands.filter (totalCall (dataOf r) (sigsR r) (totalFns (dataOf r) (funEqs r)))
   else []
 
+/-- The condition `q` of an assumption gets a Boolean value wherever its variables have values:
+a Boolean literal, or a comparison of an integer of `totalB` with an integer literal, maybe
+negated. -/
+def condB : Expr → Bool
+  | .BooleanLiteral _ => true
+  | .Not a => condB a
+  | .Equals a (.IntegerLiteral _) | .LessThan a (.IntegerLiteral _)
+  | .GreaterThan a (.IntegerLiteral _) | .LessEquals a (.IntegerLiteral _)
+  | .GreaterEquals a (.IntegerLiteral _) => totalB a
+  | _ => false
+
+/-- The body of the equation `e`, of one parameter, is an assumption of a condition of `condB`
+on a body of `totalB` of the integers or the Booleans; the condition and the body. -/
+def condBody (e : Equation) : Option (Id × Ty × Expr) :=
+  match (sigOf e).params, bodyOf e with
+  | [(x, A)], .Assume q b =>
+    if condB q && totalB b && intBool (sigOf e).ret && noRealB A then some (x, A, q) else none
+  | _, _ => none
+
+/-- The activation literal `d` makes the call `c` give a value: `c` is a call, at an argument of
+the type of its parameter, of a function of `eqs` whose body is an assumption that gives a value
+where its condition holds (`condBody`), and the literals that `d` makes known make the condition
+true at the argument. -/
+def Paths.condGuards (p : Paths) (D : List Data) (S : List Sig) (eqs : List Equation)
+    (q : SmtTerm × SmtTerm) : Bool :=
+  decide (__smtx_typeof q.1 = .Bool) && match q.2 with
+  | .Apply h u => eqs.any fun e => match condBody e with
+    | some (_, A, c) =>
+      decide (h = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty) &&
+        decide (__smtx_typeof u = trT D A) && decide (__smtx_typeof u ≠ .None) &&
+        paramsB e.params [u] &&
+        decide (red (p.under q.1) (substSmt (bindParams e.params [u])
+          (tr D S (sigOf e).params c)) = .Boolean true)
+    | none => false
+  | _ => false
+
+/-- The calls of `cands` that their guards make give values (`Paths.condGuards`). -/
+def condCalls (r : TermSteps) (cands : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  if realFreeB (dataOf r) then
+    cands.filter ((pathsOf r).condGuards (dataOf r) (sigsR r) (funEqs r))
+  else []
+
 /-- The subterms of `t`. -/
 def eoSubterms : Term → List Term
   | t@(.Apply f a) => t :: (eoSubterms f ++ eoSubterms a)
@@ -522,9 +564,10 @@ def callCands (r : TermSteps) : List (SmtTerm × SmtTerm) :=
     (substituted r).filterMap fun q => candOf q.2
 
 /-- The calls that the activation literals of `r` guard, among those of its facts and of the
-clauses of its instances, and those of functions whose calls give values. -/
+clauses of its instances, those of functions whose calls give values, and those whose
+assumptions hold under their guards. -/
 def guardedCalls (r : TermSteps) : List (SmtTerm × SmtTerm) :=
-  (pathsOf r).calls (callCands r) ++ totalCalls r (callCands r)
+  (pathsOf r).calls (callCands r) ++ totalCalls r (callCands r) ++ condCalls r (callCands r)
 
 /-- The applications in the term `t`. -/
 def appTerms : SmtTerm → List SmtTerm
