@@ -53,6 +53,15 @@ theorem bind_pairs_append (ps qs : List Param) (pre rho : List IdPair) :
     | nil => simp [bind_pairs]
     | cons q qs => cases q; simp [bind_pairs, ih]
 
+theorem bind_pairs_seq_append (ps qs : List Param) (pre rho : List IdPair) :
+    bind_pairs_seq ps qs (pre ++ rho) = bind_pairs_seq ps qs pre ++ rho := by
+  induction ps generalizing qs pre with
+  | nil => simp [bind_pairs_seq]
+  | cons p ps ih =>
+    cases p; cases qs with
+    | nil => simp [bind_pairs_seq]
+    | cons q qs => cases q; simp only [bind_pairs_seq]; exact ih qs (_ :: pre)
+
 /-! ## Matching under fewer binders
 
 A match under the binders `pre ++ rho` is one under `pre`, whose free pairs are those of the
@@ -184,6 +193,7 @@ macro "restr_auto" : tactic => `(tactic| repeat' (first
   | exact ih.1 _ (by omega) (_ :: _) _
   | (rw [bind_pairs_append]; exact ih.1 _ (by omega) _ _)
   | (rw [bind_pairs_append]; exact ih.2 _ (by omega) _ _)
+  | (rw [bind_pairs_seq_append]; exact ih.2 _ (by omega) _ _)
   | exact restr_exprs _ _ _ fun a ha => ih.1 a (by have := List.sizeOf_lt_of_mem ha; omega)
   | exact restr_types _ _ _ fun a ha => ih.2 a (by have := List.sizeOf_lt_of_mem ha; omega)
   | exact restr_params _ _ _ fun x t ha => ih.2 t (by have := param_size ha; omega)
@@ -235,6 +245,11 @@ theorem Diag.bind {rho : List IdPair} (h : Diag rho) :
     ∀ ps : List Param, Diag (bind_pairs ps ps rho)
   | [] => by simpa [bind_pairs] using h
   | .Param x _ :: ps => by simp only [bind_pairs]; exact Diag.cons x (Diag.bind h ps)
+
+theorem Diag.seq : ∀ (ps : List Param) {rho : List IdPair}, Diag rho →
+    Diag (bind_pairs_seq ps ps rho)
+  | [], _, h => by simpa [bind_pairs_seq] using h
+  | .Param x _ :: ps, _, h => by simp only [bind_pairs_seq]; exact Diag.seq ps (Diag.cons x h)
 
 theorem Refl.nil : Refl (some []) := ⟨[], rfl, Diag.nil⟩
 
@@ -315,6 +330,7 @@ macro "refl_auto" : tactic => `(tactic| repeat' (first
   | exact ih.1 _ (by omega) _ (Diag.cons _ hd)
   | exact ih.1 _ (by omega) _ (Diag.bind hd _)
   | exact ih.2 _ (by omega) _ (Diag.bind hd _)
+  | exact ih.2 _ (by omega) _ (Diag.seq _ hd)
   | exact refl_exprs _ _ hd fun a ha => ih.1 a (by have := List.sizeOf_lt_of_mem ha; omega)
   | exact refl_types _ _ hd fun a ha => ih.2 a (by have := List.sizeOf_lt_of_mem ha; omega)
   | exact refl_params _ _ hd fun x t ha => ih.2 t (by have := param_size ha; omega)
@@ -341,6 +357,286 @@ theorem refl_expr {rho : List IdPair} (hd : Diag rho) (e : Expr) : Refl (pair_ex
 
 theorem refl_type {rho : List IdPair} (hd : Diag rho) (t : Ty) : Refl (pair_type rho t t) :=
   (refl_all _).2 t (Nat.lt_succ_self _) rho hd
+
+/-! ## The pairs of a match are of free variables
+
+The pairs that a match gives are of variables that occur free in the two expressions, and that
+its binders don't bind: the environments of closures and propositions keep those variables. -/
+
+/-- No pair of `pre` binds `x` on the left. -/
+def NL (pre : List IdPair) (x : Id) : Prop := ∀ a b, IdPair.IdPair a b ∈ pre → x ≠ a
+
+/-- No pair of `pre` binds `y` on the right. -/
+def NR (pre : List IdPair) (y : Id) : Prop := ∀ a b, IdPair.IdPair a b ∈ pre → y ≠ b
+
+/-- The pairs of the match `m` under `pre` are of variables that `pre` doesn't bind, and that
+satisfy `pe` and `pf`. -/
+def Fr (pre : List IdPair) (m : Option (List IdPair)) (pe pf : Id → Prop) : Prop :=
+  ∀ xs, m = some xs → ∀ x y, IdPair.IdPair x y ∈ xs → NL pre x ∧ NR pre y ∧ pe x ∧ pf y
+
+section Fr
+variable {pre : List IdPair} {pe pf pe' pf' : Id → Prop}
+
+theorem Fr.none : Fr pre none pe pf := by intro xs h; cases h
+
+theorem Fr.nil : Fr pre (some []) pe pf := by intro xs h x y hm; cases h; cases hm
+
+theorem Fr.pairs_if (c : Bool) : Fr pre (pairs_if c) pe pf := by
+  intro xs h x y hm
+  obtain ⟨rfl, rfl⟩ := pairs_if_some h
+  cases hm
+
+theorem Fr.join {a b : Option (List IdPair)} (ha : Fr pre a pe pf) (hb : Fr pre b pe pf) :
+    Fr pre (join_pairs a b) pe pf := by
+  intro ps h x y hm
+  obtain ⟨xs, ys, rfl, rfl, rfl⟩ := join_some h
+  rcases List.mem_append.1 hm with hm | hm
+  · exact ha _ rfl x y hm
+  · exact hb _ rfl x y hm
+
+theorem Fr.mono {m : Option (List IdPair)} (h : Fr pre m pe pf) (he : ∀ x, pe x → pe' x)
+    (hf : ∀ y, pf y → pf' y) : Fr pre m pe' pf' := by
+  intro xs hx x y hm
+  obtain ⟨h1, h2, h3, h4⟩ := h xs hx x y hm
+  exact ⟨h1, h2, he x h3, hf y h4⟩
+
+theorem Fr.var (x y : Id) :
+    ∀ pre, Fr pre (pair_var pre x y) (fun z => z = x) (fun z => z = y)
+  | [] => by
+    intro xs h a b hm
+    simp only [pair_var, Option.some.injEq] at h
+    subst h
+    simp only [List.mem_cons, IdPair.IdPair.injEq, List.not_mem_nil, or_false] at hm
+    obtain ⟨rfl, rfl⟩ := hm
+    refine ⟨?_, ?_, rfl, rfl⟩ <;> intro _ _ h <;> cases h
+  | .IdPair a b :: pre => by
+    simp only [pair_var]
+    split
+    · exact Fr.pairs_if _
+    · rename_i hx
+      split
+      · exact Fr.none
+      · rename_i hy
+        intro xs h x' y' hm
+        obtain ⟨h1, h2, rfl, rfl⟩ := Fr.var x y pre xs h x' y' hm
+        refine ⟨?_, ?_, rfl, rfl⟩
+        · intro c d hc
+          rcases List.mem_cons.1 hc with hc | hc
+          · cases hc; exact hx
+          · exact h1 c d hc
+        · intro c d hc
+          rcases List.mem_cons.1 hc with hc | hc
+          · cases hc; exact hy
+          · exact h2 c d hc
+
+/-- Out of one binder. -/
+theorem Fr.bind {m : Option (List IdPair)} {a b : Id} (h : Fr (.IdPair a b :: pre) m pe pf) :
+    Fr pre m (fun x => x ≠ a ∧ pe x) (fun y => y ≠ b ∧ pf y) := by
+  intro xs hx x y hm
+  obtain ⟨h1, h2, h3, h4⟩ := h xs hx x y hm
+  exact ⟨fun c d hc => h1 c d (List.mem_cons_of_mem _ hc),
+    fun c d hc => h2 c d (List.mem_cons_of_mem _ hc),
+    ⟨h1 a b List.mem_cons_self, h3⟩, ⟨h2 a b List.mem_cons_self, h4⟩⟩
+
+theorem pair_params_length : ∀ {pre : List IdPair} {ps qs : List Param} {xs : List IdPair},
+    pair_params pre ps qs = some xs → ps.length = qs.length
+  | _, [], [], _, _ => rfl
+  | _, [], _ :: _, _, h => by simp [pair_params] at h
+  | _, .Param _ _ :: _, [], _, h => by simp [pair_params] at h
+  | _, .Param x t :: ps, .Param y u :: qs, _, h => by
+    simp only [pair_params] at h
+    obtain ⟨_, _, _, h2, _⟩ := join_some h
+    simp [pair_params_length h2]
+
+/-- Out of the binders of parameters, all at once. -/
+theorem Fr.binds {m : Option (List IdPair)} :
+    ∀ (ps qs : List Param) {pre : List IdPair} {pe pf : Id → Prop}, ps.length = qs.length →
+      Fr (bind_pairs ps qs pre) m pe pf →
+      Fr pre m (fun x => mem_id x (param_ids ps) = false ∧ pe x)
+        (fun y => mem_id y (param_ids qs) = false ∧ pf y)
+  | [], [], _, _, _, _, h => h.mono (fun x hx => ⟨by simp [param_ids, mem_id], hx⟩)
+      (fun y hy => ⟨by simp [param_ids, mem_id], hy⟩)
+  | [], _ :: _, _, _, _, hl, _ => by simp at hl
+  | _ :: _, [], _, _, _, hl, _ => by simp at hl
+  | .Param a _ :: ps, .Param b _ :: qs, _, _, _, hl, h => by
+    simp only [bind_pairs] at h
+    refine (Fr.binds ps qs (by simpa using hl) h.bind).mono ?_ ?_
+    · rintro x ⟨h1, h2, h3⟩; exact ⟨by simp [param_ids, mem_id, h1, h2], h3⟩
+    · rintro y ⟨h1, h2, h3⟩; exact ⟨by simp [param_ids, mem_id, h1, h2], h3⟩
+
+/-- Out of the binders of parameters, one after the other. -/
+theorem Fr.binds_seq {m : Option (List IdPair)} :
+    ∀ (ps qs : List Param) {pre : List IdPair} {pe pf : Id → Prop}, ps.length = qs.length →
+      Fr (bind_pairs_seq ps qs pre) m pe pf →
+      Fr pre m (fun x => mem_id x (param_ids ps) = false ∧ pe x)
+        (fun y => mem_id y (param_ids qs) = false ∧ pf y)
+  | [], [], _, _, _, _, h => h.mono (fun x hx => ⟨by simp [param_ids, mem_id], hx⟩)
+      (fun y hy => ⟨by simp [param_ids, mem_id], hy⟩)
+  | [], _ :: _, _, _, _, hl, _ => by simp at hl
+  | _ :: _, [], _, _, _, hl, _ => by simp at hl
+  | .Param a _ :: ps, .Param b _ :: qs, _, _, _, hl, h => by
+    simp only [bind_pairs_seq] at h
+    refine (Fr.binds_seq ps qs (by simpa using hl) h).bind.mono ?_ ?_
+    · rintro x ⟨h1, h2, h3⟩; exact ⟨by simp [param_ids, mem_id, h1, h2], h3⟩
+    · rintro y ⟨h1, h2, h3⟩; exact ⟨by simp [param_ids, mem_id, h1, h2], h3⟩
+
+/-- A match of parameters, then of what they bind. -/
+theorem Fr.join_params {ps qs : List Param} {m : Option (List IdPair)}
+    (ha : Fr pre (pair_params pre ps qs) pe pf) (hb : ps.length = qs.length → Fr pre m pe pf) :
+    Fr pre (join_pairs (pair_params pre ps qs) m) pe pf := by
+  intro zs h
+  obtain ⟨xs, ys, h1, _, _⟩ := join_some h
+  exact Fr.join ha (hb (pair_params_length h1)) zs h
+
+end Fr
+
+theorem fr_exprs : ∀ (es fs : List Expr) (pre : List IdPair),
+    (∀ e ∈ es, ∀ pre f, Fr pre (pair_expr pre e f) (fun x => occurs_free x e = true)
+      (fun y => occurs_free y f = true)) →
+    Fr pre (pair_exprs pre es fs) (fun x => occurs_free_exprs x es = true)
+      (fun y => occurs_free_exprs y fs = true)
+  | [], [], _, _ => by simp only [pair_exprs]; exact Fr.nil
+  | [], _ :: _, _, _ => by simp only [pair_exprs]; exact Fr.none
+  | _ :: _, [], _, _ => by simp only [pair_exprs]; exact Fr.none
+  | e :: es, f :: fs, pre, h => by
+    simp only [pair_exprs]
+    refine Fr.join ((h e List.mem_cons_self pre f).mono ?_ ?_)
+      ((fr_exprs es fs pre fun a ha => h a (List.mem_cons_of_mem _ ha)).mono ?_ ?_) <;>
+    intro z hz <;> simp [occurs_free_exprs, hz]
+
+theorem fr_entries : ∀ (es fs : List ExprPair) (pre : List IdPair),
+    (∀ a b, ExprPair.ExprPair a b ∈ es →
+      (∀ pre f, Fr pre (pair_expr pre a f) (fun x => occurs_free x a = true)
+        (fun y => occurs_free y f = true)) ∧
+      (∀ pre f, Fr pre (pair_expr pre b f) (fun x => occurs_free x b = true)
+        (fun y => occurs_free y f = true))) →
+    Fr pre (pair_entries pre es fs) (fun x => occurs_free_entries x es = true)
+      (fun y => occurs_free_entries y fs = true)
+  | [], [], _, _ => by simp only [pair_entries]; exact Fr.nil
+  | [], _ :: _, _, _ => by simp only [pair_entries]; exact Fr.none
+  | .ExprPair _ _ :: _, [], _, _ => by simp only [pair_entries]; exact Fr.none
+  | .ExprPair a b :: es, .ExprPair c d :: fs, pre, h => by
+    simp only [pair_entries]
+    have h1 := h a b List.mem_cons_self
+    refine Fr.join (Fr.join ((h1.1 pre c).mono ?_ ?_) ((h1.2 pre d).mono ?_ ?_))
+      ((fr_entries es fs pre fun a b ha => h a b (List.mem_cons_of_mem _ ha)).mono ?_ ?_) <;>
+    first
+      | (intro z hz; simp [occurs_free_entries, hz])
+      | (rintro z ⟨h1, h2⟩; simp [occurs_free_entries, h1, h2])
+
+theorem fr_types : ∀ (ts us : List Ty) (pre : List IdPair),
+    (∀ t ∈ ts, ∀ pre u, Fr pre (pair_type pre t u) (fun x => occurs_free_type x t = true)
+      (fun y => occurs_free_type y u = true)) →
+    Fr pre (pair_types pre ts us) (fun x => occurs_free_types x ts = true)
+      (fun y => occurs_free_types y us = true)
+  | [], [], _, _ => by simp only [pair_types]; exact Fr.nil
+  | [], _ :: _, _, _ => by simp only [pair_types]; exact Fr.none
+  | _ :: _, [], _, _ => by simp only [pair_types]; exact Fr.none
+  | t :: ts, u :: us, pre, h => by
+    simp only [pair_types]
+    refine Fr.join ((h t List.mem_cons_self pre u).mono ?_ ?_)
+      ((fr_types ts us pre fun a ha => h a (List.mem_cons_of_mem _ ha)).mono ?_ ?_) <;>
+    first
+      | (intro z hz; simp [occurs_free_types, hz])
+      | (rintro z ⟨h1, h2⟩; simp [occurs_free_types, h1, h2])
+
+theorem fr_params : ∀ (ps qs : List Param) (pre : List IdPair),
+    (∀ x t, Param.Param x t ∈ ps → ∀ pre u, Fr pre (pair_type pre t u)
+      (fun x => occurs_free_type x t = true) (fun y => occurs_free_type y u = true)) →
+    Fr pre (pair_params pre ps qs) (fun x => occurs_free_params x ps = true)
+      (fun y => occurs_free_params y qs = true)
+  | [], [], _, _ => by simp only [pair_params]; exact Fr.nil
+  | [], _ :: _, _, _ => by simp only [pair_params]; exact Fr.none
+  | .Param _ _ :: _, [], _, _ => by simp only [pair_params]; exact Fr.none
+  | .Param x t :: ps, .Param y u :: qs, pre, h => by
+    simp only [pair_params]
+    refine Fr.join ((h x t List.mem_cons_self pre u).mono ?_ ?_)
+      ((fr_params ps qs (.IdPair x y :: pre)
+        (fun x t ha => h x t (List.mem_cons_of_mem _ ha))).bind.mono ?_ ?_) <;>
+    first
+      | (intro z hz; simp [occurs_free_params, hz])
+      | (rintro z ⟨h1, h2⟩; simp [occurs_free_params, h1, h2])
+
+set_option hygiene false in
+/-- One step of `fr_all`: the subterms are smaller than `s`. -/
+macro "fr_auto" : tactic => `(tactic| repeat' (first
+  | exact Fr.none
+  | exact Fr.nil
+  | exact Fr.pairs_if _
+  | exact (Fr.var _ _ _).mono (by intro z h; subst h; simp [occurs_free])
+      (by intro z h; subst h; simp [occurs_free])
+  | apply Fr.join_params
+  | apply Fr.join
+  | exact (ih.1 _ (by omega) _ _).mono (by intro z h; simp [occurs_free, occurs_free_type, h])
+      (by intro z h; simp [occurs_free, occurs_free_type, h])
+  | exact (ih.2 _ (by omega) _ _).mono (by intro z h; simp [occurs_free, occurs_free_type, h])
+      (by intro z h; simp [occurs_free, occurs_free_type, h])
+  | exact (ih.1 _ (by omega) _ _).bind.mono
+      (by rintro z ⟨h1, h2⟩; simp [occurs_free, occurs_free_type, h1, h2])
+      (by rintro z ⟨h1, h2⟩; simp [occurs_free, occurs_free_type, h1, h2])
+  | exact fun hl => (Fr.binds _ _ hl (ih.1 _ (by omega) _ _)).mono
+      (by rintro z ⟨h1, h2⟩; simp [occurs_free, occurs_free_type, h1, h2])
+      (by rintro z ⟨h1, h2⟩; simp [occurs_free, occurs_free_type, h1, h2])
+  | exact fun hl => (Fr.binds _ _ hl (ih.2 _ (by omega) _ _)).mono
+      (by rintro z ⟨h1, h2⟩; simp [occurs_free, occurs_free_type, h1, h2])
+      (by rintro z ⟨h1, h2⟩; simp [occurs_free, occurs_free_type, h1, h2])
+  | exact fun hl => (Fr.binds_seq _ _ hl (ih.2 _ (by omega) _ _)).mono
+      (by rintro z ⟨h1, h2⟩; simp [occurs_free, occurs_free_type, h1, h2])
+      (by rintro z ⟨h1, h2⟩; simp [occurs_free, occurs_free_type, h1, h2])
+  | exact (fr_exprs _ _ _ fun a ha => ih.1 a (by have := List.sizeOf_lt_of_mem ha; omega)).mono
+      (by intro z h; simp [occurs_free, occurs_free_type, h])
+      (by intro z h; simp [occurs_free, occurs_free_type, h])
+  | exact (fr_types _ _ _ fun a ha => ih.2 a (by have := List.sizeOf_lt_of_mem ha; omega)).mono
+      (by intro z h; simp [occurs_free, occurs_free_type, h])
+      (by intro z h; simp [occurs_free, occurs_free_type, h])
+  | exact (fr_params _ _ _ fun x t ha => ih.2 t (by have := param_size ha; omega)).mono
+      (by intro z h; simp [occurs_free, occurs_free_type, h])
+      (by intro z h; simp [occurs_free, occurs_free_type, h])
+  | exact (fr_entries _ _ _ fun a b ha =>
+      ⟨ih.1 a (by have := pair_size_left ha; omega), ih.1 b (by have := pair_size_left ha; omega)⟩).mono
+      (by intro z h; simp [occurs_free, occurs_free_type, h])
+      (by intro z h; simp [occurs_free, occurs_free_type, h])))
+
+set_option maxHeartbeats 8000000 in
+theorem fr_all : ∀ s : Nat,
+    (∀ e : Expr, sizeOf e < s → ∀ pre f, Fr pre (pair_expr pre e f)
+      (fun x => occurs_free x e = true) (fun y => occurs_free y f = true)) ∧
+    (∀ t : Ty, sizeOf t < s → ∀ pre u, Fr pre (pair_type pre t u)
+      (fun x => occurs_free_type x t = true) (fun y => occurs_free_type y u = true)) := by
+  intro s
+  induction s with
+  | zero => exact ⟨fun e hs => by omega, fun t hs => by omega⟩
+  | succ s ih =>
+    constructor
+    · intro e hs pre f
+      cases e <;> (try simp at hs) <;> unfold pair_expr <;> split <;> fr_auto
+    · intro t hs pre u
+      cases t <;> (try simp at hs) <;> unfold pair_type <;> split <;> fr_auto
+
+/-- The pairs of a match are of variables free in the two expressions. -/
+theorem fr_expr {e f : Expr} {ps : List IdPair} (h : pair_expr [] e f = some ps) {x y : Id}
+    (hm : IdPair.IdPair x y ∈ ps) : occurs_free x e = true ∧ occurs_free y f = true := by
+  obtain ⟨-, -, h1, h2⟩ := (fr_all _).1 e (Nat.lt_succ_self _) [] f ps h x y hm
+  exact ⟨h1, h2⟩
+
+/-- The environment of a closure gives its free variables the values that the whole one does. -/
+theorem lookup_trim {x : Id} {e : Expr} (h : occurs_free x e = true) :
+    ∀ (seen : List Id), mem_id x seen = false → ∀ vars : List Binding,
+      lookup_var (trim_vars e seen vars) x = lookup_var vars x
+  | _, _, [] => by simp [trim_vars, lookup_var]
+  | seen, hs, .Binding y v :: vars => by
+    have ih : x ≠ y → lookup_var (trim_vars e (y :: seen) vars) x = lookup_var vars x :=
+      fun hxy => lookup_trim h (y :: seen) (by simp [mem_id, hxy, hs]) vars
+    simp only [trim_vars]
+    split
+    · simp only [lookup_var]; split
+      · rfl
+      · next hxy => exact ih hxy
+    · next hy =>
+      simp only [lookup_var]
+      split
+      · next hxy => subst hxy; exact absurd ⟨h, by simp [hs]⟩ hy
+      · next hxy => exact ih hxy
 
 /-! ## The values of paired variables -/
 
@@ -1043,42 +1339,42 @@ theorem bag_with_ev {s s' : Value} {xs ys : List BagEntry} (h : EV s s') (hx : E
   case adt => intros; exact ev_adt ‹_›
 
 section
-variable {O : Oracle} {P : Program} (hR : O.Respects)
+variable {O : Oracle} {P : Program} {fuel : Int} (hR : O.Respects)
 include hR
 
 theorem value_eq_eq {a a' b b' : Value} (ha : EV a a') (hb : EV b b') :
-    O.value_eq P a b = O.value_eq P a' b' := by
-  have := hR.value_eq P a b a' b'
+    O.value_eq P fuel a b = O.value_eq P fuel a' b' := by
+  have := hR.value_eq P fuel a b a' b'
   simpa [respects_value_eq, show equiv_value a a' = true from ha,
     show equiv_value b b' = true from hb] using this
 
 theorem set_contains_eq {xs ys : List Value} {v w : Value} (hx : EVs xs ys) (hv : EV v w) :
-    O.set_contains P xs v = O.set_contains P ys w := by
-  have := hR.set_contains P xs v ys w
+    O.set_contains P fuel xs v = O.set_contains P fuel ys w := by
+  have := hR.set_contains P fuel xs v ys w
   simpa [respects_set_contains, show equiv_values xs ys = true from hx,
     show equiv_value v w = true from hv] using this
 
 theorem subset_eq {xs ys xs' ys' : List Value} (hx : EVs xs xs') (hy : EVs ys ys') :
-    O.subset P xs ys = O.subset P xs' ys' := by
-  have := hR.subset P xs ys xs' ys'
+    O.subset P fuel xs ys = O.subset P fuel xs' ys' := by
+  have := hR.subset P fuel xs ys xs' ys'
   simpa [respects_subset, show equiv_values xs xs' = true from hx,
     show equiv_values ys ys' = true from hy] using this
 
 theorem bag_get_eq {xs ys : List BagEntry} {v w : Value} (hx : EB xs ys) (hv : EV v w) :
-    O.bag_get P xs v = O.bag_get P ys w := by
-  have := hR.bag_get P xs v ys w
+    O.bag_get P fuel xs v = O.bag_get P fuel ys w := by
+  have := hR.bag_get P fuel xs v ys w
   simpa [respects_bag_get, show equiv_bag xs ys = true from hx,
     show equiv_value v w = true from hv] using this
 
 theorem map_get_rr {xs ys : List MapEntry} {k l d e : Value} (hx : EM xs ys) (hk : EV k l)
-    (hd : EV d e) : RR EV (O.map_get P xs k d) (O.map_get P ys l e) := by
-  have := hR.map_get P xs k d ys l e
+    (hd : EV d e) : RR EV (O.map_get P fuel xs k d) (O.map_get P fuel ys l e) := by
+  have := hR.map_get P fuel xs k d ys l e
   rw [← eqr_iff]
   simpa [respects_map_get, show equiv_map xs ys = true from hx,
     show equiv_value k l = true from hk, show equiv_value d e = true from hd] using this
 
 theorem set_insert_rr {xs ys : List Value} {v w : Value} (hx : EVs xs ys) (hv : EV v w) :
-    RR EVs (set_insert O P xs v) (set_insert O P ys w) := by
+    RR EVs (set_insert O P fuel xs v) (set_insert O P fuel ys w) := by
   unfold set_insert
   rw [set_contains_eq hR hx hv]
   split
@@ -1089,7 +1385,7 @@ theorem set_insert_rr {xs ys : List Value} {v w : Value} (hx : EVs xs ys) (hv : 
   · exact trivial
 
 theorem set_insert_all_rr : ∀ (vs ws xs ys : List Value), EVs xs ys → EVs vs ws →
-    RR EVs (set_insert_all O P xs vs) (set_insert_all O P ys ws)
+    RR EVs (set_insert_all O P fuel xs vs) (set_insert_all O P fuel ys ws)
   | [], [], _, _, hx, _ => by simpa [set_insert_all, RR] using hx
   | [], _ :: _, _, _, _, h => by simp [EVs] at h
   | _ :: _, [], _, _, _, h => by simp [EVs] at h
@@ -1101,7 +1397,7 @@ theorem set_insert_all_rr : ∀ (vs ws xs ys : List Value), EVs xs ys → EVs vs
 
 theorem set_filter_rr (keep : Bool) {ys ys' : List Value} (hy : EVs ys ys') :
     ∀ (xs xs' : List Value), EVs xs xs' →
-      RR EVs (set_filter O P xs ys keep) (set_filter O P xs' ys' keep)
+      RR EVs (set_filter O P fuel xs ys keep) (set_filter O P fuel xs' ys' keep)
   | [], [], _ => by simp [set_filter, RR, EVs]
   | [], _ :: _, h => by simp [EVs] at h
   | _ :: _, [], h => by simp [EVs] at h
@@ -1118,7 +1414,7 @@ theorem set_filter_rr (keep : Bool) {ys ys' : List Value} (hy : EVs ys ys') :
     · exact trivial
 
 theorem bag_remove_rr {v w : Value} (hv : EV v w) : ∀ (xs ys : List BagEntry), EB xs ys →
-    RR EB (bag_remove O P xs v) (bag_remove O P ys w)
+    RR EB (bag_remove O P fuel xs v) (bag_remove O P fuel ys w)
   | [], [], _ => by simp [bag_remove, RR, EB]
   | [], _ :: _, h => by simp [EB] at h
   | _ :: _, [], h => by simp [EB] at h
@@ -1136,7 +1432,7 @@ theorem bag_remove_rr {v w : Value} (hv : EV v w) : ∀ (xs ys : List BagEntry),
     · exact trivial
 
 theorem bag_set_rr (n : Int) {xs ys : List BagEntry} {v w : Value} (hx : EB xs ys)
-    (hv : EV v w) : RR EB (bag_set O P xs v n) (bag_set O P ys w n) := by
+    (hv : EV v w) : RR EB (bag_set O P fuel xs v n) (bag_set O P fuel ys w n) := by
   unfold bag_set
   rr_step (bag_remove_rr hR hv xs ys hx) with zs hz
   split
@@ -1145,7 +1441,7 @@ theorem bag_set_rr (n : Int) {xs ys : List BagEntry} {v w : Value} (hx : EB xs y
 
 theorem bag_merge_rr (op : BagOp) {ys ys' : List BagEntry} (hy : EB ys ys') :
     ∀ (xs xs' acc acc' : List BagEntry), EB acc acc' → EB xs xs' →
-      RR EB (bag_merge O P op acc xs ys) (bag_merge O P op acc' xs' ys')
+      RR EB (bag_merge O P fuel op acc xs ys) (bag_merge O P fuel op acc' xs' ys')
   | [], [], _, _, ha, _ => by simpa [bag_merge, RR] using ha
   | [], _ :: _, _, _, _, h => by simp [EB] at h
   | _ :: _, [], _, _, _, h => by simp [EB] at h
@@ -1161,7 +1457,7 @@ theorem bag_merge_rr (op : BagOp) {ys ys' : List BagEntry} (hy : EB ys ys') :
     · exact trivial
 
 theorem bag_add_all_rr : ∀ (xs xs' acc acc' : List BagEntry), EB acc acc' → EB xs xs' →
-    RR EB (bag_add_all O P acc xs) (bag_add_all O P acc' xs')
+    RR EB (bag_add_all O P fuel acc xs) (bag_add_all O P fuel acc' xs')
   | [], [], _, _, ha, _ => by simpa [bag_add_all, RR] using ha
   | [], _ :: _, _, _, _, h => by simp [EB] at h
   | _ :: _, [], _, _, _, h => by simp [EB] at h
@@ -1177,7 +1473,7 @@ theorem bag_add_all_rr : ∀ (xs xs' acc acc' : List BagEntry), EB acc acc' → 
     · exact trivial
 
 theorem map_remove_rr {k l : Value} (hk : EV k l) : ∀ (xs ys : List MapEntry), EM xs ys →
-    RR EM (map_remove O P xs k) (map_remove O P ys l)
+    RR EM (map_remove O P fuel xs k) (map_remove O P fuel ys l)
   | [], [], _ => by simp [map_remove, RR, EM]
   | [], _ :: _, h => by simp [EM] at h
   | _ :: _, [], h => by simp [EM] at h
@@ -1195,14 +1491,14 @@ theorem map_remove_rr {k l : Value} (hk : EV k l) : ∀ (xs ys : List MapEntry),
     · exact trivial
 
 theorem map_put_rr {xs ys : List MapEntry} {k l v w : Value} (hx : EM xs ys) (hk : EV k l)
-    (hv : EV v w) : RR EM (map_put O P xs k v) (map_put O P ys l w) := by
+    (hv : EV v w) : RR EM (map_put O P fuel xs k v) (map_put O P fuel ys l w) := by
   unfold map_put
   rr_step (map_remove_rr hR hk xs ys hx) with zs hz
   simp [RR, EM, show equiv_value k l = true from hk, show equiv_value v w = true from hv,
     show equiv_map _ zs = true from hz]
 
 theorem map_without_rr {ks ks' : List Value} (hk : EVs ks ks') : ∀ (xs ys : List MapEntry),
-    EM xs ys → RR EM (map_without O P xs ks) (map_without O P ys ks')
+    EM xs ys → RR EM (map_without O P fuel xs ks) (map_without O P fuel ys ks')
   | [], [], _ => by simp [map_without, RR, EM]
   | [], _ :: _, h => by simp [EM] at h
   | _ :: _, [], h => by simp [EM] at h
@@ -1221,7 +1517,7 @@ theorem map_without_rr {ks ks' : List Value} (hk : EVs ks ks') : ∀ (xs ys : Li
 
 theorem map_take_rr {xs xs' : List MapEntry} {d d' : Value} (hx : EM xs xs') (hd : EV d d') :
     ∀ (ks ks' : List Value) (acc acc' : List MapEntry), EM acc acc' → EVs ks ks' →
-      RR EM (map_take O P acc ks xs d) (map_take O P acc' ks' xs' d')
+      RR EM (map_take O P fuel acc ks xs d) (map_take O P fuel acc' ks' xs' d')
   | [], [], _, _, ha, _ => by simpa [map_take, RR] using ha
   | [], _ :: _, _, _, _, h => by simp [EVs] at h
   | _ :: _, [], _, _, _, h => by simp [EVs] at h
@@ -1290,11 +1586,23 @@ theorem G.cons {rho : List IdPair} {v1 v2 : List Binding} {a : Option (List IdPa
   obtain ⟨xs, rfl, hrel⟩ := h
   exact ⟨xs, rfl, hrel.cons x y hv⟩
 
+/-- Trimming the environments to the free variables of two expressions that match keeps the
+captures of the match. -/
+theorem captures_trim {e f : Expr} {xs : List IdPair} {v1 v2 : List Binding}
+    (h : pair_expr [] e f = some xs) (hc : equiv_captures xs v1 v2 = true) :
+    equiv_captures xs (trim_vars e [] v1) (trim_vars f [] v2) = true := by
+  rw [captures_iff] at hc ⊢
+  intro x y hm
+  obtain ⟨h1, h2⟩ := fr_expr h hm
+  rw [lookup_eq, lookup_trim h1 [] rfl, lookup_trim h2 [] rfl, ← lookup_eq]
+  exact hc x y hm
+
 /-- Two lambdas that match under `rho` have equivalent closures. -/
 theorem closure_ev {rho : List IdPair} {v1 v2 : List Binding} {ps qs : List Param} {b c : Expr}
     (tys : List TypeBinding)
     (h : G rho v1 v2 (join_pairs (pair_params rho ps qs) (pair_expr (bind_pairs ps qs rho) b c))) :
-    EV (.ClosureV ps b (.Env tys v1)) (.ClosureV qs c (.Env tys v2)) := by
+    EV (.ClosureV ps b (capture (.Env tys v1) (.Lambda ps b)))
+      (.ClosureV qs c (capture (.Env tys v2) (.Lambda qs c))) := by
   obtain ⟨xs, hx, hrel⟩ := h
   have hr : Restr rho
       (join_pairs (pair_params ([] ++ rho) ps qs) (pair_expr (bind_pairs ps qs [] ++ rho) b c))
@@ -1304,17 +1612,20 @@ theorem closure_ev {rho : List IdPair} {v1 v2 : List Binding} {ps qs : List Para
   rw [← bind_pairs_append] at hr
   simp only [List.nil_append] at hr
   obtain ⟨xs0, h0, hcov⟩ := hr xs hx
-  exact ev_closure h0 (hrel.captures hcov)
+  have hm : pair_expr [] (.Lambda ps b) (.Lambda qs c) = some xs0 := by unfold pair_expr; exact h0
+  simp only [capture]
+  exact ev_closure h0 (captures_trim hm (hrel.captures hcov))
 
 /-- The propositions of two terms that match under `rho`. -/
 theorem prop_ev {rho : List IdPair} {v1 v2 : List Binding} {t u : Expr} (tys : List TypeBinding)
     (h : G rho v1 v2 (pair_expr rho t u)) :
-    EV (.PropV t (.Env tys v1)) (.PropV u (.Env tys v2)) := by
+    EV (.PropV t (capture (.Env tys v1) t)) (.PropV u (capture (.Env tys v2) u)) := by
   obtain ⟨xs, hx, hrel⟩ := h
   have hr : Restr rho (pair_expr ([] ++ rho) t u) (pair_expr [] t u) := restr_expr rho [] t u
   simp only [List.nil_append] at hr
   obtain ⟨xs0, h0, hcov⟩ := hr xs hx
-  exact ev_prop h0 (hrel.captures hcov)
+  simp only [capture]
+  exact ev_prop h0 (captures_trim h0 (hrel.captures hcov))
 
 /-! ## Evaluation -/
 
@@ -1685,17 +1996,6 @@ theorem eval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
     case PropEquals a b => prop_case
     case PropIf a b c => prop_case
     case ExtEquals a b => prop_case
-    case BoolForall ps b =>
-      split at h
-      rotate_left
-      · exact (G.not_none h).elim
-      rename_i qs c
-      rw [eval, eval]
-      have := hR.quantifier P n (.Env tys v1) ps b (.Env tys v2) qs c
-      simp only [respects_quantifier, show equiv_value _ _ = true from closure_ev tys h,
-        Bool.not_true, Bool.false_or, decide_eq_true_eq] at this
-      rw [this]
-      exact RR.refl_ev _
     case UninterpretedCall g tps args =>
       eqv_pre
       rr_step' (eqv_list _ _ ih_list (by assumption)) with vs ws hws
