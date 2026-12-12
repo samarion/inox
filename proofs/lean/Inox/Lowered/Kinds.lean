@@ -1247,6 +1247,7 @@ def predEq : Nat → Expr → Expr → Bool
       predEq n a a' && predEq n b b'
     | .Not a, .Not a' | .UMinus a, .UMinus a' => predEq n a a'
     | .And es, .And es' | .Or es, .Or es' => all es es'
+    | .FunctionInvocation f [] es, .FunctionInvocation g [] es' => f == g && all es es'
     | _, _ => false
 
 theorem predEq_eq : ∀ n e e', predEq n e e' = true → e = e'
@@ -1262,6 +1263,8 @@ theorem predEq_eq : ∀ n e e', predEq n e e' = true → e = e'
       | (obtain ⟨h1, h2⟩ := h; rw [ih _ _ h1, ih _ _ h2])
       | (rw [ih _ _ h])
       | (obtain ⟨h1, h2⟩ := h; rw [list_eq_of_all ih (by simpa using h1) h2])
+      | (obtain ⟨⟨h0, h1⟩, h2⟩ := h; subst h0; rw [list_eq_of_all ih (by simpa using h1) h2])
+      | (obtain ⟨h0, h1, h2⟩ := h; subst h0; rw [list_eq_of_all ih (by simpa using h1) h2])
       | cases h
 
 /-- Whether two types are the same, `n` deep, where they are of the fragment. -/
