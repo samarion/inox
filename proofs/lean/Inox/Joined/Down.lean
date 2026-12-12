@@ -1178,6 +1178,25 @@ theorem conjs_holds {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env}
         | exact absurd ⟨_, rfl⟩ hP
         | (simp only [List.mem_singleton] at ha; subst ha; exact h)
 
+/-- A quantifier of a conjunction that holds is one of each of its conjuncts that holds. -/
+theorem forall_and_holds {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {f : Int}
+    {env : Env} {ps : List Param} {bs : List Expr} {b : Expr} (hb : b ∈ bs)
+    (h : ftruth G O P f env (.Forall ps (.And bs)) = .Ok true) :
+    ftruth G O P f env (.Forall ps b) = .Ok true := by
+  rw [Inox.FMono.ftruth_forall] at h ⊢
+  obtain ⟨hw, ht⟩ := (Inox.FMono.asmC_true_iff hO).1 h
+  refine (Inox.FMono.asmC_true_iff hO).2 ⟨hw, fun vs hvs => ?_⟩
+  obtain ⟨m, hm⟩ := ht vs hvs
+  refine ⟨m, ?_⟩
+  cases env with
+  | Env tys vars =>
+    simp only [ftinstanceA] at hm ⊢
+    split at hm
+    · next bs' hbs =>
+      exact conjs_holds 1 _ hm b (by simpa [conjs] using hb)
+    · cases hm
+    · cases hm
+
 theorem lookup_bind_ne {env : Env} {x y : Id} {v : Value} (h : y ≠ x) :
     lookup_var (env_vars (env_bind env x v)) y = lookup_var (env_vars env) y := by
   cases env
@@ -1665,6 +1684,20 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           simp only [fevalA, feval_andA, feval_boolA, hv1, heq, e2 f (by omega), dite_true]
         · cases hq
         · cases hq
+      · next ps bs qs' =>
+        simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
+        obtain ⟨Bq, hBq⟩ := bound_all
+          (Q := fun a' f => feval G O P f env' a' = .Ok (.BoolV true)) (fun e' he' => by
+            obtain ⟨e, he, hh⟩ := forall_zip_holds h.1 h.2
+              (fun a b hab => holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hPc hDK hBI hIH hRH hU hty hE
+                  hW hQW n (.Forall ps a) b
+                  fuel h0 hT hab)
+              e' he'
+            exact hh (forall_and_holds hO he hq))
+        refine ⟨Bq, fun f hf => ?_⟩
+        simp only [fevalA]
+        rw [eval_and_true]
+        exact hBq f hf
       · cases h
 
 /-! ### Variables of sets and maps -/

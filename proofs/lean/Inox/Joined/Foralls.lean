@@ -2613,6 +2613,10 @@ def holdsCheck (S : LSig) (Pi : Program) (qd : Id → Bool) (M : List (Id × Lis
         Inox.Lowered.exprEq 1000 a1 a2 &&
         (lowersCheck S 1000 Γ a a1 .int || lowersCheck S 1000 Γ a a1 .prim) &&
         holdsCheck S Pi qd M Γ T ω X n b b'
+    -- a quantifier of a conjunction, as the conjunction of the quantifiers of its conjuncts
+    | .Forall ps (.And bs), .And qs' =>
+      bs.length == qs'.length &&
+        (bs.zip qs').all fun (b, a') => holdsCheck S Pi qd M Γ T ω X n (.Forall ps b) a'
     | _, _ => false
 
 /-- The quantifiers of the constraint `q`, and the calls of functions, whose negations
