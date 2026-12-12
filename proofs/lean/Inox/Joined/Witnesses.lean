@@ -333,6 +333,11 @@ def typIn (K Fd : Id → Option Id) (cs : List Constructor) (ss : List ADTSort) 
     | .Ok (.Sort _ [] (some f) _), [] => (typIn K Fd cs ss x s tps n r).map fun r' =>
         .And [.FunctionInvocation f [] [.Variable x], r']
     | _, _ => none
+  -- the invariant alone, where no constructor of `s` has refined fields
+  | _, .FunctionInvocation _ _ [_] =>
+    match lookup_sort ss s, tps with
+    | .Ok (.Sort _ [] (some f) _), [] => some (.FunctionInvocation f [] [.Variable x])
+    | _, _ => none
   | _, _ => none
 
 /-- The guard `τ` of the query is lowered from the refinements of a parameter of the type
@@ -1369,6 +1374,12 @@ theorem typIn_true {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft} (hTW : O.Ty
     · exfalso; omega
     · exact hone _ τi h
     · exfalso; omega
+    · split at h
+      · next s0 f eq0 hs =>
+        cases h
+        exact inv_true hO hTW hBI hIH (env := env) (e := .Variable x)
+          (fun fuel => by simp [fevalA, hx]) hv0 hs
+      · cases h
     · cases h
   | succ n ih =>
     intro τ τi h
@@ -1418,6 +1429,12 @@ theorem typIn_true {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft} (hTW : O.Ty
         rcases he with rfl | rfl
         · exact h1 fuel (by omega)
         · exact h2 fuel (by omega)
+      · cases h
+    · split at h
+      · next s0 f eq0 hs =>
+        cases h
+        exact inv_true hO hTW hBI hIH (env := env) (e := .Variable x)
+          (fun fuel => by simp [fevalA, hx]) hv0 hs
       · cases h
     · cases h
 
