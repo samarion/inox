@@ -81,9 +81,10 @@ bag, a map, a constructor applied to values, or a proposition.
 A bit-vector of `width` bits holds them as the integer `bits`, with
 `0 <= bits < 2^width`; whether it is `signed` decides how operations read it.
 A closure is a function value: the parameters and body of a `Lambda`, and the
-environment in which it was evaluated, types included. A proposition is, in
-the same way, a propositional term and the environment in which it was
-evaluated: evaluation doesn't decide whether it holds (see Propositions
+part of the environment in which it was evaluated that the lambda uses: its
+free variables, and the types (see Captured environments below). A
+proposition is, in the same way, a propositional term and that part of its
+environment: evaluation doesn't decide whether it holds (see Propositions
 below).
 
 A set is the list of its elements, without repetitions, in any order. A bag
@@ -125,8 +126,8 @@ The expressions, with the fields of Inox's trees that evaluation uses, in the
 same order (`inox.ast.Expressions`), and the types (`inox.ast.Types`). The
 connectives, conditions, equalities and assumptions on propositions (Inox's
 expressions of type `PropType`) are expressions of their own, the `Prop`
-ones, and a quantifier is always one, except for the Boolean quantifiers
-(`BoolForall`) of Inox's Boolean quantifier mode, which evaluate to Booleans. A
+ones, and a quantifier is always one: evaluation never decides a quantifier.
+The quantifiers of Inox's Boolean quantifier mode are these propositions too. A
 refinement type `{x: base | prop}` holds the values of `base` for which
 `prop` evaluates to `true`.
 
@@ -270,7 +271,6 @@ refinement type `{x: base | prop}` holds the values of `base` for which
   (PropEquals (lhs Expr) (rhs Expr))
   (PropIf (cond Expr) (thenn Expr) (elze Expr))
   (PropAssume (pred Expr) (body Expr))
-  (BoolForall (params (List Param)) (body Expr))
   (ExtEquals (lhs Expr) (rhs Expr)))
 
 (datatype ExprPair
@@ -568,25 +568,58 @@ Equality compares values structurally, from left to right, and stops at the
 first difference, except for sets, bags and maps, which are equal when they
 have the same contents, functions, which are compared as the program says
 (see Quantifiers below), and the values of a sort that has an equality, which
-are equal when its equality evaluates to `true` on them for some fuel, at the
-type arguments of the first one, and differ when it evaluates to `false`.
-Comparing them gets stuck when it evaluates to neither. A value of a sort
+are compared by calling its equality on them, at the type arguments of the
+first one, with the fuel of the evaluation: they are equal when it evaluates
+to `true` and differ when it evaluates to `false`. Comparing them runs out of
+fuel when the call does, and gets stuck when it gives anything else. Values of
+different kinds, such as an integer and a boolean, or a tuple and a value of a
+sort, are not compared: comparing them gets stuck, since a program that has
+its types never compares them. So
+evaluation compares values at its fuel, and the questions of types and truth,
+which have no fuel, ask whether the comparison has its answer for some fuel. A value of a sort
 holds the type arguments that it was built with, as Inox's values do, in the
 environment of type parameters where it was built.
 
 ```inox-sem
-(define (value-eq (P Program) (a Value) (b Value)) (Result Bool)
+(define (value-eq (P Program) (fuel Int) (a Value) (b Value)) (Result Bool)
   :cases a)
 
-(case value-eq (IntV _) (Ok (= a b)))
-(case value-eq (BoolV _) (Ok (= a b)))
-(case value-eq (UnitV) (Ok (= a b)))
-(case value-eq (CharV _) (Ok (= a b)))
-(case value-eq (RealV _ _) (Ok (= a b)))
-(case value-eq (StringV _) (Ok (= a b)))
-(case value-eq (BVV _ _ _) (Ok (= a b)))
-(case value-eq (FPV _ _ _) (Ok (= a b)))
-(case value-eq (RoundingModeV _) (Ok (= a b)))
+(case value-eq (IntV _)
+  (match b
+    ((IntV _) (Ok (= a b)))
+    (_ (Stuck))))
+(case value-eq (BoolV _)
+  (match b
+    ((BoolV _) (Ok (= a b)))
+    (_ (Stuck))))
+(case value-eq (UnitV)
+  (match b
+    ((UnitV) (Ok (= a b)))
+    (_ (Stuck))))
+(case value-eq (CharV _)
+  (match b
+    ((CharV _) (Ok (= a b)))
+    (_ (Stuck))))
+(case value-eq (RealV _ _)
+  (match b
+    ((RealV _ _) (Ok (= a b)))
+    (_ (Stuck))))
+(case value-eq (StringV _)
+  (match b
+    ((StringV _) (Ok (= a b)))
+    (_ (Stuck))))
+(case value-eq (BVV _ _ _)
+  (match b
+    ((BVV _ _ _) (Ok (= a b)))
+    (_ (Stuck))))
+(case value-eq (FPV _ _ _)
+  (match b
+    ((FPV _ _ _) (Ok (= a b)))
+    (_ (Stuck))))
+(case value-eq (RoundingModeV _)
+  (match b
+    ((RoundingModeV _) (Ok (= a b)))
+    (_ (Stuck))))
 
 (case value-eq (PropV _ _) (Stuck))
 
@@ -596,38 +629,42 @@ environment of type parameters where it was built.
   (match b
     ((ADTV d _ ys)
       (match (sort-equality P c)
-        ((Some f) (adt-equal P f tps a b))
-        ((None) (if (= c d) (values-eq P xs ys) (Ok false)))))
-    (_ (Ok false))))
+        ((Some f)
+          (let! ((r (call P fuel f tps (Nil) (Cons a (Cons b (Nil))))))
+            (match r
+              ((BoolV same) (Ok same))
+              (_ (Stuck)))))
+        ((None) (if (= c d) (values-eq P fuel xs ys) (Ok false)))))
+    (_ (Stuck))))
 
 (case value-eq (TupleV xs)
   (match b
-    ((TupleV ys) (values-eq P xs ys))
-    (_ (Ok false))))
+    ((TupleV ys) (values-eq P fuel xs ys))
+    (_ (Stuck))))
 
 (case value-eq (SetV _ xs)
   (match b
     ((SetV _ ys)
-      (let! ((sub (subset P xs ys)))
-        (if sub (subset P ys xs) (Ok false))))
-    (_ (Ok false))))
+      (let! ((sub (subset P fuel xs ys)))
+        (if sub (subset P fuel ys xs) (Ok false))))
+    (_ (Stuck))))
 
 (case value-eq (BagV _ xs)
   (match b
     ((BagV _ ys)
-      (let! ((sub (sub-bag P xs ys)))
-        (if sub (sub-bag P ys xs) (Ok false))))
-    (_ (Ok false))))
+      (let! ((sub (sub-bag P fuel xs ys)))
+        (if sub (sub-bag P fuel ys xs) (Ok false))))
+    (_ (Stuck))))
 
 (case value-eq (MapV _ _ xs d)
   (match b
     ((MapV _ _ ys e)
-      (let! ((same (value-eq P d e)))
+      (let! ((same (value-eq P fuel d e)))
         (if same
-          (let! ((l (same-entries P xs xs d ys e)))
-            (if l (same-entries P ys xs d ys e) (Ok false)))
+          (let! ((l (same-entries P fuel xs xs d ys e)))
+            (if l (same-entries P fuel ys xs d ys e) (Ok false)))
           (Ok false))))
-    (_ (Ok false))))
+    (_ (Stuck))))
 
 (define (sort-equality (P Program) (c Id)) (Option Id)
   (match P
@@ -639,16 +676,7 @@ environment of type parameters where it was built.
             (_ (None))))
         (_ (None))))))
 
-(define (adt-equal (P Program) (f Id) (tps (List Type)) (a Value) (b Value)) (Result Bool)
-  (if (exists ((fuel Int))
-        (= (call P fuel f tps (Nil) (Cons a (Cons b (Nil)))) (Ok (BoolV true))))
-    (Ok true)
-    (if (exists ((fuel Int))
-          (= (call P fuel f tps (Nil) (Cons a (Cons b (Nil)))) (Ok (BoolV false))))
-      (Ok false)
-      (Stuck))))
-
-(define (values-eq (P Program) (xs (List Value)) (ys (List Value))) (Result Bool)
+(define (values-eq (P Program) (fuel Int) (xs (List Value)) (ys (List Value))) (Result Bool)
   (match xs
     ((Nil)
       (match ys
@@ -658,13 +686,13 @@ environment of type parameters where it was built.
       (match ys
         ((Nil) (Ok false))
         ((Cons y yr)
-          (let! ((same (value-eq P x y)))
-            (if same (values-eq P xr yr) (Ok false))))))))
+          (let! ((same (value-eq P fuel x y)))
+            (if same (values-eq P fuel xr yr) (Ok false))))))))
 
 (case eval (Equals lhs rhs)
   (let! ((a (eval P fuel env lhs))
          (b (eval P fuel env rhs))
-         (same (value-eq P a b)))
+         (same (value-eq P fuel a b)))
     (Ok (BoolV same))))
 ```
 
@@ -718,13 +746,14 @@ Literals evaluate to themselves. A fraction literal is put in lowest terms.
 
 ### First-class functions
 
-A `Lambda` evaluates to a closure, which captures the environment. Applying a
+A `Lambda` evaluates to a closure, which captures the part of the environment
+that it uses (see Captured environments below). Applying a
 closure evaluates the callee, then the arguments, then the closure's body in
 its environment extended with its parameters, with one less fuel.
 
 ```inox-sem
 (case eval (Lambda params body)
-  (Ok (ClosureV params body env)))
+  (Ok (ClosureV params body (capture env e))))
 
 (define (apply (P Program) (fuel Int) (f Value) (vs (List Value))) (Result Value)
   (match f
@@ -1753,37 +1782,37 @@ they stand for, and an operation gives a collection of the types of its first
 operand. Equality doesn't look at them.
 
 ```inox-sem
-(define (set-contains (P Program) (xs (List Value)) (v Value)) (Result Bool)
+(define (set-contains (P Program) (fuel Int) (xs (List Value)) (v Value)) (Result Bool)
   (match xs
     ((Nil) (Ok false))
     ((Cons x rest)
-      (let! ((same (value-eq P x v)))
-        (if same (Ok true) (set-contains P rest v))))))
+      (let! ((same (value-eq P fuel x v)))
+        (if same (Ok true) (set-contains P fuel rest v))))))
 
-(define (set-insert (P Program) (xs (List Value)) (v Value)) (Result (List Value))
-  (let! ((in (set-contains P xs v)))
+(define (set-insert (P Program) (fuel Int) (xs (List Value)) (v Value)) (Result (List Value))
+  (let! ((in (set-contains P fuel xs v)))
     (if in (Ok xs) (Ok (Cons v xs)))))
 
-(define (set-insert-all (P Program) (xs (List Value)) (vs (List Value))) (Result (List Value))
+(define (set-insert-all (P Program) (fuel Int) (xs (List Value)) (vs (List Value))) (Result (List Value))
   (match vs
     ((Nil) (Ok xs))
     ((Cons v rest)
-      (let! ((ys (set-insert P xs v)))
-        (set-insert-all P ys rest)))))
+      (let! ((ys (set-insert P fuel xs v)))
+        (set-insert-all P fuel ys rest)))))
 
-(define (subset (P Program) (xs (List Value)) (ys (List Value))) (Result Bool)
+(define (subset (P Program) (fuel Int) (xs (List Value)) (ys (List Value))) (Result Bool)
   (match xs
     ((Nil) (Ok true))
     ((Cons x rest)
-      (let! ((in (set-contains P ys x)))
-        (if in (subset P rest ys) (Ok false))))))
+      (let! ((in (set-contains P fuel ys x)))
+        (if in (subset P fuel rest ys) (Ok false))))))
 
-(define (set-filter (P Program) (xs (List Value)) (ys (List Value)) (keep Bool)) (Result (List Value))
+(define (set-filter (P Program) (fuel Int) (xs (List Value)) (ys (List Value)) (keep Bool)) (Result (List Value))
   (match xs
     ((Nil) (Ok (Nil)))
     ((Cons x rest)
-      (let! ((in (set-contains P ys x))
-             (zs (set-filter P rest ys keep)))
+      (let! ((in (set-contains P fuel ys x))
+             (zs (set-filter P fuel rest ys keep)))
         (if (= in keep) (Ok (Cons x zs)) (Ok zs))))))
 
 (define (eval-set (P Program) (fuel Int) (env Env) (e Expr)) (Result Value)
@@ -1804,43 +1833,43 @@ operand. Equality doesn't look at them.
 
 (case eval (FiniteSet es base)
   (let! ((vs (eval-list P fuel env es))
-         (xs (set-insert-all P (Nil) vs)))
+         (xs (set-insert-all P fuel (Nil) vs)))
     (Ok (SetV (resolve (env-types env) base) xs))))
 
 (case eval (SetAdd set elem)
   (let! ((s (eval-set P fuel env set))
          (v (eval P fuel env elem))
-         (ys (set-insert P (set-elems s) v)))
+         (ys (set-insert P fuel (set-elems s) v)))
     (Ok (set-with s ys))))
 
 (case eval (ElementOfSet elem set)
   (let! ((v (eval P fuel env elem))
          (s (eval-set P fuel env set))
-         (in (set-contains P (set-elems s) v)))
+         (in (set-contains P fuel (set-elems s) v)))
     (Ok (BoolV in))))
 
 (case eval (SubsetOf lhs rhs)
   (let! ((s (eval-set P fuel env lhs))
          (u (eval-set P fuel env rhs))
-         (sub (subset P (set-elems s) (set-elems u))))
+         (sub (subset P fuel (set-elems s) (set-elems u))))
     (Ok (BoolV sub))))
 
 (case eval (SetIntersection lhs rhs)
   (let! ((s (eval-set P fuel env lhs))
          (u (eval-set P fuel env rhs))
-         (zs (set-filter P (set-elems s) (set-elems u) true)))
+         (zs (set-filter P fuel (set-elems s) (set-elems u) true)))
     (Ok (set-with s zs))))
 
 (case eval (SetUnion lhs rhs)
   (let! ((s (eval-set P fuel env lhs))
          (u (eval-set P fuel env rhs))
-         (zs (set-insert-all P (set-elems s) (set-elems u))))
+         (zs (set-insert-all P fuel (set-elems s) (set-elems u))))
     (Ok (set-with s zs))))
 
 (case eval (SetDifference lhs rhs)
   (let! ((s (eval-set P fuel env lhs))
          (u (eval-set P fuel env rhs))
-         (zs (set-filter P (set-elems s) (set-elems u) false)))
+         (zs (set-filter P fuel (set-elems s) (set-elems u) false)))
     (Ok (set-with s zs))))
 ```
 
@@ -1850,25 +1879,25 @@ for an element. The union adds multiplicities, the intersection takes the
 smaller one, and the difference subtracts them.
 
 ```inox-sem
-(define (bag-get (P Program) (xs (List BagEntry)) (v Value)) (Result Int)
+(define (bag-get (P Program) (fuel Int) (xs (List BagEntry)) (v Value)) (Result Int)
   (match xs
     ((Nil) (Ok 0))
     ((Cons (BagEntry x n) rest)
-      (let! ((same (value-eq P x v)))
-        (if same (Ok n) (bag-get P rest v))))))
+      (let! ((same (value-eq P fuel x v)))
+        (if same (Ok n) (bag-get P fuel rest v))))))
 
-(define (bag-remove (P Program) (xs (List BagEntry)) (v Value)) (Result (List BagEntry))
+(define (bag-remove (P Program) (fuel Int) (xs (List BagEntry)) (v Value)) (Result (List BagEntry))
   (match xs
     ((Nil) (Ok (Nil)))
     ((Cons (BagEntry x n) rest)
-      (let! ((same (value-eq P x v)))
+      (let! ((same (value-eq P fuel x v)))
         (if same
           (Ok rest)
-          (let! ((ys (bag-remove P rest v)))
+          (let! ((ys (bag-remove P fuel rest v)))
             (Ok (Cons (BagEntry x n) ys))))))))
 
-(define (bag-set (P Program) (xs (List BagEntry)) (v Value) (n Int)) (Result (List BagEntry))
-  (let! ((ys (bag-remove P xs v)))
+(define (bag-set (P Program) (fuel Int) (xs (List BagEntry)) (v Value) (n Int)) (Result (List BagEntry))
+  (let! ((ys (bag-remove P fuel xs v)))
     (if (< 0 n) (Ok (Cons (BagEntry v n) ys)) (Ok ys))))
 
 (define (min (a Int) (b Int)) Int
@@ -1885,28 +1914,28 @@ smaller one, and the difference subtracts them.
     ((UnionOp) (+ a b))
     ((DifferenceOp) (- a b))))
 
-(define (bag-merge (P Program) (op BagOp) (acc (List BagEntry)) (xs (List BagEntry)) (ys (List BagEntry))) (Result (List BagEntry))
+(define (bag-merge (P Program) (fuel Int) (op BagOp) (acc (List BagEntry)) (xs (List BagEntry)) (ys (List BagEntry))) (Result (List BagEntry))
   (match xs
     ((Nil) (Ok acc))
     ((Cons (BagEntry x n) rest)
-      (let! ((m (bag-get P ys x))
-             (acc2 (bag-set P acc x (bag-combine op n m))))
-        (bag-merge P op acc2 rest ys)))))
+      (let! ((m (bag-get P fuel ys x))
+             (acc2 (bag-set P fuel acc x (bag-combine op n m))))
+        (bag-merge P fuel op acc2 rest ys)))))
 
-(define (bag-add-all (P Program) (acc (List BagEntry)) (xs (List BagEntry))) (Result (List BagEntry))
+(define (bag-add-all (P Program) (fuel Int) (acc (List BagEntry)) (xs (List BagEntry))) (Result (List BagEntry))
   (match xs
     ((Nil) (Ok acc))
     ((Cons (BagEntry x n) rest)
-      (let! ((m (bag-get P acc x))
-             (acc2 (bag-set P acc x (+ m n))))
-        (bag-add-all P acc2 rest)))))
+      (let! ((m (bag-get P fuel acc x))
+             (acc2 (bag-set P fuel acc x (+ m n))))
+        (bag-add-all P fuel acc2 rest)))))
 
-(define (sub-bag (P Program) (xs (List BagEntry)) (ys (List BagEntry))) (Result Bool)
+(define (sub-bag (P Program) (fuel Int) (xs (List BagEntry)) (ys (List BagEntry))) (Result Bool)
   (match xs
     ((Nil) (Ok true))
     ((Cons (BagEntry x n) rest)
-      (let! ((m (bag-get P ys x)))
-        (if (= n m) (sub-bag P rest ys) (Ok false))))))
+      (let! ((m (bag-get P fuel ys x)))
+        (if (= n m) (sub-bag P fuel rest ys) (Ok false))))))
 
 (define (eval-bag (P Program) (fuel Int) (env Env) (e Expr)) (Result Value)
   (let! ((v (eval P fuel env e)))
@@ -1930,7 +1959,7 @@ smaller one, and the difference subtracts them.
     ((Cons (ExprPair k c) rest)
       (let! ((v (eval P fuel env k))
              (n (eval-int P fuel env c))
-             (acc2 (bag-set P acc v n)))
+             (acc2 (bag-set P fuel acc v n)))
         (eval-bag-entries P fuel env acc2 rest)))))
 
 (case eval (FiniteBag es base)
@@ -1940,32 +1969,32 @@ smaller one, and the difference subtracts them.
 (case eval (BagAdd bag elem)
   (let! ((b (eval-bag P fuel env bag))
          (v (eval P fuel env elem))
-         (n (bag-get P (bag-entries b) v))
-         (ys (bag-set P (bag-entries b) v (+ n 1))))
+         (n (bag-get P fuel (bag-entries b) v))
+         (ys (bag-set P fuel (bag-entries b) v (+ n 1))))
     (Ok (bag-with b ys))))
 
 (case eval (MultiplicityInBag elem bag)
   (let! ((v (eval P fuel env elem))
          (b (eval-bag P fuel env bag))
-         (n (bag-get P (bag-entries b) v)))
+         (n (bag-get P fuel (bag-entries b) v)))
     (Ok (IntV n))))
 
 (case eval (BagIntersection lhs rhs)
   (let! ((b (eval-bag P fuel env lhs))
          (c (eval-bag P fuel env rhs))
-         (zs (bag-merge P (IntersectionOp) (Nil) (bag-entries b) (bag-entries c))))
+         (zs (bag-merge P fuel (IntersectionOp) (Nil) (bag-entries b) (bag-entries c))))
     (Ok (bag-with b zs))))
 
 (case eval (BagUnion lhs rhs)
   (let! ((b (eval-bag P fuel env lhs))
          (c (eval-bag P fuel env rhs))
-         (zs (bag-add-all P (bag-entries b) (bag-entries c))))
+         (zs (bag-add-all P fuel (bag-entries b) (bag-entries c))))
     (Ok (bag-with b zs))))
 
 (case eval (BagDifference lhs rhs)
   (let! ((b (eval-bag P fuel env lhs))
          (c (eval-bag P fuel env rhs))
-         (zs (bag-merge P (DifferenceOp) (Nil) (bag-entries b) (bag-entries c))))
+         (zs (bag-merge P fuel (DifferenceOp) (Nil) (bag-entries b) (bag-entries c))))
     (Ok (bag-with b zs))))
 ```
 
@@ -1975,51 +2004,51 @@ the last value given for a key, and evaluates the pairs before the default.
 others, and the default, from the second.
 
 ```inox-sem
-(define (map-get (P Program) (xs (List MapEntry)) (k Value) (d Value)) (Result Value)
+(define (map-get (P Program) (fuel Int) (xs (List MapEntry)) (k Value) (d Value)) (Result Value)
   (match xs
     ((Nil) (Ok d))
     ((Cons (MapEntry x v) rest)
-      (let! ((same (value-eq P x k)))
-        (if same (Ok v) (map-get P rest k d))))))
+      (let! ((same (value-eq P fuel x k)))
+        (if same (Ok v) (map-get P fuel rest k d))))))
 
-(define (map-remove (P Program) (xs (List MapEntry)) (k Value)) (Result (List MapEntry))
+(define (map-remove (P Program) (fuel Int) (xs (List MapEntry)) (k Value)) (Result (List MapEntry))
   (match xs
     ((Nil) (Ok (Nil)))
     ((Cons (MapEntry x v) rest)
-      (let! ((same (value-eq P x k)))
+      (let! ((same (value-eq P fuel x k)))
         (if same
           (Ok rest)
-          (let! ((ys (map-remove P rest k)))
+          (let! ((ys (map-remove P fuel rest k)))
             (Ok (Cons (MapEntry x v) ys))))))))
 
-(define (map-put (P Program) (xs (List MapEntry)) (k Value) (v Value)) (Result (List MapEntry))
-  (let! ((ys (map-remove P xs k)))
+(define (map-put (P Program) (fuel Int) (xs (List MapEntry)) (k Value) (v Value)) (Result (List MapEntry))
+  (let! ((ys (map-remove P fuel xs k)))
     (Ok (Cons (MapEntry k v) ys))))
 
-(define (same-entries (P Program) (ks (List MapEntry)) (xs (List MapEntry)) (d Value) (ys (List MapEntry)) (e Value)) (Result Bool)
+(define (same-entries (P Program) (fuel Int) (ks (List MapEntry)) (xs (List MapEntry)) (d Value) (ys (List MapEntry)) (e Value)) (Result Bool)
   (match ks
     ((Nil) (Ok true))
     ((Cons (MapEntry k _) rest)
-      (let! ((a (map-get P xs k d))
-             (b (map-get P ys k e))
-             (same (value-eq P a b)))
-        (if same (same-entries P rest xs d ys e) (Ok false))))))
+      (let! ((a (map-get P fuel xs k d))
+             (b (map-get P fuel ys k e))
+             (same (value-eq P fuel a b)))
+        (if same (same-entries P fuel rest xs d ys e) (Ok false))))))
 
-(define (map-without (P Program) (xs (List MapEntry)) (ks (List Value))) (Result (List MapEntry))
+(define (map-without (P Program) (fuel Int) (xs (List MapEntry)) (ks (List Value))) (Result (List MapEntry))
   (match xs
     ((Nil) (Ok (Nil)))
     ((Cons (MapEntry k v) rest)
-      (let! ((in (set-contains P ks k))
-             (ys (map-without P rest ks)))
+      (let! ((in (set-contains P fuel ks k))
+             (ys (map-without P fuel rest ks)))
         (if in (Ok ys) (Ok (Cons (MapEntry k v) ys)))))))
 
-(define (map-take (P Program) (acc (List MapEntry)) (ks (List Value)) (xs (List MapEntry)) (d Value)) (Result (List MapEntry))
+(define (map-take (P Program) (fuel Int) (acc (List MapEntry)) (ks (List Value)) (xs (List MapEntry)) (d Value)) (Result (List MapEntry))
   (match ks
     ((Nil) (Ok acc))
     ((Cons k rest)
-      (let! ((v (map-get P xs k d))
-             (acc2 (map-put P acc k v)))
-        (map-take P acc2 rest xs d)))))
+      (let! ((v (map-get P fuel xs k d))
+             (acc2 (map-put P fuel acc k v)))
+        (map-take P fuel acc2 rest xs d)))))
 
 (define (eval-map-entries (P Program) (fuel Int) (env Env) (acc (List MapEntry)) (es (List ExprPair))) (Result (List MapEntry))
   (match es
@@ -2027,7 +2056,7 @@ others, and the default, from the second.
     ((Cons (ExprPair k v) rest)
       (let! ((kv (eval P fuel env k))
              (vv (eval P fuel env v))
-             (acc2 (map-put P acc kv vv)))
+             (acc2 (map-put P fuel acc kv vv)))
         (eval-map-entries P fuel env acc2 rest)))))
 
 (case eval (FiniteMap pairs default kt vt)
@@ -2039,7 +2068,7 @@ others, and the default, from the second.
   (let! ((m (eval P fuel env map))
          (k (eval P fuel env key)))
     (match m
-      ((MapV _ _ xs d) (map-get P xs k d))
+      ((MapV _ _ xs d) (map-get P fuel xs k d))
       (_ (Stuck)))))
 
 (case eval (MapUpdated map key value)
@@ -2048,7 +2077,7 @@ others, and the default, from the second.
          (v (eval P fuel env value)))
     (match m
       ((MapV kt vt xs d)
-        (let! ((ys (map-put P xs k v)))
+        (let! ((ys (map-put P fuel xs k v)))
           (Ok (MapV kt vt ys d))))
       (_ (Stuck)))))
 
@@ -2060,8 +2089,8 @@ others, and the default, from the second.
       ((MapV _ _ xs d1)
         (match m2
           ((MapV kt vt ys d2)
-            (let! ((rest (map-without P ys (set-elems ks)))
-                   (zs (map-take P rest (set-elems ks) xs d1)))
+            (let! ((rest (map-without P fuel ys (set-elems ks)))
+                   (zs (map-take P fuel rest (set-elems ks) xs d1)))
               (Ok (MapV kt vt zs d2))))
           (_ (Stuck))))
       (_ (Stuck)))))
@@ -2076,21 +2105,31 @@ model rather than by the program.
 
 ```inox-sem
 (define (resolve (tenv (List TypeBinding)) (t Type)) Type
-  (match t
-    ((TypeParameter x)
-      (match (lookup-type tenv x)
-        ((Some (TypeBinding _ u uenv)) (resolve uenv u))
-        ((None) t)))
-    ((TupleType ts) (TupleType (resolve-all tenv ts)))
-    ((SetType u) (SetType (resolve tenv u)))
-    ((BagType u) (BagType (resolve tenv u)))
-    ((MapType u w) (MapType (resolve tenv u) (resolve tenv w)))
-    ((FunctionType ts u) (FunctionType (resolve-all tenv ts) (resolve tenv u)))
-    ((ADTType s ts) (ADTType s (resolve-all tenv ts)))
-    ((RefinementType x u prop) (RefinementType x (resolve tenv u) prop))
-    ((PiType ps u) (PiType (resolve-params tenv ps) (resolve tenv u)))
-    ((SigmaType ps u) (SigmaType (resolve-params tenv ps) (resolve tenv u)))
-    (_ t)))
+  :cases t)
+
+(case resolve (IntegerType) t)
+(case resolve (BooleanType) t)
+(case resolve (UnitType) t)
+(case resolve (CharType) t)
+(case resolve (RealType) t)
+(case resolve (StringType) t)
+(case resolve (BVType _ _) t)
+(case resolve (FPType _ _) t)
+(case resolve (RoundingModeType) t)
+(case resolve (TypeParameter x)
+  (match (lookup-type tenv x)
+    ((Some (TypeBinding _ u uenv)) (resolve uenv u))
+    ((None) t)))
+(case resolve (TupleType ts) (TupleType (resolve-all tenv ts)))
+(case resolve (SetType u) (SetType (resolve tenv u)))
+(case resolve (BagType u) (BagType (resolve tenv u)))
+(case resolve (MapType u w) (MapType (resolve tenv u) (resolve tenv w)))
+(case resolve (FunctionType ts u) (FunctionType (resolve-all tenv ts) (resolve tenv u)))
+(case resolve (ADTType s ts) (ADTType s (resolve-all tenv ts)))
+(case resolve (RefinementType x u prop) (RefinementType x (resolve tenv u) prop))
+(case resolve (PropType) t)
+(case resolve (PiType ps u) (PiType (resolve-params tenv ps) (resolve tenv u)))
+(case resolve (SigmaType ps u) (SigmaType (resolve-params tenv ps) (resolve tenv u)))
 
 (define (resolve-params (tenv (List TypeBinding)) (ps (List Param))) (List Param)
   (match ps
@@ -2103,17 +2142,28 @@ model rather than by the program.
     ((Cons t rest) (Cons (resolve tenv t) (resolve-all tenv rest)))))
 
 (define (erase (t Type)) Type
-  (match t
-    ((TupleType ts) (TupleType (erase-all ts)))
-    ((SetType u) (SetType (erase u)))
-    ((BagType u) (BagType (erase u)))
-    ((MapType u w) (MapType (erase u) (erase w)))
-    ((FunctionType ts u) (FunctionType (erase-all ts) (erase u)))
-    ((ADTType s ts) (ADTType s (erase-all ts)))
-    ((RefinementType _ u _) (erase u))
-    ((PiType ps u) (FunctionType (erase-params ps) (erase u)))
-    ((SigmaType ps u) (TupleType (append-types (erase-params ps) (Cons (erase u) (Nil)))))
-    (_ t)))
+  :cases t)
+
+(case erase (IntegerType) t)
+(case erase (BooleanType) t)
+(case erase (UnitType) t)
+(case erase (CharType) t)
+(case erase (RealType) t)
+(case erase (StringType) t)
+(case erase (BVType _ _) t)
+(case erase (FPType _ _) t)
+(case erase (RoundingModeType) t)
+(case erase (TypeParameter _) t)
+(case erase (TupleType ts) (TupleType (erase-all ts)))
+(case erase (SetType u) (SetType (erase u)))
+(case erase (BagType u) (BagType (erase u)))
+(case erase (MapType u w) (MapType (erase u) (erase w)))
+(case erase (FunctionType ts u) (FunctionType (erase-all ts) (erase u)))
+(case erase (ADTType s ts) (ADTType s (erase-all ts)))
+(case erase (RefinementType _ u _) (erase u))
+(case erase (PropType) t)
+(case erase (PiType ps u) (FunctionType (erase-params ps) (erase u)))
+(case erase (SigmaType ps u) (TupleType (append-types (erase-params ps) (Cons (erase u) (Nil)))))
 
 (define (erase-all (ts (List Type))) (List Type)
   (match ts
@@ -2129,6 +2179,29 @@ model rather than by the program.
   (match ts
     ((Nil) us)
     ((Cons t rest) (Cons t (append-types rest us)))))
+
+;; the program whose constructors have their field types without their
+;; refinements, and whose sorts have no invariants: the values of a type in it
+;; are those of the type's shape
+(define (shape-program (P Program)) Program
+  (match P
+    ((Program fs cs ss is eq ft) (Program fs (shape-ctors cs) (shape-sorts ss) is eq ft))))
+
+(define (shape-ctors (cs (List Constructor))) (List Constructor)
+  (match cs
+    ((Nil) (Nil))
+    ((Cons (Constructor c s fields) rest)
+      (Cons (Constructor c s (shape-params fields)) (shape-ctors rest)))))
+
+(define (shape-params (ps (List Param))) (List Param)
+  (match ps
+    ((Nil) (Nil))
+    ((Cons (Param x t) rest) (Cons (Param x (erase t)) (shape-params rest)))))
+
+(define (shape-sorts (ss (List Sort))) (List Sort)
+  (match ss
+    ((Nil) (Nil))
+    ((Cons (Sort s tparams _ eq) rest) (Cons (Sort s tparams (None) eq) (shape-sorts rest)))))
 
 (define (lookup-interpretation (is (List Interpretation)) (f Id) (tps (List Type))) (Result Interpretation)
   (match is
@@ -2165,13 +2238,22 @@ integers if it isn't bound. `PropType`, the type of propositions, has the
 Booleans and the propositions as values.
 
 A value of a function type is a closure whose parameters have the parameter
-types of the function type, up to their refinements, and whose value on an
+types of the function type, up to their refinements and with the type
+parameters of each replaced by what they stand for where it was written
+(`resolve`), and whose value on an
 input of these types, where it has one, is of its result type. Outside of
 these types, its value on an input of the parameter types without their
 refinements (`erase`), where it has one, is of the result type without its
 refinements: a lambda of `{x: Int | x > 0} => {y: Int | y > 0}` applied to `0`
 may return `0`, but not a Boolean, as the body of a lambda is of the type of
-its result whatever the refinements say. The types of the parameters matter
+its result whatever the refinements say. The same goes for the refinements
+inside the types, those of the fields of constructors and the invariants of
+sorts: on an input of the shapes of the parameter types, their values
+without any refinements or invariants (`shape-program`), the value is of the
+shape of the result type. A
+function of `Box => Int`, where the field of `Box` is positive, may return any
+integer on a `Box` of `0`, but not a Boolean, as Inox's encoding of the
+function as a total function on all values of the sort assumes. The types of the parameters matter
 because the extensional equality of closures compares them on the inputs of
 the types of the first one's parameters, without their refinements: a closure
 of other parameter types would equal a lambda while disagreeing with it on
@@ -2204,7 +2286,11 @@ has a value on each input of the types of `params`, and a value of `(SigmaType p
 tuple whose first elements have the parameters' types, each with the previous
 ones bound, and whose last element has type `to` with all of them bound. A
 type that a type parameter is bound to is checked in the environment of its
-binding, without variables.
+binding, without variables. A set, a bag or a map has its type only when the
+types that it was built with are those of the type, as a closure's parameters
+are, without refinements: its elements alone don't tell, an empty set has none,
+and the values that a quantifier over its type ranges over are then those that
+evaluation builds.
 
 The quantifiers over values and fuel are in their own functions, so that
 `has-type` itself is computable from them.
@@ -2233,43 +2319,50 @@ not hold. Inox treats the first two alike: it finds the first satisfiable with
 its negation.
 
 ```inox-sem
+;; the values of the types without parameters, predicates or functions
+(define (prim-has-type (v Value) (t Type)) Bool
+  (match t
+    ((IntegerType) (match v ((IntV _) true) (_ false)))
+    ((BooleanType) (match v ((BoolV _) true) (_ false)))
+    ((UnitType) (match v ((UnitV) true) (_ false)))
+    ((CharType) (match v ((CharV c) (and (<= 0 c) (< c 65536))) (_ false)))
+    ((RealType) (match v ((RealV n d) (and (< 0 d) (= (gcd (abs n) d) 1))) (_ false)))
+    ((StringType) (match v ((StringV cs) (valid-chars cs)) (_ false)))
+    ((BVType s w)
+      (match v
+        ((BVV s2 w2 x) (and (and (= s s2) (= w w2)) (and (<= 0 x) (< x (pow2 w)))))
+        (_ false)))
+    ((FPType e s)
+      (match v
+        ((FPV e2 s2 x)
+          (and (and (= e e2) (= s s2)) (and (and (<= 0 x) (< x (pow2 (+ e s)))) (= x (fp-canonical e s x)))))
+        (_ false)))
+    ((RoundingModeType) (match v ((RoundingModeV _) true) (_ false)))
+    (_ false)))
+
 (define (has-type (P Program) (env Env) (v Value) (t Type)) Bool
   :cases t)
 
-(case has-type (IntegerType)
-  (match v ((IntV _) true) (_ false)))
+(case has-type (IntegerType) (prim-has-type v t))
 
-(case has-type (BooleanType)
-  (match v ((BoolV _) true) (_ false)))
+(case has-type (BooleanType) (prim-has-type v t))
 
 (case has-type (PropType)
   (match v ((BoolV _) true) ((PropV _ _) true) (_ false)))
 
-(case has-type (UnitType)
-  (match v ((UnitV) true) (_ false)))
+(case has-type (UnitType) (prim-has-type v t))
 
-(case has-type (CharType)
-  (match v ((CharV c) (and (<= 0 c) (< c 65536))) (_ false)))
+(case has-type (CharType) (prim-has-type v t))
 
-(case has-type (RealType)
-  (match v ((RealV n d) (and (< 0 d) (= (gcd (abs n) d) 1))) (_ false)))
+(case has-type (RealType) (prim-has-type v t))
 
-(case has-type (StringType)
-  (match v ((StringV cs) (valid-chars cs)) (_ false)))
+(case has-type (StringType) (prim-has-type v t))
 
-(case has-type (BVType s w)
-  (match v
-    ((BVV s2 w2 x) (and (and (= s s2) (= w w2)) (and (<= 0 x) (< x (pow2 w)))))
-    (_ false)))
+(case has-type (BVType s w) (prim-has-type v t))
 
-(case has-type (FPType e s)
-  (match v
-    ((FPV e2 s2 x)
-      (and (and (= e e2) (= s s2)) (and (and (<= 0 x) (< x (pow2 (+ e s)))) (= x (fp-canonical e s x)))))
-    (_ false)))
+(case has-type (FPType e s) (prim-has-type v t))
 
-(case has-type (RoundingModeType)
-  (match v ((RoundingModeV _) true) (_ false)))
+(case has-type (RoundingModeType) (prim-has-type v t))
 
 (case has-type (TypeParameter x)
   (match (lookup-type (env-types env) x)
@@ -2281,32 +2374,39 @@ its negation.
 
 (case has-type (SetType u)
   (match v
-    ((SetV _ xs) (and (all-have-type P env xs u) (distinct-values P xs)))
+    ((SetV base xs)
+      (and (= (erase base) (erase (resolve (env-types env) u)))
+        (and (all-have-type P env xs u) (exists ((fuel Int)) (= (distinct-values P fuel xs) (Ok true))))))
     (_ false)))
 
 (case has-type (BagType u)
   (match v
-    ((BagV _ xs) (and (bag-has-type P env xs u) (distinct-values P (bag-elems xs))))
+    ((BagV base xs)
+      (and (= (erase base) (erase (resolve (env-types env) u)))
+        (and (bag-has-type P env xs u) (exists ((fuel Int)) (= (distinct-values P fuel (bag-elems xs)) (Ok true))))))
     (_ false)))
 
 (case has-type (MapType u w)
   (match v
-    ((MapV _ _ xs d)
-      (and (has-type P env d w)
-        (and (map-has-type P env xs u w) (distinct-values P (map-keys xs)))))
+    ((MapV kt vt xs d)
+      (and (and (= (erase kt) (erase (resolve (env-types env) u))) (= (erase vt) (erase (resolve (env-types env) w))))
+       (and (has-type P env d w)
+        (and (map-has-type P env xs u w) (exists ((fuel Int)) (= (distinct-values P fuel (map-keys xs)) (Ok true)))))))
     (_ false)))
 
 (case has-type (FunctionType from to)
   (match v
-    ((ClosureV params _ _)
-      (and (and (= (erase-all (param-types params)) (erase-all from)) (function-has-type P env v from to))
+    ((ClosureV params _ cenv)
+      (and (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-all (resolve-all (env-types env) from)))
+                (function-has-type P env v from to))
         (function-terminates P env v from)))
     (_ false)))
 
 (case has-type (PiType ps to)
   (match v
-    ((ClosureV params _ _)
-      (and (and (= (erase-all (param-types params)) (erase-params ps)) (pi-has-type P env v ps to))
+    ((ClosureV params _ cenv)
+      (and (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-params (resolve-params (env-types env) ps)))
+                (pi-has-type P env v ps to))
         (pi-terminates P env v ps)))
     (_ false)))
 
@@ -2347,16 +2447,22 @@ its negation.
 (define (function-has-type (P Program) (env Env) (f Value) (from (List Type)) (to Type)) Bool
   (forall ((vs (List Value)) (fuel Int) (r Value))
     (or (not (= (apply P fuel f vs) (Ok r)))
-      (and (or (not (have-types P env vs (erase-all from))) (has-type P env r (erase to)))
-        (or (not (have-types P env vs from)) (has-type P env r to))))))
+      (and
+        (or (not (have-types (shape-program P) env vs (erase-all from)))
+          (has-type (shape-program P) env r (erase to)))
+        (and (or (not (have-types P env vs (erase-all from))) (has-type P env r (erase to)))
+          (or (not (have-types P env vs from)) (has-type P env r to)))))))
 
 (define (pi-has-type (P Program) (env Env) (f Value) (ps (List Param)) (to Type)) Bool
   (forall ((vs (List Value)) (fuel Int) (r Value) (bs (List Binding)))
     (or (not (and (= (bind-all (param-ids ps) vs) (Ok bs)) (= (apply P fuel f vs) (Ok r))))
       (and
-        (or (not (have-types P env vs (erase-params ps))) (has-type P env r (erase to)))
-        (or (not (params-have-types P env vs ps))
-          (has-type P (Env (env-types env) (append-env bs (env-vars env))) r to))))))
+        (or (not (have-types (shape-program P) env vs (erase-params ps)))
+          (has-type (shape-program P) env r (erase to)))
+        (and
+          (or (not (have-types P env vs (erase-params ps))) (has-type P env r (erase to)))
+          (or (not (params-have-types P env vs ps))
+            (has-type P (Env (env-types env) (append-env bs (env-vars env))) r to)))))))
 
 ;; under `TotalFunctions`, `f` has a value on every input of the types `from`
 (define (function-terminates (P Program) (env Env) (f Value) (from (List Type))) Bool
@@ -2427,10 +2533,12 @@ its negation.
     ((Nil) true)
     ((Cons c rest) (and (and (<= 0 c) (<= c 196607)) (valid-chars rest)))))
 
-(define (distinct-values (P Program) (xs (List Value))) Bool
+(define (distinct-values (P Program) (fuel Int) (xs (List Value))) (Result Bool)
   (match xs
-    ((Nil) true)
-    ((Cons x rest) (and (= (set-contains P rest x) (Ok false)) (distinct-values P rest)))))
+    ((Nil) (Ok true))
+    ((Cons x rest)
+      (let! ((in (set-contains P fuel rest x)))
+        (if in (Ok false) (distinct-values P fuel rest))))))
 
 (define (bag-elems (xs (List BagEntry))) (List Value)
   (match xs
@@ -2449,13 +2557,29 @@ A proposition is evaluated to a value that holds it, with the environment, as
 a lambda is to a closure: evaluation doesn't look inside it, and nothing
 evaluates differently depending on whether it holds. A quantifier is a
 proposition. Whether a proposition holds is given by its term: a quantifier
-holds when its body holds for all the values of its parameters' types, and
-the connectives, conditions and equalities on propositions are read
-logically. Their operands are expressions that evaluate to Booleans or to
-propositions, for some fuel: an operand holds when it evaluates to `true`, or
-to a proposition that holds. An assumption of a proposition evaluates its body
-without deciding the proposition, which is a matter of types rather than of
-evaluation.
+holds when its body holds for all the values of its parameters' types. The
+operands of the connectives, conditions and equalities on propositions are
+expressions that evaluate to Booleans or to propositions, for some fuel: an
+operand holds when it evaluates to `true`, or to a proposition that holds. An
+assumption of a proposition evaluates its body without deciding the
+proposition, which is a matter of types rather than of evaluation.
+
+A proposition has three truth values, as a Boolean expression has: it holds,
+it fails, or it does neither, as an expression evaluates to `true`, to
+`false`, or to no value. An operand fails when it evaluates to `false`, or to
+a proposition that fails, and it does neither when it has no value, whatever
+the fuel. A quantifier fails when its body fails for some values of its
+parameters' types, and does neither when its body holds or has no value for
+each of them, with no value for some. A proposition reads only the bindings of
+its free variables, which it takes from its environment as a lambda captures
+them, so its truth is the same in all the environments that agree on them.
+The negation of a proposition holds
+when the proposition fails, not when it merely doesn't hold: the negation of
+a quantifier whose body gets stuck, or doesn't terminate, on the only values
+that it doesn't hold for, doesn't hold either. The connectives read their
+operands in order, as those of Booleans evaluate them: a conjunction fails
+when an operand fails and those before it hold, and does neither when one
+does neither and those before it hold.
 
 As evaluation never asks whether a proposition holds, the oracle's answers to
 the questions of types are an equation rather than a recursion only through
@@ -2463,13 +2587,13 @@ types: a refinement holds when its predicate does, and the predicate may be a
 proposition that quantifies over this refinement.
 
 ```inox-sem
-(case eval (Forall params body) (Ok (PropV e env)))
-(case eval (PropAnd exprs) (Ok (PropV e env)))
-(case eval (PropOr exprs) (Ok (PropV e env)))
-(case eval (PropImplies lhs rhs) (Ok (PropV e env)))
-(case eval (PropNot expr) (Ok (PropV e env)))
-(case eval (PropEquals lhs rhs) (Ok (PropV e env)))
-(case eval (PropIf cond thenn elze) (Ok (PropV e env)))
+(case eval (Forall params body) (Ok (PropV e (capture env e))))
+(case eval (PropAnd exprs) (Ok (PropV e (capture env e))))
+(case eval (PropOr exprs) (Ok (PropV e (capture env e))))
+(case eval (PropImplies lhs rhs) (Ok (PropV e (capture env e))))
+(case eval (PropNot expr) (Ok (PropV e (capture env e))))
+(case eval (PropEquals lhs rhs) (Ok (PropV e (capture env e))))
+(case eval (PropIf cond thenn elze) (Ok (PropV e (capture env e))))
 
 (case eval (PropAssume pred body)
   (eval P fuel env body))
@@ -2481,42 +2605,97 @@ proposition that quantifies over this refinement.
     ((PropV t env) (prop-holds P env t))
     (_ false)))
 
-(define (prop-holds (P Program) (env Env) (t Expr)) Bool
-  (match t
-    ((Forall params body)
-      (forall ((vs (List Value)))
-        (or (not (params-have-types P env vs params))
-          (match env
-            ((Env tys vars)
-              (match (bind-all (param-ids params) vs)
-                ((Ok bs) (holds P (Env tys (append-env bs vars)) body))
-                (_ false)))))))
-    ((PropAnd es) (all-hold P env es))
-    ((PropOr es) (some-holds P env es))
-    ((PropImplies l r) (or (not (holds P env l)) (holds P env r)))
-    ((PropNot a) (not (holds P env a)))
-    ((PropEquals l r) (= (holds P env l) (holds P env r)))
-    ((PropIf c a b) (if (holds P env c) (holds P env a) (holds P env b)))
-    ((ExtEquals l r)
-      (exists ((fuel Int) (a Value) (b Value))
-        (and (and (= (eval P fuel env l) (Ok a)) (= (eval P fuel env r) (Ok b))) (ext-equal P a b))))
+;; a Boolean fails when it is `false`, and a proposition when its term does
+(define (value-fails (P Program) (v Value)) Bool
+  (match v
+    ((BoolV b) (not b))
+    ((PropV t env) (prop-fails P env t))
     (_ false)))
+
+(define (prop-holds (P Program) (env Env) (t Expr)) Bool
+  ;; a proposition reads only what it captures of its environment
+  (let ((cenv (capture env t)))
+    (match t
+      ((Forall params body)
+        (forall ((vs (List Value)))
+          (or (not (params-have-types P (capture env (Forall params (BooleanLiteral true))) vs params))
+            (match cenv
+              ((Env tys vars)
+                (match (bind-all (param-ids params) vs)
+                  ((Ok bs) (holds P (Env tys (append-env bs vars)) body))
+                  (_ false)))))))
+      ((PropAnd es) (all-hold P cenv es))
+      ((PropOr es) (some-holds P cenv es))
+      ((PropImplies l r) (or (fails P cenv l) (and (holds P cenv l) (holds P cenv r))))
+      ((PropNot a) (fails P cenv a))
+      ((PropEquals l r)
+        (or (and (holds P cenv l) (holds P cenv r)) (and (fails P cenv l) (fails P cenv r))))
+      ((PropIf c a b)
+        (or (and (holds P cenv c) (holds P cenv a)) (and (fails P cenv c) (holds P cenv b))))
+      ((ExtEquals l r)
+        (exists ((fuel Int) (a Value) (b Value))
+          (and (and (= (eval P fuel cenv l) (Ok a)) (= (eval P fuel cenv r) (Ok b))) (ext-equal P a b))))
+      (_ false))))
+
+(define (prop-fails (P Program) (env Env) (t Expr)) Bool
+  ;; a proposition reads only what it captures of its environment
+  (let ((cenv (capture env t)))
+    (match t
+      ((Forall params body)
+        (exists ((vs (List Value)))
+          (and (params-have-types P (capture env (Forall params (BooleanLiteral true))) vs params)
+            (match cenv
+              ((Env tys vars)
+                (match (bind-all (param-ids params) vs)
+                  ((Ok bs) (fails P (Env tys (append-env bs vars)) body))
+                  (_ false)))))))
+      ((PropAnd es) (some-fails P cenv es))
+      ((PropOr es) (all-fail P cenv es))
+      ((PropImplies l r) (and (holds P cenv l) (fails P cenv r)))
+      ((PropNot a) (holds P cenv a))
+      ((PropEquals l r)
+        (or (and (holds P cenv l) (fails P cenv r)) (and (fails P cenv l) (holds P cenv r))))
+      ((PropIf c a b)
+        (or (and (holds P cenv c) (fails P cenv a)) (and (fails P cenv c) (fails P cenv b))))
+      ((ExtEquals l r)
+        (exists ((fuel Int) (a Value) (b Value))
+          (and (and (= (eval P fuel cenv l) (Ok a)) (= (eval P fuel cenv r) (Ok b)))
+            (not (ext-equal P a b)))))
+      (_ false))))
+
+;; an expression fails when it has a value that does
+(define (fails (P Program) (env Env) (prop Expr)) Bool
+  (exists ((fuel Int) (v Value))
+    (and (= (eval P fuel env prop) (Ok v)) (value-fails P v))))
 
 (define (all-hold (P Program) (env Env) (es (List Expr))) Bool
   (match es
     ((Nil) true)
     ((Cons e rest) (and (holds P env e) (all-hold P env rest)))))
 
+;; some operand holds, and those before it fail
 (define (some-holds (P Program) (env Env) (es (List Expr))) Bool
   (match es
     ((Nil) false)
-    ((Cons e rest) (or (holds P env e) (some-holds P env rest)))))
+    ((Cons e rest) (or (holds P env e) (and (fails P env e) (some-holds P env rest))))))
+
+;; some operand fails, and those before it hold
+(define (some-fails (P Program) (env Env) (es (List Expr))) Bool
+  (match es
+    ((Nil) false)
+    ((Cons e rest) (or (fails P env e) (and (holds P env e) (some-fails P env rest))))))
+
+(define (all-fail (P Program) (env Env) (es (List Expr))) Bool
+  (match es
+    ((Nil) true)
+    ((Cons e rest) (and (fails P env e) (all-fail P env rest)))))
 ```
 
 The equality of values that contain functions is a proposition (`ExtEquals`):
 evaluation never compares closures, and gets stuck where `Equals` would.
 Under `ExtensionalEquality`, two closures are equal when, on every input of the
-first one's parameter types without their refinements, either neither has a
+first one's parameter types without their refinements, with its type
+parameters replaced by what they stand for, either neither has a
 value, whatever the fuel, or both have equal values, for some fuel. They
 differ on an input on which one of them gets stuck and the other has a value,
 as in Inox. Under `NoFunctionEquality`, no two closures are equal. Tuples, and
@@ -2524,7 +2703,7 @@ values of sorts without an equality of their own, are equal when their parts
 are, and other values when `value-eq` says so.
 
 ```inox-sem
-(case eval (ExtEquals lhs rhs) (Ok (PropV e env)))
+(case eval (ExtEquals lhs rhs) (Ok (PropV e (capture env e))))
 
 (define (ext-equal (P Program) (a Value) (b Value)) Bool
   (match a
@@ -2537,7 +2716,8 @@ are, and other values when `value-eq` says so.
                 ((NoFunctionEquality) false)
                 ((ExtensionalEquality)
                   (forall ((vs (List Value)))
-                    (or (not (have-types P cenv vs (erase-all (param-types params))))
+                    (or (not (have-types P (Env (Nil) (Nil)) vs
+                               (erase-all (resolve-all (env-types cenv) (param-types params)))))
                       (or
                         (forall ((fuel Int) (x Value))
                           (and (not (= (apply P fuel a vs) (Ok x))) (not (= (apply P fuel b vs) (Ok x)))))
@@ -2548,9 +2728,9 @@ are, and other values when `value-eq` says so.
     ((TupleV xs) (match b ((TupleV ys) (all-ext-equal P xs ys)) (_ false)))
     ((ADTV c _ xs)
       (match (sort-equality P c)
-        ((Some _) (= (value-eq P a b) (Ok true)))
+        ((Some _) (exists ((fuel Int)) (= (value-eq P fuel a b) (Ok true))))
         ((None) (match b ((ADTV d _ ys) (and (= c d) (all-ext-equal P xs ys))) (_ false)))))
-    (_ (= (value-eq P a b) (Ok true)))))
+    (_ (exists ((fuel Int)) (= (value-eq P fuel a b) (Ok true))))))
 
 (define (all-ext-equal (P Program) (xs (List Value)) (ys (List Value))) Bool
   (match xs
@@ -2561,200 +2741,488 @@ are, and other values when `value-eq` says so.
         ((Cons y more) (and (ext-equal P x y) (all-ext-equal P rest more)))))))
 ```
 
-### Boolean quantifiers
+## Captured environments
 
-A Boolean quantifier `(BoolForall params body)` is Inox's quantifier in its
-Boolean mode, as SMT-LIB's: it evaluates to `true` when `body` evaluates to
-`true` for all the values of the parameters' types, and to `false` as soon as it
-evaluates to `false` for some. Otherwise, it runs out of fuel when the body or a
-type does for some values, and gets stuck when either gets stuck for some, or
-the body evaluates to something else than a Boolean. More fuel never turns
-`false` or `Stuck` into anything else, since `false` takes precedence.
-
-Unlike a proposition's, its parameters' types are checked with the fuel of the
-quantifier, less one (`typed-at`), as the predicates of the types are not parts
-of the quantifier, and a quantifier runs out of fuel without any: a refinement or an invariant holds when it evaluates to
-`true` with that fuel, and runs out of fuel or gets stuck when it does. The
-evaluation of a Boolean quantifier therefore never asks the oracle whether
-something holds, and is a recursion on the fuel. A Boolean quantifier doesn't
-range over functions nor over propositions: it gets stuck on the types of these,
-whose values can't be checked with some fuel.
+A lambda or a proposition evaluates to a value that holds its term and the
+part of the environment that the term uses: the bindings of its free
+variables, without those that other bindings hide, and the types. The kept
+bindings, one for each variable, are in the order of their names. Values of
+the same term are then equal where its free variables have the same values,
+whatever else is in scope and in whichever order the environment binds them,
+and looking up a variable of the term finds what it found in the whole
+environment. `occurs-free x e` holds when the variable `x` occurs in `e`
+outside the binders of `x`: `Let`, the parameters of `Lambda`, `Forall`,
+`PiType` and `SigmaType`, each of which also scopes over the types of the
+parameters after it, and the variable of a `RefinementType`.
 
 ```inox-sem
-(case eval (BoolForall params body)
-  (bool-forall-result P fuel env params body))
+(define (mem-id (x Id) (xs (List Id))) Bool
+  (match xs
+    ((Nil) false)
+    ((Cons y rest) (or (= x y) (mem-id x rest)))))
 
-(define (instance (P Program) (fuel Int) (env Env) (params (List Param)) (vs (List Value)) (body Expr)) (Result Value)
+(define (capture (env Env) (e Expr)) Env
   (match env
-    ((Env tys vars)
-      (let! ((bs (bind-all (param-ids params) vs)))
-        (eval P fuel (Env tys (append-env bs vars)) body)))))
+    ((Env tys vars) (Env tys (sort-bindings (trim-vars e (Nil) vars))))))
 
-;; the instance at `vs`, where `vs` have the types of `params` with one unit of fuel less
-(define (typed-instance (P Program) (fuel Int) (env Env) (params (List Param)) (vs (List Value)) (body Expr)) (Result Value)
-  (match (params-typed-at P (- fuel 1) env vs params)
-    ((Ok true) (instance P fuel env params vs body))
-    ((Ok false) (Ok (BoolV true)))
-    ((Stuck) (Stuck))
-    ((OutOfFuel) (OutOfFuel))))
+;; the bindings in the order of their names, so that what a term captures depends only on the
+;; values of its free variables, not on the order in which the environment binds them
+(define (sort-bindings (bs (List Binding))) (List Binding)
+  (match bs
+    ((Nil) (Nil))
+    ((Cons b rest) (insert-binding b (sort-bindings rest)))))
 
-(define (bool-forall-result (P Program) (fuel Int) (env Env) (params (List Param)) (body Expr)) (Result Value)
-  (if (<= fuel 0)
-    (OutOfFuel)
-    (if (exists ((vs (List Value)))
-          (= (typed-instance P fuel env params vs body) (Ok (BoolV false))))
-      (Ok (BoolV false))
-      (if (exists ((vs (List Value)))
-            (= (typed-instance P fuel env params vs body) (OutOfFuel)))
-        (OutOfFuel)
-        (if (forall ((vs (List Value)))
-              (= (typed-instance P fuel env params vs body) (Ok (BoolV true))))
-          (Ok (BoolV true))
-          (Stuck))))))
+(define (insert-binding (b Binding) (bs (List Binding))) (List Binding)
+  (match bs
+    ((Nil) (Cons b (Nil)))
+    ((Cons c rest)
+      (match b
+        ((Binding x _)
+          (match c
+            ((Binding y _)
+              (if (< x y) (Cons b bs) (Cons c (insert-binding b rest))))))))))
 
-;; `a` and then `b`, where `a` is `true`
-(define (and-then (a (Result Bool)) (b (Result Bool))) (Result Bool)
-  (match a
-    ((Ok true) b)
-    ((Ok false) (Ok false))
-    ((Stuck) (Stuck))
-    ((OutOfFuel) (OutOfFuel))))
+;; the bindings of the free variables of `e`, but those that the bindings before hide
+(define (trim-vars (e Expr) (seen (List Id)) (vars (List Binding))) (List Binding)
+  (match vars
+    ((Nil) (Nil))
+    ((Cons (Binding y v) rest)
+      (if (and (occurs-free y e) (not (mem-id y seen)))
+        (Cons (Binding y v) (trim-vars e (Cons y seen) rest))
+        (trim-vars e (Cons y seen) rest)))))
 
-;; whether `prop` evaluates to `true` with this fuel: as for `holds`, a predicate that is
-;; stuck or that evaluates to another value does not hold; a proposition has no truth value
-;; to compute
-(define (holds-at (P Program) (fuel Int) (env Env) (prop Expr)) (Result Bool)
-  (match (eval P fuel env prop)
-    ((Ok (BoolV b)) (Ok b))
-    ((Ok (PropV _ _)) (Stuck))
-    ((Ok _) (Ok false))
-    ((Stuck) (Ok false))
-    ((OutOfFuel) (OutOfFuel))))
+(define (occurs-free (x Id) (e Expr)) Bool
+  :cases e)
 
-(define (typed-at (P Program) (fuel Int) (env Env) (v Value) (t Type)) (Result Bool)
+(define (occurs-free-exprs (x Id) (es (List Expr))) Bool
+  (match es
+    ((Nil) false)
+    ((Cons e rest) (or (occurs-free x e) (occurs-free-exprs x rest)))))
+
+(define (occurs-free-entries (x Id) (es (List ExprPair))) Bool
+  (match es
+    ((Nil) false)
+    ((Cons (ExprPair a b) rest) (or (or (occurs-free x a) (occurs-free x b)) (occurs-free-entries x rest)))))
+
+(define (occurs-free-type (x Id) (t Type)) Bool
   :cases t)
 
-(case typed-at (IntegerType) (Ok (has-type P env v t)))
-(case typed-at (BooleanType) (Ok (has-type P env v t)))
-(case typed-at (UnitType) (Ok (has-type P env v t)))
-(case typed-at (CharType) (Ok (has-type P env v t)))
-(case typed-at (RealType) (Ok (has-type P env v t)))
-(case typed-at (StringType) (Ok (has-type P env v t)))
-(case typed-at (BVType s w) (Ok (has-type P env v t)))
-(case typed-at (FPType e s) (Ok (has-type P env v t)))
-(case typed-at (RoundingModeType) (Ok (has-type P env v t)))
-(case typed-at (PropType) (Stuck))
-(case typed-at (FunctionType from to) (Stuck))
-(case typed-at (PiType ps to) (Stuck))
+(define (occurs-free-types (x Id) (ts (List Type))) Bool
+  (match ts
+    ((Nil) false)
+    ((Cons t rest) (or (occurs-free-type x t) (occurs-free-types x rest)))))
 
-(case typed-at (TypeParameter x)
-  (match (lookup-type (env-types env) x)
-    ((Some (TypeBinding _ u uenv)) (typed-at P fuel (Env uenv (Nil)) v u))
-    ((None) (Ok (match v ((IntV _) true) (_ false))))))
-
-(case typed-at (TupleType ts)
-  (match v ((TupleV vs) (have-types-at P fuel env vs ts)) (_ (Ok false))))
-
-(case typed-at (SetType u)
-  (match v
-    ((SetV _ xs) (and-then (all-typed-at P fuel env xs u) (Ok (distinct-values P xs))))
-    (_ (Ok false))))
-
-(case typed-at (BagType u)
-  (match v
-    ((BagV _ xs) (and-then (bag-typed-at P fuel env xs u) (Ok (distinct-values P (bag-elems xs)))))
-    (_ (Ok false))))
-
-(case typed-at (MapType u w)
-  (match v
-    ((MapV _ _ xs d)
-      (and-then (typed-at P fuel env d w)
-        (and-then (map-typed-at P fuel env xs u w) (Ok (distinct-values P (map-keys xs))))))
-    (_ (Ok false))))
-
-(case typed-at (SigmaType ps to)
-  (match v
-    ((TupleV vs) (sigma-typed-at P fuel env vs ps to))
-    (_ (Ok false))))
-
-(case typed-at (ADTType s args)
-  (match v
-    ((ADTV c tps vs)
-      (match P
-        ((Program _ cs ss _ _ _)
-          (match (lookup-ctor cs c)
-            ((Ok (Constructor _ s2 fields))
-              (match (lookup-sort ss s)
-                ((Ok (Sort _ tparams inv _))
-                  (and-then (Ok (and (= s s2) (= tps (erase-all (resolve-all (env-types env) args)))))
-                    (and-then (params-typed-at P fuel (Env (bind-types tparams args (env-types env)) (Nil)) vs fields)
-                      (match inv
-                        ((None) (Ok true))
-                        ((Some f) (invariant-at P fuel f args (env-types env) v))))))
-                (_ (Ok false))))
-            (_ (Ok false))))))
-    (_ (Ok false))))
-
-(case typed-at (RefinementType x u prop)
-  (and-then (typed-at P fuel env v u) (holds-at P fuel (env-bind env x v) prop)))
-
-(define (invariant-at (P Program) (fuel Int) (f Id) (args (List Type)) (tenv (List TypeBinding)) (v Value)) (Result Bool)
-  (match (call P fuel f args tenv (Cons v (Nil)))
-    ((Ok (BoolV b)) (Ok b))
-    ((Ok _) (Stuck))
-    ((Stuck) (Stuck))
-    ((OutOfFuel) (OutOfFuel))))
-
-(define (have-types-at (P Program) (fuel Int) (env Env) (vs (List Value)) (ts (List Type))) (Result Bool)
-  (match vs
-    ((Nil) (match ts ((Nil) (Ok true)) (_ (Ok false))))
-    ((Cons v rest)
-      (match ts
-        ((Nil) (Ok false))
-        ((Cons t more) (and-then (typed-at P fuel env v t) (have-types-at P fuel env rest more)))))))
-
-(define (params-typed-at (P Program) (fuel Int) (env Env) (vs (List Value)) (ps (List Param))) (Result Bool)
-  (match vs
-    ((Nil) (match ps ((Nil) (Ok true)) (_ (Ok false))))
-    ((Cons v rest)
-      (match ps
-        ((Nil) (Ok false))
-        ((Cons (Param x t) more)
-          (and-then (typed-at P fuel env v t) (params-typed-at P fuel (env-bind env x v) rest more)))))))
-
-(define (sigma-typed-at (P Program) (fuel Int) (env Env) (vs (List Value)) (ps (List Param)) (to Type)) (Result Bool)
+(define (occurs-free-params (x Id) (ps (List Param))) Bool
   (match ps
-    ((Nil) (match vs ((Cons v (Nil)) (typed-at P fuel env v to)) (_ (Ok false))))
-    ((Cons (Param x t) more)
-      (match vs
-        ((Cons v rest) (and-then (typed-at P fuel env v t) (sigma-typed-at P fuel (env-bind env x v) rest more to)))
-        (_ (Ok false))))))
+    ((Nil) false)
+    ((Cons (Param y t) rest) (or (occurs-free-type x t) (and (not (= x y)) (occurs-free-params x rest))))))
+```
 
-(define (all-typed-at (P Program) (fuel Int) (env Env) (vs (List Value)) (t Type)) (Result Bool)
-  (match vs
-    ((Nil) (Ok true))
-    ((Cons v rest) (and-then (typed-at P fuel env v t) (all-typed-at P fuel env rest t)))))
+```inox-sem
+(case occurs-free (Assume pred1 body1)
+  (or (occurs-free x pred1) (occurs-free x body1)))
 
-(define (bag-typed-at (P Program) (fuel Int) (env Env) (xs (List BagEntry)) (t Type)) (Result Bool)
-  (match xs
-    ((Nil) (Ok true))
-    ((Cons (BagEntry x n) rest)
-      (and-then (Ok (< 0 n)) (and-then (typed-at P fuel env x t) (bag-typed-at P fuel env rest t))))))
+(case occurs-free (Variable id1)
+  (= x id1))
 
-(define (map-typed-at (P Program) (fuel Int) (env Env) (xs (List MapEntry)) (t Type) (u Type)) (Result Bool)
-  (match xs
-    ((Nil) (Ok true))
-    ((Cons (MapEntry k v) rest)
-      (and-then (typed-at P fuel env k t)
-        (and-then (typed-at P fuel env v u) (map-typed-at P fuel env rest t u))))))
+(case occurs-free (Let id1 value1 body1)
+  (or (occurs-free x value1) (and (not (= x id1)) (occurs-free x body1))))
+
+(case occurs-free (Application callee1 args1)
+  (or (occurs-free x callee1) (occurs-free-exprs x args1)))
+
+(case occurs-free (Lambda params1 body1)
+  (or (occurs-free-params x params1) (and (not (mem-id x (param-ids params1))) (occurs-free x body1))))
+
+(case occurs-free (Forall params1 body1)
+  (or (occurs-free-params x params1) (and (not (mem-id x (param-ids params1))) (occurs-free x body1))))
+
+(case occurs-free (UninterpretedCall id1 tps1 args1)
+  (or (occurs-free-types x tps1) (occurs-free-exprs x args1)))
+
+(case occurs-free (Error)
+  false)
+
+(case occurs-free (FunctionInvocation id1 tps1 args1)
+  (or (occurs-free-types x tps1) (occurs-free-exprs x args1)))
+
+(case occurs-free (IfExpr cond1 thenn1 elze1)
+  (or (occurs-free x cond1) (or (occurs-free x thenn1) (occurs-free x elze1))))
+
+(case occurs-free (CharLiteral code1)
+  false)
+
+(case occurs-free (BVLiteral signed1 width1 bits1)
+  false)
+
+(case occurs-free (IntegerLiteral value1)
+  false)
+
+(case occurs-free (FractionLiteral num1 den1)
+  false)
+
+(case occurs-free (FPLiteral exponent1 significand1 bits1)
+  false)
+
+(case occurs-free (BooleanLiteral value1)
+  false)
+
+(case occurs-free (StringLiteral chars1)
+  false)
+
+(case occurs-free (UnitLiteral)
+  false)
+
+(case occurs-free (RoundNearestTiesToEven)
+  false)
+
+(case occurs-free (RoundNearestTiesToAway)
+  false)
+
+(case occurs-free (RoundTowardPositive)
+  false)
+
+(case occurs-free (RoundTowardNegative)
+  false)
+
+(case occurs-free (RoundTowardZero)
+  false)
+
+(case occurs-free (ADT id1 tps1 args1)
+  (or (occurs-free-types x tps1) (occurs-free-exprs x args1)))
+
+(case occurs-free (IsConstructor expr1 id1)
+  (occurs-free x expr1))
+
+(case occurs-free (ADTSelector adt1 selector1)
+  (occurs-free x adt1))
+
+(case occurs-free (Equals lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (And exprs1)
+  (occurs-free-exprs x exprs1))
+
+(case occurs-free (Or exprs1)
+  (occurs-free-exprs x exprs1))
+
+(case occurs-free (Implies lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (Not expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (StringConcat lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (SubString expr1 start1 end1)
+  (or (occurs-free x expr1) (or (occurs-free x start1) (occurs-free x end1))))
+
+(case occurs-free (StringLength expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (Plus lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (Minus lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (UMinus expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (Times lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (Division lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (Remainder lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (Modulo lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (LessThan lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (GreaterThan lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (LessEquals lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (GreaterEquals lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (BVNot expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (BVAnd lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (BVOr lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (BVXor lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (BVShiftLeft lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (BVAShiftRight lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (BVLShiftRight lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (BVNarrowingCast expr1 width1)
+  (occurs-free x expr1))
+
+(case occurs-free (BVWideningCast expr1 width1)
+  (occurs-free x expr1))
+
+(case occurs-free (BVUnsignedToSigned expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (BVSignedToUnsigned expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (BVToInt expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (IntToBV width1 signed1 expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (FPEquals lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (FPAdd rm1 lhs1 rhs1)
+  (or (occurs-free x rm1) (or (occurs-free x lhs1) (occurs-free x rhs1))))
+
+(case occurs-free (FPSub rm1 lhs1 rhs1)
+  (or (occurs-free x rm1) (or (occurs-free x lhs1) (occurs-free x rhs1))))
+
+(case occurs-free (FPUMinus expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (FPFMA rm1 e11 e21 e31)
+  (or (occurs-free x rm1) (or (occurs-free x e11) (or (occurs-free x e21) (occurs-free x e31)))))
+
+(case occurs-free (FPMul rm1 lhs1 rhs1)
+  (or (occurs-free x rm1) (or (occurs-free x lhs1) (occurs-free x rhs1))))
+
+(case occurs-free (FPDiv rm1 lhs1 rhs1)
+  (or (occurs-free x rm1) (or (occurs-free x lhs1) (occurs-free x rhs1))))
+
+(case occurs-free (FPAbs expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (FPMax lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (FPMin lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (FPRound rm1 expr1)
+  (or (occurs-free x rm1) (occurs-free x expr1)))
+
+(case occurs-free (Sqrt rm1 expr1)
+  (or (occurs-free x rm1) (occurs-free x expr1)))
+
+(case occurs-free (FPCast exponent1 significand1 rm1 expr1)
+  (or (occurs-free x rm1) (occurs-free x expr1)))
+
+(case occurs-free (FPFromBinary exponent1 significand1 expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (FPToBV width1 signed1 rm1 expr1)
+  (or (occurs-free x rm1) (occurs-free x expr1)))
+
+(case occurs-free (FPToReal expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (FPLessThan lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (FPGreaterThan lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (FPLessEquals lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (FPGreaterEquals lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (FPIsZero expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (FPIsInfinite expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (FPIsNaN expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (FPIsNegative expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (FPIsPositive expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (FPIsNormal expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (FPIsSubnormal expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (Tuple exprs1)
+  (occurs-free-exprs x exprs1))
+
+(case occurs-free (TupleSelect tuple1 index1)
+  (occurs-free x tuple1))
+
+(case occurs-free (FiniteSet elems1 base1)
+  (or (occurs-free-exprs x elems1) (occurs-free-type x base1)))
+
+(case occurs-free (SetAdd set1 elem1)
+  (or (occurs-free x set1) (occurs-free x elem1)))
+
+(case occurs-free (ElementOfSet elem1 set1)
+  (or (occurs-free x elem1) (occurs-free x set1)))
+
+(case occurs-free (SubsetOf lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (SetIntersection lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (SetUnion lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (SetDifference lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (FiniteBag elems1 base1)
+  (or (occurs-free-entries x elems1) (occurs-free-type x base1)))
+
+(case occurs-free (BagAdd bag1 elem1)
+  (or (occurs-free x bag1) (occurs-free x elem1)))
+
+(case occurs-free (MultiplicityInBag elem1 bag1)
+  (or (occurs-free x elem1) (occurs-free x bag1)))
+
+(case occurs-free (BagIntersection lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (BagUnion lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (BagDifference lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (FiniteMap pairs1 default1 keys1 values1)
+  (or (occurs-free-entries x pairs1) (or (occurs-free x default1) (or (occurs-free-type x keys1) (occurs-free-type x values1)))))
+
+(case occurs-free (MapApply map1 key1)
+  (or (occurs-free x map1) (occurs-free x key1)))
+
+(case occurs-free (MapUpdated map1 key1 value1)
+  (or (occurs-free x map1) (or (occurs-free x key1) (occurs-free x value1))))
+
+(case occurs-free (MapMerge mask1 map11 map21)
+  (or (occurs-free x mask1) (or (occurs-free x map11) (occurs-free x map21))))
+
+(case occurs-free (PropAnd exprs1)
+  (occurs-free-exprs x exprs1))
+
+(case occurs-free (PropOr exprs1)
+  (occurs-free-exprs x exprs1))
+
+(case occurs-free (PropImplies lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (PropNot expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (PropEquals lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (PropIf cond1 thenn1 elze1)
+  (or (occurs-free x cond1) (or (occurs-free x thenn1) (occurs-free x elze1))))
+
+(case occurs-free (PropAssume pred1 body1)
+  (or (occurs-free x pred1) (occurs-free x body1)))
+
+(case occurs-free (ExtEquals lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free-type (IntegerType)
+  false)
+
+(case occurs-free-type (BooleanType)
+  false)
+
+(case occurs-free-type (UnitType)
+  false)
+
+(case occurs-free-type (CharType)
+  false)
+
+(case occurs-free-type (RealType)
+  false)
+
+(case occurs-free-type (StringType)
+  false)
+
+(case occurs-free-type (BVType signed1 width1)
+  false)
+
+(case occurs-free-type (FPType exponent1 significand1)
+  false)
+
+(case occurs-free-type (RoundingModeType)
+  false)
+
+(case occurs-free-type (TypeParameter id1)
+  false)
+
+(case occurs-free-type (TupleType elems1)
+  (occurs-free-types x elems1))
+
+(case occurs-free-type (SetType elem1)
+  (occurs-free-type x elem1))
+
+(case occurs-free-type (BagType elem1)
+  (occurs-free-type x elem1))
+
+(case occurs-free-type (MapType from1 to1)
+  (or (occurs-free-type x from1) (occurs-free-type x to1)))
+
+(case occurs-free-type (FunctionType from1 to1)
+  (or (occurs-free-types x from1) (occurs-free-type x to1)))
+
+(case occurs-free-type (ADTType sort1 args1)
+  (occurs-free-types x args1))
+
+(case occurs-free-type (RefinementType id1 base1 prop1)
+  (or (occurs-free-type x base1) (and (not (= x id1)) (occurs-free x prop1))))
+
+(case occurs-free-type (PropType)
+  false)
+
+(case occurs-free-type (PiType params1 to1)
+  (or (occurs-free-params x params1) (and (not (mem-id x (param-ids params1))) (occurs-free-type x to1))))
+
+(case occurs-free-type (SigmaType params1 to1)
+  (or (occurs-free-params x params1) (and (not (mem-id x (param-ids params1))) (occurs-free-type x to1))))
+
 ```
 
 ## Equivalent values
 
 Evaluation gives a lambda the closure of its parameters, its body and the
-whole environment: `x => x` and `y => y` evaluate to two closures, and so does
-`x => x` where different variables are in scope. Nothing in the semantics
-tells such closures apart, as it never compares closures as texts: evaluation
+values of its free variables: `x => x` and `y => y` evaluate to two closures,
+and so does `x => y` where `y` has two different values that are equivalent.
+Nothing in the semantics tells such closures apart, as it never compares closures as texts: evaluation
 doesn't compare them, and their propositional equality compares them on their
 inputs.
 
@@ -2762,8 +3230,10 @@ Two expressions match when they are the same up to the names of their bound
 variables. Matching them gives the pairs of their free variables, which no
 binder of theirs pairs, at the positions where they occur. The types that an
 expression gives to a call, a constructor, a set, a bag or a map are also the
-same texts, as values and the environments of calls hold them: only the types
-of parameters, in lambdas, quantifiers and types, are matched up to names.
+same texts, as values and the environments of calls hold them, and so are the
+type arguments of an ADT type, which the typing of its values binds for the
+fields and gives to the invariant: only the types of parameters, in lambdas,
+quantifiers and types, are matched up to names.
 
 ```inox-sem
 (datatype IdPair
@@ -2798,6 +3268,16 @@ of parameters, in lambdas, quantifiers and types, are matched up to names.
       (match qs
         ((Nil) rho)
         ((Cons (Param y _) qs2) (Cons (IdPair x y) (bind-pairs ps2 qs2 rho)))))))
+
+;; the last parameters come first, as the typing of the values of a Sigma type
+;; binds each parameter for the next ones and for the last type
+(define (bind-pairs-seq (ps (List Param)) (qs (List Param)) (rho (List IdPair))) (List IdPair)
+  (match ps
+    ((Nil) rho)
+    ((Cons (Param x _) ps2)
+      (match qs
+        ((Nil) rho)
+        ((Cons (Param y _) qs2) (bind-pairs-seq ps2 qs2 (Cons (IdPair x y) rho)))))))
 
 (define (pair-expr (rho (List IdPair)) (e Expr) (f Expr)) (Option (List IdPair))
   :cases e)
@@ -2861,8 +3341,6 @@ of parameters, in lambdas, quantifiers and types, are matched up to names.
 (case pair-expr (ExtEquals lhs1 rhs1)
   (match f ((ExtEquals lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
 
-(case pair-expr (BoolForall params1 body1)
-  (match f ((BoolForall params2 body2) (join-pairs (pair-params rho params1 params2) (pair-expr (bind-pairs params1 params2 rho) body1 body2))) (_ (None))))
 
 (case pair-expr (UninterpretedCall id1 tps1 args1)
   (match f ((UninterpretedCall id2 tps2 args2) (join-pairs (pairs-if (= id1 id2)) (join-pairs (join-pairs (pairs-if (= tps1 tps2)) (pair-types rho tps1 tps2)) (pair-exprs rho args1 args2)))) (_ (None))))
@@ -3225,7 +3703,7 @@ of parameters, in lambdas, quantifiers and types, are matched up to names.
   (match u ((FunctionType from2 to2) (join-pairs (pair-types rho from1 from2) (pair-type rho to1 to2))) (_ (None))))
 
 (case pair-type (ADTType sort1 args1)
-  (match u ((ADTType sort2 args2) (join-pairs (pairs-if (= sort1 sort2)) (pair-types rho args1 args2))) (_ (None))))
+  (match u ((ADTType sort2 args2) (join-pairs (pairs-if (= sort1 sort2)) (join-pairs (pairs-if (= args1 args2)) (pair-types rho args1 args2)))) (_ (None))))
 
 (case pair-type (RefinementType id1 base1 prop1)
   (match u ((RefinementType id2 base2 prop2) (join-pairs (pair-type rho base1 base2) (pair-expr (Cons (IdPair id1 id2) rho) prop1 prop2))) (_ (None))))
@@ -3237,7 +3715,7 @@ of parameters, in lambdas, quantifiers and types, are matched up to names.
   (match u ((PiType params2 to2) (join-pairs (pair-params rho params1 params2) (pair-type (bind-pairs params1 params2 rho) to1 to2))) (_ (None))))
 
 (case pair-type (SigmaType params1 to1)
-  (match u ((SigmaType params2 to2) (join-pairs (pair-params rho params1 params2) (pair-type (bind-pairs params1 params2 rho) to1 to2))) (_ (None))))
+  (match u ((SigmaType params2 to2) (join-pairs (pair-params rho params1 params2) (pair-type (bind-pairs-seq params1 params2 rho) to1 to2))) (_ (None))))
 ```
 
 Two values are equivalent when they are the same up to the closures and the
@@ -3357,32 +3835,26 @@ nothing of the types, so none of them is about types.
     ((Stuck) (match s ((Stuck) true) (_ false)))
     ((OutOfFuel) (match s ((OutOfFuel) true) (_ false)))))
 
-(define (respects-value-eq (P Program) (a Value) (b Value) (a2 Value) (b2 Value)) Bool
+(define (respects-value-eq (P Program) (fuel Int) (a Value) (b Value) (a2 Value) (b2 Value)) Bool
   (or (not (and (equiv-value a a2) (equiv-value b b2)))
-    (= (value-eq P a b) (value-eq P a2 b2))))
+    (= (value-eq P fuel a b) (value-eq P fuel a2 b2))))
 
-(define (respects-set-contains (P Program) (xs (List Value)) (v Value) (ys (List Value)) (w Value)) Bool
+(define (respects-set-contains (P Program) (fuel Int) (xs (List Value)) (v Value) (ys (List Value)) (w Value)) Bool
   (or (not (and (equiv-values xs ys) (equiv-value v w)))
-    (= (set-contains P xs v) (set-contains P ys w))))
+    (= (set-contains P fuel xs v) (set-contains P fuel ys w))))
 
-(define (respects-subset (P Program) (xs (List Value)) (ys (List Value)) (xs2 (List Value)) (ys2 (List Value))) Bool
+(define (respects-subset (P Program) (fuel Int) (xs (List Value)) (ys (List Value)) (xs2 (List Value)) (ys2 (List Value))) Bool
   (or (not (and (equiv-values xs xs2) (equiv-values ys ys2)))
-    (= (subset P xs ys) (subset P xs2 ys2))))
+    (= (subset P fuel xs ys) (subset P fuel xs2 ys2))))
 
-(define (respects-bag-get (P Program) (xs (List BagEntry)) (v Value) (ys (List BagEntry)) (w Value)) Bool
+(define (respects-bag-get (P Program) (fuel Int) (xs (List BagEntry)) (v Value) (ys (List BagEntry)) (w Value)) Bool
   (or (not (and (equiv-bag xs ys) (equiv-value v w)))
-    (= (bag-get P xs v) (bag-get P ys w))))
+    (= (bag-get P fuel xs v) (bag-get P fuel ys w))))
 
-(define (respects-map-get (P Program) (xs (List MapEntry)) (k Value) (d Value)
+(define (respects-map-get (P Program) (fuel Int) (xs (List MapEntry)) (k Value) (d Value)
     (ys (List MapEntry)) (l Value) (e Value)) Bool
   (or (not (and (equiv-map xs ys) (and (equiv-value k l) (equiv-value d e))))
-    (equiv-result (map-get P xs k d) (map-get P ys l e))))
-
-;; a Boolean quantifier is to its environment what a lambda is
-(define (respects-quantifier (P Program) (fuel Int) (env Env) (params (List Param)) (body Expr)
-    (env2 Env) (params2 (List Param)) (body2 Expr)) Bool
-  (or (not (equiv-value (ClosureV params body env) (ClosureV params2 body2 env2)))
-    (= (bool-forall-result P fuel env params body) (bool-forall-result P fuel env2 params2 body2))))
+    (equiv-result (map-get P fuel xs k d) (map-get P fuel ys l e))))
 ```
 
 ## The language of the blocks
@@ -3409,8 +3881,8 @@ path relative to it, and may then use two more forms:
 - `(extend-datatype Name (Ctor (field Type) ...) ...)` adds constructors to a
   datatype of an imported file; a function defined by `:cases` on it then
   needs a case for each of them too. `eval` on expressions, `value-eq` on values
-  and `has-type` on types are defined by `:cases`, so that an extension can
-  add expressions, values and types.
+  and `has-type`, `erase` and `pair-type` on types are defined by `:cases`, so
+  that an extension can add expressions, values and types.
 - Extending `Result` adds outcomes of evaluation, which `let!` propagates as it
   does `Stuck` and `OutOfFuel`. They can't hold a value of the result's type.
 
