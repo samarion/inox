@@ -77,7 +77,10 @@ trait TemplateGenerator { self: Templates =>
     * says so: `{ r | r == forall xs. p }`, as for the executable equivalences of the encoded
     * collections, whose bodies evaluate and whose quantifiers are stated by the truth that the
     * path of a call needs (see [[typingByTruth]]). */
-  protected def refinedQuantifier(id: Identifier): Option[(ValDef, Forall)] = getFunction(id).returnType match {
+  protected def refinedQuantifier(id: Identifier): Option[(ValDef, Forall)] = refinedForall(getFunction(id).returnType)
+
+  // the quantifier that the refined Boolean type `tpe` says its values are: `{ r | r == forall xs. p }`
+  private def refinedForall(tpe: Type): Option[(ValDef, Forall)] = tpe match {
     case RefinementType(r, Equals(v: Variable, q: Forall)) if v == r.toVariable => Some((r, q))
     case RefinementType(r, Equals(q: Forall, v: Variable)) if v == r.toVariable => Some((r, q))
     case _ => None
@@ -90,18 +93,20 @@ trait TemplateGenerator { self: Templates =>
   protected def equivalenceOf(id: Identifier, tps: Seq[Type], args: Seq[Expr]): Expr = {
     val call = FunctionInvocation(id, tps, args)
     if (inlinedEquality(id)) call.inlined
-    else refinedQuantifier(id) match {
-      case Some(_) =>
-        val tfd = call.tfd
-        tfd.returnType match {
-          case RefinementType(r, Equals(v: Variable, q: Forall)) if v == r.toVariable =>
-            exprOps.freshenLocals(exprOps.replaceFromSymbols((tfd.params.map(_.toVariable) zip args).toOrderedMap, q))
-          case RefinementType(r, Equals(q: Forall, v: Variable)) if v == r.toVariable =>
-            exprOps.freshenLocals(exprOps.replaceFromSymbols((tfd.params.map(_.toVariable) zip args).toOrderedMap, q))
-          case _ => call
-        }
-      case None => call
-    }
+    else refinedForall(call.tfd.returnType).map { case (_, q) =>
+      exprOps.freshenLocals(exprOps.replaceFromSymbols((call.tfd.params.map(_.toVariable) zip args).toOrderedMap, q))
+    }.getOrElse(call)
+  }
+
+  /** The parameters, the quantified variables and the body of the equivalence `id` at `tps`, if it
+    * quantifies at its top: `eqv(r1, r2) = forall xs. p(r1, r2, xs)`. */
+  protected def quantifiedBody(id: Identifier, tps: Seq[Type]): Option[(Seq[ValDef], Seq[ValDef], Expr)] = {
+    val tfd = getFunction(id, tps)
+    val forall = if (inlinedEquality(id)) tfd.fullBody match {
+      case f: Forall => Some(f)
+      case _ => None
+    } else refinedForall(tfd.returnType).map(_._2)
+    forall.collect { case Forall(vds, prop) if tfd.params.size == 2 => (tfd.params, vds, prop) }
   }
 
   /** Whether the equivalence `id` of a quotient quantifies: its body is a quantifier that is
@@ -254,9 +259,6 @@ trait TemplateGenerator { self: Templates =>
     case _ => false
   }
 
-  /** The class of the representation `rep` in the quotient `tpe`, the application of the function
-    * of `tpe` that maps a representation, a value of the datatype of `tpe` in the underlying solver,
-    * to the representative of its class. */
   /** The quotient type whose representations the function `id` of the underlying solver maps to
     * their classes, if it is such a function (see [[quotientClass]]). */
   def quotientClassOf(id: Identifier): Option[ADTType] =
@@ -267,6 +269,9 @@ trait TemplateGenerator { self: Templates =>
   def callRepresentationOf(id: Identifier): Option[(Identifier, Seq[Type])] =
     quotientCallFunctions.collectFirst { case ((f, tps), (`id`, _)) => (f, tps) }
 
+  /** The class of the representation `rep` in the quotient `tpe`, the application of the function
+    * of `tpe` that maps a representation, a value of the datatype of `tpe` in the underlying solver,
+    * to the representative of its class. */
   protected def quotientClass(tpe: ADTType, rep: Expr): Expr = {
     val (id, ft) = quotientFunctions.getOrElseUpdate(tpe,
       (FreshIdentifier("abs" + tpe.id.name, true), FunctionType(Seq(tpe), tpe)))
@@ -801,54 +806,17 @@ trait TemplateGenerator { self: Templates =>
     /** The reads of the representatives of the values of quotients under each path. */
     val quotientReads: MutableMap[(Variable, Expr), Variable] = MutableOrderedMap.empty
 
+    /** Registers what the clauses say of the value `arg` of the quotient `tpe` under `guardVar`, of
+      * which `constraint` gives the encoding (see [[QuotientTemplates]]). */
+    def storeQuotientTyping(guardVar: Variable, tpe: ADTType, arg: Expr)(constraint: (Expr => Encoded) => TemplateInstantiator): Unit = {
+      val encoder: Expr => Encoded = mkEncoder(localSubst)
+      types = types `merge` (encodedCond(guardVar) -> Typing(tpe, encoder(arg), constraint(encoder)))
+    }
+
     /** Registers `abs`, the value of a quotient of type `tpe` built from the representation `rep`
-      * under `guardVar`, which is related to the other values of its type that are built so (see
-      * [[QuotientTemplates]]). */
-    def storeQuotient(guardVar: Variable, tpe: ADTType, rep: Expr, abs: Expr, built: Boolean): Unit = {
-      val b = encodedCond(guardVar)
-      val encoder = mkEncoder(localSubst)
-      types = types `merge` (b -> Typing(tpe, encoder(rep), QuotientValue(encoder(abs), built)))
-    }
-
-    /** Registers `value` as a representation of the quotient `tpe` under `guardVar`, which is read
-      * as itself and isn't related to the values of its type (see [[QuotientTemplates]]). */
-    def storeQuotientComparison(guardVar: Variable, tpe: ADTType, v1: Expr, v2: Expr, pol: Option[Boolean]): Unit = {
-      val b = encodedCond(guardVar)
-      val encoder: Expr => Encoded = mkEncoder(localSubst)
-      types = types `merge` (b -> Typing(tpe, encoder(v1), QuotientCompared(encoder(v2), pol)))
-    }
-
-    def storeQuotientFields(guardVar: Variable, tpe: ADTType, rep: Expr, fields: Seq[(Identifier, Expr)]): Unit = {
-      val b = encodedCond(guardVar)
-      val encoder: Expr => Encoded = mkEncoder(localSubst)
-      types = types `merge` (b -> Typing(tpe, encoder(rep), QuotientFields(fields.map(p => p._1 -> encoder(p._2)))))
-    }
-
-    def storeQuotientHeld(guardVar: Variable, tpe: ADTType, container: Expr, fields: Seq[(Identifier, Expr)]): Unit = {
-      val b = encodedCond(guardVar)
-      val encoder: Expr => Encoded = mkEncoder(localSubst)
-      types = types `merge` (b -> Typing(tpe, encoder(container), QuotientHeld(fields.map(p => p._1 -> encoder(p._2)))))
-    }
-
-    def storeQuotientHolds(guardVar: Variable, tpe: ADTType, rep: Expr, values: Seq[Expr]): Unit = {
-      val b = encodedCond(guardVar)
-      val encoder: Expr => Encoded = mkEncoder(localSubst)
-      types = types `merge` (b -> Typing(tpe, encoder(rep), QuotientHolds(values.map(encoder))))
-    }
-
-    def storeQuotientRepresentation(guardVar: Variable, tpe: ADTType, value: Expr): Unit = {
-      val b = encodedCond(guardVar)
-      val encoder = mkEncoder(localSubst)
-      types = types `merge` (b -> Typing(tpe, encoder(value), QuotientResult(encoder(value))))
-    }
-
-    /** Registers `rep`, the read of the representative of the value `value` of the quotient `tpe`
-      * under `guardVar`, which is defined once the value is known (see [[QuotientTemplates]]). */
-    def storeQuotientRead(guardVar: Variable, tpe: ADTType, value: Expr, rep: Expr, built: Boolean): Unit = {
-      val b = encodedCond(guardVar)
-      val encoder = mkEncoder(localSubst)
-      types = types `merge` (b -> Typing(tpe, encoder(value), QuotientRead(encoder(rep), built)))
-    }
+      * under `guardVar`, which is related to the other values of its type that are built so. */
+    def storeQuotient(guardVar: Variable, tpe: ADTType, rep: Expr, abs: Expr, built: Boolean): Unit =
+      storeQuotientTyping(guardVar, tpe, rep)(enc => QuotientValue(enc(abs), built))
 
     @inline def localSubst: Map[Variable, Encoded] =
       substMap ++ uninterpretedSubst ++ condVars ++ exprVars ++ lambdas.map(_.ids)
@@ -914,10 +882,6 @@ trait TemplateGenerator { self: Templates =>
     polarity: Option[Boolean] = None,
     facts: Set[Expr] = OrderedSet.empty
   ): (Expr, TemplateClauses) = {
-    exprOps.preTraversal {
-      case _ =>
-    } (expr)
-
     val builder = new Builder(pathVar, substMap)
     import builder._
 
@@ -956,7 +920,7 @@ trait TemplateGenerator { self: Templates =>
             builder.storeExpr(value)
             builder.storeDefinition(pathVar, value, re)
         }
-        builder.storeQuotientRead(pathVar, e.getType.asInstanceOf[ADTType], re, newExpr, built)
+        builder.storeQuotientTyping(pathVar, e.getType.asInstanceOf[ADTType], re)(enc => QuotientRead(enc(newExpr), built))
         newExpr
       })
       }
@@ -1222,7 +1186,7 @@ trait TemplateGenerator { self: Templates =>
           adt.getConstructor.fields.exists(vd => isQuotientType(vd.getType)) =>
         val rr = ADT(id, tps, args.map(rec(pathVar, _, None)))
         val held = (adt.getConstructor.fields zip rr.args).collect { case (vd, arg) if isQuotientType(vd.getType) => (vd.id, arg) }
-        storeQuotientHeld(pathVar, adt.getType.asInstanceOf[ADTType], rr, held)
+        storeQuotientTyping(pathVar, adt.getType.asInstanceOf[ADTType], rr)(enc => QuotientHeld(held.map(p => p._1 -> enc(p._2))))
         rr
 
       case adt @ ADT(id, tps, args) if isQuotientType(adt.getType) =>
@@ -1253,7 +1217,8 @@ trait TemplateGenerator { self: Templates =>
           (vd, arg) <- tpe.getSort.constructors.find(_.id == id).get.fields zip rr.args
           if isQuotientType(vd.getType)
         } yield (vd.id, arg)
-        if (quotientFields.nonEmpty) storeQuotientFields(pathVar, tpe, rr, quotientFields)
+        if (quotientFields.nonEmpty)
+          storeQuotientTyping(pathVar, tpe, rr)(enc => QuotientFields(quotientFields.map(p => p._1 -> enc(p._2))))
         // as are the values of other quotients that it holds deeper, such as the elements of the
         // tree of an encoded set, which are related to the values of their types at once
         val direct = quotientFields.map(_._2).toOrderedSet
@@ -1261,7 +1226,7 @@ trait TemplateGenerator { self: Templates =>
           case v: Variable if isQuotientType(v.getType) && v.getType != tpe && !direct(v) => OrderedSet(v)
           case _ => OrderedSet.empty
         } (rr)
-        if (deeper.nonEmpty) storeQuotientHolds(pathVar, tpe, rr, deeper.toSeq)
+        if (deeper.nonEmpty) storeQuotientTyping(pathVar, tpe, rr)(enc => QuotientHolds(deeper.toSeq.map(enc)))
         quotientBuilds(newExpr) = rr
         // the construction fails unless the value satisfies the sort's invariant (see below)
         if (guard(adt).isDefined && !guard(adt).exists(factsOf(pathVar))) constructionInvariant(rr).foreach { inv =>
@@ -1311,7 +1276,7 @@ trait TemplateGenerator { self: Templates =>
           case _ =>
         }
         storeGuarded(pathVar, Equals(newExpr, definition), "quotient-equality")
-        storeQuotientComparison(pathVar, tpe, re1, re2, known)
+        storeQuotientTyping(pathVar, tpe, re1)(enc => QuotientCompared(enc(re2), known))
         newExpr
 
       case sel @ ADTSelector(e, id) if isQuotientType(e.getType) && !plainQuotientReads && !isReadRepresentation(e) =>
@@ -1643,7 +1608,7 @@ trait TemplateGenerator { self: Templates =>
           .filter(_ => generator == FreeGenerator)
           .map(_.applied(Seq(expr)))
         val nested = state.representations(adt.id)
-        if (generator == FreeGenerator && sort.definition.isQuotient && nested) storeQuotientRepresentation(pathVar, adt, expr)
+        if (generator == FreeGenerator && sort.definition.isQuotient && nested) storeQuotientTyping(pathVar, adt, expr)(enc => QuotientResult(enc(expr)))
         val fieldState = if (sort.definition.isQuotient) state.copy(representations = state.representations + adt.id) else state
         val quotientInvariant = (Option.when(generator == FreeGenerator && sort.definition.isQuotient && !nested) {
             // A free value of a quotient is the class of its representative, which relates it to

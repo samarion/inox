@@ -224,9 +224,8 @@ abstract class RecursiveEvaluator(override val program: Program,
 
   private def structurallyEqual(v1: Expr, v2: Expr)(using rctx: RC, gctx: GC): Boolean = (v1, v2) match {
     // the values of a quotient are equal when their representations are equivalent
-    case (ADT(id1, tps, Seq(r1)), ADT(_, _, Seq(r2))) if hasCustomEqualities && getSort(getConstructor(id1).sort).isQuotient =>
-      val sort = getSort(getConstructor(id1).sort)
-      e(FunctionInvocation(sort.quotient.get.id, tps, Seq(r1, r2))) match {
+    case (adt @ ADT(_, tps, Seq(r1)), ADT(_, _, Seq(r2))) if hasCustomEqualities && adt.getConstructor.sort.definition.isQuotient =>
+      e(FunctionInvocation(adt.getConstructor.sort.definition.quotient.get.id, tps, Seq(r1, r2))) match {
         case BooleanLiteral(b) => b
         case v => throw EvalError(typeErrorMsg(v, BooleanType()))
       }

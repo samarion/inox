@@ -22,8 +22,10 @@ private class SetTheory[Trees <: ast.Trees](val trees: Trees) {
   import trees._
   import trees.dsl._
 
-  // A set is the class of a tree of its elements, which is no quotient: the solver compares the
-  // sets and not the trees they are built from, and reading a set gives its whole tree at once.
+  // A set is the class of a tree of its elements, under the equivalence of the trees that have
+  // the same elements. The tree is a sort of its own, so that the operations of sets build a tree
+  // from the trees of their operands, and only the sets that the program holds are values of the
+  // quotient.
   val SetID = FreshIdentifier("Set")
   val TreeID = FreshIdentifier("SetTree")
   val SumID = FreshIdentifier("Sum")
@@ -85,20 +87,6 @@ private class SetTheory[Trees <: ast.Trees](val trees: Trees) {
   })
   }
 
-  val AddID = FreshIdentifier("add")
-  val Add = mkFunDef(AddID)("T") { case Seq(aT) => (
-    Seq("set" :: Set(aT), "x" :: aT), Set(aT), {
-    case Seq(set, x) => Wrap(aT)(Sum(aT)(set.getField(tree), Elem(aT)(x)))
-  })
-  }
-
-  val UnionID = FreshIdentifier("union")
-  val Union = mkFunDef(UnionID)("T") { case Seq(aT) => (
-    Seq("s1" :: Set(aT), "s2" :: Set(aT)), Set(aT), {
-    case Seq(s1, s2) => Wrap(aT)(Sum(aT)(s1.getField(tree), s2.getField(tree)))
-  })
-  }
-
   val TreeDifferenceID = FreshIdentifier("treeDifference")
   val TreeDifference = mkFunDef(TreeDifferenceID)("T") { case Seq(aT) => (
     Seq("s1" :: Tree(aT), "s2" :: Tree(aT)), Tree(aT), {
@@ -117,13 +105,6 @@ private class SetTheory[Trees <: ast.Trees](val trees: Trees) {
   })
   }
 
-  val DifferenceID = FreshIdentifier("difference")
-  val Difference = mkFunDef(DifferenceID)("T") { case Seq(aT) => (
-    Seq("s1" :: Set(aT), "s2" :: Set(aT)), Set(aT), {
-    case Seq(s1, s2) => Wrap(aT)(E(TreeDifferenceID)(aT)(s1.getField(tree), s2.getField(tree)))
-  })
-  }
-
   val TreeIntersectID = FreshIdentifier("treeIntersect")
   val TreeIntersect = mkFunDef(TreeIntersectID)("T") { case Seq(aT) => (
     Seq("s1" :: Tree(aT), "s2" :: Tree(aT)), Tree(aT), {
@@ -137,13 +118,6 @@ private class SetTheory[Trees <: ast.Trees](val trees: Trees) {
         s1
       }
     }
-  })
-  }
-
-  val IntersectID = FreshIdentifier("intersect")
-  val Intersect = mkFunDef(IntersectID)("T") { case Seq(aT) => (
-    Seq("s1" :: Set(aT), "s2" :: Set(aT)), Set(aT), {
-    case Seq(s1, s2) => Wrap(aT)(E(TreeIntersectID)(aT)(s1.getField(tree), s2.getField(tree)))
   })
   }
 
@@ -205,8 +179,7 @@ private class SetTheory[Trees <: ast.Trees](val trees: Trees) {
     )
   }
 
-  val extraFunctions = Seq(TreeContains, Contains, Remove, Add, Union, TreeDifference, Difference,
-    TreeIntersect, Intersect, Included, SetEquals, Subset)
+  val extraFunctions = Seq(TreeContains, Contains, Remove, TreeDifference, TreeIntersect, Included, SetEquals, Subset)
   val extraSorts = Seq(setSort, treeSort)
 }
 
@@ -304,23 +277,11 @@ def setDec(sourceProgram: Program)
       case ADT(LeafID, Seq(tpe), Seq()) =>
         FiniteSet(Seq.empty, transform(tpe)).copiedFrom(e)
 
-      case FunctionInvocation(AddID, _, Seq(set, elem)) =>
-        SetAdd(transform(set), transform(elem)).copiedFrom(e)
-
       case FunctionInvocation(ContainsID, _, Seq(set, elem)) =>
         ElementOfSet(transform(elem), transform(set)).copiedFrom(e)
 
       case FunctionInvocation(SubsetID, _, Seq(s1, s2)) =>
         SubsetOf(transform(s1), transform(s2)).copiedFrom(e)
-
-      case FunctionInvocation(IntersectID, _, Seq(s1, s2)) =>
-        SetIntersection(transform(s1), transform(s2)).copiedFrom(e)
-
-      case FunctionInvocation(UnionID, _, Seq(s1, s2)) =>
-        SetUnion(transform(s1), transform(s2)).copiedFrom(e)
-
-      case FunctionInvocation(DifferenceID, _, Seq(s1, s2)) =>
-        SetDifference(transform(s1), transform(s2)).copiedFrom(e)
 
       case _ => super.transform(e)
     }

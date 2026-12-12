@@ -61,15 +61,16 @@ import scala.collection.mutable.{Map => MutableMap}
   */
 trait QuotientTemplates { self: Templates =>
 
-  /** The symbol of the representative that is read of each value of a quotient that no instance
-    * of a template makes a part of (see [[Templates.Instantiation]]), which push and pop leave
-    * as they are. */
-  private[unrolling] val quotientReadSymbols: scala.collection.mutable.Map[(Encoded, Boolean), Encoded] =
-    inox.collections.MutableOrderedMap.empty
   import context.{given, _}
   import program._
   import program.trees._
   import program.symbols.{given, _}
+
+  /** The symbol of the representative that is read of each value of a quotient that no instance
+    * of a template makes a part of (see [[Templates.Instantiation]]), which push and pop leave
+    * as they are. */
+  private[unrolling] val quotientReadSymbols: MutableMap[(Encoded, Boolean), Encoded] =
+    MutableOrderedMap.empty
 
   /** The caches of the quotient templates, which push and pop leave as they are. */
   private object quotientCaches {
@@ -432,20 +433,8 @@ trait QuotientTemplates { self: Templates =>
 
   /** The parameters, the quantified variables and the body of the equivalence of the quotient
     * type `tpe`, if it quantifies at its top: `eqv(r1, r2) = forall xs. p(r1, r2, xs)`. */
-  private def quantifiedEquivalence(tpe: ADTType): Option[(Seq[ValDef], Seq[ValDef], Expr)] = {
-    val eqv = tpe.getSort.definition.quotient.get
-    val tfd = getFunction(eqv.id, tpe.tps)
-    if (tfd.params.size != 2) None
-    else if (inlinedEquality(eqv.id)) tfd.fullBody match {
-      case Forall(vds, prop) => Some((tfd.params, vds, prop))
-      case _ => None
-    } else tfd.returnType match {
-      case RefinementType(r, Equals(v: Variable, Forall(vds, prop))) if v == r.toVariable => Some((tfd.params, vds, prop))
-      case RefinementType(r, Equals(Forall(vds, prop), v: Variable)) if v == r.toVariable => Some((tfd.params, vds, prop))
-      case _ => None
-    }
-  }
-
+  private def quantifiedEquivalence(tpe: ADTType): Option[(Seq[ValDef], Seq[ValDef], Expr)] =
+    quantifiedBody(tpe.getSort.definition.quotient.get.id, tpe.tps)
 
   /** The values of the model of the representations that the values of `pair` are built from. */
   private def modelRepresentations(pair: QuotientPair, value: (Encoded, Type) => Option[Expr]): Option[(Expr, Expr)] = {
@@ -501,10 +490,6 @@ trait QuotientTemplates { self: Templates =>
     }
   }
 
-  // whether the pairs of values are related as they are registered, rather than when a model
-  // needs it (to compare the two)
-  private val eagerPairs: Boolean = java.lang.Boolean.getBoolean("inox.quotient.eager")
-
   private val structural: MutableMap[Type, Boolean] = MutableOrderedMap.empty
 
   /** Whether equal values of type `tpe` have the same structure in the underlying solver. */
@@ -531,7 +516,7 @@ trait QuotientTemplates { self: Templates =>
     * not be. The other half follows if a later model makes the other choice. This keeps the
     * equivalence away from the pairs that no model reaches, and says it at a known polarity. */
   protected def modelQuotients(holds: Encoded => Option[Boolean], value: (Encoded, Type) => Option[Expr],
-                               proof: Boolean, equivalent: (ADTType, Expr, Expr) => Option[Boolean] = (_, _, _) => None,
+                               equivalent: (ADTType, Expr, Expr) => Option[Boolean] = (_, _, _) => None,
                                evaluated: Expr => Option[Boolean] = _ => None): Clauses = {
     val cache = MutableOrderedMap.empty[Encoded, Option[Boolean]]
     def cached(e: Encoded): Option[Boolean] = cache.getOrElseUpdate(e, holds(e))
@@ -563,15 +548,10 @@ trait QuotientTemplates { self: Templates =>
          if cached(b1) != Some(false) && cached(b2) != Some(false)) {
       val related = quotientManager.state.get.halves
       val compared = quotientManager.state.get.compared
-      // The model of a proof check is no model of the query: its distinct values are free to
-      // be, and only those it makes equal are told that they must be equivalent.
       // Where the values don't say (of a type parameter), the model's equality of the two does:
       // otherwise the half of equal values would be instantiated at a new point in each round,
       // where the model keeps them distinct and the element type has no bound.
-      val needed = (same(pair).orElse(modelEqual(pair)) match {
-        case Some(equal) => if (proof) Seq.empty else Seq(equal)
-        case None => if (proof) Seq.empty else Seq(true, false)
-      }).filterNot(equal => related(pair -> equal) ||
+      val needed = same(pair).orElse(modelEqual(pair)).map(Seq(_)).getOrElse(Seq(true, false)).filterNot(equal => related(pair -> equal) ||
         compared.getOrElse(pair -> equal, Seq.empty).exists(b => cached(b) == Some(true)) ||
         // a half that the model satisfies, as the evaluation of the equivalence of the
         // representations tells, has nothing to add to it
@@ -771,21 +751,13 @@ trait QuotientTemplates { self: Templates =>
           // that two representations are equivalent often rests on what this unfolds to
           // (an equivalence that quantifies holds of a value and itself at once)
           if (!quantifyingEquivalence(adt.getSort.definition.quotient.get.id)) clauses ++= relate(blocker, QuotientPair(adt, abs, abs))
-          if (eagerPairs) {
-            for (v <- known) {
-              val (pairBlocker, blockerClauses) = encodeBlockers(OrderedSet(blocker, v._1))
-              clauses ++= blockerClauses
-              clauses ++= relate(pairBlocker, QuotientPair(adt, abs, v._3))
-            }
-          } else {
-            // the other values are related once a model needs it (see [[modelQuotients]])
-            quotientManager.state.update(s => s.copy(waiting =
-              s.waiting ++ known.map(v => (blocker, v._1, QuotientPair(adt, abs, v._3)))))
-            // except for the values that a representation of another quotient holds
-            val held = quotientManager.state.get.held
-            for (v <- known if held(abs) || held(v._3); equal <- Seq(true, false))
-              clauses ++= relateHalf(abs, v._3, equal)
-          }
+          // the other values are related once a model needs it (see [[modelQuotients]])
+          quotientManager.state.update(s => s.copy(waiting =
+            s.waiting ++ known.map(v => (blocker, v._1, QuotientPair(adt, abs, v._3)))))
+          // except for the values that a representation of another quotient holds
+          val held = quotientManager.state.get.held
+          for (v <- known if held(abs) || held(v._3); equal <- Seq(true, false))
+            clauses ++= relateHalf(abs, v._3, equal)
       }
 
       reporter.debug("Relating the quotient value " + asString(abs) + " (" + clauses.size + ")")

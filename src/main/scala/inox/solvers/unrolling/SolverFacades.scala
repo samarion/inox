@@ -52,9 +52,9 @@ trait SolverFacades { self: Templates =>
     def hasWaiting: Boolean = self.hasWaitingQuotients
 
     /** @see [[QuotientTemplates.modelQuotients]] */
-    def ofModel(holds: Encoded => Option[Boolean], value: (Encoded, Type) => Option[Expr], proof: Boolean,
+    def ofModel(holds: Encoded => Option[Boolean], value: (Encoded, Type) => Option[Expr],
                 equivalent: (ADTType, Expr, Expr) => Option[Boolean], evaluated: Expr => Option[Boolean]): Clauses =
-      self.modelQuotients(holds, value, proof, equivalent, evaluated)
+      self.modelQuotients(holds, value, equivalent, evaluated)
 
     /** @see [[QuotientTemplates.equatedQuotients]] */
     def equated(holds: Encoded => Option[Boolean], value: (Encoded, Type) => Option[Expr],

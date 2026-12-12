@@ -2107,21 +2107,21 @@ abstract class AbstractUnrollingSolver private
       }
     }
 
-    /** Relates the quotient values that the model defines and that aren't related yet (all of
-      * those that wait without a model), and returns whether there were any (see
-      * [[QuotientTemplates.modelQuotients]]). */
     /** Whether the closed proposition `e` holds, as the model evaluator evaluates it. */
     private def evaluated(e: t.Expr): Option[Boolean] = modelEvaluator.eval(e) match {
       case EvaluationResults.Successful(t.BooleanLiteral(b)) => Some(b)
       case _ => None
     }
 
-    private def relateQuotients(model: Option[underlying.Model], proof: Boolean = false): Boolean =
+    /** Relates the quotient values that the model defines and that aren't related yet (all of
+      * those that wait without a model), and returns whether there were any (see
+      * [[QuotientTemplates.modelQuotients]]). */
+    private def relateQuotients(model: Option[underlying.Model]): Boolean =
       templates.quotients.hasWaiting && {
         val wrapped = model.map(wrapModel)
         val clauses = templates.quotients.ofModel(
           e => wrapped.flatMap(_.eval(e, BooleanType())).collect { case BooleanLiteral(b) => b },
-          (e, tpe) => wrapped.flatMap(_.modelEval(e, tpe)), proof && wrapped.isDefined,
+          (e, tpe) => wrapped.flatMap(_.modelEval(e, tpe)),
           (tpe, v1, v2) => {
             val eqv = tpe.getSort(using targetProgram.symbols).definition.quotient(using targetProgram.symbols).get
             val rep = tpe.getSort(using targetProgram.symbols).definition.representation.id

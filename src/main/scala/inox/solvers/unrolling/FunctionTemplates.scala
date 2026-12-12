@@ -323,11 +323,11 @@ trait FunctionTemplates { self: Templates =>
   }
 
   def instantiateCall(blocker: Encoded, fi: Call): Clauses = (fi.callee, fi.polarity) match {
-    // the call of an equivalence that an equality makes at its polarity unfolds with the template
-    // that makes it, under its path, as the body of the equivalence would be there
-    // and the call of one whose result type says what it is needs no unfolding there: the type of
-    // its result is stated at that polarity with the call (see [[TemplateGenerator.typingByTruth]])
+    // The call of an equivalence that an equality makes at its polarity needs no unfolding if
+    // its result type says what it is: that type is stated at the polarity with the call (see
+    // [[TemplateGenerator.typingByTruth]])
     case (Defined(tfd), Some(_)) if refinedQuantifier(tfd.id).isDefined => Seq.empty
+    // and otherwise unfolds at once, at that polarity, as its body would be encoded there
     case (Defined(tfd), Some(_)) =>
       Rule.Unfold(FunctionTemplate(tfd, fi.polarity), blocker, fi.args ++ fi.tpSubst, Some(callFailure(fi))).clauses
     case _ =>
