@@ -232,8 +232,8 @@ theorem no_input_solution_lamExt (hO : O.Sound) {R : InputRead}
   rcases extLams_spec he with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
   · simp only [ite_true, decide_eq_true_eq] at h
     subst h
-    have hd := det_ext_same hO hext hD1 hD2 (trim_vars (.Lambda [.Param x1 .IntegerType] b1) [] bs)
-      (trim_vars (.Lambda [.Param x2 .IntegerType] b2) [] bs)
+    have hd := det_ext_same hO hext hD1 hD2 (sort_bindings (trim_vars (.Lambda [.Param x1 .IntegerType] b1) [] bs))
+      (sort_bindings (trim_vars (.Lambda [.Param x2 .IntegerType] b2) [] bs))
     rw [ftruthA] at hn
     split at hn
     · rename_i b hb
@@ -244,8 +244,8 @@ theorem no_input_solution_lamExt (hO : O.Sound) {R : InputRead}
     · cases hn
   · simp only [Bool.false_eq_true, ite_false, List.any_eq_true] at h
     obtain ⟨i, -, hi⟩ := h
-    have hd := det_ext_differ hO hD1 hD2 (trim_vars (.Lambda [.Param x1 .IntegerType] b1) [] bs)
-      (trim_vars (.Lambda [.Param x2 .IntegerType] b2) [] bs) hi
+    have hd := det_ext_differ hO hD1 hD2 (sort_bindings (trim_vars (.Lambda [.Param x1 .IntegerType] b1) [] bs))
+      (sort_bindings (trim_vars (.Lambda [.Param x2 .IntegerType] b2) [] bs)) hi
     cases hext' false hd n true hn
 
 end
