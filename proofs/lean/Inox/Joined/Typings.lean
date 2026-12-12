@@ -26,22 +26,6 @@ variable [Inox.Bridge.FunTyping]
 open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Inox.Encoded (IsPrim)
 
-/-- `p` with `s` in place of the variable `y`. -/
-def substVar (y : Id) (s : Expr) : Expr → Expr
-  | .Variable z => if z = y then s else .Variable z
-  | .Plus a b => .Plus (substVar y s a) (substVar y s b)
-  | .Minus a b => .Minus (substVar y s a) (substVar y s b)
-  | .LessThan a b => .LessThan (substVar y s a) (substVar y s b)
-  | .GreaterThan a b => .GreaterThan (substVar y s a) (substVar y s b)
-  | .LessEquals a b => .LessEquals (substVar y s a) (substVar y s b)
-  | .GreaterEquals a b => .GreaterEquals (substVar y s a) (substVar y s b)
-  | .Not a => .Not (substVar y s a)
-  | .Times a b => .Times (substVar y s a) (substVar y s b)
-  | .Implies a b => .Implies (substVar y s a) (substVar y s b)
-  | .Assume a b => .Assume (substVar y s a) (substVar y s b)
-  | .Equals a b => .Equals (substVar y s a) (substVar y s b)
-  | e => e
-
 /-- A predicate on `y`, where `s` is the value of `y`, evaluates as the predicate at `s`. -/
 theorem feval_substVar {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q Q' : Program}
     {fuel : Int} {env : Env}

@@ -27,8 +27,11 @@ def refPos (Rf : List Refinement) (I : Id → Option Id) (c' : Id) (σ : List (I
     (match Rf.find? (fun r => r.1 == c' && r.2.1 == f') with
       | none => true
       | some (_, _, y, q) => match Inox.Simplified.substTy σ T with
-        | .RefinementType y' U p => y' == y && Inox.Lowered.exprEq 100 p q && refBase U &&
-            Inox.Input.pureExprCheck y p
+        | .RefinementType y' U p => y' == y && (Inox.Lowered.exprEq 100 p q && refBase U &&
+            Inox.Input.pureExprCheck y p ||
+          -- a refinement, maybe of a chain of refinements, refined in Logos by the conjunction of
+          -- their predicates, with their assumptions as conjunctions
+          chainPure y U p && Inox.Lowered.exprEq 100 (normTop (chainPred y U p)) q)
         | .ADTType s [] => match q with
           | .FunctionInvocation g [] [.Variable y'] => y' == y && I s == some g
           | _ => false
@@ -115,6 +118,90 @@ theorem has_type_refined {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typi
       (rw [hO.has_type] at h <;> try twf)
       simp only [Bool.and_eq_true] at h
       exact ⟨E, hTW (.holds _ _ _) h.2, h.2⟩
+    | _ => simp at hr
+
+/-- A chain of refinements of the integers or the Booleans by predicates on the value alone is
+of refinements of the integers or the Booleans. -/
+theorem chainPure_refBase : ∀ {U : Ty} {y : Id} {p : Expr}, chainPure y U p = true → refBase U
+  | .IntegerType, _, _, _ | .BooleanType, _, _, _ => rfl
+  | .RefinementType y0 U0 p0, _, _, h => by
+    simp only [chainPure, Bool.and_eq_true] at h
+    simp only [refBase]
+    exact chainPure_refBase h.2
+  | .UnitType, _, _, h | .CharType, _, _, h | .RealType, _, _, h | .StringType, _, _, h
+  | .ADTType _ _, _, _, h | .BVType _ _, _, _, h | .FPType _ _, _, _, h
+  | .RoundingModeType, _, _, h | .TupleType _, _, _, h | .SetType _, _, _, h
+  | .BagType _, _, _, h | .MapType _ _, _, _, h | .FunctionType _ _, _, _, h | .PropType, _, _, h
+  | .PiType _ _, _, _, h | .SigmaType _ _, _, _, h | .TypeParameter _, _, _, h => by
+    simp [chainPure] at h
+
+/-- A value of a type that resolves to a chain of refinements of the integers or the Booleans by
+predicates on the value alone satisfies the conjunction of their predicates (`chainPred`),
+wherever the other variables. -/
+theorem has_type_chain {O : Oracle} (hO : O.Sound) {P Q : Program} (hTW : O.TypingWF P)
+    {v : Value} (hnp : ∀ a b, v ≠ .PropV a b) :
+    ∀ (m : Nat) (T : Ty) (E : Env) (y : Id) (U : Ty) (p : Expr),
+      sizeOf (env_types E) + sizeOf T < m → O.has_type P E v T = true →
+      O.resolve (env_types E) T = .RefinementType y U p → chainPure y U p = true →
+      ∀ t vs, ∃ fuel,
+        eval O Q fuel (.Env t (.Binding y v :: vs)) (chainPred y U p) = .Ok (.BoolV true)
+  | 0, _, _, _, _, _, hm, _, _, _, _, _ => absurd hm (Nat.not_lt_zero _)
+  | m + 1, T, E, y, U, p, hm, h, hr, hc, t, vs => by
+    rw [hO.resolve] at hr
+    cases T with
+    | TypeParameter a =>
+      simp only at hr
+      split at hr
+      · next b u uenv hl =>
+        have hs := lookup_type_size2 hl
+        (rw [hO.has_type] at h <;> try twf)
+        simp only [hl] at h
+        exact has_type_chain hO hTW hnp m u (.Env uenv []) y U p
+          (by
+            have : sizeOf (Ty.TypeParameter a) = 1 + sizeOf a := rfl
+            show sizeOf uenv + sizeOf u < m
+            omega) h hr hc t vs
+      · cases hr
+    | RefinementType x u q =>
+      simp only [Ty.RefinementType.injEq] at hr
+      obtain ⟨rfl, hU, rfl⟩ := hr
+      (rw [hO.has_type] at h <;> try twf)
+      simp only [Bool.and_eq_true] at h
+      obtain ⟨h1, h2⟩ := h
+      have hpure : Inox.Input.pureExprCheck x q = true := by
+        cases U <;> simp only [chainPure, Bool.and_eq_true] at hc <;>
+          first | exact hc | exact hc.1 | simp at hc
+      have hw2 := hTW (.holds _ _ _) h2
+      rw [hO.holds _ _ _ hw2] at h2
+      simp only [decide_eq_true_eq, Bool.and_eq_true] at h2
+      obtain ⟨f2, w, hf, hw⟩ := h2
+      have hq : eval O Q f2 (.Env t (.Binding x v :: vs)) q = .Ok (.BoolV true) := by
+        cases E with
+        | Env t0 vs0 =>
+        simp only [env_bind] at hf
+        have hw' := holds_true (eval_pure_noprop (Inox.Input.pureExprCheck_sound hpure) hnp hf) hw
+        subst hw'
+        rw [Inox.Typing.eval_pure hO (Q' := P) (Inox.Input.pureExprCheck_sound hpure) f2 t t0 vs
+          vs0]
+        exact hf
+      revert hU hc
+      match U with
+      | .IntegerType | .BooleanType => intro _ _; exact ⟨f2, by simpa only [chainPred] using hq⟩
+      | .RefinementType y0 U0 p0 =>
+        intro hU hc
+        simp only [chainPure, Bool.and_eq_true] at hc
+        obtain ⟨f1, hf1⟩ := has_type_chain hO hTW hnp m u E y0 U0 p0
+          (by simp only [Ty.RefinementType.sizeOf_spec] at hm; omega) h1 hU hc.2 t vs
+        refine ⟨max f1 f2, ?_⟩
+        simp only [chainPred]
+        refine eval_conj_true.mpr ⟨?_, ?_⟩
+        · rw [eval_substVar_var (chainPred_pure hc.2) t t vs vs]
+          exact (eval_mono_all hO (le_max_left f1 f2) _ _).ok hf1
+        · exact (eval_mono_all hO (le_max_right f1 f2) _ _).ok hq
+      | .UnitType | .CharType | .RealType | .StringType | .ADTType _ _ | .BVType _ _
+      | .FPType _ _ | .RoundingModeType | .TupleType _ | .SetType _ | .BagType _ | .MapType _ _
+      | .FunctionType _ _ | .PropType | .PiType _ _ | .SigmaType _ _ | .TypeParameter _ =>
+        intro _ hc; simp [chainPure] at hc
     | _ => simp at hr
 
 /-- A type that Inox gives a function value is a type of function values, once resolved. -/
@@ -299,8 +386,43 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin)
       simp only [hf]
       split at href
       · next y' U p hsub =>
-        simp only [Bool.and_eq_true, beq_iff_eq] at href
-        obtain ⟨⟨⟨rfl, he⟩, hU⟩, hpure⟩ := href
+        simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true] at href
+        obtain ⟨rfl, href⟩ := href
+        rcases href with ⟨⟨he, hU⟩, hpure⟩ | ⟨hc, he⟩
+        swap
+        · -- a chain of refinements, whose predicates all hold of the value
+          have := Inox.Lowered.exprEq_eq _ _ _ he
+          subst this
+          have hU := chainPure_refBase hc
+          have hres : O.resolve (env_types E) T = .RefinementType y' U p := by
+            rw [henv, resolve_inst hO tps args tenv hinst, hsub]
+          rw [hres] at hT
+          simp only [fieldTyOk] at hT
+          have hprim : lowerV cd K v = v := by
+            cases v with
+            | ClosureV =>
+              have := closure_resolve hO hTW (sizeOf (env_types E) + sizeOf T + 1) T E (by omega) hv
+              rw [hres] at this
+              simp [isFnTy, refBase_isFnTy hU] at this
+            | _ =>
+              rcases refBase_fieldTyOk hU hT with rfl | rfl <;>
+                (rw [hO.has_type] at hv' <;> try twf) <;> simp_all [lowerV]
+          have hnp : ∀ a b, v ≠ .PropV a b := by
+            intro a b h; subst h
+            rcases refBase_fieldTyOk hU hT with rfl | rfl <;>
+              (rw [hO.has_type] at hv' <;> try twf) <;> simp_all
+          refine hTQ.up_has_type hO fun qa hqa => ?_
+          simp only [Oracle.rhsWith, hqa (.has_type _ _ _ _) hv', Bool.true_and]
+          apply hqa (.holds _ _ _)
+          cases E' with
+          | Env t' vs0' =>
+          obtain ⟨fuel, hfu⟩ := has_type_chain hO hTW (Q := programWithR D Rf eqs extra fe) hnp
+            (sizeOf (env_types E) + sizeOf T + 1) T E y' U p (by omega) hv hres hc t' vs0'
+          refine hO.det (Oracle.Det.leaf fun qa' _ => ?_)
+          simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true]
+          refine ⟨fuel, .BoolV true, ?_, rfl⟩
+          rw [hprim]
+          simpa only [env_bind] using (eval_normTop _).mpr hfu
         have := Inox.Lowered.exprEq_eq _ _ _ he
         subst this
         have hres : O.resolve (env_types E) T = .RefinementType y' U p := by

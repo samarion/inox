@@ -2791,7 +2791,10 @@ def Link.refinements (L : Link) (R : InputRead) : List Refinement :=
           | _ => []
         fs.filterMap fun
         | .Param f T => match Inox.Simplified.substTy (tps.zip (L.targs R c')) T with
-          | .RefinementType y _ p => (L.σ.lookup f).map fun f' => (c', f', y, p)
+          -- (of a chain of refinements, the conjunction of their predicates, with their
+          -- assumptions as conjunctions)
+          | .RefinementType y U p =>
+            (L.σ.lookup f).map fun f' => (c', f', y, normTop (chainPred y U p))
           -- a field of a sort with an invariant, which holds of its values
           | .ADTType s' [] => if L.iv.contains s' then match lookup_sort R.sorts s' with
             | .Ok (.Sort _ [] (some i) _) => match L.φ.lookup i, L.σ.lookup f with

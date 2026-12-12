@@ -804,7 +804,10 @@ none is, and the input is first checked without assuming any (`linkCheck`).
   included (`up_typed`). Where no variable or construction of the input gives
   an instance of the parameter's sort, such as `List[{y > 0}]`, its datatype
   is matched with that of the parameter of the same name of the quantifier of
-  the query (`qSortPair`).
+  the query (`qSortPair`), even where constructions of the constraints give an
+  instance of integers too, as `g(Cons(2, Nil()))` beside a quantifier over
+  `List[{x: {y: Int | y != 0} | x != 0}]`: the constructions don't depend on
+  the refinements of the type arguments.
 - **Type parameters.** The datatype of the input may have type parameters, of
   type arguments of integers, Booleans, their refinements and such datatypes
   (`argTys`): the fields are then checked in an environment of the type
@@ -823,6 +826,13 @@ none is, and the input is first checked without assuming any (`linkCheck`).
   alone (`PureExpr`): arithmetic, comparisons, negations, implications,
   assumptions, and equalities of which a side evaluates to no structured value
   (`scalarOut`), so that every program compares them alike (`value_eq_scalar`).
+  The field of Logos is refined by the conjunction of the predicates of the
+  chain, renamed to the outer variable (`chainPred`, `chainPure`), with the
+  assumptions of the predicate as conjunctions (`normTop`, as an assumption
+  holds where both its condition and its body do): a value of the chain
+  satisfies it (`has_type_chain`, `refPos`), and a value of Logos that
+  satisfies it is of the chain (`up_field`, `fieldPair`), so the values of
+  Logos stand for those of the input in both ways.
   The clauses of the reached facts that refined integer fields give
   (`fieldRefClause`) take their predicates of comparisons, negations, sums,
   differences, products, equalities and implications (`pIntKind`, `trP`).
