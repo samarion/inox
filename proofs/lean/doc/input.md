@@ -833,6 +833,13 @@ none is, and the input is first checked without assuming any (`linkCheck`).
   satisfies it (`has_type_chain`, `refPos`), and a value of Logos that
   satisfies it is of the chain (`up_field`, `fieldPair`), so the values of
   Logos stand for those of the input in both ways.
+  A predicate of the chain may also be the call of a function of the input of
+  one parameter at the value, such as `{x: Int | pre(x)}`: its body is inlined
+  at the value, calls of such functions in it in turn, a few deep (`inlCall`,
+  `inlPred`), down to a predicate on the value alone. A call evaluates to what
+  the inlined body does, in the program of the input's functions, at one more
+  unit of fuel (`eval_of_inlCall`), and the inlined body evaluates alike in any
+  program (`eval_inlCall_of`), so the checks take the inlined predicates.
   The clauses of the reached facts that refined integer fields give
   (`fieldRefClause`) take their predicates of comparisons, negations, sums,
   differences, products, equalities and implications (`pIntKind`, `trP`).

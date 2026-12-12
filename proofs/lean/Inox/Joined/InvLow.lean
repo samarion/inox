@@ -100,7 +100,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     (hEq : ∀ e ∈ funEqs r, EqBody G (programWithR (dataOf r) Rf r.equations extra fe)
       (dataOf r) (sigsR r) e)
     (hM : dataMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.μ = true)
-    (hRC : RefCtors R.ctors R.sorts (L.sig R).ctors (dataOf r) Rf I L.μ)
+    (hRC : RefCtors R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) Rf I L.μ)
     (hCd : ∀ v, ∃ B, C (cd v) = some B ∧ B v)
     (hDK : ∀ s E v, (L.sig R).dsorts s = true → (L.sig R).dtargs s = [] →
       O.has_type R.program E v (.ADTType s []) = true → Has (L.sig R).kinds Cd (.data s) v) :

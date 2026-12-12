@@ -203,25 +203,25 @@ selections of these from `p`: for a refinement of the integers or the Booleans b
 the value alone, the predicate at the selection; for a datatype type with refined type arguments,
 the call of its typing function of `A` at the selection, of a datatype of Logos that is that of
 the field; none for the other fields, which `fieldPair` matches with those of Logos. -/
-def guardsOk (A : List (Ty × Id × Id)) (M : List (Id × List Ty × Id)) (p : Id) :
+def guardsOk (F : List FunDef) (A : List (Ty × Id × Id)) (M : List (Id × List Ty × Id)) (p : Id) :
     List Param → List Param → List Expr → Bool
   | [], [], cs => cs.isEmpty
   | .Param _ U :: fs, .Param f' T' :: fs', cs =>
     let sel := Expr.ADTSelector (.Variable p) f'
     match U with
     | .RefinementType y B q =>
-      intOrBool B && Inox.Input.pureExprCheck y q && fieldPair M B T' &&
+      intOrBool B && Inox.Input.pureExprCheck y q && fieldPair F M B T' &&
       pkind (isBoolT B) y q == some true &&
       match cs with
-      | c :: cs => exprEq 100 c (substVar y sel q) && guardsOk A M p fs fs' cs
+      | c :: cs => exprEq 100 c (substVar y sel q) && guardsOk F A M p fs fs' cs
       | [] => false
     | U =>
       if hasRef U then
         match typFnOf A U, cs with
         | some (g, s'), .FunctionInvocation g' [] [a] :: cs =>
-          g' == g && exprEq 100 a sel && tyEq 100 T' (.ADTType s' []) && guardsOk A M p fs fs' cs
+          g' == g && exprEq 100 a sel && tyEq 100 T' (.ADTType s' []) && guardsOk F A M p fs fs' cs
         | _, _ => false
-      else fieldPair M U T' && guardsOk A M p fs fs' cs
+      else fieldPair F M U T' && guardsOk F A M p fs fs' cs
   | _, _, _ => false
 
 /-- Whether `e` is the literal `true`. -/
@@ -233,7 +233,7 @@ def isTrueE : Expr → Bool
 input, at the type arguments of `σ`, with fields to check, whether `p` is of the constructor
 that `κ` matches with `c`, and then the guards of its fields (`guardsOk`); it is `true` for the
 others. -/
-def branchesOk (A : List (Ty × Id × Id)) (M : List (Id × List Ty × Id)) (L : Link) (Q : Program)
+def branchesOk (F : List FunDef) (A : List (Ty × Id × Id)) (M : List (Id × List Ty × Id)) (L : Link) (Q : Program)
     (p : Id) (σ : List (Id × Ty)) : List Constructor → Expr → Bool
   | [], e => isTrueE e
   | .Constructor c _ fs :: cs, e =>
@@ -241,11 +241,11 @@ def branchesOk (A : List (Ty × Id × Id)) (M : List (Id × List Ty × Id)) (L :
     | some c' => match lookup_ctor (Inox.Simplified.ctorsOf Q) c' with
       | .Ok (.Constructor _ _ fs') =>
         let fs := Inox.Simplified.substParams σ fs
-        if guardsOk A M p fs fs' [] then branchesOk A M L Q p σ cs e
+        if guardsOk F A M p fs fs' [] then branchesOk F A M L Q p σ cs e
         else match e with
           | .IfExpr (.IsConstructor (.Variable p') c'') g rest =>
-            p' == p && c'' == c' && guardsOk A M p fs fs' (conjsOf g) &&
-              branchesOk A M L Q p σ cs rest
+            p' == p && c'' == c' && guardsOk F A M p fs fs' (conjsOf g) &&
+              branchesOk F A M L Q p σ cs rest
           | _ => false
       | _ => false
     | none => false
@@ -278,7 +278,7 @@ def typFnEntryOk (R : InputRead) (L : Link) (Q : Program) (M : List (Id × List 
     (match lookup_fun (progFuns Q) g, lookup_sort R.sorts s with
     | .Ok (.FunDef g0 [] [p] body), .Ok (.Sort s0 tps none _) =>
       g0 == g && s0 == s && tps.length == Ts.length &&
-        branchesOk A M L Q p (tps.zip Ts) (instCtors R s) body
+        branchesOk R.funs A M L Q p (tps.zip Ts) (instCtors R s) body
     | _, _ => false) &&
     (Inox.Simplified.ctorsOf Q).all fun
       | .Constructor c'' s2 fs' => s2 != s' || match L.ctorPre c'' with
@@ -303,9 +303,9 @@ of the integers or the Booleans by a predicate on the value alone that holds of 
 matched with `T'`, or `U` has a typing function of `A` that holds of `w`, of the datatype `T'`. -/
 def FieldG (O : Oracle) (Ps Q : Program) (M : List (Id × List Ty × Id)) (A : List (Ty × Id × Id))
     (As : Asm) (G : Graph) (U T' : Ty) (w : Value) : Prop :=
-  fieldPair M U T' = true ∨
+  fieldPair (progFuns Ps) M U T' = true ∨
   (∃ y B q, U = .RefinementType y B q ∧ intOrBool B = true ∧ Inox.Input.pureExprCheck y q = true ∧
-    fieldPair M B T' = true ∧ ∃ fuel, eval O Ps fuel (.Env [] [.Binding y w]) q = .Ok (.BoolV true)) ∨
+    fieldPair (progFuns Ps) M B T' = true ∧ ∃ fuel, eval O Ps fuel (.Env [] [.Binding y w]) q = .Ok (.BoolV true)) ∨
   (∃ g s', typFnOf A U = some (g, s') ∧ T' = .ADTType s' [] ∧
     ∃ fuel tenv, fcallA As G O Q fuel g [] tenv [w] = .Ok (.BoolV true))
 
@@ -356,7 +356,7 @@ theorem guards_sem {As : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Ps Q : Pr
       lookup_var (env_vars env) p = .Ok (.ADTV c' tps (vpre ++ vs)) →
       lookup_ctor (Inox.Simplified.ctorsOf Q) c' = .Ok (.Constructor c' s2 (pre ++ fs')) →
       pre.length = vpre.length → (paramNames (pre ++ fs')).Nodup →
-      guardsOk A M p fs fs' cs = true →
+      guardsOk (progFuns Ps) A M p fs fs' cs = true →
       (∀ e ∈ cs, fevalA As G O Q fuel env e = .Ok (.BoolV true)) →
       fs'.length = vs.length →
       FieldsG O Ps Q M A As G fs fs' vs
@@ -365,7 +365,7 @@ theorem guards_sem {As : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Ps Q : Pr
   | .Param x U :: fs, .Param f' T' :: fs', pre, vpre, w :: ws, cs, hp, hc, hpre, hn, h, hcs, hl => by
     obtain ⟨hnf, hn'⟩ := nodup_tail_names hn
     have hsel := feval_sel (As := As) (G := G) (O := O) (fuel := fuel) hp hc hpre hnf
-    have hrec := fun cs' (h' : guardsOk A M p fs fs' cs' = true)
+    have hrec := fun cs' (h' : guardsOk (progFuns Ps) A M p fs fs' cs' = true)
         (hcs' : ∀ e ∈ cs', fevalA As G O Q fuel env e = .Ok (.BoolV true)) =>
       guards_sem hO (Ps := Ps) fs fs' (pre ++ [.Param f' T']) (vpre ++ [w]) ws cs'
         (by simpa using hp) (by simpa using hc) (by simp [hpre]) hn' h' hcs' (by simpa using hl)
@@ -450,12 +450,12 @@ theorem branches_sem {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : I
     {A : List (Ty × Id × Id)} {M : List (Id × List Ty × Id)} {L : Link} {p c' : Id}
     {σ : List (Id × Ty)} {tps : List Ty} {vs : List Value}
     (hp : lookup_var (env_vars env) p = .Ok (.ADTV c' tps vs)) :
-    ∀ (cs : List Constructor) (e : Expr), branchesOk A M L Q p σ cs e = true →
+    ∀ (cs : List Constructor) (e : Expr), branchesOk F A M L Q p σ cs e = true →
       fevalA As G O Q fuel env e = .Ok (.BoolV true) →
       (cs.filterMap fun | .Constructor c _ _ => L.κ.lookup c).Nodup →
       ∀ c s fs, Constructor.Constructor c s fs ∈ cs → L.κ.lookup c = some c' →
       ∃ s2 fs', lookup_ctor (Inox.Simplified.ctorsOf Q) c' = .Ok (.Constructor c' s2 fs') ∧
-        ∃ gs, guardsOk A M p (Inox.Simplified.substParams σ fs) fs' gs = true ∧
+        ∃ gs, guardsOk F A M p (Inox.Simplified.substParams σ fs) fs' gs = true ∧
           ∀ e ∈ gs, fevalA As G O Q fuel env e = .Ok (.BoolV true)
   | [], _, _, _, _, _, _, _, hm, _ => by simp at hm
   | .Constructor c1 s1 fs1 :: cs, e, h, he, hnd, c, s, fs, hm, hk => by
@@ -548,7 +548,7 @@ theorem conjs_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {env : Env
   | _ => exact h _ (List.Mem.head _)
 
 theorem fieldPair_prim {M : List (Id × List Ty × Id)} {B T' : Ty} (hB : intOrBool B = true)
-    (h : fieldPair M B T' = true) : T' = B := by
+    (h : fieldPair F M B T' = true) : T' = B := by
   cases B <;> cases T' <;> simp_all [intOrBool, fieldPair]
 
 /-- The guards of the fields of a value, where the calls of typing functions at its fields have
@@ -560,7 +560,7 @@ theorem guards_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O.S
       lookup_var (env_vars env) p = .Ok (.ADTV c' tps (vpre ++ vs)) →
       lookup_ctor (Inox.Simplified.ctorsOf Q) c' = .Ok (.Constructor c' s2 (pre ++ fs')) →
       pre.length = vpre.length → (paramNames (pre ++ fs')).Nodup →
-      guardsOk A M p fs fs' cs = true →
+      guardsOk F A M p fs fs' cs = true →
       O.params_have_types Q E vs fs' = true →
       (∀ w ∈ vs, ∀ U g s'' E', (U, g, s'') ∈ A → O.has_type Q E' w (.ADTType s'' []) = true →
         ∃ b f0, ∀ f, f0 ≤ f → fcallA As G O Q f g [] (env_types env) [w] = .Ok (.BoolV b)) →
@@ -577,7 +577,7 @@ theorem guards_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O.S
     (rw [hO.params_have_types] at ht <;> try twf)
     simp only [Bool.and_eq_true] at ht
     obtain ⟨hw, ht⟩ := ht
-    have hrec := fun cs' (h' : guardsOk A M p fs fs' cs' = true) =>
+    have hrec := fun cs' (h' : guardsOk F A M p fs fs' cs' = true) =>
       guards_total hO hTQ fs fs' (pre ++ [.Param f' T']) (vpre ++ [w]) ws cs' _
         (by simpa using hp) (by simpa using hc) (by simp [hpre]) hn' h' ht
         (fun w' hw' => hih w' (List.mem_cons_of_mem _ hw'))
@@ -639,7 +639,7 @@ theorem branches_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O
     (hn : (paramNames fsv).Nodup) (ht : O.params_have_types Q E vs fsv = true)
     (hih : ∀ w ∈ vs, ∀ U g s'' E', (U, g, s'') ∈ A → O.has_type Q E' w (.ADTType s'' []) = true →
       ∃ b f0, ∀ f, f0 ≤ f → fcallA As G O Q f g [] (env_types env) [w] = .Ok (.BoolV b)) :
-    ∀ (cs : List Constructor) (e : Expr), branchesOk A M L Q p σ cs e = true →
+    ∀ (cs : List Constructor) (e : Expr), branchesOk F A M L Q p σ cs e = true →
       Tot As G O Q env e
   | [], e, h => by
     cases e with
@@ -828,7 +828,7 @@ theorem upG_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
         obtain ⟨a, c, d⟩ := up_field hO hTW hTQ ih m U T' v E E'
           (by simp only [Ty.RefinementType.sizeOf_spec] at hm; omega) hsz hfp h
         have hprim : IsPrim v = true := by
-          have key : ∀ T0, fieldPair M (O.resolve (env_types E) U) T0 = true →
+          have key : ∀ T0, fieldPair R.funs M (O.resolve (env_types E) U) T0 = true →
               T0 = .IntegerType ∨ T0 = .BooleanType := by
             intro T0 hp
             revert hB hp
