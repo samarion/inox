@@ -166,6 +166,41 @@ theorem orA_eval (hO : O.Sound) {env : Env} : ∀ {es : List Expr},
     · rfl
 
 set_option maxHeartbeats 2000000 in
+theorem andCtx_eq {x : Id} {es : List Expr} {k : Id} (h : andCtx x es = some k) :
+    ∃ rest, es = .IsConstructor (.Variable x) k :: rest := by
+  unfold andCtx at h
+  split at h
+  · next y k' _ =>
+    split at h
+    · next hy => cases h; simp only [beq_iff_eq] at hy; subst hy; exact ⟨_, rfl⟩
+    · cases h
+  · cases h
+
+theorem orCtx_eq {x : Id} {es : List Expr} {k : Id} (h : orCtx x es = some k) :
+    ∃ rest, es = .Not (.IsConstructor (.Variable x) k) :: rest := by
+  unfold orCtx at h
+  split at h
+  · next y k' _ =>
+    split at h
+    · next hy => cases h; simp only [beq_iff_eq] at hy; subst hy; exact ⟨_, rfl⟩
+    · cases h
+  · cases h
+
+/-- The test of a constructor on the variable `x`, of the value `v` of its type. -/
+theorem isCons_var_eval {x : Id} {A : Ty} {env : Env} {v : Value}
+    (hx : lookup_var (env_vars env) x = .Ok v) (hv : HasV D v A) {k : Id}
+    (h : HasTy D S [(x, A)] (.IsConstructor (.Variable x) k) .BooleanType) :
+    ∃ k' vs, v = .ADTV k' [] vs ∧ ∀ n,
+      feval G O P n env (.IsConstructor (.Variable x) k) = .Ok (.BoolV (decide (k = k'))) := by
+  cases h with
+  | isCons hck hxT =>
+    cases hxT with
+    | var hl _ =>
+      simp only [List.lookup, beq_self_eq_true, Option.some.injEq] at hl
+      subst hl
+      obtain ⟨k', vs, _, _, _, rfl, _, _, _⟩ := hasV_data hv
+      exact ⟨k', vs, rfl, fun n => by rw [fevalA]; simp only [fevalA, hx]⟩
+
 /-- A body that `totR` accepts gives a value of its type, where its parameter has a value of its
 type, of the constructor that `c` names, if it names one, and where the calls of the functions
 `fs` at the fields of that value give values. -/
@@ -240,9 +275,38 @@ theorem totR_eval (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {fs : Lis
         rw [fevalA]
         simp only [feval_boolA, ev_mono hO (le_max_left n0 n1) hge, dite_true]
         exact ev_mono hO (le_max_right n0 n1) he
-  case and Γ es _ ih =>
+  case and Γ es hes ih =>
     intro hΓ c ht hc
-    simp only [totR, List.all_eq_true] at ht
+    simp only [totR, Bool.or_eq_true, List.all_eq_true] at ht
+    rcases ht with ht | ht
+    swap
+    · split at ht
+      · next k hct =>
+          obtain ⟨rest, rfl⟩ := andCtx_eq hct
+          subst hΓ
+          obtain ⟨k', vs, hvk, hge⟩ := isCons_var_eval (G := G) (O := O) (P := P) hx hv
+            (hes _ (List.Mem.head _))
+          by_cases hk : k = k'
+          · subst hk
+            obtain ⟨n, b, hb⟩ := andA_eval (G := G) (O := O) (P := P) (env := env) hO
+              (es := rest) fun e he => by
+                have hm : e ∈ Expr.IsConstructor (.Variable x) k :: rest :=
+                  List.mem_cons_of_mem _ he
+                obtain ⟨n, r, hr, hrT⟩ := ih e hm rfl (some k)
+                  (List.all_eq_true.mp ht ⟨e, hm⟩ (List.mem_attach _ _))
+                  (fun k0 h0 => by cases h0; exact ⟨vs, hvk⟩)
+                obtain ⟨b, rfl⟩ : ∃ b, r = .BoolV b := by
+                  cases r <;> first | exact ⟨_, rfl⟩ | exact hrT.elim
+                exact ⟨n, b, hr⟩
+            refine ⟨n, .BoolV b, ?_, trivial⟩
+            rw [fevalA, feval_andA]
+            simp only [feval_boolA, hge, decide_true, dite_true]
+            exact hb
+          · refine ⟨0, .BoolV false, ?_, trivial⟩
+            rw [fevalA, feval_andA]
+            simp only [feval_boolA, hge, hk, decide_false]
+            rfl
+      · cases ht
     obtain ⟨n, b, hb⟩ := andA_eval (G := G) (O := O) (P := P) (env := env) hO (es := es)
       fun e he => by
         obtain ⟨n, r, hr, hrT⟩ := ih e he hΓ c (ht ⟨e, he⟩ (List.mem_attach _ _)) hc
@@ -250,9 +314,40 @@ theorem totR_eval (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {fs : Lis
           cases r <;> first | exact ⟨_, rfl⟩ | exact hrT.elim
         exact ⟨n, b, hr⟩
     exact ⟨n, .BoolV b, by rw [fevalA]; exact hb, trivial⟩
-  case or Γ es _ ih =>
+  case or Γ es hes ih =>
     intro hΓ c ht hc
-    simp only [totR, List.all_eq_true] at ht
+    simp only [totR, Bool.or_eq_true, List.all_eq_true] at ht
+    rcases ht with ht | ht
+    swap
+    · split at ht
+      · next k hct =>
+          obtain ⟨rest, rfl⟩ := orCtx_eq hct
+          subst hΓ
+          have hgT := hes _ (List.Mem.head _)
+          cases hgT with
+          | not hgT =>
+          obtain ⟨k', vs, hvk, hge⟩ := isCons_var_eval (G := G) (O := O) (P := P) hx hv hgT
+          by_cases hk : k = k'
+          · subst hk
+            obtain ⟨n, b, hb⟩ := orA_eval (G := G) (O := O) (P := P) (env := env) hO
+              (es := rest) fun e he => by
+                have hm : e ∈ Expr.Not (.IsConstructor (.Variable x) k) :: rest :=
+                  List.mem_cons_of_mem _ he
+                obtain ⟨n, r, hr, hrT⟩ := ih e hm rfl (some k)
+                  (List.all_eq_true.mp ht ⟨e, hm⟩ (List.mem_attach _ _))
+                  (fun k0 h0 => by cases h0; exact ⟨vs, hvk⟩)
+                obtain ⟨b, rfl⟩ : ∃ b, r = .BoolV b := by
+                  cases r <;> first | exact ⟨_, rfl⟩ | exact hrT.elim
+                exact ⟨n, b, hr⟩
+            refine ⟨n, .BoolV b, ?_, trivial⟩
+            rw [fevalA, feval_orA]
+            simp only [feval_boolA, fevalA, hge, decide_true]
+            exact hb
+          · refine ⟨0, .BoolV true, ?_, trivial⟩
+            rw [fevalA, feval_orA]
+            simp only [feval_boolA, fevalA, hge, hk, decide_false]
+            rfl
+      · cases ht
     obtain ⟨n, b, hb⟩ := orA_eval (G := G) (O := O) (P := P) (env := env) hO (es := es)
       fun e he => by
         obtain ⟨n, r, hr, hrT⟩ := ih e he hΓ c (ht ⟨e, he⟩ (List.mem_attach _ _)) hc

@@ -387,6 +387,16 @@ def oneArg : List Expr → Option Expr
   | [a] => some a
   | _ => none
 
+/-- The constructor that the first conjunct of `es` tests the variable `x` of, if it is a test. -/
+def andCtx (x : Id) : List Expr → Option Id
+  | .IsConstructor (.Variable y) k :: _ => if y == x then some k else none
+  | _ => none
+
+/-- The constructor that the first disjunct of `es` tests the variable `x` not to be of. -/
+def orCtx (x : Id) : List Expr → Option Id
+  | .Not (.IsConstructor (.Variable y) k) :: _ => if y == x then some k else none
+  | _ => none
+
 /-- The body `e` of a function of the one parameter `x` gives a value wherever `x` has one, of
 the constructor `c` if `c` names one, given that the calls of the functions `fs` at the fields of
 `x` give values: it is made of literals, `x`, tests of the constructor of `x`, comparisons with
@@ -400,7 +410,12 @@ def totR (D : List Data) (fs : List Id) (x : Id) (c : Option Id) : Expr → Bool
   | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b =>
     isIntLit b && totR D fs x c a
   | .Not a => totR D fs x c a
-  | .And es | .Or es => es.attach.all fun ⟨e, _⟩ => totR D fs x c e
+  | .And es => es.attach.all (fun ⟨e, _⟩ => totR D fs x c e) || match andCtx x es with
+    | some k => es.attach.all fun ⟨e, _⟩ => totR D fs x (some k) e
+    | none => false
+  | .Or es => es.attach.all (fun ⟨e, _⟩ => totR D fs x c e) || match orCtx x es with
+    | some k => es.attach.all fun ⟨e, _⟩ => totR D fs x (some k) e
+    | none => false
   | .IfExpr g t f => match ctorTest g with
     | some (a, k) => isVarOf x a && totR D fs x (some k) t && totR D fs x c f
     | none => totR D fs x c g && totR D fs x c t && totR D fs x c f
