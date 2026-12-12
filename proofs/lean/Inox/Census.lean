@@ -213,6 +213,7 @@ def ppE : Nat → Inox.Semantics.Expr → String
     | .Lambda ps b => s!"(lambda ({" ".intercalate (ps.map fun | .Param x T => s!"{x}:{ppT 4 T}")}) {ppE n b})"
     | .Forall ps b => s!"(forall ({" ".intercalate (ps.map fun | .Param x T => s!"{x}:{ppT 4 T}")}) {ppE n b})"
     | .Assume p b => s!"(assume {ppE n p} {ppE n b})"
+    | .PropAssume p b => s!"(passume {ppE n p} {ppE n b})"
     | e => match kids e with
       | some (_, es) => s!"({headName e}{String.join (es.map fun a => " " ++ ppE n a)})"
       | none => headName e

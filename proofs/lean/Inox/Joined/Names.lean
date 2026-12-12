@@ -315,10 +315,10 @@ def qParams : Nat → Expr → List (Id × Ty)
       | none => []
 
 /-- A type argument of a quantifier's datatype that a datatype of Logos may stand for: the
-integers, the Booleans, or a refinement of either. -/
+integers, the Booleans, or a refinement of one of these, maybe of a refinement in turn. -/
 def qArgTy : Ty → Bool
   | .IntegerType | .BooleanType => true
-  | .RefinementType _ T _ => (T matches .IntegerType) || (T matches .BooleanType)
+  | .RefinementType _ T _ => qArgTy T
   | _ => false
 
 /-- The type `T` is of the sort `s`. -/
@@ -346,6 +346,9 @@ def ctorInsts : Nat → Expr → List (Id × List Ty)
     | .Application f es => ctorInsts n f ++ es.flatMap (ctorInsts n)
     | .Let _ a b => ctorInsts n a ++ ctorInsts n b
     | .ADTSelector a _ | .IsConstructor a _ => ctorInsts n a
+    | .Forall _ b | .PropNot b => ctorInsts n b
+    | .PropAssume p b | .PropImplies p b => ctorInsts n p ++ ctorInsts n b
+    | .PropAnd es | .PropOr es => es.flatMap (ctorInsts n)
     | e => match kids e with
       | some (_, es) => es.flatMap (ctorInsts n)
       | none => []
@@ -395,8 +398,16 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
         | .Ok (.Sort _ [] _ _) => some (.ADTType s [], s')
         | _ => none
       | _, _ => none
+  -- and the types of datatypes of the parameters of the quantifiers of the constraints, of type
+  -- arguments of `argTys`, such as refinements of the integers, with the datatypes of the
+  -- parameters of the same names of the quantifiers of the query, of the sorts that nothing
+  -- above gives an instance of (their refinements, which the
+  -- constructions erase, decide where the quantifiers are lowered)
+  let qs := (queryOf r.tuples (appIds r) r.query).flatMap (qParams 1000)
+  let μ0 := μ0 ++ ((R.final.flatMap (qParams 1000)).filterMap fun (x, T) =>
+    qSortPair (fun s => μ0.any fun p => sortIs s p.1) qs x T)
   -- and the instances of the sorts with type parameters of the constructions of the
-  -- constraints, at integers and Booleans, of the sorts that no variable gives an instance of
+  -- constraints, at integers and Booleans, of the sorts that nothing above gives an instance of
   let μ0 := μ0 ++ ((R.query ++ R.final).flatMap (ctorInsts 1000)).filterMap fun (c, tps) =>
     if tps.isEmpty || !tps.all intOrBool then none else
     match lookup_ctor R.ctors c, κ1.lookup c with
@@ -406,13 +417,6 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
       (cs.findSome? fun | .Constructor c0 s' _ => if c0 == c' then some s' else none).map
         fun s' => (.ADTType s tps, s')
     | _, _ => none
-  -- and the types of datatypes of the parameters of the quantifiers of the constraints, of type
-  -- arguments of `argTys`, such as refinements of the integers, with the datatypes of the
-  -- parameters of the same names of the quantifiers of the query, of the sorts that nothing
-  -- above gives an instance of
-  let qs := (queryOf r.tuples (appIds r) r.query).flatMap (qParams 1000)
-  let μ0 := μ0 ++ ((R.final.flatMap (qParams 1000)).filterMap fun (x, T) =>
-    qSortPair (fun s => μ0.any fun p => sortIs s p.1) qs x T)
   let μ1 := tyClosure R.ctors R.sorts (fun c => κ1.lookup c) D (R.ctors.length + 1) μ0
   -- the constructors of the sorts of the types of `μ1`, and of their fields
   let κ := ctorClosure R.ctors D (R.ctors.length + 1) (κ1 ++ μ1.flatMap fun
