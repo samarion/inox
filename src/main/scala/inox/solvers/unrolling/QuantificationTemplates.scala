@@ -27,9 +27,8 @@ trait QuantificationTemplates { self: Templates =>
   /* -- Extraction helpers -- */
 
   object QuantificationMatcher {
-    // @nv: no need to match on FiniteMap and FiniteSet as
-    //      simplifyMatchers in SymbolOps will transform them to MapUpdated
-    //      and SetAdd (which generate matchers)
+    // the finite maps, sets and bags, which read several keys, are matchers at each of them (see
+    // `finiteMatchers` in `extractCalls`)
     def unapply(expr: Expr): Option[(Expr, Seq[Expr])] = expr match {
       case Application(e, args) => Some(e -> args)
       case MapApply(map, key) => Some(map -> Seq(key))
@@ -68,13 +67,18 @@ trait QuantificationTemplates { self: Templates =>
     val isNegative: Boolean = !isPositive
 
     def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): Polarity = this match {
-      case Positive(subst) => Positive(subst.map(p => p._1 -> p._2.substitute(substituter, msubst)))
-      case Negative(insts) => Negative(insts._1 -> substituter(insts._2))
+      case Positive(subst, failure) => Positive(subst.map(p => p._1 -> p._2.substitute(substituter, msubst)), failure)
+      case Negative(insts, failure) => Negative(insts._1 -> substituter(insts._2), failure)
     }
   }
 
-  case class Positive(subst: Map[Variable, Arg]) extends Polarity(true)
-  case class Negative(insts: (Variable, Encoded)) extends Polarity(false)
+  /** A quantification that holds, whose instances fail iff the symbol `failure` holds when they may
+    * fail, i.e. when quantifiers are read as pi types (see [[UnfoldingModes.partialFunctions]]).
+    * The symbol is one of the template's, which each instance replaces by a fresh one. */
+  case class Positive(subst: Map[Variable, Arg], failure: Option[Encoded] = None) extends Polarity(true)
+  /** A quantification whose value is the symbol of `insts`, whose counterexample fails iff the
+    * symbol `failure` holds, as for [[Positive]]. */
+  case class Negative(insts: (Variable, Encoded), failure: Option[Encoded] = None) extends Polarity(false)
 
   class QuantificationTemplate private[QuantificationTemplates] (
     val polarity: Polarity,
@@ -82,6 +86,7 @@ trait QuantificationTemplates { self: Templates =>
     val structure: TemplateStructure,
     val body: Expr,
     private[QuantificationTemplates] val calleeMatchers: Seq[(Encoded, Matcher)],
+    private[QuantificationTemplates] val collections: CollectionReads,
     stringRepr: () => String,
     private val isConcrete: Boolean,
     private[QuantificationTemplates] val isDeferred: Boolean) {
@@ -90,8 +95,8 @@ trait QuantificationTemplates { self: Templates =>
 
     lazy val start = contents.pathVar._2
     lazy val mapping: Map[Variable, Encoded] = polarity match {
-      case Positive(_) => OrderedMap.empty
-      case Negative(insts) => OrderedMap(insts)
+      case Positive(_, _) => OrderedMap.empty
+      case Negative(insts, _) => OrderedMap(insts)
     }
 
     def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]) =
@@ -100,7 +105,7 @@ trait QuantificationTemplates { self: Templates =>
         contents.substitute(substituter, msubst),
         structure.substitute(substituter, msubst),
         body, calleeMatchers.map { case (b, m) => substituter(b) -> m.substitute(substituter, msubst) },
-        stringRepr, isConcrete, isDeferred
+        collections.substitute(substituter, msubst), stringRepr, isConcrete, isDeferred
       )
 
     def concretize: QuantificationTemplate = {
@@ -109,7 +114,7 @@ trait QuantificationTemplates { self: Templates =>
       new QuantificationTemplate(polarity,
         contents.substitute(substituter, OrderedMap.empty),
         structure, body, calleeMatchers.map { case (b, m) => substituter(b) -> m.substitute(substituter, OrderedMap.empty) },
-        stringRepr, true, isDeferred)
+        collections.substitute(substituter, OrderedMap.empty), stringRepr, true, isDeferred)
     }
 
     private lazy val str : String = stringRepr()
@@ -197,6 +202,75 @@ trait QuantificationTemplates { self: Templates =>
     } yield b -> matcher).distinct
   }
 
+  /** The reads of collections at the variables of an assumed quantifier that its instances on
+    * the matchers of the query miss:
+    *
+    *  - `keys`: the reads of the collections that the body reads at a quantified variable, at the
+    *    keys and elements that build them. They are matchers of the body, not of the query, so
+    *    the quantifier is not instantiated with them otherwise.
+    *  - `outside`: for each quantified variable of the integers, the reals or the strings that the
+    *    body reads sets or bags at, its type and these sets and bags. They are finite, so the
+    *    quantifier holds at some value that none of them contains, which stands for all the values
+    *    that no matcher reads (see [[Rule.Outside]]). The fresh ground of the quantifier (see
+    *    [[Axiom.ensureGrounds]]) doesn't, as it may be one of their elements.
+    *
+    * Only the collections and keys of the free variables of the quantifier are taken. */
+  case class CollectionReads(keys: Seq[Matcher], outside: Seq[(Type, Seq[Encoded], Seq[Encoded])]) {
+    def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): CollectionReads =
+      CollectionReads(keys.map(_.substitute(substituter, msubst)),
+        outside.map { case (tpe, sets, bags) => (tpe, sets.map(substituter), bags.map(substituter)) })
+  }
+
+  /** The read of the collection `c` at `key`. */
+  private def collectionRead(c: Expr, key: Expr): Expr = c.getType match {
+    case _: SetType => ElementOfSet(key, c)
+    case _: BagType => MultiplicityInBag(key, c)
+    case _ => MapApply(c, key)
+  }
+
+  private def collectionReads(forall: Forall, subst: Map[Variable, Encoded]): CollectionReads = {
+    val Forall(args, body) = forall
+    val quantifiers = args.map(_.toVariable).toOrderedSet
+    val encoder = mkEncoder(subst)
+    // a term of the free variables of the body that the encoder encodes as is
+    def free(e: Expr): Boolean = exprOps.variablesOf(e).forall(subst.contains) && !exprOps.exists {
+      case _: FunctionInvocation | _: Application | _: Lambda | _: Forall | _: Let => true
+      case _ => false
+    } (e)
+
+    val reads: Seq[(Variable, Expr)] = exprOps.collectPreorder[(Variable, Expr)] {
+      case ElementOfSet(v: Variable, c) if quantifiers(v) && free(c) => Seq(v -> c)
+      case MultiplicityInBag(v: Variable, c) if quantifiers(v) && free(c) => Seq(v -> c)
+      case MapApply(c, v: Variable) if quantifiers(v) && free(c) => Seq(v -> c)
+      case _ => Seq.empty
+    } (body).distinct
+
+    val keys = reads.map(_._2).distinct.flatMap { c =>
+      exprOps.collectPreorder[Expr] {
+        case SetAdd(_, k) => Seq(k)
+        case FiniteSet(elems, _) => elems
+        case BagAdd(_, k) => Seq(k)
+        case FiniteBag(elems, _) => elems.map(_._1)
+        case MapUpdated(_, k, _) => Seq(k)
+        case FiniteMap(pairs, _, _, _) => pairs.map(_._1)
+        case _ => Seq.empty
+      } (c).distinct.filter(free).map { k =>
+        Matcher(Left(encoder(c) -> c.getType), Seq(Left(encoder(k))), encoder(collectionRead(c, k)))
+      }
+    }
+
+    val outside = reads.map(_._1).distinct.flatMap { v =>
+      val sets = reads.collect { case (`v`, c) if c.getType.isInstanceOf[SetType] => encoder(c) }.distinct
+      val bags = reads.collect { case (`v`, c) if c.getType.isInstanceOf[BagType] => encoder(c) }.distinct
+      v.tpe match {
+        case IntegerType() | RealType() | StringType() if sets.nonEmpty || bags.nonEmpty => Seq((v.tpe, sets, bags))
+        case _ => Seq.empty
+      }
+    }
+
+    CollectionReads(keys, outside)
+  }
+
   object QuantificationTemplate {
     def apply(
       pathVar: (Variable, Encoded),
@@ -225,26 +299,45 @@ trait QuantificationTemplates { self: Templates =>
       val clauses: TemplateClauses = tmplClauses ++ tpeClauses
       // the body holds of the quantified values that lie in their types
       val domain = andJoin(idQuantifiers.map(v => typingMarker(typingMode(summon[TypingGenerator], true, false), v.tpe, v)))
+      // Under partial functions, an instance holds unless its evaluation fails, as the instances of
+      // a pi type do: the instantiation defines `fails` as whether one of its failure literals or of
+      // the calls and applications on its paths holds (see [[Instantiation.itemClauses]]). A
+      // counterexample is then an instance whose value is `false`.
+      // A body whose evaluation never gets stuck has no instance that fails.
+      val failure = if (!modes.partialFunctions || isPartiallyPure(forall.body)) None else {
+        val fails = Variable.fresh("fails", BooleanType(), true)
+        Some(fails -> encodeSymbol(fails))
+      }
+      val (failsClauses, instance, source) = failure match {
+        // the body comes first, so that the source evaluates the assumptions of the body where the
+        // clauses state them
+        case Some((fails, failsT)) => (clauses.copy(exprVars = clauses.exprVars + (fails -> failsT)), Or(p, fails), Or(body, fails))
+        case None => (clauses, p, body)
+      }
+      val partial = failure.isDefined
+
       val (res, polarity, contents, str) = if (pol) {
         val subst = quantifiers.flatMap(v => typeOps.variablesOf(v.tpe)).map(v => v -> Left(clauseSubst(v))).toOrderedMap
 
         val (contents, str) = Template.contents(pathVar, idQuantifiers zip trQuantifiers,
-          clauses + (pathVar._1 -> Implies(tpeCond, p), ClauseTag("forall", "body")), depSubst, source = Some((None, Implies(domain, body))))
+          failsClauses + (pathVar._1 -> Implies(tpeCond, instance), ClauseTag("forall", "body")), depSubst,
+          partial = partial, source = Some((None, Implies(domain, source))))
 
-        (BooleanLiteral(true), Positive(subst), contents, str)
+        (BooleanLiteral(true), Positive(subst, failure.map(_._2)), contents, str)
       } else {
         val inst = Variable.fresh("inst", BooleanType(), true)
         val instT = encodeSymbol(inst)
 
         val (contents, str) = Template.contents(pathVar, idQuantifiers zip trQuantifiers,
-          clauses + (pathVar._1 -> Equals(inst, Implies(tpeCond, p)), ClauseTag("forall", "instance")), depSubst + (inst -> instT),
-          source = Some((None, Equals(inst, Implies(domain, body)))))
+          failsClauses + (pathVar._1 -> Equals(inst, Implies(tpeCond, instance)), ClauseTag("forall", "instance")),
+          depSubst + (inst -> instT), partial = partial, source = Some((None, Equals(inst, Implies(domain, source)))))
 
-        (inst, Negative(inst -> instT), contents, str)
+        (inst, Negative(inst -> instT, failure.map(_._2)), contents, str)
       }
 
       val template = new QuantificationTemplate(polarity, contents, structure, body,
         calleeMatchers(contents, body, quantifiers, clauseSubst),
+        if (pol) collectionReads(forall, substMap) else CollectionReads(Seq.empty, Seq.empty),
         () => "Template for " + forall.asString + " is :\n" + str(), false, defer)
 
       (res, template)
@@ -448,20 +541,17 @@ trait QuantificationTemplates { self: Templates =>
   private def instantiateMatcher0(blockers: Set[Encoded], matcher: Matcher, defer: Boolean = false): Clauses = {
     val clauses = new scala.collection.mutable.ListBuffer[Encoded]
 
-    val matcherBlocker = matcherBlockers.get(matcher) match {
-      case Some(matcherBlocker) =>
-        matcherBlocker
-
+    val (matcherBlocker, isNew) = matcherBlockers.get(matcher) match {
+      case Some(matcherBlocker) => (matcherBlocker, false)
       case None =>
         val matcherBlocker = encodeSymbol(Variable.fresh("m", BooleanType(), true))
         state.update(s => s.copy(matcherBlockers = s.matcherBlockers.updated(matcher, matcherBlocker)))
-
-        reporter.debug(" -> instantiating matcher " + matcherBlocker + " ==> " + matcher)
-        for (q <- axioms) clauses ++= q.instantiate(matcherBlocker, matcher, defer)
-
-        matcherBlocker
+        (matcherBlocker, true)
     }
 
+    // The clauses that enable the blocker of a new matcher come before the instances of the
+    // axioms, which it guards: an instance can reach the matcher again, and the blocker it then
+    // enables it from must not be the first to name it.
     if (blockers != OrderedSet(matcherBlocker)) {
       val (blocker, blockerClauses) = encodeBlockers(blockers)
       registerImplication(blocker, matcherBlocker)
@@ -474,6 +564,11 @@ trait QuantificationTemplates { self: Templates =>
       } else {
         clauses ++= enables(blocker, matcherBlocker)
       }
+    }
+
+    if (isNew) {
+      reporter.debug(" -> instantiating matcher " + matcherBlocker + " ==> " + matcher)
+      for (q <- axioms) clauses ++= q.instantiate(matcherBlocker, matcher, defer)
     }
 
     clauses.toSeq
@@ -562,6 +657,7 @@ trait QuantificationTemplates { self: Templates =>
   private[solvers] class Axiom(
     contents: TemplateContents,
     subst: Map[Variable, Arg],
+    failure: Option[Encoded],
     val body: Expr,
     calleeMatchers: Seq[(Encoded, Matcher)],
     defer: Boolean) {
@@ -783,7 +879,7 @@ trait QuantificationTemplates { self: Templates =>
           registerBlockers(substituter)
 
           // matcher instantiation must be manually controlled here to avoid never-ending loops
-          clauses ++= Rule.Instance(instantiation, InstanceOf.OfAxiom).clauses
+          clauses ++= Rule.Instance(instantiation, InstanceOf.OfAxiom(failure.map(instantiation.substituter))).clauses
 
           for ((b,ms) <- matchers; m <- ms) {
             val sb = if (b == guard) bs else ListSet.from(bs) + substituter(b)
@@ -829,6 +925,15 @@ trait QuantificationTemplates { self: Templates =>
       val quantified = quantifiers.map(_._1).toOrderedSet
 
       if (hasComplexMatchers(modelEq)) return Some("Can't guarantee model for complex matchers.")
+
+      // The fresh ground of each quantifier stands for the values that no matcher instantiates it
+      // with, which a function or a map takes at all the arguments the model doesn't list. Sets
+      // and bags are finite, so they contain none of these values: the instance at the fresh ground
+      // says nothing of them (e.g. `∀y. y ∈ {1}` holds at its ground `1`, but not at `2`).
+      constraints.collectFirst { case (_, TypeKey(tpe @ (_: SetType | _: BagType)), _) => tpe } match {
+        case Some(tpe) => return Some("Can't guarantee model for quantified reads of " + tpe.asString)
+        case None =>
+      }
 
       val matchers = exprOps.collect[(Expr, Seq[Expr])] {
         case QuantificationMatcher(e, args) => OrderedSet(e -> args)
@@ -884,9 +989,9 @@ trait QuantificationTemplates { self: Templates =>
       templates.collectFirst { case (s, t) if s `subsumes` template.structure => t }
     }.map { case (tmpl, inst) =>
       template.polarity match {
-        case Positive(subst) =>
+        case Positive(_, _) =>
           (OrderedMap.empty[Encoded, Encoded], Rule.Holds(template.contents.pathVar._2, inst).clauses, false)
-        case Negative(insts) =>
+        case Negative(insts, _) =>
           (OrderedMap(insts._2 -> inst), Seq.empty[Encoded], false)
       }
     }.getOrElse {
@@ -898,8 +1003,8 @@ trait QuantificationTemplates { self: Templates =>
 
       // explicit map type will raise a warning due ot erasure
       val subst: (Encoded, Map[Encoded, Encoded]) = (newTemplate.polarity match {
-        case Positive(subst) =>
-          val axiom = new Axiom(newTemplate.contents, subst, newTemplate.body, newTemplate.calleeMatchers, newTemplate.isDeferred)
+        case Positive(subst, failure) =>
+          val axiom = new Axiom(newTemplate.contents, subst, failure, newTemplate.body, newTemplate.calleeMatchers, newTemplate.isDeferred)
           state.update(s => s.copy(axioms = s.axioms :+ axiom))
 
           // the blockers of the matchers now guard instances, so they must hold where enabled
@@ -912,18 +1017,36 @@ trait QuantificationTemplates { self: Templates =>
             clauses ++= axiom.instantiate(b, m)
           }
 
+          // the reads of the collections that the matchers of the query miss (see [[CollectionReads]])
+          val start = newTemplate.contents.pathVar._2
+          for (m <- newTemplate.collections.keys) {
+            clauses ++= instantiateMatcher0(OrderedSet(start), m)
+          }
+          for ((tpe, sets, bags) <- newTemplate.collections.outside) {
+            val element = encodeSymbol(Variable.fresh("outside", tpe, true))
+            val ev = Variable.fresh("e", tpe, true)
+            def read(c: Encoded, ctpe: Type, mk: (Expr, Expr) => Expr): Matcher = {
+              val cv = Variable.fresh("c", ctpe, true)
+              Matcher(Left(c -> ctpe), Seq(Left(element)), mkEncoder(OrderedMap(cv -> c, ev -> element))(mk(ev, cv)))
+            }
+            clauses ++= Rule.Outside(start, element, tpe, sets, bags).clauses
+            for (m <- sets.map(read(_, SetType(tpe), ElementOfSet(_, _))) ++ bags.map(read(_, BagType(tpe), MultiplicityInBag(_, _)))) {
+              clauses ++= instantiateMatcher0(OrderedSet(start), m)
+            }
+          }
+
           updateDeferred(_.deferGrounds(currentGeneration + 3, axiom))
           (trueT, OrderedMap.empty)
 
-        case Negative(insts) =>
+        case Negative(insts, failure) =>
           val instT = encodeSymbol(insts._1)
           val freshQuants = newTemplate.quantifiers.map(p => encodeSymbol(p._1))
           val substMap = ((newTemplate.quantifiers.map(_._2) :+ insts._2) zip (freshQuants :+ instT).map(Left(_))).toOrderedMap
           // this will call `instantiateMatcher` on all matchers in `newTemplate.matchers`
           // the instance defines the literal of the quantifier's instances, while the counterexample
           // is what the quantifier being false gives, which no clause of the instance defines
-          clauses ++= Rule.Instance(newTemplate.contents.instantiation(newTemplate.contents.pathVar._2, substMap,
-            Seq(insts._2)), InstanceOf.Counterexample(freshQuants)).clauses
+          val instantiation = newTemplate.contents.instantiation(newTemplate.contents.pathVar._2, substMap, Seq(insts._2))
+          clauses ++= Rule.Instance(instantiation, InstanceOf.Counterexample(freshQuants, failure.map(instantiation.substituter))).clauses
 
           (instT, OrderedMap(insts._2 -> instT))
       })

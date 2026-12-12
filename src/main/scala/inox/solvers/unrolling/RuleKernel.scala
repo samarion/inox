@@ -44,10 +44,12 @@ trait RuleKernel { self: Templates =>
   /** What an [[Rule.Instance]] instantiates. */
   enum InstanceOf {
     case Expression(exempt: App => Boolean)
-    case OfAxiom
+    /** The instance of an axiom, which fails iff `failure` holds when it may fail (see
+      * [[QuantificationTemplates.Positive]]). */
+    case OfAxiom(failure: Option[Encoded])
     /** The counterexample of a quantification, at the fresh symbols `skolems` that stand for its
       * variables, in their order. */
-    case Counterexample(skolems: Seq[Encoded])
+    case Counterexample(skolems: Seq[Encoded], failure: Option[Encoded])
   }
 
   enum Rule {
@@ -112,11 +114,13 @@ trait RuleKernel { self: Templates =>
       *    applications that `exempt` picks may fail.
       *  - an [[InstanceOf.OfAxiom]]: the body of a quantification that holds where its path does
       *    (see [[Holds]]), on terms that its matchers matched, under an enabler that implies that
-      *    path. A quantification that holds has all its instances. The manager instantiates the
-      *    matchers of the instance itself.
+      *    path. A quantification that holds has all its instances, unless functions are partial,
+      *    where an instance either fails, as `failure` then says, or holds, as the instances of a
+      *    pi type do. The manager instantiates the matchers of the instance itself.
       *  - an [[InstanceOf.Counterexample]]: the body of a quantification that doesn't hold where its
       *    path does, on fresh symbols, its `skolems`. They stand for a counterexample when the
-      *    quantification doesn't hold, and for any value otherwise. */
+      *    quantification doesn't hold, and for any value otherwise. When functions are partial,
+      *    `failure` says whether the instance fails, which a counterexample doesn't. */
     case Instance(instantiation: Instantiation, of: InstanceOf)
 
     /** `start`, where `start` is the root blocker of the query, or of the typing of a free variable.
@@ -159,6 +163,16 @@ trait RuleKernel { self: Templates =>
       *    ordering function values by their size satisfies this. This only holds under intensional
       *    equality: otherwise, `() => f()` is equal to the function `f` it captures. */
     case Decreases(blocker: Encoded, decrease: Encoded, unless: Option[Encoded])
+
+    /** `start ==> !(element in set)` for each set of `sets`, and `start ==> multiplicity(element,
+      * bag) == 0` for each bag of `bags`, where `element` is a fresh symbol of type `elemType`, the
+      * integers, the reals or the strings, of which there are infinitely many, and the sets and
+      * bags, of elements of type `elemType`, don't depend on it.
+      *
+      * Sets and bags are finite, so finitely many of them don't contain all the values of
+      * `elemType`: interpreting `element` as one that none of them contains satisfies the clauses
+      * (see [[QuantificationTemplates.CollectionReads]]). */
+    case Outside(start: Encoded, element: Encoded, elemType: Type, sets: Seq[Encoded], bags: Seq[Encoded])
 
     // Functions and equality
 
@@ -248,8 +262,8 @@ trait RuleKernel { self: Templates =>
         case Unfold(_, blocker, _, failure) => one("blocker", blocker) ++ opt("failure", failure)
         case Instance(_, of) => of match {
           case InstanceOf.Expression(_) => flag("expression", true)
-          case InstanceOf.OfAxiom => flag("axiom", true)
-          case InstanceOf.Counterexample(skolems) => Seq("counterexample" -> skolems)
+          case InstanceOf.OfAxiom(failure) => flag("axiom", true) ++ opt("failure", failure)
+          case InstanceOf.Counterexample(skolems, failure) => Seq("counterexample" -> skolems) ++ opt("failure", failure)
         }
         case Root(start) => one("start", start)
         case Typed(blocker, typing) => one("blocker", blocker) ++ one("typing", typing)
@@ -257,6 +271,10 @@ trait RuleKernel { self: Templates =>
         case Unreachable(literal, under) => one("literal", literal) ++ opt("under", under)
         case Decreases(blocker, decrease, unless) => one("blocker", blocker) ++ one("decrease", decrease) ++ opt("unless", unless)
         case Congruence(premises, resultEq) => Seq("premises" -> premises) ++ one("result", resultEq)
+        case Outside(start, element, _, sets, bags) =>
+          one("start", start) ++ one("element", element) ++
+            (if (sets.nonEmpty) Seq("sets" -> sets) else Seq.empty) ++
+            (if (bags.nonEmpty) Seq("bags" -> bags) else Seq.empty)
         case Witness(start, differ, failures) =>
           one("start", start) ++ one("differ", differ) ++ failures.toSeq.map { case (err1, err2) => "failures" -> Seq(err1, err2) }
         case Reflexivity(tpe, e1, e2, guard) =>
@@ -299,8 +317,9 @@ trait RuleKernel { self: Templates =>
 
       case Instance(instantiation, of) => of match {
         case InstanceOf.Expression(exempt) => instantiation.clauses(exempt = exempt)
-        case InstanceOf.OfAxiom => instantiation.substClauses ++ instantiation.itemClauses(onMatcher = (_, _) => Seq.empty)
-        case InstanceOf.Counterexample(_) => instantiation.clauses()
+        case InstanceOf.OfAxiom(failure) =>
+          instantiation.substClauses ++ instantiation.itemClauses(failure = failure, onMatcher = (_, _) => Seq.empty)
+        case InstanceOf.Counterexample(_, failure) => instantiation.clauses(failure = failure)
       }
 
       case Root(start) =>
@@ -320,6 +339,14 @@ trait RuleKernel { self: Templates =>
 
       case Congruence(premises, resultEq) =>
         Seq(mkImplies(mkAnd(premises*), resultEq))
+
+      case Outside(start, element, elemType, sets, bags) =>
+        val e = Variable.fresh("e", elemType, true)
+        val c = Variable.fresh("c", SetType(elemType), true)
+        val b = Variable.fresh("b", BagType(elemType), true)
+        sets.map(set => mkImplies(start, mkEncoder(inox.collections.OrderedMap(e -> element, c -> set))(Not(ElementOfSet(e, c))))) ++
+          bags.map(bag => mkImplies(start, mkEncoder(inox.collections.OrderedMap(e -> element, b -> bag))(
+            Equals(MultiplicityInBag(e, b), IntegerLiteral(0)))))
 
       case Witness(start, differ, failures) =>
         val distinguished = failures match {

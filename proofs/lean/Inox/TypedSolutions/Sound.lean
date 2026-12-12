@@ -53,9 +53,11 @@ theorem no_typed_solution_tr {G : Graph} {O : Oracle} (sound : LogosSound) (hO :
     (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     (hapart : apart (dataOf r) (sigsR r) (varsR r) r = true)
+    (hRf : propsOk r (L.refinements R) = true)
     {extra : List FunDef} {fe : FunctionEquality}
     (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
     (hU : FreeOk G O (progT R r L extra fe) (dataOf r) (sigsR r) (freeSigs r))
+    (hTW : O.TypingWF (progT R r L extra fe))
     (hRr : RrOk G O (progT R r L extra fe) (dataOf r) (sigsR r) (resultRefsOf R r L))
     (hLc : Lc.all (lamClosB (dataOf r) (sigsR r) (varsR r)) = true)
     (hX : lamEqClauses (dataOf r) (varsR r) Lc wit (r.facts.map __eo_to_smt) ≠ [] →
@@ -69,9 +71,9 @@ theorem no_typed_solution_tr {G : Graph} {O : Oracle} (sound : LogosSound) (hO :
         WitsV G O (progT R r L extra fe) (dataOf r) (sigsR r) (varsR r) (Env.Env [] bs) r) →
       ¬ Solution G O (progT R r L extra fe) (dataOf r) (varsR r)
         (queryOf r.tuples (appIds r) r.query) vs :=
-  fun vs hT hLv hWv => no_solution_of_reachedTrAtL sound hO hty hAccept hr hcheck htrust hsrc hapart
+  fun vs hT hLv hWv => no_solution_of_reachedTrAtL sound hO hty hAccept hr hcheck htrust hsrc hapart hRf
     hG hU (Ls := []) hRr (fun _ => sigsR_app (by rw [Inox.termSteps_fns hr])) hX
-    vs (fun _ => hT.1) (fun bs hbs => (hT.2 bs hbs).1) (fun _ _ _ h => by cases h)
+    vs (fun _ => hT.1.imp fun _ _ h => hO.det_true (hTW _ h) h) (fun bs hbs => (hT.2 bs hbs).1) (fun _ _ _ h => by cases h)
     (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
     (fun bs hbs e he => by
       have hsrc' := hsrc
@@ -79,7 +81,7 @@ theorem no_typed_solution_tr {G : Graph} {O : Oracle} (sound : LogosSound) (hO :
       exact lamClos_of_check (dataOk_of_check hsrc'.1.1.1.1) (foData_of_check hsrc'.1.1.1.1)
         (List.all_eq_true.mp hLc e he) (hLv bs hbs e he) (bind_lookup_val _ vs bs hbs))
     hWv fun bs hbs => Inox.SetRefs.factsHold_of_setJustified hty
-      (fun _ hA _ => Inox.SetRefs.setPredsHold_of hA.2 (hT.2 bs hbs).2) (htrustF bs)
+      (fun _ hA _ => Inox.SetRefs.setPredsHold_of hA.2.1 (hT.2 bs hbs).2) (htrustF bs)
 
 /-- `no_typed_solution_tr` where the check covers every fact. -/
 theorem no_typed_solution {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
@@ -89,10 +91,12 @@ theorem no_typed_solution {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.
     (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     (hapart : apart (dataOf r) (sigsR r) (varsR r) r = true)
+    (hRf : propsOk r (L.refinements R) = true)
     (hall : r.facts.all (typedCovered R r L Lc wit) = true)
     {extra : List FunDef} {fe : FunctionEquality}
     (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
     (hU : FreeOk G O (progT R r L extra fe) (dataOf r) (sigsR r) (freeSigs r))
+    (hTW : O.TypingWF (progT R r L extra fe))
     (hRr : RrOk G O (progT R r L extra fe) (dataOf r) (sigsR r) (resultRefsOf R r L))
     (hLc : Lc.all (lamClosB (dataOf r) (sigsR r) (varsR r)) = true)
     (hX : lamEqClauses (dataOf r) (varsR r) Lc wit (r.facts.map __eo_to_smt) ≠ [] →
@@ -104,7 +108,7 @@ theorem no_typed_solution {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.
         WitsV G O (progT R r L extra fe) (dataOf r) (sigsR r) (varsR r) (Env.Env [] bs) r) →
       ¬ Solution G O (progT R r L extra fe) (dataOf r) (varsR r)
         (queryOf r.tuples (appIds r) r.query) vs :=
-  no_typed_solution_tr sound hO hty L hAccept hr hcheck htrust hsrc hapart hG hU hRr hLc hX
+  no_typed_solution_tr sound hO hty L hAccept hr hcheck htrust hsrc hapart hRf hG hU hTW hRr hLc hX
     (trustedFacts_of_all hall)
 
 end Inox.TypedSolutions
