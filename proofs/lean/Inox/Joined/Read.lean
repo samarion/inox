@@ -143,8 +143,13 @@ def kindOfTy : Ty → LK
   | _ => .prim
 
 /-- A type of function values, not dependent and not refined. -/
-def isArrow : Ty → Bool
+def isFunArrow : Ty → Bool
   | .FunctionType _ _ => true
+  | _ => false
+
+/-- A type of function values, not refined. -/
+def isArrow : Ty → Bool
+  | .FunctionType _ _ | .PiType _ _ => true
   | _ => false
 
 /-- A type of function values, possibly refined. -/
@@ -1512,9 +1517,9 @@ of its result on its parameters, and, where its result is not a function value, 
 refinements of its parameters. -/
 def plainTy : Ty → Ty
   | .FunctionType Ts U =>
-    .FunctionType (if isArrow (baseTy U) then Ts else Ts.map baseTy) (plainRes U)
+    .FunctionType (if isFunArrow (baseTy U) then Ts else Ts.map baseTy) (plainRes U)
   | .PiType ps U =>
-    .FunctionType (if isArrow (baseTy U) then param_types ps else (param_types ps).map baseTy)
+    .FunctionType (if isFunArrow (baseTy U) then param_types ps else (param_types ps).map baseTy)
       (baseTy U)
   | T => T
 
@@ -1571,7 +1576,7 @@ theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
       split
       · exact he
       · rw [erase_all_map_baseTy]; exact he
-    by_cases hA : isArrow (baseTy U) = true
+    by_cases hA : isFunArrow (baseTy U) = true
     · simp only [hA, if_true] at hxs ⊢
       have h1 := plainRes_of (O := O) (h.2 xs hxs n r ha).1
       exact ⟨h1.1, fun hTs => h1.2 (funInner_of hO hTW
@@ -1581,7 +1586,7 @@ theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
       refine ⟨h1.1, fun _ => ?_⟩
       unfold plainRes
       revert hA
-      cases baseTy U <;> simp [isArrow, FunInner]
+      cases baseTy U <;> simp [isFunArrow, FunInner]
   all_goals first | (simp [FunTyped, FunTypedE] at h; done) | skip
   next ps U =>
     refine ⟨?_, fun xs hxs n r ha => ?_⟩
@@ -1593,7 +1598,7 @@ theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
       split
       · rfl
       · rw [erase_all_map_baseTy]
-    by_cases hA : isArrow (baseTy U) = true
+    by_cases hA : isFunArrow (baseTy U) = true
     · simp only [hA, if_true] at hxs ⊢
       refine ⟨by rw [baseTy_baseTy]; exact (h.2 xs (args_ofTy hxs) n r ha).1, fun hTs => ?_⟩
       obtain ⟨bs, -, ht⟩ := (h.2 xs (args_ofTy hxs) n r ha).2 (params_have_types_intOrBool hO hTW (args_ofTy hxs) hTs)
@@ -1601,7 +1606,7 @@ theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
     · simp only [hA] at hxs ⊢
       refine ⟨by rw [baseTy_baseTy]; exact (h.2 xs (ofTys_of_base (args_ofTy hxs)) n r ha).1, fun _ => ?_⟩
       revert hA
-      cases baseTy U <;> simp [isArrow, FunInner]
+      cases baseTy U <;> simp [isFunArrow, FunInner]
 
 theorem param_types_len : ∀ ps : List Param, (param_types ps).length = ps.length
   | [] => rfl

@@ -145,9 +145,9 @@ theorem closure_resolve {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typin
     | _ => first | (simp [isFnTy]; done) | ((rw [hO.has_type] at h <;> try twf) <;> simp at h)
 
 /-- A value that Inox gives a type of function values is a closure. -/
-theorem fn_of_has_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {Ts : List Ty} {U : Ty} :
+theorem fn_of_has_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
     ∀ (m : Nat) (T : Ty) (E : Env) (v : Value), sizeOf (env_types E) + sizeOf T < m →
-      O.has_type P E v T = true → O.resolve (env_types E) T = .FunctionType Ts U →
+      O.has_type P E v T = true → isArrow (O.resolve (env_types E) T) = true →
         ∃ ps b e, v = .ClosureV ps b e
   | 0, _, _, _, hm, _, _ => absurd hm (Nat.not_lt_zero _)
   | m + 1, T, E, v, hm, h, hr => by
@@ -166,11 +166,12 @@ theorem fn_of_has_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
             show sizeOf uenv + sizeOf u < m
             omega) h hr
       · cases hr
-    | FunctionType _ _ =>
-      (rw [hO.has_type] at h <;> try twf)
-      cases v <;> simp at h
-      exact ⟨_, _, _, rfl⟩
-    | _ => simp at hr
+    | _ =>
+      first
+      | (simp [isArrow] at hr; done)
+      | ((rw [hO.has_type] at h <;> try twf)
+         cases v <;> simp at h
+         exact ⟨_, _, _, rfl⟩)
 
 section Down
 variable {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
@@ -224,23 +225,20 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin)
     rcases Bool.or_eq_true_iff.mp hinst with hinst | harr
     swap
     · -- a field of function values, which is lowered to a field of integers
-      cases T with
-      | FunctionType Ts U =>
-        have hsub : Inox.Simplified.substTy (tps.zip (O.resolve_all tenv args))
-            (.FunctionType Ts U) = .FunctionType Ts U := rfl
+        have hsub : Inox.Simplified.substTy (tps.zip (O.resolve_all tenv args)) T = T := by
+          cases T <;> simp [isArrow] at harr <;> rfl
         rw [hsub] at hm href
         obtain ⟨hm1 | hm1, hm2⟩ := hm
-        · cases T' <;> simp [fieldTyOk] at hm1
+        · cases T <;> simp [isArrow] at harr <;> cases T' <;> simp [fieldTyOk] at hm1
         simp only [Bool.and_eq_true] at hm1
         cases T' <;> simp at hm1
         have hrest := lower_fields hO hTW hTQ hI ih fs fs' vs (env_bind E f v)
           (env_bind E' f' (lowerV cd K v)) (by rw [Inox.Simplified.env_types_bind]; exact henv)
           (fun w hw => hsz w (by simp [hw])) hr hm2 hvs
-        have hres : O.resolve (env_types E) (.FunctionType Ts U) =
-            .FunctionType (O.resolve_all (env_types E) Ts) (O.resolve (env_types E) U) := by
-          rw [hO.resolve]
+        have hres : isArrow (O.resolve (env_types E) T) = true := by
+          cases T <;> simp [isArrow] at harr <;> rw [hO.resolve] <;> rfl
         obtain ⟨ps, b, e, rfl⟩ := fn_of_has_type hO hTW
-          (sizeOf (env_types E) + sizeOf (Ty.FunctionType Ts U) + 1) _ E v (by omega) hv hres
+          (sizeOf (env_types E) + sizeOf T + 1) _ E v (by omega) hv hres
         simp only [lowerVs, refineParams, List.map_cons]
         refine hTQ.up_params hO fun qa hqa => ?_
         simp only [refineParams] at hrest
@@ -250,8 +248,7 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin)
         unfold refineTy
         split at href
         · next hf => simp only [hf]; (rw [hO.has_type] <;> try (first | twf | rfl)) <;> simp [lowerV]
-        · next a b y q hf => simp at href
-      | _ => simp [isArrow] at harr
+        · next a b y q hf => cases T <;> simp [isArrow] at harr <;> simp at href
     rcases hm with ⟨hm1 | hm1, hm2⟩
     swap
     · have hrest := lower_fields hO hTW hTQ hI ih fs fs' vs (env_bind E f v)
@@ -263,10 +260,9 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin)
       rw [← henv] at hres
       generalize hsT : Inox.Simplified.substTy (tps.zip (O.resolve_all tenv args)) T = sT
         at hm1 hres
-      cases sT <;> simp [isArrow] at hm1
       cases T' <;> simp at hm1'
       obtain ⟨ps, b, e, rfl⟩ := fn_of_has_type hO hTW (sizeOf (env_types E) + sizeOf T + 1) T E v
-        (by omega) hv hres
+        (by omega) hv (by rw [hres]; exact hm1)
       simp only [lowerVs, refineParams, List.map_cons]
       refine hTQ.up_params hO fun qa hqa => ?_
       simp only [refineParams] at hrest
@@ -278,8 +274,8 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin)
       · next hf => simp only [hf]; (rw [hO.has_type] <;> try (first | twf | rfl)) <;> simp [lowerV]
       · next a b y q hf =>
         split at href
-        · next y' U p hsub => rw [hsub] at hsT; cases hsT
-        · next _ hsub => rw [hsub] at hsT; cases hsT
+        · next y' U p hsub => rw [hsub] at hsT; subst hsT; simp [isArrow] at hm1
+        · next _ hsub => rw [hsub] at hsT; subst hsT; simp [isArrow] at hm1
         · cases href
     have hm := And.intro hm1 hm2
     have hT : fieldTyOk M (O.resolve (env_types E) T) T' = true := by
@@ -526,22 +522,18 @@ theorem vh_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin) {n : Nat
       exact ⟨trivial, hrest.2⟩
     rcases Bool.or_eq_true_iff.mp hinst with hinst | harr
     swap
-    · cases T with
-      | FunctionType Ts U =>
-        have hsub : Inox.Simplified.substTy (tps.zip (O.resolve_all tenv args))
-            (.FunctionType Ts U) = .FunctionType Ts U := rfl
-        rw [hsub] at hm
-        obtain ⟨hm1 | hm1, -⟩ := hm
-        · cases T' <;> simp [fieldTyOk] at hm1
-        simp only [Bool.and_eq_true] at hm1
-        cases T' <;> simp at hm1
-        have hres : O.resolve (env_types E) (.FunctionType Ts U) =
-            .FunctionType (O.resolve_all (env_types E) Ts) (O.resolve (env_types E) U) := by
-          rw [hO.resolve]
-        obtain ⟨ps, b, e, rfl⟩ := fn_of_has_type hO hTW
-          (sizeOf (env_types E) + sizeOf (Ty.FunctionType Ts U) + 1) _ E v (by omega) hv hres
-        exact hcode ps b e rfl rfl
-      | _ => simp [isArrow] at harr
+    · have hsub : Inox.Simplified.substTy (tps.zip (O.resolve_all tenv args)) T = T := by
+        cases T <;> simp [isArrow] at harr <;> rfl
+      rw [hsub] at hm
+      obtain ⟨hm1 | hm1, -⟩ := hm
+      · cases T <;> simp [isArrow] at harr <;> cases T' <;> simp [fieldTyOk] at hm1
+      simp only [Bool.and_eq_true] at hm1
+      cases T' <;> simp at hm1
+      have hres : isArrow (O.resolve (env_types E) T) = true := by
+        cases T <;> simp [isArrow] at harr <;> rw [hO.resolve] <;> rfl
+      obtain ⟨ps, b, e, rfl⟩ := fn_of_has_type hO hTW
+        (sizeOf (env_types E) + sizeOf T + 1) _ E v (by omega) hv hres
+      exact hcode ps b e rfl rfl
     rcases hm with ⟨hm1 | hm1, -⟩
     swap
     · simp only [Bool.and_eq_true] at hm1
@@ -550,10 +542,9 @@ theorem vh_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin) {n : Nat
       rw [← henv] at hres
       generalize hsT : Inox.Simplified.substTy (tps.zip (O.resolve_all tenv args)) T = sT
         at hm1 hres
-      cases sT <;> simp [isArrow] at hm1
       cases T' <;> simp at hm1'
       obtain ⟨ps, b, e, rfl⟩ := fn_of_has_type hO hTW (sizeOf (env_types E) + sizeOf T + 1) T E v
-        (by omega) hv hres
+        (by omega) hv (by rw [hres]; exact hm1)
       exact hcode ps b e rfl rfl
     have hT : fieldTyOk M (O.resolve (env_types E) T) T' = true := by
       rw [henv, resolve_inst hO tps args tenv hinst]

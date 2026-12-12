@@ -2520,7 +2520,7 @@ theorem lookup_map_snd {f : Id → Ty → Ty} :
 theorem plainTy_curried (Ts Ts' : List Ty) (y : Id) (p : Expr) :
     plainTy (.FunctionType Ts (.FunctionType Ts' (.RefinementType y .IntegerType p))) =
       .FunctionType Ts (.FunctionType Ts' .IntegerType) := by
-  simp [plainTy, plainRes, baseTy, isArrow]
+  simp [plainTy, plainRes, baseTy, isFunArrow]
 
 /-- The refinements of the results of the applications of the results of the applications of
 the curried variables of function values hold where the variables of the query of those of
@@ -2686,7 +2686,7 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O
 theorem plainTy_refInt (Ts : List Ty) (y : Id) (p : Expr) :
     plainTy (.FunctionType Ts (.RefinementType y .IntegerType p)) =
       .FunctionType (Ts.map baseTy) .IntegerType := by
-  simp [plainTy, plainRes, baseTy, isArrow]
+  simp [plainTy, plainRes, baseTy, isFunArrow]
 
 /-- The refinements of the results of the applications of the variables of function values
 hold where the variables of the query of those of the input are the codes of their values, of
@@ -2853,7 +2853,7 @@ theorem raOk_link1 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O
 theorem plainTy_piInt (ps : List Param) (y : Id) (p : Expr) :
     plainTy (.PiType ps (.RefinementType y .IntegerType p)) =
       .FunctionType ((param_types ps).map baseTy) .IntegerType := by
-  simp [plainTy, baseTy, isArrow]
+  simp [plainTy, baseTy, isFunArrow]
 
 /-- The refinements of the results of the applications of the variables of function values
 hold where the variables of the query of those of the input are the codes of their values, of
@@ -3624,11 +3624,11 @@ theorem arrow_of_subst {σ : List (Id × Ty)} (hσ : ∀ p ∈ σ, isArrow p.2 =
       simp only [Option.getD_some] at h
       rw [hσ _ (Inox.Input.mem_of_lookup hl)] at h
       cases h
-  | .FunctionType _ _, _ => ⟨rfl, rfl⟩
+  | .FunctionType _ _, _ | .PiType _ _, _ => ⟨rfl, rfl⟩
   | .ADTType _ _, h => by simp [Inox.Simplified.substTy, isArrow] at h
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h
-  | .SetType _, h | .BagType _, h | .MapType _ _, h | .PropType, h | .PiType _ _, h
+  | .SetType _, h | .BagType _, h | .MapType _ _, h | .PropType, h
   | .SigmaType _ _, h | .RefinementType _ _ _, h => by
     simp [Inox.Simplified.substTy, isArrow] at h
 
@@ -3671,8 +3671,7 @@ theorem has_fn_fields {O : Oracle} {R : InputRead} {L : Link} {Cd : Id → Value
       exact plainFieldE_of hA hp
     · obtain ⟨hsub, harr0⟩ := arrow_of_subst hσ harr
       have hsub' : Inox.Simplified.substTy (tparams.zip Us) T0 = T0 := by
-        cases T0 <;> simp [isArrow] at harr0
-        rfl
+        cases T0 <;> simp [isArrow] at harr0 <;> rfl
       rw [hsub] 
       rw [hsub'] at hv
       rw [show L.fieldKind R (.Param f T0) = .code g from hg]
