@@ -3649,12 +3649,12 @@ theorem has_fn_fields {O : Oracle} {R : InputRead} {L : Link} {Cd : Id → Value
       OfTys R.ctors R.sorts (Inox.Simplified.substParams (tparams.zip Us) fs) vs →
       List.Forall₂ (fun p w => match p with
         | .Param _ T0 => isArrow T0 = true →
-          FunPlain O R (arrowAt (tparams.zip (erase_all Us)) T0) w) fs vs →
+          FunPlain O R (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) w) fs vs →
       (∀ f T0, Param.Param f T0 ∈ fs →
         plainField S A (Inox.Simplified.substTy (tparams.zip (erase_all Us)) T0) = true ∨
         isArrow (Inox.Simplified.substTy (tparams.zip (erase_all Us)) T0) = true ∧
           ∃ g, L.fieldKind R (.Param f T0) = .code g ∧
-            ∀ w, FunPlain O R (arrowAt (tparams.zip (erase_all Us)) T0) w → Cd g w) →
+            ∀ w, FunPlain O R (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) w → Cd g w) →
       Has K Cd (.tuple ((Inox.Simplified.substParams (tparams.zip (erase_all Us)) fs).map
         (L.fieldKind R))) (.TupleV vs)
   | [], [], _, _, _ => by simpa [Inox.Simplified.substParams] using Has.tupleNil

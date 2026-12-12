@@ -2437,6 +2437,12 @@ def arrowAt (σ : List (Id × Ty)) : Ty → Ty
     .FunctionType (Inox.Simplified.substTys σ Ts) (Inox.Simplified.substTy σ U)
   | T => T
 
+/-- The type of the function values of a field of the type `T` of function values: `T`, or,
+for a dependent type, the type without its refinements and dependency (`plainTy`). -/
+def fnFieldTy : Ty → Ty
+  | T@(.PiType _ _) => plainTy T
+  | T => T
+
 /-- The function values of the fields of the value `v` of a datatype of the type `T` are of the
 types of their fields, where the type parameters of the sort are the type arguments of `T`
 without their refinements, as `FunPlain` types them. -/
@@ -2447,7 +2453,7 @@ def FieldFns (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
       lookup_sort R.sorts s = .Ok (.Sort s tparams inv eq) →
       List.Forall₂ (fun p w => match p with
         | .Param _ T0 => isArrow T0 = true →
-          FunPlain O R (arrowAt (tparams.zip (erase_all Us)) T0) w) fs vs
+          FunPlain O R (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) w) fs vs
   | _, _ => True
 
 /-- The variables in which a value of the type `T` of function values is typed: none where its

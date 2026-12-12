@@ -685,7 +685,7 @@ def Link.fieldFnTy (L : Link) (R : InputRead) (f : Id) : Option Ty :=
   if (R.fvTy f).isSome then none else
   R.ctors.findSome? fun
     | .Constructor _ s fs => ((L.instFields R s fs).find? (paramName · == f)).bind fun
-      | .Param _ T => if isArrow T then some (L.instArrow R s T) else none
+      | .Param _ T => if isArrow T then some (fnFieldTy (L.instArrow R s T)) else none
 
 /-- The type of the uninterpreted function `f` with type parameters at its instance, without
 the refinements and the dependency of its result. -/
@@ -1057,7 +1057,7 @@ def Link.fnSort (L : Link) (R : InputRead) (s : Id) : Bool :=
         | .Param f T => plainField S (L.instTargs R) T ||
           isArrow T && (L.fieldKind R (.Param f T) matches .code _) &&
             match L.fieldFnTy R f with
-            | some U => tyEq 100 U (L.instArrow R s T)
+            | some U => tyEq 100 U (fnFieldTy (L.instArrow R s T))
             | none => false
 
 /-- The sorts of `dataKind`, at the type arguments of the instance that is matched. -/

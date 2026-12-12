@@ -973,7 +973,10 @@ encoders leave them as they are (`Encodes.strLit` and the like).
   `fieldsMatch`), and the applications of its selections to calls of the
   function of Logos of its type (`Link.fieldKind`). A variable of such a
   datatype is one whose function values in fields are of the types of their
-  fields (`InputSolution`, `FieldFns`, `Link.fnSort`).
+  fields (`InputSolution`, `FieldFns`, `Link.fnSort`). A field of a dependent
+  type of function values is lowered alike (`isArrow`), its values being of
+  the type without its refinements and dependency (`fnFieldTy`, `plainTy`),
+  as the variables of such types are.
 - **Where applications have no value.** The function of Logos of the
   applications of function values has no value where the application has none
   (`appFun`), as a function value is typed only where it has a value, so that
