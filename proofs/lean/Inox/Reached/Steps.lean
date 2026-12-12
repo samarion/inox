@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Reached.Sound
+import Inox.Reached.Total
 import Inox.Reached.PredSound
 import Inox.Reached.BodyInst2Sound
 
@@ -125,7 +126,7 @@ theorem eval_of_substituted (hty : LogosTyping) {r : TermSteps} {M : SmtModel}
   simp only [substituted, List.mem_flatMap, List.mem_map, List.mem_filter] at hq
   obtain ⟨⟨defs, cs⟩, _, c', ⟨_, hnb⟩, rfl⟩ := hq
   have hσ : ∀ e ∈
-      (defs.filter (Std.HashSet.ofList (extend r.base r.fresh)).contains).filterMap defBinding,
+      ((defs ++ r.typingCalls).filter (Std.HashSet.ofList (extend r.base r.fresh)).contains).filterMap defBinding,
       (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
         M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2 := by
     intro e he
@@ -1859,12 +1860,23 @@ theorem inv_guardsL (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pr
         (called_of_reachedBy hO hty hS hP hE hM hJ hK ht) hl
   · exact hJ q hq hd
 
+/-- The guards of `guardedCalls` imply that their calls give values. -/
+theorem inv_guardedCalls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {r : TermSteps}
+    (hDr : D = dataOf r) (hSr : S = sigsR r) (hEq : ∀ e ∈ funEqs r, EqBody G P D S e)
+    {M : SmtModel} (hM : Ctx G O P D S Γ env (pathsOf r) M) : Inv G O P D S M (guardedCalls r) := by
+  unfold guardedCalls
+  refine inv_append (inv_calls hO hty hS hP hE hM _) ?_
+  subst hDr hSr
+  exact inv_totalCalls hO hty hP hS hEq hM.wf _
+
 /-- The guards of `guardedCallsL` imply that their calls give values. -/
 theorem inv_callsL (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {r : TermSteps} {M : SmtModel}
+    (hDr : D = dataOf r) (hSr : S = sigsR r) (hEq : ∀ e ∈ funEqs r, EqBody G P D S e)
     (hM : Ctx G O P D S Γ env (pathsOf r) M) {Lc : List Equation}
     (hL : ∀ e ∈ Lc, LamClos D S Γ env e) : Inv G O P D S M (guardedCallsL r D Lc) := by
-  have h0 : Inv G O P D S M (guardedCalls r) := inv_calls hO hty hS hP hE hM _
+  have h0 : Inv G O P D S M (guardedCalls r) := inv_guardedCalls hO hty hS hP hE hDr hSr hEq hM
   unfold guardedCallsL
   split
   · exact h0
@@ -2142,7 +2154,7 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
   intro M ⟨hA, honly⟩ hsat
   have hM := ctx_of hty hA honly hsub hsat hbase
     (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
-  have hJ := inv_callsL hO hty hS hP hEnv hM hLc
+  have hJ := inv_callsL hO hty hS hP hEnv rfl hSr hE hM hLc
   have hok : ∀ φ, (guardedEq (funEqs r) (guardedCallsL r (dataOf r) Lc) φ ||
       (pathsOf r).assumed (dataOf r) (sigsR r) (guardedCallsL r (dataOf r) Lc) φ ||
       (pathsOf r).assumedQuery (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
@@ -2214,8 +2226,11 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
     exact instQuery_sound hO hty hS hP hpw hEnv hM hqs hTy h
   · simp only [List.mem_map, List.mem_filter, Bool.and_eq_true, decide_eq_true_eq] at h
     obtain ⟨q, ⟨hmem, he, hi⟩, rfl⟩ := h
-    have hs := eval_of_substituted hty hsub hsat (substitutedE_sub hmem)
-    simp only at hs
+    have hs : __smtx_model_eval M (__eo_to_smt q.1) = __smtx_model_eval M q.2.1 := by
+      rcases List.mem_append.mp hmem with hmem | hmem
+      · exact eval_of_substituted hty hsub hsat (substitutedE_sub hmem)
+      · subst hSr
+        exact eval_of_foldedE hO hty hS hP hE hM hsub hsat hmem
     rw [hs, ← he]
     subst hSr hΓr
     exact instQuery_sound hO hty hS hP hpw hEnv hM hqs hTy hi
@@ -2602,9 +2617,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
           · subst hDr hSr hΓr
             have hM := ctx_of hty hG.1 hG.2 hsub hsat hbase
               (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
-            have hJ := inv_calls hO hty hS hP hEnv hM
-              (r.facts.filterMap (fun t => candOf (__eo_to_smt t)) ++
-                (substituted r).filterMap fun q => candOf q.2)
+            have hJ := inv_guardedCalls hO hty hS hP hEnv rfl rfl hE hM
             exact refinedA_sound hO hty hS hP hEnv hM hJ hRa (List.mem_filter.mp hc).2
       rcases List.mem_append.mp hc with hc | hc
       swap
@@ -2650,9 +2663,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       · subst hDr hSr hΓr
         have hM := ctx_of hty hG.1 hG.2 hsub hsat hbase
           (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
-        have hJ := inv_calls hO hty hS hP hEnv hM
-          (r.facts.filterMap (fun t => candOf (__eo_to_smt t)) ++
-            (substituted r).filterMap fun q => candOf q.2)
+        have hJ := inv_guardedCalls hO hty hS hP hEnv rfl rfl hE hM
         exact closHoldClauses_sound hO hty hS hP hEnv hM hJ hE hLc c hc
       rcases List.mem_append.mp hc with hc | hc
       swap

@@ -392,7 +392,7 @@ def cover0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     ok
     inst := Std.HashSet.ofList (sub.map Prod.fst)
     instQ := p.instQuery D S Γ qs Qs R typed
-    instE := Std.HashSet.ofList (((substitutedE r).filter fun q =>
+    instE := Std.HashSet.ofList (((substitutedE r ++ foldedE r).filter fun q =>
       decide (__eo_to_smt q.2.2 = q.2.1) && p.instQuery D S Γ qs Qs R typed q.2.2).map (·.1)) }
 
 theorem reachedCovered0T_eq_cover (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)

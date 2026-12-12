@@ -280,7 +280,7 @@ the fresh-symbol steps in place of the symbols, paired with the clauses. -/
 def substituted (r : TermSteps) : List (Term × SmtTerm) :=
   let ctx := Std.HashSet.ofList (extend r.base r.fresh)
   r.instances.flatMap fun (defs, cs) =>
-    let σ := (defs.filter ctx.contains).filterMap defBinding
+    let σ := ((defs ++ r.typingCalls).filter ctx.contains).filterMap defBinding
     (cs.filter fun c => substB σ (__eo_to_smt c)).map fun c => (c, subst2 σ (__eo_to_smt c))
 
 /-- `t` with the right sides of the definitions `ρ` in place of their constants. -/
@@ -294,7 +294,7 @@ the substituted clause where its translation is. -/
 def substitutedE (r : TermSteps) : List (Term × SmtTerm × Term) :=
   let ctx := Std.HashSet.ofList (extend r.base r.fresh)
   r.instances.flatMap fun (defs, cs) =>
-    let ds := defs.filter ctx.contains
+    let ds := (defs ++ r.typingCalls).filter ctx.contains
     let σ := ds.filterMap defBinding
     let ρ := ds.filterMap fun d => match d with
       | .Apply (.Apply (.UOp .eq) v) rhs => some (v, rhs)
@@ -348,12 +348,168 @@ def pathsOfOnce (r : TermSteps) : Paths :=
 omit [FunTyping] [FunCodes] in
 @[csimp] theorem pathsOf_eq_once : @pathsOf = @pathsOfOnce := rfl
 
+/-! ## The functions whose calls give values
+
+A typing function of a datatype with refined type arguments (`Inox.typingFnName`) is a chain of
+tests of the constructors of its parameter, whose branches compare the fields with constants and
+call typing functions on the fields: its calls give values at every value of the datatype. -/
+
+/-- The selector `x` is that of a field of the constructor `k`. -/
+def selOfCtor (D : List Data) (k x : Id) : Bool :=
+  match findCtor D k, findSel D x with
+  | some (d, i, _), some (d', i', _, _) => d.name == d'.name && i == i'
+  | _, _ => false
+
+/-- `e` is the variable `x`. -/
+def isVarOf (x : Id) : Expr → Bool
+  | .Variable y => y == x
+  | _ => false
+
+/-- `e` is an integer literal. -/
+def isIntLit : Expr → Bool
+  | .IntegerLiteral _ => true
+  | _ => false
+
+/-- `e` is the selection of a field of `x` of the constructor that `c` says `x` is. -/
+def selOfVar (D : List Data) (x : Id) (c : Option Id) : Expr → Bool
+  | .ADTSelector a s => isVarOf x a && match c with
+    | some k => selOfCtor D k s
+    | none => false
+  | _ => false
+
+/-- `e` is a test of the constructor `k` of `a`. -/
+def ctorTest : Expr → Option (Expr × Id)
+  | .IsConstructor a k => some (a, k)
+  | _ => none
+
+/-- The only element of `es`. -/
+def oneArg : List Expr → Option Expr
+  | [a] => some a
+  | _ => none
+
+/-- The body `e` of a function of the one parameter `x` gives a value wherever `x` has one, of
+the constructor `c` if `c` names one, given that the calls of the functions `fs` at the fields of
+`x` give values: it is made of literals, `x`, tests of the constructor of `x`, comparisons with
+integer literals, Boolean operators and conditions, selections of fields of `x` and calls of `fs`
+at them, both where a condition says that `x` is of the constructor of the field. -/
+def totR (D : List Data) (fs : List Id) (x : Id) (c : Option Id) : Expr → Bool
+  | .BooleanLiteral _ | .IntegerLiteral _ => true
+  | .Variable y => y == x
+  | .IsConstructor a _ => isVarOf x a
+  | .ADTSelector a s => selOfVar D x c (.ADTSelector a s)
+  | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b =>
+    isIntLit b && totR D fs x c a
+  | .Not a => totR D fs x c a
+  | .And es | .Or es => es.attach.all fun ⟨e, _⟩ => totR D fs x c e
+  | .IfExpr g t f => match ctorTest g with
+    | some (a, k) => isVarOf x a && totR D fs x (some k) t && totR D fs x c f
+    | none => totR D fs x c g && totR D fs x c t && totR D fs x c f
+  | .FunctionInvocation f tps args => tps.isEmpty && fs.contains f && match oneArg args with
+    | some a => selOfVar D x c a
+    | none => false
+  | _ => false
+
+/-- The equation `e` defines a function of one parameter whose body `totR` accepts, given the
+functions `fs`. -/
+def totEq (D : List Data) (fs : List Id) (e : Equation) : Bool :=
+  match (sigOf e).params with
+  | [(x, _)] => !(sigOf e).prop && totR D fs x none (bodyOf e)
+  | _ => false
+
+/-- The functions of the equations `eqs` whose calls give values (`totR`): those of a fixpoint
+that their bodies accept, which the check confirms. -/
+def totalFns (D : List Data) (eqs : List Equation) : List Id :=
+  let fs := (List.range 8).foldl (fun fs _ => ((eqs.filter (totEq D fs)).map fun e => (sigOf e).name))
+    (eqs.map fun e => (sigOf e).name)
+  if fs.all fun f => eqs.any fun e => (sigOf e).name == f && totEq D fs e then fs else []
+
+/-- The type is one of the integers, the Booleans, the bit vectors or a datatype: no real is
+among its values. -/
+def noRealB : Ty → Bool
+  | .IntegerType | .BooleanType | .ADTType _ _ | .BVType _ _ => true
+  | _ => false
+
+/-- No real nor function value is among the fields of the datatypes `D`. -/
+def realFreeB (D : List Data) : Bool :=
+  D.all fun d => d.ctors.all fun c => c.2.all fun f => noRealB f.2
+
+/-- `(g, c)` is a call `c` of a function of `fs`, at an argument of the type of its parameter. -/
+def totalCall (D : List Data) (S : List Sig) (fs : List Id) (q : SmtTerm × SmtTerm) : Bool :=
+  decide (__smtx_typeof q.1 = .Bool) && match q.2 with
+  | .Apply h u => S.any fun s => fs.contains s.name &&
+      decide (h = .UConst (nm s.name) (s.toDef D).ty) && match s.params with
+      | [(_, A)] => noRealB A && decide (__smtx_typeof u = trT D A) &&
+          decide (__smtx_typeof u ≠ .None)
+      | _ => false
+  | _ => false
+
+/-- The calls of `cands` of functions whose calls give values (`totalFns`), under any guard. -/
+def totalCalls (r : TermSteps) (cands : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  if realFreeB (dataOf r) then
+    cands.filter (totalCall (dataOf r) (sigsR r) (totalFns (dataOf r) (funEqs r)))
+  else []
+
+/-- The subterms of `t`. -/
+def eoSubterms : Term → List Term
+  | t@(.Apply f a) => t :: (eoSubterms f ++ eoSubterms a)
+  | t => [t]
+
+/-- The head of the left side of the equation `e`, as a term of Eo. -/
+def eqHeadE (e : Equation) : Option Term :=
+  match e.term with
+  | .Apply (.Apply (.UOp .eq) (.Apply h _)) _ => some h
+  | _ => none
+
+/-- The definition `d`, `(= v rhs)`, gives `v` the unfolding `rhs` of a call of a function of
+`fs`, whose calls give values (`totalCall`): the binding of `v` to the call, and `v` with the call
+as terms of Eo. -/
+def foldOf (eqs : List Equation) (D : List Data) (S : List Sig) (fs : List Id) (d : Term) :
+    Option ((native_String × SmtType × SmtTerm) × (Term × Term)) :=
+  match d with
+  | .Apply (.Apply (.UOp .eq) v) rhsE =>
+    match defBinding d with
+    | some (s, T, rhsS) =>
+      (eoSubterms rhsE).findSome? fun a => eqs.findSome? fun e =>
+        match eqHeadE e with
+        | some hE =>
+          let lhs := SmtTerm.Apply (smtHead (lhsOf e)) (__eo_to_smt a)
+          if decide (__eo_to_smt (.Apply hE a) = lhs) && decide (__smtx_typeof lhs ≠ .None) &&
+              decide (__smtx_typeof lhs ≠ .RegLan) && totalCall D S fs (.Boolean true, lhs) &&
+              guardedEq0 eqs [(.Boolean true, lhs)] (.Boolean true) lhs rhsS then
+            some ((s, T, lhs), (v, .Apply hE a))
+          else none
+        | none => none
+    | none => none
+  | _ => none
+
+/-- `substitutedE`, with the symbols that the definitions of an instance give the unfolding of a
+call of a function whose calls give values (`foldOf`) in place as the call. -/
+def foldedE (r : TermSteps) : List (Term × SmtTerm × Term) :=
+  let D := dataOf r
+  let fs := totalFns D (funEqs r)
+  if !realFreeB D || fs.isEmpty then [] else
+  let ctx := Std.HashSet.ofList (extend r.base r.fresh)
+  r.instances.flatMap fun (defs, cs) =>
+    let ds := (defs ++ r.typingCalls).filter ctx.contains
+    let fo := ds.filterMap (foldOf (pathsOf r).eqs D (sigsR r) fs)
+    if fo.isEmpty then [] else
+    let σ := fo.map (·.1) ++ ds.filterMap defBinding
+    let ρ := fo.map (·.2) ++ ds.filterMap fun d => match d with
+      | .Apply (.Apply (.UOp .eq) v) rhs => some (v, rhs)
+      | _ => none
+    (cs.filter fun c => substB σ (__eo_to_smt c)).map fun c =>
+      (c, subst2 σ (__eo_to_smt c), replaceConsts ρ c)
+
+/-- The candidates of `guardedCalls`: the guarded calls of the facts and of the clauses of the
+instances. -/
+def callCands (r : TermSteps) : List (SmtTerm × SmtTerm) :=
+  r.facts.filterMap (fun t => candOf (__eo_to_smt t)) ++
+    (substituted r).filterMap fun q => candOf q.2
+
 /-- The calls that the activation literals of `r` guard, among those of its facts and of the
-clauses of its instances. -/
+clauses of its instances, and those of functions whose calls give values. -/
 def guardedCalls (r : TermSteps) : List (SmtTerm × SmtTerm) :=
-  (pathsOf r).calls
-    (r.facts.filterMap (fun t => candOf (__eo_to_smt t)) ++
-      (substituted r).filterMap fun q => candOf q.2)
+  (pathsOf r).calls (callCands r) ++ totalCalls r (callCands r)
 
 /-- The applications in the term `t`. -/
 def appTerms : SmtTerm → List SmtTerm

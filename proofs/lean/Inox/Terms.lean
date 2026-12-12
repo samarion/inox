@@ -2201,13 +2201,43 @@ def otherTester (K : List (SmtTerm × Bool)) (s : SmtEval.native_String) (d : Sm
     | .Apply (.DtTester s' d' j) x' => decide (s' = s ∧ d' = d ∧ j ≠ i ∧ x' = x)
     | _ => false
 
+/-- The constructor that `x` applies and its arguments, if `x` is an application of a
+constructor. -/
+def ctorSpine : SmtTerm →
+    Option ((SmtEval.native_String × SmtDatatypeDecl × SmtEval.native_Nat) × List SmtTerm)
+  | .DtCons s d j => some ((s, d, j), [])
+  | .Apply f a => match ctorSpine f with
+    | some (h, as) => some (h, as ++ [a])
+    | none => none
+  | _ => none
+
+/-- The field `j` of `x`, an application of the constructor `i` of `s` to all of its fields, each
+of a sort. -/
+def selArg (s : SmtEval.native_String) (d : SmtDatatypeDecl) (i j : SmtEval.native_Nat)
+    (x : SmtTerm) : Option SmtTerm :=
+  match ctorSpine x with
+  | some ((s', d', i'), args) =>
+    if decide (SmtTerm.DtCons s' d' i' = .DtCons s d i) &&
+        decide (args.length = __smtx_dt_num_sels (__smtx_dd_lookup s d) i) &&
+        args.all (fun a => decide (__smtx_typeof a ≠ .None)) then args[j]?
+    else none
+  | none => none
+
+/-- `x` with its selectors of fields of applications of constructors (`selArg`) in place as the
+fields, from the inside out. -/
+def selR : SmtTerm → SmtTerm
+  | .Apply (.DtSel s d i j) y => match selArg s d i j (selR y) with
+    | some t => t
+    | none => .Apply (.DtSel s d i j) y
+  | t => t
+
 /-- The tester `(is C x)` of the constructor `i` of `s`, decided when `x` is a term of a sort that
-applies a constructor. -/
+applies a constructor, or a field of one (`selR`). -/
 def testerR (s : SmtEval.native_String) (d : SmtDatatypeDecl) (i : SmtEval.native_Nat)
     (x : SmtTerm) : SmtTerm :=
-  match ctorHead x with
+  match ctorHead (selR x) with
   | some (s', d', j) =>
-    if __smtx_typeof x ≠ .None then .Boolean (decide (SmtTerm.DtCons s' d' j = .DtCons s d i))
+    if __smtx_typeof (selR x) ≠ .None then .Boolean (decide (SmtTerm.DtCons s' d' j = .DtCons s d i))
     else .Apply (.DtTester s d i) x
   | none => .Apply (.DtTester s d i) x
 
@@ -2218,9 +2248,13 @@ def eqR (x y : SmtTerm) : SmtTerm :=
     | .Numeral _, .Numeral _ => .Boolean false
     | _, _ => .eq x y
 
-/-- The integer that a term of integers, sums and differences is. -/
+/-- The integer that a term of integers, sums and differences is, or a field of an application of
+a constructor that is an integer (`selArg`). -/
 def numR : SmtTerm → Option Int
   | .Numeral i => some i
+  | .Apply (.DtSel s d i j) x => match selR (.Apply (.DtSel s d i j) x) with
+    | .Numeral k => some k
+    | _ => none
   | .plus x y => match numR x, numR y with
     | some i, some j => some (i + j)
     | _, _ => none
