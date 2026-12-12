@@ -464,6 +464,66 @@ def totalCalls (r : TermSteps) (cands : List (SmtTerm × SmtTerm)) : List (SmtTe
     cands.filter (totalCall (dataOf r) (sigsR r) (totalFns (dataOf r) (funEqs r)))
   else []
 
+/-- The type is that of the sets of integers. -/
+def isIntSet : Option Ty → Bool
+  | some (.SetType .IntegerType) => true
+  | _ => false
+
+/-- The type is that of the integers. -/
+def isIntTy : Option Ty → Bool
+  | some .IntegerType => true
+  | _ => false
+
+/-- The expression is an integer: integer literals and variables, and their sums, differences
+and products. -/
+def intE (Γ : List (Id × Ty)) : Expr → Bool
+  | .IntegerLiteral _ => true
+  | .Variable y => isIntTy (Γ.lookup y)
+  | .Plus a b | .Minus a b | .Times a b => intE Γ a && intE Γ b
+  | _ => false
+
+/-- The body `e` gives a value wherever the variables of `Γ` have values of their types: it is
+made of literals, variables, integer arithmetic and comparisons, Boolean operators and conditions,
+and tests that an integer is in a variable of a type of sets of integers. -/
+def flatB (Γ : List (Id × Ty)) : Expr → Bool
+  | .BooleanLiteral _ | .IntegerLiteral _ => true
+  | .Variable y => (Γ.lookup y).isSome
+  | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
+  | .GreaterEquals a b => intE Γ a && intE Γ b && flatB Γ a && flatB Γ b
+  | .Not a => flatB Γ a
+  | .And es => es.attach.all fun ⟨e, _⟩ => flatB Γ e
+  | .Or es => es.attach.all fun ⟨e, _⟩ => flatB Γ e
+  | .IfExpr g t f => flatB Γ g && flatB Γ t && flatB Γ f
+  | .ElementOfSet a (.Variable y) => flatB Γ a && isIntSet (Γ.lookup y)
+  | _ => false
+
+/-- The type of a parameter of a function of `flatFns`: one of `noRealB`, or the sets of
+integers. -/
+def flatParam : Ty → Bool
+  | .SetType .IntegerType => true
+  | T => noRealB T
+
+/-- The functions of the equations `eqs` whose bodies `flatB` accepts, of parameters of the
+types of `flatParam`: their calls give values wherever their arguments have values. -/
+def flatFns (eqs : List Equation) : List Id :=
+  (eqs.filter fun e => (sigOf e).params.all (flatParam ·.2) &&
+    flatB (sigOf e).params (bodyOf e)).map fun e => (sigOf e).name
+
+/-- `(g, c)` is a call `c` of a function of `fs` of `flatFns`, at arguments of the types of its
+parameters. -/
+def flatCall (D : List Data) (S : List Sig) (fs : List Id) (q : SmtTerm × SmtTerm) : Bool :=
+  S.any fun s => fs.contains s.name &&
+    decide (q.2 = spine (.UConst (nm s.name) (s.toDef D).ty) (smtArgs q.2)) &&
+    (smtArgs q.2).length == s.params.length &&
+    ((smtArgs q.2).zip s.params).all fun (u, (_, A)) => flatParam A &&
+      decide (__smtx_typeof u = trT D A) && decide (__smtx_typeof u ≠ .None)
+
+/-- The calls of `cands` of functions of `flatFns`, under any guard. -/
+def flatCalls (r : TermSteps) (cands : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  if realFreeB (dataOf r) then
+    cands.filter (flatCall (dataOf r) (sigsR r) (flatFns (funEqs r)))
+  else []
+
 /-- The condition `q` of an assumption gets a Boolean value wherever its variables have values:
 a Boolean literal, or a comparison of an integer of `totalB` with an integer literal, maybe
 negated. -/
@@ -625,7 +685,8 @@ assumptions hold under their guards, and those of functions that call these at t
 parameters. -/
 def guardedCalls (r : TermSteps) : List (SmtTerm × SmtTerm) :=
   fwdIter r (callCands r) 3
-    ((pathsOf r).calls (callCands r) ++ totalCalls r (callCands r) ++ condCalls r (callCands r))
+    ((pathsOf r).calls (callCands r) ++ totalCalls r (callCands r) ++ condCalls r (callCands r) ++
+      flatCalls r (callCands r))
 
 /-- The applications in the term `t`. -/
 def appTerms : SmtTerm → List SmtTerm

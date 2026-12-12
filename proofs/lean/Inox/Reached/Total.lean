@@ -602,6 +602,291 @@ theorem inv_totalCalls {r : TermSteps} (hO : O.Sound) (hty : LogosTyping) (hP : 
   · next hR => exact inv_totalCall hO hty hS hP hE hR hw (List.mem_filter.mp hq).2
   · cases hq
 
+theorem flatParam_sound {T : Ty} (h : flatParam T = true) : NoReal T := by
+  unfold flatParam at h
+  split at h
+  · simp [NoReal]
+  · exact noRealB_sound h
+
+/-- An integer is or isn't among integers. -/
+theorem set_contains_ints (hO : O.Sound) {Q : Program} {f : Int} (n : Int) :
+    ∀ (xs : List Value), (∀ x ∈ xs, ∃ m, x = .IntV m) →
+      ∃ b, O.set_contains Q f xs (.IntV n) = .Ok b
+  | [], _ => by rw [hO.set_contains]; exact ⟨_, rfl⟩
+  | x :: xs, h => by
+    obtain ⟨m, rfl⟩ := h x List.mem_cons_self
+    obtain ⟨b, hb⟩ := set_contains_ints hO (Q := Q) (f := f) n xs (fun k hk => h k (List.mem_cons_of_mem _ hk))
+    rw [hO.set_contains]
+    simp only [hO.value_eq, hb]
+    split <;> simp
+
+/-- An expression of `intE` is of the type of the integers. -/
+theorem intE_ty {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Γ e T) :
+    intE Γ e = true → T = .IntegerType := by
+  induction h
+  case var hl _ =>
+    intro ht
+    simp only [intE] at ht
+    rw [hl] at ht
+    unfold isIntTy at ht
+    split at ht <;> simp_all
+  all_goals first
+    | (intro; rfl)
+    | (intro ht; simp [intE] at ht; done)
+    | (intro ht
+       simp only [intE, Bool.and_eq_true] at ht
+       rename_i iha _
+       cases iha ht.1)
+
+/-- A body that `flatB` accepts gives a value of its type, where the variables of its context
+have values of their types. -/
+theorem flat_eval (hO : O.Sound) {Γ : List (Id × Ty)} {env : Env}
+    (hE : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV D v T)
+    {Δ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Δ e T) :
+    Δ = Γ → flatB Γ e = true → ∃ n r, (∀ G, feval G O P n env e = .Ok r) ∧ HasV D r T := by
+  induction h
+  case var Δ y T hl _ =>
+    intro hΔ _
+    subst hΔ
+    obtain ⟨v, hv, hvT⟩ := hE y T hl
+    exact ⟨0, v, fun _ => by rw [fevalA]; exact hv, hvT⟩
+  case int Δ i => intro _ _; exact ⟨0, .IntV i, fun _ => by rw [fevalA], trivial⟩
+  case bool Δ b => intro _ _; exact ⟨0, .BoolV b, fun _ => by rw [fevalA], trivial⟩
+  case ite Δ g a b T _ _ _ ihg iha ihb =>
+    intro hΔ ht
+    simp only [flatB, Bool.and_eq_true] at ht
+    obtain ⟨⟨htg, hta⟩, htb⟩ := ht
+    obtain ⟨n0, rg, hge, hgr⟩ := ihg hΔ htg
+    obtain ⟨bg, rfl⟩ : ∃ bg, rg = .BoolV bg := by
+      cases rg <;> first | exact ⟨_, rfl⟩ | exact hgr.elim
+    cases bg
+    · obtain ⟨n1, r, he, hr⟩ := ihb hΔ htb
+      refine ⟨max n0 n1, r, fun G => ?_, hr⟩
+      rw [fevalA]
+      simp only [feval_boolA, ev_mono hO (le_max_left n0 n1) (hge G)]
+      exact ev_mono hO (le_max_right n0 n1) (he G)
+    · obtain ⟨n1, r, he, hr⟩ := iha hΔ hta
+      refine ⟨max n0 n1, r, fun G => ?_, hr⟩
+      rw [fevalA]
+      simp only [feval_boolA, ev_mono hO (le_max_left n0 n1) (hge G), dite_true]
+      exact ev_mono hO (le_max_right n0 n1) (he G)
+  case and Δ es _ ih =>
+    intro hΔ ht
+    simp only [flatB, List.all_eq_true] at ht
+    obtain ⟨n, b, hb⟩ := andA_eval (O := O) (P := P) (Gs := fun _ => True) (env := env) hO
+      (es := es) fun e he => by
+        obtain ⟨n, r, hr, hrT⟩ := ih e he hΔ (ht ⟨e, he⟩ (List.mem_attach _ _))
+        obtain ⟨b, rfl⟩ : ∃ b, r = .BoolV b := by
+          cases r <;> first | exact ⟨_, rfl⟩ | exact hrT.elim
+        exact ⟨n, b, fun G _ => hr G⟩
+    exact ⟨n, .BoolV b, fun G => by rw [fevalA]; exact hb G trivial, trivial⟩
+  case or Δ es _ ih =>
+    intro hΔ ht
+    simp only [flatB, List.all_eq_true] at ht
+    obtain ⟨n, b, hb⟩ := orA_eval (O := O) (P := P) (Gs := fun _ => True) (env := env) hO
+      (es := es) fun e he => by
+        obtain ⟨n, r, hr, hrT⟩ := ih e he hΔ (ht ⟨e, he⟩ (List.mem_attach _ _))
+        obtain ⟨b, rfl⟩ : ∃ b, r = .BoolV b := by
+          cases r <;> first | exact ⟨_, rfl⟩ | exact hrT.elim
+        exact ⟨n, b, fun G _ => hr G⟩
+    exact ⟨n, .BoolV b, fun G => by rw [fevalA]; exact hb G trivial, trivial⟩
+  case not Δ a _ iha =>
+    intro hΔ ht
+    simp only [flatB] at ht
+    obtain ⟨n, r, hr, hrT⟩ := iha hΔ ht
+    obtain ⟨b, rfl⟩ : ∃ b, r = .BoolV b := by
+      cases r <;> first | exact ⟨_, rfl⟩ | exact hrT.elim
+    exact ⟨n, .BoolV !b, fun G => by rw [fevalA]; simp only [feval_boolA, hr G], trivial⟩
+  case elementOf Δ a s A _ hs _ iha ihs =>
+    intro hΔ ht
+    cases s <;> simp [flatB] at ht
+    rename_i y
+    obtain ⟨hta, hy'⟩ := ht
+    have hy : Γ.lookup y = some (.SetType .IntegerType) := by
+      unfold isIntSet at hy'; split at hy' <;> simp_all
+    subst hΔ
+    cases hs with
+    | var hl _ =>
+      rw [hy] at hl
+      cases hl
+      obtain ⟨n0, ra, ha, hra⟩ := iha rfl hta
+      obtain ⟨i, rfl⟩ : ∃ i, ra = .IntV i := by
+        cases ra <;> first | exact ⟨_, rfl⟩ | exact hra.elim
+      obtain ⟨sv, hsv, hsT⟩ := hE y _ hy
+      obtain ⟨B, xs, rfl, -, -, hxs⟩ := hasV_set hsT
+      obtain ⟨b, hb⟩ := set_contains_ints hO (Q := P) (f := n0) i xs fun x hx => by
+        have := hxs x hx
+        cases x <;> first | exact ⟨_, rfl⟩ | exact this.elim
+      refine ⟨n0, .BoolV b, fun G => ?_, trivial⟩
+      rw [fevalA]
+      simp only [ha G]
+      unfold feval_setA
+      rw [fevalA]
+      simp only [hsv, set_elems, hb]
+  case plus Δ a b _ _ iha ihb =>
+    intro hΔ ht
+    simp only [flatB, Bool.and_eq_true] at ht
+    obtain ⟨n0, ra, ha, hra⟩ := iha hΔ ht.1.2
+    obtain ⟨n1, rb, hb, hrb⟩ := ihb hΔ ht.2
+    obtain ⟨i, rfl⟩ : ∃ i, ra = .IntV i := by
+      cases ra <;> first | exact ⟨_, rfl⟩ | exact hra.elim
+    obtain ⟨j, rfl⟩ : ∃ j, rb = .IntV j := by
+      cases rb <;> first | exact ⟨_, rfl⟩ | exact hrb.elim
+    refine ⟨max n0 n1, .IntV (i + j), fun G => ?_, trivial⟩
+    rw [fevalA, ev_mono hO (le_max_left n0 n1) (ha G), ev_mono hO (le_max_right n0 n1) (hb G)]
+    rfl
+  case minus Δ a b _ _ iha ihb =>
+    intro hΔ ht
+    simp only [flatB, Bool.and_eq_true] at ht
+    obtain ⟨n0, ra, ha, hra⟩ := iha hΔ ht.1.2
+    obtain ⟨n1, rb, hb, hrb⟩ := ihb hΔ ht.2
+    obtain ⟨i, rfl⟩ : ∃ i, ra = .IntV i := by
+      cases ra <;> first | exact ⟨_, rfl⟩ | exact hra.elim
+    obtain ⟨j, rfl⟩ : ∃ j, rb = .IntV j := by
+      cases rb <;> first | exact ⟨_, rfl⟩ | exact hrb.elim
+    refine ⟨max n0 n1, .IntV (i - j), fun G => ?_, trivial⟩
+    rw [fevalA, ev_mono hO (le_max_left n0 n1) (ha G), ev_mono hO (le_max_right n0 n1) (hb G)]
+    rfl
+  case times Δ a b _ _ iha ihb =>
+    intro hΔ ht
+    simp only [flatB, Bool.and_eq_true] at ht
+    obtain ⟨n0, ra, ha, hra⟩ := iha hΔ ht.1.2
+    obtain ⟨n1, rb, hb, hrb⟩ := ihb hΔ ht.2
+    obtain ⟨i, rfl⟩ : ∃ i, ra = .IntV i := by
+      cases ra <;> first | exact ⟨_, rfl⟩ | exact hra.elim
+    obtain ⟨j, rfl⟩ : ∃ j, rb = .IntV j := by
+      cases rb <;> first | exact ⟨_, rfl⟩ | exact hrb.elim
+    refine ⟨max n0 n1, .IntV (i * j), fun G => ?_, trivial⟩
+    rw [fevalA, ev_mono hO (le_max_left n0 n1) (ha G), ev_mono hO (le_max_right n0 n1) (hb G)]
+    rfl
+  case lt Δ a b _ _ iha ihb =>
+    intro hΔ ht
+    simp only [flatB, Bool.and_eq_true] at ht
+    obtain ⟨n0, ra, ha, hra⟩ := iha hΔ ht.1.2
+    obtain ⟨n1, rb, hb, hrb⟩ := ihb hΔ ht.2
+    obtain ⟨i, rfl⟩ : ∃ i, ra = .IntV i := by
+      cases ra <;> first | exact ⟨_, rfl⟩ | exact hra.elim
+    obtain ⟨j, rfl⟩ : ∃ j, rb = .IntV j := by
+      cases rb <;> first | exact ⟨_, rfl⟩ | exact hrb.elim
+    refine ⟨max n0 n1, .BoolV (decide (i < j)), fun G => ?_, trivial⟩
+    rw [fevalA, ev_mono hO (le_max_left n0 n1) (ha G), ev_mono hO (le_max_right n0 n1) (hb G)]
+    rfl
+  case gt Δ a b _ _ iha ihb =>
+    intro hΔ ht
+    simp only [flatB, Bool.and_eq_true] at ht
+    obtain ⟨n0, ra, ha, hra⟩ := iha hΔ ht.1.2
+    obtain ⟨n1, rb, hb, hrb⟩ := ihb hΔ ht.2
+    obtain ⟨i, rfl⟩ : ∃ i, ra = .IntV i := by
+      cases ra <;> first | exact ⟨_, rfl⟩ | exact hra.elim
+    obtain ⟨j, rfl⟩ : ∃ j, rb = .IntV j := by
+      cases rb <;> first | exact ⟨_, rfl⟩ | exact hrb.elim
+    refine ⟨max n0 n1, .BoolV (decide (j < i)), fun G => ?_, trivial⟩
+    rw [fevalA, ev_mono hO (le_max_left n0 n1) (ha G), ev_mono hO (le_max_right n0 n1) (hb G)]
+    rfl
+  case le Δ a b _ _ iha ihb =>
+    intro hΔ ht
+    simp only [flatB, Bool.and_eq_true] at ht
+    obtain ⟨n0, ra, ha, hra⟩ := iha hΔ ht.1.2
+    obtain ⟨n1, rb, hb, hrb⟩ := ihb hΔ ht.2
+    obtain ⟨i, rfl⟩ : ∃ i, ra = .IntV i := by
+      cases ra <;> first | exact ⟨_, rfl⟩ | exact hra.elim
+    obtain ⟨j, rfl⟩ : ∃ j, rb = .IntV j := by
+      cases rb <;> first | exact ⟨_, rfl⟩ | exact hrb.elim
+    refine ⟨max n0 n1, .BoolV (!decide (j < i)), fun G => ?_, trivial⟩
+    rw [fevalA, ev_mono hO (le_max_left n0 n1) (ha G), ev_mono hO (le_max_right n0 n1) (hb G)]
+    rfl
+  case ge Δ a b _ _ iha ihb =>
+    intro hΔ ht
+    simp only [flatB, Bool.and_eq_true] at ht
+    obtain ⟨n0, ra, ha, hra⟩ := iha hΔ ht.1.2
+    obtain ⟨n1, rb, hb, hrb⟩ := ihb hΔ ht.2
+    obtain ⟨i, rfl⟩ : ∃ i, ra = .IntV i := by
+      cases ra <;> first | exact ⟨_, rfl⟩ | exact hra.elim
+    obtain ⟨j, rfl⟩ : ∃ j, rb = .IntV j := by
+      cases rb <;> first | exact ⟨_, rfl⟩ | exact hrb.elim
+    refine ⟨max n0 n1, .BoolV (!decide (i < j)), fun G => ?_, trivial⟩
+    rw [fevalA, ev_mono hO (le_max_left n0 n1) (ha G), ev_mono hO (le_max_right n0 n1) (hb G)]
+    rfl
+  all_goals first
+    | (intro _ ht; simp [flatB] at ht; done)
+    | (intro hΔ ht
+       subst hΔ
+       simp only [flatB, Bool.and_eq_true] at ht
+       obtain ⟨⟨⟨h1, -⟩, -⟩, -⟩ := ht
+       exact absurd (intE_ty (by assumption) h1) (by simp))
+
+/-- The calls of the functions of `flatFns` give values at the values of the types of their
+parameters. -/
+theorem flat_call (hO : O.Sound) (hS : SigOk D S) {eqs : List Equation}
+    (hE : ∀ e ∈ eqs, EqBody G P D S e) {s : Sig} (hs : s ∈ S) (hfn : s.name ∈ flatFns eqs)
+    {vs : List Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) :
+    s.prop = false ∧ ∃ n r, fcall G O P n s.name [] [] vs = .Ok r := by
+  obtain ⟨e, he, hname⟩ := List.mem_map.mp hfn
+  obtain ⟨he', hfl⟩ := List.mem_filter.mp he
+  have hb := hE e he'
+  obtain ⟨hes, hbody, hty, -, -, -⟩ := hb
+  have hse : sigOf e = s := sig_eq_of_name hS.nodup hes hs hname
+  subst hse
+  refine ⟨(hE e he').prop, ?_⟩
+  simp only [Bool.and_eq_true] at hfl
+  obtain ⟨bs, hbs⟩ := bind_all_ok (ids := (sigOf e).params.map Prod.fst) (vs := vs)
+    (by rw [List.length_map, hvs.length_eq, List.length_map])
+  have hE' : ∀ x T, (sigOf e).params.lookup x = some T →
+      ∃ v, lookup_var (env_vars (Env.Env (bind_types [] [] []) bs)) x = .Ok v ∧ HasV D v T :=
+    fun x T hx => bind_lookup _ vs bs hbs hvs x T hx
+  obtain ⟨n0, r, hr, -⟩ := flat_eval (O := O) (P := P) hO hE' hty rfl hfl.2
+  refine ⟨max n0 0 + 1, r, ?_⟩
+  rw [fcall_body hbody (by omega), hbs]
+  exact ev_mono hO (by omega) (hr G)
+
+/-- The arguments of a call that `flatCall` accepts have values of the types of the
+parameters. -/
+theorem flat_args (hty : LogosTyping) (hD : DataOk D) (hR : RealFree D) {M : SmtModel}
+    (hw : model_wf M) : ∀ (us : List SmtTerm) (ps : List (Id × Ty)), us.length = ps.length →
+      ((us.zip ps).all fun (u, (_, A)) => flatParam A &&
+        decide (__smtx_typeof u = trT D A) && decide (__smtx_typeof u ≠ .None)) = true →
+      (∀ p ∈ ps, FragTy D p.2) →
+      ∃ vs, us.map (__smtx_model_eval M) = vs.map (trV D) ∧
+        List.Forall₂ (HasV D) vs (ps.map Prod.snd)
+  | [], [], _, _, _ => ⟨[], rfl, .nil⟩
+  | [], _ :: _, h, _, _ => by simp at h
+  | _ :: _, [], h, _, _ => by simp at h
+  | u :: us, (x, A) :: ps, h, hall, hF => by
+    simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at hall
+    obtain ⟨⟨⟨hfA, hut⟩, hne⟩, hrest⟩ := hall
+    have hT := hty.1 M u hw hne
+    rw [hut] at hT
+    obtain ⟨v, hv, hvu⟩ := typed_inv1 hD hR (hF (x, A) List.mem_cons_self)
+      (flatParam_sound hfA) hT.1 hT.2
+    obtain ⟨vs, hvs, hF2⟩ := flat_args hty hD hR hw us ps (by simpa using h) hrest
+      (fun p hp => hF p (List.mem_cons_of_mem _ hp))
+    exact ⟨v :: vs, by simp [hvu, hvs], .cons hv hF2⟩
+
+/-- The calls of `flatCall` give values, whatever their guards. -/
+theorem inv_flatCall (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e) (hR : realFreeB D = true)
+    {M : SmtModel} (hw : model_wf M) {q : SmtTerm × SmtTerm}
+    (hq : flatCall D S (flatFns eqs) q = true) : Called G O P D S M q.2 := by
+  obtain ⟨g, c⟩ := q
+  obtain ⟨s, hs, hq1⟩ := List.any_eq_true.mp hq
+  simp only [Bool.and_eq_true, decide_eq_true_eq, List.contains_iff_mem, beq_iff_eq] at hq1
+  obtain ⟨⟨⟨hfn, hc⟩, hlen⟩, hargs⟩ := hq1
+  obtain ⟨vs, hvs, hF2⟩ := flat_args hty hS.data (realFree_of hR) hw _ s.params hlen hargs
+    (hS.params s hs)
+  obtain ⟨hprop, n, r, hr⟩ := flat_call hO hS hE hs hfn hF2
+  exact ⟨s, hs, smtArgs c, vs, hc, hvs, hF2, n, r, .inl ⟨hprop, hr⟩⟩
+
+/-- The calls of `flatCalls` give values, whatever their guards. -/
+theorem inv_flatCalls {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
+    (hS : SigOk (dataOf r) (sigsR r)) (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e)
+    {M : SmtModel} (hw : model_wf M) (cands : List (SmtTerm × SmtTerm)) :
+    Inv G O P (dataOf r) (sigsR r) M (flatCalls r cands) := by
+  intro q hq _
+  unfold flatCalls at hq
+  split at hq
+  · next hR => exact inv_flatCall hO hty hS hE hR hw (List.mem_filter.mp hq).2
+  · cases hq
+
 theorem inv_append {J K : List (SmtTerm × SmtTerm)} {M : SmtModel}
     (hJ : Inv G O P D S M J) (hK : Inv G O P D S M K) : Inv G O P D S M (J ++ K) := by
   intro q hq

@@ -2235,9 +2235,10 @@ theorem inv_guardedCalls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   unfold guardedCalls
   subst hDr hSr
   refine inv_fwdIter hO hty hP hS hEq hE hM _ 3
-    (inv_append (inv_append (inv_calls hO hty hS hP hE hM _) ?_) ?_)
+    (inv_append (inv_append (inv_append (inv_calls hO hty hS hP hE hM _) ?_) ?_) ?_)
   · exact inv_totalCalls hO hty hP hS hEq hM.wf _
   · exact inv_condCalls hO hty hP hS hEq hM _
+  · exact inv_flatCalls hO hty hS hEq hM.wf _
 
 /-- The guards of `guardedCallsL` imply that their calls give values. -/
 theorem inv_callsL (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
