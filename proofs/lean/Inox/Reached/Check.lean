@@ -580,11 +580,52 @@ def callCands (r : TermSteps) : List (SmtTerm × SmtTerm) :=
   r.facts.filterMap (fun t => candOf (__eo_to_smt t)) ++
     (substituted r).filterMap fun q => candOf q.2
 
+/-- The function that the body of the equation `e`, of one parameter, calls at it, where the
+body is that call. -/
+def fwdOf (e : Equation) : Option Id :=
+  match (sigOf e).params, bodyOf e with
+  | [(x, _)], .FunctionInvocation g [] [.Variable y] => if y == x then some g else none
+  | _, _ => none
+
+/-- The call `c` gives a value where the guard `d` holds: it is one of a function of `eqs` whose
+body calls a function `g` at its parameter (`fwdOf`), and the call `c'` of `g` at the same
+argument gives a value there: `J` has it under a guard that `d` makes known, evaluation goes
+through it under the literals that `d` makes known (`reachedBy`), or it is such a call itself, up
+to `n` times over. -/
+def Paths.fwdCalled (p : Paths) (D : List Data) (S : List Sig) (eqs : List Equation)
+    (J : List (SmtTerm × SmtTerm)) (d : SmtTerm) : Nat → SmtTerm → Bool
+  | 0, _ => false
+  | n + 1, .Apply h u => eqs.any fun e =>
+    decide (h = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty) && match fwdOf e with
+      | some g => match findSig S g with
+        | some s => !s.app &&
+          ((J.any fun q' => decide (q'.2 = .Apply (.UConst (nm s.name) (s.toDef D).ty) u) &&
+              (decide (q'.1 = d) || decide ((q'.1, true) ∈ p.under d))) ||
+            reachedBy p.eqs p.base J (p.under d) (.Apply (.UConst (nm s.name) (s.toDef D).ty) u) ||
+            p.fwdCalled D S eqs J d n (.Apply (.UConst (nm s.name) (s.toDef D).ty) u))
+        | none => false
+      | none => false
+  | _ + 1, _ => false
+
+/-- The call `q.2` gives a value where its guard `q.1` holds (`Paths.fwdCalled`). -/
+def Paths.fwdGuards (p : Paths) (D : List Data) (S : List Sig) (eqs : List Equation)
+    (J : List (SmtTerm × SmtTerm)) (q : SmtTerm × SmtTerm) : Bool :=
+  p.fwdCalled D S eqs J q.1 4 q.2
+
+/-- The calls of `cands` that give values as calls of `J` do (`Paths.fwdGuards`), `n` times
+over, after `J`. -/
+def fwdIter (r : TermSteps) (cands : List (SmtTerm × SmtTerm)) :
+    Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
+  | 0, J => J
+  | n + 1, J => fwdIter r cands n (J ++ cands.filter ((pathsOf r).fwdGuards (dataOf r) (sigsR r) (funEqs r) J))
+
 /-- The calls that the activation literals of `r` guard, among those of its facts and of the
-clauses of its instances, those of functions whose calls give values, and those whose
-assumptions hold under their guards. -/
+clauses of its instances, those of functions whose calls give values, those whose
+assumptions hold under their guards, and those of functions that call these at their
+parameters. -/
 def guardedCalls (r : TermSteps) : List (SmtTerm × SmtTerm) :=
-  (pathsOf r).calls (callCands r) ++ totalCalls r (callCands r) ++ condCalls r (callCands r)
+  fwdIter r (callCands r) 3
+    ((pathsOf r).calls (callCands r) ++ totalCalls r (callCands r) ++ condCalls r (callCands r))
 
 /-- The applications in the term `t`. -/
 def appTerms : SmtTerm → List SmtTerm

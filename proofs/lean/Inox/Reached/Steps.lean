@@ -2076,17 +2076,168 @@ theorem inv_condCalls {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
       exact hcall
     exact ⟨sigOf e, hes, [u], [v], rfl, by simp [hvu], hvs, 2, w, .inl ⟨hprop, hcall2⟩⟩
 
+/-- The call of a function whose body calls the function `s` at its parameter gives a value
+where the call of `s` at the same argument does. -/
+theorem called_fwd {r : TermSteps} (hO : O.Sound)
+    (hP : ProgTy G O (dataOf r) (sigsR r) P) (hS : SigOk (dataOf r) (sigsR r))
+    {M : SmtModel} {e : Equation} (heb : EqBody G P (dataOf r) (sigsR r) e) {g : Id}
+    (hfw : fwdOf e = some g) {s0 : Sig} (hf0 : findSig (sigsR r) g = some s0)
+    (hna : s0.app = false) {u : SmtTerm} {T0 : SmtType}
+    (hC : Called G O P (dataOf r) (sigsR r) M (.Apply (.UConst (nm s0.name) T0) u)) :
+    Called G O P (dataOf r) (sigsR r) M
+      (.Apply (.UConst (nm (sigOf e).name) ((sigOf e).toDef (dataOf r)).ty) u) := by
+  obtain ⟨hes, hbd, hbty, -, -, hprop⟩ := heb
+  unfold fwdOf at hfw
+  split at hfw
+  swap
+  · cases hfw
+  rename_i x A g' y hps hbody
+  split at hfw
+  swap
+  · cases hfw
+  rename_i hyx
+  simp only [Option.some.injEq] at hfw
+  subst hfw
+  have hyx : y = x := by simpa using hyx
+  subst hyx
+  rw [hbody] at hbty
+  generalize (sigOf e).ret = R at hbty
+  generalize hΓ0 : (sigOf e).params = Γ0 at hbty
+  cases hbty with
+  | invoke hf hlen hargs' hpr' =>
+  rename_i s'
+  subst hΓ0
+  obtain ⟨hs'S, hs'n⟩ := findSig_spec hf
+  have hs0 : s' = s0 := Option.some.inj (hf.symm.trans hf0)
+  subst hs0
+  obtain ⟨B, hB⟩ : ∃ B, s'.params.map Prod.snd = [B] := by
+    cases hp : s'.params.map Prod.snd with
+    | nil => rw [← List.length_map (f := Prod.snd), hp] at hlen; simp at hlen
+    | cons B Bs => cases Bs with
+      | nil => exact ⟨B, rfl⟩
+      | cons _ _ => rw [← List.length_map (f := Prod.snd), hp] at hlen; simp at hlen
+  have hxB := hargs' (.Variable y, B) (by simp [hB])
+  rw [hps] at hxB
+  cases hxB with
+  | var hlk _ =>
+  simp only [List.lookup, beq_self_eq_true, Option.some.injEq] at hlk
+  subst hlk
+  obtain ⟨s, hs, us, vs, hl, hus, hvs, n, w, hres⟩ := hC
+  have hhead := congrArg smtHead hl
+  have hargs := congrArg smtArgs hl
+  simp only [smtHead_spine, smtArgs_spine, smtHead, smtArgs, List.nil_append] at hhead hargs
+  subst hargs
+  have hss : s' = s := sig_eq_of_name hS.nodup hs'S hs (nm_inj (uconst_inj hhead))
+  subst hss
+  rcases sres_cases hP hs hres with ⟨-, -, hcall⟩ | ⟨hA, -⟩
+  swap
+  · rw [hA.1] at hna; cases hna
+  rw [hB] at hvs
+  cases hvs with
+  | cons hv hnil =>
+  cases hnil
+  rename_i v
+  simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hus
+  have hvs' : List.Forall₂ (HasV (dataOf r)) [v] ((sigOf e).params.map Prod.snd) := by
+    rw [hps]; exact .cons hv .nil
+  have hcall' := (Inox.FMono.fcall_mono_all hO (le_max_left n 1) _ _ _ _).ok hcall
+  have hcall2 : fcall G O P (max n 1 + 1) (sigOf e).name [] [] [v] = .Ok w := by
+    rw [fcall_body hbd (by omega), hps]
+    show feval G O P (max n 1 + 1 - 1) _ (bodyOf e) = _
+    rw [hbody, fevalA]
+    simp only [feval_listA, fevalA, env_vars, lookup_var, beq_self_eq_true, ite_true,
+      add_sub_cancel_right]
+    exact hcall'
+  exact ⟨sigOf e, hes, [u], [v], rfl, by simp [hus], hvs', _, w, .inl ⟨hprop, hcall2⟩⟩
+
+set_option linter.internalConstructors false in
+/-- The calls that `Paths.fwdCalled` accepts give values where their guards hold, given that
+those of `J` do. -/
+theorem called_fwdCalled {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
+    (hP : ProgTy G O (dataOf r) (sigsR r) P) (hS : SigOk (dataOf r) (sigsR r))
+    (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
+    {M : SmtModel} (hEnv : EnvTy (dataOf r) Γ env)
+    (hM : Ctx G O P (dataOf r) (sigsR r) Γ env (pathsOf r) M)
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P (dataOf r) (sigsR r) M J) {d : SmtTerm}
+    (hd : __smtx_model_eval M d = SmtValue.Boolean true) :
+    ∀ (n : Nat) (c : SmtTerm), (pathsOf r).fwdCalled (dataOf r) (sigsR r) (funEqs r) J d n c = true →
+      Called G O P (dataOf r) (sigsR r) M c
+  | 0, _, hg => by simp [Paths.fwdCalled] at hg
+  | n + 1, c, hg => by
+    cases c with
+    | Apply h u =>
+      simp only [Paths.fwdCalled] at hg
+      obtain ⟨e, he, hg1⟩ := List.any_eq_true.mp hg
+      clear hg
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hg1
+      obtain ⟨hh, hg2⟩ := hg1
+      subst hh
+      split at hg2
+      swap
+      · cases hg2
+      rename_i g hfw
+      split at hg2
+      swap
+      · cases hg2
+      rename_i s0 hf0
+      simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hg2
+      obtain ⟨hna, hg3⟩ := hg2
+      have hK : KSound M ((pathsOf r).under d) := kSound_under hty hM.wf
+        (kSound_append (kSound_closeK hM.close ((pathsOf r).defs.length + (pathsOf r).ones.length)
+          (lits_sound d true hd)) hM.known)
+      have hC : Called G O P (dataOf r) (sigsR r) M
+          (.Apply (.UConst (nm s0.name) (s0.toDef (dataOf r)).ty) u) := by
+        rcases hg3 with (hg3 | hg3) | hg3
+        · obtain ⟨⟨d', c'⟩, hq', hg4⟩ := List.any_eq_true.mp hg3
+          simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at hg4
+          obtain ⟨rfl, hgd⟩ := hg4
+          have hd' : __smtx_model_eval M d' = SmtValue.Boolean true := by
+            rcases hgd with h1 | h1
+            · rw [h1]; exact hd
+            · exact hK _ h1
+          exact hJ _ hq' hd'
+        · exact called_of_reachedBy hO hty hS hP hEnv hM hJ hK hg3
+        · exact called_fwdCalled hO hty hP hS hE hEnv hM hJ hd n _ hg3
+      exact called_fwd hO hP hS (hE e he) hfw hf0 hna hC
+    | _ => simp [Paths.fwdCalled] at hg
+
+/-- The calls that `Paths.fwdGuards` accepts give values where their guards hold, given that
+those of `J` do. -/
+theorem inv_fwd {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
+    (hP : ProgTy G O (dataOf r) (sigsR r) P) (hS : SigOk (dataOf r) (sigsR r))
+    (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
+    {M : SmtModel} (hEnv : EnvTy (dataOf r) Γ env)
+    (hM : Ctx G O P (dataOf r) (sigsR r) Γ env (pathsOf r) M)
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P (dataOf r) (sigsR r) M J)
+    (cands : List (SmtTerm × SmtTerm)) :
+    Inv G O P (dataOf r) (sigsR r) M
+      (cands.filter ((pathsOf r).fwdGuards (dataOf r) (sigsR r) (funEqs r) J)) := by
+  intro q hq hd
+  exact called_fwdCalled hO hty hP hS hE hEnv hM hJ hd 4 q.2 (List.mem_filter.mp hq).2
+
+theorem inv_fwdIter {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
+    (hP : ProgTy G O (dataOf r) (sigsR r) P) (hS : SigOk (dataOf r) (sigsR r))
+    (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
+    {M : SmtModel} (hEnv : EnvTy (dataOf r) Γ env)
+    (hM : Ctx G O P (dataOf r) (sigsR r) Γ env (pathsOf r) M)
+    (cands : List (SmtTerm × SmtTerm)) :
+    ∀ (n : Nat) {J : List (SmtTerm × SmtTerm)}, Inv G O P (dataOf r) (sigsR r) M J →
+      Inv G O P (dataOf r) (sigsR r) M (fwdIter r cands n J)
+  | 0, _, hJ => hJ
+  | n + 1, _, hJ => inv_fwdIter hO hty hP hS hE hEnv hM cands n
+      (inv_append hJ (inv_fwd hO hty hP hS hE hEnv hM hJ cands))
+
 /-- The guards of `guardedCalls` imply that their calls give values. -/
 theorem inv_guardedCalls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {r : TermSteps}
     (hDr : D = dataOf r) (hSr : S = sigsR r) (hEq : ∀ e ∈ funEqs r, EqBody G P D S e)
     {M : SmtModel} (hM : Ctx G O P D S Γ env (pathsOf r) M) : Inv G O P D S M (guardedCalls r) := by
   unfold guardedCalls
-  refine inv_append (inv_append (inv_calls hO hty hS hP hE hM _) ?_) ?_
-  · subst hDr hSr
-    exact inv_totalCalls hO hty hP hS hEq hM.wf _
-  · subst hDr hSr
-    exact inv_condCalls hO hty hP hS hEq hM _
+  subst hDr hSr
+  refine inv_fwdIter hO hty hP hS hEq hE hM _ 3
+    (inv_append (inv_append (inv_calls hO hty hS hP hE hM _) ?_) ?_)
+  · exact inv_totalCalls hO hty hP hS hEq hM.wf _
+  · exact inv_condCalls hO hty hP hS hEq hM _
 
 /-- The guards of `guardedCallsL` imply that their calls give values. -/
 theorem inv_callsL (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
