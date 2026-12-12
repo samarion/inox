@@ -42,6 +42,14 @@ private class SetTheory[Trees <: ast.Trees](val trees: Trees) {
   val Elem = C(ElemID)
   val Leaf = C(LeafID)
 
+  /** The tree that the set `s` is an operand as: the tree it is built of, and its field `tree`
+    * otherwise, so that the operations of sets unfold as early as on trees. */
+  def operand(s: Expr): Expr = s match {
+    case ADT(SetID, _, Seq(t)) => t
+    case IfExpr(c, thenn, elze) => IfExpr(c, operand(thenn), operand(elze))
+    case _ => s.getField(tree)
+  }
+
   val TreeContainsID = FreshIdentifier("treeContains")
   val TreeContains = mkFunDef(TreeContainsID)("T") { case Seq(aT) => (
     Seq("set" :: Tree(aT), "x" :: aT), BooleanType(), {
@@ -219,13 +227,16 @@ def setEnc(sourceProgram: Program)
           (acc, x) => Sum(newTpe).copiedFrom(e)(acc, Elem(newTpe).copiedFrom(e)(x).copiedFrom(e)).copiedFrom(e)
         }).copiedFrom(e)
 
+      // the operations of sets are their trees, built from the trees of their operands, so that
+      // the solver unfolds them as early as it would on trees
       case SetAdd(set, elem) =>
         val SetType(base) = set.getType: @unchecked
-        Add(transform(base))(transform(set), transform(elem)).copiedFrom(e)
+        val newBase = transform(base)
+        Wrap(newBase)(Sum(newBase)(operand(transform(set)), Elem(newBase)(transform(elem)))).copiedFrom(e)
 
       case ElementOfSet(elem, set) =>
         val SetType(base) = set.getType: @unchecked
-        Contains(transform(base))(transform(set), transform(elem)).copiedFrom(e)
+        E(TreeContainsID)(transform(base))(operand(transform(set)), transform(elem)).copiedFrom(e)
 
       case SubsetOf(s1, s2) =>
         val SetType(base) = s1.getType: @unchecked
@@ -233,15 +244,18 @@ def setEnc(sourceProgram: Program)
 
       case SetIntersection(s1, s2) =>
         val SetType(base) = s1.getType: @unchecked
-        Intersect(transform(base))(transform(s1), transform(s2)).copiedFrom(e)
+        val newBase = transform(base)
+        Wrap(newBase)(E(TreeIntersectID)(newBase)(operand(transform(s1)), operand(transform(s2)))).copiedFrom(e)
 
       case SetUnion(s1, s2) =>
         val SetType(base) = s1.getType: @unchecked
-        Union(transform(base))(transform(s1), transform(s2)).copiedFrom(e)
+        val newBase = transform(base)
+        Wrap(newBase)(Sum(newBase)(operand(transform(s1)), operand(transform(s2)))).copiedFrom(e)
 
       case SetDifference(s1, s2) =>
         val SetType(base) = s1.getType: @unchecked
-        Difference(transform(base))(transform(s1), transform(s2)).copiedFrom(e)
+        val newBase = transform(base)
+        Wrap(newBase)(E(TreeDifferenceID)(newBase)(operand(transform(s1)), operand(transform(s2)))).copiedFrom(e)
 
       case _ => super.transform(e)
     }
@@ -278,10 +292,11 @@ def setDec(sourceProgram: Program)
       case FunctionInvocation(TreeDifferenceID, _, Seq(s1, s2)) =>
         SetDifference(transform(s1), transform(s2)).copiedFrom(e)
 
-      case ADT(SumID, Seq(tpe), Seq(e1, e2)) =>
-        val FiniteSet(els1, _) = transform(e1): @unchecked
-        val FiniteSet(els2, _) = transform(e2): @unchecked
-        FiniteSet(els1 ++ els2, transform(tpe)).copiedFrom(e)
+      case ADT(SumID, Seq(tpe), Seq(e1, e2)) => (transform(e1), transform(e2)) match {
+        case (FiniteSet(els1, _), FiniteSet(els2, _)) => FiniteSet(els1 ++ els2, transform(tpe)).copiedFrom(e)
+        case (s1, FiniteSet(Seq(x), _)) => SetAdd(s1, x).copiedFrom(e)
+        case (s1, s2) => SetUnion(s1, s2).copiedFrom(e)
+      }
 
       case ADT(ElemID, Seq(tpe), Seq(e)) =>
         FiniteSet(Seq(transform(e)), transform(tpe)).copiedFrom(e)
