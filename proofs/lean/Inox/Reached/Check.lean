@@ -483,21 +483,38 @@ def condBody (e : Equation) : Option (Id × Ty × Expr) :=
     if condB q && totalB b && intBool (sigOf e).ret && noRealB A then some (x, A, q) else none
   | _, _ => none
 
-/-- The activation literal `d` makes the call `c` give a value: `c` is a call, at an argument of
-the type of its parameter, of a function of `eqs` whose body is an assumption that gives a value
-where its condition holds (`condBody`), and the literals that `d` makes known make the condition
-true at the argument. -/
+/-- The literals that the activation literal `d` makes known make the condition of the equation
+`e` (`condBody`) true at the argument `u`, a term of the type of its parameter. -/
+def Paths.condAt (p : Paths) (D : List Data) (S : List Sig) (d u : SmtTerm) (e : Equation) :
+    Bool :=
+  match condBody e with
+  | some (_, A, c) =>
+    decide (__smtx_typeof u = trT D A) && decide (__smtx_typeof u ≠ .None) &&
+      paramsB e.params [u] &&
+      decide (red (p.under d) (substSmt (bindParams e.params [u])
+        (tr D S (sigOf e).params c)) = .Boolean true)
+  | none => false
+
+/-- The body of the equation `e`, of one parameter, is the call of the function of `e'`, of a
+parameter of the same type, the integers or the Booleans, at it. -/
+def callsThrough (e e' : Equation) : Bool :=
+  match (sigOf e).params, (sigOf e').params, bodyOf e with
+  | [(x, A)], [(_, A')], .FunctionInvocation g [] [.Variable y] =>
+    y == x && g == (sigOf e').name && match A, A' with
+      | .IntegerType, .IntegerType | .BooleanType, .BooleanType => true
+      | _, _ => false
+  | _, _, _ => false
+
+/-- The activation literal `d` makes the call `c` give a value: `c` is a call of a function of
+`eqs` whose body is an assumption that gives a value where its condition holds (`condBody`), or
+the call at its parameter of such a function, and the literals that `d` makes known make the
+condition true at the argument (`Paths.condAt`). -/
 def Paths.condGuards (p : Paths) (D : List Data) (S : List Sig) (eqs : List Equation)
     (q : SmtTerm × SmtTerm) : Bool :=
   decide (__smtx_typeof q.1 = .Bool) && match q.2 with
-  | .Apply h u => eqs.any fun e => match condBody e with
-    | some (_, A, c) =>
-      decide (h = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty) &&
-        decide (__smtx_typeof u = trT D A) && decide (__smtx_typeof u ≠ .None) &&
-        paramsB e.params [u] &&
-        decide (red (p.under q.1) (substSmt (bindParams e.params [u])
-          (tr D S (sigOf e).params c)) = .Boolean true)
-    | none => false
+  | .Apply h u => eqs.any fun e =>
+    decide (h = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty) &&
+      (p.condAt D S q.1 u e || eqs.any fun e' => callsThrough e e' && p.condAt D S q.1 u e')
   | _ => false
 
 /-- The calls of `cands` that their guards make give values (`Paths.condGuards`). -/

@@ -1924,34 +1924,25 @@ theorem condB_eval (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {Γ : Lis
       all_goals (rename_i hb'; cases hb')
     | _ => simp [condB] at hc
 
-/-- The calls of `condCalls` give values where their guards hold. -/
-theorem inv_condCalls {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
+/-- A call whose guard makes the condition of the equation of its function true at its argument
+(`Paths.condAt`) gives a value, with one unit of fuel. -/
+theorem condAt_val {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
     (hP : ProgTy G O (dataOf r) (sigsR r) P) (hS : SigOk (dataOf r) (sigsR r))
-    (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
-    {M : SmtModel} (hM : Ctx G O P (dataOf r) (sigsR r) Γ env (pathsOf r) M)
-    (cands : List (SmtTerm × SmtTerm)) :
-    Inv G O P (dataOf r) (sigsR r) M (condCalls r cands) := by
-  intro q hq hd
-  unfold condCalls at hq
-  split at hq
-  swap
-  · cases hq
-  rename_i hR
-  have hg := (List.mem_filter.mp hq).2
-  obtain ⟨d, c⟩ := q
-  simp only [Paths.condGuards, Bool.and_eq_true, decide_eq_true_eq] at hg
-  obtain ⟨-, hg⟩ := hg
-  split at hg
-  swap
-  · cases hg
-  rename_i h u
-  obtain ⟨e, he, hg⟩ := List.any_eq_true.mp hg
+    (hR : realFreeB (dataOf r) = true) {Γ : List (Id × Ty)} {env : Env}
+    {M : SmtModel} (hM : Ctx G O P (dataOf r) (sigsR r) Γ env (pathsOf r) M) {d u : SmtTerm}
+    (hd : __smtx_model_eval M d = SmtValue.Boolean true) {e : Equation}
+    (heb : EqBody G P (dataOf r) (sigsR r) e)
+    (hg : (pathsOf r).condAt (dataOf r) (sigsR r) d u e = true) :
+    ∃ x A v w, (sigOf e).params = [(x, A)] ∧ HasV (dataOf r) v A ∧
+      __smtx_model_eval M u = trV (dataOf r) v ∧
+      fcall G O P 1 (sigOf e).name [] [] [v] = .Ok w := by
+  unfold Paths.condAt at hg
   split at hg
   swap
   · cases hg
   rename_i A cnd hcb
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hg
-  obtain ⟨⟨⟨⟨rfl, hut⟩, hne⟩, hpar⟩, hred⟩ := hg
+  obtain ⟨⟨⟨hut, hne⟩, hpar⟩, hred⟩ := hg
   unfold condBody at hcb
   split at hcb
   swap
@@ -1966,7 +1957,7 @@ theorem inv_condCalls {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
   subst hA hc
   simp only [Bool.and_eq_true] at hcnd
   obtain ⟨⟨⟨hqc, hbt⟩, hret⟩, hnr⟩ := hcnd
-  obtain ⟨hes, hbd, hbty, hpe, -, hprop⟩ := hE e he
+  obtain ⟨hes, hbd, hbty, hpe, -, hprop⟩ := heb
   -- the argument is the term of a value of the type of the parameter
   have hfA : FragTy (dataOf r) A0 := hS.params _ hes (x0, A0) (by rw [hps]; exact .head _)
   have hT := hty.1 M u hM.wf hne
@@ -2023,7 +2014,67 @@ theorem inv_condCalls {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
     show feval G O P 0 _ (.Assume q0 b0) = _
     rw [fevalA]
     simp only [feval_boolA, hbc, hw, dite_true]
-  exact ⟨sigOf e, hes, [u], [v], rfl, hus, hvs, 1, w, .inl ⟨hprop, hcall⟩⟩
+  exact ⟨x0, A0, v, w, hps, hv, hvu, hcall⟩
+
+/-- The calls of `condCalls` give values where their guards hold. -/
+theorem inv_condCalls {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
+    (hP : ProgTy G O (dataOf r) (sigsR r) P) (hS : SigOk (dataOf r) (sigsR r))
+    (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
+    {M : SmtModel} (hM : Ctx G O P (dataOf r) (sigsR r) Γ env (pathsOf r) M)
+    (cands : List (SmtTerm × SmtTerm)) :
+    Inv G O P (dataOf r) (sigsR r) M (condCalls r cands) := by
+  intro q hq hd
+  unfold condCalls at hq
+  split at hq
+  swap
+  · cases hq
+  rename_i hR
+  have hg := (List.mem_filter.mp hq).2
+  obtain ⟨d, c⟩ := q
+  simp only [Paths.condGuards, Bool.and_eq_true, decide_eq_true_eq] at hg
+  obtain ⟨-, hg⟩ := hg
+  split at hg
+  swap
+  · cases hg
+  rename_i h u
+  obtain ⟨e, he, hg1⟩ := List.any_eq_true.mp hg
+  clear hg
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hg1
+  obtain ⟨hh, hor⟩ := hg1
+  subst hh
+  obtain ⟨hes, hbd, -, -, -, hprop⟩ := hE e he
+  rcases Bool.or_eq_true_iff.mp hor with hg | hg
+  · obtain ⟨x, A, v, w, hps, hv, hvu, hcall⟩ := condAt_val hO hty hP hS hR hM hd (hE e he) hg
+    have hvs : List.Forall₂ (HasV (dataOf r)) [v] ((sigOf e).params.map Prod.snd) := by
+      rw [hps]; exact .cons hv .nil
+    exact ⟨sigOf e, hes, [u], [v], rfl, by simp [hvu], hvs, 1, w, .inl ⟨hprop, hcall⟩⟩
+  · obtain ⟨e', he', hg⟩ := List.any_eq_true.mp hg
+    simp only [Bool.and_eq_true] at hg
+    obtain ⟨hth, hg'⟩ := hg
+    obtain ⟨x', A', v, w, hps', hv, hvu, hcall⟩ :=
+      condAt_val hO hty hP hS hR hM hd (hE e' he') hg'
+    unfold callsThrough at hth
+    split at hth
+    swap
+    · cases hth
+    rename_i x A x2 A2 g y hps hps2 hbody
+    simp only [Bool.and_eq_true, beq_iff_eq] at hth
+    obtain ⟨⟨rfl, rfl⟩, hA⟩ := hth
+    have hA' : A = A2 := by
+      revert hA; cases A <;> cases A2 <;> simp
+    rw [hps'] at hps2
+    simp only [List.cons.injEq, Prod.mk.injEq, and_true] at hps2
+    obtain ⟨-, rfl⟩ := hps2
+    subst hA'
+    have hvs : List.Forall₂ (HasV (dataOf r)) [v] ((sigOf e).params.map Prod.snd) := by
+      rw [hps]; exact .cons hv .nil
+    have hcall2 : fcall G O P 2 (sigOf e).name [] [] [v] = .Ok w := by
+      rw [fcall_body hbd (by omega), hps]
+      show feval G O P 1 _ (bodyOf e) = _
+      rw [hbody, fevalA]
+      simp only [feval_listA, fevalA, env_vars, lookup_var, beq_self_eq_true, ite_true]
+      exact hcall
+    exact ⟨sigOf e, hes, [u], [v], rfl, by simp [hvu], hvs, 2, w, .inl ⟨hprop, hcall2⟩⟩
 
 /-- The guards of `guardedCalls` imply that their calls give values. -/
 theorem inv_guardedCalls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
