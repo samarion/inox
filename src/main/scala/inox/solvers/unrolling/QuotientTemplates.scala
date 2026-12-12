@@ -553,6 +553,11 @@ trait QuotientTemplates { self: Templates =>
         case None => if (branchesOf(abs).isEmpty) value(abs, tpe) else None
       })
 
+    // whether the underlying solver's model makes the two values equal, as it compares them (and
+    // not with the equivalence, as the evaluator would)
+    def modelEqual(pair: QuotientPair): Option[Boolean] =
+      value(mkEquals(pair.abs1, pair.abs2), BooleanType()).collect { case BooleanLiteral(b) => b }
+
     val clauses = new scala.collection.mutable.ListBuffer[Encoded]
     for ((b1, b2, pair) <- quotientManager.state.get.waiting
          if cached(b1) != Some(false) && cached(b2) != Some(false)) {
@@ -560,7 +565,10 @@ trait QuotientTemplates { self: Templates =>
       val compared = quotientManager.state.get.compared
       // The model of a proof check is no model of the query: its distinct values are free to
       // be, and only those it makes equal are told that they must be equivalent.
-      val needed = (same(pair) match {
+      // Where the values don't say (of a type parameter), the model's equality of the two does:
+      // otherwise the half of equal values would be instantiated at a new point in each round,
+      // where the model keeps them distinct and the element type has no bound.
+      val needed = (same(pair).orElse(modelEqual(pair)) match {
         case Some(equal) => if (proof) Seq.empty else Seq(equal)
         case None => if (proof) Seq.empty else Seq(true, false)
       }).filterNot(equal => related(pair -> equal) ||

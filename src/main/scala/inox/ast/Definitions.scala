@@ -313,7 +313,9 @@ trait Definitions { self: Trees =>
           fail("it doesn't have a single constructor with a single field, the representation")
         val tpe = typeOps.instantiateType(sort.constructors.head.fields.head.tpe,
           (sort.typeArgs zip eqv.typeArgs).toOrderedMap)
-        if (eqv.params.map(_.tpe) != Seq(tpe, tpe) || eqv.returnType != BooleanType())
+        // the result may be refined, as the encoders' equivalences state their quantifiers
+        val result = eqv.returnType match { case RefinementType(vd, _) => vd.tpe case t => t }
+        if (eqv.params.map(_.tpe) != Seq(tpe, tpe) || result != BooleanType())
           fail("its equivalence isn't a predicate on two of its representations")
       }
     }
