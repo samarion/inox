@@ -2705,15 +2705,28 @@ def skolemVars (L : Link) (Γt : List (Id × Ty)) : List (Id × Ty) :=
 
 /-- The expression `e` of the input with the constructors, the fields and the functions that `κ`,
 `σ` and `φ` match, `n` deep, and without type arguments. -/
-def renameE (κ σ φ : List (Id × Id)) : Nat → Expr → Expr
+def renameE (fs : List FunDef) (κ σ φ : List (Id × Id)) (d : Nat) : Nat → Expr → Expr
   | 0, e => e
   | n + 1, e =>
-    let r := renameE κ σ φ n
+    let r := renameE fs κ σ φ d n
     match e with
     | .IsConstructor a c => .IsConstructor (r a) ((κ.lookup c).getD c)
     | .ADT c _ es => .ADT ((κ.lookup c).getD c) [] (es.map r)
     | .ADTSelector a f => .ADTSelector (r a) ((σ.lookup f).getD f)
-    | .FunctionInvocation f _ es => .FunctionInvocation ((φ.lookup f).getD f) [] (es.map r)
+    | .FunctionInvocation f _ es =>
+      let call := .FunctionInvocation ((φ.lookup f).getD f) [] (es.map r)
+      -- a function of the input that no function of Logos is matched with is inlined, as the
+      -- lowering checks inline it (`Inox.Lowered.LSig.inl`), `d` deep
+      match d, φ.lookup f, lookup_fun fs f with
+      | d + 1, none, .Ok (.FunDef _ [] ps b) =>
+        if ps.length == es.length then
+          match (ps.zip es).foldlM (m := Option)
+              (fun e (x, a) => Inox.Simplified.subst x a 1000 e) b with
+          | some b' => renameE fs κ σ φ d n b'
+          | none => call
+        else call
+      | _, _, _ => call
+    | .Assume a b => .Assume (r a) (r b)
     | .IfExpr c a b => .IfExpr (r c) (r a) (r b)
     | .Not a => .Not (r a)
     | .And es => .And (es.map r)
@@ -2732,7 +2745,8 @@ def renameE (κ σ φ : List (Id × Id)) : Nat → Expr → Expr
 
 /-- The body of the function of the program of Logos that the function `s` of the query, which
 no equation defines, is: that of the function of the input that is matched with it, with the
-parameters named after those of `s` and the names that `L` matches (`renameE`). -/
+parameters named after those of `s` and the names that `L` matches (`renameE`), and the
+functions that no function of Logos is matched with inlined. -/
 def freeBody (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
   match L.φ.find? (·.2 == s.name) with
   | some (f, _) => match lookup_fun R.funs f with
@@ -2740,7 +2754,7 @@ def freeBody (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
       if ps.length == s.params.length then
         ((ps.zip s.params).foldlM (m := Option)
           (fun e (x, y, _) => Inox.Simplified.subst x (.Variable y) 1000 e)
-          b).map (renameE L.κ L.σ L.φ 1000)
+          b).map (renameE R.funs L.κ L.σ L.φ 8 1000)
       else none
     | _ => none
   | none => none
