@@ -1111,12 +1111,12 @@ theorem ref_field_true {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
   obtain ⟨f0, w0, hf0, hw0⟩ := hh
   have hyE : lookup_var (env_vars (env_bind E y (.IntV i))) y = .Ok (.IntV i) := by
     cases E; simp [env_bind, env_vars, lookup_var]
-  have h1 := peval_sound (O := O) (P := P) (fuel := f0) hyE q hw
+  have h1 := peval_sound (O := O) hO (P := P) (fuel := f0) hyE q hw
   rw [h1] at hf0
   cases hf0
   simp only [value_holds] at hw0
   subst hw0
-  exact Inox.Bridge.fpeval_sound hy q hw
+  exact Inox.Bridge.fpeval_sound hO hy q hw
 
 theorem lookup_type_bind (tenv : List TypeBinding) : ∀ (tps : List Id) (args : List Ty) {a : Id}
     {T : Ty}, (tps.zip args).lookup a = some T →

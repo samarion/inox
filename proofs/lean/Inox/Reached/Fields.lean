@@ -89,6 +89,12 @@ def pIntKind (y : Id) : Expr → Option Bool
   | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b =>
     if pIntKind y a = some true ∧ pIntKind y b = some true then some false else none
   | .Not a => if pIntKind y a = some false then some false else none
+  | .Plus a b | .Minus a b | .Times a b =>
+    if pIntKind y a = some true ∧ pIntKind y b = some true then some true else none
+  | .Equals a b =>
+    if pIntKind y a = some true ∧ pIntKind y b = some true then some false else none
+  | .Implies a b =>
+    if pIntKind y a = some false ∧ pIntKind y b = some false then some false else none
   | _ => none
 
 /-- The conjunction of `gs`. -/

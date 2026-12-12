@@ -81,8 +81,8 @@ theorem tyOfD_binder {D : List Data} {S : List Sig} {x : Id} {T A : Ty} (hD : Da
     all_goals first | (simp [trT, tyOfD] at hA; exact hA.symm) | (simp [simpleTy] at hsd)
   · simp [trT, tyOfD] at hA
 
-theorem peval_sound {O : Oracle} {P : Program} {fuel : Int} {env : Env} {y : Id} {w : Value}
-    (hy : lookup_var (env_vars env) y = .Ok w) (e : Expr) {v : Value}
+theorem peval_sound {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int} {env : Env} {y : Id}
+    {w : Value} (hy : lookup_var (env_vars env) y = .Ok w) (e : Expr) {v : Value}
     (h : peval y w e = some v) : eval O P fuel env e = .Ok v := by
   cases e
   case IntegerLiteral => simp only [peval, Option.some.injEq] at h; subst h; rw [eval]
@@ -97,7 +97,7 @@ theorem peval_sound {O : Oracle} {P : Program} {fuel : Int} {env : Env} {y : Id}
     split at h
     · next m k ha hb =>
       cases h
-      rw [eval, peval_sound hy a ha, peval_sound hy b hb]
+      rw [eval, peval_sound hO hy a ha, peval_sound hO hy b hb]
       simp [arith_lt]
     · cases h
   case GreaterThan a b =>
@@ -105,7 +105,7 @@ theorem peval_sound {O : Oracle} {P : Program} {fuel : Int} {env : Env} {y : Id}
     split at h
     · next m k ha hb =>
       cases h
-      rw [eval, peval_sound hy a ha, peval_sound hy b hb]
+      rw [eval, peval_sound hO hy a ha, peval_sound hO hy b hb]
       simp [arith_lt]
     · cases h
   case LessEquals a b =>
@@ -113,7 +113,7 @@ theorem peval_sound {O : Oracle} {P : Program} {fuel : Int} {env : Env} {y : Id}
     split at h
     · next m k ha hb =>
       cases h
-      rw [eval, peval_sound hy a ha, peval_sound hy b hb]
+      rw [eval, peval_sound hO hy a ha, peval_sound hO hy b hb]
       simp [arith_le, arith_lt]
     · cases h
   case GreaterEquals a b =>
@@ -121,7 +121,7 @@ theorem peval_sound {O : Oracle} {P : Program} {fuel : Int} {env : Env} {y : Id}
     split at h
     · next m k ha hb =>
       cases h
-      rw [eval, peval_sound hy a ha, peval_sound hy b hb]
+      rw [eval, peval_sound hO hy a ha, peval_sound hO hy b hb]
       simp [arith_le, arith_lt]
     · cases h
   case Not a =>
@@ -129,13 +129,37 @@ theorem peval_sound {O : Oracle} {P : Program} {fuel : Int} {env : Env} {y : Id}
     split at h
     · next b ha =>
       cases h
-      rw [eval, Semantics.eval_bool, peval_sound hy a ha]
+      rw [eval, Semantics.eval_bool, peval_sound hO hy a ha]
+    · cases h
+  case Plus a b | Minus a b | Times a b =>
+    simp only [peval] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      rw [eval, peval_sound hO hy a ha, peval_sound hO hy b hb]
+      simp [arith_plus, arith_minus, arith_times]
+    · cases h
+  case Equals a b =>
+    simp only [peval] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      rw [eval, peval_sound hO hy a ha, peval_sound hO hy b hb]
+      simp [hO.value_eq]
+    · cases h
+  case Implies a b =>
+    simp only [peval] at h
+    split at h
+    · next c d ha hb =>
+      cases h
+      rw [eval, Semantics.eval_bool, Semantics.eval_bool, peval_sound hO hy a ha, peval_sound hO hy b hb]
+      cases c <;> simp
     · cases h
   all_goals simp [peval] at h
 termination_by structural e
 
-theorem fpeval_sound {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env} {y : Id} {w : Value}
-    (hy : lookup_var (env_vars env) y = .Ok w) (e : Expr) {v : Value}
+theorem fpeval_sound {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
+    {env : Env} {y : Id} {w : Value} (hy : lookup_var (env_vars env) y = .Ok w) (e : Expr) {v : Value}
     (h : peval y w e = some v) : fevalA A G O P fuel env e = .Ok v := by
   cases e
   case IntegerLiteral => simp only [peval, Option.some.injEq] at h; subst h; rw [fevalA]
@@ -150,7 +174,7 @@ theorem fpeval_sound {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : In
     split at h
     · next m k ha hb =>
       cases h
-      rw [fevalA, fpeval_sound hy a ha, fpeval_sound hy b hb]
+      rw [fevalA, fpeval_sound hO hy a ha, fpeval_sound hO hy b hb]
       simp [arith_lt]
     · cases h
   case GreaterThan a b =>
@@ -158,7 +182,7 @@ theorem fpeval_sound {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : In
     split at h
     · next m k ha hb =>
       cases h
-      rw [fevalA, fpeval_sound hy a ha, fpeval_sound hy b hb]
+      rw [fevalA, fpeval_sound hO hy a ha, fpeval_sound hO hy b hb]
       simp [arith_lt]
     · cases h
   case LessEquals a b =>
@@ -166,7 +190,7 @@ theorem fpeval_sound {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : In
     split at h
     · next m k ha hb =>
       cases h
-      rw [fevalA, fpeval_sound hy a ha, fpeval_sound hy b hb]
+      rw [fevalA, fpeval_sound hO hy a ha, fpeval_sound hO hy b hb]
       simp [arith_le, arith_lt]
     · cases h
   case GreaterEquals a b =>
@@ -174,7 +198,7 @@ theorem fpeval_sound {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : In
     split at h
     · next m k ha hb =>
       cases h
-      rw [fevalA, fpeval_sound hy a ha, fpeval_sound hy b hb]
+      rw [fevalA, fpeval_sound hO hy a ha, fpeval_sound hO hy b hb]
       simp [arith_le, arith_lt]
     · cases h
   case Not a =>
@@ -182,13 +206,37 @@ theorem fpeval_sound {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : In
     split at h
     · next b ha =>
       cases h
-      rw [fevalA, feval_boolA, fpeval_sound hy a ha]
+      rw [fevalA, feval_boolA, fpeval_sound hO hy a ha]
+    · cases h
+  case Plus a b | Minus a b | Times a b =>
+    simp only [peval] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      rw [fevalA, fpeval_sound hO hy a ha, fpeval_sound hO hy b hb]
+      simp [arith_plus, arith_minus, arith_times]
+    · cases h
+  case Equals a b =>
+    simp only [peval] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      rw [fevalA, fpeval_sound hO hy a ha, fpeval_sound hO hy b hb]
+      simp [hO.value_eq]
+    · cases h
+  case Implies a b =>
+    simp only [peval] at h
+    split at h
+    · next c d ha hb =>
+      cases h
+      rw [fevalA, feval_boolA, feval_boolA, fpeval_sound hO hy a ha, fpeval_sound hO hy b hb]
+      cases c <;> simp
     · cases h
   all_goals simp [peval] at h
 termination_by structural e
 
 open Classical in
-theorem has_type_refOk {O : Oracle} {P : Program} {R : List Refinement}
+theorem has_type_refOk {O : Oracle} (hO : O.Sound) {P : Program} {R : List Refinement}
     {c f : Id} {v : Value} (h : refOk R c f v = true) (env : Env) (T : Ty)
     (hv : O.Det (.has_type P env v T) true) :
     O.Det (.has_type P env v (refineTy R c f T)) true := by
@@ -202,7 +250,7 @@ theorem has_type_refOk {O : Oracle} {P : Program} {R : List Refinement}
     · next hpe =>
       have hev : eval O P 0 (env_bind env y v) q = .Ok (.BoolV true) := by
         cases env
-        exact peval_sound (by simp [env_bind, env_vars, lookup_var]) q hpe
+        exact peval_sound hO (by simp [env_bind, env_vars, lookup_var]) q hpe
       have hh : O.Det (.holds P (env_bind env y v) q) true := Oracle.Det.step fun qa _ => by
         simp only [Oracle.rhsWith]
         exact decide_eq_true ⟨0, .BoolV true, by simp [hev, value_holds_with]⟩
@@ -301,7 +349,7 @@ theorem groundVs_types (hO : O.Sound) (hD : DataOk D) {P : Program} {n : Nat}
       · next hu =>
         cases h
         simp only [refineParams, List.map_cons] at *
-        have h1 := has_type_refOk hu env _ (ih _ _ _ env hv)
+        have h1 := has_type_refOk hO hu env _ (ih _ _ _ env hv)
         have h2 := groundVs_types hO hD ih (env_bind env f.1 v) hvs
         exact Oracle.Det.step fun qa hqa => by
           simp only [refineParams] at h2
@@ -1530,6 +1578,47 @@ theorem eval_trP {M : SmtModel} {D : List Data} {ρ : List (Id × Value)}
       simp only [trP, __smtx_model_eval, eval_trP hσ a ha, trV, __smtx_model_eval_not,
         native_not]
     · cases h
+  | .Plus a b, v, h => by
+    simp only [pevalE] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      simp [trP, __smtx_model_eval, eval_trP hσ a ha, eval_trP hσ b hb, trV,
+        __smtx_model_eval_plus, native_zplus]
+    · cases h
+  | .Minus a b, v, h => by
+    simp only [pevalE] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      simp [trP, __smtx_model_eval, eval_trP hσ a ha, eval_trP hσ b hb, trV,
+        __smtx_model_eval__, native_zplus, native_zneg, Int.sub_eq_add_neg]
+    · cases h
+  | .Times a b, v, h => by
+    simp only [pevalE] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      simp [trP, __smtx_model_eval, eval_trP hσ a ha, eval_trP hσ b hb, trV,
+        __smtx_model_eval_mult, native_zmult]
+    · cases h
+  | .Equals a b, v, h => by
+    simp only [pevalE] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      simp [trP, __smtx_model_eval, eval_trP hσ a ha, eval_trP hσ b hb, trV,
+        __smtx_model_eval_eq, native_veq]
+    · cases h
+  | .Implies a b, v, h => by
+    simp only [pevalE] at h
+    split at h
+    · next c d ha hb =>
+      cases h
+      cases c <;> cases d <;>
+        simp [trP, __smtx_model_eval, eval_trP hσ a ha, eval_trP hσ b hb, trV,
+          __smtx_model_eval_imp, __smtx_model_eval_or, __smtx_model_eval_not, native_or, native_not]
+    · cases h
 
 /-- The values of the parameters, and those of their arguments. -/
 theorem lookup_zip_vals {M : SmtModel} {D : List Data} (x : Id) :
@@ -2419,6 +2508,42 @@ theorem peval_of_kind (y : Id) (i : Int) (e : Expr) (k : Bool) (h : pIntKind y e
       simp only [peval, ha]
       exact ⟨_, rfl, by simp, fun _ => ⟨_, rfl⟩⟩
     · cases h
+  case Plus a b | Minus a b | Times a b =>
+    simp only [pIntKind] at h
+    split at h
+    · next hab =>
+      cases h
+      obtain ⟨va, ha, ha', _⟩ := peval_of_kind y i a true hab.1
+      obtain ⟨vb, hb, hb', _⟩ := peval_of_kind y i b true hab.2
+      obtain ⟨m, rfl⟩ := ha' rfl
+      obtain ⟨n, rfl⟩ := hb' rfl
+      simp only [peval, ha, hb]
+      exact ⟨_, rfl, fun _ => ⟨_, rfl⟩, by simp⟩
+    · cases h
+  case Equals a b =>
+    simp only [pIntKind] at h
+    split at h
+    · next hab =>
+      cases h
+      obtain ⟨va, ha, ha', _⟩ := peval_of_kind y i a true hab.1
+      obtain ⟨vb, hb, hb', _⟩ := peval_of_kind y i b true hab.2
+      obtain ⟨m, rfl⟩ := ha' rfl
+      obtain ⟨n, rfl⟩ := hb' rfl
+      simp only [peval, ha, hb]
+      exact ⟨_, rfl, by simp, fun _ => ⟨_, rfl⟩⟩
+    · cases h
+  case Implies a b =>
+    simp only [pIntKind] at h
+    split at h
+    · next hab =>
+      cases h
+      obtain ⟨va, ha, _, ha'⟩ := peval_of_kind y i a false hab.1
+      obtain ⟨vb, hb, _, hb'⟩ := peval_of_kind y i b false hab.2
+      obtain ⟨c, rfl⟩ := ha' rfl
+      obtain ⟨d, rfl⟩ := hb' rfl
+      simp only [peval, ha, hb]
+      exact ⟨_, rfl, by simp, fun _ => ⟨_, rfl⟩⟩
+    · cases h
   all_goals simp [pIntKind] at h
 termination_by structural e
 
@@ -2433,6 +2558,8 @@ theorem peval_eq_pevalE (y : Id) (w : Value) (e : Expr) : peval y w e = pevalE [
   case LessThan a b | GreaterThan a b | LessEquals a b | GreaterEquals a b =>
     simp only [peval, pevalE, peval_eq_pevalE y w a, peval_eq_pevalE y w b]
   case Not a => simp only [peval, pevalE, peval_eq_pevalE y w a]
+  case Plus a b | Minus a b | Times a b | Equals a b | Implies a b =>
+    simp only [peval, pevalE, peval_eq_pevalE y w a, peval_eq_pevalE y w b]
   all_goals rfl
 termination_by structural e
 
@@ -2491,7 +2618,7 @@ theorem fieldRef_key {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk D)
   have hpe : eval O (programWithR D R eqs extra fe) fuel (env_bind E' y (.IntV k)) p =
       .Ok (.BoolV pb) := by
     cases E'
-    exact peval_sound (by simp [env_bind, env_vars, lookup_var]) p hpv
+    exact peval_sound hO (by simp [env_bind, env_vars, lookup_var]) p hpv
   rw [hpe] at hfuel
   cases hfuel
   simp only [value_holds] at hwh

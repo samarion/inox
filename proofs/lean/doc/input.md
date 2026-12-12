@@ -823,6 +823,9 @@ none is, and the input is first checked without assuming any (`linkCheck`).
   alone (`PureExpr`): arithmetic, comparisons, negations, implications,
   assumptions, and equalities of which a side evaluates to no structured value
   (`scalarOut`), so that every program compares them alike (`value_eq_scalar`).
+  The clauses of the reached facts that refined integer fields give
+  (`fieldRefClause`) take their predicates of comparisons, negations, sums,
+  differences, products, equalities and implications (`pIntKind`, `trP`).
 - **Invariants of fields.** A field of a sort without type parameters whose
   invariant is lowered to a function of Logos that is total in the equations
   of the certificate (`totalFns`), of a parameter of a kind that the values of

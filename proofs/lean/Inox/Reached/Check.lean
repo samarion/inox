@@ -676,6 +676,21 @@ def pevalE (ρ : List (Id × Value)) : Expr → Option Value
   | .Not a => match pevalE ρ a with
     | some (.BoolV b) => some (.BoolV !b)
     | _ => none
+  | .Plus a b => match pevalE ρ a, pevalE ρ b with
+    | some (.IntV m), some (.IntV k) => some (.IntV (m + k))
+    | _, _ => none
+  | .Minus a b => match pevalE ρ a, pevalE ρ b with
+    | some (.IntV m), some (.IntV k) => some (.IntV (m - k))
+    | _, _ => none
+  | .Times a b => match pevalE ρ a, pevalE ρ b with
+    | some (.IntV m), some (.IntV k) => some (.IntV (m * k))
+    | _, _ => none
+  | .Equals a b => match pevalE ρ a, pevalE ρ b with
+    | some (.IntV m), some (.IntV k) => some (.BoolV (decide (m = k)))
+    | _, _ => none
+  | .Implies a b => match pevalE ρ a, pevalE ρ b with
+    | some (.BoolV c), some (.BoolV d) => some (.BoolV (!c || d))
+    | _, _ => none
   | _ => none
 
 /-- The term of the predicate `e` where the variables are the terms `σ`. -/
@@ -688,6 +703,11 @@ def trP (σ : List (Id × SmtTerm)) : Expr → SmtTerm
   | .LessEquals a b => .leq (trP σ a) (trP σ b)
   | .GreaterEquals a b => .geq (trP σ a) (trP σ b)
   | .Not a => .not (trP σ a)
+  | .Plus a b => .plus (trP σ a) (trP σ b)
+  | .Minus a b => .neg (trP σ a) (trP σ b)
+  | .Times a b => .mult (trP σ a) (trP σ b)
+  | .Equals a b => .eq (trP σ a) (trP σ b)
+  | .Implies a b => .imp (trP σ a) (trP σ b)
   | _ => .Boolean false
 
 /-- The refinements `Rr` hold of the calls of the functions of `S` to values of the types of
@@ -955,6 +975,21 @@ def peval (y : Id) (w : Value) : Expr → Option Value
   | .Not a => match peval y w a with
     | some (.BoolV b) => some (.BoolV !b)
     | _ => none
+  | .Plus a b => match peval y w a, peval y w b with
+    | some (.IntV m), some (.IntV k) => some (.IntV (m + k))
+    | _, _ => none
+  | .Minus a b => match peval y w a, peval y w b with
+    | some (.IntV m), some (.IntV k) => some (.IntV (m - k))
+    | _, _ => none
+  | .Times a b => match peval y w a, peval y w b with
+    | some (.IntV m), some (.IntV k) => some (.IntV (m * k))
+    | _, _ => none
+  | .Equals a b => match peval y w a, peval y w b with
+    | some (.IntV m), some (.IntV k) => some (.BoolV (decide (m = k)))
+    | _, _ => none
+  | .Implies a b => match peval y w a, peval y w b with
+    | some (.BoolV c), some (.BoolV d) => some (.BoolV (!c || d))
+    | _, _ => none
   | _ => none
 
 /-! ## Instances at ground terms -/
