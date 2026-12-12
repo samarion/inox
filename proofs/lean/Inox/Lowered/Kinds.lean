@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Encoded
 import Inox.FMono
+import Inox.Lowered.Mk
 
 namespace Inox.Lowered
 
@@ -10,16 +11,16 @@ open Inox.Encoded (IsPrim FunIn)
 section Calls
 variable {G : Graph} {O : Oracle}
 
-theorem fcall_inv {Q : Program} {f : Id} {tparams params : List Id} {body : Expr}
+theorem fcall_inv {Am : Asm} {Q : Program} {f : Id} {tparams params : List Id} {body : Expr}
     (hG : G f = none) (h : FunIn f tparams params body Q) {fuel : Int} {tps : List Ty}
     {tenv : List TypeBinding} {vs : List Value} {v : Value}
-    (hc : fcall G O Q fuel f tps tenv vs = .Ok v) :
+    (hc : fcallA Am G O Q fuel f tps tenv vs = .Ok v) :
     0 < fuel ∧ ∃ bs, bind_all params vs = .Ok bs ∧
-      feval G O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body = .Ok v := by
+      fevalA Am G O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body = .Ok v := by
   cases Q with
   | Program fns cs ss is eqs _ =>
   have h : lookup_fun fns f = .Ok (.FunDef f tparams params body) := h
-  rw [fcall] at hc
+  rw [fcallA] at hc
   by_cases hf : fuel ≤ 0
   · rw [dite_eq_left_of_eq_true (eq_true hf)] at hc
     cases hc
@@ -30,30 +31,30 @@ theorem fcall_inv {Q : Program} {f : Id} {tparams params : List Id} {body : Expr
     · cases hc
     · cases hc
 
-theorem fcall_fun {Q : Program} {f : Id} {tparams params : List Id} {body : Expr}
+theorem fcall_fun {Am : Asm} {Q : Program} {f : Id} {tparams params : List Id} {body : Expr}
     (hG : G f = none) (h : FunIn f tparams params body Q) {fuel : Int} (hf : 0 < fuel)
     (tps : List Ty) (tenv : List TypeBinding) {vs : List Value} {bs : List Binding}
     (hbs : bind_all params vs = .Ok bs) :
-    fcall G O Q fuel f tps tenv vs =
-      feval G O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body := by
+    fcallA Am G O Q fuel f tps tenv vs =
+      fevalA Am G O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body := by
   cases Q with
   | Program fns cs ss is eqs _ =>
   have h : lookup_fun fns f = .Ok (.FunDef f tparams params body) := h
-  rw [fcall, dite_eq_right_of_eq_false (eq_false (by omega)), hG]
+  rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hG]
   simp only [h, hbs]
 
-theorem eval_tuple_inv {Q : Program} {fuel : Int} {env : Env} {es : List Expr}
-    {vs : List Value} (h : feval G O Q fuel env (.Tuple es) = .Ok (.TupleV vs)) :
-    feval_list G O Q fuel env es = .Ok vs := by
-  simp only [feval] at h
+theorem eval_tuple_inv {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {es : List Expr}
+    {vs : List Value} (h : fevalA Am G O Q fuel env (.Tuple es) = .Ok (.TupleV vs)) :
+    feval_listA Am G O Q fuel env es = .Ok vs := by
+  simp only [fevalA] at h
   split at h
   · next ws hws => cases h; exact hws
   · cases h
   · cases h
 
-theorem eval_bool_ok {Q : Program} {fuel : Int} {env : Env} {e : Expr} {b : Bool}
-    (h : feval_bool G O Q fuel env e = .Ok b) : feval G O Q fuel env e = .Ok (.BoolV b) := by
-  rw [feval_bool] at h
+theorem eval_bool_ok {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {e : Expr} {b : Bool}
+    (h : feval_boolA Am G O Q fuel env e = .Ok b) : fevalA Am G O Q fuel env e = .Ok (.BoolV b) := by
+  rw [feval_boolA] at h
   split at h
   · next v hv =>
     split at h
@@ -62,11 +63,11 @@ theorem eval_bool_ok {Q : Program} {fuel : Int} {env : Env} {e : Expr} {b : Bool
   · cases h
   · cases h
 
-theorem feval_and_bool {Q : Program} {fuel : Int} {env : Env} :
-    ∀ (es : List Expr) {v : Value}, feval_and G O Q fuel env es = .Ok v → ∃ b, v = .BoolV b
-  | [], _, h => by rw [feval_and] at h; cases h; exact ⟨_, rfl⟩
+theorem feval_and_bool {Am : Asm} {Q : Program} {fuel : Int} {env : Env} :
+    ∀ (es : List Expr) {v : Value}, feval_andA Am G O Q fuel env es = .Ok v → ∃ b, v = .BoolV b
+  | [], _, h => by rw [feval_andA] at h; cases h; exact ⟨_, rfl⟩
   | _ :: es, _, h => by
-    rw [feval_and] at h
+    rw [feval_andA] at h
     split at h
     · split at h
       · exact feval_and_bool es h
@@ -74,11 +75,11 @@ theorem feval_and_bool {Q : Program} {fuel : Int} {env : Env} :
     · cases h
     · cases h
 
-theorem feval_or_bool {Q : Program} {fuel : Int} {env : Env} :
-    ∀ (es : List Expr) {v : Value}, feval_or G O Q fuel env es = .Ok v → ∃ b, v = .BoolV b
-  | [], _, h => by rw [feval_or] at h; cases h; exact ⟨_, rfl⟩
+theorem feval_or_bool {Am : Asm} {Q : Program} {fuel : Int} {env : Env} :
+    ∀ (es : List Expr) {v : Value}, feval_orA Am G O Q fuel env es = .Ok v → ∃ b, v = .BoolV b
+  | [], _, h => by rw [feval_orA] at h; cases h; exact ⟨_, rfl⟩
   | _ :: es, _, h => by
-    rw [feval_or] at h
+    rw [feval_orA] at h
     split at h
     · split at h
       · cases h; exact ⟨_, rfl⟩
@@ -92,46 +93,46 @@ def boolHead : Expr → Bool
   | .And _ | .Or _ | .Not _ | .BooleanLiteral _ => true
   | _ => false
 
-theorem boolHead_bool {Q : Program} {fuel : Int} {env : Env} {e : Expr} {v : Value}
-    (hh : boolHead e = true) (h : feval G O Q fuel env e = .Ok v) : ∃ b, v = .BoolV b := by
+theorem boolHead_bool {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {e : Expr} {v : Value}
+    (hh : boolHead e = true) (h : fevalA Am G O Q fuel env e = .Ok v) : ∃ b, v = .BoolV b := by
   cases e with
-  | And es => simp only [feval] at h; exact feval_and_bool _ h
-  | Or es => simp only [feval] at h; exact feval_or_bool _ h
+  | And es => simp only [fevalA] at h; exact feval_and_bool _ h
+  | Or es => simp only [fevalA] at h; exact feval_or_bool _ h
   | Not a => obtain ⟨b, -, rfl⟩ := not_ok' h; exact ⟨_, rfl⟩
-  | BooleanLiteral b => simp only [feval] at h; cases h; exact ⟨_, rfl⟩
+  | BooleanLiteral b => simp only [fevalA] at h; cases h; exact ⟨_, rfl⟩
   | _ => simp [boolHead] at hh
 where
-  not_ok' {e : Expr} {v : Value} (h : feval G O Q fuel env (.Not e) = .Ok v) :
-      ∃ b, feval G O Q fuel env e = .Ok (.BoolV b) ∧ v = .BoolV (!b) := by
-    simp only [feval] at h
+  not_ok' {e : Expr} {v : Value} (h : fevalA Am G O Q fuel env (.Not e) = .Ok v) :
+      ∃ b, fevalA Am G O Q fuel env e = .Ok (.BoolV b) ∧ v = .BoolV (!b) := by
+    simp only [fevalA] at h
     split at h
     · next b hb => cases h; exact ⟨b, eval_bool_ok hb, rfl⟩
     · cases h
     · cases h
 
-theorem fapply_closure {Q : Program} {fuel : Int} {w : Value} {vs : List Value} {v : Value}
-    (h : fapply G O Q fuel w vs = .Ok v) :
+theorem fapply_closure {Am : Asm} {Q : Program} {fuel : Int} {w : Value} {vs : List Value} {v : Value}
+    (h : fapplyA Am G O Q fuel w vs = .Ok v) :
     0 < fuel ∧ ∃ ps b e, w = .ClosureV ps b e := by
   cases w with
   | ClosureV ps b e =>
     cases e with
     | Env tys vars =>
     refine ⟨?_, ps, b, _, rfl⟩
-    rw [fapply] at h
+    rw [fapplyA] at h
     split at h
     · cases h
     · omega
-  | _ => simp [fapply] at h
+  | _ => simp [fapplyA] at h
 
-theorem zip_lookup_eval {Q : Program} {fuel : Int} {env : Env} :
+theorem zip_lookup_eval {Am : Asm} {Q : Program} {fuel : Int} {env : Env} :
     ∀ (ps : List Id) (es : List Expr) {vs : List Value} {bs : List Binding},
-      feval_list G O Q fuel env es = .Ok vs → bind_all ps vs = .Ok bs → ∀ p e,
+      feval_listA Am G O Q fuel env es = .Ok vs → bind_all ps vs = .Ok bs → ∀ p e,
         (ps.zip es).lookup p = some e → ∃ w, lookup_var bs p = .Ok w ∧
-          feval G O Q fuel env e = .Ok w
+          fevalA Am G O Q fuel env e = .Ok w
   | [], _, _, _, _, _, p, e, h => by simp at h
   | _ :: _, [], _, _, _, _, p, e, h => by simp at h
   | q :: ps, a :: es, vs, bs, hl, hb, p, e, h => by
-    rw [feval_list] at hl
+    rw [feval_listA] at hl
     split at hl
     · next w hw =>
       split at hl
@@ -158,13 +159,13 @@ def nthE : List Expr → Int → Option Expr
   | [], _ => none
   | e :: es, i => if i = 1 then some e else nthE es (i - 1)
 
-theorem nth_eval {Q : Program} {fuel : Int} {env : Env} :
+theorem nth_eval {Am : Asm} {Q : Program} {fuel : Int} {env : Env} :
     ∀ (es : List Expr) {vs : List Value} {i : Int} {e : Expr} {v : Value},
-      feval_list G O Q fuel env es = .Ok vs → nthE es i = some e → nth vs i = .Ok v →
-        feval G O Q fuel env e = .Ok v
+      feval_listA Am G O Q fuel env es = .Ok vs → nthE es i = some e → nth vs i = .Ok v →
+        fevalA Am G O Q fuel env e = .Ok v
   | [], _, _, _, _, _, he, _ => by simp [nthE] at he
   | a :: es, vs, i, e, v, hl, he, hn => by
-    rw [feval_list] at hl
+    rw [feval_listA] at hl
     split at hl
     · next w hw =>
       split at hl
@@ -231,6 +232,23 @@ theorem resolve_all_closed {O : Oracle} (hO : O.Sound) (tenv : List TypeBinding)
     rw [hO.resolve_all]; dsimp only; rw [resolve_closed hO tenv h.1, resolve_all_closed hO tenv h.2]
 end
 
+/-- The kinds of primitive elements of sets and of keys and values of maps: the integers, the
+Booleans, the reals, and the bit-vectors of the signedness `s` and of the width `w`. The equality
+of the semantics compares values of the same kind only. -/
+inductive PK where
+  | int
+  | bool
+  | real
+  | bv (s : Bool) (w : Int)
+deriving DecidableEq
+
+/-- The value `v` is a primitive value of the kind `p`. -/
+def PK.ofV : PK → Value → Prop
+  | .int, v => ∃ i, v = .IntV i
+  | .bool, v => ∃ b, v = .BoolV b
+  | .real, v => ∃ n d, v = .RealV n d
+  | .bv s w, v => ∃ x, v = .BVV s w x
+
 /-- The kinds of the elements of sets and of the keys and the values of maps: primitive values,
 values of an uninterpreted sort of the input, which are integers lowered to the
 construction of the constructor `c` of a datatype that wraps them, or values of the datatype
@@ -238,7 +256,8 @@ construction of the constructor `c` of a datatype that wraps them, or values of 
 as it compares what they are lowered to (`vh_eq`), where the equality of the datatype is kept
 (`EK.ok`). -/
 inductive EK where
-  | prim
+  /-- primitive values of the kind `p`, which are lowered to themselves -/
+  | prim (p : PK)
   | wrap (c : Id)
   | data (s : Id)
 deriving DecidableEq
@@ -257,6 +276,16 @@ def EK.key : EK → Bool
 theorem EK.ok_of_key {E : Id → Bool} {e : EK} (h : e.key = true) : e.ok E = true := by
   cases e <;> simp_all [EK.key, EK.ok]
 
+/-- The kinds of keys that merges of maps are lowered for: wrapped integers, the values of the
+type that the parameter of the quantifier of the function that merges ranges over. -/
+def EK.isWrap : EK → Bool
+  | .wrap _ => true
+  | _ => false
+
+theorem EK.key_of_isWrap {e : EK} (h : e.isWrap = true) : e.key = true := by
+  cases e <;> simp_all [EK.isWrap, EK.key]
+
+
 /-- The lists `xs` and `xs'` are related by `R`, position by position. -/
 def Pw (R : Value → Value → Prop) : List Value → List Value → Prop
   | [], [] => True
@@ -269,6 +298,255 @@ def PwE (Rk Rw : Value → Value → Prop) : List MapEntry → List MapEntry →
   | [], [] => True
   | .MapEntry a b :: xs, .MapEntry a' b' :: xs' => Rk a a' ∧ Rw b b' ∧ PwE Rk Rw xs xs'
   | _, _ => False
+
+/-- The code of a rounding mode, in the order of SMT-LIB and of the semantics: the bit-vector of 3
+bits that the abstraction of what Logos doesn't read makes it (`Inox/Opaque.lean`). -/
+def rmCode : RoundingMode → Int
+  | .RNE => 0
+  | .RNA => 1
+  | .RTP => 2
+  | .RTN => 3
+  | .RTZ => 4
+
+/-- The expression of the input of a rounding mode. -/
+def rmExpr : RoundingMode → Expr
+  | .RNE => .RoundNearestTiesToEven
+  | .RNA => .RoundNearestTiesToAway
+  | .RTP => .RoundTowardPositive
+  | .RTN => .RoundTowardNegative
+  | .RTZ => .RoundTowardZero
+
+/-- The comparisons of floating-point numbers of the input. -/
+inductive FpCmp where
+  | eq | lt | gt | le | ge
+  deriving DecidableEq, Repr
+
+/-- The expression of the input of a comparison. -/
+def FpCmp.expr : FpCmp → Expr → Expr → Expr
+  | .eq => .FPEquals
+  | .lt => .FPLessThan
+  | .gt => .FPGreaterThan
+  | .le => .FPLessEquals
+  | .ge => .FPGreaterEquals
+
+/-- What a comparison evaluates to, of the values of its operands, in the semantics. -/
+def FpCmp.sem : FpCmp → Value → Value → Result Value
+  | .eq, a, b => fp_rel .FPEqRel a b
+  | .lt, a, b => fp_rel .FPLtRel a b
+  | .gt, a, b => fp_rel .FPLtRel b a
+  | .le, a, b => fp_rel .FPLeRel a b
+  | .ge, a, b => fp_rel .FPLeRel b a
+
+/-- The expression of the input of a test of the class of a floating-point number. -/
+def fpClassExpr : FPClass → Expr → Expr
+  | .ZeroClass => .FPIsZero
+  | .InfiniteClass => .FPIsInfinite
+  | .NaNClass => .FPIsNaN
+  | .NegativeClass => .FPIsNegative
+  | .PositiveClass => .FPIsPositive
+  | .NormalClass => .FPIsNormal
+  | .SubnormalClass => .FPIsSubnormal
+
+/-- The rounding mode of a code (`rmCode`). -/
+def rmOfCode : Int → Option RoundingMode
+  | 0 => some .RNE
+  | 1 => some .RNA
+  | 2 => some .RTP
+  | 3 => some .RTN
+  | 4 => some .RTZ
+  | _ => none
+
+theorem rmOfCode_rmCode (m : RoundingMode) : rmOfCode (rmCode m) = some m := by
+  cases m <;> rfl
+
+/-- The operations of the input on a floating-point number without a rounding mode. -/
+inductive FpU where
+  | neg | abs
+  deriving DecidableEq, Repr
+
+def FpU.expr : FpU → Expr → Expr
+  | .neg => .FPUMinus
+  | .abs => .FPAbs
+
+def FpU.op : FpU → Int → Int → Int → Int
+  | .neg => fp_neg
+  | .abs => fp_abs
+
+/-- The operations of the input on two floating-point numbers without a rounding mode. -/
+inductive FpB where
+  | min | max
+  deriving DecidableEq, Repr
+
+def FpB.expr : FpB → Expr → Expr → Expr
+  | .min => .FPMin
+  | .max => .FPMax
+
+def FpB.op : FpB → FPOp
+  | .min => .FPMinOp
+  | .max => .FPMaxOp
+
+/-- The operations of the input on a floating-point number with a rounding mode. -/
+inductive FpRU where
+  | sqrt | rti
+  deriving DecidableEq, Repr
+
+def FpRU.expr : FpRU → Expr → Expr → Expr
+  | .sqrt => .Sqrt
+  | .rti => .FPRound
+
+def FpRU.op : FpRU → RoundingMode → Int → Int → Int → Int
+  | .sqrt => fp_sqrt
+  | .rti => fp_round_integral
+
+/-- The operations of the input on two floating-point numbers with a rounding mode. -/
+inductive FpRB where
+  | add | sub | mul | div
+  deriving DecidableEq, Repr
+
+def FpRB.expr : FpRB → Expr → Expr → Expr → Expr
+  | .add => .FPAdd
+  | .sub => .FPSub
+  | .mul => .FPMul
+  | .div => .FPDiv
+
+def FpRB.op : FpRB → FPOp
+  | .add => .FPAddOp
+  | .sub => .FPSubOp
+  | .mul => .FPMulOp
+  | .div => .FPDivOp
+
+/-- An operation on floating-point numbers of the format `e`, `s`, which the input's are lowered
+to calls of a function of Logos that stands for it on the bits of its operands, and on the code of
+its rounding mode (`Inox/Opaque.lean`): a comparison, a test of a class, and the operations whose
+results are floating-point numbers of the format. -/
+inductive FpFn where
+  | cmp (c : FpCmp) (e s : Int)
+  | cls (c : FPClass) (e s : Int)
+  | un (u : FpU) (e s : Int)
+  | bin (b : FpB) (e s : Int)
+  | run (u : FpRU) (e s : Int)
+  | rbin (b : FpRB) (e s : Int)
+  | fma (e s : Int)
+  /-- the conversion of the floating-point numbers of the format `e2`, `s2` to the format -/
+  | cast (e s e2 s2 : Int)
+  /-- the conversion of the bit-vectors of the signedness `sg` and of the width `w` -/
+  | ofBv (sg : Bool) (w e s : Int)
+  /-- the conversion of the real numbers to the format -/
+  | ofReal (e s : Int)
+  /-- the floating-point number of bits of the format -/
+  | fromBits (e s : Int)
+  /-- the real number of a floating-point number of the format -/
+  | toReal (e s : Int)
+  /-- the conversion of a floating-point number of the format to the bit-vectors of the signedness
+  `sg` and of the width `w`, which saturates, as Inox's semantics has it -/
+  | toBv (sg : Bool) (w e s : Int)
+
+/-- The types of the parameters of the function of Logos that stands for an operation on
+floating-point numbers: the bit-vectors of the code of its rounding mode and of the bits of its
+operands. -/
+def FpFn.params : FpFn → List Ty
+  | .cmp _ e s | .bin _ e s => List.replicate 2 (.BVType false (e + s))
+  | .cls _ e s | .un _ e s => List.replicate 1 (.BVType false (e + s))
+  | .run _ e s => .BVType false 3 :: List.replicate 1 (.BVType false (e + s))
+  | .rbin _ e s => .BVType false 3 :: List.replicate 2 (.BVType false (e + s))
+  | .fma e s => .BVType false 3 :: List.replicate 3 (.BVType false (e + s))
+  | .cast _ _ e2 s2 => .BVType false 3 :: List.replicate 1 (.BVType false (e2 + s2))
+  | .ofBv _ w _ _ => .BVType false 3 :: List.replicate 1 (.BVType false w)
+  | .ofReal _ _ => [.BVType false 3, .RealType]
+  | .fromBits e s | .toReal e s => List.replicate 1 (.BVType false (e + s))
+  | .toBv _ _ e s => .BVType false 3 :: List.replicate 1 (.BVType false (e + s))
+
+/-- The type of the result of the function of Logos that stands for an operation on
+floating-point numbers. -/
+def FpFn.ret : FpFn → Ty
+  | .cmp _ _ _ | .cls _ _ _ => .BooleanType
+  | .un _ e s | .bin _ e s | .run _ e s | .rbin _ e s | .fma e s | .cast e s _ _ | .ofBv _ _ e s
+  | .ofReal e s | .fromBits e s => .BVType false (e + s)
+  | .toReal _ _ => .RealType
+  | .toBv _ w _ _ => .BVType false w
+
+/-- The bit-vector of the bits `x` of a floating-point number of the format `e`, `s`, where they
+are bits of the format. -/
+def fpBits (e s x : Int) : Result Value :=
+  if 0 < e + s ∧ 0 ≤ x ∧ x < 2 ^ (e + s).toNat then .Ok (.BVV false (e + s) x) else .Stuck
+
+/-- The bit-vector of the bits of the conversion of `v` to the format `e`, `s`. -/
+def fpCastBits (m : RoundingMode) (e s : Int) (v : Value) : Result Value :=
+  match fp_cast m e s v with
+  | .Ok r => fpBits e s r
+  | .Stuck => .Stuck
+  | .OutOfFuel => .OutOfFuel
+
+/-- The bounds of the saturation of the conversion of a floating-point number to the bit-vectors
+of the signedness `sg` and of the width `w`, as Inox prints it: the lower bound, and the upper bound
+plus one. -/
+def fpToBvLo (sg : Bool) (w : Int) : Int := if sg then 0 - pow2 (w - 1) else 0
+def fpToBvHi (sg : Bool) (w : Int) : Int := if sg then pow2 (w - 1) else pow2 w
+
+/-- The integer that Inox's semantics converts the floating-point number of the bits `x` of the
+format `e`, `s` to, as a bit-vector of the signedness `sg` and of the width `w`: saturated to the
+bounds of the bit-vectors, and `0` for NaN. -/
+def fpToInt (m : RoundingMode) (sg : Bool) (w e s x : Int) : Int :=
+  fp_to_int m e s x (fpToBvLo sg w) (fpToBvHi sg w - 1)
+
+/-- The conversion of `a`, a floating-point number of the format `e`, `s`, to the bit-vectors of
+the signedness `sg` and of the width `w`, as Inox prints it: SMT-LIB leaves the conversion of NaN,
+of infinities and of the numbers out of range unspecified, so the conversion of SMT-LIB is guarded
+by the saturation of Inox's semantics, with the bounds as bit-vectors of `w + 2` bits converted to
+the format. -/
+def fpToBvEnc (w : Int) (sg : Bool) (e s : Int) (r a : Expr) : Expr :=
+  .IfExpr (.FPIsNaN a) (.BVLiteral sg w 0)
+    (.IfExpr (.FPGreaterEquals (.FPRound r a)
+        (.FPCast e s (rmExpr .RTP) (.BVLiteral true (w + 2) (fpToBvHi sg w % pow2 (w + 2)))))
+      (.BVLiteral sg w ((fpToBvHi sg w - 1) % pow2 w))
+      (.IfExpr (.FPLessThan (.FPRound r a)
+          (.FPCast e s (rmExpr .RTN) (.BVLiteral true (w + 2) (fpToBvLo sg w % pow2 (w + 2)))))
+        (.BVLiteral sg w (fpToBvLo sg w % pow2 w))
+        (.FPToBV w sg r a)))
+
+/-- The unsigned bit-vector of the bits `x` of the width `w`, where they are bits of the width. -/
+def bvBits (w x : Int) : Result Value :=
+  if 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat then .Ok (.BVV false w x) else .Stuck
+
+/-- The real number of the floating-point number of the bits `x` of the format `e`, `s`, as the
+semantics converts it. -/
+def fpToReal (e s x : Int) : Result Value :=
+  if (fp_nan e s x) = true ∨ (fp_inf e s x) = true then .Stuck else
+    match fp_rat e s x with
+    | .Rat n d => real n d
+
+/-- What the function of Logos that stands for an operation on floating-point numbers evaluates
+to: the operation on the floating-point numbers of the bits of its arguments, with the rounding
+mode of the code of its first one where it has one. -/
+def FpFn.graph : FpFn → List Value → Result Value
+  | .cmp c e s, [.BVV _ _ x, .BVV _ _ y] => c.sem (.FPV e s x) (.FPV e s y)
+  | .cls c e s, [.BVV _ _ x] => fp_class c (.FPV e s x)
+  | .un u e s, [.BVV _ _ x] => fpBits e s (u.op e s x)
+  | .bin b e s, [.BVV _ _ x, .BVV _ _ y] => fpBits e s (fp_op b.op .RNE e s x y)
+  | .run u e s, [.BVV _ _ c, .BVV _ _ x] => match rmOfCode c with
+    | some m => fpBits e s (u.op m e s x)
+    | none => .Stuck
+  | .rbin b e s, [.BVV _ _ c, .BVV _ _ x, .BVV _ _ y] => match rmOfCode c with
+    | some m => fpBits e s (fp_op b.op m e s x y)
+    | none => .Stuck
+  | .fma e s, [.BVV _ _ c, .BVV _ _ x, .BVV _ _ y, .BVV _ _ z] => match rmOfCode c with
+    | some m => fpBits e s (fp_fma m e s x y z)
+    | none => .Stuck
+  | .cast e s e2 s2, [.BVV _ _ c, .BVV _ _ x] => match rmOfCode c with
+    | some m => fpCastBits m e s (.FPV e2 s2 x)
+    | none => .Stuck
+  | .ofBv sg w e s, [.BVV _ _ c, .BVV _ _ x] => match rmOfCode c with
+    | some m => fpCastBits m e s (.BVV sg w x)
+    | none => .Stuck
+  | .ofReal e s, [.BVV _ _ c, .RealV n d] => match rmOfCode c with
+    | some m => fpCastBits m e s (.RealV n d)
+    | none => .Stuck
+  | .fromBits e s, [.BVV _ _ x] => fpBits e s (fp_canonical e s x)
+  | .toReal e s, [.BVV _ _ x] => fpToReal e s x
+  | .toBv sg w e s, [.BVV _ _ c, .BVV _ _ x] => match rmOfCode c with
+    | some m => bvBits w (fpToInt m sg w e s x % pow2 w)
+    | none => .Stuck
+  | _, _ => .Stuck
 
 /-- The kinds of values that the relation follows: integers, which a trailing `+ 0` keeps,
 primitive values, whose equality is that of the values whatever the program, any value,
@@ -298,22 +576,36 @@ inductive LK where
   | bv (s : Bool) (w : Int)
   /-- characters, lowered to the unsigned bit-vectors of 16 bits of their codes -/
   | char
+  /-- the reals -/
+  | real
   /-- the value of the unit type, lowered to the empty tuple -/
   | unit
   /-- signed bit-vectors of the width `w`, lowered to their unsigned bits: the parameters and
   the results of functions -/
   | sbv (w : Int)
+  /-- function values of the code kind of `h`, lowered to closures of `n` parameters that apply
+  them through `h` (`mkClo`) -/
+  | fn (h : Id) (n : Nat)
+  /-- floating-point numbers of `e` exponent bits and `s` significand bits, lowered to the
+  unsigned bit-vectors of their `e + s` bits -/
+  | fp (e s : Int)
+  /-- rounding modes, lowered to the unsigned bit-vectors of 3 bits of their codes (`rmCode`) -/
+  | rm
 
 mutual
 /-- The equality of kinds. -/
 def LK.eqB : LK → LK → Bool
-  | .int, .int | .prim, .prim | .any, .any | .bool, .bool | .char, .char | .unit, .unit => true
+  | .int, .int | .prim, .prim | .any, .any | .bool, .bool | .char, .char | .unit, .unit
+  | .real, .real => true
   | .tuple ks, .tuple ks' => LK.eqBs ks ks'
   | .data s, .data s' | .code s, .code s' | .wrap s, .wrap s' => s == s'
   | .set e, .set e' | .mset e, .mset e' => decide (e = e')
   | .map k w, .map k' w' => decide (k = k') && decide (w = w')
   | .bv s w, .bv s' w' => s == s' && w == w'
   | .sbv w, .sbv w' => w == w'
+  | .fn h n, .fn h' n' => h == h' && n == n'
+  | .fp e s, .fp e' s' => e == e' && s == s'
+  | .rm, .rm => true
   | _, _ => false
 /-- The equality of lists of kinds. -/
 def LK.eqBs : List LK → List LK → Bool
@@ -326,7 +618,8 @@ mutual
 theorem LK.eqB_eq : ∀ (a b : LK), LK.eqB a b = true → a = b
   | .int, b, h | .prim, b, h | .any, b, h | .bool, b, h | .data _, b, h | .code _, b, h
   | .wrap _, b, h | .set _, b, h | .map _ _, b, h | .mset _, b, h | .bv _ _, b, h
-  | .char, b, h | .unit, b, h | .sbv _, b, h => by
+  | .char, b, h | .unit, b, h | .sbv _, b, h | .fn _ _, b, h | .real, b, h | .fp _ _, b, h
+  | .rm, b, h => by
     cases b <;> simp_all [LK.eqB]
   | .tuple ks, b, h => by
     cases b with
@@ -342,7 +635,10 @@ end
 
 /-- The kind of the values of the kind `e` of elements. -/
 def EK.lk : EK → LK
-  | .prim => .prim
+  | .prim .int => .int
+  | .prim .bool => .bool
+  | .prim .real => .real
+  | .prim (.bv s w) => .bv s w
   | .wrap c => .wrap c
   | .data s => .data s
 
@@ -378,11 +674,18 @@ inductive Has (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value 
       Has T Cd (.bv s w) (.BVV s w x)
   | char {c : Int} (h : 0 ≤ c ∧ c < 65536) : Has T Cd .char (.CharV c)
   | unit : Has T Cd .unit .UnitV
+  /-- the reals, which the semantics reduces: fractions of a positive denominator, reduced -/
+  | real {n d : Int} (h : 0 < d ∧ Inox.Semantics.gcd (Inox.Semantics.abs n) d = 1) :
+      Has T Cd .real (.RealV n d)
   | sbv {w x : Int} (h : 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat) : Has T Cd (.sbv w) (.BVV true w x)
+  | fn {h : Id} {n : Nat} {v : Value} (hc : Cd h v) : Has T Cd (.fn h n) v
+  | fp {e s x : Int} (h : 0 ≤ x ∧ x < 2 ^ (e + s).toNat) : Has T Cd (.fp e s) (.FPV e s x)
+  | rm (m : RoundingMode) : Has T Cd .rm (.RoundingModeV m)
 
 /-- The kinds that `VK` takes as `VR`: other than tuples and uninterpreted sorts. -/
 def LK.plain : LK → Bool
-  | .tuple _ | .wrap _ | .set _ | .map _ _ | .mset _ | .char | .unit | .sbv _ => false
+  | .tuple _ | .wrap _ | .set _ | .map _ _ | .mset _ | .char | .unit | .sbv _ | .fn _ _
+  | .fp _ _ | .rm => false
   | _ => true
 
 /-- The kind `k` is in the kind `k'`: a tuple of components of kinds that `VK` takes as `VR` is
@@ -401,8 +704,12 @@ def Sub : LK → LK → Bool
   | .map k w, .map k' w' => decide (k = k') && decide (w = w')
   | .bv s w, .bv s' w' => s == s' && w == w'
   | .bv _ _, .prim | .bv _ _, .any => true
+  | .real, .real | .real, .prim | .real, .any => true
   | .char, .char | .unit, .unit => true
   | .sbv w, .sbv w' => w == w'
+  | .fn h n, .fn h' n' => h == h' && n == n'
+  | .fp e s, .fp e' s' => e == e' && s == s'
+  | .rm, .rm => true
   | .tuple ks, .any => ks.all LK.plain
   | .tuple ks, .tuple ks' => LK.eqBs ks ks'
   | _, _ => false
@@ -437,6 +744,8 @@ structure LSig where
   /-- the sorts without type parameters whose values the link relates to values of their
   datatypes as such, where they witness parameters of quantifiers -/
   dsorts : Id → Bool := fun _ => false
+  /-- the type arguments, without their refinements, of the instance of each sort of `dsorts` -/
+  dtargs : Id → List Ty := fun _ => []
   /-- the kinds of the arguments and of the result of each function that applications of
   function values are lowered to, whose first argument is the code of the function value -/
   apps : Id → Option (List LK × LK) := fun _ => none
@@ -472,14 +781,31 @@ structure LSig where
   /-- the functions of the lowered program that constant maps are lowered to calls of, which
   evaluate to the constant map of their argument (`ConstOk`) -/
   consts : Id → Bool := fun _ => false
+  /-- the functions of the lowered program that operations on floating-point numbers are lowered
+  to calls of, which evaluate to the operation on the floating-point numbers of the bits of
+  their arguments (`FpOk`) -/
+  fps : Id → Option FpFn := fun _ => none
   /-- the datatypes of the input whose values the lowering keeps the equality of: those without
   an equality of their own, of fields of the kinds of `eqKind` -/
   eqSorts : Id → Bool := fun _ => false
+  /-- the functions of the input whose bodies are held (`Inox.Joined.heldSet`): the predicates
+  of the refinements that the checks read are held with them, so that they have the same values
+  in the semantics and in the evaluator of the proofs (`Inox.Joined.RefsHeld`) -/
+  held : List Id := []
+  /-- the typing functions of the instances of datatypes of the input with refined type
+  arguments that the lowering guards the quantifiers over them with: each type of the input, with
+  its typing function and the datatype of Logos of its values (`Inox.Joined.typFnOk`) -/
+  typFns : List (Ty × Id × Id) := []
+  /-- the constants of the lowered program that name the closures of lambdas of the input, with
+the parameters and the body of the lambda, the function that applies their code, the number of
+its parameters, and the variables of the input of primitive values that the lambda captures,
+each with the constant of the lowered program whose call without arguments gives its value -/
+  lams : Id → Option (List Param × Expr × Id × Nat × List (Id × Id)) := fun _ => none
 
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/
 def eqKind (E : Id → Bool) : LK → Bool
-  | .int | .prim | .bool | .bv _ _ => true
+  | .int | .bool | .real | .bv _ _ => true
   | .data s => E s
   | _ => false
 
@@ -497,7 +823,8 @@ def LSig.scope (S : LSig) (f : Id) (tparams : List Id) : LSig :=
 no refinements of results of calls assumed, and no type parameters in scope. -/
 def LSig.base (S : LSig) : LSig :=
   { S with
-    funs := S.rfuns, urefs := [], tenv := [], merges := fun _ => false, consts := fun _ => false }
+    funs := S.rfuns, urefs := [], tenv := [], merges := fun _ => false, consts := fun _ => false,
+    fps := fun _ => none }
 
 /-- The types that are the same in all type environments: the integers and the Booleans. -/
 def atomTy : Ty → Bool
@@ -581,6 +908,8 @@ inductive VR (K : Id → Option Id) (C : Codes) : Value → Value → Prop where
   | code {ps : List Param} {body : Expr} {env : Env} {j : Int} {B : Value → Prop}
       (h : C j = some B) (hb : B (.ClosureV ps body env)) :
       VR K C (.ClosureV ps body env) (.IntV j)
+  /-- Propositions, which only their truth reads. -/
+  | prop (p p' : Expr) (env env' : Env) : VR K C (.PropV p env) (.PropV p' env')
 inductive VRs (K : Id → Option Id) (C : Codes) : List Value → List Value → Prop where
   | nil : VRs K C [] []
   | cons {v v' : Value} {vs vs' : List Value} (h : VR K C v v') (hs : VRs K C vs vs') :
@@ -593,7 +922,7 @@ abbrev HE (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → 
 
 /-- The value `v` of the input of the kind `e` is lowered to `v'`. -/
 def VE (K : Id → Option Id) (C : Codes) : EK → Value → Value → Prop
-  | .prim, v, v' => IsPrim v = true ∧ v' = v
+  | .prim p, v, v' => p.ofV v ∧ v' = v
   | .wrap c, v, v' => ∃ i tps, v = .IntV i ∧ v' = .ADTV c tps [.IntV i]
   | .data _, v, v' => VR K C v v'
 
@@ -652,6 +981,7 @@ theorem vr_prim {K : Id → Option Id} {v v' : Value} (h : VR K C v v') (hp : Is
   | prim _ => rfl
   | adt _ _ => simp [IsPrim] at hp
   | tuple _ => simp [IsPrim] at hp
+  | prop _ _ _ _ => simp [IsPrim] at hp
   | code _ _ => simp [IsPrim] at hp
 
 theorem vr_has {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {v v' : Value}
@@ -665,7 +995,8 @@ theorem vr_has {K : Id → Option Id} {T : Id → Option (Id × List Ty × List 
   | _, .code _, hk => by simp at hk
   | _, .wrap _, hk => by simp at hk
   | _, .bool _, hk | _, .set _, hk | _, .map _ _ _, hk | _, .mset _, hk | _, .bv _, hk
-  | _, .char _, hk | _, .unit, hk | _, .sbv _, hk => by simp at hk
+  | _, .char _, hk | _, .unit, hk | _, .sbv _, hk | _, .real _, hk | _, .fp _, hk | _, .rm _, hk =>
+    by simp at hk
 
 mutual
 /-- The value `v` of the input is the value `v'` of the lowered program, of the kind `k`: as `VR`
@@ -688,9 +1019,14 @@ def VK (K : Id → Option Id) (C : Codes) : LK → Value → Value → Prop
   | .mset e, .SetV _ xs, .SetV _ xs' => MS K C e xs xs'
   | .mset _, _, _ => False
   | .bv _ _, v, v' => VR K C v v'
+  | .real, v, v' => VR K C v v'
   | .char, v, v' => ∃ c, v = .CharV c ∧ v' = .BVV false 16 c
   | .unit, v, v' => v = .UnitV ∧ v' = .TupleV []
   | .sbv w, v, v' => ∃ x, v = .BVV true w x ∧ v' = .BVV false w x
+  | .fn h n, v, v' => ∃ j ps, VR K C v (.IntV j) ∧ v' = mkClo h ps j ∧ (param_ids ps).Nodup ∧
+    (param_ids ps).length = n
+  | .fp e s, v, v' => ∃ x, v = .FPV e s x ∧ v' = .BVV false (e + s) x
+  | .rm, v, v' => ∃ m, v = .RoundingModeV m ∧ v' = .BVV false 3 (rmCode m)
 /-- `VK` of each value, of the kind at its position. -/
 def VKs (K : Id → Option Id) (C : Codes) : List LK → List Value → List Value → Prop
   | [], [], [] => True
@@ -911,6 +1247,7 @@ def predEq : Nat → Expr → Expr → Bool
       predEq n a a' && predEq n b b'
     | .Not a, .Not a' | .UMinus a, .UMinus a' => predEq n a a'
     | .And es, .And es' | .Or es, .Or es' => all es es'
+    | .FunctionInvocation f [] es, .FunctionInvocation g [] es' => f == g && all es es'
     | _, _ => false
 
 theorem predEq_eq : ∀ n e e', predEq n e e' = true → e = e'
@@ -926,6 +1263,8 @@ theorem predEq_eq : ∀ n e e', predEq n e e' = true → e = e'
       | (obtain ⟨h1, h2⟩ := h; rw [ih _ _ h1, ih _ _ h2])
       | (rw [ih _ _ h])
       | (obtain ⟨h1, h2⟩ := h; rw [list_eq_of_all ih (by simpa using h1) h2])
+      | (obtain ⟨⟨h0, h1⟩, h2⟩ := h; subst h0; rw [list_eq_of_all ih (by simpa using h1) h2])
+      | (obtain ⟨h0, h1, h2⟩ := h; subst h0; rw [list_eq_of_all ih (by simpa using h1) h2])
       | cases h
 
 /-- Whether two types are the same, `n` deep, where they are of the fragment. -/
@@ -996,6 +1335,11 @@ def exprEq : Nat → Expr → Expr → Bool
     | .TupleSelect a i, .TupleSelect a' i' => i == i' && exprEq n a a'
     | .And es, .And es' => all es es'
     | .Or es, .Or es' => all es es'
+    | .PropAnd es, .PropAnd es' => all es es'
+    | .PropOr es, .PropOr es' => all es es'
+    | .PropNot a, .PropNot a' => exprEq n a a'
+    | .PropImplies a b, .PropImplies a' b' => exprEq n a a' && exprEq n b b'
+    | .PropAssume a b, .PropAssume a' b' => exprEq n a a' && exprEq n b b'
     | .Tuple es, .Tuple es' => all es es'
     | .FunctionInvocation f tps es, .FunctionInvocation g tps' es' =>
       f == g && (tps.length == tps'.length && (tps.zip tps').all fun p => tyEq 100 p.1 p.2) &&
@@ -1004,7 +1348,7 @@ def exprEq : Nat → Expr → Expr → Bool
       c == c' && (tps.length == tps'.length && (tps.zip tps').all fun p => tyEq 100 p.1 p.2) &&
         all es es'
     | .Let x a b, .Let y a' b' => x == y && exprEq n a a' && exprEq n b b'
-    | .BoolForall ps b, .BoolForall ps' b' => paramsEq 1000 ps ps' && exprEq n b b'
+    | .Forall ps b, .Forall ps' b' => paramsEq 1000 ps ps' && exprEq n b b'
     | .Lambda ps b, .Lambda ps' b' => paramsEq 1000 ps ps' && exprEq n b b'
     | .Application f es, .Application f' es' => exprEq n f f' && all es es'
     | .ElementOfSet a b, .ElementOfSet a' b' => exprEq n a a' && exprEq n b b'
@@ -1306,7 +1650,10 @@ theorem foldOk_spec {chk : Expr → Expr → Bool} {es es' : List Expr}
 /-- The kind of the keys or of the values of a constant map of the type `T`, where they are
 primitive values. -/
 def primEK : Ty → Option EK
-  | .IntegerType | .BooleanType | .RealType | .BVType _ _ => some .prim
+  | .IntegerType => some (.prim .int)
+  | .BooleanType => some (.prim .bool)
+  | .RealType => some (.prim .real)
+  | .BVType s w => some (.prim (.bv s w))
   | _ => none
 
 /-- The kinds of the keys and of the values of the map `e`, where it is a variable of a map, a
@@ -1385,7 +1732,8 @@ def elemKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Nat → Expr → O
     | some (_, _, .set e) | some (_, _, .mset e) => some e
     | _ => none
   | _ + 1, .FiniteSet es T => match T with
-    | .IntegerType | .BooleanType => some .prim
+    | .IntegerType => some (.prim .int)
+    | .BooleanType => some (.prim .bool)
     | .ADTType s _ => if S.eqSorts s then some (.data s) else none
     | _ => es.findSome? (dataElemOf S Γ)
   | _ + 1, _ => none

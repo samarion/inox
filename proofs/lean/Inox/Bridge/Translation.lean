@@ -45,6 +45,9 @@ structure Sig where
   /-- Whether it orders the function values of a type, which lambdas capture: its parameter is
   then a function value, and its result an integer, a rank of the code of the value (`OrdOk`). -/
   ord : Bool := false
+  /-- Whether it is a predicate: its body is a proposition, so that its calls evaluate to
+  propositions, and the model has, at its arguments, whether the proposition holds. -/
+  prop : Bool := false
 
 /-- The parameters `ps`, as the constants that stand for them. -/
 def ptys (D : List Data) (ps : List (Id × Ty)) : List (native_String × SmtType) :=
@@ -167,12 +170,28 @@ theorem findSig_spec {S : List Sig} {f : Id} {s : Sig} (h : findSig S f = some s
 
 /-! ## The fragment and its typing -/
 
+mutual
 /-- The types that a quantifier may range over, and the fields of the datatypes that it may range
-over: integers, Booleans and datatypes. -/
+over: integers, Booleans, datatypes and tuples of these. -/
 def simpleTy : Ty → Bool
   | .IntegerType | .BooleanType => true
   | .ADTType _ args => args.isEmpty
+  | .TupleType Ts => simpleTyL Ts
   | _ => false
+
+/-- The types `Ts` are of `simpleTy`. -/
+def simpleTyL : List Ty → Bool
+  | [] => true
+  | T :: Ts => simpleTy T && simpleTyL Ts
+end
+
+theorem simpleTyL_mem : ∀ {Ts : List Ty}, simpleTyL Ts = true → ∀ T ∈ Ts, simpleTy T = true
+  | [], _, _, h => by cases h
+  | U :: Us, h, T, hT => by
+    simp only [simpleTyL, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hT with rfl | hT
+    · exact h.1
+    · exact simpleTyL_mem h.2 T hT
 
 /-- The fields of the datatypes `D` are of the types of `simpleTy`. -/
 def simpleData (D : List Data) : Bool :=
@@ -184,12 +203,18 @@ theorem simpleTy_field {D : List Data} (h : simpleData D = true) {d : Data} (hd 
   simp only [simpleData, List.all_eq_true] at h
   exact h d hd c hc f hf
 
-/-- What a quantifier asks of its parameter: an integer, a Boolean or a datatype whose fields, as
-those of the datatypes they mention, are such values (`simpleTy`), not named after a function,
-with a name that Logos doesn't reserve. -/
+/-- The types of the parameters of quantifiers and of the elements of their sets: an integer, a
+Boolean, a bit vector or a datatype whose fields, as those of the datatypes they mention, are
+integers, Booleans or datatypes (`simpleTy`). -/
+def QBaseTy (D : List Data) (T : Ty) : Prop :=
+  T = .IntegerType ∨ T = .BooleanType ∨ (∃ sg w, T = .BVType sg w) ∨
+    (simpleTy T = true ∧ simpleData D = true)
+
+/-- What a quantifier asks of its parameter: of a type of `QBaseTy` or a set of such, not named
+after a function, with a name that Logos doesn't reserve. -/
 structure QBinder (D : List Data) (S : List Sig) (x : Id) (T : Ty) : Prop where
-  ty : simpleTy T = true ∧ FragTy D T
-  data : T = .IntegerType ∨ T = .BooleanType ∨ simpleData D = true
+  ty : FragTy D T
+  data : QBaseTy D T ∨ ∃ A, T = .SetType A ∧ QBaseTy D A
   fresh : ∀ s ∈ S, x ≠ s.name
   unreserved : Unreserved (nm x)
 
@@ -349,7 +374,7 @@ inductive HasTy (D : List Data) (S : List Sig) : List (Id × Ty) → Expr → Ty
       HasTy D S Γ (.GreaterEquals a b) .BooleanType
   | invoke {Γ : List (Id × Ty)} {s : Sig} {args : List Expr} : findSig S s.name = some s →
       args.length = s.params.length →
-      (∀ p ∈ args.zip (s.params.map Prod.snd), HasTy D S Γ p.1 p.2) →
+      (∀ p ∈ args.zip (s.params.map Prod.snd), HasTy D S Γ p.1 p.2) → s.prop = false →
       HasTy D S Γ (.FunctionInvocation s.name [] args) s.ret
   /-- An application of a function value, where `S` has the function that the applications of
   the function values of its type call. -/
@@ -407,7 +432,13 @@ inductive HasTy (D : List Data) (S : List Sig) : List (Id × Ty) → Expr → Ty
   of the fragment. The term of an assumption is that of its body, so the quantifier has none. -/
   | assumeAll {Γ : List (Id × Ty)} {x : Id} {T U : Ty} {q b : Expr} : QBinder D S x T →
       HasTy D S ((x, T) :: Γ) q .BooleanType → HasTy D S Γ b U →
-      HasTy D S Γ (.Assume (.BoolForall [.Param x T] q) b) U
+      HasTy D S Γ (.PropAssume (.Forall [.Param x T] q) b) U
+  /-- An assumption that is a universal quantifier of several parameters of `QBinder` of distinct
+  names, over a Boolean of the fragment. The term of an assumption is that of its body. -/
+  | assumeAlls {Γ : List (Id × Ty)} {ps : List (Id × Ty)} {U : Ty} {q b : Expr} : 1 < ps.length →
+      (∀ p ∈ ps, QBinder D S p.1 p.2) → (ps.map Prod.fst).Nodup →
+      HasTy D S (ps ++ Γ) q .BooleanType → HasTy D S Γ b U →
+      HasTy D S Γ (.PropAssume (.Forall (ps.map fun p => .Param p.1 p.2) q) b) U
 
 theorem HasTy.fragTy {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : HasTy D S Γ e T) : FragTy D T := by
@@ -418,6 +449,7 @@ theorem HasTy.fragTy {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e :
   | app _ _ _ _ ihf _ => exact ihf.2
   | assume _ _ _ ihb => exact ihb
   | assumeAll _ _ _ _ ihb => exact ihb
+  | assumeAlls _ _ _ _ _ _ ihb => exact ihb
   | adt hc _ _ _ => exact fragTy_data hS.data (findCtor_spec hc).1
   | tupSel _ _ hT ih => exact (fragTy_tuple ih).1 _ (List.mem_of_getElem? hT)
   | sel hx _ _ =>
@@ -465,8 +497,8 @@ def AppSig (G : Graph) (O : Oracle) (P : Program) (D : List Data) (s : Sig) : Pr
     List.Forall₂ (HasV D) (f' :: vs') (s.params.map Prod.snd) →
     (f :: vs).map (trV D) = (f' :: vs').map (trV D) →
     fapply G O P n f vs = .Ok v → ∃ m v', fapply G O P m f' vs' = .Ok v' ∧ trV D v = trV D v') ∧
-  ∀ T f g c, s.params.head?.map Prod.snd = some T → HasV D f T → HasV D g T →
-    O.value_eq P f g = .Ok c → c = decide (trV D f = trV D g)
+  ∀ fuel T f g c, s.params.head?.map Prod.snd = some T → HasV D f T → HasV D g T →
+    O.value_eq P fuel f g = .Ok c → c = decide (trV D f = trV D g)
 
 /-- The application of the function value `f` to the arguments `vs` has no value, whatever the
 fuel. -/
@@ -497,7 +529,7 @@ mutual
 expressions that bind variables and those that this doesn't look into. -/
 def occursFree (y : Id) : Expr → Bool
   | .Variable x => decide (x = y)
-  | .Assume p b => occursFree y p || occursFree y b
+  | .Assume p b | .PropAssume p b => occursFree y p || occursFree y b
   | .Application f args => occursFree y f || occursFreeL y args
   | .UninterpretedCall _ _ args => occursFreeL y args
   | .FunctionInvocation _ _ args => occursFreeL y args
@@ -568,16 +600,56 @@ def OrdOk (G : Graph) (S : List Sig) : Prop :=
   ∃ rank : Int → Int, ∀ s ∈ S, s.ord = true → CapRanked rank ∧
     ∃ g, G s.name = some g ∧ ∀ v, g [v] = .Ok (.IntV (rank (funCode v)))
 
+/-- `s` is a predicate with a body in `P`, which the graph doesn't answer, of Booleans: its calls
+evaluate to propositions (`Inox/Props.lean`). -/
+def PredSig (G : Graph) (P : Program) (s : Sig) : Prop :=
+  s.app = false ∧ s.prop = true ∧ s.fail = false ∧ s.ret = .BooleanType ∧ ∃ body, HasBody G P s body
+
 /-- Each function of `S` has a body of its type in `P`, with no type parameters, or the graph `G`
 answers its calls with values of its type, or it is what the applications of the function values
 of a type call (`AppSig`), or it says where the applications of function values fail
 (`FailSig`), as those that are marked so do, and those that order function values are answered so
 (`OrdOk`). -/
 def ProgTy (G : Graph) (O : Oracle) (D : List Data) (S : List Sig) (P : Program) : Prop :=
-  (∀ s ∈ S, (s.app = false ∧
+  (∀ s ∈ S, (s.prop = false → (s.app = false ∧
       ((∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
         FailSig G O P D s)) ∨
-    AppSig G O P D s) ∧ ProgData D P ∧ (∀ s ∈ S, s.fail = true → FailSig G O P D s) ∧ OrdOk G S
+    AppSig G O P D s) ∧ (s.prop = true → PredSig G P s)) ∧ ProgData D P ∧
+    (∀ s ∈ S, s.fail = true → FailSig G O P D s) ∧ OrdOk G S
+
+/-- What `ProgTy` says of a function that is no predicate. -/
+theorem ProgTy.np {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
+    (h : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) (hp : s.prop = false) :
+    (s.app = false ∧
+      ((∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
+        FailSig G O P D s)) ∨ AppSig G O P D s :=
+  (h.1 s hs).1 hp
+
+/-- A function of `S` is a predicate or not. -/
+theorem ProgTy.cases {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
+    (h : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) :
+    (s.prop = false ∧ ((s.app = false ∧
+      ((∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
+        FailSig G O P D s)) ∨ AppSig G O P D s)) ∨ PredSig G P s := by
+  cases hp : s.prop
+  · exact .inl ⟨rfl, h.np hs hp⟩
+  · exact .inr ((h.1 s hs).2 hp)
+
+/-- What `ProgTy` says of a function that the applications of function values call. -/
+theorem ProgTy.app {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
+    (h : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) (happ : s.app = true) : AppSig G O P D s := by
+  rcases h.cases hs with ⟨-, ⟨hf, -⟩ | ha⟩ | hpr
+  · rw [hf] at happ; cases happ
+  · exact ha
+  · rw [hpr.1] at happ; cases happ
+
+/-- A function that the graph answers is no predicate. -/
+theorem ProgTy.prop_of_graph {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
+    (h : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) {g : List Value → Result Value}
+    (hg : G s.name = some g) : s.prop = false := by
+  rcases h.cases hs with ⟨hp, -⟩ | ⟨-, -, -, -, -, hb, -⟩
+  · exact hp
+  · rw [hg] at hb; cases hb
 
 theorem ProgTy.data {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
     (h : ProgTy G O D S P) : ProgData D P := h.2.1
@@ -592,11 +664,11 @@ section Calls
 variable {G : Graph} {O : Oracle} {P : Program} {n : Int}
 
 theorem fcall_zero (hn : n ≤ 0) (f tps tenv vs) : fcall G O P n f tps tenv vs = .OutOfFuel := by
-  rw [fcall, dite_eq_left_of_eq_true (eq_true hn)]
+  rw [fcallA, dite_eq_left_of_eq_true (eq_true hn)]
 
 theorem fcall_graph {f : Id} {g : List Value → Result Value} (h : G f = some g) (hn : ¬n ≤ 0)
     (tps tenv vs) : fcall G O P n f tps tenv vs = g vs := by
-  rw [fcall, dite_eq_right_of_eq_false (eq_false hn), h]
+  rw [fcallA, dite_eq_right_of_eq_false (eq_false hn), h]
 
 /-- The closure that applies the function `fl` to itself twice and has a value exactly where
 that application is `true`: `(lambda ((h T)) (if (fl h h) 0 error))`. -/
@@ -608,14 +680,14 @@ def liar (fl : Id) (T : Ty) : Value :=
 theorem fapply_liar {fl : Id} {g : List Value → Result Value} (hg : G fl = some g) (T : Ty)
     {b : Bool} (hb : g [liar fl T, liar fl T] = .Ok (.BoolV b)) (m : Int) (hm : 1 < m) :
     fapply G O P m (liar fl T) [liar fl T] = if b then .Ok (.IntV 0) else .Stuck := by
-  rw [liar, fapply, dite_eq_right_of_eq_false (eq_false (by omega))]
+  rw [liar, fapplyA, dite_eq_right_of_eq_false (eq_false (by omega))]
   simp only [param_ids, bind_all, append_env]
-  rw [feval]
-  simp only [feval_bool]
-  rw [feval]
-  simp only [feval_list, feval, lookup_var, env_vars, ite_true, dite_true]
+  rw [fevalA]
+  simp only [feval_boolA]
+  rw [fevalA]
+  simp only [feval_listA, fevalA, lookup_var, env_vars, ite_true, dite_true]
   rw [fcall_graph hg (by omega), ← liar, hb]
-  cases b <;> simp [feval]
+  cases b <;> simp [fevalA]
 
 /-- No graph answers the calls of a function `fl` by whether the applications fail (`Fails`) in the
 evaluation with that graph: the closure `liar` applied to itself has a value exactly where the
@@ -632,14 +704,14 @@ theorem no_failure_graph (fl : Id) : ¬ ∃ g, G fl = some g ∧ ∀ f vs, ∃ b
     refine absurd (hiff.mpr fun m a ha => ?_) (by simp)
     by_cases hm : 1 < m
     · rw [hl m hm] at ha; cases ha
-    · rw [liar, fapply] at ha
+    · rw [liar, fapplyA] at ha
       split at ha
       · cases ha
       · simp only [param_ids, bind_all, append_env] at ha
-        rw [feval] at ha
-        simp only [feval_bool] at ha
-        rw [feval] at ha
-        simp only [feval_list, feval, lookup_var, env_vars, ite_true, dite_true] at ha
+        rw [fevalA] at ha
+        simp only [feval_boolA] at ha
+        rw [fevalA] at ha
+        simp only [feval_listA, fevalA, lookup_var, env_vars, ite_true, dite_true] at ha
         rw [fcall_zero (by omega)] at ha
         cases ha
 
@@ -653,7 +725,7 @@ theorem fcall_body {s : Sig} {body : Expr} (h : HasBody G P s body) (hn : ¬n �
   cases P with
   | Program fs _ _ _ _ _ =>
   dsimp only at hl
-  rw [fcall, dite_eq_right_of_eq_false (eq_false hn), hG]
+  rw [fcallA, dite_eq_right_of_eq_false (eq_false hn), hG]
   simp only [hl]; rfl
 
 /-- What the applications of function values call is not called as a function. -/
@@ -666,7 +738,7 @@ theorem AppSig.no_call {D : List Data} {s : Sig} (h : AppSig G O P D s) (tps ten
   cases P with
   | Program fs _ _ _ _ _ =>
   dsimp only at hp
-  rw [fcall, dite_eq_right_of_eq_false (eq_false hn), hg] at hc
+  rw [fcallA, dite_eq_right_of_eq_false (eq_false hn), hg] at hc
   dsimp only at hc
   cases hl : lookup_fun fs s.name with
   | Ok fd => exact hp fd hl
@@ -683,7 +755,7 @@ theorem FailSig.no_call {D : List Data} {s : Sig} (h : FailSig G O P D s) (tps t
   cases P with
   | Program fs _ _ _ _ _ =>
   dsimp only at hp
-  rw [fcall, dite_eq_right_of_eq_false (eq_false hn), hg] at hc
+  rw [fcallA, dite_eq_right_of_eq_false (eq_false hn), hg] at hc
   dsimp only at hc
   cases hl : lookup_fun fs s.name with
   | Ok fd => exact hp fd hl
@@ -734,7 +806,7 @@ def tyE (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Ty
   | .StringLiteral _ | .StringConcat _ _ | .SubString _ _ _ => .StringType
   | .BooleanLiteral _ | .And _ | .Or _ | .Not _ | .Implies _ _ | .Equals _ _ | .LessThan _ _
   | .GreaterThan _ _ | .LessEquals _ _ | .GreaterEquals _ _ | .IsConstructor _ _
-  | .ElementOfSet _ _ | .SubsetOf _ _ | .BoolForall _ _ => .BooleanType
+  | .ElementOfSet _ _ | .SubsetOf _ _ | .Forall _ _ => .BooleanType
   | .BVLiteral s w _ => .BVType s w
   | .FractionLiteral _ _ => .RealType
   | .IfExpr _ a _ => tyE D S Γ a
@@ -757,7 +829,7 @@ def tyE (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Ty
     match findSig S f with
     | some s => s.ret
     | none => .UnitType
-  | .Assume _ b => tyE D S Γ b
+  | .Assume _ b | .PropAssume _ b => tyE D S Γ b
   | .ADT c _ _ =>
     match findCtor D c with
     | some (d, _, _) => .ADTType d.name []
@@ -816,7 +888,7 @@ def mapTyE (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Ty
     match findSig S f with
     | some s => s.ret
     | none => .UnitType
-  | .Assume _ b => mapTyE D S Γ b
+  | .Assume _ b | .PropAssume _ b => mapTyE D S Γ b
   | .ADTSelector _ x =>
     match findSel D x with
     | some (_, _, _, T) => T
@@ -836,6 +908,7 @@ theorem mapTyE_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | app _ hf _ _ _ _ => intro _ _ _; simp only [mapTyE, tyE_eq hf, Ty.res]
   | assume _ _ _ ihb => intro _ _ h; simpa only [mapTyE] using ihb h
   | assumeAll _ _ _ _ ihb => intro _ _ h; simpa only [mapTyE] using ihb h
+  | assumeAlls _ _ _ _ _ _ ihb => intro _ _ h; simpa only [mapTyE] using ihb h
   | sel hx _ _ => intro _ _ _; simp only [mapTyE, hx]
   | tupSel he _ hT _ => intro _ _ _; simp only [mapTyE, tyE_eq he, Ty.comp, hT, Option.getD_some]
   | mapApply _ _ ihm _ => intro _ _ _; simp only [mapTyE, ihm rfl, Ty.valTy]
@@ -865,7 +938,7 @@ def isBv (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
     match findSig S f with
     | some s => s.ret.isBv
     | none => false
-  | .Assume _ b => isBv D S Γ b
+  | .Assume _ b | .PropAssume _ b => isBv D S Γ b
   | .MapApply m _ => (mapTyE D S Γ m).valTy.isBv
   | .ADTSelector _ x =>
     match findSel D x with
@@ -884,6 +957,7 @@ theorem isBv_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | app _ hf _ _ _ _ => simp only [isBv, tyE_eq hf, Ty.res]
   | assume _ _ _ ihb => simpa only [isBv] using ihb
   | assumeAll _ _ _ _ ihb => simpa only [isBv] using ihb
+  | assumeAlls _ _ _ _ _ _ ihb => simpa only [isBv] using ihb
   | mapApply hm _ _ _ => simp only [isBv, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [isBv, hx]
   | tupSel he _ hT _ => simp only [isBv, tyE_eq he, Ty.comp, hT, Option.getD_some]
@@ -920,7 +994,7 @@ def isSigned (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bo
     match findSig S f with
     | some s => s.ret.isSigned
     | none => false
-  | .Assume _ b => isSigned D S Γ b
+  | .Assume _ b | .PropAssume _ b => isSigned D S Γ b
   | .MapApply m _ => (mapTyE D S Γ m).valTy.isSigned
   | .ADTSelector _ x =>
     match findSel D x with
@@ -939,6 +1013,7 @@ theorem isSigned_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | app _ hf _ _ _ _ => simp only [isSigned, tyE_eq hf, Ty.res]
   | assume _ _ _ ihb => simpa only [isSigned] using ihb
   | assumeAll _ _ _ _ ihb => simpa only [isSigned] using ihb
+  | assumeAlls _ _ _ _ _ _ ihb => simpa only [isSigned] using ihb
   | mapApply hm _ _ _ => simp only [isSigned, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [isSigned, hx]
   | tupSel he _ hT _ => simp only [isSigned, tyE_eq he, Ty.comp, hT, Option.getD_some]
@@ -979,7 +1054,7 @@ def width (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Int
     match findSig S f with
     | some s => s.ret.width
     | none => 0
-  | .Assume _ b => width D S Γ b
+  | .Assume _ b | .PropAssume _ b => width D S Γ b
   | .MapApply m _ => (mapTyE D S Γ m).valTy.width
   | .ADTSelector _ x =>
     match findSel D x with
@@ -998,6 +1073,7 @@ theorem width_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | app _ hf _ _ _ _ => simp only [width, tyE_eq hf, Ty.res]
   | assume _ _ _ ihb => simpa only [width] using ihb
   | assumeAll _ _ _ _ ihb => simpa only [width] using ihb
+  | assumeAlls _ _ _ _ _ _ ihb => simpa only [width] using ihb
   | mapApply hm _ _ _ => simp only [width, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [width, hx]
   | tupSel he _ hT _ => simp only [width, tyE_eq he, Ty.comp, hT, Option.getD_some]
@@ -1032,7 +1108,7 @@ def isReal (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
     match findSig S f with
     | some s => s.ret.isReal
     | none => false
-  | .Assume _ b => isReal D S Γ b
+  | .Assume _ b | .PropAssume _ b => isReal D S Γ b
   | .MapApply m _ => (mapTyE D S Γ m).valTy.isReal
   | .ADTSelector _ x =>
     match findSel D x with
@@ -1051,6 +1127,7 @@ theorem isReal_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | app _ hf _ _ _ _ => simp only [isReal, tyE_eq hf, Ty.res]
   | assume _ _ _ ihb => simpa only [isReal] using ihb
   | assumeAll _ _ _ _ ihb => simpa only [isReal] using ihb
+  | assumeAlls _ _ _ _ _ _ ihb => simpa only [isReal] using ihb
   | mapApply hm _ _ _ => simp only [isReal, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [isReal, hx]
   | tupSel he _ hT _ => simp only [isReal, tyE_eq he, Ty.comp, hT, Option.getD_some]
@@ -1112,7 +1189,10 @@ def tr (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → SmtTerm
   | .Implies a b => .imp (tr D S Γ a) (tr D S Γ b)
   | .Equals a b => .eq (tr D S Γ a) (tr D S Γ b)
   | .BVLiteral _ w x => .Binary w x
-  | .FractionLiteral n d => .qdiv (lit n) (lit d)
+  -- a fraction of a negative denominator, which Inox doesn't write, is a rational literal of
+  -- Logos, which ends its sums and products of reals (`back`)
+  | .FractionLiteral n d => if d < 0 then .Rational (native_mk_rational (-n) (-d))
+    else .qdiv (lit n) (lit d)
   | .Plus a b =>
     if isBv D S Γ a then .bvadd (tr D S Γ a) (tr D S Γ b) else .plus (tr D S Γ a) (tr D S Γ b)
   | .Minus a b =>
@@ -1179,7 +1259,7 @@ def tr (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → SmtTerm
       | some s => spine (.UConst (nm s.name) (s.toDef D).ty) (tr D S Γ f :: trs D S Γ args)
       | none => .Boolean false
     | _ => .Boolean false
-  | .Assume _ b => tr D S Γ b
+  | .Assume _ b | .PropAssume _ b => tr D S Γ b
   | .ADT c _ args =>
     match findCtor D c with
     | some (d, i, _) => spine (.DtCons (nm d.name) d.decl i) (trs D S Γ args)
@@ -1213,9 +1293,15 @@ def tr (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → SmtTerm
   | .SetDifference s u => .set_minus (tr D S Γ s) (tr D S Γ u)
   | .MapApply m k => .select (tr D S Γ m) (tr D S Γ k)
   | .MapUpdated m k w => .store (tr D S Γ m) (tr D S Γ k) (tr D S Γ w)
-  | .BoolForall ps b =>
+  | .Forall ps b =>
     .not (exs (ptys D (paramPairs ps)) (.not (substSmt (boundSubst (ptys D (paramPairs ps)))
       (tr D S (paramPairs ps ++ Γ) b))))
+  | .PropAnd es => andT (trs D S Γ es)
+  | .PropOr es => orT (trs D S Γ es)
+  | .PropNot a => .not (tr D S Γ a)
+  | .PropImplies a b => .imp (tr D S Γ a) (tr D S Γ b)
+  | .PropEquals a b => .eq (tr D S Γ a) (tr D S Γ b)
+  | .PropIf c a b => .ite (tr D S Γ c) (tr D S Γ a) (tr D S Γ b)
   | _ => .Boolean false
 
 def trs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List Expr → List SmtTerm
@@ -1387,7 +1473,7 @@ theorem tr_typeof {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Ex
     simp only [tr, isBv_eq ha, isReal_eq ha, Ty.isBv, Ty.isReal, Bool.false_eq_true, ↓reduceIte,
       __smtx_typeof, iha, ihb, trT]
     rfl
-  | frac _ => simp only [tr, __smtx_typeof, lit_typeof]; rfl
+  | frac _ => simp only [tr]; split <;> simp only [__smtx_typeof, lit_typeof] <;> rfl
   | uminus ha ih | rNeg ha ih =>
     simp only [tr, isBv_eq ha, Ty.isBv, Bool.false_eq_true, ↓reduceIte, __smtx_typeof, ih, trT]
     rfl
@@ -1446,7 +1532,7 @@ theorem tr_typeof {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Ex
     | sLt ha _ iha ihb | sGt ha _ iha ihb | sLe ha _ iha ihb | sGe ha _ iha ihb =>
     simp [tr, isBv_eq ha, isSigned_eq ha, Ty.isBv, Ty.isSigned, __smtx_typeof, iha, ihb, trT,
       __smtx_typeof_bv_op_2_ret, native_ite, native_nateq]
-  | @invoke Γ s args hs hl _ ih =>
+  | @invoke Γ s args hs hl _ _ ih =>
     have hmem := (findSig_spec hs).1
     simp only [tr, hs, trs_eq]
     apply typeof_spine hS.data s.params _ _ rfl
@@ -1475,6 +1561,7 @@ theorem tr_typeof {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Ex
     · exact ih p hp
   | assume _ _ _ ihb => simpa only [tr] using ihb
   | assumeAll _ _ _ _ ihb => simpa only [tr] using ihb
+  | assumeAlls _ _ _ _ _ _ ihb => simpa only [tr] using ihb
   | @adt Γ c d i fs args hc hl _ ih =>
     obtain ⟨hd, hi⟩ := findCtor_spec hc
     simp only [tr, hc, trs_eq]
@@ -1631,7 +1718,7 @@ variable {G : Graph} {O : Oracle} {P : Program} {n : Int}
 
 theorem eval_bool_ok {env : Env} {e : Expr} {b : Bool} (h : feval_bool G O P n env e = .Ok b) :
     feval G O P n env e = .Ok (.BoolV b) := by
-  rw [Semantics.feval_bool] at h
+  rw [Semantics.feval_boolA] at h
   ok_split h
   rename_i v hv
   split at h
@@ -1640,7 +1727,7 @@ theorem eval_bool_ok {env : Env} {e : Expr} {b : Bool} (h : feval_bool G O P n e
 
 theorem eval_set_ok {env : Env} {e : Expr} {v : Value} (h : feval_set G O P n env e = .Ok v) :
     feval G O P n env e = .Ok v := by
-  rw [Semantics.feval_set] at h
+  rw [Semantics.feval_setA] at h
   ok_split h
   rename_i w hw
   split at h
@@ -1649,7 +1736,7 @@ theorem eval_set_ok {env : Env} {e : Expr} {v : Value} (h : feval_set G O P n en
 
 theorem eval_string_ok {env : Env} {e : Expr} {cs : List Int}
     (h : feval_string G O P n env e = .Ok cs) : feval G O P n env e = .Ok (.StringV cs) := by
-  rw [Semantics.feval_string] at h
+  rw [Semantics.feval_stringA] at h
   ok_split h
   rename_i v hv
   split at h
@@ -1658,7 +1745,7 @@ theorem eval_string_ok {env : Env} {e : Expr} {cs : List Int}
 
 theorem eval_int_ok {env : Env} {e : Expr} {i : Int} (h : feval_int G O P n env e = .Ok i) :
     feval G O P n env e = .Ok (.IntV i) := by
-  rw [Semantics.feval_int] at h
+  rw [Semantics.feval_intA] at h
   ok_split h
   rename_i v hv
   split at h
@@ -1724,17 +1811,17 @@ def VarsOk (Γ : List (Id × Ty)) (env : Env) (M : SmtModel) : Prop :=
 /-- The calls with `n` fuel of the functions of `S` to arguments of their types give values of
 their types. -/
 def CallTy (n : Int) : Prop :=
-  (∀ s ∈ S, ∀ tenv vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
+  (∀ s ∈ S, s.prop = false → ∀ tenv vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
     fcall G O P n s.name [] tenv vs = .Ok v → HasV D v s.ret) ∧
   (∀ s ∈ S, s.app = true → ∀ f vs v, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
     fapply G O P n f vs = .Ok v → HasV D v s.ret) ∧
-  ∀ s ∈ S, s.app = true → ∀ T f g c, s.params.head?.map Prod.snd = some T → HasV D f T →
-    HasV D g T → O.value_eq P f g = .Ok c → c = decide (trV D f = trV D g)
+  ∀ s ∈ S, s.app = true → ∀ fuel T f g c, s.params.head?.map Prod.snd = some T → HasV D f T →
+    HasV D g T → O.value_eq P fuel f g = .Ok c → c = decide (trV D f = trV D g)
 
 /-- The calls with `n` fuel of the functions of `S` agree with the constants of the functions in
 `M`, and those that say where the applications of function values fail say so in `M`. -/
 def CallsOk (n : Int) (M : SmtModel) : Prop :=
-  (∀ s ∈ S, ∀ tenv vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
+  (∀ s ∈ S, s.prop = false → ∀ tenv vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
     fcall G O P n s.name [] tenv vs = .Ok v →
     applyAll M (__smtx_model_eval M (.UConst (nm s.name) (s.toDef D).ty)) (vs.map (trV D)) =
       trV D v) ∧
@@ -1762,7 +1849,7 @@ theorem CallsOk.of_same {n : Int} {M M' : SmtModel}
       applyAll M' (__smtx_model_eval M' (.UConst (nm s.name) (s.toDef D).ty)) ws =
         applyAll M (__smtx_model_eval M (.UConst (nm s.name) (s.toDef D).ty)) ws)
     (hc : CallsOk G O P D S n M) : CallsOk G O P D S n M' :=
-  ⟨fun s hs tenv vs v hvs hcall => (h s hs _).trans (hc.1 s hs tenv vs v hvs hcall),
+  ⟨fun s hs hp tenv vs v hvs hcall => (h s hs _).trans (hc.1 s hs hp tenv vs v hvs hcall),
     fun s hs happ f vs v hvs hcall => (h s hs _).trans (hc.2.1 s hs happ f vs v hvs hcall),
     fun s hs hfl f vs hvs => (h s hs _).trans (hc.2.2 s hs hfl f vs hvs)⟩
 
@@ -1772,11 +1859,11 @@ theorem ev_list {n : Int} {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ en
       List.Forall₂ (HasV D) vs Ts ∧ ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M →
         (args.map (tr D S Γ)).map (__smtx_model_eval M) = vs.map (trV D)
   | [], [], vs, _, _, h => by
-    rw [feval_list] at h; cases h; exact ⟨.nil, fun _ _ _ _ => rfl⟩
+    rw [feval_listA] at h; cases h; exact ⟨.nil, fun _ _ _ _ => rfl⟩
   | [], _ :: _, _, hl, _, _ => by simp at hl
   | _ :: _, [], _, hl, _, _ => by simp at hl
   | a :: args, T :: Ts, vs, hl, hev, h => by
-    rw [feval_list] at h
+    rw [feval_listA] at h
     ok_split h
     rename_i v hv
     ok_split h
@@ -1795,9 +1882,9 @@ theorem ev_and (hty : LogosTyping) {n : Int} {Γ : List (Id × Ty)} {env : Env}
       feval_and G O P n env es = .Ok v →
       HasV D v .BooleanType ∧ ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M →
         __smtx_model_eval M (andT (es.map (tr D S Γ))) = trV D v
-  | [], v, _, _, _, h => by rw [feval_and] at h; cases h; exact ⟨trivial, fun _ _ _ _ => rfl⟩
+  | [], v, _, _, _, h => by rw [feval_andA] at h; cases h; exact ⟨trivial, fun _ _ _ _ => rfl⟩
   | e :: es, v, hty', hev, hS, h => by
-    rw [feval_and] at h
+    rw [feval_andA] at h
     ok_split h
     rename_i b hb
     obtain ⟨_, heM⟩ := hev e (.head _) env _ hE (eval_bool_ok hb)
@@ -1829,9 +1916,9 @@ theorem ev_or (hty : LogosTyping) {n : Int} {Γ : List (Id × Ty)} {env : Env}
       feval_or G O P n env es = .Ok v →
       HasV D v .BooleanType ∧ ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M →
         __smtx_model_eval M (orT (es.map (tr D S Γ))) = trV D v
-  | [], v, _, _, _, h => by rw [feval_or] at h; cases h; exact ⟨trivial, fun _ _ _ _ => rfl⟩
+  | [], v, _, _, _, h => by rw [feval_orA] at h; cases h; exact ⟨trivial, fun _ _ _ _ => rfl⟩
   | e :: es, v, hty', hev, hS, h => by
-    rw [feval_or] at h
+    rw [feval_orA] at h
     ok_split h
     rename_i b hb
     obtain ⟨_, heM⟩ := hev e (.head _) env _ hE (eval_bool_ok hb)
@@ -1945,11 +2032,11 @@ theorem resolve_fragTy {D : List Data} (hO : O.Sound) (tenv : List TypeBinding) 
 them: always at a type without functions, and where the comparison has a result at a type of
 functions that a dispatcher applies. -/
 def CmpV (O : Oracle) (P : Program) (D : List Data) (A : Ty) : Prop :=
-  ∀ x y c, HasV D x A → HasV D y A → O.value_eq P x y = .Ok c →
+  ∀ fuel x y c, HasV D x A → HasV D y A → O.value_eq P fuel x y = .Ok c →
     c = decide (trV D x = trV D y)
 
 theorem cmpV_of_eqTy {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
-    (hPD : ProgData D P) {A : Ty} (hE : EqTy D A) : CmpV O P D A := fun x y c hx hy h => by
+    (hPD : ProgData D P) {A : Ty} (hE : EqTy D A) : CmpV O P D A := fun _ x y c hx hy h => by
   rw [value_eq_hasV hD hO P hPD hE hx hy] at h
   cases h
   rfl
@@ -1957,21 +2044,21 @@ theorem cmpV_of_eqTy {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program
 open Classical in
 theorem set_contains_cmp {D : List Data} (hO : O.Sound) (P : Program)
     {xs : List Value} {v : Value} {A : Ty} {b : Bool} (hC : CmpV O P D A)
-    (hxs : ∀ x ∈ xs, HasV D x A) (hv : HasV D v A) (h : O.set_contains P xs v = .Ok b) :
+    (hxs : ∀ x ∈ xs, HasV D x A) (hv : HasV D v A) (h : O.set_contains P fuel xs v = .Ok b) :
     b = decide (trV D v ∈ xs.map (trV D)) :=
-  set_contains_ok hO P v xs b (fun x hx c hc => hC x v c (hxs x hx) hv hc) h
+  set_contains_ok hO P v xs b (fun x hx c hc => hC _ x v c (hxs x hx) hv hc) h
 
 open Classical in
 theorem subset_cmp {D : List Data} (hO : O.Sound) (P : Program)
     {xs ys : List Value} {A : Ty} {b : Bool} (hC : CmpV O P D A)
-    (hxs : ∀ x ∈ xs, HasV D x A) (hys : ∀ y ∈ ys, HasV D y A) (h : O.subset P xs ys = .Ok b) :
+    (hxs : ∀ x ∈ xs, HasV D x A) (hys : ∀ y ∈ ys, HasV D y A) (h : O.subset P fuel xs ys = .Ok b) :
     b = decide (∀ w ∈ xs.map (trV D), w ∈ ys.map (trV D)) :=
-  subset_ok hO P ys xs b (fun x hx y hy c hc => hC y x c (hys y hy) (hxs x hx) hc) h
+  subset_ok hO P ys xs b (fun x hx y hy c hc => hC _ y x c (hys y hy) (hxs x hx) hc) h
 
 open Classical in
 theorem set_insert_hasV {D : List Data} (hO : O.Sound) (P : Program)
     {xs ys : List Value} {v : Value} {A : Ty} (hC : CmpV O P D A) (hxs : ∀ x ∈ xs, HasV D x A)
-    (hv : HasV D v A) (h : set_insert O P xs v = .Ok ys) :
+    (hv : HasV D v A) (h : set_insert O P fuel xs v = .Ok ys) :
     (∀ y ∈ ys, HasV D y A) ∧
       ∀ w, w ∈ ys.map (trV D) ↔ w = trV D v ∨ w ∈ xs.map (trV D) := by
   rw [set_insert] at h
@@ -1992,7 +2079,7 @@ theorem set_insert_hasV {D : List Data} (hO : O.Sound) (P : Program)
 
 theorem set_insert_all_hasV {D : List Data} (hO : O.Sound) (P : Program)
     {A : Ty} (hC : CmpV O P D A) : ∀ (vs xs zs : List Value), (∀ x ∈ xs, HasV D x A) →
-      (∀ v ∈ vs, HasV D v A) → set_insert_all O P xs vs = .Ok zs →
+      (∀ v ∈ vs, HasV D v A) → set_insert_all O P fuel xs vs = .Ok zs →
       (∀ z ∈ zs, HasV D z A) ∧
         ∀ w, w ∈ zs.map (trV D) ↔ w ∈ xs.map (trV D) ∨ w ∈ vs.map (trV D)
   | [], xs, zs, hxs, _, h => by
@@ -2015,7 +2102,7 @@ open Classical in
 theorem set_filter_hasV {D : List Data} (hO : O.Sound) (P : Program)
     {A : Ty} (hC : CmpV O P D A)
     (ys : List Value) (keep : Bool) (hys : ∀ y ∈ ys, HasV D y A) :
-    ∀ xs zs : List Value, (∀ x ∈ xs, HasV D x A) → set_filter O P xs ys keep = .Ok zs →
+    ∀ xs zs : List Value, (∀ x ∈ xs, HasV D x A) → set_filter O P fuel xs ys keep = .Ok zs →
       zs = xs.filter fun x => decide (trV D x ∈ ys.map (trV D)) == keep
   | [], zs, _, h => by
     rw [set_filter] at h
@@ -2041,7 +2128,7 @@ theorem set_filter_hasV {D : List Data} (hO : O.Sound) (P : Program)
 
 /-- The set of one value is made without a comparison. -/
 theorem set_insert_all_one (hO : O.Sound) (P : Program) (x : Value) :
-    set_insert_all O P [] [x] = .Ok [x] := by
+    set_insert_all O P fuel [] [x] = .Ok [x] := by
   rw [set_insert_all, set_insert, hO.set_contains]
   rfl
 
@@ -2166,7 +2253,7 @@ theorem cmpV_of (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
   · exact cmpV_of_eqTy hS.data hO P hPD hE
   · obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp hfa
     obtain ⟨hsS, happ, hps, -⟩ := findApp_spec hs
-    exact fun x y c hx hy hc => hct.2.2 s hsS happ _ x y c (by
+    exact fun fuel x y c hx hy hc => hct.2.2 s hsS happ fuel _ x y c (by
       cases hp : s.params with
       | nil => simp [hp] at hps
       | cons q qs =>

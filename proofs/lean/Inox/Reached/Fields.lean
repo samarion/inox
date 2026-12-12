@@ -89,6 +89,12 @@ def pIntKind (y : Id) : Expr → Option Bool
   | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b =>
     if pIntKind y a = some true ∧ pIntKind y b = some true then some false else none
   | .Not a => if pIntKind y a = some false then some false else none
+  | .Plus a b | .Minus a b | .Times a b =>
+    if pIntKind y a = some true ∧ pIntKind y b = some true then some true else none
+  | .Equals a b =>
+    if pIntKind y a = some true ∧ pIntKind y b = some true then some false else none
+  | .Implies a b =>
+    if pIntKind y a = some false ∧ pIntKind y b = some false then some false else none
   | _ => none
 
 /-- The conjunction of `gs`. -/
@@ -98,8 +104,8 @@ def andAll : List SmtTerm → SmtTerm
 
 /-- The refinement of the field `j` of the constructor `i` of `t` as a clause: under the testers of
 the path to `t` and of the constructor, the predicate of the refinement holds of the selector. -/
-def fieldRefClause (D : List Data) (Γ : List (Id × Ty)) (R : List Refinement) :
-    SmtTerm → Option SmtTerm
+def fieldRefClause (D : List Data) (S : List Sig) (T : List Id) (Γ : List (Id × Ty))
+    (R : List Refinement) : SmtTerm → Option SmtTerm
   | .Apply (.DtSel s dd i j) t => match pathOf D Γ 32 t, dataOfSort D s dd with
     | some gs, some d => match d.ctors[i]? with
       | some (c, fs) => match fs[j]? with
@@ -109,22 +115,33 @@ def fieldRefClause (D : List Data) (Γ : List (Id × Ty)) (R : List Refinement) 
               (trP [(y, .Apply (.DtSel s dd i j) t)] p)
             if pIntKind y p = some false ∧ __smtx_typeof φ = .Bool then some φ else none
           | none => none
+        | some (f, .ADTType a []) => match R.find? (fun r => r.1 == c && r.2.1 == f) with
+          | some (_, _, y, .FunctionInvocation g [] [.Variable y']) =>
+            match S.find? (fun sg => sg.name == g) with
+            | some sg => match sg.params.map Prod.snd, sg.ret with
+              | [.ADTType a' []], .BooleanType =>
+                let φ := SmtTerm.imp (andAll (gs ++ [.Apply (.DtTester s dd i) t]))
+                  (.Apply (.UConst (nm sg.name) (sg.toDef D).ty) (.Apply (.DtSel s dd i j) t))
+                if y' = y ∧ g ∈ T ∧ a' = a ∧ __smtx_typeof φ = .Bool then some φ else none
+              | _, _ => none
+            | none => none
+          | _ => none
         | _ => none
       | none => none
     | _, _ => none
   | _ => none
 
 /-- The refinements of the fields that the selectors of `ts` select, of the terms of `pathOf`. -/
-def fieldRefClauses (D : List Data) (Γ : List (Id × Ty)) (R : List Refinement)
-    (ts : List SmtTerm) : List SmtTerm :=
-  (ts.flatMap selTerms).eraseDups.filterMap (fieldRefClause D Γ R)
+def fieldRefClauses (D : List Data) (S : List Sig) (T : List Id) (Γ : List (Id × Ty))
+    (R : List Refinement) (ts : List SmtTerm) : List SmtTerm :=
+  (ts.flatMap selTerms).eraseDups.filterMap (fieldRefClause D S T Γ R)
 
 /-- The refinements of the fields of the terms of the base clauses and the facts that are
 selectors of the variables of the query (`fieldRefClauses`), where they are of their types, with
 the constructors of the testers that they add (`exhaustClauses`). -/
 def fieldClauses (r : TermSteps) (R : List Refinement) (typed : Bool) : List SmtTerm :=
   if typed && !R.isEmpty then
-    let F := fieldRefClauses (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+    let F := fieldRefClauses (dataOf r) (sigsR r) (totalFns (dataOf r) (funEqs r)) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       R ((r.base ++ r.facts).map __eo_to_smt)
     F ++ exhaustClauses (dataOf r) F
   else []
@@ -323,14 +340,24 @@ def apart (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (r : TermSteps) 
         Γ.all fun p => !decide (nm p.1 = s ∧ trT D p.2 = T)
     | none => true
 
-/-- The check: the fresh symbols are apart from the program and the query, and every fact is
-covered where the calls that evaluation goes through have values, in the program with the
-refinements `R`, where the results of the free functions have the refinements `Rr`. -/
+/-- The certificate uses no predicate (`plainCheck`), or the program has no refinements `R`, over
+which the quantifiers of the predicates would range. -/
+def propsOk (r : TermSteps) (R : List Refinement) : Bool := plainCheck r || R.isEmpty
+
+theorem propsOk_spec {r : TermSteps} {R : List Refinement} (h : propsOk r R = true) :
+    plainCheck r = false → R = [] := by
+  intro hp
+  simpa [propsOk, hp] using h
+
+/-- The check: the fresh symbols are apart from the program and the query, the certificate uses
+no predicate where the program has refinements (`propsOk`), and every fact is covered where the
+calls that evaluation goes through have values, in the program with the refinements `R`, where
+the results of the free functions have the refinements `Rr`. -/
 def reachedCheckU (r : TermSteps) (R : List Refinement) (Rr : List ResultRef) (typed : Bool)
     (Ra : List AppRef) (Ls : List Equation := []) (Lc : List Equation := [])
     (wit : Bool := false) : Bool :=
   apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r &&
-    r.facts.all (reachedCoveredT r R Rr typed Ra Ls Lc wit)
+    propsOk r R && r.facts.all (reachedCoveredT r R Rr typed Ra Ls Lc wit)
 
 /-! ### The check, computed once
 
@@ -368,11 +395,13 @@ def cover0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
   let J := guardedCallsL r D Lc
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-  let qs := queryOf r.tuples (appIds r) r.query
-  let ok := fun φ => guardedEq r.equations J φ || p.assumed D S J φ ||
+  let qs := queryEv r
+  let pq := propQuery r
+  let ok := fun φ => guardedEq (funEqs r) J φ || p.assumed D S J φ ||
     p.assumedQuery D S Γ qs R.isEmpty φ || p.refined D S J Rr φ || p.refinedA D S Γ J Ra φ ||
     p.lamEq D Γ J Ls φ || R.isEmpty && p.bodyInst D S J φ || p.lamClos J Lc φ ||
-    p.unreach D S J φ
+    p.unreach D S J φ || R.isEmpty && predEq D S Γ r.equations pq r.fresh φ ||
+    R.isEmpty && p.bodyInst2 D S J φ
   let sub := (substituted r).filter fun q => ok q.2
   let Qs := r.query.flatMap Inox.Instantiate.foralls
   { r0 := { r with equations := [] }
@@ -380,7 +409,7 @@ def cover0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     ok
     inst := Std.HashSet.ofList (sub.map Prod.fst)
     instQ := p.instQuery D S Γ qs Qs R typed
-    instE := Std.HashSet.ofList (((substitutedE r).filter fun q =>
+    instE := Std.HashSet.ofList (((substitutedE r ++ foldedE r).filter fun q =>
       decide (__eo_to_smt q.2.2 = q.2.1) && p.instQuery D S Γ qs Qs R typed q.2.2).map (·.1)) }
 
 theorem reachedCovered0T_eq_cover (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
@@ -399,8 +428,8 @@ def guardedSubstC (fresh : List Step) (e : EntailCache) : Term → Bool
 
 omit [FunTyping] [FunCodes] in
 theorem guardedSubstC_eq (fresh : List Step) (C : List SmtTerm) (K : List (SmtTerm × Bool))
-    (hint : List SmtTerm) (t : Term) :
-    guardedSubstC fresh (entailCache [] C K hint) t = guardedSubst fresh C K t := by
+    (t : Term) :
+    guardedSubstC fresh (entailCache [] C K) t = guardedSubst fresh C K t := by
   unfold guardedSubstC guardedSubst
   split
   · simp only [entailCache_entailedBy]
@@ -414,8 +443,8 @@ def plainSubstC (fresh : List Step) (e : EntailCache) (t : Term) : Bool :=
 
 omit [FunTyping] [FunCodes] in
 theorem plainSubstC_eq (fresh : List Step) (C : List SmtTerm) (K : List (SmtTerm × Bool))
-    (hint : List SmtTerm) (t : Term) :
-    plainSubstC fresh (entailCache [] C K hint) t = plainSubst fresh C K t := by
+    (t : Term) :
+    plainSubstC fresh (entailCache [] C K) t = plainSubst fresh C K t := by
   simp only [plainSubstC, plainSubst, entailCache_entailedBy]
 
 /-- What `reachedCoveredT` reads from the certificate alone. -/
@@ -459,7 +488,6 @@ def coverT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
       (substClauses r c0.covers ++
         (refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra ++
           fieldClauses r R typed))) r.baseLits
-      (r.facts.flatMap fun t => boolConsts (__eo_to_smt t)).eraseDups
     K := r.baseLits
     defs := (pathsOf r).defs
     refs := refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra }
@@ -477,7 +505,7 @@ def reachedCheckUOnce (r : TermSteps) (R : List Refinement) (Rr : List ResultRef
     (Ra : List AppRef) (Ls : List Equation := []) (Lc : List Equation := [])
     (wit : Bool := false) : Bool :=
   apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r &&
-    (let c := coverT r R Rr typed Ra Ls Lc wit
+    propsOk r R && (let c := coverT r R Rr typed Ra Ls Lc wit
      r.facts.all fun t => c.covers t)
 
 omit [FunTyping] [FunCodes] in
@@ -507,8 +535,8 @@ def reachedCheckWith (r : TermSteps) (c : CoverT) : Bool :=
 
 theorem reachedCheck_eq_with (r : TermSteps) :
     reachedCheck r = reachedCheckWith r (coverT r [] [] false []) := by
-  simp only [reachedCheck, reachedCheckR, reachedCheckX, reachedCheckU_eq_once]
-  rfl
+  simp only [reachedCheck, reachedCheckR, reachedCheckX, reachedCheckU_eq_once, reachedCheckUOnce,
+    reachedCheckWith, propsOk, List.isEmpty_nil, Bool.or_true, Bool.and_true]
 
 /-! ## Applications and substitutions -/
 
