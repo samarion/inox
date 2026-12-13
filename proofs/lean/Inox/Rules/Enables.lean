@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Rules.Means
 import Inox.Reached.Steps
+import Inox.Rules.EnablesCheck
 
 /-!
 # The rule `Enables`, for calls
@@ -8,7 +9,7 @@ import Inox.Reached.Steps
 The target of an `Enables` rule is the activation literal of the calls that an instance of a
 template unfolds. Its meaning is that each of these calls gives a value (`callMeans`), and the
 rule holds where its blocker implies that: where the blocker holds, evaluation goes through the
-call. This module checks that for each `Enables` step and for each of its blockers, as `reachedBy`
+call. `Inox/Rules/EnablesCheck.lean` checks that for each `Enables` step and for each of its blockers, as `reachedBy`
 of `Inox/Reached/Check.lean` decides it, with the definitions of the steps before it and the calls
 that the targets of those steps guard (`enablesSemB`), and proves that the step then meets the
 obligation of `StepsSemOk` (`enables_sem_obligation`).
@@ -38,158 +39,6 @@ set_option linter.unusedSectionVars false
 variable [FunTyping] [FunCodes]
 
 /-! ## The constants of a term -/
-
-set_option linter.internalConstructors false in
-/-- Adds the constants that a term mentions, with their sorts, to `acc`. -/
-def addConsts (acc : List (native_String × SmtType)) : SmtTerm → List (native_String × SmtType)
-  | .None => acc
-  | .Boolean _ => acc
-  | .Numeral _ => acc
-  | .Rational _ => acc
-  | .String _ => acc
-  | .Binary _ _ => acc
-  | .Apply x1 x2 => addConsts (addConsts acc x1) x2
-  | .Var _ _ => acc
-  | .DtCons _ _ _ => acc
-  | .DtSel _ _ _ _ => acc
-  | .DtTester _ _ _ => acc
-  | .UConst s' T' => (s', T') :: acc
-  | .ite x1 x2 x3 => addConsts (addConsts (addConsts acc x1) x2) x3
-  | .not x1 => addConsts acc x1
-  | .or x1 x2 => addConsts (addConsts acc x1) x2
-  | .and x1 x2 => addConsts (addConsts acc x1) x2
-  | .imp x1 x2 => addConsts (addConsts acc x1) x2
-  | .xor x1 x2 => addConsts (addConsts acc x1) x2
-  | .eq x1 x2 => addConsts (addConsts acc x1) x2
-  | ._at_purify x1 => addConsts acc x1
-  | .plus x1 x2 => addConsts (addConsts acc x1) x2
-  | .neg x1 x2 => addConsts (addConsts acc x1) x2
-  | .mult x1 x2 => addConsts (addConsts acc x1) x2
-  | .lt x1 x2 => addConsts (addConsts acc x1) x2
-  | .leq x1 x2 => addConsts (addConsts acc x1) x2
-  | .gt x1 x2 => addConsts (addConsts acc x1) x2
-  | .geq x1 x2 => addConsts (addConsts acc x1) x2
-  | .to_real x1 => addConsts acc x1
-  | .to_int x1 => addConsts acc x1
-  | .is_int x1 => addConsts acc x1
-  | .abs x1 => addConsts acc x1
-  | .uneg x1 => addConsts acc x1
-  | .div x1 x2 => addConsts (addConsts acc x1) x2
-  | .mod x1 x2 => addConsts (addConsts acc x1) x2
-  | .divisible x1 x2 => addConsts (addConsts acc x1) x2
-  | .int_pow2 x1 => addConsts acc x1
-  | .int_log2 x1 => addConsts acc x1
-  | .div_total x1 x2 => addConsts (addConsts acc x1) x2
-  | .mod_total x1 x2 => addConsts (addConsts acc x1) x2
-  | .select x1 x2 => addConsts (addConsts acc x1) x2
-  | .store x1 x2 x3 => addConsts (addConsts (addConsts acc x1) x2) x3
-  | .map_diff x1 x2 => addConsts (addConsts acc x1) x2
-  | .concat x1 x2 => addConsts (addConsts acc x1) x2
-  | .extract x1 x2 x3 => addConsts (addConsts (addConsts acc x1) x2) x3
-  | .repeat x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvnot x1 => addConsts acc x1
-  | .bvand x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvor x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvnand x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvnor x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvxor x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvxnor x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvcomp x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvneg x1 => addConsts acc x1
-  | .bvadd x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvmul x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvudiv x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvurem x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvsub x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvsdiv x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvsrem x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvsmod x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvult x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvule x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvugt x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvuge x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvslt x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvsle x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvsgt x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvsge x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvshl x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvlshr x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvashr x1 x2 => addConsts (addConsts acc x1) x2
-  | .zero_extend x1 x2 => addConsts (addConsts acc x1) x2
-  | .sign_extend x1 x2 => addConsts (addConsts acc x1) x2
-  | .rotate_left x1 x2 => addConsts (addConsts acc x1) x2
-  | .rotate_right x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvuaddo x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvnego x1 => addConsts acc x1
-  | .bvsaddo x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvumulo x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvsmulo x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvusubo x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvssubo x1 x2 => addConsts (addConsts acc x1) x2
-  | .bvsdivo x1 x2 => addConsts (addConsts acc x1) x2
-  | .seq_empty _ => acc
-  | .str_len x1 => addConsts acc x1
-  | .str_concat x1 x2 => addConsts (addConsts acc x1) x2
-  | .str_substr x1 x2 x3 => addConsts (addConsts (addConsts acc x1) x2) x3
-  | .str_contains x1 x2 => addConsts (addConsts acc x1) x2
-  | .str_replace x1 x2 x3 => addConsts (addConsts (addConsts acc x1) x2) x3
-  | .str_indexof x1 x2 x3 => addConsts (addConsts (addConsts acc x1) x2) x3
-  | .str_at x1 x2 => addConsts (addConsts acc x1) x2
-  | .str_prefixof x1 x2 => addConsts (addConsts acc x1) x2
-  | .str_suffixof x1 x2 => addConsts (addConsts acc x1) x2
-  | .str_rev x1 => addConsts acc x1
-  | .str_update x1 x2 x3 => addConsts (addConsts (addConsts acc x1) x2) x3
-  | .str_to_lower x1 => addConsts acc x1
-  | .str_to_upper x1 => addConsts acc x1
-  | .str_to_code x1 => addConsts acc x1
-  | .str_from_code x1 => addConsts acc x1
-  | .str_is_digit x1 => addConsts acc x1
-  | .str_to_int x1 => addConsts acc x1
-  | .str_from_int x1 => addConsts acc x1
-  | .str_lt x1 x2 => addConsts (addConsts acc x1) x2
-  | .str_leq x1 x2 => addConsts (addConsts acc x1) x2
-  | .str_replace_all x1 x2 x3 => addConsts (addConsts (addConsts acc x1) x2) x3
-  | .str_replace_re x1 x2 x3 => addConsts (addConsts (addConsts acc x1) x2) x3
-  | .str_replace_re_all x1 x2 x3 => addConsts (addConsts (addConsts acc x1) x2) x3
-  | .str_indexof_re x1 x2 x3 => addConsts (addConsts (addConsts acc x1) x2) x3
-  | .re_allchar => acc
-  | .re_none => acc
-  | .re_all => acc
-  | .str_to_re x1 => addConsts acc x1
-  | .re_mult x1 => addConsts acc x1
-  | .re_plus x1 => addConsts acc x1
-  | .re_exp x1 x2 => addConsts (addConsts acc x1) x2
-  | .re_opt x1 => addConsts acc x1
-  | .re_comp x1 => addConsts acc x1
-  | .re_range x1 x2 => addConsts (addConsts acc x1) x2
-  | .re_concat x1 x2 => addConsts (addConsts acc x1) x2
-  | .re_inter x1 x2 => addConsts (addConsts acc x1) x2
-  | .re_union x1 x2 => addConsts (addConsts acc x1) x2
-  | .re_diff x1 x2 => addConsts (addConsts acc x1) x2
-  | .re_loop x1 x2 x3 => addConsts (addConsts (addConsts acc x1) x2) x3
-  | .str_in_re x1 x2 => addConsts (addConsts acc x1) x2
-  | .seq_unit x1 => addConsts acc x1
-  | .seq_nth x1 x2 => addConsts (addConsts acc x1) x2
-  | .str_indexof_re_split x1 x2 x3 => addConsts (addConsts (addConsts acc x1) x2) x3
-  | .seq_diff x1 x2 => addConsts (addConsts acc x1) x2
-  | ._at_strings_occur_index x1 x2 x3 => addConsts (addConsts (addConsts acc x1) x2) x3
-  | ._at_strings_occur_index_re x1 x2 x3 => addConsts (addConsts (addConsts acc x1) x2) x3
-  | .choice _ _ x3 => addConsts acc x3
-  | .set_empty _ => acc
-  | .set_singleton x1 => addConsts acc x1
-  | .set_union x1 x2 => addConsts (addConsts acc x1) x2
-  | .set_inter x1 x2 => addConsts (addConsts acc x1) x2
-  | .set_minus x1 x2 => addConsts (addConsts acc x1) x2
-  | .set_member x1 x2 => addConsts (addConsts acc x1) x2
-  | .set_subset x1 x2 => addConsts (addConsts acc x1) x2
-  | .qdiv x1 x2 => addConsts (addConsts acc x1) x2
-  | .qdiv_total x1 x2 => addConsts (addConsts acc x1) x2
-  | .forall _ _ x3 => addConsts acc x3
-  | .exists _ _ x3 => addConsts acc x3
-  | .bind _ _ x3 x4 => addConsts (addConsts acc x3) x4
-  | .int_to_bv x1 x2 => addConsts (addConsts acc x1) x2
-  | .ubv_to_int x1 => addConsts acc x1
-  | .sbv_to_int x1 => addConsts acc x1
 
 theorem mem_addConsts (acc : List (native_String × SmtType)) (s : native_String) (T : SmtType)
     (t : SmtTerm) : (s, T) ∈ addConsts acc t ↔ (s, T) ∈ acc ∨ mentions s T t = true := by
@@ -252,11 +101,6 @@ literal and a call that it guards: each call that `c` guards gives a value. -/
 def callMeans (cands : List (SmtTerm × SmtTerm)) (c : Term) (M : SmtModel) : Prop :=
   ∀ q ∈ cands, q.1 = __eo_to_smt c → Called G O P D S M q.2
 
-/-- Whether the constants of the calls that `c` guards are among those of `assums`. -/
-def callsBefore (cands : List (SmtTerm × SmtTerm)) (c : Term) (assums : List Term) : Bool :=
-  cands.all fun q => !decide (q.1 = __eo_to_smt c) ||
-    (addConsts [] q.2).all fun p => assums.any fun a => mentions p.1 p.2 (__eo_to_smt a)
-
 theorem callMeans_keeps {cands : List (SmtTerm × SmtTerm)} {c : Term} {assums : List Term}
     (h : callsBefore cands c assums = true) :
     MeansKeeps (callMeans G O P D S cands) c assums := by
@@ -274,27 +118,6 @@ theorem callMeans_keeps {cands : List (SmtTerm × SmtTerm)} {c : Term} {assums :
       cases hma
 
 /-! ## The paths of the steps before a target -/
-
-/-- The definitions of the `define` steps of `done`. -/
-def doneDefs (done : List Step) : List (SmtTerm × SmtTerm) :=
-  done.filterMap fun st => match st with
-    | .define c rhs => some (__eo_to_smt c, __eo_to_smt rhs)
-    | _ => none
-
-/-- What the check reads of the steps `done` before a target: their definitions, and no
-activation literals, nor the literals of the base, which may be steps of their own. -/
-def pathsSem (r : TermSteps) (done : List Step) : Paths :=
-  { pathsOf r with defs := doneDefs done, enab := [], K0 := [] }
-
-/-- The targets of the `Enables` steps of `done`. -/
-def doneTargets (done : List Step) : List SmtTerm :=
-  done.filterMap fun st => match st with
-    | .enables c _ => some (__eo_to_smt c)
-    | _ => none
-
-/-- The pairs of `cands` whose activation literal is a target of `done`. -/
-def candsOf (cands : List (SmtTerm × SmtTerm)) (done : List Step) : List (SmtTerm × SmtTerm) :=
-  cands.filter fun q => (doneTargets done).contains q.1
 
 /-- A model of the clauses of the steps `done` where the calls and the variables agree is one that
 the check is about, with the paths of `done`. -/
@@ -343,15 +166,6 @@ theorem inv_sem {cands : List (SmtTerm × SmtTerm)} {done : List Step} {M : SmtM
     exact h.mp hv q hq hc.symm
 
 /-! ## The check, and the obligation of a step -/
-
-/-- Under each blocker of `bs`, evaluation goes through each call that `c` guards, with the
-definitions of `done` and the calls that their targets guard. -/
-def enablesSemB (r : TermSteps) (cands : List (SmtTerm × SmtTerm)) (done : List Step) (c : Term)
-    (bs : List Term) : Bool :=
-  let p := pathsSem r done
-  let J := candsOf cands done
-  cands.all fun q => !decide (q.1 = __eo_to_smt c) ||
-    bs.all fun b => reachedBy p.eqs p.base p.alls J (p.under (__eo_to_smt b)) q.2
 
 /-- The obligation of an `Enables` step that `enablesSemB` accepts: where a blocker holds, in a
 model of the clauses before it where the calls and the variables agree and the targets before it
@@ -410,17 +224,6 @@ theorem enables_fact_sem (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       List.mem_cons_self hbv
 
 /-! ## All the steps -/
-
-/-- The check of each `Enables` step of `sts`, given the steps `done` and the clauses `assums`
-before it: it has blockers, its calls' constants are those of `assums`, and `enablesSemB`. -/
-def enablesSemAll (r : TermSteps) (cands : List (SmtTerm × SmtTerm)) :
-    List Step → List Term → List Step → Bool
-  | _, _, [] => true
-  | done, assums, st :: sts =>
-    (match st with
-      | .enables c bs => !bs.isEmpty && callsBefore cands c assums && enablesSemB r cands done c bs
-      | _ => true) &&
-    enablesSemAll r cands (done ++ [st]) (assums ++ st.clauses) sts
 
 /-- The steps that `enablesSemAll` accepts, fresh, of constants that keep the models where the
 calls and the variables agree, can follow the clauses before them with the meanings of their
@@ -482,6 +285,30 @@ theorem stepsSemOk_of_check (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (stepsFresh_of_stepsFreshB (namesCover_base r.base) hfresh) (keeps_of_apart hapart)
     (by simp) hen
 
+
+/-- An accepted certificate whose `Enables` steps `enablesSemAll` accepts, with the calls that
+the activation literals guard (`callCands`), has no model where the calls and the variables agree,
+given that its facts hold in the models of the clauses before them where, too, each target holds
+exactly where each call that it guards gives a value. -/
+theorem no_agreeing_model_of_accept_calls (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
+    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
+    (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
+    (htrust : r.TrustedHold) (hapart : apart D S Γ r = true)
+    (hen : enablesSemAll r (callCands r) [] r.base r.fresh = true)
+    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
+      ∃ n v, feval G O P n env q = .Ok v)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
+      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (hfacts : FactsHold (fun M => Agrees G O P D S Γ env M ∧
+      ∀ st ∈ r.fresh, SemOnly (callMeans G O P D S (callCands r)) st M)
+      (extend r.base r.fresh) r.facts) :
+    ∀ M, Agrees G O P D S Γ env M → ¬ Satisfies M r.base :=
+  no_good_model_of_accept_sem sound hty _ _ hAccept hr hcheck htrust
+    (stepsSemOk_of_check hO hty hS hP hEnv hcheck hapart hen hbase hE halls) hfacts
 
 end Enables
 
