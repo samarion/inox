@@ -13,6 +13,7 @@ import Inox.SetRefs
 import Inox.Census
 import Inox.TypedSolutions.Sound
 import Inox.BagInput
+import Inox.Rules.EnablesCheck
 
 /-!
 `inox-solution <file>...` says, for each certificate of each file, whether
@@ -772,6 +773,15 @@ def main (args : List String) : IO UInt32 := do
       let ok := r.isSome
       if ok then proved := proved + 1
       IO.println s!"{if ok then "no solution" else "not shown "} {file} {n}: {what}"
+      -- the Enables steps, which the rules of `Inox/Rules` mean as their calls where a cyclic fact
+      -- has their target
+      if let some d := terms? then
+        if let some (_, r) := terms d then
+          let cyclic := r.facts.filter fun t => match t with
+            | .Apply (.Apply (.UOp .imp) _) c => Inox.Rules.isCyc (cycTargets r) c
+            | _ => false
+          IO.println (s!"  enables: check {Inox.Rules.enablesCheck r}, cyclic facts " ++
+            s!"{cyclic.length}, shown {(cyclic.filter (Inox.Rules.cyclicFactB r)).length}")
       if !ok then
         if let some d := terms? then
           if let some (_, why) := appliesTr d then
