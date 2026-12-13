@@ -409,6 +409,80 @@ theorem enables_fact_sem (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     enables_sem_obligation hO hty hS hP hEnv hchk hbase hE halls hA hsub hsat hsem b
       List.mem_cons_self hbv
 
+/-! ## All the steps -/
+
+/-- The check of each `Enables` step of `sts`, given the steps `done` and the clauses `assums`
+before it: it has blockers, its calls' constants are those of `assums`, and `enablesSemB`. -/
+def enablesSemAll (r : TermSteps) (cands : List (SmtTerm × SmtTerm)) :
+    List Step → List Term → List Step → Bool
+  | _, _, [] => true
+  | done, assums, st :: sts =>
+    (match st with
+      | .enables c bs => !bs.isEmpty && callsBefore cands c assums && enablesSemB r cands done c bs
+      | _ => true) &&
+    enablesSemAll r cands (done ++ [st]) (assums ++ st.clauses) sts
+
+/-- The steps that `enablesSemAll` accepts, fresh, of constants that keep the models where the
+calls and the variables agree, can follow the clauses before them with the meanings of their
+targets (`StepsSemOk`). -/
+theorem stepsSemOk_of_enablesSemAll (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
+    {r : TermSteps} {cands : List (SmtTerm × SmtTerm)}
+    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
+      ∃ n v, feval G O P n env q = .Ok v)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
+      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true) :
+    ∀ (sts : List Step) (assums : List Term) (done : List Step), StepsFresh assums sts →
+      (∀ st ∈ sts, KeepsConst (Agrees G O P D S Γ env) st.const) →
+      (∀ st ∈ done, ∀ t ∈ st.clauses, t ∈ assums) →
+      enablesSemAll r cands done assums sts = true →
+      StepsSemOk (Agrees G O P D S Γ env) (callMeans G O P D S cands) done assums sts
+  | [], _, _, _, _, _, _ => trivial
+  | st :: sts, assums, done, ⟨hf, hfs⟩, hk, hsub, hchk => by
+    simp only [enablesSemAll, Bool.and_eq_true] at hchk
+    obtain ⟨hst, hrest⟩ := hchk
+    have hsub' : ∀ st0 ∈ done ++ [st], ∀ t ∈ st0.clauses, t ∈ assums ++ st.clauses := by
+      intro st0 h0 t ht
+      rcases List.mem_append.mp h0 with h0 | h0
+      · exact List.mem_append_left _ (hsub st0 h0 t ht)
+      · rw [List.mem_singleton.mp h0]
+        exact List.mem_append_right _ ht
+    refine ⟨?_, stepsSemOk_of_enablesSemAll hO hty hS hP hEnv hbase hE halls sts _ _ hfs
+      (fun st' h => hk st' (List.mem_cons_of_mem _ h)) hsub' hrest⟩
+    have hk0 := hk st List.mem_cons_self
+    cases st
+    case fact => exact absurd hf.1 (by simp [Step.isFact])
+    case enables c bs =>
+      simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at hst
+      obtain ⟨⟨hne, hcb⟩, hen⟩ := hst
+      exact ⟨hf, hk0, hne, callMeans_keeps hcb, fun M hA hsat hdone =>
+        enables_sem_obligation hO hty hS hP hEnv hen hbase hE halls hA hsub hsat hdone⟩
+    all_goals exact ⟨hf, hk0⟩
+
+/-- The steps of an accepted certificate whose `Enables` steps `enablesSemAll` accepts can follow
+the base clauses with the meanings of their targets, in the models where the calls and the
+variables agree. -/
+theorem stepsSemOk_of_check (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
+    {r : TermSteps} {cands : List (SmtTerm × SmtTerm)} (hcheck : r.check = true)
+    (hapart : apart D S Γ r = true) (hen : enablesSemAll r cands [] r.base r.fresh = true)
+    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
+      ∃ n v, feval G O P n env q = .Ok v)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
+      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true) :
+    StepsSemOk (Agrees G O P D S Γ env) (callMeans G O P D S cands) [] r.base r.fresh := by
+  simp only [TermSteps.check, Bool.and_eq_true, List.all_eq_true, Std.HashSet.contains_ofList,
+    List.contains_iff_mem, derivedB, decide_eq_true_eq] at hcheck
+  obtain ⟨⟨hfresh, -⟩, -⟩ := hcheck
+  exact stepsSemOk_of_enablesSemAll hO hty hS hP hEnv hbase hE halls r.fresh r.base []
+    (stepsFresh_of_stepsFreshB (namesCover_base r.base) hfresh) (keeps_of_apart hapart)
+    (by simp) hen
+
+
 end Enables
 
 end Inox.Rules
