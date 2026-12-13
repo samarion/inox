@@ -3,8 +3,12 @@ import Inox.Reached
 import Inox.Input
 import Inox.Joined
 import Inox.LamInput
+import Inox.LamExt
+import Inox.LamSetMemSound
+import Inox.LamCloSound
 import Inox.Trusted
 import Inox.Justified
+import Inox.Reached.CxFalse
 import Inox.SetRefs
 import Inox.Census
 import Inox.TypedSolutions.Sound
@@ -21,7 +25,10 @@ a certificate the query that it reads has no solution in the program that it rea
 bodies of the functions that no equation defines, given the soundness of Logos. Otherwise it says which check fails, and with `--remaining` it prints the
 facts that are not covered. It refuses a proof with trusted steps unless run with `--trusted`, and
 the theorems then take what they conclude as a hypothesis (`TermSteps.TrustedHold`). It exits with
-1 unless the theorem applies to every certificate.
+1 unless the theorem applies to every certificate. Where the other facts follow where the
+counterexamples of the quantifiers of the query are ones (`Inox.Justified.justCovered`), and the
+query makes their instances false or a skolem step makes them fresh (`cxFalseCheck`),
+`no_solution_of_reachedLCx` applies instead, which trusts nothing either.
 
 Where only the coverage fails, it says whether `no_solution_of_reachedTr` applies instead, which
 trusts the facts that the check doesn't cover (`TrustedFacts`): how many, by the kinds of their
@@ -38,7 +45,12 @@ input itself applies (`Inox.Joined.no_input_solution`: the input has no solution
 `Inox.Joined.no_input_solution_of_false`, where a constraint simplifies to one that is never `true`,
 or `Inox.LamInput.no_input_solution_lamNe`, where its only constraint is that two lambdas differ, or
 `Inox.LamInput.no_input_solution_lamApp`, where it is that its variable is a lambda whose
-application has a value that the lambda doesn't give), or why not. The link of the input with the
+application has a value that the lambda doesn't give, or `Inox.LamInput.no_input_solution_lamExt`,
+where it is that two lambdas over an integer are, or aren't, extensionally equal while their bodies
+say otherwise, or `Inox.LamInput.no_input_solution_lamSetMem`, where it is that a lambda over an
+integer is, or isn't, a member of a set of such lambdas while their bodies say otherwise, or
+`Inox.LamInput.no_input_solution_lamClo`, where it is such a comparison of functions that are
+lambdas or fields of constructions that functions of the input build at integers), or why not. The link of the input with the
 query is the certificate's lowering witness where it has one (`Inox.Joined.Link.choose`);
 `--compare` also says where the link that matching finds (`Inox.Joined.Link.of`) gives another
 answer. Where the input is lowered to the query but the check doesn't cover every fact,
@@ -85,11 +97,16 @@ def whySource (r : TermSteps) : String :=
         (n, (sigsOf r.equations).countP (·.name == n))}") ++
       (if clash.isEmpty then "" else s!" parameters named as functions: {clash.eraseDups}") ++
       (if pdup.isEmpty then "" else s!" repeated parameters: {pdup.map Sig.name}")
-  else if !r.equations.all (eqCheck D S) then
-    s!"{(r.equations.filter fun e => !eqCheck D S e).length} of {r.equations.length} defining " ++
+  else if !r.equations.all (eqCheckP D S) then
+    s!"{(r.equations.filter fun e => !eqCheckP D S e).length} of {r.equations.length} defining " ++
       "equations are not the translations of bodies of the fragment"
   else if !varsCheck D S Γ then "the free variables of its query are not of the fragment"
-  else "its base clauses are not the translations of expressions of the fragment"
+  else
+    let al := appIds r
+    let qs := r.query.map fun s => back r.tuples al (__eo_to_smt s)
+    match qs.find? fun q => (inferQ D S Γ q).isNone with
+    | some q => s!"an expression of its query is not typed: {ppE 12 q}"
+    | none => "its base clauses are not the translations of expressions of the fragment"
 
 /-- The facts of `r`, with their kinds, whose flags are `false`: `flags` says, for each fact, whether
 a check covers it. -/
@@ -140,6 +157,27 @@ structure Read where
   functions, which `no_input_solution` is also tried with -/
   inputSets : Thunk (Except String Inox.Joined.InputRead)
   inputMsets : Thunk (Except String Inox.Joined.InputRead)
+  inputGen : Thunk (Except String Inox.Joined.InputRead)
+  /-- where `steps` closes the typings of the counterexamples through their unrolling, the terms
+  as they are without, which `no_input_solution` is also tried with -/
+  plainSteps : Option (Thunk (Except String TermSteps)) := none
+
+/-- The reading `d` with the terms `steps`, and what is checked of them. -/
+def Read.withSteps (d : Read) (steps : Except String TermSteps) : Read :=
+  let cover := match steps with
+    | .ok r => if r.check && sourceCheck r then some (coverT r [] [] false [] [] (lamsOf r) true) else none
+    | .error _ => none
+  let flags := Thunk.mk fun _ => match steps with
+    | .ok r => r.facts.map (cover.getD (coverT r [] [] false [] [] (lamsOf r) true)).covers
+    | .error _ => []
+  { d with steps, cover, flags, plainSteps := none }
+
+/-- The reading `d` with the terms as they are without the typings of the counterexamples closed
+through their unrolling, where it has them. -/
+def Read.plain (d : Read) : Read :=
+  match d.plainSteps with
+  | some s => d.withSteps s.get
+  | none => d
 
 /-- The sorts of the script that the certificate's table of the solver's symbols gives a type of
 tuples: the names that the terms are read back with as tuples (`termSteps`), a hint that nothing
@@ -303,9 +341,9 @@ def fnHints : Logos.Sexp → FnHints
 /-- The reading of the terms of a certificate that the checker accepts, with the datatypes of
 the names `tups` read back as tuples and the function values of `fns`. -/
 def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
-    (tups : List String) (fns : FnHints := {}) : Read :=
-  let steps := match accepted with
-    | .error why => .error why
+    (tups : List String) (fns : FnHints := {}) (negs : Bool := true) : Read :=
+  let steps : Except String TermSteps × Option (Thunk (Except String TermSteps)) := match accepted with
+    | .error why => (.error why, none)
     | .ok checked =>
       -- the names that Logos reads the symbols of the hints with
       let names := Inox.Joined.logosNames checked
@@ -313,21 +351,35 @@ def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
       let named (l : List (SmtEval.native_String × FnTy)) := l.filterMap fun p =>
         (names.lookup (String.ofList (p.1.map Char.ofNat))).map fun y =>
           (y.toList.map Char.toNat, p.2)
-      termSteps checked (tups.map fun s => s.toList.map Char.toNat)
-        { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails, ords := named fns.ords }
-  let cover := match steps with
-    | .ok r => if r.check && sourceCheck r then some (coverT r [] [] false [] [] (lamsOf r) true) else none
-    | .error _ => none
-  let flags := Thunk.mk fun _ => match steps with
-    | .ok r => r.facts.map (cover.getD (coverT r [] [] false [] [] (lamsOf r) true)).covers
-    | .error _ => []
-  { logos, accepted, steps, cover, flags, input := Inox.Joined.readInput certificate,
-    inputSets := Thunk.mk fun _ => Inox.Joined.readInput certificate true,
-    inputMsets := Thunk.mk fun _ => Inox.Joined.readInput certificate true true }
+      let steps (fold : Bool) := termSteps checked (tups.map fun s => s.toList.map Char.toNat)
+        { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails,
+          ords := named fns.ords, fold, negs }
+      -- the typings of the counterexamples closed through their unrolling where that changes a
+      -- source expression and the terms are then checked and in the fragment, and as they are
+      -- otherwise
+      let plain := steps false
+      match plain with
+      | .ok r0 =>
+        if !r0.foldable then (plain, none) else
+        match steps true with
+        | .ok r =>
+          if r.base != r0.base && r.check && sourceCheck r then (.ok r, some (Thunk.mk fun _ => plain))
+          else (plain, none)
+        | .error _ => (plain, none)
+      | .error _ => (plain, none)
+  let (steps, plainSteps) := steps
+  let cover : Option CoverT := none
+  let flags : Thunk (List Bool) := Thunk.mk fun _ => []
+  let d : Read :=
+    { logos, accepted, steps, cover, flags, input := Inox.Joined.readInput certificate,
+      inputSets := Thunk.mk fun _ => Inox.Joined.readInput certificate true,
+      inputMsets := Thunk.mk fun _ => Inox.Joined.readInput certificate true true,
+        inputGen := Thunk.mk fun _ => Inox.Joined.readInput certificate true false true }
+  { d.withSteps steps with plainSteps }
 
 /-- The readings of a certificate: without tuples, and, where its table names datatypes of
 tuples, with these read back as tuples. -/
-def read (certificate : Logos.Sexp) (trusted : Bool) : Read × Option Read :=
+def read (certificate : Logos.Sexp) (trusted : Bool) (negs : Bool := true) : Read × Option Read :=
   let logos := accept certificate
   let accepted := match logos with
     | .ok checked =>
@@ -337,9 +389,9 @@ def read (certificate : Logos.Sexp) (trusted : Bool) : Read × Option Read :=
     | .error why => .error why
   let names := tupleNames certificate
   let fns := fnHints certificate
-  (readWith certificate logos accepted [],
+  (readWith certificate logos accepted [] {} negs,
     if names.isEmpty && fns.vars.isEmpty && fns.apps.isEmpty && fns.ords.isEmpty then none
-    else some (readWith certificate logos accepted names fns))
+    else some (readWith certificate logos accepted names fns negs))
 
 /-- What to say where the check takes the equations of lambdas (`lamsOf`): the theorem is then
 `no_solution_of_reachedL`, of the solutions where the variables of these lambdas are the closures
@@ -371,7 +423,14 @@ def applies (d : Read) (remaining : Bool) : Option TermSteps × String :=
       else if !sourceCheck r then (none, s!"outside the fragment: {whySource r}")
       else
         -- `reachedCheckWith r cover`, with the facts that `cover` covers computed once
-        if !(apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r && d.flags.get.all id) then
+        let ap := apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
+        if ap && !d.flags.get.all id && (justFlags r d.flags.get).all id && cxFalseCheck r then
+          -- `no_solution_of_reachedLCx`: the other facts follow where the counterexamples are
+          -- ones, as they are where the query makes their instances false
+          (some r, s!"{r.equations.length} functions, {r.query.length} expressions of the " ++
+            s!"query, {r.facts.length} facts; {(d.flags.get.filter (!·)).length} follow from the " ++
+            s!"counterexamples of the quantifiers of the query{lamNote r}")
+        else if !(ap && d.flags.get.all id) then
           (none, whyReached r remaining d.flags.get)
         else (some r, s!"{r.equations.length} functions, {r.query.length} expressions of the " ++
           s!"query, {r.facts.length} facts{lamNote r}")
@@ -432,8 +491,13 @@ def appliesTyped (certificate : Logos.Sexp) (d : Read) : Option (Nat × String) 
     then none
     else
       let L := Inox.Joined.Link.choose certificate checked R r
+      if !propsOk r (L.refinements R) then none else
+      -- `typedCovered`, reading the certificate once (`reachedCoveredT_eq_cover`)
+      let cover := coverT r (L.refinements R) (Inox.Joined.resultRefsOf R r L) true
+        (Inox.Joined.appRefsOf R r L) [] (lamsOf r) true
       let (m, kinds) := uncoveredTagged r
-        (r.facts.map (Inox.TypedSolutions.typedCovered R r L (lamsOf r) true))
+        (setFlags r (Inox.SetRefs.setZs R (Inox.TypedSolutions.varsR r) L)
+          (r.facts.map cover.covers))
       some (m, if m == 0 then "the query has no solution of the types of the input"
         else s!"trusting {m} of {r.facts.length} facts [{kinds}]")
   | _, _ => none
@@ -447,13 +511,14 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
   | .ok R, some (checked, r) =>
     let L := if heuristic then Inox.Joined.Link.of R r
       else Inox.Joined.Link.choose certificate checked R r
-    let cover := coverT r (L.refinements R) (Inox.Joined.resultRefsOf R r L) true
-      (Inox.Joined.appRefsOf R r L)
+    let cover := coverT r (L.refinements R) (Inox.Joined.resultRefsOf R r L) L.fnT.isEmpty
+      (Inox.Joined.appRefsOf R r L) [] [] (Inox.Joined.witFlag R r L)
     let flags := r.facts.map cover.covers
     let apart := apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
-    -- `no_input_solution` is of the reading without the hints for function values
+    -- `no_input_solution` is of either reading: with the hints for function values, the
+    -- functions that apply them are dispatchers (`Inox.Joined.appSigOk`, `Inox.Joined.fnTCheck`)
     let linked := Inox.Joined.linkCheck R r L && Inox.Joined.typedCheck R r L && R.funTysOk &&
-      r.fns.vars.isEmpty && r.fns.apps.isEmpty
+      Inox.Joined.fnTCheck R r L && plainCheck r
     let (n, kinds) := uncovered r flags
     -- the facts that also follow from the clauses of the sets of refined integers of the input
     -- (`Inox.SetRefs.no_input_solution_sets`, `Inox.SetRefs.inputTrusted_of_setsCx`), and where
@@ -474,6 +539,12 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
       (true, 0, "the input has no solution: its two lambdas don't differ")
     else if Inox.LamInput.lamAppCheck R then
       (true, 0, "the input has no solution: its lambda doesn't give the value of its application")
+    else if Inox.LamInput.lamExtCheck R then
+      (true, 0, "the input has no solution: the bodies of its lambdas decide their extensional equality against it")
+    else if Inox.LamInput.lamSetMemCheck R then
+      (true, 0, "the input has no solution: the bodies of its lambdas decide the membership of one in a set of the others against it")
+    else if Inox.LamInput.lamCloCheck R then
+      (true, 0, "the input has no solution: the outcomes of its functions decide their comparison against it")
     else if apart && linked && ns < n then
       (true, ns, s!"the input has no solution, trusting {ns} of {r.facts.length} facts [{kindsS}]" ++
         s!" ({n - ns} more follow where the members of its sets satisfy their refinements)")
@@ -483,7 +554,8 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
       (false, 0, "a fresh symbol is a function of the program or a variable of the query")
     else
       let (m, kinds') := uncovered r d.flags.get
-      let why := if !Inox.Joined.typedCheck R r L then
+      let why := if !plainCheck r then "it has predicates"
+        else if !Inox.Joined.typedCheck R r L then
           "the refinements of the fields of Logos aren't those of the input"
         else "the input isn't lowered to the query without simplifications"
       (true, m + 1, s!"the input has no solution, trusting its lowering ({why}) and {m} of " ++
@@ -497,31 +569,41 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
 /-- `joinedAt` of the input as it is read, or, where that trusts something, of the input read
 with the kinds of sets and maps for the parameters and the results of its functions, where it
 has such kinds and that trusts less, or, where that still trusts something, of the input read
-with the kinds of sets related member by member, where it has sets and that trusts less. -/
+with the kinds of sets related member by member, where it has sets and that trusts less, or,
+where that still trusts something, of the input read with the kinds of datatypes for the instances
+of datatypes with type parameters, where that changes kinds and trusts less. -/
 def joinedRead (certificate : Logos.Sexp) (d : Read)
     (heuristic : Bool := false) : Bool × Nat × String :=
+  let better (c best : Bool × Nat × String) := if c.1 && (!best.1 || c.2.1 < best.2.1) then c else best
+  let done (best : Bool × Nat × String) := best.1 && best.2.1 == 0
   let a := joinedAt certificate d d.input heuristic
   let differs := match d.inputSets.get with
     | .ok R => R.sigs.any fun (_, ks, k) =>
       (k :: ks).any fun | .set _ | .map _ _ => true | _ => false
     | .error _ => false
-  if (a.1 && a.2.1 == 0) || !differs then a
-  else
-    let b := joinedAt certificate d d.inputSets.get heuristic
-    let best := if b.1 && (!a.1 || b.2.1 < a.2.1) then b else a
-    let msets := match d.inputMsets.get with
-      | .ok R => R.sigs.any fun (_, ks, k) => (k :: ks).any fun | .mset _ => true | _ => false
-      | .error _ => false
-    if (best.1 && best.2.1 == 0) || !msets then best
-    else
-      let c := joinedAt certificate d d.inputMsets.get heuristic
-      if c.1 && (!best.1 || c.2.1 < best.2.1) then c else best
+  let best := if done a || !differs then a
+    else better (joinedAt certificate d d.inputSets.get heuristic) a
+  let msets := differs && match d.inputMsets.get with
+    | .ok R => R.sigs.any fun (_, ks, k) => (k :: ks).any fun | .mset _ => true | _ => false
+    | .error _ => false
+  let best := if done best || !msets then best
+    else better (joinedAt certificate d d.inputMsets.get heuristic) best
+  -- the parameters and the results of the instances of datatypes with type parameters, of the
+  -- kinds of their datatypes
+  let gen := match d.inputSets.get, d.inputGen.get with
+    | .ok R, .ok R' =>
+      let datas (R : Inox.Joined.InputRead) := R.sigs.foldl (fun n (_, ks, k) =>
+        n + ((k :: ks).filter fun | .data _ => true | _ => false).length) 0
+      datas R != datas R'
+    | _, _ => false
+  if done best || !gen then best
+  else better (joinedAt certificate d d.inputGen.get heuristic) best
 
 /-- `joinedRead`, or, where that trusts something, `joinedAt` of the encoded input, where a solution
 of the input with bags gives one of it (`Inox.BagInput.check`) and the theorem on it is
 `no_input_solution_at` or `no_input_solution_atTr` (`Inox.BagInput.no_input_solution_bags`,
 `Inox.BagInput.no_input_solution_bagsTr`), if that trusts less. -/
-def joined (certificate : Logos.Sexp) (d : Read)
+def joinedEnc (certificate : Logos.Sexp) (d : Read)
     (heuristic : Bool := false) : Bool × Nat × String :=
   let a := joinedRead certificate d heuristic
   if a.1 && a.2.1 == 0 then a else
@@ -539,6 +621,21 @@ def joined (certificate : Logos.Sexp) (d : Read)
     else a
   | _, _ => a
 
+/-- `joinedEnc` of the reading, or, where that trusts something and the terms close the typings
+of the counterexamples through their unrolling, of the terms as they are without, if that trusts
+no more, or doesn't trust the lowering where the other does. -/
+def joined (certificate : Logos.Sexp) (d : Read)
+    (heuristic : Bool := false) : Bool × Nat × String :=
+  let a := joinedEnc certificate d heuristic
+  if a.1 && a.2.1 == 0 then a else
+  match d.plainSteps with
+  | some s =>
+    let b := joinedEnc certificate (d.withSteps s.get) heuristic
+    -- a reading that trusts the lowering isn't taken over one that doesn't
+    let lowers (e : Bool × Nat × String) := (e.2.2.splitOn "trusting its lowering").length > 1
+    if b.1 && (!a.1 || b.2.1 ≤ a.2.1 || (lowers a && !lowers b)) then b else a
+  | none => a
+
 
 /-- How many facts `no_solution_of_reachedTr` trusts with the reading `d`, where it applies: what
 `appliesTr` counts, without what it says. -/
@@ -554,21 +651,51 @@ def trusts (d : Read) : Option Nat :=
 more than the one without and nothing less, and the one without otherwise. `no_solution_of_reached`
 applies with it where it does without, `no_solution_of_reachedTr` trusts no more facts, and, with
 `input`, `no_input_solution` applies where it didn't, or trusts less. -/
-def pickRead (certificate : Logos.Sexp) (remaining input : Bool) : Read × Option Read → Read
-  | (d, none) => d
-  | (d, some t) =>
+def pickRead (certificate : Logos.Sexp) (remaining input : Bool) :
+    Read × Option Read → Read × Option (Bool × Nat × String)
+  | (d, none) => (d, none)
+  | (d0, some t0) =>
+    -- the choice of `no_solution_of_reached` is of the terms as they are without the typings of the
+    -- counterexamples closed through their unrolling; that of the input is of the readings as
+    -- `joined` checks them
+    let d := d0.plain
+    let t := t0.plain
     let a := (applies d remaining).1.isSome
     let a' := (applies t remaining).1.isSome
     let noWorse := (a' || !a) && match trusts d, trusts t with
       | none, _ => true
       | some m, some m' => m' ≤ m
       | some _, none => a'
-    if !noWorse then d
+    if !noWorse then (d0, none)
     else if input then
-      let (h, k, _) := joined certificate d
-      let (h', k', _) := joined certificate t
-      if h' && (!h || k' < k) then t else if a' && !a && (h' || !h) && (!h || k' ≤ k) then t else d
-    else if a' && !a then t else d
+      let j := joined certificate d0
+      let j' := joined certificate t0
+      -- a verdict that trusts the lowering is worse than one that doesn't, whatever facts they trust
+      let lowers (e : Bool × Nat × String) := (e.2.2.splitOn "trusting its lowering").length > 1
+      let better (x y : Bool × Nat × String) : Bool :=
+        x.1 && (!y.1 || (lowers y && !lowers x) || (lowers x == lowers y && x.2.1 < y.2.1))
+      if better j' j then (t0, some j')
+      else if a' && !a && !better j j' then (t0, some j') else (d0, some j)
+    else if a' && !a then (t0, none) else (d0, none)
+
+/-- `pickRead`, or, where its reading has conclusions of negated instances as source expressions
+(`FnHints.negs`) and `joined` trusts less without them, or as much but not the lowering, the
+reading without them. -/
+def pickNegs (certificate : Logos.Sexp) (trusted remaining input : Bool)
+    (p : Read × Option (Bool × Nat × String)) : Read × Option (Bool × Nat × String) :=
+  let d := p.1
+  match d.steps with
+  | .ok r =>
+    if !input || r.negs == 0 then p else
+    -- the conclusions of negated instances that are source expressions may be ones that the
+    -- census doesn't link with the input: the reading without them, where that trusts less
+    let p' := pickRead certificate remaining input (read certificate trusted false)
+    let (h, k, w) := p.2.getD (joined certificate d)
+    let (h', k', w') := p'.2.getD (joined certificate p'.1)
+    let low (w : String) := (w.splitOn "trusting its lowering").length > 1
+    if h' && (!h || k' < k || k' == k && low w && !low w') then (p'.1, some (h', k', w')) else
+      (d, some (h, k, w))
+  | .error _ => p
 
 /-- The reading of a certificate that the reports on its terms are of: the one with the hints
 where `no_solution_of_reached` applies with it and not without, or where neither applies and
@@ -615,9 +742,11 @@ def main (args : List String) : IO UInt32 := do
       let reads? := match parsed with
         | .error _ => none
         | .ok certificate => some (certificate, read certificate trusted)
-      let read? := reads?.map fun (certificate, p) => match p with
-        | (_, some t) => if tuples then t else pickRead certificate remaining input p
-        | p => pickRead certificate remaining input p
+      let picked? := reads?.map fun (certificate, p) => match p with
+        | (_, some t) => if tuples then (t, none)
+          else pickNegs certificate trusted remaining input (pickRead certificate remaining input p)
+        | p => pickNegs certificate trusted remaining input (pickRead certificate remaining input p)
+      let read? := picked?.map (·.1)
       -- the reports on the terms are of the reading that shows the most of them
       let terms? := reads?.map fun (_, p) => match p with
         | (_, some t) => if tuples then t else pickTerms remaining p
@@ -649,7 +778,9 @@ def main (args : List String) : IO UInt32 := do
             | some why => s!"; of the first other, {why}"
             | none => ""
           IO.println s!"  input: {c.covered.length} of {c.constraints} constraints{first}"
-          let (holds, k, why) := joined certificate d
+          let (holds, k, why) := match picked?.bind (·.2) with
+            | some j => j
+            | none => joined certificate d
           if holds then inputs := inputs + 1
           if holds && k > 0 then trusting := trusting + 1
           let hasWitness := match d.logos with
