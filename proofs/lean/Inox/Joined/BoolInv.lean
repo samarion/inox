@@ -1,5 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Typing
+import Inox.FSound
+import Inox.Joined.HeldExpr
 
 /-! Invariants that are Boolean.
 
@@ -18,7 +20,7 @@ open Inox.Semantics
 def boolRes (B : List Id) : Expr → Bool
   | .BooleanLiteral _ | .And _ | .Or _ | .Implies _ _ | .Not _ | .Equals _ _
   | .IsConstructor _ _ | .LessThan _ _ | .GreaterThan _ _ | .LessEquals _ _
-  | .GreaterEquals _ _ | .ElementOfSet _ _ | .BoolForall _ _ => true
+  | .GreaterEquals _ _ | .ElementOfSet _ _ => true
   | .IfExpr _ a b => boolRes B a && boolRes B b
   | .Let _ _ b => boolRes B b
   | .Assume _ b => boolRes B b
@@ -50,10 +52,6 @@ def growN (fs : List FunDef) : Nat → List Id → List Id
   | 0, B => B
   | n + 1, B => growN fs n (growB fs B)
 
-/-- The invariants of the sorts `ss`. -/
-def invNames (ss : List ADTSort) : List Id :=
-  ss.filterMap fun | .Sort _ _ (some f) _ => some f | _ => none
-
 /-- The invariants of the sorts `ss` give Booleans, with the functions whose calls give their
 results. -/
 def invsBool (fs : List FunDef) (ss : List ADTSort) : Bool :=
@@ -73,6 +71,23 @@ def BoolFn (O : Oracle) (P : Program) (f : Id) : Prop :=
 def InvsBool (O : Oracle) : Program → Prop
   | P@(.Program _ _ ss _ _ _) => ∀ s s0 tps f eq,
       lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) → BoolFn O P f
+
+/-- The invariants of the sorts of the program have, in the evaluator of the proofs, the values
+that they have in the semantics: their evaluations go through no assumption of a proposition
+that doesn't hold. -/
+def InvsHeld (O : Oracle) : Program → Prop
+  | P@(.Program _ _ ss _ _ _) => ∀ s s0 tps f eq,
+      lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) → ∀ fuel targs tenv vs r,
+        call O P fuel f targs tenv vs = .Ok r → fcall noGraph O P fuel f targs tenv vs = .Ok r
+
+/-- The predicates of the refinements that values are of, where they are held with the functions
+of `B` (`heldE`), have, in the evaluator of the proofs, the values that they have in the
+semantics. A predicate that isn't held may go through the assumption of a proposition that
+fails, which the semantics goes through and the evaluator of the proofs doesn't
+(`not_refsHeldAll`). -/
+def RefsHeld (O : Oracle) (P : Program) (B : List Id) : Prop :=
+  ∀ E y U p v, O.has_type P E v (.RefinementType y U p) = true → heldE B p = true → ∀ fuel w,
+    eval O P fuel (env_bind E y v) p = .Ok w → feval noGraph O P fuel (env_bind E y v) p = .Ok w
 
 variable {O : Oracle}
 
@@ -110,9 +125,6 @@ theorem eval_boolRes (hO : O.Sound) {P : Program} {B : List Id} {fuel : Int}
   | .BooleanLiteral _, _, _, _, he => by rw [eval] at he; cases he; exact ⟨_, rfl⟩
   | .And _, _, _, _, he => by rw [eval] at he; exact eval_and_bool he
   | .Or _, _, _, _, he => by rw [eval] at he; exact eval_or_bool he
-  | .BoolForall _ _, _, _, _, he => by
-    rw [eval] at he
-    rcases (Inox.Typing.bool_forall_inv hO he).2 with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> exact ⟨_, rfl⟩
   | .IfExpr c a b, env, v, h, he => by
     simp only [boolRes, Bool.and_eq_true] at h
     rw [eval] at he

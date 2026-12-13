@@ -291,6 +291,239 @@ def bvWArm (rec : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool
       rec Γ e (.IfExpr c' (.BVUnsignedToSigned a') (.BVUnsignedToSigned b')) k
     | _, _ => false)
 
+/-- The function and the operand of the test of NaN of the conversion of a floating-point number
+to a bit-vector, as Inox prints it (`fpToBvEnc`), lowered. -/
+def nanTestOf : Expr → Option (Id × Expr)
+  | .IfExpr (.FunctionInvocation g _ [a']) _ _ => some (g, a')
+  | .BVUnsignedToSigned (.IfExpr (.FunctionInvocation g _ [a']) _ _) => some (g, a')
+  | _ => none
+
+/-- The rounding mode of an expression of the input that is one. -/
+def rmOf : Expr → Option RoundingMode
+  | .RoundNearestTiesToEven => some .RNE
+  | .RoundNearestTiesToAway => some .RNA
+  | .RoundTowardPositive => some .RTP
+  | .RoundTowardNegative => some .RTN
+  | .RoundTowardZero => some .RTZ
+  | _ => none
+
+theorem rmOf_spec {e : Expr} {m : RoundingMode} (h : rmOf e = some m) : e = rmExpr m := by
+  unfold rmOf at h
+  split at h <;> cases h <;> rfl
+
+/-- The comparison of floating-point numbers that an expression of the input is, with its
+operands. -/
+def cmpOf : Expr → Option (FpCmp × Expr × Expr)
+  | .FPEquals a b => some (.eq, a, b)
+  | .FPLessThan a b => some (.lt, a, b)
+  | .FPGreaterThan a b => some (.gt, a, b)
+  | .FPLessEquals a b => some (.le, a, b)
+  | .FPGreaterEquals a b => some (.ge, a, b)
+  | _ => none
+
+theorem cmpOf_spec {e a b : Expr} {c : FpCmp} (h : cmpOf e = some (c, a, b)) :
+    e = c.expr a b := by
+  unfold cmpOf at h
+  split at h <;> cases h <;> rfl
+
+/-- The test of a class of floating-point numbers that an expression of the input is, with its
+operand. -/
+def clsOf : Expr → Option (FPClass × Expr)
+  | .FPIsZero a => some (.ZeroClass, a)
+  | .FPIsInfinite a => some (.InfiniteClass, a)
+  | .FPIsNaN a => some (.NaNClass, a)
+  | .FPIsNegative a => some (.NegativeClass, a)
+  | .FPIsPositive a => some (.PositiveClass, a)
+  | .FPIsNormal a => some (.NormalClass, a)
+  | .FPIsSubnormal a => some (.SubnormalClass, a)
+  | _ => none
+
+theorem clsOf_spec {e a : Expr} {c : FPClass} (h : clsOf e = some (c, a)) :
+    e = fpClassExpr c a := by
+  unfold clsOf at h
+  split at h <;> cases h <;> rfl
+
+deriving instance DecidableEq for FPClass
+
+/-- The operation without a rounding mode on a floating-point number that an expression of the
+input is, with its operand. -/
+def fpuOf : Expr → Option (FpU × Expr)
+  | .FPUMinus a => some (.neg, a)
+  | .FPAbs a => some (.abs, a)
+  | _ => none
+
+theorem fpuOf_spec {e a : Expr} {u : FpU} (h : fpuOf e = some (u, a)) : e = u.expr a := by
+  unfold fpuOf at h
+  split at h <;> cases h <;> rfl
+
+/-- The operation without a rounding mode on two floating-point numbers that an expression of the
+input is, with its operands. -/
+def fpbOf : Expr → Option (FpB × Expr × Expr)
+  | .FPMin a b => some (.min, a, b)
+  | .FPMax a b => some (.max, a, b)
+  | _ => none
+
+theorem fpbOf_spec {e a b : Expr} {o : FpB} (h : fpbOf e = some (o, a, b)) :
+    e = o.expr a b := by
+  unfold fpbOf at h
+  split at h <;> cases h <;> rfl
+
+/-- The operation with a rounding mode on a floating-point number that an expression of the
+input is, with its rounding mode and its operand. -/
+def fpruOf : Expr → Option (FpRU × Expr × Expr)
+  | .Sqrt r a => some (.sqrt, r, a)
+  | .FPRound r a => some (.rti, r, a)
+  | _ => none
+
+theorem fpruOf_spec {e r a : Expr} {u : FpRU} (h : fpruOf e = some (u, r, a)) :
+    e = u.expr r a := by
+  unfold fpruOf at h
+  split at h <;> cases h <;> rfl
+
+/-- The operation with a rounding mode on two floating-point numbers that an expression of the
+input is, with its rounding mode and its operands. -/
+def fprbOf : Expr → Option (FpRB × Expr × Expr × Expr)
+  | .FPAdd r a b => some (.add, r, a, b)
+  | .FPSub r a b => some (.sub, r, a, b)
+  | .FPMul r a b => some (.mul, r, a, b)
+  | .FPDiv r a b => some (.div, r, a, b)
+  | _ => none
+
+theorem fprbOf_spec {e r a b : Expr} {o : FpRB} (h : fprbOf e = some (o, r, a, b)) :
+    e = o.expr r a b := by
+  unfold fprbOf at h
+  split at h <;> cases h <;> rfl
+
+/-- The rules of floating-point numbers, which Logos reads as the bit-vectors of their bits
+(`Inox/Opaque.lean`): a literal is lowered to the bit-vector of its bits, a rounding mode to that
+of its code (`rmCode`), and an operation to the call of the function of Logos that stands for it
+on these bits and codes (`S.fps`). The operations whose results are floating-point numbers are of
+formats of at least one bit of exponent and two of significand, where the semantics gives bits of
+the format (`Inox/Lowered/FpRange.lean`). -/
+def fpArm (S : LSig) (rec : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
+    (Γ : Id → Option (Expr × LK)) (e e' : Expr) (k : LK) : Bool :=
+  (match e, e' with
+    | .FPLiteral es ss x, .BVLiteral sg w y =>
+      !sg && w == es + ss && y == fp_canonical es ss x && bitsOk w y && Sub (.fp es ss) k
+    | _, _ => false) ||
+  (match rmOf e, e' with
+    | some m, .BVLiteral sg w c => !sg && w == 3 && c == rmCode m && Sub .rm k
+    | _, _ => false) ||
+  (match cmpOf e, e' with
+    | some (c, a, b), .FunctionInvocation g _ [a', b'] =>
+      match S.fps g with
+      | some (.cmp c' es ss) =>
+        decide (c = c') && rec Γ a a' (.fp es ss) && rec Γ b b' (.fp es ss) && Sub .bool k
+      | _ => false
+    | _, _ => false) ||
+  (match clsOf e, e' with
+    | some (c, a), .FunctionInvocation g _ [a'] =>
+      match S.fps g with
+      | some (.cls c' es ss) => decide (c = c') && rec Γ a a' (.fp es ss) && Sub .bool k
+      | _ => false
+    | _, _ => false) ||
+  (match fpuOf e, e' with
+    | some (u, a), .FunctionInvocation g _ [a'] =>
+      match S.fps g with
+      | some (.un u' es ss) =>
+        decide (u = u') && decide (1 ≤ es ∧ 2 ≤ ss) && rec Γ a a' (.fp es ss) &&
+          Sub (.fp es ss) k
+      | _ => false
+    | _, _ => false) ||
+  (match fpbOf e, e' with
+    | some (o, a, b), .FunctionInvocation g _ [a', b'] =>
+      match S.fps g with
+      | some (.bin o' es ss) =>
+        decide (o = o') && decide (1 ≤ es ∧ 2 ≤ ss) && rec Γ a a' (.fp es ss) &&
+          rec Γ b b' (.fp es ss) && Sub (.fp es ss) k
+      | _ => false
+    | _, _ => false) ||
+  (match fpruOf e, e' with
+    | some (u, r, a), .FunctionInvocation g _ [r', a'] =>
+      match S.fps g with
+      | some (.run u' es ss) =>
+        decide (u = u') && decide (1 ≤ es ∧ 2 ≤ ss) && rec Γ r r' .rm &&
+          rec Γ a a' (.fp es ss) && Sub (.fp es ss) k
+      | _ => false
+    | _, _ => false) ||
+  (match fprbOf e, e' with
+    | some (o, r, a, b), .FunctionInvocation g _ [r', a', b'] =>
+      match S.fps g with
+      | some (.rbin o' es ss) =>
+        decide (o = o') && decide (1 ≤ es ∧ 2 ≤ ss) && rec Γ r r' .rm &&
+          rec Γ a a' (.fp es ss) && rec Γ b b' (.fp es ss) && Sub (.fp es ss) k
+      | _ => false
+    | _, _ => false) ||
+  (match e, e' with
+    | .FPFMA r a b c, .FunctionInvocation g _ [r', a', b', c'] =>
+      match S.fps g with
+      | some (.fma es ss) =>
+        decide (1 ≤ es ∧ 2 ≤ ss) && rec Γ r r' .rm && rec Γ a a' (.fp es ss) &&
+          rec Γ b b' (.fp es ss) && rec Γ c c' (.fp es ss) && Sub (.fp es ss) k
+      | _ => false
+    | _, _ => false) ||
+  (match e, e' with
+    | .FPCast es ss r a, .FunctionInvocation g _ [r', a'] =>
+      match S.fps g with
+      | some (.cast es' ss' e2 s2) =>
+        es == es' && ss == ss' && decide (1 ≤ es ∧ 2 ≤ ss) && rec Γ r r' .rm &&
+          rec Γ a a' (.fp e2 s2) && Sub (.fp es ss) k
+      | some (.ofBv sg w es' ss') =>
+        es == es' && ss == ss' && decide (1 ≤ es ∧ 2 ≤ ss) && rec Γ r r' .rm &&
+          rec Γ a a' (.bv sg w) && Sub (.fp es ss) k
+      | some (.ofReal es' ss') =>
+        es == es' && ss == ss' && decide (1 ≤ es ∧ 2 ≤ ss) && rec Γ r r' .rm &&
+          rec Γ a a' .real && Sub (.fp es ss) k
+      | _ => false
+    | _, _ => false) ||
+  (match e, e' with
+    | .FPFromBinary es ss a, .FunctionInvocation g _ [a'] =>
+      match S.fps g with
+      | some (.fromBits es' ss') =>
+        es == es' && ss == ss' && decide (1 ≤ es ∧ 2 ≤ ss) &&
+          (rec Γ a a' (.bv false (es + ss)) || rec Γ a a' (.bv true (es + ss))) &&
+          Sub (.fp es ss) k
+      | _ => false
+    | _, _ => false) ||
+  (match e, e' with
+    | .FPToReal a, .FunctionInvocation g _ [a'] =>
+      match S.fps g with
+      | some (.toReal es ss) => rec Γ a a' (.fp es ss) && Sub .real k
+      | _ => false
+    | _, _ => false) ||
+  (match e, e' with
+    | .FPToBV w sg r a, .FunctionInvocation g _ [r', a'] =>
+      match S.fps g with
+      | some (.toBv sg' w' es ss) =>
+        !sg && !sg' && w == w' && decide (1 ≤ es ∧ 2 ≤ ss ∧ 0 < w) && rec Γ r r' .rm &&
+          rec Γ a a' (.fp es ss) && Sub (.bv false w) k
+      | _ => false
+    | .FPToBV w sg r a, .BVUnsignedToSigned (.FunctionInvocation g _ [r', a']) =>
+      match S.fps g with
+      | some (.toBv sg' w' es ss) =>
+        sg && sg' && w == w' && decide (1 ≤ es ∧ 2 ≤ ss ∧ 0 < w) && rec Γ r r' .rm &&
+          rec Γ a a' (.fp es ss) && Sub (.bv true w) k
+      | _ => false
+    | _, _ => false) ||
+  (match e, nanTestOf e' with
+    | .FPToBV w sg r a, some (g, a') =>
+      match S.fps g with
+      | some (.cls .NaNClass es ss) =>
+        decide (1 ≤ es ∧ 2 ≤ ss ∧ ss - 1 ≤ fp_bias es ∧ 1 ≤ w) && rec Γ a a' (.fp es ss) &&
+          rec Γ (fpToBvEnc w sg es ss r a) e' k
+      | _ => false
+    | _, _ => false)
+
+/-- The kind that an operand of a proposition is lowered at: any for a proposition, which its
+truth reads, and a primitive value for another expression, whose value is its truth. -/
+def propK (e : Expr) : LK := if Inox.FMono.propForm e = true then .any else .prim
+
+/-- The operands of an operation of the input whose value, on real numbers, is the reduced
+fraction that the semantics makes of their sum, difference, product or quotient (`real`). -/
+def ratBinOf : Expr → Option (Expr × Expr)
+  | .Plus a b | .Minus a b | .Times a b | .Division a b => some (a, b)
+  | _ => none
+
 mutual
 /-- Whether `e` is lowered to `e'` with values of the kind `k`, in at most `n` steps of the
 check. -/
@@ -307,15 +540,17 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       match findVar x 1000 b e' with
       | some a' =>
         (lowersCheck S n Γ a a' .int && lowersCheck S n (bindCtx Γ x (some (a', .int))) b e' k) ||
+        (lowersCheck S n Γ a a' .real && lowersCheck S n (bindCtx Γ x (some (a', .real))) b e' k) ||
         (lowersCheck S n Γ a a' .prim &&
           lowersCheck S n (bindCtx Γ x (some (a', .prim))) b e' k) ||
         (lowersCheck S n Γ a a' .any && lowersCheck S n (bindCtx Γ x (some (a', .any))) b e' k)
       | none => lowersCheck S n (bindCtx Γ x none) b e' k
     | .IntegerLiteral a, .IntegerLiteral b => a == b && Sub .int k
     | .BooleanLiteral a, .BooleanLiteral b => a == b && Sub .bool k
-    | .FractionLiteral a b, .FractionLiteral c d => a == c && b == d && Sub .prim k
+    | .FractionLiteral a b, .FractionLiteral c d => a == c && b == d && Sub .real k
     | .CharLiteral c, .BVLiteral s w x =>
       !s && w == 16 && x == c && decide (0 ≤ c) && decide (c < 65536) && Sub .char k
+    | .UnitLiteral, .Tuple [] => Sub .unit k
     | .BVLiteral s w x, .BVLiteral s' w' x' => s == s' && w == w' && x == x' && Sub .prim k ||
       bvWArm (lowersCheck S n) Γ (.BVLiteral s w x) (.BVLiteral s' w' x') k
     | .BVLiteral s w x, .BVUnsignedToSigned (.BVLiteral s' w' x') =>
@@ -346,10 +581,12 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         | _ => false) ||
       (Sub .int k && lowersCheck S n Γ a a' .int && lowersCheck S n Γ b b' .int) ||
       (Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any) ||
+      (Sub .real k && lowersCheck S n Γ a a' .real && lowersCheck S n Γ b b' .real) ||
       bvWArm (lowersCheck S n) Γ (.Plus a b) (.Plus a' b') k
     | .Minus a b, .Minus a' b' =>
       (Sub .int k && lowersCheck S n Γ a a' .int && lowersCheck S n Γ b b' .int) ||
       (Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any) ||
+      (Sub .real k && lowersCheck S n Γ a a' .real && lowersCheck S n Γ b b' .real) ||
       bvWArm (lowersCheck S n) Γ (.Minus a b) (.Minus a' b') k
     | .Times a b, .Times a' b' =>
       (Sub .int k && lowersCheck S n Γ a a' .int &&
@@ -358,13 +595,16 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         | _ => false) ||
       (Sub .int k && lowersCheck S n Γ a a' .int && lowersCheck S n Γ b b' .int) ||
       (Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any) ||
+      (Sub .real k && lowersCheck S n Γ a a' .real && lowersCheck S n Γ b b' .real) ||
       bvWArm (lowersCheck S n) Γ (.Times a b) (.Times a' b') k
     | .UMinus a, .UMinus a' =>
       (Sub .int k && lowersCheck S n Γ a a' .int) || (Sub .prim k && lowersCheck S n Γ a a' .any) ||
+      (Sub .real k && lowersCheck S n Γ a a' .real) ||
       bvWArm (lowersCheck S n) Γ (.UMinus a) (.UMinus a') k
     | .Division a b, .Division a' b' =>
       (Sub .int k && lowersCheck S n Γ a a' .int && lowersCheck S n Γ b b' .int) ||
-      (Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any)
+      (Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any) ||
+      (Sub .real k && lowersCheck S n Γ a a' .real && lowersCheck S n Γ b b' .real)
     | .Remainder a b, .Remainder a' b' =>
       (Sub .int k && lowersCheck S n Γ a a' .int && lowersCheck S n Γ b b' .int) ||
       (Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any)
@@ -419,6 +659,14 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | some (ks, k0) =>
         lowersCheck S n Γ f f' (.code g) && Sub k0 k && lowersArgs S n Γ es es' ks
       | none => false
+    | .Application (.Variable x) es, .Application f' es' =>
+      match Γ x with
+      | some (_, .fn h m) =>
+        match S.apps h with
+        | some (ks, k0) => ks.length == m &&
+          lowersCheck S n Γ (.Variable x) f' (.fn h m) && Sub k0 k && lowersArgs S n Γ es es' ks
+        | none => false
+      | _ => false
     | .Application (.Lambda ps b) es, e' =>
       lowersCheck S n (betaCtx Γ (param_ids ps) es) b e' k
     | .Application (.FunctionInvocation f _ []) es, e' =>
@@ -468,7 +716,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       match S.ctors c, S.invs c with
       | some c0, some (p, fields, B) => c0 == c' &&
         (match instInv c p fields es 1000 B with
-          | some I => lowersCheck S n Γ I J .any
+          | some I => lowersCheck S n Γ I J .prim
           | none => false) &&
         ((match S.kinds c with
           | some (s, tps0, ks) => closedTys tps && tysEqB (erase_all tps) tps0 && Sub (.data s) k &&
@@ -489,12 +737,26 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           | none => false) ||
           (Sub .any k && lowersCheck S n Γ a a' .any))
       | none => false
-    | .BoolForall [.Param x T] b, .BoolForall [.Param x' T'] b' =>
-      Sub .prim k && S.urefs.isEmpty &&
+    | .Forall [.Param x T] b, .Forall [.Param x' T'] b' =>
+      Sub .any k && S.urefs.isEmpty &&
         match T, T' with
-        | .IntegerType, .IntegerType => lowersCheck S n (forallCtx Γ x x' .int) b b' .any
-        | .BooleanType, .BooleanType => lowersCheck S n (forallCtx Γ x x' .prim) b b' .any
+        | .IntegerType, .IntegerType => lowersCheck S n (forallCtx Γ x x' .int) b b' (propK b)
+        | .BooleanType, .BooleanType => lowersCheck S n (forallCtx Γ x x' .prim) b b' (propK b)
         | _, _ => false
+    | .PropAssume p a, .PropAssume p' a' =>
+      lowersCheck S n Γ p p' (propK p) && lowersCheck S n Γ a a' k
+    | .PropNot a, .PropNot a' => Sub .any k && lowersCheck S n Γ a a' (propK a)
+    | .PropImplies a b, .PropImplies a' b' =>
+      Sub .any k && lowersCheck S n Γ a a' (propK a) && lowersCheck S n Γ b b' (propK b)
+    | .PropEquals a b, .PropEquals a' b' =>
+      Sub .any k && lowersCheck S n Γ a a' (propK a) && lowersCheck S n Γ b b' (propK b)
+    | .PropIf c a b, .PropIf c' a' b' =>
+      Sub .any k && lowersCheck S n Γ c c' (propK c) && lowersCheck S n Γ a a' (propK a) &&
+        lowersCheck S n Γ b b' (propK b)
+    | .PropAnd es, .PropAnd es' => Sub .any k && es.length == es'.length &&
+      (es.zip es').all fun p => lowersCheck S n Γ p.1 p.2 (propK p.1)
+    | .PropOr es, .PropOr es' => Sub .any k && es.length == es'.length &&
+      (es.zip es').all fun p => lowersCheck S n Γ p.1 p.2 (propK p.1)
     | .TupleSelect (.Tuple es) i, e' =>
       match nthE es i with
       | some e => lowersCheck S n Γ e e' k
@@ -599,7 +861,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | some (kk, w) =>
         S.merges g && Sub (.map kk w) k && lowersCheck S n Γ t t' (.set kk) &&
           lowersCheck S n Γ a a' (.map kk w) && lowersCheck S n Γ b b' (.map kk w) &&
-          kk.key && w.key
+          kk.isWrap && w.key
       | none => false
     | .FiniteMap [] d K V, .FunctionInvocation g _ [d'] =>
       match primEK K, primEK V with
@@ -615,7 +877,17 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .FiniteSet es T, .SetAdd t' a' =>
       foldArm S Γ (fun el x x' => lowersCheck S n Γ x x' el.lk) k (.FiniteSet es T)
         (.SetAdd t' a')
-    | e, e' => Sub .prim k && bvArm (lowersCheck S n) Γ e e' || bvWArm (lowersCheck S n) Γ e e' k
+    | .Lambda ps b, .FunctionInvocation c _ [] =>
+      match S.lams c with
+      | some (ps0, b0, h, m, caps) =>
+        exprEq 10000 (.Lambda ps0 b0) (.Lambda ps b) && Sub (.fn h m) k && caps.all fun p =>
+          match Γ p.1 with
+          | some (.FunctionInvocation y [] [], .int) | some (.FunctionInvocation y [] [], .prim)
+          | some (.FunctionInvocation y [] [], .bool) => y == p.2
+          | _ => false
+      | none => false
+    | e, e' => Sub .prim k && bvArm (lowersCheck S n) Γ e e' || bvWArm (lowersCheck S n) Γ e e' k ||
+      fpArm S (lowersCheck S n) Γ e e' k
 
 /-- Whether each of `es` is lowered to the expression of `es'` at its position, with any
 values. -/
@@ -658,8 +930,9 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       Lowers S Γ (.IntegerLiteral n) (.IntegerLiteral n) .int
   | bool {Γ : Id → Option (Expr × LK)} (b : Bool) :
       Lowers S Γ (.BooleanLiteral b) (.BooleanLiteral b) .bool
+  /-- A fraction, which the semantics reduces (`real`). -/
   | frac {Γ : Id → Option (Expr × LK)} (n d : Int) :
-      Lowers S Γ (.FractionLiteral n d) (.FractionLiteral n d) .prim
+      Lowers S Γ (.FractionLiteral n d) (.FractionLiteral n d) .real
   | bvLit {Γ : Id → Option (Expr × LK)} (s : Bool) (w x : Int) :
       Lowers S Γ (.BVLiteral s w x) (.BVLiteral s w x) .prim
   /-- A signed bit-vector, as Logos reads it: the signed view of an unsigned one. -/
@@ -705,6 +978,9 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- A character, as the unsigned bit-vector of 16 bits of its code. -/
   | charLit {Γ : Id → Option (Expr × LK)} {c : Int} (h : 0 ≤ c ∧ c < 65536) :
       Lowers S Γ (.CharLiteral c) (.BVLiteral false 16 c) .char
+  /-- The value of the unit type, as the constructor of `Unit`, which the script reads as the
+  empty tuple. -/
+  | unitLit {Γ : Id → Option (Expr × LK)} : Lowers S Γ .UnitLiteral (.Tuple []) .unit
   /-- The equality of characters, or of values of the unit type, is that of what they are
   lowered to. -/
   | eqConv {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {k : LK} (hk : k = .char ∨ k = .unit)
@@ -810,6 +1086,15 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       Lowers S Γ (.SubString a b c) (.SubString a' b' c') .prim
   | uminus {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .any) :
       Lowers S Γ (.UMinus a) (.UMinus a') .prim
+  /-- A sum, difference, product or quotient of real numbers, which the semantics reduces
+  (`real`): the operation, lowered as a primitive value, of operands that are reduced fractions
+  of positive denominators. -/
+  | ratBin {Γ : Id → Option (Expr × LK)} {e e' a a' b b' : Expr} (h : Lowers S Γ e e' .prim)
+      (ho : ratBinOf e = some (a, b)) (ha : Lowers S Γ a a' .real) (hb : Lowers S Γ b b' .real) :
+      Lowers S Γ e e' .real
+  /-- The negation of a reduced fraction of a positive denominator, which is one. -/
+  | ratNeg {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .real) :
+      Lowers S Γ (.UMinus a) (.UMinus a') .real
   /-- A product of two integers, as Logos reads it. -/
   | timesOne {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .int)
       (hb : Lowers S Γ b b' .int) :
@@ -897,12 +1182,42 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | assume {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK}
       (hp : Lowers S Γ p p' .any) (ha : Lowers S Γ a a' k) :
       Lowers S Γ (.Assume p a) (.Assume p' a') k
-  /-- A universal quantifier over the integers or the Booleans. -/
+  /-- A universal quantifier over the integers or the Booleans: a proposition, whose body is
+  one or has a primitive value. -/
   | forallQ {Γ : Id → Option (Expr × LK)} {x x' : Id} {T : Ty} {k : LK} {b b' : Expr}
       (hT : (T = .IntegerType ∧ k = .int) ∨ (T = .BooleanType ∧ k = .prim))
       (hnr : S.urefs = [])
-      (hb : Lowers S (forallCtx Γ x x' k) b b' .any) :
-      Lowers S Γ (.BoolForall [.Param x T] b) (.BoolForall [.Param x' T] b') .prim
+      (hb : Lowers S (forallCtx Γ x x' k) b b' (propK b)) :
+      Lowers S Γ (.Forall [.Param x T] b) (.Forall [.Param x' T] b') .any
+  /-- An assumption of a proposition. -/
+  | propAssume {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK}
+      (hp : Lowers S Γ p p' (propK p)) (ha : Lowers S Γ a a' k) :
+      Lowers S Γ (.PropAssume p a) (.PropAssume p' a') k
+  /-- The negation of a proposition. -/
+  | propNot {Γ : Id → Option (Expr × LK)} {a a' : Expr}
+      (ha : Lowers S Γ a a' (propK a)) : Lowers S Γ (.PropNot a) (.PropNot a') .any
+  /-- An implication of propositions. -/
+  | propImplies {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr}
+      (ha : Lowers S Γ a a' (propK a)) (hb : Lowers S Γ b b' (propK b)) :
+      Lowers S Γ (.PropImplies a b) (.PropImplies a' b') .any
+  /-- An equivalence of propositions. -/
+  | propEquals {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr}
+      (ha : Lowers S Γ a a' (propK a)) (hb : Lowers S Γ b b' (propK b)) :
+      Lowers S Γ (.PropEquals a b) (.PropEquals a' b') .any
+  /-- A conditional of propositions. -/
+  | propIf {Γ : Id → Option (Expr × LK)} {c c' a a' b b' : Expr}
+      (hc : Lowers S Γ c c' (propK c)) (ha : Lowers S Γ a a' (propK a))
+      (hb : Lowers S Γ b b' (propK b)) :
+      Lowers S Γ (.PropIf c a b) (.PropIf c' a' b') .any
+  /-- Conjunctions and disjunctions of propositions. -/
+  | propAndNil {Γ : Id → Option (Expr × LK)} : Lowers S Γ (.PropAnd []) (.PropAnd []) .any
+  | propAndCons {Γ : Id → Option (Expr × LK)} {a a' : Expr} {es es' : List Expr}
+      (ha : Lowers S Γ a a' (propK a)) (hr : Lowers S Γ (.PropAnd es) (.PropAnd es') .any) :
+      Lowers S Γ (.PropAnd (a :: es)) (.PropAnd (a' :: es')) .any
+  | propOrNil {Γ : Id → Option (Expr × LK)} : Lowers S Γ (.PropOr []) (.PropOr []) .any
+  | propOrCons {Γ : Id → Option (Expr × LK)} {a a' : Expr} {es es' : List Expr}
+      (ha : Lowers S Γ a a' (propK a)) (hr : Lowers S Γ (.PropOr es) (.PropOr es') .any) :
+      Lowers S Γ (.PropOr (a :: es)) (.PropOr (a' :: es')) .any
   | tupleNil {Γ : Id → Option (Expr × LK)} : Lowers S Γ (.Tuple []) (.Tuple []) (.tuple [])
   | tupleCons {Γ : Id → Option (Expr × LK)} {e e' : Expr} {es es' : List Expr} {k : LK}
       {ks : List LK} (he : Lowers S Γ e e' k)
@@ -920,6 +1235,12 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       {tps' : List Ty} {es es' : List Expr} (hf : Lowers S Γ f f' (.code g))
       (hg : S.apps g = some (ks, k)) (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
       Lowers S Γ (.Application f es) (.FunctionInvocation g tps' (f' :: es')) k
+  /-- An application of a function value of the kind `.fn h n`, which is lowered to a closure
+  that applies it through `h` (`mkClo`): the application of the closure to the arguments. -/
+  | appFn {Γ : Id → Option (Expr × LK)} {f f' : Expr} {h : Id} {n : Nat} {ks : List LK} {k : LK}
+      {es es' : List Expr} (hf : Lowers S Γ f f' (.fn h n)) (hg : S.apps h = some (ks, k))
+      (hn : ks.length = n) (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
+      Lowers S Γ (.Application f es) (.Application f' es') k
   /-- The application of a lambda: its body, where its parameters are its arguments, variables
   or integers, and the variables that it captures are those of `Γ`. -/
   | beta {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr} {es : List Expr} {e' : Expr}
@@ -1008,7 +1329,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | adtInv {Γ : Id → Option (Expr × LK)} {c c' p : Id} {fields : List Param} {B I J : Expr}
       {n : Nat} {ks : List LK} {k : LK} {tps tps' : List Ty} {es es' : List Expr}
       (hc : S.ctors c = some c') (hv : S.invs c = some (p, fields, B))
-      (hI : instInv c p fields es n B = some I) (hi : Lowers S Γ I J .any)
+      (hI : instInv c p fields es n B = some I) (hi : Lowers S Γ I J .prim)
       (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks))
       (hk : k = .any ∨ ∃ s tps0, k = .data s ∧ S.kinds c = some (s, tps0, ks) ∧
         closedTys tps = true ∧ erase_all tps = tps0)
@@ -1109,7 +1430,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- A merge of maps, lowered to a call of a function that evaluates to the merge of its
   arguments (`MergeOk`). -/
   | mapMerge {Γ : Id → Option (Expr × LK)} {t t' a a' b b' : Expr} {kk w : EK} {g : Id}
-      {tps : List Ty} (hg : S.merges g = true) (hkk : kk.key = true) (hw : w.key = true)
+      {tps : List Ty} (hg : S.merges g = true) (hkk : kk.isWrap = true) (hw : w.key = true)
       (ht : Lowers S Γ t t' (.set kk)) (ha : Lowers S Γ a a' (.map kk w))
       (hb : Lowers S Γ b b' (.map kk w)) :
       Lowers S Γ (.MapMerge t a b) (.FunctionInvocation g tps [t', a', b']) (.map kk w)
@@ -1118,6 +1439,120 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | constMap {Γ : Id → Option (Expr × LK)} {d d' : Expr} {K V : Ty} {kk w : EK} {g : Id}
       {tps : List Ty} (hg : S.consts g = true) (hd : Lowers S Γ d d' w.lk) :
       Lowers S Γ (.FiniteMap [] d K V) (.FunctionInvocation g tps [d']) (.map kk w)
+  /-- A floating-point literal, lowered to the bit-vector of its bits, as Logos reads
+  floating-point numbers (`Inox/Opaque.lean`). -/
+  | fpLit {Γ : Id → Option (Expr × LK)} {e s x : Int}
+      (h : 0 < e + s ∧ 0 ≤ fp_canonical e s x ∧ fp_canonical e s x < 2 ^ (e + s).toNat) :
+      Lowers S Γ (.FPLiteral e s x) (.BVLiteral false (e + s) (fp_canonical e s x)) (.fp e s)
+  /-- A rounding mode, lowered to the bit-vector of its code. -/
+  | rmLit {Γ : Id → Option (Expr × LK)} (m : RoundingMode) :
+      Lowers S Γ (rmExpr m) (.BVLiteral false 3 (rmCode m)) .rm
+  /-- A comparison of floating-point numbers, lowered to a call of a function that evaluates to
+  it on the bits of its arguments (`FpOk`). -/
+  | fpCmp {Γ : Id → Option (Expr × LK)} {c : FpCmp} {e s : Int} {g : Id} {tps : List Ty}
+      {a a' b b' : Expr} (hg : S.fps g = some (.cmp c e s)) (ha : Lowers S Γ a a' (.fp e s))
+      (hb : Lowers S Γ b b' (.fp e s)) :
+      Lowers S Γ (c.expr a b) (.FunctionInvocation g tps [a', b']) .bool
+  /-- A test of a class of floating-point numbers, lowered to a call of a function that evaluates
+  to it on the bits of its argument (`FpOk`). -/
+  | fpCls {Γ : Id → Option (Expr × LK)} {c : FPClass} {e s : Int} {g : Id} {tps : List Ty}
+      {a a' : Expr} (hg : S.fps g = some (.cls c e s)) (ha : Lowers S Γ a a' (.fp e s)) :
+      Lowers S Γ (fpClassExpr c a) (.FunctionInvocation g tps [a']) .bool
+  /-- An operation without a rounding mode on a floating-point number, lowered to a call of a
+  function that evaluates to it on the bits of its argument (`FpOk`). -/
+  | fpUn {Γ : Id → Option (Expr × LK)} {u : FpU} {e s : Int} {g : Id} {tps : List Ty}
+      {a a' : Expr} (hg : S.fps g = some (.un u e s)) (hes : 1 ≤ e ∧ 2 ≤ s)
+      (ha : Lowers S Γ a a' (.fp e s)) :
+      Lowers S Γ (u.expr a) (.FunctionInvocation g tps [a']) (.fp e s)
+  /-- An operation without a rounding mode on two floating-point numbers, lowered to a call of a
+  function that evaluates to it on the bits of its arguments (`FpOk`). -/
+  | fpBin {Γ : Id → Option (Expr × LK)} {o : FpB} {e s : Int} {g : Id} {tps : List Ty}
+      {a a' b b' : Expr} (hg : S.fps g = some (.bin o e s)) (hes : 1 ≤ e ∧ 2 ≤ s)
+      (ha : Lowers S Γ a a' (.fp e s)) (hb : Lowers S Γ b b' (.fp e s)) :
+      Lowers S Γ (o.expr a b) (.FunctionInvocation g tps [a', b']) (.fp e s)
+  /-- An operation with a rounding mode on a floating-point number, lowered to a call of a
+  function that evaluates to it on the code of the rounding mode and the bits of its argument
+  (`FpOk`). -/
+  | fpRUn {Γ : Id → Option (Expr × LK)} {u : FpRU} {e s : Int} {g : Id} {tps : List Ty}
+      {r r' a a' : Expr} (hg : S.fps g = some (.run u e s)) (hes : 1 ≤ e ∧ 2 ≤ s)
+      (hr : Lowers S Γ r r' .rm) (ha : Lowers S Γ a a' (.fp e s)) :
+      Lowers S Γ (u.expr r a) (.FunctionInvocation g tps [r', a']) (.fp e s)
+  /-- An operation with a rounding mode on two floating-point numbers, lowered to a call of a
+  function that evaluates to it on the code of the rounding mode and the bits of its arguments
+  (`FpOk`). -/
+  | fpRBin {Γ : Id → Option (Expr × LK)} {o : FpRB} {e s : Int} {g : Id} {tps : List Ty}
+      {r r' a a' b b' : Expr} (hg : S.fps g = some (.rbin o e s)) (hes : 1 ≤ e ∧ 2 ≤ s)
+      (hr : Lowers S Γ r r' .rm) (ha : Lowers S Γ a a' (.fp e s))
+      (hb : Lowers S Γ b b' (.fp e s)) :
+      Lowers S Γ (o.expr r a b) (.FunctionInvocation g tps [r', a', b']) (.fp e s)
+  /-- A fused multiplication and addition of floating-point numbers, lowered to a call of a
+  function that evaluates to it on the code of the rounding mode and the bits of its arguments
+  (`FpOk`). -/
+  | fpFma {Γ : Id → Option (Expr × LK)} {e s : Int} {g : Id} {tps : List Ty}
+      {r r' a a' b b' c c' : Expr} (hg : S.fps g = some (.fma e s)) (hes : 1 ≤ e ∧ 2 ≤ s)
+      (hr : Lowers S Γ r r' .rm) (ha : Lowers S Γ a a' (.fp e s))
+      (hb : Lowers S Γ b b' (.fp e s)) (hc : Lowers S Γ c c' (.fp e s)) :
+      Lowers S Γ (.FPFMA r a b c) (.FunctionInvocation g tps [r', a', b', c']) (.fp e s)
+  /-- A conversion of a floating-point number to another format, lowered to a call of a function
+  that evaluates to it on the code of the rounding mode and the bits of its argument (`FpOk`). -/
+  | fpCast {Γ : Id → Option (Expr × LK)} {e s e2 s2 : Int} {g : Id} {tps : List Ty}
+      {r r' a a' : Expr} (hg : S.fps g = some (.cast e s e2 s2)) (hes : 1 ≤ e ∧ 2 ≤ s)
+      (hr : Lowers S Γ r r' .rm) (ha : Lowers S Γ a a' (.fp e2 s2)) :
+      Lowers S Γ (.FPCast e s r a) (.FunctionInvocation g tps [r', a']) (.fp e s)
+  /-- A conversion of a bit-vector to a floating-point number, lowered to a call of a function
+  that evaluates to it on the code of the rounding mode and the bits of its argument (`FpOk`). -/
+  | fpOfBv {Γ : Id → Option (Expr × LK)} {sg : Bool} {w e s : Int} {g : Id} {tps : List Ty}
+      {r r' a a' : Expr} (hg : S.fps g = some (.ofBv sg w e s)) (hes : 1 ≤ e ∧ 2 ≤ s)
+      (hr : Lowers S Γ r r' .rm) (ha : Lowers S Γ a a' (.bv sg w)) :
+      Lowers S Γ (.FPCast e s r a) (.FunctionInvocation g tps [r', a']) (.fp e s)
+  /-- A conversion of a real number to a floating-point number, lowered to a call of a function
+  that evaluates to it on the code of the rounding mode and the real number (`FpOk`). -/
+  | fpOfReal {Γ : Id → Option (Expr × LK)} {e s : Int} {g : Id} {tps : List Ty}
+      {r r' a a' : Expr} (hg : S.fps g = some (.ofReal e s)) (hes : 1 ≤ e ∧ 2 ≤ s)
+      (hr : Lowers S Γ r r' .rm) (ha : Lowers S Γ a a' .real) :
+      Lowers S Γ (.FPCast e s r a) (.FunctionInvocation g tps [r', a']) (.fp e s)
+  /-- The floating-point number of bits, lowered to a call of a function that evaluates to it on
+  the bits (`FpOk`). -/
+  | fpFromBits {Γ : Id → Option (Expr × LK)} {sg : Bool} {e s : Int} {g : Id} {tps : List Ty}
+      {a a' : Expr} (hg : S.fps g = some (.fromBits e s)) (hes : 1 ≤ e ∧ 2 ≤ s)
+      (ha : Lowers S Γ a a' (.bv sg (e + s))) :
+      Lowers S Γ (.FPFromBinary e s a) (.FunctionInvocation g tps [a']) (.fp e s)
+  /-- The real number of a floating-point number, lowered to a call of a function that evaluates
+  to it on its bits (`FpOk`). -/
+  | fpToReal {Γ : Id → Option (Expr × LK)} {e s : Int} {g : Id} {tps : List Ty} {a a' : Expr}
+      (hg : S.fps g = some (.toReal e s)) (ha : Lowers S Γ a a' (.fp e s)) :
+      Lowers S Γ (.FPToReal a) (.FunctionInvocation g tps [a']) .real
+  /-- A conversion of a floating-point number to an unsigned bit-vector, lowered to a call of a
+  function that evaluates to it on the code of the rounding mode and the bits of its argument
+  (`FpOk`). -/
+  | fpToBvU {Γ : Id → Option (Expr × LK)} {w e s : Int} {g : Id} {tps : List Ty}
+      {r r' a a' : Expr} (hg : S.fps g = some (.toBv false w e s)) (hes : 1 ≤ e ∧ 2 ≤ s ∧ 0 < w)
+      (hr : Lowers S Γ r r' .rm) (ha : Lowers S Γ a a' (.fp e s)) :
+      Lowers S Γ (.FPToBV w false r a) (.FunctionInvocation g tps [r', a']) (.bv false w)
+  /-- A conversion of a floating-point number to a signed bit-vector, lowered to the signed
+  bit-vector of a call of a function that evaluates to its bits on the code of the rounding mode
+  and the bits of its argument (`FpOk`). -/
+  | fpToBvS {Γ : Id → Option (Expr × LK)} {w e s : Int} {g : Id} {tps : List Ty}
+      {r r' a a' : Expr} (hg : S.fps g = some (.toBv true w e s)) (hes : 1 ≤ e ∧ 2 ≤ s ∧ 0 < w)
+      (hr : Lowers S Γ r r' .rm) (ha : Lowers S Γ a a' (.fp e s)) :
+      Lowers S Γ (.FPToBV w true r a)
+        (.BVUnsignedToSigned (.FunctionInvocation g tps [r', a'])) (.bv true w)
+  /-- A conversion of a floating-point number to a bit-vector, lowered as Inox prints it, guarded
+  by its saturation (`fpToBvEnc`), which agrees with it where the integers of `s` bits are numbers
+  of the format (`Inox/Lowered/FpToInt.lean`). -/
+  | fpToBvEnc {Γ : Id → Option (Expr × LK)} {w e s : Int} {sg : Bool} {r a a' e' : Expr} {k : LK}
+      (hes : 1 ≤ e ∧ 2 ≤ s ∧ s - 1 ≤ fp_bias e ∧ 1 ≤ w) (ha : Lowers S Γ a a' (.fp e s))
+      (h : Lowers S Γ (fpToBvEnc w sg e s r a) e' k) :
+      Lowers S Γ (.FPToBV w sg r a) e' k
+  /-- A lambda whose closures the query names by the constant `c`, read as a call of a function
+without parameters: its value applies the code of the lambda's closures through `h` (`mkClo`).
+Each variable of primitive values that it captures is lowered to the call of a constant, whose
+value doesn't depend on the environment. -/
+  | lam {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr} {c h : Id} {n : Nat}
+      {caps : List (Id × Id)} {tps : List Ty} (hl : S.lams c = some (ps, b, h, n, caps))
+      (hcap : ∀ p ∈ caps, ∃ k, Γ p.1 = some (.FunctionInvocation p.2 [] [], k) ∧
+        (k = .int ∨ k = .prim ∨ k = .bool)) :
+      Lowers S Γ (.Lambda ps b) (.FunctionInvocation c tps []) (.fn h n)
 
 /-- The variables of the body of a function: its parameters `params`, which are the parameters
 `params'` of the function that it is lowered to, of the kinds `ks`. -/
