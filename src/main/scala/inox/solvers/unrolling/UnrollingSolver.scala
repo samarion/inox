@@ -78,6 +78,11 @@ object optModelFinding      extends IntOptionDef("model-finding", 0, "<PosInt> |
   })
 }
 
+// Scala 3.10.0 and 3.10.1 cannot read the TASTy file of a top-level class that ends with the `abstract`
+// modifier when the file holds between 1920 and 2047 names, which is the case of this class
+// (scala/scala3#27256, fixed in Scala 3.10.2). An annotation comes after the modifiers in the file: this
+// one silences no warning. To remove when Inox and its clients compile with Scala 3.10.2 or later.
+@scala.annotation.nowarn("msg=scala/scala3#27256")
 abstract class AbstractUnrollingSolver private
   (override val program: Program,
    override val context: Context)
@@ -641,6 +646,9 @@ abstract class AbstractUnrollingSolver private
         // The models of functions are conditionals over their arguments, and their default values
         // are chosen in their codomains (see `defaultValue`)
         case (Let(vd, value, body), tpe) => Let(vd, value, rec(body, tpe)).copiedFrom(body)
+        // Where functions are partial, the models of functions fail where they aren't pinned (see
+        // `defaultValue`), and a failure lies in every type, as the instances of a pi type that fail
+        case (Error(_, _), _) if templates.modes.partialFunctions => BooleanLiteral(true)
         case (IfExpr(cond, thenn, elze), tpe) => IfExpr(cond, rec(thenn, tpe), rec(elze, tpe)).copiedFrom(e)
         // The default values of the models of functions are solved for in their refined codomains
         // (see `defaultValue`)
@@ -989,9 +997,14 @@ abstract class AbstractUnrollingSolver private
      * doesn't apply it to. It must lie in the codomain `to` (in terms of `params`) for all arguments
      * in the domain, so a refined codomain is given by a call to a fresh uninterpreted function of
      * the parameters, whose result is in `{r: to | domain ==> r in to}`.
-     * Function-typed parameters can't be checked by an expression, so they're assumed in the domain. */
+     * Function-typed parameters can't be checked by an expression, so they're assumed in the domain.
+     * Where functions are partial, a refined codomain is instead given by an error: the function
+     * fails where the model doesn't pin it, as a function in a pi type may, so that the
+     * quantifiers whose domains apply it don't range there (model validation accepts the error in
+     * every type, see `typing`). */
     def defaultValue(params: Seq[ValDef], paramTypes: Seq[Type], to: Type): Option[Expr] =
-      Option.when(to != to.getType) {
+      if (to != to.getType && templates.modes.partialFunctions) Some(Error(to, "Application of a partial function"))
+      else Option.when(to != to.getType) {
         val domain = andJoin((params zip paramTypes).collect {
           case (vd, tpe) if isFirstOrder(tpe) => refinementsOf(vd.toVariable, tpe)
         })
