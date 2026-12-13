@@ -142,7 +142,7 @@ theorem semOnly_setConst {means : Term → SmtModel → Prop} {st : Step} {assum
     simp only [eo_to_smt_mkImp, mentions, Bool.or_eq_false_iff] at hm
     rw [eval_setConst hs M v _ hm.2, hkept.2 M s T v hs hfresh]
     exact h
-  all_goals exact Step.only_setConst hsub hs hfresh v h
+  all_goals exact Step.only_setConst (M := M) hsub hs hfresh v h
 
 /-- The step can follow `assums`, and the steps `done` before it, among the models that `Good`
 selects, where the targets of `Enables` steps have the meanings `means`: a fact holds in each of
@@ -197,6 +197,7 @@ theorem extends_sem (hty : LogosTyping) {Good : SmtModel → Prop}
       obtain ⟨M', hM', hr, hiff⟩ := enables_extends_means hty hsat hc hs hfresh
         (fun b hb => hparts b hb) (fun b hb => hbool _ ⟨b, hb, rfl⟩) (means c M)
         (fun b hb hbv => hP M hgood hsat (fun st0 h0 => (hdone st0 h0).2.2) b hb hbv)
+      simp only [Step.const] at hc hr hiff
       refine ⟨M', good_of_reinterprets hk hgood hr, hM', ⟨hne, hmk⟩, ?_, hkeep M' hf hr⟩
       · show _ ↔ _
         rw [hiff]
