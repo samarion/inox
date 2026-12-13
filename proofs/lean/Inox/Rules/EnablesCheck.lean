@@ -176,45 +176,85 @@ def callsBefore (cands : List (SmtTerm × SmtTerm)) (c : Term) (assums : List Te
   cands.all fun q => !decide (q.1 = __eo_to_smt c) ||
     (addConsts [] q.2).all fun p => assums.any fun a => mentions p.1 p.2 (__eo_to_smt a)
 
+/-- Whether the target `c` is one of `cyc`, those that mean that the calls they guard give values
+rather than that their blockers hold (`cycTargets`). -/
+def isCyc (cyc : List SmtTerm) (c : Term) : Bool := cyc.contains (__eo_to_smt c)
+
 /-- The definitions of the `define` steps of `done`. -/
 def doneDefs (done : List Step) : List (SmtTerm × SmtTerm) :=
   done.filterMap fun st => match st with
     | .define c rhs => some (__eo_to_smt c, __eo_to_smt rhs)
     | _ => none
 
-/-- What the check reads of the steps `done` before a target: their definitions, and no
-activation literals, nor the literals of the base, which may be steps of their own. -/
-def pathsSem (r : TermSteps) (done : List Step) : Paths :=
-  { pathsOf r with defs := doneDefs done, enab := [], K0 := [] }
-
-/-- The targets of the `Enables` steps of `done`. -/
-def doneTargets (done : List Step) : List SmtTerm :=
+/-- The targets of the `Enables` steps of `done` that are not of `cyc`, with their blockers. -/
+def doneEnab (cyc : List SmtTerm) (done : List Step) : List (SmtTerm × List SmtTerm) :=
   done.filterMap fun st => match st with
-    | .enables c _ => some (__eo_to_smt c)
+    | .enables c bs => if isCyc cyc c then none else some (__eo_to_smt c, bs.map __eo_to_smt)
     | _ => none
 
-/-- The pairs of `cands` whose activation literal is a target of `done`. -/
-def candsOf (cands : List (SmtTerm × SmtTerm)) (done : List Step) : List (SmtTerm × SmtTerm) :=
-  cands.filter fun q => (doneTargets done).contains q.1
+/-- What the check reads of the steps `done` before a target: their definitions and the targets
+that mean their blockers, and not the literals of the base, which may be steps of their own. -/
+def pathsSem (r : TermSteps) (cyc : List SmtTerm) (done : List Step) : Paths :=
+  { pathsOf r with defs := doneDefs done, enab := doneEnab cyc done, K0 := [] }
+
+/-- The targets of the `Enables` steps of `done` that are of `cyc`. -/
+def doneTargets (cyc : List SmtTerm) (done : List Step) : List SmtTerm :=
+  done.filterMap fun st => match st with
+    | .enables c _ => if isCyc cyc c then some (__eo_to_smt c) else none
+    | _ => none
+
+/-- The pairs of `cands` whose activation literal is a target of `done` of `cyc`. -/
+def candsOf (cands : List (SmtTerm × SmtTerm)) (cyc : List SmtTerm) (done : List Step) :
+    List (SmtTerm × SmtTerm) :=
+  cands.filter fun q => (doneTargets cyc done).contains q.1
 
 /-- Under each blocker of `bs`, evaluation goes through each call that `c` guards, with the
-definitions of `done` and the calls that their targets guard. -/
-def enablesSemB (r : TermSteps) (cands : List (SmtTerm × SmtTerm)) (done : List Step) (c : Term)
-    (bs : List Term) : Bool :=
-  let p := pathsSem r done
-  let J := candsOf cands done
+definitions and the targets of `done`, and the calls that the targets of `cyc` among them guard. -/
+def enablesSemB (r : TermSteps) (cands : List (SmtTerm × SmtTerm)) (cyc : List SmtTerm)
+    (done : List Step) (c : Term) (bs : List Term) : Bool :=
+  let p := pathsSem r cyc done
+  let J := candsOf cands cyc done
   cands.all fun q => !decide (q.1 = __eo_to_smt c) ||
     bs.all fun b => reachedBy p.eqs p.base p.alls J (p.under (__eo_to_smt b)) q.2
 
+/-- Whether the constants of `ts` are among those of `assums`. -/
+def termsBefore (ts assums : List Term) : Bool :=
+  ts.all fun t => (addConsts [] (__eo_to_smt t)).all fun p =>
+    assums.any fun a => mentions p.1 p.2 (__eo_to_smt a)
+
+/-- The targets of the `Enables` steps of `sts`. -/
+def targetsOf (sts : List Step) : List Term :=
+  sts.filterMap fun st => match st with
+    | .enables c _ => some c
+    | _ => none
+
 /-- The check of each `Enables` step of `sts`, given the steps `done` and the clauses `assums`
-before it: it has blockers, its calls' constants are those of `assums`, and `enablesSemB`. -/
-def enablesSemAll (r : TermSteps) (cands : List (SmtTerm × SmtTerm)) :
+before it: it has blockers; a target of `cyc` has its calls' constants among those of `assums`
+and `enablesSemB`, and any other has its blockers' constants among them. -/
+def enablesSemAll (r : TermSteps) (cands : List (SmtTerm × SmtTerm)) (cyc : List SmtTerm) :
     List Step → List Term → List Step → Bool
   | _, _, [] => true
   | done, assums, st :: sts =>
     (match st with
-      | .enables c bs => !bs.isEmpty && callsBefore cands c assums && enablesSemB r cands done c bs
+      | .enables c bs => !bs.isEmpty && (if isCyc cyc c then
+          callsBefore cands c assums && enablesSemB r cands cyc done c bs
+        else termsBefore bs assums)
       | _ => true) &&
-    enablesSemAll r cands (done ++ [st]) (assums ++ st.clauses) sts
+    enablesSemAll r cands cyc (done ++ [st]) (assums ++ st.clauses) sts
+
+/-- The check of the `Enables` steps of `r`, with the calls that the activation literals guard
+(`callCands`): the targets are distinct, and `enablesSemAll`. -/
+def enablesCheck (r : TermSteps) : Bool :=
+  decide (targetsOf r.fresh).Nodup && enablesSemAll r (callCands r) (cycTargets r) [] r.base r.fresh
+
+/-- A fact `(=> b c)` of a target of `cycTargets` under whose blocker evaluation goes through each
+call that the target guards, with all the steps. -/
+def cyclicFactB (r : TermSteps) (t : Term) : Bool :=
+  match t with
+  | .Apply (.Apply (.UOp .imp) b) c =>
+    isCyc (cycTargets r) c && r.fresh.any (fun st => match st with
+      | .enables c' _ => decide (c' = c)
+      | _ => false) && enablesSemB r (callCands r) (cycTargets r) r.fresh c [b]
+  | _ => false
 
 end Inox.Rules

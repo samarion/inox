@@ -14,7 +14,7 @@ translation identifies are the same value in the model.
 The lemmas need the arguments of the equalities to be values of their type, which is what a call
 that gives a value has (`Called`). The blocker of a `Symmetry` rule is the start of the equality's
 template, which guards its call: where it holds, the call gives a value (`callMeans`), and
-`symmetry_fact` concludes the rule. A `Reflexivity` rule has no blocker, so it can only hold where
+`symmetry_fact_inv` concludes the rule from the activation literals that guard calls (`Inv`). A `Reflexivity` rule has no blocker, so it can only hold where
 its terms are values of their type: `reflexivity_eval` is that case, and the reflexivities stay
 the defining equations that `reflexivities` gives.
 -/
@@ -188,23 +188,20 @@ theorem symmetry_fact (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     rw [h12, h21, ← symmetry_eval hcalls hlaws hname hc]
     exact eval_eq_refl _
 
-/-- `symmetry_fact` in the models where each target holds exactly where the calls it guards give
-values, for a blocker that is the target of an `Enables` step and guards the call `eq12`. -/
-theorem symmetry_fact_sem (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+/-- `symmetry_fact` where the blocker is the activation literal of a pair of `J`, which guards the
+call `eq12`, and the literals of `J` imply that the calls they guard give values (`Inv`), as the
+start of the equality's template does. -/
+theorem symmetry_fact_inv (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     (hcalls : ∀ m, CallsOk G O P D S m M) {eqs : List Id} (hlaws : EqLaws G O P D S eqs)
     {a : native_String} {A : SmtType} {u1 u2 : SmtTerm}
     (hname : ∀ s ∈ S, nm s.name = a → s.name ∈ eqs) {q eq12 eq21 : Term}
     (h12 : __eo_to_smt eq12 = spine (.UConst a A) [u1, u2])
     (h21 : __eo_to_smt eq21 = spine (.UConst a A) [u2, u1])
     (hbool : __smtx_typeof (__eo_to_smt (mkImp q (Extend.mkEq eq12 eq21))) = SmtType.Bool)
-    {sts : List Step} {cands : List (SmtTerm × SmtTerm)} {bs : List Term}
-    (hst : Step.enables q bs ∈ sts) (hcand : (__eo_to_smt q, __eo_to_smt eq12) ∈ cands)
-    (hsem : ∀ st ∈ sts, SemOnly (callMeans G O P D S cands) st M) :
-    __smtx_model_eval M (__eo_to_smt (mkImp q (Extend.mkEq eq12 eq21))) = SmtValue.Boolean true := by
-  have h := hsem _ hst
-  simp only [SemOnly] at h
-  exact symmetry_fact hty hwf hcalls hlaws hname h12 h21 hbool fun hqv =>
-    h.mp hqv _ hcand rfl
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
+    (hq : (__eo_to_smt q, __eo_to_smt eq12) ∈ J) :
+    __smtx_model_eval M (__eo_to_smt (mkImp q (Extend.mkEq eq12 eq21))) = SmtValue.Boolean true :=
+  symmetry_fact hty hwf hcalls hlaws hname h12 h21 hbool fun hqv => hJ _ hq hqv
 
 end Equality
 
