@@ -35,6 +35,8 @@ open Inox.Semantics
 
 set_option linter.unusedSectionVars false
 
+variable [FunTyping] [FunCodes]
+
 /-! ## The constants of a term -/
 
 set_option linter.internalConstructors false in
