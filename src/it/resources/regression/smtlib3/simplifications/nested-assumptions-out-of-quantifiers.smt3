@@ -1,0 +1,23 @@
+; Assumptions lifted out of a quantifier (`lift-assumptions`): one, a chain of nested ones, and one
+; under a quantifier of several parameters. They are only lifted once the front-end has checked
+; them: otherwise, a quantifier whose instances fail holds, as a pi type does (see
+; `partial-operations/quantifiers-with-failing-instances.smt3`)
+(set-option :assume-checked true)
+(declare-const x Int)
+(declare-const y Int)
+(set-info :status unsat)
+(push 1)
+(assert (forall ((z Int)) (assume (> x 0) (> (+ z x) z))))
+(assert (< x 0))
+(check-sat)
+(pop 1)
+(push 1)
+(assert (assume (> y 5) (forall ((z Int)) (assume (> x 0) (assume (> y 0) (> (+ (+ z x) y) z))))))
+(assert (< x 0))
+(check-sat)
+(pop 1)
+(push 1)
+(assert (assume (> y 5) (forall ((z Int) (w Int)) (assume (> x 0) (> (+ (+ z w) x) (+ z w))))))
+(assert (< x 0))
+(check-sat)
+(pop 1)
