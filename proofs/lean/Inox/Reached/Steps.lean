@@ -225,7 +225,8 @@ theorem allBodies_ok {Γ : List (Id × Ty)} {env : Env} {qs : List Expr}
 /-- A model of the clauses of the steps where the calls and the variables agree, and where the
 activation literals hold only as their blockers do, is one that the check is about. -/
 theorem ctx_of {Γ : List (Id × Ty)} {env : Env} (hty : LogosTyping) {r : TermSteps}
-    {M : SmtModel} (hA : Agrees G O P D S Γ env M) (honly : ∀ st ∈ r.fresh, st.Only M)
+    {M : SmtModel} (hA : Agrees G O P D S Γ env M)
+    (honly : ∀ st ∈ r.fresh, __eo_to_smt st.const ∉ cycTargets r → st.Only M)
     {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums) (hsat : Satisfies M assums)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
@@ -271,8 +272,12 @@ theorem ctx_of {Γ : List (Id × Ty)} {env : Env} (hty : LogosTyping) {r : TermS
     obtain ⟨st, hst, hq⟩ := hq
     cases st <;> simp only [Option.some.injEq, reduceCtorEq] at hq
     case enables c bs =>
-      subst hq
-      obtain ⟨b, hb, hbv⟩ := honly _ hst (by intro h0; simp [h0] at hne) hv
+      by_cases hc : (cycTargets r).contains (__eo_to_smt c) = true
+      · rw [if_pos hc] at hq; cases hq
+      rw [if_neg hc] at hq
+      cases hq
+      obtain ⟨b, hb, hbv⟩ := honly _ hst
+        (fun h => hc (List.contains_iff_mem.mpr h)) (by intro h0; simp [h0] at hne) hv
       exact ⟨_, List.mem_map_of_mem hb, hbv⟩
   known := kSound_baseLits hty hsat.1 fun t ht => hsat.2 t (hsub ht)
   eqs := hE
@@ -2682,7 +2687,7 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
     Holds (fun M => Agrees G O P D S Γ env M ∧ ∀ st ∈ r.fresh, st.Only M) assums t := by
   subst hDr
   intro M ⟨hA, honly⟩ hsat
-  have hM := ctx_of hty hA honly hsub hsat hbase
+  have hM := ctx_of hty hA (fun st h _ => honly st h) hsub hsat hbase
     (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
     (by subst hSr hΓr; exact allBodies_ok hqs)
   have hJ := inv_callsL hO hty hS hP hEnv rfl hSr hE hM hLc
@@ -3150,7 +3155,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
           split at hc
           · cases hc
           · subst hDr hSr hΓr
-            have hM := ctx_of hty hG.1 hG.2 hsub hsat hbase
+            have hM := ctx_of hty hG.1 (fun st h _ => hG.2 st h) hsub hsat hbase
               (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
               (allBodies_ok hqs)
             have hJ := inv_guardedCalls hO hty hS hP hEnv rfl rfl hE hM
@@ -3197,7 +3202,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       rcases List.mem_append.mp hc with hc | hc
       swap
       · subst hDr hSr hΓr
-        have hM := ctx_of hty hG.1 hG.2 hsub hsat hbase
+        have hM := ctx_of hty hG.1 (fun st h _ => hG.2 st h) hsub hsat hbase
           (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
           (allBodies_ok hqs)
         have hJ := inv_guardedCalls hO hty hS hP hEnv rfl rfl hE hM
@@ -3279,7 +3284,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     · exact entailedBy_sound hty (eqs := []) (fun e he => by cases he) hsat.1 hC hK h
     · exact guardedSubst_sound hty hsub hsat hC hK h
     · subst hDr hSr hΓr
-      have hM := ctx_of hty hG.1 hG.2 hsub hsat hbase
+      have hM := ctx_of hty hG.1 (fun st h _ => hG.2 st h) hsub hsat hbase
         (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
         (allBodies_ok hqs)
       exact typedFn_sound hty hsat.1

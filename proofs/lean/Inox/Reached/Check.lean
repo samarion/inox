@@ -359,6 +359,18 @@ def sharedBindings (r : TermSteps) : List (native_String × SmtType × SmtTerm) 
   let ctx := Std.HashSet.ofList (extend r.base r.fresh)
   (r.shared.filter ctx.contains).filterMap defBinding
 
+/-- The targets of the `Enables` steps of `r` that a fact `(=> b c)` also has: those of the
+`Enables` rules after the first of their target (`ruleSteps`). Such a target holds where the calls
+that it guards give values (`Inox/Rules/Mixed.lean`), not only where its first blocker does, so
+`Paths` doesn't read it as its blocker's. -/
+def cycTargets (r : TermSteps) : List SmtTerm :=
+  let ends := r.facts.filterMap fun t => match t with
+    | .Apply (.Apply (.UOp .imp) _) c => some (__eo_to_smt c)
+    | _ => none
+  r.fresh.filterMap fun st => match st with
+    | .enables c _ => if ends.contains (__eo_to_smt c) then some (__eo_to_smt c) else none
+    | _ => none
+
 /-- What `Paths` reads from the steps of `r`: a definition is read with the shared definitions in
 place, as the clauses of the instances are. -/
 def pathsOf (r : TermSteps) : Paths where
@@ -370,7 +382,8 @@ def pathsOf (r : TermSteps) : Paths where
         substSmt (sharedBindings r) (__eo_to_smt rhs) else __eo_to_smt rhs)
     | _ => none
   enab := r.fresh.filterMap fun st => match st with
-    | .enables c bs => some (__eo_to_smt c, bs.map __eo_to_smt)
+    | .enables c bs =>
+      if (cycTargets r).contains (__eo_to_smt c) then none else some (__eo_to_smt c, bs.map __eo_to_smt)
     | _ => none
   K0 := r.baseLits
   alls := allBodies (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
@@ -379,6 +392,7 @@ def pathsOf (r : TermSteps) : Paths where
 /-- `pathsOf`, reading the shared definitions once and not at each definition. -/
 def pathsOfOnce (r : TermSteps) : Paths :=
   let sb := sharedBindings r
+  let cyc := cycTargets r
   { eqs := funEqs r
     base := baseEv r
     defs := r.fresh.filterMap fun st => match st with
@@ -387,7 +401,8 @@ def pathsOfOnce (r : TermSteps) : Paths :=
           substSmt sb (__eo_to_smt rhs) else __eo_to_smt rhs)
       | _ => none
     enab := r.fresh.filterMap fun st => match st with
-      | .enables c bs => some (__eo_to_smt c, bs.map __eo_to_smt)
+      | .enables c bs =>
+        if cyc.contains (__eo_to_smt c) then none else some (__eo_to_smt c, bs.map __eo_to_smt)
       | _ => none
     K0 := r.baseLits
     alls := allBodies (dataOf r) (sigsR r)
