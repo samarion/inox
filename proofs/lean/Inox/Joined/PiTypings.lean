@@ -291,7 +291,7 @@ theorem piTyp_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S.
       simp only [Bool.and_eq_true] at hc
       obtain ⟨⟨hlit, hcq⟩, hcp⟩ := hc
       have hq0 : O.holds Ps (env_bind (.Env tys vars) a' (.IntV n)) q = true :=
-        hO.holds_of_eval_true (fuel := 0) (litCmp_eval hlit 0 tys vars)
+        hTW.holds_of_eval_true hO (fuel := 0) (litCmp_eval hlit 0 tys vars)
       obtain ⟨f0, w0, hf0, hw0⟩ := hp (hTW.refinement_up hO hO.int_typed hq0)
       have h1 := hL _ _ _ _ hcp hf0
       obtain ⟨B1, hB1⟩ := h1.2 true (holds_true h1.1 hw0)

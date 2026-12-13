@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Semantics
+import Inox.Guarded
 
 /-!
 # Well-founded questions
@@ -187,6 +187,183 @@ theorem with_answer_eqs' :
       all_fail_with O O.answer = all_fail O :=
   ⟨by funext; simp, by funext; simp, by funext; simp⟩
 
+/-! ### Evaluation with the oracle's answers -/
+
+
+section
+variable {P : Program} {g : Bool} {n : Int}
+
+/-- Calling a function reads the oracle at the fuels below that of the call. -/
+theorem call_with_answer (hpred : 0 < n → ∀ env e, eval_with O O.answer P g (n - 1) env e = eval O P g (n - 1) env e)
+    (f : Id) (tps : List Ty) (tenv : List TypeBinding) (vs : List Value) :
+    call_with O O.answer P g n f tps tenv vs = call O P g n f tps tenv vs := by
+  rw [call_with, call]
+  split
+  · rfl
+  · next hn => simp only [hpred (by omega)]
+
+theorem apply_with_answer (hpred : 0 < n → ∀ env e, eval_with O O.answer P g (n - 1) env e = eval O P g (n - 1) env e)
+    (f : Value) (vs : List Value) : apply_with O O.answer P g n f vs = apply O P g n f vs := by
+  rw [apply_with.eq_def, apply.eq_def]
+  split
+  · split
+    · rfl
+    · next hn => simp only [hpred (by omega)]
+  · rfl
+
+theorem construct_with_answer (hpred : 0 < n → ∀ env e, eval_with O O.answer P g (n - 1) env e = eval O P g (n - 1) env e)
+    (env : Env) (c : Id) (tps : List Ty) (vs : List Value) :
+    construct_with O O.answer P g n env c tps vs = construct O P g n env c tps vs := by
+  rw [construct_with, construct]
+  simp only [call_with_answer hpred]
+
+
+theorem eval_list_with_answer : ∀ (es : List Expr), (∀ e ∈ es, ∀ env, eval_with O O.answer P g n env e = eval O P g n env e) →
+    ∀ env, eval_list_with O O.answer P g n env es = eval_list O P g n env es
+  | [], _, env => by rw [eval_list_with, eval_list]
+  | e :: es, H, env => by
+    rw [eval_list_with, eval_list, H e (by simp) env,
+      eval_list_with_answer es (fun a ha => H a (List.mem_cons_of_mem _ ha)) env]
+
+theorem eval_bool_with_answer {e : Expr} (H : ∀ env, eval_with O O.answer P g n env e = eval O P g n env e) (env : Env) :
+    eval_bool_with O O.answer P g n env e = eval_bool O P g n env e := by rw [eval_bool_with, eval_bool, H]
+
+theorem eval_int_with_answer {e : Expr} (H : ∀ env, eval_with O O.answer P g n env e = eval O P g n env e) (env : Env) :
+    eval_int_with O O.answer P g n env e = eval_int O P g n env e := by rw [eval_int_with, eval_int, H]
+
+theorem eval_rm_with_answer {e : Expr} (H : ∀ env, eval_with O O.answer P g n env e = eval O P g n env e) (env : Env) :
+    eval_rm_with O O.answer P g n env e = eval_rm O P g n env e := by rw [eval_rm_with, eval_rm, H]
+
+theorem eval_string_with_answer {e : Expr} (H : ∀ env, eval_with O O.answer P g n env e = eval O P g n env e) (env : Env) :
+    eval_string_with O O.answer P g n env e = eval_string O P g n env e := by rw [eval_string_with, eval_string, H]
+
+theorem eval_set_with_answer {e : Expr} (H : ∀ env, eval_with O O.answer P g n env e = eval O P g n env e) (env : Env) :
+    eval_set_with O O.answer P g n env e = eval_set O P g n env e := by rw [eval_set_with, eval_set, H]
+
+theorem eval_bag_with_answer {e : Expr} (H : ∀ env, eval_with O O.answer P g n env e = eval O P g n env e) (env : Env) :
+    eval_bag_with O O.answer P g n env e = eval_bag O P g n env e := by rw [eval_bag_with, eval_bag, H]
+
+theorem eval_and_with_answer : ∀ (es : List Expr), (∀ e ∈ es, ∀ env, eval_with O O.answer P g n env e = eval O P g n env e) →
+    ∀ env, eval_and_with O O.answer P g n env es = eval_and O P g n env es
+  | [], _, env => by rw [eval_and_with, eval_and]
+  | e :: es, H, env => by
+    rw [eval_and_with, eval_and, eval_bool_with_answer (H e (by simp)) env,
+      eval_and_with_answer es (fun a ha => H a (List.mem_cons_of_mem _ ha)) env]
+
+theorem eval_or_with_answer : ∀ (es : List Expr), (∀ e ∈ es, ∀ env, eval_with O O.answer P g n env e = eval O P g n env e) →
+    ∀ env, eval_or_with O O.answer P g n env es = eval_or O P g n env es
+  | [], _, env => by rw [eval_or_with, eval_or]
+  | e :: es, H, env => by
+    rw [eval_or_with, eval_or, eval_bool_with_answer (H e (by simp)) env,
+      eval_or_with_answer es (fun a ha => H a (List.mem_cons_of_mem _ ha)) env]
+
+theorem eval_bag_entries_with_answer : ∀ (es : List ExprPair),
+    (∀ k c, ExprPair.ExprPair k c ∈ es → (∀ env, eval_with O O.answer P g n env k = eval O P g n env k) ∧
+      (∀ env, eval_with O O.answer P g n env c = eval O P g n env c)) →
+    ∀ env acc, eval_bag_entries_with O O.answer P g n env acc es = eval_bag_entries O P g n env acc es
+  | [], _, env, acc => by rw [eval_bag_entries_with, eval_bag_entries]
+  | .ExprPair k c :: es, H, env, acc => by
+    have hk := H k c (by simp)
+    rw [eval_bag_entries_with, eval_bag_entries, hk.1, eval_int_with_answer hk.2]
+    simp only [eval_bag_entries_with_answer es (fun a b hab => H a b (List.mem_cons_of_mem _ hab))]
+
+theorem eval_map_entries_with_answer : ∀ (es : List ExprPair),
+    (∀ k c, ExprPair.ExprPair k c ∈ es → (∀ env, eval_with O O.answer P g n env k = eval O P g n env k) ∧
+      (∀ env, eval_with O O.answer P g n env c = eval O P g n env c)) →
+    ∀ env acc, eval_map_entries_with O O.answer P g n env acc es = eval_map_entries O P g n env acc es
+  | [], _, env, acc => by rw [eval_map_entries_with, eval_map_entries]
+  | .ExprPair k c :: es, H, env, acc => by
+    have hk := H k c (by simp)
+    rw [eval_map_entries_with, eval_map_entries, hk.1, hk.2]
+    simp only [eval_map_entries_with_answer es (fun a b hab => H a b (List.mem_cons_of_mem _ hab))]
+
+/-- One step of the induction on the fuel: evaluation at fuel `n` agrees where the oracles agree
+up to `n` and evaluation agrees below `n`. -/
+theorem eval_with_answer_step (hpred : 0 < n → ∀ env e, eval_with O O.answer P g (n - 1) env e = eval O P g (n - 1) env e) :
+    ∀ e env, eval_with O O.answer P g n env e = eval O P g n env e := by
+  suffices H : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, eval_with O O.answer P g n env e = eval O P g n env e from
+    fun e => H _ e (Nat.lt_succ_self _)
+  intro s
+  induction s with
+  | zero => intro e hs; omega
+  | succ s ih =>
+    intro e hs env
+    have hL : ∀ es : List Expr, sizeOf es < s → ∀ env,
+        eval_list_with O O.answer P g n env es = eval_list O P g n env es := fun es hes =>
+      eval_list_with_answer es fun e he => ih e (by have := List.sizeOf_lt_of_mem he; omega)
+    have hA : ∀ es : List Expr, sizeOf es < s → ∀ env,
+        eval_and_with O O.answer P g n env es = eval_and O P g n env es := fun es hes =>
+      eval_and_with_answer es fun e he => ih e (by have := List.sizeOf_lt_of_mem he; omega)
+    have hO : ∀ es : List Expr, sizeOf es < s → ∀ env,
+        eval_or_with O O.answer P g n env es = eval_or O P g n env es := fun es hes =>
+      eval_or_with_answer es fun e he => ih e (by have := List.sizeOf_lt_of_mem he; omega)
+    have hpair : ∀ es : List ExprPair, sizeOf es < s → ∀ k c, ExprPair.ExprPair k c ∈ es →
+        (∀ env, eval_with O O.answer P g n env k = eval O P g n env k) ∧
+          (∀ env, eval_with O O.answer P g n env c = eval O P g n env c) := fun es hes k c hm => by
+      have := List.sizeOf_lt_of_mem hm
+      simp only [ExprPair.ExprPair.sizeOf_spec] at this
+      exact ⟨ih k (by omega), ih c (by omega)⟩
+    have hBE : ∀ es : List ExprPair, sizeOf es < s → ∀ env acc,
+        eval_bag_entries_with O O.answer P g n env acc es = eval_bag_entries O P g n env acc es := fun es hes =>
+      eval_bag_entries_with_answer es (hpair es hes)
+    have hME : ∀ es : List ExprPair, sizeOf es < s → ∀ env acc,
+        eval_map_entries_with O O.answer P g n env acc es = eval_map_entries O P g n env acc es := fun es hes =>
+      eval_map_entries_with_answer es (hpair es hes)
+    have hb : ∀ e : Expr, sizeOf e < s → ∀ env, eval_bool_with O O.answer P g n env e = eval_bool O P g n env e :=
+      fun e he => eval_bool_with_answer (ih e he)
+    have hi : ∀ e : Expr, sizeOf e < s → ∀ env, eval_int_with O O.answer P g n env e = eval_int O P g n env e :=
+      fun e he => eval_int_with_answer (ih e he)
+    have hr : ∀ e : Expr, sizeOf e < s → ∀ env, eval_rm_with O O.answer P g n env e = eval_rm O P g n env e :=
+      fun e he => eval_rm_with_answer (ih e he)
+    have hst : ∀ e : Expr, sizeOf e < s → ∀ env,
+        eval_string_with O O.answer P g n env e = eval_string O P g n env e :=
+      fun e he => eval_string_with_answer (ih e he)
+    have hse : ∀ e : Expr, sizeOf e < s → ∀ env, eval_set_with O O.answer P g n env e = eval_set O P g n env e :=
+      fun e he => eval_set_with_answer (ih e he)
+    have hbg : ∀ e : Expr, sizeOf e < s → ∀ env, eval_bag_with O O.answer P g n env e = eval_bag O P g n env e :=
+      fun e he => eval_bag_with_answer (ih e he)
+    have he : ∀ e : Expr, sizeOf e < s → ∀ env, eval_with O O.answer P g n env e = eval O P g n env e := ih
+    cases e <;> simp at hs <;> rw [eval_with, eval] <;>
+      simp (disch := omega) only [he, hL, hA, hO, hBE, hME, hb, hi, hr, hst, hse, hbg,
+        Oracle.answer, value_holds_with_answer, all_hold_with_answer, some_holds_with_answer,
+        value_fails_with_answer, some_fails_with_answer, all_fail_with_answer,
+        all_ext_equal_with_answer, ext_member_with_answer, ext_subset_with_answer,
+        call_with_answer hpred, apply_with_answer hpred, construct_with_answer hpred]
+    all_goals try rfl
+    -- an uninterpreted call evaluates the body of its interpretation below the fuel
+    split <;> first | rfl | (split; rfl; simp only [hpred (by omega)])
+
+end
+
+theorem eval_with_answer_k {P : Program} {g : Bool} : ∀ (k : Nat) (n : Int), n.toNat ≤ k →
+    ∀ env e, eval_with O O.answer P g n env e = eval O P g n env e
+  | 0, _, hk => fun env e => eval_with_answer_step (fun hn => absurd hk (by omega)) e env
+  | k + 1, n, hk => fun env e => eval_with_answer_step (fun _ =>
+    eval_with_answer_k k (n - 1) (by omega)) e env
+
+/-- Evaluation with the oracle's answers is evaluation. -/
+@[simp] theorem eval_with_answer (P : Program) (g : Bool) (n : Int) (env : Env) (e : Expr) :
+    eval_with O O.answer P g n env e = eval O P g n env e :=
+  eval_with_answer_k _ n (Nat.le_refl _) env e
+
+theorem eval_with_answer_eq : eval_with O O.answer = eval O := by
+  funext; simp
+
+@[simp] theorem call_with_answer' (P : Program) (g : Bool) (n : Int) (f : Id) (tps : List Ty)
+    (tenv : List TypeBinding) (vs : List Value) :
+    call_with O O.answer P g n f tps tenv vs = call O P g n f tps tenv vs :=
+  call_with_answer (fun _ => eval_with_answer P g _) f tps tenv vs
+
+theorem call_with_answer_eq : call_with O O.answer = call O := by
+  funext; simp
+
+@[simp] theorem apply_with_answer' (P : Program) (g : Bool) (n : Int) (f : Value) (vs : List Value) :
+    apply_with O O.answer P g n f vs = apply O P g n f vs :=
+  apply_with_answer (fun _ => eval_with_answer P g _) f vs
+
+theorem apply_with_answer_eq : apply_with O O.answer = apply O := by
+  funext; simp
+
 /-- The definition of a question with the oracle's answers, as `Oracle.Sound` states it. -/
 macro "answer_rhs" h:ident : tactic => `(tactic| (
   simp only [Oracle.rhsWith] at $h:ident
@@ -198,7 +375,10 @@ macro "answer_rhs" h:ident : tactic => `(tactic| (
   try rw [with_answer_eqs'.2.1] at $h:ident
   try rw [with_answer_eqs'.2.2] at $h:ident
   try rw [ext_member_with_answer_eq] at $h:ident
-  try rw [ext_subset_with_answer_eq] at $h:ident))
+  try rw [ext_subset_with_answer_eq] at $h:ident
+  try rw [eval_with_answer_eq] at $h:ident
+  try rw [call_with_answer_eq] at $h:ident
+  try rw [apply_with_answer_eq] at $h:ident))
 
 /-- A sound oracle answers each well-founded question as its definition does. -/
 theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
@@ -208,7 +388,8 @@ theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
     (try rw [with_answer_eqs.2.2.1]) <;> (try rw [with_answer_eqs.2.2.2]) <;>
     (try rw [with_answer_eqs'.1]) <;> (try rw [with_answer_eqs'.2.1]) <;>
     (try rw [with_answer_eqs'.2.2]) <;> (try rw [ext_member_with_answer_eq]) <;>
-    (try rw [ext_subset_with_answer_eq])
+    (try rw [ext_subset_with_answer_eq]) <;> (try rw [eval_with_answer_eq]) <;>
+    (try rw [call_with_answer_eq]) <;> (try rw [apply_with_answer_eq])
   all_goals first
     | exact hO.has_type _ _ _ _ hq
     | exact hO.holds _ _ _ hq
@@ -385,6 +566,13 @@ noncomputable def flipAt (qa : Question → Bool) (r : Question) (r' : Question)
 
 theorem flipAt_ne {qa : Question → Bool} {r : Question} : ∀ r', r' ≠ r → flipAt qa r r' = qa r' :=
   fun _ h => by simp [flipAt, h]
+
+/-- Flipping the answer of a question that guarded evaluation doesn't consult changes no
+evaluation. -/
+theorem agreeGuard_flipAt {qa : Question → Bool} {r : Question}
+    (hh : ∀ P env p, r ≠ .holds P env p) (hf : ∀ P env p, r ≠ .fails P env p) :
+    AgreeGuard (flipAt qa r) qa :=
+  ⟨fun P env p => flipAt_ne _ (Ne.symm (hh P env p)), fun P env p => flipAt_ne _ (Ne.symm (hf P env p))⟩
 
 @[simp] theorem flipAt_self {qa : Question → Bool} {r : Question} : flipAt qa r r = !qa r := by
   simp [flipAt]
@@ -772,6 +960,7 @@ theorem Oracle.Sound.wf_apply_result {P : Program} {env : Env} {f : Value} {As :
   rw [h]
   intro hc
   have := of_decide_eq_true hc vs n r
+  rw [apply_with_congr' (fun _ => agreeGuard_flipAt (by simp) (by simp)), apply_with_answer'] at this
   simp [flipAt, ha, hvs, hr, Oracle.answer] at this
 
 theorem Oracle.Sound.wf_map_head {P : Program} {env : Env} {k w : Value} {xs : List MapEntry}
@@ -871,7 +1060,7 @@ theorem Oracle.rhs_holds_mono {qa qa' : Question → Bool} (hm : ∀ r, qa r = t
     (h : O.rhsWith qa (.holds P env p) = true) : O.rhsWith qa' (.holds P env p) = true := by
   simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true] at h ⊢
   obtain ⟨fuel, w, h1, h2⟩ := h
-  refine ⟨fuel, w, h1, ?_⟩
+  refine ⟨fuel, w, eval_with_ok_mono hm h1, ?_⟩
   cases w <;> simp_all [value_holds_with]
 
 theorem Oracle.rhs_list_mono {qa qa' : Question → Bool} (hm : ∀ r, qa r = true → qa' r = true)
@@ -1009,12 +1198,13 @@ theorem Oracle.TypingWF.up_holds {P' : Program} (hT : O.TypingWF P') (hO : O.Sou
     O.holds P env p = true := hO.det (hT.det_of_rhs hO h)
 
 /-- A predicate that evaluates to `true` holds. -/
-theorem Oracle.Sound.holds_of_eval_true (hO : O.Sound) {P : Program} {env : Env} {p : Expr}
-    {fuel} (h : eval O P true fuel env p = .Ok (.BoolV true)) : O.holds P env p = true :=
-  show O.answer (.holds P env p) = true from
-  hO.det (Oracle.Det.leaf (q := .holds P env p) (β := true) fun qa _ => by
-    simp only [Oracle.rhsWith, decide_eq_true_eq]
-    exact ⟨fuel, .BoolV true, by simp [h, value_holds_with]⟩)
+theorem Oracle.TypingWF.holds_of_eval_true {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
+    {P : Program} {env : Env} {p : Expr} {fuel}
+    (h : eval O P true fuel env p = .Ok (.BoolV true)) : O.holds P env p = true :=
+  hT.up_holds hO fun qa hqa => by
+    simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true]
+    exact ⟨fuel, .BoolV true, eval_with_ok_mono hqa (by rw [eval_with_answer]; exact h),
+      by simp [value_holds_with]⟩
 
 theorem Oracle.Sound.int_typed (hO : O.Sound) {P : Program} {env : Env} {i : Int} :
     O.has_type P env (.IntV i) .IntegerType = true := hO.has_type_of_det Oracle.Det.int
