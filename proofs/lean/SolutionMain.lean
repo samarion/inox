@@ -316,7 +316,7 @@ def fnHints : Logos.Sexp → FnHints
 /-- The reading of the terms of a certificate that the checker accepts, with the datatypes of
 the names `tups` read back as tuples and the function values of `fns`. -/
 def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
-    (tups : List String) (fns : FnHints := {}) : Read :=
+    (tups : List String) (fns : FnHints := {}) (negs : Bool := true) : Read :=
   let steps := match accepted with
     | .error why => .error why
     | .ok checked =>
@@ -327,7 +327,8 @@ def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
         (names.lookup (String.ofList (p.1.map Char.ofNat))).map fun y =>
           (y.toList.map Char.toNat, p.2)
       termSteps checked (tups.map fun s => s.toList.map Char.toNat)
-        { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails, ords := named fns.ords }
+        { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails, ords := named fns.ords,
+          negs }
   let cover := match steps with
     | .ok r => if r.check && sourceCheck r then some (coverT r [] [] false [] [] (lamsOf r) true) else none
     | .error _ => none
@@ -341,7 +342,7 @@ def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
 
 /-- The readings of a certificate: without tuples, and, where its table names datatypes of
 tuples, with these read back as tuples. -/
-def read (certificate : Logos.Sexp) (trusted : Bool) : Read × Option Read :=
+def read (certificate : Logos.Sexp) (trusted : Bool) (negs : Bool := true) : Read × Option Read :=
   let logos := accept certificate
   let accepted := match logos with
     | .ok checked =>
@@ -351,9 +352,9 @@ def read (certificate : Logos.Sexp) (trusted : Bool) : Read × Option Read :=
     | .error why => .error why
   let names := tupleNames certificate
   let fns := fnHints certificate
-  (readWith certificate logos accepted [],
+  (readWith certificate logos accepted [] {} negs,
     if names.isEmpty && fns.vars.isEmpty && fns.apps.isEmpty && fns.ords.isEmpty then none
-    else some (readWith certificate logos accepted names fns))
+    else some (readWith certificate logos accepted names fns negs))
 
 /-- What to say where the check takes the equations of lambdas (`lamsOf`): the theorem is then
 `no_solution_of_reachedL`, of the solutions where the variables of these lambdas are the closures
@@ -610,6 +611,22 @@ def pickRead (certificate : Logos.Sexp) (remaining input : Bool) : Read × Optio
       if h' && (!h || k' < k) then t else if a' && !a && (h' || !h) && (!h || k' ≤ k) then t else d
     else if a' && !a then t else d
 
+/-- `pickRead`, or, where its reading has conclusions of negated instances as source expressions
+(`FnHints.negs`) and `joined` trusts less without them, or as much but not the lowering, the
+reading without them. -/
+def pickNegs (certificate : Logos.Sexp) (trusted remaining input : Bool) (d : Read) : Read :=
+  match d.steps with
+  | .ok r =>
+    if !input || r.negs == 0 then d else
+    -- the conclusions of negated instances that are source expressions may be ones that the
+    -- census doesn't link with the input: the reading without them, where that trusts less
+    let d' := pickRead certificate remaining input (read certificate trusted false)
+    let (h, k, w) := joined certificate d
+    let (h', k', w') := joined certificate d'
+    let low (w : String) := (w.splitOn "trusting its lowering").length > 1
+    if h' && (!h || k' < k || k' == k && low w && !low w') then d' else d
+  | .error _ => d
+
 /-- The reading of a certificate that the reports on its terms are of: the one with the hints
 where `no_solution_of_reached` applies with it and not without, or where neither applies and
 `no_solution_of_reachedTr` trusts fewer facts with it, and the one without otherwise. -/
@@ -656,8 +673,9 @@ def main (args : List String) : IO UInt32 := do
         | .error _ => none
         | .ok certificate => some (certificate, read certificate trusted)
       let read? := reads?.map fun (certificate, p) => match p with
-        | (_, some t) => if tuples then t else pickRead certificate remaining input p
-        | p => pickRead certificate remaining input p
+        | (_, some t) => if tuples then t
+          else pickNegs certificate trusted remaining input (pickRead certificate remaining input p)
+        | p => pickNegs certificate trusted remaining input (pickRead certificate remaining input p)
       -- the reports on the terms are of the reading that shows the most of them
       let terms? := reads?.map fun (_, p) => match p with
         | (_, some t) => if tuples then t else pickTerms remaining p
