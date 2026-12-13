@@ -177,13 +177,13 @@ theorem symmetry_fact (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     (hname : ∀ s ∈ S, nm s.name = a → s.name ∈ eqs) {q eq12 eq21 : Term}
     (h12 : __eo_to_smt eq12 = spine (.UConst a A) [u1, u2])
     (h21 : __eo_to_smt eq21 = spine (.UConst a A) [u2, u1])
-    (hbool : __smtx_typeof (__eo_to_smt (mkImp q (mkEq eq12 eq21))) = SmtType.Bool)
+    (hbool : __smtx_typeof (__eo_to_smt (mkImp q (Extend.mkEq eq12 eq21))) = SmtType.Bool)
     (hq : __smtx_model_eval M (__eo_to_smt q) = SmtValue.Boolean true →
       Called G O P D S M (__eo_to_smt eq12)) :
-    __smtx_model_eval M (__eo_to_smt (mkImp q (mkEq eq12 eq21))) = SmtValue.Boolean true :=
+    __smtx_model_eval M (__eo_to_smt (mkImp q (Extend.mkEq eq12 eq21))) = SmtValue.Boolean true :=
   enables_fact_of_means hty hwf hbool Iff.rfl fun hqv => by
     have hc : Called G O P D S M (spine (.UConst a A) [u1, u2]) := by rw [← h12]; exact hq hqv
-    rw [eo_to_smt_mkEq]
+    rw [Extend.eo_to_smt_mkEq]
     simp only [__smtx_model_eval]
     rw [h12, h21, ← symmetry_eval hcalls hlaws hname hc]
     exact eval_eq_refl _
@@ -196,11 +196,11 @@ theorem symmetry_fact_sem (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     (hname : ∀ s ∈ S, nm s.name = a → s.name ∈ eqs) {q eq12 eq21 : Term}
     (h12 : __eo_to_smt eq12 = spine (.UConst a A) [u1, u2])
     (h21 : __eo_to_smt eq21 = spine (.UConst a A) [u2, u1])
-    (hbool : __smtx_typeof (__eo_to_smt (mkImp q (mkEq eq12 eq21))) = SmtType.Bool)
+    (hbool : __smtx_typeof (__eo_to_smt (mkImp q (Extend.mkEq eq12 eq21))) = SmtType.Bool)
     {sts : List Step} {cands : List (SmtTerm × SmtTerm)} {bs : List Term}
     (hst : Step.enables q bs ∈ sts) (hcand : (__eo_to_smt q, __eo_to_smt eq12) ∈ cands)
     (hsem : ∀ st ∈ sts, SemOnly (callMeans G O P D S cands) st M) :
-    __smtx_model_eval M (__eo_to_smt (mkImp q (mkEq eq12 eq21))) = SmtValue.Boolean true := by
+    __smtx_model_eval M (__eo_to_smt (mkImp q (Extend.mkEq eq12 eq21))) = SmtValue.Boolean true := by
   have h := hsem _ hst
   simp only [SemOnly] at h
   exact symmetry_fact hty hwf hcalls hlaws hname h12 h21 hbool fun hqv =>
