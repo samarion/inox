@@ -447,7 +447,7 @@ theorem stepsSemOk_of_enablesSemAll (hO : O.Sound) (hty : LogosTyping) (hS : Sig
       intro st0 h0 t ht
       rcases List.mem_append.mp h0 with h0 | h0
       · exact List.mem_append_left _ (hsub st0 h0 t ht)
-      · rw [List.mem_singleton.mp h0]
+      · rw [List.mem_singleton.mp h0] at ht
         exact List.mem_append_right _ ht
     refine ⟨?_, stepsSemOk_of_enablesSemAll hO hty hS hP hEnv hbase hE halls sts _ _ hfs
       (fun st' h => hk st' (List.mem_cons_of_mem _ h)) hsub' hrest⟩
