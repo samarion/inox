@@ -263,22 +263,6 @@ trait TemplateGenerator { self: Templates =>
     * nothing said of what they mean. */
   protected var plainQuotientEqualities: Boolean = false
 
-  /** Whether the selections of the representations of quotient values being encoded are those of
-    * the datatypes of the solver. */
-  protected var plainQuotientReads: Boolean = false
-
-  /** Whether the representative that is read of a value of a quotient that is known to be built
-    * from a representation is that representation, as in the bodies of the functions that are
-    * congruent (see [[ast.Definitions.Congruent]]), and not some member of its class. */
-  protected var builtQuotientReads: Boolean = context.options.findOptionOrDefault(optCongruentQueries)
-
-  /** Runs `body` with the reads of built values as their representations, or not. */
-  protected def withBuiltQuotientReads[T](built: Boolean)(body: => T): T = {
-    val outer = builtQuotientReads
-    builtQuotientReads = built
-    try body finally builtQuotientReads = outer
-  }
-
   /** Whether `tpe` is a quotient (see [[ast.Definitions.IsQuotient]]). */
   protected def isQuotientType(tpe: Type): Boolean = tpe match {
     case adt: ADTType => adt.getSort.definition.isQuotient
@@ -937,14 +921,8 @@ trait TemplateGenerator { self: Templates =>
     // The representation of the value `e` of a quotient, a value of the datatype of its type in
     // the underlying solver: the one that the value is built from if it is built here, and
     // otherwise a variable that is defined once the value is known (see [[QuotientTemplates]])
-    def quotientRepresentation(pathVar: Variable, e: Expr): Expr = {
-      val sort = e.getType.asInstanceOf[ADTType].getSort.definition
-      // Where the reads are not known to be congruent, the representative of a value is some
-      // member of its class, which the solver's value holds: one that is built from a
-      // representation is only equivalent to it (see [[QuotientTemplates]])
-      val built = builtQuotientReads || sort.flags.contains(Congruent)
-      rec(pathVar, e, None) match {
-      case v: Variable if built && builder.quotientBuilds.contains(v) => builder.quotientBuilds(v)
+    def quotientRepresentation(pathVar: Variable, e: Expr): Expr = rec(pathVar, e, None) match {
+      case v: Variable if builder.quotientBuilds.contains(v) => builder.quotientBuilds(v)
       case re => builder.quotientReads.getOrElseUpdate(pathVar -> re, {
         val newExpr = Variable.fresh("rep", e.getType, true)
         readRepresentations(newExpr) = ()
@@ -958,10 +936,9 @@ trait TemplateGenerator { self: Templates =>
             builder.storeExpr(value)
             builder.storeDefinition(pathVar, value, re)
         }
-        builder.storeQuotientTyping(pathVar, e.getType.asInstanceOf[ADTType], re)(enc => QuotientRead(enc(newExpr), built))
+        builder.storeQuotientTyping(pathVar, e.getType.asInstanceOf[ADTType], re)(enc => QuotientRead(enc(newExpr)))
         newExpr
       })
-      }
     }
 
     // Under `pathVar`, where the Boolean `term` must be `p`, states what the type of its result
@@ -1314,7 +1291,7 @@ trait TemplateGenerator { self: Templates =>
       // a call of the equivalence of a quotient on the representatives of two of its values
       // compares them
       case FunctionInvocation(id, _, Seq(ADTSelector(e1, _), ADTSelector(e2, _)))
-          if !relatingQuotients && !plainQuotientEqualities && !plainQuotientReads &&
+          if !relatingQuotients && !plainQuotientEqualities &&
           isQuotientType(e1.getType) && e1.getType == e2.getType &&
           e1.getType.asInstanceOf[ADTType].getSort.definition.quotient.exists(_.id == id) =>
         rec(pathVar, Equals(e1, e2), pol)
@@ -1336,18 +1313,16 @@ trait TemplateGenerator { self: Templates =>
         val repId = tpe.getSort.definition.representation.id
         // The representations are read once, here, and not in the body of an equivalence that
         // quantifies, where each instance of the quantifier would read them again
-        val reps = withBuiltQuotientReads(true)(Seq(re1, re2).map(re => rec(pathVar, ADTSelector(re, repId), None)))
+        val reps = Seq(re1, re2).map(re => rec(pathVar, ADTSelector(re, repId), None))
         val call = FunctionInvocation(eqv.id, tpe.tps, reps)
         val known = pol.filter(_ => quantifyingEquivalence(eqv.id))
         // An equivalence that quantifies is called here, and the call unfolds at the polarity of
         // the equality, so its quantifiers are instantiated or skolemized and not both. Where its
         // result type says what quantifier it is, the call states that quantifier at that polarity
         // (see [[typingByTruth]]), and is not unfolded there.
-        val definition = withBuiltQuotientReads(true) {
-          plainQuotientEqualities = true
-          try rec(pathVar, call, known.filter(_ => !inlinedEquality(eqv.id)))
+        plainQuotientEqualities = true
+        val definition = try rec(pathVar, call, known.filter(_ => !inlinedEquality(eqv.id)))
           finally plainQuotientEqualities = false
-        }
         for (p <- known) definition match {
           case fi: FunctionInvocation => polarizedCalls(fi) = p
           case _ =>
@@ -1356,7 +1331,7 @@ trait TemplateGenerator { self: Templates =>
         storeQuotientTyping(pathVar, tpe, re1)(enc => QuotientCompared(enc(re2), known))
         newExpr
 
-      case sel @ ADTSelector(e, id) if isQuotientType(e.getType) && !plainQuotientReads && !isReadRepresentation(e) =>
+      case sel @ ADTSelector(e, id) if isQuotientType(e.getType) && !isReadRepresentation(e) =>
         // The representative of a value that is built from a representation is read as that
         // representation: the functions of the program respect the equivalence, so they are the
         // same of any representation of the value (see [[QuotientTemplates]]).
@@ -1365,7 +1340,7 @@ trait TemplateGenerator { self: Templates =>
           case r => ADTSelector(r, id)
         }
 
-      case IsConstructor(e, id) if isQuotientType(e.getType) && !plainQuotientReads && !isReadRepresentation(e) =>
+      case IsConstructor(e, id) if isQuotientType(e.getType) && !isReadRepresentation(e) =>
         quotientRepresentation(pathVar, e) match {
           case ADT(cid, _, _) => BooleanLiteral(cid == id)
           case r => IsConstructor(r, id)

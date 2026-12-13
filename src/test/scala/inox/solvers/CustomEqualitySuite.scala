@@ -282,7 +282,7 @@ class CustomEqualitySuite extends SolverTestSuite {
 
   override protected def symbols: Symbols =
     NoSymbols.withSorts(Seq(boxSort, listSort, rawKeySort, keySort, rawTaggedSort, taggedSort, wrapSort, treeSort, t1Sort, t2Sort, callbackSort, depSort, refinedSort, rawPointSort, pointSort)).withFunctions(
-      Seq(countFd, pickFd, containsFd, totalFd, deepFd, keepFd, leftFd, rightFd, sameFd, laterFd, keyEqFd, taggedEqFd, deepTaggedFd.copy(flags = Seq(Congruent)), sameTaggedFd, contentFd, splitFd, pointEqFd))
+      Seq(countFd, pickFd, containsFd, totalFd, deepFd, keepFd, leftFd, rightFd, sameFd, laterFd, keyEqFd, taggedEqFd, deepTaggedFd, sameTaggedFd, contentFd, splitFd, pointEqFd))
   given Symbols = symbols
 
   override protected def solverInfos = super.solverInfos.map { info =>

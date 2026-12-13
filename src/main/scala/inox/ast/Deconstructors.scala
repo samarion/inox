@@ -735,8 +735,6 @@ trait TreeDeconstructor {
       (Seq(id), Seq(), Seq(), (ids, _, _) => t.HasADTInvariant(ids.head))
     case s.IsQuotient(id) =>
       (Seq(id), Seq(), Seq(), (ids, _, _) => t.IsQuotient(ids.head))
-    case s.Congruent =>
-      (Seq(), Seq(), Seq(), (_, _, _) => t.Congruent)
     case s.Annotation(name, args) =>
       (Seq(), args, Seq(), (_, es, _) => t.Annotation(name, es))
   }

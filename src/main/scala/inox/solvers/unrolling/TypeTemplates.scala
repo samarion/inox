@@ -146,9 +146,9 @@ trait TypeTemplates { self: Templates =>
   /** The read `rep` of the representative of the value of a quotient that is the typing's argument,
     * which is the representation that the value is built from if it is known to be built (see
     * [[QuotientTemplates]]). */
-  case class QuotientRead(rep: Encoded, built: Boolean) extends TemplateInstantiator {
+  case class QuotientRead(rep: Encoded) extends TemplateInstantiator {
     override def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): TemplateInstantiator =
-      QuotientRead(substituter(rep), built)
+      QuotientRead(substituter(rep))
   }
 
   /** The representation `rep` that the value of a quotient that is the typing's argument, a call,
@@ -227,7 +227,7 @@ trait TypeTemplates { self: Templates =>
       case QuotientHeld(_) => true
       case QuotientHolds(_) => true
       case QuotientBranch(_, _) => true
-      case QuotientRead(_, _) => true
+      case QuotientRead(_) => true
       case QuotientResult(_) => true
       case QuotientTerm(_) => true
     }
@@ -307,8 +307,8 @@ trait TypeTemplates { self: Templates =>
         registerQuotientHolds(values)
       case Typing(tpe, arg, QuotientBranch(abs, total)) =>
         registerQuotientBranch(blocker, tpe, arg, abs, total)
-      case Typing(tpe, arg, QuotientRead(rep, built)) =>
-        registerQuotientRead(blocker, tpe, arg, rep, built)
+      case Typing(tpe, arg, QuotientRead(rep)) =>
+        registerQuotientRead(blocker, tpe, arg, rep)
       case Typing(tpe, arg, QuotientResult(abs)) =>
         registerQuotientResult(blocker, tpe, arg, abs)
       case Typing(tpe, arg, QuotientTerm(rep)) =>
@@ -423,7 +423,7 @@ trait TypeTemplates { self: Templates =>
     case QuotientHeld(fields) => registerQuotientHeld(typing.tpe, typing.arg, fields)
     case QuotientHolds(values) => registerQuotientHolds(values)
     case QuotientBranch(abs, total) => registerQuotientBranch(blocker, typing.tpe, typing.arg, abs, total)
-    case QuotientRead(rep, built) => registerQuotientRead(blocker, typing.tpe, typing.arg, rep, built)
+    case QuotientRead(rep) => registerQuotientRead(blocker, typing.tpe, typing.arg, rep)
     case QuotientResult(abs) => registerQuotientResult(blocker, typing.tpe, typing.arg, abs)
     case QuotientTerm(rep) => registerQuotientTerm(blocker, typing.tpe, typing.arg, rep)
     case _ => instantiateTypeConstraint(blocker, typing)

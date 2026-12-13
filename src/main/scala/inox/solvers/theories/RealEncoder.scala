@@ -47,7 +47,7 @@ private class RealTheory[Trees <: ast.Trees](val trees: Trees, val guardDivision
   // Fractions are not normalized, so a real is a class of the fractions that are equal by
   // cross-multiplication (e.g. 1/2 == 2/4). The encoded operations are the only ones that read
   // the fraction of a real, and they give equal reals on equal ones.
-  val real = mkSort(realID, IsQuotient(fraction_eq.id), Congruent)()(_ => Seq(
+  val real = mkSort(realID, IsQuotient(fraction_eq.id))()(_ => Seq(
     (realID.freshen, Seq(ValDef(frac, T(fractionID)())))
   ))
 

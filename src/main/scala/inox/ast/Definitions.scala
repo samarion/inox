@@ -504,24 +504,17 @@ trait Definitions { self: Trees =>
     * sort are the classes of the equivalence: `abs(r1) == abs(r2)` iff `id(r1, r2)`, and the
     * solvers compare them with their own equality, so that the sort can be the element type of
     * sets, bags and maps. The constructor maps a representation to its class, and the selector
-    * reads a representative of a class, some member of it: `abs(q.rep) == q` for each value `q`,
-    * but `abs(r).rep` is only equivalent to `r`. The equivalence must be reflexive, symmetric and
-    * transitive, which nothing checks.
+    * reads a representation of a class: `abs(q.rep) == q` for each value `q`, and `abs(r).rep` is
+    * `r`, as when it is evaluated.
     *
-    * @see [[Congruent]] for the functions that read representations as they were built
+    * The equivalence must be reflexive, symmetric and transitive, and every function must respect
+    * it, giving equal results on equivalent representations, which nothing checks: the solvers
+    * read the representation that a value is built from, where any other member of its class
+    * would give the same result, and assume this of the program like a contract. Front-ends prove
+    * it, as Stainless does with the laws of its quotient classes.
+    *
     * @see [[solvers.unrolling.QuotientTemplates]] for how the solvers reason about these sorts */
   sealed case class IsQuotient(id: Identifier) extends Flag("quotient", Seq(id))
-
-  /** Denotes that this function gives equal results whichever representatives it reads of the
-    * values of quotients (see [[IsQuotient]]), which nothing checks.
-    *
-    * The representative that such a function reads of a value that is known to be built from a
-    * representation `r` is then `r` itself, in its body, as is the case when the function is
-    * evaluated: any other member of the class of `r` gives the same result. On a quotient, the
-    * flag denotes that this holds of every read of its values, wherever it is: these are the
-    * quotients whose representations the program doesn't see, such as those that encode the
-    * collections of a solver. */
-  case object Congruent extends Flag("congruent", Seq.empty)
 
   /** Compiler annotations given in the source code as @annot, with their arguments. */
   sealed case class Annotation(override val name: String, val args: Seq[Expr]) extends Flag(name, args)

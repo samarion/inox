@@ -167,7 +167,7 @@ private class SetTheory[Trees <: ast.Trees](val trees: Trees) {
     })
   }
 
-  val setSort = mkSort(SetID, IsQuotient(EqualsID), Congruent)("T") {
+  val setSort = mkSort(SetID, IsQuotient(EqualsID))("T") {
     case Seq(aT) => Seq((SetID, Seq(ValDef(tree, Tree(aT)))))
   }
 
