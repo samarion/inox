@@ -1511,10 +1511,18 @@ inductive Depth : Type where
   | zero : Depth
   | node (g : Env → List Param → Expr → List Value → Depth) : Depth
 
+/-- Whether the function values of the program may get stuck or diverge (`PartialFunctions`), in
+which case the instances of a quantifier that have no value don't count. -/
+def partialFns : Program → Bool
+  | .Program _ _ _ _ _ .PartialFunctions => true
+  | .Program _ _ _ _ _ .TotalFunctions => false
+
 /-- The truth of quantifiers at a depth: none at `zero`, and at `node g`, a quantifier whose
 questions of types are well-founded is false when an instance at values of the types of its
 parameters evaluates to `false` with some fuel, and true when they all evaluate to `true`, each
-with some fuel. -/
+with some fuel. Under `PartialFunctions`, the instances that get stuck don't count, as for the
+function values of a pi type, while one that diverges makes the quantifier hold or fail with no
+fuel. -/
 def asmD (G : Graph) (O : Oracle) (P : Program) : Depth → Asm
   | .zero => fun _ _ _ => none
   | .node g => fun env ps b =>
@@ -1523,6 +1531,7 @@ def asmD (G : Graph) (O : Oracle) (P : Program) : Depth → Asm
           ∃ m, ftinstanceA (asmD G O P (g env ps b vs)) G O P m env ps vs b = .Ok false then
         some false
       else if ∀ vs, O.params_have_types P env vs ps = true →
+          (partialFns P = true → ¬ ∃ m, finstanceA (asmD G O P (g env ps b vs)) G O P m env ps vs b = .Stuck) →
           ∃ m, ftinstanceA (asmD G O P (g env ps b vs)) G O P m env ps vs b = .Ok true then
         some true
       else none
