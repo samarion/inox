@@ -179,3 +179,15 @@ statements, in `Inox/Rules/Complete/`.
 5. The kinds with solution hypotheses: Typed (with `SetOk`), Witness,
    LambdaEquality, then the equality kinds after question 1.
 6. `no_solution_of_rules` and its trust counter.
+
+### Status
+
+- `Inox/Rules/Means.lean`: the semantic meanings of the targets of `Enables` steps (`SemOnly`,
+  `StepsSemOk`, `no_good_model_of_accept_sem`). The intended model needs no construction of its
+  own: the models where the calls and the variables agree (`Agrees`) are the ones the lemmas are
+  about, and a target means that each call that it guards gives a value (`callMeans`).
+- `Inox/Rules/EnablesCheck.lean` and `Inox/Rules/Enables.lean`: the Enables rule for calls,
+  cycles included. Each `Enables` step is checked with the steps before it (`enablesSemAll`), and
+  `no_agreeing_model_of_accept_calls` concludes that no agreeing model satisfies the base, given
+  the facts in the models where the targets mean their calls. `enables_fact_sem` covers an
+  `Enables` fact `(=> b c)` of a target that holds where its calls do.
