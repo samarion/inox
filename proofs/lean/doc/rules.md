@@ -191,3 +191,10 @@ statements, in `Inox/Rules/Complete/`.
   `no_agreeing_model_of_accept_calls` concludes that no agreeing model satisfies the base, given
   the facts in the models where the targets mean their calls. `enables_fact_sem` covers an
   `Enables` fact `(=> b c)` of a target that holds where its calls do.
+- `Inox/Rules/Equality.lean`: the equality rules under `EqLaws` (two parameters of one type;
+  reflexive and transitive up to the translation of values, symmetric). `symmetry_fact_sem`
+  proves a `Symmetry` clause from the start of the equality's template, which guards its call;
+  `transitivity_eval` and `reflexivity_eval` need the calls' arguments to be values of their type.
+  A `Reflexivity` rule has no blocker, and its terms can be values outside the translation, on
+  which the models interpret the equality freely: its clause holds only in the models that
+  `reflexivities` already selects with defining equations, so it stays there.
