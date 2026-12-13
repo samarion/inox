@@ -796,7 +796,16 @@ trait Templates
         App(encoder(c), tpe, args.map(encodeArg), encoder(app))
       }.filter(i => Some(i) != optApp)
 
-      val matchers = exprOps.collectPreorder[Matcher](e => exprToMatcher.get(e).toSeq)(expr)
+      // The finite collections are read at their keys, which no other matcher reads: `SetAdd`,
+      // `MapUpdated` and `BagAdd` are matchers of the collections they update at their keys.
+      def finiteMatchers(c: Expr, keys: Seq[Expr], read: Expr => Expr): Seq[Matcher] =
+        keys.map(k => Matcher(Left(encoder(c) -> c.getType), Seq(encodeArg(k)), encoder(read(k))))
+      val matchers = exprOps.collectPreorder[Matcher] {
+        case m @ FiniteMap(pairs, _, _, _) => finiteMatchers(m, pairs.map(_._1), MapApply(m, _))
+        case s @ FiniteSet(elems, _) => finiteMatchers(s, elems, ElementOfSet(_, s))
+        case b @ FiniteBag(pairs, _) if pairs.size > 1 => finiteMatchers(b, pairs.map(_._1), MultiplicityInBag(_, b))
+        case e => exprToMatcher.get(e).toSeq
+      } (expr)
         .filter(i => Some(i.encoded) != optApp.map(_.encoded))
         .filter {
           case Matcher(Right(tfd), args, _) => !optCall.exists(p => p._1 == Defined(tfd) && p._2 == args)
@@ -1128,7 +1137,7 @@ trait Templates
 
       each { case c: Call => c } { (bp, fi) =>
         val call = fi.substitute(substituter, msubst)
-        mayFail(bp, callFailure(call))
+        if (!neverFails(call.callee)) mayFail(bp, callFailure(call))
         allClauses ++= instantiateCall(bp, call)
       }
 
@@ -1231,10 +1240,10 @@ trait Templates
     val differ = Variable.fresh("differ", BooleanType(), true)
     val differT = encodeSymbol(differ)
     val wsT = ws.map(bindings)
-    // Only extensional equality observes where functions fail (see [[UnfoldingModes.partialFunctions]]). Without
-    // function equality, distinguishing inputs only tell apart the functions of models, whose tests
-    // can't observe failures (applying a function where it fails fails the test).
-    val partial = modes.partialFunctions
+    // Only extensional equality observes where functions fail (see [[UnfoldingModes.extensionalFailures]]).
+    // Without function equality, distinguishing inputs only tell apart the functions of models, whose
+    // tests can't observe failures (applying a function where it fails fails the test).
+    val partial = modes.extensionalFailures
     def isWitnessApp(app: App): Boolean = partial &&
       (app.caller == f1 || app.caller == f2) && app.tpe == tpe && app.args.map(_.encoded) == wsT
 
@@ -1290,7 +1299,7 @@ trait Templates
     val literal = encodeSymbol(Variable.fresh("b_cmp", BooleanType(), true))
     val ws = tpe.from.map(tp => Variable.fresh("w", tp, true))
     val wsT = ws.map(encodeSymbol)
-    val partial = modes.partialFunctions
+    val partial = modes.extensionalFailures
 
     def body(t: LambdaTemplate): (Encoded, Option[Encoded], Clauses) = {
       val copy = encodeSymbol(Variable.fresh("body", tpe, true))
@@ -1340,7 +1349,7 @@ trait Templates
     declared += v2 -> f2
     for ((v, e) <- terms) declared += v -> e
 
-    val partial = modes.partialFunctions
+    val partial = modes.extensionalFailures
     def isProbeApp(app: App): Boolean = partial && (app.caller == f1 || app.caller == f2) && app.tpe == tpe
 
     val expr = Equals(agree, Equals(Application(v1, args), Application(v2, args)))
