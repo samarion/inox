@@ -251,9 +251,10 @@ theorem no_solutionQ_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSoun
       (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)) hAccept hr hcheck htrust
     (keeps_of_apart hapart)
     (factsHold_of_except_sub
-      (fun _ h _ hsub => holds_reachedCovered hO hty hS hP hNA rfl hEnv hbase rfl rfl hE rfl
+      (fun _ h _ hsub M hM => holds_reachedCovered hO hty hS hP hNA rfl hEnv hbase rfl rfl hE rfl
         (fun q hq => ⟨(hsolP q hq).1, (hsolP q hq).2.imp fun _ hn => ⟨_, hn⟩⟩) hPB hEP hpq hRr hTy
-        (hRa bs hbs) (hLs bs hbs) (hFs bs hbs) (hWs bs hbs) (hLcs bs hbs) (hWvs bs hbs) hX h hsub)
+        (hRa bs hbs) (hLs bs hbs) (hFs bs hbs) (hWs bs hbs) (hLcs bs hbs) (hWvs bs hbs) hX h hsub M
+        ⟨hM.1, onlyNC_of_only hM.2⟩)
       (fun _ h => h)
       (htrustF bs hbs)) _ ⟨hcalls, hvars, hpcalls⟩ ⟨hw, fun t ht => ?_⟩
   by_cases hpb : plainBaseB r.tuples (appIds r) (dataOf r) (sigsR r)

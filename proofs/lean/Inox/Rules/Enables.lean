@@ -127,7 +127,7 @@ theorem targetsOf_cons (st : Step) (sts : List Step) :
     targetsOf (st :: sts) = (match st with
       | .enables c _ => [c]
       | _ => []) ++ targetsOf sts := by
-  cases st <;> simp [targetsOf, List.filterMap_cons]
+  cases st <;> simp [targetsOf]
 
 /-- The blockers of the `Enables` steps of `sts` of the target `c`. -/
 def blockersOf (c : Term) (sts : List Step) : List Term :=
@@ -158,7 +158,7 @@ theorem blockersOf_nil {c : Term} : ∀ {sts : List Step}, c ∉ targetsOf sts �
     cases st
     case enables c' bs =>
       simp only [List.singleton_append, List.mem_cons, not_or] at h
-      simp only [if_neg (Ne.symm h.1), List.nil_append]
+      simp only [Ne.symm h.1, ↓reduceIte, List.nil_append]
       exact blockersOf_nil h.2
     all_goals
       simp only [List.nil_append] at h ⊢
@@ -177,9 +177,9 @@ theorem blockersOf_eq {c : Term} {bs : List Term} :
       rcases List.mem_cons.mp h with h | h
       · simp only [Step.enables.injEq] at h
         obtain ⟨rfl, rfl⟩ := h
-        rw [if_pos rfl, blockersOf_nil hnd.1, List.append_nil]
+        simp only [eq_self_iff_true, ↓reduceIte, blockersOf_nil hnd.1, List.append_nil]
       · have hne : c' ≠ c := fun he => hnd.1 (he ▸ mem_targetsOf h)
-        simp only [if_neg hne, List.nil_append]
+        simp only [hne, ↓reduceIte, List.nil_append]
         exact blockersOf_eq hnd.2 h
     all_goals
       simp only [List.nil_append] at hnd ⊢
@@ -207,7 +207,7 @@ theorem mix_keeps_blockers {sts : List Step} {cands : List (SmtTerm × SmtTerm)}
     (h : termsBefore bs assums = true) :
     MeansKeeps (mixMeans G O P D S sts cands cyc) c assums := by
   intro M s T v hs hfresh
-  simp only [mixMeans, hcy, ↓reduceIte, blockersOf_eq hnd hst]
+  simp only [mixMeans, hcy, blockersOf_eq hnd hst]
   refine exists_congr fun b => and_congr_right fun hb => ?_
   have hmf : mentions s T (__eo_to_smt b) = false := by
     cases hm : mentions s T (__eo_to_smt b)
@@ -218,20 +218,24 @@ theorem mix_keeps_blockers {sts : List Step} {cands : List (SmtTerm × SmtTerm)}
       cases hma
   rw [← eval_setConst hs M v _ hmf]
 
-/-- A step of distinct targets that holds where its meaning does has `Step.Only`, unless its
-target is of `cyc`. -/
-theorem only_of_mix {sts : List Step} {cands : List (SmtTerm × SmtTerm)} {cyc : List SmtTerm}
-    {M : SmtModel} (hnd : (targetsOf sts).Nodup) {st : Step} (hst : st ∈ sts)
-    (hnc : __eo_to_smt st.const ∉ cyc) (h : SemOnly (mixMeans G O P D S sts cands cyc) st M) :
-    st.Only M := by
+/-- With distinct targets, the steps that hold where their meanings do have `Step.Only`, but for
+the targets of `cycTargets` (`OnlyNC`): the facts that the paths cover hold there. -/
+theorem onlyNC_of_mix {r : TermSteps} {cands : List (SmtTerm × SmtTerm)} {M : SmtModel}
+    (hnd : (targetsOf r.fresh).Nodup)
+    (h : ∀ st ∈ r.fresh, SemOnly (mixMeans G O P D S r.fresh cands (cycTargets r)) st M) :
+    OnlyNC r M := by
+  intro st hst hnc
   cases st
   case enables c bs =>
-    have hcy : ¬ isCyc cyc c = true := fun h => hnc (List.contains_iff_mem.mp h)
+    have hcy : ¬ isCyc (cycTargets r) c = true := by
+      rcases hnc with h' | h'
+      · exact absurd h' (by simp [isEnablesStep])
+      · exact fun h'' => h' (List.contains_iff_mem.mp h'')
     intro _ hv
-    have hm := h.mp hv
-    simp only [mixMeans, hcy, ↓reduceIte, blockersOf_eq hnd hst] at hm
+    have hm := (h _ hst).mp hv
+    simp only [mixMeans, hcy, blockersOf_eq hnd hst] at hm
     exact hm
-  all_goals exact h
+  all_goals exact h _ hst
 
 /-! ## The paths of the steps before a target -/
 
@@ -268,15 +272,15 @@ theorem ctx_sem {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {all done : L
     intro q hq _ hv
     simp only [pathsSem, doneEnab, List.mem_filterMap] at hq
     obtain ⟨st, hst, hq⟩ := hq
-    cases st <;> try simp only [reduceCtorEq] at hq
+    cases st <;> simp only [reduceCtorEq] at hq
     case enables c bs =>
       by_cases hcy : isCyc cyc c = true
-      · rw [if_pos hcy] at hq
+      · simp only [hcy, ↓reduceIte] at hq
         cases hq
-      · rw [if_neg hcy] at hq
+      · simp only [hcy] at hq
         cases hq
         have hm := (hdone _ hst).mp hv
-        simp only [mixMeans, hcy, ↓reduceIte, blockersOf_eq hnd (hdin _ hst)] at hm
+        simp only [mixMeans, hcy, blockersOf_eq hnd (hdin _ hst)] at hm
         obtain ⟨b, hb, hbv⟩ := hm
         exact ⟨_, List.mem_map_of_mem hb, hbv⟩
   known := by intro p hp; simp [pathsSem] at hp
@@ -291,16 +295,16 @@ theorem inv_sem {all done : List Step} {cands : List (SmtTerm × SmtTerm)} {cyc 
   simp only [candsOf, List.mem_filter, doneTargets, List.contains_iff_mem,
     List.mem_filterMap] at hq
   obtain ⟨hq, st, hst, hc⟩ := hq
-  cases st <;> try simp only [reduceCtorEq] at hc
+  cases st <;> simp only [reduceCtorEq] at hc
   case enables c bs =>
     by_cases hcy : isCyc cyc c = true
-    · rw [if_pos hcy] at hc
+    · simp only [hcy, ↓reduceIte] at hc
       simp only [Option.some.injEq] at hc
       rw [← hc] at hv
       have hm := (hdone _ hst).mp hv
       simp only [mixMeans, hcy, ↓reduceIte] at hm
       exact hm q hq hc.symm
-    · rw [if_neg hcy] at hc
+    · simp only [hcy] at hc
       cases hc
 
 /-! ## The obligation of a step -/
@@ -415,16 +419,16 @@ theorem stepsSemOk_of_enablesSemAll (hO : O.Sound) (hty : LogosTyping) (hS : Sig
       simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at hst
       obtain ⟨hne, hrest'⟩ := hst
       by_cases hcy : isCyc cyc c = true
-      · rw [if_pos hcy] at hrest'
+      · simp only [hcy, ↓reduceIte] at hrest'
         simp only [Bool.and_eq_true] at hrest'
         obtain ⟨hcb, hen⟩ := hrest'
         refine ⟨hf, hk0, hne, mix_keeps_cyc hcy hcb, fun M hA hsat hdone b hb hbv => ?_⟩
         simp only [mixMeans, hcy, ↓reduceIte]
         exact enables_sem_obligation hO hty hS hP hEnv hen hbase hE halls hnd hdin hA hsub hsat
           hdone b hb hbv
-      · rw [if_neg hcy] at hrest'
+      · simp only [hcy] at hrest'
         refine ⟨hf, hk0, hne, mix_keeps_blockers hnd hin0 hcy hrest', fun M _ _ _ b hb hbv => ?_⟩
-        simp only [mixMeans, hcy, ↓reduceIte, blockersOf_eq hnd hin0]
+        simp only [mixMeans, hcy, blockersOf_eq hnd hin0]
         exact ⟨b, hb, hbv⟩
     all_goals exact ⟨hf, hk0⟩
 
@@ -455,7 +459,7 @@ theorem stepsSemOk_of_check (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 /-- An accepted certificate whose `Enables` steps `enablesCheck` accepts has no model where the
 calls and the variables agree, given that its facts hold in the models of the clauses before them
 where, too, each target holds exactly where its meaning does (`mixMeans`): there, the steps whose
-targets are not of `cycTargets` have `Step.Only` (`only_of_mix`), and the facts `cyclicFactB`
+targets are not of `cycTargets` have `Step.Only` (`onlyNC_of_mix`), and the facts `cyclicFactB`
 accepts hold (`enables_fact_sem`). -/
 theorem no_agreeing_model_of_accept_mix (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}

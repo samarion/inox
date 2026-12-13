@@ -742,6 +742,7 @@ blockers that it is introduced with does. -/
 def guardedTrue (r : TermSteps) : List SmtTerm :=
   r.fresh.filterMap fun st => match st with
     | .enables c bs =>
+      if (cycTargets r).contains (__eo_to_smt c) then none else
       if bs ≠ [] ∧ __smtx_typeof (__eo_to_smt c) = .Bool ∧
           ∀ b ∈ bs, __smtx_typeof (__eo_to_smt b) = .Bool then
         some (.imp (__eo_to_smt c) (orAll (bs.map __eo_to_smt)))

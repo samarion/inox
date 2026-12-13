@@ -222,11 +222,19 @@ theorem allBodies_ok {Γ : List (Id × Ty)} {env : Env} {qs : List Expr}
         cases ha
     | _ :: _ :: _, _, _, _, _, ha => simp at ha
 
+/-- The steps of `r` whose targets are not of `cycTargets r` have `Step.Only` in `M`: the targets
+of cyclic `Enables` facts hold where the calls that they guard give values (`Inox/Rules`). -/
+def OnlyNC (r : TermSteps) (M : SmtModel) : Prop :=
+  ∀ st ∈ r.fresh, (isEnablesStep st = false ∨ __eo_to_smt st.const ∉ cycTargets r) → st.Only M
+
+theorem onlyNC_of_only {r : TermSteps} {M : SmtModel} (h : ∀ st ∈ r.fresh, st.Only M) :
+    OnlyNC r M := fun st hs _ => h st hs
+
 /-- A model of the clauses of the steps where the calls and the variables agree, and where the
 activation literals hold only as their blockers do, is one that the check is about. -/
 theorem ctx_of {Γ : List (Id × Ty)} {env : Env} (hty : LogosTyping) {r : TermSteps}
     {M : SmtModel} (hA : Agrees G O P D S Γ env M)
-    (honly : ∀ st ∈ r.fresh, __eo_to_smt st.const ∉ cycTargets r → st.Only M)
+    (honly : OnlyNC r M)
     {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums) (hsat : Satisfies M assums)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
@@ -277,7 +285,7 @@ theorem ctx_of {Γ : List (Id × Ty)} {env : Env} (hty : LogosTyping) {r : TermS
       rw [if_neg hc] at hq
       cases hq
       obtain ⟨b, hb, hbv⟩ := honly _ hst
-        (fun h => hc (List.contains_iff_mem.mpr h)) (by intro h0; simp [h0] at hne) hv
+        (Or.inr fun h => hc (List.contains_iff_mem.mpr h)) (by intro h0; simp [h0] at hne) hv
       exact ⟨_, List.mem_map_of_mem hb, hbv⟩
   known := kSound_baseLits hty hsat.1 fun t ht => hsat.2 t (hsub ht)
   eqs := hE
@@ -2684,10 +2692,10 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
     {Lc : List Equation} (hLc : ∀ e ∈ Lc, LamClos D S Γ env e)
     (h : reachedCovered0T r R Rr typed Ra Ls Lc t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
-    Holds (fun M => Agrees G O P D S Γ env M ∧ ∀ st ∈ r.fresh, st.Only M) assums t := by
+    Holds (fun M => Agrees G O P D S Γ env M ∧ OnlyNC r M) assums t := by
   subst hDr
   intro M ⟨hA, honly⟩ hsat
-  have hM := ctx_of hty hA (fun st h _ => honly st h) hsub hsat hbase
+  have hM := ctx_of hty hA honly hsub hsat hbase
     (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
     (by subst hSr hΓr; exact allBodies_ok hqs)
   have hJ := inv_callsL hO hty hS hP hEnv rfl hSr hE hM hLc
@@ -2916,7 +2924,7 @@ theorem typedApp_sound (hty : LogosTyping) {fresh : List Step} {M : SmtModel}
     (hwf : model_wf M)
     (hcl : ∀ st ∈ fresh, ∀ t ∈ st.clauses,
       __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true)
-    (hO : ∀ st ∈ fresh, st.Only M) {refs : List SmtTerm}
+    (hO : ∀ st ∈ fresh, isEnablesStep st = false → st.Only M) {refs : List SmtTerm}
     (hR : ∀ c ∈ refs, __smtx_model_eval M c = SmtValue.Boolean true) {res : SmtTerm}
     (h : typedApp fresh refs res = true) :
     __smtx_model_eval M res = SmtValue.Boolean true := by
@@ -2928,7 +2936,7 @@ theorem typedApp_sound (hty : LogosTyping) {fresh : List Step} {M : SmtModel}
   obtain ⟨bg, hbg⟩ := eval_bool hty hwf htb
   cases bg
   · rw [← hc]
-    exact hO _ hst (by rw [hc]; exact hres) hbg
+    exact hO _ hst rfl (by rw [hc]; exact hres) hbg
   · have hσ : ∀ e ∈ guardedBindings fresh tb ++ plainBindings fresh,
         (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
         M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2 := by
@@ -2984,7 +2992,7 @@ theorem typedChain_sound (hty : LogosTyping) {fresh : List Step} {M : SmtModel}
     (hwf : model_wf M)
     (hcl : ∀ st ∈ fresh, ∀ t ∈ st.clauses,
       __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true)
-    (hO : ∀ st ∈ fresh, st.Only M) {defs : List (SmtTerm × SmtTerm)}
+    (hO : ∀ st ∈ fresh, isEnablesStep st = false → st.Only M) {defs : List (SmtTerm × SmtTerm)}
     (hD : ∀ d ∈ defs, __smtx_model_eval M (.eq d.1 d.2) = SmtValue.Boolean true)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {refs : List SmtTerm}
     (hR : ∀ c ∈ refs, __smtx_model_eval M c = SmtValue.Boolean true) :
@@ -3022,7 +3030,7 @@ theorem typedFn_sound (hty : LogosTyping) {fresh : List Step} {M : SmtModel}
     (hwf : model_wf M)
     (hcl : ∀ st ∈ fresh, ∀ t ∈ st.clauses,
       __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true)
-    (hO : ∀ st ∈ fresh, st.Only M) {defs : List (SmtTerm × SmtTerm)}
+    (hO : ∀ st ∈ fresh, isEnablesStep st = false → st.Only M) {defs : List (SmtTerm × SmtTerm)}
     (hD : ∀ d ∈ defs, __smtx_model_eval M (.eq d.1 d.2) = SmtValue.Boolean true)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {refs : List SmtTerm}
     (hR : ∀ c ∈ refs, __smtx_model_eval M c = SmtValue.Boolean true) {t : Term}
@@ -3111,7 +3119,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hXv : lamEqClauses D Γ Lc wit (r.facts.map __eo_to_smt) ≠ [] → AppExts G O P D S)
     (h : reachedCoveredT r R Rr typed Ra Ls Lc wit t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
-    Holds (fun M => Agrees G O P D S Γ env M ∧ ∀ st ∈ r.fresh, st.Only M) assums t := by
+    Holds (fun M => Agrees G O P D S Γ env M ∧ OnlyNC r M) assums t := by
   intro M hG hsat
   simp only [reachedCoveredT, Bool.or_eq_true] at h
   rcases h with h | h
@@ -3155,7 +3163,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
           split at hc
           · cases hc
           · subst hDr hSr hΓr
-            have hM := ctx_of hty hG.1 (fun st h _ => hG.2 st h) hsub hsat hbase
+            have hM := ctx_of hty hG.1 hG.2 hsub hsat hbase
               (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
               (allBodies_ok hqs)
             have hJ := inv_guardedCalls hO hty hS hP hEnv rfl rfl hE hM
@@ -3202,7 +3210,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       rcases List.mem_append.mp hc with hc | hc
       swap
       · subst hDr hSr hΓr
-        have hM := ctx_of hty hG.1 (fun st h _ => hG.2 st h) hsub hsat hbase
+        have hM := ctx_of hty hG.1 hG.2 hsub hsat hbase
           (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
           (allBodies_ok hqs)
         have hJ := inv_guardedCalls hO hty hS hP hEnv rfl rfl hE hM
@@ -3236,6 +3244,9 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         cases st <;> simp only [reduceCtorEq] at hc
         case enables a bs =>
           split at hc
+          · cases hc
+          rename_i hcy
+          split at hc
           · next hT =>
             cases hc
             obtain ⟨va, hva⟩ := eval_bool hty hsat.1 hT.2.1
@@ -3246,7 +3257,8 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
             cases va
             · simp only [__smtx_model_eval, hva, hv]
               cases v <;> rfl
-            · obtain ⟨b, hb, hbv⟩ := hG.2 _ hst hT.1 hva
+            · obtain ⟨b, hb, hbv⟩ := hG.2 _ hst
+                (Or.inr fun h => hcy (List.contains_iff_mem.mpr h)) hT.1 hva
               have hvt := hv' ⟨_, List.mem_map_of_mem hb, hbv⟩
               subst hvt
               simp only [__smtx_model_eval, hva, hv]
@@ -3256,7 +3268,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         split at hc
         · next hT =>
           cases hc
-          have ho := hG.2 _ hst hT.1
+          have ho := hG.2 _ hst (Or.inl rfl) hT.1
           obtain ⟨bg, hbg⟩ := eval_bool hty hsat.1 hT.2
           obtain ⟨ba, hba⟩ := eval_bool hty hsat.1 hT.1
           split
@@ -3284,11 +3296,12 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     · exact entailedBy_sound hty (eqs := []) (fun e he => by cases he) hsat.1 hC hK h
     · exact guardedSubst_sound hty hsub hsat hC hK h
     · subst hDr hSr hΓr
-      have hM := ctx_of hty hG.1 (fun st h _ => hG.2 st h) hsub hsat hbase
+      have hM := ctx_of hty hG.1 hG.2 hsub hsat hbase
         (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
         (allBodies_ok hqs)
       exact typedFn_sound hty hsat.1
-        (fun st hst t ht => hsat.2 _ (hsub (clause_mem_extend hst ht))) hG.2 hM.defs hK
+        (fun st hst t ht => hsat.2 _ (hsub (clause_mem_extend hst ht)))
+        (fun st hs he => hG.2 st hs (Or.inl he)) hM.defs hK
         (fun c hc => hC c (List.mem_append_right _ (List.mem_append_right _
           (List.mem_append_left _ hc)))) h
     · exact plainSubst_sound hty hsub hsat hC hK h
