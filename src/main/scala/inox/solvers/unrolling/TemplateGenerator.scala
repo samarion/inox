@@ -40,6 +40,32 @@ trait TemplateGenerator { self: Templates =>
   import program.trees._
   import program.symbols.{given, _}
 
+  /** The typing of the result of the Boolean function `tfd` at `args`, by the truth of the result,
+    * where the type of the result refines `Boolean` and the arguments lie in the types of the
+    * parameters (as they do where these aren't refined, or where the front-end checked them): the
+    * refinement where the call holds, and where it doesn't. `{ r | r == p }` is `p` and `!p`, and
+    * any other refinement is itself at `r = true` and at `r = false`.
+    *
+    * Where the polarity of a call is known, the solver states the one that the polarity needs with
+    * the call itself (see [[mkExprClauses]]), next to the whole typing that the call has once it
+    * is unfolded (see [[FunctionTemplate]]): each quantifier of the refinement then also has a
+    * polarity, so that it is only instantiated where the call must hold, and only has a
+    * counterexample where it must not, and it is there before the call is unfolded. */
+  protected def typingByTruth(tfd: TypedFunDef, args: Seq[Expr]): Option[(Expr, Expr)] = tfd.returnType match {
+    case RefinementType(r, pred) if r.getType == BooleanType() &&
+        (modes.assumeChecked || tfd.params.forall(vd => !(ContractUnrolling `unroll` vd.tpe))) =>
+      val inst = exprOps.freshenLocals(exprOps.replaceFromSymbols((tfd.params.map(_.toVariable) zip args).toOrderedMap, pred))
+      val res = r.toVariable
+      inst match {
+        case Equals(`res`, p) if !exprOps.variablesOf(p).contains(res) => Some((p, Not(p)))
+        case Equals(p, `res`) if !exprOps.variablesOf(p).contains(res) => Some((p, Not(p)))
+        case _ =>
+          def at(b: Boolean): Expr = exprOps.replaceFromSymbols(OrderedMap(res -> BooleanLiteral(b)), inst)
+          Some((at(true), at(false)))
+      }
+    case _ => None
+  }
+
   /** Whether the equalities of a sort with the equality function `id` are also encoded by the
     * body of the function where their polarity is known: the simplifier inlines the calls of the
     * function, for the polarity of its quantifiers, and keeps the equalities of the sort (see
@@ -201,8 +227,23 @@ trait TemplateGenerator { self: Templates =>
     })
   }
 
+  /** Whether the encoding of `expr` depends on its polarity: it has a quantifier, an equality of a
+    * sort with an equality function, or a call whose result type refines `Boolean` (see
+    * [[typingByTruth]]). */
+  private def polarized(expr: Expr): Boolean = exprOps.exists {
+    case _: Forall => true
+    case Equals(e1, _) => unrollEquality(e1.getType) && (e1.getType match {
+      case adt: ADTType => adt.getSort.hasEquality
+      case _ => false
+    })
+    case fi: FunctionInvocation => typingByTruth(fi.tfd, fi.args).isDefined
+    case _ => false
+  } (expr)
+
+  private def quantified(expr: Expr): Boolean = exprOps.exists { case _: Forall => true; case _ => false } (expr)
+
   private def guard(expr: Expr): Option[Expr] =
-    if (modes.guardPartialOperations) definedness(expr) else None
+    if (modes.partialFunctions) definedness(expr) else None
 
   /** The facts that hold when `cond` holds. */
   private def conjuncts(cond: Expr): Set[Expr] = cond match {
@@ -243,7 +284,7 @@ trait TemplateGenerator { self: Templates =>
       es.exists(rec(_, facts))
     }
 
-    modes.guardPartialOperations && rec(expr, facts)
+    modes.partialFunctions && rec(expr, facts)
   }
 
   private def isSimple(expr: Expr, facts: Set[Expr] = OrderedSet.empty): Boolean = {
@@ -718,12 +759,46 @@ trait TemplateGenerator { self: Templates =>
       SeqUtils.groupWhile(parts zip facts)(isSimple(_, _)).map(_.map(_._1))
     }
 
+    // Under `pathVar`, where the Boolean `term` must be `p`, states what the type of its result
+    // says that it is then, of the typing by truth `(holds, fails)` (see [[typingByTruth]])
+    def storeTypingByTruth(pathVar: Variable, term: Expr, byTruth: (Expr, Expr), p: Boolean): Unit = {
+      val typing = rec(pathVar, if (p) byTruth._1 else byTruth._2, Some(true))
+      storeGuarded(pathVar, if (p) Implies(term, typing) else Implies(Not(term), typing), "typing-by-truth")
+    }
+
     def rec(pathVar: Variable, expr: Expr, pol: Option[Boolean]): Expr = inCase(caseName(expr)) { expr match {
-      case a @ Assume(cond, body) =>
+      case a @ Assume(cond, body) if !modes.partialFunctions || !polarized(cond) || quantified(cond) =>
         // The condition only holds positively unless the assumption may fail (see [[storeFailure]]),
-        // where its failure literal is equal to its negation, so quantifiers need both polarities
-        val e = rec(pathVar, cond, if (modes.partialFunctions) None else Some(true))
+        // where its failure literal is equal to its negation. That of a quantified condition only
+        // implies its negation: the instances of the quantifier hold where the assumption doesn't
+        // fail, and its counterexamples, which would be instances of all the other quantifiers,
+        // are left out. The assumption may then fail where it holds, which only weakens the
+        // instances of the quantifiers that reach it, and their models are checked.
+        val e = rec(pathVar, cond, if (modes.partialFunctions && !quantified(cond)) None else Some(true))
         storeFailure(pathVar, e)
+        rec(pathVar, body, pol)
+
+      case a @ Assume(cond, body) =>
+        // The failure literal of an assumption whose condition is encoded by polarity is equal to
+        // the negation of the condition where it must not hold, such as a quantifier at its
+        // counterexample, and the condition holds where it must, such as a quantifier with all its
+        // instances, on the path where the assumption doesn't fail. Without a polarity, quantifiers
+        // would only assume their instances a generation later (see the `Forall` case), and
+        // equalities and calls wouldn't imply the refinements of their results.
+        val fail = Variable.fresh("fail", BooleanType(), true)
+        storeExpr(fail)
+        failureSymbols += fail
+        equations :+= Implies(fail, pathVar)
+        tag(Implies(fail, pathVar), "failure-path")
+        val (holds, fails) = (Variable.fresh("b", BooleanType(), true), Variable.fresh("b", BooleanType(), true))
+        storeCond(pathVar, holds)
+        storeCond(pathVar, fails)
+        define(pathVar, holds, Not(fail), "assumption-holds")
+        define(pathVar, fails, fail, "assumption-fails")
+        storeGuarded(holds, rec(holds, cond, Some(true)), "assumption")
+        val e = rec(fails, cond, Some(false))
+        storeGuarded(fails, Not(e), "failure")
+        storeMeaning(fail, and(pathVar, Not(e)))
         rec(pathVar, body, pol)
 
       case uc @ UninterpretedCall(id, tps, args, tpe) =>
@@ -910,9 +985,21 @@ trait TemplateGenerator { self: Templates =>
 
         val TopLevelAnds(conjuncts) = without.body: @unchecked
 
-        val conjunctQs: Seq[(Expr, Expr)] = conjuncts.map { conj =>
+        // Under partial functions, an instance that fails doesn't count, as in a pi type: a
+        // conjunct holds where the conjuncts before it that may fail do, and a conjunct that may
+        // fail keeps the quantifier even where it doesn't mention its variables.
+        def mayFail(e: Expr): Boolean = modes.partialFunctions && !isPure(e)(using PurityOptions(context))
+        val guarded = conjuncts.zipWithIndex.map { (conj, i) =>
+          conjuncts.take(i).filter(mayFail) match {
+            case Seq() => conj
+            case before => Implies(andJoin(before), conj)
+          }
+        }
+
+        val conjunctQs: Seq[(Expr, Expr)] = guarded.map { conj =>
           val vars = exprOps.variablesOf(conj)
-          val conjArgs = without.params.filter(vd => vars(vd.toVariable) || hasInstance(vd.tpe, modes.assumeChecked) != Some(true))
+          val conjArgs = if (mayFail(conj) && !without.params.exists(vd => vars(vd.toVariable))) without.params else
+            without.params.filter(vd => vars(vd.toVariable) || hasInstance(vd.tpe, modes.assumeChecked) != Some(true))
 
           if (conjArgs.isEmpty) {
             (rec(pathVar, conj, pol), conj)
@@ -958,6 +1045,17 @@ trait TemplateGenerator { self: Templates =>
         // the equality symbol is of these terms: the equality is not unfolded, and still has
         // the rules of its symbol (see [[instantiateEquality]]).
         (e1.getType, pol) match {
+          // Where the polarity of the equality is known and the type of the result of the sort's
+          // equality function refines it, the equality is unfolded into the call as anywhere else
+          // (see [[EqualityTemplate]]), and it also implies the refinement at `true` where it must
+          // hold, and its negation the refinement at `false` where it must not (see [[typingByTruth]])
+          case (adt: ADTType, Some(p)) if adt.getSort.hasEquality &&
+              typingByTruth(adt.getSort.equality.get, Seq(re1, re2)).isDefined =>
+            storeEquality(pathVar, re1, re2)
+            storeTypingByTruth(pathVar, app, typingByTruth(adt.getSort.equality.get, Seq(re1, re2)).get, p)
+            // the application of the equality symbol means the call of the equality function, whose
+            // result the clause types
+            storeMeaning(app, adt.getSort.equality.get.applied(Seq(re1, re2)))
           case (adt: ADTType, Some(_)) if adt.getSort.hasEquality && inlinedEquality(adt.getSort.equality.get.id) =>
             storeEquality(pathVar, re1, re2, defined = true)
             val definition = adt.getSort.equality.get.applied(Seq(re1, re2)).inlined
@@ -974,6 +1072,16 @@ trait TemplateGenerator { self: Templates =>
             storeEquality(pathVar, re1, re2)
         }
         app
+
+      // A call of a Boolean function whose result type refines `Boolean`, where its polarity is
+      // known, also implies the refinement at `true` where it must hold, and its negation the
+      // refinement at `false` where it must not (see [[typingByTruth]])
+      case fi: FunctionInvocation if pol.isDefined && typingByTruth(fi.tfd, fi.args).isDefined =>
+        val Operator(as, r) = fi: @unchecked
+        val call = r(as.map(a => rec(pathVar, a, None))).asInstanceOf[FunctionInvocation]
+        if (guard(fi).isDefined && !guard(fi).exists(factsOf(pathVar))) definedness(call).foreach(storeFailure(pathVar, _))
+        storeTypingByTruth(pathVar, call, typingByTruth(call.tfd, call.args).get, pol.get)
+        call
 
       case adt: ADT if guard(adt).isDefined =>
         // The construction fails unless the value satisfies the sort's invariant, which may call the
@@ -1118,6 +1226,18 @@ trait TemplateGenerator { self: Templates =>
       (w, choice)
     }
 
+    // The check `body` of an element of a set or bag, which `member` says is one of it, under a
+    // blocker `w` that holds where `member` does on the path `pathVar`. The element is free, so the
+    // solver can pick it as a counterexample, as with `membershipGuard`, but no clause needs to
+    // assume that it is a member: the blocker is false where it isn't, as it is of an empty set.
+    def elementGuard(pathVar: Variable, member: Expr)(body: Variable => Check): Check = {
+      val w = Variable.fresh("w", BooleanType(), true)
+      storeCond(pathVar, w)
+      defineBlocker(and(pathVar, member), w)
+      val check = body(w)
+      Check(implies(w, check.result), implies(member, check.source))
+    }
+
     def rec(pathVar: Variable, tpe: Type, expr: Expr, state: RecursionState): Check = inCase("type-" + caseName(tpe)) { tpe match {
       case tpe if !(generator `unroll` tpe) => Check.trivial // nothing to do here!
 
@@ -1177,16 +1297,14 @@ trait TemplateGenerator { self: Templates =>
         rec(w, to, MapApply(expr, key), state).under(w, choice)
 
       case SetType(base) if generator == MembershipGenerator || (inDomain && generator == ContractGenerator) =>
-        val (w, choice) = membershipGuard(pathVar)
         val elem = Variable.fresh("elem", base.getType, true)
         storeExpr(elem)
-        assuming(w, ElementOfSet(elem, expr))(rec(w, base, elem, state)).under(w, choice)
+        elementGuard(pathVar, ElementOfSet(elem, expr))(w => rec(w, base, elem, state))
 
       case BagType(base) if generator == MembershipGenerator || (inDomain && generator == ContractGenerator) =>
-        val (w, choice) = membershipGuard(pathVar)
         val elem = Variable.fresh("elem", base.getType, true)
         storeExpr(elem)
-        assuming(w, GreaterThan(MultiplicityInBag(elem, expr), IntegerLiteral(0)))(rec(w, base, elem, state)).under(w, choice)
+        elementGuard(pathVar, GreaterThan(MultiplicityInBag(elem, expr), IntegerLiteral(0)))(w => rec(w, base, elem, state))
 
       case (_: FunctionType | _: PiType) => storeType(pathVar, tpe, expr, inDomain, ground)
 
