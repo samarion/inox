@@ -17,11 +17,11 @@ This module interprets the target by a meaning `P` instead: where each blocker o
 exactly where `P` does (`enables_extends_means`). A later `Enables` rule of the same target then
 holds where its blocker implies `P`, the same obligation as the first one's
 (`enables_fact_of_means`). That obligation, that evaluation reaches the instance where a blocker of
-a path to it holds, is the lemma of the kind `Enables`, which `Inox/Kinds/` proves from the sources
+a path to it holds, is the lemma of the kind `Enables`, which `Inox/Rules/` proves from the sources
 of the templates; this module is only about models.
 -/
 
-namespace Inox.Kinds
+namespace Inox.Rules
 
 open Eo
 open SmtEval
@@ -285,4 +285,4 @@ theorem no_good_model_of_accept_sem (sound : LogosSound) (hty : LogosTyping)
   rw [← extend_append] at hsat''
   exact hno M'' (by simpa [TermSteps.steps, List.append_assoc] using hsat'')
 
-end Inox.Kinds
+end Inox.Rules

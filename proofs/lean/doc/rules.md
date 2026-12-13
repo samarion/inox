@@ -1,7 +1,7 @@
-# One soundness lemma per kind of rule
+# The rules of the unrolling, one soundness lemma per kind
 
 The plan for proving the rules of the unrolling sound kind by kind, rather than recognising the
-facts of each certificate. `Inox/Kinds/` holds what is done of it.
+facts of each certificate. `Inox/Rules/` holds what is done of it.
 
 ## The claim
 
@@ -22,7 +22,7 @@ source already says: which path a blocker guards, which call or assumption it re
 
 The direct route:
 
-> **Theorem (kinds).** Let `σ` be a solution of the query, and `M σ` the intended model of `σ`
+> **Theorem (rules).** Let `σ` be a solution of the query, and `M σ` the intended model of `σ`
 > extended to every symbol of the script by its meaning. If every template's clauses are those of
 > its source (`sourcesCheck`, the check of `Sources.scala`, on terms) and every rule passes the check of its
 > kind (`kindCheck`), then every assert of the script holds in `M σ`.
@@ -98,15 +98,15 @@ finding to look at, not a reason to copy the normaliser.
 
 ## The 20 statements
 
-Each kind gets `Inox/Kinds/<Kind>/Check.lean` (what `kindCheck` asks beyond `ruleClauses`) and
-`Inox/Kinds/<Kind>/Sound.lean`, one lemma of the shape
+Each kind gets `Inox/Rules/<Kind>/Check.lean` (what `kindCheck` asks beyond `ruleClauses`) and
+`Inox/Rules/<Kind>/Sound.lean`, one lemma of the shape
 
 ```lean
 theorem <kind>_sound (hk : kindCheck r src ρ = true) (hσ : Solution σ) (hyps : <its hypotheses>) :
     ∀ t ∈ ρ.clauses, __smtx_model_eval (M σ) (__eo_to_smt t) = .Boolean true
 ```
 
-and `Inox/Kinds/Table.lean` dispatches by kind name, as the tag table and `Steps/Table.lean` do.
+and `Inox/Rules/Table.lean` dispatches by kind name, as the tag table and `Steps/Table.lean` do.
 
 | Kind | Statement: in `M σ`, the clauses hold because | Hypotheses (owner) | Replaces |
 | --- | --- | --- | --- |
@@ -134,18 +134,18 @@ and `Inox/Kinds/Table.lean` dispatches by kind name, as the tag table and `Steps
 Plus one that isn't a rule: the **completeness assumptions** of the refutation (`OpenJunctions`,
 `AssumedComplete.Always`: `reads`, `equalLambdas`, `typedResults`). Each is an assert, so it needs
 the same lemma: the junction's `rest` meaning is what the assumption says in `M σ`. Three
-statements, in `Inox/Kinds/Complete/`.
+statements, in `Inox/Rules/Complete/`.
 
 ## What this changes
 
-- New: `Inox/Sources/{Check,Sound}.lean`, `Inox/Kinds/Model.lean` (`M σ`), the Enables lemma, `Inox/Kinds/<Kind>/{Check,Sound}.lean`, `Inox/Kinds/Table.lean`, and one theorem
-  `no_solution_of_kinds` beside `no_solution_of_reachedTr`, with `TrustedFacts` over the facts
+- New: `Inox/Sources/{Check,Sound}.lean`, `Inox/Rules/Model.lean` (`M σ`), the Enables lemma, `Inox/Rules/<Kind>/{Check,Sound}.lean`, `Inox/Rules/Table.lean`, and one theorem
+  `no_solution_of_rules` beside `no_solution_of_reachedTr`, with `TrustedFacts` over the facts
   whose rule fails `kindCheck`, counted as today. Its hypotheses are those the link already
   discharges (typed solution, RaOk, SetOk, AppExts) plus the equality laws.
 - Unchanged: `Accept`, `Checker` (`ruleClauses`), `Terms`, the fresh-step framework (it stays for
   the existing theorems), the final theorem families. The final theorem picks which script
   theorem the final theorem composes with.
-- Retired once `no_solution_of_kinds` covers what `reachedCheckU` covers: the recognisers in the
+- Retired once `no_solution_of_rules` covers what `reachedCheckU` covers: the recognisers in the
   last column. Not before.
 - Emitter: nothing. The source, the meanings (`where`), the `made` symbols
   and the unconstrained symbols are all recorded already. If `sourcesCheck` finds a template whose
@@ -165,12 +165,12 @@ statements, in `Inox/Kinds/Complete/`.
 2. **One model instead of all models.** Today a fact must hold in every model of the clauses
    before it (`Holds Good`), which is why the cyclic Enables facts and the witnesses can't be
    proved. The kinds theorem proves the asserts in the one model `M σ`. That is the README's
-   statement and enough for `no_model_of_accept`, but it means `no_solution_of_kinds` is a new
+   statement and enough for `no_model_of_accept`, but it means `no_solution_of_rules` is a new
    script theorem, not new cases of `reachedCoveredT`. 
 
 ## Order of work
 
-1. `Inox/Kinds/Model.lean`: `M σ` and the semantic meaning of starts.
+1. `Inox/Rules/Model.lean`: `M σ` and the semantic meaning of starts.
 2. `Inox/Sources/Check.lean`: the source check on terms, run on the corpus to confirm every
    template passes (measured, but not as the goal: a failure is an emitter bug or a gap in the port).
 3. `Inox/Sources/Sound.lean` and the Enables lemma.
@@ -178,4 +178,4 @@ statements, in `Inox/Kinds/Complete/`.
    Unreachable, Holds, DispatchFailure, Dispatched.
 5. The kinds with solution hypotheses: Typed (with `SetOk`), Witness,
    LambdaEquality, then the equality kinds after question 1.
-6. `no_solution_of_kinds` and its trust counter.
+6. `no_solution_of_rules` and its trust counter.
