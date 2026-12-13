@@ -195,7 +195,7 @@ object LeanBackend {
       var changed = true
       while (changed) {
         changed = false
-        for (f <- spec.functions if !oracle(f.name) && !res(f.name) && calls(f).exists(g => questions(g) || res(g))) {
+        for (f <- spec.functions if !oracle(f.name) && !res(f.name) && liveCalls(f).exists(g => questions(g) || res(g))) {
           res += f.name; changed = true
         }
       }
@@ -204,7 +204,7 @@ object LeanBackend {
 
     // The other functions of the oracle, and so evaluation, must ask no question: the questions
     // that a question asks are those of its own definition.
-    for (f <- spec.functions if oracle(f.name) && !questions(f.name); g <- calls(f) if questions(g) || asking(g))
+    for (f <- spec.functions if oracle(f.name) && !questions(f.name); g <- liveCalls(f) if questions(g) || asking(g))
       throw SpecError(s"${f.name} asks the question ${g}, but isn't a question")
 
     private val builtinLists = spec.datatypes.filter(isLeanList).map(_.name).toSet
@@ -262,7 +262,7 @@ object LeanBackend {
       case Term.Ctor(c, args) => args.map(term(_, d)).mkString(s"(${ctor(c)} ", " ", ")")
       case Term.Call(f, args) if withAnswers && questions(f) =>
         (s"Question.${name(f)}" +: args.map(term(_, d))).mkString("(qa (", " ", "))")
-      case Term.Call(f, args) if withAnswers && asking(f) =>
+      case Term.Call(f, args) if withAnswers && asking(f) && !guardOff(f, args) =>
         (s"${name(f)}_with" +: (Seq("O", "qa") ++ args.map(term(_, d)))).mkString("(", " ", ")")
       case Term.Call(f, args) =>
         val head = if (oracle(f)) s"O.${name(f)}" else name(f)
@@ -308,7 +308,7 @@ object LeanBackend {
 
     /** Whether `t` asks a question. */
     private def asks(t: Term): Boolean = t match {
-      case Term.Call(g, args) => questions(g) || asking(g) || args.exists(asks)
+      case Term.Call(g, args) => (!guardOff(g, args) && (questions(g) || asking(g))) || args.exists(asks)
       case Term.Ctor(_, args) => args.exists(asks)
       case Term.Builtin(_, args) => args.exists(asks)
       case Term.Let(bs, b) => bs.exists(b => asks(b._2)) || asks(b)
@@ -330,10 +330,11 @@ object LeanBackend {
     /** A function outside the oracle that asks questions, with the answers `qa` instead. */
     def withFunction(f: Function): String = answered {
       val ps = f.params.map { case (x, t) => s" (${name(x)} : ${tpe(t)})" }.mkString
-      s"def ${name(f.name)}_with (O : Oracle) (qa : Question → Bool)$ps : ${tpe(f.result)} :=\n" + body(f, 1)
+      s"def ${name(f.name)}_with (O : Oracle) (qa : Question → Bool)$ps : ${tpe(f.result)} :=\n" + body(f, 1) +
+      measures.get(f.name).map(m => m.linesIterator.map(l => s"$l\n").mkString).getOrElse("")
     }
 
-    def askingCalls(f: Function): Seq[String] = calls(f).filter(asking)
+    def askingCalls(f: Function): Seq[String] = liveCalls(f).filter(asking)
 
     private def questionFunctions: Seq[Function] = oracleFunctions.filter(f => questions(f.name))
 
@@ -386,8 +387,20 @@ object LeanBackend {
       b.result()
     }
 
-    def calls(f: Function): Seq[String] = {
+    /** Whether the call of `g` to `args` passes `false` to its parameter `guarded`, if it has one:
+      * a guarded function asks questions only where it is guarded, so that such a call asks none. */
+    def guardOff(g: String, args: Seq[Term]): Boolean =
+      spec.functionsByName.get(g).exists { fd =>
+        val i = fd.params.indexWhere(_._1 == "guarded")
+        i >= 0 && i < args.size && args(i) == Term.BoolLit(false)
+      }
+
+    /** The functions that `f` calls, but those of the calls that pass `false` as `guarded`. */
+    def liveCalls(f: Function): Seq[String] = calls(f, live = true)
+
+    def calls(f: Function, live: Boolean = false): Seq[String] = {
       def go(t: Term): Seq[String] = t match {
+        case Term.Call(g, args) if live && guardOff(g, args) => args.flatMap(go)
         case Term.Call(g, args) => g +: args.flatMap(go)
         case Term.Ctor(_, args) => args.flatMap(go)
         case Term.Builtin(_, args) => args.flatMap(go)
