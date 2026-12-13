@@ -35,10 +35,9 @@ open Inox.Semantics
 
 set_option linter.unusedSectionVars false
 
-variable [FunTyping] [FunCodes]
-
 /-! ## The constants of a term -/
 
+set_option linter.internalConstructors false in
 /-- Adds the constants that a term mentions, with their sorts, to `acc`. -/
 def addConsts (acc : List (native_String × SmtType)) : SmtTerm → List (native_String × SmtType)
   | .None => acc
@@ -191,24 +190,25 @@ def addConsts (acc : List (native_String × SmtType)) : SmtTerm → List (native
   | .sbv_to_int x1 => addConsts acc x1
 
 theorem mem_addConsts (acc : List (native_String × SmtType)) (s : native_String) (T : SmtType)
-    (t : SmtTerm) :
-    decide ((s, T) ∈ addConsts acc t) = (decide ((s, T) ∈ acc) || mentions s T t) := by
+    (t : SmtTerm) : (s, T) ∈ addConsts acc t ↔ (s, T) ∈ acc ∨ mentions s T t = true := by
   cases t
   case UConst s' T' =>
-    simp only [addConsts, mentions, List.mem_cons, Prod.mk.injEq]
-    by_cases h1 : s = s' <;> by_cases h2 : T = T' <;>
-      simp only [h1, h2, true_and, and_true, false_and, and_false, true_or, false_or, beq_self_eq_true,
-        Bool.true_or, Bool.or_true, Bool.and_true, decide_true, decide_eq_true_eq] <;>
-      simp_all [beq_iff_eq, eq_comm]
-  all_goals simp only [addConsts, mentions, Bool.or_false, Bool.or_assoc, mem_addConsts]
+    simp only [addConsts, mentions, List.mem_cons, Prod.mk.injEq, Bool.and_eq_true, beq_iff_eq]
+    constructor
+    · rintro (⟨rfl, rfl⟩ | h)
+      · exact Or.inr ⟨rfl, rfl⟩
+      · exact Or.inl h
+    · rintro (h | ⟨rfl, rfl⟩)
+      · exact Or.inr h
+      · exact Or.inl ⟨rfl, rfl⟩
+  all_goals
+    simp only [addConsts, mentions, Bool.or_eq_true, Bool.false_eq_true, or_false, or_assoc,
+      mem_addConsts]
 termination_by structural t
 
 theorem mem_addConsts_of_mentions {s : native_String} {T : SmtType} {t : SmtTerm}
-    (h : mentions s T t = true) : (s, T) ∈ addConsts [] t := by
-  have := mem_addConsts [] s T t
-  simp only [h, Bool.or_true, List.not_mem_nil, decide_false, Bool.false_or,
-    decide_eq_true_eq] at this
-  exact this
+    (h : mentions s T t = true) : (s, T) ∈ addConsts [] t :=
+  (mem_addConsts [] s T t).mpr (Or.inr h)
 
 theorem mentions_spine {s : native_String} {T : SmtType} :
     ∀ {f : SmtTerm} {us : List SmtTerm}, mentions s T (spine f us) = false →
