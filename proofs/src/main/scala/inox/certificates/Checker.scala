@@ -13,8 +13,8 @@ import java.nio.file.{Files, Paths}
   *    asserts that it names. For a rule that instantiates a template, they are clauses of the
   *    template under the values of its symbols;
   *  - every assert of the script is a clause that a rule names, or an assumption;
-  *  - each fresh symbol is introduced once: those that a `Define`, `Hypothesis` or `Root` rule
-  *    introduces, the lambda whose body a template is, which only that template defines, and the
+  *  - each fresh symbol is introduced once: those that a `Define`, `Hypothesis`, `Root` or
+  *    `Outside` rule introduces, the lambda whose body a template is, which only that template defines, and the
   *    symbol that the instance of an expression `(= p e)` defines, where `p` is a parameter;
   *  - an assumption that an open conjunction or disjunction is complete is a literal;
   *  - the assumptions of the CPC proof are asserts of the script.
@@ -262,6 +262,18 @@ object Checker {
           or(not(equal(err1, err2)), and(not(err1), not(err2), one("differ")))
         }
         List(implies(one("start"), distinguished))
+      case "Outside" =>
+        only("start", "element", "sets", "bags")
+        def mentions(e: SExpr): Boolean = e == one("element") || (e match {
+          case SList(items) => items.exists(mentions)
+          case _ => false
+        })
+        val sets = if (has("sets")) several("sets") else Nil
+        val bags = if (has("bags")) several("bags") else Nil
+        if (sets.isEmpty && bags.isEmpty) fail("an Outside rule has no set nor bag")
+        if ((sets ++ bags).exists(mentions)) fail("a set or a bag of an Outside rule mentions its element")
+        sets.map(set => implies(one("start"), not(app("set.member", one("element"), set)))) ++
+          bags.map(bag => implies(one("start"), equal(app("bag.multiplicity", one("element"), bag), Atom("0"))))
       case "Reflexivity" =>
         only("guard", "eq", "terms", "eq12")
         val List(e1, e2) = several("terms", 2): @unchecked
@@ -416,17 +428,22 @@ object Checker {
       // template is, `(@ f x1 .. xn)`, which must be a symbol of the template and not a parameter,
       // as its instances define the lambda, and the parameter `p` of an expression `(= p e)` (under
       // its assumptions), such as the result of a probe, which its instance defines as `e`
-      def defined(e: SExpr): Option[SExpr] = e match {
+      // A typing `(= p ((as typing!k S) mode x ..))`, such as that of the result of a call, may
+      // instead be instantiated at `p = true`: the instance then defines nothing, and states the
+      // typing, which the semantics of the certificates takes as `true` like every typing (see
+      // `Lowering.Tables.isTyping`). Any other instance must give `p` a symbol that it introduces.
+      def defined(e: SExpr): Option[(SExpr, Boolean)] = e match {
         case SList(List(Atom("assume"), _, body)) => defined(body)
-        case SList(List(Atom("="), p: Atom, _)) => Some(p)
+        case SList(List(Atom("="), p: Atom, t)) => Some(p -> tables.isTyping(t))
         case _ => None
       }
-      val freshSymbols: Vector[Option[(SExpr, Boolean)]] = templateLines.zipWithIndex.map {
+      final case class Fresh(symbol: SExpr, lambda: Boolean, typing: Boolean = false)
+      val freshSymbols: Vector[Option[Fresh]] = templateLines.zipWithIndex.map {
         case (SList(_ :: SList(Atom("params") :: params) :: Sources.Source(source) :: _), n) => source match {
           case Sources.Function(SList(SList(List(Atom("as"), Atom("@"), _)) :: f :: _), _, _) =>
             if (params.contains(f)) fail(s"the lambda $f whose body template $n is is one of its parameters")
-            Some(f -> true)
-          case Sources.Expression(e, _) => defined(e).filter(params.contains).map(_ -> false)
+            Some(Fresh(f, lambda = true))
+          case Sources.Expression(e, _) => defined(e).filter((p, _) => params.contains(p)).map((p, typing) => Fresh(p, false, typing))
           case _ => None
         }
         case _ => None
@@ -436,7 +453,7 @@ object Checker {
       // the symbols that the rules and the instances introduce, with what does
       val introduced = scala.collection.mutable.Map[SExpr, String]()
       def introduce(symbol: SExpr, by: String, again: Boolean = false): Unit = {
-        if (!symbol.isInstanceOf[Atom]) fail(s"$symbol, which $by introduces, is not a symbol")
+        if (!symbol.isInstanceOf[Atom] || symbol == True || symbol == Atom("false")) fail(s"$symbol, which $by introduces, is not a symbol")
         for (other <- introduced.get(symbol) if !again || other != by) fail(s"$symbol is introduced by both $other and $by")
         introduced(symbol) = by
       }
@@ -459,8 +476,9 @@ object Checker {
             case ("Unfold" | "Instance", Some((template, values, made))) =>
               if (kind == "Unfold") arguments.only("blocker", "failure")
               else {
-                arguments.only("expression", "axiom", "counterexample")
+                arguments.only("expression", "axiom", "counterexample", "failure")
                 if (Seq("expression", "axiom", "counterexample").count(arguments.has) != 1) fail("an Instance rule is of one kind")
+                if (arguments.has("failure") && arguments.has("expression")) fail("the instance of an expression doesn't fail")
               }
               val (params, body) = templates(index(template, templates.size, "the templates"))
               val pairs = values.map {
@@ -486,8 +504,9 @@ object Checker {
               for (i <- is if !instantiated(clauses(i)) && !normalized(normal(clauses(i))))
                 fail(s"assert $i, ${clauses(i)}, is not a clause of the instance that a $kind rule names")
               // the instances of a lambda's template all define the same lambda
-              for ((symbol, lambda) <- freshSymbols(index(template, templates.size, "the templates")))
-                introduce(subst.getOrElse(symbol, symbol), s"an instance of template $template", again = lambda)
+              for (Fresh(symbol, lambda, typing) <- freshSymbols(index(template, templates.size, "the templates"));
+                   value = subst.getOrElse(symbol, symbol) if !(typing && value == True))
+                introduce(value, s"an instance of template $template", again = lambda)
               instances += 1
 
             case ("Unfold" | "Instance", None) => fail(s"a $kind rule has no instance")
@@ -501,6 +520,7 @@ object Checker {
               kind match {
                 case "Define" | "Hypothesis" => introduce(arguments.one("literal"), s"a $kind rule")
                 case "Root" => introduce(arguments.one("start"), "a Root rule")
+                case "Outside" => introduce(arguments.one("element"), "an Outside rule")
                 case _ =>
               }
           }
