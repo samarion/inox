@@ -134,16 +134,16 @@ section
 variable {O O' : Oracle} {P : Program} {n : Int}
 
 /-- Calling a function reads the oracle at the fuels below that of the call. -/
-theorem call_agree (hpred : 0 < n → ∀ env e, eval O P (n - 1) env e = eval O' P (n - 1) env e)
+theorem call_agree (hpred : 0 < n → ∀ env e, eval O P true (n - 1) env e = eval O' P true (n - 1) env e)
     (f : Id) (tps : List Ty) (tenv : List TypeBinding) (vs : List Value) :
-    call O P n f tps tenv vs = call O' P n f tps tenv vs := by
+    call O P true n f tps tenv vs = call O' P true n f tps tenv vs := by
   rw [call, call]
   split
   · rfl
   · next hn => simp only [hpred (by omega)]
 
-theorem apply_agree (hpred : 0 < n → ∀ env e, eval O P (n - 1) env e = eval O' P (n - 1) env e)
-    (f : Value) (vs : List Value) : apply O P n f vs = apply O' P n f vs := by
+theorem apply_agree (hpred : 0 < n → ∀ env e, eval O P true (n - 1) env e = eval O' P true (n - 1) env e)
+    (f : Value) (vs : List Value) : apply O P true n f vs = apply O' P true n f vs := by
   rw [apply.eq_def, apply.eq_def]
   split
   · split
@@ -152,56 +152,56 @@ theorem apply_agree (hpred : 0 < n → ∀ env e, eval O P (n - 1) env e = eval 
   · rfl
 
 theorem construct_agree (h : O.AgreeTo O' n)
-    (hpred : 0 < n → ∀ env e, eval O P (n - 1) env e = eval O' P (n - 1) env e)
+    (hpred : 0 < n → ∀ env e, eval O P true (n - 1) env e = eval O' P true (n - 1) env e)
     (env : Env) (c : Id) (tps : List Ty) (vs : List Value) :
-    construct O P n env c tps vs = construct O' P n env c tps vs := by
+    construct O P true n env c tps vs = construct O' P true n env c tps vs := by
   rw [construct, construct]
   simp only [h.resolve_all, call_agree hpred]
 
 
-theorem eval_list_agree : ∀ (es : List Expr), (∀ e ∈ es, ∀ env, eval O P n env e = eval O' P n env e) →
-    ∀ env, eval_list O P n env es = eval_list O' P n env es
+theorem eval_list_agree : ∀ (es : List Expr), (∀ e ∈ es, ∀ env, eval O P true n env e = eval O' P true n env e) →
+    ∀ env, eval_list O P true n env es = eval_list O' P true n env es
   | [], _, env => by rw [eval_list, eval_list]
   | e :: es, H, env => by
     rw [eval_list, eval_list, H e (by simp) env,
       eval_list_agree es (fun a ha => H a (List.mem_cons_of_mem _ ha)) env]
 
-theorem eval_bool_agree {e : Expr} (H : ∀ env, eval O P n env e = eval O' P n env e) (env : Env) :
-    eval_bool O P n env e = eval_bool O' P n env e := by rw [eval_bool, eval_bool, H]
+theorem eval_bool_agree {e : Expr} (H : ∀ env, eval O P true n env e = eval O' P true n env e) (env : Env) :
+    eval_bool O P true n env e = eval_bool O' P true n env e := by rw [eval_bool, eval_bool, H]
 
-theorem eval_int_agree {e : Expr} (H : ∀ env, eval O P n env e = eval O' P n env e) (env : Env) :
-    eval_int O P n env e = eval_int O' P n env e := by rw [eval_int, eval_int, H]
+theorem eval_int_agree {e : Expr} (H : ∀ env, eval O P true n env e = eval O' P true n env e) (env : Env) :
+    eval_int O P true n env e = eval_int O' P true n env e := by rw [eval_int, eval_int, H]
 
-theorem eval_rm_agree {e : Expr} (H : ∀ env, eval O P n env e = eval O' P n env e) (env : Env) :
-    eval_rm O P n env e = eval_rm O' P n env e := by rw [eval_rm, eval_rm, H]
+theorem eval_rm_agree {e : Expr} (H : ∀ env, eval O P true n env e = eval O' P true n env e) (env : Env) :
+    eval_rm O P true n env e = eval_rm O' P true n env e := by rw [eval_rm, eval_rm, H]
 
-theorem eval_string_agree {e : Expr} (H : ∀ env, eval O P n env e = eval O' P n env e) (env : Env) :
-    eval_string O P n env e = eval_string O' P n env e := by rw [eval_string, eval_string, H]
+theorem eval_string_agree {e : Expr} (H : ∀ env, eval O P true n env e = eval O' P true n env e) (env : Env) :
+    eval_string O P true n env e = eval_string O' P true n env e := by rw [eval_string, eval_string, H]
 
-theorem eval_set_agree {e : Expr} (H : ∀ env, eval O P n env e = eval O' P n env e) (env : Env) :
-    eval_set O P n env e = eval_set O' P n env e := by rw [eval_set, eval_set, H]
+theorem eval_set_agree {e : Expr} (H : ∀ env, eval O P true n env e = eval O' P true n env e) (env : Env) :
+    eval_set O P true n env e = eval_set O' P true n env e := by rw [eval_set, eval_set, H]
 
-theorem eval_bag_agree {e : Expr} (H : ∀ env, eval O P n env e = eval O' P n env e) (env : Env) :
-    eval_bag O P n env e = eval_bag O' P n env e := by rw [eval_bag, eval_bag, H]
+theorem eval_bag_agree {e : Expr} (H : ∀ env, eval O P true n env e = eval O' P true n env e) (env : Env) :
+    eval_bag O P true n env e = eval_bag O' P true n env e := by rw [eval_bag, eval_bag, H]
 
-theorem eval_and_agree : ∀ (es : List Expr), (∀ e ∈ es, ∀ env, eval O P n env e = eval O' P n env e) →
-    ∀ env, eval_and O P n env es = eval_and O' P n env es
+theorem eval_and_agree : ∀ (es : List Expr), (∀ e ∈ es, ∀ env, eval O P true n env e = eval O' P true n env e) →
+    ∀ env, eval_and O P true n env es = eval_and O' P true n env es
   | [], _, env => by rw [eval_and, eval_and]
   | e :: es, H, env => by
     rw [eval_and, eval_and, eval_bool_agree (H e (by simp)) env,
       eval_and_agree es (fun a ha => H a (List.mem_cons_of_mem _ ha)) env]
 
-theorem eval_or_agree : ∀ (es : List Expr), (∀ e ∈ es, ∀ env, eval O P n env e = eval O' P n env e) →
-    ∀ env, eval_or O P n env es = eval_or O' P n env es
+theorem eval_or_agree : ∀ (es : List Expr), (∀ e ∈ es, ∀ env, eval O P true n env e = eval O' P true n env e) →
+    ∀ env, eval_or O P true n env es = eval_or O' P true n env es
   | [], _, env => by rw [eval_or, eval_or]
   | e :: es, H, env => by
     rw [eval_or, eval_or, eval_bool_agree (H e (by simp)) env,
       eval_or_agree es (fun a ha => H a (List.mem_cons_of_mem _ ha)) env]
 
 theorem eval_bag_entries_agree (h : O.AgreeTo O' n) : ∀ (es : List ExprPair),
-    (∀ k c, ExprPair.ExprPair k c ∈ es → (∀ env, eval O P n env k = eval O' P n env k) ∧
-      (∀ env, eval O P n env c = eval O' P n env c)) →
-    ∀ env acc, eval_bag_entries O P n env acc es = eval_bag_entries O' P n env acc es
+    (∀ k c, ExprPair.ExprPair k c ∈ es → (∀ env, eval O P true n env k = eval O' P true n env k) ∧
+      (∀ env, eval O P true n env c = eval O' P true n env c)) →
+    ∀ env acc, eval_bag_entries O P true n env acc es = eval_bag_entries O' P true n env acc es
   | [], _, env, acc => by rw [eval_bag_entries, eval_bag_entries]
   | .ExprPair k c :: es, H, env, acc => by
     have hk := H k c (by simp)
@@ -210,9 +210,9 @@ theorem eval_bag_entries_agree (h : O.AgreeTo O' n) : ∀ (es : List ExprPair),
       eval_bag_entries_agree h es (fun a b hab => H a b (List.mem_cons_of_mem _ hab))]
 
 theorem eval_map_entries_agree (h : O.AgreeTo O' n) : ∀ (es : List ExprPair),
-    (∀ k c, ExprPair.ExprPair k c ∈ es → (∀ env, eval O P n env k = eval O' P n env k) ∧
-      (∀ env, eval O P n env c = eval O' P n env c)) →
-    ∀ env acc, eval_map_entries O P n env acc es = eval_map_entries O' P n env acc es
+    (∀ k c, ExprPair.ExprPair k c ∈ es → (∀ env, eval O P true n env k = eval O' P true n env k) ∧
+      (∀ env, eval O P true n env c = eval O' P true n env c)) →
+    ∀ env acc, eval_map_entries O P true n env acc es = eval_map_entries O' P true n env acc es
   | [], _, env, acc => by rw [eval_map_entries, eval_map_entries]
   | .ExprPair k c :: es, H, env, acc => by
     have hk := H k c (by simp)
@@ -223,9 +223,9 @@ theorem eval_map_entries_agree (h : O.AgreeTo O' n) : ∀ (es : List ExprPair),
 /-- One step of the induction on the fuel: evaluation at fuel `n` agrees where the oracles agree
 up to `n` and evaluation agrees below `n`. -/
 theorem eval_agree_step (h : O.AgreeTo O' n)
-    (hpred : 0 < n → ∀ env e, eval O P (n - 1) env e = eval O' P (n - 1) env e) :
-    ∀ e env, eval O P n env e = eval O' P n env e := by
-  suffices H : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, eval O P n env e = eval O' P n env e from
+    (hpred : 0 < n → ∀ env e, eval O P true (n - 1) env e = eval O' P true (n - 1) env e) :
+    ∀ e env, eval O P true n env e = eval O' P true n env e := by
+  suffices H : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, eval O P true n env e = eval O' P true n env e from
     fun e => H _ e (Nat.lt_succ_self _)
   intro s
   induction s with
@@ -233,40 +233,40 @@ theorem eval_agree_step (h : O.AgreeTo O' n)
   | succ s ih =>
     intro e hs env
     have hL : ∀ es : List Expr, sizeOf es < s → ∀ env,
-        eval_list O P n env es = eval_list O' P n env es := fun es hes =>
+        eval_list O P true n env es = eval_list O' P true n env es := fun es hes =>
       eval_list_agree es fun e he => ih e (by have := List.sizeOf_lt_of_mem he; omega)
     have hA : ∀ es : List Expr, sizeOf es < s → ∀ env,
-        eval_and O P n env es = eval_and O' P n env es := fun es hes =>
+        eval_and O P true n env es = eval_and O' P true n env es := fun es hes =>
       eval_and_agree es fun e he => ih e (by have := List.sizeOf_lt_of_mem he; omega)
     have hO : ∀ es : List Expr, sizeOf es < s → ∀ env,
-        eval_or O P n env es = eval_or O' P n env es := fun es hes =>
+        eval_or O P true n env es = eval_or O' P true n env es := fun es hes =>
       eval_or_agree es fun e he => ih e (by have := List.sizeOf_lt_of_mem he; omega)
     have hpair : ∀ es : List ExprPair, sizeOf es < s → ∀ k c, ExprPair.ExprPair k c ∈ es →
-        (∀ env, eval O P n env k = eval O' P n env k) ∧
-          (∀ env, eval O P n env c = eval O' P n env c) := fun es hes k c hm => by
+        (∀ env, eval O P true n env k = eval O' P true n env k) ∧
+          (∀ env, eval O P true n env c = eval O' P true n env c) := fun es hes k c hm => by
       have := List.sizeOf_lt_of_mem hm
       simp only [ExprPair.ExprPair.sizeOf_spec] at this
       exact ⟨ih k (by omega), ih c (by omega)⟩
     have hBE : ∀ es : List ExprPair, sizeOf es < s → ∀ env acc,
-        eval_bag_entries O P n env acc es = eval_bag_entries O' P n env acc es := fun es hes =>
+        eval_bag_entries O P true n env acc es = eval_bag_entries O' P true n env acc es := fun es hes =>
       eval_bag_entries_agree h es (hpair es hes)
     have hME : ∀ es : List ExprPair, sizeOf es < s → ∀ env acc,
-        eval_map_entries O P n env acc es = eval_map_entries O' P n env acc es := fun es hes =>
+        eval_map_entries O P true n env acc es = eval_map_entries O' P true n env acc es := fun es hes =>
       eval_map_entries_agree h es (hpair es hes)
-    have hb : ∀ e : Expr, sizeOf e < s → ∀ env, eval_bool O P n env e = eval_bool O' P n env e :=
+    have hb : ∀ e : Expr, sizeOf e < s → ∀ env, eval_bool O P true n env e = eval_bool O' P true n env e :=
       fun e he => eval_bool_agree (ih e he)
-    have hi : ∀ e : Expr, sizeOf e < s → ∀ env, eval_int O P n env e = eval_int O' P n env e :=
+    have hi : ∀ e : Expr, sizeOf e < s → ∀ env, eval_int O P true n env e = eval_int O' P true n env e :=
       fun e he => eval_int_agree (ih e he)
-    have hr : ∀ e : Expr, sizeOf e < s → ∀ env, eval_rm O P n env e = eval_rm O' P n env e :=
+    have hr : ∀ e : Expr, sizeOf e < s → ∀ env, eval_rm O P true n env e = eval_rm O' P true n env e :=
       fun e he => eval_rm_agree (ih e he)
     have hst : ∀ e : Expr, sizeOf e < s → ∀ env,
-        eval_string O P n env e = eval_string O' P n env e :=
+        eval_string O P true n env e = eval_string O' P true n env e :=
       fun e he => eval_string_agree (ih e he)
-    have hse : ∀ e : Expr, sizeOf e < s → ∀ env, eval_set O P n env e = eval_set O' P n env e :=
+    have hse : ∀ e : Expr, sizeOf e < s → ∀ env, eval_set O P true n env e = eval_set O' P true n env e :=
       fun e he => eval_set_agree (ih e he)
-    have hbg : ∀ e : Expr, sizeOf e < s → ∀ env, eval_bag O P n env e = eval_bag O' P n env e :=
+    have hbg : ∀ e : Expr, sizeOf e < s → ∀ env, eval_bag O P true n env e = eval_bag O' P true n env e :=
       fun e he => eval_bag_agree (ih e he)
-    have he : ∀ e : Expr, sizeOf e < s → ∀ env, eval O P n env e = eval O' P n env e := ih
+    have he : ∀ e : Expr, sizeOf e < s → ∀ env, eval O P true n env e = eval O' P true n env e := ih
     cases e <;> simp at hs <;> rw [eval, eval] <;>
       simp (disch := omega) only [he, hL, hA, hO, hBE, hME, hb, hi, hr, hst, hse, hbg,
         h.resolve, h.resolve_all, h.ve, h.sc, h.sb, h.bg, h.mg, h.set_insert_eq,
@@ -279,24 +279,24 @@ theorem eval_agree_step (h : O.AgreeTo O' n)
 end
 
 theorem eval_agree_k {O O' : Oracle} {P : Program} : ∀ (k : Nat) (n : Int), n.toNat ≤ k →
-    O.AgreeTo O' n → ∀ env e, eval O P n env e = eval O' P n env e
+    O.AgreeTo O' n → ∀ env e, eval O P true n env e = eval O' P true n env e
   | 0, _, hk, h => fun env e => eval_agree_step h (fun hn => absurd hk (by omega)) e env
   | k + 1, n, hk, h => fun env e => eval_agree_step h (fun _ =>
     eval_agree_k k (n - 1) (by omega) (h.mono (by omega))) e env
 
 /-- Evaluation at fuel `n` reads the oracle only at the fuels up to `n`. -/
 theorem eval_agree {O O' : Oracle} {P : Program} {n : Int} (h : O.AgreeTo O' n) (env : Env)
-    (e : Expr) : eval O P n env e = eval O' P n env e :=
+    (e : Expr) : eval O P true n env e = eval O' P true n env e :=
   eval_agree_k _ n (Nat.le_refl _) h env e
 
 /-- A call at fuel `n` reads the oracle only at the fuels below `n`. -/
 theorem call_agree_of {O O' : Oracle} {P : Program} {n : Int} (h : O.AgreeTo O' (n - 1))
     (f : Id) (tps : List Ty) (tenv : List TypeBinding) (vs : List Value) :
-    call O P n f tps tenv vs = call O' P n f tps tenv vs :=
+    call O P true n f tps tenv vs = call O' P true n f tps tenv vs :=
   call_agree (fun _ => eval_agree h) f tps tenv vs
 
 theorem call_nonpos (O : Oracle) (P : Program) {n : Int} (hn : n ≤ 0) (f : Id) (tps : List Ty)
-    (tenv : List TypeBinding) (vs : List Value) : call O P n f tps tenv vs = .OutOfFuel := by
+    (tenv : List TypeBinding) (vs : List Value) : call O P true n f tps tenv vs = .OutOfFuel := by
   rw [call]; simp [hn]
 
 /-! ## The functions of the oracle that aren't questions
@@ -863,7 +863,7 @@ theorem stage_call : ∀ (N : Nat) (j : Int), j.toNat = N → ∀ k, N ≤ k →
 
 /-- The oracle of the semantics calls the custom equalities as the oracle of the fuel does. -/
 theorem base_call (P : Program) (j : Int) (f : Id) (tps : List Ty) (tenv : List TypeBinding)
-    (vs : List Value) : call Oracle.base P j f tps tenv vs = call (stage j.toNat) P j f tps tenv vs := by
+    (vs : List Value) : call Oracle.base P true j f tps tenv vs = call (stage j.toNat) P j f tps tenv vs := by
   by_cases hj0 : j ≤ 0
   · rw [call_nonpos _ _ hj0, call_nonpos _ _ hj0]
   obtain ⟨N, hN⟩ : ∃ N', j.toNat = N' + 1 := ⟨j.toNat - 1, by omega⟩
@@ -1388,7 +1388,7 @@ theorem soundRest_value_eq : ∀ (N : Nat) (j : Int), j.toNat = N → ∀ P,
   induction N using Nat.strongRecOn with
   | _ N ih =>
     intro j hj P
-    have hc : ∀ f tps vs, call O P j f tps [] vs = baseCall P j f tps vs := fun f tps vs => by
+    have hc : ∀ f tps vs, call O P true j f tps [] vs = baseCall P j f tps vs := fun f tps vs => by
       by_cases hj0 : j ≤ 0
       · simp only [baseCall, call_nonpos _ _ hj0]
       have e : ∀ P m, m ≤ j - 1 → O.value_eq P m = Oracle.base.value_eq P m := fun P m hm =>

@@ -2725,9 +2725,9 @@ proposition that quantifies over this refinement.
 
 (case eval (PropAssume pred body)
   (if guarded
-    (if (holds P env pred)
+    (if (holds P (capture env pred) pred)
       (eval P guarded fuel env body)
-      (if (fails P env pred) (Stuck) (OutOfFuel)))
+      (if (fails P (capture env pred) pred) (Stuck) (OutOfFuel)))
     (eval P guarded fuel env body)))
 
 ;; a Boolean holds when it is `true`, and a proposition when its term does

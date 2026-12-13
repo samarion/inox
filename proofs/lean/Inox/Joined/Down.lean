@@ -147,7 +147,7 @@ theorem has_type_chain {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : Lis
       sizeOf (env_types E) + sizeOf T < m → O.has_type (.Program fns cs ss is eqm ft) E v T = true →
       O.resolve (env_types E) T = .RefinementType y U p → chainPure fns y U p = true →
       ∀ t vs, ∃ fuel,
-        eval O Q fuel (.Env t (.Binding y v :: vs)) (chainPred fns y U p) = .Ok (.BoolV true)
+        eval O Q true fuel (.Env t (.Binding y v :: vs)) (chainPred fns y U p) = .Ok (.BoolV true)
   | 0, _, _, _, _, _, hm, _, _, _, _, _ => absurd hm (Nat.not_lt_zero _)
   | m + 1, T, E, y, U, p, hm, h, hr, hc, t, vs => by
     rw [hO.resolve] at hr
@@ -179,7 +179,7 @@ theorem has_type_chain {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : Lis
       simp only [decide_eq_true_eq, Bool.and_eq_true] at h2
       obtain ⟨f2, w, hf, hw⟩ := h2
       -- the predicate holds in the input, and so it does with its calls inlined, anywhere
-      have hq : eval O Q f2 (.Env t (.Binding x v :: vs)) (inlPred fns x q) = .Ok (.BoolV true) := by
+      have hq : eval O Q true f2 (.Env t (.Binding x v :: vs)) (inlPred fns x q) = .Ok (.BoolV true) := by
         cases E with
         | Env t0 vs0 =>
         simp only [env_bind] at hf
@@ -282,7 +282,7 @@ def InvLow (cd : Value → Int) (O : Oracle) (Pin Pout : Program) (K : Id → Op
     (I : Id → Option Id) : Prop :=
   ∀ s g, I s = some g → ∀ (T : Ty) (E : Env) (w : Value), O.has_type Pin E w T = true →
     O.resolve (env_types E) T = .ADTType s [] → ∀ E1 y, ∃ fuel,
-      eval O Pout fuel (env_bind E1 y (lowerV cd K w)) (.FunctionInvocation g [] [.Variable y]) =
+      eval O Pout true fuel (env_bind E1 y (lowerV cd K w)) (.FunctionInvocation g [] [.Variable y]) =
         .Ok (.BoolV true)
 
 theorem lower_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin) {F : List FunDef}
@@ -2179,7 +2179,7 @@ theorem not_fun_of_field {M : List (Ty × Id)} {T T' : Ty} (h : fieldTyOk M T T'
 /-- The function values `u` and `v` behave the same: their applications to the same arguments
 have the same values. -/
 def Beh (O : Oracle) (P : Program) (u v : Value) : Prop :=
-  ∀ xs r, (∃ n, apply O P n u xs = .Ok r) ↔ (∃ n, apply O P n v xs = .Ok r)
+  ∀ xs r, (∃ n, apply O P true n u xs = .Ok r) ↔ (∃ n, apply O P true n v xs = .Ok r)
 
 open Classical in
 /-- The function values by their codes: a code stands for the function values that `cd` gives

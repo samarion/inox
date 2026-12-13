@@ -234,7 +234,7 @@ theorem ev_base {a b : Value} (h : EV a b) (hb : BaseV a ∨ BaseV b) : a = b :=
 
 /-- The function value `f` has the value `a` at `vs`. -/
 def Has (O : Oracle) (P : Program) (f : Value) (vs : List Value) (a : Value) : Prop :=
-  ∃ n, apply O P n f vs = .Ok a
+  ∃ n, apply O P true n f vs = .Ok a
 
 theorem Has.unique (hO : O.Sound) {f : Value} {vs : List Value} {a b : Value}
     (ha : Has O P f vs a) (hb : Has O P f vs b) : a = b := by
@@ -246,7 +246,7 @@ theorem Has.unique (hO : O.Sound) {f : Value} {vs : List Value} {a b : Value}
 fuel. -/
 def Diverges (O : Oracle) (P : Program) (env : Env) (Ts : List Ty) (f g : Value) : Prop :=
   ∃ vs, O.have_types P env vs Ts = true ∧
-    ((∀ n, apply O P n f vs = .OutOfFuel) ∨ (∀ n, apply O P n g vs = .OutOfFuel))
+    ((∀ n, apply O P true n f vs = .OutOfFuel) ∨ (∀ n, apply O P true n g vs = .OutOfFuel))
 
 /-- At the arguments of the types `Ts`, `f` and `g` have no values, or values that the semantics
 compares equal. -/
@@ -316,7 +316,7 @@ theorem wf_ext_equal_closure (hO : O.Sound) {ps : List Param} {b : Expr} {env : 
     (hAs : ∀ T ∈ erase_all (O.resolve_all (env_types env) (param_types ps)), BaseTy T)
     (hres : ∀ vs, O.have_types P noEnv vs
         (erase_all (O.resolve_all (env_types env) (param_types ps))) = true →
-      ∀ n x, apply O P n (.ClosureV ps b env) vs = .Ok x → BaseV x) :
+      ∀ n x, apply O P true n (.ClosureV ps b env) vs = .Ok x → BaseV x) :
     O.WF (.ext_equal P (.ClosureV ps b env) g) := by
   have key : ∀ qa qa', O.Consistent qa → O.Consistent qa' →
       O.rhsWith qa (.ext_equal P (.ClosureV ps b env) g) =
@@ -340,7 +340,7 @@ theorem wf_ext_equal_closure (hO : O.Sound) {ps : List Param} {b : Expr} {env : 
           simp only [Bool.not_true, Bool.false_or, Bool.or_eq_true, decide_eq_true_eq,
             Bool.and_eq_true]
           refine or_congr Iff.rfl ?_
-          have e : ∀ n x y, apply O (.Program fs cs ss is .ExtensionalEquality ft) n
+          have e : ∀ n x y, apply O (.Program fs cs ss is .ExtensionalEquality ft) true n
               (.ClosureV ps b env) vs = .Ok x →
               qa (.ext_equal (.Program fs cs ss is .ExtensionalEquality ft) x y) =
                 qa' (.ext_equal (.Program fs cs ss is .ExtensionalEquality ft) x y) :=
@@ -411,7 +411,7 @@ def BaseFun (O : Oracle) (P : Program) (As : List Ty) (f : Value) : Prop :=
 theorem agrees_ev (hO : O.Sound) (hR : O.Respects) {As : List Ty} (hAs : ∀ T ∈ As, BaseTy T)
     {f : Value} (hf : BaseFun O P As f) {h h' : Value} (hev : EV h h') :
     AgreesAt O P As f h ↔ AgreesAt O P As f h' := by
-  have hrr : ∀ n vs, RR EV (apply O P n h vs) (apply O P n h' vs) := fun n vs =>
+  have hrr : ∀ n vs, RR EV (apply O P true n h vs) (apply O P true n h' vs) := fun n vs =>
     (eqr_iff _ _).1 (apply_respects hR n hev (values_refl' vs))
   constructor
   · intro ⟨hp, ha⟩
@@ -423,7 +423,7 @@ theorem agrees_ev (hO : O.Sound) (hR : O.Respects) {As : List Ty} (hAs : ∀ T �
       exact ⟨n, hb⟩
     · have := hrr n vs
       rw [hn] at this
-      cases h0 : apply O P n h vs with
+      cases h0 : apply O P true n h vs with
       | Ok a0 =>
         rw [h0] at this
         have hfa0 := (ha vs hvs a0).2 ⟨n, h0⟩
@@ -437,7 +437,7 @@ theorem agrees_ev (hO : O.Sound) (hR : O.Respects) {As : List Ty} (hAs : ∀ T �
     · obtain ⟨n, hn⟩ := (ha vs hvs a).1 hfa
       have := hrr n vs
       rw [hn] at this
-      cases h0 : apply O P n h vs with
+      cases h0 : apply O P true n h vs with
       | Ok a0 =>
         rw [h0] at this
         rw [← ev_base (show EV a0 a from this) (.inr (hf vs hvs a hfa))]

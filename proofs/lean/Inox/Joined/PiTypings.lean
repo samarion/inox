@@ -70,7 +70,7 @@ def litCmp (a : Id) (n : Int) : Expr → Bool
 
 theorem litCmp_eval {O : Oracle} {P : Program} {a : Id} {n : Int} {q : Expr}
     (h : litCmp a n q = true) (fuel : Int) (tys : List TypeBinding) (vars : List Binding) :
-    eval O P fuel (.Env tys (.Binding a (.IntV n) :: vars)) q = .Ok (.BoolV true) := by
+    eval O P true fuel (.Env tys (.Binding a (.IntV n) :: vars)) q = .Ok (.BoolV true) := by
   unfold litCmp at h
   split at h <;> simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Bool.false_eq_true] at h
   all_goals
@@ -145,7 +145,7 @@ of its parameter, a value that satisfies the predicate of the refinement. -/
 theorem fn_ref_holds {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingWF Ps)
     {env : Env} {f a res : Value} {A U : Ty} {r : Id} {p : Expr} {fuel : Int}
     (hT : O.has_type Ps env f (.FunctionType [A] (.RefinementType r U p)) = true)
-    (hA : O.has_type Ps env a A = true) (ha : apply O Ps fuel f [a] = .Ok res) :
+    (hA : O.has_type Ps env a A = true) (ha : apply O Ps true fuel f [a] = .Ok res) :
     O.holds Ps (env_bind env r res) p = true := by
   (rw [hO.has_type] at hT <;> try twf)
   cases f with
@@ -172,7 +172,7 @@ theorem pi_ref_holds {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingW
     {tys : List TypeBinding} {vars : List Binding} {f a res : Value} {A U : Ty} {y r : Id}
     {p : Expr} {fuel : Int}
     (hT : O.has_type Ps (.Env tys vars) f (.PiType [.Param y A] (.RefinementType r U p)) = true)
-    (hA : O.has_type Ps (.Env tys vars) a A = true) (ha : apply O Ps fuel f [a] = .Ok res) :
+    (hA : O.has_type Ps (.Env tys vars) a A = true) (ha : apply O Ps true fuel f [a] = .Ok res) :
     O.holds Ps (.Env tys (.Binding r res :: .Binding y a :: vars)) p = true := by
   (rw [hO.has_type] at hT <;> try twf)
   cases f with
@@ -224,7 +224,7 @@ theorem piExpr_holds (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S
     (rw [hO.holds _ _ _ (hTW _ hh)] at hh)
     simp only [decide_eq_true_eq, Bool.and_eq_true] at hh
     obtain ⟨f0, w0, hf0, hw0⟩ := hh
-    have hf1 : eval O Ps f0 (.Env tys (.Binding r r0 :: .Binding x v :: vars)) p = .Ok w0 := by
+    have hf1 : eval O Ps true f0 (.Env tys (.Binding r r0 :: .Binding x v :: vars)) p = .Ok w0 := by
       refine (Inox.Scoped.eval_scoped hO hsc (fun y hy => ?_) w0).1
         (by simpa [env_bind] using hf0)
       simp only [Option.toList, List.mem_singleton] at hy
@@ -243,7 +243,7 @@ theorem piExpr_holds (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S
     (rw [hO.holds _ _ _ (hTW _ hh)] at hh)
     simp only [decide_eq_true_eq, Bool.and_eq_true] at hh
     obtain ⟨f0, w0, hf0, hw0⟩ := hh
-    have hf1 : eval O Ps f0
+    have hf1 : eval O Ps true f0
         (.Env tys (.Binding r r0 :: .Binding a (.IntV n) :: .Binding x v :: vars)) p = .Ok w0 := by
       refine (Inox.Scoped.eval_scoped hO hsc (fun y hy => ?_) w0).1 hf0
       simp only [Option.toList, List.mem_cons, List.not_mem_nil, or_false] at hy

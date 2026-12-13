@@ -3142,10 +3142,10 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     (Result.Ok (Value.PropV e (capture env e)))
   | (Expr.PropAssume pred body) =>
     (if _h : guarded = true then
-      (if _h : (O.holds P env pred) = true then
+      (if _h : (O.holds P (capture env pred) pred) = true then
         (eval O P guarded fuel env body)
       else
-        (if _h : (O.fails P env pred) = true then
+        (if _h : (O.fails P (capture env pred) pred) = true then
           Result.Stuck
         else
           Result.OutOfFuel))
@@ -5736,10 +5736,10 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     (Result.Ok (Value.PropV e (capture env e)))
   | (Expr.PropAssume pred body) =>
     (if _h : guarded = true then
-      (if _h : (qa (Question.holds P env pred)) = true then
+      (if _h : (qa (Question.holds P (capture env pred) pred)) = true then
         (eval_with O qa P guarded fuel env body)
       else
-        (if _h : (qa (Question.fails P env pred)) = true then
+        (if _h : (qa (Question.fails P (capture env pred) pred)) = true then
           Result.Stuck
         else
           Result.OutOfFuel))

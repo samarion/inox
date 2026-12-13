@@ -34,32 +34,32 @@ variable {A : Asm} {O : Oracle} {P : Program} {n : Int}
 
 local notation "F" => fevalA A noGraph O P n
 
-theorem sub_bool {env : Env} {e : Expr} (h : Sub (F env e) (eval O P n env e)) :
-    Sub (feval_boolA A noGraph O P n env e) (eval_bool O P n env e) := by
+theorem sub_bool {env : Env} {e : Expr} (h : Sub (F env e) (eval O P true n env e)) :
+    Sub (feval_boolA A noGraph O P n env e) (eval_bool O P true n env e) := by
   rw [feval_boolA, eval_bool]; sub_step h; exact Sub.refl _
 
-theorem sub_set {env : Env} {e : Expr} (h : Sub (F env e) (eval O P n env e)) :
-    Sub (feval_setA A noGraph O P n env e) (eval_set O P n env e) := by
+theorem sub_set {env : Env} {e : Expr} (h : Sub (F env e) (eval O P true n env e)) :
+    Sub (feval_setA A noGraph O P n env e) (eval_set O P true n env e) := by
   rw [feval_setA, eval_set]; sub_step h; exact Sub.refl _
 
-theorem sub_int {env : Env} {e : Expr} (h : Sub (F env e) (eval O P n env e)) :
-    Sub (feval_intA A noGraph O P n env e) (eval_int O P n env e) := by
+theorem sub_int {env : Env} {e : Expr} (h : Sub (F env e) (eval O P true n env e)) :
+    Sub (feval_intA A noGraph O P n env e) (eval_int O P true n env e) := by
   rw [feval_intA, eval_int]; sub_step h; exact Sub.refl _
 
-theorem sub_rm {env : Env} {e : Expr} (h : Sub (F env e) (eval O P n env e)) :
-    Sub (feval_rmA A noGraph O P n env e) (eval_rm O P n env e) := by
+theorem sub_rm {env : Env} {e : Expr} (h : Sub (F env e) (eval O P true n env e)) :
+    Sub (feval_rmA A noGraph O P n env e) (eval_rm O P true n env e) := by
   rw [feval_rmA, eval_rm]; sub_step h; exact Sub.refl _
 
-theorem sub_string {env : Env} {e : Expr} (h : Sub (F env e) (eval O P n env e)) :
-    Sub (feval_stringA A noGraph O P n env e) (eval_string O P n env e) := by
+theorem sub_string {env : Env} {e : Expr} (h : Sub (F env e) (eval O P true n env e)) :
+    Sub (feval_stringA A noGraph O P n env e) (eval_string O P true n env e) := by
   rw [feval_stringA, eval_string]; sub_step h; exact Sub.refl _
 
-theorem sub_bag {env : Env} {e : Expr} (h : Sub (F env e) (eval O P n env e)) :
-    Sub (feval_bagA A noGraph O P n env e) (eval_bag O P n env e) := by
+theorem sub_bag {env : Env} {e : Expr} (h : Sub (F env e) (eval O P true n env e)) :
+    Sub (feval_bagA A noGraph O P n env e) (eval_bag O P true n env e) := by
   rw [feval_bagA, eval_bag]; sub_step h; exact Sub.refl _
 
-theorem sub_list {env : Env} {es : List Expr} (h : ∀ a ∈ es, Sub (F env a) (eval O P n env a)) :
-    Sub (feval_listA A noGraph O P n env es) (eval_list O P n env es) := by
+theorem sub_list {env : Env} {es : List Expr} (h : ∀ a ∈ es, Sub (F env a) (eval O P true n env a)) :
+    Sub (feval_listA A noGraph O P n env es) (eval_list O P true n env es) := by
   induction es with
   | nil => rw [feval_listA, eval_list]; exact Sub.refl _
   | cons e rest ih =>
@@ -68,8 +68,8 @@ theorem sub_list {env : Env} {es : List Expr} (h : ∀ a ∈ es, Sub (F env a) (
     sub_step (ih fun a ha => h a (List.mem_cons_of_mem _ ha))
     exact Sub.refl _
 
-theorem sub_and {env : Env} {es : List Expr} (h : ∀ a ∈ es, Sub (F env a) (eval O P n env a)) :
-    Sub (feval_andA A noGraph O P n env es) (eval_and O P n env es) := by
+theorem sub_and {env : Env} {es : List Expr} (h : ∀ a ∈ es, Sub (F env a) (eval O P true n env a)) :
+    Sub (feval_andA A noGraph O P n env es) (eval_and O P true n env es) := by
   induction es with
   | nil => rw [feval_andA, eval_and]; exact Sub.refl _
   | cons e rest ih =>
@@ -79,8 +79,8 @@ theorem sub_and {env : Env} {es : List Expr} (h : ∀ a ∈ es, Sub (F env a) (e
     · exact ih fun a ha => h a (List.mem_cons_of_mem _ ha)
     · exact Sub.refl _
 
-theorem sub_or {env : Env} {es : List Expr} (h : ∀ a ∈ es, Sub (F env a) (eval O P n env a)) :
-    Sub (feval_orA A noGraph O P n env es) (eval_or O P n env es) := by
+theorem sub_or {env : Env} {es : List Expr} (h : ∀ a ∈ es, Sub (F env a) (eval O P true n env a)) :
+    Sub (feval_orA A noGraph O P n env es) (eval_or O P true n env es) := by
   induction es with
   | nil => rw [feval_orA, eval_or]; exact Sub.refl _
   | cons e rest ih =>
@@ -93,8 +93,8 @@ theorem sub_or {env : Env} {es : List Expr} (h : ∀ a ∈ es, Sub (F env a) (ev
 theorem sub_bag_entries {env : Env} :
     ∀ {es : List ExprPair} (acc : List BagEntry),
       (∀ k c, ExprPair.ExprPair k c ∈ es →
-        Sub (F env k) (eval O P n env k) ∧ Sub (F env c) (eval O P n env c)) →
-      Sub (feval_bag_entriesA A noGraph O P n env acc es) (eval_bag_entries O P n env acc es)
+        Sub (F env k) (eval O P true n env k) ∧ Sub (F env c) (eval O P true n env c)) →
+      Sub (feval_bag_entriesA A noGraph O P n env acc es) (eval_bag_entries O P true n env acc es)
   | [], acc, _ => by rw [feval_bag_entriesA, eval_bag_entries]; exact Sub.refl _
   | .ExprPair k c :: rest, acc, h => by
     rw [feval_bag_entriesA, eval_bag_entries]
@@ -107,8 +107,8 @@ theorem sub_bag_entries {env : Env} :
 theorem sub_map_entries {env : Env} :
     ∀ {es : List ExprPair} (acc : List MapEntry),
       (∀ k c, ExprPair.ExprPair k c ∈ es →
-        Sub (F env k) (eval O P n env k) ∧ Sub (F env c) (eval O P n env c)) →
-      Sub (feval_map_entriesA A noGraph O P n env acc es) (eval_map_entries O P n env acc es)
+        Sub (F env k) (eval O P true n env k) ∧ Sub (F env c) (eval O P true n env c)) →
+      Sub (feval_map_entriesA A noGraph O P n env acc es) (eval_map_entries O P true n env acc es)
   | [], acc, _ => by rw [feval_map_entriesA, eval_map_entries]; exact Sub.refl _
   | .ExprPair k c :: rest, acc, h => by
     rw [feval_map_entriesA, eval_map_entries]
@@ -119,8 +119,8 @@ theorem sub_map_entries {env : Env} :
     exact sub_map_entries _ fun k c hm => h k c (List.mem_cons_of_mem _ hm)
 
 theorem sub_call_of (hpred : 0 < n → ∀ e env,
-      Sub (fevalA A noGraph O P (n - 1) env e) (eval O P (n - 1) env e))
-    (f tps tenv vs) : Sub (fcallA A noGraph O P n f tps tenv vs) (call O P n f tps tenv vs) := by
+      Sub (fevalA A noGraph O P (n - 1) env e) (eval O P true (n - 1) env e))
+    (f tps tenv vs) : Sub (fcallA A noGraph O P n f tps tenv vs) (call O P true n f tps tenv vs) := by
   by_cases h0 : n ≤ 0
   · rw [fcallA, dite_eq_left_of_eq_true (eq_true h0)]; exact Sub.oof _
   cases P with
@@ -140,8 +140,8 @@ theorem sub_call_of (hpred : 0 < n → ∀ e env,
     | OutOfFuel => exact Sub.oof _
 
 theorem sub_apply_of (hpred : 0 < n → ∀ e env,
-      Sub (fevalA A noGraph O P (n - 1) env e) (eval O P (n - 1) env e))
-    (f : Value) (vs : List Value) : Sub (fapplyA A noGraph O P n f vs) (apply O P n f vs) := by
+      Sub (fevalA A noGraph O P (n - 1) env e) (eval O P true (n - 1) env e))
+    (f : Value) (vs : List Value) : Sub (fapplyA A noGraph O P n f vs) (apply O P true n f vs) := by
   unfold fapplyA apply
   cases f <;> try exact Sub.stuck _
   rename_i ps body cenv
@@ -190,11 +190,11 @@ macro "sub_auto" : tactic => `(tactic| repeat' (first
 
 set_option maxHeartbeats 1000000 in
 theorem feval_sound_step
-    (hpred : 0 < n → ∀ e env, Sub (fevalA A noGraph O P (n - 1) env e) (eval O P (n - 1) env e)) :
-    ∀ e env, Sub (F env e) (eval O P n env e) := by
+    (hpred : 0 < n → ∀ e env, Sub (fevalA A noGraph O P (n - 1) env e) (eval O P true (n - 1) env e)) :
+    ∀ e env, Sub (F env e) (eval O P true n env e) := by
   have hcall := sub_call_of hpred
   have happ := sub_apply_of hpred
-  suffices h : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, Sub (F env e) (eval O P n env e) from
+  suffices h : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, Sub (F env e) (eval O P true n env e) from
     fun e => h _ e (Nat.lt_succ_self _)
   intro s
   induction s with
@@ -207,24 +207,24 @@ end
 
 theorem feval_sound_k {A : Asm} {O : Oracle} {P : Program} :
     ∀ k : Nat, ∀ n : Int, n.toNat ≤ k → ∀ e env,
-      Sub (fevalA A noGraph O P n env e) (eval O P n env e)
+      Sub (fevalA A noGraph O P n env e) (eval O P true n env e)
   | 0 => fun _ hn => feval_sound_step fun h => absurd h (by omega)
   | k + 1 => fun _ hn => feval_sound_step fun _ => feval_sound_k k _ (by omega)
 
 /-- Without a graph, a value of the evaluator of the proofs is the value of the evaluator of the
 semantics: that of an evaluation in which the assumed propositions hold. -/
 theorem feval_sound {A : Asm} {O : Oracle} {P : Program} {n : Int} {env : Env} {e : Expr}
-    {v : Value} (h : fevalA A noGraph O P n env e = .Ok v) : eval O P n env e = .Ok v :=
+    {v : Value} (h : fevalA A noGraph O P n env e = .Ok v) : eval O P true n env e = .Ok v :=
   feval_sound_k _ n (Nat.le_refl _) e env v h
 
 theorem fcall_sound {A : Asm} {O : Oracle} {P : Program} {n : Int} {f : Id} {tps : List Ty}
     {tenv : List TypeBinding} {vs : List Value} {v : Value}
-    (h : fcallA A noGraph O P n f tps tenv vs = .Ok v) : call O P n f tps tenv vs = .Ok v :=
+    (h : fcallA A noGraph O P n f tps tenv vs = .Ok v) : call O P true n f tps tenv vs = .Ok v :=
   sub_call_of (fun _ _ _ _ h => feval_sound h) f tps tenv vs v h
 
 theorem fapply_sound {A : Asm} {O : Oracle} {P : Program} {n : Int} {f : Value}
     {vs : List Value} {v : Value} (h : fapplyA A noGraph O P n f vs = .Ok v) :
-    apply O P n f vs = .Ok v :=
+    apply O P true n f vs = .Ok v :=
   sub_apply_of (fun _ _ _ _ h => feval_sound h) f vs v h
 
 end Inox.FMono

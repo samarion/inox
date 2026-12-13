@@ -58,7 +58,7 @@ theorem construct_eval_noinv (_hO : O.Sound) {fns : List FunDef} {cs : List Cons
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {c : Id} (h : noInvCtor cs ss c = true) {tps : List Ty}
     (A : Asm) (fuel : Int) (env : Env) (vs : List Value) :
-    fconstructA A noGraph O P fuel env c tps vs = construct O P fuel env c tps vs := by
+    fconstructA A noGraph O P fuel env c tps vs = construct O P true fuel env c tps vs := by
   subst hP
   unfold noInvCtor at h
   cases hc : lookup_ctor cs c with
@@ -80,17 +80,17 @@ theorem feval_eval (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {s
     {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) :
     ∀ (n : Nat) (e : Expr), ffrag cs ss n e = true → ∀ (A : Asm) (fuel : Int) (env : Env),
-      fevalA A noGraph O P fuel env e = eval O P fuel env e
+      fevalA A noGraph O P fuel env e = eval O P true fuel env e
   | 0, _, h, _, _, _ => by simp [ffrag] at h
   | n + 1, e, h, A, fuel, env => by
     have ih := feval_eval hO hP n
     have hb : ∀ a, ffrag cs ss n a = true → ∀ env,
-        feval_boolA A noGraph O P fuel env a = eval_bool O P fuel env a := fun a ha env => by
+        feval_boolA A noGraph O P fuel env a = eval_bool O P true fuel env a := fun a ha env => by
       rw [feval_boolA, eval_bool, ih a ha]; mclose
     have hl : ∀ (es : List Expr), (∀ a ∈ es, ffrag cs ss n a = true) → ∀ env,
-        feval_listA A noGraph O P fuel env es = eval_list O P fuel env es ∧
-        feval_andA A noGraph O P fuel env es = eval_and O P fuel env es ∧
-        feval_orA A noGraph O P fuel env es = eval_or O P fuel env es := by
+        feval_listA A noGraph O P fuel env es = eval_list O P true fuel env es ∧
+        feval_andA A noGraph O P fuel env es = eval_and O P true fuel env es ∧
+        feval_orA A noGraph O P fuel env es = eval_or O P true fuel env es := by
       intro es
       induction es with
       | nil => intro _ env; rw [feval_listA, eval_list, feval_andA, eval_and, feval_orA, eval_or]
@@ -126,7 +126,7 @@ theorem feval_eval (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {s
 `eval`, in the same environment, have the same results at the same arguments: each body is of
 `inScope` of the parameters and of the variables that it captures. -/
 theorem appSame_body (hO : O.Sound) {ps : List Param} {b b' : Expr}
-    (hb : ∀ n env, eval O P n env b = eval O P n env b')
+    (hb : ∀ n env, eval O P true n env b = eval O P true n env b')
     (hs : inScope (param_ids ps ++ capsOf ps b) b = true)
     (hs' : inScope (param_ids ps ++ capsOf ps b') b' = true)
     (hf : ∀ x ∈ capsOf ps b, occurs_free x (.Lambda ps b) = true)
@@ -199,7 +199,7 @@ theorem lookup_bound (X : List Binding) : ∀ {ids : List Id} {ws : List Value} 
     · cases h
 
 theorem eval_and_base {env : Env} {n : Int} : ∀ {es : List Expr} {v : Value},
-    eval_and O P n env es = .Ok v → BaseV v
+    eval_and O P true n env es = .Ok v → BaseV v
   | [], v, h => by rw [eval_and] at h; cases h; trivial
   | e :: rest, v, h => by
     rw [eval_and] at h
@@ -211,7 +211,7 @@ theorem eval_and_base {env : Env} {n : Int} : ∀ {es : List Expr} {v : Value},
     · cases h
 
 theorem eval_or_base {env : Env} {n : Int} : ∀ {es : List Expr} {v : Value},
-    eval_or O P n env es = .Ok v → BaseV v
+    eval_or O P true n env es = .Ok v → BaseV v
   | [], v, h => by rw [eval_or] at h; cases h; trivial
   | e :: rest, v, h => by
     rw [eval_or] at h
@@ -225,7 +225,7 @@ theorem eval_or_base {env : Env} {n : Int} : ∀ {es : List Expr} {v : Value},
 theorem ibRes_eval {ps : List Param} {ws : List Value} {cs : List Binding}
     (hws : ∀ w ∈ ws, BaseV w) (hcs : bind_all (param_ids ps) ws = .Ok cs) {X : List Binding}
     {tys : List TypeBinding} {n : Int} {e : Expr} (he : ibRes ps e = true) {v : Value}
-    (hv : eval O P n (.Env tys (append_env cs X)) e = .Ok v) : BaseV v := by
+    (hv : eval O P true n (.Env tys (append_env cs X)) e = .Ok v) : BaseV v := by
   cases e <;> simp only [ibRes, reduceCtorEq] at he
   case Variable x =>
     obtain ⟨w, hw, hl⟩ := lookup_bound X hcs x (by simpa using he)
@@ -280,7 +280,7 @@ theorem lamEq_det (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b' : Ex
       (param_types ps)) = param_types ps := by
     simp only [capture, env_types]; rw [resolve_all_base hO _ hBT, erase_all_base hBT]
   have hres : ∀ ws, (∀ w ∈ ws, BaseV w) → ∀ n x,
-      apply O P n (.ClosureV ps b (capture (.Env tys V) (.Lambda ps b))) ws = .Ok x →
+      apply O P true n (.ClosureV ps b (capture (.Env tys V) (.Lambda ps b))) ws = .Ok x →
         BaseV x := by
     intro ws hws n x hx
     simp only [capture] at hx
@@ -305,7 +305,7 @@ theorem lamEq_det (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b' : Ex
       (param_types ps))
   · simp
   · have hws := have_types_baseV hO noEnv hBT hty
-    by_cases hex : ∃ n x, apply O (.Program fs cs ss is .ExtensionalEquality ft) n
+    by_cases hex : ∃ n x, apply O (.Program fs cs ss is .ExtensionalEquality ft) true n
         (.ClosureV ps b (capture (.Env tys V) (.Lambda ps b))) ws = .Ok x
     · obtain ⟨n, x, hx⟩ := hex
       have hq := hqa _ _ (det_ext_self (P := .Program fs cs ss is .ExtensionalEquality ft) hO

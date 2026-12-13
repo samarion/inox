@@ -159,7 +159,7 @@ variable {O : Oracle} {i : Int}
 theorem eval_linE {P : Program} {fuel : Int} {ev : Env} {env : List (Id × (Int × Int))}
     (hρ : ∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) :
     ∀ (e : Expr) (L : Int × Int), linE env e = some L →
-      eval O P fuel ev e = .Ok (.IntV (at_ L i)) := by
+      eval O P true fuel ev e = .Ok (.IntV (at_ L i)) := by
   intro e L h
   cases e <;> simp only [linE, reduceCtorEq] at h
   case Variable y => rw [eval]; exact hρ y L h
@@ -222,7 +222,7 @@ theorem eval_linP (hO : O.Sound) {P : Program} {fuel : Int} {ev : Env}
     {env : List (Id × (Int × Int))}
     (hρ : ∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) :
     ∀ (c : Expr) (p : LP), linP env c = some p →
-      eval O P fuel ev c = .Ok (.BoolV (evalLP i p)) := by
+      eval O P true fuel ev c = .Ok (.BoolV (evalLP i p)) := by
   intro c p h
   cases c <;> simp only [linP, reduceCtorEq] at h
   case BooleanLiteral b => cases h; simp [eval, evalLP]
@@ -253,7 +253,7 @@ theorem eval_linPAnd (hO : O.Sound) {P : Program} {fuel : Int} {ev : Env}
     {env : List (Id × (Int × Int))}
     (hρ : ∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) :
     ∀ (es : List Expr) (p : LP), linPAnd env es = some p →
-      eval_and O P fuel ev es = .Ok (.BoolV (evalLP i p)) := by
+      eval_and O P true fuel ev es = .Ok (.BoolV (evalLP i p)) := by
   intro es p h
   cases es with
   | nil => simp only [linPAnd, Option.some.injEq] at h; subst h; simp [eval_and, evalLP]
@@ -273,7 +273,7 @@ theorem eval_linPOr (hO : O.Sound) {P : Program} {fuel : Int} {ev : Env}
     {env : List (Id × (Int × Int))}
     (hρ : ∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) :
     ∀ (es : List Expr) (p : LP), linPOr env es = some p →
-      eval_or O P fuel ev es = .Ok (.BoolV (evalLP i p)) := by
+      eval_or O P true fuel ev es = .Ok (.BoolV (evalLP i p)) := by
   intro es p h
   cases es with
   | nil => simp only [linPOr, Option.some.injEq] at h; subst h; simp [eval_or, evalLP]
@@ -459,8 +459,8 @@ theorem eval_out (hO : O.Sound) {fs : List FunDef} {x1 x2 x3 x4 x5} :
       (∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) →
       outOf (inFun fs) env e = some (p, V) →
       (evalLP i p = true → ∀ fuel, ¬ fuel ≤ 0 →
-        eval O (.Program fs x1 x2 x3 x4 x5) fuel ev e = .Ok (.IntV (evalPV i V))) ∧
-      (∀ fuel v, eval O (.Program fs x1 x2 x3 x4 x5) fuel ev e = .Ok v →
+        eval O (.Program fs x1 x2 x3 x4 x5) true fuel ev e = .Ok (.IntV (evalPV i V))) ∧
+      (∀ fuel v, eval O (.Program fs x1 x2 x3 x4 x5) true fuel ev e = .Ok v →
         evalLP i p = true ∧ v = .IntV (evalPV i V)) := by
   intro e env ev p V hρ h
   rcases outOf_inv h with ⟨L, hl, rfl, rfl⟩ | ⟨y, v, b, L, he, hv, hb⟩ |
@@ -477,9 +477,9 @@ theorem eval_out (hO : O.Sound) {fs : List FunDef} {x1 x2 x3 x4 x5} :
     · rw [eval, eval_linE hρ v L hv]; exact h1 hp fuel hf
     · rw [eval, eval_linE hρ v L hv] at hw; exact h2 fuel w hw
   · obtain ⟨g, hg⟩ := inFun_spec hf
-    have hcall : ∀ fuel, eval O (.Program fs x1 x2 x3 x4 x5) fuel ev
+    have hcall : ∀ fuel, eval O (.Program fs x1 x2 x3 x4 x5) true fuel ev
         (.FunctionInvocation f [] [arg]) = if fuel ≤ 0 then .OutOfFuel else
-          eval O (.Program fs x1 x2 x3 x4 x5) (fuel - 1)
+          eval O (.Program fs x1 x2 x3 x4 x5) true (fuel - 1)
             (.Env (bind_types [] [] (env_types ev)) [.Binding q (.IntV (at_ L i))])
             (.Assume c a) := by
       intro fuel
@@ -681,8 +681,8 @@ theorem lookups_param {T : List TypeBinding} {vars : List Binding} {x : Id} {i :
   · simp [List.lookup, beq_false_of_ne hyx] at hy
 
 theorem apply_lam {O : Oracle} {P : Program} {x : Id} {b : Expr} {bs : List Binding} {i : Int}
-    (fuel : Int) : apply O P fuel (.ClosureV [.Param x .IntegerType] b (.Env [] bs)) [.IntV i] =
-      if fuel ≤ 0 then .OutOfFuel else eval O P (fuel - 1) (.Env [] (.Binding x (.IntV i) :: bs)) b
+    (fuel : Int) : apply O P true fuel (.ClosureV [.Param x .IntegerType] b (.Env [] bs)) [.IntV i] =
+      if fuel ≤ 0 then .OutOfFuel else eval O P true (fuel - 1) (.Env [] (.Binding x (.IntV i) :: bs)) b
     := by
   by_cases hf : fuel ≤ 0
   · simp [apply, hf]

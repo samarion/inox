@@ -47,11 +47,11 @@ section
 variable {O : Oracle} {P : Program} {n : Int}
 
 theorem esubst_list {x : Id} {w : Expr} {m : Nat} {env : Env}
-    (ih : ∀ e e', subst x w m e = some e' → eval O P n env e = eval O P n env e') :
+    (ih : ∀ e e', subst x w m e = some e' → eval O P true n env e = eval O P true n env e') :
     ∀ (es es' : List Expr), es.mapM (subst x w m) = some es' →
-      eval_list O P n env es = eval_list O P n env es' ∧
-      eval_and O P n env es = eval_and O P n env es' ∧
-      eval_or O P n env es = eval_or O P n env es'
+      eval_list O P true n env es = eval_list O P true n env es' ∧
+      eval_and O P true n env es = eval_and O P true n env es' ∧
+      eval_or O P true n env es = eval_or O P true n env es'
   | [], es', h => by
     simp at h; subst h
     exact ⟨rfl, rfl, rfl⟩
@@ -69,8 +69,8 @@ theorem esubst_list {x : Id} {w : Expr} {m : Nat} {env : Env}
 /-- Where the variable `x` has the value of `w` in `env`, an expression has the value of the
 expression where `x` is `w`. -/
 theorem esubst_eval {x : Id} {w : Expr} {env : Env}
-    (hvar : ∀ y, eval O P n env (.Variable y) = eval O P n env (if y = x then w else .Variable y)) :
-    ∀ m e e', subst x w m e = some e' → eval O P n env e = eval O P n env e'
+    (hvar : ∀ y, eval O P true n env (.Variable y) = eval O P true n env (if y = x then w else .Variable y)) :
+    ∀ m e e', subst x w m e = some e' → eval O P true n env e = eval O P true n env e'
   | 0, _, _, h => by simp [subst] at h
   | m + 1, e, e', h => by
     have ih := esubst_eval hvar m
@@ -112,7 +112,7 @@ theorem esubst_eval {x : Id} {w : Expr} {env : Env}
 of its renaming. -/
 theorem esubsts_eval {env : Env} : ∀ (prs : List (Id × Id)),
     (∀ p ∈ prs, lookup_var (env_vars env) p.1 = lookup_var (env_vars env) p.2) →
-    ∀ e e', substs prs e = some e' → eval O P n env e = eval O P n env e'
+    ∀ e e', substs prs e = some e' → eval O P true n env e = eval O P true n env e'
   | [], _, e, e', h => by simp [substs] at h; subst h; rfl
   | (a, a') :: prs, hp, e, e', h => by
     simp only [substs] at h
@@ -169,8 +169,8 @@ where their environments agree on the variables that the lambda captures. -/
 theorem apply_lamRen (hO : O.Sound) {ps ps' : List Param} {b b' : Expr}
     (h : lamRen ps b ps' b' = true) {tys tys' : List TypeBinding} {vs vs' : List Binding}
     (hv : ∀ x ∈ capsOf ps b, lookup_var vs x = lookup_var vs' x) (ws : List Value) (r : Value) :
-    apply O P n (.ClosureV ps b (.Env tys vs)) ws = .Ok r ↔
-      apply O P n (.ClosureV ps' b' (.Env tys' vs')) ws = .Ok r := by
+    apply O P true n (.ClosureV ps b (.Env tys vs)) ws = .Ok r ↔
+      apply O P true n (.ClosureV ps' b' (.Env tys' vs')) ws = .Ok r := by
   unfold lamRen at h
   simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, List.all_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hly, -⟩, hnd⟩, hnd'⟩, hdis⟩, hsb⟩, hsc⟩, hsc'⟩, -⟩ := h
@@ -198,8 +198,8 @@ theorem apply_lamRen (hO : O.Sound) {ps ps' : List Param} {b b' : Expr}
           (Inox.Steps.Drop.lookup_append_out cs' vs y (by
             rw [hk']; exact fun hm => (hdis y hm).2 hy)).symm) cs x hx) r
     -- where the parameters and their new names have the same values, `b` has the value of `e1`
-    have h2 : eval O P (n - 1) (.Env tys (append_env cs (append_env cs' vs))) b =
-        eval O P (n - 1) (.Env tys (append_env cs (append_env cs' vs))) e1 := by
+    have h2 : eval O P true (n - 1) (.Env tys (append_env cs (append_env cs' vs))) b =
+        eval O P true (n - 1) (.Env tys (append_env cs (append_env cs' vs))) e1 := by
       refine esubsts_eval _ (fun p hp => ?_) b e1 hs
       obtain ⟨w, hw1, hw2⟩ := zip_pair (by rw [← hl]) (by rw [hly, ← hl]) hp
       have hp2 : p.2 ∉ param_ids ps := (hdis p.2 (List.of_mem_zip hp).2).1

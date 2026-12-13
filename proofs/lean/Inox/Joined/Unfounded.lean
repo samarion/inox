@@ -58,7 +58,7 @@ def e0 : Env := .Env [] [.Binding y R]
 is `R`. -/
 theorem eval_A {P : Program} {tys : List TypeBinding} {vs : List Binding}
     (hy : lookup_var vs y = .Ok R) (fuel : Int) (v : Value) :
-    eval O P fuel (.Env tys vs) A = .Ok v ↔ 0 < fuel ∧ v = .PropV L e0 := by
+    eval O P true fuel (.Env tys vs) A = .Ok v ↔ 0 < fuel ∧ v = .PropV L e0 := by
   rw [A, eval]
   simp only [eval, env_vars, hy, eval_list]
   rw [R, apply]

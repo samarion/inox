@@ -86,7 +86,7 @@ theorem tyOfD_binder {D : List Data} {S : List Sig} {x : Id} {T A : Ty} (hD : Da
 mutual
 theorem peval_sound {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int} {env : Env} {y : Id}
     {w : Value} (hy : lookup_var (env_vars env) y = .Ok w) (e : Expr) {v : Value}
-    (h : peval y w e = some v) : eval O P fuel env e = .Ok v := by
+    (h : peval y w e = some v) : eval O P true fuel env e = .Ok v := by
   cases e
   case IntegerLiteral => simp only [peval, Option.some.injEq] at h; subst h; rw [eval]
   case BooleanLiteral => simp only [peval, Option.some.injEq] at h; subst h; rw [eval]
@@ -167,7 +167,7 @@ termination_by structural e
 
 theorem pevalAnd_sound {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int} {env : Env} {y : Id}
     {w : Value} (hy : lookup_var (env_vars env) y = .Ok w) (es : List Expr) {v : Value}
-    (h : pevalAndV y w es = some v) : eval_and O P fuel env es = .Ok v := by
+    (h : pevalAndV y w es = some v) : eval_and O P true fuel env es = .Ok v := by
   cases es with
   | nil => simp only [pevalAndV, Option.some.injEq] at h; subst h; rw [eval_and]
   | cons e es =>
@@ -296,7 +296,7 @@ theorem has_type_refOk {O : Oracle} (hO : O.Sound) {P : Program} {R : List Refin
     simp only at h
     split at h
     · next hpe =>
-      have hev : eval O P 0 (env_bind env y v) q = .Ok (.BoolV true) := by
+      have hev : eval O P true 0 (env_bind env y v) q = .Ok (.BoolV true) := by
         cases env
         exact peval_sound hO (by simp [env_bind, env_vars, lookup_var]) q hpe
       have hh : O.Det (.holds P (env_bind env y v) q) true := Oracle.Det.step fun qa _ => by
@@ -3008,7 +3008,7 @@ theorem fieldRef_key {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk D)
   rw [hO.holds _ _ _ hwh] at h3h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h3h
   obtain ⟨fuel, w, hfuel, hwh⟩ := h3h
-  have hpe : eval O (programWithR D R eqs extra fe) fuel (env_bind E' y (.IntV k)) p =
+  have hpe : eval O (programWithR D R eqs extra fe) true fuel (env_bind E' y (.IntV k)) p =
       .Ok (.BoolV pb) := by
     cases E'
     exact peval_sound hO (by simp [env_bind, env_vars, lookup_var]) p hpv

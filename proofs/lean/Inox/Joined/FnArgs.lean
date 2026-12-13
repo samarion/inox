@@ -82,7 +82,7 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     O.has_type R.program (.Env [] E) x (erase (.FunctionType Ts U)) = true := by
   obtain ⟨⟨ps, b, e, rfl, hpe⟩, happ⟩ := h
   simp only [erase]
-  have hty : ∀ vs fuel r, apply O R.program fuel (.ClosureV ps b e) vs = .Ok r →
+  have hty : ∀ vs fuel r, apply O R.program true fuel (.ClosureV ps b e) vs = .Ok r →
       O.have_types R.program (.Env [] E) vs (erase_all Ts) = true →
       O.has_type R.program (.Env [] E) r (erase U) = true := by
     intro vs fuel r ha hv'
@@ -100,7 +100,7 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     rw [erase_of_intOrBool T0 (hTs T0 hT0)]
     exact hTs T0 hT0
   have hq : ∀ qa : Question → Bool, (∀ q β, O.Det q β → qa q = β) → ∀ vs fuel r,
-      apply O R.program fuel (.ClosureV ps b e) vs = .Ok r →
+      apply O R.program true fuel (.ClosureV ps b e) vs = .Ok r →
       (!qa (.have_types R.program (.Env [] E) vs (erase_all Ts)) ||
         qa (.has_type R.program (.Env [] E) r (erase U))) = true := by
     intro qa hqa vs fuel r ha
@@ -110,7 +110,7 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     · simp [hqa _ _ (hTW.det_has_type hO (hty vs fuel r ha (hO.det hβ)))]
   have hUe : intOrBool (erase U) = true := by rw [erase_of_intOrBool U hU]; exact hU
   have hq2 : ∀ qa : Question → Bool, (∀ q β, O.Det q β → qa q = β) → ∀ vs fuel r,
-      apply O R.program fuel (.ClosureV ps b e) vs = .Ok r →
+      apply O R.program true fuel (.ClosureV ps b e) vs = .Ok r →
       (!qa (.have_shapes R.program (.Env [] E) vs (erase_all Ts)) ||
         qa (.has_shape R.program (.Env [] E) r (erase U))) = true := by
     intro qa hqa vs fuel r ha
@@ -129,7 +129,7 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     refine Oracle.Det.step fun qa hqa => ?_
     simp only [Oracle.rhsWith, decide_eq_true_eq]
     intro vs fuel r
-    by_cases ha : apply O R.program fuel (.ClosureV ps b e) vs = .Ok r
+    by_cases ha : apply O R.program true fuel (.ClosureV ps b e) vs = .Ok r
     · have h1 := hq qa hqa vs fuel r ha
       have h2 := hq2 qa hqa vs fuel r ha
       rw [erase_all_erase_all, erase_erase]

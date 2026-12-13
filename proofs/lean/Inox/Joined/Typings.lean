@@ -31,7 +31,7 @@ theorem feval_substVar {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q Q' :
     {fuel : Int} {env : Env}
     {s : Expr} {w : Value} (hs : fevalA A G O Q fuel env s = .Ok w) {y : Id} {p : Expr}
     (h : Inox.Typing.PureExpr y p) (t : List TypeBinding) (vs : List Binding) :
-    fevalA A G O Q fuel env (substVar y s p) = eval O Q' fuel (.Env t (.Binding y w :: vs)) p := by
+    fevalA A G O Q fuel env (substVar y s p) = eval O Q' true fuel (.Env t (.Binding y w :: vs)) p := by
   induction h with
   | var => simp [substVar, hs, eval, env_vars, lookup_var]
   | int n => simp [substVar, fevalA, eval]
@@ -48,9 +48,9 @@ theorem feval_substVar {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q Q' :
   | assume _ _ iha ihb => simp only [substVar, fevalA, feval_boolA, eval, eval_bool, iha, ihb]; rfl
   | @eq a b _ _ hsc iha ihb =>
     simp only [substVar, fevalA, eval, iha, ihb]
-    cases ha : eval O Q' fuel (.Env t (.Binding y w :: vs)) a with
+    cases ha : eval O Q' true fuel (.Env t (.Binding y w :: vs)) a with
     | Ok wa =>
-      cases hb : eval O Q' fuel (.Env t (.Binding y w :: vs)) b with
+      cases hb : eval O Q' true fuel (.Env t (.Binding y w :: vs)) b with
       | Ok wb =>
         simp only
         rw [Inox.Typing.value_eq_scalar hO (P' := Q') (by
@@ -305,7 +305,7 @@ def FieldG (O : Oracle) (Ps Q : Program) (M : List (Id × List Ty × Id)) (A : L
     (As : Asm) (G : Graph) (U T' : Ty) (w : Value) : Prop :=
   fieldPair (progFuns Ps) M U T' = true ∨
   (∃ y B q, U = .RefinementType y B q ∧ intOrBool B = true ∧ Inox.Input.pureExprCheck y q = true ∧
-    fieldPair (progFuns Ps) M B T' = true ∧ ∃ fuel, eval O Ps fuel (.Env [] [.Binding y w]) q = .Ok (.BoolV true)) ∨
+    fieldPair (progFuns Ps) M B T' = true ∧ ∃ fuel, eval O Ps true fuel (.Env [] [.Binding y w]) q = .Ok (.BoolV true)) ∨
   (∃ g s', typFnOf A U = some (g, s') ∧ T' = .ADTType s' [] ∧
     ∃ fuel tenv, fcallA As G O Q fuel g [] tenv [w] = .Ok (.BoolV true))
 
@@ -837,7 +837,7 @@ theorem upG_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
           rcases key _ hfp with rfl | rfl <;> cases v <;> simp_all [IsPrim]
         rw [upV_prim hprim] at a c d ⊢
         refine ⟨?_, c, by rw [hO.resolve, fieldKindOfTy]; exact d⟩
-        have hf' : eval O R.program fuel (env_bind E y0 v) p = .Ok (.BoolV true) := by
+        have hf' : eval O R.program true fuel (env_bind E y0 v) p = .Ok (.BoolV true) := by
           cases E with
           | Env t vs =>
           simp only [env_bind]

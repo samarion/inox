@@ -54,11 +54,11 @@ theorem vd_prop {t : Expr} {env : Env} {r : Bool} (h : PD O P env t r) :
 
 /-- Whether a value of an evaluation that has one has a property: whether its value has it. -/
 theorem ex_eval_eq (hO : O.Sound) {n : Int} {env : Env} {e : Expr} {v : Value}
-    (hv : eval O P n env e = .Ok v) (f : Value → Bool) :
+    (hv : eval O P true n env e = .Ok v) (f : Value → Bool) :
     decide (∃ (fuel : Int) (w : Value),
-      (decide (eval O P fuel env e = .Ok w) && f w) = true) = f v := by
+      (decide (eval O P true fuel env e = .Ok w) && f w) = true) = f v := by
   have key : (∃ (fuel : Int) (w : Value),
-      (decide (eval O P fuel env e = .Ok w) && f w) = true) ↔ f v = true := by
+      (decide (eval O P true fuel env e = .Ok w) && f w) = true) ↔ f v = true := by
     constructor
     · rintro ⟨fuel, w, h⟩
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
@@ -76,12 +76,12 @@ theorem ex_eval_eq (hO : O.Sound) {n : Int} {env : Env} {e : Expr} {v : Value}
 /-- Whether the values of two evaluations that have one, at a common fuel, have a property:
 whether their values have it. -/
 theorem ex_eval2_eq (hO : O.Sound) {n : Int} {env : Env} {l r : Expr} {a b : Value}
-    (hl : eval O P n env l = .Ok a) (hr : eval O P n env r = .Ok b) (f : Value → Value → Bool) :
+    (hl : eval O P true n env l = .Ok a) (hr : eval O P true n env r = .Ok b) (f : Value → Value → Bool) :
     decide (∃ (fuel : Int) (x : Value) (y : Value),
-      ((decide (eval O P fuel env l = .Ok x) && decide (eval O P fuel env r = .Ok y)) && f x y)
+      ((decide (eval O P true fuel env l = .Ok x) && decide (eval O P true fuel env r = .Ok y)) && f x y)
         = true) = f a b := by
   have key : (∃ (fuel : Int) (x : Value) (y : Value),
-      ((decide (eval O P fuel env l = .Ok x) && decide (eval O P fuel env r = .Ok y)) && f x y)
+      ((decide (eval O P true fuel env l = .Ok x) && decide (eval O P true fuel env r = .Ok y)) && f x y)
         = true) ↔ f a b = true := by
     constructor
     · rintro ⟨fuel, x, y, h⟩
@@ -103,13 +103,13 @@ theorem ex_eval2_eq (hO : O.Sound) {n : Int} {env : Env} {l r : Expr} {a b : Val
 /-- Whether the value of an expression is in the set of another, for evaluations that have
 values: whether that value is in that set. -/
 theorem ex_eval_set_eq (hO : O.Sound) {n : Int} {env : Env} {l r : Expr} {a : Value} {base : Ty}
-    {xs : List Value} (hl : eval O P n env l = .Ok a) (hr : eval O P n env r = .Ok (.SetV base xs))
+    {xs : List Value} (hl : eval O P true n env l = .Ok a) (hr : eval O P true n env r = .Ok (.SetV base xs))
     (f : List Value → Value → Bool) :
     decide (∃ (fuel : Int) (x : Value) (b : Ty) (ys : List Value),
-      ((decide (eval O P fuel env l = .Ok x) && decide (eval O P fuel env r = .Ok (.SetV b ys))) &&
+      ((decide (eval O P true fuel env l = .Ok x) && decide (eval O P true fuel env r = .Ok (.SetV b ys))) &&
         f ys x) = true) = f xs a := by
   have key : (∃ (fuel : Int) (x : Value) (b : Ty) (ys : List Value),
-      ((decide (eval O P fuel env l = .Ok x) && decide (eval O P fuel env r = .Ok (.SetV b ys))) &&
+      ((decide (eval O P true fuel env l = .Ok x) && decide (eval O P true fuel env r = .Ok (.SetV b ys))) &&
         f ys x) = true) ↔ f xs a = true := by
     constructor
     · rintro ⟨fuel, x, b, ys, h⟩
@@ -131,14 +131,14 @@ theorem ex_eval_set_eq (hO : O.Sound) {n : Int} {env : Env} {l r : Expr} {a : Va
 /-- Whether the value of an expression, a set, is a subset of the set of another, for evaluations
 that have these values: whether that set is a subset of that one. -/
 theorem ex_eval_sets_eq (hO : O.Sound) {n : Int} {env : Env} {l r : Expr} {b1 b2 : Ty}
-    {xs ys : List Value} (hl : eval O P n env l = .Ok (.SetV b1 xs))
-    (hr : eval O P n env r = .Ok (.SetV b2 ys)) (f : List Value → List Value → Bool) :
+    {xs ys : List Value} (hl : eval O P true n env l = .Ok (.SetV b1 xs))
+    (hr : eval O P true n env r = .Ok (.SetV b2 ys)) (f : List Value → List Value → Bool) :
     decide (∃ (fuel : Int) (c1 : Ty) (xs' : List Value) (c2 : Ty) (ys' : List Value),
-      ((decide (eval O P fuel env l = .Ok (.SetV c1 xs')) &&
-        decide (eval O P fuel env r = .Ok (.SetV c2 ys'))) && f xs' ys') = true) = f xs ys := by
+      ((decide (eval O P true fuel env l = .Ok (.SetV c1 xs')) &&
+        decide (eval O P true fuel env r = .Ok (.SetV c2 ys'))) && f xs' ys') = true) = f xs ys := by
   have key : (∃ (fuel : Int) (c1 : Ty) (xs' : List Value) (c2 : Ty) (ys' : List Value),
-      ((decide (eval O P fuel env l = .Ok (.SetV c1 xs')) &&
-        decide (eval O P fuel env r = .Ok (.SetV c2 ys'))) && f xs' ys') = true) ↔
+      ((decide (eval O P true fuel env l = .Ok (.SetV c1 xs')) &&
+        decide (eval O P true fuel env r = .Ok (.SetV c2 ys'))) && f xs' ys') = true) ↔
       f xs ys = true := by
     constructor
     · rintro ⟨fuel, c1, xs', c2, ys', h⟩
@@ -557,7 +557,7 @@ theorem asmD_pd (hO : O.Sound) :
           simp only [Oracle.rhsWith] at h1
           obtain ⟨fuel0, v0, hv0⟩ := of_decide_eq_true h1
           simp only [Bool.and_eq_true, decide_eq_true_eq] at hv0
-          have hr : eval O P fuel (.Env tys (append_env bs vars)) b = .Ok r →
+          have hr : eval O P true fuel (.Env tys (append_env bs vars)) b = .Ok r →
               value_holds_with O qa P r = true := by
             intro he
             have := Inox.Bridge.eval_det hO (by rw [he]; simp) (by rw [hv0.1]; simp)
@@ -566,7 +566,7 @@ theorem asmD_pd (hO : O.Sound) :
             exact hv0.2
           simp only [Bool.not_true, Bool.false_or, hbs]
           refine Bool.and_eq_true_iff.2 ⟨?_, ?_⟩
-          · by_cases he : eval O P fuel (.Env tys (append_env bs vars)) b = .Ok r
+          · by_cases he : eval O P true fuel (.Env tys (append_env bs vars)) b = .Ok r
             · simp [he, hr he]
             · simp [he]
           · split

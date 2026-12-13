@@ -106,8 +106,8 @@ macro "bool_op" : tactic => `(tactic| (
 section
 variable {O : Oracle} {P : Program} {n : Int}
 
-theorem eval_bool_ok' {env : Env} {e : Expr} {b : Bool} (h : eval_bool O P n env e = .Ok b) :
-    eval O P n env e = .Ok (.BoolV b) := by
+theorem eval_bool_ok' {env : Env} {e : Expr} {b : Bool} (h : eval_bool O P true n env e = .Ok b) :
+    eval O P true n env e = .Ok (.BoolV b) := by
   rw [eval_bool] at h
   split at h
   · rename_i v hv; cases v <;> simp_all
@@ -115,7 +115,7 @@ theorem eval_bool_ok' {env : Env} {e : Expr} {b : Bool} (h : eval_bool O P n env
   · cases h
 
 theorem eval_and_ib {env : Env} : ∀ {es : List Expr} {v : Value},
-    eval_and O P n env es = .Ok v → IBV .BooleanType v
+    eval_and O P true n env es = .Ok v → IBV .BooleanType v
   | [], v, h => by rw [eval_and] at h; cases h; trivial
   | e :: rest, v, h => by
     rw [eval_and] at h
@@ -127,7 +127,7 @@ theorem eval_and_ib {env : Env} : ∀ {es : List Expr} {v : Value},
     · cases h
 
 theorem eval_or_ib {env : Env} : ∀ {es : List Expr} {v : Value},
-    eval_or O P n env es = .Ok v → IBV .BooleanType v
+    eval_or O P true n env es = .Ok v → IBV .BooleanType v
   | [], v, h => by rw [eval_or] at h; cases h; trivial
   | e :: rest, v, h => by
     rw [eval_or] at h
@@ -141,7 +141,7 @@ theorem eval_or_ib {env : Env} : ∀ {es : List Expr} {v : Value},
 set_option maxHeartbeats 1000000 in
 /-- An expression of the type `T` for `ibTy` has, where it has a value, a value of `T`. -/
 theorem eval_primTy_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T, ibTy Γ e = some T →
-    ∀ tys vs, IBEnv Γ vs → ∀ v, eval O P n (.Env tys vs) e = .Ok v → IBV T v := by
+    ∀ tys vs, IBEnv Γ vs → ∀ v, eval O P true n (.Env tys vs) e = .Ok v → IBV T v := by
   intro s
   induction s with
   | zero => intro e hs; omega
@@ -208,7 +208,7 @@ theorem eval_primTy_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T, ibTy Γ 
 environments whose variables of `Γ` have values of their types. -/
 theorem eval_primTy {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (hT : ibTy Γ e = some T)
     {tys : List TypeBinding} {vs : List Binding} (hE : IBEnv Γ vs) {v : Value}
-    (hv : eval O P n (.Env tys vs) e = .Ok v) : IBV T v :=
+    (hv : eval O P true n (.Env tys vs) e = .Ok v) : IBV T v :=
   eval_primTy_s _ e (Nat.lt_succ_self _) Γ T hT tys vs hE v hv
 end
 

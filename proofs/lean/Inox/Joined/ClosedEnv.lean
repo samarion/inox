@@ -50,7 +50,7 @@ variables, and the same types. -/
 theorem eval_agree {O : Oracle} {P : Program} {fuel : Int} {xs : List Id} {env1 env2 : Env}
     (h : ∀ x ∈ xs, lookup_var (env_vars env1) x = lookup_var (env_vars env2) x)
     (ht : env_types env1 = env_types env2) :
-    ∀ e, pureIn xs e = true → eval O P fuel env1 e = eval O P fuel env2 e := by
+    ∀ e, pureIn xs e = true → eval O P true fuel env1 e = eval O P true fuel env2 e := by
   intro e
   induction hn : sizeOf e using Nat.strongRecOn generalizing e with
   | _ n ih =>
@@ -556,7 +556,7 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
   | holds P env p =>
     obtain ⟨xs, ⟨pre, rfl, hx⟩, hp⟩ := hq
     simp only [mvQ, mvEnv, dropE_append, Oracle.rhsWith]
-    have he : ∀ fuel, eval O P fuel (.Env [] (pre ++ E)) p = eval O P fuel (.Env [] pre) p :=
+    have he : ∀ fuel, eval O P true fuel (.Env [] (pre ++ E)) p = eval O P true fuel (.Env [] pre) p :=
       fun fuel => eval_agree (env1 := .Env [] (pre ++ E)) (env2 := .Env [] pre)
         (fun x hx' => by simpa only [env_vars] using lookup_pre (hx x hx')) rfl p hp
     refine decide_eq_decide.mpr (exists_congr fun fuel => exists_congr fun w => ?_)

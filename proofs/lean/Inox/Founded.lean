@@ -760,7 +760,7 @@ theorem Oracle.Sound.wf_apply_result {P : Program} {env : Env} {f : Value} {As :
     {B : Ty} (hw : O.WF (.function_has_type P env f As B))
     (h : O.function_has_type P env f As B = true) {vs : List Value}
     (hvs : O.have_types P env vs As = true) {n : Int} {r : Value}
-    (ha : apply O P n f vs = .Ok r) : O.WF (.has_type P env r B) := by
+    (ha : apply O P true n f vs = .Ok r) : O.WF (.has_type P env r B) := by
   have e := hO.function_has_type _ _ _ _ _ hw
   have hr : O.has_type P env r B = true := by
     rw [e] at h
@@ -1010,7 +1010,7 @@ theorem Oracle.TypingWF.up_holds {P' : Program} (hT : O.TypingWF P') (hO : O.Sou
 
 /-- A predicate that evaluates to `true` holds. -/
 theorem Oracle.Sound.holds_of_eval_true (hO : O.Sound) {P : Program} {env : Env} {p : Expr}
-    {fuel} (h : eval O P fuel env p = .Ok (.BoolV true)) : O.holds P env p = true :=
+    {fuel} (h : eval O P true fuel env p = .Ok (.BoolV true)) : O.holds P env p = true :=
   show O.answer (.holds P env p) = true from
   hO.det (Oracle.Det.leaf (q := .holds P env p) (β := true) fun qa _ => by
     simp only [Oracle.rhsWith, decide_eq_true_eq]

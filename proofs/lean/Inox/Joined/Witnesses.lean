@@ -1299,7 +1299,7 @@ theorem bind_types_nil (ids : List Id) (tenv : List TypeBinding) : bind_types id
   cases ids <;> rfl
 
 theorem call_nil_tenv {O : Oracle} {P : Program} (n : Int) (f : Id) (t1 t2 : List TypeBinding)
-    (vs : List Value) : call O P n f [] t1 vs = call O P n f [] t2 vs := by
+    (vs : List Value) : call O P true n f [] t1 vs = call O P true n f [] t2 vs := by
   unfold call
   simp only [bind_types_nil]
 

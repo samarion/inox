@@ -124,7 +124,7 @@ variable {O : Oracle}
 
 /-- An expression of `scalarOut` evaluates to a value of `ScalarV`. -/
 theorem eval_scalarOut {Q : Program} {env : Env} {fuel : Int} {e : Expr} (h : scalarOut e = true)
-    {w : Value} (hw : eval O Q fuel env e = .Ok w) : ScalarV w := by
+    {w : Value} (hw : eval O Q true fuel env e = .Ok w) : ScalarV w := by
   cases e <;> (try simp [scalarOut] at h)
   all_goals
     simp only [eval, eval_bool] at hw
@@ -140,8 +140,8 @@ theorem eval_scalarOut {Q : Program} {env : Env} {fuel : Int} {e : Expr} (h : sc
 /-- A predicate on `x` evaluates alike in any program, whatever the other variables. -/
 theorem eval_pure (hO : O.Sound) {Q Q' : Program} {x : Id} {v : Value} {p : Expr}
     (h : PureExpr x p) (fuel : Int) (t t' : List TypeBinding) (vs vs' : List Binding) :
-    eval O Q fuel (.Env t (.Binding x v :: vs)) p =
-      eval O Q' fuel (.Env t' (.Binding x v :: vs')) p := by
+    eval O Q true fuel (.Env t (.Binding x v :: vs)) p =
+      eval O Q' true fuel (.Env t' (.Binding x v :: vs')) p := by
   induction h with
   | var => simp [eval, env_vars, lookup_var]
   | int n => simp [eval]
@@ -158,9 +158,9 @@ theorem eval_pure (hO : O.Sound) {Q Q' : Program} {x : Id} {v : Value} {p : Expr
   | assume _ _ iha ihb => simp only [eval, eval_bool, iha, ihb]
   | @eq a b _ _ hs iha ihb =>
     simp only [eval, ← iha, ← ihb]
-    cases ha : eval O Q fuel (.Env t (.Binding x v :: vs)) a with
+    cases ha : eval O Q true fuel (.Env t (.Binding x v :: vs)) a with
     | Ok wa =>
-      cases hb : eval O Q fuel (.Env t (.Binding x v :: vs)) b with
+      cases hb : eval O Q true fuel (.Env t (.Binding x v :: vs)) b with
       | Ok wb =>
         simp only
         rw [value_eq_scalar hO (P' := Q') (by
@@ -174,7 +174,7 @@ theorem eval_pure (hO : O.Sound) {Q Q' : Program} {x : Id} {v : Value} {p : Expr
 proposition. -/
 theorem eval_pure_np {Q : Program} {x : Id} {v : Value} {p : Expr} (h : PureExpr x p)
     (hv : ∀ t e, v ≠ .PropV t e) {fuel : Int} {t : List TypeBinding} {vs : List Binding}
-    {w : Value} (hw : eval O Q fuel (.Env t (.Binding x v :: vs)) p = .Ok w) :
+    {w : Value} (hw : eval O Q true fuel (.Env t (.Binding x v :: vs)) p = .Ok w) :
     ∀ t e, w ≠ .PropV t e := by
   induction h generalizing w with
   | var => simp [eval, env_vars, lookup_var] at hw; subst hw; exact hv
@@ -483,12 +483,12 @@ theorem holds_pure_wf (hO : O.Sound) {Q : Program} {x : Id} {v : Value} {p : Exp
     (vs : List Binding) : O.WF (.holds Q (.Env t (.Binding x v :: vs)) p) :=
   Oracle.WF.intro fun qa _ => by
     have key : ∀ (qa' : Question → Bool) (fuel : Int) (w : Value),
-        (decide (eval O Q fuel (.Env t (.Binding x v :: vs)) p = .Ok w) &&
+        (decide (eval O Q true fuel (.Env t (.Binding x v :: vs)) p = .Ok w) &&
           value_holds_with O qa' Q w) =
-        (decide (eval O Q fuel (.Env t (.Binding x v :: vs)) p = .Ok w) &&
+        (decide (eval O Q true fuel (.Env t (.Binding x v :: vs)) p = .Ok w) &&
           value_holds O Q w) := by
       intro qa' fuel w
-      by_cases he : eval O Q fuel (.Env t (.Binding x v :: vs)) p = .Ok w
+      by_cases he : eval O Q true fuel (.Env t (.Binding x v :: vs)) p = .Ok w
       · have hnw := eval_pure_np hp hv he
         cases w <;> first | rfl | exact absurd rfl (hnw _ _)
       · simp [he]
@@ -842,9 +842,9 @@ theorem param_ids_length' : ∀ ps : List Param, (param_ids ps).length = ps.leng
 /-- A closure whose body has a value in every environment, with some fuel, has a value on every
 list of arguments as long as its parameters. -/
 theorem apply_ok_of_body {P : Program} {ps : List Param} {body : Expr} {cenv : Env}
-    (hb : ∀ env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval O P fuel env' body = .Ok r)
+    (hb : ∀ env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval O P true fuel env' body = .Ok r)
     {vs : List Value} (hlen : vs.length = ps.length) :
-    ∃ fuel r, apply O P fuel (.ClosureV ps body cenv) vs = .Ok r := by
+    ∃ fuel r, apply O P true fuel (.ClosureV ps body cenv) vs = .Ok r := by
   obtain ⟨bs, hbs⟩ := bind_all_of_length (param_ids ps) vs (by rw [param_ids_length']; exact hlen)
   obtain ⟨tys, vars⟩ := cenv
   obtain ⟨fuel, hf, r, hr⟩ := hb (.Env tys (append_env bs vars))
@@ -856,7 +856,7 @@ theorem apply_ok_of_body {P : Program} {ps : List Param} {body : Expr} {cenv : E
 /-- Such a closure is of the termination of any type of functions with as many parameters. -/
 theorem function_terminates_of_body_det {P : Program} {env : Env} {ps : List Param}
     {body : Expr} {cenv : Env} {Ts : List Ty} (hlen : ps.length = Ts.length)
-    (hb : ∀ env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval O P fuel env' body = .Ok r) :
+    (hb : ∀ env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval O P true fuel env' body = .Ok r) :
     O.Det (.function_terminates P env (.ClosureV ps body cenv) Ts) true := by
   apply Oracle.Det.step; intro qa hqa
   simp only [Oracle.rhsWith]
@@ -871,7 +871,7 @@ theorem function_terminates_of_body_det {P : Program} {env : Env} {ps : List Par
 
 theorem function_terminates_of_body (hO : O.Sound) {P : Program} {env : Env} {ps : List Param}
     {body : Expr} {cenv : Env} {Ts : List Ty} (hlen : ps.length = Ts.length)
-    (hb : ∀ env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval O P fuel env' body = .Ok r) :
+    (hb : ∀ env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval O P true fuel env' body = .Ok r) :
     O.function_terminates P env (.ClosureV ps body cenv) Ts = true :=
   hO.det (function_terminates_of_body_det hlen hb)
 
@@ -879,7 +879,7 @@ theorem function_terminates_of_body (hO : O.Sound) {P : Program} {env : Env} {ps
 parameters. -/
 theorem pi_terminates_of_body_det {P : Program} {env : Env} {ps : List Param}
     {body : Expr} {cenv : Env} {qs : List Param} (hlen : ps.length = qs.length)
-    (hb : ∀ env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval O P fuel env' body = .Ok r) :
+    (hb : ∀ env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval O P true fuel env' body = .Ok r) :
     O.Det (.pi_terminates P env (.ClosureV ps body cenv) qs) true := by
   apply Oracle.Det.step; intro qa hqa
   simp only [Oracle.rhsWith]
@@ -894,7 +894,7 @@ theorem pi_terminates_of_body_det {P : Program} {env : Env} {ps : List Param}
 
 theorem pi_terminates_of_body (hO : O.Sound) {P : Program} {env : Env} {ps : List Param}
     {body : Expr} {cenv : Env} {qs : List Param} (hlen : ps.length = qs.length)
-    (hb : ∀ env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval O P fuel env' body = .Ok r) :
+    (hb : ∀ env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval O P true fuel env' body = .Ok r) :
     O.pi_terminates P env (.ClosureV ps body cenv) qs = true :=
   hO.det (pi_terminates_of_body_det hlen hb)
 

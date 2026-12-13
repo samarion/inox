@@ -137,39 +137,39 @@ theorem lookup_tr {p : Id → Bool} {x : Id} (hx : p x = true) :
 section
 variable {O : Oracle} {P : Program}
 
-theorem eval_int_congr {n : Int} {E1 E2 : Env} {a : Expr} (h : eval O P n E1 a = eval O P n E2 a) :
-    eval_int O P n E1 a = eval_int O P n E2 a := by rw [eval_int, eval_int, h]
-theorem eval_bool_congr {n : Int} {E1 E2 : Env} {a : Expr} (h : eval O P n E1 a = eval O P n E2 a) :
-    eval_bool O P n E1 a = eval_bool O P n E2 a := by rw [eval_bool, eval_bool, h]
-theorem eval_rm_congr {n : Int} {E1 E2 : Env} {a : Expr} (h : eval O P n E1 a = eval O P n E2 a) :
-    eval_rm O P n E1 a = eval_rm O P n E2 a := by rw [eval_rm, eval_rm, h]
+theorem eval_int_congr {n : Int} {E1 E2 : Env} {a : Expr} (h : eval O P true n E1 a = eval O P true n E2 a) :
+    eval_int O P true n E1 a = eval_int O P true n E2 a := by rw [eval_int, eval_int, h]
+theorem eval_bool_congr {n : Int} {E1 E2 : Env} {a : Expr} (h : eval O P true n E1 a = eval O P true n E2 a) :
+    eval_bool O P true n E1 a = eval_bool O P true n E2 a := by rw [eval_bool, eval_bool, h]
+theorem eval_rm_congr {n : Int} {E1 E2 : Env} {a : Expr} (h : eval O P true n E1 a = eval O P true n E2 a) :
+    eval_rm O P true n E1 a = eval_rm O P true n E2 a := by rw [eval_rm, eval_rm, h]
 theorem eval_string_congr {n : Int} {E1 E2 : Env} {a : Expr}
-    (h : eval O P n E1 a = eval O P n E2 a) :
-    eval_string O P n E1 a = eval_string O P n E2 a := by rw [eval_string, eval_string, h]
-theorem eval_set_congr {n : Int} {E1 E2 : Env} {a : Expr} (h : eval O P n E1 a = eval O P n E2 a) :
-    eval_set O P n E1 a = eval_set O P n E2 a := by rw [eval_set, eval_set, h]
-theorem eval_bag_congr {n : Int} {E1 E2 : Env} {a : Expr} (h : eval O P n E1 a = eval O P n E2 a) :
-    eval_bag O P n E1 a = eval_bag O P n E2 a := by rw [eval_bag, eval_bag, h]
+    (h : eval O P true n E1 a = eval O P true n E2 a) :
+    eval_string O P true n E1 a = eval_string O P true n E2 a := by rw [eval_string, eval_string, h]
+theorem eval_set_congr {n : Int} {E1 E2 : Env} {a : Expr} (h : eval O P true n E1 a = eval O P true n E2 a) :
+    eval_set O P true n E1 a = eval_set O P true n E2 a := by rw [eval_set, eval_set, h]
+theorem eval_bag_congr {n : Int} {E1 E2 : Env} {a : Expr} (h : eval O P true n E1 a = eval O P true n E2 a) :
+    eval_bag O P true n E1 a = eval_bag O P true n E2 a := by rw [eval_bag, eval_bag, h]
 
 theorem eval_list_congr {n : Int} {E1 E2 : Env} :
-    ∀ (es : List Expr), (∀ a ∈ es, eval O P n E1 a = eval O P n E2 a) →
-      eval_list O P n E1 es = eval_list O P n E2 es
+    ∀ (es : List Expr), (∀ a ∈ es, eval O P true n E1 a = eval O P true n E2 a) →
+      eval_list O P true n E1 es = eval_list O P true n E2 es
   | [], _ => by rw [eval_list, eval_list]
   | a :: es, h => by
     rw [eval_list, eval_list, h a List.mem_cons_self,
       eval_list_congr es fun b hb => h b (List.mem_cons_of_mem _ hb)]
 
 theorem eval_and_congr {n : Int} {E1 E2 : Env} :
-    ∀ (es : List Expr), (∀ a ∈ es, eval O P n E1 a = eval O P n E2 a) →
-      eval_and O P n E1 es = eval_and O P n E2 es
+    ∀ (es : List Expr), (∀ a ∈ es, eval O P true n E1 a = eval O P true n E2 a) →
+      eval_and O P true n E1 es = eval_and O P true n E2 es
   | [], _ => by rw [eval_and, eval_and]
   | a :: es, h => by
     rw [eval_and, eval_and, eval_bool_congr (h a List.mem_cons_self),
       eval_and_congr es fun b hb => h b (List.mem_cons_of_mem _ hb)]
 
 theorem eval_or_congr {n : Int} {E1 E2 : Env} :
-    ∀ (es : List Expr), (∀ a ∈ es, eval O P n E1 a = eval O P n E2 a) →
-      eval_or O P n E1 es = eval_or O P n E2 es
+    ∀ (es : List Expr), (∀ a ∈ es, eval O P true n E1 a = eval O P true n E2 a) →
+      eval_or O P true n E1 es = eval_or O P true n E2 es
   | [], _ => by rw [eval_or, eval_or]
   | a :: es, h => by
     rw [eval_or, eval_or, eval_bool_congr (h a List.mem_cons_self),
@@ -178,8 +178,8 @@ theorem eval_or_congr {n : Int} {E1 E2 : Env} :
 theorem eval_bag_entries_congr {n : Int} {E1 E2 : Env} :
     ∀ (acc : List BagEntry) (es : List ExprPair),
       (∀ a b, ExprPair.ExprPair a b ∈ es →
-        eval O P n E1 a = eval O P n E2 a ∧ eval O P n E1 b = eval O P n E2 b) →
-      eval_bag_entries O P n E1 acc es = eval_bag_entries O P n E2 acc es
+        eval O P true n E1 a = eval O P true n E2 a ∧ eval O P true n E1 b = eval O P true n E2 b) →
+      eval_bag_entries O P true n E1 acc es = eval_bag_entries O P true n E2 acc es
   | _, [], _ => by rw [eval_bag_entries, eval_bag_entries]
   | acc, .ExprPair a b :: es, h => by
     have h1 := h a b List.mem_cons_self
@@ -190,8 +190,8 @@ theorem eval_bag_entries_congr {n : Int} {E1 E2 : Env} :
 theorem eval_map_entries_congr {n : Int} {E1 E2 : Env} :
     ∀ (acc : List MapEntry) (es : List ExprPair),
       (∀ a b, ExprPair.ExprPair a b ∈ es →
-        eval O P n E1 a = eval O P n E2 a ∧ eval O P n E1 b = eval O P n E2 b) →
-      eval_map_entries O P n E1 acc es = eval_map_entries O P n E2 acc es
+        eval O P true n E1 a = eval O P true n E2 a ∧ eval O P true n E1 b = eval O P true n E2 b) →
+      eval_map_entries O P true n E1 acc es = eval_map_entries O P true n E2 acc es
   | _, [], _ => by rw [eval_map_entries, eval_map_entries]
   | acc, .ExprPair a b :: es, h => by
     have h1 := h a b List.mem_cons_self
@@ -201,7 +201,7 @@ theorem eval_map_entries_congr {n : Int} {E1 E2 : Env} :
 
 theorem construct_congr {n : Int} {tys : List TypeBinding} {v1 v2 : List Binding} (c : Id)
     (tps : List Ty) (vs : List Value) :
-    construct O P n (.Env tys v1) c tps vs = construct O P n (.Env tys v2) c tps vs := by
+    construct O P true n (.Env tys v1) c tps vs = construct O P true n (.Env tys v2) c tps vs := by
   rw [construct, construct]; simp only [env_types]
 
 theorem occurs_exprs_mem {z : Id} {a : Expr} {es : List Expr} (ha : a ∈ es)
@@ -314,59 +314,59 @@ set_option maxHeartbeats 8000000 in
 /-- Evaluation in environments that agree on an expression. -/
 theorem eval_local_all : ∀ s : Nat, ∀ e : Expr, sizeOf e < s → ∀ (n : Int) (tys : List TypeBinding)
     (v1 v2 : List Binding), Agree e v1 v2 →
-      eval O P n (.Env tys v1) e = eval O P n (.Env tys v2) e := by
+      eval O P true n (.Env tys v1) e = eval O P true n (.Env tys v2) e := by
   intro s
   induction s with
   | zero => intro e hs; omega
   | succ s ih =>
     intro e hs n tys v1 v2 hag
     have hsub : ∀ a n, sizeOf a < s → (∀ z, occurs_free z a = true → occurs_free z e = true) →
-        eval O P n (.Env tys v1) a = eval O P n (.Env tys v2) a :=
+        eval O P true n (.Env tys v1) a = eval O P true n (.Env tys v2) a :=
       fun a n ha hz => ih a ha n tys v1 v2 (hag.sub hz)
     have hlet : ∀ a x v n, sizeOf a < s →
         (∀ z, occurs_free z a = true → z ≠ x → occurs_free z e = true) →
-        eval O P n (env_bind (.Env tys v1) x v) a = eval O P n (env_bind (.Env tys v2) x v) a :=
+        eval O P true n (env_bind (.Env tys v1) x v) a = eval O P true n (env_bind (.Env tys v2) x v) a :=
       fun a x v n ha hz => ih a ha n tys _ _ (hag.bind x v hz)
     have hint : ∀ a n, sizeOf a < s → (∀ z, occurs_free z a = true → occurs_free z e = true) →
-        eval_int O P n (.Env tys v1) a = eval_int O P n (.Env tys v2) a :=
+        eval_int O P true n (.Env tys v1) a = eval_int O P true n (.Env tys v2) a :=
       fun a n ha hz => eval_int_congr (hsub a n ha hz)
     have hbool : ∀ a n, sizeOf a < s → (∀ z, occurs_free z a = true → occurs_free z e = true) →
-        eval_bool O P n (.Env tys v1) a = eval_bool O P n (.Env tys v2) a :=
+        eval_bool O P true n (.Env tys v1) a = eval_bool O P true n (.Env tys v2) a :=
       fun a n ha hz => eval_bool_congr (hsub a n ha hz)
     have hrm : ∀ a n, sizeOf a < s → (∀ z, occurs_free z a = true → occurs_free z e = true) →
-        eval_rm O P n (.Env tys v1) a = eval_rm O P n (.Env tys v2) a :=
+        eval_rm O P true n (.Env tys v1) a = eval_rm O P true n (.Env tys v2) a :=
       fun a n ha hz => eval_rm_congr (hsub a n ha hz)
     have hstr : ∀ a n, sizeOf a < s → (∀ z, occurs_free z a = true → occurs_free z e = true) →
-        eval_string O P n (.Env tys v1) a = eval_string O P n (.Env tys v2) a :=
+        eval_string O P true n (.Env tys v1) a = eval_string O P true n (.Env tys v2) a :=
       fun a n ha hz => eval_string_congr (hsub a n ha hz)
     have hset : ∀ a n, sizeOf a < s → (∀ z, occurs_free z a = true → occurs_free z e = true) →
-        eval_set O P n (.Env tys v1) a = eval_set O P n (.Env tys v2) a :=
+        eval_set O P true n (.Env tys v1) a = eval_set O P true n (.Env tys v2) a :=
       fun a n ha hz => eval_set_congr (hsub a n ha hz)
     have hbag : ∀ a n, sizeOf a < s → (∀ z, occurs_free z a = true → occurs_free z e = true) →
-        eval_bag O P n (.Env tys v1) a = eval_bag O P n (.Env tys v2) a :=
+        eval_bag O P true n (.Env tys v1) a = eval_bag O P true n (.Env tys v2) a :=
       fun a n ha hz => eval_bag_congr (hsub a n ha hz)
     have hlist : ∀ es n, sizeOf es < s →
         (∀ z, occurs_free_exprs z es = true → occurs_free z e = true) →
-        eval_list O P n (.Env tys v1) es = eval_list O P n (.Env tys v2) es :=
+        eval_list O P true n (.Env tys v1) es = eval_list O P true n (.Env tys v2) es :=
       fun es n hl hz => eval_list_congr es fun a ha =>
         hsub a n (by have := List.sizeOf_lt_of_mem ha; omega)
           fun z h => hz z (occurs_exprs_mem ha h)
     have hand : ∀ es n, sizeOf es < s →
         (∀ z, occurs_free_exprs z es = true → occurs_free z e = true) →
-        eval_and O P n (.Env tys v1) es = eval_and O P n (.Env tys v2) es :=
+        eval_and O P true n (.Env tys v1) es = eval_and O P true n (.Env tys v2) es :=
       fun es n hl hz => eval_and_congr es fun a ha =>
         hsub a n (by have := List.sizeOf_lt_of_mem ha; omega)
           fun z h => hz z (occurs_exprs_mem ha h)
     have hor : ∀ es n, sizeOf es < s →
         (∀ z, occurs_free_exprs z es = true → occurs_free z e = true) →
-        eval_or O P n (.Env tys v1) es = eval_or O P n (.Env tys v2) es :=
+        eval_or O P true n (.Env tys v1) es = eval_or O P true n (.Env tys v2) es :=
       fun es n hl hz => eval_or_congr es fun a ha =>
         hsub a n (by have := List.sizeOf_lt_of_mem ha; omega)
           fun z h => hz z (occurs_exprs_mem ha h)
     have hbe : ∀ es acc n, sizeOf es < s →
         (∀ z, occurs_free_entries z es = true → occurs_free z e = true) →
-        eval_bag_entries O P n (.Env tys v1) acc es =
-          eval_bag_entries O P n (.Env tys v2) acc es :=
+        eval_bag_entries O P true n (.Env tys v1) acc es =
+          eval_bag_entries O P true n (.Env tys v2) acc es :=
       fun es acc n hl hz => eval_bag_entries_congr acc es fun a b hab =>
         have hsz := List.sizeOf_lt_of_mem hab
         ⟨hsub a n (by rw [ExprPair.ExprPair.sizeOf_spec] at hsz; omega)
@@ -375,16 +375,16 @@ theorem eval_local_all : ∀ s : Nat, ∀ e : Expr, sizeOf e < s → ∀ (n : In
             fun z h => hz z ((occurs_entries_mem hab).2 h)⟩
     have hme : ∀ es acc n, sizeOf es < s →
         (∀ z, occurs_free_entries z es = true → occurs_free z e = true) →
-        eval_map_entries O P n (.Env tys v1) acc es =
-          eval_map_entries O P n (.Env tys v2) acc es :=
+        eval_map_entries O P true n (.Env tys v1) acc es =
+          eval_map_entries O P true n (.Env tys v2) acc es :=
       fun es acc n hl hz => eval_map_entries_congr acc es fun a b hab =>
         have hsz := List.sizeOf_lt_of_mem hab
         ⟨hsub a n (by rw [ExprPair.ExprPair.sizeOf_spec] at hsz; omega)
             fun z h => hz z ((occurs_entries_mem hab).1 h),
           hsub b n (by rw [ExprPair.ExprPair.sizeOf_spec] at hsz; omega)
             fun z h => hz z ((occurs_entries_mem hab).2 h)⟩
-    have hcons : ∀ c tps vs, construct O P n (.Env tys v1) c tps vs =
-        construct O P n (.Env tys v2) c tps vs := fun c tps vs => construct_congr c tps vs
+    have hcons : ∀ c tps vs, construct O P true n (.Env tys v1) c tps vs =
+        construct O P true n (.Env tys v2) c tps vs := fun c tps vs => construct_congr c tps vs
     have hcap : capture (.Env tys v1) e = capture (.Env tys v2) e := hag.capture_eq tys
     clear ih
     cases e <;> (try simp at hs) <;> rw [eval, eval] <;>
@@ -393,16 +393,18 @@ theorem eval_local_all : ∀ s : Nat, ∀ e : Expr, sizeOf e < s → ∀ (n : In
     case Variable x =>
       simp only [env_vars]
       rw [hag x (by simp [occurs_free])]
+    case PropAssume p b =>
+      rw [(hag.sub (fun z hz => by simp [occurs_free, hz])).capture_eq tys]
 
 /-- Two environments that keep the same bindings for an expression give it the same evaluation. -/
 theorem eval_local {e : Expr} {tys : List TypeBinding} {v1 v2 : List Binding} (h : Agree e v1 v2)
-    (n : Int) : eval O P n (.Env tys v1) e = eval O P n (.Env tys v2) e :=
+    (n : Int) : eval O P true n (.Env tys v1) e = eval O P true n (.Env tys v2) e :=
   eval_local_all _ e (Nat.lt_succ_self _) n tys v1 v2 h
 
 /-- An expression whose free variables are free in `e` evaluates in what `e` captures of an
 environment as it does in the environment. -/
 theorem eval_capture {e a : Expr} (hs : ∀ z, occurs_free z a = true → occurs_free z e = true)
-    (env : Env) (n : Int) : eval O P n (capture env e) a = eval O P n env a := by
+    (env : Env) (n : Int) : eval O P true n (capture env e) a = eval O P true n env a := by
   cases env with
   | Env tys vars =>
     refine eval_local (Agree.sub ?_ hs) n

@@ -248,8 +248,8 @@ theorem not_cloFree_closure {ps : List Param} {b : Expr} {e : Env} :
 /-- The results of the applications of the members of a class of one function value to the same
 arguments are the same. -/
 theorem det_single {O : Oracle} (hO : O.Sound) {P : Program} {w : Value} {xs : List Value}
-    {n : Int} {r : Value} (ha : apply O P n w xs = .Ok r) :
-    ∀ w0 n0 r0, (fun u => u = w) w0 → apply O P n0 w0 xs = .Ok r0 → r0 = r := by
+    {n : Int} {r : Value} (ha : apply O P true n w xs = .Ok r) :
+    ∀ w0 n0 r0, (fun u => u = w) w0 → apply O P true n0 w0 xs = .Ok r0 → r0 = r := by
   intro w0 n0 r0 h h0
   subst h
   exact Inox.Bridge.apply_ok_unique hO h0 ha
@@ -816,7 +816,7 @@ noncomputable def appFun (cd : Value → Int) (O : Oracle) (R : InputRead) (K : 
     | some B =>
       if h : ∃ r, ∃ xs, VKs K C (Ts.map (paramKind τ fg cg)) xs xs' ∧
           List.Forall₂ (ArgOf O R) xs Ts ∧
-          (∃ w n, B w ∧ apply O R.program n w xs = .Ok r) ∧ OfTy R.ctors R.sorts U r then
+          (∃ w n, B w ∧ apply O R.program true n w xs = .Ok r) ∧ OfTy R.ctors R.sorts U r then
         .Ok (lowerIn cd K τ U h.choose)
       else .Stuck
     | none => .Stuck
@@ -943,7 +943,7 @@ theorem pIntIn_eval {O : Oracle} {P : Program} {xs : List Id} {ρ : List (Id × 
     (hρ : ∀ x ∈ xs, ∃ i, ρ.lookup x = some (.IntV i) ∧
       lookup_var (env_vars env) x = .Ok (.IntV i)) :
     ∀ a, pIntIn xs a = true →
-      ∃ k, pevalE ρ a = some (.IntV k) ∧ ∀ fuel, eval O P fuel env a = .Ok (.IntV k) := by
+      ∃ k, pevalE ρ a = some (.IntV k) ∧ ∀ fuel, eval O P true fuel env a = .Ok (.IntV k) := by
   intro a ha
   cases a with
   | IntegerLiteral k => exact ⟨k, rfl, fun _ => by simp [eval]⟩
@@ -960,7 +960,7 @@ theorem pBoolIn_eval {O : Oracle} {P : Program} {xs : List Id} {ρ : List (Id ×
     {env : Env} (hρ : ∀ x ∈ xs, ∃ i, ρ.lookup x = some (.IntV i) ∧
       lookup_var (env_vars env) x = .Ok (.IntV i)) :
     ∀ q, pBoolIn xs q = true →
-      ∃ b, pevalE ρ q = some (.BoolV b) ∧ ∀ fuel, eval O P fuel env q = .Ok (.BoolV b)
+      ∃ b, pevalE ρ q = some (.BoolV b) ∧ ∀ fuel, eval O P true fuel env q = .Ok (.BoolV b)
   | .BooleanLiteral b, _ => ⟨b, rfl, fun _ => by simp [eval]⟩
   | .LessThan a b, h => by
     simp only [pBoolIn, Bool.and_eq_true] at h
@@ -1000,7 +1000,7 @@ theorem pBoolIns_eval {O : Oracle} {P : Program} {xs : List Id} {ρ : List (Id �
     {env : Env} (hρ : ∀ x ∈ xs, ∃ i, ρ.lookup x = some (.IntV i) ∧
       lookup_var (env_vars env) x = .Ok (.IntV i)) :
     ∀ es, pBoolIns xs es = true →
-      ∃ b, pevalAnd ρ es = some (.BoolV b) ∧ ∀ fuel, eval_and O P fuel env es = .Ok (.BoolV b)
+      ∃ b, pevalAnd ρ es = some (.BoolV b) ∧ ∀ fuel, eval_and O P true fuel env es = .Ok (.BoolV b)
   | [], _ => ⟨true, rfl, fun _ => by simp [eval_and]⟩
   | e :: es, h => by
     simp only [pBoolIns, Bool.and_eq_true] at h
@@ -1018,7 +1018,7 @@ theorem pBoolOf_eval {O : Oracle} {P : Program} {x : Id} {i : Int} {ρ : List (I
     (hρ : ρ.lookup x = some (.IntV i)) {env : Env}
     (henv : lookup_var (env_vars env) x = .Ok (.IntV i)) :
     ∀ q, pBoolOf x q = true →
-      ∃ b, pevalE ρ q = some (.BoolV b) ∧ ∀ fuel, eval O P fuel env q = .Ok (.BoolV b) :=
+      ∃ b, pevalE ρ q = some (.BoolV b) ∧ ∀ fuel, eval O P true fuel env q = .Ok (.BoolV b) :=
   pBoolIn_eval fun y hy => by
     simp only [List.mem_singleton] at hy
     subst hy
@@ -1117,7 +1117,7 @@ theorem pIntIn_list {O : Oracle} {P : Program} {xs : List Id} {ρ : List (Id × 
       lookup_var (env_vars env) x = .Ok (.IntV i)) :
     ∀ args : List Expr, args.all (pIntIn xs) = true → ∃ vs,
       List.Forall₂ (fun a v => pevalE ρ a = some v ∧ ∃ k, v = .IntV k) args vs ∧
-      ∀ fuel, eval_list O P fuel env args = .Ok vs
+      ∀ fuel, eval_list O P true fuel env args = .Ok vs
   | [], _ => ⟨[], .nil, fun _ => by simp [eval_list]⟩
   | a :: args, h => by
     simp only [List.all_cons, Bool.and_eq_true] at h
@@ -1152,7 +1152,7 @@ theorem pDomIn_eval {O : Oracle} {fs : List FunDef} {cs : List Constructor} {ss 
     {env : Env} (hρ : ∀ x ∈ xs, ∃ i, ρ.lookup x = some (.IntV i) ∧
       lookup_var (env_vars env) x = .Ok (.IntV i)) :
     ∀ q, pDomIn fs xs q = true → ∃ b, pevalE ρ (inlineP fs q) = some (.BoolV b) ∧
-      ∀ fuel, 0 < fuel → eval O (.Program fs cs ss is eqs ft) fuel env q = .Ok (.BoolV b) := by
+      ∀ fuel, 0 < fuel → eval O (.Program fs cs ss is eqs ft) true fuel env q = .Ok (.BoolV b) := by
   intro q hq
   simp only [pDomIn, Bool.or_eq_true] at hq
   rcases hq with hq | hq
@@ -1829,7 +1829,7 @@ theorem appFun_ok_fn {O : Oracle} {R : InputRead} {K : Id → Option Id}
     (h : appFun cd O R K C τ fg cg Ts (.FunctionType Ts1 U1) (.IntV j :: xs') = .Ok v) :
     ∃ B w r xs, C j = some B ∧ B w ∧ VKs K C (Ts.map (paramKind τ fg cg)) xs xs' ∧
       List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts ∧
-      (∃ n, apply O R.program n w xs = .Ok r) := by
+      (∃ n, apply O R.program true n w xs = .Ok r) := by
   simp only [appFun] at h
   split at h
   · next B hw =>
@@ -1848,7 +1848,7 @@ theorem appFun_ok {O : Oracle} {R : InputRead} {K : Id → Option Id}
     (h : appFun cd O R K C τ fg cg Ts U (.IntV j :: xs') = .Ok v) :
     ∃ B w r xs, C j = some B ∧ B w ∧ VKs K C (Ts.map (paramKind τ fg cg)) xs xs' ∧
       List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts ∧
-      (∃ n, apply O R.program n w xs = .Ok r) ∧ OfTy R.ctors R.sorts U r := by
+      (∃ n, apply O R.program true n w xs = .Ok r) ∧ OfTy R.ctors R.sorts U r := by
   simp only [appFun] at h
   split at h
   · next B hw =>
@@ -1867,7 +1867,7 @@ theorem appFun_okA {O : Oracle} {R : InputRead} {K : Id → Option Id}
     (h : appFun cd O R K C τ fg cg Ts U (.IntV j :: xs') = .Ok v) :
     ∃ B w r xs, C j = some B ∧ B w ∧ VKs K C (Ts.map (paramKind τ fg cg)) xs xs' ∧
       List.Forall₂ (ArgOf O R) xs Ts ∧
-      (∃ n, apply O R.program n w xs = .Ok r) ∧ OfTy R.ctors R.sorts U r ∧
+      (∃ n, apply O R.program true n w xs = .Ok r) ∧ OfTy R.ctors R.sorts U r ∧
       v = lowerIn cd K τ U r := by
   simp only [appFun] at h
   split at h
@@ -1888,14 +1888,14 @@ theorem appFun_app' {O : Oracle} {R : InputRead} {K : Id → Option Id}
     {B : Value → Prop} {xs xs' : List Value} {n : Int} {r : Value} (hw : C j = some B) (hbw : B w)
     (hdet : ∀ w0 xs0 n0 r0, B w0 → VKs K C (Ts.map (paramKind τ fg cg)) xs0 xs' →
       List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs0 Ts →
-      apply O R.program n0 w0 xs0 = .Ok r0 → r0 = r)
+      apply O R.program true n0 w0 xs0 = .Ok r0 → r0 = r)
     (hvr : VKs K C (Ts.map (paramKind τ fg cg)) xs xs')
     (hxs : List.Forall₂ (ArgOf O R) xs Ts)
-    (ha : apply O R.program n w xs = .Ok r) (hr : OfTy R.ctors R.sorts U r) :
+    (ha : apply O R.program true n w xs = .Ok r) (hr : OfTy R.ctors R.sorts U r) :
     appFun cd O R K C τ fg cg Ts U (.IntV j :: xs') = .Ok (lowerIn cd K τ U r) := by
   have h : ∃ r, ∃ xs, VKs K C (Ts.map (paramKind τ fg cg)) xs xs' ∧
       List.Forall₂ (ArgOf O R) xs Ts ∧
-      (∃ w n, B w ∧ apply O R.program n w xs = .Ok r) ∧ OfTy R.ctors R.sorts U r :=
+      (∃ w n, B w ∧ apply O R.program true n w xs = .Ok r) ∧ OfTy R.ctors R.sorts U r :=
     ⟨r, xs, hvr, hxs, ⟨w, n, hbw, ha⟩, hr⟩
   simp only [appFun, hw]
   rw [dite_cond_eq_true (eq_true h)]
@@ -1907,10 +1907,10 @@ theorem appFun_app {O : Oracle} (hO : O.Sound) {R : InputRead}
     {C : Codes} {τ : List (Id × Id)} {Ts : List Ty} {U : Ty} {j : Int} {w : Value}
     {B : Value → Prop} {xs xs' : List Value} {n : Int} {r : Value} (hw : C j = some B) (hbw : B w)
     (hTs : ∀ xs, List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts → ∀ x ∈ xs, CloFree x)
-    (hdet : ∀ w0 n0 r0, B w0 → apply O R.program n0 w0 xs = .Ok r0 → r0 = r)
+    (hdet : ∀ w0 n0 r0, B w0 → apply O R.program true n0 w0 xs = .Ok r0 → r0 = r)
     (hvr : VKs K C (Ts.map (paramKind τ fg cg)) xs xs')
     (hxs : List.Forall₂ (ArgOf O R) xs Ts)
-    (ha : apply O R.program n w xs = .Ok r) (hr : OfTy R.ctors R.sorts U r) :
+    (ha : apply O R.program true n w xs = .Ok r) (hr : OfTy R.ctors R.sorts U r) :
     appFun cd O R K C τ fg cg Ts U (.IntV j :: xs') = .Ok (lowerIn cd K τ U r) :=
   appFun_app' hw hbw (fun w0 xs0 n0 r0 hb0 hvr0 hxs0 hm => by
     have := vks_unique_tys hK hxs0 (args_ofTy hxs) (hTs _ hxs0) hvr0 hvr
@@ -2013,7 +2013,7 @@ theorem appFun_app_same {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : Input
       ∀ x, OfTy R.ctors R.sorts T x → CloFree x)
     (hvr : VKs K (codes cd) (Ts.map (paramKind τ fg cg)) xs xs')
     (hxs : List.Forall₂ (ArgOf O R) xs Ts)
-    (ha : apply O R.program n w xs = .Ok r) (hr : OfTy R.ctors R.sorts U r)
+    (ha : apply O R.program true n w xs = .Ok r) (hr : OfTy R.ctors R.sorts U r)
     (hsc : Inox.Equivalent.scalar r = true) :
     appFun cd O R K (codes cd) τ fg cg Ts U (.IntV j :: xs') = .Ok (lowerIn cd K τ U r) :=
   appFun_app' hw hbw (fun w0 xs0 n0 r0 hb0 hvr0 hxs0 hm => by
@@ -3580,7 +3580,7 @@ theorem raOk_piRefM {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh 
       ∀ env', (∀ x0 w, x0 ∈ ys → ((param_ids ps0).zip xs2).lookup x0 = some w →
           lookup_var (env_vars env') x0 = .Ok w) →
         (∀ o, o ∉ param_ids ps0 → lookup_var (env_vars env') o = lookup_var E o) →
-        ∀ fuel, 0 < fuel → eval O R.program fuel env' q = .Ok (.BoolV b) := by
+        ∀ fuel, 0 < fuel → eval O R.program true fuel env' q = .Ok (.BoolV b) := by
     intro q ys hq hys
     unfold piOkM at hq
     split at hq
@@ -3639,7 +3639,7 @@ theorem raOk_piRefM {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh 
           lookup_var (env_vars env') x0 = .Ok w) →
         (∀ o, o ∉ param_ids ps0 → lookup_var (env_vars env') o = lookup_var E o) →
         ∃ b, pevalE ((l ++ ρx) ++ ρo) (inlineP R.funs q') = some (.BoolV b) ∧
-          ∀ fuel, 0 < fuel → eval O R.program fuel env' q = .Ok (.BoolV b) := by
+          ∀ fuel, 0 < fuel → eval O R.program true fuel env' q = .Ok (.BoolV b) := by
       intro env' h1 h2
       obtain ⟨b, hb, eb⟩ := pDomIn_eval (O := O) (cs := R.ctors) (ss := R.sorts)
         (is := R.interps) (eqs := if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
@@ -3674,7 +3674,7 @@ theorem raOk_piRefM {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh 
       ∀ env', (∀ x0 w, x0 ∈ ys → ((param_ids ps0).zip xs2).lookup x0 = some w →
           lookup_var (env_vars env') x0 = .Ok w) →
         (∀ o, o ∉ param_ids ps0 → lookup_var (env_vars env') o = lookup_var E o) →
-        ∀ fuel, 0 < fuel → eval O R.program fuel env' q0 = .Ok (.BoolV b) := by
+        ∀ fuel, 0 < fuel → eval O R.program true fuel env' q0 = .Ok (.BoolV b) := by
     intro x0 q0 ys hm
     obtain ⟨hok, hys⟩ := hds x0 q0 ys hm
     exact hdx q0 ys hok (fun y0 h => (hys y0 h).resolve_left (by simp))
@@ -3737,7 +3737,7 @@ theorem raOk_piRefM {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh 
     exact lookup_append_env_ok (hbsz x0 w hw)
   let env4 : Env := .Env (env_types env3)
     (append_env (l.map fun xv => .Binding xv.1 xv.2) (env_vars env3))
-  have hev4 : eval O R.program fuel env4 p' = .Ok w0 := by
+  have hev4 : eval O R.program true fuel env4 p' = .Ok w0 := by
     rw [eval_rwT (env1 := env3) (env2 := env4) rfl
       (fun x0 hx0 => by simp only [env4, env_vars]; exact lookup_binds_none (hl2 x0 hx0))
       (hzE env3 (tupsOf ps0) (fun _ h => h) (fun z0 ws _ hws => h3p z0 _ hws)) p p' hp']
@@ -3922,7 +3922,7 @@ theorem fnRefM_res {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O
       ∀ env', (∀ x0 w, x0 ∈ ys → ((param_ids ps0).zip xs2).lookup x0 = some w →
           lookup_var (env_vars env') x0 = .Ok w) →
         (∀ o, o ∉ param_ids ps0 → lookup_var (env_vars env') o = lookup_var E o) →
-        ∀ fuel, 0 < fuel → eval O R.program fuel env' q = .Ok (.BoolV b) := by
+        ∀ fuel, 0 < fuel → eval O R.program true fuel env' q = .Ok (.BoolV b) := by
     intro q ys hq hys
     unfold piOkM at hq
     split at hq
@@ -3971,7 +3971,7 @@ theorem fnRefM_res {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O
           lookup_var (env_vars env') x0 = .Ok w) →
         (∀ o, o ∉ param_ids ps0 → lookup_var (env_vars env') o = lookup_var E o) →
         ∃ b, pevalE ((l ++ ρx) ++ ρo) (inlineP R.funs q') = some (.BoolV b) ∧
-          ∀ fuel, 0 < fuel → eval O R.program fuel env' q = .Ok (.BoolV b) := by
+          ∀ fuel, 0 < fuel → eval O R.program true fuel env' q = .Ok (.BoolV b) := by
       intro env' h1 h2
       obtain ⟨b, hb, eb⟩ := pDomIn_eval (O := O) (cs := R.ctors) (ss := R.sorts)
         (is := R.interps) (eqs := if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
@@ -4004,7 +4004,7 @@ theorem fnRefM_res {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O
       rwT (zsIn (tupsOf ps0) (ys.take 1)) (sl.map (·.1)) q0 = some q' ∧ ∃ b,
       pevalE ((l ++ ρx) ++ ρo) (inlineP R.funs q') = some (.BoolV b) ∧
       ∀ w, ((param_ids ps0).zip xs2).lookup x0 = some w → ∀ fuel, 0 < fuel →
-        eval O R.program fuel (env_bind (.Env [] E) x0 w) q0 = .Ok (.BoolV b) := by
+        eval O R.program true fuel (env_bind (.Env [] E) x0 w) q0 = .Ok (.BoolV b) := by
     intro x0 q0 ys hm
     obtain ⟨hok, hys1, w0, hw0⟩ := hds x0 q0 ys hm
     obtain ⟨q', hq', b, hb, eb⟩ := hdx q0 (ys.take 1) hok (fun y0 h => by
@@ -5241,7 +5241,7 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
       · next bs' hbs' =>
         have hft := hit.2 f' [] _ hfm [] ps' b hmi rfl
         simp only [List.zip_nil_left, tyAt_nil] at hft
-        have happ : apply O R.program fuel
+        have happ : apply O R.program true fuel
             (interpClosure (.PiType ps (.RefinementType y B pred)) ps' b) vs = .Ok v := by
           exact Inox.FMono.fapply_sound (by rw [fapply_interp hpos hbs']; exact hv)
         unfold FunTyped at hft
@@ -5626,13 +5626,13 @@ theorem setForall_members {O : Oracle} (hO : O.Sound) {P : Program} {n : Int}
     (Inox.FMono.ftruth_bool hi (fun _ hv => feval_implies_bool hv))
   have hxl : lookup_var (Binding.Binding y (Value.IntV i) :: bs) x = .Ok (.SetV A xs) := by
     simp only [lookup_var, hxy, dite_false]; exact hx
-  have hy : eval O P fuel (.Env [] (Binding.Binding y (Value.IntV i) :: bs)) (.Variable y) =
+  have hy : eval O P true fuel (.Env [] (Binding.Binding y (Value.IntV i) :: bs)) (.Variable y) =
       .Ok (.IntV i) := by
     rw [eval]; simp [env_vars, lookup_var]
-  have hxs : eval_set O P fuel (.Env [] (Binding.Binding y (Value.IntV i) :: bs)) (.Variable x) =
+  have hxs : eval_set O P true fuel (.Env [] (Binding.Binding y (Value.IntV i) :: bs)) (.Variable x) =
       .Ok (.SetV A xs) := by
     rw [eval_set, eval]; simp only [env_vars, hxl]
-  have hm : eval_bool O P fuel (.Env [] (Binding.Binding y (Value.IntV i) :: bs))
+  have hm : eval_bool O P true fuel (.Env [] (Binding.Binding y (Value.IntV i) :: bs))
       (.ElementOfSet (.Variable y) (.Variable x)) = O.set_contains P fuel xs (.IntV i) := by
     rw [eval_bool, eval]; simp only [hy, hxs, set_elems]
     cases O.set_contains P fuel xs (.IntV i) <;> rfl
@@ -5657,7 +5657,7 @@ theorem setForall_members {O : Oracle} (hO : O.Sound) {P : Program} {n : Int}
     split at hi
     · next c hc =>
       cases hi
-      have he : eval O P fuel (.Env [] (Binding.Binding y (Value.IntV i) :: bs)) e =
+      have he : eval O P true fuel (.Env [] (Binding.Binding y (Value.IntV i) :: bs)) e =
           .Ok (.BoolV true) := by
         simp only [eval_bool] at hc
         split at hc

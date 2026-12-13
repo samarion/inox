@@ -4242,7 +4242,7 @@ theorem baseWitness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : baseWitness T 
 
 theorem baseWitness_typed' (hO : O.Sound) {T : Ty} {w : Expr} (h : baseWitness T = some w)
     (fuel : Int) (env : Env) :
-    ∃ v, eval O P fuel env w = .Ok v ∧ (∀ Q env', O.Det (.has_type Q env' v T) true) ∧
+    ∃ v, eval O P true fuel env w = .Ok v ∧ (∀ Q env', O.Det (.has_type Q env' v T) true) ∧
       ∀ Q env', O.Det (.has_shape Q env' v T) true := by
   have _ := hO
   unfold baseWitness at h
@@ -4276,7 +4276,7 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
       simp only [Oracle.rhsWith]
       refine decide_eq_true (fun vs fuel' r => ?_)
       simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
-      by_cases ha : apply O P fuel' (.ClosureV (witParams Ts) wu (capture env (.Lambda (witParams Ts) wu))) vs = .Ok r
+      by_cases ha : apply O P true fuel' (.ClosureV (witParams Ts) wu (capture env (.Lambda (witParams Ts) wu))) vs = .Ok r
       · right
         cases env with
         | Env tys vars =>

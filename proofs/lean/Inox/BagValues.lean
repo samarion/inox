@@ -66,7 +66,7 @@ theorem inv_call (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi eq 
     (tenv : List TypeBinding) {v : Value}
     (hv : (∃ tv args, v = .ADTV N.node tv args) ∨ (∃ tv, v = .ADTV N.leaf tv []) ∨
       ∃ tv k n, v = .ADTV N.elem tv [k, .IntV n] ∧ 0 ≤ n) :
-    call O P 1 inv tps tenv [v] = .Ok (.BoolV true) := by
+    call O P true 1 inv tps tenv [v] = .Ok (.BoolV true) := by
   cases P with
   | Program fs cs ss is eqs _ =>
   obtain ⟨hinv, -, -⟩ := hS

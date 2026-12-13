@@ -56,8 +56,8 @@ the same arguments, where the variables of each pair have the same value. -/
 theorem apply_lamRenS (hO : O.Sound) {prs : List (Id × Id)} {ps ps' : List Param} {b b' : Expr}
     (h : lamRenS prs ps b ps' b' = true) {tys : List TypeBinding} {V : List Binding}
     (hp : ∀ p ∈ prs, lookup_var V p.1 = lookup_var V p.2) (ws : List Value) (r : Value) :
-    apply O P n (.ClosureV ps b (capture (.Env tys V) (.Lambda ps b))) ws = .Ok r ↔
-      apply O P n (.ClosureV ps' b' (capture (.Env tys V) (.Lambda ps' b'))) ws = .Ok r := by
+    apply O P true n (.ClosureV ps b (capture (.Env tys V) (.Lambda ps b))) ws = .Ok r ↔
+      apply O P true n (.ClosureV ps' b' (capture (.Env tys V) (.Lambda ps' b'))) ws = .Ok r := by
   unfold lamRenS at h
   simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, List.all_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hly, -⟩, hnd⟩, hnd'⟩, hdis⟩, hdis'⟩, hpr⟩, hsb⟩, hsc⟩, hsc'⟩, hfr⟩,
@@ -103,8 +103,8 @@ theorem apply_lamRenS (hO : O.Sound) {prs : List (Id × Id)} {ps ps' : List Para
             rw [hk']; exact fun hm => (hdis y hm).2 hy)).symm) cs x hx) r
     -- where the parameters and their new names, and the variables of each pair, have the same
     -- values, it has the value of `e1`
-    have h2 : eval O P (n - 1) (.Env tys (append_env cs (append_env cs' V))) b =
-        eval O P (n - 1) (.Env tys (append_env cs (append_env cs' V))) e1 := by
+    have h2 : eval O P true (n - 1) (.Env tys (append_env cs (append_env cs' V))) b =
+        eval O P true (n - 1) (.Env tys (append_env cs (append_env cs' V))) e1 := by
       refine esubsts_eval _ (fun p hmem => ?_) b e1 hs
       simp only [env_vars]
       rcases List.mem_append.mp hmem with hq | hq
@@ -162,7 +162,7 @@ types, with the same results at the same arguments and fuel. -/
 def AppSame (O : Oracle) (P : Program) (a a' : Value) : Prop :=
   a = a' ∨ ∃ ps b e ps' b' e', a = .ClosureV ps b e ∧ a' = .ClosureV ps' b' e' ∧
     param_types ps = param_types ps' ∧ env_types e = env_types e' ∧
-    ∀ n ws r, apply O P n a ws = .Ok r ↔ apply O P n a' ws = .Ok r
+    ∀ n ws r, apply O P true n a ws = .Ok r ↔ apply O P true n a' ws = .Ok r
 
 section
 variable {O : Oracle} {P : Program}

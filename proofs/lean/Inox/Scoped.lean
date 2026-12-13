@@ -195,35 +195,35 @@ theorem resolve_all_nil (hO : O.Sound) (tenv : List TypeBinding) : O.resolve_all
 
 /-- A call without type arguments doesn't read the types of its environment. -/
 theorem call_nil (f : Id) (tenv : List TypeBinding) (vs : List Value) :
-    call O P n f [] tenv vs = call O P n f [] [] vs := by
+    call O P true n f [] tenv vs = call O P true n f [] [] vs := by
   rw [call, call]
   have : ∀ ids : List Id, bind_types ids [] tenv = bind_types ids [] [] := fun ids => by
     cases ids <;> rfl
   simp only [this]
 
 theorem esim_bool {env env' : Env} {e : Expr}
-    (h : Sim (eval O P n env e) (eval O P n env' e)) :
-    Sim (eval_bool O P n env e) (eval_bool O P n env' e) := by
+    (h : Sim (eval O P true n env e) (eval O P true n env' e)) :
+    Sim (eval_bool O P true n env e) (eval_bool O P true n env' e) := by
   rw [eval_bool, eval_bool]; sim_step h; exact Sim.refl _
 
 theorem esim_int {env env' : Env} {e : Expr}
-    (h : Sim (eval O P n env e) (eval O P n env' e)) :
-    Sim (eval_int O P n env e) (eval_int O P n env' e) := by
+    (h : Sim (eval O P true n env e) (eval O P true n env' e)) :
+    Sim (eval_int O P true n env e) (eval_int O P true n env' e) := by
   rw [eval_int, eval_int]; sim_step h; exact Sim.refl _
 
 theorem esim_rm {env env' : Env} {e : Expr}
-    (h : Sim (eval O P n env e) (eval O P n env' e)) :
-    Sim (eval_rm O P n env e) (eval_rm O P n env' e) := by
+    (h : Sim (eval O P true n env e) (eval O P true n env' e)) :
+    Sim (eval_rm O P true n env e) (eval_rm O P true n env' e) := by
   rw [eval_rm, eval_rm]; sim_step h; exact Sim.refl _
 
 theorem esim_string {env env' : Env} {e : Expr}
-    (h : Sim (eval O P n env e) (eval O P n env' e)) :
-    Sim (eval_string O P n env e) (eval_string O P n env' e) := by
+    (h : Sim (eval O P true n env e) (eval O P true n env' e)) :
+    Sim (eval_string O P true n env e) (eval_string O P true n env' e) := by
   rw [eval_string, eval_string]; sim_step h; exact Sim.refl _
 
 theorem esim_list {env env' : Env} :
-    ∀ {es : List Expr}, (∀ a ∈ es, Sim (eval O P n env a) (eval O P n env' a)) →
-      Sim (eval_list O P n env es) (eval_list O P n env' es)
+    ∀ {es : List Expr}, (∀ a ∈ es, Sim (eval O P true n env a) (eval O P true n env' a)) →
+      Sim (eval_list O P true n env es) (eval_list O P true n env' es)
   | [], _ => by rw [eval_list, eval_list]; exact Sim.refl _
   | e :: rest, h => by
     rw [eval_list, eval_list]
@@ -232,8 +232,8 @@ theorem esim_list {env env' : Env} :
     exact Sim.refl _
 
 theorem esim_and {env env' : Env} :
-    ∀ {es : List Expr}, (∀ a ∈ es, Sim (eval O P n env a) (eval O P n env' a)) →
-      Sim (eval_and O P n env es) (eval_and O P n env' es)
+    ∀ {es : List Expr}, (∀ a ∈ es, Sim (eval O P true n env a) (eval O P true n env' a)) →
+      Sim (eval_and O P true n env es) (eval_and O P true n env' es)
   | [], _ => by rw [eval_and, eval_and]; exact Sim.refl _
   | e :: rest, h => by
     rw [eval_and, eval_and]
@@ -243,8 +243,8 @@ theorem esim_and {env env' : Env} :
     · exact Sim.refl _
 
 theorem esim_or {env env' : Env} :
-    ∀ {es : List Expr}, (∀ a ∈ es, Sim (eval O P n env a) (eval O P n env' a)) →
-      Sim (eval_or O P n env es) (eval_or O P n env' es)
+    ∀ {es : List Expr}, (∀ a ∈ es, Sim (eval O P true n env a) (eval O P true n env' a)) →
+      Sim (eval_or O P true n env es) (eval_or O P true n env' es)
   | [], _ => by rw [eval_or, eval_or]; exact Sim.refl _
   | e :: rest, h => by
     rw [eval_or, eval_or]
@@ -255,7 +255,7 @@ theorem esim_or {env env' : Env} :
 
 theorem esim_construct (hO : O.Sound) (tys tys' : List TypeBinding) (vs vs' : List Binding)
     (c : Id) (xs : List Value) :
-    Sim (construct O P n (.Env tys vs) c [] xs) (construct O P n (.Env tys' vs') c [] xs) := by
+    Sim (construct O P true n (.Env tys vs) c [] xs) (construct O P true n (.Env tys' vs') c [] xs) := by
   rw [construct, construct]
   simp only [env_types, resolve_all_nil hO, call_nil]
   exact Sim.refl _
@@ -332,7 +332,7 @@ theorem free_of_inScope {X : List Id} {e : Expr} {z : Id} (h : inScope X e = tru
 of `X` have the same values. -/
 theorem eval_scoped_s (hO : O.Sound) : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ X, inScope X e = true →
     ∀ tys tys' vs vs', Agree X vs vs' →
-      Sim (eval O P n (.Env tys vs) e) (eval O P n (.Env tys' vs') e) := by
+      Sim (eval O P true n (.Env tys vs) e) (eval O P true n (.Env tys' vs') e) := by
   intro s
   induction s with
   | zero => intro e hs; omega
@@ -348,7 +348,7 @@ the same values, whatever their types. -/
 theorem eval_scoped (hO : O.Sound) {X : List Id} {e : Expr} (h : inScope X e = true)
     {tys tys' : List TypeBinding} {vs vs' : List Binding}
     (hv : ∀ x ∈ X, lookup_var vs x = lookup_var vs' x) (v : Value) :
-    eval O P n (.Env tys vs) e = .Ok v ↔ eval O P n (.Env tys' vs') e = .Ok v :=
+    eval O P true n (.Env tys vs) e = .Ok v ↔ eval O P true n (.Env tys' vs') e = .Ok v :=
   ⟨eval_scoped_s hO _ e (Nat.lt_succ_self _) X h tys tys' vs vs'
       (fun x hx => (hv x hx) ▸ Sim.refl _) v,
     eval_scoped_s hO _ e (Nat.lt_succ_self _) X h tys' tys vs' vs
@@ -360,8 +360,8 @@ theorem apply_scoped (hO : O.Sound) {ps : List Param} {X : List Id} {b : Expr}
     (h : inScope (param_ids ps ++ X) b = true) {tys tys' : List TypeBinding}
     {vs vs' : List Binding} (hv : ∀ x ∈ X, lookup_var vs x = lookup_var vs' x) (xs : List Value)
     (r : Value) :
-    apply O P n (.ClosureV ps b (.Env tys vs)) xs = .Ok r ↔
-      apply O P n (.ClosureV ps b (.Env tys' vs')) xs = .Ok r := by
+    apply O P true n (.ClosureV ps b (.Env tys vs)) xs = .Ok r ↔
+      apply O P true n (.ClosureV ps b (.Env tys' vs')) xs = .Ok r := by
   rw [apply, apply]
   split
   · exact Iff.rfl

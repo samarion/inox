@@ -53,8 +53,8 @@ theorem clo_env_ok (c : Clo) (bs : List Binding) (i : Int) : ∀ y L, c.env.look
 /-- A lambda applied in what it captures of an environment is applied in the environment. -/
 theorem apply_capture {O : Oracle} {P : Program} (n : Int) (tys : List TypeBinding)
     (vars : List Binding) (ps : List Param) (b : Expr) (vs : List Value) :
-    apply O P n (.ClosureV ps b (capture (.Env tys vars) (.Lambda ps b))) vs =
-      apply O P n (.ClosureV ps b (.Env tys vars)) vs := by
+    apply O P true n (.ClosureV ps b (capture (.Env tys vars) (.Lambda ps b))) vs =
+      apply O P true n (.ClosureV ps b (.Env tys vars)) vs := by
   have hc : capture (.Env tys vars) (.Lambda ps b) =
       .Env tys (env_vars (capture (.Env tys vars) (.Lambda ps b))) := by simp [capture, env_vars]
   rw [hc, apply, apply]

@@ -297,9 +297,9 @@ they give the value of the outcome where it gives one, and nothing elsewhere. -/
 theorem apply_out (hO : O.Sound) {R : InputRead} {x : Id} {b : Expr} {D : Out}
     (h : outOf (inFun R.funs) [(x, (1, 0))] b = some D) (bs : List Binding) (i : Int) :
     (evalLP i D.1 = true → ∀ fuel, ¬ fuel ≤ 1 →
-      apply O R.program fuel (.ClosureV [.Param x .IntegerType] b (.Env [] bs)) [.IntV i] =
+      apply O R.program true fuel (.ClosureV [.Param x .IntegerType] b (.Env [] bs)) [.IntV i] =
         .Ok (.IntV (evalPV i D.2))) ∧
-    (∀ fuel v, apply O R.program fuel (.ClosureV [.Param x .IntegerType] b (.Env [] bs))
+    (∀ fuel v, apply O R.program true fuel (.ClosureV [.Param x .IntegerType] b (.Env [] bs))
         [.IntV i] = .Ok v → evalLP i D.1 = true ∧ v = .IntV (evalPV i D.2)) := by
   have hρ := lookups_param (T := []) (vars := .Binding x (.IntV i) :: bs) (x := x) (i := i)
     (by simp [lookup_var])
@@ -338,8 +338,8 @@ integer `i` give `mk a` where `g i` is `some a` and enough fuel is given, and no
 def AppOut (O : Oracle) (P : Program) (x : Id) (b : Expr) (bs : List Binding) {α : Type}
     (mk : α → Value) (g : Int → Option α) : Prop :=
   ∀ i, (∀ a, g i = some a → ∀ fuel, ¬ fuel ≤ 1 →
-      apply O P fuel (.ClosureV [.Param x .IntegerType] b (.Env [] bs)) [.IntV i] = .Ok (mk a)) ∧
-    (∀ fuel v, apply O P fuel (.ClosureV [.Param x .IntegerType] b (.Env [] bs)) [.IntV i] =
+      apply O P true fuel (.ClosureV [.Param x .IntegerType] b (.Env [] bs)) [.IntV i] = .Ok (mk a)) ∧
+    (∀ fuel v, apply O P true fuel (.ClosureV [.Param x .IntegerType] b (.Env [] bs)) [.IntV i] =
       .Ok v → ∃ a, g i = some a ∧ v = mk a)
 
 /-- The value of the outcome `D` at `i`, where it gives one. -/

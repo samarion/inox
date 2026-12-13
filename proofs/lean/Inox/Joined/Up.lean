@@ -34,8 +34,8 @@ def substVar (y : Id) (s : Expr) : Expr → Expr
 `c` does where `y0` is. -/
 theorem eval_substVar_var {O : Oracle} {Q : Program} {fuel : Int} {y0 y : Id} {v : Value}
     {c : Expr} (h : Inox.Typing.PureExpr y0 c) (t t' : List TypeBinding) (vs vs' : List Binding) :
-    eval O Q fuel (.Env t (.Binding y v :: vs)) (substVar y0 (.Variable y) c) =
-      eval O Q fuel (.Env t' (.Binding y0 v :: vs')) c := by
+    eval O Q true fuel (.Env t (.Binding y v :: vs)) (substVar y0 (.Variable y) c) =
+      eval O Q true fuel (.Env t' (.Binding y0 v :: vs')) c := by
   induction h with
   | var => simp [substVar, eval, env_vars, lookup_var]
   | int n => simp [substVar, eval]
@@ -107,8 +107,8 @@ theorem eval_inlCall_of {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : Li
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     {n : Nat} {y : Id} {e e' : Expr} (h : inlCall fns n y e = some e') :
     ∀ {fuel : Int} {t : List TypeBinding} {vs : List Binding} {v w : Value},
-      eval O (.Program fns cs ss is eqm ft) fuel (.Env t (.Binding y v :: vs)) e = .Ok w →
-      ∀ (Q : Program) t' vs', eval O Q fuel (.Env t' (.Binding y v :: vs')) e' = .Ok w := by
+      eval O (.Program fns cs ss is eqm ft) true fuel (.Env t (.Binding y v :: vs)) e = .Ok w →
+      ∀ (Q : Program) t' vs', eval O Q true fuel (.Env t' (.Binding y v :: vs')) e' = .Ok w := by
   fun_induction inlCall fns n y e generalizing e' with
   | case1 n f y fid a body hl ih =>
     simp only [Option.map_eq_some_iff] at h
@@ -136,8 +136,8 @@ theorem eval_of_inlCall {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : Li
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     {n : Nat} {y : Id} {e e' : Expr} (h : inlCall fns n y e = some e') :
     ∀ {Q : Program} {fuel : Int} {t' : List TypeBinding} {vs' : List Binding} {v w : Value},
-      eval O Q fuel (.Env t' (.Binding y v :: vs')) e' = .Ok w →
-      ∀ t vs, ∃ fuel', eval O (.Program fns cs ss is eqm ft) fuel' (.Env t (.Binding y v :: vs)) e =
+      eval O Q true fuel (.Env t' (.Binding y v :: vs')) e' = .Ok w →
+      ∀ t vs, ∃ fuel', eval O (.Program fns cs ss is eqm ft) true fuel' (.Env t (.Binding y v :: vs)) e =
         .Ok w := by
   fun_induction inlCall fns n y e generalizing e' with
   | case1 n f y fid a body hl ih =>
@@ -217,15 +217,15 @@ theorem chainPred_pure {fs : List FunDef} : ∀ {T : Ty} {y : Id} {p : Expr},
 
 /-- `¬(a → ¬b)` evaluates to `true` where both `a` and `b` do. -/
 theorem eval_conj_true {O : Oracle} {Q : Program} {fuel : Int} {env : Env} {a b : Expr} :
-    eval O Q fuel env (.Not (.Implies a (.Not b))) = .Ok (.BoolV true) ↔
-      eval O Q fuel env a = .Ok (.BoolV true) ∧ eval O Q fuel env b = .Ok (.BoolV true) := by
+    eval O Q true fuel env (.Not (.Implies a (.Not b))) = .Ok (.BoolV true) ↔
+      eval O Q true fuel env a = .Ok (.BoolV true) ∧ eval O Q true fuel env b = .Ok (.BoolV true) := by
   simp only [eval, eval_bool]
-  cases eval O Q fuel env a with
+  cases eval O Q true fuel env a with
   | Ok wa =>
     cases wa <;> simp
     rename_i ba
     cases ba <;> simp
-    cases eval O Q fuel env b with
+    cases eval O Q true fuel env b with
     | Ok wb => cases wb <;> simp
     | _ => simp
   | _ => simp
@@ -266,13 +266,13 @@ theorem normTop_other {e : Expr} (h1 : ∀ a b, e ≠ .Assume a b)
   · rfl
 
 theorem eval_normTop {O : Oracle} {Q : Program} {fuel : Int} {env : Env} (e : Expr) :
-    eval O Q fuel env (normTop e) = .Ok (.BoolV true) ↔ eval O Q fuel env e = .Ok (.BoolV true) := by
+    eval O Q true fuel env (normTop e) = .Ok (.BoolV true) ↔ eval O Q true fuel env e = .Ok (.BoolV true) := by
   by_cases h1 : ∃ a b, e = .Assume a b
   · obtain ⟨a, b, rfl⟩ := h1
     simp only [normTop]
     rw [eval_conj_true, eval_normTop b]
     simp only [eval, eval_bool]
-    cases eval O Q fuel env a with
+    cases eval O Q true fuel env a with
     | Ok wa =>
       cases wa <;> simp
       rename_i ba
@@ -721,7 +721,7 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
               VR (fun c => L.κ.lookup c) C (upV L (L.targs R) v) v ∧
               Has (L.sig R).kinds Cd (fieldKindOfTy (O.resolve (env_types E) U))
                 (upV L (L.targs R) v) ∧
-              eval O Q fuel (.Env t' (.Binding y v :: vs')) (inlPred R.funs y p) =
+              eval O Q true fuel (.Env t' (.Binding y v :: vs')) (inlPred R.funs y p) =
                 .Ok (.BoolV true) := by
             split at hc
             · next y0 T0 p0 hU =>
@@ -754,7 +754,7 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
           rw [upV_prim hprim] at a c d ⊢
           refine ⟨?_, c, by rw [hO.resolve, fieldKindOfTy]; exact d⟩
           -- the predicate, with its calls inlined, holds in Logos, and so it does in the input
-          have hf' : ∃ fuel', eval O R.program fuel' (env_bind E y v) p = .Ok (.BoolV true) := by
+          have hf' : ∃ fuel', eval O R.program true fuel' (env_bind E y v) p = .Ok (.BoolV true) := by
             cases E with
             | Env t vs =>
             simp only [env_bind]
@@ -797,7 +797,7 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
           | Env t' vs' =>
           exact eval_pure_noprop (Inox.Input.pureExprCheck_sound hpure)
             (by intro t e h; subst h; simp [IsPrim] at hprim) hf t0 e0 rfl
-        have hf' : eval O R.program fuel (env_bind E y v) p = .Ok w := by
+        have hf' : eval O R.program true fuel (env_bind E y v) p = .Ok w := by
           cases E with
           | Env t vs =>
           cases E' with

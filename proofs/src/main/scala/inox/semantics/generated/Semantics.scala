@@ -1425,10 +1425,10 @@ object Semantics {
         Ok(PropV(e, capture(env, e)))
       case PropAssume(pred, body) =>
         (if (guarded) {
-          (if (holds(v_P, env, pred)) {
+          (if (holds(v_P, capture(env, pred), pred)) {
             eval(v_P, guarded, fuel, env, body)
           } else {
-            (if (fails(v_P, env, pred)) {
+            (if (fails(v_P, capture(env, pred), pred)) {
               Stuck()
             } else {
               OutOfFuel()

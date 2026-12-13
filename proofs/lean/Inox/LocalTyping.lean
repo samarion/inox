@@ -234,7 +234,7 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
   have hg : ∀ r, Rel r (gsw v1 v2 r) := gsw_rel
   -- The evaluation and the captures of the expression of a question of truth.
   have hev : ∀ (e : Expr), (∀ z, occurs_free z e = true → fvQ q z = true) → ∀ P n,
-      eval O P n (.Env t (l ++ v2)) e = eval O P n (.Env t (l ++ v1)) e := fun e hs P n =>
+      eval O P true n (.Env t (l ++ v2)) e = eval O P true n (.Env t (l ++ v1)) e := fun e hs P n =>
     (eval_local (fun z hz => h z (hs z hz)) n).symm
   have hcap : ∀ (e : Expr), (∀ z, occurs_free z e = true → fvQ q z = true) →
       capture (.Env t (l ++ v2)) e = capture (.Env t (l ++ v1)) e := fun e hs =>
