@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Rules.Means
 import Inox.Rules.Enables
+import Inox.Rules.Equality
 
 /-!
 # The rules of the unrolling, kind by kind
