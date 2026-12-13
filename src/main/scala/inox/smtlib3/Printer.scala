@@ -190,6 +190,12 @@ class Printer(prog: InoxProgram, ctx: inox.Context, writer: Writer) extends tip.
   }
 
   override protected def toSMT(e: Expr)(using bindings: Map[Identifier, Term]): Term = e match {
+    // The negation of a quantifier is printed as such, and not as an existential quantifier as
+    // TIP prints it: `(exists x b)` reads as `(not (forall x (not b)))`, so that the negation of
+    // `(forall x b)` would be printed with the double negation `(not (not b))` in its body, which
+    // isn't `b` where `b` isn't Boolean, and steps under it would be at other places.
+    case Not(f: Forall) => smtlib.theories.Core.Not(toSMT(f))
+
     case adt @ ADT(id, tps, es) if es.nonEmpty && tps.nonEmpty && {
       // the arguments don't determine the type of the constructor
       val tcons = getConstructor(id)
@@ -201,9 +207,9 @@ class Printer(prog: InoxProgram, ctx: inox.Context, writer: Writer) extends tip.
       val constructor = constructors.toB(ADTCons(tcons.id, tcons.sort.definition.typeArgs))
       FunctionApplication(QualifiedIdentifier(SMTIdentifier(constructor), Some(sort)), es.map(toSMT))
 
-    case FiniteBag(elems, base) =>
-      elems.map { case (k, v) => Bags.Singleton(toSMT(k), toSMT(v)) }.reduceLeftOption(Bags.Union(_, _))
-        .getOrElse(Bags.EmptyBag(sortOf(base)))
+    case FiniteBag(Seq(), base) => Bags.EmptyBag(sortOf(base))
+    case FiniteBag(Seq((k, v)), _) => Bags.Singleton(toSMT(k), toSMT(v))
+    case fb: FiniteBag => toSMT(bagUnions(fb))
 
     case Tuple(es) =>
       FunctionApplication(QualifiedIdentifier(sym("tuple")), es.map(toSMT))
