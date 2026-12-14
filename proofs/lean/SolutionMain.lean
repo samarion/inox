@@ -452,7 +452,7 @@ def lamDiag (r : TermSteps) : List String := Id.run do
   let mut Λ : List (Inox.Semantics.Id × Inox.Semantics.Ty) := []
   let mut out : List String := []
   for e0 in r.lambdas do
-    let e := { e0 with locals := Γ.map Prod.fst }
+    let e := { e0 with locals := (Γ ++ codesOf Γ r.lambdas).map Prod.fst }
     let G := Γ ++ Λ
     let name := s!"{(sigOf e).name}"
     match (sigOf e).params with
@@ -486,7 +486,7 @@ def lamDiag (r : TermSteps) : List String := Id.run do
         s!"named {named.length} apps {apps.length} {appInfo} |G| {G.length} ctx {G.map (fun q => toString q.1)}"]
       if ok then Λ := Λ ++ (codeOf Γ e).toList
     | [] => out := out ++ [s!"{name}: no params"]
-  let L := lamsKeep D S Γ [] (r.lambdas.map fun e => { e with locals := Γ.map Prod.fst })
+  let L := lamsKeep D S Γ [] (r.lambdas.map fun e => { e with locals := (Γ ++ codesOf Γ r.lambdas).map Prod.fst })
   out := out ++ [s!"kept {L.length} codesB {codesB D S Γ r L} lamsOf {(lamsOf r).length} " ++
     s!"codes {(codesOf Γ L).map fun q => toString q.1}"]
   return out
