@@ -548,6 +548,44 @@ def lamDiag (r : TermSteps) : List String := Id.run do
     s!"codes {(codesOf Γ L).map fun q => toString q.1}"]
   return out
 
+/-- Diagnostic: the clauses of the lambdas of `lamsOf`, and for each its first application among
+the candidate terms, which conditions of `closValClause` hold. -/
+def closDiag (r : TermSteps) : List String := Id.run do
+  let D := dataOf r
+  let S := sigsR r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  let Lc := lamsOf r
+  let call := failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1)
+  let cands := (((pathsOf r).defs.map Prod.snd ++ (r.facts.map __eo_to_smt).flatMap appTerms).filter
+      fun t => Lc.any fun e =>
+        decide (smtHead t = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)).eraseDups
+  let mut out := [s!"counts: cands {cands.length} fail {(closFailClauses r D S Γ Lc).length} " ++
+    s!"val {(closValClauses r D S Γ Lc).length} hold {(closHoldClauses r D S Γ Lc).length} " ++
+    s!"eq {(lamEqClauses D Γ Lc true (r.facts.map __eo_to_smt)).length} " ++
+    s!"call {(closCallClauses r D Lc).length} ord {(ordClauses r D S Γ Lc).length}"]
+  for q in lamCtxs Γ Lc do
+    let e := q.1
+    match (sigOf e).params with
+    | (c, C) :: xs =>
+      let mine := cands.filter fun t =>
+        paramsB e.params (.UConst (nm c) (trT D C) :: (smtArgs t).tail)
+      let headOk := cands.filter fun t =>
+        decide (smtHead t = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)
+      let codeArg := headOk.filter fun t => decide ((smtArgs t).head? = some (.UConst (nm c) (trT D C)))
+      let vals := cands.filterMap fun t => closValClause D S call Γ q.2 e t
+      let ft := failT D S call (xs ++ q.2) (bodyOf e)
+      let first := match codeArg.head? with
+        | some t =>
+          s!"len {decide (xs.length = (smtArgs t).tail.length)} " ++
+          s!"params {paramsB e.params (.UConst (nm c) (trT D C) :: (smtArgs t).tail)} " ++
+          s!"argOk {(xs.zip (smtArgs t).tail).map fun q => argOkV D Γ q.1.2 q.2}"
+        | none => "no application"
+      out := out ++ [s!"{c}: head {headOk.length} code {codeArg.length} params {mine.length} " ++
+        s!"vals {vals.length} failT {ft.isSome} noBinder {ft.map noBinder} " ++
+        s!"trNoBinder {noBinder (tr D S (xs ++ q.2) (bodyOf e))} first {first}"]
+    | [] => pure ()
+  return out
+
 /-- Whether the theorem applies to the certificate, and what to say of it, with the terms that
 Logos reads where it applies. -/
 def applies (d : Read) (remaining : Bool) : Option TermSteps × String :=
@@ -946,6 +984,7 @@ def main (args : List String) : IO UInt32 := do
                   s!"base {r.base.length} bad {bBad.map fun (t, i) => (i, ((heads (__eo_to_smt t)) ++ consts (__eo_to_smt t)).map fun (p : SmtEval.native_String × Smtm.SmtType) => toString (idOf p.1))}")
                 IO.println s!"  {tag} uncovered: {uncoveredTagged r d.flags.get}"
                 for l in lamDiag r do IO.println s!"  {tag} lambda: {l}"
+                for l in closDiag r do IO.println s!"  {tag} clos: {l}"
               | .error why => IO.println s!"  {tag} reading: {why}"
       if !ok then
         if let some d := terms? then
