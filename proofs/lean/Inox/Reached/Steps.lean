@@ -1939,7 +1939,7 @@ theorem called_of_reachesLam (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     · have := hK _ (known_mem hfirst)
       rw [eval_eq_term, hcM, hus.1, eval_eq_trV hS.data hcvC] at this
       simp only [trV, SmtValue.Boolean.injEq] at this
-      exact (of_decide_eq_true this.symm).symm.trans (by simp only [trV])
+      exact (of_decide_eq_true this).symm.trans (by simp only [trV])
     · have := hK _ (known_mem hfirst)
       rw [eval_eq_term, hcM, hus.1, eval_eq_trV hS.data hwC] at this
       simp only [trV, SmtValue.Boolean.injEq] at this
@@ -2500,7 +2500,7 @@ theorem closHoldClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     · have := hK _ (known_mem hfirst)
       rw [eval_eq_term, hcM, hus.1, eval_eq_trV hS.data hcvC] at this
       simp only [trV, SmtValue.Boolean.injEq] at this
-      exact (of_decide_eq_true this.symm).symm.trans (by simp only [trV])
+      exact (of_decide_eq_true this).symm.trans (by simp only [trV])
     · have := hK _ (known_mem hfirst)
       rw [eval_eq_term, hcM, hus.1, eval_eq_trV hS.data hwC] at this
       simp only [trV, SmtValue.Boolean.injEq] at this
