@@ -1,0 +1,142 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Reached.Steps
+import Inox.Rules.Equality
+
+/-!
+# The rule `Unfold`, of lambda applications
+
+An instance of the template of a lambda unfolds an application of a dispatcher to the code of the
+lambda: `(= (dyn code args) body)`, with the arguments in place of the lambda's parameters, under
+the instance's start. The start of such an instance means that the application gives a value
+(`Called`, whose dispatcher case is `SRes`'s application of a function value). The lemma of the
+rule (`lam_unfold`): where the application gives a value and the code is the code of the closure
+of the lambda's body, the application and the body have the same value.
+
+The application gives a value for the function value that the evaluation applied, which has the
+code of the closure but may be another value. That it has the closure's results is what the
+coding has to say: function values of the dispatcher's type with equal codes have equal results
+(`AppInj`), a named hypothesis. It holds of the coding of the closures with the same values
+(`Inox/Extensional.lean`); for the coding by classes of equivalent closures it needs `fapply` to
+respect equivalence, as `apply_respects` (`Inox/Equivalent.lean`) has it for `apply`.
+-/
+
+namespace Inox.Rules
+
+open Eo
+open SmtEval
+open Smtm
+open Inox.Fresh
+open Inox.Extend
+open Inox.Bridge
+open Inox.Model
+open Inox.Semantics
+
+set_option linter.unusedSectionVars false
+
+variable [FunTyping] [FunCodes]
+
+section LamUnfold
+variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+
+variable (G O P D) in
+/-- Function values of the type of the first parameter of the dispatcher `s` that have the same
+code have the same results at every list of arguments and every fuel: the coding tells apart the
+function values that applying them tells apart. -/
+def AppInj (s : Sig) : Prop :=
+  ∀ T f g, s.params.head?.map Prod.snd = some T → HasV D f T → HasV D g T →
+    trV D f = trV D g → ∀ n vs, fapply G O P n f vs = fapply G O P n g vs
+
+/-- **Unfold, of a lambda application.** Where the application of the dispatcher of the lambda of
+`e` to its code and the terms `us` gives a value (`Called`), and the code is that of the closure
+of the lambda's body in `env` (`LamAt`), the application has the value of the body, read in the
+context `Γe` of the lambda with `us` for its parameters. -/
+theorem lam_unfold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
+    {Γe : List (Id × Ty)} {tys : List TypeBinding} {vars : List Binding} {e : Equation}
+    (hL : LamAt D S Γe (.Env tys vars) M e) (hEe : EnvTy D Γe (.Env tys vars))
+    (hVe : VarsOk D Γe (.Env tys vars) M)
+    (hinj : ∀ s ∈ S, s.app = true → s.name = (sigOf e).name → AppInj G O P D s)
+    {c : Id} {C : Ty} {xs : List (Id × Ty)} (hps : (sigOf e).params = (c, C) :: xs)
+    {us : List SmtTerm}
+    (hparams : paramsB e.params (.UConst (nm c) (trT D C) :: us) = true)
+    (hnb : noBinder (tr D S (xs ++ Γe) (bodyOf e)) = true)
+    (hcalled : Called G O P D S M
+      (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty) (.UConst (nm c) (trT D C) :: us))) :
+    __smtx_model_eval M (.eq
+      (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty) (.UConst (nm c) (trT D C) :: us))
+      (substSmt (bindParams e.params (.UConst (nm c) (trT D C) :: us))
+        (tr D S (xs ++ Γe) (bodyOf e)))) = SmtValue.Boolean true := by
+  obtain ⟨c0, C0, xs0, s0, hps0, hs0, happ, hs0n, hs0p, hs0r, hpnd, hfr, hbty, hpe, hterm,
+    hvals, hclo, hcM, hcΓ⟩ := hL
+  rw [hps] at hps0
+  simp only [List.cons.injEq, Prod.mk.injEq] at hps0
+  obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hps0
+  have hhd : SmtTerm.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty =
+      .UConst (nm s0.name) (s0.toDef D).ty := by
+    rw [hs0n, toDef_ty_eq hs0p.symm hs0r.symm]
+  obtain ⟨s', hs', us', vs', hsp, hus', hvs', n, a, hres⟩ := hcalled
+  -- the application is one of `s0`, at the code and `us`
+  have hargs : us' = .UConst (nm c0) (trT D C0) :: us := by
+    have := congrArg smtArgs hsp
+    rw [smtArgs_uconst_spine, smtArgs_uconst_spine] at this
+    exact this.symm
+  have hname : s0.name = s'.name := by
+    have := congrArg smtHead hsp
+    rw [smtHead_uconst_spine, smtHead_uconst_spine, hhd] at this
+    exact nm_inj (uconst_inj this)
+  have hss := sig_eq_of_name hS.nodup hs0 hs' hname
+  subst hss
+  subst hargs
+  rcases sres_cases hP hs0 hres with ⟨hna, -, -⟩ | ⟨-, f, ws, rfl, hfa⟩
+  · rw [happ] at hna
+    cases hna
+  simp only [List.map_cons, List.cons.injEq] at hus'
+  obtain ⟨hfc, hmap⟩ := hus'
+  have hps' : s0.params.map Prod.snd = C0 :: xs0.map Prod.snd := by
+    rw [hs0p, hps]
+    rfl
+  rw [hps'] at hvs'
+  obtain ⟨hfT, hwsT⟩ := List.forall₂_cons.mp hvs'
+  have hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs0 := List.forall₂_map_right_iff.mp hwsT
+  -- the closure has the results of the function value that the evaluation applied
+  have hfa' : fapply G O P n (.ClosureV (lamParams xs0) (bodyOf e) (.Env tys vars)) ws = .Ok a := by
+    rw [← hinj s0 hs0 happ hs0n C0 f _ (by rw [hps']; rfl) hfT hclo (hfc.symm.trans hcM) n ws]
+    exact hfa
+  have hn : ¬ n ≤ 0 := by
+    intro hn
+    rw [fapplyA, dif_pos hn] at hfa'
+    cases hfa'
+  obtain ⟨bs, hbs⟩ := bind_all_ok (ids := xs0.map Prod.fst) (vs := ws)
+    (by simpa using hxs.length_eq.symm)
+  rw [Inox.Bridge.fapply_closure hbs hn] at hfa'
+  have hEb := envTy_bounds hEe hxs hbs
+  rw [hps] at hpnd
+  simp only [List.map_cons, List.nodup_cons] at hpnd
+  have hV1 := varsOk_closure hVe hpnd hcΓ rfl hxs hbs
+  have hvs1 : List.Forall₂ (HasV D) (.ClosureV (lamParams xs0) (bodyOf e) (.Env tys vars) :: ws)
+      ((sigOf e).params.map Prod.snd) := by
+    rw [hps]
+    exact .cons hclo (List.forall₂_map_right_iff.mpr hxs)
+  obtain ⟨hwf', hcallsT, -⟩ := bound_model' (G := G) (O := O) (P := P) hS hfr hw hvs1
+  rw [hps] at hwf' hcallsT
+  obtain ⟨hσ, _⟩ := params_of_paramsB hty hw hparams
+  have hsub : __smtx_model_eval M (substSmt (bindParams e.params (.UConst (nm c0) (trT D C0) :: us))
+        (tr D S (xs0 ++ Γe) (bodyOf e))) =
+      __smtx_model_eval (setConsts M (bindValues (ptys D ((c0, C0) :: xs0))
+        ((Value.ClosureV (lamParams xs0) (bodyOf e) (.Env tys vars) :: ws).map (trV D))))
+        (tr D S (xs0 ++ Γe) (bodyOf e)) := by
+    rw [eval_subst hσ M _ hnb, bindingValues_bindParams, hpe, hps]
+    simp only [List.map_cons]
+    rw [hcM, hmap]
+  obtain ⟨hvT, hev⟩ := ev hO hty hS hP.data (call_ty' hO hty hS hP (n - 1)) hbty _ a hEb hfa'
+  have hrhs := hev _ hwf' (hcallsT (n - 1) (hC (n - 1))) hV1
+  have hcA := (hC n).2.1 s0 hs0 happ f ws a (by rw [hps']; exact .cons hfT hwsT) hfa
+  simp only [List.map_cons] at hcA
+  rw [eval_eq_term, hsub, hrhs, hhd, eval_spine _ _ _ rfl]
+  simp only [List.map_cons]
+  rw [hfc, hmap, hcA, eval_eq_trV hS.data hvT]
+  simp [trV]
+
+end LamUnfold
+
+end Inox.Rules
