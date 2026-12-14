@@ -4686,6 +4686,9 @@ def respects_bag_get (O : Oracle) (P : Program) (fuel : Int) (xs : List BagEntry
 def respects_map_get (O : Oracle) (P : Program) (fuel : Int) (xs : List MapEntry) (k : Value) (d : Value) (ys : List MapEntry) (l : Value) (e : Value) : Bool :=
   ((!((equiv_map xs ys) && ((equiv_value k l) && (equiv_value d e)))) || (equiv_result (O.map_get P fuel xs k d) (O.map_get P fuel ys l e)))
 
+def respects_assumption (O : Oracle) (P : Program) (env : Env) (p : Expr) (env2 : Env) (q : Expr) : Bool :=
+  ((!(equiv_value (Value.PropV p env) (Value.PropV q env2))) || ((decide ((O.assumption_holds P env p) = (O.assumption_holds P env2 q))) && (decide ((O.assumption_fails P env p) = (O.assumption_fails P env2 q)))))
+
 mutual
 def call_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Bool) (fuel : Int) (f : Id) (tps : List Ty) (tenv : List TypeBinding) (vs : List Value) : Result Value :=
   (if _h : fuel ≤ (0 : Int) then
@@ -6036,6 +6039,9 @@ def ext_subset_with (O : Oracle) (qa : Question → Bool) (P : Program) (xs : Li
   | (List.cons x rest) =>
     ((ext_member_with O qa P ys x) && (ext_subset_with O qa P rest ys)))
 
+def respects_assumption_with (O : Oracle) (qa : Question → Bool) (P : Program) (env : Env) (p : Expr) (env2 : Env) (q : Expr) : Bool :=
+  ((!(equiv_value (Value.PropV p env) (Value.PropV q env2))) || ((decide ((qa (Question.assumption_holds P env p)) = (qa (Question.assumption_holds P env2 q)))) && (decide ((qa (Question.assumption_fails P env p)) = (qa (Question.assumption_fails P env2 q))))))
+
 /-- The oracle's answer to a question. -/
 def Oracle.answer (O : Oracle) : Question → Bool
   | Question.has_type P env v t => O.has_type P env v t
@@ -7299,6 +7305,7 @@ structure Oracle.Respects (O : Oracle) : Prop where
   subset : ∀ (P : Program) (fuel : Int) (xs : List Value) (ys : List Value) (xs2 : List Value) (ys2 : List Value), respects_subset O P fuel xs ys xs2 ys2 = true
   bag_get : ∀ (P : Program) (fuel : Int) (xs : List BagEntry) (v : Value) (ys : List BagEntry) (w : Value), respects_bag_get O P fuel xs v ys w = true
   map_get : ∀ (P : Program) (fuel : Int) (xs : List MapEntry) (k : Value) (d : Value) (ys : List MapEntry) (l : Value) (e : Value), respects_map_get O P fuel xs k d ys l e = true
+  assumption : ∀ (P : Program) (env : Env) (p : Expr) (env2 : Env) (q : Expr), respects_assumption O P env p env2 q = true
 
 end
 

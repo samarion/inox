@@ -1923,13 +1923,17 @@ end
 /-! ### The cases of evaluation -/
 
 /-- The oracle decides the assumptions of matching propositions in environments that give
-equivalent values to the variables that the match pairs alike. Guarded evaluation needs it to give
-matching expressions equivalent results. -/
-def _root_.Inox.Semantics.Oracle.RespectsGuard (O : Oracle) : Prop :=
-  ∀ (P : Program) (rho : List IdPair) (v1 v2 : List Binding) (tys : List TypeBinding) (p q : Expr),
-    G rho v1 v2 (pair_expr rho p q) →
-      O.assumption_holds P (capture (.Env tys v1) p) p = O.assumption_holds P (capture (.Env tys v2) q) q ∧
-        O.assumption_fails P (capture (.Env tys v1) p) p = O.assumption_fails P (capture (.Env tys v2) q) q
+equivalent values to the variables that the match pairs alike, as it respects the equivalence. -/
+theorem _root_.Inox.Semantics.Oracle.Respects.guard {O : Oracle} (hR : O.Respects) (P : Program)
+    (rho : List IdPair) (v1 v2 : List Binding) (tys : List TypeBinding) (p q : Expr)
+    (h : G rho v1 v2 (pair_expr rho p q)) :
+    O.assumption_holds P (capture (.Env tys v1) p) p = O.assumption_holds P (capture (.Env tys v2) q) q ∧
+      O.assumption_fails P (capture (.Env tys v1) p) p = O.assumption_fails P (capture (.Env tys v2) q) q := by
+  have := hR.assumption P (capture (.Env tys v1) p) p (capture (.Env tys v2) q) q
+  have hev : EV _ _ := prop_ev tys h
+  simp only [respects_assumption, hev, Bool.not_true, Bool.false_or, Bool.and_eq_true,
+    beq_iff_eq, decide_eq_true_eq] at this
+  exact this
 
 section
 variable {O : Oracle} {P : Program} {gd : Bool} {n : Int} (hR : O.Respects)
@@ -2024,7 +2028,7 @@ macro "scalar_stuck" : tactic =>
 set_option maxHeartbeats 8000000 in
 /-- Evaluation with the fuel `n` gives related results to matching expressions, given that it does
 with the fuel `n - 1`. -/
-theorem eval_step (hG : gd = true → O.RespectsGuard) : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
+theorem eval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
     (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
     RR EV (eval O P gd n (.Env tys v1) e) (eval O P gd n (.Env tys v2) f) := by
   suffices h : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ (f : Expr) (rho : List IdPair)
@@ -2280,7 +2284,7 @@ theorem eval_step (hG : gd = true → O.RespectsGuard) : ∀ (e f : Expr) (rho :
       split
       · next hg =>
         rename_i hgp hgb
-        obtain ⟨e1, e2⟩ := hG hg P rho v1 v2 tys _ _ hgp
+        obtain ⟨e1, e2⟩ := hR.guard P rho v1 v2 tys _ _ hgp
         simp only [e1, e2]
         split
         · exact ih_sub
@@ -2290,37 +2294,33 @@ theorem eval_step (hG : gd = true → O.RespectsGuard) : ∀ (e f : Expr) (rho :
 
 end
 
-theorem eval_respects_k {O : Oracle} {P : Program} {gd : Bool} (hR : O.Respects)
-    (hG : gd = true → O.RespectsGuard) : ∀ (k : Nat) (n : Int),
+theorem eval_respects_k {O : Oracle} {P : Program} {gd : Bool} (hR : O.Respects) : ∀ (k : Nat) (n : Int),
     n.toNat ≤ k → ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
       (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
       RR EV (eval O P gd n (.Env tys v1) e) (eval O P gd n (.Env tys v2) f)
-  | 0, _, _ => eval_step hR (fun h => absurd h (by omega)) hG
-  | k + 1, n, _ => eval_step hR (fun _ => eval_respects_k hR hG k (n - 1) (by omega)) hG
+  | 0, _, _ => eval_step hR fun h => absurd h (by omega)
+  | k + 1, n, _ => eval_step hR fun _ => eval_respects_k hR k (n - 1) (by omega)
 
 /-- Evaluation gives equivalent results to two expressions that match, in environments that give
 equivalent values to the variables that the match pairs, where the oracle answers alike on
 equivalent values. -/
-theorem eval_respects {O : Oracle} {P : Program} {gd : Bool} (hR : O.Respects)
-    (hG : gd = true → O.RespectsGuard) (n : Int) {e f : Expr}
+theorem eval_respects {O : Oracle} {P : Program} {gd : Bool} (hR : O.Respects) (n : Int) {e f : Expr}
     {rho ps : List IdPair} {v1 v2 : List Binding} (tys : List TypeBinding)
     (hm : pair_expr rho e f = some ps) (hrel : Rel rho ps v1 v2) :
     equiv_result (eval O P gd n (.Env tys v1) e) (eval O P gd n (.Env tys v2) f) = true :=
-  (eqr_iff _ _).2 (eval_respects_k hR hG _ n (Nat.le_refl _) e f rho v1 v2 tys ⟨ps, hm, hrel⟩)
+  (eqr_iff _ _).2 (eval_respects_k hR _ n (Nat.le_refl _) e f rho v1 v2 tys ⟨ps, hm, hrel⟩)
 
 /-- Equivalent closures have equivalent results on equivalent arguments. -/
-theorem apply_respects {O : Oracle} {P : Program} {gd : Bool} (hR : O.Respects)
-    (hG : gd = true → O.RespectsGuard) (n : Int) {f g : Value}
+theorem apply_respects {O : Oracle} {P : Program} {gd : Bool} (hR : O.Respects) (n : Int) {f g : Value}
     {vs ws : List Value} (hf : equiv_value f g = true) (hv : equiv_values vs ws = true) :
     equiv_result (apply O P gd n f vs) (apply O P gd n g ws) = true :=
-  (eqr_iff _ _).2 (apply_rr (fun _ => eval_respects_k hR hG _ (n - 1) (Nat.le_refl _)) hf hv)
+  (eqr_iff _ _).2 (apply_rr (fun _ => eval_respects_k hR _ (n - 1) (Nat.le_refl _)) hf hv)
 
 /-- A function has equivalent results on equivalent arguments. -/
-theorem call_respects {O : Oracle} {P : Program} {gd : Bool} (hR : O.Respects)
-    (hG : gd = true → O.RespectsGuard) (n : Int) (f : Id)
+theorem call_respects {O : Oracle} {P : Program} {gd : Bool} (hR : O.Respects) (n : Int) (f : Id)
     (tps : List Ty) (tenv : List TypeBinding) {vs ws : List Value}
     (hv : equiv_values vs ws = true) :
     equiv_result (call O P gd n f tps tenv vs) (call O P gd n f tps tenv ws) = true :=
-  (eqr_iff _ _).2 (call_rr (fun _ => eval_respects_k hR hG _ (n - 1) (Nat.le_refl _)) f tps tenv hv)
+  (eqr_iff _ _).2 (call_rr (fun _ => eval_respects_k hR _ (n - 1) (Nat.le_refl _)) f tps tenv hv)
 
 end Inox.Equivalent

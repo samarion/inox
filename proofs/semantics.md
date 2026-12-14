@@ -4036,8 +4036,9 @@ definitions: each condition below holds of all its arguments. They are about
 the functions that evaluation calls. An oracle that satisfies the definitions
 satisfies them where the definitions have one solution, as these never tell
 equivalent values apart; where they have several, as for a refinement that
-quantifies over itself, they keep those that don't either. Evaluation asks
-nothing of the types, so none of them is about types.
+quantifies over itself, they keep those that don't either. Guarded evaluation
+asks whether the assumptions of propositions hold, so one of them is about
+these questions; it asks nothing of the types, so none of them is about types.
 
 ```inox-sem
 (define (equiv-result (r (Result Value)) (s (Result Value))) Bool
@@ -4066,6 +4067,13 @@ nothing of the types, so none of them is about types.
     (ys (List MapEntry)) (l Value) (e Value)) Bool
   (or (not (and (equiv-map xs ys) (and (equiv-value k l) (equiv-value d e))))
     (equiv-result (map-get P fuel xs k d) (map-get P fuel ys l e))))
+
+;; guarded evaluation decides the assumption of a proposition as it decides
+;; the proposition that evaluating it gives
+(define (respects-assumption (P Program) (env Env) (p Expr) (env2 Env) (q Expr)) Bool
+  (or (not (equiv-value (PropV p env) (PropV q env2)))
+    (and (= (assumption-holds P env p) (assumption-holds P env2 q))
+      (= (assumption-fails P env p) (assumption-fails P env2 q)))))
 ```
 
 ## The language of the blocks

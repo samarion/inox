@@ -49,7 +49,8 @@ def fo : Expr → Bool
   | .Forall _ _ => false
   | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _ | .PropIf _ _ _
   | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => false
-  | .PropAssume x0 x1 => fo x0 && fo x1
+  -- guarded, the assumption of a proposition asks the oracle about the program
+  | .PropAssume _ _ => false
   | .UninterpretedCall _ _ x2 => foL x2
   | .Error => true
   | .FunctionInvocation _ _ x2 => foL x2

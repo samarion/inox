@@ -194,6 +194,12 @@ theorem eval_pure_np {Q : Program} {x : Id} {v : Value} {p : Expr} (h : PureExpr
     all_goals (try (simp only [real] at hw; repeat' split at hw) <;> try cases hw)
     all_goals (intro _ _ h; cases h)
 
+/-- A predicate on `x` asks no question as it evaluates. -/
+theorem eval_with_pure {Q : Program} {x : Id} {p : Expr} (h : PureExpr x p) (qa : Question → Bool)
+    (g : Bool) (fuel : Int) (env : Env) : eval_with O qa Q g fuel env p = eval O Q g fuel env p := by
+  induction h <;>
+    simp only [eval_with, eval, eval_bool_with, eval_bool, eval_int_with, eval_int, *]
+
 /-- Sorts: their type parameters and their constructors, with their fields. -/
 abbrev Sorts := Id → Option (List Id × List (Id × List Param))
 
@@ -492,7 +498,7 @@ theorem holds_pure_wf (hO : O.Sound) {Q : Program} {x : Id} {v : Value} {p : Exp
       · have hnw := eval_pure_np hp hv he
         cases w <;> first | rfl | exact absurd rfl (hnw _ _)
       · simp [he]
-    simp only [Oracle.rhsWith, key]
+    simp only [Oracle.rhsWith, eval_with_pure hp, key]
 
 /-- The typing of the values of a type of `PureTy` is well-founded. -/
 theorem pure_wf_k (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Program}
@@ -842,21 +848,21 @@ theorem param_ids_length' : ∀ ps : List Param, (param_ids ps).length = ps.leng
 /-- A closure whose body has a value in every environment, with some fuel, has a value on every
 list of arguments as long as its parameters. -/
 theorem apply_ok_of_body {P : Program} {ps : List Param} {body : Expr} {cenv : Env}
-    (hb : ∀ env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval O P true fuel env' body = .Ok r)
-    {vs : List Value} (hlen : vs.length = ps.length) :
-    ∃ fuel r, apply O P true fuel (.ClosureV ps body cenv) vs = .Ok r := by
+    (hb : ∀ (qa : Question → Bool) env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval_with O qa P true fuel env' body = .Ok r)
+    (qa : Question → Bool) {vs : List Value} (hlen : vs.length = ps.length) :
+    ∃ fuel r, apply_with O qa P true fuel (.ClosureV ps body cenv) vs = .Ok r := by
   obtain ⟨bs, hbs⟩ := bind_all_of_length (param_ids ps) vs (by rw [param_ids_length']; exact hlen)
   obtain ⟨tys, vars⟩ := cenv
-  obtain ⟨fuel, hf, r, hr⟩ := hb (.Env tys (append_env bs vars))
+  obtain ⟨fuel, hf, r, hr⟩ := hb qa (.Env tys (append_env bs vars))
   refine ⟨fuel + 1, r, ?_⟩
   have h1 : ¬ fuel + 1 ≤ 0 := by omega
-  simp only [apply, h1, dite_false, hbs, Int.add_sub_cancel]
+  simp only [apply_with, h1, dite_false, hbs, Int.add_sub_cancel]
   exact hr
 
 /-- Such a closure is of the termination of any type of functions with as many parameters. -/
 theorem function_terminates_of_body_det {P : Program} {env : Env} {ps : List Param}
     {body : Expr} {cenv : Env} {Ts : List Ty} (hlen : ps.length = Ts.length)
-    (hb : ∀ env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval O P true fuel env' body = .Ok r) :
+    (hb : ∀ (qa : Question → Bool) env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval_with O qa P true fuel env' body = .Ok r) :
     O.Det (.function_terminates P env (.ClosureV ps body cenv) Ts) true := by
   apply Oracle.Det.step; intro qa hqa
   simp only [Oracle.rhsWith]
@@ -865,13 +871,13 @@ theorem function_terminates_of_body_det {P : Program} {env : Env} {ps : List Par
   · simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true']
     intro vs
     by_cases hl : vs.length = Ts.length
-    · obtain ⟨fuel, r, h⟩ := apply_ok_of_body hb (vs := vs) (by rw [hl, hlen])
+    · obtain ⟨fuel, r, h⟩ := apply_ok_of_body hb qa (vs := vs) (by rw [hl, hlen])
       exact .inr ⟨fuel, r, by simpa using h⟩
     · exact .inl (hqa _ _ (have_types_len_det vs Ts hl))
 
 theorem function_terminates_of_body (hO : O.Sound) {P : Program} {env : Env} {ps : List Param}
     {body : Expr} {cenv : Env} {Ts : List Ty} (hlen : ps.length = Ts.length)
-    (hb : ∀ env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval O P true fuel env' body = .Ok r) :
+    (hb : ∀ (qa : Question → Bool) env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval_with O qa P true fuel env' body = .Ok r) :
     O.function_terminates P env (.ClosureV ps body cenv) Ts = true :=
   hO.det (function_terminates_of_body_det hlen hb)
 
@@ -879,7 +885,7 @@ theorem function_terminates_of_body (hO : O.Sound) {P : Program} {env : Env} {ps
 parameters. -/
 theorem pi_terminates_of_body_det {P : Program} {env : Env} {ps : List Param}
     {body : Expr} {cenv : Env} {qs : List Param} (hlen : ps.length = qs.length)
-    (hb : ∀ env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval O P true fuel env' body = .Ok r) :
+    (hb : ∀ (qa : Question → Bool) env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval_with O qa P true fuel env' body = .Ok r) :
     O.Det (.pi_terminates P env (.ClosureV ps body cenv) qs) true := by
   apply Oracle.Det.step; intro qa hqa
   simp only [Oracle.rhsWith]
@@ -888,13 +894,13 @@ theorem pi_terminates_of_body_det {P : Program} {env : Env} {ps : List Param}
   · simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true']
     intro vs
     by_cases hl : vs.length = qs.length
-    · obtain ⟨fuel, r, h⟩ := apply_ok_of_body hb (vs := vs) (by rw [hl, hlen])
+    · obtain ⟨fuel, r, h⟩ := apply_ok_of_body hb qa (vs := vs) (by rw [hl, hlen])
       exact .inr ⟨fuel, r, by simpa using h⟩
     · exact .inl (hqa _ _ (params_have_types_len_det vs qs hl))
 
 theorem pi_terminates_of_body (hO : O.Sound) {P : Program} {env : Env} {ps : List Param}
     {body : Expr} {cenv : Env} {qs : List Param} (hlen : ps.length = qs.length)
-    (hb : ∀ env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval O P true fuel env' body = .Ok r) :
+    (hb : ∀ (qa : Question → Bool) env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval_with O qa P true fuel env' body = .Ok r) :
     O.pi_terminates P env (.ClosureV ps body cenv) qs = true :=
   hO.det (pi_terminates_of_body_det hlen hb)
 

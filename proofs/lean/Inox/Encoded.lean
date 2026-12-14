@@ -1954,6 +1954,10 @@ theorem litOf_eval (Q : Program) (fuel : Int) (env : Env) (T : Ty) :
     eval O Q true fuel env (litOf T) = .Ok (valOf T) := by
   cases T <;> simp [litOf, valOf, eval]
 
+theorem litOf_eval_with (qa : Question → Bool) (Q : Program) (fuel : Int) (env : Env) (T : Ty) :
+    eval_with O qa Q true fuel env (litOf T) = .Ok (valOf T) := by
+  cases T <;> simp [litOf, valOf, eval_with]
+
 theorem param_types_map : ∀ (ts : List Ty), param_types (ts.map (Param.Param "_")) = ts
   | [] => by simp [param_types]
   | t :: ts => by simp [param_types, param_types_map ts]
@@ -2022,7 +2026,7 @@ theorem inhab_det (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : I
     have hft : O.Det (.function_terminates Q (.Env tys vars)
         (.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env tys [])) ts) true :=
       Inox.Typing.function_terminates_of_body_det (by simp)
-        (fun _ => ⟨0, Int.le_refl 0, _, he Q 0 _⟩)
+        (fun qa _ => ⟨0, Int.le_refl 0, _, litOf_eval_with qa Q 0 _ T1⟩)
     have hfh : O.Det (.function_has_type Q (.Env tys vars)
         (.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env tys [])) ts t) true := by
       apply Oracle.Det.step; intro qa hqa
