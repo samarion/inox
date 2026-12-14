@@ -2781,7 +2781,7 @@ def InputRead.finalOf (R : InputRead) (q : Expr) : Expr :=
 /-- The constraints after their simplifications. -/
 def InputRead.final (R : InputRead) : List Expr := R.query.map R.finalOf
 
-theorem finalOf_refines {O : Oracle} (hO : O.Sound) (R : InputRead) (q : Expr) :
+theorem finalOf_refines {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (R : InputRead) (q : Expr) :
     Inox.Closures.RefinesT O R.program R.facts q (R.finalOf q) := by
   unfold InputRead.finalOf
   split
@@ -2790,7 +2790,7 @@ theorem finalOf_refines {O : Oracle} (hO : O.Sound) (R : InputRead) (q : Expr) :
     | none => exact Inox.Closures.refinesT_refl
     | some e =>
       simp only [Option.getD_some]
-      exact Inox.LamBodies.stepsApplyXL_refines (P := R.program) hO rfl
+      exact Inox.LamBodies.stepsApplyXL_refines (P := R.program) hO hTW rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) R.facts ss q e h
   · exact Inox.Closures.refinesT_refl
@@ -3190,7 +3190,7 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead} (
   have hr : Inox.Closures.RefinesT O R.program [] q (R.partialOf q) := by
     unfold InputRead.partialOf
     split
-    · exact Inox.LamBodies.stepsPartialXL_refines (P := R.program) hO rfl
+    · exact Inox.LamBodies.stepsPartialXL_refines (P := R.program) hO hTW rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) [] _ q
     · exact Inox.Closures.refinesT_refl

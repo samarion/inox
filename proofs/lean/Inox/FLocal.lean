@@ -328,7 +328,7 @@ theorem ftruth_capture (hA : ALocal A) (n : Int) (env : Env) (e : Expr) :
 determined to be of other types than those of its parameters. -/
 theorem asmC_true_iff (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr} :
     asmC G O P env ps b = some true ↔
-      ∀ vs, (O.WF (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) → O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true) →
+      ∀ vs, (O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) → O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true) →
         ∃ m, ftinstance G O P m env ps vs b = .Ok true := by
   rw [Inox.FMono.asmC_true_iff hO]
   simp only [ftinstance_capture asmC_local]
@@ -337,7 +337,7 @@ theorem asmC_true_iff (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr} :
 types of its parameters. -/
 theorem asmC_false_iff (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr} :
     asmC G O P env ps b = some false ↔
-      ∃ vs, O.WF (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) ∧ O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
+      ∃ vs, O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) ∧ O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
         ∃ m, ftinstance G O P m env ps vs b = .Ok false := by
   rw [Inox.FMono.asmC_false_iff hO]
   simp only [ftinstance_capture asmC_local]
@@ -345,7 +345,7 @@ theorem asmC_false_iff (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr} :
 /-- A quantifier holds where its instances at the values of the types of its parameters all
 evaluate to `true`, and these types are well-founded. -/
 theorem asmC_true (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr}
-    (hw : ∀ vs, O.WF (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps))
+    (hw : ∀ vs, O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps))
     (h : ∀ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true →
       ∃ m, finstance G O P m env ps vs b = .Ok (.BoolV true)) :
     asmC G O P env ps b = some true :=
@@ -354,7 +354,7 @@ theorem asmC_true (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr}
 /-- A quantifier fails where an instance at values of the types of its parameters evaluates to
 `false`. -/
 theorem asmC_false (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr}
-    (hw : ∀ vs, O.WF (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps))
+    (hw : ∀ vs, O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps))
     (h : ∃ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
       ∃ m, finstance G O P m env ps vs b = .Ok (.BoolV false)) :
     asmC G O P env ps b = some false :=
@@ -363,9 +363,9 @@ theorem asmC_false (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr}
 /-- What the truth of a quantifier says of its instances. -/
 theorem asmC_inv (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr} {r : Bool}
     (h : asmC G O P env ps b = some r) :
-    (r = false ∧ ∃ vs, O.WF (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) ∧ O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
+    (r = false ∧ ∃ vs, O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) ∧ O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
         ∃ m, ftinstance G O P m env ps vs b = .Ok false) ∨
-      (r = true ∧ ∀ vs, (O.WF (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) → O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true) →
+      (r = true ∧ ∀ vs, (O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) → O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true) →
         ∃ m, ftinstance G O P m env ps vs b = .Ok true) := by
   cases r with
   | false => exact .inl ⟨rfl, (asmC_false_iff hO).1 h⟩

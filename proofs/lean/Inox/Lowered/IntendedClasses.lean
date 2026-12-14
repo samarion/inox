@@ -527,7 +527,7 @@ variable {O : Oracle} {Ps : Program} {S : LSig} {C : Codes} {Cd : Id → Value �
 
 /-- Where the codes are classes and the dispatchers are of arguments and results of the kinds of `FK`, the codes
 are a congruence for the applications through the dispatchers. -/
-theorem appCongr_classes (hO : O.Sound) (hR : O.Respects) (hF : Faithful S.kinds Cd S.ctors C)
+theorem appCongr_classes (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hR : O.Respects) (hF : Faithful S.kinds Cd S.ctors C)
     (hT : AppTyped O Ps S C Cd Dm)
     (hK : ∀ g ks k, S.apps g = some (ks, k) → FKs ks = true ∧ FK k = true) :
     AppCongr O Ps S C Cd Dm := by
@@ -540,8 +540,8 @@ theorem appCongr_classes (hO : O.Sound) (hR : O.Respects) (hF : Faithful S.kinds
     (Inox.FMono.fapply_mono_all hO (Int.le_max_left _ _) w1 vs1).ok hr1
   have m2 : fapply noGraph O Ps (max fuel1 fuel2) w2 vs2 = .Ok r2 :=
     (Inox.FMono.fapply_mono_all hO (Int.le_max_right _ _) w2 vs2).ok hr2
-  replace m1 := Inox.Truth.fapply_sound_guarded hO m1
-  replace m2 := Inox.Truth.fapply_sound_guarded hO m2
+  replace m1 := Inox.Truth.fapply_sound_guarded hO hTW m1
+  replace m2 := Inox.Truth.fapply_sound_guarded hO hTW m2
   have hs := (Inox.Classes.apply_same (P := Ps) hR (max fuel1 fuel2) hw hv).rr
   rw [m1, m2] at hs
   have hs' : Same r1 r2 := hs
@@ -609,7 +609,7 @@ theorem faithful_typed (hO : O.Sound) {env : Env} {Tg : Id → Option Ty} (hF : 
 /-- The coding by classes is a congruence for the applications through the dispatchers of the
 closures of their types, on the arguments of the types of their parameters: `AppCongr` with no
 hypothesis on the codes left but the input's. -/
-theorem appCongr_typed (hO : O.Sound) (hR : O.Respects) {env : Env} {Tg : Id → Option Ty}
+theorem appCongr_typed (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hR : O.Respects) {env : Env} {Tg : Id → Option Ty}
     (hF : FunTys Tg) (hA : CodesAll classCodes)
     (hI : ∀ c d c', S.ctors c = some c' → S.ctors d = some c' → c = d)
     (hD : DataKinds Ps S D) (hK : KindsIn Ps S D)
@@ -617,12 +617,12 @@ theorem appCongr_typed (hO : O.Sound) (hR : O.Respects) {env : Env} {Tg : Id →
       KT Tg D k B)
     (hFK : ∀ g ks k, S.apps g = some (ks, k) → FKs ks = true ∧ FK k = true) :
     AppCongr O Ps S classCodes (TypedCd O Ps env Tg) (typedDom O Ps env Tg) :=
-  appCongr_classes hO hR (faithful_typed hO hF hI hD hK) (appTyped_dom hO hF hA hD hKT) hFK
+  appCongr_classes hO hTW hR (faithful_typed hO hF hI hD hK) (appTyped_dom hO hTW hF hA hD hKT) hFK
 
 /-- `lowers_eval`'s `hApp`, for the coding by classes and the closures of the dispatchers' types,
 on the arguments of the types of their parameters, with no hypothesis on the graph but that it
 is the intended one. -/
-theorem hApp_classes {G : Graph} (hO : O.Sound) (hR : O.Respects) {env : Env}
+theorem hApp_classes {G : Graph} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hR : O.Respects) {env : Env}
     {Tg : Id → Option Ty} (hG : DispGraph G O Ps S classCodes (TypedCd O Ps env Tg)
       (typedDom O Ps env Tg))
     (hF : FunTys Tg) (hA : CodesAll classCodes)
@@ -639,8 +639,8 @@ theorem hApp_classes {G : Graph} (hO : O.Sound) (hR : O.Respects) {env : Env}
         ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r →
           Has S.kinds (TypedCd O Ps env Tg) k r ∧ ∃ r', VK S.ctors classCodes k r r' ∧
             ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r' :=
-  intended_hApp_dom hG (appTyped_dom hO hF hA hD hKT)
-    (appCongr_typed hO hR hF hA hI hD hK hKT hFK)
+  intended_hApp_dom hG (appTyped_dom hO hTW hF hA hD hKT)
+    (appCongr_typed hO hTW hR hF hA hI hD hK hKT hFK)
 
 end Faithfulness
 

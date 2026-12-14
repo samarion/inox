@@ -609,6 +609,7 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (K : Value → Prop)
     (E : Value → Value → Bool) (T0 : Ty) (Ko : Value → Prop) (S : Sig) (inv bi eq b1 b2 : Id) :
     Prop where
   sound : O.Sound
+  typing : O.TypingWF P
   names : N.Distinct
   bags : HasBags N P
   sort : HasSort N inv bi eq P
@@ -3918,14 +3919,14 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
         refine (Inox.FMono.asmC_false_iff hO).2 ?_
         simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
         simp only [capture]
-        exact ⟨vs, hwP vs, by rw [← (g' vs).1]; exact hvs, m', hm'⟩
+        exact ⟨vs, hB.typing.wfc (hwP vs), by rw [← (g' vs).1]; exact hvs, m', hm'⟩
       · refine (Inox.FMono.asmC_true_iff hO).2 ?_
         simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
         simp only [capture]
         refine fun vs hvs => ?_
         have hvs' : O.params_have_types Ps (.Env tys (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars))) vs ps
             = true := by
-          rw [(g' vs).1]; exact hvs (hwP vs)
+          rw [(g' vs).1]; exact hvs (hB.typing.wfc (hwP vs))
         obtain ⟨m, hm⟩ := hall vs (fun _ => by simpa only [capture] using hvs')
         rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
         exact inst vs ((g' vs).2 hvs') _ _ hm
@@ -3985,14 +3986,14 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
         refine (Inox.FMono.asmC_false_iff hO).2 ?_
         simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
         simp only [capture]
-        exact ⟨vsP, hwP vsP, hvsP, m', hm'⟩
+        exact ⟨vsP, hB.typing.wfc (hwP vsP), hvsP, m', hm'⟩
       · refine (Inox.FMono.asmC_true_iff hO).2 ?_
         simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
         simp only [capture]
         refine fun vs hvs => ?_
         obtain ⟨m, hm⟩ := hall vsS (fun _ => by simpa only [capture] using hvsS)
         rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
-        exact inst vsS vs (hvs (hwP vs)) _ _ hm
+        exact inst vsS vs (hvs (hB.typing.wfc (hwP vs))) _ _ hm
 
 /-- An encoded expression evaluates, with enough fuel, to a value that relates to the value of
 the expression, and with no more fuel than it does when it has no operations of bags, where the

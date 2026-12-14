@@ -711,7 +711,7 @@ theorem no_input_solution_lamAppX (hO : O.Sound) {R : InputRead} (hTW : O.Typing
   rw [ftruthA] at hn
   obtain ⟨h1, h2⟩ := ftruth_all_pair hn
   -- the application has the value `c`
-  replace h2 := Inox.Truth.feval_sound_guarded hO (Inox.FMono.ftruth_bool h2
+  replace h2 := Inox.Truth.feval_sound_guarded hO hTW (Inox.FMono.ftruth_bool h2
     (fun _ hv => by
       rw [fevalA] at hv
       repeat' (first | (cases hv; exact ⟨_, rfl⟩) | (cases hv; done) | split at hv)))

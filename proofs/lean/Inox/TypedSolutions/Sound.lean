@@ -71,9 +71,9 @@ theorem no_typed_solution_tr {G : Graph} {O : Oracle} (sound : LogosSound) (hO :
         WitsV G O (progT R r L extra fe) (dataOf r) (sigsR r) (varsR r) (Env.Env [] bs) r) →
       ¬ Solution G O (progT R r L extra fe) (dataOf r) (varsR r)
         (queryOf r.tuples (appIds r) r.query) vs :=
-  fun vs hT hLv hWv => no_solution_of_reachedTrAtL sound hO hty hAccept hr hcheck htrust hsrc hapart hRf
+  fun vs hT hLv hWv => no_solution_of_reachedTrAtL sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf
     hG hU (Ls := []) hRr (fun _ => sigsR_app (by rw [Inox.termSteps_fns hr])) hX
-    vs (fun _ => hT.1.imp fun _ _ h => hO.det_true (hTW.wf h) h) (fun bs hbs => (hT.2 bs hbs).1) (fun _ _ _ h => by cases h)
+    vs (fun _ => hT.1.imp fun _ _ h => hTW.det hO (q := .has_type _ _ _ _) h) (fun bs hbs => (hT.2 bs hbs).1) (fun _ _ _ h => by cases h)
     (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
     (fun bs hbs e he => by
       have hsrc' := hsrc

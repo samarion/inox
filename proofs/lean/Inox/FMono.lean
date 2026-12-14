@@ -514,9 +514,9 @@ theorem fevalA_le {A A' : Asm} (hO : O.Sound) (hA : A.Le A') {n : Int} {env : En
 /-- What the truth at a depth says of a quantifier. -/
 theorem asmD_node_inv {g : Env → List Param → Expr → List Value → Depth} {env : Env}
     {ps : List Param} {b : Expr} {r : Bool} (h : asmD G O P (.node g) env ps b = some r) :
-    (r = false ∧ ∃ vs, O.WF (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) ∧ O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
+    (r = false ∧ ∃ vs, O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) ∧ O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
         ∃ m, ftinstanceA (asmD G O P (g (capture env (.Forall ps b)) ps b vs)) G O P m (capture env (.Forall ps b)) ps vs b = .Ok false) ∨
-      (r = true ∧ ∀ vs, (O.WF (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) → O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true) →
+      (r = true ∧ ∀ vs, (O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) → O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true) →
         ∃ m, ftinstanceA (asmD G O P (g (capture env (.Forall ps b)) ps b vs)) G O P m (capture env (.Forall ps b)) ps vs b = .Ok true) := by
   rw [asmD] at h
   dsimp only at h
@@ -528,7 +528,7 @@ theorem asmD_node_inv {g : Env → List Param → Expr → List Value → Depth}
 
 theorem asmD_node_false {g : Env → List Param → Expr → List Value → Depth} {env : Env}
     {ps : List Param} {b : Expr}
-    (h : ∃ vs, O.WF (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) ∧ O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
+    (h : ∃ vs, O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) ∧ O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
       ∃ m, ftinstanceA (asmD G O P (g (capture env (.Forall ps b)) ps b vs)) G O P m (capture env (.Forall ps b)) ps vs b = .Ok false) :
     asmD G O P (.node g) env ps b = some false := by
   rw [asmD]
@@ -537,7 +537,7 @@ theorem asmD_node_false {g : Env → List Param → Expr → List Value → Dept
 
 theorem asmD_node_true (hO : O.Sound) {g : Env → List Param → Expr → List Value → Depth}
     {env : Env} {ps : List Param} {b : Expr}
-    (h : ∀ vs, (O.WF (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) → O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true) →
+    (h : ∀ vs, (O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) → O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true) →
       ∃ m, ftinstanceA (asmD G O P (g (capture env (.Forall ps b)) ps b vs)) G O P m (capture env (.Forall ps b)) ps vs b = .Ok true) :
     asmD G O P (.node g) env ps b = some true := by
   rw [asmD]
@@ -664,7 +664,7 @@ theorem feval_depth (G : Graph) (O : Oracle) (P : Program) :
 other types than those of its parameters is, with some fuel. -/
 theorem asmC_true_iff (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr} :
     asmC G O P env ps b = some true ↔
-      ∀ vs, (O.WF (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) → O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true) →
+      ∀ vs, (O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) → O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true) →
         ∃ m, ftinstance G O P m (capture env (.Forall ps b)) ps vs b = .Ok true := by
   constructor
   · intro h
@@ -682,7 +682,7 @@ theorem asmC_true_iff (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr} :
 its parameters is, with some fuel. -/
 theorem asmC_false_iff (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr} :
     asmC G O P env ps b = some false ↔
-      ∃ vs, O.WF (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) ∧ O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
+      ∃ vs, O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) ∧ O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
         ∃ m, ftinstance G O P m (capture env (.Forall ps b)) ps vs b = .Ok false := by
   constructor
   · intro h
@@ -731,7 +731,7 @@ theorem feval_assume_inv {n : Int} {env : Env} {ps : List Param} {q b : Expr} {v
 /-- A quantifier holds where its instances at the values of the types of its parameters all
 evaluate to `true`. -/
 theorem asmC_true (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr}
-    (hw : ∀ vs, O.WF (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps))
+    (hw : ∀ vs, O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps))
     (h : ∀ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true →
       ∃ m, finstance G O P m (capture env (.Forall ps b)) ps vs b = .Ok (.BoolV true)) :
     asmC G O P env ps b = some true :=
@@ -740,7 +740,7 @@ theorem asmC_true (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr}
 /-- A quantifier fails where an instance at values of the types of its parameters evaluates to
 `false`. -/
 theorem asmC_false (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr}
-    (hw : ∀ vs, O.WF (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps))
+    (hw : ∀ vs, O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps))
     (h : ∃ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
       ∃ m, finstance G O P m (capture env (.Forall ps b)) ps vs b = .Ok (.BoolV false)) :
     asmC G O P env ps b = some false :=
@@ -749,10 +749,10 @@ theorem asmC_false (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr}
 /-- What the truth of a quantifier says of its instances. -/
 theorem asmC_inv (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr} {r : Bool}
     (h : asmC G O P env ps b = some r) :
-    (r = false ∧ ∃ vs, O.WF (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) ∧
+    (r = false ∧ ∃ vs, O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) ∧
         O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
         ∃ m, ftinstance G O P m (capture env (.Forall ps b)) ps vs b = .Ok false) ∨
-      (r = true ∧ ∀ vs, (O.WF (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) →
+      (r = true ∧ ∀ vs, (O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) →
           O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true) →
         ∃ m, ftinstance G O P m (capture env (.Forall ps b)) ps vs b = .Ok true) := by
   cases r with

@@ -152,13 +152,12 @@ theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
 /-- Where a universal quantifier is true, its body is true at each value of its type, in the
 program, in the models where the calls and the variables agree: whether or not the fields of the
 datatypes are refined, which `ev_forall` doesn't allow. -/
-theorem forall_at (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
+theorem forall_at (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hS : SigOk D S) (hPD : ProgData D P)
     {Γ : List (Id × Ty)} {x : Id} {T : Ty} {b : Expr} (hB : QBinder D S x T)
     (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
     (ih : ∀ m, Ev G O P D S m ((x, T) :: Γ) b .BooleanType) {env : Env} (hE : EnvTy D Γ env)
     (h : asmC G O P env [.Param x T] b = some true) {u : Value}
     (hu : O.has_type P (capture env (.Forall [.Param x T] (.BooleanLiteral true))) u T = true)
-    (hwu : O.WF (.has_type P (capture env (.Forall [.Param x T] (.BooleanLiteral true))) u T))
     {M : SmtModel} (hw : model_wf M)
     (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) :
     __smtx_model_eval (native_model_push M (nm x) (trT D T) (trV D u))
@@ -168,15 +167,15 @@ theorem forall_at (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   | Env tys vars =>
   rcases Inox.FLocal.asmC_inv hO h with ⟨e, -⟩ | ⟨-, h3⟩
   · cases e
-  have hpu : O.WF (.params_have_types P
+  have hpu : O.WFC (.params_have_types P
       (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) [u] [.Param x T]) →
       O.params_have_types P
       (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) [u] [.Param x T]
       = true := fun hwp => by
-    rw [hO.params_have_types _ _ _ _ hwp]
+    rw [(hTW.so hO).params_have_types _ _ _ _ hwp]
     simp only [hu, Bool.true_and]
     rw [hO.params_have_types _ _ _ _ (by wf_leaf)]
-  have huT : HasV D u T := hasV_of_has_type_w hO hS.data hPD hB hwu hu
+  have huT : HasV D u T := hasV_of_has_typeC hO hTW hS.data hPD hB hu
   obtain ⟨m, hi⟩ := h3 [u] hpu
   replace hi := Inox.FMono.ftinstance_bool hi
     (by rw [instance_one]; exact bool_of_ev (ih m) (envTy_bound hE huT))

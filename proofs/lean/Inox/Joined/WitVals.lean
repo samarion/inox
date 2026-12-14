@@ -350,9 +350,9 @@ theorem differ_at (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) (hTW : O.T
   have hra' := (Inox.FMono.fapply_mono_all hO (le_max_left m1 m2) _ _).ok hra
   have hrb' := (Inox.FMono.fapply_mono_all hO (le_max_right m1 m2) _ _).ok hrb
   have hHa : Has O P (.ClosureV ps b env) (cs.map .BoolV) ra :=
-    ⟨_, Inox.Truth.fapply_sound_guarded hO hra⟩
+    ⟨_, Inox.Truth.fapply_sound_guarded hO hTW hra⟩
   have hHb : Has O P (.ClosureV ps' b' env') (cs.map .BoolV) rb :=
-    ⟨_, Inox.Truth.fapply_sound_guarded hO hrb⟩
+    ⟨_, Inox.Truth.fapply_sound_guarded hO hTW hrb⟩
   have hBa : BaseV ra := hbf _ hvs0 ra hHa
   have hc := value_eq_rt (P := P) (fuel := max m1 m2) hO (hrf _ hvs0 ra hHa) (hrg _ hvs0 rb hHb)
   refine ⟨cs, hl, max m1 m2, ra, rb, hra', hrb', ?_⟩
@@ -730,7 +730,7 @@ theorem base_of_abase {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingW
     {cs : List Bool} (hl : cs.length = Ts.length) {m : Int} {r : Value}
     (h : fapply noGraph O P m v (cs.map .BoolV) = .Ok r) : BaseV r :=
   hv.2.2 _ (have_types_intOrBool (cs := []) (ss := []) hO hTW (ofTys_bools hTs hl) hv.1) r
-    ⟨m, Inox.Truth.fapply_sound_guarded hO h⟩
+    ⟨m, Inox.Truth.fapply_sound_guarded hO hTW h⟩
 
 /-- The values of a function value of `ABase` of Boolean parameters at lists of Booleans are of
 the type `U` where its values at arguments of its types are. -/
@@ -740,7 +740,7 @@ theorem rt_of_abase {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF 
     {cs : List Bool} (hl : cs.length = Ts.length) {m : Int} {r : Value}
     (h : fapply noGraph O P m v (cs.map .BoolV) = .Ok r) : RT U r :=
   hr _ (have_types_intOrBool (cs := []) (ss := []) hO hTW (ofTys_bools hTs hl) hv.1) r
-    ⟨m, Inox.Truth.fapply_sound_guarded hO h⟩
+    ⟨m, Inox.Truth.fapply_sound_guarded hO hTW h⟩
 
 /-- The applications that the input says have values do, for every list of Booleans of the
 length that `totalIn` checks. -/

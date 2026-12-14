@@ -162,7 +162,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
               · exact fun fuel _ => by simp [fevalA, lookup_var, env_vars]
             · cases hz
           -- the call of the function the invariant is lowered to gives `true`
-          obtain ⟨-, v', rv, B', -, hm⟩ := lowers_eval0 hO hF hC hG hApp hUn hUnT hLam hInl hRef
+          obtain ⟨-, v', rv, B', -, hm⟩ := lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hLam hInl hRef
             hMerge hBase hNT hS0 N.toNat hlow 0 _ _ hEnv
             (.inl rfl) N (Int.self_le_toNat N) _ (hN N (le_refl _))
           rw [vr_bool rv] at hm
@@ -200,7 +200,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
             cases E1
             simp only [feval_listA, fevalA, env_bind, env_vars, lookup_var, ← hsgn]
             exact hrN
-          exact ⟨n, fun qa hqa => Inox.Truth.feval_sound_guarded_with hO hqa hfe⟩
+          exact ⟨n, fun qa hqa => Inox.Truth.feval_sound_guarded_with hO hTW hqa hfe⟩
         · simp at hsig
       · cases hg
     · cases hg

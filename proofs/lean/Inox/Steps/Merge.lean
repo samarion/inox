@@ -26,7 +26,7 @@ def mergeCheck (_ : List Fact) (t t' : Expr) : Bool :=
       simplePs qs && (param_ids (.Param x T :: xr)).all (fun y => !(param_ids qs).contains y)
   | _ => false
 
-theorem mergeCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact}
+theorem mergeCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {Fs : List Fact}
     {t t' : Expr} (h : mergeCheck Fs t t' = true) :
     ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
       ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by
@@ -37,7 +37,7 @@ theorem mergeCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fa
     simp only [Bool.and_eq_true] at h
     obtain ⟨⟨⟨⟨he, hxr⟩, hin⟩, hqs⟩, hd⟩ := h
     rw [← exprEq_eq _ _ _ he]
-    exact qext hO hxr hin hqs (all_not_contains hd) (envInv b)
+    exact qext hO hTW hxr hin hqs (all_not_contains hd) (envInv b)
       (fun _ _ hS ws hws => by
         rw [Inox.FMono.ftruth_forall] at hS
         exact (Inox.FLocal.asmC_true_iff hO).1 hS ws

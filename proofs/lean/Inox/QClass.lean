@@ -67,6 +67,20 @@ theorem Oracle.DetC.unfold {q : Question} {β : Bool} (h : O.DetC S q β) :
   Oracle.DetC.induct (O.stepC S (O.DetC S))
     (fun _ _ hs => Oracle.stepC_mono (fun _ _ => Oracle.DetC.closed) hs) h
 
+/-- A question whose definition is that of a determined question, with all answers, is determined
+alike. -/
+theorem Oracle.DetC.of_rhs {q q' : Question} {β : Bool} (h : O.DetC S q β)
+    (e : ∀ qa, O.rhsWith qa q' = O.rhsWith qa q) : O.DetC S q' β :=
+  let ⟨E, hE, hf, hs⟩ := h.unfold
+  Oracle.DetC.closed ⟨E, hE, hf, fun qa hr he => (e qa).trans (hs qa hr he)⟩
+
+/-- A question whose definition is `true` wherever that of a question determined `true` is, is
+determined `true`. -/
+theorem Oracle.DetC.of_rhs_true {q q' : Question} (h : O.DetC S q true)
+    (e : ∀ qa, O.rhsWith qa q = true → O.rhsWith qa q' = true) : O.DetC S q' true :=
+  let ⟨E, hE, hf, hs⟩ := h.unfold
+  Oracle.DetC.closed ⟨E, hE, hf, fun qa hr he => e qa (hs qa hr he)⟩
+
 section
 variable (hS : Equivalence S)
   (hrhs : ∀ q q' qa, S q q' → Respecting S qa → O.rhsWith qa q = O.rhsWith qa q')

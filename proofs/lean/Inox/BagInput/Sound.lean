@@ -305,7 +305,7 @@ theorem elems_int (hO : O.Sound) {N : Inox.Bags.Names} {P : Program} (hTW : O.Ty
         (y := N.T) (by simp [bind_types, env_types, lookup_type])
         (Oracle.Det.leaf (β := prim_has_type v .IntegerType) fun _ _ => rfl)⟩ ?_
       cases rest <;> wf_leaf
-  rw [(hTW.so hO).params_have_types _ _ _ _ hw]
+  rw [(hTW.so hO).params_have_types _ _ _ _ (hTW.wfc hw)]
   cases vs with
   | nil => simp
   | cons v rest =>
@@ -342,7 +342,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
   simp only [sigEmpty, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hsig
   obtain ⟨⟨⟨⟨⟨⟨⟨hc, _⟩, _⟩, hs⟩, _⟩, hpc⟩, hm⟩, _⟩ := hsig
   exact {
-    sound := hO, names := hN, bags := hP, sort := hS, equals := hQ,
+    sound := hO, typing := hTW, names := hN, bags := hP, sort := hS, equals := hQ,
     h12 := h12, keyS := keyEq_int hO _, key := keyEq_int hO _, keyOS := keyEq_none _,
     keyO := keyEq_none _
     elems := elems_int hO hTW

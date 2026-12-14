@@ -217,7 +217,7 @@ theorem piExpr_holds (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S
   have haF := (Inox.FMono.feval_mono_all hO (le_max_left fuel 0) _ _).ok ha
   have hap : fapplyA (asmC noGraph O Ps) noGraph O Ps fuel v [.IntV n] = .Ok r0 := by
     rw [app_eval hx lit_eval] at ha; exact ha
-  have happ := Inox.Truth.fapply_sound_guarded hO hap
+  have happ := Inox.Truth.fapply_sound_guarded hO hTW hap
   cases a? with
   | none =>
     have hT' := piRef_none hpr; subst hT'

@@ -692,7 +692,7 @@ theorem apply_lam {O : Oracle} {P : Program} {x : Id} {b : Expr} {bs : List Bind
 /-- A solution of an input whose only constraint is that two lambdas differ, whose bodies have
 outcomes, gives a point where one gives a value and the other doesn't, or both give different
 values. -/
-theorem input_differ {O : Oracle} (hO : O.Sound) {R : InputRead} {x1 x2 : Id} {b1 b2 : Expr}
+theorem input_differ {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {R : InputRead} {x1 x2 : Id} {b1 b2 : Expr}
     (hq : R.query = [.Not (.Equals (.Lambda [.Param x1 .IntegerType] b1)
       (.Lambda [.Param x2 .IntegerType] b2))]) {D1 D2 : Out}
     (h1 : outOf (inFun R.funs) [(x1, (1, 0))] b1 = some D1)
@@ -702,7 +702,7 @@ theorem input_differ {O : Oracle} (hO : O.Sound) {R : InputRead} {x1 x2 : Id} {b
       (evalLP i D1.1 = true ∧ evalLP i D2.1 = true ∧ evalPV i D1.2 ≠ evalPV i D2.2) := by
   obtain ⟨_, _, bs, _, hs⟩ := hsol
   obtain ⟨n, hn⟩ := hs _ (by rw [hq]; exact List.mem_singleton_self _)
-  replace hn := Inox.Truth.feval_sound_guarded hO (Inox.FMono.ftruth_bool hn
+  replace hn := Inox.Truth.feval_sound_guarded hO hTW (Inox.FMono.ftruth_bool hn
     (fun _ hv => by first | exact feval_not_bool hv | exact feval_and_bool' hv))
   exfalso
   simp [eval, eval_bool, hO.value_eq] at hn
@@ -984,7 +984,7 @@ theorem lookup_snd {y p : Id} (hpy : p ≠ y) (c j : Int) :
 /-- The input has no solution: where the check holds of an input whose only constraint is that
 two lambdas differ and of the certificate, no values of its variables make the constraint
 evaluate to `true`, whatever the interpretations of its uninterpreted functions. -/
-theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked}
     {r : TermSteps} (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
     (hr : termSteps checked tups = .ok r)
@@ -1005,7 +1005,7 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     hreached⟩ := h
   have hΓ := varsShape_spec hΓ
   obtain ⟨ta, tb, hq⟩ := queryShape_spec hqs
-  obtain ⟨i, hi⟩ := input_differ hO (R := { R with interps := is }) (inputLams_spec hin) hl1 hl2
+  obtain ⟨i, hi⟩ := input_differ hO hTW (R := { R with interps := is }) (inputLams_spec hin) hl1 hl2
     vs hsol
   have hsrc' := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc'
@@ -1031,7 +1031,7 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     · rfl
   have hB : ∀ e ∈ r.equations, HasBody G P (sigOf e) (bodyOf e) := fun e he =>
     hasBody_of_eq [] (U := freeSigs r) (extra := []) (fe := R.funEq) hD hF hS' he (hGe e he)
-  have hns := no_solution_of_reachedA (G := G) (extra := []) (fe := R.funEq) sound hO hty hAccept hr hcheck htrust
+  have hns := no_solution_of_reachedA (G := G) (extra := []) (fe := R.funEq) sound hO hTW hty hAccept hr hcheck htrust
     hsrc hreached hGe
     ⟨(fun sg hsg => by
       refine Or.inl ⟨freeSigs_app (by rw [Inox.termSteps_fns hr]) sg hsg, Or.inr (Or.inl ?_)⟩
@@ -1370,7 +1370,7 @@ theorem no_input_solution_lamApp {O : Oracle} (hO : O.Sound) {R : InputRead} (hT
   simp only [List.map, bind_all] at hbs
   cases hbs
   obtain ⟨n, hn⟩ := hs _ (by rw [hq]; exact List.mem_singleton_self _)
-  replace hn := Inox.Truth.feval_sound_guarded hO (Inox.FMono.ftruth_bool hn
+  replace hn := Inox.Truth.feval_sound_guarded hO hTW (Inox.FMono.ftruth_bool hn
     (fun _ hv => by first | exact feval_not_bool hv | exact feval_and_bool' hv))
   simp only [eval, eval_and, eval_bool, env_vars, lookup_var, eval_list, dite_true] at hn
   generalize hlam : Value.ClosureV [Param.Param x .IntegerType] b

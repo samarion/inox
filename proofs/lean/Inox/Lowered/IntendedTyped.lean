@@ -386,7 +386,7 @@ end
 /-- The applications through the dispatchers of the closures of their types, to arguments of the
 types of the parameters, give results of the kinds of the dispatchers' results, which have
 lowerings. -/
-theorem appTyped_dom {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} (hF : FunTys Tg)
+theorem appTyped_dom {PW : Program} (hTW : O.TypingWF PW) {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} (hF : FunTys Tg)
     (hA : CodesAll C) (hD : DataKinds Ps S D)
     (hK : ∀ g ks k, S.apps g = some (ks, k) → ∀ As B, Tg g = some (.FunctionType As B) →
       KT Tg D k B) :
@@ -397,7 +397,7 @@ theorem appTyped_dom {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} (hF :
   rw [hT] at hT'
   cases hT'
   exact typed_kind hO hF hA hD (hK g ks k hg As B hT)
-    (typed_apply hO hwT hvs (Inox.Truth.fapply_sound_guarded hO hr))
+    (typed_apply hO hwT hvs (Inox.Truth.fapply_sound_guarded hO hTW hr))
 
 /-- A construction of a lowered constructor of a datatype of `D`, of fields of the types of the
 parameters of its constructor, is of the datatype. -/
@@ -518,14 +518,14 @@ end
 /-- Where the parameters of the types of the dispatchers are of types of their kinds without
 refinements, the applications through the dispatchers of the closures of their types are typed
 on all arguments of their kinds. -/
-theorem appTyped_plain {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} (hF : FunTys Tg)
+theorem appTyped_plain {PW : Program} (hTW : O.TypingWF PW) {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} (hF : FunTys Tg)
     (hA : CodesAll C) (hD : DataKinds Ps S D) (hDA : DataArgs Ps S D)
     (hK : ∀ g ks k, S.apps g = some (ks, k) → ∃ As B, Tg g = some (.FunctionType As B) ∧
       KTAs Tg D ks As ∧ KT Tg D k B) :
     AppTyped O Ps S C (TypedCd O Ps env Tg) anyDom := by
   intro g ks k hg w hw vs hvs _ fuel r hr
   obtain ⟨As, B, hT, hks, hk⟩ := hK g ks k hg
-  refine appTyped_dom hO hF hA hD (fun g' ks' k' hg' As' B' hT' => ?_) g ks k hg w hw vs hvs
+  refine appTyped_dom hO hTW hF hA hD (fun g' ks' k' hg' As' B' hT' => ?_) g ks k hg w hw vs hvs
     ⟨As, B, hT, hO.det (have_typed hO hDA hks hvs)⟩ fuel r hr
   obtain ⟨As2, B2, hT2, -, hk2⟩ := hK g' ks' k' hg'
   rw [hT'] at hT2
