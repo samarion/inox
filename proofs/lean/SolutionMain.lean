@@ -572,8 +572,8 @@ def closDiag (r : TermSteps) : List String := Id.run do
       let headOk := cands.filter fun t =>
         decide (smtHead t = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)
       let codeArg := headOk.filter fun t => decide ((smtArgs t).head? = some (.UConst (nm c) (trT D C)))
-      let vals := cands.filterMap fun t => closValClause D S call Γ q.2 e t
-      let ft := failT D S call (fun _ _ => none) (xs ++ q.2) (bodyOf e)
+      let vals := cands.filterMap fun t => closValClause D S call (lamAppOf D S call Γ Lc) Γ q.2 e t
+      let ft := failT D S call (lamAppOf D S call Γ Lc xs) (xs ++ q.2) (bodyOf e)
       let first := match codeArg.head? with
         | some t =>
           s!"len {decide (xs.length = (smtArgs t).tail.length)} " ++

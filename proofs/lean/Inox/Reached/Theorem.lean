@@ -147,13 +147,6 @@ theorem codeOf_some {Γ : List (Id × Ty)} {e : Equation} {p : Id × Ty} (h : co
       cases h
   · cases h
 
-theorem codeOf_of {Γ : List (Id × Ty)} {e : Equation} {c : Id} {C : Ty} {xs : List (Id × Ty)}
-    (hps : (sigOf e).params = (c, C) :: xs) (hn : Γ.lookup c = none) :
-    codeOf Γ e = some (c, C) := by
-  unfold codeOf
-  rw [hps]
-  simp [hn]
-
 theorem codesOf_cons (Γ : List (Id × Ty)) (e : Equation) (es : List Equation) :
     codesOf Γ (e :: es) = (codeOf Γ e).toList ++ codesOf Γ es := by
   cases h : codeOf Γ e <;> simp [codesOf, List.filterMap_cons, h]
