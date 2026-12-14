@@ -68,8 +68,9 @@ trait TemplateGenerator { self: Templates =>
 
   /** Whether the type of the result of the Boolean function `tfd` says what its result is, of every
     * call: `{ r | r == p }`, where `p` doesn't call `tfd` back and the typing holds of all arguments
-    * (see [[typingByTruth]]). The solver then reasons with `p` and `!p` where the call holds and
-    * where it doesn't, and defers the unfolding of the body, which only computes
+    * (see [[typingByTruth]]), and its calls never fail (see [[PartialFunctions.neverFails]]), which
+    * holds of all calls without partial functions. The solver then reasons with `p` and `!p` where
+    * the call holds and where it doesn't, and defers the unfolding of the body, which only computes
     * the same result (as the equalities of bags and sets do, recursively, so that they evaluate):
     * unfolding it would add the clauses of a second definition to every check. The calls, which
     * include the polar calls of the equivalences of quotients that their equalities make, are only
@@ -78,7 +79,7 @@ trait TemplateGenerator { self: Templates =>
     * quantifier's matchers don't reach. A model that the types allow is otherwise a model of the
     * bodies too, since the types say what their results are. The evaluator still runs the body. */
   private val exactlyTypedCache: MutableMap[Identifier, Boolean] = MutableOrderedMap.empty
-  protected def exactlyTyped(tfd: TypedFunDef): Boolean = !modes.partialFunctions &&
+  protected def exactlyTyped(tfd: TypedFunDef): Boolean = neverFails(Defined(tfd)) &&
     exactlyTypedCache.getOrElseUpdate(tfd.id, getFunction(tfd.id).returnType match {
       case RefinementType(r, pred) if r.getType == BooleanType() =>
         val fd = getFunction(tfd.id)
