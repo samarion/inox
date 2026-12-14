@@ -180,6 +180,44 @@ theorem lam_fails (hO : O.Sound) (hS : SigOk D S) {M : SmtModel}
     · rw [Inox.Bridge.fapply_closure hbs hn] at ha
       exact hB _ _ ha
 
+variable (G O P D) in
+/-- Function values of the type of the first parameter of the dispatcher `s` that have the same
+results at every list of arguments and every fuel have the same code: the coding of extensional
+function equality, where equal lambdas are those that apply alike. -/
+def CodeExt (s : Sig) : Prop :=
+  ∀ T f g, s.params.head?.map Prod.snd = some T → HasV D f T → HasV D g T →
+    (∀ n vs, fapply G O P n f vs = fapply G O P n g vs) → trV D f = trV D g
+
+/-- **LambdaEquality, extensional.** Two lambdas with the same dispatcher, parameters and body,
+whose closures capture the same values, have the same code, where the coding is extensional
+(`CodeExt`): a lambda's value is its body over what it captures. -/
+theorem lam_eq_ext {M : SmtModel}
+    {Γ1 Γ2 : List (Id × Ty)} {tys1 tys2 : List TypeBinding} {vars1 vars2 : List Binding}
+    {e1 e2 : Equation}
+    (hL1 : LamAt D S Γ1 (.Env tys1 vars1) M e1) (hL2 : LamAt D S Γ2 (.Env tys2 vars2) M e2)
+    (hext : ∀ s ∈ S, s.app = true → s.name = (sigOf e1).name → CodeExt G O P D s)
+    {c1 c2 : Id} {C : Ty} {xs : List (Id × Ty)}
+    (hps1 : (sigOf e1).params = (c1, C) :: xs) (hps2 : (sigOf e2).params = (c2, C) :: xs)
+    (hbody : bodyOf e1 = bodyOf e2)
+    (hcap : capture (.Env tys1 vars1) (.Lambda (lamParams xs) (bodyOf e1)) =
+      capture (.Env tys2 vars2) (.Lambda (lamParams xs) (bodyOf e1))) :
+    __smtx_model_eval M (.UConst (nm c1) (trT D C)) =
+      __smtx_model_eval M (.UConst (nm c2) (trT D C)) := by
+  obtain ⟨c, C', xs', s, hps0, hs, happ, hsn, hsp, -, -, -, -, -, -, -, hclo1, hcM1, -⟩ := hL1
+  rw [hps1] at hps0
+  simp only [List.cons.injEq, Prod.mk.injEq] at hps0
+  obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hps0
+  obtain ⟨c', C'', xs'', -, hps0', -, -, -, -, -, -, -, -, -, -, -, hclo2, hcM2, -⟩ := hL2
+  rw [hps2] at hps0'
+  simp only [List.cons.injEq, Prod.mk.injEq] at hps0'
+  obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hps0'
+  rw [hcM1, hcM2]
+  rw [← hbody] at hclo2 ⊢
+  refine hext s hs happ hsn C _ _
+    (by have h := congrArg List.head? hsp; rw [hps1] at h; simpa [List.head?_map] using h) hclo1 hclo2 fun n vs => ?_
+  rw [← Inox.FLocal.fapply_capture Inox.FLocal.asmC_local n tys1 vars1,
+    ← Inox.FLocal.fapply_capture Inox.FLocal.asmC_local n tys2 vars2, hcap]
+
 end LamUnfold
 
 end Inox.Rules
