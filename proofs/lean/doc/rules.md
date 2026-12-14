@@ -191,6 +191,13 @@ statements, in `Inox/Rules/Complete/`.
   `no_agreeing_model_of_accept_calls` concludes that no agreeing model satisfies the base, given
   the facts in the models where the targets mean their calls. `enables_fact_sem` covers an
   `Enables` fact `(=> b c)` of a target that holds where its calls do.
+- The targets have mixed meanings (`mixMeans`): a target that a cyclic fact `(=> b c)` names
+  (`cycTargets`) means its calls, and any other means its blocker, so its step keeps `Step.Only`
+  (`OnlyNC`) for the paths of `Reached`. The top-level theorems take `RulesGood` and trust the facts
+  outside `coveredMix`, which adds the cyclic facts that `cyclicFactB` shows when `enablesCheck`
+  holds (`no_agreeing_model_of_accept_rules`); inox-solution counts them the same way. On
+  answers-main this removes every trusted Enables fact but those of refined-boolean-results #5,
+  where `enablesCheck` fails.
 - `Inox/Rules/Equality.lean`: the equality rules under `EqLaws` (two parameters of one type;
   reflexive and transitive up to the translation of values, symmetric). `symmetry_fact_sem`
   proves a `Symmetry` clause from the start of the equality's template, which guards its call;
