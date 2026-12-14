@@ -540,8 +540,8 @@ theorem appCongr_classes (hO : O.Sound) (hR : O.Respects) (hF : Faithful S.kinds
     (Inox.FMono.fapply_mono_all hO (Int.le_max_left _ _) w1 vs1).ok hr1
   have m2 : fapply noGraph O Ps (max fuel1 fuel2) w2 vs2 = .Ok r2 :=
     (Inox.FMono.fapply_mono_all hO (Int.le_max_right _ _) w2 vs2).ok hr2
-  replace m1 := Inox.FMono.fapply_sound m1
-  replace m2 := Inox.FMono.fapply_sound m2
+  replace m1 := Inox.Truth.fapply_sound_guarded hO m1
+  replace m2 := Inox.Truth.fapply_sound_guarded hO m2
   have hs := (Inox.Classes.apply_same (P := Ps) hR (max fuel1 fuel2) hw hv).rr
   rw [m1, m2] at hs
   have hs' : Same r1 r2 := hs

@@ -586,20 +586,20 @@ theorem rhs_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Value
         erase (O.resolve (env_types (.Env tys v2)) b) := (ep_type hO tys hps).2
     apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
     case scalar => scalar_tac
-    case set bt xs ys hxs =>
+    case set bt bu xs ys hb hxs =>
       rw [e, qe_eq hqa (.all_have_type hxs ⟨tys, v1, v2, rho, rfl, rfl, hG⟩)]
       rw [Bool.eq_iff_iff]
-      simp only [Bool.and_eq_true, decide_eq_true_eq, distinct_eq' hR P hxs]
+      simp only [Bool.and_eq_true, decide_eq_true_eq, distinct_eq' hR P hxs, hb]
   case BagType.BagType a b =>
     obtain ⟨ps, hps, -⟩ := id hG
     have e : erase (O.resolve (env_types (.Env tys v1)) a) =
         erase (O.resolve (env_types (.Env tys v2)) b) := (ep_type hO tys hps).2
     apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
     case scalar => scalar_tac
-    case bag bt xs ys hxs =>
+    case bag bt bu xs ys hb hxs =>
       rw [e, qe_eq hqa (.bag_has_type hxs ⟨tys, v1, v2, rho, rfl, rfl, hG⟩)]
       rw [Bool.eq_iff_iff]
-      simp only [Bool.and_eq_true, decide_eq_true_eq, distinct_eq' hR P (bag_elems_ev hxs)]
+      simp only [Bool.and_eq_true, decide_eq_true_eq, distinct_eq' hR P (bag_elems_ev hxs), hb]
   case MapType.MapType a c b d =>
     obtain ⟨h1, h2⟩ := G.join_iff.1 hG
     obtain ⟨_, hp1, -⟩ := id h1
@@ -610,11 +610,11 @@ theorem rhs_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Value
         erase (O.resolve (env_types (.Env tys v2)) d) := (ep_type hO tys hp2).2
     apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
     case scalar => scalar_tac
-    case map kt vt xs ys dd de hxs hd =>
+    case map kt vt kt2 vt2 xs ys dd de hk hvt hxs hd =>
       rw [e1, e2, qe_eq hqa (.has_type hd ⟨tys, v1, v2, rho, rfl, rfl, h2⟩),
         qe_eq hqa (.map_has_type hxs ⟨tys, v1, v2, rho, rfl, rfl, hG0⟩)]
       rw [Bool.eq_iff_iff]
-      simp only [Bool.and_eq_true, decide_eq_true_eq, distinct_eq' hR P (map_keys_ev hxs)]
+      simp only [Bool.and_eq_true, decide_eq_true_eq, distinct_eq' hR P (map_keys_ev hxs), hk, hvt]
   case FunctionType.FunctionType ts a us b =>
     obtain ⟨h1, -⟩ := G.join_iff.1 hG
     obtain ⟨_, hp1, -⟩ := id h1
@@ -843,14 +843,14 @@ theorem rhs_has_shape (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Valu
   case SetType.SetType a b =>
     apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
     case scalar => scalar_tac
-    case set bt xs ys hxs =>
+    case set bt bu xs ys hb hxs =>
       rw [qe_eq hqa (.all_have_shape hxs ⟨tys, v1, v2, rho, _, rfl, rfl, hm⟩)]
       rw [Bool.eq_iff_iff]
       simp only [Bool.and_eq_true, decide_eq_true_eq, distinct_eq' hR P hxs]
   case BagType.BagType a b =>
     apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
     case scalar => scalar_tac
-    case bag bt xs ys hxs =>
+    case bag bt bu xs ys hb hxs =>
       rw [qe_eq hqa (.bag_has_shape hxs ⟨tys, v1, v2, rho, _, rfl, rfl, hm⟩)]
       rw [Bool.eq_iff_iff]
       simp only [Bool.and_eq_true, decide_eq_true_eq, distinct_eq' hR P (bag_elems_ev hxs)]
@@ -858,7 +858,7 @@ theorem rhs_has_shape (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Valu
     obtain ⟨_, _, h1, h2, -⟩ := join_some hm
     apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
     case scalar => scalar_tac
-    case map kt vt xs ys dd de hxs hd =>
+    case map kt vt kt2 vt2 xs ys dd de hk hvt hxs hd =>
       rw [qe_eq hqa (.has_shape hd ⟨tys, v1, v2, rho, _, rfl, rfl, h2⟩),
         qe_eq hqa (.map_has_shape hxs ⟨tys, v1, v2, rho, _, rfl, rfl, hm0⟩)]
       rw [Bool.eq_iff_iff]

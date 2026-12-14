@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered.Intended
 import Inox.Lowered.TypedApply
+import Inox.Truth
 
 namespace Inox.Lowered
 
@@ -14,7 +15,7 @@ The function values of the code kind of a dispatcher `g` are the closures of the
 parameters of `Tg g`, they give results of its result type (`typed_apply`), which are of the
 kind of the dispatcher's result where that kind is the one of the type (`KT`), and have lowerings
 where every closure has a code (`appTyped_dom`). A value of an application of the evaluator of the
-proofs is one of the semantics (`Inox.FMono.fapply_sound`), so no purity of the closures is
+proofs is one of the semantics (`Inox.Truth.fapply_sound_guarded`), so no purity of the closures is
 needed. The domain typing comes from the guards of the
 query, so the theorem is about the arguments of the domain `typedDom`. Where the parameters are
 of types without refinements whose values are those of their kinds (`KTA`), the kinds give the
@@ -396,7 +397,7 @@ theorem appTyped_dom {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} (hF :
   rw [hT] at hT'
   cases hT'
   exact typed_kind hO hF hA hD (hK g ks k hg As B hT)
-    (typed_apply hO hwT hvs (Inox.FMono.fapply_sound hr))
+    (typed_apply hO hwT hvs (Inox.Truth.fapply_sound_guarded hO hr))
 
 /-- A construction of a lowered constructor of a datatype of `D`, of fields of the types of the
 parameters of its constructor, is of the datatype. -/
