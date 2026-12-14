@@ -1242,13 +1242,77 @@ noncomputable def Oracle.intended : Oracle := Oracle.base.withAnswers Oracle.bas
 theorem Oracle.intended_sound : Oracle.intended.Sound :=
   Oracle.sound_detAnswer Oracle.base_soundRest
 
-/-- The oracle of the semantics decides the assumptions of equivalent propositions alike.
+/-- A chain of equivalences joins with a chain from its end. -/
+theorem equiv_chain_trans {a b c : Value} {vs ws : List Value} (h1 : equiv_chain a vs b = true)
+    (h2 : equiv_chain b ws c = true) : equiv_chain a (vs ++ b :: ws) c = true := by
+  induction vs generalizing a with
+  | nil => simp only [equiv_chain, List.nil_append, Bool.and_eq_true] at h1 ⊢; exact ⟨h1, h2⟩
+  | cons u rest ih =>
+    simp only [equiv_chain, List.cons_append, Bool.and_eq_true] at h1 ⊢
+    exact ⟨h1.1, ih h1.2⟩
 
-TODO: the open obligation of guarded evaluation. Determination is the same for equivalent
-questions of assumptions, as a value is found only where the assumptions on its path hold. -/
+/-- A chain of equivalences read backwards. -/
+theorem equiv_chain_symm {a b : Value} {vs : List Value} (h : equiv_chain a vs b = true) :
+    ∃ ws, equiv_chain b ws a = true := by
+  induction vs generalizing a with
+  | nil => exact ⟨[], by simp only [equiv_chain, Bool.or_eq_true] at h ⊢; exact h.symm⟩
+  | cons u rest ih =>
+    simp only [equiv_chain, Bool.and_eq_true] at h
+    obtain ⟨ws, hw⟩ := ih h.2
+    refine ⟨ws ++ [u], ?_⟩
+    exact equiv_chain_trans hw (by simp only [equiv_chain, Bool.or_eq_true] at h ⊢; exact h.1.symm)
+
+/-- The propositions of a class: those that a chain joins to it. -/
+theorem equiv_chain_class {a b : Value} (hab : equiv_value a b = true) (c : Value) :
+    (∃ vs, equiv_chain a vs c = true) ↔ (∃ vs, equiv_chain b vs c = true) := by
+  have hba : equiv_chain b [] a = true := by simp [equiv_chain, hab]
+  have hab' : equiv_chain a [] b = true := by simp [equiv_chain, hab]
+  exact ⟨fun ⟨_, h⟩ => ⟨_, equiv_chain_trans hba h⟩, fun ⟨_, h⟩ => ⟨_, equiv_chain_trans hab' h⟩⟩
+
+/-- Questions with the same definitions are given the same answer by determination. -/
+theorem Oracle.detAnswer_of_rhs {O : Oracle} {q q' : Question}
+    (e : ∀ qa, O.rhsWith qa q' = O.rhsWith qa q) : O.detAnswer q' = O.detAnswer q := by
+  by_cases h : ∃ β, O.Det q β
+  · obtain ⟨β, hb⟩ := h
+    rw [Oracle.detAnswer_eq hb, Oracle.detAnswer_eq (hb.of_rhs e)]
+  · have h' : ¬∃ β, O.Det q' β := fun ⟨β, hb⟩ => h ⟨β, hb.of_rhs fun qa => (e qa).symm⟩
+    unfold Oracle.detAnswer
+    rw [dif_neg h, dif_neg h']
+
+/-- The oracle of the semantics decides the assumptions of equivalent propositions alike: their
+definitions range over the same class of propositions. -/
 theorem Oracle.intended_respects_assumption : ∀ P env p env2 q,
     respects_assumption Oracle.intended P env p env2 q = true := by
-  sorry
+  intro P env p env2 q
+  simp only [respects_assumption, Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true,
+    decide_eq_true_eq]
+  by_cases hpq : equiv_value (.PropV p env) (.PropV q env2) = true
+  · right
+    have hc := equiv_chain_class hpq
+    refine ⟨?_, ?_⟩
+    · show Oracle.base.detAnswer (.assumption_holds P env p) =
+        Oracle.base.detAnswer (.assumption_holds P env2 q)
+      refine (Oracle.detAnswer_of_rhs fun qa => ?_).symm
+      simp only [Oracle.rhsWith, decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq]
+      constructor
+      · rintro ⟨vs, e2, q2, n, v, hv, rest⟩
+        obtain ⟨ws, hw⟩ := (hc (.PropV q2 e2)).2 ⟨vs, hv⟩
+        exact ⟨ws, e2, q2, n, v, hw, rest⟩
+      · rintro ⟨vs, e2, q2, n, v, hv, rest⟩
+        obtain ⟨ws, hw⟩ := (hc (.PropV q2 e2)).1 ⟨vs, hv⟩
+        exact ⟨ws, e2, q2, n, v, hw, rest⟩
+    · show Oracle.base.detAnswer (.assumption_fails P env p) =
+        Oracle.base.detAnswer (.assumption_fails P env2 q)
+      refine (Oracle.detAnswer_of_rhs fun qa => ?_).symm
+      simp only [Oracle.rhsWith, decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq]
+      constructor
+      · rintro ⟨vs, e2, q2, n, v, hv, rest⟩
+        obtain ⟨ws, hw⟩ := (hc (.PropV q2 e2)).2 ⟨vs, hv⟩
+        exact ⟨ws, e2, q2, n, v, hw, rest⟩
+      · rintro ⟨vs, e2, q2, n, v, hv, rest⟩
+        obtain ⟨ws, hw⟩ := (hc (.PropV q2 e2)).1 ⟨vs, hv⟩
+        exact ⟨ws, e2, q2, n, v, hw, rest⟩
+  · left; simpa using hpq
 
 /-- The oracle of the semantics answers alike on equivalent values. -/
 theorem Oracle.intended_respects : Oracle.intended.Respects :=
