@@ -4282,11 +4282,11 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
       simp only [Oracle.rhsWith]
       refine decide_eq_true (fun vs fuel' r => ?_)
       simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
-      by_cases ha : apply O P true fuel' (.ClosureV (witParams Ts) wu (capture env (.Lambda (witParams Ts) wu))) vs = .Ok r
+      by_cases ha : apply_with O qa P true fuel' (.ClosureV (witParams Ts) wu (capture env (.Lambda (witParams Ts) wu))) vs = .Ok r
       · right
         cases env with
         | Env tys vars =>
-        simp only [capture, apply] at ha
+        simp only [capture, apply_with, baseWitness_eval_with hu] at ha
         split at ha
         · cases ha
         · split at ha

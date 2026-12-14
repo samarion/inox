@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Reached.Sound
 import Inox.FSound
+import Inox.Truth
 
 /-!
 # The functions whose calls give values
@@ -1037,7 +1038,7 @@ theorem invRef_key (hO : O.Sound) (hD : DataOk D) (hS : SigOk D S)
     cases E'
     simp only [feval_listA, fevalA, env_bind, env_vars, lookup_var, ↓reduceIte, ← hsgn]
     exact hrN
-  have hev := Inox.FMono.feval_sound hfe
+  have hev := Inox.Truth.feval_sound_guarded hO hfe
   have hrw : r = w := by
     have := eval_det hO (by rw [hev]; simp) (by rw [hfuel]; simp)
     rw [hev, hfuel] at this

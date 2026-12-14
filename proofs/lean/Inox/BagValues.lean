@@ -62,21 +62,21 @@ variable {O : Oracle} {P : Program} {N : Names} {inv bi eq : Id}
 
 /-- The invariant of the encoder's datatype holds of a `Node`, of a `Leaf` and of an `Elem` of a
 multiplicity that is not negative. -/
-theorem inv_call (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi eq P) (tps : List Ty)
+theorem inv_call (qa : Question → Bool) (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi eq P) (tps : List Ty)
     (tenv : List TypeBinding) {v : Value}
     (hv : (∃ tv args, v = .ADTV N.node tv args) ∨ (∃ tv, v = .ADTV N.leaf tv []) ∨
       ∃ tv k n, v = .ADTV N.elem tv [k, .IntV n] ∧ 0 ≤ n) :
-    call O P true 1 inv tps tenv [v] = .Ok (.BoolV true) := by
+    call_with O qa P true 1 inv tps tenv [v] = .Ok (.BoolV true) := by
   cases P with
   | Program fs cs ss is eqs _ =>
   obtain ⟨hinv, -, -⟩ := hS
   obtain ⟨-, -, helem⟩ := hP
-  rw [call, dite_eq_right_of_eq_false (eq_false (by omega))]
+  rw [call_with, dite_eq_right_of_eq_false (eq_false (by omega))]
   simp only [hinv, bind_all, invBody]
   rcases hv with ⟨tv, args, rfl⟩ | ⟨tv, rfl⟩ | ⟨tv, k, n, rfl, hn⟩
-  · simp [eval, eval_or, eval_bool, lookup_var, env_vars, hN.node_elem, hN.node_elem.symm]
-  · simp [eval, eval_or, eval_bool, lookup_var, env_vars, hN.elem_leaf, hN.elem_leaf.symm]
-  · simp [eval, eval_or, eval_bool, lookup_var, env_vars, helem, select_field, hN.key_value,
+  · simp [eval_with, eval_or_with, eval_bool_with, lookup_var, env_vars, hN.node_elem, hN.node_elem.symm]
+  · simp [eval_with, eval_or_with, eval_bool_with, lookup_var, env_vars, hN.elem_leaf, hN.elem_leaf.symm]
+  · simp [eval_with, eval_or_with, eval_bool_with, lookup_var, env_vars, helem, select_field, hN.key_value,
       arith_le, arith_lt, Int.not_lt.2 hn]
 
 open Classical in
@@ -88,7 +88,7 @@ theorem inv_det (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi eq P
   Oracle.Det.step fun qa _ => by
     simp only [Oracle.rhsWith]
     exact decide_eq_true ⟨1, .BoolV true, by
-      simp [inv_call (O := O) hN hP hS tps tenv hv, value_holds_with]⟩
+      simp [inv_call (O := O) _ hN hP hS tps tenv hv, value_holds_with]⟩
 
 theorem inv_holds (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi eq P)
     (tps : List Ty) (tenv : List TypeBinding) {v : Value}

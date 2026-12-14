@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.FSound
+import Inox.MonoWith
 
 /-!
 # The truth of the proofs is the truth of the oracle
@@ -44,7 +45,7 @@ def VD (O : Oracle) (P : Program) (v : Value) (r : Bool) : Prop :=
 
 section
 open Classical
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {qa : Question → Bool}
 
 theorem vd_bool (b : Bool) : VD O P (.BoolV b) b := fun _ _ => ⟨rfl, rfl⟩
 
@@ -54,16 +55,16 @@ theorem vd_prop {t : Expr} {env : Env} {r : Bool} (h : PD O P env t r) :
 
 /-- Whether a value of an evaluation that has one has a property: whether its value has it. -/
 theorem ex_eval_eq (hO : O.Sound) {n : Int} {env : Env} {e : Expr} {v : Value}
-    (hv : eval O P true n env e = .Ok v) (f : Value → Bool) :
+    (hv : eval_with O qa P true n env e = .Ok v) (f : Value → Bool) :
     decide (∃ (fuel : Int) (w : Value),
-      (decide (eval O P true fuel env e = .Ok w) && f w) = true) = f v := by
+      (decide (eval_with O qa P true fuel env e = .Ok w) && f w) = true) = f v := by
   have key : (∃ (fuel : Int) (w : Value),
-      (decide (eval O P true fuel env e = .Ok w) && f w) = true) ↔ f v = true := by
+      (decide (eval_with O qa P true fuel env e = .Ok w) && f w) = true) ↔ f v = true := by
     constructor
     · rintro ⟨fuel, w, h⟩
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨h1, h2⟩ := h
-      have := Inox.Bridge.eval_det hO (by rw [h1]; simp) (by rw [hv]; simp)
+      have := Inox.BridgeWith.eval_det hO (by rw [h1]; simp) (by rw [hv]; simp)
       rw [h1, hv] at this
       cases this
       exact h2
@@ -76,19 +77,19 @@ theorem ex_eval_eq (hO : O.Sound) {n : Int} {env : Env} {e : Expr} {v : Value}
 /-- Whether the values of two evaluations that have one, at a common fuel, have a property:
 whether their values have it. -/
 theorem ex_eval2_eq (hO : O.Sound) {n : Int} {env : Env} {l r : Expr} {a b : Value}
-    (hl : eval O P true n env l = .Ok a) (hr : eval O P true n env r = .Ok b) (f : Value → Value → Bool) :
+    (hl : eval_with O qa P true n env l = .Ok a) (hr : eval_with O qa P true n env r = .Ok b) (f : Value → Value → Bool) :
     decide (∃ (fuel : Int) (x : Value) (y : Value),
-      ((decide (eval O P true fuel env l = .Ok x) && decide (eval O P true fuel env r = .Ok y)) && f x y)
+      ((decide (eval_with O qa P true fuel env l = .Ok x) && decide (eval_with O qa P true fuel env r = .Ok y)) && f x y)
         = true) = f a b := by
   have key : (∃ (fuel : Int) (x : Value) (y : Value),
-      ((decide (eval O P true fuel env l = .Ok x) && decide (eval O P true fuel env r = .Ok y)) && f x y)
+      ((decide (eval_with O qa P true fuel env l = .Ok x) && decide (eval_with O qa P true fuel env r = .Ok y)) && f x y)
         = true) ↔ f a b = true := by
     constructor
     · rintro ⟨fuel, x, y, h⟩
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨⟨h1, h2⟩, h3⟩ := h
-      have e1 := Inox.Bridge.eval_det hO (by rw [h1]; simp) (by rw [hl]; simp)
-      have e2 := Inox.Bridge.eval_det hO (by rw [h2]; simp) (by rw [hr]; simp)
+      have e1 := Inox.BridgeWith.eval_det hO (by rw [h1]; simp) (by rw [hl]; simp)
+      have e2 := Inox.BridgeWith.eval_det hO (by rw [h2]; simp) (by rw [hr]; simp)
       rw [h1, hl] at e1
       rw [h2, hr] at e2
       cases e1
@@ -103,20 +104,20 @@ theorem ex_eval2_eq (hO : O.Sound) {n : Int} {env : Env} {l r : Expr} {a b : Val
 /-- Whether the value of an expression is in the set of another, for evaluations that have
 values: whether that value is in that set. -/
 theorem ex_eval_set_eq (hO : O.Sound) {n : Int} {env : Env} {l r : Expr} {a : Value} {base : Ty}
-    {xs : List Value} (hl : eval O P true n env l = .Ok a) (hr : eval O P true n env r = .Ok (.SetV base xs))
+    {xs : List Value} (hl : eval_with O qa P true n env l = .Ok a) (hr : eval_with O qa P true n env r = .Ok (.SetV base xs))
     (f : List Value → Value → Bool) :
     decide (∃ (fuel : Int) (x : Value) (b : Ty) (ys : List Value),
-      ((decide (eval O P true fuel env l = .Ok x) && decide (eval O P true fuel env r = .Ok (.SetV b ys))) &&
+      ((decide (eval_with O qa P true fuel env l = .Ok x) && decide (eval_with O qa P true fuel env r = .Ok (.SetV b ys))) &&
         f ys x) = true) = f xs a := by
   have key : (∃ (fuel : Int) (x : Value) (b : Ty) (ys : List Value),
-      ((decide (eval O P true fuel env l = .Ok x) && decide (eval O P true fuel env r = .Ok (.SetV b ys))) &&
+      ((decide (eval_with O qa P true fuel env l = .Ok x) && decide (eval_with O qa P true fuel env r = .Ok (.SetV b ys))) &&
         f ys x) = true) ↔ f xs a = true := by
     constructor
     · rintro ⟨fuel, x, b, ys, h⟩
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨⟨h1, h2⟩, h3⟩ := h
-      have e1 := Inox.Bridge.eval_det hO (by rw [h1]; simp) (by rw [hl]; simp)
-      have e2 := Inox.Bridge.eval_det hO (by rw [h2]; simp) (by rw [hr]; simp)
+      have e1 := Inox.BridgeWith.eval_det hO (by rw [h1]; simp) (by rw [hl]; simp)
+      have e2 := Inox.BridgeWith.eval_det hO (by rw [h2]; simp) (by rw [hr]; simp)
       rw [h1, hl] at e1
       rw [h2, hr] at e2
       cases e1
@@ -131,21 +132,21 @@ theorem ex_eval_set_eq (hO : O.Sound) {n : Int} {env : Env} {l r : Expr} {a : Va
 /-- Whether the value of an expression, a set, is a subset of the set of another, for evaluations
 that have these values: whether that set is a subset of that one. -/
 theorem ex_eval_sets_eq (hO : O.Sound) {n : Int} {env : Env} {l r : Expr} {b1 b2 : Ty}
-    {xs ys : List Value} (hl : eval O P true n env l = .Ok (.SetV b1 xs))
-    (hr : eval O P true n env r = .Ok (.SetV b2 ys)) (f : List Value → List Value → Bool) :
+    {xs ys : List Value} (hl : eval_with O qa P true n env l = .Ok (.SetV b1 xs))
+    (hr : eval_with O qa P true n env r = .Ok (.SetV b2 ys)) (f : List Value → List Value → Bool) :
     decide (∃ (fuel : Int) (c1 : Ty) (xs' : List Value) (c2 : Ty) (ys' : List Value),
-      ((decide (eval O P true fuel env l = .Ok (.SetV c1 xs')) &&
-        decide (eval O P true fuel env r = .Ok (.SetV c2 ys'))) && f xs' ys') = true) = f xs ys := by
+      ((decide (eval_with O qa P true fuel env l = .Ok (.SetV c1 xs')) &&
+        decide (eval_with O qa P true fuel env r = .Ok (.SetV c2 ys'))) && f xs' ys') = true) = f xs ys := by
   have key : (∃ (fuel : Int) (c1 : Ty) (xs' : List Value) (c2 : Ty) (ys' : List Value),
-      ((decide (eval O P true fuel env l = .Ok (.SetV c1 xs')) &&
-        decide (eval O P true fuel env r = .Ok (.SetV c2 ys'))) && f xs' ys') = true) ↔
+      ((decide (eval_with O qa P true fuel env l = .Ok (.SetV c1 xs')) &&
+        decide (eval_with O qa P true fuel env r = .Ok (.SetV c2 ys'))) && f xs' ys') = true) ↔
       f xs ys = true := by
     constructor
     · rintro ⟨fuel, c1, xs', c2, ys', h⟩
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨⟨h1, h2⟩, h3⟩ := h
-      have e1 := Inox.Bridge.eval_det hO (by rw [h1]; simp) (by rw [hl]; simp)
-      have e2 := Inox.Bridge.eval_det hO (by rw [h2]; simp) (by rw [hr]; simp)
+      have e1 := Inox.BridgeWith.eval_det hO (by rw [h1]; simp) (by rw [hl]; simp)
+      have e2 := Inox.BridgeWith.eval_det hO (by rw [h2]; simp) (by rw [hr]; simp)
       rw [h1, hl] at e1
       rw [h2, hr] at e2
       cases e1
@@ -196,25 +197,45 @@ environment as it is in the environment. -/
 theorem td_capture {env : Env} {e a : Expr} {r : Bool}
     (hs : ∀ z, occurs_free z a = true → occurs_free z e = true) (h : TD O P env a r) :
     TD O P (capture env e) a r :=
-  ⟨h.1.of_rhs fun qa => by simp only [Oracle.rhsWith, Inox.Local.eval_capture hs],
-    h.2.of_rhs fun qa => by simp only [Oracle.rhsWith, Inox.Local.eval_capture hs]⟩
+  ⟨h.1.of_rhs fun qa => by simp only [Oracle.rhsWith, Inox.Local.eval_with_capture hs],
+    h.2.of_rhs fun qa => by simp only [Oracle.rhsWith, Inox.Local.eval_with_capture hs]⟩
 
-/-- An expression whose value holds as `r` is determined to hold as `r`. -/
-theorem td_of_feval (hO : O.Sound) {A : Asm} {n : Int} {env : Env} {e : Expr} {v : Value}
-    {r : Bool} (hv : fevalA A noGraph O P n env e = .Ok v) (hd : VD O P v r) : TD O P env e r := by
-  have he := feval_sound hv
+/-- The question whether an assumption holds is determined where the question whether the
+proposition holds is, in what the proposition captures of the environment: they have the same
+definition. -/
+theorem asm_of_td {env : Env} {p : Expr} {r : Bool} (h : TD O P env p r) :
+    O.Det (.assumption_holds P (capture env p) p) r :=
+  (td_capture (e := p) (fun _ hz => hz) h).1.of_rhs fun _ => by simp only [Oracle.rhsWith]
+
+/-- An expression whose value, with all answers that agree with determination, holds as `r` is
+determined to hold as `r`. -/
+theorem td_of_eval (hO : O.Sound) {n : Int} {env : Env} {e : Expr} {v : Value} {r : Bool}
+    (he : ∀ qa, O.Consistent qa → eval_with O qa P true n env e = .Ok v) (hd : VD O P v r) :
+    TD O P env e r := by
   refine ⟨Oracle.Det.step fun qa hqa => ?_, Oracle.Det.step fun qa hqa => ?_⟩
   · simp only [Oracle.rhsWith]
-    rw [ex_eval_eq hO he]
+    rw [ex_eval_eq hO (he qa hqa)]
     exact (hd qa hqa).1
   · simp only [Oracle.rhsWith]
-    rw [ex_eval_eq hO he]
+    rw [ex_eval_eq hO (he qa hqa)]
     exact (hd qa hqa).2
+
+/-- An expression whose value holds as `r` is determined to hold as `r`, where the assumptions
+that its evaluation goes through are determined to hold. -/
+theorem td_of_feval (hO : O.Sound) {A : Asm} {n : Int} {env : Env} {e : Expr} {v : Value}
+    {r : Bool} (hv : fevalA A noGraph O P n env e = .Ok v)
+    (hG : ∀ qa, O.Consistent qa → GuardBelow A O qa P n (sizeOf e)) (hd : VD O P v r) :
+    TD O P env e r :=
+  td_of_eval hO (fun qa hqa => feval_sound_below (fun _ => hG qa hqa) hv) hd
+
+theorem eval_with_propForm {n : Int} {env : Env} {e : Expr} (h : propForm e = true) :
+    eval_with O qa P true n env e = .Ok (.PropV e (capture env e)) := by
+  cases e <;> simp [propForm] at h <;> rw [eval_with]
 
 /-- A proposition is determined to hold as its term is. -/
 theorem td_of_pd (hO : O.Sound) {env : Env} {e : Expr} {r : Bool} (hp : propForm e = true)
     (h : PD O P env e r) : TD O P env e r :=
-  td_of_feval hO (A := fun _ _ _ => none) (n := 0) (feval_propForm hp) (vd_prop (pd_capture h))
+  td_of_eval hO (n := 0) (fun _ _ => eval_with_propForm hp) (vd_prop (pd_capture h))
 
 /-- A conjunction holds and fails as the truth of its operands says. -/
 theorem all_det {A : Asm} {n : Int} {env env' : Env} :
@@ -272,7 +293,7 @@ set_option maxHeartbeats 1000000 in
 one unit of fuel less, for an assignment of quantifiers whose truth is determined. -/
 theorem truth_step (hO : O.Sound) {A : Asm}
     (hA : ∀ env ps b r, A env ps b = some r → PD O P env (.Forall ps b) r) {n : Int}
-    (hpred : 0 < n → TruthDet O P A (n - 1)) : TruthDet O P A n := by
+    (hpred : 0 < n → ∀ m, m < n → TruthDet O P A m) : TruthDet O P A n := by
   suffices h : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env r,
       ftruthA A noGraph O P n env e = .Ok r →
         TD O P env e r ∧ (propForm e = true → PD O P env e r) from
@@ -282,6 +303,13 @@ theorem truth_step (hO : O.Sound) {A : Asm}
   | zero => intro e hs; omega
   | succ s ih =>
     intro e hs env r h
+    -- The assumptions that evaluations at this fuel go through, of expressions of size below
+    -- `s`, are determined to hold.
+    have hG : ∀ a : Expr, sizeOf a ≤ s → ∀ qa : Question → Bool, O.Consistent qa → GuardBelow A O qa P n (sizeOf a) :=
+      fun a ha qa hqa m env p hm hp => by
+        rcases hm with ⟨hn, hm⟩ | ⟨rfl, hs'⟩
+        · exact hqa _ _ (asm_of_td (hpred hn m hm p env true hp).1)
+        · exact hqa _ _ (asm_of_td (ih p (by omega) env true hp).1)
     by_cases hf : propForm e = false
     · refine ⟨?_, fun hp => by rw [hf] at hp; cases hp⟩
       rw [ftruthA_leaf _ _ _ _ _ _ hf] at h
@@ -292,7 +320,7 @@ theorem truth_step (hO : O.Sound) {A : Asm}
         | BoolV b =>
           simp only [leafT] at h
           cases h
-          exact td_of_feval hO hv (vd_bool _)
+          exact td_of_feval hO hv (hG e (by omega)) (vd_bool _)
         | PropV t penv =>
           simp only [leafT] at h
           split at h
@@ -300,7 +328,7 @@ theorem truth_step (hO : O.Sound) {A : Asm}
           · next hn =>
             split at h
             · next ht =>
-              exact td_of_feval hO hv (vd_prop ((hpred (by omega) t penv r h).2 ht))
+              exact td_of_feval hO hv (hG e (by omega)) (vd_prop ((hpred (by omega) (n - 1) (by omega) t penv r h).2 ht))
             · cases h
         | _ => simp [leafT] at h
       | Stuck => rw [hv] at h; cases h
@@ -418,17 +446,19 @@ theorem truth_step (hO : O.Sound) {A : Asm}
             split at h
             · next hd =>
               cases h
-              have hl := feval_sound ha
-              have hr := feval_sound hb
-              rw [← Inox.Local.eval_capture (e := .ExtEquals l q)
-                (fun z hz => by simp [occurs_free, hz])] at hl hr
+              have hl := fun qa hqa => (Inox.Local.eval_with_capture (e := .ExtEquals l q)
+                (fun z hz => by simp [occurs_free, hz]) _ _).trans
+                (feval_sound_below (fun _ => hG l (by omega) qa hqa) ha)
+              have hr := fun qa hqa => (Inox.Local.eval_with_capture (e := .ExtEquals l q)
+                (fun z hz => by simp [occurs_free, hz]) _ _).trans
+                (feval_sound_below (fun _ => hG q (by omega) qa hqa) hb)
               exact ⟨Oracle.Det.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
-                  rw [ex_eval2_eq hO hl hr]
+                  rw [ex_eval2_eq hO (hl qa hqa) (hr qa hqa)]
                   exact hqa _ _ hd,
                 Oracle.Det.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
-                  rw [ex_eval2_eq hO hl hr, hqa _ _ hd]⟩
+                  rw [ex_eval2_eq hO (hl qa hqa) (hr qa hqa), hqa _ _ hd]⟩
             · cases h
           · cases h
           · cases h
@@ -443,17 +473,19 @@ theorem truth_step (hO : O.Sound) {A : Asm}
             split at h
             · next hd =>
               cases h
-              have hl := feval_sound ha
-              have hr := feval_sound hb
-              rw [← Inox.Local.eval_capture (e := .ExtElementOfSet l q)
-                (fun z hz => by simp [occurs_free, hz])] at hl hr
+              have hl := fun qa hqa => (Inox.Local.eval_with_capture (e := .ExtElementOfSet l q)
+                (fun z hz => by simp [occurs_free, hz]) _ _).trans
+                (feval_sound_below (fun _ => hG l (by omega) qa hqa) ha)
+              have hr := fun qa hqa => (Inox.Local.eval_with_capture (e := .ExtElementOfSet l q)
+                (fun z hz => by simp [occurs_free, hz]) _ _).trans
+                (feval_sound_below (fun _ => hG q (by omega) qa hqa) hb)
               exact ⟨Oracle.Det.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
-                  rw [ex_eval_set_eq hO hl hr]
+                  rw [ex_eval_set_eq hO (hl qa hqa) (hr qa hqa)]
                   exact ext_member_with_consistent hqa xs a hd,
                 Oracle.Det.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
-                  rw [ex_eval_set_eq hO hl hr, ext_member_with_consistent hqa xs a hd]⟩
+                  rw [ex_eval_set_eq hO (hl qa hqa) (hr qa hqa), ext_member_with_consistent hqa xs a hd]⟩
             · cases h
           all_goals cases h
         all_goals cases h
@@ -466,17 +498,19 @@ theorem truth_step (hO : O.Sound) {A : Asm}
             split at h
             · next hd =>
               cases h
-              have hl := feval_sound ha
-              have hr := feval_sound hb
-              rw [← Inox.Local.eval_capture (e := .ExtSubsetOf l q)
-                (fun z hz => by simp [occurs_free, hz])] at hl hr
+              have hl := fun qa hqa => (Inox.Local.eval_with_capture (e := .ExtSubsetOf l q)
+                (fun z hz => by simp [occurs_free, hz]) _ _).trans
+                (feval_sound_below (fun _ => hG l (by omega) qa hqa) ha)
+              have hr := fun qa hqa => (Inox.Local.eval_with_capture (e := .ExtSubsetOf l q)
+                (fun z hz => by simp [occurs_free, hz]) _ _).trans
+                (feval_sound_below (fun _ => hG q (by omega) qa hqa) hb)
               exact ⟨Oracle.Det.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
-                  rw [ex_eval_sets_eq hO hl hr]
+                  rw [ex_eval_sets_eq hO (hl qa hqa) (hr qa hqa)]
                   exact ext_subset_with_consistent hqa xs ys hd,
                 Oracle.Det.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
-                  rw [ex_eval_sets_eq hO hl hr, ext_subset_with_consistent hqa xs ys hd]⟩
+                  rw [ex_eval_sets_eq hO (hl qa hqa) (hr qa hqa), ext_subset_with_consistent hqa xs ys hd]⟩
             · cases h
           all_goals cases h
         all_goals cases h
@@ -485,7 +519,7 @@ theorem truth_det_k (hO : O.Sound) {A : Asm}
     (hA : ∀ env ps b r, A env ps b = some r → PD O P env (.Forall ps b) r) :
     ∀ k : Nat, ∀ n : Int, n.toNat ≤ k → TruthDet O P A n
   | 0 => fun _ hn => truth_step hO hA fun h => absurd h (by omega)
-  | k + 1 => fun _ hn => truth_step hO hA fun _ => truth_det_k hO hA k _ (by omega)
+  | k + 1 => fun _ hn => truth_step hO hA fun _ m hm => truth_det_k hO hA k m (by omega)
 
 /-- What `ftruthA A` says is determined, for an assignment of quantifiers whose truth is. -/
 theorem truth_det (hO : O.Sound) {A : Asm}
@@ -557,16 +591,16 @@ theorem asmD_pd (hO : O.Sound) :
           simp only [Oracle.rhsWith] at h1
           obtain ⟨fuel0, v0, hv0⟩ := of_decide_eq_true h1
           simp only [Bool.and_eq_true, decide_eq_true_eq] at hv0
-          have hr : eval O P true fuel (.Env tys (append_env bs vars)) b = .Ok r →
+          have hr : eval_with O qa P true fuel (.Env tys (append_env bs vars)) b = .Ok r →
               value_holds_with O qa P r = true := by
             intro he
-            have := Inox.Bridge.eval_det hO (by rw [he]; simp) (by rw [hv0.1]; simp)
+            have := Inox.BridgeWith.eval_det hO (by rw [he]; simp) (by rw [hv0.1]; simp)
             rw [he, hv0.1] at this
             cases this
             exact hv0.2
           simp only [Bool.not_true, Bool.false_or, hbs]
           refine Bool.and_eq_true_iff.2 ⟨?_, ?_⟩
-          · by_cases he : eval O P true fuel (.Env tys (append_env bs vars)) b = .Ok r
+          · by_cases he : eval_with O qa P true fuel (.Env tys (append_env bs vars)) b = .Ok r
             · simp [he, hr he]
             · simp [he]
           · split
@@ -628,6 +662,52 @@ theorem holds_iff_ftruth (hO : O.Sound) {env : Env} {e : Expr}
     exact ⟨n, ht ▸ h⟩
   · rintro ⟨m, hm⟩
     exact (ftruth_holds hO hm).2
+
+
+/-- The answers that agree with determination say that the propositions that `ftruth` says hold
+hold: guarded evaluation goes through the assumptions that the evaluator of the proofs goes
+through. -/
+theorem guardOk_consistent (hO : O.Sound) {qa : Question → Bool} (hqa : O.Consistent qa) :
+    GuardOk (asmC noGraph O P) O qa P :=
+  fun _ _ _ h => hqa _ _ (asm_of_td (ftruth_det hO h).1)
+
+/-- Without a graph, a value of the evaluator of the proofs is the value of guarded evaluation,
+with any answers that agree with determination. -/
+theorem feval_sound_guarded_with (hO : O.Sound) {qa : Question → Bool} (hqa : O.Consistent qa)
+    {n : Int} {env : Env} {e : Expr} {v : Value} (h : feval noGraph O P n env e = .Ok v) :
+    eval_with O qa P true n env e = .Ok v :=
+  feval_sound_with (fun _ => guardOk_consistent hO hqa) h
+
+/-- Without a graph, a value of the evaluator of the proofs is the value of guarded evaluation. -/
+theorem feval_sound_guarded (hO : O.Sound) {n : Int} {env : Env} {e : Expr} {v : Value}
+    (h : feval noGraph O P n env e = .Ok v) : eval O P true n env e = .Ok v := by
+  have := feval_sound_guarded_with hO hO.consistent h
+  rwa [eval_with_answer] at this
+
+theorem fcall_sound_guarded_with (hO : O.Sound) {qa : Question → Bool} (hqa : O.Consistent qa)
+    {n : Int} {f : Id} {tps : List Ty} {tenv : List TypeBinding} {vs : List Value} {v : Value}
+    (h : fcallA (asmC noGraph O P) noGraph O P n f tps tenv vs = .Ok v) :
+    call_with O qa P true n f tps tenv vs = .Ok v :=
+  fcall_sound_with (fun _ => guardOk_consistent hO hqa) h
+
+theorem fcall_sound_guarded (hO : O.Sound) {n : Int} {f : Id} {tps : List Ty}
+    {tenv : List TypeBinding} {vs : List Value} {v : Value}
+    (h : fcallA (asmC noGraph O P) noGraph O P n f tps tenv vs = .Ok v) :
+    call O P true n f tps tenv vs = .Ok v := by
+  have := fcall_sound_guarded_with hO hO.consistent h
+  rwa [call_with_answer'] at this
+
+theorem fapply_sound_guarded_with (hO : O.Sound) {qa : Question → Bool} (hqa : O.Consistent qa)
+    {n : Int} {f : Value} {vs : List Value} {v : Value}
+    (h : fapplyA (asmC noGraph O P) noGraph O P n f vs = .Ok v) :
+    apply_with O qa P true n f vs = .Ok v :=
+  fapply_sound_with (fun _ => guardOk_consistent hO hqa) h
+
+theorem fapply_sound_guarded (hO : O.Sound) {n : Int} {f : Value} {vs : List Value} {v : Value}
+    (h : fapplyA (asmC noGraph O P) noGraph O P n f vs = .Ok v) :
+    apply O P true n f vs = .Ok v := by
+  have := fapply_sound_guarded_with hO hO.consistent h
+  rwa [apply_with_answer'] at this
 
 end
 
