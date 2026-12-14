@@ -76,7 +76,7 @@ theorem lam_unfold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
     rw [hs0n, toDef_ty_eq hs0p.symm hs0r.symm]
   obtain ⟨s', hs', us', vs', hsp, hus', hvs', n, a, hres⟩ := hcalled
   -- the application is one of `s0`, at the code and `us`
-  have hargs : us' = .UConst (nm c0) (trT D C0) :: us := by
+  have hargs : us' = .UConst (nm c) (trT D C) :: us := by
     have := congrArg smtArgs hsp
     rw [smtArgs_uconst_spine, smtArgs_uconst_spine] at this
     exact this.symm
@@ -92,39 +92,39 @@ theorem lam_unfold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
     cases hna
   simp only [List.map_cons, List.cons.injEq] at hus'
   obtain ⟨hfc, hmap⟩ := hus'
-  have hps' : s0.params.map Prod.snd = C0 :: xs0.map Prod.snd := by
+  have hps' : s0.params.map Prod.snd = C :: xs.map Prod.snd := by
     rw [hs0p, hps]
     rfl
   rw [hps'] at hvs'
   obtain ⟨hfT, hwsT⟩ := List.forall₂_cons.mp hvs'
-  have hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs0 := List.forall₂_map_right_iff.mp hwsT
+  have hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs := List.forall₂_map_right_iff.mp hwsT
   -- the closure has the results of the function value that the evaluation applied
-  have hfa' : fapply G O P n (.ClosureV (lamParams xs0) (bodyOf e) (.Env tys vars)) ws = .Ok a := by
-    rw [← hinj s0 hs0 happ hs0n C0 f _ (by rw [hps']; rfl) hfT hclo (hfc.symm.trans hcM) n ws]
+  have hfa' : fapply G O P n (.ClosureV (lamParams xs) (bodyOf e) (.Env tys vars)) ws = .Ok a := by
+    rw [← hinj s0 hs0 happ hs0n C f _ (by simpa [List.head?_map] using congrArg List.head? hps') hfT hclo (hfc.symm.trans hcM) n ws]
     exact hfa
   have hn : ¬ n ≤ 0 := by
     intro hn
     rw [fapplyA, dif_pos hn] at hfa'
     cases hfa'
-  obtain ⟨bs, hbs⟩ := bind_all_ok (ids := xs0.map Prod.fst) (vs := ws)
+  obtain ⟨bs, hbs⟩ := bind_all_ok (ids := xs.map Prod.fst) (vs := ws)
     (by simpa using hxs.length_eq.symm)
   rw [Inox.Bridge.fapply_closure hbs hn] at hfa'
   have hEb := envTy_bounds hEe hxs hbs
   rw [hps] at hpnd
   simp only [List.map_cons, List.nodup_cons] at hpnd
   have hV1 := varsOk_closure hVe hpnd hcΓ rfl hxs hbs
-  have hvs1 : List.Forall₂ (HasV D) (.ClosureV (lamParams xs0) (bodyOf e) (.Env tys vars) :: ws)
+  have hvs1 : List.Forall₂ (HasV D) (.ClosureV (lamParams xs) (bodyOf e) (.Env tys vars) :: ws)
       ((sigOf e).params.map Prod.snd) := by
     rw [hps]
     exact .cons hclo (List.forall₂_map_right_iff.mpr hxs)
   obtain ⟨hwf', hcallsT, -⟩ := bound_model' (G := G) (O := O) (P := P) hS hfr hw hvs1
   rw [hps] at hwf' hcallsT
   obtain ⟨hσ, _⟩ := params_of_paramsB hty hw hparams
-  have hsub : __smtx_model_eval M (substSmt (bindParams e.params (.UConst (nm c0) (trT D C0) :: us))
-        (tr D S (xs0 ++ Γe) (bodyOf e))) =
-      __smtx_model_eval (setConsts M (bindValues (ptys D ((c0, C0) :: xs0))
-        ((Value.ClosureV (lamParams xs0) (bodyOf e) (.Env tys vars) :: ws).map (trV D))))
-        (tr D S (xs0 ++ Γe) (bodyOf e)) := by
+  have hsub : __smtx_model_eval M (substSmt (bindParams e.params (.UConst (nm c) (trT D C) :: us))
+        (tr D S (xs ++ Γe) (bodyOf e))) =
+      __smtx_model_eval (setConsts M (bindValues (ptys D ((c, C) :: xs))
+        ((Value.ClosureV (lamParams xs) (bodyOf e) (.Env tys vars) :: ws).map (trV D))))
+        (tr D S (xs ++ Γe) (bodyOf e)) := by
     rw [eval_subst hσ M _ hnb, bindingValues_bindParams, hpe, hps]
     simp only [List.map_cons]
     rw [hcM, hmap]
