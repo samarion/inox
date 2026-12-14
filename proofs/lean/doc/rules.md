@@ -269,11 +269,11 @@ that of its closure (`LamAt`) and the dispatchers and failure functions are as `
 
 | Rule | Lemma | Hypotheses on the coding | Status |
 |---|---|---|---|
-| Unfold, of a lambda application | `lam_unfold` | `AppInj`: equal codes give values with equal codes | builds; `AppInj` for the classes coding is the port of `apply_respects` to `fapply` (separate thread) |
+| Unfold, of a lambda application | `lam_unfold`; in the intended model, `lam_unfold_intended` (`Inox/Rules/LamModel.lean`) | `AppInj`: equal codes give values with equal codes | builds; `AppInj` for the classes coding is the port of `apply_respects` to `fapply` (separate thread) |
 | DispatchFailure | `lam_fails`: the failure function at the code is true iff the body has no value | none | builds |
 | Dispatched | none needed: `rest` is the unconstrained root symbol, `true` in the intended model, which makes `(=> (not rest) (not blocker))` hold | none | by meaning |
 | LambdaEquality, equal closures give equal lambdas | `lam_eq_ext` (via `ev_clo_agree`): closures of one lambda that give its free variables the same values are equivalent, so of one class | none (`FunCodes.same`) | builds |
-| LambdaEquality, intensional converse | equal codes of closures of one lambda give their captured variables values with equal codes; different lambdas have different codes | a coding injective up to `Same`, and that `Same` closures match (`pair_expr`) with `Same` captured values, along chains of `EV` | open: needs that matches compose |
+| LambdaEquality, intensional | `lam_eq_int` (equal codes: captured variables have values of one class), `lam_ne_int` (lambdas that don't match have different codes), in `Inox/Rules/LamEquality.lean` | `CodeSame`, proven for the coding by classes (`codeSame_classes`) | builds; rests on matches composing and reversing (`Inox/PairTrans.lean`) |
 
 `AppInj` and `CodeExt` are stated by eventual values (some fuel), the form that the codings can
 give: the extensional coding identifies closures with the same eventual values, and the classes
