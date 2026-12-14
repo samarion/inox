@@ -118,14 +118,20 @@ def unflagged (r : TermSteps) (flags : List Bool) :=
 /-- The flags `flags` of the facts of `r`, where the cyclic facts of Enables that
 `Inox.Rules.cyclicFactB` shows count as covered when `Inox.Rules.enablesCheck r` holds
 (`Inox.Rules.coveredMix`): it reads `covered` at each fact only. -/
-def mixFlags (r : TermSteps) (flags : List Bool) : List Bool :=
-  if Inox.Rules.enablesCheck r then
+def cyclicFlags (r : TermSteps) : Bool × List Bool :=
+  if Inox.Rules.enablesCheck r then (true,
     -- `cyclicFactB`, reading the paths, the calls and the targets of `r` once
-    let p0 := pathsOf r
     let cands := callCands r
     let cyc := cycTargets r
-    (r.facts.zip flags).map fun (t, b) => b || Inox.Rules.cyclicFactP r p0 cands cyc t
-  else flags
+    let p := Inox.Rules.pathsSemP (pathsOf r) cyc r.fresh
+    let J := Inox.Rules.candsOf cands cyc r.fresh
+    r.facts.map (Inox.Rules.cyclicFactQ r p J cands cyc))
+  else (false, r.facts.map fun _ => false)
+
+/-- `flags`, or the flags `cyclicFlags` of the cyclic facts, which a reading computes once
+(`Read.cyclic`). -/
+def mixFlags (cyclic : List Bool) (flags : List Bool) : List Bool :=
+  (flags.zip cyclic).map fun (b, c) => b || c
 
 /-- For each fact of `r`, whether `Inox.Justified.justCovered r covered` holds of it, where `flags`
 says of which facts `covered` holds: `justCovered` reads `covered` at that fact only. -/
@@ -166,6 +172,9 @@ structure Read where
   cover : Option CoverT
   /-- for each fact, whether `cover` covers it: the entailment is tried once per fact -/
   flags : Thunk (List Bool)
+  /-- for each fact, whether it is a cyclic fact of Enables that `cyclicFactB` shows where
+  `enablesCheck` holds (`cyclicFlags`) -/
+  cyclic : Thunk (Bool × List Bool) := Thunk.mk fun _ => (false, [])
   input : Except String Inox.Joined.InputRead
   /-- the input read with the kinds of sets and maps for the parameters and the results of its
   functions, which `no_input_solution` is also tried with -/
@@ -184,10 +193,13 @@ def Read.withSteps (d : Read) (steps : Except String TermSteps) : Read :=
   let cover := match steps with
     | .ok r => if r.check && sourceCheck r then some (coverT r [] [] false [] [] (lamsOf r) true) else none
     | .error _ => none
+  let cyclic := Thunk.mk fun _ => match steps with
+    | .ok r => cyclicFlags r
+    | .error _ => (false, [])
   let flags := Thunk.mk fun _ => match steps with
-    | .ok r => mixFlags r (r.facts.map (cover.getD (coverT r [] [] false [] [] (lamsOf r) true)).covers)
+    | .ok r => mixFlags cyclic.get.2 (r.facts.map (cover.getD (coverT r [] [] false [] [] (lamsOf r) true)).covers)
     | .error _ => []
-  { d with steps, cover, flags, plainSteps := none }
+  { d with steps, cover, flags, cyclic, plainSteps := none }
 
 /-- The reading `d` with the terms as they are without the typings of the counterexamples closed
 through their unrolling, where it has them. -/
@@ -515,7 +527,7 @@ def appliesTyped (certificate : Logos.Sexp) (d : Read) : Option (Nat × String) 
         (Inox.Joined.appRefsOf R r L) [] (lamsOf r) true
       let (m, kinds) := uncoveredTagged r
         (setFlags r (Inox.SetRefs.setZs R (Inox.TypedSolutions.varsR r) L)
-          (mixFlags r (r.facts.map cover.covers)))
+          (mixFlags d.cyclic.get.2 (r.facts.map cover.covers)))
       some (m, if m == 0 then "the query has no solution of the types of the input"
         else s!"trusting {m} of {r.facts.length} facts [{kinds}]")
   | _, _ => none
@@ -531,7 +543,7 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
       else Inox.Joined.Link.choose certificate checked R r
     let cover := coverT r (L.refinements R) (Inox.Joined.resultRefsOf R r L) L.fnT.isEmpty
       (Inox.Joined.appRefsOf R r L) [] [] (Inox.Joined.witFlag R r L)
-    let flags := mixFlags r (r.facts.map cover.covers)
+    let flags := mixFlags d.cyclic.get.2 (r.facts.map cover.covers)
     let apart := apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
     -- `no_input_solution` is of either reading: with the hints for function values, the
     -- functions that apply them are dispatchers (`Inox.Joined.appSigOk`, `Inox.Joined.fnTCheck`)
@@ -793,11 +805,10 @@ def main (args : List String) : IO UInt32 := do
           let cyclic := r.facts.filter fun t => match t with
             | .Apply (.Apply (.UOp .imp) _) c => Inox.Rules.isCyc cyc c
             | _ => false
-          let p0 := pathsOf r
-          let cands := callCands r
-          IO.println (s!"  enables: check {Inox.Rules.enablesCheck r}, cyclic facts " ++
-            s!"{cyclic.length}, shown " ++
-            s!"{(cyclic.filter (Inox.Rules.cyclicFactP r p0 cands cyc)).length}")
+          -- shown: those that `cyclicFactB` shows where the check holds (`Read.cyclic`)
+          let (check, shown) := d.cyclic.get
+          IO.println (s!"  enables: check {check}, cyclic facts " ++
+            s!"{cyclic.length}, shown {shown.count true}")
       if !ok then
         if let some d := terms? then
           if let some (_, why) := appliesTr d then

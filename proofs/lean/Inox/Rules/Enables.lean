@@ -332,7 +332,7 @@ theorem enables_sem_obligation (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D 
   intro b hb hbv q hq hqc
   have hM := ctx_sem (r := r) hA hsub hsat hnd hdin hdone hbase hE halls
   have hJ := inv_sem (G := G) (O := O) (P := P) (D := D) (S := S) hdone
-  simp only [enablesSemB, enablesSemBP, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true',
+  simp only [enablesSemB, enablesSemBP, enablesSemBQ, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true',
     decide_eq_false_iff_not] at hchk
   rcases hchk q hq with h | h
   · exact absurd hqc h
@@ -544,7 +544,7 @@ theorem no_agreeing_model_of_accept_rules (sound : LogosSound) (hO : O.Sound) (h
     simp only [coveredMix, hen, Bool.true_and, Bool.or_eq_true] at ht
     rcases ht with ht | ht
     · exact hcov t ht assums hsub M ⟨hM.1, onlyNC_of_mix hnd hM.2⟩ hsat
-    · unfold cyclicFactB cyclicFactP at ht
+    · unfold cyclicFactB cyclicFactP cyclicFactQ at ht
       split at ht
       · next b c =>
         simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at ht

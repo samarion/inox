@@ -210,15 +210,20 @@ def doneTargets (cyc : List SmtTerm) (done : List Step) : List SmtTerm :=
 /-- The pairs of `cands` whose activation literal is a target of `done` of `cyc`. -/
 def candsOf (cands : List (SmtTerm × SmtTerm)) (cyc : List SmtTerm) (done : List Step) :
     List (SmtTerm × SmtTerm) :=
-  cands.filter fun q => (doneTargets cyc done).contains q.1
+  let ts := doneTargets cyc done
+  cands.filter fun q => ts.contains q.1
+
+/-- `enablesSemBP`, from the paths `p` and the calls `J` of the steps before the target, which
+the check of the facts reads once. -/
+def enablesSemBQ (p : Paths) (J cands : List (SmtTerm × SmtTerm)) (c : Term) (bs : List Term) :
+    Bool :=
+  cands.all fun q => !decide (q.1 = __eo_to_smt c) ||
+    bs.all fun b => reachedBy p.eqs p.base p.alls J (p.under (__eo_to_smt b)) q.2
 
 /-- `enablesSemB`, from the paths `p0` of the certificate, which the check reads once. -/
 def enablesSemBP (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) (cyc : List SmtTerm)
     (done : List Step) (c : Term) (bs : List Term) : Bool :=
-  let p := pathsSemP p0 cyc done
-  let J := candsOf cands cyc done
-  cands.all fun q => !decide (q.1 = __eo_to_smt c) ||
-    bs.all fun b => reachedBy p.eqs p.base p.alls J (p.under (__eo_to_smt b)) q.2
+  enablesSemBQ (pathsSemP p0 cyc done) (candsOf cands cyc done) cands c bs
 
 /-- Under each blocker of `bs`, evaluation goes through each call that `c` guards, with the
 definitions and the targets of `done`, and the calls that the targets of `cyc` among them guard. -/
@@ -261,16 +266,22 @@ def enablesSemAll (r : TermSteps) (cands : List (SmtTerm × SmtTerm)) (cyc : Lis
 def enablesCheck (r : TermSteps) : Bool :=
   decide (targetsOf r.fresh).Nodup && enablesSemAll r (callCands r) (cycTargets r) [] r.base r.fresh
 
-/-- `cyclicFactB`, from the paths `p0`, the calls `cands` and the targets `cyc` of `r`, which the
-check reads once for all the facts. -/
-def cyclicFactP (r : TermSteps) (p0 : Paths) (cands : List (SmtTerm × SmtTerm))
+/-- `cyclicFactP`, from the paths `p` and the calls `J` of all the steps, which the check of the
+facts reads once. -/
+def cyclicFactQ (r : TermSteps) (p : Paths) (J cands : List (SmtTerm × SmtTerm))
     (cyc : List SmtTerm) (t : Term) : Bool :=
   match t with
   | .Apply (.Apply (.UOp .imp) b) c =>
     decide (__smtx_typeof (__eo_to_smt t) = SmtType.Bool) && isCyc cyc c && r.fresh.any (fun st => match st with
       | .enables c' _ => decide (c' = c)
-      | _ => false) && enablesSemBP p0 cands cyc r.fresh c [b]
+      | _ => false) && enablesSemBQ p J cands c [b]
   | _ => false
+
+/-- `cyclicFactB`, from the paths `p0`, the calls `cands` and the targets `cyc` of `r`, which the
+check reads once for all the facts. -/
+def cyclicFactP (r : TermSteps) (p0 : Paths) (cands : List (SmtTerm × SmtTerm))
+    (cyc : List SmtTerm) (t : Term) : Bool :=
+  cyclicFactQ r (pathsSemP p0 cyc r.fresh) (candsOf cands cyc r.fresh) cands cyc t
 
 /-- A Boolean fact `(=> b c)` of a target of `cycTargets` under whose blocker evaluation goes through each
 call that the target guards, with all the steps. -/
