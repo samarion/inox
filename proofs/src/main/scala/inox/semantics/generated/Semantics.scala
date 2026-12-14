@@ -3473,6 +3473,12 @@ object Semantics {
     /** `assumption-fails` in the semantics, which quantifies over values: an oracle gives it. */
     def assumption_fails(v_P: Program, env: Env, prop: Expr): Boolean
 
+    def equiv_chain(v: Value, vs: List[Value], w: Value): Boolean =
+      ((vs) match {
+        case Nil() => (equiv_value(v, w) || equiv_value(w, v))
+        case Cons(u, rest) => ((equiv_value(v, u) || equiv_value(u, v)) && equiv_chain(u, rest, w))
+      })
+
     def value_holds(v_P: Program, v: Value): Boolean =
       ((v) match {
         case BoolV(b) => b

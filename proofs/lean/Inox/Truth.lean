@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.FSound
 import Inox.MonoWith
+import Inox.Equivalent
 
 /-!
 # The truth of the proofs is the truth of the oracle
@@ -200,12 +201,14 @@ theorem td_capture {env : Env} {e a : Expr} {r : Bool}
   ⟨h.1.of_rhs fun qa => by simp only [Oracle.rhsWith, Inox.Local.eval_with_capture hs],
     h.2.of_rhs fun qa => by simp only [Oracle.rhsWith, Inox.Local.eval_with_capture hs]⟩
 
-/-- The question whether an assumption holds is determined where the question whether the
-proposition holds is, in what the proposition captures of the environment: they have the same
-definition. -/
-theorem asm_of_td {env : Env} {p : Expr} {r : Bool} (h : TD O P env p r) :
-    O.Det (.assumption_holds P (capture env p) p) r :=
-  (td_capture (e := p) (fun _ hz => hz) h).1.of_rhs fun _ => by simp only [Oracle.rhsWith]
+/-- The assumption of a proposition is determined to hold where the proposition is, in what the
+proposition captures of the environment: the proposition is of its own class. -/
+theorem asm_of_td {env : Env} {p : Expr} (h : TD O P env p true) :
+    O.Det (.assumption_holds P (capture env p) p) true :=
+  (td_capture (e := p) (fun _ hz => hz) h).1.of_rhs_true fun _ hr => by
+    simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true] at hr ⊢
+    obtain ⟨fuel, v, he, hv⟩ := hr
+    exact ⟨[], _, p, fuel, v, by simp [equiv_chain, Inox.Equivalent.eqv_refl], he, hv⟩
 
 /-- An expression whose value, with all answers that agree with determination, holds as `r` is
 determined to hold as `r`. -/

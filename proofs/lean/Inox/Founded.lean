@@ -92,6 +92,13 @@ theorem Oracle.Det.of_rhs {q q' : Question} {β : Bool} (h : O.Det q β)
   let ⟨E, hE, hf, hs⟩ := h.unfold
   Oracle.Det.closed ⟨E, hE, hf, fun qa hqa => (e qa).trans (hs qa hqa)⟩
 
+/-- A question whose definition is `true` wherever that of a question determined `true` is, is
+determined `true`. -/
+theorem Oracle.Det.of_rhs_true {q q' : Question} (h : O.Det q true)
+    (e : ∀ qa, O.rhsWith qa q = true → O.rhsWith qa q' = true) : O.Det q' true :=
+  let ⟨E, hE, hf, hs⟩ := h.unfold
+  Oracle.Det.closed ⟨E, hE, hf, fun qa hqa => e qa (hs qa hqa)⟩
+
 /-- Determination is preserved along a map of questions that commutes with their definitions:
 where the definition of `f q` is that of `q` with the questions it consults mapped by `f`, for the
 questions `q` of `S`, and `f` leaves the others alone. -/

@@ -3481,81 +3481,6 @@ def map_keys (xs : List MapEntry) : List Value :=
   | (List.cons (MapEntry.MapEntry k _) rest) =>
     (List.cons k (map_keys rest)))
 
-def value_holds (O : Oracle) (P : Program) (v : Value) : Bool :=
-  (match v with
-  | (Value.BoolV b) =>
-    b
-  | (Value.PropV t env) =>
-    (O.prop_holds P env t)
-  | _ =>
-    false)
-
-def value_fails (O : Oracle) (P : Program) (v : Value) : Bool :=
-  (match v with
-  | (Value.BoolV b) =>
-    (!b)
-  | (Value.PropV t env) =>
-    (O.prop_fails P env t)
-  | _ =>
-    false)
-
-def all_hold (O : Oracle) (P : Program) (env : Env) (es : List Expr) : Bool :=
-  (match es with
-  | List.nil =>
-    true
-  | (List.cons e rest) =>
-    ((O.holds P env e) && (all_hold O P env rest)))
-
-def some_holds (O : Oracle) (P : Program) (env : Env) (es : List Expr) : Bool :=
-  (match es with
-  | List.nil =>
-    false
-  | (List.cons e rest) =>
-    ((O.holds P env e) || ((O.fails P env e) && (some_holds O P env rest))))
-
-def some_fails (O : Oracle) (P : Program) (env : Env) (es : List Expr) : Bool :=
-  (match es with
-  | List.nil =>
-    false
-  | (List.cons e rest) =>
-    ((O.fails P env e) || ((O.holds P env e) && (some_fails O P env rest))))
-
-def all_fail (O : Oracle) (P : Program) (env : Env) (es : List Expr) : Bool :=
-  (match es with
-  | List.nil =>
-    true
-  | (List.cons e rest) =>
-    ((O.fails P env e) && (all_fail O P env rest)))
-
-def all_ext_equal (O : Oracle) (P : Program) (xs : List Value) (ys : List Value) : Bool :=
-  (match xs with
-  | List.nil =>
-    (match ys with
-    | List.nil =>
-      true
-    | _ =>
-      false)
-  | (List.cons x rest) =>
-    (match ys with
-    | List.nil =>
-      false
-    | (List.cons y more) =>
-      ((O.ext_equal P x y) && (all_ext_equal O P rest more))))
-
-def ext_member (O : Oracle) (P : Program) (xs : List Value) (v : Value) : Bool :=
-  (match xs with
-  | List.nil =>
-    false
-  | (List.cons x rest) =>
-    ((O.ext_equal P v x) || (ext_member O P rest v)))
-
-def ext_subset (O : Oracle) (P : Program) (xs : List Value) (ys : List Value) : Bool :=
-  (match xs with
-  | List.nil =>
-    true
-  | (List.cons x rest) =>
-    ((ext_member O P ys x) && (ext_subset O P rest ys)))
-
 def append_pairs (xs : List IdPair) (ys : List IdPair) : List IdPair :=
   (match xs with
   | List.nil =>
@@ -4649,6 +4574,88 @@ def equiv_found (v : Value) (y : Id) (vars2 : List Binding) : Bool :=
       (equiv_found v y rest)))
 termination_by (sizeOf v + sizeOf vars2, 0, 0)
 end
+
+def equiv_chain (v : Value) (vs : List Value) (w : Value) : Bool :=
+  (match vs with
+  | List.nil =>
+    ((equiv_value v w) || (equiv_value w v))
+  | (List.cons u rest) =>
+    (((equiv_value v u) || (equiv_value u v)) && (equiv_chain u rest w)))
+
+def value_holds (O : Oracle) (P : Program) (v : Value) : Bool :=
+  (match v with
+  | (Value.BoolV b) =>
+    b
+  | (Value.PropV t env) =>
+    (O.prop_holds P env t)
+  | _ =>
+    false)
+
+def value_fails (O : Oracle) (P : Program) (v : Value) : Bool :=
+  (match v with
+  | (Value.BoolV b) =>
+    (!b)
+  | (Value.PropV t env) =>
+    (O.prop_fails P env t)
+  | _ =>
+    false)
+
+def all_hold (O : Oracle) (P : Program) (env : Env) (es : List Expr) : Bool :=
+  (match es with
+  | List.nil =>
+    true
+  | (List.cons e rest) =>
+    ((O.holds P env e) && (all_hold O P env rest)))
+
+def some_holds (O : Oracle) (P : Program) (env : Env) (es : List Expr) : Bool :=
+  (match es with
+  | List.nil =>
+    false
+  | (List.cons e rest) =>
+    ((O.holds P env e) || ((O.fails P env e) && (some_holds O P env rest))))
+
+def some_fails (O : Oracle) (P : Program) (env : Env) (es : List Expr) : Bool :=
+  (match es with
+  | List.nil =>
+    false
+  | (List.cons e rest) =>
+    ((O.fails P env e) || ((O.holds P env e) && (some_fails O P env rest))))
+
+def all_fail (O : Oracle) (P : Program) (env : Env) (es : List Expr) : Bool :=
+  (match es with
+  | List.nil =>
+    true
+  | (List.cons e rest) =>
+    ((O.fails P env e) && (all_fail O P env rest)))
+
+def all_ext_equal (O : Oracle) (P : Program) (xs : List Value) (ys : List Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    (match ys with
+    | List.nil =>
+      true
+    | _ =>
+      false)
+  | (List.cons x rest) =>
+    (match ys with
+    | List.nil =>
+      false
+    | (List.cons y more) =>
+      ((O.ext_equal P x y) && (all_ext_equal O P rest more))))
+
+def ext_member (O : Oracle) (P : Program) (xs : List Value) (v : Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    false
+  | (List.cons x rest) =>
+    ((O.ext_equal P v x) || (ext_member O P rest v)))
+
+def ext_subset (O : Oracle) (P : Program) (xs : List Value) (ys : List Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    true
+  | (List.cons x rest) =>
+    ((ext_member O P ys x) && (ext_subset O P rest ys)))
 
 def equiv_result (r : Result Value) (s : Result Value) : Bool :=
   (match r with
@@ -6389,9 +6396,9 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (List.cons (MapEntry.MapEntry k v) rest) =>
       (((qa (Question.has_shape P env k t)) && (qa (Question.has_shape P env v u))) && (qa (Question.map_has_shape P env rest t u))))
   | Question.assumption_holds P env prop =>
-    (decide (∃ (fuel : Int) (v : Value), ((decide ((eval_with O qa P true fuel env prop) = (Result.Ok v))) && (value_holds_with O qa P v)) = true))
+    (decide (∃ (vs : List Value) (env2 : Env) (q : Expr) (fuel : Int) (v : Value), ((equiv_chain (Value.PropV prop env) vs (Value.PropV q env2)) && ((decide ((eval_with O qa P true fuel env2 q) = (Result.Ok v))) && (value_holds_with O qa P v))) = true))
   | Question.assumption_fails P env prop =>
-    (decide (∃ (fuel : Int) (v : Value), ((decide ((eval_with O qa P true fuel env prop) = (Result.Ok v))) && (value_fails_with O qa P v)) = true))
+    (decide (∃ (vs : List Value) (env2 : Env) (q : Expr) (fuel : Int) (v : Value), ((equiv_chain (Value.PropV prop env) vs (Value.PropV q env2)) && ((decide ((eval_with O qa P true fuel env2 q) = (Result.Ok v))) && (value_fails_with O qa P v))) = true))
   | Question.prop_holds P env t =>
     (let cenv := (capture env t)
     (match t with
@@ -7188,10 +7195,10 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
       (((O.has_shape P env k t) && (O.has_shape P env v u)) && (O.map_has_shape P env rest t u)))
     )
   assumption_holds : ∀ (P : Program) (env : Env) (prop : Expr), O.WF (Question.assumption_holds P env prop) → O.assumption_holds P env prop = (
-    (decide (∃ (fuel : Int) (v : Value), ((decide ((eval O P true fuel env prop) = (Result.Ok v))) && (value_holds O P v)) = true))
+    (decide (∃ (vs : List Value) (env2 : Env) (q : Expr) (fuel : Int) (v : Value), ((equiv_chain (Value.PropV prop env) vs (Value.PropV q env2)) && ((decide ((eval O P true fuel env2 q) = (Result.Ok v))) && (value_holds O P v))) = true))
     )
   assumption_fails : ∀ (P : Program) (env : Env) (prop : Expr), O.WF (Question.assumption_fails P env prop) → O.assumption_fails P env prop = (
-    (decide (∃ (fuel : Int) (v : Value), ((decide ((eval O P true fuel env prop) = (Result.Ok v))) && (value_fails O P v)) = true))
+    (decide (∃ (vs : List Value) (env2 : Env) (q : Expr) (fuel : Int) (v : Value), ((equiv_chain (Value.PropV prop env) vs (Value.PropV q env2)) && ((decide ((eval O P true fuel env2 q) = (Result.Ok v))) && (value_fails O P v))) = true))
     )
   prop_holds : ∀ (P : Program) (env : Env) (t : Expr), O.WF (Question.prop_holds P env t) → O.prop_holds P env t = (
     (let cenv := (capture env t)

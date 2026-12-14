@@ -2685,9 +2685,14 @@ stuck where it fails, and has no value where it does neither, as Inox reads it,
 when evaluation is guarded; unguarded, it evaluates its body without deciding
 the proposition. It decides the proposition with questions of its own,
 `assumption-holds` and `assumption-fails`, which mean what `holds` and `fails`
-do: the questions that evaluation asks are then never those that a type or a
+do, of the proposition or of one equivalent to it (see `equiv-value`): the
+questions that evaluation asks are then never those that a type or a
 proposition consults directly, which is what lets the proofs move the latter
-to other environments without touching evaluation. The questions of types and
+to other environments without touching evaluation. Equivalent propositions
+are then assumed alike, as evaluation can't tell them apart, even where the
+definitions determine whether one of them holds but not the other: two
+equivalent functions whose bodies assume an undetermined proposition are
+equal by their code, not by their behaviour. The questions of types and
 truth evaluate guarded. The
 functions of the oracle that aren't questions (`value-eq` and the others that
 compare values) evaluate unguarded, so that they ask no question.
@@ -2735,17 +2740,27 @@ proposition that quantifies over this refinement.
       (if (assumption-fails P (capture env pred) pred) (Stuck) (OutOfFuel)))
     (eval P guarded fuel env body)))
 
-;; the assumption of a proposition holds as the proposition does: its own
-;; question, so that the questions that evaluation asks are apart from those
-;; that types and truth consult
+;; the assumption of a proposition holds as the proposition does, or one
+;; equivalent to it: its own question, so that the questions that evaluation
+;; asks are apart from those that types and truth consult, and the same for
+;; all the propositions of a class, as evaluation can't tell them apart
 (define (assumption-holds (P Program) (env Env) (prop Expr)) Bool
-  (exists ((fuel Int) (v Value))
-    (and (= (eval P true fuel env prop) (Ok v)) (value-holds P v))))
+  (exists ((vs (List Value)) (env2 Env) (q Expr) (fuel Int) (v Value))
+    (and (equiv-chain (PropV prop env) vs (PropV q env2))
+      (and (= (eval P true fuel env2 q) (Ok v)) (value-holds P v)))))
 
 ;; and fails as it does
 (define (assumption-fails (P Program) (env Env) (prop Expr)) Bool
-  (exists ((fuel Int) (v Value))
-    (and (= (eval P true fuel env prop) (Ok v)) (value-fails P v))))
+  (exists ((vs (List Value)) (env2 Env) (q Expr) (fuel Int) (v Value))
+    (and (equiv-chain (PropV prop env) vs (PropV q env2))
+      (and (= (eval P true fuel env2 q) (Ok v)) (value-fails P v)))))
+
+;; `v` and `w` are of a class: a chain of values through `vs`, each
+;; equivalent to the next or the next to it
+(define (equiv-chain (v Value) (vs (List Value)) (w Value)) Bool
+  (match vs
+    ((Nil) (or (equiv-value v w) (equiv-value w v)))
+    ((Cons u rest) (and (or (equiv-value v u) (equiv-value u v)) (equiv-chain u rest w)))))
 
 ;; a Boolean holds when it is `true`, and a proposition when its term does
 (define (value-holds (P Program) (v Value)) Bool
