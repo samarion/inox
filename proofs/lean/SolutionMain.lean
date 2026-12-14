@@ -858,9 +858,18 @@ def main (args : List String) : IO UInt32 := do
           IO.println (s!"  enables: check {check}, cyclic facts " ++
             s!"{cyclic.length}, shown {shown.count true}")
       if args.contains "--lambdas" then
-        if let some d := terms? then
-          if let some (_, r) := terms d then
-            for l in lamDiag r do IO.println s!"  lambda: {l}"
+        if let some (_, (d1, d2?)) := reads? then
+          for (tag, d?) in [("first", some d1), ("second", d2?)] do
+            match d? with
+            | none => IO.println s!"  {tag} reading: none"
+            | some d =>
+              match d.steps with
+              | .ok r =>
+                IO.println (s!"  {tag} reading: lambdas {r.lambdas.length}, lamsOf {(lamsOf r).length}, " ++
+                  s!"apps {((sigsR r).filter (·.app)).map fun s => toString s.name}, fns.apps {r.fns.apps.length}, " ++
+                  s!"trusts {trusts d}, applies {(applies d false).1.isSome}")
+                for l in lamDiag r do IO.println s!"  {tag} lambda: {l}"
+              | .error why => IO.println s!"  {tag} reading: {why}"
       if !ok then
         if let some d := terms? then
           if let some (_, why) := appliesTr d then
