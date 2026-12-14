@@ -87,7 +87,7 @@ theorem no_typed_solution_tr {G : Graph} {O : Oracle} (sound : LogosSound) (hO :
       exact ⟨lamCore_of_check (dataOk_of_check hsrc'.1.1.1.1) (foData_of_check hsrc'.1.1.1.1)
         (List.all_eq_true.mp hLc.1 _ (ctx_mem_of_env hq)) (hLv bs hbs q hq)
         (lamEnvs_vals hbs (codesFresh_of_check (foData_of_check hsrc'.1.1.1.1) hLc.2).nodup q hq),
-        lamCap_of (hLv bs hbs q hq)⟩
+        lamCap_of (hLv bs hbs q hq)⟩)
     hWv fun bs hbs => Inox.SetRefs.factsHold_of_setJustified hty
       (fun _ hA _ => Inox.SetRefs.setPredsHold_of hA.2.1 (hT.2 bs hbs).2) (htrustF bs)
 

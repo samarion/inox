@@ -1313,15 +1313,15 @@ theorem codes_after' {Γ : List (Id × Ty)} {env : Env} {Lc : List Equation} {Γ
     rw [hps'] at hps0
     simp only [List.cons.injEq, Prod.mk.injEq] at hps0
     obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hps0
-    obtain ⟨hCC, cv, hcv, -⟩ := hcΓ' C'' (hq'.sub c0 C'' hΓ)
+    obtain ⟨hCC, cv, hcv, -⟩ := hcΓ' T (hq'.sub c' T hΓ)
     have hcap := hq'.cap
     unfold LamCap at hcap
     rw [hps'] at hcap
     have hcv' := hcap cv hcv
     refine ⟨hCC, cv, ?_, ?_⟩
-    · have h1 := hOk.agree c0 C'' hΓ
-      have h2 := hq'.agree c0 C'' hΓ
-      simp only [env_vars] at h1 ⊢
+    · have h1 := hOk.agree c' T hΓ
+      have h2 := hq'.agree c' T hΓ
+      simp only [env_vars] at h1 h2 hcv ⊢
       rw [lookup_bind_not vars hbs hX, h1, ← h2, hcv]
     · obtain ⟨tys', -, vars', -, hq'e⟩ := hq'.tys
       intro n vs
