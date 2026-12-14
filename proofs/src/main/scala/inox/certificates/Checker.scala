@@ -463,7 +463,9 @@ object Checker {
       // symbols that instances define are defined. The blockers that they define as conjunctions
       // of literals are the values of these blockers.
       val blockers = scala.collection.mutable.Map[SExpr, SExpr]()
-      val equations = scala.collection.mutable.ListBuffer[(Option[SExpr], SExpr, SExpr)]()
+      // an equation holds where all its guards do, such as the equation of the result of a call
+      // that may fail, which holds where its path does and the call doesn't fail
+      val equations = scala.collection.mutable.ListBuffer[(List[SExpr], SExpr, SExpr)]()
       for (case SList(Atom(kind) :: SList(Atom("args") :: _) :: rest) <- ruleLines) {
         val (template, indices) = rest match {
           case SList(Atom("instance") :: t :: _) :: is => (Some(t), is)
@@ -476,8 +478,10 @@ object Checker {
         if (fact) for (i <- indices.map(index(_, clauses.size, "the script"))) clauses(i) match {
           case SList(List(Atom("="), b: Atom, v @ SList(Atom("and") :: _))) => blockers(b) = v
           case SList(List(Atom("="), b: Atom, v: Atom)) if kind == "Define" => blockers(b) = SList(List(Atom("and"), v))
-          case SList(List(Atom("=>"), g, SList(List(Atom("="), l, r)))) => equations += ((Some(g), l, r))
-          case SList(List(Atom("="), l, r)) => equations += ((None, l, r))
+          case SList(List(Atom("=>"), g, SList(List(Atom("=>"), u, SList(List(Atom("="), l, r)))))) =>
+            equations += ((List(g, u), l, r))
+          case SList(List(Atom("=>"), g, SList(List(Atom("="), l, r)))) => equations += ((List(g), l, r))
+          case SList(List(Atom("="), l, r)) => equations += ((Nil, l, r))
           case _ =>
         }
       }
@@ -498,7 +502,7 @@ object Checker {
         case SList(items) => SList(items.map(normalized))
         case a => a
       }
-      lazy val normalEquations = equations.toList.map((g, l, r) => (g, normalized(l), normalized(r)))
+      lazy val normalEquations = equations.toList.map((gs, l, r) => (gs, normalized(l), normalized(r)))
       // the facts show that `witness` is `value` where `blocker` holds, without the facts that
       // mention `symbol`, which the instance defines
       def shows(witness: SExpr, value: SExpr, blocker: Option[SExpr], symbol: SExpr): Boolean = {
@@ -508,8 +512,8 @@ object Checker {
         while (frontier.nonEmpty && !seen(target) && seen.size < 256) {
           frontier = for {
             t <- frontier
-            (g, l, r) <- normalEquations
-            if g.forall(g => blocker.exists(entails(_, g))) && !Sources.mentions(l, symbol.asInstanceOf[Atom]) &&
+            (gs, l, r) <- normalEquations
+            if gs.forall(g => blocker.exists(entails(_, g))) && !Sources.mentions(l, symbol.asInstanceOf[Atom]) &&
               !Sources.mentions(r, symbol.asInstanceOf[Atom])
             next <- (if (l == t) List(r) else Nil) ++ (if (r == t) List(l) else Nil)
             if seen.add(next)

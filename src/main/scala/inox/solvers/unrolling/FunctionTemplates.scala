@@ -162,11 +162,34 @@ trait FunctionTemplates { self: Templates =>
         case None => OrderedMap.empty
       }
 
+      // Where the call may fail, it is only the value that its body builds where it doesn't fail,
+      // so it is only read as that value there: under a path that its own path defines as that of
+      // the branch that builds the value and the call's success
+      val condVarOf: Map[Encoded, Variable] = bodyClauses.condVars.map(_.swap) + (pathVar._2 -> start)
+      val succeeding: Seq[(Variable, Encoded, Variable, Expr)] = self.toSeq.flatMap { (fails, _) =>
+        builtResult.keys.toSeq.map { b =>
+          val ok = Variable.fresh("b", BooleanType(), true)
+          (ok, encodeSymbol(ok), condVarOf(b), Not(fails))
+        }
+      }
+      val guardedBuilt: Types = if (self.isEmpty) builtResult else
+        OrderedMap.from((builtResult.toSeq zip succeeding).map { case ((_, ts), (_, okT, _, _)) => okT -> ts })
+
       val tmplClauses: TemplateClauses = {
         val unless = self.map(_._1).toSeq ++ diverging
         val result = if (unless.isEmpty) Equals(call, p) else Implies(Not(orJoin(unless)), Equals(call, p))
-        val clauses0 = (bodyClauses + (start -> result, ClauseTag("function", "body"))).copy(types = bodyClauses.types `merge` builtResult `merge` callRepresentation)
-        val clauses = self.fold(clauses0)(s => clauses0.copy(exprVars = clauses0.exprVars + s))
+        val clauses0 = (bodyClauses + (start -> result, ClauseTag("function", "body"))).copy(types = bodyClauses.types `merge` guardedBuilt `merge` callRepresentation)
+        val clauses1 = succeeding.foldLeft(clauses0) { case (cls, (ok, okT, bVar, succeeds)) =>
+          val value = And(bVar, succeeds)
+          val definition = Equals(ok, value)
+          cls.copy(
+            condVars = cls.condVars + (ok -> okT),
+            condTree = cls.condTree `merge` OrderedMap(bVar -> OrderedSet(ok)),
+            definitions = cls.definitions `merge` OrderedMap(bVar -> Seq(definition)),
+            meanings = if (loggingRules) cls.meanings :+ (ok -> value) else cls.meanings,
+            tags = if (loggingRules) cls.tags + (definition -> ClauseTag("function", "path")) else cls.tags)
+        }
+        val clauses = self.fold(clauses1)(s => clauses1.copy(exprVars = clauses1.exprVars + s))
 
         // Register the function's return as a contract typing to enable
         // induction with refinement types

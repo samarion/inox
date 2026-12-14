@@ -372,7 +372,9 @@ members of the classes that the calls are (see `Ref.CallRepresentation` in Inox)
 functions are the identity on the classes of the session. -/
 structure Facts where
   blockers : Std.HashMap String Sexp := {}
-  equations : List (Option Sexp × Sexp × Sexp) := []
+  /-- Each equation holds where all its guards do, such as the equation of the result of a call
+  that may fail, which holds where its path does and the call doesn't fail. -/
+  equations : List (List Sexp × Sexp × Sexp) := []
   representations : Std.HashMap String String := {}
   classFunctions : Std.HashSet String := {}
 
@@ -424,8 +426,8 @@ def disjoint (f : Facts) (b1 b2 : Sexp) : Bool :=
 mention `symbol`, which the instance defines. -/
 def shows (f : Facts) (witness value : Sexp) (blocker : Option Sexp) (symbol : String) : Bool := Id.run do
   let target := text (f.normalized value)
-  let usable := f.equations.filterMap fun (g, l, r) =>
-    if g.all (fun g => blocker.any (f.entails · g)) && !Lowering.Tables.mentionsAtom symbol l &&
+  let usable := f.equations.filterMap fun (gs, l, r) =>
+    if gs.all (fun g => blocker.any (f.entails · g)) && !Lowering.Tables.mentionsAtom symbol l &&
       !Lowering.Tables.mentionsAtom symbol r then some (f.normalized l, f.normalized r) else none
   let start := f.normalized witness
   let mut seen : Std.HashSet String := Std.HashSet.emptyWithCapacity.insert (text start)
@@ -450,7 +452,7 @@ define a symbol. -/
 def Facts.make (clauses : Array Sexp) (defining : Array Bool) (session : Array Lowering.Entry)
     (ruleLines : List Sexp) : Check Facts := do
   let mut blockers : Std.HashMap String Sexp := {}
-  let mut equations : Array (Option Sexp × Sexp × Sexp) := #[]
+  let mut equations : Array (List Sexp × Sexp × Sexp) := #[]
   for line in ruleLines do
     match line with
     | .expr (.atom kind :: .expr (.atom "args" :: _) :: rest) =>
@@ -466,9 +468,11 @@ def Facts.make (clauses : Array Sexp) (defining : Array Bool) (session : Array L
           | .expr [.atom "=", .atom b, v@(.expr (.atom "and" :: _))] => blockers := blockers.insert b v
           | .expr [.atom "=", .atom b, v@(.atom _)] =>
             if kind == "Define" then blockers := blockers.insert b (.expr [.atom "and", v])
-            else equations := equations.push (none, .atom b, v)
-          | .expr [.atom "=>", g, .expr [.atom "=", l, r]] => equations := equations.push (some g, l, r)
-          | .expr [.atom "=", l, r] => equations := equations.push (none, l, r)
+            else equations := equations.push ([], .atom b, v)
+          | .expr [.atom "=>", g, .expr [.atom "=>", u, .expr [.atom "=", l, r]]] =>
+            equations := equations.push ([g, u], l, r)
+          | .expr [.atom "=>", g, .expr [.atom "=", l, r]] => equations := equations.push ([g], l, r)
+          | .expr [.atom "=", l, r] => equations := equations.push ([], l, r)
           | _ => pure ()
     | _ => pure ()
   let functions := session.toList.filter (·.kind == "function")
