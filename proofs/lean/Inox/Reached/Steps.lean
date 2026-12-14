@@ -1299,12 +1299,14 @@ theorem lamApp_spec (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pr
       Γx envx M
   | [], _, X, Γx, envx, M, _, _, _, _, _ => by
     intro c As B ts vs t _ _ _ h
+    beta_reduce at h
     simp only [List.map_nil] at h
     split at h
     · cases h
     · simp [lamApp] at h
   | q :: Lq, hLq, X, Γx, envx, M, hw, hC, hV, hk, hH => by
     intro c As B ts vs t hcx hvT hts h
+    beta_reduce at h
     split at h
     · cases h
     next hcX =>
