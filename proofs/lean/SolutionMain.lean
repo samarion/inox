@@ -870,7 +870,12 @@ def main (args : List String) : IO UInt32 := do
               | .ok r =>
                 IO.println (s!"  {tag} reading: lambdas {r.lambdas.length}, lamsOf {(lamsOf r).length}, " ++
                   s!"apps {((sigsR r).filter (·.app)).map fun s => toString s.name}, fns.apps {r.fns.apps.length}, " ++
-                  s!"trusts {trusts d}, applies {(applies d false).1.isSome}")
+                  s!"trusts {trusts d}, applies {(applies d false).1.isSome}, check {r.check}, " ++
+                  s!"dataCheck {dataCheck (dataOf r)} sigCheck {sigCheck (dataOf r) (sigsR r)} " ++
+                  s!"eqs {r.equations.all (eqCheckP (dataOf r) (sigsR r))} " ++
+                  s!"vars {varsCheck (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)} " ++
+                  s!"base {baseCheck r.tuples (appIds r) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r.base r.query} " ++
+                  s!"apart {apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r}")
                 for l in lamDiag r do IO.println s!"  {tag} lambda: {l}"
               | .error why => IO.println s!"  {tag} reading: {why}"
       if !ok then
