@@ -251,10 +251,16 @@ def argOk (T : Ty) (u : SmtTerm) : Bool :=
   | .BooleanType => decide (__smtx_typeof u = .Bool)
   | _ => false
 
-/-- `argOk`, or `u` is the constant of a variable of the query `Γ` of the type `T`: a function
-value that the query names is an argument too. -/
+/-- `u` is a literal of the bit vectors of the type `T`. -/
+def argBv (T : Ty) (u : SmtTerm) : Bool :=
+  match T, u with
+  | .BVType _ w, .Binary w' x => decide (w' = w ∧ 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat)
+  | _, _ => false
+
+/-- `argOk`, a literal of bit vectors (`argBv`), or `u` is the constant of a variable of the query
+`Γ` of the type `T`: a function value that the query names is an argument too. -/
 def argOkV (D : List Data) (Γ : List (Id × Ty)) (T : Ty) (u : SmtTerm) : Bool :=
-  argOk T u || Γ.any fun q => decide (u = .UConst (nm q.1) (trT D T)) &&
+  argOk T u || argBv T u || Γ.any fun q => decide (u = .UConst (nm q.1) (trT D T)) &&
     match Γ.lookup q.1 with
     | some T' => tyEqB D T' T
     | none => false

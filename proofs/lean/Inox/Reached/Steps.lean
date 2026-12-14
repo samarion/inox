@@ -817,8 +817,17 @@ theorem args_vals (hty : LogosTyping) {D : List Data} {M : SmtModel} (hw : model
       obtain ⟨b, hb⟩ := eval_bool hty hw hT
       exact ⟨.BoolV b :: vs, .cons (by simp [hb, trV]) h1, .cons trivial h2⟩
 
-/-- Terms of the sorts of integers and Booleans and the constants of the variables of the query
-have values of their types. -/
+theorem argBv_spec {T : Ty} {u : SmtTerm} (h : argBv T u = true) :
+    ∃ s w x, T = .BVType s w ∧ u = .Binary w x ∧ 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat := by
+  unfold argBv at h
+  split at h
+  · simp only [decide_eq_true_eq] at h
+    obtain ⟨rfl, h1, h2, h3⟩ := h
+    exact ⟨_, _, _, rfl, rfl, h1, h2, h3⟩
+  · cases h
+
+/-- Terms of the sorts of integers and Booleans, literals of bit vectors and the constants of the
+variables of the query have values of their types. -/
 theorem args_valsV (hty : LogosTyping) {D : List Data} {M : SmtModel} (hw : model_wf M)
     {Γ : List (Id × Ty)} {env : Env} (hV : VarsOk D Γ env M) (hE : EnvTy D Γ env)
     (hvals : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v) :
@@ -834,7 +843,7 @@ theorem args_valsV (hty : LogosTyping) {D : List Data} {M : SmtModel} (hw : mode
     obtain ⟨vs, h1, h2⟩ := args_valsV hty hw hV hE hvals (by simpa using hl) h.2
     have hT := h.1
     simp only [argOkV, Bool.or_eq_true] at hT
-    rcases hT with hT | hT
+    rcases hT with (hT | hT) | hT
     · obtain ⟨ws, hw1, hw2⟩ := args_vals (D := D) hty hw (ps := [(x, T)]) (ts := [t]) rfl
         (by simpa using hT)
       cases hw1 with
@@ -842,6 +851,9 @@ theorem args_valsV (hty : LogosTyping) {D : List Data} {M : SmtModel} (hw : mode
         cases hnil
         cases hw2 with
         | cons hs _ => exact ⟨_ :: vs, .cons hu h1, .cons (simpleV_hasV hs) h2⟩
+    · obtain ⟨s, w, n, rfl, rfl, hw0, h0, hn⟩ := argBv_spec hT
+      exact ⟨.BVV s w n :: vs, .cons (by simp [__smtx_model_eval, trV]) h1,
+        .cons (hasV_bv_of hw0 h0 hn) h2⟩
     · obtain ⟨q, _, hq⟩ := List.any_eq_true.mp hT
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hq
       obtain ⟨hu, hq⟩ := hq
