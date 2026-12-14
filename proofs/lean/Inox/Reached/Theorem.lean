@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Reached.Steps
+import Inox.Rules.Enables
 import Inox.PropQuery
 
 namespace Inox.Bridge
@@ -70,8 +71,8 @@ the steps are only what they define: a trusted assumption, which holds where the
 every fact (`trustedFacts_of_all`). -/
 def TrustedFacts (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
     (Γ : List (Id × Ty)) (r : TermSteps) (covered : Term → Bool) : Prop :=
-  ∀ bs, FactsHoldExcept (fun M => Agrees G O P D S Γ (Env.Env [] bs) M ∧
-    ∀ st ∈ r.fresh, st.Only M) covered (extend r.base r.fresh) r.facts
+  ∀ bs, FactsHoldExcept (Inox.Rules.RulesGood G O P D S Γ (Env.Env [] bs) r) covered
+    (extend r.base r.fresh) r.facts
 
 theorem trustedFacts_of_all {G : Graph} {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} {Γ : List (Id × Ty)} {r : TermSteps} {covered : Term → Bool}
@@ -122,9 +123,9 @@ theorem no_solutionQ_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSoun
         WitsV G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r) →
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
-        FactsHoldExcept (fun M => Agrees G O (programWithR (dataOf r) Rf r.equations extra fe)
-          (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M ∧
-          ∀ st ∈ r.fresh, st.Only M) (reachedCoveredT r Rf Rr typed Ra Ls Lc wit)
+        FactsHoldExcept (Inox.Rules.RulesGood G O (programWithR (dataOf r) Rf r.equations extra fe)
+          (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r)
+          (Inox.Rules.coveredMix r (reachedCoveredT r Rf Rr typed Ra Ls Lc wit))
           (extend r.base r.fresh) r.facts) →
       ¬ SolutionQ G O (programWithR (dataOf r) Rf r.equations extra fe)
         (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs := by
@@ -246,17 +247,19 @@ theorem no_solutionQ_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSoun
   have hpcalls := fun m => pcalls_starP hO hty hS hP hPB hplS cd hM0 hN rfl m
   have hvars := varsOk_starP (G := G) (O := O)
     (P := programWithR (dataOf r) Rf r.equations extra fe) hΓ M0 cd hbs []
-  refine no_good_model_of_accept_only sound hty
-    (Agrees G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r)
-      (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)) hAccept hr hcheck htrust
-    (keeps_of_apart hapart)
-    (factsHold_of_except_sub
-      (fun _ h _ hsub M hM => holds_reachedCovered hO hty hS hP hNA rfl hEnv hbase rfl rfl hE rfl
-        (fun q hq => ⟨(hsolP q hq).1, (hsolP q hq).2.imp fun _ hn => ⟨_, hn⟩⟩) hPB hEP hpq hRr hTy
-        (hRa bs hbs) (hLs bs hbs) (hFs bs hbs) (hWs bs hbs) (hLcs bs hbs) (hWvs bs hbs) hX h hsub M
-        ⟨hM.1, onlyNC_of_only hM.2⟩)
-      (fun _ h => h)
-      (htrustF bs hbs)) _ ⟨hcalls, hvars, hpcalls⟩ ⟨hw, fun t ht => ?_⟩
+  have hqs : ∀ q ∈ queryEv r, (∃ q', QTy (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q q') ∧
+      ∃ n v, feval G O (programWithR (dataOf r) Rf r.equations extra fe) n (Env.Env [] bs) q =
+        .Ok v := fun q hq => ⟨(hsolP q hq).1, (hsolP q hq).2.imp fun _ hn => ⟨_, hn⟩⟩
+  refine Inox.Rules.no_agreeing_model_of_accept_rules sound hO hty hS hP hEnv hAccept hr hcheck
+    htrust hapart hbase
+    (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1,
+      (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
+    (allBodies_ok hqs)
+    (fun _ h _ hsub => holds_reachedCovered hO hty hS hP hNA rfl hEnv hbase rfl rfl hE rfl
+        hqs hPB hEP hpq hRr hTy
+        (hRa bs hbs) (hLs bs hbs) (hFs bs hbs) (hWs bs hbs) (hLcs bs hbs) (hWvs bs hbs) hX h hsub)
+    (htrustF bs hbs) _ ⟨hcalls, hvars, hpcalls⟩ ⟨hw, fun t ht => ?_⟩
   by_cases hpb : plainBaseB r.tuples (appIds r) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r.query t = true
   · obtain ⟨q, hq, hqi, h⟩ := baseFor_of_check hD hF hpb
@@ -325,9 +328,9 @@ theorem no_solution_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSound
         WitsV G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r) →
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
-        FactsHoldExcept (fun M => Agrees G O (programWithR (dataOf r) Rf r.equations extra fe)
-          (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M ∧
-          ∀ st ∈ r.fresh, st.Only M) (reachedCoveredT r Rf Rr typed Ra Ls Lc wit)
+        FactsHoldExcept (Inox.Rules.RulesGood G O (programWithR (dataOf r) Rf r.equations extra fe)
+          (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r)
+          (Inox.Rules.coveredMix r (reachedCoveredT r Rf Rr typed Ra Ls Lc wit))
           (extend r.base r.fresh) r.facts) →
       ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra fe)
         (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
@@ -378,9 +381,9 @@ theorem no_solution_of_reachedTrAt {G : Graph} {O : Oracle} (sound : LogosSound)
         WitOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (Env.Env [] bs)
           (witsOf r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))) →
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
-        FactsHoldExcept (fun M => Agrees G O (programWithR (dataOf r) Rf r.equations extra fe)
-          (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M ∧
-          ∀ st ∈ r.fresh, st.Only M) (reachedCoveredT r Rf Rr typed Ra Ls)
+        FactsHoldExcept (Inox.Rules.RulesGood G O (programWithR (dataOf r) Rf r.equations extra fe)
+          (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r)
+          (Inox.Rules.coveredMix r (reachedCoveredT r Rf Rr typed Ra Ls))
           (extend r.base r.fresh) r.facts) →
       ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra fe)
         (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
@@ -426,9 +429,9 @@ theorem no_solutionQ_of_reachedTrAt {G : Graph} {O : Oracle} (sound : LogosSound
         WitsV G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r) →
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
-        FactsHoldExcept (fun M => Agrees G O (programWithR (dataOf r) Rf r.equations extra fe)
-          (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M ∧
-          ∀ st ∈ r.fresh, st.Only M) (reachedCoveredT r Rf Rr typed Ra Ls [] wit)
+        FactsHoldExcept (Inox.Rules.RulesGood G O (programWithR (dataOf r) Rf r.equations extra fe)
+          (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r)
+          (Inox.Rules.coveredMix r (reachedCoveredT r Rf Rr typed Ra Ls [] wit))
           (extend r.base r.fresh) r.facts) →
       ¬ SolutionQ G O (programWithR (dataOf r) Rf r.equations extra fe)
         (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=

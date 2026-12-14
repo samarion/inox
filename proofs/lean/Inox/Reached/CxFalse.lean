@@ -80,7 +80,7 @@ theorem trustedFacts_of_cxFalse (hty : LogosTyping) {G : Graph} {O : Oracle}
   intro bs
   have := factsHoldExcept_weaken (cov1 := covered) (cov2 := justCovered r covered)
     (base := extend r.base r.fresh) (L := r.facts)
-    (Good := fun M => Agrees G O P D S Γ (Env.Env [] bs) M ∧ ∀ st ∈ r.fresh, st.Only M)
+    (Good := Inox.Rules.RulesGood G O P D S Γ (Env.Env [] bs) r)
     (fun t ht => by
       simp only [justCovered, Bool.or_eq_true] at ht
       rcases ht with ht | ht

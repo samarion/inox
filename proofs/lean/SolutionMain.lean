@@ -115,6 +115,14 @@ a check covers it. -/
 def unflagged (r : TermSteps) (flags : List Bool) :=
   ((r.facts.zip r.kinds).zip flags).filterMap fun (p, b) => if b then none else some p
 
+/-- The flags `flags` of the facts of `r`, where the cyclic facts of Enables that
+`Inox.Rules.cyclicFactB` shows count as covered when `Inox.Rules.enablesCheck r` holds
+(`Inox.Rules.coveredMix`): it reads `covered` at each fact only. -/
+def mixFlags (r : TermSteps) (flags : List Bool) : List Bool :=
+  if Inox.Rules.enablesCheck r then
+    (r.facts.zip flags).map fun (t, b) => b || Inox.Rules.cyclicFactB r t
+  else flags
+
 /-- For each fact of `r`, whether `Inox.Justified.justCovered r covered` holds of it, where `flags`
 says of which facts `covered` holds: `justCovered` reads `covered` at that fact only. -/
 def justFlags (r : TermSteps) (flags : List Bool) : List Bool :=
@@ -173,7 +181,7 @@ def Read.withSteps (d : Read) (steps : Except String TermSteps) : Read :=
     | .ok r => if r.check && sourceCheck r then some (coverT r [] [] false [] [] (lamsOf r) true) else none
     | .error _ => none
   let flags := Thunk.mk fun _ => match steps with
-    | .ok r => r.facts.map (cover.getD (coverT r [] [] false [] [] (lamsOf r) true)).covers
+    | .ok r => mixFlags r (r.facts.map (cover.getD (coverT r [] [] false [] [] (lamsOf r) true)).covers)
     | .error _ => []
   { d with steps, cover, flags, plainSteps := none }
 
@@ -519,7 +527,7 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
       else Inox.Joined.Link.choose certificate checked R r
     let cover := coverT r (L.refinements R) (Inox.Joined.resultRefsOf R r L) L.fnT.isEmpty
       (Inox.Joined.appRefsOf R r L) [] [] (Inox.Joined.witFlag R r L)
-    let flags := r.facts.map cover.covers
+    let flags := mixFlags r (r.facts.map cover.covers)
     let apart := apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
     -- `no_input_solution` is of either reading: with the hints for function values, the
     -- functions that apply them are dispatchers (`Inox.Joined.appSigOk`, `Inox.Joined.fnTCheck`)

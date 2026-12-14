@@ -489,13 +489,11 @@ theorem factsHold_of_justified (hty : LogosTyping) {G : Graph} {O : Oracle} {P :
     {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {r : TermSteps} {covered : Term → Bool}
     {bs : List Binding}
     (hcx : ∀ M, Agrees G O P D S Γ (Env.Env [] bs) M → model_wf M → CxOk r M)
-    (h : FactsHoldExcept (fun M => Agrees G O P D S Γ (Env.Env [] bs) M ∧
-      ∀ st ∈ r.fresh, st.Only M) (justCovered r covered) (extend r.base r.fresh) r.facts) :
-    FactsHoldExcept (fun M => Agrees G O P D S Γ (Env.Env [] bs) M ∧
-      ∀ st ∈ r.fresh, st.Only M) covered (extend r.base r.fresh) r.facts := by
+    (h : FactsHoldExcept (Inox.Rules.RulesGood G O P D S Γ (Env.Env [] bs) r) (justCovered r covered) (extend r.base r.fresh) r.facts) :
+    FactsHoldExcept (Inox.Rules.RulesGood G O P D S Γ (Env.Env [] bs) r) covered (extend r.base r.fresh) r.facts := by
   have := factsHoldExcept_weaken (cov1 := covered) (cov2 := justCovered r covered)
     (base := extend r.base r.fresh) (L := r.facts)
-    (Good := fun M => Agrees G O P D S Γ (Env.Env [] bs) M ∧ ∀ st ∈ r.fresh, st.Only M)
+    (Good := Inox.Rules.RulesGood G O P D S Γ (Env.Env [] bs) r)
     (fun t ht => by
       simp only [justCovered, Bool.or_eq_true] at ht
       rcases ht with ht | ht
@@ -516,7 +514,7 @@ theorem trustedFacts_of_justified (hty : LogosTyping) {G : Graph} {O : Oracle} {
   intro bs
   have := factsHoldExcept_weaken (cov1 := covered) (cov2 := justCovered r covered)
     (base := extend r.base r.fresh) (L := r.facts)
-    (Good := fun M => Agrees G O P D S Γ (Env.Env [] bs) M ∧ ∀ st ∈ r.fresh, st.Only M)
+    (Good := Inox.Rules.RulesGood G O P D S Γ (Env.Env [] bs) r)
     (fun t ht => by
       simp only [justCovered, Bool.or_eq_true] at ht
       rcases ht with ht | ht
