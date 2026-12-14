@@ -876,48 +876,75 @@ the input as determined (`TypingWF`): the oracle answers `true` only where the d
 question determines that answer. With soundness, its true answers are then exactly the determined
 ones, as for the oracle of determined answers (`Oracle.typingWF_detAnswer`). -/
 
-/-- The oracle answers `true` only to well-founded questions. -/
+/-- The questions of extensional equality. -/
+def Question.IsExt : Question → Prop
+  | .ext_equal _ _ _ => True
+  | _ => False
+
+/-- The oracle answers `true` only to well-founded questions, but possibly to extensional
+equalities, which the proofs answer as their definitions do where these aren't determined (see
+`Oracle.Sound.extCoherent`). -/
 def Oracle.TypingWF (O : Oracle) (_P : Program) : Prop :=
-  ∀ q, O.answer q = true → O.WF q
+  ∀ q, ¬q.IsExt → O.answer q = true → O.WF q
 
 theorem Oracle.TypingWF.wf {P : Program} (hT : O.TypingWF P) {q : Question}
-    (h : O.answer q = true) : O.WF q := hT q h
+    (h : O.answer q = true) (hq : ¬q.IsExt := by simp [Question.IsExt]) : O.WF q := hT q hq h
 
 theorem Oracle.TypingWF.has_type {P : Program} (hT : O.TypingWF P) {Q : Program} {env : Env}
     {v : Value} {T : Ty} (h : O.has_type Q env v T = true) : O.WF (.has_type Q env v T) :=
-  hT _ h
+  hT _ (by simp [Question.IsExt]) h
 
 /-- A true answer of such an oracle is determined. -/
 theorem Oracle.TypingWF.det {P : Program} (hT : O.TypingWF P) (hO : O.Sound) {q : Question}
-    (h : O.answer q = true) : O.Det q true := hO.det_true (hT q h) h
+    (h : O.answer q = true) (hq : ¬q.IsExt := by simp [Question.IsExt]) : O.Det q true :=
+  hO.det_true (hT q hq h) h
 
-/-- A question whose definition holds wherever the true answers of such an oracle do is
-determined true. -/
+/-- A question whose definition holds wherever the true answers of such an oracle to questions
+other than extensional equalities do is determined true. -/
 theorem Oracle.TypingWF.det_of_rhs {P : Program} (hT : O.TypingWF P) (hO : O.Sound)
-    {q : Question} (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → qa r = true) →
+    {q : Question} (h : ∀ qa : Question → Bool,
+      (∀ r, O.answer r = true → (hx : ¬r.IsExt := by simp [Question.IsExt]) → qa r = true) →
       O.rhsWith qa q = true) : O.Det q true :=
-  Oracle.Det.step fun qa hqa => h qa fun r hr => hqa _ _ (hT.det hO hr)
+  Oracle.Det.step fun qa hqa => h qa fun r hr hx => hqa _ _ (hT.det hO hr hx)
 
 /-! ## The definitions of the typing questions consult the answers only positively -/
 
-theorem Oracle.rhs_has_type_mono {qa qa' : Question → Bool} (hm : ∀ r, qa r = true → qa' r = true)
+/-- Evaluation reads no answer to an extensional equality. -/
+theorem eval_with_ok_mono_nx {qa qa' : Question → Bool} {P : Program} {g : Bool}
+    (hm : ∀ q, ¬q.IsExt → qa q = true → qa' q = true) {n : Int} {env : Env} {e : Expr}
+    {v : Value} (h : eval_with O qa P g n env e = .Ok v) : eval_with O qa' P g n env e = .Ok v := by
+  classical
+  let qa1 : Question → Bool := fun q => if q.IsExt then qa' q else qa q
+  have hg : AgreeGuard qa qa1 :=
+    ⟨fun _ _ _ => by simp [qa1, Question.IsExt], fun _ _ _ => by simp [qa1, Question.IsExt]⟩
+  rw [eval_with_congr (fun _ => hg)] at h
+  refine eval_with_ok_mono (fun q hq => ?_) h
+  by_cases hx : q.IsExt
+  · simpa [qa1, hx] using hq
+  · simp only [qa1, hx, if_false] at hq
+    exact hm q hx hq
+
+theorem Oracle.rhs_has_type_mono {qa qa' : Question → Bool}
+    (hm : ∀ r, ¬r.IsExt → qa r = true → qa' r = true)
     {P : Program} {env : Env} {v : Value} {t : Ty}
     (h : O.rhsWith qa (.has_type P env v t) = true) : O.rhsWith qa' (.has_type P env v t) = true := by
   cases t <;> simp only [Oracle.rhsWith] at h ⊢ <;> (try exact h) <;> (repeat' split) <;>
     ((try simp only [Bool.and_eq_true, decide_eq_true_eq] at h)
      (try obtain ⟨⟨rfl, rfl⟩, h⟩ := h)
-     (try simp_all [Bool.and_eq_true])
-     (try (obtain ⟨⟨rfl, rfl⟩, -, h3⟩ := h; exact hm _ h3)))
+     (try simp_all [Bool.and_eq_true, Question.IsExt])
+     (try (obtain ⟨⟨rfl, rfl⟩, -, h3⟩ := h; exact hm _ (by simp [Question.IsExt]) h3)))
 
-theorem Oracle.rhs_holds_mono {qa qa' : Question → Bool} (hm : ∀ r, qa r = true → qa' r = true)
+theorem Oracle.rhs_holds_mono {qa qa' : Question → Bool}
+    (hm : ∀ r, ¬r.IsExt → qa r = true → qa' r = true)
     {P : Program} {env : Env} {p : Expr}
     (h : O.rhsWith qa (.holds P env p) = true) : O.rhsWith qa' (.holds P env p) = true := by
   simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true] at h ⊢
   obtain ⟨fuel, w, h1, h2⟩ := h
-  refine ⟨fuel, w, eval_with_ok_mono hm h1, ?_⟩
-  cases w <;> simp_all [value_holds_with]
+  refine ⟨fuel, w, eval_with_ok_mono_nx hm h1, ?_⟩
+  cases w <;> simp_all [value_holds_with, Question.IsExt]
 
-theorem Oracle.rhs_list_mono {qa qa' : Question → Bool} (hm : ∀ r, qa r = true → qa' r = true)
+theorem Oracle.rhs_list_mono {qa qa' : Question → Bool}
+    (hm : ∀ r, ¬r.IsExt → qa r = true → qa' r = true)
     {q : Question}
     (hq : (∃ P env vs ts, q = .have_types P env vs ts) ∨ (∃ P env vs ps, q = .params_have_types P env vs ps) ∨
       (∃ P env vs t, q = .all_have_type P env vs t) ∨ (∃ P env xs t, q = .bag_has_type P env xs t) ∨
@@ -925,14 +952,14 @@ theorem Oracle.rhs_list_mono {qa qa' : Question → Bool} (hm : ∀ r, qa r = tr
     (h : O.rhsWith qa q = true) : O.rhsWith qa' q = true := by
   rcases hq with ⟨P, env, vs, ts, rfl⟩ | ⟨P, env, vs, ts, rfl⟩ | ⟨P, env, vs, ts, rfl⟩ |
     ⟨P, env, vs, ts, rfl⟩ | ⟨P, env, vs, ts, u, rfl⟩ <;>
-    simp only [Oracle.rhsWith] at h ⊢ <;> (repeat' split) <;> simp_all [Bool.and_eq_true]
+    simp only [Oracle.rhsWith] at h ⊢ <;> (repeat' split) <;> simp_all [Bool.and_eq_true, Question.IsExt]
 /-- Upward: a question whose definition consults answers only positively, and holds with the
 answers of such an oracle, is answered `true`. -/
 theorem Oracle.TypingWF.up_pos {P' : Program} (hT : O.TypingWF P') (hO : O.Sound) {q : Question}
-    (hmono : ∀ qa qa' : Question → Bool, (∀ r, qa r = true → qa' r = true) →
+    (hmono : ∀ qa qa' : Question → Bool, (∀ r, ¬r.IsExt → qa r = true → qa' r = true) →
       O.rhsWith qa q = true → O.rhsWith qa' q = true)
     (h : O.rhsWith O.answer q = true) : O.answer q = true :=
-  hO.det (hT.det_of_rhs hO fun qa hqa => hmono _ _ hqa h)
+  hO.det (hT.det_of_rhs hO fun qa hqa => hmono _ _ (fun r hx hr => hqa r hr hx) h)
 
 theorem Oracle.TypingWF.has_type_up {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {v : Value} {t : Ty}
@@ -992,14 +1019,14 @@ macro "up_typing" : tactic => `(tactic| (
 /-- Upward: a params typing whose definition holds wherever the true answers do is true. -/
 theorem Oracle.TypingWF.up_params {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {vs : List Value} {ps : List Param}
-    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → qa r = true) →
+    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → (hx : ¬r.IsExt := by simp [Question.IsExt]) → qa r = true) →
       O.rhsWith qa (.params_have_types P env vs ps) = true) :
     O.params_have_types P env vs ps = true := hO.det (hT.det_of_rhs hO h)
 
 /-- Upward: a typing whose definition holds wherever the true answers do is true. -/
 theorem Oracle.TypingWF.up_has_type {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {v : Value} {T : Ty}
-    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → qa r = true) →
+    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → (hx : ¬r.IsExt := by simp [Question.IsExt]) → qa r = true) →
       O.rhsWith qa (.has_type P env v T) = true) :
     O.has_type P env v T = true := hO.det (hT.det_of_rhs hO h)
 
@@ -1029,25 +1056,25 @@ theorem Oracle.Sound.params_of_det (hO : O.Sound) {P : Program} {env : Env}
 
 theorem Oracle.TypingWF.up_have_types {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {vs : List Value} {Ts : List Ty}
-    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → qa r = true) →
+    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → (hx : ¬r.IsExt := by simp [Question.IsExt]) → qa r = true) →
       O.rhsWith qa (.have_types P env vs Ts) = true) :
     O.have_types P env vs Ts = true := hO.det (hT.det_of_rhs hO h)
 
 theorem Oracle.TypingWF.up_all_have_type {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {vs : List Value} {t : Ty}
-    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → qa r = true) →
+    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → (hx : ¬r.IsExt := by simp [Question.IsExt]) → qa r = true) →
       O.rhsWith qa (.all_have_type P env vs t) = true) :
     O.all_have_type P env vs t = true := hO.det (hT.det_of_rhs hO h)
 
 theorem Oracle.TypingWF.up_map_has_type {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {es : List MapEntry} {t u : Ty}
-    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → qa r = true) →
+    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → (hx : ¬r.IsExt := by simp [Question.IsExt]) → qa r = true) →
       O.rhsWith qa (.map_has_type P env es t u) = true) :
     O.map_has_type P env es t u = true := hO.det (hT.det_of_rhs hO h)
 
 theorem Oracle.TypingWF.up_holds {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {p : Expr}
-    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → qa r = true) →
+    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → (hx : ¬r.IsExt := by simp [Question.IsExt]) → qa r = true) →
       O.rhsWith qa (.holds P env p) = true) :
     O.holds P env p = true := hO.det (hT.det_of_rhs hO h)
 
@@ -1057,7 +1084,8 @@ theorem Oracle.TypingWF.holds_of_eval_true {P' : Program} (hT : O.TypingWF P') (
     (h : eval O P true fuel env p = .Ok (.BoolV true)) : O.holds P env p = true :=
   hT.up_holds hO fun qa hqa => by
     simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true]
-    exact ⟨fuel, .BoolV true, eval_with_ok_mono hqa (by rw [eval_with_answer]; exact h),
+    exact ⟨fuel, .BoolV true, eval_with_ok_mono_nx (fun r hx hr => hqa r hr hx)
+      (by rw [eval_with_answer]; exact h),
       by simp [value_holds_with]⟩
 
 theorem Oracle.Sound.int_typed (hO : O.Sound) {P : Program} {env : Env} {i : Int} :
@@ -1089,7 +1117,7 @@ theorem Oracle.TypingWF.refinement_up {P' : Program} (hT : O.TypingWF P') (hO : 
 /-- The oracle of determined answers answers `true` only where the answer is determined. -/
 theorem Oracle.typingWF_detAnswer (P : Program) :
     (O.withAnswers O.detAnswer).TypingWF P := by
-  intro q h
+  intro q _ h
   simp only [Oracle.WF, Oracle.det_withAnswers]
   have hq : O.detAnswer q = true := by cases q <;> exact h
   unfold Oracle.detAnswer at hq

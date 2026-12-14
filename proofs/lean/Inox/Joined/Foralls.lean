@@ -989,11 +989,11 @@ theorem tupWit_of {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.T
       O.have_types Q E vs Ts = true → List.Forall₂ WitV.WitV0 vs Ts
   | [], [], _, _ => .nil
   | [], _ :: _, _, h => by
-    rw [hO.have_types _ _ _ _ (hTW _ (by simpa [Oracle.answer] using h))] at h; simp at h
+    rw [hO.have_types _ _ _ _ (hTW.wf (by simpa [Oracle.answer] using h))] at h; simp at h
   | _ :: _, [], _, h => by
-    rw [hO.have_types _ _ _ _ (hTW _ (by simpa [Oracle.answer] using h))] at h; simp at h
+    rw [hO.have_types _ _ _ _ (hTW.wf (by simpa [Oracle.answer] using h))] at h; simp at h
   | T :: Ts, v :: vs, hk, h => by
-    rw [hO.have_types _ _ _ _ (hTW _ (by simpa [Oracle.answer] using h))] at h
+    rw [hO.have_types _ _ _ _ (hTW.wf (by simpa [Oracle.answer] using h))] at h
     simp only [Bool.and_eq_true] at h
     simp only [tupKinds] at hk
     split at hk
@@ -1015,7 +1015,7 @@ theorem has_uwitV {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.T
     simp only [uwitKind, Option.isSome_map] at hk
     refine .inl ?_
     have h' := h
-    rw [hO.has_type _ _ _ _ (hTW _ (by simpa [Oracle.answer] using h))] at h'
+    rw [hO.has_type _ _ _ _ (hTW.wf (by simpa [Oracle.answer] using h))] at h'
     cases v <;> simp at h'
     simp only [WitV]
     exact tupWit_of hO hTW hk h'
@@ -1978,7 +1978,7 @@ theorem tup_pick {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Codes
   have hux : uwitVar S.wraps ω x (.TupleType bs) = some (k, .tuple ks) := by
     simp [uwitVar, hk, pwitKind, uwitKind, hks]
   have hp1' := hp1
-  rw [hO.params_have_types _ _ _ _ (hTW _ (by simpa [Oracle.answer] using hp1)),
+  rw [hO.params_have_types _ _ _ _ (hTW.wf (by simpa [Oracle.answer] using hp1)),
     Bool.and_eq_true] at hp1'
   have hwv := has_uwitV hO hTW hp1'.1 (by simp [uwitKind, hks])
   have hwv' : WitV v (.TupleType bs) := by

@@ -952,7 +952,7 @@ theorem refs_spec {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingWF P
       · simp only [List.mem_singleton] at hr
         subst hr
         refine ⟨hU, ?_⟩
-        rw [hO.holds _ _ _ (hTW _ hp)] at hp
+        rw [hO.holds _ _ _ (hTW.wf hp)] at hp
         simp only [decide_eq_true_eq, Bool.and_eq_true] at hp
         obtain ⟨f0, w, hf0, hw⟩ := hp
         have hf0 := hRH _ _ (hb _ (List.mem_append_right _ List.mem_cons_self)) _ _ hf0
@@ -1180,7 +1180,7 @@ theorem ref_field_true {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
   (rw [hO.has_type] at hu <;> try twf)
   simp only [Bool.and_eq_true] at hu
   obtain ⟨hi, hh⟩ := hu
-  rw [hO.holds _ _ _ (hTW _ hh)] at hh
+  rw [hO.holds _ _ _ (hTW.wf hh)] at hh
   (rw [hO.has_type] at hi <;> try twf)
   cases u <;> simp at hi
   rename_i i
@@ -1325,7 +1325,7 @@ theorem inv_true {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft} (hTW : O.Typi
     split at hu
     · next _ _ _ hcu =>
       rw [hs] at hu
-      have hwi := hO.wf_adt_inv (hTW _ hu0) hu0 hcu hs
+      have hwi := hO.wf_adt_inv (hTW.wf hu0) hu0 hcu hs
       simp (disch := exact hwi) only [Bool.and_eq_true, hO.invariant_holds,
         decide_eq_true_eq] at hu
       obtain ⟨_, _, N, r, hN, hr⟩ := hu
@@ -1567,7 +1567,7 @@ theorem sigGuard_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {env
     (rw [hO.has_type] at hva <;> try twf)
     simp only [Bool.and_eq_true] at hva
     have hh := hva.2
-    rw [hO.holds _ _ _ (hTW _ hh)] at hh
+    rw [hO.holds _ _ _ (hTW.wf hh)] at hh
     simp only [decide_eq_true_eq, Bool.and_eq_true] at hh
     obtain ⟨f0, w, hf0, hw⟩ := hh
     have hf0 := hRH _ _ hq _ _ hf0
@@ -1583,7 +1583,7 @@ theorem sigGuard_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {env
     (rw [hO.has_type] at hvb <;> try twf)
     simp only [Bool.and_eq_true] at hvb
     have hh := hvb.2
-    rw [hO.holds _ _ _ (hTW _ hh)] at hh
+    rw [hO.holds _ _ _ (hTW.wf hh)] at hh
     simp only [decide_eq_true_eq, Bool.and_eq_true] at hh
     obtain ⟨f0, w, hf0, hw⟩ := hh
     have hf0 := hRH _ _ hp _ _ hf0
@@ -1844,7 +1844,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           (rw [hO.has_type] at hvt <;> try twf)
           simp only [Bool.and_eq_true] at hvt
           obtain ⟨hvU, hvp⟩ := hvt
-          rw [hO.holds _ _ _ (hTW _ hvp)] at hvp
+          rw [hO.holds _ _ _ (hTW.wf hvp)] at hvp
           simp only [decide_eq_true_eq, Bool.and_eq_true] at hvp
           obtain ⟨f0, w0, hf0, hw0⟩ := hvp
           have hf0 := hRH _ _ hph _ _ hf0
@@ -2116,7 +2116,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
             (rw [hO.has_type] at hU <;> try twf)
             simp only [Bool.and_eq_true] at hU
             obtain ⟨-, hvp⟩ := hU
-            rw [hO.holds _ _ _ (hTW _ hvp)] at hvp
+            rw [hO.holds _ _ _ (hTW.wf hvp)] at hvp
             simp only [decide_eq_true_eq, Bool.and_eq_true] at hvp
             obtain ⟨f0, w0, hf0, hw0⟩ := hvp
             have hf0 := hRH _ _ hph _ _ hf0

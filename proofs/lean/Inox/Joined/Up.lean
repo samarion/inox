@@ -722,7 +722,7 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
               (rw [hO.has_type] at h1' <;> try twf) <;> cases v <;> simp_all [IsPrim]
           have hnp : ∀ a b, v ≠ .PropV a b := by
             intro a b hv; subst hv; simp [IsPrim] at hprim
-          rw [hO.holds _ _ _ (hTQ _ h2)] at h2
+          rw [hO.holds _ _ _ (hTQ.wf h2)] at h2
           simp only [decide_eq_true_eq, Bool.and_eq_true] at h2
           obtain ⟨fuel, w, hf, hw⟩ := h2
           cases E' with
@@ -807,7 +807,7 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
           rcases key _ _ hU hp with rfl | rfl <;> cases v <;> simp_all [IsPrim]
         rw [upV_prim hprim] at a c d ⊢
         refine ⟨?_, c, by rw [hO.resolve, fieldKindOfTy]; exact d⟩
-        rw [hO.holds _ _ _ (hTQ _ h2)] at h2
+        rw [hO.holds _ _ _ (hTQ.wf h2)] at h2
         simp only [decide_eq_true_eq, Bool.and_eq_true] at h2
         obtain ⟨fuel, w, hf, hw⟩ := h2
         have hnp : ∀ t e, w ≠ .PropV t e := by

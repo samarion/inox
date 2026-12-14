@@ -222,7 +222,7 @@ theorem piExpr_holds (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S
   | none =>
     have hT' := piRef_none hpr; subst hT'
     have hh := fn_ref_holds hO hTW hT hA happ
-    (rw [hO.holds _ _ _ (hTW _ hh)] at hh)
+    (rw [hO.holds _ _ _ (hTW.wf hh)] at hh)
     simp only [decide_eq_true_eq, Bool.and_eq_true] at hh
     obtain ⟨f0, w0, hf0, hw0⟩ := hh
     have hf1 : eval O Ps true f0 (.Env tys (.Binding r r0 :: .Binding x v :: vars)) p = .Ok w0 := by
@@ -241,7 +241,7 @@ theorem piExpr_holds (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S
     have hax' : a ≠ x := fun h => hax (by rw [h])
     have hT' := piRef_some hpr; subst hT'
     have hh := pi_ref_holds hO hTW hT hA happ
-    (rw [hO.holds _ _ _ (hTW _ hh)] at hh)
+    (rw [hO.holds _ _ _ (hTW.wf hh)] at hh)
     simp only [decide_eq_true_eq, Bool.and_eq_true] at hh
     obtain ⟨f0, w0, hf0, hw0⟩ := hh
     have hf1 : eval O Ps true f0

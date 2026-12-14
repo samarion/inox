@@ -1666,7 +1666,7 @@ theorem lcCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
     · cases hty
 
 /-- The closures of a lambda of `lamCheck` have the code of its closure in the empty environment. -/
-theorem lamClosed_code {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem lamClosed_code {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} (hTW : O.TypingWF R.program)
     {ps : List Param} {b : Expr} {Ts : List Ty} {U : Ty}
     (hpi : (param_types ps).all intOrBool = true) (hcaps : capsOf ps b = [])
     (hsc : Inox.Scoped.inScope (param_ids ps) b = true)
@@ -1680,7 +1680,7 @@ theorem lamClosed_code {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
     obtain ⟨hTs, hU⟩ := hexc
     have hf : ∀ vs, FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) := fun vs =>
       funPlain_lam hO (by rw [Inox.Bridge.resolve_all_empty hO]; exact hpe) (Γ := []) (by simpa using hT0) (fun x T hx => by simp [ibVarTy] at hx)
-    exact lamCode_closed hO hpi hcaps hsc (abase_of_funPlain hO hTW hTs hU (hf []))
+    exact lamCode_closed hO hEC hpi hcaps hsc (abase_of_funPlain hO hTW hTs hU (hf []))
       (abase_of_funPlain hO hTW hTs hU (hf vs))
   · exact lamCode_clo hE hpi (by rw [hcaps, List.append_nil]; exact hsc)
       (fun x hx => by rw [hcaps] at hx; cases hx)
@@ -2804,8 +2804,8 @@ theorem rrOk_link {O : Oracle} {R : InputRead} (hCB : CodesBeh O R.program cd) {
       rw [vks_unique_tys hK hxs2 hxs (cloFree_ib (fun T h => by
         have := hpi T h; revert this; cases T <;> simp [intOrBool]) hxs2) hvk2 hvk] at ha
       rw [hw] at ha
-      obtain ⟨hr0, hth⟩ := hft.2 args (args_of_ofTy hxs fun T h => by
-        have := hpi T h; revert this; cases T <;> simp [isFnTy]) n' r0 ha
+      obtain ⟨hr0, hth⟩ := (hft.2 args (args_of_ofTy hxs fun T h => by
+        have := hpi T h; revert this; cases T <;> simp [isFnTy])).answer hO n' r0 ha
       obtain ⟨bs, hbs, hht⟩ := hth (params_have_types_ints hO hTW ps args _
         (fun T h => by have := hpi T h; revert this; cases T <;> simp) hai
         (hlen'.trans (param_types_len ps)))
@@ -2897,7 +2897,7 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
     obtain ⟨rfl, rfl⟩ := hk'
     have hxs1 := args_of_has_wrap hS hTs hxs
     have hr : OfTy R.ctors R.sorts U v := by
-      rw [← baseTy_of_resOk hU]; exact (hw.2 xs (args_of_ofTy hxs1 fun T h => argL_isFnTy (hTs T h)) fuel v hv).1
+      rw [← baseTy_of_resOk hU]; exact ((hw.2 xs (args_of_ofTy hxs1 fun T h => argL_isFnTy (hTs T h))).answer hO fuel v hv).1
     obtain ⟨hk1, hk2⟩ := resOk_vk (K := (L.sig R).ctors) (C := (codes cd))
       (T := (L.sig R).kinds)
       (Cd := CodeTy O R L) hdm (codes_code _) hU hr
@@ -2923,7 +2923,7 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
       Option.map_some, Option.some.injEq, Prod.mk.injEq] at hk'
     obtain ⟨rfl, rfl⟩ := hk'
     have hxa := args_of_has_fn hO hTW hS hgt hTs hxs
-    have h0 := (hw.2 xs hxa.2 fuel v hv).1
+    have h0 := ((hw.2 xs hxa.2).answer hO fuel v hv).1
     have hr : OfTy R.ctors R.sorts U v := by rw [← baseTy_of_resOk hU]; exact h0
     have hsc : Inox.Equivalent.scalar v = true := by
       revert h0 hUb
@@ -2986,7 +2986,7 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
         Option.some.injEq, Prod.mk.injEq] at hk'
       obtain ⟨rfl, rfl⟩ := hk'
       have hxs1 := args_of_has_wrap hS hTs hxs
-      obtain ⟨hr1, hr2⟩ := hw.2 xs (args_of_ofTy hxs1 fun T h => argL_isFnTy (hTs T h)) fuel v hv
+      obtain ⟨hr1, hr2⟩ := (hw.2 xs (args_of_ofTy hxs1 fun T h => argL_isFnTy (hTs T h))).answer hO fuel v hv
       have hbU : baseTy U1 = U1 := by cases U1 <;> simp [intOrBool] at hc2 <;> rfl
       have hr1' : OfTy R.ctors R.sorts (.FunctionType Ts1 U1) v := hr1
       cases hr1' with
@@ -2995,8 +2995,8 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
         have hin := hr2 hc0 hc1 (by rw [hbU]; exact hc2)
         obtain ⟨ps', b', e', hpe, hpt⟩ := hin.1
         cases hpe
-        refine ⟨_, hgT0, ⟨ps, b, e, rfl, hpt⟩, fun ys hys n r' ha => ⟨?_, fun _ => ?_⟩⟩
-        · exact hin.2 ys (args_ofTy hys) n r' ha
+        refine ⟨_, hgT0, ⟨ps, b, e, rfl, hpt⟩, fun ys hys qa hqa n r' ha => ⟨?_, fun _ => ?_⟩⟩
+        · exact hin.2 ys (args_ofTy hys) qa hqa n r' ha
         · cases U1 <;> simp [intOrBool] at hc2 <;> trivial
       refine ⟨.code hcd, _, .code (codes_eq _ _) rfl,
         appFun cd O R (L.sig R).ctors (codes cd) L.τ L.fg (L.cg R) Ts (.FunctionType Ts1 U1),
@@ -3141,7 +3141,7 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O
   cases hw1
   obtain ⟨n1, ha⟩ := app_of_code hCB hbw1 (ptypes_args hO hTW (closure_unbound hO hvt.1) hxs1) ha
   rw [vks_unique_tys hK hxs1 hxs (cloFree_ib (hib Ts hTsI) hxs1) hvk1 hvk] at ha
-  obtain ⟨hr0, hth⟩ := hvt.2 ws (args_of_intOrBool hxs (hib Ts hTsI)) n1 r0 ha
+  obtain ⟨hr0, hth⟩ := (hvt.2 ws (args_of_intOrBool hxs (hib Ts hTsI))).answer hO n1 r0 ha
   have hr0f : OfTy R.ctors R.sorts (.FunctionType Ts' (.RefinementType y B p)) r0 :=
     hr0
   obtain ⟨ps0, b0, e0, rfl⟩ : ∃ ps b e, r0 = .ClosureV ps b e := by
@@ -3504,7 +3504,7 @@ theorem raOk_piRefM {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh 
   obtain ⟨fuel1, ha1⟩ := app_of_code hCB hbw2
     (ptypes_args hO hTW (closure_baseTy (pi_closure hO hvt.1)) hxs2) ha1
   have hys := ofTys_of_base hxs2
-  have ht1 := (hvt.2 xs2 (argOfs_of_base hxs2A) fuel1 r1 ha1).2
+  have ht1 := ((hvt.2 xs2 (argOfs_of_base hxs2A)).answer hO fuel1 r1 ha1).2
   obtain ⟨hIB, hvr⟩ := lower_intOrBool hB hr1 hlow
   subst hvr
   -- the values of the arguments
@@ -3846,7 +3846,7 @@ theorem fnRefM_res {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O
   obtain ⟨fuel1, ha1⟩ := app_of_code hCB hbw2
     (ptypes_args hO hTW (closure_baseTy (closure_unbound hO hvt.1)) hxs2) ha1
   have hys := ofTys_of_base hxs2
-  have ht1 := (hvt.2 xs2 (argOfs_of_base hxs2A) fuel1 r1 ha1).2
+  have ht1 := ((hvt.2 xs2 (argOfs_of_base hxs2A)).answer hO fuel1 r1 ha1).2
   obtain ⟨hIB, hvr⟩ := lower_intOrBool hB hr1 hlow
   subst hvr
   -- the values of the arguments
@@ -5246,7 +5246,7 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
             (interpClosure (.PiType ps (.RefinementType y B pred)) ps' b) vs = .Ok v := by
           exact Inox.Truth.fapply_sound_guarded hO (by rw [fapply_interp hpos hbs']; exact hv)
         unfold FunTyped at hft
-        obtain ⟨-, hty⟩ := hft.2 vs (argOfs_prims hpr) fuel v happ
+        obtain ⟨-, hty⟩ := (hft.2 vs (argOfs_prims hpr)).answer hO fuel v happ
         obtain ⟨bs, hbs, ht⟩ := hty (pht_prims hO hTW ps vs _ hpr)
         obtain ⟨hw_hh, hh⟩ := (refHolds_of_has_type hO hTW _ ht).1
         rw [hO.holds _ _ _ hw_hh] at hh
@@ -6624,7 +6624,7 @@ theorem qdOf_wf {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L L
 set_option maxHeartbeats 800000 in
 /-- `no_input_solution_at`, where the facts that the check doesn't cover are trusted
 (`InputTrusted`). -/
-theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hRsp : O.Respects)
+theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r)
@@ -7227,7 +7227,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
               _, hgr, by simp [hla, capEnv_nil]⟩
             have hT0' : ibTy (ibCtx (param_ids ps0) Ts) b0 = some (baseTy U) := by
               simpa using hT0
-            first | exact (lamClosed_code hO hTW hpi hcaps hsc (Inox.Lowered.tysEqB_eq hpe) hT0' hexc _).symm | exact lamClosed_code hO hTW hpi hcaps hsc (Inox.Lowered.tysEqB_eq hpe) hT0' hexc _
+            first | exact (lamClosed_code hO hEC hTW hpi hcaps hsc (Inox.Lowered.tysEqB_eq hpe) hT0' hexc _).symm | exact lamClosed_code hO hEC hTW hpi hcaps hsc (Inox.Lowered.tysEqB_eq hpe) hT0' hexc _
           · cases hib
         · cases hty
       | some as =>
@@ -7955,7 +7955,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
               refine ⟨g c, ⟨?_, hkT ▸ abase_of_funPlain hO hTW hTsI hUI hfp⟩, 0, fun m _ => ?_⟩
               · rw [hgc]
                 simp only [kindVal]
-                exact congrArg _ (lamClosed_code hO hTW hpi hcaps hsc (Inox.Lowered.tysEqB_eq hpe) hT0 hexc
+                exact congrArg _ (lamClosed_code hO hEC hTW hpi hcaps hsc (Inox.Lowered.tysEqB_eq hpe) hT0 hexc
                   (sort_bindings (trim_vars (.Lambda ps b) [] bs)))
               · simp only [fevalA, env_vars]
                 exact hl' c hcm
@@ -7989,7 +7989,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
           refine ⟨g c, ⟨?_, hkT ▸ abase_of_funPlain hO hTW hTsI hUI hfp⟩, 0, fun m _ => ?_⟩
           · rw [hgc]
             simp only [kindVal]
-            exact congrArg _ (lamClosed_code hO hTW hpi' hcaps hsc (Inox.Lowered.tysEqB_eq hpe) hT0 hexc
+            exact congrArg _ (lamClosed_code hO hEC hTW hpi' hcaps hsc (Inox.Lowered.tysEqB_eq hpe) hT0 hexc
               (sort_bindings (trim_vars (.Lambda ps b) [] bs)))
           · simp only [fevalA, env_vars]
             exact hl' c hcm
@@ -8332,7 +8332,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
           · simp only [fevalA, env_vars]
             exact lookup_app_ok (hl' c hcm)
         obtain rfl := Inox.Lowered.exprEq_eq _ _ _ hee
-        obtain ⟨N, hN⟩ := falseQ_sound hO hTW hE hCgW hLowG hσG hL0G hLc hLcC 1000 _ [] bs _ e' (max f0 0)
+        obtain ⟨N, hN⟩ := falseQ_sound hO hEC hTW hE hCgW hLowG hσG hL0G hLc hLcC 1000 _ [] bs _ e' (max f0 0)
           (le_max_right _ _) hEnvG (fun _ _ => rfl) hq hh fun p hp => hWG _ he0 p (by
             cases e <;> first | simpa [witsC] using hp | simp [wits] at hp)
         refine ⟨N, fun m hm => nf_local (hN m hm) (hag e' fun z hz hzg => ?_)⟩
@@ -8342,10 +8342,10 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
       obtain ⟨N, hN⟩ := (plow_sound (Rel := RelK O R.program (kindTys R L)) hL hB
         (fun k v w v' w' a b a' b' m hf hf' hv hw h ha hb => by
           simp only [fkX, Bool.and_eq_true] at hf
-          exact extP_fkA (b := b) hO (by simp [IsExt, InputRead.program, hf.1]) hf.2 hv hw h ha hb)
+          exact extP_fkA (b := b) hO hEC (by simp [IsExt, InputRead.program, hf.1]) hf.2 hv hw h ha hb)
         (fun k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb => by
           simp only [fkX, Bool.and_eq_true] at hf hf'
-          exact extN_fkA hO (by simp [IsExt, InputRead.program, hf.1]) hf.2 hf'.2 hc hv hw h ha hb)
+          exact extN_fkA hO hEC (by simp [IsExt, InputRead.program, hf.1]) hf.2 hf'.2 hc hv hw h ha hb)
         (fun e he v hv => boolExpr_eval hO he (Inox.Truth.feval_sound_guarded hO hv))
         hHF 1000).1 q q' hlow hf
       have hPH := hN (max N 0) (le_max_left _ _)
@@ -8388,7 +8388,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
       have hgw : f' ∉ ws := fun h => (hvars f' (List.mem_cons_of_mem _ h)).2.2.2.2 rfl
       have hnd' : ws.Nodup := (List.nodup_cons.mp hnd).2
       -- the arguments where the input says the functions differ
-      obtain ⟨m0, hm0⟩ := witArgs_true hO hE hTW hsol hnd' hfw hgw hlf hlg hTs (by simp) hvf hvg
+      obtain ⟨m0, hm0⟩ := witArgs_true hO hEC hE hTW hsol hnd' hfw hgw hlf hlg hTs (by simp) hvf hvg
         (rt_of_funPlain hO hTW hib hU hfp) (rt_of_funPlain hO hTW hib hU hgp) hne htf htf'
       -- which are the values of the query of the arguments, and `true` that of `d`
       have hWV := witVal_def (O := O) (bs := bs) hq' hok hp hf hf'
@@ -8551,7 +8551,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
   refine no_solutionQ_of_reachedTrAt (Rf := L0.refinements R) (Rr := resultRefsOf R r L0)
     (typed := L0.fnT.isEmpty) (Ra := appRefsOf R r L0) (Ls := []) (wit := witFlag R r L0) sound hO
     hty hAccept hr hcheck
-    htrust hsrc hapart (by simp [propsOk, hplain]) hGe hFree hRr (fun hne => ?_) _ (fun ht => List.Forall₂.imp (fun _ _ k => hO.det_true (hTQ _ (k (.inl (List.isEmpty_iff.mp ht)))) (k (.inl (List.isEmpty_iff.mp ht)))) hvsT0) (fun bs hb => by rw [hbs0] at hb; cases hb; exact hRa0)
+    htrust hsrc hapart (by simp [propsOk, hplain]) hGe hFree hRr (fun hne => ?_) _ (fun ht => List.Forall₂.imp (fun _ _ k => hO.det_true (hTQ.wf (k (.inl (List.isEmpty_iff.mp ht)))) (k (.inl (List.isEmpty_iff.mp ht)))) hvsT0) (fun bs hb => by rw [hbs0] at hb; cases hb; exact hRa0)
     (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
     (fun bs hb hwf => ?_) (fun bs hb => ?_) ⟨hvs0, bs0, hbs0, fun q hq => (hsol0 q hq).imp fun _ h =>
       h.imp Inox.FMono.ftruth_of_bool fun h => ⟨h.1, by
@@ -8799,7 +8799,7 @@ theorem fnTCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSte
     fnTCheck { R with interps := is } r L = fnTCheck R r L := rfl
 
 /-- `no_input_solution`, of an input with any interpretations of its uninterpreted functions. -/
-theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hRsp : O.Respects)
+theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r)
@@ -8813,7 +8813,7 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound) (h
     (hTQ : O.TypingWF (linkProgram R r L0)) :
     ∀ vs, ¬ InputSolution O R vs := by
   simp only [reachedCheckU, Bool.and_eq_true] at hreached
-  exact no_input_solution_atTr sound hO hRsp hty hAccept hr hcheck htrust hsrc hreached.1.1 hplain
+  exact no_input_solution_atTr sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc hreached.1.1 hplain
     (fun _ _ _ _ _ => factsHoldExcept_of_all hreached.2) hlink htyped hft hfnT hinst hit hTW hTQ
 
 /-- The input has no solution: where the theorem of `no_solution_of_reachedR` holds of a
@@ -8821,7 +8821,7 @@ certificate, with the refinements of the fields of the input, and its input is l
 program and the query that Logos reads from it (`linkCheck`), no values of the variables of the
 input, of their types, make all its constraints evaluate to `true` in its program, whatever
 the interpretations of its uninterpreted functions. -/
-theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hRsp : O.Respects)
+theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r)
@@ -8851,13 +8851,13 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hRsp
   have e4 : typedCheck { R with interps := is } r L = typedCheck R r L := by
     unfold typedCheck
     simp only [sig_interps, refs_interps, invLowFn_interps]
-  exact no_input_solution_at sound hO hRsp hty hAccept hr hcheck htrust hsrc (R := { R with interps := is })
+  exact no_input_solution_at sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc (R := { R with interps := is })
     (by rw [e1]; exact hreached) hplain (by rw [e2]; exact hlink) (by rw [e4]; exact htyped)
     (by rw [e3]; exact hft) (by rw [fnTCheck_interps]; exact hfnT) hinst hit hTW (by rw [lp_interps]; exact hTQ)
 
 /-- `no_input_solution`, where the facts that the check doesn't cover are trusted, whatever the
 interpretations of the uninterpreted functions (`InputTrusted`). -/
-theorem no_input_solution_tr {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hRsp : O.Respects)
+theorem no_input_solution_tr {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r)
@@ -8881,7 +8881,7 @@ theorem no_input_solution_tr {O : Oracle} (sound : LogosSound) (hO : O.Sound) (h
   have e4 : typedCheck { R with interps := is } r L = typedCheck R r L := by
     unfold typedCheck
     simp only [sig_interps, refs_interps, invLowFn_interps]
-  exact no_input_solution_atTr sound hO hRsp hty hAccept hr hcheck htrust hsrc
+  exact no_input_solution_atTr sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc
     (R := { R with interps := is }) hapart hplain htrustF (by rw [e2]; exact hlink)
     (by rw [e4]; exact htyped) (by rw [e3]; exact hft) (by rw [fnTCheck_interps]; exact hfnT) hinst hit hTW (by rw [lp_interps]; exact hTQ)
 

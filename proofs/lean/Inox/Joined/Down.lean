@@ -117,7 +117,7 @@ theorem has_type_refined {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typi
       obtain ⟨rfl, -, rfl⟩ := hr
       (rw [hO.has_type] at h <;> try twf)
       simp only [Bool.and_eq_true] at h
-      exact ⟨E, hTW (.holds _ _ _) h.2, h.2⟩
+      exact ⟨E, hTW (.holds _ _ _) (by simp [Question.IsExt]) h.2, h.2⟩
     | _ => simp at hr
 
 /-- A chain of refinements of the integers or the Booleans by predicates on the value alone is
@@ -174,7 +174,7 @@ theorem has_type_chain {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : Lis
       have hpure : (inlCall fns 8 x q).isSome = true := by
         cases U <;> simp only [chainPure, Bool.and_eq_true] at hc <;>
           first | exact hc | exact hc.1 | simp at hc
-      have hw2 := hTW (.holds _ _ _) h2
+      have hw2 := hTW (.holds _ _ _) (by simp [Question.IsExt]) h2
       rw [hO.holds _ _ _ hw2] at h2
       simp only [decide_eq_true_eq, Bool.and_eq_true] at h2
       obtain ⟨f2, w, hf, hw⟩ := h2

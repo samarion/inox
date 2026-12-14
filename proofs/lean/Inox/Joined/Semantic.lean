@@ -67,7 +67,7 @@ then, whatever the interpretations of its uninterpreted functions, for values of
 of the input of their types whose constraints the evaluator of the proofs decides, one of the
 constraints doesn't hold in the semantics: the question whether it holds is well-founded, and
 the oracle answers `false`. -/
-theorem no_input_solution_sem {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hRsp : O.Respects)
+theorem no_input_solution_sem {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r)
@@ -84,7 +84,7 @@ theorem no_input_solution_sem {O : Oracle} (sound : LogosSound) (hO : O.Sound) (
       ∀ vs, ¬ DecidedSolution O { R with interps := is } vs := by
   intro is hit hTW
   exact no_decided_solution hO
-    (no_input_solution sound hO hRsp hty hAccept hr hcheck htrust hsrc L hreached hplain hR hlink htyped hft
+    (no_input_solution sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L hreached hplain hR hlink htyped hft
       hfnT hinst hTQ is hit hTW)
 
 end Inox.Joined

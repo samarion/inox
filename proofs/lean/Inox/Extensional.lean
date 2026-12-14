@@ -2,6 +2,7 @@
 import Inox.Applied
 import Inox.Typing
 import Inox.MonoWith
+import Inox.ExtCoherent
 
 /-!
 # Function values, where the program compares them by their values
@@ -265,6 +266,22 @@ def Alike (O : Oracle) (P : Program) (env : Env) (Ts : List Ty) (f g : Value) : 
 def IsExt : Program → Prop
   | .Program _ _ _ _ eq _ => eq = .ExtensionalEquality
 
+/-- The oracle answers the extensional equality of `a` and `b` as its definition does: where it is
+well-founded (`ExtEqn.of_wf`), or where the oracle's answers to extensional equalities are those
+of their definitions (`Oracle.ExtCoherent`). -/
+@[simp] theorem answer_have_types (P : Program) (env : Env) (vs : List Value) (ts : List Ty) :
+    O.answer (.have_types P env vs ts) = O.have_types P env vs ts := rfl
+
+@[simp] theorem answer_ext_equal (P : Program) (a b : Value) :
+    O.answer (.ext_equal P a b) = O.ext_equal P a b := rfl
+
+def ExtEqn (O : Oracle) (P : Program) (a b : Value) : Prop :=
+  O.answer (.ext_equal P a b) = O.rhsWith O.answer (.ext_equal P a b)
+
+theorem ExtEqn.of_wf (hO : O.Sound) {a b : Value} (hw : O.WF (.ext_equal P a b)) :
+    ExtEqn O P a b :=
+  hO.answer hw
+
 /-- The semantics doesn't compare closures by `value_eq`: their equality is a proposition. -/
 theorem value_eq_closure (hO : O.Sound) (ps : List Param) (b : Expr) (env : Env) (g : Value) :
     O.value_eq P fuel (.ClosureV ps b env) g = .Stuck := by
@@ -274,7 +291,7 @@ theorem value_eq_closure (hO : O.Sound) (ps : List Param) (b : Expr) (env : Env)
 list of arguments of the types of the parameters of the first, neither has a value, or both have
 values that are equal. -/
 theorem ext_equal_closure (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b' : Expr}
-    {env env' : Env} (hw : O.WF (.ext_equal P (.ClosureV ps b env) (.ClosureV ps' b' env'))) :
+    {env env' : Env} (hw : ExtEqn O P (.ClosureV ps b env) (.ClosureV ps' b' env')) :
     O.ext_equal P (.ClosureV ps b env) (.ClosureV ps' b' env') = true ↔
       ∀ vs, O.have_types P noEnv vs
           (erase_all (O.resolve_all (env_types env) (param_types ps))) = true →
@@ -285,9 +302,12 @@ theorem ext_equal_closure (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b
   obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
   simp only [IsExt] at hE
   subst hE
-  rw [hO.ext_equal _ _ _ hw]
+  change O.answer (.ext_equal _ _ _) = true ↔ _
+  rw [hw]
+  simp only [Oracle.rhsWith]
   simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true,
     decide_eq_false_iff_not]
+  simp only [apply_with_answer', answer_have_types, answer_ext_equal]
   refine forall_congr' fun vs => ?_
   constructor
   · rintro (h | h | ⟨n, a, c, ⟨ha, hc⟩, he⟩) hvs
@@ -565,7 +585,7 @@ values. -/
 theorem alike_of_ext_equal (hO : O.Sound) (hE : IsExt P) {As : List Ty}
     (hAs : ∀ T ∈ As, BaseTy T) {f g : Value} (hpf : ptypes O f = some As)
     (hf : BaseFun O P As f)
-    (hw : O.WF (.ext_equal P f g)) (h : O.ext_equal P f g = true) : Alike O P noEnv As f g := by
+    (hw : ExtEqn O P f g) (h : O.ext_equal P f g = true) : Alike O P noEnv As f g := by
   cases f <;> try (simp [ptypes] at hpf; done)
   rename_i ps b env
   simp only [ptypes, Option.some.injEq] at hpf
@@ -579,9 +599,13 @@ theorem alike_of_ext_equal (hO : O.Sound) (hE : IsExt P) {As : List Ty}
     · refine .inr ⟨a, c, ha, hc, ?_⟩
       exact (ext_equal_base hO (hf vs hvs a ha) c).1 he
   all_goals
+    have e := hw
+    unfold ExtEqn at e
+    answer_rhs e
+    have h' : O.answer (.ext_equal P _ _) = true := h
+    rw [e] at h'
     obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
-    rw [hO.ext_equal _ _ _ hw] at h
-    simp at h
+    simp at h'
 
 /-- The semantics doesn't compare a function value by `value_eq`. -/
 theorem value_eq_agrees (hO : O.Sound) {As : List Ty} {f g : Value} (hpf : ptypes O f = some As)
