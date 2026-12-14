@@ -109,6 +109,7 @@ theorem _root_.Inox.Semantics.Oracle.Sound.wf_apply_pi_result {P : Program} {env
   rw [h]
   intro hc
   have := of_decide_eq_true hc vs n r bs
+  rw [apply_with_congr' (fun _ => agreeGuard_flipAt (by simp) (by simp)), apply_with_answer'] at this
   simp [flipAt, ha, hbs, hvs, hr, Oracle.answer] at this
 
 open Classical in

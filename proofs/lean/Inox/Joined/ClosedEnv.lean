@@ -87,6 +87,47 @@ theorem eval_agree {O : Oracle} {P : Program} {fuel : Int} {xs : List Id} {env1 
   | _ => intro hp; simp [pureIn] at hp
 
 
+/-- `eval_agree`, with answers. -/
+theorem eval_with_agree {O : Oracle} {qa : Question → Bool} {P : Program} {fuel : Int} {xs : List Id} {env1 env2 : Env}
+    (h : ∀ x ∈ xs, lookup_var (env_vars env1) x = lookup_var (env_vars env2) x)
+    (ht : env_types env1 = env_types env2) :
+    ∀ e, pureIn xs e = true → eval_with O qa P true fuel env1 e = eval_with O qa P true fuel env2 e := by
+  intro e
+  induction hn : sizeOf e using Nat.strongRecOn generalizing e with
+  | _ n ih =>
+  cases e with
+  | IntegerLiteral _ => intro _; simp only [eval_with]
+  | BooleanLiteral _ => intro _; simp only [eval_with]
+  | Variable z =>
+    intro hp
+    simp only [pureIn, List.contains_iff_mem] at hp
+    simp only [eval_with, h z hp]
+  | Not a =>
+    intro hp
+    simp only [pureIn] at hp
+    simp only [eval_with, eval_bool_with, ih _ (by subst hn; simp) a rfl hp]
+  | Plus a b | Minus a b | Times a b | LessThan a b | GreaterThan a b | LessEquals a b
+  | GreaterEquals a b | Equals a b | Implies a b | Assume a b =>
+    intro hp
+    simp only [pureIn, Bool.and_eq_true] at hp
+    simp only [eval_with, eval_bool_with, ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl hp.1,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl hp.2]
+  | IfExpr a b c =>
+    intro hp
+    simp only [pureIn, Bool.and_eq_true] at hp
+    simp only [eval_with, eval_bool_with, ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl hp.1.1,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl hp.1.2,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) c rfl hp.2]
+  | FunctionInvocation f tps args =>
+    intro hp
+    match args, hp with
+    | [a], hp =>
+      simp only [pureIn] at hp
+      simp only [eval_with, eval_list_with, ih _ (by subst hn; simp; omega) a rfl hp, ht]
+    | [], hp | _ :: _ :: _, hp => simp [pureIn] at hp
+  | _ => intro hp; simp [pureIn] at hp
+
+
 /-- The types of `closedIn`, without a bound on their depth. -/
 inductive Cl : List Id → Ty → Prop where
   | ref {xs : List Id} {y : Id} {B : Ty} {p : Expr} (hp : pureIn (y :: xs) p = true) (hB : Cl xs B) :
@@ -262,6 +303,35 @@ theorem fE_of {E : List Binding} {q : Question} (h : CQ E q) : fE E q = mvQ E q 
 
 theorem fE_not {E : List Binding} {q : Question} (h : ¬ CQ E q) : fE E q = q := by
   simp [fE, h]
+
+/-- `fE` leaves the questions of guarded evaluation where they are. -/
+theorem agree_fE {E : List Binding} (qa : Question → Bool) : AgreeGuard (fun r => qa (fE E r)) qa :=
+  ⟨fun _ _ _ => by show qa (fE E _) = _; rw [fE_not (by simp [CQ])],
+    fun _ _ _ => by show qa (fE E _) = _; rw [fE_not (by simp [CQ])]⟩
+
+theorem eval_with_fE {O : Oracle} {E : List Binding} (qa : Question → Bool) {P : Program} {g : Bool}
+    (n : Int) (env : Env) (e : Expr) :
+    eval_with O (fun r => qa (fE E r)) P g n env e = eval_with O qa P g n env e :=
+  eval_with_congr (fun _ => agree_fE qa) n env e
+
+theorem eval_with_fE' {O : Oracle} {E : List Binding} (qa : Question → Bool) {P : Program} {g : Bool}
+    (n : Int) (env : Env) (e : Expr) :
+    eval_with O (qa ∘ fE E) P g n env e = eval_with O qa P g n env e :=
+  eval_with_fE qa n env e
+
+theorem apply_with_fE {O : Oracle} {E : List Binding} (qa : Question → Bool) {P : Program} {g : Bool}
+    (n : Int) (f : Value) (vs : List Value) :
+    apply_with O (fun r => qa (fE E r)) P g n f vs = apply_with O qa P g n f vs :=
+  apply_with_congr' (fun _ => agree_fE qa) n f vs
+
+theorem apply_with_fE' {O : Oracle} {E : List Binding} (qa : Question → Bool) {P : Program} {g : Bool}
+    (n : Int) (f : Value) (vs : List Value) :
+    apply_with O (qa ∘ fE E) P g n f vs = apply_with O qa P g n f vs :=
+  apply_with_fE qa n f vs
+
+theorem apply_with_fE_eq {O : Oracle} {E : List Binding} (qa : Question → Bool) :
+    apply_with O (qa ∘ fE E) = apply_with O qa := by
+  funext P g n f vs; exact apply_with_fE qa n f vs
 
 theorem lookup_pre {E : List Binding} : ∀ {pre : List Binding} {x : Id}, x ∈ bIds pre →
     lookup_var (pre ++ E) x = lookup_var pre x
@@ -556,11 +626,12 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
   | holds P env p =>
     obtain ⟨xs, ⟨pre, rfl, hx⟩, hp⟩ := hq
     simp only [mvQ, mvEnv, dropE_append, Oracle.rhsWith]
-    have he : ∀ fuel, eval O P true fuel (.Env [] (pre ++ E)) p = eval O P true fuel (.Env [] pre) p :=
-      fun fuel => eval_agree (env1 := .Env [] (pre ++ E)) (env2 := .Env [] pre)
+    have he : ∀ fuel, eval_with O qa P true fuel (.Env [] (pre ++ E)) p =
+        eval_with O qa P true fuel (.Env [] pre) p :=
+      fun fuel => eval_with_agree (env1 := .Env [] (pre ++ E)) (env2 := .Env [] pre)
         (fun x hx' => by simpa only [env_vars] using lookup_pre (hx x hx')) rfl p hp
     refine decide_eq_decide.mpr (exists_congr fun fuel => exists_congr fun w => ?_)
-    rw [he fuel, value_holds_fE]
+    rw [eval_with_fE', he fuel, value_holds_fE]
   | have_types P env vs Ts =>
     obtain ⟨xs, ⟨pre, rfl, hx⟩, hT⟩ := hq
     simp only [mvQ, mvEnv, dropE_append]
@@ -599,8 +670,9 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     have hTe : ∀ T ∈ erase_all Ts, Cl xs T := cl_erase_all_of fun T hT => cl_erase (hTs T hT) xs
     simp only [Oracle.rhsWith, Function.comp]
     refine decide_eq_decide.mpr ?_
+    try rw [apply_with_fE_eq]
     simp only [fE_have_types hx hTe, fE_has_type hx (cl_erase hU xs),
-      fE_have_types hx hTs, fE_has_type hx hU, fE_hss, fE_hs]
+      fE_have_types hx hTs, fE_has_type hx hU, fE_hss, fE_hs, apply_with_fE, apply_with_fE']
   | function_terminates P env f Ts =>
     obtain ⟨xs, ⟨pre, rfl, hx⟩, hT⟩ := hq
     simp only [mvQ, mvEnv, dropE_append, Oracle.rhsWith, Function.comp]
@@ -608,7 +680,8 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     cases ft
     · rfl
     · refine decide_eq_decide.mpr ?_
-      simp only [fE_have_types hx hT]
+      try rw [apply_with_fE_eq]
+      simp only [fE_have_types hx hT, apply_with_fE, apply_with_fE']
   | pi_has_type P env f ps U =>
     obtain ⟨xs, ⟨pre, rfl, hx⟩, hT⟩ := hq
     simp only [mvQ, mvEnv, dropE_append]
@@ -618,8 +691,9 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     | fn hTs hU =>
     simp only [Oracle.rhsWith, Function.comp]
     refine decide_eq_decide.mpr ?_
+    try rw [apply_with_fE_eq]
     simp only [fE_have_types hx hTs, fE_has_type hx hU, fE_hss, fE_hs,
-      fE_params hx hT, env_types, env_vars, append_env_eq]
+      fE_params hx hT, env_types, env_vars, append_env_eq, apply_with_fE, apply_with_fE']
     refine forall_congr' fun vs => forall_congr' fun fuel => forall_congr' fun r =>
       forall_congr' fun bs => ?_
     by_cases hb : bind_all (param_ids ps) vs = .Ok bs
@@ -640,7 +714,8 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     cases ft
     · rfl
     · refine decide_eq_decide.mpr ?_
-      simp only [fE_params hx hT]
+      try rw [apply_with_fE_eq]
+      simp only [fE_params hx hT, apply_with_fE, apply_with_fE']
   | all_have_type P env vs T =>
     obtain ⟨xs, ⟨pre, rfl, hx⟩, hT⟩ := hq
     simp only [mvQ, mvEnv, dropE_append]
@@ -684,7 +759,8 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     obtain ⟨pre, rfl, _⟩ := hq
     simp only [mvQ, mvEnv, dropE_append, Oracle.rhsWith]
     refine decide_eq_decide.mpr ?_
-    simp only [Function.comp, fE_hss, fE_hs]
+    try rw [apply_with_fE_eq]
+    simp only [Function.comp, fE_hss, fE_hs, apply_with_fE, apply_with_fE']
   | have_shapes P env vs Ts =>
     obtain ⟨pre, rfl, _⟩ := hq
     simp only [mvQ, mvEnv, dropE_append]

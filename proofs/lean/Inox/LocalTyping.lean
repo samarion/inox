@@ -233,9 +233,16 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
   have hid : ∀ r, Rel r (id r) := fun r => .inl rfl
   have hg : ∀ r, Rel r (gsw v1 v2 r) := gsw_rel
   -- The evaluation and the captures of the expression of a question of truth.
-  have hev : ∀ (e : Expr), (∀ z, occurs_free z e = true → fvQ q z = true) → ∀ P n,
-      eval O P true n (.Env t (l ++ v2)) e = eval O P true n (.Env t (l ++ v1)) e := fun e hs P n =>
-    (eval_local (fun z hz => h z (hs z hz)) n).symm
+  have hev : ∀ (e : Expr), (∀ z, occurs_free z e = true → fvQ q z = true) → ∀ (qa : Question → Bool) P n,
+      eval_with O qa P true n (.Env t (l ++ v2)) e = eval_with O qa P true n (.Env t (l ++ v1)) e :=
+    fun e hs _ P n => (eval_with_local (fun z hz => h z (hs z hz)) n).symm
+  -- Guarded evaluation asks questions that `gsw` doesn't move.
+  have hga : ∀ qa : Question → Bool, apply_with O (fun r => qa (gsw v1 v2 r)) = apply_with O qa :=
+    fun qa => by
+      funext P g n f vs
+      refine apply_with_congr' (fun _ => ⟨fun _ _ _ => ?_, fun _ _ _ => ?_⟩) n f vs <;>
+        simp [gsw, Good, swQ, envQ]
+  have hga' : ∀ qa : Question → Bool, apply_with O (qa ∘ gsw v1 v2) = apply_with O qa := hga
   have hcap : ∀ (e : Expr), (∀ z, occurs_free z e = true → fvQ q z = true) →
       capture (.Env t (l ++ v2)) e = capture (.Env t (l ++ v1)) e := fun e hs =>
     (Agree.capture_eq (fun z hz => h z (hs z hz)) t).symm
@@ -263,6 +270,7 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     | TupleType ts =>
       refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
       simp only [Oracle.rhsWith, Function.comp]
+      try rw [hga qa]
       have e1 : ∀ vs, gsw v1 v2 (.have_types P (.Env t (l ++ v1)) vs ts) =
           .have_types P (.Env t (l ++ v2)) vs ts := by gsub []
       simp only [e1] <;> rfl
@@ -305,6 +313,7 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     | SigmaType ps u =>
       refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
       simp only [Oracle.rhsWith, Function.comp]
+      try rw [hga qa]
       have e1 : ∀ vs, gsw v1 v2 (.sigma_has_type P (.Env t (l ++ v1)) vs ps u) =
           .sigma_has_type P (.Env t (l ++ v2)) vs ps u := by gsub []
       simp only [e1] <;> rfl
@@ -322,14 +331,14 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     simp only [swQ, envQ, setEnv, sw_app]
     refine ⟨id, hid, fun qa => ?_⟩
     simp only [Oracle.rhsWith, Function.comp_id]
-    have := hev p (fun _ h => h) P
+    have := hev p (fun _ h => h) qa P
     exact decide_eq_decide.mpr (exists_congr fun n => by rw [this n])
   | fails P env p =>
     simp only [envQ, Option.some.injEq] at he; subst he
     simp only [swQ, envQ, setEnv, sw_app]
     refine ⟨id, hid, fun qa => ?_⟩
     simp only [Oracle.rhsWith, Function.comp_id]
-    have := hev p (fun _ h => h) P
+    have := hev p (fun _ h => h) qa P
     exact decide_eq_decide.mpr (exists_congr fun n => by rw [this n])
   | prop_holds P env e =>
     simp only [envQ, Option.some.injEq] at he; subst he
@@ -362,12 +371,14 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     simp only [swQ, envQ, setEnv, sw_app]
     refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
     simp only [Oracle.rhsWith, Function.comp]
+    try rw [hga qa]
     have e1 : ∀ Q vs Us, (∀ z, occurs_free_types z Us = true → occurs_free_type z (.FunctionType ts u) = true) →
         gsw v1 v2 (.have_types Q (.Env t (l ++ v1)) vs Us) = .have_types Q (.Env t (l ++ v2)) vs Us :=
       fun Q vs Us hs => gsw_sub h [] rfl (fun z hz _ => hs z hz)
     have e2 : ∀ Q r U, (∀ z, occurs_free_type z U = true → occurs_free_type z (.FunctionType ts u) = true) →
         gsw v1 v2 (.has_type Q (.Env t (l ++ v1)) r U) = .has_type Q (.Env t (l ++ v2)) r U :=
       fun Q r U hs => gsw_sub h [] rfl (fun z hz _ => hs z hz)
+    try rw [hga' qa]
     refine decide_eq_decide.mpr ?_
     simp only [sh1, sh2, e1 _ _ (erase_all ts) (by simp [fv_erase_all]), e2 _ _ (erase u) (by simp [fv_erase]),
       e1 _ _ ts (by intro z hz; simp [occurs_free_type, hz]),
@@ -377,6 +388,7 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     simp only [swQ, envQ, setEnv, sw_app]
     refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
     simp only [Oracle.rhsWith, Function.comp, env_types, env_vars]
+    try rw [hga qa]
     have e1 : ∀ Q vs Us, (∀ z, occurs_free_types z Us = true → occurs_free_type z (.PiType ps u) = true) →
         gsw v1 v2 (.have_types Q (.Env t (l ++ v1)) vs Us) = .have_types Q (.Env t (l ++ v2)) vs Us :=
       fun Q vs Us hs => gsw_sub h [] rfl (fun z hz _ => hs z hz)
@@ -386,6 +398,7 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     have e3 : ∀ vs, gsw v1 v2 (.params_have_types P (.Env t (l ++ v1)) vs ps) =
         .params_have_types P (.Env t (l ++ v2)) vs ps :=
       fun vs => gsw_sub h [] rfl (fun z hz _ => by simp_all [fvQ, occurs_free_type])
+    try rw [hga' qa]
     refine decide_eq_decide.mpr ?_
     simp only [sh1, sh2, e1 _ _ (erase_params ps) (by simp [fv_erase_params]), e2 _ _ (erase u) (by simp [fv_erase]), e3]
     refine (forall_congr' fun vs => forall_congr' fun fuel =>
@@ -418,8 +431,10 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     cases ft
     · rfl
     · simp only [Oracle.rhsWith, Function.comp]
+      try rw [hga qa]
       have e1 : ∀ vs, gsw v1 v2 (.have_types (.Program a1 a2 a3 a4 a5 .TotalFunctions) (.Env t (l ++ v1)) vs ts) =
           .have_types (.Program a1 a2 a3 a4 a5 .TotalFunctions) (.Env t (l ++ v2)) vs ts := by gsub []
+      try rw [hga' qa]
       refine decide_eq_decide.mpr ?_
       simp only [e1]
   | pi_terminates P env f ps =>
@@ -430,8 +445,10 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     cases ft
     · rfl
     · simp only [Oracle.rhsWith, Function.comp]
+      try rw [hga qa]
       have e1 : ∀ vs, gsw v1 v2 (.params_have_types (.Program a1 a2 a3 a4 a5 .TotalFunctions) (.Env t (l ++ v1)) vs ps) =
           .params_have_types (.Program a1 a2 a3 a4 a5 .TotalFunctions) (.Env t (l ++ v2)) vs ps := by gsub []
+      try rw [hga' qa]
       refine decide_eq_decide.mpr ?_
       simp only [e1]
   | sigma_has_type P env vs ps u =>
@@ -542,6 +559,8 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     simp only [swQ, envQ, setEnv, sw_app]
     refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
     simp only [Oracle.rhsWith, Function.comp]
+    try rw [hga qa]
+    try rw [hga' qa]
     refine decide_eq_decide.mpr ?_
     simp only [sh1, sh2]
   | have_shapes P env vs ts =>
@@ -570,6 +589,8 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     | cons b xs => obtain ⟨k, w⟩ := b; simp only [Oracle.rhsWith, Function.comp, sh1, sh5]
   | invariant_holds => simp [envQ] at he
   | ext_equal => simp [envQ] at he
+  | assumption_holds => simp [envQ] at he
+  | assumption_fails => simp [envQ] at he
 
 /-- A question is determined as it is with `v2` in place of the variables `v1` that end its
 environment, where that keeps the bindings of the variables it reads. -/
