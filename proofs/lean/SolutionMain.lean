@@ -582,10 +582,11 @@ def exprParts : Inox.Semantics.Expr → String × List Inox.Semantics.Expr
 /-- Diagnostic: the path to the innermost subexpression of `e` on which `failT` fails, with what
 `failT` needs there. -/
 partial def failWhy (D : List Data) (S : List Sig) (call app : Inox.Semantics.Id → List Smtm.SmtTerm → Option Smtm.SmtTerm)
+    (appWhy : Inox.Semantics.Id → List Smtm.SmtTerm → String)
     (Γ : List (Inox.Semantics.Id × Inox.Semantics.Ty)) (e : Inox.Semantics.Expr) : String :=
   let (nmE, kids) := exprParts e
   match kids.find? fun k => (failT D S call app Γ k).isNone with
-  | some k => s!"{nmE} > " ++ failWhy D S call app Γ k
+  | some k => s!"{nmE} > " ++ failWhy D S call app appWhy Γ k
   | none =>
     let extra := match e with
       | .Application f as =>
@@ -593,13 +594,42 @@ partial def failWhy (D : List Data) (S : List Sig) (call app : Inox.Semantics.Id
         let info := match tf with
           | .FunctionType As B => s!"fail sig {(findFail S As B).isSome} var {varOf f} " ++
               s!"inΓ {(varOf f).map fun c => (Γ.lookup c).isSome} " ++
-              s!"app {(varOf f).map fun c => (app c (trs D S Γ as)).isSome}"
+              s!"app {(varOf f).map fun c => (app c (trs D S Γ as)).isSome} " ++
+              s!"{(varOf f).map fun c => appWhy c (trs D S Γ as)}"
           | _ => "callee not of function type"
         s!" callee {(exprParts f).1} {info}"
       | .Equals a _ => s!" ty {match tyE D S Γ a with | .IntegerType => "Int" | .BooleanType => "Bool" | .BVType _ _ => "BV" | .ADTType _ _ => "ADT" | .FunctionType _ _ => "Fun" | _ => "other"}"
       | .FunctionInvocation f _ as => s!" call {(call f (trs D S Γ as)).isSome}"
       | _ => ""
     s!"{nmE} (stuck here){extra}"
+
+/-- Diagnostic: why `lamApp` gives no term for the code `c` applied to `ts`. -/
+def lamAppWhy (D : List Data) (S : List Sig) (call : Inox.Semantics.Id → List Smtm.SmtTerm → Option Smtm.SmtTerm)
+    (Γ : List (Inox.Semantics.Id × Inox.Semantics.Ty)) (Lc : List Equation) (c : Inox.Semantics.Id)
+    (ts : List Smtm.SmtTerm) : String :=
+  let K := Lc.filterMap (codeOf Γ)
+  let Lq := (lamCtxs Γ Lc).reverse
+  match Lq.find? fun q => match (sigOf q.1).params with
+      | (c', _) :: _ => decide (c' = c)
+      | [] => false with
+  | none => s!"no lambda with code {c} among {Lq.length}"
+  | some q =>
+    match (sigOf q.1).params with
+    | (c', C') :: xs =>
+      let rest := Lq.dropWhile fun q' => match (sigOf q'.1).params with
+        | (c'', _) :: _ => decide (c'' ≠ c)
+        | [] => true
+      let inner : Inox.Semantics.Id → List Smtm.SmtTerm → Option Smtm.SmtTerm :=
+        fun c ts => if c ∈ xs.map Prod.fst then none else lamApp D S call Γ K rest.tail c ts
+      let ft := failT D S call inner (xs ++ q.2) (bodyOf q.1)
+      let us := Smtm.SmtTerm.UConst (nm c') (trT D C') :: ts
+      s!"[found; notInΓ {(Γ.lookup c').isNone} tyEq {tyEqB D C' (.FunctionType (xs.map Prod.snd) (sigOf q.1).ret)} " ++
+        s!"kindC {(kind D C').isSome} kindFn {(kind D (.FunctionType (xs.map Prod.snd) (sigOf q.1).ret)).isSome} " ++
+        s!"apart {apartB Γ K xs} failT {ft.isSome} noBinder {ft.map Inox.Fresh.noBinder} " ++
+        s!"nparams {q.1.params.length} nargs {us.length} paramsB {paramsB q.1.params us} " ++
+        s!"perArg {List.zipWith (fun p u => (decide (Unreserved p.1), decide (p.2 ≠ SmtType.None), decide (__smtx_typeof u = p.2), plainHead u)) q.1.params us}" ++
+        (if ft.isNone then s!" innerWhy {failWhy D S call inner (fun _ _ => "") (xs ++ q.2) (bodyOf q.1)}" else "") ++ "]"
+    | [] => "no params"
 
 /-- Diagnostic: the clauses of the lambdas of `lamsOf`, and for each its first application among
 the candidate terms, which conditions of `closValClause` hold. -/
@@ -636,7 +666,7 @@ def closDiag (r : TermSteps) : List String := Id.run do
       out := out ++ [s!"{c}: head {headOk.length} code {codeArg.length} params {mine.length} " ++
         s!"vals {vals.length} failT {ft.isSome} noBinder {ft.map Inox.Fresh.noBinder} " ++
         s!"trNoBinder {Inox.Fresh.noBinder (tr D S (xs ++ q.2) (bodyOf e))} first {first}" ++
-        (if ft.isNone then s!" why {failWhy D S call (lamAppOf D S call Γ Lc xs) (xs ++ q.2) (bodyOf e)}" ++
+        (if ft.isNone then s!" why {failWhy D S call (lamAppOf D S call Γ Lc xs) (lamAppWhy D S call Γ Lc) (xs ++ q.2) (bodyOf e)}" ++
           s!" ctx {q.2.map Prod.fst} xs {xs.map Prod.fst}" else "")]
     | [] => pure ()
   return out
