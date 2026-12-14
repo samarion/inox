@@ -886,6 +886,27 @@ def clauseText (checked : Checked) (f : Sexp → Sexp := dropAssumes) : String :
     Sexp.expr [.atom "assume", .atom s!"inox.clause.{i}", c]
   "\n".intercalate ((declarations checked ++ assumes).map text) ++ "\n"
 
+/-- The starts of the `Unfold` instances of templates whose source is a call, with these calls
+(`Checked.starts`), as Logos reads them: `(=> start (= call call))` each, after the declarations,
+which number the constants as `clauseText` does. A start that Logos can't read is left out. -/
+def startTerms (checked : Checked) : List (Term × Term) :=
+  let decls := (declarations checked).map text
+  let assume (i : Nat) (st c : Sexp) :=
+    text (Sexp.expr [.atom "assume", .atom s!"inox.start.{i}", app "=>" [st, app "=" [c, c]]])
+  let pick (terms : List Term) := terms.filterMap fun t => match t with
+    | .Apply (.Apply (.UOp .imp) st) (.Apply (.Apply (.UOp .eq) c) _) => some (st, c)
+    | _ => none
+  let parse (cmds : List String) := parseProof ("\n".intercalate (decls ++ cmds) ++ "\n")
+  let all := checked.starts.zipIdx.map fun ((st, c), i) => assume i st c
+  match parse all with
+  | .ok (terms, _) => pick terms
+  -- A start whose call doesn't parse (such as a lambda application left unlowered) drops only
+  -- itself: the others are parsed one by one.
+  | .error _ => checked.starts.zipIdx.flatMap fun ((st, c), i) =>
+    match parse [assume i st c] with
+    | .ok (terms, _) => pick terms
+    | .error _ => []
+
 /-! ## Steps -/
 
 /-- The fresh-symbol step of a clause of a rule of kind `kind`. -/
@@ -915,8 +936,16 @@ def constNumber : Term → Option Nat
   | .UConst i _ => some i
   | _ => none
 
+/-- Whether the step is an `Enables` step. -/
+def isEnablesStep : Step → Bool
+  | .enables _ _ => true
+  | _ => false
+
 /-- The steps in an order where each step whose constant another step's clauses mention comes
-before it, where there is one; the others keep their order. -/
+before it, where there is one; the others keep their order. An `Enables` step is placed only when
+no other step can be: so the definitions that don't depend on the target of any `Enables` step,
+such as those of the values that the instances name, come before every target, whose meaning is
+about these values (`Inox/Rules/Means.lean`). -/
 def orderStepsPlaced (sts : List Step) : List Step × Nat := Id.run do
   let arr := sts.toArray
   let mut byConst : Std.HashMap Nat Nat := {}
@@ -933,22 +962,31 @@ def orderStepsPlaced (sts : List Step) : List Step × Nat := Id.run do
         if let some k := byConst.get? i then
           indeg := indeg.set! j (indeg[j]! + 1)
           dependents := dependents.set! k (j :: dependents[k]!)
+  -- the steps that can be placed, the `Enables` steps apart
   let mut ready : Array Nat := #[]
+  let mut readyE : Array Nat := #[]
   for j in [0:arr.size] do
-    if indeg[j]! == 0 then ready := ready.push j
+    if indeg[j]! == 0 then
+      if isEnablesStep arr[j]! then readyE := readyE.push j else ready := ready.push j
   let mut placed : Array Bool := Array.replicate arr.size false
   let mut order : Array Step := #[]
   let mut next := 0
-  -- `ready` grows as the steps are placed; each step is placed once, so this terminates
+  let mut nextE := 0
+  -- `ready` and `readyE` grow as the steps are placed; each step is placed once, so this
+  -- terminates
   for _ in [0:arr.size] do
-    if h : next < ready.size then
-      let j := ready[next]
-      next := next + 1
+    let pick : Option Nat :=
+      if h : next < ready.size then some ready[next]
+      else if h : nextE < readyE.size then some readyE[nextE]
+      else none
+    if let some j := pick then
+      if next < ready.size then next := next + 1 else nextE := nextE + 1
       placed := placed.set! j true
       order := order.push arr[j]!
       for k in (dependents[j]!).reverse do
         indeg := indeg.set! k (indeg[k]! - 1)
-        if indeg[k]! == 0 then ready := ready.push k
+        if indeg[k]! == 0 then
+          if isEnablesStep arr[k]! then readyE := readyE.push k else ready := ready.push k
   -- the steps of a cycle, as they are: the check refuses them
   let n := order.size
   for j in [0:arr.size] do
@@ -996,6 +1034,9 @@ structure FnHints where
   /-- the functions of the script that order the function values of a type, which lambdas capture,
   with the type -/
   ords : List (SmtEval.native_String × FnTy) := []
+  /-- the fields of the datatypes of the script that are function values, by the name of the
+  datatype and the indices of the constructor and of the field, with their types -/
+  fields : List ((SmtEval.native_String × Nat × Nat) × FnTy) := []
   /-- whether the typings of the counterexamples are closed through their unrolling
   (`TypingFold.closeTyping`) -/
   fold : Bool := false
@@ -1193,6 +1234,9 @@ structure TermSteps where
   skolems : List (Term × Term × Term × Term) := []
   /-- how many of the source expressions are conclusions of negated instances (`FnHints.negs`) -/
   negs : Nat := 0
+  /-- the start of each `Unfold` instance of a template whose source is a call, with that call at
+  the instance's values (`Checked.starts`, `Inox/Rules/Model.lean`) -/
+  starts : List (Term × Term) := []
 
 /-- The steps of the clauses `terms` of the rules `applied`, the terms of the completeness
 assumptions following them, and the `Enables` clauses that follow from a definition: those whose
@@ -2091,7 +2135,8 @@ def termSteps (checked : Checked) (tups : List SmtEval.native_String := [])
                fresh := r.fresh ++ witnessSteps ks skFacts,
                facts := r.facts ++ opq.map (·.1),
                kinds := r.kinds ++ opq.map fun (_, c) => ("Trusted", c),
-               tags := r.tags ++ opq.map fun _ => none }
+               tags := r.tags ++ opq.map fun _ => none,
+               starts := startTerms checked }
 
 /-- A hash of a term, for the set of the clauses: equal terms have equal hashes, which is all
 `Std.HashSet` needs of it. -/

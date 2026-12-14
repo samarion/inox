@@ -13,6 +13,12 @@ import Inox.SetRefs
 import Inox.Census
 import Inox.TypedSolutions.Sound
 import Inox.BagInput
+import Inox.Rules.EnablesCheck
+import Inox.Rules.ModelCheck
+import Inox.Sources.Check
+import Inox.Sources.Axiom
+import Inox.Rules.Kinds
+import Inox.Rules.Theorem
 
 /-!
 `inox-solution <file>...` says, for each certificate of each file, whether
@@ -114,6 +120,24 @@ a check covers it. -/
 def unflagged (r : TermSteps) (flags : List Bool) :=
   ((r.facts.zip r.kinds).zip flags).filterMap fun (p, b) => if b then none else some p
 
+/-- The flags `flags` of the facts of `r`, where the cyclic facts of Enables that
+`Inox.Rules.cyclicFactB` shows count as covered when `Inox.Rules.enablesCheck r` holds
+(`Inox.Rules.coveredMix`): it reads `covered` at each fact only. -/
+def cyclicFlags (r : TermSteps) : Bool × List Bool :=
+  if Inox.Rules.enablesCheck r then (true,
+    -- `cyclicFactB`, reading the paths, the calls and the targets of `r` once
+    let cands := callCands r
+    let cyc := cycTargets r
+    let p := Inox.Rules.pathsSemP (pathsOf r) cyc r.fresh
+    let J := Inox.Rules.candsOf cands cyc r.fresh
+    r.facts.map (Inox.Rules.cyclicFactQ r p J cands cyc))
+  else (false, r.facts.map fun _ => false)
+
+/-- `flags`, or the flags `cyclicFlags` of the cyclic facts, which a reading computes once
+(`Read.cyclic`). -/
+def mixFlags (cyclic : List Bool) (flags : List Bool) : List Bool :=
+  (flags.zip cyclic).map fun (b, c) => b || c
+
 /-- For each fact of `r`, whether `Inox.Justified.justCovered r covered` holds of it, where `flags`
 says of which facts `covered` holds: `justCovered` reads `covered` at that fact only. -/
 def justFlags (r : TermSteps) (flags : List Bool) : List Bool :=
@@ -153,6 +177,9 @@ structure Read where
   cover : Option CoverT
   /-- for each fact, whether `cover` covers it: the entailment is tried once per fact -/
   flags : Thunk (List Bool)
+  /-- for each fact, whether it is a cyclic fact of Enables that `cyclicFactB` shows where
+  `enablesCheck` holds (`cyclicFlags`) -/
+  cyclic : Thunk (Bool × List Bool) := Thunk.mk fun _ => (false, [])
   input : Except String Inox.Joined.InputRead
   /-- the input read with the kinds of sets and maps for the parameters and the results of its
   functions, which `no_input_solution` is also tried with -/
@@ -171,10 +198,13 @@ def Read.withSteps (d : Read) (steps : Except String TermSteps) : Read :=
   let cover := match steps with
     | .ok r => if r.check && sourceCheck r then some (coverT r [] [] false [] [] (lamsOf r) true) else none
     | .error _ => none
+  let cyclic := Thunk.mk fun _ => match steps with
+    | .ok r => cyclicFlags r
+    | .error _ => (false, [])
   let flags := Thunk.mk fun _ => match steps with
-    | .ok r => r.facts.map (cover.getD (coverT r [] [] false [] [] (lamsOf r) true)).covers
+    | .ok r => mixFlags cyclic.get.2 (r.facts.map (cover.getD (coverT r [] [] false [] [] (lamsOf r) true)).covers)
     | .error _ => []
-  { d with steps, cover, flags, plainSteps := none }
+  { d with steps, cover, flags, cyclic, plainSteps := none }
 
 /-- The reading `d` with the terms as they are without the typings of the counterexamples closed
 through their unrolling, where it has them. -/
@@ -204,7 +234,7 @@ def dataSorts : Logos.Sexp → List (Logos.Sexp × String)
       | .expr [.atom name, .atom "sort", _, ty] => match ty with
         | .atom "Int" | .atom "Bool" | .atom "Char" | .atom "UnitTuple"
         | .expr (.atom "Tuple" :: _) | .expr (.atom "->" :: _)
-        | .expr (.atom "!" :: _) => none
+        | .expr (.atom "!" :: _) | .atom "Real" | .expr (.atom "_" :: _) => none
         | _ => if name == "Int" || name == "Bool" then none else some (ty, name)
       | _ => none
     | _ => []
@@ -229,6 +259,9 @@ Booleans, a datatype of `sorts` or of functions over such types. -/
 partial def hintTy (sorts : List (Logos.Sexp × String)) : Logos.Sexp → Option FnTy
   | .atom "Int" => some (.base .Int)
   | .atom "Bool" => some (.base .Bool)
+  | .atom "Real" => some (.base .Real)
+  -- a sort of bit vectors is no datatype, whatever the sort of the input that it lowers
+  | .expr [.atom "_", .atom "BitVec", .atom n] => n.toNat?.map fun w => .base (.BitVec w)
   | .expr (.atom "->" :: ts) =>
     match ts.reverse with
     | res :: args =>
@@ -262,6 +295,61 @@ partial def appliedFns (apps : List (String × FnTy)) : Logos.Sexp →
         | _ => []
       | _ => []
     here ++ items.flatMap (appliedFns apps)
+
+/-- The sexp `t` with the parameters `ps` replaced by the arguments `as`. -/
+partial def substSexp (ps : List String) (as : List Logos.Sexp) : Logos.Sexp → Logos.Sexp
+  | .atom a => match (ps.zip as).lookup a with
+    | some b => b
+    | none => .atom a
+  | .expr items => .expr (items.map (substSexp ps as))
+
+/-- The datatypes of the definitions of the sources, by name: their parameters and, for each
+constructor, the types of its fields. -/
+def sourceDatatypes (items : List Logos.Sexp) : List (String × List String × List (List Logos.Sexp)) :=
+  (items.flatMap fun
+    | .expr (.atom "source-definitions" :: ds) => ds
+    | _ => []).flatMap fun
+      | .expr [.atom "declare-datatypes", .expr heads, .expr bodies] =>
+        (heads.zip bodies).filterMap fun
+          | (.expr (.atom name :: _), body) =>
+            let (ps, cs) : List Logos.Sexp × List Logos.Sexp := match body with
+              | .expr [.atom "par", .expr ps, .expr cs] => (ps, cs)
+              | .expr cs => ([], cs)
+              | _ => ([], [])
+            let ps : List String := ps.filterMap fun (p : Logos.Sexp) => match p with
+              | .atom p => some p
+              | _ => none
+            some (name, ps, cs.map fun (c : Logos.Sexp) => match c with
+              | .expr (_ :: fs) => fs.map fun (f : Logos.Sexp) => match f with
+                | .expr [_, ty] => ty
+                | f => f
+              | _ => [])
+          | _ => none
+      | _ => []
+
+/-- The fields of the datatypes of the script that hold function values: for each datatype of
+the script that the table of the solver's symbols gives as an instance of a datatype of the
+sources, the fields of that datatype whose types, with its parameters instantiated, are of
+functions. The script declares these fields as integers, the codes of the function values. -/
+def fieldHints (items : List Logos.Sexp) (sorts : List (Logos.Sexp × String))
+    (symbols : List Logos.Sexp) : List ((SmtEval.native_String × Nat × Nat) × FnTy) :=
+  let dts := sourceDatatypes items
+  let nat (s : String) := s.toList.map Char.toNat
+  symbols.flatMap fun
+    | .expr [.atom name, .atom "sort", _, ty] =>
+      let (src, args) := match ty with
+        | .atom src => (src, [])
+        | .expr (.atom src :: args) => (src, args)
+        | _ => ("", [])
+      match dts.lookup src with
+      | some (ps, cs) =>
+        if ps.length != args.length then [] else
+        (cs.zipIdx.flatMap fun (fs, i) => fs.zipIdx.filterMap fun (f, j) =>
+          match hintTy sorts (substSexp ps args f) with
+          | some (.fn as b) => some ((nat name, i, j), FnTy.fn as b)
+          | _ => none)
+      | none => []
+    | _ => []
 
 /-- The function values of the script, from the certificate's table of the solver's symbols: the
 variables whose type the table gives a sort of functions, and the functions that apply the
@@ -335,6 +423,7 @@ def fnHints : Logos.Sexp → FnHints
     { vars
       fails
       ords
+      fields := fieldHints items sorts symbols
       apps := symbols.filterMap fun
         | .expr [.atom name, .atom "application", _, ty] => match hintTy sorts ty with
           | some (.fn as b) => some (nat name, .fn as b)
@@ -357,7 +446,7 @@ def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
           (y.toList.map Char.toNat, p.2)
       let steps (fold : Bool) := termSteps checked (tups.map fun s => s.toList.map Char.toNat)
         { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails,
-          ords := named fns.ords, fold, negs }
+          ords := named fns.ords, fields := fns.fields, fold, negs }
       -- the typings of the counterexamples closed through their unrolling where that changes a
       -- source expression and the terms are then checked and in the fragment, and as they are
       -- otherwise
@@ -395,7 +484,8 @@ def read (certificate : Logos.Sexp) (trusted : Bool) (negs : Bool := true) : Rea
   let names := tupleNames certificate
   let fns := fnHints certificate
   (readWith certificate logos accepted [] {} negs,
-    if names.isEmpty && fns.vars.isEmpty && fns.apps.isEmpty && fns.ords.isEmpty then none
+    if names.isEmpty && fns.vars.isEmpty && fns.apps.isEmpty && fns.ords.isEmpty &&
+        fns.fields.isEmpty then none
     else some (readWith certificate logos accepted names fns negs))
 
 /-- What to say where the check takes the equations of lambdas (`lamsOf`): the theorem is then
@@ -502,7 +592,7 @@ def appliesTyped (certificate : Logos.Sexp) (d : Read) : Option (Nat × String) 
         (Inox.Joined.appRefsOf R r L) [] (lamsOf r) true
       let (m, kinds) := uncoveredTagged r
         (setFlags r (Inox.SetRefs.setZs R (Inox.TypedSolutions.varsR r) L)
-          (r.facts.map cover.covers))
+          (mixFlags d.cyclic.get.2 (r.facts.map cover.covers)))
       some (m, if m == 0 then "the query has no solution of the types of the input"
         else s!"trusting {m} of {r.facts.length} facts [{kinds}]")
   | _, _ => none
@@ -518,7 +608,7 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
       else Inox.Joined.Link.choose certificate checked R r
     let cover := coverT r (L.refinements R) (Inox.Joined.resultRefsOf R r L) L.fnT.isEmpty
       (Inox.Joined.appRefsOf R r L) [] [] (Inox.Joined.witFlag R r L)
-    let flags := r.facts.map cover.covers
+    let flags := mixFlags d.cyclic.get.2 (r.facts.map cover.covers)
     let apart := apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
     -- `no_input_solution` is of either reading: with the hints for function values, the
     -- functions that apply them are dispatchers (`Inox.Joined.appSigOk`, `Inox.Joined.fnTCheck`)
@@ -772,6 +862,42 @@ def main (args : List String) : IO UInt32 := do
       let ok := r.isSome
       if ok then proved := proved + 1
       IO.println s!"{if ok then "no solution" else "not shown "} {file} {n}: {what}"
+      -- the Enables steps, which the rules of `Inox/Rules` mean as their calls where a cyclic fact
+      -- has their target
+      if let some d := terms? then
+        if let some (_, r) := terms d then
+          let cyc := cycTargets r
+          let cyclic := r.facts.filter fun t => match t with
+            | .Apply (.Apply (.UOp .imp) _) c => Inox.Rules.isCyc cyc c
+            | _ => false
+          -- shown: those that `cyclicFactB` shows where the check holds (`Read.cyclic`)
+          let (check, shown) := d.cyclic.get
+          IO.println (s!"  enables: check {check}, cyclic facts " ++
+            s!"{cyclic.length}, shown {shown.count true}")
+          -- the intended model of `Inox/Rules/Model.lean`, where every target means the calls of
+          -- the instances that it starts
+          let (late, unreached) := Inox.Rules.intendedFails r
+          IO.println (s!"  intended: check {Inox.Rules.intendedCheck r}, " ++
+            s!"{(Inox.Rules.targetsOf r.fresh).length} targets, {Inox.Rules.startedTargets r} " ++
+            s!"with starts ({r.starts.length} starts), {late} with later constants, " ++
+            s!"{unreached} not reached")
+          -- the clauses of the instances that hold in the intended model, by their sources
+          let (src, gained, lost) := Inox.Sources.sourceStats r
+          IO.println (s!"  sources: {src} facts, {gained} not without the equations, " ++
+            s!"{lost} only with the equations at any arguments")
+          -- the instances of the axioms whose enablers imply their counterexamples' instances
+          let (ax, axNew) := Inox.Sources.axiomStats r
+          IO.println s!"  axioms: {ax} facts, {axNew} not by cxCovers"
+          -- the clauses that the lemmas of the paths decide in the intended model
+          -- (`reachedIStats`, `coveredI`, with the sources, the axioms and the paths read once)
+          let src := Std.HashSet.ofList (Inox.Sources.sourceFacts r)
+          let riL := r.facts.filter (Inox.Rules.reachedI r)
+          IO.println s!"  reachedI: {riL.length} facts, {(riL.filter fun t => !src.contains t).length} not by sources"
+          -- the facts that the rules theorem in the intended model leaves to trust
+          let ax := Std.HashSet.ofList (Inox.Sources.axiomFacts r)
+          let ri := Std.HashSet.ofList riL
+          let left := r.facts.filter fun t => !(src.contains t || ax.contains t || ri.contains t)
+          IO.println s!"  rulesI: {r.facts.length - left.length} of {r.facts.length} facts covered"
       if !ok then
         if let some d := terms? then
           if let some (_, why) := appliesTr d then
