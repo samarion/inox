@@ -205,3 +205,25 @@ statements, in `Inox/Rules/Complete/`.
   A `Reflexivity` rule has no blocker, and its terms can be values outside the translation, on
   which the models interpret the equality freely: its clause holds only in the models that
   `reflexivities` already selects with defining equations, so it stays there.
+
+### Next: Unfold of lambda applications
+
+What the corpus trusts now is mostly Unfold facts of lambda templates. In tip Closures2.scala-2,
+177 of the 187 trusted facts are `(=> start (= (dyn λ x) body))` (tag `lambda body`) and the
+conditions of the `assume`s of such bodies (tag `assume holds`). The lambdas' equations are in
+`r.lambdas`, but `lamsOf r` keeps none of them:
+
+- in the reading without hints of function values, no signature is a dispatcher (`app = false`),
+  so the codes are integers that nothing relates to closures;
+- 8 of the 11 codes are not variables of the query: they are closures that the bodies of the
+  program create, which `LamClos` (a variable of `Γ` that is a closure) can't state;
+- bodies that apply function values read as calls of the dispatcher, which `infer` and `tr` don't
+  type.
+
+The lemma to prove instead: a code symbol of a lambda template means the code (`funCode`) of the
+closure that evaluation creates at the lambda's site. In the models where the calls agree, the
+dispatcher at that code is the application of the closure (`CallsOk`, its dispatcher part). So
+where the template's start holds, which means the application is reached and gives a value, its
+body clause holds, and so do the conditions of the `assume`s that the body evaluates on the way.
+This needs the meaning of the code symbols as a step meaning (`Means.lean`), and the dispatcher
+model of function values (the intended dispatchers), which another thread proves.
