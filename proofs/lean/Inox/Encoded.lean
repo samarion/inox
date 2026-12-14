@@ -2035,14 +2035,14 @@ theorem inhab_det (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : I
       simp only [Oracle.rhsWith]
       refine decide_eq_true (fun vs fuel r => ?_)
       simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
-      by_cases ha : apply O Q true fuel
+      by_cases ha : apply_with O qa Q true fuel
           (.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env tys [])) vs = .Ok r
       · right
         have hr : r = valOf T1 := by
-          simp only [apply] at ha
+          simp only [apply_with] at ha
           split at ha
           · cases ha
-          · split at ha <;> first | cases ha | (rw [he] at ha; exact (Result.Ok.inj ha).symm)
+          · split at ha <;> first | cases ha | (rw [litOf_eval_with] at ha; exact (Result.Ok.inj ha).symm)
         subst hr
         rw [hpl]
         exact ⟨.inr hq', .inr hq, .inr hq⟩

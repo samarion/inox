@@ -184,6 +184,106 @@ termination_by structural es
 end
 
 mutual
+theorem peval_with_sound {O : Oracle} {qa : Question → Bool} (hO : O.Sound) {P : Program} {fuel : Int} {env : Env} {y : Id}
+    {w : Value} (hy : lookup_var (env_vars env) y = .Ok w) (e : Expr) {v : Value}
+    (h : peval y w e = some v) : eval_with O qa P true fuel env e = .Ok v := by
+  cases e
+  case IntegerLiteral => simp only [peval, Option.some.injEq] at h; subst h; rw [eval_with]
+  case BooleanLiteral => simp only [peval, Option.some.injEq] at h; subst h; rw [eval_with]
+  case Variable x =>
+    simp only [peval] at h
+    split at h
+    · next hx => subst hx; cases h; rw [eval_with]; exact hy
+    · cases h
+  case LessThan a b =>
+    simp only [peval] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      rw [eval_with, peval_with_sound hO hy a ha, peval_with_sound hO hy b hb]
+      simp [arith_lt]
+    · cases h
+  case GreaterThan a b =>
+    simp only [peval] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      rw [eval_with, peval_with_sound hO hy a ha, peval_with_sound hO hy b hb]
+      simp [arith_lt]
+    · cases h
+  case LessEquals a b =>
+    simp only [peval] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      rw [eval_with, peval_with_sound hO hy a ha, peval_with_sound hO hy b hb]
+      simp [arith_le, arith_lt]
+    · cases h
+  case GreaterEquals a b =>
+    simp only [peval] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      rw [eval_with, peval_with_sound hO hy a ha, peval_with_sound hO hy b hb]
+      simp [arith_le, arith_lt]
+    · cases h
+  case Not a =>
+    simp only [peval] at h
+    split at h
+    · next b ha =>
+      cases h
+      rw [eval_with, Semantics.eval_bool_with, peval_with_sound hO hy a ha]
+    · cases h
+  case Plus a b | Minus a b | Times a b =>
+    simp only [peval] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      rw [eval_with, peval_with_sound hO hy a ha, peval_with_sound hO hy b hb]
+      simp [arith_plus, arith_minus, arith_times]
+    · cases h
+  case Equals a b =>
+    simp only [peval] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      rw [eval_with, peval_with_sound hO hy a ha, peval_with_sound hO hy b hb]
+      simp [hO.value_eq]
+    · cases h
+  case Implies a b =>
+    simp only [peval] at h
+    split at h
+    · next c d ha hb =>
+      cases h
+      rw [eval_with, Semantics.eval_bool_with, Semantics.eval_bool_with, peval_with_sound hO hy a ha, peval_with_sound hO hy b hb]
+      cases c <;> simp
+    · cases h
+  case And es =>
+    simp only [peval] at h
+    rw [eval_with]
+    exact pevalAnd_with_sound hO hy es h
+  all_goals simp [peval] at h
+termination_by structural e
+
+theorem pevalAnd_with_sound {O : Oracle} {qa : Question → Bool} (hO : O.Sound) {P : Program} {fuel : Int} {env : Env} {y : Id}
+    {w : Value} (hy : lookup_var (env_vars env) y = .Ok w) (es : List Expr) {v : Value}
+    (h : pevalAndV y w es = some v) : eval_and_with O qa P true fuel env es = .Ok v := by
+  cases es with
+  | nil => simp only [pevalAndV, Option.some.injEq] at h; subst h; rw [eval_and_with]
+  | cons e es =>
+    simp only [pevalAndV] at h
+    split at h
+    · next c d ha hb =>
+      cases h
+      rw [eval_and_with, Semantics.eval_bool_with, peval_with_sound hO hy e ha]
+      cases c
+      · simp
+      · simpa using pevalAnd_with_sound hO hy es hb
+    · cases h
+termination_by structural es
+end
+
+mutual
 theorem fpeval_sound {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
     {env : Env} {y : Id} {w : Value} (hy : lookup_var (env_vars env) y = .Ok w) (e : Expr) {v : Value}
     (h : peval y w e = some v) : fevalA A G O P fuel env e = .Ok v := by
@@ -301,7 +401,10 @@ theorem has_type_refOk {O : Oracle} (hO : O.Sound) {P : Program} {R : List Refin
         exact peval_sound hO (by simp [env_bind, env_vars, lookup_var]) q hpe
       have hh : O.Det (.holds P (env_bind env y v) q) true := Oracle.Det.step fun qa _ => by
         simp only [Oracle.rhsWith]
-        exact decide_eq_true ⟨0, .BoolV true, by simp [hev, value_holds_with]⟩
+        have hev' : eval_with O qa P true 0 (env_bind env y v) q = .Ok (.BoolV true) := by
+          cases env
+          exact peval_with_sound hO (by simp [env_bind, env_vars, lookup_var]) q hpe
+        exact decide_eq_true ⟨0, .BoolV true, by simp [hev', value_holds_with]⟩
       exact Oracle.Det.step fun qa hqa => by
         simp only [Oracle.rhsWith, hqa _ _ hv, hqa _ _ hh, Bool.and_self]
     · cases h
