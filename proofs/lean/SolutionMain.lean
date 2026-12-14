@@ -500,6 +500,40 @@ def lamNote (r : TermSteps) : String :=
   (if (lamEqClauses (dataOf r) Γ (lamsOf r) true (r.facts.map __eo_to_smt)).isEmpty then ""
     else "; where closures with the same results are the same function value")
 
+/-- Diagnostic: for each lambda equation, which conjuncts of `lamClosB` hold. -/
+def lamDiag (r : TermSteps) : List String :=
+  let D := dataOf r
+  let S := sigsR r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  r.lambdas.map fun e0 =>
+    let e := { e0 with locals := Γ.map Prod.fst }
+    let name := String.ofList ((sigOf e).name.map Char.ofNat)
+    match (sigOf e).params with
+    | (c, C) :: xs =>
+      let cn := String.ofList (c.map Char.ofNat)
+      let inΓ := (Γ.lookup c).isSome
+      let tyc := match Γ.lookup c with
+        | some C' => tyEqB D C' C
+        | none => false
+      let app := S.any fun s => s.app && decide (s.name = (sigOf e).name)
+      let appTy := S.any fun s => s.app && decide (s.name = (sigOf e).name) &&
+        tysEqB D (s.params.map Prod.snd) ((sigOf e).params.map Prod.snd) &&
+        tyEqB D s.ret (sigOf e).ret
+      let nd := decide ((sigOf e).params.map Prod.fst).Nodup
+      let names := (sigOf e).params.all fun p => S.all fun s' => p.1 != s'.name
+      let kret := (kind D (sigOf e).ret).isSome
+      let inf := infer D S (xs ++ Γ) (bodyOf e)
+      let infOk := decide (inf = kind D (sigOf e).ret)
+      let ps := decide (e.params = ptys D (sigOf e).params)
+      let tm := decide (__eo_to_smt e.term = .eq
+        (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)
+          ((ptys D (sigOf e).params).map fun q => .UConst q.1 q.2))
+        (tr D S (xs ++ Γ) (bodyOf e)))
+      s!"{name} {cn}: inΓ {inΓ} ty {tyc} app {app} appTy {appTy} nodup {nd} names {names} " ++
+        s!"kret {kret} infer {inf.isSome} inferOk {infOk} params {ps} term {tm} |Γ| {Γ.length} " ++
+        s!"|xs| {xs.length}"
+    | [] => s!"{name}: no params"
+
 /-- Whether the theorem applies to the certificate, and what to say of it, with the terms that
 Logos reads where it applies. -/
 def applies (d : Read) (remaining : Bool) : Option TermSteps × String :=
@@ -821,7 +855,7 @@ def main (args : List String) : IO UInt32 := do
   -- reads the datatypes of tuples as tuples whatever it shows: a diagnostic
   let tuples := args.contains "--tuples"
   let files := args.filter fun a => a != "--remaining" && a != "--input" && a != "--compare" && a != "--links" && a != "--tuples" &&
-    a != "--trusted"
+    a != "--trusted" && a != "--lambdas"
   if files.isEmpty then
     IO.eprintln "usage: inox-solution [--trusted] [--remaining] [--input [--compare]] <file>..."
     return 2
@@ -869,6 +903,19 @@ def main (args : List String) : IO UInt32 := do
           let (check, shown) := d.cyclic.get
           IO.println (s!"  enables: check {check}, cyclic facts " ++
             s!"{cyclic.length}, shown {shown.count true}")
+      if args.contains "--lambdas" then
+        if let some (_, (d1, d2?)) := reads? then
+          for (tag, d) in [("first", some d1), ("second", d2?)] do
+            match d with
+            | none => IO.println s!"  {tag} reading: none"
+            | some d =>
+              match d.steps with
+              | .ok r2 =>
+                IO.println (s!"  {tag} reading: lambdas {r2.lambdas.length}, lamsOf {(lamsOf r2).length}, " ++
+                  s!"apps {((sigsR r2).filter (·.app)).length}, check {r2.check}, source {sourceCheck r2}")
+                for l in lamDiag r2 do IO.println s!"  {tag} lambda: {l}"
+              | .error why => IO.println s!"  {tag} reading: {why}"
+
       if !ok then
         if let some d := terms? then
           if let some (_, why) := appliesTr d then
