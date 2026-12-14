@@ -27,6 +27,9 @@ open Inox.Classes
 open Inox.CapRank
 open Inox.PairTrans
 open Inox.Bridge
+open Inox.Model
+open Smtm
+open SmtEval
 
 /-- Results that are values of one class, or both stuck. -/
 def LkS (r s : Result Value) : Prop :=
@@ -45,7 +48,7 @@ theorem LkS.trans {r s t : Result Value} (h1 : LkS r s) (h2 : LkS s t) : LkS r t
 
 theorem lkS_of_lk {x y : Id} {r s : Result Value} (h : lk x y r s = true) : LkS r s := by
   cases r <;> cases s <;> simp only [lk, LkS] at h ⊢
-  all_goals first | exact .step h | trivial | cases h
+  all_goals first | exact .step h | trivial
 
 /-- `v` is a closure. -/
 def IsClo (v : Value) : Prop := ∃ ps b env, v = .ClosureV ps b env
@@ -129,7 +132,7 @@ theorem same_clo_captures {ps : List Param} {b : Expr} {tys tys' : List TypeBind
   -- the match of the lambda with itself pairs each variable with itself
   obtain ⟨p0, hp0, hd⟩ := refl_expr Diag.nil (.Lambda ps b)
   rw [hp0] at hm
-  cases hm
+  obtain rfl : p0 = pairs := Option.some.inj hm
   have hj : join_pairs (pair_params [] ps ps) (pair_expr (bind_pairs ps ps []) b b) = some p0 := by
     have h' := hp0
     unfold pair_expr at h'
@@ -140,5 +143,70 @@ theorem same_clo_captures {ps : List Param} {b : Expr} {tys tys' : List TypeBind
   have hzz : z = z' := hd z z' (List.mem_append_right _ hm')
   subst hzz
   exact hl z z (List.mem_append_right _ hm')
+
+section Codes
+variable [FunTyping] [FunCodes] {D : List Data} {S : List Sig}
+
+/-- Where the coding gives closures the same code only where they are of one class, as the coding
+by classes does (`Inox.ClassCodes.classCode_eq_iff`). -/
+def CodeSame (D : List Data) : Prop :=
+  ∀ f g : Value, IsClo f → IsClo g → trV D f = trV D g → Same f g
+
+/-- **LambdaEquality, intensional: equal lambdas capture equal values.** Two lambdas with the same
+dispatcher, parameters and body that have the same code give each variable that they capture
+values of one class, which have one code, or no value in both. -/
+theorem lam_eq_int (hcode : CodeSame D) {M : SmtModel}
+    {Γ1 Γ2 : List (Id × Ty)} {tys1 tys2 : List TypeBinding} {vars1 vars2 : List Binding}
+    {e1 e2 : Equation}
+    (hL1 : LamAt D S Γ1 (.Env tys1 vars1) M e1) (hL2 : LamAt D S Γ2 (.Env tys2 vars2) M e2)
+    {c1 c2 : Id} {C : Ty} {xs : List (Id × Ty)}
+    (hps1 : (sigOf e1).params = (c1, C) :: xs) (hps2 : (sigOf e2).params = (c2, C) :: xs)
+    (hbody : bodyOf e1 = bodyOf e2)
+    (heq : __smtx_model_eval M (.UConst (nm c1) (trT D C)) =
+      __smtx_model_eval M (.UConst (nm c2) (trT D C)))
+    {z : Id} (hz : z ∉ param_ids (lamParams xs)) (hocc : occursFree z (bodyOf e1) = true) :
+    LkS (lookup_var vars1 z) (lookup_var vars2 z) := by
+  obtain ⟨c, C', xs', -, hps0, -, -, -, -, -, -, -, -, -, -, -, -, hcM1, -⟩ := hL1
+  rw [hps1] at hps0
+  simp only [List.cons.injEq, Prod.mk.injEq] at hps0
+  obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hps0
+  obtain ⟨c', C'', xs'', -, hps0', -, -, -, -, -, -, -, -, -, -, -, -, hcM2, -⟩ := hL2
+  rw [hps2] at hps0'
+  simp only [List.cons.injEq, Prod.mk.injEq] at hps0'
+  obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hps0'
+  rw [hcM1, hcM2, ← hbody] at heq
+  exact same_clo_captures (hcode _ _ ⟨_, _, _, rfl⟩ ⟨_, _, _, rfl⟩ heq) hz hocc
+
+/-- **LambdaEquality, intensional: lambdas that don't match differ.** Two lambdas of one
+dispatcher whose lambdas don't match (`pair_expr`) have different codes. -/
+theorem lam_ne_int (hcode : CodeSame D) {M : SmtModel}
+    {Γ1 Γ2 : List (Id × Ty)} {tys1 tys2 : List TypeBinding} {vars1 vars2 : List Binding}
+    {e1 e2 : Equation}
+    (hL1 : LamAt D S Γ1 (.Env tys1 vars1) M e1) (hL2 : LamAt D S Γ2 (.Env tys2 vars2) M e2)
+    {c1 c2 : Id} {C : Ty} {xs ys : List (Id × Ty)}
+    (hps1 : (sigOf e1).params = (c1, C) :: xs) (hps2 : (sigOf e2).params = (c2, C) :: ys)
+    (hno : pair_expr [] (.Lambda (lamParams xs) (bodyOf e1)) (.Lambda (lamParams ys) (bodyOf e2)) =
+      none) :
+    __smtx_model_eval M (.UConst (nm c1) (trT D C)) ≠
+      __smtx_model_eval M (.UConst (nm c2) (trT D C)) := by
+  intro heq
+  obtain ⟨c, C', xs', -, hps0, -, -, -, -, -, -, -, -, -, -, -, -, hcM1, -⟩ := hL1
+  rw [hps1] at hps0
+  simp only [List.cons.injEq, Prod.mk.injEq] at hps0
+  obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hps0
+  obtain ⟨c', C'', ys', -, hps0', -, -, -, -, -, -, -, -, -, -, -, -, hcM2, -⟩ := hL2
+  rw [hps2] at hps0'
+  simp only [List.cons.injEq, Prod.mk.injEq] at hps0'
+  obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hps0'
+  rw [hcM1, hcM2] at heq
+  obtain ⟨_, _, _, _, _, _, _, _, he1, he2, hm, -⟩ :=
+    cloM_of_same (hcode _ _ ⟨_, _, _, rfl⟩ ⟨_, _, _, rfl⟩ heq) (.inl ⟨_, _, _, rfl⟩)
+  simp only [Value.ClosureV.injEq, Env.Env.injEq] at he1 he2
+  obtain ⟨rfl, rfl, -, -⟩ := he1
+  obtain ⟨rfl, rfl, -, -⟩ := he2
+  rw [hno] at hm
+  cases hm
+
+end Codes
 
 end Inox.Rules
