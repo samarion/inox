@@ -537,15 +537,20 @@ theorem asmD_pd (hO : O.Sound) :
       asmD noGraph O P d env ps b = some r → PD O P env (.Forall ps b) r
   | .zero, env, ps, b, r, h => by simp [asmD] at h
   | .node g, env0, ps, b, r, h => by
-    obtain ⟨hw, hc⟩ := asmD_node_inv h
+    have hc := asmD_node_inv h
     obtain ⟨penv, hpe⟩ : ∃ penv, capture env0 (.Forall ps (.BooleanLiteral true)) = penv :=
       ⟨_, rfl⟩
     obtain ⟨env, he⟩ : ∃ env, capture env0 (.Forall ps b) = env := ⟨_, rfl⟩
-    rw [hpe] at hw hc
+    rw [hpe] at hc
     rw [he] at hc
-    have hpht : ∀ vs qa, O.Consistent qa →
-        qa (.params_have_types P penv vs ps) = O.params_have_types P penv vs ps :=
-      fun vs qa hqa => hqa _ _ (hO.det_answer (hw vs))
+    -- An answer `true` to a question of types that agrees with determination is not determined
+    -- otherwise.
+    have hopen : ∀ vs qa, O.Consistent qa → qa (.params_have_types P penv vs ps) = true →
+        O.WF (.params_have_types P penv vs ps) → O.params_have_types P penv vs ps = true :=
+      fun vs qa hqa hq hw => by
+        have := hqa _ _ (hO.det_answer hw)
+        rw [hq] at this
+        exact this.symm
     -- What an instance says is determined, by the induction hypothesis.
     have hinst : ∀ vs m x, ftinstanceA (asmD noGraph O P (g env ps b vs)) noGraph O P m env ps
         vs b = .Ok x → ∃ tys vars bs, env = .Env tys vars ∧
@@ -561,8 +566,10 @@ theorem asmD_pd (hO : O.Sound) :
             (truth_det hO (asmD_pd hO (g (.Env tys vars) ps b vs)) m b _ x hm).1⟩
         · cases hm
         · cases hm
-    rcases hc with ⟨rfl, vs, hvs, m, hm⟩ | ⟨rfl, ht⟩
+    rcases hc with ⟨rfl, vs, hwv, hvs, m, hm⟩ | ⟨rfl, ht⟩
     · obtain ⟨tys, vars, bs, rfl, hbs, hd⟩ := hinst vs m false hm
+      have hq : ∀ qa, O.Consistent qa → qa (.params_have_types P penv vs ps) = true :=
+        fun qa hqa => by rw [hqa _ _ (hO.det_answer hwv)]; exact hvs
       refine ⟨Oracle.Det.step fun qa hqa => ?_, Oracle.Det.step fun qa hqa => ?_⟩
       · simp only [Oracle.rhsWith, hpe, he]
         refine decide_eq_false fun hall => ?_
@@ -577,17 +584,16 @@ theorem asmD_pd (hO : O.Sound) :
           · rfl
           · exact absurd ⟨fuel, v, by simp [hv.1, hx]⟩ (of_decide_eq_false h1)
         have := hall vs fuel v
-        simp [hpht vs qa hqa, hvs, hbs, hv.1, hh] at this
+        simp [hq qa hqa, hbs, hv.1, hh] at this
       · simp only [Oracle.rhsWith, hpe, he]
         refine decide_eq_true ⟨vs, ?_⟩
-        simp [hpht vs qa hqa, hvs, hbs, hqa _ _ hd.2]
+        simp [hq qa hqa, hbs, hqa _ _ hd.2]
     · refine ⟨Oracle.Det.step fun qa hqa => ?_, Oracle.Det.step fun qa hqa => ?_⟩
       · simp only [Oracle.rhsWith, hpe, he]
         refine decide_eq_true fun vs fuel r => ?_
-        rw [hpht vs qa hqa]
-        cases hvs : O.params_have_types P penv vs ps
-        · rfl
-        · obtain ⟨m, hm⟩ := ht vs hvs
+        cases hvs : qa (.params_have_types P penv vs ps)
+        · simp
+        · obtain ⟨m, hm⟩ := ht vs (hopen vs qa hqa hvs)
           obtain ⟨tys, vars, bs, rfl, hbs, hd⟩ := hinst vs m true hm
           -- The instance holds: it has a value that holds, which is its value at any fuel.
           have h1 := hd.1.rhs hqa
@@ -611,10 +617,9 @@ theorem asmD_pd (hO : O.Sound) :
             · exact hqa _ _ hd.1
       · simp only [Oracle.rhsWith, Bool.not_true, hpe, he]
         refine decide_eq_false fun ⟨vs, hex⟩ => ?_
-        rw [hpht vs qa hqa] at hex
-        cases hvs : O.params_have_types P penv vs ps
+        cases hvs : qa (.params_have_types P penv vs ps)
         · rw [hvs] at hex; cases hex
-        · obtain ⟨m, hm⟩ := ht vs hvs
+        · obtain ⟨m, hm⟩ := ht vs (hopen vs qa hqa hvs)
           obtain ⟨tys, vars, bs, rfl, hbs, hd⟩ := hinst vs m true hm
           simp [hvs, hbs, hqa _ _ hd.2] at hex
 

@@ -3039,8 +3039,8 @@ theorem neverTop_sound {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
       · next ps body =>
         simp only [Bool.and_eq_true] at h
         rw [Inox.FMono.ftruth_forall] at hv
-        obtain ⟨_, ht⟩ := (Inox.FLocal.asmC_true_iff hO).1 hv
-        obtain ⟨m, hm⟩ := ht _ (by
+        have ht := (Inox.FLocal.asmC_true_iff hO).1 hv
+        obtain ⟨m, hm⟩ := ht _ (fun _ => by
           simpa only [capture] using pht_inhabitants hO hTW hPf ps
             (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars)) h.1)
         simp only [ftinstanceA] at hm

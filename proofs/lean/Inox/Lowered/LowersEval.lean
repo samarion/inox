@@ -4417,7 +4417,7 @@ theorem lowers_asm (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     cases hr
   | node g ih =>
     intro Θ Γ x x' T k b b' hT hnr hb B env env' hΓ hTy r hr
-    obtain ⟨_, hc⟩ := Inox.FMono.asmD_node_inv hr
+    have hc := Inox.FMono.asmD_node_inv hr
     cases env with
     | Env tys vars =>
     cases env' with
@@ -4438,15 +4438,15 @@ theorem lowers_asm (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       obtain ⟨B', _, em⟩ := operand_truth (both.1 B _ _ hΓ' hTy)
         (fun hp => both.2 hp B _ _ hΓ' hTy) m (Int.self_le_toNat m) c hm
       exact ⟨max m B', by rw [ftinstance_one]; exact em _ (Int.le_refl _)⟩
-    rcases hc with ⟨rfl, vs, hvs, m, hm⟩ | ⟨rfl, hall⟩
+    rcases hc with ⟨rfl, vs, -, hvs, m, hm⟩ | ⟨rfl, hall⟩
     · obtain ⟨w, rfl, hw⟩ := (pht_one hO hT vs).mp hvs
       rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
       obtain ⟨m', hm'⟩ := inst w hw _ _ hm
       exact (Inox.FLocal.asmC_false_iff hO).2
-        ⟨pht_one_wf hO hT, [w], (pht_one hO hT _).mpr ⟨w, rfl, hw⟩, m', hm'⟩
-    · refine (Inox.FLocal.asmC_true_iff hO).2 ⟨pht_one_wf hO hT, fun vs hvs => ?_⟩
-      obtain ⟨w, rfl, hw⟩ := (pht_one hO hT vs).mp hvs
-      obtain ⟨m, hm⟩ := hall [w] ((pht_one hO hT _).mpr ⟨w, rfl, hw⟩)
+        ⟨[w], pht_one_wf hO hT _, (pht_one hO hT _).mpr ⟨w, rfl, hw⟩, m', hm'⟩
+    · refine (Inox.FLocal.asmC_true_iff hO).2 fun vs hvs => ?_
+      obtain ⟨w, rfl, hw⟩ := (pht_one hO hT vs).mp (hvs (pht_one_wf hO hT _))
+      obtain ⟨m, hm⟩ := hall [w] fun _ => (pht_one hO hT _).mpr ⟨w, rfl, hw⟩
       rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
       exact inst w hw _ _ hm
 

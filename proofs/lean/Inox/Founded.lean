@@ -572,6 +572,51 @@ theorem Oracle.Det.params_cons {P : Program} {env : Env} {v : Value} {rest : Lis
   Oracle.Det.step fun qa hqa => by
     simp only [Oracle.rhsWith, hqa _ _ h1, hqa _ _ h2, Bool.and_self]
 
+theorem Oracle.Det.params_cons_false_head {P : Program} {env : Env} {v : Value}
+    {rest : List Value} {x : Id} {t : Ty} {ps : List Param}
+    (h1 : O.Det (.has_type P env v t) false) :
+    O.Det (.params_have_types P env (v :: rest) (.Param x t :: ps)) false :=
+  Oracle.Det.step fun qa hqa => by
+    simp only [Oracle.rhsWith, hqa _ _ h1, Bool.false_and]
+
+theorem Oracle.Det.params_cons_false_tail {P : Program} {env : Env} {v : Value}
+    {rest : List Value} {x : Id} {t : Ty} {ps : List Param}
+    (h2 : O.Det (.params_have_types P (env_bind env x v) rest ps) false) :
+    O.Det (.params_have_types P env (v :: rest) (.Param x t :: ps)) false :=
+  Oracle.Det.step fun qa hqa => by
+    simp only [Oracle.rhsWith, hqa _ _ h2, Bool.and_false]
+
+/-- A typing of parameters at values of another number is determined `false`. -/
+theorem Oracle.det_pht_false_of_length {P : Program} :
+    ∀ {env : Env} {vs : List Value} {ps : List Param}, vs.length ≠ ps.length →
+      O.Det (.params_have_types P env vs ps) false
+  | _, [], [], h => absurd rfl h
+  | _, [], _ :: _, _ => Oracle.Det.leaf fun _ _ => rfl
+  | _, _ :: _, [], _ => Oracle.Det.leaf fun _ _ => rfl
+  | _, _ :: _, .Param _ _ :: _, h =>
+    Oracle.Det.params_cons_false_tail (Oracle.det_pht_false_of_length (by simpa using h))
+
+open Classical in
+/-- The answers `true` to all the questions that aren't determined `false` agree with
+determination. -/
+theorem Oracle.consistent_notFalse : O.Consistent fun r => decide ¬O.Det r false := by
+  intro r γ h
+  cases γ with
+  | false => simp [h]
+  | true => simpa using fun h' => absurd (Oracle.Det.functional _ _ _ h h') (by simp)
+
+/-- A typing of parameters determined `false` has its first typing or the others determined
+`false`. -/
+theorem Oracle.Det.params_cons_false_inv {P : Program} {env : Env} {v : Value}
+    {rest : List Value} {x : Id} {t : Ty} {ps : List Param}
+    (h : O.Det (.params_have_types P env (v :: rest) (.Param x t :: ps)) false) :
+    O.Det (.has_type P env v t) false ∨
+      O.Det (.params_have_types P (env_bind env x v) rest ps) false := by
+  refine Classical.byContradiction fun hn => ?_
+  simp only [not_or] at hn
+  have := h.rhs Oracle.consistent_notFalse
+  simp [Oracle.rhsWith, hn.1, hn.2] at this
+
 theorem Oracle.Det.have_types_nil {P : Program} {env : Env} :
     O.Det (.have_types P env [] []) true := Oracle.Det.leaf fun _ _ => rfl
 
@@ -1134,4 +1179,18 @@ theorem Oracle.typingWF_detAnswer (P : Program) :
 
 macro "twf" : tactic => `(tactic| first | wf_leaf | (apply Oracle.TypingWF.wf (by assumption); assumption))
 
+end Inox.Semantics
+
+namespace Inox.Semantics
+/-- Values at which a sound oracle's typing of parameters is `true` where it is well-founded are
+as many as the parameters. -/
+theorem Oracle.Sound.length_of_open {O : Oracle} (hO : O.Sound) {P : Program} {env : Env}
+    {vs : List Value} {ps : List Param}
+    (h : O.WF (.params_have_types P env vs ps) → O.params_have_types P env vs ps = true) :
+    vs.length = ps.length :=
+  Classical.byContradiction fun hne => by
+    have hd := Oracle.det_pht_false_of_length (O := O) (P := P) (env := env) hne
+    have := h hd.wf
+    rw [show O.params_have_types P env vs ps = false from hO.det hd] at this
+    cases this
 end Inox.Semantics

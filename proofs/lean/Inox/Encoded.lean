@@ -3868,7 +3868,7 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
     cases hr
   | node g ih =>
     intro Te Γ ps body body' u henc env env' hT hΓ r hr
-    obtain ⟨_, hc⟩ := Inox.FMono.asmD_node_inv hr
+    have hc := Inox.FMono.asmD_node_inv hr
     cases env with
     | Env tys vars =>
     cases env' with
@@ -3911,22 +3911,22 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
           exact ⟨m', by rw [hbs] at hbs'; cases hbs'; exact em m' (Int.le_refl _)⟩
         · cases hm
         · cases hm
-      rcases hc with ⟨rfl, vs, hvs, m, hm⟩ | ⟨rfl, hall⟩
+      rcases hc with ⟨rfl, vs, -, hvs, m, hm⟩ | ⟨rfl, hall⟩
       · rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
         simp only [capture] at hvs
         obtain ⟨m', hm'⟩ := inst vs ((g' vs).2 hvs) _ _ hm
         refine (Inox.FMono.asmC_false_iff hO).2 ?_
         simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
         simp only [capture]
-        exact ⟨hwP, vs, by rw [← (g' vs).1]; exact hvs, m', hm'⟩
+        exact ⟨vs, hwP vs, by rw [← (g' vs).1]; exact hvs, m', hm'⟩
       · refine (Inox.FMono.asmC_true_iff hO).2 ?_
         simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
         simp only [capture]
-        refine ⟨hwP, fun vs hvs => ?_⟩
+        refine fun vs hvs => ?_
         have hvs' : O.params_have_types Ps (.Env tys (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars))) vs ps
             = true := by
-          rw [(g' vs).1]; exact hvs
-        obtain ⟨m, hm⟩ := hall vs (by simpa only [capture] using hvs')
+          rw [(g' vs).1]; exact hvs (hwP vs)
+        obtain ⟨m, hm⟩ := hall vs (fun _ => by simpa only [capture] using hvs')
         rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
         exact inst vs ((g' vs).2 hvs') _ _ hm
     | @forallUnused _ _ _ _ _ kb hps hnf hkb hb =>
@@ -3979,20 +3979,20 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
           exact ⟨m', by rw [hbs']; exact em m' (Int.le_refl _)⟩
         · cases hm
         · cases hm
-      rcases hc with ⟨rfl, vs, hvs, m, hm⟩ | ⟨rfl, hall⟩
+      rcases hc with ⟨rfl, vs, -, hvs, m, hm⟩ | ⟨rfl, hall⟩
       · rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
         obtain ⟨m', hm'⟩ := inst vs vsP hvsP _ _ hm
         refine (Inox.FMono.asmC_false_iff hO).2 ?_
         simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
         simp only [capture]
-        exact ⟨hwP, vsP, hvsP, m', hm'⟩
+        exact ⟨vsP, hwP vsP, hvsP, m', hm'⟩
       · refine (Inox.FMono.asmC_true_iff hO).2 ?_
         simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
         simp only [capture]
-        refine ⟨hwP, fun vs hvs => ?_⟩
-        obtain ⟨m, hm⟩ := hall vsS (by simpa only [capture] using hvsS)
+        refine fun vs hvs => ?_
+        obtain ⟨m, hm⟩ := hall vsS (fun _ => by simpa only [capture] using hvsS)
         rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
-        exact inst vsS vs hvs _ _ hm
+        exact inst vsS vs (hvs (hwP vs)) _ _ hm
 
 /-- An encoded expression evaluates, with enough fuel, to a value that relates to the value of
 the expression, and with no more fuel than it does when it has no operations of bags, where the

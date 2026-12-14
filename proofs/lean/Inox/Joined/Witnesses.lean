@@ -548,7 +548,8 @@ theorem forall_false {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {fuel
     ∃ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
       ∃ m, ftinstance G O P m env ps vs body = .Ok false := by
   rw [Inox.FMono.ftruth_forall] at h
-  exact ((Inox.FLocal.asmC_false_iff hO).1 h).2
+  obtain ⟨vs, -, hvs, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 h
+  exact ⟨vs, hvs, hm⟩
 
 theorem named_sub (cg : List (Ty × Id)) (ω : List (Id × Id)) : ∀ (ps : List Param) (vs : List Value),
     List.Sublist ((named cg ω ps vs).map Prod.fst) ((keysOf cg ω ps).map Prod.fst)

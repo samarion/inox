@@ -448,13 +448,14 @@ theorem tav_transfer (hO : O.Sound) {X : List Id} {tys : List TypeBinding} {vs v
         exact hi
       cases c with
       | false =>
-        obtain ⟨_, us, hus, n, hn⟩ := (Inox.FLocal.asmC_false_iff hO).1 ht
-        exact (Inox.FLocal.asmC_false_iff hO).2 ⟨hw, us, by rw [hty]; exact hus, n, hinst us n _ hus hn⟩
+        obtain ⟨us, -, hus, n, hn⟩ := (Inox.FLocal.asmC_false_iff hO).1 ht
+        exact (Inox.FLocal.asmC_false_iff hO).2 ⟨us, hw us, by rw [hty]; exact hus, n, hinst us n _ hus hn⟩
       | true =>
-        obtain ⟨_, hall⟩ := (Inox.FLocal.asmC_true_iff hO).1 ht
-        refine (Inox.FLocal.asmC_true_iff hO).2 ⟨hw, fun us hus => ?_⟩
+        have hall := (Inox.FLocal.asmC_true_iff hO).1 ht
+        refine (Inox.FLocal.asmC_true_iff hO).2 fun us hus => ?_
+        have hus := hus (hw us)
         rw [hty] at hus
-        obtain ⟨n, hn⟩ := hall us hus
+        obtain ⟨n, hn⟩ := hall us fun _ => hus
         exact ⟨n, hinst us n _ hus hn⟩
     · simp at hf
 
@@ -490,12 +491,12 @@ theorem qext (hO : O.Sound) {x : Id} {T : Ty} {xr zs : List Param} {S R : Expr}
   rw [Inox.FMono.ftruth_forall] at ht ⊢
   cases env with
   | Env tys vars =>
-  obtain ⟨hwo, hcase⟩ := Inox.FLocal.asmC_inv hO ht
+  have hcase := Inox.FLocal.asmC_inv hO ht
   have hxzs := simplePs_append xr zs hxr hzs
   -- The types of the parameters read the variables that the type of `x` reads.
   obtain ⟨E, hE⟩ : ∃ E, capture (.Env tys vars) (.Forall (.Param x T :: xr) (.BooleanLiteral true))
       = E := ⟨_, rfl⟩
-  rw [hE] at hwo hcase
+  rw [hE] at hcase
   have heq : capture (.Env tys vars) (.Forall (.Param x T :: (xr ++ zs)) (.BooleanLiteral true))
       = E := by
     rw [← hE]
@@ -503,19 +504,18 @@ theorem qext (hO : O.Sound) {x : Id} {T : Ty} {xr zs : List Param} {S R : Expr}
     congr 3
     funext z
     simp [occurs_free, occurs_free_params, occurs_simplePs z _ hxr, occurs_simplePs z _ hxzs]
-  have hwm : ∀ us, O.WF (.params_have_types P E us (.Param x T :: (xr ++ zs))) := by
-    intro us
-    cases us with
-    | nil => wf_leaf
-    | cons u us =>
-      exact Oracle.WF.params_cons (head_wf_inhab hO hin hwo)
-        (simplePs_wf (O := O) (Q := P) _ hxzs _ _)
+  -- The typing of the parameters is well-founded where that of the first one is.
+  have hwm : ∀ u us, O.WF (.has_type P E u T) →
+      O.WF (.params_have_types P E (u :: us) (.Param x T :: (xr ++ zs))) :=
+    fun u us hH => Oracle.WF.params_cons hH (simplePs_wf (O := O) (Q := P) _ hxzs _ _)
   have hty : ∀ u vs ws, vs.length = xr.length → ∀ E2,
+      O.WF (.params_have_types P E (u :: (vs ++ ws)) (.Param x T :: (xr ++ zs))) →
+      O.WF (.params_have_types P E (u :: vs) (.Param x T :: xr)) →
       O.params_have_types P E (u :: (vs ++ ws)) (.Param x T :: (xr ++ zs)) =
         (O.params_have_types P E (u :: vs) (.Param x T :: xr) &&
           O.params_have_types P E2 ws zs) := by
-    intro u vs ws hl E2
-    rw [pht_cons hO (hwm _), pht_cons hO (hwo _), pht_append hO xr zs hxr hzs _ E2 vs ws hl,
+    intro u vs ws hl E2 hwn hws
+    rw [pht_cons hO hwn, pht_cons hO hws, pht_append hO xr zs hxr hzs _ E2 vs ws hl,
       Bool.and_assoc]
   have hinst : ∀ u vs ws B m c, bind_all (param_ids (.Param x T :: xr)) (u :: vs) = .Ok B →
       ws.length = zs.length →
@@ -535,7 +535,7 @@ theorem qext (hO : O.Sound) {x : Id} {T : Ty} {xr zs : List Param} {S R : Expr}
     rw [Inox.Scoped.bind_all_keys hB] at hy
     rw [Inox.Scoped.bind_all_keys hcs]
     exact hd y hy
-  rcases hcase with ⟨rfl, us, hus, m, hm⟩ | ⟨rfl, hall⟩
+  rcases hcase with ⟨rfl, us, hwus, hus, m, hm⟩ | ⟨rfl, hall⟩
   · have hl := params_length hO hus
     cases us with
     | nil => simp at hl
@@ -546,27 +546,61 @@ theorem qext (hO : O.Sound) {x : Id} {T : Ty} {xr zs : List Param} {S R : Expr}
       simp only [ftinstanceA, hB] at hm
       obtain ⟨ws, hws, m', hm'⟩ := hF m _ hm
       have hlw := params_length hO hws
-      refine (Inox.FLocal.asmC_false_iff hO).2 ⟨by rw [heq]; exact hwm, u :: (vs ++ ws), ?_, m',
+      have hwn := hwm u (vs ++ ws) (hO.wf_params_head hwus hus)
+      refine (Inox.FLocal.asmC_false_iff hO).2 ⟨u :: (vs ++ ws), by rw [heq]; exact hwn, ?_, m',
         hinst u vs ws B m' false hB hlw hm'⟩
-      rw [heq, hty u vs ws hl' (.Env tys (append_env B vars)), hus, hws, Bool.and_self]
-  · refine (Inox.FLocal.asmC_true_iff hO).2 ⟨by rw [heq]; exact hwm, fun us hus => ?_⟩
+      rw [heq, hty u vs ws hl' (.Env tys (append_env B vars)) hwn hwus, hus, hws, Bool.and_self]
+  · refine (Inox.FLocal.asmC_true_iff hO).2 fun us hus => ?_
     rw [heq] at hus
-    have hl := params_length hO hus
     cases us with
-    | nil => simp at hl
+    | nil =>
+      have := params_length hO (hus (by wf_leaf))
+      simp at this
     | cons u rest =>
-      have hlr : rest.length = xr.length + zs.length := by simpa using hl
-      rw [← List.take_append_drop xr.length rest] at hus ⊢
+      -- The typing of the other parameters holds, or that of all of them is determined `false`.
+      have hwt := simplePs_wf (O := O) (Q := P) _ hxzs (env_bind E x u) rest
+      have hTN : O.params_have_types P (env_bind E x u) rest (xr ++ zs) = true := by
+        cases hv : O.params_have_types P (env_bind E x u) rest (xr ++ zs)
+        · have hd := hO.det_answer hwt
+          simp only [Oracle.answer, hv] at hd
+          have hnf := Oracle.Det.params_cons_false_tail (x := x) (t := T) (v := u) hd
+          have := hus hnf.wf
+          rw [show O.params_have_types P E (u :: rest) (.Param x T :: (xr ++ zs)) = false from
+            hO.det hnf] at this
+          cases this
+        · rfl
+      have hlr := params_length hO hTN
+      simp only [List.length_append] at hlr
+      rw [← List.take_append_drop xr.length rest] at hTN hus ⊢
       have hl1 : (rest.take xr.length).length = xr.length := by
         rw [List.length_take]; omega
       have hl2 : (rest.drop xr.length).length = zs.length := by
         rw [List.length_drop]; omega
       obtain ⟨B, hB⟩ := bind_of_length (param_ids (.Param x T :: xr)) (u :: rest.take xr.length)
         (by rw [param_ids_length]; simpa using hl1)
-      rw [hty u _ _ hl1 (.Env tys (append_env B vars)), Bool.and_eq_true] at hus
-      obtain ⟨m, hm⟩ := hall _ hus.1
+      rw [pht_append hO xr zs hxr hzs _ (.Env tys (append_env B vars)) _ _ hl1,
+        Bool.and_eq_true] at hTN
+      have hsrc : O.WF (.params_have_types P E (u :: rest.take xr.length) (.Param x T :: xr)) →
+          O.params_have_types P E (u :: rest.take xr.length) (.Param x T :: xr) = true := by
+        intro hws
+        by_cases hH : O.WF (.has_type P E u T)
+        · have hwn := hwm u (rest.take xr.length ++ rest.drop xr.length) hH
+          have hn := hus hwn
+          rw [hty u _ _ hl1 (.Env tys (append_env B vars)) hwn hws, Bool.and_eq_true] at hn
+          exact hn.1
+        · obtain ⟨β, hβ⟩ := hws
+          cases β with
+          | true => exact hO.det hβ
+          | false =>
+            rcases Oracle.Det.params_cons_false_inv hβ with hf | hf
+            · exact absurd ⟨_, hf⟩ hH
+            · have hd := hO.det_answer (simplePs_wf (O := O) (Q := P) _ hxr (env_bind E x u)
+                (rest.take xr.length))
+              simp only [Oracle.answer, hTN.1] at hd
+              cases Oracle.Det.functional _ _ _ hd hf
+      obtain ⟨m, hm⟩ := hall _ hsrc
       simp only [ftinstanceA, hB] at hm
-      obtain ⟨m', hm'⟩ := hT m _ hm _ hus.2
+      obtain ⟨m', hm'⟩ := hT m _ hm _ hTN.2
       exact ⟨m', hinst u _ _ B m' true hB hl2 hm'⟩
 
 /-! ## Renaming the parameters of a quantifier -/

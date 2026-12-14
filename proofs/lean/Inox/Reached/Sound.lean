@@ -733,17 +733,17 @@ theorem called_of_reachesAll (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   obtain ⟨hσ, hty1⟩ := params_of_paramsB hty hw hp
   obtain ⟨⟨hTy, hcan⟩, -⟩ := List.forall₂_cons.mp hty1
   obtain ⟨u', hu', huT, -⟩ := value_of_typeof hS.data hB hTy hcan
-  obtain ⟨hwf, h⟩ := Inox.FLocal.asmC_inv hO ha
-  rcases h with ⟨e, -⟩ | ⟨-, h3⟩
+  rcases Inox.FLocal.asmC_inv hO ha with ⟨e, -⟩ | ⟨-, h3⟩
   · cases e
-  have hwp := hwf [u']
   have hhas : O.has_type P (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true)))
       u' T = true := by
     rcases hT with rfl | rfl <;>
       (rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u' <;> simp_all [HasV])
-  have hpu : O.params_have_types P
+  have hpu : O.WF (.params_have_types P
+      (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) [u'] [.Param x T]) →
+      O.params_have_types P
       (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) [u'] [.Param x T]
-      = true := by
+      = true := fun hwp => by
     rw [hO.params_have_types _ _ _ _ hwp]
     simp only [hhas, Bool.true_and]
     rw [hO.params_have_types _ _ _ _ (by wf_leaf)]
@@ -1587,10 +1587,9 @@ theorem bodyForall_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
     intro y U hy v hv
     obtain ⟨u', hu', hu'T⟩ := bind_lookup s.params vs bs hbs hvs y U hy
     rw [lookup_var_det hv hu']; exact hu'T
-  obtain ⟨_, hF⟩ := Inox.FLocal.asmC_inv hO hF
-  rcases hF with ⟨hF, _⟩ | ⟨_, h3⟩
+  rcases Inox.FLocal.asmC_inv hO hF with ⟨hF, _⟩ | ⟨_, h3⟩
   · cases hF
-  · obtain ⟨k, hi⟩ := h3 [u]
+  · obtain ⟨k, hi⟩ := h3 [u] fun _ =>
       ((pht_one hO P _ x T [u] (qbinder_wf hS.data hP.data hpl hB)).2 ⟨u, rfl, hu⟩)
     · replace hi := Inox.FMono.ftinstance_bool hi (by
         rw [instance_one]
@@ -2474,8 +2473,10 @@ theorem groundInst_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) {R : L
   obtain ⟨hvM, _⟩ := groundV_spec hS.data M 64 _ _ _ hv
   have hht := groundV_has_type (R := R) (fe := fe) hO hS.data eqs extra 64 _ _ _
     (capture env (.Forall [.Param x T] (.BooleanLiteral true))) hv
-  rw [← hpw] at hht
-  have hat := forall_at hO hS hPD hB hb (fun m => ev hO hty hS hPD (hct m) hb) hE hp hht hw hc hV
+  have hhw := (groundV_det (R := R) (fe := fe) hO hS.data eqs extra 64 _ _ _
+    (capture env (.Forall [.Param x T] (.BooleanLiteral true))) hv).wf
+  rw [← hpw] at hht hhw
+  have hat := forall_at hO hS hPD hB hb (fun m => ev hO hty hS hPD (hct m) hb) hE hp hht hhw hw hc hV
   apply himp
   rw [← hT, hvM, ← hF]
   exact hat
@@ -2577,6 +2578,11 @@ theorem varInst_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) {R : List
       | Env tys vars =>
         simp only [capture]
         exact hO.det (has_type_vars_det _ vars w (tyOfD_simple hA) hwt))
+    (by
+      cases env with
+      | Env tys vars =>
+        simp only [capture]
+        exact (has_type_vars_det _ vars w (tyOfD_simple hA) hwt).wf)
     hw hc hV
   apply himp
   rw [← hT, hvM, ← hF]

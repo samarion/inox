@@ -40,11 +40,11 @@ theorem mergeCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fa
     exact qext hO hxr hin hqs (all_not_contains hd) (envInv b)
       (fun _ _ hS ws hws => by
         rw [Inox.FMono.ftruth_forall] at hS
-        exact ((Inox.FLocal.asmC_true_iff hO).1 hS).2 ws
-          ((params_have_types_ext hO qs hqs _ _ ws).trans hws))
+        exact (Inox.FLocal.asmC_true_iff hO).1 hS ws
+          (fun _ => (params_have_types_ext hO qs hqs _ _ ws).trans hws))
       (fun _ _ hS => by
         rw [Inox.FMono.ftruth_forall] at hS
-        obtain ⟨ws, hws, m, hm⟩ := ((Inox.FLocal.asmC_false_iff hO).1 hS).2
+        obtain ⟨ws, -, hws, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 hS
         exact ⟨ws, (params_have_types_ext hO qs hqs _ _ ws).trans hws, m, hm⟩) ht
   · cases h
 

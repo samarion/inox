@@ -2488,13 +2488,13 @@ theorem refinesG_Forall (hO : O.Sound) {Fs : List Fact} {G : List (Id × Expr)}
     | _ => rw [hb] at ha; cases ha
   cases r with
   | false =>
-    obtain ⟨hw, vs, hvs, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 hk
+    obtain ⟨vs, hw, hvs, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 hk
     obtain ⟨m', hm'⟩ := key vs m false hm
-    exact (Inox.FLocal.asmC_false_iff hO).2 ⟨hw, vs, hvs, m', hm'⟩
+    exact (Inox.FLocal.asmC_false_iff hO).2 ⟨vs, hw, hvs, m', hm'⟩
   | true =>
-    obtain ⟨hw, ht⟩ := (Inox.FLocal.asmC_true_iff hO).1 hk
+    have ht := (Inox.FLocal.asmC_true_iff hO).1 hk
     exact (Inox.FLocal.asmC_true_iff hO).2
-      ⟨hw, fun vs hvs => let ⟨m, hm⟩ := ht vs hvs; key vs m true hm⟩
+      fun vs hvs => let ⟨m, hm⟩ := ht vs hvs; key vs m true hm
 
 end
 
@@ -2783,13 +2783,13 @@ theorem refinesT_Forall (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' 
     | _ => rw [hb] at ha; cases ha
   cases r with
   | false =>
-    obtain ⟨hw, vs, hvs, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 hk
+    obtain ⟨vs, hw, hvs, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 hk
     obtain ⟨m', hm'⟩ := key vs m false hm
-    exact (Inox.FLocal.asmC_false_iff hO).2 ⟨hw, vs, hvs, m', hm'⟩
+    exact (Inox.FLocal.asmC_false_iff hO).2 ⟨vs, hw, hvs, m', hm'⟩
   | true =>
-    obtain ⟨hw, ht⟩ := (Inox.FLocal.asmC_true_iff hO).1 hk
+    have ht := (Inox.FLocal.asmC_true_iff hO).1 hk
     exact (Inox.FLocal.asmC_true_iff hO).2
-      ⟨hw, fun vs hvs => let ⟨m, hm⟩ := ht vs hvs; key vs m true hm⟩
+      fun vs hvs => let ⟨m, hm⟩ := ht vs hvs; key vs m true hm
 
 theorem all_up (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {es : List Expr} {r : Bool}
     (h : ftruth_all noGraph O P n env es = .Ok r) : ftruth_all noGraph O P m env es = .Ok r := by
@@ -2943,15 +2943,15 @@ theorem forall_ground (hO : O.Sound) {n : Nat} {ps : List Param} {c : Expr} {x y
     · cases hz
   cases y with
   | false =>
-    obtain ⟨_, vs, _, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 ht
+    obtain ⟨vs, _, _, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 ht
     exact .inl (hinst vs m false hm)
   | true =>
     cases hi : inhabited ps with
     | false => exact .inr ⟨rfl, rfl⟩
     | true =>
-      obtain ⟨_, hall⟩ := (Inox.FLocal.asmC_true_iff hO).1 ht
+      have hall := (Inox.FLocal.asmC_true_iff hO).1 ht
       obtain ⟨vs, hvs⟩ := inhabited_vals hO ps hi (capture env (.Forall ps (.BooleanLiteral true)))
-      obtain ⟨m, hm⟩ := hall vs hvs
+      obtain ⟨m, hm⟩ := hall vs fun _ => hvs
       exact .inl (hinst vs m true hm)
 
 /-- `unused` keeps the truth of the quantifier that it drops. -/
