@@ -137,6 +137,49 @@ theorem lam_unfold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
   rw [hfc, hmap, hcA, eval_eq_trV hS.data hvT]
   simp [trV]
 
+/-- **DispatchFailure, of a lambda.** The function of failures of the dispatcher of the lambda of
+`e`, at its code and at arguments of the types of its parameters, says whether the body has no
+value in the closure's environment with the arguments bound to the parameters: an application
+dispatched to the lambda evaluates its body, so it fails exactly where the body does. -/
+theorem lam_fails (hO : O.Sound) (hS : SigOk D S) {M : SmtModel}
+    (hC : ∀ n, CallsOk G O P D S n M)
+    {Γe : List (Id × Ty)} {tys : List TypeBinding} {vars : List Binding} {e : Equation}
+    (hL : LamAt D S Γe (.Env tys vars) M e)
+    {c : Id} {C : Ty} {xs : List (Id × Ty)} (hps : (sigOf e).params = (c, C) :: xs)
+    {sF : Sig} (hsF : sF ∈ S) (hfail : sF.fail = true)
+    (htys : sF.params.map Prod.snd = (sigOf e).params.map Prod.snd)
+    {ws : List Value} (hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs)
+    {bs : List Binding} (hbs : bind_all (xs.map Prod.fst) ws = .Ok bs) :
+    applyAll M (__smtx_model_eval M (.UConst (nm sF.name) (sF.toDef D).ty))
+        (__smtx_model_eval M (.UConst (nm c) (trT D C)) :: ws.map (trV D)) =
+      .Boolean (decide (∀ k v, feval G O P k (.Env tys (append_env bs vars)) (bodyOf e) ≠ .Ok v)) := by
+  obtain ⟨c0, C0, xs0, s0, hps0, -, -, -, -, -, -, -, -, -, -, -, hclo, hcM, -⟩ := hL
+  rw [hps] at hps0
+  simp only [List.cons.injEq, Prod.mk.injEq] at hps0
+  obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hps0
+  rw [hcM]
+  have hvs : List.Forall₂ (HasV D) (.ClosureV (lamParams xs) (bodyOf e) (.Env tys vars) :: ws)
+      (sF.params.map Prod.snd) := by
+    rw [htys, hps]
+    exact .cons hclo (List.forall₂_map_right_iff.mpr hxs)
+  have h := (hC 0).2.2 sF hsF hfail _ ws hvs
+  simp only [List.map_cons] at h
+  rw [h]
+  congr 2
+  apply propext
+  constructor
+  · intro hF k v hk
+    apply hF (max k 0 + 1) v
+    rw [Inox.Bridge.fapply_closure hbs (by omega)]
+    exact (Inox.FMono.feval_mono_all hO (G := G) (O := O) (P := P) (n := k)
+      (m := max k 0 + 1 - 1) (by omega) (bodyOf e) (.Env tys (append_env bs vars))).ok hk
+  · intro hB n a ha
+    by_cases hn : n ≤ 0
+    · rw [fapplyA, dif_pos hn] at ha
+      cases ha
+    · rw [Inox.Bridge.fapply_closure hbs hn] at ha
+      exact hB _ _ ha
+
 end LamUnfold
 
 end Inox.Rules
