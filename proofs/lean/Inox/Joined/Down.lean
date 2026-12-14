@@ -281,9 +281,9 @@ invariants are lowered to, hold of the lowerings of the values of those sorts. -
 def InvLow (cd : Value → Int) (O : Oracle) (Pin Pout : Program) (K : Id → Option Id)
     (I : Id → Option Id) : Prop :=
   ∀ s g, I s = some g → ∀ (T : Ty) (E : Env) (w : Value), O.has_type Pin E w T = true →
-    O.resolve (env_types E) T = .ADTType s [] → ∀ E1 y, ∃ fuel,
-      eval O Pout true fuel (env_bind E1 y (lowerV cd K w)) (.FunctionInvocation g [] [.Variable y]) =
-        .Ok (.BoolV true)
+    O.resolve (env_types E) T = .ADTType s [] → ∀ E1 y, ∃ fuel, ∀ qa, O.Consistent qa →
+      eval_with O qa Pout true fuel (env_bind E1 y (lowerV cd K w))
+        (.FunctionInvocation g [] [.Variable y]) = .Ok (.BoolV true)
 
 theorem lower_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin) {F : List FunDef}
     (hPF : ∃ cs ss is eqm ft, Pin = .Program F cs ss is eqm ft)
@@ -426,7 +426,7 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin) {F : 
           refine hO.det (Oracle.Det.leaf fun qa' _ => ?_)
           simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true]
           refine ⟨fuel, .BoolV true, ?_, rfl⟩
-          rw [hprim]
+          rw [hprim, Inox.Typing.eval_with_pure (normTop_pure (chainPred_pure hc))]
           simpa only [env_bind] using (eval_normTop _).mpr hfu
         have := Inox.Lowered.exprEq_eq _ _ _ he
         subst this
@@ -469,6 +469,7 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin) {F : 
         cases E' with
         | Env t' vs0' =>
         simp only [env_bind] at hfu ⊢
+        rw [Inox.Typing.eval_with_pure (Inox.Input.pureExprCheck_sound hpure)]
         rw [Inox.Typing.eval_pure hO (Q' := Pin) (Inox.Input.pureExprCheck_sound hpure) fuel t' t vs0'
           vs0]
         exact hfu
@@ -483,10 +484,10 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin) {F : 
           refine hTQ.up_has_type hO fun qa hqa => ?_
           simp only [Oracle.rhsWith, hqa (.has_type _ _ _ _) hv', Bool.true_and]
           apply hqa (.holds _ _ _)
-          refine hO.det (Oracle.Det.leaf fun qa' _ => ?_)
+          refine hO.det (Oracle.Det.step fun qa' hqa' => ?_)
           simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true]
           obtain ⟨fuel, hfu⟩ := hI s' g (by simpa using hIg) T E v hv hres E' y''
-          exact ⟨fuel, .BoolV true, hfu, rfl⟩
+          exact ⟨fuel, .BoolV true, hfu qa' hqa', rfl⟩
         · cases href
       · cases href
   | [], _ :: _, _, _, _, _, _, _, hm, _ => by

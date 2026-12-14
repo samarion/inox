@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Truth
 import Inox.Joined.Down
 import Inox.Joined.InvLow
 import Inox.Joined.Held
@@ -2879,7 +2880,7 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
       (ks, ((L.resCode g').map LK.code).getD k)) = some (ks, k) := hk
   rw [hT] at hk'
   have hvF := hv
-  replace hv := Inox.FMono.fapply_sound hv
+  replace hv := Inox.Truth.fapply_sound_guarded hO hv
   -- the applications of the codes of function values of results that are not function values
   have plain : ∀ Ts U, T = .FunctionType Ts U → L.resCode g' = none →
       (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) =
@@ -5243,7 +5244,7 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
         simp only [List.zip_nil_left, tyAt_nil] at hft
         have happ : apply O R.program true fuel
             (interpClosure (.PiType ps (.RefinementType y B pred)) ps' b) vs = .Ok v := by
-          exact Inox.FMono.fapply_sound (by rw [fapply_interp hpos hbs']; exact hv)
+          exact Inox.Truth.fapply_sound_guarded hO (by rw [fapply_interp hpos hbs']; exact hv)
         unfold FunTyped at hft
         obtain ⟨-, hty⟩ := hft.2 vs (argOfs_prims hpr) fuel v happ
         obtain ⟨bs, hbs, ht⟩ := hty (pht_prims hO hTW ps vs _ hpr)
@@ -5622,7 +5623,7 @@ theorem setForall_members {O : Oracle} (hO : O.Sound) {P : Program} {n : Int}
     (rw [hO.has_type] <;> try (first | twf | rfl))
   obtain ⟨fuel, hi⟩ := forall_true hO h [.IntV i] hty
   simp only [ftinstanceA, param_ids, bind_all, append_env] at hi
-  replace hi := Inox.FMono.feval_sound
+  replace hi := Inox.Truth.feval_sound_guarded hO
     (Inox.FMono.ftruth_bool hi (fun _ hv => feval_implies_bool hv))
   have hxl : lookup_var (Binding.Binding y (Value.IntV i) :: bs) x = .Ok (.SetV A xs) := by
     simp only [lookup_var, hxy, dite_false]; exact hx
@@ -8345,7 +8346,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
         (fun k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb => by
           simp only [fkX, Bool.and_eq_true] at hf hf'
           exact extN_fkA hO (by simp [IsExt, InputRead.program, hf.1]) hf.2 hf'.2 hc hv hw h ha hb)
-        (fun e he v hv => boolExpr_eval hO he (Inox.FMono.feval_sound hv))
+        (fun e he v hv => boolExpr_eval hO he (Inox.Truth.feval_sound_guarded hO hv))
         hHF 1000).1 q q' hlow hf
       have hPH := hN (max N 0) (le_max_left _ _)
       cases hfe : Inox.Bridge.hasFnEq (dataOf r) (sigsR r)

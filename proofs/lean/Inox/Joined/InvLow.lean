@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Truth
 import Inox.Joined.Down
 import Inox.Lowered.Check
 import Inox.Reached.Total
@@ -199,7 +200,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
             cases E1
             simp only [feval_listA, fevalA, env_bind, env_vars, lookup_var, ← hsgn]
             exact hrN
-          exact ⟨n, Inox.FMono.feval_sound hfe⟩
+          exact ⟨n, fun qa hqa => Inox.Truth.feval_sound_guarded_with hO hqa hfe⟩
         · simp at hsig
       · cases hg
     · cases hg

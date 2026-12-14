@@ -287,6 +287,20 @@ theorem eval_normTop {O : Oracle} {Q : Program} {fuel : Int} {env : Env} (e : Ex
   rw [normTop_other (fun a b h => h1 ⟨a, b, h⟩) (fun a b h => h2 ⟨a, b, h⟩)]
 termination_by sizeOf e
 
+theorem normTop_pure {y : Id} : ∀ {e : Expr}, Inox.Typing.PureExpr y e →
+    Inox.Typing.PureExpr y (normTop e)
+  | e, h => by
+    by_cases h1 : ∃ a b, e = .Assume a b
+    · obtain ⟨a, b, rfl⟩ := h1; cases h with
+      | assume ha hb => simp only [normTop]; exact .not (.implies ha (.not (normTop_pure hb)))
+    by_cases h2 : ∃ a b, e = .Not (.Implies a (.Not b))
+    · obtain ⟨a, b, rfl⟩ := h2; cases h with
+      | not h => cases h with
+        | implies ha hb => cases hb with
+          | not hb => simp only [normTop]; exact .not (.implies (normTop_pure ha) (.not (normTop_pure hb)))
+    rw [normTop_other (fun a b h => h1 ⟨a, b, h⟩) (fun a b h => h2 ⟨a, b, h⟩)]; exact h
+termination_by e => sizeOf e
+
 /-- The type `T` of a field of the input, of which the type parameters are the type arguments, and
 the type `T'` of the field of Logos it is matched with: both the integers or the Booleans, a sort
 of type arguments and a sort that `M` matches, or refinements of the integers or the Booleans by

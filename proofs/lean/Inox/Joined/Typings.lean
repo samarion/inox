@@ -847,7 +847,9 @@ theorem upG_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
         have hholds : O.Det (.holds R.program (env_bind E y0 v) p) true :=
           Oracle.Det.leaf fun qa _ => by
             simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true]
-            exact ⟨fuel, .BoolV true, by simp [hf'], by simp [value_holds_with]⟩
+            exact ⟨fuel, .BoolV true, by
+              rw [Inox.Typing.eval_with_pure (Inox.Input.pureExprCheck_sound hq)]; simp [hf'],
+              by simp [value_holds_with]⟩
         exact hO.has_type_of_det (Oracle.Det.step fun qa hqa => by
           simp only [Oracle.rhsWith, hqa _ _ (hTW.det_has_type hO a), hqa _ _ hholds, Bool.and_self])
       | _ => simp at hU
