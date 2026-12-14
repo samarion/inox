@@ -1043,23 +1043,125 @@ def LamCore (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (env : Env) (e
     ∀ C', Γ.lookup c = some C' → C' = C ∧ ∃ cv, lookup_var (env_vars env) c = .Ok cv ∧
       trV D cv = trV D (.ClosureV (lamParams xs) (bodyOf e) env)
 
-/-- The code of the lambda of the equation `e` is, in the model `M`, the closure of its body in
-`env`. -/
-def LamCode (D : List Data) (env : Env) (M : SmtModel) (e : Equation) : Prop :=
+/-- The closure in `env` of the body of the lambda of the equation `e`. -/
+def closOf1 (env : Env) (e : Equation) : Value :=
   match (sigOf e).params with
-  | (c, C) :: xs => __smtx_model_eval M (.UConst (nm c) (trT D C)) =
-      trV D (.ClosureV (lamParams xs) (bodyOf e) env)
-  | [] => True
+  | _ :: xs => .ClosureV (lamParams xs) (bodyOf e) env
+  | [] => .ClosureV [] (bodyOf e) env
 
-/-- The codes of the lambdas of the equations `Lc` that are not variables of the query are, in
-the model `M`, the closures of their bodies in `env`: what the intended model gives these
+/-- The environment `env` with the bindings `acc` after its own. -/
+def envAfter : Env → List Binding → Env
+  | .Env tys vars, acc => .Env tys (vars ++ acc)
+
+/-- `lamEnvs` from the codes `Λ` of the lambdas before, bound to their closures in `acc`. -/
+def lamEnvsFrom (Γ : List (Id × Ty)) (env : Env) : List (Id × Ty) → List Binding →
+    List Equation → List (Equation × List (Id × Ty) × Env)
+  | _, _, [] => []
+  | Λ, acc, e :: es =>
+    (e, Γ ++ Λ, envAfter env acc) :: lamEnvsFrom Γ env (Λ ++ (codeOf Γ e).toList)
+      (acc ++ (codeOf Γ e).toList.map fun p => .Binding p.1 (closOf1 (envAfter env acc) e)) es
+
+/-- Each lambda of `Lc` with its context (`lamCtxs`) and the environment of its closure: `env`,
+where the variables of the query `Γ` are bound, and the codes of the lambdas before it that are not
+variables of `Γ`, bound to the closures of their bodies in their own environments. -/
+def lamEnvs (Γ : List (Id × Ty)) (env : Env) (Lc : List Equation) :
+    List (Equation × List (Id × Ty) × Env) :=
+  lamEnvsFrom Γ env [] [] Lc
+
+theorem lamEnvsFrom_ctx (Γ : List (Id × Ty)) (env : Env) :
+    ∀ (Λ : List (Id × Ty)) (acc : List Binding) (es : List Equation),
+      (lamEnvsFrom Γ env Λ acc es).map (fun q => (q.1, q.2.1)) = lamCtxsFrom Γ Λ es
+  | _, _, [] => rfl
+  | Λ, acc, e :: es => by
+    simp only [lamEnvsFrom, lamCtxsFrom, List.map_cons]
+    rw [lamEnvsFrom_ctx Γ env]
+
+theorem lamEnvs_ctx (Γ : List (Id × Ty)) (env : Env) (Lc : List Equation) :
+    (lamEnvs Γ env Lc).map (fun q => (q.1, q.2.1)) = lamCtxs Γ Lc :=
+  lamEnvsFrom_ctx Γ env [] [] Lc
+
+theorem mem_lamEnvs_of_ctx {Γ : List (Id × Ty)} {env : Env} {Lc : List Equation}
+    {p : Equation × List (Id × Ty)} (h : p ∈ lamCtxs Γ Lc) :
+    ∃ enve, (p.1, p.2, enve) ∈ lamEnvs Γ env Lc := by
+  rw [← lamEnvs_ctx Γ env Lc] at h
+  obtain ⟨q, hq, rfl⟩ := List.mem_map.mp h
+  exact ⟨q.2.2, hq⟩
+
+theorem mem_lamEnvsFrom (Γ : List (Id × Ty)) (env : Env) :
+    ∀ (Λ : List (Id × Ty)) (acc : List Binding) (es : List Equation) (e : Equation), e ∈ es →
+      ∃ Γe enve, (e, Γe, enve) ∈ lamEnvsFrom Γ env Λ acc es
+  | _, _, [], _, h => by cases h
+  | Λ, acc, e0 :: es, e, h => by
+    rcases List.mem_cons.mp h with rfl | h
+    · exact ⟨_, _, List.mem_cons_self⟩
+    · obtain ⟨Γe, enve, hm⟩ := mem_lamEnvsFrom Γ env _ _ es e h
+      exact ⟨Γe, enve, List.mem_cons_of_mem _ hm⟩
+
+theorem mem_lamEnvs {Γ : List (Id × Ty)} {env : Env} {Lc : List Equation} {e : Equation}
+    (h : e ∈ Lc) : ∃ Γe enve, (e, Γe, enve) ∈ lamEnvs Γ env Lc :=
+  mem_lamEnvsFrom Γ env [] [] Lc e h
+
+/-- The codes of the lambdas of `Lc` that are not variables of `Γ`. -/
+def codesOf (Γ : List (Id × Ty)) (Lc : List Equation) : List (Id × Ty) :=
+  Lc.filterMap (codeOf Γ)
+
+/-- The bindings `acc` of the codes of the lambdas before, followed by those of the codes of the
+lambdas of `es` to the closures of their bodies in their environments, in the order of `lamEnvs`. -/
+def codeBindsFrom (Γ : List (Id × Ty)) (env : Env) : List Binding → List Equation → List Binding
+  | acc, [] => acc
+  | acc, e :: es => codeBindsFrom Γ env
+      (acc ++ (codeOf Γ e).toList.map fun p => .Binding p.1 (closOf1 (envAfter env acc) e)) es
+
+/-- The bindings of the codes of `codesOf` to the closures of the bodies of their lambdas in their
+environments of `lamEnvs`. -/
+def codeBinds (Γ : List (Id × Ty)) (env : Env) (Lc : List Equation) : List Binding :=
+  codeBindsFrom Γ env [] Lc
+
+/-- In the model `M`, the codes of the lambdas of `Lc` that are not variables of `Γ` are the
+closures of their bodies in their environments (`codeBinds`): what the intended model gives these
 symbols, which nothing else constrains. -/
 def LamCodes (D : List Data) (Γ : List (Id × Ty)) (env : Env) (Lc : List Equation)
     (M : SmtModel) : Prop :=
-  ∀ e ∈ Lc, ∀ c C xs, (sigOf e).params = (c, C) :: xs → Γ.lookup c = none → LamCode D env M e
+  VarsOk D (codesOf Γ Lc) (.Env [] (codeBinds Γ env Lc)) M
 
-/-- `LamCore`, where the code of the lambda is the closure of its body in the model `M`. -/
-def LamClos (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (env : Env) (M : SmtModel)
+/-- What holds of the lambda of `e` in its context `Γe` and its environment `enve` of `lamEnvs`,
+whatever the model: `LamCore`, the bound values are of their types, the variables of the query
+are bound as in `env`, and the other variables of `Γe` are codes, bound as in `codeBinds`, where
+the code of the lambda, if it is not a variable of the query, is bound to its closure. -/
+structure LamEnvOk (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (env : Env)
+    (Lc : List Equation) (Γe : List (Id × Ty)) (enve : Env) (e : Equation) : Prop where
+  core : LamCore D S Γe enve e
+  ty : EnvTy D Γe enve
+  sub : ∀ x T, Γ.lookup x = some T → Γe.lookup x = some T
+  agree : ∀ x T, Γ.lookup x = some T → lookup_var (env_vars enve) x = lookup_var (env_vars env) x
+  tys : ∃ tys vars vars', env = .Env tys vars ∧ enve = .Env tys vars'
+  codes : ∀ x T, Γe.lookup x = some T → Γ.lookup x = none →
+    (codesOf Γ Lc).lookup x = some T ∧
+    ∀ v, lookup_var (env_vars enve) x = .Ok v → lookup_var (codeBinds Γ env Lc) x = .Ok v
+  own : ∀ c C, codeOf Γ e = some (c, C) →
+    (codesOf Γ Lc).lookup c = some C ∧ lookup_var (codeBinds Γ env Lc) c = .Ok (closOf1 enve e)
+
+/-- The context `Γe` of a lambda agrees with the model where the variables of the query and the
+codes do. -/
+theorem varsOk_lamEnv {Γ : List (Id × Ty)} {env : Env} {Lc : List Equation}
+    {Γe : List (Id × Ty)} {enve : Env} {e : Equation} {M : SmtModel}
+    (h : LamEnvOk D S Γ env Lc Γe enve e) (hV : VarsOk D Γ env M) (hk : LamCodes D Γ env Lc M) :
+    VarsOk D Γe enve M := by
+  intro x T hx w hw
+  cases hΓ : Γ.lookup x with
+  | some T' =>
+    have h1 := h.sub x T' hΓ
+    rw [hx] at h1
+    cases h1
+    rw [h.agree x T hΓ] at hw
+    exact hV x T hΓ w hw
+  | none =>
+    obtain ⟨h1, h2⟩ := h.codes x T hx hΓ
+    exact hk x T h1 w (h2 w hw)
+
+/-- What a lambda of `lamEnvs` has in a model: `LamCore` in its context and environment, where
+its code is the closure of its body (`LamClos`). -/
+def LamAt (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (env : Env) (M : SmtModel)
     (e : Equation) : Prop :=
   ∃ c C xs s, (sigOf e).params = (c, C) :: xs ∧
     s ∈ S ∧ s.app = true ∧ s.name = (sigOf e).name ∧
@@ -1079,23 +1181,83 @@ def LamClos (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (env : Env) (M
     ∀ C', Γ.lookup c = some C' → C' = C ∧ ∃ cv, lookup_var (env_vars env) c = .Ok cv ∧
       trV D cv = trV D (.ClosureV (lamParams xs) (bodyOf e) env)
 
-/-- A lambda of `LamCore` is that of `LamClos` in a model where the variables agree and the codes
-of the lambdas that are not variables are their closures. -/
+/-- How the context `Γe` and the environment `enve` of a lambda relate to those of the query, `Γ`
+and `env`, in the model `M`. -/
+structure LamIn (D : List Data) (Γ : List (Id × Ty)) (env : Env) (Γe : List (Id × Ty))
+    (enve : Env) (M : SmtModel) : Prop where
+  ty : EnvTy D Γe enve
+  vars : VarsOk D Γe enve M
+  sub : ∀ x T, Γ.lookup x = some T → Γe.lookup x = some T
+  agree : ∀ x T, Γ.lookup x = some T → lookup_var (env_vars enve) x = lookup_var (env_vars env) x
+  tys : ∃ tys vars vars', env = .Env tys vars ∧ enve = .Env tys vars'
+
+/-- The lambda of `e`, read in the context `Γe` and closed in the environment `enve`, is the
+closure of its body in the model `M` (`LamAt`), where `Γe` and `enve` extend the query `Γ` and its
+environment `env` (`LamIn`). -/
+def LamClos (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (env : Env) (M : SmtModel)
+    (Γe : List (Id × Ty)) (enve : Env) (e : Equation) : Prop :=
+  LamAt D S Γe enve M e ∧ LamIn D Γ env Γe enve M
+
+/-- The variables of the query have values in the environment of a lambda where they have values
+in its own. -/
+theorem LamIn.vals {Γ : List (Id × Ty)} {env : Env} {Γe : List (Id × Ty)} {enve : Env}
+    {M : SmtModel} (h : LamIn D Γ env Γe enve M)
+    (hvals : ∀ x T, Γe.lookup x = some T → ∃ v, lookup_var (env_vars enve) x = .Ok v) :
+    ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v := by
+  intro x T hx
+  rw [← h.agree x T hx]
+  exact hvals x T (h.sub x T hx)
+
+/-- The variables of the query agree with the model in the environment of a lambda where they do
+in their own. -/
+theorem LamIn.varsQ {Γ : List (Id × Ty)} {env : Env} {Γe : List (Id × Ty)} {enve : Env}
+    {M : SmtModel} (h : LamIn D Γ env Γe enve M) (hV : VarsOk D Γ env M) :
+    VarsOk D Γ enve M := by
+  intro x T hx w hw
+  rw [h.agree x T hx] at hw
+  exact hV x T hx w hw
+
+/-- The variables of the query are of their types in the environment of a lambda where they are in
+their own. -/
+theorem LamIn.tyQ {Γ : List (Id × Ty)} {env : Env} {Γe : List (Id × Ty)} {enve : Env}
+    {M : SmtModel} (h : LamIn D Γ env Γe enve M) (hE : EnvTy D Γ env) :
+    EnvTy D Γ enve := by
+  intro x T hx w hw
+  rw [h.agree x T hx] at hw
+  exact hE x T hx w hw
+
+/-- A lambda of `lamEnvs` is that of `LamClos` in a model where the variables of the query agree
+and the codes of the lambdas that are not variables are their closures. -/
 theorem lamClos_of {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} {Lc : List Equation}
-    {e : Equation} (he : e ∈ Lc) (hc : LamCore D S Γ env e) (hV : VarsOk D Γ env M)
-    (hk : LamCodes D Γ env Lc M) : LamClos D S Γ env M e := by
+    {q : Equation × List (Id × Ty) × Env} (hq : q ∈ lamEnvs Γ env Lc)
+    (hc : LamEnvOk D S Γ env Lc q.2.1 q.2.2 q.1) (hV : VarsOk D Γ env M)
+    (hk : LamCodes D Γ env Lc M) : LamClos D S Γ env M q.2.1 q.2.2 q.1 := by
+  have hVe := varsOk_lamEnv hc hV hk
+  refine ⟨?_, ⟨hc.ty, hVe, hc.sub, hc.agree, hc.tys⟩⟩
   obtain ⟨c, C, xs, s, hps, hs, happ, hsn, hsp, hsr, hnd, hfr, hty, hpe, hterm, hvals, hclo,
-    hcΓ⟩ := hc
+    hcΓ⟩ := hc.core
   refine ⟨c, C, xs, s, hps, hs, happ, hsn, hsp, hsr, hnd, hfr, hty, hpe, hterm, hvals, hclo,
     ?_, hcΓ⟩
-  cases hl : Γ.lookup c with
+  cases hl : q.2.1.lookup c with
   | none =>
-    have h := hk e he c C xs hps hl
-    simp only [LamCode, hps] at h
+    have hΓ : Γ.lookup c = none := by
+      cases hg : Γ.lookup c with
+      | none => rfl
+      | some T =>
+        have := hc.sub c T hg
+        rw [hl] at this
+        cases this
+    have hcode : codeOf Γ q.1 = some (c, C) := by
+      unfold codeOf
+      rw [hps]
+      simp [hΓ]
+    obtain ⟨h1, h2⟩ := hc.own c C hcode
+    have h := hk c C h1 _ h2
+    simp only [closOf1, hps] at h
     exact h
   | some C' =>
     obtain ⟨rfl, cv, hcv, heq⟩ := hcΓ C' hl
-    exact (hV c C' hl cv hcv).trans heq
+    exact (hVe c C' hl cv hcv).trans heq
 
 /-- Function values of the type of the first parameter of the dispatcher `s` that have the same
 results at every list of arguments and every fuel are the same value of Logos: the coding gives
@@ -1181,15 +1343,16 @@ theorem lamClos0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Lc : List Equation}
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
-    (hL : ∀ e ∈ Lc, LamClos D S Γ env M e) {φ : SmtTerm}
+    (hL : ∀ q ∈ lamEnvs Γ env Lc, LamClos D S Γ env M q.2.1 q.2.2 q.1) {φ : SmtTerm}
     (h : p.lamClos0 J Lc φ = true) : __smtx_model_eval M φ = SmtValue.Boolean true := by
   unfold Paths.lamClos0 at h
   split at h
   · next g lhs rhs =>
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at h
     obtain ⟨⟨hg, hreach⟩, e, he, ⟨hinst, hhead⟩, hfirst⟩ := h
-    obtain ⟨c, C, xs, s0, hps, hs0, happ, hs0n, hs0p, hs0r, hpnd, hfr, hbty, hpe, hterm,
-      -, hclo, hcM, hcΓ⟩ := hL e he
+    obtain ⟨Γe, enve, hqm⟩ := mem_lamEnvs (env := env) (Γ := Γ) he
+    obtain ⟨⟨c, C, xs, s0, hps, hs0, happ, hs0n, hs0p, hs0r, hpnd, hfr, hbty, hpe, hterm,
+      -, hclo, hcM, hcΓ⟩, hI⟩ := hL _ hqm
     simp only [eqInstB, Bool.and_eq_true, decide_eq_true_eq] at hinst
     obtain ⟨⟨hparams, hb⟩, hsubst⟩ := hinst
     obtain ⟨hσ, _⟩ := params_of_paramsB hty hM.wf hparams
@@ -1245,17 +1408,19 @@ theorem lamClos0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     | cons u us =>
     simp only [ptys, List.map_cons, decide_eq_true_eq] at hfirst
     simp only [List.map_cons, List.cons.injEq] at hus
-    have hwc : trV D w = trV D (.ClosureV (lamParams xs) (bodyOf e) env) := by
+    have hwc : trV D w = trV D (.ClosureV (lamParams xs) (bodyOf e) enve) := by
       rw [← hus.1, hfirst]
       exact hcM
     rw [hps] at hvs
     simp only [List.map_cons] at hvs
     cases hvs with
     | cons hwC hws =>
-    obtain ⟨m, v0, hv0, hvv⟩ := hA.2.2.2.2.1 n w ws v (.ClosureV (lamParams xs) (bodyOf e) env) ws
+    obtain ⟨m, v0, hv0, hvv⟩ := hA.2.2.2.2.1 n w ws v (.ClosureV (lamParams xs) (bodyOf e) enve) ws
       hvs0 (hs0p ▸ hps ▸ List.Forall₂.cons hclo hws)
       (by show trV D w :: ws.map (trV D) = _ :: ws.map (trV D); rw [hwc]) hca
-    cases env with
+    have hEe := hI.ty
+    have hVe := hI.vars
+    cases enve with
     | Env tys vars =>
     rw [fapplyA] at hv0
     split at hv0
@@ -1267,10 +1432,10 @@ theorem lamClos0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     next bs hbs =>
     have hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs :=
       List.forall₂_map_right_iff.mp hws
-    have hEb := envTy_bounds hE hxs hbs
+    have hEb := envTy_bounds hEe hxs hbs
     rw [hps] at hpnd
     simp only [List.map_cons, List.nodup_cons] at hpnd
-    have hV1 : VarsOk D (xs ++ Γ) (.Env tys (append_env bs vars))
+    have hV1 : VarsOk D (xs ++ Γe) (.Env tys (append_env bs vars))
         (setConsts M (bindValues (ptys D (sigOf e).params) ((w :: ws).map (trV D)))) := by
       intro y U hy u' hu'
       simp only [env_vars] at hu'
@@ -1316,7 +1481,7 @@ theorem lamClos0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
           rw [← bindValues_triples] at hnone
           simp only [ptys, bindValues, bindingOf] at hnone
           rw [hnone]
-          have := hM.vars y U hy u' hu'
+          have := hVe y U hy u' hu'
           simpa only [__smtx_model_eval] using this
     obtain ⟨hvT, hvM⟩ := ev hO hty hS hP.data (call_ty' hO hty hS hP (m - 1)) hbty _ _ hEb hv0
     rw [hvM _ hwf' (hcallsT (m - 1) (hM.calls (m - 1))) hV1, hvv, eval_eq_self hS.data hvT]
@@ -1370,7 +1535,7 @@ theorem lamClos_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Lc : List Equation}
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
-    (hL : ∀ e ∈ Lc, LamClos D S Γ env M e) {φ : SmtTerm}
+    (hL : ∀ q ∈ lamEnvs Γ env Lc, LamClos D S Γ env M q.2.1 q.2.2 q.1) {φ : SmtTerm}
     (h : p.lamClos J Lc φ = true) : __smtx_model_eval M φ = SmtValue.Boolean true := by
   unfold Paths.lamClos at h
   rcases Bool.or_eq_true_iff.mp h with h | h

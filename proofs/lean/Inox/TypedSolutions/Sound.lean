@@ -66,7 +66,7 @@ theorem no_typed_solution_tr {G : Graph} {O : Oracle} (sound : LogosSound) (hO :
       (typedCovered R r L Lc wit)) :
     ∀ vs, Typed G O R r L extra fe vs →
       (∀ bs, bind_all ((varsR r).map Prod.fst) vs = .Ok bs →
-        ∀ e ∈ Lc, LamVal (dataOf r) (Env.Env [] bs) e) →
+        ∀ q ∈ lamEnvs (varsR r) (Env.Env [] bs) Lc, LamVal (dataOf r) q.2.2 q.1) →
       (∀ bs, bind_all ((varsR r).map Prod.fst) vs = .Ok bs → wit = true →
         WitsV G O (progT R r L extra fe) (dataOf r) (sigsR r) (varsR r) (Env.Env [] bs) r) →
       ¬ Solution G O (progT R r L extra fe) (dataOf r) (varsR r)
@@ -80,12 +80,13 @@ theorem no_typed_solution_tr {G : Graph} {O : Oracle} (sound : LogosSound) (hO :
       exact codesFresh_of_check (foData_of_check hsrc'.1.1.1.1) hLc.2)
     vs (fun _ => hT.1.imp fun _ _ h => hO.det_true (hTW _ h) h) (fun bs hbs => (hT.2 bs hbs).1) (fun _ _ _ h => by cases h)
     (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
-    (fun bs hbs e he => by
+    (fun bs hbs q hq => by
       have hsrc' := hsrc
       simp only [sourceCheck, Bool.and_eq_true] at hsrc'
       simp only [lamsCheck, Bool.and_eq_true] at hLc
       exact lamCore_of_check (dataOk_of_check hsrc'.1.1.1.1) (foData_of_check hsrc'.1.1.1.1)
-        (List.all_eq_true.mp hLc.1 e he) (hLv bs hbs e he) (bind_lookup_val _ vs bs hbs))
+        (List.all_eq_true.mp hLc.1 _ (ctx_mem_of_env hq)) (hLv bs hbs q hq)
+        (lamEnvs_vals hbs (codesFresh_of_check (foData_of_check hsrc'.1.1.1.1) hLc.2).nodup q hq))
     hWv fun bs hbs => Inox.SetRefs.factsHold_of_setJustified hty
       (fun _ hA _ => Inox.SetRefs.setPredsHold_of hA.2.1 (hT.2 bs hbs).2) (htrustF bs)
 
@@ -109,7 +110,7 @@ theorem no_typed_solution {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.
         AppExts G O (progT R r L extra fe) (dataOf r) (sigsR r)) :
     ∀ vs, Typed G O R r L extra fe vs →
       (∀ bs, bind_all ((varsR r).map Prod.fst) vs = .Ok bs →
-        ∀ e ∈ Lc, LamVal (dataOf r) (Env.Env [] bs) e) →
+        ∀ q ∈ lamEnvs (varsR r) (Env.Env [] bs) Lc, LamVal (dataOf r) q.2.2 q.1) →
       (∀ bs, bind_all ((varsR r).map Prod.fst) vs = .Ok bs → wit = true →
         WitsV G O (progT R r L extra fe) (dataOf r) (sigsR r) (varsR r) (Env.Env [] bs) r) →
       ¬ Solution G O (progT R r L extra fe) (dataOf r) (varsR r)
