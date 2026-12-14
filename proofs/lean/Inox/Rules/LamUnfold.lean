@@ -150,9 +150,9 @@ theorem lam_fails (hO : O.Sound) (hS : SigOk D S) {M : SmtModel}
     (htys : sF.params.map Prod.snd = (sigOf e).params.map Prod.snd)
     {ws : List Value} (hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs)
     {bs : List Binding} (hbs : bind_all (xs.map Prod.fst) ws = .Ok bs) :
-    applyAll M (__smtx_model_eval M (.UConst (nm sF.name) (sF.toDef D).ty))
-        (__smtx_model_eval M (.UConst (nm c) (trT D C)) :: ws.map (trV D)) =
-      .Boolean (decide (∀ k v, feval G O P k (.Env tys (append_env bs vars)) (bodyOf e) ≠ .Ok v)) := by
+    ∃ b, applyAll M (__smtx_model_eval M (.UConst (nm sF.name) (sF.toDef D).ty))
+        (__smtx_model_eval M (.UConst (nm c) (trT D C)) :: ws.map (trV D)) = .Boolean b ∧
+      (b = true ↔ ∀ k v, feval G O P k (.Env tys (append_env bs vars)) (bodyOf e) ≠ .Ok v) := by
   obtain ⟨c0, C0, xs0, s0, hps0, -, -, -, -, -, -, -, -, -, -, -, hclo, hcM, -⟩ := hL
   rw [hps] at hps0
   simp only [List.cons.injEq, Prod.mk.injEq] at hps0
@@ -165,8 +165,8 @@ theorem lam_fails (hO : O.Sound) (hS : SigOk D S) {M : SmtModel}
   have h := (hC 0).2.2 sF hsF hfail _ ws hvs
   simp only [List.map_cons] at h
   rw [h]
-  congr 2
-  apply propext
+  refine ⟨_, rfl, ?_⟩
+  rw [decide_eq_true_iff]
   constructor
   · intro hF k v hk
     apply hF (max k 0 + 1) v
