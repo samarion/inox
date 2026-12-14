@@ -40,11 +40,13 @@ variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
 variable (G O P D) in
 /-- Function values of the type of the first parameter of the dispatcher `s` that have the same
-code have the same results at every list of arguments and every fuel: the coding tells apart the
-function values that applying them tells apart. -/
+code have the same results: where one gives a value at a list of arguments with some fuel, the
+other gives it with some fuel. The coding tells apart the function values that applying them
+tells apart. -/
 def AppInj (s : Sig) : Prop :=
   ∀ T f g, s.params.head?.map Prod.snd = some T → HasV D f T → HasV D g T →
-    trV D f = trV D g → ∀ n vs, fapply G O P n f vs = fapply G O P n g vs
+    trV D f = trV D g → ∀ vs a, (∃ n, fapply G O P n f vs = .Ok a) →
+      ∃ n, fapply G O P n g vs = .Ok a
 
 /-- **Unfold, of a lambda application.** Where the application of the dispatcher of the lambda of
 `e` to its code and the terms `us` gives a value (`Called`), and the code is that of the closure
@@ -99,10 +101,10 @@ theorem lam_unfold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
   obtain ⟨hfT, hwsT⟩ := List.forall₂_cons.mp hvs'
   have hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs := List.forall₂_map_right_iff.mp hwsT
   -- the closure has the results of the function value that the evaluation applied
-  have hfa' : fapply G O P n (.ClosureV (lamParams xs) (bodyOf e) (.Env tys vars)) ws = .Ok a := by
-    rw [← hinj s0 hs0 happ hs0n C f _ (by simpa [List.head?_map] using congrArg List.head? hps') hfT hclo (hfc.symm.trans hcM) n ws]
-    exact hfa
-  have hn : ¬ n ≤ 0 := by
+  obtain ⟨m, hfa'⟩ := hinj s0 hs0 happ hs0n C f _
+    (by simpa [List.head?_map] using congrArg List.head? hps') hfT hclo (hfc.symm.trans hcM) ws a
+    ⟨n, hfa⟩
+  have hn : ¬ m ≤ 0 := by
     intro hn
     rw [fapplyA, dif_pos hn] at hfa'
     cases hfa'
@@ -128,8 +130,8 @@ theorem lam_unfold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
     rw [eval_subst hσ M _ hnb, bindingValues_bindParams, hpe, hps]
     simp only [List.map_cons]
     rw [hcM, hmap]
-  obtain ⟨hvT, hev⟩ := ev hO hty hS hP.data (call_ty' hO hty hS hP (n - 1)) hbty _ a hEb hfa'
-  have hrhs := hev _ hwf' (hcallsT (n - 1) (hC (n - 1))) hV1
+  obtain ⟨hvT, hev⟩ := ev hO hty hS hP.data (call_ty' hO hty hS hP (m - 1)) hbty _ a hEb hfa'
+  have hrhs := hev _ hwf' (hcallsT (m - 1) (hC (m - 1))) hV1
   have hcA := (hC n).2.1 s0 hs0 happ f ws a (by rw [hps']; exact .cons hfT hwsT) hfa
   simp only [List.map_cons] at hcA
   rw [eval_eq_term, hsub, hrhs, hhd, eval_spine _ _ _ rfl]
@@ -141,7 +143,7 @@ theorem lam_unfold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
 `e`, at its code and at arguments of the types of its parameters, says whether the body has no
 value in the closure's environment with the arguments bound to the parameters: an application
 dispatched to the lambda evaluates its body, so it fails exactly where the body does. -/
-theorem lam_fails (hO : O.Sound) (hS : SigOk D S) {M : SmtModel}
+theorem lam_fails (hO : O.Sound) {M : SmtModel}
     (hC : ∀ n, CallsOk G O P D S n M)
     {Γe : List (Id × Ty)} {tys : List TypeBinding} {vars : List Binding} {e : Equation}
     (hL : LamAt D S Γe (.Env tys vars) M e)
@@ -182,11 +184,13 @@ theorem lam_fails (hO : O.Sound) (hS : SigOk D S) {M : SmtModel}
 
 variable (G O P D) in
 /-- Function values of the type of the first parameter of the dispatcher `s` that have the same
-results at every list of arguments and every fuel have the same code: the coding of extensional
-function equality, where equal lambdas are those that apply alike. -/
+results have the same code: where one gives a value at a list of arguments with some fuel, the
+other gives it with some fuel. It is the coding of extensional function equality, where equal
+lambdas are those that apply alike. -/
 def CodeExt (s : Sig) : Prop :=
   ∀ T f g, s.params.head?.map Prod.snd = some T → HasV D f T → HasV D g T →
-    (∀ n vs, fapply G O P n f vs = fapply G O P n g vs) → trV D f = trV D g
+    (∀ vs a, (∃ n, fapply G O P n f vs = .Ok a) ↔ (∃ n, fapply G O P n g vs = .Ok a)) →
+      trV D f = trV D g
 
 /-- **LambdaEquality, extensional.** Two lambdas with the same dispatcher, parameters and body,
 whose closures capture the same values, have the same code, where the coding is extensional
@@ -214,9 +218,12 @@ theorem lam_eq_ext {M : SmtModel}
   rw [hcM1, hcM2]
   rw [← hbody] at hclo2 ⊢
   refine hext s hs happ hsn C _ _
-    (by have h := congrArg List.head? hsp; rw [hps1] at h; simpa [List.head?_map] using h) hclo1 hclo2 fun n vs => ?_
-  rw [← Inox.FLocal.fapply_capture Inox.FLocal.asmC_local n tys1 vars1,
-    ← Inox.FLocal.fapply_capture Inox.FLocal.asmC_local n tys2 vars2, hcap]
+    (by have h := congrArg List.head? hsp; rw [hps1] at h; simpa [List.head?_map] using h) hclo1 hclo2 fun vs a => ?_
+  have h : ∀ n, fapply G O P n (.ClosureV (lamParams xs) (bodyOf e1) (.Env tys1 vars1)) vs =
+      fapply G O P n (.ClosureV (lamParams xs) (bodyOf e1) (.Env tys2 vars2)) vs := fun n => by
+    rw [← Inox.FLocal.fapply_capture Inox.FLocal.asmC_local n tys1 vars1,
+      ← Inox.FLocal.fapply_capture Inox.FLocal.asmC_local n tys2 vars2, hcap]
+  simp only [h]
 
 end LamUnfold
 
