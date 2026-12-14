@@ -261,7 +261,7 @@ theorem ctx_sem {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {all done : L
   base := hbase
   defs := by
     intro d hd
-    simp only [pathsSem, doneDefs, List.mem_filterMap] at hd
+    simp only [pathsSem, pathsSemP, doneDefs, List.mem_filterMap] at hd
     obtain ⟨st, hst, hd⟩ := hd
     cases st <;> simp only [Option.some.injEq, reduceCtorEq] at hd
     case define c rhs =>
@@ -270,7 +270,7 @@ theorem ctx_sem {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {all done : L
       simpa only [Extend.eo_to_smt_mkEq] using h
   enab := by
     intro q hq _ hv
-    simp only [pathsSem, doneEnab, List.mem_filterMap] at hq
+    simp only [pathsSem, pathsSemP, doneEnab, List.mem_filterMap] at hq
     obtain ⟨st, hst, hq⟩ := hq
     cases st <;> simp only [reduceCtorEq] at hq
     case enables c bs =>
@@ -283,7 +283,7 @@ theorem ctx_sem {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {all done : L
         simp only [mixMeans, hcy, blockersOf_eq hnd (hdin _ hst)] at hm
         obtain ⟨b, hb, hbv⟩ := hm
         exact ⟨_, List.mem_map_of_mem hb, hbv⟩
-  known := by intro p hp; simp [pathsSem] at hp
+  known := by intro p hp; simp [pathsSem, pathsSemP] at hp
   eqs := hE
 
 /-- The targets of `done` of `cyc` that hold where their meanings do imply that the calls they
@@ -332,7 +332,7 @@ theorem enables_sem_obligation (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D 
   intro b hb hbv q hq hqc
   have hM := ctx_sem (r := r) hA hsub hsat hnd hdin hdone hbase hE halls
   have hJ := inv_sem (G := G) (O := O) (P := P) (D := D) (S := S) hdone
-  simp only [enablesSemB, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true',
+  simp only [enablesSemB, enablesSemBP, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true',
     decide_eq_false_iff_not] at hchk
   rcases hchk q hq with h | h
   · exact absurd hqc h
@@ -394,7 +394,7 @@ theorem stepsSemOk_of_enablesSemAll (hO : O.Sound) (hty : LogosTyping) (hS : Sig
       StepsSemOk (Agrees G O P D S Γ env) (mixMeans G O P D S all cands cyc) done assums sts
   | [], _, _, _, _, _, _, _, _ => trivial
   | st :: sts, assums, done, ⟨hf, hfs⟩, hk, hsub, hdin, hin, hchk => by
-    simp only [enablesSemAll, Bool.and_eq_true] at hchk
+    simp only [enablesSemAll, enablesSemAllP, Bool.and_eq_true] at hchk
     obtain ⟨hst, hrest⟩ := hchk
     have hsub' : ∀ st0 ∈ done ++ [st], ∀ t ∈ st0.clauses, t ∈ assums ++ st.clauses := by
       intro st0 h0 t ht
@@ -544,7 +544,7 @@ theorem no_agreeing_model_of_accept_rules (sound : LogosSound) (hO : O.Sound) (h
     simp only [coveredMix, hen, Bool.true_and, Bool.or_eq_true] at ht
     rcases ht with ht | ht
     · exact hcov t ht assums hsub M ⟨hM.1, onlyNC_of_mix hnd hM.2⟩ hsat
-    · unfold cyclicFactB at ht
+    · unfold cyclicFactB cyclicFactP at ht
       split at ht
       · next b c =>
         simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at ht

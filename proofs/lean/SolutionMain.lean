@@ -120,7 +120,11 @@ def unflagged (r : TermSteps) (flags : List Bool) :=
 (`Inox.Rules.coveredMix`): it reads `covered` at each fact only. -/
 def mixFlags (r : TermSteps) (flags : List Bool) : List Bool :=
   if Inox.Rules.enablesCheck r then
-    (r.facts.zip flags).map fun (t, b) => b || Inox.Rules.cyclicFactB r t
+    -- `cyclicFactB`, reading the paths, the calls and the targets of `r` once
+    let p0 := pathsOf r
+    let cands := callCands r
+    let cyc := cycTargets r
+    (r.facts.zip flags).map fun (t, b) => b || Inox.Rules.cyclicFactP r p0 cands cyc t
   else flags
 
 /-- For each fact of `r`, whether `Inox.Justified.justCovered r covered` holds of it, where `flags`
@@ -785,11 +789,15 @@ def main (args : List String) : IO UInt32 := do
       -- has their target
       if let some d := terms? then
         if let some (_, r) := terms d then
+          let cyc := cycTargets r
           let cyclic := r.facts.filter fun t => match t with
-            | .Apply (.Apply (.UOp .imp) _) c => Inox.Rules.isCyc (cycTargets r) c
+            | .Apply (.Apply (.UOp .imp) _) c => Inox.Rules.isCyc cyc c
             | _ => false
+          let p0 := pathsOf r
+          let cands := callCands r
           IO.println (s!"  enables: check {Inox.Rules.enablesCheck r}, cyclic facts " ++
-            s!"{cyclic.length}, shown {(cyclic.filter (Inox.Rules.cyclicFactB r)).length}")
+            s!"{cyclic.length}, shown " ++
+            s!"{(cyclic.filter (Inox.Rules.cyclicFactP r p0 cands cyc)).length}")
       if !ok then
         if let some d := terms? then
           if let some (_, why) := appliesTr d then
