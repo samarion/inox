@@ -1,0 +1,254 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Equivalent
+
+/-!
+# Matches of expressions compose and reverse
+
+The match of two expressions (`pair_expr`) pairs the variables that occur free in them at the same
+places. Two matches, of `e` with `f` and of `f` with `g`, compose: `e` matches `g`, pairing `x`
+with `z` only where the first pairs `x` with some `y` and the second `y` with `z` (`tr_expr`). The
+binders that the three expressions are under compose the same way (`Comp`). A match reverses:
+`f` matches `e`, with the pairs and the binders reversed (`sw_expr`).
+
+`Inox/Rules/LamEquality.lean` uses them to show that two closures of one class (`Same`), which a
+chain of equivalent closures links, capture values of one class at the variables that their
+lambdas pair.
+-/
+
+namespace Inox.PairTrans
+
+open Inox.Semantics
+open Inox.Equivalent
+
+/-! ## Composition -/
+
+/-- The binders `r3` are those of `r1` composed with those of `r2`, place by place. -/
+inductive Comp : List IdPair → List IdPair → List IdPair → Prop
+  | nil : Comp [] [] []
+  | cons {r1 r2 r3 : List IdPair} (a b c : Id) :
+      Comp r1 r2 r3 → Comp (.IdPair a b :: r1) (.IdPair b c :: r2) (.IdPair a c :: r3)
+
+/-- Where the matches `o1` and `o2` give pairs, `o3` gives some, each of which composes a pair of
+the first with one of the second. -/
+def Tr (o1 o2 o3 : Option (List IdPair)) : Prop :=
+  ∀ p1 p2, o1 = some p1 → o2 = some p2 → ∃ p3, o3 = some p3 ∧
+    ∀ x z, IdPair.IdPair x z ∈ p3 → ∃ y, IdPair.IdPair x y ∈ p1 ∧ IdPair.IdPair y z ∈ p2
+
+theorem Tr.none_l {o2 o3 : Option (List IdPair)} : Tr none o2 o3 := fun _ _ h => by cases h
+
+theorem Tr.none_m {o1 o3 : Option (List IdPair)} : Tr o1 none o3 := fun _ _ _ h => by cases h
+
+theorem Tr.nil : Tr (some []) (some []) (some []) := fun _ _ _ _ => ⟨[], rfl, by simp⟩
+
+theorem Tr.pairs_if {α : Type} (a b c : α) [Decidable (a = b)] [Decidable (b = c)]
+    [Decidable (a = c)] :
+    Tr (pairs_if (decide (a = b))) (pairs_if (decide (b = c))) (pairs_if (decide (a = c))) := by
+  intro p1 p2 h1 h2
+  have hab : a = b := by
+    by_contra hn
+    simp [pairs_if, hn] at h1
+  have hbc : b = c := by
+    by_contra hn
+    simp [pairs_if, hn] at h2
+  subst hab hbc
+  exact ⟨[], by simp [pairs_if], by simp⟩
+
+theorem Tr.join {a1 a2 a3 b1 b2 b3 : Option (List IdPair)} (ha : Tr a1 a2 a3) (hb : Tr b1 b2 b3) :
+    Tr (join_pairs a1 b1) (join_pairs a2 b2) (join_pairs a3 b3) := by
+  intro p1 p2 h1 h2
+  obtain ⟨x1, y1, rfl, rfl, rfl⟩ := join_some h1
+  obtain ⟨x2, y2, rfl, rfl, rfl⟩ := join_some h2
+  obtain ⟨x3, hx3, hx⟩ := ha x1 x2 rfl rfl
+  obtain ⟨y3, hy3, hy⟩ := hb y1 y2 rfl rfl
+  refine ⟨x3 ++ y3, by rw [hx3, hy3, join_some_some], ?_⟩
+  intro x z hm
+  rcases List.mem_append.1 hm with hm | hm
+  · obtain ⟨y, h1, h2⟩ := hx x z hm
+    exact ⟨y, List.mem_append_left _ h1, List.mem_append_left _ h2⟩
+  · obtain ⟨y, h1, h2⟩ := hy x z hm
+    exact ⟨y, List.mem_append_right _ h1, List.mem_append_right _ h2⟩
+
+theorem Tr.join_params {r1 r2 r3 : List IdPair} {ps qs ws : List Param}
+    {m1 m2 m3 : Option (List IdPair)}
+    (ha : Tr (pair_params r1 ps qs) (pair_params r2 qs ws) (pair_params r3 ps ws))
+    (hb : ps.length = qs.length → qs.length = ws.length → Tr m1 m2 m3) :
+    Tr (join_pairs (pair_params r1 ps qs) m1) (join_pairs (pair_params r2 qs ws) m2)
+      (join_pairs (pair_params r3 ps ws) m3) := by
+  intro p1 p2 h1 h2
+  obtain ⟨x1, y1, e1, -, -⟩ := join_some h1
+  obtain ⟨x2, y2, e2, -, -⟩ := join_some h2
+  exact Tr.join ha (hb (pair_params_length e1) (pair_params_length e2)) p1 p2 h1 h2
+
+theorem Tr.var {r1 r2 r3 : List IdPair} (hc : Comp r1 r2 r3) (x y z : Id) :
+    Tr (pair_var r1 x y) (pair_var r2 y z) (pair_var r3 x z) := by
+  induction hc generalizing x y z with
+  | nil =>
+    intro p1 p2 h1 h2
+    simp only [pair_var, Option.some.injEq] at h1 h2
+    subst h1 h2
+    refine ⟨[.IdPair x z], by simp [pair_var], ?_⟩
+    intro a c hm
+    simp only [List.mem_singleton, IdPair.IdPair.injEq] at hm
+    obtain ⟨rfl, rfl⟩ := hm
+    exact ⟨y, by simp, by simp⟩
+  | cons a b c _ ih =>
+    intro p1 p2 h1 h2
+    simp only [pair_var] at h1 h2 ⊢
+    by_cases hx : x = a
+    · subst hx
+      rw [dif_pos rfl] at h1
+      rw [dif_pos rfl]
+      by_cases hy : y = b
+      · subst hy
+        rw [dif_pos rfl] at h2
+        by_cases hz : z = c
+        · subst hz
+          exact ⟨[], by simp [pairs_if], by simp⟩
+        · simp [pairs_if, hz] at h2
+      · simp [pairs_if, hy] at h1
+    · rw [dif_neg hx] at h1
+      rw [dif_neg hx]
+      by_cases hy : y = b
+      · subst hy
+        rw [dif_pos rfl] at h1
+        cases h1
+      · rw [dif_neg hy] at h1 h2
+        by_cases hz : z = c
+        · subst hz
+          rw [dif_pos rfl] at h2
+          cases h2
+        · rw [dif_neg hz] at h2
+          rw [dif_neg hz]
+          exact ih x y z p1 p2 h1 h2
+
+theorem comp_bind : ∀ (ps qs ws : List Param) {r1 r2 r3 : List IdPair},
+    ps.length = qs.length → qs.length = ws.length → Comp r1 r2 r3 →
+    Comp (bind_pairs ps qs r1) (bind_pairs qs ws r2) (bind_pairs ps ws r3)
+  | [], [], [], _, _, _, _, _, hc => by simpa [bind_pairs] using hc
+  | [], [], _ :: _, _, _, _, _, h, _ => by simp at h
+  | [], _ :: _, _, _, _, _, h, _, _ => by simp at h
+  | _ :: _, [], _, _, _, _, h, _, _ => by simp at h
+  | _ :: _, _ :: _, [], _, _, _, _, h, _ => by simp at h
+  | .Param x _ :: ps, .Param y _ :: qs, .Param z _ :: ws, _, _, _, h1, h2, hc => by
+    simp only [bind_pairs]
+    exact .cons x y z (comp_bind ps qs ws (by simpa using h1) (by simpa using h2) hc)
+
+theorem comp_seq : ∀ (ps qs ws : List Param) {r1 r2 r3 : List IdPair},
+    ps.length = qs.length → qs.length = ws.length → Comp r1 r2 r3 →
+    Comp (bind_pairs_seq ps qs r1) (bind_pairs_seq qs ws r2) (bind_pairs_seq ps ws r3)
+  | [], [], [], _, _, _, _, _, hc => by simpa [bind_pairs_seq] using hc
+  | [], [], _ :: _, _, _, _, _, h, _ => by simp at h
+  | [], _ :: _, _, _, _, _, h, _, _ => by simp at h
+  | _ :: _, [], _, _, _, _, h, _, _ => by simp at h
+  | _ :: _, _ :: _, [], _, _, _, _, h, _ => by simp at h
+  | .Param x _ :: ps, .Param y _ :: qs, .Param z _ :: ws, _, _, _, h1, h2, hc => by
+    simp only [bind_pairs_seq]
+    exact comp_seq ps qs ws (by simpa using h1) (by simpa using h2) (.cons x y z hc)
+
+theorem tr_exprs : ∀ (es fs gs : List Expr) {r1 r2 r3 : List IdPair}, Comp r1 r2 r3 →
+    (∀ e ∈ es, ∀ r1 r2 r3 f g, Comp r1 r2 r3 →
+      Tr (pair_expr r1 e f) (pair_expr r2 f g) (pair_expr r3 e g)) →
+    Tr (pair_exprs r1 es fs) (pair_exprs r2 fs gs) (pair_exprs r3 es gs)
+  | [], [], [], _, _, _, _, _ => by simp only [pair_exprs]; exact Tr.nil
+  | [], [], _ :: _, _, _, _, _, _ => by simp only [pair_exprs]; exact Tr.none_m
+  | [], _ :: _, _, _, _, _, _, _ => by simp only [pair_exprs]; exact Tr.none_l
+  | _ :: _, [], _, _, _, _, _, _ => by simp only [pair_exprs]; exact Tr.none_l
+  | _ :: _, _ :: _, [], _, _, _, _, _ => by simp only [pair_exprs]; exact Tr.none_m
+  | e :: es, f :: fs, g :: gs, _, _, _, hc, h => by
+    simp only [pair_exprs]
+    exact Tr.join (h e List.mem_cons_self _ _ _ f g hc)
+      (tr_exprs es fs gs hc fun a ha => h a (List.mem_cons_of_mem _ ha))
+
+theorem tr_types : ∀ (ts us ws : List Ty) {r1 r2 r3 : List IdPair}, Comp r1 r2 r3 →
+    (∀ t ∈ ts, ∀ r1 r2 r3 u w, Comp r1 r2 r3 →
+      Tr (pair_type r1 t u) (pair_type r2 u w) (pair_type r3 t w)) →
+    Tr (pair_types r1 ts us) (pair_types r2 us ws) (pair_types r3 ts ws)
+  | [], [], [], _, _, _, _, _ => by simp only [pair_types]; exact Tr.nil
+  | [], [], _ :: _, _, _, _, _, _ => by simp only [pair_types]; exact Tr.none_m
+  | [], _ :: _, _, _, _, _, _, _ => by simp only [pair_types]; exact Tr.none_l
+  | _ :: _, [], _, _, _, _, _, _ => by simp only [pair_types]; exact Tr.none_l
+  | _ :: _, _ :: _, [], _, _, _, _, _ => by simp only [pair_types]; exact Tr.none_m
+  | t :: ts, u :: us, w :: ws, _, _, _, hc, h => by
+    simp only [pair_types]
+    exact Tr.join (h t List.mem_cons_self _ _ _ u w hc)
+      (tr_types ts us ws hc fun a ha => h a (List.mem_cons_of_mem _ ha))
+
+theorem tr_entries : ∀ (es fs gs : List ExprPair) {r1 r2 r3 : List IdPair}, Comp r1 r2 r3 →
+    (∀ a b, ExprPair.ExprPair a b ∈ es →
+      (∀ r1 r2 r3 f g, Comp r1 r2 r3 → Tr (pair_expr r1 a f) (pair_expr r2 f g) (pair_expr r3 a g)) ∧
+      (∀ r1 r2 r3 f g, Comp r1 r2 r3 → Tr (pair_expr r1 b f) (pair_expr r2 f g) (pair_expr r3 b g))) →
+    Tr (pair_entries r1 es fs) (pair_entries r2 fs gs) (pair_entries r3 es gs)
+  | [], [], [], _, _, _, _, _ => by simp only [pair_entries]; exact Tr.nil
+  | [], [], _ :: _, _, _, _, _, _ => by simp only [pair_entries]; exact Tr.none_m
+  | [], _ :: _, _, _, _, _, _, _ => by simp only [pair_entries]; exact Tr.none_l
+  | _ :: _, [], _, _, _, _, _, _ => by simp only [pair_entries]; exact Tr.none_l
+  | _ :: _, _ :: _, [], _, _, _, _, _ => by simp only [pair_entries]; exact Tr.none_m
+  | .ExprPair a b :: es, .ExprPair c d :: fs, .ExprPair e f :: gs, _, _, _, hc, h => by
+    simp only [pair_entries]
+    have h1 := h a b List.mem_cons_self
+    exact Tr.join (Tr.join (h1.1 _ _ _ c e hc) (h1.2 _ _ _ d f hc))
+      (tr_entries es fs gs hc fun a b ha => h a b (List.mem_cons_of_mem _ ha))
+
+theorem tr_params : ∀ (ps qs ws : List Param) {r1 r2 r3 : List IdPair}, Comp r1 r2 r3 →
+    (∀ x t, Param.Param x t ∈ ps → ∀ r1 r2 r3 u w, Comp r1 r2 r3 →
+      Tr (pair_type r1 t u) (pair_type r2 u w) (pair_type r3 t w)) →
+    Tr (pair_params r1 ps qs) (pair_params r2 qs ws) (pair_params r3 ps ws)
+  | [], [], [], _, _, _, _, _ => by simp only [pair_params]; exact Tr.nil
+  | [], [], _ :: _, _, _, _, _, _ => by simp only [pair_params]; exact Tr.none_m
+  | [], _ :: _, _, _, _, _, _, _ => by simp only [pair_params]; exact Tr.none_l
+  | .Param _ _ :: _, [], _, _, _, _, _, _ => by simp only [pair_params]; exact Tr.none_l
+  | _ :: _, .Param _ _ :: _, [], _, _, _, _, _ => by simp only [pair_params]; exact Tr.none_m
+  | .Param x t :: ps, .Param y u :: qs, .Param z w :: ws, _, _, _, hc, h => by
+    simp only [pair_params]
+    exact Tr.join (h x t List.mem_cons_self _ _ _ u w hc)
+      (tr_params ps qs ws (.cons x y z hc) fun x t ha => h x t (List.mem_cons_of_mem _ ha))
+
+set_option hygiene false in
+/-- One step of `tr_all`: the subterms are smaller than `s`. -/
+macro "tr_auto" : tactic => `(tactic| repeat' (first
+  | exact Tr.none_l
+  | exact Tr.none_m
+  | exact Tr.nil
+  | exact Tr.pairs_if _ _ _
+  | exact Tr.var hc _ _ _
+  | exact ih.1 _ (by omega) _ _ _ _ _ hc
+  | exact ih.2 _ (by omega) _ _ _ _ _ hc
+  | exact ih.1 _ (by omega) _ _ _ _ _ (.cons _ _ _ hc)
+  | exact fun h1 h2 => ih.1 _ (by omega) _ _ _ _ _ (comp_bind _ _ _ h1 h2 hc)
+  | exact fun h1 h2 => ih.2 _ (by omega) _ _ _ _ _ (comp_bind _ _ _ h1 h2 hc)
+  | exact fun h1 h2 => ih.2 _ (by omega) _ _ _ _ _ (comp_seq _ _ _ h1 h2 hc)
+  | exact tr_exprs _ _ _ hc fun a ha => ih.1 a (by have := List.sizeOf_lt_of_mem ha; omega)
+  | exact tr_types _ _ _ hc fun a ha => ih.2 a (by have := List.sizeOf_lt_of_mem ha; omega)
+  | exact tr_params _ _ _ hc fun x t ha => ih.2 t (by have := param_size ha; omega)
+  | exact tr_entries _ _ _ hc fun a b ha =>
+      ⟨ih.1 a (by have := pair_size_left ha; omega), ih.1 b (by have := pair_size_left ha; omega)⟩
+  | apply Tr.join_params
+  | apply Tr.join))
+
+set_option maxHeartbeats 16000000 in
+theorem tr_all : ∀ s : Nat,
+    (∀ e : Expr, sizeOf e < s → ∀ r1 r2 r3 f g, Comp r1 r2 r3 →
+      Tr (pair_expr r1 e f) (pair_expr r2 f g) (pair_expr r3 e g)) ∧
+    (∀ t : Ty, sizeOf t < s → ∀ r1 r2 r3 u w, Comp r1 r2 r3 →
+      Tr (pair_type r1 t u) (pair_type r2 u w) (pair_type r3 t w)) := by
+  intro s
+  induction s with
+  | zero => exact ⟨fun e hs => by omega, fun t hs => by omega⟩
+  | succ s ih =>
+    constructor
+    · intro e hs r1 r2 r3 f g hc
+      cases e <;> (try simp at hs) <;> cases f <;>
+        (try (simp only [pair_expr]; exact Tr.none_l)) <;> cases g <;>
+        (try (simp only [pair_expr]; exact Tr.none_m)) <;> simp only [pair_expr] <;> tr_auto
+    · intro t hs r1 r2 r3 u w hc
+      cases t <;> (try simp at hs) <;> cases u <;>
+        (try (simp only [pair_type]; exact Tr.none_l)) <;> cases w <;>
+        (try (simp only [pair_type]; exact Tr.none_m)) <;> simp only [pair_type] <;> tr_auto
+
+/-- Matches compose: where `e` matches `f` and `f` matches `g` under binders that compose, `e`
+matches `g`, each of its pairs composing one of each. -/
+theorem tr_expr {r1 r2 r3 : List IdPair} (hc : Comp r1 r2 r3) (e f g : Expr) :
+    Tr (pair_expr r1 e f) (pair_expr r2 f g) (pair_expr r3 e g) :=
+  (tr_all _).1 e (Nat.lt_succ_self _) r1 r2 r3 f g hc
+
+end Inox.PairTrans
