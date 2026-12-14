@@ -499,10 +499,14 @@ def RulesGood (Γ : List (Id × Ty)) (env : Env) (r : TermSteps) (M : SmtModel) 
       ∀ st ∈ r.fresh, SemOnly (mixMeans G O P D S r.fresh (callCands r) (cycTargets r)) st M
     else ∀ st ∈ r.fresh, st.Only M
 
-/-- The facts that `covered` covers, and the cyclic `Enables` facts when `enablesCheck` accepts
-`r` (`cyclicFactB`). -/
-def coveredMix (r : TermSteps) (covered : Term → Bool) (t : Term) : Bool :=
-  covered t || (enablesCheck r && cyclicFactB r t)
+theorem coveredMix_of {r : TermSteps} {covered : Term → Bool} {t : Term}
+    (h : covered t = true) : coveredMix r covered t = true := by
+  simp [coveredMix, h]
+
+theorem all_coveredMix {r : TermSteps} {covered : Term → Bool} {ts : List Term}
+    (h : ts.all covered = true) : ts.all (coveredMix r covered) = true := by
+  simp only [List.all_eq_true] at h ⊢
+  exact fun t ht => coveredMix_of (h t ht)
 
 /-- An accepted certificate has no model where the calls and the variables agree, given that the
 facts that `covered` covers hold where, besides, the steps but those of cyclic targets have

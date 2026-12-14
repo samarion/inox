@@ -519,8 +519,8 @@ theorem inputTrusted_of_sets (hty : LogosTyping) {O : Oracle} {R : Joined.InputR
         (Joined.linkProgram R r L0) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
         (setJustCovered r (setZs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L0)
-          (reachedCoveredT r (L0.refinements R) (Joined.resultRefsOf R r L0) L0.fnT.isEmpty
-            (Joined.appRefsOf R r L0) [] [] (Joined.witFlag R r L0)))) :
+          (Inox.Rules.coveredMix r (reachedCoveredT r (L0.refinements R) (Joined.resultRefsOf R r L0) L0.fnT.isEmpty
+            (Joined.appRefsOf R r L0) [] [] (Joined.witFlag R r L0))))) :
     Joined.InputTrusted O R r L0 :=
   fun L hL bs _ hset => factsHold_of_setJustified hty
     (fun _ hA _ => setPredsHold_of hA.2.1 hset) (h L hL bs)
@@ -535,8 +535,8 @@ theorem inputTrusted_of_setsCx (hty : LogosTyping) {O : Oracle} {R : Joined.Inpu
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
         (setJustCovered r (setZs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L0)
           (Inox.Justified.justCovered r
-            (reachedCoveredT r (L0.refinements R) (Joined.resultRefsOf R r L0) L0.fnT.isEmpty
-              (Joined.appRefsOf R r L0) [] [] (Joined.witFlag R r L0))))) :
+            (Inox.Rules.coveredMix r (reachedCoveredT r (L0.refinements R) (Joined.resultRefsOf R r L0) L0.fnT.isEmpty
+              (Joined.appRefsOf R r L0) [] [] (Joined.witFlag R r L0)))))) :
     Joined.InputTrusted O R r L0 :=
   fun L hL bs hfree hset => Inox.Justified.factsHold_of_justified hty
     (fun _ hA hwf => Inox.Justified.cxOk_of_free hty hcx hfree hwf hA)
@@ -555,8 +555,8 @@ theorem no_input_solution_sets {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
     (hplain : plainCheck r = true)
     (hall : r.facts.all (setJustCovered r
       (setZs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L)
-      (Inox.Justified.justCovered r (reachedCoveredT r (L.refinements R)
-        (Joined.resultRefsOf R r L) L.fnT.isEmpty (Joined.appRefsOf R r L) [] [] (Joined.witFlag R r L)))) = true)
+      (Inox.Justified.justCovered r (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements R)
+        (Joined.resultRefsOf R r L) L.fnT.isEmpty (Joined.appRefsOf R r L) [] [] (Joined.witFlag R r L))))) = true)
     (hcx : Inox.Justified.cxCheck R r L = true)
     {sk ms gd ps : Bool} (hR : Joined.readInput certificate sk ms gd ps = .ok R)
     (hlink : Joined.linkCheck R r L = true) (htyped : Joined.typedCheck R r L = true)
@@ -585,8 +585,8 @@ theorem no_input_solution_setsNoCx {O : Oracle} (sound : LogosSound) (hO : O.Sou
     (hplain : plainCheck r = true)
     (hall : r.facts.all (setJustCovered r
       (setZs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L)
-      (reachedCoveredT r (L.refinements R)
-        (Joined.resultRefsOf R r L) L.fnT.isEmpty (Joined.appRefsOf R r L) [] [] (Joined.witFlag R r L))) = true)
+      (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements R)
+        (Joined.resultRefsOf R r L) L.fnT.isEmpty (Joined.appRefsOf R r L) [] [] (Joined.witFlag R r L)))) = true)
     {sk ms gd ps : Bool} (hR : Joined.readInput certificate sk ms gd ps = .ok R)
     (hlink : Joined.linkCheck R r L = true) (htyped : Joined.typedCheck R r L = true)
     (hft : R.funTysOk = true) (hfnT : Joined.fnTCheck R r L = true)

@@ -105,7 +105,7 @@ theorem no_solution_of_reachedLCx {G : Graph} {O : Oracle} (sound : LogosSound) 
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
     (hRf : propsOk r Rf = true)
-    (hall : r.facts.all (justCovered r (reachedCoveredT r Rf [] false [] [] Lc wit)) = true)
+    (hall : r.facts.all (justCovered r (Inox.Rules.coveredMix r (reachedCoveredT r Rf [] false [] [] Lc wit))) = true)
     (hcb : cxFalseCheck r = true)
     {extra : List FunDef}
     (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)

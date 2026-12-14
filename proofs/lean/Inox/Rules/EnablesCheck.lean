@@ -257,4 +257,9 @@ def cyclicFactB (r : TermSteps) (t : Term) : Bool :=
       | _ => false) && enablesSemB r (callCands r) (cycTargets r) r.fresh c [b]
   | _ => false
 
+/-- The facts that `covered` covers, and the cyclic `Enables` facts when `enablesCheck` accepts
+`r` (`cyclicFactB`). -/
+def coveredMix (r : TermSteps) (covered : Term → Bool) (t : Term) : Bool :=
+  covered t || (enablesCheck r && cyclicFactB r t)
+
 end Inox.Rules
