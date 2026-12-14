@@ -4496,7 +4496,7 @@ theorem ek_has_type {O : Oracle} (hO : O.Sound) {D : List Data} {Rf : List Refin
       cases hx with
       | tparam _ i =>
         simp only [lowE, wrapE, lowTy, hs]
-        exact wrap_has_type hO hTQ hok.1 (hR a c (Inox.Lowered.mem_of_lookup hc)) i _
+        exact wrap_has_type hO hTQ hok.1.1 (hR a c (Inox.Lowered.mem_of_lookup hc)) i _
     · cases hok
   | ADTType s Us =>
     cases Us with
