@@ -45,16 +45,16 @@ def apartB (Γ K : List (Id × Ty)) (xs : List (Id × Ty)) : Bool :=
 
 /-- The failure terms (`failT`) of the applications of the codes of the lambdas of `Lq`, each with
 the context of its body, at the arguments `ts`: those of the bodies of the lambdas at the arguments,
-whose own applications of codes are those of the lambdas after them in `Lq`. Only the codes that are
-not variables of the query `Γ` have them, of lambdas whose codes are of the types of the functions
-of their parameters and whose parameters are apart from the query and the codes `K` (`apartB`). -/
+whose own applications of codes are those of the lambdas after them in `Lq`: of lambdas whose codes
+are of the types of the functions of their parameters and whose parameters are apart from the query
+`Γ` and the codes `K` (`apartB`). -/
 def lamApp (D : List Data) (S : List Sig) (call : Id → List SmtTerm → Option SmtTerm)
     (Γ K : List (Id × Ty)) : List (Equation × List (Id × Ty)) → Id → List SmtTerm → Option SmtTerm
   | [], _, _ => none
   | q :: Lq, c, ts =>
     match (sigOf q.1).params with
     | (c', C') :: xs =>
-      if (decide (c' = c) && (Γ.lookup c').isNone) = true then
+      if decide (c' = c) = true then
         if (tyEqB D C' (.FunctionType (xs.map Prod.snd) (sigOf q.1).ret) && apartB Γ K xs) = true
         then
           (failT D S call

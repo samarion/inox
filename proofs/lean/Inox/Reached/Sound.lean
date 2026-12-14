@@ -1124,10 +1124,19 @@ def LamCodes (D : List Data) (Γ : List (Id × Ty)) (env : Env) (Lc : List Equat
     (M : SmtModel) : Prop :=
   VarsOk D (codesOf Γ Lc) (.Env [] (codeBinds Γ env Lc)) M
 
+/-- Where the code of the lambda of `e` has a value in `enve`, as a variable of the query, that
+value is the value of the lambda in `enve`: the closure of its body over what it captures. -/
+def LamCap (enve : Env) (e : Equation) : Prop :=
+  match (sigOf e).params with
+  | (c, _) :: xs => ∀ cv, lookup_var (env_vars enve) c = .Ok cv →
+      cv = .ClosureV (lamParams xs) (bodyOf e) (capture enve (.Lambda (lamParams xs) (bodyOf e)))
+  | [] => True
+
 /-- What holds of the lambda of `e` in its context `Γe` and its environment `enve` of `lamEnvs`,
 whatever the model: `LamCore`, the bound values are of their types, the variables of the query
 are bound as in `env`, and the other variables of `Γe` are codes, bound as in `codeBinds`, where
-the code of the lambda, if it is not a variable of the query, is bound to its closure. -/
+the code of the lambda, if it is not a variable of the query, is bound to its closure, and if it
+is one, to the value of the lambda (`LamCap`). -/
 structure LamEnvOk (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (env : Env)
     (Lc : List Equation) (Γe : List (Id × Ty)) (enve : Env) (e : Equation) : Prop where
   core : LamCore D S Γe enve e
@@ -1140,6 +1149,7 @@ structure LamEnvOk (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (env : 
     ∀ v, lookup_var (env_vars enve) x = .Ok v → lookup_var (codeBinds Γ env Lc) x = .Ok v
   own : ∀ c C, codeOf Γ e = some (c, C) →
     (codesOf Γ Lc).lookup c = some C ∧ lookup_var (codeBinds Γ env Lc) c = .Ok (closOf1 enve e)
+  cap : LamCap enve e
 
 /-- The context `Γe` of a lambda agrees with the model where the variables of the query and the
 codes do. -/

@@ -508,7 +508,8 @@ theorem lamEnvOk_of {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {vs : 
     {bs : List Binding} {Lc : List Equation} (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs)
     (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd))
     (hnd : ((codesOf Γ Lc).map Prod.fst).Nodup)
-    (hcore : ∀ q ∈ lamEnvs Γ (.Env [] bs) Lc, LamCore D S q.2.1 q.2.2 q.1) :
+    (hcore : ∀ q ∈ lamEnvs Γ (.Env [] bs) Lc, LamCore D S q.2.1 q.2.2 q.1)
+    (hcap : ∀ q ∈ lamEnvs Γ (.Env [] bs) Lc, LamCap q.2.2 q.1) :
     ∀ q ∈ lamEnvs Γ (.Env [] bs) Lc, LamEnvOk D S Γ (.Env [] bs) Lc q.2.1 q.2.2 q.1 := by
   intro q hq
   obtain ⟨Λ, acc, h1, h2, h3, h4, h5⟩ := lamEnvs_struct hnd q hq
@@ -516,7 +517,7 @@ theorem lamEnvOk_of {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {vs : 
     intro x hΓ
     have := lookup_bind_not acc hbs (not_mem_of_lookup_none hΓ)
     rwa [append_env_eq] at this
-  refine ⟨hcore q hq, ?_, ?_, ?_, ⟨[], bs, bs ++ acc, rfl, h2⟩, ?_, h5⟩
+  refine ⟨hcore q hq, ?_, ?_, ?_, ⟨[], bs, bs ++ acc, rfl, h2⟩, ?_, h5, hcap q hq⟩
   · intro x T hx w hw
     rw [h1] at hx
     rw [h2] at hw
@@ -604,7 +605,7 @@ theorem no_solutionQ_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSoun
           (witsOf r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))) →
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
         ∀ q ∈ lamEnvs (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) Lc,
-          LamCore (dataOf r) (sigsR r) q.2.1 q.2.2 q.1) →
+          LamCore (dataOf r) (sigsR r) q.2.1 q.2.2 q.1 ∧ LamCap q.2.2 q.1) →
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs → wit = true →
         WitsV G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r) →
@@ -728,7 +729,8 @@ theorem no_solutionQ_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSoun
     · exact pinfer_sound hD hF _ true _ _ h'
   -- the model of the variables and of the codes of the lambdas that are not variables, which are
   -- the closures of their bodies
-  have hcore := hLcs bs hbs
+  have hcore := fun q hq => (hLcs bs hbs q hq).1
+  have hcap := fun q hq => (hLcs bs hbs q hq).2
   have hcs := bind_codes (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) Lc
   have hbs' : bind_all (((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) ++ codesOf (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc).map Prod.fst)
       (vs ++ closOf (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) Lc) =
@@ -763,7 +765,7 @@ theorem no_solutionQ_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSoun
     (fun _ h _ hsub => holds_reachedCovered hO hty hS hP hNA rfl hEnv hbase rfl rfl hE rfl
         hqs hPB hEP hpq hRr hTy
         (hRa bs hbs) (hLs bs hbs) (hFs bs hbs) (hWs bs hbs)
-        (lamEnvOk_of hbs hvs hLk.nodup hcore) (hWvs bs hbs) hX h hsub)
+        (lamEnvOk_of hbs hvs hLk.nodup hcore hcap) (hWvs bs hbs) hX h hsub)
     (htrustF bs hbs) _ ⟨hcalls, hvars, hpcalls⟩ hcodes ⟨hw, fun t ht => ?_⟩
   by_cases hpb : plainBaseB r.tuples (appIds r) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r.query t = true
@@ -829,7 +831,7 @@ theorem no_solution_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSound
           (witsOf r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))) →
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
         ∀ q ∈ lamEnvs (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) Lc,
-          LamCore (dataOf r) (sigsR r) q.2.1 q.2.2 q.1) →
+          LamCore (dataOf r) (sigsR r) q.2.1 q.2.2 q.1 ∧ LamCap q.2.2 q.1) →
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs → wit = true →
         WitsV G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r) →
@@ -1171,13 +1173,25 @@ theorem bind_lookup_val : ∀ (ps : List (Id × Ty)) (vs : List Value) (bs : Lis
 
 /-- The closure in `env` of the body of the equation `e` is of the type of the code of its lambda,
 its first parameter, and where the code has a value in `env`, as a variable of the query, that
-value is the same value of Logos as the closure. -/
+value is the value of the lambda in `env`, the closure of its body over what it captures, and the
+same value of Logos as the closure in `env`. -/
 def LamVal (D : List Data) (env : Env) (e : Equation) : Prop :=
   match (sigOf e).params with
   | (c, C) :: xs => HasV D (.ClosureV (lamParams xs) (bodyOf e) env) C ∧
       ∀ cv, lookup_var (env_vars env) c = .Ok cv →
-        trV D cv = trV D (.ClosureV (lamParams xs) (bodyOf e) env)
+        trV D cv = trV D (.ClosureV (lamParams xs) (bodyOf e) env) ∧
+        cv = .ClosureV (lamParams xs) (bodyOf e) (capture env (.Lambda (lamParams xs) (bodyOf e)))
   | [] => True
+
+theorem lamCap_of {D : List Data} {env : Env} {e : Equation} (h : LamVal D env e) :
+    LamCap env e := by
+  unfold LamVal at h
+  unfold LamCap
+  split
+  · next c C xs hps =>
+    rw [hps] at h
+    exact fun cv hcv => (h.2 cv hcv).2
+  · trivial
 
 theorem lamCore_of_check (hD : DataOk D) (hF : FoData D) {Γ : List (Id × Ty)} {env : Env}
     {e : Equation} (h : lamClosB D S Γ e = true) (hv : LamVal D env e)
@@ -1201,7 +1215,7 @@ theorem lamCore_of_check (hD : DataOk D) (hF : FoData D) {Γ : List (Id × Ty)} 
       rw [hC'] at hΓ'
       dsimp only at hΓ'
       obtain ⟨cv, hcv⟩ := hvals c C' hC'
-      exact ⟨tyEqB_eq hΓ', cv, hcv, hv.2 cv hcv⟩
+      exact ⟨tyEqB_eq hΓ', cv, hcv, (hv.2 cv hcv).1⟩
     obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hk
     rw [hk] at hi
     have hty := infer_sound hD hF S (xs ++ Γ) _ k hi
@@ -1361,9 +1375,10 @@ theorem no_solution_of_reachedLTr {G : Graph} {O : Oracle} (sound : LogosSound) 
       have hsrc' := hsrc
       simp only [sourceCheck, Bool.and_eq_true] at hsrc'
       simp only [lamsCheck, Bool.and_eq_true] at hLc
-      exact lamCore_of_check (dataOk_of_check hsrc'.1.1.1.1) (foData_of_check hsrc'.1.1.1.1)
+      exact ⟨lamCore_of_check (dataOk_of_check hsrc'.1.1.1.1) (foData_of_check hsrc'.1.1.1.1)
         (List.all_eq_true.mp hLc.1 _ (ctx_mem_of_env hq)) (hLv bs hbs q hq)
-        (lamEnvs_vals hbs (codesFresh_of_check (foData_of_check hsrc'.1.1.1.1) hLc.2).nodup q hq))
+        (lamEnvs_vals hbs (codesFresh_of_check (foData_of_check hsrc'.1.1.1.1) hLc.2).nodup q hq),
+        lamCap_of (hLv bs hbs q hq)⟩
     hWv fun bs _ => htrustF bs
 
 /-- `no_solution_of_reachedLTr` where the check covers every fact. -/
