@@ -6859,9 +6859,9 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
     )
 
 /-- The oracle gives each of its functions as the semantics defines it, and answers each
-well-founded question as the semantics defines it. -/
-structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
-  has_type : ∀ (P : Program) (env : Env) (v : Value) (t : Ty), O.WF (Question.has_type P env v t) → O.has_type P env v t = (
+question of `W` as the semantics defines it. -/
+structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Oracle.SoundRest O where
+  has_type : ∀ (P : Program) (env : Env) (v : Value) (t : Ty), W (Question.has_type P env v t) → O.has_type P env v t = (
     match t with
     | Ty.IntegerType =>
       (prim_has_type v t)
@@ -6964,33 +6964,33 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
       | _ =>
         false)
     )
-  holds : ∀ (P : Program) (env : Env) (prop : Expr), O.WF (Question.holds P env prop) → O.holds P env prop = (
+  holds : ∀ (P : Program) (env : Env) (prop : Expr), W (Question.holds P env prop) → O.holds P env prop = (
     (decide (∃ (fuel : Int) (v : Value), ((decide ((eval O P true fuel env prop) = (Result.Ok v))) && (value_holds O P v)) = true))
     )
-  invariant_holds : ∀ (P : Program) (f : Id) (args : List Ty) (tenv : List TypeBinding) (v : Value), O.WF (Question.invariant_holds P f args tenv v) → O.invariant_holds P f args tenv v = (
+  invariant_holds : ∀ (P : Program) (f : Id) (args : List Ty) (tenv : List TypeBinding) (v : Value), W (Question.invariant_holds P f args tenv v) → O.invariant_holds P f args tenv v = (
     (decide (∃ (fuel : Int) (r : Value), ((decide ((call O P true fuel f args tenv (List.cons v List.nil)) = (Result.Ok r))) && (value_holds O P r)) = true))
     )
-  function_has_type : ∀ (P : Program) (env : Env) (f : Value) (from_ : List Ty) (to : Ty), O.WF (Question.function_has_type P env f from_ to) → O.function_has_type P env f from_ to = (
+  function_has_type : ∀ (P : Program) (env : Env) (f : Value) (from_ : List Ty) (to : Ty), W (Question.function_has_type P env f from_ to) → O.function_has_type P env f from_ to = (
     (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply O P true fuel f vs) = (Result.Ok r)))) || (((!(O.have_shapes P env vs (erase_all from_))) || (O.has_shape P env r (erase to))) && (((!(O.have_types P env vs (erase_all from_))) || (O.has_type P env r (erase to))) && ((!(O.have_types P env vs from_)) || (O.has_type P env r to))))) = true))
     )
-  pi_has_type : ∀ (P : Program) (env : Env) (f : Value) (ps : List Param) (to : Ty), O.WF (Question.pi_has_type P env f ps to) → O.pi_has_type P env f ps to = (
+  pi_has_type : ∀ (P : Program) (env : Env) (f : Value) (ps : List Param) (to : Ty), W (Question.pi_has_type P env f ps to) → O.pi_has_type P env f ps to = (
     (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply O P true fuel f vs) = (Result.Ok r))))) || (((!(O.have_shapes P env vs (erase_params ps))) || (O.has_shape P env r (erase to))) && (((!(O.have_types P env vs (erase_params ps))) || (O.has_type P env r (erase to))) && ((!(O.params_have_types P env vs ps)) || (O.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to))))) = true))
     )
-  function_terminates : ∀ (P : Program) (env : Env) (f : Value) (from_ : List Ty), O.WF (Question.function_terminates P env f from_) → O.function_terminates P env f from_ = (
+  function_terminates : ∀ (P : Program) (env : Env) (f : Value) (from_ : List Ty), W (Question.function_terminates P env f from_) → O.function_terminates P env f from_ = (
     (match P with
     | (Program.Program _ _ _ _ _ FunctionTypes.PartialFunctions) =>
       true
     | (Program.Program _ _ _ _ _ FunctionTypes.TotalFunctions) =>
       (decide (∀ (vs : List Value), ((!(O.have_types P env vs from_)) || (decide (∃ (fuel : Int) (r : Value), (decide ((apply O P true fuel f vs) = (Result.Ok r))) = true))) = true)))
     )
-  pi_terminates : ∀ (P : Program) (env : Env) (f : Value) (ps : List Param), O.WF (Question.pi_terminates P env f ps) → O.pi_terminates P env f ps = (
+  pi_terminates : ∀ (P : Program) (env : Env) (f : Value) (ps : List Param), W (Question.pi_terminates P env f ps) → O.pi_terminates P env f ps = (
     (match P with
     | (Program.Program _ _ _ _ _ FunctionTypes.PartialFunctions) =>
       true
     | (Program.Program _ _ _ _ _ FunctionTypes.TotalFunctions) =>
       (decide (∀ (vs : List Value), ((!(O.params_have_types P env vs ps)) || (decide (∃ (fuel : Int) (r : Value), (decide ((apply O P true fuel f vs) = (Result.Ok r))) = true))) = true)))
     )
-  sigma_has_type : ∀ (P : Program) (env : Env) (vs : List Value) (ps : List Param) (to : Ty), O.WF (Question.sigma_has_type P env vs ps to) → O.sigma_has_type P env vs ps to = (
+  sigma_has_type : ∀ (P : Program) (env : Env) (vs : List Value) (ps : List Param) (to : Ty), W (Question.sigma_has_type P env vs ps to) → O.sigma_has_type P env vs ps to = (
     (match ps with
     | List.nil =>
       (match vs with
@@ -7005,7 +7005,7 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
       | _ =>
         false))
     )
-  have_types : ∀ (P : Program) (env : Env) (vs : List Value) (ts : List Ty), O.WF (Question.have_types P env vs ts) → O.have_types P env vs ts = (
+  have_types : ∀ (P : Program) (env : Env) (vs : List Value) (ts : List Ty), W (Question.have_types P env vs ts) → O.have_types P env vs ts = (
     (match vs with
     | List.nil =>
       (match ts with
@@ -7020,7 +7020,7 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
       | (List.cons t more) =>
         ((O.has_type P env v t) && (O.have_types P env rest more))))
     )
-  params_have_types : ∀ (P : Program) (env : Env) (vs : List Value) (ps : List Param), O.WF (Question.params_have_types P env vs ps) → O.params_have_types P env vs ps = (
+  params_have_types : ∀ (P : Program) (env : Env) (vs : List Value) (ps : List Param), W (Question.params_have_types P env vs ps) → O.params_have_types P env vs ps = (
     (match vs with
     | List.nil =>
       (match ps with
@@ -7035,28 +7035,28 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
       | (List.cons (Param.Param x t) more) =>
         ((O.has_type P env v t) && (O.params_have_types P (env_bind env x v) rest more))))
     )
-  all_have_type : ∀ (P : Program) (env : Env) (vs : List Value) (t : Ty), O.WF (Question.all_have_type P env vs t) → O.all_have_type P env vs t = (
+  all_have_type : ∀ (P : Program) (env : Env) (vs : List Value) (t : Ty), W (Question.all_have_type P env vs t) → O.all_have_type P env vs t = (
     (match vs with
     | List.nil =>
       true
     | (List.cons v rest) =>
       ((O.has_type P env v t) && (O.all_have_type P env rest t)))
     )
-  bag_has_type : ∀ (P : Program) (env : Env) (xs : List BagEntry) (t : Ty), O.WF (Question.bag_has_type P env xs t) → O.bag_has_type P env xs t = (
+  bag_has_type : ∀ (P : Program) (env : Env) (xs : List BagEntry) (t : Ty), W (Question.bag_has_type P env xs t) → O.bag_has_type P env xs t = (
     (match xs with
     | List.nil =>
       true
     | (List.cons (BagEntry.BagEntry x n) rest) =>
       (((decide ((0 : Int) < n)) && (O.has_type P env x t)) && (O.bag_has_type P env rest t)))
     )
-  map_has_type : ∀ (P : Program) (env : Env) (xs : List MapEntry) (t : Ty) (u : Ty), O.WF (Question.map_has_type P env xs t u) → O.map_has_type P env xs t u = (
+  map_has_type : ∀ (P : Program) (env : Env) (xs : List MapEntry) (t : Ty) (u : Ty), W (Question.map_has_type P env xs t u) → O.map_has_type P env xs t u = (
     (match xs with
     | List.nil =>
       true
     | (List.cons (MapEntry.MapEntry k v) rest) =>
       (((O.has_type P env k t) && (O.has_type P env v u)) && (O.map_has_type P env rest t u)))
     )
-  has_shape : ∀ (P : Program) (env : Env) (v : Value) (t : Ty), O.WF (Question.has_shape P env v t) → O.has_shape P env v t = (
+  has_shape : ∀ (P : Program) (env : Env) (v : Value) (t : Ty), W (Question.has_shape P env v t) → O.has_shape P env v t = (
     match t with
     | Ty.IntegerType =>
       (prim_has_type v t)
@@ -7155,10 +7155,10 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
       | _ =>
         false)
     )
-  function_has_shape : ∀ (P : Program) (env : Env) (f : Value) (from_ : List Ty) (to : Ty), O.WF (Question.function_has_shape P env f from_ to) → O.function_has_shape P env f from_ to = (
+  function_has_shape : ∀ (P : Program) (env : Env) (f : Value) (from_ : List Ty) (to : Ty), W (Question.function_has_shape P env f from_ to) → O.function_has_shape P env f from_ to = (
     (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply O P true fuel f vs) = (Result.Ok r)))) || ((!(O.have_shapes P env vs from_)) || (O.has_shape P env r to))) = true))
     )
-  have_shapes : ∀ (P : Program) (env : Env) (vs : List Value) (ts : List Ty), O.WF (Question.have_shapes P env vs ts) → O.have_shapes P env vs ts = (
+  have_shapes : ∀ (P : Program) (env : Env) (vs : List Value) (ts : List Ty), W (Question.have_shapes P env vs ts) → O.have_shapes P env vs ts = (
     (match vs with
     | List.nil =>
       (match ts with
@@ -7173,34 +7173,34 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
       | (List.cons t more) =>
         ((O.has_shape P env v t) && (O.have_shapes P env rest more))))
     )
-  all_have_shape : ∀ (P : Program) (env : Env) (vs : List Value) (t : Ty), O.WF (Question.all_have_shape P env vs t) → O.all_have_shape P env vs t = (
+  all_have_shape : ∀ (P : Program) (env : Env) (vs : List Value) (t : Ty), W (Question.all_have_shape P env vs t) → O.all_have_shape P env vs t = (
     (match vs with
     | List.nil =>
       true
     | (List.cons v rest) =>
       ((O.has_shape P env v t) && (O.all_have_shape P env rest t)))
     )
-  bag_has_shape : ∀ (P : Program) (env : Env) (xs : List BagEntry) (t : Ty), O.WF (Question.bag_has_shape P env xs t) → O.bag_has_shape P env xs t = (
+  bag_has_shape : ∀ (P : Program) (env : Env) (xs : List BagEntry) (t : Ty), W (Question.bag_has_shape P env xs t) → O.bag_has_shape P env xs t = (
     (match xs with
     | List.nil =>
       true
     | (List.cons (BagEntry.BagEntry x n) rest) =>
       (((decide ((0 : Int) < n)) && (O.has_shape P env x t)) && (O.bag_has_shape P env rest t)))
     )
-  map_has_shape : ∀ (P : Program) (env : Env) (xs : List MapEntry) (t : Ty) (u : Ty), O.WF (Question.map_has_shape P env xs t u) → O.map_has_shape P env xs t u = (
+  map_has_shape : ∀ (P : Program) (env : Env) (xs : List MapEntry) (t : Ty) (u : Ty), W (Question.map_has_shape P env xs t u) → O.map_has_shape P env xs t u = (
     (match xs with
     | List.nil =>
       true
     | (List.cons (MapEntry.MapEntry k v) rest) =>
       (((O.has_shape P env k t) && (O.has_shape P env v u)) && (O.map_has_shape P env rest t u)))
     )
-  assumption_holds : ∀ (P : Program) (env : Env) (prop : Expr), O.WF (Question.assumption_holds P env prop) → O.assumption_holds P env prop = (
+  assumption_holds : ∀ (P : Program) (env : Env) (prop : Expr), W (Question.assumption_holds P env prop) → O.assumption_holds P env prop = (
     (decide (∃ (vs : List Value) (env2 : Env) (q : Expr) (fuel : Int) (v : Value), ((equiv_chain (Value.PropV prop env) vs (Value.PropV q env2)) && ((decide ((eval O P true fuel env2 q) = (Result.Ok v))) && (value_holds O P v))) = true))
     )
-  assumption_fails : ∀ (P : Program) (env : Env) (prop : Expr), O.WF (Question.assumption_fails P env prop) → O.assumption_fails P env prop = (
+  assumption_fails : ∀ (P : Program) (env : Env) (prop : Expr), W (Question.assumption_fails P env prop) → O.assumption_fails P env prop = (
     (decide (∃ (vs : List Value) (env2 : Env) (q : Expr) (fuel : Int) (v : Value), ((equiv_chain (Value.PropV prop env) vs (Value.PropV q env2)) && ((decide ((eval O P true fuel env2 q) = (Result.Ok v))) && (value_fails O P v))) = true))
     )
-  prop_holds : ∀ (P : Program) (env : Env) (t : Expr), O.WF (Question.prop_holds P env t) → O.prop_holds P env t = (
+  prop_holds : ∀ (P : Program) (env : Env) (t : Expr), W (Question.prop_holds P env t) → O.prop_holds P env t = (
     (let cenv := (capture env t)
     (match t with
     | (Expr.Forall params body) =>
@@ -7236,7 +7236,7 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
     | _ =>
       false))
     )
-  prop_fails : ∀ (P : Program) (env : Env) (t : Expr), O.WF (Question.prop_fails P env t) → O.prop_fails P env t = (
+  prop_fails : ∀ (P : Program) (env : Env) (t : Expr), W (Question.prop_fails P env t) → O.prop_fails P env t = (
     (let cenv := (capture env t)
     (match t with
     | (Expr.Forall params body) =>
@@ -7268,10 +7268,10 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
     | _ =>
       false))
     )
-  fails : ∀ (P : Program) (env : Env) (prop : Expr), O.WF (Question.fails P env prop) → O.fails P env prop = (
+  fails : ∀ (P : Program) (env : Env) (prop : Expr), W (Question.fails P env prop) → O.fails P env prop = (
     (decide (∃ (fuel : Int) (v : Value), ((decide ((eval O P true fuel env prop) = (Result.Ok v))) && (value_fails O P v)) = true))
     )
-  ext_equal : ∀ (P : Program) (a : Value) (b : Value), O.WF (Question.ext_equal P a b) → O.ext_equal P a b = (
+  ext_equal : ∀ (P : Program) (a : Value) (b : Value), W (Question.ext_equal P a b) → O.ext_equal P a b = (
     (match a with
     | (Value.ClosureV params _ cenv) =>
       (match b with
@@ -7304,6 +7304,10 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
     | _ =>
       (decide (∃ (fuel : Int), (decide ((O.value_eq P fuel a b) = (Result.Ok true))) = true)))
     )
+
+/-- The oracle gives each of its functions as the semantics defines it, and answers each
+well-founded question as the semantics defines it. -/
+abbrev Oracle.Sound (O : Oracle) : Prop := O.SoundOn O.WF
 
 /-- The oracle gives the same answers on equivalent values. -/
 structure Oracle.Respects (O : Oracle) : Prop where

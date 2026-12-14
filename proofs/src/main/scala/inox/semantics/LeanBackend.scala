@@ -457,16 +457,19 @@ object LeanBackend {
       def field(f: Function): Unit = {
         val ps = f.params.map { case (x, t) => s" (${name(x)} : ${tpe(t)})" }.mkString
         val args = f.params.map(p => " " + name(p._1)).mkString
-        val wf = if (questions(f.name)) s" O.WF (Question.${name(f.name)}$args) →" else ""
+        val wf = if (questions(f.name)) s" W (Question.${name(f.name)}$args) →" else ""
         b ++= s"  ${name(f.name)} : ∀$ps,$wf O.${name(f.name)}$args = (\n${body(f, 2)}${ind(2)})\n"
       }
       b ++= "/-- The oracle gives each of its functions that isn't a question as the semantics defines it. -/\n"
       b ++= "structure Oracle.SoundRest (O : Oracle) : Prop where\n"
       oracleFunctions.filterNot(f => questions(f.name)).foreach(field)
       b ++= "\n/-- The oracle gives each of its functions as the semantics defines it, and answers each\n"
-      b ++= "well-founded question as the semantics defines it. -/\n"
-      b ++= "structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where\n"
+      b ++= "question of `W` as the semantics defines it. -/\n"
+      b ++= "structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Oracle.SoundRest O where\n"
       questionFunctions.foreach(field)
+      b ++= "\n/-- The oracle gives each of its functions as the semantics defines it, and answers each\n"
+      b ++= "well-founded question as the semantics defines it. -/\n"
+      b ++= "abbrev Oracle.Sound (O : Oracle) : Prop := O.SoundOn O.WF\n"
       b.result()
     }
 
