@@ -540,7 +540,7 @@ partial def inferWhy (D : List Data) (S : List Sig) (Γ : List (Inox.Semantics.I
   | none =>
     let extra := match e with
       | .Variable x => s!" inΓ {(Γ.lookup x).isSome} kind {(Γ.lookup x).map fun T => (kind D T).isSome}"
-      | .FunctionInvocation f _ as => s!" sigs {(S.filter fun s => decide (s.name = f)).length} nargs {as.length}"
+      | .FunctionInvocation f _ as => s!" sigs {(S.filter fun (s : Sig) => decide (s.name = f)).length} nargs {as.length}"
       | _ => ""
     s!"{nmE} (stuck here){extra}"
 
