@@ -204,7 +204,7 @@ def dataSorts : Logos.Sexp → List (Logos.Sexp × String)
       | .expr [.atom name, .atom "sort", _, ty] => match ty with
         | .atom "Int" | .atom "Bool" | .atom "Char" | .atom "UnitTuple"
         | .expr (.atom "Tuple" :: _) | .expr (.atom "->" :: _)
-        | .expr (.atom "!" :: _) => none
+        | .expr (.atom "!" :: _) | .atom "Real" | .expr (.atom "_" :: _) => none
         | _ => if name == "Int" || name == "Bool" then none else some (ty, name)
       | _ => none
     | _ => []
@@ -229,6 +229,9 @@ Booleans, a datatype of `sorts` or of functions over such types. -/
 partial def hintTy (sorts : List (Logos.Sexp × String)) : Logos.Sexp → Option FnTy
   | .atom "Int" => some (.base .Int)
   | .atom "Bool" => some (.base .Bool)
+  | .atom "Real" => some (.base .Real)
+  -- a sort of bit vectors is no datatype, whatever the sort of the input that it lowers
+  | .expr [.atom "_", .atom "BitVec", .atom n] => n.toNat?.map fun w => .base (.BitVec w)
   | .expr (.atom "->" :: ts) =>
     match ts.reverse with
     | res :: args =>
