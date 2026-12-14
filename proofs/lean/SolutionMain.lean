@@ -307,13 +307,15 @@ def sourceDatatypes (items : List Logos.Sexp) : List (String × List String × L
       | .expr [.atom "declare-datatypes", .expr heads, .expr bodies] =>
         (heads.zip bodies).filterMap fun
           | (.expr (.atom name :: _), body) =>
-            let (ps, cs) := match body with
-              | .expr [.atom "par", .expr ps, .expr cs] =>
-                (ps.filterMap fun | .atom p => some p | _ => none, cs)
+            let (ps, cs) : List Logos.Sexp × List Logos.Sexp := match body with
+              | .expr [.atom "par", .expr ps, .expr cs] => (ps, cs)
               | .expr cs => ([], cs)
               | _ => ([], [])
-            some (name, ps, cs.map fun
-              | .expr (_ :: fs) => fs.map fun
+            let ps : List String := ps.filterMap fun (p : Logos.Sexp) => match p with
+              | .atom p => some p
+              | _ => none
+            some (name, ps, cs.map fun (c : Logos.Sexp) => match c with
+              | .expr (_ :: fs) => fs.map fun (f : Logos.Sexp) => match f with
                 | .expr [_, ty] => ty
                 | f => f
               | _ => [])
