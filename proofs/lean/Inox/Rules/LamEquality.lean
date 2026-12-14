@@ -214,7 +214,8 @@ theorem lam_ne_int (hcode : CodeSame D) {M : SmtModel}
 end Codes
 
 /-- The coding by classes gives closures the same code only where they are of one class. -/
-theorem codeSame_classes [FunTyping] (D : List Data) : @CodeSame _ FunCodes.classes D := by
+theorem codeSame_classes [FunTyping] (D : List Data) :
+    (letI := FunCodes.classes; CodeSame D) := by
   letI := FunCodes.classes
   rintro f g ⟨ps, b, env, rfl⟩ ⟨qs, c, env', rfl⟩ h
   simp only [trV, Smtm.SmtValue.Numeral.injEq] at h
