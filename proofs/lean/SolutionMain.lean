@@ -581,7 +581,7 @@ def exprParts : Inox.Semantics.Expr → String × List Inox.Semantics.Expr
 
 /-- Diagnostic: the path to the innermost subexpression of `e` on which `failT` fails, with what
 `failT` needs there. -/
-partial def failWhy (D : List Data) (S : List Sig) (call app : Inox.Semantics.Id → List SmtTerm → Option SmtTerm)
+partial def failWhy (D : List Data) (S : List Sig) (call app : Inox.Semantics.Id → List Smtm.SmtTerm → Option Smtm.SmtTerm)
     (Γ : List (Inox.Semantics.Id × Inox.Semantics.Ty)) (e : Inox.Semantics.Expr) : String :=
   let (nmE, kids) := exprParts e
   match kids.find? fun k => (failT D S call app Γ k).isNone with
