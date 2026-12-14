@@ -1261,8 +1261,11 @@ bodies, up to the values of their codes (`lamClosB`), where the bodies read the 
 query and the codes of the lambdas before them as variables: all of them where their codes that are
 not variables of the query are fresh (`codesB`), and otherwise those whose codes are variables. -/
 def lamsOf (r : TermSteps) : List Equation :=
+  -- the bodies read the variables of the query and the codes of the lambdas as variables, and
+  -- not as calls of functions of no parameters (`globalsOf`)
   let L0 := r.lambdas.map fun e => { e with locals :=
-    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst }
+    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query ++
+      codesOf (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r.lambdas).map Prod.fst }
   let L := lamsKeep (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     [] L0
   if codesB (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r L
