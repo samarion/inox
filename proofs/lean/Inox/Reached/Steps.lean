@@ -1938,11 +1938,12 @@ theorem called_of_reachesLam (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     · rw [← hus.1, hfirst, hcM]
     · have := hK _ (known_mem hfirst)
       rw [eval_eq_term, hcM, hus.1, eval_eq_trV hS.data hcvC] at this
-      simp only [trV, SmtValue.Boolean.injEq, decide_eq_true_eq] at this
-      exact this.symm
+      simp only [trV, SmtValue.Boolean.injEq] at this
+      exact (of_decide_eq_true this.symm).symm.trans (by simp only [trV])
     · have := hK _ (known_mem hfirst)
       rw [eval_eq_term, hcM, hus.1, eval_eq_trV hS.data hwC] at this
-      simpa only [trV, SmtValue.Boolean.injEq, decide_eq_true_eq] using this
+      simp only [trV, SmtValue.Boolean.injEq] at this
+      exact (of_decide_eq_true this).trans (by simp only [trV])
   obtain ⟨m, v0, hv0, -⟩ := hA.2.2.2.2.1 n w ws v (.ClosureV (lamParams xs) (bodyOf e) env) ws
     hvs0 (hs0p ▸ hps ▸ List.Forall₂.cons hclo hws)
     (by show trV D w :: ws.map (trV D) = _ :: ws.map (trV D); rw [hwc]) hca
@@ -2498,11 +2499,12 @@ theorem closHoldClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     · rw [← hus.1, hfirst, hcM]
     · have := hK _ (known_mem hfirst)
       rw [eval_eq_term, hcM, hus.1, eval_eq_trV hS.data hcvC] at this
-      simp only [trV, SmtValue.Boolean.injEq, decide_eq_true_eq] at this
-      exact this.symm
+      simp only [trV, SmtValue.Boolean.injEq] at this
+      exact (of_decide_eq_true this.symm).symm.trans (by simp only [trV])
     · have := hK _ (known_mem hfirst)
       rw [eval_eq_term, hcM, hus.1, eval_eq_trV hS.data hwC] at this
-      simpa only [trV, SmtValue.Boolean.injEq, decide_eq_true_eq] using this
+      simp only [trV, SmtValue.Boolean.injEq] at this
+      exact (of_decide_eq_true this).trans (by simp only [trV])
   obtain ⟨m, v0, hv0, -⟩ := hA.2.2.2.2.1 n w ws v (.ClosureV (lamParams xs) (bodyOf e) env) ws
     hvs0 (hs0p ▸ hps ▸ List.Forall₂.cons hclo hws)
     (by show trV D w :: ws.map (trV D) = _ :: ws.map (trV D); rw [hwc]) hca
@@ -2680,7 +2682,7 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
     Holds (fun M => Agrees G O P D S Γ env M ∧ OnlyNC r M ∧ LamCodes D Γ env Lc M) assums t := by
   subst hDr
   intro M ⟨hA, honly, hcodes⟩ hsat
-  have hLcM : ∀ e ∈ Lc, LamClos D S Γ env M e := fun e he =>
+  have hLcM : ∀ e ∈ Lc, LamClos (dataOf r) S Γ env M e := fun e he =>
     lamClos_of he (hLc e he) hA.2.1 hcodes
   have hM := ctx_of hty hA honly hsub hsat hbase
     (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
