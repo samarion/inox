@@ -876,6 +876,17 @@ def main (args : List String) : IO UInt32 := do
                   s!"vars {varsCheck (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)} " ++
                   s!"base {baseCheck r.tuples (appIds r) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r.base r.query} " ++
                   s!"apart {apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r}")
+                let S := sigsR r
+                let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+                let al := appIds r
+                let D := dataOf r
+                let qBad := (r.query.zipIdx).filter fun (s, _) =>
+                  !((inferQ D S Γ (back r.tuples al (__eo_to_smt s))).isSome ||
+                    pinfer D S true Γ (back r.tuples al (__eo_to_smt s)))
+                let bBad := (r.base.zipIdx).filter fun (t, _) =>
+                  !(plainBaseB r.tuples al D S Γ r.query t || propBaseB r.tuples al D S Γ r.query t)
+                IO.println (s!"  {tag} base: query {r.query.length} bad {qBad.map fun (t, i) => (i, ((heads (__eo_to_smt t)) ++ consts (__eo_to_smt t)).map fun p => toString (idOf p.1))}; " ++
+                  s!"base {r.base.length} bad {bBad.map fun (t, i) => (i, ((heads (__eo_to_smt t)) ++ consts (__eo_to_smt t)).map fun p => toString (idOf p.1))}")
                 for l in lamDiag r do IO.println s!"  {tag} lambda: {l}"
               | .error why => IO.println s!"  {tag} reading: {why}"
       if !ok then
