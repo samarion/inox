@@ -227,3 +227,54 @@ where the template's start holds, which means the application is reached and giv
 body clause holds, and so do the conditions of the `assume`s that the body evaluates on the way.
 This needs the meaning of the code symbols as a step meaning (`Means.lean`), and the dispatcher
 model of function values (the intended dispatchers), which another thread proves.
+
+#### Status of the lambda Unfold work (lambda-code-closures)
+
+`lamsOf` and the `clos*Clauses` now prove the body clauses of the lambdas created by the query
+itself, including bodies that apply other lambdas (`lamApp`), lambdas whose codes are variables of
+the query (`LamCap`: such a variable is the value of its lambda), bit-vector arguments and
+function-valued fields. On tip Closures2.scala-2 this leaves 55 uncovered facts (from 187), on
+Closures2.scala-3 93 (from 189). What remains is one gap, seen two ways:
+
+- lambdas created by function bodies (`diff`, `intersection` in Closures2-2: `lambda!7`, `lambda!9`,
+  made by the `Unfold` steps of those functions), whose bodies read the arguments of the instance
+  (`lt!1`, `(intersection!0!0 lt!1 …)`);
+- applications of function values reached through fields of sets (`(f!55 set123)` in
+  Closures2-3).
+
+Both apply a function value that the SMT side knows only by its code. A code says nothing of how
+its value applies unless the coding does: under the extensional coding equal codes apply alike
+(`Inox/Extensional.lean`), under the classes coding equal codes are equivalent closures, which
+apply alike only by a version of `apply_respects` (`Inox/Equivalent.lean`) for `fapply`.
+
+The plan, by the meanings of `Inox/Rules/Means.lean`:
+
+1. `AppInj`: function values of a dispatcher's type with equal codes have the same results under
+   `fapply`, a named hypothesis needed only where these clauses are used; it holds of the
+   extensional coding. (Later: discharge it for the classes coding by porting `apply_respects`.)
+2. The start of a lambda-application template means that the application is reached and gives a
+   value (`callMeans` already reads dispatcher applications: `Called` takes `SRes`'s `fapply`
+   case); `enablesSemB` must see the application through the equalities that make its callee a
+   code (`lt!0 = diff(…) = fun1(lambda!7, …)`).
+3. The code symbols that a step makes mean the codes of the closures that evaluation creates at
+   the lambda's site, with the instance's arguments for the function's parameters.
+4. Under its start, a body clause holds: the application gives a value, by `AppInj` the closure of
+   the site gives it, and its body, read with the instance's arguments in place of the parameters
+   (a substitution lemma), has that value in the model.
+
+#### The lemmas of the lambda rules (`Inox/Rules/LamUnfold.lean`)
+
+Each lemma says that the clause of its rule holds in a model where the code of each lambda is
+that of its closure (`LamAt`) and the dispatchers and failure functions are as `CallsOk` says.
+
+| Rule | Lemma | Hypotheses on the coding | Status |
+|---|---|---|---|
+| Unfold, of a lambda application | `lam_unfold` | `AppInj`: equal codes give values with equal codes | builds; `AppInj` for the classes coding is the port of `apply_respects` to `fapply` (separate thread) |
+| DispatchFailure | `lam_fails`: the failure function at the code is true iff the body has no value | none | builds |
+| Dispatched | none needed: `rest` is the unconstrained root symbol, `true` in the intended model, which makes `(=> (not rest) (not blocker))` hold | none | by meaning |
+| LambdaEquality, equal closures give equal lambdas | `lam_eq_ext` (via `ev_clo_agree`): closures of one lambda that give its free variables the same values are equivalent, so of one class | none (`FunCodes.same`) | builds |
+| LambdaEquality, intensional converse | equal codes of closures of one lambda give their captured variables values with equal codes; different lambdas have different codes | a coding injective up to `Same`, and that `Same` closures match (`pair_expr`) with `Same` captured values, along chains of `EV` | open: needs that matches compose |
+
+`AppInj` and `CodeExt` are stated by eventual values (some fuel), the form that the codings can
+give: the extensional coding identifies closures with the same eventual values, and the classes
+coding gives equivalent, not equal, results.

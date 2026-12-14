@@ -456,6 +456,36 @@ theorem stepsSemOk_of_check (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (stepsFresh_of_stepsFreshB (namesCover_base r.base) hfresh) (keeps_of_apart hapart)
     (by simp) (by simp) (fun st h => h) hen
 
+/-- Reinterpreting a constant keeps the models that two predicates select where it keeps those
+of each. -/
+theorem KeepsConst.and {Good K : SmtModel → Prop} {c : Term} (h1 : KeepsConst Good c)
+    (h2 : KeepsConst K c) : KeepsConst (fun M => Good M ∧ K M) c :=
+  fun s T hc M v hM => ⟨h1 s T hc M v hM.1, h2 s T hc M v hM.2⟩
+
+theorem SemOk.and {Good K : SmtModel → Prop} {means : Term → SmtModel → Prop}
+    {done : List Step} {st : Step} {assums : List Term} (h : SemOk Good means done st assums)
+    (hk : KeepsConst K st.const) : SemOk (fun M => Good M ∧ K M) means done st assums := by
+  cases st <;> simp only [SemOk, Step.const] at h hk ⊢
+  case fact t =>
+    intro M hM hs
+    exact h M hM.1 hs
+  case enables c bs =>
+    exact ⟨h.1, KeepsConst.and h.2.1 hk, h.2.2.1, h.2.2.2.1,
+      fun M hM hs hd b hb hbt => h.2.2.2.2 M hM.1 hs hd b hb hbt⟩
+  all_goals exact ⟨h.1, KeepsConst.and h.2 hk⟩
+
+/-- The steps that `StepsSemOk` takes for `Good` it takes for `Good` and a predicate that their
+fresh constants keep. -/
+theorem StepsSemOk.and {Good K : SmtModel → Prop} {means : Term → SmtModel → Prop} :
+    ∀ {done : List Step} {assums : List Term} {sts : List Step},
+      StepsSemOk Good means done assums sts → (∀ st ∈ sts, KeepsConst K st.const) →
+      StepsSemOk (fun M => Good M ∧ K M) means done assums sts
+  | _, _, [], _, _ => by simp only [StepsSemOk]
+  | done, assums, st :: sts, h, hk => by
+    simp only [StepsSemOk] at h ⊢
+    exact ⟨SemOk.and h.1 (hk st List.mem_cons_self),
+      StepsSemOk.and h.2 fun s hs => hk s (List.mem_cons_of_mem _ hs)⟩
+
 /-- An accepted certificate whose `Enables` steps `enablesCheck` accepts has no model where the
 calls and the variables agree, given that its facts hold in the models of the clauses before them
 where, too, each target holds exactly where its meaning does (`mixMeans`): there, the steps whose
@@ -473,12 +503,14 @@ theorem no_agreeing_model_of_accept_mix (sound : LogosSound) (hO : O.Sound) (hty
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    (hfacts : FactsHold (fun M => Agrees G O P D S Γ env M ∧
+    {K : SmtModel → Prop} (hK : ∀ st ∈ r.fresh, KeepsConst K st.const)
+    (hfacts : FactsHold (fun M => (Agrees G O P D S Γ env M ∧ K M) ∧
       ∀ st ∈ r.fresh, SemOnly (mixMeans G O P D S r.fresh (callCands r) (cycTargets r)) st M)
       (extend r.base r.fresh) r.facts) :
-    ∀ M, Agrees G O P D S Γ env M → ¬ Satisfies M r.base :=
+    ∀ M, Agrees G O P D S Γ env M ∧ K M → ¬ Satisfies M r.base :=
   no_good_model_of_accept_sem sound hty _ _ hAccept hr hcheck htrust
-    (stepsSemOk_of_check hO hty hS hP hEnv hcheck hapart hen hbase hE halls) hfacts
+    (StepsSemOk.and (stepsSemOk_of_check hO hty hS hP hEnv hcheck hapart hen hbase hE halls) hK)
+    hfacts
 
 /-! ## The facts -/
 
@@ -518,6 +550,7 @@ theorem no_agreeing_model_of_accept_rules (sound : LogosSound) (hO : O.Sound) (h
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
     (htrust : r.TrustedHold) (hapart : apart D S Γ r = true)
+    {K : SmtModel → Prop} (hK : ∀ st ∈ r.fresh, KeepsConst K st.const)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
@@ -526,24 +559,25 @@ theorem no_agreeing_model_of_accept_rules (sound : LogosSound) (hO : O.Sound) (h
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
     {covered : Term → Bool}
     (hcov : ∀ t, covered t = true → ∀ assums, extend r.base r.fresh ⊆ assums →
-      Holds (fun M => Agrees G O P D S Γ env M ∧ OnlyNC r M) assums t)
+      Holds (fun M => Agrees G O P D S Γ env M ∧ OnlyNC r M ∧ K M) assums t)
     (hfacts : FactsHoldExcept (RulesGood G O P D S Γ env r) (coveredMix r covered)
       (extend r.base r.fresh) r.facts) :
-    ∀ M, Agrees G O P D S Γ env M → ¬ Satisfies M r.base := by
+    ∀ M, Agrees G O P D S Γ env M → K M → ¬ Satisfies M r.base := by
+  intro M0 hA0 hK0
   by_cases hen : enablesCheck r = true
   · have hnd : (targetsOf r.fresh).Nodup := by
       have h := hen
       simp only [enablesCheck, Bool.and_eq_true, decide_eq_true_eq] at h
       exact h.1
     refine no_agreeing_model_of_accept_mix sound hO hty hS hP hEnv hAccept hr hcheck htrust hapart
-      hen hbase hE halls (factsHold_of_except_sub (ctx := extend r.base r.fresh) ?_
+      hen hbase hE halls hK (factsHold_of_except_sub (ctx := extend r.base r.fresh) ?_
         (fun _ h => h)
-        (factsHoldExcept_mono (fun M hM => ⟨hM.1, by simp only [hen, ↓reduceIte]; exact hM.2⟩)
-          (fun _ h => h) hfacts))
+        (factsHoldExcept_mono (fun M hM => ⟨hM.1.1, by simp only [hen, ↓reduceIte]; exact hM.2⟩)
+          (fun _ h => h) hfacts)) M0 ⟨hA0, hK0⟩
     intro t ht assums hsub M hM hsat
     simp only [coveredMix, hen, Bool.true_and, Bool.or_eq_true] at ht
     rcases ht with ht | ht
-    · exact hcov t ht assums hsub M ⟨hM.1, onlyNC_of_mix hnd hM.2⟩ hsat
+    · exact hcov t ht assums hsub M ⟨hM.1.1, onlyNC_of_mix hnd hM.2, hM.1.2⟩ hsat
     · unfold cyclicFactB cyclicFactP cyclicFactQ at ht
       split at ht
       · next b c =>
@@ -552,17 +586,20 @@ theorem no_agreeing_model_of_accept_rules (sound : LogosSound) (hO : O.Sound) (h
         cases st <;> simp only [Bool.false_eq_true, decide_eq_true_eq] at hc
         case enables c' bs =>
           subst hc
-          exact enables_fact_sem hO hty hS hP hEnv hst hcy hchk hbool hbase hE halls hnd hM.1
+          exact enables_fact_sem hO hty hS hP hEnv hst hcy hchk hbool hbase hE halls hnd hM.1.1
             (fun st hs t ht => hsub (clause_mem_extend hs ht)) hsat hM.2
       · cases ht
   · have hc : ∀ t, coveredMix r covered t = true → covered t = true := by
       intro t h
       simpa [coveredMix, hen] using h
-    exact no_good_model_of_accept_only sound hty (Agrees G O P D S Γ env) hAccept hr hcheck htrust
-      (keeps_of_apart hapart) (factsHold_of_except_sub (ctx := extend r.base r.fresh)
-        (fun t ht assums hsub M hM hsat => hcov t ht assums hsub M ⟨hM.1, onlyNC_of_only hM.2⟩ hsat)
+    exact no_good_model_of_accept_only sound hty (fun M => Agrees G O P D S Γ env M ∧ K M) hAccept
+      hr hcheck htrust (fun st hs => KeepsConst.and (keeps_of_apart hapart st hs) (hK st hs))
+      (factsHold_of_except_sub (ctx := extend r.base r.fresh)
+        (fun t ht assums hsub M hM hsat =>
+          hcov t ht assums hsub M ⟨hM.1.1, onlyNC_of_only hM.2, hM.1.2⟩ hsat)
         (fun _ h => h)
-        (factsHoldExcept_mono (fun M hM => ⟨hM.1, by simp only [hen]; exact hM.2⟩) hc hfacts))
+        (factsHoldExcept_mono (fun M hM => ⟨hM.1.1, by simp only [hen]; exact hM.2⟩) hc hfacts))
+      M0 ⟨hA0, hK0⟩
 
 end Enables
 
