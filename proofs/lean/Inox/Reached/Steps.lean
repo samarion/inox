@@ -1242,7 +1242,7 @@ theorem closFailClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       rw [lookup_bind_not vars hbs h2]
       exact hvals x T hx
   obtain ⟨b', hb', hbf⟩ := failT_spec hO hty hS hP hcall hbty hEb htot hwf'
-    (fun m => hcallsT m (hA.1 m)) hV1 hft
+    (fun m => hcallsT m (hA.1 m)) hV1 appSpec_none hft
   rw [hb']
   have hiff : (∀ n a, fapply G O P n (.ClosureV (lamParams xs) (bodyOf e) (.Env tys vars)) ws ≠
       .Ok a) ↔ ¬Val G O P (.Env tys (append_env bs vars)) (bodyOf e) := by
@@ -1491,7 +1491,7 @@ theorem closValClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       rw [lookup_bind_not vars hbs h2]
       exact hvals x T hx
   obtain ⟨b', hb', hbf⟩ := failT_spec hO hty hS hP hcall hbty hEb htot hwf'
-    (fun m => hcallsT m (hA.1 m)) hV1 hft
+    (fun m => hcallsT m (hA.1 m)) hV1 appSpec_none hft
   have heq : b' = false → __smtx_model_eval M (.eq
       (spine (smtHead t) (.UConst (nm c) (trT D C) :: us))
       (substSmt (bindParams e.params (.UConst (nm c) (trT D C) :: us))
@@ -2594,7 +2594,7 @@ theorem closHoldClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       rw [lookup_bind_not vars hbs h2]
       exact hvals x T hx
   obtain ⟨b', hb', hbf'⟩ := failT_spec hO hty hS hP hcall hbty hEb htot hwf'
-    (fun m => hcallsT m (hM.calls m)) hV1 hft
+    (fun m => hcallsT m (hM.calls m)) hV1 appSpec_none hft
   have hb'f : b' = false := hbf'.mpr ⟨_, _, hv0⟩
   subst hb'f
   simp only [__smtx_model_eval, hbg, hred]

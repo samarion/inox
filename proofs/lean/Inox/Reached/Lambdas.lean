@@ -355,7 +355,7 @@ def closFailClause (D : List Data) (S : List Sig) (call : Id → List SmtTerm �
         paramsB e.params (.UConst (nm c) (trT D C) :: (smtArgs t).tail) &&
         decide (xs.length = (smtArgs t).tail.length) &&
         (xs.zip (smtArgs t).tail).all (fun q => argOkV D Γ q.1.2 q.2)) = true then
-      match failT D S call (xs ++ Γe) (bodyOf e) with
+      match failT D S call (fun _ _ => none) (xs ++ Γe) (bodyOf e) with
       | some ft =>
         if noBinder ft = true then
           some (.eq (spine (smtHead t) (.UConst (nm c) (trT D C) :: (smtArgs t).tail))
@@ -415,7 +415,7 @@ def closValClause (D : List Data) (S : List Sig) (call : Id → List SmtTerm →
         paramsB e.params (.UConst (nm c) (trT D C) :: (smtArgs t).tail) &&
         decide (xs.length = (smtArgs t).tail.length) &&
         (xs.zip (smtArgs t).tail).all (fun q => argOkV D Γ q.1.2 q.2)) = true then
-      match failT D S call (xs ++ Γe) (bodyOf e) with
+      match failT D S call (fun _ _ => none) (xs ++ Γe) (bodyOf e) with
       | some ft =>
         if (noBinder ft && noBinder (tr D S (xs ++ Γe) (bodyOf e))) = true then
           let σ := bindParams e.params (.UConst (nm c) (trT D C) :: (smtArgs t).tail)
@@ -538,7 +538,7 @@ def closHoldClause (D : List Data) (S : List Sig) (call : Id → List SmtTerm �
         (decide (u = .UConst (nm c) (trT D C)) ||
           decide (known K (.eq (.UConst (nm c) (trT D C)) u) = some true) ||
           decide (known K (.eq u (.UConst (nm c) (trT D C))) = some true))) = true then
-      match failT D S call (xs ++ Γe) (bodyOf e) with
+      match failT D S call (fun _ _ => none) (xs ++ Γe) (bodyOf e) with
       | some ft =>
         if (noBinder ft && !trivF ft &&
             decide (__smtx_typeof
