@@ -183,48 +183,49 @@ theorem lam_fails (hO : O.Sound) {M : SmtModel}
     · rw [Inox.Bridge.fapply_closure hbs hn] at ha
       exact hB _ _ ha
 
-variable (G O P D) in
-/-- Function values of the type of the first parameter of the dispatcher `s` that have the same
-results have the same code: where one gives a value at a list of arguments with some fuel, the
-other gives it with some fuel. It is the coding of extensional function equality, where equal
-lambdas are those that apply alike. -/
-def CodeExt (s : Sig) : Prop :=
-  ∀ T f g, s.params.head?.map Prod.snd = some T → HasV D f T → HasV D g T →
-    (∀ vs a, (∃ n, fapply G O P n f vs = .Ok a) ↔ (∃ n, fapply G O P n g vs = .Ok a)) →
-      trV D f = trV D g
+/-- Closures of one lambda in environments of the same types that give the variables free in the
+lambda the same values are equivalent. -/
+theorem ev_clo_agree {ps : List Param} {b : Expr} {tys : List TypeBinding}
+    {vars1 vars2 : List Binding}
+    (hag : ∀ z, occurs_free z (.Lambda ps b) = true → lookup_var vars1 z = lookup_var vars2 z) :
+    Inox.Equivalent.EV (.ClosureV ps b (.Env tys vars1)) (.ClosureV ps b (.Env tys vars2)) := by
+  obtain ⟨xs, hx, hd⟩ := Inox.Equivalent.refl_expr Inox.Equivalent.Diag.nil (.Lambda ps b)
+  refine Inox.Equivalent.ev_closure (pairs := xs) (by have h := hx; unfold pair_expr at h; exact h) ?_
+  rw [Inox.Equivalent.captures_iff]
+  intro x y hm
+  obtain rfl := hd x y hm
+  obtain ⟨h1, -⟩ := Inox.Equivalent.fr_expr hx hm
+  rw [Inox.Equivalent.lookup_eq, hag x h1]
+  cases hl : lookup_var vars2 x with
+  | Ok v => simp [Inox.Equivalent.lk, Inox.Equivalent.eqv_refl]
+  | Stuck => simp [Inox.Equivalent.lk]
+  | OutOfFuel => exact absurd hl (Inox.Equivalent.lookup_not_oof _ _)
 
-/-- **LambdaEquality, extensional.** Two lambdas with the same dispatcher, parameters and body,
-whose closures capture the same values, have the same code, where the coding is extensional
-(`CodeExt`): a lambda's value is its body over what it captures. -/
+/-- **LambdaEquality, where equal closures give equal lambdas.** Two lambdas with the same
+dispatcher, parameters and body, whose closures give the variables that they capture the same
+values, have the same code. That holds of every coding, as the closures are equivalent and so of
+one class (`FunCodes.same`): a lambda's value is its body over what it captures. -/
 theorem lam_eq_ext {M : SmtModel}
-    {Γ1 Γ2 : List (Id × Ty)} {tys1 tys2 : List TypeBinding} {vars1 vars2 : List Binding}
+    {Γ1 Γ2 : List (Id × Ty)} {tys : List TypeBinding} {vars1 vars2 : List Binding}
     {e1 e2 : Equation}
-    (hL1 : LamAt D S Γ1 (.Env tys1 vars1) M e1) (hL2 : LamAt D S Γ2 (.Env tys2 vars2) M e2)
-    (hext : ∀ s ∈ S, s.app = true → s.name = (sigOf e1).name → CodeExt G O P D s)
+    (hL1 : LamAt D S Γ1 (.Env tys vars1) M e1) (hL2 : LamAt D S Γ2 (.Env tys vars2) M e2)
     {c1 c2 : Id} {C : Ty} {xs : List (Id × Ty)}
     (hps1 : (sigOf e1).params = (c1, C) :: xs) (hps2 : (sigOf e2).params = (c2, C) :: xs)
     (hbody : bodyOf e1 = bodyOf e2)
-    (hcap : capture (.Env tys1 vars1) (.Lambda (lamParams xs) (bodyOf e1)) =
-      capture (.Env tys2 vars2) (.Lambda (lamParams xs) (bodyOf e1))) :
+    (hag : ∀ z, occurs_free z (.Lambda (lamParams xs) (bodyOf e1)) = true →
+      lookup_var vars1 z = lookup_var vars2 z) :
     __smtx_model_eval M (.UConst (nm c1) (trT D C)) =
       __smtx_model_eval M (.UConst (nm c2) (trT D C)) := by
-  obtain ⟨c, C', xs', s, hps0, hs, happ, hsn, hsp, -, -, -, -, -, -, -, hclo1, hcM1, -⟩ := hL1
+  obtain ⟨c, C', xs', -, hps0, -, -, -, -, -, -, -, -, -, -, -, -, hcM1, -⟩ := hL1
   rw [hps1] at hps0
   simp only [List.cons.injEq, Prod.mk.injEq] at hps0
   obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hps0
-  obtain ⟨c', C'', xs'', -, hps0', -, -, -, -, -, -, -, -, -, -, -, hclo2, hcM2, -⟩ := hL2
+  obtain ⟨c', C'', xs'', -, hps0', -, -, -, -, -, -, -, -, -, -, -, -, hcM2, -⟩ := hL2
   rw [hps2] at hps0'
   simp only [List.cons.injEq, Prod.mk.injEq] at hps0'
   obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hps0'
-  rw [hcM1, hcM2]
-  rw [← hbody] at hclo2 ⊢
-  refine hext s hs happ hsn C _ _
-    (by have h := congrArg List.head? hsp; rw [hps1] at h; simpa [List.head?_map] using h) hclo1 hclo2 fun vs a => ?_
-  have h : ∀ n, fapply G O P n (.ClosureV (lamParams xs) (bodyOf e1) (.Env tys1 vars1)) vs =
-      fapply G O P n (.ClosureV (lamParams xs) (bodyOf e1) (.Env tys2 vars2)) vs := fun n => by
-    rw [← Inox.FLocal.fapply_capture Inox.FLocal.asmC_local n tys1 vars1,
-      ← Inox.FLocal.fapply_capture Inox.FLocal.asmC_local n tys2 vars2, hcap]
-  simp only [h]
+  rw [hcM1, hcM2, ← hbody]
+  exact trV_same D (.step (ev_clo_agree hag))
 
 end LamUnfold
 
