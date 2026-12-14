@@ -578,11 +578,11 @@ def closDiag (r : TermSteps) : List String := Id.run do
         | some t =>
           s!"len {decide (xs.length = (smtArgs t).tail.length)} " ++
           s!"params {paramsB e.params (.UConst (nm c) (trT D C) :: (smtArgs t).tail)} " ++
-          s!"argOk {(xs.zip (smtArgs t).tail).map fun q => argOkV D Γ q.1.2 q.2}"
+          s!"argOk {List.zipWith (argOkV D Γ) (xs.map Prod.snd) (smtArgs t).tail}"
         | none => "no application"
       out := out ++ [s!"{c}: head {headOk.length} code {codeArg.length} params {mine.length} " ++
-        s!"vals {vals.length} failT {ft.isSome} noBinder {ft.map noBinder} " ++
-        s!"trNoBinder {noBinder (tr D S (xs ++ q.2) (bodyOf e))} first {first}"]
+        s!"vals {vals.length} failT {ft.isSome} noBinder {ft.map Inox.Fresh.noBinder} " ++
+        s!"trNoBinder {Inox.Fresh.noBinder (tr D S (xs ++ q.2) (bodyOf e))} first {first}"]
     | [] => pure ()
   return out
 
