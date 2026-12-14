@@ -28,6 +28,9 @@ open Inox.CapRank
 open Inox.PairTrans
 open Inox.Bridge
 open Inox.Model
+open Eo
+open Inox.Fresh
+open Inox.Extend
 open Smtm
 open SmtEval
 
