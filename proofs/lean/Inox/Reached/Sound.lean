@@ -668,15 +668,29 @@ theorem called_of_reachesAll (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     exact hus
 
 theorem eval_eq_true_eq {M : SmtModel} {x y : SmtTerm}
-    (h : __smtx_model_eval M (.eq x y) = SmtValue.Boolean true) :
+    (h : __smtx_model_eval M (.eq x y) = SmtValue.Boolean true)
+    (hy : ∀ r, __smtx_model_eval M y ≠ .RegLan r) :
     __smtx_model_eval M x = __smtx_model_eval M y := by
   simp only [__smtx_model_eval] at h
   unfold __smtx_model_eval_eq at h
   split at h
-  · next _ _ h2 => cases h2
+  · exfalso; apply hy; assumption
   · simp only [native_veq, SmtValue.Boolean.injEq, decide_eq_true_eq] at h
     exact h
 
+theorem trVs_ne_regLanV (D : List Data) :
+    ∀ (f : SmtValue) (vs : List Value), (∀ r, f ≠ .RegLan r) → ∀ r, trVs D f vs ≠ .RegLan r
+  | _, [], hf => hf
+  | _, _ :: vs, _ => trVs_ne_regLanV D _ vs (fun _ h => by cases h)
+
+/-- No value translates to a regular language. -/
+theorem trV_ne_regLanV (D : List Data) (v : Value) (r : SmtRegLan) : trV D v ≠ .RegLan r := by
+  cases v <;> simp only [trV] <;> (try split) <;>
+    first
+    | exact trVs_ne_regLanV D _ _ (fun _ h => by cases h) r
+    | exact fun h => by cases h
+
+set_option linter.internalConstructors false in
 theorem spine_head_args (t : SmtTerm) : spine (smtHead t) (smtArgs t) = t := by
   cases t with
   | Apply f a =>
@@ -685,12 +699,14 @@ theorem spine_head_args (t : SmtTerm) : spine (smtHead t) (smtArgs t) = t := by
   | _ => rfl
 termination_by structural t
 
+set_option linter.internalConstructors false in
 theorem smtArgs_smtHead (t : SmtTerm) : smtArgs (smtHead t) = [] := by
   cases t with
   | Apply f _ => simp only [smtHead]; exact smtArgs_smtHead f
   | _ => rfl
 termination_by structural t
 
+set_option linter.internalConstructors false in
 theorem smtHead_smtHead (t : SmtTerm) : smtHead (smtHead t) = smtHead t := by
   cases t with
   | Apply f _ => simp only [smtHead]; exact smtHead_smtHead f
@@ -706,22 +722,30 @@ theorem called_of_eqAlts {M : SmtModel} {K : List (SmtTerm × Bool)} (hK : KSoun
     obtain ⟨p, hp, hpc⟩ := List.mem_filterMap.mp hc'
     obtain ⟨s, hs, vs0, vs, hcs, hus, hvs, hres⟩ := h
     -- the other side `b` of the equality, which has the value of `a`
-    obtain ⟨b, hb, rfl⟩ : ∃ b, __smtx_model_eval M a = __smtx_model_eval M b ∧
+    obtain ⟨b, hb, rfl⟩ : ∃ b, ((∀ r, __smtx_model_eval M b ≠ .RegLan r) →
+        __smtx_model_eval M a = __smtx_model_eval M b) ∧
         c' = spine (smtHead c) (b :: us) := by
       rcases p with ⟨t, bl⟩
       split at hpc
       · next x y heq =>
         simp only [Prod.mk.injEq] at heq
         obtain ⟨rfl, rfl⟩ := heq
-        have hxy := eval_eq_true_eq (hK _ hp)
+        have hxy := hK _ hp
         split at hpc
         · next hxa =>
           cases hpc
-          exact ⟨y, by rw [← hxa]; exact hxy, rfl⟩
+          exact ⟨y, fun hy => by rw [← hxa]; exact eval_eq_true_eq hxy hy, rfl⟩
         · split at hpc
           · next hya =>
             cases hpc
-            exact ⟨x, by rw [← hya]; exact hxy.symm, rfl⟩
+            refine ⟨x, fun hx => ?_, rfl⟩
+            rw [← hya]
+            simp only [__smtx_model_eval] at hxy
+            unfold __smtx_model_eval_eq at hxy
+            split at hxy
+            · exfalso; apply hx; assumption
+            · simp only [native_veq, SmtValue.Boolean.injEq, decide_eq_true_eq] at hxy
+              exact hxy.symm
           · cases hpc
       · cases hpc
     have hargs : vs0 = b :: us := by
@@ -739,8 +763,15 @@ theorem called_of_eqAlts {M : SmtModel} {K : List (SmtTerm × Bool)} (hK : KSoun
     subst hargs
     refine ⟨s, hs, a :: us, vs, ?_, ?_, hvs, hres⟩
     · rw [← hhead, ← has, spine_head_args]
-    · rw [← hus]
-      simp only [List.map_cons, hb]
+    · have hbv : ∀ r, __smtx_model_eval M b ≠ .RegLan r := by
+        intro r hr
+        cases vs with
+        | nil => simp at hus
+        | cons v _ =>
+          simp only [List.map_cons, List.cons.injEq] at hus
+          exact trV_ne_regLanV D v r (hus.1.symm.trans hr)
+      rw [← hus]
+      simp only [List.map_cons, hb hbv]
   · simp at hc'
 
 /-- A call that evaluation goes through, from the query or from a call that gives a value, gives
