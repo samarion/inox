@@ -247,12 +247,12 @@ def enablesSemAll (r : TermSteps) (cands : List (SmtTerm × SmtTerm)) (cyc : Lis
 def enablesCheck (r : TermSteps) : Bool :=
   decide (targetsOf r.fresh).Nodup && enablesSemAll r (callCands r) (cycTargets r) [] r.base r.fresh
 
-/-- A fact `(=> b c)` of a target of `cycTargets` under whose blocker evaluation goes through each
+/-- A Boolean fact `(=> b c)` of a target of `cycTargets` under whose blocker evaluation goes through each
 call that the target guards, with all the steps. -/
 def cyclicFactB (r : TermSteps) (t : Term) : Bool :=
   match t with
   | .Apply (.Apply (.UOp .imp) b) c =>
-    isCyc (cycTargets r) c && r.fresh.any (fun st => match st with
+    decide (__smtx_typeof (__eo_to_smt t) = SmtType.Bool) && isCyc (cycTargets r) c && r.fresh.any (fun st => match st with
       | .enables c' _ => decide (c' = c)
       | _ => false) && enablesSemB r (callCands r) (cycTargets r) r.fresh c [b]
   | _ => false

@@ -177,7 +177,7 @@ theorem blockersOf_eq {c : Term} {bs : List Term} :
       rcases List.mem_cons.mp h with h | h
       · simp only [Step.enables.injEq] at h
         obtain ⟨rfl, rfl⟩ := h
-        simp only [eq_self_iff_true, ↓reduceIte, blockersOf_nil hnd.1, List.append_nil]
+        simp only [↓reduceIte, blockersOf_nil hnd.1, List.append_nil]
       · have hne : c' ≠ c := fun he => hnd.1 (he ▸ mem_targetsOf h)
         simp only [hne, ↓reduceIte, List.nil_append]
         exact blockersOf_eq hnd.2 h
@@ -479,6 +479,86 @@ theorem no_agreeing_model_of_accept_mix (sound : LogosSound) (hO : O.Sound) (hty
     ∀ M, Agrees G O P D S Γ env M → ¬ Satisfies M r.base :=
   no_good_model_of_accept_sem sound hty _ _ hAccept hr hcheck htrust
     (stepsSemOk_of_check hO hty hS hP hEnv hcheck hapart hen hbase hE halls) hfacts
+
+/-! ## The facts -/
+
+theorem factsHoldExcept_mono {Good Good' : SmtModel → Prop} {c c' : Term → Bool}
+    (hG : ∀ M, Good' M → Good M) (hc : ∀ t, c t = true → c' t = true) :
+    ∀ {assums ts : List Term}, FactsHoldExcept Good c assums ts → FactsHoldExcept Good' c' assums ts
+  | _, [], _ => trivial
+  | _, _ :: _, ⟨h1, h2⟩ =>
+    ⟨h1.imp (hc _) (fun h M hM hsat => h M (hG M hM) hsat), factsHoldExcept_mono hG hc h2⟩
+
+variable (G O P D S) in
+/-- The models that the facts of `r` are about: where the calls and the variables agree and, if
+`enablesCheck` accepts `r`, each target holds exactly where its meaning does (`mixMeans`), and
+otherwise each step has `Step.Only`. -/
+def RulesGood (Γ : List (Id × Ty)) (env : Env) (r : TermSteps) (M : SmtModel) : Prop :=
+  Agrees G O P D S Γ env M ∧
+    if enablesCheck r = true then
+      ∀ st ∈ r.fresh, SemOnly (mixMeans G O P D S r.fresh (callCands r) (cycTargets r)) st M
+    else ∀ st ∈ r.fresh, st.Only M
+
+/-- The facts that `covered` covers, and the cyclic `Enables` facts when `enablesCheck` accepts
+`r` (`cyclicFactB`). -/
+def coveredMix (r : TermSteps) (covered : Term → Bool) (t : Term) : Bool :=
+  covered t || (enablesCheck r && cyclicFactB r t)
+
+/-- An accepted certificate has no model where the calls and the variables agree, given that the
+facts that `covered` covers hold where, besides, the steps but those of cyclic targets have
+`Step.Only` (`OnlyNC`), and that the others but the cyclic facts that `enablesCheck` shows hold in
+the models that `RulesGood` says. -/
+theorem no_agreeing_model_of_accept_rules (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
+    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
+    (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
+    (htrust : r.TrustedHold) (hapart : apart D S Γ r = true)
+    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
+      ∃ n v, feval G O P n env q = .Ok v)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
+      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    {covered : Term → Bool}
+    (hcov : ∀ t, covered t = true → ∀ assums, extend r.base r.fresh ⊆ assums →
+      Holds (fun M => Agrees G O P D S Γ env M ∧ OnlyNC r M) assums t)
+    (hfacts : FactsHoldExcept (RulesGood G O P D S Γ env r) (coveredMix r covered)
+      (extend r.base r.fresh) r.facts) :
+    ∀ M, Agrees G O P D S Γ env M → ¬ Satisfies M r.base := by
+  by_cases hen : enablesCheck r = true
+  · have hnd : (targetsOf r.fresh).Nodup := by
+      have h := hen
+      simp only [enablesCheck, Bool.and_eq_true, decide_eq_true_eq] at h
+      exact h.1
+    refine no_agreeing_model_of_accept_mix sound hO hty hS hP hEnv hAccept hr hcheck htrust hapart
+      hen hbase hE halls (factsHold_of_except_sub (ctx := extend r.base r.fresh) ?_
+        (fun _ h => h)
+        (factsHoldExcept_mono (fun M hM => ⟨hM.1, by simp only [hen, ↓reduceIte]; exact hM.2⟩)
+          (fun _ h => h) hfacts))
+    intro t ht assums hsub M hM hsat
+    simp only [coveredMix, hen, Bool.true_and, Bool.or_eq_true] at ht
+    rcases ht with ht | ht
+    · exact hcov t ht assums hsub M ⟨hM.1, onlyNC_of_mix hnd hM.2⟩ hsat
+    · unfold cyclicFactB at ht
+      split at ht
+      · next b c =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at ht
+        obtain ⟨⟨⟨hbool, hcy⟩, st, hst, hc⟩, hchk⟩ := ht
+        cases st <;> simp only [Bool.false_eq_true, decide_eq_true_eq] at hc
+        case enables c' bs =>
+          subst hc
+          exact enables_fact_sem hO hty hS hP hEnv hst hcy hchk hbool hbase hE halls hnd hM.1
+            (fun st hs t ht => hsub (clause_mem_extend hs ht)) hsat hM.2
+      · cases ht
+  · have hc : ∀ t, coveredMix r covered t = true → covered t = true := by
+      intro t h
+      simpa [coveredMix, hen] using h
+    exact no_good_model_of_accept_only sound hty (Agrees G O P D S Γ env) hAccept hr hcheck htrust
+      (keeps_of_apart hapart) (factsHold_of_except_sub (ctx := extend r.base r.fresh)
+        (fun t ht assums hsub M hM hsat => hcov t ht assums hsub M ⟨hM.1, onlyNC_of_only hM.2⟩ hsat)
+        (fun _ h => h)
+        (factsHoldExcept_mono (fun M hM => ⟨hM.1, by simp only [hen]; exact hM.2⟩) hc hfacts))
 
 end Enables
 
