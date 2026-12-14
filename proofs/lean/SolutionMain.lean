@@ -446,7 +446,7 @@ def lamDiag (r : TermSteps) : List String := Id.run do
   let D := dataOf r
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-  let mut Λ : List (Id × Ty) := []
+  let mut Λ : List (Inox.Semantics.Id × Inox.Semantics.Ty) := []
   let mut out : List String := []
   for e0 in r.lambdas do
     let e := { e0 with locals := Γ.map Prod.fst }
