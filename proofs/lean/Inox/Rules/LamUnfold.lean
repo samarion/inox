@@ -41,12 +41,13 @@ variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 variable (G O P D) in
 /-- Function values of the type of the first parameter of the dispatcher `s` that have the same
 code have the same results: where one gives a value at a list of arguments with some fuel, the
-other gives it with some fuel. The coding tells apart the function values that applying them
-tells apart. -/
+other gives, with some fuel, a value that is the same value of Logos. The coding tells apart the
+function values that applying them tells apart. For the coding by classes of equivalent closures
+the two values are equivalent, not equal, which is why only their codes are the same. -/
 def AppInj (s : Sig) : Prop :=
   ∀ T f g, s.params.head?.map Prod.snd = some T → HasV D f T → HasV D g T →
     trV D f = trV D g → ∀ vs a, (∃ n, fapply G O P n f vs = .Ok a) →
-      ∃ n, fapply G O P n g vs = .Ok a
+      ∃ n a', fapply G O P n g vs = .Ok a' ∧ trV D a' = trV D a
 
 /-- **Unfold, of a lambda application.** Where the application of the dispatcher of the lambda of
 `e` to its code and the terms `us` gives a value (`Called`), and the code is that of the closure
@@ -101,7 +102,7 @@ theorem lam_unfold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
   obtain ⟨hfT, hwsT⟩ := List.forall₂_cons.mp hvs'
   have hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs := List.forall₂_map_right_iff.mp hwsT
   -- the closure has the results of the function value that the evaluation applied
-  obtain ⟨m, hfa'⟩ := hinj s0 hs0 happ hs0n C f _
+  obtain ⟨m, a', hfa', hta⟩ := hinj s0 hs0 happ hs0n C f _
     (by simpa [List.head?_map] using congrArg List.head? hps') hfT hclo (hfc.symm.trans hcM) ws a
     ⟨n, hfa⟩
   have hn : ¬ m ≤ 0 := by
@@ -130,13 +131,13 @@ theorem lam_unfold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
     rw [eval_subst hσ M _ hnb, bindingValues_bindParams, hpe, hps]
     simp only [List.map_cons]
     rw [hcM, hmap]
-  obtain ⟨hvT, hev⟩ := ev hO hty hS hP.data (call_ty' hO hty hS hP (m - 1)) hbty _ a hEb hfa'
+  obtain ⟨hvT, hev⟩ := ev hO hty hS hP.data (call_ty' hO hty hS hP (m - 1)) hbty _ a' hEb hfa'
   have hrhs := hev _ hwf' (hcallsT (m - 1) (hC (m - 1))) hV1
   have hcA := (hC n).2.1 s0 hs0 happ f ws a (by rw [hps']; exact .cons hfT hwsT) hfa
   simp only [List.map_cons] at hcA
   rw [eval_eq_term, hsub, hrhs, hhd, eval_spine _ _ _ rfl]
   simp only [List.map_cons]
-  rw [hfc, hmap, hcA, eval_eq_trV hS.data hvT]
+  rw [hfc, hmap, hcA, ← hta, eval_eq_trV hS.data hvT]
   simp [trV]
 
 /-- **DispatchFailure, of a lambda.** The function of failures of the dispatcher of the lambda of
