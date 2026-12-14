@@ -627,7 +627,7 @@ def lamAppWhy (D : List Data) (S : List Sig) (call : Inox.Semantics.Id → List 
         s!"kindC {(kind D C').isSome} kindFn {(kind D (.FunctionType (xs.map Prod.snd) (sigOf q.1).ret)).isSome} " ++
         s!"apart {apartB Γ K xs} failT {ft.isSome} noBinder {ft.map Inox.Fresh.noBinder} " ++
         s!"nparams {q.1.params.length} nargs {us.length} paramsB {paramsB q.1.params us} " ++
-        s!"perArg {List.zipWith (fun p u => (decide (Unreserved p.1), decide (p.2 ≠ SmtType.None), decide (__smtx_typeof u = p.2), plainHead u)) q.1.params us}" ++
+        s!"perArg {List.zipWith (fun p u => (decide (Inox.Fresh.Unreserved p.1), decide (p.2 ≠ Smtm.SmtType.None), decide (Smtm.__smtx_typeof u = p.2), Inox.Fresh.plainHead u)) q.1.params us}" ++
         (if ft.isNone then s!" innerWhy {failWhy D S call inner (fun _ _ => "") (xs ++ q.2) (bodyOf q.1)}" else "") ++ "]"
     | [] => "no params"
 
