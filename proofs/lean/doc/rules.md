@@ -227,3 +227,37 @@ where the template's start holds, which means the application is reached and giv
 body clause holds, and so do the conditions of the `assume`s that the body evaluates on the way.
 This needs the meaning of the code symbols as a step meaning (`Means.lean`), and the dispatcher
 model of function values (the intended dispatchers), which another thread proves.
+
+#### Status of the lambda Unfold work (lambda-code-closures)
+
+`lamsOf` and the `clos*Clauses` now prove the body clauses of the lambdas created by the query
+itself, including bodies that apply other lambdas (`lamApp`), lambdas whose codes are variables of
+the query (`LamCap`: such a variable is the value of its lambda), bit-vector arguments and
+function-valued fields. On tip Closures2.scala-2 this leaves 55 uncovered facts (from 187), on
+Closures2.scala-3 93 (from 189). What remains is one gap, seen two ways:
+
+- lambdas created by function bodies (`diff`, `intersection` in Closures2-2: `lambda!7`, `lambda!9`,
+  made by the `Unfold` steps of those functions), whose bodies read the arguments of the instance
+  (`lt!1`, `(intersection!0!0 lt!1 …)`);
+- applications of function values reached through fields of sets (`(f!55 set123)` in
+  Closures2-3).
+
+Both apply a function value that the SMT side knows only by its code. A code says nothing of how
+its value applies unless the coding does: under the extensional coding equal codes apply alike
+(`Inox/Extensional.lean`), under the classes coding equal codes are equivalent closures, which
+apply alike only by a version of `apply_respects` (`Inox/Equivalent.lean`) for `fapply`.
+
+The plan, by the meanings of `Inox/Rules/Means.lean`:
+
+1. `AppInj`: function values of a dispatcher's type with equal codes have the same results under
+   `fapply`, a named hypothesis needed only where these clauses are used; it holds of the
+   extensional coding. (Later: discharge it for the classes coding by porting `apply_respects`.)
+2. The start of a lambda-application template means that the application is reached and gives a
+   value (`callMeans` already reads dispatcher applications: `Called` takes `SRes`'s `fapply`
+   case); `enablesSemB` must see the application through the equalities that make its callee a
+   code (`lt!0 = diff(…) = fun1(lambda!7, …)`).
+3. The code symbols that a step makes mean the codes of the closures that evaluation creates at
+   the lambda's site, with the instance's arguments for the function's parameters.
+4. Under its start, a body clause holds: the application gives a value, by `AppInj` the closure of
+   the site gives it, and its body, read with the instance's arguments in place of the parameters
+   (a substitution lemma), has that value in the model.

@@ -160,12 +160,31 @@ def reachesAll (K : List (SmtTerm × Bool)) (c : SmtTerm) (a : native_String × 
 /-- Evaluation goes through the call `c`, under the literals `K`: a base clause reaches it, a
 universal quantifier that the query assumes does at an argument of `c`, or a call of `J` whose
 guard `K` makes true does. -/
-def reachedBy (eqs : List Equation) (base : List Term)
+def reachedBy0 (eqs : List Equation) (base : List Term)
     (alls : List (native_String × SmtType × SmtTerm)) (J : List (SmtTerm × SmtTerm))
     (K : List (SmtTerm × Bool)) (c : SmtTerm) : Bool :=
   base.any (fun t => reaches K c true (__eo_to_smt t)) ||
     alls.any (fun a => (smtArgs c).any fun u => reachesAll K c a u) ||
     J.any fun p => decide (known K p.1 = some true) && reachesBody eqs K c p.2
+
+/-- The calls that the equalities of `K` make the call `c` the same as: `c` with the other side
+of an equality of `K` that holds in place of its first argument, such as the application of a
+function value that a literal equates with the code of a lambda. -/
+def eqAlts (K : List (SmtTerm × Bool)) (c : SmtTerm) : List SmtTerm :=
+  match smtArgs c with
+  | a :: us => K.filterMap fun p => match p with
+    | (.eq x y, true) =>
+      if x = a then some (spine (smtHead c) (y :: us))
+      else if y = a then some (spine (smtHead c) (x :: us)) else none
+    | _ => none
+  | [] => []
+
+/-- Evaluation goes through the call `c`, under the literals `K` (`reachedBy0`), or through a call
+that `K` makes the same as `c` (`eqAlts`). -/
+def reachedBy (eqs : List Equation) (base : List Term)
+    (alls : List (native_String × SmtType × SmtTerm)) (J : List (SmtTerm × SmtTerm))
+    (K : List (SmtTerm × Bool)) (c : SmtTerm) : Bool :=
+  reachedBy0 eqs base alls J K c || (eqAlts K c).any (reachedBy0 eqs base alls J K)
 
 /-- What the check reads from the steps: the base clauses, the definitions of constants, the
 activation literals with their blockers, and the literals that the base makes known. -/
