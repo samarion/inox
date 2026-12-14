@@ -1322,7 +1322,7 @@ theorem lamApp_spec (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pr
     split at h
     swap
     · exact ih X hw hC hV hk (fun q' hq' => hH q' (List.mem_cons_of_mem _ hq')) c As B ts vs
-        hcx hvT hts (by rw [if_neg hcX]; exact h)
+        hcx hvT hts (by beta_reduce; rw [if_neg hcX]; exact h)
     next hcm =>
     simp only [Bool.and_eq_true, decide_eq_true_eq, Option.isNone_iff_eq_none] at hcm
     obtain ⟨hc0, hcq⟩ := hcm
