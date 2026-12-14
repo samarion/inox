@@ -2186,30 +2186,49 @@ def typesOf : SmtTerm → List SmtType
   | .store a b c | .str_substr a b c => typesOf a ++ typesOf b ++ typesOf c
   | _ => []
 
+mutual
+/-- The type of a function value that the hints name. -/
+def fnTy (tl : List native_String) : FnTy → Ty
+  | .base T => tyOf tl T
+  | .fn as b => .FunctionType (fnTys tl as) (fnTy tl b)
+  | .set a => .SetType (fnTy tl a)
+/-- The types of `fnTy`. -/
+def fnTys (tl : List native_String) : List FnTy → List Ty
+  | [] => []
+  | a :: as => fnTy tl a :: fnTys tl as
+end
+
 /-- The fields of a constructor of the datatype `s`, of index `i`, from the field of index `j`
-on. -/
-def fieldsOfCons (tl : List native_String) (s : native_String) (i : Nat) :
-    SmtDatatypeCons → Nat → List (Id × Ty)
+on. A field that the hints `fh` give a type of function values has that type, whose values the
+script's sort of the field (the integers) codes; the check of the datatypes compares the sorts
+(`dataCheck`). -/
+def fieldsOfCons (tl : List native_String) (fh : List ((native_String × Nat × Nat) × FnTy))
+    (s : native_String) (i : Nat) : SmtDatatypeCons → Nat → List (Id × Ty)
   | .unit, _ => []
-  | .cons U c, j => (fieldName s i j, tyOf tl U) :: fieldsOfCons tl s i c (j + 1)
+  | .cons U c, j =>
+    (fieldName s i j, match fh.lookup (s, i, j) with
+      | some t => fnTy tl t
+      | none => tyOf tl U) :: fieldsOfCons tl fh s i c (j + 1)
 
 /-- The constructors of the datatype `s`, from the constructor of index `i` on. -/
-def ctorsOfDt (tl : List native_String) (s : native_String) :
-    SmtDatatype → Nat → List (Id × List (Id × Ty))
+def ctorsOfDt (tl : List native_String) (fh : List ((native_String × Nat × Nat) × FnTy))
+    (s : native_String) : SmtDatatype → Nat → List (Id × List (Id × Ty))
   | .null, _ => []
-  | .sum c d, i => (ctorName s i, fieldsOfCons tl s i c 0) :: ctorsOfDt tl s d (i + 1)
+  | .sum c d, i => (ctorName s i, fieldsOfCons tl fh s i c 0) :: ctorsOfDt tl fh s d (i + 1)
 
 /-- The datatype `p.1` of the declaration `p.2`, with the names that its constructors and their
-fields are read with. -/
-def dataOfDecl (tl : List native_String) (p : native_String × SmtDatatypeDecl) : Data where
+fields are read with, and the types of function values that the hints `fh` give its fields. -/
+def dataOfDecl (tl : List native_String) (fh : List ((native_String × Nat × Nat) × FnTy))
+    (p : native_String × SmtDatatypeDecl) : Data where
   name := idOf p.1
   decl := p.2
-  ctors := ctorsOfDt tl p.1 (__smtx_dt_resolve (__smtx_dd_lookup p.1 p.2) p.2) 0
+  ctors := ctorsOfDt tl fh p.1 (__smtx_dt_resolve (__smtx_dd_lookup p.1 p.2) p.2) 0
   tuple := tl.contains p.1
 
 /-- The datatypes that the terms `ts` and the sorts `Ts` mention. -/
-def datasOf (tl : List native_String) (ts : List SmtTerm) (Ts : List SmtType) : List Data :=
-  ((ts.flatMap typesOf ++ Ts).flatMap declsOfType).eraseDups.map (dataOfDecl tl)
+def datasOf (tl : List native_String) (fh : List ((native_String × Nat × Nat) × FnTy))
+    (ts : List SmtTerm) (Ts : List SmtType) : List Data :=
+  ((ts.flatMap typesOf ++ Ts).flatMap declsOfType).eraseDups.map (dataOfDecl tl fh)
 
 /-- The datatypes are as the bridge asks (`DataOk`). -/
 def dataCheck (D : List Data) : Bool :=
@@ -2409,17 +2428,6 @@ def resultTy : Nat → SmtType → SmtType
   | n + 1, .FunType _ R => resultTy n R
   | _ + 1, _ => .None
 
-mutual
-/-- The type of a function value that the hints name. -/
-def fnTy (tl : List native_String) : FnTy → Ty
-  | .base T => tyOf tl T
-  | .fn as b => .FunctionType (fnTys tl as) (fnTy tl b)
-  | .set a => .SetType (fnTy tl a)
-/-- The types of `fnTy`. -/
-def fnTys (tl : List native_String) : List FnTy → List Ty
-  | [] => []
-  | a :: as => fnTy tl a :: fnTys tl as
-end
 
 /-- The variables that the hints name as function values, with their types. -/
 def fnVars (tl : List native_String) (fns : FnHints) : List (native_String × Ty) :=
@@ -2663,7 +2671,7 @@ def freeSorts (r : TermSteps) : List SmtType :=
 parameters, its base clauses and its query mention, and those of the sorts of the functions that
 no equation defines (`freeSorts`). -/
 def dataOf (r : TermSteps) : List Data :=
-  datasOf r.tuples
+  datasOf r.tuples r.fns.fields
     ((r.equations.flatMap fun e =>
         __eo_to_smt e.term :: (e.source.map __eo_to_smt).toList) ++
       (r.base ++ r.query).map __eo_to_smt)

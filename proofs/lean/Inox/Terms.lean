@@ -996,6 +996,9 @@ structure FnHints where
   /-- the functions of the script that order the function values of a type, which lambdas capture,
   with the type -/
   ords : List (SmtEval.native_String × FnTy) := []
+  /-- the fields of the datatypes of the script that are function values, by the name of the
+  datatype and the indices of the constructor and of the field, with their types -/
+  fields : List ((SmtEval.native_String × Nat × Nat) × FnTy) := []
   /-- whether the typings of the counterexamples are closed through their unrolling
   (`TypingFold.closeTyping`) -/
   fold : Bool := false

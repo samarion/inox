@@ -263,6 +263,59 @@ partial def appliedFns (apps : List (String × FnTy)) : Logos.Sexp →
       | _ => []
     here ++ items.flatMap (appliedFns apps)
 
+/-- The sexp `t` with the parameters `ps` replaced by the arguments `as`. -/
+partial def substSexp (ps : List String) (as : List Logos.Sexp) : Logos.Sexp → Logos.Sexp
+  | .atom a => match (ps.zip as).lookup a with
+    | some b => b
+    | none => .atom a
+  | .expr items => .expr (items.map (substSexp ps as))
+
+/-- The datatypes of the definitions of the sources, by name: their parameters and, for each
+constructor, the types of its fields. -/
+def sourceDatatypes (items : List Logos.Sexp) : List (String × List String × List (List Logos.Sexp)) :=
+  (items.flatMap fun
+    | .expr (.atom "source-definitions" :: ds) => ds
+    | _ => []).flatMap fun
+      | .expr [.atom "declare-datatypes", .expr heads, .expr bodies] =>
+        (heads.zip bodies).filterMap fun
+          | (.expr (.atom name :: _), body) =>
+            let (ps, cs) := match body with
+              | .expr [.atom "par", .expr ps, .expr cs] =>
+                (ps.filterMap fun | .atom p => some p | _ => none, cs)
+              | .expr cs => ([], cs)
+              | _ => ([], [])
+            some (name, ps, cs.map fun
+              | .expr (_ :: fs) => fs.map fun
+                | .expr [_, ty] => ty
+                | f => f
+              | _ => [])
+          | _ => none
+      | _ => []
+
+/-- The fields of the datatypes of the script that hold function values: for each datatype of
+the script that the table of the solver's symbols gives as an instance of a datatype of the
+sources, the fields of that datatype whose types, with its parameters instantiated, are of
+functions. The script declares these fields as integers, the codes of the function values. -/
+def fieldHints (items : List Logos.Sexp) (sorts : List (Logos.Sexp × String))
+    (symbols : List Logos.Sexp) : List ((SmtEval.native_String × Nat × Nat) × FnTy) :=
+  let dts := sourceDatatypes items
+  let nat (s : String) := s.toList.map Char.toNat
+  symbols.flatMap fun
+    | .expr [.atom name, .atom "sort", _, ty] =>
+      let (src, args) := match ty with
+        | .atom src => (src, [])
+        | .expr (.atom src :: args) => (src, args)
+        | _ => ("", [])
+      match dts.lookup src with
+      | some (ps, cs) =>
+        if ps.length != args.length then [] else
+        (cs.zipIdx.flatMap fun (fs, i) => fs.zipIdx.filterMap fun (f, j) =>
+          match hintTy sorts (substSexp ps args f) with
+          | some (.fn as b) => some ((nat name, i, j), FnTy.fn as b)
+          | _ => none)
+      | none => []
+    | _ => []
+
 /-- The function values of the script, from the certificate's table of the solver's symbols: the
 variables whose type the table gives a sort of functions, and the functions that apply the
 function values of a type. A hint that nothing relies on (`termSteps`). -/
@@ -335,6 +388,7 @@ def fnHints : Logos.Sexp → FnHints
     { vars
       fails
       ords
+      fields := fieldHints items sorts symbols
       apps := symbols.filterMap fun
         | .expr [.atom name, .atom "application", _, ty] => match hintTy sorts ty with
           | some (.fn as b) => some (nat name, .fn as b)
@@ -357,7 +411,7 @@ def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
           (y.toList.map Char.toNat, p.2)
       let steps (fold : Bool) := termSteps checked (tups.map fun s => s.toList.map Char.toNat)
         { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails,
-          ords := named fns.ords, fold, negs }
+          ords := named fns.ords, fields := fns.fields, fold, negs }
       -- the typings of the counterexamples closed through their unrolling where that changes a
       -- source expression and the terms are then checked and in the fragment, and as they are
       -- otherwise
@@ -395,7 +449,8 @@ def read (certificate : Logos.Sexp) (trusted : Bool) (negs : Bool := true) : Rea
   let names := tupleNames certificate
   let fns := fnHints certificate
   (readWith certificate logos accepted [] {} negs,
-    if names.isEmpty && fns.vars.isEmpty && fns.apps.isEmpty && fns.ords.isEmpty then none
+    if names.isEmpty && fns.vars.isEmpty && fns.apps.isEmpty && fns.ords.isEmpty &&
+        fns.fields.isEmpty then none
     else some (readWith certificate logos accepted names fns negs))
 
 /-- What to say where the check takes the equations of lambdas (`lamsOf`): the theorem is then
