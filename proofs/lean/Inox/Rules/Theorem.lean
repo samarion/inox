@@ -43,7 +43,7 @@ variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 exists (`intendedCheck`) and the counterexamples of the query are ones in it, no model where the
 calls and the variables agree with a solution satisfies the query, given that the facts that the
 lemmas of the kinds don't cover (`coveredI`) hold in the intended models. -/
-theorem no_agreeing_model_of_rulesI (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
+theorem no_agreeing_model_of_rulesI (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
@@ -74,10 +74,10 @@ theorem no_agreeing_model_of_rulesI (sound : LogosSound) (hO : O.Sound) (hty : L
       rcases ht with ht | ht
       · exact .inl (by simpa only [Bool.or_eq_true] using ht)
       · exact .inr fun assums hsub =>
-          holds_reachedI hO hty hS hP hEnv hDr hSr hnd hbase hE hEB halls ht
+          holds_reachedI hO hTW hty hS hP hEnv hDr hSr hnd hbase hE hEB halls ht
             (fun a ha => hsub a (List.mem_append_left _ ha)))
     [] r.facts (by simp) (by simpa using hfacts)
-  exact Sources.no_agreeing_model_of_axioms sound hO hty hS hP hEnv hAccept hr hcheck htrust
+  exact Sources.no_agreeing_model_of_axioms sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust
     hapart hin hbase hE halls hcx (by simpa using this)
 
 end Theorem

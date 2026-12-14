@@ -104,21 +104,21 @@ macro "bool_op" : tactic => `(tactic| (
   repeat' (first | (cases hv; done) | (cases hv; trivial) | split at hv)))
 
 section
-variable {O : Oracle} {P : Program} {n : Int}
+variable {O : Oracle} {qa : Question → Bool} {P : Program} {n : Int}
 
-theorem eval_bool_ok' {env : Env} {e : Expr} {b : Bool} (h : eval_bool O P n env e = .Ok b) :
-    eval O P n env e = .Ok (.BoolV b) := by
-  rw [eval_bool] at h
+theorem eval_bool_ok' {env : Env} {e : Expr} {b : Bool} (h : eval_bool_with O qa P true n env e = .Ok b) :
+    eval_with O qa P true n env e = .Ok (.BoolV b) := by
+  rw [eval_bool_with] at h
   split at h
   · rename_i v hv; cases v <;> simp_all
   · cases h
   · cases h
 
 theorem eval_and_ib {env : Env} : ∀ {es : List Expr} {v : Value},
-    eval_and O P n env es = .Ok v → IBV .BooleanType v
-  | [], v, h => by rw [eval_and] at h; cases h; trivial
+    eval_and_with O qa P true n env es = .Ok v → IBV .BooleanType v
+  | [], v, h => by rw [eval_and_with] at h; cases h; trivial
   | e :: rest, v, h => by
-    rw [eval_and] at h
+    rw [eval_and_with] at h
     split at h
     · split at h
       · exact eval_and_ib h
@@ -127,10 +127,10 @@ theorem eval_and_ib {env : Env} : ∀ {es : List Expr} {v : Value},
     · cases h
 
 theorem eval_or_ib {env : Env} : ∀ {es : List Expr} {v : Value},
-    eval_or O P n env es = .Ok v → IBV .BooleanType v
-  | [], v, h => by rw [eval_or] at h; cases h; trivial
+    eval_or_with O qa P true n env es = .Ok v → IBV .BooleanType v
+  | [], v, h => by rw [eval_or_with] at h; cases h; trivial
   | e :: rest, v, h => by
-    rw [eval_or] at h
+    rw [eval_or_with] at h
     split at h
     · split at h
       · cases h; trivial
@@ -141,14 +141,14 @@ theorem eval_or_ib {env : Env} : ∀ {es : List Expr} {v : Value},
 set_option maxHeartbeats 1000000 in
 /-- An expression of the type `T` for `ibTy` has, where it has a value, a value of `T`. -/
 theorem eval_primTy_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T, ibTy Γ e = some T →
-    ∀ tys vs, IBEnv Γ vs → ∀ v, eval O P n (.Env tys vs) e = .Ok v → IBV T v := by
+    ∀ tys vs, IBEnv Γ vs → ∀ v, eval_with O qa P true n (.Env tys vs) e = .Ok v → IBV T v := by
   intro s
   induction s with
   | zero => intro e hs; omega
   | succ s ih =>
     intro e hs Γ T hT tys vs hE v hv
     cases e <;> (try (simp [ibTy] at hT; done)) <;> simp only [ibTy] at hT <;>
-      (try simp at hs) <;> rw [eval] at hv <;> (try simp only [env_vars, env_bind] at hv)
+      (try simp at hs) <;> rw [eval_with] at hv <;> (try simp only [env_vars, env_bind] at hv)
     case succ.Plus a b => int_bin
     case succ.Minus a b => int_bin
     case succ.Times a b => int_bin
@@ -208,7 +208,7 @@ theorem eval_primTy_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T, ibTy Γ 
 environments whose variables of `Γ` have values of their types. -/
 theorem eval_primTy {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (hT : ibTy Γ e = some T)
     {tys : List TypeBinding} {vs : List Binding} (hE : IBEnv Γ vs) {v : Value}
-    (hv : eval O P n (.Env tys vs) e = .Ok v) : IBV T v :=
+    (hv : eval_with O qa P true n (.Env tys vs) e = .Ok v) : IBV T v :=
   eval_primTy_s _ e (Nat.lt_succ_self _) Γ T hT tys vs hE v hv
 end
 
@@ -260,8 +260,8 @@ theorem funPlain_lam {O : Oracle} (hO : O.Sound) {R : InputRead} {Γ : List (Id 
     {vs : List Binding} (hpe : erase_all (O.resolve_all tys (param_types ps)) = erase_all Ts)
     (hU : ibTy (ibCtx (param_ids ps) Ts ++ Γ) b = some (baseTy U)) (hE : IBEnv Γ vs) :
     FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) := by
-  refine ⟨⟨ps, b, _, rfl, by simpa only [env_types] using hpe⟩, fun xs hxs m r hr => ?_⟩
-  rw [apply] at hr
+  refine ⟨⟨ps, b, _, rfl, by simpa only [env_types] using hpe⟩, fun xs hxs qa hqa m r hr => ?_⟩
+  rw [apply_with] at hr
   split at hr
   · cases hr
   split at hr

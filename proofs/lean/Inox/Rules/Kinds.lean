@@ -79,7 +79,7 @@ theorem inv_intended {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {M : Smt
   inv_sem (all := r.fresh) fun st hst => (semOnly_mix_all hst).mpr (hM.2 st hst)
 
 /-- A fact that `reachedI` accepts holds in the intended models of the clauses before it. -/
-theorem holds_reachedI (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem holds_reachedI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r) (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
@@ -98,7 +98,7 @@ theorem holds_reachedI (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   simp only [reachedI, Bool.or_eq_true] at h
   subst hDr hSr
   rcases h with (h | h) | h
-  · exact unreach_sound hO hty hS hP hEnv hC hJ h
+  · exact unreach_sound hO hTW hty hS hP hEnv hC hJ h
   · exact guardedEq_sound hO hty hS hP hC hJ h
   · exact assumed_sound hO hty hS hP hC hEB hJ h
 
