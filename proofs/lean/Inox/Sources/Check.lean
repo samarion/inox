@@ -35,36 +35,39 @@ open Inox.Rules
 
 /-- The call `c` gives a value where the literals `K` have their values, in a model where the
 calls of the starts `starts` that are true give values: `K` makes a start true, and `c` is its
-call or a call that the body of its function reaches, at its arguments (`reachesBody`). -/
-def startedCall (eqs : List Equation) (starts : List (SmtTerm × SmtTerm))
+call or a call that the body of its function reaches, at its arguments (`reachesBody`); or `c` is
+a call that evaluation of a base clause that is the translation of an expression of the query
+that evaluates (`baseEv`) goes through. -/
+def startedCall (eqs : List Equation) (base : List SmtTerm) (starts : List (SmtTerm × SmtTerm))
     (K : List (SmtTerm × Bool)) (c : SmtTerm) : Bool :=
-  starts.any fun q => known K q.1 == some true && (decide (c = q.2) || reachesBody eqs K c q.2)
+  base.any (fun t => reaches K c true t) ||
+    starts.any fun q => known K q.1 == some true && (decide (c = q.2) || reachesBody eqs K c q.2)
 
 /-- `φ` is an instance of one of the defining equations `eqs`, of the function of its left side,
 whose call gives a value where the literals `K` have their values (`startedCall`). -/
-def eqInstS (eqs : List Equation) (starts : List (SmtTerm × SmtTerm))
+def eqInstS (eqs : List Equation) (base : List SmtTerm) (starts : List (SmtTerm × SmtTerm))
     (K : List (SmtTerm × Bool)) (φ : SmtTerm) : Bool :=
   match φ with
-  | .eq lhs rhs => startedCall eqs starts K lhs &&
+  | .eq lhs rhs => startedCall eqs base starts K lhs &&
     eqs.any fun e => eqInstB e (.eq lhs rhs) (smtArgs lhs) && decide (smtHead (lhsOf e) = smtHead lhs)
   | _ => false
 
 /-- `verify`, where an instance of a defining equation is used only where its call gives a value
 (`eqInstS`). -/
-def verifyS (eqs : List Equation) (starts : List (SmtTerm × SmtTerm)) (K : List (SmtTerm × Bool)) :
+def verifyS (eqs : List Equation) (base : List SmtTerm) (starts : List (SmtTerm × SmtTerm)) (K : List (SmtTerm × Bool)) :
     SmtTerm → Bool
   | .imp p q => decide (__smtx_typeof p = .Bool) && decide (__smtx_typeof q = .Bool) &&
-      verifyUnder (fun K' => verifyS eqs starts K' q) K p
-  | φ => red K φ = .Boolean true || eqInstS eqs starts K φ || congEq K φ || setSplit K φ ||
+      verifyUnder (fun K' => verifyS eqs base starts K' q) K p
+  | φ => red K φ = .Boolean true || eqInstS eqs base starts K φ || congEq K φ || setSplit K φ ||
       clash K
 
 /-- The clause `c` holds, under the literals `K`, once the definitions `σ` are substituted in it
 and in the starts. -/
-def srcClauseB (eqs : List Equation) (starts : List (SmtTerm × SmtTerm))
+def srcClauseB (eqs : List Equation) (base : List SmtTerm) (starts : List (SmtTerm × SmtTerm))
     (K : List (SmtTerm × Bool)) (σ : List (SmtEval.native_String × SmtType × SmtTerm))
     (c : Term) : Bool :=
   substB σ (__eo_to_smt c) &&
-    verifyS eqs (starts.map fun q => (subst2 σ q.1, subst2 σ q.2)) K (subst2 σ (__eo_to_smt c))
+    verifyS eqs base (starts.map fun q => (subst2 σ q.1, subst2 σ q.2)) K (subst2 σ (__eo_to_smt c))
 
 /-- The starts whose meaning the intended model gives: those of targets of `Enables` steps, with
 no binder in them or in what the definitions put in their place, and whose call keeps its function
@@ -83,7 +86,7 @@ def sourceFacts (r : TermSteps) : List Term :=
   let eqs := funEqs r
   r.instances.flatMap fun (defs, cs) =>
     let σ := ((defs ++ r.typingCalls).filter ctx.contains).filterMap defBinding
-    cs.filter (srcClauseB eqs (semStarts r σ) K σ)
+    cs.filter (srcClauseB eqs ((baseEv r).map __eo_to_smt) (semStarts r σ) K σ)
 
 /-- Of the facts: how many `sourceFacts` accepts, how many of those `instanceFacts` doesn't accept
 without the equations (`inst0` of the reached check), and how many `instanceFacts` accepts with the

@@ -27,17 +27,19 @@ open Inox.Semantics
 /-! ## `verifyS`, given its instances of the equations -/
 
 section Generic
-variable {eqs : List Equation} {starts : List (SmtTerm × SmtTerm)} {M : SmtModel}
+variable {eqs : List Equation} {base : List SmtTerm} {starts : List (SmtTerm × SmtTerm)}
+  {M : SmtModel}
 
 /-- The instances of the equations that `eqInstS` accepts hold in `M` where the literals have
 their values. -/
-def EqInstOk (eqs : List Equation) (starts : List (SmtTerm × SmtTerm)) (M : SmtModel) : Prop :=
-  ∀ K, KSound M K → ∀ φ, eqInstS eqs starts K φ = true →
+def EqInstOk (eqs : List Equation) (base : List SmtTerm) (starts : List (SmtTerm × SmtTerm))
+    (M : SmtModel) : Prop :=
+  ∀ K, KSound M K → ∀ φ, eqInstS eqs base starts K φ = true →
     __smtx_model_eval M φ = SmtValue.Boolean true
 
-theorem verifyS_base (hty : LogosTyping) (hE : EqInstOk eqs starts M) (hwf : model_wf M)
+theorem verifyS_base (hty : LogosTyping) (hE : EqInstOk eqs base starts M) (hwf : model_wf M)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) (φ : SmtTerm)
-    (hv : (decide (red K φ = SmtTerm.Boolean true) || eqInstS eqs starts K φ ||
+    (hv : (decide (red K φ = SmtTerm.Boolean true) || eqInstS eqs base starts K φ ||
       congEq K φ || setSplit K φ || clash K) = true) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
   simp only [Bool.or_eq_true, decide_eq_true_eq] at hv
@@ -62,9 +64,9 @@ theorem verifyS_base (hty : LogosTyping) (hE : EqInstOk eqs starts M) (hwf : mod
 
 /-- What `verifyS` accepts holds in a model where the literals `K` have their values and the
 instances of the equations that it uses hold. -/
-theorem verifyS_sound (hty : LogosTyping) (hE : EqInstOk eqs starts M) (hwf : model_wf M) :
+theorem verifyS_sound (hty : LogosTyping) (hE : EqInstOk eqs base starts M) (hwf : model_wf M) :
     ∀ (φ : SmtTerm) {K : List (SmtTerm × Bool)}, KSound M K →
-      verifyS eqs starts K φ = true → __smtx_model_eval M φ = SmtValue.Boolean true := by
+      verifyS eqs base starts K φ = true → __smtx_model_eval M φ = SmtValue.Boolean true := by
   intro φ K hK hv
   cases φ
   case imp p q =>
@@ -87,13 +89,13 @@ end Generic
 `σ` binds hold, the literals `K` have their values, and the instances of the equations that it
 uses at the starts with the definitions in place hold. -/
 theorem srcClause_sound (hty : LogosTyping) {eqs : List Equation}
-    {starts : List (SmtTerm × SmtTerm)} {M : SmtModel} (hwf : model_wf M)
+    {base : List SmtTerm} {starts : List (SmtTerm × SmtTerm)} {M : SmtModel} (hwf : model_wf M)
     {σ : List (native_String × SmtType × SmtTerm)}
     (hσ : ∀ e ∈ σ, (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
       M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2)
-    (hE : EqInstOk eqs (starts.map fun q => (subst2 σ q.1, subst2 σ q.2)) M)
+    (hE : EqInstOk eqs base (starts.map fun q => (subst2 σ q.1, subst2 σ q.2)) M)
     {K : List (SmtTerm × Bool)} (hK : KSound M K)
-    {c : Term} (h : srcClauseB eqs starts K σ c = true) :
+    {c : Term} (h : srcClauseB eqs base starts K σ c = true) :
     __smtx_model_eval M (__eo_to_smt c) = SmtValue.Boolean true := by
   simp only [srcClauseB, Bool.and_eq_true] at h
   rw [← eval_subst2 hσ h.1]
@@ -105,16 +107,25 @@ section Started
 variable [FunTyping] [FunCodes]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
+variable (G O P D S) in
+/-- The calls that evaluation of the terms `base` goes through give values, where the literals
+have their values. -/
+def BaseOk (M : SmtModel) (base : List SmtTerm) : Prop :=
+  ∀ t ∈ base, ∀ {K : List (SmtTerm × Bool)}, KSound M K → ∀ {c : SmtTerm},
+    reaches K c true t = true → Called G O P D S M c
+
 /-- A call that `startedCall` accepts gives a value, where the calls of the starts that hold do. -/
 theorem called_of_startedCall (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e)
     {M : SmtModel} (hw : model_wf M) (hcalls : ∀ m, CallsOk G O P D S m M)
+    {base : List SmtTerm} (hB : BaseOk G O P D S M base)
     {starts : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M starts)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : SmtTerm}
-    (h : startedCall eqs starts K c = true) : Called G O P D S M c := by
+    (h : startedCall eqs base starts K c = true) : Called G O P D S M c := by
   simp only [startedCall, List.any_eq_true, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq,
     decide_eq_true_eq] at h
-  obtain ⟨q, hq, hk, hc⟩ := h
+  rcases h with ⟨t, ht, hr⟩ | ⟨q, hq, hk, hc⟩
+  · exact hB t ht hK hr
   have hpar := hJ q hq (hK _ (known_mem hk))
   rcases hc with rfl | hc
   · exact hpar
@@ -125,15 +136,16 @@ where the calls agree and the calls of the starts that hold give values. -/
 theorem eqInstOk_of_inv (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e)
     {M : SmtModel} (hw : model_wf M) (hcalls : ∀ m, CallsOk G O P D S m M)
+    {base : List SmtTerm} (hB : BaseOk G O P D S M base)
     {starts : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M starts) :
-    EqInstOk eqs starts M := by
+    EqInstOk eqs base starts M := by
   intro K hK φ h
   unfold eqInstS at h
   split at h
   · next lhs rhs =>
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at h
     obtain ⟨hst, e, he, hinst, hhead⟩ := h
-    have hcalled := called_of_startedCall hO hty hS hP hE hw hcalls hJ hK hst
+    have hcalled := called_of_startedCall hO hty hS hP hE hw hcalls hB hJ hK hst
     simp only [eqInstB, Bool.and_eq_true, decide_eq_true_eq] at hinst
     obtain ⟨⟨hparams, hb⟩, hsubst⟩ := hinst
     obtain ⟨hσ, htyped⟩ := params_of_paramsB hty hw hparams
@@ -224,7 +236,10 @@ theorem inv_semStarts {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {M : Sm
 /-- The clauses of the instances that `sourceFacts` accepts hold in the intended models where the
 base clauses and the clauses of the fresh-symbol steps hold. -/
 theorem holds_sourceFact (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
+    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
+    {r : TermSteps}
+    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
+      ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e) {M : SmtModel}
     (hM : Intended G O P D S Γ env r M) (hsat : Satisfies M (extend r.base r.fresh))
     {t : Term} (ht : t ∈ sourceFacts r) :
@@ -240,8 +255,15 @@ theorem holds_sourceFact (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     obtain ⟨d, hd, hb⟩ := List.mem_filterMap.mp he
     simp only [List.mem_filter, Std.HashSet.contains_ofList, List.contains_iff_mem] at hd
     exact defBinding_sound hty hsat.1 hb (hsat.2 d hd.2)
+  have hB : BaseOk G O P D S M ((baseEv r).map __eo_to_smt) := by
+    intro t ht K hK' c hr
+    obtain ⟨u, hu, rfl⟩ := List.mem_map.mp ht
+    obtain ⟨e, he, htr, n, v, hv⟩ := hbase u hu
+    rw [htr] at hr
+    exact called_of_reaches hO hty hS hP (call_ty' hO hty hS hP n) he hEnv hv hsat.1 (hM.1.1 n)
+      hM.1.2.1 hK' hr
   exact srcClause_sound hty hsat.1 hσ
-    (eqInstOk_of_inv hO hty hS hP hE hsat.1 hM.1.1 (inv_semStarts hM hσ)) hK hc
+    (eqInstOk_of_inv hO hty hS hP hE hsat.1 hM.1.1 hB (inv_semStarts hM hσ)) hK hc
 
 /-- `no_agreeing_model_of_intended`, with the clauses of the instances that the source check
 accepts (`sourceFacts`) covered: they hold in the intended models (`holds_sourceFact`), so only
@@ -263,7 +285,7 @@ theorem no_agreeing_model_of_sources (sound : LogosSound) (hO : O.Sound) (hty : 
     ∀ M, Agrees G O P D S Γ env M → ¬ Satisfies M r.base :=
   no_agreeing_model_of_intended sound hO hty hS hP hEnv hAccept hr hcheck htrust hapart hin hbase
     hE halls (factsHold_of_except_sub (fun t ht assums hsub M hM hsat =>
-      holds_sourceFact hO hty hS hP hE hM ⟨hsat.1, fun u hu => hsat.2 u (hsub hu)⟩
+      holds_sourceFact hO hty hS hP hEnv hbase hE hM ⟨hsat.1, fun u hu => hsat.2 u (hsub hu)⟩
         (List.contains_iff_mem.mp ht)) (fun _ h => h) hfacts)
 
 end Started
