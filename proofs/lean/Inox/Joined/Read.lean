@@ -1006,6 +1006,15 @@ theorem args_of_intOrBool {O : Oracle} {R : InputRead} {xs : List Value} {Ts : L
     (hT : ∀ T ∈ Ts, intOrBool T = true) : List.Forall₂ (ArgOf O R) xs Ts :=
   args_of_ofTy h fun T hm => intOrBool_isFnTy (hT T hm)
 
+/-- `C` holds of the values of `f` at `xs`, with all answers that agree with determination. -/
+def ResAll (O : Oracle) (P : Program) (f : Value) (xs : List Value) (C : Value → Prop) : Prop :=
+  ∀ qa, O.Consistent qa → ∀ n r, apply_with O qa P true n f xs = .Ok r → C r
+
+/-- `ResAll`, with the oracle's answers. -/
+theorem ResAll.answer {O : Oracle} (hO : O.Sound) {P : Program} {f : Value} {xs : List Value}
+    {C : Value → Prop} (h : ResAll O P f xs C) : ∀ n r, apply O P true n f xs = .Ok r → C r :=
+  fun n r ha => h _ hO.consistent n r (by rwa [apply_with_answer'])
+
 /-- The value `v` is a function value of the type `T` of function values: a closure whose
 parameters have the types of those of `T`, up to their refinements and to what their type
 parameters stand for, that, applied to values of the types of its
@@ -1020,16 +1029,14 @@ def FunTypedE (O : Oracle) (R : InputRead) (E : List Binding) (T : Ty) (v : Valu
   | .FunctionType Ts U => (∃ ps b e, v = .ClosureV ps b e ∧
       erase_all (O.resolve_all (env_types e) (param_types ps)) =
         erase_all (O.resolve_all (env_types (Env.Env [] E)) Ts)) ∧
-    ∀ xs, List.Forall₂ (ArgOf O R) xs Ts → ∀ n r,
-      apply O R.program true n v xs = .Ok r →
+    ∀ xs, List.Forall₂ (ArgOf O R) xs Ts → ResAll O R.program v xs fun r =>
         OfTy R.ctors R.sorts (baseTy U) r ∧
           (O.have_types R.program (Env.Env [] E) xs Ts = true →
             O.has_type R.program (Env.Env [] E) r U = true)
   | .PiType ps U => (∃ qs b e, v = .ClosureV qs b e ∧
       erase_all (O.resolve_all (env_types e) (param_types qs)) =
         erase_params (O.resolve_params (env_types (Env.Env [] E)) ps)) ∧
-    ∀ xs, List.Forall₂ (ArgOf O R) xs (param_types ps) → ∀ n r,
-      apply O R.program true n v xs = .Ok r →
+    ∀ xs, List.Forall₂ (ArgOf O R) xs (param_types ps) → ResAll O R.program v xs fun r =>
         OfTy R.ctors R.sorts (baseTy U) r ∧
           (O.params_have_types R.program (Env.Env [] E) xs ps = true →
             ∃ bs, bind_all (param_ids ps) xs = .Ok bs ∧
@@ -1059,12 +1066,12 @@ def FunPlain (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
   match T with
   | .FunctionType Ts U => (∃ ps b e, v = .ClosureV ps b e ∧
       erase_all (O.resolve_all (env_types e) (param_types ps)) = erase_all Ts) ∧
-    ∀ xs, List.Forall₂ (ArgOf O R) xs Ts → ∀ n r,
-      apply O R.program true n v xs = .Ok r → OfTy R.ctors R.sorts (baseTy U) r ∧
+    ∀ xs, List.Forall₂ (ArgOf O R) xs Ts → ResAll O R.program v xs fun r =>
+      OfTy R.ctors R.sorts (baseTy U) r ∧
         ((∀ T ∈ Ts, intOrBool T = true) → FunInner O R U r)
   | .PiType ps U => (∃ ps b e, v = .ClosureV ps b e) ∧
-    ∀ xs, List.Forall₂ (ArgOf O R) xs (param_types ps) → ∀ n r,
-      apply O R.program true n v xs = .Ok r → OfTy R.ctors R.sorts (baseTy U) r
+    ∀ xs, List.Forall₂ (ArgOf O R) xs (param_types ps) → ResAll O R.program v xs fun r =>
+      OfTy R.ctors R.sorts (baseTy U) r
   | _ => False
 
 /-- A value that Inox gives a type gives it the type without its refinements. -/
@@ -1261,9 +1268,9 @@ theorem funTyped_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.T
   · obtain ⟨ps, b, e, hv, he⟩ := h.1
     simp only [env_types] at he
     rw [Inox.Bridge.resolve_all_empty hO] at he
-    exact ⟨⟨ps, b, e, hv, he⟩, fun xs hxs n r ha => ⟨(h.2 xs hxs n r ha).1,
-      fun hTs => funInner_of hO hTW ((h.2 xs hxs n r ha).2 (have_types_intOrBool hO hTW (args_ofTy hxs) hTs))⟩⟩
-  · exact ⟨closure_of_typed h.1, fun xs hxs n r ha => (h.2 xs hxs n r ha).1⟩
+    exact ⟨⟨ps, b, e, hv, he⟩, fun xs hxs qa hqa n r ha => ⟨(h.2 xs hxs qa hqa n r ha).1,
+      fun hTs => funInner_of hO hTW ((h.2 xs hxs qa hqa n r ha).2 (have_types_intOrBool hO hTW (args_ofTy hxs) hTs))⟩⟩
+  · exact ⟨closure_of_typed h.1, fun xs hxs qa hqa n r ha => (h.2 xs hxs qa hqa n r ha).1⟩
   · exact h.elim
 
 /-- The refinements of a type that Inox gives a value hold of it. -/
@@ -1626,7 +1633,7 @@ theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
     {E : List Binding} (h : FunTypedE O R E T v) : FunPlain O R (plainTy T) v := by
   cases T
   case FunctionType Ts U =>
-    refine ⟨?_, fun xs hxs n r ha => ?_⟩
+    refine ⟨?_, fun xs hxs qa hqa n r ha => ?_⟩
     · obtain ⟨ps, b, e, hv, he⟩ := h.1
       simp only [env_types] at he
       rw [Inox.Bridge.resolve_all_empty hO] at he
@@ -1636,18 +1643,18 @@ theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
       · rw [erase_all_map_baseTy]; exact he
     by_cases hA : isFunArrow (baseTy U) = true
     · simp only [hA, if_true] at hxs ⊢
-      have h1 := plainRes_of (O := O) (h.2 xs hxs n r ha).1
+      have h1 := plainRes_of (O := O) (h.2 xs hxs qa hqa n r ha).1
       exact ⟨h1.1, fun hTs => h1.2 (funInner_of hO hTW
-        (has_type_base hO hTW U ((h.2 xs hxs n r ha).2 (have_types_intOrBool hO hTW (args_ofTy hxs) hTs))))⟩
+        (has_type_base hO hTW U ((h.2 xs hxs qa hqa n r ha).2 (have_types_intOrBool hO hTW (args_ofTy hxs) hTs))))⟩
     · simp only [hA] at hxs ⊢
-      have h1 := plainRes_of (O := O) (h.2 xs (argOfs_of_base hxs) n r ha).1
+      have h1 := plainRes_of (O := O) (h.2 xs (argOfs_of_base hxs) qa hqa n r ha).1
       refine ⟨h1.1, fun _ => ?_⟩
       unfold plainRes
       revert hA
       cases baseTy U <;> simp [isFunArrow, FunInner]
   all_goals first | (simp [FunTyped, FunTypedE] at h; done) | skip
   next ps U =>
-    refine ⟨?_, fun xs hxs n r ha => ?_⟩
+    refine ⟨?_, fun xs hxs qa hqa n r ha => ?_⟩
     · obtain ⟨qs, b, e, hv, he⟩ := h.1
       refine ⟨qs, b, e, hv, ?_⟩
       rw [he]
@@ -1658,11 +1665,11 @@ theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
       · rw [erase_all_map_baseTy]
     by_cases hA : isFunArrow (baseTy U) = true
     · simp only [hA, if_true] at hxs ⊢
-      refine ⟨by rw [baseTy_baseTy]; exact (h.2 xs hxs n r ha).1, fun hTs => ?_⟩
-      obtain ⟨bs, -, ht⟩ := (h.2 xs hxs n r ha).2 (params_have_types_intOrBool hO hTW (args_ofTy hxs) hTs)
+      refine ⟨by rw [baseTy_baseTy]; exact (h.2 xs hxs qa hqa n r ha).1, fun hTs => ?_⟩
+      obtain ⟨bs, -, ht⟩ := (h.2 xs hxs qa hqa n r ha).2 (params_have_types_intOrBool hO hTW (args_ofTy hxs) hTs)
       exact funInner_of hO hTW (has_type_base hO hTW U ht)
     · simp only [hA] at hxs ⊢
-      refine ⟨by rw [baseTy_baseTy]; exact (h.2 xs (argOfs_of_base hxs) n r ha).1, fun _ => ?_⟩
+      refine ⟨by rw [baseTy_baseTy]; exact (h.2 xs (argOfs_of_base hxs) qa hqa n r ha).1, fun _ => ?_⟩
       revert hA
       cases baseTy U <;> simp [isFunArrow, FunInner]
 
@@ -2454,7 +2461,7 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     | ClosureV ps b e =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨⟨hps, hf⟩, -⟩ := h
-      refine ⟨⟨ps, b, e, rfl, hps⟩, fun xs hxs n r ha => ?_⟩
+      refine ⟨⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
       rcases hT with ⟨hTs, hU⟩ | ⟨⟨hC, hTs⟩, hU⟩
       · exact ⟨ofTy_resE hO hTW hU (fht_erased hO hTW hf (have_types_argOf hO hTW hxs hTs) ha),
           fun hht => fht_typed hO hTW hf hht ha⟩
@@ -2477,7 +2484,7 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     | ClosureV ps b e =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨⟨hps, hf⟩, -⟩ := h
-      refine ⟨⟨ps, b, e, rfl, hps⟩, fun xs hxs n r ha => ?_⟩
+      refine ⟨⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
       obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids qs) xs (by
         rw [Inox.Simplified.param_ids_length, ← param_types_len, hxs.length_eq])
       have he := pht_erased hO hTW hf hbs (by
@@ -2763,12 +2770,13 @@ theorem param_ids_map_length (Ts : List Ty) :
 binds the type parameters. -/
 theorem literalOf_typed {O : Oracle} (hO : O.Sound) {P : Program} {U : Ty}
     (hU : baseInhabited U = true) :
-    ∃ r, (∀ fuel vars, eval O P true fuel (.Env [] vars) (literalOf U) = .Ok r) ∧
+    ∃ r, (∀ (qa : Question → Bool) fuel vars,
+        eval_with O qa P true fuel (.Env [] vars) (literalOf U) = .Ok r) ∧
       (∀ Q vars, O.Det (.has_type Q (.Env [] vars) r U) true) ∧
         ∀ Q vars, O.Det (.has_shape Q (.Env [] vars) r U) true := by
   have _ := hO
   cases U <;> simp [baseInhabited] at hU <;>
-    simp only [literalOf, eval, Result.Ok.injEq, exists_eq_left', forall_const] <;>
+    simp only [literalOf, eval_with, Result.Ok.injEq, exists_eq_left', forall_const] <;>
     exact ⟨fun _ _ => Oracle.Det.leaf fun _ _ => rfl, fun _ _ => Oracle.Det.leaf fun _ _ => rfl⟩
 
 mutual
@@ -2785,10 +2793,10 @@ theorem inhabitant_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typi
       simp only [Oracle.rhsWith, decide_eq_true_eq]
       intro vs fuel r'
       simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
-      by_cases ha : apply O P true fuel (.ClosureV (Ts.map (.Param "$x")) (bodyOf U) (.Env [] []))
-          vs = .Ok r'
+      by_cases ha : apply_with O qa P true fuel
+          (.ClosureV (Ts.map (.Param "$x")) (bodyOf U) (.Env [] [])) vs = .Ok r'
       · right
-        simp only [apply] at ha
+        simp only [apply_with] at ha
         split at ha
         · cases ha
         · split at ha
@@ -2803,7 +2811,7 @@ theorem inhabitant_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typi
               have hq := hqa _ _ (ht P vars)
               have hq' := hqa _ _ (hts P vars)
               exact ⟨.inr hq', .inr hq, .inr hq⟩
-            · simp only [bodyOf, hU, Bool.false_eq_true, ↓reduceIte, eval] at ha
+            · simp only [bodyOf, hU, Bool.false_eq_true, ↓reduceIte, eval_with] at ha
               cases ha
           · cases ha
           · cases ha
