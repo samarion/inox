@@ -1,5 +1,4 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.DetClass
 import Inox.Classes
 import Inox.Guarded
 import Inox.Intended
@@ -317,90 +316,6 @@ theorem pk_pair {rho xs : List IdPair} {t u : Expr} (h : pair_expr rho t u = som
   cases t <;> unfold pair_expr at h <;> split at h <;> first | rfl | (exfalso; simp at h)
 
 /-! ## Equivalent questions -/
-
-/-- Environments of the same types whose variables have equivalent values where the match `m` of
-expressions or types pairs them, under some pairing `rho` of their bound variables. -/
-def EnvM (m : List IdPair → Option (List IdPair)) (e1 e2 : Env) : Prop :=
-  ∃ tys v1 v2 rho, e1 = .Env tys v1 ∧ e2 = .Env tys v2 ∧ G rho v1 v2 (m rho)
-
-/-- Environments of the same types, where the match `m` of types succeeds under some pairing of
-their bound variables: the shape of a value at a type reads no variable. -/
-def SEnv (m : List IdPair → Option (List IdPair)) (e1 e2 : Env) : Prop :=
-  ∃ tys v1 v2 rho ps, e1 = .Env tys v1 ∧ e2 = .Env tys v2 ∧ m rho = some ps
-
-/-- Two questions that ask the same of equivalent values, in environments that give equivalent
-values to the variables that their types and expressions read. -/
-inductive QE : Question → Question → Prop where
-  | has_type {P e1 e2 v w t u} : EV v w → EnvM (fun rho => pair_type rho t u) e1 e2 →
-      QE (.has_type P e1 v t) (.has_type P e2 w u)
-  | holds {P e1 e2 p q} : EnvM (fun rho => pair_expr rho p q) e1 e2 →
-      QE (.holds P e1 p) (.holds P e2 q)
-  | fails {P e1 e2 p q} : EnvM (fun rho => pair_expr rho p q) e1 e2 →
-      QE (.fails P e1 p) (.fails P e2 q)
-  | invariant_holds {P f args tenv v w} : EV v w →
-      QE (.invariant_holds P f args tenv v) (.invariant_holds P f args tenv w)
-  | function_has_type {P e1 e2 f g ts us t u} : EV f g →
-      EnvM (fun rho => pair_type rho (.FunctionType ts t) (.FunctionType us u)) e1 e2 →
-      QE (.function_has_type P e1 f ts t) (.function_has_type P e2 g us u)
-  | pi_has_type {P e1 e2 f g ps qs t u} : EV f g →
-      EnvM (fun rho => pair_type rho (.PiType ps t) (.PiType qs u)) e1 e2 →
-      QE (.pi_has_type P e1 f ps t) (.pi_has_type P e2 g qs u)
-  | function_terminates {P e1 e2 f g ts us} : EV f g →
-      EnvM (fun rho => pair_types rho ts us) e1 e2 →
-      QE (.function_terminates P e1 f ts) (.function_terminates P e2 g us)
-  | pi_terminates {P e1 e2 f g ps qs} : EV f g → EnvM (fun rho => pair_params rho ps qs) e1 e2 →
-      QE (.pi_terminates P e1 f ps) (.pi_terminates P e2 g qs)
-  | sigma_has_type {P e1 e2 vs ws ps qs t u} : EVs vs ws →
-      EnvM (fun rho => pair_type rho (.SigmaType ps t) (.SigmaType qs u)) e1 e2 →
-      QE (.sigma_has_type P e1 vs ps t) (.sigma_has_type P e2 ws qs u)
-  | have_types {P e1 e2 vs ws ts us} : EVs vs ws → EnvM (fun rho => pair_types rho ts us) e1 e2 →
-      QE (.have_types P e1 vs ts) (.have_types P e2 ws us)
-  | params_have_types {P e1 e2 vs ws ps qs} : EVs vs ws →
-      EnvM (fun rho => pair_params rho ps qs) e1 e2 →
-      QE (.params_have_types P e1 vs ps) (.params_have_types P e2 ws qs)
-  | all_have_type {P e1 e2 vs ws t u} : EVs vs ws → EnvM (fun rho => pair_type rho t u) e1 e2 →
-      QE (.all_have_type P e1 vs t) (.all_have_type P e2 ws u)
-  | bag_has_type {P e1 e2 xs ys t u} : EB xs ys → EnvM (fun rho => pair_type rho t u) e1 e2 →
-      QE (.bag_has_type P e1 xs t) (.bag_has_type P e2 ys u)
-  | map_has_type {P e1 e2 xs ys t u t' u'} : EM xs ys →
-      EnvM (fun rho => pair_type rho (.MapType t u) (.MapType t' u')) e1 e2 →
-      QE (.map_has_type P e1 xs t u) (.map_has_type P e2 ys t' u')
-  | has_shape {P e1 e2 v w t u} : EV v w → SEnv (fun rho => pair_type rho t u) e1 e2 →
-      QE (.has_shape P e1 v t) (.has_shape P e2 w u)
-  | function_has_shape {P e1 e2 f g ts us t u} : EV f g →
-      SEnv (fun rho => pair_type rho (.FunctionType ts t) (.FunctionType us u)) e1 e2 →
-      QE (.function_has_shape P e1 f ts t) (.function_has_shape P e2 g us u)
-  | have_shapes {P e1 e2 vs ws ts us} : EVs vs ws → SEnv (fun rho => pair_types rho ts us) e1 e2 →
-      QE (.have_shapes P e1 vs ts) (.have_shapes P e2 ws us)
-  | all_have_shape {P e1 e2 vs ws t u} : EVs vs ws → SEnv (fun rho => pair_type rho t u) e1 e2 →
-      QE (.all_have_shape P e1 vs t) (.all_have_shape P e2 ws u)
-  | bag_has_shape {P e1 e2 xs ys t u} : EB xs ys → SEnv (fun rho => pair_type rho t u) e1 e2 →
-      QE (.bag_has_shape P e1 xs t) (.bag_has_shape P e2 ys u)
-  | map_has_shape {P e1 e2 xs ys t u t' u'} : EM xs ys →
-      SEnv (fun rho => pair_type rho (.MapType t u) (.MapType t' u')) e1 e2 →
-      QE (.map_has_shape P e1 xs t u) (.map_has_shape P e2 ys t' u')
-  | assumption_holds {P e1 e2 p q} : EV (.PropV p e1) (.PropV q e2) →
-      QE (.assumption_holds P e1 p) (.assumption_holds P e2 q)
-  | assumption_fails {P e1 e2 p q} : EV (.PropV p e1) (.PropV q e2) →
-      QE (.assumption_fails P e1 p) (.assumption_fails P e2 q)
-  | prop_holds {P e1 e2 p q} : EV (.PropV p e1) (.PropV q e2) →
-      QE (.prop_holds P e1 p) (.prop_holds P e2 q)
-  | prop_fails {P e1 e2 p q} : EV (.PropV p e1) (.PropV q e2) →
-      QE (.prop_fails P e1 p) (.prop_fails P e2 q)
-  | ext_equal {P a a' b b'} : EV a a' → EV b b' → QE (.ext_equal P a b) (.ext_equal P a' b')
-
-/-- The equivalence of questions: the least that holds of equivalent questions. -/
-def SQ (q q' : Question) : Prop := q = q' ∨ Gen QE q q'
-
-theorem sq_equivalence : Equivalence SQ where
-  refl _ := .inl rfl
-  symm
-    | .inl h => .inl h.symm
-    | .inr h => .inr (.symm h)
-  trans
-    | .inl h, h' => h ▸ h'
-    | .inr h, .inl h' => h' ▸ .inr h
-    | .inr h, .inr h' => .inr (.trans h h')
 
 /-! ## Shapes of equivalent values -/
 

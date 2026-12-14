@@ -129,7 +129,7 @@ theorem piNamesD_spec {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingW
     subst h
     cases as with
     | nil =>
-      exact ⟨fun _ _ => (by (rw [hO.params_have_types] <;> try (first | twf | rfl))),
+      exact ⟨fun _ _ => (by (rw [(hTW.so hO).params_have_types] <;> try (first | twf | rfl))),
         fun _ _ h => (by cases h)⟩
     | cons _ _ => simp at hl
   | _, .Param z T :: ps, d, [], h, _, hl, _, _ => by simp at hl

@@ -37,7 +37,7 @@ theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
   rcases hT with ⟨As, W, rfl⟩ | ⟨qs, W, rfl⟩
   · simp only [erase, Ty.FunctionType.injEq] at he
     obtain ⟨hA, hW⟩ := he
-    (rw [hO.has_type] at h <;> try twf)
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
     cases v with
     | ClosureV ps b e =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
@@ -52,7 +52,7 @@ theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
     | _ => simp at h
   · simp only [erase, Ty.FunctionType.injEq] at he
     obtain ⟨hA, hW⟩ := he
-    (rw [hO.has_type] at h <;> try twf)
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
     cases v with
     | ClosureV ps b e =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h

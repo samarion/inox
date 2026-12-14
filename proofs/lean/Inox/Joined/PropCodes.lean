@@ -166,7 +166,7 @@ theorem abase_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} (hTW : O.Ty
       (by rw [erase_all_base hB]; exact hvs)
     have hA := args_of_ofTy (O := O) (R := R) hof (fun T hT => by
       have := hTs T hT; cases T <;> simp_all [intOrBool, isFnTy])
-    have := (hr vs hA _ hO.consistent n a (by rw [apply_with_answer']; exact ha)).1
+    have := (hr vs hA _ hTW.consistentC n a (by rw [apply_with_answer']; exact ha)).1
     cases U <;> simp only [intOrBool, Bool.false_eq_true] at hU <;> simp only [baseTy] at this <;>
       cases this <;> trivial
 
@@ -187,7 +187,7 @@ theorem rt_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} (hTW : O.Typin
     (by rw [erase_all_base hB]; exact hvs)
   have hA := args_of_ofTy (O := O) (R := R) hof (fun T hT => by
     have := hTs T hT; cases T <;> simp_all [intOrBool, isFnTy])
-  have := (hr vs hA _ hO.consistent n a (by rw [apply_with_answer']; exact ha)).1
+  have := (hr vs hA _ hTW.consistentC n a (by rw [apply_with_answer']; exact ha)).1
   cases U <;> simp only [intOrBool, Bool.false_eq_true] at hU <;> simp only [baseTy] at this <;>
     cases this
   · exact .inl ⟨rfl, _, rfl⟩

@@ -42,7 +42,7 @@ theorem has_type_adt_resolved {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O
       split at hr
       · next b u uenv hl =>
         have hs := lookup_type_size2 hl
-        (rw [hO.has_type] at h <;> try twf)
+        (rw [(hTW.so hO).has_type] at h <;> try twf)
         simp only [hl] at h
         exact has_type_adt_resolved hO hTW m u (.Env uenv []) v
           (by

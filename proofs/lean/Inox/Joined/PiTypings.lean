@@ -148,12 +148,12 @@ theorem fn_ref_holds {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingW
     (hT : O.has_type Ps env f (.FunctionType [A] (.RefinementType r U p)) = true)
     (hA : O.has_type Ps env a A = true) (ha : apply O Ps true fuel f [a] = .Ok res) :
     O.holds Ps (env_bind env r res) p = true := by
-  (rw [hO.has_type] at hT <;> try twf)
+  (rw [(hTW.so hO).has_type] at hT <;> try twf)
   cases f with
   | ClosureV ps b e =>
     simp only [Bool.and_eq_true] at hT
     obtain ⟨⟨-, hf⟩, -⟩ := hT
-    (rw [hO.function_has_type] at hf <;> try twf)
+    (rw [(hTW.so hO).function_has_type] at hf <;> try twf)
     simp only [decide_eq_true_eq] at hf
     have hAs : O.have_types Ps env [a] [A] = true :=
       hTW.have_types_cons_up hO hA (hO.have_types_of_det Oracle.Det.have_types_nil)
@@ -161,7 +161,7 @@ theorem fn_ref_holds {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingW
     simp only [ha, hAs, decide_true, Bool.not_true, Bool.false_or,
       Bool.and_eq_true] at this
     have h2 := this.2.2
-    (rw [hO.has_type] at h2 <;> try twf)
+    (rw [(hTW.so hO).has_type] at h2 <;> try twf)
     simp only [Bool.and_eq_true] at h2
     exact h2.2
   | _ => simp at hT
@@ -175,12 +175,12 @@ theorem pi_ref_holds {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingW
     (hT : O.has_type Ps (.Env tys vars) f (.PiType [.Param y A] (.RefinementType r U p)) = true)
     (hA : O.has_type Ps (.Env tys vars) a A = true) (ha : apply O Ps true fuel f [a] = .Ok res) :
     O.holds Ps (.Env tys (.Binding r res :: .Binding y a :: vars)) p = true := by
-  (rw [hO.has_type] at hT <;> try twf)
+  (rw [(hTW.so hO).has_type] at hT <;> try twf)
   cases f with
   | ClosureV ps b e =>
     simp only [Bool.and_eq_true] at hT
     obtain ⟨⟨-, hf⟩, -⟩ := hT
-    (rw [hO.pi_has_type] at hf <;> try twf)
+    (rw [(hTW.so hO).pi_has_type] at hf <;> try twf)
     simp only [decide_eq_true_eq] at hf
     have hAs : O.params_have_types Ps (.Env tys vars) [a] [.Param y A] = true :=
       hTW.params_cons_up hO hA (hO.params_of_det Oracle.Det.params_nil)
@@ -190,7 +190,7 @@ theorem pi_ref_holds {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingW
     simp only [ha, hAs, hbs, decide_true, Bool.not_true, Bool.false_or,
       Bool.and_true, Bool.and_eq_true] at this
     have h2 := this.2.2
-    (rw [hO.has_type] at h2 <;> try twf)
+    (rw [(hTW.so hO).has_type] at h2 <;> try twf)
     simp only [Bool.and_eq_true] at h2
     simpa [env_bind, env_types, env_vars, append_env] using h2.2
   | _ => simp at hT
@@ -222,7 +222,7 @@ theorem piExpr_holds (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S
   | none =>
     have hT' := piRef_none hpr; subst hT'
     have hh := fn_ref_holds hO hTW hT hA happ
-    (rw [hO.holds _ _ _ (hTW.wf hh)] at hh)
+    (rw [(hTW.so hO).holds _ _ _ (hTW.wf hh)] at hh)
     simp only [decide_eq_true_eq, Bool.and_eq_true] at hh
     obtain ⟨f0, w0, hf0, hw0⟩ := hh
     have hf1 : eval O Ps true f0 (.Env tys (.Binding r r0 :: .Binding x v :: vars)) p = .Ok w0 := by
@@ -241,7 +241,7 @@ theorem piExpr_holds (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S
     have hax' : a ≠ x := fun h => hax (by rw [h])
     have hT' := piRef_some hpr; subst hT'
     have hh := pi_ref_holds hO hTW hT hA happ
-    (rw [hO.holds _ _ _ (hTW.wf hh)] at hh)
+    (rw [(hTW.so hO).holds _ _ _ (hTW.wf hh)] at hh)
     simp only [decide_eq_true_eq, Bool.and_eq_true] at hh
     obtain ⟨f0, w0, hf0, hw0⟩ := hh
     have hf1 : eval O Ps true f0

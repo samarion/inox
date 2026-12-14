@@ -119,14 +119,14 @@ theorem good_of_typed (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : E
   unfold Good
   split
   · exact (has_type_int hO P env v).1 ht
-  · (rw [hO.has_type] at ht <;> try twf)
+  · (rw [(hTW.so hO).has_type] at ht <;> try twf)
     cases v <;> first | exact ⟨_, rfl⟩ | simp at ht
-  · (rw [hO.has_type] at ht <;> try twf)
+  · (rw [(hTW.so hO).has_type] at ht <;> try twf)
     cases v <;> try simp at ht
     rename_i t xs
     refine ⟨t, xs, rfl, ?_⟩
     obtain ⟨f, hf⟩ := ht.2.2
-    exact canon_of_typed hO (keyEq_int hO P) (fun w hw => (has_type_int hO P env w).1 hw) (hTW (.bag_has_type _ _ _ _) (by simp [Question.IsExt]) ht.2.1)
+    exact canon_of_typed hO hTW (keyEq_int hO P) (fun w hw => (has_type_int hO P env w).1 hw)
       ht.2.1 hf
   · trivial
 
@@ -305,7 +305,7 @@ theorem elems_int (hO : O.Sound) {N : Inox.Bags.Names} {P : Program} (hTW : O.Ty
         (y := N.T) (by simp [bind_types, env_types, lookup_type])
         (Oracle.Det.leaf (β := prim_has_type v .IntegerType) fun _ _ => rfl)⟩ ?_
       cases rest <;> wf_leaf
-  rw [hO.params_have_types _ _ _ _ hw]
+  rw [(hTW.so hO).params_have_types _ _ _ _ hw]
   cases vs with
   | nil => simp
   | cons v rest =>
@@ -313,7 +313,7 @@ theorem elems_int (hO : O.Sound) {N : Inox.Bags.Names} {P : Program} (hTW : O.Ty
     rw [chain_has_type hO (fun _ _ => by wf_leaf) (has_type_int_env hO P) (.step (N := N) .base) bs v]
     cases rest with
     | nil =>
-      (rw [hO.params_have_types] <;> try (first | twf | rfl))
+      (rw [(hTW.so hO).params_have_types] <;> try (first | twf | rfl))
       simp only [Bool.and_true]
       constructor
       · intro h
@@ -322,7 +322,7 @@ theorem elems_int (hO : O.Sound) {N : Inox.Bags.Names} {P : Program} (hTW : O.Ty
         cases hw
         exact (has_type_int hO P _ v).2 hi
     | cons w rest =>
-      (rw [hO.params_have_types] <;> try (first | twf | rfl))
+      (rw [(hTW.so hO).params_have_types] <;> try (first | twf | rfl))
       simp
 
 theorem elem_int {t : Ty} (h : (match t with | .IntegerType => true | _ => false) = true) :

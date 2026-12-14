@@ -70,8 +70,9 @@ section Gfp
 
 variable (O)
 
-/-- The extensional equalities that aren't well-founded. -/
-def ExtOpen (q : Question) : Prop := q.IsExt ∧ ¬O.WF q
+/-- The extensional equalities that answers which answer equivalent questions alike don't
+determine. -/
+def ExtOpen (q : Question) : Prop := q.IsExt ∧ ¬O.WFC q
 
 open Classical in
 /-- The oracle's answers, but `true` to the extensional equalities of `S` that aren't
@@ -118,26 +119,81 @@ theorem extCoh_rest {q : Question} (hq : ¬q.IsExt) : extCoh O q = O.answer q :=
   have : ¬ExtOpen O q := fun h => hq h.1
   simp only [extCoh, extAns, this, if_false]
 
-theorem extCoh_consistent (hO : O.Sound) : O.Consistent (extCoh O) := by
+/-- Equivalent questions are both extensional equalities or neither. -/
+theorem sq_isExt {r r' : Question} (h : QEquiv.SQ r r') : r.IsExt ↔ r'.IsExt := by
+  rcases h with rfl | h
+  · exact Iff.rfl
+  induction h with
+  | step h => cases h <;> simp [Question.IsExt]
+  | symm _ ih => exact ih.symm
+  | trans _ _ ih1 ih2 => exact ih1.trans ih2
+
+section
+variable {P' : Program} (hT : O.TypingWF P')
+include hT
+
+theorem wfc_sq {r r' : Question} (h : QEquiv.SQ r r') (hw : O.WFC r) : O.WFC r' :=
+  let ⟨β, hd⟩ := hw
+  ⟨β, hd.inv hT.rhs_sq h⟩
+
+theorem extOpen_sq {r r' : Question} (h : QEquiv.SQ r r') : ExtOpen O r ↔ ExtOpen O r' :=
+  ⟨fun ⟨hx, hw⟩ => ⟨(sq_isExt h).1 hx, fun hw' => hw (wfc_sq hT (QEquiv.sq_equivalence.symm h) hw')⟩,
+    fun ⟨hx, hw⟩ => ⟨(sq_isExt h).2 hx, fun hw' => hw (wfc_sq hT h hw')⟩⟩
+
+/-- The answers of the greatest fixed point are those that determination by answers that answer
+equivalent questions alike gives. -/
+theorem extCoh_detC : ∀ r γ, O.DetC QEquiv.SQ r γ → extCoh O r = γ := by
   intro r γ h
   have : ¬ExtOpen O r := fun ho => ho.2 ⟨γ, h⟩
   simp only [extCoh, extAns, this, if_false]
-  exact hO.det h
+  exact hT.detC r γ h
 
-/-- With answers that agree with determination, a well-founded question has the answer of its
-definition. -/
-theorem rhs_of_consistent {qa : Question → Bool} (hqa : O.Consistent qa) {q : Question} {β : Bool}
-    (h : O.Det q β) : O.rhsWith qa q = β := by
-  obtain ⟨E, hE, _, hs⟩ := h.unfold
-  exact hs qa fun r γ e => hqa r γ (hE r γ e)
+theorem extCoh_consistent : O.Consistent (extCoh O) :=
+  fun r γ h => extCoh_detC hT r γ (hT.detC_of_det h)
+
+/-- The answers with `true` to the open extensional equalities of a set closed under the
+equivalence of questions answer equivalent questions alike. -/
+theorem extAns_respecting {S : Question → Prop}
+    (hS : ∀ r r', QEquiv.SQ r r' → S r → S r') : Respecting QEquiv.SQ (extAns O S) := by
+  intro r r' h
+  unfold extAns
+  by_cases ho : ExtOpen O r
+  · have ho' := (extOpen_sq hT h).1 ho
+    rw [if_pos ho, if_pos ho']
+    exact decide_eq_decide.2 ⟨hS r r' h, hS r' r (QEquiv.sq_equivalence.symm h)⟩
+  · have ho' : ¬ExtOpen O r' := fun h' => ho ((extOpen_sq hT h).2 h')
+    rw [if_neg ho, if_neg ho']
+    exact hT.respecting r r' h
+
+/-- The greatest fixed point is closed under the equivalence of questions. -/
+theorem extGfp_sq {r r' : Question} (h : QEquiv.SQ r r') (hr : extGfp O r) : extGfp O r' := by
+  let S' : Question → Prop := fun q => ∃ r0, extGfp O r0 ∧ QEquiv.SQ r0 q
+  have hS' : ∀ q q', QEquiv.SQ q q' → S' q → S' q' :=
+    fun q q' hq ⟨r0, h0, hs⟩ => ⟨r0, h0, QEquiv.sq_equivalence.trans hs hq⟩
+  have hle : ∀ q, extGfp O q → S' q := fun q hq => ⟨q, hq, QEquiv.sq_equivalence.refl q⟩
+  have hpost : ExtPost O S' := by
+    rintro q ⟨r0, h0, hs⟩
+    obtain ⟨ho, hrhs⟩ := extPost_gfp _ h0
+    refine ⟨(extOpen_sq hT hs).1 ho, ?_⟩
+    rw [← hT.rhs_sq r0 q _ hs (extAns_respecting hT hS')]
+    exact rhs_extAns_mono hle ho.1 hrhs
+  exact ⟨S', hpost, ⟨r, hr, h⟩⟩
+
+/-- The answers of the greatest fixed point answer equivalent questions alike. -/
+theorem extCoh_respecting : Respecting QEquiv.SQ (extCoh O) :=
+  extAns_respecting hT fun _ _ h hr => extGfp_sq hT h hr
+
+end
 
 /-- The answers of the greatest fixed point are those of the definitions of the extensional
 equalities. -/
-theorem extCoh_coherent (hO : O.Sound) (P : Program) (a b : Value) :
+theorem extCoh_coherent {P' : Program} (hT : O.TypingWF P') (P : Program) (a b : Value) :
     extCoh O (.ext_equal P a b) = O.rhsWith (extCoh O) (.ext_equal P a b) := by
-  by_cases hw : O.WF (.ext_equal P a b)
+  by_cases hw : O.WFC (.ext_equal P a b)
   · obtain ⟨β, h⟩ := hw
-    rw [extCoh_consistent hO _ _ h, rhs_of_consistent (extCoh_consistent hO) h]
+    obtain ⟨E, hE, _, hs⟩ := h.unfold
+    rw [extCoh_detC hT _ _ h,
+      hs _ (extCoh_respecting hT) fun r γ e => extCoh_detC hT r γ (hE r γ e)]
   · have ho : ExtOpen O (.ext_equal P a b) := ⟨trivial, hw⟩
     by_cases hg : extGfp O (.ext_equal P a b)
     · have hv : extCoh O (.ext_equal P a b) = true := by
@@ -165,22 +221,6 @@ end Gfp
 def Oracle.ExtCoherent (O : Oracle) : Prop :=
   ∀ P a b, O.answer (.ext_equal P a b) = O.rhsWith O.answer (.ext_equal P a b)
 
-/-- Each sound oracle has a sound variant, with the same answers to the questions other than
-extensional equalities, whose answers to extensional equalities are those of their
-definitions. -/
-theorem Oracle.Sound.extCoherent (hO : O.Sound) :
-    ∃ qa : Question → Bool, (O.withAnswers qa).Sound ∧ (O.withAnswers qa).ExtCoherent ∧
-      ∀ q, ¬q.IsExt → qa q = O.answer q := by
-  refine ⟨extCoh O, ?_, ?_, fun q hq => extCoh_rest hq⟩
-  · refine Oracle.Sound.of_answer (Oracle.soundRest_withAnswers hO.toSoundRest _) ?_
-    intro q ⟨β, h⟩
-    rw [Oracle.answer_withAnswers, Oracle.rhsWith_withAnswers]
-    rw [Oracle.det_withAnswers] at h
-    rw [extCoh_consistent hO _ _ h, rhs_of_consistent (extCoh_consistent hO) h]
-  · intro P a b
-    rw [Oracle.answer_withAnswers, Oracle.rhsWith_withAnswers]
-    exact extCoh_coherent hO P a b
-
 end Inox.Semantics
 
 namespace Inox.Semantics
@@ -195,24 +235,29 @@ theorem Oracle.extVariant_answer {q : Question} (hq : ¬q.IsExt) :
     O.extVariant.answer q = O.answer q := by
   rw [Oracle.extVariant, Oracle.answer_withAnswers, extCoh_rest hq]
 
-theorem Oracle.extVariant_sound (hO : O.Sound) : O.extVariant.Sound := by
-  unfold Oracle.extVariant
-  refine Oracle.Sound.of_answer (Oracle.soundRest_withAnswers hO.toSoundRest _) ?_
-  intro q ⟨β, h⟩
-  rw [Oracle.answer_withAnswers, Oracle.rhsWith_withAnswers]
-  rw [Oracle.det_withAnswers] at h
-  rw [extCoh_consistent hO _ _ h, rhs_of_consistent (extCoh_consistent hO) h]
+theorem Oracle.extVariant_typingWF {P : Program} (hT : O.TypingWF P) :
+    O.extVariant.TypingWF P where
+  rhs_sq := by rw [Oracle.extVariant, Oracle.rhsWith_withAnswers]; exact hT.rhs_sq
+  respecting := by rw [Oracle.extVariant, Oracle.answer_withAnswers]; exact extCoh_respecting hT
+  detC := by
+    rw [Oracle.extVariant, Oracle.answer_withAnswers, Oracle.detC_withAnswers]
+    exact extCoh_detC hT
+  true_detC q hq h := by
+    rw [Oracle.extVariant_answer hq] at h
+    rw [Oracle.extVariant, Oracle.detC_withAnswers]
+    exact hT.true_detC q hq h
 
-theorem Oracle.extVariant_extCoherent (hO : O.Sound) : O.extVariant.ExtCoherent := by
+/-- The variant is sound. -/
+theorem Oracle.extVariant_sound (hO : O.Sound) {P : Program} (hT : O.TypingWF P) :
+    O.extVariant.Sound :=
+  (Oracle.extVariant_typingWF hT).toSound (Oracle.soundRest_withAnswers hO.toSoundRest _)
+
+/-- The variant answers the extensional equalities as their definitions do. -/
+theorem Oracle.extVariant_extCoherent {P : Program} (hT : O.TypingWF P) :
+    O.extVariant.ExtCoherent := by
   intro P a b
   rw [Oracle.extVariant, Oracle.answer_withAnswers, Oracle.rhsWith_withAnswers]
-  exact extCoh_coherent hO P a b
-
-theorem Oracle.extVariant_typingWF {P : Program} (hT : O.TypingWF P) : O.extVariant.TypingWF P := by
-  intro q hq h
-  rw [Oracle.extVariant_answer hq] at h
-  obtain ⟨β, hd⟩ := hT q hq h
-  exact ⟨β, by rw [Oracle.extVariant, Oracle.det_withAnswers]; exact hd⟩
+  exact extCoh_coherent hT P a b
 
 theorem Oracle.extVariant_respects (hR : O.Respects) : O.extVariant.Respects := by
   have hh : ∀ P env p, O.extVariant.assumption_holds P env p = O.assumption_holds P env p :=

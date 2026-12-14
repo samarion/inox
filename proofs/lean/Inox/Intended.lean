@@ -6,10 +6,11 @@ import Inox.Founded
 # The oracle of the semantics
 
 The theorems about certificates hold of any oracle that answers as the semantics defines
-(`Oracle.Sound`), alike on equivalent values (`Oracle.Respects`), and `true` only to well-founded
+(`Oracle.Sound`), alike on equivalent values (`Oracle.Respects`), and `true` only to determined
 questions (`Oracle.TypingWF`). This module builds the oracle that the semantics means,
-`Oracle.intended`, and proves that it has the three (`Oracle.intended_sound`,
-`Oracle.intended_respects`, `Oracle.intended_typingWF`), so that they are not hypotheses.
+`Oracle.intended`, and `IntendedClass.lean` proves that it has the three
+(`Oracle.intended_sound`, `Oracle.intended_respects`, `Oracle.intended_typingWF`), so that they
+are not hypotheses.
 
 The functions of the oracle that aren't questions are the equality of values, the lookups in
 sets, bags and maps that it makes, and the resolution of type parameters. The semantics doesn't
@@ -20,7 +21,7 @@ large), with the custom equalities called through oracles of smaller fuels (`Int
 What makes this the oracle that the semantics defines (`Oracle.base_soundRest`) is that
 evaluation at a fuel reads the oracle only at the fuels up to it (`eval_agree`), and a call
 evaluates below its fuel. Its answers to the questions are those that their definitions determine
-(`Oracle.detAnswer`), as `Founded.lean` has it.
+with answers that answer equivalent questions alike (`Oracle.detCAnswer`).
 
 It answers alike on equivalent values by induction on the fuel (`Oracle.base_respects`): a
 custom equality at a fuel evaluates below it, where an oracle that agrees with it answers alike,
@@ -1234,13 +1235,11 @@ theorem Oracle.base_respects : Oracle.base.Respects :=
 /-! ## The oracle of the semantics -/
 
 /-- The oracle of the semantics: its functions that aren't questions are those that the semantics
-defines (`Oracle.base`), and it answers each question as its definition determines, `false` where
-its definition determines no answer (`Oracle.detAnswer`). -/
-noncomputable def Oracle.intended : Oracle := Oracle.base.withAnswers Oracle.base.detAnswer
-
-/-- The oracle of the semantics answers as the semantics defines. -/
-theorem Oracle.intended_sound : Oracle.intended.Sound :=
-  Oracle.sound_detAnswer Oracle.base_soundRest
+defines (`Oracle.base`), and it answers each question as its definition determines with answers
+that answer equivalent questions alike, `false` where that determines no answer
+(`Oracle.detCAnswer`). `IntendedClass.lean` proves that it answers as the semantics defines. -/
+noncomputable def Oracle.intended : Oracle :=
+  Oracle.base.withAnswers (Oracle.base.detCAnswer QEquiv.SQ)
 
 /-- A chain of equivalences joins with a chain from its end. -/
 theorem equiv_chain_trans {a b c : Value} {vs ws : List Value} (h1 : equiv_chain a vs b = true)
@@ -1278,55 +1277,6 @@ theorem Oracle.detAnswer_of_rhs {O : Oracle} {q q' : Question}
   · have h' : ¬∃ β, O.Det q' β := fun ⟨β, hb⟩ => h ⟨β, hb.of_rhs fun qa => (e qa).symm⟩
     unfold Oracle.detAnswer
     rw [dif_neg h, dif_neg h']
-
-/-- The oracle of the semantics decides the assumptions of equivalent propositions alike: their
-definitions range over the same class of propositions. -/
-theorem Oracle.intended_respects_assumption : ∀ P env p env2 q,
-    respects_assumption Oracle.intended P env p env2 q = true := by
-  intro P env p env2 q
-  simp only [respects_assumption, Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true,
-    decide_eq_true_eq]
-  by_cases hpq : equiv_value (.PropV p env) (.PropV q env2) = true
-  · right
-    have hc := equiv_chain_class hpq
-    refine ⟨?_, ?_⟩
-    · show Oracle.base.detAnswer (.assumption_holds P env p) =
-        Oracle.base.detAnswer (.assumption_holds P env2 q)
-      refine (Oracle.detAnswer_of_rhs fun qa => ?_).symm
-      simp only [Oracle.rhsWith, decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq]
-      constructor
-      · rintro ⟨vs, e2, q2, n, v, hv, rest⟩
-        obtain ⟨ws, hw⟩ := (hc (.PropV q2 e2)).2 ⟨vs, hv⟩
-        exact ⟨ws, e2, q2, n, v, hw, rest⟩
-      · rintro ⟨vs, e2, q2, n, v, hv, rest⟩
-        obtain ⟨ws, hw⟩ := (hc (.PropV q2 e2)).1 ⟨vs, hv⟩
-        exact ⟨ws, e2, q2, n, v, hw, rest⟩
-    · show Oracle.base.detAnswer (.assumption_fails P env p) =
-        Oracle.base.detAnswer (.assumption_fails P env2 q)
-      refine (Oracle.detAnswer_of_rhs fun qa => ?_).symm
-      simp only [Oracle.rhsWith, decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq]
-      constructor
-      · rintro ⟨vs, e2, q2, n, v, hv, rest⟩
-        obtain ⟨ws, hw⟩ := (hc (.PropV q2 e2)).2 ⟨vs, hv⟩
-        exact ⟨ws, e2, q2, n, v, hw, rest⟩
-      · rintro ⟨vs, e2, q2, n, v, hv, rest⟩
-        obtain ⟨ws, hw⟩ := (hc (.PropV q2 e2)).1 ⟨vs, hv⟩
-        exact ⟨ws, e2, q2, n, v, hw, rest⟩
-  · left; simpa using hpq
-
-/-- The oracle of the semantics answers alike on equivalent values. -/
-theorem Oracle.intended_respects : Oracle.intended.Respects :=
-  ⟨Oracle.base_respects.value_eq, Oracle.base_respects.set_contains, Oracle.base_respects.subset,
-    Oracle.base_respects.bag_get, Oracle.base_respects.map_get, Oracle.intended_respects_assumption⟩
-
-/-- The oracle of the semantics answers `true` only to well-founded questions. -/
-theorem Oracle.intended_typingWF (P : Program) : Oracle.intended.TypingWF P :=
-  Oracle.typingWF_detAnswer P
-
-/-- An oracle has the three properties that the theorems take of theirs. -/
-theorem Oracle.exists_sound_respects :
-    ∃ O : Oracle, O.Sound ∧ O.Respects ∧ ∀ P, O.TypingWF P :=
-  ⟨_, Oracle.intended_sound, Oracle.intended_respects, Oracle.intended_typingWF⟩
 
 namespace Intended
 
@@ -1521,14 +1471,6 @@ theorem Oracle.SoundRest.eq_base {O : Oracle} (hO : O.SoundRest) :
     funext fun P => funext fun j => (hl P j).2.2.2.2.2.2.trans (congrArg sameEntries (hv P j)),
     hr, hrp, hra, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
     rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-
-/-- A sound oracle gives each well-founded question the answer of the oracle of the semantics. -/
-theorem Oracle.Sound.answer_intended {O : Oracle} (hO : O.Sound) {q : Question} (hq : O.WF q) :
-    O.answer q = Oracle.intended.answer q := by
-  have e : O.rhsWith = Oracle.intended.rhsWith := by
-    rw [hO.toSoundRest.eq_base, Oracle.intended, Oracle.rhsWith_withAnswers,
-      Oracle.rhsWith_withAnswers]
-  exact hO.unique Oracle.intended_sound e.symm hq
 
 namespace Intended
 

@@ -1,4 +1,4 @@
-import Inox.Equivalent
+import Inox.QClass
 
 /-!
 # Classes of equivalent values
@@ -19,12 +19,6 @@ namespace Inox.Classes
 
 open Inox.Semantics
 open Inox.Equivalent
-
-/-- The least equivalence relation that holds where `R` does. -/
-inductive Gen {α : Type} (R : α → α → Prop) : α → α → Prop
-  | step {a b : α} : R a b → Gen R a b
-  | symm {a b : α} : Gen R a b → Gen R b a
-  | trans {a b c : α} : Gen R a b → Gen R b c → Gen R a c
 
 /-- A function that takes `R` to `S` takes the equivalence of `R` to that of `S`. -/
 theorem Gen.map {α β : Type} {R : α → α → Prop} {S : β → β → Prop} (f : α → β)

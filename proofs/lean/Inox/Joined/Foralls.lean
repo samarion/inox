@@ -934,7 +934,7 @@ theorem pick_spec {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Code
       (by cases E; simpa [env_bind, env_types] using hty) hr
     rw [hpick]
     refine ⟨?_, hl, ih2⟩
-    exact hO.params_of_det (Oracle.Det.params_cons (hTW.det_has_type hO hv) (hTW.det_params hO ih1))
+    exact hTW.params_cons_up hO hv ih1
 
 theorem envOk_uwctx {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
     {T : Id → Option (Id × List Ty × List LK)} {B : Int} {Γ : Id → Option (Expr × LK)}
@@ -989,11 +989,11 @@ theorem tupWit_of {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.T
       O.have_types Q E vs Ts = true → List.Forall₂ WitV.WitV0 vs Ts
   | [], [], _, _ => .nil
   | [], _ :: _, _, h => by
-    rw [hO.have_types _ _ _ _ (hTW.wf (by simpa [Oracle.answer] using h))] at h; simp at h
+    rw [(hTW.so hO).have_types _ _ _ _ (hTW.wf (by simpa [Oracle.answer] using h))] at h; simp at h
   | _ :: _, [], _, h => by
-    rw [hO.have_types _ _ _ _ (hTW.wf (by simpa [Oracle.answer] using h))] at h; simp at h
+    rw [(hTW.so hO).have_types _ _ _ _ (hTW.wf (by simpa [Oracle.answer] using h))] at h; simp at h
   | T :: Ts, v :: vs, hk, h => by
-    rw [hO.have_types _ _ _ _ (hTW.wf (by simpa [Oracle.answer] using h))] at h
+    rw [(hTW.so hO).have_types _ _ _ _ (hTW.wf (by simpa [Oracle.answer] using h))] at h
     simp only [Bool.and_eq_true] at h
     simp only [tupKinds] at hk
     split at hk
@@ -1015,7 +1015,7 @@ theorem has_uwitV {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.T
     simp only [uwitKind, Option.isSome_map] at hk
     refine .inl ?_
     have h' := h
-    rw [hO.has_type _ _ _ _ (hTW.wf (by simpa [Oracle.answer] using h))] at h'
+    rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (by simpa [Oracle.answer] using h))] at h'
     cases v <;> simp at h'
     simp only [WitV]
     exact tupWit_of hO hTW hk h'
@@ -1027,9 +1027,9 @@ theorem tps_spec {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) 
       ∀ y T, (ps.map pparam).lookup y = some T → (uwitKind T).isSome = true →
         ∃ v, lookup_var (append_env bs vars) y = .Ok v ∧ UWitV O Q v T
   | [], _, _, _, _, _, y, T, h, _ => by simp at h
-  | .Param _ _ :: _, [], _, _, h, _, _, _, _, _ => by (rw [hO.params_have_types] at h <;> try twf); simp at h
+  | .Param _ _ :: _, [], _, _, h, _, _, _, _, _ => by (rw [(hTW.so hO).params_have_types] at h <;> try twf); simp at h
   | .Param x U :: ps, w :: ws, bs, E, h, hb, y, T, hl, hk => by
-    (rw [hO.params_have_types] at h <;> try twf)
+    (rw [(hTW.so hO).params_have_types] at h <;> try twf)
     simp only [Bool.and_eq_true] at h
     simp only [param_ids, bind_all] at hb
     split at hb
@@ -1978,7 +1978,7 @@ theorem tup_pick {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Codes
   have hux : uwitVar S.wraps ω x (.TupleType bs) = some (k, .tuple ks) := by
     simp [uwitVar, hk, pwitKind, uwitKind, hks]
   have hp1' := hp1
-  rw [hO.params_have_types _ _ _ _ (hTW.wf (by simpa [Oracle.answer] using hp1)),
+  rw [(hTW.so hO).params_have_types _ _ _ _ (hTW.wf (by simpa [Oracle.answer] using hp1)),
     Bool.and_eq_true] at hp1'
   have hwv := has_uwitV hO hTW hp1'.1 (by simp [uwitKind, hks])
   have hwv' : WitV v (.TupleType bs) := by
@@ -2211,9 +2211,9 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           have hvi : ∃ i, v = .IntV i := by
             have hw : O.WF (.params_have_types Ps env [v] [.Param x .IntegerType]) :=
               Oracle.WF.params_cons (by wf_leaf) (by wf_leaf)
-            rw [hO.params_have_types _ _ _ _ hw, Bool.and_eq_true] at hp1
+            rw [(hTW.so hO).params_have_types _ _ _ _ (hTW.wfc hw), Bool.and_eq_true] at hp1
             have h1 := hp1.1
-            rw [hO.has_type _ _ _ _ (by wf_leaf)] at h1
+            rw [(hTW.so hO).has_type _ _ _ _ (by wfc_leaf)] at h1
             cases v <;> simp [prim_has_type] at h1 ⊢
           obtain ⟨i, rfl⟩ := hvi
           obtain ⟨tys, vars0⟩ := env
@@ -2346,7 +2346,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
             obtain ⟨hty1, hvr, hhas⟩ :=
               hU.guarded v' T g s' env E' hmem hty ht ⟨f0, _, hb0 f0 (le_refl _)⟩
             have hpr : O.params_have_types Ps env [up v'] [.Param x T] = true :=
-              hO.det (Oracle.Det.params_cons (hTW.det_has_type hO hty1) Oracle.Det.params_nil)
+              hTW.params_cons_up hO hty1 (hO.params_of_det Oracle.Det.params_nil)
             obtain ⟨m, hm2⟩ := forall_true hO he _ ((Inox.Local.pht_capture_iff hO hTW).2 hpr)
             obtain ⟨hb2, tys', vars', bs, heq, hbs, hx⟩ := finst_ok hm2
             cases heq
@@ -2390,9 +2390,9 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           have hvi : ∃ i, v = .IntV i := by
             have hw : O.WF (.params_have_types Ps env [v] [.Param x .IntegerType]) :=
               Oracle.WF.params_cons (by wf_leaf) (by wf_leaf)
-            rw [hO.params_have_types _ _ _ _ hw, Bool.and_eq_true] at hp1
+            rw [(hTW.so hO).params_have_types _ _ _ _ (hTW.wfc hw), Bool.and_eq_true] at hp1
             have h1 := hp1.1
-            rw [hO.has_type _ _ _ _ (by wf_leaf)] at h1
+            rw [(hTW.so hO).has_type _ _ _ _ (by wfc_leaf)] at h1
             cases v <;> simp [prim_has_type] at h1 ⊢
           obtain ⟨i, rfl⟩ := hvi
           obtain ⟨tys, vars0⟩ := env
