@@ -40,18 +40,14 @@ theorem Tr.none_m {o1 o3 : Option (List IdPair)} : Tr o1 none o3 := fun _ _ _ h 
 
 theorem Tr.nil : Tr (some []) (some []) (some []) := fun _ _ _ _ => ⟨[], rfl, by simp⟩
 
-theorem Tr.pairs_if {α : Type} (a b c : α) [Decidable (a = b)] [Decidable (b = c)]
-    [Decidable (a = c)] :
+theorem Tr.pairs_if {α : Type} (a b c : α) {_ : Decidable (a = b)} {_ : Decidable (b = c)}
+    {_ : Decidable (a = c)} :
     Tr (pairs_if (decide (a = b))) (pairs_if (decide (b = c))) (pairs_if (decide (a = c))) := by
   intro p1 p2 h1 h2
-  have hab : a = b := by
-    by_contra hn
-    simp [pairs_if, hn] at h1
-  have hbc : b = c := by
-    by_contra hn
-    simp [pairs_if, hn] at h2
+  have hab : a = b := of_decide_eq_true (pairs_if_some h1).1
+  have hbc : b = c := of_decide_eq_true (pairs_if_some h2).1
   subst hab hbc
-  exact ⟨[], by simp [pairs_if], by simp⟩
+  exact ⟨[], by simp [Semantics.pairs_if], by simp⟩
 
 theorem Tr.join {a1 a2 a3 b1 b2 b3 : Option (List IdPair)} (ha : Tr a1 a2 a3) (hb : Tr b1 b2 b3) :
     Tr (join_pairs a1 b1) (join_pairs a2 b2) (join_pairs a3 b3) := by
@@ -103,9 +99,9 @@ theorem Tr.var {r1 r2 r3 : List IdPair} (hc : Comp r1 r2 r3) (x y z : Id) :
         rw [dif_pos rfl] at h2
         by_cases hz : z = c
         · subst hz
-          exact ⟨[], by simp [pairs_if], by simp⟩
-        · simp [pairs_if, hz] at h2
-      · simp [pairs_if, hy] at h1
+          exact ⟨[], by simp [Semantics.pairs_if], by simp⟩
+        · simp [Semantics.pairs_if, hz] at h2
+      · simp [Semantics.pairs_if, hy] at h1
     · rw [dif_neg hx] at h1
       rw [dif_neg hx]
       by_cases hy : y = b
@@ -180,9 +176,9 @@ theorem tr_entries : ∀ (es fs gs : List ExprPair) {r1 r2 r3 : List IdPair}, Co
     Tr (pair_entries r1 es fs) (pair_entries r2 fs gs) (pair_entries r3 es gs)
   | [], [], [], _, _, _, _, _ => by simp only [pair_entries]; exact Tr.nil
   | [], [], _ :: _, _, _, _, _, _ => by simp only [pair_entries]; exact Tr.none_m
-  | [], _ :: _, _, _, _, _, _, _ => by simp only [pair_entries]; exact Tr.none_l
-  | _ :: _, [], _, _, _, _, _, _ => by simp only [pair_entries]; exact Tr.none_l
-  | _ :: _, _ :: _, [], _, _, _, _, _ => by simp only [pair_entries]; exact Tr.none_m
+  | [], .ExprPair _ _ :: _, _, _, _, _, _, _ => by simp only [pair_entries]; exact Tr.none_l
+  | .ExprPair _ _ :: _, [], _, _, _, _, _, _ => by simp only [pair_entries]; exact Tr.none_l
+  | _ :: _, .ExprPair _ _ :: _, [], _, _, _, _, _ => by simp only [pair_entries]; exact Tr.none_m
   | .ExprPair a b :: es, .ExprPair c d :: fs, .ExprPair e f :: gs, _, _, _, hc, h => by
     simp only [pair_entries]
     have h1 := h a b List.mem_cons_self
@@ -268,14 +264,12 @@ theorem Sw.none {o' : Option (List IdPair)} : Sw none o' := fun _ h => by cases 
 
 theorem Sw.nil : Sw (some []) (some []) := fun _ _ => ⟨[], rfl, by simp⟩
 
-theorem Sw.pairs_if {α : Type} (a b : α) [Decidable (a = b)] [Decidable (b = a)] :
+theorem Sw.pairs_if {α : Type} (a b : α) {_ : Decidable (a = b)} {_ : Decidable (b = a)} :
     Sw (pairs_if (decide (a = b))) (pairs_if (decide (b = a))) := by
   intro p h
-  have hab : a = b := by
-    by_contra hn
-    simp [pairs_if, hn] at h
+  have hab : a = b := of_decide_eq_true (pairs_if_some h).1
   subst hab
-  exact ⟨[], by simp [pairs_if], by simp⟩
+  exact ⟨[], by simp [Semantics.pairs_if], by simp⟩
 
 theorem Sw.join {a a' b b' : Option (List IdPair)} (ha : Sw a a') (hb : Sw b b') :
     Sw (join_pairs a b) (join_pairs a' b') := by
@@ -313,8 +307,8 @@ theorem Sw.var (rho : List IdPair) (x y : Id) :
       by_cases hy : y = b
       · subst hy
         rw [dif_pos rfl]
-        exact ⟨[], by simp [pairs_if], by simp⟩
-      · simp [pairs_if, hy] at h
+        exact ⟨[], by simp [Semantics.pairs_if], by simp⟩
+      · simp [Semantics.pairs_if, hy] at h
     · rw [dif_neg hx] at h
       by_cases hy : y = b
       · subst hy
@@ -372,8 +366,8 @@ theorem sw_entries : ∀ (es fs : List ExprPair) (rho : List IdPair),
       (∀ rho f, Sw (pair_expr rho b f) (pair_expr (swapAll rho) f b))) →
     Sw (pair_entries rho es fs) (pair_entries (swapAll rho) fs es)
   | [], [], _, _ => by simp only [pair_entries]; exact Sw.nil
-  | [], _ :: _, _, _ => by simp only [pair_entries]; exact Sw.none
-  | _ :: _, [], _, _ => by simp only [pair_entries]; exact Sw.none
+  | [], .ExprPair _ _ :: _, _, _ => by simp only [pair_entries]; exact Sw.none
+  | .ExprPair _ _ :: _, [], _, _ => by simp only [pair_entries]; exact Sw.none
   | .ExprPair a b :: es, .ExprPair c d :: fs, rho, h => by
     simp only [pair_entries]
     have h1 := h a b List.mem_cons_self
