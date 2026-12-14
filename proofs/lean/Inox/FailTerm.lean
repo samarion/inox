@@ -37,7 +37,7 @@ mutual
 the call of the function `f` to the arguments of the terms `ts` has none. -/
 def failT (D : List Data) (S : List Sig) (call : Id → List SmtTerm → Option SmtTerm)
     (Γ : List (Id × Ty)) : Expr → Option SmtTerm
-  | .Variable _ | .IntegerLiteral _ | .BooleanLiteral _ => some (.Boolean false)
+  | .Variable _ | .IntegerLiteral _ | .BooleanLiteral _ | .BVLiteral _ _ _ => some (.Boolean false)
   | .Not a => failT D S call Γ a
   | .UMinus a => match tyE D S Γ a with
     | .IntegerType => failT D S call Γ a
@@ -51,7 +51,7 @@ def failT (D : List Data) (S : List Sig) (call : Id → List SmtTerm → Option 
         .or x (.or y (.eq (tr D S Γ b) (.Numeral 0)))
     | _ => none
   | .Equals a b => match tyE D S Γ a with
-    | .IntegerType | .BooleanType =>
+    | .IntegerType | .BooleanType | .BVType _ _ =>
       (failT D S call Γ a).bind fun x => (failT D S call Γ b).map fun y => .or x y
     | _ => none
   | .IfExpr c a b => (failT D S call Γ c).bind fun x => (failT D S call Γ a).bind fun y =>
@@ -471,6 +471,12 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
     simp only [failT, Option.some.injEq] at ht
     subst ht
     exact ⟨false, rfl, fun _ => ⟨0, _, by rw [fevalA]⟩, fun _ => rfl⟩
+  | bvLit _ _ _ =>
+    intro env M hE hV hwf hC hVars t ht
+    simp only [failT, Option.some.injEq] at ht
+    subst ht
+    exact ⟨false, rfl, fun _ => ⟨0, _, by first | (rw [fevalA]; done) | (rw [fevalA]; rfl)⟩,
+      fun _ => rfl⟩
   | bool b =>
     intro env M hE hV hwf hC hVars t ht
     simp only [failT, Option.some.injEq] at ht
@@ -513,7 +519,7 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
   | @equals Γ a b U ha hb _ iha ihb =>
     intro env M hE hV hwf hC hVars t ht
     have hx : ∃ x y, failT D S call Γ a = some x ∧ failT D S call Γ b = some y ∧ t = .or x y ∧
-        (U = .IntegerType ∨ U = .BooleanType) := by
+        (U = .IntegerType ∨ U = .BooleanType ∨ ∃ s w, U = .BVType s w) := by
       simp only [failT, tyE_eq ha] at ht
       split at ht
       · simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at ht
@@ -521,7 +527,10 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
         exact ⟨x, y, hx, hy, rfl, .inl rfl⟩
       · simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at ht
         obtain ⟨x, hx, y, hy, rfl⟩ := ht
-        exact ⟨x, y, hx, hy, rfl, .inr rfl⟩
+        exact ⟨x, y, hx, hy, rfl, .inr (.inl rfl)⟩
+      · simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at ht
+        obtain ⟨x, hx, y, hy, rfl⟩ := ht
+        exact ⟨x, y, hx, hy, rfl, .inr (.inr ⟨_, _, rfl⟩)⟩
       · cases ht
     obtain ⟨x, y, hx, hy, rfl, hU⟩ := hx
     refine falseIff_congr (falseIff_or (iha hE hV hwf hC hVars hx) (ihb hE hV hwf hC hVars hy))
@@ -531,12 +540,15 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
       have hT := (val_ty hO hty hS hP hE hwf hC hVars ha h1).1
       have hTb := (val_ty hO hty hS hP hE hwf hC hVars hb h2).1
       obtain ⟨c, hc⟩ : ∃ c, O.value_eq P n va vb = .Ok c := by
-        rcases hU with rfl | rfl
+        rcases hU with rfl | rfl | ⟨s, w, rfl⟩
         · obtain ⟨i, rfl⟩ := hasV_int hT
           obtain ⟨j, rfl⟩ := hasV_int hTb
           rw [hO.value_eq]; simp
         · obtain ⟨i, rfl⟩ := hasV_bool hT
           obtain ⟨j, rfl⟩ := hasV_bool hTb
+          rw [hO.value_eq]; simp
+        · obtain ⟨i, rfl, -⟩ := hasV_bv hT
+          obtain ⟨j, rfl, -⟩ := hasV_bv hTb
           rw [hO.value_eq]; simp
       exact ⟨n, _, by rw [fevalA, h1, h2]; dsimp only; rw [hc]⟩
     · rintro ⟨n, v, hv⟩
