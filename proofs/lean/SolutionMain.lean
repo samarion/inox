@@ -470,10 +470,17 @@ def lamDiag (r : TermSteps) : List String := Id.run do
         (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)
           ((ptys D (sigOf e).params).map fun q => .UConst q.1 q.2))
         (tr D S (xs ++ G) (bodyOf e)))
+      let apps := S.filter fun s => s.app && decide (s.name = (sigOf e).name)
+      let named := S.filter fun s => decide (s.name = (sigOf e).name)
+      let appInfo := apps.map fun s =>
+        s!"[n {s.params.length}/{(sigOf e).params.length} " ++
+        s!"pos {List.zipWith (fun a b => tyEqB D a b) (s.params.map Prod.snd) ((sigOf e).params.map Prod.snd)} " ++
+        s!"kinds {(s.params.map Prod.snd).map fun t => (kind D t).isSome}/{((sigOf e).params.map Prod.snd).map fun t => (kind D t).isSome} " ++
+        s!"ret {tyEqB D s.ret (sigOf e).ret}]"
       let ok := lamClosB D S G e
       out := out ++ [s!"{name} {c}: ok {ok} inΓ {(Γ.lookup c).isSome} ty {tyc} appTy {appTy} nodup {nd} " ++
         s!"names {names} kret {kret} infer {inf.isSome} inferOk {infOk} params {ps} term {tm} " ++
-        s!"|G| {G.length} ctx {G.map (fun q => toString q.1)}"]
+        s!"named {named.length} apps {apps.length} {appInfo} |G| {G.length} ctx {G.map (fun q => toString q.1)}"]
       if ok then Λ := Λ ++ (codeOf Γ e).toList
     | [] => out := out ++ [s!"{name}: no params"]
   let L := lamsKeep D S Γ [] (r.lambdas.map fun e => { e with locals := Γ.map Prod.fst })
