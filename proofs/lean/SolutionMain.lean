@@ -507,10 +507,10 @@ def lamDiag (r : TermSteps) : List String :=
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
   r.lambdas.map fun e0 =>
     let e := { e0 with locals := Γ.map Prod.fst }
-    let name := String.ofList ((sigOf e).name.map Char.ofNat)
+    let name := s!"{(sigOf e).name}"
     match (sigOf e).params with
     | (c, C) :: xs =>
-      let cn := String.ofList (c.map Char.ofNat)
+      let cn := s!"{c}"
       let inΓ := (Γ.lookup c).isSome
       let tyc := match Γ.lookup c with
         | some C' => tyEqB D C' C
