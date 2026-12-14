@@ -70,6 +70,25 @@ The intended model gives the code of a lambda that is not a variable of the quer
 its body: nothing else constrains that constant. The model is built as that of the variables of
 the query and of these codes (`varsModel`), at the values of a solution and the closures. -/
 
+private theorem bind_all_app : ∀ {xs : List Id} {vs : List Value} {bs : List Binding}
+    {ys : List Id} {ws : List Value} {cs : List Binding},
+    bind_all xs vs = .Ok bs → bind_all ys ws = .Ok cs →
+      bind_all (xs ++ ys) (vs ++ ws) = .Ok (bs ++ cs)
+  | [], [], bs, _, _, _, h, h' => by
+    simp [bind_all] at h
+    subst h
+    simpa using h'
+  | [], _ :: _, _, _, _, _, h, _ => by simp [bind_all] at h
+  | _ :: _, [], _, _, _, _, h, _ => by simp [bind_all] at h
+  | x :: xs, v :: vs, bs, ys, ws, cs, h, h' => by
+    simp only [bind_all] at h
+    split at h
+    · next bs' hb =>
+      cases h
+      simp only [List.cons_append, bind_all, bind_all_app hb h']
+    · cases h
+    · cases h
+
 /-- The code of the lambda of the equation `e`, with its type, where it is not a variable of
 `Γ`. -/
 def codeOf (Γ : List (Id × Ty)) (e : Equation) : Option (Id × Ty) :=
@@ -490,7 +509,7 @@ theorem no_solutionQ_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSoun
   have hbs' : bind_all (((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) ++ codesOf (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc).map Prod.fst)
       (vs ++ closOf (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) Lc) = .Ok (bs ++ cs) := by
     rw [List.map_append]
-    exact bind_all_append hbs hcs
+    exact bind_all_app hbs hcs
   have hvs' : List.Forall₂ (HasV (dataOf r)) (vs ++ closOf (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) Lc)
       (((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) ++ codesOf (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc).map Prod.snd) := by
     rw [List.map_append]
