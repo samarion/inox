@@ -69,14 +69,14 @@ trait TemplateGenerator { self: Templates =>
   /** Whether the type of the result of the Boolean function `tfd` says what its result is, of every
     * call: `{ r | r == p }`, where `p` doesn't call `tfd` back and the typing holds of all arguments
     * (see [[typingByTruth]]). The solver then reasons with `p` and `!p` where the call holds and
-    * where it doesn't, and defers the unfolding of the body, which only computes the same result
-    * (as the equalities of bags and sets do, recursively, so that they evaluate): unfolding it
-    * would add the clauses of a second definition to every check. The calls, which include the
-    * polar calls of the equivalences of quotients that their equalities make, are only unfolded once a model fails its check, or its quantifiers can't be trusted, while
-    * they are pending: the body may still help then, as with the instances of a quantified type
-    * that the quantifier's matchers don't reach. A model that the types allow is otherwise a
-    * model of the bodies too, since the types say what their results are. The evaluator still
-    * runs the body. */
+    * where it doesn't, and defers the unfolding of the body, which only computes
+    * the same result (as the equalities of bags and sets do, recursively, so that they evaluate):
+    * unfolding it would add the clauses of a second definition to every check. The calls, which
+    * include the polar calls of the equivalences of quotients that their equalities make, are only
+    * unfolded once a model fails its check, or its quantifiers can't be trusted, while they are
+    * pending: the body may still help then, as with the instances of a quantified type that the
+    * quantifier's matchers don't reach. A model that the types allow is otherwise a model of the
+    * bodies too, since the types say what their results are. The evaluator still runs the body. */
   private val exactlyTypedCache: MutableMap[Identifier, Boolean] = MutableOrderedMap.empty
   protected def exactlyTyped(tfd: TypedFunDef): Boolean = !modes.partialFunctions &&
     exactlyTypedCache.getOrElseUpdate(tfd.id, getFunction(tfd.id).returnType match {
@@ -602,12 +602,15 @@ trait TemplateGenerator { self: Templates =>
 
             // setup the full encoding substMap
             val clauseSubst: Map[Variable, Encoded] = depSubst ++ cls.symbols
+            // the value may mention the symbols that are shared by all templates, such as those of
+            // closed values of quotients (see the case of `ADT` in [[mkExprClauses]])
+            val valueSubst: Map[Variable, Encoded] = clauseSubst ++ uninterpretedSubst
 
-            val extracted = Template.extractCalls(e, clauseSubst)
+            val extracted = Template.extractCalls(e, valueSubst)
             val encoding = Template.encode(pathVar -> substMap(pathVar), Seq.empty, cls, clauseSubst)
             if (loggingRules) encoded += EncodedDependency(e, expr, Seq.empty, cls, clauseSubst)
 
-            (depSubst + (v -> mkEncoder(clauseSubst)(e)), contents `merge` (
+            (depSubst + (v -> mkEncoder(valueSubst)(e)), contents `merge` (
               cls.condVars, cls.exprVars, cls.condTree, encoding.clauses,
               encoding.items `merge` OrderedMap(substMap(pathVar) -> extracted.items),
               cls.lambdas, cls.quantifications, encoding.pointers ++ extracted.pointers, encoding.tags
