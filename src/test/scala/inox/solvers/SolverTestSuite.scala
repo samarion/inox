@@ -79,8 +79,6 @@ object SolverTestSuite {
 
   private val princess = SolverInfo("princess", () => true,
     Set(FloatingPoint, Sets, BagAlgebra, Maps, NestedArrays, Reset),
-    // Times out on conjunctions of string checks that it solves quickly one by one
-    batchSize = 1,
     knownIssues = Map(
       "Simple Bag Operations" -> "struggles with bit-vector keys in bags, as in sets and maps",
       "Bag with several multiplicities" -> "returns Unknown after about two minutes",
@@ -139,7 +137,10 @@ object SolverTestSuite {
       Set(Integers, Reals, BitVectorIntConversions, Strings, Sets, Bags, BagAlgebra, ADTs, TypeParameters, Reset)),
     princess,
     princess.copy(name = "smt-princess", available = () => NativeImageFlags.WITH_PRINCESS,
-      unsupported = princess.unsupported - Reset),
+      unsupported = princess.unsupported - Reset,
+      // Times out on conjunctions of checks over the strings of the string encoder, which it solves
+      // quickly one by one
+      batchSize = 1),
     vik,
   )
 
