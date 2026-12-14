@@ -674,7 +674,7 @@ theorem piNamesT_spec {ok0 : Ty → Bool}
               simp [env_bind, env_vars, lookup_var, ho.1])
           refine ⟨fuel, .BoolV true, ?_⟩
           simp only [Bool.and_eq_true, decide_eq_true_eq]
-          exact ⟨hf, rfl⟩
+          exact ⟨by rw [eval_with_answer]; exact hf, rfl⟩
         · cases h
       · cases h
 
@@ -766,7 +766,7 @@ theorem piNamesT_spec1 {ok0 : Ty → Bool}
           obtain ⟨fuel, hf⟩ := hex z q (z :: pre) List.mem_cons_self a hza
           refine ⟨fuel, .BoolV true, ?_⟩
           simp only [Bool.and_eq_true, decide_eq_true_eq]
-          exact ⟨hf, rfl⟩
+          exact ⟨by rw [eval_with_answer]; exact hf, rfl⟩
         · cases h
       · cases h
 

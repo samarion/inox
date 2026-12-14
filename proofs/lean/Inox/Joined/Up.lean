@@ -137,29 +137,31 @@ theorem eval_of_inlCall {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : Li
     {n : Nat} {y : Id} {e e' : Expr} (h : inlCall fns n y e = some e') :
     ∀ {Q : Program} {fuel : Int} {t' : List TypeBinding} {vs' : List Binding} {v w : Value},
       eval O Q true fuel (.Env t' (.Binding y v :: vs')) e' = .Ok w →
-      ∀ t vs, ∃ fuel', eval O (.Program fns cs ss is eqm ft) true fuel' (.Env t (.Binding y v :: vs)) e =
-        .Ok w := by
+      ∀ (qa : Question → Bool) t vs, ∃ fuel',
+        eval_with O qa (.Program fns cs ss is eqm ft) true fuel' (.Env t (.Binding y v :: vs)) e =
+          .Ok w := by
   fun_induction inlCall fns n y e generalizing e' with
   | case1 n f y fid a body hl ih =>
     simp only [Option.map_eq_some_iff] at h
     obtain ⟨b', hb, rfl⟩ := h
-    intro Q fuel t' vs' v w he t vs
+    intro Q fuel t' vs' v w he qa t vs
     rw [eval_substVar_var (inlCall_pure hb) t' t' vs' vs'] at he
-    obtain ⟨f1, hf1⟩ := ih hb he [] []
+    obtain ⟨f1, hf1⟩ := ih hb he qa [] []
     refine ⟨max f1 0 + 1, ?_⟩
-    simp only [eval, eval_list, env_vars, lookup_var, dite_true]
-    rw [call]
+    simp only [eval_with, eval_list_with, env_vars, lookup_var, dite_true]
+    rw [call_with]
     split
     · omega
     · simp only [hl, bind_all, bind_types]
-      exact (eval_mono_all hO (by omega) _ _).ok hf1
+      exact (Inox.BridgeWith.eval_mono_all hO (by omega) _ _).ok hf1
   | _ =>
     first
     | (simp at h; done)
     | (simp only [Option.some.injEq] at h; subst h
-       intro Q fuel t' vs' v w he t vs
+       intro Q fuel t' vs' v w he qa t vs
        refine ⟨fuel, ?_⟩
-       rw [Inox.Typing.eval_pure hO (Q' := Q) (Inox.Input.pureExprCheck_sound ‹_›) fuel t t' vs vs']
+       rw [Inox.Typing.eval_with_pure (Inox.Input.pureExprCheck_sound ‹_›),
+         Inox.Typing.eval_pure hO (Q' := Q) (Inox.Input.pureExprCheck_sound ‹_›) fuel t t' vs vs']
        exact he)
 
 /-- The predicate `p` on `y` with the calls of the functions of `fs` of one parameter at `y`
@@ -738,7 +740,9 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
                     (chainPred R.funs y0 T0 p0)) true :=
                   Oracle.Det.leaf fun qa _ => by
                     simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true]
-                    exact ⟨fuel, .BoolV true, by simp [env_bind, ha], by simp [value_holds_with]⟩
+                    exact ⟨fuel, .BoolV true, by
+                      rw [Inox.Typing.eval_with_pure (chainPred_pure hc0)]; simp [env_bind, ha],
+                      by simp [value_holds_with]⟩
                 exact hO.has_type_of_det (Oracle.Det.step fun qa hqa => by
                   simp only [Oracle.rhsWith, hqa _ _ (hTQ.det_has_type hO h1), hqa _ _ hholds,
                     Bool.and_self])
@@ -754,15 +758,17 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
           rw [upV_prim hprim] at a c d ⊢
           refine ⟨?_, c, by rw [hO.resolve, fieldKindOfTy]; exact d⟩
           -- the predicate, with its calls inlined, holds in Logos, and so it does in the input
-          have hf' : ∃ fuel', eval O R.program true fuel' (env_bind E y v) p = .Ok (.BoolV true) := by
+          have hf' : ∀ qa : Question → Bool, ∃ fuel',
+              eval_with O qa R.program true fuel' (env_bind E y v) p = .Ok (.BoolV true) := by
+            intro qa
             cases E with
             | Env t vs =>
             simp only [env_bind]
             exact eval_of_inlCall (fns := R.funs) (cs := R.ctors) (ss := R.sorts) (is := R.interps)
-              hO (inlPred_some hpure) hb t vs
-          obtain ⟨fuel', hf'⟩ := hf'
+              hO (inlPred_some hpure) hb qa t vs
           have hholds : O.Det (.holds R.program (env_bind E y v) p) true :=
             Oracle.Det.leaf fun qa _ => by
+              obtain ⟨fuel', hf'⟩ := hf' qa
               simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true]
               exact ⟨fuel', .BoolV true, by simp [hf'], by simp [value_holds_with]⟩
           exact hO.has_type_of_det (Oracle.Det.step fun qa hqa => by
@@ -808,7 +814,8 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
         have hholds : O.Det (.holds R.program (env_bind E y v) p) true :=
           Oracle.Det.leaf fun qa _ => by
             simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true]
-            refine ⟨fuel, w, by simp [hf'], ?_⟩
+            refine ⟨fuel, w, by
+              rw [Inox.Typing.eval_with_pure (Inox.Input.pureExprCheck_sound hpure)]; simp [hf'], ?_⟩
             cases w with
             | BoolV b => simpa [value_holds_with, value_holds] using hw
             | PropV t e => exact absurd rfl (hnp t e)

@@ -82,10 +82,11 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     O.has_type R.program (.Env [] E) x (erase (.FunctionType Ts U)) = true := by
   obtain ⟨⟨ps, b, e, rfl, hpe⟩, happ⟩ := h
   simp only [erase]
-  have hty : ∀ vs fuel r, apply O R.program true fuel (.ClosureV ps b e) vs = .Ok r →
+  have hty : ∀ qa : Question → Bool, O.Consistent qa → ∀ vs fuel r,
+      apply_with O qa R.program true fuel (.ClosureV ps b e) vs = .Ok r →
       O.have_types R.program (.Env [] E) vs (erase_all Ts) = true →
       O.has_type R.program (.Env [] E) r (erase U) = true := by
-    intro vs fuel r ha hv'
+    intro qa hqa vs fuel r ha hv'
     have hxs := ofTys_of_have_types (cs := R.ctors) (ss := R.sorts) hO hTW hTs hv'
     have hargs : List.Forall₂ (ArgOf O R) vs Ts :=
       args_of_ofTy hxs fun T hT => by
@@ -93,24 +94,24 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
         rw [← isFnTy_baseTy]
         revert this
         cases baseTy T <;> simp [intOrBool, isFnTy]
-    exact has_type_erase_of_ofTy hO hTW hU (happ vs hargs fuel r ha).1
+    exact has_type_erase_of_ofTy hO hTW hU (happ vs hargs qa hqa fuel r ha).1
   have hib : ∀ T ∈ erase_all Ts, intOrBool T = true := by
     intro T hT
     obtain ⟨T0, hT0, rfl⟩ := mem_erase_all_inv hT
     rw [erase_of_intOrBool T0 (hTs T0 hT0)]
     exact hTs T0 hT0
   have hq : ∀ qa : Question → Bool, (∀ q β, O.Det q β → qa q = β) → ∀ vs fuel r,
-      apply O R.program true fuel (.ClosureV ps b e) vs = .Ok r →
+      apply_with O qa R.program true fuel (.ClosureV ps b e) vs = .Ok r →
       (!qa (.have_types R.program (.Env [] E) vs (erase_all Ts)) ||
         qa (.has_type R.program (.Env [] E) r (erase U))) = true := by
     intro qa hqa vs fuel r ha
     obtain ⟨β, hβ⟩ := det_have_types_ib_any (O := O) (P := R.program) (env := .Env [] E) vs hib
     cases β
     · simp [hqa _ _ hβ]
-    · simp [hqa _ _ (hTW.det_has_type hO (hty vs fuel r ha (hO.det hβ)))]
+    · simp [hqa _ _ (hTW.det_has_type hO (hty qa hqa vs fuel r ha (hO.det hβ)))]
   have hUe : intOrBool (erase U) = true := by rw [erase_of_intOrBool U hU]; exact hU
   have hq2 : ∀ qa : Question → Bool, (∀ q β, O.Det q β → qa q = β) → ∀ vs fuel r,
-      apply O R.program true fuel (.ClosureV ps b e) vs = .Ok r →
+      apply_with O qa R.program true fuel (.ClosureV ps b e) vs = .Ok r →
       (!qa (.have_shapes R.program (.Env [] E) vs (erase_all Ts)) ||
         qa (.has_shape R.program (.Env [] E) r (erase U))) = true := by
     intro qa hqa vs fuel r ha
@@ -120,7 +121,7 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     · simp [hqa _ _ hβ]
     · obtain ⟨γ, hγ, hγ'⟩ := det_has_shape_ib_two (O := O) (P := R.program)
         (Q := R.program) (env := .Env [] E) (env' := .Env [] E) hUe r
-      have := hty vs fuel r ha (hO.det hβ')
+      have := hty qa hqa vs fuel r ha (hO.det hβ')
       have hγt : γ = true := (hO.det hγ').symm.trans this
       subst hγt
       simp [hqa _ _ hγ]
@@ -129,7 +130,7 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     refine Oracle.Det.step fun qa hqa => ?_
     simp only [Oracle.rhsWith, decide_eq_true_eq]
     intro vs fuel r
-    by_cases ha : apply O R.program true fuel (.ClosureV ps b e) vs = .Ok r
+    by_cases ha : apply_with O qa R.program true fuel (.ClosureV ps b e) vs = .Ok r
     · have h1 := hq qa hqa vs fuel r ha
       have h2 := hq2 qa hqa vs fuel r ha
       rw [erase_all_erase_all, erase_erase]
