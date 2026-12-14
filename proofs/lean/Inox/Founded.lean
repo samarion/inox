@@ -447,6 +447,33 @@ theorem Oracle.Det.rhs {q : Question} {β : Bool} (h : O.Det q β) {qa : Questio
   obtain ⟨E, hE, _, hs⟩ := h.unfold
   exact hs qa fun r γ e => hqa r γ (hE r γ e)
 
+open Classical in
+/-- Answers that agree with determination still do with an undetermined question answered
+false. -/
+theorem Oracle.Consistent.flip {qa : Question → Bool} (hqa : O.Consistent qa) {r : Question}
+    (hr : ¬O.Det r true) : O.Consistent fun q => if q = r then false else qa q := by
+  intro q γ h
+  by_cases e : q = r
+  · subst e
+    simp only [if_true]
+    cases γ
+    · rfl
+    · exact absurd h hr
+  · simp only [e, if_false]
+    exact hqa q γ h
+
+/-- A question is determined to hold where a question determined to hold needs it to with all
+answers that agree with determination and differ from given ones only on it: answered false
+where it isn't determined, the definition of the other doesn't hold. -/
+theorem Oracle.Det.flip {q r : Question} (hd : O.Det q true) {qa : Question → Bool}
+    (hqa : O.Consistent qa)
+    (hk : ∀ qa' : Question → Bool, O.Consistent qa' → (∀ q', q' ≠ r → qa' q' = qa q') →
+      O.rhsWith qa' q = true → qa' r = true) : O.Det r true := by
+  refine Classical.byContradiction fun hn => ?_
+  have hc := hqa.flip hn
+  have := hk _ hc (fun q' h => by simp only [h, if_false]) (hd.rhs hc)
+  simp at this
+
 theorem wf_params_cons {P : Program} {env : Env} {v : Value} {rest : List Value} {x : Id}
     {t : Ty} {ps : List Param} {β : Bool} (h1 : O.Det (.has_type P env v t) β)
     (h2 : β = true → O.WF (.params_have_types P (env_bind env x v) rest ps)) :
