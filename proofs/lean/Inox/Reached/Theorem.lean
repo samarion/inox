@@ -228,8 +228,10 @@ theorem codeBindsFrom_prefix (Γ : List (Id × Ty)) (env : Env) :
     ∀ (acc : List Binding) (es : List Equation), ∃ rest, codeBindsFrom Γ env acc es = acc ++ rest
   | acc, [] => ⟨[], by simp [codeBindsFrom]⟩
   | acc, e :: es => by
-    obtain ⟨rest, h⟩ := codeBindsFrom_prefix Γ env _ es
-    refine ⟨_ ++ rest, ?_⟩
+    obtain ⟨rest, h⟩ := codeBindsFrom_prefix Γ env
+      (acc ++ (codeOf Γ e).toList.map fun p => .Binding p.1 (closOf1 (envAfter env acc) e)) es
+    refine ⟨((codeOf Γ e).toList.map fun p => .Binding p.1 (closOf1 (envAfter env acc) e)) ++ rest,
+      ?_⟩
     simp only [codeBindsFrom]
     rw [h, List.append_assoc]
 
@@ -303,7 +305,7 @@ theorem lamEnvsFrom_struct (Γ : List (Id × Ty)) (env : Env) :
           | some T' =>
             rw [lookup_append_some h0] at hx
             cases hx
-            obtain ⟨hΓ, v, hv⟩ := h1 x T' h0
+            obtain ⟨hΓ, v, hv⟩ := h1 x _ h0
             exact ⟨hΓ, v, lookup_var_append_ok _ hv⟩
           | none =>
             rw [lookup_append_none h0] at hx
@@ -391,7 +393,8 @@ theorem codes_not_query {Γ : List (Id × Ty)} {Lc : List Equation} {x : Id} {T 
   obtain ⟨l₁, l₂, heq, -⟩ := List.lookup_eq_some_iff.mp h
   have hm : (x, T) ∈ codesOf Γ Lc := by rw [heq]; simp
   obtain ⟨e, -, he⟩ := List.mem_filterMap.mp hm
-  exact (codeOf_some he).2
+  obtain ⟨-, -, h⟩ := codeOf_some he
+  exact h
 
 /-- The codes of the lambdas that are not variables are the closures of their bodies in a model
 where the variables of `Γ` and the codes agree with the bindings `bs` and `codeBinds`. -/
@@ -529,7 +532,7 @@ theorem lamEnvOk_of {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {vs : 
     | some T' =>
       rw [lookup_append_some hΓ] at hx
       cases hx
-      obtain ⟨v, hv, hvT⟩ := bind_lookup_with Γ vs bs hbs hvs x T hΓ
+      obtain ⟨v, hv, hvT⟩ := bind_lookup_with Γ vs bs hbs hvs x _ hΓ
       rw [lookup_var_append_ok acc hv] at hw
       cases hw
       exact hvT
