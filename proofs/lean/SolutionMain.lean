@@ -548,6 +548,59 @@ def lamDiag (r : TermSteps) : List String := Id.run do
     s!"codes {(codesOf Γ L).map fun q => toString q.1}"]
   return out
 
+/-- Diagnostic: the name of the constructor of `e`, and its direct subexpressions. -/
+def exprParts : Inox.Semantics.Expr → String × List Inox.Semantics.Expr
+  | .Assume a b => ("Assume", [a, b])
+  | .Variable x => (s!"Variable {x}", [])
+  | .Let x v b => (s!"Let {x}", [v, b])
+  | .Application f as => ("Application", f :: as)
+  | .Lambda _ b => ("Lambda", [b])
+  | .Forall _ b => ("Forall", [b])
+  | .FunctionInvocation f _ as => (s!"FunctionInvocation {f}", as)
+  | .IfExpr c a b => ("IfExpr", [c, a, b])
+  | .ADT c _ as => (s!"ADT {c}", as)
+  | .IsConstructor a c => (s!"IsConstructor {c}", [a])
+  | .ADTSelector a f => (s!"ADTSelector {f}", [a])
+  | .Equals a b => ("Equals", [a, b])
+  | .And es => ("And", es)
+  | .Or es => ("Or", es)
+  | .Implies a b => ("Implies", [a, b])
+  | .Not a => ("Not", [a])
+  | .Plus a b => ("Plus", [a, b])
+  | .Minus a b => ("Minus", [a, b])
+  | .Times a b => ("Times", [a, b])
+  | .LessThan a b => ("LessThan", [a, b])
+  | .LessEquals a b => ("LessEquals", [a, b])
+  | .GreaterThan a b => ("GreaterThan", [a, b])
+  | .GreaterEquals a b => ("GreaterEquals", [a, b])
+  | .IntegerLiteral n => (s!"IntegerLiteral {n}", [])
+  | .BooleanLiteral b => (s!"BooleanLiteral {b}", [])
+  | .BVLiteral _ w x => (s!"BVLiteral {w} {x}", [])
+  | .Error => ("Error", [])
+  | _ => ("other", [])
+
+/-- Diagnostic: the path to the innermost subexpression of `e` on which `failT` fails, with what
+`failT` needs there. -/
+partial def failWhy (D : List Data) (S : List Sig) (call app : Inox.Semantics.Id → List SmtTerm → Option SmtTerm)
+    (Γ : List (Inox.Semantics.Id × Inox.Semantics.Ty)) (e : Inox.Semantics.Expr) : String :=
+  let (nmE, kids) := exprParts e
+  match kids.find? fun k => (failT D S call app Γ k).isNone with
+  | some k => s!"{nmE} > " ++ failWhy D S call app Γ k
+  | none =>
+    let extra := match e with
+      | .Application f as =>
+        let tf := tyE D S Γ f
+        let info := match tf with
+          | .FunctionType As B => s!"fail sig {(findFail S As B).isSome} var {varOf f} " ++
+              s!"inΓ {(varOf f).map fun c => (Γ.lookup c).isSome} " ++
+              s!"app {(varOf f).map fun c => (app c (trs D S Γ as)).isSome}"
+          | _ => "callee not of function type"
+        s!" callee {(exprParts f).1} {info}"
+      | .Equals a _ => s!" ty {match tyE D S Γ a with | .IntegerType => "Int" | .BooleanType => "Bool" | .BVType _ _ => "BV" | .ADTType _ _ => "ADT" | .FunctionType _ _ => "Fun" | _ => "other"}"
+      | .FunctionInvocation f _ as => s!" call {(call f (trs D S Γ as)).isSome}"
+      | _ => ""
+    s!"{nmE} (stuck here){extra}"
+
 /-- Diagnostic: the clauses of the lambdas of `lamsOf`, and for each its first application among
 the candidate terms, which conditions of `closValClause` hold. -/
 def closDiag (r : TermSteps) : List String := Id.run do
@@ -582,7 +635,9 @@ def closDiag (r : TermSteps) : List String := Id.run do
         | none => "no application"
       out := out ++ [s!"{c}: head {headOk.length} code {codeArg.length} params {mine.length} " ++
         s!"vals {vals.length} failT {ft.isSome} noBinder {ft.map Inox.Fresh.noBinder} " ++
-        s!"trNoBinder {Inox.Fresh.noBinder (tr D S (xs ++ q.2) (bodyOf e))} first {first}"]
+        s!"trNoBinder {Inox.Fresh.noBinder (tr D S (xs ++ q.2) (bodyOf e))} first {first}" ++
+        (if ft.isNone then s!" why {failWhy D S call (lamAppOf D S call Γ Lc xs) (xs ++ q.2) (bodyOf e)}" ++
+          s!" ctx {q.2.map Prod.fst} xs {xs.map Prod.fst}" else "")]
     | [] => pure ()
   return out
 
