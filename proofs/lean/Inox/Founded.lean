@@ -393,6 +393,8 @@ theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
   all_goals first
     | exact hO.has_type _ _ _ _ hq
     | exact hO.holds _ _ _ hq
+    | exact hO.assumption_holds _ _ _ hq
+    | exact hO.assumption_fails _ _ _ hq
     | exact hO.invariant_holds _ _ _ _ _ hq
     | exact hO.function_has_type _ _ _ _ _ hq
     | exact hO.pi_has_type _ _ _ _ _ hq
@@ -436,6 +438,8 @@ theorem Oracle.Sound.of_answer (hO : O.SoundRest)
     prop_holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     prop_fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    assumption_holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    assumption_fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     ext_equal := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     has_shape := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
     function_has_shape := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
@@ -570,7 +574,7 @@ theorem flipAt_ne {qa : Question → Bool} {r : Question} : ∀ r', r' ≠ r →
 /-- Flipping the answer of a question that guarded evaluation doesn't consult changes no
 evaluation. -/
 theorem agreeGuard_flipAt {qa : Question → Bool} {r : Question}
-    (hh : ∀ P env p, r ≠ .holds P env p) (hf : ∀ P env p, r ≠ .fails P env p) :
+    (hh : ∀ P env p, r ≠ .assumption_holds P env p) (hf : ∀ P env p, r ≠ .assumption_fails P env p) :
     AgreeGuard (flipAt qa r) qa :=
   ⟨fun P env p => flipAt_ne _ (Ne.symm (hh P env p)), fun P env p => flipAt_ne _ (Ne.symm (hf P env p))⟩
 

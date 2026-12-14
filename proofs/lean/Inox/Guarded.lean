@@ -5,7 +5,7 @@ import Inox.Semantics
 # What guarded evaluation reads of the answers
 
 Evaluation with answers `qa` (`eval_with O qa`) consults the answers only where it is guarded, and
-there only those of `holds` and `fails`, for the assumptions of propositions. So answers that
+there only those of `assumption_holds` and `assumption_fails`, for the assumptions of propositions. So answers that
 agree on these give the same evaluation (`eval_with_congr`), and unguarded evaluation reads no
 answer (`eval_with_unguarded`). A value is found only where the assumptions hold, so answers with
 more `true` keep every value (`eval_with_ok_mono`).
@@ -13,10 +13,10 @@ more `true` keep every value (`eval_with_ok_mono`).
 
 namespace Inox.Semantics
 
-/-- Answers that agree on what guarded evaluation consults: `holds` and `fails`. -/
+/-- Answers that agree on what guarded evaluation consults. -/
 def AgreeGuard (qa qa' : Question → Bool) : Prop :=
-  (∀ P env p, qa (.holds P env p) = qa' (.holds P env p)) ∧
-    (∀ P env p, qa (.fails P env p) = qa' (.fails P env p))
+  (∀ P env p, qa (.assumption_holds P env p) = qa' (.assumption_holds P env p)) ∧
+    (∀ P env p, qa (.assumption_fails P env p) = qa' (.assumption_fails P env p))
 
 
 section

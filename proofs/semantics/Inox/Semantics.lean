@@ -293,6 +293,8 @@ inductive Question : Type where
   | all_have_shape (P : Program) (env : Env) (vs : List Value) (t : Ty) : Question
   | bag_has_shape (P : Program) (env : Env) (xs : List BagEntry) (t : Ty) : Question
   | map_has_shape (P : Program) (env : Env) (xs : List MapEntry) (t : Ty) (u : Ty) : Question
+  | assumption_holds (P : Program) (env : Env) (prop : Expr) : Question
+  | assumption_fails (P : Program) (env : Env) (prop : Expr) : Question
   | prop_holds (P : Program) (env : Env) (t : Expr) : Question
   | prop_fails (P : Program) (env : Env) (t : Expr) : Question
   | fails (P : Program) (env : Env) (prop : Expr) : Question
@@ -333,6 +335,8 @@ structure Oracle : Type where
   all_have_shape : Program → Env → (List Value) → Ty → Bool
   bag_has_shape : Program → Env → (List BagEntry) → Ty → Bool
   map_has_shape : Program → Env → (List MapEntry) → Ty → Ty → Bool
+  assumption_holds : Program → Env → Expr → Bool
+  assumption_fails : Program → Env → Expr → Bool
   prop_holds : Program → Env → Expr → Bool
   prop_fails : Program → Env → Expr → Bool
   fails : Program → Env → Expr → Bool
@@ -3142,10 +3146,10 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     (Result.Ok (Value.PropV e (capture env e)))
   | (Expr.PropAssume pred body) =>
     (if _h : guarded = true then
-      (if _h : (O.holds P (capture env pred) pred) = true then
+      (if _h : (O.assumption_holds P (capture env pred) pred) = true then
         (eval O P guarded fuel env body)
       else
-        (if _h : (O.fails P (capture env pred) pred) = true then
+        (if _h : (O.assumption_fails P (capture env pred) pred) = true then
           Result.Stuck
         else
           Result.OutOfFuel))
@@ -5736,10 +5740,10 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     (Result.Ok (Value.PropV e (capture env e)))
   | (Expr.PropAssume pred body) =>
     (if _h : guarded = true then
-      (if _h : (qa (Question.holds P (capture env pred) pred)) = true then
+      (if _h : (qa (Question.assumption_holds P (capture env pred) pred)) = true then
         (eval_with O qa P guarded fuel env body)
       else
-        (if _h : (qa (Question.fails P (capture env pred) pred)) = true then
+        (if _h : (qa (Question.assumption_fails P (capture env pred) pred)) = true then
           Result.Stuck
         else
           Result.OutOfFuel))
@@ -6053,6 +6057,8 @@ def Oracle.answer (O : Oracle) : Question → Bool
   | Question.all_have_shape P env vs t => O.all_have_shape P env vs t
   | Question.bag_has_shape P env xs t => O.bag_has_shape P env xs t
   | Question.map_has_shape P env xs t u => O.map_has_shape P env xs t u
+  | Question.assumption_holds P env prop => O.assumption_holds P env prop
+  | Question.assumption_fails P env prop => O.assumption_fails P env prop
   | Question.prop_holds P env t => O.prop_holds P env t
   | Question.prop_fails P env t => O.prop_fails P env t
   | Question.fails P env prop => O.fails P env prop
@@ -6376,6 +6382,10 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
       true
     | (List.cons (MapEntry.MapEntry k v) rest) =>
       (((qa (Question.has_shape P env k t)) && (qa (Question.has_shape P env v u))) && (qa (Question.map_has_shape P env rest t u))))
+  | Question.assumption_holds P env prop =>
+    (decide (∃ (fuel : Int) (v : Value), ((decide ((eval_with O qa P true fuel env prop) = (Result.Ok v))) && (value_holds_with O qa P v)) = true))
+  | Question.assumption_fails P env prop =>
+    (decide (∃ (fuel : Int) (v : Value), ((decide ((eval_with O qa P true fuel env prop) = (Result.Ok v))) && (value_fails_with O qa P v)) = true))
   | Question.prop_holds P env t =>
     (let cenv := (capture env t)
     (match t with
@@ -6516,6 +6526,8 @@ def Oracle.withAnswers (O : Oracle) (qa : Question → Bool) : Oracle :=
     all_have_shape := fun P env vs t => qa (Question.all_have_shape P env vs t),
     bag_has_shape := fun P env xs t => qa (Question.bag_has_shape P env xs t),
     map_has_shape := fun P env xs t u => qa (Question.map_has_shape P env xs t u),
+    assumption_holds := fun P env prop => qa (Question.assumption_holds P env prop),
+    assumption_fails := fun P env prop => qa (Question.assumption_fails P env prop),
     prop_holds := fun P env t => qa (Question.prop_holds P env t),
     prop_fails := fun P env t => qa (Question.prop_fails P env t),
     fails := fun P env prop => qa (Question.fails P env prop),
@@ -7168,6 +7180,12 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
       true
     | (List.cons (MapEntry.MapEntry k v) rest) =>
       (((O.has_shape P env k t) && (O.has_shape P env v u)) && (O.map_has_shape P env rest t u)))
+    )
+  assumption_holds : ∀ (P : Program) (env : Env) (prop : Expr), O.WF (Question.assumption_holds P env prop) → O.assumption_holds P env prop = (
+    (decide (∃ (fuel : Int) (v : Value), ((decide ((eval O P true fuel env prop) = (Result.Ok v))) && (value_holds O P v)) = true))
+    )
+  assumption_fails : ∀ (P : Program) (env : Env) (prop : Expr), O.WF (Question.assumption_fails P env prop) → O.assumption_fails P env prop = (
+    (decide (∃ (fuel : Int) (v : Value), ((decide ((eval O P true fuel env prop) = (Result.Ok v))) && (value_fails O P v)) = true))
     )
   prop_holds : ∀ (P : Program) (env : Env) (t : Expr), O.WF (Question.prop_holds P env t) → O.prop_holds P env t = (
     (let cenv := (capture env t)

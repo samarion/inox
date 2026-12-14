@@ -2683,7 +2683,12 @@ operand holds when it evaluates to `true`, or to a proposition that holds. An
 assumption of a proposition evaluates its body where the proposition holds, is
 stuck where it fails, and has no value where it does neither, as Inox reads it,
 when evaluation is guarded; unguarded, it evaluates its body without deciding
-the proposition. The questions of types and truth evaluate guarded. The
+the proposition. It decides the proposition with questions of its own,
+`assumption-holds` and `assumption-fails`, which mean what `holds` and `fails`
+do: the questions that evaluation asks are then never those that a type or a
+proposition consults directly, which is what lets the proofs move the latter
+to other environments without touching evaluation. The questions of types and
+truth evaluate guarded. The
 functions of the oracle that aren't questions (`value-eq` and the others that
 compare values) evaluate unguarded, so that they ask no question.
 
@@ -2725,10 +2730,22 @@ proposition that quantifies over this refinement.
 
 (case eval (PropAssume pred body)
   (if guarded
-    (if (holds P (capture env pred) pred)
+    (if (assumption-holds P (capture env pred) pred)
       (eval P guarded fuel env body)
-      (if (fails P (capture env pred) pred) (Stuck) (OutOfFuel)))
+      (if (assumption-fails P (capture env pred) pred) (Stuck) (OutOfFuel)))
     (eval P guarded fuel env body)))
+
+;; the assumption of a proposition holds as the proposition does: its own
+;; question, so that the questions that evaluation asks are apart from those
+;; that types and truth consult
+(define (assumption-holds (P Program) (env Env) (prop Expr)) Bool
+  (exists ((fuel Int) (v Value))
+    (and (= (eval P true fuel env prop) (Ok v)) (value-holds P v))))
+
+;; and fails as it does
+(define (assumption-fails (P Program) (env Env) (prop Expr)) Bool
+  (exists ((fuel Int) (v Value))
+    (and (= (eval P true fuel env prop) (Ok v)) (value-fails P v))))
 
 ;; a Boolean holds when it is `true`, and a proposition when its term does
 (define (value-holds (P Program) (v Value)) Bool

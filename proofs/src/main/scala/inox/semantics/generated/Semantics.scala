@@ -1425,10 +1425,10 @@ object Semantics {
         Ok(PropV(e, capture(env, e)))
       case PropAssume(pred, body) =>
         (if (guarded) {
-          (if (holds(v_P, capture(env, pred), pred)) {
+          (if (assumption_holds(v_P, capture(env, pred), pred)) {
             eval(v_P, guarded, fuel, env, body)
           } else {
-            (if (fails(v_P, capture(env, pred), pred)) {
+            (if (assumption_fails(v_P, capture(env, pred), pred)) {
               Stuck()
             } else {
               OutOfFuel()
@@ -3466,6 +3466,12 @@ object Semantics {
         case Nil() => true
         case Cons(MapEntry(k, v), rest) => ((has_shape(v_P, env, k, t) && has_shape(v_P, env, v, u)) && map_has_shape(v_P, env, rest, t, u))
       })
+
+    /** `assumption-holds` in the semantics, which quantifies over values: an oracle gives it. */
+    def assumption_holds(v_P: Program, env: Env, prop: Expr): Boolean
+
+    /** `assumption-fails` in the semantics, which quantifies over values: an oracle gives it. */
+    def assumption_fails(v_P: Program, env: Env, prop: Expr): Boolean
 
     def value_holds(v_P: Program, v: Value): Boolean =
       ((v) match {
