@@ -64,6 +64,247 @@ theorem bind_lookup_with {Q : Value → Ty → Prop} :
       obtain ⟨w, hw, hwT⟩ := bind_lookup_with ps vs bs' hbs' hvs x T hx'
       exact ⟨w, by rw [lookup_var, dite_eq_right_of_eq_false (eq_false hxy)]; exact hw, hwT⟩
 
+/-! ## The codes of the lambdas that are not variables of the query
+
+The intended model gives the code of a lambda that is not a variable of the query the closure of
+its body: nothing else constrains that constant. The model is built as that of the variables of
+the query and of these codes (`varsModel`), at the values of a solution and the closures. -/
+
+/-- The code of the lambda of the equation `e`, with its type, where it is not a variable of
+`Γ`. -/
+def codeOf (Γ : List (Id × Ty)) (e : Equation) : Option (Id × Ty) :=
+  match (sigOf e).params with
+  | (c, C) :: _ => if (Γ.lookup c).isNone then some (c, C) else none
+  | [] => none
+
+/-- The closure in `env` of the body of the lambda of the equation `e`. -/
+def closOf1 (env : Env) (e : Equation) : Value :=
+  match (sigOf e).params with
+  | _ :: xs => .ClosureV (lamParams xs) (bodyOf e) env
+  | [] => .ClosureV [] (bodyOf e) env
+
+/-- The codes of the lambdas of `Lc` that are not variables of `Γ`. -/
+def codesOf (Γ : List (Id × Ty)) (Lc : List Equation) : List (Id × Ty) :=
+  Lc.filterMap (codeOf Γ)
+
+/-- The closures in `env` of the bodies of the lambdas of `codesOf`. -/
+def closOf (Γ : List (Id × Ty)) (env : Env) (Lc : List Equation) : List Value :=
+  Lc.filterMap fun e => (codeOf Γ e).map fun _ => closOf1 env e
+
+/-- The codes of `codesOf` are distinct variables of the fragment named after no function, and no
+fresh symbol of the steps is one of them. -/
+structure CodesFresh (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (r : TermSteps)
+    (Lc : List Equation) : Prop where
+  nodup : ((codesOf Γ Lc).map Prod.fst).Nodup
+  vars : VarsFresh D S (codesOf Γ Lc)
+  apart : ∀ p ∈ codesOf Γ Lc, ∀ st ∈ r.fresh, ∀ s T, __eo_to_smt st.const = .UConst s T →
+    ¬ (nm p.1 = s ∧ trT D p.2 = T)
+
+/-- What the certificate decides of `CodesFresh`. -/
+def codesB (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (r : TermSteps)
+    (Lc : List Equation) : Bool :=
+  decide ((codesOf Γ Lc).map Prod.fst).Nodup && varsCheck D S (codesOf Γ Lc) &&
+    (codesOf Γ Lc).all fun p => r.fresh.all fun st =>
+      match asConst (__eo_to_smt st.const) with
+      | some (s, T) => !decide (nm p.1 = s ∧ trT D p.2 = T)
+      | none => true
+
+theorem codesFresh_of_check {D : List Data} (hF : FoData D) {S : List Sig}
+    {Γ : List (Id × Ty)} {r : TermSteps} {Lc : List Equation} (h : codesB D S Γ r Lc = true) :
+    CodesFresh D S Γ r Lc := by
+  simp only [codesB, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨hnd, hv⟩, ha⟩ := h
+  refine ⟨hnd, varsFresh_of_check hF hv, fun p hp st hst s T hc => ?_⟩
+  have h := List.all_eq_true.mp (List.all_eq_true.mp ha p hp) st hst
+  simp only [hc, asConst, Bool.not_eq_true', decide_eq_false_iff_not] at h
+  exact h
+
+theorem codesFresh_nil {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {r : TermSteps} :
+    CodesFresh D S Γ r [] :=
+  ⟨by simp [codesOf], ⟨fun p hp => by simp [codesOf] at hp, fun p hp => by simp [codesOf] at hp⟩,
+    fun p hp => by simp [codesOf] at hp⟩
+
+theorem codes_len {Γ : List (Id × Ty)} {env : Env} :
+    ∀ Lc : List Equation, (codesOf Γ Lc).length = (closOf Γ env Lc).length
+  | [] => rfl
+  | e :: Lc => by
+    have ih := codes_len (Γ := Γ) (env := env) Lc
+    cases h : codeOf Γ e <;> simp [codesOf, closOf, List.filterMap_cons, h] at ih ⊢ <;> exact ih
+
+theorem codeOf_some {Γ : List (Id × Ty)} {e : Equation} {p : Id × Ty} (h : codeOf Γ e = some p) :
+    ∃ xs, (sigOf e).params = (p.1, p.2) :: xs ∧ Γ.lookup p.1 = none := by
+  unfold codeOf at h
+  split at h
+  · next c C xs hps =>
+    by_cases hn : (Γ.lookup c).isNone = true
+    · rw [if_pos hn] at h
+      cases h
+      exact ⟨xs, hps, Option.isNone_iff_eq_none.mp hn⟩
+    · rw [if_neg hn] at h
+      cases h
+  · cases h
+
+theorem codeOf_of {Γ : List (Id × Ty)} {e : Equation} {c : Id} {C : Ty} {xs : List (Id × Ty)}
+    (hps : (sigOf e).params = (c, C) :: xs) (hn : Γ.lookup c = none) :
+    codeOf Γ e = some (c, C) := by
+  unfold codeOf
+  rw [hps]
+  simp [hn]
+
+/-- The closures of `closOf` are of the types of their codes. -/
+theorem codes_hasV {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {env : Env} :
+    ∀ {Lc : List Equation}, (∀ e ∈ Lc, LamCore D S Γ env e) →
+      List.Forall₂ (HasV D) (closOf Γ env Lc) ((codesOf Γ Lc).map Prod.snd)
+  | [], _ => by simp [codesOf, closOf]
+  | e :: Lc, h => by
+    have ih := codes_hasV (fun e he => h e (List.mem_cons_of_mem _ he))
+    cases h0 : codeOf Γ e with
+    | none =>
+      simp only [codesOf, closOf, List.filterMap_cons, h0, Option.map_none] at ih ⊢
+      exact ih
+    | some p =>
+      simp only [codesOf, closOf, List.filterMap_cons, h0, Option.map_some, List.map_cons] at ih ⊢
+      obtain ⟨xs, hps, -⟩ := codeOf_some h0
+      obtain ⟨c, C, xs', s, hps', -, -, -, -, -, -, -, -, -, -, -, hclo, -⟩ := h e List.mem_cons_self
+      rw [hps] at hps'
+      simp only [List.cons.injEq, Prod.mk.injEq] at hps'
+      obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hps'
+      refine .cons ?_ ih
+      simp only [closOf1, hps]
+      exact hclo
+
+theorem lookup_var_append_ok : ∀ {bs : List Binding} {x : Id} {w : Value} (cs : List Binding),
+    lookup_var bs x = .Ok w → lookup_var (bs ++ cs) x = .Ok w
+  | [], _, _, _, h => by simp [lookup_var] at h
+  | .Binding y v :: bs, x, w, cs, h => by
+    by_cases hxy : x = y
+    · subst hxy
+      rw [lookup_var, dite_eq_left_of_eq_true (eq_true rfl)] at h
+      rw [List.cons_append, lookup_var, dite_eq_left_of_eq_true (eq_true rfl)]
+      exact h
+    · rw [lookup_var, dite_eq_right_of_eq_false (eq_false hxy)] at h
+      rw [List.cons_append, lookup_var, dite_eq_right_of_eq_false (eq_false hxy)]
+      exact lookup_var_append_ok cs h
+
+theorem append_env_eq : ∀ (bs vars : List Binding), append_env bs vars = bs ++ vars
+  | [], _ => by simp [append_env]
+  | b :: bs, vars => by simp [append_env, append_env_eq bs vars]
+
+theorem not_mem_of_lookup_none : ∀ {Γ : List (Id × Ty)} {x : Id}, Γ.lookup x = none →
+    x ∉ Γ.map Prod.fst
+  | [], _, _ => by simp
+  | (y, T) :: Γ, x, h => by
+    by_cases hxy : x = y
+    · subst hxy
+      simp [List.lookup] at h
+    · have hb : (x == y) = false := beq_false_of_ne hxy
+      simp only [List.lookup, hb] at h
+      have := not_mem_of_lookup_none h
+      simp only [List.map_cons, List.mem_cons, not_or]
+      exact ⟨hxy, this⟩
+
+theorem forall₂_app' {α β : Type} {R : α → β → Prop} :
+    ∀ {l1 : List α} {m1 : List β} {l2 : List α} {m2 : List β},
+      List.Forall₂ R l1 m1 → List.Forall₂ R l2 m2 → List.Forall₂ R (l1 ++ l2) (m1 ++ m2)
+  | _, _, _, _, .nil, h => h
+  | _, _, _, _, .cons hab h1, h2 => .cons hab (forall₂_app' h1 h2)
+
+/-- Where the codes are bound to the closures, each code of a lambda of `Lc` that is not a
+variable of `Γ` is among `codesOf` with its type, and is bound to the closure of its body. -/
+theorem codes_lookup {Γ : List (Id × Ty)} {env : Env} :
+    ∀ {Lc : List Equation} {cs : List Binding},
+      bind_all ((codesOf Γ Lc).map Prod.fst) (closOf Γ env Lc) = .Ok cs →
+      ((codesOf Γ Lc).map Prod.fst).Nodup →
+      ∀ e ∈ Lc, ∀ c C xs, (sigOf e).params = (c, C) :: xs → Γ.lookup c = none →
+        (codesOf Γ Lc).lookup c = some C ∧
+        lookup_var cs c = .Ok (.ClosureV (lamParams xs) (bodyOf e) env)
+  | [], _, _, _, _, he, _, _, _, _, _ => by cases he
+  | e0 :: Lc, cs, hb, hnd, e, he, c, C, xs, hps, hΓ => by
+    cases h0 : codeOf Γ e0 with
+    | none =>
+      have hcod : codesOf Γ (e0 :: Lc) = codesOf Γ Lc := by
+        simp [codesOf, List.filterMap_cons, h0]
+      have hclo : closOf Γ env (e0 :: Lc) = closOf Γ env Lc := by
+        simp [closOf, List.filterMap_cons, h0]
+      rw [hcod, hclo] at hb
+      rw [hcod] at hnd
+      rw [hcod]
+      rcases List.mem_cons.mp he with rfl | he
+      · rw [codeOf_of hps hΓ] at h0
+        cases h0
+      · exact codes_lookup hb hnd e he c C xs hps hΓ
+    | some p0 =>
+      have hcod : codesOf Γ (e0 :: Lc) = p0 :: codesOf Γ Lc := by
+        simp [codesOf, List.filterMap_cons, h0]
+      have hclo : closOf Γ env (e0 :: Lc) = closOf1 env e0 :: closOf Γ env Lc := by
+        simp [closOf, List.filterMap_cons, h0]
+      rw [hcod, hclo, List.map_cons] at hb
+      rw [hcod, List.map_cons, List.nodup_cons] at hnd
+      rw [hcod]
+      rw [bind_all] at hb
+      ok_split hb
+      rename_i cs' hcs'
+      cases hb
+      rcases List.mem_cons.mp he with rfl | he
+      · rw [codeOf_of hps hΓ] at h0
+        cases h0
+        refine ⟨by simp [List.lookup], ?_⟩
+        rw [lookup_var, dite_eq_left_of_eq_true (eq_true rfl)]
+        simp only [closOf1, hps]
+      · obtain ⟨h1, h2⟩ := codes_lookup hcs' hnd.2 e he c C xs hps hΓ
+        have hne : c ≠ p0.1 := by
+          intro h
+          apply hnd.1
+          rw [← h]
+          obtain ⟨l₁, l₂, heq, -⟩ := List.lookup_eq_some_iff.mp h1
+          rw [heq]
+          simp
+        refine ⟨?_, ?_⟩
+        · have hb' : (c == p0.1) = false := beq_false_of_ne hne
+          simp only [List.lookup, hb']
+          exact h1
+        · rw [lookup_var, dite_eq_right_of_eq_false (eq_false hne)]
+          exact h2
+
+/-- The variables of `Γ` agree in a model where those of `Γ` and of the codes `Λ` do. -/
+theorem varsOk_left {D : List Data} {Γ Λ : List (Id × Ty)} {bs cs : List Binding}
+    {M : SmtModel} (hV : VarsOk D (Γ ++ Λ) (Env.Env [] (bs ++ cs)) M) :
+    VarsOk D Γ (Env.Env [] bs) M := fun x T hx w hw =>
+  hV x T (lookup_append_some hx) w (by
+    simp only [env_vars] at hw ⊢
+    exact lookup_var_append_ok cs hw)
+
+/-- The codes of the lambdas that are not variables are the closures of their bodies in a model
+where the variables of `Γ` and the codes agree with the bindings `bs` and `cs`. -/
+theorem lamCodes_of_vars {D : List Data} {Γ : List (Id × Ty)} {vs : List Value}
+    {bs cs : List Binding} {Lc : List Equation} {M : SmtModel}
+    (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs)
+    (hcs : bind_all ((codesOf Γ Lc).map Prod.fst) (closOf Γ (Env.Env [] bs) Lc) = .Ok cs)
+    (hnd : ((codesOf Γ Lc).map Prod.fst).Nodup)
+    (hV : VarsOk D (Γ ++ codesOf Γ Lc) (Env.Env [] (bs ++ cs)) M) :
+    LamCodes D Γ (Env.Env [] bs) Lc M := by
+  intro e he c C xs hps hnone
+  obtain ⟨h1, h2⟩ := codes_lookup hcs hnd e he c C xs hps hnone
+  simp only [LamCode, hps]
+  refine hV c C (by rw [lookup_append_none hnone]; exact h1) _ ?_
+  simp only [env_vars]
+  have := lookup_bind_not cs hbs (not_mem_of_lookup_none hnone)
+  rw [append_env_eq] at this
+  rw [this]
+  exact h2
+
+/-- The fresh symbols of the steps keep the codes of `LamCodes`, which are none of them. -/
+theorem keeps_codes {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {env : Env}
+    {r : TermSteps} {Lc : List Equation} (h : CodesFresh D S Γ r Lc) :
+    ∀ st ∈ r.fresh, KeepsConst (LamCodes D Γ env Lc) st.const := by
+  intro st hst s T hc M v hk e he c C xs hps hnone
+  have hmem : (c, C) ∈ codesOf Γ Lc := List.mem_filterMap.mpr ⟨e, he, codeOf_of hps hnone⟩
+  have h1 := hk e he c C xs hps hnone
+  have hne : ¬ (nm c = s ∧ trT D C = T) := h.apart (c, C) hmem st hst s T hc
+  simp only [LamCode, hps] at h1 ⊢
+  rw [eval_uconst_setConst M v hne]
+  exact h1
+
 /-- The facts that the check doesn't cover, `covered` being what it covers, hold, given the
 facts before them, in every model that agrees with the evaluation of a solution of the query (its
 calls and its variables) at the values `bs` of the variables, and in which the fresh symbols of
@@ -99,7 +340,8 @@ theorem no_solutionQ_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSoun
       Rr)
     (hNA : (Rr ≠ [] ∨ Ls ≠ []) → NoApp (sigsR r))
     (hX : lamEqClauses (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc
-      wit (r.facts.map __eo_to_smt) ≠ [] → AppExts G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)) :
+      wit (r.facts.map __eo_to_smt) ≠ [] → AppExts G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r))
+    (hLk : CodesFresh (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r Lc) :
     ∀ vs, (typed = true → List.Forall₂ (fun v T => O.Det (.has_type
         (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T) true) vs
         ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd)) →
@@ -117,7 +359,7 @@ theorem no_solutionQ_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSoun
         WitOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (Env.Env [] bs)
           (witsOf r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))) →
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
-        ∀ e ∈ Lc, LamClos (dataOf r) (sigsR r)
+        ∀ e ∈ Lc, LamCore (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) e) →
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs → wit = true →
         WitsV G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
@@ -240,26 +482,44 @@ theorem no_solutionQ_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSoun
     rcases Bool.or_eq_true_iff.mp (hB.1 s hs) with h' | h'
     · simp [h'] at hni
     · exact pinfer_sound hD hF _ true _ _ h'
-  have hN := wf_varsModel hS.data hM0 hvs
+  -- the model of the variables and of the codes of the lambdas that are not variables, which are
+  -- the closures of their bodies
+  have hcore := hLcs bs hbs
+  obtain ⟨cs, hcs⟩ := bind_all_ok (ids := (codesOf (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc).map Prod.fst)
+    (vs := closOf (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) Lc) (by rw [List.length_map]; exact codes_len Lc)
+  have hbs' : bind_all (((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) ++ codesOf (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc).map Prod.fst)
+      (vs ++ closOf (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) Lc) = .Ok (bs ++ cs) := by
+    rw [List.map_append]
+    exact bind_all_append hbs hcs
+  have hvs' : List.Forall₂ (HasV (dataOf r)) (vs ++ closOf (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) Lc)
+      (((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) ++ codesOf (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc).map Prod.snd) := by
+    rw [List.map_append]
+    exact forall₂_app' hvs (codes_hasV hcore)
+  have hΓ2 : VarsFresh (dataOf r) (sigsR r) ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) ++ codesOf (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc) :=
+    ⟨fun p hp => (List.mem_append.mp hp).elim (hΓ.types p) (hLk.vars.types p),
+      fun p hp => (List.mem_append.mp hp).elim (hΓ.fresh p) (hLk.vars.fresh p)⟩
+  have hN := wf_varsModel hS.data hM0 hvs'
   have hw := wf_star (defs (dataOf r) (sigsR r)) (interpP G O
     (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)) M0 cd hM0 hN rfl
   have hcalls := fun m => callsOk_starP hO hty hS hP cd hM0 hN rfl m
   have hpcalls := fun m => pcalls_starP hO hty hS hP hPB hplS cd hM0 hN rfl m
-  have hvars := varsOk_starP (G := G) (O := O)
-    (P := programWithR (dataOf r) Rf r.equations extra fe) hΓ M0 cd hbs []
+  have hvars2 := varsOk_starP (G := G) (O := O)
+    (P := programWithR (dataOf r) Rf r.equations extra fe) hΓ2 M0 cd hbs' []
+  have hvars := varsOk_left hvars2
+  have hcodes := lamCodes_of_vars hbs hcs hLk.nodup hvars2
   have hqs : ∀ q ∈ queryEv r, (∃ q', QTy (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q q') ∧
       ∃ n v, feval G O (programWithR (dataOf r) Rf r.equations extra fe) n (Env.Env [] bs) q =
         .Ok v := fun q hq => ⟨(hsolP q hq).1, (hsolP q hq).2.imp fun _ hn => ⟨_, hn⟩⟩
   refine Inox.Rules.no_agreeing_model_of_accept_rules sound hO hty hS hP hEnv hAccept hr hcheck
-    htrust hapart hbase
+    htrust hapart (keeps_codes (env := Env.Env [] bs) hLk) hbase
     (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1,
       (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
     (allBodies_ok hqs)
     (fun _ h _ hsub => holds_reachedCovered hO hty hS hP hNA rfl hEnv hbase rfl rfl hE rfl
         hqs hPB hEP hpq hRr hTy
         (hRa bs hbs) (hLs bs hbs) (hFs bs hbs) (hWs bs hbs) (hLcs bs hbs) (hWvs bs hbs) hX h hsub)
-    (htrustF bs hbs) _ ⟨hcalls, hvars, hpcalls⟩ ⟨hw, fun t ht => ?_⟩
+    (htrustF bs hbs) _ ⟨hcalls, hvars, hpcalls⟩ hcodes ⟨hw, fun t ht => ?_⟩
   by_cases hpb : plainBaseB r.tuples (appIds r) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r.query t = true
   · obtain ⟨q, hq, hqi, h⟩ := baseFor_of_check hD hF hpb
@@ -304,7 +564,8 @@ theorem no_solution_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSound
       Rr)
     (hNA : (Rr ≠ [] ∨ Ls ≠ []) → NoApp (sigsR r))
     (hX : lamEqClauses (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc
-      wit (r.facts.map __eo_to_smt) ≠ [] → AppExts G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)) :
+      wit (r.facts.map __eo_to_smt) ≠ [] → AppExts G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r))
+    (hLk : CodesFresh (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r Lc) :
     ∀ vs, (typed = true → List.Forall₂ (fun v T => O.Det (.has_type
         (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T) true) vs
         ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd)) →
@@ -322,7 +583,7 @@ theorem no_solution_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSound
         WitOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (Env.Env [] bs)
           (witsOf r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))) →
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
-        ∀ e ∈ Lc, LamClos (dataOf r) (sigsR r)
+        ∀ e ∈ Lc, LamCore (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) e) →
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs → wit = true →
         WitsV G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
@@ -335,7 +596,7 @@ theorem no_solution_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSound
       ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra fe)
         (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
   fun vs h1 h2 h3 h4 h5 h6 h7 h8 hsol =>
-    no_solutionQ_of_reachedTrAtL sound hO hty hAccept hr hcheck htrust hsrc hapart hRf hG hU hRr hNA hX vs h1 h2 h3 h4 h5 h6 h7 h8
+    no_solutionQ_of_reachedTrAtL sound hO hty hAccept hr hcheck htrust hsrc hapart hRf hG hU hRr hNA hX hLk vs h1 h2 h3 h4 h5 h6 h7 h8
       (solutionQ_of hsol)
 
 /-- `no_solution_of_reachedA`, where the facts that the check doesn't cover are trusted at the
@@ -389,7 +650,7 @@ theorem no_solution_of_reachedTrAt {G : Graph} {O : Oracle} (sound : LogosSound)
         (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
   fun vs htv hRa hLs hFs hWs htrustF =>
     no_solution_of_reachedTrAtL (Lc := []) sound hO hty hAccept hr hcheck htrust hsrc hapart hRf hG hU
-      hRr hNA (wit := false) (fun h => (h (by simp [lamEqClauses])).elim) vs htv hRa hLs hFs hWs (fun _ _ _ h => by cases h)
+      hRr hNA (wit := false) (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil vs htv hRa hLs hFs hWs (fun _ _ _ h => by cases h)
       (fun _ _ h => by cases h) htrustF
 
 /-- `no_solution_of_reachedTrAt`, of the solutions in the reading `QH`. -/
@@ -437,7 +698,7 @@ theorem no_solutionQ_of_reachedTrAt {G : Graph} {O : Oracle} (sound : LogosSound
         (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
   fun vs htv hRa hLs hFs hWs hWv htrustF =>
     no_solutionQ_of_reachedTrAtL (Lc := []) sound hO hty hAccept hr hcheck htrust hsrc hapart hRf hG hU
-      hRr hNA (wit := wit) (fun h => (h (by simp [lamEqClauses])).elim) vs htv hRa hLs hFs hWs (fun _ _ _ h => by cases h)
+      hRr hNA (wit := wit) (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil vs htv hRa hLs hFs hWs (fun _ _ _ h => by cases h)
       hWv htrustF
 
 /-- The base clauses are true in the models that agree with a solution of the query. -/
@@ -614,14 +875,14 @@ theorem no_solution_of_reachedA {G : Graph} {O : Oracle} (sound : LogosSound) (h
   simp only [reachedCheckU, Bool.and_eq_true] at hreached
   exact no_solution_of_reachedTr sound hO hty hAccept hr hcheck htrust hsrc hreached.1.1 hreached.1.2 hG hU
     hRr hNA (trustedFacts_of_all (Inox.Rules.all_coveredMix hreached.2))
-/-- What `LamClos` asks of the equation `e` that the certificate decides: all of it but the value
-of the variable of the lambda. -/
+/-- What `LamCore` asks of the equation `e` that the certificate decides: all of it but the value
+of the code of the lambda, where it is a variable of the query, and the type of its closure. -/
 def lamClosB (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (e : Equation) : Bool :=
   match (sigOf e).params with
   | (c, C) :: xs =>
     (match Γ.lookup c with
       | some C' => tyEqB D C' C
-      | none => false) &&
+      | none => true) &&
     (S.any fun s => s.app && decide (s.name = (sigOf e).name) &&
       tysEqB D (s.params.map Prod.snd) ((sigOf e).params.map Prod.snd) &&
       tyEqB D s.ret (sigOf e).ret) &&
@@ -663,20 +924,20 @@ theorem bind_lookup_val : ∀ (ps : List (Id × Ty)) (vs : List Value) (bs : Lis
         simp only [env_vars] at hw ⊢
         rw [lookup_var, dite_eq_right_of_eq_false (eq_false hxy)]; exact hw⟩
 
-/-- The variable of the lambda of the equation `e`, its first parameter, has in `env` the same
-value of Logos as the closure in `env` of the body of `e` with its other parameters, which is of
-the type of the variable. -/
+/-- The closure in `env` of the body of the equation `e` is of the type of the code of its lambda,
+its first parameter, and where the code has a value in `env`, as a variable of the query, that
+value is the same value of Logos as the closure. -/
 def LamVal (D : List Data) (env : Env) (e : Equation) : Prop :=
   match (sigOf e).params with
-  | (c, C) :: xs => ∃ cv, lookup_var (env_vars env) c = .Ok cv ∧
-      HasV D (.ClosureV (lamParams xs) (bodyOf e) env) C ∧
-      trV D cv = trV D (.ClosureV (lamParams xs) (bodyOf e) env)
+  | (c, C) :: xs => HasV D (.ClosureV (lamParams xs) (bodyOf e) env) C ∧
+      ∀ cv, lookup_var (env_vars env) c = .Ok cv →
+        trV D cv = trV D (.ClosureV (lamParams xs) (bodyOf e) env)
   | [] => True
 
-theorem lamClos_of_check (hD : DataOk D) (hF : FoData D) {Γ : List (Id × Ty)} {env : Env}
+theorem lamCore_of_check (hD : DataOk D) (hF : FoData D) {Γ : List (Id × Ty)} {env : Env}
     {e : Equation} (h : lamClosB D S Γ e = true) (hv : LamVal D env e)
     (hvals : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v) :
-    LamClos D S Γ env e := by
+    LamCore D S Γ env e := by
   unfold lamClosB at h
   unfold LamVal at hv
   split at h
@@ -687,29 +948,67 @@ theorem lamClos_of_check (hD : DataOk D) (hF : FoData D) {Γ : List (Id × Ty)} 
     obtain ⟨⟨⟨⟨⟨⟨⟨hΓ, s, hs, ⟨⟨happ, hn⟩, hp⟩, hr⟩, hnd⟩, hfr⟩, hk⟩, hi⟩, hpe⟩, hterm⟩ := h
     replace hp := tysEqB_eq hp
     replace hr := tyEqB_eq hr
-    replace hΓ : Γ.lookup c = some C := by
-      split at hΓ
-      · next C' hC' => rw [hC', tyEqB_eq hΓ]
-      · cases hΓ
+    have hcΓ : ∀ C', Γ.lookup c = some C' → C' = C ∧ ∃ cv,
+        lookup_var (env_vars env) c = .Ok cv ∧
+          trV D cv = trV D (.ClosureV (lamParams xs) (bodyOf e) env) := by
+      intro C' hC'
+      have hΓ' := hΓ
+      rw [hC'] at hΓ'
+      dsimp only at hΓ'
+      obtain ⟨cv, hcv⟩ := hvals c C' hC'
+      exact ⟨tyEqB_eq hΓ', cv, hcv, hv.2 cv hcv⟩
     obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hk
     rw [hk] at hi
     have hty := infer_sound hD hF S (xs ++ Γ) _ k hi
     rw [← kind_spec hk] at hty
-    exact ⟨c, C, xs, s, hps, hΓ, hs, happ, hn, hp, hr, hps ▸ hnd, fun p hp' s' hs' =>
-      hfr p (hps ▸ hp') s' hs', hty, hpe, hterm, hvals, hv⟩
+    exact ⟨c, C, xs, s, hps, hs, happ, hn, hp, hr, hps ▸ hnd, fun p hp' s' hs' =>
+      hfr p (hps ▸ hp') s' hs', hty, hpe, hterm, hvals, hv.1, hcΓ⟩
   · cases h
 
-/-- The equations of the applications of the lambdas of `r` that are those of closures of their
-bodies, up to the values of their variables (`lamClosB`), where the bodies read the variables of
-the query that they capture as variables. -/
-def lamsOf (r : TermSteps) : List Equation :=
-  (r.lambdas.map fun e => { e with locals :=
-    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst }).filter (lamClosB (dataOf r) (sigsR r)
-    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
+/-- What the check asks of the equations `Lc` of lambdas: each is that of the closure of its body
+(`lamClosB`), and their codes that are not variables of the query are fresh (`codesB`). -/
+def lamsCheck (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
+    (Lc : List Equation) : Bool :=
+  Lc.all (lamClosB D S Γ) && codesB D S Γ r Lc
 
-theorem lamsOf_all (r : TermSteps) : (lamsOf r).all (lamClosB (dataOf r) (sigsR r)
-    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) = true :=
-  List.all_eq_true.mpr fun _ he => (List.mem_filter.mp he).2
+/-- The equations of the applications of the lambdas of `r` that are those of closures of their
+bodies, up to the values of their codes (`lamClosB`), where the bodies read the variables of the
+query that they capture as variables: all of them where their codes that are not variables of the
+query are fresh (`codesB`), and otherwise those whose codes are variables. -/
+def lamsOf (r : TermSteps) : List Equation :=
+  let L := (r.lambdas.map fun e => { e with locals :=
+    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst }).filter
+      (lamClosB (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
+  if codesB (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r L
+  then L
+  else L.filter fun e => (codeOf (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) e).isNone
+
+theorem codesOf_none {Γ : List (Id × Ty)} :
+    ∀ L : List Equation, codesOf Γ (L.filter fun e => (codeOf Γ e).isNone) = []
+  | [] => rfl
+  | e :: L => by
+    have ih := codesOf_none (Γ := Γ) L
+    cases h : codeOf Γ e with
+    | none =>
+      simp only [List.filter_cons, h, Option.isNone_none, if_true, codesOf, List.filterMap_cons]
+      exact ih
+    | some p =>
+      simp only [List.filter_cons, h, Option.isNone_some, Bool.false_eq_true, if_false]
+      exact ih
+
+theorem lamsOf_all (r : TermSteps) : lamsCheck r (dataOf r) (sigsR r)
+    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (lamsOf r) = true := by
+  unfold lamsOf lamsCheck
+  dsimp only
+  split
+  · next h =>
+    rw [h, Bool.and_true]
+    exact List.all_eq_true.mpr fun _ he => (List.mem_filter.mp he).2
+  · rw [Bool.and_eq_true]
+    refine ⟨List.all_eq_true.mpr fun _ he => (List.mem_filter.mp (List.mem_filter.mp he).1).2, ?_⟩
+    unfold codesB
+    rw [codesOf_none]
+    simp [varsCheck]
 
 /-- The query of an accepted certificate has no solution where its variables of the lambdas of
 the equations `Lc` are the closures of their bodies, up to what the script tells apart
@@ -727,7 +1026,7 @@ theorem no_solution_of_reachedLTr {G : Graph} {O : Oracle} (sound : LogosSound) 
     (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
     (hU : FreeOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
       (freeSigs r))
-    (hLc : Lc.all (lamClosB (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) = true)
+    (hLc : lamsCheck r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc = true)
     (hX : lamEqClauses (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc
       wit (r.facts.map __eo_to_smt) ≠ [] → AppExts G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r))
     (htrustF : TrustedFacts G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r)
@@ -742,13 +1041,19 @@ theorem no_solution_of_reachedLTr {G : Graph} {O : Oracle} (sound : LogosSound) 
   fun vs hLv hWv => no_solution_of_reachedTrAtL sound hO hty hAccept hr hcheck htrust hsrc hapart hRf hG hU
     (Rr := []) (Ra := []) (Ls := []) (fun _ h _ => by cases h)
     (fun h => h.elim (fun h => absurd rfl h) (fun h => absurd rfl h)) hX
+    (by
+      have hsrc' := hsrc
+      simp only [sourceCheck, Bool.and_eq_true] at hsrc'
+      simp only [lamsCheck, Bool.and_eq_true] at hLc
+      exact codesFresh_of_check (foData_of_check hsrc'.1.1.1.1) hLc.2)
     vs (fun h => by cases h) (fun _ _ => raOk_nil _ _ _ _ _ _) (fun _ _ _ h => by cases h)
     (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
     (fun bs hbs e he => by
       have hsrc' := hsrc
       simp only [sourceCheck, Bool.and_eq_true] at hsrc'
-      exact lamClos_of_check (dataOk_of_check hsrc'.1.1.1.1) (foData_of_check hsrc'.1.1.1.1)
-        (List.all_eq_true.mp hLc e he) (hLv bs hbs e he) (bind_lookup_val _ vs bs hbs))
+      simp only [lamsCheck, Bool.and_eq_true] at hLc
+      exact lamCore_of_check (dataOk_of_check hsrc'.1.1.1.1) (foData_of_check hsrc'.1.1.1.1)
+        (List.all_eq_true.mp hLc.1 e he) (hLv bs hbs e he) (bind_lookup_val _ vs bs hbs))
     hWv fun bs _ => htrustF bs
 
 /-- `no_solution_of_reachedLTr` where the check covers every fact. -/
@@ -762,7 +1067,7 @@ theorem no_solution_of_reachedL {G : Graph} {O : Oracle} (sound : LogosSound) (h
     (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
     (hU : FreeOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
       (freeSigs r))
-    (hLc : Lc.all (lamClosB (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) = true)
+    (hLc : lamsCheck r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc = true)
     (hX : lamEqClauses (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc
       wit (r.facts.map __eo_to_smt) ≠ [] → AppExts G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)) :
     ∀ vs, (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →

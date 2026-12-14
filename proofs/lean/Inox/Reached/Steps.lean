@@ -1157,11 +1157,11 @@ theorem closFailClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
     {M : SmtModel} (hA : Agrees G O P D S Γ env M) (hw : model_wf M)
     {call : Id → List SmtTerm → Option SmtTerm} (hcall : CallSpec G O P D S call)
-    {e : Equation} (hL : LamClos D S Γ env e) {t φ : SmtTerm}
+    {e : Equation} (hL : LamClos D S Γ env M e) {t φ : SmtTerm}
     (h : closFailClause D S call Γ e t = some φ) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
-  obtain ⟨c, C, xs, s0, hps, hΓc, hs0, happ, hs0n, hs0p, hs0r, hpnd, hfr, hbty, hpe, hterm,
-    hvals, cv, hcv, hclo, hcveq⟩ := hL
+  obtain ⟨c, C, xs, s0, hps, hs0, happ, hs0n, hs0p, hs0r, hpnd, hfr, hbty, hpe, hterm,
+    hvals, hclo, hcM, hcΓ⟩ := hL
   unfold closFailClause at h
   simp only [hps] at h
   split at h
@@ -1184,8 +1184,6 @@ theorem closFailClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   generalize (smtArgs t).tail = us at *
   obtain ⟨ws, hws, hxs⟩ := args_valsV (D := D) hty hw hA.2.1 hE hvals hlen hargs
   have hmap : us.map (__smtx_model_eval M) = ws.map (trV D) := map_eq_of_forall₂ hws
-  have hcM : __smtx_model_eval M (.UConst (nm c) (trT D C)) =
-      trV D (.ClosureV (lamParams xs) (bodyOf e) env) := (hA.2.1 c C hΓc cv hcv).trans hcveq
   obtain ⟨b, hb⟩ : ∃ b, decide (Fails G O P (.ClosureV (lamParams xs) (bodyOf e) env) ws) = b :=
     ⟨_, rfl⟩
   have hbt : b = true ↔ ∀ n a, fapply G O P n (.ClosureV (lamParams xs) (bodyOf e) env) ws ≠ .Ok a :=
@@ -1219,7 +1217,7 @@ theorem closFailClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   have hEb := envTy_bounds hE hxs hbs
   rw [hps] at hpnd
   simp only [List.map_cons, List.nodup_cons] at hpnd
-  have hV1 := varsOk_closure hA.2.1 hpnd hΓc hcv hcveq.symm hxs hbs
+  have hV1 := varsOk_closure hA.2.1 hpnd hcΓ rfl hxs hbs
   have htot : ∀ x T, (xs ++ Γ).lookup x = some T →
       ∃ v, lookup_var (env_vars (.Env tys (append_env bs vars))) x = .Ok v := by
     intro x T hx
@@ -1389,7 +1387,7 @@ theorem closFailClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
     {M : SmtModel} (hA : Agrees G O P D S Γ env M) (hw : model_wf M) {r : TermSteps}
     (hEq : ∀ e ∈ funEqs r, EqBody G P D S e)
-    {Lc : List Equation} (hL : ∀ e ∈ Lc, LamClos D S Γ env e) :
+    {Lc : List Equation} (hL : ∀ e ∈ Lc, LamClos D S Γ env M e) :
     ∀ c ∈ closFailClauses r D S Γ Lc, __smtx_model_eval M c = SmtValue.Boolean true := by
   intro c hc
   unfold closFailClauses at hc
@@ -1418,11 +1416,11 @@ theorem closValClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
     {M : SmtModel} (hA : Agrees G O P D S Γ env M) (hw : model_wf M)
     {call : Id → List SmtTerm → Option SmtTerm} (hcall : CallSpec G O P D S call)
-    {e : Equation} (hL : LamClos D S Γ env e) {t φ : SmtTerm}
+    {e : Equation} (hL : LamClos D S Γ env M e) {t φ : SmtTerm}
     (h : closValClause D S call Γ e t = some φ) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
-  obtain ⟨c, C, xs, s0, hps, hΓc, hs0, happ, hs0n, hs0p, hs0r, hpnd, hfr, hbty, hpe, hterm,
-    hvals, cv, hcv, hclo, hcveq⟩ := hL
+  obtain ⟨c, C, xs, s0, hps, hs0, happ, hs0n, hs0p, hs0r, hpnd, hfr, hbty, hpe, hterm,
+    hvals, hclo, hcM, hcΓ⟩ := hL
   unfold closValClause at h
   simp only [hps] at h
   split at h
@@ -1444,8 +1442,6 @@ theorem closValClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   generalize (smtArgs t).tail = us at *
   obtain ⟨ws, hws, hxs⟩ := args_valsV (D := D) hty hw hA.2.1 hE hvals hlen hargs
   have hmap : us.map (__smtx_model_eval M) = ws.map (trV D) := map_eq_of_forall₂ hws
-  have hcM : __smtx_model_eval M (.UConst (nm c) (trT D C)) =
-      trV D (.ClosureV (lamParams xs) (bodyOf e) env) := (hA.2.1 c C hΓc cv hcv).trans hcveq
   have hvs' : List.Forall₂ (HasV D) (.ClosureV (lamParams xs) (bodyOf e) env :: ws)
       ((sigOf e).params.map Prod.snd) := by
     rw [hps]
@@ -1467,7 +1463,7 @@ theorem closValClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   have hEb := envTy_bounds hE hxs hbs
   rw [hps] at hpnd
   simp only [List.map_cons, List.nodup_cons] at hpnd
-  have hV1 := varsOk_closure hA.2.1 hpnd hΓc hcv hcveq.symm hxs hbs
+  have hV1 := varsOk_closure hA.2.1 hpnd hcΓ rfl hxs hbs
   have htot : ∀ x T, (xs ++ Γ).lookup x = some T →
       ∃ v, lookup_var (env_vars (.Env tys (append_env bs vars))) x = .Ok v := by
     intro x T hx
@@ -1534,9 +1530,9 @@ the calls and the variables agree, and the lambda is the closure of its body (`L
 orders are a rank of the codes that decreases along captures (`OrdOk`). -/
 theorem ordClause_sound (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hE : EnvTy D Γ env) {M : SmtModel} (hA : Agrees G O P D S Γ env M) {e : Equation}
-    (hL : LamClos D S Γ env e) {o o' : Sig} (ho : o ∈ S) (ho' : o' ∈ S) {y : Id} {c : SmtTerm}
+    (hL : LamClos D S Γ env M e) {o o' : Sig} (ho : o ∈ S) (ho' : o' ∈ S) {y : Id} {c : SmtTerm}
     (h : ordClause D Γ e o o' y = some c) : __smtx_model_eval M c = SmtValue.Boolean true := by
-  obtain ⟨l, L, xs, s, hps, hΓl, -, -, -, -, -, -, -, -, -, -, hvars, cv, hcv, hcl, htr⟩ := hL
+  obtain ⟨l, L, xs, s, hps, -, -, -, -, -, -, -, -, -, -, hvars, hcl, hl, -⟩ := hL
   unfold ordClause at h
   rw [hps] at h
   rcases hpo : o.params with _ | ⟨⟨pn, T⟩, _ | ⟨_, _⟩⟩ <;> rw [hpo] at h <;> try (cases h; done)
@@ -1557,13 +1553,12 @@ theorem ordClause_sound (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : En
   -- the values of the captured variable and of the lambda
   obtain ⟨w, hw⟩ := hvars y _ hΓy
   have hwT := hE y _ hΓy w hw
-  have hcvT := hE l _ hΓl cv hcv
+  have hcvT := hcl
   obtain ⟨As, B, rfl⟩ : ∃ As B, T = .FunctionType As B := by
     cases T <;> simp [isFnTyB] at hY; exact ⟨_, _, rfl⟩
   obtain ⟨As', B', rfl⟩ : ∃ As B, T' = .FunctionType As B := by
     cases T' <;> simp [isFnTyB] at hLf; exact ⟨_, _, rfl⟩
   obtain ⟨wp, wb, we, rfl⟩ := closure_of_hasV hwT
-  obtain ⟨cp, cb, ce, rfl⟩ := closure_of_hasV hcvT
   -- the orders are the rank of the codes
   obtain ⟨rank, hrank⟩ := hP.ords
   obtain ⟨hdec, g, hg, hgv⟩ := hrank o ho hoo
@@ -1579,15 +1574,10 @@ theorem ordClause_sound (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : En
       (by rw [fcall_graph hgq (by omega)]; exact hgqv v)
     simpa [trV] using hcall
   have hy := hA.2.1 y _ hΓy _ hw
-  have hl := hA.2.1 l _ hΓl _ hcv
   have h1 := happ o g ho hg hgv _ _ _ hpo hwT
   have h2 := happ o' g' ho' hg' hgv' _ _ _ hpo' hcvT
   simp only [applyAll, __smtx_model_eval] at hy hl h1 h2 ⊢
   rw [hy, hl, h1, h2]
-  -- the codes of the lambda and of its closure are the same
-  have hcode : funCode (.ClosureV cp cb ce) = funCode (.ClosureV (lamParams xs) (bodyOf e) env) := by
-    simpa [trV] using htr
-  rw [hcode]
   -- the closure captures the value of `y`, which is a closure
   obtain ⟨tys, vars⟩ := env
   have hcapt : Captures (.ClosureV (lamParams xs) (bodyOf e) (.Env tys vars)) (.ClosureV wp wb we) := by
@@ -1604,7 +1594,7 @@ theorem ordClause_sound (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : En
 /-- `ordClause_sound` of each clause of `ordClauses`. -/
 theorem ordClauses_sound (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hE : EnvTy D Γ env) {M : SmtModel} (hA : Agrees G O P D S Γ env M) {r : TermSteps}
-    {Lc : List Equation} (hL : ∀ e ∈ Lc, LamClos D S Γ env e) :
+    {Lc : List Equation} (hL : ∀ e ∈ Lc, LamClos D S Γ env M e) :
     ∀ c ∈ ordClauses r D S Γ Lc, __smtx_model_eval M c = SmtValue.Boolean true := by
   intro c hc
   unfold ordClauses at hc
@@ -1625,7 +1615,7 @@ theorem closValClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
     {M : SmtModel} (hA : Agrees G O P D S Γ env M) (hw : model_wf M) {r : TermSteps}
     (hEq : ∀ e ∈ funEqs r, EqBody G P D S e)
-    {Lc : List Equation} (hL : ∀ e ∈ Lc, LamClos D S Γ env e) :
+    {Lc : List Equation} (hL : ∀ e ∈ Lc, LamClos D S Γ env M e) :
     ∀ c ∈ closValClauses r D S Γ Lc, __smtx_model_eval M c = SmtValue.Boolean true := by
   intro c hc
   unfold closValClauses at hc
@@ -1788,13 +1778,13 @@ closures have the same results at each argument and fuel (`pairsE_feval`), and t
 the lambdas are these closures. -/
 theorem lamEqClause_sound (hS : SigOk D S) {Γ : List (Id × Ty)} {env : Env}
     (hE : EnvTy D Γ env) {M : SmtModel} (hA : Agrees G O P D S Γ env M)
-    {e1 e2 : Equation} (hL1 : LamClos D S Γ env e1) (hL2 : LamClos D S Γ env e2)
+    {e1 e2 : Equation} (hL1 : LamClos D S Γ env M e1) (hL2 : LamClos D S Γ env M e2)
     (hX : AppExts G O P D S) {φ : SmtTerm} (h : lamEqClause D Γ e1 e2 = some φ) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
-  obtain ⟨c1, C1, xs1, s1, hps1, hΓc1, hs1, happ1, -, hs1p, -, hpnd1, -, -, -, -,
-    hvals, cv1, hcv1, hclo1, hcveq1⟩ := hL1
-  obtain ⟨c2, C2, xs2, s2, hps2, hΓc2, -, -, -, -, -, hpnd2, -, -, -, -,
-    -, cv2, hcv2, hclo2, hcveq2⟩ := hL2
+  obtain ⟨c1, C1, xs1, s1, hps1, hs1, happ1, -, hs1p, -, hpnd1, -, -, -, -,
+    hvals, hclo1, hcM1, -⟩ := hL1
+  obtain ⟨c2, C2, xs2, s2, hps2, -, -, -, -, -, hpnd2, -, -, -, -,
+    -, hclo2, hcM2, -⟩ := hL2
   unfold lamEqClause at h
   simp only [hps1, hps2] at h
   split at h
@@ -1857,11 +1847,9 @@ theorem lamEqClause_sound (hS : SigOk D S) {Γ : List (Id × Ty)} {env : Env}
     · rw [fapplyA, fapplyA, dif_neg hn, dif_neg hn, param_ids_lamParams, param_ids_lamParams,
         hb1, hb2]
   have hM1 : __smtx_model_eval M (.UConst (nm c1) (trT D C1)) =
-      trV D (.ClosureV (lamParams xs1) (bodyOf e1) (.Env tys vars)) :=
-    (hA.2.1 c1 C1 hΓc1 cv1 hcv1).trans hcveq1
+      trV D (.ClosureV (lamParams xs1) (bodyOf e1) (.Env tys vars)) := hcM1
   have hM2 : __smtx_model_eval M (.UConst (nm c2) (trT D C1)) =
-      trV D (.ClosureV (lamParams xs2) (bodyOf e2) (.Env tys vars)) :=
-    (hA.2.1 c2 C1 hΓc2 cv2 hcv2).trans hcveq2
+      trV D (.ClosureV (lamParams xs2) (bodyOf e2) (.Env tys vars)) := hcM2
   have hconcl : (∀ q ∈ eqs, __smtx_model_eval M q = .Boolean true) →
       __smtx_model_eval M (.eq (.UConst (nm c1) (trT D C1)) (.UConst (nm c2) (trT D C1))) =
         .Boolean true := by
@@ -1894,7 +1882,7 @@ theorem lamEqClause_sound (hS : SigOk D S) {Γ : List (Id × Ty)} {env : Env}
 the same results (`AppExts`). -/
 theorem lamEqClauses_sound (hS : SigOk D S) {Γ : List (Id × Ty)} {env : Env}
     (hE : EnvTy D Γ env) {M : SmtModel} (hA : Agrees G O P D S Γ env M)
-    {Lc : List Equation} (hL : ∀ e ∈ Lc, LamClos D S Γ env e) {wit : Bool} {fs : List SmtTerm}
+    {Lc : List Equation} (hL : ∀ e ∈ Lc, LamClos D S Γ env M e) {wit : Bool} {fs : List SmtTerm}
     (hX : lamEqClauses D Γ Lc wit fs ≠ [] → AppExts G O P D S) :
     ∀ c ∈ lamEqClauses D Γ Lc wit fs, __smtx_model_eval M c = SmtValue.Boolean true := by
   intro c hc
@@ -1914,10 +1902,10 @@ so the closure has a result at the arguments (`AppSig`), the value of its body. 
 theorem called_of_reachesLam (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths}
     {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {K : List (SmtTerm × Bool)} (hK : KSound M K)
-    {e : Equation} (hL : LamClos D S Γ env e) {c t : SmtTerm}
+    {e : Equation} (hL : LamClos D S Γ env M e) {c t : SmtTerm}
     (hpar : Called G O P D S M t) (h : reachesLam D K c e t = true) : Called G O P D S M c := by
-  obtain ⟨c0, C, xs, s0, hps, hΓc, hs0, happ, hs0n, hs0p, hs0r, hpnd, hfr, hbty, hpe, hterm,
-    hvals, cv, hcv, hclo, hcveq⟩ := hL
+  obtain ⟨c0, C, xs, s0, hps, hs0, happ, hs0n, hs0p, hs0r, hpnd, hfr, hbty, hpe, hterm,
+    hvals, hclo, hcM, hcΓ⟩ := hL
   unfold reachesLam at h
   cases hta : smtArgs t with
   | nil => simp [hps, hta] at h
@@ -1944,10 +1932,8 @@ theorem called_of_reachesLam (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   simp only [List.map_cons] at hvs
   cases hvs with
   | cons hwC hws =>
-  have hcM : __smtx_model_eval M (.UConst (nm c0) (trT D C)) = trV D cv :=
-    hM.vars c0 C hΓc cv hcv
-  have hcvC : HasV D cv C := hE c0 C hΓc cv hcv
-  have hwc : trV D w = trV D cv := by
+  have hcvC := hclo
+  have hwc : trV D w = trV D (.ClosureV (lamParams xs) (bodyOf e) env) := by
     rcases hfirst with (hfirst | hfirst) | hfirst
     · rw [← hus.1, hfirst, hcM]
     · have := hK _ (known_mem hfirst)
@@ -1959,7 +1945,7 @@ theorem called_of_reachesLam (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       simpa only [trV, SmtValue.Boolean.injEq, decide_eq_true_eq] using this
   obtain ⟨m, v0, hv0, -⟩ := hA.2.2.2.2.1 n w ws v (.ClosureV (lamParams xs) (bodyOf e) env) ws
     hvs0 (hs0p ▸ hps ▸ List.Forall₂.cons hclo hws)
-    (by show trV D w :: ws.map (trV D) = _ :: ws.map (trV D); rw [hwc.trans hcveq]) hca
+    (by show trV D w :: ws.map (trV D) = _ :: ws.map (trV D); rw [hwc]) hca
   have hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs :=
     List.forall₂_map_right_iff.mp hws
   have hvs' : List.Forall₂ (HasV D) (.ClosureV (lamParams xs) (bodyOf e) env :: ws)
@@ -1975,7 +1961,7 @@ theorem called_of_reachesLam (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     intro e' T' h'
     rw [eval_subst hσ M _ (noBinder_tr h'), bindingValues_bindParams, hpe, hps]
     simp only [List.map_cons]
-    rw [hcM, hcveq, hus.2]
+    rw [hcM, hus.2]
   cases env with
   | Env tys vars =>
   rw [fapplyA] at hv0
@@ -1989,7 +1975,7 @@ theorem called_of_reachesLam (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   have hEb := envTy_bounds hE hxs hbs
   rw [hps] at hpnd
   simp only [List.map_cons, List.nodup_cons] at hpnd
-  have hV1 := varsOk_closure hM.vars hpnd hΓc hcv hcveq.symm hxs hbs
+  have hV1 := varsOk_closure hM.vars hpnd hcΓ rfl hxs hbs
   obtain ⟨s2, hs2, us0, vs0, rfl, hus0, hvs0', hcall0⟩ :=
     called_of_reachesW hO hty hS hP (call_ty' hO hty hS hP _) hbty _ _ hEb hv0 _ hwf'
       (hcallsT _ (hM.calls _)) hV1 M _ hM.wf hT K hK c hr
@@ -2014,7 +2000,7 @@ theorem called_of_reachesLam (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 that the call gives a value. -/
 theorem inv_guardsL (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
-    (hM : Ctx G O P D S Γ env p M) {Lc : List Equation} (hL : ∀ e ∈ Lc, LamClos D S Γ env e)
+    (hM : Ctx G O P D S Γ env p M) {Lc : List Equation} (hL : ∀ e ∈ Lc, LamClos D S Γ env M e)
     {ts : List SmtTerm} {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     {d c : SmtTerm} (h : p.guardsL D Lc ts J d c = true) : Inv G O P D S M ((d, c) :: J) := by
   intro q hq hd
@@ -2418,7 +2404,7 @@ theorem inv_callsL (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {r : TermSteps} {M : SmtModel}
     (hDr : D = dataOf r) (hSr : S = sigsR r) (hEq : ∀ e ∈ funEqs r, EqBody G P D S e)
     (hM : Ctx G O P D S Γ env (pathsOf r) M) {Lc : List Equation}
-    (hL : ∀ e ∈ Lc, LamClos D S Γ env e) : Inv G O P D S M (guardedCallsL r D Lc) := by
+    (hL : ∀ e ∈ Lc, LamClos D S Γ env M e) : Inv G O P D S M (guardedCallsL r D Lc) := by
   have h0 : Inv G O P D S M (guardedCalls r) := inv_guardedCalls hO hty hS hP hE hDr hSr hEq hM
   unfold guardedCallsL
   split
@@ -2447,12 +2433,12 @@ theorem closHoldClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O P D S M J)
     {call : Id → List SmtTerm → Option SmtTerm} (hcall : CallSpec G O P D S call)
-    {e : Equation} (hL : LamClos D S Γ env e) {g t φ : SmtTerm}
+    {e : Equation} (hL : LamClos D S Γ env M e) {g t φ : SmtTerm}
     (h : closHoldClause D S call Γ (reachedBy p.eqs p.base p.alls J (p.under g)) (p.under g) g e t =
       some φ) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
-  obtain ⟨c, C, xs, s0, hps, hΓc, hs0, happ, hs0n, hs0p, hs0r, hpnd, hfr, hbty, hpe, hterm,
-    hvals, cv, hcv, hclo, hcveq⟩ := hL
+  obtain ⟨c, C, xs, s0, hps, hs0, happ, hs0n, hs0p, hs0r, hpnd, hfr, hbty, hpe, hterm,
+    hvals, hclo, hcM, hcΓ⟩ := hL
   unfold closHoldClause at h
   cases hta : smtArgs t with
   | nil => simp [hps, hta] at h
@@ -2506,9 +2492,8 @@ theorem closHoldClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   simp only [List.map_cons] at hvs
   cases hvs with
   | cons hwC hws =>
-  have hcM : __smtx_model_eval M (.UConst (nm c) (trT D C)) = trV D cv := hM.vars c C hΓc cv hcv
-  have hcvC : HasV D cv C := hE c C hΓc cv hcv
-  have hwc : trV D w = trV D cv := by
+  have hcvC := hclo
+  have hwc : trV D w = trV D (.ClosureV (lamParams xs) (bodyOf e) env) := by
     rcases hfirst with (hfirst | hfirst) | hfirst
     · rw [← hus.1, hfirst, hcM]
     · have := hK _ (known_mem hfirst)
@@ -2520,7 +2505,7 @@ theorem closHoldClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       simpa only [trV, SmtValue.Boolean.injEq, decide_eq_true_eq] using this
   obtain ⟨m, v0, hv0, -⟩ := hA.2.2.2.2.1 n w ws v (.ClosureV (lamParams xs) (bodyOf e) env) ws
     hvs0 (hs0p ▸ hps ▸ List.Forall₂.cons hclo hws)
-    (by show trV D w :: ws.map (trV D) = _ :: ws.map (trV D); rw [hwc.trans hcveq]) hca
+    (by show trV D w :: ws.map (trV D) = _ :: ws.map (trV D); rw [hwc]) hca
   have hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs :=
     List.forall₂_map_right_iff.mp hws
   have hvs' : List.Forall₂ (HasV D) (.ClosureV (lamParams xs) (bodyOf e) env :: ws)
@@ -2535,7 +2520,7 @@ theorem closHoldClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         ((Value.ClosureV (lamParams xs) (bodyOf e) env :: ws).map (trV D)))) ft := by
     rw [eval_subst hσ M _ hnbf, bindingValues_bindParams, hpe, hps]
     simp only [List.map_cons]
-    rw [hcM, hcveq, hus.2]
+    rw [hcM, hus.2]
   cases env with
   | Env tys vars =>
   rw [fapplyA] at hv0
@@ -2549,7 +2534,7 @@ theorem closHoldClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   have hEb := envTy_bounds hE hxs hbs
   rw [hps] at hpnd
   simp only [List.map_cons, List.nodup_cons] at hpnd
-  have hV1 := varsOk_closure hM.vars hpnd hΓc hcv hcveq.symm hxs hbs
+  have hV1 := varsOk_closure hM.vars hpnd hcΓ rfl hxs hbs
   have htot : ∀ x T, (xs ++ Γ).lookup x = some T →
       ∃ v, lookup_var (env_vars (.Env tys (append_env bs vars))) x = .Ok v := by
     intro x T hx
@@ -2573,7 +2558,7 @@ theorem closHoldClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
     {M : SmtModel} (hM : Ctx G O P D S Γ env (pathsOf r) M)
     (hJ : Inv G O P D S M (guardedCalls r))
     (hEq : ∀ e ∈ funEqs r, EqBody G P D S e)
-    {Lc : List Equation} (hL : ∀ e ∈ Lc, LamClos D S Γ env e) :
+    {Lc : List Equation} (hL : ∀ e ∈ Lc, LamClos D S Γ env M e) :
     ∀ c ∈ closHoldClauses r D S Γ Lc, __smtx_model_eval M c = SmtValue.Boolean true := by
   intro c hc
   unfold closHoldClauses at hc
@@ -2689,16 +2674,18 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
       lookup_var (env_vars env) x = .Ok w ∧ O.Det (.has_type P env w A) true)
     (hRa : RaOk G O P D S env Ra)
     (hL : ∀ e ∈ Ls, LamBody G O P D S Γ env e)
-    {Lc : List Equation} (hLc : ∀ e ∈ Lc, LamClos D S Γ env e)
+    {Lc : List Equation} (hLc : ∀ e ∈ Lc, LamCore D S Γ env e)
     (h : reachedCovered0T r R Rr typed Ra Ls Lc t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
-    Holds (fun M => Agrees G O P D S Γ env M ∧ OnlyNC r M) assums t := by
+    Holds (fun M => Agrees G O P D S Γ env M ∧ OnlyNC r M ∧ LamCodes D Γ env Lc M) assums t := by
   subst hDr
-  intro M ⟨hA, honly⟩ hsat
+  intro M ⟨hA, honly, hcodes⟩ hsat
+  have hLcM : ∀ e ∈ Lc, LamClos D S Γ env M e := fun e he =>
+    lamClos_of he (hLc e he) hA.2.1 hcodes
   have hM := ctx_of hty hA honly hsub hsat hbase
     (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
     (by subst hSr hΓr; exact allBodies_ok hqs)
-  have hJ := inv_callsL hO hty hS hP hEnv rfl hSr hE hM hLc
+  have hJ := inv_callsL hO hty hS hP hEnv rfl hSr hE hM hLcM
   have hok : ∀ φ, (guardedEq (funEqs r) (guardedCallsL r (dataOf r) Lc) φ ||
       (pathsOf r).assumed (dataOf r) (sigsR r) (guardedCallsL r (dataOf r) Lc) φ ||
       (pathsOf r).assumedQuery (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
@@ -2733,7 +2720,7 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
     rcases Bool.or_eq_true_iff.mp hφ with hφ | hφ
     swap
     · subst hΓr hSr
-      exact lamClos_sound hO hty hS hP hEnv hM hJ hLc hφ
+      exact lamClos_sound hO hty hS hP hEnv hM hJ hLcM hφ
     rcases Bool.or_eq_true_iff.mp hφ with hφ | hφ
     swap
     · simp only [Bool.and_eq_true, List.isEmpty_iff] at hφ
@@ -3114,13 +3101,15 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hL : ∀ e ∈ Ls, LamBody G O P D S Γ env e)
     (hF : Ls ≠ [] → FailOk G O P D S Γ env Ls (failFnsOf r D S Γ))
     (hW : Ls ≠ [] → WitOk G O P D env (witsOf r D S Γ))
-    {Lc : List Equation} (hLc : ∀ e ∈ Lc, LamClos D S Γ env e) {wit : Bool}
+    {Lc : List Equation} (hLc : ∀ e ∈ Lc, LamCore D S Γ env e) {wit : Bool}
     (hWv : wit = true → WitsV G O P D S Γ env r)
     (hXv : lamEqClauses D Γ Lc wit (r.facts.map __eo_to_smt) ≠ [] → AppExts G O P D S)
     (h : reachedCoveredT r R Rr typed Ra Ls Lc wit t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
-    Holds (fun M => Agrees G O P D S Γ env M ∧ OnlyNC r M) assums t := by
+    Holds (fun M => Agrees G O P D S Γ env M ∧ OnlyNC r M ∧ LamCodes D Γ env Lc M) assums t := by
   intro M hG hsat
+  have hLcM : ∀ e ∈ Lc, LamClos D S Γ env M e := fun e he =>
+    lamClos_of he (hLc e he) hG.1.2.1 hG.2.2
   simp only [reachedCoveredT, Bool.or_eq_true] at h
   rcases h with h | h
   · exact holds_reachedCovered0 hO hty hS hP hNA hpw hEnv hbase hDr hSr hE hΓr hqs hPB hEP hpq hRr hTy hRa hL hLc h
@@ -3163,7 +3152,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
           split at hc
           · cases hc
           · subst hDr hSr hΓr
-            have hM := ctx_of hty hG.1 hG.2 hsub hsat hbase
+            have hM := ctx_of hty hG.1 hG.2.1 hsub hsat hbase
               (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
               (allBodies_ok hqs)
             have hJ := inv_guardedCalls hO hty hS hP hEnv rfl rfl hE hM
@@ -3198,7 +3187,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       rcases List.mem_append.mp hc with hc | hc
       swap
       · subst hDr hSr hΓr
-        exact ordClauses_sound hP hEnv hG.1 hLc c hc
+        exact ordClauses_sound hP hEnv hG.1 hLcM c hc
       rcases List.mem_append.mp hc with hc | hc
       swap
       · subst hDr hSr hΓr
@@ -3210,23 +3199,23 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       rcases List.mem_append.mp hc with hc | hc
       swap
       · subst hDr hSr hΓr
-        have hM := ctx_of hty hG.1 hG.2 hsub hsat hbase
+        have hM := ctx_of hty hG.1 hG.2.1 hsub hsat hbase
           (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
           (allBodies_ok hqs)
         have hJ := inv_guardedCalls hO hty hS hP hEnv rfl rfl hE hM
-        exact closHoldClauses_sound hO hty hS hP hEnv hM hJ hE hLc c hc
+        exact closHoldClauses_sound hO hty hS hP hEnv hM hJ hE hLcM c hc
       rcases List.mem_append.mp hc with hc | hc
       swap
       · subst hDr hSr hΓr
-        exact lamEqClauses_sound hS hEnv hG.1 hLc hXv c hc
+        exact lamEqClauses_sound hS hEnv hG.1 hLcM hXv c hc
       rcases List.mem_append.mp hc with hc | hc
       swap
       · subst hDr hSr hΓr
-        exact closValClauses_sound hO hty hS hP hEnv hG.1 hsat.1 hE hLc c hc
+        exact closValClauses_sound hO hty hS hP hEnv hG.1 hsat.1 hE hLcM c hc
       rcases List.mem_append.mp hc with hc | hc
       swap
       · subst hDr hSr hΓr
-        exact closFailClauses_sound hO hty hS hP hEnv hG.1 hsat.1 hE hLc c hc
+        exact closFailClauses_sound hO hty hS hP hEnv hG.1 hsat.1 hE hLcM c hc
       rcases List.mem_append.mp hc with hc | hc
       swap
       · subst hDr hSr hΓr
@@ -3257,7 +3246,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
             cases va
             · simp only [__smtx_model_eval, hva, hv]
               cases v <;> rfl
-            · obtain ⟨b, hb, hbv⟩ := hG.2 _ hst
+            · obtain ⟨b, hb, hbv⟩ := hG.2.1 _ hst
                 (Or.inr fun h => hcy (List.contains_iff_mem.mpr h)) hT.1 hva
               have hvt := hv' ⟨_, List.mem_map_of_mem hb, hbv⟩
               subst hvt
@@ -3268,7 +3257,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         split at hc
         · next hT =>
           cases hc
-          have ho := hG.2 _ hst (Or.inl rfl) hT.1
+          have ho := hG.2.1 _ hst (Or.inl rfl) hT.1
           obtain ⟨bg, hbg⟩ := eval_bool hty hsat.1 hT.2
           obtain ⟨ba, hba⟩ := eval_bool hty hsat.1 hT.1
           split
@@ -3296,12 +3285,12 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     · exact entailedBy_sound hty (eqs := []) (fun e he => by cases he) hsat.1 hC hK h
     · exact guardedSubst_sound hty hsub hsat hC hK h
     · subst hDr hSr hΓr
-      have hM := ctx_of hty hG.1 hG.2 hsub hsat hbase
+      have hM := ctx_of hty hG.1 hG.2.1 hsub hsat hbase
         (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
         (allBodies_ok hqs)
       exact typedFn_sound hty hsat.1
         (fun st hst t ht => hsat.2 _ (hsub (clause_mem_extend hst ht)))
-        (fun st hs he => hG.2 st hs (Or.inl he)) hM.defs hK
+        (fun st hs he => hG.2.1 st hs (Or.inl he)) hM.defs hK
         (fun c hc => hC c (List.mem_append_right _ (List.mem_append_right _
           (List.mem_append_left _ hc)))) h
     · exact plainSubst_sound hty hsub hsat hC hK h

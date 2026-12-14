@@ -59,7 +59,7 @@ theorem no_typed_solution_tr {G : Graph} {O : Oracle} (sound : LogosSound) (hO :
     (hU : FreeOk G O (progT R r L extra fe) (dataOf r) (sigsR r) (freeSigs r))
     (hTW : O.TypingWF (progT R r L extra fe))
     (hRr : RrOk G O (progT R r L extra fe) (dataOf r) (sigsR r) (resultRefsOf R r L))
-    (hLc : Lc.all (lamClosB (dataOf r) (sigsR r) (varsR r)) = true)
+    (hLc : lamsCheck r (dataOf r) (sigsR r) (varsR r) Lc = true)
     (hX : lamEqClauses (dataOf r) (varsR r) Lc wit (r.facts.map __eo_to_smt) ≠ [] →
         AppExts G O (progT R r L extra fe) (dataOf r) (sigsR r))
     (htrustF : TrustedFacts G O (progT R r L extra fe) (dataOf r) (sigsR r) (varsR r) r
@@ -73,13 +73,19 @@ theorem no_typed_solution_tr {G : Graph} {O : Oracle} (sound : LogosSound) (hO :
         (queryOf r.tuples (appIds r) r.query) vs :=
   fun vs hT hLv hWv => no_solution_of_reachedTrAtL sound hO hty hAccept hr hcheck htrust hsrc hapart hRf
     hG hU (Ls := []) hRr (fun _ => sigsR_app (by rw [Inox.termSteps_fns hr])) hX
+    (by
+      have hsrc' := hsrc
+      simp only [sourceCheck, Bool.and_eq_true] at hsrc'
+      simp only [lamsCheck, Bool.and_eq_true] at hLc
+      exact codesFresh_of_check (foData_of_check hsrc'.1.1.1.1) hLc.2)
     vs (fun _ => hT.1.imp fun _ _ h => hO.det_true (hTW _ h) h) (fun bs hbs => (hT.2 bs hbs).1) (fun _ _ _ h => by cases h)
     (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
     (fun bs hbs e he => by
       have hsrc' := hsrc
       simp only [sourceCheck, Bool.and_eq_true] at hsrc'
-      exact lamClos_of_check (dataOk_of_check hsrc'.1.1.1.1) (foData_of_check hsrc'.1.1.1.1)
-        (List.all_eq_true.mp hLc e he) (hLv bs hbs e he) (bind_lookup_val _ vs bs hbs))
+      simp only [lamsCheck, Bool.and_eq_true] at hLc
+      exact lamCore_of_check (dataOk_of_check hsrc'.1.1.1.1) (foData_of_check hsrc'.1.1.1.1)
+        (List.all_eq_true.mp hLc.1 e he) (hLv bs hbs e he) (bind_lookup_val _ vs bs hbs))
     hWv fun bs hbs => Inox.SetRefs.factsHold_of_setJustified hty
       (fun _ hA _ => Inox.SetRefs.setPredsHold_of hA.2.1 (hT.2 bs hbs).2) (htrustF bs)
 
@@ -98,7 +104,7 @@ theorem no_typed_solution {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.
     (hU : FreeOk G O (progT R r L extra fe) (dataOf r) (sigsR r) (freeSigs r))
     (hTW : O.TypingWF (progT R r L extra fe))
     (hRr : RrOk G O (progT R r L extra fe) (dataOf r) (sigsR r) (resultRefsOf R r L))
-    (hLc : Lc.all (lamClosB (dataOf r) (sigsR r) (varsR r)) = true)
+    (hLc : lamsCheck r (dataOf r) (sigsR r) (varsR r) Lc = true)
     (hX : lamEqClauses (dataOf r) (varsR r) Lc wit (r.facts.map __eo_to_smt) ≠ [] →
         AppExts G O (progT R r L extra fe) (dataOf r) (sigsR r)) :
     ∀ vs, Typed G O R r L extra fe vs →

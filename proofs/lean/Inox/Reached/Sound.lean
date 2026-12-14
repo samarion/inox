@@ -1018,15 +1018,16 @@ theorem bindValues_triples : ∀ (ks : List (native_String × SmtType)) (ws : Li
     simp only [bindValues] at this
     simp [bindValues, triples, this]
 
-/-- The equation `e` of the applications of a lambda is that of the closure of its body: its
-first parameter is a variable `c` of the query, of the type of the function values that a
-dispatcher `s` of `S` applies, the others are the parameters `xs` of the lambda, its body is typed
-with them and the variables of the query, the equation is that of the dispatcher at `c` and `xs`
-with the translation of the body, and the value of `c` in `env` is the same value of Logos as the
-closure of the body in `env`, which is of the type of `c`. -/
-def LamClos (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (env : Env) (e : Equation) :
+/-- The equation `e` of the applications of a lambda is that of the closure of its body, up to
+the value of its code: its first parameter is the code `c` of the lambda, of the type of the
+function values that a dispatcher `s` of `S` applies, the others are the parameters `xs` of the
+lambda, its body is typed with them and the variables of the query, the equation is that of the
+dispatcher at `c` and `xs` with the translation of the body, the closure of the body in `env` is
+of the type of `c`, and where `c` is a variable of the query, its value in `env` is the same value
+of Logos as that closure. -/
+def LamCore (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (env : Env) (e : Equation) :
     Prop :=
-  ∃ c C xs s, (sigOf e).params = (c, C) :: xs ∧ Γ.lookup c = some C ∧
+  ∃ c C xs s, (sigOf e).params = (c, C) :: xs ∧
     s ∈ S ∧ s.app = true ∧ s.name = (sigOf e).name ∧
     s.params.map Prod.snd = (sigOf e).params.map Prod.snd ∧ s.ret = (sigOf e).ret ∧
     ((sigOf e).params.map Prod.fst).Nodup ∧
@@ -1038,9 +1039,63 @@ def LamClos (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (env : Env) (e
         ((ptys D (sigOf e).params).map fun q => .UConst q.1 q.2))
       (tr D S (xs ++ Γ) (bodyOf e)) ∧
     (∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v) ∧
-    ∃ cv, lookup_var (env_vars env) c = .Ok cv ∧
-      HasV D (.ClosureV (lamParams xs) (bodyOf e) env) C ∧
+    HasV D (.ClosureV (lamParams xs) (bodyOf e) env) C ∧
+    ∀ C', Γ.lookup c = some C' → C' = C ∧ ∃ cv, lookup_var (env_vars env) c = .Ok cv ∧
       trV D cv = trV D (.ClosureV (lamParams xs) (bodyOf e) env)
+
+/-- The code of the lambda of the equation `e` is, in the model `M`, the closure of its body in
+`env`. -/
+def LamCode (D : List Data) (env : Env) (M : SmtModel) (e : Equation) : Prop :=
+  match (sigOf e).params with
+  | (c, C) :: xs => __smtx_model_eval M (.UConst (nm c) (trT D C)) =
+      trV D (.ClosureV (lamParams xs) (bodyOf e) env)
+  | [] => True
+
+/-- The codes of the lambdas of the equations `Lc` that are not variables of the query are, in
+the model `M`, the closures of their bodies in `env`: what the intended model gives these
+symbols, which nothing else constrains. -/
+def LamCodes (D : List Data) (Γ : List (Id × Ty)) (env : Env) (Lc : List Equation)
+    (M : SmtModel) : Prop :=
+  ∀ e ∈ Lc, ∀ c C xs, (sigOf e).params = (c, C) :: xs → Γ.lookup c = none → LamCode D env M e
+
+/-- `LamCore`, where the code of the lambda is the closure of its body in the model `M`. -/
+def LamClos (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (env : Env) (M : SmtModel)
+    (e : Equation) : Prop :=
+  ∃ c C xs s, (sigOf e).params = (c, C) :: xs ∧
+    s ∈ S ∧ s.app = true ∧ s.name = (sigOf e).name ∧
+    s.params.map Prod.snd = (sigOf e).params.map Prod.snd ∧ s.ret = (sigOf e).ret ∧
+    ((sigOf e).params.map Prod.fst).Nodup ∧
+    (∀ p ∈ (sigOf e).params, ∀ s' ∈ S, p.1 ≠ s'.name) ∧
+    HasTy D S (xs ++ Γ) (bodyOf e) (sigOf e).ret ∧
+    e.params = ptys D (sigOf e).params ∧
+    __eo_to_smt e.term = .eq
+      (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)
+        ((ptys D (sigOf e).params).map fun q => .UConst q.1 q.2))
+      (tr D S (xs ++ Γ) (bodyOf e)) ∧
+    (∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v) ∧
+    HasV D (.ClosureV (lamParams xs) (bodyOf e) env) C ∧
+    __smtx_model_eval M (.UConst (nm c) (trT D C)) =
+      trV D (.ClosureV (lamParams xs) (bodyOf e) env) ∧
+    ∀ C', Γ.lookup c = some C' → C' = C ∧ ∃ cv, lookup_var (env_vars env) c = .Ok cv ∧
+      trV D cv = trV D (.ClosureV (lamParams xs) (bodyOf e) env)
+
+/-- A lambda of `LamCore` is that of `LamClos` in a model where the variables agree and the codes
+of the lambdas that are not variables are their closures. -/
+theorem lamClos_of {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} {Lc : List Equation}
+    {e : Equation} (he : e ∈ Lc) (hc : LamCore D S Γ env e) (hV : VarsOk D Γ env M)
+    (hk : LamCodes D Γ env Lc M) : LamClos D S Γ env M e := by
+  obtain ⟨c, C, xs, s, hps, hs, happ, hsn, hsp, hsr, hnd, hfr, hty, hpe, hterm, hvals, hclo,
+    hcΓ⟩ := hc
+  refine ⟨c, C, xs, s, hps, hs, happ, hsn, hsp, hsr, hnd, hfr, hty, hpe, hterm, hvals, hclo,
+    ?_, hcΓ⟩
+  cases hl : Γ.lookup c with
+  | none =>
+    have h := hk e he c C xs hps hl
+    simp only [LamCode, hps] at h
+    exact h
+  | some C' =>
+    obtain ⟨rfl, cv, hcv, heq⟩ := hcΓ C' hl
+    exact (hV c C' hl cv hcv).trans heq
 
 /-- Function values of the type of the first parameter of the dispatcher `s` that have the same
 results at every list of arguments and every fuel are the same value of Logos: the coding gives
@@ -1062,8 +1117,10 @@ closure, where the first parameter is the variable of the lambda. -/
 theorem varsOk_closure {Γ : List (Id × Ty)} {tys : List TypeBinding} {vars : List Binding}
     {M : SmtModel} (hVars : VarsOk D Γ (.Env tys vars) M) {c : Id} {C : Ty}
     {xs : List (Id × Ty)} (hpnd : c ∉ xs.map Prod.fst ∧ (xs.map Prod.fst).Nodup)
-    (hΓc : Γ.lookup c = some C) {cv w : Value} (hcv : lookup_var (env_vars (.Env tys vars)) c = .Ok cv)
-    (hwc : trV D w = trV D cv) {ws : List Value}
+    {k w : Value}
+    (hcΓ : ∀ C', Γ.lookup c = some C' → C' = C ∧ ∃ cv,
+      lookup_var (env_vars (.Env tys vars)) c = .Ok cv ∧ trV D cv = trV D k)
+    (hwc : trV D w = trV D k) {ws : List Value}
     (hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs) {bs : List Binding}
     (hbs : bind_all (xs.map Prod.fst) ws = .Ok bs) :
     VarsOk D (xs ++ Γ) (.Env tys (append_env bs vars))
@@ -1095,13 +1152,12 @@ theorem varsOk_closure {Γ : List (Id × Ty)} {tys : List TypeBinding} {vars : L
     rw [lookup_bind_not vars hbs h2] at hu'
     by_cases hyc : y = c
     · subst hyc
-      rw [hΓc] at hy
-      cases hy
+      obtain ⟨rfl, cv, hcv, hck⟩ := hcΓ U hy
       simp only [env_vars] at hcv
       rw [hcv] at hu'
       cases hu'
       simp only [beq_self_eq_true, Bool.and_self]
-      exact hwc
+      exact hwc.trans hck.symm
     · have hne : (nm c == nm y) = false := by
         simp only [beq_eq_false_iff_ne, ne_eq]
         exact fun h => hyc (nm_inj h).symm
@@ -1125,15 +1181,15 @@ theorem lamClos0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Lc : List Equation}
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
-    (hL : ∀ e ∈ Lc, LamClos D S Γ env e) {φ : SmtTerm}
+    (hL : ∀ e ∈ Lc, LamClos D S Γ env M e) {φ : SmtTerm}
     (h : p.lamClos0 J Lc φ = true) : __smtx_model_eval M φ = SmtValue.Boolean true := by
   unfold Paths.lamClos0 at h
   split at h
   · next g lhs rhs =>
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at h
     obtain ⟨⟨hg, hreach⟩, e, he, ⟨hinst, hhead⟩, hfirst⟩ := h
-    obtain ⟨c, C, xs, s0, hps, hΓc, hs0, happ, hs0n, hs0p, hs0r, hpnd, hfr, hbty, hpe, hterm,
-      -, cv, hcv, hclo, hcveq⟩ := hL e he
+    obtain ⟨c, C, xs, s0, hps, hs0, happ, hs0n, hs0p, hs0r, hpnd, hfr, hbty, hpe, hterm,
+      -, hclo, hcM, hcΓ⟩ := hL e he
     simp only [eqInstB, Bool.and_eq_true, decide_eq_true_eq] at hinst
     obtain ⟨⟨hparams, hb⟩, hsubst⟩ := hinst
     obtain ⟨hσ, _⟩ := params_of_paramsB hty hM.wf hparams
@@ -1189,16 +1245,16 @@ theorem lamClos0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     | cons u us =>
     simp only [ptys, List.map_cons, decide_eq_true_eq] at hfirst
     simp only [List.map_cons, List.cons.injEq] at hus
-    have hwc : trV D w = trV D cv := by
+    have hwc : trV D w = trV D (.ClosureV (lamParams xs) (bodyOf e) env) := by
       rw [← hus.1, hfirst]
-      exact hM.vars c C hΓc cv hcv
+      exact hcM
     rw [hps] at hvs
     simp only [List.map_cons] at hvs
     cases hvs with
     | cons hwC hws =>
     obtain ⟨m, v0, hv0, hvv⟩ := hA.2.2.2.2.1 n w ws v (.ClosureV (lamParams xs) (bodyOf e) env) ws
       hvs0 (hs0p ▸ hps ▸ List.Forall₂.cons hclo hws)
-      (by show trV D w :: ws.map (trV D) = _ :: ws.map (trV D); rw [hwc.trans hcveq]) hca
+      (by show trV D w :: ws.map (trV D) = _ :: ws.map (trV D); rw [hwc]) hca
     cases env with
     | Env tys vars =>
     rw [fapplyA] at hv0
@@ -1243,13 +1299,12 @@ theorem lamClos0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         rw [lookup_bind_not vars hbs h2] at hu'
         by_cases hyc : y = c
         · subst hyc
-          rw [hΓc] at hy
-          cases hy
+          obtain ⟨rfl, cv, hcv, hck⟩ := hcΓ U hy
           simp only [env_vars] at hcv
           rw [hcv] at hu'
           cases hu'
           simp only [beq_self_eq_true, Bool.and_self]
-          exact hwc
+          exact hwc.trans hck.symm
         · have hne : (nm c == nm y) = false := by
             simp only [beq_eq_false_iff_ne, ne_eq]
             exact fun h => hyc (nm_inj h).symm
@@ -1315,7 +1370,7 @@ theorem lamClos_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Lc : List Equation}
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
-    (hL : ∀ e ∈ Lc, LamClos D S Γ env e) {φ : SmtTerm}
+    (hL : ∀ e ∈ Lc, LamClos D S Γ env M e) {φ : SmtTerm}
     (h : p.lamClos J Lc φ = true) : __smtx_model_eval M φ = SmtValue.Boolean true := by
   unfold Paths.lamClos at h
   rcases Bool.or_eq_true_iff.mp h with h | h
