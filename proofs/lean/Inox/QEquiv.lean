@@ -199,6 +199,101 @@ theorem ep_params' {rho xs : List IdPair} {ps qs : List Param}
   ep_params hO tys ps qs rho xs (fun _ _ _ _ _ _ h => ep_type hO tys h) h
 end
 
+/-! ## Erased types read no variable -/
+
+/-- A type that matches itself under any pairing, pairing no free variable. -/
+def Closed (t : Ty) : Prop := ∀ rho, pair_type rho t t = some []
+
+theorem closed_list : ∀ (ts : List Ty), (∀ t ∈ ts, Closed t) →
+    ∀ rho, pair_types rho ts ts = some []
+  | [], _, _ => by simp [pair_types]
+  | t :: ts, h, rho => by
+    simp only [pair_types, h t List.mem_cons_self rho,
+      closed_list ts (fun a ha => h a (List.mem_cons_of_mem _ ha)) rho, join_some_some,
+      List.append_nil]
+
+theorem mem_erase_all : ∀ {ts : List Ty} {t : Ty}, t ∈ erase_all ts → ∃ a ∈ ts, t = erase a
+  | [], _, h => by simp [erase_all] at h
+  | a :: ts, t, h => by
+    simp only [erase_all, List.mem_cons] at h
+    rcases h with rfl | h
+    · exact ⟨a, List.mem_cons_self, rfl⟩
+    · obtain ⟨b, hb, rfl⟩ := mem_erase_all h; exact ⟨b, List.mem_cons_of_mem _ hb, rfl⟩
+
+theorem mem_erase_params : ∀ {ps : List Param} {t : Ty}, t ∈ erase_params ps →
+    ∃ x a, Param.Param x a ∈ ps ∧ t = erase a
+  | [], _, h => by simp [erase_params] at h
+  | .Param x a :: ps, t, h => by
+    simp only [erase_params, List.mem_cons] at h
+    rcases h with rfl | h
+    · exact ⟨x, a, List.mem_cons_self, rfl⟩
+    · obtain ⟨y, b, hb, rfl⟩ := mem_erase_params h
+      exact ⟨y, b, List.mem_cons_of_mem _ hb, rfl⟩
+
+theorem mem_append_types : ∀ {xs ys : List Ty} {t : Ty}, t ∈ append_types xs ys → t ∈ xs ∨ t ∈ ys
+  | [], ys, t, h => by simp only [append_types] at h; exact .inr h
+  | a :: xs, ys, t, h => by
+    simp only [append_types, List.mem_cons] at h
+    rcases h with rfl | h
+    · exact .inl List.mem_cons_self
+    · rcases mem_append_types h with h | h
+      · exact .inl (List.mem_cons_of_mem _ h)
+      · exact .inr h
+
+theorem closed_erase_k : ∀ s : Nat, ∀ t : Ty, sizeOf t < s → Closed (erase t) := by
+  intro s
+  induction s with
+  | zero => intro t hs; omega
+  | succ s ih =>
+    intro t hs
+    have hall : ∀ ts : List Ty, sizeOf ts < s + 1 → ∀ t ∈ erase_all ts, Closed t :=
+      fun ts hts t ht => by
+        obtain ⟨a, ha, rfl⟩ := mem_erase_all ht
+        exact ih a (by have := List.sizeOf_lt_of_mem ha; omega)
+    have hpar : ∀ ps : List Param, sizeOf ps < s + 1 → ∀ t ∈ erase_params ps, Closed t :=
+      fun ps hps t ht => by
+        obtain ⟨x, a, ha, rfl⟩ := mem_erase_params ht
+        exact ih a (by have := param_size ha; omega)
+    intro rho
+    cases t <;> simp only [erase] <;> (try simp at hs)
+    all_goals first
+      | (simp [pair_type, pairs_if]; done)
+      | skip
+    case TupleType ts => simp only [pair_type]; exact closed_list _ (hall ts (by omega)) rho
+    case SetType a => simp only [pair_type]; exact ih a (by omega) rho
+    case BagType a => simp only [pair_type]; exact ih a (by omega) rho
+    case MapType a b =>
+      simp only [pair_type, ih a (by omega) rho, ih b (by omega) rho, join_some_some,
+        List.append_nil]
+    case FunctionType ts a =>
+      simp only [pair_type, closed_list _ (hall ts (by omega)) rho, ih a (by omega) rho,
+        join_some_some, List.append_nil]
+    case ADTType n ts =>
+      simp only [pair_type, closed_list _ (hall ts (by omega)) rho, pairs_if, decide_true,
+        dite_true, join_some_some, List.append_nil]
+    case RefinementType x a p => exact ih a (by omega) rho
+    case PiType ps a =>
+      simp only [pair_type, closed_list _ (hpar ps (by omega)) rho, ih a (by omega) rho,
+        join_some_some, List.append_nil]
+    case SigmaType ps a =>
+      simp only [pair_type]
+      refine closed_list _ (fun t ht => ?_) rho
+      rcases mem_append_types ht with h | h
+      · exact hpar ps (by omega) t h
+      · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+        subst h; exact ih a (by omega)
+
+theorem closed_erase (t : Ty) : Closed (erase t) := closed_erase_k _ t (Nat.lt_succ_self _)
+
+theorem closed_erase_all (ts : List Ty) (rho : List IdPair) :
+    pair_types rho (erase_all ts) (erase_all ts) = some [] :=
+  closed_list _ (fun t ht => by obtain ⟨a, -, rfl⟩ := mem_erase_all ht; exact closed_erase a) rho
+
+theorem closed_erase_params (ps : List Param) (rho : List IdPair) :
+    pair_types rho (erase_params ps) (erase_params ps) = some [] :=
+  closed_list _ (fun t ht => by
+    obtain ⟨_, a, -, rfl⟩ := mem_erase_params ht; exact closed_erase a) rho
+
 /-! ## Equivalent questions -/
 
 /-- Environments of the same types whose variables have equivalent values where the match `m` of
@@ -392,6 +487,17 @@ theorem senv_refl_type (tys : List TypeBinding) (v1 v2 : List Binding) (t : Ty) 
   obtain ⟨ps, h, -⟩ := refl_type Diag.nil t
   exact ⟨tys, v1, v2, [], ps, rfl, rfl, h⟩
 
+/-- Matches that pair no variable hold of any environments related by some match. -/
+theorem envm_closed {m m' : List IdPair → Option (List IdPair)} {e1 e2 : Env} (h : EnvM m e1 e2)
+    (hc : ∀ rho, m' rho = some []) : EnvM m' e1 e2 := by
+  obtain ⟨tys, v1, v2, rho, rfl, rfl, xs, -, hrel⟩ := h
+  exact ⟨tys, v1, v2, rho, rfl, rfl, [], hc rho, hrel.mono fun _ h => by cases h⟩
+
+theorem senv_of_envm {m : List IdPair → Option (List IdPair)} {e1 e2 : Env} (h : EnvM m e1 e2) :
+    SEnv m e1 e2 := by
+  obtain ⟨tys, v1, v2, rho, rfl, rfl, xs, hx, -⟩ := h
+  exact ⟨tys, v1, v2, rho, xs, rfl, rfl, hx⟩
+
 set_option hygiene false in
 /-- A scalar value is the same on both sides and of no compound shape. -/
 macro "scalar_tac" : tactic => `(tactic| (rename_i v0 hsc; cases v0 <;> (try simp [scalar] at hsc) <;> rfl))
@@ -439,6 +545,30 @@ theorem ok_forall_iff {α : Type} {r s : α → Result Value} (h : ∀ n, RR EV 
 theorem not_or_iff_imp {a b : Prop} : (¬a ∨ b) ↔ (a → b) :=
   ⟨fun h ha => h.resolve_left (not_not_intro ha),
     fun h => (Classical.em a).elim (fun ha => .inr (h ha)) .inl⟩
+
+theorem bind_forall {B : Result (List Binding)} {bs0 : List Binding} (hB : B = .Ok bs0)
+    {X : Prop} {Y : List Binding → Prop} :
+    (∀ bs, ¬(B = .Ok bs ∧ X) ∨ Y bs) ↔ (¬X ∨ Y bs0) := by
+  subst hB
+  constructor
+  · intro h; rcases h bs0 with h | h
+    · exact .inl fun hx => h ⟨rfl, hx⟩
+    · exact .inr h
+  · rintro h bs
+    by_cases e : bs = bs0
+    · subst e; rcases h with h | h
+      · exact .inl fun ⟨_, hx⟩ => h hx
+      · exact .inr h
+    · exact .inl fun ⟨hb, _⟩ => e (Result.Ok.inj hb).symm
+
+theorem bind_forall' {B : Result (List Binding)} {bs0 : List Binding} (hB : B = .Ok bs0)
+    {X : Prop} {d1 : Decidable X} {d2 : ∀ bs, Decidable (B = .Ok bs)} {Y : List Binding → Prop} :
+    (∀ bs, (@decide (B = .Ok bs) (d2 bs) && @decide X d1) = false ∨ Y bs) ↔ (¬X ∨ Y bs0) := by
+  rw [← bind_forall hB]
+  refine forall_congr' fun bs => or_congr ?_ Iff.rfl
+  simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]
+  exact ⟨fun h ⟨a, b⟩ => h.elim (· a) (· b),
+    fun h => (Classical.em (B = .Ok bs)).elim (fun a => .inr fun b => h ⟨a, b⟩) .inl⟩
 
 /-- Some value is the result at some fuel. -/
 theorem ok_some_iff {α : Type} {r s : α → Result Value} (h : ∀ n, RR EV (r n) (s n)) :
@@ -1016,6 +1146,92 @@ theorem rhs_function_has_shape {P : Program} {e1 e2 : Env} {f g : Value} {ts us 
     (fun n => apply_rr' hR hqa (P := P) (gd := true) hf (values_refl' vs) n)
     (fun r r' hr => by rw [qe_eq hqa (.has_shape hr ⟨tys, v1, v2, rho, _, rfl, rfl, h2⟩)])
   simpa only [not_or_iff_imp] using this
+
+theorem rhs_function_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {f g : Value}
+    {ts us : List Ty} {a b : Ty} (hf : EV f g)
+    (h : EnvM (fun rho => pair_type rho (.FunctionType ts a) (.FunctionType us b)) e1 e2) :
+    O.rhsWith qa (.function_has_type P e1 f ts a) =
+      O.rhsWith qa (.function_has_type P e2 g us b) := by
+  have h0 := h
+  obtain ⟨tys, v1, v2, rho, rfl, rfl, hG⟩ := h
+  simp only [pair_type] at hG
+  obtain ⟨h1, h2⟩ := G.join_iff.1 hG
+  obtain ⟨_, hp1, -⟩ := id h1
+  obtain ⟨_, hp2, -⟩ := id h2
+  have ets := (ep_types' hO tys hp1).1
+  have eab := (ep_type hO tys hp2).1
+  simp only [Oracle.rhsWith, decide_eq_decide, Bool.or_eq_true, Bool.not_eq_true',
+    Bool.and_eq_true, decide_eq_false_iff_not]
+  refine forall_congr' fun vs => ?_
+  rw [ets, eab,
+    qe_eq hqa (.have_shapes (P := P) (values_refl' vs) (senv_refl_types tys v1 v2 _)),
+    qe_eq hqa (.have_types (P := P) (values_refl' vs)
+      (envm_closed h0 fun rho => closed_erase_all us rho)),
+    qe_eq hqa (.have_types (P := P) (values_refl' vs) ⟨tys, v1, v2, rho, rfl, rfl, h1⟩)]
+  simp only [not_or_iff_imp]
+  refine ok_forall_iff (fun n => apply_rr' hR hqa hf (values_refl' vs) n) fun r r' hr => ?_
+  rw [qe_eq hqa (.has_shape (P := P) hr (senv_refl_type tys v1 v2 _)),
+    qe_eq hqa (.has_type (P := P) hr (envm_closed h0 fun rho => closed_erase b rho)),
+    qe_eq hqa (.has_type (P := P) hr ⟨tys, v1, v2, rho, rfl, rfl, h2⟩)]
+
+theorem rhs_pi_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {f g : Value}
+    {ps1 ps2 : List Param} {a b : Ty} (hf : EV f g)
+    (h : EnvM (fun rho => pair_type rho (.PiType ps1 a) (.PiType ps2 b)) e1 e2) :
+    O.rhsWith qa (.pi_has_type P e1 f ps1 a) = O.rhsWith qa (.pi_has_type P e2 g ps2 b) := by
+  have h0 := h
+  obtain ⟨tys, v1, v2, rho, rfl, rfl, hG⟩ := h
+  simp only [pair_type] at hG
+  obtain ⟨h1, h2⟩ := G.join_iff.1 hG
+  obtain ⟨_, hp1, -⟩ := id h1
+  obtain ⟨xs, hp2, hrel⟩ := id h2
+  have eps := (ep_params' hO tys hp1).1
+  have eab := (ep_type hO tys hp2).1
+  have hlen := params_length hp1
+  simp only [Oracle.rhsWith, decide_eq_decide]
+  simp only [Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true, decide_eq_false_iff_not,
+    decide_eq_true_eq, env_types, env_vars]
+  refine forall_congr' fun vs => ?_
+  rw [eps, eab,
+    qe_eq hqa (.have_shapes (P := P) (values_refl' vs) (senv_refl_types tys v1 v2 _)),
+    qe_eq hqa (.have_types (P := P) (values_refl' vs)
+      (envm_closed h0 fun rho => closed_erase_params ps2 rho)),
+    qe_eq hqa (.params_have_types (P := P) (values_refl' vs) ⟨tys, v1, v2, rho, rfl, rfl, h1⟩)]
+  rcases bind_cases (param_ids ps1) vs with ⟨bs1, hb1, hl1⟩ | ⟨hb1, hl1⟩ <;>
+    rcases bind_cases (param_ids ps2) vs with ⟨bs2, hb2, hl2⟩ | ⟨hb2, hl2⟩
+  · simp only [bind_forall' hb1, bind_forall' hb2, not_or_iff_imp]
+    refine ok_forall_iff (fun n => apply_rr' hR hqa hf (values_refl' vs) n) fun r r' hr => ?_
+    have hrel' := hrel.binds ps1 ps2 vs vs bs1 bs2 hb1 hb2 (values_refl' vs)
+    rw [qe_eq hqa (.has_shape (P := P) hr (senv_refl_type tys v1 v2 _)),
+      qe_eq hqa (.has_type (P := P) hr (envm_closed h0 fun rho => closed_erase b rho)),
+      qe_eq hqa (.has_type (P := P) hr ⟨tys, _, _, _, rfl, rfl, xs, hp2, hrel'⟩)]
+  · omega
+  · omega
+  · simp [hb1, hb2]
+
+theorem rhs_function_terminates {P : Program} {e1 e2 : Env} {f g : Value} {ts us : List Ty}
+    (hf : EV f g) (h : EnvM (fun rho => pair_types rho ts us) e1 e2) :
+    O.rhsWith qa (.function_terminates P e1 f ts) =
+      O.rhsWith qa (.function_terminates P e2 g us) := by
+  obtain ⟨n, cs, ss, fs, eq, ft⟩ := P
+  cases ft
+  · rfl
+  · simp only [Oracle.rhsWith, decide_eq_decide, Bool.or_eq_true, Bool.not_eq_true',
+      decide_eq_true_eq]
+    refine forall_congr' fun vs => ?_
+    rw [qe_eq hqa (.have_types (values_refl' vs) h)]
+    exact or_congr Iff.rfl (ok_some_iff fun n => apply_rr' hR hqa hf (values_refl' vs) n)
+
+theorem rhs_pi_terminates {P : Program} {e1 e2 : Env} {f g : Value} {ps qs : List Param}
+    (hf : EV f g) (h : EnvM (fun rho => pair_params rho ps qs) e1 e2) :
+    O.rhsWith qa (.pi_terminates P e1 f ps) = O.rhsWith qa (.pi_terminates P e2 g qs) := by
+  obtain ⟨n, cs, ss, fs, eq, ft⟩ := P
+  cases ft
+  · rfl
+  · simp only [Oracle.rhsWith, decide_eq_decide, Bool.or_eq_true, Bool.not_eq_true',
+      decide_eq_true_eq]
+    refine forall_congr' fun vs => ?_
+    rw [qe_eq hqa (.params_have_types (values_refl' vs) h)]
+    exact or_congr Iff.rfl (ok_some_iff fun n => apply_rr' hR hqa hf (values_refl' vs) n)
 
 end
 
