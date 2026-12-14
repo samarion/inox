@@ -500,6 +500,50 @@ def lamNote (r : TermSteps) : String :=
   (if (lamEqClauses (dataOf r) Γ (lamsOf r) true (r.facts.map __eo_to_smt)).isEmpty then ""
     else "; where closures with the same results are the same function value")
 
+/-- Diagnostic: the name of the constructor of `e`, and its direct subexpressions. -/
+def exprParts : Inox.Semantics.Expr → String × List Inox.Semantics.Expr
+  | .Assume a b => ("Assume", [a, b])
+  | .Variable x => (s!"Variable {x}", [])
+  | .Let x v b => (s!"Let {x}", [v, b])
+  | .Application f as => ("Application", f :: as)
+  | .Lambda _ b => ("Lambda", [b])
+  | .Forall _ b => ("Forall", [b])
+  | .FunctionInvocation f _ as => (s!"FunctionInvocation {f}", as)
+  | .IfExpr c a b => ("IfExpr", [c, a, b])
+  | .ADT c _ as => (s!"ADT {c}", as)
+  | .IsConstructor a c => (s!"IsConstructor {c}", [a])
+  | .ADTSelector a f => (s!"ADTSelector {f}", [a])
+  | .Equals a b => ("Equals", [a, b])
+  | .And es => ("And", es)
+  | .Or es => ("Or", es)
+  | .Implies a b => ("Implies", [a, b])
+  | .Not a => ("Not", [a])
+  | .Plus a b => ("Plus", [a, b])
+  | .Minus a b => ("Minus", [a, b])
+  | .Times a b => ("Times", [a, b])
+  | .LessThan a b => ("LessThan", [a, b])
+  | .LessEquals a b => ("LessEquals", [a, b])
+  | .GreaterThan a b => ("GreaterThan", [a, b])
+  | .GreaterEquals a b => ("GreaterEquals", [a, b])
+  | .IntegerLiteral n => (s!"IntegerLiteral {n}", [])
+  | .BooleanLiteral b => (s!"BooleanLiteral {b}", [])
+  | .BVLiteral _ w x => (s!"BVLiteral {w} {x}", [])
+  | .Error => ("Error", [])
+  | _ => ("other", [])
+
+/-- Diagnostic: the path to the innermost subexpression of `e` that `infer` gives no kind. -/
+partial def inferWhy (D : List Data) (S : List Sig) (Γ : List (Inox.Semantics.Id × Inox.Semantics.Ty))
+    (e : Inox.Semantics.Expr) : String :=
+  let (nmE, kids) := exprParts e
+  match kids.find? fun k => (infer D S Γ k).isNone with
+  | some k => s!"{nmE} > " ++ inferWhy D S Γ k
+  | none =>
+    let extra := match e with
+      | .Variable x => s!" inΓ {(Γ.lookup x).isSome} kind {(Γ.lookup x).map fun T => (kind D T).isSome}"
+      | .FunctionInvocation f _ as => s!" sigs {(S.filter fun s => decide (s.name = f)).length} nargs {as.length}"
+      | _ => ""
+    s!"{nmE} (stuck here){extra}"
+
 /-- Diagnostic: each lambda's `lamClosB` conjuncts, read in the query and the codes of those kept
 before it, as `lamsKeep` does. -/
 def lamDiag (r : TermSteps) : List String := Id.run do
@@ -540,44 +584,14 @@ def lamDiag (r : TermSteps) : List String := Id.run do
       let ok := lamClosB D S G e
       out := out ++ [s!"{name} {c}: ok {ok} inΓ {(Γ.lookup c).isSome} ty {tyc} appTy {appTy} nodup {nd} " ++
         s!"names {names} kret {kret} infer {inf.isSome} inferOk {infOk} params {ps} term {tm} " ++
-        s!"named {named.length} apps {apps.length} {appInfo} |G| {G.length} ctx {G.map (fun q => toString q.1)}"]
+        s!"named {named.length} apps {apps.length} {appInfo} |G| {G.length} ctx {G.map (fun q => toString q.1)}" ++
+        (if inf.isNone then s!" inferWhy {inferWhy D S (xs ++ G) (bodyOf e)} xs {xs.map Prod.fst}" else "")]
       if ok then Λ := Λ ++ (codeOf Γ e).toList
     | [] => out := out ++ [s!"{name}: no params"]
   let L := lamsKeep D S Γ [] (r.lambdas.map fun e => { e with locals := (Γ ++ codesOf Γ r.lambdas).map Prod.fst })
   out := out ++ [s!"kept {L.length} codesB {codesB D S Γ r L} lamsOf {(lamsOf r).length} " ++
     s!"codes {(codesOf Γ L).map fun q => toString q.1}"]
   return out
-
-/-- Diagnostic: the name of the constructor of `e`, and its direct subexpressions. -/
-def exprParts : Inox.Semantics.Expr → String × List Inox.Semantics.Expr
-  | .Assume a b => ("Assume", [a, b])
-  | .Variable x => (s!"Variable {x}", [])
-  | .Let x v b => (s!"Let {x}", [v, b])
-  | .Application f as => ("Application", f :: as)
-  | .Lambda _ b => ("Lambda", [b])
-  | .Forall _ b => ("Forall", [b])
-  | .FunctionInvocation f _ as => (s!"FunctionInvocation {f}", as)
-  | .IfExpr c a b => ("IfExpr", [c, a, b])
-  | .ADT c _ as => (s!"ADT {c}", as)
-  | .IsConstructor a c => (s!"IsConstructor {c}", [a])
-  | .ADTSelector a f => (s!"ADTSelector {f}", [a])
-  | .Equals a b => ("Equals", [a, b])
-  | .And es => ("And", es)
-  | .Or es => ("Or", es)
-  | .Implies a b => ("Implies", [a, b])
-  | .Not a => ("Not", [a])
-  | .Plus a b => ("Plus", [a, b])
-  | .Minus a b => ("Minus", [a, b])
-  | .Times a b => ("Times", [a, b])
-  | .LessThan a b => ("LessThan", [a, b])
-  | .LessEquals a b => ("LessEquals", [a, b])
-  | .GreaterThan a b => ("GreaterThan", [a, b])
-  | .GreaterEquals a b => ("GreaterEquals", [a, b])
-  | .IntegerLiteral n => (s!"IntegerLiteral {n}", [])
-  | .BooleanLiteral b => (s!"BooleanLiteral {b}", [])
-  | .BVLiteral _ w x => (s!"BVLiteral {w} {x}", [])
-  | .Error => ("Error", [])
-  | _ => ("other", [])
 
 /-- Diagnostic: the path to the innermost subexpression of `e` on which `failT` fails, with what
 `failT` needs there. -/
