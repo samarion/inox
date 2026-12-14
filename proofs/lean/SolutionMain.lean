@@ -473,12 +473,12 @@ def lamDiag (r : TermSteps) : List String := Id.run do
       let ok := lamClosB D S G e
       out := out ++ [s!"{name} {c}: ok {ok} inΓ {(Γ.lookup c).isSome} ty {tyc} appTy {appTy} nodup {nd} " ++
         s!"names {names} kret {kret} infer {inf.isSome} inferOk {infOk} params {ps} term {tm} " ++
-        s!"|G| {G.length} ctx {G.map (fun q => s!\"{q.1}\")}"]
+        s!"|G| {G.length} ctx {G.map (fun q => toString q.1)}"]
       if ok then Λ := Λ ++ (codeOf Γ e).toList
     | [] => out := out ++ [s!"{name}: no params"]
   let L := lamsKeep D S Γ [] (r.lambdas.map fun e => { e with locals := Γ.map Prod.fst })
   out := out ++ [s!"kept {L.length} codesB {codesB D S Γ r L} lamsOf {(lamsOf r).length} " ++
-    s!"codes {(codesOf Γ L).map fun q => s!\"{q.1}\"}"]
+    s!"codes {(codesOf Γ L).map fun q => toString q.1}"]
   return out
 
 /-- Whether the theorem applies to the certificate, and what to say of it, with the terms that
