@@ -48,14 +48,18 @@ def reachedI (r : TermSteps) (t : Term) : Bool :=
   p.unreach (dataOf r) (sigsR r) J φ || guardedEq p.eqs J φ || p.assumed (dataOf r) (sigsR r) J φ
 
 /-- The clauses that the lemmas of the query decide in the intended model: instances of the
-quantifiers that the query assumes (`instQuery`) and the assumptions of the query under paths
+quantifiers that the query assumes (`instQuery`), also once the definitions of the local symbols
+of their instances are in place (`substitutedE`), and the assumptions of the query under paths
 that reach them (`assumedQuery`), in the program without refinements. -/
 def queryI (r : TermSteps) (t : Term) : Bool :=
   let p := pathsI r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   p.instQuery (dataOf r) (sigsR r) Γ (queryEv r) (r.query.flatMap Inox.Instantiate.foralls) []
       false t ||
-    p.assumedQuery (dataOf r) (sigsR r) Γ (queryEv r) true (__eo_to_smt t)
+    p.assumedQuery (dataOf r) (sigsR r) Γ (queryEv r) true (__eo_to_smt t) ||
+    (substitutedE r).any fun q => q.1 == t && decide (__eo_to_smt q.2.2 = q.2.1) &&
+      p.instQuery (dataOf r) (sigsR r) Γ (queryEv r) (r.query.flatMap Inox.Instantiate.foralls) []
+        false q.2.2
 
 /-- Of the facts: how many `reachedI` accepts, and how many of those `sourceFacts` doesn't. -/
 def reachedIStats (r : TermSteps) : Nat × Nat :=
@@ -135,9 +139,14 @@ theorem holds_queryI (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   have hC := ctx_intended hM hnd hsub hsat hbase hE halls
   simp only [queryI, Bool.or_eq_true] at h
   subst hDr hSr hΓr
-  rcases h with h | h
+  rcases h with (h | h) | h
   · exact instQuery_sound hO hty hS hP hpw hEnv hC hqs (typed := false) (fun h => by cases h) h
   · exact assumedQuery_sound hO hty hS hP hpw hEnv hC hqs h
+  · obtain ⟨q, hmem, h⟩ := List.any_eq_true.mp h
+    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+    obtain ⟨⟨rfl, he⟩, hi⟩ := h
+    rw [eval_of_substituted hty hsub hsat (substitutedE_sub hmem), ← he]
+    exact instQuery_sound hO hty hS hP hpw hEnv hC hqs (typed := false) (fun h => by cases h) hi
 
 end Sound
 
