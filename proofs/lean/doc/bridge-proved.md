@@ -739,7 +739,10 @@ nested sets of refined integers directly via `setNAt`, `linkedWhy` and
 [`Inox/Certify/NestedSets.lean`](../Inox/Certify/NestedSets.lean)).
 `inox-solution` also prints a `rulesIT` diagnostic line alongside `rulesI`
 reporting coverage under `coveredITExt` with empty refinements and typed query
-variables.
+variables, and a `rulesLam` line reporting coverage under `coveredILam` at the
+sites of the lambdas of the query (`sitesOfLams0`, the coverage of
+`no_agreeing_model_of_rulesLam`), where it leaves a different number of facts
+than `rulesL`.
 
 ```sh
 cd proofs/lean/verification && lake build inox-solution
