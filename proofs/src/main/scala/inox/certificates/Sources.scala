@@ -619,7 +619,9 @@ object Sources {
       def same(x: SExpr, y: SExpr): Boolean = reduced(x, p) == reduced(y, p)
       // `eq` is the equality of two values of a quotient, and `eqv` the equivalence of their
       // representations, as the semantics compares them
-      def quotientEquality(eq: SExpr, eqv: SExpr): Boolean = reduced(eq, p) match {
+      def quotientEquality(eq: SExpr, eqv: SExpr): Boolean = equalityOf(reduced(eq, p), eqv)
+      // `eq` is already reduced on the path, as an assumption is
+      def equalityOf(eq: SExpr, eqv: SExpr): Boolean = eq match {
         case SList(List(Atom("="), x, y)) =>
           val equivalence = renamed(reduced(eqv, p))
           signature.quotients.exists { (sel, forms) =>
@@ -648,6 +650,17 @@ object Sources {
           true
         case SList(List(Atom("="), x, y)) if same(x, y) => true
         case SList(List(Atom("="), x, y)) if quotientEquality(x, y) || quotientEquality(y, x) => true
+        // where an equality of two values of a quotient holds, or doesn't, as on the paths where
+        // an assumption encoded at its polarity holds and fails, so does the equivalence of their
+        // representations
+        case SList(List(Atom("="), x, y)) if List((x, y), (y, x)).exists { (t, eqv) =>
+              val facts = assumptions(p)
+              reduced(t, p) match {
+                case True => facts.exists(equalityOf(_, eqv))
+                case False => facts.exists { case SList(List(Atom("not"), eq)) => equalityOf(eq, eqv); case _ => false }
+                case _ => false
+              }
+            } => true
         // the application of the equality symbol of a sort is the body of the equality function
         // of the sort, which the template encodes in its place
         case SList(List(Atom("="), t: SList, v)) if equalityMeanings.get(t).exists(b => renamed(reduced(v, p)) == renamed(reduced(b, p))) => true
