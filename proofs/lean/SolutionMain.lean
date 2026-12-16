@@ -902,7 +902,13 @@ def main (args : List String) : IO UInt32 := do
           let enI := fun t => Inox.Rules.cyclicFactQ r p J (Inox.Rules.startCands r)
             (Inox.Rules.allTargets r) t
           -- `clausesI`, with the table of the clauses of the steps built once
-          let qiL := r.facts.filter (Inox.Rules.queryI r)
+          -- `queryI`, with the paths of the intended model read once
+          let pI := Inox.Rules.pathsI r
+          let ΓI := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+          let QsI := r.query.flatMap Inox.Instantiate.foralls
+          let qiL := r.facts.filter fun t =>
+            pI.instQuery (dataOf r) (sigsR r) ΓI (queryEv r) QsI [] false t ||
+              pI.assumedQuery (dataOf r) (sigsR r) ΓI (queryEv r) true (__eo_to_smt t)
           let qi := Std.HashSet.ofList qiL
           let cov := fun t => src.contains t || ri.contains t || enI t || qi.contains t
           let C := (Inox.Extend.extend r.base r.fresh ++ r.facts.filter cov).map __eo_to_smt ++
