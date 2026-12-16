@@ -1117,6 +1117,7 @@ theorem step_resp (P : Program) (ce : Id → List Ty → List Value → Result V
           (try simp only [EVs, values_cons, values_nil, values_nil_cons, values_cons_nil,
             Bool.and_true, Bool.false_eq_true, Bool.and_false, Bool.false_and] at hys) <;>
           (try rfl)
+        dsimp only
         have hrr := hce f tps [x, y] [x', y']
           (by simp only [EVs, values_cons, values_nil, Bool.and_true, Bool.and_eq_true];
               exact ⟨hvs, hys⟩)
