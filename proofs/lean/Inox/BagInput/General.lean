@@ -2390,8 +2390,9 @@ def exprBackwardSafe (safeFuns : List Id) (vars : List (Id × Ty)) : Expr → Bo
     finiteBagBackwardSafe vars ps && pairsBackwardSafe safeFuns vars ps
   | .FunctionInvocation f _ as =>
     (f ∈ safeFuns) && exprsBackwardSafe safeFuns vars as
-  | .Assume p b | .PropAssume p b =>
+  | .Assume p b =>
     exprBackwardSafe safeFuns vars p && exprBackwardSafe safeFuns vars b
+  | .PropAssume _ _ => false
   | .Let x v b =>
     exprBackwardSafe safeFuns vars v && exprBackwardSafe safeFuns ((x, .IntegerType) :: vars) b
   | .Application f as =>

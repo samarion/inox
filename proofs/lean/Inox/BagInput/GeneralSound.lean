@@ -2313,9 +2313,10 @@ lemma exprBackwardSafe_mono_vars {safeFuns : List Id} {v1 v2 : List (Id × Ty)} 
   | .FunctionInvocation f _ as =>
     simp only [exprBackwardSafe, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, exprsBackwardSafe_mono_vars hv h.2⟩
-  | .Assume p b | .PropAssume p b =>
+  | .Assume p b =>
     simp only [exprBackwardSafe, Bool.and_eq_true] at h ⊢
     exact ⟨exprBackwardSafe_mono_vars hv h.1, exprBackwardSafe_mono_vars hv h.2⟩
+  | .PropAssume _ _ => exact h
   | .Let x a b =>
     simp only [exprBackwardSafe, Bool.and_eq_true] at h ⊢
     refine ⟨exprBackwardSafe_mono_vars hv h.1, exprBackwardSafe_mono_vars (fun y hy => ?_) h.2⟩
@@ -3974,9 +3975,8 @@ lemma exprBackwardSafe_shrink_of_checkMatch {ctx : MatchCtx} {tparamsOpt : Optio
               simp only [checkMatchCore] at hcore'
               split at hcore'
               · next hp =>
-                simp only [exprBackwardSafe, Bool.and_eq_true] at hbwd ⊢
-                exact ⟨ihn n' (Nat.lt_succ_self _) env1 env2 p0 p1 canL (propResOk_not_err hp) hbwd.1,
-                  ihn n' (Nat.lt_succ_self _) env1 env2 b0 b1 canL hcore' hbwd.2⟩
+                simp only [exprBackwardSafe] at hbwd ⊢
+                exact hbwd
               · exact absurd rfl hcore'
             | _ => exact False.elim (hcore' rfl)
           | Let x0 v0 b0 =>
