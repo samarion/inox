@@ -547,15 +547,23 @@ def step (P : Program) (ce : Id → List Ty → List Value → Result Value) (a 
       | (Value.ADTV d _ ys) =>
         (match (sort_equality P c) with
         | (Option.some f) =>
-          (match (ce f tps (List.cons a (List.cons b List.nil))) with
-          | Result.Ok r =>
-            (match r with
-            | (Value.BoolV same) =>
-              (Result.Ok same)
+          (match xs with
+          | (List.cons x List.nil) =>
+            (match ys with
+            | (List.cons y List.nil) =>
+              (match (ce f tps (List.cons x (List.cons y List.nil))) with
+              | Result.Ok r =>
+                (match r with
+                | (Value.BoolV same) =>
+                  (Result.Ok same)
+                | _ =>
+                  Result.Stuck)
+              | Result.Stuck => Result.Stuck
+              | Result.OutOfFuel => Result.OutOfFuel)
             | _ =>
               Result.Stuck)
-          | Result.Stuck => Result.Stuck
-          | Result.OutOfFuel => Result.OutOfFuel)
+          | _ =>
+            Result.Stuck)
         | Option.none =>
           (if _h : c = d then
             (valuesEq eq xs ys)
