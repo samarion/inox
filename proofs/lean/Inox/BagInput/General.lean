@@ -2284,11 +2284,13 @@ def exprNoPropAssume : Expr → Bool
   | .IsConstructor e _ | .ADTSelector e _ | .Not e | .StringLength e
   | .UMinus e | .BVNot e | .BVNarrowingCast e _ | .BVWideningCast e _
   | .BVUnsignedToSigned e | .BVSignedToUnsigned e | .BVToInt e | .IntToBV _ _ e
-  | .FPUMinus e | .FPAbs e | .FPRound _ e | .Sqrt _ e | .FPCast _ _ _ e
-  | .FPFromBinary _ _ e | .FPToBV _ _ _ e | .FPToReal e
+  | .FPUMinus e | .FPAbs e
+  | .FPFromBinary _ _ e | .FPToReal e
   | .FPIsZero e | .FPIsInfinite e | .FPIsNaN e | .FPIsNegative e
   | .FPIsPositive e | .FPIsNormal e | .FPIsSubnormal e
   | .TupleSelect e _ | .PropNot e => exprNoPropAssume e
+  | .FPRound rm e | .Sqrt rm e | .FPCast _ _ rm e | .FPToBV _ _ rm e =>
+    exprNoPropAssume rm && exprNoPropAssume e
   | .Equals a b | .Implies a b | .StringConcat a b
   | .Plus a b | .Minus a b | .Times a b | .Division a b | .Remainder a b | .Modulo a b
   | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b
@@ -2323,18 +2325,21 @@ def exprNoExt : Expr → Bool
   | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => false
   | .Assume p b | .PropAssume p b | .Let _ p b => exprNoExt p && exprNoExt b
   | .Application f as => exprNoExt f && exprsNoExt as
-  | .Lambda _ b | .Forall _ b => exprNoExt b
+  | .Lambda ps b | .Forall ps b => noExtParamsS ps && exprNoExt b
   | .IfExpr c t e | .PropIf c t e => exprNoExt c && exprNoExt t && exprNoExt e
-  | .ADT _ _ as | .FunctionInvocation _ _ as | .And as | .Or as
-  | .Tuple as | .FiniteSet as _ | .PropAnd as | .PropOr as => exprsNoExt as
+  | .ADT _ tps as | .FunctionInvocation _ tps as => noExtTysS tps && exprsNoExt as
+  | .And as | .Or as | .Tuple as | .PropAnd as | .PropOr as => exprsNoExt as
+  | .FiniteSet as base => exprsNoExt as && noExtTyS base
   | .IsConstructor e _ | .ADTSelector e _ | .Not e | .StringLength e
   | .UMinus e | .BVNot e | .BVNarrowingCast e _ | .BVWideningCast e _
   | .BVUnsignedToSigned e | .BVSignedToUnsigned e | .BVToInt e | .IntToBV _ _ e
-  | .FPUMinus e | .FPAbs e | .FPRound _ e | .Sqrt _ e | .FPCast _ _ _ e
-  | .FPFromBinary _ _ e | .FPToBV _ _ _ e | .FPToReal e
+  | .FPUMinus e | .FPAbs e
+  | .FPFromBinary _ _ e | .FPToReal e
   | .FPIsZero e | .FPIsInfinite e | .FPIsNaN e | .FPIsNegative e
   | .FPIsPositive e | .FPIsNormal e | .FPIsSubnormal e
   | .TupleSelect e _ | .PropNot e => exprNoExt e
+  | .FPRound rm e | .Sqrt rm e | .FPCast _ _ rm e | .FPToBV _ _ rm e =>
+    exprNoExt rm && exprNoExt e
   | .Equals a b | .Implies a b | .StringConcat a b
   | .Plus a b | .Minus a b | .Times a b | .Division a b | .Remainder a b | .Modulo a b
   | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b
@@ -2348,17 +2353,41 @@ def exprNoExt : Expr → Bool
   | .MapUpdated a b c | .MapMerge a b c =>
     exprNoExt a && exprNoExt b && exprNoExt c
   | .FPFMA a b c d => exprNoExt a && exprNoExt b && exprNoExt c && exprNoExt d
-  | .FiniteBag ps _ => pairsNoExt ps
-  | .FiniteMap ps d _ _ => pairsNoExt ps && exprNoExt d
+  | .FiniteBag ps base => pairsNoExt ps && noExtTyS base
+  | .FiniteMap ps d k v => pairsNoExt ps && exprNoExt d && noExtTyS k && noExtTyS v
   | _ => true
+termination_by e => sizeOf e
 
 def exprsNoExt : List Expr → Bool
   | [] => true
   | e :: es => exprNoExt e && exprsNoExt es
+termination_by es => sizeOf es
 
 def pairsNoExt : List ExprPair → Bool
   | [] => true
   | .ExprPair a b :: ps => exprNoExt a && exprNoExt b && pairsNoExt ps
+termination_by ps => sizeOf ps
+
+def noExtTyS : Ty → Bool
+  | .TupleType ts => noExtTysS ts
+  | .SetType t | .BagType t => noExtTyS t
+  | .MapType k v => noExtTyS k && noExtTyS v
+  | .FunctionType ts u => noExtTysS ts && noExtTyS u
+  | .ADTType _ args => noExtTysS args
+  | .RefinementType _ t p => noExtTyS t && exprNoExt p
+  | .PiType ps u | .SigmaType ps u => noExtParamsS ps && noExtTyS u
+  | _ => true
+termination_by t => sizeOf t
+
+def noExtTysS : List Ty → Bool
+  | [] => true
+  | t :: ts => noExtTyS t && noExtTysS ts
+termination_by ts => sizeOf ts
+
+def noExtParamsS : List Param → Bool
+  | [] => true
+  | .Param _ t :: ps => noExtTyS t && noExtParamsS ps
+termination_by ps => sizeOf ps
 end
 
 def noExtTy : Nat → Ty → Bool
@@ -2406,11 +2435,13 @@ def exprBackwardSafe (safeFuns : List Id) (vars : List (Id × Ty)) : Expr → Bo
   | .IsConstructor e _ | .ADTSelector e _ | .Not e | .StringLength e
   | .UMinus e | .BVNot e | .BVNarrowingCast e _ | .BVWideningCast e _
   | .BVUnsignedToSigned e | .BVSignedToUnsigned e | .BVToInt e | .IntToBV _ _ e
-  | .FPUMinus e | .FPAbs e | .FPRound _ e | .Sqrt _ e | .FPCast _ _ _ e
-  | .FPFromBinary _ _ e | .FPToBV _ _ _ e | .FPToReal e
+  | .FPUMinus e | .FPAbs e
+  | .FPFromBinary _ _ e | .FPToReal e
   | .FPIsZero e | .FPIsInfinite e | .FPIsNaN e | .FPIsNegative e
   | .FPIsPositive e | .FPIsNormal e | .FPIsSubnormal e
   | .TupleSelect e _ | .PropNot e => exprBackwardSafe safeFuns vars e
+  | .FPRound rm e | .Sqrt rm e | .FPCast _ _ rm e | .FPToBV _ _ rm e =>
+    exprBackwardSafe safeFuns vars rm && exprBackwardSafe safeFuns vars e
   | .Equals a b | .Implies a b | .StringConcat a b
   | .Plus a b | .Minus a b | .Times a b | .Division a b | .Remainder a b | .Modulo a b
   | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b

@@ -2353,12 +2353,15 @@ lemma exprBackwardSafe_mono_vars {safeFuns : List Id} {v1 v2 : List (Id × Ty)} 
   | .IsConstructor a _ | .ADTSelector a _ | .Not a | .StringLength a
   | .UMinus a | .BVNot a | .BVNarrowingCast a _ | .BVWideningCast a _
   | .BVUnsignedToSigned a | .BVSignedToUnsigned a | .BVToInt a | .IntToBV _ _ a
-  | .FPUMinus a | .FPAbs a | .FPRound _ a | .Sqrt _ a | .FPCast _ _ _ a
-  | .FPFromBinary _ _ a | .FPToBV _ _ _ a | .FPToReal a
+  | .FPUMinus a | .FPAbs a
+  | .FPFromBinary _ _ a | .FPToReal a
   | .FPIsZero a | .FPIsInfinite a | .FPIsNaN a | .FPIsNegative a
   | .FPIsPositive a | .FPIsNormal a | .FPIsSubnormal a
   | .TupleSelect a _ | .PropNot a =>
     simp only [exprBackwardSafe] at h ⊢; exact exprBackwardSafe_mono_vars hv h
+  | .FPRound r a | .Sqrt r a | .FPCast _ _ r a | .FPToBV _ _ r a =>
+    simp only [exprBackwardSafe, Bool.and_eq_true] at h ⊢
+    exact ⟨exprBackwardSafe_mono_vars hv h.1, exprBackwardSafe_mono_vars hv h.2⟩
   | .Equals a b | .Implies a b | .StringConcat a b
   | .Plus a b | .Minus a b | .Times a b | .Division a b | .Remainder a b | .Modulo a b
   | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b
@@ -3325,33 +3328,45 @@ private lemma checkMatchOps_sub_fp {ctx : MatchCtx} {n : Nat}
   · cases e1 with
     | FPRound r1 a1 =>
       simp only [checkMatchOps] at h
+      have hr : checkE env1 r0 r1 ≠ .err := by
+        cases h0 : checkE env1 r0 r1 <;> cases h1 : checkE env1 a0 a1 <;> simp [h0, h1] at h ⊢
       have ha : checkE env1 a0 a1 ≠ .err := by
-        cases hr : checkE env1 r0 r1 <;> cases h1 : checkE env1 a0 a1 <;> simp [hr, h1] at h ⊢
-      exact hsub1 a0 a1 ha hbwd
+        cases h0 : checkE env1 r0 r1 <;> cases h1 : checkE env1 a0 a1 <;> simp [h0, h1] at h ⊢
+      simp only [exprBackwardSafe, Bool.and_eq_true] at hbwd ⊢
+      exact ⟨hsub1 r0 r1 hr hbwd.1, hsub1 a0 a1 ha hbwd.2⟩
     | _ => exact False.elim (h rfl)
   · cases e1 with
     | Sqrt r1 a1 =>
       simp only [checkMatchOps] at h
+      have hr : checkE env1 r0 r1 ≠ .err := by
+        cases h0 : checkE env1 r0 r1 <;> cases h1 : checkE env1 a0 a1 <;> simp [h0, h1] at h ⊢
       have ha : checkE env1 a0 a1 ≠ .err := by
-        cases hr : checkE env1 r0 r1 <;> cases h1 : checkE env1 a0 a1 <;> simp [hr, h1] at h ⊢
-      exact hsub1 a0 a1 ha hbwd
+        cases h0 : checkE env1 r0 r1 <;> cases h1 : checkE env1 a0 a1 <;> simp [h0, h1] at h ⊢
+      simp only [exprBackwardSafe, Bool.and_eq_true] at hbwd ⊢
+      exact ⟨hsub1 r0 r1 hr hbwd.1, hsub1 a0 a1 ha hbwd.2⟩
     | _ => exact False.elim (h rfl)
   · cases e1 with
     | FPCast fe1 fs1 r1 a1 =>
       simp only [checkMatchOps] at h
       split at h
-      · have ha : checkE env1 a0 a1 ≠ .err := by
-          cases hr : checkE env1 r0 r1 <;> cases h1 : checkE env1 a0 a1 <;> simp [hr, h1] at h ⊢
-        exact hsub1 a0 a1 ha hbwd
+      · have hr : checkE env1 r0 r1 ≠ .err := by
+          cases h0 : checkE env1 r0 r1 <;> cases h1 : checkE env1 a0 a1 <;> simp [h0, h1] at h ⊢
+        have ha : checkE env1 a0 a1 ≠ .err := by
+          cases h0 : checkE env1 r0 r1 <;> cases h1 : checkE env1 a0 a1 <;> simp [h0, h1] at h ⊢
+        simp only [exprBackwardSafe, Bool.and_eq_true] at hbwd ⊢
+        exact ⟨hsub1 r0 r1 hr hbwd.1, hsub1 a0 a1 ha hbwd.2⟩
       · exact absurd rfl h
     | _ => exact False.elim (h rfl)
   · cases e1 with
     | FPToBV w1 s1 r1 a1 =>
       simp only [checkMatchOps] at h
       split at h
-      · have ha : checkE env1 a0 a1 ≠ .err := by
-          cases hr : checkE env1 r0 r1 <;> cases h1 : checkE env1 a0 a1 <;> simp [hr, h1] at h ⊢
-        exact hsub1 a0 a1 ha hbwd
+      · have hr : checkE env1 r0 r1 ≠ .err := by
+          cases h0 : checkE env1 r0 r1 <;> cases h1 : checkE env1 a0 a1 <;> simp [h0, h1] at h ⊢
+        have ha : checkE env1 a0 a1 ≠ .err := by
+          cases h0 : checkE env1 r0 r1 <;> cases h1 : checkE env1 a0 a1 <;> simp [h0, h1] at h ⊢
+        simp only [exprBackwardSafe, Bool.and_eq_true] at hbwd ⊢
+        exact ⟨hsub1 r0 r1 hr hbwd.1, hsub1 a0 a1 ha hbwd.2⟩
       · exact absurd rfl h
     | _ => exact False.elim (h rfl)
   all_goals (
