@@ -1109,12 +1109,20 @@ theorem step_resp (P : Program) (ce : Id → List Ty → List Value → Result V
       simp only [step]
       split
       · next f _ =>
-        have hrr := hce f tps [.ADTV c tps vs, .ADTV d tps' ys] [.ADTV c tps ws, .ADTV d tps' ys2]
+        -- The equivalence compares the representations: the one field of each value.
+        rcases vs with _ | ⟨x, _ | ⟨x₂, vs⟩⟩ <;> rcases ws with _ | ⟨x', _ | ⟨x₂', ws⟩⟩ <;>
+          (try simp only [EVs, values_cons, values_nil, values_nil_cons, values_cons_nil,
+            Bool.and_true, Bool.false_eq_true, Bool.and_false, Bool.false_and] at hvs) <;>
+          rcases ys with _ | ⟨y, _ | ⟨y₂, ys⟩⟩ <;> rcases ys2 with _ | ⟨y', _ | ⟨y₂', ys2⟩⟩ <;>
+          (try simp only [EVs, values_cons, values_nil, values_nil_cons, values_cons_nil,
+            Bool.and_true, Bool.false_eq_true, Bool.and_false, Bool.false_and] at hys) <;>
+          (try rfl)
+        have hrr := hce f tps [x, y] [x', y']
           (by simp only [EVs, values_cons, values_nil, Bool.and_true, Bool.and_eq_true];
-              exact ⟨ev_adt hvs, ev_adt hys⟩)
+              exact ⟨hvs, hys⟩)
         revert hrr
-        generalize ce f tps [.ADTV c tps vs, .ADTV d tps' ys] = r1
-        generalize ce f tps [.ADTV c tps ws, .ADTV d tps' ys2] = r2
+        generalize ce f tps [x, y] = r1
+        generalize ce f tps [x', y'] = r2
         intro hrr
         cases r1 <;> cases r2 <;> simp only [RR] at hrr
         · next v w =>
