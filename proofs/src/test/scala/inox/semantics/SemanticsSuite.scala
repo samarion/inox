@@ -45,7 +45,7 @@ class SemanticsSuite extends AnyFunSuite {
   def compare(e: Expr, sp: S.Program, label: => String)(using symbols: Symbols): Outcome = {
     // the semantics first: when its oracles can't decide a quantifier, or it runs out of fuel, the
     // recursive evaluator, which can be much slower on these (it solves quantifiers), isn't run
-    val ours = try Sem.eval(sp, false, fuel, S.Env(S.Nil(), S.Nil()), expr(e).get) catch {
+    val ours = try Sem.eval(sp, S.Unguarded(), fuel, S.Env(S.Nil(), S.Nil()), expr(e).get) catch {
       case _: Unsupported => return Outcome.Skipped
     }
     if (ours == S.OutOfFuel()) return Outcome.Skipped
@@ -58,7 +58,7 @@ class SemanticsSuite extends AnyFunSuite {
       case (evaluators.EvaluationResults.RuntimeError(msg), _) if msg.startsWith("Exceeded") => Outcome.Skipped
       // a quantifier is a Boolean for Inox and a proposition for the semantics
       case (evaluators.EvaluationResults.Successful(BooleanLiteral(b)), S.Ok(p: S.PropV)) =>
-        val ours = try Sem.value_holds(sp, p) catch { case _: Unsupported => return Outcome.Skipped }
+        val ours = try Sem.value_holds(sp, fuel, p) catch { case _: Unsupported => return Outcome.Skipped }
         assert(ours == b, s"$label: ${e.asString} gives $b, and a proposition that doesn't agree in the semantics")
         Outcome.Value
       case (evaluators.EvaluationResults.Successful(v), S.Ok(w)) =>
@@ -145,7 +145,7 @@ class SemanticsSuite extends AnyFunSuite {
   test("Integer division and remainders are euclidean, and stuck on zero") {
     given Symbols = NoSymbols
     val sp = program(Map())
-    def run(e: Expr) = Sem.eval(sp, false, fuel, S.Env(S.Nil(), S.Nil()), expr(e).get)
+    def run(e: Expr) = Sem.eval(sp, S.Unguarded(), fuel, S.Env(S.Nil(), S.Nil()), expr(e).get)
     for ((a, b, q, r) <- Seq((7, 2, 3, 1), (-7, 2, -4, 1), (7, -2, -3, 1), (-7, -2, 4, 1))) {
       val (x, y) = (IntegerLiteral(a), IntegerLiteral(b))
       assert(run(Division(x, y)) == S.Ok(S.IntV(q)))
@@ -312,9 +312,9 @@ class SemanticsSuite extends AnyFunSuite {
   test("Quantifiers: a proposition, which holds when its body holds on every value") {
     given Symbols = NoSymbols.withQuantifiers(inox.ast.QuantifierMode.Propositional)
     val sp = program(Map())
-    def run(e: Expr) = Sem.eval(sp, false, fuel, S.Env(S.Nil(), S.Nil()), expr(e).get)
+    def run(e: Expr) = Sem.eval(sp, S.Unguarded(), fuel, S.Env(S.Nil(), S.Nil()), expr(e).get)
     def holds(e: Expr) = run(e) match {
-      case S.Ok(p: S.PropV) => Sem.value_holds(sp, p)
+      case S.Ok(p: S.PropV) => Sem.value_holds(sp, fuel, p)
       case r => fail(s"${e.asString} gives $r, not a proposition")
     }
     val b = ValDef.fresh("b", BooleanType())
@@ -341,7 +341,7 @@ class SemanticsSuite extends AnyFunSuite {
   test("Equivalent values: closures up to the names they bind and the variables they don't use") {
     given Symbols = NoSymbols
     val sp = program(Map())
-    def run(e: Expr) = Sem.eval(sp, false, fuel, S.Env(S.Nil(), S.Nil()), expr(e).get) match {
+    def run(e: Expr) = Sem.eval(sp, S.Unguarded(), fuel, S.Env(S.Nil(), S.Nil()), expr(e).get) match {
       case S.Ok(v) => v
       case r => fail(s"$e evaluates to $r")
     }
@@ -390,9 +390,9 @@ class SemanticsSuite extends AnyFunSuite {
     given Symbols = NoSymbols
     val sp = program(Map())
     val empty = S.Env(S.Nil(), S.Nil())
-    def run(e: Expr) = Sem.eval(sp, false, fuel, empty, expr(e).get)
+    def run(e: Expr) = Sem.eval(sp, S.Unguarded(), fuel, empty, expr(e).get)
     def holds(e: Expr) = run(e) match {
-      case S.Ok(v) => Sem.value_holds(sp, v)
+      case S.Ok(v) => Sem.value_holds(sp, fuel, v)
       case r => fail(s"${e.asString} gives $r")
     }
     def ty(t: Type) = tpe(t).get
@@ -408,25 +408,25 @@ class SemanticsSuite extends AnyFunSuite {
     assert(holds(Forall(Seq(p), GreaterEquals(TupleSelect(p.toVariable, 2), TupleSelect(p.toVariable, 1)))))
     assert(!holds(Forall(Seq(q), GreaterEquals(TupleSelect(q.toVariable, 2), TupleSelect(q.toVariable, 1)))))
     def pair(a: Int, b: Int) = S.TupleV(list(Seq(S.BVV(true, 3, a), S.BVV(true, 3, b))))
-    assert(Sem.has_type(sp, empty, pair(1, 2), ty(ordered)))
-    assert(Sem.has_type(sp, empty, pair(2, 2), ty(ordered)))
-    assert(!Sem.has_type(sp, empty, pair(3, 2), ty(ordered)))
-    assert(!Sem.has_type(sp, empty, S.TupleV(list(Seq(S.BVV(true, 3, 1)))), ty(ordered)))
+    assert(Sem.has_type(sp, fuel, empty, pair(1, 2), ty(ordered)))
+    assert(Sem.has_type(sp, fuel, empty, pair(2, 2), ty(ordered)))
+    assert(!Sem.has_type(sp, fuel, empty, pair(3, 2), ty(ordered)))
+    assert(!Sem.has_type(sp, fuel, empty, S.TupleV(list(Seq(S.BVV(true, 3, 1)))), ty(ordered)))
 
     // a refinement can refer to the variables in scope
     val n = ValDef.fresh("n", bv3)
     val above = RefinementType(y, GreaterEquals(y.toVariable, n.toVariable))
     val withN = S.Env(S.Nil(), S.Cons(S.Binding(n.id, S.BVV(true, 3, 2)), S.Nil()))
-    assert(Sem.has_type(sp, withN, S.BVV(true, 3, 3), ty(above)))
-    assert(!Sem.has_type(sp, withN, S.BVV(true, 3, 1), ty(above)))
+    assert(Sem.has_type(sp, fuel, withN, S.BVV(true, 3, 3), ty(above)))
+    assert(!Sem.has_type(sp, fuel, withN, S.BVV(true, 3, 1), ty(above)))
     val z = ValDef.fresh("z", above)
     assert(holds(Let(n, bv(2), Forall(Seq(z), GreaterEquals(z.toVariable, bv(2))))))
     assert(!holds(Let(n, bv(1), Forall(Seq(z), GreaterEquals(z.toVariable, bv(2))))))
 
     // propositions are Booleans and quantifiers
-    assert(Sem.has_type(sp, empty, S.BoolV(false), S.PropType()))
-    assert(Sem.has_type(sp, empty, run(Forall(Seq(x), BooleanLiteral(true))) match { case S.Ok(v) => v; case r => fail(r.toString) }, S.PropType()))
-    assert(!Sem.has_type(sp, empty, S.IntV(0), S.PropType()))
+    assert(Sem.has_type(sp, fuel, empty, S.BoolV(false), S.PropType()))
+    assert(Sem.has_type(sp, fuel, empty, run(Forall(Seq(x), BooleanLiteral(true))) match { case S.Ok(v) => v; case r => fail(r.toString) }, S.PropType()))
+    assert(!Sem.has_type(sp, fuel, empty, S.IntV(0), S.PropType()))
 
     // values of dependent function types are applied as other functions
     val i = ValDef.fresh("i", IntegerType())
@@ -459,7 +459,7 @@ class SemanticsSuite extends AnyFunSuite {
     val sp = program(coveredFunctions)
     def cons(h: Int, t: Expr) = ADT(consId, Seq(), Seq(IntegerLiteral(h), t))
     val nil = ADT(nilId, Seq(), Seq())
-    def run(e: Expr) = Sem.eval(sp, false, fuel, S.Env(S.Nil(), S.Nil()), expr(e).get)
+    def run(e: Expr) = Sem.eval(sp, S.Unguarded(), fuel, S.Env(S.Nil(), S.Nil()), expr(e).get)
 
     assert(run(E(sizeId)(cons(1, cons(2, nil)))) == S.Ok(S.IntV(2)))
     assert(run(ADTSelector(nil, headId)) == S.Stuck())
@@ -486,7 +486,7 @@ class SemanticsSuite extends AnyFunSuite {
     given symbols: Symbols = NoSymbols.withSorts(Seq(List))
     val sp = program(Map())
     val empty = S.Env(S.Nil(), S.Nil())
-    def run(e: Expr) = Sem.eval(sp, false, fuel, empty, expr(e).get)
+    def run(e: Expr) = Sem.eval(sp, S.Unguarded(), fuel, empty, expr(e).get)
     val y = ValDef.fresh("y", IntegerType())
     val pos = RefinementType(y, GreaterThan(y.toVariable, IntegerLiteral(0)))
     def nil(t: Type) = ADT(nilId, Seq(t), Seq())
@@ -499,7 +499,7 @@ class SemanticsSuite extends AnyFunSuite {
     assert(run(cons(pos, 1, nil(pos))) == S.Ok(value(cons(IntegerType(), 1, nil(IntegerType()))).get))
 
     // the values of `List[{y > 0}]` are the lists of integers whose elements are positive
-    def has(e: Expr, t: Type) = Sem.has_type(sp, empty, value(e).get, tpe(t).get)
+    def has(e: Expr, t: Type) = Sem.has_type(sp, fuel, empty, value(e).get, tpe(t).get)
     val posList = T(listId)(pos)
     assert(has(nil(IntegerType()), posList))
     assert(has(cons(IntegerType(), 1, nil(IntegerType())), posList))
@@ -522,7 +522,7 @@ class SemanticsSuite extends AnyFunSuite {
     given symbols: Symbols = NoSymbols.withSorts(Seq(Parity)).withFunctions(Seq(eq))
     val sp = program(coveredFunctions)
     def p(n: Int) = ADT(evenId, Seq(), Seq(IntegerLiteral(n)))
-    def run(e: Expr) = Sem.eval(sp, false, fuel, S.Env(S.Nil(), S.Nil()), expr(e).get)
+    def run(e: Expr) = Sem.eval(sp, S.Unguarded(), fuel, S.Env(S.Nil(), S.Nil()), expr(e).get)
 
     assert(run(Equals(p(1), p(3))) == S.Ok(S.BoolV(true)))
     assert(run(Equals(p(1), p(2))) == S.Ok(S.BoolV(false)))

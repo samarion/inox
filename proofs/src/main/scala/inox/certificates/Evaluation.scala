@@ -93,9 +93,9 @@ private[certificates] final class Evaluation(definitions: List[SExpr]) {
       val e = source.term(t)
       if (exprOps.variablesOf(e).nonEmpty || !Embedding.inFragment(e) ||
           !exprOps.functionCallsOf(e).forall(fi => functions.contains(fi.id))) None
-      else Embedding.expr(e).map(evaluator.eval(program, false, Evaluation.fuel, S.Env(S.Nil(), S.Nil()), _)).collect {
+      else Embedding.expr(e).map(evaluator.eval(program, S.Unguarded(), Evaluation.fuel, S.Env(S.Nil(), S.Nil()), _)).collect {
         // a proposition, by whether it holds
-        case S.Ok(p: S.PropV) => S.BoolV(evaluator.value_holds(program, p))
+        case S.Ok(p: S.PropV) => S.BoolV(evaluator.value_holds(program, Evaluation.fuel, p))
         case S.Ok(v) => v
       }
     } catch {

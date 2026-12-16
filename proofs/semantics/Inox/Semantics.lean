@@ -16,6 +16,10 @@ inductive Result (T : Type) : Type where
   | Stuck : Result T
   | OutOfFuel : Result T
 
+inductive Guard : Type where
+  | Guarded (level : Int) : Guard
+  | Unguarded : Guard
+
 inductive RoundingMode : Type where
   | RNE : RoundingMode
   | RNA : RoundingMode
@@ -274,31 +278,31 @@ open Classical
 
 /-- A question of types or truth that the oracle answers, with its arguments. -/
 inductive Question : Type where
-  | has_type (P : Program) (env : Env) (v : Value) (t : Ty) : Question
-  | holds (P : Program) (env : Env) (prop : Expr) : Question
-  | invariant_holds (P : Program) (f : Id) (args : List Ty) (tenv : List TypeBinding) (v : Value) : Question
-  | function_has_type (P : Program) (env : Env) (f : Value) (from_ : List Ty) (to : Ty) : Question
-  | pi_has_type (P : Program) (env : Env) (f : Value) (ps : List Param) (to : Ty) : Question
-  | function_terminates (P : Program) (env : Env) (f : Value) (from_ : List Ty) : Question
-  | pi_terminates (P : Program) (env : Env) (f : Value) (ps : List Param) : Question
-  | sigma_has_type (P : Program) (env : Env) (vs : List Value) (ps : List Param) (to : Ty) : Question
-  | have_types (P : Program) (env : Env) (vs : List Value) (ts : List Ty) : Question
-  | params_have_types (P : Program) (env : Env) (vs : List Value) (ps : List Param) : Question
-  | all_have_type (P : Program) (env : Env) (vs : List Value) (t : Ty) : Question
-  | bag_has_type (P : Program) (env : Env) (xs : List BagEntry) (t : Ty) : Question
-  | map_has_type (P : Program) (env : Env) (xs : List MapEntry) (t : Ty) (u : Ty) : Question
-  | has_shape (P : Program) (env : Env) (v : Value) (t : Ty) : Question
-  | function_has_shape (P : Program) (env : Env) (f : Value) (from_ : List Ty) (to : Ty) : Question
-  | have_shapes (P : Program) (env : Env) (vs : List Value) (ts : List Ty) : Question
-  | all_have_shape (P : Program) (env : Env) (vs : List Value) (t : Ty) : Question
-  | bag_has_shape (P : Program) (env : Env) (xs : List BagEntry) (t : Ty) : Question
-  | map_has_shape (P : Program) (env : Env) (xs : List MapEntry) (t : Ty) (u : Ty) : Question
-  | assumption_holds (P : Program) (env : Env) (prop : Expr) : Question
-  | assumption_fails (P : Program) (env : Env) (prop : Expr) : Question
-  | prop_holds (P : Program) (env : Env) (t : Expr) : Question
-  | prop_fails (P : Program) (env : Env) (t : Expr) : Question
-  | fails (P : Program) (env : Env) (prop : Expr) : Question
-  | ext_equal (P : Program) (a : Value) (b : Value) : Question
+  | has_type (P : Program) (lvl : Int) (env : Env) (v : Value) (t : Ty) : Question
+  | holds (P : Program) (lvl : Int) (env : Env) (prop : Expr) : Question
+  | invariant_holds (P : Program) (lvl : Int) (f : Id) (args : List Ty) (tenv : List TypeBinding) (v : Value) : Question
+  | function_has_type (P : Program) (lvl : Int) (env : Env) (f : Value) (from_ : List Ty) (to : Ty) : Question
+  | pi_has_type (P : Program) (lvl : Int) (env : Env) (f : Value) (ps : List Param) (to : Ty) : Question
+  | function_terminates (P : Program) (lvl : Int) (env : Env) (f : Value) (from_ : List Ty) : Question
+  | pi_terminates (P : Program) (lvl : Int) (env : Env) (f : Value) (ps : List Param) : Question
+  | sigma_has_type (P : Program) (lvl : Int) (env : Env) (vs : List Value) (ps : List Param) (to : Ty) : Question
+  | have_types (P : Program) (lvl : Int) (env : Env) (vs : List Value) (ts : List Ty) : Question
+  | params_have_types (P : Program) (lvl : Int) (env : Env) (vs : List Value) (ps : List Param) : Question
+  | all_have_type (P : Program) (lvl : Int) (env : Env) (vs : List Value) (t : Ty) : Question
+  | bag_has_type (P : Program) (lvl : Int) (env : Env) (xs : List BagEntry) (t : Ty) : Question
+  | map_has_type (P : Program) (lvl : Int) (env : Env) (xs : List MapEntry) (t : Ty) (u : Ty) : Question
+  | has_shape (P : Program) (lvl : Int) (env : Env) (v : Value) (t : Ty) : Question
+  | function_has_shape (P : Program) (lvl : Int) (env : Env) (f : Value) (from_ : List Ty) (to : Ty) : Question
+  | have_shapes (P : Program) (lvl : Int) (env : Env) (vs : List Value) (ts : List Ty) : Question
+  | all_have_shape (P : Program) (lvl : Int) (env : Env) (vs : List Value) (t : Ty) : Question
+  | bag_has_shape (P : Program) (lvl : Int) (env : Env) (xs : List BagEntry) (t : Ty) : Question
+  | map_has_shape (P : Program) (lvl : Int) (env : Env) (xs : List MapEntry) (t : Ty) (u : Ty) : Question
+  | assumption_holds (P : Program) (lvl : Int) (env : Env) (prop : Expr) : Question
+  | assumption_fails (P : Program) (lvl : Int) (env : Env) (prop : Expr) : Question
+  | prop_holds (P : Program) (lvl : Int) (env : Env) (t : Expr) : Question
+  | prop_fails (P : Program) (lvl : Int) (env : Env) (t : Expr) : Question
+  | fails (P : Program) (lvl : Int) (env : Env) (prop : Expr) : Question
+  | ext_equal (P : Program) (lvl : Int) (a : Value) (b : Value) : Question
 
 /-- The functions of the semantics that quantify over values and are defined in terms of
 themselves, through the evaluation of the functions that values hold. Such a definition is no
@@ -316,31 +320,31 @@ structure Oracle : Type where
   resolve : (List TypeBinding) → Ty → Ty
   resolve_params : (List TypeBinding) → (List Param) → (List Param)
   resolve_all : (List TypeBinding) → (List Ty) → (List Ty)
-  has_type : Program → Env → Value → Ty → Bool
-  holds : Program → Env → Expr → Bool
-  invariant_holds : Program → Id → (List Ty) → (List TypeBinding) → Value → Bool
-  function_has_type : Program → Env → Value → (List Ty) → Ty → Bool
-  pi_has_type : Program → Env → Value → (List Param) → Ty → Bool
-  function_terminates : Program → Env → Value → (List Ty) → Bool
-  pi_terminates : Program → Env → Value → (List Param) → Bool
-  sigma_has_type : Program → Env → (List Value) → (List Param) → Ty → Bool
-  have_types : Program → Env → (List Value) → (List Ty) → Bool
-  params_have_types : Program → Env → (List Value) → (List Param) → Bool
-  all_have_type : Program → Env → (List Value) → Ty → Bool
-  bag_has_type : Program → Env → (List BagEntry) → Ty → Bool
-  map_has_type : Program → Env → (List MapEntry) → Ty → Ty → Bool
-  has_shape : Program → Env → Value → Ty → Bool
-  function_has_shape : Program → Env → Value → (List Ty) → Ty → Bool
-  have_shapes : Program → Env → (List Value) → (List Ty) → Bool
-  all_have_shape : Program → Env → (List Value) → Ty → Bool
-  bag_has_shape : Program → Env → (List BagEntry) → Ty → Bool
-  map_has_shape : Program → Env → (List MapEntry) → Ty → Ty → Bool
-  assumption_holds : Program → Env → Expr → Bool
-  assumption_fails : Program → Env → Expr → Bool
-  prop_holds : Program → Env → Expr → Bool
-  prop_fails : Program → Env → Expr → Bool
-  fails : Program → Env → Expr → Bool
-  ext_equal : Program → Value → Value → Bool
+  has_type : Program → Int → Env → Value → Ty → Bool
+  holds : Program → Int → Env → Expr → Bool
+  invariant_holds : Program → Int → Id → (List Ty) → (List TypeBinding) → Value → Bool
+  function_has_type : Program → Int → Env → Value → (List Ty) → Ty → Bool
+  pi_has_type : Program → Int → Env → Value → (List Param) → Ty → Bool
+  function_terminates : Program → Int → Env → Value → (List Ty) → Bool
+  pi_terminates : Program → Int → Env → Value → (List Param) → Bool
+  sigma_has_type : Program → Int → Env → (List Value) → (List Param) → Ty → Bool
+  have_types : Program → Int → Env → (List Value) → (List Ty) → Bool
+  params_have_types : Program → Int → Env → (List Value) → (List Param) → Bool
+  all_have_type : Program → Int → Env → (List Value) → Ty → Bool
+  bag_has_type : Program → Int → Env → (List BagEntry) → Ty → Bool
+  map_has_type : Program → Int → Env → (List MapEntry) → Ty → Ty → Bool
+  has_shape : Program → Int → Env → Value → Ty → Bool
+  function_has_shape : Program → Int → Env → Value → (List Ty) → Ty → Bool
+  have_shapes : Program → Int → Env → (List Value) → (List Ty) → Bool
+  all_have_shape : Program → Int → Env → (List Value) → Ty → Bool
+  bag_has_shape : Program → Int → Env → (List BagEntry) → Ty → Bool
+  map_has_shape : Program → Int → Env → (List MapEntry) → Ty → Ty → Bool
+  assumption_holds : Program → Int → Env → Expr → Bool
+  assumption_fails : Program → Int → Env → Expr → Bool
+  prop_holds : Program → Int → Env → Expr → Bool
+  prop_fails : Program → Int → Env → Expr → Bool
+  fails : Program → Int → Env → Expr → Bool
+  ext_equal : Program → Int → Value → Value → Bool
 
 def lookup_var (vars : List Binding) (x : Id) : Result Value :=
   (match vars with
@@ -2093,7 +2097,7 @@ def map_take (O : Oracle) (P : Program) (fuel : Int) (acc : List MapEntry) (ks :
     | Result.OutOfFuel => Result.OutOfFuel))
 
 mutual
-def call (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (f : Id) (tps : List Ty) (tenv : List TypeBinding) (vs : List Value) : Result Value :=
+def call (O : Oracle) (P : Program) (guard : Guard) (fuel : Int) (f : Id) (tps : List Ty) (tenv : List TypeBinding) (vs : List Value) : Result Value :=
   (if _h : fuel ≤ (0 : Int) then
     Result.OutOfFuel
   else
@@ -2105,20 +2109,20 @@ def call (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (f : Id) (tps 
         | (FunDef.FunDef _ tparams params body) =>
           (match (bind_all params vs) with
           | Result.Ok bs =>
-            (eval O P guarded (fuel - (1 : Int)) (Env.Env (bind_types tparams tps tenv) bs) body)
+            (eval O P guard (fuel - (1 : Int)) (Env.Env (bind_types tparams tps tenv) bs) body)
           | Result.Stuck => Result.Stuck
           | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)))
 termination_by (fuel.toNat, 0, 0)
 
-def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e : Expr) : Result Value :=
+def eval (O : Oracle) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (e : Expr) : Result Value :=
   match e with
   | (Expr.Assume pred body) =>
-    (match (eval_bool O P guarded fuel env pred) with
+    (match (eval_bool O P guard fuel env pred) with
     | Result.Ok b =>
       (if _h : b = true then
-        (eval O P guarded fuel env body)
+        (eval O P guard fuel env body)
       else
         Result.Stuck)
     | Result.Stuck => Result.Stuck
@@ -2126,17 +2130,17 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
   | (Expr.Variable x) =>
     (lookup_var (env_vars env) x)
   | (Expr.Let x value body) =>
-    (match (eval O P guarded fuel env value) with
+    (match (eval O P guard fuel env value) with
     | Result.Ok v =>
-      (eval O P guarded fuel (env_bind env x v) body)
+      (eval O P guard fuel (env_bind env x v) body)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Application callee args) =>
-    (match (eval O P guarded fuel env callee) with
+    (match (eval O P guard fuel env callee) with
     | Result.Ok f =>
-      (match (eval_list O P guarded fuel env args) with
+      (match (eval_list O P guard fuel env args) with
       | Result.Ok vs =>
-        (apply O P guarded fuel f vs)
+        (apply O P guard fuel f vs)
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -2146,7 +2150,7 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
   | (Expr.Forall params body) =>
     (Result.Ok (Value.PropV e (capture env e)))
   | (Expr.UninterpretedCall f tps args) =>
-    (match (eval_list O P guarded fuel env args) with
+    (match (eval_list O P guard fuel env args) with
     | Result.Ok vs =>
       (if _h : fuel ≤ (0 : Int) then
         Result.OutOfFuel
@@ -2159,7 +2163,7 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
             | (Interpretation.Interpretation _ _ params body) =>
               (match (bind_all params vs) with
               | Result.Ok bs =>
-                (eval O P guarded (fuel - (1 : Int)) (Env.Env List.nil bs) body)
+                (eval O P guard (fuel - (1 : Int)) (Env.Env List.nil bs) body)
               | Result.Stuck => Result.Stuck
               | Result.OutOfFuel => Result.OutOfFuel))
           | Result.Stuck => Result.Stuck
@@ -2169,18 +2173,18 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
   | Expr.Error =>
     Result.Stuck
   | (Expr.FunctionInvocation f tps args) =>
-    (match (eval_list O P guarded fuel env args) with
+    (match (eval_list O P guard fuel env args) with
     | Result.Ok vs =>
-      (call O P guarded fuel f tps (env_types env) vs)
+      (call O P guard fuel f tps (env_types env) vs)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.IfExpr cond thenn elze) =>
-    (match (eval_bool O P guarded fuel env cond) with
+    (match (eval_bool O P guard fuel env cond) with
     | Result.Ok b =>
       (if _h : b = true then
-        (eval O P guarded fuel env thenn)
+        (eval O P guard fuel env thenn)
       else
-        (eval O P guarded fuel env elze))
+        (eval O P guard fuel env elze))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.CharLiteral c) =>
@@ -2210,13 +2214,13 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
   | Expr.RoundTowardZero =>
     (Result.Ok (Value.RoundingModeV RoundingMode.RTZ))
   | (Expr.ADT c tps args) =>
-    (match (eval_list O P guarded fuel env args) with
+    (match (eval_list O P guard fuel env args) with
     | Result.Ok vs =>
-      (construct O P guarded fuel env c tps vs)
+      (construct O P guard fuel env c tps vs)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.IsConstructor adt c) =>
-    (match (eval O P guarded fuel env adt) with
+    (match (eval O P guard fuel env adt) with
     | Result.Ok v =>
       (match v with
       | (Value.ADTV d _ _) =>
@@ -2226,7 +2230,7 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.ADTSelector adt sel) =>
-    (match (eval O P guarded fuel env adt) with
+    (match (eval O P guard fuel env adt) with
     | Result.Ok v =>
       (match v with
       | (Value.ADTV c _ vs) =>
@@ -2244,9 +2248,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Equals lhs rhs) =>
-    (match (eval O P guarded fuel env lhs) with
+    (match (eval O P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval O P guarded fuel env rhs) with
+      (match (eval O P guard fuel env rhs) with
       | Result.Ok b =>
         (match (O.value_eq P fuel a b) with
         | Result.Ok same =>
@@ -2258,14 +2262,14 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.And es) =>
-    (eval_and O P guarded fuel env es)
+    (eval_and O P guard fuel env es)
   | (Expr.Or es) =>
-    (eval_or O P guarded fuel env es)
+    (eval_or O P guard fuel env es)
   | (Expr.Implies lhs rhs) =>
-    (match (eval_bool O P guarded fuel env lhs) with
+    (match (eval_bool O P guard fuel env lhs) with
     | Result.Ok a =>
       (if _h : a = true then
-        (match (eval_bool O P guarded fuel env rhs) with
+        (match (eval_bool O P guard fuel env rhs) with
         | Result.Ok b =>
           (Result.Ok (Value.BoolV b))
         | Result.Stuck => Result.Stuck
@@ -2275,15 +2279,15 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Not expr) =>
-    (match (eval_bool O P guarded fuel env expr) with
+    (match (eval_bool O P guard fuel env expr) with
     | Result.Ok a =>
       (Result.Ok (Value.BoolV (!a)))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.StringConcat lhs rhs) =>
-    (match (eval_string O P guarded fuel env lhs) with
+    (match (eval_string O P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval_string O P guarded fuel env rhs) with
+      (match (eval_string O P guard fuel env rhs) with
       | Result.Ok b =>
         (Result.Ok (Value.StringV (append_chars a b)))
       | Result.Stuck => Result.Stuck
@@ -2291,11 +2295,11 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.SubString expr start end_) =>
-    (match (eval_string O P guarded fuel env expr) with
+    (match (eval_string O P guard fuel env expr) with
     | Result.Ok cs =>
-      (match (eval_int O P guarded fuel env start) with
+      (match (eval_int O P guard fuel env start) with
       | Result.Ok b =>
-        (match (eval_int O P guarded fuel env end_) with
+        (match (eval_int O P guard fuel env end_) with
         | Result.Ok c =>
           (if _h : (b < (0 : Int)) ∨ (c ≤ b) then
             (Result.Ok (Value.StringV List.nil))
@@ -2308,15 +2312,15 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.StringLength expr) =>
-    (match (eval_string O P guarded fuel env expr) with
+    (match (eval_string O P guard fuel env expr) with
     | Result.Ok cs =>
       (Result.Ok (Value.IntV (length cs)))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Plus lhs rhs) =>
-    (match (eval O P guarded fuel env lhs) with
+    (match (eval O P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval O P guarded fuel env rhs) with
+      (match (eval O P guard fuel env rhs) with
       | Result.Ok b =>
         (arith_plus a b)
       | Result.Stuck => Result.Stuck
@@ -2324,9 +2328,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Minus lhs rhs) =>
-    (match (eval O P guarded fuel env lhs) with
+    (match (eval O P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval O P guarded fuel env rhs) with
+      (match (eval O P guard fuel env rhs) with
       | Result.Ok b =>
         (arith_minus a b)
       | Result.Stuck => Result.Stuck
@@ -2334,15 +2338,15 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.UMinus expr) =>
-    (match (eval O P guarded fuel env expr) with
+    (match (eval O P guard fuel env expr) with
     | Result.Ok a =>
       (arith_neg a)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Times lhs rhs) =>
-    (match (eval O P guarded fuel env lhs) with
+    (match (eval O P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval O P guarded fuel env rhs) with
+      (match (eval O P guard fuel env rhs) with
       | Result.Ok b =>
         (arith_times a b)
       | Result.Stuck => Result.Stuck
@@ -2350,9 +2354,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Division lhs rhs) =>
-    (match (eval O P guarded fuel env lhs) with
+    (match (eval O P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval O P guarded fuel env rhs) with
+      (match (eval O P guard fuel env rhs) with
       | Result.Ok b =>
         (arith_div a b)
       | Result.Stuck => Result.Stuck
@@ -2360,9 +2364,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Remainder lhs rhs) =>
-    (match (eval O P guarded fuel env lhs) with
+    (match (eval O P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval O P guarded fuel env rhs) with
+      (match (eval O P guard fuel env rhs) with
       | Result.Ok b =>
         (arith_rem a b)
       | Result.Stuck => Result.Stuck
@@ -2370,9 +2374,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Modulo lhs rhs) =>
-    (match (eval O P guarded fuel env lhs) with
+    (match (eval O P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval O P guarded fuel env rhs) with
+      (match (eval O P guard fuel env rhs) with
       | Result.Ok b =>
         (arith_mod a b)
       | Result.Stuck => Result.Stuck
@@ -2380,9 +2384,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.LessThan lhs rhs) =>
-    (match (eval O P guarded fuel env lhs) with
+    (match (eval O P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval O P guarded fuel env rhs) with
+      (match (eval O P guard fuel env rhs) with
       | Result.Ok b =>
         (match (arith_lt a b) with
         | Result.Ok r =>
@@ -2394,9 +2398,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.GreaterThan lhs rhs) =>
-    (match (eval O P guarded fuel env lhs) with
+    (match (eval O P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval O P guarded fuel env rhs) with
+      (match (eval O P guard fuel env rhs) with
       | Result.Ok b =>
         (match (arith_lt b a) with
         | Result.Ok r =>
@@ -2408,9 +2412,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.LessEquals lhs rhs) =>
-    (match (eval O P guarded fuel env lhs) with
+    (match (eval O P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval O P guarded fuel env rhs) with
+      (match (eval O P guard fuel env rhs) with
       | Result.Ok b =>
         (match (arith_le a b) with
         | Result.Ok r =>
@@ -2422,9 +2426,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.GreaterEquals lhs rhs) =>
-    (match (eval O P guarded fuel env lhs) with
+    (match (eval O P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval O P guarded fuel env rhs) with
+      (match (eval O P guard fuel env rhs) with
       | Result.Ok b =>
         (match (arith_le b a) with
         | Result.Ok r =>
@@ -2436,7 +2440,7 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVNot expr) =>
-    (match (eval O P guarded fuel env expr) with
+    (match (eval O P guard fuel env expr) with
     | Result.Ok a =>
       (match a with
       | (Value.BVV s w x) =>
@@ -2446,9 +2450,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVAnd lhs rhs) =>
-    (match (eval O P guarded fuel env lhs) with
+    (match (eval O P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval O P guarded fuel env rhs) with
+      (match (eval O P guard fuel env rhs) with
       | Result.Ok b =>
         (bv_binary BitOp.AndOp a b)
       | Result.Stuck => Result.Stuck
@@ -2456,9 +2460,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVOr lhs rhs) =>
-    (match (eval O P guarded fuel env lhs) with
+    (match (eval O P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval O P guarded fuel env rhs) with
+      (match (eval O P guard fuel env rhs) with
       | Result.Ok b =>
         (bv_binary BitOp.OrOp a b)
       | Result.Stuck => Result.Stuck
@@ -2466,9 +2470,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVXor lhs rhs) =>
-    (match (eval O P guarded fuel env lhs) with
+    (match (eval O P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval O P guarded fuel env rhs) with
+      (match (eval O P guard fuel env rhs) with
       | Result.Ok b =>
         (bv_binary BitOp.XorOp a b)
       | Result.Stuck => Result.Stuck
@@ -2476,9 +2480,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVShiftLeft lhs rhs) =>
-    (match (eval O P guarded fuel env lhs) with
+    (match (eval O P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval O P guarded fuel env rhs) with
+      (match (eval O P guard fuel env rhs) with
       | Result.Ok b =>
         (bv_binary BitOp.ShiftLeftOp a b)
       | Result.Stuck => Result.Stuck
@@ -2486,9 +2490,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVAShiftRight lhs rhs) =>
-    (match (eval O P guarded fuel env lhs) with
+    (match (eval O P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval O P guarded fuel env rhs) with
+      (match (eval O P guard fuel env rhs) with
       | Result.Ok b =>
         (bv_binary BitOp.AShiftRightOp a b)
       | Result.Stuck => Result.Stuck
@@ -2496,9 +2500,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVLShiftRight lhs rhs) =>
-    (match (eval O P guarded fuel env lhs) with
+    (match (eval O P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval O P guarded fuel env rhs) with
+      (match (eval O P guard fuel env rhs) with
       | Result.Ok b =>
         (bv_binary BitOp.LShiftRightOp a b)
       | Result.Stuck => Result.Stuck
@@ -2506,19 +2510,19 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVNarrowingCast expr w) =>
-    (match (eval O P guarded fuel env expr) with
+    (match (eval O P guard fuel env expr) with
     | Result.Ok a =>
       (bv_cast a w)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVWideningCast expr w) =>
-    (match (eval O P guarded fuel env expr) with
+    (match (eval O P guard fuel env expr) with
     | Result.Ok a =>
       (bv_cast a w)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVUnsignedToSigned expr) =>
-    (match (eval O P guarded fuel env expr) with
+    (match (eval O P guard fuel env expr) with
     | Result.Ok a =>
       (match a with
       | (Value.BVV false w x) =>
@@ -2528,7 +2532,7 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVSignedToUnsigned expr) =>
-    (match (eval O P guarded fuel env expr) with
+    (match (eval O P guard fuel env expr) with
     | Result.Ok a =>
       (match a with
       | (Value.BVV true w x) =>
@@ -2538,7 +2542,7 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVToInt expr) =>
-    (match (eval O P guarded fuel env expr) with
+    (match (eval O P guard fuel env expr) with
     | Result.Ok a =>
       (match a with
       | (Value.BVV s w x) =>
@@ -2548,15 +2552,15 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.IntToBV w s expr) =>
-    (match (eval_int O P guarded fuel env expr) with
+    (match (eval_int O P guard fuel env expr) with
     | Result.Ok i =>
       (Result.Ok (bv s w i))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPEquals lhs rhs) =>
-    (match (eval O P guarded fuel env lhs) with
+    (match (eval O P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval O P guarded fuel env rhs) with
+      (match (eval O P guard fuel env rhs) with
       | Result.Ok b =>
         (fp_rel FPRel.FPEqRel a b)
       | Result.Stuck => Result.Stuck
@@ -2564,11 +2568,11 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPAdd rm lhs rhs) =>
-    (match (eval_rm O P guarded fuel env rm) with
+    (match (eval_rm O P guard fuel env rm) with
     | Result.Ok m =>
-      (match (eval O P guarded fuel env lhs) with
+      (match (eval O P guard fuel env lhs) with
       | Result.Ok a =>
-        (match (eval O P guarded fuel env rhs) with
+        (match (eval O P guard fuel env rhs) with
         | Result.Ok b =>
           (fp_binary FPOp.FPAddOp m a b)
         | Result.Stuck => Result.Stuck
@@ -2578,11 +2582,11 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPSub rm lhs rhs) =>
-    (match (eval_rm O P guarded fuel env rm) with
+    (match (eval_rm O P guard fuel env rm) with
     | Result.Ok m =>
-      (match (eval O P guarded fuel env lhs) with
+      (match (eval O P guard fuel env lhs) with
       | Result.Ok a =>
-        (match (eval O P guarded fuel env rhs) with
+        (match (eval O P guard fuel env rhs) with
         | Result.Ok b =>
           (fp_binary FPOp.FPSubOp m a b)
         | Result.Stuck => Result.Stuck
@@ -2592,7 +2596,7 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPUMinus expr) =>
-    (match (eval O P guarded fuel env expr) with
+    (match (eval O P guard fuel env expr) with
     | Result.Ok a =>
       (match a with
       | (Value.FPV e s x) =>
@@ -2602,13 +2606,13 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPFMA rm e1 e2 e3) =>
-    (match (eval_rm O P guarded fuel env rm) with
+    (match (eval_rm O P guard fuel env rm) with
     | Result.Ok m =>
-      (match (eval O P guarded fuel env e1) with
+      (match (eval O P guard fuel env e1) with
       | Result.Ok a =>
-        (match (eval O P guarded fuel env e2) with
+        (match (eval O P guard fuel env e2) with
         | Result.Ok b =>
-          (match (eval O P guarded fuel env e3) with
+          (match (eval O P guard fuel env e3) with
           | Result.Ok c =>
             (match a with
             | (Value.FPV e s x) =>
@@ -2635,11 +2639,11 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPMul rm lhs rhs) =>
-    (match (eval_rm O P guarded fuel env rm) with
+    (match (eval_rm O P guard fuel env rm) with
     | Result.Ok m =>
-      (match (eval O P guarded fuel env lhs) with
+      (match (eval O P guard fuel env lhs) with
       | Result.Ok a =>
-        (match (eval O P guarded fuel env rhs) with
+        (match (eval O P guard fuel env rhs) with
         | Result.Ok b =>
           (fp_binary FPOp.FPMulOp m a b)
         | Result.Stuck => Result.Stuck
@@ -2649,11 +2653,11 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPDiv rm lhs rhs) =>
-    (match (eval_rm O P guarded fuel env rm) with
+    (match (eval_rm O P guard fuel env rm) with
     | Result.Ok m =>
-      (match (eval O P guarded fuel env lhs) with
+      (match (eval O P guard fuel env lhs) with
       | Result.Ok a =>
-        (match (eval O P guarded fuel env rhs) with
+        (match (eval O P guard fuel env rhs) with
         | Result.Ok b =>
           (fp_binary FPOp.FPDivOp m a b)
         | Result.Stuck => Result.Stuck
@@ -2663,7 +2667,7 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPAbs expr) =>
-    (match (eval O P guarded fuel env expr) with
+    (match (eval O P guard fuel env expr) with
     | Result.Ok a =>
       (match a with
       | (Value.FPV e s x) =>
@@ -2673,9 +2677,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPMax lhs rhs) =>
-    (match (eval O P guarded fuel env lhs) with
+    (match (eval O P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval O P guarded fuel env rhs) with
+      (match (eval O P guard fuel env rhs) with
       | Result.Ok b =>
         (fp_binary FPOp.FPMaxOp RoundingMode.RNE a b)
       | Result.Stuck => Result.Stuck
@@ -2683,9 +2687,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPMin lhs rhs) =>
-    (match (eval O P guarded fuel env lhs) with
+    (match (eval O P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval O P guarded fuel env rhs) with
+      (match (eval O P guard fuel env rhs) with
       | Result.Ok b =>
         (fp_binary FPOp.FPMinOp RoundingMode.RNE a b)
       | Result.Stuck => Result.Stuck
@@ -2693,9 +2697,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPRound rm expr) =>
-    (match (eval_rm O P guarded fuel env rm) with
+    (match (eval_rm O P guard fuel env rm) with
     | Result.Ok m =>
-      (match (eval O P guarded fuel env expr) with
+      (match (eval O P guard fuel env expr) with
       | Result.Ok a =>
         (match a with
         | (Value.FPV e s x) =>
@@ -2707,9 +2711,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Sqrt rm expr) =>
-    (match (eval_rm O P guarded fuel env rm) with
+    (match (eval_rm O P guard fuel env rm) with
     | Result.Ok m =>
-      (match (eval O P guarded fuel env expr) with
+      (match (eval O P guard fuel env expr) with
       | Result.Ok a =>
         (match a with
         | (Value.FPV e s x) =>
@@ -2721,9 +2725,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPCast e s rm expr) =>
-    (match (eval_rm O P guarded fuel env rm) with
+    (match (eval_rm O P guard fuel env rm) with
     | Result.Ok m =>
-      (match (eval O P guarded fuel env expr) with
+      (match (eval O P guard fuel env expr) with
       | Result.Ok a =>
         (match (fp_cast m e s a) with
         | Result.Ok x =>
@@ -2735,7 +2739,7 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPFromBinary e s expr) =>
-    (match (eval O P guarded fuel env expr) with
+    (match (eval O P guard fuel env expr) with
     | Result.Ok a =>
       (match a with
       | (Value.BVV _ w x) =>
@@ -2748,9 +2752,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPToBV w sg rm expr) =>
-    (match (eval_rm O P guarded fuel env rm) with
+    (match (eval_rm O P guard fuel env rm) with
     | Result.Ok m =>
-      (match (eval O P guarded fuel env expr) with
+      (match (eval O P guard fuel env expr) with
       | Result.Ok a =>
         (match a with
         | (Value.FPV e s x) =>
@@ -2770,7 +2774,7 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPToReal expr) =>
-    (match (eval O P guarded fuel env expr) with
+    (match (eval O P guard fuel env expr) with
     | Result.Ok a =>
       (match a with
       | (Value.FPV e s x) =>
@@ -2785,9 +2789,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPLessThan lhs rhs) =>
-    (match (eval O P guarded fuel env lhs) with
+    (match (eval O P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval O P guarded fuel env rhs) with
+      (match (eval O P guard fuel env rhs) with
       | Result.Ok b =>
         (fp_rel FPRel.FPLtRel a b)
       | Result.Stuck => Result.Stuck
@@ -2795,9 +2799,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPGreaterThan lhs rhs) =>
-    (match (eval O P guarded fuel env lhs) with
+    (match (eval O P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval O P guarded fuel env rhs) with
+      (match (eval O P guard fuel env rhs) with
       | Result.Ok b =>
         (fp_rel FPRel.FPLtRel b a)
       | Result.Stuck => Result.Stuck
@@ -2805,9 +2809,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPLessEquals lhs rhs) =>
-    (match (eval O P guarded fuel env lhs) with
+    (match (eval O P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval O P guarded fuel env rhs) with
+      (match (eval O P guard fuel env rhs) with
       | Result.Ok b =>
         (fp_rel FPRel.FPLeRel a b)
       | Result.Stuck => Result.Stuck
@@ -2815,9 +2819,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPGreaterEquals lhs rhs) =>
-    (match (eval O P guarded fuel env lhs) with
+    (match (eval O P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval O P guarded fuel env rhs) with
+      (match (eval O P guard fuel env rhs) with
       | Result.Ok b =>
         (fp_rel FPRel.FPLeRel b a)
       | Result.Stuck => Result.Stuck
@@ -2825,55 +2829,55 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPIsZero expr) =>
-    (match (eval O P guarded fuel env expr) with
+    (match (eval O P guard fuel env expr) with
     | Result.Ok a =>
       (fp_class FPClass.ZeroClass a)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPIsInfinite expr) =>
-    (match (eval O P guarded fuel env expr) with
+    (match (eval O P guard fuel env expr) with
     | Result.Ok a =>
       (fp_class FPClass.InfiniteClass a)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPIsNaN expr) =>
-    (match (eval O P guarded fuel env expr) with
+    (match (eval O P guard fuel env expr) with
     | Result.Ok a =>
       (fp_class FPClass.NaNClass a)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPIsNegative expr) =>
-    (match (eval O P guarded fuel env expr) with
+    (match (eval O P guard fuel env expr) with
     | Result.Ok a =>
       (fp_class FPClass.NegativeClass a)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPIsPositive expr) =>
-    (match (eval O P guarded fuel env expr) with
+    (match (eval O P guard fuel env expr) with
     | Result.Ok a =>
       (fp_class FPClass.PositiveClass a)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPIsNormal expr) =>
-    (match (eval O P guarded fuel env expr) with
+    (match (eval O P guard fuel env expr) with
     | Result.Ok a =>
       (fp_class FPClass.NormalClass a)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPIsSubnormal expr) =>
-    (match (eval O P guarded fuel env expr) with
+    (match (eval O P guard fuel env expr) with
     | Result.Ok a =>
       (fp_class FPClass.SubnormalClass a)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Tuple es) =>
-    (match (eval_list O P guarded fuel env es) with
+    (match (eval_list O P guard fuel env es) with
     | Result.Ok vs =>
       (Result.Ok (Value.TupleV vs))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.TupleSelect tuple i) =>
-    (match (eval O P guarded fuel env tuple) with
+    (match (eval O P guard fuel env tuple) with
     | Result.Ok t =>
       (match t with
       | (Value.TupleV vs) =>
@@ -2883,7 +2887,7 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FiniteSet es base) =>
-    (match (eval_list O P guarded fuel env es) with
+    (match (eval_list O P guard fuel env es) with
     | Result.Ok vs =>
       (match (set_insert_all O P fuel List.nil vs) with
       | Result.Ok xs =>
@@ -2893,9 +2897,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.SetAdd set elem) =>
-    (match (eval_set O P guarded fuel env set) with
+    (match (eval_set O P guard fuel env set) with
     | Result.Ok s =>
-      (match (eval O P guarded fuel env elem) with
+      (match (eval O P guard fuel env elem) with
       | Result.Ok v =>
         (match (set_insert O P fuel (set_elems s) v) with
         | Result.Ok ys =>
@@ -2907,9 +2911,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.ElementOfSet elem set) =>
-    (match (eval O P guarded fuel env elem) with
+    (match (eval O P guard fuel env elem) with
     | Result.Ok v =>
-      (match (eval_set O P guarded fuel env set) with
+      (match (eval_set O P guard fuel env set) with
       | Result.Ok s =>
         (match (O.set_contains P fuel (set_elems s) v) with
         | Result.Ok in_ =>
@@ -2921,9 +2925,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.SubsetOf lhs rhs) =>
-    (match (eval_set O P guarded fuel env lhs) with
+    (match (eval_set O P guard fuel env lhs) with
     | Result.Ok s =>
-      (match (eval_set O P guarded fuel env rhs) with
+      (match (eval_set O P guard fuel env rhs) with
       | Result.Ok u =>
         (match (O.subset P fuel (set_elems s) (set_elems u)) with
         | Result.Ok sub =>
@@ -2935,9 +2939,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.SetIntersection lhs rhs) =>
-    (match (eval_set O P guarded fuel env lhs) with
+    (match (eval_set O P guard fuel env lhs) with
     | Result.Ok s =>
-      (match (eval_set O P guarded fuel env rhs) with
+      (match (eval_set O P guard fuel env rhs) with
       | Result.Ok u =>
         (match (set_filter O P fuel (set_elems s) (set_elems u) true) with
         | Result.Ok zs =>
@@ -2949,9 +2953,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.SetUnion lhs rhs) =>
-    (match (eval_set O P guarded fuel env lhs) with
+    (match (eval_set O P guard fuel env lhs) with
     | Result.Ok s =>
-      (match (eval_set O P guarded fuel env rhs) with
+      (match (eval_set O P guard fuel env rhs) with
       | Result.Ok u =>
         (match (set_insert_all O P fuel (set_elems s) (set_elems u)) with
         | Result.Ok zs =>
@@ -2963,9 +2967,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.SetDifference lhs rhs) =>
-    (match (eval_set O P guarded fuel env lhs) with
+    (match (eval_set O P guard fuel env lhs) with
     | Result.Ok s =>
-      (match (eval_set O P guarded fuel env rhs) with
+      (match (eval_set O P guard fuel env rhs) with
       | Result.Ok u =>
         (match (set_filter O P fuel (set_elems s) (set_elems u) false) with
         | Result.Ok zs =>
@@ -2977,15 +2981,15 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FiniteBag es base) =>
-    (match (eval_bag_entries O P guarded fuel env List.nil es) with
+    (match (eval_bag_entries O P guard fuel env List.nil es) with
     | Result.Ok xs =>
       (Result.Ok (Value.BagV (O.resolve (env_types env) base) xs))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BagAdd bag elem) =>
-    (match (eval_bag O P guarded fuel env bag) with
+    (match (eval_bag O P guard fuel env bag) with
     | Result.Ok b =>
-      (match (eval O P guarded fuel env elem) with
+      (match (eval O P guard fuel env elem) with
       | Result.Ok v =>
         (match (O.bag_get P fuel (bag_entries b) v) with
         | Result.Ok n =>
@@ -3001,9 +3005,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.MultiplicityInBag elem bag) =>
-    (match (eval O P guarded fuel env elem) with
+    (match (eval O P guard fuel env elem) with
     | Result.Ok v =>
-      (match (eval_bag O P guarded fuel env bag) with
+      (match (eval_bag O P guard fuel env bag) with
       | Result.Ok b =>
         (match (O.bag_get P fuel (bag_entries b) v) with
         | Result.Ok n =>
@@ -3015,9 +3019,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BagIntersection lhs rhs) =>
-    (match (eval_bag O P guarded fuel env lhs) with
+    (match (eval_bag O P guard fuel env lhs) with
     | Result.Ok b =>
-      (match (eval_bag O P guarded fuel env rhs) with
+      (match (eval_bag O P guard fuel env rhs) with
       | Result.Ok c =>
         (match (bag_merge O P fuel BagOp.IntersectionOp List.nil (bag_entries b) (bag_entries c)) with
         | Result.Ok zs =>
@@ -3029,9 +3033,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BagUnion lhs rhs) =>
-    (match (eval_bag O P guarded fuel env lhs) with
+    (match (eval_bag O P guard fuel env lhs) with
     | Result.Ok b =>
-      (match (eval_bag O P guarded fuel env rhs) with
+      (match (eval_bag O P guard fuel env rhs) with
       | Result.Ok c =>
         (match (bag_add_all O P fuel (bag_entries b) (bag_entries c)) with
         | Result.Ok zs =>
@@ -3043,9 +3047,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BagDifference lhs rhs) =>
-    (match (eval_bag O P guarded fuel env lhs) with
+    (match (eval_bag O P guard fuel env lhs) with
     | Result.Ok b =>
-      (match (eval_bag O P guarded fuel env rhs) with
+      (match (eval_bag O P guard fuel env rhs) with
       | Result.Ok c =>
         (match (bag_merge O P fuel BagOp.DifferenceOp List.nil (bag_entries b) (bag_entries c)) with
         | Result.Ok zs =>
@@ -3057,9 +3061,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FiniteMap pairs default kt vt) =>
-    (match (eval_map_entries O P guarded fuel env List.nil pairs) with
+    (match (eval_map_entries O P guard fuel env List.nil pairs) with
     | Result.Ok xs =>
-      (match (eval O P guarded fuel env default) with
+      (match (eval O P guard fuel env default) with
       | Result.Ok d =>
         (Result.Ok (Value.MapV (O.resolve (env_types env) kt) (O.resolve (env_types env) vt) xs d))
       | Result.Stuck => Result.Stuck
@@ -3067,9 +3071,9 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.MapApply map key) =>
-    (match (eval O P guarded fuel env map) with
+    (match (eval O P guard fuel env map) with
     | Result.Ok m =>
-      (match (eval O P guarded fuel env key) with
+      (match (eval O P guard fuel env key) with
       | Result.Ok k =>
         (match m with
         | (Value.MapV _ _ xs d) =>
@@ -3081,11 +3085,11 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.MapUpdated map key value) =>
-    (match (eval O P guarded fuel env map) with
+    (match (eval O P guard fuel env map) with
     | Result.Ok m =>
-      (match (eval O P guarded fuel env key) with
+      (match (eval O P guard fuel env key) with
       | Result.Ok k =>
-        (match (eval O P guarded fuel env value) with
+        (match (eval O P guard fuel env value) with
         | Result.Ok v =>
           (match m with
           | (Value.MapV kt vt xs d) =>
@@ -3103,11 +3107,11 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.MapMerge mask map1 map2) =>
-    (match (eval_set O P guarded fuel env mask) with
+    (match (eval_set O P guard fuel env mask) with
     | Result.Ok ks =>
-      (match (eval O P guarded fuel env map1) with
+      (match (eval O P guard fuel env map1) with
       | Result.Ok m1 =>
-        (match (eval O P guarded fuel env map2) with
+        (match (eval O P guard fuel env map2) with
         | Result.Ok m2 =>
           (match m1 with
           | (Value.MapV _ _ xs d1) =>
@@ -3145,16 +3149,20 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
   | (Expr.PropIf cond thenn elze) =>
     (Result.Ok (Value.PropV e (capture env e)))
   | (Expr.PropAssume pred body) =>
-    (if _h : guarded = true then
-      (if _h : (O.assumption_holds P (capture env pred) pred) = true then
-        (eval O P guarded fuel env body)
+    (match guard with
+    | (Guard.Guarded lvl) =>
+      (if _h : lvl ≤ (0 : Int) then
+        Result.OutOfFuel
       else
-        (if _h : (O.assumption_fails P (capture env pred) pred) = true then
-          Result.Stuck
+        (if _h : (O.assumption_holds P (lvl - (1 : Int)) (capture env pred) pred) = true then
+          (eval O P guard fuel env body)
         else
-          Result.OutOfFuel))
-    else
-      (eval O P guarded fuel env body))
+          (if _h : (O.assumption_fails P (lvl - (1 : Int)) (capture env pred) pred) = true then
+            Result.Stuck
+          else
+            Result.OutOfFuel)))
+    | Guard.Unguarded =>
+      (eval O P guard fuel env body))
   | (Expr.ExtEquals lhs rhs) =>
     (Result.Ok (Value.PropV e (capture env e)))
   | (Expr.ExtElementOfSet elem set) =>
@@ -3163,14 +3171,14 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
     (Result.Ok (Value.PropV e (capture env e)))
 termination_by (fuel.toNat, sizeOf e, 0)
 
-def eval_list (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (es : List Expr) : Result (List Value) :=
+def eval_list (O : Oracle) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (es : List Expr) : Result (List Value) :=
   (match es with
   | List.nil =>
     (Result.Ok List.nil)
   | (List.cons e rest) =>
-    (match (eval O P guarded fuel env e) with
+    (match (eval O P guard fuel env e) with
     | Result.Ok v =>
-      (match (eval_list O P guarded fuel env rest) with
+      (match (eval_list O P guard fuel env rest) with
       | Result.Ok vs =>
         (Result.Ok (List.cons v vs))
       | Result.Stuck => Result.Stuck
@@ -3179,8 +3187,8 @@ def eval_list (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : En
     | Result.OutOfFuel => Result.OutOfFuel))
 termination_by (fuel.toNat, sizeOf es, 0)
 
-def eval_int (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e : Expr) : Result Int :=
-  (match (eval O P guarded fuel env e) with
+def eval_int (O : Oracle) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (e : Expr) : Result Int :=
+  (match (eval O P guard fuel env e) with
   | Result.Ok v =>
     (match v with
     | (Value.IntV i) =>
@@ -3191,8 +3199,8 @@ def eval_int (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env
   | Result.OutOfFuel => Result.OutOfFuel)
 termination_by (fuel.toNat, sizeOf e, 1)
 
-def eval_bool (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e : Expr) : Result Bool :=
-  (match (eval O P guarded fuel env e) with
+def eval_bool (O : Oracle) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (e : Expr) : Result Bool :=
+  (match (eval O P guard fuel env e) with
   | Result.Ok v =>
     (match v with
     | (Value.BoolV b) =>
@@ -3203,7 +3211,7 @@ def eval_bool (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : En
   | Result.OutOfFuel => Result.OutOfFuel)
 termination_by (fuel.toNat, sizeOf e, 1)
 
-def construct (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (c : Id) (tps : List Ty) (vs : List Value) : Result Value :=
+def construct (O : Oracle) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (c : Id) (tps : List Ty) (vs : List Value) : Result Value :=
   (match P with
   | (Program.Program _ cs ss _ _ _) =>
     (match (lookup_ctor cs c) with
@@ -3216,7 +3224,7 @@ def construct (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : En
           | (ADTSort.Sort _ _ Option.none _) =>
             (Result.Ok (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
           | (ADTSort.Sort _ _ (Option.some inv) _) =>
-            (match (call O P guarded fuel inv tps (env_types env) (List.cons (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) List.nil)) with
+            (match (call O P guard fuel inv tps (env_types env) (List.cons (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) List.nil)) with
             | Result.Ok holds =>
               (match holds with
               | (Value.BoolV true) =>
@@ -3233,37 +3241,37 @@ def construct (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : En
     | Result.OutOfFuel => Result.OutOfFuel))
 termination_by (fuel.toNat, 0, 1)
 
-def eval_and (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (es : List Expr) : Result Value :=
+def eval_and (O : Oracle) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (es : List Expr) : Result Value :=
   (match es with
   | List.nil =>
     (Result.Ok (Value.BoolV true))
   | (List.cons e rest) =>
-    (match (eval_bool O P guarded fuel env e) with
+    (match (eval_bool O P guard fuel env e) with
     | Result.Ok b =>
       (if _h : b = true then
-        (eval_and O P guarded fuel env rest)
+        (eval_and O P guard fuel env rest)
       else
         (Result.Ok (Value.BoolV false)))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel))
 termination_by (fuel.toNat, sizeOf es, 0)
 
-def eval_or (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (es : List Expr) : Result Value :=
+def eval_or (O : Oracle) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (es : List Expr) : Result Value :=
   (match es with
   | List.nil =>
     (Result.Ok (Value.BoolV false))
   | (List.cons e rest) =>
-    (match (eval_bool O P guarded fuel env e) with
+    (match (eval_bool O P guard fuel env e) with
     | Result.Ok b =>
       (if _h : b = true then
         (Result.Ok (Value.BoolV true))
       else
-        (eval_or O P guarded fuel env rest))
+        (eval_or O P guard fuel env rest))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel))
 termination_by (fuel.toNat, sizeOf es, 0)
 
-def apply (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (f : Value) (vs : List Value) : Result Value :=
+def apply (O : Oracle) (P : Program) (guard : Guard) (fuel : Int) (f : Value) (vs : List Value) : Result Value :=
   (match f with
   | (Value.ClosureV params body (Env.Env tys vars)) =>
     (if _h : fuel ≤ (0 : Int) then
@@ -3271,15 +3279,15 @@ def apply (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (f : Value) (
     else
       (match (bind_all (param_ids params) vs) with
       | Result.Ok bs =>
-        (eval O P guarded (fuel - (1 : Int)) (Env.Env tys (append_env bs vars)) body)
+        (eval O P guard (fuel - (1 : Int)) (Env.Env tys (append_env bs vars)) body)
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel))
   | _ =>
     Result.Stuck)
 termination_by (fuel.toNat, 0, 0)
 
-def eval_rm (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e : Expr) : Result RoundingMode :=
-  (match (eval O P guarded fuel env e) with
+def eval_rm (O : Oracle) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (e : Expr) : Result RoundingMode :=
+  (match (eval O P guard fuel env e) with
   | Result.Ok v =>
     (match v with
     | (Value.RoundingModeV rm) =>
@@ -3290,8 +3298,8 @@ def eval_rm (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env)
   | Result.OutOfFuel => Result.OutOfFuel)
 termination_by (fuel.toNat, sizeOf e, 1)
 
-def eval_string (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e : Expr) : Result (List Int) :=
-  (match (eval O P guarded fuel env e) with
+def eval_string (O : Oracle) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (e : Expr) : Result (List Int) :=
+  (match (eval O P guard fuel env e) with
   | Result.Ok v =>
     (match v with
     | (Value.StringV cs) =>
@@ -3302,8 +3310,8 @@ def eval_string (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : 
   | Result.OutOfFuel => Result.OutOfFuel)
 termination_by (fuel.toNat, sizeOf e, 1)
 
-def eval_set (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e : Expr) : Result Value :=
-  (match (eval O P guarded fuel env e) with
+def eval_set (O : Oracle) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (e : Expr) : Result Value :=
+  (match (eval O P guard fuel env e) with
   | Result.Ok v =>
     (match v with
     | (Value.SetV _ _) =>
@@ -3314,8 +3322,8 @@ def eval_set (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env
   | Result.OutOfFuel => Result.OutOfFuel)
 termination_by (fuel.toNat, sizeOf e, 1)
 
-def eval_bag (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e : Expr) : Result Value :=
-  (match (eval O P guarded fuel env e) with
+def eval_bag (O : Oracle) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (e : Expr) : Result Value :=
+  (match (eval O P guard fuel env e) with
   | Result.Ok v =>
     (match v with
     | (Value.BagV _ _) =>
@@ -3326,18 +3334,18 @@ def eval_bag (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env
   | Result.OutOfFuel => Result.OutOfFuel)
 termination_by (fuel.toNat, sizeOf e, 1)
 
-def eval_bag_entries (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (acc : List BagEntry) (es : List ExprPair) : Result (List BagEntry) :=
+def eval_bag_entries (O : Oracle) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (acc : List BagEntry) (es : List ExprPair) : Result (List BagEntry) :=
   (match es with
   | List.nil =>
     (Result.Ok acc)
   | (List.cons (ExprPair.ExprPair k c) rest) =>
-    (match (eval O P guarded fuel env k) with
+    (match (eval O P guard fuel env k) with
     | Result.Ok v =>
-      (match (eval_int O P guarded fuel env c) with
+      (match (eval_int O P guard fuel env c) with
       | Result.Ok n =>
         (match (bag_set O P fuel acc v n) with
         | Result.Ok acc2 =>
-          (eval_bag_entries O P guarded fuel env acc2 rest)
+          (eval_bag_entries O P guard fuel env acc2 rest)
         | Result.Stuck => Result.Stuck
         | Result.OutOfFuel => Result.OutOfFuel)
       | Result.Stuck => Result.Stuck
@@ -3346,18 +3354,18 @@ def eval_bag_entries (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (e
     | Result.OutOfFuel => Result.OutOfFuel))
 termination_by (fuel.toNat, sizeOf es, 0)
 
-def eval_map_entries (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (acc : List MapEntry) (es : List ExprPair) : Result (List MapEntry) :=
+def eval_map_entries (O : Oracle) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (acc : List MapEntry) (es : List ExprPair) : Result (List MapEntry) :=
   (match es with
   | List.nil =>
     (Result.Ok acc)
   | (List.cons (ExprPair.ExprPair k v) rest) =>
-    (match (eval O P guarded fuel env k) with
+    (match (eval O P guard fuel env k) with
     | Result.Ok kv =>
-      (match (eval O P guarded fuel env v) with
+      (match (eval O P guard fuel env v) with
       | Result.Ok vv =>
         (match (map_put O P fuel acc kv vv) with
         | Result.Ok acc2 =>
-          (eval_map_entries O P guarded fuel env acc2 rest)
+          (eval_map_entries O P guard fuel env acc2 rest)
         | Result.Stuck => Result.Stuck
         | Result.OutOfFuel => Result.OutOfFuel)
       | Result.Stuck => Result.Stuck
@@ -3480,6 +3488,12 @@ def map_keys (xs : List MapEntry) : List Value :=
     List.nil
   | (List.cons (MapEntry.MapEntry k _) rest) =>
     (List.cons k (map_keys rest)))
+
+def holds_from_some_level (O : Oracle) (P : Program) (env : Env) (prop : Expr) : Bool :=
+  (decide (∃ (k : Int), (decide (∀ (lvl : Int), ((decide (lvl < k)) || (O.holds P lvl env prop)) = true)) = true))
+
+def has_type_from_some_level (O : Oracle) (P : Program) (env : Env) (v : Value) (t : Ty) : Bool :=
+  (decide (∃ (k : Int), (decide (∀ (lvl : Int), ((decide (lvl < k)) || (O.has_type P lvl env v t)) = true)) = true))
 
 def append_pairs (xs : List IdPair) (ys : List IdPair) : List IdPair :=
   (match xs with
@@ -4582,53 +4596,53 @@ def equiv_chain (v : Value) (vs : List Value) (w : Value) : Bool :=
   | (List.cons u rest) =>
     (((equiv_value v u) || (equiv_value u v)) && (equiv_chain u rest w)))
 
-def value_holds (O : Oracle) (P : Program) (v : Value) : Bool :=
+def value_holds (O : Oracle) (P : Program) (lvl : Int) (v : Value) : Bool :=
   (match v with
   | (Value.BoolV b) =>
     b
   | (Value.PropV t env) =>
-    (O.prop_holds P env t)
+    (O.prop_holds P lvl env t)
   | _ =>
     false)
 
-def value_fails (O : Oracle) (P : Program) (v : Value) : Bool :=
+def value_fails (O : Oracle) (P : Program) (lvl : Int) (v : Value) : Bool :=
   (match v with
   | (Value.BoolV b) =>
     (!b)
   | (Value.PropV t env) =>
-    (O.prop_fails P env t)
+    (O.prop_fails P lvl env t)
   | _ =>
     false)
 
-def all_hold (O : Oracle) (P : Program) (env : Env) (es : List Expr) : Bool :=
+def all_hold (O : Oracle) (P : Program) (lvl : Int) (env : Env) (es : List Expr) : Bool :=
   (match es with
   | List.nil =>
     true
   | (List.cons e rest) =>
-    ((O.holds P env e) && (all_hold O P env rest)))
+    ((O.holds P lvl env e) && (all_hold O P lvl env rest)))
 
-def some_holds (O : Oracle) (P : Program) (env : Env) (es : List Expr) : Bool :=
+def some_holds (O : Oracle) (P : Program) (lvl : Int) (env : Env) (es : List Expr) : Bool :=
   (match es with
   | List.nil =>
     false
   | (List.cons e rest) =>
-    ((O.holds P env e) || ((O.fails P env e) && (some_holds O P env rest))))
+    ((O.holds P lvl env e) || ((O.fails P lvl env e) && (some_holds O P lvl env rest))))
 
-def some_fails (O : Oracle) (P : Program) (env : Env) (es : List Expr) : Bool :=
+def some_fails (O : Oracle) (P : Program) (lvl : Int) (env : Env) (es : List Expr) : Bool :=
   (match es with
   | List.nil =>
     false
   | (List.cons e rest) =>
-    ((O.fails P env e) || ((O.holds P env e) && (some_fails O P env rest))))
+    ((O.fails P lvl env e) || ((O.holds P lvl env e) && (some_fails O P lvl env rest))))
 
-def all_fail (O : Oracle) (P : Program) (env : Env) (es : List Expr) : Bool :=
+def all_fail (O : Oracle) (P : Program) (lvl : Int) (env : Env) (es : List Expr) : Bool :=
   (match es with
   | List.nil =>
     true
   | (List.cons e rest) =>
-    ((O.fails P env e) && (all_fail O P env rest)))
+    ((O.fails P lvl env e) && (all_fail O P lvl env rest)))
 
-def all_ext_equal (O : Oracle) (P : Program) (xs : List Value) (ys : List Value) : Bool :=
+def all_ext_equal (O : Oracle) (P : Program) (lvl : Int) (xs : List Value) (ys : List Value) : Bool :=
   (match xs with
   | List.nil =>
     (match ys with
@@ -4641,21 +4655,21 @@ def all_ext_equal (O : Oracle) (P : Program) (xs : List Value) (ys : List Value)
     | List.nil =>
       false
     | (List.cons y more) =>
-      ((O.ext_equal P x y) && (all_ext_equal O P rest more))))
+      ((O.ext_equal P lvl x y) && (all_ext_equal O P lvl rest more))))
 
-def ext_member (O : Oracle) (P : Program) (xs : List Value) (v : Value) : Bool :=
+def ext_member (O : Oracle) (P : Program) (lvl : Int) (xs : List Value) (v : Value) : Bool :=
   (match xs with
   | List.nil =>
     false
   | (List.cons x rest) =>
-    ((O.ext_equal P v x) || (ext_member O P rest v)))
+    ((O.ext_equal P lvl v x) || (ext_member O P lvl rest v)))
 
-def ext_subset (O : Oracle) (P : Program) (xs : List Value) (ys : List Value) : Bool :=
+def ext_subset (O : Oracle) (P : Program) (lvl : Int) (xs : List Value) (ys : List Value) : Bool :=
   (match xs with
   | List.nil =>
     true
   | (List.cons x rest) =>
-    ((ext_member O P ys x) && (ext_subset O P rest ys)))
+    ((ext_member O P lvl ys x) && (ext_subset O P lvl rest ys)))
 
 def equiv_result (r : Result Value) (s : Result Value) : Bool :=
   (match r with
@@ -4693,11 +4707,11 @@ def respects_bag_get (O : Oracle) (P : Program) (fuel : Int) (xs : List BagEntry
 def respects_map_get (O : Oracle) (P : Program) (fuel : Int) (xs : List MapEntry) (k : Value) (d : Value) (ys : List MapEntry) (l : Value) (e : Value) : Bool :=
   ((!((equiv_map xs ys) && ((equiv_value k l) && (equiv_value d e)))) || (equiv_result (O.map_get P fuel xs k d) (O.map_get P fuel ys l e)))
 
-def respects_assumption (O : Oracle) (P : Program) (env : Env) (p : Expr) (env2 : Env) (q : Expr) : Bool :=
-  ((!(equiv_value (Value.PropV p env) (Value.PropV q env2))) || ((decide ((O.assumption_holds P env p) = (O.assumption_holds P env2 q))) && (decide ((O.assumption_fails P env p) = (O.assumption_fails P env2 q)))))
+def respects_assumption (O : Oracle) (P : Program) (lvl : Int) (env : Env) (p : Expr) (env2 : Env) (q : Expr) : Bool :=
+  ((!(equiv_value (Value.PropV p env) (Value.PropV q env2))) || ((decide ((O.assumption_holds P lvl env p) = (O.assumption_holds P lvl env2 q))) && (decide ((O.assumption_fails P lvl env p) = (O.assumption_fails P lvl env2 q)))))
 
 mutual
-def call_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Bool) (fuel : Int) (f : Id) (tps : List Ty) (tenv : List TypeBinding) (vs : List Value) : Result Value :=
+def call_with (O : Oracle) (qa : Question → Bool) (P : Program) (guard : Guard) (fuel : Int) (f : Id) (tps : List Ty) (tenv : List TypeBinding) (vs : List Value) : Result Value :=
   (if _h : fuel ≤ (0 : Int) then
     Result.OutOfFuel
   else
@@ -4709,20 +4723,20 @@ def call_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
         | (FunDef.FunDef _ tparams params body) =>
           (match (bind_all params vs) with
           | Result.Ok bs =>
-            (eval_with O qa P guarded (fuel - (1 : Int)) (Env.Env (bind_types tparams tps tenv) bs) body)
+            (eval_with O qa P guard (fuel - (1 : Int)) (Env.Env (bind_types tparams tps tenv) bs) body)
           | Result.Stuck => Result.Stuck
           | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)))
 termination_by (fuel.toNat, 0, 0)
 
-def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e : Expr) : Result Value :=
+def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (e : Expr) : Result Value :=
   match e with
   | (Expr.Assume pred body) =>
-    (match (eval_bool_with O qa P guarded fuel env pred) with
+    (match (eval_bool_with O qa P guard fuel env pred) with
     | Result.Ok b =>
       (if _h : b = true then
-        (eval_with O qa P guarded fuel env body)
+        (eval_with O qa P guard fuel env body)
       else
         Result.Stuck)
     | Result.Stuck => Result.Stuck
@@ -4730,17 +4744,17 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
   | (Expr.Variable x) =>
     (lookup_var (env_vars env) x)
   | (Expr.Let x value body) =>
-    (match (eval_with O qa P guarded fuel env value) with
+    (match (eval_with O qa P guard fuel env value) with
     | Result.Ok v =>
-      (eval_with O qa P guarded fuel (env_bind env x v) body)
+      (eval_with O qa P guard fuel (env_bind env x v) body)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Application callee args) =>
-    (match (eval_with O qa P guarded fuel env callee) with
+    (match (eval_with O qa P guard fuel env callee) with
     | Result.Ok f =>
-      (match (eval_list_with O qa P guarded fuel env args) with
+      (match (eval_list_with O qa P guard fuel env args) with
       | Result.Ok vs =>
-        (apply_with O qa P guarded fuel f vs)
+        (apply_with O qa P guard fuel f vs)
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -4750,7 +4764,7 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
   | (Expr.Forall params body) =>
     (Result.Ok (Value.PropV e (capture env e)))
   | (Expr.UninterpretedCall f tps args) =>
-    (match (eval_list_with O qa P guarded fuel env args) with
+    (match (eval_list_with O qa P guard fuel env args) with
     | Result.Ok vs =>
       (if _h : fuel ≤ (0 : Int) then
         Result.OutOfFuel
@@ -4763,7 +4777,7 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
             | (Interpretation.Interpretation _ _ params body) =>
               (match (bind_all params vs) with
               | Result.Ok bs =>
-                (eval_with O qa P guarded (fuel - (1 : Int)) (Env.Env List.nil bs) body)
+                (eval_with O qa P guard (fuel - (1 : Int)) (Env.Env List.nil bs) body)
               | Result.Stuck => Result.Stuck
               | Result.OutOfFuel => Result.OutOfFuel))
           | Result.Stuck => Result.Stuck
@@ -4773,18 +4787,18 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
   | Expr.Error =>
     Result.Stuck
   | (Expr.FunctionInvocation f tps args) =>
-    (match (eval_list_with O qa P guarded fuel env args) with
+    (match (eval_list_with O qa P guard fuel env args) with
     | Result.Ok vs =>
-      (call_with O qa P guarded fuel f tps (env_types env) vs)
+      (call_with O qa P guard fuel f tps (env_types env) vs)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.IfExpr cond thenn elze) =>
-    (match (eval_bool_with O qa P guarded fuel env cond) with
+    (match (eval_bool_with O qa P guard fuel env cond) with
     | Result.Ok b =>
       (if _h : b = true then
-        (eval_with O qa P guarded fuel env thenn)
+        (eval_with O qa P guard fuel env thenn)
       else
-        (eval_with O qa P guarded fuel env elze))
+        (eval_with O qa P guard fuel env elze))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.CharLiteral c) =>
@@ -4814,13 +4828,13 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
   | Expr.RoundTowardZero =>
     (Result.Ok (Value.RoundingModeV RoundingMode.RTZ))
   | (Expr.ADT c tps args) =>
-    (match (eval_list_with O qa P guarded fuel env args) with
+    (match (eval_list_with O qa P guard fuel env args) with
     | Result.Ok vs =>
-      (construct_with O qa P guarded fuel env c tps vs)
+      (construct_with O qa P guard fuel env c tps vs)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.IsConstructor adt c) =>
-    (match (eval_with O qa P guarded fuel env adt) with
+    (match (eval_with O qa P guard fuel env adt) with
     | Result.Ok v =>
       (match v with
       | (Value.ADTV d _ _) =>
@@ -4830,7 +4844,7 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.ADTSelector adt sel) =>
-    (match (eval_with O qa P guarded fuel env adt) with
+    (match (eval_with O qa P guard fuel env adt) with
     | Result.Ok v =>
       (match v with
       | (Value.ADTV c _ vs) =>
@@ -4848,9 +4862,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Equals lhs rhs) =>
-    (match (eval_with O qa P guarded fuel env lhs) with
+    (match (eval_with O qa P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval_with O qa P guarded fuel env rhs) with
+      (match (eval_with O qa P guard fuel env rhs) with
       | Result.Ok b =>
         (match (O.value_eq P fuel a b) with
         | Result.Ok same =>
@@ -4862,14 +4876,14 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.And es) =>
-    (eval_and_with O qa P guarded fuel env es)
+    (eval_and_with O qa P guard fuel env es)
   | (Expr.Or es) =>
-    (eval_or_with O qa P guarded fuel env es)
+    (eval_or_with O qa P guard fuel env es)
   | (Expr.Implies lhs rhs) =>
-    (match (eval_bool_with O qa P guarded fuel env lhs) with
+    (match (eval_bool_with O qa P guard fuel env lhs) with
     | Result.Ok a =>
       (if _h : a = true then
-        (match (eval_bool_with O qa P guarded fuel env rhs) with
+        (match (eval_bool_with O qa P guard fuel env rhs) with
         | Result.Ok b =>
           (Result.Ok (Value.BoolV b))
         | Result.Stuck => Result.Stuck
@@ -4879,15 +4893,15 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Not expr) =>
-    (match (eval_bool_with O qa P guarded fuel env expr) with
+    (match (eval_bool_with O qa P guard fuel env expr) with
     | Result.Ok a =>
       (Result.Ok (Value.BoolV (!a)))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.StringConcat lhs rhs) =>
-    (match (eval_string_with O qa P guarded fuel env lhs) with
+    (match (eval_string_with O qa P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval_string_with O qa P guarded fuel env rhs) with
+      (match (eval_string_with O qa P guard fuel env rhs) with
       | Result.Ok b =>
         (Result.Ok (Value.StringV (append_chars a b)))
       | Result.Stuck => Result.Stuck
@@ -4895,11 +4909,11 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.SubString expr start end_) =>
-    (match (eval_string_with O qa P guarded fuel env expr) with
+    (match (eval_string_with O qa P guard fuel env expr) with
     | Result.Ok cs =>
-      (match (eval_int_with O qa P guarded fuel env start) with
+      (match (eval_int_with O qa P guard fuel env start) with
       | Result.Ok b =>
-        (match (eval_int_with O qa P guarded fuel env end_) with
+        (match (eval_int_with O qa P guard fuel env end_) with
         | Result.Ok c =>
           (if _h : (b < (0 : Int)) ∨ (c ≤ b) then
             (Result.Ok (Value.StringV List.nil))
@@ -4912,15 +4926,15 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.StringLength expr) =>
-    (match (eval_string_with O qa P guarded fuel env expr) with
+    (match (eval_string_with O qa P guard fuel env expr) with
     | Result.Ok cs =>
       (Result.Ok (Value.IntV (length cs)))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Plus lhs rhs) =>
-    (match (eval_with O qa P guarded fuel env lhs) with
+    (match (eval_with O qa P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval_with O qa P guarded fuel env rhs) with
+      (match (eval_with O qa P guard fuel env rhs) with
       | Result.Ok b =>
         (arith_plus a b)
       | Result.Stuck => Result.Stuck
@@ -4928,9 +4942,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Minus lhs rhs) =>
-    (match (eval_with O qa P guarded fuel env lhs) with
+    (match (eval_with O qa P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval_with O qa P guarded fuel env rhs) with
+      (match (eval_with O qa P guard fuel env rhs) with
       | Result.Ok b =>
         (arith_minus a b)
       | Result.Stuck => Result.Stuck
@@ -4938,15 +4952,15 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.UMinus expr) =>
-    (match (eval_with O qa P guarded fuel env expr) with
+    (match (eval_with O qa P guard fuel env expr) with
     | Result.Ok a =>
       (arith_neg a)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Times lhs rhs) =>
-    (match (eval_with O qa P guarded fuel env lhs) with
+    (match (eval_with O qa P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval_with O qa P guarded fuel env rhs) with
+      (match (eval_with O qa P guard fuel env rhs) with
       | Result.Ok b =>
         (arith_times a b)
       | Result.Stuck => Result.Stuck
@@ -4954,9 +4968,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Division lhs rhs) =>
-    (match (eval_with O qa P guarded fuel env lhs) with
+    (match (eval_with O qa P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval_with O qa P guarded fuel env rhs) with
+      (match (eval_with O qa P guard fuel env rhs) with
       | Result.Ok b =>
         (arith_div a b)
       | Result.Stuck => Result.Stuck
@@ -4964,9 +4978,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Remainder lhs rhs) =>
-    (match (eval_with O qa P guarded fuel env lhs) with
+    (match (eval_with O qa P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval_with O qa P guarded fuel env rhs) with
+      (match (eval_with O qa P guard fuel env rhs) with
       | Result.Ok b =>
         (arith_rem a b)
       | Result.Stuck => Result.Stuck
@@ -4974,9 +4988,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Modulo lhs rhs) =>
-    (match (eval_with O qa P guarded fuel env lhs) with
+    (match (eval_with O qa P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval_with O qa P guarded fuel env rhs) with
+      (match (eval_with O qa P guard fuel env rhs) with
       | Result.Ok b =>
         (arith_mod a b)
       | Result.Stuck => Result.Stuck
@@ -4984,9 +4998,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.LessThan lhs rhs) =>
-    (match (eval_with O qa P guarded fuel env lhs) with
+    (match (eval_with O qa P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval_with O qa P guarded fuel env rhs) with
+      (match (eval_with O qa P guard fuel env rhs) with
       | Result.Ok b =>
         (match (arith_lt a b) with
         | Result.Ok r =>
@@ -4998,9 +5012,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.GreaterThan lhs rhs) =>
-    (match (eval_with O qa P guarded fuel env lhs) with
+    (match (eval_with O qa P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval_with O qa P guarded fuel env rhs) with
+      (match (eval_with O qa P guard fuel env rhs) with
       | Result.Ok b =>
         (match (arith_lt b a) with
         | Result.Ok r =>
@@ -5012,9 +5026,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.LessEquals lhs rhs) =>
-    (match (eval_with O qa P guarded fuel env lhs) with
+    (match (eval_with O qa P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval_with O qa P guarded fuel env rhs) with
+      (match (eval_with O qa P guard fuel env rhs) with
       | Result.Ok b =>
         (match (arith_le a b) with
         | Result.Ok r =>
@@ -5026,9 +5040,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.GreaterEquals lhs rhs) =>
-    (match (eval_with O qa P guarded fuel env lhs) with
+    (match (eval_with O qa P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval_with O qa P guarded fuel env rhs) with
+      (match (eval_with O qa P guard fuel env rhs) with
       | Result.Ok b =>
         (match (arith_le b a) with
         | Result.Ok r =>
@@ -5040,7 +5054,7 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVNot expr) =>
-    (match (eval_with O qa P guarded fuel env expr) with
+    (match (eval_with O qa P guard fuel env expr) with
     | Result.Ok a =>
       (match a with
       | (Value.BVV s w x) =>
@@ -5050,9 +5064,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVAnd lhs rhs) =>
-    (match (eval_with O qa P guarded fuel env lhs) with
+    (match (eval_with O qa P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval_with O qa P guarded fuel env rhs) with
+      (match (eval_with O qa P guard fuel env rhs) with
       | Result.Ok b =>
         (bv_binary BitOp.AndOp a b)
       | Result.Stuck => Result.Stuck
@@ -5060,9 +5074,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVOr lhs rhs) =>
-    (match (eval_with O qa P guarded fuel env lhs) with
+    (match (eval_with O qa P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval_with O qa P guarded fuel env rhs) with
+      (match (eval_with O qa P guard fuel env rhs) with
       | Result.Ok b =>
         (bv_binary BitOp.OrOp a b)
       | Result.Stuck => Result.Stuck
@@ -5070,9 +5084,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVXor lhs rhs) =>
-    (match (eval_with O qa P guarded fuel env lhs) with
+    (match (eval_with O qa P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval_with O qa P guarded fuel env rhs) with
+      (match (eval_with O qa P guard fuel env rhs) with
       | Result.Ok b =>
         (bv_binary BitOp.XorOp a b)
       | Result.Stuck => Result.Stuck
@@ -5080,9 +5094,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVShiftLeft lhs rhs) =>
-    (match (eval_with O qa P guarded fuel env lhs) with
+    (match (eval_with O qa P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval_with O qa P guarded fuel env rhs) with
+      (match (eval_with O qa P guard fuel env rhs) with
       | Result.Ok b =>
         (bv_binary BitOp.ShiftLeftOp a b)
       | Result.Stuck => Result.Stuck
@@ -5090,9 +5104,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVAShiftRight lhs rhs) =>
-    (match (eval_with O qa P guarded fuel env lhs) with
+    (match (eval_with O qa P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval_with O qa P guarded fuel env rhs) with
+      (match (eval_with O qa P guard fuel env rhs) with
       | Result.Ok b =>
         (bv_binary BitOp.AShiftRightOp a b)
       | Result.Stuck => Result.Stuck
@@ -5100,9 +5114,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVLShiftRight lhs rhs) =>
-    (match (eval_with O qa P guarded fuel env lhs) with
+    (match (eval_with O qa P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval_with O qa P guarded fuel env rhs) with
+      (match (eval_with O qa P guard fuel env rhs) with
       | Result.Ok b =>
         (bv_binary BitOp.LShiftRightOp a b)
       | Result.Stuck => Result.Stuck
@@ -5110,19 +5124,19 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVNarrowingCast expr w) =>
-    (match (eval_with O qa P guarded fuel env expr) with
+    (match (eval_with O qa P guard fuel env expr) with
     | Result.Ok a =>
       (bv_cast a w)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVWideningCast expr w) =>
-    (match (eval_with O qa P guarded fuel env expr) with
+    (match (eval_with O qa P guard fuel env expr) with
     | Result.Ok a =>
       (bv_cast a w)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVUnsignedToSigned expr) =>
-    (match (eval_with O qa P guarded fuel env expr) with
+    (match (eval_with O qa P guard fuel env expr) with
     | Result.Ok a =>
       (match a with
       | (Value.BVV false w x) =>
@@ -5132,7 +5146,7 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVSignedToUnsigned expr) =>
-    (match (eval_with O qa P guarded fuel env expr) with
+    (match (eval_with O qa P guard fuel env expr) with
     | Result.Ok a =>
       (match a with
       | (Value.BVV true w x) =>
@@ -5142,7 +5156,7 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVToInt expr) =>
-    (match (eval_with O qa P guarded fuel env expr) with
+    (match (eval_with O qa P guard fuel env expr) with
     | Result.Ok a =>
       (match a with
       | (Value.BVV s w x) =>
@@ -5152,15 +5166,15 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.IntToBV w s expr) =>
-    (match (eval_int_with O qa P guarded fuel env expr) with
+    (match (eval_int_with O qa P guard fuel env expr) with
     | Result.Ok i =>
       (Result.Ok (bv s w i))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPEquals lhs rhs) =>
-    (match (eval_with O qa P guarded fuel env lhs) with
+    (match (eval_with O qa P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval_with O qa P guarded fuel env rhs) with
+      (match (eval_with O qa P guard fuel env rhs) with
       | Result.Ok b =>
         (fp_rel FPRel.FPEqRel a b)
       | Result.Stuck => Result.Stuck
@@ -5168,11 +5182,11 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPAdd rm lhs rhs) =>
-    (match (eval_rm_with O qa P guarded fuel env rm) with
+    (match (eval_rm_with O qa P guard fuel env rm) with
     | Result.Ok m =>
-      (match (eval_with O qa P guarded fuel env lhs) with
+      (match (eval_with O qa P guard fuel env lhs) with
       | Result.Ok a =>
-        (match (eval_with O qa P guarded fuel env rhs) with
+        (match (eval_with O qa P guard fuel env rhs) with
         | Result.Ok b =>
           (fp_binary FPOp.FPAddOp m a b)
         | Result.Stuck => Result.Stuck
@@ -5182,11 +5196,11 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPSub rm lhs rhs) =>
-    (match (eval_rm_with O qa P guarded fuel env rm) with
+    (match (eval_rm_with O qa P guard fuel env rm) with
     | Result.Ok m =>
-      (match (eval_with O qa P guarded fuel env lhs) with
+      (match (eval_with O qa P guard fuel env lhs) with
       | Result.Ok a =>
-        (match (eval_with O qa P guarded fuel env rhs) with
+        (match (eval_with O qa P guard fuel env rhs) with
         | Result.Ok b =>
           (fp_binary FPOp.FPSubOp m a b)
         | Result.Stuck => Result.Stuck
@@ -5196,7 +5210,7 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPUMinus expr) =>
-    (match (eval_with O qa P guarded fuel env expr) with
+    (match (eval_with O qa P guard fuel env expr) with
     | Result.Ok a =>
       (match a with
       | (Value.FPV e s x) =>
@@ -5206,13 +5220,13 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPFMA rm e1 e2 e3) =>
-    (match (eval_rm_with O qa P guarded fuel env rm) with
+    (match (eval_rm_with O qa P guard fuel env rm) with
     | Result.Ok m =>
-      (match (eval_with O qa P guarded fuel env e1) with
+      (match (eval_with O qa P guard fuel env e1) with
       | Result.Ok a =>
-        (match (eval_with O qa P guarded fuel env e2) with
+        (match (eval_with O qa P guard fuel env e2) with
         | Result.Ok b =>
-          (match (eval_with O qa P guarded fuel env e3) with
+          (match (eval_with O qa P guard fuel env e3) with
           | Result.Ok c =>
             (match a with
             | (Value.FPV e s x) =>
@@ -5239,11 +5253,11 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPMul rm lhs rhs) =>
-    (match (eval_rm_with O qa P guarded fuel env rm) with
+    (match (eval_rm_with O qa P guard fuel env rm) with
     | Result.Ok m =>
-      (match (eval_with O qa P guarded fuel env lhs) with
+      (match (eval_with O qa P guard fuel env lhs) with
       | Result.Ok a =>
-        (match (eval_with O qa P guarded fuel env rhs) with
+        (match (eval_with O qa P guard fuel env rhs) with
         | Result.Ok b =>
           (fp_binary FPOp.FPMulOp m a b)
         | Result.Stuck => Result.Stuck
@@ -5253,11 +5267,11 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPDiv rm lhs rhs) =>
-    (match (eval_rm_with O qa P guarded fuel env rm) with
+    (match (eval_rm_with O qa P guard fuel env rm) with
     | Result.Ok m =>
-      (match (eval_with O qa P guarded fuel env lhs) with
+      (match (eval_with O qa P guard fuel env lhs) with
       | Result.Ok a =>
-        (match (eval_with O qa P guarded fuel env rhs) with
+        (match (eval_with O qa P guard fuel env rhs) with
         | Result.Ok b =>
           (fp_binary FPOp.FPDivOp m a b)
         | Result.Stuck => Result.Stuck
@@ -5267,7 +5281,7 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPAbs expr) =>
-    (match (eval_with O qa P guarded fuel env expr) with
+    (match (eval_with O qa P guard fuel env expr) with
     | Result.Ok a =>
       (match a with
       | (Value.FPV e s x) =>
@@ -5277,9 +5291,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPMax lhs rhs) =>
-    (match (eval_with O qa P guarded fuel env lhs) with
+    (match (eval_with O qa P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval_with O qa P guarded fuel env rhs) with
+      (match (eval_with O qa P guard fuel env rhs) with
       | Result.Ok b =>
         (fp_binary FPOp.FPMaxOp RoundingMode.RNE a b)
       | Result.Stuck => Result.Stuck
@@ -5287,9 +5301,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPMin lhs rhs) =>
-    (match (eval_with O qa P guarded fuel env lhs) with
+    (match (eval_with O qa P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval_with O qa P guarded fuel env rhs) with
+      (match (eval_with O qa P guard fuel env rhs) with
       | Result.Ok b =>
         (fp_binary FPOp.FPMinOp RoundingMode.RNE a b)
       | Result.Stuck => Result.Stuck
@@ -5297,9 +5311,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPRound rm expr) =>
-    (match (eval_rm_with O qa P guarded fuel env rm) with
+    (match (eval_rm_with O qa P guard fuel env rm) with
     | Result.Ok m =>
-      (match (eval_with O qa P guarded fuel env expr) with
+      (match (eval_with O qa P guard fuel env expr) with
       | Result.Ok a =>
         (match a with
         | (Value.FPV e s x) =>
@@ -5311,9 +5325,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Sqrt rm expr) =>
-    (match (eval_rm_with O qa P guarded fuel env rm) with
+    (match (eval_rm_with O qa P guard fuel env rm) with
     | Result.Ok m =>
-      (match (eval_with O qa P guarded fuel env expr) with
+      (match (eval_with O qa P guard fuel env expr) with
       | Result.Ok a =>
         (match a with
         | (Value.FPV e s x) =>
@@ -5325,9 +5339,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPCast e s rm expr) =>
-    (match (eval_rm_with O qa P guarded fuel env rm) with
+    (match (eval_rm_with O qa P guard fuel env rm) with
     | Result.Ok m =>
-      (match (eval_with O qa P guarded fuel env expr) with
+      (match (eval_with O qa P guard fuel env expr) with
       | Result.Ok a =>
         (match (fp_cast m e s a) with
         | Result.Ok x =>
@@ -5339,7 +5353,7 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPFromBinary e s expr) =>
-    (match (eval_with O qa P guarded fuel env expr) with
+    (match (eval_with O qa P guard fuel env expr) with
     | Result.Ok a =>
       (match a with
       | (Value.BVV _ w x) =>
@@ -5352,9 +5366,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPToBV w sg rm expr) =>
-    (match (eval_rm_with O qa P guarded fuel env rm) with
+    (match (eval_rm_with O qa P guard fuel env rm) with
     | Result.Ok m =>
-      (match (eval_with O qa P guarded fuel env expr) with
+      (match (eval_with O qa P guard fuel env expr) with
       | Result.Ok a =>
         (match a with
         | (Value.FPV e s x) =>
@@ -5374,7 +5388,7 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPToReal expr) =>
-    (match (eval_with O qa P guarded fuel env expr) with
+    (match (eval_with O qa P guard fuel env expr) with
     | Result.Ok a =>
       (match a with
       | (Value.FPV e s x) =>
@@ -5389,9 +5403,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPLessThan lhs rhs) =>
-    (match (eval_with O qa P guarded fuel env lhs) with
+    (match (eval_with O qa P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval_with O qa P guarded fuel env rhs) with
+      (match (eval_with O qa P guard fuel env rhs) with
       | Result.Ok b =>
         (fp_rel FPRel.FPLtRel a b)
       | Result.Stuck => Result.Stuck
@@ -5399,9 +5413,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPGreaterThan lhs rhs) =>
-    (match (eval_with O qa P guarded fuel env lhs) with
+    (match (eval_with O qa P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval_with O qa P guarded fuel env rhs) with
+      (match (eval_with O qa P guard fuel env rhs) with
       | Result.Ok b =>
         (fp_rel FPRel.FPLtRel b a)
       | Result.Stuck => Result.Stuck
@@ -5409,9 +5423,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPLessEquals lhs rhs) =>
-    (match (eval_with O qa P guarded fuel env lhs) with
+    (match (eval_with O qa P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval_with O qa P guarded fuel env rhs) with
+      (match (eval_with O qa P guard fuel env rhs) with
       | Result.Ok b =>
         (fp_rel FPRel.FPLeRel a b)
       | Result.Stuck => Result.Stuck
@@ -5419,9 +5433,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPGreaterEquals lhs rhs) =>
-    (match (eval_with O qa P guarded fuel env lhs) with
+    (match (eval_with O qa P guard fuel env lhs) with
     | Result.Ok a =>
-      (match (eval_with O qa P guarded fuel env rhs) with
+      (match (eval_with O qa P guard fuel env rhs) with
       | Result.Ok b =>
         (fp_rel FPRel.FPLeRel b a)
       | Result.Stuck => Result.Stuck
@@ -5429,55 +5443,55 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPIsZero expr) =>
-    (match (eval_with O qa P guarded fuel env expr) with
+    (match (eval_with O qa P guard fuel env expr) with
     | Result.Ok a =>
       (fp_class FPClass.ZeroClass a)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPIsInfinite expr) =>
-    (match (eval_with O qa P guarded fuel env expr) with
+    (match (eval_with O qa P guard fuel env expr) with
     | Result.Ok a =>
       (fp_class FPClass.InfiniteClass a)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPIsNaN expr) =>
-    (match (eval_with O qa P guarded fuel env expr) with
+    (match (eval_with O qa P guard fuel env expr) with
     | Result.Ok a =>
       (fp_class FPClass.NaNClass a)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPIsNegative expr) =>
-    (match (eval_with O qa P guarded fuel env expr) with
+    (match (eval_with O qa P guard fuel env expr) with
     | Result.Ok a =>
       (fp_class FPClass.NegativeClass a)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPIsPositive expr) =>
-    (match (eval_with O qa P guarded fuel env expr) with
+    (match (eval_with O qa P guard fuel env expr) with
     | Result.Ok a =>
       (fp_class FPClass.PositiveClass a)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPIsNormal expr) =>
-    (match (eval_with O qa P guarded fuel env expr) with
+    (match (eval_with O qa P guard fuel env expr) with
     | Result.Ok a =>
       (fp_class FPClass.NormalClass a)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPIsSubnormal expr) =>
-    (match (eval_with O qa P guarded fuel env expr) with
+    (match (eval_with O qa P guard fuel env expr) with
     | Result.Ok a =>
       (fp_class FPClass.SubnormalClass a)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Tuple es) =>
-    (match (eval_list_with O qa P guarded fuel env es) with
+    (match (eval_list_with O qa P guard fuel env es) with
     | Result.Ok vs =>
       (Result.Ok (Value.TupleV vs))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.TupleSelect tuple i) =>
-    (match (eval_with O qa P guarded fuel env tuple) with
+    (match (eval_with O qa P guard fuel env tuple) with
     | Result.Ok t =>
       (match t with
       | (Value.TupleV vs) =>
@@ -5487,7 +5501,7 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FiniteSet es base) =>
-    (match (eval_list_with O qa P guarded fuel env es) with
+    (match (eval_list_with O qa P guard fuel env es) with
     | Result.Ok vs =>
       (match (set_insert_all O P fuel List.nil vs) with
       | Result.Ok xs =>
@@ -5497,9 +5511,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.SetAdd set elem) =>
-    (match (eval_set_with O qa P guarded fuel env set) with
+    (match (eval_set_with O qa P guard fuel env set) with
     | Result.Ok s =>
-      (match (eval_with O qa P guarded fuel env elem) with
+      (match (eval_with O qa P guard fuel env elem) with
       | Result.Ok v =>
         (match (set_insert O P fuel (set_elems s) v) with
         | Result.Ok ys =>
@@ -5511,9 +5525,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.ElementOfSet elem set) =>
-    (match (eval_with O qa P guarded fuel env elem) with
+    (match (eval_with O qa P guard fuel env elem) with
     | Result.Ok v =>
-      (match (eval_set_with O qa P guarded fuel env set) with
+      (match (eval_set_with O qa P guard fuel env set) with
       | Result.Ok s =>
         (match (O.set_contains P fuel (set_elems s) v) with
         | Result.Ok in_ =>
@@ -5525,9 +5539,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.SubsetOf lhs rhs) =>
-    (match (eval_set_with O qa P guarded fuel env lhs) with
+    (match (eval_set_with O qa P guard fuel env lhs) with
     | Result.Ok s =>
-      (match (eval_set_with O qa P guarded fuel env rhs) with
+      (match (eval_set_with O qa P guard fuel env rhs) with
       | Result.Ok u =>
         (match (O.subset P fuel (set_elems s) (set_elems u)) with
         | Result.Ok sub =>
@@ -5539,9 +5553,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.SetIntersection lhs rhs) =>
-    (match (eval_set_with O qa P guarded fuel env lhs) with
+    (match (eval_set_with O qa P guard fuel env lhs) with
     | Result.Ok s =>
-      (match (eval_set_with O qa P guarded fuel env rhs) with
+      (match (eval_set_with O qa P guard fuel env rhs) with
       | Result.Ok u =>
         (match (set_filter O P fuel (set_elems s) (set_elems u) true) with
         | Result.Ok zs =>
@@ -5553,9 +5567,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.SetUnion lhs rhs) =>
-    (match (eval_set_with O qa P guarded fuel env lhs) with
+    (match (eval_set_with O qa P guard fuel env lhs) with
     | Result.Ok s =>
-      (match (eval_set_with O qa P guarded fuel env rhs) with
+      (match (eval_set_with O qa P guard fuel env rhs) with
       | Result.Ok u =>
         (match (set_insert_all O P fuel (set_elems s) (set_elems u)) with
         | Result.Ok zs =>
@@ -5567,9 +5581,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.SetDifference lhs rhs) =>
-    (match (eval_set_with O qa P guarded fuel env lhs) with
+    (match (eval_set_with O qa P guard fuel env lhs) with
     | Result.Ok s =>
-      (match (eval_set_with O qa P guarded fuel env rhs) with
+      (match (eval_set_with O qa P guard fuel env rhs) with
       | Result.Ok u =>
         (match (set_filter O P fuel (set_elems s) (set_elems u) false) with
         | Result.Ok zs =>
@@ -5581,15 +5595,15 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FiniteBag es base) =>
-    (match (eval_bag_entries_with O qa P guarded fuel env List.nil es) with
+    (match (eval_bag_entries_with O qa P guard fuel env List.nil es) with
     | Result.Ok xs =>
       (Result.Ok (Value.BagV (O.resolve (env_types env) base) xs))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BagAdd bag elem) =>
-    (match (eval_bag_with O qa P guarded fuel env bag) with
+    (match (eval_bag_with O qa P guard fuel env bag) with
     | Result.Ok b =>
-      (match (eval_with O qa P guarded fuel env elem) with
+      (match (eval_with O qa P guard fuel env elem) with
       | Result.Ok v =>
         (match (O.bag_get P fuel (bag_entries b) v) with
         | Result.Ok n =>
@@ -5605,9 +5619,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.MultiplicityInBag elem bag) =>
-    (match (eval_with O qa P guarded fuel env elem) with
+    (match (eval_with O qa P guard fuel env elem) with
     | Result.Ok v =>
-      (match (eval_bag_with O qa P guarded fuel env bag) with
+      (match (eval_bag_with O qa P guard fuel env bag) with
       | Result.Ok b =>
         (match (O.bag_get P fuel (bag_entries b) v) with
         | Result.Ok n =>
@@ -5619,9 +5633,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BagIntersection lhs rhs) =>
-    (match (eval_bag_with O qa P guarded fuel env lhs) with
+    (match (eval_bag_with O qa P guard fuel env lhs) with
     | Result.Ok b =>
-      (match (eval_bag_with O qa P guarded fuel env rhs) with
+      (match (eval_bag_with O qa P guard fuel env rhs) with
       | Result.Ok c =>
         (match (bag_merge O P fuel BagOp.IntersectionOp List.nil (bag_entries b) (bag_entries c)) with
         | Result.Ok zs =>
@@ -5633,9 +5647,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BagUnion lhs rhs) =>
-    (match (eval_bag_with O qa P guarded fuel env lhs) with
+    (match (eval_bag_with O qa P guard fuel env lhs) with
     | Result.Ok b =>
-      (match (eval_bag_with O qa P guarded fuel env rhs) with
+      (match (eval_bag_with O qa P guard fuel env rhs) with
       | Result.Ok c =>
         (match (bag_add_all O P fuel (bag_entries b) (bag_entries c)) with
         | Result.Ok zs =>
@@ -5647,9 +5661,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BagDifference lhs rhs) =>
-    (match (eval_bag_with O qa P guarded fuel env lhs) with
+    (match (eval_bag_with O qa P guard fuel env lhs) with
     | Result.Ok b =>
-      (match (eval_bag_with O qa P guarded fuel env rhs) with
+      (match (eval_bag_with O qa P guard fuel env rhs) with
       | Result.Ok c =>
         (match (bag_merge O P fuel BagOp.DifferenceOp List.nil (bag_entries b) (bag_entries c)) with
         | Result.Ok zs =>
@@ -5661,9 +5675,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FiniteMap pairs default kt vt) =>
-    (match (eval_map_entries_with O qa P guarded fuel env List.nil pairs) with
+    (match (eval_map_entries_with O qa P guard fuel env List.nil pairs) with
     | Result.Ok xs =>
-      (match (eval_with O qa P guarded fuel env default) with
+      (match (eval_with O qa P guard fuel env default) with
       | Result.Ok d =>
         (Result.Ok (Value.MapV (O.resolve (env_types env) kt) (O.resolve (env_types env) vt) xs d))
       | Result.Stuck => Result.Stuck
@@ -5671,9 +5685,9 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.MapApply map key) =>
-    (match (eval_with O qa P guarded fuel env map) with
+    (match (eval_with O qa P guard fuel env map) with
     | Result.Ok m =>
-      (match (eval_with O qa P guarded fuel env key) with
+      (match (eval_with O qa P guard fuel env key) with
       | Result.Ok k =>
         (match m with
         | (Value.MapV _ _ xs d) =>
@@ -5685,11 +5699,11 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.MapUpdated map key value) =>
-    (match (eval_with O qa P guarded fuel env map) with
+    (match (eval_with O qa P guard fuel env map) with
     | Result.Ok m =>
-      (match (eval_with O qa P guarded fuel env key) with
+      (match (eval_with O qa P guard fuel env key) with
       | Result.Ok k =>
-        (match (eval_with O qa P guarded fuel env value) with
+        (match (eval_with O qa P guard fuel env value) with
         | Result.Ok v =>
           (match m with
           | (Value.MapV kt vt xs d) =>
@@ -5707,11 +5721,11 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.MapMerge mask map1 map2) =>
-    (match (eval_set_with O qa P guarded fuel env mask) with
+    (match (eval_set_with O qa P guard fuel env mask) with
     | Result.Ok ks =>
-      (match (eval_with O qa P guarded fuel env map1) with
+      (match (eval_with O qa P guard fuel env map1) with
       | Result.Ok m1 =>
-        (match (eval_with O qa P guarded fuel env map2) with
+        (match (eval_with O qa P guard fuel env map2) with
         | Result.Ok m2 =>
           (match m1 with
           | (Value.MapV _ _ xs d1) =>
@@ -5749,16 +5763,20 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
   | (Expr.PropIf cond thenn elze) =>
     (Result.Ok (Value.PropV e (capture env e)))
   | (Expr.PropAssume pred body) =>
-    (if _h : guarded = true then
-      (if _h : (qa (Question.assumption_holds P (capture env pred) pred)) = true then
-        (eval_with O qa P guarded fuel env body)
+    (match guard with
+    | (Guard.Guarded lvl) =>
+      (if _h : lvl ≤ (0 : Int) then
+        Result.OutOfFuel
       else
-        (if _h : (qa (Question.assumption_fails P (capture env pred) pred)) = true then
-          Result.Stuck
+        (if _h : (qa (Question.assumption_holds P (lvl - (1 : Int)) (capture env pred) pred)) = true then
+          (eval_with O qa P guard fuel env body)
         else
-          Result.OutOfFuel))
-    else
-      (eval_with O qa P guarded fuel env body))
+          (if _h : (qa (Question.assumption_fails P (lvl - (1 : Int)) (capture env pred) pred)) = true then
+            Result.Stuck
+          else
+            Result.OutOfFuel)))
+    | Guard.Unguarded =>
+      (eval_with O qa P guard fuel env body))
   | (Expr.ExtEquals lhs rhs) =>
     (Result.Ok (Value.PropV e (capture env e)))
   | (Expr.ExtElementOfSet elem set) =>
@@ -5767,14 +5785,14 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
     (Result.Ok (Value.PropV e (capture env e)))
 termination_by (fuel.toNat, sizeOf e, 0)
 
-def eval_list_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (es : List Expr) : Result (List Value) :=
+def eval_list_with (O : Oracle) (qa : Question → Bool) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (es : List Expr) : Result (List Value) :=
   (match es with
   | List.nil =>
     (Result.Ok List.nil)
   | (List.cons e rest) =>
-    (match (eval_with O qa P guarded fuel env e) with
+    (match (eval_with O qa P guard fuel env e) with
     | Result.Ok v =>
-      (match (eval_list_with O qa P guarded fuel env rest) with
+      (match (eval_list_with O qa P guard fuel env rest) with
       | Result.Ok vs =>
         (Result.Ok (List.cons v vs))
       | Result.Stuck => Result.Stuck
@@ -5783,8 +5801,8 @@ def eval_list_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded 
     | Result.OutOfFuel => Result.OutOfFuel))
 termination_by (fuel.toNat, sizeOf es, 0)
 
-def eval_int_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e : Expr) : Result Int :=
-  (match (eval_with O qa P guarded fuel env e) with
+def eval_int_with (O : Oracle) (qa : Question → Bool) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (e : Expr) : Result Int :=
+  (match (eval_with O qa P guard fuel env e) with
   | Result.Ok v =>
     (match v with
     | (Value.IntV i) =>
@@ -5795,8 +5813,8 @@ def eval_int_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded :
   | Result.OutOfFuel => Result.OutOfFuel)
 termination_by (fuel.toNat, sizeOf e, 1)
 
-def eval_bool_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e : Expr) : Result Bool :=
-  (match (eval_with O qa P guarded fuel env e) with
+def eval_bool_with (O : Oracle) (qa : Question → Bool) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (e : Expr) : Result Bool :=
+  (match (eval_with O qa P guard fuel env e) with
   | Result.Ok v =>
     (match v with
     | (Value.BoolV b) =>
@@ -5807,7 +5825,7 @@ def eval_bool_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded 
   | Result.OutOfFuel => Result.OutOfFuel)
 termination_by (fuel.toNat, sizeOf e, 1)
 
-def construct_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (c : Id) (tps : List Ty) (vs : List Value) : Result Value :=
+def construct_with (O : Oracle) (qa : Question → Bool) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (c : Id) (tps : List Ty) (vs : List Value) : Result Value :=
   (match P with
   | (Program.Program _ cs ss _ _ _) =>
     (match (lookup_ctor cs c) with
@@ -5820,7 +5838,7 @@ def construct_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded 
           | (ADTSort.Sort _ _ Option.none _) =>
             (Result.Ok (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
           | (ADTSort.Sort _ _ (Option.some inv) _) =>
-            (match (call_with O qa P guarded fuel inv tps (env_types env) (List.cons (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) List.nil)) with
+            (match (call_with O qa P guard fuel inv tps (env_types env) (List.cons (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) List.nil)) with
             | Result.Ok holds =>
               (match holds with
               | (Value.BoolV true) =>
@@ -5837,37 +5855,37 @@ def construct_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded 
     | Result.OutOfFuel => Result.OutOfFuel))
 termination_by (fuel.toNat, 0, 1)
 
-def eval_and_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (es : List Expr) : Result Value :=
+def eval_and_with (O : Oracle) (qa : Question → Bool) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (es : List Expr) : Result Value :=
   (match es with
   | List.nil =>
     (Result.Ok (Value.BoolV true))
   | (List.cons e rest) =>
-    (match (eval_bool_with O qa P guarded fuel env e) with
+    (match (eval_bool_with O qa P guard fuel env e) with
     | Result.Ok b =>
       (if _h : b = true then
-        (eval_and_with O qa P guarded fuel env rest)
+        (eval_and_with O qa P guard fuel env rest)
       else
         (Result.Ok (Value.BoolV false)))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel))
 termination_by (fuel.toNat, sizeOf es, 0)
 
-def eval_or_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (es : List Expr) : Result Value :=
+def eval_or_with (O : Oracle) (qa : Question → Bool) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (es : List Expr) : Result Value :=
   (match es with
   | List.nil =>
     (Result.Ok (Value.BoolV false))
   | (List.cons e rest) =>
-    (match (eval_bool_with O qa P guarded fuel env e) with
+    (match (eval_bool_with O qa P guard fuel env e) with
     | Result.Ok b =>
       (if _h : b = true then
         (Result.Ok (Value.BoolV true))
       else
-        (eval_or_with O qa P guarded fuel env rest))
+        (eval_or_with O qa P guard fuel env rest))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel))
 termination_by (fuel.toNat, sizeOf es, 0)
 
-def apply_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Bool) (fuel : Int) (f : Value) (vs : List Value) : Result Value :=
+def apply_with (O : Oracle) (qa : Question → Bool) (P : Program) (guard : Guard) (fuel : Int) (f : Value) (vs : List Value) : Result Value :=
   (match f with
   | (Value.ClosureV params body (Env.Env tys vars)) =>
     (if _h : fuel ≤ (0 : Int) then
@@ -5875,15 +5893,15 @@ def apply_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Bo
     else
       (match (bind_all (param_ids params) vs) with
       | Result.Ok bs =>
-        (eval_with O qa P guarded (fuel - (1 : Int)) (Env.Env tys (append_env bs vars)) body)
+        (eval_with O qa P guard (fuel - (1 : Int)) (Env.Env tys (append_env bs vars)) body)
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel))
   | _ =>
     Result.Stuck)
 termination_by (fuel.toNat, 0, 0)
 
-def eval_rm_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e : Expr) : Result RoundingMode :=
-  (match (eval_with O qa P guarded fuel env e) with
+def eval_rm_with (O : Oracle) (qa : Question → Bool) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (e : Expr) : Result RoundingMode :=
+  (match (eval_with O qa P guard fuel env e) with
   | Result.Ok v =>
     (match v with
     | (Value.RoundingModeV rm) =>
@@ -5894,8 +5912,8 @@ def eval_rm_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : 
   | Result.OutOfFuel => Result.OutOfFuel)
 termination_by (fuel.toNat, sizeOf e, 1)
 
-def eval_string_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e : Expr) : Result (List Int) :=
-  (match (eval_with O qa P guarded fuel env e) with
+def eval_string_with (O : Oracle) (qa : Question → Bool) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (e : Expr) : Result (List Int) :=
+  (match (eval_with O qa P guard fuel env e) with
   | Result.Ok v =>
     (match v with
     | (Value.StringV cs) =>
@@ -5906,8 +5924,8 @@ def eval_string_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarde
   | Result.OutOfFuel => Result.OutOfFuel)
 termination_by (fuel.toNat, sizeOf e, 1)
 
-def eval_set_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e : Expr) : Result Value :=
-  (match (eval_with O qa P guarded fuel env e) with
+def eval_set_with (O : Oracle) (qa : Question → Bool) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (e : Expr) : Result Value :=
+  (match (eval_with O qa P guard fuel env e) with
   | Result.Ok v =>
     (match v with
     | (Value.SetV _ _) =>
@@ -5918,8 +5936,8 @@ def eval_set_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded :
   | Result.OutOfFuel => Result.OutOfFuel)
 termination_by (fuel.toNat, sizeOf e, 1)
 
-def eval_bag_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e : Expr) : Result Value :=
-  (match (eval_with O qa P guarded fuel env e) with
+def eval_bag_with (O : Oracle) (qa : Question → Bool) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (e : Expr) : Result Value :=
+  (match (eval_with O qa P guard fuel env e) with
   | Result.Ok v =>
     (match v with
     | (Value.BagV _ _) =>
@@ -5930,18 +5948,18 @@ def eval_bag_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded :
   | Result.OutOfFuel => Result.OutOfFuel)
 termination_by (fuel.toNat, sizeOf e, 1)
 
-def eval_bag_entries_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (acc : List BagEntry) (es : List ExprPair) : Result (List BagEntry) :=
+def eval_bag_entries_with (O : Oracle) (qa : Question → Bool) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (acc : List BagEntry) (es : List ExprPair) : Result (List BagEntry) :=
   (match es with
   | List.nil =>
     (Result.Ok acc)
   | (List.cons (ExprPair.ExprPair k c) rest) =>
-    (match (eval_with O qa P guarded fuel env k) with
+    (match (eval_with O qa P guard fuel env k) with
     | Result.Ok v =>
-      (match (eval_int_with O qa P guarded fuel env c) with
+      (match (eval_int_with O qa P guard fuel env c) with
       | Result.Ok n =>
         (match (bag_set O P fuel acc v n) with
         | Result.Ok acc2 =>
-          (eval_bag_entries_with O qa P guarded fuel env acc2 rest)
+          (eval_bag_entries_with O qa P guard fuel env acc2 rest)
         | Result.Stuck => Result.Stuck
         | Result.OutOfFuel => Result.OutOfFuel)
       | Result.Stuck => Result.Stuck
@@ -5950,18 +5968,18 @@ def eval_bag_entries_with (O : Oracle) (qa : Question → Bool) (P : Program) (g
     | Result.OutOfFuel => Result.OutOfFuel))
 termination_by (fuel.toNat, sizeOf es, 0)
 
-def eval_map_entries_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (acc : List MapEntry) (es : List ExprPair) : Result (List MapEntry) :=
+def eval_map_entries_with (O : Oracle) (qa : Question → Bool) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (acc : List MapEntry) (es : List ExprPair) : Result (List MapEntry) :=
   (match es with
   | List.nil =>
     (Result.Ok acc)
   | (List.cons (ExprPair.ExprPair k v) rest) =>
-    (match (eval_with O qa P guarded fuel env k) with
+    (match (eval_with O qa P guard fuel env k) with
     | Result.Ok kv =>
-      (match (eval_with O qa P guarded fuel env v) with
+      (match (eval_with O qa P guard fuel env v) with
       | Result.Ok vv =>
         (match (map_put O P fuel acc kv vv) with
         | Result.Ok acc2 =>
-          (eval_map_entries_with O qa P guarded fuel env acc2 rest)
+          (eval_map_entries_with O qa P guard fuel env acc2 rest)
         | Result.Stuck => Result.Stuck
         | Result.OutOfFuel => Result.OutOfFuel)
       | Result.Stuck => Result.Stuck
@@ -5971,53 +5989,59 @@ def eval_map_entries_with (O : Oracle) (qa : Question → Bool) (P : Program) (g
 termination_by (fuel.toNat, sizeOf es, 0)
 end
 
-def value_holds_with (O : Oracle) (qa : Question → Bool) (P : Program) (v : Value) : Bool :=
+def holds_from_some_level_with (O : Oracle) (qa : Question → Bool) (P : Program) (env : Env) (prop : Expr) : Bool :=
+  (decide (∃ (k : Int), (decide (∀ (lvl : Int), ((decide (lvl < k)) || (qa (Question.holds P lvl env prop))) = true)) = true))
+
+def has_type_from_some_level_with (O : Oracle) (qa : Question → Bool) (P : Program) (env : Env) (v : Value) (t : Ty) : Bool :=
+  (decide (∃ (k : Int), (decide (∀ (lvl : Int), ((decide (lvl < k)) || (qa (Question.has_type P lvl env v t))) = true)) = true))
+
+def value_holds_with (O : Oracle) (qa : Question → Bool) (P : Program) (lvl : Int) (v : Value) : Bool :=
   (match v with
   | (Value.BoolV b) =>
     b
   | (Value.PropV t env) =>
-    (qa (Question.prop_holds P env t))
+    (qa (Question.prop_holds P lvl env t))
   | _ =>
     false)
 
-def value_fails_with (O : Oracle) (qa : Question → Bool) (P : Program) (v : Value) : Bool :=
+def value_fails_with (O : Oracle) (qa : Question → Bool) (P : Program) (lvl : Int) (v : Value) : Bool :=
   (match v with
   | (Value.BoolV b) =>
     (!b)
   | (Value.PropV t env) =>
-    (qa (Question.prop_fails P env t))
+    (qa (Question.prop_fails P lvl env t))
   | _ =>
     false)
 
-def all_hold_with (O : Oracle) (qa : Question → Bool) (P : Program) (env : Env) (es : List Expr) : Bool :=
+def all_hold_with (O : Oracle) (qa : Question → Bool) (P : Program) (lvl : Int) (env : Env) (es : List Expr) : Bool :=
   (match es with
   | List.nil =>
     true
   | (List.cons e rest) =>
-    ((qa (Question.holds P env e)) && (all_hold_with O qa P env rest)))
+    ((qa (Question.holds P lvl env e)) && (all_hold_with O qa P lvl env rest)))
 
-def some_holds_with (O : Oracle) (qa : Question → Bool) (P : Program) (env : Env) (es : List Expr) : Bool :=
+def some_holds_with (O : Oracle) (qa : Question → Bool) (P : Program) (lvl : Int) (env : Env) (es : List Expr) : Bool :=
   (match es with
   | List.nil =>
     false
   | (List.cons e rest) =>
-    ((qa (Question.holds P env e)) || ((qa (Question.fails P env e)) && (some_holds_with O qa P env rest))))
+    ((qa (Question.holds P lvl env e)) || ((qa (Question.fails P lvl env e)) && (some_holds_with O qa P lvl env rest))))
 
-def some_fails_with (O : Oracle) (qa : Question → Bool) (P : Program) (env : Env) (es : List Expr) : Bool :=
+def some_fails_with (O : Oracle) (qa : Question → Bool) (P : Program) (lvl : Int) (env : Env) (es : List Expr) : Bool :=
   (match es with
   | List.nil =>
     false
   | (List.cons e rest) =>
-    ((qa (Question.fails P env e)) || ((qa (Question.holds P env e)) && (some_fails_with O qa P env rest))))
+    ((qa (Question.fails P lvl env e)) || ((qa (Question.holds P lvl env e)) && (some_fails_with O qa P lvl env rest))))
 
-def all_fail_with (O : Oracle) (qa : Question → Bool) (P : Program) (env : Env) (es : List Expr) : Bool :=
+def all_fail_with (O : Oracle) (qa : Question → Bool) (P : Program) (lvl : Int) (env : Env) (es : List Expr) : Bool :=
   (match es with
   | List.nil =>
     true
   | (List.cons e rest) =>
-    ((qa (Question.fails P env e)) && (all_fail_with O qa P env rest)))
+    ((qa (Question.fails P lvl env e)) && (all_fail_with O qa P lvl env rest)))
 
-def all_ext_equal_with (O : Oracle) (qa : Question → Bool) (P : Program) (xs : List Value) (ys : List Value) : Bool :=
+def all_ext_equal_with (O : Oracle) (qa : Question → Bool) (P : Program) (lvl : Int) (xs : List Value) (ys : List Value) : Bool :=
   (match xs with
   | List.nil =>
     (match ys with
@@ -6030,58 +6054,58 @@ def all_ext_equal_with (O : Oracle) (qa : Question → Bool) (P : Program) (xs :
     | List.nil =>
       false
     | (List.cons y more) =>
-      ((qa (Question.ext_equal P x y)) && (all_ext_equal_with O qa P rest more))))
+      ((qa (Question.ext_equal P lvl x y)) && (all_ext_equal_with O qa P lvl rest more))))
 
-def ext_member_with (O : Oracle) (qa : Question → Bool) (P : Program) (xs : List Value) (v : Value) : Bool :=
+def ext_member_with (O : Oracle) (qa : Question → Bool) (P : Program) (lvl : Int) (xs : List Value) (v : Value) : Bool :=
   (match xs with
   | List.nil =>
     false
   | (List.cons x rest) =>
-    ((qa (Question.ext_equal P v x)) || (ext_member_with O qa P rest v)))
+    ((qa (Question.ext_equal P lvl v x)) || (ext_member_with O qa P lvl rest v)))
 
-def ext_subset_with (O : Oracle) (qa : Question → Bool) (P : Program) (xs : List Value) (ys : List Value) : Bool :=
+def ext_subset_with (O : Oracle) (qa : Question → Bool) (P : Program) (lvl : Int) (xs : List Value) (ys : List Value) : Bool :=
   (match xs with
   | List.nil =>
     true
   | (List.cons x rest) =>
-    ((ext_member_with O qa P ys x) && (ext_subset_with O qa P rest ys)))
+    ((ext_member_with O qa P lvl ys x) && (ext_subset_with O qa P lvl rest ys)))
 
-def respects_assumption_with (O : Oracle) (qa : Question → Bool) (P : Program) (env : Env) (p : Expr) (env2 : Env) (q : Expr) : Bool :=
-  ((!(equiv_value (Value.PropV p env) (Value.PropV q env2))) || ((decide ((qa (Question.assumption_holds P env p)) = (qa (Question.assumption_holds P env2 q)))) && (decide ((qa (Question.assumption_fails P env p)) = (qa (Question.assumption_fails P env2 q))))))
+def respects_assumption_with (O : Oracle) (qa : Question → Bool) (P : Program) (lvl : Int) (env : Env) (p : Expr) (env2 : Env) (q : Expr) : Bool :=
+  ((!(equiv_value (Value.PropV p env) (Value.PropV q env2))) || ((decide ((qa (Question.assumption_holds P lvl env p)) = (qa (Question.assumption_holds P lvl env2 q)))) && (decide ((qa (Question.assumption_fails P lvl env p)) = (qa (Question.assumption_fails P lvl env2 q))))))
 
 /-- The oracle's answer to a question. -/
 def Oracle.answer (O : Oracle) : Question → Bool
-  | Question.has_type P env v t => O.has_type P env v t
-  | Question.holds P env prop => O.holds P env prop
-  | Question.invariant_holds P f args tenv v => O.invariant_holds P f args tenv v
-  | Question.function_has_type P env f from_ to => O.function_has_type P env f from_ to
-  | Question.pi_has_type P env f ps to => O.pi_has_type P env f ps to
-  | Question.function_terminates P env f from_ => O.function_terminates P env f from_
-  | Question.pi_terminates P env f ps => O.pi_terminates P env f ps
-  | Question.sigma_has_type P env vs ps to => O.sigma_has_type P env vs ps to
-  | Question.have_types P env vs ts => O.have_types P env vs ts
-  | Question.params_have_types P env vs ps => O.params_have_types P env vs ps
-  | Question.all_have_type P env vs t => O.all_have_type P env vs t
-  | Question.bag_has_type P env xs t => O.bag_has_type P env xs t
-  | Question.map_has_type P env xs t u => O.map_has_type P env xs t u
-  | Question.has_shape P env v t => O.has_shape P env v t
-  | Question.function_has_shape P env f from_ to => O.function_has_shape P env f from_ to
-  | Question.have_shapes P env vs ts => O.have_shapes P env vs ts
-  | Question.all_have_shape P env vs t => O.all_have_shape P env vs t
-  | Question.bag_has_shape P env xs t => O.bag_has_shape P env xs t
-  | Question.map_has_shape P env xs t u => O.map_has_shape P env xs t u
-  | Question.assumption_holds P env prop => O.assumption_holds P env prop
-  | Question.assumption_fails P env prop => O.assumption_fails P env prop
-  | Question.prop_holds P env t => O.prop_holds P env t
-  | Question.prop_fails P env t => O.prop_fails P env t
-  | Question.fails P env prop => O.fails P env prop
-  | Question.ext_equal P a b => O.ext_equal P a b
+  | Question.has_type P lvl env v t => O.has_type P lvl env v t
+  | Question.holds P lvl env prop => O.holds P lvl env prop
+  | Question.invariant_holds P lvl f args tenv v => O.invariant_holds P lvl f args tenv v
+  | Question.function_has_type P lvl env f from_ to => O.function_has_type P lvl env f from_ to
+  | Question.pi_has_type P lvl env f ps to => O.pi_has_type P lvl env f ps to
+  | Question.function_terminates P lvl env f from_ => O.function_terminates P lvl env f from_
+  | Question.pi_terminates P lvl env f ps => O.pi_terminates P lvl env f ps
+  | Question.sigma_has_type P lvl env vs ps to => O.sigma_has_type P lvl env vs ps to
+  | Question.have_types P lvl env vs ts => O.have_types P lvl env vs ts
+  | Question.params_have_types P lvl env vs ps => O.params_have_types P lvl env vs ps
+  | Question.all_have_type P lvl env vs t => O.all_have_type P lvl env vs t
+  | Question.bag_has_type P lvl env xs t => O.bag_has_type P lvl env xs t
+  | Question.map_has_type P lvl env xs t u => O.map_has_type P lvl env xs t u
+  | Question.has_shape P lvl env v t => O.has_shape P lvl env v t
+  | Question.function_has_shape P lvl env f from_ to => O.function_has_shape P lvl env f from_ to
+  | Question.have_shapes P lvl env vs ts => O.have_shapes P lvl env vs ts
+  | Question.all_have_shape P lvl env vs t => O.all_have_shape P lvl env vs t
+  | Question.bag_has_shape P lvl env xs t => O.bag_has_shape P lvl env xs t
+  | Question.map_has_shape P lvl env xs t u => O.map_has_shape P lvl env xs t u
+  | Question.assumption_holds P lvl env prop => O.assumption_holds P lvl env prop
+  | Question.assumption_fails P lvl env prop => O.assumption_fails P lvl env prop
+  | Question.prop_holds P lvl env t => O.prop_holds P lvl env t
+  | Question.prop_fails P lvl env t => O.prop_fails P lvl env t
+  | Question.fails P lvl env prop => O.fails P lvl env prop
+  | Question.ext_equal P lvl a b => O.ext_equal P lvl a b
 
 /-- The answer that the definition of a question gives where the questions it asks have the
 answers `qa`, and evaluation is that of the oracle, which asks no question. -/
 def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :=
   match q with
-  | Question.has_type P env v t =>
+  | Question.has_type P lvl env v t =>
     match t with
     | Ty.IntegerType =>
       (prim_has_type v t)
@@ -6104,7 +6128,7 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Ty.TypeParameter x) =>
       (match (lookup_type (env_types env) x) with
       | (Option.some (TypeBinding.TypeBinding _ u uenv)) =>
-        (qa (Question.has_type P (Env.Env uenv List.nil) v u))
+        (qa (Question.has_type P lvl (Env.Env uenv List.nil) v u))
       | Option.none =>
         (match v with
         | (Value.IntV _) =>
@@ -6114,31 +6138,31 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Ty.TupleType ts) =>
       (match v with
       | (Value.TupleV vs) =>
-        (qa (Question.have_types P env vs ts))
+        (qa (Question.have_types P lvl env vs ts))
       | _ =>
         false)
     | (Ty.SetType u) =>
       (match v with
       | (Value.SetV base xs) =>
-        ((decide ((erase base) = (erase (O.resolve (env_types env) u)))) && ((qa (Question.all_have_type P env xs u)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true))))
+        ((decide ((erase base) = (erase (O.resolve (env_types env) u)))) && ((qa (Question.all_have_type P lvl env xs u)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true))))
       | _ =>
         false)
     | (Ty.BagType u) =>
       (match v with
       | (Value.BagV base xs) =>
-        ((decide ((erase base) = (erase (O.resolve (env_types env) u)))) && ((qa (Question.bag_has_type P env xs u)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (bag_elems xs)) = (Result.Ok true))) = true))))
+        ((decide ((erase base) = (erase (O.resolve (env_types env) u)))) && ((qa (Question.bag_has_type P lvl env xs u)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (bag_elems xs)) = (Result.Ok true))) = true))))
       | _ =>
         false)
     | (Ty.MapType u w) =>
       (match v with
       | (Value.MapV kt vt xs d) =>
-        (((decide ((erase kt) = (erase (O.resolve (env_types env) u)))) && (decide ((erase vt) = (erase (O.resolve (env_types env) w))))) && ((qa (Question.has_type P env d w)) && ((qa (Question.map_has_type P env xs u w)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (map_keys xs)) = (Result.Ok true))) = true)))))
+        (((decide ((erase kt) = (erase (O.resolve (env_types env) u)))) && (decide ((erase vt) = (erase (O.resolve (env_types env) w))))) && ((qa (Question.has_type P lvl env d w)) && ((qa (Question.map_has_type P lvl env xs u w)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (map_keys xs)) = (Result.Ok true))) = true)))))
       | _ =>
         false)
     | (Ty.FunctionType from_ to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_type P env v from_ to))) && (qa (Question.function_terminates P env v from_)))
+        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_type P lvl env v from_ to))) && (qa (Question.function_terminates P lvl env v from_)))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
@@ -6150,11 +6174,11 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
           | (Result.Ok (Constructor.Constructor _ s2 fields)) =>
             (match (lookup_sort ss s) with
             | (Result.Ok (ADTSort.Sort _ tparams inv _)) =>
-              (((decide (s = s2)) && (decide (tps = (erase_all (O.resolve_all (env_types env) args))))) && ((qa (Question.params_have_types P (Env.Env (bind_types tparams args (env_types env)) List.nil) vs fields)) && (match inv with
+              (((decide (s = s2)) && (decide (tps = (erase_all (O.resolve_all (env_types env) args))))) && ((qa (Question.params_have_types P lvl (Env.Env (bind_types tparams args (env_types env)) List.nil) vs fields)) && (match inv with
               | Option.none =>
                 true
               | (Option.some f) =>
-                (qa (Question.invariant_holds P f args (env_types env) v)))))
+                (qa (Question.invariant_holds P lvl f args (env_types env) v)))))
             | _ =>
               false)
           | _ =>
@@ -6162,7 +6186,7 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
       | _ =>
         false)
     | (Ty.RefinementType x u prop) =>
-      ((qa (Question.has_type P env v u)) && (qa (Question.holds P (env_bind env x v) prop)))
+      ((qa (Question.has_type P lvl env v u)) && (qa (Question.holds P lvl (env_bind env x v) prop)))
     | Ty.PropType =>
       (match v with
       | (Value.BoolV _) =>
@@ -6174,50 +6198,50 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Ty.PiType ps to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.pi_has_type P env v ps to))) && (qa (Question.pi_terminates P env v ps)))
+        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.pi_has_type P lvl env v ps to))) && (qa (Question.pi_terminates P lvl env v ps)))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>
       (match v with
       | (Value.TupleV vs) =>
-        (qa (Question.sigma_has_type P env vs ps to))
+        (qa (Question.sigma_has_type P lvl env vs ps to))
       | _ =>
         false)
-  | Question.holds P env prop =>
-    (decide (∃ (fuel : Int) (v : Value), ((decide ((eval_with O qa P true fuel env prop) = (Result.Ok v))) && (value_holds_with O qa P v)) = true))
-  | Question.invariant_holds P f args tenv v =>
-    (decide (∃ (fuel : Int) (r : Value), ((decide ((call_with O qa P true fuel f args tenv (List.cons v List.nil)) = (Result.Ok r))) && (value_holds_with O qa P r)) = true))
-  | Question.function_has_type P env f from_ to =>
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply_with O qa P true fuel f vs) = (Result.Ok r)))) || (((!(qa (Question.have_shapes P env vs (erase_all from_)))) || (qa (Question.has_shape P env r (erase to)))) && (((!(qa (Question.have_types P env vs (erase_all from_)))) || (qa (Question.has_type P env r (erase to)))) && ((!(qa (Question.have_types P env vs from_))) || (qa (Question.has_type P env r to)))))) = true))
-  | Question.pi_has_type P env f ps to =>
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply_with O qa P true fuel f vs) = (Result.Ok r))))) || (((!(qa (Question.have_shapes P env vs (erase_params ps)))) || (qa (Question.has_shape P env r (erase to)))) && (((!(qa (Question.have_types P env vs (erase_params ps)))) || (qa (Question.has_type P env r (erase to)))) && ((!(qa (Question.params_have_types P env vs ps))) || (qa (Question.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to)))))) = true))
-  | Question.function_terminates P env f from_ =>
+  | Question.holds P lvl env prop =>
+    (decide (∃ (fuel : Int) (v : Value), ((decide ((eval_with O qa P (Guard.Guarded lvl) fuel env prop) = (Result.Ok v))) && (value_holds_with O qa P lvl v)) = true))
+  | Question.invariant_holds P lvl f args tenv v =>
+    (decide (∃ (fuel : Int) (r : Value), ((decide ((call_with O qa P (Guard.Guarded lvl) fuel f args tenv (List.cons v List.nil)) = (Result.Ok r))) && (value_holds_with O qa P lvl r)) = true))
+  | Question.function_has_type P lvl env f from_ to =>
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply_with O qa P (Guard.Guarded lvl) fuel f vs) = (Result.Ok r)))) || (((!(qa (Question.have_shapes P lvl env vs (erase_all from_)))) || (qa (Question.has_shape P lvl env r (erase to)))) && (((!(qa (Question.have_types P lvl env vs (erase_all from_)))) || (qa (Question.has_type P lvl env r (erase to)))) && ((!(qa (Question.have_types P lvl env vs from_))) || (qa (Question.has_type P lvl env r to)))))) = true))
+  | Question.pi_has_type P lvl env f ps to =>
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply_with O qa P (Guard.Guarded lvl) fuel f vs) = (Result.Ok r))))) || (((!(qa (Question.have_shapes P lvl env vs (erase_params ps)))) || (qa (Question.has_shape P lvl env r (erase to)))) && (((!(qa (Question.have_types P lvl env vs (erase_params ps)))) || (qa (Question.has_type P lvl env r (erase to)))) && ((!(qa (Question.params_have_types P lvl env vs ps))) || (qa (Question.has_type P lvl (Env.Env (env_types env) (append_env bs (env_vars env))) r to)))))) = true))
+  | Question.function_terminates P lvl env f from_ =>
     (match P with
     | (Program.Program _ _ _ _ _ FunctionTypes.PartialFunctions) =>
       true
     | (Program.Program _ _ _ _ _ FunctionTypes.TotalFunctions) =>
-      (decide (∀ (vs : List Value), ((!(qa (Question.have_types P env vs from_))) || (decide (∃ (fuel : Int) (r : Value), (decide ((apply_with O qa P true fuel f vs) = (Result.Ok r))) = true))) = true)))
-  | Question.pi_terminates P env f ps =>
+      (decide (∀ (vs : List Value), ((!(qa (Question.have_types P lvl env vs from_))) || (decide (∃ (fuel : Int) (r : Value), (decide ((apply_with O qa P (Guard.Guarded lvl) fuel f vs) = (Result.Ok r))) = true))) = true)))
+  | Question.pi_terminates P lvl env f ps =>
     (match P with
     | (Program.Program _ _ _ _ _ FunctionTypes.PartialFunctions) =>
       true
     | (Program.Program _ _ _ _ _ FunctionTypes.TotalFunctions) =>
-      (decide (∀ (vs : List Value), ((!(qa (Question.params_have_types P env vs ps))) || (decide (∃ (fuel : Int) (r : Value), (decide ((apply_with O qa P true fuel f vs) = (Result.Ok r))) = true))) = true)))
-  | Question.sigma_has_type P env vs ps to =>
+      (decide (∀ (vs : List Value), ((!(qa (Question.params_have_types P lvl env vs ps))) || (decide (∃ (fuel : Int) (r : Value), (decide ((apply_with O qa P (Guard.Guarded lvl) fuel f vs) = (Result.Ok r))) = true))) = true)))
+  | Question.sigma_has_type P lvl env vs ps to =>
     (match ps with
     | List.nil =>
       (match vs with
       | (List.cons v List.nil) =>
-        (qa (Question.has_type P env v to))
+        (qa (Question.has_type P lvl env v to))
       | _ =>
         false)
     | (List.cons (Param.Param x t) more) =>
       (match vs with
       | (List.cons v rest) =>
-        ((qa (Question.has_type P env v t)) && (qa (Question.sigma_has_type P (env_bind env x v) rest more to)))
+        ((qa (Question.has_type P lvl env v t)) && (qa (Question.sigma_has_type P lvl (env_bind env x v) rest more to)))
       | _ =>
         false))
-  | Question.have_types P env vs ts =>
+  | Question.have_types P lvl env vs ts =>
     (match vs with
     | List.nil =>
       (match ts with
@@ -6230,8 +6254,8 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
       | List.nil =>
         false
       | (List.cons t more) =>
-        ((qa (Question.has_type P env v t)) && (qa (Question.have_types P env rest more)))))
-  | Question.params_have_types P env vs ps =>
+        ((qa (Question.has_type P lvl env v t)) && (qa (Question.have_types P lvl env rest more)))))
+  | Question.params_have_types P lvl env vs ps =>
     (match vs with
     | List.nil =>
       (match ps with
@@ -6244,26 +6268,26 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
       | List.nil =>
         false
       | (List.cons (Param.Param x t) more) =>
-        ((qa (Question.has_type P env v t)) && (qa (Question.params_have_types P (env_bind env x v) rest more)))))
-  | Question.all_have_type P env vs t =>
+        ((qa (Question.has_type P lvl env v t)) && (qa (Question.params_have_types P lvl (env_bind env x v) rest more)))))
+  | Question.all_have_type P lvl env vs t =>
     (match vs with
     | List.nil =>
       true
     | (List.cons v rest) =>
-      ((qa (Question.has_type P env v t)) && (qa (Question.all_have_type P env rest t))))
-  | Question.bag_has_type P env xs t =>
+      ((qa (Question.has_type P lvl env v t)) && (qa (Question.all_have_type P lvl env rest t))))
+  | Question.bag_has_type P lvl env xs t =>
     (match xs with
     | List.nil =>
       true
     | (List.cons (BagEntry.BagEntry x n) rest) =>
-      (((decide ((0 : Int) < n)) && (qa (Question.has_type P env x t))) && (qa (Question.bag_has_type P env rest t))))
-  | Question.map_has_type P env xs t u =>
+      (((decide ((0 : Int) < n)) && (qa (Question.has_type P lvl env x t))) && (qa (Question.bag_has_type P lvl env rest t))))
+  | Question.map_has_type P lvl env xs t u =>
     (match xs with
     | List.nil =>
       true
     | (List.cons (MapEntry.MapEntry k v) rest) =>
-      (((qa (Question.has_type P env k t)) && (qa (Question.has_type P env v u))) && (qa (Question.map_has_type P env rest t u))))
-  | Question.has_shape P env v t =>
+      (((qa (Question.has_type P lvl env k t)) && (qa (Question.has_type P lvl env v u))) && (qa (Question.map_has_type P lvl env rest t u))))
+  | Question.has_shape P lvl env v t =>
     match t with
     | Ty.IntegerType =>
       (prim_has_type v t)
@@ -6286,7 +6310,7 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Ty.TypeParameter x) =>
       (match (lookup_type (env_types env) x) with
       | (Option.some (TypeBinding.TypeBinding _ u uenv)) =>
-        (qa (Question.has_shape P (Env.Env uenv List.nil) v u))
+        (qa (Question.has_shape P lvl (Env.Env uenv List.nil) v u))
       | Option.none =>
         (match v with
         | (Value.IntV _) =>
@@ -6296,31 +6320,31 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Ty.TupleType ts) =>
       (match v with
       | (Value.TupleV vs) =>
-        (qa (Question.have_shapes P env vs ts))
+        (qa (Question.have_shapes P lvl env vs ts))
       | _ =>
         false)
     | (Ty.SetType u) =>
       (match v with
       | (Value.SetV _ xs) =>
-        ((qa (Question.all_have_shape P env xs u)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true)))
+        ((qa (Question.all_have_shape P lvl env xs u)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true)))
       | _ =>
         false)
     | (Ty.BagType u) =>
       (match v with
       | (Value.BagV _ xs) =>
-        ((qa (Question.bag_has_shape P env xs u)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (bag_elems xs)) = (Result.Ok true))) = true)))
+        ((qa (Question.bag_has_shape P lvl env xs u)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (bag_elems xs)) = (Result.Ok true))) = true)))
       | _ =>
         false)
     | (Ty.MapType u w) =>
       (match v with
       | (Value.MapV _ _ xs d) =>
-        ((qa (Question.has_shape P env d w)) && ((qa (Question.map_has_shape P env xs u w)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (map_keys xs)) = (Result.Ok true))) = true))))
+        ((qa (Question.has_shape P lvl env d w)) && ((qa (Question.map_has_shape P lvl env xs u w)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (map_keys xs)) = (Result.Ok true))) = true))))
       | _ =>
         false)
     | (Ty.FunctionType from_ to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_shape P env v from_ to)))
+        ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_shape P lvl env v from_ to)))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
@@ -6332,7 +6356,7 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
           | (Result.Ok (Constructor.Constructor _ s2 fields)) =>
             (match (lookup_sort ss s) with
             | (Result.Ok (ADTSort.Sort _ tparams _ _)) =>
-              (((decide (s = s2)) && (decide (tps = (erase_all (O.resolve_all (env_types env) args))))) && (qa (Question.have_shapes P (Env.Env (bind_types tparams args (env_types env)) List.nil) vs (param_types fields))))
+              (((decide (s = s2)) && (decide (tps = (erase_all (O.resolve_all (env_types env) args))))) && (qa (Question.have_shapes P lvl (Env.Env (bind_types tparams args (env_types env)) List.nil) vs (param_types fields))))
             | _ =>
               false)
           | _ =>
@@ -6340,7 +6364,7 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
       | _ =>
         false)
     | (Ty.RefinementType x u prop) =>
-      (qa (Question.has_shape P env v u))
+      (qa (Question.has_shape P lvl env v u))
     | Ty.PropType =>
       (match v with
       | (Value.BoolV _) =>
@@ -6352,18 +6376,18 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Ty.PiType ps to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.function_has_shape P env v (erase_params ps) (erase to))))
+        ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.function_has_shape P lvl env v (erase_params ps) (erase to))))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>
       (match v with
       | (Value.TupleV vs) =>
-        (qa (Question.have_shapes P env vs (append_types (erase_params ps) (List.cons (erase to) List.nil))))
+        (qa (Question.have_shapes P lvl env vs (append_types (erase_params ps) (List.cons (erase to) List.nil))))
       | _ =>
         false)
-  | Question.function_has_shape P env f from_ to =>
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply_with O qa P true fuel f vs) = (Result.Ok r)))) || ((!(qa (Question.have_shapes P env vs from_))) || (qa (Question.has_shape P env r to)))) = true))
-  | Question.have_shapes P env vs ts =>
+  | Question.function_has_shape P lvl env f from_ to =>
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply_with O qa P (Guard.Guarded lvl) fuel f vs) = (Result.Ok r)))) || ((!(qa (Question.have_shapes P lvl env vs from_))) || (qa (Question.has_shape P lvl env r to)))) = true))
+  | Question.have_shapes P lvl env vs ts =>
     (match vs with
     | List.nil =>
       (match ts with
@@ -6376,98 +6400,98 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
       | List.nil =>
         false
       | (List.cons t more) =>
-        ((qa (Question.has_shape P env v t)) && (qa (Question.have_shapes P env rest more)))))
-  | Question.all_have_shape P env vs t =>
+        ((qa (Question.has_shape P lvl env v t)) && (qa (Question.have_shapes P lvl env rest more)))))
+  | Question.all_have_shape P lvl env vs t =>
     (match vs with
     | List.nil =>
       true
     | (List.cons v rest) =>
-      ((qa (Question.has_shape P env v t)) && (qa (Question.all_have_shape P env rest t))))
-  | Question.bag_has_shape P env xs t =>
+      ((qa (Question.has_shape P lvl env v t)) && (qa (Question.all_have_shape P lvl env rest t))))
+  | Question.bag_has_shape P lvl env xs t =>
     (match xs with
     | List.nil =>
       true
     | (List.cons (BagEntry.BagEntry x n) rest) =>
-      (((decide ((0 : Int) < n)) && (qa (Question.has_shape P env x t))) && (qa (Question.bag_has_shape P env rest t))))
-  | Question.map_has_shape P env xs t u =>
+      (((decide ((0 : Int) < n)) && (qa (Question.has_shape P lvl env x t))) && (qa (Question.bag_has_shape P lvl env rest t))))
+  | Question.map_has_shape P lvl env xs t u =>
     (match xs with
     | List.nil =>
       true
     | (List.cons (MapEntry.MapEntry k v) rest) =>
-      (((qa (Question.has_shape P env k t)) && (qa (Question.has_shape P env v u))) && (qa (Question.map_has_shape P env rest t u))))
-  | Question.assumption_holds P env prop =>
-    (decide (∃ (vs : List Value) (env2 : Env) (q : Expr) (fuel : Int) (v : Value), ((equiv_chain (Value.PropV prop env) vs (Value.PropV q env2)) && ((decide ((eval_with O qa P true fuel env2 q) = (Result.Ok v))) && (value_holds_with O qa P v))) = true))
-  | Question.assumption_fails P env prop =>
-    (decide (∃ (vs : List Value) (env2 : Env) (q : Expr) (fuel : Int) (v : Value), ((equiv_chain (Value.PropV prop env) vs (Value.PropV q env2)) && ((decide ((eval_with O qa P true fuel env2 q) = (Result.Ok v))) && (value_fails_with O qa P v))) = true))
-  | Question.prop_holds P env t =>
+      (((qa (Question.has_shape P lvl env k t)) && (qa (Question.has_shape P lvl env v u))) && (qa (Question.map_has_shape P lvl env rest t u))))
+  | Question.assumption_holds P lvl env prop =>
+    (decide (∃ (vs : List Value) (env2 : Env) (q : Expr) (fuel : Int) (v : Value), ((equiv_chain (Value.PropV prop env) vs (Value.PropV q env2)) && ((decide ((eval_with O qa P (Guard.Guarded lvl) fuel env2 q) = (Result.Ok v))) && (value_holds_with O qa P lvl v))) = true))
+  | Question.assumption_fails P lvl env prop =>
+    (decide (∃ (vs : List Value) (env2 : Env) (q : Expr) (fuel : Int) (v : Value), ((equiv_chain (Value.PropV prop env) vs (Value.PropV q env2)) && ((decide ((eval_with O qa P (Guard.Guarded lvl) fuel env2 q) = (Result.Ok v))) && (value_fails_with O qa P lvl v))) = true))
+  | Question.prop_holds P lvl env t =>
     (let cenv := (capture env t)
     (match t with
     | (Expr.Forall params body) =>
-      (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(qa (Question.params_have_types P (capture env (Expr.Forall params (Expr.BooleanLiteral true))) vs params))) || (match cenv with
+      (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(qa (Question.params_have_types P lvl (capture env (Expr.Forall params (Expr.BooleanLiteral true))) vs params))) || (match cenv with
         | (Env.Env tys vars) =>
           (match (bind_all (param_ids params) vs) with
           | (Result.Ok bs) =>
-            (((!(decide ((eval_with O qa P true fuel (Env.Env tys (append_env bs vars)) body) = (Result.Ok r)))) || (value_holds_with O qa P r)) && (match P with
+            (((!(decide ((eval_with O qa P (Guard.Guarded lvl) fuel (Env.Env tys (append_env bs vars)) body) = (Result.Ok r)))) || (value_holds_with O qa P lvl r)) && (match P with
             | (Program.Program _ _ _ _ _ FunctionTypes.PartialFunctions) =>
-              (decide (∃ (n : Int), (!(decide ((eval_with O qa P true n (Env.Env tys (append_env bs vars)) body) = Result.OutOfFuel))) = true))
+              (decide (∃ (n : Int), (!(decide ((eval_with O qa P (Guard.Guarded lvl) n (Env.Env tys (append_env bs vars)) body) = Result.OutOfFuel))) = true))
             | (Program.Program _ _ _ _ _ FunctionTypes.TotalFunctions) =>
-              (qa (Question.holds P (Env.Env tys (append_env bs vars)) body))))
+              (qa (Question.holds P lvl (Env.Env tys (append_env bs vars)) body))))
           | _ =>
             false))) = true))
     | (Expr.PropAnd es) =>
-      (all_hold_with O qa P cenv es)
+      (all_hold_with O qa P lvl cenv es)
     | (Expr.PropOr es) =>
-      (some_holds_with O qa P cenv es)
+      (some_holds_with O qa P lvl cenv es)
     | (Expr.PropImplies l r) =>
-      ((qa (Question.fails P cenv l)) || ((qa (Question.holds P cenv l)) && (qa (Question.holds P cenv r))))
+      ((qa (Question.fails P lvl cenv l)) || ((qa (Question.holds P lvl cenv l)) && (qa (Question.holds P lvl cenv r))))
     | (Expr.PropNot a) =>
-      (qa (Question.fails P cenv a))
+      (qa (Question.fails P lvl cenv a))
     | (Expr.PropEquals l r) =>
-      (((qa (Question.holds P cenv l)) && (qa (Question.holds P cenv r))) || ((qa (Question.fails P cenv l)) && (qa (Question.fails P cenv r))))
+      (((qa (Question.holds P lvl cenv l)) && (qa (Question.holds P lvl cenv r))) || ((qa (Question.fails P lvl cenv l)) && (qa (Question.fails P lvl cenv r))))
     | (Expr.PropIf c a b) =>
-      (((qa (Question.holds P cenv c)) && (qa (Question.holds P cenv a))) || ((qa (Question.fails P cenv c)) && (qa (Question.holds P cenv b))))
+      (((qa (Question.holds P lvl cenv c)) && (qa (Question.holds P lvl cenv a))) || ((qa (Question.fails P lvl cenv c)) && (qa (Question.holds P lvl cenv b))))
     | (Expr.ExtEquals l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval_with O qa P true fuel cenv l) = (Result.Ok a))) && (decide ((eval_with O qa P true fuel cenv r) = (Result.Ok b)))) && (qa (Question.ext_equal P a b))) = true))
+      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval_with O qa P (Guard.Guarded lvl) fuel cenv l) = (Result.Ok a))) && (decide ((eval_with O qa P (Guard.Guarded lvl) fuel cenv r) = (Result.Ok b)))) && (qa (Question.ext_equal P lvl a b))) = true))
     | (Expr.ExtElementOfSet l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (base : Ty) (xs : List Value), (((decide ((eval_with O qa P true fuel cenv l) = (Result.Ok a))) && (decide ((eval_with O qa P true fuel cenv r) = (Result.Ok (Value.SetV base xs))))) && (ext_member_with O qa P xs a)) = true))
+      (decide (∃ (fuel : Int) (a : Value) (base : Ty) (xs : List Value), (((decide ((eval_with O qa P (Guard.Guarded lvl) fuel cenv l) = (Result.Ok a))) && (decide ((eval_with O qa P (Guard.Guarded lvl) fuel cenv r) = (Result.Ok (Value.SetV base xs))))) && (ext_member_with O qa P lvl xs a)) = true))
     | (Expr.ExtSubsetOf l r) =>
-      (decide (∃ (fuel : Int) (b1 : Ty) (xs : List Value) (b2 : Ty) (ys : List Value), (((decide ((eval_with O qa P true fuel cenv l) = (Result.Ok (Value.SetV b1 xs)))) && (decide ((eval_with O qa P true fuel cenv r) = (Result.Ok (Value.SetV b2 ys))))) && (ext_subset_with O qa P xs ys)) = true))
+      (decide (∃ (fuel : Int) (b1 : Ty) (xs : List Value) (b2 : Ty) (ys : List Value), (((decide ((eval_with O qa P (Guard.Guarded lvl) fuel cenv l) = (Result.Ok (Value.SetV b1 xs)))) && (decide ((eval_with O qa P (Guard.Guarded lvl) fuel cenv r) = (Result.Ok (Value.SetV b2 ys))))) && (ext_subset_with O qa P lvl xs ys)) = true))
     | _ =>
       false))
-  | Question.prop_fails P env t =>
+  | Question.prop_fails P lvl env t =>
     (let cenv := (capture env t)
     (match t with
     | (Expr.Forall params body) =>
-      (decide (∃ (vs : List Value), ((qa (Question.params_have_types P (capture env (Expr.Forall params (Expr.BooleanLiteral true))) vs params)) && (match cenv with
+      (decide (∃ (vs : List Value), ((qa (Question.params_have_types P lvl (capture env (Expr.Forall params (Expr.BooleanLiteral true))) vs params)) && (match cenv with
         | (Env.Env tys vars) =>
           (match (bind_all (param_ids params) vs) with
           | (Result.Ok bs) =>
-            (qa (Question.fails P (Env.Env tys (append_env bs vars)) body))
+            (qa (Question.fails P lvl (Env.Env tys (append_env bs vars)) body))
           | _ =>
             false))) = true))
     | (Expr.PropAnd es) =>
-      (some_fails_with O qa P cenv es)
+      (some_fails_with O qa P lvl cenv es)
     | (Expr.PropOr es) =>
-      (all_fail_with O qa P cenv es)
+      (all_fail_with O qa P lvl cenv es)
     | (Expr.PropImplies l r) =>
-      ((qa (Question.holds P cenv l)) && (qa (Question.fails P cenv r)))
+      ((qa (Question.holds P lvl cenv l)) && (qa (Question.fails P lvl cenv r)))
     | (Expr.PropNot a) =>
-      (qa (Question.holds P cenv a))
+      (qa (Question.holds P lvl cenv a))
     | (Expr.PropEquals l r) =>
-      (((qa (Question.holds P cenv l)) && (qa (Question.fails P cenv r))) || ((qa (Question.fails P cenv l)) && (qa (Question.holds P cenv r))))
+      (((qa (Question.holds P lvl cenv l)) && (qa (Question.fails P lvl cenv r))) || ((qa (Question.fails P lvl cenv l)) && (qa (Question.holds P lvl cenv r))))
     | (Expr.PropIf c a b) =>
-      (((qa (Question.holds P cenv c)) && (qa (Question.fails P cenv a))) || ((qa (Question.fails P cenv c)) && (qa (Question.fails P cenv b))))
+      (((qa (Question.holds P lvl cenv c)) && (qa (Question.fails P lvl cenv a))) || ((qa (Question.fails P lvl cenv c)) && (qa (Question.fails P lvl cenv b))))
     | (Expr.ExtEquals l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval_with O qa P true fuel cenv l) = (Result.Ok a))) && (decide ((eval_with O qa P true fuel cenv r) = (Result.Ok b)))) && (!(qa (Question.ext_equal P a b)))) = true))
+      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval_with O qa P (Guard.Guarded lvl) fuel cenv l) = (Result.Ok a))) && (decide ((eval_with O qa P (Guard.Guarded lvl) fuel cenv r) = (Result.Ok b)))) && (!(qa (Question.ext_equal P lvl a b)))) = true))
     | (Expr.ExtElementOfSet l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (base : Ty) (xs : List Value), (((decide ((eval_with O qa P true fuel cenv l) = (Result.Ok a))) && (decide ((eval_with O qa P true fuel cenv r) = (Result.Ok (Value.SetV base xs))))) && (!(ext_member_with O qa P xs a))) = true))
+      (decide (∃ (fuel : Int) (a : Value) (base : Ty) (xs : List Value), (((decide ((eval_with O qa P (Guard.Guarded lvl) fuel cenv l) = (Result.Ok a))) && (decide ((eval_with O qa P (Guard.Guarded lvl) fuel cenv r) = (Result.Ok (Value.SetV base xs))))) && (!(ext_member_with O qa P lvl xs a))) = true))
     | (Expr.ExtSubsetOf l r) =>
-      (decide (∃ (fuel : Int) (b1 : Ty) (xs : List Value) (b2 : Ty) (ys : List Value), (((decide ((eval_with O qa P true fuel cenv l) = (Result.Ok (Value.SetV b1 xs)))) && (decide ((eval_with O qa P true fuel cenv r) = (Result.Ok (Value.SetV b2 ys))))) && (!(ext_subset_with O qa P xs ys))) = true))
+      (decide (∃ (fuel : Int) (b1 : Ty) (xs : List Value) (b2 : Ty) (ys : List Value), (((decide ((eval_with O qa P (Guard.Guarded lvl) fuel cenv l) = (Result.Ok (Value.SetV b1 xs)))) && (decide ((eval_with O qa P (Guard.Guarded lvl) fuel cenv r) = (Result.Ok (Value.SetV b2 ys))))) && (!(ext_subset_with O qa P lvl xs ys))) = true))
     | _ =>
       false))
-  | Question.fails P env prop =>
-    (decide (∃ (fuel : Int) (v : Value), ((decide ((eval_with O qa P true fuel env prop) = (Result.Ok v))) && (value_fails_with O qa P v)) = true))
-  | Question.ext_equal P a b =>
+  | Question.fails P lvl env prop =>
+    (decide (∃ (fuel : Int) (v : Value), ((decide ((eval_with O qa P (Guard.Guarded lvl) fuel env prop) = (Result.Ok v))) && (value_fails_with O qa P lvl v)) = true))
+  | Question.ext_equal P lvl a b =>
     (match a with
     | (Value.ClosureV params _ cenv) =>
       (match b with
@@ -6478,13 +6502,13 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
           | FunctionEquality.NoFunctionEquality =>
             false
           | FunctionEquality.ExtensionalEquality =>
-            (decide (∀ (vs : List Value), ((!(qa (Question.have_types P (Env.Env List.nil List.nil) vs (erase_all (O.resolve_all (env_types cenv) (param_types params)))))) || ((decide (∀ (fuel : Int) (x : Value), ((!(decide ((apply_with O qa P true fuel a vs) = (Result.Ok x)))) && (!(decide ((apply_with O qa P true fuel b vs) = (Result.Ok x))))) = true)) || (decide (∃ (fuel : Int) (x : Value) (y : Value), (((decide ((apply_with O qa P true fuel a vs) = (Result.Ok x))) && (decide ((apply_with O qa P true fuel b vs) = (Result.Ok y)))) && (qa (Question.ext_equal P x y))) = true)))) = true))))
+            (decide (∀ (vs : List Value), ((!(qa (Question.have_types P lvl (Env.Env List.nil List.nil) vs (erase_all (O.resolve_all (env_types cenv) (param_types params)))))) || ((decide (∀ (fuel : Int) (x : Value), ((!(decide ((apply_with O qa P (Guard.Guarded lvl) fuel a vs) = (Result.Ok x)))) && (!(decide ((apply_with O qa P (Guard.Guarded lvl) fuel b vs) = (Result.Ok x))))) = true)) || (decide (∃ (fuel : Int) (x : Value) (y : Value), (((decide ((apply_with O qa P (Guard.Guarded lvl) fuel a vs) = (Result.Ok x))) && (decide ((apply_with O qa P (Guard.Guarded lvl) fuel b vs) = (Result.Ok y)))) && (qa (Question.ext_equal P lvl x y))) = true)))) = true))))
       | _ =>
         false)
     | (Value.TupleV xs) =>
       (match b with
       | (Value.TupleV ys) =>
-        (all_ext_equal_with O qa P xs ys)
+        (all_ext_equal_with O qa P lvl xs ys)
       | _ =>
         false)
     | (Value.ADTV c _ xs) =>
@@ -6494,7 +6518,7 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
       | Option.none =>
         (match b with
         | (Value.ADTV d _ ys) =>
-          ((decide (c = d)) && (all_ext_equal_with O qa P xs ys))
+          ((decide (c = d)) && (all_ext_equal_with O qa P lvl xs ys))
         | _ =>
           false))
     | _ =>
@@ -6520,31 +6544,31 @@ def Oracle.WF (O : Oracle) (q : Question) : Prop := ∃ β, O.Det q β
 /-- The oracle `O` with the answers `qa` to the questions. -/
 def Oracle.withAnswers (O : Oracle) (qa : Question → Bool) : Oracle :=
   { O with
-    has_type := fun P env v t => qa (Question.has_type P env v t),
-    holds := fun P env prop => qa (Question.holds P env prop),
-    invariant_holds := fun P f args tenv v => qa (Question.invariant_holds P f args tenv v),
-    function_has_type := fun P env f from_ to => qa (Question.function_has_type P env f from_ to),
-    pi_has_type := fun P env f ps to => qa (Question.pi_has_type P env f ps to),
-    function_terminates := fun P env f from_ => qa (Question.function_terminates P env f from_),
-    pi_terminates := fun P env f ps => qa (Question.pi_terminates P env f ps),
-    sigma_has_type := fun P env vs ps to => qa (Question.sigma_has_type P env vs ps to),
-    have_types := fun P env vs ts => qa (Question.have_types P env vs ts),
-    params_have_types := fun P env vs ps => qa (Question.params_have_types P env vs ps),
-    all_have_type := fun P env vs t => qa (Question.all_have_type P env vs t),
-    bag_has_type := fun P env xs t => qa (Question.bag_has_type P env xs t),
-    map_has_type := fun P env xs t u => qa (Question.map_has_type P env xs t u),
-    has_shape := fun P env v t => qa (Question.has_shape P env v t),
-    function_has_shape := fun P env f from_ to => qa (Question.function_has_shape P env f from_ to),
-    have_shapes := fun P env vs ts => qa (Question.have_shapes P env vs ts),
-    all_have_shape := fun P env vs t => qa (Question.all_have_shape P env vs t),
-    bag_has_shape := fun P env xs t => qa (Question.bag_has_shape P env xs t),
-    map_has_shape := fun P env xs t u => qa (Question.map_has_shape P env xs t u),
-    assumption_holds := fun P env prop => qa (Question.assumption_holds P env prop),
-    assumption_fails := fun P env prop => qa (Question.assumption_fails P env prop),
-    prop_holds := fun P env t => qa (Question.prop_holds P env t),
-    prop_fails := fun P env t => qa (Question.prop_fails P env t),
-    fails := fun P env prop => qa (Question.fails P env prop),
-    ext_equal := fun P a b => qa (Question.ext_equal P a b) }
+    has_type := fun P lvl env v t => qa (Question.has_type P lvl env v t),
+    holds := fun P lvl env prop => qa (Question.holds P lvl env prop),
+    invariant_holds := fun P lvl f args tenv v => qa (Question.invariant_holds P lvl f args tenv v),
+    function_has_type := fun P lvl env f from_ to => qa (Question.function_has_type P lvl env f from_ to),
+    pi_has_type := fun P lvl env f ps to => qa (Question.pi_has_type P lvl env f ps to),
+    function_terminates := fun P lvl env f from_ => qa (Question.function_terminates P lvl env f from_),
+    pi_terminates := fun P lvl env f ps => qa (Question.pi_terminates P lvl env f ps),
+    sigma_has_type := fun P lvl env vs ps to => qa (Question.sigma_has_type P lvl env vs ps to),
+    have_types := fun P lvl env vs ts => qa (Question.have_types P lvl env vs ts),
+    params_have_types := fun P lvl env vs ps => qa (Question.params_have_types P lvl env vs ps),
+    all_have_type := fun P lvl env vs t => qa (Question.all_have_type P lvl env vs t),
+    bag_has_type := fun P lvl env xs t => qa (Question.bag_has_type P lvl env xs t),
+    map_has_type := fun P lvl env xs t u => qa (Question.map_has_type P lvl env xs t u),
+    has_shape := fun P lvl env v t => qa (Question.has_shape P lvl env v t),
+    function_has_shape := fun P lvl env f from_ to => qa (Question.function_has_shape P lvl env f from_ to),
+    have_shapes := fun P lvl env vs ts => qa (Question.have_shapes P lvl env vs ts),
+    all_have_shape := fun P lvl env vs t => qa (Question.all_have_shape P lvl env vs t),
+    bag_has_shape := fun P lvl env xs t => qa (Question.bag_has_shape P lvl env xs t),
+    map_has_shape := fun P lvl env xs t u => qa (Question.map_has_shape P lvl env xs t u),
+    assumption_holds := fun P lvl env prop => qa (Question.assumption_holds P lvl env prop),
+    assumption_fails := fun P lvl env prop => qa (Question.assumption_fails P lvl env prop),
+    prop_holds := fun P lvl env t => qa (Question.prop_holds P lvl env t),
+    prop_fails := fun P lvl env t => qa (Question.prop_fails P lvl env t),
+    fails := fun P lvl env prop => qa (Question.fails P lvl env prop),
+    ext_equal := fun P lvl a b => qa (Question.ext_equal P lvl a b) }
 
 /-- The oracle gives each of its functions that isn't a question as the semantics defines it. -/
 structure Oracle.SoundRest (O : Oracle) : Prop where
@@ -6663,7 +6687,7 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
       | (Value.ADTV d _ ys) =>
         (match (sort_equality P c) with
         | (Option.some f) =>
-          (match (call O P false fuel f tps List.nil (List.cons a (List.cons b List.nil))) with
+          (match (call O P Guard.Unguarded fuel f tps List.nil (List.cons a (List.cons b List.nil))) with
           | Result.Ok r =>
             (match r with
             | (Value.BoolV same) =>
@@ -6861,7 +6885,7 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
 /-- The oracle gives each of its functions as the semantics defines it, and answers each
 question of `W` as the semantics defines it. -/
 structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Oracle.SoundRest O where
-  has_type : ∀ (P : Program) (env : Env) (v : Value) (t : Ty), W (Question.has_type P env v t) → O.has_type P env v t = (
+  has_type : ∀ (P : Program) (lvl : Int) (env : Env) (v : Value) (t : Ty), W (Question.has_type P lvl env v t) → O.has_type P lvl env v t = (
     match t with
     | Ty.IntegerType =>
       (prim_has_type v t)
@@ -6884,7 +6908,7 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     | (Ty.TypeParameter x) =>
       (match (lookup_type (env_types env) x) with
       | (Option.some (TypeBinding.TypeBinding _ u uenv)) =>
-        (O.has_type P (Env.Env uenv List.nil) v u)
+        (O.has_type P lvl (Env.Env uenv List.nil) v u)
       | Option.none =>
         (match v with
         | (Value.IntV _) =>
@@ -6894,31 +6918,31 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     | (Ty.TupleType ts) =>
       (match v with
       | (Value.TupleV vs) =>
-        (O.have_types P env vs ts)
+        (O.have_types P lvl env vs ts)
       | _ =>
         false)
     | (Ty.SetType u) =>
       (match v with
       | (Value.SetV base xs) =>
-        ((decide ((erase base) = (erase (O.resolve (env_types env) u)))) && ((O.all_have_type P env xs u) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true))))
+        ((decide ((erase base) = (erase (O.resolve (env_types env) u)))) && ((O.all_have_type P lvl env xs u) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true))))
       | _ =>
         false)
     | (Ty.BagType u) =>
       (match v with
       | (Value.BagV base xs) =>
-        ((decide ((erase base) = (erase (O.resolve (env_types env) u)))) && ((O.bag_has_type P env xs u) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (bag_elems xs)) = (Result.Ok true))) = true))))
+        ((decide ((erase base) = (erase (O.resolve (env_types env) u)))) && ((O.bag_has_type P lvl env xs u) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (bag_elems xs)) = (Result.Ok true))) = true))))
       | _ =>
         false)
     | (Ty.MapType u w) =>
       (match v with
       | (Value.MapV kt vt xs d) =>
-        (((decide ((erase kt) = (erase (O.resolve (env_types env) u)))) && (decide ((erase vt) = (erase (O.resolve (env_types env) w))))) && ((O.has_type P env d w) && ((O.map_has_type P env xs u w) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (map_keys xs)) = (Result.Ok true))) = true)))))
+        (((decide ((erase kt) = (erase (O.resolve (env_types env) u)))) && (decide ((erase vt) = (erase (O.resolve (env_types env) w))))) && ((O.has_type P lvl env d w) && ((O.map_has_type P lvl env xs u w) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (map_keys xs)) = (Result.Ok true))) = true)))))
       | _ =>
         false)
     | (Ty.FunctionType from_ to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (O.function_has_type P env v from_ to)) && (O.function_terminates P env v from_))
+        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (O.function_has_type P lvl env v from_ to)) && (O.function_terminates P lvl env v from_))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
@@ -6930,11 +6954,11 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
           | (Result.Ok (Constructor.Constructor _ s2 fields)) =>
             (match (lookup_sort ss s) with
             | (Result.Ok (ADTSort.Sort _ tparams inv _)) =>
-              (((decide (s = s2)) && (decide (tps = (erase_all (O.resolve_all (env_types env) args))))) && ((O.params_have_types P (Env.Env (bind_types tparams args (env_types env)) List.nil) vs fields) && (match inv with
+              (((decide (s = s2)) && (decide (tps = (erase_all (O.resolve_all (env_types env) args))))) && ((O.params_have_types P lvl (Env.Env (bind_types tparams args (env_types env)) List.nil) vs fields) && (match inv with
               | Option.none =>
                 true
               | (Option.some f) =>
-                (O.invariant_holds P f args (env_types env) v))))
+                (O.invariant_holds P lvl f args (env_types env) v))))
             | _ =>
               false)
           | _ =>
@@ -6942,7 +6966,7 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
       | _ =>
         false)
     | (Ty.RefinementType x u prop) =>
-      ((O.has_type P env v u) && (O.holds P (env_bind env x v) prop))
+      ((O.has_type P lvl env v u) && (O.holds P lvl (env_bind env x v) prop))
     | Ty.PropType =>
       (match v with
       | (Value.BoolV _) =>
@@ -6954,58 +6978,58 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     | (Ty.PiType ps to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (O.pi_has_type P env v ps to)) && (O.pi_terminates P env v ps))
+        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (O.pi_has_type P lvl env v ps to)) && (O.pi_terminates P lvl env v ps))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>
       (match v with
       | (Value.TupleV vs) =>
-        (O.sigma_has_type P env vs ps to)
+        (O.sigma_has_type P lvl env vs ps to)
       | _ =>
         false)
     )
-  holds : ∀ (P : Program) (env : Env) (prop : Expr), W (Question.holds P env prop) → O.holds P env prop = (
-    (decide (∃ (fuel : Int) (v : Value), ((decide ((eval O P true fuel env prop) = (Result.Ok v))) && (value_holds O P v)) = true))
+  holds : ∀ (P : Program) (lvl : Int) (env : Env) (prop : Expr), W (Question.holds P lvl env prop) → O.holds P lvl env prop = (
+    (decide (∃ (fuel : Int) (v : Value), ((decide ((eval O P (Guard.Guarded lvl) fuel env prop) = (Result.Ok v))) && (value_holds O P lvl v)) = true))
     )
-  invariant_holds : ∀ (P : Program) (f : Id) (args : List Ty) (tenv : List TypeBinding) (v : Value), W (Question.invariant_holds P f args tenv v) → O.invariant_holds P f args tenv v = (
-    (decide (∃ (fuel : Int) (r : Value), ((decide ((call O P true fuel f args tenv (List.cons v List.nil)) = (Result.Ok r))) && (value_holds O P r)) = true))
+  invariant_holds : ∀ (P : Program) (lvl : Int) (f : Id) (args : List Ty) (tenv : List TypeBinding) (v : Value), W (Question.invariant_holds P lvl f args tenv v) → O.invariant_holds P lvl f args tenv v = (
+    (decide (∃ (fuel : Int) (r : Value), ((decide ((call O P (Guard.Guarded lvl) fuel f args tenv (List.cons v List.nil)) = (Result.Ok r))) && (value_holds O P lvl r)) = true))
     )
-  function_has_type : ∀ (P : Program) (env : Env) (f : Value) (from_ : List Ty) (to : Ty), W (Question.function_has_type P env f from_ to) → O.function_has_type P env f from_ to = (
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply O P true fuel f vs) = (Result.Ok r)))) || (((!(O.have_shapes P env vs (erase_all from_))) || (O.has_shape P env r (erase to))) && (((!(O.have_types P env vs (erase_all from_))) || (O.has_type P env r (erase to))) && ((!(O.have_types P env vs from_)) || (O.has_type P env r to))))) = true))
+  function_has_type : ∀ (P : Program) (lvl : Int) (env : Env) (f : Value) (from_ : List Ty) (to : Ty), W (Question.function_has_type P lvl env f from_ to) → O.function_has_type P lvl env f from_ to = (
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply O P (Guard.Guarded lvl) fuel f vs) = (Result.Ok r)))) || (((!(O.have_shapes P lvl env vs (erase_all from_))) || (O.has_shape P lvl env r (erase to))) && (((!(O.have_types P lvl env vs (erase_all from_))) || (O.has_type P lvl env r (erase to))) && ((!(O.have_types P lvl env vs from_)) || (O.has_type P lvl env r to))))) = true))
     )
-  pi_has_type : ∀ (P : Program) (env : Env) (f : Value) (ps : List Param) (to : Ty), W (Question.pi_has_type P env f ps to) → O.pi_has_type P env f ps to = (
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply O P true fuel f vs) = (Result.Ok r))))) || (((!(O.have_shapes P env vs (erase_params ps))) || (O.has_shape P env r (erase to))) && (((!(O.have_types P env vs (erase_params ps))) || (O.has_type P env r (erase to))) && ((!(O.params_have_types P env vs ps)) || (O.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to))))) = true))
+  pi_has_type : ∀ (P : Program) (lvl : Int) (env : Env) (f : Value) (ps : List Param) (to : Ty), W (Question.pi_has_type P lvl env f ps to) → O.pi_has_type P lvl env f ps to = (
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply O P (Guard.Guarded lvl) fuel f vs) = (Result.Ok r))))) || (((!(O.have_shapes P lvl env vs (erase_params ps))) || (O.has_shape P lvl env r (erase to))) && (((!(O.have_types P lvl env vs (erase_params ps))) || (O.has_type P lvl env r (erase to))) && ((!(O.params_have_types P lvl env vs ps)) || (O.has_type P lvl (Env.Env (env_types env) (append_env bs (env_vars env))) r to))))) = true))
     )
-  function_terminates : ∀ (P : Program) (env : Env) (f : Value) (from_ : List Ty), W (Question.function_terminates P env f from_) → O.function_terminates P env f from_ = (
+  function_terminates : ∀ (P : Program) (lvl : Int) (env : Env) (f : Value) (from_ : List Ty), W (Question.function_terminates P lvl env f from_) → O.function_terminates P lvl env f from_ = (
     (match P with
     | (Program.Program _ _ _ _ _ FunctionTypes.PartialFunctions) =>
       true
     | (Program.Program _ _ _ _ _ FunctionTypes.TotalFunctions) =>
-      (decide (∀ (vs : List Value), ((!(O.have_types P env vs from_)) || (decide (∃ (fuel : Int) (r : Value), (decide ((apply O P true fuel f vs) = (Result.Ok r))) = true))) = true)))
+      (decide (∀ (vs : List Value), ((!(O.have_types P lvl env vs from_)) || (decide (∃ (fuel : Int) (r : Value), (decide ((apply O P (Guard.Guarded lvl) fuel f vs) = (Result.Ok r))) = true))) = true)))
     )
-  pi_terminates : ∀ (P : Program) (env : Env) (f : Value) (ps : List Param), W (Question.pi_terminates P env f ps) → O.pi_terminates P env f ps = (
+  pi_terminates : ∀ (P : Program) (lvl : Int) (env : Env) (f : Value) (ps : List Param), W (Question.pi_terminates P lvl env f ps) → O.pi_terminates P lvl env f ps = (
     (match P with
     | (Program.Program _ _ _ _ _ FunctionTypes.PartialFunctions) =>
       true
     | (Program.Program _ _ _ _ _ FunctionTypes.TotalFunctions) =>
-      (decide (∀ (vs : List Value), ((!(O.params_have_types P env vs ps)) || (decide (∃ (fuel : Int) (r : Value), (decide ((apply O P true fuel f vs) = (Result.Ok r))) = true))) = true)))
+      (decide (∀ (vs : List Value), ((!(O.params_have_types P lvl env vs ps)) || (decide (∃ (fuel : Int) (r : Value), (decide ((apply O P (Guard.Guarded lvl) fuel f vs) = (Result.Ok r))) = true))) = true)))
     )
-  sigma_has_type : ∀ (P : Program) (env : Env) (vs : List Value) (ps : List Param) (to : Ty), W (Question.sigma_has_type P env vs ps to) → O.sigma_has_type P env vs ps to = (
+  sigma_has_type : ∀ (P : Program) (lvl : Int) (env : Env) (vs : List Value) (ps : List Param) (to : Ty), W (Question.sigma_has_type P lvl env vs ps to) → O.sigma_has_type P lvl env vs ps to = (
     (match ps with
     | List.nil =>
       (match vs with
       | (List.cons v List.nil) =>
-        (O.has_type P env v to)
+        (O.has_type P lvl env v to)
       | _ =>
         false)
     | (List.cons (Param.Param x t) more) =>
       (match vs with
       | (List.cons v rest) =>
-        ((O.has_type P env v t) && (O.sigma_has_type P (env_bind env x v) rest more to))
+        ((O.has_type P lvl env v t) && (O.sigma_has_type P lvl (env_bind env x v) rest more to))
       | _ =>
         false))
     )
-  have_types : ∀ (P : Program) (env : Env) (vs : List Value) (ts : List Ty), W (Question.have_types P env vs ts) → O.have_types P env vs ts = (
+  have_types : ∀ (P : Program) (lvl : Int) (env : Env) (vs : List Value) (ts : List Ty), W (Question.have_types P lvl env vs ts) → O.have_types P lvl env vs ts = (
     (match vs with
     | List.nil =>
       (match ts with
@@ -7018,9 +7042,9 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
       | List.nil =>
         false
       | (List.cons t more) =>
-        ((O.has_type P env v t) && (O.have_types P env rest more))))
+        ((O.has_type P lvl env v t) && (O.have_types P lvl env rest more))))
     )
-  params_have_types : ∀ (P : Program) (env : Env) (vs : List Value) (ps : List Param), W (Question.params_have_types P env vs ps) → O.params_have_types P env vs ps = (
+  params_have_types : ∀ (P : Program) (lvl : Int) (env : Env) (vs : List Value) (ps : List Param), W (Question.params_have_types P lvl env vs ps) → O.params_have_types P lvl env vs ps = (
     (match vs with
     | List.nil =>
       (match ps with
@@ -7033,30 +7057,30 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
       | List.nil =>
         false
       | (List.cons (Param.Param x t) more) =>
-        ((O.has_type P env v t) && (O.params_have_types P (env_bind env x v) rest more))))
+        ((O.has_type P lvl env v t) && (O.params_have_types P lvl (env_bind env x v) rest more))))
     )
-  all_have_type : ∀ (P : Program) (env : Env) (vs : List Value) (t : Ty), W (Question.all_have_type P env vs t) → O.all_have_type P env vs t = (
+  all_have_type : ∀ (P : Program) (lvl : Int) (env : Env) (vs : List Value) (t : Ty), W (Question.all_have_type P lvl env vs t) → O.all_have_type P lvl env vs t = (
     (match vs with
     | List.nil =>
       true
     | (List.cons v rest) =>
-      ((O.has_type P env v t) && (O.all_have_type P env rest t)))
+      ((O.has_type P lvl env v t) && (O.all_have_type P lvl env rest t)))
     )
-  bag_has_type : ∀ (P : Program) (env : Env) (xs : List BagEntry) (t : Ty), W (Question.bag_has_type P env xs t) → O.bag_has_type P env xs t = (
+  bag_has_type : ∀ (P : Program) (lvl : Int) (env : Env) (xs : List BagEntry) (t : Ty), W (Question.bag_has_type P lvl env xs t) → O.bag_has_type P lvl env xs t = (
     (match xs with
     | List.nil =>
       true
     | (List.cons (BagEntry.BagEntry x n) rest) =>
-      (((decide ((0 : Int) < n)) && (O.has_type P env x t)) && (O.bag_has_type P env rest t)))
+      (((decide ((0 : Int) < n)) && (O.has_type P lvl env x t)) && (O.bag_has_type P lvl env rest t)))
     )
-  map_has_type : ∀ (P : Program) (env : Env) (xs : List MapEntry) (t : Ty) (u : Ty), W (Question.map_has_type P env xs t u) → O.map_has_type P env xs t u = (
+  map_has_type : ∀ (P : Program) (lvl : Int) (env : Env) (xs : List MapEntry) (t : Ty) (u : Ty), W (Question.map_has_type P lvl env xs t u) → O.map_has_type P lvl env xs t u = (
     (match xs with
     | List.nil =>
       true
     | (List.cons (MapEntry.MapEntry k v) rest) =>
-      (((O.has_type P env k t) && (O.has_type P env v u)) && (O.map_has_type P env rest t u)))
+      (((O.has_type P lvl env k t) && (O.has_type P lvl env v u)) && (O.map_has_type P lvl env rest t u)))
     )
-  has_shape : ∀ (P : Program) (env : Env) (v : Value) (t : Ty), W (Question.has_shape P env v t) → O.has_shape P env v t = (
+  has_shape : ∀ (P : Program) (lvl : Int) (env : Env) (v : Value) (t : Ty), W (Question.has_shape P lvl env v t) → O.has_shape P lvl env v t = (
     match t with
     | Ty.IntegerType =>
       (prim_has_type v t)
@@ -7079,7 +7103,7 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     | (Ty.TypeParameter x) =>
       (match (lookup_type (env_types env) x) with
       | (Option.some (TypeBinding.TypeBinding _ u uenv)) =>
-        (O.has_shape P (Env.Env uenv List.nil) v u)
+        (O.has_shape P lvl (Env.Env uenv List.nil) v u)
       | Option.none =>
         (match v with
         | (Value.IntV _) =>
@@ -7089,31 +7113,31 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     | (Ty.TupleType ts) =>
       (match v with
       | (Value.TupleV vs) =>
-        (O.have_shapes P env vs ts)
+        (O.have_shapes P lvl env vs ts)
       | _ =>
         false)
     | (Ty.SetType u) =>
       (match v with
       | (Value.SetV _ xs) =>
-        ((O.all_have_shape P env xs u) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true)))
+        ((O.all_have_shape P lvl env xs u) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true)))
       | _ =>
         false)
     | (Ty.BagType u) =>
       (match v with
       | (Value.BagV _ xs) =>
-        ((O.bag_has_shape P env xs u) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (bag_elems xs)) = (Result.Ok true))) = true)))
+        ((O.bag_has_shape P lvl env xs u) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (bag_elems xs)) = (Result.Ok true))) = true)))
       | _ =>
         false)
     | (Ty.MapType u w) =>
       (match v with
       | (Value.MapV _ _ xs d) =>
-        ((O.has_shape P env d w) && ((O.map_has_shape P env xs u w) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (map_keys xs)) = (Result.Ok true))) = true))))
+        ((O.has_shape P lvl env d w) && ((O.map_has_shape P lvl env xs u w) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (map_keys xs)) = (Result.Ok true))) = true))))
       | _ =>
         false)
     | (Ty.FunctionType from_ to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (O.function_has_shape P env v from_ to))
+        ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (O.function_has_shape P lvl env v from_ to))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
@@ -7125,7 +7149,7 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
           | (Result.Ok (Constructor.Constructor _ s2 fields)) =>
             (match (lookup_sort ss s) with
             | (Result.Ok (ADTSort.Sort _ tparams _ _)) =>
-              (((decide (s = s2)) && (decide (tps = (erase_all (O.resolve_all (env_types env) args))))) && (O.have_shapes P (Env.Env (bind_types tparams args (env_types env)) List.nil) vs (param_types fields)))
+              (((decide (s = s2)) && (decide (tps = (erase_all (O.resolve_all (env_types env) args))))) && (O.have_shapes P lvl (Env.Env (bind_types tparams args (env_types env)) List.nil) vs (param_types fields)))
             | _ =>
               false)
           | _ =>
@@ -7133,7 +7157,7 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
       | _ =>
         false)
     | (Ty.RefinementType x u prop) =>
-      (O.has_shape P env v u)
+      (O.has_shape P lvl env v u)
     | Ty.PropType =>
       (match v with
       | (Value.BoolV _) =>
@@ -7145,20 +7169,20 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     | (Ty.PiType ps to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (O.function_has_shape P env v (erase_params ps) (erase to)))
+        ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (O.function_has_shape P lvl env v (erase_params ps) (erase to)))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>
       (match v with
       | (Value.TupleV vs) =>
-        (O.have_shapes P env vs (append_types (erase_params ps) (List.cons (erase to) List.nil)))
+        (O.have_shapes P lvl env vs (append_types (erase_params ps) (List.cons (erase to) List.nil)))
       | _ =>
         false)
     )
-  function_has_shape : ∀ (P : Program) (env : Env) (f : Value) (from_ : List Ty) (to : Ty), W (Question.function_has_shape P env f from_ to) → O.function_has_shape P env f from_ to = (
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply O P true fuel f vs) = (Result.Ok r)))) || ((!(O.have_shapes P env vs from_)) || (O.has_shape P env r to))) = true))
+  function_has_shape : ∀ (P : Program) (lvl : Int) (env : Env) (f : Value) (from_ : List Ty) (to : Ty), W (Question.function_has_shape P lvl env f from_ to) → O.function_has_shape P lvl env f from_ to = (
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply O P (Guard.Guarded lvl) fuel f vs) = (Result.Ok r)))) || ((!(O.have_shapes P lvl env vs from_)) || (O.has_shape P lvl env r to))) = true))
     )
-  have_shapes : ∀ (P : Program) (env : Env) (vs : List Value) (ts : List Ty), W (Question.have_shapes P env vs ts) → O.have_shapes P env vs ts = (
+  have_shapes : ∀ (P : Program) (lvl : Int) (env : Env) (vs : List Value) (ts : List Ty), W (Question.have_shapes P lvl env vs ts) → O.have_shapes P lvl env vs ts = (
     (match vs with
     | List.nil =>
       (match ts with
@@ -7171,107 +7195,107 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
       | List.nil =>
         false
       | (List.cons t more) =>
-        ((O.has_shape P env v t) && (O.have_shapes P env rest more))))
+        ((O.has_shape P lvl env v t) && (O.have_shapes P lvl env rest more))))
     )
-  all_have_shape : ∀ (P : Program) (env : Env) (vs : List Value) (t : Ty), W (Question.all_have_shape P env vs t) → O.all_have_shape P env vs t = (
+  all_have_shape : ∀ (P : Program) (lvl : Int) (env : Env) (vs : List Value) (t : Ty), W (Question.all_have_shape P lvl env vs t) → O.all_have_shape P lvl env vs t = (
     (match vs with
     | List.nil =>
       true
     | (List.cons v rest) =>
-      ((O.has_shape P env v t) && (O.all_have_shape P env rest t)))
+      ((O.has_shape P lvl env v t) && (O.all_have_shape P lvl env rest t)))
     )
-  bag_has_shape : ∀ (P : Program) (env : Env) (xs : List BagEntry) (t : Ty), W (Question.bag_has_shape P env xs t) → O.bag_has_shape P env xs t = (
+  bag_has_shape : ∀ (P : Program) (lvl : Int) (env : Env) (xs : List BagEntry) (t : Ty), W (Question.bag_has_shape P lvl env xs t) → O.bag_has_shape P lvl env xs t = (
     (match xs with
     | List.nil =>
       true
     | (List.cons (BagEntry.BagEntry x n) rest) =>
-      (((decide ((0 : Int) < n)) && (O.has_shape P env x t)) && (O.bag_has_shape P env rest t)))
+      (((decide ((0 : Int) < n)) && (O.has_shape P lvl env x t)) && (O.bag_has_shape P lvl env rest t)))
     )
-  map_has_shape : ∀ (P : Program) (env : Env) (xs : List MapEntry) (t : Ty) (u : Ty), W (Question.map_has_shape P env xs t u) → O.map_has_shape P env xs t u = (
+  map_has_shape : ∀ (P : Program) (lvl : Int) (env : Env) (xs : List MapEntry) (t : Ty) (u : Ty), W (Question.map_has_shape P lvl env xs t u) → O.map_has_shape P lvl env xs t u = (
     (match xs with
     | List.nil =>
       true
     | (List.cons (MapEntry.MapEntry k v) rest) =>
-      (((O.has_shape P env k t) && (O.has_shape P env v u)) && (O.map_has_shape P env rest t u)))
+      (((O.has_shape P lvl env k t) && (O.has_shape P lvl env v u)) && (O.map_has_shape P lvl env rest t u)))
     )
-  assumption_holds : ∀ (P : Program) (env : Env) (prop : Expr), W (Question.assumption_holds P env prop) → O.assumption_holds P env prop = (
-    (decide (∃ (vs : List Value) (env2 : Env) (q : Expr) (fuel : Int) (v : Value), ((equiv_chain (Value.PropV prop env) vs (Value.PropV q env2)) && ((decide ((eval O P true fuel env2 q) = (Result.Ok v))) && (value_holds O P v))) = true))
+  assumption_holds : ∀ (P : Program) (lvl : Int) (env : Env) (prop : Expr), W (Question.assumption_holds P lvl env prop) → O.assumption_holds P lvl env prop = (
+    (decide (∃ (vs : List Value) (env2 : Env) (q : Expr) (fuel : Int) (v : Value), ((equiv_chain (Value.PropV prop env) vs (Value.PropV q env2)) && ((decide ((eval O P (Guard.Guarded lvl) fuel env2 q) = (Result.Ok v))) && (value_holds O P lvl v))) = true))
     )
-  assumption_fails : ∀ (P : Program) (env : Env) (prop : Expr), W (Question.assumption_fails P env prop) → O.assumption_fails P env prop = (
-    (decide (∃ (vs : List Value) (env2 : Env) (q : Expr) (fuel : Int) (v : Value), ((equiv_chain (Value.PropV prop env) vs (Value.PropV q env2)) && ((decide ((eval O P true fuel env2 q) = (Result.Ok v))) && (value_fails O P v))) = true))
+  assumption_fails : ∀ (P : Program) (lvl : Int) (env : Env) (prop : Expr), W (Question.assumption_fails P lvl env prop) → O.assumption_fails P lvl env prop = (
+    (decide (∃ (vs : List Value) (env2 : Env) (q : Expr) (fuel : Int) (v : Value), ((equiv_chain (Value.PropV prop env) vs (Value.PropV q env2)) && ((decide ((eval O P (Guard.Guarded lvl) fuel env2 q) = (Result.Ok v))) && (value_fails O P lvl v))) = true))
     )
-  prop_holds : ∀ (P : Program) (env : Env) (t : Expr), W (Question.prop_holds P env t) → O.prop_holds P env t = (
+  prop_holds : ∀ (P : Program) (lvl : Int) (env : Env) (t : Expr), W (Question.prop_holds P lvl env t) → O.prop_holds P lvl env t = (
     (let cenv := (capture env t)
     (match t with
     | (Expr.Forall params body) =>
-      (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(O.params_have_types P (capture env (Expr.Forall params (Expr.BooleanLiteral true))) vs params)) || (match cenv with
+      (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(O.params_have_types P lvl (capture env (Expr.Forall params (Expr.BooleanLiteral true))) vs params)) || (match cenv with
         | (Env.Env tys vars) =>
           (match (bind_all (param_ids params) vs) with
           | (Result.Ok bs) =>
-            (((!(decide ((eval O P true fuel (Env.Env tys (append_env bs vars)) body) = (Result.Ok r)))) || (value_holds O P r)) && (match P with
+            (((!(decide ((eval O P (Guard.Guarded lvl) fuel (Env.Env tys (append_env bs vars)) body) = (Result.Ok r)))) || (value_holds O P lvl r)) && (match P with
             | (Program.Program _ _ _ _ _ FunctionTypes.PartialFunctions) =>
-              (decide (∃ (n : Int), (!(decide ((eval O P true n (Env.Env tys (append_env bs vars)) body) = Result.OutOfFuel))) = true))
+              (decide (∃ (n : Int), (!(decide ((eval O P (Guard.Guarded lvl) n (Env.Env tys (append_env bs vars)) body) = Result.OutOfFuel))) = true))
             | (Program.Program _ _ _ _ _ FunctionTypes.TotalFunctions) =>
-              (O.holds P (Env.Env tys (append_env bs vars)) body)))
+              (O.holds P lvl (Env.Env tys (append_env bs vars)) body)))
           | _ =>
             false))) = true))
     | (Expr.PropAnd es) =>
-      (all_hold O P cenv es)
+      (all_hold O P lvl cenv es)
     | (Expr.PropOr es) =>
-      (some_holds O P cenv es)
+      (some_holds O P lvl cenv es)
     | (Expr.PropImplies l r) =>
-      ((O.fails P cenv l) || ((O.holds P cenv l) && (O.holds P cenv r)))
+      ((O.fails P lvl cenv l) || ((O.holds P lvl cenv l) && (O.holds P lvl cenv r)))
     | (Expr.PropNot a) =>
-      (O.fails P cenv a)
+      (O.fails P lvl cenv a)
     | (Expr.PropEquals l r) =>
-      (((O.holds P cenv l) && (O.holds P cenv r)) || ((O.fails P cenv l) && (O.fails P cenv r)))
+      (((O.holds P lvl cenv l) && (O.holds P lvl cenv r)) || ((O.fails P lvl cenv l) && (O.fails P lvl cenv r)))
     | (Expr.PropIf c a b) =>
-      (((O.holds P cenv c) && (O.holds P cenv a)) || ((O.fails P cenv c) && (O.holds P cenv b)))
+      (((O.holds P lvl cenv c) && (O.holds P lvl cenv a)) || ((O.fails P lvl cenv c) && (O.holds P lvl cenv b)))
     | (Expr.ExtEquals l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval O P true fuel cenv l) = (Result.Ok a))) && (decide ((eval O P true fuel cenv r) = (Result.Ok b)))) && (O.ext_equal P a b)) = true))
+      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval O P (Guard.Guarded lvl) fuel cenv l) = (Result.Ok a))) && (decide ((eval O P (Guard.Guarded lvl) fuel cenv r) = (Result.Ok b)))) && (O.ext_equal P lvl a b)) = true))
     | (Expr.ExtElementOfSet l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (base : Ty) (xs : List Value), (((decide ((eval O P true fuel cenv l) = (Result.Ok a))) && (decide ((eval O P true fuel cenv r) = (Result.Ok (Value.SetV base xs))))) && (ext_member O P xs a)) = true))
+      (decide (∃ (fuel : Int) (a : Value) (base : Ty) (xs : List Value), (((decide ((eval O P (Guard.Guarded lvl) fuel cenv l) = (Result.Ok a))) && (decide ((eval O P (Guard.Guarded lvl) fuel cenv r) = (Result.Ok (Value.SetV base xs))))) && (ext_member O P lvl xs a)) = true))
     | (Expr.ExtSubsetOf l r) =>
-      (decide (∃ (fuel : Int) (b1 : Ty) (xs : List Value) (b2 : Ty) (ys : List Value), (((decide ((eval O P true fuel cenv l) = (Result.Ok (Value.SetV b1 xs)))) && (decide ((eval O P true fuel cenv r) = (Result.Ok (Value.SetV b2 ys))))) && (ext_subset O P xs ys)) = true))
+      (decide (∃ (fuel : Int) (b1 : Ty) (xs : List Value) (b2 : Ty) (ys : List Value), (((decide ((eval O P (Guard.Guarded lvl) fuel cenv l) = (Result.Ok (Value.SetV b1 xs)))) && (decide ((eval O P (Guard.Guarded lvl) fuel cenv r) = (Result.Ok (Value.SetV b2 ys))))) && (ext_subset O P lvl xs ys)) = true))
     | _ =>
       false))
     )
-  prop_fails : ∀ (P : Program) (env : Env) (t : Expr), W (Question.prop_fails P env t) → O.prop_fails P env t = (
+  prop_fails : ∀ (P : Program) (lvl : Int) (env : Env) (t : Expr), W (Question.prop_fails P lvl env t) → O.prop_fails P lvl env t = (
     (let cenv := (capture env t)
     (match t with
     | (Expr.Forall params body) =>
-      (decide (∃ (vs : List Value), ((O.params_have_types P (capture env (Expr.Forall params (Expr.BooleanLiteral true))) vs params) && (match cenv with
+      (decide (∃ (vs : List Value), ((O.params_have_types P lvl (capture env (Expr.Forall params (Expr.BooleanLiteral true))) vs params) && (match cenv with
         | (Env.Env tys vars) =>
           (match (bind_all (param_ids params) vs) with
           | (Result.Ok bs) =>
-            (O.fails P (Env.Env tys (append_env bs vars)) body)
+            (O.fails P lvl (Env.Env tys (append_env bs vars)) body)
           | _ =>
             false))) = true))
     | (Expr.PropAnd es) =>
-      (some_fails O P cenv es)
+      (some_fails O P lvl cenv es)
     | (Expr.PropOr es) =>
-      (all_fail O P cenv es)
+      (all_fail O P lvl cenv es)
     | (Expr.PropImplies l r) =>
-      ((O.holds P cenv l) && (O.fails P cenv r))
+      ((O.holds P lvl cenv l) && (O.fails P lvl cenv r))
     | (Expr.PropNot a) =>
-      (O.holds P cenv a)
+      (O.holds P lvl cenv a)
     | (Expr.PropEquals l r) =>
-      (((O.holds P cenv l) && (O.fails P cenv r)) || ((O.fails P cenv l) && (O.holds P cenv r)))
+      (((O.holds P lvl cenv l) && (O.fails P lvl cenv r)) || ((O.fails P lvl cenv l) && (O.holds P lvl cenv r)))
     | (Expr.PropIf c a b) =>
-      (((O.holds P cenv c) && (O.fails P cenv a)) || ((O.fails P cenv c) && (O.fails P cenv b)))
+      (((O.holds P lvl cenv c) && (O.fails P lvl cenv a)) || ((O.fails P lvl cenv c) && (O.fails P lvl cenv b)))
     | (Expr.ExtEquals l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval O P true fuel cenv l) = (Result.Ok a))) && (decide ((eval O P true fuel cenv r) = (Result.Ok b)))) && (!(O.ext_equal P a b))) = true))
+      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval O P (Guard.Guarded lvl) fuel cenv l) = (Result.Ok a))) && (decide ((eval O P (Guard.Guarded lvl) fuel cenv r) = (Result.Ok b)))) && (!(O.ext_equal P lvl a b))) = true))
     | (Expr.ExtElementOfSet l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (base : Ty) (xs : List Value), (((decide ((eval O P true fuel cenv l) = (Result.Ok a))) && (decide ((eval O P true fuel cenv r) = (Result.Ok (Value.SetV base xs))))) && (!(ext_member O P xs a))) = true))
+      (decide (∃ (fuel : Int) (a : Value) (base : Ty) (xs : List Value), (((decide ((eval O P (Guard.Guarded lvl) fuel cenv l) = (Result.Ok a))) && (decide ((eval O P (Guard.Guarded lvl) fuel cenv r) = (Result.Ok (Value.SetV base xs))))) && (!(ext_member O P lvl xs a))) = true))
     | (Expr.ExtSubsetOf l r) =>
-      (decide (∃ (fuel : Int) (b1 : Ty) (xs : List Value) (b2 : Ty) (ys : List Value), (((decide ((eval O P true fuel cenv l) = (Result.Ok (Value.SetV b1 xs)))) && (decide ((eval O P true fuel cenv r) = (Result.Ok (Value.SetV b2 ys))))) && (!(ext_subset O P xs ys))) = true))
+      (decide (∃ (fuel : Int) (b1 : Ty) (xs : List Value) (b2 : Ty) (ys : List Value), (((decide ((eval O P (Guard.Guarded lvl) fuel cenv l) = (Result.Ok (Value.SetV b1 xs)))) && (decide ((eval O P (Guard.Guarded lvl) fuel cenv r) = (Result.Ok (Value.SetV b2 ys))))) && (!(ext_subset O P lvl xs ys))) = true))
     | _ =>
       false))
     )
-  fails : ∀ (P : Program) (env : Env) (prop : Expr), W (Question.fails P env prop) → O.fails P env prop = (
-    (decide (∃ (fuel : Int) (v : Value), ((decide ((eval O P true fuel env prop) = (Result.Ok v))) && (value_fails O P v)) = true))
+  fails : ∀ (P : Program) (lvl : Int) (env : Env) (prop : Expr), W (Question.fails P lvl env prop) → O.fails P lvl env prop = (
+    (decide (∃ (fuel : Int) (v : Value), ((decide ((eval O P (Guard.Guarded lvl) fuel env prop) = (Result.Ok v))) && (value_fails O P lvl v)) = true))
     )
-  ext_equal : ∀ (P : Program) (a : Value) (b : Value), W (Question.ext_equal P a b) → O.ext_equal P a b = (
+  ext_equal : ∀ (P : Program) (lvl : Int) (a : Value) (b : Value), W (Question.ext_equal P lvl a b) → O.ext_equal P lvl a b = (
     (match a with
     | (Value.ClosureV params _ cenv) =>
       (match b with
@@ -7282,13 +7306,13 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
           | FunctionEquality.NoFunctionEquality =>
             false
           | FunctionEquality.ExtensionalEquality =>
-            (decide (∀ (vs : List Value), ((!(O.have_types P (Env.Env List.nil List.nil) vs (erase_all (O.resolve_all (env_types cenv) (param_types params))))) || ((decide (∀ (fuel : Int) (x : Value), ((!(decide ((apply O P true fuel a vs) = (Result.Ok x)))) && (!(decide ((apply O P true fuel b vs) = (Result.Ok x))))) = true)) || (decide (∃ (fuel : Int) (x : Value) (y : Value), (((decide ((apply O P true fuel a vs) = (Result.Ok x))) && (decide ((apply O P true fuel b vs) = (Result.Ok y)))) && (O.ext_equal P x y)) = true)))) = true))))
+            (decide (∀ (vs : List Value), ((!(O.have_types P lvl (Env.Env List.nil List.nil) vs (erase_all (O.resolve_all (env_types cenv) (param_types params))))) || ((decide (∀ (fuel : Int) (x : Value), ((!(decide ((apply O P (Guard.Guarded lvl) fuel a vs) = (Result.Ok x)))) && (!(decide ((apply O P (Guard.Guarded lvl) fuel b vs) = (Result.Ok x))))) = true)) || (decide (∃ (fuel : Int) (x : Value) (y : Value), (((decide ((apply O P (Guard.Guarded lvl) fuel a vs) = (Result.Ok x))) && (decide ((apply O P (Guard.Guarded lvl) fuel b vs) = (Result.Ok y)))) && (O.ext_equal P lvl x y)) = true)))) = true))))
       | _ =>
         false)
     | (Value.TupleV xs) =>
       (match b with
       | (Value.TupleV ys) =>
-        (all_ext_equal O P xs ys)
+        (all_ext_equal O P lvl xs ys)
       | _ =>
         false)
     | (Value.ADTV c _ xs) =>
@@ -7298,7 +7322,7 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
       | Option.none =>
         (match b with
         | (Value.ADTV d _ ys) =>
-          ((decide (c = d)) && (all_ext_equal O P xs ys))
+          ((decide (c = d)) && (all_ext_equal O P lvl xs ys))
         | _ =>
           false))
     | _ =>
@@ -7316,7 +7340,7 @@ structure Oracle.Respects (O : Oracle) : Prop where
   subset : ∀ (P : Program) (fuel : Int) (xs : List Value) (ys : List Value) (xs2 : List Value) (ys2 : List Value), respects_subset O P fuel xs ys xs2 ys2 = true
   bag_get : ∀ (P : Program) (fuel : Int) (xs : List BagEntry) (v : Value) (ys : List BagEntry) (w : Value), respects_bag_get O P fuel xs v ys w = true
   map_get : ∀ (P : Program) (fuel : Int) (xs : List MapEntry) (k : Value) (d : Value) (ys : List MapEntry) (l : Value) (e : Value), respects_map_get O P fuel xs k d ys l e = true
-  assumption : ∀ (P : Program) (env : Env) (p : Expr) (env2 : Env) (q : Expr), respects_assumption O P env p env2 q = true
+  assumption : ∀ (P : Program) (lvl : Int) (env : Env) (p : Expr) (env2 : Env) (q : Expr), respects_assumption O P lvl env p env2 q = true
 
 end
 

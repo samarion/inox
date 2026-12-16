@@ -387,15 +387,15 @@ object LeanBackend {
       b.result()
     }
 
-    /** Whether the call of `g` to `args` passes `false` to its parameter `guarded`, if it has one:
+    /** Whether the call of `g` to `args` passes `Unguarded` to its parameter `guard`, if it has one:
       * a guarded function asks questions only where it is guarded, so that such a call asks none. */
     def guardOff(g: String, args: Seq[Term]): Boolean =
       spec.functionsByName.get(g).exists { fd =>
-        val i = fd.params.indexWhere(_._1 == "guarded")
-        i >= 0 && i < args.size && args(i) == Term.BoolLit(false)
+        val i = fd.params.indexWhere(_._1 == "guard")
+        i >= 0 && i < args.size && args(i) == Term.Ctor("Unguarded", Seq())
       }
 
-    /** The functions that `f` calls, but those of the calls that pass `false` as `guarded`. */
+    /** The functions that `f` calls, but those of the calls that pass `Unguarded` as `guard`. */
     def liveCalls(f: Function): Seq[String] = calls(f, live = true)
 
     def calls(f: Function, live: Boolean = false): Seq[String] = {

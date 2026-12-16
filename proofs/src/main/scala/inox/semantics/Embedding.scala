@@ -327,16 +327,16 @@ object Embedding {
       case S.Nil() => Seq()
       case S.Cons(h, t) => h +: toSeq(t)
     }
-    def prop_holds(P: S.Program, env: S.Env, t: S.Expr): Boolean = t match {
+    def prop_holds(P: S.Program, lvl: BigInt, env: S.Env, t: S.Expr): Boolean = t match {
       case S.Forall(params, body) =>
         val inputs = product(toSeq(params).map { case S.Param(_, t) => domain(t) })
-          .filter(vs => params_have_types(P, env, list(vs), params))
+          .filter(vs => params_have_types(P, lvl, env, list(vs), params))
         inputs.forall { vs =>
           env match {
             case S.Env(tys, vars) => bind_all(param_ids(params), list(vs)) match {
               // as a function is in a pi type, an instance without a value holds
-              case S.Ok(bs) => eval(P, true, fuel, S.Env(tys, append_env(bs, vars)), body) match {
-                case S.Ok(r) => value_holds(P, r)
+              case S.Ok(bs) => eval(P, S.Guarded(lvl), fuel, S.Env(tys, append_env(bs, vars)), body) match {
+                case S.Ok(r) => value_holds(P, lvl, r)
                 case S.Stuck() => true
                 case _ => throw Unsupported()
               }
@@ -344,85 +344,85 @@ object Embedding {
             }
           }
         }
-      case S.PropAnd(es) => all_hold(P, env, es)
-      case S.PropOr(es) => some_holds(P, env, es)
-      case S.PropImplies(l, r) => fails(P, env, l) || (holds(P, env, l) && holds(P, env, r))
-      case S.PropNot(a) => fails(P, env, a)
+      case S.PropAnd(es) => all_hold(P, lvl, env, es)
+      case S.PropOr(es) => some_holds(P, lvl, env, es)
+      case S.PropImplies(l, r) => fails(P, lvl, env, l) || (holds(P, lvl, env, l) && holds(P, lvl, env, r))
+      case S.PropNot(a) => fails(P, lvl, env, a)
       case S.PropEquals(l, r) =>
-        (holds(P, env, l) && holds(P, env, r)) || (fails(P, env, l) && fails(P, env, r))
-      case S.ExtEquals(l, r) => (eval(P, true, fuel, env, l), eval(P, true, fuel, env, r)) match {
-        case (S.Ok(a), S.Ok(b)) => ext_equal(P, a, b)
+        (holds(P, lvl, env, l) && holds(P, lvl, env, r)) || (fails(P, lvl, env, l) && fails(P, lvl, env, r))
+      case S.ExtEquals(l, r) => (eval(P, S.Guarded(lvl), fuel, env, l), eval(P, S.Guarded(lvl), fuel, env, r)) match {
+        case (S.Ok(a), S.Ok(b)) => ext_equal(P, lvl, a, b)
         case _ => false
       }
-      case S.ExtElementOfSet(l, r) => (eval(P, true, fuel, env, l), eval(P, true, fuel, env, r)) match {
-        case (S.Ok(a), S.Ok(S.SetV(_, xs))) => ext_member(P, xs, a)
+      case S.ExtElementOfSet(l, r) => (eval(P, S.Guarded(lvl), fuel, env, l), eval(P, S.Guarded(lvl), fuel, env, r)) match {
+        case (S.Ok(a), S.Ok(S.SetV(_, xs))) => ext_member(P, lvl, xs, a)
         case _ => false
       }
-      case S.ExtSubsetOf(l, r) => (eval(P, true, fuel, env, l), eval(P, true, fuel, env, r)) match {
-        case (S.Ok(S.SetV(_, xs)), S.Ok(S.SetV(_, ys))) => ext_subset(P, xs, ys)
+      case S.ExtSubsetOf(l, r) => (eval(P, S.Guarded(lvl), fuel, env, l), eval(P, S.Guarded(lvl), fuel, env, r)) match {
+        case (S.Ok(S.SetV(_, xs)), S.Ok(S.SetV(_, ys))) => ext_subset(P, lvl, xs, ys)
         case _ => false
       }
       case S.PropIf(c, a, b) =>
-        (holds(P, env, c) && holds(P, env, a)) || (fails(P, env, c) && holds(P, env, b))
+        (holds(P, lvl, env, c) && holds(P, lvl, env, a)) || (fails(P, lvl, env, c) && holds(P, lvl, env, b))
       case _ => false
     }
     // a proposition fails when it is refuted, which is more than not holding
-    def prop_fails(P: S.Program, env: S.Env, t: S.Expr): Boolean = t match {
+    def prop_fails(P: S.Program, lvl: BigInt, env: S.Env, t: S.Expr): Boolean = t match {
       case S.Forall(params, body) =>
         val inputs = product(toSeq(params).map { case S.Param(_, t) => domain(t) })
-          .filter(vs => params_have_types(P, env, list(vs), params))
+          .filter(vs => params_have_types(P, lvl, env, list(vs), params))
         inputs.exists { vs =>
           env match {
             case S.Env(tys, vars) => bind_all(param_ids(params), list(vs)) match {
-              case S.Ok(bs) => fails(P, S.Env(tys, append_env(bs, vars)), body)
+              case S.Ok(bs) => fails(P, lvl, S.Env(tys, append_env(bs, vars)), body)
               case _ => false
             }
           }
         }
-      case S.PropAnd(es) => some_fails(P, env, es)
-      case S.PropOr(es) => all_fail(P, env, es)
-      case S.PropImplies(l, r) => holds(P, env, l) && fails(P, env, r)
-      case S.PropNot(a) => holds(P, env, a)
+      case S.PropAnd(es) => some_fails(P, lvl, env, es)
+      case S.PropOr(es) => all_fail(P, lvl, env, es)
+      case S.PropImplies(l, r) => holds(P, lvl, env, l) && fails(P, lvl, env, r)
+      case S.PropNot(a) => holds(P, lvl, env, a)
       case S.PropEquals(l, r) =>
-        (holds(P, env, l) && fails(P, env, r)) || (fails(P, env, l) && holds(P, env, r))
-      case S.ExtEquals(l, r) => (eval(P, true, fuel, env, l), eval(P, true, fuel, env, r)) match {
-        case (S.Ok(a), S.Ok(b)) => !ext_equal(P, a, b)
+        (holds(P, lvl, env, l) && fails(P, lvl, env, r)) || (fails(P, lvl, env, l) && holds(P, lvl, env, r))
+      case S.ExtEquals(l, r) => (eval(P, S.Guarded(lvl), fuel, env, l), eval(P, S.Guarded(lvl), fuel, env, r)) match {
+        case (S.Ok(a), S.Ok(b)) => !ext_equal(P, lvl, a, b)
         case _ => false
       }
-      case S.ExtElementOfSet(l, r) => (eval(P, true, fuel, env, l), eval(P, true, fuel, env, r)) match {
-        case (S.Ok(a), S.Ok(S.SetV(_, xs))) => !ext_member(P, xs, a)
+      case S.ExtElementOfSet(l, r) => (eval(P, S.Guarded(lvl), fuel, env, l), eval(P, S.Guarded(lvl), fuel, env, r)) match {
+        case (S.Ok(a), S.Ok(S.SetV(_, xs))) => !ext_member(P, lvl, xs, a)
         case _ => false
       }
-      case S.ExtSubsetOf(l, r) => (eval(P, true, fuel, env, l), eval(P, true, fuel, env, r)) match {
-        case (S.Ok(S.SetV(_, xs)), S.Ok(S.SetV(_, ys))) => !ext_subset(P, xs, ys)
+      case S.ExtSubsetOf(l, r) => (eval(P, S.Guarded(lvl), fuel, env, l), eval(P, S.Guarded(lvl), fuel, env, r)) match {
+        case (S.Ok(S.SetV(_, xs)), S.Ok(S.SetV(_, ys))) => !ext_subset(P, lvl, xs, ys)
         case _ => false
       }
       case S.PropIf(c, a, b) =>
-        (holds(P, env, c) && fails(P, env, a)) || (fails(P, env, c) && fails(P, env, b))
+        (holds(P, lvl, env, c) && fails(P, lvl, env, a)) || (fails(P, lvl, env, c) && fails(P, lvl, env, b))
       case _ => false
     }
     // a predicate that doesn't evaluate with `fuel` doesn't fail either
-    def fails(P: S.Program, env: S.Env, prop: S.Expr): Boolean = eval(P, true, fuel, env, prop) match {
-      case S.Ok(v) => value_fails(P, v)
+    def fails(P: S.Program, lvl: BigInt, env: S.Env, prop: S.Expr): Boolean = eval(P, S.Guarded(lvl), fuel, env, prop) match {
+      case S.Ok(v) => value_fails(P, lvl, v)
       case _ => false
     }
     // a predicate that doesn't evaluate with `fuel` doesn't hold
-    def holds(P: S.Program, env: S.Env, prop: S.Expr): Boolean = eval(P, true, fuel, env, prop) match {
-      case S.Ok(v) => value_holds(P, v)
+    def holds(P: S.Program, lvl: BigInt, env: S.Env, prop: S.Expr): Boolean = eval(P, S.Guarded(lvl), fuel, env, prop) match {
+      case S.Ok(v) => value_holds(P, lvl, v)
       case _ => false
     }
-    def assumption_holds(P: S.Program, env: S.Env, prop: S.Expr): Boolean = holds(P, env, prop)
-    def assumption_fails(P: S.Program, env: S.Env, prop: S.Expr): Boolean = fails(P, env, prop)
-    def invariant_holds(P: S.Program, f: Identifier, args: S.List[S.Type], tenv: S.List[S.TypeBinding], v: S.Value): Boolean =
-      call(P, true, fuel, f, args, tenv, S.Cons(v, S.Nil())) == S.Ok(S.BoolV(true))
-    def function_has_type(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type], to: S.Type): Boolean = throw Unsupported()
-    def pi_has_type(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param], to: S.Type): Boolean = throw Unsupported()
-    def function_terminates(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type]): Boolean = throw Unsupported()
-    def pi_terminates(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param]): Boolean = throw Unsupported()
-    def function_has_shape(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type], to: S.Type): Boolean = throw Unsupported()
-    def has_shape(P: S.Program, env: S.Env, v: S.Value, t: S.Type): Boolean = throw Unsupported()
+    def assumption_holds(P: S.Program, lvl: BigInt, env: S.Env, prop: S.Expr): Boolean = holds(P, lvl, env, prop)
+    def assumption_fails(P: S.Program, lvl: BigInt, env: S.Env, prop: S.Expr): Boolean = fails(P, lvl, env, prop)
+    def invariant_holds(P: S.Program, lvl: BigInt, f: Identifier, args: S.List[S.Type], tenv: S.List[S.TypeBinding], v: S.Value): Boolean =
+      call(P, S.Guarded(lvl), fuel, f, args, tenv, S.Cons(v, S.Nil())) == S.Ok(S.BoolV(true))
+    def function_has_type(P: S.Program, lvl: BigInt, env: S.Env, f: S.Value, from: S.List[S.Type], to: S.Type): Boolean = throw Unsupported()
+    def pi_has_type(P: S.Program, lvl: BigInt, env: S.Env, f: S.Value, ps: S.List[S.Param], to: S.Type): Boolean = throw Unsupported()
+    def function_terminates(P: S.Program, lvl: BigInt, env: S.Env, f: S.Value, from: S.List[S.Type]): Boolean = throw Unsupported()
+    def pi_terminates(P: S.Program, lvl: BigInt, env: S.Env, f: S.Value, ps: S.List[S.Param]): Boolean = throw Unsupported()
+    def function_has_shape(P: S.Program, lvl: BigInt, env: S.Env, f: S.Value, from: S.List[S.Type], to: S.Type): Boolean = throw Unsupported()
+    def has_shape(P: S.Program, lvl: BigInt, env: S.Env, v: S.Value, t: S.Type): Boolean = throw Unsupported()
     // `has-type`, where the distinctness of the elements of a collection is decided with `fuel`
-    def has_type(v_P: S.Program, env: S.Env, v: S.Value, t: S.Type): Boolean = {
+    def has_type(v_P: S.Program, lvl: BigInt, env: S.Env, v: S.Value, t: S.Type): Boolean = {
       import S.*
       t match {
       case IntegerType() =>
@@ -445,7 +445,7 @@ object Embedding {
         prim_has_type(v, t)
       case TypeParameter(x) =>
         ((lookup_type(env_types(env), x)) match {
-          case Some(TypeBinding(_, u, uenv)) => has_type(v_P, Env(uenv, Nil()), v, u)
+          case Some(TypeBinding(_, u, uenv)) => has_type(v_P, lvl, Env(uenv, Nil()), v, u)
           case None() => ((v) match {
               case IntV(_) => true
               case _ => false
@@ -453,27 +453,27 @@ object Embedding {
         })
       case TupleType(ts) =>
         ((v) match {
-          case TupleV(vs) => have_types(v_P, env, vs, ts)
+          case TupleV(vs) => have_types(v_P, lvl, env, vs, ts)
           case _ => false
         })
       case SetType(u) =>
         ((v) match {
-          case SetV(_, xs) => (all_have_type(v_P, env, xs, u) && distinct_values(v_P, fuel, xs) == Ok(true))
+          case SetV(_, xs) => (all_have_type(v_P, lvl, env, xs, u) && distinct_values(v_P, fuel, xs) == Ok(true))
           case _ => false
         })
       case BagType(u) =>
         ((v) match {
-          case BagV(_, xs) => (bag_has_type(v_P, env, xs, u) && distinct_values(v_P, fuel, bag_elems(xs)) == Ok(true))
+          case BagV(_, xs) => (bag_has_type(v_P, lvl, env, xs, u) && distinct_values(v_P, fuel, bag_elems(xs)) == Ok(true))
           case _ => false
         })
       case MapType(u, w) =>
         ((v) match {
-          case MapV(_, _, xs, d) => (has_type(v_P, env, d, w) && (map_has_type(v_P, env, xs, u, w) && distinct_values(v_P, fuel, map_keys(xs)) == Ok(true)))
+          case MapV(_, _, xs, d) => (has_type(v_P, lvl, env, d, w) && (map_has_type(v_P, lvl, env, xs, u, w) && distinct_values(v_P, fuel, map_keys(xs)) == Ok(true)))
           case _ => false
         })
       case FunctionType(from, to) =>
         ((v) match {
-          case ClosureV(params, _, cenv) => (((erase_all(resolve_all(env_types(cenv), param_types(params))) == erase_all(resolve_all(env_types(env), from))) && function_has_type(v_P, env, v, from, to)) && function_terminates(v_P, env, v, from))
+          case ClosureV(params, _, cenv) => (((erase_all(resolve_all(env_types(cenv), param_types(params))) == erase_all(resolve_all(env_types(env), from))) && function_has_type(v_P, lvl, env, v, from, to)) && function_terminates(v_P, lvl, env, v, from))
           case _ => false
         })
       case ADTType(s, args) =>
@@ -481,9 +481,9 @@ object Embedding {
           case ADTV(c, tps, vs) => ((v_P) match {
               case Program(_, cs, ss, _, _, _) => ((lookup_ctor(cs, c)) match {
                   case Ok(Constructor(_, s2, fields)) => ((lookup_sort(ss, s)) match {
-                      case Ok(Sort(_, tparams, inv, _)) => (((s == s2) && (tps == erase_all(resolve_all(env_types(env), args)))) && (params_have_types(v_P, Env(bind_types(tparams, args, env_types(env)), Nil()), vs, fields) && ((inv) match {
+                      case Ok(Sort(_, tparams, inv, _)) => (((s == s2) && (tps == erase_all(resolve_all(env_types(env), args)))) && (params_have_types(v_P, lvl, Env(bind_types(tparams, args, env_types(env)), Nil()), vs, fields) && ((inv) match {
                           case None() => true
-                          case Some(f) => invariant_holds(v_P, f, args, env_types(env), v)
+                          case Some(f) => invariant_holds(v_P, lvl, f, args, env_types(env), v)
                         })))
                       case _ => false
                     })
@@ -493,7 +493,7 @@ object Embedding {
           case _ => false
         })
       case RefinementType(x, u, prop) =>
-        (has_type(v_P, env, v, u) && holds(v_P, env_bind(env, x, v), prop))
+        (has_type(v_P, lvl, env, v, u) && holds(v_P, lvl, env_bind(env, x, v), prop))
       case PropType() =>
         ((v) match {
           case BoolV(_) => true
@@ -502,19 +502,19 @@ object Embedding {
         })
       case PiType(ps, to) =>
         ((v) match {
-          case ClosureV(params, _, cenv) => (((erase_all(resolve_all(env_types(cenv), param_types(params))) == erase_params(resolve_params(env_types(env), ps))) && pi_has_type(v_P, env, v, ps, to)) && pi_terminates(v_P, env, v, ps))
+          case ClosureV(params, _, cenv) => (((erase_all(resolve_all(env_types(cenv), param_types(params))) == erase_params(resolve_params(env_types(env), ps))) && pi_has_type(v_P, lvl, env, v, ps, to)) && pi_terminates(v_P, lvl, env, v, ps))
           case _ => false
         })
       case SigmaType(ps, to) =>
         ((v) match {
-          case TupleV(vs) => sigma_has_type(v_P, env, vs, ps, to)
+          case TupleV(vs) => sigma_has_type(v_P, lvl, env, vs, ps, to)
           case _ => false
         })
     }
     }
-    def ext_equal(P: S.Program, a: S.Value, b: S.Value): Boolean = (a, b) match {
+    def ext_equal(P: S.Program, lvl: BigInt, a: S.Value, b: S.Value): Boolean = (a, b) match {
       case (_: S.ClosureV, _) | (_, _: S.ClosureV) => throw Unsupported()
-      case (S.TupleV(xs), S.TupleV(ys)) => all_ext_equal(P, xs, ys)
+      case (S.TupleV(xs), S.TupleV(ys)) => all_ext_equal(P, lvl, xs, ys)
       case _ => value_eq(P, fuel, a, b) == S.Ok(true)
     }
   }
