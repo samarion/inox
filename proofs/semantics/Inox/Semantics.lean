@@ -346,6 +346,20 @@ structure Oracle : Type where
   fails : Program → Int → Env → Expr → Bool
   ext_equal : Program → Int → Value → Value → Bool
 
+def guarded (g : Guard) : Bool :=
+  (match g with
+  | (Guard.Guarded _) =>
+    true
+  | Guard.Unguarded =>
+    false)
+
+def guard_level (g : Guard) : Int :=
+  (match g with
+  | (Guard.Guarded lvl) =>
+    lvl
+  | Guard.Unguarded =>
+    (0 : Int))
+
 def lookup_var (vars : List Binding) (x : Id) : Result Value :=
   (match vars with
   | List.nil =>
@@ -3149,19 +3163,15 @@ def eval (O : Oracle) (P : Program) (guard : Guard) (fuel : Int) (env : Env) (e 
   | (Expr.PropIf cond thenn elze) =>
     (Result.Ok (Value.PropV e (capture env e)))
   | (Expr.PropAssume pred body) =>
-    (match guard with
-    | (Guard.Guarded lvl) =>
-      (if _h : lvl ≤ (0 : Int) then
-        Result.OutOfFuel
+    (if _h : (guarded guard) = true then
+      (if _h : (O.assumption_holds P ((guard_level guard) - (1 : Int)) (capture env pred) pred) = true then
+        (eval O P guard fuel env body)
       else
-        (if _h : (O.assumption_holds P (lvl - (1 : Int)) (capture env pred) pred) = true then
-          (eval O P guard fuel env body)
+        (if _h : (O.assumption_fails P ((guard_level guard) - (1 : Int)) (capture env pred) pred) = true then
+          Result.Stuck
         else
-          (if _h : (O.assumption_fails P (lvl - (1 : Int)) (capture env pred) pred) = true then
-            Result.Stuck
-          else
-            Result.OutOfFuel)))
-    | Guard.Unguarded =>
+          Result.OutOfFuel))
+    else
       (eval O P guard fuel env body))
   | (Expr.ExtEquals lhs rhs) =>
     (Result.Ok (Value.PropV e (capture env e)))
@@ -5763,19 +5773,15 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guard : Guard
   | (Expr.PropIf cond thenn elze) =>
     (Result.Ok (Value.PropV e (capture env e)))
   | (Expr.PropAssume pred body) =>
-    (match guard with
-    | (Guard.Guarded lvl) =>
-      (if _h : lvl ≤ (0 : Int) then
-        Result.OutOfFuel
+    (if _h : (guarded guard) = true then
+      (if _h : (qa (Question.assumption_holds P ((guard_level guard) - (1 : Int)) (capture env pred) pred)) = true then
+        (eval_with O qa P guard fuel env body)
       else
-        (if _h : (qa (Question.assumption_holds P (lvl - (1 : Int)) (capture env pred) pred)) = true then
-          (eval_with O qa P guard fuel env body)
+        (if _h : (qa (Question.assumption_fails P ((guard_level guard) - (1 : Int)) (capture env pred) pred)) = true then
+          Result.Stuck
         else
-          (if _h : (qa (Question.assumption_fails P (lvl - (1 : Int)) (capture env pred) pred)) = true then
-            Result.Stuck
-          else
-            Result.OutOfFuel)))
-    | Guard.Unguarded =>
+          Result.OutOfFuel))
+    else
       (eval_with O qa P guard fuel env body))
   | (Expr.ExtEquals lhs rhs) =>
     (Result.Ok (Value.PropV e (capture env e)))
@@ -6420,9 +6426,9 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (List.cons (MapEntry.MapEntry k v) rest) =>
       (((qa (Question.has_shape P lvl env k t)) && (qa (Question.has_shape P lvl env v u))) && (qa (Question.map_has_shape P lvl env rest t u))))
   | Question.assumption_holds P lvl env prop =>
-    (decide (∃ (vs : List Value) (env2 : Env) (q : Expr) (fuel : Int) (v : Value), ((equiv_chain (Value.PropV prop env) vs (Value.PropV q env2)) && ((decide ((eval_with O qa P (Guard.Guarded lvl) fuel env2 q) = (Result.Ok v))) && (value_holds_with O qa P lvl v))) = true))
+    (decide (∃ (vs : List Value) (env2 : Env) (q : Expr) (fuel : Int) (v : Value), (((decide ((0 : Int) ≤ lvl)) && (equiv_chain (Value.PropV prop env) vs (Value.PropV q env2))) && ((decide ((eval_with O qa P (Guard.Guarded lvl) fuel env2 q) = (Result.Ok v))) && (value_holds_with O qa P lvl v))) = true))
   | Question.assumption_fails P lvl env prop =>
-    (decide (∃ (vs : List Value) (env2 : Env) (q : Expr) (fuel : Int) (v : Value), ((equiv_chain (Value.PropV prop env) vs (Value.PropV q env2)) && ((decide ((eval_with O qa P (Guard.Guarded lvl) fuel env2 q) = (Result.Ok v))) && (value_fails_with O qa P lvl v))) = true))
+    (decide (∃ (vs : List Value) (env2 : Env) (q : Expr) (fuel : Int) (v : Value), (((decide ((0 : Int) ≤ lvl)) && (equiv_chain (Value.PropV prop env) vs (Value.PropV q env2))) && ((decide ((eval_with O qa P (Guard.Guarded lvl) fuel env2 q) = (Result.Ok v))) && (value_fails_with O qa P lvl v))) = true))
   | Question.prop_holds P lvl env t =>
     (let cenv := (capture env t)
     (match t with
@@ -7219,10 +7225,10 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
       (((O.has_shape P lvl env k t) && (O.has_shape P lvl env v u)) && (O.map_has_shape P lvl env rest t u)))
     )
   assumption_holds : ∀ (P : Program) (lvl : Int) (env : Env) (prop : Expr), W (Question.assumption_holds P lvl env prop) → O.assumption_holds P lvl env prop = (
-    (decide (∃ (vs : List Value) (env2 : Env) (q : Expr) (fuel : Int) (v : Value), ((equiv_chain (Value.PropV prop env) vs (Value.PropV q env2)) && ((decide ((eval O P (Guard.Guarded lvl) fuel env2 q) = (Result.Ok v))) && (value_holds O P lvl v))) = true))
+    (decide (∃ (vs : List Value) (env2 : Env) (q : Expr) (fuel : Int) (v : Value), (((decide ((0 : Int) ≤ lvl)) && (equiv_chain (Value.PropV prop env) vs (Value.PropV q env2))) && ((decide ((eval O P (Guard.Guarded lvl) fuel env2 q) = (Result.Ok v))) && (value_holds O P lvl v))) = true))
     )
   assumption_fails : ∀ (P : Program) (lvl : Int) (env : Env) (prop : Expr), W (Question.assumption_fails P lvl env prop) → O.assumption_fails P lvl env prop = (
-    (decide (∃ (vs : List Value) (env2 : Env) (q : Expr) (fuel : Int) (v : Value), ((equiv_chain (Value.PropV prop env) vs (Value.PropV q env2)) && ((decide ((eval O P (Guard.Guarded lvl) fuel env2 q) = (Result.Ok v))) && (value_fails O P lvl v))) = true))
+    (decide (∃ (vs : List Value) (env2 : Env) (q : Expr) (fuel : Int) (v : Value), (((decide ((0 : Int) ≤ lvl)) && (equiv_chain (Value.PropV prop env) vs (Value.PropV q env2))) && ((decide ((eval O P (Guard.Guarded lvl) fuel env2 q) = (Result.Ok v))) && (value_fails O P lvl v))) = true))
     )
   prop_holds : ∀ (P : Program) (lvl : Int) (env : Env) (t : Expr), W (Question.prop_holds P lvl env t) → O.prop_holds P lvl env t = (
     (let cenv := (capture env t)

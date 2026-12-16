@@ -15,12 +15,12 @@ namespace Inox.Semantics
 
 /-- Answers that agree on what guarded evaluation consults. -/
 def AgreeGuard (qa qa' : Question → Bool) : Prop :=
-  (∀ P env p, qa (.assumption_holds P env p) = qa' (.assumption_holds P env p)) ∧
-    (∀ P env p, qa (.assumption_fails P env p) = qa' (.assumption_fails P env p))
+  (∀ P lvl env p, qa (.assumption_holds P lvl env p) = qa' (.assumption_holds P lvl env p)) ∧
+    (∀ P lvl env p, qa (.assumption_fails P lvl env p) = qa' (.assumption_fails P lvl env p))
 
 
 section
-variable {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool} {n : Int}
+variable {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Guard} {n : Int}
 
 /-- Calling a function reads the oracle at the fuels below that of the call. -/
 theorem call_with_congr (hpred : 0 < n → ∀ env e, eval_with O qa P g (n - 1) env e = eval_with O qa' P g (n - 1) env e)
@@ -107,7 +107,7 @@ theorem eval_map_entries_with_congr : ∀ (es : List ExprPair),
     simp only [eval_map_entries_with_congr es (fun a b hab => H a b (List.mem_cons_of_mem _ hab))]
 
 /-- One step of the induction on the fuel. -/
-theorem eval_with_congr_step (hg : g = true → AgreeGuard qa qa')
+theorem eval_with_congr_step (hg : guarded g = true → AgreeGuard qa qa')
     (hpred : 0 < n → ∀ env e, eval_with O qa P g (n - 1) env e = eval_with O qa' P g (n - 1) env e) :
     ∀ e env, eval_with O qa P g n env e = eval_with O qa' P g n env e := by
   suffices H : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, eval_with O qa P g n env e = eval_with O qa' P g n env e from
@@ -165,34 +165,34 @@ theorem eval_with_congr_step (hg : g = true → AgreeGuard qa qa')
 end
 
 
-theorem eval_with_congr_k {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool}
-    (hg : g = true → AgreeGuard qa qa') : ∀ (k : Nat) (n : Int), n.toNat ≤ k →
+theorem eval_with_congr_k {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Guard}
+    (hg : guarded g = true → AgreeGuard qa qa') : ∀ (k : Nat) (n : Int), n.toNat ≤ k →
     ∀ env e, eval_with O qa P g n env e = eval_with O qa' P g n env e
   | 0, _, hk => fun env e => eval_with_congr_step hg (fun hn => absurd hk (by omega)) e env
   | k + 1, n, hk => fun env e => eval_with_congr_step hg (fun _ =>
     eval_with_congr_k hg k (n - 1) (by omega)) e env
 
 /-- Answers that agree on `holds` and `fails` give the same evaluation. -/
-theorem eval_with_congr {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool}
-    (hg : g = true → AgreeGuard qa qa') (n : Int) (env : Env) (e : Expr) :
+theorem eval_with_congr {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Guard}
+    (hg : guarded g = true → AgreeGuard qa qa') (n : Int) (env : Env) (e : Expr) :
     eval_with O qa P g n env e = eval_with O qa' P g n env e :=
   eval_with_congr_k hg _ n (Nat.le_refl _) env e
 
-theorem call_with_congr' {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool}
-    (hg : g = true → AgreeGuard qa qa') (n : Int) (f : Id) (tps : List Ty)
+theorem call_with_congr' {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Guard}
+    (hg : guarded g = true → AgreeGuard qa qa') (n : Int) (f : Id) (tps : List Ty)
     (tenv : List TypeBinding) (vs : List Value) :
     call_with O qa P g n f tps tenv vs = call_with O qa' P g n f tps tenv vs :=
   call_with_congr (fun _ => eval_with_congr hg _) f tps tenv vs
 
-theorem apply_with_congr' {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool}
-    (hg : g = true → AgreeGuard qa qa') (n : Int) (f : Value) (vs : List Value) :
+theorem apply_with_congr' {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Guard}
+    (hg : guarded g = true → AgreeGuard qa qa') (n : Int) (f : Value) (vs : List Value) :
     apply_with O qa P g n f vs = apply_with O qa' P g n f vs :=
   apply_with_congr (fun _ => eval_with_congr hg _) f vs
 
 /-- Unguarded evaluation reads no answer. -/
 theorem eval_with_unguarded {O : Oracle} (qa qa' : Question → Bool) (P : Program) (n : Int)
-    (env : Env) (e : Expr) : eval_with O qa P false n env e = eval_with O qa' P false n env e :=
-  eval_with_congr (O := O) (P := P) (g := false) (fun h => Bool.noConfusion h) n env e
+    (env : Env) (e : Expr) : eval_with O qa P .Unguarded n env e = eval_with O qa' P .Unguarded n env e :=
+  eval_with_congr (O := O) (P := P) (g := .Unguarded) (fun h => by simp [guarded] at h) n env e
 
 /-! ## More `true` answers keep every value -/
 
@@ -209,7 +209,7 @@ macro "ok_step " h:term : tactic => `(tactic| (split <;> rename_i heq <;> first
   | (rw [$h _ heq]; dsimp only)))
 
 section
-variable {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool} {n : Int}
+variable {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Guard} {n : Int}
 
 theorem call_with_mono (hpred : 0 < n → ∀ env e,
       OkLe (eval_with O qa P g (n - 1) env e) (eval_with O qa' P g (n - 1) env e))
@@ -410,7 +410,7 @@ theorem eval_with_mono_step (hm : ∀ q, qa q = true → qa' q = true)
       | ok_step (construct_with_mono hpred _ _ _ _)
       | split)
 
-theorem eval_with_mono_k {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool}
+theorem eval_with_mono_k {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Guard}
     (hm : ∀ q, qa q = true → qa' q = true) : ∀ (k : Nat) (n : Int), n.toNat ≤ k →
     ∀ env e, OkLe (eval_with O qa P g n env e) (eval_with O qa' P g n env e)
   | 0, _, hk => fun env e => eval_with_mono_step hm (fun hn => absurd hk (by omega)) e env
@@ -419,12 +419,12 @@ theorem eval_with_mono_k {O : Oracle} {qa qa' : Question → Bool} {P : Program}
 
 /-- Answers with more `true` keep every value that evaluation finds: a value is found only where
 the assumptions hold. -/
-theorem eval_with_ok_mono {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool}
+theorem eval_with_ok_mono {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Guard}
     (hm : ∀ q, qa q = true → qa' q = true) {n : Int} {env : Env} {e : Expr} {v : Value}
     (h : eval_with O qa P g n env e = .Ok v) : eval_with O qa' P g n env e = .Ok v :=
   eval_with_mono_k hm _ n (Nat.le_refl _) env e v h
 
-theorem apply_with_ok_mono {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool}
+theorem apply_with_ok_mono {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Guard}
     (hm : ∀ q, qa q = true → qa' q = true) {n : Int} {f : Value} {vs : List Value} {v : Value}
     (h : apply_with O qa P g n f vs = .Ok v) : apply_with O qa' P g n f vs = .Ok v :=
   apply_with_mono (fun _ env e => eval_with_mono_k hm _ _ (Nat.le_refl _) env e) f vs v h
@@ -435,7 +435,7 @@ end
 
 
 section
-variable {O : Oracle} {P : Program} {g : Bool} {n : Int}
+variable {O : Oracle} {P : Program} {g : Guard} {n : Int}
 
 /-- Calling a function reads the oracle at the fuels below that of the call. -/
 theorem call_with_answer (hpred : 0 < n → ∀ env e, eval_with O O.answer P g (n - 1) env e = eval O P g (n - 1) env e)
@@ -577,21 +577,21 @@ theorem eval_with_answer_step (hpred : 0 < n → ∀ env e, eval_with O O.answer
 
 end
 
-theorem eval_with_answer_k {O : Oracle} {P : Program} {g : Bool} : ∀ (k : Nat) (n : Int), n.toNat ≤ k →
+theorem eval_with_answer_k {O : Oracle} {P : Program} {g : Guard} : ∀ (k : Nat) (n : Int), n.toNat ≤ k →
     ∀ env e, eval_with O O.answer P g n env e = eval O P g n env e
   | 0, _, hk => fun env e => eval_with_answer_step (fun hn => absurd hk (by omega)) e env
   | k + 1, n, hk => fun env e => eval_with_answer_step (fun _ =>
     eval_with_answer_k k (n - 1) (by omega)) e env
 
 /-- Evaluation with the oracle's answers is evaluation. -/
-@[simp] theorem eval_with_answer {O : Oracle} (P : Program) (g : Bool) (n : Int) (env : Env) (e : Expr) :
+@[simp] theorem eval_with_answer {O : Oracle} (P : Program) (g : Guard) (n : Int) (env : Env) (e : Expr) :
     eval_with O O.answer P g n env e = eval O P g n env e :=
   eval_with_answer_k _ n (Nat.le_refl _) env e
 
 theorem eval_with_answer_eq {O : Oracle} : eval_with O O.answer = eval O := by
   funext; simp
 
-@[simp] theorem call_with_answer' {O : Oracle} (P : Program) (g : Bool) (n : Int) (f : Id) (tps : List Ty)
+@[simp] theorem call_with_answer' {O : Oracle} (P : Program) (g : Guard) (n : Int) (f : Id) (tps : List Ty)
     (tenv : List TypeBinding) (vs : List Value) :
     call_with O O.answer P g n f tps tenv vs = call O P g n f tps tenv vs :=
   call_with_answer (fun _ => eval_with_answer P g _) f tps tenv vs
@@ -599,7 +599,7 @@ theorem eval_with_answer_eq {O : Oracle} : eval_with O O.answer = eval O := by
 theorem call_with_answer_eq {O : Oracle} : call_with O O.answer = call O := by
   funext; simp
 
-@[simp] theorem apply_with_answer' {O : Oracle} (P : Program) (g : Bool) (n : Int) (f : Value) (vs : List Value) :
+@[simp] theorem apply_with_answer' {O : Oracle} (P : Program) (g : Guard) (n : Int) (f : Value) (vs : List Value) :
     apply_with O O.answer P g n f vs = apply O P g n f vs :=
   apply_with_answer (fun _ => eval_with_answer P g _) f vs
 

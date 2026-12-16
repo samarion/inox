@@ -269,6 +269,18 @@ object Semantics {
   /** The functions of the semantics. Those that quantify over values are abstract, and a
     * subclass gives them. */
   abstract class Evaluator {
+    def guarded(g: Guard): Boolean =
+      ((g) match {
+        case Guarded(_) => true
+        case Unguarded() => false
+      })
+
+    def guard_level(g: Guard): BigInt =
+      ((g) match {
+        case Guarded(lvl) => lvl
+        case Unguarded() => BigInt(0)
+      })
+
     def lookup_var(vars: List[Binding], x: Id): Result[Value] =
       ((vars) match {
         case Nil() => Stuck()
@@ -1428,21 +1440,18 @@ object Semantics {
       case PropIf(cond, thenn, elze) =>
         Ok(PropV(e, capture(env, e)))
       case PropAssume(pred, body) =>
-        ((guard) match {
-          case Guarded(lvl) => (if ((lvl <= BigInt(0))) {
-              OutOfFuel()
+        (if (guarded(guard)) {
+          (if (assumption_holds(v_P, (guard_level(guard) - BigInt(1)), capture(env, pred), pred)) {
+            eval(v_P, guard, fuel, env, body)
+          } else {
+            (if (assumption_fails(v_P, (guard_level(guard) - BigInt(1)), capture(env, pred), pred)) {
+              Stuck()
             } else {
-              (if (assumption_holds(v_P, (lvl - BigInt(1)), capture(env, pred), pred)) {
-                eval(v_P, guard, fuel, env, body)
-              } else {
-                (if (assumption_fails(v_P, (lvl - BigInt(1)), capture(env, pred), pred)) {
-                  Stuck()
-                } else {
-                  OutOfFuel()
-                })
-              })
+              OutOfFuel()
             })
-          case Unguarded() => eval(v_P, guard, fuel, env, body)
+          })
+        } else {
+          eval(v_P, guard, fuel, env, body)
         })
       case ExtEquals(lhs, rhs) =>
         Ok(PropV(e, capture(env, e)))

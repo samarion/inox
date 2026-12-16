@@ -421,6 +421,8 @@ object Embedding {
     def pi_terminates(P: S.Program, lvl: BigInt, env: S.Env, f: S.Value, ps: S.List[S.Param]): Boolean = throw Unsupported()
     def function_has_shape(P: S.Program, lvl: BigInt, env: S.Env, f: S.Value, from: S.List[S.Type], to: S.Type): Boolean = throw Unsupported()
     def has_shape(P: S.Program, lvl: BigInt, env: S.Env, v: S.Value, t: S.Type): Boolean = throw Unsupported()
+    def holds_from_some_level(P: S.Program, env: S.Env, prop: S.Expr): Boolean = throw Unsupported()
+    def has_type_from_some_level(P: S.Program, env: S.Env, v: S.Value, t: S.Type): Boolean = throw Unsupported()
     // `has-type`, where the distinctness of the elements of a collection is decided with `fuel`
     def has_type(v_P: S.Program, lvl: BigInt, env: S.Env, v: S.Value, t: S.Type): Boolean = {
       import S.*

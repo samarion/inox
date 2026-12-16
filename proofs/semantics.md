@@ -87,6 +87,16 @@ they are read as integers: Inox's generic value `T#n` is the integer `n`.
 (datatype Guard
   (Guarded (level Int))
   (Unguarded))
+
+(define (guarded (g Guard)) Bool
+  (match g
+    ((Guarded _) true)
+    ((Unguarded) false)))
+
+(define (guard-level (g Guard)) Int
+  (match g
+    ((Guarded lvl) lvl)
+    ((Unguarded) 0)))
 ```
 
 ## Values
@@ -2777,28 +2787,26 @@ those from some level on rather than at some level.
 (case eval (PropIf cond thenn elze) (Ok (PropV e (capture env e))))
 
 (case eval (PropAssume pred body)
-  (match guard
-    ((Guarded lvl)
-      (if (<= lvl 0)
-        (OutOfFuel)
-        (if (assumption-holds P (- lvl 1) (capture env pred) pred)
-          (eval P guard fuel env body)
-          (if (assumption-fails P (- lvl 1) (capture env pred) pred) (Stuck) (OutOfFuel)))))
-    ((Unguarded) (eval P guard fuel env body))))
+  (if (guarded guard)
+    (if (assumption-holds P (- (guard-level guard) 1) (capture env pred) pred)
+      (eval P guard fuel env body)
+      (if (assumption-fails P (- (guard-level guard) 1) (capture env pred) pred) (Stuck) (OutOfFuel)))
+    (eval P guard fuel env body)))
 
-;; the assumption of a proposition holds as the proposition does, or one
+;; the assumption of a proposition holds as the proposition does at its
+;; level, which is not negative (evaluation at level `0` reads none), or one
 ;; equivalent to it: its own question, so that the questions that evaluation
 ;; asks are apart from those that types and truth consult, and the same for
 ;; all the propositions of a class, as evaluation can't tell them apart
 (define (assumption-holds (P Program) (lvl Int) (env Env) (prop Expr)) Bool
   (exists ((vs (List Value)) (env2 Env) (q Expr) (fuel Int) (v Value))
-    (and (equiv-chain (PropV prop env) vs (PropV q env2))
+    (and (and (<= 0 lvl) (equiv-chain (PropV prop env) vs (PropV q env2)))
       (and (= (eval P (Guarded lvl) fuel env2 q) (Ok v)) (value-holds P lvl v)))))
 
 ;; and fails as it does
 (define (assumption-fails (P Program) (lvl Int) (env Env) (prop Expr)) Bool
   (exists ((vs (List Value)) (env2 Env) (q Expr) (fuel Int) (v Value))
-    (and (equiv-chain (PropV prop env) vs (PropV q env2))
+    (and (and (<= 0 lvl) (equiv-chain (PropV prop env) vs (PropV q env2)))
       (and (= (eval P (Guarded lvl) fuel env2 q) (Ok v)) (value-fails P lvl v)))))
 
 ;; `v` and `w` are of a class: a chain of values through `vs`, each
