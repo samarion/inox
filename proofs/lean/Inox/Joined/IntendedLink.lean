@@ -2255,7 +2255,7 @@ private theorem merge_ok_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
     rw [Inox.Semantics.fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hG0]
     simp only [hfun, Inox.Semantics.bind_all]
   rw [hfn G' (by simp [G', hne_gh, hGg]), Inox.MergeFn.mergeBody,
-    Inox.FMono.feval_assume_forall] at hG'
+    Inox.FMono.feval_assume_forall hO] at hG'
   cases ha : Inox.Semantics.asmC G' O P
       (.Env (Inox.Semantics.bind_types [] tps tenv)
         (.Binding p1 (.SetV A kl) :: .Binding p2 (.MapV A1 B1 xs d1) ::
@@ -2404,7 +2404,7 @@ private theorem merge_ok_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
             cases h3 : O.value_eq P (max m 2) _ _ <;> simp [h3] at hm' ⊢
             exact hm'
       rw [hfn (linkIntendedGraph O R L) hGg, Inox.MergeFn.mergeBody,
-        Inox.FMono.feval_assume_forall, hasm]
+        Inox.FMono.feval_assume_forall hO, hasm]
       rw [← hCallEq (fuel - 1) _ (by omega)
         (by simp [Inox.Semantics.env_vars, Inox.Semantics.lookup_var])
         (by simp [Inox.Semantics.env_vars, Inox.Semantics.lookup_var, h12.symm])
@@ -5735,7 +5735,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
             · simp [topEx]
             · simp only [topEx, List.mem_flatMap]
               exact ⟨_, he, by simp [topEx]⟩
-        exact Inox.Lowered.lowerC_eval hLow hCS hDS hRS hbl hFS hX hc'
+        exact Inox.Lowered.lowerC_eval hO hLow hCS hDS hRS hbl hFS hX hc'
           (fun p hp => hFin p (List.mem_of_mem_head? hp)) fun p hp => by
           rcases List.mem_append.mp hp with hp | hp
           · exact ⟨Nt0, hNt0 p hp Nt0 (Int.le_refl _)⟩
@@ -5749,7 +5749,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
         cases Inox.Lowered.exprEq_eq _ _ _ hlowEx
         refine (fun ⟨N, hN⟩ => ⟨N, .inl (Inox.FMono.ftruth_of_bool (hN N (le_refl _)))⟩)
           (hLS q' ?_)
-        exact Inox.Lowered.lowerCEx_eval hLow hCS hDS hRS hbl hFS
+        exact Inox.Lowered.lowerCEx_eval hO hLow hCS hDS hRS hbl hFS
           (propInHeadCheck_sound hph) hc'
           (fun p hp => hFin p (List.mem_of_mem_head? hp)) fun p hp => by
           rcases List.mem_append.mp hp with hp | hp

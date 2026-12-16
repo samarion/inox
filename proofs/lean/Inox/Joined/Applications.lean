@@ -8658,7 +8658,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs s'
             (by unfold lowM at hm; simpa using (List.mem_filter.mp hm).2))
           rfl hEnv
-        obtain ⟨m, hm⟩ := Inox.Lowered.lowerC_eval hLow hCS hDS
+        obtain ⟨m, hm⟩ := Inox.Lowered.lowerC_eval hO hLow hCS hDS
           (refTruthSound_of hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT rfl hEnv)
           hbl hFS hX hc'
           (fun p hp => hFin p (List.mem_of_mem_head? hp)) fun p hp => by
