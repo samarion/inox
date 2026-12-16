@@ -69,7 +69,7 @@ theorem keeps_of_apart {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
 
 /-- The universal quantifiers that an expression of the fragment that has a value assumes are
 assumptions of the query that hold. -/
-theorem assumedAlls_hasTy {Γ : List (Id × Ty)} {env : Env} : ∀ {e : Expr} {T : Ty},
+theorem assumedAlls_hasTy (hO : O.Sound) {Γ : List (Id × Ty)} {env : Env} : ∀ {e : Expr} {T : Ty},
     HasTy D S Γ e T → ∀ {n : Int} {v : Value}, feval G O P n env e = .Ok v → ∀ f ∈ assumedAlls e,
       ∃ ps q, f = .Forall ps q ∧ Formula D S Γ f ∧ asmC G O P env ps q = some true := by
   intro e
@@ -78,13 +78,13 @@ theorem assumedAlls_hasTy {Γ : List (Id × Ty)} {env : Env} : ∀ {e : Expr} {T
     intro T h n v he f hf
     cases h with
     | @assumeAll _ x T' _ q _ hB hq hb =>
-      obtain ⟨hasm, he⟩ := Inox.FMono.feval_assume_inv he
+      obtain ⟨hasm, he⟩ := Inox.FMono.feval_assume_inv hO he
       simp only [assumedAlls, List.singleton_append, List.mem_cons] at hf
       rcases hf with rfl | hf
       · exact ⟨_, _, rfl, .forall_ hB hq, hasm⟩
       · exact ih hb he f hf
     | @assumeAlls _ ps _ q _ hl hB hn hq hb =>
-      obtain ⟨hasm, he⟩ := Inox.FMono.feval_assume_inv he
+      obtain ⟨hasm, he⟩ := Inox.FMono.feval_assume_inv hO he
       simp only [assumedAlls, List.singleton_append, List.mem_cons] at hf
       rcases hf with rfl | hf
       · exact ⟨_, _, rfl, .foralls (List.ne_nil_of_length_pos (by omega)) hB hn hq, hasm⟩
@@ -132,13 +132,13 @@ theorem assumedAlls_hasTy {Γ : List (Id × Ty)} {env : Env} : ∀ {e : Expr} {T
 
 /-- The universal quantifiers that an expression of the query that has a value assumes are
 assumptions of the query that hold. -/
-theorem assumedAlls_sound {Γ : List (Id × Ty)} {env : Env} {e e' : Expr} (h : QTy D S Γ e e') :
+theorem assumedAlls_sound (hO : O.Sound) {Γ : List (Id × Ty)} {env : Env} {e e' : Expr} (h : QTy D S Γ e e') :
     ∀ {n : Int} {v : Value}, feval G O P n env e = .Ok v → ∀ f ∈ assumedAlls e,
       ∃ ps q, f = .Forall ps q ∧ Formula D S Γ f ∧ asmC G O P env ps q = some true := by
   induction h with
   | leaf h =>
     intro n v he f hf
-    exact assumedAlls_hasTy h he f hf
+    exact assumedAlls_hasTy hO h he f hf
   | @assume p b b' hp _ ih =>
     intro n v he f hf
     rw [fevalA] at he
@@ -151,7 +151,7 @@ theorem assumedAlls_sound {Γ : List (Id × Ty)} {env : Env} {e e' : Expr} (h : 
     exact ih he f (by simpa [assumedAlls] using hf)
   | @assumeQ ps q b b' hp _ ih =>
     intro n v he f hf
-    obtain ⟨hq, he⟩ := Inox.FMono.feval_assume_inv he
+    obtain ⟨hq, he⟩ := Inox.FMono.feval_assume_inv hO he
     simp only [assumedAlls, List.singleton_append, List.mem_cons] at hf
     rcases hf with rfl | hf
     · exact ⟨ps, q, rfl, hp, hq⟩
@@ -190,7 +190,7 @@ theorem assumedAlls_sound {Γ : List (Id × Ty)} {env : Env} {e e' : Expr} (h : 
 
 /-- The bodies of the universal quantifiers that the expressions of the query that have values
 assume are those of quantifiers of the query that hold. -/
-theorem allBodies_ok {Γ : List (Id × Ty)} {env : Env} {qs : List Expr}
+theorem allBodies_ok (hO : O.Sound) {Γ : List (Id × Ty)} {env : Env} {qs : List Expr}
     (hqs : ∀ q ∈ qs, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v) :
     ∀ a ∈ allBodies D S Γ qs, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
@@ -199,7 +199,7 @@ theorem allBodies_ok {Γ : List (Id × Ty)} {env : Env} {qs : List Expr}
   simp only [allBodies, List.mem_flatMap, List.mem_filterMap] at ha
   obtain ⟨q, hq, f, hf, ha⟩ := ha
   obtain ⟨⟨q', hq'⟩, n, v, hv⟩ := hqs q hq
-  obtain ⟨ps, b, rfl, hF, hasm⟩ := assumedAlls_sound hq' hv f hf
+  obtain ⟨ps, b, rfl, hF, hasm⟩ := assumedAlls_sound hO hq' hv f hf
   cases hF with
   | leaf h => cases h
   | @forall_ x T b' hB hb =>
@@ -3111,7 +3111,7 @@ theorem holds_reachedCovered0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW
     fun q hq => lamClos_of hq (hLc q hq) hA.2.1 hcodes
   have hM := ctx_of hty hA honly hsub hsat hbase
     (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
-    (by subst hSr hΓr; exact allBodies_ok hqs)
+    (by subst hSr hΓr; exact allBodies_ok hO hqs)
   have hJ := inv_callsL hO hTW hty hS hP hEnv rfl hSr hE hM hLcM
   have hok : ∀ φ, (guardedEq (funEqs r) (guardedCallsL r (dataOf r) Lc) φ ||
       (pathsOf r).assumed (dataOf r) (sigsR r) (guardedCallsL r (dataOf r) Lc) φ ||
@@ -3582,7 +3582,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
           · subst hDr hSr hΓr
             have hM := ctx_of hty hG.1 hG.2.1 hsub hsat hbase
               (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
-              (allBodies_ok hqs)
+              (allBodies_ok hO hqs)
             have hJ := inv_guardedCalls hO hTW hty hS hP hEnv rfl rfl hE hM
             exact refinedA_sound hO hTW hty hS hP hEnv hM hJ hRa (List.mem_filter.mp hc).2
       rcases List.mem_append.mp hc with hc | hc
@@ -3629,7 +3629,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       · subst hDr hSr hΓr
         have hM := ctx_of hty hG.1 hG.2.1 hsub hsat hbase
           (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
-          (allBodies_ok hqs)
+          (allBodies_ok hO hqs)
         have hJ := inv_guardedCalls hO hTW hty hS hP hEnv rfl rfl hE hM
         exact closHoldClauses_sound hO hTW hty hS hP hEnv hM hJ hE hLcM hLc hG.1.2.1 hG.2.2 c hc
       rcases List.mem_append.mp hc with hc | hc
@@ -3715,7 +3715,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     · subst hDr hSr hΓr
       have hM := ctx_of hty hG.1 hG.2.1 hsub hsat hbase
         (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
-        (allBodies_ok hqs)
+        (allBodies_ok hO hqs)
       exact typedFn_sound hty hsat.1
         (fun st hst t ht => hsat.2 _ (hsub (clause_mem_extend hst ht)))
         (fun st hs he => hG.2.1 st hs (Or.inl he)) hM.defs hK
