@@ -47,7 +47,7 @@ variable {O : Oracle} {Ps : Program} {S : LSig} {C : Codes}
 
 /-- The function values of the code kind of `g`: the values of the type `Tg g`. -/
 def TypedCd (O : Oracle) (Ps : Program) (env : Env) (Tg : Id → Option Ty) : Id → Value → Prop :=
-  fun g w => ∃ T, Tg g = some T ∧ Typed O Ps env w T
+  fun g w => ∃ T, Tg g = some T ∧ Typed O Ps lvl env w T
 
 /-- The kind `e` of elements, keys or values is the kind of the values of the type `U`. -/
 inductive KE (D : Id → Prop) (Ta : Id → List Ty) : EK → Ty → Prop where
@@ -537,7 +537,7 @@ include hO
 
 /-- A typed tuple is a tuple of typed components. -/
 theorem typed_tuple {env : Env} {r : Value} {Ts : List Ty}
-    (h : Typed O Ps env r (.TupleType Ts)) :
+    (h : Typed O Ps lvl env r (.TupleType Ts)) :
     ∃ vs, r = .TupleV vs ∧ O.WF (.have_types Ps lvl env vs Ts) ∧
       O.have_types Ps lvl env vs Ts = true := by
   obtain ⟨hw, ht⟩ := h
@@ -556,7 +556,7 @@ the resolved type arguments, of fields typed at the parameters of the constructo
 where the type parameters of `s` are bound to the type arguments. -/
 theorem typed_adt {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty}
     (hD : DataKinds Ps S Tg D Ta) {env : Env} {r : Value} {s : Id} {args : List Ty} (hs : D s)
-    (h : Typed O Ps env r (.ADTType s args)) :
+    (h : Typed O Ps lvl env r (.ADTType s args)) :
     ∃ c vs ks c' fields tparams, r = .ADTV c (erase_all (O.resolve_all (env_types env) args)) vs ∧
       S.kinds c = some (s, erase_all (Ta s), ks) ∧ S.ctors c = some c' ∧
       KPf Tg D Ta (bindS tparams (Ta s)) ks fields ∧
@@ -594,7 +594,7 @@ theorem typed_adt {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty
 /-- A typed value at a type parameter is typed at the type it is bound to. -/
 theorem typed_tparam {env : Env} {r : Value} {x y : Id} {t : Ty} {uenv : List TypeBinding}
     (hl : lookup_type (env_types env) x = some (.TypeBinding y t uenv))
-    (h : Typed O Ps env r (.TypeParameter x)) : Typed O Ps (.Env uenv []) r t := by
+    (h : Typed O Ps lvl env r (.TypeParameter x)) : Typed O Ps lvl (.Env uenv []) r t := by
   obtain ⟨hw, ht⟩ := h
   have ht' := ht
   rw [hO.has_type _ _ _ _ _ hw] at ht'
@@ -608,7 +608,7 @@ theorem typed_plain {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List 
     (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Ta) {env0 : Env}
     {σ : Id → Option Ty} {k : LK} {T : Ty} {env : Env} {r : Value}
     (hE : ER O (KP Tg D Ta) σ (env_types env)) (hk : KP Tg D Ta σ k T)
-    (h : Typed O Ps env r T) : Has S.kinds (TypedCd O Ps env0 Tg) k r ∧ ∃ r', VR S.ctors C r r' := by
+    (h : Typed O Ps lvl env r T) : Has S.kinds (TypedCd O Ps env0 Tg) k r ∧ ∃ r', VR S.ctors C r r' := by
   cases hk with
   | int =>
     obtain ⟨hw, ht⟩ := h
@@ -686,7 +686,7 @@ decreasing_by
     | (apply Prod.Lex.right; apply Prod.Lex.left; simp only [env_types]; omega)
     | (apply Prod.Lex.right; apply Prod.Lex.right; simp <;> omega)
 
-/-- Typed values of types of the kinds `ks` of `KP` are of these kinds and have lowerings. -/
+/-- Typed values of lvl types of the kinds `ks` of `KP` are of these kinds and have lowerings. -/
 theorem typed_plains {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty} (hF : FunTys Tg)
     (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Ta) {env0 : Env}
     {σ : Id → Option Ty} {ks : List LK} {Ts : List Ty} {env : Env} {vs : List Value}
@@ -719,7 +719,7 @@ decreasing_by
     | (apply Prod.Lex.right; apply Prod.Lex.left; simp only [env_types]; omega)
     | (apply Prod.Lex.right; apply Prod.Lex.right; simp <;> omega)
 
-/-- Typed fields of parameters of types of the kinds `ks` of `KP` are of these kinds and have
+/-- Typed fields of lvl parameters of types of the kinds `ks` of `KP` are of these kinds and have
 lowerings. -/
 theorem typed_fields {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty} (hF : FunTys Tg)
     (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Ta) {env0 : Env}
@@ -761,7 +761,7 @@ end
 /-- The elements of a typed set are typed. -/
 theorem typed_all {env : Env} {U : Ty} : ∀ {xs : List Value},
     O.WF (.all_have_type Ps lvl env xs U) → O.all_have_type Ps lvl env xs U = true →
-    ∀ x ∈ xs, Typed O Ps env x U
+    ∀ x ∈ xs, Typed O Ps lvl env x U
   | [], _, _, _, hx => nomatch hx
   | v :: xs, hw, h, x, hx => by
     have h' := h
@@ -777,7 +777,7 @@ theorem typed_all {env : Env} {U : Ty} : ∀ {xs : List Value},
 /-- The keys and the values of a typed map are typed. -/
 theorem typed_entries {env : Env} {U W : Ty} : ∀ {xs : List MapEntry},
     O.WF (.map_has_type Ps lvl env xs U W) → O.map_has_type Ps lvl env xs U W = true →
-    ∀ a b, MapEntry.MapEntry a b ∈ xs → Typed O Ps env a U ∧ Typed O Ps env b W
+    ∀ a b, MapEntry.MapEntry a b ∈ xs → Typed O Ps lvl env a U ∧ Typed O Ps lvl env b W
   | [], _, _, _, _, hx => nomatch hx
   | .MapEntry k w :: xs, hw, h, a, b, hx => by
     obtain ⟨hw1, hw2⟩ := hO.wf_map_head hw h
@@ -789,8 +789,8 @@ theorem typed_entries {env : Env} {U W : Ty} : ∀ {xs : List MapEntry},
     · exact typed_entries hw3 h'.2 a b hx
 
 /-- A typed set is a set of typed elements. -/
-theorem typed_set {env : Env} {r : Value} {U : Ty} (h : Typed O Ps env r (.SetType U)) :
-    ∃ A xs, r = .SetV A xs ∧ ∀ x ∈ xs, Typed O Ps env x U := by
+theorem typed_set {env : Env} {r : Value} {U : Ty} (h : Typed O Ps lvl env r (.SetType U)) :
+    ∃ A xs, r = .SetV A xs ∧ ∀ x ∈ xs, Typed O Ps lvl env x U := by
   obtain ⟨hw, ht⟩ := h
   have ht' := ht
   rw [hO.has_type _ _ _ _ _ hw] at ht'
@@ -802,9 +802,9 @@ theorem typed_set {env : Env} {r : Value} {U : Ty} (h : Typed O Ps env r (.SetTy
   exact ⟨A, xs, rfl, typed_all hO hwa ht'.2.1⟩
 
 /-- A typed map is a map of typed keys, values and default. -/
-theorem typed_map {env : Env} {r : Value} {U W : Ty} (h : Typed O Ps env r (.MapType U W)) :
-    ∃ A B xs d, r = .MapV A B xs d ∧ Typed O Ps env d W ∧
-      ∀ a b, MapEntry.MapEntry a b ∈ xs → Typed O Ps env a U ∧ Typed O Ps env b W := by
+theorem typed_map {env : Env} {r : Value} {U W : Ty} (h : Typed O Ps lvl env r (.MapType U W)) :
+    ∃ A B xs d, r = .MapV A B xs d ∧ Typed O Ps lvl env d W ∧
+      ∀ a b, MapEntry.MapEntry a b ∈ xs → Typed O Ps lvl env a U ∧ Typed O Ps lvl env b W := by
   obtain ⟨hw, ht⟩ := h
   have ht' := ht
   rw [hO.has_type _ _ _ _ _ hw] at ht'
@@ -831,7 +831,7 @@ theorem pw_exists {R : Value → Value → Prop} : ∀ {xs : List Value},
 /-- A typed element of a type of the kind `e` is of that kind and has a lowering. -/
 theorem typed_elem {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty}
     (hF : FunTys Tg) (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Ta) :
-    ∀ {e : EK} {U : Ty}, KE D Ta e U → ∀ {r : Value}, Typed O Ps env r U →
+    ∀ {e : EK} {U : Ty}, KE D Ta e U → ∀ {r : Value}, Typed O Ps lvl env r U →
       Has S.kinds (TypedCd O Ps env Tg) e.lk r ∧ ∃ r', VE S.ctors C e r r'
   | _, _, .int, r, ⟨hw, ht⟩ => by
     rw [hO.has_type _ _ _ _ _ hw] at ht
@@ -876,7 +876,7 @@ mutual
 /-- A typed value of a type of the kind `k` is of that kind and has a lowering. -/
 theorem typed_kind {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty} (hF : FunTys Tg)
     (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Ta) :
-    ∀ {k : LK} {T : Ty}, KT Tg D Ta k T → ∀ {r : Value}, Typed O Ps env r T →
+    ∀ {k : LK} {T : Ty}, KT Tg D Ta k T → ∀ {r : Value}, Typed O Ps lvl env r T →
       Has S.kinds (TypedCd O Ps env Tg) k r ∧ ∃ r', VK S.ctors C k r r'
   | _, _, .int, r, ⟨hw, ht⟩ => by
     rw [hO.has_type _ _ _ _ _ hw] at ht
@@ -936,7 +936,7 @@ theorem typed_kind {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : I
     exact ⟨.map (fun a b hm => (hk a b hm).1) (fun a b hm => (hw a b hm).1) hhd,
       .MapV A B zs d', hz, hd'⟩
 
-/-- Typed values of types of the kinds `ks` are of these kinds and have lowerings. -/
+/-- Typed values of lvl types of the kinds `ks` are of these kinds and have lowerings. -/
 theorem typed_kinds {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty} (hF : FunTys Tg)
     (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Ta) :
     ∀ {ks : List LK} {Ts : List Ty}, KTs Tg D Ta ks Ts → ∀ {vs : List Value},

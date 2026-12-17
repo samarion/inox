@@ -122,11 +122,11 @@ theorem capture_e0 : capture e0 L = e0 := by
   simp [e0, L, A, capture, trim_vars, sort_bindings, insert_binding, occurs_free, occurs_free_exprs, mem_id]
 
 /-- The four questions of the cycle. -/
-def Cyc (P : Program) (q : Question) : Prop :=
+def Cyc (P : Program) (lvl : Int) (q : Question) : Prop :=
   q = .prop_holds P lvl e0 L ∨ q = .fails P lvl e0 A ∨ q = .prop_fails P lvl e0 L ∨ q = .holds P lvl e0 A
 
 theorem cyc_step (P : Program) :
-    ∀ q, Cyc P q → ∃ r, Cyc P r ∧ ∀ qa, O.rhsWith qa q = qa r := by
+    ∀ q, Cyc P lvl q → ∃ r, Cyc P lvl r ∧ ∀ qa, O.rhsWith qa q = qa r := by
   intro q hq
   rcases hq with rfl | rfl | rfl | rfl
   · exact ⟨_, .inr (.inl rfl), fun qa => by simp only [Oracle.rhsWith, capture_e0]; simp [L]⟩

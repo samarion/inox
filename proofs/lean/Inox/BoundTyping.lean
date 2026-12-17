@@ -392,7 +392,7 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
   · exact .inl ⟨id, fun r => .inl rfl, fun qa => rfl⟩
   have hid : ∀ r, BRel r (id r) := fun r => .inl rfl
   cases q with
-  | has_type P env v T =>
+  | has_type P lvl env v T =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
     subst ht
@@ -476,7 +476,7 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
         resolve_all_ground hO t2 (rfl : tysGround [] = true), e1, e2]
     | RefinementType _ _ _ | PropType | PiType _ _ | SigmaType _ _ =>
       simp [tsubst, tyClosed] at hc
-  | has_shape P env v T =>
+  | has_shape P lvl env v T =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
     subst ht
@@ -539,7 +539,7 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
         resolve_all_ground hO t2 (rfl : tysGround [] = true)]
     | RefinementType _ _ _ | PropType | PiType _ _ | SigmaType _ _ =>
       simp [tsubst, tyClosed] at hc
-  | have_types P env vs ts =>
+  | have_types P lvl env vs ts =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
     subst ht
@@ -558,7 +558,7 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
             .have_types P lvl (.Env t2 w2) vs (tsubsts σ ts) :=
           gb_of (by simp [CQ, substQ, hc.2]) rfl
         simp only [tsubsts, Oracle.rhsWith, Function.comp, e1, e2]
-  | have_shapes P env vs ts =>
+  | have_shapes P lvl env vs ts =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
     subst ht
@@ -577,7 +577,7 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
             .have_shapes P lvl (.Env t2 w2) vs (tsubsts σ ts) :=
           gb_of (by simp [CQ, substQ, hc.2]) rfl
         simp only [tsubsts, Oracle.rhsWith, Function.comp, e1, e2]
-  | all_have_type P env vs T =>
+  | all_have_type P lvl env vs T =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
     subst ht
@@ -592,7 +592,7 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       have e2 : gb σ tenv t2 w2 (.all_have_type P lvl (.Env tenv w) vs T) =
           .all_have_type P lvl (.Env t2 w2) vs (tsubst σ T) := gb_of (by simp [CQ, substQ, hc]) rfl
       simp only [Oracle.rhsWith, Function.comp, e1, e2]
-  | all_have_shape P env vs T =>
+  | all_have_shape P lvl env vs T =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
     subst ht
@@ -607,7 +607,7 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       have e2 : gb σ tenv t2 w2 (.all_have_shape P lvl (.Env tenv w) vs T) =
           .all_have_shape P lvl (.Env t2 w2) vs (tsubst σ T) := gb_of (by simp [CQ, substQ, hc]) rfl
       simp only [Oracle.rhsWith, Function.comp, e1, e2]
-  | bag_has_type P env xs T =>
+  | bag_has_type P lvl env xs T =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
     subst ht
@@ -623,7 +623,7 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       have e2 : gb σ tenv t2 w2 (.bag_has_type P lvl (.Env tenv w) xs T) =
           .bag_has_type P lvl (.Env t2 w2) xs (tsubst σ T) := gb_of (by simp [CQ, substQ, hc]) rfl
       simp only [Oracle.rhsWith, Function.comp, e1, e2]
-  | bag_has_shape P env xs T =>
+  | bag_has_shape P lvl env xs T =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
     subst ht
@@ -639,7 +639,7 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       have e2 : gb σ tenv t2 w2 (.bag_has_shape P lvl (.Env tenv w) xs T) =
           .bag_has_shape P lvl (.Env t2 w2) xs (tsubst σ T) := gb_of (by simp [CQ, substQ, hc]) rfl
       simp only [Oracle.rhsWith, Function.comp, e1, e2]
-  | map_has_type P env xs T U =>
+  | map_has_type P lvl env xs T U =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
     subst ht
@@ -658,7 +658,7 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
           .map_has_type P lvl (.Env t2 w2) xs (tsubst σ T) (tsubst σ U) :=
         gb_of (by simp [CQ, substQ, hc.1, hc.2]) rfl
       simp only [Oracle.rhsWith, Function.comp, e1, e2, e3]
-  | map_has_shape P env xs T U =>
+  | map_has_shape P lvl env xs T U =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
     subst ht
@@ -677,7 +677,7 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
           .map_has_shape P lvl (.Env t2 w2) xs (tsubst σ T) (tsubst σ U) :=
         gb_of (by simp [CQ, substQ, hc.1, hc.2]) rfl
       simp only [Oracle.rhsWith, Function.comp, e1, e2, e3]
-  | function_has_type P env f ts u =>
+  | function_has_type P lvl env f ts u =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
     subst ht
@@ -710,7 +710,7 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       gb_of (by simp [CQ, substQ, hc.2]) rfl
     simp only [Oracle.rhsWith, Function.comp, es, eh, et, eht, et', eu']
     simp (disch := (intros; simp [gb, CQ, substQ, tysOf])) only [apply_with_comp]
-  | function_has_shape P env f ts u =>
+  | function_has_shape P lvl env f ts u =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
     subst ht
@@ -725,7 +725,7 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       gb_of (by simp [CQ, substQ, hc.2]) rfl
     simp only [Oracle.rhsWith, Function.comp, es, eh]
     simp (disch := (intros; simp [gb, CQ, substQ, tysOf])) only [apply_with_comp]
-  | function_terminates P env f ts =>
+  | function_terminates P lvl env f ts =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
     subst ht
@@ -740,7 +740,7 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
     · rfl
     · simp only [Oracle.rhsWith, Function.comp, et]
       simp (disch := (intros; simp [gb, CQ, substQ, tysOf])) only [apply_with_comp]
-  | invariant_holds P f args t v =>
+  | invariant_holds P lvl f args t v =>
     simp only [CQ, substQ, List.isEmpty_iff] at hc
     have : args = [] := List.eq_nil_of_length_eq_zero (by rw [← tsubsts_length σ args, hc]; rfl)
     subst this
@@ -904,7 +904,7 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
   · exact .inl fun qa => ⟨id, fun r => .inl rfl, rfl⟩
   have hid : ∀ r, BRel (id r) r := fun r => .inl rfl
   cases q with
-  | has_type P env v T =>
+  | has_type P lvl env v T =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
     subst ht
@@ -1026,7 +1026,7 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
         resolve_all_ground hO t2 (rfl : tysGround [] = true), e1, e2]
     | RefinementType _ _ _ | PropType | PiType _ _ | SigmaType _ _ =>
       simp [tsubst, tyClosed] at hc
-  | has_shape P env v T =>
+  | has_shape P lvl env v T =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
     subst ht
@@ -1118,7 +1118,7 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
         resolve_all_ground hO t2 (rfl : tysGround [] = true)]
     | RefinementType _ _ _ | PropType | PiType _ _ | SigmaType _ _ =>
       simp [tsubst, tyClosed] at hc
-  | have_types P env vs ts =>
+  | have_types P lvl env vs ts =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
     subst ht
@@ -1135,7 +1135,7 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
             (.have_types P lvl (.Env tenv w) vs ts) id),
           hone_rel (by rrel) (hone_rel (by rrel) hid), ?_⟩
         simp (disch := simp) only [tsubsts, Oracle.rhsWith, Function.comp, hone_of, hone_ne]
-  | have_shapes P env vs ts =>
+  | have_shapes P lvl env vs ts =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
     subst ht
@@ -1152,7 +1152,7 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
             (.have_shapes P lvl (.Env tenv w) vs ts) id),
           hone_rel (by rrel) (hone_rel (by rrel) hid), ?_⟩
         simp (disch := simp) only [tsubsts, Oracle.rhsWith, Function.comp, hone_of, hone_ne]
-  | all_have_type P env vs T =>
+  | all_have_type P lvl env vs T =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
     subst ht
@@ -1166,7 +1166,7 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
           (.all_have_type P lvl (.Env tenv w) vs T) id),
         hone_rel (by rrel) (hone_rel (by rrel) hid), ?_⟩
       simp (disch := simp) only [Oracle.rhsWith, Function.comp, hone_of, hone_ne]
-  | all_have_shape P env vs T =>
+  | all_have_shape P lvl env vs T =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
     subst ht
@@ -1180,7 +1180,7 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
           (.all_have_shape P lvl (.Env tenv w) vs T) id),
         hone_rel (by rrel) (hone_rel (by rrel) hid), ?_⟩
       simp (disch := simp) only [Oracle.rhsWith, Function.comp, hone_of, hone_ne]
-  | bag_has_type P env xs T =>
+  | bag_has_type P lvl env xs T =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
     subst ht
@@ -1195,7 +1195,7 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
           (.bag_has_type P lvl (.Env tenv w) xs T) id),
         hone_rel (by rrel) (hone_rel (by rrel) hid), ?_⟩
       simp (disch := simp) only [Oracle.rhsWith, Function.comp, hone_of, hone_ne]
-  | bag_has_shape P env xs T =>
+  | bag_has_shape P lvl env xs T =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
     subst ht
@@ -1210,7 +1210,7 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
           (.bag_has_shape P lvl (.Env tenv w) xs T) id),
         hone_rel (by rrel) (hone_rel (by rrel) hid), ?_⟩
       simp (disch := simp) only [Oracle.rhsWith, Function.comp, hone_of, hone_ne]
-  | map_has_type P env xs T U =>
+  | map_has_type P lvl env xs T U =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
     subst ht
@@ -1244,7 +1244,7 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
         · rw [hone_of, hone_ne (Ne.symm he), hone_of]
           simp (disch := simp) only [hone_ne, hone_of, id]
           cases hk : qa (.has_type P lvl (.Env tenv w) k T) <;> simp [he, hk]
-  | map_has_shape P env xs T U =>
+  | map_has_shape P lvl env xs T U =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
     subst ht
@@ -1277,7 +1277,7 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
         · rw [hone_of, hone_ne (Ne.symm he), hone_of]
           simp (disch := simp) only [hone_ne, hone_of, id]
           cases hk : qa (.has_shape P lvl (.Env tenv w) k T) <;> simp [he, hk]
-  | function_has_type P env f ts u =>
+  | function_has_type P lvl env f ts u =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
     subst ht
@@ -1336,7 +1336,7 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
     simp only [Oracle.rhsWith, Function.comp, erase_bounds σ hc.1, erase_bound σ hc.2,
       erase_all_closed hc.1, erase_closed hc.2, es, eh, et, eu]
     simp (disch := (intros; simp [hinv])) only [apply_with_comp]
-  | function_has_shape P env f ts u =>
+  | function_has_shape P lvl env f ts u =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
     subst ht
@@ -1361,7 +1361,7 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       fun r => (hinv_ne (by fne)).trans (hinv_of (by finj) id r)
     simp only [Oracle.rhsWith, Function.comp, es, eh]
     simp (disch := (intros; simp [hinv])) only [apply_with_comp]
-  | function_terminates P env f ts =>
+  | function_terminates P lvl env f ts =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
     subst ht
@@ -1378,7 +1378,7 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
     · rfl
     · simp only [Oracle.rhsWith, Function.comp, et]
       simp (disch := (intros; simp [hinv])) only [apply_with_comp]
-  | invariant_holds P f args t v =>
+  | invariant_holds P lvl f args t v =>
     simp only [CQ, substQ, List.isEmpty_iff] at hc
     have : args = [] := List.eq_nil_of_length_eq_zero (by rw [← tsubsts_length σ args, hc]; rfl)
     subst this

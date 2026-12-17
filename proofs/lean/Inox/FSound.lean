@@ -278,19 +278,19 @@ theorem fapply_sound_with {A : Asm} {O : Oracle} {qa : Question → Bool} {P : P
 of the semantics: that of an evaluation in which the assumed propositions hold. -/
 theorem feval_sound {A : Asm} {O : Oracle} {P : Program} {n : Int} {env : Env} {e : Expr}
     {v : Value} (h : fevalA A noGraph O P n env e = .Ok v) : eval O P .Unguarded n env e = .Ok v := by
-  have := feval_sound_with (qa := O.answer) (g := false) (fun h => nomatch h) h
+  have := feval_sound_with (qa := O.answer) (g := .Unguarded) (fun h => by simp [guarded] at h) h
   rwa [eval_with_answer] at this
 
 theorem fcall_sound {A : Asm} {O : Oracle} {P : Program} {n : Int} {f : Id} {tps : List Ty}
     {tenv : List TypeBinding} {vs : List Value} {v : Value}
     (h : fcallA A noGraph O P n f tps tenv vs = .Ok v) : call O P .Unguarded n f tps tenv vs = .Ok v := by
-  have := fcall_sound_with (qa := O.answer) (g := false) (fun h => nomatch h) h
+  have := fcall_sound_with (qa := O.answer) (g := .Unguarded) (fun h => by simp [guarded] at h) h
   rwa [call_with_answer'] at this
 
 theorem fapply_sound {A : Asm} {O : Oracle} {P : Program} {n : Int} {f : Value}
     {vs : List Value} {v : Value} (h : fapplyA A noGraph O P n f vs = .Ok v) :
     apply O P .Unguarded n f vs = .Ok v := by
-  have := fapply_sound_with (qa := O.answer) (g := false) (fun h => nomatch h) h
+  have := fapply_sound_with (qa := O.answer) (g := .Unguarded) (fun h => by simp [guarded] at h) h
   rwa [apply_with_answer'] at this
 
 end Inox.FMono

@@ -1024,7 +1024,7 @@ mutual
 /-- Values of one type, in one environment, have sets of bases of one erasure where the kind `k`
 has sets. -/
 theorem kb_ba {env : Env} : ∀ {k : LK} {T : Ty}, KB k T → ∀ {v w : Value},
-    Typed O Ps env v T → Typed O Ps env w T → BA k v w
+    Typed O Ps lvl env v T → Typed O Ps lvl env w T → BA k v w
   | _, _, .free h, v, w, _, _ => ba_free h v w
   | _, _, .set, v, w, ⟨hw1, ht1⟩, ⟨hw2, ht2⟩ => by
     rw [hO.has_type _ _ _ _ _ hw1] at ht1

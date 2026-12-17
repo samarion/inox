@@ -122,7 +122,7 @@ theorem Oracle.TypingWF.length_of_open (hT : O.TypingWF P') {P : Program} {env :
     (h : O.WFC (.params_have_types P lvl env vs ps) → O.params_have_types P lvl env vs ps = true) :
     vs.length = ps.length :=
   Classical.byContradiction fun hne => by
-    have hd := hT.detC_of_det (Oracle.det_pht_false_of_length (O := O) (P := P) (env := env) hne)
+    have hd := hT.detC_of_det (Oracle.det_pht_false_of_length (O := O) (P := P) (lvl := lvl) (env := env) hne)
     have := h ⟨_, hd⟩
     rw [show O.params_have_types P lvl env vs ps = false from hT.detC _ _ hd] at this
     cases this

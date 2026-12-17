@@ -273,7 +273,8 @@ theorem eval_agree_step (h : O.AgreeTo O' n)
         h.resolve, h.resolve_all, h.ve, h.sc, h.sb, h.bg, h.mg, h.set_insert_eq,
         h.set_insert_all_eq, h.set_filter_eq, h.bag_set_eq, h.bag_merge_eq,
         h.bag_add_all_eq, h.map_put_eq, h.map_without_eq, h.map_take_eq,
-        call_agree hpred, apply_agree hpred, construct_agree h hpred, Bool.false_eq_true, dite_false]
+        call_agree hpred, apply_agree hpred, construct_agree h hpred, Bool.false_eq_true, dite_false, guarded]
+    all_goals try (simp only [guarded, Bool.false_eq_true, ↓reduceDIte]; done)
     -- an uninterpreted call evaluates the body of its interpretation below the fuel
     split <;> first | rfl | (split; rfl; simp only [hpred (by omega)])
 
@@ -790,31 +791,31 @@ def mkOracle (C : Program → Int → Id → List Ty → List Value → Result V
   resolve := resolveT
   resolve_params := resolveP
   resolve_all := resolveA
-  has_type := fun _ _ _ _ => false
-  holds := fun _ _ _ => false
-  assumption_holds := fun _ _ _ => false
-  assumption_fails := fun _ _ _ => false
-  invariant_holds := fun _ _ _ _ _ => false
-  function_has_type := fun _ _ _ _ _ => false
-  pi_has_type := fun _ _ _ _ _ => false
-  function_terminates := fun _ _ _ _ => false
-  pi_terminates := fun _ _ _ _ => false
-  sigma_has_type := fun _ _ _ _ _ => false
-  have_types := fun _ _ _ _ => false
-  params_have_types := fun _ _ _ _ => false
-  all_have_type := fun _ _ _ _ => false
-  bag_has_type := fun _ _ _ _ => false
-  map_has_type := fun _ _ _ _ _ => false
-  has_shape := fun _ _ _ _ => false
-  function_has_shape := fun _ _ _ _ _ => false
-  have_shapes := fun _ _ _ _ => false
-  all_have_shape := fun _ _ _ _ => false
-  bag_has_shape := fun _ _ _ _ => false
-  map_has_shape := fun _ _ _ _ _ => false
-  prop_holds := fun _ _ _ => false
-  prop_fails := fun _ _ _ => false
-  fails := fun _ _ _ => false
-  ext_equal := fun _ _ _ => false
+  has_type := fun _ _ _ _ _ => false
+  holds := fun _ _ _ _ => false
+  assumption_holds := fun _ _ _ _ => false
+  assumption_fails := fun _ _ _ _ => false
+  invariant_holds := fun _ _ _ _ _ _ => false
+  function_has_type := fun _ _ _ _ _ _ => false
+  pi_has_type := fun _ _ _ _ _ _ => false
+  function_terminates := fun _ _ _ _ _ => false
+  pi_terminates := fun _ _ _ _ _ => false
+  sigma_has_type := fun _ _ _ _ _ _ => false
+  have_types := fun _ _ _ _ _ => false
+  params_have_types := fun _ _ _ _ _ => false
+  all_have_type := fun _ _ _ _ _ => false
+  bag_has_type := fun _ _ _ _ _ => false
+  map_has_type := fun _ _ _ _ _ _ => false
+  has_shape := fun _ _ _ _ _ => false
+  function_has_shape := fun _ _ _ _ _ _ => false
+  have_shapes := fun _ _ _ _ _ => false
+  all_have_shape := fun _ _ _ _ _ => false
+  bag_has_shape := fun _ _ _ _ _ => false
+  map_has_shape := fun _ _ _ _ _ _ => false
+  prop_holds := fun _ _ _ _ => false
+  prop_fails := fun _ _ _ _ => false
+  fails := fun _ _ _ _ => false
+  ext_equal := fun _ _ _ _ => false
 
 /-- The oracle of the custom equalities called with less than `k` of fuel: its equality calls them
 with the oracle of `k - 1`. -/
@@ -1213,7 +1214,7 @@ theorem baseCall_resp : ∀ (N : Nat) (j : Int), j.toNat = N → ∀ P f tps vs 
           ih (Min.min m (j - 1)).toNat (hlt m) _ rfl P f tps vs ws h).2.2.2.1,
         fun P m => (mk_respects_at _ P m fun f tps vs ws h =>
           ih (Min.min m (j - 1)).toNat (hlt m) _ rfl P f tps vs ws h).2.2.2.2,
-        fun _ _ _ _ _ => mk_respects_assumption _ _ _ _ _ _⟩
+        fun _ _ _ _ _ _ => mk_respects_assumption _ _ _ _ _ _⟩
     have hA : (clamped (j - 1)).AgreeTo Oracle.base (j - 1) :=
       mk_agree fun P m hm => by funext f tps vs; simp only [Int.min_eq_left hm]
     have e : ∀ vs, baseCall P j f tps vs = call (clamped (j - 1)) P .Unguarded j f tps [] vs := fun vs => by
@@ -1230,7 +1231,7 @@ theorem Oracle.base_respects : Oracle.base.Respects :=
   have h := fun P j => mk_respects_at baseCall P j (baseCall_resp _ j rfl P)
   ⟨fun P j => (h P j).1, fun P j => (h P j).2.1, fun P j => (h P j).2.2.1,
     fun P j => (h P j).2.2.2.1, fun P j => (h P j).2.2.2.2,
-    fun _ _ _ _ _ => mk_respects_assumption _ _ _ _ _ _⟩
+    fun _ _ _ _ _ _ => mk_respects_assumption _ _ _ _ _ _⟩
 
 /-! ## The oracle of the semantics -/
 

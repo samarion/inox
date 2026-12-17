@@ -24,10 +24,10 @@ variable {O : Oracle}
 /-- `qa'` answers as `qa` does, but possibly `true` to more extensional equalities. -/
 def ExtLe (qa qa' : Question → Bool) : Prop :=
   (∀ q, ¬q.IsExt → qa q = qa' q) ∧
-    ∀ P a b, qa (.ext_equal P lvl a b) = true → qa' (.ext_equal P lvl a b) = true
+    ∀ P lvl a b, qa (.ext_equal P lvl a b) = true → qa' (.ext_equal P lvl a b) = true
 
 theorem ExtLe.guard {qa qa' : Question → Bool} (h : ExtLe qa qa') : AgreeGuard qa qa' :=
-  ⟨fun _ _ _ => h.1 _ (by simp [Question.IsExt]), fun _ _ _ => h.1 _ (by simp [Question.IsExt])⟩
+  ⟨fun _ _ _ _ => h.1 _ (by simp [Question.IsExt]), fun _ _ _ _ => h.1 _ (by simp [Question.IsExt])⟩
 
 theorem all_ext_equal_with_mono {qa qa' : Question → Bool} (h : ExtLe qa qa') (P : Program) :
     ∀ xs ys, all_ext_equal_with O qa P lvl xs ys = true → all_ext_equal_with O qa' P lvl xs ys = true
@@ -36,7 +36,7 @@ theorem all_ext_equal_with_mono {qa qa' : Question → Bool} (h : ExtLe qa qa') 
   | _ :: _, [], hr => by simp [all_ext_equal_with] at hr
   | x :: xs, y :: ys, hr => by
     simp only [all_ext_equal_with, Bool.and_eq_true] at hr ⊢
-    exact ⟨h.2 _ _ _ hr.1, all_ext_equal_with_mono h P xs ys hr.2⟩
+    exact ⟨h.2 _ _ _ _ hr.1, all_ext_equal_with_mono h P xs ys hr.2⟩
 
 /-- The definition of an extensional equality reads the answers to extensional equalities only
 positively, and evaluation reads none of them. -/
@@ -58,7 +58,7 @@ theorem rhs_ext_mono {qa qa' : Question → Bool} (h : ExtLe qa qa') (P : Progra
       · exact .inl h1
       · exact .inr (.inl fun n x => by rw [← hap, ← hap]; exact h1 n x)
       · exact .inr (.inr ⟨n, x, y, ⟨h2, h3⟩,
-          h.2 _ _ _ h4⟩)
+          h.2 _ _ _ _ h4⟩)
   case TupleV.TupleV => exact all_ext_equal_with_mono h _ _ _ hr
   all_goals
     split at hr
@@ -92,7 +92,7 @@ variable {O}
 
 theorem extAns_le {S S' : Question → Prop} (h : ∀ q, S q → S' q) :
     ExtLe (extAns O S) (extAns O S') := by
-  refine ⟨fun q hq => ?_, fun P a b ha => ?_⟩
+  refine ⟨fun q hq => ?_, fun P lvl a b ha => ?_⟩
   · have : ¬ExtOpen O q := fun h => hq h.1
     simp only [extAns, this, if_false]
   · unfold extAns at ha ⊢
@@ -219,7 +219,7 @@ end Gfp
 
 /-- The oracle's answers to the extensional equalities are those of their definitions. -/
 def Oracle.ExtCoherent (O : Oracle) : Prop :=
-  ∀ P a b, O.answer (.ext_equal P lvl a b) = O.rhsWith O.answer (.ext_equal P lvl a b)
+  ∀ P lvl a b, O.answer (.ext_equal P lvl a b) = O.rhsWith O.answer (.ext_equal P lvl a b)
 
 end Inox.Semantics
 
@@ -255,17 +255,17 @@ theorem Oracle.extVariant_sound (hO : O.Sound) {P : Program} (hT : O.TypingWF P)
 /-- The variant answers the extensional equalities as their definitions do. -/
 theorem Oracle.extVariant_extCoherent {P : Program} (hT : O.TypingWF P) :
     O.extVariant.ExtCoherent := by
-  intro P a b
+  intro P lvl a b
   rw [Oracle.extVariant, Oracle.answer_withAnswers, Oracle.rhsWith_withAnswers]
   exact extCoh_coherent hT P a b
 
 theorem Oracle.extVariant_respects (hR : O.Respects) : O.extVariant.Respects := by
-  have hh : ∀ P env p, O.extVariant.assumption_holds P env p = O.assumption_holds P lvl env p :=
-    fun P env p => Oracle.extVariant_answer (q := .assumption_holds P lvl env p) (by simp [Question.IsExt])
-  have hf : ∀ P env p, O.extVariant.assumption_fails P env p = O.assumption_fails P lvl env p :=
-    fun P env p => Oracle.extVariant_answer (q := .assumption_fails P lvl env p) (by simp [Question.IsExt])
-  refine ⟨hR.value_eq, hR.set_contains, hR.subset, hR.bag_get, hR.map_get, fun P env p env2 q => ?_⟩
-  have := hR.assumption P env p env2 q
+  have hh : ∀ P lvl env p, O.extVariant.assumption_holds P lvl env p = O.assumption_holds P lvl env p :=
+    fun P lvl env p => Oracle.extVariant_answer (q := .assumption_holds P lvl env p) (by simp [Question.IsExt])
+  have hf : ∀ P lvl env p, O.extVariant.assumption_fails P lvl env p = O.assumption_fails P lvl env p :=
+    fun P lvl env p => Oracle.extVariant_answer (q := .assumption_fails P lvl env p) (by simp [Question.IsExt])
+  refine ⟨hR.value_eq, hR.set_contains, hR.subset, hR.bag_get, hR.map_get, fun P lvl env p env2 q => ?_⟩
+  have := hR.assumption P lvl env p env2 q
   simp only [respects_assumption] at this ⊢
   rw [hh, hh, hf, hf]
   exact this

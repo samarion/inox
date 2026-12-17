@@ -257,8 +257,8 @@ theorem call_with_tys {O : Oracle} {qa : Question → Bool} {P : Program} {g : G
 where the map leaves the questions of guarded evaluation alone. -/
 theorem apply_with_comp {O : Oracle} {qa : Question → Bool} {P : Program} {g : Guard}
     {H : Question → Question}
-    (h1 : ∀ P env p, H (.assumption_holds P lvl env p) = .assumption_holds P lvl env p)
-    (h2 : ∀ P env p, H (.assumption_fails P lvl env p) = .assumption_fails P lvl env p)
+    (h1 : ∀ P lvl env p, H (.assumption_holds P lvl env p) = .assumption_holds P lvl env p)
+    (h2 : ∀ P lvl env p, H (.assumption_fails P lvl env p) = .assumption_fails P lvl env p)
     (n : Int) (f : Value) (vs : List Value) :
     apply_with O (qa ∘ H) P g n f vs = apply_with O qa P g n f vs :=
   apply_with_congr' (fun _ => ⟨fun P env p => by simp [Function.comp, h1],
@@ -279,7 +279,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
   · exact ⟨id, fun r => .inl rfl, fun qa => rfl⟩
   have hid : ∀ r, TRel r (id r) := fun r => .inl rfl
   cases q with
-  | has_type P env v T =>
+  | has_type P lvl env v T =>
     obtain ⟨t, w⟩ := env
     have hg := gt_rel t t2
     simp only [CQ] at hc
@@ -343,7 +343,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
         resolve_all_closed hO t2 (rfl : tysClosed [] = true), e1, e2]
     | TypeParameter _ | RefinementType _ _ _ | PropType | PiType _ _ | SigmaType _ _ =>
       simp [tyClosed] at hc
-  | has_shape P env v T =>
+  | has_shape P lvl env v T =>
     obtain ⟨t, w⟩ := env
     have hg := gt_rel t t2
     simp only [CQ] at hc
@@ -390,7 +390,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
         resolve_all_closed hO t2 (rfl : tysClosed [] = true)]
     | TypeParameter _ | RefinementType _ _ _ | PropType | PiType _ _ | SigmaType _ _ =>
       simp [tyClosed] at hc
-  | have_types P env vs ts =>
+  | have_types P lvl env vs ts =>
     obtain ⟨t, w⟩ := env
     refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
     simp only [retys, reT]
@@ -406,7 +406,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
         have e2 : gt t t2 (.have_types P lvl (.Env t w) vs ts) = .have_types P lvl (.Env t2 w) vs ts :=
           gt_of (by simp [CQ, hc.2]) rfl
         simp only [Oracle.rhsWith, Function.comp, e1, e2]
-  | have_shapes P env vs ts =>
+  | have_shapes P lvl env vs ts =>
     obtain ⟨t, w⟩ := env
     refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
     simp only [retys, reT]
@@ -422,7 +422,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
         have e2 : gt t t2 (.have_shapes P lvl (.Env t w) vs ts) = .have_shapes P lvl (.Env t2 w) vs ts :=
           gt_of (by simp [CQ, hc.2]) rfl
         simp only [Oracle.rhsWith, Function.comp, e1, e2]
-  | all_have_type P env vs T =>
+  | all_have_type P lvl env vs T =>
     obtain ⟨t, w⟩ := env
     refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
     simp only [retys, reT]
@@ -435,7 +435,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       have e2 : gt t t2 (.all_have_type P lvl (.Env t w) vs T) = .all_have_type P lvl (.Env t2 w) vs T :=
         gt_of (by simp [CQ, hc]) rfl
       simp only [Oracle.rhsWith, Function.comp, e1, e2]
-  | all_have_shape P env vs T =>
+  | all_have_shape P lvl env vs T =>
     obtain ⟨t, w⟩ := env
     refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
     simp only [retys, reT]
@@ -448,7 +448,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       have e2 : gt t t2 (.all_have_shape P lvl (.Env t w) vs T) =
           .all_have_shape P lvl (.Env t2 w) vs T := gt_of (by simp [CQ, hc]) rfl
       simp only [Oracle.rhsWith, Function.comp, e1, e2]
-  | bag_has_type P env xs T =>
+  | bag_has_type P lvl env xs T =>
     obtain ⟨t, w⟩ := env
     refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
     simp only [retys, reT]
@@ -462,7 +462,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       have e2 : gt t t2 (.bag_has_type P lvl (.Env t w) xs T) = .bag_has_type P lvl (.Env t2 w) xs T :=
         gt_of (by simp [CQ, hc]) rfl
       simp only [Oracle.rhsWith, Function.comp, e1, e2]
-  | bag_has_shape P env xs T =>
+  | bag_has_shape P lvl env xs T =>
     obtain ⟨t, w⟩ := env
     refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
     simp only [retys, reT]
@@ -476,7 +476,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       have e2 : gt t t2 (.bag_has_shape P lvl (.Env t w) xs T) =
           .bag_has_shape P lvl (.Env t2 w) xs T := gt_of (by simp [CQ, hc]) rfl
       simp only [Oracle.rhsWith, Function.comp, e1, e2]
-  | map_has_type P env xs T U =>
+  | map_has_type P lvl env xs T U =>
     obtain ⟨t, w⟩ := env
     refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
     simp only [retys, reT]
@@ -492,7 +492,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       have e3 : gt t t2 (.map_has_type P lvl (.Env t w) xs T U) =
           .map_has_type P lvl (.Env t2 w) xs T U := gt_of (by simp [CQ, hc.1, hc.2]) rfl
       simp only [Oracle.rhsWith, Function.comp, e1, e2, e3]
-  | map_has_shape P env xs T U =>
+  | map_has_shape P lvl env xs T U =>
     obtain ⟨t, w⟩ := env
     refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
     simp only [retys, reT]
@@ -508,7 +508,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       have e3 : gt t t2 (.map_has_shape P lvl (.Env t w) xs T U) =
           .map_has_shape P lvl (.Env t2 w) xs T U := gt_of (by simp [CQ, hc.1, hc.2]) rfl
       simp only [Oracle.rhsWith, Function.comp, e1, e2, e3]
-  | function_has_type P env f ts u =>
+  | function_has_type P lvl env f ts u =>
     obtain ⟨t, w⟩ := env
     refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
     simp only [retys, reT]
@@ -527,7 +527,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
     simp only [Oracle.rhsWith, Function.comp, erase_all_closed hc.1, erase_closed hc.2, es, eh,
       et, eu]
     simp only [ea]
-  | function_has_shape P env f ts u =>
+  | function_has_shape P lvl env f ts u =>
     obtain ⟨t, w⟩ := env
     refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
     simp only [retys, reT]
@@ -540,7 +540,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
     have ea := apply_with_congr' (O := O) (P := P) (g := true) (fun _ => agree_gt t t2 qa)
     simp only [Oracle.rhsWith, Function.comp, es, eh]
     simp only [ea]
-  | function_terminates P env f ts =>
+  | function_terminates P lvl env f ts =>
     obtain ⟨t, w⟩ := env
     refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
     simp only [retys, reT]
@@ -555,7 +555,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
         (P := .Program a1 a2 a3 a4 a5 .TotalFunctions) (g := true) (fun _ => agree_gt t t2 qa)
       simp only [Oracle.rhsWith, Function.comp, et]
       simp only [ea]
-  | invariant_holds P f args t v =>
+  | invariant_holds P lvl f args t v =>
     simp only [CQ, List.isEmpty_iff] at hc
     subst hc
     refine ⟨id, hid, fun qa => ?_⟩

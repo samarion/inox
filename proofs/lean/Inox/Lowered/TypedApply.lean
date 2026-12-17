@@ -24,7 +24,7 @@ open Inox.Semantics
 
 /-- The value `v` has the type `T` in `env`, and the question is well-founded, so that
 `Oracle.Sound` gives its answer by the definition of `has_type`. -/
-def Typed (O : Oracle) (P : Program) (env : Env) (v : Value) (T : Ty) : Prop :=
+def Typed (O : Oracle) (P : Program) (lvl : Int) (env : Env) (v : Value) (T : Ty) : Prop :=
   O.WF (.has_type P lvl env v T) ∧ O.has_type P lvl env v T = true
 
 variable {O : Oracle} (hO : O.Sound)
@@ -32,8 +32,8 @@ include hO
 
 /-- A value of a refined type is a value of its base type of which the predicate holds. -/
 theorem typed_refinement {P : Program} {env : Env} {v : Value} {x : Id} {U : Ty} {p : Expr}
-    (h : Typed O P env v (.RefinementType x U p)) :
-    Typed O P env v U ∧ O.WF (.holds P lvl (env_bind env x v) p) ∧
+    (h : Typed O P lvl env v (.RefinementType x U p)) :
+    Typed O P lvl env v U ∧ O.WF (.holds P lvl (env_bind env x v) p) ∧
       O.holds P lvl (env_bind env x v) p = true := by
   obtain ⟨hw, ht⟩ := h
   have ht' := ht
@@ -42,7 +42,7 @@ theorem typed_refinement {P : Program} {env : Env} {v : Value} {x : Id} {U : Ty}
 
 /-- A typed function value is a closure. -/
 theorem typed_fn_closure {P : Program} {env : Env} {f : Value} {As : List Ty} {B : Ty}
-    (h : Typed O P env f (.FunctionType As B)) : ∃ ps b cenv, f = .ClosureV ps b cenv := by
+    (h : Typed O P lvl env f (.FunctionType As B)) : ∃ ps b cenv, f = .ClosureV ps b cenv := by
   obtain ⟨hw, ht⟩ := h
   rw [hO.has_type _ _ _ _ _ hw] at ht
   cases f <;> simp at ht
@@ -50,7 +50,7 @@ theorem typed_fn_closure {P : Program} {env : Env} {f : Value} {As : List Ty} {B
 
 /-- A typed function value of a dependent type is a closure. -/
 theorem typed_pi_closure {P : Program} {env : Env} {f : Value} {ps : List Param} {B : Ty}
-    (h : Typed O P env f (.PiType ps B)) : ∃ qs b cenv, f = .ClosureV qs b cenv := by
+    (h : Typed O P lvl env f (.PiType ps B)) : ∃ qs b cenv, f = .ClosureV qs b cenv := by
   obtain ⟨hw, ht⟩ := h
   rw [hO.has_type _ _ _ _ _ hw] at ht
   cases f <;> simp at ht
@@ -60,9 +60,9 @@ open Classical in
 /-- An application of a function value of the type `(As) => B`, at any fuel at which it has a
 value, to arguments of the types `As`, has a value of the type `B`. -/
 theorem typed_apply {P : Program} {env : Env} {f : Value} {As : List Ty} {B : Ty}
-    (h : Typed O P env f (.FunctionType As B)) {vs : List Value}
+    (h : Typed O P lvl env f (.FunctionType As B)) {vs : List Value}
     (hvs : O.have_types P lvl env vs As = true) {n : Int} {r : Value}
-    (ha : apply O P (.Guarded lvl) n f vs = .Ok r) : Typed O P env r B := by
+    (ha : apply O P (.Guarded lvl) n f vs = .Ok r) : Typed O P lvl env r B := by
   obtain ⟨ps, b, cenv, rfl⟩ := typed_fn_closure hO h
   obtain ⟨hw, ht⟩ := h
   have hfw := hO.wf_function_has_type hw ht
@@ -118,11 +118,11 @@ has a value, to arguments of the parameters `ps`, each of the type of its parame
 parameters before it bound (`params_have_types`), has a value of the type `B` with the parameters
 bound to the arguments. -/
 theorem typed_apply_pi {P : Program} {env : Env} {f : Value} {ps : List Param} {B : Ty}
-    (h : Typed O P env f (.PiType ps B)) {vs : List Value}
+    (h : Typed O P lvl env f (.PiType ps B)) {vs : List Value}
     (hvs : O.params_have_types P lvl env vs ps = true) {bs : List Binding}
     (hbs : bind_all (param_ids ps) vs = .Ok bs) {n : Int} {r : Value}
     (ha : apply O P (.Guarded lvl) n f vs = .Ok r) :
-    Typed O P (.Env (env_types env) (append_env bs (env_vars env))) r B := by
+    Typed O P lvl (.Env (env_types env) (append_env bs (env_vars env))) r B := by
   obtain ⟨qs, b, cenv, rfl⟩ := typed_pi_closure hO h
   obtain ⟨hw, ht⟩ := h
   have hfw := hO.wf_pi_has_type hw ht
@@ -141,10 +141,10 @@ theorem typed_apply_pi {P : Program} {env : Env} {f : Value} {ps : List Param} {
 /-- The result of an application of a function value of the type `(As) => {y: U | p}` to
 arguments of the types `As` is a value of `U` of which `p` holds. -/
 theorem typed_apply_refined {P : Program} {env : Env} {f : Value} {As : List Ty} {y : Id}
-    {U : Ty} {p : Expr} (h : Typed O P env f (.FunctionType As (.RefinementType y U p)))
+    {U : Ty} {p : Expr} (h : Typed O P lvl env f (.FunctionType As (.RefinementType y U p)))
     {vs : List Value} (hvs : O.have_types P lvl env vs As = true) {n : Int} {r : Value}
     (ha : apply O P (.Guarded lvl) n f vs = .Ok r) :
-    Typed O P env r U ∧ O.WF (.holds P lvl (env_bind env y r) p) ∧
+    Typed O P lvl env r U ∧ O.WF (.holds P lvl (env_bind env y r) p) ∧
       O.holds P lvl (env_bind env y r) p = true :=
   typed_refinement hO (typed_apply hO h hvs ha)
 
@@ -152,10 +152,10 @@ theorem typed_apply_refined {P : Program} {env : Env} {f : Value} {As : List Ty}
 `(As) => (As') => B` to arguments of the types `As`, then its result to arguments of the types
 `As'`, is a value of the type `B`. -/
 theorem typed_apply_curried {P : Program} {env : Env} {f : Value} {As As' : List Ty} {B : Ty}
-    (h : Typed O P env f (.FunctionType As (.FunctionType As' B))) {vs vs' : List Value}
+    (h : Typed O P lvl env f (.FunctionType As (.FunctionType As' B))) {vs vs' : List Value}
     (hvs : O.have_types P lvl env vs As = true) (hvs' : O.have_types P lvl env vs' As' = true)
     {n m : Int} {g r : Value} (ha : apply O P (.Guarded lvl) n f vs = .Ok g) (ha' : apply O P (.Guarded lvl) m g vs' = .Ok r) :
-    Typed O P env r B :=
+    Typed O P lvl env r B :=
   typed_apply hO (typed_apply hO h hvs ha) hvs' ha'
 
 end Inox.Lowered

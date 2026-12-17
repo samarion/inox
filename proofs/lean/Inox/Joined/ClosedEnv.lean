@@ -610,7 +610,7 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     ∀ q, CQ E q → O.rhsWith qa (mvQ E q) = O.rhsWith (qa ∘ fE E) q := by
   intro q hq
   cases q with
-  | has_type P env v T =>
+  | has_type P lvl env v T =>
     obtain ⟨xs, ⟨pre, rfl, hx⟩, hT⟩ := hq
     simp only [mvQ, mvEnv, dropE_append]
     cases T with
@@ -649,7 +649,7 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     | SigmaType _ _ => cases hT
     | TypeParameter a => simp [Oracle.rhsWith, env_types, lookup_type]
     | _ => simp only [Oracle.rhsWith]
-  | holds P env p =>
+  | holds P lvl env p =>
     obtain ⟨xs, ⟨pre, rfl, hx⟩, hp⟩ := hq
     simp only [mvQ, mvEnv, dropE_append, Oracle.rhsWith]
     have he : ∀ fuel, eval_with O qa P (.Guarded lvl) fuel (.Env [] (pre ++ E)) p =
@@ -658,7 +658,7 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
         (fun x hx' => by simpa only [env_vars] using lookup_pre (hx x hx')) rfl p hp
     refine decide_eq_decide.mpr (exists_congr fun fuel => exists_congr fun w => ?_)
     rw [eval_with_fE', he fuel, value_holds_fE]
-  | have_types P env vs Ts =>
+  | have_types P lvl env vs Ts =>
     obtain ⟨xs, ⟨pre, rfl, hx⟩, hT⟩ := hq
     simp only [mvQ, mvEnv, dropE_append]
     cases vs with
@@ -669,7 +669,7 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
       | cons T Ts =>
         simp only [Oracle.rhsWith, Function.comp, fE_has_type hx (hT T List.mem_cons_self),
           fE_have_types hx (fun U hU => hT U (List.mem_cons_of_mem _ hU))]
-  | params_have_types P env vs ps =>
+  | params_have_types P lvl env vs ps =>
     obtain ⟨xs, U, ⟨pre, rfl, hx⟩, hT⟩ := hq
     simp only [mvQ, mvEnv, dropE_append]
     cases vs with
@@ -688,7 +688,7 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
         have h2 := fE_params (E := E) (P := P) hx' hr vs
         simp only [List.cons_append] at h2
         simp only [Oracle.rhsWith, Function.comp, fE_has_type hx hT1, env_bind, h2]
-  | function_has_type P env f Ts U =>
+  | function_has_type P lvl env f Ts U =>
     obtain ⟨xs, ⟨pre, rfl, hx⟩, hT⟩ := hq
     simp only [mvQ, mvEnv, dropE_append]
     cases hT with
@@ -699,7 +699,7 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     try rw [apply_with_fE_eq]
     simp only [fE_have_types hx hTe, fE_has_type hx (cl_erase hU xs),
       fE_have_types hx hTs, fE_has_type hx hU, fE_hss, fE_hs, apply_with_fE, apply_with_fE']
-  | function_terminates P env f Ts =>
+  | function_terminates P lvl env f Ts =>
     obtain ⟨xs, ⟨pre, rfl, hx⟩, hT⟩ := hq
     simp only [mvQ, mvEnv, dropE_append, Oracle.rhsWith, Function.comp]
     obtain ⟨_, _, _, _, _, ft⟩ := P
@@ -708,7 +708,7 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     · refine decide_eq_decide.mpr ?_
       try rw [apply_with_fE_eq]
       simp only [fE_have_types hx hT, apply_with_fE, apply_with_fE']
-  | pi_has_type P env f ps U =>
+  | pi_has_type P lvl env f ps U =>
     obtain ⟨xs, ⟨pre, rfl, hx⟩, hT⟩ := hq
     simp only [mvQ, mvEnv, dropE_append]
     have hTe := cl_erase hT xs
@@ -733,7 +733,7 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
       simp only [List.append_assoc] at h2
       rw [h2]
     · simp [hb]
-  | pi_terminates P env f ps =>
+  | pi_terminates P lvl env f ps =>
     obtain ⟨xs, U, ⟨pre, rfl, hx⟩, hT⟩ := hq
     simp only [mvQ, mvEnv, dropE_append, Oracle.rhsWith, Function.comp]
     obtain ⟨_, _, _, _, _, ft⟩ := P
@@ -742,13 +742,13 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     · refine decide_eq_decide.mpr ?_
       try rw [apply_with_fE_eq]
       simp only [fE_params hx hT, apply_with_fE, apply_with_fE']
-  | all_have_type P env vs T =>
+  | all_have_type P lvl env vs T =>
     obtain ⟨xs, ⟨pre, rfl, hx⟩, hT⟩ := hq
     simp only [mvQ, mvEnv, dropE_append]
     cases vs with
     | nil => rfl
     | cons v vs => simp only [Oracle.rhsWith, Function.comp, fE_has_type hx hT, fE_all hx hT]
-  | bag_has_type P env xs T =>
+  | bag_has_type P lvl env xs T =>
     obtain ⟨ys, ⟨pre, rfl, hx⟩, hT⟩ := hq
     simp only [mvQ, mvEnv, dropE_append]
     cases xs with
@@ -756,7 +756,7 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     | cons b xs =>
       obtain ⟨x, n⟩ := b
       simp only [Oracle.rhsWith, Function.comp, fE_has_type hx hT, fE_bag hx hT]
-  | map_has_type P env xs T U =>
+  | map_has_type P lvl env xs T U =>
     obtain ⟨ys, ⟨pre, rfl, hx⟩, hT, hU⟩ := hq
     simp only [mvQ, mvEnv, dropE_append]
     cases xs with
@@ -765,7 +765,7 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
       obtain ⟨k, w⟩ := b
       simp only [Oracle.rhsWith, Function.comp, fE_has_type hx hT, fE_has_type hx hU,
         fE_map hx hT hU]
-  | has_shape P env v T =>
+  | has_shape P lvl env v T =>
     obtain ⟨pre, rfl, _⟩ := hq
     simp only [mvQ, mvEnv, dropE_append]
     cases T with
@@ -781,25 +781,25 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     | ADTType s args =>
       cases v <;> simp only [Oracle.rhsWith, Function.comp, env_types, fE_hss_nil hE] <;> rfl
     | _ => simp only [Oracle.rhsWith]
-  | function_has_shape P env f Ts U =>
+  | function_has_shape P lvl env f Ts U =>
     obtain ⟨pre, rfl, _⟩ := hq
     simp only [mvQ, mvEnv, dropE_append, Oracle.rhsWith]
     refine decide_eq_decide.mpr ?_
     try rw [apply_with_fE_eq]
     simp only [Function.comp, fE_hss, fE_hs, apply_with_fE, apply_with_fE']
-  | have_shapes P env vs Ts =>
+  | have_shapes P lvl env vs Ts =>
     obtain ⟨pre, rfl, _⟩ := hq
     simp only [mvQ, mvEnv, dropE_append]
     cases vs with
     | nil => cases Ts <;> rfl
     | cons v vs => cases Ts <;> simp only [Oracle.rhsWith, Function.comp, fE_hs, fE_hss]
-  | all_have_shape P env vs T =>
+  | all_have_shape P lvl env vs T =>
     obtain ⟨pre, rfl, _⟩ := hq
     simp only [mvQ, mvEnv, dropE_append]
     cases vs with
     | nil => rfl
     | cons v vs => simp only [Oracle.rhsWith, Function.comp, fE_hs, fE_ahs]
-  | bag_has_shape P env xs T =>
+  | bag_has_shape P lvl env xs T =>
     obtain ⟨pre, rfl, _⟩ := hq
     simp only [mvQ, mvEnv, dropE_append]
     cases xs with
@@ -807,7 +807,7 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     | cons b xs =>
       obtain ⟨x, n⟩ := b
       simp only [Oracle.rhsWith, Function.comp, fE_hs, fE_bhs]
-  | map_has_shape P env xs T U =>
+  | map_has_shape P lvl env xs T U =>
     obtain ⟨pre, rfl, _⟩ := hq
     simp only [mvQ, mvEnv, dropE_append]
     cases xs with
