@@ -859,11 +859,23 @@ def main (args : List String) : IO UInt32 := do
               typedFn r.fresh pI.defs r.baseLits [] t || plainSubst r.fresh CIT r.baseLits t ||
               Inox.Rules.extraRulesB r t ||
               (firstOrder && (Inox.Rules.bodyInstNI r [] true t || Inox.Rules.enablesEqB r t)) ||
-              Inox.Rules.openJunctionB r t || Inox.Rules.equalityI r eqIds t)
+              Inox.Rules.openJunctionB r t || Inox.Rules.equalityI r eqIds t ||
+              Inox.Certify.tagI r t)
           let kindsIT := (leftIT.map (·.2.1)).eraseDups
           let countsIT := kindsIT.map fun k => s!"{k} {leftIT.countP (·.2.1 == k)}"
           IO.println (s!"  rulesIT: {r.facts.length - leftIT.length} of {r.facts.length} facts covered, " ++
             s!"leaving [{", ".intercalate countsIT}]")
+          -- the facts left, by their kind and the tag of their clause
+          let tagName : Inox.ClauseTag → String
+            | some (c, role) => s!"{c}/{role}"
+            | none => "untagged"
+          let tagged := (r.facts.zip (r.kinds.zip
+              (r.tags ++ List.replicate (r.facts.length - r.tags.length) none))).filterMap
+            fun (t, (k, tag)) =>
+              if leftIT.any (·.1 == t) then some s!"{k.1} {tagName tag}" else none
+          let keysTag := tagged.eraseDups
+          IO.println (s!"  rulesTag: {tagged.length} left, " ++
+            s!"[{", ".intercalate (keysTag.map fun k => s!"{k} {tagged.count k}")}]")
       if !ok then
         if let some d := terms? then
           if let some (_, why) := appliesTr d then
