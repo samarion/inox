@@ -2024,6 +2024,25 @@ def elemKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Nat → Expr → O
     | _ => es.findSome? (dataElemOf S Γ)
   | _ + 1, _ => none
 
+/-- Whether `a` is a variable of the kind `k` in `Γ`. -/
+def varAt (Γ : Id → Option (Expr × LK)) (k : LK) : Expr → Bool
+  | .Variable x => match Γ x with
+    | some (_, k') => LK.eqB k' k
+    | none => false
+  | _ => false
+
+theorem varAt_spec {Γ : Id → Option (Expr × LK)} {k : LK} {a : Expr} (h : varAt Γ k a = true) :
+    ∃ x y, a = .Variable x ∧ Γ x = some (y, k) := by
+  unfold varAt at h
+  split at h
+  · next x =>
+    split at h
+    · next y k' hx =>
+      cases LK.eqB_eq _ _ h
+      exact ⟨x, y, rfl, hx⟩
+    · cases h
+  · cases h
+
 /-- The set `e` is built of elements that `chk` relates to those that `e'` is built of, and
 each of those of `e'` is one of these: for elements of a kind whose equality is kept, at a kind
 of sets that are related member by member. -/
@@ -2031,7 +2050,8 @@ def foldArm (S : LSig) (Γ : Id → Option (Expr × LK)) (chk : EK → Expr → 
     (e e' : Expr) : Bool :=
   match elemKindOf S Γ 100 e, flat e, flat e' with
   | some el, some es, some es' =>
-    !S.isPartial && el.ok S.eqSorts && Sub (.mset el) k && foldOk (chk el) es es'
+    (!S.isPartial || es.all (varAt Γ el.lk)) && el.ok S.eqSorts && Sub (.mset el) k &&
+      foldOk (chk el) es es'
   | _, _, _ => false
 
 /-- The wrapper of the values of an uninterpreted sort that `e` has, where it is a variable of
@@ -2253,5 +2273,32 @@ theorem pairKs_length (kk w : EK) : ∀ ps : List ExprPair, (pairKs kk w ps).len
 theorem pairArgs_length : ∀ ps : List ExprPair, (pairArgs ps).length = 2 * ps.length
   | [] => rfl
   | .ExprPair _ _ :: ps => by simp only [pairArgs, List.length_cons, pairArgs_length ps]; omega
+
+/-- The elements of a set of elements, in the order in which it evaluates them. -/
+def setArgs : Expr → Option (List Expr)
+  | .FiniteSet es _ => some es
+  | .SetAdd t a => (setArgs t).map (· ++ [a])
+  | _ => none
+
+/-- The set of elements `t` with its elements replaced by the variables `rxs`, the last first. -/
+def setFillR : Expr → List Id → Expr
+  | .SetAdd t _, x :: rxs => .SetAdd (setFillR t rxs) (.Variable x)
+  | .FiniteSet _ T, rxs => .FiniteSet (rxs.reverse.map .Variable) T
+  | e, _ => e
+
+theorem flat_setArgs : ∀ {t : Expr} {es : List Expr}, flat t = some es →
+    ∃ es2, setArgs t = some es2 ∧ ∀ x, x ∈ es2 ↔ x ∈ es
+  | .FiniteSet es T, es0, h => by
+    simp only [flat, Option.some.injEq] at h
+    subst h
+    exact ⟨es, rfl, fun _ => Iff.rfl⟩
+  | .SetAdd t a, es0, h => by
+    simp only [flat, Option.map_eq_some_iff] at h
+    obtain ⟨es1, h1, rfl⟩ := h
+    obtain ⟨es2, h2, h3⟩ := flat_setArgs h1
+    refine ⟨es2 ++ [a], by simp only [setArgs, h2, Option.map_some], fun x => ?_⟩
+    simp only [List.mem_append, List.mem_singleton, List.mem_cons, h3, List.not_mem_nil, or_false]
+    exact Or.comm
+  | .Variable _, _, h => by simp [flat] at h
 
 end Inox.Lowered
