@@ -852,7 +852,7 @@ theorem fnTyGraph_cg {L : Link} {R : InputRead} {T : Ty} {h : Id}
 /-- The types of parameters and of the result of a type of function values that `wg` applies:
 parameters of `argFnOk` and a result of `resTyOk` that is no function value. -/
 def wgOk (R : InputRead) (Ts : List Ty) (U : Ty) : Bool :=
-  Ts.all (argFnOk R.ctors R.sorts) && resTyOk U &&
+  Ts.all (argFnOk R.total R.ctors R.sorts) && resTyOk U &&
     match U with
     | .FunctionType _ _ => false
     | _ => true
@@ -874,7 +874,7 @@ result of `resTyOk` that is no function value. -/
 theorem fnTyGraph_wg {L : Link} {R : InputRead} {T : Ty} {h : Id}
     (hf : fnTyGraph (L.wg R) T = some h) :
     ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧ erase (.FunctionType Ts U) = erase T ∧
-      (∀ A ∈ Ts, argFnOk R.ctors R.sorts A = true) ∧ resTyOk U = true ∧
+      (∀ A ∈ Ts, argFnOk R.total R.ctors R.sorts A = true) ∧ resTyOk U = true ∧
       (∀ As W, U ≠ .FunctionType As W) ∧ ∃ T0, (h, T0) ∈ L.wa := by
   unfold fnTyGraph at hf
   obtain ⟨⟨T0, h0⟩, hp, rfl⟩ := Option.map_eq_some_iff.mp hf
@@ -1471,7 +1471,7 @@ def appCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
       let SD := plainDatas (dataOf r)
       S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
       (Ts.all (argL S (L.instTargs R) L.τ) ||
-        Ts.all (fun T => argL S (L.instTargs R) L.τ T || fnArg (L.cg R) T) && !R.extEq && !R.total &&
+        Ts.all (fun T => argL S (L.instTargs R) L.τ T || fnArg (L.cg R) T) && !R.extEq &&
           intOrBool (baseTy U)) &&
       SD.all (plainData (dataOf r) SD) &&
       (((freeSigs r).any fun s => s.name == g &&
@@ -1564,7 +1564,7 @@ def appCheckT (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
       let SD := plainDatas (dataOf r)
       S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
       (Ts.all (argL S (L.instTargs R) L.τ) ||
-        Ts.all (fun T => argL S (L.instTargs R) L.τ T || fnArg L.fg T) && !R.extEq && !R.total &&
+        Ts.all (fun T => argL S (L.instTargs R) L.τ T || fnArg L.fg T) && !R.extEq &&
           intOrBool (baseTy U)) &&
       SD.all (plainData (dataOf r) SD) &&
       (sigsR r).all (·.name != g) && (L.resCode g).isNone &&

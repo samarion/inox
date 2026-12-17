@@ -501,9 +501,9 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
         | some T' => tyEq 100 (plainTy T') T
         | none => true),
     (s!"the function types are read (fnTyOk): {(R.vars.filter fun (x, T) =>
-        isFnTy (R.tyOf x T) && !fnTyOk R.ctors R.sorts (R.tyOf x T)).map fun (x, T) =>
+        isFnTy (R.tyOf x T) && !fnTyOk R.total R.ctors R.sorts (R.tyOf x T)).map fun (x, T) =>
           s!"{x} : {ppT 4 (R.tyOf x T)}"}",
-      R.vars.all fun (x, T) => !isFnTy (R.tyOf x T) || fnTyOk R.ctors R.sorts (R.tyOf x T)),
+      R.vars.all fun (x, T) => !isFnTy (R.tyOf x T) || fnTyOk R.total R.ctors R.sorts (R.tyOf x T)),
     (s!"the other types are closed: {(R.vars.filter fun (x, T) =>
         !isFnTy (R.tyOf x T) && !closedIn 100 [] (R.tyOf x T)).map fun (x, T) =>
           s!"{x} : {ppT 4 (R.tyOf x T)}"}",

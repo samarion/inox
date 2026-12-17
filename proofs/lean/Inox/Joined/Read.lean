@@ -997,11 +997,15 @@ def RefHolds (O : Oracle) (R : InputRead) (env : Env) : Ty → Value → Prop
   | _, _ => True
 
 /-- An argument `x` of a parameter of the type `T` of a function value: of `T` as `OfTy` types
-it, and, where `T` is a type of function values, of its erasure as Inox types it in any
-environment of variables, which `OfTy` doesn't say of closures. -/
+it, and, where `T` is a type of function values, of the shape of its erasure as Inox gives it in
+any environment of variables, which `OfTy` doesn't say of closures, and, where the functions of
+the input are partial, of its erasure as Inox types it: under `TotalFunctions` that would ask
+that the closure have values at all the values of the erasure of its parameters' types. -/
 def ArgOf (O : Oracle) (R : InputRead) (x : Value) (T : Ty) : Prop :=
   OfTy R.ctors R.sorts T x ∧
-    (isFnTy T = true → ∀ E, O.has_type R.program (.Env [] E) x (erase T) = true)
+    (isFnTy T = true → ∀ E, (R.total = false →
+      O.has_type R.program (.Env [] E) x (erase T) = true) ∧
+        O.has_shape R.program (.Env [] E) x (erase T) = true)
 
 theorem argOf_ofTy {O : Oracle} {R : InputRead} {T : Ty} {x : Value} (h : ArgOf O R x T) :
     OfTy R.ctors R.sorts T x := h.1
@@ -2266,24 +2270,42 @@ theorem have_types_argE {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} (_hTW : O
   hO.det (det_have_types_argE hO h hT)
 
 
+theorem argTyOk0_nonFn {cs : List Constructor} {ss : List ADTSort} :
+    ∀ {T : Ty}, argTyOk0 cs ss T = true → isFnTy T = false
+  | .FunctionType _ _, h | .PiType _ _, h | .RefinementType _ _ _, h => by simp [argTyOk0] at h
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
+  | .TypeParameter _, _ | .TupleType _, _ | .SetType _, _ | .BagType _, _ | .MapType _ _, _
+  | .ADTType _ _, _ | .PropType, _ | .SigmaType _ _, _ => rfl
+
+theorem argTyOk_nonFn {cs : List Constructor} {ss : List ADTSort} {T : Ty}
+    (h : argTyOk cs ss T = true) : isFnTy T = false := by
+  cases T <;> first | rfl | (simp only [argTyOk] at h; exact argTyOk0_nonFn h)
+
+theorem argTyOkR_nonFn {cs : List Constructor} {ss : List ADTSort} {T : Ty}
+    (h : argTyOkR cs ss T = true) : isFnTy T = false := by
+  cases T <;> first | rfl | (simp only [argTyOkR, isFnTy] at h ⊢; exact argTyOk_nonFn h) |
+    (simp only [argTyOkR] at h; exact argTyOk_nonFn h)
+
 /-- The types of the parameters of a type of function values that `ArgOf` arguments are of as
 Inox types them: those of `argTyOkR`, and the types of function values. -/
-def argFnOk (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
-  argTyOkR cs ss T || isFnTy T
+def argFnOk (tot : Bool) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
+  argTyOkR cs ss T || isFnTy T && !tot
 
 theorem have_types_argOf {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {vars : List Binding} :
     ∀ {xs : List Value} {Ts : List Ty}, List.Forall₂ (ArgOf O R) xs Ts →
-      (∀ T ∈ Ts, argFnOk R.ctors R.sorts T = true) →
+      (∀ T ∈ Ts, argFnOk R.total R.ctors R.sorts T = true) →
       O.have_types R.program (.Env [] vars) xs (erase_all Ts) = true
   | [], [], .nil, _ => by simp only [erase_all]; exact hO.have_types_of_det Oracle.Det.have_types_nil
   | _ :: _, T :: _, .cons h hs, hT => by
     simp only [erase_all]
     refine hTW.have_types_cons_up hO ?_ (have_types_argOf hO hTW hs fun U hU => hT U (List.mem_cons_of_mem _ hU))
     have h1 := hT T List.mem_cons_self
-    simp only [argFnOk, Bool.or_eq_true] at h1
+    simp only [argFnOk, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at h1
     by_cases hf : isFnTy T = true
-    · exact h.2 hf vars
-    · exact has_type_argE hO hTW h.1 (h1.resolve_right hf)
+    · exact (h.2 hf vars).1 (h1.resolve_left fun h0 => by
+        have := argTyOkR_nonFn h0; rw [hf] at this; cases this).2
+    · exact has_type_argE hO hTW h.1 (h1.resolve_right fun h0 => hf h0.1)
 
 /-- A function value of a type of function values has, on arguments of the types of its
 parameters without their refinements, values of the type of its result without its
@@ -2458,6 +2480,31 @@ theorem have_shapes_ofTy {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft}
       (has_shape_ofTy_erase hO hC _ T vars (hT T List.mem_cons_self) h)
       (have_shapes_ofTy hO hC hs fun U hU => hT U (List.mem_cons_of_mem _ hU))
 
+theorem have_shapes_cons_up {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
+    {P : Program} {env : Env} {v : Value} {rest : List Value} {t : Ty} {ts : List Ty}
+    (h1 : O.has_shape P env v t = true) (h2 : O.have_shapes P env rest ts = true) :
+    O.have_shapes P env (v :: rest) (t :: ts) = true :=
+  hTW.detC (.have_shapes P env (v :: rest) (t :: ts)) _ (hTW.det_of_rhs hO fun qa hqa => by
+    simp only [Oracle.rhsWith, hqa (.has_shape P env v t) h1, hqa (.have_shapes P env rest ts) h2,
+      Bool.and_self])
+
+/-- Arguments, as `ArgOf` gives them, of types of `fieldShape` or of function values are of the
+shapes of the erasures of their types. -/
+theorem have_shapes_argOf {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hC : ctorsShape R.ctors R.sorts = true) {vars : List Binding} :
+    ∀ {xs : List Value} {Ts : List Ty}, List.Forall₂ (ArgOf O R) xs Ts →
+      (∀ T ∈ Ts, fieldShape R.sorts T = true ∨ isFnTy T = true) →
+      O.have_shapes R.program (.Env [] vars) xs (erase_all Ts) = true
+  | [], [], .nil, _ => by simp only [erase_all]; exact hO.det Oracle.Det.shapes_nil
+  | _ :: _, T :: _, .cons h hs, hT => by
+    simp only [erase_all]
+    refine have_shapes_cons_up hO hTW ?_
+      (have_shapes_argOf hO hTW hC hs fun U hU => hT U (List.mem_cons_of_mem _ hU))
+    have h1 := hT T List.mem_cons_self
+    by_cases hf : isFnTy T = true
+    · exact (h.2 hf vars).2
+    · exact hO.det (has_shape_ofTy_erase hO hC _ T vars (h1.resolve_right hf) h.1)
+
 /-- A function value of a type of function values has, on arguments of the shapes of the types
 of its parameters, values of the shape of the type of its result. -/
 theorem fht_shape {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : Env}
@@ -2474,10 +2521,10 @@ theorem fht_shape {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
 /-- The types of function values of which `ArgOf` and Inox give the arguments the same types:
 of parameters of `argTyOk`, which a type of function values may refine, or, where it is not
 dependent, of function values, and of a result of `resTyOk`. -/
-def fnTyOk (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
-  | .FunctionType Ts U => Ts.all (argFnOk cs ss) && resTyOk U ||
-    ctorsShape cs ss && Ts.all (fieldShape ss) && intOrBool (baseTy U)
-  | .PiType ps U => (param_types ps).all (argFnOk cs ss) && resTyOk U
+def fnTyOk (tot : Bool) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+  | .FunctionType Ts U => Ts.all (argFnOk tot cs ss) && resTyOk U ||
+    ctorsShape cs ss && Ts.all (fun T => fieldShape ss T || isFnTy T) && intOrBool (baseTy U)
+  | .PiType ps U => (param_types ps).all (argFnOk tot cs ss) && resTyOk U
   | _ => false
 
 theorem ofTy_res {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {vars : List Binding} {r : Value}
@@ -2564,7 +2611,7 @@ theorem pht_with {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) 
 
 /-- A function value that Inox gives a type of `fnTyOk` is of it as `FunTyped` types it. -/
 theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {T : Ty} {v : Value}
-    (hT : fnTyOk R.ctors R.sorts T = true) {E : List Binding}
+    (hT : fnTyOk R.total R.ctors R.sorts T = true) {E : List Binding}
     (h : O.has_type R.program (Env.Env [] E) v T = true) :
     FunTypedE O R E T v := by
   cases T <;> simp only [fnTyOk, Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true] at hT <;>
@@ -2581,7 +2628,7 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
             (have_types_argOf hO hTW hxs hTs)),
           fun hht => (fht_with hO hTW hf hqa ha).2.2 hht⟩
       · have hargs : O.have_shapes R.program (Env.Env [] E) xs (erase_all Ts) = true :=
-          hO.det (have_shapes_ofTy hO hC (hxs.imp fun _ _ h => h.1) hTs)
+          have_shapes_argOf hO hTW hC hxs hTs
         have hr := (fht_with hO hTW hf hqa ha).1 hargs
         rw [erase_baseTy] at hr
         refine ⟨?_, fun hht => (fht_with hO hTW hf hqa ha).2.2 hht⟩
@@ -2697,7 +2744,7 @@ def InputRead.funTysOk (R : InputRead) : Bool :=
   (R.vars.all fun (x, T) => match R.funTys.lookup x with
     | some T' => tyEq 100 (plainTy T') T
     | none => true) &&
-  (R.vars.all fun (x, T) => !isFnTy (R.tyOf x T) || fnTyOk R.ctors R.sorts (R.tyOf x T)) &&
+  (R.vars.all fun (x, T) => !isFnTy (R.tyOf x T) || fnTyOk R.total R.ctors R.sorts (R.tyOf x T)) &&
   R.vars.all fun (x, T) => isFnTy (R.tyOf x T) || closedIn 100 [] (R.tyOf x T)
 
 /-- Values of the types of the variables of the input in an environment of variables are of
