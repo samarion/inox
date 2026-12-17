@@ -423,7 +423,7 @@ theorem ftruth_offX {X : List Id} {e : Expr} (he : offX X e = true) {m : Int}
     {tys : List TypeBinding} {vs vs' : List Binding}
     (h : ∀ y, y ∉ X → lookup_var vs y = lookup_var vs' y) :
     ftruth noGraph O P lvl m (.Env tys vs) e = ftruth noGraph O P lvl m (.Env tys vs') e :=
-  (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 e (Nat.lt_succ_self _) m tys _ _
+  (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 e (Nat.lt_succ_self _) _ m tys _ _
     fun z hz => h z fun hzX => by
       have := List.all_eq_true.mp he z hzX
       rw [hz] at this; cases this

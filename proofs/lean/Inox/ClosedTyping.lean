@@ -523,7 +523,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       fun vs => gt_of (by simp [CQ, hc.1]) rfl
     have eu : ∀ r, gt t t2 (.has_type P lvl (.Env t w) r u) = .has_type P lvl (.Env t2 w) r u :=
       fun r => gt_of (by simp [CQ, hc.2]) rfl
-    have ea := apply_with_congr' (O := O) (P := P) (g := true) (fun _ => agree_gt t t2 qa)
+    have ea := apply_with_congr' (O := O) (P := P) (g := .Guarded lvl) (fun _ => agree_gt t t2 qa)
     simp only [Oracle.rhsWith, Function.comp, erase_all_closed hc.1, erase_closed hc.2, es, eh,
       et, eu]
     simp only [ea]
@@ -537,7 +537,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       fun vs => gt_of (by simp [CQ, hc.1]) rfl
     have eh : ∀ r, gt t t2 (.has_shape P lvl (.Env t w) r u) = .has_shape P lvl (.Env t2 w) r u :=
       fun r => gt_of (by simp [CQ, hc.2]) rfl
-    have ea := apply_with_congr' (O := O) (P := P) (g := true) (fun _ => agree_gt t t2 qa)
+    have ea := apply_with_congr' (O := O) (P := P) (g := .Guarded lvl) (fun _ => agree_gt t t2 qa)
     simp only [Oracle.rhsWith, Function.comp, es, eh]
     simp only [ea]
   | function_terminates P lvl env f ts =>
@@ -552,7 +552,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
     cases ft
     · rfl
     · have ea := apply_with_congr' (O := O)
-        (P := .Program a1 a2 a3 a4 a5 .TotalFunctions) (g := true) (fun _ => agree_gt t t2 qa)
+        (P := .Program a1 a2 a3 a4 a5 .TotalFunctions) (g := .Guarded lvl) (fun _ => agree_gt t t2 qa)
       simp only [Oracle.rhsWith, Function.comp, et]
       simp only [ea]
   | invariant_holds P lvl f args t v =>

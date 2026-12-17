@@ -271,7 +271,7 @@ theorem liftAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Program} (
         rcases Bool.or_eq_true_iff.mp (havq q hq) with hq' | hq'
         · rw [feval_avoids (fun x hx => lookup_append_out bs vars x
             (by rw [Inox.Scoped.bind_all_keys hbs]; exact hx)) q hq']
-        · rw [(Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).1 q (Nat.lt_succ_self _) m tys _ _
+        · rw [(Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).1 q (Nat.lt_succ_self _) _ m tys _ _
             (agree_off hq' bs vars (fun x hx => by rwa [Inox.Scoped.bind_all_keys hbs] at hx))]
       -- The conditions are `true`: an instance of the quantifier holds or fails.
       obtain ⟨K, hK⟩ : ∃ K, ∀ q ∈ qs, feval_bool noGraph O P lvl K (.Env tys vars) q = .Ok true := by
@@ -520,10 +520,10 @@ theorem forall_lift_core (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       rw [feval_avoids hlk pq.2 hq']
     · have hagr := agree_off hq' bs vars
         (fun x hx => by rwa [Inox.Scoped.bind_all_keys hbs] at hx)
-      refine ⟨(Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 pq.2 (Nat.lt_succ_self _)
+      refine ⟨(Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 pq.2 (Nat.lt_succ_self _) _
         m tys _ _ hagr, ?_⟩
       unfold feval_boolA
-      rw [(Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).1 pq.2 (Nat.lt_succ_self _)
+      rw [(Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).1 pq.2 (Nat.lt_succ_self _) _
         m tys _ _ hagr]
   obtain ⟨K, hK⟩ : ∃ K, ∀ pq ∈ pqs, ftruth noGraph O P lvl K (.Env tys vars) pq.2 = .Ok true ∧
       (pq.1 = false → feval_bool noGraph O P lvl K (.Env tys vars) pq.2 = .Ok true) := by

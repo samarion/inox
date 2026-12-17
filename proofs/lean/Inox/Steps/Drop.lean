@@ -428,7 +428,7 @@ theorem ftruth_off_mid {z : Id} {e : Expr} (h : occurs_free z e = false) {tys : 
     (B1 l : List Binding) (w : Value) (n : Int) :
     ftruth G O P lvl n (.Env tys (append_env B1 (.Binding z w :: l))) e =
       ftruth G O P lvl n (.Env tys (append_env B1 l)) e := by
-  refine (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 e (Nat.lt_succ_self _) n tys _ _ ?_
+  refine (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 e (Nat.lt_succ_self _) _ n tys _ _ ?_
   refine Inox.Local.Agree.of_trim ?_
   rw [Inox.Local.trim_eq, Inox.Local.trim_eq, Inox.FLocal.append_env_eq, Inox.FLocal.append_env_eq]
   exact tr_mid h B1 [] l
@@ -438,7 +438,7 @@ in front of the environment. -/
 theorem ftruth_off {X : List Id} {e : Expr} (h : offX X e = true) {tys : List TypeBinding}
     (bs vars : List Binding) (hk : ∀ x ∈ Inox.Scoped.bkeys bs, x ∈ X) (n : Int) :
     ftruth G O P lvl n (.Env tys (append_env bs vars)) e = ftruth G O P lvl n (.Env tys vars) e :=
-  (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 e (Nat.lt_succ_self _) n tys _ _
+  (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 e (Nat.lt_succ_self _) _ n tys _ _
     (agree_off h bs vars hk)
 
 /-- An expression in which no variable of `X` is free has the same result with bindings of `X`

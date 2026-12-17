@@ -426,7 +426,7 @@ theorem tav_transfer (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {X : Li
   unfold tav at he
   rcases Bool.or_eq_true_iff.mp he with ha | hf
   rcases Bool.or_eq_true_iff.mp ha with ho | ha
-  · rw [← (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 e (Nat.lt_succ_self _) m tys _ _
+  · rw [← (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 e (Nat.lt_succ_self _) _ m tys _ _
       fun z hz => h z fun hzX => by
         have := List.all_eq_true.mp ho z hzX
         rw [hz] at this; cases this]
@@ -478,7 +478,7 @@ def EnvInv (O : Oracle) (P : Program) (R : Expr) : Prop :=
 /-- Truth reads only the values of the free variables, in whatever order the environment binds
 them. -/
 theorem envInv (R : Expr) : EnvInv O P R := fun m tys _ _ _ hl ht => by
-  rw [← (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 R (Nat.lt_succ_self _) m tys _ _
+  rw [← (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 R (Nat.lt_succ_self _) _ m tys _ _
     fun z _ => hl z]
   exact ht
 

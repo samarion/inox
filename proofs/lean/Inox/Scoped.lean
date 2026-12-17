@@ -378,7 +378,7 @@ theorem eval_scoped (hO : O.Sound) {X : List Id} {e : Expr} (h : inScope X e = t
     {tys tys' : List TypeBinding} {vs vs' : List Binding}
     (hv : ∀ x ∈ X, lookup_var vs x = lookup_var vs' x) (v : Value) :
     eval O P (.Guarded lvl) n (.Env tys vs) e = .Ok v ↔ eval O P (.Guarded lvl) n (.Env tys' vs') e = .Ok v := by
-  have := eval_with_scoped (qa := O.answer) (P := P) (n := n) hO h (tys := tys) (tys' := tys') hv v
+  have := eval_with_scoped (qa := O.answer) (P := P) (lvl := lvl) (n := n) hO h (tys := tys) (tys' := tys') hv v
   simpa only [eval_with_answer] using this
 
 /-- `apply_with_scoped`, with the oracle's answers. -/
@@ -388,7 +388,7 @@ theorem apply_scoped (hO : O.Sound) {ps : List Param} {X : List Id} {b : Expr}
     (r : Value) :
     apply O P (.Guarded lvl) n (.ClosureV ps b (.Env tys vs)) xs = .Ok r ↔
       apply O P (.Guarded lvl) n (.ClosureV ps b (.Env tys' vs')) xs = .Ok r := by
-  have := apply_with_scoped (qa := O.answer) (P := P) (n := n) hO h (tys := tys) (tys' := tys') hv xs r
+  have := apply_with_scoped (qa := O.answer) (P := P) (lvl := lvl) (n := n) hO h (tys := tys) (tys' := tys') hv xs r
   simpa only [apply_with_answer'] using this
 
 end

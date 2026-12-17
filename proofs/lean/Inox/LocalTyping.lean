@@ -331,14 +331,14 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     simp only [swQ, envQ, setEnv, sw_app]
     refine ⟨id, hid, fun qa => ?_⟩
     simp only [Oracle.rhsWith, Function.comp_id]
-    have := hev p (fun _ h => h) qa P
+    have := hev p (fun _ h => h) qa P lvl
     exact decide_eq_decide.mpr (exists_congr fun n => by rw [this n])
   | fails P lvl env p =>
     simp only [envQ, Option.some.injEq] at he; subst he
     simp only [swQ, envQ, setEnv, sw_app]
     refine ⟨id, hid, fun qa => ?_⟩
     simp only [Oracle.rhsWith, Function.comp_id]
-    have := hev p (fun _ h => h) qa P
+    have := hev p (fun _ h => h) qa P lvl
     exact decide_eq_decide.mpr (exists_congr fun n => by rw [this n])
   | prop_holds P lvl env e =>
     simp only [envQ, Option.some.injEq] at he; subst he
@@ -636,7 +636,7 @@ theorem sq_has_type_agree {P : Program} {tys : List TypeBinding} {v1 v2 : List B
     (ha : ∀ z, occurs_free_type z T = true → lookup_var v1 z = lookup_var v2 z) :
     QEquiv.SQ (.has_type P lvl (.Env tys v1) v T) (.has_type P lvl (.Env tys v2) v T) := by
   obtain ⟨ps, h, hd⟩ := Equivalent.refl_type Equivalent.Diag.nil T
-  refine .inr (.step (.has_type (Equivalent.eqv_refl v) lvl ⟨tys, v1, v2, [], rfl, rfl, ps, h, ?_⟩))
+  refine .inr (.step (.has_type (Equivalent.eqv_refl v) ⟨tys, v1, v2, [], rfl, rfl, ps, h, ?_⟩))
   refine rel_agree hd (pe := fun z => occurs_free_type z T = true) (fun x y hm => ?_) ha
   exact ((Equivalent.fr_all _).2 T (Nat.lt_succ_self _) [] T ps h x y hm).2.2.1
 
@@ -649,7 +649,7 @@ theorem sq_pht_agree {P : Program} {tys : List TypeBinding} {v1 v2 : List Bindin
       (.params_have_types P lvl (.Env tys v2) vs ps) := by
   obtain ⟨xs, h, hd⟩ := Equivalent.refl_params ps [] Equivalent.Diag.nil
     fun _ t _ rho hd => Equivalent.refl_type hd t
-  refine .inr (.step (.params_have_types (Equivalent.values_refl' vs) lvl
+  refine .inr (.step (.params_have_types (Equivalent.values_refl' vs)
     ⟨tys, v1, v2, [], rfl, rfl, xs, h, ?_⟩))
   refine rel_agree hd (pe := fun z => occurs_free_params z ps = true) (fun x y hm => ?_) ha
   exact (Equivalent.fr_params ps ps [] (fun _ t _ pre u =>

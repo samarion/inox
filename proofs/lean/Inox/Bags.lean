@@ -891,8 +891,8 @@ theorem shape_mult (hE : KeyEq O P K E) {t : Value} {d : Nat} {ks : List Value}
 /-- An element has one multiplicity in a value of the encoder's datatype. -/
 theorem mult_det (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) {t w : Value}
     {d d' : Nat} {m m' : Int} (h : Mult O P N t w d m) (h' : Mult O P N t w d' m') : m = m' := by
-  have e := get_eval (lvl := lvl) hO hN hP h ((max d d' : Nat) + 1) [] [] (by omega)
-  have e' := get_eval hO hN hP h' ((max d d' : Nat) + 1) [] [] (by omega)
+  have e := get_eval (lvl := 0) hO hN hP h ((max d d' : Nat) + 1) [] [] (by omega)
+  have e' := get_eval (lvl := 0) hO hN hP h' ((max d d' : Nat) + 1) [] [] (by omega)
   rw [e] at e'
   cases e'
   rfl

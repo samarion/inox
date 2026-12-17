@@ -332,8 +332,8 @@ theorem fE_not {E : List Binding} {q : Question} (h : ¬ CQ E q) : fE E q = q :=
 
 /-- `fE` leaves the questions of guarded evaluation where they are. -/
 theorem agree_fE {E : List Binding} (qa : Question → Bool) : AgreeGuard (fun r => qa (fE E r)) qa :=
-  ⟨fun _ _ _ => by show qa (fE E _) = _; rw [fE_not (by simp [CQ])],
-    fun _ _ _ => by show qa (fE E _) = _; rw [fE_not (by simp [CQ])]⟩
+  ⟨fun _ _ _ _ => by show qa (fE E _) = _; rw [fE_not (by simp [CQ])],
+    fun _ _ _ _ => by show qa (fE E _) = _; rw [fE_not (by simp [CQ])]⟩
 
 theorem eval_with_fE {O : Oracle} {E : List Binding} (qa : Question → Bool) {P : Program} {g : Guard}
     (n : Int) (env : Env) (e : Expr) :
@@ -981,7 +981,7 @@ theorem sq_has_type_closed {P : Program} {n : Nat} {T : Ty} (hT : closedIn n [] 
     {tys : List TypeBinding} {E E' : List Binding} {v : Value} :
     QEquiv.SQ (.has_type P lvl (.Env tys E) v T) (.has_type P lvl (.Env tys E') v T) := by
   obtain ⟨ps, h, -⟩ := Equivalent.refl_type Equivalent.Diag.nil T
-  refine .inr (.step (.has_type (Equivalent.eqv_refl v) lvl ⟨tys, E, E', [], rfl, rfl, ps, h, ?_⟩))
+  refine .inr (.step (.has_type (Equivalent.eqv_refl v) ⟨tys, E, E', [], rfl, rfl, ps, h, ?_⟩))
   intro x y qs _ hm
   have hx := ((Equivalent.fr_all _).2 T (Nat.lt_succ_self _) [] T ps h x y
     (hm _ (by simp [pair_var] at *; subst_vars; simp))).2.2.1

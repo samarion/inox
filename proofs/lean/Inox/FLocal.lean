@@ -103,70 +103,70 @@ theorem ftruth_any_congr {n : Int} {E1 E2 : Env} :
 /-- An assignment of quantifiers that gives the same truth to a quantifier in environments that
 agree on it. -/
 def ALocal (A : Asm) : Prop :=
-  ∀ (tys : List TypeBinding) (v1 v2 : List Binding) (ps : List Param) (b : Expr),
-    Agree (.Forall ps b) v1 v2 → A (.Env tys v1) ps b = A (.Env tys v2) ps b
+  ∀ (lvl : Int) (tys : List TypeBinding) (v1 v2 : List Binding) (ps : List Param) (b : Expr),
+    Agree (.Forall ps b) v1 v2 → A lvl (.Env tys v1) ps b = A lvl (.Env tys v2) ps b
 
 set_option maxHeartbeats 8000000 in
 /-- The evaluation and the truth of the proofs in environments that agree on an expression, for an
 assignment of quantifiers that reads only what they capture. -/
 theorem flocal_all (hA : ALocal A) : ∀ s : Nat,
-    (∀ e : Expr, sizeOf e < s → ∀ (n : Int) (tys : List TypeBinding) (v1 v2 : List Binding),
+    (∀ e : Expr, sizeOf e < s → ∀ (lvl n : Int) (tys : List TypeBinding) (v1 v2 : List Binding),
       Agree e v1 v2 → fevalA A G O P lvl n (.Env tys v1) e = fevalA A G O P lvl n (.Env tys v2) e) ∧
-    (∀ e : Expr, sizeOf e < s → ∀ (n : Int) (tys : List TypeBinding) (v1 v2 : List Binding),
+    (∀ e : Expr, sizeOf e < s → ∀ (lvl n : Int) (tys : List TypeBinding) (v1 v2 : List Binding),
       Agree e v1 v2 → ftruthA A G O P lvl n (.Env tys v1) e = ftruthA A G O P lvl n (.Env tys v2) e) := by
   intro s
   induction s with
   | zero => exact ⟨fun e hs => by omega, fun e hs => by omega⟩
   | succ s ih =>
-    have hF : ∀ e : Expr, sizeOf e < s + 1 → ∀ (n : Int) (tys : List TypeBinding)
+    have hF : ∀ e : Expr, sizeOf e < s + 1 → ∀ (lvl n : Int) (tys : List TypeBinding)
         (v1 v2 : List Binding), Agree e v1 v2 →
           fevalA A G O P lvl n (.Env tys v1) e = fevalA A G O P lvl n (.Env tys v2) e := by
-      intro e hs n tys v1 v2 hag
-      have hsub : ∀ a n, sizeOf a < s → (∀ z, occurs_free z a = true → occurs_free z e = true) →
-          fevalA A G O P lvl n (.Env tys v1) a = fevalA A G O P lvl n (.Env tys v2) a :=
-        fun a n ha hz => ih.1 a ha n tys v1 v2 (hag.sub hz)
+      intro e hs lvl n tys v1 v2 hag
+      have hsub : ∀ a l n, sizeOf a < s → (∀ z, occurs_free z a = true → occurs_free z e = true) →
+          fevalA A G O P l n (.Env tys v1) a = fevalA A G O P l n (.Env tys v2) a :=
+        fun a _ n ha hz => ih.1 a ha _ n tys v1 v2 (hag.sub hz)
       have hlet : ∀ a x v n, sizeOf a < s →
           (∀ z, occurs_free z a = true → z ≠ x → occurs_free z e = true) →
           fevalA A G O P lvl n (env_bind (.Env tys v1) x v) a = fevalA A G O P lvl n (env_bind (.Env tys v2) x v) a :=
-        fun a x v n ha hz => ih.1 a ha n tys _ _ (hag.bind x v hz)
-      have htr : ∀ a n, sizeOf a < s → (∀ z, occurs_free z a = true → occurs_free z e = true) →
-          ftruthA A G O P lvl n (.Env tys v1) a = ftruthA A G O P lvl n (.Env tys v2) a :=
-        fun a n ha hz => ih.2 a ha n tys v1 v2 (hag.sub hz)
+        fun a x v n ha hz => ih.1 a ha _ n tys _ _ (hag.bind x v hz)
+      have htr : ∀ a l n, sizeOf a < s → (∀ z, occurs_free z a = true → occurs_free z e = true) →
+          ftruthA A G O P l n (.Env tys v1) a = ftruthA A G O P l n (.Env tys v2) a :=
+        fun a _ n ha hz => ih.2 a ha _ n tys v1 v2 (hag.sub hz)
       have hint : ∀ a n, sizeOf a < s → (∀ z, occurs_free z a = true → occurs_free z e = true) →
           feval_intA A G O P lvl n (.Env tys v1) a = feval_intA A G O P lvl n (.Env tys v2) a :=
-        fun a n ha hz => feval_int_congr (hsub a n ha hz)
+        fun a n ha hz => feval_int_congr (hsub a _ n ha hz)
       have hbool : ∀ a n, sizeOf a < s → (∀ z, occurs_free z a = true → occurs_free z e = true) →
           feval_boolA A G O P lvl n (.Env tys v1) a = feval_boolA A G O P lvl n (.Env tys v2) a :=
-        fun a n ha hz => feval_bool_congr (hsub a n ha hz)
+        fun a n ha hz => feval_bool_congr (hsub a _ n ha hz)
       have hrm : ∀ a n, sizeOf a < s → (∀ z, occurs_free z a = true → occurs_free z e = true) →
           feval_rmA A G O P lvl n (.Env tys v1) a = feval_rmA A G O P lvl n (.Env tys v2) a :=
-        fun a n ha hz => feval_rm_congr (hsub a n ha hz)
+        fun a n ha hz => feval_rm_congr (hsub a _ n ha hz)
       have hstr : ∀ a n, sizeOf a < s → (∀ z, occurs_free z a = true → occurs_free z e = true) →
           feval_stringA A G O P lvl n (.Env tys v1) a = feval_stringA A G O P lvl n (.Env tys v2) a :=
-        fun a n ha hz => feval_string_congr (hsub a n ha hz)
+        fun a n ha hz => feval_string_congr (hsub a _ n ha hz)
       have hset : ∀ a n, sizeOf a < s → (∀ z, occurs_free z a = true → occurs_free z e = true) →
           feval_setA A G O P lvl n (.Env tys v1) a = feval_setA A G O P lvl n (.Env tys v2) a :=
-        fun a n ha hz => feval_set_congr (hsub a n ha hz)
+        fun a n ha hz => feval_set_congr (hsub a _ n ha hz)
       have hbag : ∀ a n, sizeOf a < s → (∀ z, occurs_free z a = true → occurs_free z e = true) →
           feval_bagA A G O P lvl n (.Env tys v1) a = feval_bagA A G O P lvl n (.Env tys v2) a :=
-        fun a n ha hz => feval_bag_congr (hsub a n ha hz)
+        fun a n ha hz => feval_bag_congr (hsub a _ n ha hz)
       have hlist : ∀ es n, sizeOf es < s →
           (∀ z, occurs_free_exprs z es = true → occurs_free z e = true) →
           feval_listA A G O P lvl n (.Env tys v1) es = feval_listA A G O P lvl n (.Env tys v2) es :=
         fun es n hl hz => feval_list_congr es fun a ha =>
-          hsub a n (by have := List.sizeOf_lt_of_mem ha; omega)
+          hsub a _ n (by have := List.sizeOf_lt_of_mem ha; omega)
             fun z h => hz z (occurs_exprs_mem ha h)
       have hand : ∀ es n, sizeOf es < s →
           (∀ z, occurs_free_exprs z es = true → occurs_free z e = true) →
           feval_andA A G O P lvl n (.Env tys v1) es = feval_andA A G O P lvl n (.Env tys v2) es :=
         fun es n hl hz => feval_and_congr es fun a ha =>
-          hsub a n (by have := List.sizeOf_lt_of_mem ha; omega)
+          hsub a _ n (by have := List.sizeOf_lt_of_mem ha; omega)
             fun z h => hz z (occurs_exprs_mem ha h)
       have hor : ∀ es n, sizeOf es < s →
           (∀ z, occurs_free_exprs z es = true → occurs_free z e = true) →
           feval_orA A G O P lvl n (.Env tys v1) es = feval_orA A G O P lvl n (.Env tys v2) es :=
         fun es n hl hz => feval_or_congr es fun a ha =>
-          hsub a n (by have := List.sizeOf_lt_of_mem ha; omega)
+          hsub a _ n (by have := List.sizeOf_lt_of_mem ha; omega)
             fun z h => hz z (occurs_exprs_mem ha h)
       have hbe : ∀ es acc n, sizeOf es < s →
           (∀ z, occurs_free_entries z es = true → occurs_free z e = true) →
@@ -174,9 +174,9 @@ theorem flocal_all (hA : ALocal A) : ∀ s : Nat,
             feval_bag_entriesA A G O P lvl n (.Env tys v2) acc es :=
         fun es acc n hl hz => feval_bag_entries_congr acc es fun a b hab =>
           have hsz := List.sizeOf_lt_of_mem hab
-          ⟨hsub a n (by rw [ExprPair.ExprPair.sizeOf_spec] at hsz; omega)
+          ⟨hsub a _ n (by rw [ExprPair.ExprPair.sizeOf_spec] at hsz; omega)
               fun z h => hz z ((occurs_entries_mem hab).1 h),
-            hsub b n (by rw [ExprPair.ExprPair.sizeOf_spec] at hsz; omega)
+            hsub b _ n (by rw [ExprPair.ExprPair.sizeOf_spec] at hsz; omega)
               fun z h => hz z ((occurs_entries_mem hab).2 h)⟩
       have hme : ∀ es acc n, sizeOf es < s →
           (∀ z, occurs_free_entries z es = true → occurs_free z e = true) →
@@ -184,9 +184,9 @@ theorem flocal_all (hA : ALocal A) : ∀ s : Nat,
             feval_map_entriesA A G O P lvl n (.Env tys v2) acc es :=
         fun es acc n hl hz => feval_map_entries_congr acc es fun a b hab =>
           have hsz := List.sizeOf_lt_of_mem hab
-          ⟨hsub a n (by rw [ExprPair.ExprPair.sizeOf_spec] at hsz; omega)
+          ⟨hsub a _ n (by rw [ExprPair.ExprPair.sizeOf_spec] at hsz; omega)
               fun z h => hz z ((occurs_entries_mem hab).1 h),
-            hsub b n (by rw [ExprPair.ExprPair.sizeOf_spec] at hsz; omega)
+            hsub b _ n (by rw [ExprPair.ExprPair.sizeOf_spec] at hsz; omega)
               fun z h => hz z ((occurs_entries_mem hab).2 h)⟩
       have hcons : ∀ c tps vs, fconstructA A G O P lvl n (.Env tys v1) c tps vs =
           fconstructA A G O P lvl n (.Env tys v2) c tps vs := fun c tps vs => fconstruct_congr c tps vs
@@ -199,35 +199,35 @@ theorem flocal_all (hA : ALocal A) : ∀ s : Nat,
         simp only [env_vars]
         rw [hag x (by simp [occurs_free])]
     refine ⟨hF, ?_⟩
-    intro e hs n tys v1 v2 hag
+    intro e hs lvl n tys v1 v2 hag
     by_cases hp : propForm e = false
-    · rw [ftruthA_leaf _ _ _ _ _ _ hp, ftruthA_leaf _ _ _ _ _ _ hp, hF e hs n tys v1 v2 hag]
-    have hsub : ∀ a n, sizeOf a < s → (∀ z, occurs_free z a = true → occurs_free z e = true) →
-        fevalA A G O P lvl n (.Env tys v1) a = fevalA A G O P lvl n (.Env tys v2) a :=
-      fun a n ha hz => ih.1 a ha n tys v1 v2 (hag.sub hz)
-    have htr : ∀ a n, sizeOf a < s → (∀ z, occurs_free z a = true → occurs_free z e = true) →
-        ftruthA A G O P lvl n (.Env tys v1) a = ftruthA A G O P lvl n (.Env tys v2) a :=
-      fun a n ha hz => ih.2 a ha n tys v1 v2 (hag.sub hz)
+    · rw [ftruthA_leaf _ _ _ _ _ _ hp, ftruthA_leaf _ _ _ _ _ _ hp, hF e hs lvl n tys v1 v2 hag]
+    have hsub : ∀ a l n, sizeOf a < s → (∀ z, occurs_free z a = true → occurs_free z e = true) →
+        fevalA A G O P l n (.Env tys v1) a = fevalA A G O P l n (.Env tys v2) a :=
+      fun a _ n ha hz => ih.1 a ha _ n tys v1 v2 (hag.sub hz)
+    have htr : ∀ a l n, sizeOf a < s → (∀ z, occurs_free z a = true → occurs_free z e = true) →
+        ftruthA A G O P l n (.Env tys v1) a = ftruthA A G O P l n (.Env tys v2) a :=
+      fun a _ n ha hz => ih.2 a ha _ n tys v1 v2 (hag.sub hz)
     have hall : ∀ es n, sizeOf es < s →
         (∀ z, occurs_free_exprs z es = true → occurs_free z e = true) →
         ftruth_allA A G O P lvl n (.Env tys v1) es = ftruth_allA A G O P lvl n (.Env tys v2) es :=
       fun es n hl hz => ftruth_all_congr es fun a ha =>
-        htr a n (by have := List.sizeOf_lt_of_mem ha; omega)
+        htr a _ n (by have := List.sizeOf_lt_of_mem ha; omega)
           fun z h => hz z (occurs_exprs_mem ha h)
     have hany : ∀ es n, sizeOf es < s →
         (∀ z, occurs_free_exprs z es = true → occurs_free z e = true) →
         ftruth_anyA A G O P lvl n (.Env tys v1) es = ftruth_anyA A G O P lvl n (.Env tys v2) es :=
       fun es n hl hz => ftruth_any_congr es fun a ha =>
-        htr a n (by have := List.sizeOf_lt_of_mem ha; omega)
+        htr a _ n (by have := List.sizeOf_lt_of_mem ha; omega)
           fun z h => hz z (occurs_exprs_mem ha h)
     cases e <;> simp [propForm] at hp <;> (try simp at hs) <;> rw [ftruthA, ftruthA]
-    case Forall ps b => rw [hA tys v1 v2 ps b hag]
+    case Forall ps b => rw [hA lvl tys v1 v2 ps b hag]
     all_goals simp (disch := loc_disch) only [hsub, htr, hall, hany]
 
 
 /-- The truth of quantifiers at each depth reads only what they capture. -/
 theorem asmD_local (d : Depth) : ALocal (asmD G O P d) := by
-  intro tys v1 v2 ps b hag
+  intro lvl tys v1 v2 ps b hag
   rw [← asmD_capture, ← asmD_capture (env := .Env tys v2), hag.capture_eq tys]
 
 /-- The truth of quantifiers reads only what they capture. -/
@@ -291,7 +291,7 @@ theorem fapply_capture (hA : ALocal A) (n : Int) (tys : List TypeBinding) (vars 
   · rfl
   · cases hbs : bind_all (param_ids ps) vs with
     | Ok bs =>
-      exact (flocal_all hA _).1 b (Nat.lt_succ_self _) _ tys _ _
+      exact (flocal_all hA _).1 b (Nat.lt_succ_self _) _ _ tys _ _
         (agree_binder (fun z hz hm => by simp [occurs_free, hz, hm]) hbs vars tys)
     | Stuck => rfl
     | OutOfFuel => rfl
@@ -309,7 +309,7 @@ theorem ftinstance_capture (hA : ALocal A) (n : Int) (env : Env) (ps : List Para
     simp only [ftinstanceA]
     cases hbs : bind_all (param_ids ps) vs with
     | Ok bs =>
-      exact (flocal_all hA _).2 b (Nat.lt_succ_self _) n tys _ _ (agree_instance hbs vars tys)
+      exact (flocal_all hA _).2 b (Nat.lt_succ_self _) _ n tys _ _ (agree_instance hbs vars tys)
     | Stuck => rfl
     | OutOfFuel => rfl
 
@@ -322,7 +322,7 @@ theorem ftruth_capture (hA : ALocal A) (n : Int) (env : Env) (e : Expr) :
     have hc : capture (.Env tys vars) e = .Env tys (env_vars (capture (.Env tys vars) e)) := by
       simp [capture, env_vars]
     rw [hc]
-    exact (flocal_all hA _).2 e (Nat.lt_succ_self _) n tys _ _ (agree_capture e tys vars)
+    exact (flocal_all hA _).2 e (Nat.lt_succ_self _) _ n tys _ _ (agree_capture e tys vars)
 
 /-- A quantifier holds where its instances hold, each with some fuel, at the values that aren't
 determined to be of other types than those of its parameters. -/
@@ -375,7 +375,7 @@ theorem asmC_inv (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr} {r : Bo
 the proofs. -/
 theorem feval_local {e : Expr} {tys : List TypeBinding} {v1 v2 : List Binding} (h : Agree e v1 v2)
     (n : Int) : feval G O P lvl n (.Env tys v1) e = feval G O P lvl n (.Env tys v2) e :=
-  (flocal_all asmC_local _).1 e (Nat.lt_succ_self _) n tys v1 v2 h
+  (flocal_all asmC_local _).1 e (Nat.lt_succ_self _) _ n tys v1 v2 h
 
 end
 
