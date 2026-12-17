@@ -1287,6 +1287,8 @@ structure InputRead where
   /-- the type that a sort of the input reads as, with its refinements, such as the type of a
   typing symbol of the query (`Inox.typingSymbolType`) -/
   sortTy : Logos.Sexp → Option Ty := fun _ => none
+  /-- the functions, with the types of their parameters, where these are read -/
+  pTys : List (Id × List (Option Ty)) := []
 
 /-- The type of the variable `x` of the input, of the type `T` in `vars`. -/
 def InputRead.tyOf (R : InputRead) (x : Id) (T : Ty) : Ty := (R.funTys.lookup x).getD T
@@ -5248,6 +5250,8 @@ def readInputKinds (certificate : Sexp) :
           | .atom a => if f.tparams.contains a then some a else none
           | _ => none
         (f.name, f.sorts.map tp, tp f.ret)
+      pTys := fs.map fun f =>
+        (f.name, f.sorts.map fun s => Inox.Input.readSortTy f.ctx f.tparams 100 s)
       vars := vars ++ funTys.map fun (f, T) => (f, plainTy T)
       sigs
       ctors := sorts.flatMap fun (s, _, cs) => cs.map fun (c, ps) => .Constructor c s ps
