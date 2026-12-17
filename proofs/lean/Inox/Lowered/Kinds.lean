@@ -902,12 +902,21 @@ of their calls are the variables of `lamArgs` -/
 their codes, with the dispatcher of their codes, which the function of the constant decodes; the
 others are integers -/
   lamFn : Id → Id → Option Id := fun _ _ => none
+  /-- whether the lambda of the parameters and the body, created where the conditions of the
+path hold, is one that the input says terminates there: the lowering of a lambda under the path
+checks it (`Lowers.lam`, `Lowers.lamC`) -/
+  lamOk : List Expr → List Param → Expr → Bool := fun _ _ _ => true
   /-- whether the functions of the input are partial (`PartialFunctions`), where the instances
 of its quantifiers that get stuck don't count: the lowering then keeps, of each operand that it
 drops or inlines, only those that can't get stuck (`Total`), and lowers the operands of the
 operations on numbers as primitive values (`opK`), so that the lowered expression gets stuck
 where the input does (`lowers_stuck`) -/
   isPartial : Bool := false
+
+/-- The conditions of the path `ρ` that don't read the variables `xs`: those that still hold
+where these are bound to other values. -/
+def dropVars (xs : List Id) (ρ : List Expr) : List Expr :=
+  ρ.filter fun c => xs.all fun x => !occurs_free x c
 
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/

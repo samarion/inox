@@ -415,7 +415,7 @@ predicates `as` hold, is lowered to the guard `g`, of the same value: one that h
 which is `b` where `c` holds, to `(ite c' b' false)`, as the typings of the script define it. -/
 def gcheck (S : LSig) (kd : Id → Option Bool) (Γ : Id → Option (Expr × LK)) (as : List Expr)
     (p g : Expr) : Bool :=
-  (evalsB S 8 kd as p == some true && lowersCheck S 1000 Γ p g .prim) ||
+  (evalsB S 8 kd as p == some true && lowersCheck S 1000 [] Γ p g .prim) ||
   (match p, g with
   | .Assume c b, .IfExpr c' b' (.BooleanLiteral false) =>
     gcheck S kd Γ as c c' && gcheck S kd Γ (c :: as) b b'
@@ -519,7 +519,7 @@ skolem, and a call of a function without type arguments to what its body is lowe
 def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
     (tps : List (Id × Ty)) : Nat → (Id → Option (Expr × LK)) → Expr → Expr → Bool
   | 0, _, _, _ => false
-  | n + 1, Γ, e, b' => lowersCheck S 1000 Γ e b' .prim ||
+  | n + 1, Γ, e, b' => lowersCheck S 1000 [] Γ e b' .prim ||
     (match e, b' with
       | .Forall [.Param x _] _, .Implies (.BooleanLiteral true) b'' =>
         tps.any fun (k, _) => trueCheck S M ((x, k) :: ω) tps n Γ e b''
@@ -533,9 +533,9 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
       (S.total || instSafe body) && ps.all (pickOk M S.wraps ω tps) &&
         trueCheck S M ω tps n (uwctx Γ S.wraps ω ps) body b'
     | .Implies p q, .Or [na, b''] =>
-      lowersCheck S 1000 Γ (.Not p) na .any && trueCheck S M ω tps n Γ q b''
+      lowersCheck S 1000 [] Γ (.Not p) na .any && trueCheck S M ω tps n Γ q b''
     | .Or [a, q], .Or [a', b''] =>
-      lowersCheck S 1000 Γ a a' .any && trueCheck S M ω tps n Γ q b''
+      lowersCheck S 1000 [] Γ a a' .any && trueCheck S M ω tps n Γ q b''
     | _, _ => false) ||
     -- a quantifier over a refinement of the integers, lowered to one over the integers whose
     -- body is guarded by what the predicate of the refinement is lowered to
@@ -1594,7 +1594,7 @@ theorem gcheck_eval {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
       have hev := hw (max fu 0) (le_max_left _ _)
       obtain ⟨-, v', rv, hm⟩ :=
         lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 hNR
-          (max fu 0).toNat ((lowers_sound _ 1000).1 _ _ _ _ hlow) B _ env' hE (.inl hty) (max fu 0)
+          (max fu 0).toNat ((lowers_sound _ 1000).1 _ _ _ _ _ hlow) B _ env' hE (.inl hty) (max fu 0)
           (Int.self_le_toNat _) _ hev
       rw [vr_bool rv] at hm
       exact ⟨c, _, hm, fun hc => ⟨_, hc ▸ hev⟩⟩
@@ -2136,7 +2136,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
       obtain ⟨hh, v', rv, hm⟩ :=
         lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 hNR fuel.toNat ((lowers_sound
             _ 1000).1 _ _ _
-            _ h)
+            _ _ h)
         B env env' hE (.inl hty) fuel (Int.self_le_toNat fuel) _ hev
       obtain rfl := vt_prim_bool hh hvt
       rw [vr_bool rv] at hm
@@ -2210,7 +2210,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           obtain ⟨_, _, r1, e1⟩ :=
             lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 hNR fuel.toNat
                 ((lowers_sound _ 1000).1 _
-                _ _ _ hna)
+                _ _ _ _ hna)
             B env env' hE (.inl hty) fuel (Int.self_le_toNat fuel) _ (not_of (Lowered.eval_bool_ok hc))
           rw [vr_bool r1] at e1
           cases c with
@@ -2251,7 +2251,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           obtain ⟨_, _, r1, e1⟩ :=
             lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 hNR fuel.toNat
                 ((lowers_sound _ 1000).1 _
-                _ _ _ ha)
+                _ _ _ _ ha)
             B env env' hE (.inl hty) fuel (Int.self_le_toNat fuel) _ (Lowered.eval_bool_ok hc)
           rw [vr_bool r1] at e1
           cases c with
@@ -2665,7 +2665,7 @@ def letsCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
       List Id → Expr → Expr → Bool
   | 0, _, _, _, _, _ => false
   | n + 1, Γ, Δ, K, q, q' =>
-    lowersCheck S 1000 Γ q q' .prim ||
+    lowersCheck S 1000 [] Γ q q' .prim ||
     match q, q' with
     | .Let x a b, q' =>
       letsCheck S M ω tps n (bindCtx Γ x none) ((x, Γ, a) :: Δ.filter (·.1 != x))
@@ -2701,22 +2701,22 @@ def holdsCheck (S : LSig) (Pi : Program) (qd : Id → Bool) (M : List (Id × Lis
     (T : List Expr) (cg : List (Ty × Id)) (ω : List (Id × Id)) (X : List Expr) : Nat → Expr → Expr → Bool
   | 0, _, _ => false
   | n + 1, q, q' =>
-    lowersCheck S 1000 Γ q q' .prim ||
+    lowersCheck S 1000 [] Γ q q' .prim ||
     (andArgs q').any (fun qs' =>
       qs'.all fun a' => (conjs 1000 q).any fun a => holdsCheck S Pi qd M Γ T cg ω X n a a') ||
     match q, q' with
     | q, .Assume p (.BooleanLiteral true) => holdsCheck S Pi qd M Γ T cg ω X n q p
     | q, .Assume p b' =>
-      holdsCheck S Pi qd M Γ T cg ω X n q b' && T.any fun e => lowersCheck S 1000 Γ e p .prim
+      holdsCheck S Pi qd M Γ T cg ω X n q b' && T.any fun e => lowersCheck S 1000 [] Γ e p .prim
     | .And qs, .And qs' =>
       qs.length == qs'.length && (qs.zip qs').all fun (a, a') => holdsCheck S Pi qd M Γ T cg ω X n a a'
     | .Or [a], .Or [a'] => holdsCheck S Pi qd M Γ T cg ω X n a a'
     | .Or (a :: qs), .Or (a' :: qs') =>
-      lowersCheck S 1000 Γ a a' .any && holdsCheck S Pi qd M Γ T cg ω X n (.Or qs) (.Or qs')
+      lowersCheck S 1000 [] Γ a a' .any && holdsCheck S Pi qd M Γ T cg ω X n (.Or qs) (.Or qs')
     | .Not (.Implies a b), .And [a', b'] =>
       holdsCheck S Pi qd M Γ T cg ω X n a a' && holdsCheck S Pi qd M Γ T cg ω X n (.Not b) b'
     | .IfExpr c a b, .IfExpr c' a' b' =>
-      lowersCheck S 1000 Γ c c' .any && holdsCheck S Pi qd M Γ T cg ω X n a a' &&
+      lowersCheck S 1000 [] Γ c c' .any && holdsCheck S Pi qd M Γ T cg ω X n a a' &&
         holdsCheck S Pi qd M Γ T cg ω X n b b'
     | q, .PropAssume (.Forall ps' b') (.BooleanLiteral true) =>
       S.urefs.isEmpty && ps'.all (fun p => (witKind (pparam p).2).isSome || qdTy qd (pparam p).2 ||
@@ -2733,7 +2733,7 @@ def holdsCheck (S : LSig) (Pi : Program) (qd : Id → Bool) (M : List (Id × Lis
     | .Let x a b, .And [.Equals a1 a2, b'] =>
       (Inox.Simplified.subst x a 1000 b).any (Inox.Lowered.exprEq 1000 · b) &&
         Inox.Lowered.exprEq 1000 a1 a2 &&
-        (lowersCheck S 1000 Γ a a1 .int || lowersCheck S 1000 Γ a a1 .prim) &&
+        (lowersCheck S 1000 [] Γ a a1 .int || lowersCheck S 1000 [] Γ a a1 .prim) &&
         holdsCheck S Pi qd M Γ T cg ω X n b b'
     -- a quantifier of a conjunction, as the quantifier of its first conjunct: the instances
     -- where an earlier conjunct gets stuck are skipped under `PartialFunctions`, where a later
@@ -2982,14 +2982,14 @@ def qdOf (R : InputRead) (r : TermSteps) (L : Link) (s : Id) : Bool :=
 /-- The body `b` is lowered to the body `b'` of the kind of the result `k`: a signed bit-vector
 to the unsigned bits of its signed view. -/
 def funBodyCheck (S : LSig) (Γ : Id → Option (Expr × LK)) (b b' : Expr) : LK → Bool
-  | .sbv w => lowersCheck S 1000 Γ b (.BVUnsignedToSigned b') (.bv true w)
-  | k => lowersCheck S 1000 Γ b b' k
+  | .sbv w => lowersCheck S 1000 [] Γ b (.BVUnsignedToSigned b') (.bv true w)
+  | k => lowersCheck S 1000 [] Γ b b' k
 
 theorem funBodyCheck_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {b b' : Expr} {k : LK}
-    (h : funBodyCheck S Γ b b' k = true) : Lowers S Γ b b' k := by
+    (h : funBodyCheck S Γ b b' k = true) : Lowers S [] Γ b b' k := by
   cases k
-  case sbv w => exact .sbvOf ((lowers_sound _ 1000).1 _ _ _ _ h)
-  all_goals exact (lowers_sound _ 1000).1 _ _ _ _ h
+  case sbv w => exact .sbvOf ((lowers_sound _ 1000).1 _ _ _ _ _ h)
+  all_goals exact (lowers_sound _ 1000).1 _ _ _ _ _ h
 
 /-- The function `f` of the input is lowered to the function `g` of `P`. -/
 def funCheck (S : LSig) (fs P : List FunDef) (f g : Id) (ks : List LK) (k : LK) : Bool :=
@@ -3898,7 +3898,7 @@ def lowerPred (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat) (kd 
     let c' ← lowerPred S lc n kd Γ as c
     let b' ← lowerPred S lc n kd Γ (c :: as) b
     pure (.IfExpr c' b' (.BooleanLiteral false))
-  | as, p => if evalsB S 8 kd as p == some true then atK (lower S lc n Γ p) .prim else none
+  | as, p => if evalsB S 8 kd as p == some true then atK (lower S lc n [] Γ p) .prim else none
 
 /-- The predicates `rs` of a chain of refinements of the integers, lowered to guards at the
 variable `x'` of the query (`lowerPred`), each where the predicates `pre` before it hold. -/
@@ -3921,7 +3921,7 @@ def lowerForallR (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat)
       match refChain T with
       | some rs => if rs.isEmpty then none else do
         let gs ← chainPreds S lc n Γ x' [] rs
-        let b' ← atK (lower S lc n (forallCtx Γ x x' .int) b) .prim
+        let b' ← atK (lower S lc n [] (forallCtx Γ x x' .int) b) .prim
         pure (.Forall [.Param x' .IntegerType] (.Implies (andOfE gs) b'))
       | none => none
     else none

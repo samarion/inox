@@ -2561,7 +2561,7 @@ theorem lamTy_types {S : LSig} {env env' : Env} (h : LamTy S env)
 expression, with enough fuel. -/
 def BaseSound (G : Graph) (O : Oracle) (Ps P : Program) (C : Codes)
     (Cd : Id → Value → Prop) (S : LSig) : Prop :=
-  ∀ n Γ e e' k, lowersCheck S.base n Γ e e' k = true → ∀ B env env',
+  ∀ n Γ e e' k, lowersCheck S.base n [] Γ e e' k = true → ∀ B env env',
     EnvOk G O P S.ctors C S.kinds Cd B Γ env env' → LamTy S env → ∀ fuel v,
       feval noGraph O Ps fuel env e = .Ok v → Has S.kinds Cd k v ∧ ∃ v', VK S.ctors C k v v' ∧
         ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' e' = .Ok v'

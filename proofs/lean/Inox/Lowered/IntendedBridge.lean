@@ -1545,7 +1545,7 @@ theorem lower_eval_intended_dom {O : Oracle} {Ps P : Program} {S : LSig} {Tg : I
     (hPS : PartialOk (intendedGraph O Ps S Tg env0 baseG) O Ps P S classCodes (TypedCd O Ps env0 Tg))
     (hS0 : S.tenv = [])
     {lc : List Param → Expr → Option Id} (n : Nat) {m : Nat} {Γ : Id → Option (Expr × LK)}
-    {e e' : Expr} {k : LK} (hl : lower S lc n Γ e = some (e', k))
+    {e e' : Expr} {k : LK} (hl : lower S lc n [] Γ e = some (e', k))
     (B : Int) (env env' : Env)
     (hE : EnvOk (intendedGraph O Ps S Tg env0 baseG) O P S.ctors classCodes S.kinds
       (TypedCd O Ps env0 Tg) B Γ env env')
@@ -1556,7 +1556,7 @@ theorem lower_eval_intended_dom {O : Oracle} {Ps P : Program} {S : LSig} {Tg : I
         ∀ fuel' : Int, max fuel B' ≤ fuel' →
           feval (intendedGraph O Ps S Tg env0 baseG) O P fuel' env' e' = .Ok v' := by
   have hS : S.at [] = S := by cases S; simp only [LSig.at] at hS0 ⊢; rw [hS0]
-  have hLow : Lowers (S.at []) Γ e e' k := by rw [hS]; exact lower_lowers n hl
+  have hLow : Lowers (S.at []) [] Γ e e' k := by rw [hS]; exact lower_lowers n hl
   have hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, TypedCd O Ps env0 Tg g w →
       ∀ j B, classCodes j = some B → B w →
       ∀ vs vs', Has S.kinds (TypedCd O Ps env0 Tg) (.tuple ks) (.TupleV vs) →
@@ -1628,7 +1628,7 @@ theorem lower_eval_intended {O : Oracle} {Ps P : Program} {S : LSig} {Tg : Id �
     (hPS : PartialOk (intendedGraph O Ps S Tg env0 baseG) O Ps P S classCodes (TypedCd O Ps env0 Tg))
     (hS0 : S.tenv = [])
     {lc : List Param → Expr → Option Id} (n : Nat) {m : Nat} {Γ : Id → Option (Expr × LK)}
-    {e e' : Expr} {k : LK} (hl : lower S lc n Γ e = some (e', k))
+    {e e' : Expr} {k : LK} (hl : lower S lc n [] Γ e = some (e', k))
     (B : Int) (env env' : Env)
     (hE : EnvOk (intendedGraph O Ps S Tg env0 baseG) O P S.ctors classCodes S.kinds
       (TypedCd O Ps env0 Tg) B Γ env env')

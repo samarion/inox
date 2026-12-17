@@ -150,8 +150,8 @@ quantifier at a skolem and the inlined body of a call, as `holdsCheck` and `true
 def blame (S : LSig) (Γ : Id → Option (Expr × LK)) : Nat → Expr → Expr → Option (Expr × Expr)
   | 0, e, e' => some (e, e')
   | n + 1, e, e' =>
-    if lowersCheck S 1000 Γ e e' .any || lowersCheck S 1000 Γ e e' .prim ||
-        lowersCheck S 1000 Γ e e' .int then none
+    if lowersCheck S 1000 [] Γ e e' .any || lowersCheck S 1000 [] Γ e e' .prim ||
+        lowersCheck S 1000 [] Γ e e' .int then none
     else
       let inner := match e, e' with
         | q, .Assume p (.BooleanLiteral true) => blame S Γ n q p
@@ -242,7 +242,7 @@ def funNote (S : LSig) (Γ : Id → Option (Expr × LK)) (a' : Expr) : Expr → 
     let g : String := match S.funs h, a' with
       | some (g, ks, k), .FunctionInvocation _ _ es' =>
         s!"{g} at [{", ".intercalate (ks.map lkStr)}] : {lkStr k}, finst {finstOk S h tps}, args " ++
-          s!"{((es.zip es').zip ks).map fun ((x, x'), k) => lowersCheck S 1000 Γ x x' k}"
+          s!"{((es.zip es').zip ks).map fun ((x, x'), k) => lowersCheck S 1000 [] Γ x x' k}"
       | _, _ => "none"
     s!" (funs {h} ↦ {g}, inl {(S.inl h).isSome})"
   | .Equals (.ADTSelector a f) _ =>
@@ -370,7 +370,7 @@ partial def plowBlame (S : Inox.Lowered.LSig) (Γ : Id → Option (Expr × Inox.
     s!"extLow {ppE 4 a} ~> {ppE 4 a'} [{ka.map lkStr}], {ppE 4 b} ~> {ppE 4 b'} [{kb.map lkStr}]" ++
       s!" fk={ka.map (Fk a a')}/{kb.map (Fk b b')}" ++
       (match ka with
-       | some k => s!" lowA={Inox.Lowered.lowersCheck S 1000 Γ a a' k} lowB={Inox.Lowered.lowersCheck S 1000 Γ b b' k}"
+       | some k => s!" lowA={Inox.Lowered.lowersCheck S 1000 [] Γ a a' k} lowB={Inox.Lowered.lowersCheck S 1000 [] Γ b b' k}"
        | none => "")
   | .PropNot (.PropImplies l r), .And [l', r'] =>
     let x := plowBlame S Γ H HF Bl Fk neg l l'
@@ -399,7 +399,7 @@ partial def plowBlame (S : Inox.Lowered.LSig) (Γ : Id → Option (Expr × Inox.
         let ω := Inox.Joined.fwits e ps'
         let Γ' := Inox.Joined.uwctx (Inox.Joined.shadow Γ (param_ids ps')) S.wraps ω ps
         let oks := ps.map fun p => (Inox.Joined.uwitVar S.wraps ω (Inox.Joined.pparam p).1 (Inox.Joined.pparam p).2).isSome
-        s!" params {ps.length}/{ps'.length} wit={oks} urefs={S.urefs.length} wk={ps'.map fun p => (Inox.Joined.witKind (Inox.Joined.pparam p).2).isSome} pk={ps.map fun p => (Inox.Joined.pwitKind S.wraps (Inox.Joined.pparam p).2).isSome} prim={Inox.Lowered.lowersCheck S 1000 Γ' body b' .prim} tys={ps.map fun p => ppT 3 (Inox.Joined.pparam p).2}/{ps'.map fun p => ppT 3 (Inox.Joined.pparam p).2} body: " ++ (match blame S Γ' 1000 body b' with
+        s!" params {ps.length}/{ps'.length} wit={oks} urefs={S.urefs.length} wk={ps'.map fun p => (Inox.Joined.witKind (Inox.Joined.pparam p).2).isSome} pk={ps.map fun p => (Inox.Joined.pwitKind S.wraps (Inox.Joined.pparam p).2).isSome} prim={Inox.Lowered.lowersCheck S 1000 [] Γ' body b' .prim} tys={ps.map fun p => ppT 3 (Inox.Joined.pparam p).2}/{ps'.map fun p => ppT 3 (Inox.Joined.pparam p).2} body: " ++ (match blame S Γ' 1000 body b' with
           | some (a, a') => s!"{ppE 6 a} ~> {ppE 6 a'}"
           | none => "lowers")
       | _, _ => "")
@@ -413,9 +413,9 @@ partial def falseBlame (S : Inox.Lowered.LSig) (R : InputRead) (L : Link) (D : L
   | .Forall ps body, _ => s!"Q[{ps.length}] " ++
     falseBlame S R L D Sq Γt ω (Inox.Joined.wctx Γ (L.wg R) ω ps) (param_ids ps ++ X) body b'
   | _, .Implies (.BooleanLiteral true) b'' => "T " ++ falseBlame S R L D Sq Γt ω Γ X e b''
-  | _, _ => plowBlame S Γ (fun e e' => Inox.Lowered.lowersCheck S 1000 Γ e (lamSub L e') .prim)
+  | _, _ => plowBlame S Γ (fun e e' => Inox.Lowered.lowersCheck S 1000 [] Γ e (lamSub L e') .prim)
       (Inox.Joined.falseB S L Γ) (fun _ => false) (Inox.Joined.fkQ R L D Sq Γt Γ X) true e b' ++
-      s!" [lowB {Inox.Lowered.lowersCheck S 1000 Γ e (lamSub L b') .prim}: {ppE 6 (lamSub L b')}]"
+      s!" [lowB {Inox.Lowered.lowersCheck S 1000 [] Γ e (lamSub L b') .prim}: {ppE 6 (lamSub L b')}]"
 
 /-- `falseBlame` of a negated quantifier. -/
 partial def falseBlameTop (S : Inox.Lowered.LSig) (R : InputRead) (L : Link) (D : List Data)
@@ -468,7 +468,7 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
           | _ => "")
         | .ElementOfSet x t => match a' with
           | .ElementOfSet x' t' => match Inox.Lowered.elemKindOf S Γ 100 t with
-            | some e => s!" [elem {ekStr e} ok {e.ok S.eqSorts} a {Inox.Lowered.lowersCheck S 1000 Γ x x' e.lk} set {Inox.Lowered.lowersCheck S 1000 Γ t t' (.set e)} mset {Inox.Lowered.lowersCheck S 1000 Γ t t' (.mset e)}]"
+            | some e => s!" [elem {ekStr e} ok {e.ok S.eqSorts} a {Inox.Lowered.lowersCheck S 1000 [] Γ x x' e.lk} set {Inox.Lowered.lowersCheck S 1000 [] Γ t t' (.set e)} mset {Inox.Lowered.lowersCheck S 1000 [] Γ t t' (.mset e)}]"
             | none => s!" [elem none: {shape t}]"
           | _ => ""
         | _ => ""
@@ -525,7 +525,7 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
       let Γ' := Inox.Joined.shadow Γ (param_ids ps')
       s!"forall: pick={ps.map (Inox.Joined.pickOk M S.wraps ω' tps)} " ++
         s!"true={Inox.Joined.trueCheck S M ω' tps 1000 Γ' e b'} " ++
-        s!"body={Inox.Lowered.lowersCheck S 1000 (Inox.Joined.uwctx Γ' S.wraps ω' ps) body b' .prim} M={M.length}"
+        s!"body={Inox.Lowered.lowersCheck S 1000 [] (Inox.Joined.uwctx Γ' S.wraps ω' ps) body b' .prim} M={M.length}"
     | _, _ => ""
   failed.map (s!"fails: {·}") ++ others.map (s!"fails: {·}") ++ stops ++ varStops ++ funStops ++
     unmatched ++ fdiag

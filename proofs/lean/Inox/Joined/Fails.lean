@@ -63,9 +63,9 @@ theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
     (hS0 : S.tenv = []) {cg : List (Ty × Id)} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
       O.has_type Ps (.Env [] vars) v U = true → Cd g v)
-    {Γ : Id → Option (Expr × LK)} {env : Env} {qs : List Param} {b b' : Expr} {fuel : Int}
+    {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {env : Env} {qs : List Param} {b b' : Expr} {fuel : Int}
     (hty : env_types env = []) (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env')
-    (hlow : Lowers S (wctx Γ cg ω qs) b b' .prim)
+    (hlow : Lowers S ρ (wctx Γ cg ω qs) b b' .prim)
     (he : ftruth noGraph O Ps fuel env (.Forall qs b) = .Ok false)
     (hw : ∀ p ∈ wits O Ps cg ω env (.Forall qs b), WitL S.ctors C env' p) :
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' b' = .Ok (.BoolV false) := by
@@ -172,10 +172,10 @@ theorem fails_lowered_at {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (h
     (hS0 : S.tenv = []) {cg : List (Ty × Id)} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
       O.has_type Ps (.Env [] vars) v U = true → Cd g v)
-    {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {env : Env} {qs : List Param}
+    {Θ : List (Id × Ty)} {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {env : Env} {qs : List Param}
     {ks : List LK} {b b' : Expr} {fuel : Int} (hT : PrimPs [] qs qs ks)
     (hTy : TyOk O Θ env ∧ LamTy S env) (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env')
-    (hlow : Lowers (S.at Θ) (wctx Γ cg ω qs) b b' .prim)
+    (hlow : Lowers (S.at Θ) ρ (wctx Γ cg ω qs) b b' .prim)
     (he : ftruth noGraph O Ps fuel env (.Forall qs b) = .Ok false)
     (hw : ∀ p ∈ named cg ω qs (witness O Ps env qs b), WitL S.ctors C env' p) :
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' b' = .Ok (.BoolV false) := by
@@ -243,7 +243,7 @@ theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} 
     (hf : S.inl f = some (ps, .Forall qs b)) (ht : S.inlT f = some tparams)
     (hθ : TysAt [] tps tps) (hT : PrimPs (tparams.zip tps) qs (instParams (tparams.zip tps) qs) ks)
     (hty : env_types env = []) (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env')
-    (hlow : Lowers (S.at (tparams.zip tps))
+    (hlow : Lowers (S.at (tparams.zip tps)) []
       (wctx (inlineCtx Γ ps es) cg ω (instParams (tparams.zip tps) qs)) b b' .prim)
     (he : ftruth noGraph O Ps fuel env (.FunctionInvocation f tps es) = .Ok false)
     (hW : ∀ p ∈ witsC O Ps cg ω env (.FunctionInvocation f tps es), WitL S.ctors C env' p) :

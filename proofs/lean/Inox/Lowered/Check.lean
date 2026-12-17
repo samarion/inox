@@ -50,8 +50,8 @@ theorem lowers_eval0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S)
     (hNT : NoTP S Ps) (hPS : PartialOk G O Ps P S C Cd)
-    (hS0 : S.tenv = []) (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
-    (h : Lowers S Γ e e' k) (B : Int) (env env' : Env)
+    (hS0 : S.tenv = []) (n : Nat) {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
+    (h : Lowers S ρ Γ e e' k) (B : Int) (env env' : Env)
     (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env') (hT : LamTy S env) (fuel : Int)
     (hf : fuel ≤ n)
     (v : Value) (hv : feval noGraph O Ps fuel env e = .Ok v) :
@@ -100,8 +100,8 @@ theorem lowers_stuck0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S)
     (hNT : NoTP S Ps) (hPS : PartialOk G O Ps P S C Cd) (hpS : partialFns Ps = true)
-    (hS0 : S.tenv = []) {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
-    (h : Lowers S Γ e e' k) {B : Int} {env env' : Env}
+    (hS0 : S.tenv = []) {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
+    (h : Lowers S ρ Γ e e' k) {B : Int} {env env' : Env}
     (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env') (hT : LamTy S env) {fuel : Int}
     (hs : feval noGraph O Ps fuel env e = .Stuck) : ∃ m : Int, feval G O P m env' e' = .Stuck :=
   lowers_stuckC hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hpS (Θ := [])
@@ -147,9 +147,9 @@ theorem lowers_eval0U (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S)
     (hNT : NoTP S Ps) (hPS : PartialOk G O Ps P S C Cd)
-    (hS0 : S.tenv = []) (hNR : S.urefs = []) (n : Nat) {Γ : Id → Option (Expr × LK)}
+    (hS0 : S.tenv = []) (hNR : S.urefs = []) (n : Nat) {ρ : List Expr} {Γ : Id → Option (Expr × LK)}
     {e e' : Expr} {k : LK}
-    (h : Lowers S Γ e e' k) (B : Int) (env env' : Env)
+    (h : Lowers S ρ Γ e e' k) (B : Int) (env env' : Env)
     (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env') (hT : LamTy S env) (fuel : Int)
     (hf : fuel ≤ n)
     (v : Value) (hv : feval noGraph O Ps fuel env e = .Ok v) :
@@ -200,7 +200,7 @@ theorem base_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
     (fun f xs r pred h => by simp [LSig.base] at h)
     ⟨fun g kk h => by simp [LSig.base] at h, fun g h => by simp [LSig.base] at h,
       fun g o h => by simp [LSig.base] at h⟩ (fun h => absurd rfl h) hNT hPS rfl fuel.toNat
-    ((lowers_sound _ n).1 _ _ _ _ h) B env env' hE hT fuel (Int.self_le_toNat fuel) v hv
+    ((lowers_sound _ n).1 _ _ _ _ _ h) B env env' hE hT fuel (Int.self_le_toNat fuel) v hv
   exact ⟨hk, v', rv, max fuel B', fun f hf => e2 f hf⟩
 
 end Inox.Lowered

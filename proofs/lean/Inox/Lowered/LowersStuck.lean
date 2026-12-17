@@ -22,14 +22,14 @@ lowered to its code, a number (`Lowers.plus`), and the sum `a + 0` of a value `a
 number (`Lowers.plusZeroId`). -/
 theorem not_lowers_stuck {A : Asm} {C : Codes} {Cd : Id → Value → Prop} (x : Id)
     (hS : S.isPartial = false) :
-    ¬ ∀ (n : Nat) {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
-      Lowers (S.at Θ) Γ e e' k →
+    ¬ ∀ (n : Nat) {Θ : List (Id × Ty)} {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
+      Lowers (S.at Θ) ρ Γ e e' k →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
         TyOk O Θ env ∧ LamTy S env → ∀ (fuel : Int), fuel ≤ n →
           fevalA A noGraph O Ps fuel env e = .Stuck →
             ∃ m : Int, feval G O P m env' e' = .Stuck := by
   intro h
-  obtain ⟨m, hm⟩ := h 0 (Θ := []) (Γ := fun _ => none)
+  obtain ⟨m, hm⟩ := h 0 (Θ := []) (ρ := []) (Γ := fun _ => none)
     (Lowers.letDrop (x := x) (a := .Error) (Lowers.int 0) fun h => by
       simp [LSig.at, hS] at h) 0 (.Env [] []) (.Env [] [])
     (fun _ _ _ hx => by simp at hx) ⟨tyOk_nil _ _, .inl rfl⟩ 0 (Int.le_refl _)
@@ -952,15 +952,15 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
     (hAle : A.Le (asmC noGraph O Ps))
-    (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
+    (hA : ∀ {Θ : List (Id × Ty)} {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
       {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
-      S.urefs = [] → Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
+      S.urefs = [] → Lowers (S.at Θ) ρ (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
         TyOk O Θ env ∧ LamTy S env → ∀ r, A env ps b = some r →
           asmC G O P env' ps' b' = some r)
-    (hAs : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {p p' : Expr},
-      Lowers (S.at Θ) Γ p p' (propK p) →
+    (hAs : ∀ {Θ : List (Id × Ty)} {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {p p' : Expr},
+      Lowers (S.at Θ) ρ Γ p p' (propK p) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
         TyOk O Θ env ∧ LamTy S env → ∀ r, A.as env p = some r →
           (asmC G O P).as env' p' = some r)
@@ -978,8 +978,8 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         ∀ ks k vs', S.apps g = some (ks, k) →
           Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
             ∃ gg, G g = some gg ∧ gg (w' :: vs') = .Stuck) :
-    ∀ (n : Nat) {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
-      Lowers (S.at Θ) Γ e e' k →
+    ∀ (n : Nat) {Θ : List (Id × Ty)} {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
+      Lowers (S.at Θ) ρ Γ e e' k →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
         TyOk O Θ env ∧ LamTy S env → ∀ (fuel : Int), fuel ≤ n →
           fevalA A noGraph O Ps fuel env e = .Stuck →
@@ -996,23 +996,23 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
   intro n
   induction n using Nat.strongRecOn with
   | _ n ihn =>
-  intro Θ Γ e e' k h
-  have okAny : ∀ {Γ : Id → Option (Expr × LK)} {c c' : Expr}, Lowers (S.at Θ) Γ c c' .any →
+  intro Θ ρ Γ e e' k h
+  have okAny : ∀ {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {c c' : Expr}, Lowers (S.at Θ) ρ Γ c c' .any →
       ∀ (Bf : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd Bf Γ env env' →
       TyOk O Θ env ∧ LamTy S env → ∀ fuel : Int, fuel ≤ n → ∀ v,
         fevalA A noGraph O Ps fuel env c = .Ok v →
           ∃ v', VR S.ctors C v v' ∧ ∃ B, ∀ f, B ≤ f → feval G O P f env' c' = .Ok v' := by
-    intro Γ c c' hc Bf env env' hΓ hTy fuel hfn v hv
+    intro _ Γ c c' hc Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨_, v', r, Ne, -, ev⟩ := (both n hc).1 Bf env env' hΓ hTy fuel hfn v hv
     exact ⟨v', r, max fuel Ne, fun f hf => ev f (by omega)⟩
-  have okPrim : ∀ {Γ : Id → Option (Expr × LK)} {c c' : Expr} {k : LK},
-      Lowers (S.at Θ) Γ c c' k →
+  have okPrim : ∀ {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {c c' : Expr} {k : LK},
+      Lowers (S.at Θ) ρ Γ c c' k →
       (∀ v v', Has S.kinds Cd k v → VK S.ctors C k v v' → v' = v) →
       ∀ (Bf : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd Bf Γ env env' →
       TyOk O Θ env ∧ LamTy S env → ∀ fuel : Int, fuel ≤ n → ∀ v,
         fevalA A noGraph O Ps fuel env c = .Ok v →
           ∃ B : Int, ∀ f, B ≤ f → feval G O P f env' c' = .Ok v := by
-    intro Γ c c' k hc hk Bf env env' hΓ hTy fuel hfn v hv
+    intro _ Γ c c' k hc hk Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨hh, v', r, Ne, -, ev⟩ := (both n hc).1 Bf env env' hΓ hTy fuel hfn v hv
     rw [hk v v' hh r] at ev
     exact ⟨max fuel Ne, fun f hf => ev f (by omega)⟩
@@ -1089,6 +1089,9 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
     intro Bf env env' hΓ hTy fuel hfn hs
     obtain ⟨x, rfl⟩ := he (by simpa [LSig.at] using hSP)
     exact ⟨0, fun f _ => by cases k <;> simp [peelK, peel, fevalA, feval_boolA]⟩
+  case wpath ih =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    exact ih Bf env env' hΓ hTy fuel hfn hs
   case weaken e e' k k' _ hsk ih =>
     intro Bf env env' hΓ hTy fuel hfn hs
     rw [peelK_sub hsk]
@@ -2784,8 +2787,8 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       have hE := envOk_inline (tys := bind_types tparams tps (env_types env)) hΓ hvs hbs
       have hTy0 : TyOk O (tparams.zip θ) (Env.Env (bind_types tparams tps (env_types env)) bs) :=
         tyOk_bind hO (tysAt_resolve hO hTy.1 hθ)
-      have hlow : Lowers (S.at (tparams.zip θ)) _ body e' k0 :=
-        (lowers_sound _ m).1 _ _ _ _ hb
+      have hlow : Lowers (S.at (tparams.zip θ)) [] _ body e' k0 :=
+        (lowers_sound _ m).1 _ _ _ _ _ hb
       cases n with
       | zero => omega
       | succ n0 =>

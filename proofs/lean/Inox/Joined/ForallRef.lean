@@ -109,7 +109,7 @@ theorem lowerPred_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) (
       (fun has' => lowerPred_eval hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef
         hMerge hBase hNT hPS hS0 hNR env (c :: as) b b' hy hE hty has' hb') has
   | env, as, p, g, hy, hE, hty, has, h => by
-    have hgen : (evalsB S 8 kd as p == some true) = true → atK (lower S lc n Γ p) .prim = some g →
+    have hgen : (evalsB S 8 kd as p == some true) = true → atK (lower S lc n [] Γ p) .prim = some g →
         ∃ c N, (∀ f, N ≤ f → feval G O P f env' g = .Ok (.BoolV c)) ∧
           (c = true → ∃ fuel, feval noGraph O Ps fuel env p = .Ok (.BoolV true)) := by
       intro hκ hlow

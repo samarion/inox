@@ -329,7 +329,7 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
   -- the lowering of Boolean expressions is sound
   (hLow : ∀ Γ env e e' fuel r, 0 ≤ fuel → env_types env = [] →
     EnvOk G O Pq S.ctors C S.kinds Cd B Γ env env' →
-    lowersCheck S 1000 Γ e e' .prim = true → ftruth noGraph O Ps fuel env e = .Ok r →
+    lowersCheck S 1000 [] Γ e e' .prim = true → ftruth noGraph O Ps fuel env e = .Ok r →
     ∃ B' : Int, ∀ m, B' ≤ m → feval G O Pq m env' e' = .Ok (.BoolV r))
   -- the constants of lambdas read as calls have the values of the constants
   (hσ : ∀ e' m v, 1 ≤ m → feval G O Pq m env' (lamSub L e') = .Ok v →
@@ -375,7 +375,7 @@ theorem falseQ_sound :
         ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m a' := by
       intro a a' ha hh
       simp only [falseB, Bool.or_eq_true] at ha
-      have hlow : ∃ a0, lowersCheck S 1000 Γ a0 (lamSub L a') .prim = true ∧
+      have hlow : ∃ a0, lowersCheck S 1000 [] Γ a0 (lamSub L a') .prim = true ∧
           ftruth noGraph O Ps fuel (.Env [] vars) a0 = .Ok false := by
         rcases ha with ha | ha
         · exact ⟨a, ha, hh⟩
@@ -469,7 +469,7 @@ theorem falseQ_sound :
             have := hu4 (max B 0) (le_max_left _ _)
             simp only [fevalA] at this
             exact ⟨i, hu1, this⟩
-      have hB : ∀ a a', lowersCheck S 1000 Γ a (lamSub L a') .prim = true →
+      have hB : ∀ a a', lowersCheck S 1000 [] Γ a (lamSub L a') .prim = true →
           ftruthA (asmC noGraph O Ps) noGraph O Ps fuel (.Env [] vars) a = .Ok true →
           ∃ N, ∀ m, N ≤ m → feval G O Pq m env' a' = .Ok (.BoolV true) := by
         intro a a' ha hh

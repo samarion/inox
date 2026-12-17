@@ -128,7 +128,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
         simp only [Bool.and_eq_true, List.contains_iff_mem] at hc
         obtain ⟨⟨⟨hk1, hk0⟩, hgT⟩, hsig⟩ := hc
         -- the call of the invariant is lowered to the call of `g`
-        have hlow : Lowers (L.sig R) (invGamma (invKind R L s)) (.FunctionInvocation i [] [.Variable invVar])
+        have hlow : Lowers (L.sig R) [] (invGamma (invKind R L s)) (.FunctionInvocation i [] [.Variable invVar])
             (.FunctionInvocation g [] [.Variable invVar]) .prim :=
           .weaken (.call hfi (fun θ h => by rw [hfn] at h; cases h)
             (.tupleCons (.weaken (.var (by simp [invGamma])) hk1) .tupleNil)) hk0

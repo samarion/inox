@@ -5838,7 +5838,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
     · exact hFin e he
   have hLow : Inox.Lowered.LowSound (L.sig R) (L.ctx R) O R.program (.Env [] bs)
       (linkIntendedGraph O R L) (linkProgram R r L0) (.Env [] bs') := by
-    intro e e' h fuel b hv
+    intro _ e e' h fuel b hv
     obtain ⟨-, v', hvk, B', -, hev⟩ := Inox.Lowered.lowers_eval0 hO hTW hF hC hGf hApp
       hFun.unints_eval hFun.unintsT_eval hLam hLamC inl_intended hRef hMerge hBase hNT (partialOk_intended hO hRsp hTW hDisp (.inl hDom') hFun) rfl
       fuel.toNat h _ _ _ hEnv (.inl rfl) fuel (Int.self_le_toNat fuel) _ hv

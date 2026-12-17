@@ -151,7 +151,7 @@ theorem fkLamC_spec {R : InputRead} {L : Link} {a a' : Expr} {k : LK}
 `lowersCheck` lowers, the lambdas of `fkLam`, and those of `fkLamC`. -/
 def fkA (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γt : List (Id × Ty))
     (a a' : Expr) (k : LK) : Bool :=
-  fkL R L D S Γt a a' k && Inox.Lowered.lowersCheck (L.sig R) 1000 (L.ctx R) a a' k ||
+  fkL R L D S Γt a a' k && Inox.Lowered.lowersCheck (L.sig R) 1000 [] (L.ctx R) a a' k ||
     fkLam R L D S Γt a a' k || fkLamC R L a a' k
 
 /-- `fkA` where the input has extensional equalities of function values: where it hasn't, there

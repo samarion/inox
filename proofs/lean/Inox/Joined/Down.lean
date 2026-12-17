@@ -1490,7 +1490,7 @@ theorem lets_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
     · obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hq
       obtain ⟨hh, v', rv, B', -, hm⟩ :=
         lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 fuel.toNat
-          ((lowers_sound _ 1000).1 _ _ _ _ h)
+          ((lowers_sound _ 1000).1 _ _ _ _ _ h)
         B env env' hE (.inl hty) fuel (Int.self_le_toNat fuel) _ hev
       obtain rfl := vt_prim_bool hh hvt
       rw [vr_bool rv] at hm
@@ -1636,7 +1636,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
       obtain ⟨hh, v', rv, B', -, hm⟩ :=
         lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 fuel.toNat ((lowers_sound _
             1000).1 _ _ _
-            _ h)
+            _ _ h)
         B env env' hE (.inl hty) fuel (Int.self_le_toNat fuel) _ hev
       obtain rfl := vt_prim_bool hh hvt
       rw [vr_bool rv] at hm
@@ -1670,7 +1670,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
         obtain ⟨hh, v', rv, B1, -, hm⟩ :=
           lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 m.toNat ((lowers_sound _
               1000).1 _ _
-              _ _ hep)
+              _ _ _ hep)
           B env env' hE (.inl hty) m (Int.self_le_toNat m) _ hev
         obtain rfl := vt_prim_bool hh hvt
         rw [vr_bool rv] at hm
@@ -1711,12 +1711,12 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
         rcases or_cons_true hq with hqa | ⟨hqa, hqr⟩
         · obtain ⟨_, v', rv, B1, -, hm⟩ :=
             lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 fuel.toNat
-              ((lowers_sound _ 1000).1 _ _ _ _ ha) B env env' hE (.inl hty) fuel (Int.self_le_toNat fuel) _ hqa
+              ((lowers_sound _ 1000).1 _ _ _ _ _ ha) B env env' hE (.inl hty) fuel (Int.self_le_toNat fuel) _ hqa
           rw [vr_bool rv] at hm
           exact ⟨max fuel B1, fun f hf => or_cons_of_true (hm f hf)⟩
         · obtain ⟨_, v', rv, B1, -, hm⟩ :=
             lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 fuel.toNat
-              ((lowers_sound _ 1000).1 _ _ _ _ ha) B env env' hE (.inl hty) fuel (Int.self_le_toNat fuel) _ hqa
+              ((lowers_sound _ 1000).1 _ _ _ _ _ ha) B env env' hE (.inl hty) fuel (Int.self_le_toNat fuel) _ hqa
           rw [vr_bool rv] at hm
           obtain ⟨B2, h2⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 hPc hDK hBI hIH hRH hU hty hCg hE
               hW hQW n _ _ fuel h0 hT hr (Inox.FMono.ftruth_of_bool hqr)
@@ -1744,7 +1744,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           obtain ⟨_, v', rv, B1, -, hm⟩ :=
             lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 fuel.toNat ((lowers_sound _
                 1000).1 _
-                _ _ _ hc)
+                _ _ _ _ hc)
             B env env' hE (.inl hty) fuel (Int.self_le_toNat fuel) _ (Lowered.eval_bool_ok hbc)
           rw [vr_bool rv] at hm
           cases bc
@@ -1899,14 +1899,14 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
             · obtain ⟨hh, v', rv, B1, -, hm⟩ :=
                 lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 fuel.toNat
                     ((lowers_sound _
-                    1000).1 _ _ _ _ hk)
+                    1000).1 _ _ _ _ _ hk)
                 B env env' hE (.inl hty) fuel (Int.self_le_toNat fuel) _ hva
               cases hh
               exact ⟨max fuel B1, v', fun f hf => ⟨hm f hf, by rw [vr_prim rv rfl]; rfl⟩⟩
             · obtain ⟨hh, v', rv, B1, -, hm⟩ :=
                 lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 fuel.toNat
                     ((lowers_sound _
-                    1000).1 _ _ _ _ hk)
+                    1000).1 _ _ _ _ _ hk)
                 B env env' hE (.inl hty) fuel (Int.self_le_toNat fuel) _ hva
               cases hh with
               | prim hp =>

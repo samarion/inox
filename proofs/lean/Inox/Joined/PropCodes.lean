@@ -215,7 +215,7 @@ the kind `k`: the context has it at that kind, and the value of the query of its
 theorem fkL_ctx {R : Inox.Joined.InputRead} {L : Inox.Joined.Link} {D : List Data} {Sq : List Sig}
     {Γt : List (Id × Ty)} {x y : Id} {k : LK}
     (hk : fkL R L D Sq Γt (.Variable x) (.Variable y) k = true)
-    (hlc : Inox.Lowered.lowersCheck (L.sig R) 1000 (L.ctx R) (.Variable x) (.Variable y) k = true) :
+    (hlc : Inox.Lowered.lowersCheck (L.sig R) 1000 [] (L.ctx R) (.Variable x) (.Variable y) k = true) :
     L.ctx R x = some (.Variable y, k) ∧ ∀ j, L.fnVal x j = kindVal k j := by
   obtain ⟨x', y', Ts, U, hx, hy, -, hxT, -, hib, hU, hkk⟩ := fkL_spec hk
   have hft := isFunTy_intOrBool hib hU

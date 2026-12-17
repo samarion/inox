@@ -672,20 +672,20 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
     (hAle : A.Le (asmC noGraph O Ps))
-    (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
+    (hA : ∀ {Θ : List (Id × Ty)} {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
       {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
-      S.urefs = [] → Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
+      S.urefs = [] → Lowers (S.at Θ) ρ (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
         TyOk O Θ env ∧ LamTy S env → ∀ r, A env ps b = some r →
           asmC G O P env' ps' b' = some r)
-    (hAs : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {p p' : Expr},
-      Lowers (S.at Θ) Γ p p' (propK p) →
+    (hAs : ∀ {Θ : List (Id × Ty)} {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {p p' : Expr},
+      Lowers (S.at Θ) ρ Γ p p' (propK p) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
         TyOk O Θ env ∧ LamTy S env → ∀ r, A.as env p = some r →
           (asmC G O P).as env' p' = some r) :
-    ∀ (n : Nat) {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
-      Lowers (S.at Θ) Γ e e' k →
+    ∀ (n : Nat) {Θ : List (Id × Ty)} {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
+      Lowers (S.at Θ) ρ Γ e e' k →
       (∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
         TyOk O Θ env ∧ LamTy S env → ∀ (fuel : Int), fuel ≤ n → ∀ (v : Value),
           fevalA A noGraph O Ps fuel env e = .Ok v →
@@ -705,7 +705,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
   intro n
   induction n using Nat.strongRecOn with
   | _ n ihn =>
-  intro Θ Γ e e' k h
+  intro Θ ρ Γ e e' k h
   induction h with
   | var hx =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
@@ -928,7 +928,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       exact hr
     · cases hv
     · cases hv
-  | @narrowSigned _ a a' u w0 _ hw hvu iha =>
+  | @narrowSigned _ _ a a' u w0 _ hw hvu iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -1128,7 +1128,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       exact hr
     · cases hv
     · cases hv
-  | @narrowSignedW _ a a' u w0 _ hv0 hvu iha =>
+  | @narrowSignedW _ _ a a' u w0 _ hv0 hvu iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -1182,6 +1182,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     obtain ⟨w, x, rfl⟩ := signedOut_val hs (e1 _ (Int.le_refl _))
     exact ⟨.prim rfl, _, .prim rfl, (max Bf Ne1), fun hu => by have := Ue1 hu; omega,
       fun f hf => toSigned_ok (toUnsigned_ok (e1 f (by omega)))⟩
+  | wpath _ _ ih => exact ih
   | weaken _ hs ih =>
     refine ⟨?_, ih.2⟩
     replace ih := ih.1
@@ -1414,7 +1415,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
-  | @int2bv _ a _ w s _ iha =>
+  | @int2bv _ _ a _ w s _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -1444,7 +1445,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     simp only [fevalA] at hv
     cases hv
     exact ⟨.prim rfl, _, .prim rfl, Bf, fun hu => by omega, fun _ _ => by simp only [fevalA]⟩
-  | @strConcat _ a _ b _ _ _ iha ihb =>
+  | @strConcat _ _ a _ b _ _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     replace ihb := ihb.1
@@ -1466,7 +1467,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
-  | @concatNil _ a _ b _ _ _ iha ihb =>
+  | @concatNil _ _ a _ b _ _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     replace ihb := ihb.1
@@ -1489,7 +1490,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
-  | @strLen _ a _ _ iha =>
+  | @strLen _ _ a _ _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -1503,7 +1504,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         fun f hf => by simp only [fevalA, feval_stringA, e1 f (by omega)]⟩
     · cases hv
     · cases hv
-  | @substr _ a _ b _ c _ _ _ _ iha ihb ihc =>
+  | @substr _ _ a _ b _ c _ _ _ _ iha ihb ihc =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     replace ihb := ihb.1
@@ -1535,7 +1536,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
-  | @int2bvSigned _ a _ w _ iha =>
+  | @int2bvSigned _ _ a _ w _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -1940,7 +1941,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
-  | @setAdd _ t t' a a' e hok _ _ iht iha =>
+  | @setAdd _ _ t t' a a' e hok _ _ iht iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iht := iht.1
     replace iha := iha.1
@@ -1978,7 +1979,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         all_goals cases hv
       all_goals cases hv
     all_goals cases hv
-  | @setUnion _ a a' b b' e hok _ _ iha ihb =>
+  | @setUnion _ _ a a' b b' e hok _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     replace ihb := ihb.1
@@ -2025,7 +2026,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         all_goals cases hv
       all_goals cases hv
     all_goals cases hv
-  | @setInter _ a a' b b' e hok _ _ iha ihb =>
+  | @setInter _ _ a a' b b' e hok _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     replace ihb := ihb.1
@@ -2072,7 +2073,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         all_goals cases hv
       all_goals cases hv
     all_goals cases hv
-  | @setDiff _ a a' b b' e hok _ _ iha ihb =>
+  | @setDiff _ _ a a' b b' e hok _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     replace ihb := ihb.1
@@ -2119,7 +2120,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         all_goals cases hv
       all_goals cases hv
     all_goals cases hv
-  | @finiteSet _ es es' T T' e hok _ ih =>
+  | @finiteSet _ _ es es' T T' e hok _ ih =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ih := ih.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -2140,7 +2141,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         simp only [fevalA, eval_tuple_inv (e1 f hf), hxs', Inox.Bridge.set_insert_all_fuel hO hC.noEq f fuel]
       all_goals cases hv
     all_goals cases hv
-  | @member _ a a' t t' e hok _ _ iha iht =>
+  | @member _ _ a a' t t' e hok _ _ iha iht =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     replace iht := iht.1
@@ -2177,7 +2178,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
-  | @memberM _ a a' t t' e hok _ _ iha iht =>
+  | @memberM _ _ a a' t t' e hok _ _ iha iht =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     replace iht := iht.1
@@ -2216,7 +2217,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
-  | @subsetM _ a a' b b' e hok _ _ iha ihb =>
+  | @subsetM _ _ a a' b b' e hok _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     replace ihb := ihb.1
@@ -2262,7 +2263,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         all_goals cases hv
       all_goals cases hv
     all_goals cases hv
-  | @eqSetM _ a a' b b' e hok _ _ iha ihb =>
+  | @eqSetM _ _ a a' b b' e hok _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     replace ihb := ihb.1
@@ -2295,7 +2296,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
-  | @foldSet _ t t' es es1' es' e hok hf _ hf' h1 h2 _ ih =>
+  | @foldSet _ _ t t' es es1' es' e hok hf _ hf' h1 h2 _ ih =>
     refine (fun h1 => ⟨h1, fun hp B env env' hΓ hTy fuel hfn r _ => ?_⟩) ?_
     rotate_left
     · obtain ⟨hk, v', hR, B', _, e⟩ :=
@@ -2328,7 +2329,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       fun f hf => hev f (hw2 f (eval_tuple_inv (e1 f hf)))⟩
     simp only [VK, MS]
     exact pm_mono (fun _ _ h => h.2) hr
-  | @setAddM _ t t' a a' e hok _ _ iht iha =>
+  | @setAddM _ _ t t' a a' e hok _ _ iht iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iht := iht.1
     replace iha := iha.1
@@ -2369,7 +2370,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         all_goals cases hv
       all_goals cases hv
     all_goals cases hv
-  | @setUnionM _ a a' b b' e hok _ _ iha ihb =>
+  | @setUnionM _ _ a a' b b' e hok _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     replace ihb := ihb.1
@@ -2424,7 +2425,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         all_goals cases hv
       all_goals cases hv
     all_goals cases hv
-  | @setInterM _ a a' b b' e hok _ _ iha ihb =>
+  | @setInterM _ _ a a' b b' e hok _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     replace ihb := ihb.1
@@ -2477,7 +2478,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         all_goals cases hv
       all_goals cases hv
     all_goals cases hv
-  | @setDiffM _ a a' b b' e hok _ _ iha ihb =>
+  | @setDiffM _ _ a a' b b' e hok _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     replace ihb := ihb.1
@@ -2530,7 +2531,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         all_goals cases hv
       all_goals cases hv
     all_goals cases hv
-  | @addEmpty _ a a' T T' e hok _ iha =>
+  | @addEmpty _ _ a a' T T' e hok _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -2557,7 +2558,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         all_goals cases hv
       all_goals cases hv
     all_goals cases hv
-  | @mapApply _ m m' x x' kk w hok _ _ ihm ihx =>
+  | @mapApply _ _ m m' x x' kk w hok _ _ ihm ihx =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihm := ihm.1
     replace ihx := ihx.1
@@ -2586,7 +2587,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
-  | @mapUpdated _ m m' x x' y y' kk w hok _ _ _ ihm ihx ihy =>
+  | @mapUpdated _ _ m m' x x' y y' kk w hok _ _ _ ihm ihx ihy =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihm := ihm.1
     replace ihx := ihx.1
@@ -2624,7 +2625,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         all_goals cases hv
       all_goals cases hv
     all_goals cases hv
-  | @mapMerge _ t t' a a' b b' kk w g tps hg hkk hwk _ _ _ iht iha ihb =>
+  | @mapMerge _ _ t t' a a' b b' kk w g tps hg hkk hwk _ _ _ iht iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iht := iht.1
     replace iha := iha.1
@@ -2703,7 +2704,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
-  | @constMap _ d d' K V kk w g tps hg _ ihd =>
+  | @constMap _ _ d d' K V kk w g tps hg _ ihd =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihd := ihd.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -2720,7 +2721,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       exact hc f (by omega)
     · cases hv
     · cases hv
-  | @finiteMapCons _ ps d x y m' x' y' K V kk w hok _ _ _ _ ihm ihx ihy =>
+  | @finiteMapCons _ _ ps d x y m' x' y' K V kk w hok _ _ _ _ ihm ihx ihy =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihm := ihm.1
     replace ihx := ihx.1
@@ -2769,7 +2770,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       cases m <;> simp only [rmExpr, fevalA] at hv <;> cases hv <;> rfl
     subst hm
     exact ⟨.rm m, _, ⟨m, rfl, rfl⟩, Bf, fun hu => by omega, fun _ _ => by simp only [fevalA]⟩
-  | @fpCmp _ c es ss g tps a a' b b' hg _ _ iha ihb =>
+  | @fpCmp _ _ c es ss g tps a a' b b' hg _ _ iha ihb =>
     refine ⟨?_, fun hp => by cases c <;> simp [Inox.FMono.propForm, FpCmp.expr] at hp⟩
     replace iha := iha.1
     replace ihb := ihb.1
@@ -2793,7 +2794,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
-  | @fpCls _ c es ss g tps a a' hg _ iha =>
+  | @fpCls _ _ c es ss g tps a a' hg _ iha =>
     refine ⟨?_, fun hp => by cases c <;> simp [Inox.FMono.propForm, fpClassExpr] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -2810,7 +2811,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       exact hv
     · cases hv
     · cases hv
-  | @fpUn _ u es ss g tps a a' hg hes _ iha =>
+  | @fpUn _ _ u es ss g tps a a' hg hes _ iha =>
     refine ⟨?_, fun hp => by cases u <;> simp [Inox.FMono.propForm, FpU.expr] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -2824,7 +2825,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     simp only [fevalA, feval_listA, e1 f (by omega)]
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
     exact fpBits_ok hes hr
-  | @fpBin _ o es ss g tps a a' b b' hg hes _ _ iha ihb =>
+  | @fpBin _ _ o es ss g tps a a' b b' hg hes _ _ iha ihb =>
     refine ⟨?_, fun hp => by cases o <;> simp [Inox.FMono.propForm, FpB.expr] at hp⟩
     replace iha := iha.1
     replace ihb := ihb.1
@@ -2844,7 +2845,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     simp only [fevalA, feval_listA, e1 f (by omega), e2 f (by omega)]
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
     exact fpBits_ok hes hr
-  | @fpRUn _ u es ss g tps r r' a a' hg hes _ _ ihr iha =>
+  | @fpRUn _ _ u es ss g tps r r' a a' hg hes _ _ ihr iha =>
     refine ⟨?_, fun hp => by cases u <;> simp [Inox.FMono.propForm, FpRU.expr] at hp⟩
     replace ihr := ihr.1
     replace iha := iha.1
@@ -2863,7 +2864,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
     simp only [FpFn.graph, rmOfCode_rmCode]
     exact fpBits_ok hes hr
-  | @fpRBin _ o es ss g tps r r' a a' b b' hg hes _ _ _ ihr iha ihb =>
+  | @fpRBin _ _ o es ss g tps r r' a a' b b' hg hes _ _ _ ihr iha ihb =>
     refine ⟨?_, fun hp => by cases o <;> simp [Inox.FMono.propForm, FpRB.expr] at hp⟩
     replace ihr := ihr.1
     replace iha := iha.1
@@ -2888,7 +2889,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
     simp only [FpFn.graph, rmOfCode_rmCode]
     exact fpBits_ok hes hr
-  | @fpFma _ es ss g tps r r' a a' b b' c c' hg hes _ _ _ _ ihr iha ihb ihc =>
+  | @fpFma _ _ es ss g tps r r' a a' b b' c c' hg hes _ _ _ _ ihr iha ihb ihc =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihr := ihr.1
     replace iha := iha.1
@@ -2918,7 +2919,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
     simp only [FpFn.graph, rmOfCode_rmCode]
     exact fpBits_ok hes hr
-  | @fpCast _ es ss e2 s2 g tps r r' a a' hg hes _ _ ihr iha =>
+  | @fpCast _ _ es ss e2 s2 g tps r r' a a' hg hes _ _ ihr iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihr := ihr.1
     replace iha := iha.1
@@ -2936,7 +2937,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
     simp only [FpFn.graph, rmOfCode_rmCode, fpCastBits, hc]
     exact fpBits_ok hes hr
-  | @fpOfBv _ sg w es ss g tps r r' a a' hg hes _ _ ihr iha =>
+  | @fpOfBv _ _ sg w es ss g tps r r' a a' hg hes _ _ ihr iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihr := ihr.1
     replace iha := iha.1
@@ -2956,7 +2957,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
     simp only [FpFn.graph, rmOfCode_rmCode, fpCastBits, hc]
     exact fpBits_ok hes hr
-  | @fpOfReal _ es ss g tps r r' a a' hg hes _ _ ihr iha =>
+  | @fpOfReal _ _ es ss g tps r r' a a' hg hes _ _ ihr iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihr := ihr.1
     replace iha := iha.1
@@ -2978,7 +2979,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
     simp only [FpFn.graph, rmOfCode_rmCode, fpCastBits, hc]
     exact fpBits_ok hes hr
-  | @fpFromBits _ sg es ss g tps a a' hg hes _ iha =>
+  | @fpFromBits _ _ sg es ss g tps a a' hg hes _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -2994,7 +2995,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     simp only [fevalA, feval_listA, e1 f (by omega)]
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
     exact fpBits_ok hes hr
-  | @fpToReal _ es ss g tps a a' hg _ iha =>
+  | @fpToReal _ _ es ss g tps a a' hg _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -3008,7 +3009,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     simp only [fevalA, feval_listA, e1 f (by omega)]
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
     exact hfx
-  | @fpToBvU _ w es ss g tps r r' a a' hg hes _ _ ihr iha =>
+  | @fpToBvU _ _ w es ss g tps r r' a a' hg hes _ _ ihr iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihr := ihr.1
     replace iha := iha.1
@@ -3029,7 +3030,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
     simp only [FpFn.graph, rmOfCode_rmCode]
     rw [bvBits_ok hes.2.2 hb]
-  | @fpToBvS _ w es ss g tps r r' a a' hg hes _ _ ihr iha =>
+  | @fpToBvS _ _ w es ss g tps r r' a a' hg hes _ _ ihr iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihr := ihr.1
     replace iha := iha.1
@@ -3050,7 +3051,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
     simp only [FpFn.graph, rmOfCode_rmCode]
     rw [bvBits_ok hes.2.2 hb]
-  | @fpToBvEnc _ w es ss sg r a a' e' k hes _ _ _ iha ih =>
+  | @fpToBvEnc _ _ w es ss sg r a a' e' k hes _ _ _ iha ih =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv
     have hfmt : ∀ e1 s1 x, fevalA A noGraph O Ps fuel env a = .Ok (.FPV e1 s1 x) →
@@ -3059,7 +3060,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       have := (iha.1 Bf env env' hΓ hTy fuel hfn _ hx).1
       cases this; exact ⟨rfl, rfl⟩
     exact ih.1 Bf env env' hΓ hTy fuel hfn v (fevalA_toBvEnc hes hfmt hv)
-  | @lam Γ ps b c h n caps tps hl hcap hfree hvar hfreeA =>
+  | @lam _ Γ ps b c h n caps tps hl hcap hfree hvar hfreeA =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [fevalA] at hv
@@ -3123,7 +3124,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     simp only [fevalA, hvsE]
     rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgc]
     exact hgcv
-  | @lamC Γ ps b c h hl hvar hfreeA =>
+  | @lamC _ Γ ps b c h hl hvar hfreeA =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [fevalA] at hv
@@ -3572,7 +3573,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
           simp [fevalA, feval_boolA, e1 f (by omega), e2 f (by omega)]⟩
     · cases hv
     · cases hv
-  | @iteVar Γ x _ _ _ _ _ _ _ _ _ ihc iha ihb =>
+  | @iteVar _ Γ x _ _ _ _ _ _ _ _ _ ihc iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihc := ihc.1
     replace iha := iha.1
@@ -3631,7 +3632,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         simp at hv
     · cases hv
     · cases hv
-  | @forallQ Γ ps ps' ks b b' hT hnr hb ihb =>
+  | @forallQ _ Γ ps ps' ks b b' hT hnr hb ihb =>
     refine ⟨?_, fun _ => ?_⟩
     · intro Bf env env' hΓ hTy fuel hfn v hv
       simp only [fevalA] at hv
@@ -3646,7 +3647,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         cases hr
         have := hA hT hnr hb Bf env env' hΓ hTy r hq
         exact ⟨Bf, fun _ => by omega, fun f _ => by rw [ftruthA, this]⟩
-  | @propNot Γ a a' _ iha =>
+  | @propNot _ Γ a a' _ iha =>
     refine ⟨?_, fun _ => ?_⟩
     · intro Bf env env' hΓ hTy fuel hfn v hv
       simp only [fevalA] at hv
@@ -3662,7 +3663,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         exact ⟨B', bd, fun f hf => by rw [ftruthA, em f hf]⟩
       · cases hr
       · cases hr
-  | @propAssume Γ p p' a a' k hpL _ _ iha =>
+  | @propAssume _ Γ p p' a a' k hpL _ _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [fevalA] at hv
@@ -3673,7 +3674,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       exact ⟨hk, v', r2, B2, bd2, fun f hf => by simp only [fevalA, hc', e2 f hf]⟩
     · cases hv
     · cases hv
-  | @propImplies Γ a a' b b' _ _ iha ihb =>
+  | @propImplies _ Γ a a' b b' _ _ iha ihb =>
     refine ⟨?_, fun _ => ?_⟩
     · intro Bf env env' hΓ hTy fuel hfn v hv
       simp only [fevalA] at hv
@@ -3697,7 +3698,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
           exact ⟨B1, bd1, fun f hf => by rw [ftruthA, e1 f hf]; simp [hct]⟩
       · cases hr
       · cases hr
-  | @propEquals Γ a a' b b' _ _ iha ihb =>
+  | @propEquals _ Γ a a' b b' _ _ iha ihb =>
     refine ⟨?_, fun _ => ?_⟩
     · intro Bf env env' hΓ hTy fuel hfn v hv
       simp only [fevalA] at hv
@@ -3720,7 +3721,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         · cases hr
       · cases hr
       · cases hr
-  | @propIf Γ c c' a a' b b' _ _ _ ihc iha ihb =>
+  | @propIf _ Γ c c' a a' b b' _ _ _ ihc iha ihb =>
     refine ⟨?_, fun _ => ?_⟩
     · intro Bf env env' hΓ hTy fuel hfn v hv
       simp only [fevalA] at hv
@@ -3756,7 +3757,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       rw [ftruthA, ftruth_allA] at hr
       cases hr
       exact ⟨Bf, fun _ => by omega, fun f _ => by rw [ftruthA, ftruth_allA]⟩
-  | @propAndCons Γ a a' es es' _ _ iha ihr =>
+  | @propAndCons _ Γ a a' es es' _ _ iha ihr =>
     refine ⟨?_, fun _ => ?_⟩
     · intro Bf env env' hΓ hTy fuel hfn v hv
       simp only [fevalA] at hv
@@ -3793,7 +3794,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       rw [ftruthA, ftruth_anyA] at hr
       cases hr
       exact ⟨Bf, fun _ => by omega, fun f _ => by rw [ftruthA, ftruth_anyA]⟩
-  | @propOrCons Γ a a' es es' _ _ iha ihr =>
+  | @propOrCons _ Γ a a' es es' _ _ iha ihr =>
     refine ⟨?_, fun _ => ?_⟩
     · intro Bf env env' hΓ hTy fuel hfn v hv
       simp only [fevalA] at hv
@@ -3857,7 +3858,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hvs
     · cases hv
     · cases hv
-  | @call _ f g ks k tps tps' es es' hf hi _ iha =>
+  | @call _ _ f g ks k tps tps' es es' hf hi _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -3892,7 +3893,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       exact e2 (f' - 1) (by omega)
     · cases hv
     · cases hv
-  | @app _ f f2 g ks k tps' es es' _ hg _ ihf iha =>
+  | @app _ _ f f2 g ks k tps' es es' _ hg _ ihf iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihf := ihf.1
     replace iha := iha.1
@@ -3926,7 +3927,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
-  | @appFn _ f f2 h m ks k es es' _ hg hm _ ihf iha =>
+  | @appFn _ _ f f2 h m ks k es es' _ hg hm _ ihf iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihf := ihf.1
     replace iha := iha.1
@@ -3961,7 +3962,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
-  | @unint _ f c g ks k tps' tpc es es' hu hg _ iha =>
+  | @unint _ _ f c g ks k tps' tpc es es' hu hg _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -3992,7 +3993,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       exact hggv
     · cases hv
     · cases hv
-  | @unintT _ f c g ks k tps θ tps' tpc es es' hu ht hg _ iha =>
+  | @unintT _ _ f c g ks k tps θ tps' tpc es es' hu ht hg _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -4023,7 +4024,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       exact hggv
     · cases hv
     · cases hv
-  | @unintRef _ f c g r xs ks k tps' tpc es es' pred p' m hu hg hr _ hp _ iha =>
+  | @unintRef _ _ f c g r xs ks k tps' tpc es es' pred p' m hu hg hr _ hp _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -4065,7 +4066,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       simp [fevalA, feval_boolA, hp' f' (by omega), ecall f' (by omega)]
     · cases hv
     · cases hv
-  | @unintRefLet _ f c g r r' xs ys ks k tps' tpc es es' pred p' m hu hg hr _ hy hl hfr hp iha =>
+  | @unintRefLet _ _ f c g r r' xs ys ks k tps' tpc es es' pred p' m hu hg hr _ hy hl hfr hp iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -4118,7 +4119,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       simp [fevalA, feval_boolA, hp' f' (by omega), env_vars, lookup_var]
     · cases hv
     · cases hv
-  | @inline Γ f tps es e' k ps body hf h0 hl _ _ ihb =>
+  | @inline _ Γ f tps es e' k ps body hf h0 hl _ _ ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihb := ihb.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -4137,7 +4138,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
           (by omega)⟩
     · cases hv
     · cases hv
-  | @inlineAt Γ f tps θ es e' k ps tparams body m hf ht hθ hl hb =>
+  | @inlineAt _ Γ f tps θ es e' k ps tparams body m hf ht hθ hl hb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨tparams', hFS, htp⟩ := hInl f ps body hf
@@ -4151,8 +4152,8 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
           (Env.Env (bind_types tparams tps (env_types env)) bs) env' := envOk_inline hΓ hvs hbs
       have hTy0 : TyOk O (tparams.zip θ) (Env.Env (bind_types tparams tps (env_types env)) bs) :=
         tyOk_bind hO (tysAt_resolve hO hTy.1 hθ)
-      have hlow : Lowers (S.at (tparams.zip θ)) (inlineCtx Γ ps es) body e' k :=
-        (lowers_sound _ m).1 _ _ _ _ hb
+      have hlow : Lowers (S.at (tparams.zip θ)) [] (inlineCtx Γ ps es) body e' k :=
+        (lowers_sound _ m).1 _ _ _ _ _ hb
       cases n with
       | zero => omega
       | succ n0 =>
@@ -4162,7 +4163,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
           (by omega)⟩
     · cases hv
     · cases hv
-  | @beta Γ ps b es e' k _ _ _ ihb =>
+  | @beta _ Γ ps b es e' k _ _ _ ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihb := ihb.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -4216,7 +4217,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         · cases hv
     · cases hv
     · cases hv
-  | @betaInl Γ f tps ps b es e' k hf h0 _ _ _ ihb =>
+  | @betaInl _ Γ f tps ps b es e' k hf h0 _ _ _ ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihb := ihb.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -4278,7 +4279,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
-  | @tupleSel Γ es i e e' k hi _ _ ih =>
+  | @tupleSel _ Γ es i e e' k hi _ _ ih =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ih := ih.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -4291,7 +4292,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
-  | @tupSel Γ e e' i _ ihe =>
+  | @tupSel _ Γ e e' i _ ihe =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihe := ihe.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -4307,7 +4308,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
-  | @tupSelK Γ e e' i ks k _ hk ihe =>
+  | @tupSelK _ Γ e e' i ks k _ hk ihe =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihe := ihe.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -4324,7 +4325,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
-  | @tupAny Γ ks es es' _ hp iha =>
+  | @tupAny _ Γ ks es es' _ hp iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -4337,7 +4338,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       obtain ⟨vs', rfl, hvks⟩ := vk_tuple_inv rt
       exact ⟨.any _, .TupleV vs', .tuple (vks_vrs hp hvks), Ne1, Ue1, e1⟩
     all_goals cases hv
-  | @adt _ c c' ks tps tps' es es' hc _ hp _ iha =>
+  | @adt _ _ c c' ks tps tps' es es' hc _ hp _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -4356,7 +4357,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       rw [construct_of hP]
     · cases hv
     · cases hv
-  | @adtInvLet _ c c' p fields B I J n0 ks k0 tps tps' es es' xs hc hv0 hx hl hlk hfr hI _ _ hk0 hp
+  | @adtInvLet _ _ c c' p fields B I J n0 ks k0 tps tps' es es' xs hc hv0 hx hl hlk hfr hI _ _ hk0 hp
       ihi iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihi := ihi.1
@@ -4432,7 +4433,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
-  | @setLet _ t b' es es' e ef xs ks k0 hok hs hef hx hl hlk hfr _ _ _ iha ihb =>
+  | @setLet _ _ t b' es es' e ef xs ks k0 hok hs hef hx hl hlk hfr _ _ _ iha ihb =>
     refine ⟨?_, fun hp => by
       cases t <;> simp [setArgs] at hs <;> simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
@@ -4463,7 +4464,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       fun f hf => ?_⟩
     rw [lets_ok hfr hl (eval_tuple_inv (e2 f (by omega)))]
     exact e1 f (by omega)
-  | @finiteMapLet _ ps d b' K V kk kf ws z es' ks k0 hok hkf hx hl hlk hw hfr _ _ _ iha ihb =>
+  | @finiteMapLet _ _ ps d b' K V kk kf ws z es' ks k0 hok hkf hx hl hlk hw hfr _ _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     replace ihb := ihb.1
@@ -4493,7 +4494,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       fun f hf => ?_⟩
     rw [lets_ok hfr hl (eval_tuple_inv (e2 f (by omega)))]
     exact e1 f (by omega)
-  | @adtInv _ c c' p fields B I J n0 ks k0 tps tps' es es' hc hv0 hI _ _ hk0 hp _ ihi iha =>
+  | @adtInv _ _ c c' p fields B I J n0 ks k0 tps tps' es es' hc hv0 hI _ _ hk0 hp _ ihi iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihi := ihi.1
     replace iha := iha.1
@@ -4560,7 +4561,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
-  | @isCtor _ e e' c c' hc _ ihe =>
+  | @isCtor _ _ e e' c c' hc _ ihe =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihe := ihe.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -4586,7 +4587,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         simp [hiff]
     · cases hv
     · cases hv
-  | @sel _ e e' f0 f0' hf _ ihe =>
+  | @sel _ _ e e' f0 f0' hf _ ihe =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihe := ihe.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -4613,7 +4614,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         simp only [fevalA, e1 f (by omega), hcs', hv']
     · cases hv
     · cases hv
-  | @adtData _ c c' s ks tps tps' es es' tps0 hc hk htp _ hp _ iha =>
+  | @adtData _ _ c c' s ks tps tps' es es' tps0 hc hk htp _ hp _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -4634,7 +4635,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       rw [construct_of hP]
     · cases hv
     · cases hv
-  | @selData _ e e' f0 f0' s0 k0 hf hk hpk _ ihe =>
+  | @selData _ _ e e' f0 f0' s0 k0 hf hk hpk _ ihe =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihe := ihe.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -4668,7 +4669,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         simp only [fevalA, e1 f (by omega), hcs', hv']
     · cases hv
     · cases hv
-  | @eqWrap _ a a' b b' c _ _ iha ihb =>
+  | @eqWrap _ _ a a' b b' c _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     replace ihb := ihb.1
@@ -4708,7 +4709,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
-  | @eqData _ a a' b b' s hs _ _ iha ihb =>
+  | @eqData _ _ a a' b b' s hs _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     replace ihb := ihb.1
