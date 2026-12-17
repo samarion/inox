@@ -3677,10 +3677,14 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   -- that it guards in the query (`piGuardOk`), which the check compares it with
   let rec guardTy (g : Id) : Nat → Expr → Option Ty
     | 0, _ => none
-    | n + 1, .Assume (.FunctionInvocation g' _ [.Variable y]) c =>
-      if g' == g then (L.pre y).bind fun x => (R.vars.lookup x).map (R.tyOf x)
-      else guardTy g n c
-    | n + 1, .Assume _ c => guardTy g n c
+    | n + 1, .Assume a c =>
+      let call : Expr → Option Ty := fun
+        | .FunctionInvocation g' _ [.Variable y] =>
+          if g' == g then (L.pre y).bind fun x => (R.vars.lookup x).map (R.tyOf x) else none
+        | _ => none
+      (match a with
+        | .And es => es.findSome? call
+        | a => call a) <|> guardTy g n c
     | _, _ => none
   let Qt := queryOf r.tuples (appIds r) r.query
   let tys := (typingSymbolNames checked).filterMap fun (g, n) =>
@@ -4122,28 +4126,43 @@ def piGuardHead (R : InputRead) (r : TermSteps) (L : Link) (g y : Id) : Bool :=
     | none => false
   | _, _ => false
 
-/-- A conjunct `assume (g y) c` of the query, where the call `g y` holds (`piGuardHead`) and `c`
-is the conjunct that the constraints of the input are lowered to (`lowerOk`) or again one of these,
-at most `n` deep. -/
-def piGuardWith (hd : Id → Id → Bool) (lo : Expr → Bool) : Nat → Expr → Bool
-  | n + 1, .Assume (.FunctionInvocation g _ [.Variable y]) c =>
-    hd g y && (lo c || piGuardWith hd lo n c)
-  | _, _ => false
+/-- The call `g y` of a typing symbol whose argument is a variable, where `hd g y` holds. -/
+def piGuardCall (hd : Id → Id → Bool) : Expr → Bool
+  | .FunctionInvocation g _ [.Variable y] => hd g y
+  | _ => false
+
+/-- The conjunction of the expressions `es`: `none` where there are none, the expression where
+there is one. -/
+def restOf : List Expr → Option Expr
+  | [] => none
+  | [x] => some x
+  | x :: y :: l => some (.And (x :: y :: l))
+
+/-- The condition `a` of an assumption of the query without its conjuncts that `hd` accepts:
+`none` where none is left. -/
+def guardRest (hd : Expr → Bool) : Expr → Option Expr
+  | .And es => restOf (es.filter fun e => !hd e)
+  | a => if hd a then none else some a
+
+/-- The expression `q` of the query without the conjuncts that `hd` accepts of the conditions of
+its assumptions, at most `n` deep. -/
+def guardStrip (hd : Expr → Bool) : Nat → Expr → Expr
+  | 0, e => e
+  | n + 1, e => match e with
+    | .Assume a b => match guardRest hd a with
+      | none => guardStrip hd n b
+      | some a' => .Assume a' (guardStrip hd n b)
+    | e => e
+
+/-- An expression `q` of the query, whose conditions of its assumptions, without the calls of the
+typing symbols of function variables of the input that hold (`hd`), are the conjunct that the
+constraints of the input are lowered to (`lo`). -/
+def piGuardWith (hd : Id → Id → Bool) (lo : Expr → Bool) (q : Expr) : Bool :=
+  lo (guardStrip (piGuardCall hd) 100 q)
 
 @[inherit_doc piGuardWith]
-def piGuardOk (R : InputRead) (r : TermSteps) (L : Link) : Nat → Expr → Bool :=
-  piGuardWith (piGuardHead R r L) (lowerOk R L (lowM R r L))
-
-theorem piGuardOk_inv {R : InputRead} {r : TermSteps} {L : Link} {n : Nat} {q : Expr}
-    (h : piGuardOk R r L n q = true) : ∃ n' g tps y c, n = n' + 1 ∧
-      q = .Assume (.FunctionInvocation g tps [.Variable y]) c ∧ piGuardHead R r L g y = true ∧
-      (lowerOk R L (lowM R r L) c = true ∨ piGuardOk R r L n' c = true) := by
-  unfold piGuardOk piGuardWith at h
-  split at h
-  · rename_i n' g tps y c
-    simp only [Bool.and_eq_true, Bool.or_eq_true] at h
-    exact ⟨n', g, tps, y, c, rfl, rfl, h⟩
-  · cases h
+def piGuardOk (R : InputRead) (r : TermSteps) (L : Link) (q : Expr) : Bool :=
+  piGuardWith (piGuardHead R r L) (lowerOk R L (lowM R r L)) q
 
 /-- The ways an expression `q'` of the query may come from the input that `linkCheckAt` accepts:
 the conjunct that the constraints are lowered to (`lowerOk`), a literal of the solver (`litOk`),
@@ -4171,7 +4190,7 @@ def qArms (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
           falseQ S R L D (sigsR r) Γt (L.wg R) (L.ω ++ L.ωg) 1000 Γ [] e e' &&
           (L.gkeys R).all fun (y, _) => !occurs_free y e')
         (boolExpr R.funs) (fkX R L D (sigsR r) Γt) (fkX R L D (sigsR r) Γt) 1000 q q') ||
-    R.extEq && witDefOk R L W Γt Qt q' || piGuardOk R r L 100 q'
+    R.extEq && witDefOk R L W Γt Qt q' || piGuardOk R r L q'
 
 /-- The input is lowered to the program and the query that Logos reads from the certificate:
 the equations define every function that the query calls, each expression of the query is
