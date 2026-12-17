@@ -417,6 +417,7 @@ theorem fpToBvDirect_lowers {Γ : Id → Option (Expr × LK)} {w e s : Int} {sg 
 theorem lowerFpToBvEnc_lowers {Γ : Id → Option (Expr × LK)} {w e s : Int} {sg : Bool}
     {r r' a a' e' : Expr} {k : LK}
     (hr : Lowers S Γ r r' .rm) (ha : Lowers S Γ a a' (.fp e s))
+    (hrl : S.isPartial = true → ∃ m, r = rmExpr m)
     (h : lowerFpToBvEnc S w sg e s r' a' = some (e', k)) :
     Lowers S Γ (.FPToBV w sg r a) e' k := by
   unfold lowerFpToBvEnc at h
@@ -428,7 +429,7 @@ theorem lowerFpToBvEnc_lowers {Γ : Id → Option (Expr × LK)} {w e s : Int} {s
     simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨gNan, hNan, gRti, hRti, gGe, hGe, gLt, hLt, gOfBv, hOfBv, ⟨conv, k0⟩, hConv, rfl, rfl⟩ := h
-    refine .fpToBvEnc ⟨he1, hs2, hsb, hw1⟩ ha ?_
+    refine .fpToBvEnc ⟨he1, hs2, hsb, hw1⟩ ha ?_ hrl
     unfold fpToBvEnc
     have hNanL : Lowers S Γ (.FPIsNaN a) (.FunctionInvocation gNan [] [a']) .any :=
       .weaken (.fpCls (c := .NaNClass) (fpLookup_spec hNan) ha) (by simp [Sub])
@@ -1534,7 +1535,11 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
       split at h
       · next es ss =>
         split at h
-        · exact lowerFpToBvEnc_lowers (ihk hr) (ih ha) (by rw [← h]; assumption)
+        · next res hres =>
+          split at hres
+          · next hc =>
+            exact lowerFpToBvEnc_lowers (ihk hr) (ih ha) (chk_rm hc) (by rw [← h]; exact hres)
+          · cases hres
         · exact fpToBvDirect_lowers (ihk hr) (ih ha) h
       · cases h
     case Application f es =>

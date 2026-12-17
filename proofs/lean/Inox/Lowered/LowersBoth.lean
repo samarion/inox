@@ -3049,7 +3049,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
     simp only [FpFn.graph, rmOfCode_rmCode]
     rw [bvBits_ok hes.2.2 hb]
-  | @fpToBvEnc _ w es ss sg r a a' e' k hes _ _ iha ih =>
+  | @fpToBvEnc _ w es ss sg r a a' e' k hes _ _ _ iha ih =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv
     have hfmt : ∀ e1 s1 x, fevalA A noGraph O Ps fuel env a = .Ok (.FPV e1 s1 x) →

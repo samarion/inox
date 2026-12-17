@@ -284,8 +284,8 @@ theorem fpArm_sound {S : LSig} {rec : (Id → Option (Expr × LK)) → Expr → 
   · split at h
     · split at h
       · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-        obtain ⟨⟨hes, ha⟩, he⟩ := h
-        exact .fpToBvEnc hes (ih _ _ _ _ ha) (ih _ _ _ _ he)
+        obtain ⟨⟨⟨hes, hrl⟩, ha⟩, he⟩ := h
+        exact .fpToBvEnc hes (ih _ _ _ _ ha) (ih _ _ _ _ he) (chk_rm hrl)
       · cases h
     · cases h
 

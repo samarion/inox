@@ -509,8 +509,8 @@ def fpArm (S : LSig) (rec : (Id → Option (Expr × LK)) → Expr → Expr → L
     | .FPToBV w sg r a, some (g, a') =>
       match S.fps g with
       | some (.cls .NaNClass es ss) =>
-        decide (1 ≤ es ∧ 2 ≤ ss ∧ ss - 1 ≤ fp_bias es ∧ 1 ≤ w) && rec Γ a a' (.fp es ss) &&
-          rec Γ (fpToBvEnc w sg es ss r a) e' k
+        decide (1 ≤ es ∧ 2 ≤ ss ∧ ss - 1 ≤ fp_bias es ∧ 1 ≤ w) && (!S.isPartial || rmLit r) &&
+          rec Γ a a' (.fp es ss) && rec Γ (fpToBvEnc w sg es ss r a) e' k
       | _ => false
     | _, _ => false)
 
@@ -1633,7 +1633,8 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   of the format (`Inox/Lowered/FpToInt.lean`). -/
   | fpToBvEnc {Γ : Id → Option (Expr × LK)} {w e s : Int} {sg : Bool} {r a a' e' : Expr} {k : LK}
       (hes : 1 ≤ e ∧ 2 ≤ s ∧ s - 1 ≤ fp_bias e ∧ 1 ≤ w) (ha : Lowers S Γ a a' (.fp e s))
-      (h : Lowers S Γ (fpToBvEnc w sg e s r a) e' k) :
+      (h : Lowers S Γ (fpToBvEnc w sg e s r a) e' k)
+      (hrl : S.isPartial = true → ∃ m, r = rmExpr m) :
       Lowers S Γ (.FPToBV w sg r a) e' k
   /-- A lambda whose closures the query names by the constant `c`, read as a call of a function
 without parameters: its value applies the code of the lambda's closures through `h` (`mkClo`).

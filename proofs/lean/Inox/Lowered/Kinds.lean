@@ -330,6 +330,19 @@ def rmExpr : RoundingMode → Expr
   | .RTN => .RoundTowardNegative
   | .RTZ => .RoundTowardZero
 
+/-- Whether the expression is a literal rounding mode. -/
+def rmLit : Expr → Bool
+  | .RoundNearestTiesToEven | .RoundNearestTiesToAway | .RoundTowardPositive
+  | .RoundTowardNegative | .RoundTowardZero => true
+  | _ => false
+
+theorem rmLit_spec : ∀ {r : Expr}, rmLit r = true → ∃ m, r = rmExpr m
+  | .RoundNearestTiesToEven, _ => ⟨.RNE, rfl⟩
+  | .RoundNearestTiesToAway, _ => ⟨.RNA, rfl⟩
+  | .RoundTowardPositive, _ => ⟨.RTP, rfl⟩
+  | .RoundTowardNegative, _ => ⟨.RTN, rfl⟩
+  | .RoundTowardZero, _ => ⟨.RTZ, rfl⟩
+
 /-- The comparisons of floating-point numbers of the input. -/
 inductive FpCmp where
   | eq | lt | gt | le | ge
@@ -2133,5 +2146,9 @@ theorem totalB_sound : ∀ {n : Nat} {Γ : Id → Option (Expr × LK)} {e : Expr
 applies, can't get stuck under partial functions, as those that it doesn't read are dropped. -/
 def ArgsTotal (S : LSig) (Γ : Id → Option (Expr × LK)) (es : List Expr) : Prop :=
   S.isPartial = true → ∀ a ∈ es, TotalK Γ a .any
+
+theorem chk_rm {S : LSig} {r : Expr} (h : (!S.isPartial || rmLit r) = true) :
+    S.isPartial = true → ∃ m, r = rmExpr m :=
+  fun hp => rmLit_spec (by simpa [hp] using h)
 
 end Inox.Lowered

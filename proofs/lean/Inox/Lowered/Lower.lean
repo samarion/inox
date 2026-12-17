@@ -945,7 +945,7 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       let (a', ka) ← lower S lc n Γ a
       match ka with
       | .fp es ss =>
-        match lowerFpToBvEnc S w sg es ss r' a' with
+        match (if !S.isPartial || rmLit r then lowerFpToBvEnc S w sg es ss r' a' else none) with
         | some res => some res
         | none => fpToBvDirect S w sg es ss r' a'
       | _ => none
