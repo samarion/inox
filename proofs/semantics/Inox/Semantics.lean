@@ -841,69 +841,6 @@ def lookup_interpretation (is : List Interpretation) (f : Id) (tps : List Ty) : 
       else
         (lookup_interpretation rest f tps))))
 
-def gcd (a : Int) (b : Int) : Int :=
-  (if _h : b = (0 : Int) then
-    a
-  else
-    (gcd b (a % b)))
-termination_by b.natAbs
-decreasing_by
-  have := Int.emod_nonneg a _h
-  have := Int.emod_lt a _h
-  omega
-
-def abs (a : Int) : Int :=
-  (if _h : a < (0 : Int) then
-    ((0 : Int) - a)
-  else
-    a)
-
-def real (n : Int) (d : Int) : Result Value :=
-  (if _h : d = (0 : Int) then
-    Result.Stuck
-  else
-    (let g := (gcd (abs n) (abs d))
-    (let s := (if _h : d < (0 : Int) then
-        ((0 : Int) - (1 : Int))
-      else
-        (1 : Int))
-    (Result.Ok (Value.RealV (s * (n / g)) (s * (d / g)))))))
-
-def pow2 (n : Int) : Int :=
-  (if _h : n ≤ (0 : Int) then
-    (1 : Int)
-  else
-    ((2 : Int) * (pow2 (n - (1 : Int)))))
-termination_by n.toNat
-decreasing_by omega
-
-def fp_exp (e : Int) (s : Int) (x : Int) : Int :=
-  ((x / (pow2 (s - (1 : Int)))) % (pow2 e))
-
-def fp_max_exp (e : Int) : Int :=
-  ((pow2 e) - (1 : Int))
-
-def fp_frac (s : Int) (x : Int) : Int :=
-  (x % (pow2 (s - (1 : Int))))
-
-def fp_nan (e : Int) (s : Int) (x : Int) : Bool :=
-  ((decide ((fp_exp e s x) = (fp_max_exp e))) && (!(decide ((fp_frac s x) = (0 : Int)))))
-
-def fp_bits (e : Int) (s : Int) (neg : Bool) (be : Int) (f : Int) : Int :=
-  ((if _h : neg = true then
-    (pow2 ((e + s) - (1 : Int)))
-  else
-    (0 : Int)) + ((be * (pow2 (s - (1 : Int)))) + f))
-
-def fp_nan_bits (e : Int) (s : Int) : Int :=
-  (fp_bits e s false (fp_max_exp e) (pow2 (s - (2 : Int))))
-
-def fp_canonical (e : Int) (s : Int) (x : Int) : Int :=
-  (if _h : (fp_nan e s x) = true then
-    (fp_nan_bits e s)
-  else
-    x)
-
 def append_types (ts : List Ty) (us : List Ty) : List Ty :=
   (match ts with
   | List.nil =>
@@ -969,6 +906,69 @@ def erase_params (ps : List Param) : List Ty :=
   | (List.cons (Param.Param _ t) rest) =>
     (List.cons (erase t) (erase_params rest)))
 end
+
+def gcd (a : Int) (b : Int) : Int :=
+  (if _h : b = (0 : Int) then
+    a
+  else
+    (gcd b (a % b)))
+termination_by b.natAbs
+decreasing_by
+  have := Int.emod_nonneg a _h
+  have := Int.emod_lt a _h
+  omega
+
+def abs (a : Int) : Int :=
+  (if _h : a < (0 : Int) then
+    ((0 : Int) - a)
+  else
+    a)
+
+def real (n : Int) (d : Int) : Result Value :=
+  (if _h : d = (0 : Int) then
+    Result.Stuck
+  else
+    (let g := (gcd (abs n) (abs d))
+    (let s := (if _h : d < (0 : Int) then
+        ((0 : Int) - (1 : Int))
+      else
+        (1 : Int))
+    (Result.Ok (Value.RealV (s * (n / g)) (s * (d / g)))))))
+
+def pow2 (n : Int) : Int :=
+  (if _h : n ≤ (0 : Int) then
+    (1 : Int)
+  else
+    ((2 : Int) * (pow2 (n - (1 : Int)))))
+termination_by n.toNat
+decreasing_by omega
+
+def fp_exp (e : Int) (s : Int) (x : Int) : Int :=
+  ((x / (pow2 (s - (1 : Int)))) % (pow2 e))
+
+def fp_max_exp (e : Int) : Int :=
+  ((pow2 e) - (1 : Int))
+
+def fp_frac (s : Int) (x : Int) : Int :=
+  (x % (pow2 (s - (1 : Int))))
+
+def fp_nan (e : Int) (s : Int) (x : Int) : Bool :=
+  ((decide ((fp_exp e s x) = (fp_max_exp e))) && (!(decide ((fp_frac s x) = (0 : Int)))))
+
+def fp_bits (e : Int) (s : Int) (neg : Bool) (be : Int) (f : Int) : Int :=
+  ((if _h : neg = true then
+    (pow2 ((e + s) - (1 : Int)))
+  else
+    (0 : Int)) + ((be * (pow2 (s - (1 : Int)))) + f))
+
+def fp_nan_bits (e : Int) (s : Int) : Int :=
+  (fp_bits e s false (fp_max_exp e) (pow2 (s - (2 : Int))))
+
+def fp_canonical (e : Int) (s : Int) (x : Int) : Int :=
+  (if _h : (fp_nan e s x) = true then
+    (fp_nan_bits e s)
+  else
+    x)
 
 def append_chars (xs : List Int) (ys : List Int) : List Int :=
   (match xs with
@@ -2162,7 +2162,7 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
       else
         (match P with
         | (Program.Program _ _ _ is _ _) =>
-          (match (lookup_interpretation is f (O.resolve_all (env_types env) tps)) with
+          (match (lookup_interpretation is f (erase_all (O.resolve_all (env_types env) tps))) with
           | Result.Ok i =>
             (match i with
             | (Interpretation.Interpretation _ _ params body) =>
@@ -3508,6 +3508,24 @@ def join_pairs (a : Option (List IdPair)) (b : Option (List IdPair)) : Option (L
     | (Option.some ys) =>
       (Option.some (append_pairs xs ys))))
 
+def bound (tys : List TypeBinding) (t : Ty) : Bool :=
+  (match t with
+  | (Ty.TypeParameter x) =>
+    (match (lookup_type tys x) with
+    | Option.none =>
+      false
+    | _ =>
+      true)
+  | _ =>
+    false)
+
+def forget_pairs (p : Option (List IdPair)) : Option (List IdPair) :=
+  (match p with
+  | Option.none =>
+    Option.none
+  | (Option.some _) =>
+    (Option.some List.nil))
+
 def transparent (tys : List TypeBinding) (t : Ty) : Bool :=
   (match t with
   | (Ty.TypeParameter x) =>
@@ -3518,13 +3536,6 @@ def transparent (tys : List TypeBinding) (t : Ty) : Bool :=
       false)
   | _ =>
     false)
-
-def forget_pairs (p : Option (List IdPair)) : Option (List IdPair) :=
-  (match p with
-  | Option.none =>
-    Option.none
-  | (Option.some _) =>
-    (Option.some List.nil))
 
 def pairs_if (c : Bool) : Option (List IdPair) :=
   (if _h : c = true then
@@ -4254,10 +4265,18 @@ def pair_expr (tys1 : List TypeBinding) (tys2 : List TypeBinding) (rho : List Id
       (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
-termination_by (sizeOf tys1 + sizeOf tys2, sizeOf e, 3)
+termination_by (sizeOf tys1 + sizeOf tys2, sizeOf e, 4)
 decreasing_by all_goals pair_decreasing
 
 def pair_type (tys1 : List TypeBinding) (tys2 : List TypeBinding) (rho : List IdPair) (t : Ty) (u : Ty) : Option (List IdPair) :=
+  (if _h : ((bound tys1 t) = true) ∧ ((bound tys2 u) = true) then
+    (pair_bound_left tys1 tys2 t u)
+  else
+    (pair_type_left tys1 tys2 rho t u))
+termination_by (sizeOf tys1 + sizeOf tys2, sizeOf t, 4)
+decreasing_by all_goals pair_decreasing
+
+def pair_type_left (tys1 : List TypeBinding) (tys2 : List TypeBinding) (rho : List IdPair) (t : Ty) (u : Ty) : Option (List IdPair) :=
   (if _h : (transparent tys1 t) = true then
     (pair_unfold_left tys1 tys2 t u)
   else
@@ -4388,11 +4407,7 @@ def pair_shape (tys1 : List TypeBinding) (tys2 : List TypeBinding) (rho : List I
         | _ =>
           Option.none)
       | _ =>
-        (match (lookup_type tys2 id2) with
-        | Option.none =>
-          Option.none
-        | _ =>
-          (pair_bound_left tys1 tys2 (Ty.TypeParameter id1) u)))
+        Option.none)
     | _ =>
       Option.none)
   | (Ty.TupleType elems1) =>
@@ -4472,7 +4487,7 @@ def pair_params (tys1 : List TypeBinding) (tys2 : List TypeBinding) (rho : List 
       (join_pairs (pair_type tys1 tys2 rho t u) (pair_params tys1 tys2 (List.cons (IdPair.IdPair x y) rho) ps2 qs2))
     | _ =>
       Option.none))
-termination_by (sizeOf tys1 + sizeOf tys2, sizeOf ps, 3)
+termination_by (sizeOf tys1 + sizeOf tys2, sizeOf ps, 4)
 decreasing_by all_goals pair_decreasing
 
 def pair_exprs (tys1 : List TypeBinding) (tys2 : List TypeBinding) (rho : List IdPair) (es : List Expr) (fs : List Expr) : Option (List IdPair) :=
@@ -4489,7 +4504,7 @@ def pair_exprs (tys1 : List TypeBinding) (tys2 : List TypeBinding) (rho : List I
       (join_pairs (pair_expr tys1 tys2 rho e f) (pair_exprs tys1 tys2 rho es2 fs2))
     | _ =>
       Option.none))
-termination_by (sizeOf tys1 + sizeOf tys2, sizeOf es, 3)
+termination_by (sizeOf tys1 + sizeOf tys2, sizeOf es, 4)
 decreasing_by all_goals pair_decreasing
 
 def pair_entries (tys1 : List TypeBinding) (tys2 : List TypeBinding) (rho : List IdPair) (es : List ExprPair) (fs : List ExprPair) : Option (List IdPair) :=
@@ -4506,7 +4521,7 @@ def pair_entries (tys1 : List TypeBinding) (tys2 : List TypeBinding) (rho : List
       (join_pairs (join_pairs (pair_expr tys1 tys2 rho a c) (pair_expr tys1 tys2 rho b d)) (pair_entries tys1 tys2 rho es2 fs2))
     | _ =>
       Option.none))
-termination_by (sizeOf tys1 + sizeOf tys2, sizeOf es, 3)
+termination_by (sizeOf tys1 + sizeOf tys2, sizeOf es, 4)
 decreasing_by all_goals pair_decreasing
 
 def pair_types (tys1 : List TypeBinding) (tys2 : List TypeBinding) (rho : List IdPair) (ts : List Ty) (us : List Ty) : Option (List IdPair) :=
@@ -4523,7 +4538,7 @@ def pair_types (tys1 : List TypeBinding) (tys2 : List TypeBinding) (rho : List I
       (join_pairs (pair_type tys1 tys2 rho t u) (pair_types tys1 tys2 rho ts2 us2))
     | _ =>
       Option.none))
-termination_by (sizeOf tys1 + sizeOf tys2, sizeOf ts, 3)
+termination_by (sizeOf tys1 + sizeOf tys2, sizeOf ts, 4)
 decreasing_by all_goals pair_decreasing
 end
 
@@ -4808,6 +4823,20 @@ def respects_bag_get (O : Oracle) (P : Program) (fuel : Int) (xs : List BagEntry
 def respects_map_get (O : Oracle) (P : Program) (fuel : Int) (xs : List MapEntry) (k : Value) (d : Value) (ys : List MapEntry) (l : Value) (e : Value) : Bool :=
   ((!((equiv_map xs ys) && ((equiv_value k l) && (equiv_value d e)))) || (equiv_result (O.map_get P fuel xs k d) (O.map_get P fuel ys l e)))
 
+def respects_resolve (O : Oracle) (tys1 : List TypeBinding) (t : Ty) (tys2 : List TypeBinding) (u : Ty) : Bool :=
+  (match (pair_type tys1 tys2 List.nil t u) with
+  | Option.none =>
+    true
+  | (Option.some _) =>
+    (decide ((erase (O.resolve tys1 t)) = (erase (O.resolve tys2 u)))))
+
+def respects_resolve_all (O : Oracle) (tys1 : List TypeBinding) (ts : List Ty) (tys2 : List TypeBinding) (us : List Ty) : Bool :=
+  (match (pair_types tys1 tys2 List.nil ts us) with
+  | Option.none =>
+    true
+  | (Option.some _) =>
+    (decide ((erase_all (O.resolve_all tys1 ts)) = (erase_all (O.resolve_all tys2 us)))))
+
 def respects_assumption (O : Oracle) (P : Program) (env : Env) (p : Expr) (env2 : Env) (q : Expr) : Bool :=
   ((!(equiv_value (Value.PropV p env) (Value.PropV q env2))) || ((decide ((O.assumption_holds P env p) = (O.assumption_holds P env2 q))) && (decide ((O.assumption_fails P env p) = (O.assumption_fails P env2 q)))))
 
@@ -4895,7 +4924,7 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
       else
         (match P with
         | (Program.Program _ _ _ is _ _) =>
-          (match (lookup_interpretation is f (O.resolve_all (env_types env) tps)) with
+          (match (lookup_interpretation is f (erase_all (O.resolve_all (env_types env) tps))) with
           | Result.Ok i =>
             (match i with
             | (Interpretation.Interpretation _ _ params body) =>
@@ -7454,6 +7483,8 @@ structure Oracle.Respects (O : Oracle) : Prop where
   subset : ∀ (P : Program) (fuel : Int) (xs : List Value) (ys : List Value) (xs2 : List Value) (ys2 : List Value), respects_subset O P fuel xs ys xs2 ys2 = true
   bag_get : ∀ (P : Program) (fuel : Int) (xs : List BagEntry) (v : Value) (ys : List BagEntry) (w : Value), respects_bag_get O P fuel xs v ys w = true
   map_get : ∀ (P : Program) (fuel : Int) (xs : List MapEntry) (k : Value) (d : Value) (ys : List MapEntry) (l : Value) (e : Value), respects_map_get O P fuel xs k d ys l e = true
+  resolve : ∀ (tys1 : List TypeBinding) (t : Ty) (tys2 : List TypeBinding) (u : Ty), respects_resolve O tys1 t tys2 u = true
+  resolve_all : ∀ (tys1 : List TypeBinding) (ts : List Ty) (tys2 : List TypeBinding) (us : List Ty), respects_resolve_all O tys1 ts tys2 us = true
   assumption : ∀ (P : Program) (env : Env) (p : Expr) (env2 : Env) (q : Expr), respects_assumption O P env p env2 q = true
   admits : ∀ (P : Program) (v : Value) (w : Value), respects_admits O P v w = true
 

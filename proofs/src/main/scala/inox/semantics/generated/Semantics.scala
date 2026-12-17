@@ -440,7 +440,7 @@ object Semantics {
             OutOfFuel()
           } else {
             ((v_P) match {
-              case Program(_, _, _, is, _, _) => lookup_interpretation(is, f, resolve_all(env_types(env), tps)) match {
+              case Program(_, _, _, is, _, _) => lookup_interpretation(is, f, erase_all(resolve_all(env_types(env), tps))) match {
                   case Ok(i) => ((i) match {
                     case Interpretation(_, _, params, body) => bind_all(params, vs) match {
                         case Ok(bs) => eval(v_P, guarded, (fuel - BigInt(1)), Env(Nil(), bs), body)
@@ -3952,6 +3952,15 @@ object Semantics {
         case Some(_) => Some(Nil())
       })
 
+    def bound(tys: List[TypeBinding], t: Type): Boolean =
+      ((t) match {
+        case TypeParameter(x) => ((lookup_type(tys, x)) match {
+            case None() => false
+            case _ => true
+          })
+        case _ => false
+      })
+
     def transparent(tys: List[TypeBinding], t: Type): Boolean =
       ((t) match {
         case TypeParameter(x) => ((lookup_type(tys, x)) match {
@@ -4535,6 +4544,13 @@ object Semantics {
     }
 
     def pair_type(tys1: List[TypeBinding], tys2: List[TypeBinding], rho: List[IdPair], t: Type, u: Type): Option[List[IdPair]] =
+      (if ((bound(tys1, t) && bound(tys2, u))) {
+        pair_bound_left(tys1, tys2, t, u)
+      } else {
+        pair_type_left(tys1, tys2, rho, t, u)
+      })
+
+    def pair_type_left(tys1: List[TypeBinding], tys2: List[TypeBinding], rho: List[IdPair], t: Type, u: Type): Option[List[IdPair]] =
       (if (transparent(tys1, t)) {
         pair_unfold_left(tys1, tys2, t, u)
       } else {
@@ -4641,10 +4657,7 @@ object Semantics {
                   case None() => pairs_if((id1 == id2))
                   case _ => None()
                 })
-              case _ => ((lookup_type(tys2, id2)) match {
-                  case None() => None()
-                  case _ => pair_bound_left(tys1, tys2, TypeParameter(id1), u)
-                })
+              case _ => None()
             })
           case _ => None()
         })
@@ -4912,6 +4925,18 @@ object Semantics {
 
     def respects_map_get(v_P: Program, fuel: BigInt, xs: List[MapEntry], k: Value, d: Value, ys: List[MapEntry], l: Value, e: Value): Boolean =
       (!((equiv_map(xs, ys) && (equiv_value(k, l) && equiv_value(d, e)))) || equiv_result(map_get(v_P, fuel, xs, k, d), map_get(v_P, fuel, ys, l, e)))
+
+    def respects_resolve(tys1: List[TypeBinding], t: Type, tys2: List[TypeBinding], u: Type): Boolean =
+      ((pair_type(tys1, tys2, Nil(), t, u)) match {
+        case None() => true
+        case Some(_) => (erase(resolve(tys1, t)) == erase(resolve(tys2, u)))
+      })
+
+    def respects_resolve_all(tys1: List[TypeBinding], ts: List[Type], tys2: List[TypeBinding], us: List[Type]): Boolean =
+      ((pair_types(tys1, tys2, Nil(), ts, us)) match {
+        case None() => true
+        case Some(_) => (erase_all(resolve_all(tys1, ts)) == erase_all(resolve_all(tys2, us)))
+      })
 
     def respects_assumption(v_P: Program, env: Env, p: Expr, env2: Env, q: Expr): Boolean =
       (!(equiv_value(PropV(p, env), PropV(q, env2))) || ((assumption_holds(v_P, env, p) == assumption_holds(v_P, env2, q)) && (assumption_fails(v_P, env, p) == assumption_fails(v_P, env2, q))))

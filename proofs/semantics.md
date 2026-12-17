@@ -2122,7 +2122,8 @@ others, and the default, from the second.
 
 A model gives each instantiation of an uninterpreted function as a function of
 its arguments, whose body is evaluated in an environment that binds only its
-parameters. Calling one doesn't consume fuel, as its body is fixed by the
+parameters. An instantiation is given by its resolved type arguments without
+their refinements, which the sorts of a model don't have. Calling one doesn't consume fuel, as its body is fixed by the
 model rather than by the program.
 
 ```inox-sem
@@ -2216,7 +2217,7 @@ model rather than by the program.
       (OutOfFuel)
       (match P
         ((Program _ _ _ is _ _)
-          (let! ((i (lookup-interpretation is f (resolve-all (env-types env) tps))))
+          (let! ((i (lookup-interpretation is f (erase-all (resolve-all (env-types env) tps)))))
             (match i
               ((Interpretation _ _ params body)
                 (let! ((bs (bind-all params vs)))
@@ -3468,9 +3469,10 @@ Two expressions match when they are the same up to the names of their bound
 variables and the instantiation of their type parameters. Matching them gives
 the pairs of their free variables, which no binder of theirs pairs, at the
 positions where they occur. Each side's types are read in its own type
-environment: a type parameter bound to a type without refinements stands for
-that type, one bound to a refined type matches only another bound type
-parameter whose type matches its own, and an unbound one matches itself. Type
+environment: two bound type parameters match when the types they are bound to
+do, one bound to a type without refinements otherwise stands for that type, one
+bound to a refined type matches only another bound type parameter, and an
+unbound one matches only itself. Type
 arguments read no variables, so the pairs of the types that they stand for
 don't matter. The type arguments of calls and constructors and the types of
 sets, bags and maps are matched in the same way: the environments of calls bind
@@ -3526,6 +3528,14 @@ them, and values hold them resolved and without refinements.
     ((None) (None))
     ((Some _) (Some (Nil)))))
 
+(define (bound (tys (List TypeBinding)) (t Type)) Bool
+  (match t
+    ((TypeParameter x)
+      (match (lookup-type tys x)
+        ((None) false)
+        (_ true)))
+    (_ false)))
+
 (define (transparent (tys (List TypeBinding)) (t Type)) Bool
   (match t
     ((TypeParameter x)
@@ -3537,10 +3547,14 @@ them, and values hold them resolved and without refinements.
 (define (pair-expr (tys1 (List TypeBinding)) (tys2 (List TypeBinding)) (rho (List IdPair)) (e Expr) (f Expr)) (Option (List IdPair))
   :cases e)
 
-;; a type parameter bound to a type without refinements stands for that type, which is
-;; compared in its own environment; one bound to a refined type is compared only with another
-;; bound type parameter, as its refinements read no variables
+;; two bound type parameters match when the types they are bound to do, each in its own
+;; environment; one bound to a type without refinements stands for that type when matched with
+;; another type; one bound to a refined type matches only another bound type parameter, as its
+;; refinements read no variables
 (define (pair-type (tys1 (List TypeBinding)) (tys2 (List TypeBinding)) (rho (List IdPair)) (t Type) (u Type)) (Option (List IdPair))
+  (if (and (bound tys1 t) (bound tys2 u)) (pair-bound-left tys1 tys2 t u) (pair-type-left tys1 tys2 rho t u)))
+
+(define (pair-type-left (tys1 (List TypeBinding)) (tys2 (List TypeBinding)) (rho (List IdPair)) (t Type) (u Type)) (Option (List IdPair))
   (if (transparent tys1 t) (pair-unfold-left tys1 tys2 t u) (pair-type-right tys1 tys2 rho t u)))
 
 (define (pair-type-right (tys1 (List TypeBinding)) (tys2 (List TypeBinding)) (rho (List IdPair)) (t Type) (u Type)) (Option (List IdPair))
@@ -3983,7 +3997,7 @@ them, and values hold them resolved and without refinements.
     ((TypeParameter id2)
       (match (lookup-type tys1 id1)
         ((None) (match (lookup-type tys2 id2) ((None) (pairs-if (= id1 id2))) (_ (None))))
-        (_ (match (lookup-type tys2 id2) ((None) (None)) (_ (pair-bound-left tys1 tys2 (TypeParameter id1) u))))))
+        (_ (None))))
     (_ (None))))
 
 (case pair-shape (TupleType elems1)
@@ -4158,6 +4172,18 @@ are equivalent.
     (ys (List MapEntry)) (l Value) (e Value)) Bool
   (or (not (and (equiv-map xs ys) (and (equiv-value k l) (equiv-value d e))))
     (equiv-result (map-get P fuel xs k d) (map-get P fuel ys l e))))
+
+;; types that match up to the instantiation of their type parameters resolve to
+;; the same types, up to their refinements
+(define (respects-resolve (tys1 (List TypeBinding)) (t Type) (tys2 (List TypeBinding)) (u Type)) Bool
+  (match (pair-type tys1 tys2 (Nil) t u)
+    ((None) true)
+    ((Some _) (= (erase (resolve tys1 t)) (erase (resolve tys2 u))))))
+
+(define (respects-resolve-all (tys1 (List TypeBinding)) (ts (List Type)) (tys2 (List TypeBinding)) (us (List Type))) Bool
+  (match (pair-types tys1 tys2 (Nil) ts us)
+    ((None) true)
+    ((Some _) (= (erase-all (resolve-all tys1 ts)) (erase-all (resolve-all tys2 us))))))
 
 ;; guarded evaluation decides the assumption of a proposition as it decides
 ;; the proposition that evaluating it gives

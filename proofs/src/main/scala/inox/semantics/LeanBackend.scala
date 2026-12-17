@@ -129,12 +129,13 @@ object LeanBackend {
       "eval-bag-entries" -> ("sizeOf es", 0), "call" -> ("0", 0), "apply" -> ("0", 0), "construct" -> ("0", 1))
     evalRank.map { case (f, (size, rank)) => f -> s"termination_by (fuel.toNat, $size, $rank)" }.toMap ++ Map(
       // matching types unfolds the type parameters bound in their environments
-      "pair-expr" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf e, 3)\ndecreasing_by all_goals pair_decreasing",
-      "pair-exprs" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf es, 3)\ndecreasing_by all_goals pair_decreasing",
-      "pair-entries" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf es, 3)\ndecreasing_by all_goals pair_decreasing",
-      "pair-params" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf ps, 3)\ndecreasing_by all_goals pair_decreasing",
-      "pair-types" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf ts, 3)\ndecreasing_by all_goals pair_decreasing",
-      "pair-type" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf t, 3)\ndecreasing_by all_goals pair_decreasing",
+      "pair-expr" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf e, 4)\ndecreasing_by all_goals pair_decreasing",
+      "pair-exprs" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf es, 4)\ndecreasing_by all_goals pair_decreasing",
+      "pair-entries" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf es, 4)\ndecreasing_by all_goals pair_decreasing",
+      "pair-params" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf ps, 4)\ndecreasing_by all_goals pair_decreasing",
+      "pair-types" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf ts, 4)\ndecreasing_by all_goals pair_decreasing",
+      "pair-type" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf t, 4)\ndecreasing_by all_goals pair_decreasing",
+      "pair-type-left" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf t, 3)\ndecreasing_by all_goals pair_decreasing",
       "pair-type-right" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf t, 2)\ndecreasing_by all_goals pair_decreasing",
       "pair-shape" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf t, 1)\ndecreasing_by all_goals pair_decreasing",
       "pair-unfold-left" -> "termination_by (sizeOf bs + sizeOf tys2, sizeOf t, 0)\ndecreasing_by all_goals pair_decreasing",
