@@ -1490,7 +1490,8 @@ theorem lower_eval_intended_dom {O : Oracle} {Ps P : Program} {S : LSig} {Tg : I
     (hMerge : MapsOk (intendedGraph O Ps S Tg env0 baseG) O P S)
     (hBase : S.urefs ≠ [] → BaseSound (intendedGraph O Ps S Tg env0 baseG) O Ps P classCodes
       (TypedCd O Ps env0 Tg) S)
-    (hNT : NoTP S Ps) (hPS : PartialOk G O Ps P S C Cd)
+    (hNT : NoTP S Ps)
+    (hPS : PartialOk (intendedGraph O Ps S Tg env0 baseG) O Ps P S classCodes (TypedCd O Ps env0 Tg))
     (hS0 : S.tenv = [])
     {lc : List Param → Expr → Option Id} (n : Nat) {m : Nat} {Γ : Id → Option (Expr × LK)}
     {e e' : Expr} {k : LK} (hl : lower S lc n Γ e = some (e', k))
@@ -1572,7 +1573,8 @@ theorem lower_eval_intended {O : Oracle} {Ps P : Program} {S : LSig} {Tg : Id �
     (hMerge : MapsOk (intendedGraph O Ps S Tg env0 baseG) O P S)
     (hBase : S.urefs ≠ [] → BaseSound (intendedGraph O Ps S Tg env0 baseG) O Ps P classCodes
       (TypedCd O Ps env0 Tg) S)
-    (hNT : NoTP S Ps) (hPS : PartialOk G O Ps P S C Cd)
+    (hNT : NoTP S Ps)
+    (hPS : PartialOk (intendedGraph O Ps S Tg env0 baseG) O Ps P S classCodes (TypedCd O Ps env0 Tg))
     (hS0 : S.tenv = [])
     {lc : List Param → Expr → Option Id} (n : Nat) {m : Nat} {Γ : Id → Option (Expr × LK)}
     {e e' : Expr} {k : LK} (hl : lower S lc n Γ e = some (e', k))
