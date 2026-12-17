@@ -641,6 +641,9 @@ structure InputRead where
   /-- the functions, with the type parameters that their parameters and their results are, if
   they are type parameters -/
   ptps : List (Id × List (Option Id) × Option Id) := []
+  /-- whether the values of function types are total, as under `--assume-checked`, where the
+  instances of quantifiers don't get stuck, or partial (`function-types` of the certificate) -/
+  total : Bool := false
 
 /-- The type of the variable `x` of the input, of the type `T` in `vars`. -/
 def InputRead.tyOf (R : InputRead) (x : Id) (T : Ty) : Ty := (R.funTys.lookup x).getD T
@@ -652,7 +655,8 @@ def InputRead.funEq (R : InputRead) : FunctionEquality :=
 /-- The program of the input. -/
 def InputRead.program (R : InputRead) : Program :=
   .Program R.funs R.ctors R.sorts R.interps
-    (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions
+    (if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
+    (if R.total then .TotalFunctions else .PartialFunctions)
 
 /-- A program with the datatypes of the input only, which is all that the checks of the link
 read of it: unlike `InputRead.program`, it doesn't depend on the interpretations. -/
@@ -919,7 +923,7 @@ theorem typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
           refine ⟨N, fun m hm => ?_⟩
           have hcall := (Inox.FMono.fcall_mono_all hO (G := noGraph) (O := O)
             (P := .Program R.funs R.ctors R.sorts R.interps
-              (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions) hm f []
+              (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) (if R.total then .TotalFunctions else .PartialFunctions)) hm f []
             [] [.ADTV d tps' ws]).ok (hIH _ _ _ _ _ hs' _ _ _ _ _ hN)
           simp [invTyping, fevalA, feval_boolA, feval_listA, lookup_var, hx, hc', hw, hcall, env_types,
             env_vars]
@@ -956,7 +960,7 @@ theorem var_typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Ty
       refine ⟨N, fun m hm => ?_⟩
       have hcall := (Inox.FMono.fcall_mono_all hO (G := noGraph) (O := O)
         (P := .Program R.funs R.ctors R.sorts R.interps
-          (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions) hm f tps
+          (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) (if R.total then .TotalFunctions else .PartialFunctions)) hm f tps
         [] [.ADTV c tps0 vs]).ok (hIH _ _ _ _ _ hs _ _ _ _ _ hN)
       simp [invVarTyping, fevalA, feval_listA, lookup_var, hx, hcall, env_types, env_vars]
     · simp at hv
@@ -2971,13 +2975,14 @@ type parameters: as `never` finds, or it is a conjunction or an assumption of on
 or a universal quantifier over inhabited types of a ground body that is `false`: under
 `PartialFunctions`, a quantifier holds where its instances get stuck, so a body that is only never
 `true` may make it hold. -/
-def neverTop : Nat → Expr → Bool
+def neverTop (tot : Bool) : Nat → Expr → Bool
   | 0, _ => false
   | n + 1, e => Inox.Closures.never 1000 true e ||
     match e with
-    | .And es => es.any (neverTop n)
-    | .Assume _ a => neverTop n a
-    | .Forall ps body => ps.all (fun | .Param _ T => inhabited T) &&
+    | .And es => es.any (neverTop tot n)
+    | .Assume _ a => neverTop tot n a
+    -- the inhabitants of function types are those of partial functions
+    | .Forall ps body => !tot && ps.all (fun | .Param _ T => inhabited T) &&
       gfalse body
     | _ => false
 
@@ -2999,7 +3004,7 @@ def InputRead.neEmpty (R : InputRead) : Expr → Bool
 /-- Whether a constraint of the input is, after the steps of its simplification that hold, one
 that never evaluates to `true`, or one of `neEmpty`. -/
 def InputRead.isFalse (R : InputRead) : Bool :=
-  R.query.any fun q => neverTop 1000 (R.partialOf q) || R.neEmpty q
+  R.query.any fun q => neverTop R.total 1000 (R.partialOf q) || R.neEmpty q
 
 theorem pht_inhabitants {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     (hPf : Inox.Typing.PartialFns P) :
@@ -3045,8 +3050,8 @@ theorem never_truth {O : Oracle} {P : Program} {fuel : Int} {env : Env} {n : Nat
   Inox.Closures.never_sound n b e h (Inox.FMono.ftruth_bool ht (never_bool n b e h))
 
 theorem neverTop_sound {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    (hPf : Inox.Typing.PartialFns P) :
-    ∀ (n : Nat) (vars : List Binding) (e : Expr), neverTop n e = true →
+    {tot : Bool} (hPf : tot = false → Inox.Typing.PartialFns P) :
+    ∀ (n : Nat) (vars : List Binding) (e : Expr), neverTop tot n e = true →
       ∀ fuel, ftruth noGraph O P fuel (.Env [] vars) e ≠ .Ok true
   | 0, _, _, h => by simp [neverTop] at h
   | n + 1, vars, e, h => by
@@ -3075,7 +3080,10 @@ theorem neverTop_sound {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
         · cases hev
         · cases hev
       · next ps body =>
-        simp only [Bool.and_eq_true] at h
+        simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+        obtain ⟨⟨htot, h1⟩, h2⟩ := h
+        have h : ps.all (fun | .Param _ T => inhabited T) = true ∧ gfalse body = true := ⟨h1, h2⟩
+        have hPf := hPf htot
         rw [Inox.FMono.ftruth_forall] at hv
         have ht := (Inox.FLocal.asmC_true_iff hO).1 hv
         have hg := gfalse_spec h.2
@@ -3236,7 +3244,8 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead} (
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) [] _ q
     · exact Inox.Closures.refinesT_refl
   obtain ⟨m, hm⟩ := hr _ _ _ (fun _ h => by simp at h) hv
-  exact neverTop_sound hO hTW (P := R.program) rfl 1000 bs _ hn m hm
+  exact neverTop_sound hO hTW (P := R.program)
+    (fun h => by simp [InputRead.program, Inox.Typing.PartialFns, h]) 1000 bs _ hn m hm
 
 /-- The expression that a source expression of the simplifications assumes the typing of its
 free variables of, and how many of them it assumes. -/
@@ -3964,6 +3973,9 @@ def readInputKinds (certificate : Sexp) :
   -- contains functions is extensional, a proposition (`Inox.PropRead.propify`)
   let extEq := !(sectionOf certificate "simplifications").contains
     (.expr [.atom "function-equality", .atom "none"])
+  -- the values of function types are total where the certificate says so
+  let total := (sectionOf certificate "simplifications").contains
+    (.expr [.atom "function-types", .atom "total"])
   let ctors : List Constructor := sorts.flatMap fun (s, _, cs) => cs.map fun (c, ps) => .Constructor c s ps
   let fnRets : List (Id × Ty) := fs.filterMap fun f =>
     (Inox.Input.readSortTy f.ctx f.tparams 100 f.ret).map (f.name, ·)
@@ -4003,7 +4015,8 @@ def readInputKinds (certificate : Sexp) :
           | none => if invs.any (·.1 == s) then some (s ++ "$inv") else none) (eqs.lookup s)
       extEq
       simps := (readSimps certificate us c encs).map propSimp
-      funTys := (funTys ++ varFunTys).filter fun (_, T) => !tyEq 100 (plainTy T) T },
+      funTys := (funTys ++ varFunTys).filter fun (_, T) => !tyEq 100 (plainTy T) T
+      total },
     sigsAt, readSimps certificate us c encs)
 
 /-- The input of the certificate (`readInputKinds`), with the kinds of the reading `setKinds`,

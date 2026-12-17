@@ -698,7 +698,7 @@ closure of the type of the graph, of the erasure of the parameter's type. -/
 theorem args_of_has_fn {O : Oracle} (hO : O.Sound) {L : Link} {R : InputRead} (hTW : O.TypingWF R.program) {r : TermSteps}
     (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) =
       true)
-    (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true) :
+    (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true) (htot : R.total = false) :
     ∀ {Ts : List Ty} {xs : List Value},
       (∀ T ∈ Ts, ArgL (L.plainSorts R) (L.instTargs R) L.τ T ∨ fnArg L.fg T = true ∨
         fnArg (L.cg R) T = true) →
@@ -712,7 +712,7 @@ theorem args_of_has_fn {O : Oracle} (hO : O.Sound) {L : Link} {R : InputRead} (h
     cases h with
     | tupleCons h1 hr =>
       obtain ⟨ih1, ih2⟩ :=
-        args_of_has_fn hO hTW hS hgt (fun U hU => hT U (List.mem_cons_of_mem _ hU)) hr
+        args_of_has_fn hO hTW hS hgt htot (fun U hU => hT U (List.mem_cons_of_mem _ hU)) hr
       rcases hT T List.mem_cons_self with ha | hf | hc
       · have h0 := args_of_has_wrap hS (Ts := [T]) (xs := [x])
           (fun U hU => by simp only [List.mem_singleton] at hU; subst hU; exact ha)
@@ -734,7 +734,7 @@ theorem args_of_has_fn {O : Oracle} (hO : O.Sound) {L : Link} {R : InputRead} (h
         have hfp' := hfp
         obtain ⟨⟨ps, b, e, rfl, -⟩, -⟩ := hfp
         exact ⟨.cons .fn ih1, .cons ⟨.fn, fun _ E =>
-          has_type_of_funPlain_erase hO hTW ⟨As, B, rfl, hAs, hB⟩ he hfp' E⟩ ih2⟩
+          has_type_of_funPlain_erase hO hTW htot ⟨As, B, rfl, hAs, hB⟩ he hfp' E⟩ ih2⟩
       · obtain ⟨⟨g, hg⟩, As, B, rfl, hAs, hB⟩ := fnArg_spec hc
         cases hfg : fnTyGraph L.fg (.FunctionType As B) with
         | some g' =>
@@ -751,7 +751,7 @@ theorem args_of_has_fn {O : Oracle} (hO : O.Sound) {L : Link} {R : InputRead} (h
           have hfp' := hfp
           obtain ⟨⟨ps, b, e, rfl, -⟩, -⟩ := hfp
           exact ⟨.cons .fn ih1, .cons ⟨.fn, fun _ E =>
-            has_type_of_funPlain_erase hO hTW ⟨As, B, rfl, hAs, hB⟩ he hfp' E⟩ ih2⟩
+            has_type_of_funPlain_erase hO hTW htot ⟨As, B, rfl, hAs, hB⟩ he hfp' E⟩ ih2⟩
         | none =>
           simp only [paramKind, hfg, hg] at h1
           cases h1 with
@@ -763,7 +763,7 @@ theorem args_of_has_fn {O : Oracle} (hO : O.Sound) {L : Link} {R : InputRead} (h
           have hfp' := hfp
           obtain ⟨⟨ps, b, e, rfl, -⟩, -⟩ := hfp
           exact ⟨.cons .fn ih1, .cons ⟨.fn, fun _ E =>
-            has_type_of_funPlain_erase hO hTW ⟨As, B, rfl, hAs, hB⟩ he hfp' E⟩ ih2⟩
+            has_type_of_funPlain_erase hO hTW htot ⟨As, B, rfl, hAs, hB⟩ he hfp' E⟩ ih2⟩
 
 /-- Values of the types `Ts` that are related to the same values by the kinds `paramKind0` of
 these types are the same. -/
@@ -2221,25 +2221,25 @@ def ArgsL (L : Link) (R : InputRead) (Ts : List Ty) (U : Ty) : Prop :=
   (∀ T ∈ Ts, ArgL (L.plainSorts R) (L.instTargs R) L.τ T) ∨
     ((∀ T ∈ Ts, ArgL (L.plainSorts R) (L.instTargs R) L.τ T ∨ fnArg L.fg T = true ∨
       fnArg (L.cg R) T = true) ∧
-      R.extEq = false ∧ intOrBool (baseTy U) = true)
+      R.extEq = false ∧ R.total = false ∧ intOrBool (baseTy U) = true)
 
 theorem argsL_of {L : Link} {R : InputRead} {Ts : List Ty} {U : Ty}
     (h : (Ts.all (argL (L.plainSorts R) (L.instTargs R) L.τ) ||
       Ts.all (fun T => argL (L.plainSorts R) (L.instTargs R) L.τ T || fnArg L.fg T) &&
-        !R.extEq && intOrBool (baseTy U)) = true) : ArgsL L R Ts U := by
+        !R.extEq && !R.total && intOrBool (baseTy U)) = true) : ArgsL L R Ts U := by
   simp only [Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at h
-  rcases h with h | ⟨⟨h, he⟩, hu⟩
+  rcases h with h | ⟨⟨⟨h, he⟩, ht⟩, hu⟩
   · exact .inl fun T hT => argL_spec (h T hT)
-  · exact .inr ⟨fun T hT => (h T hT).imp argL_spec .inl, he, hu⟩
+  · exact .inr ⟨fun T hT => (h T hT).imp argL_spec .inl, he, ht, hu⟩
 
 theorem argsL_of_code {L : Link} {R : InputRead} {Ts : List Ty} {U : Ty}
     (h : (Ts.all (argL (L.plainSorts R) (L.instTargs R) L.τ) ||
       Ts.all (fun T => argL (L.plainSorts R) (L.instTargs R) L.τ T || fnArg (L.cg R) T) &&
-        !R.extEq && intOrBool (baseTy U)) = true) : ArgsL L R Ts U := by
+        !R.extEq && !R.total && intOrBool (baseTy U)) = true) : ArgsL L R Ts U := by
   simp only [Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at h
-  rcases h with h | ⟨⟨h, he⟩, hu⟩
+  rcases h with h | ⟨⟨⟨h, he⟩, ht⟩, hu⟩
   · exact .inl fun T hT => argL_spec (h T hT)
-  · exact .inr ⟨fun T hT => (h T hT).imp argL_spec .inr, he, hu⟩
+  · exact .inr ⟨fun T hT => (h T hT).imp argL_spec .inr, he, ht, hu⟩
 
 /-- What `appCheck` checks. -/
 theorem appCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
@@ -3188,17 +3188,17 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
         true →
       (∀ T ∈ Ts, ArgL (L.plainSorts R) (L.instTargs R) L.τ T ∨ fnArg L.fg T = true ∨
         fnArg (L.cg R) T = true) →
-      R.extEq = false → intOrBool (baseTy U) = true →
+      R.extEq = false → R.total = false → intOrBool (baseTy U) = true →
       (∃ s, resOk (dataOf r) L.μ L.τ U s = true) →
       Has (L.sig R).kinds (CodeTy O R L) k v ∧
         ∃ v', VK (L.sig R).ctors (codes cd) k v v' ∧ ∃ gg,
           appGraph cd O R L (codes cd) g' = some gg ∧ gg (.IntV j :: xs') = .Ok v' := by
-    intro Ts U hTU hrc hS hTs hext hUb ⟨s, hU⟩
+    intro Ts U hTU hrc hS hTs hext htot hUb ⟨s, hU⟩
     subst hTU
     simp only [Option.bind_some, funKinds, hrc, Option.map_none, Option.getD_none,
       Option.map_some, Option.some.injEq, Prod.mk.injEq] at hk'
     obtain ⟨rfl, rfl⟩ := hk'
-    have hxa := args_of_has_fn hO hTW hS hgt hTs hxs
+    have hxa := args_of_has_fn hO hTW hS hgt htot hTs hxs
     have h0 := ((hw.2 xs hxa.2).answer hTW fuel v hv).1
     have hr : OfTy R.ctors R.sorts U v := by rw [← baseTy_of_resOk hU]; exact h0
     have hsc : Inox.Equivalent.scalar v = true := by
@@ -3244,7 +3244,7 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
     | none =>
       rcases hTs with hTs | ⟨hTs, hext, hUb⟩
       · exact plain Ts U rfl hrc hS hTs (hU hrc)
-      · exact plainFn Ts U rfl hrc hS hTs hext hUb (hU hrc)
+      · exact plainFn Ts U rfl hrc hS hTs hext hUb.1 hUb.2 (hU hrc)
     | some g0 =>
       obtain ⟨Tsc, Uc, -, -, -, -, -, -, -, hsig⟩ :=
         appCheck_spec (appCheckL_res (hψ _ (List.mem_of_find?_eq_some hf)) hrc)
@@ -3920,7 +3920,7 @@ theorem raOk_piRefM {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh 
       intro env' h1 h2
       obtain ⟨b, hb, eb⟩ := pDomIn_eval (O := O) (cs := R.ctors) (ss := R.sorts)
         (is := R.interps) (eqs := if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
-        (ft := .PartialFunctions) (hin env' h1 h2) q' hq
+        (ft := if R.total then .TotalFunctions else .PartialFunctions) (hin env' h1 h2) q' hq
       refine ⟨b, hb, fun fuel hf => ?_⟩
       rw [← eval_rwT (O := O) (P := R.program) (fuel := fuel) (env1 := env')
         (env2 := .Env (env_types env')
@@ -4252,7 +4252,7 @@ theorem fnRefM_res {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O
       intro env' h1 h2
       obtain ⟨b, hb, eb⟩ := pDomIn_eval (O := O) (cs := R.ctors) (ss := R.sorts)
         (is := R.interps) (eqs := if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
-        (ft := .PartialFunctions) (hin env' h1 h2) q' hq
+        (ft := if R.total then .TotalFunctions else .PartialFunctions) (hin env' h1 h2) q' hq
       refine ⟨b, hb, fun fuel hf => ?_⟩
       rw [← eval_rwT (O := O) (P := R.program) (fuel := fuel) (env1 := env')
         (env2 := .Env (env_types env')
@@ -7320,7 +7320,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     refine ⟨fun c c' hc => ?_, fun c d c' hc hd => ?_, fun f g f' hf hg => ?_,
       fun c s tps ks hk => ?_, fun c p fs B hv => ?_, sortEq_programWithR _ _ _ _,
       fun c s tps ks hk hs => ?_, fun s hs c => ?_,
-      fun _ => by simp [linkProgram, programWithR, partialFns]⟩
+      fun _ => by simp [linkProgram, programWithR, partialFns],
+      fun h => by simp [Link.sig] at h; simp [InputRead.program, partialFns, h]⟩
     rotate_left 5
     · have hl : (L.eqList R).contains s = true := hs
       have hne : L.eqList R ≠ [] := by intro h; rw [h] at hl; cases hl

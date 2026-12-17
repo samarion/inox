@@ -331,7 +331,7 @@ theorem elem_int {t : Ty} (h : (match t with | .IntegerType => true | _ => false
 
 /-- What `Coverage.encoded` assumes of the programs, where the check holds. -/
 theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
-    (hTW : O.TypingWF Re.program)
+    (hTW : O.TypingWF Re.program) (htot : R0.total = Re.total)
     (hnames : C.names = L.N)
     (hb : bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hsig : sigEmpty C = true) (hext : (C.sig.extEq || !R0.extEq) = true) :
@@ -358,8 +358,8 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
       have h' : C.sig.extEq = false := h
       rw [h'] at hext
       simp only [Bool.false_or, Bool.not_eq_eq_eq_not, Bool.not_true] at hext
-      exact ⟨R0.funs, R0.ctors, R0.sorts, R0.interps, .PartialFunctions,
-        by simp [InputRead.program, hext]⟩
+      exact ⟨R0.funs, R0.ctors, R0.sorts, R0.interps,
+        if R0.total then .TotalFunctions else .PartialFunctions, by simp [InputRead.program, hext]⟩
     sortsS := by
       simp only [InputRead.program, Inox.Typing.SortsIn]
       intro s tps ctors h
@@ -368,7 +368,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
       simp only [InputRead.program, Inox.Typing.SortsIn]
       intro s tps ctors h
       simp [CSig.sig, hs] at h
-    partialP := by simp [InputRead.program, partialFns] }
+    partialP := by simp only [InputRead.program, partialFns, htot]; cases Re.total <;> rfl }
 
 /-- A solution of the input with bags gives one of the encoded input, where the check holds. -/
 theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : InputRead}
@@ -378,9 +378,9 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
   unfold check at h
   split at h
   · next L _ =>
-    simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨hnames, hb⟩, hsig⟩, hext⟩, hft0⟩, hftE⟩, huE⟩, hvars⟩, hqs⟩ := h
-    have hB := base_of (O := O) hO hTW hnames hb hsig hext
+    simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff, beq_iff_eq] at h
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨htot, hnames⟩, hb⟩, hsig⟩, hext⟩, hft0⟩, hftE⟩, huE⟩, hvars⟩, hqs⟩ := h
+    have hB := base_of (O := O) hO hTW htot hnames hb hsig hext
     obtain ⟨hN, hP, hS, _⟩ := bagsCheck_sound hb
     have hsig' := hsig
     simp only [sigEmpty, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hsig'

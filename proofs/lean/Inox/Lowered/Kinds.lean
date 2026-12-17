@@ -831,6 +831,9 @@ structure LSig where
   with the parameters and the result of the refinement and the refinement, which the lowering
   assumes of their calls -/
   urefs : List (Id × List Id × Id × Expr) := []
+  /-- whether the functions of the input are total, so that no instance of a quantifier gets
+  stuck -/
+  total : Bool := false
   /-- the functions of `funs` whose bodies are lowered without assuming refinements of results
   of calls, which the lowering of these refinements calls -/
   rfuns : Id → Option (Id × List LK × LK) := fun _ => none

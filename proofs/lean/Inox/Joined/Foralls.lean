@@ -499,6 +499,18 @@ theorem instSafe_ns {G : Graph} {O : Oracle} {P : Program} {env : Env} {ps : Lis
   rw [Inox.FMono.feval_propForm hb] at hm
   cases hm
 
+/-- `instSafe_ns`, or the input is total. -/
+theorem instOk_ns {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hC : Ctors Ps P S)
+    {env : Env} {ps : List Param} {vs : List Value} {body : Expr}
+    (h : (S.total || instSafe body) = true) :
+    partialFns Ps = true → (∃ bs, bind_all (param_ids ps) vs = .Ok bs) →
+      ¬ ∃ m, finstance G O Ps m env ps vs body = .Stuck := by
+  intro hp
+  cases ht : S.total
+  · simp only [ht, Bool.false_or] at h
+    exact instSafe_ns h
+  · rw [hC.totalP ht] at hp; cases hp
+
 /-- Whether `e`, where it holds, is lowered to `b'`, which then holds, where the variables `tps`
 of the query, which its quantifiers bind, are the parameters of the quantifiers of `e` that `ω`
 matches with them. A quantifier of one parameter may also be lowered to `(=> true b')`, where
@@ -518,7 +530,7 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
       | _, _ => false) ||
     (match e, b' with
     | .Forall ps body, b' =>
-      instSafe body && ps.all (pickOk M S.wraps ω tps) &&
+      (S.total || instSafe body) && ps.all (pickOk M S.wraps ω tps) &&
         trueCheck S M ω tps n (uwctx Γ S.wraps ω ps) body b'
     | .Implies p q, .Or [na, b''] =>
       lowersCheck S 1000 Γ (.Not p) na .any && trueCheck S M ω tps n Γ q b''
@@ -530,7 +542,7 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
     (match e, b' with
     | .Forall [.Param x T] body, .Implies g b'' =>
       match ω.lookup x, refChain T with
-      | some k, some rs => instSafe body && pickOk M S.wraps ω tps (.Param x .IntegerType) &&
+      | some k, some rs => (S.total || instSafe body) && pickOk M S.wraps ω tps (.Param x .IntegerType) &&
           !rs.isEmpty &&
           (chainGuards rs g).length == rs.length &&
           chainCheck S Γ S.wraps ω k [] [] (rs.zip (chainGuards rs g)) &&
@@ -542,7 +554,7 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
     (match e, b' with
     | .Forall [.Param x T] body, .Implies (.FunctionInvocation g [] [.Variable k']) b'' =>
       match ω.lookup x, typFnOf S.typFns T with
-      | some k, some (g0, s') => instSafe body && k' == k && g == g0 &&
+      | some k, some (g0, s') => (S.total || instSafe body) && k' == k && g == g0 &&
           (match tps.lookup k with
             | some T' => tyEq 100 T' (.ADTType s' [])
             | none => false) &&
@@ -555,7 +567,7 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
     (match e with
     | .Forall [.Param x T] body =>
       match ω.lookup x, refChain T with
-      | some _, some rs => instSafe body && pickOk M S.wraps ω tps (.Param x .IntegerType) &&
+      | some _, some rs => (S.total || instSafe body) && pickOk M S.wraps ω tps (.Param x .IntegerType) &&
           rs.all (fun a => isTrueLit a.2) &&
           trueCheck S M ω tps n (uwctx Γ S.wraps ω [.Param x .IntegerType]) body b'
       | _, _ => false
@@ -567,7 +579,7 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
     | .Forall [.Param x T] body, .Implies g b'' =>
       match ω.lookup x, tupDom T with
       | some k, some (bs, parts) =>
-        instSafe body && pickOk M S.wraps ω tps (.Param x (.TupleType bs)) && !parts.isEmpty &&
+        (S.total || instSafe body) && pickOk M S.wraps ω tps (.Param x (.TupleType bs)) && !parts.isEmpty &&
           (chainGuards parts g).length == parts.length &&
           (parts.zip (chainGuards parts g)).all (fun a => bindsOk bs a.1.1 &&
             gcheck S (fun z => (bindOf z a.1.1).map (·.2)) (selCtx Γ k a.1.1) [] a.1.2 a.2) &&
@@ -579,7 +591,7 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
     | .Forall [.Param x T] body =>
       match ω.lookup x, tupDom T with
       | some _, some (bs, parts) =>
-        instSafe body && pickOk M S.wraps ω tps (.Param x (.TupleType bs)) &&
+        (S.total || instSafe body) && pickOk M S.wraps ω tps (.Param x (.TupleType bs)) &&
           parts.all (fun a => isTrueLit a.2) &&
           trueCheck S M ω tps n (uwctx Γ S.wraps ω [.Param x (.TupleType bs)]) body b'
       | _, _ => false
@@ -2181,7 +2193,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
         obtain ⟨⟨hsafe, hall⟩, hr⟩ := h
         obtain ⟨hp, hn⟩ := pick_spec (E := env) hO hTW hU htps hty hall
         obtain ⟨m, hm⟩ := forall_true hO he _ ((Inox.Local.pht_capture_iff hO hTW).2 hp)
-              (fun _ => instSafe_ns hsafe)
+              (instOk_ns hC hsafe)
         obtain ⟨hb, tys, vars, bs, rfl, hbs, hx⟩ := finst_ok hm
         have hE' := envOk_uwctx (ω := ω) hE hbs hn
         rw [hx] at hb
@@ -2388,7 +2400,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
                 [.Param x T] = true :=
               hTW.params_cons_up hO (hTW.detC _ _ hrt) (hO.params_of_det Oracle.Det.params_nil)
             obtain ⟨m, hm2⟩ := forall_true hO he _ ((Inox.Local.pht_capture_iff hO hTW).2 hpr)
-              (fun _ => instSafe_ns hsafe)
+              (instOk_ns hC hsafe)
             obtain ⟨hb2, tys', vars', bs, heq, hbs, hx⟩ := finst_ok hm2
             cases heq
             have hE' := envOk_uwctx (ω := ω) (ps := [Param.Param x .IntegerType]) hE
@@ -2430,7 +2442,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
             have hpr : O.params_have_types Ps env [up v'] [.Param x T] = true :=
               hTW.params_cons_up hO hty1 (hO.params_of_det Oracle.Det.params_nil)
             obtain ⟨m, hm2⟩ := forall_true hO he _ ((Inox.Local.pht_capture_iff hO hTW).2 hpr)
-              (fun _ => instSafe_ns hsafe)
+              (instOk_ns hC hsafe)
             obtain ⟨hb2, tys', vars', bs, heq, hbs, hx⟩ := finst_ok hm2
             cases heq
             have hux : uwitVar S.wraps ω x T = some (k, fieldKindOfTy T) := by
@@ -2494,7 +2506,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               [.Param x T] = true :=
             hTW.params_cons_up hO (hTW.detC _ _ hrt) (hO.params_of_det Oracle.Det.params_nil)
           obtain ⟨m, hm2⟩ := forall_true hO he _ ((Inox.Local.pht_capture_iff hO hTW).2 hpr)
-              (fun _ => instSafe_ns hsafe)
+              (instOk_ns hC hsafe)
           obtain ⟨hb2, tys', vars', bs, heq, hbs, hx⟩ := finst_ok hm2
           cases heq
           have hE' := envOk_uwctx (ω := ω) (ps := [Param.Param x .IntegerType]) hE
@@ -2545,7 +2557,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
                 [.Param x T] = true :=
               hTW.params_cons_up hO (hTW.detC _ _ hrt) (hO.params_of_det Oracle.Det.params_nil)
             obtain ⟨m, hm2⟩ := forall_true hO he _ ((Inox.Local.pht_capture_iff hO hTW).2 hpr)
-              (fun _ => instSafe_ns hsafe)
+              (instOk_ns hC hsafe)
             obtain ⟨hb2, tys', vars', bs', heq, hbs, hx⟩ := finst_ok hm2
             cases heq
             have hE' := envOk_uwctx (ω := ω) (ps := [Param.Param x (.TupleType bs)]) hE
@@ -2580,7 +2592,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               [.Param x T] = true :=
             hTW.params_cons_up hO (hTW.detC _ _ hrt) (hO.params_of_det Oracle.Det.params_nil)
           obtain ⟨m, hm2⟩ := forall_true hO he _ ((Inox.Local.pht_capture_iff hO hTW).2 hpr)
-              (fun _ => instSafe_ns hsafe)
+              (instOk_ns hC hsafe)
           obtain ⟨hb2, tys', vars', bs', heq, hbs, hx⟩ := finst_ok hm2
           cases heq
           have hE' := envOk_uwctx (ω := ω) (ps := [Param.Param x (.TupleType bs)]) hE

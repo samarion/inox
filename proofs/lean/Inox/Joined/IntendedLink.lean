@@ -1780,6 +1780,7 @@ theorem ctors_intended {qOk : Inox.Semantics.Expr → Bool} {R : InputRead}
     Inox.Lowered.Ctors R.program (linkProgram R r L) (L.sig R) := by
   have hc := linkChecks_of hL
   refine Inox.Lowered.Ctors.mk ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ (fun _ => by simp [linkProgram, programWithR, partialFns])
+    (fun h => by simp [Link.sig] at h; simp [InputRead.program, partialFns, h])
   · intro c c' hct
     have hmem := mem_of_lookup_eq_some hct
     have hchk := hc.ctors c c' hmem c' hct
@@ -1879,7 +1880,7 @@ theorem ctors_intended {qOk : Inox.Semantics.Expr → Bool} {R : InputRead}
                         exact ⟨R.funs, R.ctors, R.sorts, R.interps,
                           (if R.extEq = true then Inox.Semantics.FunctionEquality.ExtensionalEquality
                            else Inox.Semantics.FunctionEquality.NoFunctionEquality),
-                          Inox.Semantics.FunctionTypes.PartialFunctions, c0, s, s0, tps, eq, inv, tp, rfl, h1, h2, h3⟩
+                          (if R.total then .TotalFunctions else .PartialFunctions), c0, s, s0, tps, eq, inv, tp, rfl, h1, h2, h3⟩
                       · simp [hginv] at hinv
   · intro c; exact sortEq_programWithR _ _ _ _ c
   · intro c s tps ks hk hs
@@ -4465,7 +4466,7 @@ private theorem invLow_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
       (cd := Inox.Classes.classCode) (I := invLowFn R r L) hO hTW
       (invsBool_sound (cs := R.ctors) (is := R.interps)
         (eqs := if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
-        (ft := .PartialFunctions) hO hLink.invs)
+        (ft := if R.total then .TotalFunctions else .PartialFunctions) hO hLink.invs)
       (invsHeld_of_heldOk hLink.held)
       (by simpa only [linkProgram] using hF)
       (by simpa only [linkProgram] using hC)
@@ -5522,13 +5523,13 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
   have hvs := hvsI.imp fun {_ _} h => h.imp_left (And.imp_right And.right)
   have hBI := invsBool_sound (cs := R.ctors) (is := R.interps)
     (eqs := if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
-    (ft := .PartialFunctions) hO hL.invs
+    (ft := if R.total then .TotalFunctions else .PartialFunctions) hO hL.invs
   have hIH := invsHeld_of_heldOk (O := O) (cs := R.ctors) (is := R.interps)
     (eqs := if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
-    (ft := .PartialFunctions) hL.held
+    (ft := if R.total then .TotalFunctions else .PartialFunctions) hL.held
   have hRH := refsHeld_of_heldOk (O := O) (cs := R.ctors) (is := R.interps)
     (eqs := if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
-    (ft := .PartialFunctions) hL.held
+    (ft := if R.total then .TotalFunctions else .PartialFunctions) hL.held
   have hpd : ∀ x T, R.vars.lookup x = some T → isFunTy T = false →
       smKind L.τ (L.elemData R) T = none →
       (isPrimTy T || isDataTy T || isTupTy T || isConvTy T) = true := by

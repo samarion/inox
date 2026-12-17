@@ -1714,5 +1714,7 @@ structure Ctors (Ps P : Program) (S : LSig) : Prop where
   eqSrc : ∀ s, S.eqSorts s = true → ∀ c, sort_equality Ps c = none := by intros; simp_all
   /-- the lowered program skips the stuck instances of quantifiers where the input does -/
   partialP : partialFns Ps = true → partialFns P = true
+  /-- the input is total where the signature says so -/
+  totalP : S.total = true → partialFns Ps = false
 
 end Inox.Lowered

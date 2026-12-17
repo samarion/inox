@@ -76,7 +76,8 @@ theorem mem_erase_all_inv : ∀ {Ts : List Ty} {E : Ty}, E ∈ erase_all Ts → 
 /-- A function value of a type of function values of integer and Boolean parameters and result,
 as `FunPlain` reads it, is of the type without refinements as Inox types it, in any environment:
 the functions of the input are partial. -/
-theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {Ts : List Ty} {U : Ty}
+theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (htot : R.total = false) {Ts : List Ty} {U : Ty}
     {x : Value} (hTs : ∀ T ∈ Ts, intOrBool (baseTy T) = true) (hU : intOrBool (baseTy U) = true)
     (h : FunPlain O R (.FunctionType Ts U) x) (E : List Binding) :
     O.has_type R.program (.Env [] E) x (erase (.FunctionType Ts U)) = true := by
@@ -142,7 +143,7 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
       rw [hpe]; simp only [env_types]
       rw [Inox.Bridge.resolve_all_empty hO, erase_all_erase_all], hqa _ (hTW.detC _ _ hf)⟩,
       hqa _ (Inox.Typing.function_terminates_of_partial hO
-        (by simp [InputRead.program, Inox.Typing.PartialFns]))⟩
+        (by simp [InputRead.program, Inox.Typing.PartialFns, htot]))⟩
 
 theorem intOrBool_baseTy_of_erase :
     ∀ (T : Ty), intOrBool (erase T) = true → intOrBool (baseTy T) = true
@@ -161,7 +162,8 @@ theorem mem_erase_all : ∀ {Ts : List Ty} {T : Ty}, T ∈ Ts → erase T ∈ er
 
 /-- `has_type_of_funPlain` at a type of function values with the same erasure as one of integer
 and Boolean parameters and result. -/
-theorem has_type_of_funPlain_erase {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {T : Ty}
+theorem has_type_of_funPlain_erase {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (htot : R.total = false) {T : Ty}
     {Ts' : List Ty} {U' : Ty} {x : Value}
     (hT : ∃ As B, T = .FunctionType As B ∧ (∀ A ∈ As, intOrBool (baseTy A) = true) ∧
       intOrBool (baseTy B) = true)
@@ -170,7 +172,7 @@ theorem has_type_of_funPlain_erase {O : Oracle} (hO : O.Sound) {R : InputRead} (
     O.has_type R.program (.Env [] E) x (erase T) = true := by
   obtain ⟨As, B, rfl, hAs, hB⟩ := hT
   simp only [erase, Ty.FunctionType.injEq] at he
-  have := has_type_of_funPlain hO hTW (fun T0 h0 => ?_) ?_ h E
+  have := has_type_of_funPlain hO hTW htot (fun T0 h0 => ?_) ?_ h E
   · simp only [erase] at this ⊢
     rw [he.1, he.2] at this
     exact this

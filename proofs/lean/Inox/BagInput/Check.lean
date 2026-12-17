@@ -98,7 +98,7 @@ def check (certificate : Logos.Sexp) (R0 Re : InputRead) : Bool :=
   match linkOf (encoderSymbols certificate "bags") Re with
   | some L =>
     let C := coversAt certificate "Int" (some L.N)
-    decide (C.names = L.N) && bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program && sigEmpty C &&
+    R0.total == Re.total && decide (C.names = L.N) && bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program && sigEmpty C &&
       (C.sig.extEq || !R0.extEq) && R0.funTys.isEmpty && Re.funTys.isEmpty &&
       Re.unintTys.isEmpty && varsOk L.N R0.vars Re.vars C.vars &&
       queriesOk R0.query Re.query C.covered
