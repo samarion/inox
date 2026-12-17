@@ -64,18 +64,18 @@ def boolExpr (fs : List FunDef) (e : Expr) : Bool :=
   boolRes B e && boolFunsOk fs B
 
 /-- Every call of `f` that gives a value gives a Boolean. -/
-def BoolFn (O : Oracle) (P : Program) (f : Id) : Prop :=
+def BoolFn (O : Oracle) (P : Program) lvl (lvl : Int) (f : Id) : Prop :=
   ∀ fuel tps tenv vs r, call O P (.Guarded lvl) fuel f tps tenv vs = .Ok r → ∃ b, r = .BoolV b
 
 /-- The invariants of the sorts of the program give Booleans. -/
-def InvsBool (O : Oracle) : Program → Prop
+def InvsBool (O : Oracle) lvl (lvl : Int) : Program → Prop
   | P@(.Program _ _ ss _ _ _) => ∀ s s0 tps f eq,
-      lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) → BoolFn O P f
+      lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) → BoolFn O P lvl f
 
 /-- The invariants of the sorts of the program have, in the evaluator of the proofs, the values
 that they have in the semantics: their evaluations go through no assumption of a proposition
 that doesn't hold. -/
-def InvsHeld (O : Oracle) : Program → Prop
+def InvsHeld (O : Oracle) lvl (lvl : Int) : Program → Prop
   | P@(.Program _ _ ss _ _ _) => ∀ s s0 tps f eq,
       lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) → ∀ fuel targs tenv vs r,
         call O P (.Guarded lvl) fuel f targs tenv vs = .Ok r → fcall noGraph O P lvl fuel f targs tenv vs = .Ok r
@@ -83,7 +83,7 @@ def InvsHeld (O : Oracle) : Program → Prop
 /-- The predicates of refinements, where they are held with the functions of `B` (`heldE`),
 have, in the evaluator of the proofs and in any environment, the values that they have in the
 semantics. -/
-def RefsHeld (O : Oracle) (P : Program) (B : List Id) : Prop :=
+def RefsHeld (O : Oracle) (P : Program) lvl (lvl : Int) (B : List Id) : Prop :=
   ∀ E p, heldE B p = true → ∀ fuel w,
     eval O P (.Guarded lvl) fuel E p = .Ok w → feval noGraph O P lvl fuel E p = .Ok w
 
@@ -219,7 +219,7 @@ theorem lookup_sort_inv {ss : List ADTSort} {s s0 f : Id} {tps : List Id} {eq : 
 
 /-- `invsBool` makes the invariants of the program give Booleans. -/
 theorem invsBool_sound (hO : O.Sound) {fs : List FunDef} {cs ss is eqs ft}
-    (h : invsBool fs ss = true) : InvsBool O (.Program fs cs ss is eqs ft) := by
+    (h : invsBool fs ss = true) : InvsBool O lvl (.Program fs cs ss is eqs ft) := by
   simp only [invsBool, Bool.and_eq_true] at h
   intro s s0 tps f eq hs fuel tps' tenv vs r hc
   exact call_boolRes hO h.1 fuel.toNat fuel (Nat.le_refl _) f

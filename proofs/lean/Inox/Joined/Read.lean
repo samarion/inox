@@ -873,8 +873,8 @@ theorem onlyCtor_eq {cs : List Constructor} {s c s2 : Id} {fs2 : List Param} {k 
 
 /-- The invariant of a field of a variable of a datatype holds of a value of its type, with
 enough fuel. -/
-theorem typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) (hBI : InvsBool O R.program)
-    (hIH : InvsHeld O R.program)
+theorem typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) (hBI : InvsBool O lvl R.program)
+    (hIH : InvsHeld O lvl R.program)
     {bs : List Binding}
     {x s sel f s0 c0 s1 s' s'0 : Id} {inv eq eq' : Option Id} {tp' : List Id} {fs : List Param}
     {v : Value} (hx : lookup_var bs x = .Ok v)
@@ -931,7 +931,7 @@ theorem typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
 /-- The invariant of a variable of a datatype holds of a value of its type, with enough
 fuel. -/
 theorem var_typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    (hBI : InvsBool O R.program) (hIH : InvsHeld O R.program) {bs : List Binding}
+    (hBI : InvsBool O lvl R.program) (hIH : InvsHeld O lvl R.program) {bs : List Binding}
     {x s f s0 : Id} {tps : List Ty} {tparams : List Id} {eq : Option Id} {v : Value}
     (hx : lookup_var bs x = .Ok v)
     (hv : O.has_type R.program lvl (.Env [] []) v (.ADTType s tps) = true)
@@ -2883,8 +2883,8 @@ theorem literalOf_typed {O : Oracle} (hO : O.Sound) {P : Program} {U : Ty}
     (hU : baseInhabited U = true) :
     ∃ r, (∀ (qa : Question → Bool) fuel vars,
         eval_with O qa P (.Guarded lvl) fuel (.Env [] vars) (literalOf U) = .Ok r) ∧
-      (∀ Q vars, O.Det (.has_type Q lvl (.Env [] vars) r U) true) ∧
-        ∀ Q vars, O.Det (.has_shape Q lvl (.Env [] vars) r U) true := by
+      (∀ Q lvl vars, O.Det (.has_type Q lvl (.Env [] vars) r U) true) ∧
+        ∀ Q lvl vars, O.Det (.has_shape Q lvl (.Env [] vars) r U) true := by
   have _ := hO
   cases U <;> simp [baseInhabited] at hU <;>
     simp only [literalOf, eval_with, Result.Ok.injEq, exists_eq_left', forall_const] <;>

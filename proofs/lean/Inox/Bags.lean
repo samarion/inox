@@ -284,7 +284,7 @@ theorem same_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.
     simp [fevalA, feval_boolA, feval_andA, lookup_var, env_vars, hN.node_leaf, hN.elem_leaf]
   | elem tps k n hk =>
     intro fuel tps' tenv hf
-    have e1 := fun tenv' => get_eval hO hN hP (ha k hk) (fuel - 1) [Ty.TypeParameter N.T] tenv'
+    have e1 := fun tenv' => get_eval (lvl := lvl) hO hN hP (ha k hk) (fuel - 1) [Ty.TypeParameter N.T] tenv'
       (by omega)
     have e2 := fun tenv' => get_eval hO hN hP (hb k hk) (fuel - 1) [Ty.TypeParameter N.T] tenv'
       (by omega)
@@ -335,7 +335,7 @@ theorem equal_call {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N
   have key : ∀ fuel : Int, (max da db : Int) + max d1 d2 + 2 < fuel →
       fcall noGraph O P lvl fuel eq tps [] [a, b] = .Ok (.BoolV (decide (∀ k ∈ ks1 ++ ks2, f k = g k))) := by
     intro fuel hf
-    have e1 := fun tenv' => same_eval hO hN hP hE hk1 hk2 hc ha hb sa (fuel - 1)
+    have e1 := fun tenv' => same_eval (lvl := lvl) hO hN hP hE hk1 hk2 hc ha hb sa (fuel - 1)
       [Ty.TypeParameter N.T] tenv' (by omega)
     have e2 := fun tenv' => same_eval hO hN hP hE hk1 hk2 hc ha hb sb (fuel - 1)
       [Ty.TypeParameter N.T] tenv' (by omega)
@@ -891,7 +891,7 @@ theorem shape_mult (hE : KeyEq O P K E) {t : Value} {d : Nat} {ks : List Value}
 /-- An element has one multiplicity in a value of the encoder's datatype. -/
 theorem mult_det (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) {t w : Value}
     {d d' : Nat} {m m' : Int} (h : Mult O P N t w d m) (h' : Mult O P N t w d' m') : m = m' := by
-  have e := get_eval hO hN hP h ((max d d' : Nat) + 1) [] [] (by omega)
+  have e := get_eval (lvl := lvl) hO hN hP h ((max d d' : Nat) + 1) [] [] (by omega)
   have e' := get_eval hO hN hP h' ((max d d' : Nat) + 1) [] [] (by omega)
   rw [e] at e'
   cases e'
@@ -941,7 +941,7 @@ theorem enc_equal (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) {eq b1 b2 
       rcases List.mem_append.1 hk with c | c
       · exact h k (shape_keys sa k c)
       · exact h k (shape_keys sb k c)
-  have := equal_call hO hN hP hQ h12 (tps := tps) sa sb h1 h2
+  have := equal_call (lvl := lvl) hO hN hP hQ h12 (tps := tps) sa sb h1 h2
   simp only [decide_eq_decide.2 e] at this
   exact this
 

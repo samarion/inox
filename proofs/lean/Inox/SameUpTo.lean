@@ -81,17 +81,17 @@ def Agree (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Pr
     (E1 E2 : Env) (L : List (Expr × Expr)) : Prop :=
   ∀ p ∈ L, feval G O P lvl fuel E1 p.1 = feval G O P lvl fuel E2 p.2
 
-theorem Agree.left {E1 E2 : Env} {l r : List (Expr × Expr)} (h : Agree G O P fuel E1 E2 (l ++ r)) :
-    Agree G O P fuel E1 E2 l := fun p hp => h p (List.mem_append_left _ hp)
+theorem Agree.left {E1 E2 : Env} {l r : List (Expr × Expr)} (h : Agree (lvl := lvl) G O P fuel E1 E2 (l ++ r)) :
+    Agree (lvl := lvl) G O P fuel E1 E2 l := fun p hp => h p (List.mem_append_left _ hp)
 
-theorem Agree.right {E1 E2 : Env} {l r : List (Expr × Expr)} (h : Agree G O P fuel E1 E2 (l ++ r)) :
-    Agree G O P fuel E1 E2 r := fun p hp => h p (List.mem_append_right _ hp)
+theorem Agree.right {E1 E2 : Env} {l r : List (Expr × Expr)} (h : Agree (lvl := lvl) G O P fuel E1 E2 (l ++ r)) :
+    Agree (lvl := lvl) G O P fuel E1 E2 r := fun p hp => h p (List.mem_append_right _ hp)
 
 theorem pairsL_feval {p : Expr → Expr → Option (List (Expr × Expr))}
-    (ih : ∀ a b L, p a b = some L → Agree G O P fuel (.Env tys v1) (.Env tys v2) L →
+    (ih : ∀ a b L, p a b = some L → Agree (lvl := lvl) G O P fuel (.Env tys v1) (.Env tys v2) L →
       feval G O P lvl fuel (.Env tys v1) a = feval G O P lvl fuel (.Env tys v2) b) :
     ∀ (as bs : List Expr) (L : List (Expr × Expr)), pairsL p as bs = some L →
-      Agree G O P fuel (.Env tys v1) (.Env tys v2) L →
+      Agree (lvl := lvl) G O P fuel (.Env tys v1) (.Env tys v2) L →
       feval_list G O P lvl fuel (.Env tys v1) as = feval_list G O P lvl fuel (.Env tys v2) bs ∧
       feval_and G O P lvl fuel (.Env tys v1) as = feval_and G O P lvl fuel (.Env tys v2) bs ∧
       feval_or G O P lvl fuel (.Env tys v1) as = feval_or G O P lvl fuel (.Env tys v2) bs
@@ -116,7 +116,7 @@ set_option maxHeartbeats 4000000 in
 /-- Two expressions that are the same up to pairs of leaves that have the same results, at the
 fuel `fuel`, in two environments with the same types, have the same results at that fuel. -/
 theorem pairsE_feval : ∀ (n : Nat) (e f : Expr) (L : List (Expr × Expr)),
-    pairsE n e f = some L → Agree G O P fuel (.Env tys v1) (.Env tys v2) L →
+    pairsE n e f = some L → Agree (lvl := lvl) G O P fuel (.Env tys v1) (.Env tys v2) L →
     feval G O P lvl fuel (.Env tys v1) e = feval G O P lvl fuel (.Env tys v2) f
   | 0, _, _, _, h, _ => by simp [pairsE] at h
   | n + 1, e, f, L, h, hL => by

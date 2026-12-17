@@ -881,8 +881,8 @@ theorem forall_zip_holds {α : Type} {p : α → α → Prop} {f : α → α →
 
 /-- The expressions of `typings` hold of values of the variables of the input of their types,
 with enough fuel. -/
-theorem typings_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) (hBI : InvsBool O R.program)
-    (hIH : InvsHeld O R.program)
+theorem typings_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) (hBI : InvsBool O lvl R.program)
+    (hIH : InvsHeld O lvl R.program)
     {vs : List Value}
     {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs)
     (hvs : List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
@@ -1595,7 +1595,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
     (hDK : ∀ s tps E v, S.dsorts s = true → erase_all tps = S.dtargs s → closedTys tps = true →
       O.has_type Ps lvl E v (.ADTType s tps) = true →
       Has S.kinds Cd (.data s) v)
-    (hBI : InvsBool O Ps) (hIH : InvsHeld O Ps) (hRH : RefsHeld O Ps S.held)
+    (hBI : InvsBool O lvl Ps) (hIH : InvsHeld O lvl Ps) (hRH : RefsHeld O Ps lvl S.held)
     {up : Value → Value} {M : List (Id × List Ty × Id)} (hU : UpOk G O Ps P S C Cd up M)
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} {T : List Expr}
     {cg : List (Ty × Id)} {ω : List (Id × Id)} {X : List Expr} (hty : env_types env = [])

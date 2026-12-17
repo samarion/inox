@@ -233,9 +233,9 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
   have hid : ∀ r, Rel r (id r) := fun r => .inl rfl
   have hg : ∀ r, Rel r (gsw v1 v2 r) := gsw_rel
   -- The evaluation and the captures of the expression of a question of truth.
-  have hev : ∀ (e : Expr), (∀ z, occurs_free z e = true → fvQ q z = true) → ∀ (qa : Question → Bool) P n,
+  have hev : ∀ (e : Expr), (∀ z, occurs_free z e = true → fvQ q z = true) → ∀ (qa : Question → Bool) P lvl n,
       eval_with O qa P (.Guarded lvl) n (.Env t (l ++ v2)) e = eval_with O qa P (.Guarded lvl) n (.Env t (l ++ v1)) e :=
-    fun e hs _ P n => (eval_with_local (fun z hz => h z (hs z hz)) n).symm
+    fun e hs _ P lvl n => (eval_with_local (fun z hz => h z (hs z hz)) n).symm
   -- Guarded evaluation asks questions that `gsw` doesn't move.
   have hga : ∀ qa : Question → Bool, apply_with O (fun r => qa (gsw v1 v2 r)) = apply_with O qa :=
     fun qa => by
@@ -247,17 +247,17 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
       capture (.Env t (l ++ v2)) e = capture (.Env t (l ++ v1)) e := fun e hs =>
     (Agree.capture_eq (fun z hz => h z (hs z hz)) t).symm
   -- The questions of shapes read no variable.
-  have sh1 : ∀ Q v T, gsw v1 v2 (.has_shape Q lvl (.Env t (l ++ v1)) v T) =
+  have sh1 : ∀ Q lvl v T, gsw v1 v2 (.has_shape Q lvl (.Env t (l ++ v1)) v T) =
       .has_shape Q lvl (.Env t (l ++ v2)) v T := by gsub []
-  have sh2 : ∀ Q vs Ts, gsw v1 v2 (.have_shapes Q lvl (.Env t (l ++ v1)) vs Ts) =
+  have sh2 : ∀ Q lvl vs Ts, gsw v1 v2 (.have_shapes Q lvl (.Env t (l ++ v1)) vs Ts) =
       .have_shapes Q lvl (.Env t (l ++ v2)) vs Ts := by gsub []
-  have sh3 : ∀ Q vs T, gsw v1 v2 (.all_have_shape Q lvl (.Env t (l ++ v1)) vs T) =
+  have sh3 : ∀ Q lvl vs T, gsw v1 v2 (.all_have_shape Q lvl (.Env t (l ++ v1)) vs T) =
       .all_have_shape Q lvl (.Env t (l ++ v2)) vs T := by gsub []
-  have sh4 : ∀ Q xs T, gsw v1 v2 (.bag_has_shape Q lvl (.Env t (l ++ v1)) xs T) =
+  have sh4 : ∀ Q lvl xs T, gsw v1 v2 (.bag_has_shape Q lvl (.Env t (l ++ v1)) xs T) =
       .bag_has_shape Q lvl (.Env t (l ++ v2)) xs T := by gsub []
-  have sh5 : ∀ Q xs T U, gsw v1 v2 (.map_has_shape Q lvl (.Env t (l ++ v1)) xs T U) =
+  have sh5 : ∀ Q lvl xs T U, gsw v1 v2 (.map_has_shape Q lvl (.Env t (l ++ v1)) xs T U) =
       .map_has_shape Q lvl (.Env t (l ++ v2)) xs T U := by gsub []
-  have sh6 : ∀ Q f Ts U, gsw v1 v2 (.function_has_shape Q lvl (.Env t (l ++ v1)) f Ts U) =
+  have sh6 : ∀ Q lvl f Ts U, gsw v1 v2 (.function_has_shape Q lvl (.Env t (l ++ v1)) f Ts U) =
       .function_has_shape Q lvl (.Env t (l ++ v2)) f Ts U := by gsub []
   cases q with
   | has_type P lvl env v T =>

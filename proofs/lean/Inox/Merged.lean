@@ -413,7 +413,7 @@ theorem simples_wf {Q : Program} :
     cases vs with
     | nil => wf_leaf
     | cons v rest =>
-      have w1 := simple_wf (Q := Q) t h.1 env v
+      have w1 := simple_wf (lvl := lvl) (Q := Q) t h.1 env v
       have w2 := simples_wf (Q := Q) ts h.2 env rest
       wf_of [w1, w2]
 end
@@ -427,7 +427,7 @@ theorem simplePs_wf {Q : Program} :
     | nil => wf_leaf
     | cons v rest =>
       have w1 := simple_wf (lvl := lvl) (O := O) (Q := Q) t h.1 env v
-      have w2 := simplePs_wf (Q := Q) ps h.2 (env_bind env x v) rest
+      have w2 := simplePs_wf (lvl := lvl) (Q := Q) ps h.2 (env_bind env x v) rest
       wf_of [w1, w2]
 
 /-- Discharges the well-foundedness of a question of the typing of simple types. -/
@@ -578,12 +578,12 @@ variable {O : Oracle} {fs : List FunDef} {cs : List Constructor} {ss : List ADTS
   {n : Int}
 
 /-- What `P` evaluates first-order expressions to at fuel `m`, `P'` does too. -/
-def SimAt (O : Oracle) (P P' : Program) (m : Int) : Prop :=
+def SimAt (O : Oracle) (P P' : Program) (lvl : Int) lvl (m : Int) : Prop :=
   ∀ e, fo e = true → ∀ tys vs vs', (∀ x, Sim (lookup_var vs x) (lookup_var vs' x)) →
     Sim (eval O P (.Guarded lvl) m (.Env tys vs) e) (eval O P' (.Guarded lvl) m (.Env tys vs') e)
 
 theorem sim_call (hX : Ext fs cs ss is fs' cs' ss')
-    (hpred : 0 < n → SimAt O (prog fs cs ss is) (prog fs' cs' ss' is) (n - 1))
+    (hpred : 0 < n → SimAt O (prog fs cs ss is) (prog fs' cs' ss' is) lvl (n - 1))
     (f : Id) (tps : List Ty) (tenv : List TypeBinding) (vs : List Value) :
     Sim (call O (prog fs cs ss is) (.Guarded lvl) n f tps tenv vs)
       (call O (prog fs' cs' ss' is) (.Guarded lvl) n f tps tenv vs) := by
@@ -657,9 +657,9 @@ macro "sim_auto" : tactic => `(tactic| repeat' (first
 /-- `P'` evaluates a first-order expression at fuel `n` as `P` does, where `P` evaluates it to a
 value, given that it does so at `n - 1`. -/
 theorem eval_ext_step (hO : O.Sound) (hX : Ext fs cs ss is fs' cs' ss')
-    (hpred : 0 < n → SimAt O (prog fs cs ss is) (prog fs' cs' ss' is) (n - 1)) :
-    SimAt O (prog fs cs ss is) (prog fs' cs' ss' is) n := by
-  have hcall := sim_call (lvl := lvl) (O := O) hX hpred
+    (hpred : 0 < n → SimAt O (prog fs cs ss is) (prog fs' cs' ss' is) lvl (n - 1)) :
+    SimAt O (prog fs cs ss is) (prog fs' cs' ss' is) lvl n := by
+  have hcall := sim_call (O := O) hX hpred
   suffices h : ∀ s, ∀ e : Expr, sizeOf e < s → fo e = true → ∀ tys vs vs',
       (∀ x, Sim (lookup_var vs x) (lookup_var vs' x)) →
       Sim (eval O (prog fs cs ss is) (.Guarded lvl) n (.Env tys vs) e)
@@ -678,14 +678,14 @@ theorem eval_ext_step (hO : O.Sound) (hX : Ext fs cs ss is fs' cs' ss')
 end
 
 theorem eval_ext_k (hO : O.Sound) (hX : Ext fs cs ss is fs' cs' ss') :
-    ∀ k : Nat, ∀ n : Int, n.toNat ≤ k → SimAt O (prog fs cs ss is) (prog fs' cs' ss' is) n
+    ∀ k : Nat, ∀ n : Int, n.toNat ≤ k → SimAt O (prog fs cs ss is) (prog fs' cs' ss' is) lvl n
   | 0 => fun _ hn => eval_ext_step hO hX fun h => absurd h (by omega)
   | k + 1 => fun _ hn => eval_ext_step hO hX fun _ => eval_ext_k hO hX k _ (by omega)
 
 /-- `P'` evaluates a first-order expression as `P` does, where `P` evaluates it to a value, in
 environments where the variables of the first have the same values in the second. -/
 theorem eval_ext (hO : O.Sound) (hX : Ext fs cs ss is fs' cs' ss') (n : Int) :
-    SimAt O (prog fs cs ss is) (prog fs' cs' ss' is) n :=
+    SimAt O (prog fs cs ss is) (prog fs' cs' ss' is) lvl n :=
   eval_ext_k hO hX _ n (Nat.le_refl _)
 
 /-- A ground closure of a first-order body has the result in `P'` that it has in `P`. -/

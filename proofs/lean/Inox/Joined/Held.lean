@@ -250,7 +250,7 @@ theorem call_held {A : Asm} {O : Oracle} {fs cs ss is eqs ft} {B : List Id}
 /-- Where `heldOk` holds of the functions and the sorts of a program, the invariants of its
 sorts have the same values in both evaluators, at any values. -/
 theorem invsHeld_of_heldOk {O : Oracle} {fs cs ss is eqs ft} (h : heldOk fs ss = true) :
-    InvsHeld O (.Program fs cs ss is eqs ft) := by
+    InvsHeld O lvl (.Program fs cs ss is eqs ft) := by
   simp only [heldOk, Bool.and_eq_true] at h
   intro s s0 tps f eq hs fuel targs tenv vs r hc
   exact call_held h.1 h.2 (List.all_eq_true.mp h.2 f (lookup_sort_inv hs)) hc
@@ -259,7 +259,7 @@ theorem invsHeld_of_heldOk {O : Oracle} {fs cs ss is eqs ft} (h : heldOk fs ss =
 refinements that are held with the functions of `heldSet` have the same values in both
 evaluators (`RefsHeld`). -/
 theorem refsHeld_of_heldOk {O : Oracle} {fs cs ss is eqs ft} (h : heldOk fs ss = true) :
-    RefsHeld O (.Program fs cs ss is eqs ft) (heldSet fs) := by
+    RefsHeld O (.Program fs cs ss is eqs ft) lvl (heldSet fs) := by
   simp only [heldOk, Bool.and_eq_true] at h
   intro E p hp fuel w he
   exact eval_held h.1 h.2 hp he

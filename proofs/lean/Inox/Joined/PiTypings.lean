@@ -202,7 +202,7 @@ variable {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {env' : Env}
 
 /-- Where `x` is a closure of a type of `piRef`, applied to `n` of the type of its parameter,
 the predicate of the refinement of its result holds at that application. -/
-theorem piExpr_holds (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S.held)
+theorem piExpr_holds (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps lvl S.held)
     {T A U : Ty} {a? : Option Id} {r : Id} {p : Expr} {n fuel : Int} {r0 : Value}
     (hpr : piRef T = some (a?, A, r, U, p)) (hsc : inScope (r :: a?.toList) p = true)
     (hheld : heldE S.held p = true) (hax : a? ≠ some x)
@@ -268,7 +268,7 @@ theorem piExpr_holds (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S
       (by simpa [env_bind] using hf2)
 
 /-- What `piTypCheck` lowers the typing of an application of `x` that has a value to holds. -/
-theorem piTyp_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S.held)
+theorem piTyp_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps lvl S.held)
     (hL : ∀ e t (fl : Int) (w : Value), lowersCheck S 1000 Γx e t .prim = true →
       feval noGraph O Ps lvl fl (.Env tys (.Binding x v :: vars)) e = .Ok w →
       (∀ a b, w ≠ .PropV a b) ∧ ∀ β, w = .BoolV β →
@@ -308,7 +308,7 @@ theorem piTyp_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S.
 
 /-- A conjunct of the body of a quantifier has, at the witness `v` of its parameter `x`, the
 value of what `piPairCheck` lowers it to. -/
-theorem piPair_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S.held)
+theorem piPair_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps lvl S.held)
     (hL : ∀ e t (fl : Int) (w : Value), lowersCheck S 1000 Γx e t .prim = true →
       feval noGraph O Ps lvl fl (.Env tys (.Binding x v :: vars)) e = .Ok w →
       (∀ a b, w ≠ .PropV a b) ∧ ∀ β, w = .BoolV β →

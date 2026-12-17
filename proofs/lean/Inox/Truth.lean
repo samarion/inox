@@ -32,27 +32,27 @@ open Inox.Semantics Inox.FMono
 
 /-- The questions whether `e` holds and whether it fails in `env` are determined, as `r` and
 `!r`. -/
-def TD (O : Oracle) (P : Program) (env : Env) (e : Expr) (r : Bool) : Prop :=
+def TD (O : Oracle) (P : Program) lvl (lvl : Int) (env : Env) (e : Expr) (r : Bool) : Prop :=
   O.DetC QEquiv.SQ (.holds P lvl env e) r ∧ O.DetC QEquiv.SQ (.fails P lvl env e) (!r)
 
 /-- The questions whether the proposition `t` of the environment `env` holds and whether it fails
 are determined, as `r` and `!r`. -/
-def PD (O : Oracle) (P : Program) (env : Env) (t : Expr) (r : Bool) : Prop :=
+def PD (O : Oracle) (P : Program) lvl (lvl : Int) (env : Env) (t : Expr) (r : Bool) : Prop :=
   O.DetC QEquiv.SQ (.prop_holds P lvl env t) r ∧ O.DetC QEquiv.SQ (.prop_fails P lvl env t) (!r)
 
 /-- The value `v` holds as `r` and fails as `!r`, with all answers that agree with
 determination. -/
-def VD (O : Oracle) (P : Program) (v : Value) (r : Bool) : Prop :=
+def VD (O : Oracle) (P : Program) lvl (lvl : Int) (v : Value) (r : Bool) : Prop :=
   ∀ qa, O.ConsistentC qa → value_holds_with O qa P lvl v = r ∧ value_fails_with O qa P lvl v = !r
 
 section
 open Classical
 variable {O : Oracle} {P : Program} {lvl : Int} {qa : Question → Bool} {P' : Program}
 
-theorem vd_bool (b : Bool) : VD O P (.BoolV b) b := fun _ _ => ⟨rfl, rfl⟩
+theorem vd_bool (b : Bool) : VD O P lvl (.BoolV b) b := fun _ _ => ⟨rfl, rfl⟩
 
-theorem vd_prop {t : Expr} {env : Env} {r : Bool} (h : PD O P env t r) :
-    VD O P (.PropV t env) r :=
+theorem vd_prop {t : Expr} {env : Env} {r : Bool} (h : PD O P lvl env t r) :
+    VD O P lvl (.PropV t env) r :=
   fun _ hqa => ⟨hqa.2 _ _ h.1, hqa.2 _ _ h.2⟩
 
 /-- Whether a value of an evaluation that has one has a property: whether its value has it. -/
@@ -184,27 +184,27 @@ theorem ext_subset_with_consistent (hT : O.TypingWF P') {qa : Question → Bool}
 
 /-- A proposition is determined in an environment as it is in what it captures of it, which its
 definition reads. -/
-theorem pd_capture {env : Env} {t : Expr} {r : Bool} (h : PD O P env t r) :
-    PD O P (capture env t) t r :=
+theorem pd_capture {env : Env} {t : Expr} {r : Bool} (h : PD O P lvl env t r) :
+    PD O P lvl (capture env t) t r :=
   ⟨h.1.of_rhs fun qa => by cases t <;> simp only [Oracle.rhsWith, capture_idem, capture_params],
     h.2.of_rhs fun qa => by cases t <;> simp only [Oracle.rhsWith, capture_idem, capture_params]⟩
 
-theorem pd_of_capture {env : Env} {t : Expr} {r : Bool} (h : PD O P (capture env t) t r) :
-    PD O P env t r :=
+theorem pd_of_capture {env : Env} {t : Expr} {r : Bool} (h : PD O P lvl (capture env t) t r) :
+    PD O P lvl env t r :=
   ⟨h.1.of_rhs fun qa => by cases t <;> simp only [Oracle.rhsWith, capture_idem, capture_params],
     h.2.of_rhs fun qa => by cases t <;> simp only [Oracle.rhsWith, capture_idem, capture_params]⟩
 
 /-- An expression whose free variables are free in `e` is determined in what `e` captures of an
 environment as it is in the environment. -/
 theorem td_capture {env : Env} {e a : Expr} {r : Bool}
-    (hs : ∀ z, occurs_free z a = true → occurs_free z e = true) (h : TD O P env a r) :
-    TD O P (capture env e) a r :=
+    (hs : ∀ z, occurs_free z a = true → occurs_free z e = true) (h : TD O P lvl env a r) :
+    TD O P lvl (capture env e) a r :=
   ⟨h.1.of_rhs fun qa => by simp only [Oracle.rhsWith, Inox.Local.eval_with_capture hs],
     h.2.of_rhs fun qa => by simp only [Oracle.rhsWith, Inox.Local.eval_with_capture hs]⟩
 
 /-- The assumption of a proposition is determined to hold where the proposition is, in what the
 proposition captures of the environment: the proposition is of its own class. -/
-theorem asm_of_td {env : Env} {p : Expr} (h : TD O P env p true) :
+theorem asm_of_td {env : Env} {p : Expr} (h : TD O P lvl env p true) :
     O.DetC QEquiv.SQ (.assumption_holds P lvl (capture env p) p) true :=
   (td_capture (e := p) (fun _ hz => hz) h).1.of_rhs_true fun _ hr => by
     simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true] at hr ⊢
@@ -214,8 +214,8 @@ theorem asm_of_td {env : Env} {p : Expr} (h : TD O P env p true) :
 /-- An expression whose value, with all answers that agree with determination, holds as `r` is
 determined to hold as `r`. -/
 theorem td_of_eval (hO : O.Sound) (hT : O.TypingWF P') {n : Int} {env : Env} {e : Expr} {v : Value} {r : Bool}
-    (he : ∀ qa, O.ConsistentC qa → eval_with O qa P (.Guarded lvl) n env e = .Ok v) (hd : VD O P v r) :
-    TD O P env e r := by
+    (he : ∀ qa, O.ConsistentC qa → eval_with O qa P (.Guarded lvl) n env e = .Ok v) (hd : VD O P lvl v r) :
+    TD O P lvl env e r := by
   refine ⟨hT.step fun qa hqa => ?_, hT.step fun qa hqa => ?_⟩
   · simp only [Oracle.rhsWith]
     rw [ex_eval_eq hO (he qa hqa)]
@@ -228,8 +228,8 @@ theorem td_of_eval (hO : O.Sound) (hT : O.TypingWF P') {n : Int} {env : Env} {e 
 that its evaluation goes through are determined to hold. -/
 theorem td_of_feval (hO : O.Sound) (hT : O.TypingWF P') {A : Asm} {n : Int} {env : Env} {e : Expr} {v : Value}
     {r : Bool} (hv : fevalA A noGraph O P lvl n env e = .Ok v)
-    (hG : ∀ qa, O.ConsistentC qa → GuardBelow A O qa P n (sizeOf e)) (hd : VD O P v r) :
-    TD O P env e r :=
+    (hG : ∀ qa, O.ConsistentC qa → GuardBelow A O qa P n (sizeOf e)) (hd : VD O P lvl v r) :
+    TD O P lvl env e r :=
   td_of_eval hO hT (fun qa hqa => feval_sound_below (fun _ => hG qa hqa) hv) hd
 
 theorem eval_with_propForm {n : Int} {env : Env} {e : Expr} (h : propForm e = true) :
@@ -238,13 +238,13 @@ theorem eval_with_propForm {n : Int} {env : Env} {e : Expr} (h : propForm e = tr
 
 /-- A proposition is determined to hold as its term is. -/
 theorem td_of_pd (hO : O.Sound) (hT : O.TypingWF P') {env : Env} {e : Expr} {r : Bool} (hp : propForm e = true)
-    (h : PD O P env e r) : TD O P env e r :=
-  td_of_eval hO hT (n := 0) (fun _ _ => eval_with_propForm hp) (vd_prop (pd_capture h))
+    (h : PD O P lvl env e r) : TD O P lvl env e r :=
+  td_of_eval (lvl := lvl) hO hT (n := 0) (fun _ _ => eval_with_propForm (lvl := lvl) hp) (vd_prop (pd_capture h))
 
 /-- A conjunction holds and fails as the truth of its operands says. -/
 theorem all_det {A : Asm} {n : Int} {env env' : Env} :
     ∀ {es : List Expr} {r : Bool},
-      (∀ e ∈ es, ∀ r, ftruthA A noGraph O P lvl n env e = .Ok r → TD O P env' e r) →
+      (∀ e ∈ es, ∀ r, ftruthA A noGraph O P lvl n env e = .Ok r → TD O P lvl env' e r) →
       ftruth_allA A noGraph O P lvl n env es = .Ok r → ∀ qa, O.ConsistentC qa →
         all_hold_with O qa P lvl env' es = r ∧ some_fails_with O qa P lvl env' es = !r
   | [], r, _, h, qa, _ => by rw [ftruth_allA] at h; cases h; exact ⟨rfl, rfl⟩
@@ -267,7 +267,7 @@ theorem all_det {A : Asm} {n : Int} {env env' : Env} :
 /-- A disjunction holds and fails as the truth of its operands says. -/
 theorem any_det {A : Asm} {n : Int} {env env' : Env} :
     ∀ {es : List Expr} {r : Bool},
-      (∀ e ∈ es, ∀ r, ftruthA A noGraph O P lvl n env e = .Ok r → TD O P env' e r) →
+      (∀ e ∈ es, ∀ r, ftruthA A noGraph O P lvl n env e = .Ok r → TD O P lvl env' e r) →
       ftruth_anyA A noGraph O P lvl n env es = .Ok r → ∀ qa, O.ConsistentC qa →
         some_holds_with O qa P lvl env' es = r ∧ all_fail_with O qa P lvl env' es = !r
   | [], r, _, h, qa, _ => by rw [ftruth_anyA] at h; cases h; exact ⟨rfl, rfl⟩
@@ -290,17 +290,17 @@ theorem any_det {A : Asm} {n : Int} {env env' : Env} :
 /-- The statement of `truth_step`: what `ftruthA A` says of an expression is determined. -/
 def TruthDet (O : Oracle) (P : Program) (A : Asm) (n : Int) : Prop :=
   ∀ e env r, ftruthA A noGraph O P lvl n env e = .Ok r →
-    TD O P env e r ∧ (propForm e = true → PD O P env e r)
+    TD O P lvl env e r ∧ (propForm e = true → PD O P lvl env e r)
 
 set_option maxHeartbeats 1000000 in
 /-- One step of the proof that the truth of propositions is determined, at a fuel, given it with
 one unit of fuel less, for an assignment of quantifiers whose truth is determined. -/
 theorem truth_step (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
-    (hA : ∀ env ps b r, A env ps b = some r → PD O P env (.Forall ps b) r) {n : Int}
-    (hpred : 0 < n → ∀ m, m < n → TruthDet O P A m) : TruthDet O P A n := by
+    (hA : ∀ env ps b r, A env ps b = some r → PD O P lvl env (.Forall ps b) r) {n : Int}
+    (hpred : 0 < n → ∀ m, m < n → TruthDet (lvl := lvl) O P A m) : TruthDet (lvl := lvl) O P A n := by
   suffices h : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env r,
       ftruthA A noGraph O P lvl n env e = .Ok r →
-        TD O P env e r ∧ (propForm e = true → PD O P env e r) from
+        TD O P lvl env e r ∧ (propForm e = true → PD O P lvl env e r) from
     fun e => h _ e (Nat.lt_succ_self _)
   intro s
   induction s with
@@ -338,9 +338,9 @@ theorem truth_step (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
       | Stuck => rw [hv] at h; cases h
       | OutOfFuel => rw [hv] at h; cases h
     · have hp : propForm e = true := by simpa using hf
-      suffices hpd : PD O P env e r from ⟨td_of_pd hO hT hp hpd, fun _ => hpd⟩
+      suffices hpd : PD O P lvl env e r from ⟨td_of_pd hO hT hp hpd, fun _ => hpd⟩
       have ihT : ∀ a, sizeOf a < s → (∀ z, occurs_free z a = true → occurs_free z e = true) →
-          ∀ r, ftruthA A noGraph O P lvl n env a = .Ok r → TD O P (capture env e) a r :=
+          ∀ r, ftruthA A noGraph O P lvl n env a = .Ok r → TD O P lvl (capture env e) a r :=
         fun a ha hs r h => td_capture hs (ih a ha env r h).1
       cases e <;> simp [propForm] at hp <;> simp at hs
       case Forall ps b =>
@@ -351,7 +351,7 @@ theorem truth_step (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
       case PropAnd es =>
         rw [ftruthA] at h
         have hl : ∀ a ∈ es, ∀ r, ftruthA A noGraph O P lvl n env a = .Ok r →
-            TD O P (capture env (.PropAnd es)) a r :=
+            TD O P lvl (capture env (.PropAnd es)) a r :=
           fun a ha => ihT a (by have := List.sizeOf_lt_of_mem ha; omega)
             fun z hz => by simp only [occurs_free]; exact Inox.Local.occurs_exprs_mem ha hz
         exact ⟨hT.step fun qa hqa => by
@@ -361,7 +361,7 @@ theorem truth_step (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
       case PropOr es =>
         rw [ftruthA] at h
         have hl : ∀ a ∈ es, ∀ r, ftruthA A noGraph O P lvl n env a = .Ok r →
-            TD O P (capture env (.PropOr es)) a r :=
+            TD O P lvl (capture env (.PropOr es)) a r :=
           fun a ha => ihT a (by have := List.sizeOf_lt_of_mem ha; omega)
             fun z hz => by simp only [occurs_free]; exact Inox.Local.occurs_exprs_mem ha hz
         exact ⟨hT.step fun qa hqa => by
@@ -520,22 +520,22 @@ theorem truth_step (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
         all_goals cases h
 
 theorem truth_det_k (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
-    (hA : ∀ env ps b r, A env ps b = some r → PD O P env (.Forall ps b) r) :
-    ∀ k : Nat, ∀ n : Int, n.toNat ≤ k → TruthDet O P A n
+    (hA : ∀ env ps b r, A env ps b = some r → PD O P lvl env (.Forall ps b) r) :
+    ∀ k : Nat, ∀ n : Int, n.toNat ≤ k → TruthDet (lvl := lvl) O P A n
   | 0 => fun _ hn => truth_step hO hT hA fun h => absurd h (by omega)
   | k + 1 => fun _ hn => truth_step hO hT hA fun _ m hm => truth_det_k hO hT hA k m (by omega)
 
 /-- What `ftruthA A` says is determined, for an assignment of quantifiers whose truth is. -/
 theorem truth_det (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
-    (hA : ∀ env ps b r, A env ps b = some r → PD O P env (.Forall ps b) r) (n : Int) :
-    TruthDet O P A n :=
+    (hA : ∀ env ps b r, A env ps b = some r → PD O P lvl env (.Forall ps b) r) (n : Int) :
+    TruthDet (lvl := lvl) O P A n :=
   truth_det_k hO hT hA _ n (Nat.le_refl _)
 
 /-- The truth of quantifiers at each depth is determined: by induction on the depth, the truth of
 their instances is. -/
 theorem asmD_pd (hO : O.Sound) (hT : O.TypingWF P') :
     ∀ (d : Depth) (env : Env) (ps : List Param) (b : Expr) (r : Bool),
-      asmD noGraph O P lvl d env ps b = some r → PD O P env (.Forall ps b) r
+      asmD noGraph O P lvl d env ps b = some r → PD O P lvl env (.Forall ps b) r
   | .zero, env, ps, b, r, h => by simp [asmD] at h
   | .node g, env0, ps, b, r, h => by
     have hc := asmD_node_inv h
@@ -555,7 +555,7 @@ theorem asmD_pd (hO : O.Sound) (hT : O.TypingWF P') :
     -- What an instance says is determined, by the induction hypothesis.
     have hinst : ∀ vs m x, ftinstanceA (asmD noGraph O P lvl (g env ps b vs)) noGraph O P lvl m env ps
         vs b = .Ok x → ∃ tys vars bs, env = .Env tys vars ∧
-          bind_all (param_ids ps) vs = .Ok bs ∧ TD O P (.Env tys (append_env bs vars)) b x := by
+          bind_all (param_ids ps) vs = .Ok bs ∧ TD O P lvl (.Env tys (append_env bs vars)) b x := by
       intro vs m x hm
       cases env with
       | Env tys vars =>
@@ -628,14 +628,14 @@ theorem asmD_pd (hO : O.Sound) (hT : O.TypingWF P') :
 
 /-- The truth of quantifiers is determined. -/
 theorem asmC_pd (hO : O.Sound) (hT : O.TypingWF P') {env : Env} {ps : List Param} {b : Expr} {r : Bool}
-    (h : asmC noGraph O P lvl env ps b = some r) : PD O P env (.Forall ps b) r :=
+    (h : asmC noGraph O P lvl env ps b = some r) : PD O P lvl env (.Forall ps b) r :=
   asmD_pd hO hT _ env ps b r h
 
 /-- What `ftruth` says of an expression is what its definitions in the semantics determine: it
 holds as `ftruth` says, and fails as it doesn't, and so does its term if it is a proposition. -/
 theorem ftruth_det (hO : O.Sound) (hT : O.TypingWF P') {n : Int} {env : Env} {e : Expr} {r : Bool}
     (h : ftruth noGraph O P lvl n env e = .Ok r) :
-    TD O P env e r ∧ (propForm e = true → PD O P env e r) :=
+    TD O P lvl env e r ∧ (propForm e = true → PD O P lvl env e r) :=
   truth_det hO hT (fun _ _ _ _ => asmC_pd hO hT) n e env r h
 
 /-- Where `ftruth` gives an answer, the question whether the expression holds is well-founded,

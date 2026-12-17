@@ -62,7 +62,7 @@ theorem has_type_adt_resolved {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O
 theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
     {Rf : List Refinement} {I : Id → Option Id} {extra : List FunDef} {C : Codes}
     {Cd : Id → Value → Prop} (hO : O.Sound) (hTW : O.TypingWF R.program)
-    (hBI : InvsBool O R.program) (hIH : InvsHeld O R.program)
+    (hBI : InvsBool O lvl R.program) (hIH : InvsHeld O lvl R.program)
     (hF : Funs R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
     (hC : Ctors R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
     (hG : ∀ f g ks k, (L.sig R).funs f = some (g, ks, k) → G g = none)

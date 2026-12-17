@@ -4248,8 +4248,8 @@ theorem baseWitness_eval_with {T : Ty} {w : Expr} (h : baseWitness T = some w)
 
 theorem baseWitness_typed' (hO : O.Sound) {T : Ty} {w : Expr} (h : baseWitness T = some w)
     (fuel : Int) (env : Env) :
-    ∃ v, eval O P (.Guarded lvl) fuel env w = .Ok v ∧ (∀ Q env', O.Det (.has_type Q lvl env' v T) true) ∧
-      ∀ Q env', O.Det (.has_shape Q lvl env' v T) true := by
+    ∃ v, eval O P (.Guarded lvl) fuel env w = .Ok v ∧ (∀ Q lvl env', O.Det (.has_type Q lvl env' v T) true) ∧
+      ∀ Q lvl env', O.Det (.has_shape Q lvl env' v T) true := by
   have _ := hO
   unfold baseWitness at h
   split at h

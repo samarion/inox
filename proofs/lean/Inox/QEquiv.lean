@@ -49,15 +49,15 @@ theorem call_with_eq (qa : Question → Bool) : call_with O qa = call (O.withAns
 /-- The oracle of answers that decide the assumptions of equivalent propositions alike answers alike
 on equivalent values, where the oracle does. -/
 theorem respects_withAnswers (hR : O.Respects) {qa : Question → Bool}
-    (hq : ∀ P env p env2 q, equiv_value (.PropV p env) (.PropV q env2) = true →
+    (hq : ∀ P lvl env p env2 q, equiv_value (.PropV p env) (.PropV q env2) = true →
       qa (.assumption_holds P lvl env p) = qa (.assumption_holds P lvl env2 q) ∧
         qa (.assumption_fails P lvl env p) = qa (.assumption_fails P lvl env2 q)) :
     (O.withAnswers qa).Respects := by
-  refine ⟨hR.value_eq, hR.set_contains, hR.subset, hR.bag_get, hR.map_get, fun P env p env2 q => ?_⟩
+  refine ⟨hR.value_eq, hR.set_contains, hR.subset, hR.bag_get, hR.map_get, fun P lvl env p env2 q => ?_⟩
   simp only [respects_assumption, Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true,
     decide_eq_true_eq]
   by_cases h : equiv_value (.PropV p env) (.PropV q env2) = true
-  · exact .inr (hq P env p env2 q h)
+  · exact .inr (hq P lvl env p env2 q h)
   · exact .inl (by simpa using h)
 
 /-! ## Matching types erase alike -/
@@ -627,8 +627,8 @@ variable {qa : Question → Bool} (hR : O.Respects) (hqa : Respecting SQ qa)
 include hR hqa
 
 theorem respects_qa : (O.withAnswers qa).Respects :=
-  respects_withAnswers (lvl := lvl) hR fun _ _ _ _ _ h =>
-    ⟨qe_eq hqa (.assumption_holds (lvl := lvl) h), qe_eq hqa (.assumption_fails (lvl := lvl) h)⟩
+  respects_withAnswers hR fun _ _ _ _ _ _ h =>
+    ⟨qe_eq hqa (.assumption_holds h), qe_eq hqa (.assumption_fails h)⟩
 
 /-- Evaluation with the answers gives equivalent results to matching expressions in related
 environments. -/

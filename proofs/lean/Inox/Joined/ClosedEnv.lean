@@ -685,7 +685,7 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
           intro z hz
           simp only [List.mem_cons, bIds, List.map_cons] at hz ⊢
           exact hz.imp_right (hx z)
-        have h2 := fE_params (E := E) (P := P) hx' hr vs
+        have h2 := fE_params (lvl := lvl) (E := E) (P := P) hx' hr vs
         simp only [List.cons_append] at h2
         simp only [Oracle.rhsWith, Function.comp, fE_has_type hx hT1, env_bind, h2]
   | function_has_type P lvl env f Ts U =>
