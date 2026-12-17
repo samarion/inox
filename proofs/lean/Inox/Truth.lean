@@ -228,9 +228,9 @@ theorem td_of_eval (hO : O.Sound) (hT : O.TypingWF P') {n : Int} {env : Env} {e 
 that its evaluation goes through are determined to hold. -/
 theorem td_of_feval (hO : O.Sound) (hT : O.TypingWF P') {A : Asm} {n : Int} {env : Env} {e : Expr} {v : Value}
     {r : Bool} (hv : fevalA A noGraph O P lvl n env e = .Ok v)
-    (hG : ∀ qa, O.ConsistentC qa → GuardBelow A O qa P n (sizeOf e)) (hd : VD O P lvl v r) :
-    TD O P lvl env e r :=
-  td_of_eval hO hT (fun qa hqa => feval_sound_below (fun _ => rfl) (fun _ => hG qa hqa) hv) hd
+    (hG : ∀ qa, O.ConsistentC qa → 0 < lvl → GuardBelow A O qa P (lvl - 1) n (sizeOf e))
+    (hd : VD O P lvl v r) : TD O P lvl env e r :=
+  td_of_eval hO hT (fun qa hqa => feval_sound_below (g := .Guarded lvl) (fun _ => rfl) (fun _ => hG qa hqa) hv) hd
 
 theorem eval_with_propForm {n : Int} {env : Env} {e : Expr} (h : propForm e = true) :
     eval_with O qa P (.Guarded lvl) n env e = .Ok (.PropV e (capture env e)) := by
@@ -296,7 +296,8 @@ set_option maxHeartbeats 1000000 in
 /-- One step of the proof that the truth of propositions is determined, at a fuel, given it with
 one unit of fuel less, for an assignment of quantifiers whose truth is determined. -/
 theorem truth_step (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
-    (hA : ∀ env ps b r, A env ps b = some r → PD O P lvl env (.Forall ps b) r) {n : Int}
+    (hA : ∀ l env ps b r, A l env ps b = some r → PD O P l env (.Forall ps b) r) 
+    (hlow : 0 < lvl → ∀ m, TruthDet (lvl := lvl - 1) O P A m) {n : Int}
     (hpred : 0 < n → ∀ m, m < n → TruthDet (lvl := lvl) O P A m) : TruthDet (lvl := lvl) O P A n := by
   suffices h : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env r,
       ftruthA A noGraph O P lvl n env e = .Ok r →
@@ -307,13 +308,10 @@ theorem truth_step (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
   | zero => intro e hs; omega
   | succ s ih =>
     intro e hs env r h
-    -- The assumptions that evaluations at this fuel go through, of expressions of size below
-    -- `s`, are determined to hold.
-    have hG : ∀ a : Expr, sizeOf a ≤ s → ∀ qa : Question → Bool, O.ConsistentC qa → GuardBelow A O qa P n (sizeOf a) :=
-      fun a ha qa hqa m env p hm hp => by
-        rcases hm with ⟨hn, hm⟩ | ⟨rfl, hs'⟩
-        · exact hqa.2 _ _ (asm_of_td (hpred hn m hm p env true hp).1)
-        · exact hqa.2 _ _ (asm_of_td (ih p (by omega) env true hp).1)
+    -- The assumptions that evaluations go through, at the level below, are determined to hold.
+    have hG : ∀ S (qa : Question → Bool), O.ConsistentC qa → 0 < lvl →
+        GuardBelow A O qa P (lvl - 1) n S :=
+      fun _ qa hqa hl0 m env p _ hp => hqa.2 _ _ (asm_of_td (by omega) (hlow hl0 m p env true hp).1)
     by_cases hf : propForm e = false
     · refine ⟨?_, fun hp => by rw [hf] at hp; cases hp⟩
       rw [ftruthA_leaf _ _ _ _ _ _ hf] at h
@@ -324,7 +322,7 @@ theorem truth_step (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
         | BoolV b =>
           simp only [leafT] at h
           cases h
-          exact td_of_feval hO hT hv (hG e (by omega)) (vd_bool _)
+          exact td_of_feval hO hT hv (hG _) (vd_bool _)
         | PropV t penv =>
           simp only [leafT] at h
           split at h
@@ -332,7 +330,7 @@ theorem truth_step (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
           · next hn =>
             split at h
             · next ht =>
-              exact td_of_feval hO hT hv (hG e (by omega)) (vd_prop ((hpred (by omega) (n - 1) (by omega) t penv r h).2 ht))
+              exact td_of_feval hO hT hv (hG _) (vd_prop ((hpred (by omega) (n - 1) (by omega) t penv r h).2 ht))
             · cases h
         | _ => simp [leafT] at h
       | Stuck => rw [hv] at h; cases h
@@ -346,7 +344,7 @@ theorem truth_step (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
       case Forall ps b =>
         rw [ftruthA] at h
         split at h
-        · next r' hr => cases h; exact hA env ps b _ hr
+        · next r' hr => cases h; exact hA lvl env ps b _ hr
         · cases h
       case PropAnd es =>
         rw [ftruthA] at h
@@ -452,10 +450,10 @@ theorem truth_step (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
               cases h
               have hl := fun qa hqa => (Inox.Local.eval_with_capture (e := .ExtEquals l q)
                 (fun z hz => by simp [occurs_free, hz]) _ _).trans
-                (feval_sound_below (fun _ => rfl) (fun _ => hG l (by omega) qa hqa) ha)
+                (feval_sound_below (g := .Guarded lvl) (fun _ => rfl) (fun _ => hG _ qa hqa) ha)
               have hr := fun qa hqa => (Inox.Local.eval_with_capture (e := .ExtEquals l q)
                 (fun z hz => by simp [occurs_free, hz]) _ _).trans
-                (feval_sound_below (fun _ => rfl) (fun _ => hG q (by omega) qa hqa) hb)
+                (feval_sound_below (g := .Guarded lvl) (fun _ => rfl) (fun _ => hG _ qa hqa) hb)
               exact ⟨hT.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
                   rw [ex_eval2_eq hO (hl qa hqa) (hr qa hqa)]
@@ -479,10 +477,10 @@ theorem truth_step (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
               cases h
               have hl := fun qa hqa => (Inox.Local.eval_with_capture (e := .ExtElementOfSet l q)
                 (fun z hz => by simp [occurs_free, hz]) _ _).trans
-                (feval_sound_below (fun _ => rfl) (fun _ => hG l (by omega) qa hqa) ha)
+                (feval_sound_below (g := .Guarded lvl) (fun _ => rfl) (fun _ => hG _ qa hqa) ha)
               have hr := fun qa hqa => (Inox.Local.eval_with_capture (e := .ExtElementOfSet l q)
                 (fun z hz => by simp [occurs_free, hz]) _ _).trans
-                (feval_sound_below (fun _ => rfl) (fun _ => hG q (by omega) qa hqa) hb)
+                (feval_sound_below (g := .Guarded lvl) (fun _ => rfl) (fun _ => hG _ qa hqa) hb)
               exact ⟨hT.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
                   rw [ex_eval_set_eq hO (hl qa hqa) (hr qa hqa)]
@@ -504,10 +502,10 @@ theorem truth_step (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
               cases h
               have hl := fun qa hqa => (Inox.Local.eval_with_capture (e := .ExtSubsetOf l q)
                 (fun z hz => by simp [occurs_free, hz]) _ _).trans
-                (feval_sound_below (fun _ => rfl) (fun _ => hG l (by omega) qa hqa) ha)
+                (feval_sound_below (g := .Guarded lvl) (fun _ => rfl) (fun _ => hG _ qa hqa) ha)
               have hr := fun qa hqa => (Inox.Local.eval_with_capture (e := .ExtSubsetOf l q)
                 (fun z hz => by simp [occurs_free, hz]) _ _).trans
-                (feval_sound_below (fun _ => rfl) (fun _ => hG q (by omega) qa hqa) hb)
+                (feval_sound_below (g := .Guarded lvl) (fun _ => rfl) (fun _ => hG _ qa hqa) hb)
               exact ⟨hT.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
                   rw [ex_eval_sets_eq hO (hl qa hqa) (hr qa hqa)]
@@ -520,24 +518,33 @@ theorem truth_step (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
         all_goals cases h
 
 theorem truth_det_k (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
-    (hA : ∀ env ps b r, A env ps b = some r → PD O P lvl env (.Forall ps b) r) :
+    (hA : ∀ l env ps b r, A l env ps b = some r → PD O P l env (.Forall ps b) r)
+    (hlow : 0 < lvl → ∀ m, TruthDet (lvl := lvl - 1) O P A m) :
     ∀ k : Nat, ∀ n : Int, n.toNat ≤ k → TruthDet (lvl := lvl) O P A n
-  | 0 => fun _ hn => truth_step hO hT hA fun h => absurd h (by omega)
-  | k + 1 => fun _ hn => truth_step hO hT hA fun _ m hm => truth_det_k hO hT hA k m (by omega)
+  | 0 => fun _ hn => truth_step hO hT hA hlow fun h => absurd h (by omega)
+  | k + 1 => fun _ hn => truth_step hO hT hA hlow fun _ m hm => truth_det_k hO hT hA hlow k m (by omega)
+
+/-- What `ftruthA A` says is determined at each level, by induction on the level. -/
+theorem truth_det_lvl (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
+    (hA : ∀ l env ps b r, A l env ps b = some r → PD O P l env (.Forall ps b) r) :
+    ∀ j : Nat, ∀ l : Int, l.toNat ≤ j → ∀ n, TruthDet (lvl := l) O P A n
+  | 0 => fun _ hl n => truth_det_k hO hT hA (fun h => absurd h (by omega)) _ n (Nat.le_refl _)
+  | j + 1 => fun _ hl n =>
+    truth_det_k hO hT hA (fun _ m => truth_det_lvl hO hT hA j _ (by omega) m) _ n (Nat.le_refl _)
 
 /-- What `ftruthA A` says is determined, for an assignment of quantifiers whose truth is. -/
 theorem truth_det (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
-    (hA : ∀ env ps b r, A env ps b = some r → PD O P lvl env (.Forall ps b) r) (n : Int) :
+    (hA : ∀ l env ps b r, A l env ps b = some r → PD O P l env (.Forall ps b) r) (n : Int) :
     TruthDet (lvl := lvl) O P A n :=
-  truth_det_k hO hT hA _ n (Nat.le_refl _)
+  truth_det_lvl hO hT hA _ lvl (Nat.le_refl _) n
 
 /-- The truth of quantifiers at each depth is determined: by induction on the depth, the truth of
 their instances is. -/
 theorem asmD_pd (hO : O.Sound) (hT : O.TypingWF P') :
-    ∀ (d : Depth) (env : Env) (ps : List Param) (b : Expr) (r : Bool),
+    ∀ (d : Depth) (lvl : Int) (env : Env) (ps : List Param) (b : Expr) (r : Bool),
       asmD noGraph O P d lvl env ps b = some r → PD O P lvl env (.Forall ps b) r
-  | .zero, env, ps, b, r, h => by simp [asmD] at h
-  | .node g, env0, ps, b, r, h => by
+  | .zero, lvl, env, ps, b, r, h => by simp [asmD] at h
+  | .node g, lvl, env0, ps, b, r, h => by
     have hc := asmD_node_inv h
     obtain ⟨penv, hpe⟩ : ∃ penv, capture env0 (.Forall ps (.BooleanLiteral true)) = penv :=
       ⟨_, rfl⟩
@@ -553,7 +560,7 @@ theorem asmD_pd (hO : O.Sound) (hT : O.TypingWF P') :
         rw [hq] at this
         exact (hT.detC _ _ hw).trans this.symm
     -- What an instance says is determined, by the induction hypothesis.
-    have hinst : ∀ vs m x, ftinstanceA (asmD noGraph O P (g env ps b vs)) noGraph O P lvl m env ps
+    have hinst : ∀ vs m x, ftinstanceA (asmD noGraph O P (g lvl env ps b vs)) noGraph O P lvl m env ps
         vs b = .Ok x → ∃ tys vars bs, env = .Env tys vars ∧
           bind_all (param_ids ps) vs = .Ok bs ∧ TD O P lvl (.Env tys (append_env bs vars)) b x := by
       intro vs m x hm
@@ -564,7 +571,7 @@ theorem asmD_pd (hO : O.Sound) (hT : O.TypingWF P') :
         split at hm
         · next bs hbs =>
           exact ⟨tys, vars, bs, rfl, hbs,
-            (truth_det hO hT (asmD_pd hO hT (g (.Env tys vars) ps b vs)) m b _ x hm).1⟩
+            (truth_det hO hT (asmD_pd hO hT (g lvl (.Env tys vars) ps b vs)) m b _ x hm).1⟩
         · cases hm
         · cases hm
     rcases hc with ⟨rfl, vs, hwv, hvs, m, hm⟩ | ⟨rfl, ht⟩
@@ -629,14 +636,14 @@ theorem asmD_pd (hO : O.Sound) (hT : O.TypingWF P') :
 /-- The truth of quantifiers is determined. -/
 theorem asmC_pd (hO : O.Sound) (hT : O.TypingWF P') {env : Env} {ps : List Param} {b : Expr} {r : Bool}
     (h : asmC noGraph O P lvl env ps b = some r) : PD O P lvl env (.Forall ps b) r :=
-  asmD_pd hO hT _ env ps b r h
+  asmD_pd hO hT _ lvl env ps b r h
 
 /-- What `ftruth` says of an expression is what its definitions in the semantics determine: it
 holds as `ftruth` says, and fails as it doesn't, and so does its term if it is a proposition. -/
 theorem ftruth_det (hO : O.Sound) (hT : O.TypingWF P') {n : Int} {env : Env} {e : Expr} {r : Bool}
     (h : ftruth noGraph O P lvl n env e = .Ok r) :
     TD O P lvl env e r ∧ (propForm e = true → PD O P lvl env e r) :=
-  truth_det hO hT (fun _ _ _ _ => asmC_pd hO hT) n e env r h
+  truth_det hO hT (fun _ _ _ _ _ => asmC_pd hO hT) n e env r h
 
 /-- Where `ftruth` gives an answer, the question whether the expression holds is well-founded,
 and a sound oracle answers it as `ftruth` does. -/
@@ -678,16 +685,16 @@ theorem holds_iff_ftruth (hO : O.Sound) (hT : O.TypingWF P') {env : Env} {e : Ex
 /-- The answers that agree with determination say that the propositions that `ftruth` says hold
 hold: guarded evaluation goes through the assumptions that the evaluator of the proofs goes
 through. -/
-theorem guardOk_consistent (hO : O.Sound) (hT : O.TypingWF P') {qa : Question → Bool} (hqa : O.ConsistentC qa) :
-    GuardOk (asmC noGraph O P) O qa P :=
-  fun _ _ _ h => hqa.2 _ _ (asm_of_td (ftruth_det hO hT h).1)
+theorem guardOk_consistent (hO : O.Sound) (hT : O.TypingWF P') {qa : Question → Bool} (hqa : O.ConsistentC qa)
+    (hl : 0 ≤ lvl) : GuardOk (asmC noGraph O P) O qa P lvl :=
+  fun _ _ _ h => hqa.2 _ _ (asm_of_td hl (ftruth_det hO hT h).1)
 
 /-- Without a graph, a value of the evaluator of the proofs is the value of guarded evaluation,
 with any answers that agree with determination. -/
 theorem feval_sound_guarded_with (hO : O.Sound) (hT : O.TypingWF P') {qa : Question → Bool} (hqa : O.ConsistentC qa)
     {n : Int} {env : Env} {e : Expr} {v : Value} (h : feval noGraph O P lvl n env e = .Ok v) :
     eval_with O qa P (.Guarded lvl) n env e = .Ok v :=
-  feval_sound_with (fun _ => guardOk_consistent hO hT hqa) h
+  feval_sound_with (g := .Guarded lvl) (fun _ => rfl) (fun _ hl0 => guardOk_consistent hO hT hqa (by omega)) h
 
 /-- Without a graph, a value of the evaluator of the proofs is the value of guarded evaluation. -/
 theorem feval_sound_guarded (hO : O.Sound) (hT : O.TypingWF P') {n : Int} {env : Env} {e : Expr} {v : Value}
@@ -699,7 +706,7 @@ theorem fcall_sound_guarded_with (hO : O.Sound) (hT : O.TypingWF P') {qa : Quest
     {n : Int} {f : Id} {tps : List Ty} {tenv : List TypeBinding} {vs : List Value} {v : Value}
     (h : fcallA (asmC noGraph O P) noGraph O P lvl n f tps tenv vs = .Ok v) :
     call_with O qa P (.Guarded lvl) n f tps tenv vs = .Ok v :=
-  fcall_sound_with (fun _ => guardOk_consistent hO hT hqa) h
+  fcall_sound_with (g := .Guarded lvl) (fun _ => rfl) (fun _ hl0 => guardOk_consistent hO hT hqa (by omega)) h
 
 theorem fcall_sound_guarded (hO : O.Sound) (hT : O.TypingWF P') {n : Int} {f : Id} {tps : List Ty}
     {tenv : List TypeBinding} {vs : List Value} {v : Value}
@@ -712,7 +719,7 @@ theorem fapply_sound_guarded_with (hO : O.Sound) (hT : O.TypingWF P') {qa : Ques
     {n : Int} {f : Value} {vs : List Value} {v : Value}
     (h : fapplyA (asmC noGraph O P) noGraph O P lvl n f vs = .Ok v) :
     apply_with O qa P (.Guarded lvl) n f vs = .Ok v :=
-  fapply_sound_with (fun _ => guardOk_consistent hO hT hqa) h
+  fapply_sound_with (g := .Guarded lvl) (fun _ => rfl) (fun _ hl0 => guardOk_consistent hO hT hqa (by omega)) h
 
 theorem fapply_sound_guarded (hO : O.Sound) (hT : O.TypingWF P') {n : Int} {f : Value} {vs : List Value} {v : Value}
     (h : fapplyA (asmC noGraph O P) noGraph O P lvl n f vs = .Ok v) :
