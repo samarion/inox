@@ -2183,4 +2183,41 @@ theorem chk_def {S : LSig} {Γ : Id → Option (Expr × LK)} {d : Expr}
     (h : (!S.isPartial || defTotalB S Γ d) = true) : S.isPartial = true → DefTotal S Γ d :=
   fun hp => defTotalB_sound (by simpa [hp] using h)
 
+/-- Lets of the variables `xs` to the expressions `es`, in order, the first outermost, around
+`b`: the lowered expressions that evaluate the arguments of a construction or a call before what
+reads them. -/
+def lets : List Id → List Expr → Expr → Expr
+  | x :: xs, e :: es, b => .Let x e (lets xs es b)
+  | _, _, b => b
+
+/-- The variables and values of the lets around an expression, and the expression in them. -/
+def unlets : Expr → List Id × List Expr × Expr
+  | .Let x e b => (x :: (unlets b).1, e :: (unlets b).2.1, (unlets b).2.2)
+  | b => ([], [], b)
+
+theorem unlets_spec (e : Expr) : (unlets e).1.length = (unlets e).2.1.length ∧
+    e = lets (unlets e).1 (unlets e).2.1 (unlets e).2.2 := by
+  induction e using unlets.induct with
+  | case1 x a c ih =>
+    simp only [unlets, List.length_cons, lets]
+    exact ⟨by rw [ih.1], congrArg _ ih.2⟩
+  | case2 b hb =>
+    unfold unlets
+    split
+    · next x a c => exact absurd rfl (hb x a c)
+    · simp [lets]
+
+theorem lets_append (r : Id) (a b : Expr) : ∀ {ys : List Id} {es : List Expr},
+    ys.length = es.length → lets (ys ++ [r]) (es ++ [a]) b = lets ys es (.Let r a b)
+  | [], [], _ => rfl
+  | y :: ys, e :: es, h => by
+    simp only [List.cons_append, lets]
+    rw [lets_append r a b (by simpa using h)]
+  | [], _ :: _, h | _ :: _, [], h => by simp at h
+
+/-- The variables `xs`, of the kinds `ks`, lowered to themselves: the arguments that the lowered
+lets bind, as the invariant or the refinement that the lowered expression checks reads them. -/
+def varsCtx (xs : List Id) (ks : List LK) : Id → Option (Expr × LK) :=
+  fun z => ((xs.zip ks).lookup z).map fun k => (.Variable z, k)
+
 end Inox.Lowered

@@ -541,6 +541,76 @@ theorem varsEq_eq : ∀ {es : List Expr} {ys : List Id}, varsEq es ys = true →
     cases e <;> simp [varsEq] at h
     rw [h.1, varsEq_eq h.2]; rfl
 
+/-- Whether the variables `xs` of lowered lets of the arguments `es'` are distinct, one for
+each, and not free in them. -/
+def letsOk (xs : List Id) (es' : List Expr) : Bool :=
+  decide xs.Nodup && xs.length == es'.length && xs.all fun x => !occurs_free_exprs x es'
+
+theorem letsOk_spec {xs : List Id} {es' : List Expr} (h : letsOk xs es' = true) :
+    xs.Nodup ∧ xs.length = es'.length ∧ ∀ x ∈ xs, occurs_free_exprs x es' = false := by
+  simp only [letsOk, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, List.all_eq_true,
+    Bool.not_eq_true'] at h
+  exact ⟨h.1.1, h.1.2, h.2⟩
+
+/-- The check `chk` of the invariant of the constructor `c`, of the variables `xs` of the kinds
+`ks`, lowered to `J`. -/
+def invLetChk (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool) (c : Id)
+    (xs : List Id) (ks : List LK) (J : Expr) : Bool :=
+  match S.invs c with
+  | some (p, fields, B) => match instInv c p fields (xs.map .Variable) 1000 B with
+    | some I => chk (varsCtx xs ks) I J .prim
+    | none => false
+  | none => false
+
+theorem invLetChk_spec {S : LSig} {chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool}
+    {c : Id} {xs : List Id} {ks : List LK} {J : Expr} (h : invLetChk S chk c xs ks J = true) :
+    ∃ p fields B I, S.invs c = some (p, fields, B) ∧
+      instInv c p fields (xs.map .Variable) 1000 B = some I ∧ chk (varsCtx xs ks) I J .prim = true := by
+  unfold invLetChk at h
+  split at h
+  · next p fields B hv =>
+    split at h
+    · next I hI => exact ⟨p, fields, B, I, hv, hI, h⟩
+    · cases h
+  · cases h
+
+/-- The check of a construction with an invariant that is lowered to lets of its arguments
+(`adtInvLet`), with the checks `chk` of expressions and `args` of the arguments. -/
+def adtInvLetArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
+    (args : List Expr → List Expr → List LK → Bool) (k : LK) (c : Id) (tps : List Ty)
+    (es : List Expr) (e' : Expr) : Bool :=
+  let u := unlets e'
+  let chkI (ks : List LK) (J : Expr) : Bool := invLetChk S chk c u.1 ks J
+  match u.2.2, S.ctors c with
+  | .Assume J (.ADT c' _ vs), some c0 =>
+    c0 == c' && varsEq vs u.1 && letsOk u.1 u.2.1 &&
+      ((match S.kinds c with
+        | some (s, tps0, ks) => closedTys tps && tysEqB (erase_all tps) tps0 &&
+          Sub (.data s) k && args es u.2.1 ks && ks.all LK.plain && u.1.length == ks.length &&
+          chkI ks J
+        | none => false) ||
+        (Sub .any k && args es u.2.1 (es.map fun _ => .any) && u.1.length == es.length &&
+          chkI (es.map fun _ => .any) J))
+  | _, _ => false
+
+/-- The check of an uninterpreted call with a refinement that is lowered to lets of its
+arguments and of the call (`unintRefLet`), with the check `chkB` of the refinement and `args` of
+the arguments. -/
+def unintRefLetArm (S : LSig) (chkB : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
+    (args : List Expr → List Expr → List LK → Bool) (k : LK) (f : Id) (tps : List Ty)
+    (es : List Expr) (e' : Expr) : Bool :=
+  let u := unlets e'
+  match u.2.2, u.1.reverse, u.2.1.reverse with
+  | .Assume p' (.Variable r1), r' :: rys, .FunctionInvocation g _ (c' :: vs) :: res =>
+    match S.unints f, S.apps g, S.urefs.lookup f with
+    | some (c, g'), some (ks, k0), some (xs, r, pred) =>
+      tps.isEmpty && g' == g && nullaryOf c' == some c && Sub k0 k && r1 == r' &&
+        varsEq vs rys.reverse && decide (r' ∉ rys) && letsOk rys.reverse res.reverse &&
+        args es res.reverse ks &&
+        chkB (refCtx xs ks (rys.reverse.map .Variable) r k0 (.Variable r')) pred p' .any
+    | _, _, _ => false
+  | _, _, _ => false
+
 mutual
 /-- Whether `e` is lowered to `e'` with values of the kind `k`, in at most `n` steps of the
 check. -/
@@ -734,6 +804,10 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | .BVUnsignedToSigned (.FunctionInvocation g _ es'), some (g0, ks, .sbv w) =>
         g0 == g && Sub (.bv true w) k && finstOk S f tps && lowersArgs S n Γ es es' ks
       | _, _ => false)
+    | .ADT c tps es, .Let x a b =>
+      adtInvLetArm S (lowersCheck S n) (lowersArgs S n Γ) k c tps es (.Let x a b)
+    | .UninterpretedCall f tps es, .Let x a b =>
+      unintRefLetArm S (lowersCheck S.base n) (lowersArgs S n Γ) k f tps es (.Let x a b)
     | .ADT c tps es, .ADT c' _ es' =>
       match S.ctors c with
       | some c0 => c0 == c' && (!S.isPartial || (S.invs c).isNone) &&
@@ -1355,6 +1429,23 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hnp : S.isPartial = false) :
       Lowers S Γ (.UninterpretedCall f [] es)
         (.Assume p' (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es'))) k
+  /-- An uninterpreted call of a function whose results are refined, lowered to lets of the
+  lowered arguments to the variables `ys`, in order, and of the call of `g` to `r'`, around the
+  refinement of `r'` and of the variables: the lowered expression evaluates the arguments and the
+  call before the refinement, as the input evaluates them, so it is lowered under partial
+  functions too. -/
+  | unintRefLet {Γ : Id → Option (Expr × LK)} {f c g r r' : Id} {xs ys : List Id} {ks : List LK}
+      {k : LK} {tps' tpc : List Ty} {es es' : List Expr} {pred p' : Expr} {n : Nat}
+      (hu : S.unints f = some (c, g)) (hg : S.apps g = some (ks, k))
+      (hr : S.urefs.lookup f = some (xs, r, pred))
+      (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks))
+      (hy : (r' :: ys).Nodup) (hl : ys.length = es'.length)
+      (hf : ∀ y ∈ ys, occurs_free_exprs y es' = false)
+      (hp : lowersCheck S.base n (refCtx xs ks (ys.map .Variable) r k (.Variable r')) pred p'
+        .any = true) :
+      Lowers S Γ (.UninterpretedCall f [] es)
+        (lets ys es' (.Let r' (.FunctionInvocation g tps'
+          (.FunctionInvocation c tpc [] :: ys.map .Variable)) (.Assume p' (.Variable r')))) k
   /-- A call of a function of the input that is inlined: its body, where its parameters are
   its arguments. -/
   | inline {Γ : Id → Option (Expr × LK)} {f : Id} {tps : List Ty} {es : List Expr} {e' : Expr}
@@ -1419,6 +1510,22 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
         closedTys tps = true ∧ erase_all tps = tps0)
       (hp : ks.all LK.plain = true) (ht : ArgsTotal S Γ es) :
       Lowers S Γ (.ADT c tps es) (.Assume J (.ADT c' tps' es')) k
+  /-- A construction of a constructor with an invariant, lowered to lets of the lowered
+  arguments to the variables `xs`, in order, around the check of the invariant of the variables
+  and their construction: the lowered expression evaluates the arguments before the invariant, as
+  the input does, so it needs no total arguments under partial functions. -/
+  | adtInvLet {Γ : Id → Option (Expr × LK)} {c c' p : Id} {fields : List Param} {B I J : Expr}
+      {n : Nat} {ks : List LK} {k : LK} {tps tps' : List Ty} {es es' : List Expr} {xs : List Id}
+      (hc : S.ctors c = some c') (hv : S.invs c = some (p, fields, B))
+      (hx : xs.Nodup) (hl : xs.length = es'.length) (hlk : xs.length = ks.length)
+      (hf : ∀ x ∈ xs, occurs_free_exprs x es' = false)
+      (hI : instInv c p fields (xs.map .Variable) n B = some I)
+      (hi : Lowers S (varsCtx xs ks) I J .prim)
+      (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks))
+      (hk : k = .any ∨ ∃ s tps0, k = .data s ∧ S.kinds c = some (s, tps0, ks) ∧
+        closedTys tps = true ∧ erase_all tps = tps0)
+      (hp : ks.all LK.plain = true) :
+      Lowers S Γ (.ADT c tps es) (lets xs es' (.Assume J (.ADT c' tps' (xs.map .Variable)))) k
   /-- A selection of a field of a value of a datatype, of the kind of the field. -/
   | selData {Γ : Id → Option (Expr × LK)} {e e' : Expr} {f f' s : Id} {k : LK}
       (hf : S.fields f = some f') (hk : S.fieldKinds f = some (s, k)) (hp : k.plain = true)
