@@ -6193,6 +6193,21 @@ theorem dsorts_noClo {O : Oracle} (hO : O.Sound) {L : Link} {R : InputRead}
   obtain ⟨⟨hsS, hS⟩, -⟩ := hdk
   exact has_noClo (S := (· ∈ L.dataSorts R)) (dataSorts_kinds_noClo hS) hH (.data hsS)
 
+/-- A value of a sort of `dsorts`, at closed type arguments matching `dtargs`, has no function
+values in it. -/
+theorem dsorts_noCloT {O : Oracle} (hO : O.Sound) {L : Link} {R : InputRead}
+    (hTW : O.TypingWF R.program) {s : Id} {tps : List Ty} {E : Env} {v : Value}
+    (hd : (L.sig R).dsorts s = true) (hta : erase_all tps = (L.sig R).dtargs s)
+    (hcl : closedTys tps = true)
+    (ht : O.has_type R.program E v (.ADTType s tps) = true) : has_closure v = false := by
+  have hH := dsorts_has (Cd := fun _ _ => True) hO hTW hd hta hcl ht
+  have hd' := hd
+  simp only [Link.sig, Link.instCtorsOk, Bool.and_eq_true, List.all_eq_true] at hd'
+  obtain ⟨hdk, -⟩ := hd'
+  simp only [Link.dataKind, Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem] at hdk
+  obtain ⟨⟨hsS, hS⟩, -⟩ := hdk
+  exact has_noClo (S := (· ∈ L.dataSorts R)) (dataSorts_kinds_noClo hS) hH (.data hsS)
+
 /-- A value of a sort of `dataKind` has no function values in it. -/
 theorem dataKind_noClo {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {s : Id} {v : Value}
     (hdk : L.dataKind R s = true) (h : Has (L.sig R).kinds Cd (.data s) v) :
@@ -9359,7 +9374,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         intro e e' hH he
         exact hLS e' (holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hLam hLamC hInl
           hRef hMerge hBase hNT (fun h => nomatch h) rfl (Pc := R.sorted) ⟨rfl, rfl⟩
-          (fun _ _ _ _ hd hta hcl ht => dsorts_has hO hTW hd hta hcl ht) hBI hIH hRH hUp rfl hCgW hEnv hW
+          (fun _ _ _ _ hd hta hcl ht => ⟨dsorts_has hO hTW hd hta hcl ht, dsorts_noCloT hO hTW hd hta hcl ht⟩) hBI hIH hRH hUp rfl hCgW hEnv hW
           (qdOf_wf hO (dataOk_of_check (by
             simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs)
           1000 e (lamSub L e') (max f0 0) (le_max_right _ _) hNt hH he)
@@ -9828,7 +9843,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     rcases hqq with hqq | ⟨hNR, hqq⟩
     · obtain ⟨B', hB'⟩ := holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hLam hLamC hInl
         hRef hMerge hBase hNT (fun h => nomatch h) rfl (Pc := R.sorted) ⟨rfl, rfl⟩
-        (fun _ _ _ _ hd hta hcl ht => dsorts_has hO hTW hd hta hcl ht) hBI hIH hRH hUp rfl hCgW hEnv hW
+        (fun _ _ _ _ hd hta hcl ht => ⟨dsorts_has hO hTW hd hta hcl ht, dsorts_noCloT hO hTW hd hta hcl ht⟩) hBI hIH hRH hUp rfl hCgW hEnv hW
           (qdOf_wf hO (dataOk_of_check (by
             simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs)
             1000 q (lamSub L q')

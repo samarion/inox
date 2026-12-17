@@ -756,7 +756,7 @@ to. -/
 def WitL (K : Id → Option Id) (C : Codes) (env' : Env) (p : Id × Value)
     (cg : List (Ty × Id) := []) (ω : List (Id × Id) := []) (CT : DCodes := DCodes.all) : Prop :=
   ∃ v', lookup_var (env_vars env') p.1 = .Ok v' ∧ VR K C p.2 v' ∧
-    (CT.plain = true ∨ (∀ s, DF CT (.data s) p.2 v') ∧
+    (CT.plain = true ∨
       ∀ x U g, witVar cg ω x U = some (p.1, .code g) → DF CT (.code g) p.2 v')
 
 theorem witL_of_eq {K : Id → Option Id} {C : Codes} {env' : Env} {p : Id × Value}
@@ -764,7 +764,7 @@ theorem witL_of_eq {K : Id → Option Id} {C : Codes} {env' : Env} {p : Id × Va
     WitL K C env' p cg ω CT :=
   have hn : has_closure p.2 = false := by
     cases hv : p.2 <;> rw [hv] at hp <;> simp_all [IsPrim, has_closure]
-  ⟨p.2, h, .prim hp, .inr ⟨fun _ => .noClo hn, fun _ _ _ _ => .noClo hn⟩⟩
+  ⟨p.2, h, .prim hp, .inr fun _ _ _ _ => .noClo hn⟩
 
 /-- A witness of a parameter of the integers or the Booleans is a primitive value. -/
 theorem witKind_prim {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) {E : Env} {T : Ty} {k : LK}
@@ -840,7 +840,7 @@ theorem witVar_nil_code {ω : List (Id × Id)} {x : Id} {U : Ty} {y g : Id} :
 theorem witL_nil {K : Id → Option Id} {env' : Env} {p : Id × Value} {cg : List (Ty × Id)}
     {ω ω' : List (Id × Id)} (h : WitL K C env' p cg ω CT) : WitL K C env' p [] ω' CT :=
   let ⟨v', h1, h2, h3⟩ := h
-  ⟨v', h1, h2, h3.imp id fun h => ⟨h.1, fun _ _ _ hw => absurd hw witVar_nil_code⟩⟩
+  ⟨v', h1, h2, h3.imp id fun _ _ _ _ hw => absurd hw witVar_nil_code⟩
 
 theorem envOk_wctx {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
     {T : Id → Option (Id × List Ty × List LK)} {B : Int} {Γ : Id → Option (Expr × LK)}
@@ -901,7 +901,7 @@ theorem envOk_wctx {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
             simp only [env_types] at hE
             subst hE
             exact ⟨v, by simp [env_vars, append_env, lookup_var], .code (hCg _ _ hf vars' v ht), v',
-              vk_code.mpr ⟨hr, hd.elim .inl fun h => .inr (h.2 _ _ _ hw0)⟩,
+              vk_code.mpr ⟨hr, hd.elim .inl fun h => .inr (h _ _ _ hw0)⟩,
               fun _ _ => by simp only [fevalA]; exact hl⟩
         · cases hw
       · simp only [hzx, ite_false] at hz
@@ -918,7 +918,8 @@ theorem envOk_dctx {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
     {T : Id → Option (Id × List Ty × List LK)} {B : Int} {Γ : Id → Option (Expr × LK)}
     {ω : List (Id × Id)} {env' : Env} {tys : List TypeBinding} {vars : List Binding} {x s : Id}
     {v : Value} (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) env' CT)
-    (hv : Has T Cd (.data s) v) (hw : ∀ y, ω.lookup x = some y → WitL K C env' (y, v) cg ω CT) :
+    (hv : Has T Cd (.data s) v) (hnc : has_closure v = false)
+    (hw : ∀ y, ω.lookup x = some y → WitL K C env' (y, v) cg ω CT) :
     EnvOk G O P K C T Cd B (dataCtx Γ ω x s) (.Env tys (append_env [.Binding x v] vars)) env' CT := by
   intro z y k hz
   simp only [dataCtx, bindCtx] at hz
@@ -928,9 +929,9 @@ theorem envOk_dctx {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
     obtain ⟨y0, hl, he⟩ := Option.map_eq_some_iff.mp hz
     simp only [Prod.mk.injEq] at he
     obtain ⟨rfl, rfl⟩ := he
-    obtain ⟨v', h1, h2, hd⟩ := hw y0 hl
+    obtain ⟨v', h1, h2, -⟩ := hw y0 hl
     exact ⟨v, by simp [env_vars, append_env, lookup_var], hv, v',
-      vk_data.mpr ⟨h2, hd.elim .inl fun h => .inr (h.1 s)⟩,
+      vk_data.mpr ⟨h2, .inr (.noClo hnc)⟩,
       fun _ _ => by simp only [fevalA]; exact h1⟩
   · simp only [hzx, ite_false] at hz
     obtain ⟨w, h1, h2, w', h3, h4⟩ := h z y k hz
@@ -1845,7 +1846,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
       Inox.Simplified.sortsOf Pc = Inox.Simplified.sortsOf Ps)
     (hDK : ∀ s tps E v, S.dsorts s = true → erase_all tps = S.dtargs s → closedTys tps = true →
       O.has_type Ps E v (.ADTType s tps) = true →
-      Has S.kinds Cd (.data s) v)
+      Has S.kinds Cd (.data s) v ∧ has_closure v = false)
     (hBI : InvsBool O Ps) (hIH : InvsHeld O Ps) (hRH : RefsHeld O Ps S.held)
     {cg : List (Ty × Id)} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
@@ -2129,7 +2130,8 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
             intro hdw
             simp only [dataWit, Bool.and_eq_true] at hdw
             obtain ⟨⟨hds, hta⟩, hcl⟩ := hdw
-            refine envOk_dctx (cg := cg) hE (hDK s tps _ v hds (tysEqB_eq hta) hcl hvt) fun y hy => ?_
+            refine envOk_dctx (cg := cg) hE (hDK s tps _ v hds (tysEqB_eq hta) hcl hvt).1
+              (hDK s tps _ v hds (tysEqB_eq hta) hcl hvt).2 fun y hy => ?_
             exact hw (y, v) (.inl (by
               rw [hvs]; simp [named, witVar, hy, witKindT, ewitKind, baseTy, hcl]))
           obtain ⟨B', hm⟩ : ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' τ = .Ok (.BoolV true) := by
