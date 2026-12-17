@@ -2797,10 +2797,10 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
         simpa only [env_types, env_vars] using this⟩⟩
     | _ => simp at h
 
-/-- The type of function values `T` where the type parameters are the types of `σ`. -/
+/-- The type of function values `T` where the type parameters are the types of `σ`, also inside
+its components (as `ctorTys` instantiates fields). -/
 def arrowAt (σ : List (Id × Ty)) : Ty → Ty
-  | .FunctionType Ts U =>
-    .FunctionType (Inox.Simplified.substTys σ Ts) (Inox.Simplified.substTy σ U)
+  | T@(.FunctionType _ _) => Inox.Local.tsubst (fun x => σ.lookup x) T
   | T => T
 
 /-- The type of the function values of a field of the type `T` of function values: `T`, or,
