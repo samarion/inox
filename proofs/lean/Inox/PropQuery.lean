@@ -236,12 +236,12 @@ theorem atomsQ_qh {n : Int} {Γ : List (Id × Ty)} {env : Env} {e : Expr}
 /-- The base clauses are true in the models that agree with the calls and with a solution of the
 query in the reading `QH`. -/
 theorem base_true_of_solutionQ (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hPD : ProgData D P) (hct : ∀ n, CallTy G O P D S n) {Γ : List (Id × Ty)} {qs : List Expr}
+    (hPD : ProgData D P) (hct : ∀ n, CallTy G O P lvl D S n) {Γ : List (Id × Ty)} {qs : List Expr}
     {base : List Term} (hB : BaseFor D S Γ qs base) {bs : List Binding}
     (hE : EnvTy D Γ (Env.Env [] bs))
     (hsol : ∀ q ∈ qs, ∃ n, feval G O P lvl n (Env.Env [] bs) q = .Ok (.BoolV true) ∨
         hasFnEq D S Γ q = true ∧ QH G O P D S n Γ (Env.Env [] bs) q) {M : SmtModel}
-    (hw : model_wf M) (hc : ∀ n, CallsOk G O P D S n M) (hV : VarsOk D Γ (Env.Env [] bs) M) :
+    (hw : model_wf M) (hc : ∀ n, CallsOk G O P lvl D S n M) (hV : VarsOk D Γ (Env.Env [] bs) M) :
     ∀ t ∈ base, __smtx_model_eval M (__eo_to_smt t) = .Boolean true := by
   intro t ht
   obtain ⟨q, hq, h⟩ := hB t ht

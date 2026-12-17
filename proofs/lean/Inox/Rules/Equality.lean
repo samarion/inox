@@ -64,7 +64,7 @@ theorem eval_eq_refl (v : SmtValue) : __smtx_model_eval_eq v v = SmtValue.Boolea
   cases v <;> simp [__smtx_model_eval_eq, native_veq]
 
 /-- A call that gives a value has it in the models where the calls agree. -/
-theorem eval_of_sres {M : SmtModel} (hcalls : ∀ m, CallsOk G O P D S m M) {s : Sig} (hs : s ∈ S)
+theorem eval_of_sres {M : SmtModel} (hcalls : ∀ m, CallsOk G O P lvl D S m M) {s : Sig} (hs : s ∈ S)
     {vs : List Value} {v : Value} {n : Int}
     (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) (h : SRes G O P n s vs v) :
     applyAll M (__smtx_model_eval M (.UConst (nm s.name) (s.toDef D).ty)) (vs.map (trV D)) =
@@ -75,7 +75,7 @@ theorem eval_of_sres {M : SmtModel} (hcalls : ∀ m, CallsOk G O P D S m M) {s :
 
 /-- The call of a function of two parameters of type `T` to terms whose values are those of values
 of `T` has the value that the call gives. -/
-theorem eval_call2 {M : SmtModel} (hcalls : ∀ m, CallsOk G O P D S m M) {s : Sig} (hs : s ∈ S)
+theorem eval_call2 {M : SmtModel} (hcalls : ∀ m, CallsOk G O P lvl D S m M) {s : Sig} (hs : s ∈ S)
     {T : Ty} (hT : s.params.map Prod.snd = [T, T]) {a b : Value} (ha : HasV D a T)
     (hb : HasV D b T) {u1 u2 : SmtTerm} (hu1 : __smtx_model_eval M u1 = trV D a)
     (hu2 : __smtx_model_eval M u2 = trV D b) {n : Int} {v : Value}
@@ -115,7 +115,7 @@ theorem hasV_two {x y : Value} {T : Ty} (h : List.Forall₂ (HasV D) [x, y] [T, 
 
 /-- Symmetry: where a call of an equality gives a value, the call with its arguments swapped has
 the same value. -/
-theorem symmetry_eval {M : SmtModel} (hcalls : ∀ m, CallsOk G O P D S m M) {eqs : List Id}
+theorem symmetry_eval {M : SmtModel} (hcalls : ∀ m, CallsOk G O P lvl D S m M) {eqs : List Id}
     (hlaws : EqLaws G O P D S eqs) {a : native_String} {A : SmtType} {u1 u2 : SmtTerm}
     (hname : ∀ s ∈ S, nm s.name = a → s.name ∈ eqs)
     (h : Called G O P D S M (spine (.UConst a A) [u1, u2])) :
@@ -131,7 +131,7 @@ theorem symmetry_eval {M : SmtModel} (hcalls : ∀ m, CallsOk G O P D S m M) {eq
 
 /-- Reflexivity: a call of an equality to arguments of equal values that are those of values of
 its type is true. -/
-theorem reflexivity_eval {M : SmtModel} (hcalls : ∀ m, CallsOk G O P D S m M) {eqs : List Id}
+theorem reflexivity_eval {M : SmtModel} (hcalls : ∀ m, CallsOk G O P lvl D S m M) {eqs : List Id}
     (hlaws : EqLaws G O P D S eqs) {s : Sig} (hs : s ∈ S) (hn : s.name ∈ eqs) {T : Ty}
     (hT : s.params.map Prod.snd = [T, T]) {x y : Value} (hxT : HasV D x T) (hyT : HasV D y T)
     {u1 u2 : SmtTerm} (hx : __smtx_model_eval M u1 = trV D x)
@@ -144,7 +144,7 @@ theorem reflexivity_eval {M : SmtModel} (hcalls : ∀ m, CallsOk G O P D S m M) 
 
 /-- Transitivity: where two calls of an equality that chain give values and are true, the call
 from the first argument of the first to the second argument of the second is true. -/
-theorem transitivity_eval {M : SmtModel} (hS : SigOk D S) (hcalls : ∀ m, CallsOk G O P D S m M)
+theorem transitivity_eval {M : SmtModel} (hS : SigOk D S) (hcalls : ∀ m, CallsOk G O P lvl D S m M)
     {eqs : List Id} (hlaws : EqLaws G O P D S eqs) {a : native_String} {A : SmtType}
     {u1 u2 u3 : SmtTerm} (hname : ∀ s ∈ S, nm s.name = a → s.name ∈ eqs)
     (h12 : Called G O P D S M (spine (.UConst a A) [u1, u2]))
@@ -172,7 +172,7 @@ theorem transitivity_eval {M : SmtModel} (hS : SigOk D S) (hcalls : ∀ m, Calls
 /-- The clause `(=> q (= eq12 eq21))` of a `Symmetry` rule holds where `q` implies that the call
 `eq12` gives a value, as the start of the equality's template does (`callMeans`). -/
 theorem symmetry_fact (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
-    (hcalls : ∀ m, CallsOk G O P D S m M) {eqs : List Id} (hlaws : EqLaws G O P D S eqs)
+    (hcalls : ∀ m, CallsOk G O P lvl D S m M) {eqs : List Id} (hlaws : EqLaws G O P D S eqs)
     {a : native_String} {A : SmtType} {u1 u2 : SmtTerm}
     (hname : ∀ s ∈ S, nm s.name = a → s.name ∈ eqs) {q eq12 eq21 : Term}
     (h12 : __eo_to_smt eq12 = spine (.UConst a A) [u1, u2])
@@ -192,7 +192,7 @@ theorem symmetry_fact (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
 call `eq12`, and the literals of `J` imply that the calls they guard give values (`Inv`), as the
 start of the equality's template does. -/
 theorem symmetry_fact_inv (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
-    (hcalls : ∀ m, CallsOk G O P D S m M) {eqs : List Id} (hlaws : EqLaws G O P D S eqs)
+    (hcalls : ∀ m, CallsOk G O P lvl D S m M) {eqs : List Id} (hlaws : EqLaws G O P D S eqs)
     {a : native_String} {A : SmtType} {u1 u2 : SmtTerm}
     (hname : ∀ s ∈ S, nm s.name = a → s.name ∈ eqs) {q eq12 eq21 : Term}
     (h12 : __eo_to_smt eq12 = spine (.UConst a A) [u1, u2])

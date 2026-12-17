@@ -108,7 +108,7 @@ variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S :
 /-- A call that `startedCall` accepts gives a value, where the calls of the starts that hold do. -/
 theorem called_of_startedCall (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e)
-    {M : SmtModel} (hw : model_wf M) (hcalls : ∀ m, CallsOk G O P D S m M)
+    {M : SmtModel} (hw : model_wf M) (hcalls : ∀ m, CallsOk G O P lvl D S m M)
     {starts : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M starts)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : SmtTerm}
     (h : startedCall eqs starts K c = true) : Called G O P D S M c := by
@@ -124,7 +124,7 @@ theorem called_of_startedCall (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
 where the calls agree and the calls of the starts that hold give values. -/
 theorem eqInstOk_of_inv (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e)
-    {M : SmtModel} (hw : model_wf M) (hcalls : ∀ m, CallsOk G O P D S m M)
+    {M : SmtModel} (hw : model_wf M) (hcalls : ∀ m, CallsOk G O P lvl D S m M)
     {starts : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M starts) :
     EqInstOk eqs starts M := by
   intro K hK φ h

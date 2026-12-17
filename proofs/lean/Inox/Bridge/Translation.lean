@@ -491,9 +491,9 @@ def AppSig (G : Graph) (O : Oracle) (P : Program) (D : List Data) (s : Sig) : Pr
   s.app = true ∧ G s.name = none ∧
   (match P with
     | .Program fs _ _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd) ∧
-  (∀ n f vs v, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
+  (∀ lvl n f vs v, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
     fapply G O P lvl n f vs = .Ok v → HasV D v s.ret) ∧
-  (∀ n f vs v f' vs', List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
+  (∀ lvl n f vs v f' vs', List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
     List.Forall₂ (HasV D) (f' :: vs') (s.params.map Prod.snd) →
     (f :: vs).map (trV D) = (f' :: vs').map (trV D) →
     fapply G O P lvl n f vs = .Ok v → ∃ m v', fapply G O P lvl m f' vs' = .Ok v' ∧ trV D v = trV D v') ∧
@@ -502,11 +502,11 @@ def AppSig (G : Graph) (O : Oracle) (P : Program) (D : List Data) (s : Sig) : Pr
 
 /-- The application of the function value `f` to the arguments `vs` has no value, whatever the
 fuel. -/
-def Fails (G : Graph) (O : Oracle) (P : Program) (f : Value) (vs : List Value) : Prop :=
+def Fails (G : Graph) (O : Oracle) (P : Program) (lvl : Int) (f : Value) (vs : List Value) : Prop :=
   ∀ n a, fapply G O P lvl n f vs ≠ .Ok a
 
-noncomputable instance (G : Graph) (O : Oracle) (P : Program) (f : Value) (vs : List Value) :
-    Decidable (Fails G O P f vs) := Classical.propDecidable _
+noncomputable instance (G : Graph) (O : Oracle) (P : Program) (lvl : Int) (f : Value) (vs : List Value) :
+    Decidable (Fails G O P lvl f vs) := Classical.propDecidable _
 
 /-- `s` says where the applications of function values fail: it is true of a function value and
 arguments exactly where the application has no value, whatever the fuel (`Fails`). The model
@@ -519,10 +519,10 @@ def FailSig (G : Graph) (O : Oracle) (P : Program) (D : List Data) (s : Sig) : P
   s.ret = .BooleanType ∧ G s.name = none ∧
   (match P with
     | .Program fs _ _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd) ∧ s.app = false ∧
-  ∀ f vs f' vs', List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
+  ∀ lvl f vs f' vs', List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
     List.Forall₂ (HasV D) (f' :: vs') (s.params.map Prod.snd) →
     (f :: vs).map (trV D) = (f' :: vs').map (trV D) →
-    ¬ Fails G O P f vs → ¬ Fails G O P f' vs'
+    ¬ Fails G O P lvl f vs → ¬ Fails G O P lvl f' vs'
 
 mutual
 /-- Whether the variable `y` occurs in `e` outside of any binder: conservatively, `false` for the
@@ -697,7 +697,7 @@ theorem no_failure_graph (fl : Id) : ¬ ∃ g, G fl = some g ∧ ∀ f vs, ∃ b
     g (f :: vs) = .Ok (.BoolV b) ∧ (b = true ↔ ∀ n a, fapply G O P lvl n f vs ≠ .Ok a) := by
   rintro ⟨g, hg, h⟩
   obtain ⟨b, hb, hiff⟩ := h (liar fl .IntegerType) [liar fl .IntegerType]
-  have hl := fapply_liar (O := O) (P := P) hg .IntegerType hb
+  have hl := fapply_liar (lvl := lvl) (O := O) (P := P) hg .IntegerType hb
   cases b with
   | true => exact hiff.mp rfl 2 _ (by rw [hl 2 (by decide)]; rfl)
   | false =>
@@ -1797,7 +1797,7 @@ theorem eval_spine (M : SmtModel) : ∀ (f : SmtTerm) (ts : List SmtTerm), plain
     rw [eval_spine M (.Apply f t) ts rfl, eval_apply_plain M h t]
 
 section Agree
-variable (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
+variable (G : Graph) (O : Oracle) (P : Program) (lvl : Int) (D : List Data) (S : List Sig)
 
 /-- The variables of `Γ` have values of their types in `env`. -/
 def EnvTy (Γ : List (Id × Ty)) (env : Env) : Prop :=
@@ -1831,16 +1831,16 @@ def CallsOk (n : Int) (M : SmtModel) : Prop :=
       ((f :: vs).map (trV D)) = trV D v) ∧
   ∀ s ∈ S, s.fail = true → ∀ f vs, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
     applyAll M (__smtx_model_eval M (.UConst (nm s.name) (s.toDef D).ty))
-      ((f :: vs).map (trV D)) = .Boolean (decide (Fails G O P f vs))
+      ((f :: vs).map (trV D)) = .Boolean (decide (Fails G O P lvl f vs))
 
 /-- What the agreement says of `e`: its values are of type `T`, and are those of its term in the
 models where the calls and the variables agree. -/
 def Ev (n : Int) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Prop :=
   ∀ env v, EnvTy D Γ env → feval G O P lvl n env e = .Ok v →
-    HasV D v T ∧ ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M →
+    HasV D v T ∧ ∀ M, model_wf M → CallsOk G O P lvl D S n M → VarsOk D Γ env M →
       __smtx_model_eval M (tr D S Γ e) = trV D v
 
-variable {G O P D S}
+variable {G O P lvl D S}
 
 /-- The calls agree with the functions of a model whose functions are those of a model that they
 agree with. -/
@@ -1848,15 +1848,15 @@ theorem CallsOk.of_same {n : Int} {M M' : SmtModel}
     (h : ∀ s ∈ S, ∀ ws,
       applyAll M' (__smtx_model_eval M' (.UConst (nm s.name) (s.toDef D).ty)) ws =
         applyAll M (__smtx_model_eval M (.UConst (nm s.name) (s.toDef D).ty)) ws)
-    (hc : CallsOk G O P D S n M) : CallsOk G O P D S n M' :=
+    (hc : CallsOk G O P lvl D S n M) : CallsOk G O P lvl D S n M' :=
   ⟨fun s hs hp tenv vs v hvs hcall => (h s hs _).trans (hc.1 s hs hp tenv vs v hvs hcall),
     fun s hs happ f vs v hvs hcall => (h s hs _).trans (hc.2.1 s hs happ f vs v hvs hcall),
     fun s hs hfl f vs hvs => (h s hs _).trans (hc.2.2 s hs hfl f vs hvs)⟩
 
 theorem ev_list {n : Int} {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) :
     ∀ (args : List Expr) (Ts : List Ty) (vs : List Value), args.length = Ts.length →
-      (∀ p ∈ args.zip Ts, Ev G O P D S n Γ p.1 p.2) → feval_list G O P lvl n env args = .Ok vs →
-      List.Forall₂ (HasV D) vs Ts ∧ ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M →
+      (∀ p ∈ args.zip Ts, Ev G O P lvl D S n Γ p.1 p.2) → feval_list G O P lvl n env args = .Ok vs →
+      List.Forall₂ (HasV D) vs Ts ∧ ∀ M, model_wf M → CallsOk G O P lvl D S n M → VarsOk D Γ env M →
         (args.map (tr D S Γ)).map (__smtx_model_eval M) = vs.map (trV D)
   | [], [], vs, _, _, h => by
     rw [feval_listA] at h; cases h; exact ⟨.nil, fun _ _ _ _ => rfl⟩
@@ -1878,9 +1878,9 @@ theorem ev_list {n : Int} {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ en
 theorem ev_and (hty : LogosTyping) {n : Int} {Γ : List (Id × Ty)} {env : Env}
     (hE : EnvTy D Γ env) :
     ∀ (es : List Expr) (v : Value), (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
-      (∀ e ∈ es, Ev G O P D S n Γ e .BooleanType) → (hS : SigOk D S) →
+      (∀ e ∈ es, Ev G O P lvl D S n Γ e .BooleanType) → (hS : SigOk D S) →
       feval_and G O P lvl n env es = .Ok v →
-      HasV D v .BooleanType ∧ ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M →
+      HasV D v .BooleanType ∧ ∀ M, model_wf M → CallsOk G O P lvl D S n M → VarsOk D Γ env M →
         __smtx_model_eval M (andT (es.map (tr D S Γ))) = trV D v
   | [], v, _, _, _, h => by rw [feval_andA] at h; cases h; exact ⟨trivial, fun _ _ _ _ => rfl⟩
   | e :: es, v, hty', hev, hS, h => by
@@ -1912,9 +1912,9 @@ theorem ev_and (hty : LogosTyping) {n : Int} {Γ : List (Id × Ty)} {env : Env}
 theorem ev_or (hty : LogosTyping) {n : Int} {Γ : List (Id × Ty)} {env : Env}
     (hE : EnvTy D Γ env) :
     ∀ (es : List Expr) (v : Value), (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
-      (∀ e ∈ es, Ev G O P D S n Γ e .BooleanType) → (hS : SigOk D S) →
+      (∀ e ∈ es, Ev G O P lvl D S n Γ e .BooleanType) → (hS : SigOk D S) →
       feval_or G O P lvl n env es = .Ok v →
-      HasV D v .BooleanType ∧ ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M →
+      HasV D v .BooleanType ∧ ∀ M, model_wf M → CallsOk G O P lvl D S n M → VarsOk D Γ env M →
         __smtx_model_eval M (orT (es.map (tr D S Γ))) = trV D v
   | [], v, _, _, _, h => by rw [feval_orA] at h; cases h; exact ⟨trivial, fun _ _ _ _ => rfl⟩
   | e :: es, v, hty', hev, hS, h => by
@@ -2258,7 +2258,7 @@ theorem den_mul_ne (p q : ℚ) : (p.den : Int) * q.den ≠ 0 :=
 /-- The semantics compares the values of a type whose values the typing compares as their SMT
 values: those of a type of functions, by what the dispatcher of the type says (`CallTy`). -/
 theorem cmpV_of (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
-    (hct : CallTy G O P D S n) {A : Ty} (h : EqTy D A ∨ FunEq S A) : CmpV O P D A := by
+    (hct : CallTy G O P lvl D S n) {A : Ty} (h : EqTy D A ∨ FunEq S A) : CmpV O P D A := by
   rcases h with hE | ⟨As, B, rfl, hfa⟩
   · exact cmpV_of_eqTy hS.data hO P hPD hE
   · obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp hfa

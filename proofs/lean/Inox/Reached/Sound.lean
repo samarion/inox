@@ -559,7 +559,7 @@ known literals hold, and an activation literal holds only if one of its blockers
 structure Ctx (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
     (Γ : List (Id × Ty)) (env : Env) (p : Paths) (M : SmtModel) : Prop where
   wf : model_wf M
-  calls : ∀ m, CallsOk G O P D S m M
+  calls : ∀ m, CallsOk G O P lvl D S m M
   vars : VarsOk D Γ env M
   base : ∀ t ∈ p.base, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
     ∃ n v, feval G O P lvl n env q = .Ok v
@@ -604,7 +604,7 @@ theorem uconst_inj {a b : native_String} {A B : SmtType}
 /-- A call that the body of a call that gives a value reaches gives a value. -/
 theorem called_of_reachesBody (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e)
-    {M : SmtModel} (hw : model_wf M) (hcalls : ∀ m, CallsOk G O P D S m M)
+    {M : SmtModel} (hw : model_wf M) (hcalls : ∀ m, CallsOk G O P lvl D S m M)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {c c' : SmtTerm}
     (hpar : Called G O P D S M c') (h : reachesBody eqs K c c' = true) : Called G O P D S M c := by
   obtain ⟨e, he, h⟩ := List.any_eq_true.mp h
@@ -721,7 +721,7 @@ theorem noVarB_tr {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
 call for the parameter, of the integers or the Booleans, gives a value. -/
 theorem called_of_reachesAll (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
-    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
+    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P lvl D S m M) (hV : VarsOk D Γ env M)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {x : Id} {T : Ty} {b : Expr}
     (hT : T = .IntegerType ∨ T = .BooleanType) (hB : QBinder D S x T)
     (hb : HasTy D S ((x, T) :: Γ) b .BooleanType) (ha : asmC G O P lvl env [.Param x T] b = some true)
@@ -1807,7 +1807,7 @@ theorem failsAt_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty :
   rcases sres_cases hP hs hcall with ⟨hf, -⟩ | ⟨-, f, xs, rfl, hca⟩
   · rw [happ] at hf; cases hf
   have hcF := (hM.calls 1).2.2 sF hsF hfail f xs (hps ▸ hvs)
-  rw [decide_eq_false (fun h : Fails G O P f xs => h n v hca)] at hcF
+  rw [decide_eq_false (fun h : Fails G O P lvl f xs => h n v hca)] at hcF
   have hev : __smtx_model_eval M d.2 = SmtValue.Boolean false := by
     rw [← hsp, hhF, eval_spine _ _ _ rfl, hargs, hus, hcF]
   rw [← hdc]
@@ -1876,7 +1876,7 @@ def WitOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (env : Env)
 /-- An assumption that the body of a call that gives a value goes through holds. -/
 theorem assumesBody_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e) {M : SmtModel} (hw : model_wf M)
-    (hcalls : ∀ m, CallsOk G O P D S m M) {K : List (SmtTerm × Bool)} (hK : KSound M K)
+    (hcalls : ∀ m, CallsOk G O P lvl D S m M) {K : List (SmtTerm × Bool)} (hK : KSound M K)
     {ψ c' : SmtTerm} (hpar : Called G O P D S M c') (h : assumesBody D S eqs K ψ c' = true) :
     __smtx_model_eval M ψ = SmtValue.Boolean true := by
   obtain ⟨e, he, h⟩ := List.any_eq_true.mp h
@@ -1924,7 +1924,7 @@ theorem bodyForall_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
     (hbs : bind_all (s.params.map Prod.fst) vs = .Ok bs) {x : Id} {T : Ty} {q : Expr}
     (hB : QBinder D S x T) (hq : HasTy D S ((x, T) :: s.params) q .BooleanType)
     (hF : asmC G O P lvl (Env.Env (bind_types [] [] []) bs) [.Param x T] q = some true)
-    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) {w : SmtValue}
+    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P lvl D S m M) {w : SmtValue}
     (hwT : __smtx_typeof_value w = trT D T) {uc : SmtUSortDom}
     (hwc : __smtx_value_canonical uc w = true) :
     __smtx_model_eval (setConsts M (bindValues ((nm x, trT D T) :: ptys D s.params)
@@ -1965,7 +1965,7 @@ assumption in a call that gives a value, holds, in a program without refinements
 theorem bodyInstB_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hpl : ProgPlain D P)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e) {M : SmtModel} (hw : model_wf M)
-    (hcalls : ∀ m, CallsOk G O P D S m M) {K : List (SmtTerm × Bool)} (hK : KSound M K)
+    (hcalls : ∀ m, CallsOk G O P lvl D S m M) {K : List (SmtTerm × Bool)} (hK : KSound M K)
     {ψ c' : SmtTerm} (hpar : Called G O P D S M c') (h : bodyInstB D S eqs K ψ c' = true) :
     __smtx_model_eval M ψ = SmtValue.Boolean true := by
   simp only [bodyInstB, Bool.and_eq_true, List.all_eq_true, List.any_eq_true] at h
@@ -2796,8 +2796,8 @@ set_option linter.internalConstructors false in
 /-- The instance at a ground term of a quantifier of one variable whose Inox quantifier is true. -/
 theorem groundInst_at (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) {R : List Refinement}
     {eqs : List Equation} {extra : List FunDef} (hpw : P = programWithR D R eqs extra fe)
-    (hct : ∀ m, CallTy G O P D S m) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
-    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
+    (hct : ∀ m, CallTy G O P lvl D S m) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
+    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P lvl D S m M) (hV : VarsOk D Γ env M)
     {x : Id} {T : Ty} {b : Expr} (hB : QBinder D S x T)
     (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
     (hp : asmC G O P lvl env [.Param x T] b = some true)
@@ -2832,9 +2832,9 @@ theorem groundInst_at (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty :
 /-- An instance at a ground term of a quantifier of one variable that holds as `QHolds` says. -/
 theorem groundInst_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
-    (hpw : P = programWithR D R eqs extra fe) {n : Int} (hct : ∀ m, CallTy G O P D S m)
+    (hpw : P = programWithR D R eqs extra fe) {n : Int} (hct : ∀ m, CallTy G O P lvl D S m)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {M : SmtModel} (hw : model_wf M)
-    (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) {Q ψ : Term}
+    (hc : ∀ m, CallsOk G O P lvl D S m M) (hV : VarsOk D Γ env M) {Q ψ : Term}
     (h : groundInst D R Q ψ = true) (hQ : QHolds G O P D S n Γ env M (__eo_to_smt Q)) :
     __smtx_model_eval M (__eo_to_smt ψ) = SmtValue.Boolean true := by
   have hPD : ProgData D P := hpw ▸ progData_programWithR D R eqs extra fe
@@ -2868,9 +2868,9 @@ theorem groundInst_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
 
 theorem groundInstW_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
-    (hpw : P = programWithR D R eqs extra fe) {n : Int} (hct : ∀ m, CallTy G O P D S m)
+    (hpw : P = programWithR D R eqs extra fe) {n : Int} (hct : ∀ m, CallTy G O P lvl D S m)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {M : SmtModel} (hw : model_wf M)
-    (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) {Q ψ : Term}
+    (hc : ∀ m, CallsOk G O P lvl D S m M) (hV : VarsOk D Γ env M) {Q ψ : Term}
     (h : groundInstW D R Q ψ = true) (hQ : QHolds G O P D S n Γ env M (__eo_to_smt Q)) :
     __smtx_model_eval M (__eo_to_smt ψ) = SmtValue.Boolean true := by
   unfold groundInstW at h
@@ -2893,8 +2893,8 @@ set_option linter.internalConstructors false in
 quantifier of one variable whose Inox quantifier is true. -/
 theorem varInst_at (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) {R : List Refinement}
     {eqs : List Equation} {extra : List FunDef} (hpw : P = programWithR D R eqs extra fe)
-    (hct : ∀ m, CallTy G O P D S m) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
-    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
+    (hct : ∀ m, CallTy G O P lvl D S m) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
+    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P lvl D S m M) (hV : VarsOk D Γ env M)
     {x : Id} {T : Ty} {b : Expr} (hB : QBinder D S x T)
     (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
     (hp : asmC G O P lvl env [.Param x T] b = some true)
@@ -2934,9 +2934,9 @@ theorem varInst_at (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : Lo
 set_option linter.internalConstructors false in
 theorem varInst_core (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
-    (hpw : P = programWithR D R eqs extra fe) {n : Int} (hct : ∀ m, CallTy G O P D S m)
+    (hpw : P = programWithR D R eqs extra fe) {n : Int} (hct : ∀ m, CallTy G O P lvl D S m)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {M : SmtModel} (hw : model_wf M)
-    (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
+    (hc : ∀ m, CallsOk G O P lvl D S m M) (hV : VarsOk D Γ env M)
     (hTy : ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
       lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P lvl env w A) true)
     {s : native_String} {T' F ψ : Term}
@@ -2974,9 +2974,9 @@ set_option linter.internalConstructors false in
 `QHolds` says, where the variables of the query are of their types in the program. -/
 theorem varInst_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
-    (hpw : P = programWithR D R eqs extra fe) {n : Int} (hct : ∀ m, CallTy G O P D S m)
+    (hpw : P = programWithR D R eqs extra fe) {n : Int} (hct : ∀ m, CallTy G O P lvl D S m)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {M : SmtModel} (hw : model_wf M)
-    (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
+    (hc : ∀ m, CallsOk G O P lvl D S m M) (hV : VarsOk D Γ env M)
     (hTy : ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
       lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P lvl env w A) true) {Q ψ : Term}
     (h : varInst D Γ Q ψ = true) (hQ : QHolds G O P D S n Γ env M (__eo_to_smt Q)) :
@@ -3001,9 +3001,9 @@ theorem varInst_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty :
 
 theorem varInstW_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
-    (hpw : P = programWithR D R eqs extra fe) {n : Int} (hct : ∀ m, CallTy G O P D S m)
+    (hpw : P = programWithR D R eqs extra fe) {n : Int} (hct : ∀ m, CallTy G O P lvl D S m)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {M : SmtModel} (hw : model_wf M)
-    (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
+    (hc : ∀ m, CallsOk G O P lvl D S m M) (hV : VarsOk D Γ env M)
     (hTy : ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
       lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P lvl env w A) true) {Q ψ : Term}
     (h : varInstW D Γ Q ψ = true) (hQ : QHolds G O P D S n Γ env M (__eo_to_smt Q)) :
@@ -3025,8 +3025,8 @@ theorem varInstW_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty 
 
 /-- What `QHolds` says, in a program without refinements. -/
 theorem qHolds_eval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
-    (hpl : ProgPlain D P) {n : Int} (hct : ∀ m, CallTy G O P D S m) {Γ : List (Id × Ty)} {env : Env}
-    (hE : EnvTy D Γ env) {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M)
+    (hpl : ProgPlain D P) {n : Int} (hct : ∀ m, CallTy G O P lvl D S m) {Γ : List (Id × Ty)} {env : Env}
+    (hE : EnvTy D Γ env) {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P lvl D S m M)
     (hV : VarsOk D Γ env M) {φ : SmtTerm} (h : QHolds G O P D S n Γ env M φ) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
   rcases h with h | ⟨p, hp, rfl, hp', _⟩

@@ -898,7 +898,7 @@ private theorem eval_stripImpsLits (hty : LogosTyping) {M : SmtModel} (hw : mode
 theorem bodyInstNB_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     (hpl : ProgPlain D P) {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e)
-    {M : SmtModel} (hw : model_wf M) (hcalls : ∀ m, CallsOk G O P D S m M)
+    {M : SmtModel} (hw : model_wf M) (hcalls : ∀ m, CallsOk G O P lvl D S m M)
     {K : List (SmtTerm × Bool)} (hK : Inox.KSound M K) {ψ c' : SmtTerm}
     (hpar : Called G O P D S M c') (h : bodyInstNB D S eqs K ψ c' = true) :
     __smtx_model_eval M ψ = SmtValue.Boolean true := by
@@ -918,7 +918,7 @@ theorem bodyInstNB_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data} 
   rw [hpe] at hparams
   obtain ⟨hσ, _⟩ := Inox.params_of_paramsB hty hw hparams
   obtain ⟨hw', hc0', hV'⟩ := bound_model hS hs hw hvs
-  have hc' : ∀ m, CallsOk G O P D S m
+  have hc' : ∀ m, CallsOk G O P lvl D S m
       (setConsts M (Inox.bindValues (ptys D (sigOf e).params) (vs.map (trV D)))) :=
     fun m => hc0' m (hcalls m)
   have hM' : setConsts M (bindingValues M (Inox.bindParams (ptys D (sigOf e).params) us)) =
@@ -1680,7 +1680,7 @@ private theorem bodyInstNRB_asmC_sound {G : Graph} {O : Oracle} {P PW : Program}
     (hσ : ∀ e ∈ Inox.bindParams (ptys D s.params) us, Unreserved e.1 ∧ plainHead e.2.2 = true)
     (hnvσ : ∀ e ∈ Inox.bindParams (ptys D s.params) us, noVarB e.2.2 = true)
     (hw' : model_wf (setConsts M (bindingValues M (Inox.bindParams (ptys D s.params) us))))
-    (hc' : ∀ m, CallsOk G O P D S m
+    (hc' : ∀ m, CallsOk G O P lvl D S m
       (setConsts M (bindingValues M (Inox.bindParams (ptys D s.params) us))))
     (hV' : VarsOk D s.params (Env.Env (bind_types [] [] []) bs0)
       (setConsts M (bindingValues M (Inox.bindParams (ptys D s.params) us))))
@@ -1749,7 +1749,7 @@ private theorem bodyInstNRB_asmC_sound {G : Graph} {O : Oracle} {P PW : Program}
   have hDom : M.usortDom = M'.usortDom := (setConsts_usortDom (bindingValues M σ) M).symm
   have hw'' : model_wf M'' :=
     wf_bounds hw' (typedAll_usortDom_congr hDom ksP wsQ hTA)
-  have hc'' : ∀ k, CallsOk G O P D S k M'' := fun k => callsOk_bounds hB (hc' k) wsQ
+  have hc'' : ∀ k, CallsOk G O P lvl D S k M'' := fun k => callsOk_bounds hB (hc' k) wsQ
   have hev_m := ev hO hty hS (ProgTy.data hP) (call_ty' hO hty hS hP m) hqA
   have hbools : ∀ v : Value, finstanceA (asmC G O P) G O P lvl m envCap psA vsQ qA = Result.Ok v →
       ∃ c : Bool, v = .BoolV c := by
@@ -1813,7 +1813,7 @@ theorem bodyInstNRB_sound {G : Graph} {O : Oracle} {P PW : Program} {D : List Da
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e)
     {M : SmtModel} (hw : model_wf M) (hVars : VarsOk D Γ env M)
-    (hcalls : ∀ m, CallsOk G O P D S m M)
+    (hcalls : ∀ m, CallsOk G O P lvl D S m M)
     {K : List (SmtTerm × Bool)} (hK : Inox.KSound M K) {ψ c' : SmtTerm}
     (hpar : Called G O P D S M c') (h : bodyInstNRB D S R Γ typed eqs K ψ c' = true) :
     __smtx_model_eval M ψ = SmtValue.Boolean true := by
@@ -1833,7 +1833,7 @@ theorem bodyInstNRB_sound {G : Graph} {O : Oracle} {P PW : Program} {D : List Da
   rw [hpe] at hparams
   obtain ⟨hσ, _⟩ := Inox.params_of_paramsB hty hw hparams
   obtain ⟨hw', hc0', hV'⟩ := bound_model hS hs hw hvs
-  have hc' : ∀ m, CallsOk G O P D S m
+  have hc' : ∀ m, CallsOk G O P lvl D S m
       (setConsts M (Inox.bindValues (ptys D (sigOf e).params) (vs.map (trV D)))) :=
     fun m => hc0' m (hcalls m)
   have hM' : setConsts M (bindingValues M (Inox.bindParams (ptys D (sigOf e).params) us)) =

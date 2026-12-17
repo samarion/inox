@@ -23,9 +23,9 @@ section EvCases
 variable {n : Int} {Γ : List (Id × Ty)}
 
 /-- The agreement for a conditional. -/
-private theorem ev_ite {c a b : Expr} {T : Ty} (ihc : Ev G O P D S n Γ c .BooleanType)
-    (iha : Ev G O P D S n Γ a T) (ihb : Ev G O P D S n Γ b T) :
-    Ev G O P D S n Γ (.IfExpr c a b) T := by
+private theorem ev_ite {c a b : Expr} {T : Ty} (ihc : Ev G O P lvl D S n Γ c .BooleanType)
+    (iha : Ev G O P lvl D S n Γ a T) (ihb : Ev G O P lvl D S n Γ b T) :
+    Ev G O P lvl D S n Γ (.IfExpr c a b) T := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -43,8 +43,8 @@ private theorem ev_ite {c a b : Expr} {T : Ty} (ihc : Ev G O P D S n Γ c .Boole
 
 /-- The agreement for an implication. -/
 private theorem ev_implies (hty : LogosTyping) (hS : SigOk D S) {a b : Expr}
-    (htb : HasTy D S Γ b .BooleanType) (iha : Ev G O P D S n Γ a .BooleanType)
-    (ihb : Ev G O P D S n Γ b .BooleanType) : Ev G O P D S n Γ (.Implies a b) .BooleanType := by
+    (htb : HasTy D S Γ b .BooleanType) (iha : Ev G O P lvl D S n Γ a .BooleanType)
+    (ihb : Ev G O P lvl D S n Γ b .BooleanType) : Ev G O P lvl D S n Γ (.Implies a b) .BooleanType := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -66,9 +66,9 @@ private theorem ev_implies (hty : LogosTyping) (hS : SigOk D S) {a b : Expr}
 
 /-- The agreement for an equality. -/
 private theorem ev_equals (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
-    (hct : CallTy G O P D S n) {a b : Expr} {T : Ty}
-    (hEq : EqTy D T ∨ FunEq S T ∨ (∃ A, T = .SetType A ∧ FunEq S A)) (iha : Ev G O P D S n Γ a T)
-    (ihb : Ev G O P D S n Γ b T) : Ev G O P D S n Γ (.Equals a b) .BooleanType := by
+    (hct : CallTy G O P lvl D S n) {a b : Expr} {T : Ty}
+    (hEq : EqTy D T ∨ FunEq S T ∨ (∃ A, T = .SetType A ∧ FunEq S A)) (iha : Ev G O P lvl D S n Γ a T)
+    (ihb : Ev G O P lvl D S n Γ b T) : Ev G O P lvl D S n Γ (.Equals a b) .BooleanType := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -128,8 +128,8 @@ private theorem ev_equals (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
 
 /-- The agreement for the integer operations that never fail. -/
 private theorem ev_arith {a b e : Expr} (ha : HasTy D S Γ a .IntegerType)
-    (iha : Ev G O P D S n Γ a .IntegerType) (ihb : Ev G O P D S n Γ b .IntegerType)
-    (hop : e = .Plus a b ∨ e = .Minus a b ∨ e = .Times a b) : Ev G O P D S n Γ e .IntegerType := by
+    (iha : Ev G O P lvl D S n Γ a .IntegerType) (ihb : Ev G O P lvl D S n Γ b .IntegerType)
+    (hop : e = .Plus a b ∨ e = .Minus a b ∨ e = .Times a b) : Ev G O P lvl D S n Γ e .IntegerType := by
   rcases hop with rfl | rfl | rfl
   all_goals
     intro env v hE he
@@ -152,9 +152,9 @@ private theorem ev_arith {a b e : Expr} (ha : HasTy D S Γ a .IntegerType)
 
 /-- The agreement for the integer division, remainder and modulo. -/
 private theorem ev_divrem {a b e : Expr} (ha : HasTy D S Γ a .IntegerType)
-    (iha : Ev G O P D S n Γ a .IntegerType) (ihb : Ev G O P D S n Γ b .IntegerType)
+    (iha : Ev G O P lvl D S n Γ a .IntegerType) (ihb : Ev G O P lvl D S n Γ b .IntegerType)
     (hop : e = .Division a b ∨ e = .Remainder a b ∨ e = .Modulo a b) :
-    Ev G O P D S n Γ e .IntegerType := by
+    Ev G O P lvl D S n Γ e .IntegerType := by
   rcases hop with rfl | rfl | rfl
   all_goals
     intro env v hE he
@@ -180,7 +180,7 @@ private theorem ev_divrem {a b e : Expr} (ha : HasTy D S Γ a .IntegerType)
 
 /-- The agreement for the negation of an integer. -/
 private theorem ev_uminus {a : Expr} (ha : HasTy D S Γ a .IntegerType)
-    (ih : Ev G O P D S n Γ a .IntegerType) : Ev G O P D S n Γ (.UMinus a) .IntegerType := by
+    (ih : Ev G O P lvl D S n Γ a .IntegerType) : Ev G O P lvl D S n Γ (.UMinus a) .IntegerType := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -195,10 +195,10 @@ private theorem ev_uminus {a : Expr} (ha : HasTy D S Γ a .IntegerType)
 
 /-- The agreement for the comparisons of integers. -/
 private theorem ev_cmp {a b e : Expr} (ha : HasTy D S Γ a .IntegerType)
-    (iha : Ev G O P D S n Γ a .IntegerType) (ihb : Ev G O P D S n Γ b .IntegerType)
+    (iha : Ev G O P lvl D S n Γ a .IntegerType) (ihb : Ev G O P lvl D S n Γ b .IntegerType)
     (hop : e = .LessThan a b ∨ e = .GreaterThan a b ∨ e = .LessEquals a b ∨
       e = .GreaterEquals a b) :
-    Ev G O P D S n Γ e .BooleanType := by
+    Ev G O P lvl D S n Γ e .BooleanType := by
   rcases hop with rfl | rfl | rfl | rfl
   all_goals
     intro env v hE he
@@ -222,8 +222,8 @@ private theorem ev_cmp {a b e : Expr} (ha : HasTy D S Γ a .IntegerType)
 
 /-- The agreement for the bit-vector operations that never fail. -/
 private theorem ev_bvarith {a b e : Expr} {s : Bool} {w : Int} (ha : HasTy D S Γ a (.BVType s w))
-    (iha : Ev G O P D S n Γ a (.BVType s w)) (ihb : Ev G O P D S n Γ b (.BVType s w))
-    (hop : e = .Plus a b ∨ e = .Minus a b ∨ e = .Times a b) : Ev G O P D S n Γ e (.BVType s w) := by
+    (iha : Ev G O P lvl D S n Γ a (.BVType s w)) (ihb : Ev G O P lvl D S n Γ b (.BVType s w))
+    (hop : e = .Plus a b ∨ e = .Minus a b ∨ e = .Times a b) : Ev G O P lvl D S n Γ e (.BVType s w) := by
   rcases hop with rfl | rfl | rfl
   all_goals
     intro env v hE he
@@ -246,8 +246,8 @@ private theorem ev_bvarith {a b e : Expr} {s : Bool} {w : Int} (ha : HasTy D S �
 
 /-- The agreement for the division of unsigned bit-vectors. -/
 private theorem ev_bvDiv {a b : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType false w))
-    (iha : Ev G O P D S n Γ a (.BVType false w)) (ihb : Ev G O P D S n Γ b (.BVType false w)) :
-    Ev G O P D S n Γ (.Division a b) (.BVType false w) := by
+    (iha : Ev G O P lvl D S n Γ a (.BVType false w)) (ihb : Ev G O P lvl D S n Γ b (.BVType false w)) :
+    Ev G O P lvl D S n Γ (.Division a b) (.BVType false w) := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -278,8 +278,8 @@ private theorem ev_bvDiv {a b : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType fa
 
 /-- The agreement for the remainder of unsigned bit-vectors. -/
 private theorem ev_bvRem {a b : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType false w))
-    (iha : Ev G O P D S n Γ a (.BVType false w)) (ihb : Ev G O P D S n Γ b (.BVType false w)) :
-    Ev G O P D S n Γ (.Remainder a b) (.BVType false w) := by
+    (iha : Ev G O P lvl D S n Γ a (.BVType false w)) (ihb : Ev G O P lvl D S n Γ b (.BVType false w)) :
+    Ev G O P lvl D S n Γ (.Remainder a b) (.BVType false w) := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -311,7 +311,7 @@ private theorem ev_bvRem {a b : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType fa
 
 /-- The agreement for the negation of a bit-vector. -/
 private theorem ev_bvNeg {a : Expr} {s : Bool} {w : Int} (ha : HasTy D S Γ a (.BVType s w))
-    (ih : Ev G O P D S n Γ a (.BVType s w)) : Ev G O P D S n Γ (.UMinus a) (.BVType s w) := by
+    (ih : Ev G O P lvl D S n Γ a (.BVType s w)) : Ev G O P lvl D S n Γ (.UMinus a) (.BVType s w) := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -326,7 +326,7 @@ private theorem ev_bvNeg {a : Expr} {s : Bool} {w : Int} (ha : HasTy D S Γ a (.
 
 /-- The agreement for the complement of a bit-vector. -/
 private theorem ev_bvNot {a : Expr} {s : Bool} {w : Int}
-    (ih : Ev G O P D S n Γ a (.BVType s w)) : Ev G O P D S n Γ (.BVNot a) (.BVType s w) := by
+    (ih : Ev G O P lvl D S n Γ a (.BVType s w)) : Ev G O P lvl D S n Γ (.BVNot a) (.BVType s w) := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -342,10 +342,10 @@ private theorem ev_bvNot {a : Expr} {s : Bool} {w : Int}
 
 /-- The agreement for the comparisons of unsigned bit-vectors. -/
 private theorem ev_bvcmp {a b e : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType false w))
-    (iha : Ev G O P D S n Γ a (.BVType false w)) (ihb : Ev G O P D S n Γ b (.BVType false w))
+    (iha : Ev G O P lvl D S n Γ a (.BVType false w)) (ihb : Ev G O P lvl D S n Γ b (.BVType false w))
     (hop : e = .LessThan a b ∨ e = .GreaterThan a b ∨ e = .LessEquals a b ∨
       e = .GreaterEquals a b) :
-    Ev G O P D S n Γ e .BooleanType := by
+    Ev G O P lvl D S n Γ e .BooleanType := by
   rcases hop with rfl | rfl | rfl | rfl
   all_goals
     intro env v hE he
@@ -377,8 +377,8 @@ private theorem ev_bvcmp {a b e : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType 
 
 /-- The agreement for the modulo of unsigned bit-vectors. -/
 private theorem ev_bvMod {a b : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType false w))
-    (iha : Ev G O P D S n Γ a (.BVType false w)) (ihb : Ev G O P D S n Γ b (.BVType false w)) :
-    Ev G O P D S n Γ (.Modulo a b) (.BVType false w) := by
+    (iha : Ev G O P lvl D S n Γ a (.BVType false w)) (ihb : Ev G O P lvl D S n Γ b (.BVType false w)) :
+    Ev G O P lvl D S n Γ (.Modulo a b) (.BVType false w) := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -410,9 +410,9 @@ private theorem ev_bvMod {a b : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType fa
 
 /-- The agreement for the division, remainder and modulo of signed bit-vectors. -/
 private theorem ev_sdiv {a b e : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType true w))
-    (iha : Ev G O P D S n Γ a (.BVType true w)) (ihb : Ev G O P D S n Γ b (.BVType true w))
+    (iha : Ev G O P lvl D S n Γ a (.BVType true w)) (ihb : Ev G O P lvl D S n Γ b (.BVType true w))
     (hop : e = .Division a b ∨ e = .Remainder a b ∨ e = .Modulo a b) :
-    Ev G O P D S n Γ e (.BVType true w) := by
+    Ev G O P lvl D S n Γ e (.BVType true w) := by
   rcases hop with rfl | rfl | rfl
   all_goals
     intro env v hE he
@@ -444,10 +444,10 @@ private theorem ev_sdiv {a b e : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType t
 
 /-- The agreement for the comparisons of signed bit-vectors. -/
 private theorem ev_scmp {a b e : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType true w))
-    (iha : Ev G O P D S n Γ a (.BVType true w)) (ihb : Ev G O P D S n Γ b (.BVType true w))
+    (iha : Ev G O P lvl D S n Γ a (.BVType true w)) (ihb : Ev G O P lvl D S n Γ b (.BVType true w))
     (hop : e = .LessThan a b ∨ e = .GreaterThan a b ∨ e = .LessEquals a b ∨
       e = .GreaterEquals a b) :
-    Ev G O P D S n Γ e .BooleanType := by
+    Ev G O P lvl D S n Γ e .BooleanType := by
   rcases hop with rfl | rfl | rfl | rfl
   all_goals
     intro env v hE he
@@ -471,7 +471,7 @@ private theorem ev_scmp {a b e : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType t
 
 /-- The agreement for the conversion of a bit-vector to an integer. -/
 private theorem ev_bv2int {a : Expr} {s : Bool} {w : Int} (ha : HasTy D S Γ a (.BVType s w))
-    (ih : Ev G O P D S n Γ a (.BVType s w)) : Ev G O P D S n Γ (.BVToInt a) .IntegerType := by
+    (ih : Ev G O P lvl D S n Γ a (.BVType s w)) : Ev G O P lvl D S n Γ (.BVToInt a) .IntegerType := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -491,7 +491,7 @@ private theorem ev_bv2int {a : Expr} {s : Bool} {w : Int} (ha : HasTy D S Γ a (
 
 /-- The agreement for the conversion of an integer to a bit-vector. -/
 private theorem ev_int2bv {a : Expr} {s : Bool} {w : Int} (hw : 0 < w)
-    (ih : Ev G O P D S n Γ a .IntegerType) : Ev G O P D S n Γ (.IntToBV w s a) (.BVType s w) := by
+    (ih : Ev G O P lvl D S n Γ a .IntegerType) : Ev G O P lvl D S n Γ (.IntToBV w s a) (.BVType s w) := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -505,8 +505,8 @@ private theorem ev_int2bv {a : Expr} {s : Bool} {w : Int} (hw : 0 < w)
 
 /-- The agreement for the bitwise operations on bit-vectors. -/
 private theorem ev_bvbit {a b e : Expr} {s : Bool} {w : Int}
-    (iha : Ev G O P D S n Γ a (.BVType s w)) (ihb : Ev G O P D S n Γ b (.BVType s w))
-    (hop : e = .BVAnd a b ∨ e = .BVOr a b ∨ e = .BVXor a b) : Ev G O P D S n Γ e (.BVType s w) := by
+    (iha : Ev G O P lvl D S n Γ a (.BVType s w)) (ihb : Ev G O P lvl D S n Γ b (.BVType s w))
+    (hop : e = .BVAnd a b ∨ e = .BVOr a b ∨ e = .BVXor a b) : Ev G O P lvl D S n Γ e (.BVType s w) := by
   rcases hop with rfl | rfl | rfl
   all_goals
     intro env v hE he
@@ -538,9 +538,9 @@ private theorem ev_bvbit {a b e : Expr} {s : Bool} {w : Int}
 
 /-- The agreement for the shifts of bit-vectors. -/
 private theorem ev_bvshift {a b e : Expr} {s : Bool} {w : Int}
-    (iha : Ev G O P D S n Γ a (.BVType s w)) (ihb : Ev G O P D S n Γ b (.BVType s w))
+    (iha : Ev G O P lvl D S n Γ a (.BVType s w)) (ihb : Ev G O P lvl D S n Γ b (.BVType s w))
     (hop : e = .BVShiftLeft a b ∨ e = .BVAShiftRight a b ∨ e = .BVLShiftRight a b) :
-    Ev G O P D S n Γ e (.BVType s w) := by
+    Ev G O P lvl D S n Γ e (.BVType s w) := by
   rcases hop with rfl | rfl | rfl
   all_goals
     intro env v hE he
@@ -567,8 +567,8 @@ private theorem ev_bvshift {a b e : Expr} {s : Bool} {w : Int}
 
 /-- The agreement for the narrowing of a bit-vector. -/
 private theorem ev_narrow {a : Expr} {s : Bool} {w v : Int} (hv : 0 < v) (hvw : v < w)
-    (ih : Ev G O P D S n Γ a (.BVType s w)) :
-    Ev G O P D S n Γ (.BVNarrowingCast a v) (.BVType s v) := by
+    (ih : Ev G O P lvl D S n Γ a (.BVType s w)) :
+    Ev G O P lvl D S n Γ (.BVNarrowingCast a v) (.BVType s v) := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -583,8 +583,8 @@ private theorem ev_narrow {a : Expr} {s : Bool} {w v : Int} (hv : 0 < v) (hvw : 
 
 /-- The agreement for the widening of a bit-vector. -/
 private theorem ev_widen {a : Expr} {s : Bool} {w v : Int} (ha : HasTy D S Γ a (.BVType s w))
-    (hwv : w < v) (ih : Ev G O P D S n Γ a (.BVType s w)) :
-    Ev G O P D S n Γ (.BVWideningCast a v) (.BVType s v) := by
+    (hwv : w < v) (ih : Ev G O P lvl D S n Γ a (.BVType s w)) :
+    Ev G O P lvl D S n Γ (.BVWideningCast a v) (.BVType s v) := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -604,7 +604,7 @@ private theorem ev_widen {a : Expr} {s : Bool} {w v : Int} (ha : HasTy D S Γ a 
 
 /-- The agreement for a fraction literal. -/
 private theorem ev_frac {k d : Int} (hd : d ≠ 0) :
-    Ev G O P D S n Γ (.FractionLiteral k d) .RealType := by
+    Ev G O P lvl D S n Γ (.FractionLiteral k d) .RealType := by
   intro env v hE he
   rw [fevalA, real_eq hd] at he
   cases he
@@ -620,8 +620,8 @@ private theorem ev_frac {k d : Int} (hd : d ≠ 0) :
 
 /-- The agreement for the real operations that never fail. -/
 private theorem ev_rarith {a b e : Expr} (ha : HasTy D S Γ a .RealType)
-    (iha : Ev G O P D S n Γ a .RealType) (ihb : Ev G O P D S n Γ b .RealType)
-    (hop : e = .Plus a b ∨ e = .Minus a b ∨ e = .Times a b) : Ev G O P D S n Γ e .RealType := by
+    (iha : Ev G O P lvl D S n Γ a .RealType) (ihb : Ev G O P lvl D S n Γ b .RealType)
+    (hop : e = .Plus a b ∨ e = .Minus a b ∨ e = .Times a b) : Ev G O P lvl D S n Γ e .RealType := by
   rcases hop with rfl | rfl | rfl
   all_goals
     intro env v hE he
@@ -647,8 +647,8 @@ private theorem ev_rarith {a b e : Expr} (ha : HasTy D S Γ a .RealType)
 
 /-- The agreement for the division of reals. -/
 private theorem ev_rDiv {a b : Expr} (ha : HasTy D S Γ a .RealType)
-    (iha : Ev G O P D S n Γ a .RealType) (ihb : Ev G O P D S n Γ b .RealType) :
-    Ev G O P D S n Γ (.Division a b) .RealType := by
+    (iha : Ev G O P lvl D S n Γ a .RealType) (ihb : Ev G O P lvl D S n Γ b .RealType) :
+    Ev G O P lvl D S n Γ (.Division a b) .RealType := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -675,7 +675,7 @@ private theorem ev_rDiv {a b : Expr} (ha : HasTy D S Γ a .RealType)
 
 /-- The agreement for the negation of a real. -/
 private theorem ev_rNeg {a : Expr} (ha : HasTy D S Γ a .RealType)
-    (ih : Ev G O P D S n Γ a .RealType) : Ev G O P D S n Γ (.UMinus a) .RealType := by
+    (ih : Ev G O P lvl D S n Γ a .RealType) : Ev G O P lvl D S n Γ (.UMinus a) .RealType := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -692,10 +692,10 @@ private theorem ev_rNeg {a : Expr} (ha : HasTy D S Γ a .RealType)
 
 /-- The agreement for the comparisons of reals. -/
 private theorem ev_rcmp {a b e : Expr} (ha : HasTy D S Γ a .RealType)
-    (iha : Ev G O P D S n Γ a .RealType) (ihb : Ev G O P D S n Γ b .RealType)
+    (iha : Ev G O P lvl D S n Γ a .RealType) (ihb : Ev G O P lvl D S n Γ b .RealType)
     (hop : e = .LessThan a b ∨ e = .GreaterThan a b ∨ e = .LessEquals a b ∨
       e = .GreaterEquals a b) :
-    Ev G O P D S n Γ e .BooleanType := by
+    Ev G O P lvl D S n Γ e .BooleanType := by
   rcases hop with rfl | rfl | rfl | rfl
   all_goals
     intro env v hE he
@@ -723,10 +723,10 @@ private theorem ev_rcmp {a b e : Expr} (ha : HasTy D S Γ a .RealType)
            exact decide_eq_decide.mpr (not_lt.symm.trans (not_congr (Rat.lt_iff _ _))))
 
 /-- The agreement for a call of a function of the program. -/
-private theorem ev_invoke (hct : CallTy G O P D S n) {s : Sig} {args : List Expr}
+private theorem ev_invoke (hct : CallTy G O P lvl D S n) {s : Sig} {args : List Expr}
     (hs : findSig S s.name = some s) (hl : args.length = s.params.length) (hp : s.prop = false)
-    (ih : ∀ p ∈ args.zip (s.params.map Prod.snd), Ev G O P D S n Γ p.1 p.2) :
-    Ev G O P D S n Γ (.FunctionInvocation s.name [] args) s.ret := by
+    (ih : ∀ p ∈ args.zip (s.params.map Prod.snd), Ev G O P lvl D S n Γ p.1 p.2) :
+    Ev G O P lvl D S n Γ (.FunctionInvocation s.name [] args) s.ret := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -739,11 +739,11 @@ private theorem ev_invoke (hct : CallTy G O P D S n) {s : Sig} {args : List Expr
   exact hc.1 s hmem hp _ vs v hvsT he
 
 /-- The agreement for the application of a function value. -/
-private theorem ev_app (hct : CallTy G O P D S n) {f : Expr} {args : List Expr} {As : List Ty}
+private theorem ev_app (hct : CallTy G O P lvl D S n) {f : Expr} {args : List Expr} {As : List Ty}
     {B : Ty} {s : Sig} (hs : findApp S As B = some s) (hf : HasTy D S Γ f (.FunctionType As B))
-    (hl : args.length = As.length) (ihf : Ev G O P D S n Γ f (.FunctionType As B))
-    (ih : ∀ p ∈ args.zip As, Ev G O P D S n Γ p.1 p.2) :
-    Ev G O P D S n Γ (.Application f args) B := by
+    (hl : args.length = As.length) (ihf : Ev G O P lvl D S n Γ f (.FunctionType As B))
+    (ih : ∀ p ∈ args.zip As, Ev G O P lvl D S n Γ p.1 p.2) :
+    Ev G O P lvl D S n Γ (.Application f args) B := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -765,8 +765,8 @@ private theorem ev_app (hct : CallTy G O P D S n) {f : Expr} {args : List Expr} 
 private theorem ev_adt (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {c : Id} {d : Data}
     {i : Nat} {fs : List (Id × Ty)} {args : List Expr} (hc : findCtor D c = some (d, i, fs))
     (hl : args.length = fs.length)
-    (ih : ∀ p ∈ args.zip (fs.map Prod.snd), Ev G O P D S n Γ p.1 p.2) :
-    Ev G O P D S n Γ (.ADT c [] args) (.ADTType d.name []) := by
+    (ih : ∀ p ∈ args.zip (fs.map Prod.snd), Ev G O P lvl D S n Γ p.1 p.2) :
+    Ev G O P lvl D S n Γ (.ADT c [] args) (.ADTType d.name []) := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -799,8 +799,8 @@ private theorem ev_adt (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {c :
 /-- The agreement for a tuple. -/
 private theorem ev_tuple (hS : SigOk D S) {es : List Expr} {Ts : List Ty}
     (hT : FragTy D (.TupleType Ts)) (hl : es.length = Ts.length)
-    (hes : ∀ p ∈ es.zip Ts, HasTy D S Γ p.1 p.2) (ih : ∀ p ∈ es.zip Ts, Ev G O P D S n Γ p.1 p.2) :
-    Ev G O P D S n Γ (.Tuple es) (.TupleType Ts) := by
+    (hes : ∀ p ∈ es.zip Ts, HasTy D S Γ p.1 p.2) (ih : ∀ p ∈ es.zip Ts, Ev G O P lvl D S n Γ p.1 p.2) :
+    Ev G O P lvl D S n Γ (.Tuple es) (.TupleType Ts) := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -821,7 +821,7 @@ private theorem ev_tuple (hS : SigOk D S) {es : List Expr} {Ts : List Ty}
 /-- The agreement for the selection of a component of a tuple. -/
 private theorem ev_tupSel (hS : SigOk D S) {e : Expr} {Ts : List Ty} {i : Int} {T : Ty}
     (he : HasTy D S Γ e (.TupleType Ts)) (hT : Ts[(i - 1).toNat]? = some T)
-    (ih : Ev G O P D S n Γ e (.TupleType Ts)) : Ev G O P D S n Γ (.TupleSelect e i) T := by
+    (ih : Ev G O P lvl D S n Γ e (.TupleType Ts)) : Ev G O P lvl D S n Γ (.TupleSelect e i) T := by
   intro env v hE hev
   rw [fevalA] at hev
   ok_split hev
@@ -847,8 +847,8 @@ private theorem ev_tupSel (hS : SigOk D S) {e : Expr} {Ts : List Ty} {i : Int} {
 /-- The agreement for the test of a constructor. -/
 private theorem ev_isCons (hS : SigOk D S) {a : Expr} {c : Id} {d : Data} {i : Nat}
     {fs : List (Id × Ty)} (hc : findCtor D c = some (d, i, fs))
-    (ih : Ev G O P D S n Γ a (.ADTType d.name [])) :
-    Ev G O P D S n Γ (.IsConstructor a c) .BooleanType := by
+    (ih : Ev G O P lvl D S n Γ a (.ADTType d.name [])) :
+    Ev G O P lvl D S n Γ (.IsConstructor a c) .BooleanType := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -879,7 +879,7 @@ private theorem ev_isCons (hS : SigOk D S) {a : Expr} {c : Id} {d : Data} {i : N
 /-- The agreement for the selection of a field of a constructor. -/
 private theorem ev_sel (hS : SigOk D S) (hPD : ProgData D P) {a : Expr} {x : Id} {d : Data}
     {i j : Nat} {T : Ty} (hx : findSel D x = some (d, i, j, T))
-    (ih : Ev G O P D S n Γ a (.ADTType d.name [])) : Ev G O P D S n Γ (.ADTSelector a x) T := by
+    (ih : Ev G O P lvl D S n Γ a (.ADTType d.name [])) : Ev G O P lvl D S n Γ (.ADTSelector a x) T := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -915,7 +915,7 @@ private theorem ev_sel (hS : SigOk D S) (hPD : ProgData D P) {a : Expr} {x : Id}
 
 /-- The agreement for a set of one element. -/
 private theorem ev_setOne (hO : O.Sound) (hS : SigOk D S) {a : Expr} {A : Ty} (hEA : SetEl D A)
-    (ih : Ev G O P D S n Γ a A) : Ev G O P D S n Γ (.FiniteSet [a] A) (.SetType A) := by
+    (ih : Ev G O P lvl D S n Γ a A) : Ev G O P lvl D S n Γ (.FiniteSet [a] A) (.SetType A) := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -944,9 +944,9 @@ private theorem ev_setOne (hO : O.Sound) (hS : SigOk D S) {a : Expr} {A : Ty} (h
 
 /-- The agreement for the addition of an element to a set. -/
 private theorem ev_setAdd (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
-    (hct : CallTy G O P D S n) {s a : Expr} {A : Ty} (hCA : EqTy D A ∨ FunEq S A)
-    (ihs : Ev G O P D S n Γ s (.SetType A)) (iha : Ev G O P D S n Γ a A) :
-    Ev G O P D S n Γ (.SetAdd s a) (.SetType A) := by
+    (hct : CallTy G O P lvl D S n) {s a : Expr} {A : Ty} (hCA : EqTy D A ∨ FunEq S A)
+    (ihs : Ev G O P lvl D S n Γ s (.SetType A)) (iha : Ev G O P lvl D S n Γ a A) :
+    Ev G O P lvl D S n Γ (.SetAdd s a) (.SetType A) := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -971,9 +971,9 @@ private theorem ev_setAdd (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
 
 /-- The agreement for the membership of an element in a set. -/
 private theorem ev_elementOf (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
-    (hct : CallTy G O P D S n) {a s : Expr} {A : Ty} (hCA : EqTy D A ∨ FunEq S A)
-    (iha : Ev G O P D S n Γ a A) (ihs : Ev G O P D S n Γ s (.SetType A)) :
-    Ev G O P D S n Γ (.ElementOfSet a s) .BooleanType := by
+    (hct : CallTy G O P lvl D S n) {a s : Expr} {A : Ty} (hCA : EqTy D A ∨ FunEq S A)
+    (iha : Ev G O P lvl D S n Γ a A) (ihs : Ev G O P lvl D S n Γ s (.SetType A)) :
+    Ev G O P lvl D S n Γ (.ElementOfSet a s) .BooleanType := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -996,9 +996,9 @@ private theorem ev_elementOf (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P
 
 /-- The agreement for the inclusion of sets. -/
 private theorem ev_subsetOf (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
-    (hct : CallTy G O P D S n) {s u : Expr} {A : Ty} (hCA : EqTy D A ∨ FunEq S A)
-    (ihs : Ev G O P D S n Γ s (.SetType A)) (ihu : Ev G O P D S n Γ u (.SetType A)) :
-    Ev G O P D S n Γ (.SubsetOf s u) .BooleanType := by
+    (hct : CallTy G O P lvl D S n) {s u : Expr} {A : Ty} (hCA : EqTy D A ∨ FunEq S A)
+    (ihs : Ev G O P lvl D S n Γ s (.SetType A)) (ihu : Ev G O P lvl D S n Γ u (.SetType A)) :
+    Ev G O P lvl D S n Γ (.SubsetOf s u) .BooleanType := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -1022,9 +1022,9 @@ private theorem ev_subsetOf (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
 
 /-- The agreement for the union of sets. -/
 private theorem ev_setUnion (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
-    (hct : CallTy G O P D S n) {s u : Expr} {A : Ty} (hCA : EqTy D A ∨ FunEq S A)
-    (ihs : Ev G O P D S n Γ s (.SetType A)) (ihu : Ev G O P D S n Γ u (.SetType A)) :
-    Ev G O P D S n Γ (.SetUnion s u) (.SetType A) := by
+    (hct : CallTy G O P lvl D S n) {s u : Expr} {A : Ty} (hCA : EqTy D A ∨ FunEq S A)
+    (ihs : Ev G O P lvl D S n Γ s (.SetType A)) (ihu : Ev G O P lvl D S n Γ u (.SetType A)) :
+    Ev G O P lvl D S n Γ (.SetUnion s u) (.SetType A) := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -1048,9 +1048,9 @@ private theorem ev_setUnion (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
 
 /-- The agreement for the intersection of sets. -/
 private theorem ev_setInter (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
-    (hct : CallTy G O P D S n) {s u : Expr} {A : Ty} (hCA : EqTy D A ∨ FunEq S A)
-    (ihs : Ev G O P D S n Γ s (.SetType A)) (ihu : Ev G O P D S n Γ u (.SetType A)) :
-    Ev G O P D S n Γ (.SetIntersection s u) (.SetType A) := by
+    (hct : CallTy G O P lvl D S n) {s u : Expr} {A : Ty} (hCA : EqTy D A ∨ FunEq S A)
+    (ihs : Ev G O P lvl D S n Γ s (.SetType A)) (ihu : Ev G O P lvl D S n Γ u (.SetType A)) :
+    Ev G O P lvl D S n Γ (.SetIntersection s u) (.SetType A) := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -1075,9 +1075,9 @@ private theorem ev_setInter (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
 
 /-- The agreement for the difference of sets. -/
 private theorem ev_setDiff (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
-    (hct : CallTy G O P D S n) {s u : Expr} {A : Ty} (hCA : EqTy D A ∨ FunEq S A)
-    (ihs : Ev G O P D S n Γ s (.SetType A)) (ihu : Ev G O P D S n Γ u (.SetType A)) :
-    Ev G O P D S n Γ (.SetDifference s u) (.SetType A) := by
+    (hct : CallTy G O P lvl D S n) {s u : Expr} {A : Ty} (hCA : EqTy D A ∨ FunEq S A)
+    (ihs : Ev G O P lvl D S n Γ s (.SetType A)) (ihu : Ev G O P lvl D S n Γ u (.SetType A)) :
+    Ev G O P lvl D S n Γ (.SetDifference s u) (.SetType A) := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -1102,8 +1102,8 @@ private theorem ev_setDiff (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
 
 /-- The agreement for the application of a map. -/
 private theorem ev_mapApply (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {m k : Expr}
-    {A B : Ty} (ihm : Ev G O P D S n Γ m (.MapType A B)) (ihk : Ev G O P D S n Γ k A) :
-    Ev G O P D S n Γ (.MapApply m k) B := by
+    {A B : Ty} (ihm : Ev G O P lvl D S n Γ m (.MapType A B)) (ihk : Ev G O P lvl D S n Γ k A) :
+    Ev G O P lvl D S n Γ (.MapApply m k) B := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -1124,8 +1124,8 @@ private theorem ev_mapApply (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
 
 /-- The agreement for the update of a map. -/
 private theorem ev_mapUpdated (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {m k w : Expr}
-    {A B : Ty} (ihm : Ev G O P D S n Γ m (.MapType A B)) (ihk : Ev G O P D S n Γ k A)
-    (ihw : Ev G O P D S n Γ w B) : Ev G O P D S n Γ (.MapUpdated m k w) (.MapType A B) := by
+    {A B : Ty} (ihm : Ev G O P lvl D S n Γ m (.MapType A B)) (ihk : Ev G O P lvl D S n Γ k A)
+    (ihw : Ev G O P lvl D S n Γ w B) : Ev G O P lvl D S n Γ (.MapUpdated m k w) (.MapType A B) := by
   intro env v hE he
   rw [fevalA] at he
   ok_split he
@@ -1153,8 +1153,8 @@ end EvCases
 /-- The agreement: on the fragment, a value of an expression is of its type, and is the value of
 its term in every well-formed model where the calls and the variables agree. -/
 theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
-    (hct : CallTy G O P D S n)
-    {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Γ e T) : Ev G O P D S n Γ e T := by
+    (hct : CallTy G O P lvl D S n)
+    {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Γ e T) : Ev G O P lvl D S n Γ e T := by
   induction h with
   | var hx hT =>
     intro env v hE he
@@ -1304,7 +1304,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     obtain ⟨-, hbM⟩ := ihb env _ hE (eval_int_ok hi)
     obtain ⟨-, hcM⟩ := ihc env _ hE (eval_int_ok hj)
     simp only [HasV] at hxT
-    have hM : ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M →
+    have hM : ∀ M, model_wf M → CallsOk G O P lvl D S n M → VarsOk D Γ env M →
         __smtx_model_eval M (tr D S Γ (.SubString a b c)) =
           .Seq (native_pack_seq .Char (if i < 0 ∨ j - i ≤ 0 then [] else
             strL ((x.drop i.toNat).take (j - i).toNat))) := fun M hw hc hV => by
@@ -1434,7 +1434,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
 /-- The bodies of the functions of `S` are typed, so their calls give values of their types, with
 any fuel. -/
 theorem call_ty (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) :
-    ∀ (k : Nat) (n : Int), n.toNat = k → CallTy G O P D S n
+    ∀ (k : Nat) (n : Int), n.toNat = k → CallTy G O P lvl D S n
   | 0, n, hn => by
     refine ⟨?_, fun s hs happ f vs v hvs hc => ?_, fun s hs happ T f g c hT hf hg he =>
       (hP.app hs happ).2.2.2.2.2 T f g c hT hf hg he⟩
@@ -1467,7 +1467,7 @@ theorem call_ty (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy
 
 theorem call_ty' (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     (n : Int) :
-    CallTy G O P D S n :=
+    CallTy G O P lvl D S n :=
   call_ty hO hty hS hP _ n rfl
 
 end Agree
@@ -1613,7 +1613,7 @@ def NoApp (S : List Sig) : Prop := ∀ s ∈ S, s.app = false
 
 /-- The functions of a model that agrees with the calls give the results of the functions. -/
 theorem CallsOk.sres {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
-    {n : Int} {M : SmtModel} (hc : CallsOk G O P D S n M) {s : Sig} (hs : s ∈ S)
+    {n : Int} {M : SmtModel} (hc : CallsOk G O P lvl D S n M) {s : Sig} (hs : s ∈ S)
     {vs : List Value} {v : Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd))
     (h : SRes G O P n s vs v) :
     applyAll M (__smtx_model_eval M (.UConst (nm s.name) (s.toDef D).ty)) (vs.map (trV D)) =
@@ -1643,7 +1643,7 @@ noncomputable def failInterp (G : Graph) (O : Oracle) (P : Program) (D : List Da
   if ∃ s ∈ S, s.fail = true ∧ s.toDef D = d then
     .Boolean (decide ¬ ∃ s ∈ S, ∃ f vs, s.toDef D = d ∧
       List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) ∧ ws = (f :: vs).map (trV D) ∧
-      ¬ Fails G O P f vs)
+      ¬ Fails G O P lvl f vs)
   else I
 
 theorem failInterp_fail {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (hS : SigOk D S)
@@ -1651,7 +1651,7 @@ theorem failInterp_fail {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (h
     {vs : List Value} (hvs : List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd))
     (I : SmtValue) :
     failInterp G O P D S (s.toDef D) ((f :: vs).map (trV D)) I =
-      .Boolean (decide (Fails G O P f vs)) := by
+      .Boolean (decide (Fails G O P lvl f vs)) := by
   have h1 : ∃ s' ∈ S, s'.fail = true ∧ s'.toDef D = s.toDef D := ⟨s, hs, hfl, rfl⟩
   rw [failInterp, if_pos h1, Smtm.SmtValue.Boolean.injEq]
   refine decide_eq_decide.mpr ⟨fun hn => Classical.byContradiction fun hnf => hn
@@ -1894,12 +1894,12 @@ theorem callsOk_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
     (hIn : ∀ s ∈ S, ∀ vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
       SRes G O P n s vs v → I (s.toDef D) (vs.map (trV D)) = trV D v)
     (hIf : ∀ s ∈ S, s.fail = true → ∀ f vs, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
-      I (s.toDef D) ((f :: vs).map (trV D)) = .Boolean (decide (Fails G O P f vs))) :
-    CallsOk G O P D S n (Model.star (defs D S) I M0 cd N) := by
+      I (s.toDef D) ((f :: vs).map (trV D)) = .Boolean (decide (Fails G O P lvl f vs))) :
+    CallsOk G O P lvl D S n (Model.star (defs D S) I M0 cd N) := by
   refine ⟨fun s hs hp tenv vs v hvs hc => ?_, fun s hs happ f vs v hvs hc => ?_,
     fun s hs hfl f vs hvs => ?_⟩
   rotate_left 2
-  · have hv : HasV D (.BoolV (decide (Fails G O P f vs))) s.ret := by
+  · have hv : HasV D (.BoolV (decide (Fails G O P lvl f vs))) s.ret := by
       rw [(hP.fails s hs hfl).1]; trivial
     exact star_apply hS I M0 N cd hs hvs hv (hIf s hs hfl f vs hvs)
   · rw [call_tenv hP hs] at hc
@@ -2051,8 +2051,8 @@ theorem bound_model' (hS : SigOk D S) {s : Sig} (hfr : ∀ p ∈ s.params, ∀ s
     {M : SmtModel} (hw : model_wf M)
     {vs : List Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) :
     model_wf (setConsts M (bindValues (ptys D s.params) (vs.map (trV D)))) ∧
-      (∀ m, CallsOk G O P D S m M →
-        CallsOk G O P D S m (setConsts M (bindValues (ptys D s.params) (vs.map (trV D))))) ∧
+      (∀ m, CallsOk G O P lvl D S m M →
+        CallsOk G O P lvl D S m (setConsts M (bindValues (ptys D s.params) (vs.map (trV D))))) ∧
       ∀ bs, bind_all (s.params.map Prod.fst) vs = .Ok bs →
         VarsOk D s.params (Env.Env (bind_types [] [] []) bs)
           (setConsts M (bindValues (ptys D s.params) (vs.map (trV D)))) := by
@@ -2092,8 +2092,8 @@ theorem bound_model' (hS : SigOk D S) {s : Sig} (hfr : ∀ p ∈ s.params, ∀ s
 theorem bound_model (hS : SigOk D S) {s : Sig} (hs : s ∈ S) {M : SmtModel} (hw : model_wf M)
     {vs : List Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) :
     model_wf (setConsts M (bindValues (ptys D s.params) (vs.map (trV D)))) ∧
-      (∀ m, CallsOk G O P D S m M →
-        CallsOk G O P D S m (setConsts M (bindValues (ptys D s.params) (vs.map (trV D))))) ∧
+      (∀ m, CallsOk G O P lvl D S m M →
+        CallsOk G O P lvl D S m (setConsts M (bindValues (ptys D s.params) (vs.map (trV D))))) ∧
       ∀ bs, bind_all (s.params.map Prod.fst) vs = .Ok bs →
         VarsOk D s.params (Env.Env (bind_types [] [] []) bs)
           (setConsts M (bindValues (ptys D s.params) (vs.map (trV D)))) :=
@@ -2122,7 +2122,7 @@ arguments. -/
 theorem call_eval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {s : Sig} (hs : s ∈ S) {body : Expr} (hbody : HasBody G P s body)
     (hbty : HasTy D S s.params body s.ret) {M : SmtModel} (hw : model_wf M) {n : Int}
-    (hcalls0 : CallsOk G O P D S (n - 1) M) {vs : List Value} {v : Value}
+    (hcalls0 : CallsOk G O P lvl D S (n - 1) M) {vs : List Value} {v : Value}
     (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd))
     (hc : fcall G O P lvl n s.name [] [] vs = .Ok v) :
     HasV D v s.ret ∧
@@ -2173,7 +2173,7 @@ theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
     · rw [ha.1] at hf; cases hf
     have hw : model_wf (Model.star (defs D S) (interpAt G O P D S (n - 1)) M0 cd N) :=
       wf_star (defs D S) _ M0 cd hM0 hN hu
-    have hcalls : CallsOk G O P D S (n - 1)
+    have hcalls : CallsOk G O P lvl D S (n - 1)
         (Model.star (defs D S) (interpAt G O P D S (n - 1)) M0 cd N) :=
       callsOk_of hO hty hS hP _ M0 N cd (n - 1) (fun s hs vs v hvs hc => interpAt_eq hS hP ih hs hvs hc)
         fun s hs hfl f vs hvs => failInterp_fail hS hs hfl (hP.fails s hs hfl) hvs _
@@ -2192,7 +2192,7 @@ theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
 theorem callsOk_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M0 N : SmtModel} (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
     (hu : N.usortDom = M0.usortDom) (n : Int) :
-    CallsOk G O P D S n (Model.star (defs D S) (interpOf G O P D S) M0 cd N) :=
+    CallsOk G O P lvl D S n (Model.star (defs D S) (interpOf G O P D S) M0 cd N) :=
   callsOk_of hO hty hS hP _ M0 N cd n (fun _ hs _ _ hvs hc =>
     interpOf_eq hO hS hP (fun m => call_congr hO hty hS hP cd hM0 hN hu _ m rfl) hs hvs hc)
     fun s hs hfl f vs hvs => failInterp_fail hS hs hfl (hP.fails s hs hfl) hvs _
@@ -2201,7 +2201,7 @@ theorem callsOk_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 the values of Inox where the calls give values. -/
 theorem goodOn_callsV (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e) {M : SmtModel}
-    (hw : model_wf M) (hcalls0 : ∀ m, CallsOk G O P D S m M) :
+    (hw : model_wf M) (hcalls0 : ∀ m, CallsOk G O P lvl D S m M) :
     GoodOn (okCallV G O P D S) eqs M := by
   intro e he ws hws
   obtain ⟨s, hs, hfor⟩ := hE e he
@@ -2230,7 +2230,7 @@ the arguments where the calls give values, when no real is among the parameters.
 theorem goodOn_calls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     (hdis : Discrete D S)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e) {M : SmtModel}
-    (hw : model_wf M) (hcalls0 : ∀ m, CallsOk G O P D S m M) : GoodOn (okCall G O P D S) eqs M := by
+    (hw : model_wf M) (hcalls0 : ∀ m, CallsOk G O P lvl D S m M) : GoodOn (okCall G O P D S) eqs M := by
   intro e he ws hws
   have hg := goodOn_callsV hO hty hS hP hE hw hcalls0 e he ws hws
   refine ⟨hg.1, fun hok => hg.2 fun s hs hfor => ?_⟩

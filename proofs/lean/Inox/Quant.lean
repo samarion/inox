@@ -63,7 +63,7 @@ theorem instance_one (env : Env) (x : Id) (T : Ty) (u : Value) (b : Expr) (n : I
 
 /-- The values of a Boolean expression are Booleans. -/
 theorem bool_of_ev {D : List Data} {m : Int} {Γ : List (Id × Ty)} {env : Env} {b : Expr}
-    (ih : Ev G O P D S m Γ b .BooleanType) (hE : EnvTy D Γ env) :
+    (ih : Ev G O P lvl D S m Γ b .BooleanType) (hE : EnvTy D Γ env) :
     ∀ v, feval G O P lvl m env b = .Ok v → ∃ c, v = .BoolV c := fun v hv => by
   exact hasV_bool (ih _ _ hE hv).1
 
@@ -106,7 +106,7 @@ each with its own fuel. -/
 def QAll (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
     (Γ : List (Id × Ty)) (ps : List Param) (b : Expr) : Prop :=
   ∀ env r, EnvTy D Γ env → asmC G O P lvl env ps b = some r →
-    ∀ M, model_wf M → (∀ m, CallsOk G O P D S m M) → VarsOk D Γ env M →
+    ∀ M, model_wf M → (∀ m, CallsOk G O P lvl D S m M) → VarsOk D Γ env M →
       __smtx_model_eval M (tr D S Γ (.Forall ps b)) = SmtValue.Boolean r
 
 /-- The agreement of a universal quantifier. -/
@@ -114,7 +114,7 @@ theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     (hpl : ProgPlain D P)
     {Γ : List (Id × Ty)} {x : Id}
     {T : Ty} {b : Expr} (hB : QBinder D S x T) (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
-    (ih : ∀ m, Ev G O P D S m ((x, T) :: Γ) b .BooleanType) :
+    (ih : ∀ m, Ev G O P lvl D S m ((x, T) :: Γ) b .BooleanType) :
     QAll G O P D S Γ [.Param x T] b := by
   intro env r hE he M hw hc hV
   cases env with
@@ -155,11 +155,11 @@ datatypes are refined, which `ev_forall` doesn't allow. -/
 theorem forall_at (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hS : SigOk D S) (hPD : ProgData D P)
     {Γ : List (Id × Ty)} {x : Id} {T : Ty} {b : Expr} (hB : QBinder D S x T)
     (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
-    (ih : ∀ m, Ev G O P D S m ((x, T) :: Γ) b .BooleanType) {env : Env} (hE : EnvTy D Γ env)
+    (ih : ∀ m, Ev G O P lvl D S m ((x, T) :: Γ) b .BooleanType) {env : Env} (hE : EnvTy D Γ env)
     (h : asmC G O P lvl env [.Param x T] b = some true) {u : Value}
     (hu : O.has_type P lvl (capture env (.Forall [.Param x T] (.BooleanLiteral true))) u T = true)
     {M : SmtModel} (hw : model_wf M)
-    (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) :
+    (hc : ∀ m, CallsOk G O P lvl D S m M) (hV : VarsOk D Γ env M) :
     __smtx_model_eval (native_model_push M (nm x) (trT D T) (trV D u))
       (substSmt (boundSubst (ptys D [(x, T)])) (tr D S ((x, T) :: Γ) b)) =
         SmtValue.Boolean true := by
@@ -569,8 +569,8 @@ theorem varsOk_bounds {Γ ps : List (Id × Ty)} (hn : (ps.map Prod.fst).Nodup)
     simpa only [__smtx_model_eval] using this
 
 theorem callsOk_bounds {S : List Sig} {ps : List (Id × Ty)} (hB : ∀ p ∈ ps, QBinder D S p.1 p.2)
-    {n : Int} {M : SmtModel} (hc : CallsOk G O P D S n M) (ws : List SmtValue) :
-    CallsOk G O P D S n (boundModels D M ps ws) := by
+    {n : Int} {M : SmtModel} (hc : CallsOk G O P lvl D S n M) (ws : List SmtValue) :
+    CallsOk G O P lvl D S n (boundModels D M ps ws) := by
   refine hc.of_same fun s' hs' ws => ?_
   simp only [__smtx_model_eval]
   rw [boundModels, applyAll_setConsts, applyAll_pushAll, lookup_setConsts,
@@ -657,7 +657,7 @@ theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     {Γ : List (Id × Ty)} {ps : List (Id × Ty)} {b : Expr} (hne : ps ≠ [])
     (hB : ∀ p ∈ ps, QBinder D S p.1 p.2) (hn : (ps.map Prod.fst).Nodup)
     (hb : HasTy D S (ps ++ Γ) b .BooleanType)
-    (ih : ∀ m, Ev G O P D S m (ps ++ Γ) b .BooleanType) :
+    (ih : ∀ m, Ev G O P lvl D S m (ps ++ Γ) b .BooleanType) :
     QAll G O P D S Γ (ps.map fun p => .Param p.1 p.2) b := by
   intro env r hE he M hw hc hV
   cases env with
@@ -978,9 +978,9 @@ variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {n : Int}
 models where the calls agree with every fuel. -/
 theorem ev_formula (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hpl : ProgPlain D P)
-    (hct : ∀ m, CallTy G O P D S m) {Γ : List (Id × Ty)} {p : Expr} (h : Formula D S Γ p)
+    (hct : ∀ m, CallTy G O P lvl D S m) {Γ : List (Id × Ty)} {p : Expr} (h : Formula D S Γ p)
     {env : Env} (hE : EnvTy D Γ env) (hp : PHolds G O P n env p) {M : SmtModel}
-    (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) :
+    (hw : model_wf M) (hc : ∀ m, CallsOk G O P lvl D S m M) (hV : VarsOk D Γ env M) :
     __smtx_model_eval M (tr D S Γ p) = SmtValue.Boolean true := by
   cases h with
   | leaf h =>
@@ -1014,7 +1014,7 @@ def QHolds (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
 def QAssumed (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (n : Int)
     (Γ : List (Id × Ty)) (e : Expr) : Prop :=
   ∀ env v, EnvTy D Γ env → feval G O P lvl n env e = .Ok v →
-    ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M → ∀ K, KSound M K →
+    ∀ M, model_wf M → CallsOk G O P lvl D S n M → VarsOk D Γ env M → ∀ K, KSound M K →
       ∀ φ, assumesW D S Γ (fun t => t) K φ e = true → QHolds G O P D S n Γ env M φ
 
 /-- An assumption of an expression of the fragment holds, or is a quantifier that is true for
@@ -1039,10 +1039,10 @@ theorem qAssumed_of (h : Assumed G O P D S n Γ e) : QAssumed G O P D S n Γ e :
 /-- The term of an expression of the query is that of a value of its expression of the fragment,
 where it has one. -/
 theorem q_agrees (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
-    (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e')
+    (hct : CallTy G O P lvl D S n) {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e')
     {env : Env} (hE : EnvTy D Γ env) {b : Bool} (hb : feval_bool G O P lvl n env e = .Ok b)
     {M : SmtModel}
-    (hw : model_wf M) (hc : CallsOk G O P D S n M) (hV : VarsOk D Γ env M) :
+    (hw : model_wf M) (hc : CallsOk G O P lvl D S n M) (hV : VarsOk D Γ env M) :
     __smtx_model_eval M (tr D S Γ e) = trV D (.BoolV b) := by
   rw [tr_of_q h]
   exact (ev hO hty hS hPD hct (hasTy_of_q h) env _ hE
@@ -1050,12 +1050,12 @@ theorem q_agrees (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : Prog
 
 section Lists
 variable {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {M : SmtModel}
-  (hw : model_wf M) (hc : CallsOk G O P D S n M) (hV : VarsOk D Γ env M)
+  (hw : model_wf M) (hc : CallsOk G O P lvl D S n M) (hV : VarsOk D Γ env M)
   {K : List (SmtTerm × Bool)} (hK : KSound M K) {φ : SmtTerm}
 include hE hw hc hV hK
 
 theorem q_assumed_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
-    (hct : CallTy G O P D S n) :
+    (hct : CallTy G O P lvl D S n) :
     ∀ (es es' : List Expr) (v : Value), es.length = es'.length →
       (∀ q ∈ es.zip es', QTy D S Γ q.1 q.2) → (∀ q ∈ es.zip es', QAssumed G O P D S n Γ q.1) →
       feval_and G O P lvl n env es = .Ok v →
@@ -1077,7 +1077,7 @@ theorem q_assumed_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD :
         (fun q hq' => hq q (by simp [hq'])) (fun q hq' => ih q (by simp [hq'])) h hr
 
 theorem q_assumed_or (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
-    (hct : CallTy G O P D S n) :
+    (hct : CallTy G O P lvl D S n) :
     ∀ (es es' : List Expr) (v : Value), es.length = es'.length →
       (∀ q ∈ es.zip es', QTy D S Γ q.1 q.2) → (∀ q ∈ es.zip es', QAssumed G O P D S n Γ q.1) →
       feval_or G O P lvl n env es = .Ok v →
@@ -1105,7 +1105,7 @@ has a value, in the models where the calls and the variables agree: those of its
 the fragment (`holds_of_assumesW`), and its assumptions, which are true there, by the agreement of
 their quantifiers. -/
 theorem q_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hPD : ProgData D P) (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {e e' : Expr}
+    (hPD : ProgData D P) (hct : CallTy G O P lvl D S n) {Γ : List (Id × Ty)} {e e' : Expr}
     (h : QTy D S Γ e e') : QAssumed G O P D S n Γ e := by
   induction h with
   | leaf h => exact qAssumed_of (holds_of_assumesW hO hty hS hPD hct h)
@@ -1185,11 +1185,11 @@ theorem q_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 has a value, in the models where the calls and the variables agree, in a program without
 refinements (`ProgPlain`), where its quantifiers agree. -/
 theorem q_holds_of_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hPD : ProgData D P) (hpl : ProgPlain D P) (hct : ∀ m, CallTy G O P D S m)
+    (hPD : ProgData D P) (hpl : ProgPlain D P) (hct : ∀ m, CallTy G O P lvl D S m)
     {Γ : List (Id × Ty)}
     {e e' : Expr} (h : QTy D S Γ e e') (env : Env) (v : Value) (hE : EnvTy D Γ env)
     (he : feval G O P lvl n env e = .Ok v) (M : SmtModel) (hw : model_wf M)
-    (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) (K : List (SmtTerm × Bool))
+    (hc : ∀ m, CallsOk G O P lvl D S m M) (hV : VarsOk D Γ env M) (K : List (SmtTerm × Bool))
     (hK : KSound M K) (φ : SmtTerm) (hr : assumesW D S Γ (fun t => t) K φ e = true) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
   rcases q_assumes hO hty hS hPD (hct n) h env v hE he M hw (hc n) hV K hK φ hr with

@@ -28,7 +28,7 @@ variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S :
 predicates and the variables of the query agree. -/
 def Agrees (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
     (Γ : List (Id × Ty)) (env : Env) (M : SmtModel) : Prop :=
-  (∀ m, CallsOk G O P D S m M) ∧ VarsOk D Γ env M ∧ ∀ m, PCallsOk G O P D S m M
+  (∀ m, CallsOk G O P lvl D S m M) ∧ VarsOk D Γ env M ∧ ∀ m, PCallsOk G O P D S m M
 
 theorem applyAll_setConst (s : native_String) (T : SmtType) (M : SmtModel) (v : SmtValue) :
     ∀ fv ws, applyAll (setConst s T M v) fv ws = applyAll M fv ws
@@ -534,7 +534,7 @@ theorem witClause_soundF (hS : SigOk D S) {Γ : List (Id × Ty)} {env : Env}
       lookup_var (env_vars env) w.2.2.1.1 = .Ok cb ∧
       List.Forall₂ (fun q c => lookup_var (env_vars env) q.1 = .Ok c) w.2.2.2.1 cs ∧
       lookup_var (env_vars env) w.2.2.2.2.1 = .Ok cd ∧
-      decide (Fails G O P ca cs) = ba ∧ decide (Fails G O P cb cs) = bb ∧
+      decide (Fails G O P lvl ca cs) = ba ∧ decide (Fails G O P lvl cb cs) = bb ∧
       (trV D ca ≠ trV D cb → ba ≠ bb ∨ ba = false ∧ bb = false ∧ cd = .BoolV true)) :
     __smtx_model_eval M (witClause D w) = SmtValue.Boolean true ∧
       ∀ fa fb xa xb, __smtx_model_eval M fa = .Boolean xa → __smtx_model_eval M fb = .Boolean xb →
@@ -561,7 +561,7 @@ theorem witClause_soundF (hS : SigOk D S) {Γ : List (Id × Ty)} {env : Env}
   rw [hs.dty] at hd2
   obtain ⟨bd, rfl⟩ : ∃ bd, cd = .BoolV bd := by cases cd <;> simp_all [HasV]
   have happ : ∀ (q : Id × Ty) c b, __smtx_model_eval M (gconst D q) = trV D c → HasV D c w.2.1.2 →
-      decide (Fails G O P c cs) = b →
+      decide (Fails G O P lvl c cs) = b →
       __smtx_model_eval M (spine (.UConst (nm w.1.name) (w.1.toDef D).ty)
         (gconst D q :: w.2.2.2.1.map (gconst D))) = .Boolean b := by
     intro q c b hq hc hf
@@ -654,7 +654,7 @@ theorem appOkClause_sound {Γ : List (Id × Ty)} {env : Env} {S : List Sig}
     | nil => exact .nil
     | cons c cs ih => exact .cons (by simp [HasV]) ih
   have hF := (hA.1 0).2.2 a.1 hs hf cf (a.2.2.map Value.BoolV) hargs
-  have hnf : decide (Fails G O P cf (a.2.2.map Value.BoolV)) = false :=
+  have hnf : decide (Fails G O P lvl cf (a.2.2.map Value.BoolV)) = false :=
     decide_eq_false fun hfl => hfl n x hx
   simp only [appOkClause, __smtx_model_eval]
   rw [eval_spine _ _ _ rfl, List.map_cons, hc, hbs, ← List.map_cons, hF, hnf]
@@ -728,14 +728,14 @@ theorem witClausesV_sound (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (I
       lookup_var (env_vars env) w.2.2.1.1 = .Ok cb ∧
       List.Forall₂ (fun q c => lookup_var (env_vars env) q.1 = .Ok c) w.2.2.2.1 cs ∧
       lookup_var (env_vars env) w.2.2.2.2.1 = .Ok cd ∧
-      decide (Fails G O P ca cs) = ba ∧ decide (Fails G O P cb cs) = bb ∧
+      decide (Fails G O P lvl ca cs) = ba ∧ decide (Fails G O P lvl cb cs) = bb ∧
       (trV D ca ≠ trV D cb → ba ≠ bb ∨ ba = false ∧ bb = false ∧ cd = .BoolV true) := by
     intro w hwm
     obtain ⟨ca, cb, cs, cd, hca, hcb, hcs, hcd, himp⟩ := (hW hwit).1 w hwm
     obtain ⟨hwm', hfail⟩ := List.mem_filter.mp hwm
     obtain ⟨φ, _, hφ⟩ := List.mem_filterMap.mp hwm'
-    obtain ⟨ba, hba⟩ : ∃ b, decide (Fails G O P ca cs) = b := ⟨_, rfl⟩
-    obtain ⟨bb, hbb⟩ : ∃ b, decide (Fails G O P cb cs) = b := ⟨_, rfl⟩
+    obtain ⟨ba, hba⟩ : ∃ b, decide (Fails G O P lvl ca cs) = b := ⟨_, rfl⟩
+    obtain ⟨bb, hbb⟩ : ∃ b, decide (Fails G O P lvl cb cs) = b := ⟨_, rfl⟩
     have hbat : ba = true ↔ ∀ n a, fapply G O P lvl n ca cs ≠ .Ok a := hba ▸ decide_eq_true_iff
     have hbbt : bb = true ↔ ∀ n a, fapply G O P lvl n cb cs ≠ .Ok a := hbb ▸ decide_eq_true_iff
     refine ⟨ca, cb, cs, cd, 1, ba, bb, hca, hcb, hcs, hcd, hba, hbb, fun hne => ?_⟩
@@ -1341,7 +1341,7 @@ theorem lamApp_spec (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pr
     ∀ (Lq : List (Equation × List (Id × Ty) × Env)),
     (∀ q ∈ Lq, LamEnvOk D S Γ env Lc q.2.1 q.2.2 q.1) →
     ∀ (X : List Id) {Γx : List (Id × Ty)} {envx : Env} {M : SmtModel}, model_wf M →
-    (∀ m, CallsOk G O P D S m M) → VarsOk D Γ env M → LamCodes D Γ env Lc M →
+    (∀ m, CallsOk G O P lvl D S m M) → VarsOk D Γ env M → LamCodes D Γ env Lc M →
     (∀ q ∈ Lq, ∀ c C xs, (sigOf q.1).params = (c, C) :: xs → c ∉ X → ∀ T,
       Γx.lookup c = some T → T = C ∧ ∃ cv, lookup_var (env_vars envx) c = .Ok cv ∧
         ∀ n vs, fapply G O P lvl n cv vs = fapply G O P lvl n (closOf1 q.2.2 q.1) vs) →
@@ -1479,7 +1479,7 @@ agree. -/
 theorem lamApps_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {call : Id → List SmtTerm → Option SmtTerm} (hcall : CallSpec G O P D S call)
     {Γ : List (Id × Ty)} {env : Env} {Lc : List Equation} {M : SmtModel} (hw : model_wf M)
-    (hC : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) (hk : LamCodes D Γ env Lc M)
+    (hC : ∀ m, CallsOk G O P lvl D S m M) (hV : VarsOk D Γ env M) (hk : LamCodes D Γ env Lc M)
     (hLc : ∀ q ∈ lamEnvs Γ env Lc, LamEnvOk D S Γ env Lc q.2.1 q.2.2 q.1)
     {q : Equation × List (Id × Ty) × Env} (hq : q ∈ lamEnvs Γ env Lc) :
     LamApps G O P D (lamAppOf D S call Γ Lc) q.2.1 q.2.2 q.1 M := by
@@ -1553,7 +1553,7 @@ theorem closFailClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   generalize (smtArgs t).tail = us at *
   obtain ⟨ws, hws, hxs⟩ := args_valsV (D := D) hty hw hA.2.1 hE (hI.vals hvals) hlen hargs
   have hmap : us.map (__smtx_model_eval M) = ws.map (trV D) := map_eq_of_forall₂ hws
-  obtain ⟨b, hb⟩ : ∃ b, decide (Fails G O P (.ClosureV (lamParams xs) (bodyOf e) enve) ws) = b :=
+  obtain ⟨b, hb⟩ : ∃ b, decide (Fails G O P lvl (.ClosureV (lamParams xs) (bodyOf e) enve) ws) = b :=
     ⟨_, rfl⟩
   have hbt : b = true ↔ ∀ n a, fapply G O P lvl n (.ClosureV (lamParams xs) (bodyOf e) enve) ws ≠ .Ok a :=
     hb ▸ decide_eq_true_iff

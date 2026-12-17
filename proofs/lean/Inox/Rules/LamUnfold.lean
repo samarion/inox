@@ -54,7 +54,7 @@ def AppInj (s : Sig) : Prop :=
 of the lambda's body in `env` (`LamAt`), the application has the value of the body, read in the
 context `Γe` of the lambda with `us` for its parameters. -/
 theorem lam_unfold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
+    {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P lvl D S n M)
     {Γe : List (Id × Ty)} {tys : List TypeBinding} {vars : List Binding} {e : Equation}
     (hL : LamAt D S Γe (.Env tys vars) M e) (hEe : EnvTy D Γe (.Env tys vars))
     (hVe : VarsOk D Γe (.Env tys vars) M)
@@ -145,7 +145,7 @@ theorem lam_unfold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
 value in the closure's environment with the arguments bound to the parameters: an application
 dispatched to the lambda evaluates its body, so it fails exactly where the body does. -/
 theorem lam_fails (hO : O.Sound) {M : SmtModel}
-    (hC : ∀ n, CallsOk G O P D S n M)
+    (hC : ∀ n, CallsOk G O P lvl D S n M)
     {Γe : List (Id × Ty)} {tys : List TypeBinding} {vars : List Binding} {e : Equation}
     (hL : LamAt D S Γe (.Env tys vars) M e)
     {c : Id} {C : Ty} {xs : List (Id × Ty)} (hps : (sigOf e).params = (c, C) :: xs)

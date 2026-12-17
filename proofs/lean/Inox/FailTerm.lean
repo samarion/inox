@@ -201,7 +201,7 @@ theorem eq_zero_iff {t : SmtTerm} {j : Int} {bz : Bool}
 variable (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
   (hE : EnvTy D Γ env)
   (hV : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v)
-  (hwf : model_wf M) (hC : ∀ m, CallsOk G O P D S m M) (hVars : VarsOk D Γ env M)
+  (hwf : model_wf M) (hC : ∀ m, CallsOk G O P lvl D S m M) (hVars : VarsOk D Γ env M)
 
 include hO hty hS hP hE hwf hC hVars in
 /-- A value of an expression of the fragment is of its type, and is the value of its term. -/
@@ -263,7 +263,7 @@ theorem val_tr {e : Expr} (h : HasTy D S Γ e .BooleanType) {n : Int} {v : Value
 types of its parameters is a Boolean that is false exactly where the call has a value. -/
 def CallSpec (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
     (call : Id → List SmtTerm → Option SmtTerm) : Prop :=
-  ∀ s ∈ S, ∀ {M : SmtModel}, model_wf M → (∀ m, CallsOk G O P D S m M) →
+  ∀ s ∈ S, ∀ {M : SmtModel}, model_wf M → (∀ m, CallsOk G O P lvl D S m M) →
     ∀ (vs : List Value) (ts : List SmtTerm), List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
     ts.map (__smtx_model_eval M) = vs.map (trV D) → ∀ (tenv : List TypeBinding) {t : SmtTerm},
     call s.name ts = some t → FalseIff M t (∃ n v, fcall G O P lvl n s.name [] tenv vs = .Ok v)
@@ -291,7 +291,7 @@ def FailSpec (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Si
     (call app : Id → List SmtTerm → Option SmtTerm) (Γ : List (Id × Ty)) (e : Expr) : Prop :=
   ∀ {env : Env} {M : SmtModel}, EnvTy D Γ env →
     (∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v) →
-    model_wf M → (∀ m, CallsOk G O P D S m M) → VarsOk D Γ env M → AppSpec G O P D app Γ env M →
+    model_wf M → (∀ m, CallsOk G O P lvl D S m M) → VarsOk D Γ env M → AppSpec G O P D app Γ env M →
     ∀ {t : SmtTerm}, failT D S call app Γ e = some t → FalseIff M t (Val G O P env e)
 
 -- An operation of two integers has a value where both operands have one.
@@ -354,7 +354,7 @@ theorem failAnd_spec : ∀ (es : List Expr), (∀ e ∈ es, HasTy D S Γ e .Bool
     (∀ e ∈ es, FailSpec G O P D S call app Γ e) →
     ∀ {env : Env} {M : SmtModel}, EnvTy D Γ env →
     (∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v) →
-    model_wf M → (∀ m, CallsOk G O P D S m M) → VarsOk D Γ env M → AppSpec G O P D app Γ env M →
+    model_wf M → (∀ m, CallsOk G O P lvl D S m M) → VarsOk D Γ env M → AppSpec G O P D app Γ env M →
     ∀ {t : SmtTerm}, failAnd D S call app Γ es = some t → FalseIff M t (Val G O P env (.And es))
   | [], _, _, env, M, hE, hV, hwf, hC, hVars, hAp, t, ht => by
     simp only [failAnd, Option.some.injEq] at ht
@@ -400,7 +400,7 @@ theorem failOr_spec : ∀ (es : List Expr), (∀ e ∈ es, HasTy D S Γ e .Boole
     (∀ e ∈ es, FailSpec G O P D S call app Γ e) →
     ∀ {env : Env} {M : SmtModel}, EnvTy D Γ env →
     (∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v) →
-    model_wf M → (∀ m, CallsOk G O P D S m M) → VarsOk D Γ env M → AppSpec G O P D app Γ env M →
+    model_wf M → (∀ m, CallsOk G O P lvl D S m M) → VarsOk D Γ env M → AppSpec G O P D app Γ env M →
     ∀ {t : SmtTerm}, failOr D S call app Γ es = some t → FalseIff M t (Val G O P env (.Or es))
   | [], _, _, env, M, hE, hV, hwf, hC, hVars, hAp, t, ht => by
     simp only [failOr, Option.some.injEq] at ht
@@ -452,7 +452,7 @@ theorem failArgs_spec : ∀ (es : List Expr) (Ts : List Ty), es.length = Ts.leng
     (∀ p ∈ es.zip Ts, FailSpec G O P D S call app Γ p.1) →
     ∀ {env : Env} {M : SmtModel}, EnvTy D Γ env →
     (∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v) →
-    model_wf M → (∀ m, CallsOk G O P D S m M) → VarsOk D Γ env M → AppSpec G O P D app Γ env M →
+    model_wf M → (∀ m, CallsOk G O P lvl D S m M) → VarsOk D Γ env M → AppSpec G O P D app Γ env M →
     ∀ {t : SmtTerm}, failArgs D S call app Γ es = some t →
       FalseIff M t (∃ n vs, feval_list G O P lvl n env es = .Ok vs)
   | [], _, _, _, env, M, hE, hV, hwf, hC, hVars, hAp, t, ht => by
@@ -818,7 +818,7 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
     obtain ⟨hfT, hfM⟩ := val_ty hO hty hS hP hE hwf hC hVars hf hfv
     obtain ⟨hvT, hvM⟩ := ev_list hE args As vs hl
       (fun p hp => ev hO hty hS hP.data (call_ty' hO hty hS hP n2) (hargs p hp)) hvs
-    obtain ⟨b, hb⟩ : ∃ b, decide (Fails G O P fv vs) = b := ⟨_, rfl⟩
+    obtain ⟨b, hb⟩ : ∃ b, decide (Fails G O P lvl fv vs) = b := ⟨_, rfl⟩
     have hbt : b = true ↔ ∀ n a, fapply G O P lvl n fv vs ≠ .Ok a := hb ▸ decide_eq_true_iff
     have hcF := (hC 1).2.2 sF hFm hFp.1 fv vs (by rw [hFps]; exact .cons hfT hvT)
     rw [hb] at hcF

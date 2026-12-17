@@ -24,7 +24,7 @@ open Inox.Semantics Inox.FMono
 
 section
 variable {A : Asm} {O : Oracle} {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-  {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} {B : List Id} {n : Int}
+  {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} {B : List Id} {lvl n : Int}
 
 local notation "P" => Program.Program fs cs ss is eqs ft
 local notation "F" => fevalA A noGraph O P lvl n

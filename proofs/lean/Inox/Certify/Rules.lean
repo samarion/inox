@@ -701,7 +701,7 @@ private theorem intended_toFunAny (inst : FunTyping) {G : Graph} {O : Oracle} {P
     @Inox.Rules.Intended FunTyping.any _ G O P D S Γ env r M := by
   simp only [noFunSigsCheck, noFunSig, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at hNF
   obtain ⟨hD, hS⟩ := hNF
-  have hcalls : ∀ m, @CallsOk FunTyping.any _ G O P D S m M := fun m => by
+  have hcalls : ∀ m, @CallsOk FunTyping.any _ G O P lvl D S m M := fun m => by
     refine ⟨fun s hs hp tenv vs v hvs hc => ?_, fun s hs ha => ?_, fun s hs hf => ?_⟩
     · have hsn := hS s hs
       have hvs' := forall₂_hasV_ofFunAny inst D hD

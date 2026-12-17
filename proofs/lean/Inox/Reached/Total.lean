@@ -981,7 +981,7 @@ theorem invRef_key (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : Dat
       lookup_var (env_vars env) x = .Ok w ∧
         O.DetC QEquiv.SQ (.has_type (programWithR D R eqs extra fe) lvl env w A) true)
     {Teqs : List Equation} (hEq : ∀ e ∈ Teqs, EqBody G (programWithR D R eqs extra fe) D S e)
-    (hC : ∀ m, CallsOk G O (programWithR D R eqs extra fe) D S m M)
+    (hC : ∀ m, CallsOk G O (programWithR D R eqs extra fe) lvl D S m M)
     {s : native_String} {dd : SmtDatatypeDecl} {d : Data} {i j : Nat} {t : SmtTerm}
     {gs : List SmtTerm} {c f c0 f0 y g a : Id} {fs : List (Id × Ty)} {sg : Sig}
     (hp : pathOf D Γ 32 t = some gs) (hds : dataOfSort D s dd = some d)
@@ -1068,7 +1068,7 @@ theorem fieldRefClause_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       lookup_var (env_vars env) x = .Ok w ∧
         O.DetC QEquiv.SQ (.has_type (programWithR D R eqs extra fe) lvl env w A) true)
     {Teqs : List Equation} (hEq : ∀ e ∈ Teqs, EqBody G (programWithR D R eqs extra fe) D S e)
-    (hC : ∀ m, CallsOk G O (programWithR D R eqs extra fe) D S m M)
+    (hC : ∀ m, CallsOk G O (programWithR D R eqs extra fe) lvl D S m M)
     {u φ : SmtTerm} (h : fieldRefClause D S (totalFns D Teqs) Γ R u = some φ) :
     __smtx_model_eval M φ = .Boolean true := by
   cases u with

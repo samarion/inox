@@ -183,8 +183,8 @@ theorem applyAll_push (M : SmtModel) (s : native_String) (T : SmtType) (w : SmtV
 section Agree
 variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {S : List Sig}
 
-theorem callsOk_push {n : Int} {M : SmtModel} (hc : CallsOk G O P D S n M) (s : native_String)
-    (T : SmtType) (w : SmtValue) : CallsOk G O P D S n (native_model_push M s T w) := by
+theorem callsOk_push {n : Int} {M : SmtModel} (hc : CallsOk G O P lvl D S n M) (s : native_String)
+    (T : SmtType) (w : SmtValue) : CallsOk G O P lvl D S n (native_model_push M s T w) := by
   refine hc.of_same fun s' hs' ws => ?_
   simp only [__smtx_model_eval]
   rw [applyAll_push, lookup_push]
@@ -241,8 +241,8 @@ theorem lookup_bound_self (M : SmtModel) (x : Id) (T : Ty) (w : SmtValue) :
   simp [bindingOf]
 
 theorem callsOk_bound {S : List Sig} {x : Id} {T : Ty} (hB : QBinder D S x T) {n : Int}
-    {M : SmtModel} (hc : CallsOk G O P D S n M) (w : SmtValue) :
-    CallsOk G O P D S n (boundModel D M x T w) := by
+    {M : SmtModel} (hc : CallsOk G O P lvl D S n M) (w : SmtValue) :
+    CallsOk G O P lvl D S n (boundModel D M x T w) := by
   refine hc.of_same fun s' hs' ws => ?_
   simp only [__smtx_model_eval]
   rw [boundModel, applyAll_setConsts, applyAll_push, ← boundModel,

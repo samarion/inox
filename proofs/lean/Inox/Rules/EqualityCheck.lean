@@ -208,7 +208,7 @@ private theorem holds_symmetryBP (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
     (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {p : Paths} {J : List (SmtTerm × SmtTerm)} {eqs : List Id} (hlaws : EqLaws G O P D S eqs)
-    {M : SmtModel} (hcalls : ∀ m, CallsOk G O P D S m M)
+    {M : SmtModel} (hcalls : ∀ m, CallsOk G O P lvl D S m M)
     (hctx : Ctx G O P D S Γ env p M) (hJ : Inv G O P D S M J)
     {t : Term} (h : symmetryBP p J eqs t = true) :
     __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
@@ -249,7 +249,7 @@ private theorem holds_transitivityBP (hO : O.Sound) {PW : Program} (hTW : O.Typi
     (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {p : Paths} {J : List (SmtTerm × SmtTerm)} {eqs : List Id} (hlaws : EqLaws G O P D S eqs)
-    {M : SmtModel} (hcalls : ∀ m, CallsOk G O P D S m M)
+    {M : SmtModel} (hcalls : ∀ m, CallsOk G O P lvl D S m M)
     (hctx : Ctx G O P D S Γ env p M) (hJ : Inv G O P D S M J)
     {t : Term} (h : transitivityBP p J eqs t = true) :
     __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
@@ -303,7 +303,7 @@ private theorem holds_reflexivityBP (hO : O.Sound) {PW : Program} (hTW : O.Typin
     (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {p : Paths} {J : List (SmtTerm × SmtTerm)} {eqs : List Id} (hlaws : EqLaws G O P D S eqs)
-    {M : SmtModel} (hcalls : ∀ m, CallsOk G O P D S m M)
+    {M : SmtModel} (hcalls : ∀ m, CallsOk G O P lvl D S m M)
     (hctx : Ctx G O P D S Γ env p M) (hJ : Inv G O P D S M J)
     {t : Term} (h : reflexivityBP p J eqs t = true) :
     __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by

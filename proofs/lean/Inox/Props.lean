@@ -191,9 +191,9 @@ theorem ftruth_call (n : Int) (env : Env) (f : Id) (args : List Expr) :
 /-- Where a proposition of the fragment holds or fails with `n` fuel, its term is true or false
 in the models where the calls of the functions and of the predicates and the variables agree. -/
 theorem pev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
-    (hpl : ProgPlain D P) (hct : ∀ m, CallTy G O P D S m) {Γ : List (Id × Ty)} {e : Expr}
+    (hpl : ProgPlain D P) (hct : ∀ m, CallTy G O P lvl D S m) {Γ : List (Id × Ty)} {e : Expr}
     {pc : Bool} (h : PTy D S pc Γ e) : ∀ n env b, EnvTy D Γ env → ftruth G O P lvl n env e = .Ok b →
-      ∀ M, model_wf M → (∀ m, CallsOk G O P D S m M) → (pc = true → ∀ m, PCallsOk G O P D S m M) →
+      ∀ M, model_wf M → (∀ m, CallsOk G O P lvl D S m M) → (pc = true → ∀ m, PCallsOk G O P D S m M) →
         VarsOk D Γ env M → __smtx_model_eval M (tr D S Γ e) = .Boolean b := by
   induction h with
   | bool he =>
@@ -366,7 +366,7 @@ theorem ptruth_body (hO : O.Sound) {s : Sig} {body : Expr} (hb : HasBody G P s b
 models where the calls of the functions agree and the parameters are set to the arguments. -/
 theorem pcall_eval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     (hpl : ProgPlain D P) (hPB : PredBodies G P D S) {M : SmtModel} (hw : model_wf M)
-    (hc : ∀ m, CallsOk G O P D S m M) {s : Sig} (hs : s ∈ S) (hpr : s.prop = true)
+    (hc : ∀ m, CallsOk G O P lvl D S m M) {s : Sig} (hs : s ∈ S) (hpr : s.prop = true)
     {body : Expr} (hb : HasBody G P s body) {vs : List Value} {n : Int} {b : Bool}
     (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd))
     (h : ptruth G O P n s.name [] vs = .Ok b) :
@@ -426,7 +426,7 @@ theorem SRes.prop_false (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) {n : In
 theorem callsOk_starP (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M0 N : SmtModel} (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
     (hu : N.usortDom = M0.usortDom) (n : Int) :
-    CallsOk G O P D S n (Model.star (defs D S) (interpP G O P D S) M0 cd N) :=
+    CallsOk G O P lvl D S n (Model.star (defs D S) (interpP G O P D S) M0 cd N) :=
   callsOk_of hO hty hS hP _ M0 N cd n (fun _ hs _ _ hvs hc => by
     rw [interpP, predInterp_other hS hs (hc.prop_false hP hs)]
     exact interpOf_eq hO hS hP (fun m => call_congr hO hty hS hP cd hM0 hN hu _ m rfl) hs hvs hc)

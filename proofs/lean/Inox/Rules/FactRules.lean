@@ -459,7 +459,7 @@ theorem eqInstOfCall?_sound {G : Graph} {O : Oracle} {P : Program} {D : List Dat
     {S : List Sig} (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {eqs : List Equation}
     (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e) {M : SmtModel} (hwf : model_wf M)
-    (hcalls : ∀ m, CallsOk G O P D S m M) {c φ : SmtTerm} (hC : Called G O P D S M c)
+    (hcalls : ∀ m, CallsOk G O P lvl D S m M) {c φ : SmtTerm} (hC : Called G O P D S M c)
     (hinst : eqInstOfCall? eqs c = some φ) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
   simp only [eqInstOfCall?, List.findSome?_eq_some_iff] at hinst
@@ -1249,7 +1249,7 @@ theorem refinement_eval_true {G : Graph} {O : Oracle} {P : Program} {D : List Da
     {eqs : List Equation} {eqSyms : List Id}
     (hEq : ∀ f ∈ eqSyms, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBody G P D S e ∧
       pureRefPredB eqSyms ((sigOf e).params.map Prod.fst) (bodyOf e) = true)
-    {M : SmtModel} (hwf : model_wf M) (hcalls : ∀ m, CallsOk G O P D S m M)
+    {M : SmtModel} (hwf : model_wf M) (hcalls : ∀ m, CallsOk G O P lvl D S m M)
     {E : Env} {v : Value} {y : Id} {A : Ty} {pred : Expr} {u : SmtTerm}
     (huM : __smtx_model_eval M u = trV D v)
     (hvA : HasV D v A) (hDet : O.DetC QEquiv.SQ (.has_type P lvl E v (.RefinementType y A pred)) true)
@@ -1284,7 +1284,7 @@ theorem refinement_eval_true {G : Graph} {O : Oracle} {P : Program} {D : List Da
   let M' := setConsts M [(nm y, trT D A, trV D v)]
   have hwf' : model_wf M' := wf_setConsts hwf (by
     intro e he; simp only [List.mem_singleton] at he; subst he; exact hag)
-  have hc' : CallsOk G O P D S fuel M' := by
+  have hc' : CallsOk G O P lvl D S fuel M' := by
     refine (hcalls fuel).of_same fun s hs ws => ?_
     simp only [__smtx_model_eval, M', applyAll_setConsts, lookup_setConsts]
     have hnone : bindingOf [(nm y, trT D A, trV D v)] (nm s.name) (s.toDef D).ty = none := by
@@ -2440,7 +2440,7 @@ theorem adtFactsUnder_sound {G : Graph} {O : Oracle} {P : Program} {D : List Dat
       ∃ w, lookup_var (env_vars env) x = .Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
     {invs : List (Id × Id)} (hInvs : AdtInvsOk G O P D S invs)
-    {M : SmtModel} (hwf : model_wf M) (hcalls : ∀ m, CallsOk G O P D S m M)
+    {M : SmtModel} (hwf : model_wf M) (hcalls : ∀ m, CallsOk G O P lvl D S m M)
     (hvars : VarsOk D Γ env M) {K : List (SmtTerm × Bool)} (hK : KSound M K)
     {pool : List SmtTerm} {t : SmtTerm}
     (ht : t ∈ adtFactsUnder D S Γ Rf eqs typed invs K pool) :
@@ -2892,7 +2892,7 @@ theorem litsTerm_eval_true {M : SmtModel} {K : List (SmtTerm × Bool)} (hK : KSo
 theorem assumeQueryFactsUnder_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {M : SmtModel} (hwf : model_wf M) (hcalls : ∀ m, CallsOk G O P D S m M)
+    {M : SmtModel} (hwf : model_wf M) (hcalls : ∀ m, CallsOk G O P lvl D S m M)
     (hvars : VarsOk D Γ env M)
     {qs : List Expr}
     (hqs : ∀ q ∈ qs, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P lvl n env q = .Ok v)
@@ -2903,7 +2903,7 @@ theorem assumeQueryFactsUnder_sound {G : Graph} {O : Oracle} {P : Program} {D : 
     decide_eq_true_eq, List.any_eq_true] at hmem
   obtain ⟨_, ⟨⟨_, hnq⟩, q, hqMem, hass⟩⟩ := hmem
   obtain ⟨⟨q', hqt⟩, n, v, hn⟩ := hqs q hqMem
-  have hct : ∀ m, CallTy G O P D S m := fun m => call_ty' hO hty hS hP m
+  have hct : ∀ m, CallTy G O P lvl D S m := fun m => call_ty' hO hty hS hP m
   have hQ := q_assumes hO hty hS hP.data (hct n) hqt env v hEnv hn M hwf (hcalls n) hvars _ hK
     _ hass
   rcases hQ with hT | ⟨_, _, _, _, hq⟩
@@ -2913,7 +2913,7 @@ theorem assumeQueryFactsUnder_sound {G : Graph} {O : Oracle} {P : Program} {D : 
 theorem assumeBodyFactsUnder_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {p : Paths} (hE : ∀ e ∈ p.eqs, EqBody G P D S e)
-    {M : SmtModel} (hwf : model_wf M) (hcalls : ∀ m, CallsOk G O P D S m M)
+    {M : SmtModel} (hwf : model_wf M) (hcalls : ∀ m, CallsOk G O P lvl D S m M)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {ψ : SmtTerm}
     (hmem : ψ ∈ assumeBodyFactsUnder D S p J K) :

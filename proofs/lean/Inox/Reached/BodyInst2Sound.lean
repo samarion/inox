@@ -76,7 +76,7 @@ refinements. -/
 theorem bodyInst2B_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hpl : ProgPlain D P)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e) {M : SmtModel} (hw : model_wf M)
-    (hcalls : ∀ m, CallsOk G O P D S m M) {K : List (SmtTerm × Bool)} (hK : KSound M K)
+    (hcalls : ∀ m, CallsOk G O P lvl D S m M) {K : List (SmtTerm × Bool)} (hK : KSound M K)
     {ψ c' : SmtTerm} (hpar : Called G O P D S M c') (h : bodyInst2B D S eqs K ψ c' = true) :
     __smtx_model_eval M ψ = SmtValue.Boolean true := by
   simp only [bodyInst2B, Bool.and_eq_true, List.all_eq_true, List.any_eq_true] at h

@@ -50,9 +50,9 @@ theorem Oracle.intended_sound : Oracle.intended.Sound :=
 
 /-- The oracle of the semantics decides the assumptions of equivalent propositions alike: they
 are equivalent questions. -/
-theorem Oracle.intended_respects_assumption : ∀ P env p env2 q,
+theorem Oracle.intended_respects_assumption : ∀ P lvl env p env2 q,
     respects_assumption Oracle.intended P lvl env p env2 q = true := by
-  intro P env p env2 q
+  intro P lvl env p env2 q
   have hr := (Oracle.intended_typingWF P).respecting
   simp only [respects_assumption, Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true,
     decide_eq_true_eq]

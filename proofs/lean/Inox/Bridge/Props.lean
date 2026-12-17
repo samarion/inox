@@ -131,8 +131,8 @@ theorem orT_true (M : SmtModel) : ∀ ts : List SmtTerm,
 
 section Sound
 variable (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
-  (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {env : Env}
-  (hE : EnvTy D Γ env) {M : SmtModel} (hw : model_wf M) (hc : CallsOk G O P D S n M)
+  (hct : CallTy G O P lvl D S n) {Γ : List (Id × Ty)} {env : Env}
+  (hE : EnvTy D Γ env) {M : SmtModel} (hw : model_wf M) (hc : CallsOk G O P lvl D S n M)
   (hV : VarsOk D Γ env M)
 include hO hty hS hPD hct hE hw hc hV
 

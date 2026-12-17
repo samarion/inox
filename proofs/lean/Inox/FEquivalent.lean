@@ -110,19 +110,19 @@ def GraphRespects (Gr : Graph) : Prop :=
 /-- What the assignment `A1` says of a quantifier, `A2` says of a quantifier that matches it, in
 an environment that gives equivalent values to the variables that the match pairs. -/
 def AsmRespects (A1 A2 : Asm) : Prop :=
-  ∀ (rho : List IdPair) (v1 v2 : List Binding) (tys : List TypeBinding) (ps qs : List Param)
+  ∀ (lvl : Int) (rho : List IdPair) (v1 v2 : List Binding) (tys : List TypeBinding) (ps qs : List Param)
     (b c : Expr) (r : Bool), G rho v1 v2 (pair_expr rho (.Forall ps b) (.Forall qs c)) →
-    A1 (.Env tys v1) ps b = some r → A2 (.Env tys v2) qs c = some r
+    A1 lvl (.Env tys v1) ps b = some r → A2 lvl (.Env tys v2) qs c = some r
 
 /-- The oracle determines the extensional equality of equivalent values alike. -/
 structure ExtRespects (O : Oracle) (P : Program) : Prop where
-  ext_equal : ∀ a a' b b', EV a a' → EV b b' → O.Det (.ext_equal P lvl a b) (O.ext_equal P lvl a b) →
+  ext_equal : ∀ lvl a a' b b', EV a a' → EV b b' → O.Det (.ext_equal P lvl a b) (O.ext_equal P lvl a b) →
     O.Det (.ext_equal P lvl a' b') (O.ext_equal P lvl a' b') ∧ O.ext_equal P lvl a' b' = O.ext_equal P lvl a b
 
 /-- The oracle decides the types of the parameters of matching quantifiers alike, in
 environments that give equivalent values to the variables that the match pairs. -/
 def TypesRespect (O : Oracle) (P : Program) : Prop :=
-  ∀ (penv1 penv2 : Env) (ps qs : List Param) (vs : List Value),
+  ∀ (lvl : Int) (penv1 penv2 : Env) (ps qs : List Param) (vs : List Value),
     EV (.PropV (.Forall ps (.BooleanLiteral true)) penv1)
       (.PropV (.Forall qs (.BooleanLiteral true)) penv2) →
     (O.WF (.params_have_types P lvl penv1 vs ps) → O.WF (.params_have_types P lvl penv2 vs qs)) ∧
@@ -136,8 +136,8 @@ theorem ext_mem_rl {O : Oracle} {P : Program} (hX : ExtRespects O P) {a a' : Val
   | _ :: _, [], h, _ => by simp [EVs] at h
   | x :: xs, y :: ys, h, hd => by
     simp only [EVs, values_cons, Bool.and_eq_true] at h
-    unfold ExtMemDet at hd lvl
-    have h1 := hX.ext_equal a a' x y ha h.1 (hd x List.mem_cons_self)
+    unfold ExtMemDet at hd
+    have h1 := hX.ext_equal _ a a' x y ha h.1 (hd x List.mem_cons_self)
     have h2 := ext_mem_rl hX ha xs ys h.2 (by
       unfold ExtMemDet; exact fun z hz => hd z (List.mem_cons_of_mem _ hz))
     refine ⟨?_, ?_⟩
@@ -156,7 +156,7 @@ theorem ext_sub_rl {O : Oracle} {P : Program} (hX : ExtRespects O P) {ys ys' : L
   | _ :: _, [], h, _ => by simp [EVs] at h
   | x :: xs, x' :: xs', h, hd => by
     simp only [EVs, values_cons, Bool.and_eq_true] at h
-    unfold ExtSubDet at hd lvl
+    unfold ExtSubDet at hd
     have h1 := ext_mem_rl hX h.1 ys ys' hy (hd x List.mem_cons_self)
     have h2 := ext_sub_rl hX hy xs xs' h.2 (by
       unfold ExtSubDet; exact fun z hz => hd z (List.mem_cons_of_mem _ hz))
@@ -549,6 +549,7 @@ macro "feqv_auto" : tactic => `(tactic| repeat' (first
   | (rl_step (rl_rm fih_sub) with b' hb; subst hb)
   | (rl_step (rl_string fih_sub) with b' hb; subst hb)
   | (rl_step fihT_sub with b' hb; subst hb)
+  | (rl_step (hlow (by omega) _ _ _ _ _ _ _ (by assumption)) with b' hb; subst hb)
   | rl_step (rl_set fih_sub) with w hw
   | rl_step (rl_bag fih_sub) with w hw
   | rl_step (rl_list _ _ fih_list (by assumption)) with ws hws
@@ -627,7 +628,11 @@ macro "fprop_case" : tactic => `(tactic| (
 set_option maxHeartbeats 8000000 in
 /-- Evaluation with the fuel `n` gives related results to matching expressions, and they hold or
 fail alike, given that they do with the fuel `n - 1`. -/
-theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
+theorem feval_step
+    (hlow : 0 < lvl → ∀ (m : Int) (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
+      (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
+      RL Eq (ftruthA A1 Gr O P (lvl - 1) m (.Env tys v1) e) (ftruthA A2 Gr O P (lvl - 1) m (.Env tys v2) f)) :
+    ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
     (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
     RL EV (fevalA A1 Gr O P lvl n (.Env tys v1) e) (fevalA A2 Gr O P lvl n (.Env tys v2) f) ∧
     RL Eq (ftruthA A1 Gr O P lvl n (.Env tys v1) e) (ftruthA A2 Gr O P lvl n (.Env tys v2) f) := by
@@ -911,17 +916,17 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
         have h0 := h
         ftruth_pre
         rename_i qs c
-        cases hA1 : A1 (.Env tys v1) ps b with
+        cases hA1 : A1 lvl (.Env tys v1) ps b with
         | none => exact Or.inl rfl
         | some r =>
-          rw [hA rho v1 v2 tys ps qs b c r h0 hA1]
+          rw [hA lvl rho v1 v2 tys ps qs b c r h0 hA1]
           exact Or.inr rfl
       case ExtEquals l r =>
         ftruth_pre
         rl_step' (ih l (by omega) _ _ _ _ _ h.1) with a a' ha
         rl_step' (ih r (by omega) _ _ _ _ _ h.2) with b b' hb
         by_cases hd : O.Det (.ext_equal P lvl a b) (O.ext_equal P lvl a b)
-        · obtain ⟨hd', he⟩ := hX.ext_equal a a' b b' ha hb hd
+        · obtain ⟨hd', he⟩ := hX.ext_equal _ a a' b b' ha hb hd
           rw [dif_pos hd, dif_pos hd', he]
           exact Or.inr rfl
         · rw [dif_neg hd]
@@ -992,13 +997,37 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
 end
 
 theorem feval_respects_k {A1 A2 : Asm} {Gr : Graph} {O : Oracle} {P : Program}
-    (hR : O.Respects) (hG : GraphRespects Gr) (hA : AsmRespects A1 A2) (hX : ExtRespects O P) :
+    (hR : O.Respects) (hG : GraphRespects Gr) (hA : AsmRespects A1 A2) (hX : ExtRespects O P)
+    (hlow : 0 < lvl → ∀ (m : Int) (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
+      (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
+      RL Eq (ftruthA A1 Gr O P (lvl - 1) m (.Env tys v1) e) (ftruthA A2 Gr O P (lvl - 1) m (.Env tys v2) f)) :
     ∀ (k : Nat) (n : Int), n.toNat ≤ k → ∀ (e f : Expr) (rho : List IdPair)
       (v1 v2 : List Binding) (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
       RL EV (fevalA A1 Gr O P lvl n (.Env tys v1) e) (fevalA A2 Gr O P lvl n (.Env tys v2) f) ∧
       RL Eq (ftruthA A1 Gr O P lvl n (.Env tys v1) e) (ftruthA A2 Gr O P lvl n (.Env tys v2) f)
-  | 0, _, _ => feval_step hR hG hA hX fun h => absurd h (by omega)
-  | k + 1, n, _ => feval_step hR hG hA hX fun _ => feval_respects_k hR hG hA hX k (n - 1) (by omega)
+  | 0, _, _ => feval_step hR hG hA hX (fun h => absurd h (by omega)) hlow
+  | k + 1, n, _ => feval_step hR hG hA hX (fun _ => feval_respects_k hR hG hA hX hlow k (n - 1) (by omega)) hlow
+
+/-- Matching expressions have equivalent results and hold or fail alike, at every level and
+fuel: by induction on the level. -/
+theorem feval_respects_lvl {A1 A2 : Asm} {Gr : Graph} {O : Oracle} {P : Program}
+    (hR : O.Respects) (hG : GraphRespects Gr) (hA : AsmRespects A1 A2) (hX : ExtRespects O P) :
+    ∀ (j : Nat) (l : Int), l.toNat ≤ j → ∀ (n : Int) (e f : Expr) (rho : List IdPair)
+      (v1 v2 : List Binding) (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
+      RL EV (fevalA A1 Gr O P l n (.Env tys v1) e) (fevalA A2 Gr O P l n (.Env tys v2) f) ∧
+      RL Eq (ftruthA A1 Gr O P l n (.Env tys v1) e) (ftruthA A2 Gr O P l n (.Env tys v2) f)
+  | 0, _, hl, n => feval_respects_k hR hG hA hX (fun h => absurd h (by omega)) _ n (Nat.le_refl _)
+  | j + 1, _, hl, n => feval_respects_k hR hG hA hX
+      (fun _ m e f rho v1 v2 tys hm => (feval_respects_lvl hR hG hA hX j _ (by omega) m e f rho v1 v2 tys hm).2)
+      _ n (Nat.le_refl _)
+
+theorem feval_respects {A1 A2 : Asm} {Gr : Graph} {O : Oracle} {P : Program}
+    (hR : O.Respects) (hG : GraphRespects Gr) (hA : AsmRespects A1 A2) (hX : ExtRespects O P)
+    (l n : Int) : ∀ (e f : Expr) (rho : List IdPair)
+      (v1 v2 : List Binding) (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
+      RL EV (fevalA A1 Gr O P l n (.Env tys v1) e) (fevalA A2 Gr O P l n (.Env tys v2) f) ∧
+      RL Eq (ftruthA A1 Gr O P l n (.Env tys v1) e) (ftruthA A2 Gr O P l n (.Env tys v2) f) :=
+  feval_respects_lvl hR hG hA hX _ l (Nat.le_refl _) n
 
 /-- Equivalent closures have equivalent results on equivalent arguments, or the first is out of
 fuel. -/
@@ -1007,7 +1036,7 @@ theorem fapply_respects {A1 A2 : Asm} {Gr : Graph} {O : Oracle} {P : Program}
     (n : Int) {f g : Value} {vs ws : List Value} (hf : EV f g) (hv : EVs vs ws) :
     RL EV (fapplyA A1 Gr O P lvl n f vs) (fapplyA A2 Gr O P lvl n g ws) :=
   fapply_rl (fun _ e f rho v1 v2 tys hm =>
-    (feval_respects_k hR hG hA hX _ (n - 1) (Nat.le_refl _) e f rho v1 v2 tys hm).1) hf hv
+    (feval_respects hR hG hA hX lvl (n - 1) e f rho v1 v2 tys hm).1) hf hv
 
 /-! ## The truth of quantifiers -/
 
@@ -1037,9 +1066,9 @@ theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
     ∀ d : Depth, AsmRespects (asmD Gr O P d) (asmC Gr O P) := by
   intro d
   induction d with
-  | zero => intro rho v1 v2 tys ps qs b c r _ hr; simp [asmD] at hr
+  | zero => intro lvl rho v1 v2 tys ps qs b c r _ hr; simp [asmD] at hr
   | node g ih =>
-    intro rho v1 v2 tys ps qs b c r hm hr
+    intro lvl rho v1 v2 tys ps qs b c r hm hr
     have hcase := asmD_node_inv hr
     have hPv := params_ev tys hm
     have hEM : Inox.QEquiv.EnvM (fun rho => pair_params rho ps qs)
@@ -1050,10 +1079,10 @@ theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
     have hSQ : ∀ vs, Inox.QEquiv.SQ
         (.params_have_types P lvl (capture (.Env tys v1) (.Forall ps (.BooleanLiteral true))) vs ps)
         (.params_have_types P lvl (capture (.Env tys v2) (.Forall qs (.BooleanLiteral true))) vs qs) :=
-      fun vs => .inr (.step (.params_have_types (values_refl' vs) lvl hEM))
+      fun vs => .inr (.step (.params_have_types (values_refl' vs) hEM))
     -- the instances of the quantifiers at the same values
-    have hinst : ∀ vs m r', ftinstanceA (asmD Gr O P (g (capture (.Env tys v1) (.Forall ps b)) ps b vs))
-        Gr O P m (capture (.Env tys v1) (.Forall ps b)) ps vs b = .Ok r' →
+    have hinst : ∀ vs m r', ftinstanceA (asmD Gr O P (g lvl (capture (.Env tys v1) (.Forall ps b)) ps b vs))
+        Gr O P lvl m (capture (.Env tys v1) (.Forall ps b)) ps vs b = .Ok r' →
         ftinstance Gr O P lvl m (capture (.Env tys v2) (.Forall qs c)) qs vs c = .Ok r' := by
       intro vs m r' hi
       have hEv := prop_ev tys hm
@@ -1070,9 +1099,9 @@ theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
           dsimp only at hi ⊢
           have hrel := ((Rel.of_captures hc).binds ps qs vs vs bs bs' hb hb'
             (values_refl' vs)).right
-          have := (feval_respects_k hR hG
-            (ih (.Env tys (sort_bindings (trim_vars (.Forall ps b) [] v1))) ps b vs)
-            hX _ m (Nat.le_refl _) b c _ _ _ tys ⟨ys, hys, hrel⟩).2
+          have := (feval_respects hR hG
+            (ih lvl (.Env tys (sort_bindings (trim_vars (.Forall ps b) [] v1))) ps b vs)
+            hX lvl m b c _ _ _ tys ⟨ys, hys, hrel⟩).2
           obtain ⟨r'', hs, rfl⟩ := this.ok hi
           exact hs
         · omega
@@ -1081,7 +1110,7 @@ theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
     · refine (asmC_false_iff hO).2 ⟨vs, ?_, ?_, m, hinst vs m false hi⟩
       · obtain ⟨β, hdet⟩ := hwf
         exact ⟨β, hdet.inv (Inox.QEquiv.rhs_sq hO.toSoundRest hR) (hSQ vs)⟩
-      · rw [← (hT _ _ ps qs vs hPv).2]; exact hpt
+      · rw [← (hT _ _ _ ps qs vs hPv).2]; exact hpt
     · refine (asmC_true_iff hO).2 fun vs hpt2 => ?_
       have hpt1 : O.WFC (.params_have_types P lvl
           (capture (.Env tys v1) (.Forall ps (.BooleanLiteral true))) vs ps) →
@@ -1091,7 +1120,7 @@ theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
         have hw2 : O.WFC (.params_have_types P lvl
             (capture (.Env tys v2) (.Forall qs (.BooleanLiteral true))) vs qs) :=
           ⟨β, hdet.inv (Inox.QEquiv.rhs_sq hO.toSoundRest hR) (hSQ vs)⟩
-        rw [(hT _ _ ps qs vs hPv).2]
+        rw [(hT _ _ _ ps qs vs hPv).2]
         exact hpt2 hw2
       obtain ⟨m, hm'⟩ := ht vs hpt1
       exact ⟨m, hinst vs m true hm'⟩
@@ -1099,7 +1128,7 @@ theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
 /-- The truth of quantifiers says the same of matching quantifiers. -/
 theorem asmC_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
     (hX : ExtRespects O P) (hT : TypesRespect O P) : AsmRespects (asmC Gr O P) (asmC Gr O P) :=
-  asmD_respects hO hR hG hX hT (dstar Gr O P lvl)
+  asmD_respects hO hR hG hX hT (dstar Gr O P)
 
 end
 

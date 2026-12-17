@@ -235,7 +235,7 @@ theorem predEq0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, (sigOf e).prop = true → PredEq G P D S e)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {qs : List Expr}
     (hQ : ∀ q ∈ qs, PTy D S true Γ q ∧ ∃ n, ftruth G O P lvl n env q = .Ok true)
-    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M)
+    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P lvl D S m M)
     (hpc : ∀ m, PCallsOk G O P D S m M) (hV : VarsOk D Γ env M) {fresh : List Step}
     (hfr : ∀ st ∈ fresh, ∀ t ∈ st.clauses, __smtx_model_eval M (__eo_to_smt t) = .Boolean true)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {lhs rhs : SmtTerm}
@@ -307,7 +307,7 @@ theorem predEq_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, (sigOf e).prop = true → PredEq G P D S e)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {qs : List Expr}
     (hQ : ∀ q ∈ qs, PTy D S true Γ q ∧ ∃ n, ftruth G O P lvl n env q = .Ok true)
-    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M)
+    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P lvl D S m M)
     (hpc : ∀ m, PCallsOk G O P D S m M) (hV : VarsOk D Γ env M) {fresh : List Step}
     (hfr : ∀ st ∈ fresh, ∀ t ∈ st.clauses, __smtx_model_eval M (__eo_to_smt t) = .Boolean true)
     {φ : SmtTerm} (h : predEq D S Γ eqs qs fresh φ = true) :
