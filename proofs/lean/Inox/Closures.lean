@@ -140,12 +140,6 @@ theorem subset_left (hO : O.Sound) : ∀ {xs xs' : List Value}, Sames O P xs xs'
     rw [hO.subset, hO.subset]
     simp only [contains_elem hO h ys, subset_left hO hs ys]
 
-theorem apply_stuck {f : Value} (hf : ∀ ps b e, f ≠ .ClosureV ps b e) (fuel : Int)
-    (vs : List Value) : fapply noGraph O P fuel f vs = .Stuck := by
-  cases f with
-  | ClosureV ps b e => exact absurd rfl (hf ps b e)
-  | _ => unfold fapplyA; rfl
-
 theorem same_adt (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {c : Id} {tps : List Ty}
     {vs vs' : List Value} (h : Sames O P vs vs') :
     Same O P (.ADTV c tps vs) (.ADTV c tps vs') := by
@@ -257,13 +251,6 @@ def RefinesX (Fs : List Fact) (t t' : Expr) : Prop :=
 theorem refinesX_of {Fs : List Fact} {t t' : Expr} (h : Refines O P Fs t t') :
     RefinesX (O := O) (P := P) Fs t t' :=
   fun fuel env v hF hv => ⟨v, h fuel env v hF hv, .refl v⟩
-
-theorem refinesX_trans {Fs : List Fact} {a b c : Expr} (h1 : RefinesX (O := O) (P := P) Fs a b)
-    (h2 : RefinesX (O := O) (P := P) Fs b c) : RefinesX (O := O) (P := P) Fs a c := by
-  intro fuel env v hF hv
-  obtain ⟨v1, hv1, he1⟩ := h1 fuel env v hF hv
-  obtain ⟨v2, hv2, he2⟩ := h2 fuel env v1 hF hv1
-  exact ⟨v2, hv2, ext_trans he1 he2⟩
 
 /-- The variables of `G` have values related to those of their expressions. -/
 def GHolds (G : List (Id × Expr)) (fuel : Int) (env : Env) : Prop :=
@@ -812,7 +799,6 @@ theorem msubst_list {σ : List (Id × Expr)} {n : Nat} {fuel : Int} {env env' : 
     · rw [feval_andA, feval_andA, feval_boolA, feval_boolA, hae, h2]
     · rw [feval_orA, feval_orA, feval_boolA, feval_boolA, hae, h3]
 
-
 /-- Where each variable that `σ` substitutes has in `env'` the value that its substitute has in
 `env`, an expression has in `env'` the value of its substitution in `env`. -/
 theorem msubst_eval {σ : List (Id × Expr)} {fuel : Int} {env env' : Env}
@@ -1162,27 +1148,6 @@ theorem memberCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Constr
     | _ => rw [ha] at hv; cases hv
   · cases h
 
-theorem construct_noinv (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
-    {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
-    (hP : P = .Program fns cs ss is eqm ft) {c : Id} (h : noInvCtor cs ss c = true) (fuel : Int)
-    (env : Env) (vs : List Value) : fconstruct noGraph O P fuel env c [] vs = .Ok (.ADTV c [] vs) := by
-  subst hP
-  unfold noInvCtor at h
-  cases hc : lookup_ctor cs c with
-  | Ok k =>
-    obtain ⟨_, s, _⟩ := k
-    rw [hc] at h
-    simp only at h
-    cases hs : lookup_sort ss s with
-    | Ok srt =>
-      rw [hs] at h
-      obtain ⟨_, _, inv, _⟩ := srt
-      cases inv
-      · simp [fconstructA, hc, hs, hO.resolve_all]
-      · simp at h
-    | _ => rw [hs] at h; cases h
-  | _ => rw [hc] at h; cases h
-
 theorem construct_noinv' (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
     (hP : P = .Program fns cs ss is eqm ft) {c : Id} (h : noInvCtor cs ss c = true) {tps : List Ty}
@@ -1255,7 +1220,6 @@ theorem vfs_ext {σ : List (Id × Expr)} {cs : List Constructor} {ss : List ADTS
     | _ => rw [he] at h; cases h
   | [], _ :: _, _, hlen, _, _ => by simp at hlen
   | _ :: _, [], _, hlen, _, _ => by simp at hlen
-
 
 theorem vf_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort}
@@ -3473,13 +3437,6 @@ def stepsApplyX (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) 
   | [], e => some e
   | s0 :: steps, e => (stepX cs ss fns fe Fs e s0).bind (stepsApplyX cs ss fns fe Fs steps)
 
-/-- `e` after the steps of `ss` that hold, each where those before it that hold have been
-taken. -/
-def stepsPartialX (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : Bool)
-    (Fs : List Fact) : List Step → Expr → Expr
-  | [], e => e
-  | s0 :: steps, e => stepsPartialX cs ss fns fe Fs steps ((stepX cs ss fns fe Fs e s0).getD e)
-
 /-- A step that holds at a position refines the expression that it starts from, up to
 closures. -/
 theorem stepV_refines {O : Oracle} {P : Program} {fns : List FunDef}
@@ -3576,23 +3533,6 @@ theorem stepsApplyX_refines {O : Oracle} {P : Program} {fns : List FunDef}
     obtain ⟨e1, h1, h2⟩ := Option.bind_eq_some_iff.mp h
     exact refinesT_trans hO (stepX_refines hO hTW hP hfe Fs s0 e e1 h1)
       (stepsApplyX_refines hO hTW hP hfe Fs steps e1 e' h2)
-
-/-- The steps of a simplification that hold refine the expression that they start from as a
-proposition. -/
-theorem stepsPartialX_refines {O : Oracle} {P : Program} {fns : List FunDef}
-    {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
-    (hfe : fe = false → funEq P = false) (Fs : List Fact) :
-    ∀ (steps : List Step) (e : Expr),
-      RefinesT O P Fs e (stepsPartialX cs ss fns fe Fs steps e)
-  | [], e => refinesT_refl
-  | s0 :: steps, e => by
-    simp only [stepsPartialX]
-    refine refinesT_trans hO ?_ (stepsPartialX_refines hO hTW hP hfe Fs steps _)
-    cases h : stepX cs ss fns fe Fs e s0 with
-    | none => exact refinesT_refl
-    | some e1 => exact stepX_refines hO hTW hP hfe Fs s0 e e1 h
 
 /-- Whether `e` never evaluates to `true` (`never` is `true`) or never to `false`, `n` deep: a
 literal, a negation of one that never has the other value, an assumption of one that doesn't, a

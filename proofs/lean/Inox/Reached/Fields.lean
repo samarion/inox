@@ -413,10 +413,6 @@ def cover0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     instE := Std.HashSet.ofList (((substitutedE r ++ foldedE r).filter fun q =>
       decide (__eo_to_smt q.2.2 = q.2.1) && p.instQuery D S Γ qs Qs R typed q.2.2).map (·.1)) }
 
-theorem reachedCovered0T_eq_cover (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
-    (typed : Bool) (Ra : List AppRef) (Ls Lc : List Equation) :
-    reachedCovered0T r R Rr typed Ra Ls Lc = (cover0T r R Rr typed Ra Ls Lc).covers := rfl
-
 /-- `guardedSubst`, given what the entailment computes from the clauses alone. -/
 def guardedSubstC (fresh : List Step) (e : EntailCache) : Term → Bool
   | .Apply (.Apply (.UOp .imp) g) φ =>

@@ -304,55 +304,6 @@ theorem kindTys_fn {R : Inox.Joined.InputRead} {L : Inox.Joined.Link} {h : Id} {
 variable {G : Graph} {Pq : Program} {D : List Data} {Sq : List Sig} {Γq : List (Id × Ty)}
   {env' : Env} {R : Inox.Joined.InputRead} {L : Inox.Joined.Link}
 
-/-- `hEqP` of `plow_sound` for the kinds of `fkL`. -/
-theorem extP_fkL (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {k : LK} {v w v' w' : Value} {a b a' b' : Expr}
-    {m : Int} (hf : fkL R L D Sq Γq a a' k = true)
-    (hv : RelK O P (kindTys R L) k v v') (hw : RelK O P (kindTys R L) k w w')
-    (h : O.ext_equal P v w = true) (ha : feval G O Pq m env' a' = .Ok v')
-    (hb : feval G O Pq m env' b' = .Ok w') : PH O G Pq D Sq Γq env' m (.Equals a' b') := by
-  have he := relK_eq hO hEC hE hv hw h
-  subst he
-  obtain ⟨x, y, Ts, U, rfl, rfl, -, -, -, -, -, hk⟩ := fkL_spec hf
-  rcases hk with ⟨h, n, rfl, hT⟩ | ⟨g, rfl⟩
-  · refine ⟨.fnEq hT ha hb rfl, fun h1 _ => ?_⟩
-    simp only [hasFnEq] at h1
-    rw [hT] at h1; cases h1
-  · obtain ⟨rfl, -⟩ := hv
-    have := feval_equals_int hO ha hb
-    simp only [decide_true] at this
-    exact ⟨.bool this, fun _ _ => this⟩
-
-/-- `hEqN` of `plow_sound` for the kinds of `fkL`. -/
-theorem extN_fkL (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {k k' : LK} {v w v' w' : Value}
-    {a b a' b' : Expr} {m : Int} (hf : fkL R L D Sq Γq a a' k = true)
-    (hf' : fkL R L D Sq Γq b b' k' = true) (hc : extCompat k k' = true)
-    (hv : RelK O P (kindTys R L) k v v') (hw : RelK O P (kindTys R L) k' w w')
-    (h : O.ext_equal P v w = false) (ha : feval G O Pq m env' a' = .Ok v')
-    (hb : feval G O Pq m env' b' = .Ok w') : NF O G Pq D Sq Γq env' m (.Equals a' b') := by
-  obtain ⟨x, y, Ts, U, rfl, rfl, -, -, -, -, -, hk⟩ := fkL_spec hf
-  obtain ⟨x', y', Ts', U', rfl, rfl, -, -, -, -, -, hk'⟩ := fkL_spec hf'
-  obtain ⟨rfl, hv⟩ := hv
-  obtain ⟨rfl, hw⟩ := hw
-  rcases hk with ⟨h1, n, rfl, hT⟩ | ⟨g, rfl⟩ <;> rcases hk' with ⟨h2, n', rfl, hT'⟩ | ⟨g', rfl⟩
-  · refine ⟨.fnEq hT ha hb (trV_mkClo_ne ?_), fun h1 _ => ?_⟩
-    · rintro ⟨rfl, hj⟩
-      rw [ext_of_lamCode_eq hO hEC hE hv (kindTys_fn (n := n') (n' := n) ▸ hw) hj] at h
-      cases h
-    · simp only [hasFnEq] at h1
-      rw [hT] at h1; cases h1
-  · simp [extCompat, LK.eqB] at hc
-  · simp [extCompat, LK.eqB] at hc
-  · have hg : g = g' := by simpa [extCompat, LK.eqB] using hc
-    subst hg
-    have := feval_equals_int hO ha hb
-    have hne : decide (lamCode O P v = lamCode O P w) = false := by
-      rw [decide_eq_false_iff_not]
-      intro hj
-      rw [ext_of_lamCode_eq hO hEC hE hv hw hj] at h
-      cases h
-    simp only [hne] at this
-    exact ⟨.bool this, fun _ _ => this⟩
-
 /-- The operands of `fkA`: variables of `fkL`, or lambdas of `fkLam` and `fkLamC`, at a kind
 `.fn` of a type of function values of the query, or at a kind `.code`. -/
 theorem fkA_kind {k : LK} {a a' : Expr} (hf : fkA R L D Sq Γq a a' k = true) :

@@ -441,13 +441,6 @@ theorem ftruth_off {X : List Id} {e : Expr} (h : offX X e = true) {tys : List Ty
   (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 e (Nat.lt_succ_self _) n tys _ _
     (agree_off h bs vars hk)
 
-/-- An expression in which no variable of `X` is free has the same result with bindings of `X`
-in front of the environment. -/
-theorem feval_off {X : List Id} {e : Expr} (h : offX X e = true) {tys : List TypeBinding}
-    (bs vars : List Binding) (hk : ∀ x ∈ Inox.Scoped.bkeys bs, x ∈ X) (n : Int) :
-    feval G O P n (.Env tys (append_env bs vars)) e = feval G O P n (.Env tys vars) e :=
-  Inox.FLocal.feval_local (agree_off h bs vars hk) n
-
 /-- `drop-variables`: a quantifier over parameters whose types have values, of a body that doesn't
 read them, is its body. -/
 def dropCheck (_ : List Fact) (t t' : Expr) : Bool :=

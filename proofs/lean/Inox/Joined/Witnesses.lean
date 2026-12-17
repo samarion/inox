@@ -33,12 +33,6 @@ def ewitKind : Ty → Option LK
   | .ADTType _ tps => if closedTys tps then some .any else none
   | T => witKind T
 
-theorem ewitKind_of {T : Ty} {k : LK} (h : witKind T = some k) : ewitKind T = some k := by
-  unfold ewitKind
-  split
-  · simp [witKind] at h
-  · exact h
-
 /-- The kinds of the components of a tuple that a variable of the query may witness. -/
 def witKinds : List Ty → Option (List LK)
   | [] => some []
@@ -732,13 +726,6 @@ theorem witT_spec {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.T
     obtain ⟨h1, h2⟩ := ewitKind_has (Kt := T) (Cd := Cd) hO hk ht
     exact ⟨by rw [hw]; exact ewitKind_awit hO hk ht, h1, fun hr => vk_of_vr h2 hr⟩
 
-theorem awit_witV {O : Oracle} {Q : Program} {v : Value} {T : Ty} (h : AWitV O Q v T)
-    (hT : T = .IntegerType ∨ T = .BooleanType) : WitV v T := by
-  rcases h with h | ⟨s, tps, E, rfl, _⟩ | ⟨hs, -⟩
-  · exact h
-  · rcases hT with h | h <;> cases h
-  · rcases hT with rfl | rfl <;> rcases hs with ⟨_, _, h⟩ | ⟨_, _, h⟩ <;> cases h
-
 /-- The variable `p.1` of the query is of a value that the value `p.2` of the input is lowered
 to. -/
 def WitL (K : Id → Option Id) (C : Codes) (env' : Env) (p : Id × Value) : Prop :=
@@ -1300,11 +1287,6 @@ theorem mapM_some {α β : Type} {f : α → Option β} :
 
 theorem bind_types_nil (ids : List Id) (tenv : List TypeBinding) : bind_types ids [] tenv = [] := by
   cases ids <;> rfl
-
-theorem call_nil_tenv {O : Oracle} {P : Program} (n : Int) (f : Id) (t1 t2 : List TypeBinding)
-    (vs : List Value) : call O P true n f [] t1 vs = call O P true n f [] t2 vs := by
-  unfold call
-  simp only [bind_types_nil]
 
 theorem fcall_nil_tenv {O : Oracle} {P : Program} (n : Int) (f : Id) (t1 t2 : List TypeBinding)
     (vs : List Value) : fcall noGraph O P n f [] t1 vs = fcall noGraph O P n f [] t2 vs := by

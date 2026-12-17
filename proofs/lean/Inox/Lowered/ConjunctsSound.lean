@@ -856,22 +856,6 @@ theorem lowerCEx_eval {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : En
     obtain ⟨m2, h2⟩ := lowerAsms_true hL has hcs
     exact ⟨max m1 m2, fun f hf => foldr_assume (h2 f (Int.max_le.mp hf).2) (h1 f (Int.max_le.mp hf).1)⟩
 
-/-- `lowerCEx` is true under `ftruth`, with enough fuel, where the first constraint holds and the
-typings and remaining constraints are true. -/
-theorem lowerCEx_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : Env}
-    (hL : LowSound S Γ O Ps env G P env') (hCS : TruthSound S Γ O Ps env G P env')
-    (hDS : DataTruthSound S M Γ O Ps env G P env') (hRS : RefTruthSound rf Γ O Ps env G P env')
-    (hbl : ∀ e, bl e = true → ∀ fuel, ftruth noGraph O Ps fuel env e = .Ok true →
-      feval noGraph O Ps fuel env e = .Ok (.BoolV true))
-    (hFS : FalseSound S Γ wx O Ps env G P env' X)
-    {guards cs : List Expr} {c' : Expr}
-    (hX : ∀ c ∈ cs.head?, PropIn X c)
-    (h : lowerCEx S lc M rf bn bl wx n Γ guards cs = some c')
-    (hc : ∀ c ∈ cs.head?, ∃ fuel, ftruth noGraph O Ps fuel env c = .Ok true)
-    (hcs : ∀ p ∈ guards ++ cs.tail, ∃ fuel, feval noGraph O Ps fuel env p = .Ok (.BoolV true)) :
-    ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' c' = .Ok true :=
-  (lowerCEx_eval hL hCS hDS hRS hbl hFS hX h hc hcs).imp fun _ h f hf => Inox.FMono.ftruth_of_bool (h f hf)
-
 /-- `lowers_eval` gives `LowSound`: a Boolean is a primitive value, which the lowering keeps. -/
 theorem lowSound_of_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
@@ -919,7 +903,6 @@ theorem lowSound_of_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
   have : v' = .BoolV b := vr_prim (K := S.ctors) (C := C) hvk rfl
   subst this
   exact ⟨max fuel B', fun f hm => hf f hm⟩
-
 
 /-- `lowers_truth` and `inline_truth` give `TruthSound`. -/
 theorem truthSound_of_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Ps P S) (hC : Ctors Ps P S)

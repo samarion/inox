@@ -157,29 +157,6 @@ def bodyCapSites0With (Γ : List (Id × Ty)) (specs : List BodyLamSpec) : List C
 def bodyCapSites0 (r : TermSteps) : List CapSite :=
   bodyCapSites0With (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (bodyLamSpecs r)
 
-theorem bodyLamSpecsOf_okB (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) :
-    ∀ sp ∈ bodyLamSpecsOf r D S Γ, sp.okB r D S Γ = true := by
-  intro sp hsp
-  simp only [bodyLamSpecsOf, List.mem_flatMap, List.mem_filterMap] at hsp
-  obtain ⟨fnEq, _, start, _, q, _, hq⟩ := hsp
-  split at hq
-  · simp only [List.mem_filterMap] at hq
-    obtain ⟨lamEq, _, hres⟩ := hq
-    split at hres
-    · split at hres
-      · next hok =>
-        cases hres
-        exact (Bool.and_eq_true _ _ |>.mp hok).2
-      · cases hres
-    · cases hres
-  · cases hq
-
-theorem bodyLamSpecs_okB (r : TermSteps) :
-    ∀ sp ∈ bodyLamSpecs r,
-      sp.okB r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) = true :=
-  bodyLamSpecsOf_okB r (dataOf r) (sigsR r)
-    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-
 /-! ## Invariance of `lamCapI` in `site.env` -/
 
 /-- Two `CapSite` records agree on every syntactic field used by `lamCapI` (ignoring `site.env`). -/
@@ -253,24 +230,6 @@ theorem lamCapI_skel_eq (r : TermSteps) (D : List Data) (S : List Sig)
     dsimp only
     simp only [hany]
   simp only [lamCapI, hunfold, hfails, heqExt, heqInt, hne]
-
-theorem bodyCapSites_skel_for₂ (Γ : List (Id × Ty)) :
-    ∀ {specs : List BodyLamSpec} {envs : List Env},
-      envs.length = specs.length →
-      List.Forall₂ CapSkel
-        (List.zipWith (fun sp env => sp.toCapSite Γ env) specs envs)
-        (bodyCapSites0With Γ specs)
-  | [], [], _ => .nil
-  | _ :: sps, _ :: envs, hlen =>
-    .cons ⟨rfl, rfl, rfl, rfl⟩
-      (bodyCapSites_skel_for₂ Γ (by simp only [List.length_cons] at hlen; omega))
-
-theorem lamCapI_bodyCapSites_eq (r : TermSteps) (D : List Data) (S : List Sig)
-    (Γ : List (Id × Ty)) {specs : List BodyLamSpec} {envs : List Env}
-    (hlen : envs.length = specs.length) (t : Term) :
-    lamCapI r D S (List.zipWith (fun sp env => sp.toCapSite Γ env) specs envs) t =
-      lamCapI r D S (bodyCapSites0With Γ specs) t :=
-  lamCapI_skel_eq r D S (bodyCapSites_skel_for₂ Γ hlen) t
 
 /-! ## Semantic environments and `CapVarsOk` under `Intended` -/
 

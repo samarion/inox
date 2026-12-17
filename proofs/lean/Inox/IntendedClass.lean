@@ -68,11 +68,6 @@ theorem Oracle.intended_respects : Oracle.intended.Respects :=
   ⟨Oracle.base_respects.value_eq, Oracle.base_respects.set_contains, Oracle.base_respects.subset,
     Oracle.base_respects.bag_get, Oracle.base_respects.map_get, Oracle.intended_respects_assumption⟩
 
-/-- An oracle has the three properties that the theorems take of theirs. -/
-theorem Oracle.exists_sound_respects :
-    ∃ O : Oracle, O.Sound ∧ O.Respects ∧ ∀ P, O.TypingWF P :=
-  ⟨_, Oracle.intended_sound, Oracle.intended_respects, Oracle.intended_typingWF⟩
-
 /-- A sound oracle gives each well-founded question the answer of the oracle of the semantics. -/
 theorem Oracle.Sound.answer_intended {O : Oracle} (hO : O.Sound) {q : Question} (hq : O.WF q) :
     O.answer q = Oracle.intended.answer q := by

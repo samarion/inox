@@ -159,7 +159,6 @@ theorem construct_agree (h : O.AgreeTo O' n)
   rw [construct, construct]
   simp only [h.resolve_all, call_agree hpred]
 
-
 theorem eval_list_agree : ∀ (es : List Expr), (∀ e ∈ es, ∀ env, eval O P false n env e = eval O' P false n env e) →
     ∀ env, eval_list O P false n env es = eval_list O' P false n env es
   | [], _, env => by rw [eval_list, eval_list]
@@ -582,7 +581,6 @@ def veq (P : Program) (ce : Id → List Ty → List Value → Result Value) (a b
     Result Bool :=
   veqN P ce (μ a b + 1) a b
 
-
 /-! ### The equality compares the values that the compared values hold -/
 
 theorem mapGet_size (eq : Value → Value → Result Bool) {k d r : Value} :
@@ -710,7 +708,6 @@ theorem veq_eq (P : Program) (ce : Id → List Ty → List Value → Result Valu
   intro x y hx hy
   exact veqN_stable P ce _ x y (Nat.lt_succ_self _) _ (by unfold μ at *; omega)
 
-
 /-! ### The resolution of type parameters
 
 A type parameter is resolved in the environment of its binding, which is part of the
@@ -772,7 +769,6 @@ def resolveP (tenv : List TypeBinding) (ps : List Param) : List Param :=
 termination_by (sizeOf tenv, sizeOf ps)
 decreasing_by all_goals (apply Prod.Lex.right; simp; omega)
 end
-
 
 /-! ### The oracles of the custom equalities -/
 
@@ -916,7 +912,6 @@ theorem Oracle.base_soundRest : Oracle.base.SoundRest where
     rcases ts with _ | ⟨t, rest⟩ <;> rfl
 
 namespace Intended
-
 
 /-! ## The oracle of the semantics answers alike on equivalent values -/
 
@@ -1250,33 +1245,12 @@ theorem equiv_chain_trans {a b c : Value} {vs ws : List Value} (h1 : equiv_chain
     simp only [equiv_chain, List.cons_append, Bool.and_eq_true] at h1 ⊢
     exact ⟨h1.1, ih h1.2⟩
 
-/-- A chain of equivalences read backwards. -/
-theorem equiv_chain_symm {a b : Value} {vs : List Value} (h : equiv_chain a vs b = true) :
-    ∃ ws, equiv_chain b ws a = true := by
-  induction vs generalizing a with
-  | nil => exact ⟨[], by simp only [equiv_chain, Bool.or_eq_true] at h ⊢; exact h.symm⟩
-  | cons u rest ih =>
-    simp only [equiv_chain, Bool.and_eq_true] at h
-    obtain ⟨ws, hw⟩ := ih h.2
-    refine ⟨ws ++ [u], ?_⟩
-    exact equiv_chain_trans hw (by simp only [equiv_chain, Bool.or_eq_true] at h ⊢; exact h.1.symm)
-
 /-- The propositions of a class: those that a chain joins to it. -/
 theorem equiv_chain_class {a b : Value} (hab : equiv_value a b = true) (c : Value) :
     (∃ vs, equiv_chain a vs c = true) ↔ (∃ vs, equiv_chain b vs c = true) := by
   have hba : equiv_chain b [] a = true := by simp [equiv_chain, hab]
   have hab' : equiv_chain a [] b = true := by simp [equiv_chain, hab]
   exact ⟨fun ⟨_, h⟩ => ⟨_, equiv_chain_trans hba h⟩, fun ⟨_, h⟩ => ⟨_, equiv_chain_trans hab' h⟩⟩
-
-/-- Questions with the same definitions are given the same answer by determination. -/
-theorem Oracle.detAnswer_of_rhs {O : Oracle} {q q' : Question}
-    (e : ∀ qa, O.rhsWith qa q' = O.rhsWith qa q) : O.detAnswer q' = O.detAnswer q := by
-  by_cases h : ∃ β, O.Det q β
-  · obtain ⟨β, hb⟩ := h
-    rw [Oracle.detAnswer_eq hb, Oracle.detAnswer_eq (hb.of_rhs e)]
-  · have h' : ¬∃ β, O.Det q' β := fun ⟨β, hb⟩ => h ⟨β, hb.of_rhs fun qa => (e qa).symm⟩
-    unfold Oracle.detAnswer
-    rw [dif_neg h, dif_neg h']
 
 namespace Intended
 

@@ -56,7 +56,6 @@ theorem mem_of_lookup {β : Type} : ∀ {l : List (Id × β)} {c : Id} {v : β},
       simp only [List.lookup, hb] at h
       exact List.mem_cons_of_mem _ (mem_of_lookup h)
 
-
 theorem plus_args {a b v : Value} (h : arith_plus a b = .Ok v) :
     IsPrim a = true ∧ IsPrim b = true := by
   cases a <;> cases b <;> simp_all [arith_plus, IsPrim]
@@ -91,11 +90,6 @@ theorem lt_args {a b : Value} {r : Bool} (h : arith_lt a b = .Ok r) :
 theorem le_args {a b : Value} {r : Bool} (h : arith_le a b = .Ok r) :
     IsPrim a = true ∧ IsPrim b = true := by
   cases a <;> cases b <;> simp_all [arith_le, arith_lt, IsPrim]
-
-theorem vrs_length {K : Id → Option Id} : ∀ {vs vs' : List Value}, VRs K C vs vs' →
-    vs.length = vs'.length
-  | _, _, .nil => rfl
-  | _, _, .cons _ hs => by simp [vrs_length hs]
 
 /-- The component of index `i` of values that are related is related to that of the others. -/
 theorem nth_vrs {K : Id → Option Id} : ∀ {vs vs' : List Value} {i : Int} {v : Value},

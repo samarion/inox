@@ -430,11 +430,6 @@ theorem envm_closed {m m' : List IdPair → Option (List IdPair)} {e1 e2 : Env} 
   obtain ⟨tys, v1, v2, rho, rfl, rfl, xs, -, hrel⟩ := h
   exact ⟨tys, v1, v2, rho, rfl, rfl, [], hc rho, hrel.mono fun _ h => by cases h⟩
 
-theorem senv_of_envm {m : List IdPair → Option (List IdPair)} {e1 e2 : Env} (h : EnvM m e1 e2) :
-    SEnv m e1 e2 := by
-  obtain ⟨tys, v1, v2, rho, rfl, rfl, xs, hx, -⟩ := h
-  exact ⟨tys, v1, v2, rho, xs, rfl, rfl, hx⟩
-
 set_option hygiene false in
 /-- A scalar value is the same on both sides and of no compound shape. -/
 macro "scalar_tac" : tactic => `(tactic| (rename_i v0 hsc; cases v0 <;> (try simp [scalar] at hsc) <;> rfl))
@@ -541,14 +536,6 @@ theorem ok2_exists_iff {r1 s1 r2 s2 : Int → Result Value} (h1 : ∀ n, RR EV (
     obtain ⟨b, hb, hbb⟩ := rr_ok_rev (h2 n) hb'
     exact ⟨n, a, b, ⟨ha, hb⟩, (hp _ _ _ _ haa hbb).2 hp1⟩
 
-theorem forall_or_ok_iff {r s : Int → Result Value} (h : ∀ n, RR EV (r n) (s n)) {A : Prop}
-    {p p' : Value → Prop} (hp : ∀ v w, EV v w → (p v ↔ p' w)) :
-    (∀ n v, A ∨ ¬r n = .Ok v ∨ p v) ↔ (∀ n w, A ∨ ¬s n = .Ok w ∨ p' w) := by
-  by_cases hA : A
-  · simp [hA]
-  · simp only [hA, false_or, not_or_iff_imp]
-    exact ok_forall_iff h hp
-
 theorem forall_or_ok_and_iff {r s : Int → Result Value} (h : ∀ n, RR EV (r n) (s n)) {A M : Prop}
     {p p' : Value → Prop} (hp : ∀ v w, EV v w → (p v ↔ p' w)) :
     (∀ n v, A ∨ (¬r n = .Ok v ∨ p v) ∧ M) ↔ (∀ n w, A ∨ (¬s n = .Ok w ∨ p' w) ∧ M) := by
@@ -594,24 +581,6 @@ theorem ok_some_iff {α : Type} {r s : α → Result Value} (h : ∀ n, RR EV (r
     (∃ n v, r n = .Ok v) ↔ (∃ n w, s n = .Ok w) := by
   have := ok_exists_iff h (p := fun _ => True) (p' := fun _ => True) (fun _ _ _ => Iff.rfl)
   simpa using this
-
-/-- The proposition of matching expressions in environments related under `rho`. -/
-theorem prop_ev' {rho : List IdPair} {v1 v2 : List Binding} {t u : Expr} (tys : List TypeBinding)
-    (h : G rho v1 v2 (pair_expr rho t u)) : EV (.PropV t (.Env tys v1)) (.PropV u (.Env tys v2)) := by
-  obtain ⟨xs, hx, hrel⟩ := h
-  have hr : Restr rho (pair_expr ([] ++ rho) t u) (pair_expr [] t u) := restr_expr rho [] t u
-  simp only [List.nil_append] at hr
-  obtain ⟨xs0, h0, hcov⟩ := hr xs hx
-  exact ev_prop h0 (hrel.captures hcov)
-
-/-- The environments of equivalent propositions are related by the match of the propositions. -/
-theorem prop_env {t u : Expr} {e1 e2 : Env} (h : EV (.PropV t e1) (.PropV u e2)) :
-    EnvM (fun rho => pair_expr rho t u) e1 e2 := by
-  obtain ⟨tys, v1⟩ := e1
-  obtain ⟨_, v2⟩ := e2
-  obtain ⟨u', vars2, pairs, he, hm, hc⟩ := (eqv_iff _ _).1 h
-  cases he
-  exact ⟨tys, _, _, [], rfl, rfl, pairs, hm, Rel.of_captures hc⟩
 
 /-- The environments of equivalent propositions, trimmed to what the propositions read. -/
 theorem capture_env {t u : Expr} {e1 e2 : Env} (h : EV (.PropV t e1) (.PropV u e2)) :

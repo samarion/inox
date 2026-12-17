@@ -264,15 +264,5 @@ theorem refsHeld_of_heldOk {O : Oracle} {fs cs ss is eqs ft} (h : heldOk fs ss =
   intro E p hp fuel w he
   exact eval_held h.1 h.2 hp he
 
-/-- Where `heldOk` holds of the functions and the sorts of a program, a predicate of a refinement
-that is held has the same values in both evaluators, at any value and in any environment. -/
-theorem refHeld_of_heldOk {O : Oracle} {fs cs ss is eqs ft} (h : heldOk fs ss = true)
-    {p : Expr} (hp : heldE (heldSet fs) p = true) {E : Env} {fuel : Int} {w : Value}
-    (he : eval O (.Program fs cs ss is eqs ft) true fuel E p = .Ok w) :
-    feval noGraph O (.Program fs cs ss is eqs ft) fuel E p = .Ok w := by
-  simp only [heldOk, Bool.and_eq_true] at h
-  exact eval_held h.1 h.2 hp he
-
 end Inox.Joined
-
 

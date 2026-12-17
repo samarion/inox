@@ -961,7 +961,6 @@ theorem map_take_rel (hO : O.Sound) {Q : Program} {kk kv : Kind} {xs : List MapE
     · cases h
     · cases h
 
-
 theorem same_entries_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {kk kv : Kind}
     (hk : setKind kk = true) (hv : setKind kv = true) {xs ys : List MapEntry} {d e : Value}
     (hxk : ∀ k w, MapEntry.MapEntry k w ∈ xs → Rel O P N K E T0 Ko S kk k k)
@@ -1358,25 +1357,6 @@ theorem rel_lookups {vars vars' : List Binding} :
         simp only [List.lookup, hb] at hx
         exact rel_lookups hr hv.2 hv'.2 x k hx
 
-/-- The environment of a closure gives its free variables the values that the whole one does. -/
-theorem lookup_trim_vars {x : Id} {e : Expr} (h : occurs_free x e = true) :
-    ∀ (seen : List Id), mem_id x seen = false → ∀ vars : List Binding,
-      lookup_var (trim_vars e seen vars) x = lookup_var vars x
-  | _, _, [] => by simp [trim_vars, lookup_var]
-  | seen, hs, .Binding y v :: vars => by
-    have ih : x ≠ y → lookup_var (trim_vars e (y :: seen) vars) x = lookup_var vars x :=
-      fun hxy => lookup_trim_vars h (y :: seen) (by simp [mem_id, hxy, hs]) vars
-    simp only [trim_vars]
-    split
-    · simp only [lookup_var]; split
-      · rfl
-      · next hxy => exact ih hxy
-    · next hy =>
-      simp only [lookup_var]
-      split
-      · next hxy => subst hxy; exact absurd ⟨h, by simp [hs]⟩ hy
-      · next hxy => exact ih hxy
-
 theorem rel_capture {vars vars' : List Binding} : ∀ (Γ0 : List (Id × Kind)),
     (∀ p ∈ Γ0, ∃ v v', lookup_var vars p.1 = .Ok v ∧ lookup_var vars' p.1 = .Ok v' ∧
       Rel O P N K E T0 Ko S p.2 v v') →
@@ -1390,7 +1370,6 @@ theorem rel_capture {vars vars' : List Binding} : ∀ (Γ0 : List (Id × Kind)),
     exact ⟨v :: vs, v' :: vs', .tupleCons hR hr, by simp [h1, e1], by simp [h2, e2]⟩
 
 end Values
-
 
 /-- The functions of the encoded program are what the encoder makes of those of the input, and
 so are the interpretations of its uninterpreted functions. -/
@@ -1934,10 +1913,6 @@ theorem pht_len (hO : O.Sound) (Q : Program) (env : Env) (vs : List Value) (ps :
     (h : O.params_have_types Q env vs ps = true) : vs.length = ps.length :=
   Inox.Typing.params_have_types_length hO vs ps h
 
-theorem ht_len (hO : O.Sound) (Q : Program) (env : Env) (vs : List Value) (ts : List Ty)
-    (h : O.have_types Q env vs ts = true) : vs.length = ts.length :=
-  Inox.Typing.have_types_length hO vs ts h
-
 /-- A value of a simple type, and a literal of it. -/
 def valOf : Ty → Value
   | .BooleanType => .BoolV true
@@ -2051,12 +2026,6 @@ theorem inhab_det (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : I
     apply Oracle.Det.step; intro qa hqa
     simp only [Oracle.rhsWith, param_types_map, env_types, decide_true, Bool.true_and,
       hqa _ _ hfh, hqa _ _ hft]
-
-/-- Types of `Inhab` have values in any program. -/
-theorem inhab_typed (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : Inhab Te t)
-    (Q : Program) (tys : List TypeBinding) (vars : List Binding) (hT : O.resolve tys Te = T0) :
-    ∃ v, O.has_type Q (.Env tys vars) v t = true :=
-  let ⟨v, hv⟩ := inhab_det hO hs h Q tys vars hT; ⟨v, hO.det hv⟩
 
 theorem params_inhab_det (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) (Q : Program)
     (tys : List TypeBinding) (hT : O.resolve tys Te = T0) :
@@ -3845,7 +3814,6 @@ theorem encodes_evalA (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.
             Rel O P N K E T0 Ko S k v v' ∧
             ∀ fuel' : Int, m ≤ fuel' → feval noGraph O P fuel' env' e' = .Ok v' :=
   fun n _ _ _ _ _ _ h => (encodes_both hB hSo hF hA n h).1
-
 
 /-- The truth of the quantifiers of the input at a depth is that of the encoded ones: the
 hypothesis of `encodes_both`, by induction on the depth, with `encodes_both` for the instances,

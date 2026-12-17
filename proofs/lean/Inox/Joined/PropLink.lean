@@ -27,12 +27,6 @@ open Inox.PropRead (isPropE)
 
 set_option linter.unusedSectionVars false
 
-/-- The kinds of function values. -/
-def fnKind : LK → Bool
-  | .fn _ _ => true
-  | .code _ => true
-  | _ => false
-
 /-- The kind of function values that `a` is lowered to as `a'`: that of the variable `a`, or of
 the closures of the lambda `a` that the query names by the constant `a'`, or of the codes of
 its closures. -/
@@ -194,8 +188,6 @@ def plowNs (S : LSig) (Γ : Id → Option (Expr × LK)) (H HF : Expr → Expr �
   | _, [], [] => true
   | _, _, _ => false
 end
-
-
 
 /-- The cases of `plowP` at positive fuel. -/
 theorem plowP_succ {S : LSig} {Γ : Id → Option (Expr × LK)} {H HF : Expr → Expr → Bool} {Bl : Expr → Bool} {FkP FkN : Expr → Expr → LK → Bool} {n : Nat}

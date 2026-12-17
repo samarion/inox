@@ -127,7 +127,6 @@ theorem rat_ilog2_lt {n d : Int} (hn : 0 < n) (hd : 0 < d) :
       simp only [Int.add_zero, Int.mul_one]
       omega
 
-
 theorem scaled_lt {n d t p sn sd : Int} (hn : 0 ≤ n) (hd : 0 < d) (h : Lt2 n d t)
     (hsc : scaled n d p = .Rat sn sd) : 0 ≤ sn ∧ 0 < sd ∧ Lt2 sn sd (t + p) := by
   obtain ⟨M, hM, htM, hl⟩ := h
@@ -154,9 +153,6 @@ theorem Lt2.ediv {n d t : Int} (hd : 0 < d) (ht : 0 ≤ t) (h : Lt2 n d t) : n /
   rw [pow2_add ht hM, ← Int.mul_assoc] at hl
   exact Int.ediv_lt_of_lt_mul hd
     (by rw [Int.mul_comm]; exact Int.lt_of_mul_lt_mul_right hl (Int.le_of_lt (pow2_pos M)))
-
-theorem fp_bias_nonneg {e : Int} (he : 1 ≤ e) : 0 ≤ fp_bias e := by
-  unfold fp_bias; have := pow2_pos (e - 1); omega
 
 theorem fp_bits_range {e s : Int} {neg : Bool} {be f : Int} (he : 1 ≤ e) (hs : 1 ≤ s)
     (hbe0 : 0 ≤ be) (hbe : be ≤ fp_max_exp e) (hf0 : 0 ≤ f) (hf : f < pow2 (s - 1)) :

@@ -425,20 +425,6 @@ theorem eval_enables_of_sat {r : TermSteps} {assums : List Term} {M : SmtModel}
   rw [eo_to_smt_mkImp_eq] at hev
   exact eval_imp_mp hev hbt
 
-theorem eval_enables_false_of_only {M : SmtModel} (hty : LogosTyping) (hw : model_wf M)
-    {c : Term} {bs : List Term} (ho : (Step.enables c bs).Only M)
-    (hne : bs ≠ []) (ht : __smtx_typeof (__eo_to_smt c) = .Bool)
-    (hbf : ∀ b ∈ bs, __smtx_model_eval M (__eo_to_smt b) = .Boolean false) :
-    __smtx_model_eval M (__eo_to_smt c) = .Boolean false := by
-  obtain ⟨bv, hbv⟩ := eval_bool hty hw ht
-  cases bv with
-  | false => exact hbv
-  | true =>
-    have ⟨b, hb, hbt⟩ := ho hne hbv
-    have hf := hbf b hb
-    rw [hf] at hbt
-    cases hbt
-
 end EvalHelpers
 
 /-! ## Semantic models of `OpenAnd` and `OpenOr` chains and completeness conditions -/
@@ -612,22 +598,6 @@ section Soundness
 
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 variable {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {assums : List Term}
-
-/-- Completeness assumptions placed in `r.base` automatically hold in every model satisfying
-`extend r.base r.fresh`. -/
-theorem completeBase_holds {M : SmtModel} (hsat : Satisfies M assums)
-    (hsub : extend r.base r.fresh ⊆ assums) {t : Term} (ht : t ∈ r.base) :
-    __smtx_model_eval M (__eo_to_smt t) = .Boolean true :=
-  hsat.2 t (hsub (base_mem_extend ht))
-
-/-- Any model satisfying `CompleteAssumptions completeTerms M` entails every clause `u` whose
-evaluation follows from `CompleteAssumptions` (in particular every `t ∈ completeTerms`). -/
-theorem complete_entailed_sound {completeTerms : List Term} {M : SmtModel}
-    (hc : CompleteAssumptions completeTerms M) {u : Term}
-    (himp : (∀ t ∈ completeTerms, __smtx_model_eval M (__eo_to_smt t) = .Boolean true) →
-      __smtx_model_eval M (__eo_to_smt u) = .Boolean true) :
-    __smtx_model_eval M (__eo_to_smt u) = .Boolean true :=
-  himp hc
 
 /-- Single `OpenAnd` link step soundness in `Intended`. -/
 theorem openAnd_step_sound (hty : LogosTyping) {M : SmtModel}
@@ -1050,52 +1020,6 @@ structure UnconstrainedRoot (r : TermSteps) (c : Term) where
   noStartCands : ∀ q ∈ startCands r,
     mentions name .Bool q.1 = false ∧ mentions name .Bool q.2 = false
 
-/-- Computable check that `s` of sort `.Bool` is not mentioned by `st`'s guards/clauses/targets. -/
-def stepNoMentionBool (s : native_String) (st : Step) : Bool :=
-  st.clauses.all (fun cl => !mentions s .Bool (__eo_to_smt cl)) &&
-  match st with
-  | .defineGuarded c' g' _ =>
-    !mentions s .Bool (__eo_to_smt c') && !mentions s .Bool (__eo_to_smt g')
-  | .enables c' bs =>
-    !mentions s .Bool (__eo_to_smt c') && bs.all (fun b => !mentions s .Bool (__eo_to_smt b))
-  | _ => true
-
-/-- Computable recognizer for `UnconstrainedRoot r c` (when `Unreserved s` holds). -/
-def unconstrainedRootB (r : TermSteps) (c : Term) : Bool :=
-  match __eo_to_smt c with
-  | .UConst s .Bool =>
-    r.fresh.any (fun st => match st with | .root c' => c' == c | _ => false) &&
-    r.base.all (fun b => !mentions s .Bool (__eo_to_smt b)) &&
-    r.fresh.all (stepNoMentionBool s) &&
-    (startCands r).all (fun q => !mentions s .Bool q.1 && !mentions s .Bool q.2)
-  | _ => false
-
-theorem unconstrainedRoot_of_B {r : TermSteps} {c : Term}
-    (hB : unconstrainedRootB r c = true)
-    (hunres : ∀ s, __eo_to_smt c = .UConst s .Bool → Unreserved s) :
-    Nonempty (UnconstrainedRoot r c) := by
-  unfold unconstrainedRootB at hB
-  split at hB
-  · next s hs =>
-    simp only [Bool.and_eq_true, List.any_eq_true, List.all_eq_true, Bool.not_eq_true'] at hB
-    obtain ⟨⟨⟨⟨st0, hst0Mem, hst0Eq⟩, hbase⟩, hfresh⟩, hstart⟩ := hB
-    have hmem : Step.root c ∈ r.fresh := by
-      cases st0 with
-      | root c' =>
-        simp only [beq_iff_eq] at hst0Eq
-        subst hst0Eq; exact hst0Mem
-      | _ => cases hst0Eq
-    refine ⟨⟨s, hs, hunres s hs, hmem, hbase, ?_, ?_, hstart⟩⟩
-    · intro st hst cl hcl
-      have hf := hfresh st hst
-      simp only [stepNoMentionBool, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at hf
-      exact hf.1 cl hcl
-    · intro st hst
-      have hf := hfresh st hst
-      simp only [stepNoMentionBool, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at hf
-      cases st <;> simp_all
-  · cases hB
-
 theorem setConst_intended {G : Graph} {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
     (hapart : apart D S Γ r = true) {K : SmtModel → Prop}
@@ -1205,115 +1129,6 @@ theorem setRoots_intended {G : Graph} {O : Oracle} {P : Program} {D : List Data}
       · simp only [↓reduceIte] at hprev ⊢
         rw [eval_setConst ur.unreserved M1 (.Boolean v) (__eo_to_smt c') hment]
         exact hprev
-
-/-- When `rest` is an unconstrained Boolean root symbol, any intended model satisfying
-`extend r.base r.fresh` extends to an intended model satisfying `rest = true` and `head = true`
-along an `OpenAnd` chain whenever all link elements hold under their guards. -/
-theorem openAnd_root_sound (hty : LogosTyping) {G : Graph} {O : Oracle} {P : Program}
-    {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
-    (hapart : apart D S Γ r = true) {K : SmtModel → Prop}
-    {head rest : Term} {links : List OpenAndLink} (hchain : OpenAndChain r head rest links)
-    (ur : UnconstrainedRoot r rest) (hKc : KeepsConst K rest)
-    {M : SmtModel} (hI : Intended G O P D S Γ env r M) (hKM : K M)
-    (hsat : Satisfies M (extend r.base r.fresh))
-    (helems : ∀ lnk ∈ links,
-      (∀ g, lnk.guard = some g →
-        __smtx_model_eval (setConst ur.name .Bool M (.Boolean true)) (__eo_to_smt g) = .Boolean true) →
-      ∀ e ∈ lnk.elems,
-        __smtx_model_eval (setConst ur.name .Bool M (.Boolean true)) (__eo_to_smt e) = .Boolean true) :
-    let M' := setConst ur.name .Bool M (.Boolean true)
-    Intended G O P D S Γ env r M' ∧ K M' ∧ Satisfies M' (extend r.base r.fresh) ∧
-      __smtx_model_eval M' (__eo_to_smt rest) = .Boolean true ∧
-      __smtx_model_eval M' (__eo_to_smt head) = .Boolean true := by
-  have hset := setConst_intended hapart ur hKc hI hKM hsat true
-  refine ⟨hset.1, hset.2.1, hset.2.2.1, hset.2.2.2, ?_⟩
-  exact openAnd_sound hty hset.1 hset.2.2.1 (fun _ h => h) hchain hset.2.2.2 helems
-
-/-- `reads` root extension soundness (`TypeTemplates.scala`). -/
-theorem reads_root_sound (hty : LogosTyping) {G : Graph} {O : Oracle} {P : Program}
-    {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
-    (hapart : apart D S Γ r = true) {K : SmtModel → Prop}
-    {result rest : Term} {links : List OpenAndLink} (hchain : OpenAndChain r result rest links)
-    (ur : UnconstrainedRoot r rest) (hKc : KeepsConst K rest)
-    {M : SmtModel} (hI : Intended G O P D S Γ env r M) (hKM : K M)
-    (hsat : Satisfies M (extend r.base r.fresh))
-    (helems : ∀ lnk ∈ links,
-      (∀ g, lnk.guard = some g →
-        __smtx_model_eval (setConst ur.name .Bool M (.Boolean true)) (__eo_to_smt g) = .Boolean true) →
-      ∀ e ∈ lnk.elems,
-        __smtx_model_eval (setConst ur.name .Bool M (.Boolean true)) (__eo_to_smt e) = .Boolean true) :
-    let M' := setConst ur.name .Bool M (.Boolean true)
-    Intended G O P D S Γ env r M' ∧ K M' ∧ Satisfies M' (extend r.base r.fresh) ∧
-      CompleteReads r result rest links M' ∧
-      __smtx_model_eval M' (__eo_to_smt result) = .Boolean true := by
-  have h := openAnd_root_sound hty hapart hchain ur hKc hI hKM hsat helems
-  exact ⟨h.1, h.2.1, h.2.2.1, ⟨hchain, h.2.2.2.1, helems⟩, h.2.2.2.2⟩
-
-/-- `typedResults` root extension soundness (`LambdaTemplates.scala`). -/
-theorem typedResults_root_sound (hty : LogosTyping) {G : Graph} {O : Oracle} {P : Program}
-    {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
-    (hapart : apart D S Γ r = true) {K : SmtModel → Prop}
-    {bReg res head rest : Term} {links : List OpenAndLink}
-    (hwrap : ∃ st ∈ r.fresh,
-      st = .define res head ∨
-      (st = .defineGuarded res bReg head ∧
-        __smtx_typeof (__eo_to_smt res) = .Bool ∧
-        __smtx_typeof (__eo_to_smt bReg) = .Bool) ∨
-      st = .defineGuardedR res bReg head)
-    (hchain : OpenAndChain r head rest links)
-    (ur : UnconstrainedRoot r rest) (hKc : KeepsConst K rest)
-    {M : SmtModel} (hI : Intended G O P D S Γ env r M) (hKM : K M)
-    (hsat : Satisfies M (extend r.base r.fresh))
-    (helems : ∀ lnk ∈ links,
-      (∀ g, lnk.guard = some g →
-        __smtx_model_eval (setConst ur.name .Bool M (.Boolean true)) (__eo_to_smt g) = .Boolean true) →
-      ∀ e ∈ lnk.elems,
-        __smtx_model_eval (setConst ur.name .Bool M (.Boolean true)) (__eo_to_smt e) = .Boolean true) :
-    let M' := setConst ur.name .Bool M (.Boolean true)
-    Intended G O P D S Γ env r M' ∧ K M' ∧ Satisfies M' (extend r.base r.fresh) ∧
-      (__smtx_model_eval M' (__eo_to_smt bReg) = .Boolean true →
-        __smtx_model_eval M' (__eo_to_smt res) = .Boolean true) := by
-  have hset := setConst_intended hapart ur hKc hI hKM hsat true
-  have htr : CompleteTypedResults r bReg res head rest links (setConst ur.name .Bool M (.Boolean true)) :=
-    ⟨hwrap, hchain, hset.2.2.2, helems⟩
-  exact ⟨hset.1, hset.2.1, hset.2.2.1, (typedResults_sound hty hset.1 hset.2.2.1 (fun _ h => h) htr).1⟩
-
-/-- `equalLambdas` root extension soundness (`LambdaTemplates.scala`): setting unconstrained `rest`
-to `false` preserves `Intended` and yields `(not rest) = true`. -/
-theorem equalLambdas_root_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data}
-    {S : List Sig} {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
-    (hapart : apart D S Γ r = true) {K : SmtModel → Prop}
-    {rest : Term} (ur : UnconstrainedRoot r rest) (hKc : KeepsConst K rest)
-    {M : SmtModel} (hI : Intended G O P D S Γ env r M) (hKM : K M)
-    (hsat : Satisfies M (extend r.base r.fresh)) :
-    let M' := setConst ur.name .Bool M (.Boolean false)
-    Intended G O P D S Γ env r M' ∧ K M' ∧ Satisfies M' (extend r.base r.fresh) ∧
-      __smtx_model_eval M' (__eo_to_smt rest) = .Boolean false ∧
-      __smtx_model_eval M' (.not (__eo_to_smt rest)) = .Boolean true := by
-  have hset := setConst_intended hapart ur hKc hI hKM hsat false
-  exact ⟨hset.1, hset.2.1, hset.2.2.1, hset.2.2.2,
-    (eval_not_true_iff _ _).mpr hset.2.2.2⟩
-
-/-- `dispatch` (`AssumedComplete.ForModels`) root extension soundness (`LambdaTemplates.scala`):
-setting unconstrained `rest` to `true` preserves `Intended` and satisfies `(=> (not head) (not blocker))`. -/
-theorem dispatch_root_sound (hty : LogosTyping) {G : Graph} {O : Oracle} {P : Program}
-    {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
-    (hapart : apart D S Γ r = true) {K : SmtModel → Prop}
-    {blocker head rest : Term} {links : List OpenOrLink} (hchain : OpenOrChain r head rest links)
-    (ur : UnconstrainedRoot r rest) (hKc : KeepsConst K rest)
-    {M : SmtModel} (hI : Intended G O P D S Γ env r M) (hKM : K M)
-    (hsat : Satisfies M (extend r.base r.fresh))
-    (hguards : ∀ lnk ∈ links, ∀ g, lnk.guard = some g →
-      __smtx_model_eval (setConst ur.name .Bool M (.Boolean true)) (__eo_to_smt g) = .Boolean true)
-    (hblk : ∃ b, __smtx_model_eval (setConst ur.name .Bool M (.Boolean true)) (__eo_to_smt blocker) = .Boolean b) :
-    let M' := setConst ur.name .Bool M (.Boolean true)
-    Intended G O P D S Γ env r M' ∧ K M' ∧ Satisfies M' (extend r.base r.fresh) ∧
-      __smtx_model_eval M' (__eo_to_smt head) = .Boolean true ∧
-      __smtx_model_eval M' (.imp (.not (__eo_to_smt head)) (.not (__eo_to_smt blocker))) =
-        .Boolean true := by
-  have hset := setConst_intended hapart ur hKc hI hKM hsat true
-  have hd := dispatch_forModels_sound hty hset.2.2.1 (fun _ h => h) hchain hset.2.2.2 hguards hblk
-  exact ⟨hset.1, hset.2.1, hset.2.2.1, hd.1, hd.2⟩
 
 end RootExtension
 
@@ -1872,8 +1687,6 @@ end
 
 /-- Bounded unified `OpenJunction` (`OpenAnd` + `OpenOr`) truth and falsehood recognizers. -/
 def openTrueIn (r : TermSteps) : Nat → List SmtTerm → SmtTerm → Bool := openOrTrueIn r
-def openFalseIn (r : TermSteps) : Nat → List SmtTerm → SmtTerm → Bool := openOrFalseIn r
-
 theorem openAndTrueIn_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {assums : List Term}
     (hty : LogosTyping) {M : SmtModel} (hw : model_wf M)
@@ -1970,13 +1783,6 @@ theorem holds_completeAndWithB (hty : LogosTyping) {G : Graph} {O : Oracle} {P :
   openAndTrueIn_sound hty hsat.1 hI hsat hsub (r.fresh.length + 1) (X ++ baseCtx r) (__eo_to_smt t)
     (eval_with_baseCtx hsat hsub hX) hB
 
-theorem holds_completeAndB (hty : LogosTyping) {G : Graph} {O : Oracle} {P : Program}
-    {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
-    {t : Term} (hB : completeAndB r t = true)
-    {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums) :
-    Holds (Intended G O P D S Γ env r) assums t := fun _ hI hsat =>
-  holds_completeAndWithB hty hI hsat hsub (fun _ hc => by simp at hc) hB
-
 theorem holds_completeOrWithB (hty : LogosTyping) {G : Graph} {O : Oracle} {P : Program}
     {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
     {assums : List Term} {X : List SmtTerm} {M : SmtModel}
@@ -1987,13 +1793,6 @@ theorem holds_completeOrWithB (hty : LogosTyping) {G : Graph} {O : Oracle} {P : 
     __smtx_model_eval M (__eo_to_smt t) = .Boolean true :=
   (openOrIn_sound hty hsat.1 hI hsat hsub (r.fresh.length + 1)).1 (X ++ baseCtx r) (__eo_to_smt t)
     (eval_with_baseCtx hsat hsub hX) hB
-
-theorem holds_completeOrB (hty : LogosTyping) {G : Graph} {O : Oracle} {P : Program}
-    {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
-    {t : Term} (hB : completeOrB r t = true)
-    {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums) :
-    Holds (Intended G O P D S Γ env r) assums t := fun _ hI hsat =>
-  holds_completeOrWithB hty hI hsat hsub (fun _ hc => by simp at hc) hB
 
 theorem holds_openJunctionWithB (hty : LogosTyping) {G : Graph} {O : Oracle} {P : Program}
     {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}

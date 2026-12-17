@@ -101,9 +101,6 @@ theorem int_of_refOk : ∀ {ρ : List (Id × Value)} {T : Ty} {v : Value}, intTy
 def Mirror (env : Env) (ρ : List (Id × Value)) (Δ : List Id) : Prop :=
   ∀ x ∈ Δ, ∀ w, lookup_var (env_vars env) x = .Ok w → ρ.lookup x = some w ∧ ∃ i, w = .IntV i
 
-theorem mirror_nil (env : Env) (ρ : List (Id × Value)) : Mirror env ρ [] := fun _ h => by
-  cases h
-
 theorem mirror_bind {env : Env} {ρ : List (Id × Value)} {Δ : List Id} {y : Id} {T : Ty}
     {v : Value} (h : Mirror env ρ Δ) (hv : intTy T = true → ∃ i, v = .IntV i) :
     Mirror (env_bind env y v) ((y, v) :: ρ) (bindΔ Δ y T) := by
@@ -233,23 +230,5 @@ end
 (as `SetOk`), are of their refined types: `RefOk` of no names around. -/
 def RefsOk (env : Env) (qs : List (Id × Ty)) : Prop :=
   ∀ q T, (q, T) ∈ qs → ∃ v, lookup_var (env_vars env) q = .Ok v ∧ RefOk [] T v
-
-theorem refsOk_nil (env : Env) : RefsOk env [] := fun _ _ h => by cases h
-
-/-- The sets of refined integers of `qs`, as `RefsOk` reads them. -/
-def setTys (qs : List (Id × Id × Expr)) : List (Id × Ty) :=
-  qs.map fun (q, y, e) => (q, .SetType (.RefinementType y .IntegerType e))
-
-/-- `RefsOk` holds of the sets of refined integers that `SetOk` reads. -/
-theorem refsOk_of_setOk {env : Env} {qs : List (Id × Id × Expr)} (h : SetOk env qs) :
-    RefsOk env (setTys qs) := by
-  intro q T hm
-  obtain ⟨⟨q', y, e⟩, hm', he⟩ := List.mem_map.mp hm
-  simp only [Prod.mk.injEq] at he
-  obtain ⟨rfl, rfl⟩ := he
-  obtain ⟨ws, hv, hws⟩ := h q' y e hm'
-  refine ⟨_, hv, .set fun w hw => ?_⟩
-  obtain ⟨⟨i, rfl⟩, hp⟩ := hws w hw
-  exact .refine (.int _ i) hp
 
 end Inox.SetTypings

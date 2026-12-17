@@ -141,21 +141,11 @@ private theorem ev_tuple_inv {xs : List Value} {w : Value} (h : EV (.TupleV xs) 
   rw [EV, eqv_iff] at h
   exact h
 
-private theorem ev_not_tuple {v w : Value} (h : EV v w) :
-    (∃ xs, v = .TupleV xs) ↔ (∃ ys, w = .TupleV ys) :=
-  ⟨fun ⟨_, hv⟩ => let ⟨ys, hw, _⟩ := ev_tuple_inv (hv ▸ h); ⟨ys, hw⟩,
-   fun ⟨_, hw⟩ => let ⟨xs, hv, _⟩ := ev_tuple_inv (hw ▸ eqv_symm h); ⟨xs, hv⟩⟩
-
 private theorem ev_adt_inv {c : Id} {tps : List Ty} {xs : List Value} {w : Value}
     (h : EV (.ADTV c tps xs) w) :
     ∃ ys, w = .ADTV c tps ys ∧ EVs xs ys := by
   rw [EV, eqv_iff] at h
   exact h
-
-private theorem ev_not_adt {v w : Value} (h : EV v w) :
-    (∃ c tps xs, v = .ADTV c tps xs) ↔ (∃ c tps ys, w = .ADTV c tps ys) :=
-  ⟨fun ⟨c, tps, _, hv⟩ => let ⟨ys, hw, _⟩ := ev_adt_inv (hv ▸ h); ⟨c, tps, ys, hw⟩,
-   fun ⟨c, tps, _, hw⟩ => let ⟨xs, hv, _⟩ := ev_adt_inv (hw ▸ eqv_symm h); ⟨c, tps, xs, hv⟩⟩
 
 private theorem ev_scalar_eq' {v w : Value} (hs : scalar v = true) (h : EV v w) : w = v := by
   rcases eqv_scalar_or h with rfl | ⟨h1, _⟩
@@ -476,18 +466,6 @@ theorem fRespects_of_graph {Gr : Graph} {O : Oracle} {P : Program}
     FRespects Gr O P :=
   { sound := hO, oracle := hR, graph := hG, ext := hExt, types := hTy }
 
-/-- Packages `GraphRespects Gr` with `NoExt P`, `O.TypingWF PW`, and `WF`-transfer on
-`params_have_types` into `FRespects Gr O P`. -/
-theorem fRespects_of_graph_noExt {Gr : Graph} {O : Oracle} {PW P : Program}
-    (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF PW) (hNE : NoExt P)
-    (hG : GraphRespects Gr)
-    (hWF : ∀ (penv1 penv2 : Env) (ps qs : List Param) (vs : List Value),
-      EV (.PropV (.Forall ps (.BooleanLiteral true)) penv1)
-         (.PropV (.Forall qs (.BooleanLiteral true)) penv2) →
-      O.WF (.params_have_types P penv1 vs ps) → O.WF (.params_have_types P penv2 vs qs)) :
-    FRespects Gr O P :=
-  fRespects_of_graph hO hR hG (extRespects_of_noExt hO hR hNE) (typesRespect_of_oracle hTW hWF)
-
 /-- Packages `GraphRespects Gr` with `O.TypingWF PW` and `QEquiv.SQ`-invariance of `O.WF` into
 `FRespects Gr O P`. -/
 theorem fRespects_of_graph_sq {Gr : Graph} {O : Oracle} {PW P : Program}
@@ -501,23 +479,6 @@ theorem fRespects_noGraph {O : Oracle} {P : Program}
     (hO : O.Sound) (hR : O.Respects) (hExt : ExtRespects O P) (hTy : TypesRespect O P) :
     FRespects noGraph O P :=
   fRespects_of_graph hO hR graphRespects_noGraph hExt hTy
-
-/-- `FRespects noGraph O P` from `NoExt P`, `O.TypingWF PW`, and parameter `WF` transfer. -/
-theorem fRespects_noGraph_noExt {O : Oracle} {PW P : Program}
-    (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF PW) (hNE : NoExt P)
-    (hWF : ∀ (penv1 penv2 : Env) (ps qs : List Param) (vs : List Value),
-      EV (.PropV (.Forall ps (.BooleanLiteral true)) penv1)
-         (.PropV (.Forall qs (.BooleanLiteral true)) penv2) →
-      O.WF (.params_have_types P penv1 vs ps) → O.WF (.params_have_types P penv2 vs qs)) :
-    FRespects noGraph O P :=
-  fRespects_of_graph_noExt hO hR hTW hNE graphRespects_noGraph hWF
-
-/-- `FRespects noGraph O P` from `O.TypingWF PW` and `QEquiv.SQ`-invariance of `O.WF`. -/
-theorem fRespects_noGraph_sq {O : Oracle} {PW P : Program}
-    (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF PW)
-    (hSQ : ∀ q q', SQ q q' → O.WF q → O.WF q') :
-    FRespects noGraph O P :=
-  fRespects_of_graph_sq hO hR hTW hSQ graphRespects_noGraph
 
 end GraphRespectsBuilders
 
@@ -546,10 +507,6 @@ def noFnLKs : List LK → Bool
   | k :: ks => noFnLK k && noFnLKs ks
 end
 
-theorem noFnLK_of_plain : ∀ {k : LK}, k.plain = true → noFnLK k = true
-  | .int, _ | .prim, _ | .any, _ | .data _, _ | .code _, _ | .bool, _
-  | .bv _ _, _ | .real, _ => rfl
-
 mutual
 theorem noFnLK_of_FK : ∀ {k : LK}, FK k = true → noFnLK k = true
   | .int, _ | .prim, _ | .bool, _ | .bv _ _, _ | .real, _ | .char, _ | .unit, _
@@ -565,13 +522,6 @@ theorem noFnLKs_of_FKs : ∀ {ks : List LK}, FKs ks = true → noFnLKs ks = true
     simp only [noFnLKs, Bool.and_eq_true]
     exact ⟨noFnLK_of_FK h.1, noFnLKs_of_FKs h.2⟩
 end
-
-theorem noFnLKs_of_plain : ∀ {ks : List LK}, ks.all LK.plain = true → noFnLKs ks = true
-  | [], _ => rfl
-  | k :: ks, h => by
-    simp only [List.all_cons, Bool.and_eq_true] at h
-    simp only [noFnLKs, Bool.and_eq_true]
-    exact ⟨noFnLK_of_plain h.1, noFnLKs_of_plain h.2⟩
 
 mutual
 /-- `VR` is stable under `EV` on the lowered value. -/
@@ -933,28 +883,6 @@ theorem dispG_respects {O : Oracle} {Ps : Program} {S : LSig} {C : Codes}
     RL EV (dispG O Ps S C Cd Dm g ks k args1) (dispG O Ps S C Cd Dm g ks k args2) :=
   dispG_respects_of_vks hT hQ (fun _ _ _ hevs' hvk => vks_ev hk hvk hevs') hevs
 
-/-- The canonical graph mapping each dispatcher of `S.apps` to its `dispG` function. -/
-noncomputable def dispGraph (O : Oracle) (Ps : Program) (S : LSig) (C : Codes)
-    (Cd : Id → Value → Prop) (Dm : Id → List Value → Prop) : Graph :=
-  fun g => (S.apps g).map fun (ks, k) => dispG O Ps S C Cd Dm g ks k
-
-theorem dispGraph_disp (O : Oracle) (Ps : Program) (S : LSig) (C : Codes)
-    (Cd : Id → Value → Prop) (Dm : Id → List Value → Prop) :
-    DispGraph (dispGraph O Ps S C Cd Dm) O Ps S C Cd Dm := by
-  intro g ks k hg
-  simp [dispGraph, hg]
-
-/-- `GraphRespects` for `dispGraph` under `AppTyped`, `AppCongr`, and `noFnLKs`. -/
-theorem graphRespects_dispGraph {O : Oracle} {Ps : Program} {S : LSig} {C : Codes}
-    {Cd : Id → Value → Prop} {Dm : Id → List Value → Prop}
-    (hT : AppTyped O Ps S C Cd Dm) (hQ : AppCongr O Ps S C Cd Dm)
-    (hNoFn : ∀ g ks k, S.apps g = some (ks, k) → noFnLKs ks = true) :
-    GraphRespects (dispGraph O Ps S C Cd Dm) := by
-  intro f fn hf vs ws hevs
-  simp only [dispGraph, Option.map_eq_some_iff] at hf
-  obtain ⟨⟨ks, k⟩, hg, rfl⟩ := hf
-  exact dispG_respects hT hQ (hNoFn f ks k hg) hevs
-
 /-- `GraphRespects` for any dispatcher graph `G` satisfying `DispGraph` with no extra entries. -/
 theorem graphRespects_dispG {G : Graph} {O : Oracle} {Ps : Program} {S : LSig} {C : Codes}
     {Cd : Id → Value → Prop} {Dm : Id → List Value → Prop}
@@ -969,16 +897,6 @@ theorem graphRespects_dispG {G : Graph} {O : Oracle} {Ps : Program} {S : LSig} {
   rw [hf] at hgd
   cases hgd
   exact dispG_respects hT hQ (hNoFn f ks k hg) hevs
-
-/-- Variant of `graphRespects_dispG` requiring `FKs ks = true` (which implies `noFnLKs ks = true`). -/
-theorem graphRespects_dispG_of_FK {G : Graph} {O : Oracle} {Ps : Program} {S : LSig} {C : Codes}
-    {Cd : Id → Value → Prop} {Dm : Id → List Value → Prop}
-    (hG : DispGraph G O Ps S C Cd Dm)
-    (hOnly : ∀ g fn, G g = some fn → ∃ ks k, S.apps g = some (ks, k))
-    (hT : AppTyped O Ps S C Cd Dm) (hQ : AppCongr O Ps S C Cd Dm)
-    (hFK : ∀ g ks k, S.apps g = some (ks, k) → FKs ks = true) :
-    GraphRespects G :=
-  graphRespects_dispG hG hOnly hT hQ fun g ks k hg => noFnLKs_of_FKs (hFK g ks k hg)
 
 /-- `lamG` returns equal codes on `EVs`-equivalent capture lists when `C` is code-disjoint and `E`
 is `EVs`-compatible with `C`-membership. -/
@@ -1037,21 +955,6 @@ theorem classCodes_disj :
   split at h1 <;> cases h1
   split at h2 <;> cases h2
   exact hw1.symm.trans hw2
-
-/-- Specialization of `lamG_ev_eq` to `C = classCodes`: `Same`-preserving `EVs`-compatibility
-suffices. -/
-theorem lamG_ev_eq_classCodes {E : List Value → Value → Prop}
-    (hQ : LamCongr classCodes E) (hK : LamClass classCodes E)
-    (hEv : ∀ vs ws w, EVs vs ws → E vs w → ∃ w', E ws w' ∧ Same w w')
-    {vs ws : List Value} (hevs : EVs vs ws) :
-    lamG classCodes E vs = lamG classCodes E ws := by
-  refine lamG_ev_eq hQ hK classCodes_disj ?_ hevs
-  intro vs' ws' w hev hE
-  obtain ⟨w', hEw', hSame⟩ := hEv vs' ws' w hev hE
-  refine ⟨w', hEw', fun j B hC hB => ?_⟩
-  simp only [classCodes] at hC
-  split at hC <;> cases hC
-  exact ((classCode_eq_iff.mpr hSame).symm.trans hB)
 
 /-- Specialization of `graphRespects_lamG` to `C = classCodes`. -/
 theorem graphRespects_lamG_classCodes {G : Graph}

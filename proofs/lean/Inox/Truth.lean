@@ -189,11 +189,6 @@ theorem pd_capture {env : Env} {t : Expr} {r : Bool} (h : PD O P env t r) :
   ⟨h.1.of_rhs fun qa => by cases t <;> simp only [Oracle.rhsWith, capture_idem, capture_params],
     h.2.of_rhs fun qa => by cases t <;> simp only [Oracle.rhsWith, capture_idem, capture_params]⟩
 
-theorem pd_of_capture {env : Env} {t : Expr} {r : Bool} (h : PD O P (capture env t) t r) :
-    PD O P env t r :=
-  ⟨h.1.of_rhs fun qa => by cases t <;> simp only [Oracle.rhsWith, capture_idem, capture_params],
-    h.2.of_rhs fun qa => by cases t <;> simp only [Oracle.rhsWith, capture_idem, capture_params]⟩
-
 /-- An expression whose free variables are free in `e` is determined in what `e` captures of an
 environment as it is in the environment. -/
 theorem td_capture {env : Env} {e a : Expr} {r : Bool}
@@ -674,7 +669,6 @@ theorem holds_iff_ftruth (hO : O.Sound) (hT : O.TypingWF P') {env : Env} {e : Ex
   · rintro ⟨m, hm⟩
     exact (ftruth_holds hO hT hm).2
 
-
 /-- The answers that agree with determination say that the propositions that `ftruth` says hold
 hold: guarded evaluation goes through the assumptions that the evaluator of the proofs goes
 through. -/
@@ -694,19 +688,6 @@ theorem feval_sound_guarded (hO : O.Sound) (hT : O.TypingWF P') {n : Int} {env :
     (h : feval noGraph O P n env e = .Ok v) : eval O P true n env e = .Ok v := by
   have := feval_sound_guarded_with hO hT hT.consistentC h
   rwa [eval_with_answer] at this
-
-theorem fcall_sound_guarded_with (hO : O.Sound) (hT : O.TypingWF P') {qa : Question → Bool} (hqa : O.ConsistentC qa)
-    {n : Int} {f : Id} {tps : List Ty} {tenv : List TypeBinding} {vs : List Value} {v : Value}
-    (h : fcallA (asmC noGraph O P) noGraph O P n f tps tenv vs = .Ok v) :
-    call_with O qa P true n f tps tenv vs = .Ok v :=
-  fcall_sound_with (fun _ => guardOk_consistent hO hT hqa) h
-
-theorem fcall_sound_guarded (hO : O.Sound) (hT : O.TypingWF P') {n : Int} {f : Id} {tps : List Ty}
-    {tenv : List TypeBinding} {vs : List Value} {v : Value}
-    (h : fcallA (asmC noGraph O P) noGraph O P n f tps tenv vs = .Ok v) :
-    call O P true n f tps tenv vs = .Ok v := by
-  have := fcall_sound_guarded_with hO hT hT.consistentC h
-  rwa [call_with_answer'] at this
 
 theorem fapply_sound_guarded_with (hO : O.Sound) (hT : O.TypingWF P') {qa : Question → Bool} (hqa : O.ConsistentC qa)
     {n : Int} {f : Value} {vs : List Value} {v : Value}

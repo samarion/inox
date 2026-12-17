@@ -78,7 +78,6 @@ theorem witTupOk_spec {D : List Data} {T' T : Ty} (h : witTupOk D T' T = true) :
     cases U <;> simp_all
   · cases h
 
-
 /-- The kinds of the components of a tuple of integers or Booleans. -/
 def tupKinds : List Ty → Option (List LK)
   | [] => some []
@@ -111,15 +110,6 @@ theorem witTupEq_spec {T' T : Ty} (h : witTupEq T' T = true) :
     subst h1
     exact ⟨rfl, Ts', rfl, fun U hU => (witTyEq_eq (h2 (U, U) (zip_self_mem hU))).2⟩
   · cases h
-
-theorem tupKinds_of {Ts : List Ty} (hT : ∀ U ∈ Ts, U = .IntegerType ∨ U = .BooleanType) :
-    (tupKinds Ts).isSome = true := by
-  induction Ts with
-  | nil => rfl
-  | cons U Us ih =>
-    have ih := ih fun V hV => hT V (List.mem_cons_of_mem _ hV)
-    obtain ⟨ks, hks⟩ := Option.isSome_iff_exists.mp ih
-    rcases hT U (by simp) with rfl | rfl <;> simp [tupKinds, witKind, hks]
 
 theorem tupKinds_spec {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
     {K : Id → Option Id} {C : Codes} :
@@ -626,39 +616,6 @@ theorem forall_of_all {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
   (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).2
     ((Inox.FLocal.asmC_true_iff hO).2 fun vs hvs => h vs (hvs (hw vs)))
 
-/-- A quantifier whose instances are total is two-valued: where each instance of its body, at
-values of the types of its parameters, holds or fails, the quantifier holds or fails, where the
-typing of its parameters is determined. -/
-theorem forall_two_valued {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
-    {env : Env} {ps : List Param} {body : Expr}
-    (hw : ∀ vs, O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps))
-    (h : ∀ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true →
-      ∃ m r, ftinstance G O P m env ps vs body = .Ok r) (fuel : Int) :
-    ∃ r, ftruth G O P fuel env (.Forall ps body) = .Ok r := by
-  by_cases hall : ∀ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true →
-      ∃ m, ftinstance G O P m env ps vs body = .Ok true
-  · exact ⟨true, forall_of_all hO hw hall fuel⟩
-  · simp only [not_forall] at hall
-    obtain ⟨vs, hvs, hn⟩ := hall
-    obtain ⟨m, r, hm⟩ := h vs hvs
-    cases r with
-    | true => exact absurd ⟨m, hm⟩ hn
-    | false =>
-      exact ⟨false, (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).2
-        ((Inox.FLocal.asmC_false_iff hO).2 ⟨vs, hw vs, hvs, m, hm⟩)⟩
-
-/-- The typing of values at parameters of the integers or the Booleans is determined. -/
-theorem wf_params_wit {O : Oracle} {P : Program} :
-    ∀ (ps : List Param) (env : Env) (vs : List Value),
-      ps.all (fun p => (witKind (pparam p).2).isSome) = true →
-      O.WF (.params_have_types P env vs ps)
-  | [], _, [], _ | [], _, _ :: _, _ | _ :: _, _, [], _ => by wf_leaf
-  | .Param x T :: ps, env, v :: vs, h => by
-    simp only [List.all_cons, Bool.and_eq_true, pparam] at h
-    have h1 : O.Det (.has_type P env v T) (prim_has_type v T) := by
-      cases T <;> simp [witKind] at h <;> exact Oracle.Det.leaf fun _ _ => rfl
-    exact wf_params_cons h1 fun _ => wf_params_wit ps _ vs h.2
-
 /-- Whether `T` is a sort of the query, without type arguments, whose typing `qd` says is
 well-founded. -/
 def qdTy (qd : Id → Bool) : Ty → Bool
@@ -727,9 +684,6 @@ theorem witV0_det {O : Oracle} {Q : Program} {E : Env} {v : Value} {T : Ty}
     (h : WitV.WitV0 v T) : O.Det (.has_type Q E v T) true := by
   unfold WitV.WitV0 at h
   split at h <;> exact Oracle.Det.leaf fun _ _ => by simp_all [Oracle.rhsWith]
-
-theorem witV0_has {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) {v : Value} {T : Ty}
-    (h : WitV.WitV0 v T) : O.has_type Q E v T = true := hO.has_type_of_det (witV0_det h)
 
 theorem witV_has {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (_hTW : O.TypingWF Q) {v : Value} {T : Ty}
     (h : WitV v T) : O.has_type Q E v T = true := by
@@ -2531,7 +2485,6 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
         · cases h
       · cases h
 
-
 /-- Whether the values of `e` are Booleans: a call of a function without type arguments that is
 inlined, whose body is one. -/
 def boolShaped (S : LSig) : Nat → Expr → Bool
@@ -2661,7 +2614,6 @@ def holdsCheck (S : LSig) (Pi : Program) (qd : Id → Bool) (M : List (Id × Lis
         (bs.zip qs').all fun (b, a') => holdsCheck S Pi qd M Γ T cg ω X n (.Forall ps b) a'
     | _, _ => false
 
-
 /-- The variables of the query that witness the parameters of those, with their types. -/
 def Link.wkeys (L : Link) (R : InputRead) : List (Id × Ty) :=
   (Link.exs R).flatMap (witKeysC R.funs (L.wg R) L.ω)
@@ -2778,37 +2730,6 @@ def renameE (fs : List FunDef) (κ σ φ : List (Id × Id)) (d : Nat) : Nat → 
     | .GreaterThan a b => .GreaterThan (r a) (r b)
     | .LessEquals a b => .LessEquals (r a) (r b)
     | .GreaterEquals a b => .GreaterEquals (r a) (r b)
-    | e => e
-
-/-- `e` with the calls of functions of the input without type parameters that `φ` doesn't match
-with functions of the query, at variables that aren't their parameters, in place of their bodies
-at the variables, as the lowering inlines them. -/
-def inlineE (funs : List FunDef) (φ : List (Id × Id)) : Nat → Expr → Expr
-  | 0, e => e
-  | n + 1, e =>
-    let r := inlineE funs φ n
-    match e with
-    | .FunctionInvocation f tps es =>
-      let es' := es.map r
-      if (φ.lookup f).isSome || !tps.isEmpty then .FunctionInvocation f tps es' else
-      match lookup_fun funs f with
-      | .Ok (.FunDef _ [] ps b) =>
-        let xs := ps
-        let vs := es'.filterMap fun | .Variable y => some y | _ => none
-        if xs.length == es'.length && vs.length == es'.length && vs.all (!xs.contains ·) then
-          match (xs.zip vs).foldlM (m := Option)
-            (fun e (x, y) => Inox.Simplified.subst x (.Variable y) 1000 e) b with
-          | some b' => r b'
-          | none => .FunctionInvocation f tps es'
-        else .FunctionInvocation f tps es'
-      | _ => .FunctionInvocation f tps es'
-    | .IfExpr c a b => .IfExpr (r c) (r a) (r b)
-    | .Not a => .Not (r a)
-    | .And es => .And (es.map r)
-    | .Or es => .Or (es.map r)
-    | .Implies a b => .Implies (r a) (r b)
-    | .Equals a b => .Equals (r a) (r b)
-    | .Assume a b => .Assume (r a) (r b)
     | e => e
 
 /-- The body of the function of the program of Logos that the function `s` of the query, which

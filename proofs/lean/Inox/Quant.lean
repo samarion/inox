@@ -264,13 +264,6 @@ def TypedAll (M : SmtModel) : List (native_String × SmtType) → List SmtValue 
       __smtx_value_canonical M.usortDom w = true) ∧ TypedAll M ks ws
   | _, _ => False
 
-theorem typedAll_length : ∀ {M : SmtModel} {ks : List (native_String × SmtType)}
-    {ws : List SmtValue}, TypedAll M ks ws → ks.length = ws.length
-  | _, [], [], _ => rfl
-  | _, _ :: _, _ :: _, h => by simp [typedAll_length h.2]
-  | _, [], _ :: _, h => by cases h
-  | _, _ :: _, [], h => by cases h
-
 theorem typedAll_push {M : SmtModel} (s : native_String) (T : SmtType) (w : SmtValue) :
     ∀ {ks : List (native_String × SmtType)} {ws : List SmtValue}, TypedAll M ks ws →
       TypedAll (native_model_push M s T w) ks ws
@@ -295,18 +288,6 @@ theorem wf_pushAll : ∀ {M : SmtModel} {ks : List (native_String × SmtType)}
     exact wf_pushAll (wf_push hw s h.1.1 h.1.2) (typedAll_push _ _ _ h.2)
   | _, [], _ :: _, _, h => by cases h
   | _, _ :: _, [], _, h => by cases h
-
-theorem mem_triples : ∀ {ks : List (native_String × SmtType)} {ws : List SmtValue}
-    {e : native_String × SmtType × SmtValue}, e ∈ triples ks ws →
-      ∃ i : Nat, ks[i]? = some (e.1, e.2.1) ∧ ws[i]? = some e.2.2
-  | [], _, _, h => by simp [triples] at h
-  | _ :: _, [], _, h => by simp [triples] at h
-  | (s, T) :: ks, w :: ws, e, h => by
-    simp only [triples, List.mem_cons] at h
-    rcases h with rfl | h
-    · exact ⟨0, rfl, rfl⟩
-    · obtain ⟨i, h1, h2⟩ := mem_triples h
-      exact ⟨i + 1, h1, h2⟩
 
 theorem typed_triples : ∀ {M : SmtModel} {ks : List (native_String × SmtType)}
     {ws : List SmtValue}, TypedAll M ks ws → ∀ e ∈ triples ks ws,
@@ -354,7 +335,6 @@ theorem eval_exs_false : ∀ {M : SmtModel} {k : native_String × SmtType}
     simp only [exs] at this
     rw [this] at hv
     cases hv
-
 
 /-- The model `M` where the bound variables and the constants of the parameters `ps` have the
 values `ws`. -/
@@ -578,7 +558,6 @@ theorem callsOk_bounds {S : List Sig} {ps : List (Id × Ty)} (hB : ∀ p ∈ ps,
     bindingOf_bounds_none _ (fun h => by
       obtain ⟨p, hp, he⟩ := List.mem_map.mp h
       exact (hB p hp).fresh s' hs' (nm_inj he)), lookup_pushAll]
-
 
 theorem params_map_ids : ∀ ps : List (Id × Ty),
     param_ids (ps.map fun p => Param.Param p.1 p.2) = ps.map Prod.fst

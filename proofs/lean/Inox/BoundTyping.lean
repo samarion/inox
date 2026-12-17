@@ -223,9 +223,6 @@ inductive ERsb : List TypeBinding → Id → Ty → Prop where
       (hE : ERs σ' uenv) (hs : tsubst σ' t = u) : ERsb tenv x u
 end
 
-theorem ers_noS (tenv : List TypeBinding) : ERs noS tenv :=
-  .mk fun x u h => by simp [noS] at h
-
 section
 variable {O : Oracle} (hO : O.Sound)
 include hO

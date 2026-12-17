@@ -151,14 +151,6 @@ macro "bool_op" : tactic => `(tactic| (
 section
 variable {O : Oracle} {qa : Question → Bool} {P : Program} {n : Int}
 
-theorem eval_bool_ok' {env : Env} {e : Expr} {b : Bool} (h : eval_bool_with O qa P true n env e = .Ok b) :
-    eval_with O qa P true n env e = .Ok (.BoolV b) := by
-  rw [eval_bool_with] at h
-  split at h
-  · rename_i v hv; cases v <;> simp_all
-  · cases h
-  · cases h
-
 theorem eval_and_ib {env : Env} : ∀ {es : List Expr} {v : Value},
     eval_and_with O qa P true n env es = .Ok v → IBV .BooleanType v
   | [], v, h => by rw [eval_and_with] at h; cases h; trivial

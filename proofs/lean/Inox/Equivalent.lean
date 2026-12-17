@@ -619,25 +619,6 @@ theorem fr_expr {e f : Expr} {ps : List IdPair} (h : pair_expr [] e f = some ps)
   obtain ⟨-, -, h1, h2⟩ := (fr_all _).1 e (Nat.lt_succ_self _) [] f ps h x y hm
   exact ⟨h1, h2⟩
 
-/-- The environment of a closure gives its free variables the values that the whole one does. -/
-theorem lookup_trim {x : Id} {e : Expr} (h : occurs_free x e = true) :
-    ∀ (seen : List Id), mem_id x seen = false → ∀ vars : List Binding,
-      lookup_var (trim_vars e seen vars) x = lookup_var vars x
-  | _, _, [] => by simp [trim_vars, lookup_var]
-  | seen, hs, .Binding y v :: vars => by
-    have ih : x ≠ y → lookup_var (trim_vars e (y :: seen) vars) x = lookup_var vars x :=
-      fun hxy => lookup_trim h (y :: seen) (by simp [mem_id, hxy, hs]) vars
-    simp only [trim_vars]
-    split
-    · simp only [lookup_var]; split
-      · rfl
-      · next hxy => exact ih hxy
-    · next hy =>
-      simp only [lookup_var]
-      split
-      · next hxy => subst hxy; exact absurd ⟨h, by simp [hs]⟩ hy
-      · next hxy => exact ih hxy
-
 /-! ## The values of paired variables -/
 
 theorem lookup_not_oof (vars : List Binding) (x : Id) : lookup_var vars x ≠ .OutOfFuel := by
@@ -997,9 +978,6 @@ theorem eqv_refl_k : ∀ (s : Nat) (v : Value), sizeOf v < s → equiv_value v v
 
 /-- A value is equivalent to itself. -/
 theorem eqv_refl (v : Value) : equiv_value v v = true := eqv_refl_k _ v (Nat.lt_succ_self _)
-
-theorem eqr_refl (r : Result Value) : equiv_result r r = true := by
-  cases r <;> simp [equiv_result, eqv_refl]
 
 theorem values_refl' (vs : List Value) : equiv_values vs vs = true :=
   values_refl vs fun v _ => eqv_refl v

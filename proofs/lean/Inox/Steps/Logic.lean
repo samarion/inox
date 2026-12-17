@@ -671,11 +671,6 @@ private theorem hasAndFalse_aux {O : Oracle} {P : Program} {fuel : Int} {env : E
             · exact absurd ((hasAndFalse_aux n).1 e (by simp at hn; omega) hf he) (by decide)
             · exact (hasAndFalse_aux n).2 es (by simp at hn; omega) hf h⟩
 
-theorem hasAndFalse_eval {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
-    ∀ (e : Expr), hasAndFalse e = true →
-      ∀ {b : Bool}, feval_bool noGraph O P fuel env e = .Ok b → b = false :=
-  fun e hf _ h => (hasAndFalse_aux (sizeOf e)).1 e (Nat.le_refl _) hf h
-
 theorem hasAndFalseL_eval {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     ∀ (es : List Expr), hasAndFalseL es = true →
       ∀ {v : Value}, feval_andA (asmC noGraph O P) noGraph O P fuel env es = .Ok v →
@@ -723,11 +718,6 @@ private theorem hasOrTrue_aux {O : Oracle} {P : Program} {fuel : Int} {env : Env
             · exact absurd ((hasOrTrue_aux n).1 e (by simp at hn; omega) ht he) (by decide)
             · exact (hasOrTrue_aux n).2 es (by simp at hn; omega) ht h
           · simp at h; subst h; rfl⟩
-
-theorem hasOrTrue_eval {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
-    ∀ (e : Expr), hasOrTrue e = true →
-      ∀ {b : Bool}, feval_bool noGraph O P fuel env e = .Ok b → b = true :=
-  fun e ht _ h => (hasOrTrue_aux (sizeOf e)).1 e (Nat.le_refl _) ht h
 
 theorem hasOrTrueL_eval {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     ∀ (es : List Expr), hasOrTrueL es = true →

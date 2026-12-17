@@ -280,15 +280,6 @@ def EK.key : EK → Bool
 theorem EK.ok_of_key {E : Id → Bool} {e : EK} (h : e.key = true) : e.ok E = true := by
   cases e <;> simp_all [EK.key, EK.ok]
 
-/-- The kinds of keys that merges of maps are lowered for: wrapped integers, the values of the
-type that the parameter of the quantifier of the function that merges ranges over. -/
-def EK.isWrap : EK → Bool
-  | .wrap _ => true
-  | _ => false
-
-theorem EK.key_of_isWrap {e : EK} (h : e.isWrap = true) : e.key = true := by
-  cases e <;> simp_all [EK.isWrap, EK.key]
-
 /-- Whether a lowered key type `T` of a map-merge function matches the key element kind `kk`:
 primitive types match their primitive kinds, and any nullary datatype matches a wrapped-integer
 kind. -/
@@ -299,7 +290,6 @@ def mergeKeyMatch : Ty → EK → Bool
   | .BVType s w, .prim (.bv s' w') => s == s' && w == w'
   | .ADTType _ [], .wrap _ => true
   | _, _ => false
-
 
 /-- The lists `xs` and `xs'` are related by `R`, position by position. -/
 def Pw (R : Value → Value → Prop) : List Value → List Value → Prop
@@ -1439,9 +1429,6 @@ theorem params_eq_of_all {eq : Ty → Ty → Bool} (ih : ∀ T T', eq T T' = tru
 
 /-- The structural equality of predicates (`exprBeq`). The depth is no longer used. -/
 def predEq (_ : Nat) (e e' : Expr) : Bool := exprBeq e e'
-
-theorem predEq_eq (n : Nat) (e e' : Expr) (h : predEq n e e' = true) : e = e' :=
-  exprBeq_eq e e' h
 
 /-- The structural equality of types (`tyBeq`). The depth is no longer used. -/
 def tyEq (_ : Nat) (T T' : Ty) : Bool := tyBeq T T'

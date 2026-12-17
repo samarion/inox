@@ -249,12 +249,6 @@ theorem Has.unique (hO : O.Sound) {f : Value} {vs : List Value} {a b : Value}
   obtain ⟨m, hm⟩ := hb
   exact apply_ok_unique hO hn hm
 
-/-- Some arguments of the types `Ts` are ones where `f` or `g` has no result whatever the
-fuel. -/
-def Diverges (O : Oracle) (P : Program) (env : Env) (Ts : List Ty) (f g : Value) : Prop :=
-  ∃ vs, O.have_types P env vs Ts = true ∧
-    ((∀ n, apply O P true n f vs = .OutOfFuel) ∨ (∀ n, apply O P true n g vs = .OutOfFuel))
-
 /-- At the arguments of the types `Ts`, `f` and `g` have no values, or values that the semantics
 compares equal. -/
 def Alike (O : Oracle) (P : Program) (env : Env) (Ts : List Ty) (f g : Value) : Prop :=

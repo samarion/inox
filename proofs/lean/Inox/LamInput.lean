@@ -291,7 +291,6 @@ theorem eval_linPOr (hO : O.Sound) {P : Program} {fuel : Int} {ev : Env}
     · cases h
 end
 
-
 mutual
 theorem feval_linP (hO : O.Sound) {G : Graph} {P : Program} {fuel : Int} {ev : Env}
     {env : List (Id × (Int × Int))}
@@ -364,7 +363,6 @@ theorem feval_linPOr (hO : O.Sound) {G : Graph} {P : Program} {fuel : Int} {ev :
       cases hb : evalLP i p1 <;> simp [hr, evalLP, hb]
     · cases h
 end
-
 
 theorem inFun_spec {fs : List FunDef} {f q : Id} {c a : Expr}
     (h : inFun fs f = some (q, c, a)) :
@@ -647,20 +645,6 @@ theorem eht_int {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {vs : List
     cases v <;> simp at h1
     exact ⟨_, rfl⟩
 
-theorem pht_int {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {vs : List Value} {x : Id}
-    (h : O.params_have_types P env vs [.Param x .IntegerType] = true) : ∃ i, vs = [.IntV i] := by
-  have hl := Inox.Typing.params_have_types_length hO _ _ h
-  match vs, hl, h with
-  | [], hl, _ => simp at hl
-  | _ :: _ :: _, hl, _ => simp at hl
-  | [v], _, h =>
-    (rw [hO.params_have_types] at h <;> try wf_tys)
-    simp only [Bool.and_eq_true] at h
-    have h1 := h.1
-    (rw [hO.has_type] at h1 <;> try wf_leaf)
-    cases v <;> simp at h1
-    exact ⟨_, rfl⟩
-
 /-- The outcome of the body of a lambda: where its comparison holds, the value of its linear
 function. -/
 abbrev Out := LP × PV
@@ -819,36 +803,6 @@ theorem lookup_code {s : Shape} (hnd : [s.y1, s.y2, s.d, s.w].Nodup) (i : Int) (
   rcases hy with rfl | rfl
   · simp [code, hl.1]
   · simp [code, h12, hl.2.1]
-
-theorem lookup_mem : ∀ (bs : List Binding) (x : Id) (v : Value), Binding.Binding x v ∈ bs →
-    ∃ c, lookup_var bs x = .Ok c
-  | [], _, _, h => by cases h
-  | .Binding y u :: bs, x, v, h => by
-    simp only [lookup_var]
-    split
-    · exact ⟨_, rfl⟩
-    · rename_i hxy
-      rcases List.mem_cons.mp h with h | h
-      · cases h; exact absurd rfl hxy
-      · exact lookup_mem bs x v h
-
-theorem lookup_names {s : Shape} (i : Int) (dv : Bool) {x : Id}
-    (hx : x ∈ [s.y1, s.y2, s.d, s.w]) : ∃ c, lookup_var (binds s i dv) x = .Ok c := by
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-  rcases hx with rfl | rfl | rfl | rfl
-  · exact lookup_mem _ _ (.IntV 0) (by simp [binds])
-  · exact lookup_mem _ _ (.IntV 1) (by simp [binds])
-  · exact lookup_mem _ _ (.BoolV dv) (by simp [binds])
-  · exact lookup_mem _ _ (.IntV i) (by simp [binds])
-
-theorem lookups_all {s : Shape} (i : Int) (dv : Bool) : ∀ (qs : List (Id × Ty)),
-    (∀ q ∈ qs, q.1 ∈ [s.y1, s.y2, s.d, s.w]) → ∃ cs, List.Forall₂
-      (fun q c => lookup_var (env_vars (Env.Env [] (binds s i dv))) q.1 = .Ok c) qs cs
-  | [], _ => ⟨[], .nil⟩
-  | q :: qs, h => by
-    obtain ⟨c, hc⟩ := lookup_names i dv (h q (List.mem_cons_self ..))
-    obtain ⟨cs, hcs⟩ := lookups_all i dv qs (fun q hq => h q (List.mem_cons_of_mem _ hq))
-    exact ⟨c :: cs, .cons hc hcs⟩
 
 theorem mem_of_lookup : ∀ {Γ : List (Id × Ty)} {x : Id} {A : Ty}, Γ.lookup x = some A →
     x ∈ Γ.map Prod.fst

@@ -113,13 +113,6 @@ theorem apply_same {O : Oracle} {P : Program} (hR : O.Respects) (n : Int) {f g :
     (Gen.map (fun a => apply O P true n g a)
       (fun _ _ hab => apply_respects hR n (eqv_refl g) hab) hv)
 
-/-- Calling a function on arguments of one class gives results of one class. -/
-theorem call_same {O : Oracle} {P : Program} (hR : O.Respects) (n : Int) (f : Id)
-    (tps : List Ty) (tenv : List TypeBinding) {vs ws : List Value} (hv : Sames vs ws) :
-    SameR (call O P true n f tps tenv vs) (call O P true n f tps tenv ws) :=
-  Gen.map (fun a => call O P true n f tps tenv a)
-    (fun _ _ hab => call_respects hR n f tps tenv hab) hv
-
 /-! ## One value and one integer per class -/
 
 theorem choose_congr {p q : Value → Prop} (h : p = q) (hp : ∃ x, p x) (hq : ∃ x, q x) :

@@ -90,8 +90,6 @@ whose members satisfy `e` at `y` (`Joined.SetBsOk`). -/
 def SetOk (env : Env) (qs : List (Id × Id × Expr)) : Prop :=
   SetBsOk (env_vars env) qs
 
-theorem setOk_nil (env : Env) : SetOk env [] := fun _ _ _ h => by cases h
-
 /-- The constants of the sets of `qs`, with the variable and the predicate of their members. -/
 def setZsOf (qs : List (Id × Id × Expr)) : List (Smtm.SmtTerm × Id × Expr) :=
   qs.map fun (q, y, e) => (.UConst (nm q) (.Set .Int), y, e)

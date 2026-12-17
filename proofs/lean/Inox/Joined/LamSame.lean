@@ -149,15 +149,6 @@ theorem pair_params_prim : ∀ (ps : List Param) (rho : List IdPair),
     rw [pair_params_prim ps _ h.2]
     cases T <;> simp_all [Inox.Joined.intOrBool, pair_type, join_pairs]
 
-theorem bind_pairs_self_mem : ∀ (ps : List Param) {a b : Id},
-    IdPair.IdPair a b ∈ bind_pairs ps ps [] → a ∈ param_ids ps
-  | [], a, b, h => by simp [bind_pairs] at h
-  | .Param x T :: ps, a, b, h => by
-    simp only [bind_pairs, List.mem_cons, IdPair.IdPair.injEq] at h
-    rcases h with ⟨rfl, -⟩ | h
-    · simp [param_ids]
-    · simp [param_ids, bind_pairs_self_mem ps h]
-
 theorem self_mem_bind_pairs : ∀ (ps : List Param) {a : Id}, a ∈ param_ids ps →
     IdPair.IdPair a a ∈ bind_pairs ps ps []
   | [], a, h => by simp [param_ids] at h

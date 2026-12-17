@@ -16,18 +16,6 @@ variable {fe : FunctionEquality} {cd : Value → Int}
 
 /-! ## The theorem -/
 
-theorem hasV_prim {D : List Data} {T : Ty} (hT : isPrimTy T = true) {v : Value}
-    (h : HasV [] v T) : HasV D v T := by
-  cases T <;> simp [isPrimTy] at hT <;> cases v <;> exact h
-
-theorem hasV_of_typed {cs : List Constructor} {ss : List ADTSort} {T : Ty}
-    (hT : isPrimTy T = true) {v : Value}
-    (h : OfTy cs ss T v) : HasV [] v T := by
-  cases h <;> simp [isPrimTy] at hT <;> simp only [HasV]
-  next h => exact h
-  next h => exact ⟨trivial, trivial, h⟩
-  next h => exact h
-
 /-- The value of a variable of the query is of its type. -/
 theorem hasV_query {cs : List Constructor} {ss : List ADTSort} {D : List Data} {T' T : Ty}
     {v : Value}
@@ -68,10 +56,6 @@ theorem bind_lookup_typed {Q : Value → Ty → Prop} :
     · cases h
     · cases h
 
-theorem primValue_of_hasV {T : Ty} (hT : isPrimTy T = true) {v : Value} (h : HasV [] v T) :
-    primValue v = true := by
-  cases T <;> simp [isPrimTy] at hT <;> cases v <;> simp [HasV] at h <;> rfl
-
 /-- A key of a list of pairs has a value in it, the first of the key. -/
 theorem lookup_of_mem {α β : Type} [BEq α] [LawfulBEq α] :
     ∀ {l : List (α × β)} {p : α × β}, p ∈ l → ∃ b, l.lookup p.1 = some b ∧ (p.1, b) ∈ l
@@ -100,14 +84,6 @@ theorem rat_canon (q : ℚ) :
   refine ⟨by exact_mod_cast q.den_pos, ?_⟩
   rw [ha, Inox.Bridge.gcd_nat]
   exact_mod_cast q.reduced
-
-theorem has_of_hasV {D : List Data} {K : Id → Option (Id × List Ty × List LK)} {T : Ty}
-    (hT : isPrimTy T = true) {v : Value} (h : HasV D v T) : Has K Cd (kindOfTy T) v := by
-  cases T <;> simp [isPrimTy] at hT <;> cases v <;> simp only [HasV] at h <;>
-    first
-    | exact .int _
-    | (obtain ⟨q, rfl, rfl⟩ := h; exact .real (rat_canon q))
-    | exact .prim rfl
 
 theorem prim_of_kind {K : Id → Option (Id × List Ty × List LK)} {T : Ty} (hT : isPrimTy T = true)
     {v : Value} (h : Has K Cd (kindOfTy T) v) : IsPrim v = true := by

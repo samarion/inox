@@ -31,23 +31,6 @@ theorem vk_prop_vr {T : Id → Option (Id × List Ty × List LK)} {K : Id → Op
   · obtain ⟨j, ps, -, rfl, -⟩ := hR
     exact .inr ⟨_, _, _, rfl⟩
 
-theorem ftinstance_one {A : Asm} {Q : Program} {fuel : Int} {tys : List TypeBinding}
-    {vars : List Binding} {x : Id} {T : Ty} {w : Value} {b : Expr} :
-    ftinstanceA A G O Q fuel (.Env tys vars) [.Param x T] [w] b =
-      ftruthA A G O Q fuel (.Env tys (.Binding x w :: vars)) b := by
-  simp [ftinstanceA, param_ids, bind_all, append_env]
-
-/-- The typing of the values of the parameter of a quantifier over the integers or the Booleans
-has an answer. -/
-theorem pht_one_wf (hO : O.Sound) {Q : Program} {env : Env} {x : Id} {T : Ty} {k : LK}
-    (hT : (T = .IntegerType ∧ k = .int) ∨ (T = .BooleanType ∧ k = .prim)) (vs : List Value) :
-    O.WF (.params_have_types Q env vs [.Param x T]) := by
-  have hw : ∀ w, O.WF (.has_type Q env w T) := by
-    intro w; rcases hT with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> wf_leaf
-  match vs with
-  | [] => wf_leaf
-  | w :: rest => exact wf_params_cons (hO.det_answer (hw w)) fun _ => by cases rest <;> wf_leaf
-
 /-- The truth of an operand of a proposition, which is a proposition or has a primitive value,
 from what the lowering keeps of its value and of its truth. -/
 theorem operand_truth {A : Asm} {a a' : Expr} {n : Nat} {Bf : Int} {env env' : Env}
@@ -4736,7 +4719,6 @@ theorem lowers_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
   obtain ⟨B', _, em⟩ := operand_truth (both.1 B env env' hΓ hTy)
     (fun hp => both.2 hp B env env' hΓ hTy) fuel (Int.self_le_toNat fuel) r hr
   exact ⟨max fuel B', em⟩
-
 
 /-- A call of a function of the input whose body is a proposition holds where its body, lowered
 in the environment of its arguments, holds in the query: the call evaluates to the body as a

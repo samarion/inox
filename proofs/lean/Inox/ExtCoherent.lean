@@ -148,9 +148,6 @@ theorem extCoh_detC : ∀ r γ, O.DetC QEquiv.SQ r γ → extCoh O r = γ := by
   simp only [extCoh, extAns, this, if_false]
   exact hT.detC r γ h
 
-theorem extCoh_consistent : O.Consistent (extCoh O) :=
-  fun r γ h => extCoh_detC hT r γ (hT.detC_of_det h)
-
 /-- The answers with `true` to the open extensional equalities of a set closed under the
 equivalence of questions answer equivalent questions alike. -/
 theorem extAns_respecting {S : Question → Prop}

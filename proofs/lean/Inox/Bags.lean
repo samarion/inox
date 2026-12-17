@@ -165,42 +165,6 @@ theorem get_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.D
           hN.v1_v2, hN.v1_v2.symm, hN.op_left.symm, hN.op_right.symm, hN.left_right.symm, e1, e2,
           hO.value_eq, arith_plus, arith_minus, arith_le, arith_lt, combine, h0, h1, hle]
 
-/-- A call of `get` evaluates to nothing else than the multiplicity, whatever the fuel. -/
-theorem get_eval_any {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.Distinct)
-    (hP : HasBags N P) {t x : Value} {d : Nat} {m : Int} (h : Mult O P N t x d m) :
-    ∀ (fuel : Int) (tps : List Ty) (tenv : List TypeBinding),
-      fcall noGraph O P fuel N.get tps tenv [t, x] = .Ok (.IntV m) ∨
-        fcall noGraph O P fuel N.get tps tenv [t, x] = .OutOfFuel := by
-  induction h with
-  | leaf tps x =>
-    intro fuel tps' tenv
-    by_cases hf : fuel ≤ 0
-    · right; rw [fcallA, dite_eq_left_of_eq_true (eq_true hf)]
-    · left; exact get_eval hO hN hP (Mult.leaf tps x) fuel tps' tenv (by simp; omega)
-  | elem tps k x n same hsame =>
-    intro fuel tps' tenv
-    by_cases hf : fuel ≤ 0
-    · right; rw [fcallA, dite_eq_left_of_eq_true (eq_true hf)]
-    · left; exact get_eval hO hN hP (Mult.elem tps k x n same hsame) fuel tps' tenv
-        (by simp; omega)
-  | node tps op l r x d1 d2 m1 m2 _ _ ih1 ih2 =>
-    intro fuel tps' tenv
-    by_cases hf : fuel ≤ 0
-    · right; rw [fcallA, dite_eq_left_of_eq_true (eq_true hf)]
-    cases P with
-    | Program fs cs ss is eq _ =>
-    obtain ⟨hget, hnode, helem⟩ := hP
-    rw [fcallA, dite_eq_right_of_eq_false (eq_false hf)]
-    simp only [hget, bind_all, getBody]
-    rcases ih1 (fuel - 1) [Ty.TypeParameter N.T] (bind_types [N.T] tps' tenv) with e1 | e1 <;>
-      rcases ih2 (fuel - 1) [Ty.TypeParameter N.T] (bind_types [N.T] tps' tenv) with e2 | e2 <;>
-      by_cases h0 : op = 0 <;> by_cases h1 : op = 1 <;> by_cases hle : m1 ≤ m2 <;>
-        simp [fevalA, feval_boolA, feval_listA, lookup_var, env_vars, env_bind, env_types, hnode,
-          select_field, hN.op_left, hN.op_right, hN.left_right, hN.b_x, hN.b_x.symm, hN.b_v1,
-          hN.b_v1.symm, hN.b_v2, hN.b_v2.symm, hN.x_v1, hN.x_v1.symm, hN.x_v2, hN.x_v2.symm,
-          hN.v1_v2, hN.v1_v2.symm, hN.op_left.symm, hN.op_right.symm, hN.left_right.symm, e1, e2,
-          hO.value_eq, arith_plus, arith_minus, arith_le, arith_lt, combine, h0, h1, hle]
-
 /-! ## The equality of the encoder's datatype
 
 The encoder's `equals` has no quantifier in its body: it compares the multiplicities that its

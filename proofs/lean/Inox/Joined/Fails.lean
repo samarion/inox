@@ -89,13 +89,6 @@ theorem witVar_prim {T : Ty} (hT : T = .IntegerType ∨ T = .BooleanType) (cg cg
   rcases hT with rfl | rfl <;> simp only [witVar, baseTy, witKindT, ewitKind, witKind] <;>
     rcases List.lookup x ω with _ | y <;> rfl
 
-theorem wctx_prim {cg cg' : List (Ty × Id)} {ω : List (Id × Id)} {Γ : Id → Option (Expr × LK)} :
-    ∀ {ps : List Param} {ks : List LK}, PrimPs [] ps ps ks → wctx Γ cg ω ps = wctx Γ cg' ω ps
-  | [], [], _ => rfl
-  | .Param x T :: ps, _ :: _, ⟨_, hT, h⟩ => by
-    simp only [wctx]
-    rw [wctx_prim h, witVar_prim (by rcases hT with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> simp) cg cg']
-
 theorem named_prim {cg cg' : List (Ty × Id)} {ω : List (Id × Id)} :
     ∀ {ps : List Param} {ks : List LK}, PrimPs [] ps ps ks → ∀ vs,
       named cg ω ps vs = named cg' ω ps vs

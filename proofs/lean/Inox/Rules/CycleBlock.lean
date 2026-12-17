@@ -84,18 +84,6 @@ private theorem iter_step_le {k : Nat} {F : (Fin k → Bool) → (Fin k → Bool
     rw [iterate_succ_outer F n, iterate_succ_outer F (n + 1)]
     exact hmono _ _ (iter_step_le hmono n)
 
-theorem iter_mono {k : Nat} {F : (Fin k → Bool) → (Fin k → Bool)}
-    (hmono : MonotoneFn F) {m n : Nat} (hmn : m ≤ n) :
-    stateLe (Nat.iterate F m (botState k)) (Nat.iterate F n (botState k)) := by
-  induction n with
-  | zero =>
-    cases Nat.le_zero.mp hmn
-    exact stateLe_refl _
-  | succ n ih =>
-    rcases Nat.eq_or_lt_of_le hmn with rfl | hlt
-    · exact stateLe_refl _
-    · exact stateLe_trans (ih (Nat.lt_succ_iff.mp hlt)) (iter_step_le hmono n)
-
 /-- Number of indices below `m` where `v` is `true`. -/
 def countTrueFrom : {k : Nat} → Nat → (Fin k → Bool) → Nat
   | _, 0, _ => 0
@@ -205,12 +193,6 @@ theorem lfp_least {k : Nat} {F : (Fin k → Bool) → (Fin k → Bool)}
     rw [iterate_succ_outer]
     exact stateLe_trans (hmono _ _ ih) hpre
 
-/-- Corollary: `lfp F` is below every fixed point of `F`. -/
-theorem lfp_least_fixpoint {k : Nat} {F : (Fin k → Bool) → (Fin k → Bool)}
-    (hmono : MonotoneFn F) {w : Fin k → Bool} (hfix : F w = w) :
-    stateLe (lfp F) w :=
-  lfp_least hmono (fun _ hi => hfix ▸ hi)
-
 /-- Pointwise monotonicity of `lfp`: if `F ≤ G` and `G` is monotone, then `lfp F ≤ lfp G`. -/
 theorem lfp_mono {k : Nat} {F G : (Fin k → Bool) → (Fin k → Bool)}
     (hle : ∀ u, stateLe (F u) (G u)) (hG : MonotoneFn G) :
@@ -222,18 +204,6 @@ theorem lfp_mono {k : Nat} {F G : (Fin k → Bool) → (Fin k → Bool)}
   | succ n ih =>
     rw [iterate_succ_outer F n, iterate_succ_outer G n]
     exact stateLe_trans (hle _) (hG _ _ ih)
-
-/-- Symmetric variant: if `F ≤ G` and `F` is monotone, then `lfp F ≤ lfp G`. -/
-theorem lfp_mono_left {k : Nat} {F G : (Fin k → Bool) → (Fin k → Bool)}
-    (hle : ∀ u, stateLe (F u) (G u)) (hF : MonotoneFn F) :
-    stateLe (lfp F) (lfp G) := by
-  suffices h : ∀ n : Nat, stateLe (Nat.iterate F n (botState k)) (Nat.iterate G n (botState k)) from h k
-  intro n
-  induction n with
-  | zero => exact stateLe_refl _
-  | succ n ih =>
-    rw [iterate_succ_outer F n, iterate_succ_outer G n]
-    exact stateLe_trans (hF _ _ ih) (hle _)
 
 end FiniteLfp
 
@@ -343,13 +313,6 @@ def SemBlockFresh (block : List Step) (assums : List Term) : Prop :=
 theorem cycleStepMonoB_imp_sem {cs : List native_String} {st : Step}
     (h : cycleStepMonoB cs st = true) : semStepMonoB cs st = true := by
   cases st <;> simp_all [cycleStepMonoB, semStepMonoB]
-
-theorem semBlockFresh_of_cycle {block : List Step} {assums : List Term}
-    (h : CycleBlockFresh block assums) : SemBlockFresh block assums := by
-  obtain ⟨hlen, hnd, hall⟩ := h
-  refine ⟨hlen, hnd, fun st hst => ?_⟩
-  obtain ⟨s, hc, hu, ha, hty, hm⟩ := hall st hst
-  exact ⟨s, hc, hu, ha, hty, cycleStepMonoB_imp_sem hm⟩
 
 private theorem typeof_or_bool {x y : SmtTerm}
     (h : __smtx_typeof (.or x y) = SmtType.Bool) :
@@ -1168,45 +1131,6 @@ theorem extend_sat_startMeansBlock {G : Graph} {O : Oracle} {P : Program} {D : L
     (fun c bs hmem => callMeans_keeps (hcalls c bs hmem)) hbl hgood hsat
 
 end StartMeansBlock
-
-/-- Facts that are clauses of a `CycleBlock` hold trivially after extending by that block; remaining
-facts that already held before the block continue to hold after it. -/
-theorem factsHold_cycleBlock_step {Good : SmtModel → Prop} {baseCtx : List Term}
-    {block : List Step} :
-    ∀ {pref : List Term} {ts : List Term},
-      (∀ t ∈ ts,
-        t ∈ block.flatMap Step.clauses ∨ Holds Good (baseCtx ++ pref) t) →
-      FactsHold Good ((baseCtx ++ block.flatMap Step.clauses) ++ pref) ts
-  | _, [], _ => trivial
-  | pref, t :: ts, hts => by
-    refine ⟨?_, ?_⟩
-    · intro M hgood hsat
-      rcases hts t List.mem_cons_self with hmem | hhold
-      · exact hsat.2 t (List.mem_append_left _ (List.mem_append_right _ hmem))
-      · refine hhold M hgood ⟨hsat.1, fun a ha => ?_⟩
-        rcases List.mem_append.mp ha with ha | ha
-        · exact hsat.2 a (List.mem_append_left _ (List.mem_append_left _ ha))
-        · exact hsat.2 a (List.mem_append_right _ ha)
-    · simpa [List.append_assoc] using
-        factsHold_cycleBlock_step (pref := pref ++ [t]) fun u hu => by
-          rcases hts u (List.mem_cons_of_mem _ hu) with hmem | hhold
-          · exact .inl hmem
-          · exact .inr fun M hgood hsat =>
-              hhold M hgood ⟨hsat.1, fun a ha =>
-                hsat.2 a (by
-                  rcases List.mem_append.mp ha with ha | ha
-                  · exact List.mem_append_left _ ha
-                  · exact List.mem_append_right _ (List.mem_append_left _ ha))⟩
-
-private theorem factsHold_of_factsHold_sub {Good : SmtModel → Prop} :
-    ∀ {a1 a2 ts : List Term}, a1 ⊆ a2 → FactsHold Good a1 ts → FactsHold Good a2 ts
-  | _, _, [], _, _ => trivial
-  | a1, a2, t :: ts, hsub, ⟨h1, h2⟩ =>
-    ⟨fun M hM hsat => h1 M hM ⟨hsat.1, fun x hx => hsat.2 x (hsub hx)⟩,
-      factsHold_of_factsHold_sub (fun x hx => by
-        rcases List.mem_append.mp hx with hx | hx
-        · exact List.mem_append_left _ (hsub hx)
-        · exact List.mem_append_right _ hx) h2⟩
 
 /-- Certificate unsoundness with a `CycleBlock`: extends an accepted certificate's `r.fresh`
 steps by a simultaneous `CycleBlock` `block` (via `extend_sat_cycleBlock`), so cyclic facts covered

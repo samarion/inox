@@ -31,10 +31,6 @@ def CodesBeh (O : Oracle) (P : Program) (cd : Value → Int) : Prop :=
       ∀ r, (∃ n, apply O P true n u xs = .Ok r) ↔ (∃ n, apply O P true n w xs = .Ok r)) ∨
     ∀ xs r, (∃ n, apply O P true n u xs = .Ok r) ↔ (∃ n, apply O P true n w xs = .Ok r)
 
-/-- The coding of each function value by a code of its own, as `vcode` gives it. -/
-theorem codesBeh_vcode (O : Oracle) (P : Program) : CodesBeh O P vcode :=
-  fun h => .inl (vcode_inj h)
-
 variable {O : Oracle} {P : Program}
 
 /-- A closure of parameters of the types `As` of integers and Booleans, whose values at the

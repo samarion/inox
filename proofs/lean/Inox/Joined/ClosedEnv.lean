@@ -112,7 +112,6 @@ theorem eval_agree {O : Oracle} {P : Program} {fuel : Int} {xs : List Id} {env1 
     | [], hp | _ :: _ :: _, hp => simp [pureIn] at hp
   | _ => intro hp; simp [pureIn] at hp
 
-
 /-- `eval_agree`, with answers. -/
 theorem eval_with_agree {O : Oracle} {qa : Question → Bool} {P : Program} {fuel : Int} {xs : List Id} {env1 env2 : Env}
     (h : ∀ x ∈ xs, lookup_var (env_vars env1) x = lookup_var (env_vars env2) x)
@@ -152,7 +151,6 @@ theorem eval_with_agree {O : Oracle} {qa : Question → Bool} {P : Program} {fue
       simp only [eval_with, eval_list_with, ih _ (by subst hn; simp; omega) a rfl hp, ht]
     | [], hp | _ :: _ :: _, hp => simp [pureIn] at hp
   | _ => intro hp; simp [pureIn] at hp
-
 
 /-- The types of `closedIn`, without a bound on their depth. -/
 inductive Cl : List Id → Ty → Prop where
@@ -547,13 +545,6 @@ theorem fE_fhs {E pre : List Binding} {P : Program} (f : Value) (Ts : List Ty) (
   rw [fE_of (show CQ E (.function_has_shape P (.Env [] (pre ++ E)) f Ts U) from here_nil)]
   simp [mvQ, mvEnv, dropE_append]
 
-theorem fE_hs_nil {E : List Binding} (hE : E ≠ []) {P : Program} {t : List TypeBinding}
-    (v : Value) (T : Ty) : fE E (.has_shape P (.Env t []) v T) = .has_shape P (.Env t []) v T := by
-  refine fE_not ?_
-  rintro ⟨pre, he, _⟩
-  simp only [Env.Env.injEq] at he
-  exact hE (List.append_eq_nil_iff.mp he.2.symm).2
-
 theorem fE_hss {E pre : List Binding} {P : Program} (vs : List Value) (Ts : List Ty) :
     fE E (.have_shapes P (.Env [] (pre ++ E)) vs Ts) = .have_shapes P (.Env [] pre) vs Ts := by
   rw [fE_of (show CQ E (.have_shapes P (.Env [] (pre ++ E)) vs Ts) from here_nil)]
@@ -582,7 +573,6 @@ theorem fE_mhs {E pre : List Binding} {P : Program} (xs : List MapEntry) (T U : 
   rw [fE_of (show CQ E (.map_has_shape P (.Env [] (pre ++ E)) xs T U) from here_nil)]
   simp [mvQ, mvEnv, dropE_append]
 
-
 theorem fE_nil {E : List Binding} (hE : E ≠ []) {P : Program} {t : List TypeBinding}
     {vs : List Value} {ps : List Param} :
     fE E (.params_have_types P (.Env t []) vs ps) = .params_have_types P (.Env t []) vs ps := by
@@ -598,10 +588,6 @@ theorem value_holds_fE {O : Oracle} {E : List Binding} {qa : Question → Bool} 
 
 theorem fE_inv {E : List Binding} {P : Program} {f : Id} {args : List Ty} {tenv : List TypeBinding}
     {v : Value} : fE E (.invariant_holds P f args tenv v) = .invariant_holds P f args tenv v :=
-  fE_not (by simp [CQ])
-
-theorem fE_sigma {E : List Binding} {P : Program} {env : Env} {vs : List Value} {ps : List Param}
-    {U : Ty} : fE E (.sigma_has_type P env vs ps U) = .sigma_has_type P env vs ps U :=
   fE_not (by simp [CQ])
 
 /-- The definition of a question of `CQ` without the bindings of `E` is that of the question,
@@ -834,7 +820,6 @@ theorem det_has_type_closed {O : Oracle} {P : Program} {E : List Binding} {v : V
   have := det_closed_drop (E := E) hE (q := .has_type P (.Env [] ([] ++ E)) v T)
     ⟨[], ⟨[], rfl, fun _ h => by cases h⟩, cl_of_closedIn n [] T hT⟩ (by simpa using h)
   simpa [mvQ, mvEnv, dropE_append] using this
-
 
 /-! ## Closed types mention no variable -/
 

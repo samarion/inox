@@ -63,13 +63,6 @@ theorem sames_of_forall₂ : ∀ {vs ws : List Value}, List.Forall₂ Same vs ws
   | [], [], .nil => Inox.Classes.Sames.nil
   | _ :: _, _ :: _, .cons h hs => Inox.Classes.Sames.cons h (sames_of_forall₂ hs)
 
-/-- Lists of values of one class are of one class position by position. -/
-theorem forall₂_of_sames {vs ws : List Value} (h : Sames vs ws) : List.Forall₂ Same vs ws := by
-  induction h with
-  | step h => exact evs_forall₂ h
-  | symm _ ih => exact forall₂_symm (fun _ _ h => .symm h) ih
-  | trans _ _ ih1 ih2 => exact forall₂_trans (fun _ _ _ h h' => .trans h h') ih1 ih2
-
 theorem ev_tuple {vs ws : List Value} : EV (.TupleV vs) (.TupleV ws) ↔ EVs vs ws := by
   rw [EV, eqv_iff]
   simp [Inox.Equivalent.Inv, EVs]
@@ -412,14 +405,6 @@ theorem vr_closure {v v' : Value} (h : VR K C v v') {ps : List Param} {b : Expr}
   | adt _ _ => cases hv
   | tuple _ => cases hv
   | prop _ _ _ _ => cases hv
-
-theorem vrs_forall₂ : ∀ {vs vs' : List Value}, VRs K C vs vs' → List.Forall₂ (VR K C) vs vs'
-  | [], [], .nil => .nil
-  | _ :: _, _ :: _, .cons h hs => .cons h (vrs_forall₂ hs)
-
-theorem vrs_of_forall₂ : ∀ {vs vs' : List Value}, List.Forall₂ (VR K C) vs vs' → VRs K C vs vs'
-  | [], [], .nil => .nil
-  | _ :: _, _ :: _, .cons h hs => .cons h (vrs_of_forall₂ hs)
 
 /-- Values of a kind of `FK` that are lowered to the same value are of one class. -/
 theorem vr_inj (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k v1) :

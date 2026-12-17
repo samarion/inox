@@ -1341,11 +1341,6 @@ theorem forall₂_map_left {α β γ : Type} {R : γ → β → Prop} {f : α �
   | [], [], .nil => .nil
   | _ :: _, _ :: _, .cons h hs => .cons h (forall₂_map_left hs)
 
-theorem forall₂_imp {α β : Type} {R Q : α → β → Prop} (hRQ : ∀ a b, R a b → Q a b) :
-    ∀ {l : List α} {m : List β}, List.Forall₂ R l m → List.Forall₂ Q l m
-  | [], [], .nil => .nil
-  | _ :: _, _ :: _, .cons h hs => .cons (hRQ _ _ h) (forall₂_imp hRQ hs)
-
 /-! ## The sorts of the translation -/
 
 theorem typeof_uconst_wf {s : native_String} {T : SmtType} (h : __smtx_type_wf T = true) :
@@ -1972,14 +1967,6 @@ theorem eval_eq_trV {D : List Data} (hD : DataOk D) {x y : Value} {T : Ty} (hx :
 section Sets
 variable {G : Graph} {O : Oracle}
 
-theorem resolve_all_of (hO : O.Sound) (tenv : List TypeBinding) : ∀ Ts : List Ty,
-    (∀ T ∈ Ts, O.resolve tenv T = T) → O.resolve_all tenv Ts = Ts
-  | [], _ => by rw [hO.resolve_all]
-  | T :: Ts, h => by
-    rw [hO.resolve_all]
-    dsimp only
-    rw [h T (.head _), resolve_all_of hO tenv Ts fun U hU => h U (.tail _ hU)]
-
 mutual
 /-- A type of the bridge has no type parameter to resolve. -/
 theorem resolve_frag {D : List Data} (hO : O.Sound) (tenv : List TypeBinding) :
@@ -2003,21 +1990,6 @@ theorem resolve_frags {D : List Data} (hO : O.Sound) (tenv : List TypeBinding) :
   | T :: Ts, h => by
     rw [hO.resolve_all]; dsimp only; rw [resolve_frag hO tenv T h.1, resolve_frags hO tenv Ts h.2]
 end
-
-theorem resolve_fragTy {D : List Data} (hO : O.Sound) (tenv : List TypeBinding) :
-    ∀ T, FragTy D T → Fo T → O.resolve tenv T = T :=
-  fragTy_induct (motive := fun T => Fo T → O.resolve tenv T = T)
-    (fun _ => by rw [hO.resolve]) (fun _ => by rw [hO.resolve]) (fun _ => by rw [hO.resolve])
-    (fun _ _ _ _ => by rw [hO.resolve]) (fun _ => by rw [hO.resolve])
-    (fun d _ _ => by rw [hO.resolve]; dsimp only; rw [hO.resolve_all])
-    (fun A _ ih h => by rw [hO.resolve]; dsimp only; rw [ih h])
-    (fun A B _ _ _ ihA ihB h => by rw [hO.resolve]; dsimp only; rw [ihA h.1, ihB h.2])
-    (fun _ _ _ h => absurd h id)
-    (fun Ts _ ih h => by
-      rw [hO.resolve]
-      dsimp only
-      have h1 : ∀ T ∈ Ts, Fo T := fos_iff.mp (by simpa only [Fo] using h)
-      rw [resolve_all_of hO tenv Ts fun T hT => ih T hT (h1 T hT)])
 
 /-- The semantics compares the values of the type `A` as their SMT values, where it compares
 them: always at a type without functions, and where the comparison has a result at a type of

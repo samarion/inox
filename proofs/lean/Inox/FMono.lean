@@ -16,7 +16,6 @@ namespace Inox.FMono
 open Inox.Semantics
 open Inox.Bridge (Le Le.ok Le.stuck Le.refl)
 
-
 section
 variable {A A' : Asm} {G : Graph} {O : Oracle} {P : Program} {n m : Int}
 
@@ -363,10 +362,6 @@ theorem feval_mono_all (hO : O.Sound) (hnm : n ≤ m) (e : Expr) (env : Env) :
     Le (fevalA A G O P n env e) (fevalA A G O P m env e) :=
   feval_mono_allA hO (Asm.Le.refl A) hnm e env
 
-theorem fpred_mono_all (hO : O.Sound) (hnm : n ≤ m) :
-    0 < n → ∀ e env, Le (fevalA A G O P (n - 1) env e) (fevalA A G O P (m - 1) env e) :=
-  fpred_mono_allA hO (Asm.Le.refl A) hnm
-
 theorem fcall_mono_all (hO : O.Sound) (hnm : n ≤ m) (f tps tenv vs) :
     Le (fcallA A G O P n f tps tenv vs) (fcallA A G O P m f tps tenv vs) :=
   fcall_mono_allA hO (Asm.Le.refl A) hnm f tps tenv vs
@@ -404,22 +399,6 @@ theorem finstance_mono {A A' : Asm} (hO : O.Sound) (hA : A.Le A') {n m : Int} (h
     · exact feval_mono_allA hO hA hnm _ _
     · exact Le.refl _
     · exact Le.refl _
-
-theorem finstance_le {A A' : Asm} (hO : O.Sound) (hA : A.Le A') {n : Int}
-    {env : Env} {ps : List Param} {vs : List Value} {b : Expr} {v : Value}
-    (h : finstanceA A G O P n env ps vs b = .Ok v) :
-    finstanceA A' G O P n env ps vs b = .Ok v :=
-  (finstance_mono hO hA (Int.le_refl n) env ps vs b).ok h
-
-theorem finstance_det {A : Asm} (hO : O.Sound) {n m : Int}
-    {env : Env} {ps : List Param} {vs : List Value} {b : Expr} {v v' : Value}
-    (h : finstanceA A G O P n env ps vs b = .Ok v) (h' : finstanceA A G O P m env ps vs b = .Ok v') :
-    v = v' := by
-  rcases Int.le_total n m with hnm | hnm
-  · have := (finstance_mono hO (Asm.Le.refl A) hnm env ps vs b).ok h
-    rw [h'] at this; cases this; rfl
-  · have := (finstance_mono hO (Asm.Le.refl A) hnm env ps vs b).ok h'
-    rw [h] at this; cases this; rfl
 
 theorem ftruth_mono_allA {A A' : Asm} (hO : O.Sound) (hA : A.Le A') {n m : Int} (hnm : n ≤ m)
     (e : Expr) (env : Env) : Le (ftruthA A G O P n env e) (ftruthA A' G O P m env e) :=
@@ -649,16 +628,6 @@ theorem asmD_le_asmC (hO : O.Sound) (d : Depth) : (asmD G O P d).Le (asmC G O P)
       split
       · next g hg => rw [hd0] at hg; cases hg; rfl
       · next hg => rw [hd0] at hg; cases hg
-
-/-- A value with the truth of quantifiers at a depth is a value with their truth. -/
-theorem feval_of_depth (hO : O.Sound) {d : Depth} {n : Int} {env : Env} {e : Expr} {v : Value}
-    (h : fevalA (asmD G O P d) G O P n env e = .Ok v) : feval G O P n env e = .Ok v :=
-  fevalA_le hO (asmD_le_asmC hO d) h
-
-/-- The values with the truth of quantifiers are values with their truth at a depth. -/
-theorem feval_depth (G : Graph) (O : Oracle) (P : Program) :
-    ∃ d, ∀ n env e, feval G O P n env e = fevalA (asmD G O P d) G O P n env e :=
-  ⟨dstar G O P, fun _ _ _ => rfl⟩
 
 /-- A quantifier is true when each of its instances at values that aren't determined to be of
 other types than those of its parameters is, with some fuel. -/

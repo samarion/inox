@@ -166,9 +166,6 @@ theorem gsw_rel {v1 v2 : List Binding} (r : Question) : Rel r (gsw v1 v2 r) := b
   · next h => exact .inr ⟨v1, v2, h, rfl⟩
   · exact .inl rfl
 
-theorem setEnv_of {q : Question} {e : Env} (h : envQ q = some e) : setEnv q e = q := by
-  cases q <;> simp_all [envQ, setEnv]
-
 /-- A question that the definition of a question of `Good` consults, in its environment with
 bindings `bs` in front, that reads the variables it reads out of `bs`, is of `Good` too. -/
 theorem gsw_sub {v1 v2 : List Binding} {p : Id → Bool} {t : List TypeBinding} {l : List Binding}
@@ -605,15 +602,6 @@ theorem det_has_type_agree {O : Oracle} {P : Program} {tys : List TypeBinding}
     (ha : ∀ z, occurs_free_type z T = true → lookup_var v1 z = lookup_var v2 z)
     (h : O.Det (.has_type P (.Env tys v1) v T) β) : O.Det (.has_type P (.Env tys v2) v T) β := by
   have := det_swap (v1 := v1) (v2 := v2) ⟨tys, [], rfl, by simpa [fvQ] using ha⟩ h
-  simpa [swQ, envQ, setEnv, sw] using this
-
-/-- Truth is determined alike in environments that keep the same bindings of the free variables
-of the predicate. -/
-theorem det_holds_agree {O : Oracle} {P : Program} {tys : List TypeBinding}
-    {v1 v2 : List Binding} {p : Expr} {β : Bool}
-    (ha : Agree p v1 v2) (h : O.Det (.holds P (.Env tys v1) p) β) :
-    O.Det (.holds P (.Env tys v2) p) β := by
-  have := det_swap (v1 := v1) (v2 := v2) ⟨tys, [], rfl, by simp only [fvQ, List.nil_append]; exact ha⟩ h
   simpa [swQ, envQ, setEnv, sw] using this
 
 /-- Environments that keep the same bindings of the variables of a match that pairs variables
