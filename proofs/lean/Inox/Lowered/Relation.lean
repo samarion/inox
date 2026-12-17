@@ -736,7 +736,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | _, _ => false)
     | .ADT c tps es, .ADT c' _ es' =>
       match S.ctors c with
-      | some c0 => c0 == c' &&
+      | some c0 => c0 == c' && (!S.isPartial || (S.invs c).isNone) &&
         ((match S.kinds c with
           | some (s, tps0, ks) => closedTys tps && tysEqB (erase_all tps) tps0 && Sub (.data s) k &&
             lowersArgs S n Γ es es' ks &&
@@ -747,6 +747,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .ADT c tps es, .Assume J (.ADT c' _ es') =>
       match S.ctors c, S.invs c with
       | some c0, some (p, fields, B) => c0 == c' &&
+        (!S.isPartial || es.all (totalB 1000 Γ · .any)) &&
         (match instInv c p fields es 1000 B with
           | some I => lowersCheck S n Γ I J .prim
           | none => false) &&
@@ -1390,7 +1391,8 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- A construction, of a constructor of a sort without an invariant (`Ctors`). -/
   | adt {Γ : Id → Option (Expr × LK)} {c c' : Id} {ks : List LK} {tps tps' : List Ty}
       {es es' : List Expr} (hc : S.ctors c = some c')
-      (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) (hp : ks.all LK.plain = true) :
+      (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) (hp : ks.all LK.plain = true)
+      (hni : S.isPartial = true → S.invs c = none) :
       Lowers S Γ (.ADT c tps es) (.ADT c' tps' es') .any
   | isCtor {Γ : Id → Option (Expr × LK)} {e e' : Expr} {c c' : Id} (hc : S.ctors c = some c')
       (he : Lowers S Γ e e' .any) : Lowers S Γ (.IsConstructor e c) (.IsConstructor e' c') .prim
@@ -1402,7 +1404,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hk : S.kinds c = some (s, tps0, ks))
       (htp : closedTys tps = true ∧ erase_all tps = tps0) (ha : Lowers S Γ (.Tuple es) (.Tuple
           es') (.tuple ks))
-      (hp : ks.all LK.plain = true) :
+      (hp : ks.all LK.plain = true) (hni : S.isPartial = true → S.invs c = none) :
       Lowers S Γ (.ADT c tps es) (.ADT c' tps' es') (.data s)
   /-- A construction of a constructor of a sort with an invariant, which holds of the arguments
   where the construction has a value: any value, or one of the datatype of the constructor where
@@ -1414,7 +1416,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks))
       (hk : k = .any ∨ ∃ s tps0, k = .data s ∧ S.kinds c = some (s, tps0, ks) ∧
         closedTys tps = true ∧ erase_all tps = tps0)
-      (hp : ks.all LK.plain = true) :
+      (hp : ks.all LK.plain = true) (ht : ArgsTotal S Γ es) :
       Lowers S Γ (.ADT c tps es) (.Assume J (.ADT c' tps' es')) k
   /-- A selection of a field of a value of a datatype, of the kind of the field. -/
   | selData {Γ : Id → Option (Expr × LK)} {e e' : Expr} {f f' s : Id} {k : LK}
@@ -1730,5 +1732,9 @@ structure Ctors (Ps P : Program) (S : LSig) : Prop where
   eqSrc : ∀ s, S.eqSorts s = true → ∀ c, sort_equality Ps c = none := by intros; simp_all
   /-- the lowered program skips the stuck instances of quantifiers where the input does -/
   partialP : partialFns Ps = true → partialFns P = true
+  /-- under partial functions, the constructors without an invariant in `S.invs` are of sorts
+  without invariants in the input too, so that constructing them never gets stuck -/
+  noInv : S.isPartial = true → ∀ c c', S.ctors c = some c' → S.invs c = none →
+    ∃ fs, CtorOf c fs Ps := by intros; simp_all
 
 end Inox.Lowered

@@ -657,7 +657,7 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
         else none
       | none => none
     | .ADT c tps es => match S.ctors c with
-      | some c' =>
+      | some c' => if S.isPartial && (S.invs c).isSome then none else
         let asAny := (argsAt (lower S lc n Γ) es (es.map fun _ => .any)).map
           fun es' => (Expr.ADT c' [] es', LK.any)
         match S.kinds c with

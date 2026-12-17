@@ -53,6 +53,10 @@ theorem chk_args {S : LSig} {Γ : Id → Option (Expr × LK)} {es : List Expr}
     (h : (!S.isPartial || es.all (totalB 1000 Γ · .any)) = true) : ArgsTotal S Γ es :=
   fun hp a ha => totalB_sound (by simp [hp] at h; exact h a ha)
 
+theorem chk_noInv {S : LSig} {c : Id} (h : (!S.isPartial || (S.invs c).isNone) = true) :
+    S.isPartial = true → S.invs c = none :=
+  fun hp => by simp [hp] at h; exact h
+
 theorem chk_beta {S : LSig} {Γ : Id → Option (Expr × LK)} {ps : List Param} {es : List Expr}
     (h : (!S.isPartial || (ps.length == es.length && es.all (totalB 1000 Γ · .any))) = true) :
     ArgsTotal S Γ es ∧ (S.isPartial = true → ps.length = es.length) :=
@@ -705,20 +709,21 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · split at h
         · next hc =>
           simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
-          obtain ⟨rfl, h | h⟩ := h
+          obtain ⟨⟨rfl, hni⟩, h | h⟩ := h
           · split at h
             · next s0 tps0 ks hk =>
               simp only [Bool.and_eq_true] at h
               obtain ⟨⟨⟨⟨hcl, htp⟩, hs⟩, ha⟩, hp⟩ := h
-              exact .weaken (.adtData hc hk ⟨hcl, tysEqB_eq htp⟩ (ihs _ _ _ _ ha) hp) hs
+              exact .weaken (.adtData hc hk ⟨hcl, tysEqB_eq htp⟩ (ihs _ _ _ _ ha) hp
+                (chk_noInv (Bool.or_eq_true _ _ ▸ hni))) hs
             · cases h
           · obtain ⟨hs, ha⟩ := h
-            exact .weaken (.adt hc (ihs _ _ _ _ ha) (by simp [LK.plain])) hs
+            exact .weaken (.adt hc (ihs _ _ _ _ ha) (by simp [LK.plain]) (chk_noInv (Bool.or_eq_true _ _ ▸ hni))) hs
         · cases h
       · split at h
         · next c0 p fields B hc hv =>
           simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
-          obtain ⟨⟨rfl, hI⟩, h⟩ := h
+          obtain ⟨⟨⟨rfl, hta⟩, hI⟩, h⟩ := h
           split at hI
           · next I hI0 =>
             rcases h with h | ⟨hs, ha⟩
@@ -727,10 +732,10 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
                 simp only [Bool.and_eq_true] at h
                 obtain ⟨⟨⟨⟨hcl, htp⟩, hs⟩, ha⟩, hp⟩ := h
                 exact .weaken (.adtInv hc hv hI0 (ih _ _ _ _ hI) (ihs _ _ _ _ ha)
-                  (.inr ⟨s0, tps0, rfl, hk, hcl, tysEqB_eq htp⟩) hp) hs
+                  (.inr ⟨s0, tps0, rfl, hk, hcl, tysEqB_eq htp⟩) hp (chk_args (Bool.or_eq_true _ _ ▸ hta))) hs
               · cases h
             · exact .weaken (.adtInv hc hv hI0 (ih _ _ _ _ hI) (ihs _ _ _ _ ha) (.inl rfl)
-                (by simp [LK.plain])) hs
+                (by simp [LK.plain]) (chk_args (Bool.or_eq_true _ _ ▸ hta))) hs
           · cases hI
         · cases h
       · split at h

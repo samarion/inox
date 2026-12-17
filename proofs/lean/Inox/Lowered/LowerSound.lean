@@ -983,6 +983,13 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
     case ADT c tps es =>
       split at h
       · rename_i c' hc
+        split at h
+        · cases h
+        rename_i hpi
+        have hni : S.isPartial = true → S.invs c = none := fun hp => by
+          cases hi : S.invs c
+          · rfl
+          · simp [hp, hi] at hpi
         have hany : (argsAt (lower S lc n Γ) es (es.map fun _ => .any)).map
             (fun es' => (Expr.ADT c' [] es', LK.any)) = some (e', k) →
             Lowers S Γ (.ADT c tps es) e' k := by
@@ -990,7 +997,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
           obtain ⟨_, hes, he⟩ := Option.map_eq_some_iff.mp h
           simp only [Prod.mk.injEq] at he
           obtain ⟨rfl, rfl⟩ := he
-          exact .adt hc (argsAt_lowers ihr hes) (by simp [LK.plain])
+          exact .adt hc (argsAt_lowers ihr hes) (by simp [LK.plain]) hni
         split at h
         · next s tps0 ks hk =>
           split at h
@@ -1001,7 +1008,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
             · next es' hes =>
               simp only [Option.some.injEq, Prod.mk.injEq] at h
               obtain ⟨rfl, rfl⟩ := h
-              exact .adtData hc hk ⟨hcl, tysEqB_eq htp⟩ (argsAt_lowers ihr hes) hp
+              exact .adtData hc hk ⟨hcl, tysEqB_eq htp⟩ (argsAt_lowers ihr hes) hp hni
             · exact hany h
           · exact hany h
         · exact hany h
