@@ -713,7 +713,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     simp only [fevalA, h1] at hv
     cases hv
     exact ⟨hk, w', hr, Bf, fun hu => by omega, fun f hf => h2 f (by omega)⟩
-  | letIn _ _ iha ihb =>
+  | letIn _ _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     replace ihb := ihb.1
@@ -730,7 +730,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
           fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => e2 f (by omega)⟩
     · cases hv
     · cases hv
-  | letDrop _ ihb =>
+  | letDrop _ _ ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihb := ihb.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -757,7 +757,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     simp only [fevalA] at hv
     exact ⟨real_rat hv, v, .prim (real_prim hv),
       Bf, fun hu => by omega, fun _ _ => by simp only [fevalA]; exact hv⟩
-  | error e' k =>
+  | error e' k _ =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [fevalA] at hv
@@ -783,13 +783,13 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     rw [vr_prim r1 rfl] at e1
     exact ⟨.prim rfl, _, .prim rfl, (max Bf Ne1), fun hu => by have := Ue1 hu; omega,
       unsigned_of (fun f hf => e1 f (by omega))⟩
-  | toSigned _ iha =>
+  | toSigned w0 _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨w, x, rfl, ha⟩ := toSigned_inv hv
     obtain ⟨_, v', r1, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ ha
-    rw [vr_prim r1 rfl] at e1
+    rw [vr_prim ((vk_sK _ w0).mp r1) rfl] at e1
     exact ⟨.prim rfl, _, .prim rfl, (max Bf Ne1), fun hu => by have := Ue1 hu; omega, fun f hf =>
         by simp only [fevalA, e1 f (by omega)]⟩
   | sbvOf _ iha =>
@@ -864,7 +864,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
     obtain ⟨hkb, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
     obtain ⟨pa, pb, pv⟩ := bin_args hv
-    rw [vr_prim ra pa] at e1; rw [vr_prim rb pb] at e2
+    rw [vr_prim ((vk_opK S).mp ra) pa] at e1; rw [vr_prim ((vk_opK S).mp rb) pb] at e2
     refine ⟨.prim pv, v, .prim pv, (max Bf (max Ne1 Ne2)),
         fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
     rw [feval_bin, e1 f (by omega), e2 f (by omega)]
@@ -900,7 +900,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     · next va ha =>
       obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
       obtain ⟨pa, pv⟩ := un_args hv
-      rw [vr_prim ra pa] at e1
+      rw [vr_prim ((vk_opK S).mp ra) pa] at e1
       refine ⟨.prim pv, v, .prim pv, (max Bf Ne1), fun hu => by have := Ue1 hu; omega,
         fun f hf => ?_⟩
       rw [feval_un, e1 f (by omega)]
@@ -1266,7 +1266,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
       cases va <;> simp only [arith_plus, reduceCtorEq] at hv
       cases hv
-      rw [vr_prim ra rfl] at e1
+      rw [vr_prim ((vk_zeroK S).mp ra) rfl] at e1
       refine ⟨.int _, _, .prim rfl, max Bf Ne1, fun hu => by have := Ue1 hu; omega,
         fun f hf => ?_⟩
       simp only [e1 f (by omega), Int.add_zero]
@@ -1285,7 +1285,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
         obtain ⟨hkb, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         obtain ⟨pa, pb⟩ := plus_args hv
-        rw [vr_prim ra pa] at e1; rw [vr_prim rb pb] at e2
+        rw [vr_prim ((vk_opK S).mp ra) pa] at e1; rw [vr_prim ((vk_opK S).mp rb) pb] at e2
         refine ⟨.prim (plus_prim hv), v, .prim (plus_prim hv), (max Bf (max Ne1 Ne2)),
             fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
         simp only [fevalA, e1 f (by omega), e2 f (by omega)]
@@ -1329,7 +1329,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
         obtain ⟨hkb, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         obtain ⟨pa, pb⟩ := minus_args hv
-        rw [vr_prim ra pa] at e1; rw [vr_prim rb pb] at e2
+        rw [vr_prim ((vk_opK S).mp ra) pa] at e1; rw [vr_prim ((vk_opK S).mp rb) pb] at e2
         refine ⟨.prim (minus_prim hv), v, .prim (minus_prim hv), (max Bf (max Ne1 Ne2)),
             fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
         simp only [fevalA, e1 f (by omega), e2 f (by omega)]
@@ -1373,7 +1373,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
         obtain ⟨hkb, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         obtain ⟨pa, pb⟩ := times_args hv
-        rw [vr_prim ra pa] at e1; rw [vr_prim rb pb] at e2
+        rw [vr_prim ((vk_opK S).mp ra) pa] at e1; rw [vr_prim ((vk_opK S).mp rb) pb] at e2
         refine ⟨.prim (times_prim hv), v, .prim (times_prim hv), (max Bf (max Ne1 Ne2)),
             fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
         simp only [fevalA, e1 f (by omega), e2 f (by omega)]
@@ -1566,7 +1566,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     split at hv
     · next va ha =>
       obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
-      rw [vr_prim ra (neg_args hv)] at e1
+      rw [vr_prim ((vk_opK S).mp ra) (neg_args hv)] at e1
       exact ⟨.prim (neg_prim hv), v, .prim (neg_prim hv),
         (max Bf Ne1), fun hu => by have := Ue1 hu; omega,
         fun f hf => by simp only [fevalA, e1 f (by omega)]; exact hv⟩
@@ -1732,7 +1732,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
         obtain ⟨hkb, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         obtain ⟨pa, pb⟩ := div_args hv
-        rw [vr_prim ra pa] at e1; rw [vr_prim rb pb] at e2
+        rw [vr_prim ((vk_opK S).mp ra) pa] at e1; rw [vr_prim ((vk_opK S).mp rb) pb] at e2
         refine ⟨.prim (div_prim hv), v, .prim (div_prim hv), (max Bf (max Ne1 Ne2)),
             fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
         simp only [fevalA, e1 f (by omega), e2 f (by omega)]
@@ -1754,7 +1754,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
         obtain ⟨hkb, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         obtain ⟨pa, pb⟩ := rem_args hv
-        rw [vr_prim ra pa] at e1; rw [vr_prim rb pb] at e2
+        rw [vr_prim ((vk_opK S).mp ra) pa] at e1; rw [vr_prim ((vk_opK S).mp rb) pb] at e2
         refine ⟨.prim (rem_prim hv), v, .prim (rem_prim hv), (max Bf (max Ne1 Ne2)),
             fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
         simp only [fevalA, e1 f (by omega), e2 f (by omega)]
@@ -1776,7 +1776,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
         obtain ⟨hkb, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         obtain ⟨pa, pb⟩ := mod_args hv
-        rw [vr_prim ra pa] at e1; rw [vr_prim rb pb] at e2
+        rw [vr_prim ((vk_opK S).mp ra) pa] at e1; rw [vr_prim ((vk_opK S).mp rb) pb] at e2
         refine ⟨.prim (mod_prim hv), v, .prim (mod_prim hv), (max Bf (max Ne1 Ne2)),
             fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
         simp only [fevalA, e1 f (by omega), e2 f (by omega)]
@@ -1807,7 +1807,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
               | exact (lt_args hr).symm
               | exact le_args hr
               | exact (le_args hr).symm
-          rw [vr_prim ra hp.1] at e1; rw [vr_prim rb hp.2] at e2
+          rw [vr_prim ((vk_opK S).mp ra) hp.1] at e1; rw [vr_prim ((vk_opK S).mp rb) hp.2] at e2
           refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
               fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
           simp only [fevalA, e1 f (by omega), e2 f (by omega), hr]
@@ -1838,7 +1838,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
               | exact (lt_args hr).symm
               | exact le_args hr
               | exact (le_args hr).symm
-          rw [vr_prim ra hp.1] at e1; rw [vr_prim rb hp.2] at e2
+          rw [vr_prim ((vk_opK S).mp ra) hp.1] at e1; rw [vr_prim ((vk_opK S).mp rb) hp.2] at e2
           refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
               fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
           simp only [fevalA, e1 f (by omega), e2 f (by omega), hr]
@@ -1869,7 +1869,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
               | exact (lt_args hr).symm
               | exact le_args hr
               | exact (le_args hr).symm
-          rw [vr_prim ra hp.1] at e1; rw [vr_prim rb hp.2] at e2
+          rw [vr_prim ((vk_opK S).mp ra) hp.1] at e1; rw [vr_prim ((vk_opK S).mp rb) hp.2] at e2
           refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
               fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
           simp only [fevalA, e1 f (by omega), e2 f (by omega), hr]
@@ -1900,7 +1900,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
               | exact (lt_args hr).symm
               | exact le_args hr
               | exact (le_args hr).symm
-          rw [vr_prim ra hp.1] at e1; rw [vr_prim rb hp.2] at e2
+          rw [vr_prim ((vk_opK S).mp ra) hp.1] at e1; rw [vr_prim ((vk_opK S).mp rb) hp.2] at e2
           refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
               fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
           simp only [fevalA, e1 f (by omega), e2 f (by omega), hr]
@@ -3201,7 +3201,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     obtain ⟨_, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
     obtain ⟨_, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
     have hp := (fun h => (lt_args h).symm) hr
-    rw [vr_prim ra hp.1] at e1; rw [vr_prim rb hp.2] at e2
+    rw [vr_prim ((vk_opK S).mp ra) hp.1] at e1; rw [vr_prim ((vk_opK S).mp rb) hp.2] at e2
     refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
         fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
     simp only [fevalA, e1 f (by omega), e2 f (by omega), arith_le, hr]
@@ -3218,7 +3218,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     obtain ⟨_, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
     obtain ⟨_, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
     have hp := (fun h => (le_args h).symm) hr
-    rw [vr_prim ra hp.1] at e1; rw [vr_prim rb hp.2] at e2
+    rw [vr_prim ((vk_opK S).mp ra) hp.1] at e1; rw [vr_prim ((vk_opK S).mp rb) hp.2] at e2
     refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
         fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
     simp only [fevalA, e1 f (by omega), e2 f (by omega), le_lt hr, Bool.not_not]
@@ -3235,7 +3235,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     obtain ⟨_, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
     obtain ⟨_, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
     have hp := lt_args hr
-    rw [vr_prim ra hp.1] at e1; rw [vr_prim rb hp.2] at e2
+    rw [vr_prim ((vk_opK S).mp ra) hp.1] at e1; rw [vr_prim ((vk_opK S).mp rb) hp.2] at e2
     refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
         fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
     simp only [fevalA, e1 f (by omega), e2 f (by omega), arith_le, hr, Bool.not_not]
@@ -3252,7 +3252,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     obtain ⟨_, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
     obtain ⟨_, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
     have hp := le_args hr
-    rw [vr_prim ra hp.1] at e1; rw [vr_prim rb hp.2] at e2
+    rw [vr_prim ((vk_opK S).mp ra) hp.1] at e1; rw [vr_prim ((vk_opK S).mp rb) hp.2] at e2
     refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
         fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
     simp only [fevalA, e1 f (by omega), e2 f (by omega), le_lt hr, Bool.not_not]
@@ -4064,7 +4064,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       simp [fevalA, feval_boolA, hp' f' (by omega), ecall f' (by omega)]
     · cases hv
     · cases hv
-  | @inline Γ f tps es e' k ps body hf h0 hl _ ihb =>
+  | @inline Γ f tps es e' k ps body hf h0 hl _ _ ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihb := ihb.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -4108,7 +4108,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
           (by omega)⟩
     · cases hv
     · cases hv
-  | @beta Γ ps b es e' k _ ihb =>
+  | @beta Γ ps b es e' k _ _ _ ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihb := ihb.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -4162,7 +4162,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         · cases hv
     · cases hv
     · cases hv
-  | @betaInl Γ f tps ps b es e' k hf h0 _ ihb =>
+  | @betaInl Γ f tps ps b es e' k hf h0 _ _ _ ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihb := ihb.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -4224,7 +4224,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
-  | @tupleSel Γ es i e e' k hi _ ih =>
+  | @tupleSel Γ es i e e' k hi _ _ ih =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ih := ih.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -4550,7 +4550,8 @@ that drops or replaces an operand that can get stuck: an error lowered to a valu
 doesn't read (`Lowers.inline`, `Lowers.inlineAt`, `Lowers.beta`, `Lowers.betaInl`), and the sum
 `a + 0` of a value `a` that isn't a number (`Lowers.plusZeroId`). So `lowers_stuck` only holds
 where its hypotheses can't. -/
-theorem not_lowers_stuck {A : Asm} {C : Codes} {Cd : Id → Value → Prop} (x : Id) :
+theorem not_lowers_stuck {A : Asm} {C : Codes} {Cd : Id → Value → Prop} (x : Id)
+    (hS : S.isPartial = false) :
     ¬ ∀ (n : Nat) {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
       Lowers (S.at Θ) Γ e e' k →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
@@ -4559,7 +4560,8 @@ theorem not_lowers_stuck {A : Asm} {C : Codes} {Cd : Id → Value → Prop} (x :
             ∃ m : Int, feval G O P m env' e' = .Stuck := by
   intro h
   obtain ⟨m, hm⟩ := h 0 (Θ := []) (Γ := fun _ => none)
-    (Lowers.letDrop (x := x) (a := .Error) (Lowers.int 0)) 0 (.Env [] []) (.Env [] [])
+    (Lowers.letDrop (x := x) (a := .Error) (Lowers.int 0) fun h => by
+      simp [LSig.at, hS] at h) 0 (.Env [] []) (.Env [] [])
     (fun _ _ _ hx => by simp at hx) ⟨tyOk_nil _ _, .inl rfl⟩ 0 (Int.le_refl _)
     (by rw [fevalA]; simp only [fevalA])
   rw [fevalA] at hm

@@ -113,10 +113,10 @@ def widthE : Expr → Option Int
 
 /-- The rules of the operations on bit-vectors, where `rec` is the check of the operands. -/
 def bvArm (rec : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
-    (Γ : Id → Option (Expr × LK)) (e e' : Expr) : Bool :=
+    (Γ : Id → Option (Expr × LK)) (e e' : Expr) (ko : LK := .any) : Bool :=
   (match binOf e, binOf e' with
     | some (o, a, b), some (o', a', b') =>
-      decide (o = o') && rec Γ a a' .any && rec Γ b b' .any
+      decide (o = o') && rec Γ a a' ko && rec Γ b b' ko
     | _, _ => false) ||
   (match binOf e, e' with
     | some (o, a, b), .BVUnsignedToSigned e'' =>
@@ -127,7 +127,7 @@ def bvArm (rec : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
       | none => false
     | _, _ => false) ||
   (match unOf e, unOf e' with
-    | some (o, a), some (o', a') => decide (o = o') && rec Γ a a' .any
+    | some (o, a), some (o', a') => decide (o = o') && rec Γ a a' ko
     | _, _ => false) ||
   (match unOf e, e' with
     | some (o, a), .BVUnsignedToSigned e'' =>
@@ -548,13 +548,15 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
   | 0, _, _, _, _ => false
   | n + 1, Γ, e, e', k =>
     match e, e' with
-    | .Error, _ => true
+    | .Error, e' => !S.isPartial || match e' with
+      | .Assume (.BooleanLiteral false) _ => true
+      | _ => false
     | .Variable x, e' =>
       match Γ x with
       | some (y, k0) => exprEq 1000 y e' && Sub k0 k
       | none => false
     | .Let x a b, e' =>
-      match findVar x 1000 b e' with
+      (!S.isPartial || totalB 1000 Γ a .any) && match findVar x 1000 b e' with
       | some a' =>
         (lowersCheck S n Γ a a' .int && lowersCheck S n (bindCtx Γ x (some (a', .int))) b e' k) ||
         (lowersCheck S n Γ a a' .real && lowersCheck S n (bindCtx Γ x (some (a', .real))) b e' k) ||
@@ -574,7 +576,9 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       s && !s' && w == w' && x == x' && Sub .prim k ||
         bvWArm (lowersCheck S n) Γ (.BVLiteral s w x) (.BVUnsignedToSigned (.BVLiteral s' w' x')) k
     | .BVSignedToUnsigned a, e' => Sub .prim k && lowersCheck S n Γ a (.BVUnsignedToSigned e') .prim
-    | .BVUnsignedToSigned a, .BVUnsignedToSigned a' => Sub .prim k && lowersCheck S n Γ a a' .any
+    | .BVUnsignedToSigned a, .BVUnsignedToSigned a' => Sub .prim k && match widthE a' with
+      | some w => lowersCheck S n Γ a a' (sK S w)
+      | none => !S.isPartial && lowersCheck S n Γ a a' .any
     | .BVToInt a, .BVToInt a' => Sub .int k && lowersCheck S n Γ a a' .any
     | .IntToBV w s a, .IntToBV w' s' a' =>
       w == w' && s == s' && Sub .prim k && lowersCheck S n Γ a a' .int
@@ -601,12 +605,12 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         | .Plus b'' (.IntegerLiteral z) => z == 0 && lowersCheck S n Γ b b'' .int
         | _ => false) ||
       (Sub .int k && lowersCheck S n Γ a a' .int && lowersCheck S n Γ b b' .int) ||
-      (Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any) ||
+      (Sub .prim k && lowersCheck S n Γ a a' (opK S) && lowersCheck S n Γ b b' (opK S)) ||
       (Sub .real k && lowersCheck S n Γ a a' .real && lowersCheck S n Γ b b' .real) ||
       bvWArm (lowersCheck S n) Γ (.Plus a b) (.Plus a' b') k
     | .Minus a b, .Minus a' b' =>
       (Sub .int k && lowersCheck S n Γ a a' .int && lowersCheck S n Γ b b' .int) ||
-      (Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any) ||
+      (Sub .prim k && lowersCheck S n Γ a a' (opK S) && lowersCheck S n Γ b b' (opK S)) ||
       (Sub .real k && lowersCheck S n Γ a a' .real && lowersCheck S n Γ b b' .real) ||
       bvWArm (lowersCheck S n) Γ (.Minus a b) (.Minus a' b') k
     | .Times a b, .Times a' b' =>
@@ -619,31 +623,31 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         | .Times b'' (.IntegerLiteral z) => z == 1 && lowersCheck S n Γ b b'' .int
         | _ => false) ||
       (Sub .int k && lowersCheck S n Γ a a' .int && lowersCheck S n Γ b b' .int) ||
-      (Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any) ||
+      (Sub .prim k && lowersCheck S n Γ a a' (opK S) && lowersCheck S n Γ b b' (opK S)) ||
       (Sub .real k && lowersCheck S n Γ a a' .real && lowersCheck S n Γ b b' .real) ||
       bvWArm (lowersCheck S n) Γ (.Times a b) (.Times a' b') k
     | .UMinus a, .UMinus a' =>
-      (Sub .int k && lowersCheck S n Γ a a' .int) || (Sub .prim k && lowersCheck S n Γ a a' .any) ||
+      (Sub .int k && lowersCheck S n Γ a a' .int) || (Sub .prim k && lowersCheck S n Γ a a' (opK S)) ||
       (Sub .real k && lowersCheck S n Γ a a' .real) ||
       bvWArm (lowersCheck S n) Γ (.UMinus a) (.UMinus a') k
     | .Division a b, .Division a' b' =>
       (Sub .int k && lowersCheck S n Γ a a' .int && lowersCheck S n Γ b b' .int) ||
-      (Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any) ||
+      (Sub .prim k && lowersCheck S n Γ a a' (opK S) && lowersCheck S n Γ b b' (opK S)) ||
       (Sub .real k && lowersCheck S n Γ a a' .real && lowersCheck S n Γ b b' .real)
     | .Remainder a b, .Remainder a' b' =>
       (Sub .int k && lowersCheck S n Γ a a' .int && lowersCheck S n Γ b b' .int) ||
-      (Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any)
+      (Sub .prim k && lowersCheck S n Γ a a' (opK S) && lowersCheck S n Γ b b' (opK S))
     | .Modulo a b, .Modulo a' b' =>
       (Sub .int k && lowersCheck S n Γ a a' .int && lowersCheck S n Γ b b' .int) ||
-      (Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any)
+      (Sub .prim k && lowersCheck S n Γ a a' (opK S) && lowersCheck S n Γ b b' (opK S))
     | .LessThan a b, .LessThan a' b' =>
-      Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any
+      Sub .prim k && lowersCheck S n Γ a a' (opK S) && lowersCheck S n Γ b b' (opK S)
     | .GreaterThan a b, .GreaterThan a' b' =>
-      Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any
+      Sub .prim k && lowersCheck S n Γ a a' (opK S) && lowersCheck S n Γ b b' (opK S)
     | .LessEquals a b, .LessEquals a' b' =>
-      Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any
+      Sub .prim k && lowersCheck S n Γ a a' (opK S) && lowersCheck S n Γ b b' (opK S)
     | .GreaterEquals a b, .GreaterEquals a' b' =>
-      Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any
+      Sub .prim k && lowersCheck S n Γ a a' (opK S) && lowersCheck S n Γ b b' (opK S)
     | .Equals a b, .Equals a' b' =>
       (Sub .prim k && lowersCheck S n Γ a a' .prim && lowersCheck S n Γ b b' .prim) ||
       (Sub .prim k && lowersCheck S n Γ a (.BVUnsignedToSigned a') .prim &&
@@ -693,11 +697,13 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         | none => false
       | _ => false
     | .Application (.Lambda ps b) es, e' =>
+      (!S.isPartial || (ps.length == es.length && es.all (totalB 1000 Γ · .any))) &&
       lowersCheck S n (betaCtx Γ (param_ids ps) es (.Lambda ps b)) b e' k
     | .Application (.FunctionInvocation f _ []) es, e' =>
       match S.inl f with
       | some ([], .Lambda ps b) =>
-        S.tenv.isEmpty && lowersCheck S n (inlineCtx Γ (param_ids ps) es) b e' k
+        S.tenv.isEmpty && (!S.isPartial || (ps.length == es.length && es.all (totalB 1000 Γ · .any))) &&
+          lowersCheck S n (inlineCtx Γ (param_ids ps) es) b e' k
       | _ => false
     | .UninterpretedCall f tps es, .FunctionInvocation g _ (c' :: es') =>
       (match S.unints f, S.apps g with
@@ -721,6 +727,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .FunctionInvocation f tps es, e' =>
       (match S.inl f with
       | some (ps, b) => S.tenv.isEmpty && ps.length == es.length &&
+        (!S.isPartial || es.all (totalB 1000 Γ · .any)) &&
         lowersCheck S n (inlineCtx Γ ps es) b e' k
       | none => false) ||
       (match e', S.funs f with
@@ -784,7 +791,8 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       (es.zip es').all fun p => lowersCheck S n Γ p.1 p.2 (propK p.1)
     | .TupleSelect (.Tuple es) i, e' =>
       match nthE es i with
-      | some e => lowersCheck S n Γ e e' k
+      | some e => (!S.isPartial || es.all fun a => exprEq 1000 a e || totalB 1000 Γ a .any) &&
+        lowersCheck S n Γ e e' k
       | none => false
     | .TupleSelect a i, .TupleSelect a' i' =>
       i == i' && ((Sub .any k && lowersCheck S n Γ a a' .any) ||
@@ -799,13 +807,13 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         | .tuple ks => lowersArgs S n Γ es es' ks
         | _ => false
     | .Not (.GreaterThan a b), .LessEquals a' b' =>
-      Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any
+      Sub .prim k && lowersCheck S n Γ a a' (opK S) && lowersCheck S n Γ b b' (opK S)
     | .Not (.GreaterEquals a b), .LessThan a' b' =>
-      Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any
+      Sub .prim k && lowersCheck S n Γ a a' (opK S) && lowersCheck S n Γ b b' (opK S)
     | .Not (.LessThan a b), .GreaterEquals a' b' =>
-      Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any
+      Sub .prim k && lowersCheck S n Γ a a' (opK S) && lowersCheck S n Γ b b' (opK S)
     | .Not (.LessEquals a b), .GreaterThan a' b' =>
-      Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any
+      Sub .prim k && lowersCheck S n Γ a a' (opK S) && lowersCheck S n Γ b b' (opK S)
     | .Not a, .Implies (.BooleanLiteral true) a' =>
       Sub .prim k && lowersCheck S n Γ (.Not a) a' .any
     | .Not (.And []), .Or [] => Sub .prim k
@@ -926,10 +934,10 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           | some (.Variable y, .int) => y == p.2
           | _ => false
       | none => false
-    | e, e' => Sub .prim k && bvArm (lowersCheck S n) Γ e e' || bvWArm (lowersCheck S n) Γ e e' k ||
+    | e, e' => Sub .prim k && bvArm (lowersCheck S n) Γ e e' (opK S) || bvWArm (lowersCheck S n) Γ e e' k ||
       fpArm S (lowersCheck S n) Γ e e' k ||
       (match e with
-        | .Plus a (.IntegerLiteral 0) => Sub .int k && lowersCheck S n Γ a e' .any
+        | .Plus a (.IntegerLiteral 0) => Sub .int k && lowersCheck S n Γ a e' (zeroK S)
         | _ => false)
 
 /-- Whether each of `es` is lowered to the expression of `es'` at its position, with any
@@ -964,11 +972,13 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       Lowers S Γ (.Variable x) y k
   /-- A let whose value the lowering inlines. -/
   | letIn {Γ : Id → Option (Expr × LK)} {x : Id} {a a' b e' : Expr} {ka k : LK}
-      (ha : Lowers S Γ a a' ka) (hb : Lowers S (bindCtx Γ x (some (a', ka))) b e' k) :
+      (ha : Lowers S Γ a a' ka) (hb : Lowers S (bindCtx Γ x (some (a', ka))) b e' k)
+      (ht : S.isPartial = true → TotalK Γ a .any) :
       Lowers S Γ (.Let x a b) e' k
   /-- A let whose variable the lowering drops. -/
   | letDrop {Γ : Id → Option (Expr × LK)} {x : Id} {a b e' : Expr} {k : LK}
-      (hb : Lowers S (bindCtx Γ x none) b e' k) : Lowers S Γ (.Let x a b) e' k
+      (hb : Lowers S (bindCtx Γ x none) b e' k) (ht : S.isPartial = true → TotalK Γ a .any) :
+      Lowers S Γ (.Let x a b) e' k
   | int {Γ : Id → Option (Expr × LK)} (n : Int) :
       Lowers S Γ (.IntegerLiteral n) (.IntegerLiteral n) .int
   | bool {Γ : Id → Option (Expr × LK)} (b : Bool) :
@@ -985,7 +995,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | toUnsigned {Γ : Id → Option (Expr × LK)} {a a' : Expr}
       (ha : Lowers S Γ a (.BVUnsignedToSigned a') .prim) :
       Lowers S Γ (.BVSignedToUnsigned a) a' .prim
-  | toSigned {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .any) :
+  | toSigned {Γ : Id → Option (Expr × LK)} {a a' : Expr} (w : Int) (ha : Lowers S Γ a a' (sK S w)) :
       Lowers S Γ (.BVUnsignedToSigned a) (.BVUnsignedToSigned a') .prim
   /-- A signed bit-vector of a width, at the kind of its unsigned bits. -/
   | sbvOf {Γ : Id → Option (Expr × LK)} {a a' : Expr} {w : Int}
@@ -999,8 +1009,8 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hb : Lowers S Γ b (.BVUnsignedToSigned b') .prim) :
       Lowers S Γ (.Equals a b) (.Equals a' b') .prim
   /-- A binary operation on bit-vectors, of operands lowered as themselves. -/
-  | bin {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (o : BvBin) (ha : Lowers S Γ a a' .any)
-      (hb : Lowers S Γ b b' .any) : Lowers S Γ (o.e a b) (o.e a' b') .prim
+  | bin {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (o : BvBin) (ha : Lowers S Γ a a' (opK S))
+      (hb : Lowers S Γ b b' (opK S)) : Lowers S Γ (o.e a b) (o.e a' b') .prim
   /-- A binary operation on signed bit-vectors: the signed view of the operation on their
   unsigned views, whose bits are the same. -/
   | binSigned {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (o : BvBin)
@@ -1008,7 +1018,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hb : Lowers S Γ b (.BVUnsignedToSigned b') .prim) :
       Lowers S Γ (o.e a b) (.BVUnsignedToSigned (o.e a' b')) .prim
   /-- A unary operation on bit-vectors, of an operand lowered as itself. -/
-  | un {Γ : Id → Option (Expr × LK)} {a a' : Expr} (o : BvUn) (ha : Lowers S Γ a a' .any) :
+  | un {Γ : Id → Option (Expr × LK)} {a a' : Expr} (o : BvUn) (ha : Lowers S Γ a a' (opK S)) :
       Lowers S Γ (o.e a) (o.e a') .prim
   /-- A unary operation on a signed bit-vector whose bits don't depend on its signedness. -/
   | unSigned {Γ : Id → Option (Expr × LK)} {a a' : Expr} (o : BvUn) (ho : o.flips = true)
@@ -1076,7 +1086,9 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hs : signedOut e' = true) :
       Lowers S Γ e (.BVUnsignedToSigned (.BVSignedToUnsigned e')) .prim
   /-- An error has no value, whatever it is lowered to. -/
-  | error {Γ : Id → Option (Expr × LK)} (e' : Expr) (k : LK) : Lowers S Γ .Error e' k
+  | error {Γ : Id → Option (Expr × LK)} (e' : Expr) (k : LK)
+      (he : S.isPartial = true → ∃ x, e' = .Assume (.BooleanLiteral false) x) :
+      Lowers S Γ .Error e' k
   | weaken {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k k' : LK} (h : Lowers S Γ e e' k)
       (hs : Sub k k' = true) : Lowers S Γ e e' k'
   | plusInt {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .int)
@@ -1085,20 +1097,20 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | plusZero {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .int)
       (hb : Lowers S Γ b b' .int) :
       Lowers S Γ (.Plus a b) (.Plus a' (.Plus b' (.IntegerLiteral 0))) .int
-  | plus {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .any)
-      (hb : Lowers S Γ b b' .any) : Lowers S Γ (.Plus a b) (.Plus a' b') .prim
+  | plus {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' (opK S))
+      (hb : Lowers S Γ b b' (opK S)) : Lowers S Γ (.Plus a b) (.Plus a' b') .prim
   /-- The sum of a value and zero, as the value, which Inox simplifies it to (the sum is only
   defined where the value is an integer). -/
-  | plusZeroId {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .any) :
+  | plusZeroId {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' (zeroK S)) :
       Lowers S Γ (.Plus a (.IntegerLiteral 0)) a' .int
   | minusInt {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .int)
       (hb : Lowers S Γ b b' .int) : Lowers S Γ (.Minus a b) (.Minus a' b') .int
-  | minus {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .any)
-      (hb : Lowers S Γ b b' .any) : Lowers S Γ (.Minus a b) (.Minus a' b') .prim
+  | minus {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' (opK S))
+      (hb : Lowers S Γ b b' (opK S)) : Lowers S Γ (.Minus a b) (.Minus a' b') .prim
   | timesInt {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .int)
       (hb : Lowers S Γ b b' .int) : Lowers S Γ (.Times a b) (.Times a' b') .int
-  | times {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .any)
-      (hb : Lowers S Γ b b' .any) : Lowers S Γ (.Times a b) (.Times a' b') .prim
+  | times {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' (opK S))
+      (hb : Lowers S Γ b b' (opK S)) : Lowers S Γ (.Times a b) (.Times a' b') .prim
   | uminusInt {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .int) :
       Lowers S Γ (.UMinus a) (.UMinus a') .int
   /-- The integer of a bit-vector, which is that of the bit-vector it is lowered to, the same
@@ -1131,7 +1143,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | substr {Γ : Id → Option (Expr × LK)} {a a' b b' c c' : Expr} (ha : Lowers S Γ a a' .prim)
       (hb : Lowers S Γ b b' .int) (hc : Lowers S Γ c c' .int) :
       Lowers S Γ (.SubString a b c) (.SubString a' b' c') .prim
-  | uminus {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .any) :
+  | uminus {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' (opK S)) :
       Lowers S Γ (.UMinus a) (.UMinus a') .prim
   /-- A sum, difference, product or quotient of real numbers, which the semantics reduces
   (`real`): the operation, lowered as a primitive value, of operands that are reduced fractions
@@ -1161,37 +1173,37 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hb : Lowers S Γ b b' .int) : Lowers S Γ (.Modulo a b) (.Modulo a' b') .int
   | remInt {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .int)
       (hb : Lowers S Γ b b' .int) : Lowers S Γ (.Remainder a b) (.Remainder a' b') .int
-  | div {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .any)
-      (hb : Lowers S Γ b b' .any) : Lowers S Γ (.Division a b) (.Division a' b') .prim
-  | rem {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .any)
-      (hb : Lowers S Γ b b' .any) : Lowers S Γ (.Remainder a b) (.Remainder a' b') .prim
-  | mod {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .any)
-      (hb : Lowers S Γ b b' .any) : Lowers S Γ (.Modulo a b) (.Modulo a' b') .prim
-  | lt {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .any)
-      (hb : Lowers S Γ b b' .any) : Lowers S Γ (.LessThan a b) (.LessThan a' b') .prim
-  | gt {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .any)
-      (hb : Lowers S Γ b b' .any) : Lowers S Γ (.GreaterThan a b) (.GreaterThan a' b') .prim
-  | le {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .any)
-      (hb : Lowers S Γ b b' .any) : Lowers S Γ (.LessEquals a b) (.LessEquals a' b') .prim
-  | ge {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .any)
-      (hb : Lowers S Γ b b' .any) : Lowers S Γ (.GreaterEquals a b) (.GreaterEquals a' b') .prim
+  | div {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' (opK S))
+      (hb : Lowers S Γ b b' (opK S)) : Lowers S Γ (.Division a b) (.Division a' b') .prim
+  | rem {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' (opK S))
+      (hb : Lowers S Γ b b' (opK S)) : Lowers S Γ (.Remainder a b) (.Remainder a' b') .prim
+  | mod {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' (opK S))
+      (hb : Lowers S Γ b b' (opK S)) : Lowers S Γ (.Modulo a b) (.Modulo a' b') .prim
+  | lt {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' (opK S))
+      (hb : Lowers S Γ b b' (opK S)) : Lowers S Γ (.LessThan a b) (.LessThan a' b') .prim
+  | gt {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' (opK S))
+      (hb : Lowers S Γ b b' (opK S)) : Lowers S Γ (.GreaterThan a b) (.GreaterThan a' b') .prim
+  | le {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' (opK S))
+      (hb : Lowers S Γ b b' (opK S)) : Lowers S Γ (.LessEquals a b) (.LessEquals a' b') .prim
+  | ge {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' (opK S))
+      (hb : Lowers S Γ b b' (opK S)) : Lowers S Γ (.GreaterEquals a b) (.GreaterEquals a' b') .prim
   /-- Primitive values are equal alike in both programs. -/
   | eq {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .prim)
       (hb : Lowers S Γ b b' .prim) : Lowers S Γ (.Equals a b) (.Equals a' b') .prim
   | not {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .any) :
       Lowers S Γ (.Not a) (.Not a') .prim
   /-- The negation of a comparison, as Logos reads it: the opposite comparison. -/
-  | notGt {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .any)
-      (hb : Lowers S Γ b b' .any) :
+  | notGt {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' (opK S))
+      (hb : Lowers S Γ b b' (opK S)) :
       Lowers S Γ (.Not (.GreaterThan a b)) (.LessEquals a' b') .prim
-  | notGe {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .any)
-      (hb : Lowers S Γ b b' .any) :
+  | notGe {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' (opK S))
+      (hb : Lowers S Γ b b' (opK S)) :
       Lowers S Γ (.Not (.GreaterEquals a b)) (.LessThan a' b') .prim
-  | notLt {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .any)
-      (hb : Lowers S Γ b b' .any) :
+  | notLt {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' (opK S))
+      (hb : Lowers S Γ b b' (opK S)) :
       Lowers S Γ (.Not (.LessThan a b)) (.GreaterEquals a' b') .prim
-  | notLe {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .any)
-      (hb : Lowers S Γ b b' .any) :
+  | notLe {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' (opK S))
+      (hb : Lowers S Γ b b' (opK S)) :
       Lowers S Γ (.Not (.LessEquals a b)) (.GreaterThan a' b') .prim
   /-- A negation, as what is implied by true. -/
   | notTrue {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ (.Not a) a' .any) :
@@ -1300,14 +1312,16 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- The application of a lambda: its body, where its parameters are its arguments, variables
   or integers, and the variables that it captures are those of `Γ`. -/
   | beta {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr} {es : List Expr} {e' : Expr}
-      {k : LK} (hb : Lowers S (betaCtx Γ (param_ids ps) es (.Lambda ps b)) b e' k) :
+      {k : LK} (hb : Lowers S (betaCtx Γ (param_ids ps) es (.Lambda ps b)) b e' k)
+      (ht : ArgsTotal S Γ es) (hl : S.isPartial = true → ps.length = es.length) :
       Lowers S Γ (.Application (.Lambda ps b) es) e' k
   /-- The application of a call of a function of the input without parameters whose body is a
   lambda: the body of the lambda, where its parameters are the arguments, variables or
   integers. -/
   | betaInl {Γ : Id → Option (Expr × LK)} {f : Id} {tps : List Ty} {ps : List Param} {b : Expr}
       {es : List Expr} {e' : Expr} {k : LK} (hf : S.inl f = some ([], .Lambda ps b))
-      (h0 : S.tenv = []) (hb : Lowers S (inlineCtx Γ (param_ids ps) es) b e' k) :
+      (h0 : S.tenv = []) (hb : Lowers S (inlineCtx Γ (param_ids ps) es) b e' k)
+      (ht : ArgsTotal S Γ es) (hl : S.isPartial = true → ps.length = es.length) :
       Lowers S Γ (.Application (.FunctionInvocation f tps []) es) e' k
   /-- A call of an uninterpreted function without type arguments: the call of the function that
   applications of function values of the code of its interpretation call, with that code, which
@@ -1344,7 +1358,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | inline {Γ : Id → Option (Expr × LK)} {f : Id} {tps : List Ty} {es : List Expr} {e' : Expr}
       {k : LK} {ps : List Id} {body : Expr} (hf : S.inl f = some (ps, body))
       (h0 : S.tenv = []) (hl : ps.length = es.length)
-      (hb : Lowers S (inlineCtx Γ ps es) body e' k) :
+      (hb : Lowers S (inlineCtx Γ ps es) body e' k) (ht : ArgsTotal S Γ es) :
       Lowers S Γ (.FunctionInvocation f tps es) e' k
   /-- A call of a function of the input that is inlined at an instance: its body, where its
   parameters are its arguments and its type parameters `tparams` the types `θ` of the type
@@ -1353,11 +1367,13 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       {e' : Expr} {k : LK} {ps tparams : List Id} {body : Expr} (n : Nat)
       (hf : S.inl f = some (ps, body)) (ht : S.inlT f = some tparams)
       (hθ : TysAt S.tenv tps θ) (hl : ps.length = es.length)
-      (hb : lowersCheck (S.at (tparams.zip θ)) n (inlineCtx Γ ps es) body e' k = true) :
+      (hb : lowersCheck (S.at (tparams.zip θ)) n (inlineCtx Γ ps es) body e' k = true)
+      (ht : ArgsTotal S Γ es) :
       Lowers S Γ (.FunctionInvocation f tps es) e' k
   /-- The selection of a component of a tuple that is constructed: the component. -/
   | tupleSel {Γ : Id → Option (Expr × LK)} {es : List Expr} {i : Int} {e e' : Expr} {k : LK}
-      (hi : nthE es i = some e) (h : Lowers S Γ e e' k) :
+      (hi : nthE es i = some e) (h : Lowers S Γ e e' k)
+      (ht : S.isPartial = true → ∀ a ∈ es, a = e ∨ TotalK Γ a .any) :
       Lowers S Γ (.TupleSelect (.Tuple es) i) e' k
   /-- The selection of a component of a tuple of any values. -/
   | tupSel {Γ : Id → Option (Expr × LK)} {e e' : Expr} {i : Int} (he : Lowers S Γ e e' .any) :
