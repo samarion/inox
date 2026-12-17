@@ -170,8 +170,12 @@ object LeanBackend {
     val oracle: Set[String] = {
       val groups = components[Function](spec.functions, f => calls(f).flatMap(spec.functionsByName.get))
       val recursive = groups.filter(g => g.size > 1 || calls(g.head).contains(g.head.name)).flatten.map(_.name).toSet
-      (spec.noncomputable & recursive) ++ assumed
+      (spec.noncomputable & recursive) ++ assumed ++ declared
     }
+
+    /** The parameters of the semantics: the functions that it declares without defining them. The
+      * oracle gives them too, and `Oracle.Sound` states nothing of them. */
+    def declared: Set[String] = spec.functions.filter(_.body == Body.Abstract).map(_.name).toSet
 
     /** The functions that depend on the oracle, which they take as their first parameter. */
     val relative: Set[String] = {
@@ -414,6 +418,7 @@ object LeanBackend {
       (f.body match {
         case Body.Term(t) => go(t)
         case Body.Cases(_, cs) => cs.flatMap(c => go(c._2))
+        case Body.Abstract => Seq()
       }).distinct
     }
 
@@ -422,6 +427,7 @@ object LeanBackend {
       case Body.Cases(x, cases) =>
         val cs = cases.map { case (p, b) => s"${ind(d)}| ${pattern(p)} =>\n${ind(d + 1)}${term(b, d + 1)}\n" }.mkString
         s"${ind(d)}match ${name(x)} with\n$cs"
+      case Body.Abstract => throw SpecError(s"${f.name} is declared, not defined")
     }
 
     def function(f: Function): String = {
@@ -462,7 +468,7 @@ object LeanBackend {
       }
       b ++= "/-- The oracle gives each of its functions that isn't a question as the semantics defines it. -/\n"
       b ++= "structure Oracle.SoundRest (O : Oracle) : Prop where\n"
-      oracleFunctions.filterNot(f => questions(f.name)).foreach(field)
+      oracleFunctions.filterNot(f => questions(f.name) || declared(f.name)).foreach(field)
       b ++= "\n/-- The oracle gives each of its functions as the semantics defines it, and answers each\n"
       b ++= "question of `W` as the semantics defines it. -/\n"
       b ++= "structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Oracle.SoundRest O where\n"

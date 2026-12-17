@@ -341,6 +341,7 @@ structure Oracle : Type where
   prop_fails : Program → Env → Expr → Bool
   fails : Program → Env → Expr → Bool
   ext_equal : Program → Value → Value → Bool
+  admissible : Program → Value → Bool
 
 def lookup_var (vars : List Binding) (x : Id) : Result Value :=
   (match vars with
@@ -6138,7 +6139,7 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Ty.FunctionType from_ to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_type P env v from_ to))) && (qa (Question.function_terminates P env v from_)))
+        ((O.admissible P v) && (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_type P env v from_ to))) && (qa (Question.function_terminates P env v from_))))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
@@ -6174,7 +6175,7 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Ty.PiType ps to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.pi_has_type P env v ps to))) && (qa (Question.pi_terminates P env v ps)))
+        ((O.admissible P v) && (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.pi_has_type P env v ps to))) && (qa (Question.pi_terminates P env v ps))))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>
@@ -6320,7 +6321,7 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Ty.FunctionType from_ to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_shape P env v from_ to)))
+        ((O.admissible P v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_shape P env v from_ to))))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
@@ -6352,7 +6353,7 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Ty.PiType ps to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.function_has_shape P env v (erase_params ps) (erase to))))
+        ((O.admissible P v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.function_has_shape P env v (erase_params ps) (erase to)))))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>
@@ -6918,7 +6919,7 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     | (Ty.FunctionType from_ to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (O.function_has_type P env v from_ to)) && (O.function_terminates P env v from_))
+        ((O.admissible P v) && (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (O.function_has_type P env v from_ to)) && (O.function_terminates P env v from_)))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
@@ -6954,7 +6955,7 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     | (Ty.PiType ps to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (O.pi_has_type P env v ps to)) && (O.pi_terminates P env v ps))
+        ((O.admissible P v) && (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (O.pi_has_type P env v ps to)) && (O.pi_terminates P env v ps)))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>
@@ -7113,7 +7114,7 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     | (Ty.FunctionType from_ to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (O.function_has_shape P env v from_ to))
+        ((O.admissible P v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (O.function_has_shape P env v from_ to)))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
@@ -7145,7 +7146,7 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     | (Ty.PiType ps to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (O.function_has_shape P env v (erase_params ps) (erase to)))
+        ((O.admissible P v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (O.function_has_shape P env v (erase_params ps) (erase to))))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>

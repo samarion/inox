@@ -4837,5 +4837,8 @@ object Semantics {
 
     def respects_assumption(v_P: Program, env: Env, p: Expr, env2: Env, q: Expr): Boolean =
       (!(equiv_value(PropV(p, env), PropV(q, env2))) || ((assumption_holds(v_P, env, p) == assumption_holds(v_P, env2, q)) && (assumption_fails(v_P, env, p) == assumption_fails(v_P, env2, q))))
+
+    /** `admissible` in the semantics, which declares it without defining it: its user gives it. */
+    def admissible(v_P: Program, v: Value): Boolean
   }
 }

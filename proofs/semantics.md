@@ -2318,6 +2318,18 @@ not hold. Inox treats the first two alike: it finds the first satisfiable with
 `h(g)` true, and the second unsatisfiable with `h(g)` asserted as well as with
 its negation.
 
+A closure whose behaviour hangs on such a proposition can then have a
+function type and not have it: with `Q = exists g: Unit => Bool. g == f` and
+`f = (u => assume(Q) 0)`, `f` returns `0` and is not of `Unit => Bool` where
+`Q` holds, which makes `Q` fail, and gets stuck and is of it where `Q` fails,
+which makes `Q` hold. As a function type is contravariant, the type of a
+closure on inputs of a function type then can't be decided either, which is
+no closure of an actual program's concern. So the values of a function type
+are the closures that are admissible (`admissible`, see Admissible programs):
+the semantics declares the predicate and doesn't define it, and the proofs
+assume of it only that the questions that admissible closures make are
+well-founded.
+
 ```inox-sem
 ;; the values of the types without parameters, predicates or functions
 (define (prim-has-type (v Value) (t Type)) Bool
@@ -2397,17 +2409,19 @@ its negation.
 (case has-type (FunctionType from to)
   (match v
     ((ClosureV params _ cenv)
-      (and (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-all (resolve-all (env-types env) from)))
-                (function-has-type P env v from to))
-        (function-terminates P env v from)))
+      (and (admissible P v)
+        (and (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-all (resolve-all (env-types env) from)))
+                  (function-has-type P env v from to))
+          (function-terminates P env v from))))
     (_ false)))
 
 (case has-type (PiType ps to)
   (match v
     ((ClosureV params _ cenv)
-      (and (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-params (resolve-params (env-types env) ps)))
-                (pi-has-type P env v ps to))
-        (pi-terminates P env v ps)))
+      (and (admissible P v)
+        (and (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-params (resolve-params (env-types env) ps)))
+                  (pi-has-type P env v ps to))
+          (pi-terminates P env v ps))))
     (_ false)))
 
 (case has-type (SigmaType ps to)
@@ -2607,15 +2621,17 @@ of itself, negatively.
 (case has-shape (FunctionType from to)
   (match v
     ((ClosureV params _ cenv)
-      (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-all (resolve-all (env-types env) from)))
-        (function-has-shape P env v from to)))
+      (and (admissible P v)
+        (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-all (resolve-all (env-types env) from)))
+          (function-has-shape P env v from to))))
     (_ false)))
 
 (case has-shape (PiType ps to)
   (match v
     ((ClosureV params _ cenv)
-      (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-params (resolve-params (env-types env) ps)))
-        (function-has-shape P env v (erase-params ps) (erase to))))
+      (and (admissible P v)
+        (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-params (resolve-params (env-types env) ps)))
+          (function-has-shape P env v (erase-params ps) (erase to)))))
     (_ false)))
 
 (case has-shape (SigmaType ps to)
@@ -4095,18 +4111,70 @@ these questions; it asks nothing of the types, so none of them is about types.
       (= (assumption-fails P env p) (assumption-fails P env2 q)))))
 ```
 
+## Admissible programs
+
+`admissible P v` says that the closure `v` may be a value of a function type
+in `P`. It is the closure of a program `Q` that `P` merged with `Q` is
+admissible, for a predicate `Admissible` on programs that their merging keeps.
+The semantics declares it and leaves it to its users: whether the questions of
+a program are well-founded is a matter of termination, which no check
+decides, so Inox checks nothing, and the proofs assume of `Admissible` the one
+property that its users establish.
+
+The property is that the reads of assumptions are well-founded in an
+admissible program: deciding whether a proposition that an assumption assumes
+holds, by evaluating it, the bodies of its quantifiers on the values of their
+types, and the closures that it applies, never leads back to the same
+assumption, nor down an infinite chain of other ones. A program whose
+evaluation diverges may well be admissible: a loop that assumes nothing reads
+no assumption. From the property follows that every question about the values
+of an admissible program is determined (`Oracle.Det`), the types of functions
+included, so that a closure of a type of functions has a value of the result
+type on every input of the parameter types where it has a value at all.
+
+A witness of `Admissible` is the measured programs, as Stainless checks them:
+
+- every function has a measure that decreases on each call within the
+  functions that call each other, those that the evaluation of an assumed
+  proposition makes included, such as that of `f(x - 1)` in the assumption of
+  `f`'s postcondition at a recursive call;
+- a lambda counts as a member of the functions in which it is written, and an
+  application of a value of a function type in an assumed proposition as a
+  call of every group whose lambdas it may be given, so that `h(x) = m(h)`,
+  with `m(f) = assume(forall x: Int. f(x) > 0) 0`, must decrease;
+- the sorts are strictly positive, so that a closure can't be applied to
+  itself.
+
+Its proof is by induction on the types and the measures.
+
+Open: a second witness that admits programs that don't terminate, to show that
+admissibility is not termination in disguise. Only the reads of assumptions
+need be well-founded, not evaluation: candidates are measures only on the
+calls that deciding an assumption makes, or programs in which no call cycle
+goes through an assumption, with an application of a function value or a
+quantifier over a type of functions in an assumed proposition read as a call
+of every function.
+
+```inox-sem
+;; whether the closure `v` may be a value of a type of functions in `P`
+(declare (admissible (P Program) (v Value)) Bool)
+```
+
 ## The language of the blocks
 
 Every backend translates each construct below, so the language stays small,
 and the meaning of a generated definition should be plain from its text here.
 
-A block holds S-expressions of three kinds:
+A block holds S-expressions of four kinds:
 
 - `(datatype Name (Ctor (field Type) ...) ...)` declares an algebraic datatype,
   and `(datatype (Name T ...) ...)` one with type parameters. Constructor and
   type names start with a capital letter.
 - `(define (name (x Type) ...) Type body)` declares a function. Functions may
   call each other recursively, in any order.
+- `(declare (name (x Type) ...) Type)` declares a function that the semantics
+  doesn't define: a parameter, which its users give, and of which the proofs
+  assume only what they state.
 - `(define (name (x Type) ...) Type :cases x)` declares a function defined by
   one `(case name (Ctor y ...) body)` per constructor of the type of `x`, which
   binds the constructor's fields to `y ...`. Every constructor needs exactly
