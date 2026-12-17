@@ -79,4 +79,31 @@ theorem hlow_of_fieldTyOk_or_pi {O : Oracle} {fns : List FunDef} {cs : List Cons
   · exact hlow_lower hO hTW hTQ hM hRC hI hC hCf hk hf
   · exact hlow_prim hO (Or.inl (piTyOk_int hf))
 
+/-- The symbols `gs` are guards of `GuardsOk` where the graph answers each of them by `typingGS`,
+with the lowerings of the values of the type of its input typed at its parameter's sort in the
+program `P` of the query (`hlow` of `guardOk_typing`). -/
+theorem guardsOk_typing {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    {env : Env} {gs : List Id}
+    (h : ∀ s ∈ S, gs.contains s.name = true → ∀ y A, s.params = [(y, A)] →
+      ∃ (Ps : Program) (K : Id → Option Id) (C : Codes) (env0 : Env) (k : LK) (Tin : Ty),
+        G s.name = some (typingGS D O Ps K C env0 k Tin) ∧
+        ∀ v v', LTyped O Ps K C env0 k Tin v v' → ∀ w, trV D v' = trV D w → HasV D w A →
+          ∃ u, trV D u = trV D w ∧ HasV D u A ∧ ∀ env', O.has_type P env' u A = true) :
+    Inox.Bridge.GuardsOk G O P D S env gs := by
+  intro s hs hg y A hp x
+  obtain ⟨_, _, _, _, _, _, hG, hlow⟩ := h s hs hg y A hp
+  exact guardOk_typing hG hlow env x
+
+/-- `guardsOk_typing` for symbols whose parameter is of a primitive sort, such as the typing
+symbols of function types over the codes: any graph answer by `typingGS` will do. -/
+theorem guardsOk_typing_prim {G : Graph} {O : Oracle} {P : Program} {D : List Data}
+    {S : List Sig} {env : Env} {gs : List Id} (hO : O.Sound)
+    (h : ∀ s ∈ S, gs.contains s.name = true → ∀ y A, s.params = [(y, A)] → QPrimTy A ∧
+      ∃ (Ps : Program) (K : Id → Option Id) (C : Codes) (env0 : Env) (k : LK) (Tin : Ty),
+        G s.name = some (typingGS D O Ps K C env0 k Tin)) :
+    Inox.Bridge.GuardsOk G O P D S env gs :=
+  guardsOk_typing fun s hs hg y A hp =>
+    let ⟨hA, Ps, K, C, env0, k, Tin, hG⟩ := h s hs hg y A hp
+    ⟨Ps, K, C, env0, k, Tin, hG, hlow_prim (P := P) hO hA⟩
+
 end Inox.Joined
