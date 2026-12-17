@@ -128,6 +128,19 @@ object LeanBackend {
       "eval-and" -> ("sizeOf es", 0), "eval-map-entries" -> ("sizeOf es", 0),
       "eval-bag-entries" -> ("sizeOf es", 0), "call" -> ("0", 0), "apply" -> ("0", 0), "construct" -> ("0", 1))
     evalRank.map { case (f, (size, rank)) => f -> s"termination_by (fuel.toNat, $size, $rank)" }.toMap ++ Map(
+      // matching types unfolds the type parameters bound in their environments
+      "pair-expr" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf e, 3)\ndecreasing_by all_goals pair_decreasing",
+      "pair-exprs" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf es, 3)\ndecreasing_by all_goals pair_decreasing",
+      "pair-entries" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf es, 3)\ndecreasing_by all_goals pair_decreasing",
+      "pair-params" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf ps, 3)\ndecreasing_by all_goals pair_decreasing",
+      "pair-types" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf ts, 3)\ndecreasing_by all_goals pair_decreasing",
+      "pair-type" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf t, 3)\ndecreasing_by all_goals pair_decreasing",
+      "pair-type-right" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf t, 2)\ndecreasing_by all_goals pair_decreasing",
+      "pair-shape" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf t, 1)\ndecreasing_by all_goals pair_decreasing",
+      "pair-unfold-left" -> "termination_by (sizeOf bs + sizeOf tys2, sizeOf t, 0)\ndecreasing_by all_goals pair_decreasing",
+      "pair-unfold-right" -> "termination_by (sizeOf tys1 + sizeOf bs, sizeOf t, 0)\ndecreasing_by all_goals pair_decreasing",
+      "pair-bound-left" -> "termination_by (sizeOf bs + sizeOf tys2, sizeOf t, 0)\ndecreasing_by all_goals pair_decreasing",
+      "pair-bound-right" -> "termination_by (sizeOf tenv + sizeOf bs, 0, 0)\ndecreasing_by all_goals pair_decreasing",
       "equiv-value" -> "termination_by (sizeOf v + sizeOf w, 0, 0)",
       "equiv-values" -> "termination_by (sizeOf vs + sizeOf ws, 0, 0)",
       "equiv-bag" -> "termination_by (sizeOf xs + sizeOf ys, 0, 0)",
@@ -541,6 +554,14 @@ object LeanBackend {
       b ++= "\n"
     }
 
+    if (measures.values.exists(_.contains("pair_decreasing"))) {
+      b ++= "/-- Proves that a call of a function that matches types decreases its measure. -/\n"
+      b ++= "macro \"pair_lt\" : tactic => `(tactic| first | omega | (simp; done) | (simp; omega))\n\n"
+      b ++= "macro \"pair_decreasing\" : tactic => `(tactic| first\n"
+      b ++= "  | (apply Prod.Lex.right; apply Prod.Lex.right; decide)\n"
+      b ++= "  | (apply Prod.Lex.right; apply Prod.Lex.left; pair_lt)\n"
+      b ++= "  | (apply Prod.Lex.left; pair_lt))\n\n"
+    }
     b ++= "noncomputable section\n\n"
     b ++= "open Classical\n\n"
     if (w.questions.nonEmpty) b ++= w.questionType + "\n"
