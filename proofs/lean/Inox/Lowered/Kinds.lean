@@ -1086,19 +1086,28 @@ theorem vr_has {K : Id → Option Id} {T : Id → Option (Id × List Ty × List 
   | _, .char _, hk | _, .unit, hk | _, .sbv _, hk | _, .real _, hk | _, .fp _, hk | _, .rm _, hk =>
     by simp at hk
 
+/-- The codes `C` of the dispatcher `h` that `CT` accepts: the codes that the function values
+passed where `h` applies them may have. -/
+noncomputable def codesAt (CT : Id → Int → Prop) (h : Id) (C : Codes) : Codes :=
+  open Classical in fun j => if CT h j then C j else none
+
 mutual
 /-- The value `v` of the input is the value `v'` of the lowered program, of the kind `k`: as `VR`
 relates them, except that an integer of an uninterpreted sort is lowered to the construction of
-its wrapper, of any type arguments, and that the components of a tuple are of their kinds. -/
-def VK (K : Id → Option Id) (C : Codes) : LK → Value → Value → Prop
+its wrapper, of any type arguments, and that the components of a tuple are of their kinds. The
+codes of function values of the kinds of a dispatcher `h` are those of `CT h C` (by default `C`,
+or `codesAt` to keep the codes that `h` accepts). -/
+def VK (K : Id → Option Id) (C : Codes) (k : LK) (v v' : Value)
+    (CT : Id → Codes → Codes := fun _ C => C) : Prop :=
+  match k, v, v' with
   | .int, v, v' => VR K C v v'
   | .prim, v, v' => VR K C v v'
   | .any, v, v' => VR K C v v'
   | .data _, v, v' => VR K C v v'
-  | .code _, v, v' => VR K C v v'
+  | .code h, v, v' => VR K (CT h C) v v'
   | .wrap c, v, v' => ∃ i tps, v = .IntV i ∧ v' = .ADTV c tps [.IntV i]
   | .bool, v, v' => VR K C v v'
-  | .tuple ks, .TupleV vs, .TupleV vs' => VKs K C ks vs vs'
+  | .tuple ks, .TupleV vs, .TupleV vs' => VKs K C ks vs vs' CT
   | .tuple _, _, _ => False
   | .set e, .SetV _ xs, .SetV _ xs' => VEs K C e xs xs'
   | .set _, _, _ => False
@@ -1111,14 +1120,16 @@ def VK (K : Id → Option Id) (C : Codes) : LK → Value → Value → Prop
   | .char, v, v' => ∃ c, v = .CharV c ∧ v' = .BVV false 16 c
   | .unit, v, v' => v = .UnitV ∧ v' = .TupleV []
   | .sbv w, v, v' => ∃ x, v = .BVV true w x ∧ v' = .BVV false w x
-  | .fn h n, v, v' => ∃ j ps, VR K C v (.IntV j) ∧ v' = mkClo h ps j ∧ (param_ids ps).Nodup ∧
-    (param_ids ps).length = n
+  | .fn h n, v, v' => ∃ j ps, VR K (CT h C) v (.IntV j) ∧ v' = mkClo h ps j ∧
+    (param_ids ps).Nodup ∧ (param_ids ps).length = n
   | .fp e s, v, v' => ∃ x, v = .FPV e s x ∧ v' = .BVV false (e + s) x
   | .rm, v, v' => ∃ m, v = .RoundingModeV m ∧ v' = .BVV false 3 (rmCode m)
 /-- `VK` of each value, of the kind at its position. -/
-def VKs (K : Id → Option Id) (C : Codes) : List LK → List Value → List Value → Prop
+def VKs (K : Id → Option Id) (C : Codes) (ks : List LK) (vs vs' : List Value)
+    (CT : Id → Codes → Codes := fun _ C => C) : Prop :=
+  match ks, vs, vs' with
   | [], [], [] => True
-  | k :: ks, v :: vs, v' :: vs' => VK K C k v v' ∧ VKs K C ks vs vs'
+  | k :: ks, v :: vs, v' :: vs' => VK K C k v v' CT ∧ VKs K C ks vs vs' CT
   | _, _, _ => False
 end
 
