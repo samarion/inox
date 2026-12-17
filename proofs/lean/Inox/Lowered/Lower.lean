@@ -753,7 +753,7 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
           match ps with
           | [] => pure (base, .map kk w)
           | _ :: _ =>
-            if kk.ok S.eqSorts then do
+            if kk.ok S.eqSorts && (!S.isPartial || defTotalB S Γ d) then do
               let m' ← lowerMapPairs S (lower S lc n Γ) kk w base ps
               pure (m', .map kk w)
             else none

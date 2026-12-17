@@ -2294,7 +2294,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
-  | @foldSet _ t t' es es1' es' e hok hf _ hf' h1 h2 ih =>
+  | @foldSet _ t t' es es1' es' e hok hf _ hf' h1 h2 _ ih =>
     refine (fun h1 => ⟨h1, fun hp B env env' hΓ hTy fuel hfn r _ => ?_⟩) ?_
     rotate_left
     · obtain ⟨hk, v', hR, B', _, e⟩ :=
@@ -2719,7 +2719,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       exact hc f (by omega)
     · cases hv
     · cases hv
-  | @finiteMapCons _ ps d x y m' x' y' K V kk w hok _ _ _ ihm ihx ihy =>
+  | @finiteMapCons _ ps d x y m' x' y' K V kk w hok _ _ _ _ ihm ihx ihy =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihm := ihm.1
     replace ihx := ihx.1

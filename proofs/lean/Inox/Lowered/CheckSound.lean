@@ -41,7 +41,8 @@ theorem foldArm_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {chk : EK →
   · next el es es' _ hf hf' =>
     simp only [Bool.and_eq_true] at hc
     obtain ⟨es1, h1, h2, h3⟩ := foldOk_spec hc.2
-    exact .weaken (.foldSet hc.1.1 hf (lowers_tuple (h el) h1) hf' h2 h3) hc.1.2
+    exact .weaken (.foldSet hc.1.1.2 hf (lowers_tuple (h el) h1) hf' h2 h3
+      (by simpa using hc.1.1.1)) hc.1.2
   · cases hc
 
 /-- The checks of operands that the lowering drops or inlines under partial functions. -/
@@ -901,11 +902,12 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         · next x y revInit hrev =>
           split at h
           · simp only [Bool.and_eq_true] at h
-            obtain ⟨⟨⟨⟨hok, hs⟩, hm⟩, hx⟩, hy⟩ := h
+            obtain ⟨⟨⟨⟨⟨hok, hs⟩, hdt⟩, hm⟩, hx⟩, hy⟩ := h
             have hps := congrArg List.reverse hrev
             rw [List.reverse_reverse, List.reverse_cons] at hps
             rw [hps]
-            exact .weaken (.finiteMapCons hok (ih _ _ _ _ hm) (ih _ _ _ _ hx) (ih _ _ _ _ hy)) hs
+            exact .weaken (.finiteMapCons hok (ih _ _ _ _ hm) (ih _ _ _ _ hx) (ih _ _ _ _ hy)
+              (chk_def hdt)) hs
           · cases h
         · cases h
       · simp only [Bool.or_eq_true] at h

@@ -2030,7 +2030,8 @@ of sets that are related member by member. -/
 def foldArm (S : LSig) (Γ : Id → Option (Expr × LK)) (chk : EK → Expr → Expr → Bool) (k : LK)
     (e e' : Expr) : Bool :=
   match elemKindOf S Γ 100 e, flat e, flat e' with
-  | some el, some es, some es' => el.ok S.eqSorts && Sub (.mset el) k && foldOk (chk el) es es'
+  | some el, some es, some es' =>
+    !S.isPartial && el.ok S.eqSorts && Sub (.mset el) k && foldOk (chk el) es es'
   | _, _, _ => false
 
 /-- The wrapper of the values of an uninterpreted sort that `e` has, where it is a variable of
@@ -2150,5 +2151,36 @@ def ArgsTotal (S : LSig) (Γ : Id → Option (Expr × LK)) (es : List Expr) : Pr
 theorem chk_rm {S : LSig} {r : Expr} (h : (!S.isPartial || rmLit r) = true) :
     S.isPartial = true → ∃ m, r = rmExpr m :=
   fun hp => rmLit_spec (by simpa [hp] using h)
+
+/-- The default of a finite map, which the lowered map evaluates before the entries and the input
+after them: under partial functions it has a value with any fuel, a total operand (`TotalK`) or
+a constructor without fields or invariant, so that an entry that gets stuck in the input doesn't
+leave the lowered map to diverge on the default instead. -/
+def DefTotal (S : LSig) (Γ : Id → Option (Expr × LK)) (d : Expr) : Prop :=
+  TotalK Γ d .any ∨ ∃ c tps, d = .ADT c tps [] ∧ (S.ctors c).isSome ∧ S.invs c = none
+
+/-- Whether the default of a finite map has a value with any fuel (`DefTotal`). -/
+def defTotalB (S : LSig) (Γ : Id → Option (Expr × LK)) (d : Expr) : Bool :=
+  totalB 1000 Γ d .any || match d with
+    | .ADT c _ [] => (S.ctors c).isSome && (S.invs c).isNone
+    | _ => false
+
+theorem defTotalB_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {d : Expr}
+    (h : defTotalB S Γ d = true) : DefTotal S Γ d := by
+  unfold defTotalB at h
+  rcases Bool.or_eq_true _ _ ▸ h with h | h
+  · exact .inl (totalB_sound h)
+  · cases d with
+    | ADT c tps args =>
+      cases args with
+      | nil =>
+        simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+        exact .inr ⟨c, tps, rfl, h.1, h.2⟩
+      | cons _ _ => simp at h
+    | _ => simp at h
+
+theorem chk_def {S : LSig} {Γ : Id → Option (Expr × LK)} {d : Expr}
+    (h : (!S.isPartial || defTotalB S Γ d) = true) : S.isPartial = true → DefTotal S Γ d :=
+  fun hp => defTotalB_sound (by simpa [hp] using h)
 
 end Inox.Lowered

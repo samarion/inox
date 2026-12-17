@@ -597,7 +597,7 @@ theorem lowerUnint_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Opti
 theorem lowerMapPairs_lowers {Γ : Id → Option (Expr × LK)} {n : Nat}
     {d : Expr} {K V : Ty} {kk w : EK}
     (ihk : ∀ {e e' : Expr} {k : LK}, atK (lower S lc n Γ e) k = some e' → Lowers S Γ e e' k)
-    (hok : kk.ok S.eqSorts = true) :
+    (hok : kk.ok S.eqSorts = true) (hd : S.isPartial = true → DefTotal S Γ d) :
     ∀ {ps1 ps2 : List ExprPair} {acc m' : Expr},
       Lowers S Γ (.FiniteMap ps1 d K V) acc (.map kk w) →
       lowerMapPairs S (lower S lc n Γ) kk w acc ps2 = some m' →
@@ -611,8 +611,8 @@ theorem lowerMapPairs_lowers {Γ : Id → Option (Expr × LK)} {n : Nat}
     obtain ⟨x', hx, y', hy, hr⟩ := h
     have hstep : Lowers S Γ (.FiniteMap (ps1 ++ [.ExprPair x y]) d K V)
         (.MapUpdated acc x' y') (.map kk w) :=
-      .finiteMapCons hok hm (ihk hx) (ihk hy)
-    simpa [List.append_assoc] using lowerMapPairs_lowers ihk hok hstep hr
+      .finiteMapCons hok hm (ihk hx) (ihk hy) hd
+    simpa [List.append_assoc] using lowerMapPairs_lowers ihk hok hd hstep hr
 
 /-- What `lower` gives an expression is what it is lowered to, at the kind it gives. -/
 theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
@@ -1153,11 +1153,12 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
             simp only [Option.bind_eq_some_iff] at h
             obtain ⟨d', hd, hrest⟩ := h
             split at hrest
-            · next hok =>
+            · next hc =>
+              simp only [Bool.and_eq_true] at hc
               simp only [Option.bind_eq_some_iff, Option.pure_def,
                 Option.some.injEq, Prod.mk.injEq] at hrest
               obtain ⟨m', hm, rfl, rfl⟩ := hrest
-              exact lowerMapPairs_lowers ihk hok (.constMap hg (ihk hd)) hm
+              exact lowerMapPairs_lowers ihk hc.1 (chk_def hc.2) (.constMap hg (ihk hd)) hm
             · cases hrest
         · cases h
       · cases h

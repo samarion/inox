@@ -906,7 +906,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | .ExprPair x y :: revInit =>
         match primEK K, primEK V with
         | some kk, some w =>
-          kk.ok S.eqSorts && Sub (.map kk w) k &&
+          kk.ok S.eqSorts && Sub (.map kk w) k && (!S.isPartial || defTotalB S Γ d) &&
           lowersCheck S n Γ (.FiniteMap revInit.reverse d K V) m' (.map kk w) &&
           lowersCheck S n Γ x x' kk.lk &&
           lowersCheck S n Γ y y' w.lk
@@ -1456,7 +1456,8 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       {e : EK} (hok : e.ok S.eqSorts = true) (hf : flat t = some es)
       (h : Lowers S Γ (.Tuple es) (.Tuple es1') (.tuple (es.map fun _ => e.lk)))
       (hf' : flat t' = some es')
-      (h1 : ∀ x ∈ es', x ∈ es1') (h2 : ∀ x ∈ es1', x ∈ es') :
+      (h1 : ∀ x ∈ es', x ∈ es1') (h2 : ∀ x ∈ es1', x ∈ es')
+      (hnp : S.isPartial = false) :
       Lowers S Γ t t' (.mset e)
   /-- The empty set with one more element is lowered to the set of that element. -/
   | addEmpty {Γ : Id → Option (Expr × LK)} {a a' : Expr} {T T' : Ty} {e : EK}
@@ -1528,7 +1529,8 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | finiteMapCons {Γ : Id → Option (Expr × LK)} {ps : List ExprPair} {d x y m' x' y' : Expr}
       {K V : Ty} {kk w : EK} (hok : kk.ok S.eqSorts = true)
       (hm : Lowers S Γ (.FiniteMap ps d K V) m' (.map kk w))
-      (hx : Lowers S Γ x x' kk.lk) (hy : Lowers S Γ y y' w.lk) :
+      (hx : Lowers S Γ x x' kk.lk) (hy : Lowers S Γ y y' w.lk)
+      (hd : S.isPartial = true → DefTotal S Γ d) :
       Lowers S Γ (.FiniteMap (ps ++ [.ExprPair x y]) d K V) (.MapUpdated m' x' y') (.map kk w)
   /-- A floating-point literal, lowered to the bit-vector of its bits, as Logos reads
   floating-point numbers (`Inox/Opaque.lean`). -/
