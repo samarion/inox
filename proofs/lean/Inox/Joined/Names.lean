@@ -34,10 +34,13 @@ structure Names where
   /-- the variables of the query that name the closures of lambdas, with the parameters and the
   bodies of the lambdas -/
   lams : List (Id × List Param × Expr) := []
+  /-- the functions of Logos that lambdas are lifted to (`inox.lam.i`, applied to the values
+  that the lambdas capture), with the parameters and the bodies of the lambdas -/
+  lfs : List (Id × List Param × Expr) := []
 
 def Names.app (a b : Names) : Names :=
   ⟨a.vars ++ b.vars, a.funs ++ b.funs, a.ctors ++ b.ctors, a.fields ++ b.fields,
-    a.apps ++ b.apps, a.unints ++ b.unints, a.rapps ++ b.rapps, a.lams ++ b.lams⟩
+    a.apps ++ b.apps, a.unints ++ b.unints, a.rapps ++ b.rapps, a.lams ++ b.lams, a.lfs ++ b.lfs⟩
 
 /-- The expressions that hold where `q` does: the conjuncts of a conjunction, and the premise
 and the negation of the conclusion of the negation of an implication, `n` deep. -/
@@ -76,6 +79,8 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     match e, e' with
     | .Variable x, .Variable y => { vars := [(x, y)] }
     | .Lambda ps b, .Variable y => { lams := [(y, ps, b)] }
+    | .Lambda ps b, .FunctionInvocation c _ _ =>
+      if "inox.lam.".isPrefixOf c then { lfs := [(c, ps, b)] } else {}
     | .Let x a b, e' =>
       match findVar x 1000 b e', e' with
       | some a', _ => (pairsI I n b e').app (pairsI I n a a')
@@ -271,6 +276,11 @@ them with, a function of `ψ` that is no function of `fnT`: the graph answers th
 variable with the code of the closure in the environment of the values of the variables of `la`
 -/
   lc : List (Id × List Param × Expr × Id) := []
+  /-- the functions of the query that the certificate lifts lambdas to, with the parameters and
+the body of the lambda and the dispatcher of codes that the lowering compares them with: the
+graph answers the call of the function, at the values of the variables of `la` that the lambda
+captures, with the code of the closure in the environment of these values, as for `lc` -/
+  lf : List (Id × List Param × Expr × Id) := []
   /-- The parameters of negated quantifiers whose witnesses are no variables of the query, with
   names for these witnesses: lambdas may capture them, and their closures then capture the
   witnesses. -/
@@ -555,7 +565,7 @@ gives none for. -/
 def Names.rename (N : Names) (ρ : List (String × Id)) : Names :=
   let r (ps : List (Id × String)) : List (Id × Id) :=
     ps.filterMap fun (a, b) => (ρ.lookup b).map (a, ·)
-  ⟨r N.vars, r N.funs, r N.ctors, r N.fields, r N.apps, r N.unints, r N.rapps, N.lams⟩
+  ⟨r N.vars, r N.funs, r N.ctors, r N.fields, r N.apps, r N.unints, r N.rapps, N.lams, N.lfs⟩
 
 /-- The names of the lowering witness of a certificate (the section `lowering`, which Inox
 prints), as the names of the input are read (`readInput`): the identifiers of its functions and
@@ -1147,8 +1157,10 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   lams c := (L.lm.lookup c).map fun (ps, b, h) => (ps, b, h, ps.length, [])
   lamArgs c := (L.la.lookup c).getD []
   lcode c := (L.lc.lookup c).map fun (_, _, h) => h
-  lamsC c := L.lc.lookup c
-  lamFn _ x := L.ψ.lookup x
+  lamsC c := L.lc.lookup c <|> L.lf.lookup c
+  lamKind _ x := match L.ψ.lookup x with
+    | some g => .code g
+    | none => .int
 
 theorem elemData_spec {L : Link} {R : InputRead} {s : Id} (h : L.elemData R s = true) :
     (L.dataKind R s = true ∧ L.instTargs R s = []) ∧ (L.sig R).eqSorts s = true ∧

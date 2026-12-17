@@ -3462,8 +3462,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     simp only [fevalA] at hv
     cases hv
     have hargs : ∀ (l : List (Id × Id)) (as : List Expr),
-        List.Forall₂ (fun p a => S.lamFn c p.1 = none ∧ Γ p.1 = some (a, .int) ∨
-          ∃ g, S.lamFn c p.1 = some g ∧ Γ p.1 = some (a, .code g)) l as →
+        List.Forall₂ (CapArg S c Γ) l as →
         (∀ p ∈ l, occurs_free p.1 (.Lambda ps b) = true) →
         ∃ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars (capture env (.Lambda ps b))) p.1 =
           .Ok w ∧ LamArgV S C Cd c p.1 w v) l vs ∧ (∀ f : Int, Bf ≤ f → feval_list G O P f env'
@@ -3485,21 +3484,14 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
           cases env
           simp only [capture, env_vars] at hw ⊢
           rw [Inox.Canon.lookup_sort_trim hf0]; exact hw
-        rcases hk with ⟨hfn0, hk⟩ | ⟨g, hfn1, hk⟩
-        · obtain ⟨w, hw, hH, w', hr, he'⟩ := hlk hk
-          have hi : ∃ i, w = .IntV i := by cases hH; exact ⟨_, rfl⟩
-          have hw' : w' = w := by cases hH; exact vr_prim hr rfl
-          refine ⟨w' :: vs, .cons ⟨w, hw, .inl ⟨hfn0, hi, hw'⟩⟩ h1, fun f hfB => ?_,
-            .cons (fun _ _ g hg => by rw [hfn0] at hg; cases hg) h3⟩
-          simp only [feval_listA, he' f hfB, h2 f hfB]
-        · obtain ⟨w, hw, hH, w', hr, he'⟩ := hlk hk
-          have hCd : Cd g w := by cases hH with | code h => exact h
-          refine ⟨w' :: vs, .cons ⟨w, hw, .inr ⟨g, hfn1, hCd, (vk_code.mp hr).1⟩⟩ h1, fun f hfB => ?_,
-            .cons (fun w0 hw0 g0 hg0 => by
-              rw [hw] at hw0; cases hw0
-              rw [hfn1] at hg0; cases hg0
-              exact (vk_code.mp hr).2) h3⟩
-          simp only [feval_listA, he' f hfB, h2 f hfB]
+        obtain ⟨hK, hk⟩ := hk
+        obtain ⟨w, hw, hH, w', hr, he'⟩ := hlk hk
+        refine ⟨w' :: vs, .cons ⟨w, hw, hK, hH, vr_of_vk (lamK_plain hK) hr⟩ h1, fun f hfB => ?_,
+          .cons (fun w0 hw0 g0 hg0 => by
+            rw [hw] at hw0; cases hw0
+            rw [hg0] at hr
+            exact (vk_code.mp hr).2) h3⟩
+        simp only [feval_listA, he' f hfB, h2 f hfB]
     obtain ⟨vs, hvs, hvsE, hvsC⟩ := hargs ((S.at Θ).lamArgs c) _ hvar hfreeA
     obtain ⟨hHas, j, B, hC, hB, gc, hgc, hgcv⟩ :=
       hLamC c ps b h hl (capture env (.Lambda ps b))

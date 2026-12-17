@@ -1040,7 +1040,8 @@ def lamCE (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (c : Id) (ps : Lis
       LamArgV S C Cd c p.1 u v) (S.lamArgs c) vs
 
 /-- Computable check for `S.lamsC` constants: disjoint from `S.apps`, distinct argument names,
-free variables scoped in `param_ids ps ++ (S.lamArgs c).map Prod.fst`, and every `lamFn` dispatcher
+free variables scoped in `param_ids ps ++ (S.lamArgs c).map Prod.fst`, and every dispatcher of a code
+capture
 present in `Tg`. -/
 def lamsCCheck (S : LSig) (Tg : Id → Option Ty) (csL : List Id) : Bool :=
   csL.all fun c => match S.lamsC c with
@@ -1050,9 +1051,9 @@ def lamsCCheck (S : LSig) (Tg : Id → Option Ty) (csL : List Id) : Bool :=
       nodupB ((S.lamArgs c).map Prod.fst) &&
       (param_types ps).all noDepTy &&
       Inox.Scoped.inScope (param_ids ps ++ (S.lamArgs c).map Prod.fst) b &&
-      (S.lamArgs c).all fun p => match S.lamFn c p.1 with
-        | some g => (Tg g).isSome
-        | none => true
+      (S.lamArgs c).all fun p => match S.lamKind c p.1 with
+        | .code g => (Tg g).isSome
+        | _ => true
 
 theorem lookup_zipBind_mem :
     ∀ {as : List (Id × Id)} {us : List Value} {vars : List Binding},
@@ -1074,33 +1075,49 @@ theorem lookup_zipBind_mem :
         exact hz.resolve_left hzp
       exact lookup_zipBind_mem hnd.2 hr z hz'
 
+/-- The lowering of the constructors of `S` is injective, and the fields of the datatypes whose
+equality it keeps are of kinds whose equality it keeps (`Ctors`): captured values of datatypes
+lowered to the same value are equal. -/
+def CapInj (S : LSig) : Prop :=
+  (∀ c d c', S.ctors c = some c' → S.ctors d = some c' → c = d) ∧
+    ∀ c s tps ks, S.kinds c = some (s, tps, ks) → S.eqSorts s = true →
+      ks.all (eqKind S.eqSorts) = true
+
+theorem Ctors.capInj {Ps P : Program} {S : LSig} (h : Ctors Ps P S) : CapInj S :=
+  ⟨h.ctorInj, h.eqKinds⟩
+
 theorem lamArgV_same {O : Oracle} {Ps : Program} {S : LSig} {Tg : Id → Option Ty} {env0 : Env}
-    (hO : O.Sound) (hF : FunTys Tg) {c x : Id} {u1 u2 v : Value}
+    (hO : O.Sound) (hF : FunTys Tg) (hI : CapInj S) {c x : Id} {u1 u2 v : Value}
     (h1 : LamArgV S classCodes (TypedCd O Ps env0 Tg) c x u1 v)
     (h2 : LamArgV S classCodes (TypedCd O Ps env0 Tg) c x u2 v) :
     Same u1 u2 := by
-  rcases h1 with ⟨hn1, _, rfl⟩ | ⟨g1, hg1, hcd1, hvr1⟩
-  · rcases h2 with ⟨_, _, rfl⟩ | ⟨g2, hg2, _, _⟩
-    · exact Same.refl _
-    · rw [hn1] at hg2; cases hg2
-  · rcases h2 with ⟨hn2, _, _⟩ | ⟨g2, hg2, hcd2, hvr2⟩
-    · rw [hg1] at hn2; cases hn2
-    · obtain ⟨T1, hT1, ht1⟩ := hcd1
-      obtain ⟨As1, B1, rfl⟩ := hF g1 T1 hT1
-      obtain ⟨ps1, b1, e1, hu1⟩ := typed_fn_closure hO ht1
-      obtain ⟨T2, hT2, ht2⟩ := hcd2
-      obtain ⟨As2, B2, rfl⟩ := hF g2 T2 hT2
-      obtain ⟨ps2, b2, e2, hu2⟩ := typed_fn_closure hO ht2
-      rw [hu1] at hvr1 ⊢
-      rw [hu2] at hvr2 ⊢
-      cases hvr1 with
-      | prim hp => simp [Inox.Encoded.IsPrim] at hp
-      | code hj1 hB1 =>
-        cases hvr2 with
-        | code hj2 hB2 =>
-          rw [hj1] at hj2
-          cases hj2
-          exact (classCoded_classCodes _ _ hj1 (.ClosureV ps1 b1 e1) (.ClosureV ps2 b2 e2) hB1).mp hB2
+  obtain ⟨hk, hH1, hvr1⟩ := h1
+  obtain ⟨_, hH2, hvr2⟩ := h2
+  cases hkc : S.lamKind c x with
+  | code g =>
+    rw [hkc] at hH1 hH2
+    cases hH1 with | code hcd1 =>
+    cases hH2 with | code hcd2 =>
+    obtain ⟨T1, hT1, ht1⟩ := hcd1
+    obtain ⟨As1, B1, rfl⟩ := hF g T1 hT1
+    obtain ⟨ps1, b1, e1, hu1⟩ := typed_fn_closure hO ht1
+    obtain ⟨T2, hT2, ht2⟩ := hcd2
+    obtain ⟨As2, B2, rfl⟩ := hF g T2 hT2
+    obtain ⟨ps2, b2, e2, hu2⟩ := typed_fn_closure hO ht2
+    rw [hu1] at hvr1 ⊢
+    rw [hu2] at hvr2 ⊢
+    cases hvr1 with
+    | prim hp => simp [Inox.Encoded.IsPrim] at hp
+    | code hj1 hB1 =>
+      cases hvr2 with
+      | code hj2 hB2 =>
+        rw [hj1] at hj2
+        cases hj2
+        exact (classCoded_classCodes _ _ hj1 (.ClosureV ps1 b1 e1) (.ClosureV ps2 b2 e2) hB1).mp hB2
+  | _ =>
+    rw [hkc] at hk hH1 hH2
+    rw [vr_inj_eq hI.1 hI.2 hH1 (eqKindT_of (by simpa [lamK] using hk)) hH2 hvr1 hvr2]
+    exact Same.refl _
 
 theorem lamArgV_extract {S : LSig} {C : Codes} {Cd : Id → Value → Prop} {c : Id}
     {vars1 vars2 : List Binding} :
@@ -1119,7 +1136,7 @@ theorem lamArgV_extract {S : LSig} {C : Codes} {Cd : Id → Value → Prop} {c :
 /-- Two closures satisfying `lamCE` for the same arguments are in the same class, hence
 `LamCongr classCodes (lamCE ...)`. -/
 theorem lamCongr_lamCE {O : Oracle} {Ps : Program} {S : LSig} {Tg : Id → Option Ty} {env0 : Env}
-    (hO : O.Sound) (hF : FunTys Tg) {c : Id} {ps : List Param} {b : Expr}
+    (hO : O.Sound) (hF : FunTys Tg) (hI : CapInj S) {c : Id} {ps : List Param} {b : Expr}
     (hnd : ((S.lamArgs c).map Prod.fst).Nodup)
     (hfr : ∀ z, occurs_free z (.Lambda ps b) = true → z ∈ (S.lamArgs c).map Prod.fst) :
     LamCongr classCodes (lamCE S classCodes (TypedCd O Ps env0 Tg) c ps b) := by
@@ -1130,7 +1147,7 @@ theorem lamCongr_lamCE {O : Oracle} {Ps : Program} {S : LSig} {Tg : Id → Optio
   subst ht1 ht2
   obtain ⟨us1, us2, hu1, hu2, hrel⟩ := lamArgV_extract hws1 hws2
   have hsame : List.Forall₂ Same us1 us2 :=
-    hrel.imp fun _ _ ⟨_, _, hl1, hl2⟩ => lamArgV_same hO hF hl1 hl2
+    hrel.imp fun _ _ ⟨_, _, hl1, hl2⟩ => lamArgV_same hO hF hI hl1 hl2
   have hc1' : vars1 = sort_bindings (trim_vars (.Lambda ps b) []
       (Inox.Classes.zipBind ((S.lamArgs c).map Prod.fst) us1)) := by
     have hs := Inox.Canon.sort_trim_eq (e := .Lambda ps b) (v1 := vars1)
@@ -1158,14 +1175,14 @@ theorem lamClass_lamCE {S : LSig} {Cd : Id → Value → Prop} {c : Id} {ps : Li
   exact codesAll_classCodes ps b env
 
 theorem lamG_lamCE {O : Oracle} {Ps : Program} {S : LSig} {Tg : Id → Option Ty} {env0 : Env}
-    (hO : O.Sound) (hF : FunTys Tg) {c : Id} {ps : List Param} {b : Expr}
+    (hO : O.Sound) (hF : FunTys Tg) (hI : CapInj S) {c : Id} {ps : List Param} {b : Expr}
     (hnd : ((S.lamArgs c).map Prod.fst).Nodup)
     (hfr : ∀ z, occurs_free z (.Lambda ps b) = true → z ∈ (S.lamArgs c).map Prod.fst)
     {vs : List Value} {w : Value}
     (hw : lamCE S classCodes (TypedCd O Ps env0 Tg) c ps b vs w) :
     ∃ j B, classCodes j = some B ∧ B w ∧
       lamG classCodes (lamCE S classCodes (TypedCd O Ps env0 Tg) c ps b) vs = .Ok (.IntV j) :=
-  lamG_code (lamCongr_lamCE hO hF hnd hfr) lamClass_lamCE hw
+  lamG_code (lamCongr_lamCE hO hF hI hnd hfr) lamClass_lamCE hw
 
 /-- The combined intended graph: dispatchers (`S.apps`) map to `dispG`, coded lambda constants
 (`S.lamsC` with `S.apps = none`) map to `lamG`, and all other symbols fall back to `baseG`. -/
@@ -1214,7 +1231,7 @@ theorem intendedGraph_none {O : Oracle} {Ps : Program} {S : LSig} {Tg : Id → O
 
 theorem intended_hLamC {O : Oracle} {Ps : Program} {S : LSig} {Tg : Id → Option Ty}
     {env0 : Env} {baseG : Graph} {csL : List Id}
-    (hO : O.Sound) (hF : FunTys Tg)
+    (hO : O.Sound) (hF : FunTys Tg) (hI : CapInj S)
     (hCsL : ∀ c ps b h, S.lamsC c = some (ps, b, h) → c ∈ csL)
     (hlc : lamsCCheck S Tg csL = true)
     (hLamTy : ∀ c ps b h env, S.lamsC c = some (ps, b, h) → env_types env = [] →
@@ -1252,7 +1269,7 @@ theorem intended_hLamC {O : Oracle} {Ps : Program} {S : LSig} {Tg : Id → Optio
     hLamTy c ps b h env hl hty hcap (hmem hvs)
   have hw : lamCE S classCodes (TypedCd O Ps env0 Tg) c ps b vs (.ClosureV ps b env) :=
     ⟨env, rfl, hty, hcap, hvs⟩
-  obtain ⟨j, B, hj, hB, hlg⟩ := lamG_lamCE hO hF (nodupB_spec hnd)
+  obtain ⟨j, B, hj, hB, hlg⟩ := lamG_lamCE hO hF hI (nodupB_spec hnd)
     (fun z hz => free_lam_noDep_scoped hnp hsc hz) hw
   exact ⟨.code hTyped, j, B, hj, hB, _, intendedGraph_lamC hl ha, hlg⟩
 
@@ -1341,7 +1358,7 @@ theorem lower_eval_intended_dom {O : Oracle} {Ps P : Program} {S : LSig} {Tg : I
       dispCheck_hApp_classes hO hR hTW (dispGraph_intendedGraph O Ps S Tg env0 baseG)
         hDs hCsK hCsC hTg hGs hDisp g ks k hg w hw j B hj hB vs vs' hvs (hDom g ks k hg vs hvs)
   have hFunTys := dispCheck_funTys hTg hDisp
-  have hLC := intended_hLamC (baseG := baseG) hO hFunTys hCsL hLamsC hLamTy
+  have hLC := intended_hLamC (baseG := baseG) hO hFunTys hC.capInj hCsL hLamsC hLamTy
   have hNone := intendedGraph_none (O := O) (Ps := Ps) (S := S) (Tg := Tg) (env := env0) hG
   exact lowers_eval hO hTW hF hC hNone hApp hUn hUnT hLam hLC hInl hRef hMerge hBase hNT (fun h => nomatch h) m hLow
     B env env' hE ⟨tyOk_nil _ _, hTy⟩ fuel hf v hv

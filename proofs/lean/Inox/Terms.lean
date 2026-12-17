@@ -1147,8 +1147,8 @@ def keepsB (eqs : List Equation) (s : SmtEval.native_String) (T : SmtType) : Boo
 
 /-- The declarations of the clauses, followed by those of the templates' script that declare names
 they don't, and one `assume` per defining equation. -/
-def equationText (checked : Checked) : String :=
-  let decls := declarations checked
+def equationText (checked : Checked) (extra : List Sexp := []) : String :=
+  let decls := declarations checked ++ extra
   let names : Std.HashSet String :=
     Std.HashSet.ofList (decls.flatMap fun c => (declaredNames c).getD [])
   let ofTemplates := checked.templateScript.filter fun c => match declaredNames c with
@@ -1184,6 +1184,68 @@ def dropMentioning : Nat → List Sexp → List Sexp → List Sexp × List Sexp
     let (out, keep) := kept.partition fun c => heads.any (mentionsAtomS · c)
     if out.isEmpty then (kept, dropped) else dropMentioning n keep (dropped ++ out)
 
+/-- The names that the binders `bs` of a `let`, a `lambda` or a quantifier bind. -/
+def binderNames (bs : List Sexp) : List String :=
+  bs.filterMap fun | .expr (.atom x :: _) => some x | _ => none
+
+/-- `e` with each of its lambdas in place of the call `(inox.lam.i x…)` of a function of its
+captures `x…`, which a defining equation declares (`liftSources`): the parameters `ps` of the
+equation, with their sorts, that it mentions. The state is the lambdas lifted so far, with the
+sorts of their captures: the same lambda of the same captures is the same function. There is no
+result where a lambda mentions a variable of `scope`, which an enclosing binder binds, or is
+under a `match`. -/
+def liftLambdas (ps : List (String × Sexp)) (scope : List String) :
+    Sexp → StateT (List (Sexp × List (String × Sexp))) Option Sexp
+  | .expr (.atom "lambda" :: .expr bs :: body) => do
+    let e := Sexp.expr (.atom "lambda" :: .expr bs :: body)
+    let own := binderNames bs
+    if scope.any fun v => !own.contains v && mentionsAtomS v e then failure
+    let caps := ps.filter fun (p, _) => !own.contains p && mentionsAtomS p e
+    let lams ← get
+    let i ← match lams.findIdx? (· == (e, caps)) with
+      | some i => pure i
+      | none => do set (lams ++ [(e, caps)]); pure lams.length
+    let c := Sexp.atom s!"inox.lam.{i}"
+    pure (if caps.isEmpty then c else .expr (c :: caps.map (.atom ·.1)))
+  | .expr es => do
+    let bound := match es with
+      | .atom h :: .expr bs :: _ =>
+        if h == "let" || h == "forall" || h == "exists" then binderNames bs else []
+      | _ => []
+    if (match es with | .atom "match" :: _ => true | _ => false) && hasLambda (.expr es) then
+      failure
+    let es' ← es.attach.mapM fun ⟨e, _⟩ => liftLambdas ps (scope ++ bound) e
+    pure (.expr es')
+  | a => pure a
+
+/-- The sorts of the parameters of the function `f` that `decls` declare, as a function or as a
+constant of a sort of functions. -/
+def paramSorts (decls : List Sexp) (f : String) : Option (List Sexp) :=
+  decls.findSome? fun
+    | .expr [.atom "declare-fun", .atom g, .expr ss, _] => if g == f then some ss else none
+    | .expr [.atom "declare-const", .atom g, .expr (.atom "->" :: ss)] =>
+      if g == f then some ss.dropLast else none
+    | _ => none
+
+/-- The defining equations `srcs` with their lambdas lifted (`liftLambdas`), and the declarations
+of the functions that they are calls of, each of the sorts of its captures to `Int`, the sort of
+the function values: the equations whose lambdas don't lift stay as they are. -/
+def liftSources (decls srcs : List Sexp) : List Sexp × List Sexp :=
+  let (out, lams) := srcs.foldl (init := ([], [])) fun (out, lams) c =>
+    match c with
+    | .expr [.atom "=", .expr (.atom f :: xs), b] =>
+      let ps := xs.filterMap fun | .atom x => some x | _ => none
+      match paramSorts decls f with
+      | some ss =>
+        if !hasLambda b || ps.length != xs.length || ss.length != ps.length then (out ++ [c], lams)
+        else match (liftLambdas (ps.zip ss) [] b).run lams with
+          | some (b', lams') => (out ++ [.expr [.atom "=", .expr (.atom f :: xs), b']], lams')
+          | none => (out ++ [c], lams)
+      | none => (out ++ [c], lams)
+    | _ => (out ++ [c], lams)
+  (out, lams.zipIdx.map fun ((_, caps), i) =>
+    Sexp.expr [.atom "declare-fun", .atom s!"inox.lam.{i}", .expr (caps.map (·.2)), .atom "Int"])
+
 /-- The defining equations of the functions of a certificate, as Logos reads them, if it can,
 without their assumptions, which Logos doesn't read in a term: each `(assume c b)` is `b`. Where
 the call has a value, its evaluation went through each assumption it met, which held, so the call
@@ -1192,10 +1254,12 @@ intended model gives (`GoodOn`). When a body has assumptions, each equation also
 read with the assumptions marked, which says where the body assumes what. -/
 def equations (checked : Checked) : List Equation :=
   let readFrom (srcs : List Sexp) (f : Sexp → Sexp) : Option (List Equation) :=
-    match parseProof (equationText { checked with sources := srcs.map f }) with
+    let (lifted, decls) := liftSources (declarations checked) srcs
+    match parseProof (equationText { checked with sources := lifted.map f } decls) with
     | .ok (terms, _) => some (terms.filterMap equationOf)
     | .error _ => none
-  -- Logos doesn't read the binder of a `lambda`: where a body has one, the text of all the
+  -- Logos doesn't read the binder of a `lambda`, which the equations have as calls of functions
+  -- of its captures (`liftSources`): where a body has one that doesn't lift, the text of all the
   -- equations doesn't parse, and the equations are those of the other functions, without those
   -- whose text mentions the function of a dropped equation, and without those whose body
   -- quantifies: these define predicates, whose calls the query's assumptions, read as Booleans,
