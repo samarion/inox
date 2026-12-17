@@ -2909,7 +2909,7 @@ theorem tysCheck_plain {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k : 
 /-- The parameter sort of a typing symbol that the check accepts lowers its type. -/
 theorem tysCheck_field {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k : LK} {T : Ty}
     (hc : tysCheck R r L (g, k, T) = true) {s} (hs : s ∈ freeSigs r) (hn : s.name = g) :
-    ∃ A, s.params.map Prod.snd = [A] ∧ fieldTyOk L.μ T A = true := by
+    ∃ A, s.params.map Prod.snd = [A] ∧ (fieldTyOk L.μ T A || piTyOk T A) = true := by
   unfold tysCheck at hc
   simp only [Bool.and_eq_true, List.all_eq_true] at hc
   have h := hc.1.1.1.1.1.1.1.1.1.1.2 s hs
@@ -7588,6 +7588,9 @@ theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
     hT hυc hmc hcs0 hfp0 hlm0 hlc0
   refine guardOk_typing hG ?_ env x
   intro v v' hv w hw hwT
+  rcases Bool.or_eq_true_iff.mp hf with hf | hf
+  swap
+  · exact ⟨w, rfl, hwT, has_type_of_hasV_prim hO (Or.inl (piTyOk_int hf)) hwT⟩
   obtain ⟨u, hu1, hu2, hu3⟩ := hlow_lower (fns := R.funs) (is := R.interps) (eqm := _) hO hTW hTQm
     hdm hRC hIL (codes_code cd) (codeFun_codes cd) (tysCheck_plain hck) hf v v' hv w hw hwT
   refine ⟨u, hu1, hu2, fun env' => ?_⟩

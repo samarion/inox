@@ -49,17 +49,6 @@ theorem guardOk_typing_prim {G : Graph} {O : Oracle} {P : Program} {D : List Dat
     Inox.Bridge.GuardOk G O P D env x T (.FunctionInvocation f [] [.Variable x]) :=
   guardOk_typing hG (hlow_prim hO hT) env x
 
-/-- The type `Tin` of a typing symbol is a function type, maybe refined, and the parameter of the
-symbol is of the sort `T` of the codes of the function values: the integers. -/
-def piTyOk : Ty → Ty → Bool
-  | .FunctionType _ _, .IntegerType => true
-  | .RefinementType _ U _, T => piTyOk U T
-  | _, _ => false
-
-/-- The sort of the parameter of a typing symbol of a function type is that of the codes. -/
-theorem piTyOk_int {Tin T : Ty} (h : piTyOk Tin T = true) : T = .IntegerType := by
-  fun_induction piTyOk Tin T <;> simp_all
-
 /-- The lowering hypothesis of `guardOk_typing` for a typing symbol whose type and parameter sort
 `fieldTyOk` accepts (`hlow_lower`), or that of a function type over the codes (`piTyOk`,
 `hlow_prim`). -/

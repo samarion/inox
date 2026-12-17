@@ -3119,16 +3119,28 @@ def constCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Ty × Ty → B
   L.mg.all (fun m => m.h != g && m.c != g) && L.φ.all (·.2 != g) &&
   (sigsOf r.equations).all (·.name != g)
 
+/-- The type `Tin` of a typing symbol is a function type, maybe refined, and the parameter of the
+symbol is of the sort `T` of the codes of the function values: the integers. -/
+def piTyOk : Ty → Ty → Bool
+  | .FunctionType _ _, .IntegerType => true
+  | .RefinementType _ U _, T => piTyOk U T
+  | _, _ => false
+
+/-- The sort of the parameter of a typing symbol of a function type is that of the codes. -/
+theorem piTyOk_int {Tin T : Ty} (h : piTyOk Tin T = true) : T = .IntegerType := by
+  fun_induction piTyOk Tin T <;> simp_all
+
 /-- The typing symbol `g` of the link is a free function of the query of one parameter to the
 Booleans, which no other table of the graph answers, and no function of the input or equation of
-the query is: the graph answers it with the typing of its type (`typingGraph`). -/
+the query is: the graph answers it with the typing of its type (`typingGraph`). Its parameter sort is
+the lowering of the type (`fieldTyOk`) or the codes of a function type (`piTyOk`). -/
 def tysCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Bool
   | (g, k, T) =>
   k.plain &&
   (freeSigs r).all (fun s => s.name != g ||
     s.params.length == 1 && (s.ret matches .BooleanType) && !s.app && !s.fail &&
       (match s.params.map Prod.snd with
-        | [A] => fieldTyOk L.μ T A
+        | [A] => fieldTyOk L.μ T A || piTyOk T A
         | _ => false)) &&
   (freeSigs r).any (·.name == g) &&
   (L.appTy R g).isNone && L.υ.all (·.2 != g) &&
