@@ -339,7 +339,7 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S)
         have hq' := pht_prims (Q := P) hO hT
           (capture (.Env tys' vars') (.Forall [.Param x' .IntegerType] (.BooleanLiteral true)))
           (tyOk_nil _ _)
-        refine (Inox.FLocal.asmC_true_iff hO).2 fun vs hvs => ?_
+        refine (Inox.FLocal.asmC_true_iff hO).2 fun vs hvs hns => ?_
         have hpv := ((hq' vs).2).mp (hvs (hTW.wfc (hq' vs).1))
         obtain ⟨w, rfl, hw⟩ : ∃ w, vs = [w] ∧ primOf .IntegerType w = true := by
           match vs, hpv with
@@ -379,7 +379,24 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S)
             hTW.answer_of_step (q := .params_have_types _ _ _ _) fun qa hqa => by
               simp only [Oracle.rhsWith, hqa.2 _ _ hrt,
                 hqa.2 _ _ (hTW.detC_of_det Oracle.Det.params_nil), Bool.and_self]
-          obtain ⟨m, hm2⟩ := forall_true hO ht _ ((Inox.Local.pht_capture_iff hO hTW).2 hpr)
+          -- an instance that gets stuck is lowered to one that gets stuck where the guard holds,
+          -- which the lowered quantifier skips too
+          have hns0 : partialFns Ps = true →
+              (∃ bs, bind_all (param_ids [.Param x T]) [.IntV i] = .Ok bs) →
+              ¬ ∃ m, finstance noGraph O Ps m (Env.Env [] vars0) [.Param x T] [.IntV i] b =
+                .Stuck := by
+            rintro hpf - ⟨ms, hms⟩
+            simp only [finstanceA, param_ids, bind_all, append_env] at hms
+            have hEx : EnvOk G O P S.ctors C S.kinds Cd B (forallCtx Γ x x' .int)
+                (.Env [] (.Binding x (.IntV i) :: vars0))
+                (.Env tys' (.Binding x' (.IntV i) :: vars')) :=
+              envOk_forall hΓ (.int i) rfl rfl
+            obtain ⟨m', hm'⟩ := lowers_stuck0 hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef
+              hMerge hBase hNT hS0 (atK_lowers (fun _ _ h => lower_lowers n h) hb') hEx (.inl rfl) hms
+            refine hns (hC.partialP hpf) ⟨_, rfl⟩ ⟨max N1 m', ?_⟩
+            simp [finstanceA, param_ids, bind_all, append_env, fevalA, hg1 _ (le_max_left _ _),
+              feval_boolA, (Inox.FMono.feval_mono_all hO (le_max_right _ _) _ _).stuck hm']
+          obtain ⟨m, hm2⟩ := forall_true hO ht _ ((Inox.Local.pht_capture_iff hO hTW).2 hpr) hns0
           simp only [ftinstanceA, param_ids, bind_all, append_env] at hm2
           obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hm2
           have hEx : EnvOk G O P S.ctors C S.kinds Cd B (forallCtx Γ x x' .int)

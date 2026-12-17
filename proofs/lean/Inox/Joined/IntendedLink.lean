@@ -1779,7 +1779,7 @@ theorem ctors_intended {qOk : Inox.Semantics.Expr → Bool} {R : InputRead}
     {r : Inox.TermSteps} {L : Link} (hL : linkCheckWith qOk R r L = true) :
     Inox.Lowered.Ctors R.program (linkProgram R r L) (L.sig R) := by
   have hc := linkChecks_of hL
-  refine Inox.Lowered.Ctors.mk ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+  refine Inox.Lowered.Ctors.mk ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ (fun _ => by simp [linkProgram, programWithR, partialFns])
   · intro c c' hct
     have hmem := mem_of_lookup_eq_some hct
     have hchk := hc.ctors c c' hmem c' hct
@@ -2327,10 +2327,51 @@ private theorem merge_ok_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
           (.Binding p1 (.SetV A kl) :: .Binding p2 (.MapV A1 B1 xs d1) ::
             .Binding p3 (.MapV kt vt ys d2) :: [])
         simpa [Inox.Semantics.lookup_var, h13.symm, h23.symm] using this
+      -- the instances evaluate alike with both graphs
+      have hEval : ∀ (u : Inox.Semantics.Value) (n : Int), 0 < n →
+          Inox.Semantics.fevalA (Inox.Semantics.asmC (linkIntendedGraph O R L) O P)
+            (linkIntendedGraph O R L) O P n
+            (.Env (Inox.Semantics.bind_types [] tps tenv) (.Binding x u ::
+              Inox.Semantics.sort_bindings (Inox.Semantics.trim_vars (.Forall [.Param x T] qbody) []
+                (.Binding p1 (.SetV A kl) :: .Binding p2 (.MapV A1 B1 xs d1) ::
+                  .Binding p3 (.MapV kt vt ys d2) :: [])))) qbody =
+          Inox.Semantics.fevalA (Inox.Semantics.asmC G' O P) G' O P n
+            (.Env (Inox.Semantics.bind_types [] tps tenv) (.Binding x u ::
+              Inox.Semantics.sort_bindings (Inox.Semantics.trim_vars (.Forall [.Param x T] qbody) []
+                (.Binding p1 (.SetV A kl) :: .Binding p2 (.MapV A1 B1 xs d1) ::
+                  .Binding p3 (.MapV kt vt ys d2) :: [])))) qbody := by
+        intro u n hn
+        have heqC := hCallEq n (.Env (Inox.Semantics.bind_types [] tps tenv) (.Binding x u ::
+            Inox.Semantics.sort_bindings (Inox.Semantics.trim_vars (.Forall [.Param x T] qbody) []
+              (.Binding p1 (.SetV A kl) :: .Binding p2 (.MapV A1 B1 xs d1) ::
+                .Binding p3 (.MapV kt vt ys d2) :: [])))) hn (by simp [Inox.Semantics.env_vars, Inox.Semantics.lookup_var,
+            hx1.symm, htrim1]) (by simp [Inox.Semantics.env_vars, Inox.Semantics.lookup_var,
+            hx2.symm, htrim2]) (by simp [Inox.Semantics.env_vars, Inox.Semantics.lookup_var,
+            hx3.symm, htrim3])
+        dsimp only [qbody] at heqC ⊢
+        simp only [Inox.Semantics.fevalA, heqC, Inox.Semantics.feval_boolA,
+          Inox.Semantics.feval_setA]
       have hasm : Inox.Semantics.asmC (linkIntendedGraph O R L) O P env0 [.Param x T] qbody =
           some true := by
-        refine (Inox.FMono.asmC_true_iff hO).2 fun vs hvs => ?_
-        obtain ⟨m, hm⟩ := (Inox.FMono.asmC_true_iff hO).1 ha vs hvs
+        refine (Inox.FMono.asmC_true_iff hO).2 fun vs hvs hns => ?_
+        -- an instance that gets stuck with one graph gets stuck with the other
+        have hns' : partialFns P = true →
+            (∃ bs, Inox.Semantics.bind_all (Inox.Semantics.param_ids [.Param x T]) vs = .Ok bs) →
+            ¬ ∃ m, Inox.Semantics.finstanceA (Inox.Semantics.asmC G' O P) G' O P m
+              (Inox.Semantics.capture env0 (.Forall [.Param x T] qbody)) [.Param x T] vs qbody =
+              .Stuck := by
+          rintro hp hb ⟨m, hm⟩
+          refine hns hp hb ⟨max m 2, ?_⟩
+          have hm' := (Inox.FMono.finstance_mono hO (Inox.Semantics.Asm.Le.refl _)
+            (le_max_left m 2) _ _ _ _).stuck hm
+          obtain ⟨bs, hbs⟩ := hb
+          match vs, hbs with
+          | [u], _ =>
+            simp only [Inox.Semantics.finstanceA, hcap, Inox.Semantics.bind_all,
+              Inox.Semantics.param_ids, Inox.Semantics.append_env] at hm' ⊢
+            rw [hEval u (max m 2) (by omega)]
+            exact hm'
+        obtain ⟨m, hm⟩ := (Inox.FMono.asmC_true_iff hO).1 ha vs hvs hns'
         change Inox.Semantics.ftinstanceA (Inox.Semantics.asmC G' O P) G' O P m
           (Inox.Semantics.capture env0 (.Forall [.Param x T] qbody))
           [.Param x T] vs qbody = .Ok true at hm

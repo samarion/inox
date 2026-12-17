@@ -384,13 +384,8 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
         ∃ n v, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok v) →
       (∀ e ∈ funEqs r, ∃ s ∈ sigsR r, EqFor G (linkProgram R r L) (dataOf r) (sigsR r) s e) →
       (∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e) →
-      (∀ a ∈ (pathsOf r).alls, ∃ x T b,
-        a = (nm x, trT (dataOf r) T,
-          tr (dataOf r) (sigsR r) ((x, T) :: varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) b) ∧
-        (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder (dataOf r) (sigsR r) x T ∧
-        HasTy (dataOf r) (sigsR r)
-          ((x, T) :: varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) b .BooleanType ∧
-        asmC G O (linkProgram R r L) (Env.Env [] bs) [.Param x T] b = some true) →
+      AllsOk G O (linkProgram R r L) (dataOf r) (sigsR r)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) (pathsOf r).alls →
       (∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
         model_wf M → Inox.Justified.CxOk r M) →

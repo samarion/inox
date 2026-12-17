@@ -5852,13 +5852,53 @@ def SkolemsFree (G : Graph) (O : Oracle) (P : Program) (R : InputRead) (r : Term
     ∀ t ∈ r.base, __smtx_model_eval (Inox.Fresh.setConst (nm y) .Int M (.Numeral i))
       (__eo_to_smt t) = .Boolean true
 
+/-- An operand of a comparison of `pBoolT`: a literal or a variable, of integers. -/
+def pIntT : Expr → Bool
+  | .IntegerLiteral _ | .Variable _ => true
+  | _ => false
+
+/-- A predicate of `pShape` that is well typed where its variables are integers: it never gets
+stuck there. -/
+def pBoolT : Expr → Bool
+  | .BooleanLiteral _ => true
+  | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b => pIntT a && pIntT b
+  | .Not a => pBoolT a
+  | _ => false
+
+theorem pIntT_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {y : Id} {i : Int} (hy : lookup_var (env_vars env) y = .Ok (.IntV i)) :
+    ∀ {a : Expr}, pIntT a = true → (∀ z ∈ pVars a, z = y) →
+      ∃ j, fevalA A G O P fuel env a = .Ok (.IntV j)
+  | .IntegerLiteral j, _, _ => ⟨j, by rw [fevalA]⟩
+  | .Variable z, _, hv => by
+    obtain rfl := hv z (by simp [pVars])
+    exact ⟨i, by rw [fevalA]; exact hy⟩
+
+theorem pBoolT_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {y : Id} {i : Int} (hy : lookup_var (env_vars env) y = .Ok (.IntV i)) :
+    ∀ {e : Expr}, pBoolT e = true → (∀ z ∈ pVars e, z = y) →
+      ∃ b, fevalA A G O P fuel env e = .Ok (.BoolV b)
+  | .BooleanLiteral b, _, _ => ⟨b, by rw [fevalA]⟩
+  | .LessThan a c, h, hv | .GreaterThan a c, h, hv | .LessEquals a c, h, hv
+  | .GreaterEquals a c, h, hv => by
+    simp only [pBoolT, Bool.and_eq_true] at h
+    obtain ⟨j, hj⟩ := pIntT_eval (A := A) (G := G) (O := O) (P := P) (fuel := fuel) hy h.1
+      fun z hz => hv z (by simp [pVars, hz])
+    obtain ⟨k, hk⟩ := pIntT_eval (A := A) (G := G) (O := O) (P := P) (fuel := fuel) hy h.2
+      fun z hz => hv z (by simp [pVars, hz])
+    rw [fevalA]; simp [hj, hk, arith_lt, arith_le] <;> omega
+  | .Not a, h, hv => by
+    obtain ⟨b, hb⟩ := pBoolT_eval (A := A) (G := G) (O := O) (P := P) (fuel := fuel) hy (e := a) h
+      fun z hz => hv z (by simpa [pVars] using hz)
+    exact ⟨!b, by rw [fevalA]; simp [feval_boolA, hb]⟩
+
 /-- The sets of refined integers of the input: a variable `x` of a set of integers whose members
 the input constrains, `(forall ((y Int)) (=> (member y x) e))` (`refinedVars` in `readInput`), with
 `y` and the predicate `e` of `y` that `pevalE` evaluates (`pShape`, of no other variable). -/
 def setPredsOf (R : InputRead) : List (Id × Id × Expr) :=
   R.query.filterMap fun q => match q with
     | .Forall [.Param y .IntegerType] (.Implies (.ElementOfSet (.Variable y') (.Variable x)) e) =>
-      if decide (y' = y) && decide (x ≠ y) && pShape e && (pVars e).all (· == y) &&
+      if decide (y' = y) && decide (x ≠ y) && pShape e && pBoolT e && (pVars e).all (· == y) &&
           (R.vars.lookup x matches some (.SetType .IntegerType)) then some (x, y, e)
       else none
     | _ => none
@@ -5880,7 +5920,7 @@ def SetBsOk (bs : List Binding) (qs : List (Id × Id × Expr)) : Prop :=
 
 theorem setPredsOf_spec {R : InputRead} {x y : Id} {e : Expr} (h : (x, y, e) ∈ setPredsOf R) :
     Expr.Forall [.Param y .IntegerType] (.Implies (.ElementOfSet (.Variable y) (.Variable x)) e)
-      ∈ R.query ∧ x ≠ y ∧ pShape e = true ∧ (∀ z ∈ pVars e, z = y) ∧
+      ∈ R.query ∧ x ≠ y ∧ pShape e = true ∧ pBoolT e = true ∧ (∀ z ∈ pVars e, z = y) ∧
       R.vars.lookup x = some (.SetType .IntegerType) := by
   simp only [setPredsOf, List.mem_filterMap] at h
   obtain ⟨qq, hq, hs⟩ := h
@@ -5889,8 +5929,8 @@ theorem setPredsOf_spec {R : InputRead} {x y : Id} {e : Expr} (h : (x, y, e) ∈
     · next hl =>
       simp only [Bool.and_true, Option.ite_none_right_eq_some, Option.some.injEq, Prod.mk.injEq,
         Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, beq_iff_eq] at hs
-      obtain ⟨⟨⟨⟨rfl, hxy⟩, hsh⟩, hv⟩, rfl, rfl, rfl⟩ := hs
-      exact ⟨hq, hxy, hsh, hv, hl⟩
+      obtain ⟨⟨⟨⟨⟨rfl, hxy⟩, hsh⟩, hbt⟩, hv⟩, rfl, rfl, rfl⟩ := hs
+      exact ⟨hq, hxy, hsh, hbt, hv, hl⟩
     · simp at hs
   · cases hs
 
@@ -5939,7 +5979,7 @@ open Classical in
 each integer member satisfies the predicate `e` of `y`. -/
 theorem setForall_members {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program} {n : Int}
     {bs : List Binding} {x y : Id} {e : Expr} (hxy : x ≠ y) (hshape : pShape e = true)
-    (hvars : ∀ z ∈ pVars e, z = y) {A : Ty} {xs : List Value}
+    (hbt : pBoolT e = true) (hvars : ∀ z ∈ pVars e, z = y) {A : Ty} {xs : List Value}
     (hx : lookup_var bs x = .Ok (.SetV A xs)) (hints : ∀ w ∈ xs, ∃ a, w = .IntV a)
     (h : ftruth noGraph O P n (.Env [] bs) (.Forall [.Param y .IntegerType]
       (.Implies (.ElementOfSet (.Variable y) (.Variable x)) e)) = .Ok true) :
@@ -5951,7 +5991,37 @@ theorem setForall_members {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.Ty
     rw [(Inox.Bridge.pht_one hO P _ y .IntegerType [.IntV i] (fun _ => by wf_leaf))]
     refine ⟨.IntV i, rfl, ?_⟩
     (rw [hO.has_type] <;> try (first | twf | rfl))
-  obtain ⟨fuel, hi⟩ := forall_true hO h [.IntV i] hty
+  -- the instances at integers never get stuck: the members of the set are integers, and the
+  -- predicate is well typed
+  have hns : ∀ m, finstance noGraph O P m (.Env [] bs) [.Param y .IntegerType] [.IntV i]
+      (.Implies (.ElementOfSet (.Variable y) (.Variable x)) e) ≠ .Stuck := by
+    intro m hm
+    simp only [finstanceA, param_ids, bind_all, append_env] at hm
+    have hy : lookup_var (env_vars (Env.Env [] (Binding.Binding y (.IntV i) :: bs))) y =
+        .Ok (.IntV i) := by simp [env_vars, lookup_var]
+    have hints' : ∀ ws : List Value, (∀ w ∈ ws, ∃ a, w = .IntV a) →
+        ∃ is : List Int, ws = is.map Value.IntV := by
+      intro ws
+      induction ws with
+      | nil => exact fun _ => ⟨[], rfl⟩
+      | cons w ws ih =>
+        intro hw
+        obtain ⟨a, rfl⟩ := hw w (by simp)
+        obtain ⟨is, his⟩ := ih fun w h => hw w (by simp [h])
+        exact ⟨a :: is, by simp [his]⟩
+    obtain ⟨is, his⟩ := hints' xs hints
+    rw [his] at hx
+    have hxl : lookup_var (Binding.Binding y (Value.IntV i) :: bs) x = .Ok (.SetV A (is.map Value.IntV)) := by
+      simp only [lookup_var, hxy, dite_false]; exact hx
+    rw [fevalA] at hm
+    simp only [feval_boolA, fevalA, feval_setA, env_vars, lookup_var, dite_true, hxl, set_elems,
+      set_contains_ints hO] at hm
+    split at hm
+    · obtain ⟨b, hb⟩ := pBoolT_eval (A := asmC noGraph O P) (G := noGraph) (O := O) (P := P)
+        (fuel := m) hy hbt hvars
+      simp [hb] at hm
+    · cases hm
+  obtain ⟨fuel, hi⟩ := forall_true hO h [.IntV i] hty fun _ _ ⟨m, hm⟩ => hns m hm
   simp only [ftinstanceA, param_ids, bind_all, append_env] at hi
   replace hi := Inox.Truth.feval_sound_guarded hO hTW
     (Inox.FMono.ftruth_bool hi (fun _ hv => feval_implies_bool hv))
@@ -9311,7 +9381,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
   have hSetOk : SetBsOk bs0 (setQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L0) := by
     intro q y e hm
     obtain ⟨x, hp, hpre, hΓ⟩ := setQs_spec hm
-    obtain ⟨hqm, hxy, hsh, hpv, hxT⟩ := setPredsOf_spec hp
+    obtain ⟨hqm, hxy, hsh, hbt, hpv, hxT⟩ := setPredsOf_spec hp
     have hpre' : L.pre q = some x := by
       simp only [Link.pre] at hpre ⊢; rw [← hLρ]; exact hpre
     have hqv : q ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst :=
@@ -9333,7 +9403,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             List.map_id']
         · obtain ⟨a, rfl⟩ := hints w hw
           obtain ⟨n, hn⟩ := hsol _ hqm
-          exact ⟨⟨a, rfl⟩, setForall_members hO hTW hxy hsh hpv hv1 hints hn a hw⟩
+          exact ⟨⟨a, rfl⟩, setForall_members hO hTW hxy hsh hbt hpv hv1 hints hn a hw⟩
     · exact (hfp : False).elim
   have hNestOk : ∀ bsIn bsOut,
       bind_all (R.vars.map Prod.fst) vs = .Ok bsIn →

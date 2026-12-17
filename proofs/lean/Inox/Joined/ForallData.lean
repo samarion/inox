@@ -246,9 +246,22 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
     simp [capture, env_types]
   have hup := data_up hO hTW hU hWF hD (capture (.Env [] vars) (.Forall qs (.BooleanLiteral true)))
     (capture (.Env tys' vars') (.Forall qs' (.BooleanLiteral true))) hEc
-  refine (Inox.FLocal.asmC_true_iff hO).2 fun vs' hvs' => ?_
+  refine (Inox.FLocal.asmC_true_iff hO).2 fun vs' hvs' hns' => ?_
   obtain ⟨hPs, hDV⟩ := hup.2 vs' (hvs' (hTW.wfc (hup.1 vs')))
-  obtain ⟨m, hm⟩ := forall_true hO ht _ hPs
+  -- an instance that gets stuck is lowered to one that gets stuck, which the lowered quantifier
+  -- skips too
+  obtain ⟨m, hm⟩ := forall_true hO ht _ hPs (by
+    rintro hpf ⟨bs, hbs⟩ ⟨ms, hms⟩
+    have hlen := bind_all_length hbs
+    rw [List.length_map] at hlen
+    obtain ⟨bs', hbs'⟩ := bind_all_len (param_ids qs') vs' (by rw [dataPs_ids_len hD, hlen])
+    have hΓ' := envOk_forallsV hΓ hD hDV hbs hbs'
+    have hS : S.at S.tenv = S := by cases S; rfl
+    rw [← hS] at hb
+    simp only [finstanceA, hbs] at hms
+    obtain ⟨m', hm'⟩ := lowers_stuckC hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase
+      hNT (Θ := S.tenv) hb hΓ' ⟨by rw [hS0]; exact tyOk_nil _ _, .inl rfl⟩ hms
+    exact hns' (hC.partialP hpf) ⟨bs', hbs'⟩ ⟨m', by simp only [finstanceA, hbs']; exact hm'⟩)
   simp only [ftinstanceA] at hm
   split at hm
   · next bs hbs =>

@@ -1379,7 +1379,7 @@ theorem conjs_holds {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env}
 /-- A quantifier of a conjunction that holds is one of its first conjunct that holds: where the
 first conjunct gets stuck, so does the conjunction. -/
 theorem forall_and_holds {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {f : Int}
-    {env : Env} {ps : List Param} {bs : List Expr} {b : Expr}
+    {env : Env} {ps : List Param} {bs : List Expr} {b : Expr} (hbh : boolHead b = true)
     (h : ftruth G O P f env (.Forall ps (.And (b :: bs))) = .Ok true) :
     ftruth G O P f env (.Forall ps b) = .Ok true := by
   rw [Inox.FMono.ftruth_forall] at h ⊢
@@ -1398,12 +1398,10 @@ theorem forall_and_holds {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {
     cases hb : feval G O P k (.Env tys (append_env bs' vars)) b with
     | Ok v =>
       rw [hb] at hk
-      cases v
-      case BoolV c =>
-        cases c
-        · simp at hk
-        · exact hbt ⟨bs', k, rfl, hb⟩
-      all_goals simp at hk
+      obtain ⟨c, rfl⟩ := boolHead_bool hbh hb
+      cases c
+      · simp at hk
+      · exact hbt ⟨bs', k, hbd, hb⟩
     | Stuck =>
       exact hns hp ⟨bs', hbd⟩ ⟨k, by simp only [finstanceA, hbd]; exact hb⟩
     | OutOfFuel => rw [hb] at hk; simp at hk
@@ -1924,8 +1922,9 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
         · cases hq
         · cases hq
       · next ps b bs a' =>
+        simp only [Bool.and_eq_true] at h
         obtain ⟨Bq, hBq⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hS0 hPc hDK hBI hIH hRH hU hty hCg hE
-          hW hQW n (.Forall ps b) a' fuel h0 hT h (forall_and_holds hO hq)
+          hW hQW n (.Forall ps b) a' fuel h0 hT h.2 (forall_and_holds hO h.1 hq)
         refine ⟨Bq, fun f hf => ?_⟩
         simp only [fevalA]
         rw [eval_and_true]

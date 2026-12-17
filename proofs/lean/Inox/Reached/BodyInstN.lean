@@ -1693,6 +1693,8 @@ private theorem bodyInstNRB_asmC_sound {G : Graph} {O : Oracle} {P PW : Program}
     {qps : List Param} {psP : List (Id × Ty)} {q qA : Expr}
     (hB : ∀ p ∈ psP, QBinder D S p.1 p.2) (hndP : (psP.map Prod.fst).Nodup)
     (hqA : HasTy D S (psP ++ s.params) qA .BooleanType)
+    (hsqA : safeB D S (psP ++ s.params) qA = true)
+    (hBd' : EnvBd s.params (Env.Env (bind_types [] [] []) bs0))
     {rawBs : List (native_String × SmtType × SmtTerm)} {ψ : SmtTerm}
     (hφShape : substSmt (Inox.bindParams (ptys D s.params) us) (tr D S s.params (.Forall qps q)) =
       .not (exs (ptys D (paramPairs qps)) (.not (substSmt (Inox.bindParams (ptys D s.params) us)
@@ -1732,10 +1734,14 @@ private theorem bodyInstNRB_asmC_sound {G : Graph} {O : Oracle} {P PW : Program}
       (show ptys D psP = ptys D psQ from hks) (mkInstSubst_keys ks rawBs) hB hargsOk
   let env' := Env.Env (bind_types [] [] []) bs0
   let psA := psP.map (fun p => Param.Param p.1 p.2)
-  have hasm := (Inox.FMono.asmC_true_iff hO).mp hF vsQ fun _ =>
+  -- the instance doesn't get stuck: its body can't
+  have hasm := (Inox.FLocal.asmC_true_iff hO).mp hF vsQ (fun _ =>
     params_have_types_of hTW hO psP vsQ (capture env' (.Forall psA (.BooleanLiteral true)))
-      (by simp [env', capture, env_types, bind_types]) hTypesQ
+      (by simp [env', capture, env_types, bind_types]) hTypesQ)
+    (ns_many (fun m => noStuck hO hty hS (ProgTy.data hP) (call_ty' hO hty hS hP m) hqA hsqA)
+      hEnv' hBd' hHasQ)
   obtain ⟨m, hft⟩ := hasm
+  rw [← Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local] at hft
   let envCap := capture env' (.Forall psA qA)
   have hEnvCap : EnvTy D s.params envCap := by
     intro z U hz v' hv'
@@ -1870,7 +1876,11 @@ theorem bodyInstNRB_sound {G : Graph} {O : Oracle} {P PW : Program} {D : List Da
         obtain ⟨u', hu', hu'T⟩ := bind_lookup (sigOf e).params vs bs0 hbs0 hvs y U hy
         rw [lookup_var_det hv' hu']
         exact hu'T
-      rcases hA with ⟨_, hA⟩ | ⟨x, T, q', hB, hq, hφ', hF⟩ | ⟨ps, q', _hl, hB, hn, hq, hφ', hF⟩
+      have hBd' : EnvBd (sigOf e).params (Env.Env (bind_types [] [] []) bs0) := fun y U hy => by
+        obtain ⟨u', hu', -⟩ := bind_lookup (sigOf e).params vs bs0 hbs0 hvs y U hy
+        exact ⟨u', hu'⟩
+      rcases hA with ⟨_, hA⟩ | ⟨x, T, q', hB, hq, hsq, hφ', hF⟩ |
+        ⟨ps, q', _hl, hB, hn, hq, hsq, hφ', hF⟩
       · let psQ := paramPairs qps
         let ks := ptys D psQ
         let bφ := substSmt (Inox.bindParams (ptys D (sigOf e).params) us)
@@ -1896,10 +1906,10 @@ theorem bodyInstNRB_sound {G : Graph} {O : Oracle} {P PW : Program} {D : List Da
         rw [hpm] at hφ' hF
         rw [← hM'] at hw' hc' hV'
         exact bodyInstNRB_asmC_sound hO hTW hty hS hP hpw hEnv hbound hAdt hw hVars us bs0
-          hσ hnvσ hw' hc' (hV' bs0 hbs0) hEnv' hB' hnd' hq hφShape hargsOk hψEq hφ' hF
+          hσ hnvσ hw' hc' (hV' bs0 hbs0) hEnv' hB' hnd' hq hsq hBd' hφShape hargsOk hψEq hφ' hF
       · rw [← hM'] at hw' hc' hV'
         exact bodyInstNRB_asmC_sound hO hTW hty hS hP hpw hEnv hbound hAdt hw hVars us bs0
-          hσ hnvσ hw' hc' (hV' bs0 hbs0) hEnv' hB hn hq hφShape hargsOk hψEq hφ' hF
+          hσ hnvσ hw' hc' (hV' bs0 hbs0) hEnv' hB hn hq hsq hBd' hφShape hargsOk hψEq hφ' hF
   | _ => simp at hasm
 
 /-- Soundness of `Paths.bodyInstNR` for refined programs. -/
