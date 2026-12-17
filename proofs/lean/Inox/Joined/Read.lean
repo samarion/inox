@@ -1323,13 +1323,13 @@ theorem funInner_of {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
     | ClosureV ps b e =>
       simp only [Bool.and_eq_true] at hr
       refine ⟨⟨ps, b, e, rfl, by
-        have he := hr.1.1
+        have he := hr.2.1.1
         simp only [decide_eq_true_eq] at he
         rw [he, Inox.Bridge.resolve_all_base hO _ fun T hT => by
           have := hTs' T hT
           cases T <;> simp_all [intOrBool, BaseTy]]⟩, fun ys hys qa hqa n r' ha => ?_⟩
       exact ofTy_intOrBool hO hTW U' hU'
-        ((fht_with hO hTW hr.1.2 hqa ha).2.2 (have_types_intOrBool hO hTW hys hTs'))
+        ((fht_with hO hTW hr.2.1.2 hqa ha).2.2 (have_types_intOrBool hO hTW hys hTs'))
     | _ => simp at hr
   | _ => trivial
 
@@ -2570,7 +2570,7 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     cases v with
     | ClosureV ps b e =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      obtain ⟨⟨hps, hf⟩, -⟩ := h
+      obtain ⟨-, ⟨hps, hf⟩, -⟩ := h
       refine ⟨⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
       rcases hT with ⟨hTs, hU⟩ | ⟨⟨hC, hTs⟩, hU⟩
       · exact ⟨ofTy_resE hO hTW hU ((fht_with hO hTW hf hqa ha).2.1
@@ -2594,7 +2594,7 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     cases v with
     | ClosureV ps b e =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      obtain ⟨⟨hps, hf⟩, -⟩ := h
+      obtain ⟨-, ⟨hps, hf⟩, -⟩ := h
       refine ⟨⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
       obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids qs) xs (by
         rw [Inox.Simplified.param_ids_length, ← param_types_len, hxs.length_eq])
@@ -2927,10 +2927,14 @@ theorem inhabitant_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typi
           · cases ha
           · cases ha
       · left; exact ha
+    have hadm : admissible O P (.ClosureV (Ts.map (.Param "$x")) (bodyOf U) (.Env [] [])) = true := by
+      unfold bodyOf; split
+      · cases U <;> simp [admissible, inert_expr, literalOf]
+      · simp [admissible, inert_expr]
     refine hO.has_type_of_det (Oracle.Det.step fun qa hqa => ?_)
     simp only [Oracle.rhsWith, inhabitant, param_types_map, env_types, decide_true,
       Bool.true_and, hqa _ _ hf, hqa _ _ (Inox.Typing.function_terminates_of_partial_det hPf),
-      Bool.and_self]
+      Bool.and_self, hadm]
   | TupleType Ts =>
     simp only [inhabited] at hT
     have h := inhabitants_typed hO hTW hPf hT vars

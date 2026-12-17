@@ -4843,15 +4843,16 @@ object Semantics {
 
     def admissible(v_P: Program, v: Value): Boolean =
       ((v) match {
-        case ClosureV(_, body, _) => (literal_expr(body) || admits(v_P, v))
+        case ClosureV(_, body, _) => (inert_expr(body) || admits(v_P, v))
         case _ => false
       })
 
-    def literal_expr(e: Expr): Boolean =
+    def inert_expr(e: Expr): Boolean =
       ((e) match {
         case IntegerLiteral(_) => true
         case BooleanLiteral(_) => true
         case UnitLiteral() => true
+        case Error() => true
         case _ => false
       })
 

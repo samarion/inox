@@ -4700,7 +4700,7 @@ def respects_assumption (O : Oracle) (P : Program) (env : Env) (p : Expr) (env2 
 def respects_admits (O : Oracle) (P : Program) (v : Value) (w : Value) : Bool :=
   ((!(equiv_value v w)) || (decide ((O.admits P v) = (O.admits P w))))
 
-def literal_expr (e : Expr) : Bool :=
+def inert_expr (e : Expr) : Bool :=
   (match e with
   | (Expr.IntegerLiteral _) =>
     true
@@ -4708,13 +4708,15 @@ def literal_expr (e : Expr) : Bool :=
     true
   | Expr.UnitLiteral =>
     true
+  | Expr.Error =>
+    true
   | _ =>
     false)
 
 def admissible (O : Oracle) (P : Program) (v : Value) : Bool :=
   (match v with
   | (Value.ClosureV _ body _) =>
-    ((literal_expr body) || (O.admits P v))
+    ((inert_expr body) || (O.admits P v))
   | _ =>
     false)
 

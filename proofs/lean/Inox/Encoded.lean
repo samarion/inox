@@ -2049,7 +2049,7 @@ theorem inhab_det (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : I
         exact ⟨.inr hq', .inr hq, .inr hq⟩
       · left; exact ha
     have hadm : ∀ ps cenv, admissible O Q (.ClosureV ps (litOf T1) cenv) = true := by
-      intro ps cenv; cases T1 <;> simp [admissible, literal_expr, litOf]
+      intro ps cenv; cases T1 <;> simp [admissible, inert_expr, litOf]
     apply Oracle.Det.step; intro qa hqa
     simp only [Oracle.rhsWith, param_types_map, env_types, decide_true, Bool.true_and,
       hqa _ _ hfh, hqa _ _ hft, hadm]

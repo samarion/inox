@@ -28,6 +28,7 @@ theorem Oracle.intended_answer :
 /-- The oracle of the semantics answers equivalent questions alike, as determination by answers
 that do so determines, and `true` only where that determines `true`. -/
 theorem Oracle.intended_typingWF (P : Program) : Oracle.intended.TypingWF P where
+  admits _ := by simp [Oracle.intended, Oracle.withAnswers, Oracle.base, Intended.mkOracle]
   rhs_sq := by rw [Oracle.intended, Oracle.rhsWith_withAnswers]; exact Oracle.base_rhs_sq
   respecting := by
     rw [Oracle.intended_answer]

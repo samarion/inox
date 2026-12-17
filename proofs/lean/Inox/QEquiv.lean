@@ -62,15 +62,15 @@ theorem respects_withAnswers (hR : O.Respects) {qa : Question → Bool}
   · exact .inl (by simpa using h)
 
 /-- Expressions that pair are literals alike. -/
-theorem literal_expr_of_pair {rho : List IdPair} {e f : Expr} (h : pair_expr rho e f ≠ none) :
-    literal_expr e = literal_expr f := by
-  have l1 : literal_expr e = true → literal_expr f = true := fun he => by
-    cases e <;> simp only [literal_expr, reduceCtorEq] at he <;>
-      cases f <;> simp_all [pair_expr, literal_expr]
-  have l2 : literal_expr f = true → literal_expr e = true := fun hf => by
-    cases f <;> simp only [literal_expr, reduceCtorEq] at hf <;>
-      cases e <;> simp_all [pair_expr, literal_expr]
-  cases h1 : literal_expr e <;> cases h2 : literal_expr f <;> simp_all
+theorem inert_expr_of_pair {rho : List IdPair} {e f : Expr} (h : pair_expr rho e f ≠ none) :
+    inert_expr e = inert_expr f := by
+  have l1 : inert_expr e = true → inert_expr f = true := fun he => by
+    cases e <;> simp only [inert_expr, reduceCtorEq] at he <;>
+      cases f <;> simp_all [pair_expr, inert_expr]
+  have l2 : inert_expr f = true → inert_expr e = true := fun hf => by
+    cases f <;> simp only [inert_expr, reduceCtorEq] at hf <;>
+      cases e <;> simp_all [pair_expr, inert_expr]
+  cases h1 : inert_expr e <;> cases h2 : inert_expr f <;> simp_all
 
 /-- Equivalent closures are admissible alike. -/
 theorem admissible_equiv (hR : O.Respects) {P : Program} {ps1 ps2 : List Param} {b1 b2 : Expr}
@@ -86,7 +86,7 @@ theorem admissible_equiv (hR : O.Respects) {P : Program} {ps1 ps2 : List Param} 
     rcases ha with ha | ha
     · rw [hv] at ha; cases ha
     · exact ha
-  simp only [admissible, literal_expr_of_pair hp, ha']
+  simp only [admissible, inert_expr_of_pair hp, ha']
 
 /-! ## Matching types erase alike -/
 

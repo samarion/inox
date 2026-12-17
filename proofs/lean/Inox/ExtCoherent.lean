@@ -237,6 +237,7 @@ theorem Oracle.extVariant_answer {q : Question} (hq : ¬q.IsExt) :
 
 theorem Oracle.extVariant_typingWF {P : Program} (hT : O.TypingWF P) :
     O.extVariant.TypingWF P where
+  admits v := by rw [Oracle.extVariant]; exact hT.admits v
   rhs_sq := by rw [Oracle.extVariant, Oracle.rhsWith_withAnswers]; exact hT.rhs_sq
   respecting := by rw [Oracle.extVariant, Oracle.answer_withAnswers]; exact extCoh_respecting hT
   detC := by

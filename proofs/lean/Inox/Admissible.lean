@@ -49,10 +49,13 @@ theorem Oracle.Grounded.wf {q : Question} (h : O.Grounded q) : O.WF q := by
     obtain ⟨β, hβ⟩ := ih q' hq'
     rw [hqa q' β hβ, Oracle.detAnswer_eq hβ]
 
-/-- The property that the proofs assume of the closures that `O` admits in `P`: the questions of
-their types and shapes are grounded, for the types without refinements, whose predicates, unlike
-the invariants of the sorts of `P`, could be any proposition. -/
-structure Oracle.Admissible (O : Oracle) (P : Program) : Prop where
+/-- The properties that the proofs assume of the closures that `O` admits in `P`: they are of
+well-typed code, by the typing `WT` (admissible programs type check, with the types erased of their
+refinements), and the questions of their types and shapes are grounded, for the types without
+refinements, whose predicates, unlike the invariants of the sorts of `P`, could be any proposition.
+The typing is a parameter until the typing of the whole language is in the proofs. -/
+structure Oracle.Admissible (O : Oracle) (WT : Program → Value → Prop) (P : Program) : Prop where
+  typed : ∀ v, O.admits P v = true → WT P v
   has_type : ∀ env v t, erase t = t → O.admits P v = true → O.Grounded (.has_type P env v t)
   has_shape : ∀ env v t, erase t = t → O.admits P v = true → O.Grounded (.has_shape P env v t)
 

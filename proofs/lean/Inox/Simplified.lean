@@ -4306,8 +4306,10 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
     apply Oracle.Det.step; intro qa hqa
     have hc : env_types (capture env (.Lambda (witParams Ts) wu)) = env_types env := by
       cases env; rfl
+    have hadm : admissible O P (.ClosureV (witParams Ts) wu (capture env (.Lambda (witParams Ts) wu))) = true := by
+      cases U <;> simp [baseWitness] at hu <;> subst hu <;> simp [admissible, inert_expr]
     simp only [Oracle.rhsWith, param_types_wit, henv, hc, decide_true, Bool.true_and,
-      hqa _ _ hfh, hqa _ _ hft]
+      hqa _ _ hfh, hqa _ _ hft, hadm]
   · obtain ⟨v, hv, ht⟩ := baseWitness_typed (P := P) hO h fuel env
     exact ⟨v, hv, fun env' _ => ht env'⟩
 

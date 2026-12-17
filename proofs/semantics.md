@@ -4120,8 +4120,8 @@ are equivalent.
 ## Admissible programs
 
 `admissible P v` says that the closure `v` may be a value of a function type
-in `P`. A closure that returns a literal is, so that every function type has
-values. The others are those that `admits P v` admits: the closures of the
+in `P`. A closure whose body is a literal or an error is, so that every
+function type has values. The others are those that `admits P v` admits: the closures of the
 programs `Q` such that `P` merged with `Q` is admissible, for a predicate
 `Admissible` on programs that their merging keeps.
 The semantics declares it and leaves it to its users: whether the questions of
@@ -4169,18 +4169,19 @@ of every function.
 
 ```inox-sem
 ;; whether the closure `v` may be a value of a type of functions in `P`: a
-;; closure that returns a literal reads no assumption, whatever its program,
-;; and the others are those that the users of the semantics admit
+;; closure whose body is a literal or an error reads no assumption, whatever
+;; its program, and the others are those that the users of the semantics admit
 (define (admissible (P Program) (v Value)) Bool
   (match v
-    ((ClosureV _ body _) (or (literal-expr body) (admits P v)))
+    ((ClosureV _ body _) (or (inert-expr body) (admits P v)))
     (_ false)))
 
-(define (literal-expr (e Expr)) Bool
+(define (inert-expr (e Expr)) Bool
   (match e
     ((IntegerLiteral _) true)
     ((BooleanLiteral _) true)
     ((UnitLiteral) true)
+    ((Error) true)
     (_ false)))
 
 ;; the closures of the programs that, merged with `P`, are admissible

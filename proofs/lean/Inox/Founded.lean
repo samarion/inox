@@ -1031,12 +1031,22 @@ def Question.IsExt : Question → Prop
 /-- The oracle answers equivalent questions alike, as determination by answers that do so
 (`Oracle.DetC`) determines, and `true` only where it determines `true`, but possibly to
 extensional equalities, which the proofs answer as their definitions do where these aren't
-determined (see `Oracle.Sound.extCoherent`). -/
-structure Oracle.TypingWF (O : Oracle) (_P : Program) : Prop where
+determined (see `Oracle.Sound.extCoherent`). The proofs of Inox's answers take every closure to
+be admissible in the program (`admits`): Inox's solver quantifies over all closures, and these
+proofs ask nothing of the closures that admissibility rules out.
+TODO: restrict this to admissible programs once the typing of the whole language is in the proofs
+(see Admissible programs in `semantics.md`). -/
+structure Oracle.TypingWF (O : Oracle) (P : Program) : Prop where
   rhs_sq : ∀ q q' qa, QEquiv.SQ q q' → Respecting QEquiv.SQ qa → O.rhsWith qa q = O.rhsWith qa q'
   respecting : Respecting QEquiv.SQ O.answer
   detC : ∀ q β, O.DetC QEquiv.SQ q β → O.answer q = β
   true_detC : ∀ q, ¬q.IsExt → O.answer q = true → O.DetC QEquiv.SQ q true
+  admits : ∀ v, O.admits P v = true
+
+/-- Every closure is admissible in a program whose typing is well-founded. -/
+theorem Oracle.TypingWF.admissible {P : Program} (hT : O.TypingWF P) (ps : List Param) (b : Expr)
+    (e : Env) : Inox.Semantics.admissible O P (.ClosureV ps b e) = true := by
+  simp [Inox.Semantics.admissible, hT.admits]
 
 theorem Oracle.TypingWF.wf {P : Program} (hT : O.TypingWF P) {q : Question}
     (h : O.answer q = true) (hq : ¬q.IsExt := by simp [Question.IsExt]) : O.WFC q :=
