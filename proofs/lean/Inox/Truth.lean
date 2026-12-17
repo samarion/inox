@@ -3,6 +3,9 @@ import Inox.FSound
 import Inox.MonoWith
 import Inox.Equivalent
 import Inox.TypingClass
+import Inox.QEquiv
+import Inox.FEq
+import Inox.Bridge.AnswerMono
 
 /-!
 # The truth of the proofs is the truth of the oracle
@@ -254,6 +257,64 @@ theorem asm_of_td {env : Env} {p : Expr} (h : TD O P env p true) :
     O.DetC QEquiv.SQ (.assumption_holds P (capture env p) p) true :=
   (td_capture (e := p) (fun _ hz => hz) h).1.of_rhs_true fun _ hr => by
     simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true] at hr ⊢
+    obtain ⟨fuel, v, he, hv⟩ := hr
+    exact ⟨[], _, p, fuel, v, by simp [equiv_chain, Inox.Equivalent.eqv_refl], he, hv⟩
+
+/-- Propositions that a chain of equivalences joins hold, or fail, alike, with answers that
+answer equivalent questions alike. -/
+theorem holds_chain (hT : O.TypingWF P') {qa : Question → Bool}
+    (hqa : Respecting QEquiv.SQ qa) (pos : Bool) : ∀ {vs : List Value} {t u : Expr} {e1 e2 : Env},
+    equiv_chain (.PropV t e1) vs (.PropV u e2) = true →
+    O.rhsWith qa (if pos then .holds P (capture e1 t) t else .fails P (capture e1 t) t) =
+      O.rhsWith qa (if pos then .holds P (capture e2 u) u else .fails P (capture e2 u) u) := by
+  have hev : ∀ {t u : Expr} {e1 e2 : Env}, Inox.Equivalent.EV (.PropV t e1) (.PropV u e2) →
+      O.rhsWith qa (if pos then .holds P (capture e1 t) t else .fails P (capture e1 t) t) =
+        O.rhsWith qa (if pos then .holds P (capture e2 u) u else .fails P (capture e2 u) u) :=
+    fun h => by
+      cases pos
+      · exact hT.rhs_sq _ _ qa (.inr (.step (.fails (QEquiv.capture_env h)))) hqa
+      · exact hT.rhs_sq _ _ qa (.inr (.step (.holds (QEquiv.capture_env h)))) hqa
+  intro vs
+  induction vs with
+  | nil =>
+    intro t u e1 e2 h
+    simp only [equiv_chain, Bool.or_eq_true] at h
+    rcases h with h | h
+    · exact hev h
+    · exact (hev h).symm
+  | cons w rest ih =>
+    intro t u e1 e2 h
+    simp only [equiv_chain, Bool.and_eq_true, Bool.or_eq_true] at h
+    obtain ⟨h1, h2⟩ := h
+    rcases h1 with h1 | h1
+    · obtain ⟨t', e', rfl⟩ := QEquiv.ev_prop_right h1
+      exact (hev h1).trans (ih h2)
+    · obtain ⟨t', e', rfl⟩ := QEquiv.ev_prop_left h1
+      exact (hev h1).symm.trans (ih h2)
+
+/-- The assumption of a proposition is determined not to hold, and to fail, where the proposition
+is determined to fail, in what the proposition captures of the environment: no proposition
+equivalent to it holds. -/
+theorem asm_false_of_td (hT : O.TypingWF P') {env : Env} {p : Expr} (h : TD O P env p false) :
+    O.DetC QEquiv.SQ (.assumption_holds P (capture env p) p) false ∧
+      O.DetC QEquiv.SQ (.assumption_fails P (capture env p) p) true := by
+  have hc := td_capture (e := p) (fun _ hz => hz) h
+  refine ⟨?_, hc.2.of_rhs_true fun _ hr => ?_⟩
+  · obtain ⟨E, hE, hf, hs⟩ := hc.1.unfold
+    refine Oracle.DetC.closed ⟨E, hE, hf, fun qa hr he => ?_⟩
+    have hh := hs qa hr he
+    simp only [Oracle.rhsWith, decide_eq_false_iff_not, Bool.and_eq_true, decide_eq_true_eq]
+    rintro ⟨vs, env2, q, fuel, v, hch, hv, hvh⟩
+    have hq : O.rhsWith qa (.holds P (capture env2 q) q) = true := by
+      simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true]
+      refine ⟨fuel, v, ?_, hvh⟩
+      rw [Inox.Local.eval_with_capture (fun _ h => h)]
+      simpa using hv
+    have := (holds_chain hT hr true hch).trans hq
+    simp only [if_true, capture_idem] at this
+    rw [hh] at this
+    cases this
+  · simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true] at hr ⊢
     obtain ⟨fuel, v, he, hv⟩ := hr
     exact ⟨[], _, p, fuel, v, by simp [equiv_chain, Inox.Equivalent.eqv_refl], he, hv⟩
 
@@ -579,15 +640,45 @@ theorem truth_det (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
     TruthDet O P A n :=
   truth_det_k hO hT hA hAs _ n (Nat.le_refl _)
 
+/-- An expression that gets stuck, with some fuel, with all answers that agree with determination,
+is determined neither to fail nor to hold. -/
+theorem stuck_det (hO : O.Sound) (hT : O.TypingWF P') {env : Env} {e : Expr}
+    (h : ∀ qa, O.ConsistentC qa → ∃ m, eval_with O qa P true m env e = .Stuck) :
+    O.DetC QEquiv.SQ (.fails P env e) false ∧ O.DetC QEquiv.SQ (.holds P env e) false := by
+  have hcf : ClassFun QEquiv.SQ (fun r γ => O.DetC QEquiv.SQ r γ) :=
+    fun _ _ _ _ hs h1 h2 => Oracle.DetC.classFun QEquiv.sq_equivalence hT.rhs_sq h1 hs h2
+  have hno : ∀ qa, O.ConsistentC qa → ∀ n v, eval_with O qa P true n env e ≠ .Ok v := by
+    intro qa hqa n v hv
+    obtain ⟨m, hm⟩ := h qa hqa
+    have h1 := (Inox.AnswerMono.eval_mono hO (Inox.AnswerMono.AnsLe.refl P qa)
+      (Int.le_max_left n m) e env).ok hv
+    have h2 := (Inox.AnswerMono.eval_mono hO (Inox.AnswerMono.AnsLe.refl P qa)
+      (Int.le_max_right n m) e env).stuck hm
+    rw [h1] at h2; cases h2
+  refine ⟨Oracle.DetC.closed ⟨_, fun _ _ h => h, hcf, fun qa hr he => ?_⟩,
+    Oracle.DetC.closed ⟨_, fun _ _ h => h, hcf, fun qa hr he => ?_⟩⟩
+  · simp only [Oracle.rhsWith]
+    refine decide_eq_false fun ⟨n, v, hv⟩ => ?_
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hv
+    exact hno qa ⟨hr, he⟩ n v hv.1
+  · simp only [Oracle.rhsWith]
+    refine decide_eq_false fun ⟨n, v, hv⟩ => ?_
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hv
+    exact hno qa ⟨hr, he⟩ n v hv.1
+
 /-- The truth of quantifiers and of assumptions at each depth is determined: by induction on the
 depth, the truth of their instances and of the assumed propositions is. -/
-theorem asmD_pd_as (hO : O.Sound) (hT : O.TypingWF P') :
+theorem asmD_pd_as3 (hO : O.Sound) (hT : O.TypingWF P') :
     ∀ (d : Depth),
       (∀ (env : Env) (ps : List Param) (b : Expr) (r : Bool),
         asmD noGraph O P d env ps b = some r → PD O P env (.Forall ps b) r) ∧
       (∀ env p, (asmD noGraph O P d).as env p = some true →
-        O.DetC QEquiv.SQ (.assumption_holds P (capture env p) p) true)
-  | .zero => ⟨fun _ _ _ _ h => by simp [asmD] at h, fun _ _ h => by simp [asmD] at h⟩
+        O.DetC QEquiv.SQ (.assumption_holds P (capture env p) p) true) ∧
+      (∀ env p, (asmD noGraph O P d).as env p = some false →
+        O.DetC QEquiv.SQ (.assumption_holds P (capture env p) p) false ∧
+          O.DetC QEquiv.SQ (.assumption_fails P (capture env p) p) true)
+  | .zero => ⟨fun _ _ _ _ h => by simp [asmD] at h, fun _ _ h => by simp [asmD] at h,
+      fun _ _ h => by simp [asmD] at h⟩
   | .node g => ⟨fun env0 ps b r h => by
     have hc := asmD_node_inv h
     obtain ⟨penv, hpe⟩ : ∃ penv, capture env0 (.Forall ps (.BooleanLiteral true)) = penv :=
@@ -603,6 +694,34 @@ theorem asmD_pd_as (hO : O.Sound) (hT : O.TypingWF P') :
         have := hqa.2 _ _ hw
         rw [hq] at this
         exact (hT.detC _ _ hw).trans this.symm
+    -- The answers of the assumptions at the depth of an instance say no more than any answers
+    -- that agree with determination.
+    have hans : ∀ vs qa, O.ConsistentC qa →
+        Inox.AnswerMono.AnsLe P (qaOf (asmD noGraph O P (g env ps b vs))) qa := by
+      intro vs qa hqa env1 p
+      have IH := asmD_pd_as3 hO hT (g env ps b vs)
+      refine ⟨fun h => ?_, fun _ h2 => ?_⟩
+      · have ha : (asmD noGraph O P (g env ps b vs)).as (capture env1 p) p = some true := by
+          simpa [qaOf] using h
+        have := IH.2.1 _ _ ha
+        rw [capture_idem] at this
+        exact hqa.2 _ _ this
+      · have ha : (asmD noGraph O P (g env ps b vs)).as (capture env1 p) p = some false := by
+          simpa [qaOf] using h2
+        obtain ⟨h1, h2⟩ := IH.2.2 _ _ ha
+        rw [capture_idem] at h1 h2
+        exact ⟨hqa.2 _ _ h1, hqa.2 _ _ h2⟩
+    -- An instance that gets stuck gets stuck with any answers that agree with determination.
+    have hstuck : ∀ vs bs, bind_all (param_ids ps) vs = .Ok bs → ∀ tys vars, env = .Env tys vars →
+        ∀ m, finstanceA (asmD noGraph O P (g env ps b vs)) noGraph O P m env ps vs b = .Stuck →
+        ∀ qa, O.ConsistentC qa →
+          eval_with O qa P true m (.Env tys (append_env bs vars)) b = .Stuck := by
+      intro vs bs hbs tys vars hE m hm qa hqa
+      subst hE
+      unfold finstanceA at hm
+      simp only [hbs] at hm
+      rw [feval_eq (asmD_as_capture _)] at hm
+      exact (Inox.AnswerMono.eval_mono hO (hans vs qa hqa) (Int.le_refl m) b _).stuck hm
     -- What an instance says is determined, by the induction hypothesis.
     have hinst : ∀ vs m x, ftinstanceA (asmD noGraph O P (g env ps b vs)) noGraph O P m env ps
         vs b = .Ok x → ∃ tys vars bs, env = .Env tys vars ∧
@@ -615,8 +734,8 @@ theorem asmD_pd_as (hO : O.Sound) (hT : O.TypingWF P') :
         split at hm
         · next bs hbs =>
           exact ⟨tys, vars, bs, rfl, hbs,
-            (truth_det hO hT (asmD_pd_as hO hT (g (.Env tys vars) ps b vs)).1
-              (asmD_pd_as hO hT (g (.Env tys vars) ps b vs)).2 m b _ x hm).1⟩
+            (truth_det hO hT (asmD_pd_as3 hO hT (g (.Env tys vars) ps b vs)).1
+              (asmD_pd_as3 hO hT (g (.Env tys vars) ps b vs)).2.1 m b _ x hm).1⟩
         · cases hm
         · cases hm
     rcases hc with ⟨rfl, vs, hwv, hvs, m, hm⟩ | ⟨rfl, ht⟩
@@ -648,7 +767,28 @@ theorem asmD_pd_as (hO : O.Sound) (hT : O.TypingWF P') :
         refine decide_eq_true fun vs fuel r => ?_
         cases hvs : qa (.params_have_types P penv vs ps)
         · simp
-        · obtain ⟨m, hm⟩ := ht vs (hopen vs qa hqa hvs)
+        · by_cases hst : partialFns P = true ∧ (∃ bs, bind_all (param_ids ps) vs = .Ok bs) ∧
+              ∃ m, finstanceA (asmD noGraph O P (g env ps b vs)) noGraph O P m env ps vs b = .Stuck
+          · -- The instance gets stuck, with any fuel from some on: it doesn't count.
+            obtain ⟨hp, ⟨bs, hbs⟩, m, hm⟩ := hst
+            cases env with
+            | Env tys vars =>
+            have hev := hstuck vs bs hbs tys vars rfl m hm qa hqa
+            have hno : eval_with O qa P true fuel (.Env tys (append_env bs vars)) b ≠ .Ok r := by
+              intro he
+              have h1 := (Inox.AnswerMono.eval_mono hO (Inox.AnswerMono.AnsLe.refl P qa)
+                (Int.le_max_left fuel m) b (.Env tys (append_env bs vars))).ok he
+              have h2 := (Inox.AnswerMono.eval_mono hO (Inox.AnswerMono.AnsLe.refl P qa)
+                (Int.le_max_right fuel m) b (.Env tys (append_env bs vars))).stuck hev
+              rw [h1] at h2; cases h2
+            simp only [Bool.not_true, Bool.false_or, hbs]
+            refine Bool.and_eq_true_iff.2 ⟨by simp [hno], ?_⟩
+            cases P with
+            | Program a1 a2 a3 a4 a5 ft =>
+              cases ft
+              · exact decide_eq_true ⟨m, by simp [hev]⟩
+              · simp [partialFns] at hp
+          obtain ⟨m, hm⟩ := ht vs (hopen vs qa hqa hvs) fun hp hb hs => hst ⟨hp, hb, hs⟩
           obtain ⟨tys, vars, bs, rfl, hbs, hd⟩ := hinst vs m true hm
           -- The instance holds: it has a value that holds, which is its value at any fuel.
           have h1 := hd.1.rhs hqa
@@ -674,14 +814,36 @@ theorem asmD_pd_as (hO : O.Sound) (hT : O.TypingWF P') :
         refine decide_eq_false fun ⟨vs, hex⟩ => ?_
         cases hvs : qa (.params_have_types P penv vs ps)
         · rw [hvs] at hex; cases hex
-        · obtain ⟨m, hm⟩ := ht vs (hopen vs qa hqa hvs)
+        · by_cases hst : partialFns P = true ∧ (∃ bs, bind_all (param_ids ps) vs = .Ok bs) ∧
+              ∃ m, finstanceA (asmD noGraph O P (g env ps b vs)) noGraph O P m env ps vs b = .Stuck
+          · -- The instance gets stuck: it doesn't fail.
+            obtain ⟨-, ⟨bs, hbs⟩, m, hm⟩ := hst
+            cases env with
+            | Env tys vars =>
+            have hf := (stuck_det hO hT fun qa' hqa' =>
+              ⟨m, hstuck vs bs hbs tys vars rfl m hm qa' hqa'⟩).1
+            simp [hvs, hbs, hqa.2 _ _ hf] at hex
+          obtain ⟨m, hm⟩ := ht vs (hopen vs qa hqa hvs) fun hp hb hs => hst ⟨hp, hb, hs⟩
           obtain ⟨tys, vars, bs, rfl, hbs, hd⟩ := hinst vs m true hm
           simp [hvs, hbs, hqa.2 _ _ hd.2] at hex,
     fun env0 p h => by
       obtain ⟨m, hm⟩ := asmD_node_as_inv h
-      have := asm_of_td (truth_det hO hT (asmD_pd_as hO hT (g (capture env0 p) [] p [])).1
-        (asmD_pd_as hO hT (g (capture env0 p) [] p [])).2 m p _ true hm).1
+      have := asm_of_td (truth_det hO hT (asmD_pd_as3 hO hT (g (capture env0 p) [] p [])).1
+        (asmD_pd_as3 hO hT (g (capture env0 p) [] p [])).2.1 m p _ true hm).1
+      rwa [capture_idem] at this,
+    fun env0 p h => by
+      obtain ⟨m, hm⟩ := asmD_node_as_inv h
+      have := asm_false_of_td hT (truth_det hO hT (asmD_pd_as3 hO hT (g (capture env0 p) [] p [])).1
+        (asmD_pd_as3 hO hT (g (capture env0 p) [] p [])).2.1 m p _ false hm).1
       rwa [capture_idem] at this⟩
+
+theorem asmD_pd_as (hO : O.Sound) (hT : O.TypingWF P') (d : Depth) :
+    (∀ (env : Env) (ps : List Param) (b : Expr) (r : Bool),
+        asmD noGraph O P d env ps b = some r → PD O P env (.Forall ps b) r) ∧
+      (∀ env p, (asmD noGraph O P d).as env p = some true →
+        O.DetC QEquiv.SQ (.assumption_holds P (capture env p) p) true) :=
+  ⟨(asmD_pd_as3 hO hT d).1, (asmD_pd_as3 hO hT d).2.1⟩
+
 
 /-- The truth of quantifiers is determined. -/
 theorem asmC_pd (hO : O.Sound) (hT : O.TypingWF P') {env : Env} {ps : List Param} {b : Expr} {r : Bool}

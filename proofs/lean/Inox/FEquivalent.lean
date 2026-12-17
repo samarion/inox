@@ -1143,12 +1143,40 @@ theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
           exact hs
         · omega
       · rw [hb] at hi; cases hi
+    -- an instance of the first that gets stuck is one of the second that does
+    have hinstS : ∀ vs m, (∃ bs, bind_all (param_ids ps) vs = .Ok bs) →
+        finstanceA (asmD Gr O P (g (capture (.Env tys v1) (.Forall ps b)) ps b vs))
+          Gr O P m (capture (.Env tys v1) (.Forall ps b)) ps vs b = .Stuck →
+        (∃ bs, bind_all (param_ids qs) vs = .Ok bs) ∧
+          finstance Gr O P m (capture (.Env tys v2) (.Forall qs c)) qs vs c = .Stuck := by
+      intro vs m ⟨bs, hb⟩ hi
+      have hEv := prop_ev tys hm
+      simp only [capture] at hEv hi ⊢
+      obtain ⟨pairs, hj, hc⟩ := prop_inv hEv
+      simp only [pair_expr] at hj
+      obtain ⟨xs, ys, hxs, hys, rfl⟩ := join_some hj
+      have hlen := params_length hxs
+      unfold finstanceA at hi ⊢
+      rcases bind_cases (param_ids ps) vs with ⟨bs0, hb0, hl⟩ | ⟨hb0, hl⟩
+      · rcases bind_cases (param_ids qs) vs with ⟨bs', hb', hl'⟩ | ⟨hb', hl'⟩
+        · rw [hb0] at hi
+          refine ⟨⟨bs', hb'⟩, ?_⟩
+          rw [hb']
+          dsimp only at hi ⊢
+          have hrel := ((Rel.of_captures hc).binds ps qs vs vs bs0 bs' hb0 hb'
+            (values_refl' vs)).right
+          have := (feval_respects_k hR hG
+            (ih (.Env tys (sort_bindings (trim_vars (.Forall ps b) [] v1))) ps b vs)
+            hX _ m (Nat.le_refl _) b c _ _ _ tys ⟨ys, hys, hrel⟩).1
+          exact this.stuck hi
+        · omega
+      · rw [hb] at hb0; cases hb0
     rcases hcase with ⟨rfl, vs, hwf, hpt, m, hi⟩ | ⟨rfl, ht⟩
     · refine (asmC_false_iff hO).2 ⟨vs, ?_, ?_, m, hinst vs m false hi⟩
       · obtain ⟨β, hdet⟩ := hwf
         exact ⟨β, hdet.inv (Inox.QEquiv.rhs_sq hO.toSoundRest hR) (hSQ vs)⟩
       · rw [← (hT _ _ ps qs vs hPv).2]; exact hpt
-    · refine (asmC_true_iff hO).2 fun vs hpt2 => ?_
+    · refine (asmC_true_iff hO).2 fun vs hpt2 hns => ?_
       have hpt1 : O.WFC (.params_have_types P
           (capture (.Env tys v1) (.Forall ps (.BooleanLiteral true))) vs ps) →
           O.params_have_types P
@@ -1159,7 +1187,9 @@ theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
           ⟨β, hdet.inv (Inox.QEquiv.rhs_sq hO.toSoundRest hR) (hSQ vs)⟩
         rw [(hT _ _ ps qs vs hPv).2]
         exact hpt2 hw2
-      obtain ⟨m, hm'⟩ := ht vs hpt1
+      obtain ⟨m, hm'⟩ := ht vs hpt1 fun hp hb ⟨m, hs⟩ =>
+        let h2 := hinstS vs m hb hs
+        hns hp h2.1 ⟨m, h2.2⟩
       exact ⟨m, hinst vs m true hm'⟩
 
 /-- The truth of quantifiers says the same of matching quantifiers. -/
