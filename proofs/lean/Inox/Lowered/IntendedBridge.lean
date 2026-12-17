@@ -1134,6 +1134,57 @@ theorem dispPlainCheck_hApp {G : Graph} {O : Oracle} {Ps : Program} {S : LSig}
   exact dispCheck_hApp_classes hO hR hTW hG hDs hCsK hCsC hTg hGs h.1.1 g ks k hg w hw j B hj hB
     vs vs' hvs ⟨As, U, hT, hO.det (have_typed hO hDA hktas hvs)⟩ hvk fuel r hr
 
+/-- Under `dispCheck`, the dispatchers get stuck where the applications that they answer do, on
+arguments of the types of their parameters. -/
+theorem dispCheck_stuck {G : Graph} {O : Oracle} {Ps : Program} {S : LSig}
+    {Tg : Id → Option Ty} {D : Id → Bool} {Ta : Id → List Ty} {ds csK csC gsT gsA : List Id}
+    {env : Env}
+    (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF Ps)
+    (hG : DispGraph G O Ps S classCodes (TypedCd O Ps env Tg) (typedDom O Ps env Tg))
+    (hDs : ∀ s, D s = true → s ∈ ds)
+    (hCsK : ∀ c s tps ks, S.kinds c = some (s, tps, ks) → c ∈ csK)
+    (hCsC : ∀ c c', S.ctors c = some c' → c ∈ csC)
+    (hTg : ∀ g T, Tg g = some T → g ∈ gsT)
+    (hGs : ∀ g ks k, S.apps g = some (ks, k) → g ∈ gsA)
+    (h : dispCheck Ps S Tg D Ta ds csK csC gsT gsA = true) :
+    ∀ g ks k, S.apps g = some (ks, k) → ∀ w w', TypedCd O Ps env Tg g w →
+      VR S.ctors classCodes w w' →
+      ∀ vs vs', Has S.kinds (TypedCd O Ps env Tg) (.tuple ks) (.TupleV vs) →
+        typedDom O Ps env Tg g vs → VKs S.ctors classCodes ks vs vs' →
+        ∀ fuel, fapply noGraph O Ps fuel w vs = .Stuck →
+          ∃ gg, G g = some gg ∧ gg (w' :: vs') = .Stuck := by
+  simp only [dispCheck, Bool.and_eq_true] at h
+  exact dispStuck_typed hO hR hTW hG (funTysCheck_sound hTg h.1.1.2)
+    (ctorsInjCheck_sound hCsC h.1.2) (dataKindsCheck_sound hDs h.1.1.1.1)
+    (kindsInCheck_sound hCsK h.1.1.1.2) (appsCheck_fk hGs h.2) (appsCheck_kb hGs h.2)
+
+/-- Under `dispPlainCheck`, the dispatchers get stuck where the applications that they answer
+do, on all arguments of their kinds. -/
+theorem dispPlainCheck_stuck {G : Graph} {O : Oracle} {Ps : Program} {S : LSig}
+    {Tg : Id → Option Ty} {D : Id → Bool} {Ta : Id → List Ty} {ds csK csC gsT gsA : List Id}
+    {env : Env}
+    (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF Ps)
+    (hG : DispGraph G O Ps S classCodes (TypedCd O Ps env Tg) (typedDom O Ps env Tg))
+    (hDs : ∀ s, D s = true → s ∈ ds)
+    (hCsK : ∀ c s tps ks, S.kinds c = some (s, tps, ks) → c ∈ csK)
+    (hCsC : ∀ c c', S.ctors c = some c' → c ∈ csC)
+    (hTg : ∀ g T, Tg g = some T → g ∈ gsT)
+    (hGs : ∀ g ks k, S.apps g = some (ks, k) → g ∈ gsA)
+    (h : dispPlainCheck Ps S Tg D Ta ds csK csC gsT gsA = true) :
+    ∀ g ks k, S.apps g = some (ks, k) → ∀ w w', TypedCd O Ps env Tg g w →
+      VR S.ctors classCodes w w' →
+      ∀ vs vs', Has S.kinds (TypedCd O Ps env Tg) (.tuple ks) (.TupleV vs) →
+        VKs S.ctors classCodes ks vs vs' →
+        ∀ fuel, fapply noGraph O Ps fuel w vs = .Stuck →
+          ∃ gg, G g = some gg ∧ gg (w' :: vs') = .Stuck := by
+  simp only [dispPlainCheck, Bool.and_eq_true] at h
+  have hDA := dataArgsCheck_sound hCsK h.1.2
+  have hPlain := appsPlainCheck_sound hGs h.2
+  intro g ks k hg w w' hw hvr vs vs' hvs hvk fuel hst
+  obtain ⟨As, U, hT, hktas⟩ := hPlain g ks k hg
+  exact dispCheck_stuck hO hR hTW hG hDs hCsK hCsC hTg hGs h.1.1 g ks k hg w w' hw hvr
+    vs vs' hvs ⟨As, U, hT, hO.det (have_typed hO hDA hktas hvs)⟩ hvk fuel hst
+
 end Checks
 
 /-! ## Lambda codes and the combined intended graph -/

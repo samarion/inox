@@ -1133,6 +1133,29 @@ structure IntendedFunHyps (O : Inox.Semantics.Oracle) (R : InputRead) (L : Link)
           Inox.Semantics.fapplyA (Inox.Semantics.asmC Inox.Semantics.noGraph O R.program)
             Inox.Semantics.noGraph O R.program fuel w vs = .Ok r ∧
           ∃ gc, linkIntendedGraph O R L c = some gc ∧ gc [] = .Ok (.IntV j)
+  /-- Under partial functions, the uninterpreted calls that get stuck are applications that get
+  stuck of a function value of the class of the code of the uninterpreted function. -/
+  unints_stuck : ∀ (f c g : Inox.Semantics.Id),
+      (L.sig R).unints f = some (c, g) →
+      ∃ j gc, linkIntendedGraph O R L c = some gc ∧ gc [] = .Ok (.IntV j) ∧
+        ∀ (fuel : ℤ) (vs : List Inox.Semantics.Value),
+          Inox.Lowered.unintEval O R.program fuel f vs = .Stuck →
+          ∃ w B,
+            Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L) g w ∧
+            Inox.Lowered.classCodes j = some B ∧ B w ∧
+            Inox.Semantics.fapplyA (Inox.Semantics.asmC Inox.Semantics.noGraph O R.program)
+              Inox.Semantics.noGraph O R.program fuel w vs = .Stuck
+  /-- `unints_stuck` for the instances of polymorphic uninterpreted functions. -/
+  unintsT_stuck : ∀ (f : Inox.Semantics.Id) (θ : List Inox.Semantics.Ty) (c g : Inox.Semantics.Id),
+      (L.sig R).unintsT f = some (θ, c, g) →
+      ∃ j gc, linkIntendedGraph O R L c = some gc ∧ gc [] = .Ok (.IntV j) ∧
+        ∀ (fuel : ℤ) (vs : List Inox.Semantics.Value),
+          Inox.Lowered.unintEvalAt O R.program fuel f θ vs = .Stuck →
+          ∃ w B,
+            Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L) g w ∧
+            Inox.Lowered.classCodes j = some B ∧ B w ∧
+            Inox.Semantics.fapplyA (Inox.Semantics.asmC Inox.Semantics.noGraph O R.program)
+              Inox.Semantics.noGraph O R.program fuel w vs = .Stuck
   lams_eval : ∀ (P : Inox.Semantics.Program) (c : Inox.Semantics.Id)
       (ps : List Inox.Semantics.Param) (b : Inox.Semantics.Expr) (h : Inox.Semantics.Id)
       (n : ℕ) (caps : List (Inox.Semantics.Id × Inox.Semantics.Id)),
@@ -1160,9 +1183,13 @@ structure IntendedFunHyps (O : Inox.Semantics.Oracle) (R : InputRead) (L : Link)
 theorem IntendedFunHyps.empty {O : Inox.Semantics.Oracle} {R : InputRead} {L : Link}
     (hlc : L.lc = []) (hυ : L.υ = []) (hlm : L.lm = []) :
     IntendedFunHyps O R L := by
-  refine ⟨?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro c ps b h env hlc'
     simp [Link.sig, hlc] at hlc'
+  · intro f c g hu
+    simp [Link.sig, hυ] at hu
+  · intro f θ c g hu
+    simp [Link.sig, hυ] at hu
   · intro f c g hu
     simp [Link.sig, hυ] at hu
   · intro f θ c g hu
@@ -2037,6 +2064,8 @@ theorem intendedFunHyps_of_withUr {O : Inox.Semantics.Oracle} {R : InputRead} {L
   lamsC_typed := h.lamsC_typed
   unints_eval := h.unints_eval
   unintsT_eval := h.unintsT_eval
+  unints_stuck := h.unints_stuck
+  unintsT_stuck := h.unintsT_stuck
   lams_eval := h.lams_eval
 
 theorem intendedFunHyps_of_withRefs {O : Inox.Semantics.Oracle} {R : InputRead}
@@ -2045,6 +2074,8 @@ theorem intendedFunHyps_of_withRefs {O : Inox.Semantics.Oracle} {R : InputRead}
   lamsC_typed := h.lamsC_typed
   unints_eval := h.unints_eval
   unintsT_eval := h.unintsT_eval
+  unints_stuck := h.unints_stuck
+  unintsT_stuck := h.unintsT_stuck
   lams_eval := h.lams_eval
 
 theorem intendedCodeHyps_of_withUr {O : Inox.Semantics.Oracle} {R : InputRead} {L0 : Link}
@@ -2498,10 +2529,41 @@ private theorem dataHas_intended {R : InputRead} {r : Inox.TermSteps}
   obtain ⟨⟨hd, hta⟩, -, hf⟩ := elemData_spec hs
   exact ⟨has_dataKind hd (by rw [hta]; rfl) hx, (lower_ty hM classCodes_hit hx hf).1⟩
 
+private theorem hAppStuck_intended {O : Inox.Semantics.Oracle} {R : InputRead} {L : Link}
+    (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+    (hDisp : intendedDispCheck R L = true)
+    (hDom : IntendedDomHyps O R L ∨ intendedDispPlainCheck R L = true) :
+    ∀ g ks k, (L.sig R).apps g = some (ks, k) → ∀ w w',
+      Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L) g w →
+      Inox.Lowered.VR (L.sig R).ctors Inox.Lowered.classCodes w w' →
+      ∀ vs vs', Inox.Lowered.Has (L.sig R).kinds
+          (Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L)) (.tuple ks) (.TupleV vs) →
+        Inox.Lowered.VKs (L.sig R).ctors Inox.Lowered.classCodes ks vs vs' →
+        ∀ fuel, Inox.Semantics.fapplyA (Inox.Semantics.asmC Inox.Semantics.noGraph O R.program)
+            Inox.Semantics.noGraph O R.program fuel w vs = .Stuck →
+          ∃ gg, linkIntendedGraph O R L g = some gg ∧ gg (w' :: vs') = .Stuck := by
+  rcases hDom with hDom | hPlain
+  · intro g ks k hg w w' hw hvr vs vs' hvs
+    exact Inox.Lowered.dispCheck_stuck hO hRsp hTW
+      (Inox.Lowered.dispGraph_intendedGraph O R.program (L.sig R) (intendedTg R L) (.Env [] [])
+        (intendedBaseG R L))
+      (fun _ => sig_dsorts_mem) (fun _ _ _ _ => sig_kinds_mem) (fun _ _ => sig_ctors_mem)
+      (fun _ _ => intendedTg_mem) (fun _ _ _ => sig_apps_mem) hDisp g ks k hg w w' hw hvr
+      vs vs' hvs (hDom g ks k hg vs hvs)
+  · exact Inox.Lowered.dispPlainCheck_stuck hO hRsp hTW
+      (Inox.Lowered.dispGraph_intendedGraph O R.program (L.sig R) (intendedTg R L) (.Env [] [])
+        (intendedBaseG R L))
+      (fun _ => sig_dsorts_mem) (fun _ _ _ _ => sig_kinds_mem) (fun _ _ => sig_ctors_mem)
+      (fun _ _ => intendedTg_mem) (fun _ _ _ => sig_apps_mem) hPlain
+
 /-- Under partial functions, the signature of the link says so, and the applications of the
-intended graph get stuck where the functions that they answer do. -/
+intended graph get stuck where the functions that they answer do: no function value of the class
+of the code has a value at arguments of the lowerings of the arguments. -/
 theorem partialOk_intended {O : Inox.Semantics.Oracle} {R : InputRead} {L : Link}
-    {P : Inox.Semantics.Program} :
+    {P : Inox.Semantics.Program} (hO : O.Sound) (hRsp : O.Respects)
+    (hTW : O.TypingWF R.program) (hDisp : intendedDispCheck R L = true)
+    (hDom : IntendedDomHyps O R L ∨ intendedDispPlainCheck R L = true)
+    (hFun : IntendedFunHyps O R L) :
     Inox.Lowered.PartialOk (linkIntendedGraph O R L) O R.program P (L.sig R)
       Inox.Lowered.classCodes (Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L)) := by
   intro hp
@@ -2509,8 +2571,23 @@ theorem partialOk_intended {O : Inox.Semantics.Oracle} {R : InputRead} {L : Link
     cases ht : R.total
     · rfl
     · simp [InputRead.program, Inox.Semantics.partialFns, ht] at hp
-  refine ⟨by simp [Link.sig, hpt], ?_, ?_, ?_⟩
-  all_goals sorry
+  have hS := hAppStuck_intended hO hRsp hTW hDisp hDom
+  have hClo : ∀ g w, Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L) g w →
+      ∃ ps b env, w = .ClosureV ps b env := by
+    intro g w ⟨T, hT, hw⟩
+    obtain ⟨As, B, rfl⟩ := Inox.Lowered.dispCheck_funTys (fun _ _ => intendedTg_mem) hDisp g T hT
+    exact Inox.Lowered.typed_fn_closure hO hw
+  refine ⟨by simp [Link.sig, hpt], hS, fun f c g h => ?_, fun f θ c g h => ?_⟩
+  · obtain ⟨j, gc, hgc, hgcv, hst⟩ := hFun.unints_stuck f c g h
+    refine ⟨gc, _, hgc, hgcv, fun fuel vs hu ks k vs' hk hvs hvk => ?_⟩
+    obtain ⟨w, B, hw, hj, hB, hfa⟩ := hst fuel vs hu
+    obtain ⟨ps, b, env, rfl⟩ := hClo g w hw
+    exact hS g ks k hk _ _ hw (.code hj hB) vs vs' hvs hvk fuel hfa
+  · obtain ⟨j, gc, hgc, hgcv, hst⟩ := hFun.unintsT_stuck f θ c g h
+    refine ⟨gc, _, hgc, hgcv, fun fuel vs hu ks k vs' hk hvs hvk => ?_⟩
+    obtain ⟨w, B, hw, hj, hB, hfa⟩ := hst fuel vs hu
+    obtain ⟨ps, b, env, rfl⟩ := hClo g w hw
+    exact hS g ks k hk _ _ hw (.code hj hB) vs vs' hvs hvk fuel hfa
 
 private theorem baseSound_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
     (hRsp : O.Respects) {R : InputRead} (hTW : O.TypingWF R.program)
@@ -2556,7 +2633,8 @@ private theorem baseSound_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
     (fun c ps b h n caps hl => by
       have := hFun.lams_eval (linkProgram R r L0) c ps b h n caps hl
       exact this)
-    (hLamC_intended hO hDisp hLamsC hFun) hInl (noTP_intended hfnT) partialOk_intended
+    (hLamC_intended hO hDisp hLamsC hFun) hInl (noTP_intended hfnT)
+    (partialOk_intended hO hRsp hTW hDisp hDom hFun)
 
 private theorem upOk_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
     {qOk : Inox.Semantics.Expr → Bool} {R : InputRead} {r : Inox.TermSteps} {L0 L : Link}
@@ -4489,7 +4567,7 @@ private theorem invLow_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
       (by simpa only [linkProgram] using hLam') hLamC inl_intended hRef
       (by simpa only [linkProgram] using hMerge')
       (fun hne => by simpa only [linkProgram] using hBase' hne)
-      hNT partialOk_intended rfl (Inox.Bridge.sigOk_of_check hD hFo hsigChk)
+      hNT (partialOk_intended hO hRsp hTW hDisp (.inl hDom') hFun) rfl (Inox.Bridge.sigOk_of_check hD hFo hsigChk)
       (by simpa only [linkProgram] using hEq') hLink.dataMap
       hRC' classCodes_hit
       (fun _ _ _ hd hta ht => dsorts_has hO hTW hd (by simpa using hta.symm) rfl ht)
@@ -5762,12 +5840,12 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
       (linkIntendedGraph O R L) (linkProgram R r L0) (.Env [] bs') := by
     intro e e' h fuel b hv
     obtain ⟨-, v', hvk, B', -, hev⟩ := Inox.Lowered.lowers_eval0 hO hTW hF hC hGf hApp
-      hFun.unints_eval hFun.unintsT_eval hLam hLamC inl_intended hRef hMerge hBase hNT partialOk_intended rfl
+      hFun.unints_eval hFun.unintsT_eval hLam hLamC inl_intended hRef hMerge hBase hNT (partialOk_intended hO hRsp hTW hDisp (.inl hDom') hFun) rfl
       fuel.toNat h _ _ _ hEnv (.inl rfl) fuel (Int.self_le_toNat fuel) _ hv
     rw [show v' = .BoolV b from Inox.Lowered.vr_bool hvk] at hev
     exact ⟨max fuel B', hev⟩
   have hCS := Inox.Lowered.truthSound_of_truth hO hTW hF hC hGf hApp hFun.unints_eval
-    hFun.unintsT_eval hLam hLamC inl_intended hRef hMerge hBase hNT partialOk_intended hEnv ⟨tyOk_nil _ _, .inl rfl⟩
+    hFun.unintsT_eval hLam hLamC inl_intended hRef hMerge hBase hNT (partialOk_intended hO hRsp hTW hDisp (.inl hDom') hFun) hEnv ⟨tyOk_nil _ _, .inl rfl⟩
   have hbl : ∀ e, boolExpr R.funs e = true → ∀ fuel,
       ftruth Inox.Semantics.noGraph O R.program fuel (.Env [] bs) e = .Ok true →
       feval Inox.Semantics.noGraph O R.program fuel (.Env [] bs) e =
@@ -5775,9 +5853,9 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
     fun e he _ hf0 => Inox.FMono.ftruth_bool hf0 fun v hv =>
       boolExpr_eval hO he (Inox.Truth.feval_sound_guarded hO hTW hv)
   have hFS := falseSound_of hO hTW hF hC hGf hApp hFun.unints_eval hFun.unintsT_eval
-    hLam hLamC inl_intended hRef hMerge hBase hNT partialOk_intended rfl hCgW (X := Link.exs R) rfl hEnv hW
+    hLam hLamC inl_intended hRef hMerge hBase hNT (partialOk_intended hO hRsp hTW hDisp (.inl hDom') hFun) rfl hCgW (X := Link.exs R) rfl hEnv hW
   have hDS := dataTruthSound_of hO hTW hF hC hGf hApp hFun.unints_eval hFun.unintsT_eval
-    hLam hLamC inl_intended hRef hMerge hBase hNT partialOk_intended rfl
+    hLam hLamC inl_intended hRef hMerge hBase hNT (partialOk_intended hO hRsp hTW hDisp (.inl hDom') hFun) rfl
     (upOk_sub hUp (M' := lowM R r L) fun m hm => by
       unfold lowM at hm
       rw [← hLp0] at hm
@@ -5788,7 +5866,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
   have hRS : ∀ {lc n}, RefTruthSound (lowerForallR (L.sig R) lc n) (L.ctx R) O
       R.program (.Env [] bs) (linkIntendedGraph O R L) (linkProgram R r L0) (.Env [] bs') :=
     fun {_ _} => refTruthSound_of hO hTW hF hC hGf hApp hFun.unints_eval hFun.unintsT_eval
-      hLam hLamC inl_intended hRef hMerge hBase hNT partialOk_intended rfl hEnv
+      hLam hLamC inl_intended hRef hMerge hBase hNT (partialOk_intended hO hRsp hTW hDisp (.inl hDom') hFun) rfl hEnv
   have hSol : ∀ q' ∈ Inox.Bridge.queryOf r.tuples (Inox.Bridge.appIds r) r.query,
       ∃ N : ℤ, ftruth (linkIntendedGraph O R L) O (linkProgram R r L0) N
         (.Env [] bs') q' = .Ok true ∨
