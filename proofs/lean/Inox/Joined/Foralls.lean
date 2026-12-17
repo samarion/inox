@@ -3261,6 +3261,17 @@ def constCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Ty × Ty → B
   L.mg.all (fun m => m.h != g && m.c != g) && L.φ.all (·.2 != g) &&
   (sigsOf r.equations).all (·.name != g)
 
+/-- The type `Tin` of a typing symbol is a function type, maybe refined, and the parameter of the
+symbol is of the sort `T` of the codes of the function values: the integers. -/
+def piTyOk : Ty → Ty → Bool
+  | .FunctionType _ _, .IntegerType => true
+  | .RefinementType _ U _, T => piTyOk U T
+  | _, _ => false
+
+/-- The sort of the parameter of a typing symbol of a function type is that of the codes. -/
+theorem piTyOk_int {Tin T : Ty} (h : piTyOk Tin T = true) : T = .IntegerType := by
+  fun_induction piTyOk Tin T <;> simp_all
+
 /-- The kinds relate values alike (`VK`): they are the same, or each is `.any` or `.data`. -/
 def vkSame (a b : LK) : Bool :=
   Inox.Lowered.lkEqB a b || (a matches .any | .data _) && (b matches .any | .data _)
