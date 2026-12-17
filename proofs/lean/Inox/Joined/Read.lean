@@ -3030,6 +3030,67 @@ theorem closed_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
         exact has_type_closed hO hTW hc ht
       · exact ht
 
+/-- The function value `w` of the type `T` has a value on all arguments of the types without
+refinements of its parameters. -/
+def TermFn (O : Oracle) (R : InputRead) : Ty → Value → Prop
+  | .FunctionType Ts _, w => ∀ qa : Question → Bool, O.ConsistentC qa → ∀ xs,
+      List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts →
+      ∃ fuel r, apply_with O qa R.program true fuel w xs = .Ok r
+  | _, _ => True
+
+/-- A function value that Inox types at a type of function values of integer and Boolean
+parameters without refinements terminates on their values, where the program's functions are
+total, at any type of the same parameters. -/
+theorem termFn_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (htot : R.total = true) {env : Env} {Ts : List Ty} {U U' : Ty} {x : Value}
+    (hTs : ∀ T ∈ Ts, intOrBool T = true)
+    (h : O.has_type R.program env x (.FunctionType Ts U) = true) :
+    TermFn O R (.FunctionType Ts U') x := by
+  intro qa hqa xs hxs
+  (rw [(hTW.so hO).has_type] at h <;> try (first | twf | rfl))
+  cases x with
+  | ClosureV ps b e =>
+    simp only [Bool.and_eq_true] at h
+    have ht := (hTW.det hO (q := .function_terminates R.program env (.ClosureV ps b e) Ts) h.2).rhs hqa
+    have hv : qa (.have_types R.program env xs Ts) = true :=
+      hqa.2 _ _ (hTW.detC_of_det (det_have_types_intOrBool hxs hTs))
+    simp only [Oracle.rhsWith] at ht
+    split at ht
+    · next hP =>
+      simp [InputRead.program, htot] at hP
+    · simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at ht
+      rcases ht xs with h1 | ⟨fuel, r, h2⟩
+      · rw [hv] at h1; cases h1
+      · exact ⟨fuel, r, h2⟩
+  | _ => simp at h
+
+/-- The value `v` of a type of function values of integer and Boolean parameters without
+refinements terminates on their values (`TermFn`), where the program's functions are total. -/
+def TermTy (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
+  R.total = true → ∀ Ts U, T = .FunctionType Ts U → (∀ A ∈ Ts, intOrBool A = true) →
+    TermFn O R T v
+
+theorem termTy_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    {env : Env} {T : Ty} {v : Value} (h : O.has_type R.program env v T = true) : TermTy O R T v := by
+  intro htot Ts U hT hTs
+  subst hT
+  exact termFn_of_has_type hO hTW htot hTs h
+
+/-- The values of the variables of the input, of their types as Inox types them, are of `TermTy`. -/
+theorem termTy_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    {E : Ty → List Binding} :
+    ∀ (Ts : List Ty) (vs : List Value),
+    List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
+      O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
+      (O.has_type R.program (Env.Env [] (E T)) v T = true ∧ isFnTy T = true)) vs Ts →
+    List.Forall₂ (fun v T => TermTy O R T v) vs Ts
+  | [], _, h => by cases h; exact .nil
+  | _ :: Ts, v :: vs, .cons h hs => by
+    refine .cons ?_ (termTy_vars hO hTW Ts vs hs)
+    rcases h with ⟨-, ht, -⟩ | ⟨ht, -⟩
+    · exact termTy_of_has_type hO hTW ht
+    · exact termTy_of_has_type hO hTW ht
+
 /-- The function values of the variables of the input, of their types as Inox types them, are of
 them as `FunTyped` types them, where the types are of `fnTyOk` (`funTysOk`). -/
 theorem funTyped_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) (hR : R.funTysOk = true)

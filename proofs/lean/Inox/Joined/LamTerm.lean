@@ -291,3 +291,50 @@ theorem eval_safe (hO : O.Sound) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
 end
 
 end Inox.Joined
+
+namespace Inox.Joined
+set_option linter.unusedSectionVars false
+variable [Inox.Bridge.FunTyping]
+open Inox.Semantics
+open Inox.Simplified (OfTy)
+
+/-- Arguments of the types `Ts` bound to the parameters `ids` give values of their types to the
+variables of `ibCtx ids Ts ++ Γ`. -/
+theorem ibEnvB_bind {cs : List Constructor} {ss : List ADTSort} {Γ : List (Id × Ty)}
+    {vs : List Binding} (hE : IBEnvB Γ vs) :
+    ∀ {ids : List Id} {xs : List Value} {Ts : List Ty} {bs : List Binding},
+      List.Forall₂ (fun x T => OfTy cs ss T x) xs Ts → bind_all ids xs = .Ok bs →
+        IBEnvB (ibCtx ids Ts ++ Γ) (append_env bs vs)
+  | [], [], [], bs, _, hb => by
+    rw [bind_all] at hb; cases hb; simpa [ibCtx, append_env] using hE
+  | [], _ :: _, _, _, _, hb => by simp [bind_all] at hb
+  | _ :: _, [], _, _, _, hb => by simp [bind_all] at hb
+  | x :: ids, v :: xs, T :: Ts, bs, .cons hv hr, hb => by
+    rw [bind_all] at hb
+    split at hb
+    · rename_i bs' hbs
+      cases hb
+      simp only [ibCtx, List.cons_append, append_env]
+      exact ibEnvB_cons (ibEnvB_bind hE hr hbs) x (ibv_of_ofTy hv)
+    · cases hb
+    · cases hb
+
+/-- A closure whose body is of `ibSafe` in the context of its parameters, at the types `Ts`, and
+of variables bound to values of their types, has a value on all arguments of the types `Ts`. -/
+theorem apply_safe {O : Oracle} (hO : O.Sound) (qa : Question → Bool) (P : Program)
+    {cs : List Constructor} {ss : List ADTSort}
+    {ps : List Param} {b : Expr} {tys : List TypeBinding} {vars : List Binding} {Ts : List Ty}
+    {Γ : List (Id × Ty)} {T : Ty} (hT : ibSafe (ibCtx (param_ids ps) Ts ++ Γ) b = some T)
+    (hE : IBEnvB Γ vars) {xs : List Value} (hxs : List.Forall₂ (fun x T => OfTy cs ss T x) xs Ts)
+    (hlen : ps.length = Ts.length) :
+    ∃ fuel r, apply_with O qa P true fuel (.ClosureV ps b (.Env tys vars)) xs = .Ok r := by
+  obtain ⟨bs, hbs⟩ := Inox.Typing.bind_all_of_length (param_ids ps) xs (by
+    rw [Inox.Typing.param_ids_length', hlen, hxs.length_eq])
+  obtain ⟨r, hr, -⟩ := eval_safe (O := O) (qa := qa) (P := P) (g := true) (n := 0) hO hT
+    (tys := tys) (ibEnvB_bind hE hxs hbs)
+  refine ⟨1, r, ?_⟩
+  have h1 : ¬ (1 : Int) ≤ 0 := by omega
+  simp only [apply_with, h1, dite_false, hbs]
+  exact hr
+
+end Inox.Joined

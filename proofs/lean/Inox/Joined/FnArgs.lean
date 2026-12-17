@@ -73,14 +73,46 @@ theorem mem_erase_all_inv : ∀ {Ts : List Ty} {E : Ty}, E ∈ erase_all Ts → 
     · obtain ⟨U, hU, he⟩ := mem_erase_all_inv h
       exact ⟨U, List.mem_cons_of_mem _ hU, he⟩
 
+/-- A function value that terminates on the arguments of the types without refinements of its
+parameters, where these are integers and Booleans, is of the termination of their erasure, as
+is any where the program's functions are partial. -/
+theorem term_of_termFn {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    {Ts : List Ty} {U : Ty} {x : Value} {env : Env}
+    (hTs : ∀ T ∈ Ts, intOrBool (baseTy T) = true)
+    (h : R.total = false ∨ TermFn O R (.FunctionType Ts U) x) :
+    O.function_terminates R.program env x (erase_all Ts) = true := by
+  rcases h with htot | h
+  · exact Inox.Typing.function_terminates_of_partial hO
+      (by simp [InputRead.program, Inox.Typing.PartialFns, htot])
+  · refine hTW.detC (.function_terminates R.program env x (erase_all Ts)) true
+      (hTW.step fun qa hqa => ?_)
+    have hib : ∀ T ∈ erase_all Ts, intOrBool T = true := by
+      intro T hT
+      obtain ⟨T0, hT0, rfl⟩ := mem_erase_all_inv hT
+      rw [erase_of_intOrBool T0 (hTs T0 hT0)]
+      exact hTs T0 hT0
+    simp only [Oracle.rhsWith]
+    split
+    · rfl
+    · simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true']
+      intro vs
+      obtain ⟨β, hβ⟩ := det_have_types_ib_any (O := O) (P := R.program) (env := env) vs hib
+      cases β
+      · exact .inl (hqa.2 _ _ (hTW.detC_of_det hβ))
+      · have hxs := ofTys_of_have_types (cs := R.ctors) (ss := R.sorts) hO hTW hTs (hO.det hβ)
+        obtain ⟨fuel, r, hr⟩ := h qa hqa vs hxs
+        exact .inr ⟨fuel, r, hr⟩
+
 /-- A function value of a type of function values of integer and Boolean parameters and result,
 as `FunPlain` reads it, is of the type without refinements as Inox types it, in any environment:
 the functions of the input are partial. -/
 theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    (htot : R.total = false) {Ts : List Ty} {U : Ty}
-    {x : Value} (hTs : ∀ T ∈ Ts, intOrBool (baseTy T) = true) (hU : intOrBool (baseTy U) = true)
+    {Ts : List Ty} {U : Ty}
+    {x : Value} (htot : R.total = false ∨ TermFn O R (.FunctionType Ts U) x)
+    (hTs : ∀ T ∈ Ts, intOrBool (baseTy T) = true) (hU : intOrBool (baseTy U) = true)
     (h : FunPlain O R (.FunctionType Ts U) x) (E : List Binding) :
     O.has_type R.program (.Env [] E) x (erase (.FunctionType Ts U)) = true := by
+  have hterm := htot
   obtain ⟨⟨ps, b, e, rfl, hpe⟩, happ⟩ := h
   simp only [erase]
   have hty : ∀ qa : Question → Bool, O.ConsistentC qa → ∀ vs fuel r,
@@ -142,8 +174,7 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     exact ⟨⟨by
       rw [hpe]; simp only [env_types]
       rw [Inox.Bridge.resolve_all_empty hO, erase_all_erase_all], hqa _ (hTW.detC _ _ hf)⟩,
-      hqa _ (Inox.Typing.function_terminates_of_partial hO
-        (by simp [InputRead.program, Inox.Typing.PartialFns, htot]))⟩
+      hqa _ (term_of_termFn hO hTW hTs hterm)⟩
 
 /-- A function value of a type of function values of integer and Boolean parameters and result,
 as `FunPlain` reads it, is of the shape of the type without refinements as Inox types it, in any environment:
@@ -224,8 +255,8 @@ theorem mem_erase_all : ∀ {Ts : List Ty} {T : Ty}, T ∈ Ts → erase T ∈ er
 /-- `has_type_of_funPlain` at a type of function values with the same erasure as one of integer
 and Boolean parameters and result. -/
 theorem has_type_of_funPlain_erase {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    (htot : R.total = false) {T : Ty}
-    {Ts' : List Ty} {U' : Ty} {x : Value}
+    {T : Ty} {Ts' : List Ty} {U' : Ty} {x : Value}
+    (htot : R.total = false ∨ TermFn O R (.FunctionType Ts' U') x)
     (hT : ∃ As B, T = .FunctionType As B ∧ (∀ A ∈ As, intOrBool (baseTy A) = true) ∧
       intOrBool (baseTy B) = true)
     (he : erase (.FunctionType Ts' U') = erase T) (h : FunPlain O R (.FunctionType Ts' U') x)
@@ -278,7 +309,7 @@ theorem argOf_fn_of_funPlain_erase {O : Oracle} (hO : O.Sound) {R : InputRead}
     (E : List Binding) :
     (R.total = false → O.has_type R.program (.Env [] E) x (erase T) = true) ∧
       O.has_shape R.program (.Env [] E) x (erase T) = true :=
-  ⟨fun htot => has_type_of_funPlain_erase hO hTW htot hT he h E,
+  ⟨fun htot => has_type_of_funPlain_erase hO hTW (.inl htot) hT he h E,
     has_shape_of_funPlain_erase hO hTW hT he h E⟩
 
 end Inox.Joined
