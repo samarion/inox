@@ -3418,9 +3418,7 @@ theorem holds_factRulesWithB {G : Graph} {O : Oracle} {P : Program} {D : List Da
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
@@ -3455,9 +3453,7 @@ theorem holds_factRulesB {G : Graph} {O : Oracle} {P : Program} {D : List Data}
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
@@ -3487,9 +3483,7 @@ theorem no_agreeing_model_of_rulesFactRulesWith (sound : LogosSound) (hO : O.Sou
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : WitsV G O P D S Γ env r)
@@ -3547,9 +3541,7 @@ theorem no_agreeing_model_of_rulesFactRules (sound : LogosSound) (hO : O.Sound)
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : WitsV G O P D S Γ env r)

@@ -86,9 +86,9 @@ include hO hG
 theorem ansLe_good : AnsLe P qa (qaOf (asmC noGraph O P)) := by
   intro env p
   refine ⟨fun h => ?_, fun _ h2 => ?_⟩
-  · have hg : (asmC noGraph O P).as env p = some true := hG _ (by simp [Question.IsExt]) (by exact rfl) h
+  · have hg : (asmC noGraph O P).as (capture env p) p = some true := hG _ (by simp [Question.IsExt]) (by exact rfl) h
     simp [qaOf, hg]
-  · have hg : (asmC noGraph O P).as env p = some false := hG _ (by simp [Question.IsExt]) (by exact rfl) h2
+  · have hg : (asmC noGraph O P).as (capture env p) p = some false := hG _ (by simp [Question.IsExt]) (by exact rfl) h2
     simp [qaOf, hg]
 
 /-- What evaluates with such answers evaluates alike in the evaluator of the proofs. -/
@@ -618,7 +618,7 @@ theorem forall_holds_good_total {env : Env} {ps : List Param} {b : Expr}
       subst hP_eq
       simp only [Bool.and_eq_true] at hi
       obtain ⟨m, hm⟩ := (hG _ (by simp [Question.IsExt]) (by exact rfl) hi.2 : Good O (.holds _ _ b))
-      exact ⟨m, by simp only [ftinstanceA, hbs]; exact hm⟩
+      exact fun _ => ⟨m, by simp only [ftinstanceA, hbs]; exact hm⟩
     · cases hi
 
 end

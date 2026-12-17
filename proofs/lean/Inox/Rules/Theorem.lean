@@ -224,9 +224,7 @@ theorem holds_enablesI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty 
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {t : Term} (ht : enablesI r t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (Intended G O P D S Γ env r) assums t := by
@@ -259,9 +257,7 @@ theorem no_agreeing_model_of_rulesK (sound : LogosSound) (hO : O.Sound) {PW : Pr
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : WitsV G O P D S Γ env r)
@@ -376,9 +372,7 @@ theorem no_agreeing_model_of_rulesI (sound : LogosSound) (hO : O.Sound) {PW : Pr
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : WitsV G O P D S Γ env r)
@@ -407,9 +401,7 @@ theorem no_agreeing_model_of_rulesL (sound : LogosSound) (hO : O.Sound) {PW : Pr
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : WitsV G O P D S Γ env r)
@@ -451,9 +443,7 @@ theorem no_agreeing_model_of_rulesKEq
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Inox.Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : WitsV G O P D S Γ env r)
@@ -498,9 +488,7 @@ theorem no_agreeing_model_of_rulesEq
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Inox.Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : WitsV G O P D S Γ env r)
@@ -537,9 +525,7 @@ theorem no_agreeing_model_of_rulesLEq
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Inox.Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : WitsV G O P D S Γ env r)
@@ -594,9 +580,7 @@ theorem no_agreeing_model_of_rulesLam
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hcx : ∀ M, (letI := FunCodes.classes; Intended G O P D S Γ env r M) →
       model_wf M → Inox.Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
@@ -646,9 +630,7 @@ theorem no_agreeing_model_of_rulesCap
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hcx : ∀ M, (letI := FunCodes.classes; Intended G O P D S Γ env r M) →
       model_wf M → Inox.Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
@@ -702,9 +684,7 @@ theorem no_agreeing_model_of_rulesEqLam
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hcx : ∀ M, (letI := FunCodes.classes; Intended G O P D S Γ env r M) →
       model_wf M → Inox.Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
@@ -756,9 +736,7 @@ theorem no_agreeing_model_of_rulesEqCap
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hcx : ∀ M, (letI := FunCodes.classes; Intended G O P D S Γ env r M) →
       model_wf M → Inox.Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)

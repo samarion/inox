@@ -741,9 +741,7 @@ theorem holds_bodyLamCap_skel (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {specs : List BodyLamSpec} {cs : List CapSite}
     (hskel : List.Forall₂ CapSkel cs (bodyCapSites0With Γ specs))
     (hSiteEnv : SiteEnvOk D (cs.map (·.site)))
@@ -769,9 +767,7 @@ theorem holds_bodyLamCap (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {specs : List BodyLamSpec} (hall : ∀ sp ∈ specs, sp.okB r D S Γ = true)
     {t : Term} (ht : lamCapI r D S (bodyCapSites0With Γ specs) t = true)
     {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums) :
@@ -829,9 +825,7 @@ theorem no_agreeing_model_of_rulesBodyLam (sound : Inox.LogosSound) (hO : O.Soun
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hcx : ∀ M, (letI := FunCodes.classes; Intended G O P D S Γ env r M) →
       model_wf M → Inox.Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
@@ -879,9 +873,7 @@ theorem no_agreeing_model_of_rulesBodyEqLam (sound : Inox.LogosSound) (hO : O.So
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hcx : ∀ M, (letI := FunCodes.classes; Intended G O P D S Γ env r M) →
       model_wf M → Inox.Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)

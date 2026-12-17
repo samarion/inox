@@ -77,17 +77,17 @@ theorem assumedAlls_hasTy (hO : O.Sound) {Γ : List (Id × Ty)} {env : Env} : �
   | case1 p b ih =>
     intro T h n v he f hf
     cases h with
-    | @assumeAll _ x T' _ q _ hB hq hb =>
+    | @assumeAll _ x T' _ q _ hB hq hsq hb =>
       obtain ⟨hasm, he⟩ := Inox.FMono.feval_assume_inv hO he
       simp only [assumedAlls, List.singleton_append, List.mem_cons] at hf
       rcases hf with rfl | hf
-      · exact ⟨_, _, rfl, .forall_ hB hq, hasm⟩
+      · exact ⟨_, _, rfl, .forall_ hB hq hsq, hasm⟩
       · exact ih hb he f hf
-    | @assumeAlls _ ps _ q _ hl hB hn hq hb =>
+    | @assumeAlls _ ps _ q _ hl hB hn hq hsq hb =>
       obtain ⟨hasm, he⟩ := Inox.FMono.feval_assume_inv hO he
       simp only [assumedAlls, List.singleton_append, List.mem_cons] at hf
       rcases hf with rfl | hf
-      · exact ⟨_, _, rfl, .foralls (List.ne_nil_of_length_pos (by omega)) hB hn hq, hasm⟩
+      · exact ⟨_, _, rfl, .foralls (List.ne_nil_of_length_pos (by omega)) hB hn hq hsq, hasm⟩
       · exact ih hb he f hf
   | case2 p b ih =>
     intro T h n v he f hf
@@ -194,7 +194,8 @@ theorem allBodies_ok (hO : O.Sound) {Γ : List (Id × Ty)} {env : Env} {qs : Lis
     (hqs : ∀ q ∈ qs, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v) :
     ∀ a ∈ allBodies D S Γ qs, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true := by
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ safeB D S ((x, T) :: Γ) b = true ∧
+      asmC G O P env [.Param x T] b = some true := by
   intro a ha
   simp only [allBodies, List.mem_flatMap, List.mem_filterMap] at ha
   obtain ⟨q, hq, f, hf, ha⟩ := ha
@@ -202,25 +203,26 @@ theorem allBodies_ok (hO : O.Sound) {Γ : List (Id × Ty)} {env : Env} {qs : Lis
   obtain ⟨ps, b, rfl, hF, hasm⟩ := assumedAlls_sound hO hq' hv f hf
   cases hF with
   | leaf h => cases h
-  | @forall_ x T b' hB hb =>
+  | @forall_ x T b' hB hb hsb =>
     dsimp only at ha
     by_cases hT : paramIntOrBool T = true
     · rw [if_pos hT] at ha
       cases ha
-      exact ⟨_, _, _, rfl, paramIntOrBool_spec hT, hB, hb, hasm⟩
+      exact ⟨_, _, _, rfl, paramIntOrBool_spec hT, hB, hb, hsb, hasm⟩
     · rw [if_neg hT] at ha
       cases ha
-  | @foralls ps' b' hne hB hn hb =>
-    match ps', hne, hB, hb, hasm, ha with
-    | [(x, T)], _, hB, hb, hasm, ha =>
+  | @foralls ps' b' hne hB hn hb hsb =>
+    match ps', hne, hB, hb, hsb, hasm, ha with
+    | [(x, T)], _, hB, hb, hsb, hasm, ha =>
       simp only [List.map_cons, List.map_nil] at ha hasm
       by_cases hT : paramIntOrBool T = true
       · rw [if_pos hT] at ha
         cases ha
-        exact ⟨_, _, _, rfl, paramIntOrBool_spec hT, hB (x, T) (List.mem_singleton_self _), hb, hasm⟩
+        exact ⟨_, _, _, rfl, paramIntOrBool_spec hT, hB (x, T) (List.mem_singleton_self _), hb, hsb,
+          hasm⟩
       · rw [if_neg hT] at ha
         cases ha
-    | _ :: _ :: _, _, _, _, _, ha => simp at ha
+    | _ :: _ :: _, _, _, _, _, _, ha => simp at ha
 
 /-- The steps of `r` whose targets are not of `cycTargets r` have `Step.Only` in `M`: the targets
 of cyclic `Enables` facts hold where the calls that they guard give values (`Inox/Rules`). -/
@@ -239,9 +241,7 @@ theorem ctx_of {Γ : List (Id × Ty)} {env : Env} (hty : LogosTyping) {r : TermS
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true) :
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls) :
     Ctx G O P D S Γ env (pathsOf r) M where
   alls := halls
   wf := hsat.1
@@ -3085,7 +3085,7 @@ theorem holds_reachedCovered0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW
     {Rr : List ResultRef} {Ra : List AppRef} {Ls : List Equation} 
     (hNA : (Rr ≠ [] ∨ Ls ≠ []) → NoApp S) {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     (hpw : P = programWithR D R eqs extra fe) {Γ : List (Id × Ty)} {env : Env}
-    (hEnv : EnvTy D Γ env) {r : TermSteps}
+    (hEnv : EnvTy D Γ env) (hBd : EnvBd Γ env) {r : TermSteps}
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hDr : D = dataOf r) (hSr : S = sigsR r) (hE : ∀ e ∈ funEqs r, EqBody G P D S e)
@@ -3111,7 +3111,7 @@ theorem holds_reachedCovered0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW
     fun q hq => lamClos_of hq (hLc q hq) hA.2.1 hcodes
   have hM := ctx_of hty hA honly hsub hsat hbase
     (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
-    (by subst hSr hΓr; exact allBodies_ok hO hqs)
+    (by subst hSr hΓr; exact ⟨hBd, allBodies_ok hO hqs⟩)
   have hJ := inv_callsL hO hTW hty hS hP hEnv rfl hSr hE hM hLcM
   have hok : ∀ φ, (guardedEq (funEqs r) (guardedCallsL r (dataOf r) Lc) φ ||
       (pathsOf r).assumed (dataOf r) (sigsR r) (guardedCallsL r (dataOf r) Lc) φ ||
@@ -3137,7 +3137,7 @@ theorem holds_reachedCovered0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW
     swap
     · simp only [Bool.and_eq_true, List.isEmpty_iff] at hφ
       subst hSr hΓr
-      exact predEq_sound hO hty hS hP (progPlain_programWithR_nil hpw hφ.1) hPB hEP hEnv hpq
+      exact predEq_sound hO hty hS hP (progPlain_programWithR_nil hpw hφ.1) hPB hEP hEnv hBd hpq
         hM.wf hA.1 hA.2.2 hA.2.1
         (fun st hst t ht => hsat.2 t (hsub (clause_mem_extend hst ht))) hφ.2
     rcases Bool.or_eq_true_iff.mp hφ with hφ | hφ
@@ -3511,7 +3511,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {Rr : List ResultRef} {Ra : List AppRef} {Ls : List Equation} 
     (hNA : (Rr ≠ [] ∨ Ls ≠ []) → NoApp S) {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     (hpw : P = programWithR D R eqs extra fe) {Γ : List (Id × Ty)} {env : Env}
-    (hEnv : EnvTy D Γ env) {r : TermSteps}
+    (hEnv : EnvTy D Γ env) (hBd : EnvBd Γ env) {r : TermSteps}
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hDr : D = dataOf r) (hSr : S = sigsR r) (hE : ∀ e ∈ funEqs r, EqBody G P D S e)
@@ -3540,7 +3540,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     fun q hq => lamClos_of hq (hLc q hq) hG.1.2.1 hG.2.2
   simp only [reachedCoveredT, Bool.or_eq_true] at h
   rcases h with h | h
-  · exact holds_reachedCovered0 hO hTW hty hS hP hNA hpw hEnv hbase hDr hSr hE hΓr hqs hPB hEP hpq hRr hTy hRa hL hLc h
+  · exact holds_reachedCovered0 hO hTW hty hS hP hNA hpw hEnv hBd hbase hDr hSr hE hΓr hqs hPB hEP hpq hRr hTy hRa hL hLc h
       hsub M hG hsat
   · have hC : ∀ c ∈ (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter
         (reachedCovered0T r R Rr typed Ra Ls Lc)).map __eo_to_smt ++ guardedTrue r ++
@@ -3569,7 +3569,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
           rw [← eval_of_substituted hty hsub hsat hq]
           rcases hq' with hq' | hq'
           · exact hsat.2 _ (hsub hq')
-          · exact holds_reachedCovered0 hO hTW hty hS hP hNA hpw hEnv hbase hDr hSr hE hΓr hqs hPB hEP hpq hRr hTy
+          · exact holds_reachedCovered0 hO hTW hty hS hP hNA hpw hEnv hBd hbase hDr hSr hE hΓr hqs hPB hEP hpq hRr hTy
               hRa hL hLc hq' hsub M hG hsat
         rcases List.mem_append.mp hc with hc | hc
         swap
@@ -3582,7 +3582,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
           · subst hDr hSr hΓr
             have hM := ctx_of hty hG.1 hG.2.1 hsub hsat hbase
               (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
-              (allBodies_ok hO hqs)
+              ⟨hBd, allBodies_ok hO hqs⟩
             have hJ := inv_guardedCalls hO hTW hty hS hP hEnv rfl rfl hE hM
             exact refinedA_sound hO hTW hty hS hP hEnv hM hJ hRa (List.mem_filter.mp hc).2
       rcases List.mem_append.mp hc with hc | hc
@@ -3629,7 +3629,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       · subst hDr hSr hΓr
         have hM := ctx_of hty hG.1 hG.2.1 hsub hsat hbase
           (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
-          (allBodies_ok hO hqs)
+          ⟨hBd, allBodies_ok hO hqs⟩
         have hJ := inv_guardedCalls hO hTW hty hS hP hEnv rfl rfl hE hM
         exact closHoldClauses_sound hO hTW hty hS hP hEnv hM hJ hE hLcM hLc hG.1.2.1 hG.2.2 c hc
       rcases List.mem_append.mp hc with hc | hc
@@ -3655,7 +3655,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hc
         rcases List.mem_append.mp hu with hu | hu
         · exact hsat.2 u (hsub hu)
-        · exact holds_reachedCovered0 hO hTW hty hS hP hNA hpw hEnv hbase hDr hSr hE hΓr hqs hPB hEP hpq hRr hTy
+        · exact holds_reachedCovered0 hO hTW hty hS hP hNA hpw hEnv hBd hbase hDr hSr hE hΓr hqs hPB hEP hpq hRr hTy
             hRa hL hLc (List.of_mem_filter hu) hsub M hG hsat
       · obtain ⟨st, hst, hc⟩ := List.mem_filterMap.mp hc
         cases st <;> simp only [reduceCtorEq] at hc
@@ -3715,7 +3715,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     · subst hDr hSr hΓr
       have hM := ctx_of hty hG.1 hG.2.1 hsub hsat hbase
         (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
-        (allBodies_ok hO hqs)
+        ⟨hBd, allBodies_ok hO hqs⟩
       exact typedFn_sound hty hsat.1
         (fun st hst t ht => hsat.2 _ (hsub (clause_mem_extend hst ht)))
         (fun st hs he => hG.2.1 st hs (Or.inl he)) hM.defs hK

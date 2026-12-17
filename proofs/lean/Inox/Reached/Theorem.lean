@@ -667,6 +667,10 @@ theorem no_solutionQ_of_reachedTrAtL_nf {G : Graph} {O : Oracle} (sound : LogosS
     intro x T hx w hw'
     obtain ⟨u, hu, huT⟩ := bind_lookup _ vs bs hbs hvs x T hx
     rw [lookup_var_det hw' hu]; exact huT
+  have hBd : EnvBd (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) :=
+    fun x T hx => by
+      obtain ⟨u, hu, -⟩ := bind_lookup _ vs bs hbs hvs x T hx
+      exact ⟨u, hu⟩
   -- an expression of the plain query holds in the reading `QH`
   have hqhP : ∀ q ∈ plainQuery r, ∃ n, QH G O (programWithR (dataOf r) Rf r.equations extra fe)
       (dataOf r) (sigsR r) n (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
@@ -782,8 +786,8 @@ theorem no_solutionQ_of_reachedTrAtL_nf {G : Graph} {O : Oracle} (sound : LogosS
     htrust hapart (keeps_codes (env := Env.Env [] bs) hLk) hbase
     (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1,
       (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
-    (allBodies_ok hO hqs)
-    (fun _ h _ hsub => holds_reachedCovered hO hTW hty hS hP hNA rfl hEnv hbase rfl rfl hE rfl
+    ⟨hBd, allBodies_ok hO hqs⟩
+    (fun _ h _ hsub => holds_reachedCovered hO hTW hty hS hP hNA rfl hEnv hBd hbase rfl rfl hE rfl
         hqs hPB hEP hpq hRr hTy
         (hRa bs hbs) (hLs bs hbs) (hFs bs hbs) (hWs bs hbs)
         (lamEnvOk_of hbs hvs hLk.nodup hcore hcap) (hWvs bs hbs) hX h hsub)
@@ -807,7 +811,7 @@ theorem no_solutionQ_of_reachedTrAtL_nf {G : Graph} {O : Oracle} (sound : LogosS
         simp only [plainCheck, Bool.and_eq_false_iff, List.all_eq_false]
         exact .inr ⟨t, ht, by simpa using hpb⟩)
       rw [htr]
-      exact pev hO hty hS hP.data hpl' (fun m => call_ty' hO hty hS hP m) hpt n _ true hEnv hn _ hw
+      exact pev hO hty hS hP.data hpl' (fun m => call_ty' hO hty hS hP m) hpt n _ true hEnv hBd hn _ hw
         hcalls (fun _ => hpcalls) hvars
     · obtain ⟨-, q', hq'⟩ := query_ty_of_check hD hF q (List.mem_filter.mpr ⟨hq, hqi⟩)
       rw [htr, tr_of_q hq']
@@ -1436,6 +1440,11 @@ theorem bind_lookup_val : ∀ (ps : List (Id × Ty)) (vs : List Value) (bs : Lis
       exact ⟨w, by
         simp only [env_vars] at hw ⊢
         rw [lookup_var, dite_eq_right_of_eq_false (eq_false hxy)]; exact hw⟩
+
+/-- The variables bound to values have values. -/
+theorem envBd_of_bind {ps : List (Id × Ty)} {vs : List Value} {bs : List Binding}
+    (h : bind_all (ps.map Prod.fst) vs = .Ok bs) : EnvBd ps (Env.Env [] bs) :=
+  bind_lookup_val ps vs bs h
 
 /-- The closure in `env` of the body of the equation `e` is of the type of the code of its lambda,
 its first parameter, and where the code has a value in `env`, as a variable of the query, that

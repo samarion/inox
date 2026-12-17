@@ -17,26 +17,6 @@ open Inox.Semantics Inox.FMono
 
 set_option linter.unusedSectionVars false
 
-/-- The expressions whose evaluation can't get stuck where their operands have values of their
-types: no division, remainder or modulo, selector, call, application or assumption, and equalities
-only at the types whose values the semantics compares (`EqTy`, where `tyE` gives the type of the
-operands in `Γ`). The operations on sets and maps compare their elements and keys, and are left out
-with the rest. -/
-def safeB (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
-  | .Variable _ | .IntegerLiteral _ | .BooleanLiteral _ | .BVLiteral _ _ _ | .StringLiteral _
-  | .FractionLiteral _ _ => true
-  | .Equals a b => safeB D S Γ a && safeB D S Γ b && eqTyCheck D (tyE D S Γ a)
-  | .Implies a b | .Plus a b | .Minus a b | .Times a b | .LessThan a b
-  | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b | .StringConcat a b | .BVAnd a b
-  | .BVOr a b | .BVXor a b | .BVShiftLeft a b | .BVAShiftRight a b | .BVLShiftRight a b =>
-    safeB D S Γ a && safeB D S Γ b
-  | .IfExpr c a b | .SubString c a b => safeB D S Γ c && safeB D S Γ a && safeB D S Γ b
-  | .Not a | .UMinus a | .BVNot a | .StringLength a | .IsConstructor a _ | .TupleSelect a _
-  | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVUnsignedToSigned a | .BVSignedToUnsigned a
-  | .BVToInt a | .IntToBV _ _ a => safeB D S Γ a
-  | .And es | .Or es | .Tuple es | .ADT _ _ es => es.all (safeB D S Γ)
-  | _ => false
-
 /-- Destructure a value of a type of the bridge of numbers, Booleans or bit vectors. -/
 macro "vd " h:ident : tactic => `(tactic| first
   | (obtain ⟨_, hv⟩ := hasV_int $h; subst hv)
