@@ -78,6 +78,20 @@ noncomputable def decArgs (cd : Ty → Value → Int) : List Bool → List Value
 taken: the type of its function values. -/
 def Link.dTy (L : Link) (R : InputRead) (g : Id) : Ty := (L.appTy R g).getD .UnitType
 
+open Classical in
+/-- The codes of the link: a dispatcher `h` takes the codes of function values made at a type
+with the erasure of its type (`dTy`); the fields of a constructor are of the kinds of the
+signature. -/
+noncomputable def linkCT (cd : Ty → Value → Int) (R : InputRead) (L : Link) : DCodes where
+  ct h j := decide (∃ T v, erase T = erase (L.dTy R h) ∧ cd T v = j)
+  fk c := ((L.sig R).kinds c).map (·.2.2)
+  plain := false
+
+theorem linkCT_ct {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id} {T : Ty}
+    (hT : erase T = erase (L.dTy R h)) (v : Value) : (linkCT cd R L).ct h (cd T v) = true := by
+  simp only [linkCT, decide_eq_true_eq]
+  exact ⟨T, v, hT, rfl⟩
+
 /-- The type at which the code of the function value of the variable `x` of the input is taken:
 that of its dispatcher. -/
 def Link.xCodeTy (L : Link) (R : InputRead) (x : Id) : Ty :=
@@ -3332,7 +3346,26 @@ theorem rrOk_link {O : Oracle} {R : InputRead} (hCB : CodesBehT O R.program cd) 
 
 /-- The applications of the function values of the codes have the values that the graph gives
 them. -/
+theorem kindOfTy_simple : ∀ U : Ty,
+    kindOfTy U = .int ∨ kindOfTy U = .real ∨ kindOfTy U = .any ∨ kindOfTy U = .prim
+  | .RefinementType _ T _ => by simpa only [kindOfTy] using kindOfTy_simple T
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .TupleType _
+  | .SetType _ | .BagType _ | .MapType _ _ | .FunctionType _ _ | .ADTType _ _ | .PropType
+  | .PiType _ _ | .SigmaType _ _ => by simp [kindOfTy]
+
+/-- `VK` at the kind of a result of function values holds at any codes of the dispatchers. -/
+theorem vk_resKind {K : Id → Option Id} {C : Codes} {CT : DCodes} {τ : List (Id × Id)} {U : Ty}
+    {v v' : Value} (h : VK K C (resKind τ U) v v') : VK K C (resKind τ U) v v' CT := by
+  unfold resKind at h ⊢
+  cases hw : wrapTy τ U with
+  | some c => simp only [hw] at h ⊢; exact h
+  | none =>
+    simp only [hw] at h ⊢
+    rcases kindOfTy_simple U with hk | hk | hk | hk <;> rw [hk] at h ⊢ <;> exact h
+
 theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) (hCB : CodesBehT O R.program cd) {r : TermSteps} {L : Link}
+    {CT : DCodes} (hCT : CT = DCodes.all ∨ CT = linkCT cd R L)
     (hdm : dataMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.μ = true)
     (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true)
     (hψr : ∀ p ∈ L.ψr, rappCheck R r L p.1 p.2 = true)
@@ -3342,13 +3375,14 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
     ∀ g' ks k, (L.sig R).apps g' = some (ks, k) → ∀ w, CodeTy O R L g' w →
       ∀ j B, (codesT cd) j = some B → B w → ∀ xs xs',
         Has (L.sig R).kinds (CodeTy O R L) (.tuple ks)
-        (.TupleV xs) → VKs (L.sig R).ctors (codesT cd) ks xs xs' → ∀ fuel v,
+        (.TupleV xs) → VKs (L.sig R).ctors (codesT cd) ks xs xs' CT → ∀ fuel v,
           fapply noGraph O R.program fuel w xs = .Ok v →
             Has (L.sig R).kinds (CodeTy O R L) k v ∧
-            ∃ v', VK (L.sig R).ctors (codesT cd) k v v' ∧ ∃ gg,
+            ∃ v', VK (L.sig R).ctors (codesT cd) k v v' CT ∧ ∃ gg,
               appGraph cd O R L (codesT cd) g' = some gg ∧
                 gg (.IntV j :: xs') = .Ok v' := by
   intro g' ks k hk w ⟨T, hT, hw⟩ j B hj hbj xs xs' hxs hvr fuel v hv
+  replace hvr := vks_all hvr
   have hk' : (L.appTy R g').bind (fun T => (funKinds L.τ L.fg (L.cg R) T).map fun (ks, k) =>
       (ks, ((L.resCode g').map LK.code).getD k)) = some (ks, k) := hk
   rw [hT] at hk'
@@ -3361,7 +3395,7 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
       (∀ T ∈ Ts, ArgL (L.plainSorts R) (L.instTargs R) L.τ T) →
       (∃ s, resOk (dataOf r) L.μ L.τ U s = true) →
       Has (L.sig R).kinds (CodeTy O R L) k v ∧
-        ∃ v', VK (L.sig R).ctors (codesT cd) k v v' ∧ ∃ gg,
+        ∃ v', VK (L.sig R).ctors (codesT cd) k v v' CT ∧ ∃ gg,
           appGraph cd O R L (codesT cd) g' = some gg ∧ gg (.IntV j :: xs') = .Ok v' := by
     intro Ts U hTU hrc hS hTs ⟨s, hU⟩
     subst hTU
@@ -3374,7 +3408,7 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
     obtain ⟨hk1, hk2⟩ := resOk_vk (K := (L.sig R).ctors) (C := (codesT cd))
       (T := (L.sig R).kinds)
       (Cd := CodeTy O R L) hdm (codesT_code _) hU hr
-    exact ⟨hk1, _, hk2, appFun cd O R (L.sig R).ctors (codesT cd) L.τ L.fg (L.cg R) Ts U,
+    exact ⟨hk1, _, vk_resKind hk2, appFun cd O R (L.sig R).ctors (codesT cd) L.τ L.fg (L.cg R) Ts U,
       by simp only [appGraph, hT], appFun_app hO hK hj hbj (fun _ hx => cloFree_wrap hS hTs hx)
         (det_codesT hO hCB hj hbj (ptypes_args hO hTW hw.1 hxs1) hv) hvr
           (args_of_ofTy hxs1 fun T h => argL_isFnTy (hTs T h)) hv hr⟩
@@ -3388,7 +3422,7 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
       R.extEq = false → intOrBool (baseTy U) = true →
       (∃ s, resOk (dataOf r) L.μ L.τ U s = true) →
       Has (L.sig R).kinds (CodeTy O R L) k v ∧
-        ∃ v', VK (L.sig R).ctors (codesT cd) k v v' ∧ ∃ gg,
+        ∃ v', VK (L.sig R).ctors (codesT cd) k v v' CT ∧ ∃ gg,
           appGraph cd O R L (codesT cd) g' = some gg ∧ gg (.IntV j :: xs') = .Ok v' := by
     intro Ts U hTU hrc hS hTs hext hUb ⟨s, hU⟩
     subst hTU
@@ -3405,7 +3439,7 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
     obtain ⟨hk1, hk2⟩ := resOk_vk (K := (L.sig R).ctors) (C := (codesT cd))
       (T := (L.sig R).kinds)
       (Cd := CodeTy O R L) hdm (codesT_code _) hU hr
-    refine ⟨hk1, _, hk2, appFun cd O R (L.sig R).ctors (codesT cd) L.τ L.fg (L.cg R) Ts U,
+    refine ⟨hk1, _, vk_resKind hk2, appFun cd O R (L.sig R).ctors (codesT cd) L.τ L.fg (L.cg R) Ts U,
       by simp only [appGraph, hT], appFun_app_same hO hR hK (hSm hext) hj hbj
         (fun T0 hT0 => ?_) hvr hxa.2 hv hr hsc⟩
     rcases hTs T0 hT0 with ha | hf | hf
@@ -3471,9 +3505,16 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
         refine ⟨_, hgT0, ⟨ps, b, e, rfl, hpt⟩, fun ys hys qa hqa n r' ha => ⟨?_, fun _ => ?_⟩⟩
         · exact hin.2 ys (args_ofTy hys) qa hqa n r' ha
         · cases U1 <;> simp [intOrBool] at hc2 <;> trivial
-      refine ⟨.code hcd, _, .code (codesT_eq _ (.FunctionType Ts1 U1) _) ⟨_, rfl⟩,
+      have hvr0 : VR (L.sig R).ctors (codesT cd) (.ClosureV ps b e)
+          (.IntV (cd (.FunctionType Ts1 U1) (.ClosureV ps b e))) :=
+        .code (codesT_eq _ (.FunctionType Ts1 U1) _) ⟨_, rfl⟩
+      refine ⟨.code hcd, .IntV (cd (.FunctionType Ts1 U1) (.ClosureV ps b e)), ?_,
         appFun cd O R (L.sig R).ctors (codesT cd) L.τ L.fg (L.cg R) Ts (.FunctionType Ts1 U1),
         by simp only [appGraph, hT], ?_⟩
+      · rcases hCT with rfl | rfl
+        · exact hvr0
+        · exact vk_code.mpr ⟨hvr0, .inr (.code fun _ _ _ j' _ hj' => by
+            rw [← Value.IntV.inj hj']; exact linkCT_ct (by simp [Link.dTy, hgT0]) _)⟩
       rw [appFun_app hO hK hj hbj (fun _ hx => cloFree_wrap hS hTs hx) (det_codesT hO hCB hj hbj (ptypes_args hO hTW hw.1 hxs1) hv) hvr
         (args_of_ofTy hxs1 fun T h => argL_isFnTy (hTs T h)) hv .fn]
       simp [lowerIn, wrapTy, lowerT, lowerV]
@@ -5664,20 +5705,6 @@ theorem has_fnSort {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
       exact ⟨_, hgT, hw⟩
     · cases hty
   | _ => simp at hk
-
-open Classical in
-/-- The codes of the link: a dispatcher `h` takes the codes of function values made at a type
-with the erasure of its type (`dTy`); the fields of a constructor are of the kinds of the
-signature. -/
-noncomputable def linkCT (cd : Ty → Value → Int) (R : InputRead) (L : Link) : DCodes where
-  ct h j := decide (∃ T v, erase T = erase (L.dTy R h) ∧ cd T v = j)
-  fk c := ((L.sig R).kinds c).map (·.2.2)
-  plain := false
-
-theorem linkCT_ct {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id} {T : Ty}
-    (hT : erase T = erase (L.dTy R h)) (v : Value) : (linkCT cd R L).ct h (cd T v) = true := by
-  simp only [linkCT, decide_eq_true_eq]
-  exact ⟨T, v, hT, rfl⟩
 
 /-- A function value is lowered to its code at its type of function values. -/
 theorem lowerT_arrow {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
@@ -7977,7 +8004,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       exact (fpCheck_spec (hfpc _ hq)).2.2.2.2.2.2.2 e he rfl
   -- the applications of the function values of the codes have the values that the graph
   -- gives them
-  have hApp := app_link (cd := cd) hO hTW @hCB hdm hψ hψr hgtc hwac hRsp
+  have hApp := app_link (cd := cd) (CT := DCodes.all) hO hTW @hCB (.inl rfl) hdm hψ hψr hgtc hwac hRsp
     (fun hext _ _ _ _ h => same_of_lamCode (by simp [IsExt, InputRead.program, hext]) h) hC.ctorInj
   -- the values of the input of sorts that the values of the query of their datatypes are
   -- lowered from
