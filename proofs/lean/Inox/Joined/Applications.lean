@@ -105,11 +105,16 @@ def Link.laFlags (L : Link) (as : List (Id × Id)) : List Bool :=
   as.map fun p => (L.ψ.lookup p.1).isSome
 
 
+/-- The type at which the function values of the witness `y` are coded: the type of the
+parameter it witnesses (`wkeys`). -/
+def Link.witCodeTy (L : Link) (R : InputRead) (y : Id) : Ty :=
+  ((L.wkeys R).lookup y).getD .UnitType
+
 /-- The value of a witness of a quantifier of the integers: the witness `AW`, or `0`. -/
 noncomputable def awVal (cd : Ty → Value → Int) (R : InputRead) (L : Link) (AW : List (Id × Value))
     (y : Id) : Value :=
   match AW.lookup y with
-  | some v => lowerV (cd .UnitType) (L.sig R).ctors v
+  | some v => lowerV (cd (L.witCodeTy R y)) (L.sig R).ctors v
   | none => .IntV 0
 
 /-- The value that the query gives to the variable `p.2` that stands for the variable `p.1` that a
@@ -134,7 +139,7 @@ noncomputable def queryVal (cd : Ty → Value → Int) (R : InputRead) (r : Term
       else lowerQ R.ctors R.sorts cd (L.sig R).ctors L.τ L.τs (L.elemData R) L.μ T v
     | _, _ => .UnitV
   | none => match AW.lookup y with
-    | some v => lowerV (cd .UnitType) (L.sig R).ctors v
+    | some v => lowerV (cd (L.witCodeTy R y)) (L.sig R).ctors v
     | none => match (L.wkeys R).lookup y with
       | some .IntegerType => .IntV 0
       | some (.TupleType Ts) => dfltT (.TupleType Ts)
@@ -6881,7 +6886,7 @@ private theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L 
     | some v =>
       obtain ⟨T', hT', hw⟩ := hAWty (y, v) (Inox.Lowered.mem_of_lookup hA)
       rw [lookup_nodup hnd' hT'] at hc
-      exact (awit_vh (cd := cd .UnitType) (C := codesT cd) hO hTW hdm hRCw (codesT_code cd .UnitType) hw hc).2.1
+      exact (awit_vh (cd := cd (L.witCodeTy R _)) (C := codesT cd) hO hTW hdm hRCw (codesT_code cd _) hw hc).2.1
     | none =>
       cases hK : (L.wkeys R).lookup y with
       | none =>
@@ -7095,7 +7100,7 @@ private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L
     | some v =>
       obtain ⟨T', hT', hw⟩ := hAWty (y, v) (Inox.Lowered.mem_of_lookup hA)
       rw [lookup_nodup hnd' hT'] at hc
-      obtain ⟨-, -, hft⟩ := awit_vh (cd := cd .UnitType) (C := codesT cd) hO hTW hdm hRCw (codesT_code cd .UnitType) hw hc
+      obtain ⟨-, -, hft⟩ := awit_vh (cd := cd (L.witCodeTy R _)) (C := codesT cd) hO hTW hdm hRCw (codesT_code cd _) hw hc
       rcases hft with hft | ⟨rfl, hw', hlv⟩ | ⟨rfl, ps, b, e, rfl⟩
       · obtain ⟨E, ht⟩ := awit_has hO hTW hw
         show O.has_type (programWithR (dataOf r) (L0.refinements R) r.equations
@@ -7107,7 +7112,7 @@ private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L
           (by rw [resolve_awit hO _ hw (fun Ts h => by subst h; simp [fieldTyOk] at hft)
                 (by rintro (⟨_, _, rfl⟩ | ⟨_, _, rfl⟩) <;> simp [fieldTyOk] at hft)]
               exact hft) _ (lowerV_low _ _ _ _)
-      · show O.has_type _ _ (lowerV (cd .UnitType) (L.sig R).ctors v) _ = true
+      · show O.has_type _ _ (lowerV (cd (L.witCodeTy R _)) (L.sig R).ctors v) _ = true
         rw [hlv]
         exact witV_has_type hO hTQ hw'
       · simp only [lowerV]
@@ -8980,7 +8985,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       have hft' := funTyped_of_has_type hO hTW hft (has_type_closed hO hTW hcl hb)
       have hte : tyEnv (baseTy T0) (R.bindsOf vs) = [] := by simp [tyEnv, hcl]
       rw [hte]
-      refine ⟨v, .UnitType, ?_, hft'⟩
+      refine ⟨v, L.witCodeTy R y', ?_, hft'⟩
       have hclo : ∃ qs b e, v = .ClosureV qs b e := by
         revert hft'
         cases baseTy T0 <;> simp only [FunTypedE, false_imp_iff, imp_false, not_false_eq_true]
@@ -9073,7 +9078,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       have hc := hvars _ hy1
       simp only [hpre, lookup_nodup hnd' hT] at hc
       exact ⟨_, by simpa only [env_vars] using hl,
-        (awit_vh (cd := cd .UnitType) (C := codesT cd) hO hTW hdm hRCw (codesT_code cd .UnitType) hwv hc).1,
+        (awit_vh (cd := cd (L.witCodeTy R p.1)) (C := codesT cd) hO hTW hdm hRCw (codesT_code cd (L.witCodeTy R p.1)) hwv hc).1,
         .inl rfl⟩
     -- an expression of the query whose substitution of the lambdas holds, holds
     have hσX : ∀ bsX : List Binding, (∀ y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map
