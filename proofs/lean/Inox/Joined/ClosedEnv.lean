@@ -729,7 +729,7 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
         rcases hz with hz | hz
         · left; have := bIds_bind_all hb; simp only [bIds] at this; rw [this]; exact hz
         · right; exact hx z hz
-      have h2 := fE_has_type (E := E) (P := P) hx' (cl_pi_res hT) r
+      have h2 := fE_has_type (lvl := lvl) (E := E) (P := P) hx' (cl_pi_res hT) r
       simp only [List.append_assoc] at h2
       rw [h2]
     · simp [hb]

@@ -397,7 +397,7 @@ theorem extRespects_of_oracle {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : 
     ExtRespects O P where
   ext_equal a a' b b' ha hb hdet :=
     ⟨hO.det_answer (hWF a a' b b' ha hb hdet),
-     (qe_eq hTW.respecting (.ext_equal ha lvl hb)).symm⟩
+     (qe_eq hTW.respecting (.ext_equal ha hb)).symm⟩
 
 /-- Derives `ExtRespects O P` from `O.Sound`, `O.TypingWF PW`, and `QEquiv.SQ`-invariance of
 `O.WF`. -/
@@ -405,7 +405,7 @@ theorem extRespects_of_sq {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.Ty
     {P : Program} (hSQ : ∀ q q', SQ q q' → O.WF q → O.WF q') :
     ExtRespects O P :=
   extRespects_of_oracle hO hTW fun a a' b b' ha hb hdet =>
-    hSQ _ _ (.inr (.step (.ext_equal ha lvl hb))) ⟨_, hdet⟩
+    hSQ _ _ (.inr (.step (.ext_equal ha hb))) ⟨_, hdet⟩
 
 private theorem forall_true_env_raw {ps qs : List Param} {e1 e2 : Env}
     (h : EV (.PropV (.Forall ps (.BooleanLiteral true)) e1)

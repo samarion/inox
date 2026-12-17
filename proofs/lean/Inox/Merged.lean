@@ -414,7 +414,7 @@ theorem simples_wf {Q : Program} :
     | nil => wf_leaf
     | cons v rest =>
       have w1 := simple_wf (lvl := lvl) (Q := Q) t h.1 env v
-      have w2 := simples_wf (Q := Q) ts h.2 env rest
+      have w2 := simples_wf (lvl := lvl) (Q := Q) ts h.2 env rest
       wf_of [w1, w2]
 end
 
@@ -578,7 +578,7 @@ variable {O : Oracle} {fs : List FunDef} {cs : List Constructor} {ss : List ADTS
   {n : Int}
 
 /-- What `P` evaluates first-order expressions to at fuel `m`, `P'` does too. -/
-def SimAt (O : Oracle) (P P' : Program) (lvl : Int) lvl (m : Int) : Prop :=
+def SimAt (O : Oracle) (P P' : Program) (lvl : Int) (m : Int) : Prop :=
   ∀ e, fo e = true → ∀ tys vs vs', (∀ x, Sim (lookup_var vs x) (lookup_var vs' x)) →
     Sim (eval O P (.Guarded lvl) m (.Env tys vs) e) (eval O P' (.Guarded lvl) m (.Env tys vs') e)
 

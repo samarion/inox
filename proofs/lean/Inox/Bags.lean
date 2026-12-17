@@ -286,7 +286,7 @@ theorem same_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.
     intro fuel tps' tenv hf
     have e1 := fun tenv' => get_eval (lvl := lvl) hO hN hP (ha k hk) (fuel - 1) [Ty.TypeParameter N.T] tenv'
       (by omega)
-    have e2 := fun tenv' => get_eval hO hN hP (hb k hk) (fuel - 1) [Ty.TypeParameter N.T] tenv'
+    have e2 := fun tenv' => get_eval (lvl := lvl) hO hN hP (hb k hk) (fuel - 1) [Ty.TypeParameter N.T] tenv'
       (by omega)
     cases P with
     | Program fs cs ss is eqm _ =>
@@ -337,7 +337,7 @@ theorem equal_call {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N
     intro fuel hf
     have e1 := fun tenv' => same_eval (lvl := lvl) hO hN hP hE hk1 hk2 hc ha hb sa (fuel - 1)
       [Ty.TypeParameter N.T] tenv' (by omega)
-    have e2 := fun tenv' => same_eval hO hN hP hE hk1 hk2 hc ha hb sb (fuel - 1)
+    have e2 := fun tenv' => same_eval (lvl := lvl) hO hN hP hE hk1 hk2 hc ha hb sb (fuel - 1)
       [Ty.TypeParameter N.T] tenv' (by omega)
     cases P with
     | Program fs cs ss is eqm _ =>

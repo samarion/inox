@@ -32,17 +32,17 @@ open Inox.Semantics Inox.FMono
 
 /-- The questions whether `e` holds and whether it fails in `env` are determined, as `r` and
 `!r`. -/
-def TD (O : Oracle) (P : Program) lvl (lvl : Int) (env : Env) (e : Expr) (r : Bool) : Prop :=
+def TD (O : Oracle) (P : Program) (lvl : Int) (env : Env) (e : Expr) (r : Bool) : Prop :=
   O.DetC QEquiv.SQ (.holds P lvl env e) r ∧ O.DetC QEquiv.SQ (.fails P lvl env e) (!r)
 
 /-- The questions whether the proposition `t` of the environment `env` holds and whether it fails
 are determined, as `r` and `!r`. -/
-def PD (O : Oracle) (P : Program) lvl (lvl : Int) (env : Env) (t : Expr) (r : Bool) : Prop :=
+def PD (O : Oracle) (P : Program) (lvl : Int) (env : Env) (t : Expr) (r : Bool) : Prop :=
   O.DetC QEquiv.SQ (.prop_holds P lvl env t) r ∧ O.DetC QEquiv.SQ (.prop_fails P lvl env t) (!r)
 
 /-- The value `v` holds as `r` and fails as `!r`, with all answers that agree with
 determination. -/
-def VD (O : Oracle) (P : Program) lvl (lvl : Int) (v : Value) (r : Bool) : Prop :=
+def VD (O : Oracle) (P : Program) (lvl : Int) (v : Value) (r : Bool) : Prop :=
   ∀ qa, O.ConsistentC qa → value_holds_with O qa P lvl v = r ∧ value_fails_with O qa P lvl v = !r
 
 section

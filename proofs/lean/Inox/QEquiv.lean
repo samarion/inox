@@ -708,12 +708,12 @@ theorem rhs_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Value
     simp only [decide_eq_true_eq] at hab; subst hab
     simp only [Oracle.rhsWith, env_types]
     split
-    · exact qe_eq hqa (.has_type hv lvl (envm_refl_type _ _))
+    · exact qe_eq hqa (.has_type hv (envm_refl_type _ _))
     · apply eqv_elim _ _ hv <;> intros <;> rfl
   case RefinementType.RefinementType x a p y b q =>
     obtain ⟨h1, h2⟩ := G.join_iff.1 hG
     simp only [Oracle.rhsWith, env_bind]
-    rw [qe_eq hqa (.has_type hv lvl ⟨tys, v1, v2, rho, rfl, rfl, h1⟩),
+    rw [qe_eq hqa (.has_type hv ⟨tys, v1, v2, rho, rfl, rfl, h1⟩),
       qe_eq hqa (.holds ⟨tys, _, _, _, rfl, rfl, h2.cons x y hv⟩)]
   case BVType.BVType a b c d =>
     obtain ⟨h1, h2⟩ := G.join_iff.1 hG
@@ -728,7 +728,7 @@ theorem rhs_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Value
   case TupleType.TupleType ts us =>
     apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
     case scalar => scalar_tac
-    case tuple vs ws hvs => exact qe_eq hqa (.have_types hvs lvl ⟨tys, v1, v2, rho, rfl, rfl, hG⟩)
+    case tuple vs ws hvs => exact qe_eq hqa (.have_types hvs ⟨tys, v1, v2, rho, rfl, rfl, hG⟩)
   case SetType.SetType a b =>
     obtain ⟨ps, hps, -⟩ := id hG
     have e : erase (O.resolve (env_types (.Env tys v1)) a) =
@@ -736,7 +736,7 @@ theorem rhs_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Value
     apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
     case scalar => scalar_tac
     case set bt bu xs ys hb hxs =>
-      rw [e, qe_eq hqa (.all_have_type hxs lvl ⟨tys, v1, v2, rho, rfl, rfl, hG⟩)]
+      rw [e, qe_eq hqa (.all_have_type hxs ⟨tys, v1, v2, rho, rfl, rfl, hG⟩)]
       rw [Bool.eq_iff_iff]
       simp only [Bool.and_eq_true, decide_eq_true_eq, distinct_eq' hR P hxs, hb]
   case BagType.BagType a b =>
@@ -746,7 +746,7 @@ theorem rhs_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Value
     apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
     case scalar => scalar_tac
     case bag bt bu xs ys hb hxs =>
-      rw [e, qe_eq hqa (.bag_has_type hxs lvl ⟨tys, v1, v2, rho, rfl, rfl, hG⟩)]
+      rw [e, qe_eq hqa (.bag_has_type hxs ⟨tys, v1, v2, rho, rfl, rfl, hG⟩)]
       rw [Bool.eq_iff_iff]
       simp only [Bool.and_eq_true, decide_eq_true_eq, distinct_eq' hR P (bag_elems_ev hxs), hb]
   case MapType.MapType a c b d =>
@@ -760,8 +760,8 @@ theorem rhs_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Value
     apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
     case scalar => scalar_tac
     case map kt vt kt2 vt2 xs ys dd de hk hvt hxs hd =>
-      rw [e1, e2, qe_eq hqa (.has_type hd lvl ⟨tys, v1, v2, rho, rfl, rfl, h2⟩),
-        qe_eq hqa (.map_has_type hxs lvl ⟨tys, v1, v2, rho, rfl, rfl, hG0⟩)]
+      rw [e1, e2, qe_eq hqa (.has_type hd ⟨tys, v1, v2, rho, rfl, rfl, h2⟩),
+        qe_eq hqa (.map_has_type hxs ⟨tys, v1, v2, rho, rfl, rfl, hG0⟩)]
       rw [Bool.eq_iff_iff]
       simp only [Bool.and_eq_true, decide_eq_true_eq, distinct_eq' hR P (map_keys_ev hxs), hk, hvt]
   case FunctionType.FunctionType ts a us b =>
@@ -777,8 +777,8 @@ theorem rhs_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Value
           erase_all (O.resolve_all (env_types (.Env ctys vars2)) (param_types ps2)) :=
         closure_params hO ctys hj
       rw [ec, e1,
-        qe_eq hqa (.function_has_type hv' lvl ⟨tys, v1, v2, rho, rfl, rfl, hG0⟩),
-        qe_eq hqa (.function_terminates hv' lvl ⟨tys, v1, v2, rho, rfl, rfl, h1⟩)]
+        qe_eq hqa (.function_has_type hv' ⟨tys, v1, v2, rho, rfl, rfl, hG0⟩),
+        qe_eq hqa (.function_terminates hv' ⟨tys, v1, v2, rho, rfl, rfl, h1⟩)]
   case PiType.PiType ps1 a ps2 b =>
     obtain ⟨h1, -⟩ := G.join_iff.1 hG
     obtain ⟨_, hp1, -⟩ := id h1
@@ -792,13 +792,13 @@ theorem rhs_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Value
           erase_all (O.resolve_all (env_types (.Env ctys vars2)) (param_types qs2)) :=
         closure_params hO ctys hj
       rw [ec, e1,
-        qe_eq hqa (.pi_has_type hv' lvl ⟨tys, v1, v2, rho, rfl, rfl, hG0⟩),
-        qe_eq hqa (.pi_terminates hv' lvl ⟨tys, v1, v2, rho, rfl, rfl, h1⟩)]
+        qe_eq hqa (.pi_has_type hv' ⟨tys, v1, v2, rho, rfl, rfl, hG0⟩),
+        qe_eq hqa (.pi_terminates hv' ⟨tys, v1, v2, rho, rfl, rfl, h1⟩)]
   case SigmaType.SigmaType ps1 a ps2 b =>
     apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
     case scalar => scalar_tac
     case tuple vs ws hvs =>
-      exact qe_eq hqa (.sigma_has_type hvs lvl ⟨tys, v1, v2, rho, rfl, rfl, hG0⟩)
+      exact qe_eq hqa (.sigma_has_type hvs ⟨tys, v1, v2, rho, rfl, rfl, hG0⟩)
   case ADTType.ADTType a ts b us =>
     obtain ⟨h1, h2⟩ := G.join_iff.1 hG
     obtain ⟨e1, -⟩ := G.pairs_if.1 h1
@@ -814,7 +814,7 @@ theorem rhs_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Value
             (.Env (bind_types tparams ts (env_types (.Env tys v1))) []) vs fields) =
           qa (.params_have_types (.Program n cs ss fs eq ft) lvl
             (.Env (bind_types tparams ts (env_types (.Env tys v2))) []) ws fields) :=
-        fun _ _ => qe_eq hqa (.params_have_types hvs lvl (envm_refl_params _ _))
+        fun _ _ => qe_eq hqa (.params_have_types hvs (envm_refl_params _ _))
       have hinv : ∀ f, qa (.invariant_holds (.Program n cs ss fs eq ft) lvl f ts
           (env_types (.Env tys v1)) (.ADTV c tps vs)) = qa (.invariant_holds
           (.Program n cs ss fs eq ft) lvl f ts (env_types (.Env tys v2)) (.ADTV c tps ws)) :=
@@ -891,8 +891,8 @@ theorem rhs_bag_has_type {P : Program} {e1 e2 : Env} {xs ys : List BagEntry} {t 
       simp only [bag_cons, Bool.and_eq_true, decide_eq_true_eq] at hv
       obtain ⟨⟨rfl, hab⟩, hrest⟩ := hv
       simp only [Oracle.rhsWith]
-      rw [qe_eq hqa (.has_type hab lvl ⟨tys, v1, v2, rho, rfl, rfl, hG⟩),
-        qe_eq hqa (.bag_has_type hrest lvl ⟨tys, v1, v2, rho, rfl, rfl, hG⟩)]
+      rw [qe_eq hqa (.has_type hab ⟨tys, v1, v2, rho, rfl, rfl, hG⟩),
+        qe_eq hqa (.bag_has_type hrest ⟨tys, v1, v2, rho, rfl, rfl, hG⟩)]
 
 omit hR in
 theorem rhs_map_has_type {P : Program} {e1 e2 : Env} {xs ys : List MapEntry} {t u t' u' : Ty}
@@ -916,9 +916,9 @@ theorem rhs_map_has_type {P : Program} {e1 e2 : Env} {xs ys : List MapEntry} {t 
       simp only [map_cons, Bool.and_eq_true] at hv
       obtain ⟨⟨hk, hab⟩, hrest⟩ := hv
       simp only [Oracle.rhsWith]
-      rw [qe_eq hqa (.has_type hk lvl ⟨tys, v1, v2, rho, rfl, rfl, h1⟩),
-        qe_eq hqa (.has_type hab lvl ⟨tys, v1, v2, rho, rfl, rfl, h2⟩),
-        qe_eq hqa (.map_has_type hrest lvl ⟨tys, v1, v2, rho, rfl, rfl, hG0⟩)]
+      rw [qe_eq hqa (.has_type hk ⟨tys, v1, v2, rho, rfl, rfl, h1⟩),
+        qe_eq hqa (.has_type hab ⟨tys, v1, v2, rho, rfl, rfl, h2⟩),
+        qe_eq hqa (.map_has_type hrest ⟨tys, v1, v2, rho, rfl, rfl, hG0⟩)]
 
 omit hR in
 theorem rhs_sigma_has_type {P : Program} {e1 e2 : Env} {vs ws : List Value} {ps qs : List Param}
@@ -970,11 +970,11 @@ theorem rhs_has_shape (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Valu
     simp only [decide_eq_true_eq] at hab; subst hab
     simp only [Oracle.rhsWith, env_types]
     split
-    · exact qe_eq hqa (.has_shape hv lvl (senv_refl_type _ _ _ _))
+    · exact qe_eq hqa (.has_shape hv (senv_refl_type _ _ _ _))
     · apply eqv_elim _ _ hv <;> intros <;> rfl
   case RefinementType.RefinementType x a p y b q =>
     obtain ⟨_, _, h1, -, -⟩ := join_some hm
-    exact qe_eq hqa (.has_shape hv lvl ⟨tys, v1, v2, rho, _, rfl, rfl, h1⟩)
+    exact qe_eq hqa (.has_shape hv ⟨tys, v1, v2, rho, _, rfl, rfl, h1⟩)
   case BVType.BVType a b c d =>
     obtain ⟨_, _, h1, h2, -⟩ := join_some hm
     obtain ⟨e1, -⟩ := pairs_if_some h1; obtain ⟨e2, -⟩ := pairs_if_some h2
@@ -988,19 +988,19 @@ theorem rhs_has_shape (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Valu
   case TupleType.TupleType ts us =>
     apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
     case scalar => scalar_tac
-    case tuple vs ws hvs => exact qe_eq hqa (.have_shapes hvs lvl ⟨tys, v1, v2, rho, _, rfl, rfl, hm⟩)
+    case tuple vs ws hvs => exact qe_eq hqa (.have_shapes hvs ⟨tys, v1, v2, rho, _, rfl, rfl, hm⟩)
   case SetType.SetType a b =>
     apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
     case scalar => scalar_tac
     case set bt bu xs ys hb hxs =>
-      rw [qe_eq hqa (.all_have_shape hxs lvl ⟨tys, v1, v2, rho, _, rfl, rfl, hm⟩)]
+      rw [qe_eq hqa (.all_have_shape hxs ⟨tys, v1, v2, rho, _, rfl, rfl, hm⟩)]
       rw [Bool.eq_iff_iff]
       simp only [Bool.and_eq_true, decide_eq_true_eq, distinct_eq' hR P hxs]
   case BagType.BagType a b =>
     apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
     case scalar => scalar_tac
     case bag bt bu xs ys hb hxs =>
-      rw [qe_eq hqa (.bag_has_shape hxs lvl ⟨tys, v1, v2, rho, _, rfl, rfl, hm⟩)]
+      rw [qe_eq hqa (.bag_has_shape hxs ⟨tys, v1, v2, rho, _, rfl, rfl, hm⟩)]
       rw [Bool.eq_iff_iff]
       simp only [Bool.and_eq_true, decide_eq_true_eq, distinct_eq' hR P (bag_elems_ev hxs)]
   case MapType.MapType a c b d =>
@@ -1008,8 +1008,8 @@ theorem rhs_has_shape (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Valu
     apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
     case scalar => scalar_tac
     case map kt vt kt2 vt2 xs ys dd de hk hvt hxs hd =>
-      rw [qe_eq hqa (.has_shape hd lvl ⟨tys, v1, v2, rho, _, rfl, rfl, h2⟩),
-        qe_eq hqa (.map_has_shape hxs lvl ⟨tys, v1, v2, rho, _, rfl, rfl, hm0⟩)]
+      rw [qe_eq hqa (.has_shape hd ⟨tys, v1, v2, rho, _, rfl, rfl, h2⟩),
+        qe_eq hqa (.map_has_shape hxs ⟨tys, v1, v2, rho, _, rfl, rfl, hm0⟩)]
       rw [Bool.eq_iff_iff]
       simp only [Bool.and_eq_true, decide_eq_true_eq, distinct_eq' hR P (map_keys_ev hxs)]
   case FunctionType.FunctionType ts a us b =>
@@ -1023,7 +1023,7 @@ theorem rhs_has_shape (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Valu
       have ec : erase_all (O.resolve_all (env_types (.Env ctys vars)) (param_types ps1)) =
           erase_all (O.resolve_all (env_types (.Env ctys vars2)) (param_types ps2)) :=
         closure_params hO ctys hj
-      rw [ec, e1, qe_eq hqa (.function_has_shape hv' lvl ⟨tys, v1, v2, rho, _, rfl, rfl, hm0⟩)]
+      rw [ec, e1, qe_eq hqa (.function_has_shape hv' ⟨tys, v1, v2, rho, _, rfl, rfl, hm0⟩)]
   case PiType.PiType ps1 a ps2 b =>
     obtain ⟨_, _, h1, h2, -⟩ := join_some hm
     have e1 : erase_params (O.resolve_params (env_types (.Env tys v1)) ps1) =
@@ -1038,7 +1038,7 @@ theorem rhs_has_shape (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Valu
           erase_all (O.resolve_all (env_types (.Env ctys vars2)) (param_types qs2)) :=
         closure_params hO ctys hj
       rw [ec, e1, ep, et,
-        qe_eq hqa (.function_has_shape hv' lvl (senv_refl_type tys v1 v2 _))]
+        qe_eq hqa (.function_has_shape hv' (senv_refl_type tys v1 v2 _))]
   case SigmaType.SigmaType ps1 a ps2 b =>
     obtain ⟨_, _, h1, h2, -⟩ := join_some hm
     have ep := (ep_params' hO tys h1).1
@@ -1047,7 +1047,7 @@ theorem rhs_has_shape (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Valu
     case scalar => scalar_tac
     case tuple vs ws hvs =>
       rw [ep, et]
-      exact qe_eq hqa (.have_shapes hvs lvl (senv_refl_types tys v1 v2 _))
+      exact qe_eq hqa (.have_shapes hvs (senv_refl_types tys v1 v2 _))
   case ADTType.ADTType a ts b us =>
     obtain ⟨_, _, h1, h2, -⟩ := join_some hm
     obtain ⟨_, _, h3, -, -⟩ := join_some h2
@@ -1063,7 +1063,7 @@ theorem rhs_has_shape (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Valu
             (.Env (bind_types tparams ts (env_types (.Env tys v1))) []) vs fields) =
           qa (.have_shapes (.Program n cs ss fs eq ft) lvl
             (.Env (bind_types tparams ts (env_types (.Env tys v2))) []) ws fields) :=
-        fun _ _ => qe_eq hqa (.have_shapes hvs lvl (senv_refl_types _ _ _ _))
+        fun _ _ => qe_eq hqa (.have_shapes hvs (senv_refl_types _ _ _ _))
       rw [et]
       simp only [hpar]
   all_goals (apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith])
@@ -1116,8 +1116,8 @@ theorem rhs_bag_has_shape {P : Program} {e1 e2 : Env} {xs ys : List BagEntry} {t
       simp only [bag_cons, Bool.and_eq_true, decide_eq_true_eq] at hv
       obtain ⟨⟨rfl, hab⟩, hrest⟩ := hv
       simp only [Oracle.rhsWith]
-      rw [qe_eq hqa (.has_shape hab lvl ⟨tys, v1, v2, rho, _, rfl, rfl, hm⟩),
-        qe_eq hqa (.bag_has_shape hrest lvl ⟨tys, v1, v2, rho, _, rfl, rfl, hm⟩)]
+      rw [qe_eq hqa (.has_shape hab ⟨tys, v1, v2, rho, _, rfl, rfl, hm⟩),
+        qe_eq hqa (.bag_has_shape hrest ⟨tys, v1, v2, rho, _, rfl, rfl, hm⟩)]
 
 omit hR in
 theorem rhs_map_has_shape {P : Program} {e1 e2 : Env} {xs ys : List MapEntry} {t u t' u' : Ty}
@@ -1141,9 +1141,9 @@ theorem rhs_map_has_shape {P : Program} {e1 e2 : Env} {xs ys : List MapEntry} {t
       simp only [map_cons, Bool.and_eq_true] at hv
       obtain ⟨⟨hk, hab⟩, hrest⟩ := hv
       simp only [Oracle.rhsWith]
-      rw [qe_eq hqa (.has_shape hk lvl ⟨tys, v1, v2, rho, _, rfl, rfl, h1⟩),
-        qe_eq hqa (.has_shape hab lvl ⟨tys, v1, v2, rho, _, rfl, rfl, h2⟩),
-        qe_eq hqa (.map_has_shape hrest lvl ⟨tys, v1, v2, rho, _, rfl, rfl, hm0⟩)]
+      rw [qe_eq hqa (.has_shape hk ⟨tys, v1, v2, rho, _, rfl, rfl, h1⟩),
+        qe_eq hqa (.has_shape hab ⟨tys, v1, v2, rho, _, rfl, rfl, h2⟩),
+        qe_eq hqa (.map_has_shape hrest ⟨tys, v1, v2, rho, _, rfl, rfl, hm0⟩)]
 
 theorem rhs_function_has_shape {P : Program} {e1 e2 : Env} {f g : Value} {ts us : List Ty}
     {a b : Ty} (hf : EV f g)
@@ -1163,7 +1163,7 @@ theorem rhs_function_has_shape {P : Program} {e1 e2 : Env} {f g : Value} {ts us 
     (p' := fun r => qa (.have_shapes P lvl (.Env tys v2) vs us) = false ∨
       qa (.has_shape P lvl (.Env tys v2) r b) = true)
     (fun n => apply_rr' hR hqa (P := P) (gd := true) hf (values_refl' vs) n)
-    (fun r r' hr => by rw [qe_eq hqa (.has_shape hr lvl ⟨tys, v1, v2, rho, _, rfl, rfl, h2⟩)])
+    (fun r r' hr => by rw [qe_eq hqa (.has_shape hr ⟨tys, v1, v2, rho, _, rfl, rfl, h2⟩)])
   simpa only [not_or_iff_imp] using this
 
 theorem rhs_function_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {f g : Value}
@@ -1319,7 +1319,7 @@ theorem ext_member_eq {P : Program} {a b : Value} (hab : EV a b) :
     change equiv_values _ _ = true at h
     simp only [values_cons, Bool.and_eq_true] at h
     simp only [ext_member_with]
-    rw [qe_eq hqa (.ext_equal hab lvl h.1), ext_member_eq hab xs ys h.2]
+    rw [qe_eq hqa (.ext_equal hab h.1), ext_member_eq hab xs ys h.2]
 
 omit hR in
 theorem ext_subset_eq {P : Program} {ys ys' : List Value} (hy : EVs ys ys') :
@@ -1418,7 +1418,7 @@ theorem rhs_prop_holds {P : Program} {e1 e2 : Env} {t u : Expr}
        simp only [decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true']
        exact ok2_exists_iff (eval_rr hR hqa ⟨tys, c1, c2, rho, rfl, rfl, h1⟩)
          (eval_rr hR hqa ⟨tys, c1, c2, rho, rfl, rfl, h2⟩) fun a a' b b' ha hb => by
-           rw [qe_eq hqa (.ext_equal ha lvl hb)])
+           rw [qe_eq hqa (.ext_equal ha hb)])
     | (obtain ⟨h1, h2⟩ := G.join_iff.1 hG
        have r1 := eval_rr (P := P) (gd := true) hR hqa ⟨tys, c1, c2, rho, rfl, rfl, h1⟩
        have r2 := eval_rr (P := P) (gd := true) hR hqa ⟨tys, c1, c2, rho, rfl, rfl, h2⟩
@@ -1512,7 +1512,7 @@ theorem rhs_prop_fails {P : Program} {e1 e2 : Env} {t u : Expr}
        simp only [decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true']
        exact ok2_exists_iff (eval_rr hR hqa ⟨tys, c1, c2, rho, rfl, rfl, h1⟩)
          (eval_rr hR hqa ⟨tys, c1, c2, rho, rfl, rfl, h2⟩) fun a a' b b' ha hb => by
-           rw [qe_eq hqa (.ext_equal ha lvl hb)])
+           rw [qe_eq hqa (.ext_equal ha hb)])
     | (obtain ⟨h1, h2⟩ := G.join_iff.1 hG
        have r1 := eval_rr (P := P) (gd := true) hR hqa ⟨tys, c1, c2, rho, rfl, rfl, h1⟩
        have r2 := eval_rr (P := P) (gd := true) hR hqa ⟨tys, c1, c2, rho, rfl, rfl, h2⟩
@@ -1653,7 +1653,7 @@ theorem rhs_ext_equal (hO : O.SoundRest) {P : Program} {a a' b b' : Value} (ha :
             (fun n => apply_rr' hR hqa hfb (values_refl' vs) n)
         · exact ok2_exists_iff (fun n => apply_rr' hR hqa hfa (values_refl' vs) n)
             (fun n => apply_rr' hR hqa hfb (values_refl' vs) n) fun x x' y y' hx hy => by
-              rw [qe_eq hqa (.ext_equal hx lvl hy)]
+              rw [qe_eq hqa (.ext_equal hx hy)]
 
 end
 
