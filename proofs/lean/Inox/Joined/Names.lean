@@ -1072,6 +1072,28 @@ def mergeEkMatch (τ τs : List (Id × Id)) : Ty → EK → Bool
   | .ADTType s [], .wrap c => τ.any fun (a, c') => c' == c && τs.lookup a == some s
   | _, _ => false
 
+/-- The lambdas of the input, with the paths of conditions under which it creates them
+(`lamPathsOf`): those of its constraints and of the bodies of its functions. -/
+def InputRead.lamPaths (R : InputRead) : List (List Expr × List Param × Expr) :=
+  R.query.flatMap (Inox.Lowered.lamPathsOf 1000 []) ++
+    R.funs.flatMap fun | .FunDef _ _ _ b => Inox.Lowered.lamPathsOf 1000 [] b
+
+/-- The lowering accepts the lambda `λ ps. b` under the conditions `ρ` where the input creates
+it under conditions that are all among `ρ` (`InputRead.lamPaths`). -/
+def InputRead.lamOk (R : InputRead) (ρ : List Expr) (ps : List Param) (b : Expr) : Bool :=
+  R.lamPaths.any fun (ρ0, ps0, b0) => Inox.Lowered.paramsEq 1000 ps0 ps &&
+    Inox.Lowered.exprEq 1000 b0 b && ρ0.all fun c => ρ.any (Inox.Lowered.exprEq 1000 c)
+
+theorem InputRead.lamOk_spec {R : InputRead} {ρ : List Expr} {ps : List Param} {b : Expr}
+    (h : R.lamOk ρ ps b = true) : ∃ ρ0, (ρ0, ps, b) ∈ R.lamPaths ∧ ρ0 ⊆ ρ := by
+  simp only [InputRead.lamOk, List.any_eq_true, Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨⟨ρ0, ps0, b0⟩, hm, ⟨hp, hb⟩, hρ⟩ := h
+  cases Inox.Lowered.paramsEq_eq hp
+  cases Inox.Lowered.exprEq_eq _ _ _ hb
+  refine ⟨ρ0, hm, fun c hc => ?_⟩
+  obtain ⟨d, hd, he⟩ := hρ c hc
+  rwa [Inox.Lowered.exprEq_eq _ _ _ he]
+
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
   total := R.total
@@ -1139,6 +1161,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   lcode c := (L.lc.lookup c).map fun (_, _, h) => h
   lamsC c := L.lc.lookup c
   lamFn _ x := L.ψ.lookup x
+  lamOk := R.lamOk
 
 /-- The variables of the query that name the closures of the lambdas of `lm` and the codes of
 those of `lc`, each with the variables of the query whose values the closures capture

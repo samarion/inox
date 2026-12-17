@@ -3992,7 +3992,7 @@ private theorem param_ids_length : ∀ (ps : List Inox.Semantics.Param),
 private theorem rrOk_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.Expr → Bool}
     {R : InputRead} {r : Inox.TermSteps} {L L0 : Link}
     (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
-    (hIT : InputRead.InterpsTyped O R)
+    (hIT : InputRead.Hyps O R)
     (hlc : linkCheckWith qOk R r L = true)
     (hDisp : intendedDispCheck R L = true)
     (hLc : ∀ p ∈ L.lc, lcCheck R r L p = true)
@@ -4236,12 +4236,12 @@ private theorem rrOk_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
                       Inox.Lowered.tyEq] at hkt
                     cases hkt
               simp [happs.2.2, hresNone, resKind, wrapTy, kindOfTy]
-            obtain ⟨ps0, b0, hmem_it⟩ := hIT.1 f (.PiType ps (.RefinementType y .IntegerType p)) hmem_ut
+            obtain ⟨ps0, b0, hmem_it⟩ := hIT.interps.1 f (.PiType ps (.RefinementType y .IntegerType p)) hmem_ut
             obtain ⟨ps1, b1, hlkp_it, hmem_it1⟩ := lookup_interpretation_mem_intended hmem_it
             have hiAt : interpAt R f [] =
                 interpClosure (.PiType ps (.RefinementType y .IntegerType p)) ps1 b1 := by
               simp only [interpAt, hlkp_it, List.zip_nil_right, tyAt_nil, hUT]
-            have hFT := hIT.2 f [] (.PiType ps (.RefinementType y .IntegerType p))
+            have hFT := hIT.interps.2 f [] (.PiType ps (.RefinementType y .IntegerType p))
               hmem_ut [] ps1 b1 hmem_it1 rfl
             simp only [List.zip_nil_right, tyAt_nil] at hFT
             rw [← hiAt] at hFT
@@ -4445,7 +4445,7 @@ private theorem inl_intended {R : InputRead} {L : Link} :
 
 private theorem urefs_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
     {R : InputRead} (hTW : O.TypingWF R.program) {r : Inox.TermSteps} {L : Link}
-    (hIT : InputRead.InterpsTyped O R) (hHeld : heldOk R.funs R.sorts = true)
+    (hIT : InputRead.Hyps O R) (hHeld : heldOk R.funs R.sorts = true)
     (hυ : unintsCheck R r L = true) (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true)
     (hUr : L.ur = [] ∨ L.ur = L.refsOf R) :
     ∀ f xs y pred, (L.sig R).urefs.lookup f = some (xs, y, pred) → ∀ c g ks k,
@@ -4460,11 +4460,11 @@ private theorem urefs_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
   rcases hUr with h0 | hrr
   · simp [Link.sig, h0] at hr
   · rw [Link.sig, hrr] at hr
-    exact Inox.Joined.ref_holds hO hTW (refsHeld_of_heldOk hHeld) hIT hυ hψ f xs y pred hr
+    exact Inox.Joined.ref_holds hO hTW (refsHeld_of_heldOk hHeld) hIT.interps hυ hψ f xs y pred hr
 
 private theorem invLow_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
     (hRsp : O.Respects) {qOk : Inox.Semantics.Expr → Bool} {R : InputRead}
-    (hTW : O.TypingWF R.program) (hIT : InputRead.InterpsTyped O R)
+    (hTW : O.TypingWF R.program) (hIT : InputRead.Hyps O R)
     {r : Inox.TermSteps} {L0 L : Link}
     (hD : Inox.Bridge.DataOk (Inox.Bridge.dataOf r))
     (hFo : Inox.Bridge.FoData (Inox.Bridge.dataOf r))
@@ -5543,7 +5543,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
     (hLres : ∀ h, L0.resCode h = L.resCode h)
     (hLhs : linkHs R r L0 = linkHs R r L)
     (hInvEq : invLowFn R r L0 = invLowFn R r L)
-    (hit : InputRead.InterpsTyped O R) (hTW : O.TypingWF R.program)
+    (hit : InputRead.Hyps O R) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0)) :
     ∀ vs, InputSolution O R vs →
       let _ : Inox.Bridge.FunTyping := mkTyping (linkHs R r L0)
@@ -6199,7 +6199,7 @@ private theorem intended_link_model_base_at {plain : Bool} {O : Oracle} (hO : O.
     (hplain : plainCheck r = true)
     (hlink : intendedLinkCheckWith plain (lowerExLit R r L) R r L = true)
     (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
-    (hfnT : fnTCheck R r L = true) (hit : R.InterpsTyped O)
+    (hfnT : fnTCheck R r L = true) (hit : R.Hyps O)
     (hTW : O.TypingWF R.program) (hTQ : O.TypingWF (linkProgram R r L0))
     (hDom : plain = true ∨ IntendedDomHyps O R L)
     (hFun : IntendedFunHyps O R L) (hCode : IntendedCodeHyps O R L)
@@ -6257,7 +6257,7 @@ theorem intended_link_model_base_dom {O : Oracle} (hO : O.Sound)
     (hplain : plainCheck r = true)
     (hlink : intendedLinkCheckDom R r L0 = true)
     (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true) (hfnT : fnTCheck R r L0 = true)
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program) (hTQ : O.TypingWF (linkProgram R r L0))
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program) (hTQ : O.TypingWF (linkProgram R r L0))
     (hDom : IntendedDomHyps O R L0) (hFun : IntendedFunHyps O R L0)
     (hCode : IntendedCodeHyps O R L0)
     (hTyWF : ∀ penv1 penv2 ps qs vs,
@@ -6298,7 +6298,7 @@ theorem intended_link_model_base {O : Oracle} (hO : O.Sound)
     (hplain : plainCheck r = true)
     (hlink : intendedLinkCheck R r L0 = true)
     (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true) (hfnT : fnTCheck R r L0 = true)
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program) (hTQ : O.TypingWF (linkProgram R r L0))
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program) (hTQ : O.TypingWF (linkProgram R r L0))
     (hFun : IntendedFunHyps O R L0) (hCode : IntendedCodeHyps O R L0)
     (hTyWF : ∀ penv1 penv2 ps qs vs,
       Inox.Equivalent.EV
@@ -6333,7 +6333,7 @@ theorem intended_link_model_base_sq {O : Oracle} (hO : O.Sound)
     (hplain : plainCheck r = true)
     (hlink : intendedLinkCheck R r L0 = true)
     (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true) (hfnT : fnTCheck R r L0 = true)
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program) (hTQ : O.TypingWF (linkProgram R r L0))
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program) (hTQ : O.TypingWF (linkProgram R r L0))
     (hFun : IntendedFunHyps O R L0) (hCode : IntendedCodeHyps O R L0)
     (hSQ : ∀ q q', Inox.QEquiv.SQ q q' → O.WF q → O.WF q') :
     ∀ vs, InputSolution O R vs → ∃ G vs', IntendedLinkModelBase O R r L0 G vs' :=
@@ -6350,7 +6350,7 @@ theorem intended_link_model_base_empty {O : Oracle} (hO : O.Sound)
     (hplain : plainCheck r = true)
     (hlink : intendedLinkCheck R r L0 = true)
     (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true) (hfnT : fnTCheck R r L0 = true)
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program) (hTQ : O.TypingWF (linkProgram R r L0))
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program) (hTQ : O.TypingWF (linkProgram R r L0))
     (hlc : L0.lc = []) (hυ : L0.υ = []) (hlm : L0.lm = [])
     (hψ : L0.ψ = []) (hψr : L0.ψr = []) (hwa : L0.wa = [])
     (hTyWF : ∀ penv1 penv2 ps qs vs,
@@ -6388,7 +6388,7 @@ theorem intended_link_model {O : Oracle} (hO : O.Sound)
     (htrustF : IntendedInputTrusted O R r L0)
     (hlink : intendedLinkCheck R r L0 = true)
     (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true) (hfnT : fnTCheck R r L0 = true)
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program) (hTQ : O.TypingWF (linkProgram R r L0))
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program) (hTQ : O.TypingWF (linkProgram R r L0))
     (hFun : IntendedFunHyps O R L0) (hCode : IntendedCodeHyps O R L0)
     (hTyWF : ∀ penv1 penv2 ps qs vs,
       Inox.Equivalent.EV
@@ -6408,7 +6408,7 @@ theorem intended_link_model_dom {O : Oracle} (hO : O.Sound)
     (htrustF : IntendedInputTrustedDom O R r L0)
     (hlink : intendedLinkCheckDom R r L0 = true)
     (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true) (hfnT : fnTCheck R r L0 = true)
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program) (hTQ : O.TypingWF (linkProgram R r L0))
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program) (hTQ : O.TypingWF (linkProgram R r L0))
     (hDom : IntendedDomHyps O R L0) (hFun : IntendedFunHyps O R L0)
     (hCode : IntendedCodeHyps O R L0)
     (hTyWF : ∀ penv1 penv2 ps qs vs,
@@ -6456,7 +6456,7 @@ private theorem no_input_solution_intended_link_core_at {plain : Bool} {O : Orac
       (appRefsOf R r L0) [] [] (witFlag R r L0) = true) (hplain : plainCheck r = true)
     (hlink : intendedLinkCheckWith plain (lowerExLit R r L) R r L = true)
     (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true) (hfnT : fnTCheck R r L = true)
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program) (hTQ : O.TypingWF (linkProgram R r L0))
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program) (hTQ : O.TypingWF (linkProgram R r L0))
     (hDom : plain = true ∨ IntendedDomHyps O R L)
     (hFun : IntendedFunHyps O R L) (hCode : IntendedCodeHyps O R L)
     (hUr : L.ur = [] ∨ L.ur = L.refsOf R) (hwf0 : witFlag R r L0 = false)
@@ -6519,7 +6519,7 @@ theorem no_input_solution_intended_link_at {O : Oracle} (sound : LogosSound) (hO
       (appRefsOf R r L) [] [] (witFlag R r L) = true) (hplain : plainCheck r = true)
     (hlink : intendedLinkCheck R r L = true) (htyped : typedCheck R r L = true)
     (hft : R.funTysOk = true) (hfnT : fnTCheck R r L = true)
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program) (hTQ : O.TypingWF (linkProgram R r L))
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program) (hTQ : O.TypingWF (linkProgram R r L))
     (hFun : IntendedFunHyps O R L) (hCode : IntendedCodeHyps O R L) :
     ∀ vs, ¬ InputSolution O R vs := by
   rcases intendedLinkCheck_cases hlink with ⟨hwf0, hAt | ⟨-, hAt⟩⟩
@@ -6552,7 +6552,7 @@ theorem no_input_solution_intended_link_dom_at {O : Oracle} (sound : LogosSound)
       (appRefsOf R r L) [] [] (witFlag R r L) = true) (hplain : plainCheck r = true)
     (hlink : intendedLinkCheckDom R r L = true) (htyped : typedCheck R r L = true)
     (hft : R.funTysOk = true) (hfnT : fnTCheck R r L = true)
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program) (hTQ : O.TypingWF (linkProgram R r L))
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program) (hTQ : O.TypingWF (linkProgram R r L))
     (hDom : IntendedDomHyps O R L) (hFun : IntendedFunHyps O R L) (hCode : IntendedCodeHyps O R L) :
     ∀ vs, ¬ InputSolution O R vs := by
   rcases intendedLinkCheckDom_cases hlink with ⟨hwf0, hAt | ⟨-, hAt⟩⟩
@@ -6591,11 +6591,11 @@ theorem no_input_solution_intended_link {O : Oracle} (sound : LogosSound) (hO : 
     (hlink : intendedLinkCheck R r L = true) (htyped : typedCheck R r L = true)
     (hft : R.funTysOk = true) (hfnT : fnTCheck R r L = true)
     (hTQ : O.TypingWF (linkProgram R r L))
-    (hFun : ∀ is : List Interpretation, InputRead.InterpsTyped O { R with interps := is } →
+    (hFun : ∀ is : List Interpretation, InputRead.Hyps O { R with interps := is } →
       O.TypingWF { R with interps := is }.program → IntendedFunHyps O { R with interps := is } L)
-    (hCode : ∀ is : List Interpretation, InputRead.InterpsTyped O { R with interps := is } →
+    (hCode : ∀ is : List Interpretation, InputRead.Hyps O { R with interps := is } →
       O.TypingWF { R with interps := is }.program → IntendedCodeHyps O { R with interps := is } L) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is hit hTW
@@ -6632,13 +6632,13 @@ theorem no_input_solution_intended_link_dom {O : Oracle} (sound : LogosSound) (h
     (hlink : intendedLinkCheckDom R r L = true) (htyped : typedCheck R r L = true)
     (hft : R.funTysOk = true) (hfnT : fnTCheck R r L = true)
     (hTQ : O.TypingWF (linkProgram R r L))
-    (hDom : ∀ is : List Interpretation, InputRead.InterpsTyped O { R with interps := is } →
+    (hDom : ∀ is : List Interpretation, InputRead.Hyps O { R with interps := is } →
       O.TypingWF { R with interps := is }.program → IntendedDomHyps O { R with interps := is } L)
-    (hFun : ∀ is : List Interpretation, InputRead.InterpsTyped O { R with interps := is } →
+    (hFun : ∀ is : List Interpretation, InputRead.Hyps O { R with interps := is } →
       O.TypingWF { R with interps := is }.program → IntendedFunHyps O { R with interps := is } L)
-    (hCode : ∀ is : List Interpretation, InputRead.InterpsTyped O { R with interps := is } →
+    (hCode : ∀ is : List Interpretation, InputRead.Hyps O { R with interps := is } →
       O.TypingWF { R with interps := is }.program → IntendedCodeHyps O { R with interps := is } L) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is hit hTW
@@ -6678,7 +6678,7 @@ theorem no_input_solution_intended_link_empty {O : Oracle} (sound : LogosSound) 
     (hTQ : O.TypingWF (linkProgram R r L))
     (hlc : L.lc = []) (hυ : L.υ = []) (hlm : L.lm = [])
     (hψ : L.ψ = []) (hψr : L.ψr = []) (hwa : L.wa = []) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   have hLfn : L.fnT.isEmpty = true := by
@@ -6709,13 +6709,13 @@ theorem no_input_solution_intended_link_intended (sound : LogosSound)
     (hlink : intendedLinkCheck R r L = true) (htyped : typedCheck R r L = true)
     (hft : R.funTysOk = true) (hfnT : fnTCheck R r L = true)
     (hFun : ∀ is : List Interpretation,
-      InputRead.InterpsTyped Inox.Semantics.Oracle.intended.extVariant { R with interps := is } →
+      InputRead.Hyps Inox.Semantics.Oracle.intended.extVariant { R with interps := is } →
       IntendedFunHyps Inox.Semantics.Oracle.intended.extVariant { R with interps := is } L)
     (hCode : ∀ is : List Interpretation,
-      InputRead.InterpsTyped Inox.Semantics.Oracle.intended.extVariant { R with interps := is } →
+      InputRead.Hyps Inox.Semantics.Oracle.intended.extVariant { R with interps := is } →
       IntendedCodeHyps Inox.Semantics.Oracle.intended.extVariant { R with interps := is } L) :
     ∀ (is : List Interpretation),
-      InputRead.InterpsTyped Inox.Semantics.Oracle.intended.extVariant { R with interps := is } →
+      InputRead.Hyps Inox.Semantics.Oracle.intended.extVariant { R with interps := is } →
       ∀ vs, ¬ InputSolution Inox.Semantics.Oracle.intended.extVariant { R with interps := is } vs := by
   intro is hit
   exact no_input_solution_intended_link

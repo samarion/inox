@@ -61,7 +61,7 @@ theorem no_input_solution_rulesI_at {O : Oracle} (sound : LogosSound) (hO : O.So
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) [Inox.Bridge.FunTyping]
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) :
     ∀ vs, ¬ InputSolution O R vs := by
   intro vs hsol
@@ -209,7 +209,7 @@ theorem no_input_solution_rulesI {O : Oracle} (sound : LogosSound) (hO : O.Sound
     {sk ms gd ps : Bool} (_hR : readInput certificate sk ms gd ps = .ok R)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) (hTQ : O.TypingWF (linkProgram R r L)) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is hit hTW
@@ -370,7 +370,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) [Inox.Bridge.FunTyping]
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) {vs : List Value} (hsol : InputSolution O R vs)
     (k : ∀ {G : Graph} {bs : List Binding},
       SigOk (dataOf r) (sigsR r) →
@@ -796,7 +796,7 @@ theorem no_input_solution_rulesIT_at {O : Oracle} (sound : LogosSound) (hO : O.S
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) [Inox.Bridge.FunTyping]
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) :
     ∀ vs, ¬ InputSolution O R vs := by
   intro vs hsol
@@ -845,7 +845,7 @@ theorem no_input_solution_rulesIT {O : Oracle} (sound : LogosSound) (hO : O.Soun
     {sk ms gd ps : Bool} (_hR : readInput certificate sk ms gd ps = .ok R)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) (hTQ : O.TypingWF (linkProgram R r L)) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is hit hTW
@@ -877,7 +877,7 @@ theorem no_input_solution_rulesIT_sets_at {O : Oracle} (sound : LogosSound) (hO 
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) [Inox.Bridge.FunTyping]
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) :
     ∀ vs, ¬ InputSolution O R vs := by
   intro vs hsol
@@ -933,7 +933,7 @@ theorem no_input_solution_rulesIT_sets {O : Oracle} (sound : LogosSound) (hO : O
     {sk ms gd ps : Bool} (_hR : readInput certificate sk ms gd ps = .ok R)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) (hTQ : O.TypingWF (linkProgram R r L)) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is hit hTW

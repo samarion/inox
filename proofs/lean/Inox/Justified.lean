@@ -624,7 +624,7 @@ theorem no_input_solution_cx {O : Oracle} (sound : LogosSound) (hO : O.Sound) (h
     (hlink : Joined.linkCheck R r L = true) (htyped : Joined.typedCheck R r L = true)
     (hft : R.funTysOk = true) (hfnT : Joined.fnTCheck R r L = true)
     (hTQ : O.TypingWF (Joined.linkProgram R r L)) :
-    ∀ (is : List Interpretation), Joined.InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), Joined.InputRead.Hyps O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       ∀ vs, ¬ Joined.InputSolution O { R with interps := is } vs := by
   intro is hit hTW

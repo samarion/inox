@@ -1013,7 +1013,7 @@ theorem no_input_solution_setsN {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true)
     (hft : R.funTysOk = true) (hfnT : fnTCheck R r L = true)
     (hTQ : O.TypingWF (linkProgram R r L)) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       NestLinked O { R with interps := is } r L →
       ∀ vs0, ¬ InputSolution O { R with interps := is } vs0 := by
@@ -1071,7 +1071,7 @@ theorem no_input_solution_setsNNoCx {O : Oracle} (sound : LogosSound) (hO : O.So
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true)
     (hft : R.funTysOk = true) (hfnT : fnTCheck R r L = true)
     (hTQ : O.TypingWF (linkProgram R r L)) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       NestLinked O { R with interps := is } r L →
       ∀ vs0, ¬ InputSolution O { R with interps := is } vs0 := by
@@ -1126,7 +1126,7 @@ theorem no_input_solution_setsN_linked {O : Oracle} (sound : LogosSound) (hO : O
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true)
     (hft : R.funTysOk = true) (hfnT : fnTCheck R r L = true)
     (hTQ : O.TypingWF (linkProgram R r L)) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       ∀ vs0, ¬ InputSolution O { R with interps := is } vs0 := by
   intro is hit hTW vs0 hsol
@@ -1182,7 +1182,7 @@ theorem no_input_solution_setsNNoCx_linked {O : Oracle} (sound : LogosSound) (hO
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true)
     (hft : R.funTysOk = true) (hfnT : fnTCheck R r L = true)
     (hTQ : O.TypingWF (linkProgram R r L)) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       ∀ vs0, ¬ InputSolution O { R with interps := is } vs0 := by
   intro is hit hTW vs0 hsol

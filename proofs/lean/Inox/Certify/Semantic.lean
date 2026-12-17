@@ -57,7 +57,7 @@ theorem certify_sound_semantic {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
     (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
     {certificate : Logos.Sexp} (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R with interps := is } →
       HoldsComplete O { R with interps := is }.program →
       ∀ vs, ¬ SemanticSolution O { R with interps := is } vs :=
   fun is hit hC vs hs =>

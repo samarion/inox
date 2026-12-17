@@ -546,17 +546,6 @@ theorem trVs_inj_plain {D : List Data} (hD : DataOk D) {S : List Id}
   | _ :: _, _ :: _, [], _, h1, _, _ => by simp [HasVs] at h1
 end
 
-/-- The lambda `(c, ps, b, h)` of `lm` or `lc` terminates on all arguments of the types of the
-graph `h` that applies it: its body is of integers and Booleans without partial operations
-(`ibSafe`) in the context of its parameters and of the integers that it captures. -/
-def Link.lamTerm (L : Link) (R : InputRead) (l : Id × List Param × Expr × Id) : Bool :=
-  match L.appTy R l.2.2.2 with
-  | some (.FunctionType Ts _) =>
-    (ibSafe (ibCtx (param_ids l.2.1) Ts ++
-      (((L.la.lookup l.1).getD []).filter fun p => (L.ψ.lookup p.1).isNone).map
-        fun p => (p.1, .IntegerType)) l.2.2.1).isSome
-  | _ => false
-
 /-- The variable `x` of the input is of a type of function values of integer and Boolean
 parameters without refinements. -/
 def InputRead.termVar (R : InputRead) (x : Id) : Bool :=
@@ -567,16 +556,16 @@ def InputRead.termVar (R : InputRead) (x : Id) : Bool :=
 /-- Whether the function values whose applications call `g` are known to terminate on all
 arguments of the types without refinements of their parameters (`TermFn`): those of the
 variables of the input of types of function values of integer and Boolean parameters without
-refinements, and the closures of the lambdas whose bodies `lamTerm` accepts. -/
+refinements, and the closures of the lambdas of the input, which terminate by the hypothesis
+`InputRead.LamsTerminate`. -/
 def Link.termG (L : Link) (R : InputRead) (g : Id) : Bool :=
   R.total && L.ψ.all (fun p => p.2 != g || R.termVar p.1) && L.ψr.all (fun p => p.2 != g) &&
-    L.wa.all (fun p => p.1 != g) && L.lm.all (fun l => l.2.2.2 != g || L.lamTerm R l) &&
-    L.lc.all (fun l => l.2.2.2 != g || L.lamTerm R l)
+    L.wa.all (fun p => p.1 != g)
 
 theorem termG_ψr {L : Link} {R : InputRead} {p : Id × Id} (h : p ∈ L.ψr)
     (ht : L.termG R p.2 = true) : False := by
   simp only [Link.termG, Bool.and_eq_true, List.all_eq_true] at ht
-  have := ht.1.1.1.2 p h
+  have := ht.1.2 p h
   simp at this
 
 theorem termVar_none {R : InputRead} {x : Id} (h : (R.fvTy x).isNone = true) :
@@ -591,18 +580,18 @@ theorem termVar_none {R : InputRead} {x : Id} (h : (R.fvTy x).isNone = true) :
 theorem termG_total {L : Link} {R : InputRead} {g : Id} (ht : L.termG R g = true) :
     R.total = true := by
   simp only [Link.termG, Bool.and_eq_true] at ht
-  exact ht.1.1.1.1.1
+  exact ht.1.1.1
 
 theorem termG_wa {L : Link} {R : InputRead} {p : Id × Ty} (h : p ∈ L.wa)
     (ht : L.termG R p.1 = true) : False := by
   simp only [Link.termG, Bool.and_eq_true, List.all_eq_true] at ht
-  have := ht.1.1.2 p h
+  have := ht.2 p h
   simp at this
 
 theorem termG_ψ {L : Link} {R : InputRead} {p : Id × Id} (h : p ∈ L.ψ)
     (ht : L.termG R p.2 = true) : R.termVar p.1 = true := by
   simp only [Link.termG, Bool.and_eq_true, List.all_eq_true] at ht
-  have := ht.1.1.1.1.2 p h
+  have := ht.1.1.2 p h
   simpa using this
 
 /-- A variable of the input whose graph `termG` accepts terminates, where its value is of
@@ -622,18 +611,6 @@ theorem termG_var {O : Oracle} {L : Link} {R : InputRead} {x g : Id} {T : Ty} {v
     rw [hty] at hTm
     exact hTm htot Ts U rfl hv.1
   · cases hv
-
-theorem termG_lm {L : Link} {R : InputRead} {l : Id × List Param × Expr × Id} (h : l ∈ L.lm)
-    (ht : L.termG R l.2.2.2 = true) : L.lamTerm R l = true := by
-  simp only [Link.termG, Bool.and_eq_true, List.all_eq_true] at ht
-  have := ht.1.2 l h
-  simpa using this
-
-theorem termG_lc {L : Link} {R : InputRead} {l : Id × List Param × Expr × Id} (h : l ∈ L.lc)
-    (ht : L.termG R l.2.2.2 = true) : L.lamTerm R l = true := by
-  simp only [Link.termG, Bool.and_eq_true, List.all_eq_true] at ht
-  have := ht.2 l h
-  simpa using this
 
 /-- The value `w` is a function value of the type of those whose applications call `g`; where
 `termG` holds of `g`, it terminates (`TermFn`). -/
@@ -2817,29 +2794,76 @@ theorem ibEnvB_ints {as : List (Id × Id)} {vars : List Binding}
   obtain ⟨i, hi⟩ := h p hp
   exact ⟨_, hi, trivial⟩
 
-/-- The closure of a lambda of `lm` or `lc` whose graph `termG` accepts, in an environment that
-binds the integers it captures, terminates on all arguments of the types of the graph. -/
-theorem termFn_lam {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
-    {l : Id × List Param × Expr × Id} (hl : l ∈ L.lm ∨ l ∈ L.lc)
-    (ht : L.termG R l.2.2.2 = true) {Ts : List Ty} {U : Ty}
-    (hT : L.appTy R l.2.2.2 = some (.FunctionType Ts U))
-    (hlen : erase_all (param_types l.2.1) = erase_all Ts) {vars : List Binding}
-    (hE : ∀ p ∈ (L.la.lookup l.1).getD [], (L.ψ.lookup p.1).isNone = true →
-      ∃ i, lookup_var vars p.1 = .Ok (.IntV i)) :
-    TermFn O R (.FunctionType Ts U) (.ClosureV l.2.1 l.2.2.1 (.Env [] vars)) := by
-  have hlt : L.lamTerm R l = true := by
-    rcases hl with hl | hl
-    · exact termG_lm hl ht
-    · exact termG_lc hl ht
-  simp only [Link.lamTerm, hT, Option.isSome_iff_exists] at hlt
-  obtain ⟨T', hT'⟩ := hlt
-  intro qa hqa xs hxs
-  have hl' : l.2.1.length = Ts.length := by
-    have := congrArg List.length hlen
-    rwa [erase_all_length_inh, erase_all_length_inh, param_types_len] at this
-  exact apply_safe hO qa R.program hT' (ibEnvB_ints fun p hp => by
-    obtain ⟨hp, hn⟩ := List.mem_filter.mp hp
-    exact hE p hp hn) hxs hl'
+/-- In total mode, the lambdas of the input terminate: each of them (`InputRead.lamPaths`),
+applied to arguments of the types of its parameters, has a value, in every environment where
+the conditions of the path under which the input creates it hold, where its parameters have
+types without refinements. This is what the termination and the verification of the lambdas of a
+program show, under their path conditions. -/
+def InputRead.LamsTerminate (O : Oracle) (R : InputRead) : Prop :=
+  R.total = true → ∀ ρ ps b, (ρ, ps, b) ∈ R.lamPaths → erase_all (param_types ps) = param_types ps →
+    ∀ env, Inox.Lowered.PathOk O R.program ρ env → ∀ U,
+      TermFn O R (.FunctionType (param_types ps) U) (.ClosureV ps b (capture env (.Lambda ps b)))
+
+/-- What the soundness of the link takes of the input besides its typing: its interpretations
+are typed (`InputRead.InterpsTyped`) and, in total mode, its lambdas terminate
+(`InputRead.LamsTerminate`). -/
+structure InputRead.Hyps (O : Oracle) (R : InputRead) : Prop where
+  interps : R.InterpsTyped O
+  lamsTerm : R.LamsTerminate O
+
+theorem erase_all_ib : ∀ {Ts : List Ty}, (∀ T ∈ Ts, intOrBool T = true) → erase_all Ts = Ts
+  | [], _ => rfl
+  | T :: Ts, h => by
+    have hT := h T (.head _)
+    simp only [erase_all, List.cons.injEq]
+    exact ⟨by cases T <;> simp_all [intOrBool, erase], erase_all_ib fun U hU => h U (.tail _ hU)⟩
+
+/-- The closure of a lambda that the lowering accepts on a path that holds where it is created
+terminates on all arguments of the types of its parameters, in total mode, where the lambdas of
+the input do. -/
+theorem termFn_of_lamPath {O : Oracle} {R : InputRead} {L : Link} (hLT : R.LamsTerminate O)
+    (htot : R.total = true) {ps : List Param} {b : Expr} {env : Env}
+    (he : erase_all (param_types ps) = param_types ps)
+    (hp : Inox.Lowered.LamPath O R.program (L.sig R) ps b env) (U : Ty) :
+    TermFn O R (.FunctionType (param_types ps) U) (.ClosureV ps b env) := by
+  obtain ⟨ρ, env0, hok, hρ, rfl⟩ := hp
+  obtain ⟨ρ0, hm, hs⟩ := InputRead.lamOk_spec (R := R) hok
+  exact hLT htot ρ0 ps b hm he env0 (Inox.Lowered.pathOk_sub hρ hs) U
+
+/-- A value of a type that erases to an integer or Boolean type is of that type. -/
+theorem ofTy_of_erase_ib {cs : List Constructor} {ss : List ADTSort} :
+    ∀ {T T0 : Ty} {x : Value}, intOrBool T0 = true → erase T = erase T0 → OfTy cs ss T x →
+      OfTy cs ss T0 x
+  | .RefinementType _ U _, _, _, h0, he, h => by
+    cases h with
+    | refine h => exact ofTy_of_erase_ib (T := U) h0 (by simpa [erase] using he) h
+  | .IntegerType, T0, _, h0, he, h | .BooleanType, T0, _, h0, he, h => by
+    cases T0 <;> simp_all [intOrBool, erase] <;> cases h <;> constructor
+  | .UnitType, T0, _, h0, he, _ | .CharType, T0, _, h0, he, _ | .RealType, T0, _, h0, he, _
+  | .StringType, T0, _, h0, he, _ | .BVType _ _, T0, _, h0, he, _ | .FPType _ _, T0, _, h0, he, _
+  | .RoundingModeType, T0, _, h0, he, _ | .TypeParameter _, T0, _, h0, he, _
+  | .TupleType _, T0, _, h0, he, _ | .SetType _, T0, _, h0, he, _ | .BagType _, T0, _, h0, he, _
+  | .MapType _ _, T0, _, h0, he, _ | .FunctionType _ _, T0, _, h0, he, _
+  | .ADTType _ _, T0, _, h0, he, _ | .PropType, T0, _, h0, he, _ | .PiType _ _, T0, _, h0, he, _
+  | .SigmaType _ _, T0, _, h0, he, _ => by cases T0 <;> simp_all [intOrBool, erase]
+
+theorem ofTys_of_erase_ib {cs : List Constructor} {ss : List ADTSort} :
+    ∀ {Ts Ts0 : List Ty} {xs : List Value}, (∀ T ∈ Ts0, intOrBool T = true) →
+      erase_all Ts = erase_all Ts0 → List.Forall₂ (fun x T => OfTy cs ss T x) xs Ts →
+        List.Forall₂ (fun x T => OfTy cs ss T x) xs Ts0
+  | [], [], [], _, _, _ => .nil
+  | T :: Ts, T0 :: Ts0, x :: xs, h0, he, .cons h hs => by
+    simp only [erase_all, List.cons.injEq] at he
+    exact .cons (ofTy_of_erase_ib (h0 T0 (.head _)) he.1 h)
+      (ofTys_of_erase_ib (fun U hU => h0 U (.tail _ hU)) he.2 hs)
+  | [], _ :: _, _, _, he, _ | _ :: _, [], _, _, he, _ => by simp [erase_all] at he
+
+/-- A function value that terminates on the arguments of integer and Boolean types terminates
+on those of the types that erase to them. -/
+theorem termFn_of_erase_ib {O : Oracle} {R : InputRead} {Ts Ts0 : List Ty} {U U0 : Ty} {w : Value}
+    (h0 : ∀ T ∈ Ts0, intOrBool T = true) (he : erase_all Ts = erase_all Ts0)
+    (h : TermFn O R (.FunctionType Ts0 U0) w) : TermFn O R (.FunctionType Ts U) w :=
+  fun qa hqa xs hxs => h qa hqa xs (ofTys_of_erase_ib h0 he hxs)
 
 theorem occurs_params_ib {z : Id} : ∀ {ps : List Param}, (param_types ps).all intOrBool = true →
     occurs_free_params z ps = false
@@ -7596,7 +7620,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     (hplain : plainCheck r = true)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0)) :
     ∀ vs, InputSolution O R vs → ∃ G vs',
       (∀ e ∈ r.equations, G (sigOf e).name = none) ∧
@@ -8136,7 +8160,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           have htps : R.unintTparams f' = tps := by simp [InputRead.unintTparams, hfd]
           have hw : interpAt R f' θ = interpClosure (tyAt (tps.zip θ) T) ps b := by
             simp only [interpAt, hl, hty, htps]
-          have hft := hit.2 f' tps T hfm θ ps b hmi hlen.1
+          have hft := hit.interps.2 f' tps T hfm θ ps b hmi hlen.1
           refine ⟨interpAt R f' θ, cd (interpAt R f' θ), _, ?_, codes_eq _ _,
             rfl, ?_, ?_⟩
           · obtain ⟨Ts, U, hxT, hgT, -⟩ := appCheckL_spec (hψ _ (Inox.Lowered.mem_of_lookup hg))
@@ -8221,7 +8245,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         have htps : R.unintTparams f' = tps := by simp [InputRead.unintTparams, hfd]
         have hw : interpAt R f' θ = interpClosure (tyAt (tps.zip θ) T) ps b := by
           simp only [interpAt, hl, hty, htps]
-        have hft := hit.2 f' tps T hfm θ ps b hmi hlen.1
+        have hft := hit.interps.2 f' tps T hfm θ ps b hmi hlen.1
         have hcd : CodeTy O R L g (interpAt R f' θ) := by
           obtain ⟨Ts, U, hxT, hgT, -⟩ := appCheckL_spec (hψ _ (Inox.Lowered.mem_of_lookup hg))
           rw [hlen.2] at hxT
@@ -8330,8 +8354,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
                   rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe) (Γ := [])
                 (by simpa using hT0) (fun x T hx => by simp [ibVarTy] at hx)
                 (fun _ _ => ibfEnv_of _ fun x T hx => by simp [ibVarTy] at hx) (noFn_of_params (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe)),
-                fun ht => termFn_lam hO (.inl hmem) ht hT (Inox.Lowered.tysEqB_eq hpe)
-                  (fun p hp => by simp [hla] at hp)⟩,
+                fun ht => termFn_of_erase_ib (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (Inox.Lowered.tysEqB_eq hpe).symm (termFn_of_lamPath (L := L) hit.lamsTerm (termG_total ht) (erase_all_ib (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi)) hpth (U := U))⟩,
               cd (.ClosureV ps0 b0 (.Env [] [])), _, Inox.Lowered.fnParams ps0.length,
               codes_eq _ _, ?_, Inox.Lowered.fnParams_nodup _, Inox.Lowered.fnParams_length _,
               _, hgr, by simp [hla, capEnv_nil]⟩
@@ -8376,11 +8399,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
                   rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe)
                 (Γ := as.map fun p => (p.1, .IntegerType)) hT0 hIB
                 (fun _ _ => ibfEnv_ints _ _) (noFn_of_params (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe)),
-                fun ht => termFn_lam hO (.inl hmem) ht hT (Inox.Lowered.tysEqB_eq hpe)
-                  (fun p hp _ => by
-                    simp only [hla, Option.getD_some] at hp
-                    obtain ⟨u, hu, i, rfl⟩ := forall₂_mem hws p hp
-                    exact ⟨i, by simpa [env_vars] using hu⟩)⟩,
+                fun ht => termFn_of_erase_ib (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (Inox.Lowered.tysEqB_eq hpe).symm (termFn_of_lamPath (L := L) hit.lamsTerm (termG_total ht) (erase_all_ib (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi)) hpth (U := U))⟩,
               cd (.ClosureV ps0 b0 (.Env [] (capEnv ps0 b0 (as.map Prod.fst) ws))), _,
               Inox.Lowered.fnParams ps0.length,
               codes_eq _ _, by rw [hvs], Inox.Lowered.fnParams_nodup _,
@@ -8417,8 +8436,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
               rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe) (Γ := [])
             (by simpa using hT0) (fun x T hx => by simp [ibVarTy] at hx)
                 (fun _ _ => ibfEnv_of _ fun x T hx => by simp [ibVarTy] at hx) (noFn_of_params (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe)),
-                fun ht => termFn_lam hO (.inr hmem) ht hT (Inox.Lowered.tysEqB_eq hpe)
-                  (fun p hp => by simp [hla] at hp)⟩,
+                fun ht => termFn_of_erase_ib (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (Inox.Lowered.tysEqB_eq hpe).symm (termFn_of_lamPath (L := L) hit.lamsTerm (termG_total ht) (erase_all_ib (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi)) hpth (U := U))⟩,
           cd (.ClosureV ps0 b0 (.Env [] [])), _, codes_eq _ _, ?_, _, hgr,
           by simp [hla, capEnv_nil]⟩
         first
@@ -8480,14 +8498,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         refine ⟨.code ⟨_, hT, funPlain_lam hO (by
               rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe)
             (Γ := L.laCtx R as) hT0 hIB hIBF hTs,
-            fun ht => termFn_lam hO (.inr hmem) ht hT (Inox.Lowered.tysEqB_eq hpe)
-              (fun p hp hn => by
-                simp only [hla, Option.getD_some] at hp
-                obtain ⟨v, u, hu, hl⟩ := forall₂_mem hws p hp
-                simp only [env_vars] at hu
-                rcases hl with ⟨-, ⟨i, rfl⟩, -⟩ | ⟨g, hs, -, -⟩
-                · exact ⟨i, hu⟩
-                · simp [show L.ψ.lookup p.1 = some g from hs] at hn)⟩,
+            fun ht => termFn_of_erase_ib (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (Inox.Lowered.tysEqB_eq hpe).symm (termFn_of_lamPath (L := L) hit.lamsTerm (termG_total ht) (erase_all_ib (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi)) hpth (U := U))⟩,
           cd (.ClosureV ps0 b0 (.Env [] (capEnv ps0 b0 (as.map Prod.fst)
             (decArgs cd (L.laFlags as) ws)))), _, codes_eq _ _, ?_, _, hgr, rfl⟩
         show cd _ = cd _
@@ -8690,7 +8701,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       rcases hLur with h0 | h0
       · rw [h0] at hr; cases hr
       · rw [h0] at hr
-        exact ref_holds hO hTW hRH hit hυ hψ f xs y pred hr
+        exact ref_holds hO hTW hRH hit.interps hυ hψ f xs y pred hr
     -- where the link names lambdas, the functions of the input have no type parameters
     have hNT : Inox.Lowered.NoTP (L.sig R) R.program := by
       by_cases hnil : L.lm = [] ∧ L.lc = []
@@ -8827,7 +8838,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         (resultRefsOf R r L0) := by
       unfold resultRefsOf
       rw [hLrr]
-      exact rrOk_link hCB hO hTW hit hυ hwac hψ hC.ctorInj
+      exact rrOk_link hCB hO hTW hit.interps hυ hwac hψ hC.ctorInj
     have hsrc' := hsrc
     simp only [sourceCheck, Bool.and_eq_true] at hsrc'
     have hfo := hfnT
@@ -10158,7 +10169,7 @@ theorem input_link_model_base_nest {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     (hplain : plainCheck r = true)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0)) :
     ∀ vs, InputSolution O R vs → ∃ G vs', LinkModelBase O R r L0 G vs' ∧
       (∀ bsIn bsOut,
@@ -10184,7 +10195,7 @@ theorem input_link_model_base_nest_typed {O : Oracle} (hO : O.Sound) (hEC : O.Ex
     (hplain : plainCheck r = true)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0)) :
     ∀ vs, InputSolution O R vs → ∃ G vs', LinkModelBaseTyped O R r L0 G vs' ∧
       (∀ bsIn bsOut,
@@ -10210,7 +10221,7 @@ theorem input_link_model_base {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) 
     (hplain : plainCheck r = true)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0)) :
     ∀ vs, InputSolution O R vs → ∃ G vs', LinkModelBase O R r L0 G vs' :=
   fun vs hsol =>
@@ -10225,7 +10236,7 @@ theorem input_link_model_base_typed {O : Oracle} (hO : O.Sound) (hEC : O.ExtCohe
     (hplain : plainCheck r = true)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0)) :
     ∀ vs, InputSolution O R vs → ∃ G vs', LinkModelBaseTyped O R r L0 G vs' :=
   fun vs hsol =>
@@ -10242,7 +10253,7 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp
     (htrustF : InputTrusted O R r L0)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0)) :
     ∀ vs, InputSolution O R vs → ∃ G vs', LinkModel O R r L0 G vs' := by
   intro vs hsol
@@ -10259,7 +10270,7 @@ theorem input_link_model_typed {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent)
     (htrustF : InputTrustedTyped O R r L0)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0)) :
     ∀ vs, InputSolution O R vs → ∃ G vs', LinkModelTyped O R r L0 G vs' := by
   intro vs hsol
@@ -10297,7 +10308,7 @@ theorem lower_solution {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp :
     (htrustF : InputTrusted O R r L0)
     (hlow : lowerCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0)) :
     ∀ vs, InputSolution O R vs → ∃ G vs', LinkModel O R r L0 G vs' :=
   input_link_model hO hEC hRsp hty hsrc hplain htrustF (lowerCheck_linkCheck hlow) htyped hft hfnT
@@ -10311,7 +10322,7 @@ theorem lower_solution_typed {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (
     (htrustF : InputTrustedTyped O R r L0)
     (hlow : lowerCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0)) :
     ∀ vs, InputSolution O R vs → ∃ G vs', LinkModelTyped O R r L0 G vs' :=
   input_link_model_typed hO hEC hRsp hty hsrc hplain htrustF (lowerCheck_linkCheck hlow) htyped hft hfnT
@@ -10331,7 +10342,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
     (htrustF : InputTrusted O R r L0)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0)) :
     ∀ vs, ¬ InputSolution O R vs := by
   intro vs hsol
@@ -10356,7 +10367,7 @@ theorem no_input_solution_atTr_typed {O : Oracle} (sound : LogosSound) (hO : O.S
     (htrustF : InputTrustedTyped O R r L0)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0)) :
     ∀ vs, ¬ InputSolution O R vs := by
   intro vs hsol
@@ -10449,7 +10460,7 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound) (h
       (appRefsOf R r L0) [] [] (witFlag R r L0) = true) (hplain : plainCheck r = true)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0)) :
     ∀ vs, ¬ InputSolution O R vs := by
   simp only [reachedCheckU, Bool.and_eq_true] at hreached
@@ -10467,7 +10478,7 @@ theorem no_input_solution_at_typed {O : Oracle} (sound : LogosSound) (hO : O.Sou
       (appRefsOf R r L0) [] [] (witFlag R r L0) = true) (hplain : plainCheck r = true)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0)) :
     ∀ vs, ¬ InputSolution O R vs := by
   simp only [reachedCheckU, Bool.and_eq_true] at hreached
@@ -10491,7 +10502,7 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hEC 
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
     (hTQ : O.TypingWF (linkProgram R r L)) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is hit hTW
@@ -10526,7 +10537,7 @@ theorem no_input_solution_typed {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
     (hTQ : O.TypingWF (linkProgram R r L)) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is hit hTW
@@ -10562,7 +10573,7 @@ theorem no_input_solution_tr {O : Oracle} (sound : LogosSound) (hO : O.Sound) (h
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
     (hTQ : O.TypingWF (linkProgram R r L)) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       InputTrusted O { R with interps := is } r L →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
@@ -10591,7 +10602,7 @@ theorem no_input_solution_tr_typed {O : Oracle} (sound : LogosSound) (hO : O.Sou
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
     (hTQ : O.TypingWF (linkProgram R r L)) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       InputTrustedTyped O { R with interps := is } r L →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
