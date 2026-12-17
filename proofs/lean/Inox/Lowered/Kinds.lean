@@ -1088,23 +1088,23 @@ theorem vr_has {K : Id → Option Id} {T : Id → Option (Id × List Ty × List 
 
 /-- The codes `C` of the dispatcher `h` that `CT` accepts: the codes that the function values
 passed where `h` applies them may have. -/
-noncomputable def codesAt (CT : Id → Int → Prop) (h : Id) (C : Codes) : Codes :=
-  open Classical in fun j => if CT h j then C j else none
+def codesAt (CT : Id → Int → Bool) (h : Id) (C : Codes) : Codes :=
+  fun j => if CT h j = true then C j else none
 
 mutual
 /-- The value `v` of the input is the value `v'` of the lowered program, of the kind `k`: as `VR`
 relates them, except that an integer of an uninterpreted sort is lowered to the construction of
 its wrapper, of any type arguments, and that the components of a tuple are of their kinds. The
-codes of function values of the kinds of a dispatcher `h` are those of `CT h C` (by default `C`,
-or `codesAt` to keep the codes that `h` accepts). -/
+codes of function values of the kinds of a dispatcher `h` are those of `C` that `CT` accepts for
+`h` (by default all). -/
 def VK (K : Id → Option Id) (C : Codes) (k : LK) (v v' : Value)
-    (CT : Id → Codes → Codes := fun _ C => C) : Prop :=
+    (CT : Id → Int → Bool := fun _ _ => true) : Prop :=
   match k, v, v' with
   | .int, v, v' => VR K C v v'
   | .prim, v, v' => VR K C v v'
   | .any, v, v' => VR K C v v'
   | .data _, v, v' => VR K C v v'
-  | .code h, v, v' => VR K (CT h C) v v'
+  | .code h, v, v' => VR K (codesAt CT h C) v v'
   | .wrap c, v, v' => ∃ i tps, v = .IntV i ∧ v' = .ADTV c tps [.IntV i]
   | .bool, v, v' => VR K C v v'
   | .tuple ks, .TupleV vs, .TupleV vs' => VKs K C ks vs vs' CT
@@ -1120,17 +1120,41 @@ def VK (K : Id → Option Id) (C : Codes) (k : LK) (v v' : Value)
   | .char, v, v' => ∃ c, v = .CharV c ∧ v' = .BVV false 16 c
   | .unit, v, v' => v = .UnitV ∧ v' = .TupleV []
   | .sbv w, v, v' => ∃ x, v = .BVV true w x ∧ v' = .BVV false w x
-  | .fn h n, v, v' => ∃ j ps, VR K (CT h C) v (.IntV j) ∧ v' = mkClo h ps j ∧
+  | .fn h n, v, v' => ∃ j ps, VR K (codesAt CT h C) v (.IntV j) ∧ v' = mkClo h ps j ∧
     (param_ids ps).Nodup ∧ (param_ids ps).length = n
   | .fp e s, v, v' => ∃ x, v = .FPV e s x ∧ v' = .BVV false (e + s) x
   | .rm, v, v' => ∃ m, v = .RoundingModeV m ∧ v' = .BVV false 3 (rmCode m)
 /-- `VK` of each value, of the kind at its position. -/
 def VKs (K : Id → Option Id) (C : Codes) (ks : List LK) (vs vs' : List Value)
-    (CT : Id → Codes → Codes := fun _ C => C) : Prop :=
+    (CT : Id → Int → Bool := fun _ _ => true) : Prop :=
   match ks, vs, vs' with
   | [], [], [] => True
   | k :: ks, v :: vs, v' :: vs' => VK K C k v v' CT ∧ VKs K C ks vs vs' CT
   | _, _, _ => False
+end
+
+/-- The codes `C1` are among the codes `C2`. -/
+def CodesLe (C1 C2 : Codes) : Prop := ∀ j B, C1 j = some B → C2 j = some B
+
+theorem codesAt_le (CT : Id → Int → Bool) (h : Id) (C : Codes) : CodesLe (codesAt CT h C) C := by
+  intro j B hj
+  unfold codesAt at hj
+  split at hj
+  · exact hj
+  · cases hj
+
+mutual
+theorem vr_mono {K : Id → Option Id} {C1 C2 : Codes} (hle : CodesLe C1 C2) :
+    ∀ {v v' : Value}, VR K C1 v v' → VR K C2 v v'
+  | _, _, .prim h => .prim h
+  | _, _, .adt h hs => .adt h (vrs_mono hle hs)
+  | _, _, .tuple hs => .tuple (vrs_mono hle hs)
+  | _, _, .code h hb => .code (hle _ _ h) hb
+  | _, _, .prop p p' env env' => .prop p p' env env'
+theorem vrs_mono {K : Id → Option Id} {C1 C2 : Codes} (hle : CodesLe C1 C2) :
+    ∀ {vs vs' : List Value}, VRs K C1 vs vs' → VRs K C2 vs vs'
+  | _, _, .nil => .nil
+  | _, _, .cons h hs => .cons (vr_mono hle h) (vrs_mono hle hs)
 end
 
 theorem vk_plain {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v v' : Value} :
@@ -1140,11 +1164,30 @@ theorem vk_plain {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v v' : V
 theorem vk_of_vr {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v v' : Value}
     (h : VR K C v v') : VK K C k v v' := (vk_plain hk).mpr h
 
-theorem vr_of_vk {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v v' : Value}
-    (h : VK K C k v v') : VR K C v v' := (vk_plain hk).mp h
+/-- `vk_of_vr` at a plain kind of no dispatcher, whatever the codes of the dispatchers. -/
+theorem vk_of_vr_nc {K : Id → Option Id} {k : LK} (hk : k.plain = true)
+    (hnc : ∀ h, k ≠ .code h) {v v' : Value} (h : VR K C v v') : VK K C k v v' CT := by
+  cases k <;> simp [LK.plain] at hk
+  all_goals first
+    | exact h
+    | exact absurd rfl (hnc _)
+
+/-- A primitive value relates to itself at every plain kind, whatever the codes. -/
+theorem vk_prim {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v : Value}
+    (hp : IsPrim v = true) : VK K C k v v CT := by
+  cases k <;> simp [LK.plain] at hk <;> exact .prim hp
+
+/-- A value of a plain kind relates to its lowered value as `VR` does, where the codes of each
+dispatcher are among the codes. -/
+theorem vr_of_vk {K : Id → Option Id} {k : LK} (hk : k.plain = true)
+    {v v' : Value} (h : VK K C k v v' CT) : VR K C v v' := by
+  cases k <;> simp [LK.plain] at hk
+  all_goals first
+    | exact h
+    | exact vr_mono (codesAt_le _ _ _) h
 
 theorem vks_vrs {K : Id → Option Id} : ∀ {ks : List LK} {vs vs' : List Value},
-    ks.all LK.plain = true → VKs K C ks vs vs' → VRs K C vs vs'
+    ks.all LK.plain = true → VKs K C ks vs vs' CT → VRs K C vs vs'
   | [], [], [], _, _ => .nil
   | k :: ks, v :: vs, v' :: vs', hp, h => by
     simp only [List.all_cons, Bool.and_eq_true] at hp
@@ -1154,12 +1197,12 @@ theorem vks_vrs {K : Id → Option Id} : ∀ {ks : List LK} {vs vs' : List Value
   | _ :: _, _ :: _, [], _, h => by simp [VKs] at h
 
 theorem vk_tuple_inv {K : Id → Option Id} {ks : List LK} {vs : List Value} {t : Value}
-    (h : VK K C (.tuple ks) (.TupleV vs) t) : ∃ vs', t = .TupleV vs' ∧ VKs K C ks vs vs' := by
+    (h : VK K C (.tuple ks) (.TupleV vs) t CT) : ∃ vs', t = .TupleV vs' ∧ VKs K C ks vs vs' CT := by
   cases t <;> simp only [VK] at h
   exact ⟨_, rfl, h⟩
 
 theorem vks_length {K : Id → Option Id} : ∀ {ks : List LK} {vs vs' : List Value},
-    VKs K C ks vs vs' → vs.length = vs'.length ∧ ks.length = vs.length
+    VKs K C ks vs vs' CT → vs.length = vs'.length ∧ ks.length = vs.length
   | [], [], [], _ => ⟨rfl, rfl⟩
   | _ :: _, _ :: _, _ :: _, h => by
     simp only [VKs] at h
@@ -1169,11 +1212,12 @@ theorem vks_length {K : Id → Option Id} : ∀ {ks : List LK} {vs vs' : List Va
     simp [VKs] at h
 
 /-- A value of a kind that is in another relates to its lowered value at both. -/
-theorem vk_sub {K : Id → Option Id} {k k' : LK} (hs : Sub k k' = true) {v v' : Value}
-    (h : VK K C k v v') : VK K C k' v v' := by
+theorem vk_sub {K : Id → Option Id} {k k' : LK} (hs : Sub k k' = true)
+    {v v' : Value} (h : VK K C k v v' CT) : VK K C k' v v' CT := by
   cases k <;> cases k' <;> simp [Sub] at hs
   all_goals first
     | exact h
+    | exact vr_mono (codesAt_le _ _ _) h
     | (subst hs; exact h)
     | (obtain ⟨rfl, rfl⟩ := hs; exact h)
     | (subst hs

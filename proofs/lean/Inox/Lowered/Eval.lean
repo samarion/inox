@@ -335,14 +335,15 @@ def LamArgV (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (c x : Id) (w v 
 def EnvOk (G : Graph) (O : Oracle) (P : Program) (K : Id → Option Id)
     (C : Codes) (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop)
         (B : Int)
-    (Γ : Id → Option (Expr × LK)) (env env' : Env) : Prop :=
+    (Γ : Id → Option (Expr × LK)) (env env' : Env) (CT : Id → Int → Bool := fun _ _ => true) :
+    Prop :=
   ∀ x y k, Γ x = some (y, k) → ∃ v, lookup_var (env_vars env) x = .Ok v ∧ Has T Cd k v ∧
-    ∃ v' : Value, VK K C k v v' ∧ ∀ fuel : Int, B ≤ fuel → feval G O P fuel env' y = .Ok v'
+    ∃ v' : Value, VK K C k v v' CT ∧ ∀ fuel : Int, B ≤ fuel → feval G O P fuel env' y = .Ok v'
 
 theorem envOk_mono {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
     {T : Id → Option (Id × List Ty × List LK)} {B B' : Int} {Γ : Id → Option (Expr × LK)} {env
         env' : Env}
-    (h : EnvOk G O P K C T Cd B Γ env env') (hB : B ≤ B') : EnvOk G O P K C T Cd B' Γ env env' := by
+    (h : EnvOk G O P K C T Cd B Γ env env' CT) (hB : B ≤ B') : EnvOk G O P K C T Cd B' Γ env env' CT := by
   intro x y k hx
   obtain ⟨v, h1, h2, v', h3, h4⟩ := h x y k hx
   exact ⟨v, h1, h2, v', h3, fun f hf => h4 f (by omega)⟩
@@ -351,9 +352,9 @@ theorem envOk_params {G : Graph} {O : Oracle} {P : Program} {K : Id → Option I
     {T : Id → Option (Id × List Ty × List LK)}
     {params params' : List Id} {ks : List LK} {tys tys' : List TypeBinding} {bs bs' : List Binding}
     (h : ∀ x y k, (params.zip (params'.zip ks)).lookup x = some (y, k) →
-      ∃ v v', lookup_var bs x = .Ok v ∧ lookup_var bs' y = .Ok v' ∧ VK K C k v v' ∧ Has T Cd k v)
+      ∃ v v', lookup_var bs x = .Ok v ∧ lookup_var bs' y = .Ok v' ∧ VK K C k v v' CT ∧ Has T Cd k v)
     (B : Int) :
-    EnvOk G O P K C T Cd B (paramsCtx params params' ks) (.Env tys bs) (.Env tys' bs') := by
+    EnvOk G O P K C T Cd B (paramsCtx params params' ks) (.Env tys bs) (.Env tys' bs') CT := by
   intro x y k hx
   simp only [paramsCtx, Option.map_eq_some_iff] at hx
   obtain ⟨⟨y0, k0⟩, hl, he⟩ := hx
@@ -374,9 +375,9 @@ theorem envOk_params {G : Graph} {O : Oracle} {P : Program} {K : Id → Option I
 theorem envOk_letIn {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
     {T : Id → Option (Id × List Ty × List LK)}
     {Γ : Id → Option (Expr × LK)} {env env' : Env} {x : Id} {a' : Expr} {ka : LK} {va va' : Value}
-    {B : Int} (h : EnvOk G O P K C T Cd B Γ env env') (hk : Has T Cd ka va) (hr : VK K C ka va va')
+    {B : Int} (h : EnvOk G O P K C T Cd B Γ env env' CT) (hk : Has T Cd ka va) (hr : VK K C ka va va' CT)
     (he : ∀ fuel : Int, B ≤ fuel → feval G O P fuel env' a' = .Ok va') :
-    EnvOk G O P K C T Cd B (bindCtx Γ x (some (a', ka))) (env_bind env x va) env' := by
+    EnvOk G O P K C T Cd B (bindCtx Γ x (some (a', ka))) (env_bind env x va) env' CT := by
   intro z y k hz
   cases env with
   | Env tys bs =>
@@ -392,8 +393,8 @@ theorem envOk_letIn {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id
 theorem envOk_letDrop {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
     {T : Id → Option (Id × List Ty × List LK)} {Γ : Id → Option (Expr × LK)} {env env' : Env} {x :
         Id}
-    {va : Value} {B : Int} (h : EnvOk G O P K C T Cd B Γ env env') :
-    EnvOk G O P K C T Cd B (bindCtx Γ x none) (env_bind env x va) env' := by
+    {va : Value} {B : Int} (h : EnvOk G O P K C T Cd B Γ env env' CT) :
+    EnvOk G O P K C T Cd B (bindCtx Γ x none) (env_bind env x va) env' CT := by
   intro z y k hz
   cases env with
   | Env tys bs =>
@@ -882,17 +883,17 @@ its kind. -/
 theorem envOk_forall {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {B : Int}
     {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
     {x x' : Id} {k : LK} {w : Value}
-    (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars')) (hk : Has T Cd k w)
+    (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars') CT) (hk : Has T Cd k w)
     (hp : IsPrim w = true) (hpl : k.plain = true) :
     EnvOk G O P K C T Cd B (forallCtx Γ x x' k) (.Env tys (.Binding x w :: vars))
-      (.Env tys' (.Binding x' w :: vars')) := by
+      (.Env tys' (.Binding x' w :: vars')) CT := by
   intro z y k' hz
   unfold forallCtx at hz
   by_cases hzx : z = x
   · subst hzx
     simp only [ite_true, Option.some.injEq, Prod.mk.injEq] at hz
     obtain ⟨rfl, rfl⟩ := hz
-    exact ⟨w, by simp [env_vars, lookup_var], hk, w, vk_of_vr hpl (.prim hp),
+    exact ⟨w, by simp [env_vars, lookup_var], hk, w, vk_prim hpl hp,
       fun _ _ => by simp [fevalA, env_vars, lookup_var]⟩
   · simp only [hzx, ite_false] at hz
     split at hz
@@ -1078,13 +1079,13 @@ theorem bind_all_prims {Θ : List (Id × Ty)} : ∀ {ps ps' : List Param} {ks : 
 its parameters are the values `vs`. -/
 theorem envOk_foralls {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {B : Int}
     {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
-    (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars')) :
+    (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars') CT) :
     ∀ {Θ : List (Id × Ty)} {ps ps' : List Param} {ks : List LK}, PrimPs Θ ps ps' ks →
       ∀ {vs : List Value} {bs bs' : List Binding}, PrimVs ps' vs →
       bind_all (param_ids ps) vs = .Ok bs →
       bind_all (param_ids ps') vs = .Ok bs' →
       EnvOk G O P K C T Cd B (forallsCtx Γ (param_ids ps) (param_ids ps') ks)
-        (.Env tys (append_env bs vars)) (.Env tys' (append_env bs' vars'))
+        (.Env tys (append_env bs vars)) (.Env tys' (append_env bs' vars')) CT
   | _, [], [], [], _, [], bs, bs', _, h1, h2 => by
     simp only [param_ids, bind_all, Result.Ok.injEq] at h1 h2
     subst h1 h2
@@ -1125,10 +1126,10 @@ parameters the values of the lowered arguments. -/
 theorem bind_ref {Am : Asm} {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {B : Int}
     {env' : Env} :
     ∀ {xs : List Id} {es' : List Expr} {ks : List LK} {vs vs' : List Value} {bs : List Binding},
-    Has T Cd (.tuple ks) (.TupleV vs) → VKs K C ks vs vs' →
+    Has T Cd (.tuple ks) (.TupleV vs) → VKs K C ks vs vs' CT →
     (∀ f, B ≤ f → feval_listA Am G O P f env' es' = .Ok vs') → bind_all xs vs = .Ok bs →
     ∀ x e k, (xs.zip (es'.zip ks)).lookup x = some (e, k) → ∃ u u', lookup_var bs x = .Ok u ∧
-      (∀ f, B ≤ f → fevalA Am G O P f env' e = .Ok u') ∧ VK K C k u u' ∧ Has T Cd k u
+      (∀ f, B ≤ f → fevalA Am G O P f env' e = .Ok u') ∧ VK K C k u u' CT ∧ Has T Cd k u
   | [], _, _, _, _, _, _, _, _, _, x, e, k, h => by simp at h
   | _ :: _, [], _, _, _, _, _, _, _, _, x, e, k, h => by simp at h
   | _ :: _, _ :: _, [], _, _, _, _, _, _, _, x, e, k, h => by simp at h
@@ -1137,7 +1138,7 @@ theorem bind_ref {Am : Asm} {K : Id → Option Id} {T : Id → Option (Id × Lis
   | p :: ps, a :: es, k0 :: ks, v :: vs, v' :: vs', bs, hHas, hvr, hes, hb, x, e, k, h => by
     cases hHas with
     | tupleCons hv hr =>
-      obtain ⟨hvv, hvrs⟩ : VK K C k0 v v' ∧ VKs K C ks vs vs' := hvr
+      obtain ⟨hvv, hvrs⟩ : VK K C k0 v v' CT ∧ VKs K C ks vs vs' CT := hvr
       rw [bind_all] at hb
       split at hb
       · next bs1 hbs1 =>
@@ -1161,11 +1162,11 @@ theorem envOk_ref {K : Id → Option Id} {T : Id → Option (Id × List Ty × Li
     {env' : Env} {xs : List Id} {ks : List LK} {es' : List Expr} {r : Id} {k : LK}
     {call : Expr} {vs vs' : List Value} {bs : List Binding} {v v' : Value}
     {tys : List TypeBinding}
-    (hHas : Has T Cd (.tuple ks) (.TupleV vs)) (hvrs : VKs K C ks vs vs')
+    (hHas : Has T Cd (.tuple ks) (.TupleV vs)) (hvrs : VKs K C ks vs vs' CT)
     (hes : ∀ f, B ≤ f → feval_list G O P f env' es' = .Ok vs') (hbs : bind_all xs vs = .Ok bs)
-    (hk : Has T Cd k v) (hr : VK K C k v v')
+    (hk : Has T Cd k v) (hr : VK K C k v v' CT)
     (hc : ∀ f, B ≤ f → feval G O P f env' call = .Ok v') :
-    EnvOk G O P K C T Cd B (refCtx xs ks es' r k call) (.Env tys (.Binding r v :: bs)) env' := by
+    EnvOk G O P K C T Cd B (refCtx xs ks es' r k call) (.Env tys (.Binding r v :: bs)) env' CT := by
   intro z y k' hz
   unfold refCtx at hz
   split at hz
@@ -1371,7 +1372,7 @@ theorem vh_no_closure {T : Id → Option (Id × List Ty × List LK)} {Cd : Id �
 
 /-- A value that is lowered as an element of its kind is lowered as a value of that kind. -/
 theorem ve_vk {K : Id → Option Id} {C : Codes} {e : EK} {v v' : Value} (h : VE K C e v v') :
-    VK K C e.lk v v' := by
+    VK K C e.lk v v' CT := by
   cases e with
   | prim p => obtain ⟨hp, rfl⟩ := h; cases p <;> exact .prim (ofV_prim hp)
   | wrap c => exact h
@@ -1380,7 +1381,7 @@ theorem ve_vk {K : Id → Option Id} {C : Codes} {e : EK} {v v' : Value} (h : VE
 
 theorem lk_ve {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
     {K : Id → Option Id} {C : Codes} {e : EK} {v v' : Value}
-    (hk : Has T Cd e.lk v) (h : VK K C e.lk v v') : VE K C e v v' := by
+    (hk : Has T Cd e.lk v) (h : VK K C e.lk v v' CT) : VE K C e v v' := by
   cases e with
   | prim p =>
     have hp := has_pk hk (ek_pk p)
@@ -1393,7 +1394,7 @@ theorem lk_ve {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value 
 elements are. -/
 theorem lk_vh {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
     {K : Id → Option Id} {C : Codes} {e : EK} {v v' : Value}
-    (hk : Has T Cd e.lk v) (h : VK K C e.lk v v') : VH T Cd K C e v v' := ⟨hk, lk_ve hk h⟩
+    (hk : Has T Cd e.lk v) (h : VK K C e.lk v v' CT) : VH T Cd K C e v v' := ⟨hk, lk_ve hk h⟩
 
 theorem pw_vh {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
     {K : Id → Option Id} {C : Codes} {e : EK} :
@@ -1464,7 +1465,7 @@ theorem ves_of_vks {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → V
     {K : Id → Option Id} {C : Codes} {e : EK} :
     ∀ {es : List Expr} {vs vs' : List Value},
       Has T Cd (.tuple (es.map fun _ => e.lk)) (.TupleV vs) →
-      VKs K C (es.map fun _ => e.lk) vs vs' → Pw (VH T Cd K C e) vs vs'
+      VKs K C (es.map fun _ => e.lk) vs vs' CT → Pw (VH T Cd K C e) vs vs'
   | [], [], [], _, _ => trivial
   | _ :: es, v :: vs, v' :: vs', .tupleCons h hr, ⟨h1, h2⟩ =>
     ⟨lk_vh h h1, ves_of_vks (es := es) hr h2⟩
@@ -2560,10 +2561,10 @@ theorem lamTy_types {S : LSig} {env env' : Env} (h : LamTy S env)
 /-- The lowering of `S.base` is sound: what it lowers an expression to has the value of the
 expression, with enough fuel. -/
 def BaseSound (G : Graph) (O : Oracle) (Ps P : Program) (C : Codes)
-    (Cd : Id → Value → Prop) (S : LSig) : Prop :=
+    (Cd : Id → Value → Prop) (S : LSig) (CT : Id → Int → Bool := fun _ _ => true) : Prop :=
   ∀ n Γ e e' k, lowersCheck S.base n Γ e e' k = true → ∀ B env env',
-    EnvOk G O P S.ctors C S.kinds Cd B Γ env env' → LamTy S env → ∀ fuel v,
-      feval noGraph O Ps fuel env e = .Ok v → Has S.kinds Cd k v ∧ ∃ v', VK S.ctors C k v v' ∧
+    EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT → LamTy S env → ∀ fuel v,
+      feval noGraph O Ps fuel env e = .Ok v → Has S.kinds Cd k v ∧ ∃ v', VK S.ctors C k v v' CT ∧
         ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' e' = .Ok v'
 
 theorem append_nil : ∀ xs : List Int, append_chars xs [] = xs
