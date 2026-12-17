@@ -1,5 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.GuardTyping
+import Inox.Joined.TypingGraphTy
+import Inox.Joined.Applications
+import Inox.Reached.Sound
 
 /-!
 # The typing symbols of function types as guards of quantifiers
@@ -26,7 +28,7 @@ open Inox.Semantics Inox.Bridge Inox.Lowered
 
 set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
-variable [FunTyping] [FunCodes]
+variable [FunTyping]
 
 /-- The lowering hypothesis of `guardOk_typing` where the parameter of the quantifier is of a
 primitive sort: a value of the sort is typed at it in any program, whatever the type `Tin` of the
