@@ -880,11 +880,11 @@ theorem lowSound_of_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
         ∀ fuel r, fapply noGraph O Ps lvl fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
-    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
+    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps lvl fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps lvl fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
-      unintEvalAt O Ps fuel f θ vs = .Ok r →
+      unintEvalAt O Ps lvl fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps lvl fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
@@ -906,12 +906,12 @@ theorem lowSound_of_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-      unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
+      unintEval O Ps lvl fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
         feval noGraph O Ps lvl fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
-    (hMerge : MapsOk G O P S)
-    (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
+    (hMerge : MapsOk G O P lvl S)
+    (hBase : S.urefs ≠ [] → BaseSound G O Ps P lvl C Cd S) (hNT : NoTP S Ps)
     {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env}
-    (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env') (hTy : TyOk O Θ env ∧ LamTy S env) :
+    (hΓ : EnvOk G O P lvl S.ctors C S.kinds Cd B Γ env env') (hTy : TyOk O Θ env ∧ LamTy S env) :
     LowSound (S.at Θ) Γ O Ps env G P env' := by
   intro e e' h fuel b hv
   obtain ⟨_, v', hvk, B', _, hf⟩ := lowers_eval hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge
@@ -929,11 +929,11 @@ theorem truthSound_of_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) 
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
         ∀ fuel r, fapply noGraph O Ps lvl fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
-    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
+    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps lvl fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps lvl fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
-      unintEvalAt O Ps fuel f θ vs = .Ok r →
+      unintEvalAt O Ps lvl fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps lvl fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
@@ -955,12 +955,12 @@ theorem truthSound_of_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) 
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-      unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
+      unintEval O Ps lvl fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
         feval noGraph O Ps lvl fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
-    (hMerge : MapsOk G O P S)
-    (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
+    (hMerge : MapsOk G O P lvl S)
+    (hBase : S.urefs ≠ [] → BaseSound G O Ps P lvl C Cd S) (hNT : NoTP S Ps)
 {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env}
-    (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env') (hTy : TyOk O S.tenv env ∧ LamTy S env) :
+    (hΓ : EnvOk G O P lvl S.ctors C S.kinds Cd B Γ env env') (hTy : TyOk O S.tenv env ∧ LamTy S env) :
     TruthSound S Γ O Ps env G P env' := by
   have hS : S.at S.tenv = S := by cases S; rfl
   refine ⟨fun e e' h hp _ hr => ?_, fun _ _ _ _ _ _ _ hf ht hθ hp h _ hr =>

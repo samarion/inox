@@ -102,7 +102,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
       Has (L.sig R).kinds Cd (.tuple ks) (.TupleV vs) →
       unintEval O R.program fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
         feval noGraph O R.program lvl fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
-    (hMerge : MapsOk G O (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
+    (hMerge : MapsOk G O (programWithR (dataOf r) Rf r.equations extra fe) lvl (L.sig R))
     (hBase : (L.sig R).urefs ≠ [] →
       BaseSound G O R.program (programWithR (dataOf r) Rf r.equations extra fe) C Cd (L.sig R))
     (hNT : NoTP (L.sig R) R.program) (hS0 : (L.sig R).tenv = [])
@@ -149,7 +149,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
           obtain ⟨hvr, hvB⟩ := lower_vh (fns := R.funs) (is := R.interps) (eqm := _) hO hTW hM hRC
             hCd (sizeOf w + 1) w (Nat.lt_succ_self _) (sizeOf (env_types E) + sizeOf T + 1) T B E
             (Nat.lt_succ_self _) hw (by rw [hres]; exact hsig)
-          have hEnv : EnvOk G O (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R).ctors C
+          have hEnv : EnvOk G O (programWithR (dataOf r) Rf r.equations extra fe) lvl (L.sig R).ctors C
               (L.sig R).kinds Cd 0 (invGamma (invKind R L s)) (.Env [] [.Binding invVar w])
               (.Env [] [.Binding invVar (lowerV cd (L.sig R).ctors w)]) := by
             intro z y' k hz

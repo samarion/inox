@@ -831,7 +831,7 @@ private theorem adtFalseAll_eval {G : Graph} {O : Oracle} {P : Program} {x y cx 
 
 private theorem sres_fcall {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) {body : Expr} (hb : HasBody G P s body)
-    {n : Int} {vs : List Value} {v : Value} (hres : SRes G O P n s vs v) :
+    {n : Int} {vs : List Value} {v : Value} (hres : SRes G O P lvl n s vs v) :
     fcall G O P lvl n s.name [] [] vs = .Ok v := by
   rcases sres_cases hP hs hres with ⟨-, -, h⟩ | ⟨ha, -⟩
   · exact h
@@ -1363,8 +1363,8 @@ private theorem checkEqOne_sound_core {G : Graph} {O : Oracle} {P : Program}
       ∀ {s : Sig}, s ∈ S → s.name = id →
         ∃ T, s.params.map Prod.snd = [T, T] ∧
           ∀ a b, sizeOf a + sizeOf b ≤ N → HasV D a T → HasV D b T →
-            (∀ n v, SRes G O P n s [a, b] v → v = .BoolV (decide (trV D a = trV D b))) ∧
-            (∃ m, SRes G O P m s [a, b] (.BoolV (decide (trV D a = trV D b)))) := by
+            (∀ n v, SRes G O P lvl n s [a, b] v → v = .BoolV (decide (trV D a = trV D b))) ∧
+            (∃ m, SRes G O P lvl m s [a, b] (.BoolV (decide (trV D a = trV D b)))) := by
   intro N
   induction N using Nat.strong_induction_on with
   | ind N ihN =>
@@ -1406,7 +1406,7 @@ private theorem checkEqOne_sound_core {G : Graph} {O : Oracle} {P : Program}
                 subst hTU'
                 refine ⟨T, by simp, fun a b hsz ha hb => ?_⟩
                 have evalBody_call :
-                    ∀ {n : Int} {v : Value}, SRes G O P n (sigOf e) [a, b] v →
+                    ∀ {n : Int} {v : Value}, SRes G O P lvl n (sigOf e) [a, b] v →
                       feval G O P lvl (n - 1) (.Env [] [.Binding x a, .Binding y b])
                         (bodyOf e) = .Ok v := by
                   intro n v hsres
@@ -1420,7 +1420,7 @@ private theorem checkEqOne_sound_core {G : Graph} {O : Oracle} {P : Program}
                     ∀ {m : Int} {v : Value},
                       feval G O P lvl m (.Env [] [.Binding x a, .Binding y b])
                         (bodyOf e) = .Ok v →
-                      ∃ n, SRes G O P n (sigOf e) [a, b] v := by
+                      ∃ n, SRes G O P lvl n (sigOf e) [a, b] v := by
                   intro m v hfev
                   let n : Int := max 1 (m + 1)
                   refine ⟨n, .inl ⟨hsprop, ?_⟩⟩
@@ -1619,8 +1619,8 @@ theorem eqLaws_of_check_body (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D 
   have hspec : ∀ s ∈ S, s.name ∈ eqIds →
       ∃ T, s.params.map Prod.snd = [T, T] ∧
         ∀ a b, HasV D a T → HasV D b T →
-          (∀ n v, SRes G O P n s [a, b] v → v = .BoolV (decide (trV D a = trV D b))) ∧
-          (∃ m, SRes G O P m s [a, b] (.BoolV (decide (trV D a = trV D b)))) := by
+          (∀ n v, SRes G O P lvl n s [a, b] v → v = .BoolV (decide (trV D a = trV D b))) ∧
+          (∃ m, SRes G O P lvl m s [a, b] (.BoolV (decide (trV D a = trV D b)))) := by
     intro s hs hmem
     have h1 := List.all_eq_true.mp hc s.name hmem
     obtain ⟨T, hT, _⟩ := checkEqOne_sound_core hO hS hP hEB hc 0 eqIds.length s.name h1 hs rfl

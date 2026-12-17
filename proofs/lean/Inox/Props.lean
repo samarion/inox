@@ -394,7 +394,7 @@ noncomputable def predInterp (G : Graph) (O : Oracle) (P : Program) (D : List Da
 /-- The interpretation of the functions and of the predicates of `S`. -/
 noncomputable def interpP (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
     (d : Def) (ws : List SmtValue) : SmtValue :=
-  predInterp G O P D S d ws (interpOf G O P D S d ws)
+  predInterp G O P D S d ws (interpOf G O P lvl D S d ws)
 
 theorem predInterp_other (hS : SigOk D S) {s : Sig} (hs : s ∈ S) (hp : s.prop = false)
     (ws : List SmtValue) (I : SmtValue) : predInterp G O P D S (s.toDef D) ws I = I := by
@@ -417,7 +417,7 @@ theorem ProgTy.prop_of_fail (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S)
   · rw [((hP.1 s hs).2 hpr).2.2.1] at hf; cases hf
 
 theorem SRes.prop_false (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) {n : Int}
-    {vs : List Value} {v : Value} (hc : SRes G O P n s vs v) : s.prop = false := by
+    {vs : List Value} {v : Value} (hc : SRes G O P lvl n s vs v) : s.prop = false := by
   cases ha : s.app
   · exact hc.prop_of ha
   · exact hP.prop_of_app hs ha
@@ -453,7 +453,7 @@ theorem pcallsOk_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     rintro ⟨s', hs', vs', n', hd, hvs', hm, h'⟩
     have := sig_eq_of_name hS.nodup hs' hs (nm_inj (congrArg Def.name hd))
     subst this
-    have hw := wf_star (defs D S) (interpOf G O P D S) M0 cd hM0 hN hu
+    have hw := wf_star (defs D S) (interpOf G O P lvl D S) M0 cd hM0 hN hu
     have hc := fun m => callsOk_star (G := G) (O := O) (P := P) hO hty hS hP cd hM0 hN hu m
     have e1 := pcall_eval hO hty hS hP hpl hPB hw hc hs hpr hb hvs h
     have e2 := pcall_eval hO hty hS hP hpl hPB hw hc hs hpr hb hvs' h'

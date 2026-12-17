@@ -608,7 +608,7 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O
     (h23 : p2 ≠ p3)
     (hT : ∀ env w, O.has_type P lvl env w T = true → KeyV kk w)
     (hWT : ∀ env w, O.WF (.has_type P lvl env w T)) :
-    MergeOk G O P g kk := by
+    MergeOk G O P lvl g kk := by
   intro w ks m1 m2 r hkk hwk hks hm1 hm2 f0 hr fuel hf tps tenv
   obtain ⟨_, _, A, ks0, kl, rfl, hkl⟩ := hks
   obtain ⟨_, _, A1, B1, xs0, xs, d10, d1, rfl, hxs, hd1⟩ := hm1

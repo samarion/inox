@@ -242,13 +242,13 @@ agree with the calls of the uninterpreted function `f`. -/
 def UnCode (O : Oracle) (Ps : Program) (C : Codes) (Cd : Id → Value → Prop) (f g : Id)
     (j : Int) : Prop :=
   ∃ w B, Cd g w ∧ C j = some B ∧ B w ∧
-    ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r → fapply noGraph O Ps lvl fuel w vs = .Ok r
+    ∀ fuel vs r, unintEval O Ps lvl fuel f vs = .Ok r → fapply noGraph O Ps lvl fuel w vs = .Ok r
 
 /-- `UnCode` where the calls have the type arguments `θ`. -/
 def UnCodeAt (O : Oracle) (Ps : Program) (C : Codes) (Cd : Id → Value → Prop) (f : Id)
     (θ : List Ty) (g : Id) (j : Int) : Prop :=
   ∃ w B, Cd g w ∧ C j = some B ∧ B w ∧
-    ∀ fuel vs r, unintEvalAt O Ps fuel f θ vs = .Ok r → fapply noGraph O Ps lvl fuel w vs = .Ok r
+    ∀ fuel vs r, unintEvalAt O Ps lvl fuel f θ vs = .Ok r → fapply noGraph O Ps lvl fuel w vs = .Ok r
 
 open Classical in
 /-- The graph of the constant that gives the code of the interpretation of `f`. -/
@@ -278,7 +278,7 @@ def UnGraph (G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes)
 /-- The hypothesis `hUn` of `lowers_eval` holds of a graph that interprets the constants of the
 codes of uninterpreted functions by `unG`. -/
 theorem intended_hUn {G : Graph} (hG : UnGraph G O Ps S C Cd) (hU : UnCodes O Ps S C Cd) :
-    ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
+    ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps lvl fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps lvl fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) := by
   intro f c g hf fuel vs r hr
@@ -290,7 +290,7 @@ theorem intended_hUn {G : Graph} (hG : UnGraph G O Ps S C Cd) (hU : UnCodes O Ps
 codes of uninterpreted functions by `unGAt`. -/
 theorem intended_hUnT {G : Graph} (hG : UnGraph G O Ps S C Cd) (hU : UnCodes O Ps S C Cd) :
     ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
-      unintEvalAt O Ps fuel f θ vs = .Ok r →
+      unintEvalAt O Ps lvl fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps lvl fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) := by
   intro f θ c g hf fuel vs r hr
@@ -313,7 +313,7 @@ theorem append_env_nil' : ∀ bs : List Binding, append_env bs [] = bs
 called. -/
 theorem unintEvalAt_closure {f : Id} {θ : List Ty} {qs : List Param} {body : Expr}
     (hi : InterpOf Ps f θ (param_ids qs) body) :
-    ∀ fuel vs r, unintEvalAt O Ps fuel f θ vs = .Ok r →
+    ∀ fuel vs r, unintEvalAt O Ps lvl fuel f θ vs = .Ok r →
       fapply noGraph O Ps lvl fuel (.ClosureV qs body (.Env [] [])) vs = .Ok r := by
   intro fuel vs r hr
   obtain ⟨_, _, _, is, _, _⟩ := Ps

@@ -264,8 +264,8 @@ theorem satisfies_starQ (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs) {base : List Term}
     (hbase : ∀ t ∈ base, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n, QH G O P D S n Γ (Env.Env [] bs) q) :
-    Satisfies (Model.star (defs D S) (interpOf G O P D S) M0 cd (varsModel D M0 Γ vs)) base := by
-  have hw := wf_star (defs D S) (interpOf G O P D S) M0 cd hM0 (wf_varsModel hS.data hM0 hvs) rfl
+    Satisfies (Model.star (defs D S) (interpOf G O P lvl D S) M0 cd (varsModel D M0 Γ vs)) base := by
+  have hw := wf_star (defs D S) (interpOf G O P lvl D S) M0 cd hM0 (wf_varsModel hS.data hM0 hvs) rfl
   refine ⟨hw, fun t ht => ?_⟩
   obtain ⟨q, hq, htr, n, hn⟩ := hbase t ht
   have hE : EnvTy D Γ (Env.Env [] bs) := by

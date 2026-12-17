@@ -34,9 +34,9 @@ the value it is lowered to keeps the variables of `Γ` related. -/
 theorem envOk_forallV {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {B : Int}
     {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
     {x x' : Id} {k : LK} {u u' : Value}
-    (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars')) (hk : Has T Cd k u)
+    (h : EnvOk G O P lvl K C T Cd B Γ (.Env tys vars) (.Env tys' vars')) (hk : Has T Cd k u)
     (hv : VK K C k u u') :
-    EnvOk G O P K C T Cd B (forallCtx Γ x x' k) (.Env tys (.Binding x u :: vars))
+    EnvOk G O P lvl K C T Cd B (forallCtx Γ x x' k) (.Env tys (.Binding x u :: vars))
       (.Env tys' (.Binding x' u' :: vars')) := by
   intro z y k' hz
   unfold forallCtx at hz
@@ -72,12 +72,12 @@ theorem envOk_forallV {K : Id → Option Id} {T : Id → Option (Id × List Ty �
 values `us` in the input and `us'` in the query. -/
 theorem envOk_forallsV {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {B : Int}
     {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
-    (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars')) {M : List (Id × List Ty × Id)} :
+    (h : EnvOk G O P lvl K C T Cd B Γ (.Env tys vars) (.Env tys' vars')) {M : List (Id × List Ty × Id)} :
     ∀ {ps ps' : List Param} {ks : List LK}, DataPs M ps ps' ks →
       ∀ {us us' : List Value} {bs bs' : List Binding}, DataVs K T Cd C ks us us' →
       bind_all (param_ids ps) us = .Ok bs →
       bind_all (param_ids ps') us' = .Ok bs' →
-      EnvOk G O P K C T Cd B (forallsCtx Γ (param_ids ps) (param_ids ps') ks)
+      EnvOk G O P lvl K C T Cd B (forallsCtx Γ (param_ids ps) (param_ids ps') ks)
         (.Env tys (append_env bs vars)) (.Env tys' (append_env bs' vars'))
   | [], [], [], _, [], [], bs, bs', _, h1, h2 => by
     simp only [param_ids, bind_all, Result.Ok.injEq] at h1 h2
@@ -197,11 +197,11 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
         ∀ fuel r, fapply noGraph O Ps lvl fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
-    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
+    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps lvl fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps lvl fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
-      unintEvalAt O Ps fuel f θ vs = .Ok r →
+      unintEvalAt O Ps lvl fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps lvl fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
@@ -223,15 +223,15 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-      unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
+      unintEval O Ps lvl fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
         feval noGraph O Ps lvl fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
-    (hMerge : MapsOk G O P S)
-    (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
+    (hMerge : MapsOk G O P lvl S)
+    (hBase : S.urefs ≠ [] → BaseSound G O Ps P lvl C Cd S) (hNT : NoTP S Ps)
     (hS0 : S.tenv = []) {up : Value → Value} {M : List (Id × List Ty × Id)}
     (hU : UpOk G O Ps P S C Cd up M)
     (hWF : ∀ s Ts s', (s, Ts, s') ∈ M → ∀ E v, O.WF (.has_type P lvl E v (.ADTType s' [])))
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} (hE : env_types env = [])
-    (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env') :
+    (hΓ : EnvOk G O P lvl S.ctors C S.kinds Cd B Γ env env') :
     DataTruthSound S M Γ O Ps env G P env' := by
   intro qs b qs' ks b' hD hnr hb fuel ht
   cases env with

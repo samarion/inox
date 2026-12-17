@@ -328,7 +328,7 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
     O.has_type Ps lvl (.Env [] vars) v U = true → Cd g v)
   -- the lowering of Boolean expressions is sound
   (hLow : ∀ Γ env e e' fuel r, 0 ≤ fuel → env_types env = [] →
-    EnvOk G O Pq S.ctors C S.kinds Cd B Γ env env' →
+    EnvOk G O Pq lvl S.ctors C S.kinds Cd B Γ env env' →
     lowersCheck S 1000 Γ e e' .prim = true → ftruth noGraph O Ps lvl fuel env e = .Ok r →
     ∃ B' : Int, ∀ m, B' ≤ m → feval G O Pq lvl m env' e' = .Ok (.BoolV r))
   -- the constants of lambdas read as calls have the values of the constants
@@ -361,7 +361,7 @@ include hO hEC hTW hE hCg hLow hσ hL0 hLc hLcC
 /-- The lowering of negated quantifiers over propositions is sound. -/
 theorem falseQ_sound :
     ∀ (n : Nat) (Γ : Id → Option (Expr × LK)) (X : List Id) (vars : List Binding) (e b' : Expr)
-      (fuel : Int), 0 ≤ fuel → EnvOk G O Pq S.ctors C S.kinds Cd B Γ (.Env [] vars) env' →
+      (fuel : Int), 0 ≤ fuel → EnvOk G O Pq lvl S.ctors C S.kinds Cd B Γ (.Env [] vars) env' →
       (∀ x, x ∉ X → lookup_var vars x = lookup_var vars0 x) →
       falseQ S R L D Sq Γq cg ω n Γ X e b' = true →
       ftruth noGraph O Ps lvl fuel (.Env [] vars) e = .Ok false →

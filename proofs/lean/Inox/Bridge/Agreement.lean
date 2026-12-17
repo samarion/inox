@@ -1441,13 +1441,13 @@ theorem call_ty (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy
     · intro s _ _ tenv vs v _ hc
       rw [fcall_zero (by omega)] at hc
       cases hc
-    · exact (hP.app hs happ).2.2.2.1 n f vs v hvs hc
+    · exact (hP.app hs happ).2.2.2.1 _ n f vs v hvs hc
   | k + 1, n, hn => by
     have ih := call_ty hO hty hS hP k (n - 1) (by omega)
     refine ⟨?_, fun s hs happ f vs v hvs hc => ?_, fun s hs happ T f g c hT hf hg he =>
       (hP.app hs happ).2.2.2.2.2 T f g c hT hf hg he⟩
     rotate_left
-    · exact (hP.app hs happ).2.2.2.1 n f vs v hvs hc
+    · exact (hP.app hs happ).2.2.2.1 _ n f vs v hvs hc
     intro s hs hp tenv vs v hvs hc
     have hn : ¬n ≤ 0 := by omega
     rcases hP.np hs hp with ⟨-, ⟨body, hbody, hbty⟩ | ⟨g, hg, hgT⟩ | hfl⟩ | ha
@@ -1474,7 +1474,7 @@ end Agree
 
 /-! ## The intended model, with the calls as the functions
 
-The model `star (defs D S) (interpOf G O P D S) M0 cd N` of `Inox/Model.lean`, where a function of
+The model `star (defs D S) (interpOf G O P lvl D S) M0 cd N` of `Inox/Model.lean`, where a function of
 `S` applied to values is the value of its call, when a call with some fuel gives one. -/
 
 section Star
@@ -1543,14 +1543,14 @@ theorem toDef_params_ne {S : List Sig} (hS : SigOk D S) {s : Sig} (hs : s ∈ S)
 /-- A result of the function `s` on the values `vs` with `n` fuel: that of its call, or that of
 the application of the first value to the others, where the applications of function values call
 `s`. -/
-def SRes (G : Graph) (O : Oracle) (P : Program) (n : Int) (s : Sig) (vs : List Value)
+def SRes (G : Graph) (O : Oracle) (P : Program) (lvl : Int) (n : Int) (s : Sig) (vs : List Value)
     (v : Value) : Prop :=
   (s.prop = false ∧ fcall G O P lvl n s.name [] [] vs = .Ok v) ∨
     (s.app = true ∧ ∃ f xs, vs = f :: xs ∧ fapply G O P lvl n f xs = .Ok v)
 
 theorem SRes.mono {G : Graph} {O : Oracle} {P : Program} {n m : Int} {s : Sig}
-    {vs : List Value} {v : Value} (hO : O.Sound) (h : SRes G O P n s vs v) (hnm : n ≤ m) :
-    SRes G O P m s vs v := by
+    {vs : List Value} {v : Value} (hO : O.Sound) (h : SRes G O P lvl n s vs v) (hnm : n ≤ m) :
+    SRes G O P lvl m s vs v := by
   rcases h with ⟨hp, h⟩ | ⟨ha, f, xs, rfl, h⟩
   · exact .inl ⟨hp, (fcall_mono_all hO hnm _ _ _ _).ok h⟩
   · exact .inr ⟨ha, f, xs, rfl, (fapply_mono_all hO hnm _ _).ok h⟩
@@ -1559,7 +1559,7 @@ theorem SRes.mono {G : Graph} {O : Oracle} {P : Program} {n m : Int} {s : Sig}
 applications of function values call it. -/
 theorem sres_cases {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) {n : Int} {vs : List Value} {v : Value}
-    (h : SRes G O P n s vs v) :
+    (h : SRes G O P lvl n s vs v) :
     (s.app = false ∧ s.prop = false ∧ fcall G O P lvl n s.name [] [] vs = .Ok v) ∨
       (AppSig G O P D s ∧ ∃ f xs, vs = f :: xs ∧ fapply G O P lvl n f xs = .Ok v) := by
   rcases h with ⟨hp, h⟩ | ⟨happ, h⟩
@@ -1570,7 +1570,7 @@ theorem sres_cases {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : L
 
 /-- A result of a function that is no dispatcher is that of its call. -/
 theorem SRes.call_of {G : Graph} {O : Oracle} {P : Program} {n : Int} {s : Sig}
-    {vs : List Value} {v : Value} (h : SRes G O P n s vs v) (hf : s.app = false) :
+    {vs : List Value} {v : Value} (h : SRes G O P lvl n s vs v) (hf : s.app = false) :
     fcall G O P lvl n s.name [] [] vs = .Ok v := by
   rcases h with ⟨-, h⟩ | ⟨happ, -⟩
   · exact h
@@ -1578,7 +1578,7 @@ theorem SRes.call_of {G : Graph} {O : Oracle} {P : Program} {n : Int} {s : Sig}
 
 /-- A function that is no dispatcher and has a result is no predicate. -/
 theorem SRes.prop_of {G : Graph} {O : Oracle} {P : Program} {n : Int} {s : Sig}
-    {vs : List Value} {v : Value} (h : SRes G O P n s vs v) (hf : s.app = false) :
+    {vs : List Value} {v : Value} (h : SRes G O P lvl n s vs v) (hf : s.app = false) :
     s.prop = false := by
   rcases h with ⟨hp, -⟩ | ⟨happ, -⟩
   · exact hp
@@ -1586,7 +1586,7 @@ theorem SRes.prop_of {G : Graph} {O : Oracle} {P : Program} {n : Int} {s : Sig}
 
 /-- A result of a function on values whose first is no closure is that of its call. -/
 theorem SRes.call_of_head {G : Graph} {O : Oracle} {P : Program} {n : Int} {s : Sig}
-    {w : Value} {vs : List Value} {v : Value} (h : SRes G O P n s (w :: vs) v)
+    {w : Value} {vs : List Value} {v : Value} (h : SRes G O P lvl n s (w :: vs) v)
     (hw : ∀ ps b E, w ≠ .ClosureV ps b E) :
     fcall G O P lvl n s.name [] [] (w :: vs) = .Ok v := by
   rcases h with ⟨-, h⟩ | ⟨-, f, xs, he, h⟩
@@ -1599,7 +1599,7 @@ theorem SRes.call_of_head {G : Graph} {O : Oracle} {P : Program} {n : Int} {s : 
 
 /-- A result of a function that has a body is that of its call. -/
 theorem SRes.call {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
-    {n : Int} {s : Sig} {vs : List Value} {v : Value} (h : SRes G O P n s vs v)
+    {n : Int} {s : Sig} {vs : List Value} {v : Value} (h : SRes G O P lvl n s vs v)
     (hP : ProgTy G O D S P) (hs : s ∈ S) {body : Expr} (hb : HasBody G P s body) :
     fcall G O P lvl n s.name [] [] vs = .Ok v := by
   rcases sres_cases hP hs h with ⟨-, -, h⟩ | ⟨ha, -⟩
@@ -1615,7 +1615,7 @@ def NoApp (S : List Sig) : Prop := ∀ s ∈ S, s.app = false
 theorem CallsOk.sres {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     {n : Int} {M : SmtModel} (hc : CallsOk G O P lvl D S n M) {s : Sig} (hs : s ∈ S)
     {vs : List Value} {v : Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd))
-    (h : SRes G O P n s vs v) :
+    (h : SRes G O P lvl n s vs v) :
     applyAll M (__smtx_model_eval M (.UConst (nm s.name) (s.toDef D).ty)) (vs.map (trV D)) =
       trV D v := by
   rcases h with ⟨hp, h⟩ | ⟨ha, f, xs, rfl, h⟩
@@ -1625,7 +1625,7 @@ theorem CallsOk.sres {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S :
 /-- A function that says where the applications of function values fail has no result. -/
 theorem SRes.not_fail {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) {n : Int} {vs : List Value} {v : Value}
-    (h : SRes G O P n s vs v) : s.fail = false := by
+    (h : SRes G O P lvl n s vs v) : s.fail = false := by
   cases hf : s.fail
   · rfl
   have hF := hP.fails s hs hf
@@ -1638,7 +1638,7 @@ open Classical in
 fail: whether the application of a function value to arguments whose SMT values are `ws` has no
 value (`Fails`). The coding makes it the same for the function values and arguments of the same
 SMT values (`FailSig`). Otherwise, `I`. -/
-noncomputable def failInterp (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
+noncomputable def failInterp (G : Graph) (O : Oracle) (P : Program) (lvl : Int) (D : List Data) (S : List Sig)
     (d : Def) (ws : List SmtValue) (I : SmtValue) : SmtValue :=
   if ∃ s ∈ S, s.fail = true ∧ s.toDef D = d then
     .Boolean (decide ¬ ∃ s ∈ S, ∃ f vs, s.toDef D = d ∧
@@ -1650,7 +1650,7 @@ theorem failInterp_fail {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (h
     {s : Sig} (hs : s ∈ S) (hfl : s.fail = true) (hF : FailSig G O P D s) {f : Value}
     {vs : List Value} (hvs : List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd))
     (I : SmtValue) :
-    failInterp G O P D S (s.toDef D) ((f :: vs).map (trV D)) I =
+    failInterp G O P lvl D S (s.toDef D) ((f :: vs).map (trV D)) I =
       .Boolean (decide (Fails G O P lvl f vs)) := by
   have h1 : ∃ s' ∈ S, s'.fail = true ∧ s'.toDef D = s.toDef D := ⟨s, hs, hfl, rfl⟩
   rw [failInterp, if_pos h1, Smtm.SmtValue.Boolean.injEq]
@@ -1658,11 +1658,11 @@ theorem failInterp_fail {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (h
     ⟨s, hs, f, vs, rfl, hvs, rfl, hnf⟩, fun hfa ⟨s', hs', f', vs', hd, hvs', hm, hnf⟩ => ?_⟩
   have := sig_eq_of_name hS.nodup hs' hs (nm_inj (congrArg Def.name hd))
   subst this
-  exact hF.2.2.2.2 f' vs' f vs hvs' hvs hm.symm hnf hfa
+  exact hF.2.2.2.2 _ f' vs' f vs hvs' hvs hm.symm hnf hfa
 
 theorem failInterp_other {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (hS : SigOk D S)
     {s : Sig} (hs : s ∈ S) (hfl : s.fail = false) (ws : List SmtValue) (I : SmtValue) :
-    failInterp G O P D S (s.toDef D) ws I = I := by
+    failInterp G O P lvl D S (s.toDef D) ws I = I := by
   have h1 : ¬ ∃ s' ∈ S, s'.fail = true ∧ s'.toDef D = s.toDef D := by
     rintro ⟨s', hs', hf', hd⟩
     have := sig_eq_of_name hS.nodup hs' hs (nm_inj (congrArg Def.name hd))
@@ -1676,42 +1676,42 @@ to values of Inox whose SMT values are `ws`, if one gives a value, and otherwise
 lists of values of Inox are the same SMT values when they differ by the order of the elements of
 their sets only, and the calls to them give the same SMT value (`call_congr`). The functions that
 say where the applications fail are interpreted by `failInterp`. -/
-noncomputable def interpOf (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
+noncomputable def interpOf (G : Graph) (O : Oracle) (P : Program) (lvl : Int) (D : List Data) (S : List Sig)
     (d : Def) (ws : List SmtValue) : SmtValue :=
-  failInterp G O P D S d ws <|
+  failInterp G O P lvl D S d ws <|
   if h : ∃ v, ∃ s ∈ S, ∃ n vs, (s.toDef D) = d ∧
       List.Forall₂ (HasV D) vs (s.params.map Prod.snd) ∧ ws = vs.map (trV D) ∧
-      SRes G O P n s vs v then
+      SRes G O P lvl n s vs v then
     trV D h.choose else .NotValue
 
 open Classical in
 /-- The interpretation of the functions of `S` by their calls with `n` fuel. -/
-noncomputable def interpAt (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
+noncomputable def interpAt (G : Graph) (O : Oracle) (P : Program) (lvl : Int) (D : List Data) (S : List Sig)
     (n : Int) (d : Def) (ws : List SmtValue) : SmtValue :=
-  failInterp G O P D S d ws <|
+  failInterp G O P lvl D S d ws <|
   if h : ∃ v, ∃ s ∈ S, ∃ vs, (s.toDef D) = d ∧
       List.Forall₂ (HasV D) vs (s.params.map Prod.snd) ∧ ws = vs.map (trV D) ∧
-      SRes G O P n s vs v then
+      SRes G O P lvl n s vs v then
     trV D h.choose else .NotValue
 
 /-- The calls with `n` fuel to values that are the same SMT values give the same SMT value. -/
-def CallCongr (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (n : Int) :
+def CallCongr (G : Graph) (O : Oracle) (P : Program) (lvl : Int) (D : List Data) (S : List Sig) (n : Int) :
     Prop :=
   ∀ s ∈ S, ∀ vs vs' v v', List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
     List.Forall₂ (HasV D) vs' (s.params.map Prod.snd) → vs.map (trV D) = vs'.map (trV D) →
-    SRes G O P n s vs v → SRes G O P n s vs' v' →
+    SRes G O P lvl n s vs v → SRes G O P lvl n s vs' v' →
     trV D v = trV D v'
 
 theorem interpAt_eq {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (hS : SigOk D S) {n : Int}
     (hP : ProgTy G O D S P)
-    (hcg : CallCongr G O P D S n) {s : Sig} (hs : s ∈ S) {vs : List Value} {v : Value}
+    (hcg : CallCongr G O P lvl D S n) {s : Sig} (hs : s ∈ S) {vs : List Value} {v : Value}
     (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd))
-    (hc : SRes G O P n s vs v) :
-    interpAt G O P D S n (s.toDef D) (vs.map (trV D)) = trV D v := by
+    (hc : SRes G O P lvl n s vs v) :
+    interpAt G O P lvl D S n (s.toDef D) (vs.map (trV D)) = trV D v := by
   rw [interpAt, failInterp_other hS hs (hc.not_fail hP hs)]
   have h : ∃ v, ∃ s' ∈ S, ∃ vs', (s'.toDef D) = (s.toDef D) ∧
       List.Forall₂ (HasV D) vs' (s'.params.map Prod.snd) ∧ vs.map (trV D) = vs'.map (trV D) ∧
-      SRes G O P n s' vs' v :=
+      SRes G O P lvl n s' vs' v :=
     ⟨v, s, hs, vs, rfl, hvs, rfl, hc⟩
   simp only [h, ↓reduceDIte]
   obtain ⟨s', hs', vs', hd, hvs', hm, hc'⟩ := h.choose_spec
@@ -1722,14 +1722,14 @@ theorem interpAt_eq {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (hS : 
 theorem interpOf_eq {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (hO : O.Sound)
     (hS : SigOk D S)
     (hP : ProgTy G O D S P)
-    (hcg : ∀ n, CallCongr G O P D S n) {s : Sig} (hs : s ∈ S) {n : Int} {vs : List Value}
+    (hcg : ∀ n, CallCongr G O P lvl D S n) {s : Sig} (hs : s ∈ S) {n : Int} {vs : List Value}
     {v : Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd))
-    (hc : SRes G O P n s vs v) :
-    interpOf G O P D S (s.toDef D) (vs.map (trV D)) = trV D v := by
+    (hc : SRes G O P lvl n s vs v) :
+    interpOf G O P lvl D S (s.toDef D) (vs.map (trV D)) = trV D v := by
   rw [interpOf, failInterp_other hS hs (hc.not_fail hP hs)]
   have h : ∃ v, ∃ s' ∈ S, ∃ n vs', (s'.toDef D) = (s.toDef D) ∧
       List.Forall₂ (HasV D) vs' (s'.params.map Prod.snd) ∧ vs.map (trV D) = vs'.map (trV D) ∧
-      SRes G O P n s' vs' v :=
+      SRes G O P lvl n s' vs' v :=
     ⟨v, s, hs, n, vs, rfl, hvs, rfl, hc⟩
   simp only [h, ↓reduceDIte]
   obtain ⟨s', hs', n', vs', hd, hvs', hm, hc'⟩ := h.choose_spec
@@ -1892,7 +1892,7 @@ interprets them by an interpretation that agrees with their results. -/
 theorem callsOk_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     (I : Def → List SmtValue → SmtValue) (M0 N : SmtModel) (cd : Codes) (n : Int)
     (hIn : ∀ s ∈ S, ∀ vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
-      SRes G O P n s vs v → I (s.toDef D) (vs.map (trV D)) = trV D v)
+      SRes G O P lvl n s vs v → I (s.toDef D) (vs.map (trV D)) = trV D v)
     (hIf : ∀ s ∈ S, s.fail = true → ∀ f vs, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
       I (s.toDef D) ((f :: vs).map (trV D)) = .Boolean (decide (Fails G O P lvl f vs))) :
     CallsOk G O P lvl D S n (Model.star (defs D S) I M0 cd N) := by
@@ -2023,7 +2023,7 @@ def EqFor (G : Graph) (P : Program) (D : List Data) (S : List Sig) (s : Sig) (e 
 
 /-- The arguments `ws` of a defining equation are accepted when the calls of its function to them
 give a value with some fuel. -/
-def okCall (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (e : Equation)
+def okCall (G : Graph) (O : Oracle) (P : Program) (lvl : Int) (D : List Data) (S : List Sig) (e : Equation)
     (ws : List SmtValue) : Prop :=
   ∀ s ∈ S, EqFor G P D S s e → ∀ vs, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
     ws = vs.map (trV D) → ∃ n v, fcall G O P lvl n s.name [] [] vs = .Ok v
@@ -2031,7 +2031,7 @@ def okCall (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
 /-- The arguments `ws` of a defining equation are accepted when they are values of Inox to which
 the call of its function gives a value with some fuel. Unlike `okCall`, it refuses the arguments
 that are not values of Inox: the reals that are not fractions. -/
-def okCallV (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (e : Equation)
+def okCallV (G : Graph) (O : Oracle) (P : Program) (lvl : Int) (D : List Data) (S : List Sig) (e : Equation)
     (ws : List SmtValue) : Prop :=
   ∀ s ∈ S, EqFor G P D S s e → ∃ vs, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) ∧
     ws = vs.map (trV D) ∧ ∃ n v, fcall G O P lvl n s.name [] [] vs = .Ok v
@@ -2148,14 +2148,14 @@ theorem call_eval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Prog
 call is that of a term in a model that depends on the SMT values of the arguments only. -/
 theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {M0 N : SmtModel} (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
-    (hu : N.usortDom = M0.usortDom) : ∀ (k : Nat) (n : Int), n.toNat = k → CallCongr G O P D S n
+    (hu : N.usortDom = M0.usortDom) : ∀ (k : Nat) (n : Int), n.toNat = k → CallCongr G O P lvl D S n
   | 0, n, hn => fun s hs vs vs' v v' hvs hvs' hm hc hc' => by
     rcases sres_cases hP hs hc with ⟨-, -, hc⟩ | ⟨ha, f, xs, rfl, hca⟩
     · rw [fcall_zero (by omega)] at hc
       cases hc
     · rcases sres_cases hP hs hc' with ⟨hf, -, -⟩ | ⟨-, f', xs', rfl, hca'⟩
       · rw [ha.1] at hf; cases hf
-      · obtain ⟨m, w, hw, he⟩ := ha.2.2.2.2.1 n f xs v f' xs' hvs hvs' hm hca
+      · obtain ⟨m, w, hw, he⟩ := ha.2.2.2.2.1 _ n f xs v f' xs' hvs hvs' hm hca
         rw [Inox.FMono.fapply_ok_unique hO hca' hw]
         exact he
   | k + 1, n, hn => by
@@ -2165,16 +2165,16 @@ theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
     rotate_left
     · rcases sres_cases hP hs hc' with ⟨hf, -, -⟩ | ⟨-, f', xs', rfl, hca'⟩
       · rw [ha.1] at hf; cases hf
-      · obtain ⟨m, w, hw, he⟩ := ha.2.2.2.2.1 n f xs v f' xs' hvs hvs' hm hca
+      · obtain ⟨m, w, hw, he⟩ := ha.2.2.2.2.1 _ n f xs v f' xs' hvs hvs' hm hca
         rw [Inox.FMono.fapply_ok_unique hO hca' hw]
         exact he
     rcases sres_cases hP hs hc' with ⟨-, -, hc'⟩ | ⟨ha, -⟩
     rotate_left
     · rw [ha.1] at hf; cases hf
-    have hw : model_wf (Model.star (defs D S) (interpAt G O P D S (n - 1)) M0 cd N) :=
+    have hw : model_wf (Model.star (defs D S) (interpAt G O P lvl D S (n - 1)) M0 cd N) :=
       wf_star (defs D S) _ M0 cd hM0 hN hu
     have hcalls : CallsOk G O P lvl D S (n - 1)
-        (Model.star (defs D S) (interpAt G O P D S (n - 1)) M0 cd N) :=
+        (Model.star (defs D S) (interpAt G O P lvl D S (n - 1)) M0 cd N) :=
       callsOk_of hO hty hS hP _ M0 N cd (n - 1) (fun s hs vs v hvs hc => interpAt_eq hS hP ih hs hvs hc)
         fun s hs hfl f vs hvs => failInterp_fail hS hs hfl (hP.fails s hs hfl) hvs _
     rcases hP.np hs hp with ⟨-, ⟨body, hlook, hbty⟩ | ⟨g, hg, hgT⟩ | hfl⟩ | ha
@@ -2192,7 +2192,7 @@ theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
 theorem callsOk_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M0 N : SmtModel} (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
     (hu : N.usortDom = M0.usortDom) (n : Int) :
-    CallsOk G O P lvl D S n (Model.star (defs D S) (interpOf G O P D S) M0 cd N) :=
+    CallsOk G O P lvl D S n (Model.star (defs D S) (interpOf G O P lvl D S) M0 cd N) :=
   callsOk_of hO hty hS hP _ M0 N cd n (fun _ hs _ _ hvs hc =>
     interpOf_eq hO hS hP (fun m => call_congr hO hty hS hP cd hM0 hN hu _ m rfl) hs hvs hc)
     fun s hs hfl f vs hvs => failInterp_fail hS hs hfl (hP.fails s hs hfl) hvs _
@@ -2202,7 +2202,7 @@ the values of Inox where the calls give values. -/
 theorem goodOn_callsV (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e) {M : SmtModel}
     (hw : model_wf M) (hcalls0 : ∀ m, CallsOk G O P lvl D S m M) :
-    GoodOn (okCallV G O P D S) eqs M := by
+    GoodOn (okCallV G O P lvl D S) eqs M := by
   intro e he ws hws
   obtain ⟨s, hs, hfor⟩ := hE e he
   obtain ⟨hp, body, hbody, hbty, hpe, hterm⟩ := hfor
@@ -2230,7 +2230,7 @@ the arguments where the calls give values, when no real is among the parameters.
 theorem goodOn_calls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     (hdis : Discrete D S)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e) {M : SmtModel}
-    (hw : model_wf M) (hcalls0 : ∀ m, CallsOk G O P lvl D S m M) : GoodOn (okCall G O P D S) eqs M := by
+    (hw : model_wf M) (hcalls0 : ∀ m, CallsOk G O P lvl D S m M) : GoodOn (okCall G O P lvl D S) eqs M := by
   intro e he ws hws
   have hg := goodOn_callsV hO hty hS hP hE hw hcalls0 e he ws hws
   refine ⟨hg.1, fun hok => hg.2 fun s hs hfor => ?_⟩
@@ -2247,9 +2247,9 @@ theorem goodOn_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e)
     {M0 N : SmtModel} (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
     (hu : N.usortDom = M0.usortDom) :
-    GoodOn (okCall G O P D S) eqs (Model.star (defs D S) (interpOf G O P D S) M0 cd N) :=
-  goodOn_calls hO hty hS hP hdis hE (wf_star (defs D S) (interpOf G O P D S) M0 cd hM0 hN hu)
-    fun m => callsOk_star hO hty hS hP cd hM0 hN hu m
+    GoodOn (okCall G O P lvl D S) eqs (Model.star (defs D S) (interpOf G O P lvl D S) M0 cd N) :=
+  goodOn_calls (lvl := lvl) hO hty hS hP hdis hE (wf_star (defs D S) (interpOf G O P lvl D S) M0 cd hM0 hN hu)
+    fun m => callsOk_star (lvl := lvl) hO hty hS hP cd hM0 hN hu m
 
 /-- When the calls of the functions of `S` to values of their types give values, every guard is
 fine: `GuardOk` holds for every clause. -/
@@ -2257,7 +2257,7 @@ theorem guardOk_total
     (htot : ∀ s ∈ S, ∀ vs, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
       ∃ n v, fcall G O P lvl n s.name [] [] vs = .Ok v)
     (eqs : List Equation) (assums : List Term) (c : Term) :
-    GuardOk (okCall G O P D S) eqs assums c :=
+    GuardOk (okCall G O P lvl D S) eqs assums c :=
   fun _ _ _ _ _ _ _ _ _ _ _ s hs _ vs hvs _ => htot s hs vs hvs
 
 /-- What an accepted certificate says of the intended model: if the checker accepts a certificate
@@ -2273,13 +2273,13 @@ theorem no_star_model (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping) (h
     (hr : termSteps checked tups fns = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hkeeps : r.keeps = true)
     (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor G P D S s e)
-    (hfacts : FactsHoldBy (GoodOn (okCall G O P D S) r.equations)
-      (GuardedUnfold (okCall G O P D S) r.equations) (extend r.base r.fresh) r.facts)
+    (hfacts : FactsHoldBy (GoodOn (okCall G O P lvl D S) r.equations)
+      (GuardedUnfold (okCall G O P lvl D S) r.equations) (extend r.base r.fresh) r.facts)
     {M0 N : SmtModel} (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
     (hu : N.usortDom = M0.usortDom) :
-    ¬ Satisfies (Model.star (defs D S) (interpOf G O P D S) M0 cd N) r.base := by
-  have hw := wf_star (defs D S) (interpOf G O P D S) M0 cd hM0 hN hu
-  exact no_good_model_of_unfold_on sound hty (okCall G O P D S) hAccept hr hcheck htrust hkeeps hfacts _
+    ¬ Satisfies (Model.star (defs D S) (interpOf G O P lvl D S) M0 cd N) r.base := by
+  have hw := wf_star (defs D S) (interpOf G O P lvl D S) M0 cd hM0 hN hu
+  exact no_good_model_of_unfold_on sound hty (okCall G O P lvl D S) hAccept hr hcheck htrust hkeeps hfacts _
     (goodOn_star hO hty hS hP hdis hE cd hM0 hN hu)
 
 end Equations

@@ -40,7 +40,7 @@ variable (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
 /-- The equality function `s` says that `a` and `b` are equal: its call on them gives a value
 that is true in the model. -/
 def EqR (s : Sig) (a b : Value) : Prop :=
-  ∃ n v, SRes G O P n s [a, b] v ∧ trV D v = .Boolean true
+  ∃ n v, SRes G O P lvl n s [a, b] v ∧ trV D v = .Boolean true
 
 /-- The laws of the equality functions of `S` named in `eqs`: each has two parameters of one type,
 and on the values of that type it is reflexive and transitive up to the translation of values,
@@ -50,7 +50,7 @@ structure EqLaws (eqs : List Id) : Prop where
   refl : ∀ s ∈ S, s.name ∈ eqs → ∀ T a b, s.params.map Prod.snd = [T, T] → HasV D a T →
     HasV D b T → trV D a = trV D b → EqR G O P D s a b
   symm : ∀ s ∈ S, s.name ∈ eqs → ∀ T n a b v, s.params.map Prod.snd = [T, T] → HasV D a T →
-    HasV D b T → SRes G O P n s [a, b] v → ∃ m, SRes G O P m s [b, a] v
+    HasV D b T → SRes G O P lvl n s [a, b] v → ∃ m, SRes G O P lvl m s [b, a] v
   trans : ∀ s ∈ S, s.name ∈ eqs → ∀ T a b b' c, s.params.map Prod.snd = [T, T] → HasV D a T →
     HasV D b T → HasV D b' T → HasV D c T → trV D b = trV D b' → EqR G O P D s a b →
     EqR G O P D s b' c → EqR G O P D s a c
@@ -66,7 +66,7 @@ theorem eval_eq_refl (v : SmtValue) : __smtx_model_eval_eq v v = SmtValue.Boolea
 /-- A call that gives a value has it in the models where the calls agree. -/
 theorem eval_of_sres {M : SmtModel} (hcalls : ∀ m, CallsOk G O P lvl D S m M) {s : Sig} (hs : s ∈ S)
     {vs : List Value} {v : Value} {n : Int}
-    (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) (h : SRes G O P n s vs v) :
+    (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) (h : SRes G O P lvl n s vs v) :
     applyAll M (__smtx_model_eval M (.UConst (nm s.name) (s.toDef D).ty)) (vs.map (trV D)) =
       trV D v := by
   rcases h with ⟨hp, h⟩ | ⟨ha, f, xs, rfl, h⟩
@@ -79,7 +79,7 @@ theorem eval_call2 {M : SmtModel} (hcalls : ∀ m, CallsOk G O P lvl D S m M) {s
     {T : Ty} (hT : s.params.map Prod.snd = [T, T]) {a b : Value} (ha : HasV D a T)
     (hb : HasV D b T) {u1 u2 : SmtTerm} (hu1 : __smtx_model_eval M u1 = trV D a)
     (hu2 : __smtx_model_eval M u2 = trV D b) {n : Int} {v : Value}
-    (h : SRes G O P n s [a, b] v) :
+    (h : SRes G O P lvl n s [a, b] v) :
     __smtx_model_eval M (spine (.UConst (nm s.name) (s.toDef D).ty) [u1, u2]) = trV D v := by
   rw [eval_spine M _ _ rfl]
   have := eval_of_sres hcalls hs (vs := [a, b]) (by rw [hT]; exact .cons ha (.cons hb .nil)) h
@@ -91,7 +91,7 @@ theorem called2 {M : SmtModel} {a : native_String} {A : SmtType} {u1 u2 : SmtTer
     (h : Called G O P D S M (spine (.UConst a A) [u1, u2])) :
     ∃ s ∈ S, a = nm s.name ∧ A = (s.toDef D).ty ∧ ∃ x y, __smtx_model_eval M u1 = trV D x ∧
       __smtx_model_eval M u2 = trV D y ∧
-      List.Forall₂ (HasV D) [x, y] (s.params.map Prod.snd) ∧ ∃ n v, SRes G O P n s [x, y] v := by
+      List.Forall₂ (HasV D) [x, y] (s.params.map Prod.snd) ∧ ∃ n v, SRes G O P lvl n s [x, y] v := by
   obtain ⟨s, hs, us, vs, hc, hus, hvs, n, v, hres⟩ := h
   have hh := congrArg smtHead hc
   have ha := congrArg smtArgs hc

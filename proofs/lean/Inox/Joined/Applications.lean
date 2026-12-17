@@ -5534,7 +5534,7 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
     ∀ f xs y pred, (L.refsOf R).lookup f = some (xs, y, pred) → ∀ c g ks k,
       (L.sig R).unints f = some (c, g) → (L.sig R).apps g = some (ks, k) → ∀ fuel vs v,
       Has (L.sig R).kinds Cd (.tuple ks) (.TupleV vs) →
-      unintEval O R.program fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
+      unintEval O R.program lvl fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
         feval noGraph O R.program lvl fuel0 (.Env [] (.Binding y v :: bs)) pred =
           .Ok (.BoolV true) := by
   intro f xs y pred hr c g ks k hu hg fuel vs v hHas hv
@@ -6073,7 +6073,7 @@ private theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L :
     (hpd : ∀ x T, R.vars.lookup x = some T → isFunTy T = false →
       smKind L.τ (L.elemData R) T = none →
       (isPrimTy T || isDataTy T || isTupTy T || isConvTy T) = true) :
-    EnvOk (appGraph cd O R L (codes cd)) O (linkProgram R r L0)
+    EnvOk (appGraph cd O R L (codes cd)) O (linkProgram R r L0) lvl
       (L.sig R).ctors (codes cd) (L.sig R).kinds (CodeTy O R L) 0
       (L.ctx R) (Env.Env [] bs) (Env.Env [] bs') := by
   unfold linkCheckAt linkCheckWith qArms at hlink
@@ -7625,7 +7625,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     have hEnv := noInput_env hlinkL hLp0 hFb0 hbs hff hg hl' hDH hpd
     have hUnG : ∀ f c g θ, L.υ.lookup f = some c → L.ψ.lookup f = some g →
         (L.θs.lookup f).getD [] = θ → ∀ fuel vs r,
-        unintEvalAt O R.program fuel f θ vs = .Ok r →
+        unintEvalAt O R.program lvl fuel f θ vs = .Ok r →
         ∃ w j B, CodeTy O R L g w ∧ (codes cd) j = some B ∧ B w ∧
           fapply noGraph O R.program lvl fuel w vs = .Ok r ∧
           ∃ gc, appGraph cd O R L (codes cd) c = some gc ∧ gc [] = .Ok (.IntV j) := by
@@ -7692,7 +7692,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       · cases hr
       · cases hr
     have hUn : ∀ f c g, (L.sig R).unints f = some (c, g) → ∀ fuel vs r,
-        unintEval O R.program fuel f vs = .Ok r →
+        unintEval O R.program lvl fuel f vs = .Ok r →
         ∃ w j B, CodeTy O R L g w ∧ (codes cd) j = some B ∧ B w ∧
           fapply noGraph O R.program lvl fuel w vs = .Ok r ∧
           ∃ gc, appGraph cd O R L (codes cd) c = some gc ∧ gc [] = .Ok (.IntV j) := by
@@ -7706,7 +7706,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           rw [unintEval_at]; exact hr)
       · cases h
     have hUnT : ∀ f θ c g, (L.sig R).unintsT f = some (θ, c, g) → ∀ fuel vs r,
-        unintEvalAt O R.program fuel f θ vs = .Ok r →
+        unintEvalAt O R.program lvl fuel f θ vs = .Ok r →
         ∃ w j B, CodeTy O R L g w ∧ (codes cd) j = some B ∧ B w ∧
           fapply noGraph O R.program lvl fuel w vs = .Ok r ∧
           ∃ gc, appGraph cd O R L (codes cd) c = some gc ∧ gc [] = .Ok (.IntV j) := by
@@ -8106,7 +8106,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     have hRef : ∀ f xs y pred, (L.sig R).urefs.lookup f = some (xs, y, pred) → ∀ c g ks k,
         (L.sig R).unints f = some (c, g) → (L.sig R).apps g = some (ks, k) → ∀ fuel vs v,
         Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) →
-        unintEval O R.program fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
+        unintEval O R.program lvl fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
           feval noGraph O R.program lvl fuel0 (.Env [] (.Binding y v :: bs)) pred =
             .Ok (.BoolV true) := by
       intro f xs y pred hr
@@ -8138,7 +8138,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             have := h'.1.1.1.1.2 _ hm
             simpa using this
     have hBase : (L.sig R).urefs ≠ [] →
-        BaseSound (appGraph cd O R L (codes cd)) O R.program (linkProgram R r L0)
+        BaseSound (appGraph cd O R L (codes cd)) O R.program (linkProgram R r L0) lvl
           (codes cd) (CodeTy O R L)
           (L.sig R) := fun _ =>
       base_sound hO hTW hFb hC (fun f g ks k h => hGf f g ks k (rfuns_funs h).1) hApp hUn hUnT hLam hLamC hInl
@@ -8816,7 +8816,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       -- the Boolean expressions are lowered soundly
       have hLow : ∀ (Γ : Id → Option (Expr × LK)) env e e' fuel r', 0 ≤ fuel →
           env_types env = [] →
-          EnvOk (appGraph cd O R L (codes cd)) O (linkProgram R r L0) (L.sig R).ctors (codes cd) (L.sig R).kinds
+          EnvOk (appGraph cd O R L (codes cd)) O (linkProgram R r L0) lvl (L.sig R).ctors (codes cd) (L.sig R).kinds
             (CodeTy O R L) 0 Γ env (Env.Env [] bs') →
           Inox.Lowered.lowersCheck (L.sig R) 1000 Γ e e' .prim = true →
           ftruth noGraph O R.program lvl fuel env e = .Ok r' →
@@ -8879,7 +8879,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           intro e he z hz
           obtain ⟨w, hw⟩ := he z hz
           rw [hw, lookup_app_ok hw]
-        have hEnvG : EnvOk (appGraph cd O R L (codes cd)) O (linkProgram R r L0) (L.sig R).ctors
+        have hEnvG : EnvOk (appGraph cd O R L (codes cd)) O (linkProgram R r L0) lvl (L.sig R).ctors
             (codes cd) (L.sig R).kinds (CodeTy O R L) 0 (L.ctx R) (Env.Env [] bs)
             (Env.Env [] (bs' ++ gb)) := by
           intro x y k hx
@@ -8942,7 +8942,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           exact lookup_app_ok h1
         have hLowG : ∀ (Γ : Id → Option (Expr × LK)) env e e' fuel r', 0 ≤ fuel →
             env_types env = [] →
-            EnvOk (appGraph cd O R L (codes cd)) O (linkProgram R r L0) (L.sig R).ctors (codes cd) (L.sig R).kinds
+            EnvOk (appGraph cd O R L (codes cd)) O (linkProgram R r L0) lvl (L.sig R).ctors (codes cd) (L.sig R).kinds
               (CodeTy O R L) 0 Γ env (Env.Env [] (bs' ++ gb)) →
             Inox.Lowered.lowersCheck (L.sig R) 1000 Γ e e' .prim = true →
             ftruth noGraph O R.program lvl fuel env e = .Ok r' →

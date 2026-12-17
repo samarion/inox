@@ -11,7 +11,7 @@ open Inox.Encoded (IsPrim FunIn)
 /-- The value of a call of the uninterpreted function `f` without type arguments with the
 arguments `vs`, as the semantics evaluates it: its interpretation in `Ps`, where its parameters
 are the arguments. -/
-noncomputable def unintEval (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (vs : List Value) :
+noncomputable def unintEval (O : Oracle) (Ps : Program) (lvl : Int) (fuel : Int) (f : Id) (vs : List Value) :
     Result Value :=
   if fuel ≤ 0 then .OutOfFuel else
   match Ps with
@@ -26,7 +26,7 @@ noncomputable def unintEval (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (v
 theorem feval_unint {O : Oracle} (hO : O.Sound) {Ps : Program} {fuel : Int} {env : Env}
     {f : Id} {es : List Expr} {vs : List Value}
     (h : feval_list noGraph O Ps lvl fuel env es = .Ok vs) :
-    feval noGraph O Ps lvl fuel env (.UninterpretedCall f [] es) = unintEval O Ps fuel f vs := by
+    feval noGraph O Ps lvl fuel env (.UninterpretedCall f [] es) = unintEval O Ps lvl fuel f vs := by
   rw [fevalA, h]
   simp only [hO.resolve_all, unintEval]
   by_cases hf : fuel ≤ 0
@@ -43,7 +43,7 @@ theorem feval_unint {O : Oracle} (hO : O.Sound) {Ps : Program} {fuel : Int} {env
 /-- The value of a call of the uninterpreted function `f` with the arguments `vs`, where its type
 arguments resolve to `θ`, as the semantics evaluates it: its interpretation at `θ` in `Ps`, where
 its parameters are the arguments. -/
-noncomputable def unintEvalAt (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (θ : List Ty)
+noncomputable def unintEvalAt (O : Oracle) (Ps : Program) (lvl : Int) (fuel : Int) (f : Id) (θ : List Ty)
     (vs : List Value) : Result Value :=
   if fuel ≤ 0 then .OutOfFuel else
   match Ps with
@@ -56,13 +56,13 @@ noncomputable def unintEvalAt (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) 
     | .OutOfFuel => .OutOfFuel
 
 theorem unintEval_at (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (vs : List Value) :
-    unintEvalAt O Ps fuel f [] vs = unintEval O Ps fuel f vs := rfl
+    unintEvalAt O Ps lvl fuel f [] vs = unintEval O Ps lvl fuel f vs := rfl
 
 theorem feval_unintAt {O : Oracle} {Ps : Program} {fuel : Int} {env : Env}
     {f : Id} {tps θ : List Ty} {es : List Expr} {vs : List Value}
     (ht : O.resolve_all (env_types env) tps = θ)
     (h : feval_list noGraph O Ps lvl fuel env es = .Ok vs) :
-    feval noGraph O Ps lvl fuel env (.UninterpretedCall f tps es) = unintEvalAt O Ps fuel f θ vs := by
+    feval noGraph O Ps lvl fuel env (.UninterpretedCall f tps es) = unintEvalAt O Ps lvl fuel f θ vs := by
   rw [fevalA, h]
   simp only [ht, unintEvalAt]
   by_cases hf : fuel ≤ 0
@@ -278,7 +278,7 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
         split at h
         · next hx =>
           cases h
-          have h2 := feval_or_false (Am := Am) (G := G) (O := O) (P := P) (f := f1) (env := env2) hx
+          have h2 := feval_or_false (lvl := lvl) (Am := Am) (G := G) (O := O) (P := P) (f := f1) (env := env2) hx
           simp only [fevalA] at h2 ⊢
           rw [heq, h2]
         · cases h
@@ -332,7 +332,7 @@ def LamArgV (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (c x : Id) (w v 
     ∃ g, S.lamFn c x = some g ∧ Cd g w ∧ VR S.ctors C w v
 
 /-- The variables of `Γ` have values in `env` and `env'` that relate, of their kinds. -/
-def EnvOk (G : Graph) (O : Oracle) (P : Program) (K : Id → Option Id)
+def EnvOk (G : Graph) (O : Oracle) (P : Program) (lvl : Int) (K : Id → Option Id)
     (C : Codes) (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop)
         (B : Int)
     (Γ : Id → Option (Expr × LK)) (env env' : Env) : Prop :=
@@ -342,7 +342,7 @@ def EnvOk (G : Graph) (O : Oracle) (P : Program) (K : Id → Option Id)
 theorem envOk_mono {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
     {T : Id → Option (Id × List Ty × List LK)} {B B' : Int} {Γ : Id → Option (Expr × LK)} {env
         env' : Env}
-    (h : EnvOk G O P K C T Cd B Γ env env') (hB : B ≤ B') : EnvOk G O P K C T Cd B' Γ env env' := by
+    (h : EnvOk G O P lvl K C T Cd B Γ env env') (hB : B ≤ B') : EnvOk G O P lvl K C T Cd B' Γ env env' := by
   intro x y k hx
   obtain ⟨v, h1, h2, v', h3, h4⟩ := h x y k hx
   exact ⟨v, h1, h2, v', h3, fun f hf => h4 f (by omega)⟩
@@ -353,7 +353,7 @@ theorem envOk_params {G : Graph} {O : Oracle} {P : Program} {K : Id → Option I
     (h : ∀ x y k, (params.zip (params'.zip ks)).lookup x = some (y, k) →
       ∃ v v', lookup_var bs x = .Ok v ∧ lookup_var bs' y = .Ok v' ∧ VK K C k v v' ∧ Has T Cd k v)
     (B : Int) :
-    EnvOk G O P K C T Cd B (paramsCtx params params' ks) (.Env tys bs) (.Env tys' bs') := by
+    EnvOk G O P lvl K C T Cd B (paramsCtx params params' ks) (.Env tys bs) (.Env tys' bs') := by
   intro x y k hx
   simp only [paramsCtx, Option.map_eq_some_iff] at hx
   obtain ⟨⟨y0, k0⟩, hl, he⟩ := hx
@@ -374,9 +374,9 @@ theorem envOk_params {G : Graph} {O : Oracle} {P : Program} {K : Id → Option I
 theorem envOk_letIn {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
     {T : Id → Option (Id × List Ty × List LK)}
     {Γ : Id → Option (Expr × LK)} {env env' : Env} {x : Id} {a' : Expr} {ka : LK} {va va' : Value}
-    {B : Int} (h : EnvOk G O P K C T Cd B Γ env env') (hk : Has T Cd ka va) (hr : VK K C ka va va')
+    {B : Int} (h : EnvOk G O P lvl K C T Cd B Γ env env') (hk : Has T Cd ka va) (hr : VK K C ka va va')
     (he : ∀ fuel : Int, B ≤ fuel → feval G O P lvl fuel env' a' = .Ok va') :
-    EnvOk G O P K C T Cd B (bindCtx Γ x (some (a', ka))) (env_bind env x va) env' := by
+    EnvOk G O P lvl K C T Cd B (bindCtx Γ x (some (a', ka))) (env_bind env x va) env' := by
   intro z y k hz
   cases env with
   | Env tys bs =>
@@ -392,8 +392,8 @@ theorem envOk_letIn {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id
 theorem envOk_letDrop {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
     {T : Id → Option (Id × List Ty × List LK)} {Γ : Id → Option (Expr × LK)} {env env' : Env} {x :
         Id}
-    {va : Value} {B : Int} (h : EnvOk G O P K C T Cd B Γ env env') :
-    EnvOk G O P K C T Cd B (bindCtx Γ x none) (env_bind env x va) env' := by
+    {va : Value} {B : Int} (h : EnvOk G O P lvl K C T Cd B Γ env env') :
+    EnvOk G O P lvl K C T Cd B (bindCtx Γ x none) (env_bind env x va) env' := by
   intro z y k hz
   cases env with
   | Env tys bs =>
@@ -882,9 +882,9 @@ its kind. -/
 theorem envOk_forall {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {B : Int}
     {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
     {x x' : Id} {k : LK} {w : Value}
-    (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars')) (hk : Has T Cd k w)
+    (h : EnvOk G O P lvl K C T Cd B Γ (.Env tys vars) (.Env tys' vars')) (hk : Has T Cd k w)
     (hp : IsPrim w = true) (hpl : k.plain = true) :
-    EnvOk G O P K C T Cd B (forallCtx Γ x x' k) (.Env tys (.Binding x w :: vars))
+    EnvOk G O P lvl K C T Cd B (forallCtx Γ x x' k) (.Env tys (.Binding x w :: vars))
       (.Env tys' (.Binding x' w :: vars')) := by
   intro z y k' hz
   unfold forallCtx at hz
@@ -1001,7 +1001,7 @@ theorem has_type_resolve (hO : O.Sound) {Q : Program} {T' : Ty}
     split at h
     · next y u' uenv hl =>
       have hsz := lookup_type_size hl
-      have ih := has_type_resolve (Q := Q) hO hT' uenv u' [] w h
+      have ih := has_type_resolve (lvl := lvl) (Q := Q) hO hT' uenv u' [] w h
       have hw : O.WF (.has_type Q lvl (.Env tenv vars) w (.TypeParameter a)) :=
         Oracle.WF.intro fun qa hqa => by
           simp only [Oracle.rhsWith, env_types, hl]
@@ -1054,8 +1054,8 @@ theorem pht_prims (hO : O.Sound) {Q : Program} {Θ : List (Id × Ty)} :
       rw [hO.params_have_types _ _ _ _ _ hw]
       simp [PrimVs]
     | w :: rest =>
-      obtain ⟨hwt, het⟩ := has_type_param hO (Q := Q) hty hT hT' w
-      have ih := pht_prims (Q := Q) hO h (env_bind env x w)
+      obtain ⟨hwt, het⟩ := has_type_param (lvl := lvl) hO (Q := Q) hty hT hT' w
+      have ih := pht_prims (lvl := lvl) (Q := Q) hO h (env_bind env x w)
         (tyOk_types hty (by cases env; rfl)) rest
       have hw : O.WF (.params_have_types Q lvl env (w :: rest) (.Param x T :: ps)) :=
         wf_params_cons (hO.det_answer hwt) fun _ => ih.1
@@ -1078,12 +1078,12 @@ theorem bind_all_prims {Θ : List (Id × Ty)} : ∀ {ps ps' : List Param} {ks : 
 its parameters are the values `vs`. -/
 theorem envOk_foralls {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {B : Int}
     {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
-    (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars')) :
+    (h : EnvOk G O P lvl K C T Cd B Γ (.Env tys vars) (.Env tys' vars')) :
     ∀ {Θ : List (Id × Ty)} {ps ps' : List Param} {ks : List LK}, PrimPs Θ ps ps' ks →
       ∀ {vs : List Value} {bs bs' : List Binding}, PrimVs ps' vs →
       bind_all (param_ids ps) vs = .Ok bs →
       bind_all (param_ids ps') vs = .Ok bs' →
-      EnvOk G O P K C T Cd B (forallsCtx Γ (param_ids ps) (param_ids ps') ks)
+      EnvOk G O P lvl K C T Cd B (forallsCtx Γ (param_ids ps) (param_ids ps') ks)
         (.Env tys (append_env bs vars)) (.Env tys' (append_env bs' vars'))
   | _, [], [], [], _, [], bs, bs', _, h1, h2 => by
     simp only [param_ids, bind_all, Result.Ok.injEq] at h1 h2
@@ -1165,7 +1165,7 @@ theorem envOk_ref {K : Id → Option Id} {T : Id → Option (Id × List Ty × Li
     (hes : ∀ f, B ≤ f → feval_list G O P lvl f env' es' = .Ok vs') (hbs : bind_all xs vs = .Ok bs)
     (hk : Has T Cd k v) (hr : VK K C k v v')
     (hc : ∀ f, B ≤ f → feval G O P lvl f env' call = .Ok v') :
-    EnvOk G O P K C T Cd B (refCtx xs ks es' r k call) (.Env tys (.Binding r v :: bs)) env' := by
+    EnvOk G O P lvl K C T Cd B (refCtx xs ks es' r k call) (.Env tys (.Binding r v :: bs)) env' := by
   intro z y k' hz
   unfold refCtx at hz
   split at hz
@@ -1710,7 +1710,7 @@ def MapLow (kk w : EK) (m : Value) : Prop :=
 /-- The function `g` of the lowered program evaluates to the merge of its arguments, a set and
 two maps of keys of the kind `kk` and values that values of the input are lowered to, with the
 fuel `2` or more. -/
-def MergeOk (G : Graph) (O : Oracle) (P : Program) (g : Id) (kk : EK) : Prop :=
+def MergeOk (G : Graph) (O : Oracle) (P : Program) (lvl : Int) (g : Id) (kk : EK) : Prop :=
   ∀ w ks m1 m2 r, kk.key = true → w.key = true → SetLow kk ks → MapLow kk w m1 →
     MapLow kk w m2 →
     ∀ f0, mergeRes O P f0 ks m1 m2 = .Ok r → ∀ fuel, 2 ≤ fuel → ∀ tps tenv,
@@ -1718,23 +1718,23 @@ def MergeOk (G : Graph) (O : Oracle) (P : Program) (g : Id) (kk : EK) : Prop :=
 
 /-- The function `g` of the lowered program evaluates to the constant map of its argument, with
 the fuel `2` or more. -/
-def ConstOk (G : Graph) (O : Oracle) (P : Program) (g : Id) : Prop :=
+def ConstOk (G : Graph) (O : Oracle) (P : Program) (lvl : Int) (g : Id) : Prop :=
   ∀ v tps tenv, ∃ A B, ∀ fuel, 2 ≤ fuel → fcall G O P lvl fuel g tps tenv [v] = .Ok (.MapV A B [] v)
 
 /-- The function `g` of the lowered program evaluates to the operation `o` on floating-point
 numbers of the bits of its arguments, with the fuel `2` or more. -/
-def FpOk (G : Graph) (O : Oracle) (P : Program) (g : Id) (o : FpFn) : Prop :=
+def FpOk (G : Graph) (O : Oracle) (P : Program) (lvl : Int) (g : Id) (o : FpFn) : Prop :=
   ∀ vs tps tenv fuel, 2 ≤ fuel → fcall G O P lvl fuel g tps tenv vs = o.graph vs
 
 /-- The functions of `S` that merges of maps, constant maps and operations on floating-point
 numbers are lowered to calls of evaluate to these. -/
-def MapsOk (G : Graph) (O : Oracle) (P : Program) (S : LSig) : Prop :=
-  (∀ g kk, S.merges g kk = true → MergeOk G O P g kk) ∧ (∀ g, S.consts g = true → ConstOk G O P g) ∧
-    (∀ g o, S.fps g = some o → FpOk G O P g o)
+def MapsOk (G : Graph) (O : Oracle) (P : Program) (lvl : Int) (S : LSig) : Prop :=
+  (∀ g kk, S.merges g kk = true → MergeOk G O P lvl g kk) ∧ (∀ g, S.consts g = true → ConstOk G O P lvl g) ∧
+    (∀ g o, S.fps g = some o → FpOk G O P lvl g o)
 
 /-- A function whose graph is that of an operation on floating-point numbers evaluates to it. -/
 theorem fpOk_graph {G : Graph} {O : Oracle} {P : Program} {g : Id} {o : FpFn}
-    (h : G g = some o.graph) : FpOk G O P g o := by
+    (h : G g = some o.graph) : FpOk G O P lvl g o := by
   intro vs tps tenv fuel hf
   rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), h]
 
@@ -1746,7 +1746,7 @@ def constG (K V : Ty) : List Value → Result Value
 
 /-- A function whose graph is `constG` evaluates to the constant map of its argument. -/
 theorem constOk_graph {G : Graph} {O : Oracle} {P : Program} {g : Id} {K V : Ty}
-    (h : G g = some (constG K V)) : ConstOk G O P g := by
+    (h : G g = some (constG K V)) : ConstOk G O P lvl g := by
   intro v tps tenv
   refine ⟨K, V, fun fuel hf => ?_⟩
   rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), h]
@@ -2466,14 +2466,14 @@ theorem flat_low {Am : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program
     obtain ⟨es, hes, rfl⟩ := hf
     cases ws with
     | nil =>
-      obtain ⟨A, zs, h1, -⟩ := flat_low hO hne (Am := Am) (G := G) (env := env) t hes hw
+      obtain ⟨A, zs, h1, -⟩ := flat_low (lvl := lvl) hO hne (Am := Am) (G := G) (env := env) t hes hw
       refine ⟨A, zs, h1, fun f h => ?_⟩
       rw [feval_listA] at h
       split at h
       · split at h <;> cases h
       all_goals cases h
     | cons w ws =>
-      obtain ⟨A, zs, h1, h3⟩ := flat_low hO hne (Am := Am) (G := G) (env := env) t hes
+      obtain ⟨A, zs, h1, h3⟩ := flat_low (lvl := lvl) hO hne (Am := Am) (G := G) (env := env) t hes
         (fun x hx y hy => hw x (.tail _ hx) y (.tail _ hy))
       obtain ⟨ys, hys⟩ := insert_all_ok hO hw (xs := zs) (vs := [w]) (fun _ h => by
         rcases List.mem_singleton.mp h with rfl; exact .head _)
@@ -2559,10 +2559,10 @@ theorem lamTy_types {S : LSig} {env env' : Env} (h : LamTy S env)
 
 /-- The lowering of `S.base` is sound: what it lowers an expression to has the value of the
 expression, with enough fuel. -/
-def BaseSound (G : Graph) (O : Oracle) (Ps P : Program) (C : Codes)
+def BaseSound (G : Graph) (O : Oracle) (Ps P : Program) (lvl : Int) (C : Codes)
     (Cd : Id → Value → Prop) (S : LSig) : Prop :=
   ∀ n Γ e e' k, lowersCheck S.base n Γ e e' k = true → ∀ B env env',
-    EnvOk G O P S.ctors C S.kinds Cd B Γ env env' → LamTy S env → ∀ fuel v,
+    EnvOk G O P lvl S.ctors C S.kinds Cd B Γ env env' → LamTy S env → ∀ fuel v,
       feval noGraph O Ps lvl fuel env e = .Ok v → Has S.kinds Cd k v ∧ ∃ v', VK S.ctors C k v v' ∧
         ∃ B' : Int, ∀ f, B' ≤ f → feval G O P lvl f env' e' = .Ok v'
 

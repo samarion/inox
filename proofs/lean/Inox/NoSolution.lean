@@ -58,7 +58,7 @@ theorem good_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (htot : Total G O P D S) {eqs : List Equation}
     (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e) {M0 N : SmtModel} (cd : Codes)
     (hM0 : model_wf M0) (hN : model_wf N) (hu : N.usortDom = M0.usortDom) :
-    Good eqs (Model.star (defs D S) (interpOf G O P D S) M0 cd N) :=
+    Good eqs (Model.star (defs D S) (interpOf G O P lvl D S) M0 cd N) :=
   fun e he vs hvs =>
     (goodOn_star hO hty hS hP htot.1 hE cd hM0 hN hu e he vs hvs).2
       (fun s hs _ us hus _ => htot.2 s hs us hus)
@@ -100,11 +100,11 @@ theorem varsOk_star {Γ : List (Id × Ty)} (hΓ : VarsFresh D S Γ) (M0 : SmtMod
     {vs : List Value} {bs : List Binding} (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs)
     (tenv : List TypeBinding) :
     VarsOk D Γ (Env.Env tenv bs)
-      (Model.star (defs D S) (interpOf G O P D S) M0 cd (varsModel D M0 Γ vs)) := by
+      (Model.star (defs D S) (interpOf G O P lvl D S) M0 cd (varsModel D M0 Γ vs)) := by
   intro x T hx w hw
-  show (Model.star (defs D S) (interpOf G O P D S) M0 cd (varsModel D M0 Γ vs)).values
+  show (Model.star (defs D S) (interpOf G O P lvl D S) M0 cd (varsModel D M0 Γ vs)).values
     (model_key (nm x) (trT D T)) = trV D w
-  rw [star_undef (defs D S) (interpOf G O P D S) M0 cd (varsModel D M0 Γ vs)
+  rw [star_undef (defs D S) (interpOf G O P lvl D S) M0 cd (varsModel D M0 Γ vs)
     (k := model_key (nm x) (trT D T)) (lookup_defs_none hΓ hx _)]
   show native_model_lookup (varsModel D M0 Γ vs) (nm x) (trT D T) = trV D w
   rw [varsModel, lookup_setConsts, bindingOf_var Γ vs bs hbs x T hx w hw]
@@ -120,8 +120,8 @@ theorem satisfies_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     {base : List Term}
     (hbase : ∀ t ∈ base, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n, feval G O P lvl n (Env.Env tenv bs) q = .Ok (.BoolV true)) :
-    Satisfies (Model.star (defs D S) (interpOf G O P D S) M0 cd (varsModel D M0 Γ vs)) base := by
-  have hw := wf_star (defs D S) (interpOf G O P D S) M0 cd hM0 (wf_varsModel hS.data hM0 hvs) rfl
+    Satisfies (Model.star (defs D S) (interpOf G O P lvl D S) M0 cd (varsModel D M0 Γ vs)) base := by
+  have hw := wf_star (defs D S) (interpOf G O P lvl D S) M0 cd hM0 (wf_varsModel hS.data hM0 hvs) rfl
   refine ⟨hw, fun t ht => ?_⟩
   obtain ⟨q, hq, htr, n, hn⟩ := hbase t ht
   have hE : EnvTy D Γ (Env.Env tenv bs) := by
@@ -180,7 +180,7 @@ theorem no_solution (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping) (hS 
   intro vs ⟨hvs, bs, hbs, hsol⟩
   obtain ⟨cd⟩ := Codes.nonempty
   obtain ⟨M0, hM0⟩ := Smtm.model_wf_nonvacuous
-  have hw := wf_star (defs D S) (interpOf G O P D S) M0 cd hM0 (wf_varsModel hS.data hM0 hvs) rfl
+  have hw := wf_star (defs D S) (interpOf G O P lvl D S) M0 cd hM0 (wf_varsModel hS.data hM0 hvs) rfl
   refine no_good_model_of_instances sound hty hAccept hr hcheck htrust hkeeps hfacts _
     (good_star hO hty hS hP htot hE cd hM0 (wf_varsModel hS.data hM0 hvs) rfl)
     (satisfies_star hO hty hS hP hΓ hM0 cd hvs hbs [] ?_)

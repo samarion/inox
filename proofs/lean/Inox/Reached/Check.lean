@@ -1089,7 +1089,7 @@ def ChainV (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
   | [], w => ∃ w0, lookup_var (env_vars env) z = .Ok w0 ∧ trV D w = trV D w0
   | h :: hs, w => ∃ sh ∈ S, sh.name = h ∧ ∃ m w0' ws w1,
       List.Forall₂ (HasV D) (w0' :: ws) (sh.params.map Prod.snd) ∧
-      SRes G O P m sh (w0' :: ws) w1 ∧ trV D w = trV D w1 ∧
+      SRes G O P lvl m sh (w0' :: ws) w1 ∧ trV D w = trV D w1 ∧
       ChainV G O P D S env z hs w0'
 
 theorem chainV_congr {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
@@ -1107,7 +1107,7 @@ def RaOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (
   ∀ e ∈ Ra, (∃ w0, lookup_var (env_vars env) e.z = .Ok w0) ∧ ∃ ρo, OuterV env e.os ρo ∧
     ∀ s ∈ S, s.name = e.g → ∀ n vs v,
     List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
-    SRes G O P n s vs v → vs.length = e.xs.length →
+    SRes G O P lvl n s vs v → vs.length = e.xs.length →
     ∀ w', (e.xs.zip vs).lookup e.x = some w' → ChainV G O P D S env e.z e.hs w' →
       (∀ q, e.d = some q → ∃ b,
         pevalE ((selValsA e.sels (e.xs.zip vs) ++ e.xs.zip vs) ++ ρo) q = some (.BoolV b)) ∧

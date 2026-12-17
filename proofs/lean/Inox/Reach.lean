@@ -227,13 +227,13 @@ of the types of its parameters, on which the call gives a value, with some fuel.
 def Called (M : SmtModel) (c : SmtTerm) : Prop :=
   ∃ s ∈ S, ∃ us vs, c = spine (.UConst (nm s.name) (s.toDef D).ty) us ∧
     us.map (__smtx_model_eval M) = vs.map (trV D) ∧
-    List.Forall₂ (HasV D) vs (s.params.map Prod.snd) ∧ ∃ n v, SRes G O P n s vs v
+    List.Forall₂ (HasV D) vs (s.params.map Prod.snd) ∧ ∃ n v, SRes G O P lvl n s vs v
 
 /-- `Called`, of a call and its arguments seen through `w`. -/
 def CalledW (M : SmtModel) (w : SmtTerm → SmtTerm) (c : SmtTerm) : Prop :=
   ∃ s ∈ S, ∃ us vs, c = w (spine (.UConst (nm s.name) (s.toDef D).ty) us) ∧
     us.map (fun u => __smtx_model_eval M (w u)) = vs.map (trV D) ∧
-    List.Forall₂ (HasV D) vs (s.params.map Prod.snd) ∧ ∃ n v, SRes G O P n s vs v
+    List.Forall₂ (HasV D) vs (s.params.map Prod.snd) ∧ ∃ n v, SRes G O P lvl n s vs v
 
 /-- The terms of the expressions of `Γ` have through `w`, in `N`, the values that they have in
 `M`. -/

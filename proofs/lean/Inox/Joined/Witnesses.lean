@@ -803,10 +803,10 @@ theorem envOk_wctx {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
       O'.has_type Q lvl (.Env [] vars) v U = true → Cd g v) :
     ∀ {ps : List Param} {vs : List Value} {bs vars : List Binding} {E : Env}, env_types E = [] →
-    EnvOk G O P K C T Cd B Γ (.Env tys vars) env' →
+    EnvOk G O P lvl K C T Cd B Γ (.Env tys vars) env' →
     O'.params_have_types Q lvl E vs ps = true → bind_all (param_ids ps) vs = .Ok bs →
     (∀ p ∈ named cg ω ps vs, WitL K C env' p) →
-    EnvOk G O P K C T Cd B (wctx Γ cg ω ps) (.Env tys (append_env bs vars)) env'
+    EnvOk G O P lvl K C T Cd B (wctx Γ cg ω ps) (.Env tys (append_env bs vars)) env'
   | [], [], bs, vars, _, _, h, _, hb, _ => by
     simp only [param_ids, bind_all, Result.Ok.injEq] at hb
     subst hb
@@ -869,9 +869,9 @@ of the query that `ω` matches with `x` is of a value related to it. -/
 theorem envOk_dctx {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
     {T : Id → Option (Id × List Ty × List LK)} {B : Int} {Γ : Id → Option (Expr × LK)}
     {ω : List (Id × Id)} {env' : Env} {tys : List TypeBinding} {vars : List Binding} {x s : Id}
-    {v : Value} (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) env')
+    {v : Value} (h : EnvOk G O P lvl K C T Cd B Γ (.Env tys vars) env')
     (hv : Has T Cd (.data s) v) (hw : ∀ y, ω.lookup x = some y → WitL K C env' (y, v)) :
-    EnvOk G O P K C T Cd B (dataCtx Γ ω x s) (.Env tys (append_env [.Binding x v] vars)) env' := by
+    EnvOk G O P lvl K C T Cd B (dataCtx Γ ω x s) (.Env tys (append_env [.Binding x v] vars)) env' := by
   intro z y k hz
   simp only [dataCtx, bindCtx] at hz
   by_cases hzx : z = x
@@ -1544,12 +1544,12 @@ variable of the query that witnesses it is a value of the pair. -/
 theorem sigGuard_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {env' : Env}
     (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps lvl S.held) {B : Int}
     (hL : ∀ Γ0 env0 e t (fl : Int) (w : Value),
-      EnvOk G O P S.ctors C S.kinds Cd B Γ0 env0 env' → env_types env0 = [] →
+      EnvOk G O P lvl S.ctors C S.kinds Cd B Γ0 env0 env' → env_types env0 = [] →
       lowersCheck S 1000 Γ0 e t .prim = true →
       feval noGraph O Ps lvl fl env0 e = .Ok w →
       (∀ a b, w ≠ .PropV a b) ∧ ∀ β, w = .BoolV β →
         ∃ B' : Int, ∀ f, B' ≤ f → feval G O P lvl f env' t = .Ok (.BoolV β))
-    {Γ : Id → Option (Expr × LK)} {E : Env} (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ E env')
+    {Γ : Id → Option (Expr × LK)} {E : Env} (hE : EnvOk G O P lvl S.ctors C S.kinds Cd B Γ E env')
     (hty : env_types E = [])
     {k a : Id} {ka kb : LK} {A U : Ty} {τ : Expr} (h : sigGuardOk S Γ k ka kb a A U τ = true)
     {va vb : Value} (hva : O.has_type Ps lvl E va A = true)
@@ -1761,11 +1761,11 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
         ∀ fuel r, fapply noGraph O Ps lvl fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
-    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
+    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps lvl fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps lvl fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
-      unintEvalAt O Ps fuel f θ vs = .Ok r →
+      unintEvalAt O Ps lvl fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps lvl fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
@@ -1787,10 +1787,10 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-      unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
+      unintEval O Ps lvl fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
         feval noGraph O Ps lvl fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
-    (hMerge : MapsOk G O P S)
-    (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
+    (hMerge : MapsOk G O P lvl S)
+    (hBase : S.urefs ≠ [] → BaseSound G O Ps P lvl C Cd S) (hNT : NoTP S Ps)
     (hS0 : S.tenv = []) (hPc : Inox.Simplified.ctorsOf Pc = Inox.Simplified.ctorsOf Ps ∧
       Inox.Simplified.sortsOf Pc = Inox.Simplified.sortsOf Ps)
     (hDK : ∀ s tps E v, S.dsorts s = true → erase_all tps = S.dtargs s → closedTys tps = true →
@@ -1801,7 +1801,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
       O.has_type Ps lvl (.Env [] vars) v U = true → Cd g v) :
     ∀ (n : Nat) (Γ : Id → Option (Expr × LK)) (env : Env) (e b' : Expr) (fuel : Int),
-      0 ≤ fuel → env_types env = [] → EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
+      0 ≤ fuel → env_types env = [] → EnvOk G O P lvl S.ctors C S.kinds Cd B Γ env env' →
       falseCheck S Pc cg ω n Γ e b' = true →
       ftruth noGraph O Ps lvl fuel env e = .Ok false →
       (∀ p ∈ wits O Ps cg ω env e, WitL S.ctors C env' p) →
@@ -1932,7 +1932,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
               simp only [VK, VKs] at hV
               obtain ⟨hra, hrb, -⟩ := hV
               have hL : ∀ Γ0 env0 e t (fl : Int) (w : Value),
-                  EnvOk G O P S.ctors C S.kinds Cd B Γ0 env0 env' → env_types env0 = [] →
+                  EnvOk G O P lvl S.ctors C S.kinds Cd B Γ0 env0 env' → env_types env0 = [] →
                   lowersCheck S 1000 Γ0 e t .prim = true →
                   feval noGraph O Ps lvl fl env0 e = .Ok w →
                   (∀ a b, w ≠ .PropV a b) ∧ ∀ β, w = .BoolV β →
@@ -1994,7 +1994,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
                 rw [vr_prim h2 hpv] at h1
                 exact h1
           have hL : ∀ Γ0 env0 e t (fl : Int) (w : Value),
-              EnvOk G O P S.ctors C S.kinds Cd B Γ0 env0 env' ∧ env_types env0 = [] →
+              EnvOk G O P lvl S.ctors C S.kinds Cd B Γ0 env0 env' ∧ env_types env0 = [] →
               lowersCheck S 1000 Γ0 e t .prim = true →
               feval noGraph O Ps lvl fl env0 e = .Ok w →
               (∀ a b, w ≠ .PropV a b) ∧ ∀ β, w = .BoolV β →
@@ -2009,7 +2009,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
             exact ⟨max fl B', fun f hf => hm f hf⟩
           have hX : ∀ z k U, O.has_type Ps lvl (.Env tys vars) v U = true →
               lookup_var (env_vars env') k = .Ok v →
-              EnvOk G O P S.ctors C S.kinds Cd B (wctx Γ [] [(z, k)] [.Param z U])
+              EnvOk G O P lvl S.ctors C S.kinds Cd B (wctx Γ [] [(z, k)] [.Param z U])
                 (.Env tys (.Binding z v :: vars)) env' ∧
                 env_types (.Env tys (.Binding z v :: vars)) = [] := by
             intro z k U hU hkv
@@ -2028,7 +2028,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
                 subst hq'; exact witL_of_eq hkv (witKind_prim hO hTW hkd' hvt))
             exact ⟨by simpa only [append_env] using hEz, by ety⟩
           obtain ⟨B', hB'⟩ := split_sound
-            (Good := fun Γ0 env0 => EnvOk G O P S.ctors C S.kinds Cd B Γ0 env0 env' ∧
+            (Good := fun Γ0 env0 => EnvOk G O P lvl S.ctors C S.kinds Cd B Γ0 env0 env' ∧
               env_types env0 = [])
             hO hTW hRH hL hX hvt _ cs bs hks hsc hcs
           exact ⟨B', fun f hf => by rw [fevalA]; exact hB' f hf⟩
@@ -2062,7 +2062,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
             cases Ps with
             | Program fns cs ss is eqs ft =>
               exact typIn_true hO hTW hBI hIH (by simp [env_vars, append_env, lookup_var]) hvt 100 τ τi hti
-          have hlow : ∀ Γ0, EnvOk G O P S.ctors C S.kinds Cd B Γ0
+          have hlow : ∀ Γ0, EnvOk G O P lvl S.ctors C S.kinds Cd B Γ0
               (.Env tys (append_env [.Binding x v] vars)) env' →
               lowersCheck S 1000 Γ0 τi τ .prim = true →
               ∃ B' : Int, ∀ f, B' ≤ f → feval G O P lvl f env' τ = .Ok (.BoolV true) := by
@@ -2074,7 +2074,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
             rw [vr_bool rv] at hm
             exact ⟨max (max fuel N) B', fun f hf => hm f hf⟩
           have hdE : dataWit S s tps = true →
-              EnvOk G O P S.ctors C S.kinds Cd B (dataCtx Γ ω x s)
+              EnvOk G O P lvl S.ctors C S.kinds Cd B (dataCtx Γ ω x s)
                 (.Env tys (append_env [.Binding x v] vars)) env' := by
             intro hdw
             simp only [dataWit, Bool.and_eq_true] at hdw

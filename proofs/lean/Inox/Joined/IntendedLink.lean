@@ -2101,8 +2101,8 @@ private theorem envOk_cd_mono {G : Inox.Semantics.Graph} {O : Inox.Semantics.Ora
     {Tk : Inox.Semantics.Id → Option (Inox.Semantics.Id × List Inox.Semantics.Ty × List Inox.Lowered.LK)}
     {Cd1 Cd2 : Inox.Semantics.Id → Inox.Semantics.Value → Prop} {B : ℤ}
     {Γ : Inox.Semantics.Id → Option (Inox.Semantics.Expr × Inox.Lowered.LK)} {env env' : Inox.Semantics.Env}
-    (h : ∀ g w, Cd1 g w → Cd2 g w) (hE : Inox.Lowered.EnvOk G O P K C Tk Cd1 B Γ env env') :
-    Inox.Lowered.EnvOk G O P K C Tk Cd2 B Γ env env' := by
+    (h : ∀ g w, Cd1 g w → Cd2 g w) (hE : Inox.Lowered.EnvOk G O P lvl K C Tk Cd1 B Γ env env') :
+    Inox.Lowered.EnvOk G O P lvl K C Tk Cd2 B Γ env env' := by
   intro x y k hx
   obtain ⟨v, hv1, hv2, v', hv3, hv4⟩ := hE x y k hx
   exact ⟨v, hv1, has_cd_mono h hv2, v', hv3, hv4⟩
@@ -2217,7 +2217,7 @@ private theorem merge_ok_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
     (h12 : p1 ≠ p2) (h13 : p1 ≠ p3) (h23 : p2 ≠ p3)
     (hT : ∀ env w, O.has_type P lvl env w T = true → Inox.MergeFn.KeyV kk w)
     (hWT : ∀ env w, O.WF (.has_type P lvl env w T)) :
-    Inox.Lowered.MergeOk (linkIntendedGraph O R L) O P g kk := by
+    Inox.Lowered.MergeOk (linkIntendedGraph O R L) O P lvl g kk := by
   intro w ks m1 m2 r hkk hwk hks hm1 hm2 f0 hr fuel hf tps tenv
   obtain ⟨_, _, A, ks0, kl, rfl, hkl⟩ := hks
   obtain ⟨_, _, A1, B1, xs0, xs, d10, d1, rfl, hxs, hd1⟩ := hm1
@@ -4460,7 +4460,7 @@ private theorem intended_env {O : Inox.Semantics.Oracle} {G : Inox.Semantics.Gra
     (hpd : ∀ x T, R.vars.lookup x = some T → isFunTy T = false →
       smKind L.τ (L.elemData R) T = none →
       (isPrimTy T || isDataTy T || isTupTy T || isConvTy T) = true) :
-    Inox.Lowered.EnvOk G O (linkProgram R r L0) (L.sig R).ctors Inox.Lowered.classCodes
+    Inox.Lowered.EnvOk G O (linkProgram R r L0) lvl (L.sig R).ctors Inox.Lowered.classCodes
       (L.sig R).kinds (CodeTy O R L) 0 (L.ctx R) (.Env [] bs) (.Env [] bs') := by
   have hL := linkChecks_of hlink
   have hFnE : L.fnT = [] := List.isEmpty_iff.mp hfn
