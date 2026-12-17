@@ -179,6 +179,27 @@ theorem bool_of_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : I
     {e : Expr} (h : fevalA A G O P fuel env e = .Stuck) : feval_boolA A G O P fuel env e = .Stuck := by
   rw [feval_boolA, h]
 
+theorem bin_signed_stuck {o : BvBin} {w x w' y : Int}
+    (h : o.f (.BVV true w x) (.BVV true w' y) = .Stuck) :
+    o.f (.BVV false w x) (.BVV false w' y) = .Stuck := by
+  cases o <;> simp_all [BvBin.f, bv_binary, arith_plus, arith_minus, arith_times, same_bv]
+
+theorem un_bvv (o : BvUn) (s : Bool) (w x : Int) : o.f (.BVV s w x) ≠ .Stuck := by
+  cases o <;> simp [BvUn.f, bvNotV, arith_neg, bv_cast]
+
+theorem has_isPrim_bv {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {s : Bool} {w : Int} {v : Value} (h : Has T Cd (.bv s w) v) : IsPrim v = true := by
+  cases h; rfl
+
+theorem int_of_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {e : Expr} (h : fevalA A G O P fuel env e = .Stuck) : feval_intA A G O P fuel env e = .Stuck := by
+  rw [feval_intA, h]
+
+theorem int_of_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {e : Expr} {i : Int} (h : fevalA A G O P fuel env e = .Ok (.IntV i)) :
+    feval_intA A G O P fuel env e = .Ok i := by
+  rw [feval_intA, h]
+
 theorem peelK_sub {k k' : LK} (_ : Sub k k' = true) (e : Expr) : peelK k' e = peelK k e := rfl
 
 /-- A lowered expression gets stuck where the expression does, with enough fuel, under partial
@@ -1106,6 +1127,244 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs'
+  case binSigned a a' b b' o ha hb iha ihb =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    rw [feval_bin] at hs
+    split at hs
+    · next va hva =>
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      rw [vr_prim ra (has_isPrim_prim hka)] at e1
+      obtain ⟨wa, xa, rfl, _⟩ := toSigned_inv (e1 _ (Int.le_refl _))
+      have ea := unsigned_of e1
+      split at hs
+      · next vb hvb =>
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        rw [vr_prim rb (has_isPrim_prim hkb)] at e2
+        obtain ⟨wb, xb, rfl, _⟩ := toSigned_inv (e2 _ (Int.le_refl _))
+        have eb := unsigned_of e2
+        exact ⟨max (max fuel Ne1) (max fuel Ne2), fun f hf => by
+          simp only [peelK, peel, peel_bin, feval_bin, ea f (by omega), eb f (by omega)]
+          exact bin_signed_stuck hs⟩
+      · next hsb =>
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        exact ⟨max (max fuel Ne1) m, fun f hf => by
+          simp only [peelK, peel, peel_bin, feval_bin, ea f (by omega),
+            peel_stuck (e := b') (hm f (by omega))]⟩
+      · cases hs
+    · next hsa =>
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      exact ⟨m, fun f hf => by
+        simp only [peelK, peel, peel_bin, feval_bin, peel_stuck (e := a') (hm f hf)]⟩
+    · cases hs
+  case binSignedW a a' b b' w o ha hb iha ihb =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    rw [feval_bin] at hs
+    split at hs
+    · next va hva =>
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      rw [vr_prim ra (has_isPrim_bv hka)] at e1
+      obtain ⟨wa, xa, rfl, _⟩ := toSigned_inv (e1 _ (Int.le_refl _))
+      have ea := unsigned_of e1
+      split at hs
+      · next vb hvb =>
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        rw [vr_prim rb (has_isPrim_bv hkb)] at e2
+        obtain ⟨wb, xb, rfl, _⟩ := toSigned_inv (e2 _ (Int.le_refl _))
+        have eb := unsigned_of e2
+        exact ⟨max (max fuel Ne1) (max fuel Ne2), fun f hf => by
+          simp only [peelK, peel, peel_bin, feval_bin, ea f (by omega), eb f (by omega)]
+          exact bin_signed_stuck hs⟩
+      · next hsb =>
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        exact ⟨max (max fuel Ne1) m, fun f hf => by
+          simp only [peelK, peel, peel_bin, feval_bin, ea f (by omega),
+            peel_stuck (e := b') (hm f (by omega))]⟩
+      · cases hs
+    · next hsa =>
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      exact ⟨m, fun f hf => by
+        simp only [peelK, peel, peel_bin, feval_bin, peel_stuck (e := a') (hm f hf)]⟩
+    · cases hs
+  case unSigned a a' o ho ha iha =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    rw [feval_un] at hs
+    split at hs
+    · next va hva =>
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      rw [vr_prim ra (has_isPrim_prim hka)] at e1
+      obtain ⟨wa, xa, rfl, _⟩ := toSigned_inv (e1 _ (Int.le_refl _))
+      exact absurd hs (un_bvv _ _ _ _)
+    · next hsa =>
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      exact ⟨m, fun f hf => by
+        simp only [peelK, peel, peel_un]
+        rw [feval_un, peel_stuck (e := a') (hm f hf)]⟩
+    · cases hs
+  case unSignedW a a' u o ho ha iha =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    rw [feval_un] at hs
+    split at hs
+    · next va hva =>
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      rw [vr_prim ra (has_isPrim_bv hka)] at e1
+      obtain ⟨wa, xa, rfl, _⟩ := toSigned_inv (e1 _ (Int.le_refl _))
+      exact absurd hs (un_bvv _ _ _ _)
+    · next hsa =>
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      exact ⟨m, fun f hf => by
+        simp only [peelK, peel, peel_un]
+        rw [feval_un, peel_stuck (e := a') (hm f hf)]⟩
+    · cases hs
+  case narrowSigned a a' u v ha hw hv iha =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    rw [show Expr.BVNarrowingCast a v = (BvUn.narrow v).e a from rfl, feval_un] at hs
+    split at hs
+    · next va hva =>
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      rw [vr_prim ra (has_isPrim_prim hka)] at e1
+      obtain ⟨wa, xa, rfl, _⟩ := toSigned_inv (e1 _ (Int.le_refl _))
+      exact absurd hs (un_bvv _ _ _ _)
+    · next hsa =>
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      exact ⟨m, fun f hf => by
+        simp only [peelK, peel]
+        rw [show Expr.BVNarrowingCast a' v = (BvUn.narrow v).e a' from rfl, feval_un, peel_stuck (e := a') (hm f hf)]⟩
+    · cases hs
+  case narrowSignedW a a' u v ha hv hvu iha =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    rw [show Expr.BVNarrowingCast a v = (BvUn.narrow v).e a from rfl, feval_un] at hs
+    split at hs
+    · next va hva =>
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      rw [vr_prim ra (has_isPrim_bv hka)] at e1
+      obtain ⟨wa, xa, rfl, _⟩ := toSigned_inv (e1 _ (Int.le_refl _))
+      exact absurd hs (un_bvv _ _ _ _)
+    · next hsa =>
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      exact ⟨m, fun f hf => by
+        simp only [peelK, peel]
+        rw [show Expr.BVNarrowingCast a' v = (BvUn.narrow v).e a' from rfl, feval_un, peel_stuck (e := a') (hm f hf)]⟩
+    · cases hs
+  case binW a a' b b' w o ha hb iha ihb =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    rw [feval_bin] at hs
+    split at hs
+    · next va hva =>
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      rw [vr_prim ra (has_isPrim_bv hka)] at e1
+      split at hs
+      · next vb hvb =>
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        rw [vr_prim rb (has_isPrim_bv hkb)] at e2
+        exact ⟨max (max fuel Ne1) (max fuel Ne2), fun f hf => by
+          simp only [peelK, peel_bin, feval_bin, e1 f (by omega), e2 f (by omega)]; exact hs⟩
+      · next hsb =>
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        exact ⟨max (max fuel Ne1) m, fun f hf => by
+          simp only [peelK, peel_bin, feval_bin, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
+      · cases hs
+    · next hsa =>
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      exact ⟨m, fun f hf => by simp only [peelK, peel_bin, feval_bin, peelK_stuck (hm f hf)]⟩
+    · cases hs
+  case unW a a' u v o hv ha iha =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    rw [feval_un] at hs
+    split at hs
+    · next va hva =>
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      cases hka
+      exact absurd hs (un_bvv _ _ _ _)
+    · next hsa =>
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      exact ⟨m, fun f hf => by simp only [peelK, peel_un, feval_un, peelK_stuck (hm f hf)]⟩
+    · cases hs
+  case neutral e e' w n o hn h ih =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    obtain ⟨m, hm⟩ := ih Bf env env' hΓ hTy fuel hfn hs
+    exact ⟨m, fun f hf => by simp only [peelK, peel_bin, feval_bin, peelK_stuck (hm f hf)]⟩
+  case neutralSigned e e' w n o hn h ih =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    obtain ⟨m, hm⟩ := ih Bf env env' hΓ hTy fuel hfn hs
+    exact ⟨m, fun f hf => by
+      simp only [peelK, peel, peel_bin, feval_bin, peel_stuck (e := e') (hm f hf)]⟩
+  case pullIte e c' a' b' k h ih => exact ih
+  case sbvOf a a' w ha iha => exact iha
+  case ofSbv a a' w ha iha => exact iha
+  case resign e e' h hso ih =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    obtain ⟨m, hm⟩ := ih Bf env env' hΓ hTy fuel hfn hs
+    exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
+  case toUnsigned a a' ha iha =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    simp only [fevalA] at hs
+    split at hs
+    · next va hva =>
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      rw [vr_prim ra (has_isPrim_prim hka)] at e1
+      obtain ⟨wa, xa, rfl, _⟩ := toSigned_inv (e1 _ (Int.le_refl _))
+      cases hs
+    · next hsa => exact iha Bf env env' hΓ hTy fuel hfn hsa
+    · cases hs
+  case toSigned a a' w ha iha =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    simp only [fevalA] at hs
+    split at hs
+    · next va hva =>
+      obtain ⟨hka, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      have he : sK (S.at Θ) w = .bv false w := by simp [sK, LSig.at, hSP]
+      rw [he] at hka
+      cases hka
+      cases hs
+    · next hsa => exact iha Bf env env' hΓ hTy fuel hfn hsa
+    · cases hs
+  case int2bv a a' w s ha iha =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    simp only [fevalA] at hs
+    split at hs
+    · cases hs
+    · next hsi =>
+      rw [feval_intA] at hsi
+      split at hsi
+      · next va hva =>
+        obtain ⟨hka, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+        cases hka; cases hsi
+      · next hsa =>
+        obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+        exact ⟨m, fun f hf => by
+          simp only [peelK, peel, fevalA, int_of_stuck (peelK_stuck (hm f hf))]⟩
+      · cases hsi
+    · cases hs
+  case int2bvSigned a a' w ha iha =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    simp only [fevalA] at hs
+    split at hs
+    · cases hs
+    · next hsi =>
+      rw [feval_intA] at hsi
+      split at hsi
+      · next va hva =>
+        obtain ⟨hka, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+        cases hka; cases hsi
+      · next hsa =>
+        obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+        exact ⟨m, fun f hf => by
+          simp only [peelK, peel, fevalA, int_of_stuck (peelK_stuck (hm f hf))]⟩
+      · cases hsi
+    · cases hs
+  case bv2int a a' ha iha =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    simp only [fevalA] at hs
+    split at hs
+    · next va hva =>
+      obtain ⟨v', hv', B, e1⟩ := okAny ha Bf env env' hΓ hTy fuel hfn va hva
+      refine ⟨B, fun f hf => ?_⟩
+      simp only [peelK, peel, fevalA, e1 f hf]
+      cases hv' <;> first | exact hs | rfl
+    · next hsa =>
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
+    · cases hs
   -- CASES
   all_goals sorry
 
