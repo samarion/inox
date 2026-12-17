@@ -1,153 +1,293 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.LamTy
-import Inox.Joined.LamSame
-import Inox.SameClosures
-
-/-!
-# Closures whose class applies alike
-
-A closure of a lambda of integer and Boolean parameters whose body gives integers or Booleans,
-where the variables that it captures are integers, Booleans, or functions of integers and
-Booleans to integers or Booleans, is of `SafeClass`: the values of its class (`Same`) apply
-alike, because evaluation respects the class (`apply_same`) and a scalar is alone in its class.
-Outside programs that compare functions, `lamCode` then codes the whole class alike, so the
-closures of one lambda that capture values of one class have one code.
--/
 
 namespace Inox.Joined
 
-open Inox.Semantics Inox.Bridge Inox.Classes Inox.Equivalent
+set_option linter.unusedSectionVars false
+variable [Inox.Bridge.FunTyping]
 
+open Inox.Semantics
 
-variable {O : Oracle} {P : Program}
+/-!
+## Bodies of lambdas that can't get stuck
 
-/-- Values that Inox types at integer and Boolean types are integers and Booleans. -/
-theorem ibv_of_have_types (hO : O.Sound) (env : Env) : ∀ {xs : List Value} {As : List Ty},
-    (∀ T ∈ As, intOrBool T = true) → O.have_types P env xs As = true → List.Forall₂ IBV As xs
-  | [], [], _, _ => .nil
-  | [], _ :: _, _, h => by rw [hO.have_types _ _ _ _ (by wf_leaf)] at h; cases h
-  | _ :: _, [], _, h => by rw [hO.have_types _ _ _ _ (by wf_leaf)] at h; cases h
-  | x :: xs, T :: As, hA, h => by
-    rw [hO.have_types _ _ _ _ (have_types_base_wf hO env (intOrBool_base hA))] at h
-    simp only [Bool.and_eq_true] at h
-    have hT := hA T List.mem_cons_self
-    refine .cons ?_ (ibv_of_have_types hO env (fun U hU => hA U (List.mem_cons_of_mem _ hU)) h.2)
-    have h1 := h.1
-    cases T <;> simp [intOrBool] at hT <;>
-      (rw [hO.has_type _ _ _ _ (by wf_leaf)] at h1; cases x <;> simp_all [IBV])
+A body of integer and Boolean operations whose divisions are by nonzero literals, whose
+comparisons compare integers and whose connectives connect Booleans (`ibSafe`) has a value, of
+the type `ibSafe` gives it, in any environment that binds its variables to values of their types
+(`eval_safe`): the closures of such lambdas terminate.
+-/
 
-/-- A type whose erasure is an integer or a Boolean type is one, without its refinements. -/
-theorem baseTy_of_erase : ∀ {T : Ty}, intOrBool (erase T) = true → baseTy T = erase T
-  | .RefinementType _ U _, h => by
-    rw [erase] at h ⊢; rw [baseTy]; exact baseTy_of_erase h
-  | .IntegerType, _ | .BooleanType, _ => rfl
-  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h
-  | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h
-  | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .ADTType _ _, h
-  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by simp [erase, intOrBool] at h
+mutual
+/-- The type, integer or Boolean, of an expression of integer and Boolean operations that can't
+get stuck where its variables have values of their types. -/
+def ibSafe (Γ : List (Id × Ty)) : Expr → Option Ty
+  | .IntegerLiteral _ => some .IntegerType
+  | .BooleanLiteral _ => some .BooleanType
+  | .Variable x => match ibVarTy Γ x with
+    | some .IntegerType => some .IntegerType
+    | some .BooleanType => some .BooleanType
+    | _ => none
+  | .Plus a b | .Minus a b | .Times a b => match ibSafe Γ a, ibSafe Γ b with
+    | some .IntegerType, some .IntegerType => some .IntegerType
+    | _, _ => none
+  | .Division a (.IntegerLiteral k) | .Remainder a (.IntegerLiteral k)
+  | .Modulo a (.IntegerLiteral k) =>
+    if k = 0 then none else match ibSafe Γ a with
+      | some .IntegerType => some .IntegerType
+      | _ => none
+  | .UMinus a => match ibSafe Γ a with
+    | some .IntegerType => some .IntegerType
+    | _ => none
+  | .LessThan a b | .LessEquals a b | .GreaterThan a b | .GreaterEquals a b =>
+    match ibSafe Γ a, ibSafe Γ b with
+    | some .IntegerType, some .IntegerType => some .BooleanType
+    | _, _ => none
+  | .Equals a b => match ibSafe Γ a, ibSafe Γ b with
+    | some .IntegerType, some .IntegerType => some .BooleanType
+    | some .BooleanType, some .BooleanType => some .BooleanType
+    | _, _ => none
+  | .Not a => match ibSafe Γ a with
+    | some .BooleanType => some .BooleanType
+    | _ => none
+  | .Implies a b => match ibSafe Γ a, ibSafe Γ b with
+    | some .BooleanType, some .BooleanType => some .BooleanType
+    | _, _ => none
+  | .And es | .Or es => if ibSafeBools Γ es then some .BooleanType else none
+  | .IfExpr c t e => match ibSafe Γ c, ibSafe Γ t, ibSafe Γ e with
+    | some .BooleanType, some .IntegerType, some .IntegerType => some .IntegerType
+    | some .BooleanType, some .BooleanType, some .BooleanType => some .BooleanType
+    | _, _, _ => none
+  | .Let y v b => match ibSafe Γ v with
+    | some T => ibSafe ((y, T) :: Γ) b
+    | none => none
+  | _ => none
+/-- The expressions are all Booleans of `ibSafe`. -/
+def ibSafeBools (Γ : List (Id × Ty)) : List Expr → Bool
+  | [] => true
+  | e :: es => (match ibSafe Γ e with | some .BooleanType => true | _ => false) &&
+    ibSafeBools Γ es
+end
 
-/-- Arguments that are integers and Booleans of the erased types `Ts` bound to the parameters
-`ids` give values of their types to the variables of `ibCtx ids Ts ++ Γ`. -/
-theorem ibEnv_bindV {Γ : List (Id × Ty)} {vs : List Binding} (hE : IBEnv Γ vs) :
-    ∀ {ids : List Id} {xs : List Value} {Ts : List Ty} {bs : List Binding},
-      List.Forall₂ (fun x T => IBV (baseTy T) x) xs Ts → bind_all ids xs = .Ok bs →
-        IBEnv (ibCtx ids Ts ++ Γ) (append_env bs vs)
-  | [], [], [], bs, _, hb => by
-    rw [bind_all] at hb; cases hb; simpa [ibCtx, append_env] using hE
-  | [], _ :: _, _, _, _, hb => by simp [bind_all] at hb
-  | _ :: _, [], _, _, _, hb => by simp [bind_all] at hb
-  | x :: ids, v :: xs, T :: Ts, bs, .cons hv hr, hb => by
-    rw [bind_all] at hb
-    split at hb
-    · rename_i bs' hbs
-      cases hb
-      simp only [ibCtx, List.cons_append, append_env]
-      exact ibEnv_cons (ibEnv_bindV hE hr hbs) x fun _ => hv
-    · cases hb
-    · cases hb
+/-- The variables of `Γ` of the integer or the Boolean type are bound to values of their types
+in `vs`. -/
+def IBEnvB (Γ : List (Id × Ty)) (vs : List Binding) : Prop :=
+  ∀ x T, ibVarTy Γ x = some T → isIB T = true → ∃ w, lookup_var vs x = .Ok w ∧ IBV T w
 
-/-- Integers and Booleans of the erased types `Ts` are of the types `Ts` without refinements. -/
-theorem ibv_baseTy : ∀ {xs : List Value} {Ts : List Ty}, (∀ T ∈ erase_all Ts, intOrBool T = true) →
-    List.Forall₂ IBV (erase_all Ts) xs → List.Forall₂ (fun x T => IBV (baseTy T) x) xs Ts
-  | [], [], _, _ => .nil
-  | _ :: _, [], _, h => by cases h
-  | [], _ :: _, _, h => by cases h
-  | x :: xs, T :: Ts, hA, h => by
-    simp only [erase_all] at hA h
-    cases h with
-    | cons h1 h2 =>
-      have hT := hA _ List.mem_cons_self
-      refine .cons (by rw [baseTy_of_erase hT]; exact h1)
-        (ibv_baseTy (fun U hU => hA U (List.mem_cons_of_mem _ hU)) h2)
+theorem ibEnvB_cons {Γ : List (Id × Ty)} {vs : List Binding} (h : IBEnvB Γ vs) (y : Id)
+    {T : Ty} {v : Value} (hv : isIB T = true → IBV T v) :
+    IBEnvB ((y, T) :: Γ) (.Binding y v :: vs) := by
+  intro x U hx hp
+  simp only [ibVarTy] at hx
+  split at hx
+  · next hxy =>
+    cases hx
+    subst hxy
+    exact ⟨v, by simp [lookup_var], hv hp⟩
+  · next hxy =>
+    obtain ⟨w, hw, hwv⟩ := h x U hx hp
+    exact ⟨w, by simp [lookup_var, hxy, hw], hwv⟩
 
-theorem eraseAll_length : ∀ Ts : List Ty, (erase_all Ts).length = Ts.length
-  | [] => by simp [erase_all]
-  | T :: Ts => by simp [erase_all, eraseAll_length Ts]
+section
+variable {O : Oracle} {qa : Question → Bool} {P : Program} {g : Bool} {n : Int}
 
-theorem ib_erase_all : ∀ l : List Ty, (∀ T ∈ l, intOrBool T = true) →
-    ∀ T ∈ erase_all l, intOrBool T = true
-  | [], _, T, hT => by simp [erase_all] at hT
-  | U :: l, h, T, hT => by
-    simp only [erase_all, List.mem_cons] at hT
-    rcases hT with rfl | hT
-    · have := h U List.mem_cons_self
-      cases U <;> simp_all [intOrBool, erase]
-    · exact ib_erase_all l (fun V hV => h V (List.mem_cons_of_mem _ hV)) T hT
+theorem ibv_bool {v : Value} (h : IBV .BooleanType v) : ∃ b, v = .BoolV b := by
+  cases v <;> simp [IBV] at h ⊢
 
-/-- Values of one class have parameters of the same types, where these are of `BaseTy`. -/
-theorem same_ptypes (hO : O.Sound) {As : List Ty} (hAs : ∀ T ∈ As, BaseTy T) {v w : Value}
-    (h : Same v w) : ptypes O v = some As ↔ ptypes O w = some As := by
-  induction h with
-  | step h => exact ev_ptypes hO h hAs
-  | symm _ ih => exact ih.symm
-  | trans _ _ ih1 ih2 => exact ih1.trans ih2
+theorem eval_bool_of {env : Env} {e : Expr} {b : Bool}
+    (h : eval_with O qa P g n env e = .Ok (.BoolV b)) :
+    eval_bool_with O qa P g n env e = .Ok b := by
+  rw [eval_bool_with, h]
 
-/-- A value of parameters of integer and Boolean types whose applications to arguments of these
-types give scalars is of `SafeClass`. -/
-theorem safeClass_of_scalar (hO : O.Sound) (hR : O.Respects) {v : Value} {As : List Ty}
-    (hA : ∀ T ∈ As, intOrBool T = true) (hp : ptypes O v = some As)
-    (hs : ∀ n xs r, O.have_types P noEnv xs As = true → apply O P true n v xs = .Ok r →
-      scalar r = true) : SafeClass O P v := by
-  refine ⟨As, hA, hp, fun w hw => ⟨(same_ptypes hO (intOrBool_base hA) hw).1 hp,
-    fun xs hxs r => ⟨fun ⟨n, h⟩ => ⟨n, ?_⟩, fun ⟨n, h⟩ => ⟨n, ?_⟩⟩⟩⟩
-  · exact (apply_same hR n hw (Sames.refl xs)).scalar h (hs n xs r hxs h)
-  · obtain ⟨r', h', hrr⟩ := (apply_same (P := P) hR n hw.symm (Sames.refl xs)).rr.ok h
-    rw [h', Inox.Classes.Same.scalar hrr.symm (hs n xs r' hxs h')]
+theorem eval_and_safe {env : Env} : ∀ {es : List Expr},
+    (∀ e ∈ es, ∃ b, eval_with O qa P g n env e = .Ok (.BoolV b)) →
+      ∃ b, eval_and_with O qa P g n env es = .Ok (.BoolV b)
+  | [], _ => ⟨true, by rw [eval_and_with]⟩
+  | e :: es, h => by
+    obtain ⟨b, hb⟩ := h e List.mem_cons_self
+    obtain ⟨c, hc⟩ := eval_and_safe (es := es) fun e' he' => h e' (List.mem_cons_of_mem _ he')
+    rw [eval_and_with, eval_bool_of hb]
+    cases b
+    · exact ⟨false, by simp⟩
+    · exact ⟨c, by simpa using hc⟩
 
-/-- Outside programs that compare functions, values of one class code alike when one of them is
-of `SafeClass`. -/
-theorem lamCode_same (hE : ¬IsExt P) {u w : Value} (hS : SafeClass O P u) (h : Same u w) :
-    lamCode O P u = lamCode O P w := by
-  have hu : SafeClass O P (lamNorm P u) := hS.same (same_lamNorm P u)
-  have hw : SafeClass O P (lamNorm P w) := hS.same (h.trans (same_lamNorm P w))
-  simp only [lamCode, linkCode, hE, false_and, if_false, if_pos hu, if_pos hw]
-  rw [Inox.Classes.classCode_eq_iff.2
-    ((same_lamNorm P u).symm.trans (h.trans (same_lamNorm P w)))]
+theorem eval_or_safe {env : Env} : ∀ {es : List Expr},
+    (∀ e ∈ es, ∃ b, eval_with O qa P g n env e = .Ok (.BoolV b)) →
+      ∃ b, eval_or_with O qa P g n env es = .Ok (.BoolV b)
+  | [], _ => ⟨false, by rw [eval_or_with]⟩
+  | e :: es, h => by
+    obtain ⟨b, hb⟩ := h e List.mem_cons_self
+    obtain ⟨c, hc⟩ := eval_or_safe (es := es) fun e' he' => h e' (List.mem_cons_of_mem _ he')
+    rw [eval_or_with, eval_bool_of hb]
+    cases b
+    · exact ⟨c, by simpa using hc⟩
+    · exact ⟨true, by simp⟩
 
-/-- A closure of a lambda of `ibTy` whose parameters are integers and Booleans, where the
-variables that it captures have values of their types (`IBEnv`, `IBFEnv`), is of `SafeClass`. -/
-theorem safeClass_lam (hO : O.Sound) (hR : O.Respects) {Γ : List (Id × Ty)} {Ts : List Ty}
-    {U : Ty} {ps : List Param} {b : Expr} {vs : List Binding}
-    (hpi : ∀ T ∈ param_types ps, intOrBool T = true)
-    (hpe : erase_all (param_types ps) = erase_all Ts)
-    (hU : ibTy (ibCtx (param_ids ps) Ts ++ Γ) b = some (baseTy U))
-    (hE : IBEnv Γ vs) (hF : IBFEnv O O.answer P Γ vs) (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T)) :
-    SafeClass O P (.ClosureV ps b (.Env [] vs)) := by
-  have hA : ∀ T ∈ erase_all (param_types ps), intOrBool T = true := ib_erase_all _ hpi
-  refine safeClass_of_scalar hO hR hA (by simp [ptypes, env_types, resolve_all_empty hO]) ?_
-  intro n xs r hxs hr
-  have hib := ibv_of_have_types hO noEnv hA hxs
-  rw [hpe] at hA hib
-  rw [apply] at hr
-  split at hr
-  · cases hr
-  split at hr
-  · rename_i bs hbs
-    have hpv := eval_primTy hU (ibEnv_bindV hE (ibv_baseTy hA hib) hbs)
-      (ibfEnv_bind hF hTs (by rw [(List.Forall₂.length_eq hib).symm, eraseAll_length])
-        hbs) (by rw [eval_with_answer]; exact hr)
-    generalize baseTy U = B at hpv
-    cases B <;> cases r <;> simp_all [IBV, scalar]
-  · cases hr
-  · cases hr
+theorem ibSafeBools_mem {Γ : List (Id × Ty)} : ∀ {es : List Expr}, ibSafeBools Γ es = true →
+    ∀ e ∈ es, ibSafe Γ e = some .BooleanType
+  | [], _, _, he => by simp at he
+  | e :: es, h, e', he' => by
+    simp only [ibSafeBools, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp he' with rfl | he'
+    · have h1 := h.1
+      split at h1
+      · assumption
+      · cases h1
+    · exact ibSafeBools_mem h.2 e' he'
+
+set_option maxHeartbeats 2000000 in
+/-- An expression of `ibSafe` has a value of its type, in environments that bind its variables
+to values of their types. -/
+theorem eval_safe_s (hO : O.Sound) : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T, ibSafe Γ e = some T →
+    ∀ tys vs, IBEnvB Γ vs → ∃ v, eval_with O qa P g n (.Env tys vs) e = .Ok v ∧ IBV T v := by
+  intro s
+  induction s with
+  | zero => intro e hs; omega
+  | succ s ih =>
+    intro e hs Γ T hT tys vs hE
+    have IH : ∀ e', sizeOf e' < sizeOf e → ∀ Γ' T', ibSafe Γ' e' = some T' → ∀ vs',
+        IBEnvB Γ' vs' → ∃ v, eval_with O qa P g n (.Env tys vs') e' = .Ok v ∧ IBV T' v :=
+      fun e' he' Γ' T' h' vs' hE' => ih e' (by omega) Γ' T' h' tys vs' hE'
+    have hint : ∀ a, sizeOf a < sizeOf e → ibSafe Γ a = some .IntegerType →
+        ∃ i, eval_with O qa P g n (.Env tys vs) a = .Ok (.IntV i) := by
+      intro a ha h
+      obtain ⟨v, hv, hib⟩ := IH a ha Γ _ h vs hE
+      obtain ⟨i, rfl⟩ := ibv_int hib
+      exact ⟨i, hv⟩
+    have hbool : ∀ a, sizeOf a < sizeOf e → ibSafe Γ a = some .BooleanType →
+        ∃ b, eval_with O qa P g n (.Env tys vs) a = .Ok (.BoolV b) := by
+      intro a ha h
+      obtain ⟨v, hv, hib⟩ := IH a ha Γ _ h vs hE
+      obtain ⟨b, rfl⟩ := ibv_bool hib
+      exact ⟨b, hv⟩
+    cases e with
+    | IntegerLiteral i => cases hT; exact ⟨_, by rw [eval_with] <;> rfl, by trivial⟩
+    | BooleanLiteral b => cases hT; exact ⟨_, by rw [eval_with] <;> rfl, by trivial⟩
+    | Variable x =>
+      simp only [ibSafe] at hT
+      split at hT <;> try (cases hT; done)
+      all_goals
+        rename_i hx
+        cases hT
+        obtain ⟨w, hw, hwv⟩ := hE x _ hx rfl
+        exact ⟨w, by rw [eval_with]; exact hw, hwv⟩
+    | Plus a b | Minus a b | Times a b =>
+      simp only [ibSafe] at hT
+      split at hT <;> try (cases hT; done)
+      rename_i ha hb
+      cases hT
+      obtain ⟨i, hi⟩ := hint a (by simp <;> omega) ha
+      obtain ⟨j, hj⟩ := hint b (by simp <;> omega) hb
+      exact ⟨_, by rw [eval_with] <;> simp only [hi, hj, arith_plus, arith_minus, arith_times] <;> rfl,
+        by trivial⟩
+    | Division a b | Remainder a b | Modulo a b =>
+      cases b <;> simp only [ibSafe] at hT <;> try (cases hT; done)
+      rename_i k
+      split at hT
+      · cases hT
+      · next hk =>
+        split at hT <;> try (cases hT; done)
+        rename_i ha
+        cases hT
+        obtain ⟨i, hi⟩ := hint a (by simp <;> omega) ha
+        exact ⟨_, by
+          rw [eval_with]
+          simp only [hi, eval_with, arith_div, arith_rem, arith_mod, hk, dite_false] <;> rfl, by trivial⟩
+    | UMinus a =>
+      simp only [ibSafe] at hT
+      split at hT <;> try (cases hT; done)
+      rename_i ha
+      cases hT
+      obtain ⟨i, hi⟩ := hint a (by simp <;> omega) ha
+      exact ⟨_, by rw [eval_with] <;> simp only [hi, arith_neg] <;> rfl, by trivial⟩
+    | LessThan a b | LessEquals a b | GreaterThan a b | GreaterEquals a b =>
+      simp only [ibSafe] at hT
+      split at hT <;> try (cases hT; done)
+      rename_i ha hb
+      cases hT
+      obtain ⟨i, hi⟩ := hint a (by simp <;> omega) ha
+      obtain ⟨j, hj⟩ := hint b (by simp <;> omega) hb
+      exact ⟨_, by rw [eval_with] <;> simp only [hi, hj, arith_lt, arith_le] <;> rfl,
+        by trivial⟩
+    | Equals a b =>
+      simp only [ibSafe] at hT
+      split at hT <;> try (cases hT; done)
+      · rename_i ha hb
+        cases hT
+        obtain ⟨i, hi⟩ := hint a (by simp <;> omega) ha
+        obtain ⟨j, hj⟩ := hint b (by simp <;> omega) hb
+        exact ⟨_, by rw [eval_with] <;> simp only [hi, hj, hO.value_eq] <;> rfl, by trivial⟩
+      · rename_i ha hb
+        cases hT
+        obtain ⟨i, hi⟩ := hbool a (by simp <;> omega) ha
+        obtain ⟨j, hj⟩ := hbool b (by simp <;> omega) hb
+        exact ⟨_, by rw [eval_with] <;> simp only [hi, hj, hO.value_eq] <;> rfl, by trivial⟩
+    | Not a =>
+      simp only [ibSafe] at hT
+      split at hT <;> try (cases hT; done)
+      rename_i ha
+      cases hT
+      obtain ⟨b, hb⟩ := hbool a (by simp <;> omega) ha
+      exact ⟨_, by rw [eval_with, eval_bool_of hb] <;> rfl, by trivial⟩
+    | Implies a b =>
+      simp only [ibSafe] at hT
+      split at hT <;> try (cases hT; done)
+      rename_i ha hb
+      cases hT
+      obtain ⟨c, hc⟩ := hbool a (by simp <;> omega) ha
+      obtain ⟨d, hd⟩ := hbool b (by simp <;> omega) hb
+      cases c
+      · exact ⟨_, by rw [eval_with, eval_bool_of hc]; simp <;> rfl, by trivial⟩
+      · exact ⟨_, by rw [eval_with, eval_bool_of hc]; simp [eval_bool_of hd] <;> rfl, by trivial⟩
+    | And es =>
+      simp only [ibSafe] at hT
+      split at hT <;> try (cases hT; done)
+      rename_i hes
+      cases hT
+      obtain ⟨b, hb⟩ := eval_and_safe (O := O) (qa := qa) (P := P) (g := g) (n := n)
+        (env := .Env tys vs) (es := es) fun e' he' =>
+          hbool e' (by have := List.sizeOf_lt_of_mem he'; simp; omega)
+            (ibSafeBools_mem hes e' he')
+      exact ⟨_, by rw [eval_with]; exact hb <;> rfl, by trivial⟩
+    | Or es =>
+      simp only [ibSafe] at hT
+      split at hT <;> try (cases hT; done)
+      rename_i hes
+      cases hT
+      obtain ⟨b, hb⟩ := eval_or_safe (O := O) (qa := qa) (P := P) (g := g) (n := n)
+        (env := .Env tys vs) (es := es) fun e' he' =>
+          hbool e' (by have := List.sizeOf_lt_of_mem he'; simp; omega)
+            (ibSafeBools_mem hes e' he')
+      exact ⟨_, by rw [eval_with]; exact hb <;> rfl, by trivial⟩
+    | IfExpr c t f =>
+      simp only [ibSafe] at hT
+      split at hT <;> try (cases hT; done)
+      all_goals
+        rename_i hc ht hf
+        cases hT
+        obtain ⟨b, hb⟩ := hbool c (by simp <;> omega) hc
+        obtain ⟨vt, hvt, hit⟩ := IH t (by simp <;> omega) Γ _ ht vs hE
+        obtain ⟨vf, hvf, hif⟩ := IH f (by simp <;> omega) Γ _ hf vs hE
+        cases b
+        · exact ⟨vf, by rw [eval_with, eval_bool_of hb]; simpa using hvf, hif⟩
+        · exact ⟨vt, by rw [eval_with, eval_bool_of hb]; simpa using hvt, hit⟩
+    | Let y val body =>
+      simp only [ibSafe] at hT
+      split at hT
+      · rename_i T0 hval
+        obtain ⟨w, hw, hwv⟩ := IH val (by simp <;> omega) Γ _ hval vs hE
+        have hT0 : isIB T0 = true → IBV T0 w := fun _ => hwv
+        obtain ⟨v, hv, hiv⟩ := IH body (by simp <;> omega) ((y, T0) :: Γ) T hT
+          (.Binding y w :: vs) (ibEnvB_cons hE y hT0)
+        exact ⟨v, by rw [eval_with, hw]; simpa [env_bind] using hv, hiv⟩
+      · cases hT
+    | _ => simp [ibSafe] at hT
+
+/-- An expression of `ibSafe` has a value of its type, in environments that bind its variables
+to values of their types. -/
+theorem eval_safe (hO : O.Sound) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+    (hT : ibSafe Γ e = some T) {tys : List TypeBinding} {vs : List Binding} (hE : IBEnvB Γ vs) :
+    ∃ v, eval_with O qa P g n (.Env tys vs) e = .Ok v ∧ IBV T v :=
+  eval_safe_s hO _ e (Nat.lt_succ_self _) Γ T hT tys vs hE
+end
 
 end Inox.Joined
