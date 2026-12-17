@@ -648,6 +648,12 @@ structure InputRead where
   /-- the reading of the kinds of the parameters and of the results of the functions (`SigsAt`):
   of sets and maps, of sets related member by member, of the instances of datatypes -/
   reading : Bool × Bool × Bool := (false, false, false)
+  /-- the types of the parameters and of the result of the functions, as their definitions give
+  them: the check of the bodies of lambdas takes them as annotations, which it type checks -/
+  funSigs : List (Id × List Ty × Ty) := []
+  /-- the type that a sort of the input reads as, with its refinements, such as the type of a
+  typing symbol of the query (`Inox.typingSymbolType`) -/
+  sortTy : Logos.Sexp → Option Ty := fun _ => none
 
 /-- The type of the variable `x` of the input, of the type `T` in `vars`. -/
 def InputRead.tyOf (R : InputRead) (x : Id) (T : Ty) : Ty := (R.funTys.lookup x).getD T
@@ -3995,7 +4001,12 @@ def readInputKinds (certificate : Sexp) :
           | none => if invs.any (·.1 == s) then some (s ++ "$inv") else none) (eqs.lookup s)
       extEq
       simps := (readSimps certificate us c encs).map propSimp
-      funTys := (funTys ++ varFunTys).filter fun (_, T) => !tyEq 100 (plainTy T) T },
+      funTys := (funTys ++ varFunTys).filter fun (_, T) => !tyEq 100 (plainTy T) T
+      funSigs := (read.zip fs).filterMap fun (d, f) => match d with
+        | .FunDef g _ ps _ =>
+          (((ps.zip f.sorts).map (·.2)).mapM (Inox.Input.readSortTy f.ctx f.tparams 100)).bind
+            fun Ts => (Inox.Input.readSortTy f.ctx f.tparams 100 f.ret).map fun U => (g, Ts, U)
+      sortTy := Inox.Input.readSortTy c [] 100 },
     sigsAt, readSimps certificate us c encs)
 
 /-- The input of the certificate (`readInputKinds`), with the kinds of the reading `setKinds`,

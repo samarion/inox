@@ -3119,6 +3119,23 @@ def constCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Ty × Ty → B
   L.mg.all (fun m => m.h != g && m.c != g) && L.φ.all (·.2 != g) &&
   (sigsOf r.equations).all (·.name != g)
 
+/-- The typing symbol `g` of the link is a free function of the query of one parameter to the
+Booleans, which no other table of the graph answers, and no function of the input or equation of
+the query is: the graph answers it with the typing of its type (`typingGraph`). -/
+def tysCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Bool
+  | (g, k, T) =>
+  k.plain &&
+  (freeSigs r).all (fun s => s.name != g ||
+    s.params.length == 1 && (s.ret matches .BooleanType) && !s.app && !s.fail &&
+      (match s.params.map Prod.snd with
+        | [A] => fieldTyOk L.μ T A
+        | _ => false)) &&
+  (freeSigs r).any (·.name == g) &&
+  (L.appTy R g).isNone && L.υ.all (·.2 != g) &&
+  L.mg.all (fun m => m.h != g && m.c != g) && L.cs.all (·.1 != g) && L.fps.all (·.1 != g) &&
+  (L.lm.lookup g).isNone && (L.lc.lookup g <|> L.lf.lookup g).isNone && L.φ.all (·.2 != g) &&
+  r.equations.all (fun e => (sigOf e).name != g)
+
 /-- The comparison of floating-point numbers of an operation of SMT-LIB, by its name. -/
 def fpCmpOf : String → Option Inox.Lowered.FpCmp
   | "eq" => some .eq
@@ -3638,9 +3655,17 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   let L := { L with typFns := chooseTypFns R r ns L }
   -- the sorts whose invariants refine the fields of their sort: those whose invariants are
   -- lowered to total functions of Logos
-  { L with iv := R.sorts.filterMap fun
+  let L := { L with iv := R.sorts.filterMap fun (d : ADTSort) => match d with
     | .Sort s [] (some _) _ => if (invLowFn R r L s).isSome then some s else none
     | _ => none }
+  -- the typing symbols of the query, with the types of the input that they are the typings of,
+  -- which the graph answers by the typing of these types (`typingGraph`)
+  let tys := (typingSymbolNames checked).filterMap fun (g, n) => do
+    let txt ← Inox.typingSymbolType n
+    let .ok s := Logos.Sexp.Parser.sexp.run txt | none
+    let T ← R.sortTy s
+    pure (g, kindOfTy T, T)
+  { L with tys := tys.filter (tysCheck R r L) }
 
 /-- The function `s` of Logos applies the function values of a type (a dispatcher of the
 reading with the hints for function values): the link answers it with no graph, its parameters
@@ -3974,7 +3999,8 @@ equations of the certificate. -/
 def typFnsCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
   typFnOk R L (linkProgram R r L) M L.typFns &&
-    L.typFns.all fun (_, g, _) => r.equations.any fun e => (sigOf e).name == g
+    (L.typFns.all (fun (_, g, _) => r.equations.any fun e => (sigOf e).name == g) &&
+      L.tys.all (tysCheck R r L))
 
 /-- The code of the lambda `ps ↦ b` that the link names. -/
 def Link.lamCode (L : Link) (ps : List Param) (b : Expr) : Option Id :=
