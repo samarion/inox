@@ -113,7 +113,9 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     (hM : dataMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.μ = true)
     (hRC : RefCtors R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) Rf I L.μ)
     (hCd : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v)
-    (hLD : ∀ v w' s, LowOf cd (L.sig R).ctors v w' → CT.plain = true ∨ DF CT (.data s) v w')
+    (hLD : ∀ s E v w', (L.sig R).dsorts s = true → (L.sig R).dtargs s = [] →
+      O.has_type R.program E v (.ADTType s []) = true → LowOf cd (L.sig R).ctors v w' →
+      CT.plain = true ∨ DF CT (.data s) v w')
     (hDK : ∀ s E v, (L.sig R).dsorts s = true → (L.sig R).dtargs s = [] →
       O.has_type R.program E v (.ADTType s []) = true → Has (L.sig R).kinds Cd (.data s) v) :
     InvLow cd O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R).ctors
@@ -164,7 +166,9 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
               case vk =>
                 unfold invKind
                 split
-                · exact vk_of_vr_df rfl hvr (hLD _ _ _ hw')
+                · next hd =>
+                  simp only [Bool.and_eq_true, List.isEmpty_iff] at hd
+                  exact vk_of_vr_df rfl hvr (hLD s E2 w w' hd.1 hd.2 hw2 hw')
                 · exact hvr
               · unfold invKind
                 split

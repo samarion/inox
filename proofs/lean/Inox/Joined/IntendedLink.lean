@@ -2543,11 +2543,11 @@ private theorem upOk_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
       data := fun v' s Ts s' E E' hm hE ht => by
         have hc := List.all_eq_true.mp hdl _ hm
         simp only [Bool.and_eq_true] at hc
-        obtain ⟨a1, a2, a3⟩ := up_typed (C := Inox.Lowered.classCodes)
+        obtain ⟨a1, a2, a3, a4⟩ := up_typed (C := Inox.Lowered.classCodes)
           (Cd := Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L))
           hO hTW hTQ hdl (sizeOf v' + 1) v' (Nat.lt_succ_self _) s Ts s' E E' Ts hm
           (by rw [hE]; exact Inox.Joined.resolve_argTys hO [] hc.1.1) ht
-        exact ⟨a1, a2, a3, .inl rfl⟩
+        exact ⟨a1, a2, a3, .inr (.noClo a4)⟩
       wrap := fun v' a c s' E' hw ht => by
         simp only [Link.sig] at hw
         cases hτ : L.τ.lookup a with
@@ -2572,11 +2572,11 @@ private theorem upOk_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
         cases T with
         | ADTType s Ts =>
           simp only [Bool.and_eq_true] at hc
-          obtain ⟨a1, a2, a3⟩ := up_guarded (C := Inox.Lowered.classCodes)
+          obtain ⟨a1, a2, a3, a4⟩ := up_guarded (C := Inox.Lowered.classCodes)
             (Cd := Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L))
             hO hTW hTQ hdl hA hG (sizeOf v' + 1) v' (Nat.lt_succ_self _) s Ts g s' E E' Ts hm
             (by rw [hE]; exact Inox.Joined.resolve_argTys hO [] hc.1.1.1.1) ht hex
-          exact ⟨a1, a2, a3, .inl rfl⟩
+          exact ⟨a1, a2, a3, .inr (.noClo a4)⟩
         | _ => simp at hc }
 
 private theorem dispG_hasV_of_noDataApp {O : Inox.Semantics.Oracle}
@@ -4442,7 +4442,8 @@ private theorem invLow_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
       (fun hne => by simpa only [linkProgram] using hBase' hne)
       hNT (fun h => nomatch h) rfl (Inox.Bridge.sigOk_of_check hD hFo hsigChk)
       (by simpa only [linkProgram] using hEq') hLink.dataMap
-      hRC' (fun _ => classCodes_hit) (fun _ _ _ _ => .inl rfl)
+      hRC' (fun _ => classCodes_hit)
+      (fun _ _ _ _ hd hta ht _ => .inr (.noClo (dsorts_noClo hO hTW hd hta ht)))
       (fun _ _ _ hd hta ht => dsorts_has hO hTW hd (by simpa using hta.symm) rfl ht)
   rwa [← hLp0, ← hInvEq] at hInv
 
@@ -4526,7 +4527,7 @@ private theorem intended_env {O : Inox.Semantics.Oracle} {G : Inox.Semantics.Gra
         subst y1
         obtain ⟨v, hv1, hv2, hgy⟩ := hg x T y hT hpre
         obtain ⟨hh, hvk⟩ := sm_env (cdT := Inox.Classes.classCodeT) (τs := L.τs) (M := L.μ) (CT := Inox.Lowered.DCodes.all) hDH
-          (fun _ _ _ _ => .inl rfl) hk0
+          (fun _ hd _ hx => .inr (.noClo (elemData_noClo hd hx))) hk0
           (typed_of_sm hv2 (Option.isSome_iff_exists.mpr ⟨_, hk0⟩))
         have hlv : Inox.Semantics.lookup_var bs' y =
             .Ok (lowerQ R.ctors R.sorts Inox.Classes.classCodeT (L.sig R).ctors L.τ L.τs (L.elemData R) L.μ T v) := by

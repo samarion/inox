@@ -1186,6 +1186,40 @@ theorem codesAt_plain {CT : DCodes} (hp : CT.plain = true) (h : Id) (C : Codes) 
     codesAt CT h C = C := by
   funext j; simp [codesAt, hp]
 
+/-- Kinds of values without function values, where the datatypes of `S` have fields of such
+kinds. -/
+inductive NoCloK (S : Id → Prop) : LK → Prop where
+  | int : NoCloK S .int
+  | bool : NoCloK S .bool
+  | prim : NoCloK S .prim
+  | real : NoCloK S .real
+  | data {s : Id} (h : S s) : NoCloK S (.data s)
+  | tuple {ks : List LK} (h : ∀ k ∈ ks, NoCloK S k) : NoCloK S (.tuple ks)
+
+/-- A value of a kind of `NoCloK` has no function values in it. -/
+theorem has_noClo {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {S : Id → Prop} (hT : ∀ c s tps ks, T c = some (s, tps, ks) → S s → ∀ k ∈ ks, NoCloK S k)
+    {k : LK} {v : Value} (h : Has T Cd k v) (hg : NoCloK S k) : has_closure v = false := by
+  induction h with
+  | int => simp [has_closure]
+  | @prim w hp => cases w <;> simp_all [IsPrim, has_closure]
+  | tupleNil => simp [has_closure, any_has_closure]
+  | tupleCons _ _ ih ihr =>
+    cases hg with
+    | tuple hks =>
+      have h1 := ih (hks _ (by simp))
+      have h2 := ihr (.tuple fun k hk => hks k (by simp [hk]))
+      simp only [has_closure, any_has_closure] at h2 ⊢
+      simp [h1, h2]
+  | data hc _ ih =>
+    cases hg with
+    | data hs =>
+      have := ih (.tuple (hT _ _ _ _ hc hs))
+      simpa only [has_closure] using this
+  | bool => simp [has_closure]
+  | real => simp [has_closure]
+  | _ => cases hg
+
 mutual
 theorem vr_mono {K : Id → Option Id} {C1 C2 : Codes} (hle : CodesLe C1 C2) :
     ∀ {v v' : Value}, VR K C1 v v' → VR K C2 v v'
