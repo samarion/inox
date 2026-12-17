@@ -722,7 +722,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         tps.isEmpty && g' == g && nullaryOf c' == some c && Sub k0 k &&
           lowersArgs S n Γ es es' ks &&
           lowersCheck S.base n (refCtx xs ks es' r k0 (.FunctionInvocation g tps' (c' :: es')))
-            pred p' .any
+            pred p' .any && !S.isPartial
       | _, _, _ => false
     | .FunctionInvocation f tps es, e' =>
       (match S.inl f with
@@ -1351,7 +1351,8 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hr : S.urefs.lookup f = some (xs, r, pred))
       (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks))
       (hp : lowersCheck S.base n (refCtx xs ks es' r k
-        (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es'))) pred p' .any = true) :
+        (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es'))) pred p' .any = true)
+      (hnp : S.isPartial = false) :
       Lowers S Γ (.UninterpretedCall f [] es)
         (.Assume p' (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es'))) k
   /-- A call of a function of the input that is inlined: its body, where its parameters are
