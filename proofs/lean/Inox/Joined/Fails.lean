@@ -38,7 +38,7 @@ theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
+      env_types env = [] → capture env (.Lambda ps b) = env → LamPath O Ps S ps b env →
         (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
         lookup_var (env_vars env) p.1 = .Ok w) →
       ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i) (S.lamArgs c) vs →
@@ -46,7 +46,7 @@ theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
         B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
         ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
     (hLamC : ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
+      env_types env = [] → capture env (.Lambda ps b) = env → LamPath O Ps S ps b env →
       ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
           LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
       Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, C j = some B ∧
@@ -63,9 +63,9 @@ theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
     (hS0 : S.tenv = []) {cg : List (Ty × Id)} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
       O.has_type Ps (.Env [] vars) v U = true → Cd g v)
-    {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {env : Env} {qs : List Param} {b b' : Expr} {fuel : Int}
+    {Γ : Id → Option (Expr × LK)} {env : Env} {qs : List Param} {b b' : Expr} {fuel : Int}
     (hty : env_types env = []) (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env')
-    (hlow : Lowers S ρ (wctx Γ cg ω qs) b b' .prim)
+    (hlow : Lowers S [] (wctx Γ cg ω qs) b b' .prim)
     (he : ftruth noGraph O Ps fuel env (.Forall qs b) = .Ok false)
     (hw : ∀ p ∈ wits O Ps cg ω env (.Forall qs b), WitL S.ctors C env' p) :
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' b' = .Ok (.BoolV false) := by
@@ -147,7 +147,7 @@ theorem fails_lowered_at {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (h
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
+      env_types env = [] → capture env (.Lambda ps b) = env → LamPath O Ps S ps b env →
         (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
         lookup_var (env_vars env) p.1 = .Ok w) →
       ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i) (S.lamArgs c) vs →
@@ -155,7 +155,7 @@ theorem fails_lowered_at {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (h
         B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
         ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
     (hLamC : ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
+      env_types env = [] → capture env (.Lambda ps b) = env → LamPath O Ps S ps b env →
       ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
           LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
       Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, C j = some B ∧
@@ -172,10 +172,10 @@ theorem fails_lowered_at {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (h
     (hS0 : S.tenv = []) {cg : List (Ty × Id)} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
       O.has_type Ps (.Env [] vars) v U = true → Cd g v)
-    {Θ : List (Id × Ty)} {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {env : Env} {qs : List Param}
+    {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {env : Env} {qs : List Param}
     {ks : List LK} {b b' : Expr} {fuel : Int} (hT : PrimPs [] qs qs ks)
     (hTy : TyOk O Θ env ∧ LamTy S env) (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env')
-    (hlow : Lowers (S.at Θ) ρ (wctx Γ cg ω qs) b b' .prim)
+    (hlow : Lowers (S.at Θ) [] (wctx Γ cg ω qs) b b' .prim)
     (he : ftruth noGraph O Ps fuel env (.Forall qs b) = .Ok false)
     (hw : ∀ p ∈ named cg ω qs (witness O Ps env qs b), WitL S.ctors C env' p) :
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' b' = .Ok (.BoolV false) := by
@@ -188,7 +188,7 @@ theorem fails_lowered_at {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (h
   rw [hx] at hb
   obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hb
   obtain ⟨hh, v', rv, B', -, hm⟩ := lowers_eval hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS Nw.toNat hlow
-    B _ env' hE' ⟨tyOk_types hTy.1 rfl, lamTy_types hTy.2 rfl⟩ Nw (Int.self_le_toNat Nw) _ hev
+    B _ env' hE' ⟨tyOk_types hTy.1 rfl, lamTy_types hTy.2 rfl⟩ pathOk_nil Nw (Int.self_le_toNat Nw) _ hev
   obtain rfl := vt_prim_bool hh hvt
   rw [vr_bool rv] at hm
   exact ⟨max Nw B', fun f hf => hm f hf⟩
@@ -213,7 +213,7 @@ theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} 
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
+      env_types env = [] → capture env (.Lambda ps b) = env → LamPath O Ps S ps b env →
         (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
         lookup_var (env_vars env) p.1 = .Ok w) →
       ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i) (S.lamArgs c) vs →
@@ -221,7 +221,7 @@ theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} 
         B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
         ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
     (hLamC : ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
+      env_types env = [] → capture env (.Lambda ps b) = env → LamPath O Ps S ps b env →
       ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
           LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
       Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, C j = some B ∧
@@ -307,7 +307,7 @@ theorem falseSound_of {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
+      env_types env = [] → capture env (.Lambda ps b) = env → LamPath O Ps S ps b env →
         (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
         lookup_var (env_vars env) p.1 = .Ok w) →
       ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i) (S.lamArgs c) vs →
@@ -315,7 +315,7 @@ theorem falseSound_of {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
         B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
         ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
     (hLamC : ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
+      env_types env = [] → capture env (.Lambda ps b) = env → LamPath O Ps S ps b env →
       ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
           LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
       Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, C j = some B ∧

@@ -25,14 +25,14 @@ theorem not_lowers_stuck {A : Asm} {C : Codes} {Cd : Id → Value → Prop} (x :
     ¬ ∀ (n : Nat) {Θ : List (Id × Ty)} {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
       Lowers (S.at Θ) ρ Γ e e' k →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
-        TyOk O Θ env ∧ LamTy S env → ∀ (fuel : Int), fuel ≤ n →
+        TyOk O Θ env ∧ LamTy S env → PathOk O Ps ρ env → ∀ (fuel : Int), fuel ≤ n →
           fevalA A noGraph O Ps fuel env e = .Stuck →
             ∃ m : Int, feval G O P m env' e' = .Stuck := by
   intro h
   obtain ⟨m, hm⟩ := h 0 (Θ := []) (ρ := []) (Γ := fun _ => none)
     (Lowers.letDrop (x := x) (a := .Error) (Lowers.int 0) fun h => by
       simp [LSig.at, hS] at h) 0 (.Env [] []) (.Env [] [])
-    (fun _ _ _ hx => by simp at hx) ⟨tyOk_nil _ _, .inl rfl⟩ 0 (Int.le_refl _)
+    (fun _ _ _ hx => by simp at hx) ⟨tyOk_nil _ _, .inl rfl⟩ pathOk_nil 0 (Int.le_refl _)
     (by rw [fevalA]; simp only [fevalA])
   rw [fevalA] at hm
   cases hm
@@ -929,7 +929,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
+      env_types env = [] → capture env (.Lambda ps b) = env → LamPath O Ps S ps b env →
         (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
         lookup_var (env_vars env) p.1 = .Ok w) →
       ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i) (S.lamArgs c) vs →
@@ -937,7 +937,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
         ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
     (hLamC : ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
+      env_types env = [] → capture env (.Lambda ps b) = env → LamPath O Ps S ps b env →
       ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
           LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
       Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, C j = some B ∧
@@ -952,9 +952,9 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
     (hAle : A.Le (asmC noGraph O Ps))
-    (hA : ∀ {Θ : List (Id × Ty)} {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
+    (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
       {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
-      S.urefs = [] → Lowers (S.at Θ) ρ (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
+      S.urefs = [] → Lowers (S.at Θ) [] (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
         TyOk O Θ env ∧ LamTy S env → ∀ r, A env ps b = some r →
@@ -962,7 +962,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
     (hAs : ∀ {Θ : List (Id × Ty)} {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {p p' : Expr},
       Lowers (S.at Θ) ρ Γ p p' (propK p) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
-        TyOk O Θ env ∧ LamTy S env → ∀ r, A.as env p = some r →
+        TyOk O Θ env ∧ LamTy S env → PathOk O Ps ρ env → ∀ r, A.as env p = some r →
           (asmC G O P).as env' p' = some r)
     (hSP : S.isPartial = true)
     (hAppS : ∀ g ks k, S.apps g = some (ks, k) → ∀ w w', Cd g w → VR S.ctors C w w' →
@@ -981,7 +981,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
     ∀ (n : Nat) {Θ : List (Id × Ty)} {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
       Lowers (S.at Θ) ρ Γ e e' k →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
-        TyOk O Θ env ∧ LamTy S env → ∀ (fuel : Int), fuel ≤ n →
+        TyOk O Θ env ∧ LamTy S env → PathOk O Ps ρ env → ∀ (fuel : Int), fuel ≤ n →
           fevalA A noGraph O Ps fuel env e = .Stuck →
             ∃ m : Int, ∀ f, m ≤ f → feval G O P f env' (peelK k e') = .Stuck := by
   have both := lowers_both (A := A) hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT
@@ -999,561 +999,561 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
   intro Θ ρ Γ e e' k h
   have okAny : ∀ {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {c c' : Expr}, Lowers (S.at Θ) ρ Γ c c' .any →
       ∀ (Bf : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd Bf Γ env env' →
-      TyOk O Θ env ∧ LamTy S env → ∀ fuel : Int, fuel ≤ n → ∀ v,
+      TyOk O Θ env ∧ LamTy S env → PathOk O Ps ρ env → ∀ fuel : Int, fuel ≤ n → ∀ v,
         fevalA A noGraph O Ps fuel env c = .Ok v →
           ∃ v', VR S.ctors C v v' ∧ ∃ B, ∀ f, B ≤ f → feval G O P f env' c' = .Ok v' := by
-    intro _ Γ c c' hc Bf env env' hΓ hTy fuel hfn v hv
-    obtain ⟨_, v', r, Ne, -, ev⟩ := (both n hc).1 Bf env env' hΓ hTy fuel hfn v hv
+    intro _ Γ c c' hc Bf env env' hΓ hTy hρ fuel hfn v hv
+    obtain ⟨_, v', r, Ne, -, ev⟩ := (both n hc).1 Bf env env' hΓ hTy hρ fuel hfn v hv
     exact ⟨v', r, max fuel Ne, fun f hf => ev f (by omega)⟩
   have okPrim : ∀ {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {c c' : Expr} {k : LK},
       Lowers (S.at Θ) ρ Γ c c' k →
       (∀ v v', Has S.kinds Cd k v → VK S.ctors C k v v' → v' = v) →
       ∀ (Bf : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd Bf Γ env env' →
-      TyOk O Θ env ∧ LamTy S env → ∀ fuel : Int, fuel ≤ n → ∀ v,
+      TyOk O Θ env ∧ LamTy S env → PathOk O Ps ρ env → ∀ fuel : Int, fuel ≤ n → ∀ v,
         fevalA A noGraph O Ps fuel env c = .Ok v →
           ∃ B : Int, ∀ f, B ≤ f → feval G O P f env' c' = .Ok v := by
-    intro _ Γ c c' k hc hk Bf env env' hΓ hTy fuel hfn v hv
-    obtain ⟨hh, v', r, Ne, -, ev⟩ := (both n hc).1 Bf env env' hΓ hTy fuel hfn v hv
+    intro _ Γ c c' k hc hk Bf env env' hΓ hTy hρ fuel hfn v hv
+    obtain ⟨hh, v', r, Ne, -, ev⟩ := (both n hc).1 Bf env env' hΓ hTy hρ fuel hfn v hv
     rw [hk v v' hh r] at ev
     exact ⟨max fuel Ne, fun f hf => ev f (by omega)⟩
   induction h
   case int _ =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     all_goals cases hs
   case bool _ =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     all_goals cases hs
   case bvLit _ _ _ =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     all_goals cases hs
   case bvSignedLit _ _ =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     all_goals cases hs
   case charLit _ =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     all_goals cases hs
   case unitLit =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     all_goals cases hs
   case bvLitW _ =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     all_goals cases hs
   case bvSignedLitW _ =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     all_goals cases hs
   case strLit _ =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     all_goals cases hs
   case fpLit _ _ _ _ =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     all_goals cases hs
   case rmLit m =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     cases m <;> simp only [rmExpr, fevalA] at hs
     all_goals cases hs
   case notAndNil =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp [fevalA, feval_boolA, feval_andA, feval_orA, feval_listA] at hs
     all_goals cases hs
   case andNil =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp [fevalA, feval_boolA, feval_andA, feval_orA, feval_listA] at hs
     all_goals cases hs
   case orNil =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp [fevalA, feval_boolA, feval_andA, feval_orA, feval_listA] at hs
     all_goals cases hs
   case tupleNil =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp [fevalA, feval_boolA, feval_andA, feval_orA, feval_listA] at hs
     all_goals cases hs
   case var x y k hx =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     obtain ⟨w, h1, -⟩ := hΓ _ _ _ hx
     simp only [fevalA, h1] at hs
     cases hs
   case frac n d =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     exact ⟨0, fun f _ => by simp only [peelK, peel]; simp only [fevalA] at hs ⊢; exact hs⟩
   case error e' k he =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     obtain ⟨x, rfl⟩ := he (by simpa [LSig.at] using hSP)
     exact ⟨0, fun f _ => by cases k <;> simp [peelK, peel, fevalA, feval_boolA]⟩
-  case wpath ih =>
-    intro Bf env env' hΓ hTy fuel hfn hs
-    exact ih Bf env env' hΓ hTy fuel hfn hs
+  case wpath hsub ih =>
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
+    exact ih Bf env env' hΓ hTy (pathOk_sub hρ hsub) fuel hfn hs
   case weaken e e' k k' _ hsk ih =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rw [peelK_sub hsk]
-    exact ih Bf env env' hΓ hTy fuel hfn hs
+    exact ih Bf env env' hΓ hTy hρ fuel hfn hs
   case plus a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim ((vk_opK _).mp ra) (has_isPrim_opK hSP hka)] at e1
       split at hs
       · next vb hvb =>
-        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         rw [vr_prim ((vk_opK _).mp rb) (has_isPrim_opK hSP hkb)] at e2
         exact ⟨max (max fuel Ne1) (max fuel Ne2), fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), e2 f (by omega)]; exact hs⟩
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case minus a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim ((vk_opK _).mp ra) (has_isPrim_opK hSP hka)] at e1
       split at hs
       · next vb hvb =>
-        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         rw [vr_prim ((vk_opK _).mp rb) (has_isPrim_opK hSP hkb)] at e2
         exact ⟨max (max fuel Ne1) (max fuel Ne2), fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), e2 f (by omega)]; exact hs⟩
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case times a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim ((vk_opK _).mp ra) (has_isPrim_opK hSP hka)] at e1
       split at hs
       · next vb hvb =>
-        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         rw [vr_prim ((vk_opK _).mp rb) (has_isPrim_opK hSP hkb)] at e2
         exact ⟨max (max fuel Ne1) (max fuel Ne2), fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), e2 f (by omega)]; exact hs⟩
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case div a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim ((vk_opK _).mp ra) (has_isPrim_opK hSP hka)] at e1
       split at hs
       · next vb hvb =>
-        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         rw [vr_prim ((vk_opK _).mp rb) (has_isPrim_opK hSP hkb)] at e2
         exact ⟨max (max fuel Ne1) (max fuel Ne2), fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), e2 f (by omega)]; exact hs⟩
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case rem a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim ((vk_opK _).mp ra) (has_isPrim_opK hSP hka)] at e1
       split at hs
       · next vb hvb =>
-        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         rw [vr_prim ((vk_opK _).mp rb) (has_isPrim_opK hSP hkb)] at e2
         exact ⟨max (max fuel Ne1) (max fuel Ne2), fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), e2 f (by omega)]; exact hs⟩
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case mod a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim ((vk_opK _).mp ra) (has_isPrim_opK hSP hka)] at e1
       split at hs
       · next vb hvb =>
-        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         rw [vr_prim ((vk_opK _).mp rb) (has_isPrim_opK hSP hkb)] at e2
         exact ⟨max (max fuel Ne1) (max fuel Ne2), fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), e2 f (by omega)]; exact hs⟩
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case lt a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim ((vk_opK _).mp ra) (has_isPrim_opK hSP hka)] at e1
       split at hs
       · next vb hvb =>
-        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         rw [vr_prim ((vk_opK _).mp rb) (has_isPrim_opK hSP hkb)] at e2
         exact ⟨max (max fuel Ne1) (max fuel Ne2), fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), e2 f (by omega)]; exact hs⟩
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case gt a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim ((vk_opK _).mp ra) (has_isPrim_opK hSP hka)] at e1
       split at hs
       · next vb hvb =>
-        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         rw [vr_prim ((vk_opK _).mp rb) (has_isPrim_opK hSP hkb)] at e2
         exact ⟨max (max fuel Ne1) (max fuel Ne2), fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), e2 f (by omega)]; exact hs⟩
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case le a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim ((vk_opK _).mp ra) (has_isPrim_opK hSP hka)] at e1
       split at hs
       · next vb hvb =>
-        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         rw [vr_prim ((vk_opK _).mp rb) (has_isPrim_opK hSP hkb)] at e2
         exact ⟨max (max fuel Ne1) (max fuel Ne2), fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), e2 f (by omega)]; exact hs⟩
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case ge a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim ((vk_opK _).mp ra) (has_isPrim_opK hSP hka)] at e1
       split at hs
       · next vb hvb =>
-        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         rw [vr_prim ((vk_opK _).mp rb) (has_isPrim_opK hSP hkb)] at e2
         exact ⟨max (max fuel Ne1) (max fuel Ne2), fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), e2 f (by omega)]; exact hs⟩
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case plusInt a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim (id ra) (has_isPrim_int hka)] at e1
       split at hs
       · next vb hvb =>
-        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         rw [vr_prim (id rb) (has_isPrim_int hkb)] at e2
         exact ⟨max (max fuel Ne1) (max fuel Ne2), fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), e2 f (by omega)]; exact hs⟩
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case minusInt a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim (id ra) (has_isPrim_int hka)] at e1
       split at hs
       · next vb hvb =>
-        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         rw [vr_prim (id rb) (has_isPrim_int hkb)] at e2
         exact ⟨max (max fuel Ne1) (max fuel Ne2), fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), e2 f (by omega)]; exact hs⟩
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case timesInt a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim (id ra) (has_isPrim_int hka)] at e1
       split at hs
       · next vb hvb =>
-        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         rw [vr_prim (id rb) (has_isPrim_int hkb)] at e2
         exact ⟨max (max fuel Ne1) (max fuel Ne2), fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), e2 f (by omega)]; exact hs⟩
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case divInt a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim (id ra) (has_isPrim_int hka)] at e1
       split at hs
       · next vb hvb =>
-        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         rw [vr_prim (id rb) (has_isPrim_int hkb)] at e2
         exact ⟨max (max fuel Ne1) (max fuel Ne2), fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), e2 f (by omega)]; exact hs⟩
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case modInt a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim (id ra) (has_isPrim_int hka)] at e1
       split at hs
       · next vb hvb =>
-        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         rw [vr_prim (id rb) (has_isPrim_int hkb)] at e2
         exact ⟨max (max fuel Ne1) (max fuel Ne2), fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), e2 f (by omega)]; exact hs⟩
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case remInt a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim (id ra) (has_isPrim_int hka)] at e1
       split at hs
       · next vb hvb =>
-        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         rw [vr_prim (id rb) (has_isPrim_int hkb)] at e2
         exact ⟨max (max fuel Ne1) (max fuel Ne2), fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), e2 f (by omega)]; exact hs⟩
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case bin a a' b b' o ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rw [feval_bin] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim ((vk_opK _).mp ra) (has_isPrim_opK hSP hka)] at e1
       split at hs
       · next vb hvb =>
-        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         rw [vr_prim ((vk_opK _).mp rb) (has_isPrim_opK hSP hkb)] at e2
         exact ⟨max (max fuel Ne1) (max fuel Ne2), fun f hf => by
           simp only [peelK, peel_bin, feval_bin, e1 f (by omega), e2 f (by omega)]; exact hs⟩
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel_bin, feval_bin, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel_bin, feval_bin, peelK_stuck (hm f hf)]⟩
     · cases hs
   case uminus a a' ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim ((vk_opK _).mp ra) (has_isPrim_opK hSP hka)] at e1
       exact ⟨max fuel Ne1, fun f hf => by simp only [peelK, peel, fevalA, e1 f (by omega)]; exact hs⟩
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case uminusInt a a' ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim (id ra) (has_isPrim_int hka)] at e1
       exact ⟨max fuel Ne1, fun f hf => by simp only [peelK, peel, fevalA, e1 f (by omega)]; exact hs⟩
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case ratNeg a a' ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim (id ra) (has_isPrim_real hka)] at e1
       exact ⟨max fuel Ne1, fun f hf => by simp only [peelK, peel, fevalA, e1 f (by omega)]; exact hs⟩
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case un a a' o ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rw [feval_un] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim ((vk_opK _).mp ra) (has_isPrim_opK hSP hka)] at e1
       exact ⟨max fuel Ne1, fun f hf => by simp only [peelK, peel_un, feval_un, e1 f (by omega)]; exact hs⟩
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel_un, feval_un, peelK_stuck (hm f hf)]⟩
     · cases hs
   case letIn x a a' b e' ka k ha hb ht iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       exact ihb (max (max fuel Bf) (max fuel Ne1)) _ env'
         (envOk_letIn (envOk_mono hΓ (by omega)) hka ra (fun f hf => e1 f (by omega)))
-        (tyL_types hTy (by cases env; rfl)) fuel hfn hs
+        (tyL_types hTy (by cases env; rfl)) (pathOk_bind hρ) fuel hfn hs
     · next hsa => exact absurd hsa (total_not_stuck hΓ (ht hSP) fuel)
     · cases hs
   case letDrop x a b e' k hb ht ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
-    · exact ihb Bf _ env' (envOk_letDrop hΓ) (tyL_types hTy (by cases env; rfl)) fuel hfn hs
+    · exact ihb Bf _ env' (envOk_letDrop hΓ) (tyL_types hTy (by cases env; rfl)) (pathOk_bind hρ) fuel hfn hs
     · next hsa => exact absurd hsa (total_not_stuck hΓ (ht hSP) fuel)
     · cases hs
   case ite c c' a a' b b' k hc ha hb ihc iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rw [peelK_ite]
     simp only [fevalA] at hs
     have hbs := fun {r : Result Bool} (h : feval_boolA A noGraph O Ps fuel env c = r)
-      (hr : r ≠ .OutOfFuel) => bool_same (okAny hc Bf env env' hΓ hTy fuel hfn)
-        (fun h => st_of (ihc Bf env env' hΓ hTy fuel hfn h)) h hr
+      (hr : r ≠ .OutOfFuel) => bool_same (okAny hc Bf env env' hΓ hTy hρ fuel hfn)
+        (fun h => st_of (ihc Bf env env' hΓ hTy hρ fuel hfn h)) h hr
     cases hb0 : feval_boolA A noGraph O Ps fuel env c with
     | Ok cb =>
       obtain ⟨m0, hm0⟩ := hbs hb0 (by simp)
       simp only [hb0] at hs
       cases cb
       · simp only [Bool.false_eq_true, dite_false] at hs
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hs
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy (pathOk_ofNot hO hAle (eval_bool_ok hb0) hρ) fuel hfn hs
         exact ⟨max m0 m, fun f hf => by
           simp only [fevalA, hm0 f (by omega), Bool.false_eq_true, dite_false]; exact hm f (by omega)⟩
       · simp only [dite_true] at hs
-        obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hs
+        obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy (pathOk_of hO hAle (eval_bool_ok hb0) hρ) fuel hfn hs
         exact ⟨max m0 m, fun f hf => by
           simp only [fevalA, hm0 f (by omega), dite_true]; exact hm f (by omega)⟩
     | Stuck =>
@@ -1561,12 +1561,12 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       exact ⟨m0, fun f hf => by simp only [fevalA, hm0 f hf]⟩
     | OutOfFuel => simp only [hb0] at hs; cases hs
   case assume p p' a a' k hp ha ihp iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rw [peelK_plain (fun _ h => by cases h) (fun _ _ _ h => by cases h)]
     simp only [fevalA] at hs
     have hbs := fun {r : Result Bool} (h : feval_boolA A noGraph O Ps fuel env p = r)
-      (hr : r ≠ .OutOfFuel) => bool_same (okAny hp Bf env env' hΓ hTy fuel hfn)
-        (fun h => st_of (ihp Bf env env' hΓ hTy fuel hfn h)) h hr
+      (hr : r ≠ .OutOfFuel) => bool_same (okAny hp Bf env env' hΓ hTy hρ fuel hfn)
+        (fun h => st_of (ihp Bf env env' hΓ hTy hρ fuel hfn h)) h hr
     cases hb0 : feval_boolA A noGraph O Ps fuel env p with
     | Ok cb =>
       obtain ⟨m0, hm0⟩ := hbs hb0 (by simp)
@@ -1574,7 +1574,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       cases cb
       · exact ⟨m0, fun f hf => by simp only [fevalA, hm0 f hf, Bool.false_eq_true, dite_false]⟩
       · simp only [dite_true] at hs
-        obtain ⟨m, hm⟩ := st_of (iha Bf env env' hΓ hTy fuel hfn hs)
+        obtain ⟨m, hm⟩ := st_of (iha Bf env env' hΓ hTy (pathOk_of hO hAle (eval_bool_ok hb0) hρ) fuel hfn hs)
         exact ⟨max m0 m, fun f hf => by
           simp only [fevalA, hm0 f (by omega), dite_true]; exact hm f (by omega)⟩
     | Stuck =>
@@ -1582,22 +1582,22 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       exact ⟨m0, fun f hf => by simp only [fevalA, hm0 f hf]⟩
     | OutOfFuel => simp only [hb0] at hs; cases hs
   case not a a' ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     cases hb0 : feval_boolA A noGraph O Ps fuel env a with
     | Ok cb => simp only [hb0] at hs; cases hs
     | Stuck =>
-      obtain ⟨m0, hm0⟩ := bool_same (okAny ha Bf env env' hΓ hTy fuel hfn)
-        (fun h => st_of (iha Bf env env' hΓ hTy fuel hfn h)) hb0 (by simp)
+      obtain ⟨m0, hm0⟩ := bool_same (okAny ha Bf env env' hΓ hTy hρ fuel hfn)
+        (fun h => st_of (iha Bf env env' hΓ hTy hρ fuel hfn h)) hb0 (by simp)
       exact ⟨m0, fun f hf => by simp only [peelK, peel, fevalA, hm0 f hf]⟩
     | OutOfFuel => simp only [hb0] at hs; cases hs
   case implies a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     cases hb0 : feval_boolA A noGraph O Ps fuel env a with
     | Ok ca =>
-      obtain ⟨m0, hm0⟩ := bool_same (okAny ha Bf env env' hΓ hTy fuel hfn)
-        (fun h => st_of (iha Bf env env' hΓ hTy fuel hfn h)) hb0 (by simp)
+      obtain ⟨m0, hm0⟩ := bool_same (okAny ha Bf env env' hΓ hTy hρ fuel hfn)
+        (fun h => st_of (iha Bf env env' hΓ hTy hρ fuel hfn h)) hb0 (by simp)
       simp only [hb0] at hs
       cases ca
       · simp at hs
@@ -1605,58 +1605,58 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         cases hb1 : feval_boolA A noGraph O Ps fuel env b with
         | Ok cb => simp only [hb1] at hs; cases hs
         | Stuck =>
-          obtain ⟨m1, hm1⟩ := bool_same (okAny hb Bf env env' hΓ hTy fuel hfn)
-            (fun h => st_of (ihb Bf env env' hΓ hTy fuel hfn h)) hb1 (by simp)
+          obtain ⟨m1, hm1⟩ := bool_same (okAny hb Bf env env' hΓ hTy (pathOk_of hO hAle (eval_bool_ok hb0) hρ) fuel hfn)
+            (fun h => st_of (ihb Bf env env' hΓ hTy (pathOk_of hO hAle (eval_bool_ok hb0) hρ) fuel hfn h)) hb1 (by simp)
           exact ⟨max m0 m1, fun f hf => by
             simp only [peelK, peel, fevalA, hm0 f (by omega), hm1 f (by omega), dite_true]⟩
         | OutOfFuel => simp only [hb1] at hs; cases hs
     | Stuck =>
-      obtain ⟨m0, hm0⟩ := bool_same (okAny ha Bf env env' hΓ hTy fuel hfn)
-        (fun h => st_of (iha Bf env env' hΓ hTy fuel hfn h)) hb0 (by simp)
+      obtain ⟨m0, hm0⟩ := bool_same (okAny ha Bf env env' hΓ hTy hρ fuel hfn)
+        (fun h => st_of (iha Bf env env' hΓ hTy hρ fuel hfn h)) hb0 (by simp)
       exact ⟨m0, fun f hf => by simp only [peelK, peel, fevalA, hm0 f hf]⟩
     | OutOfFuel => simp only [hb0] at hs; cases hs
   case notTrue a a' ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
-    obtain ⟨m0, hm0⟩ := bool_same (okAny ha Bf env env' hΓ hTy fuel hfn)
-      (fun h => st_of (iha Bf env env' hΓ hTy fuel hfn h))
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
+    obtain ⟨m0, hm0⟩ := bool_same (okAny ha Bf env env' hΓ hTy hρ fuel hfn)
+      (fun h => st_of (iha Bf env env' hΓ hTy hρ fuel hfn h))
       (r := .Stuck) (by rw [feval_boolA, hs]) (by simp)
     exact ⟨m0, fun f hf => by simp [peelK, peel, fevalA, feval_boolA, hm0 f hf]⟩
   case implTrue a b e' h ih =>
-    intro Bf env env' hΓ hTy fuel hfn hs
-    obtain ⟨m0, hm0⟩ := bool_same (okAny h Bf env env' hΓ hTy fuel hfn)
-      (fun h => st_of (ih Bf env env' hΓ hTy fuel hfn h))
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
+    obtain ⟨m0, hm0⟩ := bool_same (okAny h Bf env env' hΓ hTy hρ fuel hfn)
+      (fun h => st_of (ih Bf env env' hΓ hTy hρ fuel hfn h))
       (r := .Stuck) (by rw [feval_boolA, hs]) (by simp)
     exact ⟨m0, fun f hf => by simp [peelK, peel, fevalA, feval_boolA, hm0 f hf]⟩
 
   case andCons a a' es es' ha hr iha ihr =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA, feval_andA] at hs
     cases hb0 : feval_boolA A noGraph O Ps fuel env a with
     | Ok ca =>
-      obtain ⟨m0, hm0⟩ := bool_same (okAny ha Bf env env' hΓ hTy fuel hfn) (fun h => st_of (iha Bf env env' hΓ hTy fuel hfn h)) hb0 (by simp)
+      obtain ⟨m0, hm0⟩ := bool_same (okAny ha Bf env env' hΓ hTy hρ fuel hfn) (fun h => st_of (iha Bf env env' hΓ hTy hρ fuel hfn h)) hb0 (by simp)
       simp only [hb0] at hs
       cases ca
       · simp at hs
       · simp only [dite_true] at hs
-        obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy fuel hfn (by simp only [fevalA]; exact hs)
+        obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy hρ fuel hfn (by simp only [fevalA]; exact hs)
         exact ⟨max m0 m, fun f hf => by
           have h1 := hm f (by omega)
           simp only [peelK, peel, fevalA] at h1
           simp only [peelK, peel, fevalA, feval_andA, hm0 f (by omega), dite_true]; exact h1⟩
     | Stuck =>
-      obtain ⟨m0, hm0⟩ := bool_same (okAny ha Bf env env' hΓ hTy fuel hfn) (fun h => st_of (iha Bf env env' hΓ hTy fuel hfn h)) hb0 (by simp)
+      obtain ⟨m0, hm0⟩ := bool_same (okAny ha Bf env env' hΓ hTy hρ fuel hfn) (fun h => st_of (iha Bf env env' hΓ hTy hρ fuel hfn h)) hb0 (by simp)
       exact ⟨m0, fun f hf => by simp only [peelK, peel, fevalA, feval_andA, hm0 f hf]⟩
     | OutOfFuel => simp only [hb0] at hs; cases hs
   case orCons a a' es es' ha hr iha ihr =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA, feval_orA] at hs
     cases hb0 : feval_boolA A noGraph O Ps fuel env a with
     | Ok ca =>
-      obtain ⟨m0, hm0⟩ := bool_same (okAny ha Bf env env' hΓ hTy fuel hfn) (fun h => st_of (iha Bf env env' hΓ hTy fuel hfn h)) hb0 (by simp)
+      obtain ⟨m0, hm0⟩ := bool_same (okAny ha Bf env env' hΓ hTy hρ fuel hfn) (fun h => st_of (iha Bf env env' hΓ hTy hρ fuel hfn h)) hb0 (by simp)
       simp only [hb0] at hs
       cases ca
       · simp only [Bool.false_eq_true, dite_false] at hs
-        obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy fuel hfn (by simp only [fevalA]; exact hs)
+        obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy hρ fuel hfn (by simp only [fevalA]; exact hs)
         exact ⟨max m0 m, fun f hf => by
           have h1 := hm f (by omega)
           simp only [peelK, peel, fevalA] at h1
@@ -1664,11 +1664,11 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
             dite_false]; exact h1⟩
       · simp at hs
     | Stuck =>
-      obtain ⟨m0, hm0⟩ := bool_same (okAny ha Bf env env' hΓ hTy fuel hfn) (fun h => st_of (iha Bf env env' hΓ hTy fuel hfn h)) hb0 (by simp)
+      obtain ⟨m0, hm0⟩ := bool_same (okAny ha Bf env env' hΓ hTy hρ fuel hfn) (fun h => st_of (iha Bf env env' hΓ hTy hρ fuel hfn h)) hb0 (by simp)
       exact ⟨m0, fun f hf => by simp only [peelK, peel, fevalA, feval_orA, hm0 f hf]⟩
     | OutOfFuel => simp only [hb0] at hs; cases hs
   case notAndCons a a' es es' ha hr iha ihr =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     have hs' := not_stuck_of hs (fun v hv => and_bool (by simpa only [fevalA] using hv))
     simp only [fevalA, feval_andA] at hs'
     cases hb0 : feval_boolA A noGraph O Ps fuel env a with
@@ -1677,8 +1677,8 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       cases ca
       · simp at hs'
       · simp only [dite_true] at hs'
-        obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy fuel hfn (by simp only [fevalA, feval_boolA, hs'])
-        obtain ⟨v', hv', B, e1⟩ := okAny ha Bf env env' hΓ hTy fuel hfn (.BoolV false)
+        obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy hρ fuel hfn (by simp only [fevalA, feval_boolA, hs'])
+        obtain ⟨v', hv', B, e1⟩ := okAny ha Bf env env' hΓ hTy hρ fuel hfn (.BoolV false)
           (by simp [fevalA, hb0])
         rw [vr_bool hv'] at e1
         exact ⟨max m B, fun f hf => by
@@ -1687,12 +1687,12 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
           simp only [peelK, peel, fevalA, feval_orA, bool_of_ok (e1 f (by omega)),
             Bool.false_eq_true, dite_false]; exact h1⟩
     | Stuck =>
-      obtain ⟨m, hm⟩ := st_of (iha Bf env env' hΓ hTy fuel hfn (by simp only [fevalA, hb0]))
+      obtain ⟨m, hm⟩ := st_of (iha Bf env env' hΓ hTy hρ fuel hfn (by simp only [fevalA, hb0]))
       exact ⟨m, fun f hf => by
         simp only [peelK, peel, fevalA, feval_orA, bool_of_stuck (hm f hf)]⟩
     | OutOfFuel => simp only [hb0] at hs'; cases hs'
   case implOr a b na b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     cases hb0 : feval_boolA A noGraph O Ps fuel env a with
     | Ok ca =>
@@ -1700,24 +1700,24 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       cases ca
       · simp at hs
       · simp only [dite_true] at hs
-        obtain ⟨v', hv', B, e1⟩ := okAny ha Bf env env' hΓ hTy fuel hfn (.BoolV false)
+        obtain ⟨v', hv', B, e1⟩ := okAny ha Bf env env' hΓ hTy hρ fuel hfn (.BoolV false)
           (by simp [fevalA, hb0])
         rw [vr_bool hv'] at e1
         cases hb1 : feval_boolA A noGraph O Ps fuel env b with
         | Ok cb => simp only [hb1] at hs; cases hs
         | Stuck =>
-          obtain ⟨m1, hm1⟩ := bool_same (okAny hb Bf env env' hΓ hTy fuel hfn) (fun h => st_of (ihb Bf env env' hΓ hTy fuel hfn h)) hb1 (by simp)
+          obtain ⟨m1, hm1⟩ := bool_same (okAny hb Bf env env' hΓ hTy (pathOk_of hO hAle (eval_bool_ok hb0) hρ) fuel hfn) (fun h => st_of (ihb Bf env env' hΓ hTy (pathOk_of hO hAle (eval_bool_ok hb0) hρ) fuel hfn h)) hb1 (by simp)
           exact ⟨max B m1, fun f hf => by
             simp only [peelK, peel, fevalA, feval_orA, bool_of_ok (e1 f (by omega)),
               Bool.false_eq_true, dite_false, hm1 f (by omega)]⟩
         | OutOfFuel => simp only [hb1] at hs; cases hs
     | Stuck =>
-      obtain ⟨m, hm⟩ := st_of (iha Bf env env' hΓ hTy fuel hfn (by simp only [fevalA, hb0]))
+      obtain ⟨m, hm⟩ := st_of (iha Bf env env' hΓ hTy hρ fuel hfn (by simp only [fevalA, hb0]))
       exact ⟨m, fun f hf => by
         simp only [peelK, peel, fevalA, feval_orA, bool_of_stuck (hm f hf)]⟩
     | OutOfFuel => simp only [hb0] at hs; cases hs
   case iteOr c a nc a' hh hc ha ihc iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     cases hb0 : feval_boolA A noGraph O Ps fuel env c with
     | Ok cc =>
@@ -1725,25 +1725,25 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       cases cc
       · simp at hs
       · simp only [dite_true] at hs
-        obtain ⟨v', hv', B, e1⟩ := okAny hc Bf env env' hΓ hTy fuel hfn (.BoolV false)
+        obtain ⟨v', hv', B, e1⟩ := okAny hc Bf env env' hΓ hTy hρ fuel hfn (.BoolV false)
           (by simp [fevalA, hb0])
         rw [vr_bool hv'] at e1
-        obtain ⟨m1, hm1⟩ := st_of (iha Bf env env' hΓ hTy fuel hfn hs)
+        obtain ⟨m1, hm1⟩ := st_of (iha Bf env env' hΓ hTy (pathOk_of hO hAle (eval_bool_ok hb0) hρ) fuel hfn hs)
         exact ⟨max B m1, fun f hf => by
           simp only [peelK, peel, fevalA, feval_orA, bool_of_ok (e1 f (by omega)),
             Bool.false_eq_true, dite_false, bool_of_stuck (hm1 f (by omega))]⟩
     | Stuck =>
-      obtain ⟨m, hm⟩ := st_of (ihc Bf env env' hΓ hTy fuel hfn (by simp only [fevalA, hb0]))
+      obtain ⟨m, hm⟩ := st_of (ihc Bf env env' hΓ hTy hρ fuel hfn (by simp only [fevalA, hb0]))
       exact ⟨m, fun f hf => by
         simp only [peelK, peel, fevalA, feval_orA, bool_of_stuck (hm f hf)]⟩
     | OutOfFuel => simp only [hb0] at hs; cases hs
   case notImpl a b a' nb ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     have hs' := not_stuck_of hs (fun v hv => impl_bool hv)
     simp only [fevalA] at hs'
     cases hb0 : feval_boolA A noGraph O Ps fuel env a with
     | Ok ca =>
-      obtain ⟨m0, hm0⟩ := bool_same (okAny ha Bf env env' hΓ hTy fuel hfn) (fun h => st_of (iha Bf env env' hΓ hTy fuel hfn h)) hb0 (by simp)
+      obtain ⟨m0, hm0⟩ := bool_same (okAny ha Bf env env' hΓ hTy hρ fuel hfn) (fun h => st_of (iha Bf env env' hΓ hTy hρ fuel hfn h)) hb0 (by simp)
       simp only [hb0] at hs'
       cases ca
       · simp at hs'
@@ -1751,26 +1751,26 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         cases hb1 : feval_boolA A noGraph O Ps fuel env b with
         | Ok cb => simp only [hb1] at hs'; cases hs'
         | Stuck =>
-          obtain ⟨m1, hm1⟩ := st_of (ihb Bf env env' hΓ hTy fuel hfn (by simp only [fevalA, hb1]))
+          obtain ⟨m1, hm1⟩ := st_of (ihb Bf env env' hΓ hTy hρ fuel hfn (by simp only [fevalA, hb1]))
           exact ⟨max m0 m1, fun f hf => by
             simp only [peelK, peel, fevalA, feval_andA, hm0 f (by omega), dite_true,
               bool_of_stuck (hm1 f (by omega))]⟩
         | OutOfFuel => simp only [hb1] at hs'; cases hs'
     | Stuck =>
-      obtain ⟨m0, hm0⟩ := bool_same (okAny ha Bf env env' hΓ hTy fuel hfn) (fun h => st_of (iha Bf env env' hΓ hTy fuel hfn h)) hb0 (by simp)
+      obtain ⟨m0, hm0⟩ := bool_same (okAny ha Bf env env' hΓ hTy hρ fuel hfn) (fun h => st_of (iha Bf env env' hΓ hTy hρ fuel hfn h)) hb0 (by simp)
       exact ⟨m0, fun f hf => by simp only [peelK, peel, fevalA, feval_andA, hm0 f hf]⟩
     | OutOfFuel => simp only [hb0] at hs'; cases hs'
   case notGt a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     have hs' := not_stuck_of hs (fun v hv => cmp_bool (.inl hv))
     simp only [fevalA] at hs'
     split at hs'
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim ((vk_opK _).mp ra) (has_isPrim_opK hSP hka)] at e1
       split at hs'
       · next vb hvb =>
-        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         rw [vr_prim ((vk_opK _).mp rb) (has_isPrim_opK hSP hkb)] at e2
         refine ⟨max (max fuel Ne1) (max fuel Ne2), fun f hf => ?_⟩
         simp only [peelK, peel, fevalA, e1 f (by omega), e2 f (by omega)]
@@ -1778,25 +1778,25 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         simp only [arith_le]
         cases arith_lt va vb <;> cases arith_lt vb va <;> simp
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs'
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs'
   case notGe a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     have hs' := not_stuck_of hs (fun v hv => cmp_bool (.inr (.inl hv)))
     simp only [fevalA] at hs'
     split at hs'
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim ((vk_opK _).mp ra) (has_isPrim_opK hSP hka)] at e1
       split at hs'
       · next vb hvb =>
-        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         rw [vr_prim ((vk_opK _).mp rb) (has_isPrim_opK hSP hkb)] at e2
         refine ⟨max (max fuel Ne1) (max fuel Ne2), fun f hf => ?_⟩
         simp only [peelK, peel, fevalA, e1 f (by omega), e2 f (by omega)]
@@ -1804,25 +1804,25 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         simp only [arith_le]
         cases arith_lt va vb <;> cases arith_lt vb va <;> simp
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs'
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs'
   case notLt a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     have hs' := not_stuck_of hs (fun v hv => cmp_bool (.inr (.inr (.inl hv))))
     simp only [fevalA] at hs'
     split at hs'
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim ((vk_opK _).mp ra) (has_isPrim_opK hSP hka)] at e1
       split at hs'
       · next vb hvb =>
-        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         rw [vr_prim ((vk_opK _).mp rb) (has_isPrim_opK hSP hkb)] at e2
         refine ⟨max (max fuel Ne1) (max fuel Ne2), fun f hf => ?_⟩
         simp only [peelK, peel, fevalA, e1 f (by omega), e2 f (by omega)]
@@ -1830,25 +1830,25 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         simp only [arith_le]
         cases arith_lt va vb <;> cases arith_lt vb va <;> simp
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs'
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs'
   case notLe a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     have hs' := not_stuck_of hs (fun v hv => cmp_bool (.inr (.inr (.inr hv))))
     simp only [fevalA] at hs'
     split at hs'
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim ((vk_opK _).mp ra) (has_isPrim_opK hSP hka)] at e1
       split at hs'
       · next vb hvb =>
-        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         rw [vr_prim ((vk_opK _).mp rb) (has_isPrim_opK hSP hkb)] at e2
         refine ⟨max (max fuel Ne1) (max fuel Ne2), fun f hf => ?_⟩
         simp only [peelK, peel, fevalA, e1 f (by omega), e2 f (by omega)]
@@ -1856,26 +1856,26 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         simp only [arith_le]
         cases arith_lt va vb <;> cases arith_lt vb va <;> simp
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs'
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs'
   case binSigned a a' b b' o ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rw [feval_bin] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim ra (has_isPrim_prim hka)] at e1
       obtain ⟨wa, xa, rfl, _⟩ := toSigned_inv (e1 _ (Int.le_refl _))
       have ea := unsigned_of e1
       split at hs
       · next vb hvb =>
-        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         rw [vr_prim rb (has_isPrim_prim hkb)] at e2
         obtain ⟨wb, xb, rfl, _⟩ := toSigned_inv (e2 _ (Int.le_refl _))
         have eb := unsigned_of e2
@@ -1883,28 +1883,28 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
           simp only [peelK, peel, peel_bin, feval_bin, ea f (by omega), eb f (by omega)]
           exact bin_signed_stuck hs⟩
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, peel_bin, feval_bin, ea f (by omega),
             peel_stuck (e := b') (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by
         simp only [peelK, peel, peel_bin, feval_bin, peel_stuck (e := a') (hm f hf)]⟩
     · cases hs
   case binSignedW a a' b b' w o ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rw [feval_bin] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim ra (has_isPrim_bv hka)] at e1
       obtain ⟨wa, xa, rfl, _⟩ := toSigned_inv (e1 _ (Int.le_refl _))
       have ea := unsigned_of e1
       split at hs
       · next vb hvb =>
-        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         rw [vr_prim rb (has_isPrim_bv hkb)] at e2
         obtain ⟨wb, xb, rfl, _⟩ := toSigned_inv (e2 _ (Int.le_refl _))
         have eb := unsigned_of e2
@@ -1912,151 +1912,151 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
           simp only [peelK, peel, peel_bin, feval_bin, ea f (by omega), eb f (by omega)]
           exact bin_signed_stuck hs⟩
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, peel_bin, feval_bin, ea f (by omega),
             peel_stuck (e := b') (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by
         simp only [peelK, peel, peel_bin, feval_bin, peel_stuck (e := a') (hm f hf)]⟩
     · cases hs
   case unSigned a a' o ho ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rw [feval_un] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim ra (has_isPrim_prim hka)] at e1
       obtain ⟨wa, xa, rfl, _⟩ := toSigned_inv (e1 _ (Int.le_refl _))
       exact absurd hs (un_bvv _ _ _ _)
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by
         simp only [peelK, peel, peel_un]
         rw [feval_un, peel_stuck (e := a') (hm f hf)]⟩
     · cases hs
   case unSignedW a a' u o ho ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rw [feval_un] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim ra (has_isPrim_bv hka)] at e1
       obtain ⟨wa, xa, rfl, _⟩ := toSigned_inv (e1 _ (Int.le_refl _))
       exact absurd hs (un_bvv _ _ _ _)
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by
         simp only [peelK, peel, peel_un]
         rw [feval_un, peel_stuck (e := a') (hm f hf)]⟩
     · cases hs
   case narrowSigned a a' u v ha hw hv iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rw [show Expr.BVNarrowingCast a v = (BvUn.narrow v).e a from rfl, feval_un] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim ra (has_isPrim_prim hka)] at e1
       obtain ⟨wa, xa, rfl, _⟩ := toSigned_inv (e1 _ (Int.le_refl _))
       exact absurd hs (un_bvv _ _ _ _)
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by
         simp only [peelK, peel]
         rw [show Expr.BVNarrowingCast a' v = (BvUn.narrow v).e a' from rfl, feval_un, peel_stuck (e := a') (hm f hf)]⟩
     · cases hs
   case narrowSignedW a a' u v ha hv hvu iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rw [show Expr.BVNarrowingCast a v = (BvUn.narrow v).e a from rfl, feval_un] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim ra (has_isPrim_bv hka)] at e1
       obtain ⟨wa, xa, rfl, _⟩ := toSigned_inv (e1 _ (Int.le_refl _))
       exact absurd hs (un_bvv _ _ _ _)
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by
         simp only [peelK, peel]
         rw [show Expr.BVNarrowingCast a' v = (BvUn.narrow v).e a' from rfl, feval_un, peel_stuck (e := a') (hm f hf)]⟩
     · cases hs
   case binW a a' b b' w o ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rw [feval_bin] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim ra (has_isPrim_bv hka)] at e1
       split at hs
       · next vb hvb =>
-        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         rw [vr_prim rb (has_isPrim_bv hkb)] at e2
         exact ⟨max (max fuel Ne1) (max fuel Ne2), fun f hf => by
           simp only [peelK, peel_bin, feval_bin, e1 f (by omega), e2 f (by omega)]; exact hs⟩
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel_bin, feval_bin, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel_bin, feval_bin, peelK_stuck (hm f hf)]⟩
     · cases hs
   case unW a a' u v o hv ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rw [feval_un] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       cases hka
       exact absurd hs (un_bvv _ _ _ _)
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel_un, feval_un, peelK_stuck (hm f hf)]⟩
     · cases hs
   case neutral e e' w n o hn h ih =>
-    intro Bf env env' hΓ hTy fuel hfn hs
-    obtain ⟨m, hm⟩ := ih Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
+    obtain ⟨m, hm⟩ := ih Bf env env' hΓ hTy hρ fuel hfn hs
     exact ⟨m, fun f hf => by simp only [peelK, peel_bin, feval_bin, peelK_stuck (hm f hf)]⟩
   case neutralSigned e e' w n o hn h ih =>
-    intro Bf env env' hΓ hTy fuel hfn hs
-    obtain ⟨m, hm⟩ := ih Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
+    obtain ⟨m, hm⟩ := ih Bf env env' hΓ hTy hρ fuel hfn hs
     exact ⟨m, fun f hf => by
       simp only [peelK, peel, peel_bin, feval_bin, peel_stuck (e := e') (hm f hf)]⟩
   case pullIte e c' a' b' k h ih => exact ih
   case sbvOf a a' w ha iha => exact iha
   case ofSbv a a' w ha iha => exact iha
   case resign e e' h hso ih =>
-    intro Bf env env' hΓ hTy fuel hfn hs
-    obtain ⟨m, hm⟩ := ih Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
+    obtain ⟨m, hm⟩ := ih Bf env env' hΓ hTy hρ fuel hfn hs
     exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
   case toUnsigned a a' ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       rw [vr_prim ra (has_isPrim_prim hka)] at e1
       obtain ⟨wa, xa, rfl, _⟩ := toSigned_inv (e1 _ (Int.le_refl _))
       cases hs
-    · next hsa => exact iha Bf env env' hΓ hTy fuel hfn hsa
+    · next hsa => exact iha Bf env env' hΓ hTy hρ fuel hfn hsa
     · cases hs
   case toSigned a a' w ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, -⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       have he : sK (S.at Θ) w = .bv false w := by simp [sK, LSig.at, hSP]
       rw [he] at hka
       cases hka
       cases hs
-    · next hsa => exact iha Bf env env' hΓ hTy fuel hfn hsa
+    · next hsa => exact iha Bf env env' hΓ hTy hρ fuel hfn hsa
     · cases hs
   case int2bv a a' w s ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · cases hs
@@ -2064,16 +2064,16 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       rw [feval_intA] at hsi
       split at hsi
       · next va hva =>
-        obtain ⟨hka, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+        obtain ⟨hka, -⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
         cases hka; cases hsi
       · next hsa =>
-        obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+        obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
         exact ⟨m, fun f hf => by
           simp only [peelK, peel, fevalA, int_of_stuck (peelK_stuck (hm f hf))]⟩
       · cases hsi
     · cases hs
   case int2bvSigned a a' w ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · cases hs
@@ -2081,90 +2081,90 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       rw [feval_intA] at hsi
       split at hsi
       · next va hva =>
-        obtain ⟨hka, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+        obtain ⟨hka, -⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
         cases hka; cases hsi
       · next hsa =>
-        obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+        obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
         exact ⟨m, fun f hf => by
           simp only [peelK, peel, fevalA, int_of_stuck (peelK_stuck (hm f hf))]⟩
       · cases hsi
     · cases hs
   case bv2int a a' ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨v', hv', B, e1⟩ := okAny ha Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨v', hv', B, e1⟩ := okAny ha Bf env env' hΓ hTy hρ fuel hfn va hva
       refine ⟨B, fun f hf => ?_⟩
       simp only [peelK, peel, fevalA, e1 f hf]
       cases hv' <;> first | exact hs | rfl
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case forallQ ps ps' ks b b' hT hnr hb ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     cases hs
   case propNot a a' ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     cases hs
   case propImplies a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     cases hs
   case propEquals a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     cases hs
   case propIf c c' a a' b b' hc ha hb ihc iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     cases hs
   case propAndNil =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     cases hs
   case propOrNil =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     cases hs
   case propAndCons a a' es es' ha hr iha ihr =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     cases hs
   case propOrCons a a' es es' ha hr iha ihr =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     cases hs
   case propAssume p p' a a' k hp ha ihp iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rw [peelK_plain (fun _ h => by cases h) (fun _ _ _ h => by cases h)]
     simp only [fevalA] at hs
     split at hs
     · next hc =>
-      have hc' := hAs hp Bf env env' hΓ hTy true hc
-      obtain ⟨m, hm⟩ := st_of (iha Bf env env' hΓ hTy fuel hfn hs)
+      have hc' := hAs hp Bf env env' hΓ hTy hρ true hc
+      obtain ⟨m, hm⟩ := st_of (iha Bf env env' hΓ hTy hρ fuel hfn hs)
       exact ⟨m, fun f hf => by simp only [fevalA, hc', hm f hf]⟩
     · next hc =>
-      have hc' := hAs hp Bf env env' hΓ hTy false hc
+      have hc' := hAs hp Bf env env' hΓ hTy hρ false hc
       exact ⟨0, fun f hf => by simp only [fevalA, hc']⟩
     · cases hs
   case iteVar x c' a a' b b' k hc ha hb ihc iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rw [peelK_ite]
     simp only [fevalA] at hs
     have hbs := fun {r : Result Bool} (h : feval_boolA A noGraph O Ps fuel env (.Variable x) = r)
-      (hr : r ≠ .OutOfFuel) => bool_same (okAny hc Bf env env' hΓ hTy fuel hfn)
-        (fun h => st_of (ihc Bf env env' hΓ hTy fuel hfn h)) h hr
+      (hr : r ≠ .OutOfFuel) => bool_same (okAny hc Bf env env' hΓ hTy hρ fuel hfn)
+        (fun h => st_of (ihc Bf env env' hΓ hTy hρ fuel hfn h)) h hr
     cases hb0 : feval_boolA A noGraph O Ps fuel env (.Variable x) with
     | Ok cb =>
       obtain ⟨m0, hm0⟩ := hbs hb0 (by simp)
       simp only [hb0] at hs
       cases cb
       · simp only [Bool.false_eq_true, dite_false] at hs
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hs
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy (pathOk_ofNot hO hAle (eval_bool_ok hb0) hρ) fuel hfn hs
         exact ⟨max m0 m, fun f hf => by
           simp only [fevalA, hm0 f (by omega), Bool.false_eq_true, dite_false]; exact hm f (by omega)⟩
       · simp only [dite_true] at hs
@@ -2179,7 +2179,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
             simp only [Option.some.injEq, Prod.mk.injEq] at hz
             obtain ⟨rfl, rfl⟩ := hz
             exact ⟨_, hx, .bool true, _, .prim rfl, fun f _ => by simp [fevalA]⟩
-          · exact hΓ z y k' hz) hTy fuel hfn hs
+          · exact hΓ z y k' hz) hTy (pathOk_of hO hAle (eval_bool_ok hb0) hρ) fuel hfn hs
         exact ⟨max m0 m, fun f hf => by
           simp only [fevalA, hm0 f (by omega), dite_true]; exact hm f (by omega)⟩
     | Stuck =>
@@ -2187,61 +2187,61 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       exact ⟨m0, fun f hf => by simp only [fevalA, hm0 f hf]⟩
     | OutOfFuel => simp only [hb0] at hs; cases hs
   case plusZero a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       split at hs
       · next vb hvb =>
-        obtain ⟨hkb, -⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, -⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         cases hka; cases hkb; simp [arith_plus, arith_times] at hs
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case timesOne a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       split at hs
       · next vb hvb =>
-        obtain ⟨hkb, -⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, -⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         cases hka; cases hkb; simp [arith_plus, arith_times] at hs
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case plusZeroId a a' ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, -⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       have he : zeroK (S.at Θ) = .int := by simp [zeroK, LSig.at, hSP]
       rw [he] at hka
       cases hka; simp [arith_plus] at hs
-    · next hsa => exact iha Bf env env' hΓ hTy fuel hfn hsa
+    · next hsa => exact iha Bf env env' hΓ hTy hρ fuel hfn hsa
     · cases hs
   case ratBin e e' a a' b b' h ho ha hb ih iha ihb => exact ih
   case tupSel e e' i he ihe =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next t ht =>
-      obtain ⟨t', rt, B, e1⟩ := okAny he Bf env env' hΓ hTy fuel hfn t ht
+      obtain ⟨t', rt, B, e1⟩ := okAny he Bf env env' hΓ hTy hρ fuel hfn t ht
       refine ⟨B, fun f hf => ?_⟩
       simp only [peelK, peel, fevalA, e1 f hf]
       cases rt with
@@ -2249,16 +2249,16 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       | prim hp => exact hs
       | _ => rfl
     · next hsa =>
-      obtain ⟨m, hm⟩ := ihe Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := ihe Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case tupSelK e e' i ks k he hk ihe =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rw [peelK_plain (fun _ h => by cases h) (fun _ _ _ h => by cases h)]
     simp only [fevalA] at hs
     split at hs
     · next t ht =>
-      obtain ⟨hh, t', rt, Ne1, -, e1⟩ := (both n he).1 Bf env env' hΓ hTy fuel hfn t ht
+      obtain ⟨hh, t', rt, Ne1, -, e1⟩ := (both n he).1 Bf env env' hΓ hTy hρ fuel hfn t ht
       obtain ⟨vs, rfl⟩ : ∃ vs, t = .TupleV vs := by cases hh <;> exact ⟨_, rfl⟩
       obtain ⟨vs', rfl, hvks⟩ := vk_tuple_inv rt
       simp only at hs
@@ -2266,21 +2266,21 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       simp only [fevalA, e1 f (by omega)]
       exact nth_vks_stuck hvks hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := st_of (ihe Bf env env' hΓ hTy fuel hfn hsa)
+      obtain ⟨m, hm⟩ := st_of (ihe Bf env env' hΓ hTy hρ fuel hfn hsa)
       exact ⟨m, fun f hf => by simp only [fevalA, hm f hf]⟩
     · cases hs
   case tupAny ks es es' ha hp iha => exact iha
   case tupleCons e e' es es' k ks he hr ihe ihr =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     have hl := tuple_stuck.mp hs
     rw [feval_listA] at hl
     split at hl
     · next v hv =>
-      obtain ⟨-, v', rv, Ne1, -, e1⟩ := (both n he).1 Bf env env' hΓ hTy fuel hfn v hv
+      obtain ⟨-, v', rv, Ne1, -, e1⟩ := (both n he).1 Bf env env' hΓ hTy hρ fuel hfn v hv
       split at hl
       · cases hl
       · next hr' =>
-        obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy fuel hfn (tuple_stuck.mpr hr')
+        obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy hρ fuel hfn (tuple_stuck.mpr hr')
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           have h1 := tuple_stuck.mp (hm f (by omega))
           simp only [peelK, peel]
@@ -2288,13 +2288,13 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
           simp only [h1]⟩
       · cases hl
     · next hsa =>
-      obtain ⟨m, hm⟩ := st_of (ihe Bf env env' hΓ hTy fuel hfn hsa)
+      obtain ⟨m, hm⟩ := st_of (ihe Bf env env' hΓ hTy hρ fuel hfn hsa)
       exact ⟨m, fun f hf => by
         simp only [peelK, peel]
         rw [tuple_stuck, feval_listA, hm f hf]⟩
     · cases hl
   case tupleSel es i e e' k hi h ht ih =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     cases hl : feval_listA A noGraph O Ps fuel env es with
     | Ok vs' =>
@@ -2303,13 +2303,13 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
     | Stuck =>
       obtain ⟨a, ha, has⟩ := list_stuck hl
       rcases ht hSP a ha with rfl | hT
-      · exact ih Bf env env' hΓ hTy fuel hfn has
+      · exact ih Bf env env' hΓ hTy hρ fuel hfn has
       · exact absurd has (total_not_stuck hΓ hT fuel)
     | OutOfFuel => simp only [hl] at hs; cases hs
   case strConcat a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
-    have oa := okPrim ha kprim Bf env env' hΓ hTy fuel hfn
-    have ob := okPrim hb kprim Bf env env' hΓ hTy fuel hfn
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
+    have oa := okPrim ha kprim Bf env env' hΓ hTy hρ fuel hfn
+    have ob := okPrim hb kprim Bf env env' hΓ hTy hρ fuel hfn
     simp only [fevalA] at hs
     split at hs
     · next x hx =>
@@ -2318,19 +2318,19 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       · cases hs
       · next hsb =>
         obtain ⟨m, hm⟩ := str_lift_stuck ob
-          (fun h => st_of (ihb Bf env env' hΓ hTy fuel hfn h)) hsb
+          (fun h => st_of (ihb Bf env env' hΓ hTy hρ fuel hfn h)) hsb
         exact ⟨max N1 m, fun f hf => by
           simp only [peelK, peel, fevalA, h1 f (by omega), hm f (by omega)]⟩
       · cases hs
     · next hsa =>
       obtain ⟨m, hm⟩ := str_lift_stuck oa
-        (fun h => st_of (iha Bf env env' hΓ hTy fuel hfn h)) hsa
+        (fun h => st_of (iha Bf env env' hΓ hTy hρ fuel hfn h)) hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, hm f hf]⟩
     · cases hs
   case concatNil a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
-    have oa := okPrim ha kprim Bf env env' hΓ hTy fuel hfn
-    have ob := okPrim hb kprim Bf env env' hΓ hTy fuel hfn
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
+    have oa := okPrim ha kprim Bf env env' hΓ hTy hρ fuel hfn
+    have ob := okPrim hb kprim Bf env env' hΓ hTy hρ fuel hfn
     simp only [fevalA] at hs
     split at hs
     · next x hx =>
@@ -2339,7 +2339,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       · cases hs
       · next hsb =>
         obtain ⟨m, hm⟩ := str_lift_stuck ob
-          (fun h => st_of (ihb Bf env env' hΓ hTy fuel hfn h)) hsb
+          (fun h => st_of (ihb Bf env env' hΓ hTy hρ fuel hfn h)) hsb
         exact ⟨max N1 m, fun f hf => by
           simp only [peelK, peel]
           rw [fevalA, h1 f (by omega)]
@@ -2348,25 +2348,25 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       · cases hs
     · next hsa =>
       obtain ⟨m, hm⟩ := str_lift_stuck oa
-        (fun h => st_of (iha Bf env env' hΓ hTy fuel hfn h)) hsa
+        (fun h => st_of (iha Bf env env' hΓ hTy hρ fuel hfn h)) hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel]; rw [fevalA, hm f hf]⟩
     · cases hs
   case strLen a a' ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
-    have oa := okPrim ha kprim Bf env env' hΓ hTy fuel hfn
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
+    have oa := okPrim ha kprim Bf env env' hΓ hTy hρ fuel hfn
     simp only [fevalA] at hs
     split at hs
     · cases hs
     · next hsa =>
       obtain ⟨m, hm⟩ := str_lift_stuck oa
-        (fun h => st_of (iha Bf env env' hΓ hTy fuel hfn h)) hsa
+        (fun h => st_of (iha Bf env env' hΓ hTy hρ fuel hfn h)) hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, hm f hf]⟩
     · cases hs
   case substr a a' b b' c c' ha hb hc iha ihb ihc =>
-    intro Bf env env' hΓ hTy fuel hfn hs
-    have oa := okPrim ha kprim Bf env env' hΓ hTy fuel hfn
-    have ob := okPrim hb kint Bf env env' hΓ hTy fuel hfn
-    have oc := okPrim hc kint Bf env env' hΓ hTy fuel hfn
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
+    have oa := okPrim ha kprim Bf env env' hΓ hTy hρ fuel hfn
+    have ob := okPrim hb kint Bf env env' hΓ hTy hρ fuel hfn
+    have oc := okPrim hc kint Bf env env' hΓ hTy hρ fuel hfn
     simp only [fevalA] at hs
     split at hs
     · next x hx =>
@@ -2378,65 +2378,65 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         · split at hs <;> cases hs
         · next hsc =>
           obtain ⟨m, hm⟩ := int_lift_stuck oc
-            (fun h => st_of (ihc Bf env env' hΓ hTy fuel hfn h)) hsc
+            (fun h => st_of (ihc Bf env env' hΓ hTy hρ fuel hfn h)) hsc
           exact ⟨max (max N1 N2) m, fun f hf => by
             simp only [peelK, peel, fevalA, h1 f (by omega), h2 f (by omega), hm f (by omega)]⟩
         · cases hs
       · next hsb =>
         obtain ⟨m, hm⟩ := int_lift_stuck ob
-          (fun h => st_of (ihb Bf env env' hΓ hTy fuel hfn h)) hsb
+          (fun h => st_of (ihb Bf env env' hΓ hTy hρ fuel hfn h)) hsb
         exact ⟨max N1 m, fun f hf => by
           simp only [peelK, peel, fevalA, h1 f (by omega), hm f (by omega)]⟩
       · cases hs
     · next hsa =>
       obtain ⟨m, hm⟩ := str_lift_stuck oa
-        (fun h => st_of (iha Bf env env' hΓ hTy fuel hfn h)) hsa
+        (fun h => st_of (iha Bf env env' hΓ hTy hρ fuel hfn h)) hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, hm f hf]⟩
     · cases hs
   case plusZeroReal a a' b b' d hd ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       split at hs
       · next vb hvb =>
-        obtain ⟨hkb, -⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, -⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         cases hka with | real h1 => cases hkb with | real h2 =>
         simp [arith_plus, real, Int.ne_of_gt (Int.mul_pos h1.1 h2.1)] at hs
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case timesOneReal a a' b b' d hd ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       split at hs
       · next vb hvb =>
-        obtain ⟨hkb, -⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, -⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         cases hka with | real h1 => cases hkb with | real h2 =>
         simp [arith_times, real, Int.ne_of_gt (Int.mul_pos h1.1 h2.1)] at hs
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case eq a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
-    have oa := okPrim ha kprim Bf env env' hΓ hTy fuel hfn
-    have ob := okPrim hb kprim Bf env env' hΓ hTy fuel hfn
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
+    have oa := okPrim ha kprim Bf env env' hΓ hTy hρ fuel hfn
+    have ob := okPrim hb kprim Bf env env' hΓ hTy hρ fuel hfn
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
@@ -2447,7 +2447,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         split at hs
         · cases hs
         · next hr =>
-          have hka := ((both n ha).1 Bf env env' hΓ hTy fuel hfn va hva).1
+          have hka := ((both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva).1
           have hr' : O.value_eq P fuel va vb = .Stuck := by
             rw [← hr]; cases hka with | prim hp => exact prim_value_eq hO P Ps fuel hp vb
           exact ⟨max N1 N2, fun f hf => by
@@ -2455,23 +2455,23 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
               Inox.Bridge.value_eq_fuel hO hC.noEq f fuel, hr']⟩
         · cases hs
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max N1 m, fun f hf => by
           simp only [peelK, peel, fevalA, h1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case eqConv a a' b b' k hk ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       split at hs
       · next vb hvb =>
-        obtain ⟨hkb, -⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, -⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         split at hs
         · cases hs
         · next hr =>
@@ -2481,18 +2481,18 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
           · cases hka; cases hkb; simp at hr
         · cases hs
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case eqSigned a a' b b' ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
-    have oa := okPrim ha kprim Bf env env' hΓ hTy fuel hfn
-    have ob := okPrim hb kprim Bf env env' hΓ hTy fuel hfn
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
+    have oa := okPrim ha kprim Bf env env' hΓ hTy hρ fuel hfn
+    have ob := okPrim hb kprim Bf env env' hΓ hTy hρ fuel hfn
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
@@ -2511,44 +2511,44 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
           simp at hr
         · cases hs
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max N1 m, fun f hf => by
           obtain ⟨u, hu⟩ := ha1 f (by omega)
           have hb' := peel_stuck (by simpa only [peelK, peel] using hm f (by omega))
           simp only [peelK, peel, fevalA, hu, hb']⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by
         have ha' := peel_stuck (by simpa only [peelK, peel] using hm f hf)
         simp only [peelK, peel, fevalA, ha']⟩
     · cases hs
   case adt c c' ks tps tps' es es' hc ha hp hni iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     have hni' : S.invs c = none := by simpa [LSig.at] using hni (by simpa [LSig.at] using hSP)
     obtain ⟨fs, hcf⟩ := hC.noInv hSP c c' hc hni'
     simp only [fevalA] at hs
     split at hs
     · rw [construct_of hcf] at hs; cases hs
     · next hsl =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn (tuple_stuck.mpr hsl)
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn (tuple_stuck.mpr hsl)
       exact ⟨m, fun f hf => by
         simp only [peelK, peel, fevalA, tuple_stuck.mp (peelK_stuck (hm f hf))]⟩
     · cases hs
   case adtData c c' s ks tps tps' es es' tps0 hc hk htp ha hp hni iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     have hni' : S.invs c = none := by simpa [LSig.at] using hni (by simpa [LSig.at] using hSP)
     obtain ⟨fs, hcf⟩ := hC.noInv hSP c c' hc hni'
     simp only [fevalA] at hs
     split at hs
     · rw [construct_of hcf] at hs; cases hs
     · next hsl =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn (tuple_stuck.mpr hsl)
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn (tuple_stuck.mpr hsl)
       exact ⟨m, fun f hf => by
         simp only [peelK, peel, fevalA, tuple_stuck.mp (peelK_stuck (hm f hf))]⟩
     · cases hs
   case adtInv c c' p fields B I J n0 ks k0 tps tps' es es' hc hv0 hI hi ha hk0 hp ht ihi iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     obtain ⟨fns, cs, ss, is, eqm, ft, c0, s, s0, tpsS, eq, inv, tparams, hPs, hcs, hss, hfun⟩ :=
       hC.inv c p fields B hv0
     simp only [fevalA] at hs
@@ -2571,7 +2571,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         simp only [bind_all, Result.Ok.injEq] at hbs
         subst hbs
         replace hB := hI0 _ ((Inox.FMono.feval_mono_all hO (by omega : fuel - 1 ≤ fuel) _ _).ok hB)
-        obtain ⟨hkI, w', r1, Ne1, -, e1⟩ := (both n hi).1 Bf env env' hΓ hTy fuel hfn _ hB
+        obtain ⟨hkI, w', r1, Ne1, -, e1⟩ := (both n hi).1 Bf env env' hΓ hTy hρ fuel hfn _ hB
         rw [vr_prim r1 (by cases hkI; assumption)] at e1
         exact ⟨max fuel Ne1, fun f hf => by
           simp only [peelK, peel]
@@ -2585,7 +2585,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         simp only [bind_all, Result.Ok.injEq] at hbs
         subst hbs
         replace hB := hI0 _ ((Inox.FMono.feval_mono_all hO (by omega : fuel - 1 ≤ fuel) _ _).stuck hB)
-        obtain ⟨m, hm⟩ := ihi Bf env env' hΓ hTy fuel hfn hB
+        obtain ⟨m, hm⟩ := ihi Bf env env' hΓ hTy hρ fuel hfn hB
         exact ⟨m, fun f hf => by
           simp only [peelK, peel, fevalA, feval_boolA, peelK_stuck (hm f hf)]⟩
       · cases hs
@@ -2594,23 +2594,23 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       exact absurd hsa (total_not_stuck hΓ (ht (by simpa [LSig.at] using hSP) a ha') fuel)
     · cases hs
   case isCtor e e' c c' hc he ihe =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨v', r, B1, e1⟩ := okAny he Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨v', r, B1, e1⟩ := okAny he Bf env env' hΓ hTy hρ fuel hfn va hva
       exact ⟨B1, fun f hf => by
         simp only [peelK, peel, fevalA, e1 f hf]; exact isCtor_stuck r c c' hs⟩
     · next hsa =>
-      obtain ⟨m, hm⟩ := ihe Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := ihe Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case sel e e' f0 f0' hf he ihe =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨v', r, B1, e1⟩ := okAny he Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨v', r, B1, e1⟩ := okAny he Bf env env' hΓ hTy hρ fuel hfn va hva
       refine ⟨B1, fun f hf' => ?_⟩
       simp only [peelK, peel, fevalA, e1 f hf']
       cases r with
@@ -2630,15 +2630,15 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         simp only [hcs']
         exact select_lowered_stuck hC.fieldInj hfs hws hf hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := ihe Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := ihe Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf' => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf')]⟩
     · cases hs
   case selData e e' f0 f0' s0 k0 hf hk hpk he ihe =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨-, v', r, Ne1, -, e1⟩ := (both n he).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨-, v', r, Ne1, -, e1⟩ := (both n he).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       refine ⟨max fuel Ne1, fun f hf' => ?_⟩
       simp only [peelK, peel, fevalA, e1 f (by omega)]
       cases r with
@@ -2658,18 +2658,18 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         simp only [hcs']
         exact select_lowered_stuck hC.fieldInj hfs hws hf hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := ihe Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := ihe Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf' => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf')]⟩
     · cases hs
   case eqWrap a a' b b' c ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨-, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨-, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       split at hs
       · next vb hvb =>
-        obtain ⟨-, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨-, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         obtain ⟨i, tpa, rfl, rfl⟩ := ra
         obtain ⟨j, tpb, rfl, rfl⟩ := rb
         split at hs
@@ -2677,23 +2677,23 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         · next hr => rw [hO.value_eq] at hr; simp at hr
         · cases hs
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case eqData a a' b b' s hs0 ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       split at hs
       · next vb hvb =>
-        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         split at hs
         · cases hs
         · next hr =>
@@ -2702,31 +2702,31 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
           rw [q1] at hr; cases hr
         · cases hs
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case lam ps b c h n0 caps tps hl hcap hfree hvar hfreeA =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     all_goals cases hs
   case lamC ps b c h hl hvar hfreeA =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     all_goals cases hs
   case call f g ks k0 tps tps' es es' hf hi ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     obtain ⟨tparams, params, params', body, body', hFS, hFP, hnd, hl1, hl2, hlow⟩ :=
       hF f g ks k0 hf
     simp only [fevalA] at hs
     split at hs
     · next vs hvs =>
       obtain ⟨hHas, t', rt, Ne1, -, e1⟩ :=
-        (both n ha).1 Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
+        (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
       obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
       obtain ⟨hpos, hb | ⟨bs, hbs, hbody⟩⟩ := fcall_stuck_inv rfl hFS hs
       · obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := params) (vs := vs)
@@ -2745,18 +2745,18 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       obtain ⟨m2, hm2⟩ := ihn m (Nat.lt_succ_self m) hlow 0
         (Env.Env (bind_types tparams tps (env_types env)) bs)
         (Env.Env (bind_types [] tps' (env_types env')) bs') (envOk_params hl 0)
-        ⟨hTyf, lamTy_bind hNT hFS _ _ _⟩ (fuel - 1) (by omega) hbody
+        ⟨hTyf, lamTy_bind hNT hFS _ _ _⟩ pathOk_nil (fuel - 1) (by omega) hbody
       refine ⟨max (max fuel Ne1) (m2 + 1), fun f' hf' => ?_⟩
       simp only [peelK, peel, fevalA, eval_tuple_inv (e1 f' (by omega))]
       rw [fcall_fun (hG f g ks k0 hf) hFP (by omega) _ _ hbs']
       exact peelK_stuck (hm2 (f' - 1) (by omega))
     · next hsl =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn (tuple_stuck.mpr hsl)
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn (tuple_stuck.mpr hsl)
       exact ⟨m, fun f hf => by
         simp only [peelK, peel, fevalA, tuple_stuck.mp (peelK_stuck (hm f hf))]⟩
     · cases hs
   case inline f tps es e' k0 ps body hf h0 hl hb ht ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     obtain ⟨tparams, hFS, -⟩ := hInl f ps body hf
     simp only [fevalA] at hs
     split at hs
@@ -2768,13 +2768,13 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       have hTy0 : TyOk O Θ (Env.Env (bind_types tparams tps (env_types env)) bs) := by
         have h0' : Θ = [] := h0
         subst h0'; exact tyOk_nil _ _
-      exact ihb Bf _ env' hE ⟨hTy0, lamTy_bind hNT hFS _ _ _⟩ (fuel - 1) (by omega) hbody
+      exact ihb Bf _ env' hE ⟨hTy0, lamTy_bind hNT hFS _ _ _⟩ pathOk_nil (fuel - 1) (by omega) hbody
     · next hsl =>
       obtain ⟨a, ha', hsa⟩ := list_stuck hsl
       exact absurd hsa (total_not_stuck hΓ (ht (by simpa [LSig.at] using hSP) a ha') fuel)
     · cases hs
   case inlineAt f tps θ es e' k0 ps tparams body m hf htp hθ hl hb ht =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     obtain ⟨tparams', hFS, htp'⟩ := hInl f ps body hf
     have htp'' : tparams = tparams' := htp' tparams htp
     subst htp''
@@ -2793,13 +2793,13 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       | zero => omega
       | succ n0 =>
       exact ihn n0 (Nat.lt_succ_self n0) hlow Bf _ env' hE
-        ⟨hTy0, lamTy_bind hNT hFS _ _ _⟩ (fuel - 1) (by omega) hbody
+        ⟨hTy0, lamTy_bind hNT hFS _ _ _⟩ pathOk_nil (fuel - 1) (by omega) hbody
     · next hsl =>
       obtain ⟨a, ha', hsa⟩ := list_stuck hsl
       exact absurd hsa (total_not_stuck hΓ (ht (by simpa [LSig.at] using hSP) a ha') fuel)
     · cases hs
   case beta ps b es e' k0 hb ht hl ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     cases env with
     | Env tys vars =>
     simp only [fevalA] at hs
@@ -2812,7 +2812,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         split at hs
         · next bs hbs =>
           have hE := envOk_beta (b := b) hΓ hvs hbs
-          exact ihb Bf _ env' hE hTy (fuel - 1) (by omega) hs
+          exact ihb Bf _ env' hE hTy pathOk_nil (fuel - 1) (by omega) hs
         · next hbs =>
           obtain ⟨bs, hb2⟩ := bind_all_ok' (ids := param_ids ps) (vs := vs)
             (by rw [list_length hvs, ← hl (by simpa [LSig.at] using hSP), pids_length])
@@ -2823,7 +2823,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       exact absurd hsa (total_not_stuck hΓ (ht (by simpa [LSig.at] using hSP) a ha') fuel)
     · cases hs
   case betaInl f tps ps b es e' k0 hf h0 hb ht hl ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     obtain ⟨tparams, hFS, -⟩ := hInl f [] (.Lambda ps b) hf
     simp only [fevalA] at hs
     split at hs
@@ -2852,7 +2852,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
                   (append_env bs [])) := by
                 have h0' : Θ = [] := h0
                 subst h0'; exact tyOk_nil _ _
-              exact ihb Bf _ env' hE ⟨hTy0, lamTy_bind hNT hFS _ _ _⟩ (fuel - 1) (by omega) hs
+              exact ihb Bf _ env' hE ⟨hTy0, lamTy_bind hNT hFS _ _ _⟩ pathOk_nil (fuel - 1) (by omega) hs
             · next hbs =>
               obtain ⟨bs, hb2⟩ := bind_all_ok' (ids := param_ids ps) (vs := vs)
                 (by rw [list_length hvs, ← hl (by simpa [LSig.at] using hSP), pids_length])
@@ -2879,17 +2879,17 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
   case unintRef f c g r xs ks k0 tps' tpc es es' pred p' m hu hg hr ha hp hnp iha =>
     exact absurd hnp (by simp [LSig.at, hSP])
   case app f f' g ks k0 tps' es es' hf hg ha ihf iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next w hw =>
-      obtain ⟨hk, w', hr, Nf, -, h2⟩ := (both n hf).1 Bf env env' hΓ hTy fuel hfn w hw
+      obtain ⟨hk, w', hr, Nf, -, h2⟩ := (both n hf).1 Bf env env' hΓ hTy hρ fuel hfn w hw
       cases hk with
       | code hcd =>
       split at hs
       · next vs hvs =>
         obtain ⟨hHas, t', rt, Ne1, -, e1⟩ :=
-          (both n ha).1 Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
+          (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
         obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
         have hsC := (Inox.FMono.fapply_mono_allA hO hAle (Int.le_refl _) _ _).stuck hs
         obtain ⟨gg, hgg, hggs⟩ := hAppS g ks k0 hg w w' hcd hr vs vs' hHas hvrs fuel hsC
@@ -2900,29 +2900,29 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgg]
         exact hggs
       · next hsl =>
-        obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn (tuple_stuck.mpr hsl)
+        obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn (tuple_stuck.mpr hsl)
         refine ⟨max (max fuel Nf) m, fun f2 hf2 => ?_⟩
         simp only [peelK, peel, fevalA, feval_listA, h2 f2 (by omega),
           tuple_stuck.mp (peelK_stuck (hm f2 (by omega)))]
       · cases hs
     · next hsf =>
-      obtain ⟨m, hm⟩ := ihf Bf env env' hΓ hTy fuel hfn hsf
+      obtain ⟨m, hm⟩ := ihf Bf env env' hΓ hTy hρ fuel hfn hsf
       exact ⟨m, fun f2 hf2 => by
         simp only [peelK, peel, fevalA, feval_listA, peelK_stuck (hm f2 hf2)]⟩
     · cases hs
   case appFn f f' h0 n0 ks k0 es es' hf hg hn ha ihf iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next w hw =>
-      obtain ⟨hk, w', hr, Nf, -, h2⟩ := (both n hf).1 Bf env env' hΓ hTy fuel hfn w hw
+      obtain ⟨hk, w', hr, Nf, -, h2⟩ := (both n hf).1 Bf env env' hΓ hTy hρ fuel hfn w hw
       cases hk with
       | fn hcd =>
       split at hs
       · next vs hvs =>
         obtain ⟨j, qs, hr, rfl, hnd, hlen⟩ := hr
         obtain ⟨hHas, t', rt, Ne1, -, e1⟩ :=
-          (both n ha).1 Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
+          (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
         obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
         have hsC := (Inox.FMono.fapply_mono_allA hO hAle (Int.le_refl _) _ _).stuck hs
         obtain ⟨gg, hgg, hggs⟩ := hAppS h0 ks k0 hg w _ hcd hr vs vs' hHas hvrs fuel hsC
@@ -2934,18 +2934,18 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         rw [fapply_mkClo hgg hnd j (by omega) (by omega)]
         exact hggs
       · next hsl =>
-        obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn (tuple_stuck.mpr hsl)
+        obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn (tuple_stuck.mpr hsl)
         refine ⟨max (max fuel Nf) m, fun f2 hf2 => ?_⟩
         simp only [peelK, peel, fevalA, h2 f2 (by omega),
           tuple_stuck.mp (peelK_stuck (hm f2 (by omega)))]
       · cases hs
     · next hsf =>
-      obtain ⟨m, hm⟩ := ihf Bf env env' hΓ hTy fuel hfn hsf
+      obtain ⟨m, hm⟩ := ihf Bf env env' hΓ hTy hρ fuel hfn hsf
       exact ⟨m, fun f2 hf2 => by
         simp only [peelK, peel, fevalA, peelK_stuck (hm f2 hf2)]⟩
     · cases hs
   case unint f c g ks k0 tps' tpc es es' hu hg ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     obtain ⟨gc, wc, hgc, hgcv, hUS⟩ := hUnS f c g hu
     have ey : ∀ f', 0 < f' → feval G O P f' env' (.FunctionInvocation c tpc []) = .Ok wc := by
       intro f' hf'
@@ -2962,7 +2962,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         rw [← feval_unint hO hvsC]; exact hsC
       have hUS' := hUS fuel vs hu'
       obtain ⟨hHas, t', rt, Ne1, -, e1⟩ :=
-        (both n ha).1 Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
+        (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
       obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
       obtain ⟨gg, hgg, hggs⟩ := hUS' ks k0 vs' hg hHas hvrs
       refine ⟨max (max fuel Ne1) 1, fun f' hf' => ?_⟩
@@ -2971,13 +2971,13 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgg]
       exact hggs
     · next hsl =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn (tuple_stuck.mpr hsl)
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn (tuple_stuck.mpr hsl)
       refine ⟨max m 1, fun f' hf' => ?_⟩
       simp only [peelK, peel, fevalA, feval_listA, ey f' (by omega),
         tuple_stuck.mp (peelK_stuck (hm f' (by omega)))]
     · cases hs
   case unintT f c g ks k0 tps θ tps' tpc es es' hu ht hg ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     obtain ⟨gc, wc, hgc, hgcv, hUS⟩ := hUnTS f θ c g hu
     have ey : ∀ f', 0 < f' → feval G O P f' env' (.FunctionInvocation c tpc []) = .Ok wc := by
       intro f' hf'
@@ -2994,7 +2994,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         rw [← feval_unintAt (tysAt_resolve hO hTy.1 ht) hvsC]; exact hsC
       have hUS' := hUS fuel vs hu'
       obtain ⟨hHas, t', rt, Ne1, -, e1⟩ :=
-        (both n ha).1 Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
+        (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
       obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
       obtain ⟨gg, hgg, hggs⟩ := hUS' ks k0 vs' hg hHas hvrs
       refine ⟨max (max fuel Ne1) 1, fun f' hf' => ?_⟩
@@ -3003,224 +3003,224 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgg]
       exact hggs
     · next hsl =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn (tuple_stuck.mpr hsl)
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn (tuple_stuck.mpr hsl)
       refine ⟨max m 1, fun f' hf' => ?_⟩
       simp only [peelK, peel, fevalA, feval_listA, ey f' (by omega),
         tuple_stuck.mp (peelK_stuck (hm f' (by omega)))]
     · cases hs
   case fpCmp c e s g tps a a' b b' hg ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rw [fevalA_cmp] at hs
     split at hs
     · next va hva =>
-      obtain ⟨-, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨-, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       obtain ⟨x, rfl, rfl⟩ := ra
       split at hs
       · next vb hvb =>
-        obtain ⟨-, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨-, vb', rb, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         obtain ⟨y, rfl, rfl⟩ := rb
         refine ⟨max (max fuel (max Ne1 Ne2)) 2, fun f hf => ?_⟩
         simp only [peelK, peel, fevalA, feval_listA, e1 f (by omega), e2 f (by omega)]
         rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
         exact hs
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel Ne1) m, fun f hf => by
           simp only [peelK, peel, fevalA, feval_listA, e1 f (by omega),
             peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by
         simp only [peelK, peel, fevalA, feval_listA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case fpCls c e s g tps a a' hg ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rw [fevalA_cls] at hs
     split at hs
     · next va hva =>
-      obtain ⟨-, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨-, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       obtain ⟨x, rfl, rfl⟩ := ra
       refine ⟨max (max fuel Ne1) 2, fun f hf => ?_⟩
       simp only [peelK, peel, fevalA, feval_listA, e1 f (by omega)]
       rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
       exact hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by
         simp only [peelK, peel, fevalA, feval_listA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case fpUn u e s g tps a a' hg hes ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rcases un_stuck hs with hsa | ⟨v, hv, hn⟩
-    · obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+    · obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by
         simp only [peelK, peel, fevalA, feval_listA, peelK_stuck (hm f hf)]⟩
-    · obtain ⟨hk, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn v hv
+    · obtain ⟨hk, -⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn v hv
       cases hk; exact (hn _ _ _ rfl).elim
   case fpBin o e s g tps a a' b b' hg hes ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rcases bin_stuck hs with hsa | ⟨va, hva, hsb⟩ | ⟨va, vb, hva, hvb, hop⟩
-    · obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+    · obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by
         simp only [peelK, peel, fevalA, feval_listA, peelK_stuck (hm f hf)]⟩
-    · obtain ⟨-, va', -, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
-      obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+    · obtain ⟨-, va', -, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
+      obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
       exact ⟨max (max fuel Ne1) m, fun f hf => by
         simp only [peelK, peel, fevalA, feval_listA, e1 f (by omega),
           peelK_stuck (hm f (by omega))]⟩
-    · obtain ⟨hka, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
-      obtain ⟨hkb, -⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+    · obtain ⟨hka, -⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
+      obtain ⟨hkb, -⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
       cases hka; cases hkb; simp [fp_binary] at hop
   case fpRUn u e s g tps r r' a a' hg hes hr ha ihr iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rcases run_stuck hs with hrs | ⟨m0, hm0, hsa⟩ | ⟨m0, v, hm0, hv, hn⟩
     · rcases rm_stuck hrs with hrs | ⟨v, hv, hn⟩
-      · obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy fuel hfn hrs
+      · obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy hρ fuel hfn hrs
         exact ⟨m, fun f hf => by
           simp only [peelK, peel, fevalA, feval_listA, peelK_stuck (hm f hf)]⟩
-      · obtain ⟨-, v', ⟨m1, hm1, -⟩, -⟩ := (both n hr).1 Bf env env' hΓ hTy fuel hfn v hv
+      · obtain ⟨-, v', ⟨m1, hm1, -⟩, -⟩ := (both n hr).1 Bf env env' hΓ hTy hρ fuel hfn v hv
         exact (hn _ hm1).elim
     · obtain ⟨-, vr', -, Ne0, -, e0⟩ :=
-        (both n hr).1 Bf env env' hΓ hTy fuel hfn _ (feval_rmA_ok hm0)
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+        (both n hr).1 Bf env env' hΓ hTy hρ fuel hfn _ (feval_rmA_ok hm0)
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨max (max fuel Ne0) m, fun f hf => by
         simp only [peelK, peel, fevalA, feval_listA, e0 f (by omega),
           peelK_stuck (hm f (by omega))]⟩
-    · obtain ⟨hk, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn v hv
+    · obtain ⟨hk, -⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn v hv
       cases hk; exact (hn _ _ _ rfl).elim
   case fpRBin o e s g tps r r' a a' b b' hg hes hr ha hb ihr iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rcases rbin_stuck hs with hrs | ⟨m0, hm0, hsa⟩ | ⟨m0, va, hm0, hva, hsb⟩ |
       ⟨m0, va, vb, hm0, hva, hvb, hop⟩
     · rcases rm_stuck hrs with hrs | ⟨v, hv, hn⟩
-      · obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy fuel hfn hrs
+      · obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy hρ fuel hfn hrs
         exact ⟨m, fun f hf => by
           simp only [peelK, peel, fevalA, feval_listA, peelK_stuck (hm f hf)]⟩
-      · obtain ⟨-, v', ⟨m1, hm1, -⟩, -⟩ := (both n hr).1 Bf env env' hΓ hTy fuel hfn v hv
+      · obtain ⟨-, v', ⟨m1, hm1, -⟩, -⟩ := (both n hr).1 Bf env env' hΓ hTy hρ fuel hfn v hv
         exact (hn _ hm1).elim
     · obtain ⟨-, vr', -, Ne0, -, e0⟩ :=
-        (both n hr).1 Bf env env' hΓ hTy fuel hfn _ (feval_rmA_ok hm0)
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+        (both n hr).1 Bf env env' hΓ hTy hρ fuel hfn _ (feval_rmA_ok hm0)
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨max (max fuel Ne0) m, fun f hf => by
         simp only [peelK, peel, fevalA, feval_listA, e0 f (by omega),
           peelK_stuck (hm f (by omega))]⟩
     · obtain ⟨-, vr', -, Ne0, -, e0⟩ :=
-        (both n hr).1 Bf env env' hΓ hTy fuel hfn _ (feval_rmA_ok hm0)
-      obtain ⟨-, va', -, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
-      obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        (both n hr).1 Bf env env' hΓ hTy hρ fuel hfn _ (feval_rmA_ok hm0)
+      obtain ⟨-, va', -, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
+      obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
       exact ⟨max (max fuel (max Ne0 Ne1)) m, fun f hf => by
         simp only [peelK, peel, fevalA, feval_listA, e0 f (by omega), e1 f (by omega),
           peelK_stuck (hm f (by omega))]⟩
-    · obtain ⟨hka, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
-      obtain ⟨hkb, -⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+    · obtain ⟨hka, -⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
+      obtain ⟨hkb, -⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
       cases hka; cases hkb; simp [fp_binary] at hop
   case fpFma e s g tps r r' a a' b b' c c' hg hes hr ha hb hc ihr iha ihb ihc =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rcases fma_stuck hs with hrs | ⟨m0, hm0, hsa⟩ | ⟨m0, va, hm0, hva, hsb⟩ |
       ⟨m0, va, vb, hm0, hva, hvb, hsc⟩ | ⟨m0, va, vb, vc, hm0, hva, hvb, hvc, hneg⟩
     · rcases rm_stuck hrs with hrs | ⟨v, hv, hn⟩
-      · obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy fuel hfn hrs
+      · obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy hρ fuel hfn hrs
         exact ⟨m, fun f hf => by
           simp only [peelK, peel, fevalA, feval_listA, peelK_stuck (hm f hf)]⟩
-      · obtain ⟨-, v', ⟨m1, hm1, -⟩, -⟩ := (both n hr).1 Bf env env' hΓ hTy fuel hfn v hv
+      · obtain ⟨-, v', ⟨m1, hm1, -⟩, -⟩ := (both n hr).1 Bf env env' hΓ hTy hρ fuel hfn v hv
         exact (hn _ hm1).elim
     · obtain ⟨-, vr', -, Ne0, -, e0⟩ :=
-        (both n hr).1 Bf env env' hΓ hTy fuel hfn _ (feval_rmA_ok hm0)
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+        (both n hr).1 Bf env env' hΓ hTy hρ fuel hfn _ (feval_rmA_ok hm0)
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨max (max fuel Ne0) m, fun f hf => by
         simp only [peelK, peel, fevalA, feval_listA, e0 f (by omega),
           peelK_stuck (hm f (by omega))]⟩
     · obtain ⟨-, vr', -, Ne0, -, e0⟩ :=
-        (both n hr).1 Bf env env' hΓ hTy fuel hfn _ (feval_rmA_ok hm0)
-      obtain ⟨-, va', -, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
-      obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        (both n hr).1 Bf env env' hΓ hTy hρ fuel hfn _ (feval_rmA_ok hm0)
+      obtain ⟨-, va', -, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
+      obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
       exact ⟨max (max fuel (max Ne0 Ne1)) m, fun f hf => by
         simp only [peelK, peel, fevalA, feval_listA, e0 f (by omega), e1 f (by omega),
           peelK_stuck (hm f (by omega))]⟩
     · obtain ⟨-, vr', -, Ne0, -, e0⟩ :=
-        (both n hr).1 Bf env env' hΓ hTy fuel hfn _ (feval_rmA_ok hm0)
-      obtain ⟨-, va', -, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
-      obtain ⟨-, vb', -, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
-      obtain ⟨m, hm⟩ := ihc Bf env env' hΓ hTy fuel hfn hsc
+        (both n hr).1 Bf env env' hΓ hTy hρ fuel hfn _ (feval_rmA_ok hm0)
+      obtain ⟨-, va', -, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
+      obtain ⟨-, vb', -, Ne2, -, e2⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
+      obtain ⟨m, hm⟩ := ihc Bf env env' hΓ hTy hρ fuel hfn hsc
       exact ⟨max (max fuel (max Ne0 (max Ne1 Ne2))) m, fun f hf => by
         simp only [peelK, peel, fevalA, feval_listA, e0 f (by omega), e1 f (by omega),
           e2 f (by omega), peelK_stuck (hm f (by omega))]⟩
-    · obtain ⟨hka, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
-      obtain ⟨hkb, -⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
-      obtain ⟨hkc, -⟩ := (both n hc).1 Bf env env' hΓ hTy fuel hfn vc hvc
+    · obtain ⟨hka, -⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
+      obtain ⟨hkb, -⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
+      obtain ⟨hkc, -⟩ := (both n hc).1 Bf env env' hΓ hTy hρ fuel hfn vc hvc
       cases hka; cases hkb; cases hkc
       exact (hneg ⟨_, _, _, _, _, rfl, rfl, rfl⟩).elim
   case fpCast e s e2 s2 g tps r r' a a' hg hes hr ha ihr iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rcases cast_stuck hs with hrs | ⟨m0, hm0, hsa⟩ | ⟨m0, v, hm0, hv, hop⟩
     · rcases rm_stuck hrs with hrs | ⟨v, hv, hn⟩
-      · obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy fuel hfn hrs
+      · obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy hρ fuel hfn hrs
         exact ⟨m, fun f hf => by
           simp only [peelK, peel, fevalA, feval_listA, peelK_stuck (hm f hf)]⟩
-      · obtain ⟨-, v', ⟨m1, hm1, -⟩, -⟩ := (both n hr).1 Bf env env' hΓ hTy fuel hfn v hv
+      · obtain ⟨-, v', ⟨m1, hm1, -⟩, -⟩ := (both n hr).1 Bf env env' hΓ hTy hρ fuel hfn v hv
         exact (hn _ hm1).elim
     · obtain ⟨-, vr', -, Ne0, -, e0⟩ :=
-        (both n hr).1 Bf env env' hΓ hTy fuel hfn _ (feval_rmA_ok hm0)
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+        (both n hr).1 Bf env env' hΓ hTy hρ fuel hfn _ (feval_rmA_ok hm0)
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨max (max fuel Ne0) m, fun f hf => by
         simp only [peelK, peel, fevalA, feval_listA, e0 f (by omega),
           peelK_stuck (hm f (by omega))]⟩
-    · obtain ⟨hk, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn v hv
+    · obtain ⟨hk, -⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn v hv
       cases hk; simp only [fp_cast] at hop; repeat (first | (split at hop <;> try (cases hop; done)) | cases hop)
   case fpOfBv sg w e s g tps r r' a a' hg hes hr ha ihr iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rcases cast_stuck hs with hrs | ⟨m0, hm0, hsa⟩ | ⟨m0, v, hm0, hv, hop⟩
     · rcases rm_stuck hrs with hrs | ⟨v, hv, hn⟩
-      · obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy fuel hfn hrs
+      · obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy hρ fuel hfn hrs
         exact ⟨m, fun f hf => by
           simp only [peelK, peel, fevalA, feval_listA, peelK_stuck (hm f hf)]⟩
-      · obtain ⟨-, v', ⟨m1, hm1, -⟩, -⟩ := (both n hr).1 Bf env env' hΓ hTy fuel hfn v hv
+      · obtain ⟨-, v', ⟨m1, hm1, -⟩, -⟩ := (both n hr).1 Bf env env' hΓ hTy hρ fuel hfn v hv
         exact (hn _ hm1).elim
     · obtain ⟨-, vr', -, Ne0, -, e0⟩ :=
-        (both n hr).1 Bf env env' hΓ hTy fuel hfn _ (feval_rmA_ok hm0)
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+        (both n hr).1 Bf env env' hΓ hTy hρ fuel hfn _ (feval_rmA_ok hm0)
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨max (max fuel Ne0) m, fun f hf => by
         simp only [peelK, peel, fevalA, feval_listA, e0 f (by omega),
           peelK_stuck (hm f (by omega))]⟩
-    · obtain ⟨hk, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn v hv
+    · obtain ⟨hk, -⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn v hv
       obtain ⟨y, rfl, -⟩ := bv_has hk
       simp [fp_cast] at hop
   case fpOfReal e s g tps r r' a a' hg hes hr ha ihr iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rcases cast_stuck hs with hrs | ⟨m0, hm0, hsa⟩ | ⟨m0, v, hm0, hv, hop⟩
     · rcases rm_stuck hrs with hrs | ⟨v, hv, hn⟩
-      · obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy fuel hfn hrs
+      · obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy hρ fuel hfn hrs
         exact ⟨m, fun f hf => by
           simp only [peelK, peel, fevalA, feval_listA, peelK_stuck (hm f hf)]⟩
-      · obtain ⟨-, v', ⟨m1, hm1, -⟩, -⟩ := (both n hr).1 Bf env env' hΓ hTy fuel hfn v hv
+      · obtain ⟨-, v', ⟨m1, hm1, -⟩, -⟩ := (both n hr).1 Bf env env' hΓ hTy hρ fuel hfn v hv
         exact (hn _ hm1).elim
     · obtain ⟨-, vr', -, Ne0, -, e0⟩ :=
-        (both n hr).1 Bf env env' hΓ hTy fuel hfn _ (feval_rmA_ok hm0)
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+        (both n hr).1 Bf env env' hΓ hTy hρ fuel hfn _ (feval_rmA_ok hm0)
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨max (max fuel Ne0) m, fun f hf => by
         simp only [peelK, peel, fevalA, feval_listA, e0 f (by omega),
           peelK_stuck (hm f (by omega))]⟩
-    · obtain ⟨hk, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn v hv
+    · obtain ⟨hk, -⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn v hv
       cases hk; simp [fp_cast] at hop
   case fpFromBits sg e s g tps a a' hg hes ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rcases fromBits_stuck hs with hsa | ⟨v, hv, hn⟩
-    · obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+    · obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by
         simp only [peelK, peel, fevalA, feval_listA, peelK_stuck (hm f hf)]⟩
-    · obtain ⟨hk, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn v hv
+    · obtain ⟨hk, -⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn v hv
       obtain ⟨y, rfl, -⟩ := bv_has hk
       exact (hn _ _ rfl).elim
   case fpToReal e s g tps a a' hg ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rcases toReal_stuck hs with hsa | ⟨v, hv, hn⟩ | ⟨e1, s1, x, hv, hop⟩
-    · obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+    · obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by
         simp only [peelK, peel, fevalA, feval_listA, peelK_stuck (hm f hf)]⟩
-    · obtain ⟨hk, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn v hv
+    · obtain ⟨hk, -⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn v hv
       cases hk; exact (hn _ _ _ rfl).elim
-    · obtain ⟨-, va', ra, Ne1, -, e1'⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn _ hv
+    · obtain ⟨-, va', ra, Ne1, -, e1'⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn _ hv
       obtain ⟨x', hx', rfl⟩ := ra
       cases hx'
       refine ⟨max (max fuel Ne1) 2, fun f hf => ?_⟩
@@ -3228,57 +3228,57 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
       exact hop
   case fpToBvU w e s g tps r r' a a' hg hes hr ha ihr iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rcases toBv_stuck hs with hrs | ⟨m0, hm0, hsa⟩ | ⟨m0, v, hm0, hv, hn⟩
     · rcases rm_stuck hrs with hrs | ⟨v, hv, hn⟩
-      · obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy fuel hfn hrs
+      · obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy hρ fuel hfn hrs
         exact ⟨m, fun f hf => by
           simp only [peelK, peel, fevalA, feval_listA, peelK_stuck (hm f hf)]⟩
-      · obtain ⟨-, v', ⟨m1, hm1, -⟩, -⟩ := (both n hr).1 Bf env env' hΓ hTy fuel hfn v hv
+      · obtain ⟨-, v', ⟨m1, hm1, -⟩, -⟩ := (both n hr).1 Bf env env' hΓ hTy hρ fuel hfn v hv
         exact (hn _ hm1).elim
     · obtain ⟨-, vr', -, Ne0, -, e0⟩ :=
-        (both n hr).1 Bf env env' hΓ hTy fuel hfn _ (feval_rmA_ok hm0)
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+        (both n hr).1 Bf env env' hΓ hTy hρ fuel hfn _ (feval_rmA_ok hm0)
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨max (max fuel Ne0) m, fun f hf => by
         simp only [peelK, peel, fevalA, feval_listA, e0 f (by omega),
           peelK_stuck (hm f (by omega))]⟩
-    · obtain ⟨hk, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn v hv
+    · obtain ⟨hk, -⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn v hv
       cases hk; exact (hn _ _ _ rfl).elim
   case fpToBvS w e s g tps r r' a a' hg hes hr ha ihr iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rcases toBv_stuck hs with hrs | ⟨m0, hm0, hsa⟩ | ⟨m0, v, hm0, hv, hn⟩
     · rcases rm_stuck hrs with hrs | ⟨v, hv, hn⟩
-      · obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy fuel hfn hrs
+      · obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy hρ fuel hfn hrs
         exact ⟨m, fun f hf => by
           simp only [peelK, peel, fevalA, feval_listA, peelK_stuck (hm f hf)]⟩
-      · obtain ⟨-, v', ⟨m1, hm1, -⟩, -⟩ := (both n hr).1 Bf env env' hΓ hTy fuel hfn v hv
+      · obtain ⟨-, v', ⟨m1, hm1, -⟩, -⟩ := (both n hr).1 Bf env env' hΓ hTy hρ fuel hfn v hv
         exact (hn _ hm1).elim
     · obtain ⟨-, vr', -, Ne0, -, e0⟩ :=
-        (both n hr).1 Bf env env' hΓ hTy fuel hfn _ (feval_rmA_ok hm0)
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+        (both n hr).1 Bf env env' hΓ hTy hρ fuel hfn _ (feval_rmA_ok hm0)
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨max (max fuel Ne0) m, fun f hf => by
         simp only [peelK, peel, fevalA, feval_listA, e0 f (by omega),
           peelK_stuck (hm f (by omega))]⟩
-    · obtain ⟨hk, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn v hv
+    · obtain ⟨hk, -⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn v hv
       cases hk; exact (hn _ _ _ rfl).elim
   case fpToBvEnc w e s sg r a a' e' k0 hes ha h hrl iha ih =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     rcases toBv_stuck hs with hrs | ⟨m0, hm0, hsa⟩ | ⟨m0, v, hm0, hv, hn⟩
     · obtain ⟨m1, rfl⟩ := hrl (by simpa [LSig.at] using hSP)
       cases m1 <;> simp [rmExpr, feval_rmA, fevalA] at hrs
-    · exact ih Bf env env' hΓ hTy fuel hfn (by simp only [fpToBvEnc, fevalA, feval_boolA, hsa])
-    · obtain ⟨hk, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn v hv
+    · exact ih Bf env env' hΓ hTy hρ fuel hfn (by simp only [fpToBvEnc, fevalA, feval_boolA, hsa])
+    · obtain ⟨hk, -⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn v hv
       cases hk; exact (hn _ _ _ rfl).elim
   case member a a' t t' e hok ha ht iha iht =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, N1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, N1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       split at hs
       · next sv hsv =>
         replace hsv := setA_ok hsv
-        obtain ⟨hks, sv', rs, -, -, -⟩ := (both n ht).1 Bf env env' hΓ hTy fuel hfn _ hsv
+        obtain ⟨hks, sv', rs, -, -, -⟩ := (both n ht).1 Bf env env' hΓ hTy hρ fuel hfn _ hsv
         obtain ⟨B, xs, rfl⟩ := has_setV (.inl hks)
         cases sv' <;> simp only [VK] at rs
         split at hs
@@ -3289,25 +3289,25 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
           cases hc
         · cases hs
       · next hst =>
-        obtain ⟨m, hm⟩ := iht Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
-          has_setV (.inl ((both n ht).1 Bf env env' hΓ hTy fuel hfn w hw).1)))
+        obtain ⟨m, hm⟩ := iht Bf env env' hΓ hTy hρ fuel hfn (setA_stuck hst (fun w hw =>
+          has_setV (.inl ((both n ht).1 Bf env env' hΓ hTy hρ fuel hfn w hw).1)))
         exact ⟨max (max fuel N1) m, fun f hf => by
           simp only [peelK, peel, fevalA, feval_setA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case memberM a a' t t' e hok ha ht iha iht =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, N1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, N1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       split at hs
       · next sv hsv =>
         replace hsv := setA_ok hsv
-        obtain ⟨hks, sv', rs, -, -, -⟩ := (both n ht).1 Bf env env' hΓ hTy fuel hfn _ hsv
+        obtain ⟨hks, sv', rs, -, -, -⟩ := (both n ht).1 Bf env env' hΓ hTy hρ fuel hfn _ hsv
         obtain ⟨B, xs, rfl⟩ := has_setV (.inr hks)
         cases sv' <;> simp only [VK] at rs
         cases hks with
@@ -3320,28 +3320,28 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
           cases hc
         · cases hs
       · next hst =>
-        obtain ⟨m, hm⟩ := iht Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
-          has_setV (.inr ((both n ht).1 Bf env env' hΓ hTy fuel hfn w hw).1)))
+        obtain ⟨m, hm⟩ := iht Bf env env' hΓ hTy hρ fuel hfn (setA_stuck hst (fun w hw =>
+          has_setV (.inr ((both n ht).1 Bf env env' hΓ hTy hρ fuel hfn w hw).1)))
         exact ⟨max (max fuel N1) m, fun f hf => by
           simp only [peelK, peel, fevalA, feval_setA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case setUnion a a' b b' e hok ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next sa hsa =>
       replace hsa := setA_ok hsa
-      obtain ⟨hka, va', ra, N1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn _ hsa
+      obtain ⟨hka, va', ra, N1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn _ hsa
       obtain ⟨A1, xs, rfl⟩ := has_setV (.inl hka)
       cases va' <;> simp only [VK] at ra
       split at hs
       · next sb hsb =>
         replace hsb := setA_ok hsb
-        obtain ⟨hkb, vb', rb, -, -, -⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn _ hsb
+        obtain ⟨hkb, vb', rb, -, -, -⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn _ hsb
         obtain ⟨B1, ys, rfl⟩ := has_setV (.inl hkb)
         cases vb' <;> simp only [VK] at rb
         split at hs
@@ -3352,29 +3352,29 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
           cases hop
         · cases hs
       · next hst =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
-          has_setV (.inl ((both n hb).1 Bf env env' hΓ hTy fuel hfn w hw).1)))
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn (setA_stuck hst (fun w hw =>
+          has_setV (.inl ((both n hb).1 Bf env env' hΓ hTy hρ fuel hfn w hw).1)))
         exact ⟨max (max fuel N1) m, fun f hf => by
           simp only [peelK, peel, fevalA, feval_setA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hst =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
-        has_setV (.inl ((both n ha).1 Bf env env' hΓ hTy fuel hfn w hw).1)))
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn (setA_stuck hst (fun w hw =>
+        has_setV (.inl ((both n ha).1 Bf env env' hΓ hTy hρ fuel hfn w hw).1)))
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, feval_setA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case setInter a a' b b' e hok ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next sa hsa =>
       replace hsa := setA_ok hsa
-      obtain ⟨hka, va', ra, N1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn _ hsa
+      obtain ⟨hka, va', ra, N1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn _ hsa
       obtain ⟨A1, xs, rfl⟩ := has_setV (.inl hka)
       cases va' <;> simp only [VK] at ra
       split at hs
       · next sb hsb =>
         replace hsb := setA_ok hsb
-        obtain ⟨hkb, vb', rb, -, -, -⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn _ hsb
+        obtain ⟨hkb, vb', rb, -, -, -⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn _ hsb
         obtain ⟨B1, ys, rfl⟩ := has_setV (.inl hkb)
         cases vb' <;> simp only [VK] at rb
         split at hs
@@ -3385,29 +3385,29 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
           cases hop
         · cases hs
       · next hst =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
-          has_setV (.inl ((both n hb).1 Bf env env' hΓ hTy fuel hfn w hw).1)))
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn (setA_stuck hst (fun w hw =>
+          has_setV (.inl ((both n hb).1 Bf env env' hΓ hTy hρ fuel hfn w hw).1)))
         exact ⟨max (max fuel N1) m, fun f hf => by
           simp only [peelK, peel, fevalA, feval_setA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hst =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
-        has_setV (.inl ((both n ha).1 Bf env env' hΓ hTy fuel hfn w hw).1)))
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn (setA_stuck hst (fun w hw =>
+        has_setV (.inl ((both n ha).1 Bf env env' hΓ hTy hρ fuel hfn w hw).1)))
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, feval_setA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case setDiff a a' b b' e hok ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next sa hsa =>
       replace hsa := setA_ok hsa
-      obtain ⟨hka, va', ra, N1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn _ hsa
+      obtain ⟨hka, va', ra, N1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn _ hsa
       obtain ⟨A1, xs, rfl⟩ := has_setV (.inl hka)
       cases va' <;> simp only [VK] at ra
       split at hs
       · next sb hsb =>
         replace hsb := setA_ok hsb
-        obtain ⟨hkb, vb', rb, -, -, -⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn _ hsb
+        obtain ⟨hkb, vb', rb, -, -, -⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn _ hsb
         obtain ⟨B1, ys, rfl⟩ := has_setV (.inl hkb)
         cases vb' <;> simp only [VK] at rb
         split at hs
@@ -3418,23 +3418,23 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
           cases hop
         · cases hs
       · next hst =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
-          has_setV (.inl ((both n hb).1 Bf env env' hΓ hTy fuel hfn w hw).1)))
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn (setA_stuck hst (fun w hw =>
+          has_setV (.inl ((both n hb).1 Bf env env' hΓ hTy hρ fuel hfn w hw).1)))
         exact ⟨max (max fuel N1) m, fun f hf => by
           simp only [peelK, peel, fevalA, feval_setA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hst =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
-        has_setV (.inl ((both n ha).1 Bf env env' hΓ hTy fuel hfn w hw).1)))
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn (setA_stuck hst (fun w hw =>
+        has_setV (.inl ((both n ha).1 Bf env env' hΓ hTy hρ fuel hfn w hw).1)))
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, feval_setA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case setUnionM a a' b b' e hok ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next sa hsa =>
       replace hsa := setA_ok hsa
-      obtain ⟨hka, va', ra, N1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn _ hsa
+      obtain ⟨hka, va', ra, N1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn _ hsa
       obtain ⟨A1, xs, rfl⟩ := has_setV (.inr hka)
       cases va' <;> simp only [VK] at ra
       cases hka with
@@ -3442,7 +3442,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       split at hs
       · next sb hsb =>
         replace hsb := setA_ok hsb
-        obtain ⟨hkb, vb', rb, -, -, -⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn _ hsb
+        obtain ⟨hkb, vb', rb, -, -, -⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn _ hsb
         obtain ⟨B1, ys, rfl⟩ := has_setV (.inr hkb)
         cases vb' <;> simp only [VK] at rb
         cases hkb with
@@ -3455,23 +3455,23 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
           cases hop
         · cases hs
       · next hst =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
-          has_setV (.inr ((both n hb).1 Bf env env' hΓ hTy fuel hfn w hw).1)))
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn (setA_stuck hst (fun w hw =>
+          has_setV (.inr ((both n hb).1 Bf env env' hΓ hTy hρ fuel hfn w hw).1)))
         exact ⟨max (max fuel N1) m, fun f hf => by
           simp only [peelK, peel, fevalA, feval_setA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hst =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
-        has_setV (.inr ((both n ha).1 Bf env env' hΓ hTy fuel hfn w hw).1)))
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn (setA_stuck hst (fun w hw =>
+        has_setV (.inr ((both n ha).1 Bf env env' hΓ hTy hρ fuel hfn w hw).1)))
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, feval_setA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case setInterM a a' b b' e hok ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next sa hsa =>
       replace hsa := setA_ok hsa
-      obtain ⟨hka, va', ra, N1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn _ hsa
+      obtain ⟨hka, va', ra, N1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn _ hsa
       obtain ⟨A1, xs, rfl⟩ := has_setV (.inr hka)
       cases va' <;> simp only [VK] at ra
       cases hka with
@@ -3479,7 +3479,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       split at hs
       · next sb hsb =>
         replace hsb := setA_ok hsb
-        obtain ⟨hkb, vb', rb, -, -, -⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn _ hsb
+        obtain ⟨hkb, vb', rb, -, -, -⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn _ hsb
         obtain ⟨B1, ys, rfl⟩ := has_setV (.inr hkb)
         cases vb' <;> simp only [VK] at rb
         cases hkb with
@@ -3492,23 +3492,23 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
           cases hop
         · cases hs
       · next hst =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
-          has_setV (.inr ((both n hb).1 Bf env env' hΓ hTy fuel hfn w hw).1)))
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn (setA_stuck hst (fun w hw =>
+          has_setV (.inr ((both n hb).1 Bf env env' hΓ hTy hρ fuel hfn w hw).1)))
         exact ⟨max (max fuel N1) m, fun f hf => by
           simp only [peelK, peel, fevalA, feval_setA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hst =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
-        has_setV (.inr ((both n ha).1 Bf env env' hΓ hTy fuel hfn w hw).1)))
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn (setA_stuck hst (fun w hw =>
+        has_setV (.inr ((both n ha).1 Bf env env' hΓ hTy hρ fuel hfn w hw).1)))
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, feval_setA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case setDiffM a a' b b' e hok ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next sa hsa =>
       replace hsa := setA_ok hsa
-      obtain ⟨hka, va', ra, N1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn _ hsa
+      obtain ⟨hka, va', ra, N1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn _ hsa
       obtain ⟨A1, xs, rfl⟩ := has_setV (.inr hka)
       cases va' <;> simp only [VK] at ra
       cases hka with
@@ -3516,7 +3516,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       split at hs
       · next sb hsb =>
         replace hsb := setA_ok hsb
-        obtain ⟨hkb, vb', rb, -, -, -⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn _ hsb
+        obtain ⟨hkb, vb', rb, -, -, -⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn _ hsb
         obtain ⟨B1, ys, rfl⟩ := has_setV (.inr hkb)
         cases vb' <;> simp only [VK] at rb
         cases hkb with
@@ -3529,23 +3529,23 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
           cases hop
         · cases hs
       · next hst =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
-          has_setV (.inr ((both n hb).1 Bf env env' hΓ hTy fuel hfn w hw).1)))
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn (setA_stuck hst (fun w hw =>
+          has_setV (.inr ((both n hb).1 Bf env env' hΓ hTy hρ fuel hfn w hw).1)))
         exact ⟨max (max fuel N1) m, fun f hf => by
           simp only [peelK, peel, fevalA, feval_setA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hst =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
-        has_setV (.inr ((both n ha).1 Bf env env' hΓ hTy fuel hfn w hw).1)))
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn (setA_stuck hst (fun w hw =>
+        has_setV (.inr ((both n ha).1 Bf env env' hΓ hTy hρ fuel hfn w hw).1)))
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, feval_setA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case subsetM a a' b b' e hok ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next sa hsa =>
       replace hsa := setA_ok hsa
-      obtain ⟨hka, va', ra, N1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn _ hsa
+      obtain ⟨hka, va', ra, N1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn _ hsa
       obtain ⟨A1, xs, rfl⟩ := has_setV (.inr hka)
       cases va' <;> simp only [VK] at ra
       cases hka with
@@ -3553,7 +3553,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       split at hs
       · next sb hsb =>
         replace hsb := setA_ok hsb
-        obtain ⟨hkb, vb', rb, -, -, -⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn _ hsb
+        obtain ⟨hkb, vb', rb, -, -, -⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn _ hsb
         obtain ⟨B1, ys, rfl⟩ := has_setV (.inr hkb)
         cases vb' <;> simp only [VK] at rb
         cases hkb with
@@ -3566,18 +3566,18 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
           cases hop
         · cases hs
       · next hst =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
-          has_setV (.inr ((both n hb).1 Bf env env' hΓ hTy fuel hfn w hw).1)))
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn (setA_stuck hst (fun w hw =>
+          has_setV (.inr ((both n hb).1 Bf env env' hΓ hTy hρ fuel hfn w hw).1)))
         exact ⟨max (max fuel N1) m, fun f hf => by
           simp only [peelK, peel, fevalA, feval_setA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hst =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
-        has_setV (.inr ((both n ha).1 Bf env env' hΓ hTy fuel hfn w hw).1)))
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn (setA_stuck hst (fun w hw =>
+        has_setV (.inr ((both n ha).1 Bf env env' hΓ hTy hρ fuel hfn w hw).1)))
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, feval_setA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case foldSet t t' es es1' es' e hok hf h hf' h1 h2 hnp ih =>
-    intro Bf env env' hΓ hTy fuel hfn hst
+    intro Bf env env' hΓ hTy hρ fuel hfn hst
     exfalso
     have hv := hnp (by simpa [LSig.at] using hSP)
     obtain ⟨es2, hs2, hmem⟩ := flat_setArgs hf
@@ -3599,15 +3599,15 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
     rw [hvs] at this
     cases this
   case setLet t b' es es' e ef xs ks k0 hok hs hef hx hl hlk hfr ha hb ihe iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hst
+    intro Bf env env' hΓ hTy hρ fuel hfn hst
     have hsl := set_stuck_list (D := fun v => ∃ v', VH S.kinds Cd S.ctors C e v v')
       (fun xs0 v hx0 hv => so_insert hO (hDom hok) hx0 hv) hs
       (fun x hx v hxv => by
-        obtain ⟨hkx, xv', rx, -⟩ := (both n (hef x hx)).1 Bf env env' hΓ hTy fuel hfn v hxv
+        obtain ⟨hkx, xv', rx, -⟩ := (both n (hef x hx)).1 Bf env env' hΓ hTy hρ fuel hfn v hxv
         exact ⟨_, lk_vh hkx rx⟩) hst
     cases env' with
     | Env tys' l' =>
-    obtain ⟨m, hm⟩ := iha Bf env _ hΓ hTy fuel hfn (tuple_stuck.mpr hsl)
+    obtain ⟨m, hm⟩ := iha Bf env _ hΓ hTy hρ fuel hfn (tuple_stuck.mpr hsl)
     have hne : es' ≠ [] := by
       intro h0
       subst h0
@@ -3622,15 +3622,15 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       simp only [peelK]; rw [hpl]
       exact lets_stuck hfr hl (tuple_stuck.mp (peelK_stuck (hm f hf)))⟩
   case eqSetM a a' b b' e hok ha hb iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, N1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, N1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       split at hs
       · next vb hvb =>
         exfalso
-        obtain ⟨hkb, vb', rb, -, -, -⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn vb hvb
+        obtain ⟨hkb, vb', rb, -, -, -⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn vb hvb
         obtain ⟨A1, xs, rfl⟩ := has_setV (.inr hka)
         obtain ⟨B1, ys, rfl⟩ := has_setV (.inr hkb)
         cases va' <;> simp only [VK] at ra
@@ -3650,105 +3650,105 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
           by_cases hb : b1 = true <;> simp [hb1, hb2, hb] at hop
         · cases hs
       · next hsb =>
-        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
+        obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hsb
         exact ⟨max (max fuel N1) m, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case addEmpty a a' T T' e hok ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA, feval_setA, feval_listA, set_insert_all] at hs
     split at hs
     · next va hva =>
-      obtain ⟨hka, va', ra, -, -, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨hka, va', ra, -, -, -⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
       obtain ⟨ys, hy, -⟩ := so_insert hO (fuel := fuel) (hDom hok) (xs := []) (by simp)
         ⟨_, lk_vh hka ra⟩
       simp [set_elems, hy] at hs
     · next hsa =>
-      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by
         simp only [peelK, peel, fevalA, feval_listA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case setAdd t t' a a' e hok ht ha iht iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next sv hsv =>
       replace hsv := setA_ok hsv
-      obtain ⟨hkt, tv', rt, N1, -, e1⟩ := (both n ht).1 Bf env env' hΓ hTy fuel hfn _ hsv
+      obtain ⟨hkt, tv', rt, N1, -, e1⟩ := (both n ht).1 Bf env env' hΓ hTy hρ fuel hfn _ hsv
       obtain ⟨A1, xs, rfl⟩ := has_setV (.inl hkt)
       cases tv' <;> simp only [VK] at rt
       split at hs
       · next va hva =>
-        obtain ⟨hka, va', ra, -, -, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+        obtain ⟨hka, va', ra, -, -, -⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
         obtain ⟨ys, hy, -⟩ := so_insert hO (fuel := fuel) (hDom hok) (pw_dom (set_vh hkt rt))
           ⟨_, lk_vh hka ra⟩
         simp [set_elems, hy] at hs
       · next hsa =>
-        obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+        obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
         exact ⟨max (max fuel N1) m, fun f hf => by
           simp only [peelK, peel, fevalA, feval_setA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hst =>
-      obtain ⟨m, hm⟩ := iht Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
-        has_setV (.inl ((both n ht).1 Bf env env' hΓ hTy fuel hfn w hw).1)))
+      obtain ⟨m, hm⟩ := iht Bf env env' hΓ hTy hρ fuel hfn (setA_stuck hst (fun w hw =>
+        has_setV (.inl ((both n ht).1 Bf env env' hΓ hTy hρ fuel hfn w hw).1)))
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, feval_setA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case setAddM t t' a a' e hok ht ha iht iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next sv hsv =>
       replace hsv := setA_ok hsv
-      obtain ⟨hkt, tv', rt, N1, -, e1⟩ := (both n ht).1 Bf env env' hΓ hTy fuel hfn _ hsv
+      obtain ⟨hkt, tv', rt, N1, -, e1⟩ := (both n ht).1 Bf env env' hΓ hTy hρ fuel hfn _ hsv
       obtain ⟨A1, xs, rfl⟩ := has_setV (.inr hkt)
       cases tv' <;> simp only [VK] at rt
       cases hkt with
       | mset hxt =>
       split at hs
       · next va hva =>
-        obtain ⟨hka, va', ra, -, -, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+        obtain ⟨hka, va', ra, -, -, -⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn va hva
         obtain ⟨ys, hy, -⟩ := so_insert hO (fuel := fuel) (hDom hok) (pm_dom (pm_vh hxt rt))
           ⟨_, lk_vh hka ra⟩
         simp [set_elems, hy] at hs
       · next hsa =>
-        obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+        obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
         exact ⟨max (max fuel N1) m, fun f hf => by
           simp only [peelK, peel, fevalA, feval_setA, e1 f (by omega), peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hst =>
-      obtain ⟨m, hm⟩ := iht Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
-        has_setV (.inr ((both n ht).1 Bf env env' hΓ hTy fuel hfn w hw).1)))
+      obtain ⟨m, hm⟩ := iht Bf env env' hΓ hTy hρ fuel hfn (setA_stuck hst (fun w hw =>
+        has_setV (.inr ((both n ht).1 Bf env env' hΓ hTy hρ fuel hfn w hw).1)))
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, feval_setA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case finiteSet es es' T T' e hok h ih =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next vs hvs =>
       obtain ⟨hks, t', rt, -, -, -⟩ :=
-        (both n h).1 Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
+        (both n h).1 Bf env env' hΓ hTy hρ fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
       obtain ⟨vs', rfl, hvks⟩ := vk_tuple_inv rt
       obtain ⟨zs, hz⟩ := so_insert_all hO (fuel := fuel) (hDom hok) (xs := []) (by simp)
         (pw_dom (ves_of_vks hks hvks))
       simp [hz] at hs
     · next hsl =>
-      obtain ⟨m, hm⟩ := ih Bf env env' hΓ hTy fuel hfn (tuple_stuck.mpr hsl)
+      obtain ⟨m, hm⟩ := ih Bf env env' hΓ hTy hρ fuel hfn (tuple_stuck.mpr hsl)
       exact ⟨m, fun f hf => by
         simp only [peelK, peel, fevalA, tuple_stuck.mp (peelK_stuck (hm f hf))]⟩
     · cases hs
   case mapApply m m' x x' kk w hok hm hx ihm ihx =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next mv hmv =>
-      obtain ⟨hkm, mv', rm, N1, -, e1⟩ := (both n hm).1 Bf env env' hΓ hTy fuel hfn _ hmv
+      obtain ⟨hkm, mv', rm, N1, -, e1⟩ := (both n hm).1 Bf env env' hΓ hTy hρ fuel hfn _ hmv
       split at hs
       · next xv hxv =>
-        obtain ⟨hkx, xv', rx, -, -, -⟩ := (both n hx).1 Bf env env' hΓ hTy fuel hfn xv hxv
+        obtain ⟨hkx, xv', rx, -, -, -⟩ := (both n hx).1 Bf env env' hΓ hTy hρ fuel hfn xv hxv
         obtain ⟨A0, B0, xs, d0, rfl⟩ : ∃ A0 B0 xs d0, mv = .MapV A0 B0 xs d0 := by
           cases hkm; exact ⟨_, _, _, _, rfl⟩
         cases hkm with
@@ -3758,23 +3758,23 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
           (pwe_dom (pwe_vh (fun a b hm => ⟨hmk a b hm, hmw a b hm⟩) rm.1))
         simp [hr] at hs
       · next hst =>
-        obtain ⟨m0, hm0⟩ := ihx Bf env env' hΓ hTy fuel hfn hst
+        obtain ⟨m0, hm0⟩ := ihx Bf env env' hΓ hTy hρ fuel hfn hst
         exact ⟨max (max fuel N1) m0, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm0 f (by omega))]⟩
       · cases hs
     · next hst =>
-      obtain ⟨m0, hm0⟩ := ihm Bf env env' hΓ hTy fuel hfn hst
+      obtain ⟨m0, hm0⟩ := ihm Bf env env' hΓ hTy hρ fuel hfn hst
       exact ⟨m0, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm0 f hf)]⟩
     · cases hs
   case mapUpdated m m' x x' y y' kk w hok hm hx hy ihm ihx ihy =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     split at hs
     · next mv hmv =>
-      obtain ⟨hkm, mv', rm, N1, -, e1⟩ := (both n hm).1 Bf env env' hΓ hTy fuel hfn _ hmv
+      obtain ⟨hkm, mv', rm, N1, -, e1⟩ := (both n hm).1 Bf env env' hΓ hTy hρ fuel hfn _ hmv
       split at hs
       · next xv hxv =>
-        obtain ⟨hkx, xv', rx, N2, -, e2⟩ := (both n hx).1 Bf env env' hΓ hTy fuel hfn xv hxv
+        obtain ⟨hkx, xv', rx, N2, -, e2⟩ := (both n hx).1 Bf env env' hΓ hTy hρ fuel hfn xv hxv
         split at hs
         · next yv hyv =>
           cases hkm with
@@ -3784,35 +3784,35 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
             (pwe_dom (pwe_vh (fun a b hm => ⟨hmk a b hm, hmw a b hm⟩) rm.1))
           simp [hz] at hs
         · next hst =>
-          obtain ⟨m0, hm0⟩ := ihy Bf env env' hΓ hTy fuel hfn hst
+          obtain ⟨m0, hm0⟩ := ihy Bf env env' hΓ hTy hρ fuel hfn hst
           exact ⟨max (max (max fuel N1) N2) m0, fun f hf => by
             simp only [peelK, peel, fevalA, e1 f (by omega), e2 f (by omega),
               peelK_stuck (hm0 f (by omega))]⟩
         · cases hs
       · next hst =>
-        obtain ⟨m0, hm0⟩ := ihx Bf env env' hΓ hTy fuel hfn hst
+        obtain ⟨m0, hm0⟩ := ihx Bf env env' hΓ hTy hρ fuel hfn hst
         exact ⟨max (max fuel N1) m0, fun f hf => by
           simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm0 f (by omega))]⟩
       · cases hs
     · next hst =>
-      obtain ⟨m0, hm0⟩ := ihm Bf env env' hΓ hTy fuel hfn hst
+      obtain ⟨m0, hm0⟩ := ihm Bf env env' hΓ hTy hρ fuel hfn hst
       exact ⟨m0, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm0 f hf)]⟩
     · cases hs
   case mapMerge t t' a a' b b' kk w g tps hg hkk hwk ht ha hb iht iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     have hok := EK.ok_of_key (E := S.eqSorts) hkk
     simp only [fevalA] at hs
     split at hs
     · next ks hks =>
       replace hks := setA_ok hks
-      obtain ⟨hkt, tv', rt, N1, -, e1⟩ := (both n ht).1 Bf env env' hΓ hTy fuel hfn _ hks
+      obtain ⟨hkt, tv', rt, N1, -, e1⟩ := (both n ht).1 Bf env env' hΓ hTy hρ fuel hfn _ hks
       split at hs
       · next m1 hm1 =>
-        obtain ⟨hk1, m1', r1, N2, -, e2⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn _ hm1
+        obtain ⟨hk1, m1', r1, N2, -, e2⟩ := (both n ha).1 Bf env env' hΓ hTy hρ fuel hfn _ hm1
         split at hs
         · next m2 hm2 =>
           exfalso
-          obtain ⟨hk2, m2', r2, -, -, -⟩ := (both n hb).1 Bf env env' hΓ hTy fuel hfn _ hm2
+          obtain ⟨hk2, m2', r2, -, -, -⟩ := (both n hb).1 Bf env env' hΓ hTy hρ fuel hfn _ hm2
           obtain ⟨A0, xs0, rfl⟩ := has_setV (.inl hkt)
           cases tv' <;> simp only [VK] at rt
           obtain ⟨A1, B1, xs1, d1, rfl⟩ : ∃ A1 B1 xs1 d1, m1 = .MapV A1 B1 xs1 d1 := by
@@ -3831,7 +3831,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
             (pwe_dom (pwe_vh (fun a b hm => ⟨h1k a b hm, h1w a b hm⟩) r1.1)) dks drest
           simp [set_elems, hrest, hzs] at hs
         · next hst =>
-          obtain ⟨m0, hm0⟩ := ihb Bf env env' hΓ hTy fuel hfn hst
+          obtain ⟨m0, hm0⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn hst
           obtain ⟨A0, xs0, rfl⟩ := has_setV (.inl hkt)
           cases tv' <;> simp only [VK] at rt
           exact ⟨max (max (max fuel N1) N2) m0, fun f hf => by
@@ -3839,7 +3839,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
               peelK_stuck (hm0 f (by omega))]⟩
         · cases hs
       · next hst =>
-        obtain ⟨m0, hm0⟩ := iha Bf env env' hΓ hTy fuel hfn hst
+        obtain ⟨m0, hm0⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hst
         obtain ⟨A0, xs0, rfl⟩ := has_setV (.inl hkt)
         cases tv' <;> simp only [VK] at rt
         exact ⟨max (max fuel N1) m0, fun f hf => by
@@ -3847,23 +3847,23 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
             peelK_stuck (hm0 f (by omega))]⟩
       · cases hs
     · next hst =>
-      obtain ⟨m0, hm0⟩ := iht Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
-        has_setV (.inl ((both n ht).1 Bf env env' hΓ hTy fuel hfn w hw).1)))
+      obtain ⟨m0, hm0⟩ := iht Bf env env' hΓ hTy hρ fuel hfn (setA_stuck hst (fun w hw =>
+        has_setV (.inl ((both n ht).1 Bf env env' hΓ hTy hρ fuel hfn w hw).1)))
       exact ⟨m0, fun f hf => by
         simp only [peelK, peel, fevalA, feval_listA, peelK_stuck (hm0 f hf)]⟩
     · cases hs
   case constMap d d' K V kk w g tps hg hd ihd =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA, feval_map_entriesA] at hs
     split at hs
     · cases hs
     · next hsd =>
-      obtain ⟨m0, hm0⟩ := ihd Bf env env' hΓ hTy fuel hfn hsd
+      obtain ⟨m0, hm0⟩ := ihd Bf env env' hΓ hTy hρ fuel hfn hsd
       exact ⟨m0, fun f hf => by
         simp only [peelK, peel, fevalA, feval_listA, peelK_stuck (hm0 f hf)]⟩
     · cases hs
   case finiteMapCons ps d x y m' x' y' K V kk w hok hm hx hy hdt ihm ihx ihy =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     have hdv : ∃ dv, fevalA A noGraph O Ps fuel env d = .Ok dv := by
       rcases hdt (by simpa [LSig.at] using hSP) with ht | ⟨c, tps, rfl, hc, hni⟩
       · obtain ⟨dv, h, -⟩ := total_ok (A := A) (G := noGraph) (O := O) (P := Ps) hΓ ht fuel
@@ -3882,19 +3882,19 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       rcases map_entries_append_stuck hst with hps | ⟨xs, hxs, hrest⟩
       · have hmS : fevalA A noGraph O Ps fuel env (.FiniteMap ps d K V) = .Stuck := by
           simp only [fevalA, hps]
-        obtain ⟨m0, hm0⟩ := ihm Bf env env' hΓ hTy fuel hfn hmS
+        obtain ⟨m0, hm0⟩ := ihm Bf env env' hΓ hTy hρ fuel hfn hmS
         exact ⟨m0, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm0 f hf)]⟩
       · have hmv : fevalA A noGraph O Ps fuel env (.FiniteMap ps d K V) =
             .Ok (.MapV (O.resolve (env_types env) K) (O.resolve (env_types env) V) xs dv) := by
           simp only [fevalA, hxs, hdv]
-        obtain ⟨hkm, mv', rm, N1, -, e1⟩ := (both n hm).1 Bf env env' hΓ hTy fuel hfn _ hmv
+        obtain ⟨hkm, mv', rm, N1, -, e1⟩ := (both n hm).1 Bf env env' hΓ hTy hρ fuel hfn _ hmv
         rcases hrest with hxs' | ⟨xv, hxv, hrest⟩
-        · obtain ⟨m0, hm0⟩ := ihx Bf env env' hΓ hTy fuel hfn hxs'
+        · obtain ⟨m0, hm0⟩ := ihx Bf env env' hΓ hTy hρ fuel hfn hxs'
           exact ⟨max (max fuel N1) m0, fun f hf => by
             simp only [peelK, peel, fevalA, e1 f (by omega), peelK_stuck (hm0 f (by omega))]⟩
-        · obtain ⟨hkx, xv', rx, N2, -, e2⟩ := (both n hx).1 Bf env env' hΓ hTy fuel hfn xv hxv
+        · obtain ⟨hkx, xv', rx, N2, -, e2⟩ := (both n hx).1 Bf env env' hΓ hTy hρ fuel hfn xv hxv
           rcases hrest with hys' | ⟨yv, hyv, hput⟩
-          · obtain ⟨m0, hm0⟩ := ihy Bf env env' hΓ hTy fuel hfn hys'
+          · obtain ⟨m0, hm0⟩ := ihy Bf env env' hΓ hTy hρ fuel hfn hys'
             exact ⟨max (max (max fuel N1) N2) m0, fun f hf => by
               simp only [peelK, peel, fevalA, e1 f (by omega), e2 f (by omega),
                 peelK_stuck (hm0 f (by omega))]⟩
@@ -3908,15 +3908,15 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
             cases hput
     · cases hs
   case finiteMapLet ps d b' K V kk kf ws z es' ks k0 hok hkf hx hl hlk hw hfr ha hb ihk iha ihb =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     have hsl := map_stuck_list (D := fun v => ∃ v', VH S.kinds Cd S.ctors C kk v v')
       (fun acc kv vv hacc hkv => so_map_put (hDom hok) hkv hacc)
       (fun x y hm v hxv => by
-        obtain ⟨hkx, xv', rx, -⟩ := (both n (hkf x y hm)).1 Bf env env' hΓ hTy fuel hfn v hxv
+        obtain ⟨hkx, xv', rx, -⟩ := (both n (hkf x y hm)).1 Bf env env' hΓ hTy hρ fuel hfn v hxv
         exact ⟨_, lk_vh hkx rx⟩) hs
     cases env' with
     | Env tys' l' =>
-    obtain ⟨m, hm⟩ := iha Bf env _ hΓ hTy fuel hfn (tuple_stuck.mpr hsl)
+    obtain ⟨m, hm⟩ := iha Bf env _ hΓ hTy hρ fuel hfn (tuple_stuck.mpr hsl)
     have hpl : peel (lets (ws ++ [z]) es' b') = lets (ws ++ [z]) es' b' := by
       obtain ⟨x0, xs0, hx0⟩ := List.exists_cons_of_ne_nil (by simp : ws ++ [z] ≠ [])
       obtain ⟨e0, es0, he0⟩ := List.exists_cons_of_ne_nil (show es' ≠ [] by
@@ -3927,7 +3927,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       exact lets_stuck hfr hl (tuple_stuck.mp (peelK_stuck (hm f hf)))⟩
   case adtInvLet c c' p fields B I J n0 ks k0 tps tps' es es' xs hc hv0 hx hl hlk hfr hI hi ha hk0
       hp ihi iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     obtain ⟨fns, cs, ss, is, eqm, ft, c0, s, s0, tpsS, eq, inv, tparams, hPs, hcs, hss, hfun⟩ :=
       hC.inv c p fields B hv0
     cases env' with
@@ -3936,7 +3936,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
     split at hs
     · next vs hvs =>
       obtain ⟨hks, t', rt, Ne2, -, e2⟩ :=
-        (both n ha).1 Bf env _ hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
+        (both n ha).1 Bf env _ hΓ hTy hρ fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
       obtain ⟨vs', rfl, hvks⟩ := vk_tuple_inv rt
       have hln := vks_length hvks
       have hvx : feval_listA A noGraph O Ps fuel (.Env (env_types env) (letEnv xs vs []))
@@ -3967,7 +3967,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         simp only [bind_all, Result.Ok.injEq] at hbs
         subst hbs
         replace hB := hI0 _ ((Inox.FMono.feval_mono_all hO (by omega : fuel - 1 ≤ fuel) _ _).ok hB)
-        obtain ⟨hkI, w', r1, Ne1, -, e1⟩ := (both n hi).1 Bf _ _ hE hTx fuel hfn _ hB
+        obtain ⟨hkI, w', r1, Ne1, -, e1⟩ := (both n hi).1 Bf _ _ hE hTx pathOk_nil fuel hfn _ hB
         rw [vr_prim r1 (by cases hkI; assumption)] at e1
         exact ⟨max (max fuel Ne1) Ne2, fun f hf => by
           simp only [peelK]; rw [peel_lets (by simp only [peel])]
@@ -3982,20 +3982,20 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         simp only [bind_all, Result.Ok.injEq] at hbs
         subst hbs
         replace hB := hI0 _ ((Inox.FMono.feval_mono_all hO (by omega : fuel - 1 ≤ fuel) _ _).stuck hB)
-        obtain ⟨m, hm⟩ := ihi Bf _ _ hE hTx fuel hfn hB
+        obtain ⟨m, hm⟩ := ihi Bf _ _ hE hTx pathOk_nil fuel hfn hB
         exact ⟨max (max fuel m) Ne2, fun f hf => by
           simp only [peelK]; rw [peel_lets (by simp only [peel])]
           rw [hlow f (by omega)]
           simp only [fevalA, feval_boolA, peelK_stuck (hm f (by omega))]⟩
       · cases hs
     · next hsl =>
-      obtain ⟨m, hm⟩ := iha Bf env _ hΓ hTy fuel hfn (tuple_stuck.mpr hsl)
+      obtain ⟨m, hm⟩ := iha Bf env _ hΓ hTy hρ fuel hfn (tuple_stuck.mpr hsl)
       exact ⟨m, fun f hf => by
         simp only [peelK]; rw [peel_lets (by simp only [peel])]
         exact lets_stuck hfr hl (tuple_stuck.mp (peelK_stuck (hm f hf)))⟩
     · cases hs
   case unintRefLet f c g r r' xs ys ks k0 tps' tpc es es' pred p' m hu hg hr ha hy hl hfr hp iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
     obtain ⟨gc, wc, hgc, hgcv, hUS⟩ := hUnS f c g hu
     cases env' with
     | Env tys' l' =>
@@ -4010,7 +4010,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         rw [← feval_unint hO hvsC]; exact hsC
       have hUS' := hUS fuel vs hu'
       obtain ⟨hHas, t', rt, Ne1, -, e1⟩ :=
-        (both n ha).1 Bf env _ hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
+        (both n ha).1 Bf env _ hΓ hTy hρ fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
       obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
       obtain ⟨gg, hgg, hggs⟩ := hUS' ks k0 vs' hg hHas hvrs
       refine ⟨max (max fuel Ne1) 1, fun f' hf' => ?_⟩
@@ -4029,7 +4029,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgg]
       simp only [hggs]
     · next hsl =>
-      obtain ⟨m0, hm⟩ := iha Bf env _ hΓ hTy fuel hfn (tuple_stuck.mpr hsl)
+      obtain ⟨m0, hm⟩ := iha Bf env _ hΓ hTy hρ fuel hfn (tuple_stuck.mpr hsl)
       exact ⟨m0, fun f' hf' => by
         simp only [peelK]; rw [peel_lets (by simp only [peel])]
         exact lets_stuck hfr hl (tuple_stuck.mp (peelK_stuck (hm f' hf')))⟩

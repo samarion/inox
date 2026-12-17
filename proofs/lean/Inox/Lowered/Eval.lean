@@ -2557,6 +2557,46 @@ theorem lamTy_types {S : LSig} {env env' : Env} (h : LamTy S env)
     (he : env_types env' = env_types env) : LamTy S env' := by
   rw [LamTy, he]; exact h
 
+/-- The conditions of the path `ρ` hold in the environment `env`: each evaluates to `true` in the
+program `Ps`, with some fuel. The lowering of a lambda checks its path (`LSig.lamOk`), which is what
+the termination of the lambda may rely on. -/
+def PathOk (O : Oracle) (Ps : Program) (ρ : List Expr) (env : Env) : Prop :=
+  ∀ c ∈ ρ, ∃ fuel, feval noGraph O Ps fuel env c = .Ok (.BoolV true)
+
+theorem pathOk_nil {O : Oracle} {Ps : Program} {env : Env} : PathOk O Ps [] env :=
+  fun _ h => by cases h
+
+theorem pathOk_cons {O : Oracle} {Ps : Program} {ρ : List Expr} {env : Env} {c : Expr}
+    (hc : ∃ fuel, feval noGraph O Ps fuel env c = .Ok (.BoolV true)) (h : PathOk O Ps ρ env) :
+    PathOk O Ps (c :: ρ) env := fun d hd => by
+  rcases List.mem_cons.mp hd with rfl | hd
+  · exact hc
+  · exact h d hd
+
+theorem pathOk_sub {O : Oracle} {Ps : Program} {ρ ρ' : List Expr} {env : Env}
+    (h : PathOk O Ps ρ' env) (hs : ρ ⊆ ρ') : PathOk O Ps ρ env := fun c hc => h c (hs hc)
+
+/-- The environment `env` of a closure of the lambda `λ ps. b` is captured from one, `env0`, where
+holds a path on which the signature accepts the lambda (`LSig.lamOk`). -/
+def LamPath (O : Oracle) (Ps : Program) (S : LSig) (ps : List Param) (b : Expr) (env : Env) : Prop :=
+  ∃ ρ env0, S.lamOk ρ ps b = true ∧ PathOk O Ps ρ env0 ∧ capture env0 (.Lambda ps b) = env
+
+/-- The conditions of a path that do not mention a variable hold where it is bound. -/
+theorem pathOk_bind {O : Oracle} {Ps : Program} {ρ : List Expr} {env : Env} {x : Id} {v : Value}
+    (h : PathOk O Ps ρ env) : PathOk O Ps (dropVars [x] ρ) (env_bind env x v) := by
+  intro c hc
+  simp only [dropVars, List.mem_filter, List.all_cons, List.all_nil, Bool.and_true,
+    Bool.not_eq_true'] at hc
+  obtain ⟨fuel, hf⟩ := h c hc.1
+  refine ⟨fuel, ?_⟩
+  cases env with
+  | Env tys vs =>
+    simp only [env_bind]
+    rw [Inox.FLocal.feval_local (e := c) (v2 := vs) (fun z hz => by
+      have hzx : z ≠ x := fun e => by subst e; rw [hc.2] at hz; cases hz
+      simp [lookup_var, hzx])]
+    exact hf
+
 /-- The lowering of `S.base` is sound: what it lowers an expression to has the value of the
 expression, with enough fuel. -/
 def BaseSound (G : Graph) (O : Oracle) (Ps P : Program) (C : Codes)

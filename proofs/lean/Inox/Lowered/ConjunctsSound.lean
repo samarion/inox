@@ -21,7 +21,7 @@ open Inox.Encoded (IsPrim FunIn)
 the expression of the input evaluates to. -/
 def LowSound (S : LSig) (Γ : Id → Option (Expr × LK)) (O : Oracle) (Ps : Program) (env : Env)
     (G : Graph) (P : Program) (env' : Env) : Prop :=
-  ∀ ρ e e', Lowers S ρ Γ e e' .any → ∀ fuel b, feval noGraph O Ps fuel env e = .Ok (.BoolV b) →
+  ∀ ρ e e', Lowers S ρ Γ e e' .any → PathOk O Ps ρ env → ∀ fuel b, feval noGraph O Ps fuel env e = .Ok (.BoolV b) →
     ∃ m : Int, ∀ f : Int, m ≤ f → feval G O P f env' e' = .Ok (.BoolV b)
 
 /-- What the truth of propositions takes of the lowering: a lowered proposition holds where the
@@ -30,7 +30,7 @@ environment of the arguments of a call and at the instance of its type arguments
 call does, with enough fuel. `lowers_truth` and `inline_truth` give it. -/
 def TruthSound (S : LSig) (Γ : Id → Option (Expr × LK)) (O : Oracle) (Ps : Program) (env : Env)
     (G : Graph) (P : Program) (env' : Env) : Prop :=
-  (∀ ρ e e', Lowers S ρ Γ e e' .any → Inox.FMono.propForm e = true →
+  (∀ ρ e e', Lowers S ρ Γ e e' .any → PathOk O Ps ρ env → Inox.FMono.propForm e = true →
     ∀ fuel, ftruth noGraph O Ps fuel env e = .Ok true →
       ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' e' = .Ok true) ∧
   (∀ f tps es ps body p' tparams, S.inl f = some (ps, body) → S.inlT f = some tparams →
@@ -321,7 +321,7 @@ theorem lowerForall_lowers {n : Nat} {ρ : List Expr} {Γ : Id → Option (Expr 
   · cases h
 
 private theorem lowerBool_true {n : Nat} {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {env env' : Env}
-    (hL : LowSound S Γ O Ps env G P env')
+    (hρ : PathOk O Ps ρ env) (hL : LowSound S Γ O Ps env G P env')
     (hbl : ∀ e, bl e = true → ∀ fuel, ftruth noGraph O Ps fuel env e = .Ok true →
       feval noGraph O Ps fuel env e = .Ok (.BoolV true))
     {e e' : Expr} (h : lowerBool S lc bl n ρ Γ e = some e') {fuel : Int}
@@ -330,7 +330,7 @@ private theorem lowerBool_true {n : Nat} {ρ : List Expr} {Γ : Id → Option (E
   unfold lowerBool at h
   split at h
   · next hb =>
-    exact hL _ _ _ (atK_lowers (fun _ _ h => lower_lowers n h) h) fuel true (hbl e hb fuel he)
+    exact hL _ _ _ (atK_lowers (fun _ _ h => lower_lowers n h) h) hρ fuel true (hbl e hb fuel he)
   · cases h
 
 private theorem propAssume_true_true (hO : O.Sound) {env' : Env} {q : Expr}
@@ -346,7 +346,7 @@ mutual
 /-- `lowerPropPos` produces an expression that evaluates to `true` when the input holds under
 `ftruth`, without requiring `FalseSound` / `NegIn`. -/
 theorem lowerPropPos_true (hO : O.Sound) {n : Nat} {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {env env' : Env}
-    (hL : LowSound S Γ O Ps env G P env') (hCS : TruthSound S Γ O Ps env G P env')
+    (hρ : PathOk O Ps ρ env) (hL : LowSound S Γ O Ps env G P env') (hCS : TruthSound S Γ O Ps env G P env')
     (hDS : DataTruthSound S M Γ O Ps env G P env') (hRS : RefTruthSound rf Γ O Ps env G P env')
     (hbl : ∀ e, bl e = true → ∀ fuel, ftruth noGraph O Ps fuel env e = .Ok true →
       feval noGraph O Ps fuel env e = .Ok (.BoolV true)) :
@@ -362,7 +362,7 @@ theorem lowerPropPos_true (hO : O.Sound) {n : Nat} {ρ : List Expr} {Γ : Id →
     rcases Option.or_eq_some_iff.mp hq with hq | ⟨-, hq⟩
     · rcases Option.or_eq_some_iff.mp hq with hq | ⟨-, hq⟩
       · exact propAssume_true_true hO
-          (hCS.1 [] _ _ (lowerForall_lowers hq) (by simp [Inox.FMono.propForm]) fuel he)
+          (hCS.1 [] _ _ (lowerForall_lowers hq) pathOk_nil (by simp [Inox.FMono.propForm]) fuel he)
       · unfold lowerForallD at hq
         split at hq
         · next hnr =>
@@ -388,20 +388,20 @@ theorem lowerPropPos_true (hO : O.Sound) {n : Nat} {ρ : List Expr} {Γ : Id →
         exact propAssume_true_true hO (hCS.2 f tps es ps (.Forall qs b) q tparams hf ht
           (tysAt_of hc.1) (by simp [Inox.FMono.propForm]) (lowerForall_lowers hq) fuel he)
       · cases h
-    · exact lowerBool_true hL hbl h he
+    · exact lowerBool_true hρ hL hbl h he
   | PropAnd es =>
     simp only [lowerPropPos] at h
     obtain ⟨es', hes', rfl⟩ := Option.map_eq_some_iff.mp h
     rw [ftruthA] at he
-    obtain ⟨m, hm⟩ := lowerPropPosList_true hO hL hCS hDS hRS hbl es hes' (ftruth_all_true he)
+    obtain ⟨m, hm⟩ := lowerPropPosList_true hO hρ hL hCS hDS hRS hbl es hes' (ftruth_all_true he)
     exact ⟨m, fun f hf => by rw [fevalA]; exact feval_and_true (hm f hf)⟩
   | Assume g p =>
     simp only [lowerPropPos, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq] at h
     obtain ⟨g', hg', p', hp', rfl⟩ := h
     obtain ⟨hg, fuelp, hp⟩ := ftruth_assume_inv he
-    obtain ⟨m1, h1⟩ := hL _ _ _ (atK_lowers (fun _ _ h => lower_lowers n h) hg') fuel true hg
-    obtain ⟨m2, h2⟩ := lowerPropPos_true hO hL hCS hDS hRS hbl p hp' hp
+    obtain ⟨m1, h1⟩ := hL _ _ _ (atK_lowers (fun _ _ h => lower_lowers n h) hg') hρ fuel true hg
+    obtain ⟨m2, h2⟩ := lowerPropPos_true hO (pathOk_cons ⟨fuel, hg⟩ hρ) hL hCS hDS hRS hbl p hp' hp
     refine ⟨max m1 m2, fun f hf => ?_⟩
     rw [fevalA]
     unfold feval_boolA
@@ -413,21 +413,21 @@ theorem lowerPropPos_true (hO : O.Sound) {n : Nat} {ρ : List Expr} {Γ : Id →
       Option.some.injEq] at h
     obtain ⟨g', hg', p', hp', rfl⟩ := h
     obtain ⟨⟨fuelg, hg⟩, fuelp, hp⟩ := ftruth_propAssume_inv hO he
-    obtain ⟨m1, h1⟩ := lowerPropPos_true hO hL hCS hDS hRS hbl g hg' hg
-    obtain ⟨m2, h2⟩ := lowerPropPos_true hO hL hCS hDS hRS hbl p hp' hp
+    obtain ⟨m1, h1⟩ := lowerPropPos_true hO hρ hL hCS hDS hRS hbl g hg' hg
+    obtain ⟨m2, h2⟩ := lowerPropPos_true hO hρ hL hCS hDS hRS hbl p hp' hp
     refine ⟨max m1 m2, fun f hf => ?_⟩
     rw [fevalA]
     unfold feval_boolA
     rw [h1 f (Int.max_le.mp hf).1]
     simp only [↓reduceDIte]
     exact h2 f (Int.max_le.mp hf).2
-  | _ => exact lowerBool_true hL hbl h he
+  | _ => exact lowerBool_true hρ hL hbl h he
 termination_by e => sizeOf e
 
 /-- `lowerPropPosList` evaluates every lowered (and flattened) conjunct to `true` when all input
 conjuncts hold under `ftruth`. -/
 theorem lowerPropPosList_true (hO : O.Sound) {n : Nat} {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {env env' : Env}
-    (hL : LowSound S Γ O Ps env G P env') (hCS : TruthSound S Γ O Ps env G P env')
+    (hρ : PathOk O Ps ρ env) (hL : LowSound S Γ O Ps env G P env') (hCS : TruthSound S Γ O Ps env G P env')
     (hDS : DataTruthSound S M Γ O Ps env G P env') (hRS : RefTruthSound rf Γ O Ps env G P env')
     (hbl : ∀ e, bl e = true → ∀ fuel, ftruth noGraph O Ps fuel env e = .Ok true →
       feval noGraph O Ps fuel env e = .Ok (.BoolV true)) :
@@ -442,8 +442,8 @@ theorem lowerPropPosList_true (hO : O.Sound) {n : Nat} {ρ : List Expr} {Γ : Id
     simp only [lowerPropPosList, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq] at h
     obtain ⟨e', he', es'', hes'', rfl⟩ := h
-    obtain ⟨m1, h1⟩ := lowerPropPos_true hO hL hCS hDS hRS hbl e he' (ht e (List.mem_cons_self ..))
-    obtain ⟨m2, h2⟩ := lowerPropPosList_true hO hL hCS hDS hRS hbl es hes''
+    obtain ⟨m1, h1⟩ := lowerPropPos_true hO hρ hL hCS hDS hRS hbl e he' (ht e (List.mem_cons_self ..))
+    obtain ⟨m2, h2⟩ := lowerPropPosList_true hO hρ hL hCS hDS hRS hbl es hes''
       (fun x hx => ht x (List.mem_cons_of_mem _ hx))
     refine ⟨max m1 m2, fun f hf x hx => ?_⟩
     rcases List.mem_append.mp hx with hx | hx
@@ -455,7 +455,7 @@ end
 /-- What the query has for an operand of a constraint is `true`, with enough fuel, where the
 operand holds. -/
 theorem lowerHolds_true (hO : O.Sound) {n : Nat} {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {env env' : Env}
-    (hL : LowSound S Γ O Ps env G P env') (hCS : TruthSound S Γ O Ps env G P env')
+    (hρ : PathOk O Ps ρ env) (hL : LowSound S Γ O Ps env G P env') (hCS : TruthSound S Γ O Ps env G P env')
     (hDS : DataTruthSound S M Γ O Ps env G P env') (hRS : RefTruthSound rf Γ O Ps env G P env')
     (hbl : ∀ e, bl e = true → ∀ fuel, ftruth noGraph O Ps fuel env e = .Ok true →
       feval noGraph O Ps fuel env e = .Ok (.BoolV true))
@@ -472,7 +472,7 @@ theorem lowerHolds_true (hO : O.Sound) {n : Nat} {ρ : List Expr} {Γ : Id → O
     rcases Option.or_eq_some_iff.mp hq with hq | ⟨-, hq⟩
     · rcases Option.or_eq_some_iff.mp hq with hq | ⟨-, hq⟩
       · exact propAssume_true_true hO
-          (hCS.1 [] _ _ (lowerForall_lowers hq) (by simp [Inox.FMono.propForm]) fuel he)
+          (hCS.1 [] _ _ (lowerForall_lowers hq) pathOk_nil (by simp [Inox.FMono.propForm]) fuel he)
       · unfold lowerForallD at hq
         split at hq
         · next hnr =>
@@ -497,7 +497,7 @@ theorem lowerHolds_true (hO : O.Sound) {n : Nat} {ρ : List Expr} {Γ : Id → O
         exact propAssume_true_true hO (hCS.2 f tps es ps (.Forall qs b) q tparams hf ht
           (tysAt_of hc.1) (by simp [Inox.FMono.propForm]) (lowerForall_lowers hq) fuel he)
       · cases h
-    · exact lowerBool_true hL hbl h he
+    · exact lowerBool_true hρ hL hbl h he
   · next qs b =>
     obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp h
     obtain ⟨m, hm⟩ := hFS.1 qs b b' (hX.1 qs b rfl) (atK_lowers (fun _ _ h => lower_lowers n h) hb')
@@ -516,16 +516,16 @@ theorem lowerHolds_true (hO : O.Sound) {n : Nat} {ρ : List Expr} {Γ : Id → O
           (ftruth_propNot_true he)
         exact ⟨m, fun f hf => feval_not_implies (hm f hf)⟩
       · cases h
-    · exact lowerBool_true hL hbl h he
-  · exact lowerPropPos_true hO hL hCS hDS hRS hbl (.PropAnd _) h he
-  · exact lowerPropPos_true hO hL hCS hDS hRS hbl (.Assume _ _) h he
-  · exact lowerPropPos_true hO hL hCS hDS hRS hbl (.PropAssume _ _) h he
-  · exact lowerBool_true hL hbl h he
+    · exact lowerBool_true hρ hL hbl h he
+  · exact lowerPropPos_true hO hρ hL hCS hDS hRS hbl (.PropAnd _) h he
+  · exact lowerPropPos_true hO hρ hL hCS hDS hRS hbl (.Assume _ _) h he
+  · exact lowerPropPos_true hO hρ hL hCS hDS hRS hbl (.PropAssume _ _) h he
+  · exact lowerBool_true hρ hL hbl h he
 
 /-- What the query has for a constraint is `true`, with enough fuel, where the constraint
 holds. -/
 theorem lowerProp_true (hO : O.Sound) {n : Nat} {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {env env' : Env}
-    (hL : LowSound S Γ O Ps env G P env') (hCS : TruthSound S Γ O Ps env G P env')
+    (hρ : PathOk O Ps ρ env) (hL : LowSound S Γ O Ps env G P env') (hCS : TruthSound S Γ O Ps env G P env')
     (hDS : DataTruthSound S M Γ O Ps env G P env') (hRS : RefTruthSound rf Γ O Ps env G P env')
     (hbl : ∀ e, bl e = true → ∀ fuel, ftruth noGraph O Ps fuel env e = .Ok true →
       feval noGraph O Ps fuel env e = .Ok (.BoolV true))
@@ -555,7 +555,7 @@ theorem lowerProp_true (hO : O.Sound) {n : Nat} {ρ : List Expr} {Γ : Id → Op
         simp only [lowerPropHoldsList, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
           Option.some.injEq] at h
         obtain ⟨a', ha', es'', hes'', rfl⟩ := h
-        obtain ⟨m1, h1⟩ := lowerHolds_true hO hL hCS hDS hRS hbl hFS (hn a (List.mem_cons_self ..)) ha'
+        obtain ⟨m1, h1⟩ := lowerHolds_true hO hρ hL hCS hDS hRS hbl hFS (hn a (List.mem_cons_self ..)) ha'
           (ht a (List.mem_cons_self ..))
         obtain ⟨m2, h2⟩ := ih hes'' (fun e he => ht e (List.mem_cons_of_mem _ he))
           fun e he => hn e (List.mem_cons_of_mem _ he)
@@ -565,7 +565,7 @@ theorem lowerProp_true (hO : O.Sound) {n : Nat} {ρ : List Expr} {Γ : Id → Op
         · exact h2 f (Int.max_le.mp hf).2 x hx
     obtain ⟨m, hm⟩ := key hes' hall fun e he => hX e (.inr ⟨_, rfl, he⟩)
     exact ⟨m, fun f hf => by rw [fevalA]; exact feval_and_true (hm f hf)⟩
-  · exact lowerHolds_true hO hL hCS hDS hRS hbl hFS (hX _ (.inl rfl)) h hc
+  · exact lowerHolds_true hO hρ hL hCS hDS hRS hbl hFS (hX _ (.inl rfl)) h hc
 
 /-- An assumption as Inox prints it is true where the assumption is. -/
 theorem asmOf_true {f : Int} {env : Env} {p : Expr}
@@ -620,7 +620,7 @@ theorem lowerAsms_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : E
     obtain ⟨p', hp', ps', hps', rfl⟩ := h
     have hlp := atK_lowers (fun _ _ h => lower_lowers n h) hp'
     obtain ⟨fuel, hf⟩ := hps p (List.mem_cons_self ..)
-    obtain ⟨m1, h1⟩ := hL _ _ _ hlp fuel true hf
+    obtain ⟨m1, h1⟩ := hL _ _ _ hlp pathOk_nil fuel true hf
     obtain ⟨m2, h2⟩ := lowerAsms_true hL hps' (fun q hq => hps q (List.mem_cons_of_mem _ hq))
     refine ⟨max m1 m2, fun f hf a ha => ?_⟩
     rcases List.mem_append.mp ha with ha | ha
@@ -649,7 +649,7 @@ theorem lowerC_eval (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × LK)} {
       Option.pure_def, Option.some.injEq] at h
     obtain ⟨c'', hc'', as, has, rfl⟩ := h
     obtain ⟨fuel, hf⟩ := hc c (by simp)
-    obtain ⟨m1, h1⟩ := lowerProp_true hO hL hCS hDS hRS hbl hFS (hX c (by simp)) hc'' hf
+    obtain ⟨m1, h1⟩ := lowerProp_true hO pathOk_nil hL hCS hDS hRS hbl hFS (hX c (by simp)) hc'' hf
     obtain ⟨m2, h2⟩ := lowerAsms_true hL has hcs
     exact ⟨max m1 m2, fun f hf => foldr_assume (h2 f (Int.max_le.mp hf).2) (h1 f (Int.max_le.mp hf).1)⟩
 
@@ -674,7 +674,7 @@ mutual
 /-- `lowerHoldsEx` evaluates to `true` when the input holds under `ftruth` and nested negated
 quantifiers/calls are recorded in `X` (`PropIn X e`). -/
 theorem lowerHoldsEx_true (hO : O.Sound) {n : Nat} {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {env env' : Env}
-    (hL : LowSound S Γ O Ps env G P env') (hCS : TruthSound S Γ O Ps env G P env')
+    (hρ : PathOk O Ps ρ env) (hL : LowSound S Γ O Ps env G P env') (hCS : TruthSound S Γ O Ps env G P env')
     (hDS : DataTruthSound S M Γ O Ps env G P env') (hRS : RefTruthSound rf Γ O Ps env G P env')
     (hbl : ∀ e, bl e = true → ∀ fuel, ftruth noGraph O Ps fuel env e = .Ok true →
       feval noGraph O Ps fuel env e = .Ok (.BoolV true))
@@ -692,7 +692,7 @@ theorem lowerHoldsEx_true (hO : O.Sound) {n : Nat} {ρ : List Expr} {Γ : Id →
     rcases Option.or_eq_some_iff.mp hq with hq | ⟨-, hq⟩
     · rcases Option.or_eq_some_iff.mp hq with hq | ⟨-, hq⟩
       · exact propAssume_true_true hO
-          (hCS.1 [] _ _ (lowerForall_lowers hq) (by simp [Inox.FMono.propForm]) fuel he)
+          (hCS.1 [] _ _ (lowerForall_lowers hq) pathOk_nil (by simp [Inox.FMono.propForm]) fuel he)
       · unfold lowerForallD at hq
         split at hq
         · next hnr =>
@@ -718,7 +718,7 @@ theorem lowerHoldsEx_true (hO : O.Sound) {n : Nat} {ρ : List Expr} {Γ : Id →
         exact propAssume_true_true hO (hCS.2 f tps es ps (.Forall qs b) q tparams hf ht
           (tysAt_of hc.1) (by simp [Inox.FMono.propForm]) (lowerForall_lowers hq) fuel he)
       · cases h
-    · exact lowerBool_true hL hbl h he
+    · exact lowerBool_true hρ hL hbl h he
   | PropNot a =>
     cases a with
     | Forall qs b =>
@@ -743,14 +743,14 @@ theorem lowerHoldsEx_true (hO : O.Sound) {n : Nat} {ρ : List Expr} {Γ : Id →
             (ftruth_propNot_true he)
           exact ⟨m, fun f hf => feval_not_implies (hm f hf)⟩
         · cases h
-      · exact lowerBool_true hL hbl h he
-    | _ => exact lowerBool_true hL hbl h he
+      · exact lowerBool_true hρ hL hbl h he
+    | _ => exact lowerBool_true hρ hL hbl h he
   | PropAnd es =>
     simp only [PropIn] at hX
     simp only [lowerHoldsEx] at h
     obtain ⟨es', hes', rfl⟩ := Option.map_eq_some_iff.mp h
     rw [ftruthA] at he
-    obtain ⟨m, hm⟩ := lowerPropExList_true hO hL hCS hDS hRS hbl hFS es hX hes' (ftruth_all_true he)
+    obtain ⟨m, hm⟩ := lowerPropExList_true hO hρ hL hCS hDS hRS hbl hFS es hX hes' (ftruth_all_true he)
     exact ⟨m, fun f hf => by rw [fevalA]; exact feval_and_true (hm f hf)⟩
   | Assume g p =>
     simp only [PropIn] at hX
@@ -758,8 +758,8 @@ theorem lowerHoldsEx_true (hO : O.Sound) {n : Nat} {ρ : List Expr} {Γ : Id →
       Option.some.injEq] at h
     obtain ⟨g', hg', p', hp', rfl⟩ := h
     obtain ⟨hg, fuelp, hp⟩ := ftruth_assume_inv he
-    obtain ⟨m1, h1⟩ := hL _ _ _ (atK_lowers (fun _ _ h => lower_lowers n h) hg') fuel true hg
-    obtain ⟨m2, h2⟩ := lowerHoldsEx_true hO hL hCS hDS hRS hbl hFS p hX hp' hp
+    obtain ⟨m1, h1⟩ := hL _ _ _ (atK_lowers (fun _ _ h => lower_lowers n h) hg') hρ fuel true hg
+    obtain ⟨m2, h2⟩ := lowerHoldsEx_true hO (pathOk_cons ⟨fuel, hg⟩ hρ) hL hCS hDS hRS hbl hFS p hX hp' hp
     refine ⟨max m1 m2, fun f hf => ?_⟩
     rw [fevalA]
     unfold feval_boolA
@@ -772,21 +772,21 @@ theorem lowerHoldsEx_true (hO : O.Sound) {n : Nat} {ρ : List Expr} {Γ : Id →
       Option.some.injEq] at h
     obtain ⟨g', hg', p', hp', rfl⟩ := h
     obtain ⟨⟨fuelg, hg⟩, fuelp, hp⟩ := ftruth_propAssume_inv hO he
-    obtain ⟨m1, h1⟩ := lowerHoldsEx_true hO hL hCS hDS hRS hbl hFS g hX.1 hg' hg
-    obtain ⟨m2, h2⟩ := lowerHoldsEx_true hO hL hCS hDS hRS hbl hFS p hX.2 hp' hp
+    obtain ⟨m1, h1⟩ := lowerHoldsEx_true hO hρ hL hCS hDS hRS hbl hFS g hX.1 hg' hg
+    obtain ⟨m2, h2⟩ := lowerHoldsEx_true hO hρ hL hCS hDS hRS hbl hFS p hX.2 hp' hp
     refine ⟨max m1 m2, fun f hf => ?_⟩
     rw [fevalA]
     unfold feval_boolA
     rw [h1 f (Int.max_le.mp hf).1]
     simp only [↓reduceDIte]
     exact h2 f (Int.max_le.mp hf).2
-  | _ => exact lowerBool_true hL hbl h he
+  | _ => exact lowerBool_true hρ hL hbl h he
 termination_by e => sizeOf e
 
 /-- `lowerPropExList` evaluates every lowered (and flattened) conjunct to `true` when all input
 conjuncts hold under `ftruth` and satisfy `PropIn X`. -/
 theorem lowerPropExList_true (hO : O.Sound) {n : Nat} {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {env env' : Env}
-    (hL : LowSound S Γ O Ps env G P env') (hCS : TruthSound S Γ O Ps env G P env')
+    (hρ : PathOk O Ps ρ env) (hL : LowSound S Γ O Ps env G P env') (hCS : TruthSound S Γ O Ps env G P env')
     (hDS : DataTruthSound S M Γ O Ps env G P env') (hRS : RefTruthSound rf Γ O Ps env G P env')
     (hbl : ∀ e, bl e = true → ∀ fuel, ftruth noGraph O Ps fuel env e = .Ok true →
       feval noGraph O Ps fuel env e = .Ok (.BoolV true))
@@ -803,9 +803,9 @@ theorem lowerPropExList_true (hO : O.Sound) {n : Nat} {ρ : List Expr} {Γ : Id 
     simp only [lowerPropExList, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq] at h
     obtain ⟨e', he', es'', hes'', rfl⟩ := h
-    obtain ⟨m1, h1⟩ := lowerHoldsEx_true hO hL hCS hDS hRS hbl hFS e
+    obtain ⟨m1, h1⟩ := lowerHoldsEx_true hO hρ hL hCS hDS hRS hbl hFS e
       (hX e (List.mem_cons_self ..)) he' (ht e (List.mem_cons_self ..))
-    obtain ⟨m2, h2⟩ := lowerPropExList_true hO hL hCS hDS hRS hbl hFS es
+    obtain ⟨m2, h2⟩ := lowerPropExList_true hO hρ hL hCS hDS hRS hbl hFS es
       (fun x hx => hX x (List.mem_cons_of_mem _ hx)) hes''
       (fun x hx => ht x (List.mem_cons_of_mem _ hx))
     refine ⟨max m1 m2, fun f hf x hx => ?_⟩
@@ -818,7 +818,7 @@ end
 /-- `lowerPropEx` evaluates to `true`, with enough fuel, when the constraint holds and satisfies
 `PropIn X`. -/
 theorem lowerPropEx_true (hO : O.Sound) {n : Nat} {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {env env' : Env}
-    (hL : LowSound S Γ O Ps env G P env') (hCS : TruthSound S Γ O Ps env G P env')
+    (hρ : PathOk O Ps ρ env) (hL : LowSound S Γ O Ps env G P env') (hCS : TruthSound S Γ O Ps env G P env')
     (hDS : DataTruthSound S M Γ O Ps env G P env') (hRS : RefTruthSound rf Γ O Ps env G P env')
     (hbl : ∀ e, bl e = true → ∀ fuel, ftruth noGraph O Ps fuel env e = .Ok true →
       feval noGraph O Ps fuel env e = .Ok (.BoolV true))
@@ -827,7 +827,7 @@ theorem lowerPropEx_true (hO : O.Sound) {n : Nat} {ρ : List Expr} {Γ : Id → 
     (h : lowerPropEx S lc M rf bn bl wx n ρ Γ c = some c') {fuel : Int}
     (hc : ftruth noGraph O Ps fuel env c = .Ok true) :
     ∃ m : Int, ∀ f : Int, m ≤ f → feval G O P f env' c' = .Ok (.BoolV true) :=
-  lowerHoldsEx_true hO hL hCS hDS hRS hbl hFS c hX h hc
+  lowerHoldsEx_true hO hρ hL hCS hDS hRS hbl hFS c hX h hc
 
 /-- `lowerCEx` evaluates to `true`, with enough fuel, where the first constraint holds (with
 `PropIn X`) and the typings and remaining constraints are true. -/
@@ -850,7 +850,7 @@ theorem lowerCEx_eval (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × LK)}
       Option.pure_def, Option.some.injEq] at h
     obtain ⟨c'', hc'', as, has, rfl⟩ := h
     obtain ⟨fuel, hf⟩ := hc c (by simp)
-    obtain ⟨m1, h1⟩ := lowerPropEx_true hO hL hCS hDS hRS hbl hFS (hX c (by simp)) hc'' hf
+    obtain ⟨m1, h1⟩ := lowerPropEx_true hO pathOk_nil hL hCS hDS hRS hbl hFS (hX c (by simp)) hc'' hf
     obtain ⟨m2, h2⟩ := lowerAsms_true hL has hcs
     exact ⟨max m1 m2, fun f hf => foldr_assume (h2 f (Int.max_le.mp hf).2) (h1 f (Int.max_le.mp hf).1)⟩
 
@@ -886,7 +886,7 @@ theorem lowSound_of_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
+      env_types env = [] → capture env (.Lambda ps b) = env → LamPath O Ps S ps b env →
         (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
         lookup_var (env_vars env) p.1 = .Ok w) →
       ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i) (S.lamArgs c) vs →
@@ -894,7 +894,7 @@ theorem lowSound_of_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
         B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
         ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
     (hLamC : ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
+      env_types env = [] → capture env (.Lambda ps b) = env → LamPath O Ps S ps b env →
       ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
           LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
       Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, C j = some B ∧
@@ -911,9 +911,9 @@ theorem lowSound_of_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
     {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env}
     (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env') (hTy : TyOk O Θ env ∧ LamTy S env) :
     LowSound (S.at Θ) Γ O Ps env G P env' := by
-  intro _ e e' h fuel b hv
+  intro _ e e' h hρ fuel b hv
   obtain ⟨_, v', hvk, B', _, hf⟩ := lowers_eval hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge
-    hBase hNT hPS fuel.toNat h B env env' hΓ hTy fuel (Int.self_le_toNat fuel) _ hv
+    hBase hNT hPS fuel.toNat h B env env' hΓ hTy hρ fuel (Int.self_le_toNat fuel) _ hv
   have : v' = .BoolV b := vr_prim (K := S.ctors) (C := C) hvk rfl
   subst this
   exact ⟨max fuel B', fun f hm => hf f hm⟩
@@ -935,7 +935,7 @@ theorem truthSound_of_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) 
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
+      env_types env = [] → capture env (.Lambda ps b) = env → LamPath O Ps S ps b env →
         (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
         lookup_var (env_vars env) p.1 = .Ok w) →
       ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i) (S.lamArgs c) vs →
@@ -943,7 +943,7 @@ theorem truthSound_of_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) 
         B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
         ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
     (hLamC : ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
+      env_types env = [] → capture env (.Lambda ps b) = env → LamPath O Ps S ps b env →
       ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
           LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
       Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, C j = some B ∧
@@ -961,11 +961,11 @@ theorem truthSound_of_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) 
     (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env') (hTy : TyOk O S.tenv env ∧ LamTy S env) :
     TruthSound S Γ O Ps env G P env' := by
   have hS : S.at S.tenv = S := by cases S; rfl
-  refine ⟨fun _ e e' h hp _ hr => ?_, fun _ _ _ _ _ _ _ hf ht hθ hp h _ hr =>
+  refine ⟨fun _ e e' h hρ hp _ hr => ?_, fun _ _ _ _ _ _ _ hf ht hθ hp h _ hr =>
     inline_truth hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hf ht hθ hp h hΓ hTy hr⟩
   rw [← hS] at h
   exact lowers_truth hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS (Θ := S.tenv)
-    (by simpa [propK, hp] using h) hΓ hTy hr
+    (by simpa [propK, hp] using h) hΓ hTy hρ hr
 end
 
 end Inox.Lowered

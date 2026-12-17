@@ -2630,10 +2630,10 @@ private theorem baseSound_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
   refine Inox.Lowered.base_sound hO hTW (hLp0 ▸ rfuns_intended hlink) (hLp0 ▸ ctors_intended hlink)
     (linkIntendedGraph_rfun_none O hlink hfn hlc)
     (hApp_intended hO hRsp hTW hDisp hDom) hFun.unints_eval hFun.unintsT_eval
-    (fun c ps b h n caps hl => by
-      have := hFun.lams_eval (linkProgram R r L0) c ps b h n caps hl
+    (fun c ps b h n caps hl env ht hc _ => by
+      have := hFun.lams_eval (linkProgram R r L0) c ps b h n caps hl env ht hc
       exact this)
-    (hLamC_intended hO hDisp hLamsC hFun) hInl (noTP_intended hfnT)
+    (fun c ps b h hl env ht hc _ => hLamC_intended hO hDisp hLamsC hFun c ps b h hl env ht hc) hInl (noTP_intended hfnT)
     (partialOk_intended hO hRsp hTW hDisp hDom hFun)
 
 private theorem upOk_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
@@ -4564,7 +4564,7 @@ private theorem invLow_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
       (by simpa only [linkProgram] using hF)
       (by simpa only [linkProgram] using hC)
       hGf hApp hFun.unints_eval hFun.unintsT_eval
-      (by simpa only [linkProgram] using hLam') hLamC inl_intended hRef
+      (fun c ps b h n caps hl env ht hc _ => by simpa only [linkProgram] using hLam' c ps b h n caps hl env ht hc) (fun c ps b h hl env ht hc _ => hLamC c ps b h hl env ht hc) inl_intended hRef
       (by simpa only [linkProgram] using hMerge')
       (fun hne => by simpa only [linkProgram] using hBase' hne)
       hNT (partialOk_intended hO hRsp hTW hDisp (.inl hDom') hFun) rfl (Inox.Bridge.sigOk_of_check hD hFo hsigChk)
@@ -5770,7 +5770,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
     have hnone := linkIntendedGraph_fun_none hlink hfn hlc f g0 ks k hf
     Inox.Lowered.intendedGraph_eq_none hnone.1 hnone.2.1 hnone.2.2
   have hApp := hApp_intended hO hRsp hTW hDisp (.inl hDom')
-  have hLam : ∀ c ps b h n caps, (L.sig R).lams c = some (ps, b, h, n, caps) → ∀ env,
+  have hLam0 : ∀ c ps b h n caps, (L.sig R).lams c = some (ps, b, h, n, caps) → ∀ env,
       Inox.Semantics.env_types env = [] → Inox.Semantics.capture env (.Lambda ps b) = env →
       (∀ p ∈ caps, ∃ w fuel, fcall (linkIntendedGraph O R L) O
           (linkProgram R r L0) fuel p.2 [] [] [] = .Ok w ∧
@@ -5784,7 +5784,11 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
             (Inox.Semantics.param_ids ps').Nodup ∧ (Inox.Semantics.param_ids ps').length = n ∧
             ∃ gc, linkIntendedGraph O R L c = some gc ∧ gc vs = .Ok (Inox.Lowered.mkClo h ps' j) :=
     fun c ps b h n caps hl => hFun.lams_eval (linkProgram R r L0) c ps b h n caps hl
-  have hLamC := hLamC_intended hO hDisp hLamsC hFun
+  have hLamC0 := hLamC_intended hO hDisp hLamsC hFun
+  have hLam := fun c ps b h n caps hl env ht hc (_ : LamPath O R.program (L.sig R) ps b env) =>
+    hLam0 c ps b h n caps hl env ht hc
+  have hLamC := fun c ps b h hl env ht hc (_ : LamPath O R.program (L.sig R) ps b env) =>
+    hLamC0 c ps b h hl env ht hc
   have hRef := urefs_intended hO hTW hit hL.held hL.unints hL.ψ hUr
   have hMerge := mapsOk_intended hO hTW hlink hfnTL hfn hL hLp0
   have hBase : (L.sig R).urefs ≠ [] → Inox.Lowered.BaseSound (linkIntendedGraph O R L) O R.program
@@ -5838,10 +5842,10 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
     · exact hFin e he
   have hLow : Inox.Lowered.LowSound (L.sig R) (L.ctx R) O R.program (.Env [] bs)
       (linkIntendedGraph O R L) (linkProgram R r L0) (.Env [] bs') := by
-    intro _ e e' h fuel b hv
+    intro _ e e' h hρ fuel b hv
     obtain ⟨-, v', hvk, B', -, hev⟩ := Inox.Lowered.lowers_eval0 hO hTW hF hC hGf hApp
       hFun.unints_eval hFun.unintsT_eval hLam hLamC inl_intended hRef hMerge hBase hNT (partialOk_intended hO hRsp hTW hDisp (.inl hDom') hFun) rfl
-      fuel.toNat h _ _ _ hEnv (.inl rfl) fuel (Int.self_le_toNat fuel) _ hv
+      fuel.toNat h _ _ _ hEnv (.inl rfl) fuel (Int.self_le_toNat fuel) _ hv hρ
     rw [show v' = .BoolV b from Inox.Lowered.vr_bool hvk] at hev
     exact ⟨max fuel B', hev⟩
   have hCS := Inox.Lowered.truthSound_of_truth hO hTW hF hC hGf hApp hFun.unints_eval
