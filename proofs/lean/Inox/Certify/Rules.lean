@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Rules.Theorem
 import Inox.Rules.Typed
+import Inox.Rules.CxVacuous
 import Inox.Rules.LamExtract
 import Inox.Rules.Complete
 import Inox.Rules.CycleBlock
@@ -38,7 +39,7 @@ open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Model Inox.Semantics Inox.Bridg
 intended model (`Inox.Rules.no_agreeing_model_of_rulesI`). -/
 def rulesICheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   (L.refinements R).isEmpty && Inox.Rules.intendedCheck r && witFlag R r L &&
-    (r.skolems.isEmpty || Inox.Justified.cxCheck R r L) && r.facts.all (Inox.Rules.coveredI r)
+    (r.skolems.isEmpty || Inox.Justified.cxCheck R r L || Inox.Justified.cxVacCheck r) && r.facts.all (Inox.Rules.coveredI r)
 
 theorem rulesICheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     rulesICheck { R with interps := is } r L = rulesICheck R r L := by
@@ -165,13 +166,17 @@ theorem no_input_solution_rulesI_at {O : Oracle} (sound : LogosSound) (hO : O.So
         (qh_conds (SolutionQ.qh (feval_of_truth_q hO hty hS_sig hP hq0 hEnv) hn) p hp)⟩
   have hcx : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
-      model_wf M → Inox.Justified.CxOk r M := by
-    rcases hsk with hnil | hcxChk
-    · intro M _ _ c k q ψ hm
+      model_wf M →
+      (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) →
+      Inox.Justified.CxOk r M := by
+    rcases hsk with (hnil | hcxChk) | hvac
+    · intro M _ _ _ c k q ψ hm
       rw [hnil] at hm
       cases hm
-    · intro M hM hwf
+    · intro M hM hwf _
       exact Inox.Justified.cxOk_of_free hty hcxChk (hSS bs hbs).1 hwf hM.1
+    · intro M _ hwf hb
+      exact Inox.Justified.cxOk_of_vac hty hwf hvac hb
   have hpw : linkProgram R r L = programWithR (dataOf r) [] r.equations
       (freeDefs (freeSigs r) (freeBodies R r L)) .NoFunctionEquality := by
     simp only [linkProgram, hRfNil]
@@ -404,7 +409,7 @@ typed query variables, `extraRulesB`, `bodyInstNI`, `openJunctionB`, `enablesEqB
 `equalityI`. -/
 def rulesITCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   Inox.Rules.intendedCheck r && witFlag R r L &&
-    (r.skolems.isEmpty || Inox.Justified.cxCheck R r L) &&
+    (r.skolems.isEmpty || Inox.Justified.cxCheck R r L || Inox.Justified.cxVacCheck r) &&
     r.facts.all (coveredITExt r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty
       (appRefsOf R r L))
 
@@ -412,7 +417,7 @@ def rulesITCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
 nested sets of refined integers of the input (`Inox.Rules.no_agreeing_model_of_rulesITN`). -/
 def rulesITSetCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   Inox.Rules.intendedCheck r && witFlag R r L &&
-    (r.skolems.isEmpty || Inox.Justified.cxCheck R r L) &&
+    (r.skolems.isEmpty || Inox.Justified.cxCheck R r L || Inox.Justified.cxVacCheck r) &&
     r.facts.all (coveredITExtSet R r L)
 
 theorem rulesITCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
@@ -435,7 +440,8 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
     {r : TermSteps} (hsrc : sourceCheck r = true)
     {R : InputRead} (L : Link) (hplain : plainCheck r = true)
     (hin : Inox.Rules.intendedCheck r = true) (hwit : witFlag R r L = true)
-    (hsk : r.skolems = [] ∨ Inox.Justified.cxCheck R r L = true)
+    (hsk : (r.skolems = [] ∨ Inox.Justified.cxCheck R r L = true) ∨
+      Inox.Justified.cxVacCheck r = true)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) [Inox.Bridge.FunTyping]
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
@@ -464,7 +470,9 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
         asmC G O (linkProgram R r L) (Env.Env [] bs) [.Param x T] b = some true) →
       (∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
-        model_wf M → Inox.Justified.CxOk r M) →
+        model_wf M →
+        (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) →
+        Inox.Justified.CxOk r M) →
       WitsV G O (linkProgram R r L) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r →
       (∀ q ∈ queryEv r, (∃ q', QTy (dataOf r) (sigsR r)
@@ -583,13 +591,17 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
         (qh_conds (SolutionQ.qh (feval_of_truth_q hO hty hS_sig hP hq0 hEnv) hn) p hp)⟩
   have hcx : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
-      model_wf M → Inox.Justified.CxOk r M := by
-    rcases hsk with hnil | hcxChk
-    · intro M _ _ c k q ψ hm
+      model_wf M →
+      (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) →
+      Inox.Justified.CxOk r M := by
+    rcases hsk with (hnil | hcxChk) | hvac
+    · intro M _ _ _ c k q ψ hm
       rw [hnil] at hm
       cases hm
-    · intro M hM hwf
+    · intro M hM hwf _
       exact Inox.Justified.cxOk_of_free hty hcxChk (hSS bs hbs).1 hwf hM.1
+    · intro M _ hwf hb
+      exact Inox.Justified.cxOk_of_vac hty hwf hvac hb
   have hnd : (Inox.Rules.targetsOf r.fresh).Nodup := by
     simp only [Inox.Rules.intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin
     exact hin.1
@@ -1172,7 +1184,7 @@ def coveredITExtLam (R : InputRead) (r : TermSteps) (L : Link) (withUnfold : Boo
 function-body (`BodyLam`) lambda rules, gating `lamUnfoldB` (`AppInj`) on `withUnfold`. -/
 def rulesITLamCheck (R : InputRead) (r : TermSteps) (L : Link) (withUnfold : Bool) : Bool :=
   Inox.Rules.intendedCheck r && witFlag R r L &&
-    (r.skolems.isEmpty || Inox.Justified.cxCheck R r L) &&
+    (r.skolems.isEmpty || Inox.Justified.cxCheck R r L || Inox.Justified.cxVacCheck r) &&
     r.facts.all (coveredITExtLam R r L withUnfold)
 
 private theorem list_any_congr₂' {α : Type _} {f g : α → Bool} :
