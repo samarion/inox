@@ -541,7 +541,7 @@ theorem typed_fun (hO : O.Sound) {f : Value} {As : List Ty} {B : Ty} (hAs : ∀ 
   case ClosureV ps b env =>
     refine ⟨by
       simp only [ptypes]
-      rw [h.1.1, env_types, resolve_all_base hO _ hAs, erase_all_base hAs],
+      rw [h.2.1.1, env_types, resolve_all_base hO _ hAs, erase_all_base hAs],
       fun vs hvs a ⟨n, hn⟩ => ?_⟩
     exact (has_type_base hO hB noEnv noEnv a).2 (apply_has_type hO hw h0 hvs hn)
 
