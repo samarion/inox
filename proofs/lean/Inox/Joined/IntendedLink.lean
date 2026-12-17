@@ -2505,7 +2505,7 @@ private theorem baseSound_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
     (fun c ps b h n caps hl => by
       have := hFun.lams_eval (linkProgram R r L0) c ps b h n caps hl
       exact this)
-    (hLamC_intended hO hDisp hLamsC hFun) hInl (noTP_intended hfnT)
+    (hLamC_intended hO hDisp hLamsC hFun) hInl (noTP_intended hfnT) (fun h => nomatch h)
 
 private theorem upOk_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
     {qOk : Inox.Semantics.Expr → Bool} {R : InputRead} {r : Inox.TermSteps} {L0 L : Link}
@@ -2543,10 +2543,11 @@ private theorem upOk_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
       data := fun v' s Ts s' E E' hm hE ht => by
         have hc := List.all_eq_true.mp hdl _ hm
         simp only [Bool.and_eq_true] at hc
-        exact up_typed (C := Inox.Lowered.classCodes)
+        obtain ⟨a1, a2, a3⟩ := up_typed (C := Inox.Lowered.classCodes)
           (Cd := Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L))
           hO hTW hTQ hdl (sizeOf v' + 1) v' (Nat.lt_succ_self _) s Ts s' E E' Ts hm
           (by rw [hE]; exact Inox.Joined.resolve_argTys hO [] hc.1.1) ht
+        exact ⟨a1, a2, a3, .inl rfl⟩
       wrap := fun v' a c s' E' hw ht => by
         simp only [Link.sig] at hw
         cases hτ : L.τ.lookup a with
@@ -2571,10 +2572,11 @@ private theorem upOk_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
         cases T with
         | ADTType s Ts =>
           simp only [Bool.and_eq_true] at hc
-          exact up_guarded (C := Inox.Lowered.classCodes)
+          obtain ⟨a1, a2, a3⟩ := up_guarded (C := Inox.Lowered.classCodes)
             (Cd := Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L))
             hO hTW hTQ hdl hA hG (sizeOf v' + 1) v' (Nat.lt_succ_self _) s Ts g s' E E' Ts hm
             (by rw [hE]; exact Inox.Joined.resolve_argTys hO [] hc.1.1.1.1) ht hex
+          exact ⟨a1, a2, a3, .inl rfl⟩
         | _ => simp at hc }
 
 private theorem dispG_hasV_of_noDataApp {O : Inox.Semantics.Oracle}
@@ -4435,12 +4437,12 @@ private theorem invLow_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
       (by simpa only [linkProgram] using hF)
       (by simpa only [linkProgram] using hC)
       hGf hApp hFun.unints_eval hFun.unintsT_eval
-      (by simpa only [linkProgram] using hLam') hLamC inl_intended hRef
+      (by simpa only [linkProgram, Inox.Lowered.codesAt_plain (CT := Inox.Lowered.DCodes.all) rfl] using hLam') hLamC inl_intended hRef
       (by simpa only [linkProgram] using hMerge')
       (fun hne => by simpa only [linkProgram] using hBase' hne)
-      hNT rfl (Inox.Bridge.sigOk_of_check hD hFo hsigChk)
+      hNT (fun h => nomatch h) rfl (Inox.Bridge.sigOk_of_check hD hFo hsigChk)
       (by simpa only [linkProgram] using hEq') hLink.dataMap
-      hRC' (fun _ => classCodes_hit)
+      hRC' (fun _ => classCodes_hit) (fun _ _ _ _ => .inl rfl)
       (fun _ _ _ hd hta ht => dsorts_has hO hTW hd (by simpa using hta.symm) rfl ht)
   rwa [← hLp0, ← hInvEq] at hInv
 
@@ -4523,7 +4525,8 @@ private theorem intended_env {O : Inox.Semantics.Oracle} {G : Inox.Semantics.Gra
         simp only at heq0
         subst y1
         obtain ⟨v, hv1, hv2, hgy⟩ := hg x T y hT hpre
-        obtain ⟨hh, hvk⟩ := sm_env (cdT := Inox.Classes.classCodeT) (τs := L.τs) (M := L.μ) hDH hk0
+        obtain ⟨hh, hvk⟩ := sm_env (cdT := Inox.Classes.classCodeT) (τs := L.τs) (M := L.μ) (CT := Inox.Lowered.DCodes.all) hDH
+          (fun _ _ _ _ => .inl rfl) hk0
           (typed_of_sm hv2 (Option.isSome_iff_exists.mpr ⟨_, hk0⟩))
         have hlv : Inox.Semantics.lookup_var bs' y =
             .Ok (lowerQ R.ctors R.sorts Inox.Classes.classCodeT (L.sig R).ctors L.τ L.τs (L.elemData R) L.μ T v) := by
@@ -5651,7 +5654,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
       | FunctionType As W' => exact absurd rfl (hWF As W')
       | _ => trivial) ht⟩
   have hW : ∀ e ∈ Link.exs R, ∀ p ∈ witsC O R.program (L.wg R) L.ω (.Env [] bs) e,
-      WitL (L.sig R).ctors Inox.Lowered.classCodes (.Env [] bs') p := by
+      WitL (L.sig R).ctors Inox.Lowered.classCodes (.Env [] bs') p (L.wg R) L.ω := by
     intro e he p hp
     have hpA : p ∈ AW := List.mem_flatMap.mpr ⟨e, he, hp⟩
     obtain ⟨T, hT, hwv⟩ := hAWty p hpA
@@ -5665,7 +5668,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
     have hc := List.all_eq_true.mp hL.γt (p.1, Tq) hy1
     simp only [hpre, lookup_nodup hL.wNodup hT] at hc
     exact ⟨_, by simpa only [Inox.Semantics.env_vars] using hl,
-      (awit_vh hO hTW hL.dataMap hRCw classCodes_hit hwv hc).1⟩
+      (awit_vh hO hTW hL.dataMap hRCw classCodes_hit hwv hc).1, .inl rfl⟩
   have hσ := hσ_intended (L0 := L0) hO hTW hlink hDisp hLamsC hfnTL hfn hFun hCode hRCw
     (fun x T hx => bind_lookup_typed R.vars vs bs hbs hvsI x T hx) hAWty hAWnone hLcFree bs' hl'
   have hLS : ∀ e', (∃ B' : ℤ, ∀ f, B' ≤ f → feval (linkIntendedGraph O R L) O
@@ -5686,7 +5689,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
       (linkIntendedGraph O R L) (linkProgram R r L0) (.Env [] bs') := by
     intro e e' h fuel b hv
     obtain ⟨-, v', hvk, B', -, hev⟩ := Inox.Lowered.lowers_eval0 hO hTW hF hC hGf hApp
-      hFun.unints_eval hFun.unintsT_eval hLam hLamC inl_intended hRef hMerge hBase hNT rfl
+      hFun.unints_eval hFun.unintsT_eval hLam hLamC inl_intended hRef hMerge hBase hNT (fun h => nomatch h) rfl
       fuel.toNat h _ _ _ hEnv (.inl rfl) fuel (Int.self_le_toNat fuel) _ hv
     rw [show v' = .BoolV b from Inox.Lowered.vr_bool hvk] at hev
     exact ⟨max fuel B', hev⟩
@@ -5699,9 +5702,9 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
     fun e he _ hf0 => Inox.FMono.ftruth_bool hf0 fun v hv =>
       boolExpr_eval hO he (Inox.Truth.feval_sound_guarded hO hTW hv)
   have hFS := falseSound_of hO hTW hF hC hGf hApp hFun.unints_eval hFun.unintsT_eval
-    hLam hLamC inl_intended hRef hMerge hBase hNT rfl hCgW (X := Link.exs R) rfl hEnv hW
+    hLam hLamC inl_intended hRef hMerge hBase hNT (fun h => nomatch h) rfl hCgW (X := Link.exs R) rfl hEnv hW
   have hDS := dataTruthSound_of hO hTW hF hC hGf hApp hFun.unints_eval hFun.unintsT_eval
-    hLam hLamC inl_intended hRef hMerge hBase hNT rfl
+    hLam hLamC inl_intended hRef hMerge hBase hNT (fun h => nomatch h) rfl
     (upOk_sub hUp (M' := lowM R r L) fun m hm => by
       unfold lowM at hm
       rw [← hLp0] at hm
@@ -5712,7 +5715,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
   have hRS : ∀ {lc n}, RefTruthSound (lowerForallR (L.sig R) lc n) (L.ctx R) O
       R.program (.Env [] bs) (linkIntendedGraph O R L) (linkProgram R r L0) (.Env [] bs') :=
     fun {_ _} => refTruthSound_of hO hTW hF hC hGf hApp hFun.unints_eval hFun.unintsT_eval
-      hLam hLamC inl_intended hRef hMerge hBase hNT rfl hEnv
+      hLam hLamC inl_intended hRef hMerge hBase hNT (fun h => nomatch h) rfl hEnv
   have hSol : ∀ q' ∈ Inox.Bridge.queryOf r.tuples (Inox.Bridge.appIds r) r.query,
       ∃ N : ℤ, ftruth (linkIntendedGraph O R L) O (linkProgram R r L0) N
         (.Env [] bs') q' = .Ok true ∨
