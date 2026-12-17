@@ -4129,7 +4129,11 @@ a program are well-founded is a matter of termination, which no check
 decides, so Inox checks nothing, and the proofs assume of `Admissible` the one
 property that its users establish.
 
-The property is that the reads of assumptions are well-founded in an
+An admissible program type checks, with the types erased of their
+refinements, as Inox's type checker reads them: the closures that a
+quantifier over a function type ranges over then apply their arguments only
+as their types allow, which is what relates them across encodings. The other
+property is that the reads of assumptions are well-founded in an
 admissible program: deciding whether a proposition that an assumption assumes
 holds, by evaluating it, the bodies of its quantifiers on the values of their
 types, and the closures that it applies, never leads back to the same
