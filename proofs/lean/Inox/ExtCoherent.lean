@@ -264,7 +264,8 @@ theorem Oracle.extVariant_respects (hR : O.Respects) : O.extVariant.Respects := 
     fun P env p => Oracle.extVariant_answer (q := .assumption_holds P env p) (by simp [Question.IsExt])
   have hf : ∀ P env p, O.extVariant.assumption_fails P env p = O.assumption_fails P env p :=
     fun P env p => Oracle.extVariant_answer (q := .assumption_fails P env p) (by simp [Question.IsExt])
-  refine ⟨hR.value_eq, hR.set_contains, hR.subset, hR.bag_get, hR.map_get, fun P env p env2 q => ?_⟩
+  refine ⟨hR.value_eq, hR.set_contains, hR.subset, hR.bag_get, hR.map_get, fun P env p env2 q => ?_,
+    hR.admits⟩
   have := hR.assumption P env p env2 q
   simp only [respects_assumption] at this ⊢
   rw [hh, hh, hf, hf]

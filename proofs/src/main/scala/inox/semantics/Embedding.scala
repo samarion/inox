@@ -413,7 +413,7 @@ object Embedding {
     }
     /** Every closure is taken to be admissible: the evaluator decides no question that only an
       * inadmissible closure would make undetermined. */
-    def admissible(P: S.Program, v: S.Value): Boolean = true
+    def admits(P: S.Program, v: S.Value): Boolean = true
 
     def assumption_holds(P: S.Program, env: S.Env, prop: S.Expr): Boolean = holds(P, env, prop)
     def assumption_fails(P: S.Program, env: S.Env, prop: S.Expr): Boolean = fails(P, env, prop)

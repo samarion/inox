@@ -68,8 +68,8 @@ theorem typed_apply {P : Program} {env : Env} {f : Value} {As : List Ty} {B : Ty
   have hfw := hO.wf_function_has_type hw ht
   have hf : O.function_has_type P env (.ClosureV ps b cenv) As B = true := by
     have ht' := ht
-    rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at ht'
-    exact ht'.1.2
+    rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at ht'
+    exact ht'.2.1.2
   refine ⟨hO.wf_apply_result hfw hf hvs ha, ?_⟩
   have e := hO.function_has_type _ _ _ _ _ hfw
   rw [e] at hf
@@ -85,8 +85,8 @@ theorem _root_.Inox.Semantics.Oracle.Sound.wf_pi_has_type {P : Program} {env : E
     (h : O.has_type P env (.ClosureV qs body cenv) (.PiType ps B) = true) :
     O.WF (.pi_has_type P env (.ClosureV qs body cenv) ps B) := by
   have h' := h
-  rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
-  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2, h])
+  rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at h'
+  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1, h'.2.1.1, h'.2.1.2, h'.2.2, h])
 
 open Classical in
 /-- The typing of the result of a function value of a dependent type applied to arguments of its
@@ -128,8 +128,8 @@ theorem typed_apply_pi {P : Program} {env : Env} {f : Value} {ps : List Param} {
   have hfw := hO.wf_pi_has_type hw ht
   have hf : O.pi_has_type P env (.ClosureV qs b cenv) ps B = true := by
     have ht' := ht
-    rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at ht'
-    exact ht'.1.2
+    rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at ht'
+    exact ht'.2.1.2
   refine ⟨hO.wf_apply_pi_result hfw hf hvs hbs ha, ?_⟩
   have e := hO.pi_has_type _ _ _ _ _ hfw
   rw [e] at hf

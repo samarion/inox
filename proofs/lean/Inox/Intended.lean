@@ -790,6 +790,7 @@ def mkOracle (C : Program → Int → Id → List Ty → List Value → Result V
   resolve := resolveT
   resolve_params := resolveP
   resolve_all := resolveA
+  admits := fun _ _ => true
   has_type := fun _ _ _ _ => false
   holds := fun _ _ _ => false
   assumption_holds := fun _ _ _ => false
@@ -1213,7 +1214,8 @@ theorem baseCall_resp : ∀ (N : Nat) (j : Int), j.toNat = N → ∀ P f tps vs 
           ih (Min.min m (j - 1)).toNat (hlt m) _ rfl P f tps vs ws h).2.2.2.1,
         fun P m => (mk_respects_at _ P m fun f tps vs ws h =>
           ih (Min.min m (j - 1)).toNat (hlt m) _ rfl P f tps vs ws h).2.2.2.2,
-        fun _ _ _ _ _ => mk_respects_assumption _ _ _ _ _ _⟩
+        fun _ _ _ _ _ => mk_respects_assumption _ _ _ _ _ _,
+        fun _ _ _ => by simp [respects_admits, clamped, mkOracle]⟩
     have hA : (clamped (j - 1)).AgreeTo Oracle.base (j - 1) :=
       mk_agree fun P m hm => by funext f tps vs; simp only [Int.min_eq_left hm]
     have e : ∀ vs, baseCall P j f tps vs = call (clamped (j - 1)) P false j f tps [] vs := fun vs => by
@@ -1230,7 +1232,8 @@ theorem Oracle.base_respects : Oracle.base.Respects :=
   have h := fun P j => mk_respects_at baseCall P j (baseCall_resp _ j rfl P)
   ⟨fun P j => (h P j).1, fun P j => (h P j).2.1, fun P j => (h P j).2.2.1,
     fun P j => (h P j).2.2.2.1, fun P j => (h P j).2.2.2.2,
-    fun _ _ _ _ _ => mk_respects_assumption _ _ _ _ _ _⟩
+    fun _ _ _ _ _ => mk_respects_assumption _ _ _ _ _ _,
+    fun _ _ _ => by simp [respects_admits, Oracle.base, mkOracle]⟩
 
 /-! ## The oracle of the semantics -/
 
@@ -1450,9 +1453,10 @@ end Intended
 
 open Intended
 
-/-- An oracle that gives the functions that aren't questions as the semantics defines them is the
-oracle of the semantics with answers to the questions. -/
-theorem Oracle.SoundRest.eq_base {O : Oracle} (hO : O.SoundRest) :
+/-- An oracle that gives the functions that aren't questions as the semantics defines them, and
+admits the closures that the oracle of the semantics admits, is the oracle of the semantics with
+answers to the questions. -/
+theorem Oracle.SoundRest.eq_base {O : Oracle} (hO : O.SoundRest) (ha : O.admits = Oracle.base.admits) :
     O = Oracle.base.withAnswers O.answer := by
   have hv := fun P j => soundRest_value_eq hO _ j rfl P
   have hl := soundRest_lists hO
@@ -1461,6 +1465,7 @@ theorem Oracle.SoundRest.eq_base {O : Oracle} (hO : O.SoundRest) :
   have hrp := soundRest_resolve_params_eq hO
   cases O
   simp only [Oracle.withAnswers, Oracle.mk.injEq]
+  simp only at ha
   refine ⟨funext fun P => funext fun j => hv P j,
     funext fun P => funext fun j => (hl P j).1.trans (congrArg valuesEq (hv P j)),
     funext fun P => funext fun j => (hl P j).2.1.trans (congrArg contains (hv P j)),
@@ -1470,7 +1475,7 @@ theorem Oracle.SoundRest.eq_base {O : Oracle} (hO : O.SoundRest) :
     funext fun P => funext fun j => (hl P j).2.2.2.2.2.1.trans (congrArg mapGet (hv P j)),
     funext fun P => funext fun j => (hl P j).2.2.2.2.2.2.trans (congrArg sameEntries (hv P j)),
     hr, hrp, hra, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ha⟩
 
 namespace Intended
 

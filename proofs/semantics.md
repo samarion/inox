@@ -4073,7 +4073,9 @@ satisfies them where the definitions have one solution, as these never tell
 equivalent values apart; where they have several, as for a refinement that
 quantifies over itself, they keep those that don't either. Guarded evaluation
 asks whether the assumptions of propositions hold, so one of them is about
-these questions; it asks nothing of the types, so none of them is about types.
+these questions; it asks nothing of the types, so none of them is about types. The closures that the users of the
+semantics admit as values of function types are also admitted alike when they
+are equivalent.
 
 ```inox-sem
 (define (equiv-result (r (Result Value)) (s (Result Value))) Bool
@@ -4109,13 +4111,19 @@ these questions; it asks nothing of the types, so none of them is about types.
   (or (not (equiv-value (PropV p env) (PropV q env2)))
     (and (= (assumption-holds P env p) (assumption-holds P env2 q))
       (= (assumption-fails P env p) (assumption-fails P env2 q)))))
+
+;; equivalent closures are admitted alike, as nothing tells them apart
+(define (respects-admits (P Program) (v Value) (w Value)) Bool
+  (or (not (equiv-value v w)) (= (admits P v) (admits P w))))
 ```
 
 ## Admissible programs
 
 `admissible P v` says that the closure `v` may be a value of a function type
-in `P`. It is the closure of a program `Q` that `P` merged with `Q` is
-admissible, for a predicate `Admissible` on programs that their merging keeps.
+in `P`. A closure that returns a literal is, so that every function type has
+values. The others are those that `admits P v` admits: the closures of the
+programs `Q` such that `P` merged with `Q` is admissible, for a predicate
+`Admissible` on programs that their merging keeps.
 The semantics declares it and leaves it to its users: whether the questions of
 a program are well-founded is a matter of termination, which no check
 decides, so Inox checks nothing, and the proofs assume of `Admissible` the one
@@ -4156,8 +4164,23 @@ quantifier over a type of functions in an assumed proposition read as a call
 of every function.
 
 ```inox-sem
-;; whether the closure `v` may be a value of a type of functions in `P`
-(declare (admissible (P Program) (v Value)) Bool)
+;; whether the closure `v` may be a value of a type of functions in `P`: a
+;; closure that returns a literal reads no assumption, whatever its program,
+;; and the others are those that the users of the semantics admit
+(define (admissible (P Program) (v Value)) Bool
+  (match v
+    ((ClosureV _ body _) (or (literal-expr body) (admits P v)))
+    (_ false)))
+
+(define (literal-expr (e Expr)) Bool
+  (match e
+    ((IntegerLiteral _) true)
+    ((BooleanLiteral _) true)
+    ((UnitLiteral) true)
+    (_ false)))
+
+;; the closures of the programs that, merged with `P`, are admissible
+(declare (admits (P Program) (v Value)) Bool)
 ```
 
 ## The language of the blocks
