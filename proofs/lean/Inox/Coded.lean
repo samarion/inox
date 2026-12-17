@@ -80,8 +80,8 @@ the programs where the dispatcher of the same parameters is: the coding that mak
 values and arguments that are the same values of Logos have a value at once, which `AppSig` asks
 of the dispatcher, is the condition of `FailSig`. -/
 theorem failSig_of_appSig {G : Graph} {O : Oracle} {P : Program} {D : List Data} {s : Sig}
-    {B : Ty} (hA : AppSig G O P D { s with app := true, ret := B })
-    (hret : s.ret = .BooleanType) (happ : s.app = false) : FailSig G O P D s := by
+    {B : Ty} (hA : AppSig G O P lvl D { s with app := true, ret := B })
+    (hret : s.ret = .BooleanType) (happ : s.app = false) : FailSig G O P lvl D s := by
   obtain ⟨-, hg, hno, -, hcong, -⟩ := hA
   refine ⟨hret, hg, hno, happ, fun f vs f' vs' hvs hvs' he hnf hf' => hnf fun n a ha => ?_⟩
   obtain ⟨m, v', hv', -⟩ := hcong n f vs a f' vs' hvs hvs' he ha
@@ -91,9 +91,9 @@ theorem failSig_of_appSig {G : Graph} {O : Oracle} {P : Program} {D : List Data}
 functions of the failures of the applications whose dispatchers would be. -/
 theorem freeOk_of_coded {G : Graph} {O : Oracle} {P : Program} {D : List Data}
     {S U : List Sig}
-    (h : ∀ s ∈ U, (s.fail = false ∧ AppSig G O P D s) ∨
+    (h : ∀ s ∈ U, (s.fail = false ∧ AppSig G O P lvl D s) ∨
       (s.fail = true ∧ s.app = false ∧ s.ret = .BooleanType ∧
-        ∃ B, AppSig G O P D { s with app := true, ret := B }))
+        ∃ B, AppSig G O P lvl D { s with app := true, ret := B }))
     (hOr : ∀ s ∈ U, s.ord = false) :
     FreeOk G O P D S U := by
   refine ⟨fun s hs => ?_, fun s hs hf => ?_, ordOk_of_none hOr⟩
@@ -129,7 +129,7 @@ theorem freeOk_of_codedSigs {O : Oracle} {P : Program} {D : List Data} {S U : Li
       s.params.map Prod.snd = .FunctionType As B :: As → s.ret = B →
       (∀ T ∈ As, baseB T = true) → baseB B = true →
       (match P with | .Program fs _ _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd) →
-      AppSig noGraph O P D s) :
+      AppSig noGraph O P lvl D s) :
     FreeOk noGraph O P D S U := by
   refine freeOk_of_coded (fun s hs => ?_)
     (fun s hs => (codedSig_spec (List.all_eq_true.mp hc s hs)).1)
@@ -161,12 +161,12 @@ theorem no_solution_of_reached_classes {O : Oracle} (sound : LogosSound) (hO : O
     (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
     (htrust : r.TrustedHold) (hsrc : sourceCheck r = true) {Rf : List Refinement}
     (hreached : reachedCheckR r Rf = true) (hcoded : (freeSigs r).all (codedSig (dataOf r)) = true) :
-    letI := oracleTyping O (programWithR (dataOf r) Rf r.equations [] .NoFunctionEquality)
+    letI := oracleTyping O (programWithR (dataOf r) Rf r.equations [] .NoFunctionEquality) lvl
     letI := FunCodes.classes
     ∀ vs, ¬ Solution noGraph O (programWithR (dataOf r) Rf r.equations [] .NoFunctionEquality)
       (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       (queryOf r.tuples (appIds r) r.query) vs := by
-  letI := oracleTyping O (programWithR (dataOf r) Rf r.equations [] .NoFunctionEquality)
+  letI := oracleTyping O (programWithR (dataOf r) Rf r.equations [] .NoFunctionEquality) lvl
   letI := FunCodes.classes
   refine no_solution_of_reachedR (G := noGraph) (fe := .NoFunctionEquality) (extra := [])
     sound hO hTW hty hAccept hr hcheck htrust hsrc hreached (fun _ _ => rfl)
@@ -189,13 +189,13 @@ theorem no_solution_of_reached_ext {O : Oracle} (sound : LogosSound) (hO : O.Sou
     (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
     (htrust : r.TrustedHold) (hsrc : sourceCheck r = true) {Rf : List Refinement}
     (hreached : reachedCheckR r Rf = true) (hcoded : (freeSigs r).all (codedSig (dataOf r)) = true) :
-    letI := oracleTyping O (programWithR (dataOf r) Rf r.equations [] .ExtensionalEquality)
-    letI := extCodes O (programWithR (dataOf r) Rf r.equations [] .ExtensionalEquality)
+    letI := oracleTyping O (programWithR (dataOf r) Rf r.equations [] .ExtensionalEquality) lvl
+    letI := extCodes O (programWithR (dataOf r) lvl Rf r.equations [] .ExtensionalEquality)
     ∀ vs, ¬ Solution noGraph O (programWithR (dataOf r) Rf r.equations [] .ExtensionalEquality)
       (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       (queryOf r.tuples (appIds r) r.query) vs := by
-  letI := oracleTyping O (programWithR (dataOf r) Rf r.equations [] .ExtensionalEquality)
-  letI := extCodes O (programWithR (dataOf r) Rf r.equations [] .ExtensionalEquality)
+  letI := oracleTyping O (programWithR (dataOf r) Rf r.equations [] .ExtensionalEquality) lvl
+  letI := extCodes O (programWithR (dataOf r) lvl Rf r.equations [] .ExtensionalEquality)
   refine no_solution_of_reachedR (G := noGraph) (fe := .ExtensionalEquality) (extra := [])
     sound hO hTW hty hAccept hr hcheck htrust hsrc hreached (fun _ _ => rfl)
     (freeOk_of_codedSigs (P := programWithR (dataOf r) Rf r.equations [] .ExtensionalEquality) hcoded

@@ -258,7 +258,7 @@ theorem base_true_of_solutionQ (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D 
 
 /-- `satisfies_star`, where the expressions of the base clauses hold in the reading `QH`. -/
 theorem satisfies_starQ (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} (hΓ : VarsFresh D S Γ) {M0 : SmtModel}
+    (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} (hΓ : VarsFresh D S Γ) {M0 : SmtModel}
     (hM0 : model_wf M0) (cd : Codes) {vs : List Value} {bs : List Binding}
     (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd))
     (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs) {base : List Term}

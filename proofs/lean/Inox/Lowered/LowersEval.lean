@@ -676,7 +676,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       S.urefs = [] → Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P lvl S.ctors C S.kinds Cd B Γ env env' →
-        TyOk O Θ env ∧ LamTy S env → ∀ r, A env ps b = some r →
+        TyOk O Θ env ∧ LamTy S env → ∀ r, A lvl env ps b = some r →
           asmC G O P lvl env' ps' b' = some r) :
     ∀ (n : Nat) {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
       Lowers (S.at Θ) Γ e e' k →
@@ -3633,7 +3633,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       exact ⟨.any _, _, .prop _ _ _ _, Bf, fun _ => by omega, fun f _ => by rw [fevalA]⟩
     · intro Bf env env' hΓ hTy fuel hfn r hr
       rw [ftruthA] at hr
-      cases hq : A env ps b with
+      cases hq : A lvl env ps b with
       | none => rw [hq] at hr; cases hr
       | some c =>
         rw [hq] at hr
@@ -4603,14 +4603,14 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
     cases env' with
     | Env tys' vars' =>
     have inst : ∀ vs, PrimVs ps' vs → ∀ (c : Bool) (m : Int),
-        ftinstanceA (asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b vs)) noGraph O Ps lvl m
+        ftinstanceA (asmD noGraph O Ps (g lvl (capture (.Env tys vars) (.Forall ps b)) ps b vs)) noGraph O Ps lvl m
           (.Env tys vars) ps vs b = .Ok c →
         ∃ m', ftinstance G O P lvl m' (.Env tys' vars') ps' vs b' = .Ok c := by
       intro vs hv c m hm
       obtain ⟨bs, hbs⟩ := bind_all_prims hT hv
       obtain ⟨bs', hbs'⟩ := bind_all_prims (hT.right (Θ' := [])) hv
       simp only [ftinstanceA, hbs] at hm
-      have both := lowers_both (A := asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b vs))
+      have both := lowers_both (A := asmD noGraph O Ps (g lvl (capture (.Env tys vars) (.Forall ps b)) ps b vs))
         hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT (Inox.FMono.asmD_le_asmC hO _)
         (fun hT' hnr' hb' B' e1 e2 hΓ' hTy' r' hr' => ih _ _ _ vs hT' hnr' hb' B' e1 e2 hΓ' hTy' r' hr')
         m.toNat hb

@@ -1245,7 +1245,7 @@ private theorem contraIn_false (hty : LogosTyping) {Γ : List (Id × Ty)} {env :
     rw [ht] at hf; cases hf
 
 theorem holds_dispatchedB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
@@ -1291,7 +1291,7 @@ theorem holds_dispatchedB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
         · exact False.elim (contraIn_false hty hM hsub hsat hK hprem h)
 
 theorem holds_sameLambdaB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
@@ -1450,7 +1450,7 @@ private theorem witConcEntailsIn_sound (hty : LogosTyping) {Γ : List (Id × Ty)
     exact disjuncts_eval hty hsat.1 hConclBool ⟨d2, hd2, hd2Eval⟩
 
 theorem holds_witnessB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
@@ -1521,7 +1521,7 @@ theorem holds_witnessB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     exact core rfl h
 
 theorem holds_extraRulesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
@@ -1664,7 +1664,7 @@ private theorem sameTermOrLamIn_sound (hty : LogosTyping) {Γ : List (Id × Ty)}
       exact (eval_eq_true_eq heq hne1).symm
 
 theorem holds_sameLambdaSitesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
@@ -1790,7 +1790,7 @@ theorem holds_sameLambdaSitesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF P
       exact core heq rfl h
 
 theorem holds_extraRulesSitesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
@@ -1829,7 +1829,7 @@ variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S :
 /-- `no_agreeing_model_of_rulesK` extended with `extra : Term → Bool` proved sound in
 `Intended`. -/
 theorem no_agreeing_model_of_rulesKWith (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
@@ -1869,7 +1869,7 @@ theorem no_agreeing_model_of_rulesKWith (sound : LogosSound) (hO : O.Sound) {PW 
 
 /-- Intended-model soundness with `dispatchedB` (`Dispatched` facts). -/
 theorem no_agreeing_model_of_rulesDispatched (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
@@ -1903,7 +1903,7 @@ theorem no_agreeing_model_of_rulesDispatched (sound : LogosSound) (hO : O.Sound)
 
 /-- Intended-model soundness with `sameLambdaB` (`SameLambda` facts). -/
 theorem no_agreeing_model_of_rulesSameLambda (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
@@ -1937,7 +1937,7 @@ theorem no_agreeing_model_of_rulesSameLambda (sound : LogosSound) (hO : O.Sound)
 
 /-- Intended-model soundness with `witnessB` (`Witness` facts). -/
 theorem no_agreeing_model_of_rulesWitness (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
@@ -1971,7 +1971,7 @@ theorem no_agreeing_model_of_rulesWitness (sound : LogosSound) (hO : O.Sound) {P
 
 /-- `no_agreeing_model_of_rulesK` extended with `extraRulesB` (`Dispatched`, `SameLambda`, `Witness`). -/
 theorem no_agreeing_model_of_rulesKExt (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
@@ -2017,7 +2017,7 @@ variable [FunTyping]
 variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 private theorem lamClausesI_sound_classes (hO : O.Sound) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
@@ -2042,7 +2042,7 @@ private theorem lamClausesI_sound_classes (hO : O.Sound) (hty : LogosTyping)
 /-- Combined rules theorem under `FunCodes.classes`, extracting `LamSite`s directly from
 `lamsOf r` (`sitesOfLams Γ env r`) and covering both `coveredIL r` and `lamI r D S sites`. -/
 theorem no_agreeing_model_of_rulesLLam (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     (hF : Inox.FEquivalent.FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
@@ -2094,7 +2094,7 @@ theorem no_agreeing_model_of_rulesLLam (sound : LogosSound) (hO : O.Sound) {PW :
 /-- Variant of `no_agreeing_model_of_rulesLLam` using the computable environment-free site list
 `sitesOfLams0 Γ r`. -/
 theorem no_agreeing_model_of_rulesLLam0 (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     (hF : Inox.FEquivalent.FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
@@ -2134,7 +2134,7 @@ theorem no_agreeing_model_of_rulesLLam0 (sound : LogosSound) (hO : O.Sound) {PW 
 
 /-- Combined equality + closure + extracted-lambda rules theorem under `FunCodes.classes`. -/
 theorem no_agreeing_model_of_rulesLEqLam (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     (hF : Inox.FEquivalent.FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
@@ -2186,7 +2186,7 @@ theorem no_agreeing_model_of_rulesLEqLam (sound : LogosSound) (hO : O.Sound) {PW
 
 /-- Variant of `no_agreeing_model_of_rulesLEqLam` using `sitesOfLams0 Γ r`. -/
 theorem no_agreeing_model_of_rulesLEqLam0 (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     (hF : Inox.FEquivalent.FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
@@ -2228,7 +2228,7 @@ theorem no_agreeing_model_of_rulesLEqLam0 (sound : LogosSound) (hO : O.Sound) {P
 /-- Combined rules theorem under `FunCodes.classes`, unifying `coveredIL`, `lamI` over extracted
 lambda sites, `dispatchedB`, `sameLambdaSitesB`, and `witnessB`. -/
 theorem no_agreeing_model_of_rulesLLamExt (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     (hF : Inox.FEquivalent.FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
@@ -2287,7 +2287,7 @@ theorem no_agreeing_model_of_rulesLLamExt (sound : LogosSound) (hO : O.Sound) {P
 
 /-- Combined equality + closure + extracted-lambda + extra-rules theorem under `FunCodes.classes`. -/
 theorem no_agreeing_model_of_rulesLEqLamExt (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     (hF : Inox.FEquivalent.FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}

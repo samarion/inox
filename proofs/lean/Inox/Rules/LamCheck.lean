@@ -3016,12 +3016,12 @@ private theorem kSound_under_prem (hty : LogosTyping) {Γ : List (Id × Ty)} {en
 
 private theorem called_of_callReached (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
+    (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {p : Paths} {J : List (SmtTerm × SmtTerm)} {M : SmtModel}
     (hctx : Ctx G O P D S Γ env p M) (hJ : Inv G O P D S M J) {q call : SmtTerm}
     (hq : __smtx_model_eval M q = SmtValue.Boolean true)
     (h : callReached p J q call = true) :
-    Called G O P D S M call := by
+    Called G O P lvl D S M call := by
   simp only [callReached, Bool.or_eq_true, List.contains_iff_mem] at h
   rcases h with h | h
   · exact hJ (q, call) h hq
@@ -3091,7 +3091,7 @@ private theorem eval_iff_of (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M
   simp [__smtx_model_eval, hbp, hbq, eval_eq_refl]
 
 private theorem holds_lamFailsSiteB (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {r : TermSteps} (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
+    (hP : ProgTy G O D S P lvl) {r : TermSteps} (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     {Γ : List (Id × Ty)} {env : Env} {sites : List LamSite} (hSiteEnv : SiteEnvOk D sites)
     {M : SmtModel} {q : LamSite} (hq : q ∈ sites)
     (hI : IntendedL G O P D S Γ env r sites M) (hSV : SiteVarsOk D sites M)
@@ -3204,7 +3204,7 @@ private theorem holds_lamFailsSiteB (hO : O.Sound) (hty : LogosTyping) (hS : Sig
 /-- A lambda `DispatchFailure` fact accepted by `lamFailsB` holds in the intended models
 under `LamSites`, `SiteEnvOk`, `SiteVarsOk`, and `EqBody`. -/
 theorem holds_lamFailsB (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
+    (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env}
     {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P lvl n env q = .Ok v)
@@ -3418,7 +3418,7 @@ private theorem param_ids_lamParams_mem {z : Id} {xs : List (Id × Ty)}
 
 private theorem holds_lamUnfoldSiteB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) (hF : FRespects G O P)
+    (hP : ProgTy G O D S P lvl) (hF : FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} {sites : List LamSite} (hSiteEnv : SiteEnvOk D sites)
     {M : SmtModel} {q : LamSite} (hq : q ∈ sites)
@@ -3486,7 +3486,7 @@ private theorem holds_lamUnfoldSiteB (hO : O.Sound) {PW : Program} (hTW : O.Typi
           exact lam_unfold hO hty hS hP hctx.wf hI.1.1.1 hLam hEe hVe hinj hps hparams hnb hcalled
         · have hcalled0 := called_of_callReached hO hTW hty hS hP hEnv hctx hJ hprem hlreach
           rw [hlhs] at hcalled0
-          have hcalled : Called G O P D S M
+          have hcalled : Called G O P lvl D S M
               (spine (.UConst (nm (sigOf q.eq).name) ((sigOf q.eq).toDef D).ty)
                 (.UConst (nm c) (trT D C) :: us)) := by
             obtain ⟨s, hs, us', vs, hc, hus, hvs, n, v, hres⟩ := hcalled0
@@ -3512,7 +3512,7 @@ private theorem holds_lamUnfoldSiteB (hO : O.Sound) {PW : Program} (hTW : O.Typi
 `FunCodes.classes`, under `LamSites`, `SiteEnvOk`, `SiteVarsOk`, and `FRespects`. -/
 theorem holds_lamUnfoldB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) (hF : FRespects G O P)
+    (hP : ProgTy G O D S P lvl) (hF : FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
@@ -3844,7 +3844,7 @@ theorem holds_lamEqIntB (hty : LogosTyping)
 /-- Combined soundness for `lamCapI` in the intended models for `FunCodes.classes`. -/
 theorem holds_lamCapI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) (hF : FRespects G O P)
+    (hP : ProgTy G O D S P lvl) (hF : FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
@@ -3874,7 +3874,7 @@ theorem holds_lamCapI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
 /-- Combined soundness for `lamI` in the intended models for `FunCodes.classes`. -/
 theorem holds_lamI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) (hF : FRespects G O P)
+    (hP : ProgTy G O D S P lvl) (hF : FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧

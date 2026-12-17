@@ -88,7 +88,7 @@ theorem eval_call2 {M : SmtModel} (hcalls : ∀ m, CallsOk G O P lvl D S m M) {s
 /-- A call of two arguments that gives a value: a call of a function of `S` to terms whose values
 are those of values of its parameters' types. -/
 theorem called2 {M : SmtModel} {a : native_String} {A : SmtType} {u1 u2 : SmtTerm}
-    (h : Called G O P D S M (spine (.UConst a A) [u1, u2])) :
+    (h : Called G O P lvl D S M (spine (.UConst a A) [u1, u2])) :
     ∃ s ∈ S, a = nm s.name ∧ A = (s.toDef D).ty ∧ ∃ x y, __smtx_model_eval M u1 = trV D x ∧
       __smtx_model_eval M u2 = trV D y ∧
       List.Forall₂ (HasV D) [x, y] (s.params.map Prod.snd) ∧ ∃ n v, SRes G O P lvl n s [x, y] v := by
@@ -118,7 +118,7 @@ the same value. -/
 theorem symmetry_eval {M : SmtModel} (hcalls : ∀ m, CallsOk G O P lvl D S m M) {eqs : List Id}
     (hlaws : EqLaws G O P D S eqs) {a : native_String} {A : SmtType} {u1 u2 : SmtTerm}
     (hname : ∀ s ∈ S, nm s.name = a → s.name ∈ eqs)
-    (h : Called G O P D S M (spine (.UConst a A) [u1, u2])) :
+    (h : Called G O P lvl D S M (spine (.UConst a A) [u1, u2])) :
     __smtx_model_eval M (spine (.UConst a A) [u1, u2]) =
       __smtx_model_eval M (spine (.UConst a A) [u2, u1]) := by
   obtain ⟨s, hs, rfl, rfl, x, y, hx, hy, hvs, n, v, hres⟩ := called2 h
@@ -147,8 +147,8 @@ from the first argument of the first to the second argument of the second is tru
 theorem transitivity_eval {M : SmtModel} (hS : SigOk D S) (hcalls : ∀ m, CallsOk G O P lvl D S m M)
     {eqs : List Id} (hlaws : EqLaws G O P D S eqs) {a : native_String} {A : SmtType}
     {u1 u2 u3 : SmtTerm} (hname : ∀ s ∈ S, nm s.name = a → s.name ∈ eqs)
-    (h12 : Called G O P D S M (spine (.UConst a A) [u1, u2]))
-    (h23 : Called G O P D S M (spine (.UConst a A) [u2, u3]))
+    (h12 : Called G O P lvl D S M (spine (.UConst a A) [u1, u2]))
+    (h23 : Called G O P lvl D S M (spine (.UConst a A) [u2, u3]))
     (hv12 : __smtx_model_eval M (spine (.UConst a A) [u1, u2]) = SmtValue.Boolean true)
     (hv23 : __smtx_model_eval M (spine (.UConst a A) [u2, u3]) = SmtValue.Boolean true) :
     __smtx_model_eval M (spine (.UConst a A) [u1, u3]) = SmtValue.Boolean true := by
@@ -179,10 +179,10 @@ theorem symmetry_fact (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     (h21 : __eo_to_smt eq21 = spine (.UConst a A) [u2, u1])
     (hbool : __smtx_typeof (__eo_to_smt (mkImp q (Extend.mkEq eq12 eq21))) = SmtType.Bool)
     (hq : __smtx_model_eval M (__eo_to_smt q) = SmtValue.Boolean true →
-      Called G O P D S M (__eo_to_smt eq12)) :
+      Called G O P lvl D S M (__eo_to_smt eq12)) :
     __smtx_model_eval M (__eo_to_smt (mkImp q (Extend.mkEq eq12 eq21))) = SmtValue.Boolean true :=
   enables_fact_of_means hty hwf hbool Iff.rfl fun hqv => by
-    have hc : Called G O P D S M (spine (.UConst a A) [u1, u2]) := by rw [← h12]; exact hq hqv
+    have hc : Called G O P lvl D S M (spine (.UConst a A) [u1, u2]) := by rw [← h12]; exact hq hqv
     rw [Extend.eo_to_smt_mkEq]
     simp only [__smtx_model_eval]
     rw [h12, h21, ← symmetry_eval hcalls hlaws hname hc]

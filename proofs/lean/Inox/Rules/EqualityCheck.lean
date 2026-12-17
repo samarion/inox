@@ -179,12 +179,12 @@ private theorem kSound_under_prem (hty : LogosTyping) {Γ : List (Id × Ty)} {en
 
 private theorem called_of_callReached (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
+    (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {p : Paths} {J : List (SmtTerm × SmtTerm)} {M : SmtModel}
     (hctx : Ctx G O P D S Γ env p M) (hJ : Inv G O P D S M J) {q call : SmtTerm}
     (hq : __smtx_model_eval M q = SmtValue.Boolean true)
     (h : callReached p J q call = true) :
-    Called G O P D S M call := by
+    Called G O P lvl D S M call := by
   simp only [callReached, Bool.or_eq_true, List.contains_iff_mem] at h
   rcases h with h | h
   · exact hJ (q, call) h hq
@@ -193,8 +193,8 @@ private theorem called_of_callReached (hO : O.Sound) {PW : Program} (hTW : O.Typ
 private theorem called_swap {M : SmtModel} {eqs : List Id} (hlaws : EqLaws G O P D S eqs)
     {a : native_String} {A : SmtType} {u1 u2 : SmtTerm}
     (hname : ∀ s ∈ S, nm s.name = a → s.name ∈ eqs)
-    (h : Called G O P D S M (spine (.UConst a A) [u2, u1])) :
-    Called G O P D S M (spine (.UConst a A) [u1, u2]) := by
+    (h : Called G O P lvl D S M (spine (.UConst a A) [u2, u1])) :
+    Called G O P lvl D S M (spine (.UConst a A) [u1, u2]) := by
   obtain ⟨s, hs, rfl, rfl, x, y, h2, h1, hvs, n, v, hres⟩ := called2 h
   have hseq : s.name ∈ eqs := hname s hs rfl
   obtain ⟨T, hT⟩ := hlaws.params s hs hseq
@@ -206,7 +206,7 @@ private theorem called_swap {M : SmtModel} {eqs : List Id} (hlaws : EqLaws G O P
 
 private theorem holds_symmetryBP (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
+    (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {p : Paths} {J : List (SmtTerm × SmtTerm)} {eqs : List Id} (hlaws : EqLaws G O P D S eqs)
     {M : SmtModel} (hcalls : ∀ m, CallsOk G O P lvl D S m M)
     (hctx : Ctx G O P D S Γ env p M) (hJ : Inv G O P D S M J)
@@ -247,7 +247,7 @@ private theorem holds_symmetryBP (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
 
 private theorem holds_transitivityBP (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
+    (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {p : Paths} {J : List (SmtTerm × SmtTerm)} {eqs : List Id} (hlaws : EqLaws G O P D S eqs)
     {M : SmtModel} (hcalls : ∀ m, CallsOk G O P lvl D S m M)
     (hctx : Ctx G O P D S Γ env p M) (hJ : Inv G O P D S M J)
@@ -289,11 +289,11 @@ private theorem holds_transitivityBP (hO : O.Sound) {PW : Program} (hTW : O.Typi
           hK _ hkb
         have hv23 : __smtx_model_eval M (spine (.UConst a A) [u2, u3]) = SmtValue.Boolean true :=
           hK _ he23
-        have hcalled12 : Called G O P D S M (spine (.UConst a A) [u1, u2]) := by
+        have hcalled12 : Called G O P lvl D S M (spine (.UConst a A) [u1, u2]) := by
           rcases hc12 with h1 | h2
           · exact called_of_callReached hO hTW hty hS hP hEnv hctx hJ hprem h1
           · exact called_swap hlaws hname (called_of_callReached hO hTW hty hS hP hEnv hctx hJ hprem h2)
-        have hcalled23 : Called G O P D S M (spine (.UConst a A) [u2, u3]) := by
+        have hcalled23 : Called G O P lvl D S M (spine (.UConst a A) [u2, u3]) := by
           rcases hc23 with h1 | h2
           · exact called_of_callReached hO hTW hty hS hP hEnv hctx hJ hprem h1
           · exact called_swap hlaws hname (called_of_callReached hO hTW hty hS hP hEnv hctx hJ hprem h2)
@@ -301,7 +301,7 @@ private theorem holds_transitivityBP (hO : O.Sound) {PW : Program} (hTW : O.Typi
 
 private theorem holds_reflexivityBP (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
+    (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {p : Paths} {J : List (SmtTerm × SmtTerm)} {eqs : List Id} (hlaws : EqLaws G O P D S eqs)
     {M : SmtModel} (hcalls : ∀ m, CallsOk G O P lvl D S m M)
     (hctx : Ctx G O P D S Γ env p M) (hJ : Inv G O P D S M J)
@@ -327,7 +327,7 @@ private theorem holds_reflexivityBP (hO : O.Sound) {PW : Program} (hTW : O.Typin
       rw [hφ, hrhs] at hbool ⊢
       refine eval_imp_of hty hctx.wf hbool fun hprem => ?_
       have hK := kSound_under_prem hty hctx hprem
-      have hcalled : Called G O P D S M (spine (.UConst a A) [u1, u2]) := by
+      have hcalled : Called G O P lvl D S M (spine (.UConst a A) [u1, u2]) := by
         rcases hc with h1 | h2
         · exact called_of_callReached hO hTW hty hS hP hEnv hctx hJ hprem (hrhs ▸ h1)
         · exact called_swap hlaws hname (called_of_callReached hO hTW hty hS hP hEnv hctx hJ hprem h2)
@@ -346,7 +346,7 @@ private theorem holds_reflexivityBP (hO : O.Sound) {PW : Program} (hTW : O.Typin
 /-- A `Symmetry` fact that `symmetryB` accepts holds in the intended models under `EqLaws`. -/
 theorem holds_symmetryB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
+    (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P lvl n env q = .Ok v)
@@ -364,7 +364,7 @@ theorem holds_symmetryB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
 /-- A `Transitivity` fact that `transitivityB` accepts holds in the intended models under `EqLaws`. -/
 theorem holds_transitivityB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
+    (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P lvl n env q = .Ok v)
@@ -382,7 +382,7 @@ theorem holds_transitivityB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
 /-- A `Reflexivity` fact that `reflexivityB` accepts holds in the intended models under `EqLaws`. -/
 theorem holds_reflexivityB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
+    (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P lvl n env q = .Ok v)
@@ -400,7 +400,7 @@ theorem holds_reflexivityB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
 /-- An equality fact that `equalityI` accepts holds in the intended models under `EqLaws`. -/
 theorem holds_equalityI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
+    (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P lvl n env q = .Ok v)

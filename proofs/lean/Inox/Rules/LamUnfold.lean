@@ -53,7 +53,7 @@ def AppInj (s : Sig) : Prop :=
 `e` to its code and the terms `us` gives a value (`Called`), and the code is that of the closure
 of the lambda's body in `env` (`LamAt`), the application has the value of the body, read in the
 context `Γe` of the lambda with `us` for its parameters. -/
-theorem lam_unfold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem lam_unfold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P lvl D S n M)
     {Γe : List (Id × Ty)} {tys : List TypeBinding} {vars : List Binding} {e : Equation}
     (hL : LamAt D S Γe (.Env tys vars) M e) (hEe : EnvTy D Γe (.Env tys vars))
@@ -63,7 +63,7 @@ theorem lam_unfold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
     {us : List SmtTerm}
     (hparams : paramsB e.params (.UConst (nm c) (trT D C) :: us) = true)
     (hnb : noBinder (tr D S (xs ++ Γe) (bodyOf e)) = true)
-    (hcalled : Called G O P D S M
+    (hcalled : Called G O P lvl D S M
       (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty) (.UConst (nm c) (trT D C) :: us))) :
     __smtx_model_eval M (.eq
       (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty) (.UConst (nm c) (trT D C) :: us))

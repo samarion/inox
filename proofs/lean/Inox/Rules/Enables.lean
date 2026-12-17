@@ -82,7 +82,7 @@ variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S :
 value. -/
 theorem called_setConst {M : SmtModel} {s : native_String} {T : SmtType} (v : SmtValue)
     (hs : Unreserved s) {c : SmtTerm} (hm : mentions s T c = false) :
-    Called G O P D S (setConst s T M v) c ↔ Called G O P D S M c := by
+    Called G O P lvl D S (setConst s T M v) c ↔ Called G O P lvl D S M c := by
   constructor
   · rintro ⟨s', hs', us, vs, rfl, hus, hvs, hres⟩
     have hu := (mentions_spine hm).2
@@ -99,7 +99,7 @@ variable (G O P D S) in
 /-- The meaning of the target `c` of an `Enables` step, among the pairs `cands` of an activation
 literal and a call that it guards: each call that `c` guards gives a value. -/
 def callMeans (cands : List (SmtTerm × SmtTerm)) (c : Term) (M : SmtModel) : Prop :=
-  ∀ q ∈ cands, q.1 = __eo_to_smt c → Called G O P D S M q.2
+  ∀ q ∈ cands, q.1 = __eo_to_smt c → Called G O P lvl D S M q.2
 
 theorem callMeans_keeps {cands : List (SmtTerm × SmtTerm)} {c : Term} {assums : List Term}
     (h : callsBefore cands c assums = true) :
@@ -313,7 +313,7 @@ theorem inv_sem {all done : List Step} {cands : List (SmtTerm × SmtTerm)} {cyc 
 model of the clauses before it where the calls and the variables agree and the targets before it
 hold where their meanings do, each call that the target guards gives a value. -/
 theorem enables_sem_obligation (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
+    (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} {cands : List (SmtTerm × SmtTerm)} {cyc : List SmtTerm}
     {all done : List Step} {c : Term} {bs : List Term}
     (hchk : enablesSemB r cands cyc done c bs = true)
@@ -346,7 +346,7 @@ theorem enables_sem_obligation (hO : O.Sound) {PW : Program} (hTW : O.TypingWF P
 holds in the models of all the clauses of the steps where the calls and the variables agree and
 the targets hold where their meanings do. -/
 theorem enables_fact_sem (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
+    (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} {cands : List (SmtTerm × SmtTerm)} {cyc : List SmtTerm} {b c : Term}
     {bs : List Term} (hst : Step.enables c bs ∈ r.fresh) (hcy : isCyc cyc c = true)
     (hchk : enablesSemB r cands cyc r.fresh c [b] = true)
@@ -377,7 +377,7 @@ theorem enables_fact_sem (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
 calls and the variables agree, can follow the clauses before them with the meanings of their
 targets (`StepsSemOk`). -/
 theorem stepsSemOk_of_enablesSemAll (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
+    (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} {cands : List (SmtTerm × SmtTerm)} {cyc : List SmtTerm} {all : List Step}
     (hnd : (targetsOf all).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
@@ -436,7 +436,7 @@ theorem stepsSemOk_of_enablesSemAll (hO : O.Sound) {PW : Program} (hTW : O.Typin
 the base clauses with the meanings of their targets, in the models where the calls and the
 variables agree. -/
 theorem stepsSemOk_of_check (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
+    (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hcheck : r.check = true)
     (hapart : apart D S Γ r = true) (hen : enablesCheck r = true)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
@@ -492,7 +492,7 @@ where, too, each target holds exactly where its meaning does (`mixMeans`): there
 targets are not of `cycTargets` have `Step.Only` (`onlyNC_of_mix`), and the facts `cyclicFactB`
 accepts hold (`enables_fact_sem`). -/
 theorem no_agreeing_model_of_accept_mix (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
@@ -545,7 +545,7 @@ facts that `covered` covers hold where, besides, the steps but those of cyclic t
 `Step.Only` (`OnlyNC`), and that the others but the cyclic facts that `enablesCheck` shows hold in
 the models that `RulesGood` says. -/
 theorem no_agreeing_model_of_accept_rules (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)

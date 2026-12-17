@@ -90,7 +90,7 @@ theorem inv_intended {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {M : Smt
 
 /-- A fact that `reachedI` accepts holds in the intended models of the clauses before it. -/
 theorem holds_reachedI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
+    (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r) (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P lvl n env q = .Ok v)
@@ -115,7 +115,7 @@ theorem holds_reachedI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty 
 /-- A fact that `queryI` accepts holds in the intended models of the clauses before it, where the
 program has no refinements and the query has values. -/
 theorem holds_queryI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
+    (hP : ProgTy G O D S P lvl) {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D [] eqs extra fe) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)

@@ -595,7 +595,7 @@ theorem Ctx.close {Γ : List (Id × Ty)} {env : Env} {p : Paths} {M : SmtModel}
 /-- The guards of `J` imply that their calls give values. -/
 def Inv (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (M : SmtModel)
     (J : List (SmtTerm × SmtTerm)) : Prop :=
-  ∀ q ∈ J, __smtx_model_eval M q.1 = SmtValue.Boolean true → Called G O P D S M q.2
+  ∀ q ∈ J, __smtx_model_eval M q.1 = SmtValue.Boolean true → Called G O P lvl D S M q.2
 
 theorem uconst_inj {a b : native_String} {A B : SmtType}
     (h : SmtTerm.UConst a A = SmtTerm.UConst b B) : a = b := by
@@ -603,10 +603,10 @@ theorem uconst_inj {a b : native_String} {A B : SmtType}
 
 /-- A call that the body of a call that gives a value reaches gives a value. -/
 theorem called_of_reachesBody (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e)
+    (hP : ProgTy G O D S P lvl) {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e)
     {M : SmtModel} (hw : model_wf M) (hcalls : ∀ m, CallsOk G O P lvl D S m M)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {c c' : SmtTerm}
-    (hpar : Called G O P D S M c') (h : reachesBody eqs K c c' = true) : Called G O P D S M c := by
+    (hpar : Called G O P lvl D S M c') (h : reachesBody eqs K c c' = true) : Called G O P lvl D S M c := by
   obtain ⟨e, he, h⟩ := List.any_eq_true.mp h
   obtain ⟨s, hs, -, body, hbody, hbty, hpe, hterm⟩ := hE e he
   obtain ⟨s', hs', us, vs, rfl, hus, hvs, n, v, hcall⟩ := hpar
@@ -720,13 +720,13 @@ theorem noVarB_tr {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
 /-- A call that the body of a universal quantifier that holds reaches, with an argument of the
 call for the parameter, of the integers or the Booleans, gives a value. -/
 theorem called_of_reachesAll (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
+    (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
     {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P lvl D S m M) (hV : VarsOk D Γ env M)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {x : Id} {T : Ty} {b : Expr}
     (hT : T = .IntegerType ∨ T = .BooleanType) (hB : QBinder D S x T)
     (hb : HasTy D S ((x, T) :: Γ) b .BooleanType) (ha : asmC G O P lvl env [.Param x T] b = some true)
     {u c : SmtTerm} (h : reachesAll K c (nm x, trT D T, tr D S ((x, T) :: Γ) b) u = true) :
-    Called G O P D S M c := by
+    Called G O P lvl D S M c := by
   cases env with
   | Env tys vars =>
   simp only [reachesAll, Bool.and_eq_true] at h
@@ -819,7 +819,7 @@ termination_by structural t
 
 /-- A call that the literals `K` make the same as one that gives a value gives a value. -/
 theorem called_of_eqAlts {M : SmtModel} {K : List (SmtTerm × Bool)} (hK : KSound M K)
-    {c c' : SmtTerm} (hc' : c' ∈ eqAlts K c) (h : Called G O P D S M c') : Called G O P D S M c := by
+    {c c' : SmtTerm} (hc' : c' ∈ eqAlts K c) (h : Called G O P lvl D S M c') : Called G O P lvl D S M c := by
   unfold eqAlts at hc'
   split at hc'
   · next a us has =>
@@ -881,10 +881,10 @@ theorem called_of_eqAlts {M : SmtModel} {K : List (SmtTerm × Bool)} (hK : KSoun
 /-- A call that evaluation goes through, from the query or from a call that gives a value, gives
 a value. -/
 theorem called_of_reachedBy0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths}
+    (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths}
     {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O P D S M J) {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : SmtTerm}
-    (h : reachedBy0 p.eqs p.base p.alls J K c = true) : Called G O P D S M c := by
+    (h : reachedBy0 p.eqs p.base p.alls J K c = true) : Called G O P lvl D S M c := by
   simp only [reachedBy0, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true,
     decide_eq_true_eq] at h
   rcases h with (⟨t, ht, h⟩ | ⟨a, ha, u, -, h⟩) | ⟨q, hq, hk, h⟩
@@ -902,17 +902,17 @@ theorem called_of_reachedBy0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
 /-- A call that evaluation goes through, or that the literals make the same as one that it goes
 through, gives a value. -/
 theorem called_of_reachedBy (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths}
+    (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths}
     {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O P D S M J) {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : SmtTerm}
-    (h : reachedBy p.eqs p.base p.alls J K c = true) : Called G O P D S M c := by
+    (h : reachedBy p.eqs p.base p.alls J K c = true) : Called G O P lvl D S M c := by
   simp only [reachedBy, Bool.or_eq_true, List.any_eq_true] at h
   rcases h with h | ⟨c', hc', h⟩
   · exact called_of_reachedBy0 hO hTW hty hS hP hE hM hJ hK h
   · exact called_of_eqAlts hK hc' (called_of_reachedBy0 hO hTW hty hS hP hE hM hJ hK h)
 
 /-- An activation literal that guards a call implies that the call gives a value. -/
-theorem inv_guards (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem inv_guards (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     {d c : SmtTerm} (h : p.guards J d c = true) : Inv G O P D S M ((d, c) :: J) := by
@@ -929,7 +929,7 @@ theorem inv_guards (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : Lo
           (lits_sound b true hbv)) hM.known)) (hall b hb)
   · exact hJ q hq hd
 
-theorem inv_calls (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem inv_calls (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) (cands : List (SmtTerm × SmtTerm)) :
     Inv G O P D S M (p.calls cands) := by
@@ -947,7 +947,7 @@ theorem inv_calls (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : Log
   exact this cands [] (fun _ h => by cases h)
 
 /-- `guardedEq0` gives an equation that holds. -/
-theorem guardedEq0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem guardedEq0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env} {p : Paths} {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {g lhs rhs : SmtTerm}
     (h : guardedEq0 p.eqs J g lhs rhs = true) :
@@ -983,7 +983,7 @@ theorem guardedEq0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP
       exact ⟨vs, hvs, hus, n, v, hcall.call hP hs hbody⟩
 
 /-- An instance of a defining equation whose guard guards its call holds. -/
-theorem guardedEq_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem guardedEq_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env} {p : Paths} {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {φ : SmtTerm}
     (h : guardedEq p.eqs J φ = true) : __smtx_model_eval M φ = SmtValue.Boolean true := by
@@ -1110,7 +1110,7 @@ theorem total_eval {Γ : List (Id × Ty)} {env : Env}
 
 /-- An instance of an equation of the applications of a lambda whose body gets a value wherever
 its variables have values, at a call that gives a value, holds. -/
-theorem lamEq0_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {Ls : List Equation} (hNA : Ls ≠ [] → NoApp S)
+theorem lamEq0_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl) {Ls : List Equation} (hNA : Ls ≠ [] → NoApp S)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     (hL : ∀ e ∈ Ls, LamBody G O P D S Γ env e) {φ : SmtTerm}
@@ -1573,7 +1573,7 @@ that evaluation goes through, holds: the application is one of a value that is t
 Logos as the closure, so the closure has a result at the arguments, the value of its body, which
 is the same value of Logos. -/
 theorem lamClos0_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Lc : List Equation}
+    (hP : ProgTy G O D S P lvl) {Lc : List Equation}
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     (hL : ∀ q ∈ lamEnvs Γ env Lc, LamClos D S Γ env M q.2.1 q.2.2 q.1) {φ : SmtTerm}
@@ -1742,7 +1742,7 @@ theorem eval_imp_guard (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {g h
 
 /-- An instance of an equation of the applications of a lambda at a call that gives a value
 holds, guarded or not by whether the application fails. -/
-theorem lamEq_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {Ls : List Equation} (hNA : Ls ≠ [] → NoApp S)
+theorem lamEq_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl) {Ls : List Equation} (hNA : Ls ≠ [] → NoApp S)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     (hL : ∀ e ∈ Ls, LamBody G O P D S Γ env e) {φ : SmtTerm}
@@ -1765,7 +1765,7 @@ theorem lamEq_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : L
 
 /-- `lamClos0_sound`, also for the instances that only hold unless the application fails. -/
 theorem lamClos_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Lc : List Equation}
+    (hP : ProgTy G O D S P lvl) {Lc : List Equation}
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     (hL : ∀ q ∈ lamEnvs Γ env Lc, LamClos D S Γ env M q.2.1 q.2.2 q.1) {φ : SmtTerm}
@@ -1790,7 +1790,7 @@ theorem lamClos_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty :
 application has a value, and the function of the failures of applications is true only where
 they have none (`FailSig`). -/
 theorem failsAt_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths}
+    (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths}
     {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O P D S M J) {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : SmtTerm}
     (h : p.failsAt D S J K c = true) : __smtx_model_eval M c = SmtValue.Boolean false := by
@@ -1815,7 +1815,7 @@ theorem failsAt_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty :
 
 /-- A fact that `Paths.unreach` accepts holds. -/
 theorem unreach_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths}
+    (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths}
     {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O P D S M J) {φ : SmtTerm}
     (h : p.unreach D S J φ = true) : __smtx_model_eval M φ = SmtValue.Boolean true := by
@@ -1874,10 +1874,10 @@ def WitOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (env : Env)
     (trV D ca ≠ trV D cb → ba ≠ bb ∨ ba = false ∧ bb = false ∧ cd = .BoolV true)
 
 /-- An assumption that the body of a call that gives a value goes through holds. -/
-theorem assumesBody_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem assumesBody_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O P lvl D S m M) {K : List (SmtTerm × Bool)} (hK : KSound M K)
-    {ψ c' : SmtTerm} (hpar : Called G O P D S M c') (h : assumesBody D S eqs K ψ c' = true) :
+    {ψ c' : SmtTerm} (hpar : Called G O P lvl D S M c') (h : assumesBody D S eqs K ψ c' = true) :
     __smtx_model_eval M ψ = SmtValue.Boolean true := by
   obtain ⟨e, he, h⟩ := List.any_eq_true.mp h
   obtain ⟨hs, hbody, hbty, hpe, hterm⟩ := hE e he
@@ -1918,7 +1918,7 @@ theorem mem_bindParams_snd : ∀ {ps : List (native_String × SmtType)} {us : Li
 /-- Where a universal quantifier that a body assumes is true for Inox, its body is true in the
 model where the parameters of the function have the values of the call and its variable a value
 of its sort. -/
-theorem bodyForall_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem bodyForall_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     (hpl : ProgPlain D P) {s : Sig} (hs : s ∈ S) {vs : List Value}
     (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) {bs : List Binding}
     (hbs : bind_all (s.params.map Prod.fst) vs = .Ok bs) {x : Id} {T : Ty} {q : Expr}
@@ -1963,10 +1963,10 @@ theorem bodyForall_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
 /-- An instance of a universal quantifier that a body assumes, where evaluation goes through the
 assumption in a call that gives a value, holds, in a program without refinements. -/
 theorem bodyInstB_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) (hpl : ProgPlain D P)
+    (hP : ProgTy G O D S P lvl) (hpl : ProgPlain D P)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O P lvl D S m M) {K : List (SmtTerm × Bool)} (hK : KSound M K)
-    {ψ c' : SmtTerm} (hpar : Called G O P D S M c') (h : bodyInstB D S eqs K ψ c' = true) :
+    {ψ c' : SmtTerm} (hpar : Called G O P lvl D S M c') (h : bodyInstB D S eqs K ψ c' = true) :
     __smtx_model_eval M ψ = SmtValue.Boolean true := by
   simp only [bodyInstB, Bool.and_eq_true, List.all_eq_true, List.any_eq_true] at h
   obtain ⟨hnv, e, he, ⟨hhead, hparams⟩, a, _, h⟩ := h
@@ -2027,7 +2027,7 @@ theorem bodyInstB_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 
 /-- A clause that states an instance of a universal quantifier that a body assumes, where the
 guard of the call holds, is true, in a program without refinements. -/
-theorem bodyInst_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem bodyInst_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     (hpl : ProgPlain D P)
     {Γ : List (Id × Ty)} {env : Env} {p : Paths} {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
     (hE : ∀ e ∈ p.eqs, EqBody G P D S e) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
@@ -2062,7 +2062,7 @@ theorem bodyInst_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP :
   · simp at h
 
 /-- A clause that states an assumption of a call whose guard holds is true. -/
-theorem assumed_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem assumed_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env} {p : Paths} {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
     (hE : ∀ e ∈ p.eqs, EqBody G P D S e) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     {φ : SmtTerm} (h : p.assumed D S J φ = true) :
@@ -2311,7 +2311,7 @@ theorem lookup_outer_vals {M : SmtModel} {D : List Data} {Γ : List (Id × Ty)} 
       exact hV _ _ hT _ hq.2
 
 /-- What `Paths.refined` accepts holds. -/
-theorem refined_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {Rr : List ResultRef} (hNA : Rr ≠ [] → NoApp S)
+theorem refined_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl) {Rr : List ResultRef} (hNA : Rr ≠ [] → NoApp S)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     (hRr : RrOk G O P D S Rr)
@@ -2420,7 +2420,7 @@ theorem refForm_sound (hty : LogosTyping) {M : SmtModel} (hw : model_wf M)
 
 /-- A term that `chainB` accepts has a value of its chain. -/
 theorem chain_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths}
+    (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths}
     {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O P D S M J) {K : List (SmtTerm × Bool)} (hK : KSound M K) {z : Id} {w0 : Value}
     (hw0 : lookup_var (env_vars env) z = .Ok w0) :
@@ -2701,7 +2701,7 @@ theorem outer_keys {xs : List Id} {us : List SmtTerm} {y : Id} {D : List Data}
 
 /-- What `Paths.refinedA` accepts holds. -/
 theorem refinedA_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Ra : List AppRef} {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths}
+    (hP : ProgTy G O D S P lvl) {Ra : List AppRef} {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths}
     {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O P D S M J) (hRa : RaOk G O P D S env Ra)
     {φ : SmtTerm} (h : p.refinedA D S Γ J Ra φ = true) :
@@ -3041,7 +3041,7 @@ theorem progPlain_programWithR_nil {D : List Data} {R : List Refinement} {eqs : 
   exact fun c d i fs h => lookup_ctor_of h
 
 /-- A clause that states an assumption of the query is true, where the query has values. -/
-theorem assumedQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem assumedQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     (hpw : P = programWithR D R eqs extra fe)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths} {M : SmtModel}
@@ -3079,7 +3079,7 @@ theorem assumedQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
 
 /-- A clause that states an instance of a quantifier that is an assumption of the query is true,
 where the query has values. -/
-theorem instQuery_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem instQuery_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     (hpw : P = programWithR D R eqs extra fe)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths} {M : SmtModel}

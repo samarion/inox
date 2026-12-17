@@ -186,7 +186,7 @@ variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S :
 /-- `no_agreeing_model_of_sources`, with the instances of the axioms that `axiomB` accepts covered
 too, where the counterexamples of the query are ones in the intended models. -/
 theorem no_agreeing_model_of_axioms (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)

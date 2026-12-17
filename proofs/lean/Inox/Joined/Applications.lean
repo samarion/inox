@@ -4633,7 +4633,7 @@ theorem raOk_linkT {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O
     {r : TermSteps} {L : Link} {P : Program} (hTW : O.TypingWF R.program) {env : Env}
     {bs0 : List Binding}
     (hD : ∀ s ∈ freeSigs r, s.app = true →
-      Inox.Bridge.AppSig (appGraph cd O R L (codes cd)) O P (dataOf r) s)
+      Inox.Bridge.AppSig (appGraph cd O R L (codes cd)) O P lvl (dataOf r) s)
     (hTy : ∀ h ps j As B, (param_ids ps).Nodup → (param_ids ps).length = As.length →
       linkHs R r L As B h → Inox.Bridge.FunTyping.ok (Inox.Lowered.mkClo h ps j) As B)
     (hzT : ∀ x z h n T', L.ρ.lookup x = some z → L.ψ.lookup x = some h →
@@ -8232,7 +8232,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     simp only [fnTCheck, Bool.and_eq_true, List.isEmpty_iff] at hfo
     -- the functions that apply function values are dispatchers in the typing of the link
     have hDisp : ∀ s ∈ freeSigs r, s.app = true →
-        AppSig (appGraph cd O R L (codes cd)) O (linkProgram R r L0) (dataOf r) s := by
+        AppSig (appGraph cd O R L (codes cd)) O (linkProgram R r L0) lvl (dataOf r) s := by
       intro s hs hsA
       have hD := dataOk_of_check hsrc'.1.1.1.1
       have hF := foData_of_check hsrc'.1.1.1.1
@@ -8451,7 +8451,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       simp only [g, queryVal, hpn, hAWl, lowerV]
     -- the functions that say where applications of function values fail do so in that typing
     have hFailS : ∀ s ∈ freeSigs r, s.fail = true →
-        FailSig (appGraph cd O R L (codes cd)) O (linkProgram R r L0) (dataOf r) s := by
+        FailSig (appGraph cd O R L (codes cd)) O (linkProgram R r L0) lvl (dataOf r) s := by
       intro s hs hsF
       have hD := dataOk_of_check hsrc'.1.1.1.1
       have hF := foData_of_check hsrc'.1.1.1.1

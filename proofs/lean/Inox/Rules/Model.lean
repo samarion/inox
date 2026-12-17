@@ -84,7 +84,7 @@ theorem semOnly_mix_all {r : TermSteps} {M : SmtModel} {st : Step} (hst : st ∈
 calls and the variables agree with a solution, given that its facts hold in its intended models,
 with the clauses before them. -/
 theorem no_agreeing_model_of_intended (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
@@ -114,7 +114,7 @@ theorem no_agreeing_model_of_intended (sound : LogosSound) (hO : O.Sound) {PW : 
 which the fresh constants of the steps keep: such as the codes of the lambdas of the query, which
 are the closures of their bodies. -/
 theorem no_agreeing_model_of_intendedK (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)

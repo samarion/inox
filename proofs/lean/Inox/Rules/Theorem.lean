@@ -219,7 +219,7 @@ theorem guardedTrueD_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel} {a
 /-- **Enables, of a target after its step, in the intended model.** A fact `(=> b c)` that
 `enablesI` accepts holds in the intended models of the clauses of the steps. -/
 theorem holds_enablesI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
+    (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P lvl n env q = .Ok v)
@@ -249,7 +249,7 @@ exists (`intendedCheck`) and the counterexamples of the query are ones in it, no
 calls and the variables agree with a solution satisfies the query, given that the facts that the
 lemmas of the kinds don't cover (`coveredI`) hold in the intended models. -/
 theorem no_agreeing_model_of_rulesK (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
@@ -366,7 +366,7 @@ theorem no_agreeing_model_of_rulesK (sound : LogosSound) (hO : O.Sound) {PW : Pr
 /-- The rules theorem in the intended model (`no_agreeing_model_of_rulesK` where every intended
 model counts). -/
 theorem no_agreeing_model_of_rulesI (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
@@ -397,7 +397,7 @@ theorem no_agreeing_model_of_rulesI (sound : LogosSound) (hO : O.Sound) {PW : Pr
 intended models where the codes of the lambdas of the query (`lamsOf`) are the closures of their
 bodies (`LamCodes`), which also cover the clauses of their closures (`lamClausesI`). -/
 theorem no_agreeing_model_of_rulesL (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
@@ -438,7 +438,7 @@ theorem no_agreeing_model_of_rulesL (sound : LogosSound) (hO : O.Sound) {PW : Pr
 /-- Intended-model soundness with an invariant `K`, extra clauses `X`, and equality laws `eqIds`. -/
 theorem no_agreeing_model_of_rulesKEq
     (sound : Inox.LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {certificate : Logos.Sexp} {checked : Inox.Checked} {r : TermSteps}
     (hAccept : Inox.accept certificate = .ok checked)
@@ -485,7 +485,7 @@ theorem no_agreeing_model_of_rulesKEq
 /-- Intended-model soundness with base rules and equality laws `eqIds`. -/
 theorem no_agreeing_model_of_rulesEq
     (sound : Inox.LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {certificate : Logos.Sexp} {checked : Inox.Checked} {r : TermSteps}
     (hAccept : Inox.accept certificate = .ok checked)
@@ -524,7 +524,7 @@ theorem no_agreeing_model_of_rulesEq
 /-- Intended-model soundness with closure clauses `lamClausesI r` and equality laws `eqIds`. -/
 theorem no_agreeing_model_of_rulesLEq
     (sound : Inox.LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {certificate : Logos.Sexp} {checked : Inox.Checked} {r : TermSteps}
     (hAccept : Inox.accept certificate = .ok checked)
@@ -581,7 +581,7 @@ variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S :
 /-- Intended-model soundness with lambda rules over `sites` under `FunCodes.classes`. -/
 theorem no_agreeing_model_of_rulesLam
     (sound : Inox.LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) (hF : Inox.FEquivalent.FRespects G O P)
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl) (hF : Inox.FEquivalent.FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {certificate : Logos.Sexp} {checked : Inox.Checked} {r : TermSteps}
     (hAccept : Inox.accept certificate = .ok checked)
@@ -633,7 +633,7 @@ theorem no_agreeing_model_of_rulesLam
 /-- Intended-model soundness with lambda rules over capture sites `cs` under `FunCodes.classes`. -/
 theorem no_agreeing_model_of_rulesCap
     (sound : Inox.LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) (hF : Inox.FEquivalent.FRespects G O P)
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl) (hF : Inox.FEquivalent.FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {certificate : Logos.Sexp} {checked : Inox.Checked} {r : TermSteps}
     (hAccept : Inox.accept certificate = .ok checked)
@@ -689,7 +689,7 @@ theorem no_agreeing_model_of_rulesCap
 `FunCodes.classes`. -/
 theorem no_agreeing_model_of_rulesEqLam
     (sound : Inox.LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) (hF : Inox.FEquivalent.FRespects G O P)
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl) (hF : Inox.FEquivalent.FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {certificate : Logos.Sexp} {checked : Inox.Checked} {r : TermSteps}
     (hAccept : Inox.accept certificate = .ok checked)
@@ -743,7 +743,7 @@ theorem no_agreeing_model_of_rulesEqLam
 under `FunCodes.classes`. -/
 theorem no_agreeing_model_of_rulesEqCap
     (sound : Inox.LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) (hF : Inox.FEquivalent.FRespects G O P)
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl) (hF : Inox.FEquivalent.FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {certificate : Logos.Sexp} {checked : Inox.Checked} {r : TermSteps}
     (hAccept : Inox.accept certificate = .ok checked)

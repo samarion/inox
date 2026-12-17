@@ -327,7 +327,7 @@ call no predicate. -/
 def PredBodies (G : Graph) (P : Program) (D : List Data) (S : List Sig) : Prop :=
   ∀ s ∈ S, s.prop = true → ∀ body, HasBody G P s body → PTy D S false s.params body
 
-theorem ptruth_tenv (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) (n : Int)
+theorem ptruth_tenv (hP : ProgTy G O D S P lvl) {s : Sig} (hs : s ∈ S) (n : Int)
     (tenv : List TypeBinding) (vs : List Value) :
     ptruth G O P n s.name tenv vs = ptruth G O P n s.name [] vs := by
   unfold ptruth; rw [call_tenv hP hs]
@@ -364,7 +364,7 @@ theorem ptruth_body (hO : O.Sound) {s : Sig} {body : Expr} (hb : HasBody G P s b
 
 /-- A call of a predicate that holds or fails makes the term of its body true or false in the
 models where the calls of the functions agree and the parameters are set to the arguments. -/
-theorem pcall_eval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem pcall_eval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     (hpl : ProgPlain D P) (hPB : PredBodies G P D S) {M : SmtModel} (hw : model_wf M)
     (hc : ∀ m, CallsOk G O P lvl D S m M) {s : Sig} (hs : s ∈ S) (hpr : s.prop = true)
     {body : Expr} (hb : HasBody G P s body) {vs : List Value} {n : Int} {b : Bool}
@@ -404,19 +404,19 @@ theorem predInterp_other (hS : SigOk D S) {s : Sig} (hs : s ∈ S) (hp : s.prop 
   subst this
   rw [hp] at hp'; cases hp'
 
-theorem ProgTy.prop_of_app (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S)
+theorem ProgTy.prop_of_app (hP : ProgTy G O D S P lvl) {s : Sig} (hs : s ∈ S)
     (ha : s.app = true) : s.prop = false := by
   cases hpr : s.prop
   · rfl
   · rw [((hP.1 s hs).2 hpr).1] at ha; cases ha
 
-theorem ProgTy.prop_of_fail (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S)
+theorem ProgTy.prop_of_fail (hP : ProgTy G O D S P lvl) {s : Sig} (hs : s ∈ S)
     (hf : s.fail = true) : s.prop = false := by
   cases hpr : s.prop
   · rfl
   · rw [((hP.1 s hs).2 hpr).2.2.1] at hf; cases hf
 
-theorem SRes.prop_false (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) {n : Int}
+theorem SRes.prop_false (hP : ProgTy G O D S P lvl) {s : Sig} (hs : s ∈ S) {n : Int}
     {vs : List Value} {v : Value} (hc : SRes G O P lvl n s vs v) : s.prop = false := by
   cases ha : s.app
   · exact hc.prop_of ha
@@ -424,7 +424,7 @@ theorem SRes.prop_false (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) {n : In
 
 /-- The calls of the functions agree with the model of the functions and of the predicates. -/
 theorem callsOk_starP (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {M0 N : SmtModel} (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
+    (hP : ProgTy G O D S P lvl) {M0 N : SmtModel} (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
     (hu : N.usortDom = M0.usortDom) (n : Int) :
     CallsOk G O P lvl D S n (Model.star (defs D S) (interpP G O P D S) M0 cd N) :=
   callsOk_of hO hty hS hP _ M0 N cd n (fun _ hs _ _ hvs hc => by
@@ -437,7 +437,7 @@ theorem callsOk_starP (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 open Classical in
 /-- The calls of the predicates agree with the model of the functions and of the predicates. -/
 theorem pcallsOk_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) (hpl : ProgPlain D P) (hPB : PredBodies G P D S) {M0 N : SmtModel}
+    (hP : ProgTy G O D S P lvl) (hpl : ProgPlain D P) (hPB : PredBodies G P D S) {M0 N : SmtModel}
     (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N) (hu : N.usortDom = M0.usortDom)
     (n : Int) : PCallsOk G O P D S n (Model.star (defs D S) (interpP G O P D S) M0 cd N) := by
   intro s hs hpr tenv vs b hvs h

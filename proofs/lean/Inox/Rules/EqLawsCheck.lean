@@ -830,7 +830,7 @@ private theorem adtFalseAll_eval {G : Graph} {O : Oracle} {P : Program} {x y cx 
     exact adtFalseAll_eval hx hy es h.2 n
 
 private theorem sres_fcall {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
-    (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) {body : Expr} (hb : HasBody G P s body)
+    (hP : ProgTy G O D S P lvl) {s : Sig} (hs : s ∈ S) {body : Expr} (hb : HasBody G P s body)
     {n : Int} {vs : List Value} {v : Value} (hres : SRes G O P lvl n s vs v) :
     fcall G O P lvl n s.name [] [] vs = .Ok v := by
   rcases sres_cases hP hs hres with ⟨-, -, h⟩ | ⟨ha, -⟩
@@ -1008,7 +1008,7 @@ private theorem fieldsAgree_trV_iff {D : List Data} (hD : DataOk D) {c : Id}
 
 mutual
 private theorem adtEqCollect_spec {G : Graph} {O : Oracle} {P : Program}
-    {D : List Data} {S : List Sig} (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    {D : List Data} {S : List Sig} (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {eqs : List Equation} {valid : List Id} {x y cx : Id}
     {d : Data} {i : Nat} {fs : List (Id × Ty)} {vs ws : List Value} {env : Env}
     (hxy : x ≠ y)
@@ -1198,7 +1198,7 @@ private theorem adtEqCollect_spec {G : Graph} {O : Oracle} {P : Program}
     | _ => dsimp only at h; cases h
 
 private theorem adtEqCollectOr_spec {G : Graph} {O : Oracle} {P : Program}
-    {D : List Data} {S : List Sig} (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    {D : List Data} {S : List Sig} (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {eqs : List Equation} {valid : List Id} {x y cx : Id}
     {d : Data} {i : Nat} {fs : List (Id × Ty)} {vs ws : List Value} {env : Env}
     (hxy : x ≠ y)
@@ -1268,7 +1268,7 @@ private theorem adtEqCollectOr_spec {G : Graph} {O : Oracle} {P : Program}
       · cases h
 
 private theorem adtEqCollectAnd_spec {G : Graph} {O : Oracle} {P : Program}
-    {D : List Data} {S : List Sig} (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    {D : List Data} {S : List Sig} (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {eqs : List Equation} {valid : List Id} {x y cx : Id}
     {d : Data} {i : Nat} {fs : List (Id × Ty)} {vs ws : List Value} {env : Env}
     (hxy : x ≠ y)
@@ -1354,7 +1354,7 @@ private theorem adtEqCollectAnd_spec {G : Graph} {O : Oracle} {P : Program}
 end
 
 private theorem checkEqOne_sound_core {G : Graph} {O : Oracle} {P : Program}
-    {D : List Data} {S : List Sig} (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    {D : List Data} {S : List Sig} (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {eqs : List Equation}
     (hEB : ∀ e ∈ eqs, sigOf e ∈ S ∧ HasBody G P (sigOf e) (bodyOf e) ∧ (sigOf e).prop = false)
     {eqIds : List Id} (hAll : eqLawsCheck D S eqs eqIds = true) :
@@ -1611,7 +1611,7 @@ private theorem checkEqOne_sound_core {G : Graph} {O : Oracle} {P : Program}
 
 /-- Core soundness theorem for `eqLawsCheck` needing only `sigOf e ∈ S`, `HasBody`, and
 `(sigOf e).prop = false` for each equation in `eqs`. -/
-theorem eqLaws_of_check_body (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem eqLaws_of_check_body (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {eqs : List Equation}
     (hEB : ∀ e ∈ eqs, sigOf e ∈ S ∧ HasBody G P (sigOf e) (bodyOf e) ∧ (sigOf e).prop = false)
     {eqIds : List Id} (hc : eqLawsCheck D S eqs eqIds = true) :
@@ -1659,7 +1659,7 @@ theorem eqLaws_of_check_body (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D 
         exact ⟨m, .BoolV (decide (trV D a = trV D c)), hm', by simp [hac, trV]⟩ }
 
 /-- Soundness theorem for `eqLawsCheck` from `EqBody` on every equation in `eqs`. -/
-theorem eqLaws_of_check (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem eqLaws_of_check (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {eqs : List Equation} (hEB : ∀ e ∈ eqs, EqBody G P D S e)
     {eqIds : List Id} (hc : eqLawsCheck D S eqs eqIds = true) :
     EqLaws G O P D S eqIds :=
@@ -1677,7 +1677,7 @@ variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S :
 `eqLaws_of_check` directly with `no_agreeing_model_of_rulesEq`. -/
 theorem no_agreeing_model_of_rulesEqChecked
     (sound : Inox.LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {certificate : Logos.Sexp} {checked : Inox.Checked} {r : TermSteps}
     (hAccept : Inox.accept certificate = .ok checked)

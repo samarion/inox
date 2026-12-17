@@ -231,7 +231,7 @@ theorem implies_sound (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {fres
 is true in the models of the clauses of the steps where the calls of the functions and of the
 predicates and the variables agree. -/
 theorem predEq0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) (hpl : ProgPlain D P) (hPB : PredBodies G P D S)
+    (hP : ProgTy G O D S P lvl) (hpl : ProgPlain D P) (hPB : PredBodies G P D S)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, (sigOf e).prop = true → PredEq G P D S e)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {qs : List Expr}
     (hQ : ∀ q ∈ qs, PTy D S true Γ q ∧ ∃ n, ftruth G O P lvl n env q = .Ok true)
@@ -303,7 +303,7 @@ theorem predEq0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 
 /-- An unfolding of a predicate that `predEq` accepts holds. -/
 theorem predEq_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) (hpl : ProgPlain D P) (hPB : PredBodies G P D S)
+    (hP : ProgTy G O D S P lvl) (hpl : ProgPlain D P) (hPB : PredBodies G P D S)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, (sigOf e).prop = true → PredEq G P D S e)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {qs : List Expr}
     (hQ : ∀ q ∈ qs, PTy D S true Γ q ∧ ∃ n, ftruth G O P lvl n env q = .Ok true)

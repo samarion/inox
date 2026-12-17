@@ -44,7 +44,7 @@ theorem varsOk_starP {Γ : List (Id × Ty)} (hΓ : VarsFresh D S Γ) (M0 : SmtMo
 /-- The calls of the predicates agree with the intended model, where the program has no
 refinements or there is no predicate. -/
 theorem pcalls_starP (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) (hPB : PredBodies G P D S)
+    (hP : ProgTy G O D S P lvl) (hPB : PredBodies G P D S)
     (hpl : (∃ s ∈ S, s.prop = true) → ProgPlain D P) {M0 N : SmtModel} (cd : Codes)
     (hM0 : model_wf M0) (hN : model_wf N) (hu : N.usortDom = M0.usortDom) (m : Int) :
     PCallsOk G O P D S m (Model.star (defs D S) (interpP G O P D S) M0 cd N) := by

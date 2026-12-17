@@ -12,7 +12,7 @@ lines 238–263):
    and a lambda equation `lamEq` whose captured free variables draw from `(sigOf fnEq).params`
    (and outer query variables `Γ`), mapped via `CapSite.caps` to `argTerms := smtArgs call`.
 2. In `Intended G O P D S Γ env r M`, whenever `start` holds in `M`, `called_of_start` yields
-   `Called G O P D S M call`, giving well-typed semantic argument values matching `argTerms` in
+   `Called G O P lvl D S M call`, giving well-typed semantic argument values matching `argTerms` in
    `M` (`HasV D` and `__smtx_model_eval`), and therefore an environment `env_fn` satisfying
    `EnvTy D (sigOf fnEq).params env_fn`, `SiteEnvOk`, `SiteTysOk`, and `CapVarsOk D [capSite] M`.
 3. Computable extraction `bodyLamSpecs r` and environment-free capture sites `bodyCapSites0 r`
@@ -449,7 +449,7 @@ theorem bodyLamSpec_env_of_start (hS : SigOk D S)
   case enables st' bs =>
     have hstEq : st' = sp.start := of_decide_eq_true hstc
     subst hstEq
-    have hcalled : Called G O P D S M sp.call := called_of_start hI hst hstart hcand rfl
+    have hcalled : Called G O P lvl D S M sp.call := called_of_start hI hst hstart hcand rfl
     obtain ⟨s, hs, us, vs, hsp, hus, hvs, _, _, _⟩ := hcalled
     have husEq : sp.argTerms = us := by
       have := congrArg smtArgs hsp
@@ -576,7 +576,7 @@ theorem bodyLamSpec_params_env_of_start (hS : SigOk D S)
   case enables st' bs =>
     have hstEq : st' = sp.start := of_decide_eq_true hstc
     subst hstEq
-    have hcalled : Called G O P D S M sp.call := called_of_start hI hst hstart hcand rfl
+    have hcalled : Called G O P lvl D S M sp.call := called_of_start hI hst hstart hcand rfl
     obtain ⟨s, hs, us, vs, hsp, hus, hvs, _, _, _⟩ := hcalled
     have husEq : sp.argTerms = us := by
       have := congrArg smtArgs hsp
@@ -734,7 +734,7 @@ theorem bodyCapSitesM_capVarsOk (hS : SigOk D S) {Γ : List (Id × Ty)} {env : E
 via `CapSkel` to any semantically populated `cs`. -/
 theorem holds_bodyLamCap_skel (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) (hF : Inox.FEquivalent.FRespects G O P)
+    (hP : ProgTy G O D S P lvl) (hF : Inox.FEquivalent.FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
@@ -761,7 +761,7 @@ theorem holds_bodyLamCap_skel (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW
 automatically constructed `Intended`-derived `bodyCapSitesM` environment and `CapVarsOk`. -/
 theorem holds_bodyLamCap (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) (hF : Inox.FEquivalent.FRespects G O P)
+    (hP : ProgTy G O D S P lvl) (hF : Inox.FEquivalent.FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     (hΓVals : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v)
     {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
@@ -816,7 +816,7 @@ def coveredIBodyEq (r : TermSteps) (eqs : List Id) (t : Term) : Bool :=
 environment-free syntactic check `coveredIBodyCap`. -/
 theorem no_agreeing_model_of_rulesBodyLam (sound : Inox.LogosSound) (hO : O.Sound) {PW : Program}
     (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) (hF : Inox.FEquivalent.FRespects G O P)
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl) (hF : Inox.FEquivalent.FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {certificate : Logos.Sexp} {checked : Inox.Checked} {r : TermSteps}
     (hAccept : Inox.accept certificate = .ok checked)
@@ -866,7 +866,7 @@ capture sites under `FunCodes.classes`, composing cleanly with `no_agreeing_mode
 and using the environment-free syntactic check `coveredIBodyEqCap`. -/
 theorem no_agreeing_model_of_rulesBodyEqLam (sound : Inox.LogosSound) (hO : O.Sound) {PW : Program}
     (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) (hF : Inox.FEquivalent.FRespects G O P)
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl) (hF : Inox.FEquivalent.FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {certificate : Logos.Sexp} {checked : Inox.Checked} {r : TermSteps}
     (hAccept : Inox.accept certificate = .ok checked)

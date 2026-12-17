@@ -374,7 +374,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
     (hTQ : O.TypingWF (linkProgram R r L)) {vs : List Value} (hsol : InputSolution O R vs)
     (k : ∀ {G : Graph} {bs : List Binding},
       SigOk (dataOf r) (sigsR r) →
-      ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L) →
+      ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L) lvl →
       EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) →
       (Inox.Rules.targetsOf r.fresh).Nodup →
       (∀ t ∈ baseEv r, ∃ q, HasTy (dataOf r) (sigsR r)
@@ -664,7 +664,7 @@ private theorem envTy_toFunAny (inst : FunTyping) {D : List Data} {Γ : List (Id
 
 private theorem progTy_toFunAny (inst : FunTyping) {G : Graph} {O : Oracle}
     {D : List Data} {S : List Sig} {P : Program} (hNF : noFunSigsCheck D S = true)
-    (h : (letI := inst; ProgTy G O D S P)) : @ProgTy FunTyping.any _ G O D S P := by
+    (h : (letI := inst; ProgTy G O D S P lvl)) : @ProgTy FunTyping.any _ G O D S P lvl := by
   simp only [noFunSigsCheck, noFunSig, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at hNF
   obtain ⟨hD, hS⟩ := hNF
   refine ⟨fun s hs => ⟨fun hp => ?_, (h.1 s hs).2⟩, h.2.1, fun s hs hf => ?_, ?_⟩
@@ -714,8 +714,8 @@ private theorem intended_toFunAny (inst : FunTyping) {G : Graph} {O : Oracle} {P
     have hvs' := forall₂_hasV_ofFunAny inst D hD
       (noFunTyList_of_all fun p hp' => hsn.1.2 p hp') hvs
     exact (h.1.2.2 m) s hs hp tenv vs b hvs' ht
-  have hcalled : ∀ c, @Called FunTyping.any _ G O P D S M c ↔
-      (letI := inst; Called G O P D S M c) := fun c => by
+  have hcalled : ∀ c, @Called FunTyping.any _ G O P lvl D S M c ↔
+      (letI := inst; Called G O P lvl D S M c) := fun c => by
     constructor <;> rintro ⟨s, hs, us, vs, hc, hus, hvs, hn⟩
     · have hsn := hS s hs
       have hvs' := forall₂_hasV_ofFunAny inst D hD
@@ -735,7 +735,7 @@ private theorem holds_coveredITExt {G : Graph} {O : Oracle} (hO : O.Sound) (hty 
     {R : InputRead} {r : TermSteps} {L : Link} {bs : List Binding}
     (hTQ : O.TypingWF (linkProgram R r L)) [inst : Inox.Bridge.FunTyping]
     (hS_sig : SigOk (dataOf r) (sigsR r))
-    (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
+    (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L) lvl)
     (hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       (Env.Env [] bs))
     (hnd : (Inox.Rules.targetsOf r.fresh).Nodup)
@@ -1183,7 +1183,7 @@ theorem lamINoUnfold_sitesOfLams_eq (r : TermSteps) (D : List Data) (S : List Si
 
 theorem holds_lamCapINoUnfold {G : Graph} {O : Oracle} {P : Program}
     {D : List Data} {S : List Sig} (hO : O.Sound) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env}
     {r : TermSteps} (hnd : (Inox.Rules.targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
@@ -1213,7 +1213,7 @@ theorem holds_lamCapINoUnfold {G : Graph} {O : Oracle} {P : Program}
 
 theorem holds_lamINoUnfold {G : Graph} {O : Oracle} {P : Program}
     {D : List Data} {S : List Sig} (hO : O.Sound) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env}
     {r : TermSteps} (hnd : (Inox.Rules.targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
@@ -1250,7 +1250,7 @@ theorem holds_lamINoUnfold {G : Graph} {O : Oracle} {P : Program}
 
 theorem holds_bodyLamCap_gated {G : Graph} {O : Oracle} {P PW : Program}
     {D : List Data} {S : List Sig} (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {withUnfold : Bool} (hF : withUnfold = true → Inox.FEquivalent.FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     (hΓVals : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v)
@@ -1293,7 +1293,7 @@ function-body `BodyLam` capture/equality rules under `FunCodes.classes`, with `A
 (`lamUnfoldB`) gated by `withUnfold`. -/
 theorem no_agreeing_model_of_rulesIT_lam (sound : LogosSound) (hO : O.Sound) {PW : Program}
     (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {withUnfold : Bool} (hF : withUnfold = true → Inox.FEquivalent.FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     (hΓVals : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v)

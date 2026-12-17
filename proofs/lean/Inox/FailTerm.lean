@@ -198,7 +198,7 @@ theorem eq_zero_iff {t : SmtTerm} {j : Int} {bz : Bool}
   subst h
   simp
 
-variable (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+variable (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
   (hE : EnvTy D Γ env)
   (hV : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v)
   (hwf : model_wf M) (hC : ∀ m, CallsOk G O P lvl D S m M) (hVars : VarsOk D Γ env M)

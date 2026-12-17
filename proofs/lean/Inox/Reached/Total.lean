@@ -550,10 +550,10 @@ theorem total_call (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {eqs : L
     · cases htot
 
 /-- The calls of `totalCall` give values, whatever their guards. -/
-theorem inv_totalCall (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem inv_totalCall (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e) (hR : realFreeB D = true)
     {M : SmtModel} (hw : model_wf M) {q : SmtTerm × SmtTerm}
-    (hq : totalCall D S (totalFns D eqs) q = true) : Called G O P D S M q.2 := by
+    (hq : totalCall D S (totalFns D eqs) q = true) : Called G O P lvl D S M q.2 := by
   obtain ⟨g, c⟩ := q
   simp only [totalCall, Bool.and_eq_true] at hq
   obtain ⟨-, hq⟩ := hq
@@ -593,7 +593,7 @@ theorem inv_totalCall (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
   · simp at hq
 
 /-- The calls of `totalCalls` give values, whatever their guards. -/
-theorem inv_totalCalls {r : TermSteps} (hO : O.Sound) (hty : LogosTyping) (hP : ProgTy G O (dataOf r) (sigsR r) P)
+theorem inv_totalCalls {r : TermSteps} (hO : O.Sound) (hty : LogosTyping) (hP : ProgTy G O (dataOf r) (sigsR r) P lvl)
     (hS : SigOk (dataOf r) (sigsR r)) (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e)
     {M : SmtModel} (hw : model_wf M) (cands : List (SmtTerm × SmtTerm)) :
     Inv G O P (dataOf r) (sigsR r) M (totalCalls r cands) := by
@@ -867,7 +867,7 @@ theorem flat_args (hty : LogosTyping) (hD : DataOk D) (hR : RealFree D) {M : Smt
 theorem inv_flatCall (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e) (hR : realFreeB D = true)
     {M : SmtModel} (hw : model_wf M) {q : SmtTerm × SmtTerm}
-    (hq : flatCall D S (flatFns eqs) q = true) : Called G O P D S M q.2 := by
+    (hq : flatCall D S (flatFns eqs) q = true) : Called G O P lvl D S M q.2 := by
   obtain ⟨g, c⟩ := q
   obtain ⟨s, hs, hq1⟩ := List.any_eq_true.mp hq
   simp only [Bool.and_eq_true, decide_eq_true_eq, List.contains_iff_mem, beq_iff_eq] at hq1
@@ -896,7 +896,7 @@ theorem inv_append {J K : List (SmtTerm × SmtTerm)} {M : SmtModel}
   · exact hK q h
 
 /-- The binding of `foldOf` holds. -/
-theorem foldOf_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem foldOf_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e) (hR : realFreeB D = true)
     {Γ : List (Id × Ty)} {env : Env} {p : Paths} {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
     {d : Term} {b : (native_String × SmtType × SmtTerm) × (Term × Term)}
@@ -938,7 +938,7 @@ theorem foldOf_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : P
 
 /-- A clause of `foldedE` has the value of the clause with the definitions in place. -/
 theorem eval_of_foldedE {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
-    (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
+    (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P lvl)
     (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
     {M : SmtModel} (hM : Ctx G O P (dataOf r) (sigsR r) Γ env (pathsOf r) M)
     {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums) (hsat : Satisfies M assums)

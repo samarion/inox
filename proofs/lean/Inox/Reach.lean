@@ -220,7 +220,7 @@ def assumesAny (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTer
 end
 
 section Reach
-variable (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
+variable (G : Graph) (O : Oracle) (P : Program) (lvl : Int) (D : List Data) (S : List Sig)
 
 /-- The term `c` is a call of a function of `S` to terms whose values in `M` are those of values
 of the types of its parameters, on which the call gives a value, with some fuel. -/
@@ -247,9 +247,9 @@ def Reach (n : Int) (Γ : List (Id × Ty)) (e : Expr) : Prop :=
   ∀ env v, EnvTy D Γ env → feval G O P lvl n env e = .Ok v →
     ∀ M, model_wf M → CallsOk G O P lvl D S n M → VarsOk D Γ env M →
       ∀ N w, model_wf N → Through D S Γ w N M → ∀ K, KSound N K →
-        ∀ c, reachesW w K c true (tr D S Γ e) = true → CalledW G O P D S N w c
+        ∀ c, reachesW w K c true (tr D S Γ e) = true → CalledW G O P lvl D S N w c
 
-variable {G O P D S}
+variable {G O P lvl D S}
 
 /-- A term that has the value of a Boolean reduces to no other. -/
 theorem red_agrees (hty : LogosTyping) {M : SmtModel} (hw : model_wf M)
@@ -283,9 +283,9 @@ include hE hw hc hV hN hT hK
 
 theorem reach_list :
     ∀ (args : List Expr) (Ts : List Ty) (vs : List Value),
-      (∀ p ∈ args.zip Ts, Reach G O P D S n Γ p.1) → args.length = Ts.length →
+      (∀ p ∈ args.zip Ts, Reach G O P lvl D S n Γ p.1) → args.length = Ts.length →
       feval_list G O P lvl n env args = .Ok vs →
-      (∃ u ∈ args.map (tr D S Γ), reachesW w K c true u = true) → CalledW G O P D S N w c
+      (∃ u ∈ args.map (tr D S Γ), reachesW w K c true u = true) → CalledW G O P lvl D S N w c
   | [], _, _, _, _, _, ⟨_, hu, _⟩ => by simp at hu
   | _ :: _, [], _, _, hl, _, _ => by simp at hl
   | a :: args, T :: Ts, vs, ih, hl, h, ⟨u, hu, hr⟩ => by
@@ -303,8 +303,8 @@ theorem reach_list :
 theorem reach_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : CallTy G O P lvl D S n) :
     ∀ (es : List Expr) (v : Value), (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
-      (∀ e ∈ es, Reach G O P D S n Γ e) → feval_and G O P lvl n env es = .Ok v →
-      reachesW w K c true (andT (es.map (tr D S Γ))) = true → CalledW G O P D S N w c
+      (∀ e ∈ es, Reach G O P lvl D S n Γ e) → feval_and G O P lvl n env es = .Ok v →
+      reachesW w K c true (andT (es.map (tr D S Γ))) = true → CalledW G O P lvl D S N w c
   | [], _, _, _, _, hr => by simp [andT, reachesW] at hr
   | e :: es, v, hes, ih, h, hr => by
     rw [feval_andA] at h
@@ -324,8 +324,8 @@ theorem reach_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : Pro
 theorem reach_or (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : CallTy G O P lvl D S n) :
     ∀ (es : List Expr) (v : Value), (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
-      (∀ e ∈ es, Reach G O P D S n Γ e) → feval_or G O P lvl n env es = .Ok v →
-      reachesW w K c true (orT (es.map (tr D S Γ))) = true → CalledW G O P D S N w c
+      (∀ e ∈ es, Reach G O P lvl D S n Γ e) → feval_or G O P lvl n env es = .Ok v →
+      reachesW w K c true (orT (es.map (tr D S Γ))) = true → CalledW G O P lvl D S N w c
   | [], _, _, _, _, hr => by simp [orT, reachesW] at hr
   | e :: es, v, hes, ih, h, hr => by
     rw [feval_orA] at h
@@ -347,8 +347,8 @@ end Lists
 /-- The case of `.Plus a b` of `called_of_reachesW`. -/
 private theorem reach_plus {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (ha : HasTy D S Γ a .IntegerType)
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.Plus a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.Plus a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -364,8 +364,8 @@ private theorem reach_plus {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 /-- The case of `.Minus a b` of `called_of_reachesW`. -/
 private theorem reach_minus {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (ha : HasTy D S Γ a .IntegerType)
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.Minus a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.Minus a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -381,8 +381,8 @@ private theorem reach_minus {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 /-- The case of `.Times a b` of `called_of_reachesW`. -/
 private theorem reach_times {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (ha : HasTy D S Γ a .IntegerType)
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.Times a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.Times a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -398,8 +398,8 @@ private theorem reach_times {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 /-- The case of `.Division a b` of `called_of_reachesW`. -/
 private theorem reach_div {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (ha : HasTy D S Γ a .IntegerType)
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.Division a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.Division a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -415,8 +415,8 @@ private theorem reach_div {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 /-- The case of `.Remainder a b` of `called_of_reachesW`. -/
 private theorem reach_rem {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (ha : HasTy D S Γ a .IntegerType)
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.Remainder a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.Remainder a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -432,8 +432,8 @@ private theorem reach_rem {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 /-- The case of `.Modulo a b` of `called_of_reachesW`. -/
 private theorem reach_mod {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (ha : HasTy D S Γ a .IntegerType)
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.Modulo a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.Modulo a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -449,8 +449,8 @@ private theorem reach_mod {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 /-- The case of `.LessThan a b` of `called_of_reachesW`. -/
 private theorem reach_lt {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (ha : HasTy D S Γ a .IntegerType)
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.LessThan a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.LessThan a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -466,8 +466,8 @@ private theorem reach_lt {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 /-- The case of `.GreaterThan a b` of `called_of_reachesW`. -/
 private theorem reach_gt {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (ha : HasTy D S Γ a .IntegerType)
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.GreaterThan a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.GreaterThan a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -483,8 +483,8 @@ private theorem reach_gt {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 /-- The case of `.LessEquals a b` of `called_of_reachesW`. -/
 private theorem reach_le {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (ha : HasTy D S Γ a .IntegerType)
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.LessEquals a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.LessEquals a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -500,8 +500,8 @@ private theorem reach_le {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 /-- The case of `.GreaterEquals a b` of `called_of_reachesW`. -/
 private theorem reach_ge {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (ha : HasTy D S Γ a .IntegerType)
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.GreaterEquals a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.GreaterEquals a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -517,8 +517,8 @@ private theorem reach_ge {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 /-- The case of `.Plus a b` of `called_of_reachesW`. -/
 private theorem reach_bvPlus {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {s : Bool} {m : Int}
     (ha : HasTy D S Γ a (.BVType s m))
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.Plus a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.Plus a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -534,8 +534,8 @@ private theorem reach_bvPlus {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {s : 
 /-- The case of `.Minus a b` of `called_of_reachesW`. -/
 private theorem reach_bvMinus {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {s : Bool} {m : Int}
     (ha : HasTy D S Γ a (.BVType s m))
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.Minus a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.Minus a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -551,8 +551,8 @@ private theorem reach_bvMinus {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {s :
 /-- The case of `.Times a b` of `called_of_reachesW`. -/
 private theorem reach_bvTimes {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {s : Bool} {m : Int}
     (ha : HasTy D S Γ a (.BVType s m))
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.Times a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.Times a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -568,8 +568,8 @@ private theorem reach_bvTimes {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {s :
 /-- The case of `.Division a b` of `called_of_reachesW`. -/
 private theorem reach_bvDiv {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
     (ha : HasTy D S Γ a (.BVType false m))
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.Division a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.Division a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -585,8 +585,8 @@ private theorem reach_bvDiv {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : I
 /-- The case of `.Remainder a b` of `called_of_reachesW`. -/
 private theorem reach_bvRem {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
     (ha : HasTy D S Γ a (.BVType false m))
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.Remainder a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.Remainder a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -602,8 +602,8 @@ private theorem reach_bvRem {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : I
 /-- The case of `.Modulo a b` of `called_of_reachesW`. -/
 private theorem reach_bvMod {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
     (ha : HasTy D S Γ a (.BVType false m))
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.Modulo a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.Modulo a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -619,8 +619,8 @@ private theorem reach_bvMod {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : I
 /-- The case of `.LessThan a b` of `called_of_reachesW`. -/
 private theorem reach_bvLt {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
     (ha : HasTy D S Γ a (.BVType false m))
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.LessThan a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.LessThan a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -636,8 +636,8 @@ private theorem reach_bvLt {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : In
 /-- The case of `.GreaterThan a b` of `called_of_reachesW`. -/
 private theorem reach_bvGt {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
     (ha : HasTy D S Γ a (.BVType false m))
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.GreaterThan a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.GreaterThan a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -653,8 +653,8 @@ private theorem reach_bvGt {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : In
 /-- The case of `.LessEquals a b` of `called_of_reachesW`. -/
 private theorem reach_bvLe {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
     (ha : HasTy D S Γ a (.BVType false m))
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.LessEquals a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.LessEquals a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -670,8 +670,8 @@ private theorem reach_bvLe {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : In
 /-- The case of `.GreaterEquals a b` of `called_of_reachesW`. -/
 private theorem reach_bvGe {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
     (ha : HasTy D S Γ a (.BVType false m))
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.GreaterEquals a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.GreaterEquals a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -687,8 +687,8 @@ private theorem reach_bvGe {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : In
 /-- The case of `.Division a b` of `called_of_reachesW`. -/
 private theorem reach_sDiv {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
     (ha : HasTy D S Γ a (.BVType true m))
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.Division a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.Division a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -704,8 +704,8 @@ private theorem reach_sDiv {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : In
 /-- The case of `.Remainder a b` of `called_of_reachesW`. -/
 private theorem reach_sRem {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
     (ha : HasTy D S Γ a (.BVType true m))
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.Remainder a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.Remainder a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -721,8 +721,8 @@ private theorem reach_sRem {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : In
 /-- The case of `.Modulo a b` of `called_of_reachesW`. -/
 private theorem reach_sMod {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
     (ha : HasTy D S Γ a (.BVType true m))
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.Modulo a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.Modulo a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -738,8 +738,8 @@ private theorem reach_sMod {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : In
 /-- The case of `.LessThan a b` of `called_of_reachesW`. -/
 private theorem reach_sLt {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
     (ha : HasTy D S Γ a (.BVType true m))
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.LessThan a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.LessThan a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -755,8 +755,8 @@ private theorem reach_sLt {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int
 /-- The case of `.GreaterThan a b` of `called_of_reachesW`. -/
 private theorem reach_sGt {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
     (ha : HasTy D S Γ a (.BVType true m))
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.GreaterThan a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.GreaterThan a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -772,8 +772,8 @@ private theorem reach_sGt {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int
 /-- The case of `.LessEquals a b` of `called_of_reachesW`. -/
 private theorem reach_sLe {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
     (ha : HasTy D S Γ a (.BVType true m))
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.LessEquals a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.LessEquals a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -789,8 +789,8 @@ private theorem reach_sLe {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int
 /-- The case of `.GreaterEquals a b` of `called_of_reachesW`. -/
 private theorem reach_sGe {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
     (ha : HasTy D S Γ a (.BVType true m))
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.GreaterEquals a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.GreaterEquals a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -805,8 +805,8 @@ private theorem reach_sGe {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int
 
 /-- The case of `.BVAnd a b` of `called_of_reachesW`. -/
 private theorem reach_bvAnd {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.BVAnd a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.BVAnd a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -821,8 +821,8 @@ private theorem reach_bvAnd {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 
 /-- The case of `.BVOr a b` of `called_of_reachesW`. -/
 private theorem reach_bvOr {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.BVOr a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.BVOr a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -837,8 +837,8 @@ private theorem reach_bvOr {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 
 /-- The case of `.BVXor a b` of `called_of_reachesW`. -/
 private theorem reach_bvXor {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.BVXor a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.BVXor a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -853,8 +853,8 @@ private theorem reach_bvXor {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 
 /-- The case of `.BVShiftLeft a b` of `called_of_reachesW`. -/
 private theorem reach_bvShl {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.BVShiftLeft a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.BVShiftLeft a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -869,8 +869,8 @@ private theorem reach_bvShl {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 
 /-- The case of `.BVAShiftRight a b` of `called_of_reachesW`. -/
 private theorem reach_bvAShr {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.BVAShiftRight a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.BVAShiftRight a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -885,8 +885,8 @@ private theorem reach_bvAShr {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 
 /-- The case of `.BVLShiftRight a b` of `called_of_reachesW`. -/
 private theorem reach_bvLShr {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.BVLShiftRight a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.BVLShiftRight a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -902,8 +902,8 @@ private theorem reach_bvLShr {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 /-- The case of `.Plus a b` of `called_of_reachesW`. -/
 private theorem reach_rPlus {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (ha : HasTy D S Γ a .RealType)
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.Plus a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.Plus a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -919,8 +919,8 @@ private theorem reach_rPlus {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 /-- The case of `.Minus a b` of `called_of_reachesW`. -/
 private theorem reach_rMinus {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (ha : HasTy D S Γ a .RealType)
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.Minus a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.Minus a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -936,8 +936,8 @@ private theorem reach_rMinus {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 /-- The case of `.Times a b` of `called_of_reachesW`. -/
 private theorem reach_rTimes {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (ha : HasTy D S Γ a .RealType)
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.Times a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.Times a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -953,8 +953,8 @@ private theorem reach_rTimes {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 /-- The case of `.Division a b` of `called_of_reachesW`. -/
 private theorem reach_rDiv {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (ha : HasTy D S Γ a .RealType)
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.Division a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.Division a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -970,8 +970,8 @@ private theorem reach_rDiv {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 /-- The case of `.LessThan a b` of `called_of_reachesW`. -/
 private theorem reach_rLt {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (ha : HasTy D S Γ a .RealType)
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.LessThan a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.LessThan a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -987,8 +987,8 @@ private theorem reach_rLt {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 /-- The case of `.GreaterThan a b` of `called_of_reachesW`. -/
 private theorem reach_rGt {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (ha : HasTy D S Γ a .RealType)
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.GreaterThan a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.GreaterThan a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1004,8 +1004,8 @@ private theorem reach_rGt {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 /-- The case of `.LessEquals a b` of `called_of_reachesW`. -/
 private theorem reach_rLe {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (ha : HasTy D S Γ a .RealType)
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.LessEquals a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.LessEquals a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1021,8 +1021,8 @@ private theorem reach_rLe {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 /-- The case of `.GreaterEquals a b` of `called_of_reachesW`. -/
 private theorem reach_rGe {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (ha : HasTy D S Γ a .RealType)
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.GreaterEquals a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.GreaterEquals a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1038,9 +1038,9 @@ private theorem reach_rGe {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 /-- The case of `if` of `called_of_reachesW`. -/
 private theorem reach_ite (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     {n : Int} (hct : CallTy G O P lvl D S n) {Γ : List (Id × Ty)} {ec et ee : Expr}
-    (htc : HasTy D S Γ ec .BooleanType) (ihc : Reach G O P D S n Γ ec)
-    (iha : Reach G O P D S n Γ et) (ihb : Reach G O P D S n Γ ee) :
-    Reach G O P D S n Γ (.IfExpr ec et ee) := by
+    (htc : HasTy D S Γ ec .BooleanType) (ihc : Reach G O P lvl D S n Γ ec)
+    (iha : Reach G O P lvl D S n Γ et) (ihb : Reach G O P lvl D S n Γ ee) :
+    Reach G O P lvl D S n Γ (.IfExpr ec et ee) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1068,7 +1068,7 @@ private theorem reach_ite (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (h
 private theorem reach_conj (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P lvl D S n) {Γ : List (Id × Ty)}
     {es : List Expr} (hes : ∀ e ∈ es, HasTy D S Γ e .BooleanType)
-    (ih : ∀ e ∈ es, Reach G O P D S n Γ e) : Reach G O P D S n Γ (.And es) := by
+    (ih : ∀ e ∈ es, Reach G O P lvl D S n Γ e) : Reach G O P lvl D S n Γ (.And es) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   simp only [tr, trs_eq] at hr
@@ -1078,7 +1078,7 @@ private theorem reach_conj (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 private theorem reach_disj (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P lvl D S n) {Γ : List (Id × Ty)}
     {es : List Expr} (hes : ∀ e ∈ es, HasTy D S Γ e .BooleanType)
-    (ih : ∀ e ∈ es, Reach G O P D S n Γ e) : Reach G O P D S n Γ (.Or es) := by
+    (ih : ∀ e ∈ es, Reach G O P lvl D S n Γ e) : Reach G O P lvl D S n Γ (.Or es) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   simp only [tr, trs_eq] at hr
@@ -1086,7 +1086,7 @@ private theorem reach_disj (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 
 /-- The case of `Not` of `called_of_reachesW`. -/
 private theorem reach_not {n : Int} {Γ : List (Id × Ty)} {a : Expr}
-    (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.Not a) := by
+    (ih : Reach G O P lvl D S n Γ a) : Reach G O P lvl D S n Γ (.Not a) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1098,8 +1098,8 @@ private theorem reach_not {n : Int} {Γ : List (Id × Ty)} {a : Expr}
 private theorem reach_implies (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P lvl D S n) {Γ : List (Id × Ty)} {a b : Expr}
     (hta : HasTy D S Γ a .BooleanType)
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.Implies a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.Implies a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1118,8 +1118,8 @@ private theorem reach_implies (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
 
 /-- The case of `Equals` of `called_of_reachesW`. -/
 private theorem reach_equals {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
-    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.Equals a b) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.Equals a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1133,8 +1133,8 @@ private theorem reach_equals {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 
 /-- The case of `UMinus` of integers of `called_of_reachesW`. -/
 private theorem reach_uminus {n : Int} {Γ : List (Id × Ty)} {a : Expr}
-    (ha : HasTy D S Γ a .IntegerType) (ih : Reach G O P D S n Γ a) :
-    Reach G O P D S n Γ (.UMinus a) := by
+    (ha : HasTy D S Γ a .IntegerType) (ih : Reach G O P lvl D S n Γ a) :
+    Reach G O P lvl D S n Γ (.UMinus a) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1144,8 +1144,8 @@ private theorem reach_uminus {n : Int} {Γ : List (Id × Ty)} {a : Expr}
 
 /-- The case of `UMinus` of bit-vectors of `called_of_reachesW`. -/
 private theorem reach_bvNeg {n : Int} {Γ : List (Id × Ty)} {a : Expr} {s : Bool} {m : Int}
-    (ha : HasTy D S Γ a (.BVType s m)) (ih : Reach G O P D S n Γ a) :
-    Reach G O P D S n Γ (.UMinus a) := by
+    (ha : HasTy D S Γ a (.BVType s m)) (ih : Reach G O P lvl D S n Γ a) :
+    Reach G O P lvl D S n Γ (.UMinus a) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1155,8 +1155,8 @@ private theorem reach_bvNeg {n : Int} {Γ : List (Id × Ty)} {a : Expr} {s : Boo
 
 /-- The case of `BVNot` of `called_of_reachesW`. -/
 private theorem reach_bvNot {n : Int} {Γ : List (Id × Ty)} {a : Expr}
-    (ih : Reach G O P D S n Γ a) :
-    Reach G O P D S n Γ (.BVNot a) := by
+    (ih : Reach G O P lvl D S n Γ a) :
+    Reach G O P lvl D S n Γ (.BVNot a) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1166,8 +1166,8 @@ private theorem reach_bvNot {n : Int} {Γ : List (Id × Ty)} {a : Expr}
 
 /-- The case of `UMinus` of reals of `called_of_reachesW`. -/
 private theorem reach_rNeg {n : Int} {Γ : List (Id × Ty)} {a : Expr}
-    (ha : HasTy D S Γ a .RealType) (ih : Reach G O P D S n Γ a) :
-    Reach G O P D S n Γ (.UMinus a) := by
+    (ha : HasTy D S Γ a .RealType) (ih : Reach G O P lvl D S n Γ a) :
+    Reach G O P lvl D S n Γ (.UMinus a) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1177,7 +1177,7 @@ private theorem reach_rNeg {n : Int} {Γ : List (Id × Ty)} {a : Expr}
 
 /-- The case of `BVUnsignedToSigned` of `called_of_reachesW`. -/
 private theorem reach_u2s {n : Int} {Γ : List (Id × Ty)} {a : Expr}
-    (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.BVUnsignedToSigned a) := by
+    (ih : Reach G O P lvl D S n Γ a) : Reach G O P lvl D S n Γ (.BVUnsignedToSigned a) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1187,7 +1187,7 @@ private theorem reach_u2s {n : Int} {Γ : List (Id × Ty)} {a : Expr}
 
 /-- The case of `BVSignedToUnsigned` of `called_of_reachesW`. -/
 private theorem reach_s2u {n : Int} {Γ : List (Id × Ty)} {a : Expr}
-    (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.BVSignedToUnsigned a) := by
+    (ih : Reach G O P lvl D S n Γ a) : Reach G O P lvl D S n Γ (.BVSignedToUnsigned a) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1197,7 +1197,7 @@ private theorem reach_s2u {n : Int} {Γ : List (Id × Ty)} {a : Expr}
 
 /-- The case of `BVNarrowingCast` of `called_of_reachesW`. -/
 private theorem reach_narrow {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Int}
-    (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.BVNarrowingCast a k) := by
+    (ih : Reach G O P lvl D S n Γ a) : Reach G O P lvl D S n Γ (.BVNarrowingCast a k) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1208,7 +1208,7 @@ private theorem reach_narrow {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : In
 
 /-- The case of `BVWideningCast` of `called_of_reachesW`. -/
 private theorem reach_widen {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Int}
-    (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.BVWideningCast a k) := by
+    (ih : Reach G O P lvl D S n Γ a) : Reach G O P lvl D S n Γ (.BVWideningCast a k) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1218,7 +1218,7 @@ private theorem reach_widen {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Int
 
 /-- The case of `BVToInt` of `called_of_reachesW`. -/
 private theorem reach_bv2int {n : Int} {Γ : List (Id × Ty)} {a : Expr}
-    (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.BVToInt a) := by
+    (ih : Reach G O P lvl D S n Γ a) : Reach G O P lvl D S n Γ (.BVToInt a) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1230,7 +1230,7 @@ private theorem reach_bv2int {n : Int} {Γ : List (Id × Ty)} {a : Expr}
 
 /-- The case of `IntToBV` of `called_of_reachesW`. -/
 private theorem reach_int2bv {n : Int} {Γ : List (Id × Ty)} {a : Expr} {s : Bool} {k : Int}
-    (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.IntToBV k s a) := by
+    (ih : Reach G O P lvl D S n Γ a) : Reach G O P lvl D S n Γ (.IntToBV k s a) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1240,7 +1240,7 @@ private theorem reach_int2bv {n : Int} {Γ : List (Id × Ty)} {a : Expr} {s : Bo
 
 /-- The case of a singleton set of `called_of_reachesW`. -/
 private theorem reach_setOne {n : Int} {Γ : List (Id × Ty)} {a : Expr} {A : Ty}
-    (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.FiniteSet [a] A) := by
+    (ih : Reach G O P lvl D S n Γ a) : Reach G O P lvl D S n Γ (.FiniteSet [a] A) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1253,8 +1253,8 @@ private theorem reach_setOne {n : Int} {Γ : List (Id × Ty)} {a : Expr} {A : Ty
 
 /-- The case of `SetAdd` of `called_of_reachesW`. -/
 private theorem reach_setAdd {n : Int} {Γ : List (Id × Ty)} {s a : Expr}
-    (ihs : Reach G O P D S n Γ s) (iha : Reach G O P D S n Γ a) :
-    Reach G O P D S n Γ (.SetAdd s a) := by
+    (ihs : Reach G O P lvl D S n Γ s) (iha : Reach G O P lvl D S n Γ a) :
+    Reach G O P lvl D S n Γ (.SetAdd s a) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1268,8 +1268,8 @@ private theorem reach_setAdd {n : Int} {Γ : List (Id × Ty)} {s a : Expr}
 
 /-- The case of `ElementOfSet` of `called_of_reachesW`. -/
 private theorem reach_elementOf {n : Int} {Γ : List (Id × Ty)} {a s : Expr}
-    (iha : Reach G O P D S n Γ a) (ihs : Reach G O P D S n Γ s) :
-    Reach G O P D S n Γ (.ElementOfSet a s) := by
+    (iha : Reach G O P lvl D S n Γ a) (ihs : Reach G O P lvl D S n Γ s) :
+    Reach G O P lvl D S n Γ (.ElementOfSet a s) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1283,8 +1283,8 @@ private theorem reach_elementOf {n : Int} {Γ : List (Id × Ty)} {a s : Expr}
 
 /-- The case of `SubsetOf` of `called_of_reachesW`. -/
 private theorem reach_subsetOf {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
-    (ihs : Reach G O P D S n Γ s) (ihu : Reach G O P D S n Γ u) :
-    Reach G O P D S n Γ (.SubsetOf s u) := by
+    (ihs : Reach G O P lvl D S n Γ s) (ihu : Reach G O P lvl D S n Γ u) :
+    Reach G O P lvl D S n Γ (.SubsetOf s u) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1298,8 +1298,8 @@ private theorem reach_subsetOf {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
 
 /-- The case of `SetUnion` of `called_of_reachesW`. -/
 private theorem reach_setUnion {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
-    (ihs : Reach G O P D S n Γ s) (ihu : Reach G O P D S n Γ u) :
-    Reach G O P D S n Γ (.SetUnion s u) := by
+    (ihs : Reach G O P lvl D S n Γ s) (ihu : Reach G O P lvl D S n Γ u) :
+    Reach G O P lvl D S n Γ (.SetUnion s u) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1313,8 +1313,8 @@ private theorem reach_setUnion {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
 
 /-- The case of `SetIntersection` of `called_of_reachesW`. -/
 private theorem reach_setInter {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
-    (ihs : Reach G O P D S n Γ s) (ihu : Reach G O P D S n Γ u) :
-    Reach G O P D S n Γ (.SetIntersection s u) := by
+    (ihs : Reach G O P lvl D S n Γ s) (ihu : Reach G O P lvl D S n Γ u) :
+    Reach G O P lvl D S n Γ (.SetIntersection s u) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1328,8 +1328,8 @@ private theorem reach_setInter {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
 
 /-- The case of `SetDifference` of `called_of_reachesW`. -/
 private theorem reach_setDiff {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
-    (ihs : Reach G O P D S n Γ s) (ihu : Reach G O P D S n Γ u) :
-    Reach G O P D S n Γ (.SetDifference s u) := by
+    (ihs : Reach G O P lvl D S n Γ s) (ihu : Reach G O P lvl D S n Γ u) :
+    Reach G O P lvl D S n Γ (.SetDifference s u) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1343,8 +1343,8 @@ private theorem reach_setDiff {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
 
 /-- The case of `MapApply` of `called_of_reachesW`. -/
 private theorem reach_mapApply {n : Int} {Γ : List (Id × Ty)} {m k : Expr}
-    (ihm : Reach G O P D S n Γ m) (ihk : Reach G O P D S n Γ k) :
-    Reach G O P D S n Γ (.MapApply m k) := by
+    (ihm : Reach G O P lvl D S n Γ m) (ihk : Reach G O P lvl D S n Γ k) :
+    Reach G O P lvl D S n Γ (.MapApply m k) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1358,8 +1358,8 @@ private theorem reach_mapApply {n : Int} {Γ : List (Id × Ty)} {m k : Expr}
 
 /-- The case of `MapUpdated` of `called_of_reachesW`. -/
 private theorem reach_mapUpdated {n : Int} {Γ : List (Id × Ty)} {m k u : Expr}
-    (ihm : Reach G O P D S n Γ m) (ihk : Reach G O P D S n Γ k) (ihw : Reach G O P D S n Γ u) :
-    Reach G O P D S n Γ (.MapUpdated m k u) := by
+    (ihm : Reach G O P lvl D S n Γ m) (ihk : Reach G O P lvl D S n Γ k) (ihw : Reach G O P lvl D S n Γ u) :
+    Reach G O P lvl D S n Γ (.MapUpdated m k u) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1376,12 +1376,12 @@ private theorem reach_mapUpdated {n : Int} {Γ : List (Id × Ty)} {m k u : Expr}
 
 /-- The case of the call of a function of `called_of_reachesW`. -/
 private theorem reach_invoke (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {n : Int} (hct : CallTy G O P lvl D S n) {Γ : List (Id × Ty)}
+    (hP : ProgTy G O D S P lvl) {n : Int} (hct : CallTy G O P lvl D S n) {Γ : List (Id × Ty)}
     {s : Sig} {args : List Expr} (hs : findSig S s.name = some s)
     (hl : args.length = s.params.length)
     (hargs : ∀ p ∈ args.zip (s.params.map Prod.snd), HasTy D S Γ p.1 p.2) (hp : s.prop = false)
-    (ih : ∀ p ∈ args.zip (s.params.map Prod.snd), Reach G O P D S n Γ p.1) :
-    Reach G O P D S n Γ (.FunctionInvocation s.name [] args) := by
+    (ih : ∀ p ∈ args.zip (s.params.map Prod.snd), Reach G O P lvl D S n Γ p.1) :
+    Reach G O P lvl D S n Γ (.FunctionInvocation s.name [] args) := by
   have hPD := hP.data
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
@@ -1401,12 +1401,12 @@ private theorem reach_invoke (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 
 /-- The case of the application of a function value of `called_of_reachesW`. -/
 private theorem reach_app (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {n : Int} (hct : CallTy G O P lvl D S n) {Γ : List (Id × Ty)}
+    (hP : ProgTy G O D S P lvl) {n : Int} (hct : CallTy G O P lvl D S n) {Γ : List (Id × Ty)}
     {f : Expr} {args : List Expr} {As : List Ty} {B : Ty} {s : Sig}
     (hs : findApp S As B = some s) (hf : HasTy D S Γ f (.FunctionType As B))
     (hl : args.length = As.length) (hargs : ∀ p ∈ args.zip As, HasTy D S Γ p.1 p.2)
-    (ihf : Reach G O P D S n Γ f) (ih : ∀ p ∈ args.zip As, Reach G O P D S n Γ p.1) :
-    Reach G O P D S n Γ (.Application f args) := by
+    (ihf : Reach G O P lvl D S n Γ f) (ih : ∀ p ∈ args.zip As, Reach G O P lvl D S n Γ p.1) :
+    Reach G O P lvl D S n Γ (.Application f args) := by
   have hPD := hP.data
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
@@ -1421,7 +1421,7 @@ private theorem reach_app (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     rcases hp with rfl | hp
     · exact hf
     · exact hargs p hp
-  have hih : ∀ p ∈ (f :: args).zip (.FunctionType As B :: As), Reach G O P D S n Γ p.1 := by
+  have hih : ∀ p ∈ (f :: args).zip (.FunctionType As B :: As), Reach G O P lvl D S n Γ p.1 := by
     intro p hp
     simp only [List.zip_cons_cons, List.mem_cons] at hp
     rcases hp with rfl | hp
@@ -1442,7 +1442,7 @@ private theorem reach_app (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 
 /-- The case of `Assume` of `called_of_reachesW`. -/
 private theorem reach_assume {n : Int} {Γ : List (Id × Ty)} {p b : Expr}
-    (ihb : Reach G O P D S n Γ b) : Reach G O P D S n Γ (.Assume p b) := by
+    (ihb : Reach G O P lvl D S n Γ b) : Reach G O P lvl D S n Γ (.Assume p b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1456,8 +1456,8 @@ private theorem reach_assume {n : Int} {Γ : List (Id × Ty)} {p b : Expr}
 
 /-- The case of a universal assumption of `called_of_reachesW`. -/
 private theorem reach_assumeAll {n : Int} {Γ : List (Id × Ty)} {x : Id} {T : Ty} {q b : Expr}
-    (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.PropAssume (.Forall [.Param x T] q) b) := by
+    (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.PropAssume (.Forall [.Param x T] q) b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   replace he := (Inox.FMono.feval_assume_inv he).2
   simp only [tr] at hr
@@ -1465,8 +1465,8 @@ private theorem reach_assumeAll {n : Int} {Γ : List (Id × Ty)} {x : Id} {T : T
 
 /-- The case of a universal assumption of several parameters of `called_of_reachesW`. -/
 private theorem reach_assumeAlls {n : Int} {Γ : List (Id × Ty)} {ps : List Param} {q b : Expr}
-    (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.PropAssume (.Forall ps q) b) := by
+    (ihb : Reach G O P lvl D S n Γ b) :
+    Reach G O P lvl D S n Γ (.PropAssume (.Forall ps q) b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   replace he := (Inox.FMono.feval_assume_inv he).2
   simp only [tr] at hr
@@ -1476,8 +1476,8 @@ private theorem reach_assumeAlls {n : Int} {Γ : List (Id × Ty)} {ps : List Par
 private theorem reach_adt {n : Int} {Γ : List (Id × Ty)} {k : Id} {d : Data} {i : Nat}
     {fs : List (Id × Ty)} {args : List Expr} (hk : findCtor D k = some (d, i, fs))
     (hl : args.length = fs.length)
-    (ih : ∀ p ∈ args.zip (fs.map Prod.snd), Reach G O P D S n Γ p.1) :
-    Reach G O P D S n Γ (.ADT k [] args) := by
+    (ih : ∀ p ∈ args.zip (fs.map Prod.snd), Reach G O P lvl D S n Γ p.1) :
+    Reach G O P lvl D S n Γ (.ADT k [] args) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1493,8 +1493,8 @@ private theorem reach_adt {n : Int} {Γ : List (Id × Ty)} {k : Id} {d : Data} {
 private theorem reach_tuple {n : Int} {Γ : List (Id × Ty)} {es : List Expr} {Ts : List Ty}
     (hTT : FragTy D (.TupleType Ts)) (hl : es.length = Ts.length)
     (hes : ∀ p ∈ es.zip Ts, HasTy D S Γ p.1 p.2)
-    (ih : ∀ p ∈ es.zip Ts, Reach G O P D S n Γ p.1) :
-    Reach G O P D S n Γ (.Tuple es) := by
+    (ih : ∀ p ∈ es.zip Ts, Reach G O P lvl D S n Γ p.1) :
+    Reach G O P lvl D S n Γ (.Tuple es) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1509,7 +1509,7 @@ private theorem reach_tuple {n : Int} {Γ : List (Id × Ty)} {es : List Expr} {T
 /-- The case of a tuple component of `called_of_reachesW`. -/
 private theorem reach_tupSel (hS : SigOk D S) {n : Int} {Γ : List (Id × Ty)} {a : Expr}
     {Ts : List Ty} {i : Int} (hta : HasTy D S Γ a (.TupleType Ts))
-    (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.TupleSelect a i) := by
+    (ih : Reach G O P lvl D S n Γ a) : Reach G O P lvl D S n Γ (.TupleSelect a i) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1521,7 +1521,7 @@ private theorem reach_tupSel (hS : SigOk D S) {n : Int} {Γ : List (Id × Ty)} {
 /-- The case of a tester of `called_of_reachesW`. -/
 private theorem reach_isCons {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Id} {d : Data}
     {i : Nat} {fs : List (Id × Ty)} (hk : findCtor D k = some (d, i, fs))
-    (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.IsConstructor a k) := by
+    (ih : Reach G O P lvl D S n Γ a) : Reach G O P lvl D S n Γ (.IsConstructor a k) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1532,7 +1532,7 @@ private theorem reach_isCons {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Id
 /-- The case of a selector of `called_of_reachesW`. -/
 private theorem reach_sel {n : Int} {Γ : List (Id × Ty)} {a : Expr} {x : Id} {d : Data}
     {i j : Nat} {T : Ty} (hx : findSel D x = some (d, i, j, T))
-    (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.ADTSelector a x) := by
+    (ih : Reach G O P lvl D S n Γ a) : Reach G O P lvl D S n Γ (.ADTSelector a x) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [fevalA] at he
   ok_split he
@@ -1544,9 +1544,9 @@ private theorem reach_sel {n : Int} {Γ : List (Id × Ty)} {a : Expr} {x : Id} {
 value in the models where the calls and the variables agree, each call that its term reaches,
 through `w` and under literals that have their values in a model where the terms have through `w`
 the values of the first, is a call of a function of the program that gives a value. -/
-theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {n : Int} (hct : CallTy G O P lvl D S n) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
-    (h : HasTy D S Γ e T) : Reach G O P D S n Γ e := by
+    (h : HasTy D S Γ e T) : Reach G O P lvl D S n Γ e := by
   have hPD := hP.data
   induction h with
   | var hx hT =>
@@ -1677,12 +1677,12 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
 value, each call that its term reaches, under literals that have their values in a well-formed
 model where the calls and the variables agree, is a call of a function of the program that gives
 a value. -/
-theorem called_of_reaches (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem called_of_reaches (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {n : Int} (hct : CallTy G O P lvl D S n) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : HasTy D S Γ e T) {env : Env} {v : Value} (hE : EnvTy D Γ env)
     (he : feval G O P lvl n env e = .Ok v) {M : SmtModel} (hw : model_wf M) (hc : CallsOk G O P lvl D S n M)
     (hV : VarsOk D Γ env M) {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : SmtTerm}
-    (hr : reaches K c true (tr D S Γ e) = true) : Called G O P D S M c :=
+    (hr : reaches K c true (tr D S Γ e) = true) : Called G O P lvl D S M c :=
   called_of_reachesW hO hty hS hP hct h env v hE he M hw hc hV M id hw (fun _ _ _ => rfl) K hK c
     hr
 
@@ -1691,7 +1691,7 @@ value, each call that the term of its body reaches, through `w`, is a call that 
 The body is evaluated in a model `M` where the calls agree and the constants of the parameters
 have the values of the arguments, and the literals have their values in a model where the terms
 have through `w` the values that they have in `M`. -/
-theorem called_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem called_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {s : Sig} {body : Expr} (hbody : HasBody G P s body) (hbty : HasTy D S s.params body s.ret)
     {vs : List Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) {n : Int} {v : Value}
     (hcall : fcall G O P lvl n s.name [] [] vs = .Ok v) {M : SmtModel} (hw : model_wf M)
@@ -1700,7 +1700,7 @@ theorem called_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP :
       VarsOk D s.params (Env.Env (bind_types [] [] []) bs) M)
     {N : SmtModel} {w : SmtTerm → SmtTerm} (hN : model_wf N) (hT : Through D S s.params w N M)
     {K : List (SmtTerm × Bool)} (hK : KSound N K) {c : SmtTerm}
-    (hr : reachesW w K c true (tr D S s.params body) = true) : CalledW G O P D S N w c := by
+    (hr : reachesW w K c true (tr D S s.params body) = true) : CalledW G O P lvl D S N w c := by
   by_cases hn : n ≤ 0
   · rw [fcall_zero hn] at hcall; cases hcall
   rw [fcall_body hbody hn] at hcall
@@ -1710,7 +1710,7 @@ theorem called_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP :
     intro x T hx w hw'
     obtain ⟨u, hu, huT⟩ := bind_lookup s.params vs bs hbs hvs x T hx
     rw [lookup_var_det hw' hu]; exact huT
-  exact called_of_reachesW hO hty hS hP (call_ty' hO hty hS hP (n - 1)) hbty _ _ hE hcall M hw
+  exact called_of_reachesW hO hty hS hP (call_ty' (lvl := lvl) hO hty hS hP (n - 1)) hbty _ _ hE hcall M hw
     (hc (n - 1)) (hV bs hbs) N w hN hT K hK c hr
 
 end Reach
@@ -1718,7 +1718,7 @@ end Reach
 /-! ## The assumptions that evaluation goes through hold -/
 
 section Assumed
-variable (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
+variable (G : Graph) (O : Oracle) (P : Program) (lvl : Int) (D : List Data) (S : List Sig)
 
 /-- What an assumption that evaluation goes through, of term `φ` through `w`, says: `φ` is true
 in `N`, or the assumption is a universal quantifier (`HasTy.assumeAll`, `HasTy.assumeAlls`),
@@ -1729,11 +1729,11 @@ def AHolds (n : Int) (Γ : List (Id × Ty)) (env : Env) (w : SmtTerm → SmtTerm
   ((BinderFree w → noBinder φ = true) ∧ __smtx_model_eval N φ = SmtValue.Boolean true) ∨
     (∃ x T q, QBinder D S x T ∧ HasTy D S ((x, T) :: Γ) q .BooleanType ∧
       w (tr D S Γ (.Forall [.Param x T] q)) = φ ∧
-      asmC G O P lvl env [.Param x T] q = some true) ∨
+      asmC G O P (lvl - 1) env [.Param x T] q = some true) ∨
     ∃ ps q, 1 < ps.length ∧ (∀ p ∈ ps, QBinder D S p.1 p.2) ∧ (ps.map Prod.fst).Nodup ∧
       HasTy D S (ps ++ Γ) q .BooleanType ∧
       w (tr D S Γ (.Forall (ps.map fun p => .Param p.1 p.2) q)) = φ ∧
-      asmC G O P lvl env (ps.map fun p => .Param p.1 p.2) q = some true
+      asmC G O P (lvl - 1) env (ps.map fun p => .Param p.1 p.2) q = some true
 
 /-- What `holds_of_assumesW` says of `e`: where it has a value, the assumptions that its
 evaluation goes through hold. -/
@@ -1741,9 +1741,9 @@ def Assumed (n : Int) (Γ : List (Id × Ty)) (e : Expr) : Prop :=
   ∀ env v, EnvTy D Γ env → feval G O P lvl n env e = .Ok v →
     ∀ M, model_wf M → CallsOk G O P lvl D S n M → VarsOk D Γ env M →
       ∀ N w, model_wf N → Through D S Γ w N M → ∀ K, KSound N K →
-        ∀ φ, assumesW D S Γ w K φ e = true → AHolds G O P D S n Γ env w N φ
+        ∀ φ, assumesW D S Γ w K φ e = true → AHolds G O P lvl D S n Γ env w N φ
 
-variable {G O P D S}
+variable {G O P lvl D S}
 
 section Lists
 variable {n : Int} {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {M : SmtModel}
@@ -1754,9 +1754,9 @@ include hE hw hc hV hN hT hK
 
 theorem assumed_list :
     ∀ (args : List Expr) (Ts : List Ty) (vs : List Value),
-      (∀ p ∈ args.zip Ts, Assumed G O P D S n Γ p.1) → args.length = Ts.length →
+      (∀ p ∈ args.zip Ts, Assumed G O P lvl D S n Γ p.1) → args.length = Ts.length →
       feval_list G O P lvl n env args = .Ok vs → assumesAny D S Γ w K φ args = true →
-      AHolds G O P D S n Γ env w N φ
+      AHolds G O P lvl D S n Γ env w N φ
   | [], _, _, _, _, _, hr => by simp [assumesAny] at hr
   | _ :: _, [], _, _, hl, _, _ => by simp at hl
   | a :: args, T :: Ts, vs, ih, hl, h, hr => by
@@ -1773,8 +1773,8 @@ theorem assumed_list :
 theorem assumed_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : CallTy G O P lvl D S n) :
     ∀ (es : List Expr) (v : Value), (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
-      (∀ e ∈ es, Assumed G O P D S n Γ e) → feval_and G O P lvl n env es = .Ok v →
-      assumesAnd D S Γ w K φ es = true → AHolds G O P D S n Γ env w N φ
+      (∀ e ∈ es, Assumed G O P lvl D S n Γ e) → feval_and G O P lvl n env es = .Ok v →
+      assumesAnd D S Γ w K φ es = true → AHolds G O P lvl D S n Γ env w N φ
   | [], _, _, _, _, hr => by simp [assumesAnd] at hr
   | e :: es, v, hes, ih, h, hr => by
     rw [feval_andA] at h
@@ -1793,8 +1793,8 @@ theorem assumed_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : P
 theorem assumed_or (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : CallTy G O P lvl D S n) :
     ∀ (es : List Expr) (v : Value), (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
-      (∀ e ∈ es, Assumed G O P D S n Γ e) → feval_or G O P lvl n env es = .Ok v →
-      assumesOr D S Γ w K φ es = true → AHolds G O P D S n Γ env w N φ
+      (∀ e ∈ es, Assumed G O P lvl D S n Γ e) → feval_or G O P lvl n env es = .Ok v →
+      assumesOr D S Γ w K φ es = true → AHolds G O P lvl D S n Γ env w N φ
   | [], _, _, _, _, hr => by simp [assumesOr] at hr
   | e :: es, v, hes, ih, h, hr => by
     rw [feval_orA] at h
@@ -1814,8 +1814,8 @@ end Lists
 
 /-- The case of `Plus` of `holds_of_assumesW`. -/
 private theorem assumed_plus {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
-    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.Plus a b) := by
+    (iha : Assumed G O P lvl D S n Γ a) (ihb : Assumed G O P lvl D S n Γ b) :
+    Assumed G O P lvl D S n Γ (.Plus a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -1829,8 +1829,8 @@ private theorem assumed_plus {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 
 /-- The case of `Minus` of `holds_of_assumesW`. -/
 private theorem assumed_minus {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
-    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.Minus a b) := by
+    (iha : Assumed G O P lvl D S n Γ a) (ihb : Assumed G O P lvl D S n Γ b) :
+    Assumed G O P lvl D S n Γ (.Minus a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -1844,8 +1844,8 @@ private theorem assumed_minus {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 
 /-- The case of `Times` of `holds_of_assumesW`. -/
 private theorem assumed_times {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
-    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.Times a b) := by
+    (iha : Assumed G O P lvl D S n Γ a) (ihb : Assumed G O P lvl D S n Γ b) :
+    Assumed G O P lvl D S n Γ (.Times a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -1859,8 +1859,8 @@ private theorem assumed_times {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 
 /-- The case of `LessThan` of `holds_of_assumesW`. -/
 private theorem assumed_lt {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
-    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.LessThan a b) := by
+    (iha : Assumed G O P lvl D S n Γ a) (ihb : Assumed G O P lvl D S n Γ b) :
+    Assumed G O P lvl D S n Γ (.LessThan a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -1874,8 +1874,8 @@ private theorem assumed_lt {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 
 /-- The case of `GreaterThan` of `holds_of_assumesW`. -/
 private theorem assumed_gt {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
-    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.GreaterThan a b) := by
+    (iha : Assumed G O P lvl D S n Γ a) (ihb : Assumed G O P lvl D S n Γ b) :
+    Assumed G O P lvl D S n Γ (.GreaterThan a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -1889,8 +1889,8 @@ private theorem assumed_gt {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 
 /-- The case of `LessEquals` of `holds_of_assumesW`. -/
 private theorem assumed_le {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
-    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.LessEquals a b) := by
+    (iha : Assumed G O P lvl D S n Γ a) (ihb : Assumed G O P lvl D S n Γ b) :
+    Assumed G O P lvl D S n Γ (.LessEquals a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -1904,8 +1904,8 @@ private theorem assumed_le {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 
 /-- The case of `GreaterEquals` of `holds_of_assumesW`. -/
 private theorem assumed_ge {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
-    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.GreaterEquals a b) := by
+    (iha : Assumed G O P lvl D S n Γ a) (ihb : Assumed G O P lvl D S n Γ b) :
+    Assumed G O P lvl D S n Γ (.GreaterEquals a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -1919,8 +1919,8 @@ private theorem assumed_ge {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 
 /-- The case of `BVAnd` of `holds_of_assumesW`. -/
 private theorem assumed_bvAnd {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
-    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.BVAnd a b) := by
+    (iha : Assumed G O P lvl D S n Γ a) (ihb : Assumed G O P lvl D S n Γ b) :
+    Assumed G O P lvl D S n Γ (.BVAnd a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -1934,8 +1934,8 @@ private theorem assumed_bvAnd {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 
 /-- The case of `BVOr` of `holds_of_assumesW`. -/
 private theorem assumed_bvOr {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
-    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.BVOr a b) := by
+    (iha : Assumed G O P lvl D S n Γ a) (ihb : Assumed G O P lvl D S n Γ b) :
+    Assumed G O P lvl D S n Γ (.BVOr a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -1949,8 +1949,8 @@ private theorem assumed_bvOr {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 
 /-- The case of `BVXor` of `holds_of_assumesW`. -/
 private theorem assumed_bvXor {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
-    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.BVXor a b) := by
+    (iha : Assumed G O P lvl D S n Γ a) (ihb : Assumed G O P lvl D S n Γ b) :
+    Assumed G O P lvl D S n Γ (.BVXor a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -1964,8 +1964,8 @@ private theorem assumed_bvXor {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 
 /-- The case of `BVShiftLeft` of `holds_of_assumesW`. -/
 private theorem assumed_bvShl {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
-    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.BVShiftLeft a b) := by
+    (iha : Assumed G O P lvl D S n Γ a) (ihb : Assumed G O P lvl D S n Γ b) :
+    Assumed G O P lvl D S n Γ (.BVShiftLeft a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -1979,8 +1979,8 @@ private theorem assumed_bvShl {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 
 /-- The case of `BVAShiftRight` of `holds_of_assumesW`. -/
 private theorem assumed_bvAShr {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
-    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.BVAShiftRight a b) := by
+    (iha : Assumed G O P lvl D S n Γ a) (ihb : Assumed G O P lvl D S n Γ b) :
+    Assumed G O P lvl D S n Γ (.BVAShiftRight a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -1994,8 +1994,8 @@ private theorem assumed_bvAShr {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 
 /-- The case of `BVLShiftRight` of `holds_of_assumesW`. -/
 private theorem assumed_bvLShr {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
-    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.BVLShiftRight a b) := by
+    (iha : Assumed G O P lvl D S n Γ a) (ihb : Assumed G O P lvl D S n Γ b) :
+    Assumed G O P lvl D S n Γ (.BVLShiftRight a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2010,8 +2010,8 @@ private theorem assumed_bvLShr {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 /-- The case of `Division of bit-vectors` of `holds_of_assumesW`. -/
 private theorem assumed_bvDiv {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {s : Bool}
     {m : Int} (ha : HasTy D S Γ a (.BVType s m))
-    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.Division a b) := by
+    (iha : Assumed G O P lvl D S n Γ a) (ihb : Assumed G O P lvl D S n Γ b) :
+    Assumed G O P lvl D S n Γ (.Division a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2027,8 +2027,8 @@ private theorem assumed_bvDiv {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {s :
 /-- The case of `Remainder of bit-vectors` of `holds_of_assumesW`. -/
 private theorem assumed_bvRem {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {s : Bool}
     {m : Int} (ha : HasTy D S Γ a (.BVType s m))
-    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.Remainder a b) := by
+    (iha : Assumed G O P lvl D S n Γ a) (ihb : Assumed G O P lvl D S n Γ b) :
+    Assumed G O P lvl D S n Γ (.Remainder a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2044,8 +2044,8 @@ private theorem assumed_bvRem {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {s :
 /-- The case of `Modulo of bit-vectors` of `holds_of_assumesW`. -/
 private theorem assumed_bvMod {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {s : Bool}
     {m : Int} (ha : HasTy D S Γ a (.BVType s m))
-    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.Modulo a b) := by
+    (iha : Assumed G O P lvl D S n Γ a) (ihb : Assumed G O P lvl D S n Γ b) :
+    Assumed G O P lvl D S n Γ (.Modulo a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2060,7 +2060,7 @@ private theorem assumed_bvMod {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {s :
 
 /-- The case of `UMinus` of `holds_of_assumesW`. -/
 private theorem assumed_uminus {n : Int} {Γ : List (Id × Ty)} {a : Expr}
-    (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.UMinus a) := by
+    (ih : Assumed G O P lvl D S n Γ a) : Assumed G O P lvl D S n Γ (.UMinus a) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2070,7 +2070,7 @@ private theorem assumed_uminus {n : Int} {Γ : List (Id × Ty)} {a : Expr}
 
 /-- The case of `BVNot` of `holds_of_assumesW`. -/
 private theorem assumed_bvNot {n : Int} {Γ : List (Id × Ty)} {a : Expr}
-    (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.BVNot a) := by
+    (ih : Assumed G O P lvl D S n Γ a) : Assumed G O P lvl D S n Γ (.BVNot a) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2080,7 +2080,7 @@ private theorem assumed_bvNot {n : Int} {Γ : List (Id × Ty)} {a : Expr}
 
 /-- The case of `BVUnsignedToSigned` of `holds_of_assumesW`. -/
 private theorem assumed_u2s {n : Int} {Γ : List (Id × Ty)} {a : Expr}
-    (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.BVUnsignedToSigned a) := by
+    (ih : Assumed G O P lvl D S n Γ a) : Assumed G O P lvl D S n Γ (.BVUnsignedToSigned a) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2090,7 +2090,7 @@ private theorem assumed_u2s {n : Int} {Γ : List (Id × Ty)} {a : Expr}
 
 /-- The case of `BVSignedToUnsigned` of `holds_of_assumesW`. -/
 private theorem assumed_s2u {n : Int} {Γ : List (Id × Ty)} {a : Expr}
-    (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.BVSignedToUnsigned a) := by
+    (ih : Assumed G O P lvl D S n Γ a) : Assumed G O P lvl D S n Γ (.BVSignedToUnsigned a) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2100,7 +2100,7 @@ private theorem assumed_s2u {n : Int} {Γ : List (Id × Ty)} {a : Expr}
 
 /-- The case of `BVToInt` of `holds_of_assumesW`. -/
 private theorem assumed_bv2int {n : Int} {Γ : List (Id × Ty)} {a : Expr}
-    (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.BVToInt a) := by
+    (ih : Assumed G O P lvl D S n Γ a) : Assumed G O P lvl D S n Γ (.BVToInt a) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2110,7 +2110,7 @@ private theorem assumed_bv2int {n : Int} {Γ : List (Id × Ty)} {a : Expr}
 
 /-- The case of `BVNarrowingCast` of `holds_of_assumesW`. -/
 private theorem assumed_narrow {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Int}
-    (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.BVNarrowingCast a k) := by
+    (ih : Assumed G O P lvl D S n Γ a) : Assumed G O P lvl D S n Γ (.BVNarrowingCast a k) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2120,7 +2120,7 @@ private theorem assumed_narrow {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : 
 
 /-- The case of `BVWideningCast` of `holds_of_assumesW`. -/
 private theorem assumed_widen {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Int}
-    (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.BVWideningCast a k) := by
+    (ih : Assumed G O P lvl D S n Γ a) : Assumed G O P lvl D S n Γ (.BVWideningCast a k) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2130,7 +2130,7 @@ private theorem assumed_widen {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : I
 
 /-- The case of `IsConstructor` of `holds_of_assumesW`. -/
 private theorem assumed_isCons {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Id}
-    (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.IsConstructor a k) := by
+    (ih : Assumed G O P lvl D S n Γ a) : Assumed G O P lvl D S n Γ (.IsConstructor a k) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2140,7 +2140,7 @@ private theorem assumed_isCons {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : 
 
 /-- The case of `ADTSelector` of `holds_of_assumesW`. -/
 private theorem assumed_sel {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Id}
-    (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.ADTSelector a k) := by
+    (ih : Assumed G O P lvl D S n Γ a) : Assumed G O P lvl D S n Γ (.ADTSelector a k) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2150,7 +2150,7 @@ private theorem assumed_sel {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Id}
 
 /-- The case of `TupleSelect` of `holds_of_assumesW`. -/
 private theorem assumed_tupSel {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Int}
-    (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.TupleSelect a k) := by
+    (ih : Assumed G O P lvl D S n Γ a) : Assumed G O P lvl D S n Γ (.TupleSelect a k) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2160,8 +2160,8 @@ private theorem assumed_tupSel {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : 
 
 /-- The case of `SubsetOf` of `holds_of_assumesW`. -/
 private theorem assumed_subsetOf {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
-    (ihs : Assumed G O P D S n Γ s) (ihu : Assumed G O P D S n Γ u) :
-    Assumed G O P D S n Γ (.SubsetOf s u) := by
+    (ihs : Assumed G O P lvl D S n Γ s) (ihu : Assumed G O P lvl D S n Γ u) :
+    Assumed G O P lvl D S n Γ (.SubsetOf s u) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2175,8 +2175,8 @@ private theorem assumed_subsetOf {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
 
 /-- The case of `SetUnion` of `holds_of_assumesW`. -/
 private theorem assumed_setUnion {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
-    (ihs : Assumed G O P D S n Γ s) (ihu : Assumed G O P D S n Γ u) :
-    Assumed G O P D S n Γ (.SetUnion s u) := by
+    (ihs : Assumed G O P lvl D S n Γ s) (ihu : Assumed G O P lvl D S n Γ u) :
+    Assumed G O P lvl D S n Γ (.SetUnion s u) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2190,8 +2190,8 @@ private theorem assumed_setUnion {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
 
 /-- The case of `SetIntersection` of `holds_of_assumesW`. -/
 private theorem assumed_setInter {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
-    (ihs : Assumed G O P D S n Γ s) (ihu : Assumed G O P D S n Γ u) :
-    Assumed G O P D S n Γ (.SetIntersection s u) := by
+    (ihs : Assumed G O P lvl D S n Γ s) (ihu : Assumed G O P lvl D S n Γ u) :
+    Assumed G O P lvl D S n Γ (.SetIntersection s u) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2205,8 +2205,8 @@ private theorem assumed_setInter {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
 
 /-- The case of `SetDifference` of `holds_of_assumesW`. -/
 private theorem assumed_setDiff {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
-    (ihs : Assumed G O P D S n Γ s) (ihu : Assumed G O P D S n Γ u) :
-    Assumed G O P D S n Γ (.SetDifference s u) := by
+    (ihs : Assumed G O P lvl D S n Γ s) (ihu : Assumed G O P lvl D S n Γ u) :
+    Assumed G O P lvl D S n Γ (.SetDifference s u) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2221,9 +2221,9 @@ private theorem assumed_setDiff {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
 /-- The case of `if` of `holds_of_assumesW`. -/
 private theorem assumed_ite (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P lvl D S n) {Γ : List (Id × Ty)}
-    {ec et ee : Expr} (htc : HasTy D S Γ ec .BooleanType) (ihc : Assumed G O P D S n Γ ec)
-    (iha : Assumed G O P D S n Γ et) (ihb : Assumed G O P D S n Γ ee) :
-    Assumed G O P D S n Γ (.IfExpr ec et ee) := by
+    {ec et ee : Expr} (htc : HasTy D S Γ ec .BooleanType) (ihc : Assumed G O P lvl D S n Γ ec)
+    (iha : Assumed G O P lvl D S n Γ et) (ihb : Assumed G O P lvl D S n Γ ee) :
+    Assumed G O P lvl D S n Γ (.IfExpr ec et ee) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2251,7 +2251,7 @@ private theorem assumed_ite (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 private theorem assumed_conj (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P lvl D S n) {Γ : List (Id × Ty)}
     {es : List Expr} (hes : ∀ e ∈ es, HasTy D S Γ e .BooleanType)
-    (ih : ∀ e ∈ es, Assumed G O P D S n Γ e) : Assumed G O P D S n Γ (.And es) := by
+    (ih : ∀ e ∈ es, Assumed G O P lvl D S n Γ e) : Assumed G O P lvl D S n Γ (.And es) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   simp only [assumesW] at hr
@@ -2261,7 +2261,7 @@ private theorem assumed_conj (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 private theorem assumed_disj (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P lvl D S n) {Γ : List (Id × Ty)}
     {es : List Expr} (hes : ∀ e ∈ es, HasTy D S Γ e .BooleanType)
-    (ih : ∀ e ∈ es, Assumed G O P D S n Γ e) : Assumed G O P D S n Γ (.Or es) := by
+    (ih : ∀ e ∈ es, Assumed G O P lvl D S n Γ e) : Assumed G O P lvl D S n Γ (.Or es) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   simp only [assumesW] at hr
@@ -2269,7 +2269,7 @@ private theorem assumed_disj (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 
 /-- The case of `Not` of `holds_of_assumesW`. -/
 private theorem assumed_not {n : Int} {Γ : List (Id × Ty)} {a : Expr}
-    (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.Not a) := by
+    (ih : Assumed G O P lvl D S n Γ a) : Assumed G O P lvl D S n Γ (.Not a) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2281,8 +2281,8 @@ private theorem assumed_not {n : Int} {Γ : List (Id × Ty)} {a : Expr}
 private theorem assumed_implies (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P lvl D S n) {Γ : List (Id × Ty)}
     {a b : Expr} (hta : HasTy D S Γ a .BooleanType)
-    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.Implies a b) := by
+    (iha : Assumed G O P lvl D S n Γ a) (ihb : Assumed G O P lvl D S n Γ b) :
+    Assumed G O P lvl D S n Γ (.Implies a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2301,8 +2301,8 @@ private theorem assumed_implies (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D
 
 /-- The case of `Equals` of `holds_of_assumesW`. -/
 private theorem assumed_equals {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
-    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.Equals a b) := by
+    (iha : Assumed G O P lvl D S n Γ a) (ihb : Assumed G O P lvl D S n Γ b) :
+    Assumed G O P lvl D S n Γ (.Equals a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2318,8 +2318,8 @@ private theorem assumed_equals {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
 private theorem assumed_div (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P lvl D S n) {Γ : List (Id × Ty)}
     {a b : Expr} (hta : HasTy D S Γ a .IntegerType) (htb : HasTy D S Γ b .IntegerType)
-    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.Division a b) := by
+    (iha : Assumed G O P lvl D S n Γ a) (ihb : Assumed G O P lvl D S n Γ b) :
+    Assumed G O P lvl D S n Γ (.Division a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2345,8 +2345,8 @@ private theorem assumed_div (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 private theorem assumed_rem (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P lvl D S n) {Γ : List (Id × Ty)}
     {a b : Expr} (hta : HasTy D S Γ a .IntegerType) (htb : HasTy D S Γ b .IntegerType)
-    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.Remainder a b) := by
+    (iha : Assumed G O P lvl D S n Γ a) (ihb : Assumed G O P lvl D S n Γ b) :
+    Assumed G O P lvl D S n Γ (.Remainder a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2372,8 +2372,8 @@ private theorem assumed_rem (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 private theorem assumed_mod (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P lvl D S n) {Γ : List (Id × Ty)}
     {a b : Expr} (hta : HasTy D S Γ a .IntegerType) (htb : HasTy D S Γ b .IntegerType)
-    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.Modulo a b) := by
+    (iha : Assumed G O P lvl D S n Γ a) (ihb : Assumed G O P lvl D S n Γ b) :
+    Assumed G O P lvl D S n Γ (.Modulo a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2399,8 +2399,8 @@ private theorem assumed_mod (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 private theorem assumed_rDiv (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P lvl D S n) {Γ : List (Id × Ty)}
     {a b : Expr} (hta : HasTy D S Γ a .RealType) (htb : HasTy D S Γ b .RealType)
-    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.Division a b) := by
+    (iha : Assumed G O P lvl D S n Γ a) (ihb : Assumed G O P lvl D S n Γ b) :
+    Assumed G O P lvl D S n Γ (.Division a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2429,7 +2429,7 @@ private theorem assumed_rDiv (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 
 /-- The case of `IntToBV` of `holds_of_assumesW`. -/
 private theorem assumed_int2bv {n : Int} {Γ : List (Id × Ty)} {a : Expr} {s : Bool} {k : Int}
-    (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.IntToBV k s a) := by
+    (ih : Assumed G O P lvl D S n Γ a) : Assumed G O P lvl D S n Γ (.IntToBV k s a) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2439,7 +2439,7 @@ private theorem assumed_int2bv {n : Int} {Γ : List (Id × Ty)} {a : Expr} {s : 
 
 /-- The case of a singleton set of `holds_of_assumesW`. -/
 private theorem assumed_setOne {n : Int} {Γ : List (Id × Ty)} {a : Expr} {A : Ty}
-    (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.FiniteSet [a] A) := by
+    (ih : Assumed G O P lvl D S n Γ a) : Assumed G O P lvl D S n Γ (.FiniteSet [a] A) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2452,8 +2452,8 @@ private theorem assumed_setOne {n : Int} {Γ : List (Id × Ty)} {a : Expr} {A : 
 
 /-- The case of `SetAdd` of `holds_of_assumesW`. -/
 private theorem assumed_setAdd {n : Int} {Γ : List (Id × Ty)} {s a : Expr}
-    (ihs : Assumed G O P D S n Γ s) (iha : Assumed G O P D S n Γ a) :
-    Assumed G O P D S n Γ (.SetAdd s a) := by
+    (ihs : Assumed G O P lvl D S n Γ s) (iha : Assumed G O P lvl D S n Γ a) :
+    Assumed G O P lvl D S n Γ (.SetAdd s a) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2467,8 +2467,8 @@ private theorem assumed_setAdd {n : Int} {Γ : List (Id × Ty)} {s a : Expr}
 
 /-- The case of `ElementOfSet` of `holds_of_assumesW`. -/
 private theorem assumed_elementOf {n : Int} {Γ : List (Id × Ty)} {a s : Expr}
-    (iha : Assumed G O P D S n Γ a) (ihs : Assumed G O P D S n Γ s) :
-    Assumed G O P D S n Γ (.ElementOfSet a s) := by
+    (iha : Assumed G O P lvl D S n Γ a) (ihs : Assumed G O P lvl D S n Γ s) :
+    Assumed G O P lvl D S n Γ (.ElementOfSet a s) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2482,8 +2482,8 @@ private theorem assumed_elementOf {n : Int} {Γ : List (Id × Ty)} {a s : Expr}
 
 /-- The case of `MapApply` of `holds_of_assumesW`. -/
 private theorem assumed_mapApply {n : Int} {Γ : List (Id × Ty)} {m k : Expr}
-    (ihm : Assumed G O P D S n Γ m) (ihk : Assumed G O P D S n Γ k) :
-    Assumed G O P D S n Γ (.MapApply m k) := by
+    (ihm : Assumed G O P lvl D S n Γ m) (ihk : Assumed G O P lvl D S n Γ k) :
+    Assumed G O P lvl D S n Γ (.MapApply m k) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2497,8 +2497,8 @@ private theorem assumed_mapApply {n : Int} {Γ : List (Id × Ty)} {m k : Expr}
 
 /-- The case of `MapUpdated` of `holds_of_assumesW`. -/
 private theorem assumed_mapUpdated {n : Int} {Γ : List (Id × Ty)} {m k u : Expr}
-    (ihm : Assumed G O P D S n Γ m) (ihk : Assumed G O P D S n Γ k)
-    (ihw : Assumed G O P D S n Γ u) : Assumed G O P D S n Γ (.MapUpdated m k u) := by
+    (ihm : Assumed G O P lvl D S n Γ m) (ihk : Assumed G O P lvl D S n Γ k)
+    (ihw : Assumed G O P lvl D S n Γ u) : Assumed G O P lvl D S n Γ (.MapUpdated m k u) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2516,8 +2516,8 @@ private theorem assumed_mapUpdated {n : Int} {Γ : List (Id × Ty)} {m k u : Exp
 /-- The case of the call of a function of `holds_of_assumesW`. -/
 private theorem assumed_invoke {n : Int} {Γ : List (Id × Ty)} {s : Sig} {args : List Expr}
     (hl : args.length = s.params.length)
-    (ih : ∀ p ∈ args.zip (s.params.map Prod.snd), Assumed G O P D S n Γ p.1) :
-    Assumed G O P D S n Γ (.FunctionInvocation s.name [] args) := by
+    (ih : ∀ p ∈ args.zip (s.params.map Prod.snd), Assumed G O P lvl D S n Γ p.1) :
+    Assumed G O P lvl D S n Γ (.FunctionInvocation s.name [] args) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2528,9 +2528,9 @@ private theorem assumed_invoke {n : Int} {Γ : List (Id × Ty)} {s : Sig} {args 
 
 /-- The case of the application of a function value of `holds_of_assumesW`. -/
 private theorem assumed_app {n : Int} {Γ : List (Id × Ty)} {f : Expr} {args : List Expr}
-    {As : List Ty} (hl : args.length = As.length) (ihf : Assumed G O P D S n Γ f)
-    (ih : ∀ p ∈ args.zip As, Assumed G O P D S n Γ p.1) :
-    Assumed G O P D S n Γ (.Application f args) := by
+    {As : List Ty} (hl : args.length = As.length) (ihf : Assumed G O P lvl D S n Γ f)
+    (ih : ∀ p ∈ args.zip As, Assumed G O P lvl D S n Γ p.1) :
+    Assumed G O P lvl D S n Γ (.Application f args) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2546,8 +2546,8 @@ private theorem assumed_app {n : Int} {Γ : List (Id × Ty)} {f : Expr} {args : 
 private theorem assumed_assume (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P lvl D S n) {Γ : List (Id × Ty)}
     {p b : Expr} (htp : HasTy D S Γ p .BooleanType)
-    (ihp : Assumed G O P D S n Γ p) (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.Assume p b) := by
+    (ihp : Assumed G O P lvl D S n Γ p) (ihb : Assumed G O P lvl D S n Γ b) :
+    Assumed G O P lvl D S n Γ (.Assume p b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2567,8 +2567,8 @@ private theorem assumed_assume (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D 
 /-- The case of a universal assumption of `holds_of_assumesW`. -/
 private theorem assumed_assumeAll {n : Int} {Γ : List (Id × Ty)} {x : Id} {T : Ty} {q b : Expr}
     (hB : QBinder D S x T) (hq : HasTy D S ((x, T) :: Γ) q .BooleanType)
-    (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.PropAssume (.Forall [.Param x T] q) b) := by
+    (ihb : Assumed G O P lvl D S n Γ b) :
+    Assumed G O P lvl D S n Γ (.PropAssume (.Forall [.Param x T] q) b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   obtain ⟨hy, he⟩ := Inox.FMono.feval_assume_inv he
   simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
@@ -2580,8 +2580,8 @@ private theorem assumed_assumeAll {n : Int} {Γ : List (Id × Ty)} {x : Id} {T :
 /-- The case of a universal assumption of several parameters of `holds_of_assumesW`. -/
 private theorem assumed_assumeAlls {n : Int} {Γ : List (Id × Ty)} {ps : List (Id × Ty)} {q b : Expr}
     (hne : 1 < ps.length) (hB : ∀ p ∈ ps, QBinder D S p.1 p.2) (hn : (ps.map Prod.fst).Nodup)
-    (hq : HasTy D S (ps ++ Γ) q .BooleanType) (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.PropAssume (.Forall (ps.map fun p => .Param p.1 p.2) q) b) := by
+    (hq : HasTy D S (ps ++ Γ) q .BooleanType) (ihb : Assumed G O P lvl D S n Γ b) :
+    Assumed G O P lvl D S n Γ (.PropAssume (.Forall (ps.map fun p => .Param p.1 p.2) q) b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   obtain ⟨hy, he⟩ := Inox.FMono.feval_assume_inv he
   simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
@@ -2593,8 +2593,8 @@ private theorem assumed_assumeAlls {n : Int} {Γ : List (Id × Ty)} {ps : List (
 /-- The case of a constructor of `holds_of_assumesW`. -/
 private theorem assumed_adt {n : Int} {Γ : List (Id × Ty)} {k : Id} {fs : List (Id × Ty)}
     {args : List Expr} (hl : args.length = fs.length)
-    (ih : ∀ p ∈ args.zip (fs.map Prod.snd), Assumed G O P D S n Γ p.1) :
-    Assumed G O P D S n Γ (.ADT k [] args) := by
+    (ih : ∀ p ∈ args.zip (fs.map Prod.snd), Assumed G O P lvl D S n Γ p.1) :
+    Assumed G O P lvl D S n Γ (.ADT k [] args) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2605,8 +2605,8 @@ private theorem assumed_adt {n : Int} {Γ : List (Id × Ty)} {k : Id} {fs : List
 
 /-- The case of a tuple of `holds_of_assumesW`. -/
 private theorem assumed_tuple {n : Int} {Γ : List (Id × Ty)} {es : List Expr} {Ts : List Ty}
-    (hl : es.length = Ts.length) (ih : ∀ p ∈ es.zip Ts, Assumed G O P D S n Γ p.1) :
-    Assumed G O P D S n Γ (.Tuple es) := by
+    (hl : es.length = Ts.length) (ih : ∀ p ∈ es.zip Ts, Assumed G O P lvl D S n Γ p.1) :
+    Assumed G O P lvl D S n Γ (.Tuple es) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
@@ -2622,7 +2622,7 @@ the expression stuck. -/
 theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int}
     (hct : CallTy G O P lvl D S n) {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Γ e T) :
-    Assumed G O P D S n Γ e := by
+    Assumed G O P lvl D S n Γ e := by
   induction h with
   | var hx hT =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
@@ -2728,7 +2728,7 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 /-- The assumptions that a call goes through hold: where a call of a function of `S` gives a
 value, the term of each assumption that the evaluation of its body goes through, through `w`, is
 true, with the models of `called_of_call`. -/
-theorem assumed_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem assumed_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {s : Sig} {body : Expr} (hbody : HasBody G P s body) (hbty : HasTy D S s.params body s.ret)
     {vs : List Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) {n : Int} {v : Value}
     (hcall : fcall G O P lvl n s.name [] [] vs = .Ok v) {M : SmtModel} (hw : model_wf M)
@@ -2739,7 +2739,7 @@ theorem assumed_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP 
     {K : List (SmtTerm × Bool)} (hK : KSound N K) {φ : SmtTerm}
     (hr : assumesW D S s.params w K φ body = true) :
     ∃ bs, bind_all (s.params.map Prod.fst) vs = .Ok bs ∧
-      AHolds G O P D S (n - 1) s.params (Env.Env (bind_types [] [] []) bs) w N φ := by
+      AHolds G O P lvl D S (n - 1) s.params (Env.Env (bind_types [] [] []) bs) w N φ := by
   by_cases hn : n ≤ 0
   · rw [fcall_zero hn] at hcall; cases hcall
   rw [fcall_body hbody hn] at hcall
@@ -2749,7 +2749,7 @@ theorem assumed_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP 
     intro x T hx w hw'
     obtain ⟨u, hu, huT⟩ := bind_lookup s.params vs bs hbs hvs x T hx
     rw [lookup_var_det hw' hu]; exact huT
-  exact ⟨bs, hbs, holds_of_assumesW hO hty hS hP.data (call_ty' hO hty hS hP (n - 1)) hbty _ _ hE
+  exact ⟨bs, hbs, holds_of_assumesW hO hty hS hP.data (call_ty' (lvl := lvl) hO hty hS hP (n - 1)) hbty _ _ hE
     hcall M hw (hc (n - 1)) (hV bs hbs) N w hN hT K hK φ hr⟩
 
 end Assumed

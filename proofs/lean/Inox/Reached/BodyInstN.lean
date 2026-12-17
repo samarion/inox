@@ -801,13 +801,13 @@ private theorem kSound_paths_under {G : Graph} {O : Oracle} {P : Program} {D : L
 
 private theorem called_of_callOk {G : Graph} {O : Oracle} {P PW : Program} {D : List Data}
     {S : List Sig} {Γ : List (Id × Ty)} {env : Env} (hO : O.Sound) (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) (hEnv : EnvTy D Γ env)
+    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl) (hEnv : EnvTy D Γ env)
     {p : Paths} {M : SmtModel} (hC : Ctx G O P D S Γ env p M)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inox.Bridge.Inv G O P D S M J)
     {prem0 : SmtTerm} (hprem : __smtx_model_eval M prem0 = SmtValue.Boolean true)
     {K : List (SmtTerm × Bool)} (hK0 : Inox.KSound M (p.under prem0)) (hK : Inox.KSound M K)
     {q : SmtTerm × SmtTerm} (hq : q ∈ J) (hok : callOk p J prem0 K q = true) :
-    Called G O P D S M q.2 := by
+    Called G O P lvl D S M q.2 := by
   simp only [callOk, Bool.or_eq_true, beq_iff_eq, List.contains_iff_mem] at hok
   rcases hok with ((((((h | h) | h) | h) | h) | h) | h)
   · exact hJ q hq (by rw [h]; rfl)
@@ -896,11 +896,11 @@ private theorem eval_stripImpsLits (hty : LogosTyping) {M : SmtModel} (hw : mode
 
 /-- Soundness of plain N-ary function-body quantifier instantiation `bodyInstNB`. -/
 theorem bodyInstNB_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
-    (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     (hpl : ProgPlain D P) {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e)
     {M : SmtModel} (hw : model_wf M) (hcalls : ∀ m, CallsOk G O P lvl D S m M)
     {K : List (SmtTerm × Bool)} (hK : Inox.KSound M K) {ψ c' : SmtTerm}
-    (hpar : Called G O P D S M c') (h : bodyInstNB D S eqs K ψ c' = true) :
+    (hpar : Called G O P lvl D S M c') (h : bodyInstNB D S eqs K ψ c' = true) :
     __smtx_model_eval M ψ = SmtValue.Boolean true := by
   simp only [bodyInstNB, Bool.and_eq_true, List.all_eq_true, List.any_eq_true] at h
   obtain ⟨hnv, e, he, hrest⟩ := h
@@ -977,7 +977,7 @@ theorem bodyInstNB_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data} 
 /-- Soundness of `Paths.bodyInstN` for plain programs (`ProgPlain D P`). -/
 theorem bodyInstN_sound {G : Graph} {O : Oracle} {P PW : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) (hpl : ProgPlain D P)
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl) (hpl : ProgPlain D P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) (hE : ∀ e ∈ p.eqs, EqBody G P D S e)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inox.Bridge.Inv G O P D S M J) {φ : SmtTerm}
@@ -1301,7 +1301,7 @@ private theorem params_have_types_of {O : Oracle} {P PW : Program}
       (by cases envQ; simpa [env_bind, env_types] using hQtys) hrest
 
 private theorem argOkR_spec {G : Graph} {O : Oracle} {P PW : Program} {D : List Data} {S : List Sig}
-    (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (_hP : ProgTy G O D S P)
+    (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (_hP : ProgTy G O D S P lvl)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D R eqs extra fe)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
@@ -1596,7 +1596,7 @@ private theorem inst_args_of_argOkR {D : List Data} {R : List Refinement} {Γ : 
 
 private theorem argOkR_list_spec {G : Graph} {O : Oracle} {P PW : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D R eqs extra fe)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
@@ -1666,7 +1666,7 @@ private theorem map_param_paramPairs : ∀ (qps : List Param),
 
 private theorem bodyInstNRB_asmC_sound {G : Graph} {O : Oracle} {P PW : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D R eqs extra fe)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
@@ -1803,7 +1803,7 @@ private theorem bodyInstNRB_asmC_sound {G : Graph} {O : Oracle} {P PW : Program}
 /-- Soundness of refined N-ary function-body quantifier instantiation `bodyInstNRB`. -/
 theorem bodyInstNRB_sound {G : Graph} {O : Oracle} {P PW : Program} {D : List Data} {S : List Sig}
     (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {R : List Refinement} {eqsP : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D R eqsP extra fe)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
@@ -1815,7 +1815,7 @@ theorem bodyInstNRB_sound {G : Graph} {O : Oracle} {P PW : Program} {D : List Da
     {M : SmtModel} (hw : model_wf M) (hVars : VarsOk D Γ env M)
     (hcalls : ∀ m, CallsOk G O P lvl D S m M)
     {K : List (SmtTerm × Bool)} (hK : Inox.KSound M K) {ψ c' : SmtTerm}
-    (hpar : Called G O P D S M c') (h : bodyInstNRB D S R Γ typed eqs K ψ c' = true) :
+    (hpar : Called G O P lvl D S M c') (h : bodyInstNRB D S R Γ typed eqs K ψ c' = true) :
     __smtx_model_eval M ψ = SmtValue.Boolean true := by
   simp only [bodyInstNRB, Bool.and_eq_true, List.all_eq_true, List.any_eq_true] at h
   obtain ⟨hnv, e, he, hrest⟩ := h
@@ -1900,7 +1900,7 @@ theorem bodyInstNRB_sound {G : Graph} {O : Oracle} {P PW : Program} {D : List Da
 /-- Soundness of `Paths.bodyInstNR` for refined programs. -/
 theorem bodyInstNR_sound {G : Graph} {O : Oracle} {P PW : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {R : List Refinement} {eqsP : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D R eqsP extra fe)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
@@ -1975,7 +1975,7 @@ def bodyInstNI (r : TermSteps) (Rf : List Refinement) (typed : Bool) (t : Term) 
 /-- Raw soundness of `bodyInstNIRaw` at `pathsI r` and `callsI r`. -/
 theorem holds_bodyInstNIRaw {G : Graph} {O : Oracle} {P PW : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
@@ -2005,7 +2005,7 @@ theorem holds_bodyInstNIRaw {G : Graph} {O : Oracle} {P PW : Program} {D : List 
 /-- Any fact accepted by `bodyInstNI` holds in the intended models of `r` satisfying `extend r.base r.fresh`. -/
 theorem holds_bodyInstNI {G : Graph} {O : Oracle} {P PW : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
@@ -2040,7 +2040,7 @@ instantiation (`bodyInstNI`). -/
 theorem no_agreeing_model_of_rulesIT_bodyN {G : Graph} {O : Oracle} {P : Program}
     {D : List Data} {S : List Sig} (sound : Inox.LogosSound) (hO : O.Sound)
     {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {certificate : Logos.Sexp} {checked : Inox.Checked} {r : TermSteps}
     (hAccept : Inox.accept certificate = Except.ok checked)

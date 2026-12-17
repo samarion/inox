@@ -487,13 +487,13 @@ graph, the application of a function value of the type of its first parameter to
 types of the others is of its type, and it is the same SMT value for function values and
 arguments with the same SMT values, which have a result too, with some fuel, and where the semantics compares two
 function values of that type, they are equal exactly when they are the same SMT value. -/
-def AppSig (G : Graph) (O : Oracle) (P : Program) (D : List Data) (s : Sig) : Prop :=
+def AppSig (G : Graph) (O : Oracle) (P : Program) (lvl : Int) (D : List Data) (s : Sig) : Prop :=
   s.app = true ∧ G s.name = none ∧
   (match P with
     | .Program fs _ _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd) ∧
-  (∀ lvl n f vs v, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
+  (∀ n f vs v, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
     fapply G O P lvl n f vs = .Ok v → HasV D v s.ret) ∧
-  (∀ lvl n f vs v f' vs', List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
+  (∀ n f vs v f' vs', List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
     List.Forall₂ (HasV D) (f' :: vs') (s.params.map Prod.snd) →
     (f :: vs).map (trV D) = (f' :: vs').map (trV D) →
     fapply G O P lvl n f vs = .Ok v → ∃ m v', fapply G O P lvl m f' vs' = .Ok v' ∧ trV D v = trV D v') ∧
@@ -515,11 +515,11 @@ program, as evaluation never calls it: a graph that answered them by `Fails` can
 closure may call it (`no_failure_graph`). It is of Booleans, and the coding of the function values
 makes two function values and arguments that are the same values of Logos have a value at once,
 so that the model can interpret it. -/
-def FailSig (G : Graph) (O : Oracle) (P : Program) (D : List Data) (s : Sig) : Prop :=
+def FailSig (G : Graph) (O : Oracle) (P : Program) (lvl : Int) (D : List Data) (s : Sig) : Prop :=
   s.ret = .BooleanType ∧ G s.name = none ∧
   (match P with
     | .Program fs _ _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd) ∧ s.app = false ∧
-  ∀ lvl f vs f' vs', List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
+  ∀ f vs f' vs', List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
     List.Forall₂ (HasV D) (f' :: vs') (s.params.map Prod.snd) →
     (f :: vs).map (trV D) = (f' :: vs').map (trV D) →
     ¬ Fails G O P lvl f vs → ¬ Fails G O P lvl f' vs'
@@ -610,34 +610,34 @@ answers its calls with values of its type, or it is what the applications of the
 of a type call (`AppSig`), or it says where the applications of function values fail
 (`FailSig`), as those that are marked so do, and those that order function values are answered so
 (`OrdOk`). -/
-def ProgTy (G : Graph) (O : Oracle) (D : List Data) (S : List Sig) (P : Program) : Prop :=
+def ProgTy (G : Graph) (O : Oracle) (D : List Data) (S : List Sig) (P : Program) (lvl : Int) : Prop :=
   (∀ s ∈ S, (s.prop = false → (s.app = false ∧
       ((∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
-        FailSig G O P D s)) ∨
-    AppSig G O P D s) ∧ (s.prop = true → PredSig G P s)) ∧ ProgData D P ∧
-    (∀ s ∈ S, s.fail = true → FailSig G O P D s) ∧ OrdOk G S
+        FailSig G O P lvl D s)) ∨
+    AppSig G O P lvl D s) ∧ (s.prop = true → PredSig G P s)) ∧ ProgData D P ∧
+    (∀ s ∈ S, s.fail = true → FailSig G O P lvl D s) ∧ OrdOk G S
 
 /-- What `ProgTy` says of a function that is no predicate. -/
 theorem ProgTy.np {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
-    (h : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) (hp : s.prop = false) :
+    (h : ProgTy G O D S P lvl) {s : Sig} (hs : s ∈ S) (hp : s.prop = false) :
     (s.app = false ∧
       ((∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
-        FailSig G O P D s)) ∨ AppSig G O P D s :=
+        FailSig G O P lvl D s)) ∨ AppSig G O P lvl D s :=
   (h.1 s hs).1 hp
 
 /-- A function of `S` is a predicate or not. -/
 theorem ProgTy.cases {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
-    (h : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) :
+    (h : ProgTy G O D S P lvl) {s : Sig} (hs : s ∈ S) :
     (s.prop = false ∧ ((s.app = false ∧
       ((∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
-        FailSig G O P D s)) ∨ AppSig G O P D s)) ∨ PredSig G P s := by
+        FailSig G O P lvl D s)) ∨ AppSig G O P lvl D s)) ∨ PredSig G P s := by
   cases hp : s.prop
   · exact .inl ⟨rfl, h.np hs hp⟩
   · exact .inr ((h.1 s hs).2 hp)
 
 /-- What `ProgTy` says of a function that the applications of function values call. -/
 theorem ProgTy.app {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
-    (h : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) (happ : s.app = true) : AppSig G O P D s := by
+    (h : ProgTy G O D S P lvl) {s : Sig} (hs : s ∈ S) (happ : s.app = true) : AppSig G O P lvl D s := by
   rcases h.cases hs with ⟨-, ⟨hf, -⟩ | ha⟩ | hpr
   · rw [hf] at happ; cases happ
   · exact ha
@@ -645,20 +645,20 @@ theorem ProgTy.app {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : 
 
 /-- A function that the graph answers is no predicate. -/
 theorem ProgTy.prop_of_graph {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
-    (h : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) {g : List Value → Result Value}
+    (h : ProgTy G O D S P lvl) {s : Sig} (hs : s ∈ S) {g : List Value → Result Value}
     (hg : G s.name = some g) : s.prop = false := by
   rcases h.cases hs with ⟨hp, -⟩ | ⟨-, -, -, -, -, hb, -⟩
   · exact hp
   · rw [hg] at hb; cases hb
 
 theorem ProgTy.data {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
-    (h : ProgTy G O D S P) : ProgData D P := h.2.1
+    (h : ProgTy G O D S P lvl) : ProgData D P := h.2.1
 
 theorem ProgTy.fails {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
-    (h : ProgTy G O D S P) : ∀ s ∈ S, s.fail = true → FailSig G O P D s := h.2.2.1
+    (h : ProgTy G O D S P lvl) : ∀ s ∈ S, s.fail = true → FailSig G O P lvl D s := h.2.2.1
 
 theorem ProgTy.ords {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
-    (h : ProgTy G O D S P) : OrdOk G S := h.2.2.2
+    (h : ProgTy G O D S P lvl) : OrdOk G S := h.2.2.2
 
 section Calls
 variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {n : Int}
@@ -729,7 +729,7 @@ theorem fcall_body {s : Sig} {body : Expr} (h : HasBody G P s body) (hn : ¬n �
   simp only [hl]; rfl
 
 /-- What the applications of function values call is not called as a function. -/
-theorem AppSig.no_call {D : List Data} {s : Sig} (h : AppSig G O P D s) (tps tenv vs)
+theorem AppSig.no_call {D : List Data} {s : Sig} (h : AppSig G O P lvl D s) (tps tenv vs)
     (v : Value) : fcall G O P lvl n s.name tps tenv vs ≠ .Ok v := by
   obtain ⟨-, hg, hp, -⟩ := h
   intro hc
@@ -746,7 +746,7 @@ theorem AppSig.no_call {D : List Data} {s : Sig} (h : AppSig G O P D s) (tps ten
   | OutOfFuel => rw [hl] at hc; cases hc
 
 /-- What says where the applications of function values fail is not called as a function. -/
-theorem FailSig.no_call {D : List Data} {s : Sig} (h : FailSig G O P D s) (tps tenv vs)
+theorem FailSig.no_call {D : List Data} {s : Sig} (h : FailSig G O P lvl D s) (tps tenv vs)
     (v : Value) : fcall G O P lvl n s.name tps tenv vs ≠ .Ok v := by
   obtain ⟨-, hg, hp, -⟩ := h
   intro hc

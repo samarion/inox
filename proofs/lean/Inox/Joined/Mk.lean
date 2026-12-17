@@ -182,7 +182,7 @@ theorem appSig_mk {Hs : List Ty → Ty → Id → Prop} {G : Graph} {O : Oracle}
     (hinv : ∀ h, Hs As B h → ∀ g, G h = some g → ∀ j vs vs',
       List.Forall₂ (@HasV (mkTyping Hs) D) vs As → List.Forall₂ (@HasV (mkTyping Hs) D) vs' As →
       vs.map (trV D) = vs'.map (trV D) → g (.IntV j :: vs) = g (.IntV j :: vs')) :
-    @AppSig (mkTyping Hs) _ G O P D s := by
+    @AppSig (mkTyping Hs) _ G O P lvl D s := by
   let _ := mkTyping Hs
   refine ⟨happ, hGs, hno, fun n f vs v hvs ha => ?_, fun n f vs v f' vs' hvs hvs' he ha => ?_,
     fun fuel T f g c hT hf _ he => ?_⟩
@@ -234,7 +234,7 @@ theorem failSig_mk {Hs : List Ty → Ty → Id → Prop} {G : Graph} {O : Oracle
     (hinv : ∀ h, Hs As B h → ∀ g, G h = some g → ∀ j vs vs',
       List.Forall₂ (@HasV (mkTyping Hs) D) vs As → List.Forall₂ (@HasV (mkTyping Hs) D) vs' As →
       vs.map (trV D) = vs'.map (trV D) → g (.IntV j :: vs) = g (.IntV j :: vs')) :
-    @FailSig (mkTyping Hs) _ G O P D s := by
+    @FailSig (mkTyping Hs) _ G O P lvl D s := by
   let _ := mkTyping Hs
   refine ⟨hret, hGs, hno, happ, fun f vs f' vs' hvs hvs' he hnf hF => hnf fun n a ha => ?_⟩
   rw [hps] at hvs hvs'

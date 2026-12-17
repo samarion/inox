@@ -63,7 +63,7 @@ theorem called_of_start {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {M : 
     (hI : Intended G O P D S Γ env r M) {c : Term} {bs : List Term} (hst : Step.enables c bs ∈ r.fresh)
     (hc : __smtx_model_eval M (__eo_to_smt c) = SmtValue.Boolean true)
     {q : SmtTerm × SmtTerm} (hq : q ∈ startCands r) (hq1 : q.1 = __eo_to_smt c) :
-    Called G O P D S M q.2 :=
+    Called G O P lvl D S M q.2 :=
   (hI.2 _ hst).mp hc q hq hq1
 
 /-- **Unfold, of a lambda application, in the intended model.** Where the start of an instance of
@@ -71,7 +71,7 @@ the template of a lambda application holds, its call being the application of th
 the code of a lambda made at a site whose guard holds, the application has the value of the
 lambda's body with the arguments for its parameters. -/
 theorem lam_unfold_intended (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
+    (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
     {sites : List LamSite} {M : SmtModel} (hw : model_wf M)
     (hI : IntendedL G O P D S Γ env r sites M)
     {g : SmtTerm} {Γe : List (Id × Ty)} {tys : List TypeBinding} {vars : List Binding}

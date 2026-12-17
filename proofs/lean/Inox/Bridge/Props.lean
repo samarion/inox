@@ -161,7 +161,7 @@ theorem fnEq_sound {a b : Expr} (ht : HasTy D S Γ (.Equals a b) .BooleanType)
     rfl
 
 mutual
-theorem qh_sound : ∀ {e : Expr}, QH G O P D S n Γ env e → HasTy D S Γ e .BooleanType →
+theorem qh_sound : ∀ {e : Expr}, QH (lvl := lvl) G O P D S n Γ env e → HasTy D S Γ e .BooleanType →
     __smtx_model_eval M (tr D S Γ e) = .Boolean true
   | _, .fnEq hT ha hb h, ht => by rw [fnEq_sound hO hty hS hPD hct hE hw hc hV ht hT ha hb]; simp [h]
   | _, .not h, ht => by
@@ -204,7 +204,7 @@ theorem qh_sound : ∀ {e : Expr}, QH G O P D S n Γ env e → HasTy D S Γ e .B
     cases ht with
     | assume _ htb => simp only [tr]; exact qh_sound h htb
   | _, .bool h, ht => bool_sound hO hty hS hPD hct hE hw hc hV ht h
-theorem qf_sound : ∀ {e : Expr}, QF G O P D S n Γ env e → HasTy D S Γ e .BooleanType →
+theorem qf_sound : ∀ {e : Expr}, QF (lvl := lvl) G O P D S n Γ env e → HasTy D S Γ e .BooleanType →
     __smtx_model_eval M (tr D S Γ e) = .Boolean false
   | _, .fnEq hT ha hb h, ht => by rw [fnEq_sound hO hty hS hPD hct hE hw hc hV ht hT ha hb]; simp [h]
   | _, .not h, ht => by

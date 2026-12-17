@@ -1542,7 +1542,7 @@ theorem called_of_eval_args {G : Graph} {O : Oracle} {P : Program} {D : List Dat
     (hlen : (smtArgs c).length = (smtArgs c').length)
     (hargs : ∀ p ∈ (smtArgs c).zip (smtArgs c'),
       __smtx_model_eval M p.1 = __smtx_model_eval M p.2)
-    (h : Called G O P D S M c') : Called G O P D S M c := by
+    (h : Called G O P lvl D S M c') : Called G O P lvl D S M c := by
   obtain ⟨s, hs, us', vs, hc', hus', hvs, n, v, hres⟩ := h
   have hus'Eq : smtArgs c' = us' := by
     have := congrArg smtArgs hc'
@@ -1565,7 +1565,7 @@ theorem called_of_eval_args {G : Graph} {O : Oracle} {P : Program} {D : List Dat
 theorem called_of_callEqAlts {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {K : List (SmtTerm × Bool)}
     (hK : KSound M K) {c c' : SmtTerm} {d : Nat}
-    (hc' : c' ∈ callEqAlts K c d) (h : Called G O P D S M c') : Called G O P D S M c := by
+    (hc' : c' ∈ callEqAlts K c d) (h : Called G O P lvl D S M c') : Called G O P lvl D S M c := by
   obtain ⟨us', hus', rfl⟩ := List.mem_map.mp hc'
   have hfa := forall₂_map_swap (termEqAltsK K d) (listProd_forall₂ hus')
   have hhd : smtHead c = smtHead (spine (smtHead c) us') := by
@@ -1615,7 +1615,7 @@ theorem called_of_callEqAlts {G : Graph} {O : Oracle} {P : Program} {D : List Da
 `Intended G O P D S Γ env r`. -/
 theorem holds_enablesEqB {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
+    (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P lvl n env q = .Ok v)

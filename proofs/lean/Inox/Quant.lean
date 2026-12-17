@@ -1020,7 +1020,7 @@ def QAssumed (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Si
 /-- An assumption of an expression of the fragment holds, or is a quantifier that is true for
 Inox (`HasTy.assumeAll`), which is an assumption of the query (`Formula`). -/
 theorem qHolds_of_aHolds {env : Env} {M : SmtModel} {φ : SmtTerm}
-    (h : AHolds G O P D S n Γ env (fun t => t) M φ) : QHolds G O P D S n Γ env M φ := by
+    (h : AHolds G O P lvl D S n Γ env (fun t => t) M φ) : QHolds G O P D S n Γ env M φ := by
   rcases h with h | ⟨x, T, q, hB, hq, hr, he⟩ | ⟨ps, q, hne, hB, hn, hq, hr, he⟩
   · exact .inl h.2
   · refine .inr ⟨_, .forall_ hB hq, hr, he, ?_⟩
@@ -1032,7 +1032,7 @@ theorem qHolds_of_aHolds {env : Env} {M : SmtModel} {φ : SmtTerm}
     obtain ⟨p, ps', rfl⟩ := List.exists_cons_of_ne_nil hne'
     simp [tr, isQuant, exs, ptys, paramPairs]
 
-theorem qAssumed_of (h : Assumed G O P D S n Γ e) : QAssumed G O P D S n Γ e :=
+theorem qAssumed_of (h : Assumed G O P lvl D S n Γ e) : QAssumed G O P D S n Γ e :=
   fun env v hE he M hw hc hV K hK φ hr =>
     qHolds_of_aHolds (h env v hE he M hw hc hV M (fun t => t) hw (fun _ _ _ => rfl) K hK φ hr)
 

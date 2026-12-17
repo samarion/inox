@@ -107,11 +107,11 @@ variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S :
 
 /-- A call that `startedCall` accepts gives a value, where the calls of the starts that hold do. -/
 theorem called_of_startedCall (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e)
+    (hP : ProgTy G O D S P lvl) {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e)
     {M : SmtModel} (hw : model_wf M) (hcalls : ∀ m, CallsOk G O P lvl D S m M)
     {starts : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M starts)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : SmtTerm}
-    (h : startedCall eqs starts K c = true) : Called G O P D S M c := by
+    (h : startedCall eqs starts K c = true) : Called G O P lvl D S M c := by
   simp only [startedCall, List.any_eq_true, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq,
     decide_eq_true_eq] at h
   obtain ⟨q, hq, hk, hc⟩ := h
@@ -123,7 +123,7 @@ theorem called_of_startedCall (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
 /-- The instances of the defining equations of functions that `eqInstS` accepts hold in a model
 where the calls agree and the calls of the starts that hold give values. -/
 theorem eqInstOk_of_inv (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e)
+    (hP : ProgTy G O D S P lvl) {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e)
     {M : SmtModel} (hw : model_wf M) (hcalls : ∀ m, CallsOk G O P lvl D S m M)
     {starts : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M starts) :
     EqInstOk eqs starts M := by
@@ -170,8 +170,8 @@ where they keep its function. -/
 theorem called_subst2 {M : SmtModel} {σ : List (native_String × SmtType × SmtTerm)}
     (hσ : ∀ e ∈ σ, (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
       M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2)
-    {c : SmtTerm} (hc : Called G O P D S M c) (hB : substB σ c = true)
-    (hh : subst2 σ (smtHead c) = smtHead c) : Called G O P D S M (subst2 σ c) := by
+    {c : SmtTerm} (hc : Called G O P lvl D S M c) (hB : substB σ c = true)
+    (hh : subst2 σ (smtHead c) = smtHead c) : Called G O P lvl D S M (subst2 σ c) := by
   obtain ⟨s, hs, us, vs, rfl, hus, hvs, hres⟩ := hc
   simp only [substB, Bool.and_eq_true] at hB
   rw [smtHead_spine] at hh
@@ -224,7 +224,7 @@ theorem inv_semStarts {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {M : Sm
 /-- The clauses of the instances that `sourceFacts` accepts hold in the intended models where the
 base clauses and the clauses of the fresh-symbol steps hold. -/
 theorem holds_sourceFact (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
+    (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e) {M : SmtModel}
     (hM : Intended G O P D S Γ env r M) (hsat : Satisfies M (extend r.base r.fresh))
     {t : Term} (ht : t ∈ sourceFacts r) :
@@ -247,7 +247,7 @@ theorem holds_sourceFact (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 accepts (`sourceFacts`) covered: they hold in the intended models (`holds_sourceFact`), so only
 the other facts are left to hold there. -/
 theorem no_agreeing_model_of_sources (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
+    (hS : SigOk D S) (hP : ProgTy G O D S P lvl) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)

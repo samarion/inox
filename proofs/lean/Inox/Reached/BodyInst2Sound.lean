@@ -74,10 +74,10 @@ theorem quantOnly_tr_foralls {Γ : List (Id × Ty)} {ps : List (Id × Ty)} {q : 
 goes through the assumption in a call that gives a value, holds, in a program without
 refinements. -/
 theorem bodyInst2B_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) (hpl : ProgPlain D P)
+    (hP : ProgTy G O D S P lvl) (hpl : ProgPlain D P)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O P lvl D S m M) {K : List (SmtTerm × Bool)} (hK : KSound M K)
-    {ψ c' : SmtTerm} (hpar : Called G O P D S M c') (h : bodyInst2B D S eqs K ψ c' = true) :
+    {ψ c' : SmtTerm} (hpar : Called G O P lvl D S M c') (h : bodyInst2B D S eqs K ψ c' = true) :
     __smtx_model_eval M ψ = SmtValue.Boolean true := by
   simp only [bodyInst2B, Bool.and_eq_true, List.all_eq_true, List.any_eq_true] at h
   obtain ⟨hnv, e, he, ⟨hhead, hparams⟩, a, _, h⟩ := h
@@ -134,7 +134,7 @@ theorem bodyInst2B_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 /-- A clause that states an instance of a universal quantifier of two variables that a body
 assumes, where the guard of the call holds, is true, in a program without refinements. -/
 theorem bodyInst2_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) (hpl : ProgPlain D P)
+    (hP : ProgTy G O D S P lvl) (hpl : ProgPlain D P)
     {Γ : List (Id × Ty)} {env : Env} {p : Paths} {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
     (hE : ∀ e ∈ p.eqs, EqBody G P D S e) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     {φ : SmtTerm} (h : p.bodyInst2 D S J φ = true) :

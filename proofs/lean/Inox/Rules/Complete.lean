@@ -2042,7 +2042,7 @@ private theorem factsHoldExcept_discharge {Good : SmtModel → Prop} {c1 c2 : Te
 /-- Top-level intended-model soundness composing `openJunctionWithB` and an arbitrary `extCov`
 cleanly with `no_agreeing_model_of_rulesKWith`. -/
 theorem no_agreeing_model_of_rulesCompleteWith (sound : LogosSound) (hO : O.Sound) {PW : Program}
-    (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
@@ -2092,7 +2092,7 @@ theorem no_agreeing_model_of_rulesCompleteWith (sound : LogosSound) (hO : O.Soun
 /-- Top-level intended-model soundness for `OpenJunctions` (`AssumedComplete`) composing directly
 with `no_agreeing_model_of_rulesK`. -/
 theorem no_agreeing_model_of_rulesComplete (sound : LogosSound) (hO : O.Sound) {PW : Program}
-    (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
@@ -2128,7 +2128,7 @@ theorem no_agreeing_model_of_rulesComplete (sound : LogosSound) (hO : O.Sound) {
 /-- Top-level intended-model soundness composing `openJunctionWithB` with `extraRulesB` from
 `Inox.Rules.LamExtract` (`dispatchedB`, `sameLambdaB`, `witnessB`). -/
 theorem no_agreeing_model_of_rulesCompleteExt (sound : LogosSound) (hO : O.Sound) {PW : Program}
-    (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
@@ -2175,7 +2175,7 @@ theorem no_agreeing_model_of_rulesCompleteExt (sound : LogosSound) (hO : O.Sound
 /-- Pure `Intended` specialization (with trivial `K` and empty `X`) covering `coveredI r t ||
 openJunctionB r t`. -/
 theorem no_agreeing_model_of_rulesComplete0 (sound : LogosSound) (hO : O.Sound) {PW : Program}
-    (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P lvl)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}

@@ -3089,8 +3089,8 @@ are answered by a rank that decreases along captures (`OrdOk`). -/
 def FreeOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S U : List Sig) : Prop :=
   (∀ s ∈ U, (s.app = false ∧
     ((∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
-      FailSig G O P D s)) ∨
-      AppSig G O P D s) ∧ (∀ s ∈ U, s.fail = true → FailSig G O P D s) ∧ OrdOk G U
+      FailSig G O P lvl D s)) ∨
+      AppSig G O P lvl D s) ∧ (∀ s ∈ U, s.fail = true → FailSig G O P lvl D s) ∧ OrdOk G U
 
 /-- No function orders function values: any rank does. -/
 theorem ordOk_of_none {G : Graph} {U : List Sig} (h : ∀ s ∈ U, s.ord = false) : OrdOk G U :=
@@ -3129,7 +3129,7 @@ theorem progTy_of_checkR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {
     {fe : FunctionEquality}
     (hU : FreeOk G O (programWithR D R eqs extra fe) D (sigsOf eqs ++ U) U)
     (hUp : ∀ s ∈ U, s.prop = false) :
-    ProgTy G O D (sigsOf eqs ++ U) (programWithR D R eqs extra fe) := by
+    ProgTy G O D (sigsOf eqs ++ U) (programWithR D R eqs extra fe) lvl := by
   refine ⟨fun s hs => ?_, progData_programWithR D R eqs _ fe, fun s hs hf => ?_, ordOk_append hU.2.2⟩
   swap
   · rcases List.mem_append.mp hs with hs | hs
@@ -3155,7 +3155,7 @@ theorem progTy_of_check (hD : DataOk D) (hF : FoData D) {eqs : List Equation} {U
     (hG : ∀ e ∈ eqs, G (sigOf e).name = none)
     (hU : FreeOk G O (programWith D eqs extra) D (sigsOf eqs ++ U) U)
     (hUp : ∀ s ∈ U, s.prop = false) :
-    ProgTy G O D (sigsOf eqs ++ U) (programWith D eqs extra) := by
+    ProgTy G O D (sigsOf eqs ++ U) (programWith D eqs extra) lvl := by
   simpa only [programWithR_nil] using
     progTy_of_checkR [] (fe := .NoFunctionEquality) hD hF hS h hG (by simpa only [programWithR_nil] using hU) hUp
 
@@ -3210,9 +3210,9 @@ theorem freeOk_of_bodiesApp (R : List Refinement) (hD : DataOk D) (hF : FoData D
     (hB : bodies.length = U.length ∧ ∀ p ∈ U.zip bodies, p.1.app = false → p.1.fail = false →
       (G p.1.name = none ∧ HasTy D (sigsOf eqs ++ U) p.1.params p.2 p.1.ret) ∨ GraphTy G D p.1)
     (hApp : ∀ s ∈ U, s.app = true →
-      AppSig G O (programWithR D R eqs (freeDefs U bodies) fe) D s)
+      AppSig G O (programWithR D R eqs (freeDefs U bodies) fe) lvl D s)
     (hFail : ∀ s ∈ U, s.fail = true →
-      FailSig G O (programWithR D R eqs (freeDefs U bodies) fe) D s)
+      FailSig G O (programWithR D R eqs (freeDefs U bodies) fe) lvl D s)
     (hOr : ∀ s ∈ U, s.ord = false) :
     FreeOk G O (programWithR D R eqs (freeDefs U bodies) fe) D (sigsOf eqs ++ U) U := by
   refine ⟨?_, hFail, ordOk_of_none hOr⟩
