@@ -344,7 +344,8 @@ def TagSound (check : TermSteps → Term → Bool) : Prop :=
     (_halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b,
       a = (nm x, trT (dataOf r) T,
         tr (dataOf r) (sigsR r) ((x, T) :: varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder (dataOf r) (sigsR r) x T ∧
+      (QTyped O (linkProgram R r L) (dataOf r) T ∨
+        QGuarded G O (linkProgram R r L) (dataOf r) (Env.Env [] bs) x T b) ∧ QBinder (dataOf r) (sigsR r) x T ∧
       HasTy (dataOf r) (sigsR r)
         ((x, T) :: varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) b .BooleanType ∧
       asmC G O (linkProgram R r L) (Env.Env [] bs) [.Param x T] b = some true)
