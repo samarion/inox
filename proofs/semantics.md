@@ -2379,7 +2379,7 @@ well-founded.
 
 (case has-type (TypeParameter x)
   (match (lookup-type (env-types env) x)
-    ((Some (TypeBinding _ u uenv)) (has-type P (Env uenv (Nil)) v u))
+    ((Some (TypeBinding _ u uenv)) (transparent (has-type P (Env uenv (Nil)) v u)))
     ((None) (match v ((IntV _) true) (_ false)))))
 
 (case has-type (TupleType ts)
@@ -2596,7 +2596,7 @@ of itself, negatively.
 
 (case has-shape (TypeParameter x)
   (match (lookup-type (env-types env) x)
-    ((Some (TypeBinding _ u uenv)) (has-shape P (Env uenv (Nil)) v u))
+    ((Some (TypeBinding _ u uenv)) (transparent (has-shape P (Env uenv (Nil)) v u)))
     ((None) (match v ((IntV _) true) (_ false)))))
 
 (case has-shape (TupleType ts)
@@ -3470,11 +3470,10 @@ variables and the instantiation of their type parameters. Matching them gives
 the pairs of their free variables, which no binder of theirs pairs, at the
 positions where they occur. Each side's types are read in its own type
 environment: two bound type parameters match when the types they are bound to
-do, one bound to a type without refinements otherwise stands for that type, one
-bound to a refined type matches only another bound type parameter, and an
-unbound one matches only itself. Type
-arguments read no variables, so the pairs of the types that they stand for
-don't matter. The type arguments of calls and constructors and the types of
+do, a bound type parameter matches another type when the type it is bound to
+does without pairing any variable, and an unbound one matches only itself. The
+variables of type arguments have no values, so the pairs of two bound type
+parameters don't matter. The type arguments of calls and constructors and the types of
 sets, bags and maps are matched in the same way: the environments of calls bind
 them, and values hold them resolved and without refinements.
 
@@ -3522,7 +3521,7 @@ them, and values hold them resolved and without refinements.
         ((Nil) rho)
         ((Cons (Param y _) qs2) (bind-pairs-seq ps2 qs2 (Cons (IdPair x y) rho)))))))
 
-;; type arguments read no variables: their pairs don't matter
+;; the variables of type arguments have no values: their pairs don't matter
 (define (forget-pairs (p (Option (List IdPair)))) (Option (List IdPair))
   (match p
     ((None) (None))
@@ -3536,41 +3535,34 @@ them, and values hold them resolved and without refinements.
         (_ true)))
     (_ false)))
 
-(define (transparent (tys (List TypeBinding)) (t Type)) Bool
-  (match t
-    ((TypeParameter x)
-      (match (lookup-type tys x)
-        ((Some (TypeBinding _ u _)) (= (erase u) u))
-        ((None) false)))
-    (_ false)))
+;; a match that pairs no variable
+(define (closed-pairs (p (Option (List IdPair)))) (Option (List IdPair))
+  (match p
+    ((Some (Nil)) (Some (Nil)))
+    (_ (None))))
 
 (define (pair-expr (tys1 (List TypeBinding)) (tys2 (List TypeBinding)) (rho (List IdPair)) (e Expr) (f Expr)) (Option (List IdPair))
   :cases e)
 
 ;; two bound type parameters match when the types they are bound to do, each in its own
-;; environment; one bound to a type without refinements stands for that type when matched with
-;; another type; one bound to a refined type matches only another bound type parameter, as its
-;; refinements read no variables
+;; environment; a bound type parameter matches another type when the type it is bound to does
+;; without pairing any variable, as the variables of type arguments have no values
 (define (pair-type (tys1 (List TypeBinding)) (tys2 (List TypeBinding)) (rho (List IdPair)) (t Type) (u Type)) (Option (List IdPair))
-  (if (and (bound tys1 t) (bound tys2 u)) (pair-bound-left tys1 tys2 t u) (pair-type-left tys1 tys2 rho t u)))
-
-(define (pair-type-left (tys1 (List TypeBinding)) (tys2 (List TypeBinding)) (rho (List IdPair)) (t Type) (u Type)) (Option (List IdPair))
-  (if (transparent tys1 t) (pair-unfold-left tys1 tys2 t u) (pair-type-right tys1 tys2 rho t u)))
-
-(define (pair-type-right (tys1 (List TypeBinding)) (tys2 (List TypeBinding)) (rho (List IdPair)) (t Type) (u Type)) (Option (List IdPair))
-  (if (transparent tys2 u) (pair-unfold-right tys1 tys2 t u) (pair-shape tys1 tys2 rho t u)))
+  (if (bound tys1 t)
+    (if (bound tys2 u) (pair-bound-left tys1 tys2 t u) (pair-unfold-left tys1 tys2 t u))
+    (if (bound tys2 u) (pair-unfold-right tys1 tys2 t u) (pair-shape tys1 tys2 rho t u))))
 
 (define (pair-unfold-left (bs (List TypeBinding)) (tys2 (List TypeBinding)) (t Type) (u Type)) (Option (List IdPair))
   (match bs
     ((Nil) (None))
     ((Cons (TypeBinding x t1 tenv) rest)
-      (if (= (TypeParameter x) t) (forget-pairs (pair-type tenv tys2 (Nil) t1 u)) (pair-unfold-left rest tys2 t u)))))
+      (if (= (TypeParameter x) t) (closed-pairs (pair-type tenv tys2 (Nil) t1 u)) (pair-unfold-left rest tys2 t u)))))
 
 (define (pair-unfold-right (tys1 (List TypeBinding)) (bs (List TypeBinding)) (t Type) (u Type)) (Option (List IdPair))
   (match bs
     ((Nil) (None))
     ((Cons (TypeBinding y u1 uenv) rest)
-      (if (= (TypeParameter y) u) (forget-pairs (pair-type tys1 uenv (Nil) t u1)) (pair-unfold-right tys1 rest t u)))))
+      (if (= (TypeParameter y) u) (closed-pairs (pair-type tys1 uenv (Nil) t u1)) (pair-unfold-right tys1 rest t u)))))
 
 (define (pair-bound-left (bs (List TypeBinding)) (tys2 (List TypeBinding)) (t Type) (u Type)) (Option (List IdPair))
   (match bs
@@ -3995,9 +3987,7 @@ them, and values hold them resolved and without refinements.
 (case pair-shape (TypeParameter id1)
   (match u
     ((TypeParameter id2)
-      (match (lookup-type tys1 id1)
-        ((None) (match (lookup-type tys2 id2) ((None) (pairs-if (= id1 id2))) (_ (None))))
-        (_ (None))))
+      (pairs-if (= id1 id2)))
     (_ (None))))
 
 (case pair-shape (TupleType elems1)
@@ -4034,7 +4024,8 @@ them, and values hold them resolved and without refinements.
 Two values are equivalent when they are the same up to the closures and the
 propositions in them, and two closures are, when their lambdas match and the
 variables that their bodies pair have equivalent values in their
-environments, or are bound in neither and are the same. Two propositions are
+environments, or are bound in neither: reading an unbound variable is stuck,
+whatever its name. Two propositions are
 equivalent in the same way, when their terms match. The variables that a body doesn't use don't matter.
 Their types are compared up to the instantiation of their type parameters, each in the type
 environment of its side, so that a closure and its instances are equivalent. The types of the elements of sets, bags and
@@ -4119,7 +4110,7 @@ read.
 
 (define (equiv-lookup (x Id) (vars1 (List Binding)) (y Id) (vars2 (List Binding))) Bool
   (match vars1
-    ((Nil) (and (= x y) (unbound y vars2)))
+    ((Nil) (unbound y vars2))
     ((Cons (Binding z v) rest) (if (= x z) (equiv-found v y vars2) (equiv-lookup x rest y vars2)))))
 
 (define (equiv-found (v Value) (y Id) (vars2 (List Binding))) Bool

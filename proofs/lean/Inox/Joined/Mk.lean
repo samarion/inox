@@ -130,7 +130,7 @@ theorem cloLit_ev {v w : Value} (h : EV v w) : cloLit v = cloLit w := by
   refine eqv_elim (motive := fun v w => cloLit v = cloLit w) v w h (fun _ _ => rfl)
     (fun _ _ _ => rfl) ?_ (fun _ _ _ _ _ _ => rfl) (fun _ _ _ _ _ _ => rfl)
     (fun _ _ _ _ _ _ _ _ _ _ _ _ => rfl) (fun _ _ _ _ _ => rfl) (fun _ _ _ _ _ _ _ _ => rfl)
-  intro ps b tys vars qs c vars2 pairs hj _
+  intro ps b tys vars qs c tys2 vars2 pairs hj _
   exact bodyLit_pair (join_some hj).2.choose_spec
 
 /-- Values of one class have the same literal. -/

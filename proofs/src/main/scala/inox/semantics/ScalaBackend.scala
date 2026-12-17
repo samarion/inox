@@ -78,6 +78,7 @@ object ScalaBackend {
     case Term.BoolLit(v) => v.toString
     case Term.Ctor(c, args) => args.map(term(_, d)).mkString(s"$c(", ", ", ")")
     case Term.Call(f, args) => args.map(term(_, d)).mkString(s"${name(f)}(", ", ", ")")
+    case Term.Builtin("transparent", Seq(a)) => term(a, d)
     case Term.Builtin(op, Seq(a)) =>
       assert(op == "not")
       s"!(${term(a, d)})"

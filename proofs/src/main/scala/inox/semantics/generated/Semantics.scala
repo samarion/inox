@@ -3961,13 +3961,10 @@ object Semantics {
         case _ => false
       })
 
-    def transparent(tys: List[TypeBinding], t: Type): Boolean =
-      ((t) match {
-        case TypeParameter(x) => ((lookup_type(tys, x)) match {
-            case Some(TypeBinding(_, u, _)) => (erase(u) == u)
-            case None() => false
-          })
-        case _ => false
+    def closed_pairs(p: Option[List[IdPair]]): Option[List[IdPair]] =
+      ((p) match {
+        case Some(Nil()) => Some(Nil())
+        case _ => None()
       })
 
     def pair_expr(tys1: List[TypeBinding], tys2: List[TypeBinding], rho: List[IdPair], e: Expr, f: Expr): Option[List[IdPair]] = e match {
@@ -4544,31 +4541,25 @@ object Semantics {
     }
 
     def pair_type(tys1: List[TypeBinding], tys2: List[TypeBinding], rho: List[IdPair], t: Type, u: Type): Option[List[IdPair]] =
-      (if ((bound(tys1, t) && bound(tys2, u))) {
-        pair_bound_left(tys1, tys2, t, u)
+      (if (bound(tys1, t)) {
+        (if (bound(tys2, u)) {
+          pair_bound_left(tys1, tys2, t, u)
+        } else {
+          pair_unfold_left(tys1, tys2, t, u)
+        })
       } else {
-        pair_type_left(tys1, tys2, rho, t, u)
-      })
-
-    def pair_type_left(tys1: List[TypeBinding], tys2: List[TypeBinding], rho: List[IdPair], t: Type, u: Type): Option[List[IdPair]] =
-      (if (transparent(tys1, t)) {
-        pair_unfold_left(tys1, tys2, t, u)
-      } else {
-        pair_type_right(tys1, tys2, rho, t, u)
-      })
-
-    def pair_type_right(tys1: List[TypeBinding], tys2: List[TypeBinding], rho: List[IdPair], t: Type, u: Type): Option[List[IdPair]] =
-      (if (transparent(tys2, u)) {
-        pair_unfold_right(tys1, tys2, t, u)
-      } else {
-        pair_shape(tys1, tys2, rho, t, u)
+        (if (bound(tys2, u)) {
+          pair_unfold_right(tys1, tys2, t, u)
+        } else {
+          pair_shape(tys1, tys2, rho, t, u)
+        })
       })
 
     def pair_unfold_left(bs: List[TypeBinding], tys2: List[TypeBinding], t: Type, u: Type): Option[List[IdPair]] =
       ((bs) match {
         case Nil() => None()
         case Cons(TypeBinding(x, t1, tenv), rest) => (if ((TypeParameter(x) == t)) {
-            forget_pairs(pair_type(tenv, tys2, Nil(), t1, u))
+            closed_pairs(pair_type(tenv, tys2, Nil(), t1, u))
           } else {
             pair_unfold_left(rest, tys2, t, u)
           })
@@ -4578,7 +4569,7 @@ object Semantics {
       ((bs) match {
         case Nil() => None()
         case Cons(TypeBinding(y, u1, uenv), rest) => (if ((TypeParameter(y) == u)) {
-            forget_pairs(pair_type(tys1, uenv, Nil(), t, u1))
+            closed_pairs(pair_type(tys1, uenv, Nil(), t, u1))
           } else {
             pair_unfold_right(tys1, rest, t, u)
           })
@@ -4652,13 +4643,7 @@ object Semantics {
         })
       case TypeParameter(id1) =>
         ((u) match {
-          case TypeParameter(id2) => ((lookup_type(tys1, id1)) match {
-              case None() => ((lookup_type(tys2, id2)) match {
-                  case None() => pairs_if((id1 == id2))
-                  case _ => None()
-                })
-              case _ => None()
-            })
+          case TypeParameter(id2) => pairs_if((id1 == id2))
           case _ => None()
         })
       case TupleType(elems1) =>
@@ -4871,7 +4856,7 @@ object Semantics {
 
     def equiv_lookup(x: Id, vars1: List[Binding], y: Id, vars2: List[Binding]): Boolean =
       ((vars1) match {
-        case Nil() => ((x == y) && unbound(y, vars2))
+        case Nil() => unbound(y, vars2)
         case Cons(Binding(z, v), rest) => (if ((x == z)) {
             equiv_found(v, y, vars2)
           } else {

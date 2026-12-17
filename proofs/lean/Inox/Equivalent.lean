@@ -64,9 +64,10 @@ theorem bind_pairs_seq_append (ps qs : List Param) (pre rho : List IdPair) :
 
 /-! ## Types in their environments
 
-A type parameter bound to a type without refinements stands for that type, which is matched in
-its own environment; the pairs of that match are forgotten, as type arguments read no variables.
-So the match of a type parameter pairs no variables, and doesn't depend on the binders. -/
+Two bound type parameters match when the types they are bound to do, in their environments, with
+the pairs of that match forgotten; a bound type parameter matches another type when the type it is
+bound to does without pairing any variable. So the match of a type parameter pairs no variables,
+and doesn't depend on the binders. -/
 
 variable {tys1 tys2 : List TypeBinding}
 
@@ -76,12 +77,22 @@ def Flat (a : Option (List IdPair)) : Prop := a = none ∨ a = some []
 theorem Flat.forget (p : Option (List IdPair)) : Flat (forget_pairs p) := by
   cases p <;> simp [forget_pairs, Flat]
 
+theorem Flat.closed (p : Option (List IdPair)) : Flat (closed_pairs p) := by
+  unfold closed_pairs; split
+  · exact Or.inr rfl
+  · exact Or.inl rfl
+
+theorem Flat.pairs_if (c : Bool) : Flat (Semantics.pairs_if c) := by
+  unfold Semantics.pairs_if; split
+  · exact Or.inr rfl
+  · exact Or.inl rfl
+
 theorem Flat.unfold_left : ∀ (bs tys2 : List TypeBinding) (t u : Ty),
     Flat (pair_unfold_left bs tys2 t u)
   | [], _, _, _ => by simp only [pair_unfold_left]; exact Or.inl rfl
   | .TypeBinding _ _ _ :: rest, tys2, t, u => by
     simp only [pair_unfold_left]; split
-    · exact Flat.forget _
+    · exact Flat.closed _
     · exact Flat.unfold_left rest tys2 t u
 
 theorem Flat.unfold_right (tys1 : List TypeBinding) : ∀ (bs : List TypeBinding) (t u : Ty),
@@ -89,7 +100,7 @@ theorem Flat.unfold_right (tys1 : List TypeBinding) : ∀ (bs : List TypeBinding
   | [], _, _ => by simp only [pair_unfold_right]; exact Or.inl rfl
   | .TypeBinding _ _ _ :: rest, t, u => by
     simp only [pair_unfold_right]; split
-    · exact Flat.forget _
+    · exact Flat.closed _
     · exact Flat.unfold_right tys1 rest t u
 
 theorem Flat.bound_right (tenv : List TypeBinding) (t : Ty) : ∀ (bs : List TypeBinding) (u : Ty),
@@ -108,36 +119,40 @@ theorem Flat.bound_left : ∀ (bs tys2 : List TypeBinding) (t u : Ty),
     · exact Flat.bound_right _ _ _ _
     · exact Flat.bound_left rest tys2 t u
 
-theorem transparent_tp {tys : List TypeBinding} {t : Ty} (h : transparent tys t = true) :
-    ∃ x, t = .TypeParameter x := by
-  cases t <;> simp [transparent] at h ⊢
-
-/-- A match of types unfolds the type parameters that stand for types without refinements. -/
-theorem pair_type_unfold (tys1 tys2 : List TypeBinding) (rho : List IdPair) (t u : Ty) :
-    pair_type tys1 tys2 rho t u =
-      if (bound tys1 t && bound tys2 u) = true then pair_bound_left tys1 tys2 t u
-      else if transparent tys1 t = true then pair_unfold_left tys1 tys2 t u
-      else if transparent tys2 u = true then pair_unfold_right tys1 tys2 t u
-      else pair_shape tys1 tys2 rho t u := by
-  rw [pair_type, pair_type_left, pair_type_right]; simp only [dite_eq_ite, Bool.and_eq_true]
-
 theorem bound_tp {tys : List TypeBinding} {t : Ty} (h : bound tys t = true) :
     ∃ x, t = .TypeParameter x := by
   cases t <;> simp [bound] at h ⊢
 
-theorem Flat.pairs_if (c : Bool) : Flat (Semantics.pairs_if c) := by
-  unfold Semantics.pairs_if; split
-  · exact Or.inr rfl
-  · exact Or.inl rfl
+theorem not_bound {tys : List TypeBinding} {t : Ty} (h : ∀ x, t ≠ .TypeParameter x) :
+    bound tys t = false := by
+  cases t <;> simp [bound] at h ⊢
 
-theorem Flat.shape_tp (tys1 tys2 : List TypeBinding) (rho : List IdPair) (x y : Id) :
-    Flat (pair_shape tys1 tys2 rho (.TypeParameter x) (.TypeParameter y)) := by
+theorem bound_iff {tys : List TypeBinding} {x : Id} :
+    bound tys (.TypeParameter x) = true ↔
+      ∃ a u uenv, lookup_type tys x = some (.TypeBinding a u uenv) := by
+  simp only [bound]
+  cases hl : lookup_type tys x with
+  | none => simp
+  | some b => cases b with | TypeBinding a u uenv => simp
+
+theorem bound_none {tys : List TypeBinding} {x : Id} (h : lookup_type tys x = none) :
+    bound tys (.TypeParameter x) = false := by
+  simp [bound, h]
+
+/-- A match of types unfolds the bound type parameters. -/
+theorem pair_type_unfold (tys1 tys2 : List TypeBinding) (rho : List IdPair) (t u : Ty) :
+    pair_type tys1 tys2 rho t u =
+      if bound tys1 t = true then
+        (if bound tys2 u = true then pair_bound_left tys1 tys2 t u
+        else pair_unfold_left tys1 tys2 t u)
+      else if bound tys2 u = true then pair_unfold_right tys1 tys2 t u
+      else pair_shape tys1 tys2 rho t u := by
+  rw [pair_type]; simp only [dite_eq_ite]
+
+/-- Two type parameters that neither environment binds match when they are the same. -/
+theorem pair_shape_tp (tys1 tys2 : List TypeBinding) (rho : List IdPair) (x y : Id) :
+    pair_shape tys1 tys2 rho (.TypeParameter x) (.TypeParameter y) = pairs_if (decide (x = y)) := by
   rw [pair_shape]
-  split
-  · split
-    · exact Flat.pairs_if _
-    · exact Or.inl rfl
-  · exact Or.inl rfl
 
 /-- The shape of a type that isn't a type parameter, matched with a type parameter, fails. -/
 theorem pair_shape_tp_right (tys1 tys2 : List TypeBinding) (rho : List IdPair) (t : Ty) (y : Id)
@@ -153,24 +168,21 @@ theorem Flat.tp_left (tys1 tys2 : List TypeBinding) (rho : List IdPair) (x : Id)
     Flat (pair_type tys1 tys2 rho (.TypeParameter x) u) := by
   rw [pair_type_unfold]
   split
-  · exact Flat.bound_left _ _ _ _
-  split
-  · exact Flat.unfold_left _ _ _ _
+  · split
+    · exact Flat.bound_left _ _ _ _
+    · exact Flat.unfold_left _ _ _ _
   split
   · exact Flat.unfold_right _ _ _ _
   by_cases hu : ∃ y, u = .TypeParameter y
-  · obtain ⟨y, rfl⟩ := hu; exact Flat.shape_tp _ _ _ _ _
+  · obtain ⟨y, rfl⟩ := hu; rw [pair_shape_tp]; exact Flat.pairs_if _
   · rw [pair_shape_tp_left _ _ _ _ _ (fun y h => hu ⟨y, h⟩)]; exact Or.inl rfl
 
 theorem Flat.tp_right (tys1 tys2 : List TypeBinding) (rho : List IdPair) (t : Ty) (y : Id) :
     Flat (pair_type tys1 tys2 rho t (.TypeParameter y)) := by
   by_cases ht : ∃ x, t = .TypeParameter x
   · obtain ⟨x, rfl⟩ := ht; exact Flat.tp_left _ _ _ _ _
-  rw [pair_type_unfold]
-  split
-  · exact Flat.bound_left _ _ _ _
-  split
-  · rename_i h; exact absurd (transparent_tp h) ht
+  rw [pair_type_unfold, not_bound (fun x h => ht ⟨x, h⟩)]
+  simp only [Bool.false_eq_true, if_false]
   split
   · exact Flat.unfold_right _ _ _ _
   · rw [pair_shape_tp_right _ _ _ _ _ (fun x h => ht ⟨x, h⟩)]; exact Or.inl rfl
@@ -184,10 +196,8 @@ theorem pair_type_tp_left (tys1 tys2 : List TypeBinding) (rho rho' : List IdPair
   · rfl
   split
   · rfl
-  split
-  · rfl
   by_cases hu : ∃ y, u = .TypeParameter y
-  · obtain ⟨y, rfl⟩ := hu; rw [pair_shape, pair_shape]
+  · obtain ⟨y, rfl⟩ := hu; rw [pair_shape_tp, pair_shape_tp]
   · rw [pair_shape_tp_left _ _ _ _ _ (fun y h => hu ⟨y, h⟩),
       pair_shape_tp_left _ _ _ _ _ (fun y h => hu ⟨y, h⟩)]
 
@@ -196,15 +206,18 @@ theorem pair_type_tp_right (tys1 tys2 : List TypeBinding) (rho rho' : List IdPai
       pair_type tys1 tys2 rho' t (.TypeParameter y) := by
   by_cases ht : ∃ x, t = .TypeParameter x
   · obtain ⟨x, rfl⟩ := ht; exact pair_type_tp_left _ _ _ _ _ _
-  rw [pair_type_unfold, pair_type_unfold]
-  split
-  · rfl
-  split
-  · rfl
+  rw [pair_type_unfold, pair_type_unfold, not_bound (fun x h => ht ⟨x, h⟩)]
+  simp only [Bool.false_eq_true, if_false]
   split
   · rfl
   rw [pair_shape_tp_right _ _ _ _ _ (fun x h => ht ⟨x, h⟩),
     pair_shape_tp_right _ _ _ _ _ (fun x h => ht ⟨x, h⟩)]
+
+/-- The match of a type that isn't a type parameter with one that no environment binds is that
+of their shapes. -/
+theorem pair_type_shape {rho : List IdPair} {t u : Ty} (ht : ∀ x, t ≠ .TypeParameter x)
+    (hu : bound tys2 u = false) : pair_type tys1 tys2 rho t u = pair_shape tys1 tys2 rho t u := by
+  rw [pair_type_unfold, not_bound ht, hu]; rfl
 
 /-! ## Matching under fewer binders
 
@@ -369,11 +382,9 @@ theorem restr_all (rho : List IdPair) : ∀ s : Nat,
       · obtain ⟨x, rfl⟩ := ht
         rw [pair_type_tp_left _ _ (pre ++ rho) pre]
         exact Restr.flat (Flat.tp_left _ _ _ _ _)
-      rw [pair_type_unfold, pair_type_unfold]
-      split
-      · rename_i h; simp only [Bool.and_eq_true] at h; exact absurd (bound_tp h.1) ht
-      split
-      · exact Restr.flat (Flat.unfold_left _ _ _ _)
+      have hb1 := not_bound (tys := tys1) (fun x h => ht ⟨x, h⟩)
+      rw [pair_type_unfold, pair_type_unfold, hb1]
+      simp only [Bool.false_eq_true, if_false]
       split
       · exact Restr.flat (Flat.unfold_right _ _ _ _)
       cases t <;> (try simp at hs) <;>
@@ -522,8 +533,7 @@ theorem refl_all (hT : TEq tys1 tys2) : ∀ s : Nat,
     · intro t hs rho hd
       by_cases ht : ∃ x, t = .TypeParameter x
       · obtain ⟨x, rfl⟩ := ht; exact Refl.tp hT x rho
-      rw [pair_type_unfold, if_neg (fun h => ht (bound_tp (Bool.and_eq_true _ _ ▸ h).1)),
-        if_neg (fun h => ht (transparent_tp h)), if_neg (fun h => ht (transparent_tp h))]
+      rw [pair_type_shape (fun x h => ht ⟨x, h⟩) (not_bound (fun x h => ht ⟨x, h⟩))]
       cases t <;> (try simp at hs) <;>
         first | exact absurd ⟨_, rfl⟩ ht | (unfold pair_shape; refl_auto)
 
@@ -547,7 +557,7 @@ theorem forget_some {p : Option (List IdPair)} {ps : List IdPair} (h : p = some 
 theorem unfold_left_eq (tys2 : List TypeBinding) (x : Id) (u : Ty) : ∀ bs : List TypeBinding,
     pair_unfold_left bs tys2 (.TypeParameter x) u =
       match lookup_type bs x with
-      | some (.TypeBinding _ t1 tenv) => forget_pairs (pair_type tenv tys2 [] t1 u)
+      | some (.TypeBinding _ t1 tenv) => closed_pairs (pair_type tenv tys2 [] t1 u)
       | none => none
   | [] => by simp [pair_unfold_left, lookup_type]
   | .TypeBinding y t1 tenv :: rest => by
@@ -559,7 +569,7 @@ theorem unfold_left_eq (tys2 : List TypeBinding) (x : Id) (u : Ty) : ∀ bs : Li
 theorem unfold_right_eq (tys1 : List TypeBinding) (t : Ty) (y : Id) : ∀ bs : List TypeBinding,
     pair_unfold_right tys1 bs t (.TypeParameter y) =
       match lookup_type bs y with
-      | some (.TypeBinding _ u1 uenv) => forget_pairs (pair_type tys1 uenv [] t u1)
+      | some (.TypeBinding _ u1 uenv) => closed_pairs (pair_type tys1 uenv [] t u1)
       | none => none
   | [] => by simp [pair_unfold_right, lookup_type]
   | .TypeBinding z u1 uenv :: rest => by
@@ -592,18 +602,6 @@ theorem bound_left_eq (tys2 : List TypeBinding) (x y : Id) : ∀ bs : List TypeB
     · subst h; simp
     · rw [dif_neg (Ne.symm h), dif_neg h]; exact bound_left_eq tys2 x y rest
 
-theorem transparent_iff {tys : List TypeBinding} {x : Id} :
-    transparent tys (.TypeParameter x) = true ↔
-      ∃ a u uenv, lookup_type tys x = some (.TypeBinding a u uenv) ∧ erase u = u := by
-  simp only [transparent]
-  cases hl : lookup_type tys x with
-  | none => simp
-  | some b =>
-    cases b with
-    | TypeBinding a u uenv =>
-      simp only [Option.some.injEq, TypeBinding.TypeBinding.injEq, decide_eq_true_eq]
-      exact ⟨fun h => ⟨a, u, uenv, ⟨rfl, rfl, rfl⟩, h⟩, fun ⟨_, _, _, ⟨_, h1, _⟩, h⟩ => h1 ▸ h⟩
-
 /-- The environment of a type that a type parameter is bound to is smaller. -/
 theorem lookup_type_size : ∀ {tys : List TypeBinding} {x a : Id} {u : Ty} {uenv : List TypeBinding},
     lookup_type tys x = some (.TypeBinding a u uenv) → sizeOf uenv + 1 < sizeOf tys
@@ -619,27 +617,14 @@ theorem lookup_type_size : ∀ {tys : List TypeBinding} {x a : Id} {u : Ty} {uen
       simp
       omega
 
-theorem bound_iff {tys : List TypeBinding} {x : Id} :
-    bound tys (.TypeParameter x) = true ↔ ∃ a u uenv, lookup_type tys x = some (.TypeBinding a u uenv) := by
-  simp only [bound]
-  cases hl : lookup_type tys x with
-  | none => simp
-  | some b => cases b with | TypeBinding a u uenv => simp
-
-theorem transparent_bound {tys : List TypeBinding} {t : Ty} (h : transparent tys t = true) :
-    bound tys t = true := by
-  obtain ⟨x, rfl⟩ := transparent_tp h
-  obtain ⟨a, u, uenv, hl, -⟩ := transparent_iff.1 h
-  exact bound_iff.2 ⟨a, u, uenv, hl⟩
-
 /-- Two bound type parameters match as the types they are bound to do. -/
 theorem pair_type_bound {tys1 tys2 : List TypeBinding} (rho : List IdPair) {x y a b : Id} {t u : Ty}
     {tenv uenv : List TypeBinding} (h1 : lookup_type tys1 x = some (.TypeBinding a t tenv))
     (h2 : lookup_type tys2 y = some (.TypeBinding b u uenv)) :
     pair_type tys1 tys2 rho (.TypeParameter x) (.TypeParameter y) =
       forget_pairs (pair_type tenv uenv [] t u) := by
-  rw [pair_type_unfold, if_pos (by simp only [Bool.and_eq_true]; exact
-    ⟨bound_iff.2 ⟨_, _, _, h1⟩, bound_iff.2 ⟨_, _, _, h2⟩⟩), bound_left_eq, h1]
+  rw [pair_type_unfold, if_pos (bound_iff.2 ⟨_, _, _, h1⟩), if_pos (bound_iff.2 ⟨_, _, _, h2⟩),
+    bound_left_eq, h1]
   dsimp only
   rw [bound_right_eq, h2]
 
@@ -647,14 +632,9 @@ theorem pair_type_bound {tys1 tys2 : List TypeBinding} (rho : List IdPair) {x y 
 theorem pair_type_unbound {tys1 tys2 : List TypeBinding} (rho : List IdPair) {x y : Id}
     (h1 : lookup_type tys1 x = none) (h2 : lookup_type tys2 y = none) :
     pair_type tys1 tys2 rho (.TypeParameter x) (.TypeParameter y) = pairs_if (decide (x = y)) := by
-  have hb1 : bound tys1 (.TypeParameter x) = false := by simp [bound, h1]
-  have hb2 : bound tys2 (.TypeParameter y) = false := by simp [bound, h2]
-  have ht1 : transparent tys1 (.TypeParameter x) = false := by simp [transparent, h1]
-  have ht2 : transparent tys2 (.TypeParameter y) = false := by simp [transparent, h2]
-  rw [pair_type_unfold]
-  simp only [hb1, hb2, ht1, ht2, Bool.false_and, Bool.false_eq_true, if_false]
-  rw [pair_shape]
-  simp [h1, h2]
+  rw [pair_type_unfold, bound_none h1, bound_none h2]
+  simp only [Bool.false_eq_true, if_false]
+  exact pair_shape_tp _ _ _ _ _
 
 /-- Each type parameter of an environment matches itself. -/
 theorem TEq.self_k : ∀ (n : Nat) (tys : List TypeBinding), sizeOf tys < n → TEq tys tys
@@ -996,11 +976,9 @@ theorem fr_all : ∀ s : Nat,
       by_cases ht : ∃ x, t = .TypeParameter x
       · obtain ⟨x, rfl⟩ := ht
         exact Fr.flat (Flat.tp_left _ _ _ _ _)
-      rw [pair_type_unfold]
-      split
-      · rename_i h; simp only [Bool.and_eq_true] at h; exact absurd (bound_tp h.1) ht
-      split
-      · exact Fr.flat (Flat.unfold_left _ _ _ _)
+      have hb1 := not_bound (tys := tys1) (fun x h => ht ⟨x, h⟩)
+      rw [pair_type_unfold, hb1]
+      simp only [Bool.false_eq_true, if_false]
       split
       · exact Fr.flat (Flat.unfold_right _ _ _ _)
       cases t <;> (try simp at hs) <;>
@@ -1042,7 +1020,7 @@ theorem lookup_not_oof (vars : List Binding) (x : Id) : lookup_var vars x ≠ .O
 noncomputable def lk (x y : Id) (r s : Result Value) : Bool :=
   match r, s with
   | .Ok v, .Ok w => equiv_value v w
-  | .Stuck, .Stuck => decide (x = y)
+  | .Stuck, .Stuck => true
   | _, _ => false
 
 theorem unbound_eq (y : Id) (vars : List Binding) :

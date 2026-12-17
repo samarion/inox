@@ -134,9 +134,7 @@ object LeanBackend {
       "pair-entries" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf es, 4)\ndecreasing_by all_goals pair_decreasing",
       "pair-params" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf ps, 4)\ndecreasing_by all_goals pair_decreasing",
       "pair-types" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf ts, 4)\ndecreasing_by all_goals pair_decreasing",
-      "pair-type" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf t, 4)\ndecreasing_by all_goals pair_decreasing",
-      "pair-type-left" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf t, 3)\ndecreasing_by all_goals pair_decreasing",
-      "pair-type-right" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf t, 2)\ndecreasing_by all_goals pair_decreasing",
+      "pair-type" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf t, 2)\ndecreasing_by all_goals pair_decreasing",
       "pair-shape" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf t, 1)\ndecreasing_by all_goals pair_decreasing",
       "pair-unfold-left" -> "termination_by (sizeOf bs + sizeOf tys2, sizeOf t, 0)\ndecreasing_by all_goals pair_decreasing",
       "pair-unfold-right" -> "termination_by (sizeOf tys1 + sizeOf bs, sizeOf t, 0)\ndecreasing_by all_goals pair_decreasing",
@@ -286,6 +284,9 @@ object LeanBackend {
         val head = if (oracle(f)) s"O.${name(f)}" else name(f)
         val all = (if (relative(f)) Seq("O") else Seq()) ++ args.map(term(_, d))
         if (all.isEmpty) head else all.mkString(s"($head ", " ", ")")
+      case Term.Builtin("transparent", Seq(Term.Call(f, args))) if withAnswers && questions(f) =>
+        (s"Question.${name(f)}" +: args.map(term(_, d))).mkString("(O.rhsWith qa (", " ", "))")
+      case Term.Builtin("transparent", Seq(a)) => term(a, d)
       case Term.Builtin("not", Seq(a)) => s"(!${term(a, d)})"
       case Term.Builtin(op, Seq(a, b)) =>
         val (x, y) = (term(a, d), term(b, d))
@@ -321,7 +322,30 @@ object LeanBackend {
         s"(decide (${if (forall) "∀" else "∃"} $bs, ${term(body, d + 1)} = true))"
       case Term.Match(s, cases) =>
         val cs = cases.map { case (p, b) => s"${ind(d)}| ${pattern(p)} =>\n${ind(d + 1)}${term(b, d + 1)}" }
-        s"(match ${term(s, d + 1)} with\n${cs.mkString("\n")})"
+        // a case that reads a question through needs the scrutinee's value to show that it ends
+        val h = if (withAnswers && cases.exists(c => transparent(c._2))) "hm : " else ""
+        s"(match $h${term(s, d + 1)} with\n${cs.mkString("\n")})"
+    }
+
+    /** Whether the definition of a question reads another one through. */
+    private def readsThrough: Boolean = questionFunctions.exists(f => f.body match {
+      case Body.Cases(_, cs) => cs.exists(c => transparent(c._2))
+      case Body.Term(t) => transparent(t)
+      case Body.Abstract => false
+    })
+
+    /** Whether `t` reads a question through (`transparent`). */
+    private def transparent(t: Term): Boolean = t match {
+      case Term.Builtin("transparent", _) => true
+      case Term.Call(_, args) => args.exists(transparent)
+      case Term.Ctor(_, args) => args.exists(transparent)
+      case Term.Builtin(_, args) => args.exists(transparent)
+      case Term.Let(bs, b) => bs.exists(b => transparent(b._2)) || transparent(b)
+      case Term.LetBang(bs, b) => bs.exists(b => transparent(b._2)) || transparent(b)
+      case Term.If(c, a, b) => transparent(c) || transparent(a) || transparent(b)
+      case Term.Match(sc, cs) => transparent(sc) || cs.exists(c => transparent(c._2))
+      case Term.Quant(_, _, b) => transparent(b)
+      case _ => false
     }
 
     /** Whether `t` asks a question. */
@@ -378,6 +402,25 @@ object LeanBackend {
         val args = f.params.map(p => " " + name(p._1)).mkString
         b ++= s"  | Question.${name(f.name)}$args => O.${name(f.name)}$args\n"
       }
+      if (readsThrough) {
+        b ++= "\n/-- A type bound in an environment is smaller than the environment. -/\n"
+        b ++= "theorem lookup_type_sizeOf : ∀ {tys : List TypeBinding} {x a : Id} {u : Ty} {uenv : List TypeBinding},\n"
+        b ++= "    lookup_type tys x = Option.some (TypeBinding.TypeBinding a u uenv) →\n"
+        b ++= "      sizeOf u + sizeOf uenv < sizeOf tys\n"
+        b ++= "  | [], _, _, _, _, h => by simp [lookup_type] at h\n"
+        b ++= "  | TypeBinding.TypeBinding y t tenv :: rest, x, a, u, uenv, h => by\n"
+        b ++= "    simp only [lookup_type] at h\n"
+        b ++= "    split at h\n"
+        b ++= "    · simp only [Option.some.injEq, TypeBinding.TypeBinding.injEq] at h\n"
+        b ++= "      obtain ⟨-, rfl, rfl⟩ := h\n"
+        b ++= "      simp\n"
+        b ++= "      omega\n"
+        b ++= "    · have := lookup_type_sizeOf h\n"
+        b ++= "      simp\n"
+        b ++= "      omega\n"
+        b ++= "\ntheorem env_types_sizeOf (env : Env) : sizeOf (env_types env) < sizeOf env := by\n"
+        b ++= "  cases env; simp [env_types]; omega\n"
+      }
       b ++= "\n/-- The answer that the definition of a question gives where the questions it asks have the\n"
       b ++= "answers `qa`, and evaluation is that of the oracle, which asks no question. -/\n"
       b ++= "def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :=\n"
@@ -387,6 +430,17 @@ object LeanBackend {
           val args = f.params.map(p => " " + name(p._1)).mkString
           b ++= s"  | Question.${name(f.name)}$args =>\n${body(f, 2)}"
         }
+      }
+      if (readsThrough) {
+        // a question read through is that of a type bound in the environment, smaller than it
+        b ++= "termination_by sizeOf q\n"
+        b ++= "decreasing_by\n"
+        b ++= "  all_goals\n"
+        b ++= "    have h1 := lookup_type_sizeOf hm\n"
+        b ++= "    have h2 := env_types_sizeOf env\n"
+        b ++= "    simp only [Question.has_type.sizeOf_spec, Question.has_shape.sizeOf_spec, Env.Env.sizeOf_spec,\n"
+        b ++= "      Ty.TypeParameter.sizeOf_spec, List.nil.sizeOf_spec]\n"
+        b ++= "    omega\n"
       }
       b ++= "\n/-- `O.detStep D q β`: the definition of `q` gives `β` whatever the answers of the questions\n"
       b ++= "that `D` doesn't answer, where the others have the answers that `D` gives them. -/\n"

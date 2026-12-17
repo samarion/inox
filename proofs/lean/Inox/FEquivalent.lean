@@ -398,7 +398,7 @@ theorem rl_leafT {r r' : Result Value} {k k' : Expr → Env → Result Bool} (h 
         intro v hs
         cases v <;> simp [scalar] at hs <;> first | exact Or.inr trivial | exact Or.inr rfl
       case prop =>
-        intro t tys vars u vars2 pairs hp hc
+        intro t tys vars u tys2 vars2 pairs hp hc
         exact hk t tys vars u vars2 pairs hp hc
       all_goals (intros; exact Or.inr trivial)
     · exact Or.inr trivial
@@ -421,7 +421,7 @@ theorem fapply_rl {f g : Value} {vs ws : List Value} (hf : EV f g) (hv : EVs vs 
   case scalar =>
     intro v hs; cases v <;> simp [scalar] at hs <;> (unfold fapplyA; exact Or.inr trivial)
   case closure =>
-    intro ps b tys vars qs c vars2 pairs hj hc
+    intro ps b tys vars qs c tys2 vars2 pairs hj hc
     unfold fapplyA
     split
     · exact Or.inl rfl

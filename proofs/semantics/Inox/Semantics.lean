@@ -3526,16 +3526,12 @@ def forget_pairs (p : Option (List IdPair)) : Option (List IdPair) :=
   | (Option.some _) =>
     (Option.some List.nil))
 
-def transparent (tys : List TypeBinding) (t : Ty) : Bool :=
-  (match t with
-  | (Ty.TypeParameter x) =>
-    (match (lookup_type tys x) with
-    | (Option.some (TypeBinding.TypeBinding _ u _)) =>
-      (decide ((erase u) = u))
-    | Option.none =>
-      false)
+def closed_pairs (p : Option (List IdPair)) : Option (List IdPair) :=
+  (match p with
+  | (Option.some List.nil) =>
+    (Option.some List.nil)
   | _ =>
-    false)
+    Option.none)
 
 def pairs_if (c : Bool) : Option (List IdPair) :=
   (if _h : c = true then
@@ -4269,26 +4265,16 @@ termination_by (sizeOf tys1 + sizeOf tys2, sizeOf e, 4)
 decreasing_by all_goals pair_decreasing
 
 def pair_type (tys1 : List TypeBinding) (tys2 : List TypeBinding) (rho : List IdPair) (t : Ty) (u : Ty) : Option (List IdPair) :=
-  (if _h : ((bound tys1 t) = true) ∧ ((bound tys2 u) = true) then
-    (pair_bound_left tys1 tys2 t u)
+  (if _h : (bound tys1 t) = true then
+    (if _h : (bound tys2 u) = true then
+      (pair_bound_left tys1 tys2 t u)
+    else
+      (pair_unfold_left tys1 tys2 t u))
   else
-    (pair_type_left tys1 tys2 rho t u))
-termination_by (sizeOf tys1 + sizeOf tys2, sizeOf t, 4)
-decreasing_by all_goals pair_decreasing
-
-def pair_type_left (tys1 : List TypeBinding) (tys2 : List TypeBinding) (rho : List IdPair) (t : Ty) (u : Ty) : Option (List IdPair) :=
-  (if _h : (transparent tys1 t) = true then
-    (pair_unfold_left tys1 tys2 t u)
-  else
-    (pair_type_right tys1 tys2 rho t u))
-termination_by (sizeOf tys1 + sizeOf tys2, sizeOf t, 3)
-decreasing_by all_goals pair_decreasing
-
-def pair_type_right (tys1 : List TypeBinding) (tys2 : List TypeBinding) (rho : List IdPair) (t : Ty) (u : Ty) : Option (List IdPair) :=
-  (if _h : (transparent tys2 u) = true then
-    (pair_unfold_right tys1 tys2 t u)
-  else
-    (pair_shape tys1 tys2 rho t u))
+    (if _h : (bound tys2 u) = true then
+      (pair_unfold_right tys1 tys2 t u)
+    else
+      (pair_shape tys1 tys2 rho t u)))
 termination_by (sizeOf tys1 + sizeOf tys2, sizeOf t, 2)
 decreasing_by all_goals pair_decreasing
 
@@ -4298,7 +4284,7 @@ def pair_unfold_left (bs : List TypeBinding) (tys2 : List TypeBinding) (t : Ty) 
     Option.none
   | (List.cons (TypeBinding.TypeBinding x t1 tenv) rest) =>
     (if _h : (Ty.TypeParameter x) = t then
-      (forget_pairs (pair_type tenv tys2 List.nil t1 u))
+      (closed_pairs (pair_type tenv tys2 List.nil t1 u))
     else
       (pair_unfold_left rest tys2 t u)))
 termination_by (sizeOf bs + sizeOf tys2, sizeOf t, 0)
@@ -4310,7 +4296,7 @@ def pair_unfold_right (tys1 : List TypeBinding) (bs : List TypeBinding) (t : Ty)
     Option.none
   | (List.cons (TypeBinding.TypeBinding y u1 uenv) rest) =>
     (if _h : (Ty.TypeParameter y) = u then
-      (forget_pairs (pair_type tys1 uenv List.nil t u1))
+      (closed_pairs (pair_type tys1 uenv List.nil t u1))
     else
       (pair_unfold_right tys1 rest t u)))
 termination_by (sizeOf tys1 + sizeOf bs, sizeOf t, 0)
@@ -4399,15 +4385,7 @@ def pair_shape (tys1 : List TypeBinding) (tys2 : List TypeBinding) (rho : List I
   | (Ty.TypeParameter id1) =>
     (match u with
     | (Ty.TypeParameter id2) =>
-      (match (lookup_type tys1 id1) with
-      | Option.none =>
-        (match (lookup_type tys2 id2) with
-        | Option.none =>
-          (pairs_if (decide (id1 = id2)))
-        | _ =>
-          Option.none)
-      | _ =>
-        Option.none)
+      (pairs_if (decide (id1 = id2)))
     | _ =>
       Option.none)
   | (Ty.TupleType elems1) =>
@@ -4685,7 +4663,7 @@ termination_by (sizeOf vars1 + sizeOf vars2, 2, sizeOf pairs)
 def equiv_lookup (x : Id) (vars1 : List Binding) (y : Id) (vars2 : List Binding) : Bool :=
   (match vars1 with
   | List.nil =>
-    ((decide (x = y)) && (unbound y vars2))
+    (unbound y vars2)
   | (List.cons (Binding.Binding z v) rest) =>
     (if _h : x = z then
       (equiv_found v y vars2)
@@ -6244,6 +6222,25 @@ def Oracle.answer (O : Oracle) : Question → Bool
   | Question.fails P env prop => O.fails P env prop
   | Question.ext_equal P a b => O.ext_equal P a b
 
+/-- A type bound in an environment is smaller than the environment. -/
+theorem lookup_type_sizeOf : ∀ {tys : List TypeBinding} {x a : Id} {u : Ty} {uenv : List TypeBinding},
+    lookup_type tys x = Option.some (TypeBinding.TypeBinding a u uenv) →
+      sizeOf u + sizeOf uenv < sizeOf tys
+  | [], _, _, _, _, h => by simp [lookup_type] at h
+  | TypeBinding.TypeBinding y t tenv :: rest, x, a, u, uenv, h => by
+    simp only [lookup_type] at h
+    split at h
+    · simp only [Option.some.injEq, TypeBinding.TypeBinding.injEq] at h
+      obtain ⟨-, rfl, rfl⟩ := h
+      simp
+      omega
+    · have := lookup_type_sizeOf h
+      simp
+      omega
+
+theorem env_types_sizeOf (env : Env) : sizeOf (env_types env) < sizeOf env := by
+  cases env; simp [env_types]; omega
+
 /-- The answer that the definition of a question gives where the questions it asks have the
 answers `qa`, and evaluation is that of the oracle, which asks no question. -/
 def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :=
@@ -6269,9 +6266,9 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | Ty.RoundingModeType =>
       (prim_has_type v t)
     | (Ty.TypeParameter x) =>
-      (match (lookup_type (env_types env) x) with
+      (match hm : (lookup_type (env_types env) x) with
       | (Option.some (TypeBinding.TypeBinding _ u uenv)) =>
-        (qa (Question.has_type P (Env.Env uenv List.nil) v u))
+        (O.rhsWith qa (Question.has_type P (Env.Env uenv List.nil) v u))
       | Option.none =>
         (match v with
         | (Value.IntV _) =>
@@ -6451,9 +6448,9 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | Ty.RoundingModeType =>
       (prim_has_type v t)
     | (Ty.TypeParameter x) =>
-      (match (lookup_type (env_types env) x) with
+      (match hm : (lookup_type (env_types env) x) with
       | (Option.some (TypeBinding.TypeBinding _ u uenv)) =>
-        (qa (Question.has_shape P (Env.Env uenv List.nil) v u))
+        (O.rhsWith qa (Question.has_shape P (Env.Env uenv List.nil) v u))
       | Option.none =>
         (match v with
         | (Value.IntV _) =>
@@ -6666,6 +6663,14 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
           false))
     | _ =>
       (decide (∃ (fuel : Int), (decide ((O.value_eq P fuel a b) = (Result.Ok true))) = true)))
+termination_by sizeOf q
+decreasing_by
+  all_goals
+    have h1 := lookup_type_sizeOf hm
+    have h2 := env_types_sizeOf env
+    simp only [Question.has_type.sizeOf_spec, Question.has_shape.sizeOf_spec, Env.Env.sizeOf_spec,
+      Ty.TypeParameter.sizeOf_spec, List.nil.sizeOf_spec]
+    omega
 
 /-- `O.detStep D q β`: the definition of `q` gives `β` whatever the answers of the questions
 that `D` doesn't answer, where the others have the answers that `D` gives them. -/
