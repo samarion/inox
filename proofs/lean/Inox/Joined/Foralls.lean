@@ -2963,7 +2963,7 @@ lambdas named by the constants of the link. Neither depends on the refinements o
 calls of the link (`Link.ur`, `Link.rf`), which the lowering doesn't read. -/
 def freeBody (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
   let L0 : Link := { L with ur := [], rf := [] }
-  let lc : List Param → Expr → Option Id := fun ps b => ((L0.lm ++ L0.lc).find? fun m =>
+  let lc : List Param → Expr → Option Id := fun ps b => ((L0.lm ++ L0.lc ++ L0.lf).find? fun m =>
     Inox.Lowered.paramsEq 1000 m.2.1 ps && Inox.Lowered.exprEq 1000 m.2.2.1 b).map (·.1)
   match L0.φ.find? (·.2 == s.name) with
   | some (f, _) => match lookup_fun R.funs f, (L0.sig R).funs f with
@@ -3695,6 +3695,38 @@ checks. -/
       | [] => none
     funInsts R n θs'
 
+/-- The lambdas of an expression, `n` deep, with their parameters and bodies, the outermost
+first. -/
+def lamsIn : Nat → Expr → List (List Param × Expr)
+  | 0, _ => []
+  | n + 1, e =>
+    let all (es : List Expr) : List (List Param × Expr) := es.flatMap (lamsIn n)
+    match e with
+    | .Lambda ps b => (ps, b) :: lamsIn n b
+    | .Forall _ b => lamsIn n b
+    | .Let _ a b | .PropAssume a b | .PropImplies a b | .PropEquals a b => all [a, b]
+    | .PropNot a | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => lamsIn n a
+    | .PropIf c a b => all [c, a, b]
+    | .PropAnd es | .PropOr es | .FunctionInvocation _ _ es | .ADT _ _ es
+    | .UninterpretedCall _ _ es => all es
+    | .Application f es => all (f :: es)
+    | e => match Inox.Lowered.kids e with
+      | some (_, es) => all es
+      | none => []
+
+/-- The lambdas without captures of the bodies of the functions of `φ` without type parameters,
+with names of their own: the lowering of these bodies calls the graphs of these names for the
+codes of their closures. -/
+def bodyLams (L : Link) (R : InputRead) : List (Id × List Param × Expr) :=
+  let lams := L.φ.flatMap fun (f, _) => match lookup_fun R.funs f with
+    | .Ok (.FunDef _ [] _ _ _ b) => (lamsIn 1000 b).filter fun (ps, b) =>
+      Inox.Scoped.inScope (param_ids ps) b && (param_types ps).all intOrBool
+    | _ => []
+  let lams := lams.foldl (fun acc (ps, b) =>
+    if acc.any fun (ps', b') => Inox.Lowered.paramsEq 1000 ps' ps && exprEq 1000 b' b then acc
+    else acc ++ [(ps, b)]) []
+  lams.zipIdx.map fun ((ps, b), i) => ("lamB$" ++ toString i, ps, b)
+
 /-- The graphs of their own of the lambdas `lams` named by integers that no function variable of
 the input compares (those not in `known`), one for each type without refinements, which only they
 apply, with the entries of `lc` that compare these lambdas through them. -/
@@ -3738,11 +3770,36 @@ one for each type without refinements. -/
         | _ => acc) acc
     | _ => acc) []
 
+/-- The graphs of their own of the types of the fields of function values of the sorts of the
+input, at the type arguments of the instances that are matched, of integers and Booleans, that
+neither `ψ` nor a graph of `L` applies (`fnTyGraph`), one for each type without refinements: the
+fields matched with them, and the graphs. -/
+@[irreducible] def fieldCodeGraphs (R : InputRead) (L : Link) : List (Id × Id) × List (Id × Ty) :=
+  R.ctors.foldl (fun acc c => match c with
+    | .Constructor _ _ fs => fs.foldl (fun (ψf, wf) p => match p with
+      | .Param f _ =>
+        if (L.ψ.lookup f).isSome || ψf.any (·.1 == f) then (ψf, wf) else
+        match L.fieldFnTy R f with
+        | some (.FunctionType As B) =>
+          let T := erase (.FunctionType As B)
+          if !(As.all intOrBool && intOrBool B) then (ψf, wf) else
+          if (fnTyGraph L.fg T).isSome then (ψf, wf) else
+          match fnTyGraph (L.cg R ++ L.wg R) T with
+          | some g => (ψf ++ [(f, g)], wf)
+          | none => match wf.find? (fun (_, U) => tyEq 100 U T) with
+            | some (g, _) => (ψf ++ [(f, g)], wf)
+            | none =>
+              let g := "lamD$" ++ toString wf.length
+              (ψf ++ [(f, g)], wf ++ [(g, T)])
+        | _ => (ψf, wf)) acc) ([], [])
+
 /-- The link that the checks are of: that of the certificate's lowering witness where it has
 one, and the one that `pairs` finds otherwise, with the witnesses of the parameters of quantifiers
 that the certificate gives (`readWitnesses`) in place of those that `pairs` finds. Any link will do for the theorem
-(`no_input_solution`): a wrong one makes the checks fail. -/
-def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps) : Link :=
+(`no_input_solution`): a wrong one makes the checks fail. With `bodyL`, the lambdas without
+captures of the bodies of the functions have names of their own (`bodyLams`). -/
+def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps)
+    (bodyL : Bool) : Link :=
   -- the witnesses of the parameters of quantifiers that the certificate gives, before those that
   -- `pairs` finds
   let T := readWitnesses certificate checked
@@ -3863,6 +3920,27 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
           tysEqB (erase_all (param_types ps)) (erase_all (fnParamTys U))) with
         | some (g, _) => acc ++ [(y, ps, b, g)]
         | none => acc) []
+  -- the lambdas named by integers that no such function variable compares are compared through
+  -- graphs of their own, one for each type without refinements, which only they apply
+  -- the lambdas without captures of the bodies of functions without type parameters are
+  -- compared in the same way, under names of their own
+  let lamsB := (if bodyL then bodyLams L R else []).filter fun (_, ps, b) => (L.lm ++ lm ++ L.lc ++ lc).all fun m =>
+    !(Inox.Lowered.paramsEq 1000 m.2.1 ps && exprEq 1000 m.2.2.1 b)
+  let (lc', wc) := lamCodeGraphs R { L with ω, ωg, fnT, gt } (lamsC ++ lamsB)
+    (L.lc.map (·.1) ++ lc.map (·.1) ++ L.lf.map (·.1))
+  -- the lambdas of the bodies of functions are named by functions of Logos of no parameters
+  -- of their own, which the query doesn't have
+  let lfB := lc'.filter fun (y, _) => lamsB.any (·.1 == y)
+  let lc := lc ++ lc'.filter fun (y, _) => !lamsB.any (·.1 == y)
+  let wa := wa ++ wc
+  -- the parameters of function values of the functions of the link, at their instances, of a
+  -- type that no graph applies, are codes that graphs of their own apply
+  let wa := wa ++ paramCodeGraphs R { L with ω, ωg, fnT, gt, wa }
+  -- the fields of function values of the sorts, at their instances, of a type that no graph
+  -- applies, are codes that graphs of their own apply
+  let (ψf, wf) := fieldCodeGraphs R { L with ω, ωg, fnT, gt, wa }
+  let wa := wa ++ wf
+  let L := { L with ψ := L.ψ ++ ψf }
   -- the lambdas lifted to functions of Logos, applied to the values that they capture, are
   -- compared in the same way
   let lf := F.lfs.foldl (fun acc (c, ps, b) =>
@@ -3870,15 +3948,7 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
     else match L.ψ.find? (fun (x, g) => (fnT.lookup g).isNone &&
         (L.xTy R x).any fun U => tysEqB (erase_all (param_types ps)) (erase_all (fnParamTys U))) with
       | some (_, g) => acc ++ [(c, ps, b, g)]
-      | none => acc) []
-  -- the lambdas named by integers that no such function variable compares are compared through
-  -- graphs of their own, one for each type without refinements, which only they apply
-  let (lc', wc) := lamCodeGraphs R { L with ω, ωg, fnT, gt } lamsC (L.lc.map (·.1) ++ lc.map (·.1))
-  let lc := lc ++ lc'
-  let wa := wa ++ wc
-  -- the parameters of function values of the functions of the link, at their instances, of a
-  -- type that no graph applies, are codes that graphs of their own apply
-  let wa := wa ++ paramCodeGraphs R { L with ω, ωg, fnT, gt, wa }
+      | none => acc) [] ++ lfB
   let la := (L.lm ++ lm ++ L.lc ++ lc ++ L.lf ++ lf).filterMap fun (y, ps, b, _) =>
     let xs := (ω ++ ωg).filter fun (x, _) => occurs_free x (.Lambda ps b)
     if xs.isEmpty then none else some (y, xs)
@@ -4832,6 +4902,14 @@ theorem withRefs_ur {R : InputRead} {r : TermSteps} (L : Link) :
 of calls (`Link.withRefs`), which universal quantifiers can't be lowered with. -/
 def linkCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   linkCheckAt R r { L with ur := [] } || (!(L.refsOf R).isEmpty && linkCheckAt R r (L.withRefs R r))
+
+/-- The link that the checks are of (`Link.chooseWith`): with names of their own for the lambdas of
+the bodies of functions where the link with them links, and otherwise without them. -/
+def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps) : Link :=
+  let L := Link.chooseWith certificate checked R r true
+  if L.lf.any (fun p => "lamB$".isPrefixOf p.1) && !linkCheck R r L then
+    Link.chooseWith certificate checked R r false
+  else L
 
 /-- An expression of the query that `lowerCheck` accepts: the conjunct that the constraints of
 the input are lowered to (`lowerOk`), or a literal of the solver that values of the variables of
