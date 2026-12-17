@@ -997,13 +997,28 @@ theorem fieldKinds_nfn (L : Link) (R : InputRead) : ∀ {ps : List Param}, noFnP
 if it has one: those of the types of the instance where they are type parameters. -/
 def Link.instKinds (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) :
     List LK × LK :=
-  match L.θs.lookup f, R.ptps.lookup f, lookup_fun R.funs f with
-  | some θ, some (pos, pk), .Ok (.FunDef _ tps _ _) =>
-    let atK (k : LK) : Option Id → LK := fun
-      | some a => (((tps.zip θ).lookup a).map kindOfTy).getD k
-      | none => k
-    ((ks.zip pos).map (fun (k, o) => atK k o), atK k pk)
-  | _, _, _ => (ks, k)
+  let (ks, k) := match L.θs.lookup f, R.ptps.lookup f, lookup_fun R.funs f with
+    | some θ, some (pos, pk), .Ok (.FunDef _ tps _ _) =>
+      let atK (k : LK) : Option Id → LK := fun
+        | some a => (((tps.zip θ).lookup a).map kindOfTy).getD k
+        | none => k
+      ((ks.zip pos).map (fun (k, o) => atK k o), atK k pk)
+    | _, _, _ => (ks, k)
+  -- a parameter of function values, at the instance, of a type whose function values a function
+  -- of the link applies: the codes or closures that it applies
+  match lookup_fun R.funs f, R.pTys.lookup f with
+  | .Ok (.FunDef _ tps _ _), some Ts =>
+    let Ts := Ts.map (Option.map (Inox.Joined.tyAt (tps.zip ((L.θs.lookup f).getD []))))
+    if Ts.length == ks.length then
+      ((ks.zip Ts).map fun
+        | (.any, some (.FunctionType As B)) =>
+          match paramKind L.τ L.fg (L.cg R ++ L.wg R) (.FunctionType As B) with
+          | .code h => .code h
+          | .fn h m => .fn h m
+          | _ => .any
+        | (k, _) => k, k)
+    else (ks, k)
+  | _, _ => (ks, k)
 
 /-- The fields of the constructors of the datatypes of `l` that are matched are of the kinds
 whose equality the lowering keeps, where the equality of the datatypes of `E` is kept. -/

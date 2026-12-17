@@ -641,6 +641,8 @@ structure InputRead where
   /-- the functions, with the type parameters that their parameters and their results are, if
   they are type parameters -/
   ptps : List (Id × List (Option Id) × Option Id) := []
+  /-- the functions, with the types of their parameters, where these are read -/
+  pTys : List (Id × List (Option Ty)) := []
 
 /-- The type of the variable `x` of the input, of the type `T` in `vars`. -/
 def InputRead.tyOf (R : InputRead) (x : Id) (T : Ty) : Ty := (R.funTys.lookup x).getD T
@@ -3972,6 +3974,8 @@ def readInputKinds (certificate : Sexp) :
           | .atom a => if f.tparams.contains a then some a else none
           | _ => none
         (f.name, f.sorts.map tp, tp f.ret)
+      pTys := fs.map fun f =>
+        (f.name, f.sorts.map fun s => Inox.Input.readSortTy f.ctx f.tparams 100 s)
       vars := vars ++ funTys.map fun (f, T) => (f, plainTy T)
       sigs
       ctors := sorts.flatMap fun (s, _, cs) => cs.map fun (c, ps) => .Constructor c s ps
