@@ -1376,24 +1376,44 @@ theorem conjs_holds {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env}
         | exact absurd ⟨_, rfl⟩ hP
         | (simp only [List.mem_singleton] at ha; subst ha; exact h)
 
-/-- A quantifier of a conjunction that holds is one of each of its conjuncts that holds. -/
+/-- A quantifier of a conjunction that holds is one of its first conjunct that holds: where the
+first conjunct gets stuck, so does the conjunction. -/
 theorem forall_and_holds {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {f : Int}
-    {env : Env} {ps : List Param} {bs : List Expr} {b : Expr} (hb : b ∈ bs)
-    (h : ftruth G O P f env (.Forall ps (.And bs)) = .Ok true) :
+    {env : Env} {ps : List Param} {bs : List Expr} {b : Expr}
+    (h : ftruth G O P f env (.Forall ps (.And (b :: bs))) = .Ok true) :
     ftruth G O P f env (.Forall ps b) = .Ok true := by
   rw [Inox.FMono.ftruth_forall] at h ⊢
   have ht := (Inox.FLocal.asmC_true_iff hO).1 h
-  refine (Inox.FLocal.asmC_true_iff hO).2 fun vs hvs => ?_
-  obtain ⟨m, hm⟩ := ht vs hvs
-  refine ⟨m, ?_⟩
+  refine (Inox.FLocal.asmC_true_iff hO).2 fun vs hvs hns => ?_
   cases env with
   | Env tys vars =>
-    simp only [ftinstanceA] at hm ⊢
-    split at hm
-    · next bs' hbs =>
-      exact conjs_holds 1 _ hm b (by simpa [conjs] using hb)
-    · cases hm
-    · cases hm
+  by_cases hbt : ∃ bs' k, bind_all (param_ids ps) vs = .Ok bs' ∧
+      feval G O P k (.Env tys (append_env bs' vars)) b = .Ok (.BoolV true)
+  · obtain ⟨bs', k, hbd, hk⟩ := hbt
+    exact ⟨k, by simp only [ftinstanceA, hbd]; exact Inox.FMono.ftruth_of_bool hk⟩
+  obtain ⟨m, hm⟩ := ht vs hvs fun hp hbd ⟨k, hk⟩ => by
+    obtain ⟨bs', hbd⟩ := hbd
+    simp only [finstanceA, hbd, fevalA, feval_andA] at hk
+    unfold feval_boolA at hk
+    cases hb : feval G O P k (.Env tys (append_env bs' vars)) b with
+    | Ok v =>
+      rw [hb] at hk
+      cases v
+      case BoolV c =>
+        cases c
+        · simp at hk
+        · exact hbt ⟨bs', k, rfl, hb⟩
+      all_goals simp at hk
+    | Stuck =>
+      exact hns hp ⟨bs', hbd⟩ ⟨k, by simp only [finstanceA, hbd]; exact hb⟩
+    | OutOfFuel => rw [hb] at hk; simp at hk
+  refine ⟨m, ?_⟩
+  simp only [ftinstanceA] at hm ⊢
+  split at hm
+  · next bs' hbs =>
+    exact conjs_holds 1 _ hm b (by simp [conjs])
+  · cases hm
+  · cases hm
 
 theorem lookup_bind_ne {env : Env} {x y : Id} {v : Value} (h : y ≠ x) :
     lookup_var (env_vars (env_bind env x v)) y = lookup_var (env_vars env) y := by
@@ -1903,19 +1923,15 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           simp only [fevalA, feval_andA, feval_boolA, hv1, heq, e2 f (by omega), dite_true]
         · cases hq
         · cases hq
-      · next ps bs qs' =>
-        simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
-        obtain ⟨Bq, hBq⟩ := bound_all
-          (Q := fun a' f => feval G O P f env' a' = .Ok (.BoolV true)) (fun e' he' => by
-            obtain ⟨e, he, hh⟩ := forall_zip_holds h.1 h.2
-              (fun a b hab => holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hS0 hPc hDK hBI hIH hRH hU hty hCg hE
-                  hW hQW n (.Forall ps a) b
-                  fuel h0 hT hab)
-              e' he'
-            exact hh (forall_and_holds hO he hq))
+      · next ps b bs a' =>
+        obtain ⟨Bq, hBq⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hS0 hPc hDK hBI hIH hRH hU hty hCg hE
+          hW hQW n (.Forall ps b) a' fuel h0 hT h (forall_and_holds hO hq)
         refine ⟨Bq, fun f hf => ?_⟩
         simp only [fevalA]
         rw [eval_and_true]
+        intro e he
+        simp only [List.mem_singleton] at he
+        subst he
         exact hBq f hf
       · cases h
 
