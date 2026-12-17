@@ -162,7 +162,9 @@ private[solvers] object PlatformSolvers {
                                val sourceProgram: program.type
                                val targetProgram: Program { val trees: inox.trees.type }
                              })
-          extends AbstractUnrollingSolver(program, ctx, enc)(fullEncoder => theories.Princess(fullEncoder)(ev))
+          // The strings of Princess's SMT-LIB interpreter have the characters of the BMP (see `SMTPrincessSolver`)
+          extends AbstractUnrollingSolver(program, ctx, enc)(fullEncoder =>
+            theories.Princess(fullEncoder, nativeStrings = maxStringChar(ctx.options) == 0xFFFF)(ev))
             with UnrollingSolver
             with TimeoutSolver
             with tip.TipDebugger {
@@ -200,6 +202,7 @@ private[solvers] object PlatformSolvers {
           override protected val encoder = enc
           override protected def partialModel = model
           override def getSmtLibFileId: Option[Int] = underlying.getSmtLibFileId
+          override def resourceLimitReached: Boolean = underlying.resourceLimitReached
         }
 
         () => new SMTVikImpl(p)(enc)
