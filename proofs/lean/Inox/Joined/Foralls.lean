@@ -3119,10 +3119,11 @@ def constCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Ty × Ty → B
   L.mg.all (fun m => m.h != g && m.c != g) && L.φ.all (·.2 != g) &&
   (sigsOf r.equations).all (·.name != g)
 
-/-- The type `Tin` of a typing symbol is a function type, maybe refined, and the parameter of the
+/-- The type `Tin` of a typing symbol is a function type or a pi type, maybe refined, and the parameter of the
 symbol is of the sort `T` of the codes of the function values: the integers. -/
 def piTyOk : Ty → Ty → Bool
   | .FunctionType _ _, .IntegerType => true
+  | .PiType _ _, .IntegerType => true
   | .RefinementType _ U _, T => piTyOk U T
   | _, _ => false
 
@@ -3672,11 +3673,22 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
     | _ => none }
   -- the typing symbols of the query, with the types of the input that they are the typings of,
   -- which the graph answers by the typing of these types (`typingGraph`)
-  let tys := (typingSymbolNames checked).filterMap fun (g, n) => do
-    let txt ← Inox.typingSymbolType n
-    let .ok s := Logos.Sexp.Parser.sexp.run txt | none
-    let T ← R.sortTy s
-    pure (g, kindOfTy T, T)
+  -- where the name of the symbol doesn't read as a type, the type of the input of the variable
+  -- that it guards in the query (`piGuardOk`), which the check compares it with
+  let rec guardTy (g : Id) : Nat → Expr → Option Ty
+    | 0, _ => none
+    | n + 1, .Assume (.FunctionInvocation g' _ [.Variable y]) c =>
+      if g' == g then (L.pre y).bind fun x => (R.vars.lookup x).map (R.tyOf x)
+      else guardTy g n c
+    | n + 1, .Assume _ c => guardTy g n c
+    | _, _ => none
+  let Qt := queryOf r.tuples (appIds r) r.query
+  let tys := (typingSymbolNames checked).filterMap fun (g, n) =>
+    let T? : Option Ty := do
+      let txt ← Inox.typingSymbolType n
+      let .ok s := Logos.Sexp.Parser.sexp.run txt | none
+      R.sortTy s
+    (T? <|> Qt.findSome? (guardTy g 1000)).map fun T => (g, kindOfTy T, T)
   { L with tys := tys.filter (tysCheck R r L) }
 
 /-- The function `s` of Logos applies the function values of a type (a dispatcher of the
@@ -4096,10 +4108,48 @@ def lowerOk (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Ex
     | some c' => Inox.Lowered.exprEq 1000 c' (lamSub L q')
     | none => false
 
+/-- The call `g y` of a typing symbol `g` of a closed type `T` of function values, where `y` is the
+variable of the query that names the code of a variable `x` of the input of the type `T`, of a type
+of function values that is lowered to codes: the input gives `x` a value of the type `T`, so that
+the call holds at its code. -/
+def piGuardHead (R : InputRead) (r : TermSteps) (L : Link) (g y : Id) : Bool :=
+  match L.tys.find? (·.1 == g), L.pre y with
+  | some (_, _, T), some x =>
+    match R.vars.lookup x with
+    | some T0 => Inox.Lowered.tyEq 1000 (R.tyOf x T0) T && isFunTy T0 && isFnTy T &&
+        closedIn 100 [] T && (L.ψ.lookup x).all (fun h => (L.fnT.lookup h).isNone) &&
+        ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup y).isSome
+    | none => false
+  | _, _ => false
+
+/-- A conjunct `assume (g y) c` of the query, where the call `g y` holds (`piGuardHead`) and `c`
+is the conjunct that the constraints of the input are lowered to (`lowerOk`) or again one of these,
+at most `n` deep. -/
+def piGuardWith (hd : Id → Id → Bool) (lo : Expr → Bool) : Nat → Expr → Bool
+  | n + 1, .Assume (.FunctionInvocation g _ [.Variable y]) c =>
+    hd g y && (lo c || piGuardWith hd lo n c)
+  | _, _ => false
+
+@[inherit_doc piGuardWith]
+def piGuardOk (R : InputRead) (r : TermSteps) (L : Link) : Nat → Expr → Bool :=
+  piGuardWith (piGuardHead R r L) (lowerOk R L (lowM R r L))
+
+theorem piGuardOk_inv {R : InputRead} {r : TermSteps} {L : Link} {n : Nat} {q : Expr}
+    (h : piGuardOk R r L n q = true) : ∃ n' g tps y c, n = n' + 1 ∧
+      q = .Assume (.FunctionInvocation g tps [.Variable y]) c ∧ piGuardHead R r L g y = true ∧
+      (lowerOk R L (lowM R r L) c = true ∨ piGuardOk R r L n' c = true) := by
+  unfold piGuardOk piGuardWith at h
+  split at h
+  · rename_i n' g tps y c
+    simp only [Bool.and_eq_true, Bool.or_eq_true] at h
+    exact ⟨n', g, tps, y, c, rfl, rfl, h⟩
+  · cases h
+
 /-- The ways an expression `q'` of the query may come from the input that `linkCheckAt` accepts:
 the conjunct that the constraints are lowered to (`lowerOk`), a literal of the solver (`litOk`),
-a conjunct that a constraint entails (`holdsCheck`, `letsCheck`), a proposition (`plowP`) or the
-definition of a witness (`witDefOk`). -/
+a conjunct that a constraint entails (`holdsCheck`, `letsCheck`), a proposition (`plowP`), the
+definition of a witness (`witDefOk`) or a lowered conjunct guarded by the typing of a function
+variable of the input (`piGuardOk`). -/
 def qArms (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   let S := L.sig R
   let Γ := L.ctx R
@@ -4121,7 +4171,7 @@ def qArms (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
           falseQ S R L D (sigsR r) Γt (L.wg R) (L.ω ++ L.ωg) 1000 Γ [] e e' &&
           (L.gkeys R).all fun (y, _) => !occurs_free y e')
         (boolExpr R.funs) (fkX R L D (sigsR r) Γt) (fkX R L D (sigsR r) Γt) 1000 q q') ||
-    R.extEq && witDefOk R L W Γt Qt q'
+    R.extEq && witDefOk R L W Γt Qt q' || piGuardOk R r L 100 q'
 
 /-- The input is lowered to the program and the query that Logos reads from the certificate:
 the equations define every function that the query calls, each expression of the query is

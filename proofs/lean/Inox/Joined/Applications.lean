@@ -7426,6 +7426,50 @@ theorem feval_graph_call {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f x :
   unfold fcallA
   simp only [dif_neg hn, hG]
 
+/-- A call of a function that the graph answers, at a variable of the environment, is the answer
+at its value. -/
+theorem feval_graph_call_var {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f x : Id}
+    {g : List Value → Result Value} (hG : G f = some g) {n : Int} (hn : ¬n ≤ 0)
+    {env : Env} {u : Value} (hx : lookup_var (env_vars env) x = .Ok u) (tps : List Ty) :
+    fevalA A G O P n env (.FunctionInvocation f tps [.Variable x]) = g [u] := by
+  simp only [fevalA, feval_listA, hx]
+  unfold fcallA
+  simp only [dif_neg hn, hG]
+
+/-- An assumption whose condition is `true` evaluates as its body. -/
+theorem fevalA_assume_of_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int}
+    {env : Env} {q b : Expr} (hq : feval_boolA A G O P n env q = .Ok true) :
+    fevalA A G O P n env (.Assume q b) = fevalA A G O P n env b := by
+  simp [fevalA, hq]
+
+/-- The values of the variables, of the types that `f` gives them from their names and types, by
+their names. -/
+theorem bind_lookup_typedF {Q : Value → Ty → Prop} (f : Id → Ty → Ty) :
+    ∀ (ps : List (Id × Ty)) (vs : List Value)
+    (bs : List Binding), bind_all (ps.map Prod.fst) vs = .Ok bs →
+    List.Forall₂ Q vs (ps.map fun p => f p.1 p.2) →
+    ∀ x T, ps.lookup x = some T → ∃ v, lookup_var bs x = .Ok v ∧ Q v (f x T)
+  | [], _, _, _, _, x, T, hx => by simp at hx
+  | (y, U) :: ps, v :: vs, bs, h, .cons hv hvs, x, T, hx => by
+    simp only [List.map_cons] at h
+    rw [bind_all] at h
+    split at h
+    · next bs' hbs' =>
+      cases h
+      by_cases hxy : x = y
+      · subst hxy
+        simp only [List.lookup_cons_self, Option.some.injEq] at hx
+        subst hx
+        exact ⟨v, by rw [lookup_var, dite_eq_left_of_eq_true (eq_true rfl)], hv⟩
+      · have hx' : ps.lookup x = some T := by
+          have hb : (x == y) = false := beq_false_of_ne hxy
+          simp only [List.lookup, hb] at hx
+          exact hx
+        obtain ⟨w, hw, hwT⟩ := bind_lookup_typedF f ps vs bs' hbs' hvs x T hx'
+        exact ⟨w, by rw [lookup_var, dite_eq_right_of_eq_false (eq_false hxy)]; exact hw, hwT⟩
+    · cases h
+    · cases h
+
 /-- Without fuel, a call is out of fuel. -/
 theorem feval_call_nofuel {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f x : Id}
     {n : Int} (hn : n ≤ 0) (tys : List TypeBinding) (vars : List Binding) (u : Value) :
@@ -7815,6 +7859,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
   let cd := lamCode O R.program
   have hCB : CodesBeh O R.program cd := codesBeh_lamCode hO R.program
   replace hvsT := closed_vars hO hTW hft R.vars vs (fun _ h => h) hvsT
+  have hvsC := hvsT
   replace hvsT := funTyped_vars hO hTW hft R.vars vs (fun _ h => h) hvsT
   have hvsI := typed_vars hO hTW hft R.vars vs (fun _ h => h) hvsT
   have hvs := hvsI.imp fun {_ _} h => h.imp_left (And.imp_right And.right)
@@ -9321,18 +9366,17 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       intro e' ⟨B', hB'⟩
       exact ⟨max B' 1, fun m hm => hσ e' m _ (le_trans (le_max_right _ _) hm)
         (hB' m (le_trans (le_max_left _ _) hm))⟩
-    have hq1 := hq q' hq'
-    simp only [Bool.or_eq_true, List.any_eq_true] at hq1
-    rcases hq1 with (((hlowC | hlit) | ⟨q, hqf, hqq⟩) | hplow) | hwit
-    · -- the conjunct that the constraints of the input are lowered to, under the typings
+    -- the conjunct that the constraints of the input are lowered to, under the typings
+    have hLowOk : ∀ q', lowerOk R L (lowM R r L) q' = true → ∃ N : Int, ∀ m, N ≤ m →
+        feval (appGraph cd O R L (codes cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') q' =
+          .Ok (.BoolV true) := by
+      intro q' hlowC
       simp only [lowerOk, Bool.and_eq_true, List.all_eq_true] at hlowC
       obtain ⟨hbool, hlowC⟩ := hlowC
       split at hlowC
       · next c' hc' =>
         cases Inox.Lowered.exprEq_eq _ _ _ hlowC
-        refine (fun ⟨N, hN⟩ => ⟨N, .inl (hN N (le_refl _))⟩ : (∃ N : Int, ∀ m, N ≤ m →
-          feval (appGraph cd O R L (codes cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') q' =
-            .Ok (.BoolV true)) → _) (hLS q' ?_)
+        refine hLS q' ?_
         have hLow : Inox.Lowered.LowSound (L.sig R) (L.ctx R) O R.program (Env.Env [] bs)
             (appGraph cd O R L (codes cd) (dataOf r)) (linkProgram R r L0) (Env.Env [] bs') := by
           intro e e' h fuel b hv
@@ -9381,6 +9425,11 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             exact ⟨f0, hbl p (hbool p hp) f0 hf0⟩
         exact ⟨m, hm⟩
       · cases hlowC
+    have hq1 := hq q' hq'
+    simp only [Bool.or_eq_true, List.any_eq_true] at hq1
+    rcases hq1 with ((((hlowC | hlit) | ⟨q, hqf, hqq⟩) | hplow) | hwit) | hpg
+    · obtain ⟨N, hN⟩ := hLowOk q' hlowC
+      exact ⟨N, .inl (hN N (le_refl _))⟩
     pick_goal 3
     · -- an expression of the query that a proposition of the input is lowered to
       simp only [Bool.and_eq_true, List.any_eq_true] at hplow
@@ -9853,6 +9902,67 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         exact ⟨_, .inl (hPH.2 hfe (hshape.elim (·.1) id))⟩
       · exact ⟨_, .inr ⟨rfl, hPH.1⟩⟩
     all_goals refine Exists.imp (fun _ h => Or.inl h) ?_
+    pick_goal 4
+    · -- a lowered conjunct that the typing of a function variable of the input guards: the input
+      -- gives the variable a value of the closed type of the typing symbol, whose code is the
+      -- value of the variable of the query
+      suffices hPG : ∀ n q, piGuardOk R r L n q = true → ∃ N : Int, ∀ m, N ≤ m →
+          feval (appGraph cd O R L (codes cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') q = .Ok (.BoolV true) by
+        obtain ⟨N, hN⟩ := hPG _ _ hpg
+        exact ⟨N, hN N (le_refl _)⟩
+      intro n
+      induction n with
+      | zero => intro q h; obtain ⟨_, _, _, _, _, h0, -⟩ := piGuardOk_inv h; cases h0
+      | succ n ih =>
+      intro q hpg
+      obtain ⟨n', gs, tps, y, c, hn', rfl, hm, hlc⟩ := piGuardOk_inv hpg
+      cases hn'
+      obtain ⟨N, hN⟩ : ∃ N : Int, ∀ m, N ≤ m →
+          feval (appGraph cd O R L (codes cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') c = .Ok (.BoolV true) :=
+        hlc.elim (hLowOk c) (ih c)
+      unfold piGuardHead at hm
+      split at hm
+      · next t0 k T x hf hpre =>
+          split at hm
+          · next T0 hx =>
+            simp only [Bool.and_eq_true] at hm
+            obtain ⟨⟨⟨⟨⟨hTe, hfun⟩, hfn⟩, hcl⟩, hψ⟩, hy⟩ := hm
+            have hTe := Inox.Lowered.tyEq_eq _ _ _ hTe
+            obtain ⟨Ty, hy⟩ := Option.isSome_iff_exists.mp hy
+            obtain ⟨v, hv, hvP, hgy⟩ := hg x T0 y hx hpre
+            rw [if_pos hfun, fnVal_code hψ] at hgy
+            have hly := hl' y (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hy, rfl⟩)
+            obtain ⟨v1, hv1, hvT⟩ := bind_lookup_typedF R.tyOf R.vars vs bs hbs hvsC x T0 hx
+            rw [hv] at hv1
+            cases hv1
+            rw [hTe] at hvT
+            have hvT' : O.has_type R.program (Env.Env [] []) v T = true := by
+              rcases hvT with ⟨-, -, hF⟩ | ⟨hT, -⟩
+              · rw [hfn] at hF; cases hF
+              · simpa [tyEnv, hcl] using hT
+            have hclo : ∃ ps b e, v = .ClosureV ps b e := by
+              have hfT0 : isFnTy T0 = true := by
+                revert hfun; cases T0 <;> simp [isFunTy, isFnTy]
+              rcases hvP with ⟨-, hF⟩ | hP
+              · rw [hfT0] at hF; cases hF
+              · revert hP hfun; cases T0 <;> simp [isFunTy, FunPlain] <;> intros <;> simp_all
+            obtain ⟨ps, b, e, rfl⟩ := hclo
+            have hfnd := List.mem_of_find?_eq_some hf
+            have he0 : t0 = gs := by simpa using List.find?_some hf
+            subst he0
+            obtain ⟨-, hT1, hυc, hmc, hcs0, hfp0, hlm0, hlc0, -, -⟩ := tysCheck_spec (htys _ hfnd)
+            have hG := typing_graph (cd := cd) (O := O) (C := codes cd) (D := dataOf r) hf hT1 hυc
+              hmc hcs0 hfp0 hlm0 hlc0
+            have hgt := typingGS_of (D := dataOf r) (O := O) (Ps := R.program) (K := (L.sig R).ctors)
+              (C := codes cd) (env := .Env [] []) (k := k) (T := T)
+              ⟨hvT', vk_of_vr (tysCheck_plain (htys _ hfnd)) (.code (codes_eq cd _) rfl)⟩
+            refine ⟨max N 1, fun m hm => ?_⟩
+            have hn : ¬m ≤ 0 := by omega
+            rw [fevalA_assume_of_true]
+            · exact hN _ (le_trans (le_max_left _ _) hm)
+            · rw [feval_boolA, feval_graph_call_var hG hn (by simpa [env_vars] using hly), hgy, hgt]
+          · cases hm
+      · cases hm
     pick_goal 3
     · -- a definition of whether two function values differ, at arguments where they do
       simp only [Bool.and_eq_true] at hwit
@@ -10390,8 +10500,8 @@ theorem lowerCheck_linkCheck {R : InputRead} {r : TermSteps} {L : Link} :
     unfold qArms
     simp only [Bool.or_eq_true] at h ⊢
     rcases h with h | h
-    · exact .inl (.inl (.inl (.inl h)))
-    · exact .inl (.inl (.inl (.inr h)))
+    · exact .inl (.inl (.inl (.inl (.inl h))))
+    · exact .inl (.inl (.inl (.inl (.inr h))))
   rintro (h | ⟨hn, h⟩)
   · exact .inl (linkCheckWith_mono (hq _) h)
   · exact .inr ⟨hn, linkCheckWith_mono (hq _) h⟩
@@ -10536,10 +10646,19 @@ theorem withRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSte
 theorem ctx_interps (R : InputRead) (is : List Interpretation) (L : Link) :
     L.ctx { R with interps := is } = L.ctx R := rfl
 
+theorem piGuardOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
+    (L : Link) : ∀ n q, piGuardOk { R with interps := is } r L n q = piGuardOk R r L n q := by
+  have h1 : piGuardHead { R with interps := is } r L = piGuardHead R r L := rfl
+  have h2 : lowerOk { R with interps := is } L (lowM { R with interps := is } r L) =
+      lowerOk R L (lowM R r L) := rfl
+  intro n q
+  unfold piGuardOk
+  rw [h1, h2]
+
 theorem linkCheckAt_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
     (L : Link) : linkCheckAt { R with interps := is } r L = linkCheckAt R r L := by
   unfold linkCheckAt linkCheckWith qArms
-  simp only [sig_interps, ctx_interps, wkeys_interps, dlc_interps, lp_interps,
+  simp only [piGuardOk_interps, sig_interps, ctx_interps, wkeys_interps, dlc_interps, lp_interps,
     fb_interps, final_interps, typings_interps, exs_interps, falseQ_interps, refs_interps, app_interps,
     instFields_interps, unints_interps, fieldKind_interps]
   rfl
