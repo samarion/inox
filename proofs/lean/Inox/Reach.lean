@@ -128,6 +128,151 @@ def reachesW (w : SmtTerm → SmtTerm) (K : List (SmtTerm × Bool)) (c : SmtTerm
     reachesW w K c true x || reachesW w K c true y || reachesW w K c true z
   | _, _ => false
 
+theorem substSmt_spine (σ : List (native_String × SmtType × SmtTerm)) :
+    ∀ (us : List SmtTerm) (f : SmtTerm),
+      substSmt σ (spine f us) = spine (substSmt σ f) (us.map (substSmt σ))
+  | [], _ => rfl
+  | a :: as, f => by
+    simp only [spine, List.map_cons]
+    rw [substSmt_spine σ as]
+    rfl
+
+theorem substSmt_spine_call (σ : List (native_String × SmtType × SmtTerm)) {s : native_String}
+    {B : SmtType} (hs : ∀ e ∈ σ, e.1 ≠ s) (us : List SmtTerm) :
+    substSmt σ (spine (.UConst s B) us) = spine (.UConst s B) (us.map (substSmt σ)) := by
+  rw [substSmt_spine]
+  congr 1
+  simp only [substSmt, substConst]
+  split
+  · next e he =>
+    have hk := List.find?_some he
+    simp only [Bool.and_eq_true, beq_iff_eq] at hk
+    exact absurd hk.1 (hs e (List.mem_of_find?_eq_some he))
+  · rfl
+
+/-- A call reached under the function of an application is reached where the term is an
+operand. -/
+theorem reachesW_top {w : SmtTerm → SmtTerm} {K : List (SmtTerm × Bool)} {c : SmtTerm}
+    {t : SmtTerm} (h : reachesW w K c false t = true) : reachesW w K c true t = true := by
+  cases t
+  case Apply f a =>
+    simp only [reachesW, Bool.false_and, Bool.false_or, Bool.or_eq_true, Bool.and_eq_true] at h ⊢
+    rcases h with h | h
+    · exact .inl (.inr h)
+    · exact .inr h
+  all_goals simp_all [reachesW]
+
+theorem isCall_substSmt (σ : List (native_String × SmtType × SmtTerm)) (f : SmtTerm)
+    (h : isCall (substSmt σ f) = true) : isCall f = true := by
+  cases f
+  case UConst => rfl
+  case Apply g x =>
+    simp only [substSmt, isCall] at h ⊢
+    exact isCall_substSmt σ g h
+  all_goals simp_all [substSmt, isCall]
+termination_by structural f
+
+theorem reach_or2 {a b a' b' r : Bool} (ha : a = true → a' = true ∨ r = true)
+    (hb : b = true → b' = true ∨ r = true) (h : (a || b) = true) : (a' || b') = true ∨ r = true := by
+  cases a <;> cases b <;> cases a' <;> cases b' <;> cases r <;> simp_all
+
+theorem reach_or3 {a b d a' b' d' r : Bool} (ha : a = true → a' = true ∨ r = true)
+    (hb : b = true → b' = true ∨ r = true) (hd : d = true → d' = true ∨ r = true)
+    (h : (a || b || d) = true) : (a' || b' || d') = true ∨ r = true := by
+  cases a <;> cases b <;> cases d <;> cases a' <;> cases b' <;> cases d' <;> cases r <;> simp_all
+
+/-- A call reached in a term where terms replace constants is reached in the term seen through the
+substitution, or in one of the terms that replace the constants. -/
+theorem reachesW_subst {w : SmtTerm → SmtTerm} {K : List (SmtTerm × Bool)} {c : SmtTerm}
+    (σ : List (native_String × SmtType × SmtTerm)) (t : SmtTerm) (top : Bool)
+    (h : reachesW w K c top (substSmt σ t) = true) :
+    reachesW (fun u => w (substSmt σ u)) K c top t = true ∨
+      (σ.any fun e => reachesW w K c true e.2.2) = true := by
+  cases t
+  case UConst s T =>
+    simp only [substSmt, substConst] at h
+    split at h
+    · next e he =>
+      refine .inr (List.any_eq_true.mpr ⟨e, List.mem_of_find?_eq_some he, ?_⟩)
+      cases top
+      · exact reachesW_top h
+      · exact h
+    · simp [reachesW] at h
+  case Apply f a =>
+    simp only [substSmt, reachesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+    simp only [reachesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
+    rcases h with (⟨⟨htop, hcall⟩, heq⟩ | h) | h
+    · refine .inl (.inl (.inl ⟨⟨htop, ?_⟩, by simpa [substSmt] using heq⟩))
+      -- the head of the substituted function is a call only if that of the function is
+      exact isCall_substSmt σ f hcall
+    · rcases reachesW_subst σ f false h with h | h
+      · exact .inl (.inl (.inr h))
+      · exact .inr h
+    · rcases reachesW_subst σ a true h with h | h
+      · exact .inl (.inr h)
+      · exact .inr h
+  case ite x a b =>
+    simp only [substSmt, reachesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+    simp only [reachesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
+    rcases h with ((h | ⟨hd, h⟩) | ⟨hd, h⟩) | ⟨ha, hb⟩
+    · rcases reachesW_subst σ x true h with h | h
+      · exact .inl (.inl (.inl (.inl h)))
+      · exact .inr h
+    · rcases reachesW_subst σ a true h with h | h
+      · exact .inl (.inl (.inl (.inr ⟨hd, h⟩)))
+      · exact .inr h
+    · rcases reachesW_subst σ b true h with h | h
+      · exact .inl (.inl (.inr ⟨hd, h⟩))
+      · exact .inr h
+    · rcases reachesW_subst σ a true ha with ha | ha
+      · rcases reachesW_subst σ b true hb with hb | hb
+        · exact .inl (.inr ⟨ha, hb⟩)
+        · exact .inr hb
+      · exact .inr ha
+  case and x y =>
+    simp only [substSmt, reachesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+    simp only [reachesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
+    rcases h with h | ⟨hd, h⟩
+    · rcases reachesW_subst σ x true h with h | h
+      · exact .inl (.inl h)
+      · exact .inr h
+    · rcases reachesW_subst σ y true h with h | h
+      · exact .inl (.inr ⟨hd, h⟩)
+      · exact .inr h
+  case or x y =>
+    simp only [substSmt, reachesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+    simp only [reachesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
+    rcases h with h | ⟨hd, h⟩
+    · rcases reachesW_subst σ x true h with h | h
+      · exact .inl (.inl h)
+      · exact .inr h
+    · rcases reachesW_subst σ y true h with h | h
+      · exact .inl (.inr ⟨hd, h⟩)
+      · exact .inr h
+  case imp x y =>
+    simp only [substSmt, reachesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+    simp only [reachesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
+    rcases h with h | ⟨hd, h⟩
+    · rcases reachesW_subst σ x true h with h | h
+      · exact .inl (.inl h)
+      · exact .inr h
+    · rcases reachesW_subst σ y true h with h | h
+      · exact .inl (.inr ⟨hd, h⟩)
+      · exact .inr h
+  all_goals first
+    | (simp [substSmt, reachesW] at h; done)
+    | (rename_i x y z
+       simp only [substSmt, reachesW] at h ⊢
+       exact reach_or3 (reachesW_subst σ x true) (reachesW_subst σ y true)
+         (reachesW_subst σ z true) h)
+    | (rename_i x y
+       simp only [substSmt, reachesW] at h ⊢
+       exact reach_or2 (reachesW_subst σ x true) (reachesW_subst σ y true) h)
+    | (rename_i x
+       simp only [substSmt, reachesW] at h ⊢
+       exact reachesW_subst σ x true h)
+termination_by structural t
+
 /-- `reachesW` with the terms as they are. -/
 def reaches (K : List (SmtTerm × Bool)) (c : SmtTerm) (top : Bool) (t : SmtTerm) : Bool :=
   reachesW id K c top t
@@ -160,7 +305,8 @@ mutual
 /-- Evaluating `e` goes through an operation that is only defined where `φ` holds, in the models
 where the literals `K` have their values: an `Assume` whose term, through `w`, is `φ`, or a
 division whose divisor `d`, through `w`, makes `φ` be `(not (= d 0))`, in an operand that is
-evaluated, as for `reachesW`. -/
+evaluated, as for `reachesW`. Of a `let`, only the assumptions of its value are counted: those of
+its body are about its variable. -/
 def assumesW (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm → SmtTerm)
     (K : List (SmtTerm × Bool)) (φ : SmtTerm) : Expr → Bool
   | .Assume p b | .PropAssume p b =>
@@ -197,6 +343,7 @@ def assumesW (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm 
   | .FunctionInvocation _ _ args | .ADT _ _ args | .Tuple args => assumesAny D S Γ w K φ args
   | .Application f args => assumesW D S Γ w K φ f || assumesAny D S Γ w K φ args
   | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => assumesW D S Γ w K φ a
+  | .Let _ a _ => assumesW D S Γ w K φ a
   | _ => false
 
 def assumesAnd (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm → SmtTerm)
@@ -1540,6 +1687,60 @@ private theorem reach_sel {n : Int} {Γ : List (Id × Ty)} {a : Expr} {x : Id} {
   simp [tr, hx, reachesW, isCall] at hr
   exact ih env _ hE hy M hw hc hV N w hN hT K hK c hr
 
+/-- The case of a `let` of `called_of_reachesW`: the calls reached in its term are reached in the
+term of its value, or in that of its body seen through the substitution of the term of the value
+for the constant of the variable, where the terms have the values that they have in the model
+where the constant has the value of the variable. -/
+private theorem reach_letIn (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {x : Id}
+    {a b : Expr} {T U : Ty} (hfr : ∀ s ∈ S, x ≠ s.name) (hun : Unreserved (nm x))
+    (ha : HasTy D S Γ a T) (hb : HasTy D S ((x, T) :: Γ) b U)
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n ((x, T) :: Γ) b) :
+    Reach G O P D S n Γ (.Let x a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [fevalA] at he
+  ok_split he
+  rename_i va hva
+  obtain ⟨hvaT, haM⟩ := ev hO hty hS hPD hct ha env va hE hva
+  simp only [tr, tyE_eq ha] at hr
+  rcases reachesW_subst _ _ true hr with hr | hr
+  · obtain ⟨tys, vars⟩ := env
+    simp only [env_bind] at he
+    have hσ : ∀ e ∈ [(nm x, trT D T, tr D S Γ a)], Unreserved e.1 ∧ plainHead e.2.2 = true := by
+      intro e he
+      simp only [List.mem_singleton] at he
+      subst he
+      exact ⟨hun, plainHead_tr ha⟩
+    have hty' := typed_trV hS.data M (nm x) hvaT
+    have hM' : ∀ t, noBinder t = true →
+        __smtx_model_eval M (substSmt [(nm x, trT D T, tr D S Γ a)] t) =
+          __smtx_model_eval (letModel D M x T (trV D va)) t := by
+      intro t ht
+      rw [eval_subst hσ _ _ ht]
+      have hbv : bindingValues M [(nm x, trT D T, tr D S Γ a)] = [(nm x, trT D T, trV D va)] := by
+        simp [bindingValues, haM M hw hc hV]
+      rw [hbv]
+      rfl
+    have hT' : Through D S ((x, T) :: Γ) (fun u => w (substSmt [(nm x, trT D T, tr D S Γ a)] u))
+        N (letModel D M x T (trV D va)) := by
+      intro e T' he'
+      have h := hT _ _ (.letIn hfr hun ha he')
+      simp only [tr, tyE_eq ha] at h
+      rw [h, hM' _ (noBinder_tr he')]
+    obtain ⟨s, hs, us, vs, rfl, hus, hvs, hres⟩ :=
+      ihb _ v (envTy_bound hE hvaT) he _ (wf_let hw x T hty'.1 hty'.2) (callsOk_let hfr hc _)
+        (varsOk_let hV x T va) N _ hN hT' K hK c hr
+    refine ⟨s, hs, us.map (substSmt [(nm x, trT D T, tr D S Γ a)]), vs, ?_, ?_, hvs, hres⟩
+    · show w (substSmt _ _) = _
+      rw [substSmt_spine_call _ (fun e he => by
+        simp only [List.mem_singleton] at he
+        subst he
+        exact fun h => hfr s hs (nm_inj h))]
+    · rw [← hus, List.map_map]
+      rfl
+  · simp only [List.any_cons, List.any_nil, Bool.or_false] at hr
+    exact iha env va hE hva M hw hc hV N w hN hT K hK c hr
+
 /-- The calls that evaluation goes through have values: where an expression of the fragment has a
 value in the models where the calls and the variables agree, each call that its term reaches,
 through `w` and under literals that have their values in a model where the terms have through `w`
@@ -1665,6 +1866,7 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
   | invoke hs hl hargs hp ih => exact reach_invoke hO hty hS hP hct hs hl hargs hp ih
   | app hs hf hl hargs ihf ih => exact reach_app hO hty hS hP hct hs hf hl hargs ihf ih
   | assume _ _ _ ihb => exact reach_assume ihb
+  | letIn hfr hun ha hb iha ihb => exact reach_letIn hO hty hS hPD hct hfr hun ha hb iha ihb
   | assumeAll _ _ _ _ _ ihb => exact reach_assumeAll ihb
   | assumeAlls _ _ _ _ _ _ _ ihb => exact reach_assumeAlls ihb
   | adt hk hl _ ih => exact reach_adt hk hl ih
@@ -2718,6 +2920,13 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   | invoke _ hl _ _ ih => exact assumed_invoke hl ih
   | app _ _ hl _ ihf ih => exact assumed_app hl ihf ih
   | assume htp _ ihp ihb => exact assumed_assume hO hty hS hPD hct htp ihp ihb
+  | letIn _ _ _ _ iha _ =>
+    intro env v hE he M hw hc hV N w hN hT K hK φ hr
+    rw [fevalA] at he
+    ok_split he
+    rename_i va hva
+    simp only [assumesW] at hr
+    exact iha env va hE hva M hw hc hV N w hN hT K hK φ hr
   | assumeAll hB hq hsq _ _ ihb => exact assumed_assumeAll hO hB hq hsq ihb
   | assumeAlls hne hB hn hq hsq _ _ ihb => exact assumed_assumeAlls hO hne hB hn hq hsq ihb
   | adt _ hl _ ih => exact assumed_adt hl ih

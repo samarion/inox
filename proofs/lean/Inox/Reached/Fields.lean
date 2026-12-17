@@ -550,15 +550,6 @@ theorem smtArgs_spine : ∀ (us : List SmtTerm) (f : SmtTerm),
   | [], f => by simp [spine]
   | a :: as, f => by rw [spine, smtArgs_spine as]; simp [smtArgs]
 
-theorem substSmt_spine (σ : List (native_String × SmtType × SmtTerm)) :
-    ∀ (us : List SmtTerm) (f : SmtTerm),
-      substSmt σ (spine f us) = spine (substSmt σ f) (us.map (substSmt σ))
-  | [], _ => rfl
-  | a :: as, f => by
-    simp only [spine, List.map_cons]
-    rw [substSmt_spine σ as]
-    rfl
-
 theorem mem_bindParams : ∀ {ps : List (native_String × SmtType)} {us : List SmtTerm}
     {e : native_String × SmtType × SmtTerm}, e ∈ bindParams ps us → (e.1, e.2.1) ∈ ps
   | [], _, _, h => by simp [bindParams] at h
