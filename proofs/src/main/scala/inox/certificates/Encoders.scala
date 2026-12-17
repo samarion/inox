@@ -27,7 +27,7 @@ import Lowering.{Entry, entry}
   * (bag.union a b)             is  (Node 0 a b)
   * (bag.difference a b)        is  (Node 1 a b)
   * (bag.intersection a b)      is  (Node 2 a b)
-  * (bag.multiplicity e b)      is  (get b e)
+  * (bag.multiplicity e b)      is  (get e b)
   * (bag.singleton k v)         is  (ite false Leaf (Node 0 Leaf <elem>))
   * }}}
   * where `<elem>` is `(Elem k v)` when `v` is a positive literal, `Leaf` when it is another
@@ -129,10 +129,10 @@ object Encoders {
   private val BagDatatype = Checker.parse(
     "(par (?T) ((?Node (?op Int) (?left (?Bag ?T)) (?right (?Bag ?T))) (?Elem (?key ?T) (?value Int)) (?Leaf)))").head
   // the sort parameters, the parameters, the sort and the body of `get`
-  private val BagGet = Checker.parse("""((?T) ((?b (?Bag ?T)) (?x ?T)) Int
+  private val BagGet = Checker.parse("""((?T) ((?x ?T) (?b (?Bag ?T))) Int
     (ite ((as (_ is ?Node) (?Bag ?T)) ?b)
-      (let ((?v1 ((as ?get (?T)) ((as ?left (?Bag ?T)) ?b) ?x)))
-      (let ((?v2 ((as ?get (?T)) ((as ?right (?Bag ?T)) ?b) ?x)))
+      (let ((?v1 ((as ?get (?T)) ?x ((as ?left (?Bag ?T)) ?b))))
+      (let ((?v2 ((as ?get (?T)) ?x ((as ?right (?Bag ?T)) ?b))))
       (ite (= ((as ?op (?Bag ?T)) ?b) 0) (+ ?v1 ?v2)
       (ite (= ((as ?op (?Bag ?T)) ?b) 1) (ite (<= ?v1 ?v2) 0 (- ?v1 ?v2))
       (ite (<= ?v1 ?v2) ?v1 ?v2)))))
@@ -311,7 +311,7 @@ object Encoders {
           case Some((Atom(`code`), a2, b2)) => relate(a, a2, bound); relate(b, b2, bound)
           case _ => no(in, out)
         }
-      case (SList(List(Atom("bag.multiplicity"), e, b)), SList(List(SList(List(Atom("as"), g, SList(List(_)))), b2, e2))) if encoders("bags") =>
+      case (SList(List(Atom("bag.multiplicity"), e, b)), SList(List(SList(List(Atom("as"), g, SList(List(_)))), e2, b2))) if encoders("bags") =>
         if (!theory(g, "function", "get")) no(in, out)
         relate(b, b2, bound); relate(e, e2, bound)
       case (SList(List(Atom("bag.singleton"), k, v)), SList(List(Atom("ite"), Atom("false"), leaf, sum))) if encoders("bags") =>
