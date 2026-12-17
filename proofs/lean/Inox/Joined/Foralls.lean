@@ -606,11 +606,13 @@ theorem chainGuard_eval {α : Type} {A : Asm} {G : Graph} {O : Oracle} {P : Prog
       exact hq h2 b hb
 
 /-- A quantifier that holds has instances, at values of the types of its parameters, that
-hold. -/
+hold, but for those that get stuck under `PartialFunctions`. -/
 theorem forall_true {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
     {env : Env} {ps : List Param} {body : Expr}
     (h : ftruth G O P fuel env (.Forall ps body) = .Ok true) :
     ∀ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true →
+      (partialFns P = true → (∃ bs, bind_all (param_ids ps) vs = .Ok bs) →
+        ¬ ∃ m, finstance G O P m env ps vs body = .Stuck) →
       ∃ m, ftinstance G O P m env ps vs body = .Ok true := by
   rw [Inox.FMono.ftruth_forall] at h
   exact fun vs hvs => (Inox.FLocal.asmC_true_iff hO).1 h vs fun _ => hvs
@@ -624,7 +626,7 @@ theorem forall_of_all {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
       ∃ m, ftinstance G O P m env ps vs body = .Ok true) (fuel : Int) :
     ftruth G O P fuel env (.Forall ps body) = .Ok true :=
   (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).2
-    ((Inox.FLocal.asmC_true_iff hO).2 fun vs hvs => h vs (hvs (hw vs)))
+    ((Inox.FLocal.asmC_true_iff hO).2 fun vs hvs _ => h vs (hvs (hw vs)))
 
 /-- A quantifier whose instances are total is two-valued: where each instance of its body, at
 values of the types of its parameters, holds or fails, the quantifier holds or fails, where the

@@ -2953,9 +2953,24 @@ theorem inhabitants_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typ
 end
 
 
+/-- Whether `e` is a ground term that evaluates to `false`. -/
+def gfalse (e : Expr) : Bool :=
+  match Inox.Simplified.geval 1000 e with
+  | some (.BoolV false) => true
+  | _ => false
+
+theorem gfalse_spec {e : Expr} (h : gfalse e = true) :
+    Inox.Simplified.geval 1000 e = some (.BoolV false) := by
+  unfold gfalse at h
+  split at h
+  · assumption
+  · cases h
+
 /-- Whether a constraint never evaluates to `true` at the top level, where no type argument binds
 type parameters: as `never` finds, or it is a conjunction or an assumption of one that doesn't,
-or a universal quantifier over inhabited types of a body that is never `true`. -/
+or a universal quantifier over inhabited types of a ground body that is `false`: under
+`PartialFunctions`, a quantifier holds where its instances get stuck, so a body that is only never
+`true` may make it hold. -/
 def neverTop : Nat → Expr → Bool
   | 0, _ => false
   | n + 1, e => Inox.Closures.never 1000 true e ||
@@ -2963,7 +2978,7 @@ def neverTop : Nat → Expr → Bool
     | .And es => es.any (neverTop n)
     | .Assume _ a => neverTop n a
     | .Forall ps body => ps.all (fun | .Param _ T => inhabited T) &&
-      Inox.Closures.never 1000 true body
+      gfalse body
     | _ => false
 
 /-- The types of sets of a refinement whose predicate is `false`, whose only value is the empty
@@ -3063,12 +3078,19 @@ theorem neverTop_sound {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
         simp only [Bool.and_eq_true] at h
         rw [Inox.FMono.ftruth_forall] at hv
         have ht := (Inox.FLocal.asmC_true_iff hO).1 hv
-        obtain ⟨m, hm⟩ := ht _ (fun _ => by
+        have hg := gfalse_spec h.2
+        have hge : ∀ k env', feval noGraph O P k env' body = .Ok (.BoolV false) :=
+          fun _ _ => Inox.Simplified.geval_eval hO 1000 body hg
+        obtain ⟨m, hm⟩ := ht (ps.map fun | .Param _ T => inhabitant T) (fun _ => by
           simpa only [capture] using pht_inhabitants hO hTW hPf ps
             (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars)) h.1)
+          fun _ ⟨bs, hbs⟩ ⟨k, hk⟩ => by
+            simp only [finstanceA, hbs, hge] at hk
+            cases hk
         simp only [ftinstanceA] at hm
         split at hm
-        · exact never_truth h.2 hm
+        · rw [Inox.FMono.ftruth_of_bool (hge _ _)] at hm
+          cases hm
         · cases hm
         · cases hm
       · cases h

@@ -77,37 +77,48 @@ def TruthRefines (O : Oracle) (P : Program) (Fs : List Fact) (t t' : Expr) : Pro
   ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
     ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r
 
-/-- A check of the steps of a rule at the positions of propositions, with its lemma. -/
+/-- A check of the steps of a rule at the positions of propositions, with its lemma. A check
+that is `total` is sound only where the functions are total: Inox makes its steps only where it
+assumes that nothing fails (`assumeChecked`), as a quantifier holds where its instances get stuck
+under `PartialFunctions` while what the step makes of it may not. -/
 structure TruthCheck where
   check : List Fact → Expr → Expr → Bool
+  total : Bool := false
   sound : ∀ {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}, O.Sound →
-    ∀ (PW : Program), O.TypingWF PW → check Fs t t' = true → TruthRefines O P Fs t t'
+    (total = true → partialFns P = false) → ∀ (PW : Program), O.TypingWF PW →
+      check Fs t t' = true → TruthRefines O P Fs t t'
 
 /-- The checks of the steps at the positions of propositions, by the name of their rule. -/
 def truthTable : List (String × List TruthCheck) :=
-  [("drop-variables", [⟨Drop.dropCheck, fun hO _ _ h => Drop.dropCheck_sound hO h⟩,
-     ⟨DropPart.dropSome, fun hO _ hTW h => DropPart.dropSome_sound hO hTW h⟩,
-     ⟨DropPart.trueBody, fun hO _ _ h => DropPart.trueBody_sound hO h⟩]),
-   ("unused", [⟨Drop.dropCheck, fun hO _ _ h => Drop.dropCheck_sound hO h⟩,
-     ⟨DropPart.dropSome, fun hO _ hTW h => DropPart.dropSome_sound hO hTW h⟩,
-     ⟨DropPart.trueBody, fun hO _ _ h => DropPart.trueBody_sound hO h⟩]),
-   ("lift-assumptions", [⟨LiftAsm.liftAsm, fun hO _ hTW h => LiftAsm.liftAsm_sound hO hTW h⟩,
-     ⟨LiftAsm.liftAsmBare, fun hO _ hTW h => LiftAsm.liftAsmBare_sound hO hTW h⟩,
-     ⟨LiftAsm.liftPropAsm, fun hO _ hTW h => LiftAsm.liftPropAsm_sound hO hTW h⟩]),
-   ("merge", [⟨Merge.mergeCheck, fun hO _ hTW h => Merge.mergeCheck_sound hO hTW h⟩]),
-   ("prenex", [⟨Prenex.prenexCheck, fun hO _ hTW h => Prenex.prenexCheck_sound hO hTW h⟩,
-     ⟨Prenex.prenexBare, fun hO _ hTW h => Prenex.prenexBare_sound hO hTW h⟩])]
+  [("drop-variables", [⟨Drop.dropCheck, true, fun hO hpf _ _ h => Drop.dropCheck_sound hO (hpf rfl) h⟩,
+     ⟨DropPart.dropSome, false, fun hO _ _ hTW h => DropPart.dropSome_sound hO hTW h⟩,
+     ⟨DropPart.trueBody, false, fun hO _ _ _ h => DropPart.trueBody_sound hO h⟩]),
+   ("unused", [⟨Drop.dropCheck, true, fun hO hpf _ _ h => Drop.dropCheck_sound hO (hpf rfl) h⟩,
+     ⟨DropPart.dropSome, false, fun hO _ _ hTW h => DropPart.dropSome_sound hO hTW h⟩,
+     ⟨DropPart.trueBody, false, fun hO _ _ _ h => DropPart.trueBody_sound hO h⟩]),
+   ("lift-assumptions", [⟨LiftAsm.liftAsm, true, fun hO hpf _ hTW h => LiftAsm.liftAsm_sound hO (hpf rfl) hTW h⟩,
+     ⟨LiftAsm.liftAsmBare, true, fun hO hpf _ hTW h => LiftAsm.liftAsmBare_sound hO (hpf rfl) hTW h⟩,
+     ⟨LiftAsm.liftPropAsm, true, fun hO hpf _ hTW h => LiftAsm.liftPropAsm_sound hO (hpf rfl) hTW h⟩]),
+   ("merge", [⟨Merge.mergeCheck, false, fun hO _ _ hTW h => Merge.mergeCheck_sound hO hTW h⟩]),
+   ("prenex", [⟨Prenex.prenexCheck, true, fun hO hpf _ hTW h => Prenex.prenexCheck_sound hO (hpf rfl) hTW h⟩,
+     ⟨Prenex.prenexBare, true, fun hO hpf _ hTW h => Prenex.prenexBare_sound hO (hpf rfl) hTW h⟩])]
 
 /-- Whether a check of `truthTable` for the rule `rule` accepts the step that rewrites the
-proposition `t` into `t'` under the facts `Fs`. -/
-def truthCheck (rule : String) (Fs : List Fact) (t t' : Expr) : Bool :=
-  ((truthTable.lookup rule).getD []).any fun c => c.check Fs t t'
+proposition `t` into `t'` under the facts `Fs`, with the checks that are `total` only where `tot`
+says that the functions are total. -/
+def truthCheck (tot : Bool) (rule : String) (Fs : List Fact) (t t' : Expr) : Bool :=
+  ((truthTable.lookup rule).getD []).any fun c => (tot || !c.total) && c.check Fs t t'
 
-theorem truthCheck_refines {O : Oracle} {P : Program} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {rule : String}
-    {Fs : List Fact} {t t' : Expr} (h : truthCheck rule Fs t t' = true) :
+theorem truthCheck_refines {O : Oracle} {P : Program} (hO : O.Sound) {tot : Bool}
+    (htot : tot = true → partialFns P = false) {PW : Program} (hTW : O.TypingWF PW) {rule : String}
+    {Fs : List Fact} {t t' : Expr} (h : truthCheck tot rule Fs t t' = true) :
     TruthRefines O P Fs t t' := by
   unfold truthCheck at h
   obtain ⟨c, _, hc⟩ := List.any_eq_true.mp h
-  exact c.sound hO _ hTW hc
+  simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at hc
+  refine c.sound hO (fun ht => ?_) _ hTW hc.2
+  rcases hc.1 with h1 | h1
+  · exact htot h1
+  · rw [h1] at ht; cases ht
 
 end Inox.Steps
