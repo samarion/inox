@@ -46,7 +46,7 @@ class EncodersSuite extends AnyFunSuite {
       "(not (= ((as Node!1 (Bag!1 Int)) 0 b!0 (as Leaf!1 (Bag!1 Int))) b!0))"), Nil, sourceSymbols) == 1)
     assert(Encoders.check(input(
       "(= (bag.multiplicity k!0 (bag.insert (as bag.empty Int) k!0)) 1)",
-      "(= ((as get!1 (Int)) ((as Node!1 (Bag!1 Int)) 0 (as Leaf!1 (Bag!1 Int)) ((as Elem!1 (Bag!1 Int)) k!0 1)) k!0) 1)"), Nil, sourceSymbols) == 1)
+      "(= ((as get!1 (Int)) k!0 ((as Node!1 (Bag!1 Int)) 0 (as Leaf!1 (Bag!1 Int)) ((as Elem!1 (Bag!1 Int)) k!0 1))) 1)"), Nil, sourceSymbols) == 1)
     assert(Encoders.check(input(
       "(= (bag.difference b!0 b!0) (bag.intersection b!0 b!0))",
       "(= ((as Node!1 (Bag!1 Int)) 1 b!0 b!0) ((as Node!1 (Bag!1 Int)) 2 b!0 b!0))"), Nil, sourceSymbols) == 1)
@@ -60,7 +60,7 @@ class EncodersSuite extends AnyFunSuite {
   test("a term that the encoders don't make of the input is refused") {
     // another operation, other operands, and another element
     assert(refused(input("(= (bag.union b!0 b!0) b!0)", "(= ((as Node!1 (Bag!1 Int)) 1 b!0 b!0) b!0)")).contains("is not what the encoders make"))
-    assert(refused(input("(= (bag.multiplicity k!0 b!0) 1)", "(= ((as get!1 (Int)) b!0 k!0) 2)")).contains("is not what the encoders make"))
+    assert(refused(input("(= (bag.multiplicity k!0 b!0) 1)", "(= ((as get!1 (Int)) k!0 b!0) 2)")).contains("is not what the encoders make"))
     assert(refused(input("(= (bag.insert b!0 k!0) b!0)", "(= ((as Node!1 (Bag!1 Int)) 0 b!0 ((as Elem!1 (Bag!1 Int)) k!0 2)) b!0)")).contains("is not what"))
     // a symbol of the input faces the symbol of the sources of its identifier
     assert(refused(input("(= ((as size!1 (Int)) k!0) 1)", "(= ((as get!1 (Int)) k!0) 1)")).contains("is not what the encoders make"))
@@ -72,7 +72,7 @@ class EncodersSuite extends AnyFunSuite {
   // a function `count` of the input, its source definition, and what the certificate says of it
   val counts = sexprs("""
     (define-fun-rec (par (A!1) (count!1 ((b!5 (Bag!1 A!1)) (x!5 A!1)) Int
-      (ite (> ((as get!1 (A!1)) b!5 x!5) 0) ((as get!1 (A!1)) b!5 x!5) 0))))
+      (ite (> ((as get!1 (A!1)) x!5 b!5) 0) ((as get!1 (A!1)) x!5 b!5) 0))))
   """)
   def function(body: String, encoded: String): List[SExpr] = parse(s"""
     (encoders "bags")
@@ -84,7 +84,7 @@ class EncodersSuite extends AnyFunSuite {
   """)
   val countSymbols = sourceSymbols ++ sexprs("""(count!1 function "count$3")""")
   val count = "(ite (> (bag.multiplicity x!2 b!2) 0) (bag.multiplicity x!2 b!2) 0)"
-  val encodedCount = "(ite (> ((as get!1 (A!1)) b!5 x!5) 0) ((as get!1 (A!1)) b!5 x!5) 0)"
+  val encodedCount = "(ite (> ((as get!1 (A!1)) x!5 b!5) 0) ((as get!1 (A!1)) x!5 b!5) 0)"
 
   test("a function of the sources is the encoding of the function of the input, simplified") {
     assert(Encoders.check(function(count, encodedCount), counts, countSymbols) == 1)
@@ -119,7 +119,7 @@ class EncodersSuite extends AnyFunSuite {
   test("bound variables face each other, and an unknown encoder is refused") {
     assert(Encoders.check(input(
       "(forall ((x!1 (Bag Int))) (= (bag.multiplicity k!0 x!1) 0))",
-      "(forall ((x!5 (Bag!1 Int))) (= ((as get!1 (Int)) x!5 k!0) 0))"), Nil, sourceSymbols) == 1)
+      "(forall ((x!5 (Bag!1 Int))) (= ((as get!1 (Int)) k!0 x!5) 0))"), Nil, sourceSymbols) == 1)
     assert(refused(input("(forall ((x!1 Int)) (= x!1 k!0))", "(forall ((x!5 Int)) (= k!0 x!5))")).contains("is not what"))
     assert(refused(input("true", "true", "\"strings\"")).contains("doesn't check the encoder strings"))
   }
