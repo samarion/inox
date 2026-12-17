@@ -206,4 +206,221 @@ theorem ev_all {Q : Int → Expr → Prop} :
     · exact h1 m (le_trans (le_max_left _ _) hm)
     · exact h2 m (le_trans (le_max_right _ _) hm) e' he'
 
+/-- The variable of the input of an expression of the input that selects components of a
+variable of the input (`pathTy`), and the path of the selections of the query of its lowering
+(`SelStep`): a component of a tuple is the component of the lowered tuple, and a field `f` of a
+value of a sort is the field of the constructor of Logos that `K` matches with the first
+constructor of the sort, at the index of `f` among the fields of that constructor, where `K`
+matches every constructor of the sort. -/
+def selPathOf (R : InputRead) (K : Id → Option Id) (D : List Data) : Nat → Expr →
+    Option (Id × List SelStep)
+  | 0, _ => none
+  | n + 1, e => match e with
+    | .Variable x => some (x, [])
+    | .TupleSelect a i =>
+      if 1 ≤ i then (selPathOf R K D n a).map fun (x, ps) => (x, ps ++ [.tup (i - 1).toNat])
+      else none
+    | .ADTSelector a f => match pathTy R n a, selPathOf R K D n a with
+      | some (.ADTType s []), some (x, ps) =>
+        match R.ctors.find? (fun k => pathCtorSort k == s) with
+        | some (.Constructor c0 _ _) => match lookup_ctor R.ctors c0, K c0 with
+          | .Ok (.Constructor _ _ fs), some c' => match findCtor D c' with
+            | some (d, i, _) =>
+              if R.ctors.all (fun | .Constructor c1 s1 _ => s1 != s || (K c1).isSome) then
+                some (x, ps ++ [.adt d.name i ((fs.map paramName).idxOf f)])
+              else none
+            | none => none
+          | _, _ => none
+        | none => none
+      | _, _ => none
+    | _ => none
+
+theorem selPathV_append {D : List Data} : ∀ (ps qs : List SelStep) (w w' : Value),
+    SelPathV D (ps ++ qs) w w' → ∃ m, SelPathV D ps w m ∧ SelPathV D qs m w'
+  | [], _, w, _, h => ⟨w, rfl, h⟩
+  | .tup j :: ps, qs, w, w', h => by
+    obtain ⟨ws, w1, hw, hj, hr⟩ := h
+    obtain ⟨m, h1, h2⟩ := selPathV_append ps qs w1 w' hr
+    exact ⟨m, ⟨ws, w1, hw, hj, h1⟩, h2⟩
+  | .adt s i j :: ps, qs, w, w', h => by
+    obtain ⟨c, vs, d, fs, w1, hw, hc, hd, hj, hr⟩ := h
+    obtain ⟨m, h1, h2⟩ := selPathV_append ps qs w1 w' hr
+    exact ⟨m, ⟨c, vs, d, fs, w1, hw, hc, hd, hj, h1⟩, h2⟩
+
+theorem lowerVs_getElem? {K : Id → Option Id} : ∀ (vs : List Value) (j : Nat),
+    (lowerVs cd K vs)[j]? = (vs[j]?).map (lowerV cd K)
+  | [], _ => by simp [lowerVs]
+  | v :: vs, 0 => by simp [lowerVs]
+  | v :: vs, j + 1 => by simp [lowerVs, lowerVs_getElem? vs j]
+
+theorem select_field_idx : ∀ {fs : List Param} {vs : List Value} {f : Id} {u : Value},
+    select_field fs vs f = .Ok u → vs[(fs.map paramName).idxOf f]? = some u
+  | [], _, _, _, h => by simp [select_field] at h
+  | .Param g _ :: fs, [], f, u, h => by simp [select_field] at h
+  | .Param g _ :: fs, w :: vs, f, u, h => by
+    simp only [select_field] at h
+    split at h
+    · next he =>
+      subst he
+      cases h
+      simp [paramName]
+    · next he =>
+      have := select_field_idx h
+      simp only [List.map_cons, paramName, List.idxOf_cons, beq_iff_eq, he, ↓reduceIte,
+        List.getElem?_cons_succ]
+      exact this
+
+/-- The lowering of the value of an expression of the input that selects components of a
+variable of the input is the value down the path of selections of `selPathOf` from the lowering
+of the value of the variable. -/
+theorem selPath_low {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    {K : Id → Option Id} {D : List Data} (hD : DataOk D)
+    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) {bs : List Binding}
+    (hV : ∀ x T0, R.vars.lookup x = some T0 → closedIn 100 [] (R.tyOf x T0) = true →
+      ∃ v, lookup_var bs x = .Ok v ∧ O.has_type R.program (.Env [] []) v (R.tyOf x T0) = true) :
+    ∀ n p T x ps, pathTy R n p = some T → selPathOf R K D n p = some (x, ps) →
+      ∃ bv, lookup_var bs x = .Ok bv ∧ ∀ u,
+        (∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs) p = .Ok u) →
+        ∀ w1, SelPathV D ps (lowerV cd K bv) w1 → w1 = lowerV cd K u
+  | 0, _, _, _, _, h, _ => by simp [pathTy] at h
+  | n + 1, p, T, x, ps, hT, hs => by
+    cases p with
+    | Variable y =>
+      simp only [selPathOf, Option.some.injEq, Prod.mk.injEq] at hs
+      obtain ⟨h1, h2⟩ := hs
+      subst h1; subst h2
+      simp only [pathTy] at hT
+      cases hx : R.vars.lookup y with
+      | none => simp [hx] at hT
+      | some T0 =>
+        simp only [hx, Option.bind_some] at hT
+        obtain ⟨-, hc⟩ := closedTy_some hT
+        obtain ⟨v, hv, -⟩ := hV y T0 hx hc
+        refine ⟨v, hv, fun u hu w1 hw1 => ?_⟩
+        have h0 : lookup_var bs y = .Ok u := by
+          simpa [fevalA, env_vars] using hu (fun _ _ _ => none) (fun _ => none) 0
+        rw [hv] at h0
+        cases h0
+        exact hw1
+    | TupleSelect a i =>
+      simp only [selPathOf] at hs
+      by_cases hi : 1 ≤ i
+      swap
+      · simp [hi] at hs
+      rw [if_pos hi] at hs
+      cases ha : selPathOf R K D n a with
+      | none => simp [ha] at hs
+      | some xp =>
+        obtain ⟨x0, ps0⟩ := xp
+        simp only [ha, Option.map_some, Option.some.injEq, Prod.mk.injEq] at hs
+        obtain ⟨h1, h2⟩ := hs
+        subst h1; subst h2
+        simp only [pathTy] at hT
+        cases hts : pathTy R n a with
+        | none => simp [hts] at hT
+        | some Ta =>
+          cases Ta with
+          | TupleType ts =>
+            obtain ⟨bv, hbv, hlow⟩ := selPath_low hO hTW hD hK hV n a _ x0 ps0 hts ha
+            obtain ⟨-, va, hva, hvaT⟩ := pathTy_eval hO hTW hV n a _ hts
+            obtain ⟨vs, rfl, -⟩ := (Inox.Lowered.has_type_tuple hO hTW).mp hvaT
+            refine ⟨bv, hbv, fun u hu w1 hw1 => ?_⟩
+            obtain ⟨m, hm1, hm2⟩ := selPathV_append ps0 _ _ _ hw1
+            have hm := hlow _ hva m hm1
+            subst hm
+            obtain ⟨ws, w2, hws, hj, hr⟩ := hm2
+            simp only [lowerV, Value.TupleV.injEq] at hws
+            subst hws
+            have hr' : w1 = w2 := hr
+            subst hr'
+            have h0 := hu (fun _ _ _ => none) (fun _ => none) 0
+            simp only [fevalA, hva] at h0
+            obtain ⟨-, hu'⟩ := nth_spec vs i u h0
+            rw [lowerVs_getElem?, hu', Option.map_some, Option.some.injEq] at hj
+            exact hj.symm
+          | _ => simp [hts] at hT
+    | ADTSelector a f =>
+      simp only [selPathOf] at hs
+      cases hpa : pathTy R n a with
+      | none => simp [hpa] at hs
+      | some Ta =>
+      cases Ta with
+      | ADTType s targs =>
+        cases targs with
+        | cons => simp [hpa] at hs
+        | nil =>
+        cases ha : selPathOf R K D n a with
+        | none => simp [hpa, ha] at hs
+        | some xp =>
+        obtain ⟨x0, ps0⟩ := xp
+        simp only [hpa, ha] at hs
+        cases hk : R.ctors.find? (fun k => pathCtorSort k == s) with
+        | none => simp [hk] at hs
+        | some k =>
+        obtain ⟨c0, s0, fs00⟩ := k
+        simp only [hk] at hs
+        cases hlc0 : lookup_ctor R.ctors c0 with
+        | Ok k0 =>
+          obtain ⟨c0', s0', fs⟩ := k0
+          cases hK0 : K c0 with
+          | none => simp [hlc0, hK0] at hs
+          | some c' =>
+          cases hfc : findCtor D c' with
+          | none => simp [hlc0, hK0, hfc] at hs
+          | some r =>
+          obtain ⟨d, i, fq⟩ := r
+          simp only [hlc0, hK0, hfc] at hs
+          split at hs
+          swap
+          · cases hs
+          next hall =>
+          simp only [Option.some.injEq, Prod.mk.injEq] at hs
+          obtain ⟨h1, h2⟩ := hs
+          subst h1; subst h2
+          obtain ⟨bv, hbv, hlow⟩ := selPath_low hO hTW hD hK hV n a _ x0 ps0 hpa ha
+          obtain ⟨-, va, hva, hvaT⟩ := pathTy_eval hO hTW hV n a _ hpa
+          have hvaT' : O.has_type (.Program R.funs R.ctors R.sorts R.interps
+              (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions)
+              (.Env [] []) va (.ADTType s []) = true := hvaT
+          obtain ⟨c, tps, vs, c1, fields, s1, tparams, inv, eq, rfl, hlc, -, -, -, -⟩ :=
+            (Inox.Lowered.has_type_adt hO hTW).mp hvaT'
+          refine ⟨bv, hbv, fun u hu w1 hw1 => ?_⟩
+          obtain ⟨m, hm1, hm2⟩ := selPathV_append ps0 _ _ _ hw1
+          have hm := hlow _ hva m hm1
+          subst hm
+          obtain ⟨c2, vs2, d2, fs2, w2, hw2, hc2, hd2, hj, hr⟩ := hm2
+          have hr' : w1 = w2 := hr
+          subst hr'
+          simp only [lowerV, Value.ADTV.injEq] at hw2
+          obtain ⟨hc2e, -, hvs2⟩ := hw2
+          subst hvs2
+          -- the constructor of the value is matched, as all those of its sort are
+          obtain ⟨hmem, sk, fk, hk1⟩ := Inox.Simplified.lookup_ctor_mem hlc
+          injection hk1 with hk1a hk1b hk1c
+          subst hk1a
+          have hKc := List.all_eq_true.mp hall _ hmem
+          simp only [bne_self_eq_false, Bool.false_or] at hKc
+          obtain ⟨c3, hc3⟩ := Option.isSome_iff_exists.mp hKc
+          rw [hc3, Option.getD_some] at hc2e
+          have hdd := data_eq_of_name hD.nodup (findCtor_spec hc2).1 (findCtor_spec hfc).1 hd2
+          subst hdd
+          have he := (findCtor_spec hc2).2.symm.trans (findCtor_spec hfc).2
+          simp only [Option.some.injEq, Prod.mk.injEq] at he
+          have hc3' := hc3
+          rw [hc2e, he.1] at hc3'
+          have hcc := hK _ _ _ hc3' hK0
+          subst hcc
+          rw [hlc] at hlc0
+          simp only [Result.Ok.injEq, Constructor.Constructor.injEq] at hlc0
+          obtain ⟨-, -, hfs⟩ := hlc0
+          subst hfs
+          have h0 := hu (fun _ _ _ => none) (fun _ => none) 0
+          simp only [fevalA, hva] at h0
+          simp only [InputRead.program, hlc] at h0
+          rw [lowerVs_getElem?, select_field_idx h0, Option.map_some, Option.some.injEq] at hj
+          exact hj.symm
+        | _ => simp [hlc0] at hs
+      | _ => simp [hpa] at hs
+    | _ => simp [selPathOf] at hs
+
 end Inox.Joined
