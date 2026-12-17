@@ -170,6 +170,11 @@ def backG (tl : List native_String) (al : BackHints) (gl : List native_String) :
       if es.any isForall then assumeEach es (backG tl al gl a)
       else .Assume (.PropAnd es) (backG tl al gl a)
     | p => .Assume p (backG tl al gl a)
+  -- a variable of a `let` (`markVar` of `Inox/Terms.lean`), whose value is marked with its name
+  | .ite (.xor (.eq (.String x) (.String _)) (.Boolean true)) _ _ => .Variable (idOf x)
+  -- the body of a `let` (`markBody`), marked with its variables, whose values are those of
+  -- their marks
+  | .ite (.xor c (.Boolean true)) b _ => backLets tl al gl c (backG tl al gl b)
   | .ite c a b =>
     let a' := backG tl al gl a
     let b' := backG tl al gl b
@@ -288,6 +293,16 @@ def backG (tl : List native_String) (al : BackHints) (gl : List native_String) :
         | [] => .Error
       else .FunctionInvocation (backHead f) [] (backArgsG tl al gl f ++ [backG tl al gl a])
   | _ => .Error
+
+/-- The `let`s of the variables marked in `c`, each `(= v v)` of the mark `v` of a variable and
+its value, alone or in a conjunction, around the body `b`. -/
+def backLets (tl : List native_String) (al : BackHints) (gl : List native_String) :
+    SmtTerm → Expr → Expr
+  | .and (.eq (.ite (.xor (.eq (.String x) (.String _)) (.Boolean true)) a _) _) r, b =>
+    .Let (idOf x) (backG tl al gl a) (backLets tl al gl r b)
+  | .eq (.ite (.xor (.eq (.String x) (.String _)) (.Boolean true)) a _) _, b =>
+    .Let (idOf x) (backG tl al gl a) b
+  | _, b => b
 
 /-- The conjuncts of the rest `r` of a conjunction, which ends with `true`. -/
 def backAndG (tl : List native_String) (al : BackHints) (gl : List native_String) : SmtTerm → List Expr
@@ -865,6 +880,13 @@ def infer (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Optio
     if infer D S Γ p = some .bool then infer D S Γ b else none
   | .PropAssume p b =>
     if inferForall D S Γ p then infer D S Γ b else none
+  | .Let x a b =>
+    match infer D S Γ a with
+    | some k =>
+      if S.all (fun s => x != s.name) && decide (Unreserved (nm x)) then
+        infer D S ((x, k.ty) :: Γ) b
+      else none
+    | none => none
   | .ADT c [] args =>
     match findCtor D c with
     | some (d, _, fs) =>
@@ -1879,6 +1901,21 @@ private theorem infer_sound_propAssume (hF : FoData D) (S : List Sig) (Γ : List
           (ih.sInfer Γ b (by simp) k h)
   · cases h
 
+/-- `infer_sound` for `Expr.Let`. -/
+private theorem infer_sound_letIn (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.Let x a b)))
+    (h : infer D S Γ (Expr.Let x a b) = some k) : HasTy D S Γ (Expr.Let x a b) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i ka hka
+    split at h
+    · rename_i hc
+      simp only [Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq, decide_eq_true_eq] at hc
+      exact .letIn hc.1 hc.2 (ih.sInfer Γ a (by simp; omega) ka hka)
+        (ih.sInfer ((x, ka.ty) :: Γ) b (by simp) k h)
+    · cases h
+  · cases h
+
 /-- `infer_sound` for `Expr.ADT`. -/
 private theorem infer_sound_adt (S : List Sig) (Γ : List (Id × Ty)) (k : K)
     (ih : SoundBelow D S (sizeOf (Expr.ADT c [] args)))
@@ -2043,7 +2080,8 @@ private theorem infer_sound_step (_hD : DataOk D) (hF : FoData D) (S : List Sig)
   | .IsConstructor _ _, hlt, k, h => infer_sound_isConstructor S Γ k
       (ih.mono (Nat.le_of_lt_succ hlt)) h
   | .ADTSelector _ _, hlt, k, h => infer_sound_adtSelector S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
-  | .Let _ _ _, _, k, h | .Lambda _ _, _, k, h | .Forall _ _, _, k, h
+  | .Let _ _ _, hlt, k, h => infer_sound_letIn S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .Lambda _ _, _, k, h | .Forall _ _, _, k, h
   | .UninterpretedCall _ _ _, _, k, h | .Error, _, k, h | .CharLiteral _, _, k, h
   | .FPLiteral _ _ _, _, k, h | .UnitLiteral, _, k, h
   | .RoundNearestTiesToEven, _, k, h | .RoundNearestTiesToAway, _, k, h
