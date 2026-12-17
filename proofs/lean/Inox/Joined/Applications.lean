@@ -7479,6 +7479,18 @@ theorem restOf_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {
     simp only [fevalA] at ha
     exact feval_and_all_true ha
 
+/-- What `piGuardCall` accepts: a call of a typing symbol on a variable that `hd` accepts. -/
+theorem piGuardCall_inv {hd : Id → Id → Bool} {e : Expr} (he : piGuardCall hd e = true) :
+    ∃ g tps y, e = .FunctionInvocation g tps [.Variable y] ∧ hd g y = true := by
+  cases e with
+  | FunctionInvocation g tps args =>
+    rcases args with _ | ⟨a, _ | ⟨b, l⟩⟩
+    · simp [piGuardCall] at he
+    · cases a <;> simp [piGuardCall] at he
+      exact ⟨g, tps, _, rfl, he⟩
+    · simp [piGuardCall] at he
+  | _ => simp [piGuardCall] at he
+
 /-- Where the conjuncts that `hd` accepts are `true`, the condition of an assumption is `true`
 where what `guardRest` leaves of it is. -/
 theorem guardRest_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
@@ -7490,7 +7502,7 @@ theorem guardRest_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int
   split at h
   · rename_i es
     simp only [fevalA]
-    apply feval_and_true
+    apply Inox.Lowered.feval_and_true
     intro e he
     by_cases hh : hd e = true
     · exact H e hh
@@ -9997,12 +10009,9 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           feval (appGraph cd O R L (codes cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') e =
             .Ok (.BoolV true) := by
         intro m hn e he
-        obtain ⟨gs, tps, y, rfl, he⟩ : ∃ gs tps y, e = .FunctionInvocation gs tps [.Variable y] ∧
-            piGuardHead R r L gs y = true := by
-          unfold piGuardCall at he
-          split at he
-          · exact ⟨_, _, _, rfl, he⟩
-          · cases he
+        have hh := piGuardCall_inv he
+        clear he
+        obtain ⟨gs, tps, y, rfl, he⟩ := hh
         · unfold piGuardHead at he
           split at he
           · next t0 k T x hf hpre =>
@@ -10042,8 +10051,9 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
                 rw [feval_graph_call_var hG hn (by simpa [env_vars] using hly), hgy, hgt]
               · cases he
           · cases he
+      obtain ⟨k, -, hpg⟩ := List.any_eq_true.mp hpg
       obtain ⟨N, hN⟩ := hLowOk _ hpg
-      exact ⟨max N 1, guardStrip_eval (hHead (max N 1) (by omega)) 100 q' _
+      exact ⟨max N 1, guardStrip_eval (hHead (max N 1) (by omega)) k q' _
         (hN _ (le_max_left _ _))⟩
     pick_goal 3
     · -- a definition of whether two function values differ, at arguments where they do

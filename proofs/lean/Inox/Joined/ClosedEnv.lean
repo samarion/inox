@@ -17,6 +17,7 @@ namespace Inox.Joined
 
 open Inox.Semantics
 
+mutual
 /-- The predicate mentions no variable other than those of `xs`. -/
 def pureIn (xs : List Id) : Expr → Bool
   | .IntegerLiteral _ | .BooleanLiteral _ => true
@@ -27,7 +28,16 @@ def pureIn (xs : List Id) : Expr → Bool
   | .IfExpr a b c => pureIn xs a && pureIn xs b && pureIn xs c
   -- a call evaluates by its arguments and the types of the environment
   | .FunctionInvocation _ _ [a] => pureIn xs a
+  -- a selection evaluates by the tuple
+  | .TupleSelect a _ => pureIn xs a
+  | .And es | .Or es => pureInAll xs es
   | _ => false
+
+/-- `pureIn` of each expression. -/
+def pureInAll (xs : List Id) : List Expr → Bool
+  | [] => true
+  | e :: es => pureIn xs e && pureInAll xs es
+end
 
 mutual
 /-- The type has no refinements, nor dependent types, so it mentions no variable. -/
@@ -45,6 +55,7 @@ def tyNoRefs : List Ty → Bool
   | t :: ts => tyNoRef t && tyNoRefs ts
 end
 
+mutual
 /-- The type arguments of the calls of a predicate of `pureIn` mention no variable. -/
 def argsNoRef : Expr → Bool
   | .Not a => argsNoRef a
@@ -52,7 +63,15 @@ def argsNoRef : Expr → Bool
   | .GreaterEquals a b | .Equals a b | .Implies a b | .Assume a b => argsNoRef a && argsNoRef b
   | .IfExpr a b c => argsNoRef a && argsNoRef b && argsNoRef c
   | .FunctionInvocation _ tps [a] => tyNoRefs tps && argsNoRef a
+  | .TupleSelect a _ => argsNoRef a
+  | .And es | .Or es => argsNoRefAll es
   | _ => true
+
+/-- `argsNoRef` of each expression. -/
+def argsNoRefAll : List Expr → Bool
+  | [] => true
+  | e :: es => argsNoRef e && argsNoRefAll es
+end
 
 /-- The refinements of the type mention their own variables, those of the parameters of the
 dependent types of function values they are in, and `xs` only, also through the type arguments
@@ -110,6 +129,26 @@ theorem eval_agree {O : Oracle} {P : Program} {fuel : Int} {xs : List Id} {env1 
       simp only [pureIn] at hp
       simp only [eval, eval_list, ih _ (by subst hn; simp; omega) a rfl hp, ht]
     | [], hp | _ :: _ :: _, hp => simp [pureIn] at hp
+  | TupleSelect a i =>
+    intro hp
+    simp only [pureIn] at hp
+    simp only [eval, ih _ (by subst hn; simp; omega) a rfl hp]
+  | And es | Or es =>
+    intro hp
+    simp only [pureIn] at hp
+    have hs : ∀ e ∈ es, sizeOf e < n := fun e he => by
+      subst hn; have := List.sizeOf_lt_of_mem he; simp; omega
+    clear hn
+    simp only [eval]
+    induction es with
+    | nil => first | rw [eval_and.eq_def, eval_and.eq_def] | rw [eval_or.eq_def, eval_or.eq_def]
+    | cons e es ihl =>
+      simp only [pureInAll, Bool.and_eq_true] at hp
+      have he := ih _ (hs e List.mem_cons_self) e rfl hp.1
+      have hl := ihl hp.2 (fun e h => hs e (List.mem_cons_of_mem _ h))
+      first
+        | (rw [eval_and.eq_def, eval_and.eq_def]; simp only [eval_bool, he]; rw [hl])
+        | (rw [eval_or.eq_def, eval_or.eq_def]; simp only [eval_bool, he]; rw [hl])
   | _ => intro hp; simp [pureIn] at hp
 
 
@@ -151,6 +190,26 @@ theorem eval_with_agree {O : Oracle} {qa : Question → Bool} {P : Program} {fue
       simp only [pureIn] at hp
       simp only [eval_with, eval_list_with, ih _ (by subst hn; simp; omega) a rfl hp, ht]
     | [], hp | _ :: _ :: _, hp => simp [pureIn] at hp
+  | TupleSelect a i =>
+    intro hp
+    simp only [pureIn] at hp
+    simp only [eval_with, ih _ (by subst hn; simp; omega) a rfl hp]
+  | And es | Or es =>
+    intro hp
+    simp only [pureIn] at hp
+    have hs : ∀ e ∈ es, sizeOf e < n := fun e he => by
+      subst hn; have := List.sizeOf_lt_of_mem he; simp; omega
+    clear hn
+    simp only [eval_with]
+    induction es with
+    | nil => first | rw [eval_and_with.eq_def, eval_and_with.eq_def] | rw [eval_or_with.eq_def, eval_or_with.eq_def]
+    | cons e es ihl =>
+      simp only [pureInAll, Bool.and_eq_true] at hp
+      have he := ih _ (hs e List.mem_cons_self) e rfl hp.1
+      have hl := ihl hp.2 (fun e h => hs e (List.mem_cons_of_mem _ h))
+      first
+        | (rw [eval_and_with.eq_def, eval_and_with.eq_def]; simp only [eval_bool_with, he]; rw [hl])
+        | (rw [eval_or_with.eq_def, eval_or_with.eq_def]; simp only [eval_bool_with, he]; rw [hl])
   | _ => intro hp; simp [pureIn] at hp
 
 
@@ -256,6 +315,22 @@ theorem pureIn_mono {xs ys : List Id} (h : ∀ x ∈ xs, x ∈ ys) :
       simp only [pureIn] at hp ⊢
       exact ih _ (by subst hn; simp; omega) a rfl hp
     | [], hp | _ :: _ :: _, hp => simp [pureIn] at hp
+  | TupleSelect a i =>
+    intro hp
+    simp only [pureIn] at hp ⊢
+    exact ih _ (by subst hn; simp; omega) a rfl hp
+  | And es | Or es =>
+    intro hp
+    simp only [pureIn] at hp ⊢
+    have hs : ∀ e ∈ es, sizeOf e < n := fun e he => by
+      subst hn; have := List.sizeOf_lt_of_mem he; simp; omega
+    clear hn
+    induction es with
+    | nil => rfl
+    | cons e es ihl =>
+      simp only [pureInAll, Bool.and_eq_true] at hp ⊢
+      exact ⟨ih _ (hs e List.mem_cons_self) e rfl hp.1,
+        ihl hp.2 (fun e h => hs e (List.mem_cons_of_mem _ h))⟩
   | _ => intro hp; simp [pureIn] at hp
 
 /-- The identifiers of bindings. -/
@@ -914,6 +989,24 @@ theorem fv_pureIn {xs : List Id} {z : Id} :
         Bool.or_false] at hf
       exact ih _ (by subst hn; simp; omega) a rfl hp ha.2 hf
     | [], hp, _ | _ :: _ :: _, hp, _ => simp [pureIn] at hp
+  | TupleSelect a i =>
+    intro hp ha hf
+    simp only [pureIn] at hp; simp only [argsNoRef] at ha; simp only [occurs_free] at hf
+    exact ih _ (by subst hn; simp; omega) a rfl hp ha hf
+  | And es | Or es =>
+    intro hp ha hf
+    simp only [pureIn] at hp; simp only [argsNoRef] at ha; simp only [occurs_free] at hf
+    have hs : ∀ e ∈ es, sizeOf e < n := fun e he => by
+      subst hn; have := List.sizeOf_lt_of_mem he; simp; omega
+    clear hn
+    induction es with
+    | nil => simp [occurs_free_exprs] at hf
+    | cons e es ihl =>
+      simp only [pureInAll, argsNoRefAll, Bool.and_eq_true] at hp ha
+      simp only [occurs_free_exprs, Bool.or_eq_true] at hf
+      rcases hf with hf | hf
+      · exact ih _ (hs e List.mem_cons_self) e rfl hp.1 ha.1 hf
+      · exact ihl hp.2 ha.2 hf (fun e h => hs e (List.mem_cons_of_mem _ h))
   | IntegerLiteral _ | BooleanLiteral _ => intro _ _ hf; simp [occurs_free] at hf
   | _ => intro hp; simp [pureIn] at hp
 

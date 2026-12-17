@@ -4155,10 +4155,10 @@ def guardStrip (hd : Expr → Bool) : Nat → Expr → Expr
     | e => e
 
 /-- An expression `q` of the query, whose conditions of its assumptions, without the calls of the
-typing symbols of function variables of the input that hold (`hd`), are the conjunct that the
-constraints of the input are lowered to (`lo`). -/
+typing symbols of function variables of the input that hold (`hd`), down to some depth, are the
+conjunct that the constraints of the input are lowered to (`lo`). -/
 def piGuardWith (hd : Id → Id → Bool) (lo : Expr → Bool) (q : Expr) : Bool :=
-  lo (guardStrip (piGuardCall hd) 100 q)
+  (List.range 101).any fun k => lo (guardStrip (piGuardCall hd) k q)
 
 @[inherit_doc piGuardWith]
 def piGuardOk (R : InputRead) (r : TermSteps) (L : Link) (q : Expr) : Bool :=
