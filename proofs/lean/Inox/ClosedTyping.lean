@@ -58,6 +58,29 @@ theorem erase_all_closed : ∀ {ts : List Ty}, tysClosed ts = true → erase_all
 end
 
 mutual
+theorem ground_closed : ∀ {t : Ty}, tyClosed t = true → ground t = t
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => by simp [ground]
+  | .TupleType ts, h => by simp only [tyClosed] at h; simp [ground, ground_all_closed h]
+  | .SetType u, h => by simp only [tyClosed] at h; simp [ground, ground_closed h]
+  | .BagType u, h => by simp only [tyClosed] at h; simp [ground, ground_closed h]
+  | .MapType u w, h => by
+    simp only [tyClosed, Bool.and_eq_true] at h; simp [ground, ground_closed h.1, ground_closed h.2]
+  | .FunctionType ts u, h => by
+    simp only [tyClosed, Bool.and_eq_true] at h
+    simp [ground, ground_all_closed h.1, ground_closed h.2]
+  | .ADTType s args, h => by
+    simp only [tyClosed, List.isEmpty_iff] at h; subst h; simp [ground, ground_all]
+  | .TypeParameter _, h | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h
+  | .SigmaType _ _, h => by simp [tyClosed] at h
+theorem ground_all_closed : ∀ {ts : List Ty}, tysClosed ts = true → ground_all ts = ts
+  | [], _ => by simp [ground_all]
+  | t :: ts, h => by
+    simp only [tysClosed, Bool.and_eq_true] at h
+    simp [ground_all, ground_closed h.1, ground_all_closed h.2]
+end
+
+mutual
 theorem fv_closed (z : Id) : ∀ {t : Ty}, tyClosed t = true → occurs_free_type z t = false
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
   | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => by
@@ -524,7 +547,8 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
     have eu : ∀ r, gt t t2 (.has_type P (.Env t w) r u) = .has_type P (.Env t2 w) r u :=
       fun r => gt_of (by simp [CQ, hc.2]) rfl
     have ea := apply_with_congr' (O := O) (P := P) (g := true) (fun _ => agree_gt t t2 qa)
-    simp only [Oracle.rhsWith, Function.comp, erase_all_closed hc.1, erase_closed hc.2, es, eh,
+    simp only [Oracle.rhsWith, Function.comp, env_types, resolve_all_closed hO _ hc.1, resolve_closed hO _ hc.2,
+      ground_all_closed hc.1, ground_closed hc.2, es, eh,
       et, eu]
     simp only [ea]
   | function_has_shape P env f ts u =>

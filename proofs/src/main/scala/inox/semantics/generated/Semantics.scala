@@ -3259,6 +3259,61 @@ object Semantics {
         case Cons(Param(_, t), rest) => Cons(erase(t), erase_params(rest))
       })
 
+    def ground(t: Type): Type = t match {
+      case IntegerType() =>
+        t
+      case BooleanType() =>
+        t
+      case UnitType() =>
+        t
+      case CharType() =>
+        t
+      case RealType() =>
+        t
+      case StringType() =>
+        t
+      case BVType(_, _) =>
+        t
+      case FPType(_, _) =>
+        t
+      case RoundingModeType() =>
+        t
+      case TypeParameter(_) =>
+        IntegerType()
+      case TupleType(ts) =>
+        TupleType(ground_all(ts))
+      case SetType(u) =>
+        SetType(ground(u))
+      case BagType(u) =>
+        BagType(ground(u))
+      case MapType(u, w) =>
+        MapType(ground(u), ground(w))
+      case FunctionType(ts, u) =>
+        FunctionType(ground_all(ts), ground(u))
+      case ADTType(s, ts) =>
+        ADTType(s, ground_all(ts))
+      case RefinementType(_, u, _) =>
+        ground(u)
+      case PropType() =>
+        t
+      case PiType(ps, u) =>
+        FunctionType(ground_params(ps), ground(u))
+      case SigmaType(ps, u) =>
+        TupleType(append_types(ground_params(ps), Cons(ground(u), Nil())))
+    }
+
+    def ground_all(ts: List[Type]): List[Type] =
+      ((ts) match {
+        case Nil() => Nil()
+        case Cons(t, rest) => Cons(ground(t), ground_all(rest))
+      })
+
+    def ground_params(ps: List[Param]): List[Type] =
+      ((ps) match {
+        case Nil() => Nil()
+        case Cons(Param(_, t), rest) => Cons(ground(t), ground_params(rest))
+      })
+
     def append_types(ts: List[Type], us: List[Type]): List[Type] =
       ((ts) match {
         case Nil() => us

@@ -68,6 +68,36 @@ theorem fv_erase_params (z : Id) : ∀ (ps : List Param), occurs_free_types z (e
     simp only [erase_params, occurs_free_types, fv_erase z t, fv_erase_params z ps, Bool.or_self]
 end
 
+mutual
+theorem fv_ground (z : Id) : ∀ (t : Ty), occurs_free_type z (ground t) = false
+  | .TupleType ts => by simp only [ground, occurs_free_type]; exact fv_ground_all z ts
+  | .SetType u => by simp only [ground, occurs_free_type]; exact fv_ground z u
+  | .BagType u => by simp only [ground, occurs_free_type]; exact fv_ground z u
+  | .MapType u w => by simp only [ground, occurs_free_type, fv_ground z u, fv_ground z w, Bool.or_self]
+  | .FunctionType ts u => by
+    simp only [ground, occurs_free_type, fv_ground_all z ts, fv_ground z u, Bool.or_self]
+  | .ADTType s ts => by simp only [ground, occurs_free_type]; exact fv_ground_all z ts
+  | .RefinementType _ u _ => by simp only [ground]; exact fv_ground z u
+  | .PiType ps u => by
+    simp only [ground, occurs_free_type, fv_ground_params z ps, fv_ground z u, Bool.or_self]
+  | .SigmaType ps u => by
+    simp only [ground, occurs_free_type, fv_append_types, fv_ground_params z ps, occurs_free_types,
+      fv_ground z u, Bool.or_self]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
+  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .PropType => by
+    simp [ground, occurs_free_type]
+
+theorem fv_ground_all (z : Id) : ∀ (ts : List Ty), occurs_free_types z (ground_all ts) = false
+  | [] => by simp [ground_all, occurs_free_types]
+  | t :: ts => by
+    simp only [ground_all, occurs_free_types, fv_ground z t, fv_ground_all z ts, Bool.or_self]
+
+theorem fv_ground_params (z : Id) : ∀ (ps : List Param), occurs_free_types z (ground_params ps) = false
+  | [] => by simp [ground_params, occurs_free_types]
+  | .Param _ t :: ps => by
+    simp only [ground_params, occurs_free_types, fv_ground z t, fv_ground_params z ps, Bool.or_self]
+end
+
 /-! ## The environments of questions -/
 
 /-- The variables that the question reads in its environment. -/
@@ -259,19 +289,6 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
       .map_has_shape Q (.Env t (l ++ v2)) xs T U := by gsub []
   have sh6 : ∀ Q f Ts U, gsw v1 v2 (.function_has_shape Q (.Env t (l ++ v1)) f Ts U) =
       .function_has_shape Q (.Env t (l ++ v2)) f Ts U := by gsub []
-  -- The questions about erased types are in no type environment, and read no variable.
-  have sz1 : ∀ Q v T, gsw v1 v2 (.has_shape Q (.Env [] (l ++ v1)) v T) =
-      .has_shape Q (.Env [] (l ++ v2)) v T := by gsub []
-  have sz2 : ∀ Q vs Ts, gsw v1 v2 (.have_shapes Q (.Env [] (l ++ v1)) vs Ts) =
-      .have_shapes Q (.Env [] (l ++ v2)) vs Ts := by gsub []
-  have sz6 : ∀ Q f Ts U, gsw v1 v2 (.function_has_shape Q (.Env [] (l ++ v1)) f Ts U) =
-      .function_has_shape Q (.Env [] (l ++ v2)) f Ts U := by gsub []
-  have ez1 : ∀ Q vs Us, gsw v1 v2 (.have_types Q (.Env [] (l ++ v1)) vs (erase_all Us)) =
-      .have_types Q (.Env [] (l ++ v2)) vs (erase_all Us) := by gsub []
-  have ez2 : ∀ Q vs Ps, gsw v1 v2 (.have_types Q (.Env [] (l ++ v1)) vs (erase_params Ps)) =
-      .have_types Q (.Env [] (l ++ v2)) vs (erase_params Ps) := by gsub []
-  have ez3 : ∀ Q r U, gsw v1 v2 (.has_type Q (.Env [] (l ++ v1)) r (erase U)) =
-      .has_type Q (.Env [] (l ++ v2)) r (erase U) := by gsub []
   cases q with
   | has_type P env v T =>
     simp only [envQ, Option.some.injEq] at he; subst he
@@ -393,7 +410,8 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
       fun Q r U hs => gsw_sub h [] rfl (fun z hz _ => hs z hz)
     try rw [hga' qa]
     refine decide_eq_decide.mpr ?_
-    simp only [env_vars, env_types, sz1, sz2, ez1, ez3,
+    simp only [env_types, sh1, sh2, e1 _ _ (ground_all _) (by simp [fv_ground_all]),
+      e2 _ _ (ground _) (by simp [fv_ground]),
       e1 _ _ ts (by intro z hz; simp [occurs_free_type, hz]),
       e2 _ _ u (by intro z hz; simp [occurs_free_type, hz])]
   | pi_has_type P env f ps u =>
@@ -413,7 +431,8 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
       fun vs => gsw_sub h [] rfl (fun z hz _ => by simp_all [fvQ, occurs_free_type])
     try rw [hga' qa]
     refine decide_eq_decide.mpr ?_
-    simp only [env_vars, sz1, sz2, ez2, ez3, e3]
+    simp only [sh1, sh2, e1 _ _ (ground_params _) (by simp [fv_ground_params]),
+      e2 _ _ (ground _) (by simp [fv_ground]), e3]
     refine (forall_congr' fun vs => forall_congr' fun fuel =>
       forall_congr' fun r => forall_congr' fun bs => ?_)
     by_cases hb : bind_all (param_ids ps) vs = .Ok bs
@@ -566,8 +585,7 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     | ADTType s args => exact ⟨id, hid, fun qa => by simp only [Oracle.rhsWith, env_types]; rfl⟩
     | _ =>
       refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
-      simp only [Oracle.rhsWith, Function.comp, env_types, env_vars, sh1, sh2, sh3, sh4, sh5, sh6,
-        sz2, sz6] <;> rfl
+      simp only [Oracle.rhsWith, Function.comp, env_types, sh1, sh2, sh3, sh4, sh5, sh6] <;> rfl
   | function_has_shape P env f ts u =>
     simp only [envQ, Option.some.injEq] at he; subst he
     simp only [swQ, envQ, setEnv, sw_app]

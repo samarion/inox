@@ -1529,6 +1529,21 @@ theorem soundRest_resolve_all_eq : O.resolve_all = resolveA := by
   | nil => rw [hO.resolve_all, resolveA]
   | cons t ts ih => rw [hO.resolve_all, resolveA]; simp only [ih, soundRest_resolve_eq hO]
 
+theorem erase_resolveA_param_types (tys : List TypeBinding) : ∀ ps : List Param,
+    erase_all (resolveA tys (param_types ps)) = erase_params (resolveP tys ps)
+  | [] => by simp [param_types, resolveA, resolveP, erase_all, erase_params]
+  | .Param _ t :: ps => by
+    simp only [param_types, resolveA, resolveP, erase_all, erase_params,
+      erase_resolveA_param_types tys ps]
+
+/-- Matching parameters resolve to the same erased types. -/
+theorem resolve_params_pair {tys1 tys2 : List TypeBinding} {rho l : List IdPair}
+    {ps qs : List Param} (h : pair_params tys1 tys2 rho ps qs = some l) :
+    erase_all (O.resolve_all tys1 (param_types ps)) =
+      erase_all (O.resolve_all tys2 (param_types qs)) := by
+  rw [soundRest_resolve_all_eq hO, erase_resolveA_param_types hO, erase_resolveA_param_types hO]
+  exact (pair_resolve_k _ tys1 tys2 (Nat.lt_succ_self _) _).2.2 ps qs rho l (Nat.lt_succ_self _) h
+
 theorem soundRest_resolve_params_eq : O.resolve_params = resolveP := by
   funext tenv ps
   induction ps with
