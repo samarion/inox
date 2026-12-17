@@ -356,6 +356,20 @@ theorem assume_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : In
   | BoolV b => rw [hn b rfl]; rfl
   | _ => rfl
 
+theorem list_length {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
+    ∀ {es : List Expr} {vs : List Value}, feval_listA A G O P fuel env es = .Ok vs →
+      vs.length = es.length
+  | [], vs, h => by rw [feval_listA] at h; cases h; rfl
+  | e :: es, vs, h => by
+    rw [feval_listA] at h
+    split at h
+    · split at h
+      · next ws hws => cases h; simp [list_length hws]
+      · cases h
+      · cases h
+    · cases h
+    · cases h
+
 theorem str_lift_ok {A A' : Asm} {G G' : Graph} {O : Oracle} {P P' : Program} {fuel : Int}
     {env env' : Env} {e e' : Expr}
     (hok : ∀ v, fevalA A G O P fuel env e = .Ok v →
@@ -411,6 +425,78 @@ theorem int_lift_stuck {A A' : Asm} {G G' : Graph} {O : Oracle} {P P' : Program}
     obtain ⟨m, hm⟩ := hst he
     exact ⟨m, fun f hf => by rw [feval_intA, hm f hf]⟩
   | OutOfFuel => rw [he] at h; cases h
+
+theorem pids_length : ∀ ps : List Param, (param_ids ps).length = ps.length
+  | [] => rfl
+  | .Param _ _ :: ps => by simp [param_ids, pids_length ps]
+
+theorem envOk_beta {A : Asm} {C : Codes} {Cd : Id → Value → Prop} {Bf : Int}
+    {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr} {es : List Expr}
+    {tys : List TypeBinding} {vars : List Binding} {env' : Env} {fuel : Int} {vs : List Value}
+    {bs : List Binding}
+    (hΓ : EnvOk G O P S.ctors C S.kinds Cd Bf Γ (.Env tys vars) env')
+    (hvs : feval_listA A noGraph O Ps fuel (.Env tys vars) es = .Ok vs)
+    (hbs : bind_all (param_ids ps) vs = .Ok bs) :
+    EnvOk G O P S.ctors C S.kinds Cd Bf (betaCtx Γ (param_ids ps) es (.Lambda ps b))
+      (Env.Env tys (append_env bs (sort_bindings (trim_vars (.Lambda ps b) [] vars)))) env' := by
+  intro p y k' hp
+  unfold betaCtx at hp
+  split at hp
+  · next hmem =>
+    unfold inlineCtx at hp
+    split at hp
+    · next x hx =>
+      obtain ⟨w, hw1, hw2⟩ := zip_lookup_eval _ es hvs hbs p _ hx
+      obtain ⟨u, h1, h2, u', h3, h4⟩ := hΓ x y k' hp
+      simp only [fevalA, h1, Result.Ok.injEq] at hw2
+      subst hw2
+      exact ⟨_, by simpa [env_vars] using lookup_append_of _ hw1, h2, u', h3, h4⟩
+    · next i hx =>
+      simp only [Option.some.injEq, Prod.mk.injEq] at hp
+      obtain ⟨rfl, rfl⟩ := hp
+      obtain ⟨w, hw1, hw2⟩ := zip_lookup_eval _ es hvs hbs p _ hx
+      simp only [fevalA, Result.Ok.injEq] at hw2
+      subst hw2
+      exact ⟨_, by simpa [env_vars] using lookup_append_of _ hw1, .int i, _,
+        .prim rfl, fun _ _ => by simp only [fevalA]⟩
+    · cases hp
+  · next hmem =>
+    split at hp
+    · next hfr =>
+      obtain ⟨u, h1, h2, u', h3, h4⟩ := hΓ p y k' hp
+      refine ⟨u, ?_, h2, u', h3, h4⟩
+      simp only [env_vars] at h1 ⊢
+      rw [lookup_append_not _ hbs hmem, Inox.Canon.lookup_sort_trim hfr]
+      exact h1
+    · cases hp
+
+theorem envOk_betaInl {A : Asm} {C : Codes} {Cd : Id → Value → Prop} {Bf : Int}
+    {Γ : Id → Option (Expr × LK)} {ps : List Param} {es : List Expr}
+    {tys : List TypeBinding} {env env' : Env} {fuel : Int} {vs : List Value}
+    {bs : List Binding}
+    (hΓ : EnvOk G O P S.ctors C S.kinds Cd Bf Γ env env')
+    (hvs : feval_listA A noGraph O Ps fuel env es = .Ok vs)
+    (hbs : bind_all (param_ids ps) vs = .Ok bs) :
+    EnvOk G O P S.ctors C S.kinds Cd Bf (inlineCtx Γ (param_ids ps) es)
+      (Env.Env tys (append_env bs [])) env' := by
+  intro p y k' hp
+  unfold inlineCtx at hp
+  split at hp
+  · next x hx =>
+    obtain ⟨w, hw1, hw2⟩ := zip_lookup_eval _ es hvs hbs p _ hx
+    obtain ⟨u, h1, h2, u', h3, h4⟩ := hΓ x y k' hp
+    simp only [fevalA, h1, Result.Ok.injEq] at hw2
+    subst hw2
+    exact ⟨_, by simpa [env_vars] using lookup_append_of [] hw1, h2, u', h3, h4⟩
+  · next i hx =>
+    simp only [Option.some.injEq, Prod.mk.injEq] at hp
+    obtain ⟨rfl, rfl⟩ := hp
+    obtain ⟨w, hw1, hw2⟩ := zip_lookup_eval _ es hvs hbs p _ hx
+    simp only [fevalA, Result.Ok.injEq] at hw2
+    subst hw2
+    exact ⟨_, by simpa [env_vars] using lookup_append_of [] hw1, .int i, _,
+      .prim rfl, fun _ _ => by simp only [fevalA]⟩
+  · cases hp
 
 /-- A lowered expression gets stuck where the expression does, with enough fuel, under partial
 functions: the instances that the quantifiers of the input skip are skipped by the lowered ones
@@ -2193,6 +2279,172 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
     · next hsa =>
       obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
+    · cases hs
+  case lam ps b c h n0 caps tps hl hcap hfree hvar hfreeA =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    simp only [fevalA] at hs
+    all_goals cases hs
+  case lamC ps b c h hl hvar hfreeA =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    simp only [fevalA] at hs
+    all_goals cases hs
+  case call f g ks k0 tps tps' es es' hf hi ha iha =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    obtain ⟨tparams, params, params', body, body', hFS, hFP, hnd, hl1, hl2, hlow⟩ :=
+      hF f g ks k0 hf
+    simp only [fevalA] at hs
+    split at hs
+    · next vs hvs =>
+      obtain ⟨hHas, t', rt, Ne1, -, e1⟩ :=
+        (both n ha).1 Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
+      obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
+      obtain ⟨hpos, hb | ⟨bs, hbs, hbody⟩⟩ := fcall_stuck_inv rfl hFS hs
+      · obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := params) (vs := vs)
+          (by rw [hl1, (vks_length hvrs).2])
+        rw [hbs] at hb; cases hb
+      obtain ⟨bs', hbs', hl⟩ := bind_lowered hnd hl1 hl2 hHas hvrs hbs
+      cases n with
+      | zero => omega
+      | succ m =>
+      have hTyf : TyOk O (match S.finst f with
+          | some θ => tparams.zip θ
+          | none => []) (Env.Env (bind_types tparams tps (env_types env)) bs) := by
+        rcases hfi : S.finst f with _ | θ
+        · exact tyOk_nil _ _
+        · exact tyOk_bind hO (tysAt_resolve hO hTy.1 (hi θ hfi))
+      obtain ⟨m2, hm2⟩ := ihn m (Nat.lt_succ_self m) hlow 0
+        (Env.Env (bind_types tparams tps (env_types env)) bs)
+        (Env.Env (bind_types [] tps' (env_types env')) bs') (envOk_params hl 0)
+        ⟨hTyf, lamTy_bind hNT hFS _ _ _⟩ (fuel - 1) (by omega) hbody
+      refine ⟨max (max fuel Ne1) (m2 + 1), fun f' hf' => ?_⟩
+      simp only [peelK, peel, fevalA, eval_tuple_inv (e1 f' (by omega))]
+      rw [fcall_fun (hG f g ks k0 hf) hFP (by omega) _ _ hbs']
+      exact peelK_stuck (hm2 (f' - 1) (by omega))
+    · next hsl =>
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn (tuple_stuck.mpr hsl)
+      exact ⟨m, fun f hf => by
+        simp only [peelK, peel, fevalA, tuple_stuck.mp (peelK_stuck (hm f hf))]⟩
+    · cases hs
+  case inline f tps es e' k0 ps body hf h0 hl hb ht ihb =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    obtain ⟨tparams, hFS, -⟩ := hInl f ps body hf
+    simp only [fevalA] at hs
+    split at hs
+    · next vs hvs =>
+      obtain ⟨hpos, hb0 | ⟨bs, hbs, hbody⟩⟩ := fcall_stuck_inv rfl hFS hs
+      · obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := ps) (vs := vs) (by rw [hl, list_length hvs])
+        rw [hbs] at hb0; cases hb0
+      have hE := envOk_inline (tys := bind_types tparams tps (env_types env)) hΓ hvs hbs
+      have hTy0 : TyOk O Θ (Env.Env (bind_types tparams tps (env_types env)) bs) := by
+        have h0' : Θ = [] := h0
+        subst h0'; exact tyOk_nil _ _
+      exact ihb Bf _ env' hE ⟨hTy0, lamTy_bind hNT hFS _ _ _⟩ (fuel - 1) (by omega) hbody
+    · next hsl =>
+      obtain ⟨a, ha', hsa⟩ := list_stuck hsl
+      exact absurd hsa (total_not_stuck hΓ (ht (by simpa [LSig.at] using hSP) a ha') fuel)
+    · cases hs
+  case inlineAt f tps θ es e' k0 ps tparams body m hf htp hθ hl hb ht =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    obtain ⟨tparams', hFS, htp'⟩ := hInl f ps body hf
+    have htp'' : tparams = tparams' := htp' tparams htp
+    subst htp''
+    simp only [fevalA] at hs
+    split at hs
+    · next vs hvs =>
+      obtain ⟨hpos, hb0 | ⟨bs, hbs, hbody⟩⟩ := fcall_stuck_inv rfl hFS hs
+      · obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := ps) (vs := vs) (by rw [hl, list_length hvs])
+        rw [hbs] at hb0; cases hb0
+      have hE := envOk_inline (tys := bind_types tparams tps (env_types env)) hΓ hvs hbs
+      have hTy0 : TyOk O (tparams.zip θ) (Env.Env (bind_types tparams tps (env_types env)) bs) :=
+        tyOk_bind hO (tysAt_resolve hO hTy.1 hθ)
+      have hlow : Lowers (S.at (tparams.zip θ)) _ body e' k0 :=
+        (lowers_sound _ m).1 _ _ _ _ hb
+      cases n with
+      | zero => omega
+      | succ n0 =>
+      exact ihn n0 (Nat.lt_succ_self n0) hlow Bf _ env' hE
+        ⟨hTy0, lamTy_bind hNT hFS _ _ _⟩ (fuel - 1) (by omega) hbody
+    · next hsl =>
+      obtain ⟨a, ha', hsa⟩ := list_stuck hsl
+      exact absurd hsa (total_not_stuck hΓ (ht (by simpa [LSig.at] using hSP) a ha') fuel)
+    · cases hs
+  case beta ps b es e' k0 hb ht hl ihb =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    cases env with
+    | Env tys vars =>
+    simp only [fevalA] at hs
+    split at hs
+    · next vs hvs =>
+      simp only [capture, fapplyA] at hs
+      split at hs
+      · cases hs
+      · next hpos =>
+        split at hs
+        · next bs hbs =>
+          have hE := envOk_beta (b := b) hΓ hvs hbs
+          exact ihb Bf _ env' hE hTy (fuel - 1) (by omega) hs
+        · next hbs =>
+          obtain ⟨bs, hb2⟩ := bind_all_ok' (ids := param_ids ps) (vs := vs)
+            (by rw [list_length hvs, ← hl (by simpa [LSig.at] using hSP), pids_length])
+          rw [hb2] at hbs; cases hbs
+        · cases hs
+    · next hsl =>
+      obtain ⟨a, ha', hsa⟩ := list_stuck hsl
+      exact absurd hsa (total_not_stuck hΓ (ht (by simpa [LSig.at] using hSP) a ha') fuel)
+    · cases hs
+  case betaInl f tps ps b es e' k0 hf h0 hb ht hl ihb =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    obtain ⟨tparams, hFS, -⟩ := hInl f [] (.Lambda ps b) hf
+    simp only [fevalA] at hs
+    split at hs
+    · next cl hcl =>
+      split at hs
+      · next vs hvs =>
+        split at hcl
+        · next ws hws =>
+          obtain ⟨_, bs0, hbs0, hbody⟩ := fcall_inv rfl hFS hcl
+          simp only [bind_all] at hbs0
+          cases ws with
+          | cons _ _ => simp at hbs0
+          | nil =>
+          simp only [Result.Ok.injEq] at hbs0
+          subst hbs0
+          simp only [fevalA, Result.Ok.injEq] at hbody
+          subst hbody
+          simp only [capture, fapplyA] at hs
+          split at hs
+          · cases hs
+          · next hpos =>
+            split at hs
+            · next bs hbs =>
+              have hE := envOk_betaInl (tys := bind_types tparams tps (env_types env)) hΓ hvs hbs
+              have hTy0 : TyOk O Θ (Env.Env (bind_types tparams tps (env_types env))
+                  (append_env bs [])) := by
+                have h0' : Θ = [] := h0
+                subst h0'; exact tyOk_nil _ _
+              exact ihb Bf _ env' hE ⟨hTy0, lamTy_bind hNT hFS _ _ _⟩ (fuel - 1) (by omega) hs
+            · next hbs =>
+              obtain ⟨bs, hb2⟩ := bind_all_ok' (ids := param_ids ps) (vs := vs)
+                (by rw [list_length hvs, ← hl (by simpa [LSig.at] using hSP), pids_length])
+              rw [hb2] at hbs; cases hbs
+            · cases hs
+        · cases hcl
+        · cases hcl
+      · next hsl =>
+        obtain ⟨a, ha', hsa⟩ := list_stuck hsl
+        exact absurd hsa (total_not_stuck hΓ (ht (by simpa [LSig.at] using hSP) a ha') fuel)
+      · cases hs
+    · next hscl =>
+      split at hscl
+      · next ws hws =>
+        simp only [feval_listA, Result.Ok.injEq] at hws
+        subst hws
+        obtain ⟨_, hb0 | ⟨bs, hbs, hB⟩⟩ := fcall_stuck_inv rfl hFS hscl
+        · simp [bind_all] at hb0
+        · simp only [fevalA] at hB
+          all_goals cases hB
+      · simp [feval_listA] at *
+      · cases hscl
     · cases hs
   -- CASES
   all_goals sorry
