@@ -22,7 +22,7 @@ open Inox.Semantics Inox.Lowered
 `fs` and the constructors `cs`. -/
 def namesOfGet (fs : List FunDef) (cs : List Constructor) (get : Id) : Option Names :=
   match lookup_fun fs get with
-  | .Ok (.FunDef _ [T] [b, x] (.IfExpr (.IsConstructor _ node) (.Let v1 _ (.Let v2 _ _))
+  | .Ok (.FunDef _ [T] [x, b] (.IfExpr (.IsConstructor _ node) (.Let v1 _ (.Let v2 _ _))
       (.IfExpr (.And [.IsConstructor _ elem, _]) _ _))) =>
     match lookup_ctor cs node, lookup_ctor cs elem with
     | .Ok (.Constructor _ bag [.Param op _, .Param left _, .Param right _]),
@@ -97,7 +97,7 @@ invariant `inv` of the parameter `bi` and the equality `eq` of the parameters `b
 def bagsCheck (N : Names) (inv bi eq b1 b2 : Id) : Program → Bool
   | .Program fs cs ss _ _ _ =>
     distinctCheck N &&
-    funIs (lookup_fun fs N.get) N.get [N.T] [N.b, N.x] (getBody N) &&
+    funIs (lookup_fun fs N.get) N.get [N.T] [N.x, N.b] (getBody N) &&
     ctorIs (lookup_ctor cs N.node) N.node N.bag
       [(N.op, .IntegerType), (N.left, .ADTType N.bag [.TypeParameter N.T]),
        (N.right, .ADTType N.bag [.TypeParameter N.T])] &&

@@ -343,7 +343,7 @@ inductive Encodes (N : Names) (S : Sig) (Te : Ty) :
         (.ADT N.node [Te] [.IntegerLiteral 2, a', b']) .bag false
   | mult {Γ : Id → Option Kind} {e e' b b' : Expr} {k : Kind} (hk : BagKind S.elemKind k)
       (he : Encodes N S Te Γ e e' k false) (hb : Encodes N S Te Γ b b' .bag false) :
-      Encodes N S Te Γ (.MultiplicityInBag e b) (.FunctionInvocation N.get [Te] [b', e'])
+      Encodes N S Te Γ (.MultiplicityInBag e b) (.FunctionInvocation N.get [Te] [e', b'])
         .int false
   | tupleNil {Γ : Id → Option Kind} {u : Bool} :
       Encodes N S Te Γ (.Tuple []) (.Tuple []) (.tuple []) u
@@ -5677,7 +5677,30 @@ theorem encodes_stuck_from (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo
         cases hR
         exact absurd rfl (hnb _ _)
     · cases hv'
-  | mult hek he hb ihe ihb => sorry
+  | mult hek he hb ihe ihb =>
+    intro env env' hT hΓ fuel hfn hv
+    simp only [fevalA] at hv
+    split at hv
+    · next ve hve =>
+      obtain ⟨ve', n1, hR1, e1⟩ := both he env env' hT hΓ fuel hfn ve hve
+      split at hv
+      · next vb hvb =>
+        obtain ⟨hvb, _⟩ := eval_bag_ok hvb
+        obtain ⟨vb', n2, hR2, e2⟩ := both hb env env' hT hΓ fuel hfn vb hvb
+        cases hR2 with
+        | bag t xs c args hxs henc hc =>
+        obtain ⟨rfl, hk⟩ := rel_bagKind hB hek hR1
+        simp only [bag_entries, bag_get_eq hO hB.keyS hxs hk] at hv
+        cases hv
+      · next hs =>
+        obtain ⟨m2, s2⟩ := bag_op (both hb env env' hT hΓ fuel hfn) (ihb env env' hT hΓ fuel hfn) hs
+        exact ⟨max n1 m2, fun f hf => by
+          simp only [fevalA, feval_listA, e1 f (by omega), s2 f (by omega)]⟩
+      · cases hv
+    · next hs =>
+      obtain ⟨m1, s1⟩ := ihe env env' hT hΓ fuel hfn hs
+      exact ⟨m1, fun f hf => by simp only [fevalA, feval_listA, s1 f hf]⟩
+    · cases hv
 
 /-- An encoded expression gets stuck where the expression does, with enough fuel: the instances
 that the quantifiers of the input skip are skipped by the encoded ones too. -/
