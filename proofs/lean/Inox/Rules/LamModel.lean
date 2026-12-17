@@ -43,7 +43,7 @@ structure LamSite where
   eq : Equation
 
 section LamModel
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 variable (D S) in
 /-- Under the guard of each site, the code of the site's lambda is the code of its closure. -/

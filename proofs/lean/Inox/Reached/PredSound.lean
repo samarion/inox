@@ -39,7 +39,7 @@ def PredEq (G : Graph) (P : Program) (D : List Data) (S : List Sig) (e : Equatio
       (tr D S (sigOf e).params (bodyOf e))
 
 section
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 theorem ftruth_all_mem {A : Asm} {n : Int} {env : Env} :
     ∀ {es : List Expr}, ftruth_allA A G O P n env es = .Ok true →
@@ -87,7 +87,7 @@ theorem hasTy_call_inv {Γ : List (Id × Ty)} :
 end
 
 section Sound
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 theorem smtHead_uconst_spine (s : native_String) (T : SmtType) (us : List SmtTerm) :
     smtHead (spine (.UConst s T) us) = .UConst s T := by

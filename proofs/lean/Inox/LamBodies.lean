@@ -52,13 +52,13 @@ auxiliary functions differ. -/
 macro "mclose" : tactic => `(tactic| (repeat' (first | rfl | (split <;> (try simp_all)))))
 
 section
-variable {O : Oracle} {qa : Question → Bool} {P : Program}
+variable {O : Oracle} {qa : Question → Bool} {P : Program} {lvl : Int}
 
 theorem construct_eval_noinv (_hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {c : Id} (h : noInvCtor cs ss c = true) {tps : List Ty}
     (A : Asm) (fuel : Int) (env : Env) (vs : List Value) :
-    fconstructA A noGraph O P fuel env c tps vs = construct_with O qa P true fuel env c tps vs := by
+    fconstructA A noGraph O P fuel env c tps vs = construct_with O qa P (.Guarded lvl) fuel env c tps vs := by
   subst hP
   unfold noInvCtor at h
   cases hc : lookup_ctor cs c with
@@ -80,17 +80,17 @@ theorem feval_eval (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {s
     {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) :
     ∀ (n : Nat) (e : Expr), ffrag cs ss n e = true → ∀ (A : Asm) (fuel : Int) (env : Env),
-      fevalA A noGraph O P fuel env e = eval_with O qa P true fuel env e
+      fevalA A noGraph O P fuel env e = eval_with O qa P (.Guarded lvl) fuel env e
   | 0, _, h, _, _, _ => by simp [ffrag] at h
   | n + 1, e, h, A, fuel, env => by
     have ih := feval_eval hO hP n
     have hb : ∀ a, ffrag cs ss n a = true → ∀ env,
-        feval_boolA A noGraph O P fuel env a = eval_bool_with O qa P true fuel env a := fun a ha env => by
+        feval_boolA A noGraph O P fuel env a = eval_bool_with O qa P (.Guarded lvl) fuel env a := fun a ha env => by
       rw [feval_boolA, eval_bool_with, ih a ha]; mclose
     have hl : ∀ (es : List Expr), (∀ a ∈ es, ffrag cs ss n a = true) → ∀ env,
-        feval_listA A noGraph O P fuel env es = eval_list_with O qa P true fuel env es ∧
-        feval_andA A noGraph O P fuel env es = eval_and_with O qa P true fuel env es ∧
-        feval_orA A noGraph O P fuel env es = eval_or_with O qa P true fuel env es := by
+        feval_listA A noGraph O P fuel env es = eval_list_with O qa P (.Guarded lvl) fuel env es ∧
+        feval_andA A noGraph O P fuel env es = eval_and_with O qa P (.Guarded lvl) fuel env es ∧
+        feval_orA A noGraph O P fuel env es = eval_or_with O qa P (.Guarded lvl) fuel env es := by
       intro es
       induction es with
       | nil => intro _ env; rw [feval_listA, eval_list_with, feval_andA, eval_and_with, feval_orA, eval_or_with]
@@ -126,7 +126,7 @@ theorem feval_eval (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {s
 `eval`, in the same environment, have the same results at the same arguments: each body is of
 `inScope` of the parameters and of the variables that it captures. -/
 theorem appSame_body (hO : O.Sound) {ps : List Param} {b b' : Expr}
-    (hb : ∀ qa n env, eval_with O qa P true n env b = eval_with O qa P true n env b')
+    (hb : ∀ qa n env, eval_with O qa P (.Guarded lvl) n env b = eval_with O qa P (.Guarded lvl) n env b')
     (hs : inScope (param_ids ps ++ capsOf ps b) b = true)
     (hs' : inScope (param_ids ps ++ capsOf ps b') b' = true)
     (hf : ∀ x ∈ capsOf ps b, occurs_free x (.Lambda ps b) = true)
@@ -199,7 +199,7 @@ theorem lookup_bound (X : List Binding) : ∀ {ids : List Id} {ws : List Value} 
     · cases h
 
 theorem eval_and_base {env : Env} {n : Int} : ∀ {es : List Expr} {v : Value},
-    eval_and_with O qa P true n env es = .Ok v → BaseV v
+    eval_and_with O qa P (.Guarded lvl) n env es = .Ok v → BaseV v
   | [], v, h => by rw [eval_and_with] at h; cases h; trivial
   | e :: rest, v, h => by
     rw [eval_and_with] at h
@@ -211,7 +211,7 @@ theorem eval_and_base {env : Env} {n : Int} : ∀ {es : List Expr} {v : Value},
     · cases h
 
 theorem eval_or_base {env : Env} {n : Int} : ∀ {es : List Expr} {v : Value},
-    eval_or_with O qa P true n env es = .Ok v → BaseV v
+    eval_or_with O qa P (.Guarded lvl) n env es = .Ok v → BaseV v
   | [], v, h => by rw [eval_or_with] at h; cases h; trivial
   | e :: rest, v, h => by
     rw [eval_or_with] at h
@@ -225,7 +225,7 @@ theorem eval_or_base {env : Env} {n : Int} : ∀ {es : List Expr} {v : Value},
 theorem ibRes_eval {ps : List Param} {ws : List Value} {cs : List Binding}
     (hws : ∀ w ∈ ws, BaseV w) (hcs : bind_all (param_ids ps) ws = .Ok cs) {X : List Binding}
     {tys : List TypeBinding} {n : Int} {e : Expr} (he : ibRes ps e = true) {v : Value}
-    (hv : eval_with O qa P true n (.Env tys (append_env cs X)) e = .Ok v) : BaseV v := by
+    (hv : eval_with O qa P (.Guarded lvl) n (.Env tys (append_env cs X)) e = .Ok v) : BaseV v := by
   cases e <;> simp only [ibRes, reduceCtorEq] at he
   case Variable x =>
     obtain ⟨w, hw, hl⟩ := lookup_bound X hcs x (by simpa using he)
@@ -239,11 +239,11 @@ theorem ibRes_eval {ps : List Param} {ws : List Value} {cs : List Binding}
     repeat' (first | (cases hv; done) | (cases hv; trivial) | split at hv)
 
 theorem have_types_baseV (hO : O.Sound) (env : Env) : ∀ {vs : List Value} {Ts : List Ty},
-    (∀ T ∈ Ts, BaseTy T) → O.have_types P env vs Ts = true → ∀ w ∈ vs, BaseV w
+    (∀ T ∈ Ts, BaseTy T) → O.have_types P lvl env vs Ts = true → ∀ w ∈ vs, BaseV w
   | [], _, _, _ => by simp
-  | _ :: _, [], _, h => by rw [hO.have_types _ _ _ _ (by wf_leaf)] at h; simp at h
+  | _ :: _, [], _, h => by rw [hO.have_types _ _ _ _ _ (by wf_leaf)] at h; simp at h
   | v :: vs, T :: Ts, hT, h => by
-    rw [hO.have_types _ _ _ _ (have_types_base_wf hO env hT)] at h
+    rw [hO.have_types _ _ _ _ _ (have_types_base_wf hO env hT)] at h
     simp only [Bool.and_eq_true] at h
     intro w hw
     rcases List.mem_cons.mp hw with rfl | hw
@@ -252,9 +252,9 @@ theorem have_types_baseV (hO : O.Sound) (env : Env) : ∀ {vs : List Value} {Ts 
 
 /-- A value of `BaseV` is extensionally equal to itself. -/
 theorem det_ext_self (hO : O.Sound) {x : Value} (hx : BaseV x) :
-    O.Det (.ext_equal P x x) true := by
+    O.Det (.ext_equal P lvl x x) true := by
   have hd := hO.det_answer (wf_ext_equal_base (O := O) (P := P) hx x)
-  have h1 : O.ext_equal P x x = true :=
+  have h1 : O.ext_equal P lvl x x = true :=
     (ext_equal_base hO hx x).2 ⟨0, (value_eq_base (fuel := 0) hO hx x).2 rfl⟩
   simp only [Oracle.answer] at hd
   rwa [h1] at hd
@@ -267,7 +267,7 @@ def lamEq (ps : List Param) (b : Expr) (ps' : List Param) (b' : Expr) : Bool :=
 /-- The oracle determines that the closures of such lambdas are equal. -/
 theorem lamEq_det (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b' : Expr}
     (h : lamEq ps b ps' b' = true) (env : Env) :
-    O.Det (.ext_equal P (.ClosureV ps b (capture env (.Lambda ps b)))
+    O.Det (.ext_equal P lvl (.ClosureV ps b (capture env (.Lambda ps b)))
       (.ClosureV ps' b' (capture env (.Lambda ps' b')))) true := by
   unfold lamEq at h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
@@ -280,7 +280,7 @@ theorem lamEq_det (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b' : Ex
       (param_types ps)) = param_types ps := by
     simp only [capture, env_types]; rw [resolve_all_base hO _ hBT, erase_all_base hBT]
   have hres : ∀ (qa : Question → Bool) ws, (∀ w ∈ ws, BaseV w) → ∀ n x,
-      apply_with O qa P true n (.ClosureV ps b (capture (.Env tys V) (.Lambda ps b))) ws = .Ok x →
+      apply_with O qa P (.Guarded lvl) n (.ClosureV ps b (capture (.Env tys V) (.Lambda ps b))) ws = .Ok x →
         BaseV x := by
     intro qa ws hws n x hx
     simp only [capture] at hx
@@ -301,11 +301,11 @@ theorem lamEq_det (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b' : Ex
   have hw := have_types_base_wf (P := .Program fs cs ss is .ExtensionalEquality ft) hO noEnv
     (vs := ws) hBT
   rw [hqa _ _ (hO.det_answer hw)]
-  cases hty : O.answer (.have_types (.Program fs cs ss is .ExtensionalEquality ft) noEnv ws
+  cases hty : O.answer (.have_types (.Program fs cs ss is .ExtensionalEquality ft) lvl noEnv ws
       (param_types ps))
   · simp
   · have hws := have_types_baseV hO noEnv hBT hty
-    by_cases hex : ∃ n x, apply_with O qa (.Program fs cs ss is .ExtensionalEquality ft) true n
+    by_cases hex : ∃ n x, apply_with O qa (.Program fs cs ss is .ExtensionalEquality ft) (.Guarded lvl) n
         (.ClosureV ps b (capture (.Env tys V) (.Lambda ps b))) ws = .Ok x
     · obtain ⟨n, x, hx⟩ := hex
       have hq := hqa _ _ (det_ext_self (P := .Program fs cs ss is .ExtensionalEquality ft) hO
@@ -333,9 +333,9 @@ theorem lamEq_truth (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b' : 
     rw [ftruthA.eq_def]; simp only [e3]
   rw [e4, ftruthA]
   simp only [e1, e2]
-  have hd' : O.Det (.ext_equal P (.ClosureV ps b (capture env (.Lambda ps b)))
+  have hd' : O.Det (.ext_equal P lvl (.ClosureV ps b (capture env (.Lambda ps b)))
       (.ClosureV ps' b' (capture env (.Lambda ps' b'))))
-      (O.ext_equal P (.ClosureV ps b (capture env (.Lambda ps b)))
+      (O.ext_equal P lvl (.ClosureV ps b (capture env (.Lambda ps b)))
         (.ClosureV ps' b' (capture env (.Lambda ps' b')))) := by
     simp only [Oracle.answer] at h1 ⊢; rw [h1]; exact hd
   rw [dite_eq_left_of_eq_true (eq_true hd')]
@@ -388,7 +388,7 @@ def stepL (cs : List Constructor) (ss : List ADTSort) (fe : Bool) (s : Step) :
 termination_by p => p.length
 
 section
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 theorem bodyRw_spec (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
@@ -519,7 +519,7 @@ def stepsPartialXL (cs : List Constructor) (ss : List ADTSort) (fns : List FunDe
   | s0 :: steps, e => stepsPartialXL cs ss fns fe Fs steps ((stepXL cs ss fns fe Fs e s0).getD e)
 
 section
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 theorem stepXL_refines (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}

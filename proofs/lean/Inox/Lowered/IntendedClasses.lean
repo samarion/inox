@@ -1027,15 +1027,15 @@ theorem kb_ba {env : Env} : ∀ {k : LK} {T : Ty}, KB k T → ∀ {v w : Value},
     Typed O Ps env v T → Typed O Ps env w T → BA k v w
   | _, _, .free h, v, w, _, _ => ba_free h v w
   | _, _, .set, v, w, ⟨hw1, ht1⟩, ⟨hw2, ht2⟩ => by
-    rw [hO.has_type _ _ _ _ hw1] at ht1
-    rw [hO.has_type _ _ _ _ hw2] at ht2
+    rw [hO.has_type _ _ _ _ _ hw1] at ht1
+    rw [hO.has_type _ _ _ _ _ hw2] at ht2
     cases v <;> simp at ht1
     cases w <;> simp at ht2
     simp only [BA]
     exact ht1.1.trans ht2.1.symm
   | _, _, .map, v, w, ⟨hw1, ht1⟩, ⟨hw2, ht2⟩ => by
-    rw [hO.has_type _ _ _ _ hw1] at ht1
-    rw [hO.has_type _ _ _ _ hw2] at ht2
+    rw [hO.has_type _ _ _ _ _ hw1] at ht1
+    rw [hO.has_type _ _ _ _ _ hw2] at ht2
     cases v <;> simp at ht1
     cases w <;> simp at ht2
     simp only [BA]
@@ -1048,8 +1048,8 @@ theorem kb_ba {env : Env} : ∀ {k : LK} {T : Ty}, KB k T → ∀ {v w : Value},
     kb_ba hk (typed_refinement hO h1).1 (typed_refinement hO h2).1
 /-- `kb_ba` of each component. -/
 theorem kbs_ba {env : Env} : ∀ {ks : List LK} {Ts : List Ty}, KBs ks Ts → ∀ {vs ws : List Value},
-    O.WF (.have_types Ps env vs Ts) → O.have_types Ps env vs Ts = true →
-    O.WF (.have_types Ps env ws Ts) → O.have_types Ps env ws Ts = true → BAs ks vs ws
+    O.WF (.have_types Ps lvl env vs Ts) → O.have_types Ps lvl env vs Ts = true →
+    O.WF (.have_types Ps lvl env ws Ts) → O.have_types Ps lvl env ws Ts = true → BAs ks vs ws
   | _, _, .nil, _, _, _, _, _, _ => by simp [BAs]
   | _, _, .cons hk hs, v :: vs, w :: ws, hw1, ht1, hw2, ht2 => by
     have hh1 := hO.wf_have_types_head hw1 ht1
@@ -1058,8 +1058,8 @@ theorem kbs_ba {env : Env} : ∀ {ks : List LK} {Ts : List Ty}, KBs ks Ts → �
     have hl2 := hO.wf_have_types_tail hw2 ht2
     have e1 := ht1
     have e2 := ht2
-    rw [hO.have_types _ _ _ _ hw1, Bool.and_eq_true] at e1
-    rw [hO.have_types _ _ _ _ hw2, Bool.and_eq_true] at e2
+    rw [hO.have_types _ _ _ _ _ hw1, Bool.and_eq_true] at e1
+    rw [hO.have_types _ _ _ _ _ hw2, Bool.and_eq_true] at e2
     exact ⟨kb_ba hk ⟨hh1, e1.1⟩ ⟨hh2, e2.1⟩, kbs_ba hs hl1 e1.2 hl2 e2.2⟩
   | _, _, .cons _ _, [], _, _, _, _, _ | _, _, .cons _ _, _ :: _, [], _, _, _, _ => by simp [BAs]
 end
@@ -1073,42 +1073,42 @@ include hO hTW
 mutual
 /-- `kb_ba`, for the true answers of an oracle of `Oracle.TypingWF`. -/
 theorem kb_baC {env : Env} : ∀ {k : LK} {T : Ty}, KB k T → ∀ {v w : Value},
-    O.has_type Ps env v T = true → O.has_type Ps env w T = true → BA k v w
+    O.has_type Ps lvl env v T = true → O.has_type Ps lvl env w T = true → BA k v w
   | _, _, .free h, v, w, _, _ => ba_free h v w
   | _, _, .set, v, w, ht1, ht2 => by
-    rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) ht1)] at ht1
-    rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) ht2)] at ht2
+    rw [(hTW.so hO).has_type _ lvl _ _ _ (hTW.wf (q := .has_type _ lvl _ _ _) ht1)] at ht1
+    rw [(hTW.so hO).has_type _ lvl _ _ _ (hTW.wf (q := .has_type _ lvl _ _ _) ht2)] at ht2
     cases v <;> simp at ht1
     cases w <;> simp at ht2
     simp only [BA]
     exact ht1.1.trans ht2.1.symm
   | _, _, .map, v, w, ht1, ht2 => by
-    rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) ht1)] at ht1
-    rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) ht2)] at ht2
+    rw [(hTW.so hO).has_type _ lvl _ _ _ (hTW.wf (q := .has_type _ lvl _ _ _) ht1)] at ht1
+    rw [(hTW.so hO).has_type _ lvl _ _ _ (hTW.wf (q := .has_type _ lvl _ _ _) ht2)] at ht2
     cases v <;> simp at ht1
     cases w <;> simp at ht2
     simp only [BA]
     exact ⟨ht1.1.1.trans ht2.1.1.symm, ht1.1.2.trans ht2.1.2.symm⟩
   | _, _, .tuple hs, v, w, ht1, ht2 => by
-    rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) ht1)] at ht1
-    rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) ht2)] at ht2
+    rw [(hTW.so hO).has_type _ lvl _ _ _ (hTW.wf (q := .has_type _ lvl _ _ _) ht1)] at ht1
+    rw [(hTW.so hO).has_type _ lvl _ _ _ (hTW.wf (q := .has_type _ lvl _ _ _) ht2)] at ht2
     cases v <;> simp at ht1
     cases w <;> simp at ht2
     simpa [BA] using kbs_baC hs ht1 ht2
   | _, _, .ref hk, v, w, ht1, ht2 => by
-    rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) ht1),
+    rw [(hTW.so hO).has_type _ lvl _ _ _ (hTW.wf (q := .has_type _ lvl _ _ _) ht1),
       Bool.and_eq_true] at ht1
-    rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) ht2),
+    rw [(hTW.so hO).has_type _ lvl _ _ _ (hTW.wf (q := .has_type _ lvl _ _ _) ht2),
       Bool.and_eq_true] at ht2
     exact kb_baC hk ht1.1 ht2.1
 /-- `kb_baC` of each component. -/
 theorem kbs_baC {env : Env} : ∀ {ks : List LK} {Ts : List Ty}, KBs ks Ts → ∀ {vs ws : List Value},
-    O.have_types Ps env vs Ts = true → O.have_types Ps env ws Ts = true → BAs ks vs ws
+    O.have_types Ps lvl env vs Ts = true → O.have_types Ps lvl env ws Ts = true → BAs ks vs ws
   | _, _, .nil, _, _, _, _ => by simp [BAs]
   | _, _, .cons hk hs, v :: vs, w :: ws, ht1, ht2 => by
-    rw [(hTW.so hO).have_types _ _ _ _ (hTW.wf (q := .have_types _ _ _ _) ht1),
+    rw [(hTW.so hO).have_types _ lvl _ _ _ (hTW.wf (q := .have_types _ lvl _ _ _) ht1),
       Bool.and_eq_true] at ht1
-    rw [(hTW.so hO).have_types _ _ _ _ (hTW.wf (q := .have_types _ _ _ _) ht2),
+    rw [(hTW.so hO).have_types _ lvl _ _ _ (hTW.wf (q := .have_types _ lvl _ _ _) ht2),
       Bool.and_eq_true] at ht2
     exact ⟨kb_baC hk ht1.1 ht2.1, kbs_baC hs ht1.2 ht2.2⟩
   | _, _, .cons _ _, [], _, _, _ | _, _, .cons _ _, _ :: _, [], _, _ => by simp [BAs]
@@ -1153,7 +1153,7 @@ theorem hApp_classes {G : Graph} (hO : O.Sound) (hR : O.Respects) (hTW : O.Typin
     ∀ g ks k, S.apps g = some (ks, k) → ∀ w, TypedCd O Ps env Tg g w →
       ∀ j B, classCodes j = some B → B w →
       ∀ vs vs', Has S.kinds (TypedCd O Ps env Tg) (.tuple ks) (.TupleV vs) →
-        (∃ As U, Tg g = some (.FunctionType As U) ∧ O.have_types Ps env vs As = true) →
+        (∃ As U, Tg g = some (.FunctionType As U) ∧ O.have_types Ps lvl env vs As = true) →
         VKs S.ctors classCodes ks vs vs' →
         ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r →
           Has S.kinds (TypedCd O Ps env Tg) k r ∧ ∃ r', VK S.ctors classCodes k r r' ∧

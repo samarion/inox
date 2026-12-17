@@ -32,13 +32,13 @@ constraint of the input hold in the semantics, as the oracle answers `holds` (wh
 is well-founded), and whose constraints the evaluator of the proofs decides. -/
 def DecidedSolution (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
   List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
-      O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = false) ∨
-      (O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = true)) vs
+      O.has_type R.program lvl (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = false) ∨
+      (O.has_type R.program lvl (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = true)) vs
     (R.vars.map fun p => R.tyOf p.1 p.2) ∧
     List.Forall₂ (fun v T => FieldFns O R T v) vs (R.vars.map Prod.snd) ∧
     ∃ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs ∧
-      ∀ q ∈ R.query, O.WFC (.holds R.program (Env.Env [] bs) q) ∧
-        O.holds R.program (Env.Env [] bs) q = true ∧
+      ∀ q ∈ R.query, O.WFC (.holds R.program lvl (Env.Env [] bs) q) ∧
+        O.holds R.program lvl (Env.Env [] bs) q = true ∧
         ∃ n r, ftruth noGraph O R.program n (Env.Env [] bs) q = .Ok r
 
 /-- The solutions of the input are the solutions of the semantics whose constraints the

@@ -22,7 +22,7 @@ def mkClo (h : Id) (ps : List Param) (j : Int) : Value :=
     (.Env [] [])
 
 section Eval
-variable {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program} {n : Int}
+variable {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program} {lvl : Int} {n : Int}
 
 theorem bind_all_ok' : ∀ {ids : List Id} {vs : List Value}, ids.length = vs.length →
     ∃ bs, bind_all ids vs = .Ok bs

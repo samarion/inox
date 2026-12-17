@@ -71,7 +71,7 @@ theorem Asm.Le.trans {A B C : Asm} (h : A.Le B) (h' : B.Le C) : A.Le C :=
 mutual
 /-- The oracle's answers to `ext_equal` of `a` and each element of `xs` are determined. -/
 def ExtMemDet (O : Oracle) (P : Program) (xs : List Value) (a : Value) : Prop :=
-  ∀ x ∈ xs, O.Det (.ext_equal P a x) (O.ext_equal P a x)
+  ∀ x ∈ xs, O.Det (.ext_equal P lvl a x) (O.ext_equal P lvl a x)
 
 /-- The oracle's answers to `ext_equal` of each element of `xs` and each element of `ys` are
 determined. -/
@@ -1400,8 +1400,8 @@ def ftruthA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env :
     | Result.Ok a =>
       (match (fevalA A G O P fuel env rhs) with
       | Result.Ok b =>
-        (if _h : O.Det (.ext_equal P a b) (O.ext_equal P a b) then
-          Result.Ok (O.ext_equal P a b)
+        (if _h : O.Det (.ext_equal P lvl a b) (O.ext_equal P lvl a b) then
+          Result.Ok (O.ext_equal P lvl a b)
         else
           Result.OutOfFuel)
       | Result.Stuck => Result.Stuck
@@ -1414,7 +1414,7 @@ def ftruthA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env :
       (match (fevalA A G O P fuel env set) with
       | Result.Ok (Value.SetV _ xs) =>
         (if _h : ExtMemDet O P xs a then
-          Result.Ok (ext_member O P xs a)
+          Result.Ok (ext_member O P lvl xs a)
         else
           Result.OutOfFuel)
       | Result.Ok _ => Result.Stuck
@@ -1428,7 +1428,7 @@ def ftruthA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env :
       (match (fevalA A G O P fuel env rhs) with
       | Result.Ok (Value.SetV _ ys) =>
         (if _h : ExtSubDet O P xs ys then
-          Result.Ok (ext_subset O P xs ys)
+          Result.Ok (ext_subset O P lvl xs ys)
         else
           Result.OutOfFuel)
       | Result.Ok _ => Result.Stuck
@@ -1524,10 +1524,10 @@ def asmD (G : Graph) (O : Oracle) (P : Program) : Depth → Asm
   | .node g => fun env0 ps b =>
     let env := capture env0 (.Forall ps b)
     let penv := capture env0 (.Forall ps (.BooleanLiteral true))
-    if ∃ vs, O.WFC (.params_have_types P penv vs ps) ∧ O.params_have_types P penv vs ps = true ∧
+    if ∃ vs, O.WFC (.params_have_types P lvl penv vs ps) ∧ O.params_have_types P lvl penv vs ps = true ∧
         ∃ m, ftinstanceA (asmD G O P (g env ps b vs)) G O P m env ps vs b = .Ok false then
       some false
-    else if ∀ vs, (O.WFC (.params_have_types P penv vs ps) → O.params_have_types P penv vs ps = true) →
+    else if ∀ vs, (O.WFC (.params_have_types P lvl penv vs ps) → O.params_have_types P lvl penv vs ps = true) →
         ∃ m, ftinstanceA (asmD G O P (g env ps b vs)) G O P m env ps vs b = .Ok true then
       some true
     else none

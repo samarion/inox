@@ -102,7 +102,7 @@ def failOr (D : List Data) (S : List Sig) (call : Id → List SmtTerm → Option
 end
 
 section Spec
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
   {call app : Id → List SmtTerm → Option SmtTerm} {Γ : List (Id × Ty)} {env : Env} {M : SmtModel}
 
 /-- The expression `e` has a value in `env`, with some fuel. -/

@@ -108,7 +108,7 @@ theorem lookup_fun_mem {fs : List FunDef} {f : Id} {fd : FunDef} (h : lookup_fun
     · exact List.mem_cons_of_mem _ (ih h)
 
 section
-variable {O : Oracle} {P : Program} {n m : Int} {g : Bool}
+variable {O : Oracle} {P : Program} {lvl : Int} {n m : Int} {g : Guard}
 
 theorem le_bool {env : Env} {e : Expr} (h : Le (eval O P g n env e) (eval O P g m env e)) :
     Le (eval_bool O P g n env e) (eval_bool O P g m env e) := by
@@ -291,7 +291,7 @@ theorem sizeOf_mem_lt {α : Type} [SizeOf α] {x : α} {xs : List α} (h : x ∈
 /-- The equality of values is monotone in the fuel where calls are. -/
 theorem le_value_eq (hO : O.Sound)
     (hcall : ∀ c f, sort_equality P c = some f →
-      ∀ tps tenv vs, Le (call O P false n f tps tenv vs) (call O P false m f tps tenv vs)) :
+      ∀ tps tenv vs, Le (call O P .Unguarded n f tps tenv vs) (call O P .Unguarded m f tps tenv vs)) :
     ∀ N : Nat, ∀ a b : Value, sizeOf a < N → sizeOf b < N → VeLe O P n m a b
   | 0, _, _, h, _ => absurd h (Nat.not_lt_zero _)
   | N + 1, a, b, hs, hs' => by
@@ -392,7 +392,7 @@ theorem le_value_eq (hO : O.Sound)
 
 /-- `le_value_eq` of all values. -/
 theorem le_value_eq' (hO : O.Sound)
-    (hcall : ∀ f tps tenv vs, Le (call O P false n f tps tenv vs) (call O P false m f tps tenv vs))
+    (hcall : ∀ f tps tenv vs, Le (call O P .Unguarded n f tps tenv vs) (call O P .Unguarded m f tps tenv vs))
     (a b : Value) : VeLe O P n m a b :=
   le_value_eq hO (fun _ _ _ => hcall _) (sizeOf a + sizeOf b + 1) a b (by omega) (by omega)
 
@@ -597,7 +597,7 @@ end
 theorem frag_mono (hO : O.Sound)
     (hcall : ∀ g f tps tenv vs, Le (call O P g n f tps tenv vs) (call O P g m f tps tenv vs))
     {e : Expr} (he : Frag e) : ∀ env, Le (eval O P g n env e) (eval O P g m env e) := by
-  have hve := le_value_eq' hO (hcall false)
+  have hve := le_value_eq' hO (hcall .Unguarded)
   induction he with
   | assume _ _ ihp ihb =>
     intro env; rw [eval, eval]; le_step (le_bool (ihp env)); split

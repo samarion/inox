@@ -259,7 +259,7 @@ theorem distinct_of_eq {O : Oracle} (hO : O.Sound) {P : Program} :
     · simp [hx]
 
 section Sem
-variable {O : Oracle} (hO : O.Sound) {P : Program} (hne : ∀ c, sort_equality P c = none)
+variable {O : Oracle} (hO : O.Sound) {P : Program} {lvl : Int} (hne : ∀ c, sort_equality P c = none)
 include hO hne
 
 theorem set_contains_eq {w : Value} (hw : KeyV e w) :
@@ -367,13 +367,13 @@ theorem mergeCall_eval {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env 
   rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hGh]
 
 theorem pht_single {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {x : Id} {T : Ty}
-    (hw : ∀ w, O.WF (.has_type P env w T)) (vs : List Value) :
-    O.params_have_types P env vs [.Param x T] = true ↔
-      ∃ w, vs = [w] ∧ O.has_type P env w T = true := by
+    (hw : ∀ w, O.WF (.has_type P lvl env w T)) (vs : List Value) :
+    O.params_have_types P lvl env vs [.Param x T] = true ↔
+      ∃ w, vs = [w] ∧ O.has_type P lvl env w T = true := by
   match vs with
-  | [] => rw [hO.params_have_types _ _ _ _ (by wf_leaf)]; simp
+  | [] => rw [hO.params_have_types _ _ _ _ _ (by wf_leaf)]; simp
   | w :: rest =>
-    rw [hO.params_have_types _ _ _ _
+    rw [hO.params_have_types _ _ _ _ _
       (wf_params_cons (hO.det_answer (hw w)) fun _ => by cases rest <;> wf_leaf)]
     cases rest <;> simp (disch := wf_leaf) [hO.params_have_types]
 
@@ -421,7 +421,7 @@ theorem wf_key {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : List Constr
       ∃ y, ps = [.Param y .IntegerType])
     (hss : ∀ t x, lookup_sort ss t = .Ok x → ∃ t', x = .Sort t' [] none none)
     (env : Env) (w : Value) :
-    O.WF (.has_type (.Program fns cs ss is eqs ft) env w (.ADTType k [])) := by
+    O.WF (.has_type (.Program fns cs ss is eqs ft) lvl env w (.ADTType k [])) := by
   cases w
   case ADTV c tps vs =>
     refine wf_adt fun c1 s2 fields s3 tparams inv eqf hl hs hk _ => ?_
@@ -429,7 +429,7 @@ theorem wf_key {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : List Constr
     obtain ⟨y, rfl⟩ := hcs c c1 fields hl
     obtain ⟨t', hx⟩ := hss _ _ hs
     cases hx
-    have hw : O.WF (.params_have_types (.Program fns cs ss is eqs ft)
+    have hw : O.WF (.params_have_types (.Program fns cs ss is eqs ft) lvl
         (.Env (bind_types [] [] (env_types env)) []) vs [.Param y .IntegerType]) := by
       cases vs with
       | nil => wf_leaf
@@ -445,11 +445,11 @@ theorem keyV_of_has_type {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : L
       ∃ y, ps = [.Param y .IntegerType])
     (hss : ∀ t x, lookup_sort ss t = .Ok x → ∃ t', x = .Sort t' [] none none)
     (env : Env) (w : Value)
-    (h : O.has_type (.Program fns cs ss is eqs ft) env w (.ADTType k []) = true) :
+    (h : O.has_type (.Program fns cs ss is eqs ft) lvl env w (.ADTType k []) = true) :
     ∃ c tps i, w = .ADTV c tps [.IntV i] := by
-  have hw : O.WF (.has_type (.Program fns cs ss is eqs ft) env w (.ADTType k [])) :=
+  have hw : O.WF (.has_type (.Program fns cs ss is eqs ft) lvl env w (.ADTType k [])) :=
     wf_key hO hcs hss env w
-  rw [hO.has_type _ _ _ _ hw] at h
+  rw [hO.has_type _ _ _ _ _ hw] at h
   cases w with
   | ADTV c tps vs =>
     simp only at h
@@ -460,7 +460,7 @@ theorem keyV_of_has_type {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : L
         obtain ⟨⟨rfl, -⟩, hp, -⟩ := h
         obtain ⟨y, rfl⟩ := hcs c c0 fs hl
         obtain ⟨u, rfl, hu⟩ := (pht_single hO (fun _ => by wf_leaf) vs).mp hp
-        rw [hO.has_type _ _ _ _ (by wf_leaf)] at hu
+        rw [hO.has_type _ _ _ _ _ (by wf_leaf)] at hu
         cases u <;> simp at hu
         exact ⟨_, _, _, rfl⟩
       · cases h
@@ -520,7 +520,7 @@ theorem wf_mergeKey {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : List C
     {T : Ty} {kk : EK} (hmk : MergeKeyP cs T kk)
     (hss : ∀ t x, lookup_sort ss t = .Ok x → ∃ t', x = .Sort t' [] none none)
     (env : Env) (w : Value) :
-    O.WF (.has_type (.Program fns cs ss is eqs ft) env w T) := by
+    O.WF (.has_type (.Program fns cs ss is eqs ft) lvl env w T) := by
   cases T with
   | IntegerType => wf_leaf
   | BooleanType => wf_leaf
@@ -542,7 +542,7 @@ theorem keyV_of_has_type_mergeKey {O : Oracle} (hO : O.Sound) {fns : List FunDef
     (hmk : MergeKeyP cs T kk)
     (hss : ∀ t x, lookup_sort ss t = .Ok x → ∃ t', x = .Sort t' [] none none)
     (env : Env) (w : Value)
-    (h : O.has_type (.Program fns cs ss is eqs ft) env w T = true) :
+    (h : O.has_type (.Program fns cs ss is eqs ft) lvl env w T = true) :
     KeyV kk w := by
   cases T with
   | IntegerType =>
@@ -550,7 +550,7 @@ theorem keyV_of_has_type_mergeKey {O : Oracle} (hO : O.Sound) {fns : List FunDef
     | prim p =>
       cases p with
       | int =>
-        rw [hO.has_type _ _ _ _ (by wf_leaf)] at h
+        rw [hO.has_type _ _ _ _ _ (by wf_leaf)] at h
         cases w <;> simp [prim_has_type] at h
         exact ⟨_, rfl⟩
       | _ => simp [MergeKeyP] at hmk
@@ -560,7 +560,7 @@ theorem keyV_of_has_type_mergeKey {O : Oracle} (hO : O.Sound) {fns : List FunDef
     | prim p =>
       cases p with
       | bool =>
-        rw [hO.has_type _ _ _ _ (by wf_leaf)] at h
+        rw [hO.has_type _ _ _ _ _ (by wf_leaf)] at h
         cases w <;> simp [prim_has_type] at h
         exact ⟨_, rfl⟩
       | _ => simp [MergeKeyP] at hmk
@@ -570,7 +570,7 @@ theorem keyV_of_has_type_mergeKey {O : Oracle} (hO : O.Sound) {fns : List FunDef
     | prim p =>
       cases p with
       | real =>
-        rw [hO.has_type _ _ _ _ (by wf_leaf)] at h
+        rw [hO.has_type _ _ _ _ _ (by wf_leaf)] at h
         cases w <;> simp [prim_has_type] at h
         exact ⟨_, _, rfl⟩
       | _ => simp [MergeKeyP] at hmk
@@ -581,7 +581,7 @@ theorem keyV_of_has_type_mergeKey {O : Oracle} (hO : O.Sound) {fns : List FunDef
       cases p with
       | bv s' wd' =>
         obtain ⟨rfl, rfl⟩ := hmk
-        rw [hO.has_type _ _ _ _ (by wf_leaf)] at h
+        rw [hO.has_type _ _ _ _ _ (by wf_leaf)] at h
         cases w <;> simp [prim_has_type] at h
         obtain ⟨⟨rfl, rfl⟩, -⟩ := h
         exact ⟨_, rfl⟩
@@ -606,8 +606,8 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O
     (hGc : G c = some gc) {cv : Value} (hcv : gc [] = .Ok cv)
     (hx1 : x ≠ p1) (hx2 : x ≠ p2) (hx3 : x ≠ p3) (h12 : p1 ≠ p2) (h13 : p1 ≠ p3)
     (h23 : p2 ≠ p3)
-    (hT : ∀ env w, O.has_type P env w T = true → KeyV kk w)
-    (hWT : ∀ env w, O.WF (.has_type P env w T)) :
+    (hT : ∀ env w, O.has_type P lvl env w T = true → KeyV kk w)
+    (hWT : ∀ env w, O.WF (.has_type P lvl env w T)) :
     MergeOk G O P g kk := by
   intro w ks m1 m2 r hkk hwk hks hm1 hm2 f0 hr fuel hf tps tenv
   obtain ⟨_, _, A, ks0, kl, rfl, hkl⟩ := hks
@@ -645,7 +645,7 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O
       (by omega) hGh hGc hcv (l0 vars) (l1 vars) (l2 vars)]
     rfl
   -- each instance of the quantifier is true
-  have hinst : ∀ u (E : Env), O.has_type P E u T = true →
+  have hinst : ∀ u (E : Env), O.has_type P lvl E u T = true →
       finstance G O P (fuel - 1) (.Env (bind_types [] tps tenv) [.Binding p1 (.SetV A kl),
         .Binding p2 (.MapV A1 B1 xs d1), .Binding p3 (.MapV kt vt ys d2)]) [.Param x T] [u]
         (.Equals (.MapApply (mergeCall h c p1 p2 p3) (.Variable x))
@@ -694,7 +694,7 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O
         key_eq hO hne hv2 hv2]
       simp
   -- the quantifier is true, and the body is the result of the call
-  have hq : ∀ E vs, O.params_have_types P E vs [.Param x T] = true →
+  have hq : ∀ E vs, O.params_have_types P lvl E vs [.Param x T] = true →
       finstance G O P (fuel - 1) (.Env (bind_types [] tps tenv) [.Binding p1 (.SetV A kl),
         .Binding p2 (.MapV A1 B1 xs d1), .Binding p3 (.MapV kt vt ys d2)]) [.Param x T] vs
         (.Equals (.MapApply (mergeCall h c p1 p2 p3) (.Variable x))
@@ -704,7 +704,7 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O
     intro E vs hvs
     obtain ⟨u, rfl, hu⟩ := (pht_single hO (fun w => hWT _ w) vs).mp hvs
     exact hinst u E hu
-  have hw : ∀ E vs, O.WF (.params_have_types P E vs [.Param x T]) := fun _ vs => by
+  have hw : ∀ E vs, O.WF (.params_have_types P lvl E vs [.Param x T]) := fun _ vs => by
     cases vs with
     | nil => wf_leaf
     | cons v rest =>

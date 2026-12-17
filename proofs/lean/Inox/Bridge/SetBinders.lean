@@ -81,55 +81,55 @@ def NodupV (D : List Data) : Value → Prop
 /-! ## Well-foundedness -/
 
 section WF
-variable {O : Oracle} {P : Program} {env : Env}
+variable {O : Oracle} {P : Program} {lvl : Int} {env : Env}
 
-theorem wf_all_have_type {t : Ty} (h : ∀ v, O.WF (.has_type P env v t)) :
-    ∀ xs, O.WF (.all_have_type P env xs t)
+theorem wf_all_have_type {t : Ty} (h : ∀ v, O.WF (.has_type P lvl env v t)) :
+    ∀ xs, O.WF (.all_have_type P lvl env xs t)
   | [] => by wf_leaf
   | v :: xs => by wf_of [h v, wf_all_have_type h xs]
 
-theorem wf_has_type_set {A : Ty} (h : ∀ xs, O.WF (.all_have_type P env xs A)) (v : Value) :
-    O.WF (.has_type P env v (.SetType A)) := by
+theorem wf_has_type_set {A : Ty} (h : ∀ xs, O.WF (.all_have_type P lvl env xs A)) (v : Value) :
+    O.WF (.has_type P lvl env v (.SetType A)) := by
   cases v
   case SetV B xs => wf_of [h xs]
   all_goals wf_leaf
 
 theorem wf_set_all (hO : O.Sound) {A B : Ty} {xs : List Value}
-    (hw : O.WF (.has_type P env (.SetV B xs) (.SetType A)))
-    (h : O.has_type P env (.SetV B xs) (.SetType A) = true) :
-    O.WF (.all_have_type P env xs A) := by
+    (hw : O.WF (.has_type P lvl env (.SetV B xs) (.SetType A)))
+    (h : O.has_type P lvl env (.SetV B xs) (.SetType A) = true) :
+    O.WF (.all_have_type P lvl env xs A) := by
   have h' := h
-  rw [hO.has_type _ _ _ _ hw] at h'
+  rw [hO.has_type _ _ _ _ _ hw] at h'
   simp only [Bool.and_eq_true] at h'
   exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1, h'.2.1, h'.2.2, h])
 
 theorem wf_all_cons (hO : O.Sound) {t : Ty} {v : Value} {xs : List Value}
-    (hw : O.WF (.all_have_type P env (v :: xs) t)) (h : O.all_have_type P env (v :: xs) t = true) :
-    O.WF (.has_type P env v t) ∧ O.WF (.all_have_type P env xs t) := by
+    (hw : O.WF (.all_have_type P lvl env (v :: xs) t)) (h : O.all_have_type P lvl env (v :: xs) t = true) :
+    O.WF (.has_type P lvl env v t) ∧ O.WF (.all_have_type P lvl env xs t) := by
   have h' := h
-  rw [hO.all_have_type _ _ _ _ hw, Bool.and_eq_true] at h'
+  rw [hO.all_have_type _ _ _ _ _ hw, Bool.and_eq_true] at h'
   exact ⟨hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1, h'.2, h]),
     hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1, h'.2, h])⟩
 
 /-- The elements of a list that the program gives a type, where that is well-founded, have it,
 well-foundedly. -/
 theorem all_have_type_mem_w (hO : O.Sound) {t : Ty} :
-    ∀ {xs : List Value}, O.WF (.all_have_type P env xs t) → O.all_have_type P env xs t = true →
-      ∀ x ∈ xs, O.WF (.has_type P env x t) ∧ O.has_type P env x t = true
+    ∀ {xs : List Value}, O.WF (.all_have_type P lvl env xs t) → O.all_have_type P lvl env xs t = true →
+      ∀ x ∈ xs, O.WF (.has_type P lvl env x t) ∧ O.has_type P lvl env x t = true
   | [], _, _, _, hx => nomatch hx
   | v :: xs, hw, h, x, hx => by
     obtain ⟨hw1, hw2⟩ := wf_all_cons hO hw h
     have h' := h
-    rw [hO.all_have_type _ _ _ _ hw, Bool.and_eq_true] at h'
+    rw [hO.all_have_type _ _ _ _ _ hw, Bool.and_eq_true] at h'
     rcases List.mem_cons.mp hx with rfl | hx
     · exact ⟨hw1, h'.1⟩
     · exact all_have_type_mem_w hO hw2 h'.2 x hx
 
-theorem all_have_type_iff (hO : O.Sound) {t : Ty} (hw : ∀ v, O.WF (.has_type P env v t)) :
-    ∀ xs, O.all_have_type P env xs t = true ↔ ∀ x ∈ xs, O.has_type P env x t = true
-  | [] => by rw [hO.all_have_type _ _ _ _ (wf_all_have_type hw [])]; simp
+theorem all_have_type_iff (hO : O.Sound) {t : Ty} (hw : ∀ v, O.WF (.has_type P lvl env v t)) :
+    ∀ xs, O.all_have_type P lvl env xs t = true ↔ ∀ x ∈ xs, O.has_type P lvl env x t = true
+  | [] => by rw [hO.all_have_type _ _ _ _ _ (wf_all_have_type hw [])]; simp
   | v :: xs => by
-    rw [hO.all_have_type _ _ _ _ (wf_all_have_type hw _), Bool.and_eq_true,
+    rw [hO.all_have_type _ _ _ _ _ (wf_all_have_type hw _), Bool.and_eq_true,
       all_have_type_iff hO hw xs]
     simp
 
@@ -138,7 +138,7 @@ end WF
 /-! ## Sets of values of base types -/
 
 section Agree
-variable {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 theorem eqTy_base {A : Ty} (hE : SetEl D A) (hb : QBaseTy D A) : EqTy D A := by
   rcases hE with h | h
@@ -161,14 +161,14 @@ where it is a value of the type for the bridge whose elements' SMT values are di
 theorem has_type_set_iff (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
     (hpl : ProgPlain D P) {A : Ty} (hT : FragTy D (.SetType A)) (hb : QBaseTy D A) (env : Env)
     (u : Value) :
-    O.has_type P env u (.SetType A) = true ↔ HasV D u (.SetType A) ∧ NodupV D u := by
-  have hwA : ∀ v, O.WF (.has_type P env v A) := has_type_wf_base hD hPD hpl hT.1 hb
-  rw [hO.has_type _ _ _ _ (wf_has_type_set (wf_all_have_type hwA) u)]
+    O.has_type P lvl env u (.SetType A) = true ↔ HasV D u (.SetType A) ∧ NodupV D u := by
+  have hwA : ∀ v, O.WF (.has_type P lvl env v A) := has_type_wf_base hD hPD hpl hT.1 hb
+  rw [hO.has_type _ _ _ _ _ (wf_has_type_set (wf_all_have_type hwA) u)]
   cases u
   case SetV B xs =>
     simp only [Bool.and_eq_true, decide_eq_true_eq]
     rw [resolve_frag hO _ A hT.1, erase_frag hT.1, all_have_type_iff hO hwA xs]
-    have hiff : (∀ x ∈ xs, O.has_type P env x A = true) ↔ ∀ x ∈ xs, HasV D x A :=
+    have hiff : (∀ x ∈ xs, O.has_type P lvl env x A = true) ↔ ∀ x ∈ xs, HasV D x A :=
       ⟨fun h x hx => hasV_of_has_type_base hO hD hPD hpl hT.1 hb (h x hx),
         fun h x hx => has_type_of_hasV_base hO hD hPD hpl hT.1 hb (h x hx) env⟩
     rw [hiff]
@@ -215,7 +215,7 @@ theorem value_of_typeof_set (hD : DataOk D) {A : Ty} (hT : FragTy D (.SetType A)
 /-- The typing of values of the type of the parameter of a quantifier is well-founded. -/
 theorem qbinder_wf (hD : DataOk D) (hPD : ProgData D P) (hpl : ProgPlain D P)
     {env : Env} {x : Id} {T : Ty} (hB : QBinder D S x T) (u : Value) :
-    O.WF (.has_type P env u T) := by
+    O.WF (.has_type P lvl env u T) := by
   rcases hB.data with hb | ⟨A, rfl, hb⟩
   · exact has_type_wf_base hD hPD hpl hB.ty hb u
   · exact wf_has_type_set (wf_all_have_type (has_type_wf_base hD hPD hpl hB.ty.1 hb)) u
@@ -225,7 +225,7 @@ environment, where it is a value of the type for the bridge whose elements' SMT 
 set, are distinct. -/
 theorem has_type_iff (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) (hpl : ProgPlain D P)
     {x : Id} {T : Ty} (hB : QBinder D S x T) (env : Env) (u : Value) :
-    O.has_type P env u T = true ↔ HasV D u T ∧ NodupV D u := by
+    O.has_type P lvl env u T = true ↔ HasV D u T ∧ NodupV D u := by
   rcases hB.data with hb | ⟨A, rfl, hb⟩
   · exact ⟨fun h => let hv := hasV_of_has_type_base hO hD hPD hpl hB.ty hb h; ⟨hv, nodupV_base hb hv⟩,
       fun h => has_type_of_hasV_base hO hD hPD hpl hB.ty hb h.1 env⟩
@@ -233,36 +233,36 @@ theorem has_type_iff (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) (hpl : 
 
 theorem hasV_of_has_type (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
     (hpl : ProgPlain D P) {env : Env} {x : Id} {T : Ty} (hB : QBinder D S x T) {u : Value}
-    (h : O.has_type P env u T = true) : HasV D u T :=
+    (h : O.has_type P lvl env u T = true) : HasV D u T :=
   ((has_type_iff hO hD hPD hpl hB env u).mp h).1
 
 /-- The value of Inox of the type of the parameter of a quantifier that the program gives it, in
 datatypes whose fields may be refined, is a value of the type for the bridge. -/
 theorem hasV_of_has_type_w (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
     {env : Env} {x : Id} {T : Ty} (hB : QBinder D S x T) {u : Value}
-    (hw : O.WF (.has_type P env u T)) (h : O.has_type P env u T = true) : HasV D u T := by
+    (hw : O.WF (.has_type P lvl env u T)) (h : O.has_type P lvl env u T = true) : HasV D u T := by
   rcases hB.data with hb | ⟨A, rfl, hb⟩
   · exact hasV_of_has_type_w_base hO hD hPD hB.ty hb hw h
   · cases u
     case SetV B xs =>
       have hwA := wf_set_all hO hw h
       have h' := h
-      rw [hO.has_type _ _ _ _ hw] at h'
+      rw [hO.has_type _ _ _ _ _ hw] at h'
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h'
       rw [resolve_frag hO _ A hB.ty.1, erase_frag hB.ty.1] at h'
       have hall := all_have_type_mem_w hO hwA h'.2.1
       exact hasV_set_of' h'.1 hB.ty.1 hB.ty.2 fun x hx =>
         hasV_of_has_type_w_base hO hD hPD hB.ty.1 hb (hall x hx).1 (hall x hx).2
-    all_goals (rw [hO.has_type _ _ _ _ hw] at h; simp at h)
+    all_goals (rw [hO.has_type _ _ _ _ _ hw] at h; simp at h)
 
 /-- The elements of a list that the program gives a type have it, for an oracle of
 `Oracle.TypingWF`. -/
 theorem all_have_type_memC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {t : Ty} :
-    ∀ {xs : List Value}, O.all_have_type P env xs t = true →
-      ∀ x ∈ xs, O.has_type P env x t = true
+    ∀ {xs : List Value}, O.all_have_type P lvl env xs t = true →
+      ∀ x ∈ xs, O.has_type P lvl env x t = true
   | [], _, _, hx => nomatch hx
   | v :: xs, h, x, hx => by
-    rw [(hTW.so hO).all_have_type _ _ _ _ (hTW.wf (q := .all_have_type _ _ _ _) h),
+    rw [(hTW.so hO).all_have_type _ lvl _ _ _ (hTW.wf (q := .all_have_type _ lvl _ _ _) h),
       Bool.and_eq_true] at h
     rcases List.mem_cons.mp hx with rfl | hx
     · exact h.1
@@ -271,19 +271,19 @@ theorem all_have_type_memC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {
 /-- `hasV_of_has_type_w`, for an oracle of `Oracle.TypingWF`. -/
 theorem hasV_of_has_typeC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
     (hPD : ProgData D P) {env : Env} {x : Id} {T : Ty} (hB : QBinder D S x T) {u : Value}
-    (h : O.has_type P env u T = true) : HasV D u T := by
+    (h : O.has_type P lvl env u T = true) : HasV D u T := by
   rcases hB.data with hb | ⟨A, rfl, hb⟩
   · exact hasV_of_has_type_w_baseC hO hTW hD hPD hB.ty hb h
   · cases u
     case SetV B xs =>
       have h' := h
-      rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) h)] at h'
+      rw [(hTW.so hO).has_type _ lvl _ _ _ (hTW.wf (q := .has_type _ lvl _ _ _) h)] at h'
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h'
       rw [resolve_frag hO _ A hB.ty.1, erase_frag hB.ty.1] at h'
       have hall := all_have_type_memC hO hTW h'.2.1
       exact hasV_set_of' h'.1 hB.ty.1 hB.ty.2 fun x hx =>
         hasV_of_has_type_w_baseC hO hTW hD hPD hB.ty.1 hb (hall x hx)
-    all_goals (rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; simp at h)
+    all_goals (rw [hO.has_type _ _ _ _ _ (by wf_leaf)] at h; simp at h)
 
 /-- A canonical value of Logos of the sort of the type of the parameter of a quantifier is that of
 a value of Inox of its type, which the program gives the type. -/

@@ -239,7 +239,7 @@ theorem pTy_simple {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : pTy Γ e = so
   all_goals (first | (cases h; rfl) | (split at h <;> cases h <;> rfl))
 
 section Eval
-variable {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program} {n : Int}
+variable {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program} {lvl : Int} {n : Int}
 
 /-- The semantics gives a pure expression the value that `pv` gives it, where the variables have
 the values of `ρ`. -/

@@ -116,8 +116,8 @@ def AsmRespects (A1 A2 : Asm) : Prop :=
 
 /-- The oracle determines the extensional equality of equivalent values alike. -/
 structure ExtRespects (O : Oracle) (P : Program) : Prop where
-  ext_equal : ∀ a a' b b', EV a a' → EV b b' → O.Det (.ext_equal P a b) (O.ext_equal P a b) →
-    O.Det (.ext_equal P a' b') (O.ext_equal P a' b') ∧ O.ext_equal P a' b' = O.ext_equal P a b
+  ext_equal : ∀ a a' b b', EV a a' → EV b b' → O.Det (.ext_equal P lvl a b) (O.ext_equal P lvl a b) →
+    O.Det (.ext_equal P lvl a' b') (O.ext_equal P lvl a' b') ∧ O.ext_equal P lvl a' b' = O.ext_equal P lvl a b
 
 /-- The oracle decides the types of the parameters of matching quantifiers alike, in
 environments that give equivalent values to the variables that the match pairs. -/
@@ -125,12 +125,12 @@ def TypesRespect (O : Oracle) (P : Program) : Prop :=
   ∀ (penv1 penv2 : Env) (ps qs : List Param) (vs : List Value),
     EV (.PropV (.Forall ps (.BooleanLiteral true)) penv1)
       (.PropV (.Forall qs (.BooleanLiteral true)) penv2) →
-    (O.WF (.params_have_types P penv1 vs ps) → O.WF (.params_have_types P penv2 vs qs)) ∧
-      O.params_have_types P penv1 vs ps = O.params_have_types P penv2 vs qs
+    (O.WF (.params_have_types P lvl penv1 vs ps) → O.WF (.params_have_types P lvl penv2 vs qs)) ∧
+      O.params_have_types P lvl penv1 vs ps = O.params_have_types P lvl penv2 vs qs
 
 theorem ext_mem_rl {O : Oracle} {P : Program} (hX : ExtRespects O P) {a a' : Value}
     (ha : EV a a') : ∀ xs ys, EVs xs ys → ExtMemDet O P xs a →
-      ExtMemDet O P ys a' ∧ ext_member O P ys a' = ext_member O P xs a
+      ExtMemDet O P ys a' ∧ ext_member O P lvl ys a' = ext_member O P lvl xs a
   | [], [], _, _ => ⟨(by unfold ExtMemDet; intro x hx; cases hx), rfl⟩
   | [], _ :: _, h, _ => by simp [EVs] at h
   | _ :: _, [], h, _ => by simp [EVs] at h
@@ -150,7 +150,7 @@ theorem ext_mem_rl {O : Oracle} {P : Program} (hX : ExtRespects O P) {a a' : Val
 
 theorem ext_sub_rl {O : Oracle} {P : Program} (hX : ExtRespects O P) {ys ys' : List Value}
     (hy : EVs ys ys') : ∀ xs xs', EVs xs xs' → ExtSubDet O P xs ys →
-      ExtSubDet O P xs' ys' ∧ ext_subset O P xs' ys' = ext_subset O P xs ys
+      ExtSubDet O P xs' ys' ∧ ext_subset O P lvl xs' ys' = ext_subset O P lvl xs ys
   | [], [], _, _ => ⟨(by unfold ExtSubDet; intro x hx; cases hx), rfl⟩
   | [], _ :: _, h, _ => by simp [EVs] at h
   | _ :: _, [], h, _ => by simp [EVs] at h
@@ -199,7 +199,7 @@ theorem propForm_pair {rho xs : List IdPair} {e f : Expr} (h : pair_expr rho e f
 /-! ## Evaluation -/
 
 section
-variable {A1 A2 : Asm} {Gr : Graph} {O : Oracle} {P : Program} {n : Int}
+variable {A1 A2 : Asm} {Gr : Graph} {O : Oracle} {P : Program} {lvl : Int} {n : Int}
 
 theorem rl_bool {E E' : Env} {a a' : Expr}
     (h : RL EV (fevalA A1 Gr O P n E a) (fevalA A2 Gr O P n E' a')) :
@@ -409,7 +409,7 @@ end
 /-! ### Calls and applications, given evaluation with less fuel -/
 
 section
-variable {A1 A2 : Asm} {Gr : Graph} {O : Oracle} {P : Program} {n : Int}
+variable {A1 A2 : Asm} {Gr : Graph} {O : Oracle} {P : Program} {lvl : Int} {n : Int}
   (hpred : 0 < n → ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
     (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
     RL EV (fevalA A1 Gr O P (n - 1) (.Env tys v1) e) (fevalA A2 Gr O P (n - 1) (.Env tys v2) f))
@@ -503,7 +503,7 @@ end
 /-! ### The cases of evaluation and of truth -/
 
 section
-variable {A1 A2 : Asm} {Gr : Graph} {O : Oracle} {P : Program} {n : Int} (hR : O.Respects)
+variable {A1 A2 : Asm} {Gr : Graph} {O : Oracle} {P : Program} {lvl : Int} {n : Int} (hR : O.Respects)
   (hG : GraphRespects Gr) (hA : AsmRespects A1 A2) (hX : ExtRespects O P)
   (hpred : 0 < n → ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
     (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
@@ -920,7 +920,7 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
         ftruth_pre
         rl_step' (ih l (by omega) _ _ _ _ _ h.1) with a a' ha
         rl_step' (ih r (by omega) _ _ _ _ _ h.2) with b b' hb
-        by_cases hd : O.Det (.ext_equal P a b) (O.ext_equal P a b)
+        by_cases hd : O.Det (.ext_equal P lvl a b) (O.ext_equal P lvl a b)
         · obtain ⟨hd', he⟩ := hX.ext_equal a a' b b' ha hb hd
           rw [dif_pos hd, dif_pos hd', he]
           exact Or.inr rfl
@@ -1012,7 +1012,7 @@ theorem fapply_respects {A1 A2 : Asm} {Gr : Graph} {O : Oracle} {P : Program}
 /-! ## The truth of quantifiers -/
 
 section
-variable {Gr : Graph} {O : Oracle} {P : Program}
+variable {Gr : Graph} {O : Oracle} {P : Program} {lvl : Int}
 
 /-- The types of the parameters of two matching quantifiers, read in the environments that they
 capture. -/
@@ -1048,9 +1048,9 @@ theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
       have h := Inox.QEquiv.forall_true_env hPv
       rwa [Inox.FMono.capture_idem, Inox.FMono.capture_idem] at h
     have hSQ : ∀ vs, Inox.QEquiv.SQ
-        (.params_have_types P (capture (.Env tys v1) (.Forall ps (.BooleanLiteral true))) vs ps)
-        (.params_have_types P (capture (.Env tys v2) (.Forall qs (.BooleanLiteral true))) vs qs) :=
-      fun vs => .inr (.step (.params_have_types (values_refl' vs) hEM))
+        (.params_have_types P lvl (capture (.Env tys v1) (.Forall ps (.BooleanLiteral true))) vs ps)
+        (.params_have_types P lvl (capture (.Env tys v2) (.Forall qs (.BooleanLiteral true))) vs qs) :=
+      fun vs => .inr (.step (.params_have_types (values_refl' vs) lvl hEM))
     -- the instances of the quantifiers at the same values
     have hinst : ∀ vs m r', ftinstanceA (asmD Gr O P (g (capture (.Env tys v1) (.Forall ps b)) ps b vs))
         Gr O P m (capture (.Env tys v1) (.Forall ps b)) ps vs b = .Ok r' →
@@ -1083,12 +1083,12 @@ theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
         exact ⟨β, hdet.inv (Inox.QEquiv.rhs_sq hO.toSoundRest hR) (hSQ vs)⟩
       · rw [← (hT _ _ ps qs vs hPv).2]; exact hpt
     · refine (asmC_true_iff hO).2 fun vs hpt2 => ?_
-      have hpt1 : O.WFC (.params_have_types P
+      have hpt1 : O.WFC (.params_have_types P lvl
           (capture (.Env tys v1) (.Forall ps (.BooleanLiteral true))) vs ps) →
-          O.params_have_types P
+          O.params_have_types P lvl
             (capture (.Env tys v1) (.Forall ps (.BooleanLiteral true))) vs ps = true := by
         rintro ⟨β, hdet⟩
-        have hw2 : O.WFC (.params_have_types P
+        have hw2 : O.WFC (.params_have_types P lvl
             (capture (.Env tys v2) (.Forall qs (.BooleanLiteral true))) vs qs) :=
           ⟨β, hdet.inv (Inox.QEquiv.rhs_sq hO.toSoundRest hR) (hSQ vs)⟩
         rw [(hT _ _ ps qs vs hPv).2]
@@ -1114,7 +1114,7 @@ structure FRespects (Gr : Graph) (O : Oracle) (P : Program) : Prop where
   types : TypesRespect O P
 
 section
-variable {Gr : Graph} {O : Oracle} {P : Program}
+variable {Gr : Graph} {O : Oracle} {P : Program} {lvl : Int}
 
 /-- Equivalent closures applied with `fapply` to equivalent arguments have equivalent results, or
 the first is out of fuel. -/

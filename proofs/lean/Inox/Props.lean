@@ -162,7 +162,7 @@ theorem ptr_bool (hty : LogosTyping) {S : List Sig} (hS : SigOk D S) {Γ : List 
 /-! ## The agreement of propositions -/
 
 section Agree
-variable {G : Graph} {O : Oracle} {P : Program} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {S : List Sig}
 
 /-- Whether the call of the predicate `f` to the values `vs` with `n` fuel holds or fails: the
 truth of the proposition that it evaluates to. -/

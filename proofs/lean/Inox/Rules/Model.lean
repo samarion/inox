@@ -50,7 +50,7 @@ set_option linter.unusedSectionVars false
 variable [FunTyping] [FunCodes]
 
 section Model
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 variable (G O P D S) in
 /-- The meaning of the start `c` of instances in the intended model: each call of an instance

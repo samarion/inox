@@ -35,14 +35,14 @@ theorem fkQ_kind {R : InputRead} {L : Link} {D : List Data} {S : List Sig}
 
 section Kinds
 
-variable {O : Oracle} {P : Program} {G : Graph} {Pq : Program} {D : List Data} {Sq : List Sig}
+variable {O : Oracle} {P : Program} {lvl : Int} {G : Graph} {Pq : Program} {D : List Data} {Sq : List Sig}
   {Γq : List (Id × Ty)} {env' : Env} {R : InputRead} {L : Link}
 
 /-- `hEqP` of `plow_sound` for operands at kinds of function values. -/
 theorem extP_kind (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {k : LK} {v w v' w' : Value} {a' b' : Expr}
     {m : Int} (hk : (∃ h n, k = .fn h n ∧ arrowTyB (tyE D Sq Γq a') = true) ∨ ∃ g, k = .code g)
     (hv : RelK O P (kindTys R L) k v v') (hw : RelK O P (kindTys R L) k w w')
-    (h : O.ext_equal P v w = true) (ha : feval G O Pq m env' a' = .Ok v')
+    (h : O.ext_equal P lvl v w = true) (ha : feval G O Pq m env' a' = .Ok v')
     (hb : feval G O Pq m env' b' = .Ok w') : PH O G Pq D Sq Γq env' m (.Equals a' b') := by
   have he := relK_eq hO hEC hE hv hw h
   subst he
@@ -62,7 +62,7 @@ theorem extN_kind (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {k k' : LK
     (hk' : (∃ h n, k' = .fn h n ∧ arrowTyB (tyE D Sq Γq b') = true) ∨ ∃ g, k' = .code g)
     (hc : extCompat k k' = true)
     (hv : RelK O P (kindTys R L) k v v') (hw : RelK O P (kindTys R L) k' w w')
-    (h : O.ext_equal P v w = false) (ha : feval G O Pq m env' a' = .Ok v')
+    (h : O.ext_equal P lvl v w = false) (ha : feval G O Pq m env' a' = .Ok v')
     (hb : feval G O Pq m env' b' = .Ok w') : NF O G Pq D Sq Γq env' m (.Equals a' b') := by
   obtain ⟨rfl, hv⟩ := hv
   obtain ⟨rfl, hw⟩ := hw
@@ -180,7 +180,7 @@ theorem wits_wpath {O : Oracle} {P : Program} {cg : List (Ty × Id)} {ω : List 
 
 section Local
 open Inox.Bridge (QH QF)
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig} {Γ : List (Id × Ty)}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig} {Γ : List (Id × Ty)}
   {n : Int} {tys : List TypeBinding} {v1 v2 : List Binding}
 
 mutual
@@ -325,7 +325,7 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
   (hO : O.Sound) (hEC : O.ExtCoherent) (hTW : O.TypingWF Ps) (hE : IsExt Ps)
   -- the codes of the function values that witness parameters are those of `cg`
   (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
-    O.has_type Ps (.Env [] vars) v U = true → Cd g v)
+    O.has_type Ps lvl (.Env [] vars) v U = true → Cd g v)
   -- the lowering of Boolean expressions is sound
   (hLow : ∀ Γ env e e' fuel r, 0 ≤ fuel → env_types env = [] →
     EnvOk G O Pq S.ctors C S.kinds Cd B Γ env env' →

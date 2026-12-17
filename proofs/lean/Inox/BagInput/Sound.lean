@@ -47,12 +47,12 @@ theorem keyEq_none (P : Program) : KeyEq O P (fun _ => False) valEq where
   trans _ _ _ h _ _ _ _ := h.elim
 
 theorem has_type_int (hO : O.Sound) (P : Program) (env : Env) (v : Value) :
-    O.has_type P env v .IntegerType = true ↔ IsInt v := by
-  rw [hO.has_type _ _ _ _ (by wf_leaf)]
+    O.has_type P lvl env v .IntegerType = true ↔ IsInt v := by
+  rw [hO.has_type _ _ _ _ _ (by wf_leaf)]
   cases v <;> simp [IsInt]
 
 theorem has_type_int_env (hO : O.Sound) (P : Program) (bs : List Binding) (v : Value) :
-    O.has_type P (.Env [] bs) v .IntegerType = O.has_type P (.Env [] []) v .IntegerType :=
+    O.has_type P lvl (.Env [] bs) v .IntegerType = O.has_type P lvl (.Env [] []) v .IntegerType :=
   Inox.Merged.has_type_ext hO .IntegerType rfl _ _ v
 
 theorem resolve_int (hO : O.Sound) : O.resolve_all [] [.IntegerType] = [.IntegerType] := by
@@ -109,10 +109,10 @@ variable {O : Oracle}
 
 theorem good_of_typed (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : Env}
     {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : Value}
-    (h : (Inox.Simplified.OfTy cs ss T v ∧ O.has_type P env v T = true ∧ isFnTy T = false) ∨
-      (O.has_type P env v T = true ∧ isFnTy T = true)) :
+    (h : (Inox.Simplified.OfTy cs ss T v ∧ O.has_type P lvl env v T = true ∧ isFnTy T = false) ∨
+      (O.has_type P lvl env v T = true ∧ isFnTy T = true)) :
     Good v T := by
-  have ht : O.has_type P env v T = true := by
+  have ht : O.has_type P lvl env v T = true := by
     rcases h with h | h
     · exact h.2.1
     · exact h.1
@@ -193,7 +193,7 @@ theorem enc_typed (hO : O.Sound) {N : Inox.Bags.Names} {inv bi eq : Id} {Re : In
     {T U : Ty} {k : Kind} (hk : varOk N T U k = true) {v : Value} (hv : Good v T)
     (B : List Binding) :
     (Inox.Simplified.OfTy Re.ctors Re.sorts U (encVal N v) ∧
-      O.has_type Re.program (.Env [] B) (encVal N v) U = true ∧ isFnTy U = false) ∧
+      O.has_type Re.program lvl (.Env [] B) (encVal N v) U = true ∧ isFnTy U = false) ∧
     FieldFns O Re U (encVal N v) := by
   unfold varOk at hk
   split at hk
@@ -239,8 +239,8 @@ theorem vars_typed (hO : O.Sound) {N : Inox.Bags.Names} {inv bi eq : Id} {Re : I
     ∀ (r0 re : List (Id × Ty)) (rc : List (Id × Kind)) (vs : List Value),
       varsOk N r0 re rc = true → List.Forall₂ (fun v T => Good v T) vs (r0.map Prod.snd) →
       List.Forall₂ (fun v T => (Inox.Simplified.OfTy Re.ctors Re.sorts T v ∧
-          O.has_type Re.program (.Env [] B) v T = true ∧ isFnTy T = false) ∨
-        (O.has_type Re.program (.Env [] B) v T = true ∧ isFnTy T = true))
+          O.has_type Re.program lvl (.Env [] B) v T = true ∧ isFnTy T = false) ∨
+        (O.has_type Re.program lvl (.Env [] B) v T = true ∧ isFnTy T = true))
         (vs.map (encVal N)) (re.map Prod.snd) ∧
       List.Forall₂ (fun v T => FieldFns O Re T v) (vs.map (encVal N)) (re.map Prod.snd)
   | [], [], [], [], _, _ => ⟨.nil, .nil⟩
@@ -294,9 +294,9 @@ theorem queries_snd : ∀ (r0 re : List Expr) (rc : List (Expr × Expr)),
 
 theorem elems_int (hO : O.Sound) {N : Inox.Bags.Names} {P : Program} (hTW : O.TypingWF P) (bs : List Binding)
     (vs : List Value) :
-    O.params_have_types P (Env.Env (bind_types [N.T] [.IntegerType] []) bs) vs
+    O.params_have_types P lvl (Env.Env (bind_types [N.T] [.IntegerType] []) bs) vs
       [.Param N.x (.TypeParameter N.T)] = true ↔ ∃ v, vs = [v] ∧ IsInt v := by
-  have hw : O.WF (.params_have_types P (Env.Env (bind_types [N.T] [.IntegerType] []) bs) vs
+  have hw : O.WF (.params_have_types P lvl (Env.Env (bind_types [N.T] [.IntegerType] []) bs) vs
       [.Param N.x (.TypeParameter N.T)]) := by
     cases vs with
     | nil => wf_leaf
@@ -305,7 +305,7 @@ theorem elems_int (hO : O.Sound) {N : Inox.Bags.Names} {P : Program} (hTW : O.Ty
         (y := N.T) (by simp [bind_types, env_types, lookup_type])
         (Oracle.Det.leaf (β := prim_has_type v .IntegerType) fun _ _ => rfl)⟩ ?_
       cases rest <;> wf_leaf
-  rw [(hTW.so hO).params_have_types _ _ _ _ (hTW.wfc hw)]
+  rw [(hTW.so hO).params_have_types _ lvl _ _ _ (hTW.wfc hw)]
   cases vs with
   | nil => simp
   | cons v rest =>

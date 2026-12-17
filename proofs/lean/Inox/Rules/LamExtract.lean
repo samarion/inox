@@ -173,7 +173,7 @@ set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
 
 variable [FunTyping] [FunCodes]
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 theorem lamSites_of_lamCodes {Γ : List (Id × Ty)} {env : Env} {Lc : List Equation} {M : SmtModel}
     (hLc : ∀ q ∈ lamEnvs Γ env Lc, LamEnvOk D S Γ env Lc q.2.1 q.2.2 q.1)
@@ -837,7 +837,7 @@ set_option linter.concreteInstances false
 set_option linter.unusedVariables false
 
 variable [FunTyping] [FunCodes]
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 private theorem eval_ne_regLan' (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     {t : SmtTerm} (h : nonRegTerm t = true) :
@@ -1552,7 +1552,7 @@ set_option linter.style.haveILetI false
 set_option linter.unusedVariables false
 
 variable [FunTyping]
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 private theorem holds_lamEqExtCapSiteB_eval' (hty : LogosTyping) {sites : List LamSite}
     (hSiteEnv : SiteEnvOk D sites) (hSiteTys : SiteTysOk sites)
@@ -1824,7 +1824,7 @@ section TopRulesK
 set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
 variable [FunTyping] [FunCodes]
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 /-- `no_agreeing_model_of_rulesK` extended with `extra : Term → Bool` proved sound in
 `Intended`. -/
@@ -2014,7 +2014,7 @@ set_option linter.concreteInstances false
 set_option linter.style.haveILetI false
 
 variable [FunTyping]
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 private theorem lamClausesI_sound_classes (hO : O.Sound) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)

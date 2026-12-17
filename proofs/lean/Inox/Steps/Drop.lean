@@ -83,7 +83,7 @@ theorem pow2_pos' : ∀ (k : Nat) (n : Int), n.toNat = k → 0 < pow2 n
 theorem pow2_pos (n : Int) : 0 < pow2 n := pow2_pos' _ n rfl
 
 section
-variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int}
+variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {n : Int}
 
 theorem andA_agree {env1 env2 : Env} : ∀ es : List Expr,
     (∀ a ∈ es, fevalA A G O P n env1 a = fevalA A G O P n env2 a) →
@@ -247,16 +247,16 @@ def inhab : List Param → Bool
 end
 
 section
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 theorem fp_typed (hO : O.Sound) (e s : Int) (env : Env) :
-    O.Det (.has_type P env (.FPV e s 0) (.FPType e s)) true :=
+    O.Det (.has_type P lvl env (.FPV e s 0) (.FPType e s)) true :=
   have _ := hO
   Oracle.Det.leaf fun _ _ => by
     simp [Oracle.rhsWith, prim_has_type, fp_canonical, fp_nan, fp_frac, pow2_pos]
 
 theorem real_typed (hO : O.Sound) (env : Env) :
-    O.Det (.has_type P env (.RealV 0 1) .RealType) true :=
+    O.Det (.has_type P lvl env (.RealV 0 1) .RealType) true :=
   have _ := hO
   Oracle.Det.leaf fun _ _ => by
     have ha : abs (0 : Int) = 0 := by decide
@@ -265,27 +265,27 @@ theorem real_typed (hO : O.Sound) (env : Env) :
     simp [Oracle.rhsWith, prim_has_type, ha, hg]
 
 theorem bv_typed (hO : O.Sound) (s : Bool) (w : Int) (env : Env) :
-    O.Det (.has_type P env (.BVV s w 0) (.BVType s w)) true :=
+    O.Det (.has_type P lvl env (.BVV s w 0) (.BVType s w)) true :=
   have _ := hO
   Oracle.Det.leaf fun _ _ => by
     simp [Oracle.rhsWith, prim_has_type, pow2_pos]
 
 open Classical in
 theorem set_typed (hO : O.Sound) (u : Ty) (env : Env) :
-    O.Det (.has_type P env (.SetV (O.resolve (env_types env) u) []) (.SetType u)) true :=
+    O.Det (.has_type P lvl env (.SetV (O.resolve (env_types env) u) []) (.SetType u)) true :=
   have _ := hO
   Oracle.Det.step fun qa hqa => by
-    have h0 : O.Det (.all_have_type P env [] u) true := Oracle.Det.leaf fun _ _ => rfl
+    have h0 : O.Det (.all_have_type P lvl env [] u) true := Oracle.Det.leaf fun _ _ => rfl
     have hdis : ∃ fuel : Int, decide (distinct_values O P fuel [] = .Ok true) = true :=
       ⟨0, by simp [distinct_values]⟩
     simp only [Oracle.rhsWith, hqa _ _ h0, decide_eq_true hdis, decide_true, Bool.and_self]
 
 open Classical in
 theorem bag_typed (hO : O.Sound) (u : Ty) (env : Env) :
-    O.Det (.has_type P env (.BagV (O.resolve (env_types env) u) []) (.BagType u)) true :=
+    O.Det (.has_type P lvl env (.BagV (O.resolve (env_types env) u) []) (.BagType u)) true :=
   have _ := hO
   Oracle.Det.step fun qa hqa => by
-    have h0 : O.Det (.bag_has_type P env [] u) true := Oracle.Det.leaf fun _ _ => rfl
+    have h0 : O.Det (.bag_has_type P lvl env [] u) true := Oracle.Det.leaf fun _ _ => rfl
     have hdis : ∃ fuel : Int,
         decide (distinct_values O P fuel (bag_elems []) = .Ok true) = true :=
       ⟨0, by simp [bag_elems, distinct_values]⟩
@@ -293,12 +293,12 @@ theorem bag_typed (hO : O.Sound) (u : Ty) (env : Env) :
 
 open Classical in
 theorem map_typed (hO : O.Sound) (u w : Ty) (d : Value) (env : Env)
-    (hd : O.Det (.has_type P env d w) true) :
-    O.Det (.has_type P env (.MapV (O.resolve (env_types env) u)
+    (hd : O.Det (.has_type P lvl env d w) true) :
+    O.Det (.has_type P lvl env (.MapV (O.resolve (env_types env) u)
       (O.resolve (env_types env) w) [] d) (.MapType u w)) true :=
   have _ := hO
   Oracle.Det.step fun qa hqa => by
-    have h0 : O.Det (.map_has_type P env [] u w) true := Oracle.Det.leaf fun _ _ => rfl
+    have h0 : O.Det (.map_has_type P lvl env [] u w) true := Oracle.Det.leaf fun _ _ => rfl
     have hdis : ∃ fuel : Int,
         decide (distinct_values O P fuel (map_keys []) = .Ok true) = true :=
       ⟨0, by simp [map_keys, distinct_values]⟩
@@ -307,7 +307,7 @@ theorem map_typed (hO : O.Sound) (u w : Ty) (d : Value) (env : Env)
 
 mutual
 theorem inhabTy_det (hO : O.Sound) : ∀ (T : Ty), inhabTy T = true →
-    ∀ env, ∃ v, O.Det (.has_type P env v T) true
+    ∀ env, ∃ v, O.Det (.has_type P lvl env v T) true
   | .UnitType, _, _ => ⟨.UnitV, Oracle.Det.leaf fun _ _ => rfl⟩
   | .CharType, _, _ => ⟨.CharV 0, Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith, prim_has_type]⟩
   | .RealType, _, env => ⟨.RealV 0 1, real_typed hO env⟩
@@ -340,7 +340,7 @@ termination_by T _ _ => sizeOf T
 decreasing_by all_goals (simp_wf; try omega)
 
 theorem inhabTys_det (hO : O.Sound) : ∀ (ts : List Ty), inhabTys ts = true →
-    ∀ env, ∃ vs, O.Det (.have_types P env vs ts) true
+    ∀ env, ∃ vs, O.Det (.have_types P lvl env vs ts) true
   | [], _, _ => ⟨[], Oracle.Det.leaf fun _ _ => rfl⟩
   | t :: ts, h, env => by
     simp only [inhabTys, Bool.and_eq_true] at h
@@ -353,7 +353,7 @@ decreasing_by all_goals (simp_wf; omega)
 
 theorem inhabSigma_det (hO : O.Sound) : ∀ (ps : List Param) (to : Ty),
     inhab ps = true → inhabTy to = true → ∀ env,
-    ∃ vs, O.Det (.sigma_has_type P env vs ps to) true
+    ∃ vs, O.Det (.sigma_has_type P lvl env vs ps to) true
   | [], to, _, hto, env => by
     obtain ⟨v, hv⟩ := inhabTy_det hO to hto env
     exact ⟨[v], Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ hv]⟩
@@ -369,7 +369,7 @@ end
 
 /-- Parameters of `inhab` have values of their types. -/
 theorem inhab_vals_det (hO : O.Sound) : ∀ (ps : List Param), inhab ps = true →
-    ∀ env, ∃ vs, O.Det (.params_have_types P env vs ps) true
+    ∀ env, ∃ vs, O.Det (.params_have_types P lvl env vs ps) true
   | [], _, env => ⟨[], Oracle.Det.leaf fun _ _ => rfl⟩
   | .Param x T :: ps, h, env => by
     simp only [inhab, Bool.and_eq_true] at h
@@ -379,7 +379,7 @@ theorem inhab_vals_det (hO : O.Sound) : ∀ (ps : List Param), inhab ps = true �
       simp only [Oracle.rhsWith, hqa _ _ hv, hqa _ _ hvs, Bool.and_self]⟩
 
 theorem inhab_vals (hO : O.Sound) (ps : List Param) (h : inhab ps = true) (env : Env) :
-    ∃ vs, O.params_have_types P env vs ps = true :=
+    ∃ vs, O.params_have_types P lvl env vs ps = true :=
   let ⟨vs, hvs⟩ := inhab_vals_det (P := P) hO ps h env; ⟨vs, hO.det hvs⟩
 
 end
@@ -468,7 +468,7 @@ theorem dropCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fac
     obtain ⟨⟨hb, hav⟩, hin⟩ := h
     rw [← exprEq_eq _ _ _ hb]
     rw [Inox.FMono.ftruth_forall] at ht
-    have key : ∀ vs m, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps
+    have key : ∀ vs m, O.params_have_types P lvl (capture env (.Forall ps (.BooleanLiteral true))) vs ps
         = true → ftinstance noGraph O P m env ps vs b = ftruth noGraph O P m env b := by
       intro vs m hvs
       obtain ⟨bs, hbs⟩ := bind_of_length (param_ids ps) vs

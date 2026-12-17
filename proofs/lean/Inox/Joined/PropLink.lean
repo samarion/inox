@@ -469,20 +469,20 @@ theorem subset_ints {O : Oracle} (hO : O.Sound) {Q : Program} {m : Int} :
     · simp [hi]
 
 theorem ext_member_eq_true {O : Oracle} {P : Program} {xs : List Value} {v : Value} :
-    ext_member O P xs v = true ↔ ∃ w ∈ xs, O.ext_equal P v w = true := by
+    ext_member O P lvl xs v = true ↔ ∃ w ∈ xs, O.ext_equal P lvl v w = true := by
   induction xs with
   | nil => simp [ext_member]
   | cons x rest ih =>
     simp only [ext_member, Bool.or_eq_true, ih, List.mem_cons, exists_eq_or_imp]
 
 theorem ext_subset_eq_true {O : Oracle} {P : Program} {xs ys : List Value} :
-    ext_subset O P xs ys = true ↔ ∀ v ∈ xs, ext_member O P ys v = true := by
+    ext_subset O P lvl xs ys = true ↔ ∀ v ∈ xs, ext_member O P lvl ys v = true := by
   induction xs with
   | nil => simp [ext_subset]
   | cons x rest ih =>
     simp only [ext_subset, Bool.and_eq_true, ih, List.mem_cons, forall_eq_or_imp]
 
-variable {O : Oracle} {P : Program} {env : Env} {G : Graph} {Pq : Program} {D : List Data}
+variable {O : Oracle} {P : Program} {lvl : Int} {env : Env} {G : Graph} {Pq : Program} {D : List Data}
   {Sq : List Sig} {Γq : List (Id × Ty)} {env' : Env}
   {S : LSig} {Γ : Id → Option (Expr × LK)} {H HF : Expr → Expr → Bool} {Bl : Expr → Bool} {FkP FkN : Expr → Expr → LK → Bool}
   {Rel : LK → Value → Value → Prop}
@@ -506,7 +506,7 @@ theorem ftruth_extEquals {A : Asm} {O : Oracle} {P : Program} {f : Int} {env : E
     {a b : Expr} {r : Bool}
     (h : ftruthA A noGraph O P f env (.ExtEquals a b) = .Ok r) :
     ∃ x y, fevalA A noGraph O P f env a = .Ok x ∧ fevalA A noGraph O P f env b = .Ok y ∧
-      O.ext_equal P x y = r := by
+      O.ext_equal P lvl x y = r := by
   rw [ftruthA] at h
   split at h
   · next x hx =>
@@ -525,7 +525,7 @@ theorem ftruth_extElementOfSet {A : Asm} {O : Oracle} {P : Program} {f : Int} {e
     {a s : Expr} {r : Bool}
     (h : ftruthA A noGraph O P f env (.ExtElementOfSet a s) = .Ok r) :
     ∃ v base xs, fevalA A noGraph O P f env a = .Ok v ∧
-      fevalA A noGraph O P f env s = .Ok (.SetV base xs) ∧ ext_member O P xs v = r := by
+      fevalA A noGraph O P f env s = .Ok (.SetV base xs) ∧ ext_member O P lvl xs v = r := by
   rw [ftruthA] at h
   split at h
   · next v hv =>
@@ -545,7 +545,7 @@ theorem ftruth_extSubsetOf {A : Asm} {O : Oracle} {P : Program} {f : Int} {env :
     {s1 s2 : Expr} {r : Bool}
     (h : ftruthA A noGraph O P f env (.ExtSubsetOf s1 s2) = .Ok r) :
     ∃ b1 xs b2 ys, fevalA A noGraph O P f env s1 = .Ok (.SetV b1 xs) ∧
-      fevalA A noGraph O P f env s2 = .Ok (.SetV b2 ys) ∧ ext_subset O P xs ys = r := by
+      fevalA A noGraph O P f env s2 = .Ok (.SetV b2 ys) ∧ ext_subset O P lvl xs ys = r := by
   rw [ftruthA] at h
   split at h
   · next b1 xs hs1 =>
@@ -849,7 +849,7 @@ theorem extMemLow_eval (hO : O.Sound) {A : Asm} {f : Int} {Fk : Expr → Expr �
       ∃ v', Rel (.code g) v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok v')
     (hCode : ∀ g v v', Rel (.code g) v v' → has_closure v = true ∧ ∃ i : Int, v' = .IntV i)
     (hCodeEq : ∀ g a a' v w i j, Fk a a' (.code g) = true →
-      Rel (.code g) v (.IntV i) → Rel (.code g) w (.IntV j) → (O.ext_equal P v w = true ↔ i = j))
+      Rel (.code g) v (.IntV i) → Rel (.code g) w (.IntV j) → (O.ext_equal P lvl v w = true ↔ i = j))
     {a s a' s' : Expr} {r : Bool} (hq : extMemLow S Γ Fk a s a' s' = true)
     (hh : ftruthA A noGraph O P f env (.ExtElementOfSet a s) = .Ok r) :
     ∃ N, ∀ m, N ≤ m → feval G O Pq m env' (.ElementOfSet a' s') = .Ok (.BoolV r) := by
@@ -866,7 +866,7 @@ theorem extMemLow_eval (hO : O.Sound) {A : Asm} {f : Int} {Fk : Expr → Expr �
       obtain ⟨_, i, rfl⟩ := hCode g v v' hrel
       obtain ⟨is, hsr, _, N2, h2⟩ := extSetLow_sound hO (fun e e' he => hLF e e' g he)
         (fun w w' hw => hCode g w w' hw) s s' hset hvs
-      have hiff : ext_member O P xs v = true ↔ decide (i ∈ is) = true := by
+      have hiff : ext_member O P lvl xs v = true ↔ decide (i ∈ is) = true := by
         rw [ext_member_eq_true, decide_eq_true_iff]
         constructor
         · rintro ⟨w, hw, hvw⟩
@@ -890,7 +890,7 @@ theorem extSubLow_eval (hO : O.Sound) {A : Asm} {f : Int} {Fk : Expr → Expr �
       ∃ v', Rel (.code g) v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok v')
     (hCode : ∀ g v v', Rel (.code g) v v' → has_closure v = true ∧ ∃ i : Int, v' = .IntV i)
     (hCodeEq : ∀ g a a' v w i j, Fk a a' (.code g) = true →
-      Rel (.code g) v (.IntV i) → Rel (.code g) w (.IntV j) → (O.ext_equal P v w = true ↔ i = j))
+      Rel (.code g) v (.IntV i) → Rel (.code g) w (.IntV j) → (O.ext_equal P lvl v w = true ↔ i = j))
     {s1 s2 s1' s2' : Expr} {r : Bool} (hq : extSubLow S Γ Fk s1 s2 s1' s2' = true)
     (hh : ftruthA A noGraph O P f env (.ExtSubsetOf s1 s2) = .Ok r) :
     ∃ N, ∀ m, N ≤ m → feval G O Pq m env' (.SubsetOf s1' s2') = .Ok (.BoolV r) := by
@@ -903,7 +903,7 @@ theorem extSubLow_eval (hO : O.Sound) {A : Asm} {f : Int} {Fk : Expr → Expr �
     (fun w w' hw => hCode g w w' hw) s1 s1' h1 hs1
   obtain ⟨js, hr2, _, N2, hN2⟩ := extSetLow_sound hO (fun e e' he => hLF e e' g he)
     (fun w w' hw => hCode g w w' hw) s2 s2' h2 hs2
-  have hiff : ext_subset O P xs ys = true ↔ (is.all fun i => decide (i ∈ js)) = true := by
+  have hiff : ext_subset O P lvl xs ys = true ↔ (is.all fun i => decide (i ∈ js)) = true := by
     rw [ext_subset_eq_true, List.all_eq_true]
     constructor
     · intro hs i hi
@@ -940,12 +940,12 @@ variable {A : Asm} {f : Int}
   -- function values of one kind that are extensionally equal are lowered to an equality that
   -- holds
   (hEqP : ∀ k v w v' w' a b a' b' m, FkP a a' k = true → FkP b b' k = true → Rel k v v' → Rel k w w' →
-    O.ext_equal P v w = true → feval G O Pq m env' a' = .Ok v' →
+    O.ext_equal P lvl v w = true → feval G O Pq m env' a' = .Ok v' →
     feval G O Pq m env' b' = .Ok w' → PH O G Pq D Sq Γq env' m (.Equals a' b'))
   -- function values that are not are lowered to one that doesn't
   (hEqN : ∀ k k' v w v' w' a b a' b' m, FkN a a' k = true → FkN b b' k' = true →
     extCompat k k' = true →
-    Rel k v v' → Rel k' w w' → O.ext_equal P v w = false → feval G O Pq m env' a' = .Ok v' →
+    Rel k v v' → Rel k' w w' → O.ext_equal P lvl v w = false → feval G O Pq m env' a' = .Ok v' →
     feval G O Pq m env' b' = .Ok w' → NF O G Pq D Sq Γq env' m (.Equals a' b'))
   -- the expressions of `Bl` evaluate to Booleans
   (hBl : ∀ e, Bl e = true → ∀ v, fevalA A noGraph O P f env e = .Ok v → ∃ c, v = .BoolV c)
@@ -955,7 +955,7 @@ variable {A : Asm} {f : Int}
   (hO : O.Sound)
   (hCode : ∀ g v v', Rel (.code g) v v' → has_closure v = true ∧ ∃ i : Int, v' = .IntV i)
   (hCodeEq : ∀ g a a' v w i j, (FkP a a' (.code g) = true ∨ FkN a a' (.code g) = true) →
-    Rel (.code g) v (.IntV i) → Rel (.code g) w (.IntV j) → (O.ext_equal P v w = true ↔ i = j))
+    Rel (.code g) v (.IntV i) → Rel (.code g) w (.IntV j) → (O.ext_equal P lvl v w = true ↔ i = j))
 include hL hB hEqP hEqN hBl hHF hO hCode hCodeEq
 
 /-- The lowering of propositions is sound: where `ftruth` says that a proposition holds, the

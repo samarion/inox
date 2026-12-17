@@ -23,7 +23,7 @@ namespace Inox.Steps.LiftAsm
 open Inox.Semantics Inox.Simplified Inox.Lowered Inox.Steps.Drop
 
 section
-variable {A : Asm} {G : Graph} {O : Oracle} {P : Program}
+variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {lvl : Int}
 
 theorem bool_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {e : Expr} {c : Bool}
     (h : feval_boolA A G O P n env e = .Ok c) : feval_boolA A G O P m env e = .Ok c := by
@@ -158,7 +158,7 @@ def liftAsm (_ : List Fact) (t t' : Expr) : Bool :=
   | _, _ => false
 
 section
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 /-- The assumptions of a chain that holds or fails are `true`, and the body holds or fails. -/
 theorem chain_inv {E : Env} : ∀ {qs : List Expr} {b : Expr} {n : Int} {c : Bool},
@@ -257,8 +257,8 @@ theorem liftAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Program} (
       cases env with
       | Env tys vars =>
       -- An instance binds the parameters, which the conditions don't read.
-      have hagree : ∀ vs, (O.WFC (.params_have_types P (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps) →
-            O.params_have_types P (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps = true) →
+      have hagree : ∀ vs, (O.WFC (.params_have_types P lvl (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps) →
+            O.params_have_types P lvl (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps = true) →
           ∃ bs, (∀ m e, ftinstance noGraph O P m (.Env tys vars) ps vs e =
               ftruth noGraph O P m (.Env tys (append_env bs vars)) e) ∧
             ∀ q ∈ qs, ∀ m, feval_bool noGraph O P m (.Env tys (append_env bs vars)) q =
@@ -275,8 +275,8 @@ theorem liftAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Program} (
             (agree_off hq' bs vars (fun x hx => by rwa [Inox.Scoped.bind_all_keys hbs] at hx))]
       -- The conditions are `true`: an instance of the quantifier holds or fails.
       obtain ⟨K, hK⟩ : ∃ K, ∀ q ∈ qs, feval_bool noGraph O P K (.Env tys vars) q = .Ok true := by
-        obtain ⟨vs, hvs, m, hm⟩ : ∃ vs, (O.WFC (.params_have_types P (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps) →
-            O.params_have_types P (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps = true) ∧
+        obtain ⟨vs, hvs, m, hm⟩ : ∃ vs, (O.WFC (.params_have_types P lvl (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps) →
+            O.params_have_types P lvl (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps = true) ∧
             ∃ m, ftinstance noGraph O P m (.Env tys vars) ps vs (asmChain qs b) = .Ok r := by
           cases r with
           | false =>
@@ -292,8 +292,8 @@ theorem liftAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Program} (
         obtain ⟨k, hk⟩ := (chain_inv hm).1 q hq
         exact ⟨k, by rw [← hqe q hq k]; exact hk⟩
       -- Each instance of the chain holds or fails as that of `b` does.
-      have trans : ∀ vs c, (O.WFC (.params_have_types P (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps) →
-            O.params_have_types P (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps = true) →
+      have trans : ∀ vs c, (O.WFC (.params_have_types P lvl (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps) →
+            O.params_have_types P lvl (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps = true) →
           (∃ m, ftinstance noGraph O P m (.Env tys vars) ps vs (asmChain qs b) = .Ok c) →
             ∃ m, ftinstance noGraph O P m (.Env tys vars) ps vs b = .Ok c := by
         intro vs c hvs ⟨m, hm⟩
@@ -365,7 +365,7 @@ theorem pAsmChain_false : ∀ (qs : List Expr) (b : Expr),
   | q :: qs, b => by simp only [List.map, pAsmChain, asmChain, pAsmChain_false qs b]
 
 section
-variable {A : Asm} {G : Graph} {O : Oracle} {P : Program}
+variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {lvl : Int}
 
 theorem ftruth_of_feval_bool {n : Int} {env : Env} {q : Expr} {b : Bool}
     (h : feval_boolA A G O P n env q = .Ok b) : ftruthA A G O P n env q = .Ok b := by
@@ -448,7 +448,7 @@ theorem propAssume_of (hO : O.Sound) (hA : Inox.FLocal.ALocal A) {n k : Int} {en
 end
 
 section
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 theorem pChain_inv {E : Env} : ∀ {pqs : List (Bool × Expr)} {b : Expr} {n : Int} {c : Bool},
     ftruth noGraph O P n E (pAsmChain pqs b) = .Ok c →
@@ -496,9 +496,9 @@ theorem forall_lift_core (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
         (pq.1 = false → feval_bool noGraph O P K (.Env tys vars) pq.2 = .Ok true)) ∧
       ftruth noGraph O P 0 (.Env tys vars) (.Forall ps b) = .Ok r := by
   have havq := List.all_eq_true.mp hav
-  have hagree : ∀ vs, (O.WFC (.params_have_types P
+  have hagree : ∀ vs, (O.WFC (.params_have_types P lvl
         (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps) →
-      O.params_have_types P
+      O.params_have_types P lvl
         (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps = true) →
       ∃ bs, (∀ m e, ftinstance noGraph O P m (.Env tys vars) ps vs e =
           ftruth noGraph O P m (.Env tys (append_env bs vars)) e) ∧
@@ -527,9 +527,9 @@ theorem forall_lift_core (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
         m tys _ _ hagr]
   obtain ⟨K, hK⟩ : ∃ K, ∀ pq ∈ pqs, ftruth noGraph O P K (.Env tys vars) pq.2 = .Ok true ∧
       (pq.1 = false → feval_bool noGraph O P K (.Env tys vars) pq.2 = .Ok true) := by
-    obtain ⟨vs, hvs, m, hm⟩ : ∃ vs, (O.WFC (.params_have_types P
+    obtain ⟨vs, hvs, m, hm⟩ : ∃ vs, (O.WFC (.params_have_types P lvl
           (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps) →
-        O.params_have_types P
+        O.params_have_types P lvl
           (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps = true) ∧
         ∃ m, ftinstance noGraph O P m (.Env tys vars) ps vs (pAsmChain pqs b) = .Ok r := by
       cases r with
@@ -548,9 +548,9 @@ theorem forall_lift_core (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     obtain ⟨k, hkt, hkb⟩ := hpqs pq hpq
     rw [(heq pq hpq k).1, (heq pq hpq k).2] at *
     exact ⟨k, hkt, hkb⟩
-  have trans : ∀ vs c, (O.WFC (.params_have_types P
+  have trans : ∀ vs c, (O.WFC (.params_have_types P lvl
         (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps) →
-      O.params_have_types P
+      O.params_have_types P lvl
         (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps = true) →
       (∃ m, ftinstance noGraph O P m (.Env tys vars) ps vs (pAsmChain pqs b) = .Ok c) →
         ∃ m, ftinstance noGraph O P m (.Env tys vars) ps vs b = .Ok c := by

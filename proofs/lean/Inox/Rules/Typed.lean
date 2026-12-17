@@ -150,7 +150,7 @@ def coveredITN (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (typ
 section Sound
 set_option linter.concreteInstances false
 variable [FunTyping] [FunCodes]
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 omit [FunTyping] [FunCodes] in
 /-- Non-function-typed variables (`AdtOkNF`) determine oracle typing for every flat type
@@ -161,7 +161,7 @@ theorem hTy_of_adtOkNF {O : Oracle} {P : Program} {Γ : List (Id × Ty)} {env : 
       ∃ w, lookup_var (env_vars env) x = .Ok w)
     (hAdt : Inox.AdtTypings.AdtOkNF O P Γ env) :
     ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
-      lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P env w A) true := by
+      lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P lvl env w A) true := by
   intro x A hflat hx
   obtain ⟨w, hw⟩ := hbound x A hflat hx
   refine ⟨w, hw, ?_⟩
@@ -177,7 +177,7 @@ private theorem hTy_of_adtOk {O : Oracle} {P : Program} {Γ : List (Id × Ty)} {
       ∃ w, lookup_var (env_vars env) x = .Ok w)
     (hAdt : Inox.AdtTypings.AdtOk O P Γ env) :
     ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
-      lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P env w A) true :=
+      lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P lvl env w A) true :=
   hTy_of_adtOkNF htys hbound (Inox.AdtTypings.adtOkNF_of_adtOk hAdt)
 
 /-- If the variables of `Γ` are bound via `bind_all`, each lookup in `Γ` succeeds in
@@ -305,7 +305,7 @@ theorem holds_queryIT_nf (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
   intro M hM hsat
   have hC := ctx_intended hM hnd hsub hsat hbase hE halls
   have hTy : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
-      lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P env w A) true :=
+      lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P lvl env w A) true :=
     fun ht => hTy_of_adtOkNF (htys ht) (hbound ht) (hAdt ht)
   simp only [queryIT, Bool.or_eq_true, List.any_eq_true, List.mem_filter, Bool.and_eq_true,
     decide_eq_true_eq] at h
@@ -436,7 +436,7 @@ theorem no_agreeing_model_of_rulesITK_nf (sound : LogosSound) (hO : O.Sound) {PW
     simp only [intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin
     exact hin.1
   have hTy : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
-      lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P env w A) true :=
+      lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P lvl env w A) true :=
     fun ht => hTy_of_adtOkNF (htys ht) (hbound ht) (hAdt ht)
   have := Justified.factsHoldExcept_weaken (cov1 := fun _ => false)
     (cov2 := coveredITX r Rf Rr typed Ra X)

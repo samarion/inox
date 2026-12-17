@@ -800,7 +800,7 @@ def AdtInvsOk [FunTyping] [FunCodes] (G : Graph) (O : Oracle) (P : Program) (D :
   ∀ a inv, (a, inv) ∈ invs → ∃ s ∈ S, s.name = inv ∧ s.prop = false ∧
     (∃ x, s.params = [(x, .ADTType a [])]) ∧ s.ret = .BooleanType ∧
     ∀ v, HasV D v (.ADTType a []) →
-      (∃ E, O.DetC QEquiv.SQ (.has_type P E v (.ADTType a [])) true) →
+      (∃ E, O.DetC QEquiv.SQ (.has_type P lvl E v (.ADTType a [])) true) →
       ∃ n : Nat, fcallA (asmC G O P) G O P n inv [] [] [v] = .Ok (.BoolV true)
 
 section AdtAndFieldProofs
@@ -854,22 +854,22 @@ theorem hTy_of_adtOk {O : Oracle} {P : Program} {Γ : List (Id × Ty)} {env : En
     (ht : typed = true) :
     ∀ x A, flatTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w ∧
-        O.DetC QEquiv.SQ (.has_type P (Env.Env [] []) w A) true := by
+        O.DetC QEquiv.SQ (.has_type P lvl (Env.Env [] []) w A) true := by
   intro x A hflat hx
   obtain ⟨w, hw⟩ := hbound ht x A hflat hx
   exact ⟨w, hw, hAdt ht x A w hx hw⟩
 
 theorem has_type_refinement {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {P : Program} {E : Env} {v : Value} {y : Id} {A : Ty} {pred : Expr}
-    (h : O.DetC QEquiv.SQ (.has_type P E v (.RefinementType y A pred)) true) :
-    ∃ fuel w, eval O P true fuel (env_bind E y v) pred = .Ok w ∧ value_holds O P w = true := by
-  have ht : O.has_type P E v (.RefinementType y A pred) = true := hTW.detC _ _ h
-  have hwfT := hTW.wf (q := .has_type P E v (.RefinementType y A pred)) ht
-  rw [(hTW.so hO).has_type _ _ _ _ hwfT] at ht
+    (h : O.DetC QEquiv.SQ (.has_type P lvl E v (.RefinementType y A pred)) true) :
+    ∃ fuel w, eval O P (.Guarded lvl) fuel (env_bind E y v) pred = .Ok w ∧ value_holds O P lvl w = true := by
+  have ht : O.has_type P lvl E v (.RefinementType y A pred) = true := hTW.detC _ _ h
+  have hwfT := hTW.wf (q := .has_type P lvl E v (.RefinementType y A pred)) ht
+  rw [(hTW.so hO).has_type _ lvl _ _ _ hwfT] at ht
   simp only [Bool.and_eq_true] at ht
-  have hholds : O.holds P (env_bind E y v) pred = true := ht.2
-  have hwfH := hTW.wf (q := .holds P (env_bind E y v) pred) hholds
-  rw [(hTW.so hO).holds _ _ _ hwfH] at hholds
+  have hholds : O.holds P lvl (env_bind E y v) pred = true := ht.2
+  have hwfH := hTW.wf (q := .holds P lvl (env_bind E y v) pred) hholds
+  rw [(hTW.so hO).holds _ lvl _ _ hwfH] at hholds
   simp only [decide_eq_true_eq, Bool.and_eq_true] at hholds
   obtain ⟨fuel, w, hw, hvh⟩ := hholds
   exact ⟨fuel, w, hw, hvh⟩
@@ -901,10 +901,10 @@ private theorem eval_call_eq_fcall {A : Asm} {G : Graph} {O : Oracle} {P : Progr
     (ihK : ∀ (fuel : Int) (e : Expr) (env1 env2 : Env) (bound : List Id),
       fuel.toNat ≤ k → pureRefPredB eqSyms bound e = true →
       (∀ x ∈ bound, lookup_var (env_vars env1) x = lookup_var (env_vars env2) x) →
-      eval O P true fuel env1 e = fevalA A G O P fuel (.Env [] (env_vars env2)) e) :
+      eval O P (.Guarded lvl) fuel env1 e = fevalA A G O P fuel (.Env [] (env_vars env2)) e) :
     ∀ (fuel : Int) (f : Id) (tenv : List TypeBinding) (vs : List Value),
       fuel.toNat ≤ k + 1 → f ∈ eqSyms →
-      call O P true fuel f [] tenv vs = fcallA A G O P fuel f [] [] vs := by
+      call O P (.Guarded lvl) fuel f [] tenv vs = fcallA A G O P fuel f [] [] vs := by
   intro fuel f tenv vs hfuel hf
   by_cases hf0 : fuel ≤ 0
   · rw [Inox.Semantics.call]; simp only [hf0, ↓reduceDIte]
@@ -927,18 +927,18 @@ private theorem eval_call_eq_fcall {A : Asm} {G : Graph} {O : Oracle} {P : Progr
 private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} {O : Oracle} {P : Program}
     {eqSyms : List Id} {fuel : Int}
     (hCall : ∀ f tenv vs, f ∈ eqSyms →
-      call O P true fuel f [] tenv vs = fcallA A G O P fuel f [] [] vs) :
+      call O P (.Guarded lvl) fuel f [] tenv vs = fcallA A G O P fuel f [] [] vs) :
     ∀ (s : Nat) (e : Expr) (env1 env2 : Env) (bound : List Id),
       sizeOf e ≤ s → pureRefPredB eqSyms bound e = true →
       (∀ x ∈ bound, lookup_var (env_vars env1) x = lookup_var (env_vars env2) x) →
-      eval O P true fuel env1 e = fevalA A G O P fuel (.Env [] (env_vars env2)) e := by
+      eval O P (.Guarded lvl) fuel env1 e = fevalA A G O P fuel (.Env [] (env_vars env2)) e := by
   intro s
   induction s using Nat.strong_induction_on with
   | ind s ihS =>
     intro e env1 env2 bound hsize hp hvars
     have hlist : ∀ (es : List Expr), (∀ a ∈ es, sizeOf a < s) →
         (∀ a ∈ es, pureRefPredB eqSyms bound a = true) →
-        eval_list O P true fuel env1 es = feval_listA A G O P fuel (.Env [] (env_vars env2)) es := by
+        eval_list O P (.Guarded lvl) fuel env1 es = feval_listA A G O P fuel (.Env [] (env_vars env2)) es := by
       intro es hs ha
       induction es with
       | nil => simp [eval_list, feval_listA]
@@ -953,7 +953,7 @@ private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} {O : Oracle} {P : 
         | OutOfFuel => rfl
     have hand : ∀ (es : List Expr), (∀ a ∈ es, sizeOf a < s) →
         (∀ a ∈ es, pureRefPredB eqSyms bound a = true) →
-        eval_and O P true fuel env1 es = feval_andA A G O P fuel (.Env [] (env_vars env2)) es := by
+        eval_and O P (.Guarded lvl) fuel env1 es = feval_andA A G O P fuel (.Env [] (env_vars env2)) es := by
       intro es hs ha
       induction es with
       | nil => simp [eval_and, feval_andA]
@@ -973,7 +973,7 @@ private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} {O : Oracle} {P : 
         | OutOfFuel => rfl
     have hor : ∀ (es : List Expr), (∀ a ∈ es, sizeOf a < s) →
         (∀ a ∈ es, pureRefPredB eqSyms bound a = true) →
-        eval_or O P true fuel env1 es = feval_orA A G O P fuel (.Env [] (env_vars env2)) es := by
+        eval_or O P (.Guarded lvl) fuel env1 es = feval_orA A G O P fuel (.Env [] (env_vars env2)) es := by
       intro es hs ha
       induction es with
       | nil => simp [eval_or, feval_orA]
@@ -1176,7 +1176,7 @@ private theorem eval_eq_feval_pure_Aux {A : Asm} {G : Graph} {O : Oracle} {P : P
       fuel.toNat ≤ k → sizeOf e ≤ s →
       pureRefPredB eqSyms bound e = true →
       (∀ x ∈ bound, lookup_var (env_vars env1) x = lookup_var (env_vars env2) x) →
-      eval O P true fuel env1 e = fevalA A G O P fuel (.Env [] (env_vars env2)) e := by
+      eval O P (.Guarded lvl) fuel env1 e = fevalA A G O P fuel (.Env [] (env_vars env2)) e := by
   intro k
   induction k with
   | zero =>
@@ -1197,7 +1197,7 @@ theorem eval_eq_feval_pure {A : Asm} {G : Graph} {O : Oracle} {P : Program}
     {fuel : Int} {e : Expr} {env1 env2 : Env} {bound : List Id}
     (hp : pureRefPredB eqSyms bound e = true)
     (hvars : ∀ x ∈ bound, lookup_var (env_vars env1) x = lookup_var (env_vars env2) x) :
-    eval O P true fuel env1 e = fevalA A G O P fuel (.Env [] (env_vars env2)) e :=
+    eval O P (.Guarded lvl) fuel env1 e = fevalA A G O P fuel (.Env [] (env_vars env2)) e :=
   eval_eq_feval_pure_Aux hEq fuel.toNat (sizeOf e) fuel e env1 env2 bound
     (Nat.le_refl _) (Nat.le_refl _) hp hvars
 
@@ -1214,8 +1214,8 @@ private theorem eval_pure_bool_value {G : Graph} {O : Oracle} {P : Program}
     {E : Env} {y : Id} {A : Ty} {v w : Value} {pred : Expr} {fuel : Int}
     (hvA : HasV D v A) (hpure : pureRefPredB eqSyms [y] pred = true)
     (hinf : infer D S [(y, A)] pred = some .bool)
-    (hev : eval O P true fuel (env_bind E y v) pred = .Ok w)
-    (hvh : value_holds O P w = true) :
+    (hev : eval O P (.Guarded lvl) fuel (env_bind E y v) pred = .Ok w)
+    (hvh : value_holds O P lvl w = true) :
     w = .BoolV true ∧ feval G O P fuel (.Env [] [Binding.Binding y v]) pred = .Ok (.BoolV true) := by
   have hfev : feval G O P fuel (.Env [] [Binding.Binding y v]) pred = .Ok w := by
     have htmp := eval_eq_feval_pure (A := asmC G O P) (O := O) hEq (fuel := fuel) (e := pred)
@@ -1252,7 +1252,7 @@ theorem refinement_eval_true {G : Graph} {O : Oracle} {P : Program} {D : List Da
     {M : SmtModel} (hwf : model_wf M) (hcalls : ∀ m, CallsOk G O P D S m M)
     {E : Env} {v : Value} {y : Id} {A : Ty} {pred : Expr} {u : SmtTerm}
     (huM : __smtx_model_eval M u = trV D v)
-    (hvA : HasV D v A) (hDet : O.DetC QEquiv.SQ (.has_type P E v (.RefinementType y A pred)) true)
+    (hvA : HasV D v A) (hDet : O.DetC QEquiv.SQ (.has_type P lvl E v (.RefinementType y A pred)) true)
     (hpure : pureRefPredB eqSyms [y] pred = true) (hinf : infer D S [(y, A)] pred = some .bool)
     (hunr : Unreserved (nm y))
     (hdisj : ∀ s ∈ S, nm s.name ≠ nm y ∨ (s.toDef D).ty ≠ trT D A)
@@ -1876,7 +1876,7 @@ private theorem adtInv_sound_aux {G : Graph} {O : Oracle} {P : Program} {D : Lis
       symInvOkB D S Rf (pureEqSyms eqs) invId a x0 c fs 32 (bodyOf eInv) = true) :
     ∀ (sz : Nat) (v : Value), sizeOf v ≤ sz →
       HasV D v (.ADTType a []) →
-      (∃ E, O.DetC QEquiv.SQ (.has_type P E v (.ADTType a [])) true) →
+      (∃ E, O.DetC QEquiv.SQ (.has_type P lvl E v (.ADTType a [])) true) →
       ∃ n : Nat, ∀ fuel : Int, (n : Int) ≤ fuel →
         fcallA (asmC G O P) G O P fuel invId [] [] [v] = .Ok (.BoolV true) := by
   have hD : DataOk D := dataOk_of_check hDc
@@ -1895,7 +1895,7 @@ private theorem adtInv_sound_aux {G : Graph} {O : Oracle} {P : Program} {D : Lis
     have hsym := hCtors c fs hmemC
     have hSelFn : ∀ {f : Id} {A : Ty} {j : Nat}, fs[j]? = some (f, A) →
         ∃ vf, vs[j]? = some vf ∧ HasV D vf A ∧
-          (∃ E', O.DetC QEquiv.SQ (.has_type P E' vf (refineTy Rf c f A)) true) ∧
+          (∃ E', O.DetC QEquiv.SQ (.has_type P lvl E' vf (refineTy Rf c f A)) true) ∧
           ∀ (fuel' : Int) (env' : Env), lookup_var (env_vars env') x0 = .Ok (.ADTV c [] vs) →
             fevalA (asmC G O P) G O P fuel' env' (.ADTSelector (.Variable x0) f) = .Ok vf := by
       intro f A j hfj
@@ -1905,7 +1905,7 @@ private theorem adtInv_sound_aux {G : Graph} {O : Oracle} {P : Program} {D : Lis
         ⟨vs[j], List.getElem?_eq_getElem (by omega)⟩
       have hvfA : HasV D vf A := forall₂_getElem? hvs hvf (by simp [hfj])
       have hDetAdt : O.DetC QEquiv.SQ
-          (.has_type (programWithR D Rf eqsP extra fe) E (.ADTV c [] vs) (.ADTType d'.name [])) true := by
+          (.has_type (programWithR D Rf eqsP extra fe) lvl E (.ADTV c [] vs) (.ADTType d'.name [])) true := by
         simpa [hpw] using hDet
       obtain ⟨E1, hps⟩ := has_type_fields hO hTW hc' hDetAdt
       obtain ⟨E2, hft⟩ := Inox.Bridge.params_field hO hTW hps hvf hfj
@@ -1965,7 +1965,7 @@ private theorem adtInv_sound_aux {G : Graph} {O : Oracle} {P : Program} {D : Lis
             rw [heq, feval_substExpr_safe (A := asmC G O P) (x0 := x0) (z := y)
               (v := .ADTV c [] vs) (vs := vf) hSel (sizeOf pred) pred fuel env (Nat.le_refl _)
               (substSafeExpr_of_pureRefPredB hpure hnol) hlu]
-            have hEqEv : eval O P true fuel_ref (env_bind E' y vf) pred =
+            have hEqEv : eval O P (.Guarded lvl) fuel_ref (env_bind E' y vf) pred =
                 fevalA (asmC G O P) G O P fuel_ref (env_bind env y vf) pred := by
               have htmp := eval_eq_feval_pure (A := asmC G O P) (O := O) hEq
                 (fuel := fuel_ref) (e := pred) (env1 := env_bind E' y vf) (env2 := env_bind env y vf)
@@ -2031,7 +2031,7 @@ private theorem adtInv_sound_aux {G : Graph} {O : Oracle} {P : Program} {D : Lis
                     subst hA0
                     obtain ⟨j, hfj⟩ := List.mem_iff_getElem?.mp hmemF
                     obtain ⟨vf, hvf, hvfA, ⟨E', hDetF⟩, hSel⟩ := hSelFn hfj
-                    have hDetF' : ∃ E'', O.DetC QEquiv.SQ (.has_type P E'' vf (.ADTType d'.name [])) true :=
+                    have hDetF' : ∃ E'', O.DetC QEquiv.SQ (.has_type P lvl E'' vf (.ADTType d'.name [])) true :=
                       ⟨E', has_type_unrefine hO hTW hDetF⟩
                     have hvfMem : vf ∈ vs := List.mem_of_getElem? hvf
                     have hltSz : sizeOf vf < sizeOf (Value.ADTV c [] vs) := by
@@ -2229,7 +2229,7 @@ theorem adtInv_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data}
     ∃ s ∈ S, s.name = invId ∧ s.prop = false ∧ s.params.map Prod.snd = [.ADTType a []] ∧
       s.ret = .BooleanType ∧
       ∀ (v : Value), HasV D v (.ADTType a []) →
-        (∃ E, O.DetC QEquiv.SQ (.has_type P E v (.ADTType a [])) true) →
+        (∃ E, O.DetC QEquiv.SQ (.has_type P lvl E v (.ADTType a [])) true) →
         ∃ n : Nat, fcall G O P n invId [] [] [v] = .Ok (.BoolV true) := by
   simp only [adtInvFunOkB, Bool.and_eq_true] at hok
   obtain ⟨hDc, hmatch⟩ := hok
@@ -2279,9 +2279,9 @@ theorem dtTester_single_ctor {D : List Data} (hD : DataOk D) {M : SmtModel}
 private def TypedInfoOk (O : Oracle) (P : Program) (D : List Data) (Rf : List Refinement)
     (M : SmtModel) (info : TypedInfo) : Prop :=
   ∃ v E, __smtx_model_eval M info.term = trV D v ∧ HasV D v info.ty ∧
-    O.DetC QEquiv.SQ (.has_type P E v info.ty) true ∧
+    O.DetC QEquiv.SQ (.has_type P lvl E v info.ty) true ∧
     ∀ c f, info.srcCtorField = some (c, f) →
-      O.DetC QEquiv.SQ (.has_type P E v (refineTy Rf c f info.ty)) true
+      O.DetC QEquiv.SQ (.has_type P lvl E v (refineTy Rf c f info.ty)) true
 
 private theorem collectTypedStep_sound {O : Oracle} (hO : O.Sound) {PW : Program}
     (hTW : O.TypingWF PW) (hty : LogosTyping) {P : Program} {D : List Data} (hD : DataOk D)
@@ -2330,7 +2330,7 @@ private theorem collectTypedStep_sound {O : Oracle} (hO : O.Sound) {PW : Program
                       have hvSrcT' : HasV D vSrc (.ADTType d.name []) := by
                         simpa [htySrc, hdaEq] using hvSrcT
                       have hDetSrc' : O.DetC QEquiv.SQ
-                          (.has_type (programWithR D Rf eqs extra fe) E0 vSrc (.ADTType d.name [])) true := by
+                          (.has_type (programWithR D Rf eqs extra fe) lvl E0 vSrc (.ADTType d.name [])) true := by
                         simpa [hpw, htySrc, hdaEq] using hDetSrc
                       have htester :
                           __smtx_model_eval M ((SmtTerm.DtTester s dd i).Apply arg) =
@@ -2355,7 +2355,7 @@ private theorem collectTypedStep_sound {O : Oracle} (hO : O.Sound) {PW : Program
                         rw [hargEq]; exact hobjVal
                       obtain ⟨vj, E', hvjVal, hvjT, hDetRef⟩ :=
                         sel_sound hO hTW hD hargVal hvSrcT' hDetSrc' hds hci hfj htester
-                      have hDetA : O.DetC QEquiv.SQ (.has_type P E' vj A) true :=
+                      have hDetA : O.DetC QEquiv.SQ (.has_type P lvl E' vj A) true :=
                         has_type_unrefine hO hTW (by simpa [hpw] using hDetRef)
                       have hwEq' : hw ∈ eqClose K (.Apply (.DtSel s dd i j) arg) := by
                         rw [hinfoEq] at hwEq; exact hwEq
@@ -2386,7 +2386,7 @@ private theorem collectTypedTerms_sound {O : Oracle} (hO : O.Sound) {PW : Progra
     (hvars : VarsOk D Γ env M) {K : List (SmtTerm × Bool)} (hK : KSound M K)
     (hTy : ∀ x A, flatTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w ∧
-        O.DetC QEquiv.SQ (.has_type P (Env.Env [] []) w A) true)
+        O.DetC QEquiv.SQ (.has_type P lvl (Env.Env [] []) w A) true)
     (pool : List SmtTerm) (steps : Nat) :
     ∀ info ∈ collectTypedTerms D Γ K pool steps, TypedInfoOk O P D Rf M info := by
   have hbase : ∀ info ∈ dedupInfos ((Γ.map Prod.fst).eraseDups.flatMap fun x =>

@@ -28,14 +28,14 @@ theorem Sub.oof {α : Type} (r : Result α) : Sub .OutOfFuel r := fun _ h => nom
 evaluation with these answers goes through the assumptions that `fevalA A` goes through. -/
 def GuardOk (A : Asm) (O : Oracle) (qa : Question → Bool) (P : Program) : Prop :=
   ∀ m env p, ftruthA A noGraph O P m env p = .Ok true →
-    qa (.assumption_holds P (capture env p) p) = true
+    qa (.assumption_holds P lvl (capture env p) p) = true
 
 /-- `GuardOk` for the propositions that an evaluation with fuel `n` of an expression of size
 below `S` goes through: those below that size at that fuel, and all of them below that fuel. -/
 def GuardBelow (A : Asm) (O : Oracle) (qa : Question → Bool) (P : Program) (n : Int) (S : Nat) :
     Prop :=
   ∀ m env p, ((0 < n ∧ m < n) ∨ (m = n ∧ sizeOf p < S)) → ftruthA A noGraph O P m env p = .Ok true →
-    qa (.assumption_holds P (capture env p) p) = true
+    qa (.assumption_holds P lvl (capture env p) p) = true
 
 macro "sub_step " h:term : tactic => `(tactic| (split <;> rename_i heq <;> first
   | exact Sub.stuck _
@@ -43,7 +43,7 @@ macro "sub_step " h:term : tactic => `(tactic| (split <;> rename_i heq <;> first
   | (rw [$h _ heq]; dsimp only)))
 
 section
-variable {A : Asm} {O : Oracle} {qa : Question → Bool} {P : Program} {g : Bool} {n : Int}
+variable {A : Asm} {O : Oracle} {qa : Question → Bool} {P : Program} {lvl : Int} {g : Guard} {n : Int}
 
 local notation "F" => fevalA A noGraph O P n
 
@@ -202,7 +202,7 @@ macro "sub_auto" : tactic => `(tactic| repeat' (first
   | (exfalso; omega)))
 
 set_option maxHeartbeats 1000000 in
-theorem feval_sound_step {S : Nat} (hG : g = true → GuardBelow A O qa P n S)
+theorem feval_sound_step {S : Nat} (hG : guarded g = true → GuardBelow A O qa P n S)
     (hpred : 0 < n → ∀ e env, Sub (fevalA A noGraph O P (n - 1) env e) (eval_with O qa P g (n - 1) env e)) :
     ∀ e, sizeOf e ≤ S → ∀ env, Sub (F env e) (eval_with O qa P g n env e) := by
   have hcall := sub_call_of hpred
@@ -240,8 +240,8 @@ theorem GuardBelow.down {A : Asm} {O : Oracle} {qa : Question → Bool} {P : Pro
     GuardBelow A O qa P (n - 1) S' :=
   fun m env p hm => h m env p (Or.inl (by omega))
 
-theorem feval_sound_below_k {A : Asm} {O : Oracle} {qa : Question → Bool} {P : Program} {g : Bool} :
-    ∀ k : Nat, ∀ n : Int, n.toNat ≤ k → ∀ S, (g = true → GuardBelow A O qa P n S) → ∀ e,
+theorem feval_sound_below_k {A : Asm} {O : Oracle} {qa : Question → Bool} {P : Program} {g : Guard} :
+    ∀ k : Nat, ∀ n : Int, n.toNat ≤ k → ∀ S, (guarded g = true → GuardBelow A O qa P n S) → ∀ e,
       sizeOf e ≤ S → ∀ env, Sub (fevalA A noGraph O P n env e) (eval_with O qa P g n env e)
   | 0 => fun _ hn _ hG => feval_sound_step hG fun h => absurd h (by omega)
   | k + 1 => fun _ hn _ hG => feval_sound_step hG fun h e =>
@@ -250,26 +250,26 @@ theorem feval_sound_below_k {A : Asm} {O : Oracle} {qa : Question → Bool} {P :
 /-- Without a graph, a value of the evaluator of the proofs is the value of the evaluator of the
 semantics with answers that say the assumptions that it goes through hold: those of `e` and those
 below its fuel. -/
-theorem feval_sound_below {A : Asm} {O : Oracle} {qa : Question → Bool} {P : Program} {g : Bool}
-    {n : Int} {env : Env} {e : Expr} (hG : g = true → GuardBelow A O qa P n (sizeOf e))
+theorem feval_sound_below {A : Asm} {O : Oracle} {qa : Question → Bool} {P : Program} {g : Guard}
+    {n : Int} {env : Env} {e : Expr} (hG : guarded g = true → GuardBelow A O qa P n (sizeOf e))
     {v : Value} (h : fevalA A noGraph O P n env e = .Ok v) : eval_with O qa P g n env e = .Ok v :=
   feval_sound_below_k _ n (Nat.le_refl _) _ hG e (Nat.le_refl _) env v h
 
 /-- Without a graph, a value of the evaluator of the proofs is the value of the evaluator of the
 semantics with answers that say the assumptions it goes through hold, guarded or not. -/
-theorem feval_sound_with {A : Asm} {O : Oracle} {qa : Question → Bool} {P : Program} {g : Bool}
-    (hG : g = true → GuardOk A O qa P) {n : Int} {env : Env} {e : Expr}
+theorem feval_sound_with {A : Asm} {O : Oracle} {qa : Question → Bool} {P : Program} {g : Guard}
+    (hG : guarded g = true → GuardOk A O qa P) {n : Int} {env : Env} {e : Expr}
     {v : Value} (h : fevalA A noGraph O P n env e = .Ok v) : eval_with O qa P g n env e = .Ok v :=
   feval_sound_below (fun hg m env p _ => hG hg m env p) h
 
-theorem fcall_sound_with {A : Asm} {O : Oracle} {qa : Question → Bool} {P : Program} {g : Bool}
-    (hG : g = true → GuardOk A O qa P) {n : Int} {f : Id} {tps : List Ty}
+theorem fcall_sound_with {A : Asm} {O : Oracle} {qa : Question → Bool} {P : Program} {g : Guard}
+    (hG : guarded g = true → GuardOk A O qa P) {n : Int} {f : Id} {tps : List Ty}
     {tenv : List TypeBinding} {vs : List Value} {v : Value}
     (h : fcallA A noGraph O P n f tps tenv vs = .Ok v) : call_with O qa P g n f tps tenv vs = .Ok v :=
   sub_call_of (fun _ _ _ _ h => feval_sound_with hG h) f tps tenv vs v h
 
-theorem fapply_sound_with {A : Asm} {O : Oracle} {qa : Question → Bool} {P : Program} {g : Bool}
-    (hG : g = true → GuardOk A O qa P) {n : Int} {f : Value}
+theorem fapply_sound_with {A : Asm} {O : Oracle} {qa : Question → Bool} {P : Program} {g : Guard}
+    (hG : guarded g = true → GuardOk A O qa P) {n : Int} {f : Value}
     {vs : List Value} {v : Value} (h : fapplyA A noGraph O P n f vs = .Ok v) :
     apply_with O qa P g n f vs = .Ok v :=
   sub_apply_of (fun _ _ _ _ h => feval_sound_with hG h) f vs v h
@@ -277,19 +277,19 @@ theorem fapply_sound_with {A : Asm} {O : Oracle} {qa : Question → Bool} {P : P
 /-- Without a graph, a value of the evaluator of the proofs is the value of unguarded evaluation
 of the semantics: that of an evaluation in which the assumed propositions hold. -/
 theorem feval_sound {A : Asm} {O : Oracle} {P : Program} {n : Int} {env : Env} {e : Expr}
-    {v : Value} (h : fevalA A noGraph O P n env e = .Ok v) : eval O P false n env e = .Ok v := by
+    {v : Value} (h : fevalA A noGraph O P n env e = .Ok v) : eval O P .Unguarded n env e = .Ok v := by
   have := feval_sound_with (qa := O.answer) (g := false) (fun h => nomatch h) h
   rwa [eval_with_answer] at this
 
 theorem fcall_sound {A : Asm} {O : Oracle} {P : Program} {n : Int} {f : Id} {tps : List Ty}
     {tenv : List TypeBinding} {vs : List Value} {v : Value}
-    (h : fcallA A noGraph O P n f tps tenv vs = .Ok v) : call O P false n f tps tenv vs = .Ok v := by
+    (h : fcallA A noGraph O P n f tps tenv vs = .Ok v) : call O P .Unguarded n f tps tenv vs = .Ok v := by
   have := fcall_sound_with (qa := O.answer) (g := false) (fun h => nomatch h) h
   rwa [call_with_answer'] at this
 
 theorem fapply_sound {A : Asm} {O : Oracle} {P : Program} {n : Int} {f : Value}
     {vs : List Value} {v : Value} (h : fapplyA A noGraph O P n f vs = .Ok v) :
-    apply O P false n f vs = .Ok v := by
+    apply O P .Unguarded n f vs = .Ok v := by
   have := fapply_sound_with (qa := O.answer) (g := false) (fun h => nomatch h) h
   rwa [apply_with_answer'] at this
 

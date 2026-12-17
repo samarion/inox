@@ -153,7 +153,7 @@ set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
 
 variable [FunTyping] [FunCodes]
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 private theorem eval_imp_of (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {p q : SmtTerm}
     (hbool : __smtx_typeof (.imp p q) = SmtType.Bool)

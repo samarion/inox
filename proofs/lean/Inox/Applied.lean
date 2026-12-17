@@ -40,29 +40,29 @@ def ArgTys (Ts : List Ty) : Prop := ∀ T ∈ Ts, ArgTy T
 the truth of quantifiers: the evaluator of the proofs, which gives quantifiers a truth value,
 applies it as the semantics does, to results that are such values too. -/
 def PureAt (O : Oracle) (P : Program) : Ty → Value → Prop
-  | .FunctionType _ B, f => (∀ n vs, fapply noGraph O P n f vs = apply O P true n f vs) ∧
-      ∀ n vs r, apply O P true n f vs = .Ok r → PureAt O P B r
+  | .FunctionType _ B, f => (∀ n vs, fapply noGraph O P n f vs = apply O P (.Guarded lvl) n f vs) ∧
+      ∀ n vs r, apply O P (.Guarded lvl) n f vs = .Ok r → PureAt O P B r
   | _, _ => True
 
 /-- The typing of function values by the oracle `O` in the program `P`, of the function values
 whose applications don't depend on the truth of quantifiers (`PureAt`). -/
 def oracleTyping (O : Oracle) (P : Program) : FunTyping :=
-  ⟨fun v As B => O.Det (.has_type P noEnv v (.FunctionType As B)) true ∧
+  ⟨fun v As B => O.Det (.has_type P lvl noEnv v (.FunctionType As B)) true ∧
     PureAt O P (.FunctionType As B) v⟩
 
-variable {O : Oracle} {P : Program} {D : List Data}
+variable {O : Oracle} {P : Program} {lvl : Int} {D : List Data}
 
 /-- The oracle types the values of the types of `ArgTy` that are not function values as the
 bridge does. -/
 theorem has_type_of_hasV_arg [FunTyping] (hO : O.Sound) (env : Env) {v : Value} {T : Ty}
     (hT : ArgTy T) (hf : ∀ As B, T ≠ .FunctionType As B) (h : HasV D v T) :
-    O.has_type P env v T = true := by
+    O.has_type P lvl env v T = true := by
   cases T <;> simp only [ArgTy] at hT
-  case IntegerType => obtain ⟨i, rfl⟩ := hasV_int h; rw [hO.has_type _ _ _ _ (by wf_leaf)]; rfl
-  case BooleanType => obtain ⟨b, rfl⟩ := hasV_bool h; rw [hO.has_type _ _ _ _ (by wf_leaf)]; rfl
+  case IntegerType => obtain ⟨i, rfl⟩ := hasV_int h; rw [hO.has_type _ _ _ _ _ (by wf_leaf)]; rfl
+  case BooleanType => obtain ⟨b, rfl⟩ := hasV_bool h; rw [hO.has_type _ _ _ _ _ (by wf_leaf)]; rfl
   case BVType s w =>
     obtain ⟨x, rfl, hw, h0, hx⟩ := hasV_bv h
-    rw [hO.has_type _ _ _ _ (by wf_leaf)]
+    rw [hO.has_type _ _ _ _ _ (by wf_leaf)]
     simp only [prim_has_type, decide_true, Bool.and_self, Bool.true_and, Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨h0, by rw [pow2_eq (Int.le_of_lt hw)]; exact hx⟩
   case FunctionType As B => exact absurd rfl (hf As B)
@@ -70,12 +70,12 @@ theorem has_type_of_hasV_arg [FunTyping] (hO : O.Sound) (env : Env) {v : Value} 
 /-- A value that the oracle types at a type of `ArgTy` is a value of the bridge of that type,
 where the function values are typed by the oracle. -/
 theorem hasV_of_has_type_arg (hO : O.Sound) {v : Value} {T : Ty} (hT : ArgTy T)
-    (hF : FragTy D T) (hw : O.WF (.has_type P noEnv v T)) (h : O.has_type P noEnv v T = true)
+    (hF : FragTy D T) (hw : O.WF (.has_type P lvl noEnv v T)) (h : O.has_type P lvl noEnv v T = true)
     (hp : PureAt O P T v) :
     letI := oracleTyping O P; HasV D v T := by
   letI := oracleTyping O P
   have h0 := h
-  rw [hO.has_type _ _ _ _ hw] at h
+  rw [hO.has_type _ _ _ _ _ hw] at h
   cases T <;> simp only [ArgTy] at hT
   case IntegerType => cases v <;> simp at h; trivial
   case BooleanType => cases v <;> simp at h; trivial
@@ -90,13 +90,13 @@ theorem hasV_of_has_type_arg (hO : O.Sound) {v : Value} {T : Ty} (hT : ArgTy T)
 
 /-- The lists of values that the oracle types at types of `ArgTy` and of the bridge. -/
 theorem have_types_iff (hO : O.Sound) (env : Env) : ∀ {vs : List Value} {Ts : List Ty},
-    O.WF (.have_types P env vs Ts) →
-    (O.have_types P env vs Ts = true ↔ List.Forall₂ (fun v T => O.has_type P env v T = true) vs Ts)
-  | [], [], hw => by rw [hO.have_types _ _ _ _ hw]; simp
-  | [], _ :: _, hw => by rw [hO.have_types _ _ _ _ hw]; simp
-  | _ :: _, [], hw => by rw [hO.have_types _ _ _ _ hw]; simp
+    O.WF (.have_types P lvl env vs Ts) →
+    (O.have_types P lvl env vs Ts = true ↔ List.Forall₂ (fun v T => O.has_type P lvl env v T = true) vs Ts)
+  | [], [], hw => by rw [hO.have_types _ _ _ _ _ hw]; simp
+  | [], _ :: _, hw => by rw [hO.have_types _ _ _ _ _ hw]; simp
+  | _ :: _, [], hw => by rw [hO.have_types _ _ _ _ _ hw]; simp
   | v :: vs, T :: Ts, hw => by
-    rw [hO.have_types _ _ _ _ hw]
+    rw [hO.have_types _ _ _ _ _ hw]
     simp only [Bool.and_eq_true, List.forall₂_cons]
     exact ⟨fun h => ⟨h.1, (have_types_iff hO env (hO.wf_have_types_tail' hw h.1)).1 h.2⟩,
       fun h => ⟨h.1, (have_types_iff hO env (hO.wf_have_types_tail' hw h.1)).2 h.2⟩⟩
@@ -104,15 +104,15 @@ theorem have_types_iff (hO : O.Sound) (env : Env) : ∀ {vs : List Value} {Ts : 
 /-- The result of applying a function value that the oracle types to arguments of the types of
 its parameters is of the type of its results. -/
 theorem apply_has_type (hO : O.Sound) {env : Env} {f : Value} {As : List Ty} {B : Ty}
-    (hfw : O.WF (.has_type P env f (.FunctionType As B)))
-    (hf : O.has_type P env f (.FunctionType As B) = true) {vs : List Value}
-    (hvs : O.have_types P env vs As = true) {n : Int} {r : Value}
-    (ha : apply O P true n f vs = .Ok r) : O.has_type P env r B = true := by
+    (hfw : O.WF (.has_type P lvl env f (.FunctionType As B)))
+    (hf : O.has_type P lvl env f (.FunctionType As B) = true) {vs : List Value}
+    (hvs : O.have_types P lvl env vs As = true) {n : Int} {r : Value}
+    (ha : apply O P (.Guarded lvl) n f vs = .Ok r) : O.has_type P lvl env r B = true := by
   have hf0 := hf
-  rw [hO.has_type _ _ _ _ hfw] at hf
+  rw [hO.has_type _ _ _ _ _ hfw] at hf
   cases f <;> simp only [Bool.and_eq_true, reduceCtorEq] at hf
   have h := hf.1.2
-  rw [hO.function_has_type _ _ _ _ _ (hO.wf_function_has_type hfw hf0)] at h
+  rw [hO.function_has_type _ _ _ _ _ _ (hO.wf_function_has_type hfw hf0)] at h
   simp only [decide_eq_true_eq] at h
   have h := h vs n r
   simp only [ha, decide_true, Bool.not_true, Bool.false_or, hvs, Bool.and_eq_true] at h
@@ -150,8 +150,8 @@ theorem sames_of_trV [FunTyping] : ∀ {vs ws : List Value} {Ts : List Ty}, ArgT
 /-- Function values of one class applied to arguments of one class have results that are the
 same value of Logos. -/
 theorem apply_trV (hR : O.Respects) (D : List Data) {n : Int} {f g : Value} {vs ws : List Value}
-    (hf : Same f g) (hv : Sames vs ws) {r s : Value} (hr : apply O P true n f vs = .Ok r)
-    (hs : apply O P true n g ws = .Ok s) : trV D r = trV D s := by
+    (hf : Same f g) (hv : Sames vs ws) {r s : Value} (hr : apply O P (.Guarded lvl) n f vs = .Ok r)
+    (hs : apply O P (.Guarded lvl) n g ws = .Ok s) : trV D r = trV D s := by
   obtain ⟨s', hs', hsame⟩ := (apply_same hR n hf hv).rr.ok hr
   rw [hs] at hs'
   cases hs'
@@ -160,10 +160,10 @@ theorem apply_trV (hR : O.Respects) (D : List Data) {n : Int} {f g : Value} {vs 
 /-- The oracle types the values of the types of `ArgTy` as the bridge does, where the bridge
 types the function values as the oracle does. -/
 theorem det_of_hasV_arg' (hO : O.Sound) {v : Value} {T : Ty} (hT : ArgTy T)
-    (h : letI := oracleTyping O P; HasV D v T) : O.Det (.has_type P noEnv v T) true := by
+    (h : letI := oracleTyping O P; HasV D v T) : O.Det (.has_type P lvl noEnv v T) true := by
   letI := oracleTyping O P
   by_cases hf : ∀ As B, T ≠ .FunctionType As B
-  · have hw : O.WF (.has_type P noEnv v T) := by
+  · have hw : O.WF (.has_type P lvl noEnv v T) := by
       cases T <;> simp only [ArgTy] at hT <;> first | wf_leaf | exact absurd rfl (hf _ _)
     exact hO.det_true hw (has_type_of_hasV_arg hO noEnv hT hf h)
   · simp only [not_forall, not_not] at hf
@@ -182,16 +182,16 @@ theorem pure_of_hasV (O : Oracle) (P : Program) {D : List Data} {f : Value} {As 
 
 theorem fapply_none_of_hasV (O : Oracle) (P : Program) {D : List Data} {f : Value}
     {As : List Ty} {B : Ty} (h : letI := oracleTyping O P; HasV D f (.FunctionType As B))
-    (n : Int) (vs : List Value) : fapply noGraph O P n f vs = apply O P true n f vs :=
+    (n : Int) (vs : List Value) : fapply noGraph O P n f vs = apply O P (.Guarded lvl) n f vs :=
   (pure_of_hasV O P h).1 n vs
 
 theorem has_type_of_hasV_arg' (hO : O.Sound) {v : Value} {T : Ty} (hT : ArgTy T)
-    (h : letI := oracleTyping O P; HasV D v T) : O.has_type P noEnv v T = true :=
+    (h : letI := oracleTyping O P; HasV D v T) : O.has_type P lvl noEnv v T = true :=
   hO.det (det_of_hasV_arg' hO hT h)
 
 theorem have_types_of_hasV (hO : O.Sound) : ∀ {vs : List Value} {Ts : List Ty}, ArgTys Ts →
     (letI := oracleTyping O P; List.Forall₂ (HasV D) vs Ts) →
-    List.Forall₂ (fun v T => O.has_type P noEnv v T = true) vs Ts
+    List.Forall₂ (fun v T => O.has_type P lvl noEnv v T = true) vs Ts
   | [], [], _, _ => .nil
   | _ :: _, _ :: _, hT, .cons hv hvs =>
     .cons (has_type_of_hasV_arg' hO (hT _ List.mem_cons_self) hv)
@@ -199,7 +199,7 @@ theorem have_types_of_hasV (hO : O.Sound) : ∀ {vs : List Value} {Ts : List Ty}
 
 theorem have_types_wf_of_hasV (hO : O.Sound) : ∀ {vs : List Value} {Ts : List Ty}, ArgTys Ts →
     (letI := oracleTyping O P; List.Forall₂ (HasV D) vs Ts) →
-    O.WF (.have_types P noEnv vs Ts)
+    O.WF (.have_types P lvl noEnv vs Ts)
   | [], [], _, _ => by wf_leaf
   | _ :: _, _ :: _, hT, .cons hv hvs =>
     wf_have_types_cons (det_of_hasV_arg' hO (hT _ List.mem_cons_self) hv) fun _ =>
@@ -252,13 +252,13 @@ theorem appSig_noGraph (hO : O.Sound) (hR : O.Respects) {s : Sig} {As : List Ty}
     have hr := apply_has_type hO ⟨_, hfD⟩ hfT
       ((have_types_iff hO noEnv (have_types_wf_of_hasV hO hAs hvs)).2
         (have_types_of_hasV hO hAs hvs)) ha
-    have hf0 : O.has_type P noEnv f (.FunctionType As B) = true := hO.det hfD
-    have hfn : O.function_has_type P noEnv f As B = true := by
+    have hf0 : O.has_type P lvl noEnv f (.FunctionType As B) = true := hO.det hfD
+    have hfn : O.function_has_type P lvl noEnv f As B = true := by
       cases f <;> try (simp [HasV] at hf; done)
-      rw [hO.has_type _ _ _ _ ⟨_, hfD⟩] at hf0
+      rw [hO.has_type _ _ _ _ _ ⟨_, hfD⟩] at hf0
       simp only [Bool.and_eq_true] at hf0
       exact hf0.1.2
-    have hfw : O.WF (.function_has_type P noEnv f As B) := by
+    have hfw : O.WF (.function_has_type P lvl noEnv f As B) := by
       cases f <;> try (simp [HasV] at hf; done)
       exact hO.wf_function_has_type ⟨_, hfD⟩ (hO.det hfD)
     exact hasV_of_has_type_arg hO hB hF (hO.wf_apply_result hfw hfn

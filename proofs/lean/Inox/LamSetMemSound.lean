@@ -48,7 +48,7 @@ theorem lamSet_spec_some {A G O P n bs} {ls : List (Id × Expr)} :
     · cases h
 
 theorem ext_member_of_mem {O : Oracle} {P : Program} {xs : List Value} {a x : Value}
-    (hx : x ∈ xs) (h : O.ext_equal P a x = true) : ext_member O P xs a = true := by
+    (hx : x ∈ xs) (h : O.ext_equal P lvl a x = true) : ext_member O P lvl xs a = true := by
   induction xs with
   | nil => cases hx
   | cons y ys ih =>
@@ -58,7 +58,7 @@ theorem ext_member_of_mem {O : Oracle} {P : Program} {xs : List Value} {a x : Va
     · simp [ih hx]
 
 theorem ext_member_of_all {O : Oracle} {P : Program} {xs : List Value} {a : Value}
-    (h : ∀ x ∈ xs, O.ext_equal P a x = false) : ext_member O P xs a = false := by
+    (h : ∀ x ∈ xs, O.ext_equal P lvl a x = false) : ext_member O P lvl xs a = false := by
   induction xs with
   | nil => rw [ext_member]
   | cons y ys ih =>
@@ -71,7 +71,7 @@ theorem ftruth_lamSet {A G O P n bs} {x : Id} {b s : Expr} {ls : List (Id × Exp
     (hs : lamSet s = some ls) {r : Bool}
     (h : ftruthA A G O P n (.Env [] bs) (.ExtElementOfSet (.Lambda [.Param x .IntegerType] b) s) =
       .Ok r) :
-    ext_member O P (ls.map (intClo bs)) (intClo bs (x, b)) = r := by
+    ext_member O P lvl (ls.map (intClo bs)) (intClo bs (x, b)) = r := by
   obtain ⟨base, hb⟩ := lamSet_spec_some hs (A := A) (G := G) (O := O) (P := P) (n := n) (bs := bs)
   have hl : fevalA A G O P n (.Env [] bs) (.Lambda [.Param x .IntegerType] b) =
       .Ok (intClo bs (x, b)) := by rw [fevalA]; rfl
@@ -103,7 +103,7 @@ theorem no_input_solution_lamSetMem (hO : O.Sound) (hEC : O.ExtCoherent) {R : In
   obtain ⟨n, hn⟩ := hs q (by rw [hq]; exact List.mem_singleton_self _)
   -- the outcomes of the bodies that `lamCmp` compares determine the extensional equality
   have hcmp : ∀ p ∈ ls, ∀ β, lamCmp R x b p.1 p.2 = some β →
-      O.ext_equal R.program (intClo bs (x, b)) (intClo bs p) = β := by
+      O.ext_equal R.program lvl (intClo bs (x, b)) (intClo bs p) = β := by
     intro p _ β hp
     unfold lamCmp at hp
     split at hp

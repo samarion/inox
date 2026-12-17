@@ -22,7 +22,7 @@ variable {fe : FunctionEquality}
 /-! ## The steps of a certificate -/
 
 section Steps
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 /-- The models that the check is about: those where the calls of the functions and of the
 predicates and the variables of the query agree. -/
@@ -3097,7 +3097,7 @@ theorem holds_reachedCovered0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW
     {t : Term}
     (hRr : RrOk G O P D S Rr) {typed : Bool}
     (hTy : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
-      lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P env w A) true)
+      lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P lvl env w A) true)
     (hRa : RaOk G O P D S env Ra)
     (hL : ∀ e ∈ Ls, LamBody G O P D S Γ env e)
     {Lc : List Equation}
@@ -3490,7 +3490,7 @@ theorem fieldClauses_sound {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.T
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hTy : typed = true → ∀ x A, flatTy A = true →
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some A → ∃ w,
-        lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P env w A) true)
+        lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P lvl env w A) true)
     (hEq : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e)
     (hC : ∀ m, CallsOk G O P (dataOf r) (sigsR r) m M)
     {c : SmtTerm} (hc : c ∈ fieldClauses r R typed) : __smtx_model_eval M c = .Boolean true := by
@@ -3523,7 +3523,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {t : Term}
     (hRr : RrOk G O P D S Rr) {typed : Bool}
     (hTy : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
-      lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P env w A) true)
+      lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P lvl env w A) true)
     (hRa : RaOk G O P D S env Ra)
     (hL : ∀ e ∈ Ls, LamBody G O P D S Γ env e)
     (hF : Ls ≠ [] → FailOk G O P D S Γ env Ls (failFnsOf r D S Γ))

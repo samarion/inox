@@ -36,7 +36,7 @@ set_option linter.unusedSectionVars false
 variable [FunTyping] [FunCodes]
 
 section LamUnfold
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 variable (G O P D) in
 /-- Function values of the type of the first parameter of the dispatcher `s` that have the same

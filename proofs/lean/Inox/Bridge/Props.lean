@@ -29,7 +29,7 @@ set_option linter.unusedSectionVars false
 variable [FunTyping] [FunCodes]
 
 section Props
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 /-- Whether `T` is a type of functions. -/
 def arrowTyB : Ty → Bool

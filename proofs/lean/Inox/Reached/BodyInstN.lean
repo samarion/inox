@@ -1288,8 +1288,8 @@ private theorem params_have_types_of {O : Oracle} {P PW : Program}
     (hTW : O.TypingWF PW) (hO : O.Sound) :
     ∀ (ps : List (Id × Ty)) (vs : List Value) (envQ : Env),
       env_types envQ = [] →
-      List.Forall₂ (fun p v => ∀ eQ, env_types eQ = [] → O.has_type P eQ v p.2 = true) ps vs →
-      O.params_have_types P envQ vs (ps.map (fun p => .Param p.1 p.2)) = true
+      List.Forall₂ (fun p v => ∀ eQ, env_types eQ = [] → O.has_type P lvl eQ v p.2 = true) ps vs →
+      O.params_have_types P lvl envQ vs (ps.map (fun p => .Param p.1 p.2)) = true
   | [], [], envQ, _, _ => by
     apply hTW.params_up hO
     simp [Oracle.rhsWith]
@@ -1313,7 +1313,7 @@ private theorem argOkR_spec {G : Graph} {O : Oracle} {P PW : Program} {D : List 
     {u : SmtTerm} {A B : Ty} {x : Id} (hQB : QBinder D S x B) (hT : trT D B = trT D A)
     (harg : argOkR D R Γ typed u A = true) :
     ∃ v : Value, HasV D v B ∧ trV D v = __smtx_model_eval M u ∧
-      (∀ (envQ : Env), env_types envQ = [] → O.has_type P envQ v B = true) ∧
+      (∀ (envQ : Env), env_types envQ = [] → O.has_type P lvl envQ v B = true) ∧
       noBinder u = true ∧ noVarB u = true ∧ plainHead u = true ∧
       __smtx_typeof u = trT D B ∧ __smtx_value_canonical M.usortDom (__smtx_model_eval M u) = true := by
   simp only [argOkR, Bool.and_eq_true, decide_eq_true_eq, Bool.or_eq_true] at harg
@@ -1328,12 +1328,12 @@ private theorem argOkR_spec {G : Graph} {O : Oracle} {P PW : Program} {D : List 
   · rcases primTy_trT_eq hQB hprim hT with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨sg, wd, sg', wd', rfl, rfl, _hwd, _hwdpos⟩
     · obtain ⟨i, hi⟩ := int_of_typeof hw_ty
       refine ⟨.IntV i, by trivial, by simp [trV, hi], fun envQ _ => ?_, hnb, hnv, hph, huTyB, hcan⟩
-      have hwfQ : O.WF (.has_type P envQ (.IntV i) .IntegerType) := Oracle.WF.leaf fun _ _ => rfl
-      simpa [prim_has_type] using hO.has_type P envQ (.IntV i) .IntegerType hwfQ
+      have hwfQ : O.WF (.has_type P lvl envQ (.IntV i) .IntegerType) := Oracle.WF.leaf fun _ _ => rfl
+      simpa [prim_has_type] using hO.has_type P lvl envQ (.IntV i) .IntegerType hwfQ
     · obtain ⟨b, hb⟩ := bool_of_typeof hw_ty
       refine ⟨.BoolV b, by trivial, by simp [trV, hb], fun envQ _ => ?_, hnb, hnv, hph, huTyB, hcan⟩
-      have hwfQ : O.WF (.has_type P envQ (.BoolV b) .BooleanType) := Oracle.WF.leaf fun _ _ => rfl
-      simpa [prim_has_type] using hO.has_type P envQ (.BoolV b) .BooleanType hwfQ
+      have hwfQ : O.WF (.has_type P lvl envQ (.BoolV b) .BooleanType) := Oracle.WF.leaf fun _ _ => rfl
+      simpa [prim_has_type] using hO.has_type P lvl envQ (.BoolV b) .BooleanType hwfQ
     · have hBaseB : QBaseTy D (.BVType sg' wd') := Or.inr (Or.inr (Or.inl ⟨sg', wd', rfl⟩))
       obtain ⟨v, htrv, hv⟩ := value_of_typeof_base hS.data hQB.ty hBaseB hw_ty
       exact ⟨v, hv, htrv, fun envQ _ => has_type_bv_of_hasV hO hv, hnb, hnv, hph, huTyB, hcan⟩
@@ -1614,7 +1614,7 @@ private theorem argOkR_list_spec {G : Graph} {O : Oracle} {P PW : Program} {D : 
         psP.length = vsQ.length ∧
         List.Forall₂ (fun v p => HasV D v p.2) vsQ psP ∧
         vsQ.map (trV D) = (bs.map fun e => e.2.2).map (__smtx_model_eval M) ∧
-        List.Forall₂ (fun p v => ∀ envQ, env_types envQ = [] → O.has_type P envQ v p.2 = true) psP vsQ ∧
+        List.Forall₂ (fun p v => ∀ envQ, env_types envQ = [] → O.has_type P lvl envQ v p.2 = true) psP vsQ ∧
         (∀ u ∈ bs.map (fun e => e.2.2), noBinder u = true ∧ noVarB u = true ∧ plainHead u = true) ∧
         TypedAll M (ptys D psP) (vsQ.map (trV D))
   | [], [], [], _, _, _, _ => ⟨[], rfl, .nil, rfl, .nil, (fun _ hu => by cases hu), (by trivial)⟩

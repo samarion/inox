@@ -31,8 +31,8 @@ variable {fe : FunctionEquality} {cd : Value → Int}
 /-- A value of a type that resolves to a datatype without type arguments is of that datatype. -/
 theorem has_type_adt_resolved {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     {s : Id} : ∀ (m : Nat) (T : Ty) (E : Env) (v : Value), sizeOf (env_types E) + sizeOf T < m →
-      O.has_type P E v T = true → O.resolve (env_types E) T = .ADTType s [] →
-        ∃ E2, O.has_type P E2 v (.ADTType s []) = true
+      O.has_type P lvl E v T = true → O.resolve (env_types E) T = .ADTType s [] →
+        ∃ E2, O.has_type P lvl E2 v (.ADTType s []) = true
   | 0, _, _, _, hm, _, _ => absurd hm (Nat.not_lt_zero _)
   | m + 1, T, E, v, hm, h, hr => by
     rw [hO.resolve] at hr
@@ -113,7 +113,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     (hRC : RefCtors R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) Rf I L.μ)
     (hCd : ∀ v, ∃ B, C (cd v) = some B ∧ B v)
     (hDK : ∀ s E v, (L.sig R).dsorts s = true → (L.sig R).dtargs s = [] →
-      O.has_type R.program E v (.ADTType s []) = true → Has (L.sig R).kinds Cd (.data s) v) :
+      O.has_type R.program lvl E v (.ADTType s []) = true → Has (L.sig R).kinds Cd (.data s) v) :
     InvLow cd O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R).ctors
       (invLowFn R r L) := by
   intro s g hg T E w hw hres E1 y

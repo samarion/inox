@@ -108,8 +108,8 @@ theorem fpick_eval {Am : Asm} {fuel : Int} {env : Env} :
 
 theorem pick_eval {fuel : Int} {env : Env} :
     ∀ (fields : List Param) (args : List Expr) (vs : List Value) (sel : Id) {v : Value}
-      {a : Expr}, select_field fields vs sel = .Ok v → eval_list O P true fuel env args = .Ok vs →
-      pick fields args sel = some a → eval O P true fuel env a = .Ok v
+      {a : Expr}, select_field fields vs sel = .Ok v → eval_list O P (.Guarded lvl) fuel env args = .Ok vs →
+      pick fields args sel = some a → eval O P (.Guarded lvl) fuel env a = .Ok v
   | .Param f _ :: fs, b :: bs, vs, sel, v, a, hs, hl, hp => by
     rw [eval_list] at hl
     split at hl
@@ -135,7 +135,7 @@ theorem pick_eval {fuel : Int} {env : Env} :
 
 
 theorem construct_ok {fuel : Int} {env : Env} {c : Id} {tps : List Ty} {vs : List Value}
-    {w : Value} (h : construct O P true fuel env c tps vs = .Ok w) : ∃ tps', w = .ADTV c tps' vs := by
+    {w : Value} (h : construct O P (.Guarded lvl) fuel env c tps vs = .Ok w) : ∃ tps', w = .ADTV c tps' vs := by
   rw [construct] at h
   repeat' (split at h)
   all_goals first | (cases h; exact ⟨_, rfl⟩) | cases h
@@ -143,8 +143,8 @@ theorem construct_ok {fuel : Int} {env : Env} {c : Id} {tps : List Ty} {vs : Lis
 
 theorem pick_eq {fuel : Int} {env : Env} :
     ∀ (fields : List Param) (args : List Expr) (vs : List Value) (sel : Id) {a : Expr},
-      eval_list O P true fuel env args = .Ok vs → pick fields args sel = some a →
-      eval O P true fuel env a = select_field fields vs sel
+      eval_list O P (.Guarded lvl) fuel env args = .Ok vs → pick fields args sel = some a →
+      eval O P (.Guarded lvl) fuel env a = select_field fields vs sel
   | .Param f _ :: fs, b :: bs, vs, sel, a, hl, hp => by
     rw [eval_list] at hl
     split at hl
@@ -938,21 +938,21 @@ theorem has_primOf {K : Id → Option (Id × List Ty × List LK)} {T : Ty} {k : 
 depend on the program or the types. -/
 theorem pht_one (hO : O.Sound) {Q : Program} {env : Env} {x : Id} {T : Ty} {k : LK}
     (hT : (T = .IntegerType ∧ k = .int) ∨ (T = .BooleanType ∧ k = .prim)) (vs : List Value) :
-    O.params_have_types Q env vs [.Param x T] = true ↔ ∃ w, vs = [w] ∧ primOf T w = true := by
-  have hw : ∀ w, O.WF (.has_type Q env w T) := by
+    O.params_have_types Q lvl env vs [.Param x T] = true ↔ ∃ w, vs = [w] ∧ primOf T w = true := by
+  have hw : ∀ w, O.WF (.has_type Q lvl env w T) := by
     intro w; rcases hT with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> wf_leaf
   match vs with
-  | [] => rw [hO.params_have_types _ _ _ _ (by wf_leaf)]; simp
+  | [] => rw [hO.params_have_types _ _ _ _ _ (by wf_leaf)]; simp
   | w :: rest =>
-    have hw' : O.WF (.params_have_types Q env (w :: rest) [.Param x T]) :=
+    have hw' : O.WF (.params_have_types Q lvl env (w :: rest) [.Param x T]) :=
       wf_params_cons (hO.det_answer (hw w)) fun _ => by cases rest <;> wf_leaf
-    rw [hO.params_have_types _ _ _ _ hw']
+    rw [hO.params_have_types _ _ _ _ _ hw']
     cases rest with
     | cons _ _ => simp (disch := wf_leaf) [hO.params_have_types]
     | nil =>
       simp (disch := wf_leaf) only [hO.params_have_types, Bool.and_true, List.cons.injEq,
         and_true, exists_eq_left']
-      rw [hO.has_type _ _ _ _ (hw w)]
+      rw [hO.has_type _ _ _ _ _ (hw w)]
       rcases hT with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> cases w <;> simp [primOf]
 
 /-- The values `vs` of the parameters `ps`, of the integers and the Booleans. -/
@@ -986,28 +986,28 @@ theorem lookup_type_size : ∀ {tenv : List TypeBinding} {a y : Id} {u : Ty}
 theorem has_type_resolve (hO : O.Sound) {Q : Program} {T' : Ty}
     (hT' : T' = .IntegerType ∨ T' = .BooleanType) (tenv : List TypeBinding) (u : Ty)
     (vars : List Binding) (w : Value) (h : O.resolve tenv u = T') :
-    O.WF (.has_type Q (.Env tenv vars) w u) ∧
-      O.has_type Q (.Env tenv vars) w u = primOf T' w := by
+    O.WF (.has_type Q lvl (.Env tenv vars) w u) ∧
+      O.has_type Q lvl (.Env tenv vars) w u = primOf T' w := by
   rw [hO.resolve] at h
   cases u with
   | IntegerType =>
     subst h
-    exact ⟨by wf_leaf, by rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases w <;> rfl⟩
+    exact ⟨by wf_leaf, by rw [hO.has_type _ _ _ _ _ (by wf_leaf)]; cases w <;> rfl⟩
   | BooleanType =>
     subst h
-    exact ⟨by wf_leaf, by rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases w <;> rfl⟩
+    exact ⟨by wf_leaf, by rw [hO.has_type _ _ _ _ _ (by wf_leaf)]; cases w <;> rfl⟩
   | TypeParameter a =>
     simp only at h
     split at h
     · next y u' uenv hl =>
       have hsz := lookup_type_size hl
       have ih := has_type_resolve (Q := Q) hO hT' uenv u' [] w h
-      have hw : O.WF (.has_type Q (.Env tenv vars) w (.TypeParameter a)) :=
+      have hw : O.WF (.has_type Q lvl (.Env tenv vars) w (.TypeParameter a)) :=
         Oracle.WF.intro fun qa hqa => by
           simp only [Oracle.rhsWith, env_types, hl]
           rw [ih.1.agree hqa Oracle.consistent_detAnswer]
       refine ⟨hw, ?_⟩
-      rw [hO.has_type _ _ _ _ hw]
+      rw [hO.has_type _ _ _ _ _ hw]
       simp only [env_types, hl]
       exact ih.2
     · rcases hT' with rfl | rfl <;> cases h
@@ -1021,7 +1021,7 @@ theorem has_type_param (hO : O.Sound) {Q : Program} {Θ : List (Id × Ty)} {env 
     (hty : TyOk O Θ env) {T T' : Ty}
     (hT : T' = T ∨ ∃ a, T = .TypeParameter a ∧ Θ.lookup a = some T')
     (hT' : T' = .IntegerType ∨ T' = .BooleanType) (w : Value) :
-    O.WF (.has_type Q env w T) ∧ O.has_type Q env w T = primOf T' w := by
+    O.WF (.has_type Q lvl env w T) ∧ O.has_type Q lvl env w T = primOf T' w := by
   cases env with
   | Env tenv vars =>
   rcases hT with rfl | ⟨a, rfl, ha⟩
@@ -1035,12 +1035,12 @@ query. -/
 theorem pht_prims (hO : O.Sound) {Q : Program} {Θ : List (Id × Ty)} :
     ∀ {ps ps' : List Param} {ks : List LK}, PrimPs Θ ps ps' ks → ∀ (env : Env),
       TyOk O Θ env → ∀ (vs : List Value),
-      O.WF (.params_have_types Q env vs ps) ∧
-        (O.params_have_types Q env vs ps = true ↔ PrimVs ps' vs)
+      O.WF (.params_have_types Q lvl env vs ps) ∧
+        (O.params_have_types Q lvl env vs ps = true ↔ PrimVs ps' vs)
   | [], [], [], _, env, _, vs => by
-    have hw : O.WF (.params_have_types Q env vs []) := by cases vs <;> wf_leaf
+    have hw : O.WF (.params_have_types Q lvl env vs []) := by cases vs <;> wf_leaf
     refine ⟨hw, ?_⟩
-    rw [hO.params_have_types _ _ _ _ hw]
+    rw [hO.params_have_types _ _ _ _ _ hw]
     cases vs <;> simp [PrimVs]
   | .Param x T :: ps, .Param x' T' :: ps', k :: ks, ⟨hT, hk, h⟩, env, hty, vs => by
     have hT' : T' = .IntegerType ∨ T' = .BooleanType := by
@@ -1049,18 +1049,18 @@ theorem pht_prims (hO : O.Sound) {Q : Program} {Θ : List (Id × Ty)} :
       · exact .inr rfl
     match vs with
     | [] =>
-      have hw : O.WF (.params_have_types Q env [] (.Param x T :: ps)) := by wf_leaf
+      have hw : O.WF (.params_have_types Q lvl env [] (.Param x T :: ps)) := by wf_leaf
       refine ⟨hw, ?_⟩
-      rw [hO.params_have_types _ _ _ _ hw]
+      rw [hO.params_have_types _ _ _ _ _ hw]
       simp [PrimVs]
     | w :: rest =>
       obtain ⟨hwt, het⟩ := has_type_param hO (Q := Q) hty hT hT' w
       have ih := pht_prims (Q := Q) hO h (env_bind env x w)
         (tyOk_types hty (by cases env; rfl)) rest
-      have hw : O.WF (.params_have_types Q env (w :: rest) (.Param x T :: ps)) :=
+      have hw : O.WF (.params_have_types Q lvl env (w :: rest) (.Param x T :: ps)) :=
         wf_params_cons (hO.det_answer hwt) fun _ => ih.1
       refine ⟨hw, ?_⟩
-      rw [hO.params_have_types _ _ _ _ hw]
+      rw [hO.params_have_types _ _ _ _ _ hw]
       simp only [PrimVs]
       rw [Bool.and_eq_true, ih.2]
       rw [het]

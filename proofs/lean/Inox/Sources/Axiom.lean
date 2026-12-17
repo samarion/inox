@@ -181,7 +181,7 @@ theorem holds_axiom (hty : LogosTyping) {r : TermSteps} {Good : SmtModel → Pro
 
 section Theorem
 variable [FunTyping] [FunCodes]
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 /-- `no_agreeing_model_of_sources`, with the instances of the axioms that `axiomB` accepts covered
 too, where the counterexamples of the query are ones in the intended models. -/

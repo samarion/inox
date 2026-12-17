@@ -53,8 +53,8 @@ inductive Ext : Value → Value → Prop where
   | set {B B' : Ty} {xs xs' : List Value} (h : Exts xs xs') : Ext (.SetV B xs) (.SetV B' xs')
   | clo {ps ps' : List Param} {b b' : Expr} {e e' : Env}
       (hty : funEq P = true →
-        ∀ vs, O.have_types P e vs (erase_all (param_types ps)) =
-        O.have_types P e' vs (erase_all (param_types ps')))
+        ∀ vs, O.have_types P lvl e vs (erase_all (param_types ps)) =
+        O.have_types P lvl e' vs (erase_all (param_types ps')))
       (hok : ∀ fuel vs, (∃ a, fapply noGraph O P fuel (.ClosureV ps b e) vs = .Ok a) →
         (∃ a', fapply noGraph O P fuel (.ClosureV ps' b' e') vs = .Ok a'))
       (hback : funEq P = true → ∀ fuel vs,
@@ -92,7 +92,7 @@ inductive Sames : List Value → List Value → Prop where
 end
 
 section
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 theorem vals_right (hO : O.Sound) : ∀ {xs xs' : List Value}, Sames O P xs xs' →
     ∀ ys, O.values_eq P fuel ys xs = O.values_eq P fuel ys xs'
@@ -177,8 +177,8 @@ theorem same_set (hO : O.Sound) {B B' : Ty} {xs xs' : List Value} (h : Sames O P
 
 theorem same_clo (hO : O.Sound) {ps ps' : List Param} {b b' : Expr} {e e' : Env}
     (hty : funEq P = true →
-      ∀ vs, O.have_types P e vs (erase_all (param_types ps)) =
-        O.have_types P e' vs (erase_all (param_types ps')))
+      ∀ vs, O.have_types P lvl e vs (erase_all (param_types ps)) =
+        O.have_types P lvl e' vs (erase_all (param_types ps')))
     (hok : ∀ fuel vs, (∃ a, fapply noGraph O P fuel (.ClosureV ps b e) vs = .Ok a) →
       (∃ a', fapply noGraph O P fuel (.ClosureV ps' b' e') vs = .Ok a'))
     (hback : funEq P = true → ∀ fuel vs,
@@ -787,7 +787,7 @@ def msubst (σ : List (Id × Expr)) : Nat → Expr → Option Expr
     | _ => none
 
 section
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 theorem msubst_list {σ : List (Id × Expr)} {n : Nat} {fuel : Int} {env env' : Env}
     (ih : ∀ e e', msubst σ n e = some e' → feval noGraph O P fuel env' e = feval noGraph O P fuel env e') :
@@ -1016,7 +1016,7 @@ def memberCheck (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) (t 
   | _, _ => false
 
 section
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 theorem insert_mem {xs ys : List Value} {v y : Value} (h : set_insert O P fuel xs v = .Ok ys)
     (hy : y ∈ ys) : y ∈ xs ∨ y = v := by
@@ -1627,7 +1627,7 @@ def gExpand (G : List (Id × Expr)) (t t' : Expr) : Bool :=
   | _ => false
 
 section
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 /-- The environments `E1` and `E2` have the same types, related values of the variables `X`,
 and the same values of the others. -/
@@ -2559,7 +2559,7 @@ def rewriteX (fe : Bool) (nc : Id → Bool)
   | _, _, _, _ => none
 
 section
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 set_option maxHeartbeats 3200000 in
 theorem rewriteX_refines (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {fe : Bool}
@@ -2727,7 +2727,7 @@ def RefinesT (O : Oracle) (P : Program) (Fs : List Fact) (t t' : Expr) : Prop :=
     ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r
 
 section
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 theorem refinesT_refl {Fs : List Fact} {t : Expr} : RefinesT O P Fs t t :=
   fun fuel _ _ _ ht => ⟨fuel, ht⟩
@@ -3142,7 +3142,7 @@ def propLogicCheck (t t' : Expr) : Bool :=
     | none => false
 
 section
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 /-- Where an expression of Boolean shape has a result, it holds or fails as that says. -/
 theorem truth4_boolShaped {fuel : Int} {env : Env} {e : Expr} (h : boolShaped 1000 e = true) :
@@ -3393,7 +3393,7 @@ def rewriteT (r : List Fact → Expr → Option Expr)
   | Fs, p, e => fb Fs p e
 
 section
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 theorem rewriteT_refines (hO : O.Sound) {r : List Fact → Expr → Option Expr}
     {fb : List Fact → List Nat → Expr → Option Expr}

@@ -117,7 +117,7 @@ theorem intended_hApp {G : Graph} (hG : DispGraph G O Ps S C Cd anyDom)
 its parameters. -/
 def typedDom (O : Oracle) (Ps : Program) (env : Env) (Tg : Id → Option Ty) :
     Id → List Value → Prop :=
-  fun g vs => ∃ As B, Tg g = some (.FunctionType As B) ∧ O.have_types Ps env vs As = true
+  fun g vs => ∃ As B, Tg g = some (.FunctionType As B) ∧ O.have_types Ps lvl env vs As = true
 
 /-- The hypothesis `hApp` of `lowers_eval` for the arguments of the types of the parameters of
 the dispatchers, whose domains may be refined: the domain typing comes from the guards of the
@@ -129,7 +129,7 @@ theorem intended_hApp_dom {G : Graph} {env : Env} {Tg : Id → Option Ty}
     ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-        (∃ As U, Tg g = some (.FunctionType As U) ∧ O.have_types Ps env vs As = true) →
+        (∃ As U, Tg g = some (.FunctionType As U) ∧ O.have_types Ps lvl env vs As = true) →
         VKs S.ctors C ks vs vs' →
         ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r' :=

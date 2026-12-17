@@ -72,58 +72,58 @@ end
 
 /-- The variables that the question reads in its environment. -/
 def fvQ : Question → Id → Bool
-  | .has_type _ _ _ T => fun z => occurs_free_type z T
-  | .holds _ _ p => fun z => occurs_free z p
-  | .fails _ _ p => fun z => occurs_free z p
-  | .prop_holds _ _ p => fun z => occurs_free z p
-  | .prop_fails _ _ p => fun z => occurs_free z p
-  | .function_has_type _ _ _ Ts U => fun z => occurs_free_type z (.FunctionType Ts U)
-  | .pi_has_type _ _ _ ps U => fun z => occurs_free_type z (.PiType ps U)
-  | .function_terminates _ _ _ Ts => fun z => occurs_free_types z Ts
-  | .pi_terminates _ _ _ ps => fun z => occurs_free_params z ps
-  | .sigma_has_type _ _ _ ps U => fun z => occurs_free_type z (.SigmaType ps U)
-  | .have_types _ _ _ Ts => fun z => occurs_free_types z Ts
-  | .params_have_types _ _ _ ps => fun z => occurs_free_params z ps
-  | .all_have_type _ _ _ T => fun z => occurs_free_type z T
-  | .bag_has_type _ _ _ T => fun z => occurs_free_type z T
-  | .map_has_type _ _ _ T U => fun z => occurs_free_type z T || occurs_free_type z U
+  | .has_type _ lvl _ _ T => fun z => occurs_free_type z T
+  | .holds _ lvl _ p => fun z => occurs_free z p
+  | .fails _ lvl _ p => fun z => occurs_free z p
+  | .prop_holds _ lvl _ p => fun z => occurs_free z p
+  | .prop_fails _ lvl _ p => fun z => occurs_free z p
+  | .function_has_type _ lvl _ _ Ts U => fun z => occurs_free_type z (.FunctionType Ts U)
+  | .pi_has_type _ lvl _ _ ps U => fun z => occurs_free_type z (.PiType ps U)
+  | .function_terminates _ lvl _ _ Ts => fun z => occurs_free_types z Ts
+  | .pi_terminates _ lvl _ _ ps => fun z => occurs_free_params z ps
+  | .sigma_has_type _ lvl _ _ ps U => fun z => occurs_free_type z (.SigmaType ps U)
+  | .have_types _ lvl _ _ Ts => fun z => occurs_free_types z Ts
+  | .params_have_types _ lvl _ _ ps => fun z => occurs_free_params z ps
+  | .all_have_type _ lvl _ _ T => fun z => occurs_free_type z T
+  | .bag_has_type _ lvl _ _ T => fun z => occurs_free_type z T
+  | .map_has_type _ lvl _ _ T U => fun z => occurs_free_type z T || occurs_free_type z U
   | _ => fun _ => false
 
 /-- The environment of the question. -/
 def envQ : Question → Option Env
-  | .has_type _ e _ _ | .holds _ e _ | .fails _ e _ | .prop_holds _ e _ | .prop_fails _ e _
-  | .function_has_type _ e _ _ _ | .pi_has_type _ e _ _ _ | .function_terminates _ e _ _
-  | .pi_terminates _ e _ _ | .sigma_has_type _ e _ _ _ | .have_types _ e _ _
-  | .params_have_types _ e _ _ | .all_have_type _ e _ _ | .bag_has_type _ e _ _
-  | .map_has_type _ e _ _ _ | .has_shape _ e _ _ | .function_has_shape _ e _ _ _
-  | .have_shapes _ e _ _ | .all_have_shape _ e _ _ | .bag_has_shape _ e _ _
-  | .map_has_shape _ e _ _ _ => some e
+  | .has_type _ lvl e _ _ | .holds _ lvl e _ | .fails _ lvl e _ | .prop_holds _ lvl e _ | .prop_fails _ lvl e _
+  | .function_has_type _ lvl e _ _ _ | .pi_has_type _ lvl e _ _ _ | .function_terminates _ lvl e _ _
+  | .pi_terminates _ lvl e _ _ | .sigma_has_type _ lvl e _ _ _ | .have_types _ lvl e _ _
+  | .params_have_types _ lvl e _ _ | .all_have_type _ lvl e _ _ | .bag_has_type _ lvl e _ _
+  | .map_has_type _ lvl e _ _ _ | .has_shape _ lvl e _ _ | .function_has_shape _ lvl e _ _ _
+  | .have_shapes _ lvl e _ _ | .all_have_shape _ lvl e _ _ | .bag_has_shape _ lvl e _ _
+  | .map_has_shape _ lvl e _ _ _ => some e
   | _ => none
 
 /-- The question in another environment. -/
 def setEnv (q : Question) (e : Env) : Question :=
   match q with
-  | .has_type P _ v T => .has_type P e v T
-  | .holds P _ p => .holds P e p
-  | .fails P _ p => .fails P e p
-  | .prop_holds P _ p => .prop_holds P e p
-  | .prop_fails P _ p => .prop_fails P e p
-  | .function_has_type P _ f Ts U => .function_has_type P e f Ts U
-  | .pi_has_type P _ f ps U => .pi_has_type P e f ps U
-  | .function_terminates P _ f Ts => .function_terminates P e f Ts
-  | .pi_terminates P _ f ps => .pi_terminates P e f ps
-  | .sigma_has_type P _ vs ps U => .sigma_has_type P e vs ps U
-  | .have_types P _ vs Ts => .have_types P e vs Ts
-  | .params_have_types P _ vs ps => .params_have_types P e vs ps
-  | .all_have_type P _ vs T => .all_have_type P e vs T
-  | .bag_has_type P _ xs T => .bag_has_type P e xs T
-  | .map_has_type P _ xs T U => .map_has_type P e xs T U
-  | .has_shape P _ v T => .has_shape P e v T
-  | .function_has_shape P _ f Ts U => .function_has_shape P e f Ts U
-  | .have_shapes P _ vs Ts => .have_shapes P e vs Ts
-  | .all_have_shape P _ vs T => .all_have_shape P e vs T
-  | .bag_has_shape P _ xs T => .bag_has_shape P e xs T
-  | .map_has_shape P _ xs T U => .map_has_shape P e xs T U
+  | .has_type P lvl _ v T => .has_type P lvl e v T
+  | .holds P lvl _ p => .holds P lvl e p
+  | .fails P lvl _ p => .fails P lvl e p
+  | .prop_holds P lvl _ p => .prop_holds P lvl e p
+  | .prop_fails P lvl _ p => .prop_fails P lvl e p
+  | .function_has_type P lvl _ f Ts U => .function_has_type P lvl e f Ts U
+  | .pi_has_type P lvl _ f ps U => .pi_has_type P lvl e f ps U
+  | .function_terminates P lvl _ f Ts => .function_terminates P lvl e f Ts
+  | .pi_terminates P lvl _ f ps => .pi_terminates P lvl e f ps
+  | .sigma_has_type P lvl _ vs ps U => .sigma_has_type P lvl e vs ps U
+  | .have_types P lvl _ vs Ts => .have_types P lvl e vs Ts
+  | .params_have_types P lvl _ vs ps => .params_have_types P lvl e vs ps
+  | .all_have_type P lvl _ vs T => .all_have_type P lvl e vs T
+  | .bag_has_type P lvl _ xs T => .bag_has_type P lvl e xs T
+  | .map_has_type P lvl _ xs T U => .map_has_type P lvl e xs T U
+  | .has_shape P lvl _ v T => .has_shape P lvl e v T
+  | .function_has_shape P lvl _ f Ts U => .function_has_shape P lvl e f Ts U
+  | .have_shapes P lvl _ vs Ts => .have_shapes P lvl e vs Ts
+  | .all_have_shape P lvl _ vs T => .all_have_shape P lvl e vs T
+  | .bag_has_shape P lvl _ xs T => .bag_has_shape P lvl e xs T
+  | .map_has_shape P lvl _ xs T U => .map_has_shape P lvl e xs T U
   | q => q
 
 /-- The environment with the variables `v2` in place of the variables `v1` that end it. -/
@@ -234,7 +234,7 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
   have hg : ∀ r, Rel r (gsw v1 v2 r) := gsw_rel
   -- The evaluation and the captures of the expression of a question of truth.
   have hev : ∀ (e : Expr), (∀ z, occurs_free z e = true → fvQ q z = true) → ∀ (qa : Question → Bool) P n,
-      eval_with O qa P true n (.Env t (l ++ v2)) e = eval_with O qa P true n (.Env t (l ++ v1)) e :=
+      eval_with O qa P (.Guarded lvl) n (.Env t (l ++ v2)) e = eval_with O qa P (.Guarded lvl) n (.Env t (l ++ v1)) e :=
     fun e hs _ P n => (eval_with_local (fun z hz => h z (hs z hz)) n).symm
   -- Guarded evaluation asks questions that `gsw` doesn't move.
   have hga : ∀ qa : Question → Bool, apply_with O (fun r => qa (gsw v1 v2 r)) = apply_with O qa :=
@@ -247,18 +247,18 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
       capture (.Env t (l ++ v2)) e = capture (.Env t (l ++ v1)) e := fun e hs =>
     (Agree.capture_eq (fun z hz => h z (hs z hz)) t).symm
   -- The questions of shapes read no variable.
-  have sh1 : ∀ Q v T, gsw v1 v2 (.has_shape Q (.Env t (l ++ v1)) v T) =
-      .has_shape Q (.Env t (l ++ v2)) v T := by gsub []
-  have sh2 : ∀ Q vs Ts, gsw v1 v2 (.have_shapes Q (.Env t (l ++ v1)) vs Ts) =
-      .have_shapes Q (.Env t (l ++ v2)) vs Ts := by gsub []
-  have sh3 : ∀ Q vs T, gsw v1 v2 (.all_have_shape Q (.Env t (l ++ v1)) vs T) =
-      .all_have_shape Q (.Env t (l ++ v2)) vs T := by gsub []
-  have sh4 : ∀ Q xs T, gsw v1 v2 (.bag_has_shape Q (.Env t (l ++ v1)) xs T) =
-      .bag_has_shape Q (.Env t (l ++ v2)) xs T := by gsub []
-  have sh5 : ∀ Q xs T U, gsw v1 v2 (.map_has_shape Q (.Env t (l ++ v1)) xs T U) =
-      .map_has_shape Q (.Env t (l ++ v2)) xs T U := by gsub []
-  have sh6 : ∀ Q f Ts U, gsw v1 v2 (.function_has_shape Q (.Env t (l ++ v1)) f Ts U) =
-      .function_has_shape Q (.Env t (l ++ v2)) f Ts U := by gsub []
+  have sh1 : ∀ Q v T, gsw v1 v2 (.has_shape Q lvl (.Env t (l ++ v1)) v T) =
+      .has_shape Q lvl (.Env t (l ++ v2)) v T := by gsub []
+  have sh2 : ∀ Q vs Ts, gsw v1 v2 (.have_shapes Q lvl (.Env t (l ++ v1)) vs Ts) =
+      .have_shapes Q lvl (.Env t (l ++ v2)) vs Ts := by gsub []
+  have sh3 : ∀ Q vs T, gsw v1 v2 (.all_have_shape Q lvl (.Env t (l ++ v1)) vs T) =
+      .all_have_shape Q lvl (.Env t (l ++ v2)) vs T := by gsub []
+  have sh4 : ∀ Q xs T, gsw v1 v2 (.bag_has_shape Q lvl (.Env t (l ++ v1)) xs T) =
+      .bag_has_shape Q lvl (.Env t (l ++ v2)) xs T := by gsub []
+  have sh5 : ∀ Q xs T U, gsw v1 v2 (.map_has_shape Q lvl (.Env t (l ++ v1)) xs T U) =
+      .map_has_shape Q lvl (.Env t (l ++ v2)) xs T U := by gsub []
+  have sh6 : ∀ Q f Ts U, gsw v1 v2 (.function_has_shape Q lvl (.Env t (l ++ v1)) f Ts U) =
+      .function_has_shape Q lvl (.Env t (l ++ v2)) f Ts U := by gsub []
   cases q with
   | has_type P env v T =>
     simp only [envQ, Option.some.injEq] at he; subst he
@@ -271,59 +271,59 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
       refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
       simp only [Oracle.rhsWith, Function.comp]
       try rw [hga qa]
-      have e1 : ∀ vs, gsw v1 v2 (.have_types P (.Env t (l ++ v1)) vs ts) =
-          .have_types P (.Env t (l ++ v2)) vs ts := by gsub []
+      have e1 : ∀ vs, gsw v1 v2 (.have_types P lvl (.Env t (l ++ v1)) vs ts) =
+          .have_types P lvl (.Env t (l ++ v2)) vs ts := by gsub []
       simp only [e1] <;> rfl
     | SetType u =>
       refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
       simp only [Oracle.rhsWith, Function.comp, env_types]
-      have e1 : ∀ vs, gsw v1 v2 (.all_have_type P (.Env t (l ++ v1)) vs u) =
-          .all_have_type P (.Env t (l ++ v2)) vs u := by gsub []
+      have e1 : ∀ vs, gsw v1 v2 (.all_have_type P lvl (.Env t (l ++ v1)) vs u) =
+          .all_have_type P lvl (.Env t (l ++ v2)) vs u := by gsub []
       simp only [e1] <;> rfl
     | BagType u =>
       refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
       simp only [Oracle.rhsWith, Function.comp, env_types]
-      have e1 : ∀ vs, gsw v1 v2 (.bag_has_type P (.Env t (l ++ v1)) vs u) =
-          .bag_has_type P (.Env t (l ++ v2)) vs u := by gsub []
+      have e1 : ∀ vs, gsw v1 v2 (.bag_has_type P lvl (.Env t (l ++ v1)) vs u) =
+          .bag_has_type P lvl (.Env t (l ++ v2)) vs u := by gsub []
       simp only [e1] <;> rfl
     | MapType u w =>
       refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
       simp only [Oracle.rhsWith, Function.comp, env_types]
-      have e1 : ∀ d, gsw v1 v2 (.has_type P (.Env t (l ++ v1)) d w) =
-          .has_type P (.Env t (l ++ v2)) d w := by gsub []
-      have e2 : ∀ xs, gsw v1 v2 (.map_has_type P (.Env t (l ++ v1)) xs u w) =
-          .map_has_type P (.Env t (l ++ v2)) xs u w := by gsub []
+      have e1 : ∀ d, gsw v1 v2 (.has_type P lvl (.Env t (l ++ v1)) d w) =
+          .has_type P lvl (.Env t (l ++ v2)) d w := by gsub []
+      have e2 : ∀ xs, gsw v1 v2 (.map_has_type P lvl (.Env t (l ++ v1)) xs u w) =
+          .map_has_type P lvl (.Env t (l ++ v2)) xs u w := by gsub []
       simp only [e1, e2] <;> rfl
     | FunctionType ts u =>
       refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
       simp only [Oracle.rhsWith, Function.comp, env_types]
-      have e1 : ∀ f, gsw v1 v2 (.function_has_type P (.Env t (l ++ v1)) f ts u) =
-          .function_has_type P (.Env t (l ++ v2)) f ts u := by gsub []
-      have e2 : ∀ f, gsw v1 v2 (.function_terminates P (.Env t (l ++ v1)) f ts) =
-          .function_terminates P (.Env t (l ++ v2)) f ts := by gsub []
+      have e1 : ∀ f, gsw v1 v2 (.function_has_type P lvl (.Env t (l ++ v1)) f ts u) =
+          .function_has_type P lvl (.Env t (l ++ v2)) f ts u := by gsub []
+      have e2 : ∀ f, gsw v1 v2 (.function_terminates P lvl (.Env t (l ++ v1)) f ts) =
+          .function_terminates P lvl (.Env t (l ++ v2)) f ts := by gsub []
       simp only [e1, e2] <;> rfl
     | PiType ps u =>
       refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
       simp only [Oracle.rhsWith, Function.comp, env_types]
-      have e1 : ∀ f, gsw v1 v2 (.pi_has_type P (.Env t (l ++ v1)) f ps u) =
-          .pi_has_type P (.Env t (l ++ v2)) f ps u := by gsub []
-      have e2 : ∀ f, gsw v1 v2 (.pi_terminates P (.Env t (l ++ v1)) f ps) =
-          .pi_terminates P (.Env t (l ++ v2)) f ps := by gsub []
+      have e1 : ∀ f, gsw v1 v2 (.pi_has_type P lvl (.Env t (l ++ v1)) f ps u) =
+          .pi_has_type P lvl (.Env t (l ++ v2)) f ps u := by gsub []
+      have e2 : ∀ f, gsw v1 v2 (.pi_terminates P lvl (.Env t (l ++ v1)) f ps) =
+          .pi_terminates P lvl (.Env t (l ++ v2)) f ps := by gsub []
       simp only [e1, e2] <;> rfl
     | SigmaType ps u =>
       refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
       simp only [Oracle.rhsWith, Function.comp]
       try rw [hga qa]
-      have e1 : ∀ vs, gsw v1 v2 (.sigma_has_type P (.Env t (l ++ v1)) vs ps u) =
-          .sigma_has_type P (.Env t (l ++ v2)) vs ps u := by gsub []
+      have e1 : ∀ vs, gsw v1 v2 (.sigma_has_type P lvl (.Env t (l ++ v1)) vs ps u) =
+          .sigma_has_type P lvl (.Env t (l ++ v2)) vs ps u := by gsub []
       simp only [e1] <;> rfl
     | RefinementType x u p =>
       refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
       simp only [Oracle.rhsWith, Function.comp, env_bind]
-      have e1 : gsw v1 v2 (.has_type P (.Env t (l ++ v1)) v u) =
-          .has_type P (.Env t (l ++ v2)) v u := by gsub []
-      have e2 : gsw v1 v2 (.holds P (.Env t (.Binding x v :: (l ++ v1))) p) =
-          .holds P (.Env t (.Binding x v :: (l ++ v2))) p := by gsub [.Binding x v]
+      have e1 : gsw v1 v2 (.has_type P lvl (.Env t (l ++ v1)) v u) =
+          .has_type P lvl (.Env t (l ++ v2)) v u := by gsub []
+      have e2 : gsw v1 v2 (.holds P lvl (.Env t (.Binding x v :: (l ++ v1))) p) =
+          .holds P lvl (.Env t (.Binding x v :: (l ++ v2))) p := by gsub [.Binding x v]
       simp only [e1, e2] <;> rfl
     | _ => exact ⟨id, hid, fun qa => rfl⟩
   | holds P env p =>
@@ -373,10 +373,10 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     simp only [Oracle.rhsWith, Function.comp]
     try rw [hga qa]
     have e1 : ∀ Q vs Us, (∀ z, occurs_free_types z Us = true → occurs_free_type z (.FunctionType ts u) = true) →
-        gsw v1 v2 (.have_types Q (.Env t (l ++ v1)) vs Us) = .have_types Q (.Env t (l ++ v2)) vs Us :=
+        gsw v1 v2 (.have_types Q lvl (.Env t (l ++ v1)) vs Us) = .have_types Q lvl (.Env t (l ++ v2)) vs Us :=
       fun Q vs Us hs => gsw_sub h [] rfl (fun z hz _ => hs z hz)
     have e2 : ∀ Q r U, (∀ z, occurs_free_type z U = true → occurs_free_type z (.FunctionType ts u) = true) →
-        gsw v1 v2 (.has_type Q (.Env t (l ++ v1)) r U) = .has_type Q (.Env t (l ++ v2)) r U :=
+        gsw v1 v2 (.has_type Q lvl (.Env t (l ++ v1)) r U) = .has_type Q lvl (.Env t (l ++ v2)) r U :=
       fun Q r U hs => gsw_sub h [] rfl (fun z hz _ => hs z hz)
     try rw [hga' qa]
     refine decide_eq_decide.mpr ?_
@@ -390,13 +390,13 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     simp only [Oracle.rhsWith, Function.comp, env_types, env_vars]
     try rw [hga qa]
     have e1 : ∀ Q vs Us, (∀ z, occurs_free_types z Us = true → occurs_free_type z (.PiType ps u) = true) →
-        gsw v1 v2 (.have_types Q (.Env t (l ++ v1)) vs Us) = .have_types Q (.Env t (l ++ v2)) vs Us :=
+        gsw v1 v2 (.have_types Q lvl (.Env t (l ++ v1)) vs Us) = .have_types Q lvl (.Env t (l ++ v2)) vs Us :=
       fun Q vs Us hs => gsw_sub h [] rfl (fun z hz _ => hs z hz)
     have e2 : ∀ Q r U, (∀ z, occurs_free_type z U = true → occurs_free_type z (.PiType ps u) = true) →
-        gsw v1 v2 (.has_type Q (.Env t (l ++ v1)) r U) = .has_type Q (.Env t (l ++ v2)) r U :=
+        gsw v1 v2 (.has_type Q lvl (.Env t (l ++ v1)) r U) = .has_type Q lvl (.Env t (l ++ v2)) r U :=
       fun Q r U hs => gsw_sub h [] rfl (fun z hz _ => hs z hz)
-    have e3 : ∀ vs, gsw v1 v2 (.params_have_types P (.Env t (l ++ v1)) vs ps) =
-        .params_have_types P (.Env t (l ++ v2)) vs ps :=
+    have e3 : ∀ vs, gsw v1 v2 (.params_have_types P lvl (.Env t (l ++ v1)) vs ps) =
+        .params_have_types P lvl (.Env t (l ++ v2)) vs ps :=
       fun vs => gsw_sub h [] rfl (fun z hz _ => by simp_all [fvQ, occurs_free_type])
     try rw [hga' qa]
     refine decide_eq_decide.mpr ?_
@@ -404,8 +404,8 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     refine (forall_congr' fun vs => forall_congr' fun fuel =>
       forall_congr' fun r => forall_congr' fun bs => ?_)
     by_cases hb : bind_all (param_ids ps) vs = .Ok bs
-    · have e4 : gsw v1 v2 (.has_type P (.Env t (append_env bs (l ++ v1))) r u) =
-          .has_type P (.Env t (append_env bs (l ++ v2))) r u := by
+    · have e4 : gsw v1 v2 (.has_type P lvl (.Env t (append_env bs (l ++ v1))) r u) =
+          .has_type P lvl (.Env t (append_env bs (l ++ v2))) r u := by
         simp only [append_env_app]
         refine gsw_sub h bs rfl (fun z hz hz' => ?_)
         simp only [fvQ, occurs_free_type, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true',
@@ -432,8 +432,8 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     · rfl
     · simp only [Oracle.rhsWith, Function.comp]
       try rw [hga qa]
-      have e1 : ∀ vs, gsw v1 v2 (.have_types (.Program a1 a2 a3 a4 a5 .TotalFunctions) (.Env t (l ++ v1)) vs ts) =
-          .have_types (.Program a1 a2 a3 a4 a5 .TotalFunctions) (.Env t (l ++ v2)) vs ts := by gsub []
+      have e1 : ∀ vs, gsw v1 v2 (.have_types (.Program a1 a2 a3 a4 a5 .TotalFunctions) lvl (.Env t (l ++ v1)) vs ts) =
+          .have_types (.Program a1 a2 a3 a4 a5 .TotalFunctions) lvl (.Env t (l ++ v2)) vs ts := by gsub []
       try rw [hga' qa]
       refine decide_eq_decide.mpr ?_
       simp only [e1]
@@ -446,8 +446,8 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     · rfl
     · simp only [Oracle.rhsWith, Function.comp]
       try rw [hga qa]
-      have e1 : ∀ vs, gsw v1 v2 (.params_have_types (.Program a1 a2 a3 a4 a5 .TotalFunctions) (.Env t (l ++ v1)) vs ps) =
-          .params_have_types (.Program a1 a2 a3 a4 a5 .TotalFunctions) (.Env t (l ++ v2)) vs ps := by gsub []
+      have e1 : ∀ vs, gsw v1 v2 (.params_have_types (.Program a1 a2 a3 a4 a5 .TotalFunctions) lvl (.Env t (l ++ v1)) vs ps) =
+          .params_have_types (.Program a1 a2 a3 a4 a5 .TotalFunctions) lvl (.Env t (l ++ v2)) vs ps := by gsub []
       try rw [hga' qa]
       refine decide_eq_decide.mpr ?_
       simp only [e1]
@@ -457,15 +457,15 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
     cases ps with
     | nil =>
-      have e1 : ∀ v, gsw v1 v2 (.has_type P (.Env t (l ++ v1)) v u) =
-          .has_type P (.Env t (l ++ v2)) v u := by gsub []
+      have e1 : ∀ v, gsw v1 v2 (.has_type P lvl (.Env t (l ++ v1)) v u) =
+          .has_type P lvl (.Env t (l ++ v2)) v u := by gsub []
       simp only [Oracle.rhsWith, Function.comp, e1] <;> rfl
     | cons q ps =>
       obtain ⟨x, T⟩ := q
-      have e1 : ∀ v, gsw v1 v2 (.has_type P (.Env t (l ++ v1)) v T) =
-          .has_type P (.Env t (l ++ v2)) v T := by gsub []
-      have e2 : ∀ v rest, gsw v1 v2 (.sigma_has_type P (.Env t (.Binding x v :: (l ++ v1))) rest ps u) =
-          .sigma_has_type P (.Env t (.Binding x v :: (l ++ v2))) rest ps u := by
+      have e1 : ∀ v, gsw v1 v2 (.has_type P lvl (.Env t (l ++ v1)) v T) =
+          .has_type P lvl (.Env t (l ++ v2)) v T := by gsub []
+      have e2 : ∀ v rest, gsw v1 v2 (.sigma_has_type P lvl (.Env t (.Binding x v :: (l ++ v1))) rest ps u) =
+          .sigma_has_type P lvl (.Env t (.Binding x v :: (l ++ v2))) rest ps u := by
         intro v rest
         exact gsw_sub h [.Binding x v] rfl (fun z hz hb => by
           simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq] at hb
@@ -484,10 +484,10 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
       cases ts with
       | nil => rfl
       | cons T ts =>
-        have e1 : gsw v1 v2 (.has_type P (.Env t (l ++ v1)) v T) =
-            .has_type P (.Env t (l ++ v2)) v T := by gsub []
-        have e2 : gsw v1 v2 (.have_types P (.Env t (l ++ v1)) vs ts) =
-            .have_types P (.Env t (l ++ v2)) vs ts := by gsub []
+        have e1 : gsw v1 v2 (.has_type P lvl (.Env t (l ++ v1)) v T) =
+            .has_type P lvl (.Env t (l ++ v2)) v T := by gsub []
+        have e2 : gsw v1 v2 (.have_types P lvl (.Env t (l ++ v1)) vs ts) =
+            .have_types P lvl (.Env t (l ++ v2)) vs ts := by gsub []
         simp only [Oracle.rhsWith, Function.comp, e1, e2] <;> rfl
   | params_have_types P env vs ps =>
     simp only [envQ, Option.some.injEq] at he; subst he
@@ -500,10 +500,10 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
       | nil => rfl
       | cons q ps =>
         obtain ⟨x, T⟩ := q
-        have e1 : gsw v1 v2 (.has_type P (.Env t (l ++ v1)) v T) =
-            .has_type P (.Env t (l ++ v2)) v T := by gsub []
-        have e2 : gsw v1 v2 (.params_have_types P (.Env t (.Binding x v :: (l ++ v1))) vs ps) =
-            .params_have_types P (.Env t (.Binding x v :: (l ++ v2))) vs ps := by gsub [.Binding x v]
+        have e1 : gsw v1 v2 (.has_type P lvl (.Env t (l ++ v1)) v T) =
+            .has_type P lvl (.Env t (l ++ v2)) v T := by gsub []
+        have e2 : gsw v1 v2 (.params_have_types P lvl (.Env t (.Binding x v :: (l ++ v1))) vs ps) =
+            .params_have_types P lvl (.Env t (.Binding x v :: (l ++ v2))) vs ps := by gsub [.Binding x v]
         simp only [Oracle.rhsWith, Function.comp, env_bind, e1, e2] <;> rfl
   | all_have_type P env vs T =>
     simp only [envQ, Option.some.injEq] at he; subst he
@@ -512,10 +512,10 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     cases vs with
     | nil => rfl
     | cons v vs =>
-      have e1 : gsw v1 v2 (.has_type P (.Env t (l ++ v1)) v T) =
-          .has_type P (.Env t (l ++ v2)) v T := by gsub []
-      have e2 : gsw v1 v2 (.all_have_type P (.Env t (l ++ v1)) vs T) =
-          .all_have_type P (.Env t (l ++ v2)) vs T := by gsub []
+      have e1 : gsw v1 v2 (.has_type P lvl (.Env t (l ++ v1)) v T) =
+          .has_type P lvl (.Env t (l ++ v2)) v T := by gsub []
+      have e2 : gsw v1 v2 (.all_have_type P lvl (.Env t (l ++ v1)) vs T) =
+          .all_have_type P lvl (.Env t (l ++ v2)) vs T := by gsub []
       simp only [Oracle.rhsWith, Function.comp, e1, e2] <;> rfl
   | bag_has_type P env xs T =>
     simp only [envQ, Option.some.injEq] at he; subst he
@@ -525,10 +525,10 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     | nil => rfl
     | cons b xs =>
       obtain ⟨x, n⟩ := b
-      have e1 : gsw v1 v2 (.has_type P (.Env t (l ++ v1)) x T) =
-          .has_type P (.Env t (l ++ v2)) x T := by gsub []
-      have e2 : gsw v1 v2 (.bag_has_type P (.Env t (l ++ v1)) xs T) =
-          .bag_has_type P (.Env t (l ++ v2)) xs T := by gsub []
+      have e1 : gsw v1 v2 (.has_type P lvl (.Env t (l ++ v1)) x T) =
+          .has_type P lvl (.Env t (l ++ v2)) x T := by gsub []
+      have e2 : gsw v1 v2 (.bag_has_type P lvl (.Env t (l ++ v1)) xs T) =
+          .bag_has_type P lvl (.Env t (l ++ v2)) xs T := by gsub []
       simp only [Oracle.rhsWith, Function.comp, e1, e2] <;> rfl
   | map_has_type P env xs T U =>
     simp only [envQ, Option.some.injEq] at he; subst he
@@ -538,12 +538,12 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     | nil => rfl
     | cons b xs =>
       obtain ⟨k, w⟩ := b
-      have e1 : gsw v1 v2 (.has_type P (.Env t (l ++ v1)) k T) =
-          .has_type P (.Env t (l ++ v2)) k T := by gsub []
-      have e2 : gsw v1 v2 (.has_type P (.Env t (l ++ v1)) w U) =
-          .has_type P (.Env t (l ++ v2)) w U := by gsub []
-      have e3 : gsw v1 v2 (.map_has_type P (.Env t (l ++ v1)) xs T U) =
-          .map_has_type P (.Env t (l ++ v2)) xs T U := by gsub []
+      have e1 : gsw v1 v2 (.has_type P lvl (.Env t (l ++ v1)) k T) =
+          .has_type P lvl (.Env t (l ++ v2)) k T := by gsub []
+      have e2 : gsw v1 v2 (.has_type P lvl (.Env t (l ++ v1)) w U) =
+          .has_type P lvl (.Env t (l ++ v2)) w U := by gsub []
+      have e3 : gsw v1 v2 (.map_has_type P lvl (.Env t (l ++ v1)) xs T U) =
+          .map_has_type P lvl (.Env t (l ++ v2)) xs T U := by gsub []
       simp only [Oracle.rhsWith, Function.comp, e1, e2, e3] <;> rfl
   | has_shape P env v T =>
     simp only [envQ, Option.some.injEq] at he; subst he
@@ -603,7 +603,7 @@ of the type. -/
 theorem det_has_type_agree {O : Oracle} {P : Program} {tys : List TypeBinding}
     {v1 v2 : List Binding} {v : Value} {T : Ty} {β : Bool}
     (ha : ∀ z, occurs_free_type z T = true → lookup_var v1 z = lookup_var v2 z)
-    (h : O.Det (.has_type P (.Env tys v1) v T) β) : O.Det (.has_type P (.Env tys v2) v T) β := by
+    (h : O.Det (.has_type P lvl (.Env tys v1) v T) β) : O.Det (.has_type P lvl (.Env tys v2) v T) β := by
   have := det_swap (v1 := v1) (v2 := v2) ⟨tys, [], rfl, by simpa [fvQ] using ha⟩ h
   simpa [swQ, envQ, setEnv, sw] using this
 
@@ -611,8 +611,8 @@ theorem det_has_type_agree {O : Oracle} {P : Program} {tys : List TypeBinding}
 of the predicate. -/
 theorem det_holds_agree {O : Oracle} {P : Program} {tys : List TypeBinding}
     {v1 v2 : List Binding} {p : Expr} {β : Bool}
-    (ha : Agree p v1 v2) (h : O.Det (.holds P (.Env tys v1) p) β) :
-    O.Det (.holds P (.Env tys v2) p) β := by
+    (ha : Agree p v1 v2) (h : O.Det (.holds P lvl (.Env tys v1) p) β) :
+    O.Det (.holds P lvl (.Env tys v2) p) β := by
   have := det_swap (v1 := v1) (v2 := v2) ⟨tys, [], rfl, by simp only [fvQ, List.nil_append]; exact ha⟩ h
   simpa [swQ, envQ, setEnv, sw] using this
 
@@ -634,9 +634,9 @@ equivalent questions. -/
 theorem sq_has_type_agree {P : Program} {tys : List TypeBinding} {v1 v2 : List Binding}
     {v : Value} {T : Ty}
     (ha : ∀ z, occurs_free_type z T = true → lookup_var v1 z = lookup_var v2 z) :
-    QEquiv.SQ (.has_type P (.Env tys v1) v T) (.has_type P (.Env tys v2) v T) := by
+    QEquiv.SQ (.has_type P lvl (.Env tys v1) v T) (.has_type P lvl (.Env tys v2) v T) := by
   obtain ⟨ps, h, hd⟩ := Equivalent.refl_type Equivalent.Diag.nil T
-  refine .inr (.step (.has_type (Equivalent.eqv_refl v) ⟨tys, v1, v2, [], rfl, rfl, ps, h, ?_⟩))
+  refine .inr (.step (.has_type (Equivalent.eqv_refl v) lvl ⟨tys, v1, v2, [], rfl, rfl, ps, h, ?_⟩))
   refine rel_agree hd (pe := fun z => occurs_free_type z T = true) (fun x y hm => ?_) ha
   exact ((Equivalent.fr_all _).2 T (Nat.lt_succ_self _) [] T ps h x y hm).2.2.1
 
@@ -645,11 +645,11 @@ the parameters are equivalent questions. -/
 theorem sq_pht_agree {P : Program} {tys : List TypeBinding} {v1 v2 : List Binding}
     {vs : List Value} {ps : List Param}
     (ha : ∀ z, occurs_free_params z ps = true → lookup_var v1 z = lookup_var v2 z) :
-    QEquiv.SQ (.params_have_types P (.Env tys v1) vs ps)
-      (.params_have_types P (.Env tys v2) vs ps) := by
+    QEquiv.SQ (.params_have_types P lvl (.Env tys v1) vs ps)
+      (.params_have_types P lvl (.Env tys v2) vs ps) := by
   obtain ⟨xs, h, hd⟩ := Equivalent.refl_params ps [] Equivalent.Diag.nil
     fun _ t _ rho hd => Equivalent.refl_type hd t
-  refine .inr (.step (.params_have_types (Equivalent.values_refl' vs)
+  refine .inr (.step (.params_have_types (Equivalent.values_refl' vs) lvl
     ⟨tys, v1, v2, [], rfl, rfl, xs, h, ?_⟩))
   refine rel_agree hd (pe := fun z => occurs_free_params z ps = true) (fun x y hm => ?_) ha
   exact (Equivalent.fr_params ps ps [] (fun _ t _ pre u =>
@@ -659,8 +659,8 @@ theorem sq_pht_agree {P : Program} {tys : List TypeBinding} {v1 v2 : List Bindin
 is of it in the environment, as the oracle answers equivalent questions alike. -/
 theorem has_type_uncapture {O : Oracle} {P' : Program} (_hO : O.Sound) (hT : O.TypingWF P')
     {Q : Program} {tys : List TypeBinding} {vars : List Binding} {x : Id} {v : Value} {T : Ty}
-    (h : O.has_type Q (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) v T = true) :
-    O.has_type Q (.Env tys vars) v T = true := by
+    (h : O.has_type Q lvl (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) v T = true) :
+    O.has_type Q lvl (.Env tys vars) v T = true := by
   have hc : capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true)) =
       .Env tys (env_vars (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true)))) := by
     simp [capture, env_vars]
@@ -677,8 +677,8 @@ variables of the parameters. -/
 theorem det_pht_agree {O : Oracle} {P : Program} {tys : List TypeBinding}
     {v1 v2 : List Binding} {vs : List Value} {ps : List Param} {β : Bool}
     (ha : ∀ z, occurs_free_params z ps = true → lookup_var v1 z = lookup_var v2 z)
-    (h : O.Det (.params_have_types P (.Env tys v1) vs ps) β) :
-    O.Det (.params_have_types P (.Env tys v2) vs ps) β := by
+    (h : O.Det (.params_have_types P lvl (.Env tys v1) vs ps) β) :
+    O.Det (.params_have_types P lvl (.Env tys v2) vs ps) β := by
   have := det_swap (v1 := v1) (v2 := v2) ⟨tys, [], rfl, by simpa [fvQ] using ha⟩ h
   simpa [swQ, envQ, setEnv, sw] using this
 
@@ -686,8 +686,8 @@ theorem det_pht_agree {O : Oracle} {P : Program} {tys : List TypeBinding}
 they are of them in the environment, as the oracle determines its true answers. -/
 theorem pht_capture_iff {O : Oracle} {P' : Program} (_hO : O.Sound) (hT : O.TypingWF P')
     {Q : Program} {env : Env} {vs : List Value} {ps : List Param} :
-    O.params_have_types Q (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ↔
-      O.params_have_types Q env vs ps = true := by
+    O.params_have_types Q lvl (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ↔
+      O.params_have_types Q lvl env vs ps = true := by
   obtain ⟨tys, vars⟩ := env
   have heq : ∀ z, occurs_free_params z ps = true →
       lookup_var (env_vars (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true)))) z =

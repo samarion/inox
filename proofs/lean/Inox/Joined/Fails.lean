@@ -62,7 +62,7 @@ theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
     (hS0 : S.tenv = []) {cg : List (Ty × Id)} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
-      O.has_type Ps (.Env [] vars) v U = true → Cd g v)
+      O.has_type Ps lvl (.Env [] vars) v U = true → Cd g v)
     {Γ : Id → Option (Expr × LK)} {env : Env} {qs : List Param} {b b' : Expr} {fuel : Int}
     (hty : env_types env = []) (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env')
     (hlow : Lowers S (wctx Γ cg ω qs) b b' .prim)
@@ -171,7 +171,7 @@ theorem fails_lowered_at {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (h
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
     (hS0 : S.tenv = []) {cg : List (Ty × Id)} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
-      O.has_type Ps (.Env [] vars) v U = true → Cd g v)
+      O.has_type Ps lvl (.Env [] vars) v U = true → Cd g v)
     {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {env : Env} {qs : List Param}
     {ks : List LK} {b b' : Expr} {fuel : Int} (hT : PrimPs [] qs qs ks)
     (hTy : TyOk O Θ env ∧ LamTy S env) (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env')
@@ -181,7 +181,7 @@ theorem fails_lowered_at {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (h
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' b' = .Ok (.BoolV false) := by
   obtain ⟨hp, Nw, -, hi⟩ := witness_spec hO (forall_false hO he)
   obtain ⟨hb, tys, vars, bs, rfl, hbs, hx⟩ := finst_ok hi
-  have hp0 : O.params_have_types Ps (.Env [] []) (witness O Ps (.Env tys vars) qs b) qs = true :=
+  have hp0 : O.params_have_types Ps lvl (.Env [] []) (witness O Ps (.Env tys vars) qs b) qs = true :=
     ((pht_prims (Q := Ps) hO hT _ (tyOk_nil _ _) _).2).mpr
       (((pht_prims (Q := Ps) hO hT _ (tyOk_nil _ _) _).2).mp hp)
   have hE' := envOk_wctx (ω := ω) hO hTW hCg (E := .Env [] []) rfl hE hp0 hbs hw
@@ -237,7 +237,7 @@ theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} 
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
     (hS0 : S.tenv = []) {cg : List (Ty × Id)} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
-      O.has_type Ps (.Env [] vars) v U = true → Cd g v)
+      O.has_type Ps lvl (.Env [] vars) v U = true → Cd g v)
     {Γ : Id → Option (Expr × LK)} {env : Env} {f : Id} {tps : List Ty} {es : List Expr}
     {ps tparams : List Id} {qs : List Param} {ks : List LK} {b b' : Expr} {fuel : Int}
     (hf : S.inl f = some (ps, .Forall qs b)) (ht : S.inlT f = some tparams)
@@ -331,7 +331,7 @@ theorem falseSound_of {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
     (hS0 : S.tenv = []) {cg : List (Ty × Id)} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
-      O.has_type Ps (.Env [] vars) v U = true → Cd g v)
+      O.has_type Ps lvl (.Env [] vars) v U = true → Cd g v)
     {Γ : Id → Option (Expr × LK)} {env : Env} {X : List Expr}
     (hty : env_types env = []) (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env')
     (hW : ∀ e ∈ X, ∀ p ∈ witsC O Ps cg ω env e, WitL S.ctors C env' p) :

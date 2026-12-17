@@ -23,7 +23,7 @@ open Inox.Lowered (mkClo fnParams LK)
 
 set_option linter.unusedSectionVars false
 variable [Inox.Bridge.FunTyping]
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 theorem lamNorm_abase (hO : O.Sound) {As : List Ty} {v : Value} (hv : ABase O P As v) :
     ABase O P As (lamNorm P v) :=
@@ -44,7 +44,7 @@ theorem wf_ext_abase (hEC : O.ExtCoherent) (v w : Value) : ExtEqn O P v w := hEC
 
 /-- Extensionally equal closures of `ABase` of the same types have the same code. -/
 theorem lamCode_eq_of_ext (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {As : List Ty} {v w : Value}
-    (hv : ABase O P As v) (hw : ABase O P As w) (h : O.ext_equal P v w = true) :
+    (hv : ABase O P As v) (hw : ABase O P As w) (h : O.ext_equal P lvl v w = true) :
     lamCode O P v = lamCode O P w := by
   have hAs := intOrBool_base hv.1
   have a1 := alike_of_ext_equal hO hE hAs hv.2.1 hv.2.2 (wf_ext_abase hEC _ w) h
@@ -58,10 +58,10 @@ theorem lamCode_eq_of_ext (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {A
 /-- Closures of `ABase` of the same types with the same code are extensionally equal. -/
 theorem ext_of_lamCode_eq (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {As : List Ty} {v w : Value}
     (hv : ABase O P As v) (hw : ABase O P As w) (h : lamCode O P v = lamCode O P w) :
-    O.ext_equal P v w = true := by
+    O.ext_equal P lvl v w = true := by
   have hAs := intOrBool_base hv.1
   -- the two have the same values at the arguments of the types `As`
-  have hR : ∀ vs, O.have_types P noEnv vs As = true → ∀ r, Has O P v vs r ↔ Has O P w vs r := by
+  have hR : ∀ vs, O.have_types P lvl noEnv vs As = true → ∀ r, Has O P v vs r ↔ Has O P w vs r := by
     intro vs hvs r
     rcases codesBeh_lamCode hO P h with rfl | ⟨As', -, hpu, -, hR⟩ | hR
     · exact Iff.rfl
@@ -130,7 +130,7 @@ def RelMk (O : Oracle) (P : Program) (As : Id → List Ty) (k : LK) (v v' : Valu
 
 theorem extP_mk (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {As : Id → List Ty} {D : List Data} {k : LK}
     {v w v' w' : Value} (hv : RelMk O P As k v v') (hw : RelMk O P As k w w')
-    (h : O.ext_equal P v w = true) : trV D v' = trV D w' := by
+    (h : O.ext_equal P lvl v w = true) : trV D v' = trV D w' := by
   obtain ⟨g, n, rfl, rfl, hv⟩ := hv
   obtain ⟨g', n', he, rfl, hw⟩ := hw
   cases he
@@ -138,7 +138,7 @@ theorem extP_mk (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {As : Id →
 
 theorem extN_mk (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {As : Id → List Ty} {D : List Data} {k k' : LK}
     {v w v' w' : Value} (hv : RelMk O P As k v v') (hw : RelMk O P As k' w w')
-    (h : O.ext_equal P v w = false) : trV D v' ≠ trV D w' := by
+    (h : O.ext_equal P lvl v w = false) : trV D v' ≠ trV D w' := by
   obtain ⟨g, n, rfl, rfl, hv⟩ := hv
   obtain ⟨g', n', rfl, rfl, hw⟩ := hw
   refine trV_mkClo_ne fun ⟨hg, hc⟩ => ?_
@@ -177,7 +177,7 @@ theorem rt_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} (hTW : O.Typin
     {Ts : List Ty} {U : Ty}
     {v : Value} (hTs : ∀ T ∈ Ts, intOrBool T = true) (hU : intOrBool U = true)
     (h : FunPlain O R (.FunctionType Ts U) v) :
-    ∀ vs, O.have_types R.program noEnv vs Ts = true → ∀ a, Has O R.program v vs a → RT U a := by
+    ∀ vs, O.have_types R.program lvl noEnv vs Ts = true → ∀ a, Has O R.program v vs a → RT U a := by
   obtain ⟨⟨ps, b, e, rfl, hpe⟩, hr⟩ := h
   have hB := intOrBool_base hTs
   intro vs hvs a ⟨n, ha⟩
@@ -253,7 +253,7 @@ def RelK (O : Oracle) (P : Program) (As : LK → List Ty) (k : LK) (v v' : Value
   v' = kindVal k (lamCode O P v) ∧ ABase O P (As k) v
 
 theorem relK_eq (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {As : LK → List Ty} {k : LK} {v w v' w' : Value}
-    (hv : RelK O P As k v v') (hw : RelK O P As k w w') (h : O.ext_equal P v w = true) :
+    (hv : RelK O P As k v v') (hw : RelK O P As k w w') (h : O.ext_equal P lvl v w = true) :
     v' = w' := by
   obtain ⟨rfl, hv⟩ := hv
   obtain ⟨rfl, hw⟩ := hw
@@ -274,7 +274,7 @@ their lowered integer codes are equal. -/
 theorem relK_code_eq (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {As : LK → List Ty}
     {g : Id} {v w : Value} {i j : Int}
     (hv : RelK O P As (.code g) v (.IntV i)) (hw : RelK O P As (.code g) w (.IntV j)) :
-    O.ext_equal P v w = true ↔ i = j := by
+    O.ext_equal P lvl v w = true ↔ i = j := by
   obtain ⟨hi, hv⟩ := hv
   obtain ⟨hj, hw⟩ := hw
   simp only [kindVal, Value.IntV.injEq] at hi hj
@@ -308,7 +308,7 @@ variable {G : Graph} {Pq : Program} {D : List Data} {Sq : List Sig} {Γq : List 
 theorem extP_fkL (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {k : LK} {v w v' w' : Value} {a b a' b' : Expr}
     {m : Int} (hf : fkL R L D Sq Γq a a' k = true)
     (hv : RelK O P (kindTys R L) k v v') (hw : RelK O P (kindTys R L) k w w')
-    (h : O.ext_equal P v w = true) (ha : feval G O Pq m env' a' = .Ok v')
+    (h : O.ext_equal P lvl v w = true) (ha : feval G O Pq m env' a' = .Ok v')
     (hb : feval G O Pq m env' b' = .Ok w') : PH O G Pq D Sq Γq env' m (.Equals a' b') := by
   have he := relK_eq hO hEC hE hv hw h
   subst he
@@ -327,7 +327,7 @@ theorem extN_fkL (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {k k' : LK}
     {a b a' b' : Expr} {m : Int} (hf : fkL R L D Sq Γq a a' k = true)
     (hf' : fkL R L D Sq Γq b b' k' = true) (hc : extCompat k k' = true)
     (hv : RelK O P (kindTys R L) k v v') (hw : RelK O P (kindTys R L) k' w w')
-    (h : O.ext_equal P v w = false) (ha : feval G O Pq m env' a' = .Ok v')
+    (h : O.ext_equal P lvl v w = false) (ha : feval G O Pq m env' a' = .Ok v')
     (hb : feval G O Pq m env' b' = .Ok w') : NF O G Pq D Sq Γq env' m (.Equals a' b') := by
   obtain ⟨x, y, Ts, U, rfl, rfl, -, -, -, -, -, hk⟩ := fkL_spec hf
   obtain ⟨x', y', Ts', U', rfl, rfl, -, -, -, -, -, hk'⟩ := fkL_spec hf'
@@ -370,7 +370,7 @@ theorem fkA_kind {k : LK} {a a' : Expr} (hf : fkA R L D Sq Γq a a' k = true) :
 theorem extP_fkA (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {k : LK} {v w v' w' : Value} {a b a' b' : Expr}
     {m : Int} (hf : fkA R L D Sq Γq a a' k = true)
     (hv : RelK O P (kindTys R L) k v v') (hw : RelK O P (kindTys R L) k w w')
-    (h : O.ext_equal P v w = true) (ha : feval G O Pq m env' a' = .Ok v')
+    (h : O.ext_equal P lvl v w = true) (ha : feval G O Pq m env' a' = .Ok v')
     (hb : feval G O Pq m env' b' = .Ok w') : PH O G Pq D Sq Γq env' m (.Equals a' b') := by
   have he := relK_eq hO hEC hE hv hw h
   subst he
@@ -388,7 +388,7 @@ theorem extN_fkA (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {k k' : LK}
     {a b a' b' : Expr} {m : Int} (hf : fkA R L D Sq Γq a a' k = true)
     (hf' : fkA R L D Sq Γq b b' k' = true) (hc : extCompat k k' = true)
     (hv : RelK O P (kindTys R L) k v v') (hw : RelK O P (kindTys R L) k' w w')
-    (h : O.ext_equal P v w = false) (ha : feval G O Pq m env' a' = .Ok v')
+    (h : O.ext_equal P lvl v w = false) (ha : feval G O Pq m env' a' = .Ok v')
     (hb : feval G O Pq m env' b' = .Ok w') : NF O G Pq D Sq Γq env' m (.Equals a' b') := by
   obtain ⟨rfl, hv⟩ := hv
   obtain ⟨rfl, hw⟩ := hw

@@ -271,92 +271,92 @@ theorem set_contains_refl_setTyN {O : Oracle} (hO : O.Sound) {cs : List Construc
 
 theorem all_have_type_mem {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {P : Program} {env : Env} {T : Ty} :
-    ∀ {xs : List Value}, O.all_have_type P env xs T = true → ∀ x ∈ xs, O.has_type P env x T = true
+    ∀ {xs : List Value}, O.all_have_type P lvl env xs T = true → ∀ x ∈ xs, O.has_type P lvl env x T = true
   | [], _, x, hx => by cases hx
   | y :: xs, h, x, hx => by
-    have hw := hTW.wf (q := .all_have_type P env (y :: xs) T) h (by simp [Question.IsExt])
-    rw [(hTW.so hO).all_have_type _ _ _ _ hw, Bool.and_eq_true] at h
+    have hw := hTW.wf (q := .all_have_type P lvl env (y :: xs) T) h (by simp [Question.IsExt])
+    rw [(hTW.so hO).all_have_type _ lvl _ _ _ hw, Bool.and_eq_true] at h
     cases hx with
     | head => exact h.1
     | tail _ hx' => exact all_have_type_mem hO hTW h.2 x hx'
 
 theorem has_type_int_any {O : Oracle} {PW : Program} (hTW : O.TypingWF PW)
     (P : Program) (env : Env) (i : Int) :
-    O.has_type P env (.IntV i) .IntegerType = true :=
-  hTW.answer_of_step (q := .has_type P env (.IntV i) .IntegerType) fun _ _ => by
+    O.has_type P lvl env (.IntV i) .IntegerType = true :=
+  hTW.answer_of_step (q := .has_type P lvl env (.IntV i) .IntegerType) fun _ _ => by
     simp [Oracle.rhsWith, Inox.Semantics.prim_has_type]
 
 theorem params_have_types_one {O : Oracle} {PW : Program} (hTW : O.TypingWF PW)
     {P : Program} {env : Env} {v : Value} {x : Id} {T : Ty}
-    (hv : O.has_type P env v T = true) :
-    O.params_have_types P env [v] [.Param x T] = true := by
-  have hd : O.DetC QEquiv.SQ (.has_type P env v T) true :=
-    hTW.true_detC (.has_type P env v T) (by simp [Question.IsExt]) hv
-  have ht : O.DetC QEquiv.SQ (.params_have_types P (env_bind env x v) [] []) true :=
-    hTW.step (q := .params_have_types P (env_bind env x v) [] []) fun _ _ => by simp [Oracle.rhsWith]
-  exact hTW.answer_of_step (q := .params_have_types P env [v] [.Param x T]) fun qa hqa => by
+    (hv : O.has_type P lvl env v T = true) :
+    O.params_have_types P lvl env [v] [.Param x T] = true := by
+  have hd : O.DetC QEquiv.SQ (.has_type P lvl env v T) true :=
+    hTW.true_detC (.has_type P lvl env v T) (by simp [Question.IsExt]) hv
+  have ht : O.DetC QEquiv.SQ (.params_have_types P lvl (env_bind env x v) [] []) true :=
+    hTW.step (q := .params_have_types P lvl (env_bind env x v) [] []) fun _ _ => by simp [Oracle.rhsWith]
+  exact hTW.answer_of_step (q := .params_have_types P lvl env [v] [.Param x T]) fun qa hqa => by
     simp only [Oracle.rhsWith, hqa.2 _ _ hd, hqa.2 _ _ ht, Bool.and_self]
 
 theorem has_type_setTyN_mem {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {P : Program} {env : Env} {k : Nat} {A : Ty} {xs : List Value}
-    (h : O.has_type P env (.SetV A xs) (setTyN (k + 1)) = true) :
-    ∀ x ∈ xs, O.has_type P env x (setTyN k) = true := by
-  have hw := hTW.wf (q := .has_type P env (.SetV A xs) (setTyN (k + 1))) h (by simp [Question.IsExt])
-  change O.has_type P env (.SetV A xs) (.SetType (setTyN k)) = true at h
-  change O.WFC (.has_type P env (.SetV A xs) (.SetType (setTyN k))) at hw
-  rw [(hTW.so hO).has_type _ _ _ _ hw] at h
+    (h : O.has_type P lvl env (.SetV A xs) (setTyN (k + 1)) = true) :
+    ∀ x ∈ xs, O.has_type P lvl env x (setTyN k) = true := by
+  have hw := hTW.wf (q := .has_type P lvl env (.SetV A xs) (setTyN (k + 1))) h (by simp [Question.IsExt])
+  change O.has_type P lvl env (.SetV A xs) (.SetType (setTyN k)) = true at h
+  change O.WFC (.has_type P lvl env (.SetV A xs) (.SetType (setTyN k))) at hw
+  rw [(hTW.so hO).has_type _ lvl _ _ _ hw] at h
   simp only [Bool.and_eq_true] at h
   exact all_have_type_mem hO hTW h.2.1
 
 theorem all_have_type_detC {O : Oracle} {PW : Program} (hTW : O.TypingWF PW)
     {P : Program} {env : Env} {T : Ty} :
-    ∀ {xs : List Value}, (∀ x ∈ xs, O.has_type P env x T = true) →
-      O.DetC QEquiv.SQ (.all_have_type P env xs T) true
-  | [], _ => hTW.step (q := .all_have_type P env [] T) fun _ _ => by simp [Oracle.rhsWith]
+    ∀ {xs : List Value}, (∀ x ∈ xs, O.has_type P lvl env x T = true) →
+      O.DetC QEquiv.SQ (.all_have_type P lvl env xs T) true
+  | [], _ => hTW.step (q := .all_have_type P lvl env [] T) fun _ _ => by simp [Oracle.rhsWith]
   | x :: xs, h =>
-    have hx := hTW.true_detC (.has_type P env x T) (by simp [Question.IsExt]) (h x (.head _))
+    have hx := hTW.true_detC (.has_type P lvl env x T) (by simp [Question.IsExt]) (h x (.head _))
     have hxs := all_have_type_detC hTW (fun y hy => h y (.tail _ hy))
-    hTW.step (q := .all_have_type P env (x :: xs) T) fun qa hqa => by
+    hTW.step (q := .all_have_type P lvl env (x :: xs) T) fun qa hqa => by
       simp only [Oracle.rhsWith, hqa.2 _ _ hx, hqa.2 _ _ hxs, Bool.and_self]
 
 theorem has_type_setTyN_env {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {P : Program} :
     ∀ k {vars₁ vars₂ : List Binding} {v : Value},
-      O.has_type P (.Env [] vars₁) v (setTyN k) = true →
-      O.has_type P (.Env [] vars₂) v (setTyN k) = true
+      O.has_type P lvl (.Env [] vars₁) v (setTyN k) = true →
+      O.has_type P lvl (.Env [] vars₂) v (setTyN k) = true
   | 0, vars₁, vars₂, v, h => by
-    have hw := hTW.wf (q := .has_type P (.Env [] vars₁) v (.SetType .IntegerType)) h (by simp [Question.IsExt])
-    change O.has_type P (.Env [] vars₁) v (.SetType .IntegerType) = true at h
-    rw [(hTW.so hO).has_type _ _ _ _ hw] at h
+    have hw := hTW.wf (q := .has_type P lvl (.Env [] vars₁) v (.SetType .IntegerType)) h (by simp [Question.IsExt])
+    change O.has_type P lvl (.Env [] vars₁) v (.SetType .IntegerType) = true at h
+    rw [(hTW.so hO).has_type _ lvl _ _ _ hw] at h
     cases v with
     | SetV base xs =>
       simp only [env_types, Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨herase, hall, hfuel, hdist⟩ := h
-      have hmem : ∀ x ∈ xs, O.has_type P (.Env [] vars₂) x .IntegerType = true := fun x hx => by
+      have hmem : ∀ x ∈ xs, O.has_type P lvl (.Env [] vars₂) x .IntegerType = true := fun x hx => by
         have hx1 := all_have_type_mem hO hTW hall x hx
-        have hwx := hTW.wf (q := .has_type P (.Env [] vars₁) x .IntegerType) hx1 (by simp [Question.IsExt])
-        rw [(hTW.so hO).has_type _ _ _ _ hwx] at hx1
+        have hwx := hTW.wf (q := .has_type P lvl (.Env [] vars₁) x .IntegerType) hx1 (by simp [Question.IsExt])
+        rw [(hTW.so hO).has_type _ lvl _ _ _ hwx] at hx1
         cases x with
         | IntV i => exact has_type_int_any hTW P (.Env [] vars₂) i
         | _ => simp [Inox.Semantics.prim_has_type] at hx1
       have hdet := all_have_type_detC hTW hmem
-      exact hTW.answer_of_step (q := .has_type P (.Env [] vars₂) (.SetV base xs) (.SetType .IntegerType))
+      exact hTW.answer_of_step (q := .has_type P lvl (.Env [] vars₂) (.SetV base xs) (.SetType .IntegerType))
         fun qa hqa => by
           simp only [Oracle.rhsWith, env_types, Bool.and_eq_true, decide_eq_true_eq]
           exact ⟨herase, hqa.2 _ _ hdet, hfuel, hdist⟩
     | _ => simp at h
   | k + 1, vars₁, vars₂, v, h => by
-    have hw := hTW.wf (q := .has_type P (.Env [] vars₁) v (.SetType (setTyN k))) h (by simp [Question.IsExt])
-    change O.has_type P (.Env [] vars₁) v (.SetType (setTyN k)) = true at h
-    rw [(hTW.so hO).has_type _ _ _ _ hw] at h
+    have hw := hTW.wf (q := .has_type P lvl (.Env [] vars₁) v (.SetType (setTyN k))) h (by simp [Question.IsExt])
+    change O.has_type P lvl (.Env [] vars₁) v (.SetType (setTyN k)) = true at h
+    rw [(hTW.so hO).has_type _ lvl _ _ _ hw] at h
     cases v with
     | SetV base xs =>
       simp only [env_types, Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨herase, hall, hfuel, hdist⟩ := h
-      have hmem : ∀ x ∈ xs, O.has_type P (.Env [] vars₂) x (setTyN k) = true := fun x hx =>
+      have hmem : ∀ x ∈ xs, O.has_type P lvl (.Env [] vars₂) x (setTyN k) = true := fun x hx =>
         has_type_setTyN_env hO hTW k (all_have_type_mem hO hTW hall x hx)
       have hdet := all_have_type_detC hTW hmem
-      exact hTW.answer_of_step (q := .has_type P (.Env [] vars₂) (.SetV base xs) (.SetType (setTyN k)))
+      exact hTW.answer_of_step (q := .has_type P lvl (.Env [] vars₂) (.SetV base xs) (.SetType (setTyN k)))
         fun qa hqa => by
           simp only [Oracle.rhsWith, env_types, Bool.and_eq_true, decide_eq_true_eq]
           exact ⟨herase, hqa.2 _ _ hdet, hfuel, hdist⟩
@@ -562,7 +562,7 @@ theorem setForallN_members_depth {O : Oracle} (hO : O.Sound) {PW : Program} (hTW
       nestPredOfExpr x q = some (k, y, e) →
       lookup_var bs x = .Ok v →
       OfTy cs ss (setTyN k) v →
-      O.has_type P (.Env [] []) v (setTyN k) = true →
+      O.has_type P lvl (.Env [] []) v (setTyN k) = true →
       ftruthA (asmD noGraph O P d) noGraph O P n (.Env [] bs) q = .Ok true →
       NestV k [] y e v
   | 0, d, n, bs, x, y, q, e, v, hpred, hlook, hofty, htype, hft => by
@@ -582,7 +582,7 @@ theorem setForallN_members_depth {O : Oracle} (hO : O.Sound) {PW : Program} (hTW
         | node g =>
           obtain ⟨hf, _⟩ | ⟨_, hall⟩ := Inox.FMono.asmD_node_inv hr
           · cases hf
-          · have hpht : O.params_have_types P (capture (.Env [] bs) (.Forall [.Param y .IntegerType] (.BooleanLiteral true)))
+          · have hpht : O.params_have_types P lvl (capture (.Env [] bs) (.Forall [.Param y .IntegerType] (.BooleanLiteral true)))
                 [.IntV i] [.Param y .IntegerType] = true :=
               params_have_types_one hTW (has_type_int_any hTW P _ i)
             obtain ⟨m, hm⟩ := hall [.IntV i] (fun _ => hpht)
@@ -628,7 +628,7 @@ theorem setForallN_members_depth {O : Oracle} (hO : O.Sound) {PW : Program} (hTW
                         (((Expr.Variable y).ElementOfSet (Expr.Variable x)).Implies e) [.IntV i])) O O.answer P :=
                       fun _ _ _ hq => hTW.consistentC.2 _ _ (Inox.Truth.asm_of_td
                         (Inox.Truth.truth_det hO hTW (Inox.Truth.asmD_pd hO hTW _) _ _ _ _ hq).1)
-                    have he3 : eval O P true m (.Env [] (.Binding y (.IntV i) :: bs)) e = .Ok (.BoolV true) := by
+                    have he3 : eval O P (.Guarded lvl) m (.Env [] (.Binding y (.IntV i) :: bs)) e = .Ok (.BoolV true) := by
                       have := Inox.FMono.feval_sound_with (g := true) (fun _ => hguard) hev2
                       simpa using this
                     refine eval_pevalV_holds e hps (fun z hz w' hw' => ?_) he3 (by simp [value_holds])
@@ -651,7 +651,7 @@ theorem setForallN_members_depth {O : Oracle} (hO : O.Sound) {PW : Program} (hTW
         | node g =>
           obtain ⟨hf, _⟩ | ⟨_, hall⟩ := Inox.FMono.asmD_node_inv hr
           · cases hf
-          · have hpht : O.params_have_types P (capture (.Env [] bs) (.Forall [.Param y .IntegerType] (.BooleanLiteral true)))
+          · have hpht : O.params_have_types P lvl (capture (.Env [] bs) (.Forall [.Param y .IntegerType] (.BooleanLiteral true)))
                 [.IntV i] [.Param y .IntegerType] = true :=
               params_have_types_one hTW (has_type_int_any hTW P _ i)
             obtain ⟨m, hm⟩ := hall [.IntV i] (fun _ => hpht)
@@ -683,7 +683,7 @@ theorem setForallN_members_depth {O : Oracle} (hO : O.Sound) {PW : Program} (hTW
                     (((Expr.Variable y).ElementOfSet (Expr.Variable x)).PropImplies e) [.IntV i])) O O.answer P :=
                   fun _ _ _ hq => hTW.consistentC.2 _ _ (Inox.Truth.asm_of_td
                     (Inox.Truth.truth_det hO hTW (Inox.Truth.asmD_pd hO hTW _) _ _ _ _ hq).1)
-                have he3 : eval O P true m (.Env [] (.Binding y (.IntV i) :: bs)) e = .Ok rv := by
+                have he3 : eval O P (.Guarded lvl) m (.Env [] (.Binding y (.IntV i) :: bs)) e = .Ok rv := by
                   have := Inox.FMono.feval_sound_with (g := true) (fun _ => hguard) hev
                   simpa using this
                 have hr_ty : (∃ i', rv = .IntV i') ∨ ∃ b', rv = .BoolV b' :=
@@ -726,10 +726,10 @@ theorem setForallN_members_depth {O : Oracle} (hO : O.Sound) {PW : Program} (hTW
         | node g =>
           obtain ⟨hf, _⟩ | ⟨_, hall⟩ := Inox.FMono.asmD_node_inv hr
           · cases hf
-          · have htype_cap : O.has_type P (capture (.Env [] bs) (.Forall [.Param s (setTyN k)] (.BooleanLiteral true)))
+          · have htype_cap : O.has_type P lvl (capture (.Env [] bs) (.Forall [.Param s (setTyN k)] (.BooleanLiteral true)))
                 w (setTyN k) = true :=
               has_type_setTyN_env hO hTW k (htype_w w hw)
-            have hpht : O.params_have_types P (capture (.Env [] bs) (.Forall [.Param s (setTyN k)] (.BooleanLiteral true)))
+            have hpht : O.params_have_types P lvl (capture (.Env [] bs) (.Forall [.Param s (setTyN k)] (.BooleanLiteral true)))
                 [w] [.Param s (setTyN k)] = true :=
               params_have_types_one hTW htype_cap
             obtain ⟨m, hm⟩ := hall [w] (fun _ => hpht)
@@ -759,10 +759,10 @@ theorem setForallN_members_depth {O : Oracle} (hO : O.Sound) {PW : Program} (hTW
         | node g =>
           obtain ⟨hf, _⟩ | ⟨_, hall⟩ := Inox.FMono.asmD_node_inv hr
           · cases hf
-          · have htype_cap : O.has_type P (capture (.Env [] bs) (.Forall [.Param s (setTyN k)] (.BooleanLiteral true)))
+          · have htype_cap : O.has_type P lvl (capture (.Env [] bs) (.Forall [.Param s (setTyN k)] (.BooleanLiteral true)))
                 w (setTyN k) = true :=
               has_type_setTyN_env hO hTW k (htype_w w hw)
-            have hpht : O.params_have_types P (capture (.Env [] bs) (.Forall [.Param s (setTyN k)] (.BooleanLiteral true)))
+            have hpht : O.params_have_types P lvl (capture (.Env [] bs) (.Forall [.Param s (setTyN k)] (.BooleanLiteral true)))
                 [w] [.Param s (setTyN k)] = true :=
               params_have_types_one hTW htype_cap
             obtain ⟨m, hm⟩ := hall [w] (fun _ => hpht)
@@ -791,7 +791,7 @@ theorem setForallN_members {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.T
     (hpred : nestPredOfExpr x q = some (k, y, e))
     (hlook : lookup_var bs x = .Ok v)
     (hofty : OfTy cs ss (setTyN k) v)
-    (htype : O.has_type P (.Env [] []) v (setTyN k) = true)
+    (htype : O.has_type P lvl (.Env [] []) v (setTyN k) = true)
     (hft : ftruth noGraph O P n (.Env [] bs) q = .Ok true) :
     NestV k [] y e v :=
   setForallN_members_depth hO hTW k hpred hlook hofty htype hft
@@ -824,24 +824,24 @@ theorem inputSolution_nestV {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.
   obtain ⟨q, hq, hpred, hlu⟩ := setNestPredsOf_spec hx
   have htyOf : R.tyOf x (setTyN k) = setTyN k := tyOf_setTyN hft hlu
   have hvars_ty : List.Forall₂
-      (fun v T => (OfTy R.ctors R.sorts T v ∧ O.has_type R.program (.Env [] (R.bindsOf vs0)) v T = true ∧
+      (fun v T => (OfTy R.ctors R.sorts T v ∧ O.has_type R.program lvl (.Env [] (R.bindsOf vs0)) v T = true ∧
         isFnTy T = false) ∨
-        (O.has_type R.program (.Env [] (R.bindsOf vs0)) v T = true ∧ isFnTy T = true))
+        (O.has_type R.program lvl (.Env [] (R.bindsOf vs0)) v T = true ∧ isFnTy T = true))
       vs0 (R.vars.map fun p => R.tyOf p.1 p.2) := hsol.1
   have hbs_lookup : ∃ v, lookup_var bs0 x = .Ok v ∧
-      ((OfTy R.ctors R.sorts (setTyN k) v ∧ O.has_type R.program (.Env [] (R.bindsOf vs0)) v (setTyN k) = true ∧
+      ((OfTy R.ctors R.sorts (setTyN k) v ∧ O.has_type R.program lvl (.Env [] (R.bindsOf vs0)) v (setTyN k) = true ∧
         isFnTy (setTyN k) = false) ∨
-        (O.has_type R.program (.Env [] (R.bindsOf vs0)) v (setTyN k) = true ∧ isFnTy (setTyN k) = true)) := by
+        (O.has_type R.program lvl (.Env [] (R.bindsOf vs0)) v (setTyN k) = true ∧ isFnTy (setTyN k) = true)) := by
     have hfor : ∀ (ps : List (Id × Ty)) (vs : List Value) (bs : List Binding),
         bind_all (ps.map Prod.fst) vs = .Ok bs →
-        List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧ O.has_type R.program (.Env [] (R.bindsOf vs0)) v T = true ∧
+        List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧ O.has_type R.program lvl (.Env [] (R.bindsOf vs0)) v T = true ∧
             isFnTy T = false) ∨
-            (O.has_type R.program (.Env [] (R.bindsOf vs0)) v T = true ∧ isFnTy T = true))
+            (O.has_type R.program lvl (.Env [] (R.bindsOf vs0)) v T = true ∧ isFnTy T = true))
           vs (ps.map fun p => R.tyOf p.1 p.2) →
         ∀ z U, ps.lookup z = some U → ∃ v, lookup_var bs z = .Ok v ∧
           ((OfTy R.ctors R.sorts (R.tyOf z U) v ∧
-              O.has_type R.program (.Env [] (R.bindsOf vs0)) v (R.tyOf z U) = true ∧ isFnTy (R.tyOf z U) = false) ∨
-           (O.has_type R.program (.Env [] (R.bindsOf vs0)) v (R.tyOf z U) = true ∧ isFnTy (R.tyOf z U) = true)) := by
+              O.has_type R.program lvl (.Env [] (R.bindsOf vs0)) v (R.tyOf z U) = true ∧ isFnTy (R.tyOf z U) = false) ∨
+           (O.has_type R.program lvl (.Env [] (R.bindsOf vs0)) v (R.tyOf z U) = true ∧ isFnTy (R.tyOf z U) = true)) := by
       intro ps
       induction ps with
       | nil => intro _ _ _ _ z U hz; simp at hz
@@ -877,7 +877,7 @@ theorem inputSolution_nestV {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.
     rw [htyOf] at hv
     exact ⟨v, hlv, hv⟩
   obtain ⟨v, hlv, ⟨hofty, htype, _⟩ | ⟨_, hfn⟩⟩ := hbs_lookup
-  · have htype0 : O.has_type R.program (.Env [] []) v (setTyN k) = true :=
+  · have htype0 : O.has_type R.program lvl (.Env [] []) v (setTyN k) = true :=
       has_type_setTyN_env hO hTW k htype
     obtain ⟨bs', hbs', hqmem⟩ := hsol.2.2
     rw [hbs0] at hbs'

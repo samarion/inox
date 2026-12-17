@@ -34,25 +34,25 @@ theorem Oracle.TypingWF.wf_adt_inv (hT : O.TypingWF P') (hO : O.Sound) {fs : Lis
     {ft : FunctionTypes} {env : Env} {c : Id} {tps : List Ty} {vs : List Value} {s : Id}
     {args : List Ty} {c1 s2 : Id} {fields : List Param} {s3 : Id} {tparams : List Id} {f : Id}
     {eqf : Option Id}
-    (h : O.has_type (.Program fs cs ss is eq ft) env (.ADTV c tps vs) (.ADTType s args) = true)
+    (h : O.has_type (.Program fs cs ss is eq ft) lvl env (.ADTV c tps vs) (.ADTType s args) = true)
     (hc : lookup_ctor cs c = .Ok (.Constructor c1 s2 fields))
     (hs : lookup_sort ss s = .Ok (.Sort s3 tparams (some f) eqf)) :
-    O.WFC (.invariant_holds (.Program fs cs ss is eq ft) f args (env_types env)
+    O.WFC (.invariant_holds (.Program fs cs ss is eq ft) lvl f args (env_types env)
       (.ADTV c tps vs)) := by
   have h' := h
-  rw [(hT.so hO).has_type _ _ _ _ (hT.wf (q := .has_type _ _ _ _) h)] at h'
+  rw [(hT.so hO).has_type _ lvl _ _ _ (hT.wf (q := .has_type _ lvl _ _ _) h)] at h'
   simp only [hc, hs, Bool.and_eq_true] at h'
-  exact hT.wf (q := .invariant_holds _ _ _ _ _) h'.2.2
+  exact hT.wf (q := .invariant_holds _ lvl _ _ _ _) h'.2.2
 
 /-- The predicate of a refinement type of a value that the oracle types is determined. -/
 theorem Oracle.TypingWF.wf_refinement_holds (hT : O.TypingWF P') (hO : O.Sound) {P : Program}
     {env : Env} {v : Value} {x : Id} {u : Ty} {p : Expr}
-    (h : O.has_type P env v (.RefinementType x u p) = true) :
-    O.WFC (.holds P (env_bind env x v) p) := by
+    (h : O.has_type P lvl env v (.RefinementType x u p) = true) :
+    O.WFC (.holds P lvl (env_bind env x v) p) := by
   have h' := h
-  rw [(hT.so hO).has_type _ _ _ _ (hT.wf (q := .has_type _ _ _ _) h)] at h'
+  rw [(hT.so hO).has_type _ lvl _ _ _ (hT.wf (q := .has_type _ lvl _ _ _) h)] at h'
   simp only [Bool.and_eq_true] at h'
-  exact hT.wf (q := .holds _ _ _) h'.2
+  exact hT.wf (q := .holds _ lvl _ _) h'.2
 
 /-- Determination by answers that answer equivalent questions alike gives a question one answer at
 most. -/
@@ -79,9 +79,9 @@ theorem Oracle.TypingWF.consistentC_notFalse (hT : O.TypingWF P') :
 the others are. -/
 theorem Oracle.TypingWF.wfc_params_cons (hT : O.TypingWF P') {P : Program} {env : Env}
     {v : Value} {rest : List Value} {x : Id} {t : Ty} {ps : List Param}
-    (h1 : O.WFC (.has_type P env v t))
-    (h2 : O.WFC (.params_have_types P (env_bind env x v) rest ps)) :
-    O.WFC (.params_have_types P env (v :: rest) (.Param x t :: ps)) :=
+    (h1 : O.WFC (.has_type P lvl env v t))
+    (h2 : O.WFC (.params_have_types P lvl (env_bind env x v) rest ps)) :
+    O.WFC (.params_have_types P lvl env (v :: rest) (.Param x t :: ps)) :=
   let ⟨β1, d1⟩ := h1
   let ⟨β2, d2⟩ := h2
   ⟨β1 && β2, hT.step fun qa hqa => by simp only [Oracle.rhsWith, hqa.2 _ _ d1, hqa.2 _ _ d2]⟩
@@ -89,19 +89,19 @@ theorem Oracle.TypingWF.wfc_params_cons (hT : O.TypingWF P') {P : Program} {env 
 /-- Where the typing of values of parameters holds, that of the first value is determined. -/
 theorem Oracle.TypingWF.wfc_params_head (hT : O.TypingWF P') (hO : O.Sound) {P : Program}
     {env : Env} {v : Value} {rest : List Value} {x : Id} {t : Ty} {ps : List Param}
-    (h : O.params_have_types P env (v :: rest) (.Param x t :: ps) = true) :
-    O.WFC (.has_type P env v t) := by
-  have hw := hT.wf (q := .params_have_types P env (v :: rest) (.Param x t :: ps)) h
-  rw [(hT.so hO).params_have_types _ _ _ _ hw, Bool.and_eq_true] at h
+    (h : O.params_have_types P lvl env (v :: rest) (.Param x t :: ps) = true) :
+    O.WFC (.has_type P lvl env v t) := by
+  have hw := hT.wf (q := .params_have_types P lvl env (v :: rest) (.Param x t :: ps)) h
+  rw [(hT.so hO).params_have_types _ lvl _ _ _ hw, Bool.and_eq_true] at h
   exact hT.has_type h.1
 
 /-- The typing of values of parameters is determined `false` where that of the first value or
 that of the others is. -/
 theorem Oracle.TypingWF.params_cons_false_inv (hT : O.TypingWF P') {P : Program} {env : Env}
     {v : Value} {rest : List Value} {x : Id} {t : Ty} {ps : List Param}
-    (h : O.DetC QEquiv.SQ (.params_have_types P env (v :: rest) (.Param x t :: ps)) false) :
-    O.DetC QEquiv.SQ (.has_type P env v t) false ∨
-      O.DetC QEquiv.SQ (.params_have_types P (env_bind env x v) rest ps) false := by
+    (h : O.DetC QEquiv.SQ (.params_have_types P lvl env (v :: rest) (.Param x t :: ps)) false) :
+    O.DetC QEquiv.SQ (.has_type P lvl env v t) false ∨
+      O.DetC QEquiv.SQ (.params_have_types P lvl (env_bind env x v) rest ps) false := by
   refine Classical.byContradiction fun hn => ?_
   simp only [not_or] at hn
   have := h.rhs hT.consistentC_notFalse
@@ -111,20 +111,20 @@ theorem Oracle.TypingWF.params_cons_false_inv (hT : O.TypingWF P') {P : Program}
 first is. -/
 theorem Oracle.TypingWF.params_cons_false_tail (hT : O.TypingWF P') {P : Program} {env : Env}
     {v : Value} {rest : List Value} {x : Id} {t : Ty} {ps : List Param}
-    (h2 : O.DetC QEquiv.SQ (.params_have_types P (env_bind env x v) rest ps) false) :
-    O.DetC QEquiv.SQ (.params_have_types P env (v :: rest) (.Param x t :: ps)) false :=
+    (h2 : O.DetC QEquiv.SQ (.params_have_types P lvl (env_bind env x v) rest ps) false) :
+    O.DetC QEquiv.SQ (.params_have_types P lvl env (v :: rest) (.Param x t :: ps)) false :=
   hT.step fun qa hqa => by simp only [Oracle.rhsWith, hqa.2 _ _ h2, Bool.and_false]
 
 /-- Values that the typing of parameters doesn't rule out, where it is determined, are as many as
 the parameters. -/
 theorem Oracle.TypingWF.length_of_open (hT : O.TypingWF P') {P : Program} {env : Env}
     {vs : List Value} {ps : List Param}
-    (h : O.WFC (.params_have_types P env vs ps) → O.params_have_types P env vs ps = true) :
+    (h : O.WFC (.params_have_types P lvl env vs ps) → O.params_have_types P lvl env vs ps = true) :
     vs.length = ps.length :=
   Classical.byContradiction fun hne => by
     have hd := hT.detC_of_det (Oracle.det_pht_false_of_length (O := O) (P := P) (env := env) hne)
     have := h ⟨_, hd⟩
-    rw [show O.params_have_types P env vs ps = false from hT.detC _ _ hd] at this
+    rw [show O.params_have_types P lvl env vs ps = false from hT.detC _ _ hd] at this
     cases this
 
 end Inox.Semantics

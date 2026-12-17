@@ -538,11 +538,11 @@ include hO
 /-- A typed tuple is a tuple of typed components. -/
 theorem typed_tuple {env : Env} {r : Value} {Ts : List Ty}
     (h : Typed O Ps env r (.TupleType Ts)) :
-    ∃ vs, r = .TupleV vs ∧ O.WF (.have_types Ps env vs Ts) ∧
-      O.have_types Ps env vs Ts = true := by
+    ∃ vs, r = .TupleV vs ∧ O.WF (.have_types Ps lvl env vs Ts) ∧
+      O.have_types Ps lvl env vs Ts = true := by
   obtain ⟨hw, ht⟩ := h
   have ht' := ht
-  rw [hO.has_type _ _ _ _ hw] at ht'
+  rw [hO.has_type _ _ _ _ _ hw] at ht'
   cases r <;> simp at ht'
   rename_i vs
   exact ⟨vs, rfl, hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, ht', ht]), ht'⟩
@@ -560,14 +560,14 @@ theorem typed_adt {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty
     ∃ c vs ks c' fields tparams, r = .ADTV c (erase_all (O.resolve_all (env_types env) args)) vs ∧
       S.kinds c = some (s, erase_all (Ta s), ks) ∧ S.ctors c = some c' ∧
       KPf Tg D Ta (bindS tparams (Ta s)) ks fields ∧
-      O.WF (.params_have_types Ps (.Env (bind_types tparams args (env_types env)) []) vs fields) ∧
-      O.params_have_types Ps (.Env (bind_types tparams args (env_types env)) []) vs fields =
+      O.WF (.params_have_types Ps lvl (.Env (bind_types tparams args (env_types env)) []) vs fields) ∧
+      O.params_have_types Ps lvl (.Env (bind_types tparams args (env_types env)) []) vs fields =
         true := by
   obtain ⟨hw, ht⟩ := h
   cases Ps with
   | Program fs cs ss is eq ft =>
   have ht' := ht
-  rw [hO.has_type _ _ _ _ hw] at ht'
+  rw [hO.has_type _ _ _ _ _ hw] at ht'
   cases r with
   | ADTV c tps vs =>
     simp only at ht'
@@ -583,7 +583,7 @@ theorem typed_adt {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty
         obtain ⟨ks, c', hk, hc', hf⟩ := hD' c c1 fields hc
         have hpw := hO.wf_adt_params hw ht hc hss
         have hp := ht
-        rw [hO.has_type _ _ _ _ hw] at hp
+        rw [hO.has_type _ _ _ _ _ hw] at hp
         simp only [hc, hss, Bool.and_eq_true, decide_eq_true_eq] at hp
         subst htps
         exact ⟨c, vs, ks, c', fields, tparams, rfl, hk, hc', hf, hpw, hp.2.1⟩
@@ -597,7 +597,7 @@ theorem typed_tparam {env : Env} {r : Value} {x y : Id} {t : Ty} {uenv : List Ty
     (h : Typed O Ps env r (.TypeParameter x)) : Typed O Ps (.Env uenv []) r t := by
   obtain ⟨hw, ht⟩ := h
   have ht' := ht
-  rw [hO.has_type _ _ _ _ hw] at ht'
+  rw [hO.has_type _ _ _ _ _ hw] at ht'
   simp only [hl] at ht'
   exact ⟨hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, hl, ht', ht]), ht'⟩
 
@@ -612,39 +612,39 @@ theorem typed_plain {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List 
   cases hk with
   | int =>
     obtain ⟨hw, ht⟩ := h
-    rw [hO.has_type _ _ _ _ hw] at ht
+    rw [hO.has_type _ _ _ _ _ hw] at ht
     cases r <;> simp [prim_has_type] at ht
     exact ⟨.int _, _, .prim rfl⟩
   | bool =>
     obtain ⟨hw, ht⟩ := h
-    rw [hO.has_type _ _ _ _ hw] at ht
+    rw [hO.has_type _ _ _ _ _ hw] at ht
     cases r <;> simp [prim_has_type] at ht
     exact ⟨.bool _, _, .prim rfl⟩
   | unit =>
     obtain ⟨hw, ht⟩ := h
-    rw [hO.has_type _ _ _ _ hw] at ht
+    rw [hO.has_type _ _ _ _ _ hw] at ht
     cases r <;> simp [prim_has_type] at ht
     exact ⟨.unit, _, .prim rfl⟩
   | char =>
     obtain ⟨hw, ht⟩ := h
-    rw [hO.has_type _ _ _ _ hw] at ht
+    rw [hO.has_type _ _ _ _ _ hw] at ht
     cases r <;> simp [prim_has_type] at ht
     exact ⟨.char ht, _, .prim rfl⟩
   | real =>
     obtain ⟨hw, ht⟩ := h
-    rw [hO.has_type _ _ _ _ hw] at ht
+    rw [hO.has_type _ _ _ _ _ hw] at ht
     cases r <;> simp [prim_has_type] at ht
     exact ⟨.real ht, _, .prim rfl⟩
   | bv hw0 =>
     obtain ⟨hw, ht⟩ := h
-    rw [hO.has_type _ _ _ _ hw] at ht
+    rw [hO.has_type _ _ _ _ _ hw] at ht
     cases r <;> simp [prim_has_type] at ht
     obtain ⟨⟨rfl, rfl⟩, h0, h1⟩ := ht
     rw [FpRange.pow2_eq_pow _ _ rfl (Int.le_of_lt hw0)] at h1
     exact ⟨.bv ⟨hw0, h0, h1⟩, _, .prim rfl⟩
   | rm =>
     obtain ⟨hw, ht⟩ := h
-    rw [hO.has_type _ _ _ _ hw] at ht
+    rw [hO.has_type _ _ _ _ _ hw] at ht
     cases r <;> simp [prim_has_type] at ht
     exact ⟨.rm _, _, .prim rfl⟩
   | @data _ s args hs ha hg =>
@@ -691,22 +691,22 @@ theorem typed_plains {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List
     (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Ta) {env0 : Env}
     {σ : Id → Option Ty} {ks : List LK} {Ts : List Ty} {env : Env} {vs : List Value}
     (hE : ER O (KP Tg D Ta) σ (env_types env))
-    (hk : KPs Tg D Ta σ ks Ts) (hw : O.WF (.have_types Ps env vs Ts))
-    (ht : O.have_types Ps env vs Ts = true) :
+    (hk : KPs Tg D Ta σ ks Ts) (hw : O.WF (.have_types Ps lvl env vs Ts))
+    (ht : O.have_types Ps lvl env vs Ts = true) :
     Has S.kinds (TypedCd O Ps env0 Tg) (.tuple ks) (.TupleV vs) ∧ ∃ vs', VRs S.ctors C vs vs' := by
   cases hk with
   | nil =>
     cases vs with
     | nil => exact ⟨.tupleNil, [], .nil⟩
-    | cons => rw [hO.have_types _ _ _ _ hw] at ht; simp at ht
+    | cons => rw [hO.have_types _ _ _ _ _ hw] at ht; simp at ht
   | cons hk hs =>
     match hvs : vs with
-    | [] => rw [hO.have_types _ _ _ _ hw] at ht; simp at ht
+    | [] => rw [hO.have_types _ _ _ _ _ hw] at ht; simp at ht
     | v :: vs =>
       have hh := hO.wf_have_types_head hw ht
       have htl := hO.wf_have_types_tail hw ht
       have ht' := ht
-      rw [hO.have_types _ _ _ _ hw, Bool.and_eq_true] at ht'
+      rw [hO.have_types _ _ _ _ _ hw, Bool.and_eq_true] at ht'
       obtain ⟨h1, v', r1⟩ := typed_plain hF hA hTW hD hE hk ⟨hh, ht'.1⟩
       obtain ⟨h2, vs', r2⟩ := typed_plains hF hA hTW hD hE hs htl ht'.2
       exact ⟨.tupleCons h1 h2, v' :: vs', .cons r1 r2⟩
@@ -725,22 +725,22 @@ theorem typed_fields {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List
     (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Ta) {env0 : Env}
     {σ : Id → Option Ty} {ks : List LK} {fields : List Param} {env : Env} {vs : List Value}
     (hE : ER O (KP Tg D Ta) σ (env_types env))
-    (hk : KPf Tg D Ta σ ks fields) (hw : O.WF (.params_have_types Ps env vs fields))
-    (ht : O.params_have_types Ps env vs fields = true) :
+    (hk : KPf Tg D Ta σ ks fields) (hw : O.WF (.params_have_types Ps lvl env vs fields))
+    (ht : O.params_have_types Ps lvl env vs fields = true) :
     Has S.kinds (TypedCd O Ps env0 Tg) (.tuple ks) (.TupleV vs) ∧ ∃ vs', VRs S.ctors C vs vs' := by
   match ks, fields, hk with
   | [], [], _ =>
     cases vs with
     | nil => exact ⟨.tupleNil, [], .nil⟩
-    | cons => rw [hO.params_have_types _ _ _ _ hw] at ht; simp at ht
+    | cons => rw [hO.params_have_types _ _ _ _ _ hw] at ht; simp at ht
   | k :: ks, .Param x t :: ps, ⟨hk, hs⟩ =>
     match hvs : vs with
-    | [] => rw [hO.params_have_types _ _ _ _ hw] at ht; simp at ht
+    | [] => rw [hO.params_have_types _ _ _ _ _ hw] at ht; simp at ht
     | v :: vs =>
       have hh := hO.wf_params_head hw ht
       have htl := hO.wf_params_tail hw ht
       have ht' := ht
-      rw [hO.params_have_types _ _ _ _ hw, Bool.and_eq_true] at ht'
+      rw [hO.params_have_types _ _ _ _ _ hw, Bool.and_eq_true] at ht'
       have hE' : ER O (KP Tg D Ta) σ (env_types (env_bind env x v)) := by
         cases env; exact hE
       obtain ⟨h1, v', r1⟩ := typed_plain hF hA hTW hD hE hk ⟨hh, ht'.1⟩
@@ -760,15 +760,15 @@ end
 
 /-- The elements of a typed set are typed. -/
 theorem typed_all {env : Env} {U : Ty} : ∀ {xs : List Value},
-    O.WF (.all_have_type Ps env xs U) → O.all_have_type Ps env xs U = true →
+    O.WF (.all_have_type Ps lvl env xs U) → O.all_have_type Ps lvl env xs U = true →
     ∀ x ∈ xs, Typed O Ps env x U
   | [], _, _, _, hx => nomatch hx
   | v :: xs, hw, h, x, hx => by
     have h' := h
-    rw [hO.all_have_type _ _ _ _ hw, Bool.and_eq_true] at h'
-    have hw1 : O.WF (.has_type Ps env v U) :=
+    rw [hO.all_have_type _ _ _ _ _ hw, Bool.and_eq_true] at h'
+    have hw1 : O.WF (.has_type Ps lvl env v U) :=
       hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1, h'.2, h])
-    have hw2 : O.WF (.all_have_type Ps env xs U) :=
+    have hw2 : O.WF (.all_have_type Ps lvl env xs U) :=
       hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1, h'.2, h])
     rcases List.mem_cons.mp hx with rfl | hx
     · exact ⟨hw1, h'.1⟩
@@ -776,14 +776,14 @@ theorem typed_all {env : Env} {U : Ty} : ∀ {xs : List Value},
 
 /-- The keys and the values of a typed map are typed. -/
 theorem typed_entries {env : Env} {U W : Ty} : ∀ {xs : List MapEntry},
-    O.WF (.map_has_type Ps env xs U W) → O.map_has_type Ps env xs U W = true →
+    O.WF (.map_has_type Ps lvl env xs U W) → O.map_has_type Ps lvl env xs U W = true →
     ∀ a b, MapEntry.MapEntry a b ∈ xs → Typed O Ps env a U ∧ Typed O Ps env b W
   | [], _, _, _, _, hx => nomatch hx
   | .MapEntry k w :: xs, hw, h, a, b, hx => by
     obtain ⟨hw1, hw2⟩ := hO.wf_map_head hw h
     have hw3 := hO.wf_map_tail hw h
     have h' := h
-    rw [hO.map_has_type _ _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
+    rw [hO.map_has_type _ _ _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
     rcases List.mem_cons.mp hx with e | hx
     · cases e; exact ⟨⟨hw1, h'.1.1⟩, ⟨hw2, h'.1.2⟩⟩
     · exact typed_entries hw3 h'.2 a b hx
@@ -793,11 +793,11 @@ theorem typed_set {env : Env} {r : Value} {U : Ty} (h : Typed O Ps env r (.SetTy
     ∃ A xs, r = .SetV A xs ∧ ∀ x ∈ xs, Typed O Ps env x U := by
   obtain ⟨hw, ht⟩ := h
   have ht' := ht
-  rw [hO.has_type _ _ _ _ hw] at ht'
+  rw [hO.has_type _ _ _ _ _ hw] at ht'
   cases r <;> simp only [Bool.and_eq_true, decide_eq_true_eq, reduceCtorEq, Bool.false_eq_true]
     at ht'
   rename_i A xs
-  have hwa : O.WF (.all_have_type Ps env xs U) :=
+  have hwa : O.WF (.all_have_type Ps lvl env xs U) :=
     hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, ht'.1, ht'.2.1, ht'.2.2, ht])
   exact ⟨A, xs, rfl, typed_all hO hwa ht'.2.1⟩
 
@@ -807,14 +807,14 @@ theorem typed_map {env : Env} {r : Value} {U W : Ty} (h : Typed O Ps env r (.Map
       ∀ a b, MapEntry.MapEntry a b ∈ xs → Typed O Ps env a U ∧ Typed O Ps env b W := by
   obtain ⟨hw, ht⟩ := h
   have ht' := ht
-  rw [hO.has_type _ _ _ _ hw] at ht'
+  rw [hO.has_type _ _ _ _ _ hw] at ht'
   cases r <;> simp only [Bool.and_eq_true, decide_eq_true_eq, reduceCtorEq, Bool.false_eq_true]
     at ht'
   rename_i A B xs d
-  have hwd : O.WF (.has_type Ps env d W) :=
+  have hwd : O.WF (.has_type Ps lvl env d W) :=
     hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, ht'.1.1, ht'.1.2, ht'.2.1,
       ht'.2.2.1, ht'.2.2.2, ht])
-  have hwm : O.WF (.map_has_type Ps env xs U W) :=
+  have hwm : O.WF (.map_has_type Ps lvl env xs U W) :=
     hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, ht'.1.1, ht'.1.2, ht'.2.1,
       ht'.2.2.1, ht'.2.2.2, ht])
   exact ⟨A, B, xs, d, rfl, ⟨hwd, ht'.2.1⟩, typed_entries hO hwm ht'.2.2.1⟩
@@ -834,19 +834,19 @@ theorem typed_elem {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : I
     ∀ {e : EK} {U : Ty}, KE D Ta e U → ∀ {r : Value}, Typed O Ps env r U →
       Has S.kinds (TypedCd O Ps env Tg) e.lk r ∧ ∃ r', VE S.ctors C e r r'
   | _, _, .int, r, ⟨hw, ht⟩ => by
-    rw [hO.has_type _ _ _ _ hw] at ht
+    rw [hO.has_type _ _ _ _ _ hw] at ht
     cases r <;> simp [prim_has_type] at ht
     exact ⟨.int _, _, ⟨_, rfl⟩, rfl⟩
   | _, _, .bool, r, ⟨hw, ht⟩ => by
-    rw [hO.has_type _ _ _ _ hw] at ht
+    rw [hO.has_type _ _ _ _ _ hw] at ht
     cases r <;> simp [prim_has_type] at ht
     exact ⟨.bool _, _, ⟨_, rfl⟩, rfl⟩
   | _, _, .real, r, ⟨hw, ht⟩ => by
-    rw [hO.has_type _ _ _ _ hw] at ht
+    rw [hO.has_type _ _ _ _ _ hw] at ht
     cases r <;> simp [prim_has_type] at ht
     exact ⟨.real ht, _, ⟨_, _, rfl⟩, rfl⟩
   | _, _, .bv hw0, r, ⟨hw, ht⟩ => by
-    rw [hO.has_type _ _ _ _ hw] at ht
+    rw [hO.has_type _ _ _ _ _ hw] at ht
     cases r <;> simp [prim_has_type] at ht
     obtain ⟨⟨rfl, rfl⟩, h0, h1⟩ := ht
     rw [FpRange.pow2_eq_pow _ _ rfl (Int.le_of_lt hw0)] at h1
@@ -879,33 +879,33 @@ theorem typed_kind {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : I
     ∀ {k : LK} {T : Ty}, KT Tg D Ta k T → ∀ {r : Value}, Typed O Ps env r T →
       Has S.kinds (TypedCd O Ps env Tg) k r ∧ ∃ r', VK S.ctors C k r r'
   | _, _, .int, r, ⟨hw, ht⟩ => by
-    rw [hO.has_type _ _ _ _ hw] at ht
+    rw [hO.has_type _ _ _ _ _ hw] at ht
     cases r <;> simp [prim_has_type] at ht
     exact ⟨.int _, _, .prim rfl⟩
   | _, _, .bool, r, ⟨hw, ht⟩ => by
-    rw [hO.has_type _ _ _ _ hw] at ht
+    rw [hO.has_type _ _ _ _ _ hw] at ht
     cases r <;> simp [prim_has_type] at ht
     exact ⟨.bool _, _, .prim rfl⟩
   | _, _, .unit, r, ⟨hw, ht⟩ => by
-    rw [hO.has_type _ _ _ _ hw] at ht
+    rw [hO.has_type _ _ _ _ _ hw] at ht
     cases r <;> simp [prim_has_type] at ht
     exact ⟨.unit, _, rfl, rfl⟩
   | _, _, .char, r, ⟨hw, ht⟩ => by
-    rw [hO.has_type _ _ _ _ hw] at ht
+    rw [hO.has_type _ _ _ _ _ hw] at ht
     cases r <;> simp [prim_has_type] at ht
     exact ⟨.char ht, _, _, rfl, rfl⟩
   | _, _, .real, r, ⟨hw, ht⟩ => by
-    rw [hO.has_type _ _ _ _ hw] at ht
+    rw [hO.has_type _ _ _ _ _ hw] at ht
     cases r <;> simp [prim_has_type] at ht
     exact ⟨.real ht, _, .prim rfl⟩
   | _, _, .bv hw0, r, ⟨hw, ht⟩ => by
-    rw [hO.has_type _ _ _ _ hw] at ht
+    rw [hO.has_type _ _ _ _ _ hw] at ht
     cases r <;> simp [prim_has_type] at ht
     obtain ⟨⟨rfl, rfl⟩, h0, h1⟩ := ht
     rw [FpRange.pow2_eq_pow _ _ rfl (Int.le_of_lt hw0)] at h1
     exact ⟨.bv ⟨hw0, h0, h1⟩, _, .prim rfl⟩
   | _, _, .rm, r, ⟨hw, ht⟩ => by
-    rw [hO.has_type _ _ _ _ hw] at ht
+    rw [hO.has_type _ _ _ _ _ hw] at ht
     cases r <;> simp [prim_has_type] at ht
     exact ⟨.rm _, _, _, rfl, rfl⟩
   | _, _, .code hg, r, h => by
@@ -940,17 +940,17 @@ theorem typed_kind {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : I
 theorem typed_kinds {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty} (hF : FunTys Tg)
     (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Ta) :
     ∀ {ks : List LK} {Ts : List Ty}, KTs Tg D Ta ks Ts → ∀ {vs : List Value},
-      O.WF (.have_types Ps env vs Ts) → O.have_types Ps env vs Ts = true →
+      O.WF (.have_types Ps lvl env vs Ts) → O.have_types Ps lvl env vs Ts = true →
       Has S.kinds (TypedCd O Ps env Tg) (.tuple ks) (.TupleV vs) ∧
         ∃ vs', VKs S.ctors C ks vs vs'
   | _, _, .nil, [], _, _ => ⟨.tupleNil, [], by simp [VKs]⟩
-  | _, _, .nil, _ :: _, hw, ht => by rw [hO.have_types _ _ _ _ hw] at ht; simp at ht
-  | _, _, .cons _ _, [], hw, ht => by rw [hO.have_types _ _ _ _ hw] at ht; simp at ht
+  | _, _, .nil, _ :: _, hw, ht => by rw [hO.have_types _ _ _ _ _ hw] at ht; simp at ht
+  | _, _, .cons _ _, [], hw, ht => by rw [hO.have_types _ _ _ _ _ hw] at ht; simp at ht
   | _, _, .cons hk hs, v :: vs, hw, ht => by
     have hh := hO.wf_have_types_head hw ht
     have htl := hO.wf_have_types_tail hw ht
     have ht' := ht
-    rw [hO.have_types _ _ _ _ hw, Bool.and_eq_true] at ht'
+    rw [hO.have_types _ _ _ _ _ hw, Bool.and_eq_true] at ht'
     obtain ⟨h1, v', r1⟩ := typed_kind hF hA hTW hD hk ⟨hh, ht'.1⟩
     obtain ⟨h2, vs', r2⟩ := typed_kinds hF hA hTW hD hs htl ht'.2
     exact ⟨.tupleCons h1 h2, v' :: vs', by simpa [VKs] using ⟨r1, r2⟩⟩
@@ -979,9 +979,9 @@ theorem det_adt {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty}
     {vs : List Value} {args : List Ty} (hs : D s) (hc : S.kinds c = some (s, tps, ks))
     (ha : erase_all (O.resolve_all (env_types env) args) = erase_all (Ta s))
     (hf : ∀ fields tparams, KPAf Tg D Ta (bindS tparams (Ta s)) ks fields →
-      O.Det (.params_have_types Ps (.Env (bind_types tparams args (env_types env)) []) vs fields)
+      O.Det (.params_have_types Ps lvl (.Env (bind_types tparams args (env_types env)) []) vs fields)
         true) :
-    O.Det (.has_type Ps env (.ADTV c tps vs) (.ADTType s args)) true := by
+    O.Det (.has_type Ps lvl env (.ADTV c tps vs) (.ADTType s args)) true := by
   cases Ps with
   | Program fs cs ss is eq ft =>
   obtain ⟨rfl, c1, fields, s3, tparams, eqf, hl, hss, hk⟩ := hD s hs c tps ks hc
@@ -992,7 +992,7 @@ mutual
 theorem has_plain {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty}
     (hD : DataArgs Ps S Tg D Ta) {env0 : Env} {σ : Id → Option Ty} {k : LK} {T : Ty} {env : Env}
     {v : Value} (hE : ER O (KPA Tg D Ta) σ (env_types env)) (hk : KPA Tg D Ta σ k T)
-    (h : Has S.kinds (TypedCd O Ps env0 Tg) k v) : O.Det (.has_type Ps env v T) true := by
+    (h : Has S.kinds (TypedCd O Ps env0 Tg) k v) : O.Det (.has_type Ps lvl env v T) true := by
   cases hk with
   | int => cases h; exact Oracle.Det.int
   | bool => cases h; exact Oracle.Det.bool
@@ -1050,7 +1050,7 @@ theorem has_plains {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List T
     (hD : DataArgs Ps S Tg D Ta) {env0 : Env} {σ : Id → Option Ty} {ks : List LK} {Ts : List Ty}
     {env : Env} {vs : List Value} (hE : ER O (KPA Tg D Ta) σ (env_types env))
     (hk : KPAs Tg D Ta σ ks Ts) (h : Has S.kinds (TypedCd O Ps env0 Tg) (.tuple ks) (.TupleV vs)) :
-    O.Det (.have_types Ps env vs Ts) true := by
+    O.Det (.have_types Ps lvl env vs Ts) true := by
   match ks, Ts, hk, vs, h with
   | [], [], .nil, [], .tupleNil => exact Oracle.Det.have_types_nil
   | _ :: _, _ :: _, .cons hk hks, v :: vs, .tupleCons h hr =>
@@ -1070,7 +1070,7 @@ theorem has_fields {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List T
     {fields : List Param} {env : Env} {vs : List Value}
     (hE : ER O (KPA Tg D Ta) σ (env_types env))
     (hk : KPAf Tg D Ta σ ks fields) (h : Has S.kinds (TypedCd O Ps env0 Tg) (.tuple ks) (.TupleV vs)) :
-    O.Det (.params_have_types Ps env vs fields) true := by
+    O.Det (.params_have_types Ps lvl env vs fields) true := by
   match ks, fields, hk, vs, h with
   | [], [], _, [], .tupleNil => exact Oracle.Det.params_nil
   | _ :: _, .Param x t :: _, ⟨hk, hks⟩, v :: vs, .tupleCons h hr =>
@@ -1092,7 +1092,7 @@ mutual
 /-- Values of kinds of `KTA` are of the types of the kinds. -/
 theorem has_typed {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty} (hD : DataArgs Ps S Tg D Ta) :
     ∀ {k : LK} {T : Ty}, KTA Tg D Ta k T → ∀ {v : Value}, Has S.kinds (TypedCd O Ps env Tg) k v →
-      O.Det (.has_type Ps env v T) true
+      O.Det (.has_type Ps lvl env v T) true
   | _, _, .int, _, .int _ => Oracle.Det.int
   | _, _, .bool, _, .bool _ => Oracle.Det.bool
   | _, _, .unit, _, .unit => Oracle.Det.leaf fun _ _ => rfl
@@ -1122,7 +1122,7 @@ theorem has_typed {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id
 theorem have_typed {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty} (hD : DataArgs Ps S Tg D Ta) :
     ∀ {ks : List LK} {As : List Ty}, KTAs Tg D Ta ks As → ∀ {vs : List Value},
       Has S.kinds (TypedCd O Ps env Tg) (.tuple ks) (.TupleV vs) →
-      O.Det (.have_types Ps env vs As) true
+      O.Det (.have_types Ps lvl env vs As) true
   | _, _, .nil, _, .tupleNil => Oracle.Det.have_types_nil
   | _, _, .cons hk hks, _, .tupleCons h hr =>
     Oracle.Det.have_types_cons (has_typed hD hk h) (have_typed hD hks hr)

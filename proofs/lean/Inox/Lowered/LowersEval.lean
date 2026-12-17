@@ -41,8 +41,8 @@ theorem ftinstance_one {A : Asm} {Q : Program} {fuel : Int} {tys : List TypeBind
 has an answer. -/
 theorem pht_one_wf (hO : O.Sound) {Q : Program} {env : Env} {x : Id} {T : Ty} {k : LK}
     (hT : (T = .IntegerType ∧ k = .int) ∨ (T = .BooleanType ∧ k = .prim)) (vs : List Value) :
-    O.WF (.params_have_types Q env vs [.Param x T]) := by
-  have hw : ∀ w, O.WF (.has_type Q env w T) := by
+    O.WF (.params_have_types Q lvl env vs [.Param x T]) := by
+  have hw : ∀ w, O.WF (.has_type Q lvl env w T) := by
     intro w; rcases hT with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> wf_leaf
   match vs with
   | [] => wf_leaf

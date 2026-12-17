@@ -22,7 +22,7 @@ def encodeEntries (N : Names) (T0 : Ty) : List BagEntry → Value
     .ADTV N.node [T0] [.IntV 0, .ADTV N.elem [T0] [v, .IntV n], encodeEntries N T0 rest]
 
 section
-variable {O : Oracle} {P : Program} {N : Names} {K : Value → Prop} {E : Value → Value → Bool}
+variable {O : Oracle} {P : Program} {lvl : Int} {N : Names} {K : Value → Prop} {E : Value → Value → Bool}
 
 theorem enc_entries (hE : KeyEq O P K E) (T0 : Ty) :
     ∀ {xs : List BagEntry}, Canon E K xs → Enc O P N K E xs (encodeEntries N T0 xs)
@@ -58,7 +58,7 @@ end
 /-! ## The encodings are of the encoder's datatype -/
 
 section Typed
-variable {O : Oracle} {P : Program} {N : Names} {inv bi eq : Id}
+variable {O : Oracle} {P : Program} {lvl : Int} {N : Names} {inv bi eq : Id}
 
 /-- The invariant of the encoder's datatype holds of a `Node`, of a `Leaf` and of an `Elem` of a
 multiplicity that is not negative. -/
@@ -66,7 +66,7 @@ theorem inv_call (qa : Question → Bool) (hN : N.Distinct) (hP : HasBags N P) (
     (tenv : List TypeBinding) {v : Value}
     (hv : (∃ tv args, v = .ADTV N.node tv args) ∨ (∃ tv, v = .ADTV N.leaf tv []) ∨
       ∃ tv k n, v = .ADTV N.elem tv [k, .IntV n] ∧ 0 ≤ n) :
-    call_with O qa P true 1 inv tps tenv [v] = .Ok (.BoolV true) := by
+    call_with O qa P (.Guarded lvl) 1 inv tps tenv [v] = .Ok (.BoolV true) := by
   cases P with
   | Program fs cs ss is eqs _ =>
   obtain ⟨hinv, -, -⟩ := hS
@@ -84,7 +84,7 @@ theorem inv_det (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi eq P
     (tps : List Ty) (tenv : List TypeBinding) {v : Value}
     (hv : (∃ tv args, v = .ADTV N.node tv args) ∨ (∃ tv, v = .ADTV N.leaf tv []) ∨
       ∃ tv k n, v = .ADTV N.elem tv [k, .IntV n] ∧ 0 ≤ n) :
-    O.Det (.invariant_holds P inv tps tenv v) true :=
+    O.Det (.invariant_holds P lvl inv tps tenv v) true :=
   Oracle.Det.step fun qa _ => by
     simp only [Oracle.rhsWith]
     exact decide_eq_true ⟨1, .BoolV true, by
@@ -94,7 +94,7 @@ theorem inv_holds (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hS : HasS
     (tps : List Ty) (tenv : List TypeBinding) {v : Value}
     (hv : (∃ tv args, v = .ADTV N.node tv args) ∨ (∃ tv, v = .ADTV N.leaf tv []) ∨
       ∃ tv k n, v = .ADTV N.elem tv [k, .IntV n] ∧ 0 ≤ n) :
-    O.invariant_holds P inv tps tenv v = true :=
+    O.invariant_holds P lvl inv tps tenv v = true :=
   hO.det (inv_det hN hP hS tps tenv hv)
 
 /-- The types that the type parameter of the encoder's datatype stands for, in the environments
@@ -116,36 +116,36 @@ theorem chain_resolve (hO : O.Sound) {T0 : Ty} :
 
 /-- The values of `T0` are of the types of the chain, whatever the values of the variables. -/
 theorem chain_det {T0 : Ty} {β : Bool} {v : Value}
-    (hT0 : ∀ bs, O.Det (.has_type P (.Env [] bs) v T0) β) :
+    (hT0 : ∀ bs, O.Det (.has_type P lvl (.Env [] bs) v T0) β) :
     ∀ {tenv : List TypeBinding} {A : Ty}, Chain N T0 tenv A → ∀ bs,
-      O.Det (.has_type P (.Env tenv bs) v A) β
+      O.Det (.has_type P lvl (.Env tenv bs) v A) β
   | _, _, .base, bs => hT0 bs
   | _, _, .step h, _ =>
     Oracle.Det.tparam (y := N.T) (by simp [env_types, bind_types, lookup_type]) (chain_det hT0 h [])
 
-theorem chain_wf {T0 : Ty} (hW0 : ∀ bs v, O.WF (.has_type P (.Env [] bs) v T0)) :
+theorem chain_wf {T0 : Ty} (hW0 : ∀ bs v, O.WF (.has_type P lvl (.Env [] bs) v T0)) :
     ∀ {tenv : List TypeBinding} {A : Ty}, Chain N T0 tenv A → ∀ bs v,
-      O.WF (.has_type P (.Env tenv bs) v A)
+      O.WF (.has_type P lvl (.Env tenv bs) v A)
   | _, _, .base, bs, v => hW0 bs v
   | _, _, .step h, _, v =>
     let ⟨_, d⟩ := chain_wf hW0 h [] v
     ⟨_, Oracle.Det.tparam (y := N.T) (by simp [env_types, bind_types, lookup_type]) d⟩
 
 theorem chain_has_type (hO : O.Sound) {T0 : Ty}
-    (hW0 : ∀ bs v, O.WF (.has_type P (.Env [] bs) v T0))
-    (hT0 : ∀ bs v, O.has_type P (.Env [] bs) v T0 = O.has_type P (.Env [] []) v T0) :
+    (hW0 : ∀ bs v, O.WF (.has_type P lvl (.Env [] bs) v T0))
+    (hT0 : ∀ bs v, O.has_type P lvl (.Env [] bs) v T0 = O.has_type P lvl (.Env [] []) v T0) :
     ∀ {tenv : List TypeBinding} {A : Ty}, Chain N T0 tenv A → ∀ bs v,
-      O.has_type P (.Env tenv bs) v A = O.has_type P (.Env [] []) v T0
+      O.has_type P lvl (.Env tenv bs) v A = O.has_type P lvl (.Env [] []) v T0
   | _, _, .base, bs, v => hT0 bs v
   | _, _, .step h, bs, v => by
-    rw [hO.has_type _ _ _ _ (chain_wf hW0 (.step h) bs v)]
+    rw [hO.has_type _ _ _ _ _ (chain_wf hW0 (.step h) bs v)]
     simp only [env_types, bind_types, lookup_type, dite_true]
     exact chain_has_type hO hW0 hT0 h [] v
 
 end Typed
 
 section Typed2
-variable {O : Oracle} {P : Program} {N : Names} {inv bi eq : Id} {K : Value → Prop}
+variable {O : Oracle} {P : Program} {lvl : Int} {N : Names} {inv bi eq : Id} {K : Value → Prop}
   {E : Value → Value → Bool} {T0 : Ty}
 
 theorem chain_erase (hO : O.Sound) (hR : erase_all (O.resolve_all [] [T0]) = [T0])
@@ -158,9 +158,9 @@ theorem chain_erase (hO : O.Sound) (hR : erase_all (O.resolve_all [] [T0]) = [T0
 
 theorem has_type_elem (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
     (hS : HasSort N inv bi eq P) (hR : erase_all (O.resolve_all [] [T0]) = [T0]) {k : Value}
-    {n : Int} (hk : ∀ bs, O.Det (.has_type P (.Env [] bs) k T0) true) (hn : 0 ≤ n)
+    {n : Int} (hk : ∀ bs, O.Det (.has_type P lvl (.Env [] bs) k T0) true) (hn : 0 ≤ n)
     {tenv : List TypeBinding} {A : Ty} (hc : Chain N T0 tenv A) (bs : List Binding) :
-    O.Det (.has_type P (.Env tenv bs) (.ADTV N.elem [T0] [k, .IntV n]) (.ADTType N.bag [A]))
+    O.Det (.has_type P lvl (.Env tenv bs) (.ADTV N.elem [T0] [k, .IntV n]) (.ADTType N.bag [A]))
       true := by
   have he := chain_erase hO hR hc
   have hinvd := inv_det (O := O) hN hP hS [A] tenv
@@ -176,10 +176,10 @@ theorem has_type_elem (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
 
 theorem has_type_entries (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
     (hS : HasSort N inv bi eq P) (hR : erase_all (O.resolve_all [] [T0]) = [T0])
-    (hK : ∀ v, K v → ∀ bs, O.Det (.has_type P (.Env [] bs) v T0) true) :
+    (hK : ∀ v, K v → ∀ bs, O.Det (.has_type P lvl (.Env [] bs) v T0) true) :
     ∀ {xs : List BagEntry}, Canon E K xs → ∀ {tenv : List TypeBinding} {A : Ty},
       Chain N T0 tenv A → ∀ bs : List Binding,
-      O.Det (.has_type P (.Env tenv bs) (encodeEntries N T0 xs) (.ADTType N.bag [A])) true
+      O.Det (.has_type P lvl (.Env tenv bs) (encodeEntries N T0 xs) (.ADTType N.bag [A])) true
   | [], _, tenv, A, hc, bs => by
     have he := chain_erase hO hR hc
     have hinvd := inv_det (O := O) hN hP hS [A] tenv
@@ -235,7 +235,7 @@ end Typed2
 /-! ## The bags of a solution are canonical -/
 
 section Canonical
-variable {O : Oracle} {P : Program} {K : Value → Prop} {E : Value → Value → Bool}
+variable {O : Oracle} {P : Program} {lvl : Int} {K : Value → Prop} {E : Value → Value → Bool}
 
 theorem mult_zero_of_contains (hO : O.Sound) (hE : KeyEq O P K E) {fuel : Int} {x : Value} (hx : K x) :
     ∀ {xs : List BagEntry}, (∀ y n, BagEntry.BagEntry y n ∈ xs → K y) →
@@ -252,12 +252,12 @@ theorem mult_zero_of_contains (hO : O.Sound) (hE : KeyEq O P K E) {fuel : Int} {
       exact mult_zero_of_contains hO hE hx (fun z m hz => hk z m (List.mem_cons_of_mem _ hz)) h
 
 theorem keys_of_bag_has_type (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') {env : Env}
-    {T : Ty} (hK : ∀ v, O.has_type P env v T = true → K v) :
-    ∀ {xs : List BagEntry}, O.bag_has_type P env xs T = true →
+    {T : Ty} (hK : ∀ v, O.has_type P lvl env v T = true → K v) :
+    ∀ {xs : List BagEntry}, O.bag_has_type P lvl env xs T = true →
       ∀ y n, BagEntry.BagEntry y n ∈ xs → K y
   | [], _, _, _, hm => by cases hm
   | .BagEntry x m :: rest, h, y, n, hm => by
-    rw [(hT.so hO).bag_has_type _ _ _ _ (hT.wf (q := .bag_has_type _ _ _ _) h)] at h
+    rw [(hT.so hO).bag_has_type _ lvl _ _ _ (hT.wf (q := .bag_has_type _ lvl _ _ _) h)] at h
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     rcases List.mem_cons.mp hm with he | he
     · cases he; exact hK _ h.1.2
@@ -266,13 +266,13 @@ theorem keys_of_bag_has_type (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') 
 /-- The entries of a bag of its type are canonical: of elements of `K`, distinct, and with
 positive multiplicities. -/
 theorem canon_of_typed (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hE : KeyEq O P K E)
-    {fuel : Int} {env : Env} {T : Ty} (hK : ∀ v, O.has_type P env v T = true → K v) :
-    ∀ {xs : List BagEntry}, O.bag_has_type P env xs T = true →
+    {fuel : Int} {env : Env} {T : Ty} (hK : ∀ v, O.has_type P lvl env v T = true → K v) :
+    ∀ {xs : List BagEntry}, O.bag_has_type P lvl env xs T = true →
       distinct_values O P fuel (bag_elems xs) = .Ok true → Canon E K xs
   | [], _, _ => trivial
   | .BagEntry x n :: rest, h, hd => by
     have hks := keys_of_bag_has_type hO hT hK h
-    rw [(hT.so hO).bag_has_type _ _ _ _ (hT.wf (q := .bag_has_type _ _ _ _) h)] at h
+    rw [(hT.so hO).bag_has_type _ lvl _ _ _ (hT.wf (q := .bag_has_type _ lvl _ _ _) h)] at h
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     have hx := hK _ h.1.2
     simp only [bag_elems] at hd

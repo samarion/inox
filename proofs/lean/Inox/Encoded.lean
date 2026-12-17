@@ -619,7 +619,7 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (K : Value → Prop)
   key : KeyEq O P K E
   keyOS : KeyEq O Ps Ko E
   keyO : KeyEq O P Ko E
-  elems : ∀ bs vs, O.params_have_types P (Env.Env (bind_types [N.T] [T0] []) bs) vs
+  elems : ∀ bs vs, O.params_have_types P lvl (Env.Env (bind_types [N.T] [T0] []) bs) vs
     [.Param N.x (.TypeParameter N.T)] = true ↔ ∃ v, vs = [v] ∧ K v
   ctorS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn c s fs Ps
   ctor : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn c s fs P
@@ -627,19 +627,19 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (K : Value → Prop)
   merge : ∀ f g, S.merge = some (f, g) → MergeIn f g P
   pctor : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn c s fs P
   simple : SimpleTy T0
-  elemsS : ∀ v, O.has_type Ps (.Env [] []) v T0 = true ↔ K v
+  elemsS : ∀ v, O.has_type Ps lvl (.Env [] []) v T0 = true ↔ K v
   ints : S.elemKind = .int → T0 = .IntegerType
   noFunEq : S.extEq = false → ∃ fns cs ss is ft, Ps = .Program fns cs ss is .NoFunctionEquality ft
   sortsS : SortsIn S.sorts Ps
   sortsP : SortsIn S.sorts P
 
 theorem simple_leaf_wf {O : Oracle} {P : Program} {T0 : Ty} (hs : SimpleTy T0) (v : Value) :
-    O.WF (.has_type P (.Env [] []) v T0) := by
+    O.WF (.has_type P lvl (.Env [] []) v T0) := by
   cases T0 <;> simp [SimpleTy] at hs <;> wf_leaf
 
 theorem tparam_wf {O : Oracle} {P : Program} {N : Names} {T0 : Ty} (hs : SimpleTy T0)
     (bs : List Binding) (v : Value) :
-    O.WF (.has_type P (.Env (bind_types [N.T] [T0] []) bs) v (.TypeParameter N.T)) := by
+    O.WF (.has_type P lvl (.Env (bind_types [N.T] [T0] []) bs) v (.TypeParameter N.T)) := by
   have w := simple_leaf_wf (O := O) (P := P) hs v
   exact Oracle.WF.intro fun qa hqa => by
     simp only [Oracle.rhsWith, bind_types, env_types, lookup_type, beq_self_eq_true, ite_true, ↓reduceDIte]
@@ -647,7 +647,7 @@ theorem tparam_wf {O : Oracle} {P : Program} {N : Names} {T0 : Ty} (hs : SimpleT
 
 theorem params_tparam_wf {O : Oracle} {P : Program} {N : Names} {T0 : Ty} (hs : SimpleTy T0)
     (bs : List Binding) (vs : List Value) :
-    O.WF (.params_have_types P (.Env (bind_types [N.T] [T0] []) bs) vs
+    O.WF (.params_have_types P lvl (.Env (bind_types [N.T] [T0] []) bs) vs
       [.Param N.x (.TypeParameter N.T)]) := by
   cases vs with
   | nil => wf_leaf
@@ -1627,7 +1627,7 @@ theorem lookup_type_size : ∀ {tenv : List TypeBinding} {x y : Id} {u : Ty}
 
 theorem has_type_simple_wf (hO : O.Sound) (Q : Program) {T0 : Ty} (hs : SimpleTy T0)
     (v : Value) : ∀ (tenv : List TypeBinding) (vars : List Binding) (T : Ty),
-      O.resolve tenv T = T0 → O.WF (.has_type Q (.Env tenv vars) v T)
+      O.resolve tenv T = T0 → O.WF (.has_type Q lvl (.Env tenv vars) v T)
   | tenv, vars, T, h => by
     rw [hO.resolve] at h
     cases T <;> simp only [] at h
@@ -1652,7 +1652,7 @@ termination_by tenv => sizeOf tenv
 resolves to it there. -/
 theorem has_type_simple (hO : O.Sound) (Q : Program) {T0 : Ty} (hs : SimpleTy T0) (v : Value) :
     ∀ (tenv : List TypeBinding) (vars : List Binding) (T : Ty), O.resolve tenv T = T0 →
-      O.has_type Q (.Env tenv vars) v T = O.has_type Q (.Env [] []) v T0
+      O.has_type Q lvl (.Env tenv vars) v T = O.has_type Q lvl (.Env [] []) v T0
   | tenv, vars, T, h => by
     have hw := has_type_simple_wf hO Q hs v tenv vars T h
     rw [hO.resolve] at h
@@ -1662,14 +1662,14 @@ theorem has_type_simple (hO : O.Sound) (Q : Program) {T0 : Ty} (hs : SimpleTy T0
       | none =>
         rw [hl] at h
         subst h
-        rw [hO.has_type _ _ _ _ hw, hO.has_type _ _ _ _ (by wf_leaf)]
+        rw [hO.has_type _ _ _ _ _ hw, hO.has_type _ _ _ _ _ (by wf_leaf)]
         simp [env_types, hl, lookup_type]
       | some b =>
         cases b with
         | TypeBinding y u uenv =>
         rw [hl] at h
         have := lookup_type_size hl
-        rw [hO.has_type _ _ _ _ hw]
+        rw [hO.has_type _ _ _ _ _ hw]
         simp only [env_types, hl]
         exact has_type_simple hO Q hs v uenv [] u h
     all_goals first
@@ -1679,7 +1679,7 @@ termination_by tenv => sizeOf tenv
 
 /-- The values of the type of elements in the encoded program are the elements. -/
 theorem elems_typed (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (v : Value) :
-    O.has_type P (.Env [] []) v T0 = true ↔ K v := by
+    O.has_type P lvl (.Env [] []) v T0 = true ↔ K v := by
   have h := hB.elems [] [v]
   (rw [hB.sound.params_have_types] at h <;> try ewf)
   simp only [Bool.and_eq_true] at h
@@ -1687,14 +1687,14 @@ theorem elems_typed (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (v : Value)
   simpa [env_types, bind_types, lookup_type, env_bind] using h
 
 theorem map_has_type_mem (hO : O.Sound) {Q : Program} {env : Env} {u t : Ty} :
-    ∀ {xs : List MapEntry}, O.WF (.map_has_type Q env xs u t) →
-      O.map_has_type Q env xs u t = true →
-      ∀ k w, MapEntry.MapEntry k w ∈ xs → O.has_type Q env k u = true ∧
-        O.has_type Q env w t = true
+    ∀ {xs : List MapEntry}, O.WF (.map_has_type Q lvl env xs u t) →
+      O.map_has_type Q lvl env xs u t = true →
+      ∀ k w, MapEntry.MapEntry k w ∈ xs → O.has_type Q lvl env k u = true ∧
+        O.has_type Q lvl env w t = true
   | [], _, _ => by simp
   | .MapEntry x v :: xs, hw, h => by
     have w2 := hO.wf_map_tail hw h
-    rw [hO.map_has_type _ _ _ _ _ hw] at h
+    rw [hO.map_has_type _ _ _ _ _ _ hw] at h
     simp only [Bool.and_eq_true] at h
     intro k w hm
     cases List.mem_cons.1 hm with
@@ -1710,7 +1710,7 @@ theorem flat_setKind {κ : Kind} : ∀ {t : Ty}, FlatTy t → setKind (pureKind 
 theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts Q) :
     ∀ (sz : Nat) (v : Value), sizeOf v ≤ sz → ∀ (n : Nat) {B : List Id} {T : Ty}
       {tenv : List TypeBinding} (vars : List Binding), PureTy S.sorts S.ok B T →
-        Cond S.sorts S.ok n B tenv tenv → O.has_type Q (.Env tenv vars) v T = true →
+        Cond S.sorts S.ok n B tenv tenv → O.has_type Q lvl (.Env tenv vars) v T = true →
           Rel O P N K E T0 Ko S (pureKind S.elemKind T) v v := by
   have hW := hSo.1
   intro sz
@@ -1823,7 +1823,7 @@ theorem params_ok_wf (hO : O.Sound) {Q : Program} (hQ : SortsIn S.sorts Q)
     (hW : SortsWF S.sorts S.ok) {Te T0 : Ty} (hs : SimpleTy T0) :
     ∀ {ps : List Param} {ks : List Kind}, ParamsOk S Te ps ks →
       ∀ (tys : List TypeBinding) (vars : List Binding), O.resolve_all tys [Te] = [T0] →
-        ∀ vs, O.WF (.params_have_types Q (.Env tys vars) vs ps) := by
+        ∀ vs, O.WF (.params_have_types Q lvl (.Env tys vars) vs ps) := by
   intro ps ks h
   induction h with
   | nil => intro _ _ _ vs; cases vs <;> wf_leaf
@@ -1832,7 +1832,7 @@ theorem params_ok_wf (hO : O.Sound) {Q : Program} (hQ : SortsIn S.sorts Q)
     cases vs with
     | nil => wf_leaf
     | cons v rest =>
-      have hw : O.WF (.has_type Q (.Env tys vars) v t) := by
+      have hw : O.WF (.has_type Q lvl (.Env tys vars) v t) := by
         cases hk with
         | @elem a h =>
           subst h
@@ -1848,9 +1848,9 @@ theorem params_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
     ∀ {ps : List Param} {ks : List Kind}, ParamsOk S Te ps ks →
       ∀ (tys tys' : List TypeBinding) (vars vars' : List Binding),
         O.resolve_all tys [Te] = [T0] → O.resolve_all tys' [Te] = [T0] → ∀ vs,
-          O.params_have_types Ps (.Env tys vars) vs ps =
-              O.params_have_types P (.Env tys' vars') vs ps ∧
-            (O.params_have_types Ps (.Env tys vars) vs ps = true →
+          O.params_have_types Ps lvl (.Env tys vars) vs ps =
+              O.params_have_types P lvl (.Env tys' vars') vs ps ∧
+            (O.params_have_types Ps lvl (.Env tys vars) vs ps = true →
               Rel O P N K E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs)) := by
   have hO := hB.sound
   intro ps ks h
@@ -1878,8 +1878,8 @@ theorem params_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
       (rw [hO.params_have_types, hO.params_have_types] <;> try ewf)
       simp only [env_bind]
       obtain ⟨e2, r2⟩ := ih tys tys' (.Binding x v :: vars) (.Binding x v :: vars') hT hT' rest
-      have h1 : O.has_type Ps (.Env tys vars) v t = O.has_type P (.Env tys' vars') v t ∧
-          (O.has_type Ps (.Env tys vars) v t = true → Rel O P N K E T0 Ko S k v v) := by
+      have h1 : O.has_type Ps lvl (.Env tys vars) v t = O.has_type P lvl (.Env tys' vars') v t ∧
+          (O.has_type Ps lvl (.Env tys vars) v t = true → Rel O P N K E T0 Ko S k v v) := by
         cases hk with
         | @elem a h =>
           subst h
@@ -1931,11 +1931,11 @@ theorem lookup_other : ∀ {ids : List Id} {vs : List Value} {bs : List Binding}
   | [], _ :: _, _, h, _, _, _ | _ :: _, [], _, h, _, _, _ => by simp [bind_all] at h
 
 theorem pht_len (hO : O.Sound) (Q : Program) (env : Env) (vs : List Value) (ps : List Param)
-    (h : O.params_have_types Q env vs ps = true) : vs.length = ps.length :=
+    (h : O.params_have_types Q lvl env vs ps = true) : vs.length = ps.length :=
   Inox.Typing.params_have_types_length hO vs ps h
 
 theorem ht_len (hO : O.Sound) (Q : Program) (env : Env) (vs : List Value) (ts : List Ty)
-    (h : O.have_types Q env vs ts = true) : vs.length = ts.length :=
+    (h : O.have_types Q lvl env vs ts = true) : vs.length = ts.length :=
   Inox.Typing.have_types_length hO vs ts h
 
 /-- A value of a simple type, and a literal of it. -/
@@ -1948,15 +1948,15 @@ def litOf : Ty → Expr
   | _ => .IntegerLiteral 0
 
 theorem valOf_typed (hO : O.Sound) (Q : Program) {T0 : Ty} (hs : SimpleTy T0) :
-    O.has_type Q (.Env [] []) (valOf T0) T0 = true := by
+    O.has_type Q lvl (.Env [] []) (valOf T0) T0 = true := by
   cases T0 <;> simp [SimpleTy] at hs <;> (rw [hO.has_type] <;> try ewf) <;> simp [valOf, env_types, lookup_type]
 
 theorem litOf_eval (Q : Program) (fuel : Int) (env : Env) (T : Ty) :
-    eval O Q true fuel env (litOf T) = .Ok (valOf T) := by
+    eval O Q (.Guarded lvl) fuel env (litOf T) = .Ok (valOf T) := by
   cases T <;> simp [litOf, valOf, eval]
 
 theorem litOf_eval_with (qa : Question → Bool) (Q : Program) (fuel : Int) (env : Env) (T : Ty) :
-    eval_with O qa Q true fuel env (litOf T) = .Ok (valOf T) := by
+    eval_with O qa Q (.Guarded lvl) fuel env (litOf T) = .Ok (valOf T) := by
   cases T <;> simp [litOf, valOf, eval_with]
 
 theorem param_types_map : ∀ (ts : List Ty), param_types (ts.map (Param.Param "_")) = ts
@@ -1974,7 +1974,7 @@ theorem erase_of_simple (hO : O.Sound) {T0 : Ty} (hs : SimpleTy T0) :
 /-- The value of a simple type has its shape, at any type that resolves to it. -/
 theorem hs_valOf (hO : O.Sound) (Q : Program) {T0 : Ty} (hs : SimpleTy T0) :
     ∀ (tenv : List TypeBinding) (vars : List Binding) (T : Ty), O.resolve tenv T = T0 →
-      O.Det (.has_shape Q (.Env tenv vars) (valOf T0) T) true
+      O.Det (.has_shape Q lvl (.Env tenv vars) (valOf T0) T) true
   | tenv, vars, T, h => by
     rw [hO.resolve] at h
     cases T <;> simp only [] at h
@@ -1998,8 +1998,8 @@ open Classical in
 /-- Types of `Inhab` have values in any program, of a determined typing. -/
 theorem inhab_det (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : Inhab Te t)
     (Q : Program) (tys : List TypeBinding) (vars : List Binding) (hT : O.resolve tys Te = T0) :
-    ∃ v, O.Det (.has_type Q (.Env tys vars) v t) true := by
-  have hel : ∀ Q, O.Det (.has_type Q (.Env tys vars) (valOf T0) Te) true := fun Q =>
+    ∃ v, O.Det (.has_type Q lvl (.Env tys vars) v t) true := by
+  have hel : ∀ Q, O.Det (.has_type Q lvl (.Env tys vars) (valOf T0) Te) true := fun Q =>
     hO.det_true (has_type_simple_wf hO Q hs _ tys vars _ hT)
       (by rw [Oracle.answer, has_type_simple hO Q hs _ tys vars _ hT]; exact valOf_typed hO Q hs)
   cases h with
@@ -2013,9 +2013,9 @@ theorem inhab_det (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : I
       · first | rfl | simp [erase]
       · exact erase_of_simple hO hs tys _ hT
     have pick : ∃ T1, (∀ (Q : Program) (fuel : Int) (env : Env),
-        eval O Q true fuel env (litOf T1) = .Ok (valOf T1)) ∧
-          (∀ Q, O.Det (.has_type Q (.Env tys vars) (valOf T1) t) true) ∧
-            ∀ Q, O.Det (.has_shape Q (.Env tys vars) (valOf T1) t) true := by
+        eval O Q (.Guarded lvl) fuel env (litOf T1) = .Ok (valOf T1)) ∧
+          (∀ Q, O.Det (.has_type Q lvl (.Env tys vars) (valOf T1) t) true) ∧
+            ∀ Q, O.Det (.has_shape Q lvl (.Env tys vars) (valOf T1) t) true := by
       rcases ht with rfl | rfl | rfl
       · exact ⟨.IntegerType, fun _ _ _ => litOf_eval _ _ _ _, fun _ => Oracle.Det.leaf fun _ _ => rfl,
           fun _ => Oracle.Det.leaf fun _ _ => rfl⟩
@@ -2024,11 +2024,11 @@ theorem inhab_det (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : I
       · exact ⟨T0, fun _ _ _ => litOf_eval _ _ _ _, hel, fun Q => hs_valOf hO Q hs tys vars _ hT⟩
     obtain ⟨T1, he, hty, hsh⟩ := pick
     refine ⟨.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env tys []), ?_⟩
-    have hft : O.Det (.function_terminates Q (.Env tys vars)
+    have hft : O.Det (.function_terminates Q lvl (.Env tys vars)
         (.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env tys [])) ts) true :=
       Inox.Typing.function_terminates_of_body_det (by simp)
         (fun qa _ => ⟨0, Int.le_refl 0, _, litOf_eval_with qa Q 0 _ T1⟩)
-    have hfh : O.Det (.function_has_type Q (.Env tys vars)
+    have hfh : O.Det (.function_has_type Q lvl (.Env tys vars)
         (.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env tys [])) ts t) true := by
       apply Oracle.Det.step; intro qa hqa
       have hq := hqa _ _ (hty Q)
@@ -2036,7 +2036,7 @@ theorem inhab_det (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : I
       simp only [Oracle.rhsWith]
       refine decide_eq_true (fun vs fuel r => ?_)
       simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
-      by_cases ha : apply_with O qa Q true fuel
+      by_cases ha : apply_with O qa Q (.Guarded lvl) fuel
           (.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env tys [])) vs = .Ok r
       · right
         have hr : r = valOf T1 := by
@@ -2055,13 +2055,13 @@ theorem inhab_det (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : I
 /-- Types of `Inhab` have values in any program. -/
 theorem inhab_typed (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : Inhab Te t)
     (Q : Program) (tys : List TypeBinding) (vars : List Binding) (hT : O.resolve tys Te = T0) :
-    ∃ v, O.has_type Q (.Env tys vars) v t = true :=
+    ∃ v, O.has_type Q lvl (.Env tys vars) v t = true :=
   let ⟨v, hv⟩ := inhab_det hO hs h Q tys vars hT; ⟨v, hO.det hv⟩
 
 theorem params_inhab_det (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) (Q : Program)
     (tys : List TypeBinding) (hT : O.resolve tys Te = T0) :
     ∀ (ps : List Param), (∀ p ∈ ps, Inhab Te (paramTy p)) → ∀ (vars : List Binding),
-      ∃ vs, O.Det (.params_have_types Q (.Env tys vars) vs ps) true
+      ∃ vs, O.Det (.params_have_types Q lvl (.Env tys vars) vs ps) true
   | [], _, vars => ⟨[], Oracle.Det.leaf fun _ _ => rfl⟩
   | .Param x t :: ps, h, vars => by
     obtain ⟨v, hv⟩ := inhab_det hO hs (by simpa [paramTy] using h (.Param x t) (by simp)) Q tys
@@ -2074,7 +2074,7 @@ theorem params_inhab_det (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) (Q : Pro
 theorem params_inhab (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) (Q : Program)
     (tys : List TypeBinding) (hT : O.resolve tys Te = T0) (ps : List Param)
     (h : ∀ p ∈ ps, Inhab Te (paramTy p)) (vars : List Binding) :
-    ∃ vs, O.params_have_types Q (.Env tys vars) vs ps = true :=
+    ∃ vs, O.params_have_types Q lvl (.Env tys vars) vs ps = true :=
   let ⟨vs, hvs⟩ := params_inhab_det hO hs Q tys hT ps h vars; ⟨vs, hO.det hvs⟩
 
 /-- The bound on the fuel of an encoding without operations of bags, from those of its parts. -/
@@ -2085,7 +2085,7 @@ local macro "bnd" hu:ident : tactic => `(tactic| first
 theorem inhab_wf (hO : O.Sound) (Q : Program) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty}
     (h : Inhab Te t) (hn : ∀ ts u, t ≠ .FunctionType ts u) (tys : List TypeBinding)
     (vars : List Binding) (hT : O.resolve tys Te = T0) (v : Value) :
-    O.WF (.has_type Q (.Env tys vars) v t) := by
+    O.WF (.has_type Q lvl (.Env tys vars) v t) := by
   cases h with
   | int => wf_leaf
   | bool => wf_leaf
@@ -2095,7 +2095,7 @@ theorem inhab_wf (hO : O.Sound) (Q : Program) {Te T0 : Ty} (hs : SimpleTy T0) {t
 theorem params_inhab_wf (hO : O.Sound) (Q : Program) {Te T0 : Ty} (hs : SimpleTy T0)
     (tys : List TypeBinding) (hT : O.resolve tys Te = T0) :
     ∀ (ps : List Param), (∀ p ∈ ps, Inhab Te (paramTy p)) → ¬ HasFn ps →
-      ∀ (vars : List Binding) (vs : List Value), O.WF (.params_have_types Q (.Env tys vars) vs ps)
+      ∀ (vars : List Binding) (vs : List Value), O.WF (.params_have_types Q lvl (.Env tys vars) vs ps)
   | [], _, _, vars, vs => by cases vs <;> wf_leaf
   | .Param x t :: ps, h, hn, vars, vs => by
     cases vs with
@@ -3924,7 +3924,7 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
         simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
         simp only [capture]
         refine fun vs hvs => ?_
-        have hvs' : O.params_have_types Ps (.Env tys (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars))) vs ps
+        have hvs' : O.params_have_types Ps lvl (.Env tys (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars))) vs ps
             = true := by
           rw [(g' vs).1]; exact hvs (hB.typing.wfc (hwP vs))
         obtain ⟨m, hm⟩ := hall vs (fun _ => by simpa only [capture] using hvs')
@@ -3945,7 +3945,7 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
         (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars'))
       have hwP := fun vs => params_inhab_wf hO P hB.simple tys' r2 ps hps hnf
         (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars')) vs
-      have inst : ∀ vs vs', O.params_have_types P (.Env tys' (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars')))
+      have inst : ∀ vs vs', O.params_have_types P lvl (.Env tys' (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars')))
           vs' ps = true →
           ∀ (c : Bool) (m : Int),
             ftinstanceA (asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps body)) ps body vs)) noGraph O Ps m

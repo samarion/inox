@@ -28,7 +28,7 @@ set_option linter.unusedSectionVars false
 variable [FunTyping] [FunCodes]
 
 section Sound
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 /-- What `inst2` accepts holds where the quantifier does. -/
 theorem inst2_sound (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {φ ψ : SmtTerm}

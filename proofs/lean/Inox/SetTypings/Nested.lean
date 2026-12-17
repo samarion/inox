@@ -593,7 +593,7 @@ theorem no_solution_of_reachedTrAtLN_nf {G : Graph} {O : Oracle} (sound : LogosS
     (hLk : CodesFresh (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r Lc) :
     ∀ vs, (typed = true → List.Forall₂ (fun v T => (∀ As B, T ≠ .FunctionType As B) →
         O.DetC QEquiv.SQ (.has_type
-          (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T) true) vs
+          (programWithR (dataOf r) Rf r.equations extra fe) lvl (Env.Env [] []) v T) true) vs
         ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd)) →
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
         RaOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
@@ -655,7 +655,7 @@ theorem no_solution_of_reachedTrAtLN {G : Graph} {O : Oracle} (sound : LogosSoun
       wit (r.facts.map __eo_to_smt) ≠ [] → AppExts G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r))
     (hLk : CodesFresh (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r Lc) :
     ∀ vs, (typed = true → List.Forall₂ (fun v T => O.DetC QEquiv.SQ (.has_type
-        (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T) true) vs
+        (programWithR (dataOf r) Rf r.equations extra fe) lvl (Env.Env [] []) v T) true) vs
         ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd)) →
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
         RaOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)

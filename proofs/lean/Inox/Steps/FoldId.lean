@@ -226,7 +226,7 @@ theorem bv_neg_neg {s : Bool} {w x : Int} (hx : 0 ≤ x ∧ x < pow2 w) :
     show (0 : Int) - (0 - x) = x by omega, Int.emod_eq_of_lt hx.1 hx.2]
 
 section
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 theorem cbv_canon {Fs : List Fact} {fuel : Int} {env : Env}
     (hFs : ∀ f ∈ Fs, f.Holds O P fuel env) {a : Expr} (ha : cbv Fs a = true) {v : Value}

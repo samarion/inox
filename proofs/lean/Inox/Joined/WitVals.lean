@@ -22,7 +22,7 @@ open Inox.FMono (ftruthA_leaf leafT propForm)
 
 section Input
 
-variable {A : Asm} {G : Graph} {O : Oracle} {P : Program}
+variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {lvl : Int}
 
 theorem ftruth_all_mem {n : Int} {env : Env} : ∀ {es : List Expr},
     ftruth_allA A G O P n env es = .Ok true → ∀ e ∈ es, ftruthA A G O P n env e = .Ok true
@@ -211,7 +211,7 @@ the expression holds. -/
 theorem neqT_ok {n : Int} {env : Env} (e : Expr) :
     ftruthA A G O P n env e = .Ok true → ∀ p ∈ neqT e, ∃ f g,
       lookup_var (env_vars env) p.1 = .Ok f ∧ lookup_var (env_vars env) p.2 = .Ok g ∧
-      O.ext_equal P f g = false := by
+      O.ext_equal P lvl f g = false := by
   induction e using neqT.induct with
   | case1 es ih =>
     intro h p hp
@@ -299,7 +299,7 @@ theorem feval_witNe_inv {m : Int} {env : Env} {a b : Id} {ws : List Id} {v : Val
 /-- Values that Inox gives types of the Booleans are Booleans. -/
 theorem bools_of_have_types (hO : O.Sound) (hTW : O.TypingWF P) {env : Env} {Ts : List Ty}
     (hTs : ∀ T ∈ Ts, T = .BooleanType) {vs : List Value}
-    (h : O.have_types P env vs (erase_all Ts) = true) :
+    (h : O.have_types P lvl env vs (erase_all Ts) = true) :
     ∃ cs : List Bool, vs = cs.map .BoolV ∧ cs.length = Ts.length := by
   have hof := ofTys_of_have_types (cs := []) (ss := []) hO hTW
     (fun T hT => by rw [hTs T hT]; rfl) h
@@ -316,9 +316,9 @@ theorem bools_of_have_types (hO : O.Sound) (hTW : O.TypingWF P) {env : Env} {Ts 
 Booleans, and that aren't extensionally equal, have distinct values at some list of Booleans. -/
 theorem differ_at (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) (hTW : O.TypingWF P) {Ts : List Ty}
     (hTs : ∀ T ∈ Ts, T = .BooleanType) {vf vg : Value}
-    (hvf : ABase O P Ts vf) (hvg : ABase O P Ts vg) (hne : O.ext_equal P vf vg = false)
-    {U : Ty} (hrf : ∀ vs, O.have_types P noEnv vs Ts = true → ∀ a, Has O P vf vs a → RT U a)
-    (hrg : ∀ vs, O.have_types P noEnv vs Ts = true → ∀ a, Has O P vg vs a → RT U a)
+    (hvf : ABase O P Ts vf) (hvg : ABase O P Ts vg) (hne : O.ext_equal P lvl vf vg = false)
+    {U : Ty} (hrf : ∀ vs, O.have_types P lvl noEnv vs Ts = true → ∀ a, Has O P vf vs a → RT U a)
+    (hrg : ∀ vs, O.have_types P lvl noEnv vs Ts = true → ∀ a, Has O P vg vs a → RT U a)
     (htf : ∀ cs : List Bool, cs.length = Ts.length → ∃ m r,
       fapply noGraph O P m vf (cs.map .BoolV) = .Ok r)
     (htg : ∀ cs : List Bool, cs.length = Ts.length → ∃ m r,
@@ -332,18 +332,18 @@ theorem differ_at (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) (hTW : O.T
   cases vg <;> simp only [ptypes, reduceCtorEq] at hpg
   rename_i ps b env ps' b' env'
   have hw := wf_ext_abase (P := P) hEC (.ClosureV ps b env) (.ClosureV ps' b' env')
-  have hn : ¬ ∀ vs, O.have_types P noEnv vs
+  have hn : ¬ ∀ vs, O.have_types P lvl noEnv vs
       (erase_all (O.resolve_all (env_types env) (param_types ps))) = true →
       ((∀ a, ¬Has O P (.ClosureV ps b env) vs a) ∧
         (∀ a, ¬Has O P (.ClosureV ps' b' env') vs a)) ∨
       ∃ a c, Has O P (.ClosureV ps b env) vs a ∧ Has O P (.ClosureV ps' b' env') vs c ∧
-        O.ext_equal P a c = true := fun h => by
+        O.ext_equal P lvl a c = true := fun h => by
     rw [(ext_equal_closure hO hE hw).2 h] at hne; cases hne
   simp only [not_forall] at hn
   obtain ⟨vs, hvs, hn⟩ := hn
   have hBT : ∀ T ∈ Ts, BaseTy T := fun T hT => by rw [hTs T hT]; trivial
   rw [Option.some.inj hpf] at hvs
-  have hvs0 : O.have_types P noEnv vs Ts = true := hvs
+  have hvs0 : O.have_types P lvl noEnv vs Ts = true := hvs
   obtain ⟨cs, rfl, hl⟩ := bools_of_have_types hO hTW hTs (by rwa [erase_all_base hBT])
   obtain ⟨m1, ra, hra⟩ := htf cs hl
   obtain ⟨m2, rb, hrb⟩ := htg cs hl
@@ -736,7 +736,7 @@ theorem base_of_abase {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingW
 the type `U` where its values at arguments of its types are. -/
 theorem rt_of_abase {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P)
     {Ts : List Ty} (hTs : ∀ T ∈ Ts, T = .BooleanType) {v : Value} (hv : ABase O P Ts v) {U : Ty}
-    (hr : ∀ vs, O.have_types P noEnv vs Ts = true → ∀ a, Has O P v vs a → RT U a)
+    (hr : ∀ vs, O.have_types P lvl noEnv vs Ts = true → ∀ a, Has O P v vs a → RT U a)
     {cs : List Bool} (hl : cs.length = Ts.length) {m : Int} {r : Value}
     (h : fapply noGraph O P m v (cs.map .BoolV) = .Ok r) : RT U r :=
   hr _ (have_types_intOrBool (cs := []) (ss := []) hO hTW (ofTys_bools hTs hl) hv.1) r
@@ -769,8 +769,8 @@ theorem witArgs_true {O : Oracle} {R : InputRead} (hO : O.Sound) (hEC : O.ExtCoh
     (hlg : lookup_var bs g = .Ok vg) (hTs : ∀ T ∈ Ts, T = .BooleanType)
     (hlen : Ts.length = ws.length) (hvf : ABase O R.program Ts vf)
     (hvg : ABase O R.program Ts vg) {U : Ty}
-    (hrf : ∀ vs, O.have_types R.program noEnv vs Ts = true → ∀ a, Has O R.program vf vs a → RT U a)
-    (hrg : ∀ vs, O.have_types R.program noEnv vs Ts = true → ∀ a, Has O R.program vg vs a → RT U a)
+    (hrf : ∀ vs, O.have_types R.program lvl noEnv vs Ts = true → ∀ a, Has O R.program vf vs a → RT U a)
+    (hrg : ∀ vs, O.have_types R.program lvl noEnv vs Ts = true → ∀ a, Has O R.program vg vs a → RT U a)
     (hne : neqIn R f g = true)
     (htf : totalIn R f ws.length = true) (htg : totalIn R g ws.length = true) :
     ∃ m, fevalA (asmC noGraph O R.program) noGraph O R.program m

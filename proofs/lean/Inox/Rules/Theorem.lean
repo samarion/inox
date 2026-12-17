@@ -160,7 +160,7 @@ private theorem factsHoldExcept_of_cov {Good1 Good2 : SmtModel → Prop}
 
 section Theorem
 variable [FunTyping] [FunCodes]
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 /-- A fact that `clausesI` accepts holds in the models of the base clauses and the clauses of the
 steps where the clauses of `clausesOfI` hold. -/
@@ -576,7 +576,7 @@ set_option linter.concreteInstances false
 set_option linter.style.haveILetI false
 
 variable [FunTyping]
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 /-- Intended-model soundness with lambda rules over `sites` under `FunCodes.classes`. -/
 theorem no_agreeing_model_of_rulesLam

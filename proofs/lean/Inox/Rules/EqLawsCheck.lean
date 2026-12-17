@@ -1671,7 +1671,7 @@ end Soundness
 section RulesComposition
 
 variable [FunTyping] [FunCodes]
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 /-- Intended-model soundness with base rules and checked equality laws `eqIds`: composes
 `eqLaws_of_check` directly with `no_agreeing_model_of_rulesEq`. -/

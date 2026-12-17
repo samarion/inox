@@ -279,7 +279,7 @@ theorem lamCapI_bodyCapSites_eq (r : TermSteps) (D : List Data) (S : List Sig)
 section BodyLamSound
 
 set_option linter.unusedSectionVars false
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 private theorem lookup_var_bind_split :
     ∀ (ids : List Id) (vs : List Value) (bs rest : List Binding) (z : Id),

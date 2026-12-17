@@ -76,7 +76,7 @@ theorem mentions_spine {s : native_String} {T : SmtType} :
 /-! ## The meaning of a target -/
 
 section Enables
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 /-- Reinterpreting a constant that a call doesn't mention doesn't change whether it gives a
 value. -/

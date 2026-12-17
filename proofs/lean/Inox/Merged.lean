@@ -390,7 +390,7 @@ theorem value_eq_ext (hO : O.Sound) {fs cs ss is fs' cs' ss' is'}
 mutual
 /-- The typing of values of simple types is well-founded. -/
 theorem simple_wf {Q : Program} :
-    ∀ (T : Ty), simpleTy T = true → ∀ env v, O.WF (.has_type Q env v T)
+    ∀ (T : Ty), simpleTy T = true → ∀ env v, O.WF (.has_type Q lvl env v T)
   | .IntegerType, _, _, _ | .BooleanType, _, _, _ | .UnitType, _, _, _
   | .CharType, _, _, _ | .RealType, _, _, _ | .StringType, _, _, _
   | .BVType _ _, _, _, _ | .FPType _ _, _, _, _ | .RoundingModeType, _, _, _ => by wf_leaf
@@ -406,7 +406,7 @@ theorem simple_wf {Q : Program} :
   | .SigmaType _ _, h, _, _ => by simp [simpleTy] at h
 
 theorem simples_wf {Q : Program} :
-    ∀ (ts : List Ty), simpleTys ts = true → ∀ env vs, O.WF (.have_types Q env vs ts)
+    ∀ (ts : List Ty), simpleTys ts = true → ∀ env vs, O.WF (.have_types Q lvl env vs ts)
   | [], _, env, vs => by cases vs <;> wf_leaf
   | t :: ts, h, env, vs => by
     simp only [simpleTys, Bool.and_eq_true] at h
@@ -419,7 +419,7 @@ theorem simples_wf {Q : Program} :
 end
 
 theorem simplePs_wf {Q : Program} :
-    ∀ (ps : List Param), simplePs ps = true → ∀ env vs, O.WF (.params_have_types Q env vs ps)
+    ∀ (ps : List Param), simplePs ps = true → ∀ env vs, O.WF (.params_have_types Q lvl env vs ps)
   | [], _, env, vs => by cases vs <;> wf_leaf
   | .Param x t :: ps, h, env, vs => by
     simp only [simplePs, Bool.and_eq_true] at h
@@ -436,7 +436,7 @@ macro "swf" : tactic => `(tactic| first | wf_leaf | assumption | exact simple_wf
 mutual
 /-- A simple type has the same values in any two programs, in any environments. -/
 theorem has_type_ext (hO : O.Sound) :
-    ∀ (T : Ty), simpleTy T = true → ∀ env env' v, O.has_type P env v T = O.has_type P' env' v T
+    ∀ (T : Ty), simpleTy T = true → ∀ env env' v, O.has_type P lvl env v T = O.has_type P' lvl env' v T
   | .IntegerType, _, _, _, _ | .BooleanType, _, _, _, _ | .UnitType, _, _, _, _
   | .CharType, _, _, _, _ | .RealType, _, _, _, _ | .StringType, _, _, _, _
   | .BVType _ _, _, _, _, _ | .FPType _ _, _, _, _, _ | .RoundingModeType, _, _, _, _ => by
@@ -448,7 +448,7 @@ theorem has_type_ext (hO : O.Sound) :
 
 theorem have_types_ext (hO : O.Sound) :
     ∀ (ts : List Ty), simpleTys ts = true → ∀ env env' vs,
-      O.have_types P env vs ts = O.have_types P' env' vs ts
+      O.have_types P lvl env vs ts = O.have_types P' lvl env' vs ts
   | [], _, env, env', vs => by
     (rw [hO.have_types, hO.have_types] <;> try swf)
   | t :: ts, h, env, env', vs => by
@@ -463,7 +463,7 @@ end
 
 theorem params_have_types_ext (hO : O.Sound) :
     ∀ (ps : List Param), simplePs ps = true → ∀ env env' vs,
-      O.params_have_types P env vs ps = O.params_have_types P' env' vs ps
+      O.params_have_types P lvl env vs ps = O.params_have_types P' lvl env' vs ps
   | [], _, env, env', vs => by
     (rw [hO.params_have_types, hO.params_have_types] <;> try swf)
   | .Param x t :: ps, h, env, env', vs => by
@@ -501,26 +501,26 @@ theorem lk_append {vs vs' : List Binding} (h : ∀ x, Sim (lookup_var vs x) (loo
 section
 variable {O : Oracle} {P P' : Program} {n : Int}
 
-theorem sim_bool {env env' : Env} {e : Expr} (h : Sim (eval O P true n env e) (eval O P' true n env' e)) :
-    Sim (eval_bool O P true n env e) (eval_bool O P' true n env' e) := by
+theorem sim_bool {env env' : Env} {e : Expr} (h : Sim (eval O P (.Guarded lvl) n env e) (eval O P' (.Guarded lvl) n env' e)) :
+    Sim (eval_bool O P (.Guarded lvl) n env e) (eval_bool O P' (.Guarded lvl) n env' e) := by
   rw [eval_bool, eval_bool]; sim_step h; exact Sim.refl _
 
-theorem sim_int {env env' : Env} {e : Expr} (h : Sim (eval O P true n env e) (eval O P' true n env' e)) :
-    Sim (eval_int O P true n env e) (eval_int O P' true n env' e) := by
+theorem sim_int {env env' : Env} {e : Expr} (h : Sim (eval O P (.Guarded lvl) n env e) (eval O P' (.Guarded lvl) n env' e)) :
+    Sim (eval_int O P (.Guarded lvl) n env e) (eval_int O P' (.Guarded lvl) n env' e) := by
   rw [eval_int, eval_int]; sim_step h; exact Sim.refl _
 
-theorem sim_rm {env env' : Env} {e : Expr} (h : Sim (eval O P true n env e) (eval O P' true n env' e)) :
-    Sim (eval_rm O P true n env e) (eval_rm O P' true n env' e) := by
+theorem sim_rm {env env' : Env} {e : Expr} (h : Sim (eval O P (.Guarded lvl) n env e) (eval O P' (.Guarded lvl) n env' e)) :
+    Sim (eval_rm O P (.Guarded lvl) n env e) (eval_rm O P' (.Guarded lvl) n env' e) := by
   rw [eval_rm, eval_rm]; sim_step h; exact Sim.refl _
 
 theorem sim_string {env env' : Env} {e : Expr}
-    (h : Sim (eval O P true n env e) (eval O P' true n env' e)) :
-    Sim (eval_string O P true n env e) (eval_string O P' true n env' e) := by
+    (h : Sim (eval O P (.Guarded lvl) n env e) (eval O P' (.Guarded lvl) n env' e)) :
+    Sim (eval_string O P (.Guarded lvl) n env e) (eval_string O P' (.Guarded lvl) n env' e) := by
   rw [eval_string, eval_string]; sim_step h; exact Sim.refl _
 
 theorem sim_list {env env' : Env} :
-    ∀ {es : List Expr}, (∀ a ∈ es, Sim (eval O P true n env a) (eval O P' true n env' a)) →
-      Sim (eval_list O P true n env es) (eval_list O P' true n env' es)
+    ∀ {es : List Expr}, (∀ a ∈ es, Sim (eval O P (.Guarded lvl) n env a) (eval O P' (.Guarded lvl) n env' a)) →
+      Sim (eval_list O P (.Guarded lvl) n env es) (eval_list O P' (.Guarded lvl) n env' es)
   | [], _ => by rw [eval_list, eval_list]; exact Sim.refl _
   | e :: rest, h => by
     rw [eval_list, eval_list]
@@ -529,8 +529,8 @@ theorem sim_list {env env' : Env} :
     exact Sim.refl _
 
 theorem sim_and {env env' : Env} :
-    ∀ {es : List Expr}, (∀ a ∈ es, Sim (eval O P true n env a) (eval O P' true n env' a)) →
-      Sim (eval_and O P true n env es) (eval_and O P' true n env' es)
+    ∀ {es : List Expr}, (∀ a ∈ es, Sim (eval O P (.Guarded lvl) n env a) (eval O P' (.Guarded lvl) n env' a)) →
+      Sim (eval_and O P (.Guarded lvl) n env es) (eval_and O P' (.Guarded lvl) n env' es)
   | [], _ => by rw [eval_and, eval_and]; exact Sim.refl _
   | e :: rest, h => by
     rw [eval_and, eval_and]
@@ -540,8 +540,8 @@ theorem sim_and {env env' : Env} :
     · exact Sim.refl _
 
 theorem sim_or {env env' : Env} :
-    ∀ {es : List Expr}, (∀ a ∈ es, Sim (eval O P true n env a) (eval O P' true n env' a)) →
-      Sim (eval_or O P true n env es) (eval_or O P' true n env' es)
+    ∀ {es : List Expr}, (∀ a ∈ es, Sim (eval O P (.Guarded lvl) n env a) (eval O P' (.Guarded lvl) n env' a)) →
+      Sim (eval_or O P (.Guarded lvl) n env es) (eval_or O P' (.Guarded lvl) n env' es)
   | [], _ => by rw [eval_or, eval_or]; exact Sim.refl _
   | e :: rest, h => by
     rw [eval_or, eval_or]
@@ -580,13 +580,13 @@ variable {O : Oracle} {fs : List FunDef} {cs : List Constructor} {ss : List ADTS
 /-- What `P` evaluates first-order expressions to at fuel `m`, `P'` does too. -/
 def SimAt (O : Oracle) (P P' : Program) (m : Int) : Prop :=
   ∀ e, fo e = true → ∀ tys vs vs', (∀ x, Sim (lookup_var vs x) (lookup_var vs' x)) →
-    Sim (eval O P true m (.Env tys vs) e) (eval O P' true m (.Env tys vs') e)
+    Sim (eval O P (.Guarded lvl) m (.Env tys vs) e) (eval O P' (.Guarded lvl) m (.Env tys vs') e)
 
 theorem sim_call (hX : Ext fs cs ss is fs' cs' ss')
     (hpred : 0 < n → SimAt O (prog fs cs ss is) (prog fs' cs' ss' is) (n - 1))
     (f : Id) (tps : List Ty) (tenv : List TypeBinding) (vs : List Value) :
-    Sim (call O (prog fs cs ss is) true n f tps tenv vs)
-      (call O (prog fs' cs' ss' is) true n f tps tenv vs) := by
+    Sim (call O (prog fs cs ss is) (.Guarded lvl) n f tps tenv vs)
+      (call O (prog fs' cs' ss' is) (.Guarded lvl) n f tps tenv vs) := by
   unfold call
   by_cases h0 : n ≤ 0
   · rw [dite_eq_left_of_eq_true (eq_true h0)]; intro _ h; cases h
@@ -602,11 +602,11 @@ theorem sim_call (hX : Ext fs cs ss is fs' cs' ss')
   · exact Sim.refl _
 
 theorem sim_construct (hX : Ext fs cs ss is fs' cs' ss')
-    (hcall : ∀ f tps tenv vs, Sim (call O (prog fs cs ss is) true n f tps tenv vs)
-      (call O (prog fs' cs' ss' is) true n f tps tenv vs))
+    (hcall : ∀ f tps tenv vs, Sim (call O (prog fs cs ss is) (.Guarded lvl) n f tps tenv vs)
+      (call O (prog fs' cs' ss' is) (.Guarded lvl) n f tps tenv vs))
     (tys : List TypeBinding) (vs vs' : List Binding) (c : Id) (tps : List Ty) (xs : List Value) :
-    Sim (construct O (prog fs cs ss is) true n (.Env tys vs) c tps xs)
-      (construct O (prog fs' cs' ss' is) true n (.Env tys vs') c tps xs) := by
+    Sim (construct O (prog fs cs ss is) (.Guarded lvl) n (.Env tys vs) c tps xs)
+      (construct O (prog fs' cs' ss' is) (.Guarded lvl) n (.Env tys vs') c tps xs) := by
   unfold construct
   simp only [env_types]
   sim_step (hX.ctors c)
@@ -662,8 +662,8 @@ theorem eval_ext_step (hO : O.Sound) (hX : Ext fs cs ss is fs' cs' ss')
   have hcall := sim_call (O := O) hX hpred
   suffices h : ∀ s, ∀ e : Expr, sizeOf e < s → fo e = true → ∀ tys vs vs',
       (∀ x, Sim (lookup_var vs x) (lookup_var vs' x)) →
-      Sim (eval O (prog fs cs ss is) true n (.Env tys vs) e)
-        (eval O (prog fs' cs' ss' is) true n (.Env tys vs') e) from
+      Sim (eval O (prog fs cs ss is) (.Guarded lvl) n (.Env tys vs) e)
+        (eval O (prog fs' cs' ss' is) (.Guarded lvl) n (.Env tys vs') e) from
     fun e => h _ e (Nat.lt_succ_self _)
   intro s
   induction s with
@@ -691,8 +691,8 @@ theorem eval_ext (hO : O.Sound) (hX : Ext fs cs ss is fs' cs' ss') (n : Int) :
 /-- A ground closure of a first-order body has the result in `P'` that it has in `P`. -/
 theorem apply_ext (hO : O.Sound) (hX : Ext fs cs ss is fs' cs' ss') {ps : List Param}
     {body : Expr} {tys : List TypeBinding} (hb : fo body = true) (n : Int) (vs : List Value) :
-    Sim (apply O (prog fs cs ss is) true n (.ClosureV ps body (.Env tys [])) vs)
-      (apply O (prog fs' cs' ss' is) true n (.ClosureV ps body (.Env tys [])) vs) := by
+    Sim (apply O (prog fs cs ss is) (.Guarded lvl) n (.ClosureV ps body (.Env tys [])) vs)
+      (apply O (prog fs' cs' ss' is) (.Guarded lvl) n (.ClosureV ps body (.Env tys [])) vs) := by
   unfold apply
   split
   · exact Sim.refl _

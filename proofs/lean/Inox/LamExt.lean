@@ -298,9 +298,9 @@ they give the value of the outcome where it gives one, and nothing elsewhere. -/
 theorem apply_out (hO : O.Sound) {R : InputRead} {x : Id} {b : Expr} {D : Out}
     (h : outOf (inFun R.funs) [(x, (1, 0))] b = some D) (bs : List Binding) (i : Int) :
     (evalLP i D.1 = true → ∀ fuel, ¬ fuel ≤ 1 →
-      apply O R.program true fuel (.ClosureV [.Param x .IntegerType] b (.Env [] bs)) [.IntV i] =
+      apply O R.program (.Guarded lvl) fuel (.ClosureV [.Param x .IntegerType] b (.Env [] bs)) [.IntV i] =
         .Ok (.IntV (evalPV i D.2))) ∧
-    (∀ fuel v, apply O R.program true fuel (.ClosureV [.Param x .IntegerType] b (.Env [] bs))
+    (∀ fuel v, apply O R.program (.Guarded lvl) fuel (.ClosureV [.Param x .IntegerType] b (.Env [] bs))
         [.IntV i] = .Ok v → evalLP i D.1 = true ∧ v = .IntV (evalPV i D.2)) := by
   have hρ := lookups_param (T := []) (vars := .Binding x (.IntV i) :: bs) (x := x) (i := i)
     (by simp [lookup_var])
@@ -317,7 +317,7 @@ theorem apply_out (hO : O.Sound) {R : InputRead} {x : Id} {b : Expr} {D : Out}
 
 /-- Integers are extensionally equal exactly where they are equal. -/
 theorem det_ext_int (hO : O.Sound) {P : Program} (v w : Int) :
-    O.Det (.ext_equal P (.IntV v) (.IntV w)) (decide (v = w)) :=
+    O.Det (.ext_equal P lvl (.IntV v) (.IntV w)) (decide (v = w)) :=
   Oracle.Det.leaf fun _ _ => by
     simp only [Oracle.rhsWith]
     by_cases h : v = w
@@ -326,12 +326,12 @@ theorem det_ext_int (hO : O.Sound) {P : Program} (v w : Int) :
       intro x; rw [hO.value_eq]; simp [h]
 
 theorem ints_of_have_types (hO : O.Sound) {P : Program} {env : Env} {x : Id} {vs : List Value}
-    (h : O.Det (.have_types P env vs (erase_all (param_types [.Param x .IntegerType]))) true) :
+    (h : O.Det (.have_types P lvl env vs (erase_all (param_types [.Param x .IntegerType]))) true) :
     ∃ i, vs = [.IntV i] :=
   eht_int hO (T := .IntegerType) rfl (hO.det h)
 
 theorem have_types_det_int {P : Program} {env : Env} (x : Id) (vs : List Value) :
-    ∃ β, O.Det (.have_types P env vs (erase_all (param_types [.Param x .IntegerType]))) β :=
+    ∃ β, O.Det (.have_types P lvl env vs (erase_all (param_types [.Param x .IntegerType]))) β :=
   det_have_types_ib_any vs (by simp [param_types, erase_all, erase, intOrBool])
 
 /-- The applications of the closure of the lambda of the parameter `x` and the body `b` at an
@@ -339,8 +339,8 @@ integer `i` give `mk a` where `g i` is `some a` and enough fuel is given, and no
 def AppOut (O : Oracle) (P : Program) (x : Id) (b : Expr) (bs : List Binding) {α : Type}
     (mk : α → Value) (g : Int → Option α) : Prop :=
   ∀ i, (∀ a, g i = some a → ∀ fuel, ¬ fuel ≤ 1 →
-      apply O P true fuel (.ClosureV [.Param x .IntegerType] b (.Env [] bs)) [.IntV i] = .Ok (mk a)) ∧
-    (∀ fuel v, apply O P true fuel (.ClosureV [.Param x .IntegerType] b (.Env [] bs)) [.IntV i] =
+      apply O P (.Guarded lvl) fuel (.ClosureV [.Param x .IntegerType] b (.Env [] bs)) [.IntV i] = .Ok (mk a)) ∧
+    (∀ fuel v, apply O P (.Guarded lvl) fuel (.ClosureV [.Param x .IntegerType] b (.Env [] bs)) [.IntV i] =
       .Ok v → ∃ a, g i = some a ∧ v = mk a)
 
 /-- The value of the outcome `D` at `i`, where it gives one. -/
@@ -377,7 +377,7 @@ theorem appOut_bool (hO : O.Sound) {R : InputRead} {x : Id} {b : Expr} {p : LP}
 
 /-- Booleans are extensionally equal exactly where they are equal. -/
 theorem det_ext_bool (hO : O.Sound) {P : Program} (v w : Bool) :
-    O.Det (.ext_equal P (.BoolV v) (.BoolV w)) (decide (v = w)) :=
+    O.Det (.ext_equal P lvl (.BoolV v) (.BoolV w)) (decide (v = w)) :=
   Oracle.Det.leaf fun _ _ => by
     simp only [Oracle.rhsWith]
     by_cases h : v = w
@@ -389,13 +389,13 @@ theorem det_ext_bool (hO : O.Sound) {P : Program} (v w : Bool) :
 extensionally equal. -/
 theorem det_ext_same (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} (hext : R.extEq = true) {x1 x2 : Id}
     {b1 b2 : Expr} {α : Type} [DecidableEq α] (mk : α → Value)
-    (hmk : ∀ a b : α, O.Det (.ext_equal R.program (mk a) (mk b)) (decide (a = b)))
+    (hmk : ∀ a b : α, O.Det (.ext_equal R.program lvl (mk a) (mk b)) (decide (a = b)))
     {g1 g2 : Int → Option α} (bs1 bs2 : List Binding)
     (h1 : AppOut O R.program x1 b1 bs1 mk g1) (h2 : AppOut O R.program x2 b2 bs2 mk g2)
     (hg : ∀ i, g1 i = g2 i) :
-    O.ext_equal R.program (.ClosureV [.Param x1 .IntegerType] b1 (.Env [] bs1))
+    O.ext_equal R.program lvl (.ClosureV [.Param x1 .IntegerType] b1 (.Env [] bs1))
       (.ClosureV [.Param x2 .IntegerType] b2 (.Env [] bs2)) = true := by
-  change O.answer (.ext_equal _ _ _) = true
+  change O.answer (.ext_equal _ lvl _ _) = true
   rw [hEC]
   have hqa : O.Consistent O.answer := hO.consistent
   have hP : R.program = .Program R.funs R.ctors R.sorts R.interps .ExtensionalEquality
@@ -434,18 +434,18 @@ theorem det_ext_same (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} (hext 
 equal. -/
 theorem det_ext_differ (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} {x1 x2 : Id}
     {b1 b2 : Expr} {α : Type} [DecidableEq α] (mk : α → Value)
-    (hmk : ∀ a b : α, O.Det (.ext_equal R.program (mk a) (mk b)) (decide (a = b)))
+    (hmk : ∀ a b : α, O.Det (.ext_equal R.program lvl (mk a) (mk b)) (decide (a = b)))
     {g1 g2 : Int → Option α} (bs1 bs2 : List Binding) (h1 : AppOut O R.program x1 b1 bs1 mk g1)
     (h2 : AppOut O R.program x2 b2 bs2 mk g2) {i : Int} (hi : g1 i ≠ g2 i) :
-    O.ext_equal R.program (.ClosureV [.Param x1 .IntegerType] b1 (.Env [] bs1))
+    O.ext_equal R.program lvl (.ClosureV [.Param x1 .IntegerType] b1 (.Env [] bs1))
       (.ClosureV [.Param x2 .IntegerType] b2 (.Env [] bs2)) = false := by
-  change O.answer (.ext_equal _ _ _) = false
+  change O.answer (.ext_equal _ lvl _ _) = false
   rw [hEC]
   have hqa : O.Consistent O.answer := hO.consistent
   have hres : erase_all (O.resolve_all (env_types (.Env [] bs1))
       (param_types [.Param x1 .IntegerType])) = erase_all (param_types [.Param x1 .IntegerType]) := by
     simp only [env_types]; rw [Inox.Bridge.resolve_all_empty hO]
-  have hht : O.Det (.have_types R.program (.Env [] []) [.IntV i]
+  have hht : O.Det (.have_types R.program lvl (.Env [] []) [.IntV i]
       (erase_all (param_types [.Param x1 .IntegerType]))) true :=
     Oracle.Det.have_types_cons Oracle.Det.int Oracle.Det.have_types_nil
   unfold InputRead.program
@@ -548,7 +548,7 @@ theorem no_input_solution_lamExt (hO : O.Sound) (hEC : O.ExtCoherent) {R : Input
   obtain ⟨_, _, bs, _, hs⟩ := hsol
   obtain ⟨n, hn⟩ := hs q (by rw [hq]; exact List.mem_singleton_self _)
   -- the truth of the extensional equality of the lambdas is the oracle's determined answer
-  have hext' : ∀ β, O.ext_equal R.program
+  have hext' : ∀ β, O.ext_equal R.program lvl
       (.ClosureV [.Param x1 .IntegerType] b1 (capture (.Env [] bs) (.Lambda [.Param x1 .IntegerType] b1)))
       (.ClosureV [.Param x2 .IntegerType] b2 (capture (.Env [] bs) (.Lambda [.Param x2 .IntegerType] b2))) = β →
       ∀ m b, ftruth noGraph O R.program m (.Env [] bs)
@@ -567,10 +567,10 @@ theorem no_input_solution_lamExt (hO : O.Sound) (hEC : O.ExtCoherent) {R : Input
       sort_bindings (trim_vars (.Lambda [.Param x1 .IntegerType] b1) [] bs) = bs1 := ⟨_, rfl⟩
   obtain ⟨bs2, hb2⟩ : ∃ bs2,
       sort_bindings (trim_vars (.Lambda [.Param x2 .IntegerType] b2) [] bs) = bs2 := ⟨_, rfl⟩
-  have hdet : (neg = true → O.ext_equal R.program
+  have hdet : (neg = true → O.ext_equal R.program lvl
       (.ClosureV [.Param x1 .IntegerType] b1 (.Env [] bs1))
       (.ClosureV [.Param x2 .IntegerType] b2 (.Env [] bs2)) = true) ∧
-      (neg = false → O.ext_equal R.program
+      (neg = false → O.ext_equal R.program lvl
       (.ClosureV [.Param x1 .IntegerType] b1 (.Env [] bs1))
       (.ClosureV [.Param x2 .IntegerType] b2 (.Env [] bs2)) = false) := by
     have hag : neg = true → ∀ i, agreeAt D1 D2 i = true := by
@@ -737,7 +737,7 @@ theorem no_input_solution_lamAppX (hO : O.Sound) {R : InputRead} (hTW : O.Typing
   rename_i hd
   simp only [Result.Ok.injEq] at h1
   have hw := hd.wf
-  have hht : O.have_types R.program noEnv [.IntV k]
+  have hht : O.have_types R.program lvl noEnv [.IntV k]
       (erase_all (O.resolve_all (env_types ef) (param_types ps))) = true := by
     rw [hps]
     simp only [env_types]

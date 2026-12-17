@@ -53,8 +53,8 @@ theorem clo_env_ok (c : Clo) (bs : List Binding) (i : Int) : ∀ y L, c.env.look
 /-- A lambda applied in what it captures of an environment is applied in the environment. -/
 theorem apply_capture {O : Oracle} {P : Program} (n : Int) (tys : List TypeBinding)
     (vars : List Binding) (ps : List Param) (b : Expr) (vs : List Value) :
-    apply O P true n (.ClosureV ps b (capture (.Env tys vars) (.Lambda ps b))) vs =
-      apply O P true n (.ClosureV ps b (.Env tys vars)) vs := by
+    apply O P (.Guarded lvl) n (.ClosureV ps b (capture (.Env tys vars) (.Lambda ps b))) vs =
+      apply O P (.Guarded lvl) n (.ClosureV ps b (.Env tys vars)) vs := by
   have hc : capture (.Env tys vars) (.Lambda ps b) =
       .Env tys (env_vars (capture (.Env tys vars) (.Lambda ps b))) := by simp [capture, env_vars]
   rw [hc, apply, apply]
@@ -140,7 +140,7 @@ theorem bodyOutE_spec {funs : Id → Option Fn} {E : List (Id × (Int × Int))} 
 extensional equality. -/
 theorem cloCmp_det (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} (hext : R.extEq = true)
     {c1 c2 : Clo} {β : Bool} (bs : List Binding) (h : cloCmp R c1 c2 = some β) :
-    O.ext_equal R.program (c1.val bs) (c2.val bs) = β := by
+    O.ext_equal R.program lvl (c1.val bs) (c2.val bs) = β := by
   rw [Clo.val_eq, Clo.val_eq]
   unfold cloCmp at h
   split at h
@@ -151,9 +151,9 @@ theorem cloCmp_det (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} (hext : 
   rename_i hk
   subst hk
   have key : ((∀ i, agreeAt D1 D2 i = true) →
-      O.ext_equal R.program (c1.val bs) (c2.val bs) = true) ∧
+      O.ext_equal R.program lvl (c1.val bs) (c2.val bs) = true) ∧
       (∀ i, differAt D1 D2 i = true →
-      O.ext_equal R.program (c1.val bs) (c2.val bs) = false) := by
+      O.ext_equal R.program lvl (c1.val bs) (c2.val bs) = false) := by
     rcases bodyOutE_spec hD1 with ⟨rfl, h1⟩ | ⟨rfl, p1, h1, rfl⟩ <;>
       rcases bodyOutE_spec hD2 with ⟨hk, h2⟩ | ⟨hk, p2, h2, rfl⟩ <;> cases hk
     · have a1 := appOut_capture (appOut_intE (O := O) (R := R) hO (clo_env_ok c1 bs) h1)
@@ -392,7 +392,7 @@ theorem ftruth_extEq {A : Asm} {O : Oracle} {R : InputRead} {n : Int} {bs : List
     {e1 e2 : Expr} {c1 c2 : Clo} {r : Bool} (h1 : cloOf R e1 = some c1)
     (h2 : cloOf R e2 = some c2)
     (h : ftruthA A noGraph O R.program n (.Env [] bs) (.ExtEquals e1 e2) = .Ok r) :
-    O.ext_equal R.program (c1.val bs) (c2.val bs) = r := by
+    O.ext_equal R.program lvl (c1.val bs) (c2.val bs) = r := by
   rw [ftruthA] at h
   split at h
   · rename_i a ha
@@ -414,7 +414,7 @@ theorem ftruth_extMem {A : Asm} {O : Oracle} {R : InputRead} {n : Int} {bs : Lis
     {e s : Expr} {c : Clo} {cs : List Clo} {r : Bool} (h1 : cloOf R e = some c)
     (h2 : cloSet R s = some cs)
     (h : ftruthA A noGraph O R.program n (.Env [] bs) (.ExtElementOfSet e s) = .Ok r) :
-    ext_member O R.program (cs.map (·.val bs)) (c.val bs) = r := by
+    ext_member O R.program lvl (cs.map (·.val bs)) (c.val bs) = r := by
   rw [ftruthA] at h
   split at h
   · rename_i a ha
@@ -453,7 +453,7 @@ theorem no_input_solution_lamClo (hO : O.Sound) (hEC : O.ExtCoherent) {R : Input
     split at h
     case h_2 => cases h
     rename_i c1 c2 h1 h2
-    have hd : O.ext_equal R.program (c1.val bs) (c2.val bs) = true :=
+    have hd : O.ext_equal R.program lvl (c1.val bs) (c2.val bs) = true :=
       cloCmp_det hO hEC hext bs (beq_iff_eq.mp h)
     obtain ⟨n, hn⟩ := hq1 _ hq
     rw [ftruthA] at hn
@@ -470,7 +470,7 @@ theorem no_input_solution_lamClo (hO : O.Sound) (hEC : O.ExtCoherent) {R : Input
     split at h
     case h_2 => cases h
     rename_i c1 c2 h1 h2
-    have hd : O.ext_equal R.program (c1.val bs) (c2.val bs) = false :=
+    have hd : O.ext_equal R.program lvl (c1.val bs) (c2.val bs) = false :=
       cloCmp_det hO hEC hext bs (beq_iff_eq.mp h)
     obtain ⟨n, hn⟩ := hq1 _ hq
     have := ftruth_extEq h1 h2 hn

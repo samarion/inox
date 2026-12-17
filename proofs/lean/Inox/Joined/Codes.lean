@@ -27,15 +27,15 @@ same types of integers and Booleans and the same values at the arguments of thes
 the same values at all arguments. -/
 def CodesBeh (O : Oracle) (P : Program) (cd : Value → Int) : Prop :=
   ∀ {u w : Value}, cd u = cd w → u = w ∨ (∃ As, (∀ T ∈ As, intOrBool T = true) ∧
-    ptypes O u = some As ∧ ptypes O w = some As ∧ ∀ xs, O.have_types P noEnv xs As = true →
-      ∀ r, (∃ n, apply O P true n u xs = .Ok r) ↔ (∃ n, apply O P true n w xs = .Ok r)) ∨
-    ∀ xs r, (∃ n, apply O P true n u xs = .Ok r) ↔ (∃ n, apply O P true n w xs = .Ok r)
+    ptypes O u = some As ∧ ptypes O w = some As ∧ ∀ xs, O.have_types P lvl noEnv xs As = true →
+      ∀ r, (∃ n, apply O P (.Guarded lvl) n u xs = .Ok r) ↔ (∃ n, apply O P (.Guarded lvl) n w xs = .Ok r)) ∨
+    ∀ xs r, (∃ n, apply O P (.Guarded lvl) n u xs = .Ok r) ↔ (∃ n, apply O P (.Guarded lvl) n w xs = .Ok r)
 
 /-- The coding of each function value by a code of its own, as `vcode` gives it. -/
 theorem codesBeh_vcode (O : Oracle) (P : Program) : CodesBeh O P vcode :=
   fun h => .inl (vcode_inj h)
 
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 /-- A closure of parameters of the types `As` of integers and Booleans, whose values at the
 arguments of these types are integers, Booleans or bit-vectors. -/
@@ -110,8 +110,8 @@ and Booleans and the same values at the arguments of these types: the semantics 
 apart by applying them. -/
 def SafeClass (O : Oracle) (P : Program) (v : Value) : Prop :=
   ∃ As, (∀ T ∈ As, intOrBool T = true) ∧ ptypes O v = some As ∧ ∀ w, Same v w →
-    ptypes O w = some As ∧ ∀ xs, O.have_types P noEnv xs As = true →
-      ∀ r, (∃ n, apply O P true n v xs = .Ok r) ↔ (∃ n, apply O P true n w xs = .Ok r)
+    ptypes O w = some As ∧ ∀ xs, O.have_types P lvl noEnv xs As = true →
+      ∀ r, (∃ n, apply O P (.Guarded lvl) n v xs = .Ok r) ↔ (∃ n, apply O P (.Guarded lvl) n w xs = .Ok r)
 
 /-- The values of the class of a value of `SafeClass` are of `SafeClass`. -/
 theorem SafeClass.same {v w : Value} (h : SafeClass O P v) (hs : Same v w) : SafeClass O P w := by
@@ -164,8 +164,8 @@ theorem codesBeh_linkCode (hO : O.Sound) : CodesBeh O P (linkCode O P) := by
 theorem app_of_code {cd : Value → Int} (hD : CodesBeh O P cd) {v w : Value}
     (hw : (fun u => cd u = cd v) w) {xs : List Value}
     (hxs : ∀ As, (∀ T ∈ As, intOrBool T = true) → ptypes O v = some As →
-      O.have_types P noEnv xs As = true) {n : Int} {r : Value}
-    (ha : apply O P true n w xs = .Ok r) : ∃ n', apply O P true n' v xs = .Ok r := by
+      O.have_types P lvl noEnv xs As = true) {n : Int} {r : Value}
+    (ha : apply O P (.Guarded lvl) n w xs = .Ok r) : ∃ n', apply O P (.Guarded lvl) n' v xs = .Ok r := by
   rcases hD hw with rfl | ⟨As, hA, -, hv, hb⟩ | hb
   · exact ⟨n, ha⟩
   · exact (hb xs (hxs As hA hv) r).mp ⟨n, ha⟩
@@ -176,14 +176,14 @@ of the parameters of one of them, have the same results. -/
 theorem det_codes {cd : Value → Int} (hO : O.Sound) (hD : CodesBeh O P cd) {j : Int}
     {B : Value → Prop} {w : Value} (hj : codes cd j = some B) (hbj : B w) {xs : List Value}
     (hxs : ∀ As, (∀ T ∈ As, intOrBool T = true) → ptypes O w = some As →
-      O.have_types P noEnv xs As = true)
-    {n : Int} {r : Value} (ha : apply O P true n w xs = .Ok r) :
-    ∀ w0 n0 r0, B w0 → apply O P true n0 w0 xs = .Ok r0 → r0 = r := by
+      O.have_types P lvl noEnv xs As = true)
+    {n : Int} {r : Value} (ha : apply O P (.Guarded lvl) n w xs = .Ok r) :
+    ∀ w0 n0 r0, B w0 → apply O P (.Guarded lvl) n0 w0 xs = .Ok r0 → r0 = r := by
   intro w0 n0 r0 h h0
   unfold codes at hj
   split at hj
   · cases hj
-    have hm : ∃ m, apply O P true m w xs = .Ok r0 := by
+    have hm : ∃ m, apply O P (.Guarded lvl) m w xs = .Ok r0 := by
       rcases hD (h.trans hbj.symm) with rfl | ⟨As, hA, -, hw, hb⟩ | hb
       · exact ⟨n0, h0⟩
       · exact (hb xs (hxs As hA hw) r0).mp ⟨n0, h0⟩
@@ -196,7 +196,7 @@ theorem det_codes {cd : Value → Int} (hO : O.Sound) (hD : CodesBeh O P cd) {j 
 types it. -/
 theorem has_type_erase_ib (hO : O.Sound) {env : Env} {cs : List Constructor}
     {ss : List ADTSort} : ∀ {T : Ty} {x : Value}, OfTy cs ss T x →
-      intOrBool (erase T) = true → O.has_type P env x (erase T) = true
+      intOrBool (erase T) = true → O.has_type P lvl env x (erase T) = true
   | _, _, .int _, _ => by simp only [erase]; (rw [hO.has_type] <;> try (first | twf | rfl))
   | _, _, .bool _, _ => by simp only [erase]; (rw [hO.has_type] <;> try (first | twf | rfl))
   | _, _, .refine h, hT => by simp only [erase] at hT ⊢; exact has_type_erase_ib hO h hT
@@ -207,7 +207,7 @@ theorem has_type_erase_ib (hO : O.Sound) {env : Env} {cs : List Constructor}
 theorem have_types_erase_ib (hO : O.Sound) (hTW : O.TypingWF P) {env : Env} {cs : List Constructor}
     {ss : List ADTSort} : ∀ {xs : List Value} {Ts : List Ty},
       List.Forall₂ (fun x T => OfTy cs ss T x) xs Ts →
-      (∀ T ∈ erase_all Ts, intOrBool T = true) → O.have_types P env xs (erase_all Ts) = true
+      (∀ T ∈ erase_all Ts, intOrBool T = true) → O.have_types P lvl env xs (erase_all Ts) = true
   | [], [], .nil, _ => by simp only [erase_all]; exact hO.have_types_of_det Oracle.Det.have_types_nil
   | _ :: _, T :: Ts, .cons h hs, hT => by
     simp only [erase_all] at hT ⊢
@@ -222,7 +222,7 @@ theorem ptypes_args (hO : O.Sound) (hTW : O.TypingWF P) {cs : List Constructor} 
       erase_all (O.resolve_all (env_types e) (param_types ps)) = erase_all Ts)
     (hxs : List.Forall₂ (fun x T => OfTy cs ss T x) xs Ts) :
     ∀ As, (∀ T ∈ As, intOrBool T = true) → ptypes O v = some As →
-      O.have_types P noEnv xs As = true := by
+      O.have_types P lvl noEnv xs As = true := by
   intro As hA hp
   obtain ⟨ps, b, e, rfl, he⟩ := hv
   simp only [ptypes, Option.some.injEq] at hp

@@ -33,7 +33,7 @@ input, the refined results of the applications of the variables of function valu
 (`setQs`, `SetBsOk`). -/
 def Typed (G : Graph) (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link)
     (extra : List FunDef) (fe : FunctionEquality) (vs : List Value) : Prop :=
-  List.Forall₂ (fun v T => O.has_type (progT R r L extra fe) (Env.Env [] []) v T = true) vs
+  List.Forall₂ (fun v T => O.has_type (progT R r L extra fe) lvl (Env.Env [] []) v T = true) vs
       ((varsR r).map Prod.snd) ∧
     ∀ bs, bind_all ((varsR r).map Prod.fst) vs = .Ok bs →
       RaOk G O (progT R r L extra fe) (dataOf r) (sigsR r) (Env.Env [] bs) (appRefsOf R r L) ∧
@@ -53,7 +53,7 @@ theorem setOk_of_typed {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} 
 def TypedNF (G : Graph) (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link)
     (extra : List FunDef) (fe : FunctionEquality) (vs : List Value) : Prop :=
   List.Forall₂ (fun v T => (∀ As B, T ≠ .FunctionType As B) →
-      O.has_type (progT R r L extra fe) (Env.Env [] []) v T = true) vs
+      O.has_type (progT R r L extra fe) lvl (Env.Env [] []) v T = true) vs
       ((varsR r).map Prod.snd) ∧
     ∀ bs, bind_all ((varsR r).map Prod.fst) vs = .Ok bs →
       RaOk G O (progT R r L extra fe) (dataOf r) (sigsR r) (Env.Env [] bs) (appRefsOf R r L) ∧
@@ -107,7 +107,7 @@ theorem no_typedNF_solution_tr {G : Graph} {O : Oracle} (sound : LogosSound) (hO
       simp only [sourceCheck, Bool.and_eq_true] at hsrc'
       simp only [lamsCheck, Bool.and_eq_true] at hLc
       exact codesFresh_of_check (foData_of_check hsrc'.1.1.1.1) hLc.2)
-    vs (fun _ => hT.1.imp fun _ _ h hnf => hTW.det hO (q := .has_type _ _ _ _) (h hnf))
+    vs (fun _ => hT.1.imp fun _ _ h hnf => hTW.det hO (q := .has_type _ lvl _ _ _) (h hnf))
     (fun bs hbs => (hT.2 bs hbs).1) (fun _ _ _ h => by cases h)
     (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
     (fun bs hbs q hq => by
@@ -263,7 +263,7 @@ theorem no_typedNF_solution_nested_tr {G : Graph} {O : Oracle} (sound : LogosSou
       simp only [sourceCheck, Bool.and_eq_true] at hsrc'
       simp only [lamsCheck, Bool.and_eq_true] at hLc
       exact codesFresh_of_check (foData_of_check hsrc'.1.1.1.1) hLc.2)
-    vs (fun _ => hT.1.imp fun _ _ h hnf => hTW.det hO (q := .has_type _ _ _ _) (h hnf))
+    vs (fun _ => hT.1.imp fun _ _ h hnf => hTW.det hO (q := .has_type _ lvl _ _ _) (h hnf))
     (fun bs hbs => (hT.2 bs hbs).1)
     (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
     (fun bs hbs q hq => by

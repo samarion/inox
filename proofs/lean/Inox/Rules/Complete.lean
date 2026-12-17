@@ -611,7 +611,7 @@ def CompleteDispatch (r : TermSteps) (blocker head rest : Term)
 
 section Soundness
 
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 variable {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {assums : List Term}
 
 /-- Completeness assumptions placed in `r.base` automatically hold in every model satisfying

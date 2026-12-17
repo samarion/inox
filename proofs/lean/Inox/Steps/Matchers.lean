@@ -33,7 +33,7 @@ def matchSet (_ : List Fact) (t t' : Expr) : Bool :=
 def matchSame (_ : List Fact) (t t' : Expr) : Bool := exprEq 1000 t t'
 
 section
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 theorem matchSame_refines {Fs : List Fact} {t t' : Expr} (h : matchSame Fs t t' = true) :
     Refines O P Fs t t' := by

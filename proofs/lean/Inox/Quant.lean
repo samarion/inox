@@ -53,7 +53,7 @@ variable {D : List Data}
 /-! ## The agreement -/
 
 section Agree
-variable {G : Graph} {O : Oracle} {P : Program} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {S : List Sig}
 
 theorem instance_one (env : Env) (x : Id) (T : Ty) (u : Value) (b : Expr) (n : Int) :
     finstance G O P n env [.Param x T] [u] b =
@@ -157,7 +157,7 @@ theorem forall_at (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hS : SigO
     (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
     (ih : ∀ m, Ev G O P D S m ((x, T) :: Γ) b .BooleanType) {env : Env} (hE : EnvTy D Γ env)
     (h : asmC G O P env [.Param x T] b = some true) {u : Value}
-    (hu : O.has_type P (capture env (.Forall [.Param x T] (.BooleanLiteral true))) u T = true)
+    (hu : O.has_type P lvl (capture env (.Forall [.Param x T] (.BooleanLiteral true))) u T = true)
     {M : SmtModel} (hw : model_wf M)
     (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) :
     __smtx_model_eval (native_model_push M (nm x) (trT D T) (trV D u))
@@ -167,14 +167,14 @@ theorem forall_at (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hS : SigO
   | Env tys vars =>
   rcases Inox.FLocal.asmC_inv hO h with ⟨e, -⟩ | ⟨-, h3⟩
   · cases e
-  have hpu : O.WFC (.params_have_types P
+  have hpu : O.WFC (.params_have_types P lvl
       (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) [u] [.Param x T]) →
-      O.params_have_types P
+      O.params_have_types P lvl
       (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) [u] [.Param x T]
       = true := fun hwp => by
-    rw [(hTW.so hO).params_have_types _ _ _ _ hwp]
+    rw [(hTW.so hO).params_have_types _ lvl _ _ _ hwp]
     simp only [hu, Bool.true_and]
-    rw [hO.params_have_types _ _ _ _ (by wf_leaf)]
+    rw [hO.params_have_types _ _ _ _ _ (by wf_leaf)]
   have huT : HasV D u T := hasV_of_has_typeC hO hTW hS.data hPD hB hu
   obtain ⟨m, hi⟩ := h3 [u] hpu
   replace hi := Inox.FMono.ftinstance_bool hi
@@ -592,7 +592,7 @@ theorem paramPairs_map : ∀ ps : List (Id × Ty),
 theorem pht_bounds_wf (hD : DataOk D) {P : Program} (hPD : ProgData D P)
     (hpl : ProgPlain D P) :
     ∀ {ps : List (Id × Ty)}, (∀ p ∈ ps, QBinder D S p.1 p.2) → ∀ (vs : List Value) (env : Env),
-      O.WF (.params_have_types P env vs (ps.map fun p => Param.Param p.1 p.2))
+      O.WF (.params_have_types P lvl env vs (ps.map fun p => Param.Param p.1 p.2))
   | [], _, vs, env => by cases vs <;> wf_leaf
   | (x, T) :: ps, hB, vs, env => by
     cases vs with
@@ -605,14 +605,14 @@ theorem pht_bounds_wf (hD : DataOk D) {P : Program} (hPD : ProgData D P)
 theorem pht_bounds (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
     (hpl : ProgPlain D P) :
     ∀ {ps : List (Id × Ty)}, (∀ p ∈ ps, QBinder D S p.1 p.2) → ∀ (vs : List Value) (env : Env),
-      O.params_have_types P env vs (ps.map fun p => Param.Param p.1 p.2) = true ↔
+      O.params_have_types P lvl env vs (ps.map fun p => Param.Param p.1 p.2) = true ↔
         List.Forall₂ (fun u p => HasV D u p.2 ∧ NodupV D u) vs ps
   | [], _, vs, env => by cases vs <;> simp (disch := wf_leaf) [hO.params_have_types]
   | (x, T) :: ps, hB, vs, env => by
     cases vs with
     | nil => simp (disch := wf_leaf) [hO.params_have_types]
     | cons v vs =>
-      rw [hO.params_have_types _ _ _ _ (pht_bounds_wf hD hPD hpl hB _ _)]
+      rw [hO.params_have_types _ _ _ _ _ (pht_bounds_wf hD hPD hpl hB _ _)]
       simp only [List.map_cons, Bool.and_eq_true, List.forall₂_cons]
       have hB0 := hB (x, T) List.mem_cons_self
       rw [pht_bounds hO hD hPD hpl (fun p hp => hB p (List.mem_cons_of_mem _ hp))]
@@ -801,7 +801,7 @@ def condsE : Expr → List Expr
   | _ => []
 
 section Eval
-variable {G : Graph} {O : Oracle} {P : Program} {n : Int}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {n : Int}
 
 theorem and_true_mem {env : Env} : ∀ {es : List Expr},
     feval_and G O P n env es = .Ok (.BoolV true) →
@@ -972,7 +972,7 @@ theorem eval_of_q {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e') :
 end Eval
 
 section Assumed
-variable {G : Graph} {O : Oracle} {P : Program} {n : Int}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {n : Int}
 
 /-- The agreement of an assumption of the query: where it holds, its term is true, in the
 models where the calls agree with every fuel. -/

@@ -17,7 +17,7 @@ set_option linter.unusedSectionVars false
 variable [FunTyping] [FunCodes]
 
 section Agree
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 section EvCases
 variable {n : Int} {Γ : List (Id × Ty)}
@@ -1813,7 +1813,7 @@ theorem applyAll_funVal {Q : List Def} {I : Def → List SmtValue → SmtValue} 
       rw [hap, typedOr_of M0 (by rw [hr]; exact hI)]
       rfl
 
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 theorem call_tenv (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) (n : Int)
     (tenv : List TypeBinding) (vs : List Value) :
@@ -2042,7 +2042,7 @@ structure Discrete (D : List Data) (S : List Sig) : Prop where
   data : RealFree D
   params : ∀ s ∈ S, ∀ p ∈ s.params, NoReal p.2
 
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 /-- A model where the calls agree, with the constants of the parameters of a function set to
 values of their types: it is well-formed, the calls agree in it, and the variables of the function

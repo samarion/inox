@@ -41,7 +41,7 @@ set_option linter.unusedSectionVars false
 
 variable [FunTyping] [FunCodes]
 
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 /-- The calls of the functions of `S` to values of the types of their parameters give values,
 with some fuel: the functions terminate and are never stuck. A function whose `Assume` fails on

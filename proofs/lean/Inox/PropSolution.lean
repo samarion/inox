@@ -25,7 +25,7 @@ set_option linter.unusedSectionVars false
 
 variable [FunTyping] [FunCodes]
 
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 /-- The intended model with the predicates gives the constants of the variables their values. -/
 theorem varsOk_starP {Γ : List (Id × Ty)} (hΓ : VarsFresh D S Γ) (M0 : SmtModel) (cd : Codes)

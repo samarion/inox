@@ -24,13 +24,13 @@ variable {O : Oracle}
 /-- `qa'` answers as `qa` does, but possibly `true` to more extensional equalities. -/
 def ExtLe (qa qa' : Question → Bool) : Prop :=
   (∀ q, ¬q.IsExt → qa q = qa' q) ∧
-    ∀ P a b, qa (.ext_equal P a b) = true → qa' (.ext_equal P a b) = true
+    ∀ P a b, qa (.ext_equal P lvl a b) = true → qa' (.ext_equal P lvl a b) = true
 
 theorem ExtLe.guard {qa qa' : Question → Bool} (h : ExtLe qa qa') : AgreeGuard qa qa' :=
   ⟨fun _ _ _ => h.1 _ (by simp [Question.IsExt]), fun _ _ _ => h.1 _ (by simp [Question.IsExt])⟩
 
 theorem all_ext_equal_with_mono {qa qa' : Question → Bool} (h : ExtLe qa qa') (P : Program) :
-    ∀ xs ys, all_ext_equal_with O qa P xs ys = true → all_ext_equal_with O qa' P xs ys = true
+    ∀ xs ys, all_ext_equal_with O qa P lvl xs ys = true → all_ext_equal_with O qa' P lvl xs ys = true
   | [], [], _ => by simp [all_ext_equal_with]
   | [], _ :: _, hr => by simp [all_ext_equal_with] at hr
   | _ :: _, [], hr => by simp [all_ext_equal_with] at hr
@@ -41,10 +41,10 @@ theorem all_ext_equal_with_mono {qa qa' : Question → Bool} (h : ExtLe qa qa') 
 /-- The definition of an extensional equality reads the answers to extensional equalities only
 positively, and evaluation reads none of them. -/
 theorem rhs_ext_mono {qa qa' : Question → Bool} (h : ExtLe qa qa') (P : Program) (a b : Value)
-    (hr : O.rhsWith qa (.ext_equal P a b) = true) : O.rhsWith qa' (.ext_equal P a b) = true := by
-  have hap : ∀ n f vs, apply_with O qa P true n f vs = apply_with O qa' P true n f vs :=
+    (hr : O.rhsWith qa (.ext_equal P lvl a b) = true) : O.rhsWith qa' (.ext_equal P lvl a b) = true := by
+  have hap : ∀ n f vs, apply_with O qa P (.Guarded lvl) n f vs = apply_with O qa' P (.Guarded lvl) n f vs :=
     fun n f vs => apply_with_congr' (fun _ => h.guard) n f vs
-  have hty : ∀ env vs ts, qa (.have_types P env vs ts) = qa' (.have_types P env vs ts) :=
+  have hty : ∀ env vs ts, qa (.have_types P lvl env vs ts) = qa' (.have_types P lvl env vs ts) :=
     fun _ _ _ => h.1 _ (by simp [Question.IsExt])
   obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
   cases a <;> cases b <;> simp only [Oracle.rhsWith] at hr ⊢ <;> try exact hr
@@ -188,25 +188,25 @@ end
 /-- The answers of the greatest fixed point are those of the definitions of the extensional
 equalities. -/
 theorem extCoh_coherent {P' : Program} (hT : O.TypingWF P') (P : Program) (a b : Value) :
-    extCoh O (.ext_equal P a b) = O.rhsWith (extCoh O) (.ext_equal P a b) := by
-  by_cases hw : O.WFC (.ext_equal P a b)
+    extCoh O (.ext_equal P lvl a b) = O.rhsWith (extCoh O) (.ext_equal P lvl a b) := by
+  by_cases hw : O.WFC (.ext_equal P lvl a b)
   · obtain ⟨β, h⟩ := hw
     obtain ⟨E, hE, _, hs⟩ := h.unfold
     rw [extCoh_detC hT _ _ h,
       hs _ (extCoh_respecting hT) fun r γ e => extCoh_detC hT r γ (hE r γ e)]
-  · have ho : ExtOpen O (.ext_equal P a b) := ⟨trivial, hw⟩
-    by_cases hg : extGfp O (.ext_equal P a b)
-    · have hv : extCoh O (.ext_equal P a b) = true := by
+  · have ho : ExtOpen O (.ext_equal P lvl a b) := ⟨trivial, hw⟩
+    by_cases hg : extGfp O (.ext_equal P lvl a b)
+    · have hv : extCoh O (.ext_equal P lvl a b) = true := by
         simp only [extCoh, extAns, ho, if_true, decide_eq_true_eq]; exact hg
       rw [hv]; exact (extPost_gfp _ hg).2.symm
-    · have hv : extCoh O (.ext_equal P a b) = false := by
+    · have hv : extCoh O (.ext_equal P lvl a b) = false := by
         simp only [extCoh, extAns, ho, if_true, decide_eq_false_iff_not]; exact hg
       rw [hv]
-      cases hr : O.rhsWith (extCoh O) (.ext_equal P a b)
+      cases hr : O.rhsWith (extCoh O) (.ext_equal P lvl a b)
       · rfl
       · -- adding the question to the greatest fixed point keeps it one
         exfalso
-        let S' : Question → Prop := fun r => extGfp O r ∨ r = .ext_equal P a b
+        let S' : Question → Prop := fun r => extGfp O r ∨ r = .ext_equal P lvl a b
         have hle : ∀ r, extGfp O r → S' r := fun r h => .inl h
         have hS' : ExtPost O S' := by
           rintro r (hr' | rfl)
@@ -219,7 +219,7 @@ end Gfp
 
 /-- The oracle's answers to the extensional equalities are those of their definitions. -/
 def Oracle.ExtCoherent (O : Oracle) : Prop :=
-  ∀ P a b, O.answer (.ext_equal P a b) = O.rhsWith O.answer (.ext_equal P a b)
+  ∀ P a b, O.answer (.ext_equal P lvl a b) = O.rhsWith O.answer (.ext_equal P lvl a b)
 
 end Inox.Semantics
 
@@ -260,10 +260,10 @@ theorem Oracle.extVariant_extCoherent {P : Program} (hT : O.TypingWF P) :
   exact extCoh_coherent hT P a b
 
 theorem Oracle.extVariant_respects (hR : O.Respects) : O.extVariant.Respects := by
-  have hh : ∀ P env p, O.extVariant.assumption_holds P env p = O.assumption_holds P env p :=
-    fun P env p => Oracle.extVariant_answer (q := .assumption_holds P env p) (by simp [Question.IsExt])
-  have hf : ∀ P env p, O.extVariant.assumption_fails P env p = O.assumption_fails P env p :=
-    fun P env p => Oracle.extVariant_answer (q := .assumption_fails P env p) (by simp [Question.IsExt])
+  have hh : ∀ P env p, O.extVariant.assumption_holds P env p = O.assumption_holds P lvl env p :=
+    fun P env p => Oracle.extVariant_answer (q := .assumption_holds P lvl env p) (by simp [Question.IsExt])
+  have hf : ∀ P env p, O.extVariant.assumption_fails P env p = O.assumption_fails P lvl env p :=
+    fun P env p => Oracle.extVariant_answer (q := .assumption_fails P lvl env p) (by simp [Question.IsExt])
   refine ⟨hR.value_eq, hR.set_contains, hR.subset, hR.bag_get, hR.map_get, fun P env p env2 q => ?_⟩
   have := hR.assumption P env p env2 q
   simp only [respects_assumption] at this ⊢

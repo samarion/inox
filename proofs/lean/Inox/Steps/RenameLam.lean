@@ -49,15 +49,15 @@ def lamRenS (prs : List (Id × Id)) (ps : List Param) (b : Expr) (ps' : List Par
     C.all (fun x => occurs_free x (.Lambda ps b)) && C'.all (fun x => occurs_free x (.Lambda ps' b'))
 
 section
-variable {O : Oracle} {qa : Question → Bool} {P : Program} {n : Int}
+variable {O : Oracle} {qa : Question → Bool} {P : Program} {lvl : Int} {n : Int}
 
 /-- The closures of a lambda and of its renaming in the same environment have the same results at
 the same arguments, where the variables of each pair have the same value. -/
 theorem apply_lamRenS (hO : O.Sound) {prs : List (Id × Id)} {ps ps' : List Param} {b b' : Expr}
     (h : lamRenS prs ps b ps' b' = true) {tys : List TypeBinding} {V : List Binding}
     (hp : ∀ p ∈ prs, lookup_var V p.1 = lookup_var V p.2) (ws : List Value) (r : Value) :
-    apply_with O qa P true n (.ClosureV ps b (capture (.Env tys V) (.Lambda ps b))) ws = .Ok r ↔
-      apply_with O qa P true n (.ClosureV ps' b' (capture (.Env tys V) (.Lambda ps' b'))) ws = .Ok r := by
+    apply_with O qa P (.Guarded lvl) n (.ClosureV ps b (capture (.Env tys V) (.Lambda ps b))) ws = .Ok r ↔
+      apply_with O qa P (.Guarded lvl) n (.ClosureV ps' b' (capture (.Env tys V) (.Lambda ps' b'))) ws = .Ok r := by
   unfold lamRenS at h
   simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, List.all_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hly, -⟩, hnd⟩, hnd'⟩, hdis⟩, hdis'⟩, hpr⟩, hsb⟩, hsc⟩, hsc'⟩, hfr⟩,
@@ -103,8 +103,8 @@ theorem apply_lamRenS (hO : O.Sound) {prs : List (Id × Id)} {ps ps' : List Para
             rw [hk']; exact fun hm => (hdis y hm).2 hy)).symm) cs x hx) r
     -- where the parameters and their new names, and the variables of each pair, have the same
     -- values, it has the value of `e1`
-    have h2 : eval_with O qa P true (n - 1) (.Env tys (append_env cs (append_env cs' V))) b =
-        eval_with O qa P true (n - 1) (.Env tys (append_env cs (append_env cs' V))) e1 := by
+    have h2 : eval_with O qa P (.Guarded lvl) (n - 1) (.Env tys (append_env cs (append_env cs' V))) b =
+        eval_with O qa P (.Guarded lvl) (n - 1) (.Env tys (append_env cs (append_env cs' V))) e1 := by
       refine esubsts_eval _ (fun p hmem => ?_) b e1 hs
       simp only [env_vars]
       rcases List.mem_append.mp hmem with hq | hq
@@ -162,10 +162,10 @@ types, with the same results at the same arguments and fuel. -/
 def AppSame (O : Oracle) (P : Program) (a a' : Value) : Prop :=
   a = a' ∨ ∃ ps b e ps' b' e', a = .ClosureV ps b e ∧ a' = .ClosureV ps' b' e' ∧
     param_types ps = param_types ps' ∧ env_types e = env_types e' ∧
-    ∀ qa n ws r, apply_with O qa P true n a ws = .Ok r ↔ apply_with O qa P true n a' ws = .Ok r
+    ∀ qa n ws r, apply_with O qa P (.Guarded lvl) n a ws = .Ok r ↔ apply_with O qa P (.Guarded lvl) n a' ws = .Ok r
 
 section
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 /-- The semantics doesn't compare a value with a closure by `value_eq`. -/
 theorem value_eq_clo (hO : O.Sound) (a : Value) (ps : List Param) (b : Expr) (e : Env)
@@ -175,7 +175,7 @@ theorem value_eq_clo (hO : O.Sound) (a : Value) (ps : List Param) (b : Expr) (e 
 
 theorem rhs_left (_hO : O.Sound) {a a' : Value} (ha : AppSame O P a a') (c : Value)
     (qa : Question → Bool) :
-    O.rhsWith qa (.ext_equal P a c) = O.rhsWith qa (.ext_equal P a' c) := by
+    O.rhsWith qa (.ext_equal P lvl a c) = O.rhsWith qa (.ext_equal P lvl a' c) := by
   rcases ha with rfl | ⟨ps, b, e, ps', b', e', rfl, rfl, hpt, het, hap⟩
   · rfl
   obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
@@ -190,7 +190,7 @@ theorem rhs_left (_hO : O.Sound) {a a' : Value} (ha : AppSame O P a a') (c : Val
 open Classical in
 theorem rhs_right (hO : O.Sound) (a : Value) {c c' : Value} (hc : AppSame O P c c')
     (qa : Question → Bool) :
-    O.rhsWith qa (.ext_equal P a c) = O.rhsWith qa (.ext_equal P a c') := by
+    O.rhsWith qa (.ext_equal P lvl a c) = O.rhsWith qa (.ext_equal P lvl a c') := by
   rcases hc with rfl | ⟨ps, b, e, ps', b', e', rfl, rfl, -, -, hap⟩
   · rfl
   have hv := fun n => value_eq_clo (P := P) hO a ps b e ps' b' e' n
@@ -203,23 +203,23 @@ theorem rhs_right (hO : O.Sound) (a : Value) {c c' : Value} (hc : AppSame O P c 
 
 theorem rhs_ext_equal (hO : O.Sound) {a a' c c' : Value} (ha : AppSame O P a a')
     (hc : AppSame O P c c') (qa : Question → Bool) :
-    O.rhsWith qa (.ext_equal P a c) = O.rhsWith qa (.ext_equal P a' c') :=
+    O.rhsWith qa (.ext_equal P lvl a c) = O.rhsWith qa (.ext_equal P lvl a' c') :=
   (rhs_left hO ha c qa).trans (rhs_right hO a' hc qa)
 
 /-- The extensional equalities of values that it compares alike are determined alike, with the
 same answers. -/
 theorem ext_equal_same (hO : O.Sound) {a a' c c' : Value} (ha : AppSame O P a a')
     (hc : AppSame O P c c') :
-    (O.Det (.ext_equal P a c) (O.ext_equal P a c) ↔
-      O.Det (.ext_equal P a' c') (O.ext_equal P a' c')) ∧
-    (O.Det (.ext_equal P a c) (O.ext_equal P a c) → O.ext_equal P a c = O.ext_equal P a' c') := by
+    (O.Det (.ext_equal P lvl a c) (O.ext_equal P lvl a c) ↔
+      O.Det (.ext_equal P lvl a' c') (O.ext_equal P lvl a' c')) ∧
+    (O.Det (.ext_equal P lvl a c) (O.ext_equal P lvl a c) → O.ext_equal P lvl a c = O.ext_equal P lvl a' c') := by
   have hr := rhs_ext_equal hO ha hc
-  have fwd : O.Det (.ext_equal P a c) (O.ext_equal P a c) →
-      O.ext_equal P a' c' = O.ext_equal P a c := fun hd =>
+  have fwd : O.Det (.ext_equal P lvl a c) (O.ext_equal P lvl a c) →
+      O.ext_equal P lvl a' c' = O.ext_equal P lvl a c := fun hd =>
     hO.det (hd.of_rhs fun qa => (hr qa).symm)
   refine ⟨⟨fun hd => ?_, fun hd => ?_⟩, fun hd => (fwd hd).symm⟩
   · rw [fwd hd]; exact hd.of_rhs fun qa => (hr qa).symm
-  · have he : O.ext_equal P a c = O.ext_equal P a' c' := hO.det (hd.of_rhs hr)
+  · have he : O.ext_equal P lvl a c = O.ext_equal P lvl a' c' := hO.det (hd.of_rhs hr)
     rw [he]; exact hd.of_rhs hr
 
 /-- Results that are the same, or values that the extensional equality compares alike. -/
@@ -263,7 +263,7 @@ theorem ftruth_extEq_same (hO : O.Sound) {A : Asm} {G : Graph} {m : Int} {env : 
   rw [hR']
   simp only []
   obtain ⟨hiff, heq⟩ := ext_equal_same hO ha hc
-  by_cases hd : O.Det (.ext_equal P a c) (O.ext_equal P a c)
+  by_cases hd : O.Det (.ext_equal P lvl a c) (O.ext_equal P lvl a c)
   · rw [dite_eq_left_of_eq_true (eq_true hd), dite_eq_left_of_eq_true (eq_true (hiff.1 hd)),
       heq hd]
   · rw [dite_eq_right_of_eq_false (eq_false hd),
@@ -297,7 +297,7 @@ def renP (prs : List (Id × Id)) : Nat → Expr → Expr → Bool
       (substs prs a).any (fun e => exprEq 1000 e a')
 
 section
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 theorem renV_rel (hO : O.Sound) {prs : List (Id × Id)} {tys : List TypeBinding}
     {V : List Binding} (hp : ∀ p ∈ prs, lookup_var V p.1 = lookup_var V p.2) {m : Int}
@@ -415,7 +415,7 @@ theorem renOK_len {zs : List Param} {ys : List Id} {b b' : Expr} (h : renOK zs y
     simpa using h.1.1.1.1.1.1
 
 section
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 /-- The environments of `X`: the truth of an expression in which no variable of `X` is free
 doesn't depend on their values. -/

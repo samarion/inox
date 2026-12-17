@@ -130,45 +130,45 @@ theorem Oracle.Det.leaf {q : Question} {β : Bool} (h : O.detStep (fun _ _ => Fa
 /-! ## The definitions of the questions, with the oracle's answers -/
 
 @[simp] theorem value_holds_with_answer (P : Program) (v : Value) :
-    value_holds_with O O.answer P v = value_holds O P v := by
+    value_holds_with O O.answer P lvl v = value_holds O P lvl v := by
   cases v <;> rfl
 
 @[simp] theorem all_hold_with_answer (P : Program) (env : Env) (es : List Expr) :
-    all_hold_with O O.answer P env es = all_hold O P env es := by
+    all_hold_with O O.answer P lvl env es = all_hold O P lvl env es := by
   induction es with
   | nil => rfl
   | cons e rest ih => simp only [all_hold_with, all_hold, ih]; rfl
 
 @[simp] theorem some_holds_with_answer (P : Program) (env : Env) (es : List Expr) :
-    some_holds_with O O.answer P env es = some_holds O P env es := by
+    some_holds_with O O.answer P lvl env es = some_holds O P lvl env es := by
   induction es with
   | nil => rfl
   | cons e rest ih => simp only [some_holds_with, some_holds, ih]; rfl
 
 @[simp] theorem value_fails_with_answer (P : Program) (v : Value) :
-    value_fails_with O O.answer P v = value_fails O P v := by
+    value_fails_with O O.answer P lvl v = value_fails O P lvl v := by
   cases v <;> rfl
 
 @[simp] theorem some_fails_with_answer (P : Program) (env : Env) (es : List Expr) :
-    some_fails_with O O.answer P env es = some_fails O P env es := by
+    some_fails_with O O.answer P lvl env es = some_fails O P lvl env es := by
   induction es with
   | nil => rfl
   | cons e rest ih => simp only [some_fails_with, some_fails, ih]; rfl
 
 @[simp] theorem all_fail_with_answer (P : Program) (env : Env) (es : List Expr) :
-    all_fail_with O O.answer P env es = all_fail O P env es := by
+    all_fail_with O O.answer P lvl env es = all_fail O P lvl env es := by
   induction es with
   | nil => rfl
   | cons e rest ih => simp only [all_fail_with, all_fail, ih]; rfl
 
 @[simp] theorem all_ext_equal_with_answer (P : Program) (xs ys : List Value) :
-    all_ext_equal_with O O.answer P xs ys = all_ext_equal O P xs ys := by
+    all_ext_equal_with O O.answer P lvl xs ys = all_ext_equal O P lvl xs ys := by
   induction xs generalizing ys with
   | nil => rfl
   | cons x rest ih => cases ys <;> simp only [all_ext_equal_with, all_ext_equal, ih] <;> rfl
 
 @[simp] theorem ext_member_with_answer (P : Program) (xs : List Value) (v : Value) :
-    ext_member_with O O.answer P xs v = ext_member O P xs v := by
+    ext_member_with O O.answer P lvl xs v = ext_member O P lvl xs v := by
   induction xs with
   | nil => rfl
   | cons x rest ih => simp only [ext_member_with, ext_member, ih]; rfl
@@ -177,7 +177,7 @@ theorem ext_member_with_answer_eq : ext_member_with O O.answer = ext_member O :=
   funext; simp
 
 @[simp] theorem ext_subset_with_answer (P : Program) (xs ys : List Value) :
-    ext_subset_with O O.answer P xs ys = ext_subset O P xs ys := by
+    ext_subset_with O O.answer P lvl xs ys = ext_subset O P lvl xs ys := by
   induction xs with
   | nil => rfl
   | cons x rest ih => simp only [ext_subset_with, ext_subset, ih, ext_member_with_answer]
@@ -222,62 +222,62 @@ theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
     (try rw [ext_subset_with_answer_eq]) <;> (try rw [eval_with_answer_eq]) <;>
     (try rw [call_with_answer_eq]) <;> (try rw [apply_with_answer_eq])
   all_goals first
-    | exact hO.has_type _ _ _ _ hq
-    | exact hO.holds _ _ _ hq
-    | exact hO.assumption_holds _ _ _ hq
-    | exact hO.assumption_fails _ _ _ hq
-    | exact hO.invariant_holds _ _ _ _ _ hq
-    | exact hO.function_has_type _ _ _ _ _ hq
-    | exact hO.pi_has_type _ _ _ _ _ hq
-    | exact hO.function_terminates _ _ _ _ hq
-    | exact hO.pi_terminates _ _ _ _ hq
-    | exact hO.sigma_has_type _ _ _ _ _ hq
-    | exact hO.have_types _ _ _ _ hq
-    | exact hO.params_have_types _ _ _ _ hq
-    | exact hO.all_have_type _ _ _ _ hq
-    | exact hO.bag_has_type _ _ _ _ hq
-    | exact hO.map_has_type _ _ _ _ _ hq
-    | exact hO.prop_holds _ _ _ hq
-    | exact hO.prop_fails _ _ _ hq
-    | exact hO.fails _ _ _ hq
-    | exact hO.ext_equal _ _ _ hq
-    | exact hO.has_shape _ _ _ _ hq
-    | exact hO.function_has_shape _ _ _ _ _ hq
-    | exact hO.have_shapes _ _ _ _ hq
-    | exact hO.all_have_shape _ _ _ _ hq
-    | exact hO.bag_has_shape _ _ _ _ hq
-    | exact hO.map_has_shape _ _ _ _ _ hq
+    | exact hO.has_type _ _ _ _ _ hq
+    | exact hO.holds _ _ _ _ hq
+    | exact hO.assumption_holds _ _ _ _ hq
+    | exact hO.assumption_fails _ _ _ _ hq
+    | exact hO.invariant_holds _ _ _ _ _ _ hq
+    | exact hO.function_has_type _ _ _ _ _ _ hq
+    | exact hO.pi_has_type _ _ _ _ _ _ hq
+    | exact hO.function_terminates _ _ _ _ _ hq
+    | exact hO.pi_terminates _ _ _ _ _ hq
+    | exact hO.sigma_has_type _ _ _ _ _ _ hq
+    | exact hO.have_types _ _ _ _ _ hq
+    | exact hO.params_have_types _ _ _ _ _ hq
+    | exact hO.all_have_type _ _ _ _ _ hq
+    | exact hO.bag_has_type _ _ _ _ _ hq
+    | exact hO.map_has_type _ _ _ _ _ _ hq
+    | exact hO.prop_holds _ _ _ _ hq
+    | exact hO.prop_fails _ _ _ _ hq
+    | exact hO.fails _ _ _ _ hq
+    | exact hO.ext_equal _ _ _ _ hq
+    | exact hO.has_shape _ _ _ _ _ hq
+    | exact hO.function_has_shape _ _ _ _ _ _ hq
+    | exact hO.have_shapes _ _ _ _ _ hq
+    | exact hO.all_have_shape _ _ _ _ _ hq
+    | exact hO.bag_has_shape _ _ _ _ _ hq
+    | exact hO.map_has_shape _ _ _ _ _ _ hq
 
 /-- An oracle that is sound on the functions that aren't questions, and answers each
 well-founded question as its definition does, is sound. -/
 theorem Oracle.Sound.of_answer (hO : O.SoundRest)
     (h : ∀ q, O.WF q → O.answer q = O.rhsWith O.answer q) : O.Sound :=
   { hO with
-    has_type := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
-    invariant_holds := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
-    function_has_type := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
-    pi_has_type := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
-    function_terminates := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    pi_terminates := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    sigma_has_type := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
-    have_types := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    params_have_types := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    all_have_type := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    bag_has_type := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    map_has_type := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
-    prop_holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
-    prop_fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
-    fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
-    assumption_holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
-    assumption_fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
-    ext_equal := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
-    has_shape := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    function_has_shape := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
-    have_shapes := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    all_have_shape := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    bag_has_shape := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    map_has_shape := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e }
+    has_type := fun x0 xl x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    holds := fun x0 xl x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    invariant_holds := fun x0 xl x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
+    function_has_type := fun x0 xl x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
+    pi_has_type := fun x0 xl x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
+    function_terminates := fun x0 xl x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    pi_terminates := fun x0 xl x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    sigma_has_type := fun x0 xl x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
+    have_types := fun x0 xl x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    params_have_types := fun x0 xl x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    all_have_type := fun x0 xl x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    bag_has_type := fun x0 xl x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    map_has_type := fun x0 xl x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
+    prop_holds := fun x0 xl x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    prop_fails := fun x0 xl x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    fails := fun x0 xl x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    assumption_holds := fun x0 xl x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    assumption_fails := fun x0 xl x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    ext_equal := fun x0 xl x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    has_shape := fun x0 xl x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    function_has_shape := fun x0 xl x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
+    have_shapes := fun x0 xl x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    all_have_shape := fun x0 xl x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    bag_has_shape := fun x0 xl x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    map_has_shape := fun x0 xl x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e }
 
 /-- A sound oracle gives each well-founded question the answer that determination gives it. -/
 theorem Oracle.Sound.det (hO : O.Sound) {q : Question} {β : Bool} (h : O.Det q β) :
@@ -405,9 +405,9 @@ theorem flipAt_ne {qa : Question → Bool} {r : Question} : ∀ r', r' ≠ r →
 /-- Flipping the answer of a question that guarded evaluation doesn't consult changes no
 evaluation. -/
 theorem agreeGuard_flipAt {qa : Question → Bool} {r : Question}
-    (hh : ∀ P env p, r ≠ .assumption_holds P env p) (hf : ∀ P env p, r ≠ .assumption_fails P env p) :
+    (hh : ∀ P lvl env p, r ≠ .assumption_holds P lvl env p) (hf : ∀ P lvl env p, r ≠ .assumption_fails P lvl env p) :
     AgreeGuard (flipAt qa r) qa :=
-  ⟨fun P env p => flipAt_ne _ (Ne.symm (hh P env p)), fun P env p => flipAt_ne _ (Ne.symm (hf P env p))⟩
+  ⟨fun P lvl env p => flipAt_ne _ (Ne.symm (hh P lvl env p)), fun P lvl env p => flipAt_ne _ (Ne.symm (hf P lvl env p))⟩
 
 @[simp] theorem flipAt_self {qa : Question → Bool} {r : Question} : flipAt qa r r = !qa r := by
   simp [flipAt]
@@ -483,9 +483,9 @@ theorem Oracle.Det.flip {q r : Question} (hd : O.Det q true) {qa : Question → 
   simp at this
 
 theorem wf_params_cons {P : Program} {env : Env} {v : Value} {rest : List Value} {x : Id}
-    {t : Ty} {ps : List Param} {β : Bool} (h1 : O.Det (.has_type P env v t) β)
-    (h2 : β = true → O.WF (.params_have_types P (env_bind env x v) rest ps)) :
-    O.WF (.params_have_types P env (v :: rest) (.Param x t :: ps)) :=
+    {t : Ty} {ps : List Param} {β : Bool} (h1 : O.Det (.has_type P lvl env v t) β)
+    (h2 : β = true → O.WF (.params_have_types P lvl (env_bind env x v) rest ps)) :
+    O.WF (.params_have_types P lvl env (v :: rest) (.Param x t :: ps)) :=
   Oracle.WF.intro fun qa hqa => by
     simp only [Oracle.rhsWith]
     rw [h1.agree hqa, h1.agree Oracle.consistent_detAnswer]
@@ -494,9 +494,9 @@ theorem wf_params_cons {P : Program} {env : Env} {v : Value} {rest : List Value}
     · rw [(h2 rfl).agree hqa Oracle.consistent_detAnswer]
 
 theorem wf_have_types_cons {P : Program} {env : Env} {v : Value} {rest : List Value}
-    {t : Ty} {ts : List Ty} {β : Bool} (h1 : O.Det (.has_type P env v t) β)
-    (h2 : β = true → O.WF (.have_types P env rest ts)) :
-    O.WF (.have_types P env (v :: rest) (t :: ts)) :=
+    {t : Ty} {ts : List Ty} {β : Bool} (h1 : O.Det (.has_type P lvl env v t) β)
+    (h2 : β = true → O.WF (.have_types P lvl env rest ts)) :
+    O.WF (.have_types P lvl env (v :: rest) (t :: ts)) :=
   Oracle.WF.intro fun qa hqa => by
     simp only [Oracle.rhsWith]
     rw [h1.agree hqa, h1.agree Oracle.consistent_detAnswer]
@@ -505,9 +505,9 @@ theorem wf_have_types_cons {P : Program} {env : Env} {v : Value} {rest : List Va
     · rw [(h2 rfl).agree hqa Oracle.consistent_detAnswer]
 
 theorem wf_refinement {P : Program} {env : Env} {v : Value} {x : Id} {u : Ty} {p : Expr}
-    {β : Bool} (h1 : O.Det (.has_type P env v u) β)
-    (h2 : β = true → O.WF (.holds P (env_bind env x v) p)) :
-    O.WF (.has_type P env v (.RefinementType x u p)) :=
+    {β : Bool} (h1 : O.Det (.has_type P lvl env v u) β)
+    (h2 : β = true → O.WF (.holds P lvl (env_bind env x v) p)) :
+    O.WF (.has_type P lvl env v (.RefinementType x u p)) :=
   Oracle.WF.intro fun qa hqa => by
     simp only [Oracle.rhsWith]
     rw [h1.agree hqa, h1.agree Oracle.consistent_detAnswer]
@@ -524,12 +524,12 @@ theorem wf_adt {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
       lookup_ctor cs c = .Ok (.Constructor c1 s2 fields) →
       lookup_sort ss s = .Ok (.Sort s3 tparams inv eqf) → s = s2 →
       tps = erase_all (O.resolve_all (env_types env) args) →
-      ∃ β, O.Det (.params_have_types (.Program fs cs ss is eq ft)
+      ∃ β, O.Det (.params_have_types (.Program fs cs ss is eq ft) lvl
           (.Env (bind_types tparams args (env_types env)) []) vs fields) β ∧
         (β = true → ∀ f, inv = some f →
-          O.WF (.invariant_holds (.Program fs cs ss is eq ft) f args (env_types env)
+          O.WF (.invariant_holds (.Program fs cs ss is eq ft) lvl f args (env_types env)
             (.ADTV c tps vs)))) :
-    O.WF (.has_type (.Program fs cs ss is eq ft) env (.ADTV c tps vs) (.ADTType s args)) :=
+    O.WF (.has_type (.Program fs cs ss is eq ft) lvl env (.ADTV c tps vs) (.ADTType s args)) :=
   Oracle.WF.intro fun qa hqa => by
     simp only [Oracle.rhsWith]
     split
@@ -551,46 +551,46 @@ theorem wf_adt {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     · rfl
 
 theorem Oracle.WF.have_types_cons {P : Program} {env : Env} {v : Value} {rest : List Value}
-    {t : Ty} {ts : List Ty} (h1 : O.WF (.has_type P env v t))
-    (h2 : O.WF (.have_types P env rest ts)) : O.WF (.have_types P env (v :: rest) (t :: ts)) :=
+    {t : Ty} {ts : List Ty} (h1 : O.WF (.has_type P lvl env v t))
+    (h2 : O.WF (.have_types P lvl env rest ts)) : O.WF (.have_types P lvl env (v :: rest) (t :: ts)) :=
   let ⟨_, d⟩ := h1; wf_have_types_cons d fun _ => h2
 
 theorem Oracle.WF.params_cons {P : Program} {env : Env} {v : Value} {rest : List Value} {x : Id}
-    {t : Ty} {ps : List Param} (h1 : O.WF (.has_type P env v t))
-    (h2 : O.WF (.params_have_types P (env_bind env x v) rest ps)) :
-    O.WF (.params_have_types P env (v :: rest) (.Param x t :: ps)) :=
+    {t : Ty} {ps : List Param} (h1 : O.WF (.has_type P lvl env v t))
+    (h2 : O.WF (.params_have_types P lvl (env_bind env x v) rest ps)) :
+    O.WF (.params_have_types P lvl env (v :: rest) (.Param x t :: ps)) :=
   let ⟨_, d⟩ := h1; wf_params_cons d fun _ => h2
 
 /-! ## Determined true typings, built from those of their parts -/
 
 theorem Oracle.Det.params_nil {P : Program} {env : Env} :
-    O.Det (.params_have_types P env [] []) true := Oracle.Det.leaf fun _ _ => rfl
+    O.Det (.params_have_types P lvl env [] []) true := Oracle.Det.leaf fun _ _ => rfl
 
 theorem Oracle.Det.params_cons {P : Program} {env : Env} {v : Value} {rest : List Value}
-    {x : Id} {t : Ty} {ps : List Param} (h1 : O.Det (.has_type P env v t) true)
-    (h2 : O.Det (.params_have_types P (env_bind env x v) rest ps) true) :
-    O.Det (.params_have_types P env (v :: rest) (.Param x t :: ps)) true :=
+    {x : Id} {t : Ty} {ps : List Param} (h1 : O.Det (.has_type P lvl env v t) true)
+    (h2 : O.Det (.params_have_types P lvl (env_bind env x v) rest ps) true) :
+    O.Det (.params_have_types P lvl env (v :: rest) (.Param x t :: ps)) true :=
   Oracle.Det.step fun qa hqa => by
     simp only [Oracle.rhsWith, hqa _ _ h1, hqa _ _ h2, Bool.and_self]
 
 theorem Oracle.Det.params_cons_false_head {P : Program} {env : Env} {v : Value}
     {rest : List Value} {x : Id} {t : Ty} {ps : List Param}
-    (h1 : O.Det (.has_type P env v t) false) :
-    O.Det (.params_have_types P env (v :: rest) (.Param x t :: ps)) false :=
+    (h1 : O.Det (.has_type P lvl env v t) false) :
+    O.Det (.params_have_types P lvl env (v :: rest) (.Param x t :: ps)) false :=
   Oracle.Det.step fun qa hqa => by
     simp only [Oracle.rhsWith, hqa _ _ h1, Bool.false_and]
 
 theorem Oracle.Det.params_cons_false_tail {P : Program} {env : Env} {v : Value}
     {rest : List Value} {x : Id} {t : Ty} {ps : List Param}
-    (h2 : O.Det (.params_have_types P (env_bind env x v) rest ps) false) :
-    O.Det (.params_have_types P env (v :: rest) (.Param x t :: ps)) false :=
+    (h2 : O.Det (.params_have_types P lvl (env_bind env x v) rest ps) false) :
+    O.Det (.params_have_types P lvl env (v :: rest) (.Param x t :: ps)) false :=
   Oracle.Det.step fun qa hqa => by
     simp only [Oracle.rhsWith, hqa _ _ h2, Bool.and_false]
 
 /-- A typing of parameters at values of another number is determined `false`. -/
 theorem Oracle.det_pht_false_of_length {P : Program} :
     ∀ {env : Env} {vs : List Value} {ps : List Param}, vs.length ≠ ps.length →
-      O.Det (.params_have_types P env vs ps) false
+      O.Det (.params_have_types P lvl env vs ps) false
   | _, [], [], h => absurd rfl h
   | _, [], _ :: _, _ => Oracle.Det.leaf fun _ _ => rfl
   | _, _ :: _, [], _ => Oracle.Det.leaf fun _ _ => rfl
@@ -610,35 +610,35 @@ theorem Oracle.consistent_notFalse : O.Consistent fun r => decide ¬O.Det r fals
 `false`. -/
 theorem Oracle.Det.params_cons_false_inv {P : Program} {env : Env} {v : Value}
     {rest : List Value} {x : Id} {t : Ty} {ps : List Param}
-    (h : O.Det (.params_have_types P env (v :: rest) (.Param x t :: ps)) false) :
-    O.Det (.has_type P env v t) false ∨
-      O.Det (.params_have_types P (env_bind env x v) rest ps) false := by
+    (h : O.Det (.params_have_types P lvl env (v :: rest) (.Param x t :: ps)) false) :
+    O.Det (.has_type P lvl env v t) false ∨
+      O.Det (.params_have_types P lvl (env_bind env x v) rest ps) false := by
   refine Classical.byContradiction fun hn => ?_
   simp only [not_or] at hn
   have := h.rhs Oracle.consistent_notFalse
   simp [Oracle.rhsWith, hn.1, hn.2] at this
 
 theorem Oracle.Det.have_types_nil {P : Program} {env : Env} :
-    O.Det (.have_types P env [] []) true := Oracle.Det.leaf fun _ _ => rfl
+    O.Det (.have_types P lvl env [] []) true := Oracle.Det.leaf fun _ _ => rfl
 
 theorem Oracle.Det.have_types_cons {P : Program} {env : Env} {v : Value} {rest : List Value}
-    {t : Ty} {ts : List Ty} (h1 : O.Det (.has_type P env v t) true)
-    (h2 : O.Det (.have_types P env rest ts) true) :
-    O.Det (.have_types P env (v :: rest) (t :: ts)) true :=
+    {t : Ty} {ts : List Ty} (h1 : O.Det (.has_type P lvl env v t) true)
+    (h2 : O.Det (.have_types P lvl env rest ts) true) :
+    O.Det (.have_types P lvl env (v :: rest) (t :: ts)) true :=
   Oracle.Det.step fun qa hqa => by
     simp only [Oracle.rhsWith, hqa _ _ h1, hqa _ _ h2, Bool.and_self]
 
 theorem Oracle.Det.bool {P : Program} {env : Env} {b : Bool} :
-    O.Det (.has_type P env (.BoolV b) .BooleanType) true := Oracle.Det.leaf fun _ _ => rfl
+    O.Det (.has_type P lvl env (.BoolV b) .BooleanType) true := Oracle.Det.leaf fun _ _ => rfl
 
 theorem Oracle.Det.int {P : Program} {env : Env} {n : Int} :
-    O.Det (.has_type P env (.IntV n) .IntegerType) true := Oracle.Det.leaf fun _ _ => rfl
+    O.Det (.has_type P lvl env (.IntV n) .IntegerType) true := Oracle.Det.leaf fun _ _ => rfl
 
 theorem Oracle.Det.tparam {P : Program} {env : Env} {v : Value} {x y : Id} {u : Ty}
     {uenv : List TypeBinding} {β : Bool}
     (hl : lookup_type (env_types env) x = some (.TypeBinding y u uenv))
-    (h : O.Det (.has_type P (.Env uenv []) v u) β) :
-    O.Det (.has_type P env v (.TypeParameter x)) β :=
+    (h : O.Det (.has_type P lvl (.Env uenv []) v u) β) :
+    O.Det (.has_type P lvl env v (.TypeParameter x)) β :=
   Oracle.Det.step fun qa hqa => by
     simp only [Oracle.rhsWith, hl, hqa _ _ h]
 
@@ -649,11 +649,11 @@ theorem Oracle.Det.adt {fs : List FunDef} {cs : List Constructor} {ss : List ADT
     (hc : lookup_ctor cs c = .Ok (.Constructor c1 s fields))
     (hs : lookup_sort ss s = .Ok (.Sort s3 tparams inv eqf))
     (ht : erase_all (O.resolve_all (env_types env) args) = tps)
-    (hp : O.Det (.params_have_types (.Program fs cs ss is eq ft)
+    (hp : O.Det (.params_have_types (.Program fs cs ss is eq ft) lvl
       (.Env (bind_types tparams args (env_types env)) []) vs fields) true)
-    (hi : ∀ f, inv = some f → O.Det (.invariant_holds (.Program fs cs ss is eq ft) f args
+    (hi : ∀ f, inv = some f → O.Det (.invariant_holds (.Program fs cs ss is eq ft) lvl f args
       (env_types env) (.ADTV c tps vs)) true) :
-    O.Det (.has_type (.Program fs cs ss is eq ft) env (.ADTV c tps vs) (.ADTType s args)) true :=
+    O.Det (.has_type (.Program fs cs ss is eq ft) lvl env (.ADTV c tps vs) (.ADTType s args)) true :=
   Oracle.Det.step fun qa hqa => by
     subst ht
     simp only [Oracle.rhsWith, hc, hs, decide_true, Bool.true_and, hqa _ _ hp]
@@ -664,31 +664,31 @@ theorem Oracle.Det.adt {fs : List FunDef} {cs : List Constructor} {ss : List ADT
 /-! ## Determined true shapes, built from those of their parts -/
 
 theorem Oracle.Det.hs_int {P : Program} {env : Env} {n : Int} :
-    O.Det (.has_shape P env (.IntV n) .IntegerType) true := Oracle.Det.leaf fun _ _ => rfl
+    O.Det (.has_shape P lvl env (.IntV n) .IntegerType) true := Oracle.Det.leaf fun _ _ => rfl
 
 theorem Oracle.Det.hs_bool {P : Program} {env : Env} {b : Bool} :
-    O.Det (.has_shape P env (.BoolV b) .BooleanType) true := Oracle.Det.leaf fun _ _ => rfl
+    O.Det (.has_shape P lvl env (.BoolV b) .BooleanType) true := Oracle.Det.leaf fun _ _ => rfl
 
 theorem Oracle.Det.shapes_nil {P : Program} {env : Env} :
-    O.Det (.have_shapes P env [] []) true := Oracle.Det.leaf fun _ _ => rfl
+    O.Det (.have_shapes P lvl env [] []) true := Oracle.Det.leaf fun _ _ => rfl
 
 theorem Oracle.Det.shapes_cons {P : Program} {env : Env} {v : Value} {rest : List Value}
-    {t : Ty} {ts : List Ty} (h1 : O.Det (.has_shape P env v t) true)
-    (h2 : O.Det (.have_shapes P env rest ts) true) :
-    O.Det (.have_shapes P env (v :: rest) (t :: ts)) true :=
+    {t : Ty} {ts : List Ty} (h1 : O.Det (.has_shape P lvl env v t) true)
+    (h2 : O.Det (.have_shapes P lvl env rest ts) true) :
+    O.Det (.have_shapes P lvl env (v :: rest) (t :: ts)) true :=
   Oracle.Det.step fun qa hqa => by
     simp only [Oracle.rhsWith, hqa _ _ h1, hqa _ _ h2, Bool.and_self]
 
 theorem Oracle.Det.hs_ref {P : Program} {env : Env} {v : Value} {x : Id} {u : Ty} {p : Expr}
-    (h : O.Det (.has_shape P env v u) true) :
-    O.Det (.has_shape P env v (.RefinementType x u p)) true :=
+    (h : O.Det (.has_shape P lvl env v u) true) :
+    O.Det (.has_shape P lvl env v (.RefinementType x u p)) true :=
   Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ h]
 
 theorem Oracle.Det.hs_tparam {P : Program} {env : Env} {v : Value} {x y : Id} {u : Ty}
     {uenv : List TypeBinding} {β : Bool}
     (hl : lookup_type (env_types env) x = some (.TypeBinding y u uenv))
-    (h : O.Det (.has_shape P (.Env uenv []) v u) β) :
-    O.Det (.has_shape P env v (.TypeParameter x)) β :=
+    (h : O.Det (.has_shape P lvl (.Env uenv []) v u) β) :
+    O.Det (.has_shape P lvl env v (.TypeParameter x)) β :=
   Oracle.Det.step fun qa hqa => by
     simp only [Oracle.rhsWith, hl, hqa _ _ h]
 
@@ -699,9 +699,9 @@ theorem Oracle.Det.hs_adt {fs : List FunDef} {cs : List Constructor} {ss : List 
     (hc : lookup_ctor cs c = .Ok (.Constructor c1 s fields))
     (hs : lookup_sort ss s = .Ok (.Sort s3 tparams inv eqf))
     (ht : erase_all (O.resolve_all (env_types env) args) = tps)
-    (hp : O.Det (.have_shapes (.Program fs cs ss is eq ft)
+    (hp : O.Det (.have_shapes (.Program fs cs ss is eq ft) lvl
       (.Env (bind_types tparams args (env_types env)) []) vs (param_types fields)) true) :
-    O.Det (.has_shape (.Program fs cs ss is eq ft) env (.ADTV c tps vs) (.ADTType s args)) true :=
+    O.Det (.has_shape (.Program fs cs ss is eq ft) lvl env (.ADTV c tps vs) (.ADTType s args)) true :=
   Oracle.Det.step fun qa hqa => by
     subst ht
     simp only [Oracle.rhsWith, hc, hs, decide_true, Bool.true_and, hqa _ _ hp]
@@ -724,51 +724,51 @@ include hO
 
 theorem Oracle.Sound.wf_params_head {P : Program} {env : Env} {v : Value} {rest : List Value}
     {x : Id} {t : Ty} {ps : List Param}
-    (hw : O.WF (.params_have_types P env (v :: rest) (.Param x t :: ps)))
-    (h : O.params_have_types P env (v :: rest) (.Param x t :: ps) = true) :
-    O.WF (.has_type P env v t) := by
+    (hw : O.WF (.params_have_types P lvl env (v :: rest) (.Param x t :: ps)))
+    (h : O.params_have_types P lvl env (v :: rest) (.Param x t :: ps) = true) :
+    O.WF (.has_type P lvl env v t) := by
   have h' := h
-  rw [hO.params_have_types _ _ _ _ hw, Bool.and_eq_true] at h'
+  rw [hO.params_have_types _ _ _ _ _ hw, Bool.and_eq_true] at h'
   exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1, h'.2, h])
 
 theorem Oracle.Sound.wf_params_tail {P : Program} {env : Env} {v : Value} {rest : List Value}
     {x : Id} {t : Ty} {ps : List Param}
-    (hw : O.WF (.params_have_types P env (v :: rest) (.Param x t :: ps)))
-    (h : O.params_have_types P env (v :: rest) (.Param x t :: ps) = true) :
-    O.WF (.params_have_types P (env_bind env x v) rest ps) := by
+    (hw : O.WF (.params_have_types P lvl env (v :: rest) (.Param x t :: ps)))
+    (h : O.params_have_types P lvl env (v :: rest) (.Param x t :: ps) = true) :
+    O.WF (.params_have_types P lvl (env_bind env x v) rest ps) := by
   have h' := h
-  rw [hO.params_have_types _ _ _ _ hw, Bool.and_eq_true] at h'
+  rw [hO.params_have_types _ _ _ _ _ hw, Bool.and_eq_true] at h'
   exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1, h'.2, h])
 
 theorem Oracle.Sound.wf_have_types_head {P : Program} {env : Env} {v : Value}
     {rest : List Value} {t : Ty} {ts : List Ty}
-    (hw : O.WF (.have_types P env (v :: rest) (t :: ts)))
-    (h : O.have_types P env (v :: rest) (t :: ts) = true) : O.WF (.has_type P env v t) := by
+    (hw : O.WF (.have_types P lvl env (v :: rest) (t :: ts)))
+    (h : O.have_types P lvl env (v :: rest) (t :: ts) = true) : O.WF (.has_type P lvl env v t) := by
   have h' := h
-  rw [hO.have_types _ _ _ _ hw, Bool.and_eq_true] at h'
+  rw [hO.have_types _ _ _ _ _ hw, Bool.and_eq_true] at h'
   exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1, h'.2, h])
 
 theorem Oracle.Sound.wf_have_types_tail {P : Program} {env : Env} {v : Value}
     {rest : List Value} {t : Ty} {ts : List Ty}
-    (hw : O.WF (.have_types P env (v :: rest) (t :: ts)))
-    (h : O.have_types P env (v :: rest) (t :: ts) = true) : O.WF (.have_types P env rest ts) := by
+    (hw : O.WF (.have_types P lvl env (v :: rest) (t :: ts)))
+    (h : O.have_types P lvl env (v :: rest) (t :: ts) = true) : O.WF (.have_types P lvl env rest ts) := by
   have h' := h
-  rw [hO.have_types _ _ _ _ hw, Bool.and_eq_true] at h'
+  rw [hO.have_types _ _ _ _ _ hw, Bool.and_eq_true] at h'
   exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1, h'.2, h])
 
 theorem Oracle.Sound.wf_refinement_base {P : Program} {env : Env} {v : Value} {x : Id}
-    {u : Ty} {p : Expr} (hw : O.WF (.has_type P env v (.RefinementType x u p)))
-    (h : O.has_type P env v (.RefinementType x u p) = true) : O.WF (.has_type P env v u) := by
+    {u : Ty} {p : Expr} (hw : O.WF (.has_type P lvl env v (.RefinementType x u p)))
+    (h : O.has_type P lvl env v (.RefinementType x u p) = true) : O.WF (.has_type P lvl env v u) := by
   have h' := h
-  rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true] at h'
+  rw [hO.has_type _ _ _ _ _ hw, Bool.and_eq_true] at h'
   exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1, h'.2, h])
 
 theorem Oracle.Sound.wf_refinement_holds {P : Program} {env : Env} {v : Value} {x : Id}
-    {u : Ty} {p : Expr} (hw : O.WF (.has_type P env v (.RefinementType x u p)))
-    (h : O.has_type P env v (.RefinementType x u p) = true) :
-    O.WF (.holds P (env_bind env x v) p) := by
+    {u : Ty} {p : Expr} (hw : O.WF (.has_type P lvl env v (.RefinementType x u p)))
+    (h : O.has_type P lvl env v (.RefinementType x u p) = true) :
+    O.WF (.holds P lvl (env_bind env x v) p) := by
   have h' := h
-  rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true] at h'
+  rw [hO.has_type _ _ _ _ _ hw, Bool.and_eq_true] at h'
   exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1, h'.2, h])
 
 theorem Oracle.Sound.wf_adt_params {fs : List FunDef} {cs : List Constructor}
@@ -776,14 +776,14 @@ theorem Oracle.Sound.wf_adt_params {fs : List FunDef} {cs : List Constructor}
     {env : Env} {c : Id} {tps : List Ty} {vs : List Value} {s : Id} {args : List Ty}
     {c1 s2 : Id} {fields : List Param} {s3 : Id} {tparams : List Id} {inv : Option Id}
     {eqf : Option Id}
-    (hw : O.WF (.has_type (.Program fs cs ss is eq ft) env (.ADTV c tps vs) (.ADTType s args)))
-    (h : O.has_type (.Program fs cs ss is eq ft) env (.ADTV c tps vs) (.ADTType s args) = true)
+    (hw : O.WF (.has_type (.Program fs cs ss is eq ft) lvl env (.ADTV c tps vs) (.ADTType s args)))
+    (h : O.has_type (.Program fs cs ss is eq ft) lvl env (.ADTV c tps vs) (.ADTType s args) = true)
     (hc : lookup_ctor cs c = .Ok (.Constructor c1 s2 fields))
     (hs : lookup_sort ss s = .Ok (.Sort s3 tparams inv eqf)) :
-    O.WF (.params_have_types (.Program fs cs ss is eq ft)
+    O.WF (.params_have_types (.Program fs cs ss is eq ft) lvl
       (.Env (bind_types tparams args (env_types env)) []) vs fields) := by
   have h' := h
-  rw [hO.has_type _ _ _ _ hw] at h'
+  rw [hO.has_type _ _ _ _ _ hw] at h'
   simp only [hc, hs, Bool.and_eq_true] at h'
   exact hO.wf_sub' hw _ (by
     simp only [Oracle.rhsWith, hc, hs, flipAt, if_pos, Oracle.answer] at h ⊢
@@ -794,14 +794,14 @@ theorem Oracle.Sound.wf_adt_inv {fs : List FunDef} {cs : List Constructor}
     {env : Env} {c : Id} {tps : List Ty} {vs : List Value} {s : Id} {args : List Ty}
     {c1 s2 : Id} {fields : List Param} {s3 : Id} {tparams : List Id} {f : Id}
     {eqf : Option Id}
-    (hw : O.WF (.has_type (.Program fs cs ss is eq ft) env (.ADTV c tps vs) (.ADTType s args)))
-    (h : O.has_type (.Program fs cs ss is eq ft) env (.ADTV c tps vs) (.ADTType s args) = true)
+    (hw : O.WF (.has_type (.Program fs cs ss is eq ft) lvl env (.ADTV c tps vs) (.ADTType s args)))
+    (h : O.has_type (.Program fs cs ss is eq ft) lvl env (.ADTV c tps vs) (.ADTType s args) = true)
     (hc : lookup_ctor cs c = .Ok (.Constructor c1 s2 fields))
     (hs : lookup_sort ss s = .Ok (.Sort s3 tparams (some f) eqf)) :
-    O.WF (.invariant_holds (.Program fs cs ss is eq ft) f args (env_types env)
+    O.WF (.invariant_holds (.Program fs cs ss is eq ft) lvl f args (env_types env)
       (.ADTV c tps vs)) := by
   have h' := h
-  rw [hO.has_type _ _ _ _ hw] at h'
+  rw [hO.has_type _ _ _ _ _ hw] at h'
   simp only [hc, hs, Bool.and_eq_true] at h'
   have hi := h'.2.2
   have hp := h'.2.1
@@ -810,54 +810,54 @@ theorem Oracle.Sound.wf_adt_inv {fs : List FunDef} {cs : List Constructor}
     simp_all)
 
 theorem Oracle.Sound.wf_refinement_holds' {P : Program} {env : Env} {v : Value} {x : Id}
-    {u : Ty} {p : Expr} (hw : O.WF (.has_type P env v (.RefinementType x u p)))
-    (h : O.has_type P env v u = true) : O.WF (.holds P (env_bind env x v) p) := by
-  have e := hO.has_type _ _ _ _ hw
+    {u : Ty} {p : Expr} (hw : O.WF (.has_type P lvl env v (.RefinementType x u p)))
+    (h : O.has_type P lvl env v u = true) : O.WF (.holds P lvl (env_bind env x v) p) := by
+  have e := hO.has_type _ _ _ _ _ hw
   exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h, e])
 
 theorem Oracle.Sound.wf_have_types_tail' {P : Program} {env : Env} {v : Value}
     {rest : List Value} {t : Ty} {ts : List Ty}
-    (hw : O.WF (.have_types P env (v :: rest) (t :: ts)))
-    (h : O.has_type P env v t = true) : O.WF (.have_types P env rest ts) := by
-  have e := hO.have_types _ _ _ _ hw
+    (hw : O.WF (.have_types P lvl env (v :: rest) (t :: ts)))
+    (h : O.has_type P lvl env v t = true) : O.WF (.have_types P lvl env rest ts) := by
+  have e := hO.have_types _ _ _ _ _ hw
   exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h, e])
 
 theorem Oracle.Sound.wf_params_tail' {P : Program} {env : Env} {v : Value} {rest : List Value}
     {x : Id} {t : Ty} {ps : List Param}
-    (hw : O.WF (.params_have_types P env (v :: rest) (.Param x t :: ps)))
-    (h : O.has_type P env v t = true) :
-    O.WF (.params_have_types P (env_bind env x v) rest ps) := by
-  have e := hO.params_have_types _ _ _ _ hw
+    (hw : O.WF (.params_have_types P lvl env (v :: rest) (.Param x t :: ps)))
+    (h : O.has_type P lvl env v t = true) :
+    O.WF (.params_have_types P lvl (env_bind env x v) rest ps) := by
+  have e := hO.params_have_types _ _ _ _ _ hw
   exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h, e])
 
 theorem Oracle.Sound.wf_function_has_type {P : Program} {env : Env} {ps : List Param}
     {body : Expr} {cenv : Env} {As : List Ty} {B : Ty}
-    (hw : O.WF (.has_type P env (.ClosureV ps body cenv) (.FunctionType As B)))
-    (h : O.has_type P env (.ClosureV ps body cenv) (.FunctionType As B) = true) :
-    O.WF (.function_has_type P env (.ClosureV ps body cenv) As B) := by
+    (hw : O.WF (.has_type P lvl env (.ClosureV ps body cenv) (.FunctionType As B)))
+    (h : O.has_type P lvl env (.ClosureV ps body cenv) (.FunctionType As B) = true) :
+    O.WF (.function_has_type P lvl env (.ClosureV ps body cenv) As B) := by
   have h' := h
-  rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
+  rw [hO.has_type _ _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
   exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2, h])
 
 theorem Oracle.Sound.wf_function_terminates {P : Program} {env : Env} {ps : List Param}
     {body : Expr} {cenv : Env} {As : List Ty} {B : Ty}
-    (hw : O.WF (.has_type P env (.ClosureV ps body cenv) (.FunctionType As B)))
-    (h : O.has_type P env (.ClosureV ps body cenv) (.FunctionType As B) = true) :
-    O.WF (.function_terminates P env (.ClosureV ps body cenv) As) := by
+    (hw : O.WF (.has_type P lvl env (.ClosureV ps body cenv) (.FunctionType As B)))
+    (h : O.has_type P lvl env (.ClosureV ps body cenv) (.FunctionType As B) = true) :
+    O.WF (.function_terminates P lvl env (.ClosureV ps body cenv) As) := by
   have h' := h
-  rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
+  rw [hO.has_type _ _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
   exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2, h])
 
 open Classical in
 /-- The typing of the result of a function value applied to arguments of its types is
 well-founded, where its typing is. -/
 theorem Oracle.Sound.wf_apply_result {P : Program} {env : Env} {f : Value} {As : List Ty}
-    {B : Ty} (hw : O.WF (.function_has_type P env f As B))
-    (h : O.function_has_type P env f As B = true) {vs : List Value}
-    (hvs : O.have_types P env vs As = true) {n : Int} {r : Value}
-    (ha : apply O P true n f vs = .Ok r) : O.WF (.has_type P env r B) := by
-  have e := hO.function_has_type _ _ _ _ _ hw
-  have hr : O.has_type P env r B = true := by
+    {B : Ty} (hw : O.WF (.function_has_type P lvl env f As B))
+    (h : O.function_has_type P lvl env f As B = true) {vs : List Value}
+    (hvs : O.have_types P lvl env vs As = true) {n : Int} {r : Value}
+    (ha : apply O P (.Guarded lvl) n f vs = .Ok r) : O.WF (.has_type P lvl env r B) := by
+  have e := hO.function_has_type _ _ _ _ _ _ hw
+  have hr : O.has_type P lvl env r B = true := by
     rw [e] at h
     have := of_decide_eq_true h vs n r
     simp only [ha, decide_true, Bool.not_true, Bool.false_or, hvs, Bool.and_eq_true] at this
@@ -871,51 +871,51 @@ theorem Oracle.Sound.wf_apply_result {P : Program} {env : Env} {f : Value} {As :
   simp [flipAt, ha, hvs, hr, Oracle.answer] at this
 
 theorem Oracle.Sound.wf_map_head {P : Program} {env : Env} {k w : Value} {xs : List MapEntry}
-    {u t : Ty} (hw : O.WF (.map_has_type P env (.MapEntry k w :: xs) u t))
-    (h : O.map_has_type P env (.MapEntry k w :: xs) u t = true) :
-    O.WF (.has_type P env k u) ∧ O.WF (.has_type P env w t) := by
+    {u t : Ty} (hw : O.WF (.map_has_type P lvl env (.MapEntry k w :: xs) u t))
+    (h : O.map_has_type P lvl env (.MapEntry k w :: xs) u t = true) :
+    O.WF (.has_type P lvl env k u) ∧ O.WF (.has_type P lvl env w t) := by
   have h' := h
-  rw [hO.map_has_type _ _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
+  rw [hO.map_has_type _ _ _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
   exact ⟨hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2, h]),
     hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2, h])⟩
 
 theorem Oracle.Sound.wf_map_tail {P : Program} {env : Env} {k w : Value} {xs : List MapEntry}
-    {u t : Ty} (hw : O.WF (.map_has_type P env (.MapEntry k w :: xs) u t))
-    (h : O.map_has_type P env (.MapEntry k w :: xs) u t = true) :
-    O.WF (.map_has_type P env xs u t) := by
+    {u t : Ty} (hw : O.WF (.map_has_type P lvl env (.MapEntry k w :: xs) u t))
+    (h : O.map_has_type P lvl env (.MapEntry k w :: xs) u t = true) :
+    O.WF (.map_has_type P lvl env xs u t) := by
   have h' := h
-  rw [hO.map_has_type _ _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
+  rw [hO.map_has_type _ _ _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
   exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2, h])
 
 theorem Oracle.Sound.wf_bag_tail {P : Program} {env : Env} {x : Value} {m : Int}
-    {xs : List BagEntry} {t : Ty} (hw : O.WF (.bag_has_type P env (.BagEntry x m :: xs) t))
-    (h : O.bag_has_type P env (.BagEntry x m :: xs) t = true) :
-    O.WF (.bag_has_type P env xs t) := by
+    {xs : List BagEntry} {t : Ty} (hw : O.WF (.bag_has_type P lvl env (.BagEntry x m :: xs) t))
+    (h : O.bag_has_type P lvl env (.BagEntry x m :: xs) t = true) :
+    O.WF (.bag_has_type P lvl env xs t) := by
   have h' := h
-  rw [hO.bag_has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
+  rw [hO.bag_has_type _ _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
   exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2, h])
 
 /-- A determined true typing of parameters determines that of the first and of the rest. -/
 theorem Oracle.Sound.det_params_cons {P : Program} {env : Env} {v : Value} {rest : List Value}
     {x : Id} {t : Ty} {ps : List Param}
-    (h : O.Det (.params_have_types P env (v :: rest) (.Param x t :: ps)) true) :
-    O.Det (.has_type P env v t) true ∧
-      O.Det (.params_have_types P (env_bind env x v) rest ps) true := by
+    (h : O.Det (.params_have_types P lvl env (v :: rest) (.Param x t :: ps)) true) :
+    O.Det (.has_type P lvl env v t) true ∧
+      O.Det (.params_have_types P lvl (env_bind env x v) rest ps) true := by
   have hw := h.wf
-  have ht : O.params_have_types P env (v :: rest) (.Param x t :: ps) = true := hO.det h
+  have ht : O.params_have_types P lvl env (v :: rest) (.Param x t :: ps) = true := hO.det h
   have h' := ht
-  rw [hO.params_have_types _ _ _ _ hw, Bool.and_eq_true] at h'
+  rw [hO.params_have_types _ _ _ _ _ hw, Bool.and_eq_true] at h'
   exact ⟨hO.det_true (hO.wf_params_head hw ht) h'.1, hO.det_true (hO.wf_params_tail hw ht) h'.2⟩
 
 /-- A determined true typing of values determines that of the first and of the rest. -/
 theorem Oracle.Sound.det_have_types_cons {P : Program} {env : Env} {v : Value}
     {rest : List Value} {t : Ty} {ts : List Ty}
-    (h : O.Det (.have_types P env (v :: rest) (t :: ts)) true) :
-    O.Det (.has_type P env v t) true ∧ O.Det (.have_types P env rest ts) true := by
+    (h : O.Det (.have_types P lvl env (v :: rest) (t :: ts)) true) :
+    O.Det (.has_type P lvl env v t) true ∧ O.Det (.have_types P lvl env rest ts) true := by
   have hw := h.wf
-  have ht : O.have_types P env (v :: rest) (t :: ts) = true := hO.det h
+  have ht : O.have_types P lvl env (v :: rest) (t :: ts) = true := hO.det h
   have h' := ht
-  rw [hO.have_types _ _ _ _ hw, Bool.and_eq_true] at h'
+  rw [hO.have_types _ _ _ _ _ hw, Bool.and_eq_true] at h'
   exact ⟨hO.det_true (hO.wf_have_types_head hw ht) h'.1,
     hO.det_true (hO.wf_have_types_tail hw ht) h'.2⟩
 
@@ -988,31 +988,31 @@ end
 theorem Oracle.SoundOn.of_answer {W : Question → Prop} (hO : O.SoundRest)
     (h : ∀ q, W q → O.answer q = O.rhsWith O.answer q) : O.SoundOn W :=
   { hO with
-    has_type := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
-    invariant_holds := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
-    function_has_type := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
-    pi_has_type := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
-    function_terminates := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    pi_terminates := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    sigma_has_type := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
-    have_types := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    params_have_types := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    all_have_type := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    bag_has_type := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    map_has_type := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
-    prop_holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
-    prop_fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
-    fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
-    assumption_holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
-    assumption_fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
-    ext_equal := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
-    has_shape := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    function_has_shape := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
-    have_shapes := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    all_have_shape := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    bag_has_shape := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
-    map_has_shape := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e }
+    has_type := fun x0 xl x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    holds := fun x0 xl x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    invariant_holds := fun x0 xl x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
+    function_has_type := fun x0 xl x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
+    pi_has_type := fun x0 xl x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
+    function_terminates := fun x0 xl x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    pi_terminates := fun x0 xl x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    sigma_has_type := fun x0 xl x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
+    have_types := fun x0 xl x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    params_have_types := fun x0 xl x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    all_have_type := fun x0 xl x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    bag_has_type := fun x0 xl x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    map_has_type := fun x0 xl x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
+    prop_holds := fun x0 xl x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    prop_fails := fun x0 xl x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    fails := fun x0 xl x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    assumption_holds := fun x0 xl x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    assumption_fails := fun x0 xl x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    ext_equal := fun x0 xl x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    has_shape := fun x0 xl x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    function_has_shape := fun x0 xl x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
+    have_shapes := fun x0 xl x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    all_have_shape := fun x0 xl x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    bag_has_shape := fun x0 xl x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    map_has_shape := fun x0 xl x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e }
 
 /-! ## Oracles whose true answers are determined
 
@@ -1025,7 +1025,7 @@ determines as its definition does (`Oracle.TypingWF.sound`). -/
 
 /-- The questions of extensional equality. -/
 def Question.IsExt : Question → Prop
-  | .ext_equal _ _ _ => True
+  | .ext_equal _ lvl _ _ => True
   | _ => False
 
 /-- The oracle answers equivalent questions alike, as determination by answers that do so
@@ -1043,8 +1043,8 @@ theorem Oracle.TypingWF.wf {P : Program} (hT : O.TypingWF P) {q : Question}
   ⟨true, hT.true_detC q hq h⟩
 
 theorem Oracle.TypingWF.has_type {P : Program} (hT : O.TypingWF P) {Q : Program} {env : Env}
-    {v : Value} {T : Ty} (h : O.has_type Q env v T = true) : O.WFC (.has_type Q env v T) :=
-  hT.wf (q := .has_type Q env v T) h
+    {v : Value} {T : Ty} (h : O.has_type Q lvl env v T = true) : O.WFC (.has_type Q lvl env v T) :=
+  hT.wf (q := .has_type Q lvl env v T) h
 
 /-- Determination determines what such an oracle does. -/
 theorem Oracle.TypingWF.detC_of_det {P : Program} (hT : O.TypingWF P) {q : Question} {β : Bool}
@@ -1090,7 +1090,7 @@ theorem Oracle.TypingWF.det_of_rhs {P : Program} (hT : O.TypingWF P) (_hO : O.So
 /-! ## The definitions of the typing questions consult the answers only positively -/
 
 /-- Evaluation reads no answer to an extensional equality. -/
-theorem eval_with_ok_mono_nx {qa qa' : Question → Bool} {P : Program} {g : Bool}
+theorem eval_with_ok_mono_nx {qa qa' : Question → Bool} {P : Program} {g : Guard}
     (hm : ∀ q, ¬q.IsExt → qa q = true → qa' q = true) {n : Int} {env : Env} {e : Expr}
     {v : Value} (h : eval_with O qa P g n env e = .Ok v) : eval_with O qa' P g n env e = .Ok v := by
   classical
@@ -1107,7 +1107,7 @@ theorem eval_with_ok_mono_nx {qa qa' : Question → Bool} {P : Program} {g : Boo
 theorem Oracle.rhs_has_type_mono {qa qa' : Question → Bool}
     (hm : ∀ r, ¬r.IsExt → qa r = true → qa' r = true)
     {P : Program} {env : Env} {v : Value} {t : Ty}
-    (h : O.rhsWith qa (.has_type P env v t) = true) : O.rhsWith qa' (.has_type P env v t) = true := by
+    (h : O.rhsWith qa (.has_type P lvl env v t) = true) : O.rhsWith qa' (.has_type P lvl env v t) = true := by
   cases t <;> simp only [Oracle.rhsWith] at h ⊢ <;> (try exact h) <;> (repeat' split) <;>
     ((try simp only [Bool.and_eq_true, decide_eq_true_eq] at h)
      (try obtain ⟨⟨rfl, rfl⟩, h⟩ := h)
@@ -1117,7 +1117,7 @@ theorem Oracle.rhs_has_type_mono {qa qa' : Question → Bool}
 theorem Oracle.rhs_holds_mono {qa qa' : Question → Bool}
     (hm : ∀ r, ¬r.IsExt → qa r = true → qa' r = true)
     {P : Program} {env : Env} {p : Expr}
-    (h : O.rhsWith qa (.holds P env p) = true) : O.rhsWith qa' (.holds P env p) = true := by
+    (h : O.rhsWith qa (.holds P lvl env p) = true) : O.rhsWith qa' (.holds P lvl env p) = true := by
   simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true] at h ⊢
   obtain ⟨fuel, w, h1, h2⟩ := h
   refine ⟨fuel, w, eval_with_ok_mono_nx hm h1, ?_⟩
@@ -1126,9 +1126,9 @@ theorem Oracle.rhs_holds_mono {qa qa' : Question → Bool}
 theorem Oracle.rhs_list_mono {qa qa' : Question → Bool}
     (hm : ∀ r, ¬r.IsExt → qa r = true → qa' r = true)
     {q : Question}
-    (hq : (∃ P env vs ts, q = .have_types P env vs ts) ∨ (∃ P env vs ps, q = .params_have_types P env vs ps) ∨
-      (∃ P env vs t, q = .all_have_type P env vs t) ∨ (∃ P env xs t, q = .bag_has_type P env xs t) ∨
-      (∃ P env xs t u, q = .map_has_type P env xs t u))
+    (hq : (∃ P env vs ts, q = .have_types P lvl env vs ts) ∨ (∃ P env vs ps, q = .params_have_types P lvl env vs ps) ∨
+      (∃ P env vs t, q = .all_have_type P lvl env vs t) ∨ (∃ P env xs t, q = .bag_has_type P lvl env xs t) ∨
+      (∃ P env xs t u, q = .map_has_type P lvl env xs t u))
     (h : O.rhsWith qa q = true) : O.rhsWith qa' q = true := by
   rcases hq with ⟨P, env, vs, ts, rfl⟩ | ⟨P, env, vs, ts, rfl⟩ | ⟨P, env, vs, ts, rfl⟩ |
     ⟨P, env, vs, ts, rfl⟩ | ⟨P, env, vs, ts, u, rfl⟩ <;>
@@ -1143,42 +1143,42 @@ theorem Oracle.TypingWF.up_pos {P' : Program} (hT : O.TypingWF P') (hO : O.Sound
 
 theorem Oracle.TypingWF.has_type_up {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {v : Value} {t : Ty}
-    (h : O.rhsWith O.answer (.has_type P env v t) = true) : O.has_type P env v t = true :=
+    (h : O.rhsWith O.answer (.has_type P lvl env v t) = true) : O.has_type P lvl env v t = true :=
   hT.up_pos hO (fun _ _ hm => Oracle.rhs_has_type_mono hm) h
 
 theorem Oracle.TypingWF.holds_up {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {p : Expr}
-    (h : O.rhsWith O.answer (.holds P env p) = true) : O.holds P env p = true :=
+    (h : O.rhsWith O.answer (.holds P lvl env p) = true) : O.holds P lvl env p = true :=
   hT.up_pos hO (fun _ _ hm => Oracle.rhs_holds_mono hm) h
 
 theorem Oracle.TypingWF.have_types_up {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {vs : List Value} {ts : List Ty}
-    (h : O.rhsWith O.answer (.have_types P env vs ts) = true) : O.have_types P env vs ts = true :=
+    (h : O.rhsWith O.answer (.have_types P lvl env vs ts) = true) : O.have_types P lvl env vs ts = true :=
   hT.up_pos hO (fun _ _ hm => Oracle.rhs_list_mono hm (.inl ⟨_, _, _, _, rfl⟩)) h
 
 theorem Oracle.TypingWF.params_up {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {vs : List Value} {ps : List Param}
-    (h : O.rhsWith O.answer (.params_have_types P env vs ps) = true) :
-    O.params_have_types P env vs ps = true :=
+    (h : O.rhsWith O.answer (.params_have_types P lvl env vs ps) = true) :
+    O.params_have_types P lvl env vs ps = true :=
   hT.up_pos hO (fun _ _ hm => Oracle.rhs_list_mono hm (.inr (.inl ⟨_, _, _, _, rfl⟩))) h
 
 theorem Oracle.TypingWF.all_have_type_up {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {vs : List Value} {t : Ty}
-    (h : O.rhsWith O.answer (.all_have_type P env vs t) = true) :
-    O.all_have_type P env vs t = true :=
+    (h : O.rhsWith O.answer (.all_have_type P lvl env vs t) = true) :
+    O.all_have_type P lvl env vs t = true :=
   hT.up_pos hO (fun _ _ hm => Oracle.rhs_list_mono hm (.inr (.inr (.inl ⟨_, _, _, _, rfl⟩)))) h
 
 theorem Oracle.TypingWF.bag_has_type_up {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {xs : List BagEntry} {t : Ty}
-    (h : O.rhsWith O.answer (.bag_has_type P env xs t) = true) :
-    O.bag_has_type P env xs t = true :=
+    (h : O.rhsWith O.answer (.bag_has_type P lvl env xs t) = true) :
+    O.bag_has_type P lvl env xs t = true :=
   hT.up_pos hO (fun _ _ hm =>
     Oracle.rhs_list_mono hm (.inr (.inr (.inr (.inl ⟨_, _, _, _, rfl⟩))))) h
 
 theorem Oracle.TypingWF.map_has_type_up {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {xs : List MapEntry} {t u : Ty}
-    (h : O.rhsWith O.answer (.map_has_type P env xs t u) = true) :
-    O.map_has_type P env xs t u = true :=
+    (h : O.rhsWith O.answer (.map_has_type P lvl env xs t u) = true) :
+    O.map_has_type P lvl env xs t u = true :=
   hT.up_pos hO (fun _ _ hm =>
     Oracle.rhs_list_mono hm (.inr (.inr (.inr (.inr ⟨_, _, _, _, _, rfl⟩))))) h
 
@@ -1200,70 +1200,70 @@ macro "up_typing" : tactic => `(tactic| (
 theorem Oracle.TypingWF.up_params {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {vs : List Value} {ps : List Param}
     (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → (hx : ¬r.IsExt := by simp [Question.IsExt]) → qa r = true) →
-      O.rhsWith qa (.params_have_types P env vs ps) = true) :
-    O.params_have_types P env vs ps = true := hT.detC _ _ (hT.det_of_rhs hO h)
+      O.rhsWith qa (.params_have_types P lvl env vs ps) = true) :
+    O.params_have_types P lvl env vs ps = true := hT.detC _ _ (hT.det_of_rhs hO h)
 
 /-- Upward: a typing whose definition holds wherever the true answers do is true. -/
 theorem Oracle.TypingWF.up_has_type {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {v : Value} {T : Ty}
     (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → (hx : ¬r.IsExt := by simp [Question.IsExt]) → qa r = true) →
-      O.rhsWith qa (.has_type P env v T) = true) :
-    O.has_type P env v T = true := hT.detC _ _ (hT.det_of_rhs hO h)
+      O.rhsWith qa (.has_type P lvl env v T) = true) :
+    O.has_type P lvl env v T = true := hT.detC _ _ (hT.det_of_rhs hO h)
 
 theorem Oracle.TypingWF.det_has_type {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
-    {P : Program} {env : Env} {v : Value} {T : Ty} (h : O.has_type P env v T = true) :
-    O.DetC QEquiv.SQ (.has_type P env v T) true := hT.det hO h
+    {P : Program} {env : Env} {v : Value} {T : Ty} (h : O.has_type P lvl env v T = true) :
+    O.DetC QEquiv.SQ (.has_type P lvl env v T) true := hT.det hO h
 
 theorem Oracle.TypingWF.det_have_types {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {vs : List Value} {Ts : List Ty}
-    (h : O.have_types P env vs Ts = true) : O.DetC QEquiv.SQ (.have_types P env vs Ts) true :=
+    (h : O.have_types P lvl env vs Ts = true) : O.DetC QEquiv.SQ (.have_types P lvl env vs Ts) true :=
   hT.det hO h
 
 theorem Oracle.TypingWF.det_params {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {vs : List Value} {ps : List Param}
-    (h : O.params_have_types P env vs ps = true) :
-    O.DetC QEquiv.SQ (.params_have_types P env vs ps) true :=
+    (h : O.params_have_types P lvl env vs ps = true) :
+    O.DetC QEquiv.SQ (.params_have_types P lvl env vs ps) true :=
   hT.det hO h
 
 theorem Oracle.Sound.has_type_of_det (hO : O.Sound) {P : Program} {env : Env} {v : Value} {T : Ty}
-    {β : Bool} (h : O.Det (.has_type P env v T) β) : O.has_type P env v T = β := hO.det h
+    {β : Bool} (h : O.Det (.has_type P lvl env v T) β) : O.has_type P lvl env v T = β := hO.det h
 
 theorem Oracle.Sound.have_types_of_det (hO : O.Sound) {P : Program} {env : Env}
-    {vs : List Value} {Ts : List Ty} {β : Bool} (h : O.Det (.have_types P env vs Ts) β) :
-    O.have_types P env vs Ts = β := hO.det h
+    {vs : List Value} {Ts : List Ty} {β : Bool} (h : O.Det (.have_types P lvl env vs Ts) β) :
+    O.have_types P lvl env vs Ts = β := hO.det h
 
 theorem Oracle.Sound.params_of_det (hO : O.Sound) {P : Program} {env : Env}
-    {vs : List Value} {ps : List Param} {β : Bool} (h : O.Det (.params_have_types P env vs ps) β) :
-    O.params_have_types P env vs ps = β := hO.det h
+    {vs : List Value} {ps : List Param} {β : Bool} (h : O.Det (.params_have_types P lvl env vs ps) β) :
+    O.params_have_types P lvl env vs ps = β := hO.det h
 
 theorem Oracle.TypingWF.up_have_types {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {vs : List Value} {Ts : List Ty}
     (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → (hx : ¬r.IsExt := by simp [Question.IsExt]) → qa r = true) →
-      O.rhsWith qa (.have_types P env vs Ts) = true) :
-    O.have_types P env vs Ts = true := hT.detC _ _ (hT.det_of_rhs hO h)
+      O.rhsWith qa (.have_types P lvl env vs Ts) = true) :
+    O.have_types P lvl env vs Ts = true := hT.detC _ _ (hT.det_of_rhs hO h)
 
 theorem Oracle.TypingWF.up_all_have_type {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {vs : List Value} {t : Ty}
     (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → (hx : ¬r.IsExt := by simp [Question.IsExt]) → qa r = true) →
-      O.rhsWith qa (.all_have_type P env vs t) = true) :
-    O.all_have_type P env vs t = true := hT.detC _ _ (hT.det_of_rhs hO h)
+      O.rhsWith qa (.all_have_type P lvl env vs t) = true) :
+    O.all_have_type P lvl env vs t = true := hT.detC _ _ (hT.det_of_rhs hO h)
 
 theorem Oracle.TypingWF.up_map_has_type {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {es : List MapEntry} {t u : Ty}
     (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → (hx : ¬r.IsExt := by simp [Question.IsExt]) → qa r = true) →
-      O.rhsWith qa (.map_has_type P env es t u) = true) :
-    O.map_has_type P env es t u = true := hT.detC _ _ (hT.det_of_rhs hO h)
+      O.rhsWith qa (.map_has_type P lvl env es t u) = true) :
+    O.map_has_type P lvl env es t u = true := hT.detC _ _ (hT.det_of_rhs hO h)
 
 theorem Oracle.TypingWF.up_holds {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {p : Expr}
     (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → (hx : ¬r.IsExt := by simp [Question.IsExt]) → qa r = true) →
-      O.rhsWith qa (.holds P env p) = true) :
-    O.holds P env p = true := hT.detC _ _ (hT.det_of_rhs hO h)
+      O.rhsWith qa (.holds P lvl env p) = true) :
+    O.holds P lvl env p = true := hT.detC _ _ (hT.det_of_rhs hO h)
 
 /-- A predicate that evaluates to `true` holds. -/
 theorem Oracle.TypingWF.holds_of_eval_true {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {p : Expr} {fuel}
-    (h : eval O P true fuel env p = .Ok (.BoolV true)) : O.holds P env p = true :=
+    (h : eval O P (.Guarded lvl) fuel env p = .Ok (.BoolV true)) : O.holds P lvl env p = true :=
   hT.up_holds hO fun qa hqa => by
     simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true]
     exact ⟨fuel, .BoolV true, eval_with_ok_mono_nx (fun r hx hr => hqa r hr hx)
@@ -1271,37 +1271,37 @@ theorem Oracle.TypingWF.holds_of_eval_true {P' : Program} (hT : O.TypingWF P') (
       by simp [value_holds_with]⟩
 
 theorem Oracle.Sound.int_typed (hO : O.Sound) {P : Program} {env : Env} {i : Int} :
-    O.has_type P env (.IntV i) .IntegerType = true := hO.has_type_of_det Oracle.Det.int
+    O.has_type P lvl env (.IntV i) .IntegerType = true := hO.has_type_of_det Oracle.Det.int
 
 theorem Oracle.Sound.bool_typed (hO : O.Sound) {P : Program} {env : Env} {b : Bool} :
-    O.has_type P env (.BoolV b) .BooleanType = true := hO.has_type_of_det Oracle.Det.bool
+    O.has_type P lvl env (.BoolV b) .BooleanType = true := hO.has_type_of_det Oracle.Det.bool
 
 theorem Oracle.TypingWF.have_types_cons_up {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {v : Value} {rest : List Value} {t : Ty} {ts : List Ty}
-    (h1 : O.has_type P env v t = true) (h2 : O.have_types P env rest ts = true) :
-    O.have_types P env (v :: rest) (t :: ts) = true :=
+    (h1 : O.has_type P lvl env v t = true) (h2 : O.have_types P lvl env rest ts = true) :
+    O.have_types P lvl env (v :: rest) (t :: ts) = true :=
   hT.have_types_up hO (by
     simp only [Oracle.rhsWith, Oracle.answer, value_holds_with_answer, h1, h2, Bool.and_self])
 
 theorem Oracle.TypingWF.params_cons_up {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {v : Value} {rest : List Value} {x : Id} {t : Ty} {ps : List Param}
-    (h1 : O.has_type P env v t = true)
-    (h2 : O.params_have_types P (env_bind env x v) rest ps = true) :
-    O.params_have_types P env (v :: rest) (.Param x t :: ps) = true :=
+    (h1 : O.has_type P lvl env v t = true)
+    (h2 : O.params_have_types P lvl (env_bind env x v) rest ps = true) :
+    O.params_have_types P lvl env (v :: rest) (.Param x t :: ps) = true :=
   hT.params_up hO (by
     simp only [Oracle.rhsWith, Oracle.answer, value_holds_with_answer, h1, h2, Bool.and_self])
 
 theorem Oracle.TypingWF.refinement_up {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {v : Value} {x : Id} {u : Ty} {p : Expr}
-    (h1 : O.has_type P env v u = true) (h2 : O.holds P (env_bind env x v) p = true) :
-    O.has_type P env v (.RefinementType x u p) = true :=
+    (h1 : O.has_type P lvl env v u = true) (h2 : O.holds P lvl (env_bind env x v) p = true) :
+    O.has_type P lvl env v (.RefinementType x u p) = true :=
   hT.up_has_type hO fun qa hqa => by
-    simp only [Oracle.rhsWith, hqa (.has_type _ _ _ _) h1, hqa (.holds _ _ _) h2, Bool.and_self]
+    simp only [Oracle.rhsWith, hqa (.has_type _ lvl _ _ _) h1, hqa (.holds _ lvl _ _) h2, Bool.and_self]
 
 /-- The questions of assumptions. -/
 def Question.IsAsm : Question → Prop
-  | .assumption_holds _ _ _ => True
-  | .assumption_fails _ _ _ => True
+  | .assumption_holds _ lvl _ _ => True
+  | .assumption_fails _ lvl _ _ => True
   | _ => False
 
 /-- Equivalent questions are both questions of assumptions or neither. -/
@@ -1391,11 +1391,11 @@ namespace Inox.Semantics
 as many as the parameters. -/
 theorem Oracle.Sound.length_of_open {O : Oracle} (hO : O.Sound) {P : Program} {env : Env}
     {vs : List Value} {ps : List Param}
-    (h : O.WF (.params_have_types P env vs ps) → O.params_have_types P env vs ps = true) :
+    (h : O.WF (.params_have_types P lvl env vs ps) → O.params_have_types P lvl env vs ps = true) :
     vs.length = ps.length :=
   Classical.byContradiction fun hne => by
-    have hd := Oracle.det_pht_false_of_length (O := O) (P := P) (env := env) hne
+    have hd := Oracle.det_pht_false_of_length (O := O) (P := P) (lvl := lvl) (env := env) hne
     have := h hd.wf
-    rw [show O.params_have_types P env vs ps = false from hO.det hd] at this
+    rw [show O.params_have_types P lvl env vs ps = false from hO.det hd] at this
     cases this
 end Inox.Semantics

@@ -58,7 +58,7 @@ structure EqLaws (eqs : List Id) : Prop where
 end Laws
 
 section Equality
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 theorem eval_eq_refl (v : SmtValue) : __smtx_model_eval_eq v v = SmtValue.Boolean true := by
   cases v <;> simp [__smtx_model_eval_eq, native_veq]

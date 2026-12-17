@@ -65,7 +65,7 @@ def reachedIStats (r : TermSteps) : Nat × Nat :=
 
 section Sound
 variable [FunTyping] [FunCodes]
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 /-- The paths of the intended model have their meanings in the intended models of the clauses of
 the steps. -/

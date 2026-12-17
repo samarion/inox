@@ -30,7 +30,7 @@ variable [FunTyping] [FunCodes]
 
 section Total
 
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 theorem noRealB_sound {T : Ty} (h : noRealB T = true) : NoReal T := by
   cases T <;> simp_all [noRealB, NoReal]
@@ -979,7 +979,7 @@ theorem invRef_key (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : Dat
     {env : Env} {M : SmtModel} (hE : EnvTy D Γ env) (hV : VarsOk D Γ env M)
     (hTy : ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
       lookup_var (env_vars env) x = .Ok w ∧
-        O.DetC QEquiv.SQ (.has_type (programWithR D R eqs extra fe) env w A) true)
+        O.DetC QEquiv.SQ (.has_type (programWithR D R eqs extra fe) lvl env w A) true)
     {Teqs : List Equation} (hEq : ∀ e ∈ Teqs, EqBody G (programWithR D R eqs extra fe) D S e)
     (hC : ∀ m, CallsOk G O (programWithR D R eqs extra fe) D S m M)
     {s : native_String} {dd : SmtDatatypeDecl} {d : Data} {i j : Nat} {t : SmtTerm}
@@ -1003,12 +1003,12 @@ theorem invRef_key (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : Dat
   unfold refineTy at h3
   rw [hR] at h3
   simp only at h3
-  have h3e : O.has_type _ _ _ _ = true := hTW.detC _ _ h3
+  have h3e : O.has_type _ lvl _ _ _ = true := hTW.detC _ _ h3
   have hwh := hTW.wf_refinement_holds hO h3e
-  rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) h3e)] at h3e
+  rw [(hTW.so hO).has_type _ lvl _ _ _ (hTW.wf (q := .has_type _ lvl _ _ _) h3e)] at h3e
   simp only [Bool.and_eq_true] at h3e
   have h3h := h3e.2
-  rw [(hTW.so hO).holds _ _ _ hwh] at h3h
+  rw [(hTW.so hO).holds _ lvl _ _ hwh] at h3h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h3h
   obtain ⟨fuel, w, hfuel, hwh⟩ := h3h
   -- the function of the refinement
@@ -1066,7 +1066,7 @@ theorem fieldRefClause_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hV : VarsOk D Γ env M)
     (hTy : ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
       lookup_var (env_vars env) x = .Ok w ∧
-        O.DetC QEquiv.SQ (.has_type (programWithR D R eqs extra fe) env w A) true)
+        O.DetC QEquiv.SQ (.has_type (programWithR D R eqs extra fe) lvl env w A) true)
     {Teqs : List Equation} (hEq : ∀ e ∈ Teqs, EqBody G (programWithR D R eqs extra fe) D S e)
     (hC : ∀ m, CallsOk G O (programWithR D R eqs extra fe) D S m M)
     {u φ : SmtTerm} (h : fieldRefClause D S (totalFns D Teqs) Γ R u = some φ) :

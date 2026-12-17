@@ -16,7 +16,7 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Classes
 
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 theorem ibVarTy_map {f : Id × Id → Ty} : ∀ {as : List (Id × Id)} {x : Id} {T : Ty},
     ibVarTy (as.map fun p => (p.1, f p)) x = some T → ∃ p ∈ as, p.1 = x ∧ f p = T
@@ -45,7 +45,7 @@ integers and Booleans to integers or Booleans, the first of `ABase` and the seco
 def ExtCap (O : Oracle) (P : Program) (τ : Id → Ty) (u d : Value) (x : Id) : Prop :=
   (τ x = .IntegerType ∧ u = d) ∨ ∃ Ts U, τ x = .FunctionType Ts U ∧ intOrBool U = true ∧
     ABase O P Ts u ∧
-    (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n u xs = .Ok r → IBV U r) ∧
+    (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P (.Guarded lvl) n u xs = .Ok r → IBV U r) ∧
     lamCode O P d = lamCode O P u
 
 /-- The environment that a term captures from the second bindings of `ExtCap` of the variables
@@ -64,7 +64,7 @@ theorem ext_env_rel (hO : O.Sound) (hX : IsExt P) {τ : Id → Ty} {as : List (I
     exact ⟨hT, hl p hp⟩
   have fnOf : ∀ {x Ts U u d}, τ x = .FunctionType Ts U → ExtCap O P τ u d x →
       ABase O P Ts u ∧
-      (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n u xs = .Ok r → IBV U r) ∧
+      (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P (.Guarded lvl) n u xs = .Ok r → IBV U r) ∧
       lamCode O P d = lamCode O P u := by
     intro x Ts U u d hT hc
     rcases hc with ⟨hi, -⟩ | ⟨Ts', U', hT', -, hA, hF, hc⟩

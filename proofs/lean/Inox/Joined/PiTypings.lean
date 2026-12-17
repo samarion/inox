@@ -71,7 +71,7 @@ def litCmp (a : Id) (n : Int) : Expr → Bool
 
 theorem litCmp_eval {O : Oracle} {P : Program} {a : Id} {n : Int} {q : Expr}
     (h : litCmp a n q = true) (fuel : Int) (tys : List TypeBinding) (vars : List Binding) :
-    eval O P true fuel (.Env tys (.Binding a (.IntV n) :: vars)) q = .Ok (.BoolV true) := by
+    eval O P (.Guarded lvl) fuel (.Env tys (.Binding a (.IntV n) :: vars)) q = .Ok (.BoolV true) := by
   unfold litCmp at h
   split at h <;> simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Bool.false_eq_true] at h
   all_goals
@@ -145,9 +145,9 @@ theorem implies_of_true {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : 
 of its parameter, a value that satisfies the predicate of the refinement. -/
 theorem fn_ref_holds {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingWF Ps)
     {env : Env} {f a res : Value} {A U : Ty} {r : Id} {p : Expr} {fuel : Int}
-    (hT : O.has_type Ps env f (.FunctionType [A] (.RefinementType r U p)) = true)
-    (hA : O.has_type Ps env a A = true) (ha : apply O Ps true fuel f [a] = .Ok res) :
-    O.holds Ps (env_bind env r res) p = true := by
+    (hT : O.has_type Ps lvl env f (.FunctionType [A] (.RefinementType r U p)) = true)
+    (hA : O.has_type Ps lvl env a A = true) (ha : apply O Ps (.Guarded lvl) fuel f [a] = .Ok res) :
+    O.holds Ps lvl (env_bind env r res) p = true := by
   (rw [(hTW.so hO).has_type] at hT <;> try twf)
   cases f with
   | ClosureV ps b e =>
@@ -155,7 +155,7 @@ theorem fn_ref_holds {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingW
     obtain ⟨⟨-, hf⟩, -⟩ := hT
     (rw [(hTW.so hO).function_has_type] at hf <;> try twf)
     simp only [decide_eq_true_eq] at hf
-    have hAs : O.have_types Ps env [a] [A] = true :=
+    have hAs : O.have_types Ps lvl env [a] [A] = true :=
       hTW.have_types_cons_up hO hA (hO.have_types_of_det Oracle.Det.have_types_nil)
     have := hf [a] fuel res
     simp only [ha, hAs, decide_true, Bool.not_true, Bool.false_or,
@@ -172,9 +172,9 @@ parameter is the argument. -/
 theorem pi_ref_holds {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingWF Ps)
     {tys : List TypeBinding} {vars : List Binding} {f a res : Value} {A U : Ty} {y r : Id}
     {p : Expr} {fuel : Int}
-    (hT : O.has_type Ps (.Env tys vars) f (.PiType [.Param y A] (.RefinementType r U p)) = true)
-    (hA : O.has_type Ps (.Env tys vars) a A = true) (ha : apply O Ps true fuel f [a] = .Ok res) :
-    O.holds Ps (.Env tys (.Binding r res :: .Binding y a :: vars)) p = true := by
+    (hT : O.has_type Ps lvl (.Env tys vars) f (.PiType [.Param y A] (.RefinementType r U p)) = true)
+    (hA : O.has_type Ps lvl (.Env tys vars) a A = true) (ha : apply O Ps (.Guarded lvl) fuel f [a] = .Ok res) :
+    O.holds Ps lvl (.Env tys (.Binding r res :: .Binding y a :: vars)) p = true := by
   (rw [(hTW.so hO).has_type] at hT <;> try twf)
   cases f with
   | ClosureV ps b e =>
@@ -182,7 +182,7 @@ theorem pi_ref_holds {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingW
     obtain ⟨⟨-, hf⟩, -⟩ := hT
     (rw [(hTW.so hO).pi_has_type] at hf <;> try twf)
     simp only [decide_eq_true_eq] at hf
-    have hAs : O.params_have_types Ps (.Env tys vars) [a] [.Param y A] = true :=
+    have hAs : O.params_have_types Ps lvl (.Env tys vars) [a] [.Param y A] = true :=
       hTW.params_cons_up hO hA (hO.params_of_det Oracle.Det.params_nil)
     have hbs : bind_all (param_ids [.Param y A]) [a] = .Ok [.Binding y a] := by
       simp [param_ids, bind_all]
@@ -206,12 +206,12 @@ theorem piExpr_holds (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S
     {T A U : Ty} {a? : Option Id} {r : Id} {p : Expr} {n fuel : Int} {r0 : Value}
     (hpr : piRef T = some (a?, A, r, U, p)) (hsc : inScope (r :: a?.toList) p = true)
     (hheld : heldE S.held p = true) (hax : a? ≠ some x)
-    (hT : O.has_type Ps (.Env tys vars) v T = true)
-    (hA : O.has_type Ps (.Env tys vars) (.IntV n) A = true)
+    (hT : O.has_type Ps lvl (.Env tys vars) v T = true)
+    (hA : O.has_type Ps lvl (.Env tys vars) (.IntV n) A = true)
     (ha : feval noGraph O Ps fuel (.Env tys (.Binding x v :: vars))
       (.Application (.Variable x) [.IntegerLiteral n]) = .Ok r0) :
     ∃ f0 w0, feval noGraph O Ps f0 (.Env tys (.Binding x v :: vars)) (piExpr x a? r p n) =
-      .Ok w0 ∧ value_holds O Ps w0 = true := by
+      .Ok w0 ∧ value_holds O Ps lvl w0 = true := by
   have hx : lookup_var (env_vars (.Env tys (.Binding x v :: vars))) x = .Ok v := by
     simp [env_vars, lookup_var]
   have haF := (Inox.FMono.feval_mono_all hO (le_max_left fuel 0) _ _).ok ha
@@ -222,10 +222,10 @@ theorem piExpr_holds (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S
   | none =>
     have hT' := piRef_none hpr; subst hT'
     have hh := fn_ref_holds hO hTW hT hA happ
-    (rw [(hTW.so hO).holds _ _ _ (hTW.wf hh)] at hh)
+    (rw [(hTW.so hO).holds _ lvl _ _ (hTW.wf hh)] at hh)
     simp only [decide_eq_true_eq, Bool.and_eq_true] at hh
     obtain ⟨f0, w0, hf0, hw0⟩ := hh
-    have hf1 : eval O Ps true f0 (.Env tys (.Binding r r0 :: .Binding x v :: vars)) p = .Ok w0 := by
+    have hf1 : eval O Ps (.Guarded lvl) f0 (.Env tys (.Binding r r0 :: .Binding x v :: vars)) p = .Ok w0 := by
       refine (Inox.Scoped.eval_scoped hO hsc (fun y hy => ?_) w0).1
         (by simpa [env_bind] using hf0)
       simp only [Option.toList, List.mem_singleton] at hy
@@ -241,10 +241,10 @@ theorem piExpr_holds (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S
     have hax' : a ≠ x := fun h => hax (by rw [h])
     have hT' := piRef_some hpr; subst hT'
     have hh := pi_ref_holds hO hTW hT hA happ
-    (rw [(hTW.so hO).holds _ _ _ (hTW.wf hh)] at hh)
+    (rw [(hTW.so hO).holds _ lvl _ _ (hTW.wf hh)] at hh)
     simp only [decide_eq_true_eq, Bool.and_eq_true] at hh
     obtain ⟨f0, w0, hf0, hw0⟩ := hh
-    have hf1 : eval O Ps true f0
+    have hf1 : eval O Ps (.Guarded lvl) f0
         (.Env tys (.Binding r r0 :: .Binding a (.IntV n) :: .Binding x v :: vars)) p = .Ok w0 := by
       refine (Inox.Scoped.eval_scoped hO hsc (fun y hy => ?_) w0).1 hf0
       simp only [Option.toList, List.mem_cons, List.not_mem_nil, or_false] at hy
@@ -274,7 +274,7 @@ theorem piTyp_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S.
       (∀ a b, w ≠ .PropV a b) ∧ ∀ β, w = .BoolV β →
         ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' t = .Ok (.BoolV β))
     {T : Ty} {n : Int} {τ : Expr} {fuel : Int} {r0 : Value}
-    (hT : O.has_type Ps (.Env tys vars) v T = true) (hc : piTypCheck S Γx x T n τ = true)
+    (hT : O.has_type Ps lvl (.Env tys vars) v T = true) (hc : piTypCheck S Γx x T n τ = true)
     (ha : feval noGraph O Ps fuel (.Env tys (.Binding x v :: vars))
       (.Application (.Variable x) [.IntegerLiteral n]) = .Ok r0) :
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' τ = .Ok (.BoolV true) := by
@@ -291,7 +291,7 @@ theorem piTyp_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S.
     · next a' q τq τp =>
       simp only [Bool.and_eq_true] at hc
       obtain ⟨⟨hlit, hcq⟩, hcp⟩ := hc
-      have hq0 : O.holds Ps (env_bind (.Env tys vars) a' (.IntV n)) q = true :=
+      have hq0 : O.holds Ps lvl (env_bind (.Env tys vars) a' (.IntV n)) q = true :=
         hTW.holds_of_eval_true hO (fuel := 0) (litCmp_eval hlit 0 tys vars)
       obtain ⟨f0, w0, hf0, hw0⟩ := hp (hTW.refinement_up hO hO.int_typed hq0)
       have h1 := hL _ _ _ _ hcp hf0
@@ -314,7 +314,7 @@ theorem piPair_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S
       (∀ a b, w ≠ .PropV a b) ∧ ∀ β, w = .BoolV β →
         ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' t = .Ok (.BoolV β))
     {T : Ty} {c b : Expr} {fuel : Int} {β : Bool}
-    (hT : O.has_type Ps (.Env tys vars) v T = true) (hc : piPairCheck S Γx x T c b = true)
+    (hT : O.has_type Ps lvl (.Env tys vars) v T = true) (hc : piPairCheck S Γx x T c b = true)
     (he : feval noGraph O Ps fuel (.Env tys (.Binding x v :: vars)) c = .Ok (.BoolV β)) :
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' b = .Ok (.BoolV β) := by
   unfold piPairCheck at hc

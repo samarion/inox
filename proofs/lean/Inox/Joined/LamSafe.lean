@@ -18,22 +18,22 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Classes Inox.Equivalent
 
 
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 /-- Values that Inox types at integer and Boolean types are integers and Booleans. -/
 theorem ibv_of_have_types (hO : O.Sound) (env : Env) : ∀ {xs : List Value} {As : List Ty},
-    (∀ T ∈ As, intOrBool T = true) → O.have_types P env xs As = true → List.Forall₂ IBV As xs
+    (∀ T ∈ As, intOrBool T = true) → O.have_types P lvl env xs As = true → List.Forall₂ IBV As xs
   | [], [], _, _ => .nil
-  | [], _ :: _, _, h => by rw [hO.have_types _ _ _ _ (by wf_leaf)] at h; cases h
-  | _ :: _, [], _, h => by rw [hO.have_types _ _ _ _ (by wf_leaf)] at h; cases h
+  | [], _ :: _, _, h => by rw [hO.have_types _ _ _ _ _ (by wf_leaf)] at h; cases h
+  | _ :: _, [], _, h => by rw [hO.have_types _ _ _ _ _ (by wf_leaf)] at h; cases h
   | x :: xs, T :: As, hA, h => by
-    rw [hO.have_types _ _ _ _ (have_types_base_wf hO env (intOrBool_base hA))] at h
+    rw [hO.have_types _ _ _ _ _ (have_types_base_wf hO env (intOrBool_base hA))] at h
     simp only [Bool.and_eq_true] at h
     have hT := hA T List.mem_cons_self
     refine .cons ?_ (ibv_of_have_types hO env (fun U hU => hA U (List.mem_cons_of_mem _ hU)) h.2)
     have h1 := h.1
     cases T <;> simp [intOrBool] at hT <;>
-      (rw [hO.has_type _ _ _ _ (by wf_leaf)] at h1; cases x <;> simp_all [IBV])
+      (rw [hO.has_type _ _ _ _ _ (by wf_leaf)] at h1; cases x <;> simp_all [IBV])
 
 /-- A type whose erasure is an integer or a Boolean type is one, without its refinements. -/
 theorem baseTy_of_erase : ∀ {T : Ty}, intOrBool (erase T) = true → baseTy T = erase T
@@ -105,7 +105,7 @@ theorem same_ptypes (hO : O.Sound) {As : List Ty} (hAs : ∀ T ∈ As, BaseTy T)
 types give scalars is of `SafeClass`. -/
 theorem safeClass_of_scalar (hO : O.Sound) (hR : O.Respects) {v : Value} {As : List Ty}
     (hA : ∀ T ∈ As, intOrBool T = true) (hp : ptypes O v = some As)
-    (hs : ∀ n xs r, O.have_types P noEnv xs As = true → apply O P true n v xs = .Ok r →
+    (hs : ∀ n xs r, O.have_types P lvl noEnv xs As = true → apply O P (.Guarded lvl) n v xs = .Ok r →
       scalar r = true) : SafeClass O P v := by
   refine ⟨As, hA, hp, fun w hw => ⟨(same_ptypes hO (intOrBool_base hA) hw).1 hp,
     fun xs hxs r => ⟨fun ⟨n, h⟩ => ⟨n, ?_⟩, fun ⟨n, h⟩ => ⟨n, ?_⟩⟩⟩⟩

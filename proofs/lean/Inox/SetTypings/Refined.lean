@@ -129,13 +129,13 @@ theorem mirror_bind {env : Env} {ρ : List (Id × Value)} {Δ : List Id} {y : Id
     exact this
 
 section
-variable {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+variable {O : Oracle} (hO : O.Sound) {P : Program} {lvl : Int} (hTW : O.TypingWF P)
 include hO hTW
 
 mutual
 /-- The refinements of a type of `refScoped` that Inox gives a value hold of it. -/
 theorem refOk_of_has_type : ∀ (T : Ty) {Δ : List Id} {env : Env} {ρ : List (Id × Value)}
-    {v : Value}, refScoped Δ T = true → Mirror env ρ Δ → O.has_type P env v T = true →
+    {v : Value}, refScoped Δ T = true → Mirror env ρ Δ → O.has_type P lvl env v T = true →
     RefOk ρ T v
   | .IntegerType, _, _, _, v, _, _, h => by
     (rw [(hTW.so hO).has_type] at h <;> try twf)
@@ -190,7 +190,7 @@ termination_by T _ _ _ _ _ _ _ => sizeOf T
 /-- `refOk_of_has_type` of each value. -/
 theorem refOkL_of_have_types : ∀ (Ts : List Ty) {Δ : List Id} {env : Env}
     {ρ : List (Id × Value)} {vs : List Value}, refScopedL Δ Ts = true → Mirror env ρ Δ →
-    O.have_types P env vs Ts = true → RefOkL ρ Ts vs
+    O.have_types P lvl env vs Ts = true → RefOkL ρ Ts vs
   | [], _, _, _, vs, _, _, h => by
     (rw [(hTW.so hO).have_types] at h <;> try twf)
     cases vs with
@@ -209,7 +209,7 @@ termination_by Ts _ _ _ _ _ _ _ => sizeOf Ts
 /-- `refOk_of_has_type` of the components of a dependent tuple. -/
 theorem refOkP_of_sigma : ∀ (ps : List Param) (U : Ty) {Δ : List Id} {env : Env}
     {ρ : List (Id × Value)} {vs : List Value}, refScopedP Δ ps U = true → Mirror env ρ Δ →
-    O.sigma_has_type P env vs ps U = true → RefOkP ρ ps U vs
+    O.sigma_has_type P lvl env vs ps U = true → RefOkP ρ ps U vs
   | [], U, _, _, _, vs, hs, hm, h => by
     simp only [refScopedP] at hs
     (rw [(hTW.so hO).sigma_has_type] at h <;> try twf)

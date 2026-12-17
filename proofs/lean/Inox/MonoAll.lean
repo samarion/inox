@@ -17,7 +17,7 @@ namespace Inox.Bridge
 open Inox.Semantics
 
 section
-variable {O : Oracle} {P : Program} {g : Bool} {n m : Int}
+variable {O : Oracle} {P : Program} {lvl : Int} {g : Guard} {n m : Int}
 
 theorem le_int {env : Env} {e : Expr} (h : Le (eval O P g n env e) (eval O P g m env e)) :
     Le (eval_int O P g n env e) (eval_int O P g m env e) := by

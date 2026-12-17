@@ -76,7 +76,7 @@ variables, and the same types. -/
 theorem eval_agree {O : Oracle} {P : Program} {fuel : Int} {xs : List Id} {env1 env2 : Env}
     (h : ∀ x ∈ xs, lookup_var (env_vars env1) x = lookup_var (env_vars env2) x)
     (ht : env_types env1 = env_types env2) :
-    ∀ e, pureIn xs e = true → eval O P true fuel env1 e = eval O P true fuel env2 e := by
+    ∀ e, pureIn xs e = true → eval O P (.Guarded lvl) fuel env1 e = eval O P (.Guarded lvl) fuel env2 e := by
   intro e
   induction hn : sizeOf e using Nat.strongRecOn generalizing e with
   | _ n ih =>
@@ -117,7 +117,7 @@ theorem eval_agree {O : Oracle} {P : Program} {fuel : Int} {xs : List Id} {env1 
 theorem eval_with_agree {O : Oracle} {qa : Question → Bool} {P : Program} {fuel : Int} {xs : List Id} {env1 env2 : Env}
     (h : ∀ x ∈ xs, lookup_var (env_vars env1) x = lookup_var (env_vars env2) x)
     (ht : env_types env1 = env_types env2) :
-    ∀ e, pureIn xs e = true → eval_with O qa P true fuel env1 e = eval_with O qa P true fuel env2 e := by
+    ∀ e, pureIn xs e = true → eval_with O qa P (.Guarded lvl) fuel env1 e = eval_with O qa P (.Guarded lvl) fuel env2 e := by
   intro e
   induction hn : sizeOf e using Nat.strongRecOn generalizing e with
   | _ n ih =>
@@ -276,23 +276,23 @@ def mvEnv (E : List Binding) : Env → Env
 
 /-- The question in the environment without the bindings of `E`. -/
 def mvQ (E : List Binding) : Question → Question
-  | .has_type P env v T => .has_type P (mvEnv E env) v T
-  | .holds P env p => .holds P (mvEnv E env) p
-  | .have_types P env vs Ts => .have_types P (mvEnv E env) vs Ts
-  | .params_have_types P env vs ps => .params_have_types P (mvEnv E env) vs ps
-  | .function_has_type P env f Ts U => .function_has_type P (mvEnv E env) f Ts U
-  | .function_terminates P env f Ts => .function_terminates P (mvEnv E env) f Ts
-  | .pi_has_type P env f ps U => .pi_has_type P (mvEnv E env) f ps U
-  | .pi_terminates P env f ps => .pi_terminates P (mvEnv E env) f ps
-  | .all_have_type P env vs T => .all_have_type P (mvEnv E env) vs T
-  | .bag_has_type P env xs T => .bag_has_type P (mvEnv E env) xs T
-  | .map_has_type P env xs T U => .map_has_type P (mvEnv E env) xs T U
-  | .has_shape P env v T => .has_shape P (mvEnv E env) v T
-  | .function_has_shape P env f Ts U => .function_has_shape P (mvEnv E env) f Ts U
-  | .have_shapes P env vs Ts => .have_shapes P (mvEnv E env) vs Ts
-  | .all_have_shape P env vs T => .all_have_shape P (mvEnv E env) vs T
-  | .bag_has_shape P env xs T => .bag_has_shape P (mvEnv E env) xs T
-  | .map_has_shape P env xs T U => .map_has_shape P (mvEnv E env) xs T U
+  | .has_type P lvl env v T => .has_type P lvl (mvEnv E env) v T
+  | .holds P lvl env p => .holds P lvl (mvEnv E env) p
+  | .have_types P lvl env vs Ts => .have_types P lvl (mvEnv E env) vs Ts
+  | .params_have_types P lvl env vs ps => .params_have_types P lvl (mvEnv E env) vs ps
+  | .function_has_type P lvl env f Ts U => .function_has_type P lvl (mvEnv E env) f Ts U
+  | .function_terminates P lvl env f Ts => .function_terminates P lvl (mvEnv E env) f Ts
+  | .pi_has_type P lvl env f ps U => .pi_has_type P lvl (mvEnv E env) f ps U
+  | .pi_terminates P lvl env f ps => .pi_terminates P lvl (mvEnv E env) f ps
+  | .all_have_type P lvl env vs T => .all_have_type P lvl (mvEnv E env) vs T
+  | .bag_has_type P lvl env xs T => .bag_has_type P lvl (mvEnv E env) xs T
+  | .map_has_type P lvl env xs T U => .map_has_type P lvl (mvEnv E env) xs T U
+  | .has_shape P lvl env v T => .has_shape P lvl (mvEnv E env) v T
+  | .function_has_shape P lvl env f Ts U => .function_has_shape P lvl (mvEnv E env) f Ts U
+  | .have_shapes P lvl env vs Ts => .have_shapes P lvl (mvEnv E env) vs Ts
+  | .all_have_shape P lvl env vs T => .all_have_shape P lvl (mvEnv E env) vs T
+  | .bag_has_shape P lvl env xs T => .bag_has_shape P lvl (mvEnv E env) xs T
+  | .map_has_shape P lvl env xs T U => .map_has_shape P lvl (mvEnv E env) xs T U
   | q => q
 
 /-- The environment is that of the variables `pre ++ E`, without types, where `pre` binds `xs`. -/
@@ -301,23 +301,23 @@ def Here (E : List Binding) (env : Env) (xs : List Id) : Prop :=
 
 /-- The questions at closed types, or of pure predicates, in environments `pre ++ E`. -/
 def CQ (E : List Binding) : Question → Prop
-  | .has_type _ env _ T => ∃ xs, Here E env xs ∧ Cl xs T
-  | .holds _ env p => ∃ xs, Here E env xs ∧ pureIn xs p = true
-  | .have_types _ env _ Ts => ∃ xs, Here E env xs ∧ ∀ T ∈ Ts, Cl xs T
-  | .params_have_types _ env _ ps => ∃ xs U, Here E env xs ∧ Cl xs (.PiType ps U)
-  | .function_has_type _ env _ Ts U => ∃ xs, Here E env xs ∧ Cl xs (.FunctionType Ts U)
-  | .function_terminates _ env _ Ts => ∃ xs, Here E env xs ∧ ∀ T ∈ Ts, Cl xs T
-  | .pi_has_type _ env _ ps U => ∃ xs, Here E env xs ∧ Cl xs (.PiType ps U)
-  | .pi_terminates _ env _ ps => ∃ xs U, Here E env xs ∧ Cl xs (.PiType ps U)
-  | .all_have_type _ env _ T => ∃ xs, Here E env xs ∧ Cl xs T
-  | .bag_has_type _ env _ T => ∃ xs, Here E env xs ∧ Cl xs T
-  | .map_has_type _ env _ T U => ∃ xs, Here E env xs ∧ Cl xs T ∧ Cl xs U
-  | .has_shape _ env _ _ => Here E env []
-  | .function_has_shape _ env _ _ _ => Here E env []
-  | .have_shapes _ env _ _ => Here E env []
-  | .all_have_shape _ env _ _ => Here E env []
-  | .bag_has_shape _ env _ _ => Here E env []
-  | .map_has_shape _ env _ _ _ => Here E env []
+  | .has_type _ lvl env _ T => ∃ xs, Here E env xs ∧ Cl xs T
+  | .holds _ lvl env p => ∃ xs, Here E env xs ∧ pureIn xs p = true
+  | .have_types _ lvl env _ Ts => ∃ xs, Here E env xs ∧ ∀ T ∈ Ts, Cl xs T
+  | .params_have_types _ lvl env _ ps => ∃ xs U, Here E env xs ∧ Cl xs (.PiType ps U)
+  | .function_has_type _ lvl env _ Ts U => ∃ xs, Here E env xs ∧ Cl xs (.FunctionType Ts U)
+  | .function_terminates _ lvl env _ Ts => ∃ xs, Here E env xs ∧ ∀ T ∈ Ts, Cl xs T
+  | .pi_has_type _ lvl env _ ps U => ∃ xs, Here E env xs ∧ Cl xs (.PiType ps U)
+  | .pi_terminates _ lvl env _ ps => ∃ xs U, Here E env xs ∧ Cl xs (.PiType ps U)
+  | .all_have_type _ lvl env _ T => ∃ xs, Here E env xs ∧ Cl xs T
+  | .bag_has_type _ lvl env _ T => ∃ xs, Here E env xs ∧ Cl xs T
+  | .map_has_type _ lvl env _ T U => ∃ xs, Here E env xs ∧ Cl xs T ∧ Cl xs U
+  | .has_shape _ lvl env _ _ => Here E env []
+  | .function_has_shape _ lvl env _ _ _ => Here E env []
+  | .have_shapes _ lvl env _ _ => Here E env []
+  | .all_have_shape _ lvl env _ _ => Here E env []
+  | .bag_has_shape _ lvl env _ _ => Here E env []
+  | .map_has_shape _ lvl env _ _ _ => Here E env []
   | _ => False
 
 /-- Moves the questions of `CQ` to the environments without the bindings of `E`. -/
@@ -335,22 +335,22 @@ theorem agree_fE {E : List Binding} (qa : Question → Bool) : AgreeGuard (fun r
   ⟨fun _ _ _ => by show qa (fE E _) = _; rw [fE_not (by simp [CQ])],
     fun _ _ _ => by show qa (fE E _) = _; rw [fE_not (by simp [CQ])]⟩
 
-theorem eval_with_fE {O : Oracle} {E : List Binding} (qa : Question → Bool) {P : Program} {g : Bool}
+theorem eval_with_fE {O : Oracle} {E : List Binding} (qa : Question → Bool) {P : Program} {g : Guard}
     (n : Int) (env : Env) (e : Expr) :
     eval_with O (fun r => qa (fE E r)) P g n env e = eval_with O qa P g n env e :=
   eval_with_congr (fun _ => agree_fE qa) n env e
 
-theorem eval_with_fE' {O : Oracle} {E : List Binding} (qa : Question → Bool) {P : Program} {g : Bool}
+theorem eval_with_fE' {O : Oracle} {E : List Binding} (qa : Question → Bool) {P : Program} {g : Guard}
     (n : Int) (env : Env) (e : Expr) :
     eval_with O (qa ∘ fE E) P g n env e = eval_with O qa P g n env e :=
   eval_with_fE qa n env e
 
-theorem apply_with_fE {O : Oracle} {E : List Binding} (qa : Question → Bool) {P : Program} {g : Bool}
+theorem apply_with_fE {O : Oracle} {E : List Binding} (qa : Question → Bool) {P : Program} {g : Guard}
     (n : Int) (f : Value) (vs : List Value) :
     apply_with O (fun r => qa (fE E r)) P g n f vs = apply_with O qa P g n f vs :=
   apply_with_congr' (fun _ => agree_fE qa) n f vs
 
-theorem apply_with_fE' {O : Oracle} {E : List Binding} (qa : Question → Bool) {P : Program} {g : Bool}
+theorem apply_with_fE' {O : Oracle} {E : List Binding} (qa : Question → Bool) {P : Program} {g : Guard}
     (n : Int) (f : Value) (vs : List Value) :
     apply_with O (qa ∘ fE E) P g n f vs = apply_with O qa P g n f vs :=
   apply_with_fE qa n f vs
@@ -478,58 +478,58 @@ theorem append_env_eq : ∀ (bs vs : List Binding), append_env bs vs = bs ++ vs
 /-! ## The questions consulted by the definitions of questions of `CQ` -/
 
 section
-variable {E : List Binding} {P : Program} {pre : List Binding} {xs : List Id}
+variable {E : List Binding} {P : Program} {lvl : Int} {pre : List Binding} {xs : List Id}
   (hx : ∀ x ∈ xs, x ∈ bIds pre)
 include hx
 
 theorem here : Here E (.Env [] (pre ++ E)) xs := ⟨pre, rfl, hx⟩
 
 theorem fE_has_type {T : Ty} (hT : Cl xs T) (v : Value) :
-    fE E (.has_type P (.Env [] (pre ++ E)) v T) = .has_type P (.Env [] pre) v T := by
-  rw [fE_of (show CQ E (.has_type P (.Env [] (pre ++ E)) v T) from ⟨xs, here hx, hT⟩)]; simp [mvQ, mvEnv, dropE_append]
+    fE E (.has_type P lvl (.Env [] (pre ++ E)) v T) = .has_type P lvl (.Env [] pre) v T := by
+  rw [fE_of (show CQ E (.has_type P lvl (.Env [] (pre ++ E)) v T) from ⟨xs, here hx, hT⟩)]; simp [mvQ, mvEnv, dropE_append]
 
 theorem fE_have_types {Ts : List Ty} (hT : ∀ T ∈ Ts, Cl xs T) (vs : List Value) :
-    fE E (.have_types P (.Env [] (pre ++ E)) vs Ts) = .have_types P (.Env [] pre) vs Ts := by
-  rw [fE_of (show CQ E (.have_types P (.Env [] (pre ++ E)) vs Ts) from ⟨xs, here hx, hT⟩)]; simp [mvQ, mvEnv, dropE_append]
+    fE E (.have_types P lvl (.Env [] (pre ++ E)) vs Ts) = .have_types P lvl (.Env [] pre) vs Ts := by
+  rw [fE_of (show CQ E (.have_types P lvl (.Env [] (pre ++ E)) vs Ts) from ⟨xs, here hx, hT⟩)]; simp [mvQ, mvEnv, dropE_append]
 
 theorem fE_params {ps : List Param} {U : Ty} (hT : Cl xs (.PiType ps U)) (vs : List Value) :
-    fE E (.params_have_types P (.Env [] (pre ++ E)) vs ps) =
-      .params_have_types P (.Env [] pre) vs ps := by
-  rw [fE_of (show CQ E (.params_have_types P (.Env [] (pre ++ E)) vs ps) from ⟨xs, U, here hx, hT⟩)]; simp [mvQ, mvEnv, dropE_append]
+    fE E (.params_have_types P lvl (.Env [] (pre ++ E)) vs ps) =
+      .params_have_types P lvl (.Env [] pre) vs ps := by
+  rw [fE_of (show CQ E (.params_have_types P lvl (.Env [] (pre ++ E)) vs ps) from ⟨xs, U, here hx, hT⟩)]; simp [mvQ, mvEnv, dropE_append]
 
 theorem fE_fht {Ts : List Ty} {U : Ty} (hT : Cl xs (.FunctionType Ts U)) (f : Value) :
-    fE E (.function_has_type P (.Env [] (pre ++ E)) f Ts U) =
-      .function_has_type P (.Env [] pre) f Ts U := by
-  rw [fE_of (show CQ E (.function_has_type P (.Env [] (pre ++ E)) f Ts U) from ⟨xs, here hx, hT⟩)]; simp [mvQ, mvEnv, dropE_append]
+    fE E (.function_has_type P lvl (.Env [] (pre ++ E)) f Ts U) =
+      .function_has_type P lvl (.Env [] pre) f Ts U := by
+  rw [fE_of (show CQ E (.function_has_type P lvl (.Env [] (pre ++ E)) f Ts U) from ⟨xs, here hx, hT⟩)]; simp [mvQ, mvEnv, dropE_append]
 
 theorem fE_fterm {Ts : List Ty} (hT : ∀ T ∈ Ts, Cl xs T) (f : Value) :
-    fE E (.function_terminates P (.Env [] (pre ++ E)) f Ts) =
-      .function_terminates P (.Env [] pre) f Ts := by
-  rw [fE_of (show CQ E (.function_terminates P (.Env [] (pre ++ E)) f Ts) from ⟨xs, here hx, hT⟩)]; simp [mvQ, mvEnv, dropE_append]
+    fE E (.function_terminates P lvl (.Env [] (pre ++ E)) f Ts) =
+      .function_terminates P lvl (.Env [] pre) f Ts := by
+  rw [fE_of (show CQ E (.function_terminates P lvl (.Env [] (pre ++ E)) f Ts) from ⟨xs, here hx, hT⟩)]; simp [mvQ, mvEnv, dropE_append]
 
 theorem fE_pht {ps : List Param} {U : Ty} (hT : Cl xs (.PiType ps U)) (f : Value) :
-    fE E (.pi_has_type P (.Env [] (pre ++ E)) f ps U) = .pi_has_type P (.Env [] pre) f ps U := by
-  rw [fE_of (show CQ E (.pi_has_type P (.Env [] (pre ++ E)) f ps U) from ⟨xs, here hx, hT⟩)]; simp [mvQ, mvEnv, dropE_append]
+    fE E (.pi_has_type P lvl (.Env [] (pre ++ E)) f ps U) = .pi_has_type P lvl (.Env [] pre) f ps U := by
+  rw [fE_of (show CQ E (.pi_has_type P lvl (.Env [] (pre ++ E)) f ps U) from ⟨xs, here hx, hT⟩)]; simp [mvQ, mvEnv, dropE_append]
 
 theorem fE_pterm {ps : List Param} {U : Ty} (hT : Cl xs (.PiType ps U)) (f : Value) :
-    fE E (.pi_terminates P (.Env [] (pre ++ E)) f ps) = .pi_terminates P (.Env [] pre) f ps := by
-  rw [fE_of (show CQ E (.pi_terminates P (.Env [] (pre ++ E)) f ps) from ⟨xs, U, here hx, hT⟩)]; simp [mvQ, mvEnv, dropE_append]
+    fE E (.pi_terminates P lvl (.Env [] (pre ++ E)) f ps) = .pi_terminates P lvl (.Env [] pre) f ps := by
+  rw [fE_of (show CQ E (.pi_terminates P lvl (.Env [] (pre ++ E)) f ps) from ⟨xs, U, here hx, hT⟩)]; simp [mvQ, mvEnv, dropE_append]
 
 theorem fE_all {T : Ty} (hT : Cl xs T) (vs : List Value) :
-    fE E (.all_have_type P (.Env [] (pre ++ E)) vs T) = .all_have_type P (.Env [] pre) vs T := by
-  rw [fE_of (show CQ E (.all_have_type P (.Env [] (pre ++ E)) vs T) from ⟨xs, here hx, hT⟩)]; simp [mvQ, mvEnv, dropE_append]
+    fE E (.all_have_type P lvl (.Env [] (pre ++ E)) vs T) = .all_have_type P lvl (.Env [] pre) vs T := by
+  rw [fE_of (show CQ E (.all_have_type P lvl (.Env [] (pre ++ E)) vs T) from ⟨xs, here hx, hT⟩)]; simp [mvQ, mvEnv, dropE_append]
 
 theorem fE_bag {T : Ty} (hT : Cl xs T) (vs : List BagEntry) :
-    fE E (.bag_has_type P (.Env [] (pre ++ E)) vs T) = .bag_has_type P (.Env [] pre) vs T := by
-  rw [fE_of (show CQ E (.bag_has_type P (.Env [] (pre ++ E)) vs T) from ⟨xs, here hx, hT⟩)]; simp [mvQ, mvEnv, dropE_append]
+    fE E (.bag_has_type P lvl (.Env [] (pre ++ E)) vs T) = .bag_has_type P lvl (.Env [] pre) vs T := by
+  rw [fE_of (show CQ E (.bag_has_type P lvl (.Env [] (pre ++ E)) vs T) from ⟨xs, here hx, hT⟩)]; simp [mvQ, mvEnv, dropE_append]
 
 theorem fE_map {T U : Ty} (hT : Cl xs T) (hU : Cl xs U) (vs : List MapEntry) :
-    fE E (.map_has_type P (.Env [] (pre ++ E)) vs T U) = .map_has_type P (.Env [] pre) vs T U := by
-  rw [fE_of (show CQ E (.map_has_type P (.Env [] (pre ++ E)) vs T U) from ⟨xs, here hx, hT, hU⟩)]; simp [mvQ, mvEnv, dropE_append]
+    fE E (.map_has_type P lvl (.Env [] (pre ++ E)) vs T U) = .map_has_type P lvl (.Env [] pre) vs T U := by
+  rw [fE_of (show CQ E (.map_has_type P lvl (.Env [] (pre ++ E)) vs T U) from ⟨xs, here hx, hT, hU⟩)]; simp [mvQ, mvEnv, dropE_append]
 
 theorem fE_holds {p : Expr} (hp : pureIn xs p = true) :
-    fE E (.holds P (.Env [] (pre ++ E)) p) = .holds P (.Env [] pre) p := by
-  rw [fE_of (show CQ E (.holds P (.Env [] (pre ++ E)) p) from ⟨xs, here hx, hp⟩)]; simp [mvQ, mvEnv, dropE_append]
+    fE E (.holds P lvl (.Env [] (pre ++ E)) p) = .holds P lvl (.Env [] pre) p := by
+  rw [fE_of (show CQ E (.holds P lvl (.Env [] (pre ++ E)) p) from ⟨xs, here hx, hp⟩)]; simp [mvQ, mvEnv, dropE_append]
 
 end
 
@@ -537,71 +537,71 @@ theorem here_nil {E pre : List Binding} : Here E (.Env [] (pre ++ E)) [] :=
   ⟨pre, rfl, fun _ h => by cases h⟩
 
 theorem fE_hs {E pre : List Binding} {P : Program} (v : Value) (T : Ty) :
-    fE E (.has_shape P (.Env [] (pre ++ E)) v T) = .has_shape P (.Env [] pre) v T := by
-  rw [fE_of (show CQ E (.has_shape P (.Env [] (pre ++ E)) v T) from here_nil)]
+    fE E (.has_shape P lvl (.Env [] (pre ++ E)) v T) = .has_shape P lvl (.Env [] pre) v T := by
+  rw [fE_of (show CQ E (.has_shape P lvl (.Env [] (pre ++ E)) v T) from here_nil)]
   simp [mvQ, mvEnv, dropE_append]
 
 theorem fE_fhs {E pre : List Binding} {P : Program} (f : Value) (Ts : List Ty) (U : Ty) :
-    fE E (.function_has_shape P (.Env [] (pre ++ E)) f Ts U) =
-      .function_has_shape P (.Env [] pre) f Ts U := by
-  rw [fE_of (show CQ E (.function_has_shape P (.Env [] (pre ++ E)) f Ts U) from here_nil)]
+    fE E (.function_has_shape P lvl (.Env [] (pre ++ E)) f Ts U) =
+      .function_has_shape P lvl (.Env [] pre) f Ts U := by
+  rw [fE_of (show CQ E (.function_has_shape P lvl (.Env [] (pre ++ E)) f Ts U) from here_nil)]
   simp [mvQ, mvEnv, dropE_append]
 
 theorem fE_hs_nil {E : List Binding} (hE : E ≠ []) {P : Program} {t : List TypeBinding}
-    (v : Value) (T : Ty) : fE E (.has_shape P (.Env t []) v T) = .has_shape P (.Env t []) v T := by
+    (v : Value) (T : Ty) : fE E (.has_shape P lvl (.Env t []) v T) = .has_shape P lvl (.Env t []) v T := by
   refine fE_not ?_
   rintro ⟨pre, he, _⟩
   simp only [Env.Env.injEq] at he
   exact hE (List.append_eq_nil_iff.mp he.2.symm).2
 
 theorem fE_hss {E pre : List Binding} {P : Program} (vs : List Value) (Ts : List Ty) :
-    fE E (.have_shapes P (.Env [] (pre ++ E)) vs Ts) = .have_shapes P (.Env [] pre) vs Ts := by
-  rw [fE_of (show CQ E (.have_shapes P (.Env [] (pre ++ E)) vs Ts) from here_nil)]
+    fE E (.have_shapes P lvl (.Env [] (pre ++ E)) vs Ts) = .have_shapes P lvl (.Env [] pre) vs Ts := by
+  rw [fE_of (show CQ E (.have_shapes P lvl (.Env [] (pre ++ E)) vs Ts) from here_nil)]
   simp [mvQ, mvEnv, dropE_append]
 
 theorem fE_hss_nil {E : List Binding} (hE : E ≠ []) {P : Program} {t : List TypeBinding}
     (vs : List Value) (Ts : List Ty) :
-    fE E (.have_shapes P (.Env t []) vs Ts) = .have_shapes P (.Env t []) vs Ts := by
+    fE E (.have_shapes P lvl (.Env t []) vs Ts) = .have_shapes P lvl (.Env t []) vs Ts := by
   refine fE_not ?_
   rintro ⟨pre, he, _⟩
   simp only [Env.Env.injEq] at he
   exact hE (List.append_eq_nil_iff.mp he.2.symm).2
 
 theorem fE_ahs {E pre : List Binding} {P : Program} (vs : List Value) (T : Ty) :
-    fE E (.all_have_shape P (.Env [] (pre ++ E)) vs T) = .all_have_shape P (.Env [] pre) vs T := by
-  rw [fE_of (show CQ E (.all_have_shape P (.Env [] (pre ++ E)) vs T) from here_nil)]
+    fE E (.all_have_shape P lvl (.Env [] (pre ++ E)) vs T) = .all_have_shape P lvl (.Env [] pre) vs T := by
+  rw [fE_of (show CQ E (.all_have_shape P lvl (.Env [] (pre ++ E)) vs T) from here_nil)]
   simp [mvQ, mvEnv, dropE_append]
 
 theorem fE_bhs {E pre : List Binding} {P : Program} (xs : List BagEntry) (T : Ty) :
-    fE E (.bag_has_shape P (.Env [] (pre ++ E)) xs T) = .bag_has_shape P (.Env [] pre) xs T := by
-  rw [fE_of (show CQ E (.bag_has_shape P (.Env [] (pre ++ E)) xs T) from here_nil)]
+    fE E (.bag_has_shape P lvl (.Env [] (pre ++ E)) xs T) = .bag_has_shape P lvl (.Env [] pre) xs T := by
+  rw [fE_of (show CQ E (.bag_has_shape P lvl (.Env [] (pre ++ E)) xs T) from here_nil)]
   simp [mvQ, mvEnv, dropE_append]
 
 theorem fE_mhs {E pre : List Binding} {P : Program} (xs : List MapEntry) (T U : Ty) :
-    fE E (.map_has_shape P (.Env [] (pre ++ E)) xs T U) = .map_has_shape P (.Env [] pre) xs T U := by
-  rw [fE_of (show CQ E (.map_has_shape P (.Env [] (pre ++ E)) xs T U) from here_nil)]
+    fE E (.map_has_shape P lvl (.Env [] (pre ++ E)) xs T U) = .map_has_shape P lvl (.Env [] pre) xs T U := by
+  rw [fE_of (show CQ E (.map_has_shape P lvl (.Env [] (pre ++ E)) xs T U) from here_nil)]
   simp [mvQ, mvEnv, dropE_append]
 
 
 theorem fE_nil {E : List Binding} (hE : E ≠ []) {P : Program} {t : List TypeBinding}
     {vs : List Value} {ps : List Param} :
-    fE E (.params_have_types P (.Env t []) vs ps) = .params_have_types P (.Env t []) vs ps := by
+    fE E (.params_have_types P lvl (.Env t []) vs ps) = .params_have_types P lvl (.Env t []) vs ps := by
   refine fE_not ?_
   rintro ⟨xs, U, ⟨pre, he, _⟩, _⟩
   simp only [Env.Env.injEq] at he
   exact hE (List.append_eq_nil_iff.mp he.2.symm).2
 
 theorem value_holds_fE {O : Oracle} {E : List Binding} {qa : Question → Bool} {P : Program}
-    (v : Value) : value_holds_with O (qa ∘ fE E) P v = value_holds_with O qa P v := by
+    (v : Value) : value_holds_with O (qa ∘ fE E) P lvl v = value_holds_with O qa P lvl v := by
   cases v <;> simp only [value_holds_with, Function.comp]
   rw [fE_not (by simp [CQ])]
 
 theorem fE_inv {E : List Binding} {P : Program} {f : Id} {args : List Ty} {tenv : List TypeBinding}
-    {v : Value} : fE E (.invariant_holds P f args tenv v) = .invariant_holds P f args tenv v :=
+    {v : Value} : fE E (.invariant_holds P lvl f args tenv v) = .invariant_holds P lvl f args tenv v :=
   fE_not (by simp [CQ])
 
 theorem fE_sigma {E : List Binding} {P : Program} {env : Env} {vs : List Value} {ps : List Param}
-    {U : Ty} : fE E (.sigma_has_type P env vs ps U) = .sigma_has_type P env vs ps U :=
+    {U : Ty} : fE E (.sigma_has_type P lvl env vs ps U) = .sigma_has_type P lvl env vs ps U :=
   fE_not (by simp [CQ])
 
 /-- The definition of a question of `CQ` without the bindings of `E` is that of the question,
@@ -652,8 +652,8 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
   | holds P env p =>
     obtain ⟨xs, ⟨pre, rfl, hx⟩, hp⟩ := hq
     simp only [mvQ, mvEnv, dropE_append, Oracle.rhsWith]
-    have he : ∀ fuel, eval_with O qa P true fuel (.Env [] (pre ++ E)) p =
-        eval_with O qa P true fuel (.Env [] pre) p :=
+    have he : ∀ fuel, eval_with O qa P (.Guarded lvl) fuel (.Env [] (pre ++ E)) p =
+        eval_with O qa P (.Guarded lvl) fuel (.Env [] pre) p :=
       fun fuel => eval_with_agree (env1 := .Env [] (pre ++ E)) (env2 := .Env [] pre)
         (fun x hx' => by simpa only [env_vars] using lookup_pre (hx x hx')) rfl p hp
     refine decide_eq_decide.mpr (exists_congr fun fuel => exists_congr fun w => ?_)
@@ -828,10 +828,10 @@ theorem det_closed_drop {O : Oracle} {E : List Binding} (hE : E ≠ []) {q : Que
 where its typing is determined. -/
 theorem det_has_type_closed {O : Oracle} {P : Program} {E : List Binding} {v : Value} {T : Ty}
     {n : Nat} (hT : closedIn n [] T = true) {β : Bool}
-    (h : O.Det (.has_type P (.Env [] E) v T) β) : O.Det (.has_type P (.Env [] []) v T) β := by
+    (h : O.Det (.has_type P lvl (.Env [] E) v T) β) : O.Det (.has_type P lvl (.Env [] []) v T) β := by
   by_cases hE : E = []
   · subst hE; exact h
-  have := det_closed_drop (E := E) hE (q := .has_type P (.Env [] ([] ++ E)) v T)
+  have := det_closed_drop (E := E) hE (q := .has_type P lvl (.Env [] ([] ++ E)) v T)
     ⟨[], ⟨[], rfl, fun _ h => by cases h⟩, cl_of_closedIn n [] T hT⟩ (by simpa using h)
   simpa [mvQ, mvEnv, dropE_append] using this
 
@@ -979,9 +979,9 @@ theorem fv_closedIn {z : Id} : ∀ (n : Nat) (xs : List Id) (T : Ty), closedIn n
 same types. -/
 theorem sq_has_type_closed {P : Program} {n : Nat} {T : Ty} (hT : closedIn n [] T = true)
     {tys : List TypeBinding} {E E' : List Binding} {v : Value} :
-    QEquiv.SQ (.has_type P (.Env tys E) v T) (.has_type P (.Env tys E') v T) := by
+    QEquiv.SQ (.has_type P lvl (.Env tys E) v T) (.has_type P lvl (.Env tys E') v T) := by
   obtain ⟨ps, h, -⟩ := Equivalent.refl_type Equivalent.Diag.nil T
-  refine .inr (.step (.has_type (Equivalent.eqv_refl v) ⟨tys, E, E', [], rfl, rfl, ps, h, ?_⟩))
+  refine .inr (.step (.has_type (Equivalent.eqv_refl v) lvl ⟨tys, E, E', [], rfl, rfl, ps, h, ?_⟩))
   intro x y qs _ hm
   have hx := ((Equivalent.fr_all _).2 T (Nat.lt_succ_self _) [] T ps h x y
     (hm _ (by simp [pair_var] at *; subst_vars; simp))).2.2.1
@@ -991,7 +991,7 @@ theorem sq_has_type_closed {P : Program} {n : Nat} {T : Ty} (hT : closedIn n [] 
 as an oracle that answers equivalent questions alike types it. -/
 theorem has_type_closedC {O : Oracle} {P' : Program} (hT : O.TypingWF P') {P : Program}
     {E : List Binding} {v : Value} {T : Ty} {n : Nat} (hc : closedIn n [] T = true)
-    (ht : O.has_type P (.Env [] E) v T = true) : O.has_type P (.Env [] []) v T = true := by
+    (ht : O.has_type P lvl (.Env [] E) v T = true) : O.has_type P lvl (.Env [] []) v T = true := by
   have := hT.respecting _ _ (sq_has_type_closed (P := P) (v := v) (tys := []) (E := E) (E' := []) hc)
   simp only [Oracle.answer] at this
   rw [← this]; exact ht

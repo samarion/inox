@@ -115,15 +115,15 @@ theorem piNamesD_spec {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingW
     ∀ {pre : List Id} {ps : List Param} {d : Option (Id × Expr)} {as : List Value},
     piNamesD ok pre ps = some d → (∀ a ∈ as, ∃ i, a = .IntV i) → as.length = ps.length →
     (param_ids ps).Nodup → (∀ y ∈ pre, y ∉ param_ids ps) →
-      (d = none → ∀ env, O.params_have_types P env as ps = true) ∧
+      (d = none → ∀ env, O.params_have_types P lvl env as ps = true) ∧
       ∀ x q, d = some (x, q) → ∃ ys, ok ys q = true ∧
         (∀ y ∈ ys, y ∈ pre ∨ ∃ i, ((param_ids ps).zip as).lookup y = some (.IntV i)) ∧
         ∀ env, (∀ env', (∀ y w, y ∈ ys → ((param_ids ps).zip as).lookup y = some w →
                 lookup_var (env_vars env') y = .Ok w) →
               (∀ o, o ∉ param_ids ps →
                 lookup_var (env_vars env') o = lookup_var (env_vars env) o) →
-              ∃ fuel, eval O P true fuel env' q = .Ok (.BoolV true)) →
-            O.params_have_types P env as ps = true
+              ∃ fuel, eval O P (.Guarded lvl) fuel env' q = .Ok (.BoolV true)) →
+            O.params_have_types P lvl env as ps = true
   | _, [], d, as, h, _, hl, _, _ => by
     simp only [piNamesD, Option.some.injEq] at h
     subst h

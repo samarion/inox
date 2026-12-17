@@ -226,7 +226,7 @@ def prenexBare (Fs : List Fact) (t t' : Expr) : Bool :=
   | _ => false
 
 section
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 theorem inst_renStep (hO : O.Sound) {zs : List Param} {ys : List Id} {b b' : Expr}
     (hn : renStep zs ys b b' = true) {E : Env} {ws : List Value} (hl : ws.length = zs.length)
@@ -243,15 +243,15 @@ theorem and_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre post :
     {b b' : Expr} (hn : renStep zs ys b b' = true) (hzs : simplePs zs = true)
     (hin : inhab zs = true) (hpp : ∀ a ∈ pre ++ post, tav ys a = true) :
     (∀ m E, ftruth noGraph O P m E (.PropAnd (pre ++ .Forall zs b :: post)) = .Ok true → ∀ ws,
-      O.params_have_types P E ws (rn zs ys) = true →
+      O.params_have_types P lvl E ws (rn zs ys) = true →
         ∃ m', ftinstance noGraph O P m' E (rn zs ys) ws (.PropAnd (pre ++ b' :: post)) = .Ok true) ∧
     (∀ m E, ftruth noGraph O P m E (.PropAnd (pre ++ .Forall zs b :: post)) = .Ok false → ∃ ws,
-      O.params_have_types P E ws (rn zs ys) = true ∧
+      O.params_have_types P lvl E ws (rn zs ys) = true ∧
         ∃ m', ftinstance noGraph O P m' E (rn zs ys) ws (.PropAnd (pre ++ b' :: post)) = .Ok false) := by
   have hly := renStep_len hn
   constructor
   · intro m E h ws hws
-    have hws0 : O.params_have_types P E ws zs = true := by
+    have hws0 : O.params_have_types P lvl E ws zs = true := by
       rw [← pht_rn hO zs ys hzs hly]; exact hws
     have hl := params_length hO hws0
     obtain ⟨E'', hE, htr⟩ := inst_env (P := P) hO hTW hly E hl
@@ -275,7 +275,7 @@ theorem and_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre post :
     rw [ftruthA] at h
     -- the values of the lifted parameters: where the quantifier fails, those where its body
     -- fails, and any otherwise
-    have key : ∃ ws, O.params_have_types P E ws zs = true ∧ ∃ m1, ∀ c,
+    have key : ∃ ws, O.params_have_types P lvl E ws zs = true ∧ ∃ m1, ∀ c,
         ftruth noGraph O P m E (.Forall zs b) = .Ok c →
           ftinstance noGraph O P m1 E zs ws b = .Ok c := by
       cases hq : ftruth noGraph O P m E (.Forall zs b) with
@@ -312,16 +312,16 @@ theorem or_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre : List 
     {b b' : Expr} (hn : renStep zs ys b b' = true) (hzs : simplePs zs = true)
     (hpp : ∀ a ∈ pre, tav ys a = true) :
     (∀ m E, ftruth noGraph O P m E (.PropOr (pre ++ [.Forall zs b])) = .Ok true → ∀ ws,
-      O.params_have_types P E ws (rn zs ys) = true →
+      O.params_have_types P lvl E ws (rn zs ys) = true →
         ∃ m', ftinstance noGraph O P m' E (rn zs ys) ws (.PropOr (pre ++ [b'])) = .Ok true) ∧
     (∀ m E, ftruth noGraph O P m E (.PropOr (pre ++ [.Forall zs b])) = .Ok false → ∃ ws,
-      O.params_have_types P E ws (rn zs ys) = true ∧
+      O.params_have_types P lvl E ws (rn zs ys) = true ∧
         ∃ m', ftinstance noGraph O P m' E (rn zs ys) ws (.PropOr (pre ++ [b'])) = .Ok false) := by
   have hly := renStep_len hn
   have hpp' : ∀ a ∈ pre ++ [], tav ys a = true := fun a ha => hpp a (by simpa using ha)
   constructor
   · intro m E h ws hws
-    have hws0 : O.params_have_types P E ws zs = true := by
+    have hws0 : O.params_have_types P lvl E ws zs = true := by
       rw [← pht_rn hO zs ys hzs hly]; exact hws
     have hl := params_length hO hws0
     obtain ⟨E'', hE, htr⟩ := inst_env (P := P) hO hTW hly E hl
@@ -351,7 +351,7 @@ theorem or_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre : List 
     have hq' := hq
     rw [Inox.FMono.ftruth_forall] at hq'
     obtain ⟨ws, -, hws0, m1, hm1⟩ := (Inox.FLocal.asmC_false_iff hO).1 hq'
-    have hws0 : O.params_have_types P E ws zs = true := (Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws0
+    have hws0 : O.params_have_types P lvl E ws zs = true := (Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws0
     have hl := params_length hO hws0
     obtain ⟨E'', hE, htr⟩ := inst_env (P := P) hO hTW hly E hl
     have hb' := inst_renStep hO hn hl hm1
@@ -368,15 +368,15 @@ theorem or_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre : List 
 theorem imp_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {a : Expr} {zs : List Param} {ys : List Id} {b b' : Expr}
     (hn : renStep zs ys b b' = true) (hzs : simplePs zs = true) (ha : tav ys a = true) :
     (∀ m E, ftruth noGraph O P m E (.PropImplies a (.Forall zs b)) = .Ok true → ∀ ws,
-      O.params_have_types P E ws (rn zs ys) = true →
+      O.params_have_types P lvl E ws (rn zs ys) = true →
         ∃ m', ftinstance noGraph O P m' E (rn zs ys) ws (.PropImplies a b') = .Ok true) ∧
     (∀ m E, ftruth noGraph O P m E (.PropImplies a (.Forall zs b)) = .Ok false → ∃ ws,
-      O.params_have_types P E ws (rn zs ys) = true ∧
+      O.params_have_types P lvl E ws (rn zs ys) = true ∧
         ∃ m', ftinstance noGraph O P m' E (rn zs ys) ws (.PropImplies a b') = .Ok false) := by
   have hly := renStep_len hn
   constructor
   · intro m E h ws hws
-    have hws0 : O.params_have_types P E ws zs = true := by
+    have hws0 : O.params_have_types P lvl E ws zs = true := by
       rw [← pht_rn hO zs ys hzs hly]; exact hws
     have hl := params_length hO hws0
     obtain ⟨E'', hE, htr⟩ := inst_env (P := P) hO hTW hly E hl
@@ -411,7 +411,7 @@ theorem imp_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {a : Expr} 
         simp only [hv, ↓reduceDIte] at h
         rw [Inox.FMono.ftruth_forall] at h
         obtain ⟨ws, -, hws0, m1, hm1⟩ := (Inox.FLocal.asmC_false_iff hO).1 h
-        have hws0 : O.params_have_types P E ws zs = true := (Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws0
+        have hws0 : O.params_have_types P lvl E ws zs = true := (Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws0
         have hl := params_length hO hws0
         obtain ⟨E'', hE, htr⟩ := inst_env (P := P) hO hTW hly E hl
         have hd := htr a m true ha hv
@@ -502,9 +502,9 @@ with `S` when every instance of `ps1` satisfies `R` where `S` holds and some ins
 theorem bare_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {ps1 : List Param}
     {S R : Expr} (hps : simplePs ps1 = true)
     (hT : ∀ m E, ftruth noGraph O P m E S = .Ok true → ∀ ws,
-      O.params_have_types P E ws ps1 = true → ∃ m', ftinstance noGraph O P m' E ps1 ws R = .Ok true)
+      O.params_have_types P lvl E ws ps1 = true → ∃ m', ftinstance noGraph O P m' E ps1 ws R = .Ok true)
     (hF : ∀ m E, ftruth noGraph O P m E S = .Ok false → ∃ ws,
-      O.params_have_types P E ws ps1 = true ∧ ∃ m', ftinstance noGraph O P m' E ps1 ws R = .Ok false) :
+      O.params_have_types P lvl E ws ps1 = true ∧ ∃ m', ftinstance noGraph O P m' E ps1 ws R = .Ok false) :
     ∀ fuel env r, ftruth noGraph O P fuel env S = .Ok r →
       ∃ m, ftruth noGraph O P m env (.Forall ps1 R) = .Ok r := by
   intro fuel env r ht
@@ -515,7 +515,7 @@ theorem bare_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {ps1 : Lis
     obtain ⟨ws, hws, m, hm⟩ := hF fuel env ht
     have hw := hTW.wfc (Inox.Merged.simplePs_wf (Q := P) ps1 hps
       (capture env (.Forall ps1 (.BooleanLiteral true))) ws)
-    have hws' : O.params_have_types P (capture env (.Forall ps1 (.BooleanLiteral true))) ws ps1 = true := by
+    have hws' : O.params_have_types P lvl (capture env (.Forall ps1 (.BooleanLiteral true))) ws ps1 = true := by
       rw [Inox.Merged.params_have_types_ext hO ps1 hps
         (capture env (.Forall ps1 (.BooleanLiteral true))) env ws]
       exact hws
@@ -524,7 +524,7 @@ theorem bare_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {ps1 : Lis
     refine (Inox.FLocal.asmC_true_iff hO).2 fun ws hws => ?_
     have hw := hTW.wfc (Inox.Merged.simplePs_wf (Q := P) ps1 hps
       (capture env (.Forall ps1 (.BooleanLiteral true))) ws)
-    have hws' : O.params_have_types P env ws ps1 = true := by
+    have hws' : O.params_have_types P lvl env ws ps1 = true := by
       rw [← Inox.Merged.params_have_types_ext hO ps1 hps
         (capture env (.Forall ps1 (.BooleanLiteral true))) env ws]
       exact hws hw

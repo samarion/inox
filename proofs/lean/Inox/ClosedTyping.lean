@@ -181,21 +181,21 @@ theorem bind_types_nil (ids : List Id) (tys : List TypeBinding) : bind_types ids
 
 /-- The question is at closed types, or calls an invariant without type arguments. -/
 def CQ : Question → Bool
-  | .has_type _ _ _ t | .has_shape _ _ _ t | .all_have_type _ _ _ t | .all_have_shape _ _ _ t
-  | .bag_has_type _ _ _ t | .bag_has_shape _ _ _ t => tyClosed t
-  | .have_types _ _ _ ts | .have_shapes _ _ _ ts | .function_terminates _ _ _ ts => tysClosed ts
-  | .map_has_type _ _ _ t u | .map_has_shape _ _ _ t u => tyClosed t && tyClosed u
-  | .function_has_type _ _ _ ts u | .function_has_shape _ _ _ ts u => tysClosed ts && tyClosed u
-  | .invariant_holds _ _ args _ _ => args.isEmpty
+  | .has_type _ lvl _ _ t | .has_shape _ lvl _ _ t | .all_have_type _ lvl _ _ t | .all_have_shape _ lvl _ _ t
+  | .bag_has_type _ lvl _ _ t | .bag_has_shape _ lvl _ _ t => tyClosed t
+  | .have_types _ lvl _ _ ts | .have_shapes _ lvl _ _ ts | .function_terminates _ lvl _ _ ts => tysClosed ts
+  | .map_has_type _ lvl _ _ t u | .map_has_shape _ lvl _ _ t u => tyClosed t && tyClosed u
+  | .function_has_type _ lvl _ _ ts u | .function_has_shape _ lvl _ _ ts u => tysClosed ts && tyClosed u
+  | .invariant_holds _ lvl _ args _ _ => args.isEmpty
   | _ => false
 
 /-- The types that the question reads. -/
 def tysOf : Question → Option (List TypeBinding)
-  | .has_type _ e _ _ | .has_shape _ e _ _ | .all_have_type _ e _ _ | .all_have_shape _ e _ _
-  | .bag_has_type _ e _ _ | .bag_has_shape _ e _ _ | .have_types _ e _ _ | .have_shapes _ e _ _
-  | .function_terminates _ e _ _ | .map_has_type _ e _ _ _ | .map_has_shape _ e _ _ _
-  | .function_has_type _ e _ _ _ | .function_has_shape _ e _ _ _ => some (env_types e)
-  | .invariant_holds _ _ _ t _ => some t
+  | .has_type _ lvl e _ _ | .has_shape _ lvl e _ _ | .all_have_type _ lvl e _ _ | .all_have_shape _ lvl e _ _
+  | .bag_has_type _ lvl e _ _ | .bag_has_shape _ lvl e _ _ | .have_types _ lvl e _ _ | .have_shapes _ lvl e _ _
+  | .function_terminates _ lvl e _ _ | .map_has_type _ lvl e _ _ _ | .map_has_shape _ lvl e _ _ _
+  | .function_has_type _ lvl e _ _ _ | .function_has_shape _ lvl e _ _ _ => some (env_types e)
+  | .invariant_holds _ lvl _ _ t _ => some t
   | _ => none
 
 /-- The environment with the types `t2`. -/
@@ -204,20 +204,20 @@ def reT (t2 : List TypeBinding) : Env → Env
 
 /-- The question with the types `t2`. -/
 def retys (t2 : List TypeBinding) : Question → Question
-  | .has_type P e v t => .has_type P (reT t2 e) v t
-  | .has_shape P e v t => .has_shape P (reT t2 e) v t
-  | .all_have_type P e vs t => .all_have_type P (reT t2 e) vs t
-  | .all_have_shape P e vs t => .all_have_shape P (reT t2 e) vs t
-  | .bag_has_type P e xs t => .bag_has_type P (reT t2 e) xs t
-  | .bag_has_shape P e xs t => .bag_has_shape P (reT t2 e) xs t
-  | .have_types P e vs ts => .have_types P (reT t2 e) vs ts
-  | .have_shapes P e vs ts => .have_shapes P (reT t2 e) vs ts
-  | .function_terminates P e f ts => .function_terminates P (reT t2 e) f ts
-  | .map_has_type P e xs t u => .map_has_type P (reT t2 e) xs t u
-  | .map_has_shape P e xs t u => .map_has_shape P (reT t2 e) xs t u
-  | .function_has_type P e f ts u => .function_has_type P (reT t2 e) f ts u
-  | .function_has_shape P e f ts u => .function_has_shape P (reT t2 e) f ts u
-  | .invariant_holds P f args _ v => .invariant_holds P f args t2 v
+  | .has_type P lvl e v t => .has_type P lvl (reT t2 e) v t
+  | .has_shape P lvl e v t => .has_shape P lvl (reT t2 e) v t
+  | .all_have_type P lvl e vs t => .all_have_type P lvl (reT t2 e) vs t
+  | .all_have_shape P lvl e vs t => .all_have_shape P lvl (reT t2 e) vs t
+  | .bag_has_type P lvl e xs t => .bag_has_type P lvl (reT t2 e) xs t
+  | .bag_has_shape P lvl e xs t => .bag_has_shape P lvl (reT t2 e) xs t
+  | .have_types P lvl e vs ts => .have_types P lvl (reT t2 e) vs ts
+  | .have_shapes P lvl e vs ts => .have_shapes P lvl (reT t2 e) vs ts
+  | .function_terminates P lvl e f ts => .function_terminates P lvl (reT t2 e) f ts
+  | .map_has_type P lvl e xs t u => .map_has_type P lvl (reT t2 e) xs t u
+  | .map_has_shape P lvl e xs t u => .map_has_shape P lvl (reT t2 e) xs t u
+  | .function_has_type P lvl e f ts u => .function_has_type P lvl (reT t2 e) f ts u
+  | .function_has_shape P lvl e f ts u => .function_has_shape P lvl (reT t2 e) f ts u
+  | .invariant_holds P lvl f args _ v => .invariant_holds P lvl f args t2 v
   | q => q
 
 /-- Questions at closed types with their types moved to other bindings. -/
@@ -242,12 +242,12 @@ set_option hygiene false in
 macro "gmove" : tactic => `(tactic|
   (intros; apply gt_of <;> simp_all [CQ, tysOf, env_types, tyClosed, tysClosed]))
 
-theorem call_tys {O : Oracle} {P : Program} {g : Bool} {n : Int} (f : Id) (t t2 : List TypeBinding)
+theorem call_tys {O : Oracle} {P : Program} {g : Guard} {n : Int} (f : Id) (t t2 : List TypeBinding)
     (vs : List Value) : call O P g n f [] t vs = call O P g n f [] t2 vs := by
   rw [call, call]
   simp only [bind_types_nil]
 
-theorem call_with_tys {O : Oracle} {qa : Question → Bool} {P : Program} {g : Bool} {n : Int}
+theorem call_with_tys {O : Oracle} {qa : Question → Bool} {P : Program} {g : Guard} {n : Int}
     (f : Id) (t t2 : List TypeBinding) (vs : List Value) :
     call_with O qa P g n f [] t vs = call_with O qa P g n f [] t2 vs := by
   rw [call_with, call_with]
@@ -255,10 +255,10 @@ theorem call_with_tys {O : Oracle} {qa : Question → Bool} {P : Program} {g : B
 
 /-- Guarded application reads the answers through a map of questions as it reads them directly,
 where the map leaves the questions of guarded evaluation alone. -/
-theorem apply_with_comp {O : Oracle} {qa : Question → Bool} {P : Program} {g : Bool}
+theorem apply_with_comp {O : Oracle} {qa : Question → Bool} {P : Program} {g : Guard}
     {H : Question → Question}
-    (h1 : ∀ P env p, H (.assumption_holds P env p) = .assumption_holds P env p)
-    (h2 : ∀ P env p, H (.assumption_fails P env p) = .assumption_fails P env p)
+    (h1 : ∀ P env p, H (.assumption_holds P lvl env p) = .assumption_holds P lvl env p)
+    (h2 : ∀ P env p, H (.assumption_fails P lvl env p) = .assumption_fails P lvl env p)
     (n : Int) (f : Value) (vs : List Value) :
     apply_with O (qa ∘ H) P g n f vs = apply_with O qa P g n f vs :=
   apply_with_congr' (fun _ => ⟨fun P env p => by simp [Function.comp, h1],
@@ -289,31 +289,31 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
     | FPType _ _ | RoundingModeType => exact ⟨id, hid, fun qa => rfl⟩
     | TupleType ts =>
       refine ⟨gt t t2, hg, fun qa => ?_⟩
-      have e1 : ∀ vs, gt t t2 (.have_types P (.Env t w) vs ts) =
-          .have_types P (.Env t2 w) vs ts := by gmove
+      have e1 : ∀ vs, gt t t2 (.have_types P lvl (.Env t w) vs ts) =
+          .have_types P lvl (.Env t2 w) vs ts := by gmove
       simp only [Oracle.rhsWith, Function.comp, e1]
     | SetType u =>
       refine ⟨gt t t2, hg, fun qa => ?_⟩
-      have e1 : ∀ vs, gt t t2 (.all_have_type P (.Env t w) vs u) =
-          .all_have_type P (.Env t2 w) vs u := by gmove
+      have e1 : ∀ vs, gt t t2 (.all_have_type P lvl (.Env t w) vs u) =
+          .all_have_type P lvl (.Env t2 w) vs u := by gmove
       simp only [tyClosed] at hc
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith, Function.comp,
         e1, env_types]
       all_goals (try simp only [resolve_closed hO t hc, resolve_closed hO t2 hc])
     | BagType u =>
       refine ⟨gt t t2, hg, fun qa => ?_⟩
-      have e1 : ∀ xs, gt t t2 (.bag_has_type P (.Env t w) xs u) =
-          .bag_has_type P (.Env t2 w) xs u := by gmove
+      have e1 : ∀ xs, gt t t2 (.bag_has_type P lvl (.Env t w) xs u) =
+          .bag_has_type P lvl (.Env t2 w) xs u := by gmove
       simp only [tyClosed] at hc
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith, Function.comp,
         e1, env_types]
       all_goals (try simp only [resolve_closed hO t hc, resolve_closed hO t2 hc])
     | MapType u u' =>
       refine ⟨gt t t2, hg, fun qa => ?_⟩
-      have e1 : ∀ d, gt t t2 (.has_type P (.Env t w) d u') = .has_type P (.Env t2 w) d u' := by
+      have e1 : ∀ d, gt t t2 (.has_type P lvl (.Env t w) d u') = .has_type P lvl (.Env t2 w) d u' := by
         gmove
-      have e2 : ∀ xs, gt t t2 (.map_has_type P (.Env t w) xs u u') =
-          .map_has_type P (.Env t2 w) xs u u' := by gmove
+      have e2 : ∀ xs, gt t t2 (.map_has_type P lvl (.Env t w) xs u u') =
+          .map_has_type P lvl (.Env t2 w) xs u u' := by gmove
       simp only [tyClosed, Bool.and_eq_true] at hc
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith, Function.comp,
         e1, e2, env_types]
@@ -321,10 +321,10 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
         resolve_closed hO t hc.2, resolve_closed hO t2 hc.2])
     | FunctionType ts u =>
       refine ⟨gt t t2, hg, fun qa => ?_⟩
-      have e1 : ∀ f, gt t t2 (.function_has_type P (.Env t w) f ts u) =
-          .function_has_type P (.Env t2 w) f ts u := by gmove
-      have e2 : ∀ f, gt t t2 (.function_terminates P (.Env t w) f ts) =
-          .function_terminates P (.Env t2 w) f ts := by gmove
+      have e1 : ∀ f, gt t t2 (.function_has_type P lvl (.Env t w) f ts u) =
+          .function_has_type P lvl (.Env t2 w) f ts u := by gmove
+      have e2 : ∀ f, gt t t2 (.function_terminates P lvl (.Env t w) f ts) =
+          .function_terminates P lvl (.Env t2 w) f ts := by gmove
       simp only [tyClosed, Bool.and_eq_true] at hc
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith, Function.comp,
         e1, e2, env_types]
@@ -333,10 +333,10 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       simp only [tyClosed, List.isEmpty_iff] at hc
       subst hc
       refine ⟨gt t t2, hg, fun qa => ?_⟩
-      have e1 : ∀ f, gt t t2 (.invariant_holds P f [] t v) = .invariant_holds P f [] t2 v := by
+      have e1 : ∀ f, gt t t2 (.invariant_holds P lvl f [] t v) = .invariant_holds P lvl f [] t2 v := by
         intro f; apply gt_of <;> simp [CQ, tysOf]
-      have e2 : ∀ vs fields, gt t t2 (.params_have_types P (.Env [] []) vs fields) =
-          .params_have_types P (.Env [] []) vs fields := by
+      have e2 : ∀ vs fields, gt t t2 (.params_have_types P lvl (.Env [] []) vs fields) =
+          .params_have_types P lvl (.Env [] []) vs fields := by
         intros; simp [gt, CQ]
       simp only [Oracle.rhsWith, Function.comp, env_types, bind_types_nil,
         resolve_all_closed hO t (rfl : tysClosed [] = true),
@@ -353,30 +353,30 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
     | FPType _ _ | RoundingModeType => exact ⟨id, hid, fun qa => rfl⟩
     | TupleType ts =>
       refine ⟨gt t t2, hg, fun qa => ?_⟩
-      have e1 : ∀ vs, gt t t2 (.have_shapes P (.Env t w) vs ts) =
-          .have_shapes P (.Env t2 w) vs ts := by gmove
+      have e1 : ∀ vs, gt t t2 (.have_shapes P lvl (.Env t w) vs ts) =
+          .have_shapes P lvl (.Env t2 w) vs ts := by gmove
       simp only [Oracle.rhsWith, Function.comp, e1]
     | SetType u =>
       refine ⟨gt t t2, hg, fun qa => ?_⟩
-      have e1 : ∀ vs, gt t t2 (.all_have_shape P (.Env t w) vs u) =
-          .all_have_shape P (.Env t2 w) vs u := by gmove
+      have e1 : ∀ vs, gt t t2 (.all_have_shape P lvl (.Env t w) vs u) =
+          .all_have_shape P lvl (.Env t2 w) vs u := by gmove
       simp only [Oracle.rhsWith, Function.comp, e1]
     | BagType u =>
       refine ⟨gt t t2, hg, fun qa => ?_⟩
-      have e1 : ∀ xs, gt t t2 (.bag_has_shape P (.Env t w) xs u) =
-          .bag_has_shape P (.Env t2 w) xs u := by gmove
+      have e1 : ∀ xs, gt t t2 (.bag_has_shape P lvl (.Env t w) xs u) =
+          .bag_has_shape P lvl (.Env t2 w) xs u := by gmove
       simp only [Oracle.rhsWith, Function.comp, e1]
     | MapType u u' =>
       refine ⟨gt t t2, hg, fun qa => ?_⟩
-      have e1 : ∀ d, gt t t2 (.has_shape P (.Env t w) d u') = .has_shape P (.Env t2 w) d u' := by
+      have e1 : ∀ d, gt t t2 (.has_shape P lvl (.Env t w) d u') = .has_shape P lvl (.Env t2 w) d u' := by
         gmove
-      have e2 : ∀ xs, gt t t2 (.map_has_shape P (.Env t w) xs u u') =
-          .map_has_shape P (.Env t2 w) xs u u' := by gmove
+      have e2 : ∀ xs, gt t t2 (.map_has_shape P lvl (.Env t w) xs u u') =
+          .map_has_shape P lvl (.Env t2 w) xs u u' := by gmove
       simp only [Oracle.rhsWith, Function.comp, e1, e2]
     | FunctionType ts u =>
       refine ⟨gt t t2, hg, fun qa => ?_⟩
-      have e1 : ∀ f, gt t t2 (.function_has_shape P (.Env t w) f ts u) =
-          .function_has_shape P (.Env t2 w) f ts u := by gmove
+      have e1 : ∀ f, gt t t2 (.function_has_shape P lvl (.Env t w) f ts u) =
+          .function_has_shape P lvl (.Env t2 w) f ts u := by gmove
       simp only [tyClosed, Bool.and_eq_true] at hc
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith, Function.comp,
         e1, env_types]
@@ -401,9 +401,9 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       | nil => rfl
       | cons T ts =>
         simp only [CQ, tysClosed, Bool.and_eq_true] at hc
-        have e1 : gt t t2 (.has_type P (.Env t w) v T) = .has_type P (.Env t2 w) v T :=
+        have e1 : gt t t2 (.has_type P lvl (.Env t w) v T) = .has_type P lvl (.Env t2 w) v T :=
           gt_of (by simp [CQ, hc.1]) rfl
-        have e2 : gt t t2 (.have_types P (.Env t w) vs ts) = .have_types P (.Env t2 w) vs ts :=
+        have e2 : gt t t2 (.have_types P lvl (.Env t w) vs ts) = .have_types P lvl (.Env t2 w) vs ts :=
           gt_of (by simp [CQ, hc.2]) rfl
         simp only [Oracle.rhsWith, Function.comp, e1, e2]
   | have_shapes P env vs ts =>
@@ -417,9 +417,9 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       | nil => rfl
       | cons T ts =>
         simp only [CQ, tysClosed, Bool.and_eq_true] at hc
-        have e1 : gt t t2 (.has_shape P (.Env t w) v T) = .has_shape P (.Env t2 w) v T :=
+        have e1 : gt t t2 (.has_shape P lvl (.Env t w) v T) = .has_shape P lvl (.Env t2 w) v T :=
           gt_of (by simp [CQ, hc.1]) rfl
-        have e2 : gt t t2 (.have_shapes P (.Env t w) vs ts) = .have_shapes P (.Env t2 w) vs ts :=
+        have e2 : gt t t2 (.have_shapes P lvl (.Env t w) vs ts) = .have_shapes P lvl (.Env t2 w) vs ts :=
           gt_of (by simp [CQ, hc.2]) rfl
         simp only [Oracle.rhsWith, Function.comp, e1, e2]
   | all_have_type P env vs T =>
@@ -430,9 +430,9 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
     | nil => rfl
     | cons v vs =>
       simp only [CQ] at hc
-      have e1 : gt t t2 (.has_type P (.Env t w) v T) = .has_type P (.Env t2 w) v T :=
+      have e1 : gt t t2 (.has_type P lvl (.Env t w) v T) = .has_type P lvl (.Env t2 w) v T :=
         gt_of (by simp [CQ, hc]) rfl
-      have e2 : gt t t2 (.all_have_type P (.Env t w) vs T) = .all_have_type P (.Env t2 w) vs T :=
+      have e2 : gt t t2 (.all_have_type P lvl (.Env t w) vs T) = .all_have_type P lvl (.Env t2 w) vs T :=
         gt_of (by simp [CQ, hc]) rfl
       simp only [Oracle.rhsWith, Function.comp, e1, e2]
   | all_have_shape P env vs T =>
@@ -443,10 +443,10 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
     | nil => rfl
     | cons v vs =>
       simp only [CQ] at hc
-      have e1 : gt t t2 (.has_shape P (.Env t w) v T) = .has_shape P (.Env t2 w) v T :=
+      have e1 : gt t t2 (.has_shape P lvl (.Env t w) v T) = .has_shape P lvl (.Env t2 w) v T :=
         gt_of (by simp [CQ, hc]) rfl
-      have e2 : gt t t2 (.all_have_shape P (.Env t w) vs T) =
-          .all_have_shape P (.Env t2 w) vs T := gt_of (by simp [CQ, hc]) rfl
+      have e2 : gt t t2 (.all_have_shape P lvl (.Env t w) vs T) =
+          .all_have_shape P lvl (.Env t2 w) vs T := gt_of (by simp [CQ, hc]) rfl
       simp only [Oracle.rhsWith, Function.comp, e1, e2]
   | bag_has_type P env xs T =>
     obtain ⟨t, w⟩ := env
@@ -457,9 +457,9 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
     | cons b xs =>
       obtain ⟨x, n⟩ := b
       simp only [CQ] at hc
-      have e1 : gt t t2 (.has_type P (.Env t w) x T) = .has_type P (.Env t2 w) x T :=
+      have e1 : gt t t2 (.has_type P lvl (.Env t w) x T) = .has_type P lvl (.Env t2 w) x T :=
         gt_of (by simp [CQ, hc]) rfl
-      have e2 : gt t t2 (.bag_has_type P (.Env t w) xs T) = .bag_has_type P (.Env t2 w) xs T :=
+      have e2 : gt t t2 (.bag_has_type P lvl (.Env t w) xs T) = .bag_has_type P lvl (.Env t2 w) xs T :=
         gt_of (by simp [CQ, hc]) rfl
       simp only [Oracle.rhsWith, Function.comp, e1, e2]
   | bag_has_shape P env xs T =>
@@ -471,10 +471,10 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
     | cons b xs =>
       obtain ⟨x, n⟩ := b
       simp only [CQ] at hc
-      have e1 : gt t t2 (.has_shape P (.Env t w) x T) = .has_shape P (.Env t2 w) x T :=
+      have e1 : gt t t2 (.has_shape P lvl (.Env t w) x T) = .has_shape P lvl (.Env t2 w) x T :=
         gt_of (by simp [CQ, hc]) rfl
-      have e2 : gt t t2 (.bag_has_shape P (.Env t w) xs T) =
-          .bag_has_shape P (.Env t2 w) xs T := gt_of (by simp [CQ, hc]) rfl
+      have e2 : gt t t2 (.bag_has_shape P lvl (.Env t w) xs T) =
+          .bag_has_shape P lvl (.Env t2 w) xs T := gt_of (by simp [CQ, hc]) rfl
       simp only [Oracle.rhsWith, Function.comp, e1, e2]
   | map_has_type P env xs T U =>
     obtain ⟨t, w⟩ := env
@@ -485,12 +485,12 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
     | cons b xs =>
       obtain ⟨k, v⟩ := b
       simp only [CQ, Bool.and_eq_true] at hc
-      have e1 : gt t t2 (.has_type P (.Env t w) k T) = .has_type P (.Env t2 w) k T :=
+      have e1 : gt t t2 (.has_type P lvl (.Env t w) k T) = .has_type P lvl (.Env t2 w) k T :=
         gt_of (by simp [CQ, hc.1]) rfl
-      have e2 : gt t t2 (.has_type P (.Env t w) v U) = .has_type P (.Env t2 w) v U :=
+      have e2 : gt t t2 (.has_type P lvl (.Env t w) v U) = .has_type P lvl (.Env t2 w) v U :=
         gt_of (by simp [CQ, hc.2]) rfl
-      have e3 : gt t t2 (.map_has_type P (.Env t w) xs T U) =
-          .map_has_type P (.Env t2 w) xs T U := gt_of (by simp [CQ, hc.1, hc.2]) rfl
+      have e3 : gt t t2 (.map_has_type P lvl (.Env t w) xs T U) =
+          .map_has_type P lvl (.Env t2 w) xs T U := gt_of (by simp [CQ, hc.1, hc.2]) rfl
       simp only [Oracle.rhsWith, Function.comp, e1, e2, e3]
   | map_has_shape P env xs T U =>
     obtain ⟨t, w⟩ := env
@@ -501,27 +501,27 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
     | cons b xs =>
       obtain ⟨k, v⟩ := b
       simp only [CQ, Bool.and_eq_true] at hc
-      have e1 : gt t t2 (.has_shape P (.Env t w) k T) = .has_shape P (.Env t2 w) k T :=
+      have e1 : gt t t2 (.has_shape P lvl (.Env t w) k T) = .has_shape P lvl (.Env t2 w) k T :=
         gt_of (by simp [CQ, hc.1]) rfl
-      have e2 : gt t t2 (.has_shape P (.Env t w) v U) = .has_shape P (.Env t2 w) v U :=
+      have e2 : gt t t2 (.has_shape P lvl (.Env t w) v U) = .has_shape P lvl (.Env t2 w) v U :=
         gt_of (by simp [CQ, hc.2]) rfl
-      have e3 : gt t t2 (.map_has_shape P (.Env t w) xs T U) =
-          .map_has_shape P (.Env t2 w) xs T U := gt_of (by simp [CQ, hc.1, hc.2]) rfl
+      have e3 : gt t t2 (.map_has_shape P lvl (.Env t w) xs T U) =
+          .map_has_shape P lvl (.Env t2 w) xs T U := gt_of (by simp [CQ, hc.1, hc.2]) rfl
       simp only [Oracle.rhsWith, Function.comp, e1, e2, e3]
   | function_has_type P env f ts u =>
     obtain ⟨t, w⟩ := env
     refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
     simp only [retys, reT]
     simp only [CQ, Bool.and_eq_true] at hc
-    have es : ∀ vs, gt t t2 (.have_shapes P (.Env t w) vs ts) =
-        .have_shapes P (.Env t2 w) vs ts :=
+    have es : ∀ vs, gt t t2 (.have_shapes P lvl (.Env t w) vs ts) =
+        .have_shapes P lvl (.Env t2 w) vs ts :=
       fun vs => gt_of (by simp [CQ, hc.1]) rfl
-    have eh : ∀ r, gt t t2 (.has_shape P (.Env t w) r u) = .has_shape P (.Env t2 w) r u :=
+    have eh : ∀ r, gt t t2 (.has_shape P lvl (.Env t w) r u) = .has_shape P lvl (.Env t2 w) r u :=
       fun r => gt_of (by simp [CQ, hc.2]) rfl
-    have et : ∀ vs, gt t t2 (.have_types P (.Env t w) vs ts) =
-        .have_types P (.Env t2 w) vs ts :=
+    have et : ∀ vs, gt t t2 (.have_types P lvl (.Env t w) vs ts) =
+        .have_types P lvl (.Env t2 w) vs ts :=
       fun vs => gt_of (by simp [CQ, hc.1]) rfl
-    have eu : ∀ r, gt t t2 (.has_type P (.Env t w) r u) = .has_type P (.Env t2 w) r u :=
+    have eu : ∀ r, gt t t2 (.has_type P lvl (.Env t w) r u) = .has_type P lvl (.Env t2 w) r u :=
       fun r => gt_of (by simp [CQ, hc.2]) rfl
     have ea := apply_with_congr' (O := O) (P := P) (g := true) (fun _ => agree_gt t t2 qa)
     simp only [Oracle.rhsWith, Function.comp, erase_all_closed hc.1, erase_closed hc.2, es, eh,
@@ -532,10 +532,10 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
     refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
     simp only [retys, reT]
     simp only [CQ, Bool.and_eq_true] at hc
-    have es : ∀ vs, gt t t2 (.have_shapes P (.Env t w) vs ts) =
-        .have_shapes P (.Env t2 w) vs ts :=
+    have es : ∀ vs, gt t t2 (.have_shapes P lvl (.Env t w) vs ts) =
+        .have_shapes P lvl (.Env t2 w) vs ts :=
       fun vs => gt_of (by simp [CQ, hc.1]) rfl
-    have eh : ∀ r, gt t t2 (.has_shape P (.Env t w) r u) = .has_shape P (.Env t2 w) r u :=
+    have eh : ∀ r, gt t t2 (.has_shape P lvl (.Env t w) r u) = .has_shape P lvl (.Env t2 w) r u :=
       fun r => gt_of (by simp [CQ, hc.2]) rfl
     have ea := apply_with_congr' (O := O) (P := P) (g := true) (fun _ => agree_gt t t2 qa)
     simp only [Oracle.rhsWith, Function.comp, es, eh]
@@ -545,8 +545,8 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
     refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
     simp only [retys, reT]
     simp only [CQ] at hc
-    have et : ∀ vs, gt t t2 (.have_types P (.Env t w) vs ts) =
-        .have_types P (.Env t2 w) vs ts :=
+    have et : ∀ vs, gt t t2 (.have_types P lvl (.Env t w) vs ts) =
+        .have_types P lvl (.Env t2 w) vs ts :=
       fun vs => gt_of (by simp [CQ, hc]) rfl
     obtain ⟨a1, a2, a3, a4, a5, ft⟩ := P
     cases ft
@@ -571,10 +571,10 @@ theorem det_retys {O : Oracle} (hO : O.Sound) {q : Question} {β : Bool} (hc : C
 /-- Typing at a closed type is determined alike in any two environments. -/
 theorem det_has_type_closed {O : Oracle} (hO : O.Sound) {P : Program} {env env' : Env}
     {v : Value} {T : Ty} {β : Bool} (hT : tyClosed T = true)
-    (h : O.Det (.has_type P env v T) β) : O.Det (.has_type P env' v T) β := by
+    (h : O.Det (.has_type P lvl env v T) β) : O.Det (.has_type P lvl env' v T) β := by
   obtain ⟨t, w⟩ := env
   obtain ⟨t2, w2⟩ := env'
-  have h1 := det_retys hO (q := .has_type P (.Env t w) v T) (by simp [CQ, hT]) h t2
+  have h1 := det_retys hO (q := .has_type P lvl (.Env t w) v T) (by simp [CQ, hT]) h t2
   simp only [retys, reT] at h1
   exact det_has_type_agree (fun z hz => by simp [fv_closed z hT] at hz) h1
 

@@ -58,7 +58,7 @@ def e0 : Env := .Env [] [.Binding y R]
 is `R`. -/
 theorem eval_A {P : Program} {tys : List TypeBinding} {vs : List Binding}
     (hy : lookup_var vs y = .Ok R) (fuel : Int) (v : Value) :
-    eval O P true fuel (.Env tys vs) A = .Ok v ↔ 0 < fuel ∧ v = .PropV L e0 := by
+    eval O P (.Guarded lvl) fuel (.Env tys vs) A = .Ok v ↔ 0 < fuel ∧ v = .PropV L e0 := by
   rw [A, eval]
   simp only [eval, env_vars, hy, eval_list]
   rw [R, apply]
@@ -76,7 +76,7 @@ theorem eval_A {P : Program} {tys : List TypeBinding} {vs : List Binding}
 is `R`. -/
 theorem eval_with_A (qa : Question → Bool) {P : Program} {tys : List TypeBinding} {vs : List Binding}
     (hy : lookup_var vs y = .Ok R) (fuel : Int) (v : Value) :
-    eval_with O qa P true fuel (.Env tys vs) A = .Ok v ↔ 0 < fuel ∧ v = .PropV L e0 := by
+    eval_with O qa P (.Guarded lvl) fuel (.Env tys vs) A = .Ok v ↔ 0 < fuel ∧ v = .PropV L e0 := by
   rw [A, eval_with]
   simp only [eval_with, env_vars, hy, eval_list_with]
   rw [R, apply_with]
@@ -92,9 +92,9 @@ theorem eval_with_A (qa : Question → Bool) {P : Program} {tys : List TypeBindi
 
 theorem holds_A {P : Program} {tys : List TypeBinding} {vs : List Binding}
     (hy : lookup_var vs y = .Ok R) (qa : Question → Bool) :
-    O.rhsWith qa (.holds P (.Env tys vs) A) = qa (.prop_holds P e0 L) := by
+    O.rhsWith qa (.holds P lvl (.Env tys vs) A) = qa (.prop_holds P lvl e0 L) := by
   simp only [Oracle.rhsWith]
-  cases hq : qa (.prop_holds P e0 L)
+  cases hq : qa (.prop_holds P lvl e0 L)
   · simp only [decide_eq_false_iff_not, not_exists, Bool.and_eq_true, decide_eq_true_eq, not_and]
     intro fuel v he
     obtain ⟨-, rfl⟩ := (eval_with_A qa hy fuel v).1 he
@@ -104,9 +104,9 @@ theorem holds_A {P : Program} {tys : List TypeBinding} {vs : List Binding}
 
 theorem fails_A {P : Program} {tys : List TypeBinding} {vs : List Binding}
     (hy : lookup_var vs y = .Ok R) (qa : Question → Bool) :
-    O.rhsWith qa (.fails P (.Env tys vs) A) = qa (.prop_fails P e0 L) := by
+    O.rhsWith qa (.fails P lvl (.Env tys vs) A) = qa (.prop_fails P lvl e0 L) := by
   simp only [Oracle.rhsWith]
-  cases hq : qa (.prop_fails P e0 L)
+  cases hq : qa (.prop_fails P lvl e0 L)
   · simp only [decide_eq_false_iff_not, not_exists, Bool.and_eq_true, decide_eq_true_eq, not_and]
     intro fuel v he
     obtain ⟨-, rfl⟩ := (eval_with_A qa hy fuel v).1 he
@@ -123,7 +123,7 @@ theorem capture_e0 : capture e0 L = e0 := by
 
 /-- The four questions of the cycle. -/
 def Cyc (P : Program) (q : Question) : Prop :=
-  q = .prop_holds P e0 L ∨ q = .fails P e0 A ∨ q = .prop_fails P e0 L ∨ q = .holds P e0 A
+  q = .prop_holds P lvl e0 L ∨ q = .fails P lvl e0 A ∨ q = .prop_fails P lvl e0 L ∨ q = .holds P lvl e0 A
 
 theorem cyc_step (P : Program) :
     ∀ q, Cyc P q → ∃ r, Cyc P r ∧ ∀ qa, O.rhsWith qa q = qa r := by
@@ -142,16 +142,16 @@ open Unfounded in
 /-- No program has all its typing questions well-founded: that of `0` at the refinement of the
 integers by `y(y)`, where `y` is `fun y => ¬ y(y)`, isn't. -/
 theorem not_all_typing_wf (hO : O.Sound) (P : Program) :
-    ¬ ∀ env v T, O.WF (.has_type P env v T) := by
+    ¬ ∀ env v T, O.WF (.has_type P lvl env v T) := by
   intro hT
   let x : Id := "x"
   have hw := hT e0 (.IntV 0) (.RefinementType x .IntegerType A)
-  have hi : O.has_type P e0 (.IntV 0) .IntegerType = true := by
-    rw [hO.has_type _ _ _ _ (by wf_leaf)]; rfl
+  have hi : O.has_type P lvl e0 (.IntV 0) .IntegerType = true := by
+    rw [hO.has_type _ _ _ _ _ (by wf_leaf)]; rfl
   have hwh := hO.wf_refinement_holds' hw hi
   have hx : lookup_var (.Binding x (.IntV 0) :: [.Binding y R]) y = .Ok R := by
     simp [lookup_var, x, y]
-  have hw1 : O.WF (.prop_holds P e0 L) := by
+  have hw1 : O.WF (.prop_holds P lvl e0 L) := by
     refine hO.wf_sub hwh _ ?_
     rw [show env_bind e0 x (.IntV 0) = .Env [] (.Binding x (.IntV 0) :: [.Binding y R]) from rfl,
       holds_A hx, holds_A hx]

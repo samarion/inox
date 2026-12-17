@@ -15,7 +15,7 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Classes
 
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 /-- The values of a closure of a lambda of `ibTy` at integers and Booleans of the types of its
 parameters are of the type of its body. -/
@@ -25,8 +25,8 @@ theorem lam_ib_result (hO : O.Sound) {Γ : List (Id × Ty)} {Ts : List Ty} {U : 
     (hpe : erase_all (param_types ps) = erase_all Ts)
     (hU : ibTy (ibCtx (param_ids ps) Ts ++ Γ) b = some (baseTy U))
     (hE : IBEnv Γ vs) (hF : IBFEnv O O.answer P Γ vs) (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T))
-    {xs : List Value} (hxs : O.have_types P noEnv xs (erase_all (param_types ps)) = true)
-    {n : Int} {r : Value} (hr : apply O P true n (.ClosureV ps b (.Env [] vs)) xs = .Ok r) :
+    {xs : List Value} (hxs : O.have_types P lvl noEnv xs (erase_all (param_types ps)) = true)
+    {n : Int} {r : Value} (hr : apply O P (.Guarded lvl) n (.ClosureV ps b (.Env [] vs)) xs = .Ok r) :
     IBV (baseTy U) r := by
   have hA := ib_erase_all _ hpi
   have hib := ibv_of_have_types hO noEnv hA hxs
@@ -47,7 +47,7 @@ and Boolean parameters are of the types `Ts` without refinements. -/
 theorem args_ib (hO : O.Sound) {ps : List Param} {Ts : List Ty}
     (hpi : ∀ T ∈ param_types ps, intOrBool T = true)
     (hpe : erase_all (param_types ps) = erase_all Ts) {xs : List Value}
-    (hxs : O.have_types P noEnv xs (erase_all (param_types ps)) = true) :
+    (hxs : O.have_types P lvl noEnv xs (erase_all (param_types ps)) = true) :
     List.Forall₂ (fun x T => IBV (baseTy T) x) xs Ts := by
   have hA := ib_erase_all _ hpi
   have hib := ibv_of_have_types hO noEnv hA hxs
@@ -58,7 +58,7 @@ theorem args_ib (hO : O.Sound) {ps : List Param} {Ts : List Ty}
 `ABase` has the values of the closure at the arguments of its types. -/
 theorem ext_decode_agrees (hO : O.Sound) (hE : IsExt P) {As : List Ty} {w d : Value}
     (hw : ABase O P As w) (h : lamCode O P d = lamCode O P w) :
-    ptypes O d = some As ∧ ∀ xs, O.have_types P noEnv xs As = true → ∀ a,
+    ptypes O d = some As ∧ ∀ xs, O.have_types P lvl noEnv xs As = true → ∀ a,
       Inox.Bridge.Has O P d xs a ↔ Inox.Bridge.Has O P w xs a := by
   have hwn := lamNorm_abase hO hw
   have hcw : lamCode O P w = 2 * Inox.Countable.valueCode (arep O P (lamNorm P w)) + 1 := by
@@ -92,14 +92,14 @@ theorem ib_of_ibv : ∀ {As : List Ty} {xs : List Value},
 
 /-- Integers and Booleans of integer and Boolean types are of these types for Inox. -/
 theorem have_types_of_ibv (hO : O.Sound) (env : Env) : ∀ {As : List Ty} {xs : List Value},
-    List.Forall₂ IBV As xs → O.have_types P env xs As = true
-  | [], [], .nil => by rw [hO.have_types _ _ _ _ (by wf_leaf)]
+    List.Forall₂ IBV As xs → O.have_types P lvl env xs As = true
+  | [], [], .nil => by rw [hO.have_types _ _ _ _ _ (by wf_leaf)]
   | T :: As, x :: xs, .cons h1 h2 => by
     have hA : ∀ U ∈ T :: As, intOrBool U = true := ib_of_ibv (.cons h1 h2)
-    rw [hO.have_types _ _ _ _ (have_types_base_wf hO env (intOrBool_base hA))]
+    rw [hO.have_types _ _ _ _ _ (have_types_base_wf hO env (intOrBool_base hA))]
     simp only [Bool.and_eq_true]
     refine ⟨?_, have_types_of_ibv hO env h2⟩
-    rw [hO.has_type _ _ _ _ (by cases T <;> cases x <;> simp_all [IBV] <;> wf_leaf)]
+    rw [hO.has_type _ _ _ _ _ (by cases T <;> cases x <;> simp_all [IBV] <;> wf_leaf)]
     cases T <;> cases x <;> simp_all [IBV]
 
 /-- In a program that compares functions by their values, a value of the code of a closure of
@@ -107,16 +107,16 @@ theorem have_types_of_ibv (hO : O.Sound) (env : Env) : ∀ {As : List Ty} {xs : 
 that type, and eventually the results of the closure, and the other way around. -/
 theorem ext_decode_ib (hO : O.Sound) (hE : IsExt P) {Ts : List Ty} {U : Ty} {w d : Value}
     (hw : ABase O P Ts w)
-    (hF : ∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n w xs = .Ok r → IBV U r)
+    (hF : ∀ n xs r, List.Forall₂ IBV Ts xs → apply O P (.Guarded lvl) n w xs = .Ok r → IBV U r)
     (h : lamCode O P d = lamCode O P w) :
-    (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n d xs = .Ok r → IBV U r) ∧
-    (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n w xs = .Ok r →
-      ∃ N, ∀ m, N ≤ m → apply O P true m d xs = .Ok r) ∧
-    (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n d xs = .Ok r →
-      ∃ N, ∀ m, N ≤ m → apply O P true m w xs = .Ok r) := by
+    (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P (.Guarded lvl) n d xs = .Ok r → IBV U r) ∧
+    (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P (.Guarded lvl) n w xs = .Ok r →
+      ∃ N, ∀ m, N ≤ m → apply O P (.Guarded lvl) m d xs = .Ok r) ∧
+    (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P (.Guarded lvl) n d xs = .Ok r →
+      ∃ N, ∀ m, N ≤ m → apply O P (.Guarded lvl) m w xs = .Ok r) := by
   obtain ⟨-, hag⟩ := ext_decode_agrees hO hE hw h
   have ev : ∀ {f : Value} {xs : List Value} {r : Value}, Inox.Bridge.Has O P f xs r →
-      ∃ N, ∀ m, N ≤ m → apply O P true m f xs = .Ok r := fun ⟨N, hN⟩ =>
+      ∃ N, ∀ m, N ≤ m → apply O P (.Guarded lvl) m f xs = .Ok r := fun ⟨N, hN⟩ =>
     ⟨N, fun m hm => (apply_mono_all hO hm _ _).ok hN⟩
   refine ⟨fun n xs r hxs hr => ?_, fun n xs r hxs hr => ?_, fun n xs r hxs hr => ?_⟩
   · obtain ⟨m, hm⟩ := (hag xs (have_types_of_ibv hO noEnv hxs) r).1 ⟨n, hr⟩

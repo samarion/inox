@@ -16,7 +16,7 @@ set_option linter.unusedSectionVars false
 open Inox.Semantics Inox.Bridge
 
 variable [Inox.Bridge.FunTyping]
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 /-- Closures of `ABase` of the same results at the same arguments have one code, where the
 program compares functions by their values. -/

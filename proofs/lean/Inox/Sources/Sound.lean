@@ -103,7 +103,7 @@ theorem srcClause_sound (hty : LogosTyping) {eqs : List Equation}
 
 section Started
 variable [FunTyping] [FunCodes]
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 /-- A call that `startedCall` accepts gives a value, where the calls of the starts that hold do. -/
 theorem called_of_startedCall (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)

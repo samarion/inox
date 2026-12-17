@@ -193,30 +193,30 @@ theorem rn_simple : ∀ (ps : List Param) (ys : List Id), simplePs ps = true →
     simp only [rn, simplePs, h.1, rn_simple ps ys h.2, Bool.and_self]
 
 section
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 theorem pht_cons (hO : O.Sound) {env : Env} {v : Value} {vs : List Value} {x : Id} {T : Ty}
-    {ps : List Param} (hw : O.WF (.params_have_types P env (v :: vs) (.Param x T :: ps))) :
-    O.params_have_types P env (v :: vs) (.Param x T :: ps) =
-      (O.has_type P env v T && O.params_have_types P (env_bind env x v) vs ps) := by
-  rw [hO.params_have_types _ _ _ _ hw]
+    {ps : List Param} (hw : O.WF (.params_have_types P lvl env (v :: vs) (.Param x T :: ps))) :
+    O.params_have_types P lvl env (v :: vs) (.Param x T :: ps) =
+      (O.has_type P lvl env v T && O.params_have_types P lvl (env_bind env x v) vs ps) := by
+  rw [hO.params_have_types _ _ _ _ _ hw]
 
 theorem pht_consC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {env : Env} {v : Value}
     {vs : List Value} {x : Id} {T : Ty} {ps : List Param}
-    (hw : O.WFC (.params_have_types P env (v :: vs) (.Param x T :: ps))) :
-    O.params_have_types P env (v :: vs) (.Param x T :: ps) =
-      (O.has_type P env v T && O.params_have_types P (env_bind env x v) vs ps) := by
-  rw [(hTW.so hO).params_have_types _ _ _ _ hw]
+    (hw : O.WFC (.params_have_types P lvl env (v :: vs) (.Param x T :: ps))) :
+    O.params_have_types P lvl env (v :: vs) (.Param x T :: ps) =
+      (O.has_type P lvl env v T && O.params_have_types P lvl (env_bind env x v) vs ps) := by
+  rw [(hTW.so hO).params_have_types _ lvl _ _ _ hw]
 
 theorem pht_nil (hO : O.Sound) (env : Env) :
-    O.params_have_types P env [] [] = true := by
-  rw [hO.params_have_types _ _ _ _ (by wf_leaf)]
+    O.params_have_types P lvl env [] [] = true := by
+  rw [hO.params_have_types _ _ _ _ _ (by wf_leaf)]
 
 /-- The typing of values of parameters of simple types, then of others of simple types. -/
 theorem pht_append (hO : O.Sound) : ∀ (ps qs : List Param), simplePs ps = true →
     simplePs qs = true → ∀ (env env' : Env) (vs ws : List Value), vs.length = ps.length →
-      O.params_have_types P env (vs ++ ws) (ps ++ qs) =
-        (O.params_have_types P env vs ps && O.params_have_types P env' ws qs)
+      O.params_have_types P lvl env (vs ++ ws) (ps ++ qs) =
+        (O.params_have_types P lvl env vs ps && O.params_have_types P lvl env' ws qs)
   | [], qs, _, hq, env, env', [], ws, _ => by
     rw [pht_nil hO env]
     simpa using params_have_types_ext hO qs hq env env' ws
@@ -234,7 +234,7 @@ theorem pht_append (hO : O.Sound) : ∀ (ps qs : List Param), simplePs ps = true
 /-- Renaming parameters of simple types doesn't change their typing. -/
 theorem pht_rn (hO : O.Sound) : ∀ (ps : List Param) (ys : List Id), simplePs ps = true →
     ys.length = ps.length → ∀ env vs,
-      O.params_have_types P env vs (rn ps ys) = O.params_have_types P env vs ps
+      O.params_have_types P lvl env vs (rn ps ys) = O.params_have_types P lvl env vs ps
   | [], [], _, _, _, _ => rfl
   | [], _ :: _, _, h, _, _ => by simp at h
   | _ :: _, [], _, h, _, _ => by simp at h
@@ -246,7 +246,7 @@ theorem pht_rn (hO : O.Sound) : ∀ (ps : List Param) (ys : List Id), simplePs p
     cases vs with
     | nil =>
       simp only [rn]
-      rw [hO.params_have_types _ _ _ _ (by wf_leaf), hO.params_have_types _ _ _ _ (by wf_leaf)]
+      rw [hO.params_have_types _ _ _ _ _ (by wf_leaf), hO.params_have_types _ _ _ _ _ (by wf_leaf)]
     | cons v vs =>
       simp only [rn]
       rw [pht_cons hO (simplePs_wf (O := O) (Q := P) _ hr env (v :: vs)),
@@ -258,12 +258,12 @@ theorem pht_rn (hO : O.Sound) : ∀ (ps : List Param) (ys : List Id), simplePs p
 when the others have values. -/
 theorem head_wf_inhab (hO : O.Sound) {env : Env} {u : Value} {x : Id} {T : Ty}
     {xr : List Param} (hin : inhab xr = true)
-    (hwo : ∀ vs, O.WF (.params_have_types P env vs (.Param x T :: xr))) :
-    O.WF (.has_type P env u T) := by
+    (hwo : ∀ vs, O.WF (.params_have_types P lvl env vs (.Param x T :: xr))) :
+    O.WF (.has_type P lvl env u T) := by
   obtain ⟨vs0, hvs0⟩ := inhab_vals_det (P := P) hO xr hin (env_bind env x u)
   have hw := hwo (u :: vs0)
-  have htail : O.params_have_types P (env_bind env x u) vs0 xr = true := hO.det hvs0
-  have hq : O.params_have_types P env (u :: vs0) (.Param x T :: xr) = O.has_type P env u T := by
+  have htail : O.params_have_types P lvl (env_bind env x u) vs0 xr = true := hO.det hvs0
+  have hq : O.params_have_types P lvl env (u :: vs0) (.Param x T :: xr) = O.has_type P lvl env u T := by
     rw [pht_cons hO hw, htail, Bool.and_true]
   exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, htail, hq])
 
@@ -437,14 +437,14 @@ theorem tav_transfer (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {X : Li
       simp only [Bool.and_eq_true] at hf
       obtain ⟨hps, hb⟩ := hf
       rw [Inox.FMono.ftruth_forall] at ht ⊢
-      have hw : ∀ us, O.WF (.params_have_types P
+      have hw : ∀ us, O.WF (.params_have_types P lvl
           (capture (.Env tys vs') (.Forall ps (.BooleanLiteral true))) us ps) :=
         fun us => simplePs_wf (O := O) (Q := P) ps hps _ us
-      have hty : ∀ us, O.params_have_types P
+      have hty : ∀ us, O.params_have_types P lvl
           (capture (.Env tys vs') (.Forall ps (.BooleanLiteral true))) us ps =
-          O.params_have_types P (capture (.Env tys vs) (.Forall ps (.BooleanLiteral true))) us ps :=
+          O.params_have_types P lvl (capture (.Env tys vs) (.Forall ps (.BooleanLiteral true))) us ps :=
         fun us => params_have_types_ext hO ps hps _ _ us
-      have hinst : ∀ us n d, O.params_have_types P
+      have hinst : ∀ us n d, O.params_have_types P lvl
           (capture (.Env tys vs) (.Forall ps (.BooleanLiteral true))) us ps = true →
           ftinstance noGraph O P n (.Env tys vs) ps us b = .Ok d →
           ftinstance noGraph O P n (.Env tys vs') ps us b = .Ok d := by
@@ -489,9 +489,9 @@ theorem qext (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {x : Id} {T : T
     (hd : ∀ y ∈ param_ids (.Param x T :: xr), y ∉ param_ids zs)
     (hR : EnvInv O P R)
     (hT : ∀ m E, ftruth noGraph O P m E S = .Ok true → ∀ ws,
-      O.params_have_types P E ws zs = true → ∃ m', ftinstance noGraph O P m' E zs ws R = .Ok true)
+      O.params_have_types P lvl E ws zs = true → ∃ m', ftinstance noGraph O P m' E zs ws R = .Ok true)
     (hF : ∀ m E, ftruth noGraph O P m E S = .Ok false → ∃ ws,
-      O.params_have_types P E ws zs = true ∧ ∃ m', ftinstance noGraph O P m' E zs ws R = .Ok false)
+      O.params_have_types P lvl E ws zs = true ∧ ∃ m', ftinstance noGraph O P m' E zs ws R = .Ok false)
     {fuel : Int} {env : Env} {r : Bool}
     (ht : ftruth noGraph O P fuel env (.Forall (.Param x T :: xr) S) = .Ok r) :
     ∃ m, ftruth noGraph O P m env (.Forall (.Param x T :: (xr ++ zs)) R) = .Ok r := by
@@ -513,15 +513,15 @@ theorem qext (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {x : Id} {T : T
     funext z
     simp [occurs_free, occurs_free_params, occurs_simplePs z _ hxr, occurs_simplePs z _ hxzs]
   -- The typing of the parameters is well-founded where that of the first one is.
-  have hwm : ∀ u us, O.WFC (.has_type P E u T) →
-      O.WFC (.params_have_types P E (u :: us) (.Param x T :: (xr ++ zs))) :=
+  have hwm : ∀ u us, O.WFC (.has_type P lvl E u T) →
+      O.WFC (.params_have_types P lvl E (u :: us) (.Param x T :: (xr ++ zs))) :=
     fun u us hH => hTW.wfc_params_cons hH (hTW.wfc (simplePs_wf (O := O) (Q := P) _ hxzs _ _))
   have hty : ∀ u vs ws, vs.length = xr.length → ∀ E2,
-      O.WFC (.params_have_types P E (u :: (vs ++ ws)) (.Param x T :: (xr ++ zs))) →
-      O.WFC (.params_have_types P E (u :: vs) (.Param x T :: xr)) →
-      O.params_have_types P E (u :: (vs ++ ws)) (.Param x T :: (xr ++ zs)) =
-        (O.params_have_types P E (u :: vs) (.Param x T :: xr) &&
-          O.params_have_types P E2 ws zs) := by
+      O.WFC (.params_have_types P lvl E (u :: (vs ++ ws)) (.Param x T :: (xr ++ zs))) →
+      O.WFC (.params_have_types P lvl E (u :: vs) (.Param x T :: xr)) →
+      O.params_have_types P lvl E (u :: (vs ++ ws)) (.Param x T :: (xr ++ zs)) =
+        (O.params_have_types P lvl E (u :: vs) (.Param x T :: xr) &&
+          O.params_have_types P lvl E2 ws zs) := by
     intro u vs ws hl E2 hwn hws
     rw [pht_consC hO hTW hwn, pht_consC hO hTW hws, pht_append hO xr zs hxr hzs _ E2 vs ws hl,
       Bool.and_assoc]
@@ -567,13 +567,13 @@ theorem qext (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {x : Id} {T : T
     | cons u rest =>
       -- The typing of the other parameters holds, or that of all of them is determined `false`.
       have hwt := simplePs_wf (O := O) (Q := P) _ hxzs (env_bind E x u) rest
-      have hTN : O.params_have_types P (env_bind E x u) rest (xr ++ zs) = true := by
-        cases hv : O.params_have_types P (env_bind E x u) rest (xr ++ zs)
+      have hTN : O.params_have_types P lvl (env_bind E x u) rest (xr ++ zs) = true := by
+        cases hv : O.params_have_types P lvl (env_bind E x u) rest (xr ++ zs)
         · have hd := hTW.detC_of_det (hO.det_answer hwt)
           simp only [Oracle.answer, hv] at hd
           have hnf := hTW.params_cons_false_tail (x := x) (t := T) (v := u) hd
           have := hus ⟨_, hnf⟩
-          rw [show O.params_have_types P E (u :: rest) (.Param x T :: (xr ++ zs)) = false from
+          rw [show O.params_have_types P lvl E (u :: rest) (.Param x T :: (xr ++ zs)) = false from
             hTW.detC _ _ hnf] at this
           cases this
         · rfl
@@ -588,10 +588,10 @@ theorem qext (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {x : Id} {T : T
         (by rw [param_ids_length]; simpa using hl1)
       rw [pht_append hO xr zs hxr hzs _ (.Env tys (append_env B vars)) _ _ hl1,
         Bool.and_eq_true] at hTN
-      have hsrc : O.WFC (.params_have_types P E (u :: rest.take xr.length) (.Param x T :: xr)) →
-          O.params_have_types P E (u :: rest.take xr.length) (.Param x T :: xr) = true := by
+      have hsrc : O.WFC (.params_have_types P lvl E (u :: rest.take xr.length) (.Param x T :: xr)) →
+          O.params_have_types P lvl E (u :: rest.take xr.length) (.Param x T :: xr) = true := by
         intro hws
-        by_cases hH : O.WFC (.has_type P E u T)
+        by_cases hH : O.WFC (.has_type P lvl E u T)
         · have hwn := hwm u (rest.take xr.length ++ rest.drop xr.length) hH
           have hn := hus hwn
           rw [hty u _ _ hl1 (.Env tys (append_env B vars)) hwn hws, Bool.and_eq_true] at hn

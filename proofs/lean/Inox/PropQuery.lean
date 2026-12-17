@@ -27,7 +27,7 @@ set_option linter.unusedSectionVars false
 variable [FunTyping] [FunCodes]
 
 section PropQuery
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 /-- The values `vs` of the free variables `Γ` are a solution of the query `qs` in the reading
 `QH`. -/

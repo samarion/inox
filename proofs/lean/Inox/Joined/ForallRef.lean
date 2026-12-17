@@ -369,14 +369,14 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S)
           simp [fevalA, append_env, hg1 N1 (Int.le_refl _)]
         | true =>
           have hqd : ∀ a ∈ rs,
-              O.DetC QEquiv.SQ (.holds Ps (env_bind (Env.Env [] vars0) a.1 (.IntV i)) a.2) true := by
+              O.DetC QEquiv.SQ (.holds Ps lvl (env_bind (Env.Env [] vars0) a.1 (.IntV i)) a.2) true := by
             intro a ha
             obtain ⟨fu, hev⟩ := hq0 rfl a ha
             obtain ⟨-, hhv⟩ := Inox.Truth.ftruth_holds hO hTW (Inox.FMono.ftruth_of_bool hev)
             exact hTW.det hO hhv
           have hrt := refChain_has_type hTW (env := Env.Env [] vars0) T rs hrs hqd
-          have hpr : O.params_have_types Ps (Env.Env [] vars0) [.IntV i] [.Param x T] = true :=
-            hTW.answer_of_step (q := .params_have_types _ _ _ _) fun qa hqa => by
+          have hpr : O.params_have_types Ps lvl (Env.Env [] vars0) [.IntV i] [.Param x T] = true :=
+            hTW.answer_of_step (q := .params_have_types _ lvl _ _ _) fun qa hqa => by
               simp only [Oracle.rhsWith, hqa.2 _ _ hrt,
                 hqa.2 _ _ (hTW.detC_of_det Oracle.Det.params_nil), Bool.and_self]
           obtain ⟨m, hm2⟩ := forall_true hO ht _ ((Inox.Local.pht_capture_iff hO hTW).2 hpr)

@@ -87,7 +87,7 @@ def trueBody (_ : List Fact) (t t' : Expr) : Bool :=
   | _ => false
 
 section
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {lvl : Int}
 
 /-- The quantifier without a parameter that its body doesn't read, of a type with values. -/
 theorem drop1_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre post : List Param} {z : Id} {U : Ty} {b : Expr}
@@ -105,22 +105,22 @@ theorem drop1_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre pos
     simp only [simplePs, Bool.and_eq_true] at hzp; exact hzp.2
   have hpp := simplePs_append pre post hpre hpost
   have hcase := Inox.FLocal.asmC_inv hO ht
-  have hwm : ∀ E us, O.WF (.params_have_types P E us (pre ++ post)) :=
+  have hwm : ∀ E us, O.WF (.params_have_types P lvl E us (pre ++ post)) :=
     fun _ us => simplePs_wf (O := O) (Q := P) _ hpp _ us
   -- the typing of the source and of the result, at values split after those of `pre`
   have htys : ∀ us1 w us2, us1.length = pre.length →
-      O.params_have_types P (.Env tys vars) (us1 ++ w :: us2) (pre ++ .Param z U :: post) =
-        (O.params_have_types P (.Env tys vars) us1 pre &&
-          (O.has_type P (.Env tys vars) w U &&
-            O.params_have_types P (.Env tys vars) us2 post)) := by
+      O.params_have_types P lvl (.Env tys vars) (us1 ++ w :: us2) (pre ++ .Param z U :: post) =
+        (O.params_have_types P lvl (.Env tys vars) us1 pre &&
+          (O.has_type P lvl (.Env tys vars) w U &&
+            O.params_have_types P lvl (.Env tys vars) us2 post)) := by
     intro us1 w us2 hl
     rw [pht_append hO pre _ hpre hzp _ (.Env tys vars) us1 (w :: us2) hl,
       pht_cons hO (simplePs_wf (O := O) (Q := P) _ hzp _ _),
       params_have_types_ext hO post hpost _ (.Env tys vars) us2]
   have htyr : ∀ us1 us2, us1.length = pre.length →
-      O.params_have_types P (.Env tys vars) (us1 ++ us2) (pre ++ post) =
-        (O.params_have_types P (.Env tys vars) us1 pre &&
-          O.params_have_types P (.Env tys vars) us2 post) :=
+      O.params_have_types P lvl (.Env tys vars) (us1 ++ us2) (pre ++ post) =
+        (O.params_have_types P lvl (.Env tys vars) us1 pre &&
+          O.params_have_types P lvl (.Env tys vars) us2 post) :=
     fun us1 us2 hl => pht_append hO pre post hpre hpost _ _ us1 us2 hl
   -- the instances, where `b` doesn't read `z`
   have hinst : ∀ us1 w us2 m c, us1.length = pre.length → us2.length = post.length →
@@ -150,7 +150,7 @@ theorem drop1_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre pos
       simp only [append_env] at hi
       rw [ftruth_off_mid hz] at hi
       exact hi
-  have hw1 : ∃ w, O.has_type P (.Env tys vars) w U = true := by
+  have hw1 : ∃ w, O.has_type P lvl (.Env tys vars) w U = true := by
     obtain ⟨ws, hws⟩ := inhab_vals hO [.Param z U] hin (.Env tys vars)
     have hl := params_length hO hws
     rcases ws with _ | ⟨w, _ | ⟨_, _⟩⟩ <;> simp at hl

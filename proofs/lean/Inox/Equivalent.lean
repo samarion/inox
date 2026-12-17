@@ -1395,7 +1395,7 @@ theorem bag_with_ev {s s' : Value} {xs ys : List BagEntry} (h : EV s s') (hx : E
   case adt => intros; exact ev_adt ‹_›
 
 section
-variable {O : Oracle} {P : Program} {fuel : Int} (hR : O.Respects)
+variable {O : Oracle} {P : Program} {lvl : Int} {fuel : Int} (hR : O.Respects)
 include hR
 
 theorem value_eq_eq {a a' b b' : Value} (ha : EV a a') (hb : EV b b') :
@@ -1689,7 +1689,7 @@ theorem prop_ev {rho : List IdPair} {v1 v2 : List Binding} {t u : Expr} (tys : L
 /-! ## Evaluation -/
 
 section
-variable {O : Oracle} {P : Program} {gd : Bool} {n : Int}
+variable {O : Oracle} {P : Program} {lvl : Int} {gd : Guard} {n : Int}
 
 theorem eqv_bool {E E' : Env} {a a' : Expr} (h : RR EV (eval O P gd n E a) (eval O P gd n E' a')) :
     RR Eq (eval_bool O P gd n E a) (eval_bool O P gd n E' a') := by
@@ -1836,7 +1836,7 @@ end
 /-! ### Calls and applications, given evaluation with less fuel -/
 
 section
-variable {O : Oracle} {P : Program} {gd : Bool} {n : Int}
+variable {O : Oracle} {P : Program} {lvl : Int} {gd : Guard} {n : Int}
   (hpred : 0 < n → ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
     (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
     RR EV (eval O P gd (n - 1) (.Env tys v1) e) (eval O P gd (n - 1) (.Env tys v2) f))
@@ -1924,19 +1924,19 @@ end
 
 /-- The oracle decides the assumptions of matching propositions in environments that give
 equivalent values to the variables that the match pairs alike, as it respects the equivalence. -/
-theorem _root_.Inox.Semantics.Oracle.Respects.guard {O : Oracle} (hR : O.Respects) (P : Program)
+theorem _root_.Inox.Semantics.Oracle.Respects.guard {O : Oracle} (hR : O.Respects) (P : Program) (lvl : Int)
     (rho : List IdPair) (v1 v2 : List Binding) (tys : List TypeBinding) (p q : Expr)
     (h : G rho v1 v2 (pair_expr rho p q)) :
-    O.assumption_holds P (capture (.Env tys v1) p) p = O.assumption_holds P (capture (.Env tys v2) q) q ∧
-      O.assumption_fails P (capture (.Env tys v1) p) p = O.assumption_fails P (capture (.Env tys v2) q) q := by
-  have := hR.assumption P (capture (.Env tys v1) p) p (capture (.Env tys v2) q) q
+    O.assumption_holds P lvl (capture (.Env tys v1) p) p = O.assumption_holds P lvl (capture (.Env tys v2) q) q ∧
+      O.assumption_fails P lvl (capture (.Env tys v1) p) p = O.assumption_fails P lvl (capture (.Env tys v2) q) q := by
+  have := hR.assumption P lvl (capture (.Env tys v1) p) p (capture (.Env tys v2) q) q
   have hev : EV _ _ := prop_ev tys h
   simp only [respects_assumption, hev, Bool.not_true, Bool.false_or, Bool.and_eq_true,
     beq_iff_eq, decide_eq_true_eq] at this
   exact this
 
 section
-variable {O : Oracle} {P : Program} {gd : Bool} {n : Int} (hR : O.Respects)
+variable {O : Oracle} {P : Program} {lvl : Int} {gd : Guard} {n : Int} (hR : O.Respects)
   (hpred : 0 < n → ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
     (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
     RR EV (eval O P gd (n - 1) (.Env tys v1) e) (eval O P gd (n - 1) (.Env tys v2) f))
@@ -2284,7 +2284,7 @@ theorem eval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
       split
       · next hg =>
         rename_i hgp hgb
-        obtain ⟨e1, e2⟩ := hR.guard P rho v1 v2 tys _ _ hgp
+        obtain ⟨e1, e2⟩ := hR.guard P (guard_level gd - 1) rho v1 v2 tys _ _ hgp
         simp only [e1, e2]
         split
         · exact ih_sub
@@ -2294,7 +2294,7 @@ theorem eval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
 
 end
 
-theorem eval_respects_k {O : Oracle} {P : Program} {gd : Bool} (hR : O.Respects) : ∀ (k : Nat) (n : Int),
+theorem eval_respects_k {O : Oracle} {P : Program} {gd : Guard} (hR : O.Respects) : ∀ (k : Nat) (n : Int),
     n.toNat ≤ k → ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
       (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
       RR EV (eval O P gd n (.Env tys v1) e) (eval O P gd n (.Env tys v2) f)
@@ -2304,20 +2304,20 @@ theorem eval_respects_k {O : Oracle} {P : Program} {gd : Bool} (hR : O.Respects)
 /-- Evaluation gives equivalent results to two expressions that match, in environments that give
 equivalent values to the variables that the match pairs, where the oracle answers alike on
 equivalent values. -/
-theorem eval_respects {O : Oracle} {P : Program} {gd : Bool} (hR : O.Respects) (n : Int) {e f : Expr}
+theorem eval_respects {O : Oracle} {P : Program} {gd : Guard} (hR : O.Respects) (n : Int) {e f : Expr}
     {rho ps : List IdPair} {v1 v2 : List Binding} (tys : List TypeBinding)
     (hm : pair_expr rho e f = some ps) (hrel : Rel rho ps v1 v2) :
     equiv_result (eval O P gd n (.Env tys v1) e) (eval O P gd n (.Env tys v2) f) = true :=
   (eqr_iff _ _).2 (eval_respects_k hR _ n (Nat.le_refl _) e f rho v1 v2 tys ⟨ps, hm, hrel⟩)
 
 /-- Equivalent closures have equivalent results on equivalent arguments. -/
-theorem apply_respects {O : Oracle} {P : Program} {gd : Bool} (hR : O.Respects) (n : Int) {f g : Value}
+theorem apply_respects {O : Oracle} {P : Program} {gd : Guard} (hR : O.Respects) (n : Int) {f g : Value}
     {vs ws : List Value} (hf : equiv_value f g = true) (hv : equiv_values vs ws = true) :
     equiv_result (apply O P gd n f vs) (apply O P gd n g ws) = true :=
   (eqr_iff _ _).2 (apply_rr (fun _ => eval_respects_k hR _ (n - 1) (Nat.le_refl _)) hf hv)
 
 /-- A function has equivalent results on equivalent arguments. -/
-theorem call_respects {O : Oracle} {P : Program} {gd : Bool} (hR : O.Respects) (n : Int) (f : Id)
+theorem call_respects {O : Oracle} {P : Program} {gd : Guard} (hR : O.Respects) (n : Int) (f : Id)
     (tps : List Ty) (tenv : List TypeBinding) {vs ws : List Value}
     (hv : equiv_values vs ws = true) :
     equiv_result (call O P gd n f tps tenv vs) (call O P gd n f tps tenv ws) = true :=

@@ -73,7 +73,7 @@ def pairsE : Nat → Expr → Expr → Option (List (Expr × Expr))
     | _, _ => some [(e, f)]
 
 section
-variable {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program} {fuel : Int}
+variable {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program} {lvl : Int} {fuel : Int}
   {tys : List TypeBinding} {v1 v2 : List Binding}
 
 /-- The pairs `L` have the same results in the two environments. -/

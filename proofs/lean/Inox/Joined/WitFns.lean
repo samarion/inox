@@ -32,7 +32,7 @@ theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
     (he : erase (.FunctionType Ts U) = erase T)
     (hTs : ∀ A ∈ Ts, argFnOk R.ctors R.sorts A = true) (hU : resTyOk U = true)
     (hI : ∀ r, FunInner O R U r)
-    (h : O.has_type R.program (.Env [] vars) v T = true) :
+    (h : O.has_type R.program lvl (.Env [] vars) v T = true) :
     FunPlain O R (.FunctionType Ts U) v := by
   rcases hT with ⟨As, W, rfl⟩ | ⟨qs, W, rfl⟩
   · simp only [erase, Ty.FunctionType.injEq] at he

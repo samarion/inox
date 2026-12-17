@@ -376,7 +376,7 @@ def HasSort (N : Names) (inv bi eq : Id) : Program → Prop
     lookup_ctor cs N.leaf = .Ok (.Constructor N.leaf N.bag [])
 
 section Construct
-variable {O : Oracle} {P : Program} {N : Names} {inv bi eq : Id} {fuel : Int}
+variable {O : Oracle} {P : Program} {lvl : Int} {N : Names} {inv bi eq : Id} {fuel : Int}
 
 theorem construct_leaf (hN : N.Distinct) (hS : HasSort N inv bi eq P) {fuel : Int}
     (hf : 0 < fuel) (env : Env) (tps : List Ty) :
@@ -474,7 +474,7 @@ def Canon (K : Value → Prop) : List BagEntry → Prop
   | [] => True
   | .BagEntry x n :: rest => K x ∧ 0 < n ∧ mult E rest x = 0 ∧ Canon K rest
 
-variable {E} {O : Oracle} {P : Program} {K : Value → Prop} {fuel : Int}
+variable {E} {O : Oracle} {P : Program} {lvl : Int} {K : Value → Prop} {fuel : Int}
 
 theorem keyEq_iff (hE : KeyEq O P K E) {a b c : Value} (ha : K a) (hb : K b) (hc : K c)
     (h : E a b = true) : E c a = E c b := by
@@ -754,7 +754,7 @@ def Enc (O : Oracle) (P : Program) (N : Names) (K : Value → Prop) (E : Value �
   (∃ d ks, Shape N K t d ks) ∧ ∃ d, ∀ w, K w → Mult O P N t w d (mult E xs w)
 
 section Encoding
-variable {O : Oracle} {P : Program} {N : Names} {K : Value → Prop} {E : Value → Value → Bool} {fuel : Int}
+variable {O : Oracle} {P : Program} {lvl : Int} {N : Names} {K : Value → Prop} {E : Value → Value → Bool} {fuel : Int}
 
 /-- The multiplicity of an element in a bag is what `get` evaluates to on its encoding. -/
 theorem enc_get (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hE : KeyEq O P K E)
@@ -952,7 +952,7 @@ end Encoding
 Lemmas on evaluation that `Inox/Encoded.lean` uses. -/
 
 section Expressions
-variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {N : Names} {K : Value → Prop} {E : Value → Value → Bool} {fuel : Int}
+variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {N : Names} {K : Value → Prop} {E : Value → Value → Bool} {fuel : Int}
 
 theorem eval_bag_ok {fuel : Int} {env : Env} {e : Expr} {b : Value}
     (h : feval_bagA A G O P fuel env e = .Ok b) :

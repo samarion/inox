@@ -2984,7 +2984,7 @@ set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
 
 variable [FunTyping] [FunCodes]
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 private theorem eq_of_tyBeq {a b : Ty} (h : tyBeq a b = true) : a = b :=
   tyBeq_eq _ _ h
@@ -3395,7 +3395,7 @@ set_option linter.concreteInstances false
 set_option linter.style.haveILetI false
 
 variable [FunTyping]
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 private theorem param_ids_lamParams_mem {z : Id} {xs : List (Id × Ty)}
     (h : !(xs.map Prod.fst).contains z = true) :

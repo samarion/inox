@@ -661,7 +661,7 @@ theorem ProgTy.ords {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P :
     (h : ProgTy G O D S P) : OrdOk G S := h.2.2.2
 
 section Calls
-variable {G : Graph} {O : Oracle} {P : Program} {n : Int}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {n : Int}
 
 theorem fcall_zero (hn : n ≤ 0) (f tps tenv vs) : fcall G O P n f tps tenv vs = .OutOfFuel := by
   rw [fcallA, dite_eq_left_of_eq_true (eq_true hn)]
@@ -1714,7 +1714,7 @@ theorem str_extract_eq (cs : List Int) (b n : Int) :
       omega
 
 section Eval
-variable {G : Graph} {O : Oracle} {P : Program} {n : Int}
+variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {n : Int}
 
 theorem eval_bool_ok {env : Env} {e : Expr} {b : Bool} (h : feval_bool G O P n env e = .Ok b) :
     feval G O P n env e = .Ok (.BoolV b) := by

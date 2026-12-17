@@ -15,7 +15,7 @@ namespace Inox.BridgeWith
 open Inox.Semantics Inox.Bridge
 
 section
-variable {O : Oracle} {qa : Question → Bool} {P : Program} {g : Bool} {n m : Int}
+variable {O : Oracle} {qa : Question → Bool} {P : Program} {lvl : Int} {g : Guard} {n m : Int}
 
 theorem le_bool {env : Env} {e : Expr} (h : Le (eval_with O qa P g n env e) (eval_with O qa P g m env e)) :
     Le (eval_bool_with O qa P g n env e) (eval_bool_with O qa P g m env e) := by

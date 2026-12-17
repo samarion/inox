@@ -124,7 +124,7 @@ variable {O : Oracle}
 
 /-- An expression of `scalarOut` evaluates to a value of `ScalarV`. -/
 theorem eval_scalarOut {Q : Program} {env : Env} {fuel : Int} {e : Expr} (h : scalarOut e = true)
-    {w : Value} (hw : eval O Q true fuel env e = .Ok w) : ScalarV w := by
+    {w : Value} (hw : eval O Q (.Guarded lvl) fuel env e = .Ok w) : ScalarV w := by
   cases e <;> (try simp [scalarOut] at h)
   all_goals
     simp only [eval, eval_bool] at hw
@@ -140,8 +140,8 @@ theorem eval_scalarOut {Q : Program} {env : Env} {fuel : Int} {e : Expr} (h : sc
 /-- A predicate on `x` evaluates alike in any program, whatever the other variables. -/
 theorem eval_pure (hO : O.Sound) {Q Q' : Program} {x : Id} {v : Value} {p : Expr}
     (h : PureExpr x p) (fuel : Int) (t t' : List TypeBinding) (vs vs' : List Binding) :
-    eval O Q true fuel (.Env t (.Binding x v :: vs)) p =
-      eval O Q' true fuel (.Env t' (.Binding x v :: vs')) p := by
+    eval O Q (.Guarded lvl) fuel (.Env t (.Binding x v :: vs)) p =
+      eval O Q' (.Guarded lvl) fuel (.Env t' (.Binding x v :: vs')) p := by
   induction h with
   | var => simp [eval, env_vars, lookup_var]
   | int n => simp [eval]
@@ -158,9 +158,9 @@ theorem eval_pure (hO : O.Sound) {Q Q' : Program} {x : Id} {v : Value} {p : Expr
   | assume _ _ iha ihb => simp only [eval, eval_bool, iha, ihb]
   | @eq a b _ _ hs iha ihb =>
     simp only [eval, ← iha, ← ihb]
-    cases ha : eval O Q true fuel (.Env t (.Binding x v :: vs)) a with
+    cases ha : eval O Q (.Guarded lvl) fuel (.Env t (.Binding x v :: vs)) a with
     | Ok wa =>
-      cases hb : eval O Q true fuel (.Env t (.Binding x v :: vs)) b with
+      cases hb : eval O Q (.Guarded lvl) fuel (.Env t (.Binding x v :: vs)) b with
       | Ok wb =>
         simp only
         rw [value_eq_scalar hO (P' := Q') (by
@@ -174,7 +174,7 @@ theorem eval_pure (hO : O.Sound) {Q Q' : Program} {x : Id} {v : Value} {p : Expr
 proposition. -/
 theorem eval_pure_np {Q : Program} {x : Id} {v : Value} {p : Expr} (h : PureExpr x p)
     (hv : ∀ t e, v ≠ .PropV t e) {fuel : Int} {t : List TypeBinding} {vs : List Binding}
-    {w : Value} (hw : eval O Q true fuel (.Env t (.Binding x v :: vs)) p = .Ok w) :
+    {w : Value} (hw : eval O Q (.Guarded lvl) fuel (.Env t (.Binding x v :: vs)) p = .Ok w) :
     ∀ t e, w ≠ .PropV t e := by
   induction h generalizing w with
   | var => simp [eval, env_vars, lookup_var] at hw; subst hw; exact hv
@@ -196,7 +196,7 @@ theorem eval_pure_np {Q : Program} {x : Id} {v : Value} {p : Expr} (h : PureExpr
 
 /-- A predicate on `x` asks no question as it evaluates. -/
 theorem eval_with_pure {Q : Program} {x : Id} {p : Expr} (h : PureExpr x p) (qa : Question → Bool)
-    (g : Bool) (fuel : Int) (env : Env) : eval_with O qa Q g fuel env p = eval O Q g fuel env p := by
+    (g : Guard) (fuel : Int) (env : Env) : eval_with O qa Q g fuel env p = eval O Q g fuel env p := by
   induction h <;>
     simp only [eval_with, eval, eval_bool_with, eval_bool, eval_int_with, eval_int, *]
 
@@ -348,14 +348,14 @@ theorem has_type_adt (hO : O.Sound) {D : Sorts} {Q : Program} (hQ : SortsIn D Q)
     {tps : List Id} {ctors : List (Id × List Param)} (hs : D s = some (tps, ctors))
     (tenv : List TypeBinding) (vars : List Binding) (c : Id) (vtps : List Ty)
     (vs : List Value) (args : List Ty)
-    (hw : O.WF (.has_type Q (.Env tenv vars) (.ADTV c vtps vs) (.ADTType s args))) :
-    O.has_type Q (.Env tenv vars) (.ADTV c vtps vs) (.ADTType s args) = true ↔
+    (hw : O.WF (.has_type Q lvl (.Env tenv vars) (.ADTV c vtps vs) (.ADTType s args))) :
+    O.has_type Q lvl (.Env tenv vars) (.ADTV c vtps vs) (.ADTType s args) = true ↔
       ∃ fs, ctors.lookup c = some fs ∧ vtps = erase_all (O.resolve_all tenv args) ∧
-        O.params_have_types Q (.Env (bind_types tps args tenv) []) vs fs = true := by
+        O.params_have_types Q lvl (.Env (bind_types tps args tenv) []) vs fs = true := by
   cases Q with
   | Program fns cs ss is eqs _ =>
   obtain ⟨hsort, hctor, hcompl⟩ := hQ s tps ctors hs
-  rw [hO.has_type _ _ _ _ hw]
+  rw [hO.has_type _ _ _ _ _ hw]
   cases hl : ctors.lookup c with
   | some fs =>
     have hc := hctor c fs (mem_of_lookup' hl)
@@ -419,21 +419,21 @@ theorem distinct_ints_ok (hO : O.Sound) {Q : Program} {f : Int} :
     cases b <;> simp
 
 theorem map_keys_int (hO : O.Sound) {Q : Program} {env : Env} {t : Ty} :
-    ∀ {xs : List MapEntry}, O.WF (.map_has_type Q env xs .IntegerType t) →
-      O.map_has_type Q env xs .IntegerType t = true → ∀ k ∈ map_keys xs, ∃ n, k = .IntV n
+    ∀ {xs : List MapEntry}, O.WF (.map_has_type Q lvl env xs .IntegerType t) →
+      O.map_has_type Q lvl env xs .IntegerType t = true → ∀ k ∈ map_keys xs, ∃ n, k = .IntV n
   | [], _, _ => by simp [map_keys]
   | .MapEntry k v :: xs, hwf, h => by
     have h0 := h
-    rw [hO.map_has_type _ _ _ _ _ hwf] at h
+    rw [hO.map_has_type _ _ _ _ _ _ hwf] at h
     simp only [Bool.and_eq_true] at h
     obtain ⟨⟨hk, hv⟩, hr⟩ := h
-    have hwr : O.WF (.map_has_type Q env xs .IntegerType t) := hO.wf_sub hwf _ (by
+    have hwr : O.WF (.map_has_type Q lvl env xs .IntegerType t) := hO.wf_sub hwf _ (by
       rw [show O.rhsWith O.answer _ = O.answer _ from (hO.answer hwf).symm]
       simp [Oracle.rhsWith, Oracle.answer, flipAt, hk, hv, hr, h0])
     intro w hw
     simp only [map_keys, List.mem_cons] at hw
     rcases hw with rfl | hw
-    · rw [hO.has_type _ _ _ _ (by wf_leaf)] at hk
+    · rw [hO.has_type _ _ _ _ _ (by wf_leaf)] at hk
       cases w <;> simp [prim_has_type] at hk
       exact ⟨_, rfl⟩
     · exact map_keys_int hO hwr hr w hw
@@ -449,7 +449,7 @@ theorem Cond.symm {D : Sorts} {ok : Ty → Prop} : ∀ {n : Nat} {B : List Id}
 theorem has_type_prop_det {D : Sorts} {ok : Ty → Prop} {Q : Program} (t : Expr)
     (e : Env) : ∀ (n : Nat) {B : List Id} {T : Ty} {tenv tenv' : List TypeBinding}
       (vars : List Binding), PureTy D ok B T → Cond D ok n B tenv tenv' →
-        O.Det (.has_type Q (.Env tenv vars) (.PropV t e) T) false := by
+        O.Det (.has_type Q lvl (.Env tenv vars) (.PropV t e) T) false := by
   intro n
   induction n using Nat.strongRecOn with
   | _ n ihn =>
@@ -476,8 +476,8 @@ theorem has_type_prop_det {D : Sorts} {ok : Ty → Prop} {Q : Program} (t : Expr
 theorem has_type_prop (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Program} (t : Expr)
     (e : Env) (n : Nat) {B : List Id} {T : Ty} {tenv tenv' : List TypeBinding}
     (vars : List Binding) (hT : PureTy D ok B T) (hC : Cond D ok n B tenv tenv') :
-    O.has_type Q (.Env tenv vars) (.PropV t e) T = false ∧
-      O.has_type Q (.Env tenv' vars) (.PropV t e) T = false :=
+    O.has_type Q lvl (.Env tenv vars) (.PropV t e) T = false ∧
+      O.has_type Q lvl (.Env tenv' vars) (.PropV t e) T = false :=
   ⟨hO.det (has_type_prop_det t e n vars hT hC), hO.det (has_type_prop_det t e n vars hT hC.symm)⟩
 
 
@@ -486,15 +486,15 @@ open Classical in
 well-founded: its evaluation gives no proposition. -/
 theorem holds_pure_wf (hO : O.Sound) {Q : Program} {x : Id} {v : Value} {p : Expr}
     (hp : PureExpr x p) (hv : ∀ t e, v ≠ .PropV t e) (t : List TypeBinding)
-    (vs : List Binding) : O.WF (.holds Q (.Env t (.Binding x v :: vs)) p) :=
+    (vs : List Binding) : O.WF (.holds Q lvl (.Env t (.Binding x v :: vs)) p) :=
   Oracle.WF.intro fun qa _ => by
     have key : ∀ (qa' : Question → Bool) (fuel : Int) (w : Value),
-        (decide (eval O Q true fuel (.Env t (.Binding x v :: vs)) p = .Ok w) &&
-          value_holds_with O qa' Q w) =
-        (decide (eval O Q true fuel (.Env t (.Binding x v :: vs)) p = .Ok w) &&
-          value_holds O Q w) := by
+        (decide (eval O Q (.Guarded lvl) fuel (.Env t (.Binding x v :: vs)) p = .Ok w) &&
+          value_holds_with O qa' Q lvl w) =
+        (decide (eval O Q (.Guarded lvl) fuel (.Env t (.Binding x v :: vs)) p = .Ok w) &&
+          value_holds O Q lvl w) := by
       intro qa' fuel w
-      by_cases he : eval O Q true fuel (.Env t (.Binding x v :: vs)) p = .Ok w
+      by_cases he : eval O Q (.Guarded lvl) fuel (.Env t (.Binding x v :: vs)) p = .Ok w
       · have hnw := eval_pure_np hp hv he
         cases w <;> first | rfl | exact absurd rfl (hnw _ _)
       · simp [he]
@@ -505,7 +505,7 @@ theorem pure_wf_k (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Program}
     (hQ : SortsIn D Q) (hW : SortsWF D ok) :
     ∀ (sz : Nat) (v : Value), sizeOf v ≤ sz → ∀ (n : Nat) {B : List Id} {T : Ty}
       {tenv tenv' : List TypeBinding} (vars : List Binding), PureTy D ok B T →
-        Cond D ok n B tenv tenv' → O.WF (.has_type Q (.Env tenv vars) v T) := by
+        Cond D ok n B tenv tenv' → O.WF (.has_type Q lvl (.Env tenv vars) v T) := by
   intro sz
   induction sz using Nat.strongRecOn with
   | _ sz ihs =>
@@ -539,7 +539,7 @@ theorem pure_wf_k (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Program}
         omega
       have hfields : ∀ (fs : List Param) (vars0 : List Binding),
           (∀ p ∈ fs, PureTy D ok tps (paramTy p)) →
-          O.WF (.params_have_types Q (.Env (bind_types tps args tenv) vars0) vs fs) := by
+          O.WF (.params_have_types Q lvl (.Env (bind_types tps args tenv) vars0) vs fs) := by
         intro fs vars0 hfs
         clear hv ihn iha
         induction vs generalizing fs vars0 with
@@ -583,14 +583,14 @@ theorem pure_wf_k (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Program}
         omega
       have wd := ihs (sizeOf d) hsz.1 d (Nat.le_refl _) n vars ht hC
       have hm : ∀ ys : List MapEntry, (∀ k w, MapEntry.MapEntry k w ∈ ys → sizeOf w < sz) →
-          O.WF (.map_has_type Q (.Env tenv vars) ys .IntegerType t) := by
+          O.WF (.map_has_type Q lvl (.Env tenv vars) ys .IntegerType t) := by
         intro ys hys
         induction ys with
         | nil => wf_leaf
         | cons e ys ihy =>
           cases e with
           | MapEntry k w =>
-          have wk : O.WF (.has_type Q (.Env tenv vars) k .IntegerType) := by wf_leaf
+          have wk : O.WF (.has_type Q lvl (.Env tenv vars) k .IntegerType) := by wf_leaf
           have ww := ihs (sizeOf w) (hys k w (by simp)) w (Nat.le_refl _) n vars ht hC
           have wr := ihy (fun k w hw => hys k w (by simp [hw]))
           wf_of [wk, ww, wr]
@@ -602,7 +602,7 @@ theorem pure_wf_k (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Program}
 theorem pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Program}
     (hQ : SortsIn D Q) (hW : SortsWF D ok) {n : Nat} {B : List Id} {T : Ty}
     {tenv tenv' : List TypeBinding} (vars : List Binding) (hT : PureTy D ok B T)
-    (hC : Cond D ok n B tenv tenv') (v : Value) : O.WF (.has_type Q (.Env tenv vars) v T) :=
+    (hC : Cond D ok n B tenv tenv') (v : Value) : O.WF (.has_type Q lvl (.Env tenv vars) v T) :=
   pure_wf_k hO hQ hW _ v (Nat.le_refl _) n vars hT hC
 
 /-- The typing of values of parameters of types of `PureTy` is well-founded. -/
@@ -611,7 +611,7 @@ theorem params_pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Progra
     {tenv tenv' : List TypeBinding} (hC : Cond D ok n B tenv tenv') :
     ∀ (vs : List Value) (fs : List Param) (vars : List Binding),
       (∀ p ∈ fs, PureTy D ok B (paramTy p)) →
-        O.WF (.params_have_types Q (.Env tenv vars) vs fs) := by
+        O.WF (.params_have_types Q lvl (.Env tenv vars) vs fs) := by
   intro vs
   induction vs with
   | nil => intro fs vars _; cases fs <;> wf_leaf
@@ -632,13 +632,13 @@ theorem map_pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Program}
     (hQ : SortsIn D Q) (hW : SortsWF D ok) {n : Nat} {B : List Id} {t : Ty}
     {tenv tenv' : List TypeBinding} (vars : List Binding) (ht : PureTy D ok B t)
     (hC : Cond D ok n B tenv tenv') (xs : List MapEntry) :
-    O.WF (.map_has_type Q (.Env tenv vars) xs .IntegerType t) := by
+    O.WF (.map_has_type Q lvl (.Env tenv vars) xs .IntegerType t) := by
   induction xs with
   | nil => wf_leaf
   | cons e ys ihy =>
     cases e with
     | MapEntry k w =>
-    have wk : O.WF (.has_type Q (.Env tenv vars) k .IntegerType) := by wf_leaf
+    have wk : O.WF (.has_type Q lvl (.Env tenv vars) k .IntegerType) := by wf_leaf
     have ww := pure_wf hO hQ hW vars ht hC w
     wf_of [wk, ww, ihy]
 
@@ -656,7 +656,7 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Ps P : Prog
     ∀ (sz : Nat) (v : Value), sizeOf v ≤ sz → ∀ (n : Nat) {B : List Id} {T : Ty}
       {tenv tenv' : List TypeBinding} (vars vars' : List Binding), PureTy D ok B T →
         Cond D ok n B tenv tenv' →
-          O.has_type Ps (.Env tenv vars) v T = O.has_type P (.Env tenv' vars') v T := by
+          O.has_type Ps lvl (.Env tenv vars) v T = O.has_type P lvl (.Env tenv' vars') v T := by
   intro sz
   induction sz using Nat.strongRecOn with
   | _ sz ihs =>
@@ -673,7 +673,7 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Ps P : Prog
     | zero => simp only [Cond] at hC; subst hC; simp at h
     | succ m =>
       obtain ⟨y, u, uenv, uenv', B', h1, h2, hu, _, hC'⟩ := hC a h
-      rw [hO.has_type _ _ _ _ (pure_wf hO hS hW _ (.tparam h) hC _), hO.has_type _ _ _ _ (pure_wf hO hP hW _ (.tparam h) hC.symm _)]
+      rw [hO.has_type _ _ _ _ _ (pure_wf hO hS hW _ (.tparam h) hC _), hO.has_type _ _ _ _ _ (pure_wf hO hP hW _ (.tparam h) hC.symm _)]
       simp only [env_types]
       rw [h1, h2]
       exact ihn m (Nat.lt_succ_self m) [] [] hu hC'
@@ -699,8 +699,8 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Ps P : Prog
         simp only [Value.ADTV.sizeOf_spec] at hv
         omega
       have hfields : ∀ fs, ctors.lookup c = some fs →
-          O.params_have_types Ps (.Env (bind_types tps args tenv) []) vs fs =
-            O.params_have_types P (.Env (bind_types tps args tenv') []) vs fs := by
+          O.params_have_types Ps lvl (.Env (bind_types tps args tenv) []) vs fs =
+            O.params_have_types P lvl (.Env (bind_types tps args tenv') []) vs fs := by
         intro fs hlc
         have hfs : ∀ p ∈ fs, PureTy D ok tps (paramTy p) :=
           hW s tps ctors hs c fs (mem_of_lookup' hlc)
@@ -739,8 +739,8 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Ps P : Prog
         omega
       have hd := ihs (sizeOf d) hsz.1 d (Nat.le_refl _) n vars vars' ht hC
       have hm : ∀ ys : List MapEntry, (∀ k w, MapEntry.MapEntry k w ∈ ys → sizeOf w < sz) →
-          O.map_has_type Ps (.Env tenv vars) ys .IntegerType t =
-            O.map_has_type P (.Env tenv' vars') ys .IntegerType t := by
+          O.map_has_type Ps lvl (.Env tenv vars) ys .IntegerType t =
+            O.map_has_type P lvl (.Env tenv' vars') ys .IntegerType t := by
         intro ys hys
         induction ys with
         | nil => (rw [hO.map_has_type, hO.map_has_type] <;> try pwf)
@@ -759,7 +759,7 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Ps P : Prog
           O.resolve (env_types (.Env tenv' vars')) t := resolve_same hO n ht hC
       simp only [hd, hm xs hsz.2]
       rw [e1, e2]
-      cases hmt : O.map_has_type P (.Env tenv' vars') xs .IntegerType t
+      cases hmt : O.map_has_type P lvl (.Env tenv' vars') xs .IntegerType t
       · simp
       · have hk := map_keys_int hO (by pwf) hmt
         have hd' : ∀ f, distinct_values O Ps f (map_keys xs) = distinct_values O P f (map_keys xs) :=
@@ -776,14 +776,14 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Ps P : Prog
       vars vars'
     (rw [hO.has_type, hO.has_type] <;> try pwf)
     simp only [ih vars vars' hC, env_bind]
-    cases hvt : O.has_type P (.Env tenv' vars') v t
+    cases hvt : O.has_type P lvl (.Env tenv' vars') v t
     · simp
     have hnp : ∀ t' e', v ≠ .PropV t' e' := by
       rintro t' e' rfl
       rw [(has_type_prop hO t' e' n vars' ht hC).2] at hvt
       cases hvt
-    have hh : O.holds Ps (.Env tenv (.Binding x v :: vars)) p =
-        O.holds P (.Env tenv' (.Binding x v :: vars')) p := by
+    have hh : O.holds Ps lvl (.Env tenv (.Binding x v :: vars)) p =
+        O.holds P lvl (.Env tenv' (.Binding x v :: vars')) p := by
       (rw [Bool.eq_iff_iff, hO.holds, hO.holds] <;> try pwf)
       simp only [decide_eq_true_eq, e]
       refine exists_congr fun fuel => exists_congr fun w => ?_
@@ -799,7 +799,7 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Ps P : Prog
 /-- Values that aren't as many as the types don't have them. -/
 theorem have_types_len_det {P : Program} {env : Env} :
     ∀ (vs : List Value) (Ts : List Ty), vs.length ≠ Ts.length →
-      O.Det (.have_types P env vs Ts) false
+      O.Det (.have_types P lvl env vs Ts) false
   | [], [], h => absurd rfl h
   | [], _ :: _, _ => Oracle.Det.step fun _ _ => rfl
   | _ :: _, [], _ => Oracle.Det.step fun _ _ => rfl
@@ -810,7 +810,7 @@ theorem have_types_len_det {P : Program} {env : Env} :
 
 theorem params_have_types_len_det {P : Program} :
     ∀ {env : Env} (vs : List Value) (ps : List Param), vs.length ≠ ps.length →
-      O.Det (.params_have_types P env vs ps) false
+      O.Det (.params_have_types P lvl env vs ps) false
   | _, [], [], h => absurd rfl h
   | _, [], _ :: _, _ => Oracle.Det.step fun _ _ => rfl
   | _, _ :: _, [], _ => Oracle.Det.step fun _ _ => rfl
@@ -820,15 +820,15 @@ theorem params_have_types_len_det {P : Program} :
     simp
 
 theorem have_types_length (hO : O.Sound) {P : Program} {env : Env} (vs : List Value)
-    (Ts : List Ty) (h : O.have_types P env vs Ts = true) : vs.length = Ts.length :=
+    (Ts : List Ty) (h : O.have_types P lvl env vs Ts = true) : vs.length = Ts.length :=
   Classical.byContradiction fun hl => by
-    rw [show O.have_types P env vs Ts = false from hO.det (have_types_len_det vs Ts hl)] at h
+    rw [show O.have_types P lvl env vs Ts = false from hO.det (have_types_len_det vs Ts hl)] at h
     cases h
 
 theorem params_have_types_length (hO : O.Sound) {P : Program} {env : Env} (vs : List Value)
-    (ps : List Param) (h : O.params_have_types P env vs ps = true) : vs.length = ps.length :=
+    (ps : List Param) (h : O.params_have_types P lvl env vs ps = true) : vs.length = ps.length :=
   Classical.byContradiction fun hl => by
-    rw [show O.params_have_types P env vs ps = false from
+    rw [show O.params_have_types P lvl env vs ps = false from
       hO.det (params_have_types_len_det vs ps hl)] at h
     cases h
 
@@ -848,9 +848,9 @@ theorem param_ids_length' : ∀ ps : List Param, (param_ids ps).length = ps.leng
 /-- A closure whose body has a value in every environment, with some fuel, has a value on every
 list of arguments as long as its parameters. -/
 theorem apply_ok_of_body {P : Program} {ps : List Param} {body : Expr} {cenv : Env}
-    (hb : ∀ (qa : Question → Bool) env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval_with O qa P true fuel env' body = .Ok r)
+    (hb : ∀ (qa : Question → Bool) env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval_with O qa P (.Guarded lvl) fuel env' body = .Ok r)
     (qa : Question → Bool) {vs : List Value} (hlen : vs.length = ps.length) :
-    ∃ fuel r, apply_with O qa P true fuel (.ClosureV ps body cenv) vs = .Ok r := by
+    ∃ fuel r, apply_with O qa P (.Guarded lvl) fuel (.ClosureV ps body cenv) vs = .Ok r := by
   obtain ⟨bs, hbs⟩ := bind_all_of_length (param_ids ps) vs (by rw [param_ids_length']; exact hlen)
   obtain ⟨tys, vars⟩ := cenv
   obtain ⟨fuel, hf, r, hr⟩ := hb qa (.Env tys (append_env bs vars))
@@ -862,8 +862,8 @@ theorem apply_ok_of_body {P : Program} {ps : List Param} {body : Expr} {cenv : E
 /-- Such a closure is of the termination of any type of functions with as many parameters. -/
 theorem function_terminates_of_body_det {P : Program} {env : Env} {ps : List Param}
     {body : Expr} {cenv : Env} {Ts : List Ty} (hlen : ps.length = Ts.length)
-    (hb : ∀ (qa : Question → Bool) env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval_with O qa P true fuel env' body = .Ok r) :
-    O.Det (.function_terminates P env (.ClosureV ps body cenv) Ts) true := by
+    (hb : ∀ (qa : Question → Bool) env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval_with O qa P (.Guarded lvl) fuel env' body = .Ok r) :
+    O.Det (.function_terminates P lvl env (.ClosureV ps body cenv) Ts) true := by
   apply Oracle.Det.step; intro qa hqa
   simp only [Oracle.rhsWith]
   split
@@ -877,16 +877,16 @@ theorem function_terminates_of_body_det {P : Program} {env : Env} {ps : List Par
 
 theorem function_terminates_of_body (hO : O.Sound) {P : Program} {env : Env} {ps : List Param}
     {body : Expr} {cenv : Env} {Ts : List Ty} (hlen : ps.length = Ts.length)
-    (hb : ∀ (qa : Question → Bool) env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval_with O qa P true fuel env' body = .Ok r) :
-    O.function_terminates P env (.ClosureV ps body cenv) Ts = true :=
+    (hb : ∀ (qa : Question → Bool) env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval_with O qa P (.Guarded lvl) fuel env' body = .Ok r) :
+    O.function_terminates P lvl env (.ClosureV ps body cenv) Ts = true :=
   hO.det (function_terminates_of_body_det hlen hb)
 
 /-- Such a closure is of the termination of any dependent type of functions with as many
 parameters. -/
 theorem pi_terminates_of_body_det {P : Program} {env : Env} {ps : List Param}
     {body : Expr} {cenv : Env} {qs : List Param} (hlen : ps.length = qs.length)
-    (hb : ∀ (qa : Question → Bool) env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval_with O qa P true fuel env' body = .Ok r) :
-    O.Det (.pi_terminates P env (.ClosureV ps body cenv) qs) true := by
+    (hb : ∀ (qa : Question → Bool) env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval_with O qa P (.Guarded lvl) fuel env' body = .Ok r) :
+    O.Det (.pi_terminates P lvl env (.ClosureV ps body cenv) qs) true := by
   apply Oracle.Det.step; intro qa hqa
   simp only [Oracle.rhsWith]
   split
@@ -900,8 +900,8 @@ theorem pi_terminates_of_body_det {P : Program} {env : Env} {ps : List Param}
 
 theorem pi_terminates_of_body (hO : O.Sound) {P : Program} {env : Env} {ps : List Param}
     {body : Expr} {cenv : Env} {qs : List Param} (hlen : ps.length = qs.length)
-    (hb : ∀ (qa : Question → Bool) env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval_with O qa P true fuel env' body = .Ok r) :
-    O.pi_terminates P env (.ClosureV ps body cenv) qs = true :=
+    (hb : ∀ (qa : Question → Bool) env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval_with O qa P (.Guarded lvl) fuel env' body = .Ok r) :
+    O.pi_terminates P lvl env (.ClosureV ps body cenv) qs = true :=
   hO.det (pi_terminates_of_body_det hlen hb)
 
 /-- Whether the function types of a program are partial (`PartialFunctions`), so that a function
@@ -910,31 +910,31 @@ def PartialFns : Program → Prop
   | .Program _ _ _ _ _ ft => ft = .PartialFunctions
 
 theorem function_terminates_of_partial_det {P : Program} (hP : PartialFns P)
-    {env : Env} {f : Value} {Ts : List Ty} : O.Det (.function_terminates P env f Ts) true := by
+    {env : Env} {f : Value} {Ts : List Ty} : O.Det (.function_terminates P lvl env f Ts) true := by
   obtain ⟨_, _, _, _, _, ft⟩ := P
   cases hP
   exact Oracle.Det.step fun _ _ => rfl
 
 theorem function_terminates_of_partial (hO : O.Sound) {P : Program} (hP : PartialFns P)
-    {env : Env} {f : Value} {Ts : List Ty} : O.function_terminates P env f Ts = true :=
+    {env : Env} {f : Value} {Ts : List Ty} : O.function_terminates P lvl env f Ts = true :=
   hO.det (function_terminates_of_partial_det hP)
 
 theorem function_terminates_congr (hO : O.Sound) {P : Program} {env1 env2 : Env} {f : Value}
-    {Ts : List Ty} (hw1 : O.WF (.function_terminates P env1 f Ts))
-    (hw2 : O.WF (.function_terminates P env2 f Ts))
-    (h : ∀ vs, O.have_types P env1 vs Ts = O.have_types P env2 vs Ts) :
-    O.function_terminates P env1 f Ts = O.function_terminates P env2 f Ts := by
-  rw [hO.function_terminates _ _ _ _ hw1, hO.function_terminates _ _ _ _ hw2]
+    {Ts : List Ty} (hw1 : O.WF (.function_terminates P lvl env1 f Ts))
+    (hw2 : O.WF (.function_terminates P lvl env2 f Ts))
+    (h : ∀ vs, O.have_types P lvl env1 vs Ts = O.have_types P lvl env2 vs Ts) :
+    O.function_terminates P lvl env1 f Ts = O.function_terminates P lvl env2 f Ts := by
+  rw [hO.function_terminates _ _ _ _ _ hw1, hO.function_terminates _ _ _ _ _ hw2]
   obtain ⟨_, _, _, _, _, _ | _⟩ := P
   · rfl
   · exact decide_eq_decide.mpr (forall_congr' fun vs => by rw [h vs])
 
 theorem pi_terminates_congr (hO : O.Sound) {P : Program} {env1 env2 : Env} {f : Value}
-    {ps : List Param} (hw1 : O.WF (.pi_terminates P env1 f ps))
-    (hw2 : O.WF (.pi_terminates P env2 f ps))
-    (h : ∀ vs, O.params_have_types P env1 vs ps = O.params_have_types P env2 vs ps) :
-    O.pi_terminates P env1 f ps = O.pi_terminates P env2 f ps := by
-  rw [hO.pi_terminates _ _ _ _ hw1, hO.pi_terminates _ _ _ _ hw2]
+    {ps : List Param} (hw1 : O.WF (.pi_terminates P lvl env1 f ps))
+    (hw2 : O.WF (.pi_terminates P lvl env2 f ps))
+    (h : ∀ vs, O.params_have_types P lvl env1 vs ps = O.params_have_types P lvl env2 vs ps) :
+    O.pi_terminates P lvl env1 f ps = O.pi_terminates P lvl env2 f ps := by
+  rw [hO.pi_terminates _ _ _ _ _ hw1, hO.pi_terminates _ _ _ _ _ hw2]
   obtain ⟨_, _, _, _, _, _ | _⟩ := P
   · rfl
   · exact decide_eq_decide.mpr (forall_congr' fun vs => by rw [h vs])
