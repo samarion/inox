@@ -907,6 +907,49 @@ theorem guardOk_consistent (hO : O.Sound) (hT : O.TypingWF P') {qa : Question �
     GuardOk (asmC noGraph O P) O qa P :=
   fun _ _ h => hqa.2 _ _ (asmC_as hO hT h)
 
+/-- The answers of the evaluator of the proofs to the assumptions of propositions say no more
+than any answers that agree with determination. -/
+theorem ansLe_asmC (hO : O.Sound) (hT : O.TypingWF P') {qa : Question → Bool}
+    (hqa : O.ConsistentC qa) : Inox.AnswerMono.AnsLe P (qaOf (asmC noGraph O P)) qa := by
+  intro env1 p
+  have IH := asmD_pd_as3 (P := P) hO hT (dstar noGraph O P)
+  refine ⟨fun h => ?_, fun _ h2 => ?_⟩
+  · have ha : (asmC noGraph O P).as (capture env1 p) p = some true := by
+      simpa [qaOf] using h
+    have := IH.2.1 _ _ ha
+    rw [capture_idem] at this
+    exact hqa.2 _ _ this
+  · have ha : (asmC noGraph O P).as (capture env1 p) p = some false := by
+      simpa [qaOf] using h2
+    obtain ⟨h1, h2⟩ := IH.2.2 _ _ ha
+    rw [capture_idem] at h1 h2
+    exact ⟨hqa.2 _ _ h1, hqa.2 _ _ h2⟩
+
+/-- Without a graph, an application that the evaluator of the proofs gets stuck on gets stuck in
+guarded evaluation, with any answers that agree with determination. -/
+theorem fapply_stuck_guarded_with (hO : O.Sound) (hT : O.TypingWF P') {qa : Question → Bool}
+    (hqa : O.ConsistentC qa) {n : Int} {f : Value} {vs : List Value}
+    (h : fapplyA (asmC noGraph O P) noGraph O P n f vs = .Stuck) :
+    apply_with O qa P true n f vs = .Stuck := by
+  rw [feq_apply (fun _ env e => feval_eq_asmC O P (n - 1) env e)] at h
+  exact (Inox.AnswerMono.le_apply_of (Int.le_refl n) (fun _ e env =>
+    Inox.AnswerMono.eval_mono hO (ansLe_asmC hO hT hqa) (Int.le_refl _) e env) f vs).stuck h
+
+/-- Without a graph, an application that the evaluator of the proofs gets stuck on has no value
+in guarded evaluation, whatever the fuel. -/
+theorem fapply_stuck_no_apply (hO : O.Sound) (hT : O.TypingWF P') {n : Int} {f : Value}
+    {vs : List Value} (h : fapplyA (asmC noGraph O P) noGraph O P n f vs = .Stuck) (m : Int)
+    (r : Value) : apply O P true m f vs ≠ .Ok r := by
+  intro hm
+  have hs := fapply_stuck_guarded_with hO hT hT.consistentC h
+  rw [← apply_with_answer'] at hm
+  have h1 := (Inox.BridgeWith.apply_mono_all (O := O) (P := P) (qa := O.answer) hO
+    (Int.le_max_left m n) f vs).ok hm
+  have h2 := (Inox.BridgeWith.apply_mono_all (O := O) (P := P) (qa := O.answer) hO
+    (Int.le_max_right m n) f vs).stuck hs
+  rw [h1] at h2
+  cases h2
+
 /-- Without a graph, a value of the evaluator of the proofs is the value of guarded evaluation,
 with any answers that agree with determination. -/
 theorem feval_sound_guarded_with (hO : O.Sound) (hT : O.TypingWF P') {qa : Question → Bool} (hqa : O.ConsistentC qa)

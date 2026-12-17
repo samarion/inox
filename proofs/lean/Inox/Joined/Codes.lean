@@ -192,6 +192,22 @@ theorem det_codes {cd : Value → Int} (hO : O.Sound) (hD : CodesBeh O P cd) {j 
     exact apply_ok_unique hO hm ha
   · cases hj
 
+/-- A value of the class of a code applied to arguments has the value of any value of the class
+applied to them. -/
+theorem ok_codes {cd : Value → Int} (hD : CodesBeh O P cd) {j : Int}
+    {B : Value → Prop} {w : Value} (hj : codes cd j = some B) (hbj : B w) {xs : List Value}
+    (hxs : ∀ As, (∀ T ∈ As, intOrBool T = true) → ptypes O w = some As →
+      O.have_types P noEnv xs As = true) {w0 : Value} {n0 : Int} {r0 : Value} (h : B w0)
+    (h0 : apply O P true n0 w0 xs = .Ok r0) : ∃ m, apply O P true m w xs = .Ok r0 := by
+  unfold codes at hj
+  split at hj
+  · cases hj
+    rcases hD (h.trans hbj.symm) with rfl | ⟨As, hA, -, hw, hb⟩ | hb
+    · exact ⟨n0, h0⟩
+    · exact (hb xs (hxs As hA hw) r0).mp ⟨n0, h0⟩
+    · exact (hb xs r0).mp ⟨n0, h0⟩
+  · cases hj
+
 /-- A value of a type whose erasure is the integers or the Booleans is of that erasure as Inox
 types it. -/
 theorem has_type_erase_ib (hO : O.Sound) {env : Env} {cs : List Constructor}

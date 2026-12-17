@@ -896,11 +896,14 @@ def PartialOk (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
         ∀ fuel, fapply noGraph O Ps fuel w vs = .Stuck →
           ∃ gg, G g = some gg ∧ gg (w' :: vs') = .Stuck) ∧
     (∀ f c g, S.unints f = some (c, g) → ∃ gc w', G c = some gc ∧ gc [] = .Ok w' ∧
-      ∀ fuel vs, unintEval O Ps fuel f vs = .Stuck →
-        ∃ w, Cd g w ∧ VR S.ctors C w w' ∧ fapply noGraph O Ps fuel w vs = .Stuck) ∧
+      ∀ fuel vs, unintEval O Ps fuel f vs = .Stuck → ∀ ks k vs', S.apps g = some (ks, k) →
+        Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
+          ∃ gg, G g = some gg ∧ gg (w' :: vs') = .Stuck) ∧
     (∀ f θ c g, S.unintsT f = some (θ, c, g) → ∃ gc w', G c = some gc ∧
       gc [] = .Ok w' ∧ ∀ fuel vs, unintEvalAt O Ps fuel f θ vs = .Stuck →
-        ∃ w, Cd g w ∧ VR S.ctors C w w' ∧ fapply noGraph O Ps fuel w vs = .Stuck)
+        ∀ ks k vs', S.apps g = some (ks, k) →
+          Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
+            ∃ gg, G g = some gg ∧ gg (w' :: vs') = .Stuck)
 
 /-- Where the input has no partial functions, nothing is needed. -/
 theorem partialOk_total {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes}
@@ -967,11 +970,14 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         ∀ fuel, fapply noGraph O Ps fuel w vs = .Stuck →
           ∃ gg, G g = some gg ∧ gg (w' :: vs') = .Stuck)
     (hUnS : ∀ f c g, S.unints f = some (c, g) → ∃ gc w', G c = some gc ∧ gc [] = .Ok w' ∧
-      ∀ fuel vs, unintEval O Ps fuel f vs = .Stuck →
-        ∃ w, Cd g w ∧ VR S.ctors C w w' ∧ fapply noGraph O Ps fuel w vs = .Stuck)
+      ∀ fuel vs, unintEval O Ps fuel f vs = .Stuck → ∀ ks k vs', S.apps g = some (ks, k) →
+        Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
+          ∃ gg, G g = some gg ∧ gg (w' :: vs') = .Stuck)
     (hUnTS : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∃ gc w', G c = some gc ∧
       gc [] = .Ok w' ∧ ∀ fuel vs, unintEvalAt O Ps fuel f θ vs = .Stuck →
-        ∃ w, Cd g w ∧ VR S.ctors C w w' ∧ fapply noGraph O Ps fuel w vs = .Stuck) :
+        ∀ ks k vs', S.apps g = some (ks, k) →
+          Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
+            ∃ gg, G g = some gg ∧ gg (w' :: vs') = .Stuck) :
     ∀ (n : Nat) {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
       Lowers (S.at Θ) Γ e e' k →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
@@ -2951,11 +2957,11 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         Inox.FMono.feval_mono_allA hO hAle (Int.le_refl fuel) a env)).ok hvs
       have hu' : unintEval O Ps fuel f vs = .Stuck := by
         rw [← feval_unint hO hvsC]; exact hsC
-      obtain ⟨w, hcd, hr, hfa⟩ := hUS fuel vs hu'
+      have hUS' := hUS fuel vs hu'
       obtain ⟨hHas, t', rt, Ne1, -, e1⟩ :=
         (both n ha).1 Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
       obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
-      obtain ⟨gg, hgg, hggs⟩ := hAppS g ks k0 hg w wc hcd hr vs vs' hHas hvrs fuel hfa
+      obtain ⟨gg, hgg, hggs⟩ := hUS' ks k0 vs' hg hHas hvrs
       refine ⟨max (max fuel Ne1) 1, fun f' hf' => ?_⟩
       have es := eval_tuple_inv (e1 f' (by omega))
       simp only [peelK, peel, fevalA, feval_listA, ey f' (by omega), es]
@@ -2983,11 +2989,11 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         Inox.FMono.feval_mono_allA hO hAle (Int.le_refl fuel) a env)).ok hvs
       have hu' : unintEvalAt O Ps fuel f θ vs = .Stuck := by
         rw [← feval_unintAt (tysAt_resolve hO hTy.1 ht) hvsC]; exact hsC
-      obtain ⟨w, hcd, hr, hfa⟩ := hUS fuel vs hu'
+      have hUS' := hUS fuel vs hu'
       obtain ⟨hHas, t', rt, Ne1, -, e1⟩ :=
         (both n ha).1 Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
       obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
-      obtain ⟨gg, hgg, hggs⟩ := hAppS g ks k0 hg w wc hcd hr vs vs' hHas hvrs fuel hfa
+      obtain ⟨gg, hgg, hggs⟩ := hUS' ks k0 vs' hg hHas hvrs
       refine ⟨max (max fuel Ne1) 1, fun f' hf' => ?_⟩
       have es := eval_tuple_inv (e1 f' (by omega))
       simp only [peelK, peel, fevalA, feval_listA, ey f' (by omega), es]
@@ -3999,11 +4005,11 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         Inox.FMono.feval_mono_allA hO hAle (Int.le_refl fuel) a env)).ok hvs
       have hu' : unintEval O Ps fuel f vs = .Stuck := by
         rw [← feval_unint hO hvsC]; exact hsC
-      obtain ⟨w, hcd, hrw, hfa⟩ := hUS fuel vs hu'
+      have hUS' := hUS fuel vs hu'
       obtain ⟨hHas, t', rt, Ne1, -, e1⟩ :=
         (both n ha).1 Bf env _ hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
       obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
-      obtain ⟨gg, hgg, hggs⟩ := hAppS g ks k0 hg w wc hcd hrw vs vs' hHas hvrs fuel hfa
+      obtain ⟨gg, hgg, hggs⟩ := hUS' ks k0 vs' hg hHas hvrs
       refine ⟨max (max fuel Ne1) 1, fun f' hf' => ?_⟩
       have es := eval_tuple_inv (e1 f' (by omega))
       have hln := list_length es
