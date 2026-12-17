@@ -1088,14 +1088,16 @@ theorem vr_has {K : Id → Option Id} {T : Id → Option (Id × List Ty × List 
 
 /-- The codes that the function values passed to each dispatcher may have (`ct`), checked also
 inside data, through the kinds of the fields of each constructor (`fk`); `plain` checks nothing,
-as by default. -/
+as by default. `wk` gives the types that the variables of the query that witness function values
+are coded at. -/
 structure DCodes where
   ct : Id → Int → Bool
   fk : Id → Option (List LK)
   plain : Bool
+  wk : List (Id × Ty)
 
 /-- No check of the codes. -/
-def DCodes.all : DCodes := ⟨fun _ _ => true, fun _ => none, true⟩
+def DCodes.all : DCodes := ⟨fun _ _ => true, fun _ => none, true, []⟩
 
 /-- The codes `C` of the dispatcher `h` that `CT` accepts: the codes that the function values
 passed where `h` applies them may have. -/

@@ -86,6 +86,7 @@ noncomputable def linkCT (cd : Ty → Value → Int) (R : InputRead) (L : Link) 
   ct h j := decide (∃ T v, erase T = erase (L.dTy R h) ∧ cd T v = j)
   fk c := ((L.sig R).kinds c).map (·.2.2)
   plain := false
+  wk := L.wkeys R
 
 theorem linkCT_ct {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id} {T : Ty}
     (hT : erase T = erase (L.dTy R h)) (v : Value) : (linkCT cd R L).ct h (cd T v) = true := by
@@ -9202,7 +9203,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           fun e he _ hf0 => Inox.FMono.ftruth_bool hf0 fun v hv =>
             boolExpr_eval hO he (Inox.Truth.feval_sound_guarded hO hTW hv)
         have hFS := falseSound_of hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT
-          (fun h => nomatch h) rfl hCgW (X := Link.exs R) rfl hEnv hW
+          (fun h => nomatch h) rfl hCgW (X := Link.exs R) rfl hEnv hW (fun _ _ => .inl rfl)
         have hX : ∀ c ∈ R.final.head?, ∀ e, (e = c ∨ ∃ es, c = .PropAnd es ∧ e ∈ es) →
             Inox.Lowered.NegIn (Link.exs R) e := by
           intro c hc e he
@@ -9374,7 +9375,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         intro e e' hH he
         exact hLS e' (holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hLam hLamC hInl
           hRef hMerge hBase hNT (fun h => nomatch h) rfl (Pc := R.sorted) ⟨rfl, rfl⟩
-          (fun _ _ _ _ hd hta hcl ht => ⟨dsorts_has hO hTW hd hta hcl ht, dsorts_noCloT hO hTW hd hta hcl ht⟩) hBI hIH hRH hUp rfl hCgW hEnv hW
+          (fun _ _ _ _ hd hta hcl ht => ⟨dsorts_has hO hTW hd hta hcl ht, dsorts_noCloT hO hTW hd hta hcl ht⟩) hBI hIH hRH hUp rfl hCgW hEnv hW (fun _ _ => .inl rfl)
           (qdOf_wf hO (dataOk_of_check (by
             simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs)
           1000 e (lamSub L e') (max f0 0) (le_max_right _ _) hNt hH he)
@@ -9678,8 +9679,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             exact lookup_app_ok (hl' c hcm)
         obtain rfl := Inox.Lowered.exprEq_eq _ _ _ hee
         obtain ⟨N, hN⟩ := falseQ_sound hO hEC hTW hE hCgW hLowG hσG hL0G hLc hLcC 1000 _ [] bs _ e' (max f0 0)
-          (le_max_right _ _) hEnvG (fun _ _ => rfl) hq hh fun p hp => hWG _ he0 p (by
-            cases e <;> first | simpa [witsC] using hp | simp [wits] at hp)
+          (le_max_right _ _) hEnvG (fun _ _ => rfl) hq hh (fun p hp => hWG _ he0 p (by
+            cases e <;> first | simpa [witsC] using hp | simp [wits] at hp)) (.inl rfl)
         refine ⟨N, fun m hm => nf_local (hN m hm) (hag e' fun z hz hzg => ?_)⟩
         obtain ⟨⟨y, T⟩, hyT, rfl⟩ := List.mem_map.mp hzg
         have := List.all_eq_true.mp hfr _ hyT
@@ -9843,7 +9844,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     rcases hqq with hqq | ⟨hNR, hqq⟩
     · obtain ⟨B', hB'⟩ := holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hLam hLamC hInl
         hRef hMerge hBase hNT (fun h => nomatch h) rfl (Pc := R.sorted) ⟨rfl, rfl⟩
-        (fun _ _ _ _ hd hta hcl ht => ⟨dsorts_has hO hTW hd hta hcl ht, dsorts_noCloT hO hTW hd hta hcl ht⟩) hBI hIH hRH hUp rfl hCgW hEnv hW
+        (fun _ _ _ _ hd hta hcl ht => ⟨dsorts_has hO hTW hd hta hcl ht, dsorts_noCloT hO hTW hd hta hcl ht⟩) hBI hIH hRH hUp rfl hCgW hEnv hW (fun _ _ => .inl rfl)
           (qdOf_wf hO (dataOk_of_check (by
             simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs)
             1000 q (lamSub L q')

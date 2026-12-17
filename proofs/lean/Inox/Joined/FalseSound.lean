@@ -178,6 +178,35 @@ theorem wits_wpath {O : Oracle} {P : Program} {cg : List (Ty × Id)} {ω : List 
     · exact ⟨q, hq, ih q hq h p hp⟩
   next => intro h; simp at h
 
+theorem witKeys_wpath {cg : List (Ty × Id)} {ω : List (Id × Id)} (e e' : Expr)
+    (h : e' ∈ wpath e) : ∀ k ∈ witKeys cg ω e', k ∈ witKeys cg ω e := by
+  revert h
+  fun_induction wpath e
+  next l r ih =>
+    intro h p hp
+    simp only [List.mem_cons] at h
+    rw [witKeys]
+    rcases h with rfl | h
+    · exact hp
+    · exact ih h p hp
+  next ps ih =>
+    intro h p hp
+    simp only [List.mem_flatMap, List.mem_attach, true_and, Subtype.exists, List.mem_cons] at h
+    obtain ⟨q, hq, h⟩ := h
+    simp only [witKeys, List.mem_flatMap, List.mem_attach, true_and, Subtype.exists]
+    rcases h with rfl | h
+    · exact ⟨_, hq, hp⟩
+    · exact ⟨q, hq, ih q hq h p hp⟩
+  next ps ih =>
+    intro h p hp
+    simp only [List.mem_flatMap, List.mem_attach, true_and, Subtype.exists, List.mem_cons] at h
+    obtain ⟨q, hq, h⟩ := h
+    simp only [witKeys, List.mem_flatMap, List.mem_attach, true_and, Subtype.exists]
+    rcases h with rfl | h
+    · exact ⟨_, hq, hp⟩
+    · exact ⟨q, hq, ih q hq h p hp⟩
+  next => intro h; simp at h
+
 section Local
 open Inox.Bridge (QH QF)
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig} {Γ : List (Id × Ty)}
@@ -366,9 +395,10 @@ theorem falseQ_sound :
       falseQ S R L D Sq Γq cg ω n Γ X e b' = true →
       ftruth noGraph O Ps fuel (.Env [] vars) e = .Ok false →
       (∀ p ∈ wits O Ps cg ω (.Env [] vars) e, WitL S.ctors C env' p cg ω CT) →
+      KeysIn CT (witKeys cg ω e) →
       ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m b'
-  | 0, _, _, _, _, _, _, _, _, _, h, _, _ => by simp [falseQ] at h
-  | n + 1, Γ, X, vars, e, b', fuel, h0, hEo, hX, h, he, hw => by
+  | 0, _, _, _, _, _, _, _, _, _, h, _, _, _ => by simp [falseQ] at h
+  | n + 1, Γ, X, vars, e, b', fuel, h0, hEo, hX, h, he, hw, hK => by
     -- what the base check lowers
     have hFB : ∀ a a', falseB S L Γ a a' = true →
         ftruthA (asmC noGraph O Ps) noGraph O Ps fuel (.Env [] vars) a = .Ok false →
@@ -402,9 +432,11 @@ theorem falseQ_sound :
         obtain ⟨rfl, rfl⟩ := htv
         simp only [wits, List.mem_append] at hw
         have hE' := envOk_wctx (ω := ω) hO hTW hCg (by simp [capture, env_types]) hEo hp hbs (fun p hp' => hw p (.inl hp'))
+          (fnKeys_of (hK.mono fun k hk => by simp only [witKeys, List.mem_append]; exact .inl hk))
         rw [hx] at hb hw
         refine falseQ_sound n _ _ _ body b' Nw hNw hE' ?_ h hb
           (fun p hp' => hw p (.inr (.inr hp')))
+          (hK.mono fun k hk => by simp only [witKeys, List.mem_append]; exact .inr (.inr hk))
         intro x hx'
         simp only [List.mem_append, not_or] at hx'
         rw [Inox.SameUpTo.lookup_append_bind _ _ _ _ hbs x hx'.1]
@@ -414,7 +446,7 @@ theorem falseQ_sound :
       split at h
       · next b'' =>
         obtain ⟨N, hN⟩ := falseQ_sound n Γ X vars e b'' fuel h0 hEo hX h
-          he hw
+          he hw (by simpa [witKeys] using hK)
         exact ⟨N, fun m hm => ⟨.imp (.bool (by rw [fevalA])) (hN m hm).1,
           fun hf hs => feval_implies_true ((hN m hm).2 (by simpa [hasFnEq] using hf)
             (evalShape_implies hs).2)⟩⟩
@@ -485,7 +517,8 @@ theorem falseQ_sound :
         · exact hFB a a' ha hh
         · obtain rfl := exprEq_eq _ _ _ hae
           exact falseQ_sound n Γ X vars _ a' fuel h0 hEo hX ha hh
-            fun p hp => hw p (wits_wpath _ _ ha0 p hp)
+            (fun p hp => hw p (wits_wpath _ _ ha0 p hp))
+            (hK.mono (witKeys_wpath _ _ ha0))
       exact (plow_sound (Rel := RelK O Ps (kindTys R L)) (D := D) (Sq := Sq) (Γq := Γq) hL hB
         (fun k v w v' w' a b a' b' m hf _ hv hw h ha hb =>
           extP_kind (L := L) hO hEC hE (fkQ_kind hf) hv hw h ha hb)
