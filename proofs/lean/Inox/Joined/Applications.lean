@@ -920,7 +920,7 @@ noncomputable def mergeGraph (cd : Value → Int) (L : Link) (g : Id) :
           (capEnv ps b (((L.la.lookup g).getD []).map Prod.fst) ws)))))
       | none => match L.fps.find? (·.1 == g) with
         | some q => some q.2.graph
-        | none => match L.lc.lookup g with
+        | none => match L.lc.lookup g <|> L.lf.lookup g with
           | some (ps, b, _) => some fun ws =>
             .Ok (.IntV (cd (.ClosureV ps b (.Env []
               (capEnv ps b (((L.la.lookup g).getD []).map Prod.fst)
@@ -1817,6 +1817,129 @@ theorem lcCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
       · cases hib
     · cases hty
 
+/-- A lambda that the certificate lifts to a function `c` of the query (`Link.lf`): every
+function of the query of that name is of integers to an integer and neither applies function
+values nor says where applications fail, `c` names nothing else of the link, the variables that
+the lambda captures are integers that `ψ` doesn't read as codes, and the lambda is as in
+`lcCheck`. -/
+def lfCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × List Param × Expr × Id → Bool
+  | (c, ps, b, h) =>
+    let as := (L.la.lookup c).getD []
+    (freeSigs r).all (fun s => s.name != c || !s.app && !s.fail && (s.ret matches .IntegerType) &&
+      s.params.all (fun p => plainQField (plainDatas (dataOf r)) p.2) &&
+      (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r)))) &&
+    (L.appTy R c).isNone &&
+    L.υ.all (·.2 != c) && L.mg.all (fun m => m.h != c && m.c != c) &&
+    L.cs.all (·.1 != c) && L.φ.all (·.2 != c) && r.equations.all (fun e => (sigOf e).name != c) &&
+    (L.lm.lookup c).isNone && (L.lc.lookup c).isNone && L.fps.all (·.1 != c) &&
+    as.all (fun p => (L.ψ.lookup p.1).isNone) &&
+    decide (as.map Prod.fst).Nodup &&
+    (param_types ps).all intOrBool &&
+    R.funs.all (fun fd => match fd with | .FunDef _ tps _ _ => tps.isEmpty) &&
+    Inox.Scoped.inScope (param_ids ps ++ as.map Prod.fst) b &&
+    ((L.la.lookup c).isSome || (capsOf ps b).isEmpty) &&
+    (L.fnT.lookup h).isNone &&
+    match L.appTy R h with
+    | some (.FunctionType Ts U) =>
+      Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts) &&
+      (!R.extEq || Ts.all intOrBool && intOrBool U) &&
+      match ibTy (ibCtx (param_ids ps) Ts ++ L.laCtx R as) b with
+      | some T => tyEq 100 T (baseTy U)
+      | none => false
+    | _ => false
+
+/-- A variable that a lambda of `lamsC` captures: an integer that `ψ` doesn't read as codes, or
+a function variable of the input of `laTy`. -/
+def LaW (R : InputRead) (L : Link) (p : Id × Id) : Prop :=
+  L.ψ.lookup p.1 = none ∨ ∃ g Ts U, L.ψ.lookup p.1 = some g ∧
+    L.appTy R g = some (.FunctionType Ts U) ∧ (∀ T ∈ Ts, intOrBool T = true) ∧
+    intOrBool U = true ∧ L.fnT.lookup g = none ∧ L.laTy R p.1 = some (.FunctionType Ts U)
+
+theorem laW_of_laOk {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Id}
+    (h : LaOk R r L p) : LaW R L p := by
+  rcases h with ⟨hn, -⟩ | ⟨g, Ts, U, hg, hA, hTs, hU, hf, hl, -⟩
+  · exact .inl hn
+  · exact .inr ⟨g, Ts, U, hg, hA, hTs, hU, hf, hl⟩
+
+/-- What the link says of a lambda of `lamsC` that the graph of its constant gives the codes of
+its closures: of `lcCheck` and of `lfCheck`. -/
+def LamCOk (R : InputRead) (L : Link) (c : Id) (ps : List Param) (b : Expr) (h : Id) : Prop :=
+  (L.lc.lookup c <|> L.lf.lookup c) = some (ps, b, h) ∧
+  L.appTy R c = none ∧ (∀ p ∈ L.υ, p.2 ≠ c) ∧
+  (∀ m ∈ L.mg, m.h ≠ c ∧ m.c ≠ c) ∧ (∀ p ∈ L.cs, p.1 ≠ c) ∧
+  L.lm.lookup c = none ∧ (∀ q ∈ L.fps, q.1 ≠ c) ∧
+  (∀ p ∈ (L.la.lookup c).getD [], LaW R L p) ∧
+  (((L.la.lookup c).getD []).map Prod.fst).Nodup ∧
+  (∀ x ∈ param_types ps, intOrBool x = true) ∧
+  Inox.Scoped.inScope (param_ids ps ++ ((L.la.lookup c).getD []).map Prod.fst) b = true ∧
+  (L.la.lookup c = none → capsOf ps b = []) ∧
+  L.fnT.lookup h = none ∧ ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧
+    Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts) = true ∧
+    (!R.extEq || Ts.all intOrBool && intOrBool U) = true ∧
+    ibTy (ibCtx (param_ids ps) Ts ++ L.laCtx R ((L.la.lookup c).getD []))
+      b = some (baseTy U) ∧
+    (R.extEq = true → (∀ p ∈ (L.la.lookup c).getD [], L.ψ.lookup p.1 = none) ∨
+      fcOk (ibCtx (param_ids ps) Ts ++ L.laCtx R ((L.la.lookup c).getD [])) b = true)
+
+theorem lamCOk_of_lc {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : List Param}
+    {b : Expr} {h : Id} (hl : L.lc.lookup c = some (ps, b, h))
+    (hc : lcCheck R r L (c, ps, b, h) = true) : LamCOk R L c ps b h := by
+  obtain ⟨-, -, -, hTn, hυc, hmc, hcsc, -, -, -, hlmn, hfpc, hwit, hnd, hpi, hsc, hcapsN, hfT,
+    Ts, U, hT, hpe, hexc, hT0, hSx⟩ := lcCheck_spec hc
+  exact ⟨by simp [hl], hTn, hυc, hmc, hcsc, hlmn, hfpc, fun p hp => laW_of_laOk (hwit p hp), hnd,
+    hpi, hsc, hcapsN, hfT, Ts, U, hT, hpe, hexc, hT0, hSx⟩
+
+theorem lfCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : List Param}
+    {b : Expr} {h : Id} (hc : lfCheck R r L (c, ps, b, h) = true) :
+    (∀ s ∈ freeSigs r, s.name = c → s.app = false ∧ s.fail = false ∧ s.ret = .IntegerType ∧
+      (∀ p ∈ s.params, plainQField (plainDatas (dataOf r)) p.2 = true) ∧
+      (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) = true) ∧
+    L.appTy R c = none ∧ (∀ p ∈ L.υ, p.2 ≠ c) ∧
+    (∀ m ∈ L.mg, m.h ≠ c ∧ m.c ≠ c) ∧ (∀ p ∈ L.cs, p.1 ≠ c) ∧ (∀ p ∈ L.φ, p.2 ≠ c) ∧
+    (∀ e ∈ r.equations, (sigOf e).name ≠ c) ∧
+    L.lm.lookup c = none ∧ L.lc.lookup c = none ∧ (∀ q ∈ L.fps, q.1 ≠ c) ∧
+    (∀ p ∈ (L.la.lookup c).getD [], L.ψ.lookup p.1 = none) ∧
+    (((L.la.lookup c).getD []).map Prod.fst).Nodup ∧
+    (∀ x ∈ param_types ps, intOrBool x = true) ∧
+    (∀ fd ∈ R.funs, match fd with | .FunDef _ tps _ _ => tps.isEmpty = true) ∧
+    Inox.Scoped.inScope (param_ids ps ++ ((L.la.lookup c).getD []).map Prod.fst) b = true ∧
+    (L.la.lookup c = none → capsOf ps b = []) ∧
+    L.fnT.lookup h = none ∧ ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧
+      Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts) = true ∧
+      (!R.extEq || Ts.all intOrBool && intOrBool U) = true ∧
+      ibTy (ibCtx (param_ids ps) Ts ++ L.laCtx R ((L.la.lookup c).getD []))
+        b = some (baseTy U) := by
+  simp only [lfCheck, Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq,
+    Option.isNone_iff_eq_none, decide_eq_true_eq] at hc
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hs, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, hlm⟩, hlc⟩, hfp⟩, hψ⟩, hnd⟩,
+    hpi⟩, htp⟩, hsc⟩, hcap⟩, hfT⟩, hty⟩ := hc
+  refine ⟨fun s hs' he => ?_, h1, h2, h3, h4, h5, h6, hlm, hlc, hfp, hψ, hnd, hpi, htp, hsc,
+    fun hn => by simpa [hn] using hcap, hfT, ?_⟩
+  · have := hs s hs'
+    simp only [he, bne_self_eq_false, Bool.false_or, Bool.and_eq_true, Bool.not_eq_true',
+      List.all_eq_true] at this
+    obtain ⟨⟨⟨⟨ha, hf⟩, hr⟩, hp⟩, hS⟩ := this
+    refine ⟨ha, hf, ?_, hp, List.all_eq_true.mpr hS⟩
+    revert hr; cases s.ret <;> simp
+  · split at hty
+    · next Ts U hT =>
+      simp only [Bool.and_eq_true] at hty
+      obtain ⟨⟨hpe, hexc⟩, hib⟩ := hty
+      split at hib
+      · next T0 hT0 =>
+        cases tyEq_eq _ _ _ hib
+        exact ⟨Ts, U, hT, hpe, hexc, hT0⟩
+      · cases hib
+    · cases hty
+
+theorem lamCOk_of_lf {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : List Param}
+    {b : Expr} {h : Id} (hl : L.lf.lookup c = some (ps, b, h))
+    (hc : lfCheck R r L (c, ps, b, h) = true) : LamCOk R L c ps b h := by
+  obtain ⟨-, hTn, hυc, hmc, hcsc, -, -, hlmn, hlcn, hfpc, hψ, hnd, hpi, -, hsc, hcapsN, hfT,
+    Ts, U, hT, hpe, hexc, hT0⟩ := lfCheck_spec hc
+  exact ⟨by simp [hlcn, hl], hTn, hυc, hmc, hcsc, hlmn, hfpc, fun p hp => .inl (hψ p hp), hnd,
+    hpi, hsc, hcapsN, hfT, Ts, U, hT, hpe, hexc, hT0, fun _ => .inl hψ⟩
+
 /-- The closures of a lambda of `lamCheck` have the code of its closure in the empty environment. -/
 theorem lamClosed_code {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} (hTW : O.TypingWF R.program)
     {ps : List Param} {b : Expr} {Ts : List Ty} {U : Ty}
@@ -1849,7 +1972,8 @@ and none of the results of the applications of function values that the query ha
 (`Link.appRefsC`) that are applications of a function of the query. The refinements of the
 applications of the closures by the dispatchers (`Link.appRefsT`) hold in either reading. -/
 def fnTCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
-  (L.lm.all (lamCheck R L) && L.lc.all (lcCheck R r L)) && r.fns.ords.isEmpty &&
+  (L.lm.all (lamCheck R L) && L.lc.all (lcCheck R r L)) &&
+    (r.fns.ords.isEmpty && L.lf.all (lfCheck R r L)) &&
     (L.fnT.isEmpty && r.fns.apps.isEmpty ||
       ((L.appRefsC R r).filter fun e => (sigsR r).any (·.name == e.g)).isEmpty &&
         (L.resultRefs R r).isEmpty)
@@ -2759,23 +2883,34 @@ theorem codes_of {cd : Value → Int} {j : Int} {B : Value → Prop} (h : codes 
 of its constant: the integers themselves, and function values of the codes of the others, which
 `decArgs` decodes to values of the same codes. -/
 theorem lamArgs_src {S : Inox.Lowered.LSig} {Cd : Id → Value → Prop} {c : Id} {vars : List Binding}
-    {cd : Value → Int} (hCd : ∀ g w, Cd g w → ∃ ps b e, w = .ClosureV ps b e) :
+    {cd : Value → Int} (hCd : ∀ g w, Cd g w → ∃ ps b e, w = .ClosureV ps b e)
+    {fl : Id → Option Id}
+    (hfl : ∀ x, S.lamKind c x = match fl x with | some g => .code g | none => .int) :
     ∀ {as : List (Id × Id)} {ws : List Value},
       List.Forall₂ (fun p v => ∃ w, lookup_var vars p.1 = .Ok w ∧
         Inox.Lowered.LamArgV S (codes cd) Cd c p.1 w v) as ws →
       ∃ us, List.Forall₂ (fun p w => lookup_var vars p.1 = .Ok w) as us ∧
         List.Forall₂ (fun u d => u = d ∨ cd u = cd d) us
-          (decArgs cd (as.map fun p => (S.lamFn c p.1).isSome) ws) ∧
-        ((∀ p ∈ as, S.lamFn c p.1 = none) → us = ws)
+          (decArgs cd (as.map fun p => (fl p.1).isSome) ws) ∧
+        ((∀ p ∈ as, fl p.1 = none) → us = ws)
   | [], [], .nil => ⟨[], .nil, by simp [decArgs], fun _ => rfl⟩
   | p :: as, v :: ws, .cons ⟨w, hw, hl⟩ hr => by
-    obtain ⟨us, h1, h2, h3⟩ := lamArgs_src hCd hr
-    rcases hl with ⟨hn, ⟨i, rfl⟩, rfl⟩ | ⟨g, hs, hcd, hvr⟩
-    · refine ⟨.IntV i :: us, .cons hw h1, ?_, fun hall => ?_⟩
-      · simp only [List.map_cons, hn, Option.isSome_none, decArgs]
+    obtain ⟨us, h1, h2, h3⟩ := lamArgs_src hCd hfl hr
+    obtain ⟨-, hH, hvr⟩ := hl
+    have hk := hfl p.1
+    cases hs : fl p.1 with
+    | none =>
+      rw [hs] at hk; rw [hk] at hH
+      cases hH with | int i =>
+      obtain rfl := vr_prim hvr rfl
+      refine ⟨.IntV i :: us, .cons hw h1, ?_, fun hall => ?_⟩
+      · simp only [List.map_cons, hs, Option.isSome_none, decArgs]
         exact .cons (.inl rfl) h2
       · rw [h3 fun q hq => hall q (List.mem_cons_of_mem _ hq)]
-    · obtain ⟨ps, b, e, rfl⟩ := hCd g w hcd
+    | some g =>
+      rw [hs] at hk; rw [hk] at hH
+      cases hH with | code hcd =>
+      obtain ⟨ps, b, e, rfl⟩ := hCd g w hcd
       cases hvr with
       | code hj hb =>
         refine ⟨_ :: us, .cons hw h1, ?_, fun hall => ?_⟩
@@ -2786,23 +2921,51 @@ theorem lamArgs_src {S : Inox.Lowered.LSig} {Cd : Id → Value → Prop} {c : Id
           rw [hs] at this; cases this
       | prim hp => simp [IsPrim] at hp
 
+/-- A captured value of a lambda of the link: an integer, passed as itself, or, where `ψ` gives
+it a dispatcher, a function value of a code, passed as its code. -/
+theorem lamArgV_link {R : InputRead} {L : Link} {C : Codes} {Cd : Id → Value → Prop} {c x : Id}
+    {u v : Value} (h : Inox.Lowered.LamArgV (L.sig R) C Cd c x u v) :
+    (L.ψ.lookup x = none ∧ (∃ i, u = .IntV i) ∧ v = u) ∨
+      ∃ g, L.ψ.lookup x = some g ∧ Cd g u ∧ VR (L.sig R).ctors C u v := by
+  obtain ⟨-, hH, hvr⟩ := h
+  have hk : (L.sig R).lamKind c x = match L.ψ.lookup x with
+      | some g => .code g | none => .int := rfl
+  cases hs : L.ψ.lookup x with
+  | none =>
+    rw [hs] at hk; rw [hk] at hH
+    cases hH with | int i => exact .inl ⟨rfl, ⟨i, rfl⟩, vr_prim hvr rfl⟩
+  | some g =>
+    rw [hs] at hk; rw [hk] at hH
+    cases hH with | code hcd => exact .inr ⟨g, rfl, hcd, hvr⟩
+
 /-- The decoded values of the variables that a lambda of `lamsC` captures, with the values of
 the variables: the integers themselves, and values of the codes of the function values. -/
 theorem lamArgs_dec {S : Inox.Lowered.LSig} {Cd : Id → Value → Prop} {c : Id} {vars : List Binding}
-    {cd : Value → Int} (hCd : ∀ g w, Cd g w → ∃ ps b e, w = .ClosureV ps b e) :
+    {cd : Value → Int} (hCd : ∀ g w, Cd g w → ∃ ps b e, w = .ClosureV ps b e)
+    {fl : Id → Option Id}
+    (hfl : ∀ x, S.lamKind c x = match fl x with | some g => .code g | none => .int) :
     ∀ {as : List (Id × Id)} {ws : List Value},
       List.Forall₂ (fun p v => ∃ w, lookup_var vars p.1 = .Ok w ∧
         Inox.Lowered.LamArgV S (codes cd) Cd c p.1 w v) as ws →
       List.Forall₂ (fun p d => ∃ u, lookup_var vars p.1 = .Ok u ∧
-          (S.lamFn c p.1 = none ∧ u = d ∨ ∃ g, S.lamFn c p.1 = some g ∧ Cd g u ∧ cd d = cd u))
-        as (decArgs cd (as.map fun p => (S.lamFn c p.1).isSome) ws)
+          (fl p.1 = none ∧ u = d ∨ ∃ g, fl p.1 = some g ∧ Cd g u ∧ cd d = cd u))
+        as (decArgs cd (as.map fun p => (fl p.1).isSome) ws)
   | [], [], .nil => by simp [decArgs]
   | p :: as, v :: ws, .cons ⟨w, hw, hl⟩ hr => by
-    have h2 := lamArgs_dec hCd hr
-    rcases hl with ⟨hn, ⟨i, rfl⟩, rfl⟩ | ⟨g, hs, hcd, hvr⟩
-    · simp only [List.map_cons, hn, Option.isSome_none, decArgs]
-      exact .cons ⟨_, hw, .inl ⟨hn, rfl⟩⟩ h2
-    · obtain ⟨ps, b, e, rfl⟩ := hCd g w hcd
+    have h2 := lamArgs_dec hCd hfl hr
+    obtain ⟨-, hH, hvr⟩ := hl
+    have hk := hfl p.1
+    cases hs : fl p.1 with
+    | none =>
+      rw [hs] at hk; rw [hk] at hH
+      cases hH with | int i =>
+      obtain rfl := vr_prim hvr rfl
+      simp only [List.map_cons, hs, Option.isSome_none, decArgs]
+      exact .cons ⟨_, hw, .inl ⟨hs, rfl⟩⟩ h2
+    | some g =>
+      rw [hs] at hk; rw [hk] at hH
+      cases hH with | code hcd =>
+      obtain ⟨ps, b, e, rfl⟩ := hCd g w hcd
       cases hvr with
       | code hj hb =>
         simp only [List.map_cons, hs, Option.isSome_some, decArgs]
@@ -2835,7 +2998,7 @@ theorem ibf_of_funPlain {O : Oracle} {R : InputRead} {Ts : List Ty} {U : Ty} {w 
   rwa [hb] at hib
 
 theorem lc_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {c h : Id}
-    {ps : List Param} {b : Expr} (hl : L.lc.lookup c = some (ps, b, h))
+    {ps : List Param} {b : Expr} (hl : (L.lc.lookup c <|> L.lf.lookup c) = some (ps, b, h))
     (hT : L.appTy R c = none) (hυ : ∀ p ∈ L.υ, p.2 ≠ c)
     (hm : ∀ m ∈ L.mg, m.h ≠ c ∧ m.c ≠ c) (hcs : ∀ p ∈ L.cs, p.1 ≠ c)
     (hlm : L.lm.lookup c = none) (hfp : ∀ q ∈ L.fps, q.1 ≠ c) :
@@ -6637,8 +6800,10 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
     (hGsome : ∀ g', appGraph cd O R L (codes cd) g' ≠ none →
       (∃ x, (x, g') ∈ L.ψ) ∨ (∃ x, (x, g') ∈ L.ψr) ∨ (∃ f, (f, g') ∈ L.υ) ∨
         (∃ m ∈ L.mg, m.h = g' ∨ m.c = g') ∨ (∃ c ∈ L.cs, c.1 = g') ∨
-        (∃ q ∈ L.fps, q.1 = g') ∨ (∃ p ∈ L.gt ++ L.wa, p.1 = g') ∨ ∃ p ∈ L.lm ++ L.lc, p.1 = g')
-    (hlcN : ∀ p ∈ L.lc, ∀ s ∈ freeSigs r, s.name ≠ p.1) :
+        (∃ q ∈ L.fps, q.1 = g') ∨ (∃ p ∈ L.gt ++ L.wa, p.1 = g') ∨
+        ∃ p ∈ L.lm ++ L.lc ++ L.lf, p.1 = g')
+    (hlcN : ∀ p ∈ L.lc, ∀ s ∈ freeSigs r, s.name ≠ p.1)
+    (hlfc : ∀ p ∈ L.lf, lfCheck R r L p = true) :
     (freeBodies R r L0).length = (freeSigs r).length ∧
       ∀ p ∈ (freeSigs r).zip (freeBodies R r L0), p.1.app = false → p.1.fail = false →
         (appGraph cd O R L (codes cd) p.1.name = none ∧
@@ -6813,6 +6978,28 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
     rw [bv_args_eq (fpFn_params_bv q.2) hvs hvs' heq, hv'] at hv
     cases hv
     rfl
+  by_cases hlf : L.lf.any (·.1 == p.1.name) = true
+  · -- a free function of the query that the certificate lifts a lambda to
+    right
+    obtain ⟨q0, hq0, he⟩ := List.any_eq_true.mp hlf
+    simp only [beq_iff_eq] at he
+    obtain ⟨⟨ps0, b0, h0⟩, hlk, hm0⟩ := lookup_of_mem hq0
+    rw [he] at hlk hm0
+    obtain ⟨hs, hTn, hυc, hmc, hcsc', -, -, hlmn, hlcn, hfpc, hψn, -⟩ :=
+      lfCheck_spec (hlfc _ hm0)
+    obtain ⟨-, -, hret, hpar, hS⟩ := hs p.1 (List.of_mem_zip hp).1 rfl
+    have hl2 : (L.lc.lookup p.1.name <|> L.lf.lookup p.1.name) = some (ps0, b0, h0) := by
+      rw [hlcn, hlk]; rfl
+    refine ⟨_, lc_graph (cd := cd) (O := O) (C := codes cd) hl2 hTn hυc hmc
+      hcsc' hlmn hfpc, fun vs v hvs hv => ?_⟩
+    cases hv
+    refine ⟨by rw [hret]; trivial, fun vs' v' hvs' heq hv' => ?_⟩
+    cases hv'
+    have hpl : ∀ T ∈ p.1.params.map Prod.snd, plainQField (plainDatas (dataOf r)) T = true := by
+      intro T hT
+      obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hT
+      exact hpar q hq
+    rw [trVs_inj_plain hD hS vs vs' _ hpl (hasVs_iff.mpr hvs) (hasVs_iff.mpr hvs') heq]
   left
   refine ⟨?_, ?_⟩
   · by_contra hne
@@ -6824,8 +7011,10 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
       · exact (gtCheck_names (hgtc _ ht)).2.2 _ (List.of_mem_zip hp).1 hte.symm
       · exact ha (by rw [← hte]; exact wa_apps hwac ht (List.of_mem_zip hp).1 hte.symm)
     · rcases List.mem_append.mp hq with hq | hq
-      · exact (lamFree_spec (hlmc q hq)).2.2.2.2.2.2.2.2.2.1 _ (List.of_mem_zip hp).1 hqe.symm
-      · exact hlcN q hq _ (List.of_mem_zip hp).1 hqe.symm
+      · rcases List.mem_append.mp hq with hq | hq
+        · exact (lamFree_spec (hlmc q hq)).2.2.2.2.2.2.2.2.2.1 _ (List.of_mem_zip hp).1 hqe.symm
+        · exact hlcN q hq _ (List.of_mem_zip hp).1 hqe.symm
+      · exact hlf (List.any_eq_true.mpr ⟨q, hq, by simp [hqe]⟩)
     · obtain ⟨Ts, U, -, hgT, -⟩ := appCheckL_spec (hψ _ hx)
       apply ha
       show ((L.appTy R p.1.name).bind (fun T => (funKinds L.τ L.fg (L.cg R) T).map fun (ks, k) =>
@@ -6844,7 +7033,7 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
     · exact hcs (List.any_eq_true.mpr ⟨c, hc, by simp [he]⟩)
     · exact hfps (List.any_eq_true.mpr ⟨q', hq', by simp [hqe']⟩)
   · have h := hfree p hp
-    simp only [hpA, hpF, Bool.false_eq_true, ↓reduceIte, ha, hu, hmg, hcs, hfps, Bool.false_or,
+    simp only [hpA, hpF, Bool.false_eq_true, ↓reduceIte, ha, hu, hmg, hcs, hfps, hlf, Bool.false_or,
       Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp h.1
     rw [kind_spec hk]
@@ -7355,10 +7544,17 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     simp only [fnTCheck, Bool.and_eq_true, List.all_eq_true] at h
     have h' := h.1.1.2 p (hLlc ▸ hp)
     rcases hLL with rfl | rfl <;> exact h'
+  -- the lambdas that the certificate lifts to functions of the query
+  have hlfc : ∀ p ∈ L.lf, lfCheck R r L p = true := by
+    intro p hp
+    have h := hfnT
+    simp only [fnTCheck, Bool.and_eq_true, List.all_eq_true] at h
+    rcases hLL with rfl | rfl <;> exact h.1.2.2 p hp
   have hGsome : ∀ g', appGraph cd O R L (codes cd) g' ≠ none →
       (∃ x, (x, g') ∈ L.ψ) ∨ (∃ x, (x, g') ∈ L.ψr) ∨ (∃ f, (f, g') ∈ L.υ) ∨
         (∃ m ∈ L.mg, m.h = g' ∨ m.c = g') ∨ (∃ c ∈ L.cs, c.1 = g') ∨
-        (∃ q ∈ L.fps, q.1 = g') ∨ (∃ p ∈ L.gt ++ L.wa, p.1 = g') ∨ ∃ p ∈ L.lm ++ L.lc, p.1 = g' := by
+        (∃ q ∈ L.fps, q.1 = g') ∨ (∃ p ∈ L.gt ++ L.wa, p.1 = g') ∨
+        ∃ p ∈ L.lm ++ L.lc ++ L.lf, p.1 = g' := by
     intro g' h
     unfold appGraph at h
     split at h
@@ -7395,16 +7591,23 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
                 cases hq : L.fps.find? (·.1 == g') with
                 | none =>
                   cases hc : L.lc.lookup g' with
-                  | none => simp [hl, hq, hc] at h
+                  | none =>
+                    cases hcf : L.lf.lookup g' with
+                    | none => simp [hl, hq, hc, hcf] at h
+                    | some p =>
+                      exact .inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨(g', p),
+                        List.mem_append_right _ (Inox.Lowered.mem_of_lookup hcf), rfl⟩))))))
                   | some p =>
                     exact .inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨(g', p),
-                      List.mem_append_right _ (Inox.Lowered.mem_of_lookup hc), rfl⟩))))))
+                      List.mem_append_left _ (List.mem_append_right _
+                        (Inox.Lowered.mem_of_lookup hc)), rfl⟩))))))
                 | some q =>
                   exact .inr (.inr (.inr (.inr (.inr (.inl ⟨q, List.mem_of_find?_eq_some hq,
                     by simpa using List.find?_some hq⟩)))))
               | some p =>
                 exact .inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨(g', p),
-                  List.mem_append_left _ (Inox.Lowered.mem_of_lookup hl), rfl⟩))))))
+                  List.mem_append_left _ (List.mem_append_left _
+                    (Inox.Lowered.mem_of_lookup hl)), rfl⟩))))))
   have hGf : ∀ f g' ks k, (L.sig R).funs f = some (g', ks, k) →
       appGraph cd O R L (codes cd) g' = none := by
     intro f g' ks k hf
@@ -7421,9 +7624,12 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       · exact (gtwa_names hgtc hwac ht).1 _ (Inox.Lowered.mem_of_lookup h1) hte.symm
       · subst hpe
         rcases List.mem_append.mp hp with hp | hp
-        · exact (lamFree_spec (hlmc p hp)).2.2.2.2.2.2.2.1 _ (Inox.Lowered.mem_of_lookup h1) rfl
+        · rcases List.mem_append.mp hp with hp | hp
+          · exact (lamFree_spec (hlmc p hp)).2.2.2.2.2.2.2.1 _ (Inox.Lowered.mem_of_lookup h1) rfl
+          · obtain ⟨c0, ps0, b0, h0⟩ := p
+            exact (lcCheck_spec (hlcc _ hp)).2.2.2.2.2.2.2.1 _ (Inox.Lowered.mem_of_lookup h1) rfl
         · obtain ⟨c0, ps0, b0, h0⟩ := p
-          exact (lcCheck_spec (hlcc _ hp)).2.2.2.2.2.2.2.1 _ (Inox.Lowered.mem_of_lookup h1) rfl
+          exact (lfCheck_spec (hlfc _ hp)).2.2.2.2.2.1 _ (Inox.Lowered.mem_of_lookup h1) rfl
       · obtain ⟨-, -, -, -, -, -, -, hφ, -⟩ := appCheckL_spec (hψ _ hx)
         exact hφ _ (Inox.Lowered.mem_of_lookup h1) rfl
       · obtain ⟨-, -, -, -, -, -, -, -, -, -, hφ, -⟩ := rappCheck_spec (hψr _ hx)
@@ -7452,9 +7658,12 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     rotate_right
     · exact (gtwa_names hgtc hwac ht).2.1 e he hte.symm
     · rcases List.mem_append.mp hp with hp | hp
-      · exact (lamFree_spec (hlmc p hp)).2.2.2.2.2.2.2.2.1 e he hpe.symm
+      · rcases List.mem_append.mp hp with hp | hp
+        · exact (lamFree_spec (hlmc p hp)).2.2.2.2.2.2.2.2.1 e he hpe.symm
+        · obtain ⟨c0, ps0, b0, h0⟩ := p
+          exact (lcCheck_spec (hlcc _ hp)).2.2.2.2.2.2.2.2.1 e he hpe.symm
       · obtain ⟨c0, ps0, b0, h0⟩ := p
-        exact (lcCheck_spec (hlcc _ hp)).2.2.2.2.2.2.2.2.1 e he hpe.symm
+        exact (lfCheck_spec (hlfc _ hp)).2.2.2.2.2.2.1 e he hpe.symm
     · obtain ⟨-, -, -, -, -, -, heq, -⟩ := appCheckL_spec (hψ _ hx)
       exact heq e he rfl
     · obtain ⟨-, -, -, -, -, -, -, -, -, heq, -⟩ := rappCheck_spec (hψr _ hx)
@@ -7829,11 +8038,20 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           (codes cd) j = some B ∧ B (.ClosureV ps b env) ∧
           ∃ gc, appGraph cd O R L (codes cd) c = some gc ∧ gc vs = .Ok (.IntV j) := by
       intro c ps0 b0 h0 hl env hty0 hcapt ws hws
-      have hlk : L.lc.lookup c = some (ps0, b0, h0) := hl
-      have hmem := Inox.Lowered.mem_of_lookup hlk
-      obtain ⟨-, -, -, hTn, hυc, hmc, hcsc', -, -, -, hlmn, hfpc, hwit, hnd, hpi0, hsc, hcapsN, -,
-        Ts, U, hT, hpe, hexc, hT0, hSx⟩ := lcCheck_spec (hlcc _ hmem)
-      have hgr := lc_graph (cd := cd) (O := O) (C := codes cd) hlk hTn hυc hmc hcsc' hlmn hfpc
+      -- a lambda of `lc` or one that the certificate lifts to a function of the query (`lf`)
+      have hok : LamCOk R L c ps0 b0 h0 := by
+        have hl' : (L.lc.lookup c <|> L.lf.lookup c) = some (ps0, b0, h0) := hl
+        cases hlk : L.lc.lookup c with
+        | some q =>
+          have hq : q = (ps0, b0, h0) := by simpa [hlk] using hl'
+          subst hq
+          exact lamCOk_of_lc hlk (hlcc _ (Inox.Lowered.mem_of_lookup hlk))
+        | none =>
+          have hlf : L.lf.lookup c = some (ps0, b0, h0) := by simpa [hlk] using hl'
+          exact lamCOk_of_lf hlf (hlfc _ (Inox.Lowered.mem_of_lookup hlf))
+      obtain ⟨hl2, hTn, hυc, hmc, hcsc', hlmn, hfpc, hwit, hnd, hpi0, hsc, hcapsN, -,
+        Ts, U, hT, hpe, hexc, hT0, hSx⟩ := hok
+      have hgr := lc_graph (cd := cd) (O := O) (C := codes cd) hl2 hTn hυc hmc hcsc' hlmn hfpc
       have hpi : (param_types ps0).all intOrBool = true := List.all_eq_true.mpr hpi0
       obtain ⟨tys, vs⟩ := env
       simp only [env_types] at hty0
@@ -7860,8 +8078,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         simp only [Link.sig, hla, Option.getD_some] at hws
         simp only [hla, Option.getD_some] at hwit hnd hgr hsc hT0 hSx
         obtain ⟨us, hus, hud, hue⟩ := lamArgs_src (S := L.sig R) (cd := cd) (Cd := CodeTy O R L)
-          (fun _ _ h => codeTy_clo h) hws
-        have hfl : (as.map fun p => ((L.sig R).lamFn c p.1).isSome) = L.laFlags as := rfl
+          (fun _ _ h => codeTy_clo h) (fl := fun x => L.ψ.lookup x) (fun _ => rfl) hws
+        have hfl : (as.map fun p => (L.ψ.lookup p.1).isSome) = L.laFlags as := rfl
         rw [hfl] at hud
         -- the closure is the one in the environment of the values of the captured variables
         have hvs : vs = capEnv ps0 b0 (as.map Prod.fst) us := by
@@ -7882,10 +8100,10 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           simp only [env_vars] at hu
           rw [hu] at hw
           cases hw
-          rcases hl with ⟨hn, ⟨i, rfl⟩, -⟩ | ⟨g, hs, -, -⟩
+          rcases lamArgV_link hl with ⟨hn, ⟨i, rfl⟩, -⟩ | ⟨g, hs, -, -⟩
           · have hn' : L.ψ.lookup p.1 = none := hn
             rw [← hTp]; simp [Link.laTy, hn', IBV]
-          · rcases hwit p hp with ⟨hn', -⟩ | ⟨g', Ts', U', -, -, -, -, -, hlt, -⟩
+          · rcases hwit p hp with hn' | ⟨g', Ts', U', -, -, -, -, -, hlt⟩
             · exact absurd (show L.ψ.lookup p.1 = some g from hs) (by rw [hn']; simp)
             · rw [← hTp, hlt] at hib; simp [isIB] at hib
         have hIBF : ∀ qa, O.ConsistentC qa → IBFEnv O qa R.program (L.laCtx R as) vs := by
@@ -7895,12 +8113,12 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           simp only [env_vars] at hu
           rw [hu] at hw
           cases hw
-          rcases hwit p hp with ⟨hn', -⟩ | ⟨g', Ts, U, hg', hA, hTsI, hUI, -, hlt, -⟩
+          rcases hwit p hp with hn' | ⟨g', Ts, U, hg', hA, hTsI, hUI, -, hlt⟩
           · simp [Link.laTy, hn'] at hTp
           · rw [hlt] at hTp
             simp only [Option.getD_some, Ty.FunctionType.injEq] at hTp
             obtain ⟨rfl, rfl⟩ := hTp
-            rcases hl with ⟨hn, -, -⟩ | ⟨g, hs, hcd, -⟩
+            rcases lamArgV_link hl with ⟨hn, -, -⟩ | ⟨g, hs, hcd, -⟩
             · exact absurd (show L.ψ.lookup p.1 = none from hn) (by rw [hg']; simp)
             · have hgg : g = g' := Option.some.inj ((show L.ψ.lookup p.1 = some g from hs).symm.trans hg')
               subst hgg
@@ -7925,7 +8143,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             have hok : fcOk (ibCtx (param_ids ps0) Ts ++ L.laCtx R as) b0 = true :=
               (hSx hext).resolve_left hall
             have hdec := lamArgs_dec (S := L.sig R) (cd := cd) (Cd := CodeTy O R L)
-              (fun _ _ h => codeTy_clo h) hws
+              (fun _ _ h => codeTy_clo h) (fl := fun x => L.ψ.lookup x) (fun _ => rfl) hws
             rw [hfl] at hdec
             have hv1 : vs = sort_bindings (trim_vars (.Lambda ps0 b0) [] vs) := by
               simp only [capture, Env.Env.injEq] at hcapt
@@ -7939,7 +8157,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
               rcases hc with ⟨hn, rfl⟩ | ⟨g, hs, hcd, hc⟩
               · have hn' : L.ψ.lookup p.1 = none := hn
                 exact .inl ⟨by simp [Link.laTy, hn'], rfl⟩
-              · rcases hwit p hp with ⟨hn', -⟩ | ⟨g', Ts', U', hg', hA, hTsI, hUI, -, hlt, -⟩
+              · rcases hwit p hp with hn' | ⟨g', Ts', U', hg', hA, hTsI, hUI, -, hlt⟩
                 · exact absurd (show L.ψ.lookup p.1 = some g from hs) (by rw [hn']; simp)
                 · have hgg : g = g' :=
                     Option.some.inj ((show L.ψ.lookup p.1 = some g from hs).symm.trans hg')
@@ -8117,8 +8335,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         exact ref_holds hO hTW hRH hit hυ hψ f xs y pred hr
     -- where the link names lambdas, the functions of the input have no type parameters
     have hNT : Inox.Lowered.NoTP (L.sig R) R.program := by
-      by_cases hnil : L.lm = [] ∧ L.lc = []
-      · exact .inl fun c => by simp [Link.sig, hnil.1, hnil.2]
+      by_cases hnil : L.lm = [] ∧ L.lc = [] ∧ L.lf = []
+      · exact .inl fun c => by simp [Link.sig, hnil.1, hnil.2.1, hnil.2.2]
       · refine .inr fun f tparams ps' b' hf => ?_
         have hm := Inox.Bridge.lookup_fun_mem (show lookup_fun R.funs f = _ from hf)
         cases hlm : L.lm with
@@ -8130,7 +8348,14 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           simpa using this
         | nil =>
           cases hlcl : L.lc with
-          | nil => exact absurd ⟨hlm, hlcl⟩ hnil
+          | nil =>
+            cases hlfl : L.lf with
+            | nil => exact absurd ⟨hlm, hlcl, hlfl⟩ hnil
+            | cons p ps =>
+              obtain ⟨c0, ps0, b0, h0⟩ := p
+              have := (lfCheck_spec (hlfc _ (by rw [hlfl]; exact List.mem_cons_self))).2.2.2.2.2.2.2.2.2.2.2.2.2.1
+                _ hm
+              simpa using this
           | cons p ps =>
             have h' := hlcc p (by rw [hlcl]; exact List.mem_cons_self)
             obtain ⟨c0, ps0, b0, h0⟩ := p
@@ -8218,9 +8443,9 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       exact this
     have hvsT' := noInput_typed (AW := AW) (sk := sk) hO hTW hTQ htyped hlinkL hLc hLrefs hLμ hLτ hLfnT hLp0
       hFb0 hg2 hDH hC hRCw hIL hnd' hAWty hAWadt
-    have hbodies := noInput_bodies hsrc hlinkL hLp0 hFb0 hGsome fun p hp => by
+    have hbodies := noInput_bodies hsrc hlinkL hLp0 hFb0 hGsome (fun p hp => by
       obtain ⟨c0, ps0, b0, h0⟩ := p
-      exact (lcCheck_spec (hlcc _ hp)).2.2.2.2.2.2.2.2.2.1
+      exact (lcCheck_spec (hlcc _ hp)).2.2.2.2.2.2.2.2.2.1) hlfc
     have hRr : RrOk (appGraph cd O R L (codes cd)) O (linkProgram R r L0) (dataOf r) (sigsR r)
         (resultRefsOf R r L0) := by
       unfold resultRefsOf
@@ -8265,9 +8490,12 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           rotate_right
           · exact absurd ((gtwa_names hgtc hwac ht).2.2 _ hs hte.symm).1 (by simp [hsA])
           · rcases List.mem_append.mp hq with hq | hq
-            · exact (lamFree_spec (hlmc q hq)).2.2.2.2.2.2.2.2.2.1 _ hs hqe.symm
+            · rcases List.mem_append.mp hq with hq | hq
+              · exact (lamFree_spec (hlmc q hq)).2.2.2.2.2.2.2.2.2.1 _ hs hqe.symm
+              · obtain ⟨c0, ps0, b0, h0⟩ := q
+                exact (lcCheck_spec (hlcc _ hq)).2.2.2.2.2.2.2.2.2.1 _ hs hqe.symm
             · obtain ⟨c0, ps0, b0, h0⟩ := q
-              exact (lcCheck_spec (hlcc _ hq)).2.2.2.2.2.2.2.2.2.1 _ hs hqe.symm
+              exact absurd ((lfCheck_spec (hlfc _ hq)).1 _ hs hqe.symm).1 (by simp [hsA])
           · exact hnψ _ hx rfl
           · exact hnψr _ hx rfl
           · exact hnυ _ hf' rfl
@@ -8479,9 +8707,12 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           rotate_right
           · exact absurd ((gtwa_names hgtc hwac ht).2.2 _ hs hte.symm).2 (by simp [hsF])
           · rcases List.mem_append.mp hq with hq | hq
-            · exact (lamFree_spec (hlmc q hq)).2.2.2.2.2.2.2.2.2.1 _ hs hqe.symm
+            · rcases List.mem_append.mp hq with hq | hq
+              · exact (lamFree_spec (hlmc q hq)).2.2.2.2.2.2.2.2.2.1 _ hs hqe.symm
+              · obtain ⟨c0, ps0, b0, h0⟩ := q
+                exact (lcCheck_spec (hlcc _ hq)).2.2.2.2.2.2.2.2.2.1 _ hs hqe.symm
             · obtain ⟨c0, ps0, b0, h0⟩ := q
-              exact (lcCheck_spec (hlcc _ hq)).2.2.2.2.2.2.2.2.2.1 _ hs hqe.symm
+              exact absurd ((lfCheck_spec (hlfc _ hq)).1 _ hs hqe.symm).2.1 (by simp [hsF])
           · exact hnψ _ hx rfl
           · exact hnψr _ hx rfl
           · exact hnυ _ hf' rfl
@@ -8503,7 +8734,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       · cases hps
     refine ⟨bs', hbs', hl', hvs', hvsT', hRa, ?_,
       freeOk_of_bodiesApp _ (dataOk_of_check hsrc'.1.1.1.1) (foData_of_check hsrc'.1.1.1.1)
-        hsrc'.1.1.1.2 hbodies hDisp hFailS (freeSigs_ord hfo.1.2), hRr⟩
+        hsrc'.1.1.1.2 hbodies hDisp hFailS (freeSigs_ord hfo.1.2.1), hRr⟩
     intro q' hq'
     obtain ⟨Nt0, hNt0⟩ := fuel_all _ (typings_hold hO hTW hBI hIH hbs hvsI)
     have hNt : ∀ e ∈ typings R ++ R.final, ∃ m,
@@ -8595,7 +8826,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
               rw [hl]
               simp only [g, queryVal, hpq, hT, hv1, hfT, if_true, Link.fnVal, hψq, hfT0, laVal,
                 Option.isSome_some]
-          refine ⟨_, _, _, lc_graph hlk hTn hυc hmc hcsc' hlmn hfpc,
+          refine ⟨_, _, _, lc_graph (show (L.lc.lookup c' <|> L.lf.lookup c') = some (ps, b, h) by rw [hlk]; rfl) hTn hυc hmc hcsc' hlmn hfpc,
             hF (laVal cd R L bs (AW ++ AWg)) _ hgv, rfl, ?_⟩
           have hl := hl' c' (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hΓ, rfl⟩)
           simp only [g, queryVal, hpre, hAWnone c' hnw, hnw, hΓ, hlk] at hl

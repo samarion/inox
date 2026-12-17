@@ -511,8 +511,7 @@ theorem capArgs_spec {Γ : Id → Option (Expr × LK)} : ∀ {args : List (Id ×
 
 theorem capArgsC_spec {S : LSig} {c : Id} {Γ : Id → Option (Expr × LK)} :
     ∀ {args : List (Id × Id)} {as : List Expr}, capArgsC S c Γ args = some as →
-    List.Forall₂ (fun p a => S.lamFn c p.1 = none ∧ Γ p.1 = some (a, .int) ∨
-      ∃ g, S.lamFn c p.1 = some g ∧ Γ p.1 = some (a, .code g)) args as
+    List.Forall₂ (CapArg S c Γ) args as
   | [], as, h => by simp [capArgsC] at h; subst h; exact .nil
   | p :: args, as, h => by
     simp only [capArgsC, List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff,
@@ -520,10 +519,10 @@ theorem capArgsC_spec {S : LSig} {c : Id} {Γ : Id → Option (Expr × LK)} :
     obtain ⟨a, ha, as', has, rfl⟩ := h
     refine .cons ?_ (capArgsC_spec has)
     split at ha
-    · rename_i a' hΓ hf; cases ha; exact .inl ⟨hf, hΓ⟩
-    · rename_i a' g g' hΓ hf
+    · rename_i a' k hΓ
       split at ha
-      · rename_i hg; simp only [beq_iff_eq] at hg; subst hg; cases ha; exact .inr ⟨g, hf, hΓ⟩
+      · rename_i hk; simp only [Bool.and_eq_true] at hk; cases ha
+        rw [LK.eqB_eq _ _ hk.1] at hΓ hk; exact ⟨hk.2, hΓ⟩
       · cases ha
     · cases ha
 
