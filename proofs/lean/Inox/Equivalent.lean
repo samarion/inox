@@ -2738,4 +2738,70 @@ theorem call_respects' {O : Oracle} {P : Program} {gd : Bool} (hR : O.Respects) 
     equiv_result (call O P gd n f tps1 tenv1 vs) (call O P gd n f tps2 tenv2 ws) = true :=
   (eqr_iff _ _).2 (call_rr (fun _ => eval_respects_k hR _ (n - 1) (Nat.le_refl _)) f ht hv)
 
+/-! ## Grounding erased types -/
+
+theorem ground_all_append : ∀ (xs ys : List Ty),
+    ground_all (append_types xs ys) = append_types (ground_all xs) (ground_all ys)
+  | [], ys => by simp [append_types, ground_all]
+  | a :: xs, ys => by simp only [append_types, ground_all, ground_all_append xs ys]
+
+theorem ground_erase_list : ∀ (ts : List Ty), (∀ t ∈ ts, ground (erase t) = ground t) →
+    ground_all (erase_all ts) = ground_all ts
+  | [], _ => by simp [erase_all, ground_all]
+  | t :: ts, h => by
+    simp only [erase_all, ground_all, h t List.mem_cons_self,
+      ground_erase_list ts (fun a ha => h a (List.mem_cons_of_mem _ ha))]
+
+theorem ground_erase_params : ∀ (ps : List Param),
+    (∀ x t, Param.Param x t ∈ ps → ground (erase t) = ground t) →
+    ground_all (erase_params ps) = ground_params ps
+  | [], _ => by simp [erase_params, ground_all, ground_params]
+  | .Param x t :: ps, h => by
+    simp only [erase_params, ground_all, ground_params, h x t List.mem_cons_self,
+      ground_erase_params ps (fun y a ha => h y a (List.mem_cons_of_mem _ ha))]
+
+theorem ground_erase_k : ∀ s : Nat, ∀ t : Ty, sizeOf t < s → ground (erase t) = ground t := by
+  intro s
+  induction s with
+  | zero => intro t hs; omega
+  | succ s ih =>
+    intro t hs
+    have hl : ∀ ts : List Ty, sizeOf ts < s + 1 → ground_all (erase_all ts) = ground_all ts :=
+      fun ts hts => ground_erase_list ts fun a ha =>
+        ih a (by have := List.sizeOf_lt_of_mem ha; omega)
+    have hp : ∀ ps : List Param, sizeOf ps < s + 1 → ground_all (erase_params ps) = ground_params ps :=
+      fun ps hps => ground_erase_params ps fun x a ha => ih a (by have := param_size ha; omega)
+    cases t <;> simp only [erase] <;> (try simp at hs) <;> (try simp only [ground]; done)
+    case TupleType ts => simp only [ground, hl ts (by omega)]
+    case SetType a => simp only [ground, ih a (by omega)]
+    case BagType a => simp only [ground, ih a (by omega)]
+    case MapType a b => simp only [ground, ih a (by omega), ih b (by omega)]
+    case FunctionType ts a => simp only [ground, hl ts (by omega), ih a (by omega)]
+    case ADTType n ts => simp only [ground, hl ts (by omega)]
+    case RefinementType x a p => simp only [ground]; exact ih a (by omega)
+    case PiType ps a => simp only [ground, hp ps (by omega), ih a (by omega)]
+    case SigmaType ps a =>
+      simp only [ground, ground_all_append, hp ps (by omega), ground_all, ih a (by omega)]
+
+theorem ground_erase (t : Ty) : ground (erase t) = ground t :=
+  ground_erase_k _ t (Nat.lt_succ_self _)
+
+theorem ground_erase_all (ts : List Ty) : ground_all (erase_all ts) = ground_all ts :=
+  ground_erase_list ts fun t _ => ground_erase t
+
+theorem ground_erase_params' (ps : List Param) : ground_all (erase_params ps) = ground_params ps :=
+  ground_erase_params ps fun _ t _ => ground_erase t
+
+/-- Types that erase alike are grounded alike. -/
+theorem ground_eq {a b : Ty} (h : erase a = erase b) : ground a = ground b := by
+  rw [← ground_erase a, h, ground_erase]
+
+theorem ground_all_eq {as bs : List Ty} (h : erase_all as = erase_all bs) :
+    ground_all as = ground_all bs := by
+  rw [← ground_erase_all as, h, ground_erase_all]
+
+theorem ground_params_eq {ps qs : List Param} (h : erase_params ps = erase_params qs) :
+    ground_params ps = ground_params qs := by
+  rw [← ground_erase_params' ps, h, ground_erase_params']
+
 end Inox.Equivalent

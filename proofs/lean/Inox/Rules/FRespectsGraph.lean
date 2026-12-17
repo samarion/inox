@@ -128,7 +128,7 @@ private theorem ev_closure_inv {ps : List Param} {b : Expr} {e : Env} {w : Value
     (h : EV (.ClosureV ps b e) w) : ∃ ps' b' e', w = .ClosureV ps' b' e' := by
   cases e
   rw [EV, eqv_iff] at h
-  obtain ⟨qs, c, vars2, _, rfl, _, _⟩ := h
+  obtain ⟨qs, c, _, vars2, _, rfl, _, _⟩ := h
   exact ⟨_, _, _, rfl⟩
 
 private theorem ev_not_closure {v w : Value} (h : EV v w) :
@@ -267,7 +267,7 @@ private theorem noExt_ext_equal_ev_aux {O : Oracle} (hO : O.Sound) (hR : O.Respe
             first | (simp only [Oracle.rhsWith]; done) |
               (simp only [Oracle.rhsWith]; congr 1; funext fuel; exact hvalEq fuel)
           | PropV _ env0 =>
-            cases env0; rw [EV, eqv_iff] at hb; obtain ⟨_, _, _, rfl, _, _⟩ := hb
+            cases env0; rw [EV, eqv_iff] at hb; obtain ⟨_, _, _, _, rfl, _, _⟩ := hb
             first | (simp only [Oracle.rhsWith]; done) |
               (simp only [Oracle.rhsWith]; congr 1; funext fuel; exact hvalEq fuel)
     | TupleV xs =>
@@ -309,7 +309,7 @@ private theorem noExt_ext_equal_ev_aux {O : Oracle} (hO : O.Sound) (hR : O.Respe
           first | (simp only [Oracle.rhsWith]; done) |
             (simp only [Oracle.rhsWith]; congr 1; funext fuel; exact hvalEq fuel)
         | PropV _ env0 =>
-          cases env0; rw [EV, eqv_iff] at hb; obtain ⟨_, _, _, rfl, _, _⟩ := hb
+          cases env0; rw [EV, eqv_iff] at hb; obtain ⟨_, _, _, _, rfl, _, _⟩ := hb
           first | (simp only [Oracle.rhsWith]; done) |
             (simp only [Oracle.rhsWith]; congr 1; funext fuel; exact hvalEq fuel)
     | ADTV c tps xs =>
@@ -356,7 +356,7 @@ private theorem noExt_ext_equal_ev_aux {O : Oracle} (hO : O.Sound) (hR : O.Respe
             first | (simp only [Oracle.rhsWith, hse]; done) |
               (simp only [Oracle.rhsWith, hse]; congr 1; funext fuel; exact hvalEq fuel)
           | PropV _ env0 =>
-            cases env0; rw [EV, eqv_iff] at hb; obtain ⟨_, _, _, rfl, _, _⟩ := hb
+            cases env0; rw [EV, eqv_iff] at hb; obtain ⟨_, _, _, _, rfl, _, _⟩ := hb
             first | (simp only [Oracle.rhsWith, hse]; done) |
               (simp only [Oracle.rhsWith, hse]; congr 1; funext fuel; exact hvalEq fuel)
     | IntV _ | BoolV _ | UnitV | CharV _ | RealV _ _ | StringV _ | BVV _ _ _
@@ -378,7 +378,7 @@ private theorem noExt_ext_equal_ev_aux {O : Oracle} (hO : O.Sound) (hR : O.Respe
     | PropV p env =>
       cases env
       rw [EV, eqv_iff] at ha
-      obtain ⟨q, vars2, pairs, rfl, _, _⟩ := ha
+      obtain ⟨q, _, vars2, pairs, rfl, _, _⟩ := ha
       simp only [Oracle.rhsWith, decide_eq_decide, decide_eq_true_eq, hvalEq]
 
 /-- Derives `ExtRespects O P` unconditionally from `O.Sound`, `O.Respects`, and `NoExt P`. -/
@@ -410,15 +410,15 @@ theorem extRespects_of_sq {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.Ty
 private theorem forall_true_env_raw {ps qs : List Param} {e1 e2 : Env}
     (h : EV (.PropV (.Forall ps (.BooleanLiteral true)) e1)
             (.PropV (.Forall qs (.BooleanLiteral true)) e2)) :
-    EnvM (fun rho => pair_params rho ps qs) e1 e2 := by
+    EnvM (fun ta tb rho => pair_params ta tb rho ps qs) e1 e2 := by
   obtain ⟨tys, v1⟩ := e1
-  obtain ⟨_, v2⟩ := e2
-  obtain ⟨u', vars2, pairs, he, hm, hc⟩ := (eqv_iff _ _).1 h
+  obtain ⟨tys2, v2⟩ := e2
+  obtain ⟨u', _, vars2, pairs, he, hm, hc⟩ := (eqv_iff _ _).1 h
   cases he
   rw [pair_forall, pair_true] at hm
   obtain ⟨xs, ys, hx, hy, rfl⟩ := join_some hm
   cases hy
-  exact ⟨tys, _, _, [], rfl, rfl, xs, hx, Rel.of_captures (by simpa using hc)⟩
+  exact ⟨tys, tys2, _, _, [], rfl, rfl, xs, hx, Rel.of_captures (by simpa using hc)⟩
 
 /-- Derives `TypesRespect O P` from `O.TypingWF PW` and well-foundedness preservation across
 `EV`-related universal parameter binders. -/
@@ -594,7 +594,7 @@ theorem vr_ev {K : Id → Option Id} {C : Codes} :
   | _, _, w', .prop p p' env env', hev => by
     cases env'
     rw [EV, eqv_iff] at hev
-    obtain ⟨p'', vars2, _, rfl, _, _⟩ := hev
+    obtain ⟨p'', _, vars2, _, rfl, _, _⟩ := hev
     exact .prop p p'' env (.Env _ vars2)
 
 /-- `VRs` is stable under `EVs` on the lowered values. -/

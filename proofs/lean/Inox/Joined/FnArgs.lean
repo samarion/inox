@@ -133,7 +133,12 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     by_cases ha : apply_with O qa R.program true fuel (.ClosureV ps b e) vs = .Ok r
     · have h1 := hq qa hqa vs fuel r ha
       have h2 := hq2 qa hqa vs fuel r ha
-      rw [erase_all_erase_all, erase_erase]
+      have hib' : ∀ A ∈ erase_all Ts, intOrBool (baseTy A) = true := fun A hA => by
+        have := hib A hA; cases A <;> simp_all [intOrBool, baseTy]
+      have hUe' : intOrBool (baseTy (erase U)) = true := by
+        revert hUe; cases erase U <;> simp [intOrBool, baseTy]
+      simp only [env_types, Inox.Bridge.resolve_all_empty hO, Inox.Bridge.resolve_empty hO, ground_all_intOrBool hib',
+        ground_intOrBool hUe', erase_all_erase_all, erase_erase]
       simp only [ha, decide_true, Bool.not_true, Bool.false_or, h1, h2, Bool.and_self]
     · simp [ha]
   exact hTW.up_has_type hO fun qa hqa => by
@@ -182,5 +187,16 @@ theorem has_type_of_funPlain_erase {O : Oracle} (hO : O.Sound) {R : InputRead} (
   · apply intOrBool_baseTy_of_erase
     rw [he.2, erase_of_intOrBool B hB]
     exact hB
+
+/-- `has_type_of_funPlain_erase`, at the grounded type, which is the erased one. -/
+theorem has_type_of_funPlain_ground {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {T : Ty}
+    {Ts' : List Ty} {U' : Ty} {x : Value}
+    (hT : ∃ As B, T = .FunctionType As B ∧ (∀ A ∈ As, intOrBool (baseTy A) = true) ∧
+      intOrBool (baseTy B) = true)
+    (he : erase (.FunctionType Ts' U') = erase T) (h : FunPlain O R (.FunctionType Ts' U') x) :
+    ground T = erase T ∧ ∀ E, O.has_type R.program (.Env [] E) x (erase T) = true := by
+  refine ⟨?_, has_type_of_funPlain_erase hO hTW hT he h⟩
+  obtain ⟨As, B, rfl, hAs, hB⟩ := hT
+  simp only [ground, erase, ground_all_intOrBool hAs, ground_intOrBool hB]
 
 end Inox.Joined

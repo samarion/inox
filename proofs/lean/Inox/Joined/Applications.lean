@@ -733,8 +733,8 @@ theorem args_of_has_fn {O : Oracle} (hO : O.Sound) {L : Link} {R : InputRead} (h
         subst hpT
         have hfp' := hfp
         obtain ⟨⟨ps, b, e, rfl, -⟩, -⟩ := hfp
-        exact ⟨.cons .fn ih1, .cons ⟨.fn, fun _ E =>
-          has_type_of_funPlain_erase hO hTW ⟨As, B, rfl, hAs, hB⟩ he hfp' E⟩ ih2⟩
+        exact ⟨.cons .fn ih1, .cons ⟨.fn, fun _ =>
+          has_type_of_funPlain_ground hO hTW ⟨As, B, rfl, hAs, hB⟩ he hfp'⟩ ih2⟩
       · obtain ⟨⟨g, hg⟩, As, B, rfl, hAs, hB⟩ := fnArg_spec hc
         cases hfg : fnTyGraph L.fg (.FunctionType As B) with
         | some g' =>
@@ -750,8 +750,8 @@ theorem args_of_has_fn {O : Oracle} (hO : O.Sound) {L : Link} {R : InputRead} (h
           subst hpT
           have hfp' := hfp
           obtain ⟨⟨ps, b, e, rfl, -⟩, -⟩ := hfp
-          exact ⟨.cons .fn ih1, .cons ⟨.fn, fun _ E =>
-            has_type_of_funPlain_erase hO hTW ⟨As, B, rfl, hAs, hB⟩ he hfp' E⟩ ih2⟩
+          exact ⟨.cons .fn ih1, .cons ⟨.fn, fun _ =>
+            has_type_of_funPlain_ground hO hTW ⟨As, B, rfl, hAs, hB⟩ he hfp'⟩ ih2⟩
         | none =>
           simp only [paramKind, hfg, hg] at h1
           cases h1 with
@@ -762,8 +762,8 @@ theorem args_of_has_fn {O : Oracle} (hO : O.Sound) {L : Link} {R : InputRead} (h
           cases hT''
           have hfp' := hfp
           obtain ⟨⟨ps, b, e, rfl, -⟩, -⟩ := hfp
-          exact ⟨.cons .fn ih1, .cons ⟨.fn, fun _ E =>
-            has_type_of_funPlain_erase hO hTW ⟨As, B, rfl, hAs, hB⟩ he hfp' E⟩ ih2⟩
+          exact ⟨.cons .fn ih1, .cons ⟨.fn, fun _ =>
+            has_type_of_funPlain_ground hO hTW ⟨As, B, rfl, hAs, hB⟩ he hfp'⟩ ih2⟩
 
 /-- Values of the types `Ts` that are related to the same values by the kinds `paramKind0` of
 these types are the same. -/
@@ -1403,7 +1403,7 @@ theorem has_type_argOkF {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typ
     (ha : ArgOf O R a T) : O.has_type R.program (.Env [] vars) a T = true := by
   cases hf : isFnTy T
   · exact has_type_arg hO hTW ha.1 (argTyOk_of (isFnTy_argOkF h hf))
-  · have h1 := ha.2 hf vars
+  · have h1 := (ha.2 hf).2 vars
     simp only [argOkF, Bool.or_eq_true] at h
     rcases h with h | h
     · cases T <;> simp_all [argOk, isIntTup, argOk0, fieldPlain, isFnTy]

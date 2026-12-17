@@ -45,10 +45,12 @@ theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
       rw [show env_types (.Env [] vars) = [] from rfl, resolve_all_empty hO] at hps
       refine ⟨⟨ps, b, e, rfl, by rw [hps, hA]⟩, fun xs hxs qa hqa n r ha => ⟨?_, fun _ => hI r⟩⟩
       have hvs := have_types_argOf hO hTW (vars := vars) hxs hTs
-      rw [hA] at hvs
-      have hr := (fht_with hO hTW hf hqa ha).2.1 hvs
-      rw [← hW] at hr
-      exact ofTy_resE hO hTW hU hr
+      have F := fht_with hO hTW hf hqa ha
+      simp only [env_types, resolve_all_empty hO, resolve_empty hO] at F
+      have hr := F.2.1 (by
+        rw [← Inox.Equivalent.ground_erase_all As, ← hA, Inox.Equivalent.ground_erase_all]; exact hvs)
+      rw [← Inox.Equivalent.ground_erase W, ← hW, Inox.Equivalent.ground_erase] at hr
+      exact ofTy_resG hO hTW hU hr
     | _ => simp at h
   · simp only [erase, Ty.FunctionType.injEq] at he
     obtain ⟨hA, hW⟩ := he
@@ -60,16 +62,18 @@ theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
       rw [show env_types (.Env [] vars) = [] from rfl, resolve_params_empty hO] at hps
       refine ⟨⟨ps, b, e, rfl, by rw [hps, hA]⟩, fun xs hxs qa hqa n r ha => ⟨?_, fun _ => hI r⟩⟩
       have hvs := have_types_argOf hO hTW (vars := vars) hxs hTs
-      rw [hA] at hvs
       have hlen : xs.length = (param_ids qs).length := by
         have := congrArg List.length hA
         rw [erase_params_types] at this
         simp only [erase_all_length] at this
         rw [Inox.Simplified.param_ids_length, ← param_types_len, ← this]; exact hxs.length_eq
       obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids qs) xs hlen
-      have hr := (pht_with hO hTW hf hqa hbs ha).1 hvs
-      rw [← hW] at hr
-      exact ofTy_resE hO hTW hU hr
+      have F := pht_with hO hTW hf hqa hbs ha
+      simp only [env_types, resolve_params_empty hO, resolve_empty hO] at F
+      have hr := F.1 (by
+        rw [← Inox.Equivalent.ground_erase_params', ← hA, Inox.Equivalent.ground_erase_all]; exact hvs)
+      rw [← Inox.Equivalent.ground_erase W, ← hW, Inox.Equivalent.ground_erase] at hr
+      exact ofTy_resG hO hTW hU hr
     | _ => simp at h
 
 end Inox.Joined

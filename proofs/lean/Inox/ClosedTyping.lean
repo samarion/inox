@@ -58,26 +58,26 @@ theorem erase_all_closed : ∀ {ts : List Ty}, tysClosed ts = true → erase_all
 end
 
 mutual
-theorem ground_closed : ∀ {t : Ty}, tyClosed t = true → ground t = t
+theorem ground_id_of_closed : ∀ {t : Ty}, tyClosed t = true → ground t = t
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
   | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => by simp [ground]
-  | .TupleType ts, h => by simp only [tyClosed] at h; simp [ground, ground_all_closed h]
-  | .SetType u, h => by simp only [tyClosed] at h; simp [ground, ground_closed h]
-  | .BagType u, h => by simp only [tyClosed] at h; simp [ground, ground_closed h]
+  | .TupleType ts, h => by simp only [tyClosed] at h; simp [ground, ground_all_id_of_closed h]
+  | .SetType u, h => by simp only [tyClosed] at h; simp [ground, ground_id_of_closed h]
+  | .BagType u, h => by simp only [tyClosed] at h; simp [ground, ground_id_of_closed h]
   | .MapType u w, h => by
-    simp only [tyClosed, Bool.and_eq_true] at h; simp [ground, ground_closed h.1, ground_closed h.2]
+    simp only [tyClosed, Bool.and_eq_true] at h; simp [ground, ground_id_of_closed h.1, ground_id_of_closed h.2]
   | .FunctionType ts u, h => by
     simp only [tyClosed, Bool.and_eq_true] at h
-    simp [ground, ground_all_closed h.1, ground_closed h.2]
+    simp [ground, ground_all_id_of_closed h.1, ground_id_of_closed h.2]
   | .ADTType s args, h => by
     simp only [tyClosed, List.isEmpty_iff] at h; subst h; simp [ground, ground_all]
   | .TypeParameter _, h | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h
   | .SigmaType _ _, h => by simp [tyClosed] at h
-theorem ground_all_closed : ∀ {ts : List Ty}, tysClosed ts = true → ground_all ts = ts
+theorem ground_all_id_of_closed : ∀ {ts : List Ty}, tysClosed ts = true → ground_all ts = ts
   | [], _ => by simp [ground_all]
   | t :: ts, h => by
     simp only [tysClosed, Bool.and_eq_true] at h
-    simp [ground_all, ground_closed h.1, ground_all_closed h.2]
+    simp [ground_all, ground_id_of_closed h.1, ground_all_id_of_closed h.2]
 end
 
 mutual
@@ -548,7 +548,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       fun r => gt_of (by simp [CQ, hc.2]) rfl
     have ea := apply_with_congr' (O := O) (P := P) (g := true) (fun _ => agree_gt t t2 qa)
     simp only [Oracle.rhsWith, Function.comp, env_types, resolve_all_closed hO _ hc.1, resolve_closed hO _ hc.2,
-      ground_all_closed hc.1, ground_closed hc.2, es, eh,
+      ground_all_id_of_closed hc.1, ground_id_of_closed hc.2, es, eh,
       et, eu]
     simp only [ea]
   | function_has_shape P env f ts u =>

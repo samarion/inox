@@ -1606,11 +1606,11 @@ private theorem joinPairsM_eq {a b : Option (Option (List IdPair))} {A B : Optio
           cases h
           simp [ha (some xs) rfl, hb (some ys) rfl, join_pairs, appendPairs_eq]
 
-/-- Computes `pairs_if` lifted to `Option (Option (List IdPair))`. -/
 section PairEnv
 /-! The computable match is that of two lambdas read in one type environment `T`, any one. -/
 variable {T : List TypeBinding}
 
+/-- Computes `pairs_if` lifted to `Option (Option (List IdPair))`. -/
 def pairsIfB (c : Bool) : Option (Option (List IdPair)) :=
   some (if c then some [] else none)
 
