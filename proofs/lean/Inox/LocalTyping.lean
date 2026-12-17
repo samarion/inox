@@ -259,6 +259,19 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
       .map_has_shape Q (.Env t (l ++ v2)) xs T U := by gsub []
   have sh6 : ∀ Q f Ts U, gsw v1 v2 (.function_has_shape Q (.Env t (l ++ v1)) f Ts U) =
       .function_has_shape Q (.Env t (l ++ v2)) f Ts U := by gsub []
+  -- The questions about erased types are in no type environment, and read no variable.
+  have sz1 : ∀ Q v T, gsw v1 v2 (.has_shape Q (.Env [] (l ++ v1)) v T) =
+      .has_shape Q (.Env [] (l ++ v2)) v T := by gsub []
+  have sz2 : ∀ Q vs Ts, gsw v1 v2 (.have_shapes Q (.Env [] (l ++ v1)) vs Ts) =
+      .have_shapes Q (.Env [] (l ++ v2)) vs Ts := by gsub []
+  have sz6 : ∀ Q f Ts U, gsw v1 v2 (.function_has_shape Q (.Env [] (l ++ v1)) f Ts U) =
+      .function_has_shape Q (.Env [] (l ++ v2)) f Ts U := by gsub []
+  have ez1 : ∀ Q vs Us, gsw v1 v2 (.have_types Q (.Env [] (l ++ v1)) vs (erase_all Us)) =
+      .have_types Q (.Env [] (l ++ v2)) vs (erase_all Us) := by gsub []
+  have ez2 : ∀ Q vs Ps, gsw v1 v2 (.have_types Q (.Env [] (l ++ v1)) vs (erase_params Ps)) =
+      .have_types Q (.Env [] (l ++ v2)) vs (erase_params Ps) := by gsub []
+  have ez3 : ∀ Q r U, gsw v1 v2 (.has_type Q (.Env [] (l ++ v1)) r (erase U)) =
+      .has_type Q (.Env [] (l ++ v2)) r (erase U) := by gsub []
   cases q with
   | has_type P env v T =>
     simp only [envQ, Option.some.injEq] at he; subst he
@@ -380,7 +393,7 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
       fun Q r U hs => gsw_sub h [] rfl (fun z hz _ => hs z hz)
     try rw [hga' qa]
     refine decide_eq_decide.mpr ?_
-    simp only [sh1, sh2, e1 _ _ (erase_all ts) (by simp [fv_erase_all]), e2 _ _ (erase u) (by simp [fv_erase]),
+    simp only [env_vars, env_types, sz1, sz2, ez1, ez3,
       e1 _ _ ts (by intro z hz; simp [occurs_free_type, hz]),
       e2 _ _ u (by intro z hz; simp [occurs_free_type, hz])]
   | pi_has_type P env f ps u =>
@@ -400,7 +413,7 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
       fun vs => gsw_sub h [] rfl (fun z hz _ => by simp_all [fvQ, occurs_free_type])
     try rw [hga' qa]
     refine decide_eq_decide.mpr ?_
-    simp only [sh1, sh2, e1 _ _ (erase_params ps) (by simp [fv_erase_params]), e2 _ _ (erase u) (by simp [fv_erase]), e3]
+    simp only [env_vars, sz1, sz2, ez2, ez3, e3]
     refine (forall_congr' fun vs => forall_congr' fun fuel =>
       forall_congr' fun r => forall_congr' fun bs => ?_)
     by_cases hb : bind_all (param_ids ps) vs = .Ok bs
@@ -553,7 +566,8 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     | ADTType s args => exact ⟨id, hid, fun qa => by simp only [Oracle.rhsWith, env_types]; rfl⟩
     | _ =>
       refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
-      simp only [Oracle.rhsWith, Function.comp, env_types, sh1, sh2, sh3, sh4, sh5, sh6] <;> rfl
+      simp only [Oracle.rhsWith, Function.comp, env_types, env_vars, sh1, sh2, sh3, sh4, sh5, sh6,
+        sz2, sz6] <;> rfl
   | function_has_shape P env f ts u =>
     simp only [envQ, Option.some.injEq] at he; subst he
     simp only [swQ, envQ, setEnv, sw_app]
@@ -635,8 +649,8 @@ theorem sq_has_type_agree {P : Program} {tys : List TypeBinding} {v1 v2 : List B
     {v : Value} {T : Ty}
     (ha : ∀ z, occurs_free_type z T = true → lookup_var v1 z = lookup_var v2 z) :
     QEquiv.SQ (.has_type P (.Env tys v1) v T) (.has_type P (.Env tys v2) v T) := by
-  obtain ⟨ps, h, hd⟩ := Equivalent.refl_type Equivalent.Diag.nil T
-  refine .inr (.step (.has_type (Equivalent.eqv_refl v) ⟨tys, v1, v2, [], rfl, rfl, ps, h, ?_⟩))
+  obtain ⟨ps, h, hd⟩ := Equivalent.refl_type (Equivalent.TEq.self tys) Equivalent.Diag.nil T
+  refine .inr (.step (.has_type (Equivalent.eqv_refl v) ⟨tys, tys, v1, v2, [], rfl, rfl, ps, h, ?_⟩))
   refine rel_agree hd (pe := fun z => occurs_free_type z T = true) (fun x y hm => ?_) ha
   exact ((Equivalent.fr_all _).2 T (Nat.lt_succ_self _) [] T ps h x y hm).2.2.1
 
@@ -647,10 +661,10 @@ theorem sq_pht_agree {P : Program} {tys : List TypeBinding} {v1 v2 : List Bindin
     (ha : ∀ z, occurs_free_params z ps = true → lookup_var v1 z = lookup_var v2 z) :
     QEquiv.SQ (.params_have_types P (.Env tys v1) vs ps)
       (.params_have_types P (.Env tys v2) vs ps) := by
-  obtain ⟨xs, h, hd⟩ := Equivalent.refl_params ps [] Equivalent.Diag.nil
-    fun _ t _ rho hd => Equivalent.refl_type hd t
+  obtain ⟨xs, h, hd⟩ := Equivalent.refl_params (tys1 := tys) (tys2 := tys) ps [] Equivalent.Diag.nil
+    fun _ t _ rho hd => Equivalent.refl_type (Equivalent.TEq.self tys) hd t
   refine .inr (.step (.params_have_types (Equivalent.values_refl' vs)
-    ⟨tys, v1, v2, [], rfl, rfl, xs, h, ?_⟩))
+    ⟨tys, tys, v1, v2, [], rfl, rfl, xs, h, ?_⟩))
   refine rel_agree hd (pe := fun z => occurs_free_params z ps = true) (fun x y hm => ?_) ha
   exact (Equivalent.fr_params ps ps [] (fun _ t _ pre u =>
     (Equivalent.fr_all _).2 t (Nat.lt_succ_self _) pre u) xs h x y hm).2.2.1

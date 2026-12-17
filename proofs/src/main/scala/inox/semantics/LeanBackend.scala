@@ -285,7 +285,7 @@ object LeanBackend {
         val all = (if (relative(f)) Seq("O") else Seq()) ++ args.map(term(_, d))
         if (all.isEmpty) head else all.mkString(s"($head ", " ", ")")
       case Term.Builtin("transparent", Seq(Term.Call(f, args))) if withAnswers && questions(f) =>
-        (s"Question.${name(f)}" +: args.map(term(_, d))).mkString("(O.rhsWith qa (", " ", "))")
+        (s"O.rhs_${name(f)}" +: ("qa" +: args.map(term(_, d)))).mkString("(", " ", ")")
       case Term.Builtin("transparent", Seq(a)) => term(a, d)
       case Term.Builtin("not", Seq(a)) => s"(!${term(a, d)})"
       case Term.Builtin(op, Seq(a, b)) =>
@@ -327,12 +327,14 @@ object LeanBackend {
         s"(match $h${term(s, d + 1)} with\n${cs.mkString("\n")})"
     }
 
-    /** Whether the definition of a question reads another one through. */
-    private def readsThrough: Boolean = questionFunctions.exists(f => f.body match {
+    /** Whether the definition of the question `f` reads a question through. */
+    private def readsThrough(f: Function): Boolean = f.body match {
       case Body.Cases(_, cs) => cs.exists(c => transparent(c._2))
       case Body.Term(t) => transparent(t)
       case Body.Abstract => false
-    })
+    }
+
+    private def readsThrough: Boolean = questionFunctions.exists(readsThrough)
 
     /** Whether `t` reads a question through (`transparent`). */
     private def transparent(t: Term): Boolean = t match {
@@ -420,6 +422,23 @@ object LeanBackend {
         b ++= "      omega\n"
         b ++= "\ntheorem env_types_sizeOf (env : Env) : sizeOf (env_types env) < sizeOf env := by\n"
         b ++= "  cases env; simp [env_types]; omega\n"
+        answered {
+          for (f <- questionFunctions if readsThrough(f)) {
+            val ps = f.params.map { case (x, t) => s" (${name(x)} : ${tpe(t)})" }.mkString
+            val env = f.params.collectFirst { case (x, Type.Named("Env", _)) => name(x) }.get
+            val ty = f.body match { case Body.Cases(x, _) => name(x); case _ => throw SpecError(s"${f.name} reads through, not by cases") }
+            b ++= s"\n/-- The definition of `${name(f.name)}`, which reads a type parameter bound in the environment\n"
+            b ++= "through, as the definition of the question about the type it stands for. -/\n"
+            b ++= s"def Oracle.rhs_${name(f.name)} (O : Oracle) (qa : Question → Bool)$ps : ${tpe(f.result)} :=\n"
+            b ++= body(f, 1)
+            b ++= s"termination_by sizeOf $env + sizeOf $ty\n"
+            b ++= "decreasing_by\n"
+            b ++= "  have h1 := lookup_type_sizeOf hm\n"
+            b ++= s"  have h2 := env_types_sizeOf $env\n"
+            b ++= "  simp only [Env.Env.sizeOf_spec, Ty.TypeParameter.sizeOf_spec, List.nil.sizeOf_spec]\n"
+            b ++= "  omega\n"
+          }
+        }
       }
       b ++= "\n/-- The answer that the definition of a question gives where the questions it asks have the\n"
       b ++= "answers `qa`, and evaluation is that of the oracle, which asks no question. -/\n"
@@ -431,16 +450,12 @@ object LeanBackend {
           b ++= s"  | Question.${name(f.name)}$args =>\n${body(f, 2)}"
         }
       }
-      if (readsThrough) {
-        // a question read through is that of a type bound in the environment, smaller than it
-        b ++= "termination_by sizeOf q\n"
-        b ++= "decreasing_by\n"
-        b ++= "  all_goals\n"
-        b ++= "    have h1 := lookup_type_sizeOf hm\n"
-        b ++= "    have h2 := env_types_sizeOf env\n"
-        b ++= "    simp only [Question.has_type.sizeOf_spec, Question.has_shape.sizeOf_spec, Env.Env.sizeOf_spec,\n"
-        b ++= "      Ty.TypeParameter.sizeOf_spec, List.nil.sizeOf_spec]\n"
-        b ++= "    omega\n"
+      for (f <- questionFunctions if readsThrough(f)) {
+        val ps = f.params.map { case (x, t) => s" (${name(x)} : ${tpe(t)})" }.mkString
+        val args = f.params.map(p => " " + name(p._1)).mkString
+        b ++= s"\ntheorem Oracle.rhs_${name(f.name)}_eq (O : Oracle) (qa : Question → Bool)$ps :\n"
+        b ++= s"    O.rhs_${name(f.name)} qa$args = O.rhsWith qa (Question.${name(f.name)}$args) := by\n"
+        b ++= s"  rw [Oracle.rhs_${name(f.name)}.eq_def]; rfl\n"
       }
       b ++= "\n/-- `O.detStep D q β`: the definition of `q` gives `β` whatever the answers of the questions\n"
       b ++= "that `D` doesn't answer, where the others have the answers that `D` gives them. -/\n"

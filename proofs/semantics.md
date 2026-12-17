@@ -2244,7 +2244,10 @@ parameters of each replaced by what they stand for where it was written
 input of these types, where it has one, is of its result type. Outside of
 these types, its value on an input of the parameter types without their
 refinements (`erase`), where it has one, is of the result type without its
-refinements: a lambda of `{x: Int | x > 0} => {y: Int | y > 0}` applied to `0`
+refinements. The types are erased once their type parameters are replaced by
+what they stand for, and read with no type bound (in the same variables, which
+they don't mention), so that a type parameter bound to a refinement loses it as
+the refinement written out would: a lambda of `{x: Int | x > 0} => {y: Int | y > 0}` applied to `0`
 may return `0`, but not a Boolean, as the body of a lambda is of the type of
 its result whatever the refinements say. The same goes for the refinements
 inside the types, those of the fields of constructors and the invariants of
@@ -2463,17 +2466,21 @@ well-founded.
   (forall ((vs (List Value)) (fuel Int) (r Value))
     (or (not (= (apply P true fuel f vs) (Ok r)))
       (and
-        (or (not (have-shapes P env vs (erase-all from))) (has-shape P env r (erase to)))
-        (and (or (not (have-types P env vs (erase-all from))) (has-type P env r (erase to)))
+        (or (not (have-shapes P (Env (Nil) (env-vars env)) vs (erase-all (resolve-all (env-types env) from))))
+          (has-shape P (Env (Nil) (env-vars env)) r (erase (resolve (env-types env) to))))
+        (and (or (not (have-types P (Env (Nil) (env-vars env)) vs (erase-all (resolve-all (env-types env) from))))
+               (has-type P (Env (Nil) (env-vars env)) r (erase (resolve (env-types env) to))))
           (or (not (have-types P env vs from)) (has-type P env r to)))))))
 
 (define (pi-has-type (P Program) (env Env) (f Value) (ps (List Param)) (to Type)) Bool
   (forall ((vs (List Value)) (fuel Int) (r Value) (bs (List Binding)))
     (or (not (and (= (bind-all (param-ids ps) vs) (Ok bs)) (= (apply P true fuel f vs) (Ok r))))
       (and
-        (or (not (have-shapes P env vs (erase-params ps))) (has-shape P env r (erase to)))
+        (or (not (have-shapes P (Env (Nil) (env-vars env)) vs (erase-params (resolve-params (env-types env) ps))))
+          (has-shape P (Env (Nil) (env-vars env)) r (erase (resolve (env-types env) to))))
         (and
-          (or (not (have-types P env vs (erase-params ps))) (has-type P env r (erase to)))
+          (or (not (have-types P (Env (Nil) (env-vars env)) vs (erase-params (resolve-params (env-types env) ps))))
+            (has-type P (Env (Nil) (env-vars env)) r (erase (resolve (env-types env) to))))
           (or (not (params-have-types P env vs ps))
             (has-type P (Env (env-types env) (append-env bs (env-vars env))) r to)))))))
 
@@ -2632,12 +2639,15 @@ of itself, negatively.
     ((ClosureV params _ cenv)
       (and (admissible P v)
         (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-params (resolve-params (env-types env) ps)))
-          (function-has-shape P env v (erase-params ps) (erase to)))))
+          (function-has-shape P (Env (Nil) (env-vars env)) v (erase-params (resolve-params (env-types env) ps))
+            (erase (resolve (env-types env) to))))))
     (_ false)))
 
 (case has-shape (SigmaType ps to)
   (match v
-    ((TupleV vs) (have-shapes P env vs (append-types (erase-params ps) (Cons (erase to) (Nil)))))
+    ((TupleV vs)
+      (have-shapes P (Env (Nil) (env-vars env)) vs
+        (append-types (erase-params (resolve-params (env-types env) ps)) (Cons (erase (resolve (env-types env) to)) (Nil)))))
     (_ false)))
 
 (case has-shape (ADTType s args)
