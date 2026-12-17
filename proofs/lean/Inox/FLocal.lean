@@ -356,6 +356,16 @@ theorem asmC_true_iff (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr} :
   rw [Inox.FMono.asmC_true_iff hO]
   simp only [ftinstance_capture asmC_local, finstance_capture asmC_local]
 
+/-- `asmC_true_iff` where the functions are total: no instance is skipped. -/
+theorem asmC_true_iff_total (hO : O.Sound) (hpf : partialFns P = false) {env : Env}
+    {ps : List Param} {b : Expr} :
+    asmC G O P env ps b = some true ↔
+      ∀ vs, (O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) → O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true) →
+        ∃ m, ftinstance G O P m env ps vs b = .Ok true := by
+  rw [asmC_true_iff hO]
+  exact forall_congr' fun _ => imp_congr_right fun _ =>
+    ⟨fun h => h fun h' => absurd h' (by simp [hpf]), fun h _ => h⟩
+
 /-- A quantifier fails where an instance fails, with some fuel, at values determined to be of the
 types of its parameters. -/
 theorem asmC_false_iff (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr} :
@@ -394,6 +404,17 @@ theorem asmC_inv (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr} {r : Bo
   cases r with
   | false => exact .inl ⟨rfl, (asmC_false_iff hO).1 h⟩
   | true => exact .inr ⟨rfl, (asmC_true_iff hO).1 h⟩
+
+/-- `asmC_inv` where the functions are total: no instance is skipped. -/
+theorem asmC_inv_total (hO : O.Sound) (hpf : partialFns P = false) {env : Env} {ps : List Param}
+    {b : Expr} {r : Bool} (h : asmC G O P env ps b = some r) :
+    (r = false ∧ ∃ vs, O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) ∧ O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
+        ∃ m, ftinstance G O P m env ps vs b = .Ok false) ∨
+      (r = true ∧ ∀ vs, (O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) → O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true) →
+        ∃ m, ftinstance G O P m env ps vs b = .Ok true) := by
+  cases r with
+  | false => exact .inl ⟨rfl, (asmC_false_iff hO).1 h⟩
+  | true => exact .inr ⟨rfl, (asmC_true_iff_total hO hpf).1 h⟩
 
 /-- Two environments that keep the same bindings for an expression give it the same evaluation in
 the proofs. -/

@@ -1712,5 +1712,7 @@ structure Ctors (Ps P : Program) (S : LSig) : Prop where
   /-- where the equality of a datatype is kept, the sorts of the input have no equalities of
   their own -/
   eqSrc : ∀ s, S.eqSorts s = true → ∀ c, sort_equality Ps c = none := by intros; simp_all
+  /-- the lowered program skips the stuck instances of quantifiers where the input does -/
+  partialP : partialFns Ps = true → partialFns P = true
 
 end Inox.Lowered

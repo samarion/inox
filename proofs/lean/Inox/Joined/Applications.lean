@@ -7249,7 +7249,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
   have hC : Ctors R.program (linkProgram R r L0) (L.sig R) := by
     refine ⟨fun c c' hc => ?_, fun c d c' hc hd => ?_, fun f g f' hf hg => ?_,
       fun c s tps ks hk => ?_, fun c p fs B hv => ?_, sortEq_programWithR _ _ _ _,
-      fun c s tps ks hk hs => ?_, fun s hs c => ?_⟩
+      fun c s tps ks hk hs => ?_, fun s hs c => ?_,
+      fun _ => by simp [linkProgram, programWithR, partialFns]⟩
     rotate_left 5
     · have hl : (L.eqList R).contains s = true := hs
       have hne : L.eqList R ≠ [] := by intro h; rw [h] at hl; cases hl

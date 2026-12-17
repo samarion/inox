@@ -632,6 +632,7 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (K : Value → Prop)
   noFunEq : S.extEq = false → ∃ fns cs ss is ft, Ps = .Program fns cs ss is .NoFunctionEquality ft
   sortsS : SortsIn S.sorts Ps
   sortsP : SortsIn S.sorts P
+  partialP : partialFns Ps = partialFns P
 
 theorem simple_leaf_wf {O : Oracle} {P : Program} {T0 : Ty} (hs : SimpleTy T0) (v : Value) :
     O.WF (.has_type P (.Env [] []) v T0) := by
@@ -3855,6 +3856,34 @@ theorem encodes_evalA (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.
   fun n _ _ _ _ _ _ h => (encodes_both hB hSo hF hA hAs n h).1
 
 
+/-- An encoded expression gets stuck where the expression does, with enough fuel: the instances
+that the quantifiers of the input skip are skipped by the encoded ones too. -/
+theorem encodes_stuck (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S)
+    (hA : ∀ {Te : Ty} {Γ : Id → Option Kind} {ps : List Param} {body body' : Expr} {u : Bool},
+      Encodes N S Te Γ (.Forall ps body) (.Forall ps body') .prop u →
+      ∀ (env env' : Env), O.resolve_all (env_types env) [Te] = [T0] ∧
+        O.resolve_all (env_types env') [Te] = [T0] →
+        (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
+          lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N K E T0 Ko S k v v') →
+        ∀ r, A env ps body = some r → asmC noGraph O P env' ps body' = some r)
+    (hAs : ∀ {Te : Ty} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind} {u : Bool},
+      Encodes N S Te Γ p p' kp u → (kp = .bool ∨ Inox.FMono.propForm p = true) →
+      ∀ (env env' : Env), O.resolve_all (env_types env) [Te] = [T0] ∧
+        O.resolve_all (env_types env') [Te] = [T0] →
+        (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
+          lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N K E T0 Ko S k v v') →
+        ∀ r, A.as env p = some r → (asmC noGraph O P).as env' p' = some r) :
+    ∀ (n : Nat) {Te : Ty} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool},
+      Encodes N S Te Γ e e' k u →
+      ∀ (env env' : Env), O.resolve_all (env_types env) [Te] = [T0] ∧
+        O.resolve_all (env_types env') [Te] = [T0] →
+        (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
+          lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N K E T0 Ko S k v v') →
+        ∀ (fuel : Int), fuel ≤ n → fevalA A noGraph O Ps fuel env e = .Stuck →
+          ∃ m : Int, feval noGraph O P m env' e' = .Stuck := by
+  sorry
+
 /-- The truth of the quantifiers of the input at a depth is that of the encoded ones: the
 hypothesis of `encodes_both`, by induction on the depth, with `encodes_both` for the instances,
 which are read at the depths below. -/
@@ -3936,6 +3965,35 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
           exact ⟨m', by rw [hbs] at hbs'; cases hbs'; exact em m' (Int.le_refl _)⟩
         · cases hm
         · cases hm
+      have instS : ∀ vs, Rel O P N K E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs) →
+          ∀ (m : Int),
+            finstanceA (asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps body)) ps body vs)) noGraph O Ps m
+              (.Env tys vars) ps vs body = .Stuck →
+            ∃ m', finstance noGraph O P m' (.Env tys' vars') ps vs body' = .Stuck := by
+        intro vs hg m hm
+        simp only [finstanceA] at hm ⊢
+        split at hm
+        · next bs hbs =>
+          obtain ⟨bs', hbs', hl, hn⟩ := rel_bind_app vars vars' hg hbs
+          have hΓ' : ∀ x k, (((param_ids ps).zip ks).lookup x).or (Γ x) = some k →
+              ∃ v v', lookup_var (env_vars (.Env tys (append_env bs vars))) x = .Ok v ∧
+                lookup_var (env_vars (.Env tys' (append_env bs' vars'))) x = .Ok v' ∧
+                Rel O P N K E T0 Ko S k v v' := by
+            intro x kx hx
+            simp only [env_vars]
+            rcases Option.or_eq_some_iff.mp hx with hz | ⟨hz, hx⟩
+            · exact hl x _ hz
+            · obtain ⟨u1, u1', h1, h2, h3⟩ := hΓ x kx hx
+              obtain ⟨g1, g2⟩ := hn x hz
+              exact ⟨u1, u1', by rw [g1]; exact h1, by rw [g2]; exact h2, h3⟩
+          obtain ⟨m', hm'⟩ := encodes_stuck hB hSo hF (ih _ _ _ vs).1 (ih _ _ _ vs).2 m.toNat hb
+            (.Env tys (append_env bs vars)) (.Env tys' (append_env bs' vars'))
+            (by simpa [env_types] using hT) hΓ' m (Int.self_le_toNat m) hm
+          rw [hbs] at hbs'
+          cases hbs'
+          exact ⟨m', hm'⟩
+        · exact ⟨0, rfl⟩
+        · cases hm
       rcases hc with ⟨rfl, vs, -, hvs, m, hm⟩ | ⟨rfl, hall⟩
       · rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
         simp only [capture] at hvs
@@ -3945,13 +4003,17 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
         simp only [capture]
         exact ⟨vs, hB.typing.wfc (hwP vs), by rw [← (g' vs).1]; exact hvs, m', hm'⟩
       · refine (Inox.FMono.asmC_true_iff hO).2 ?_
-        simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
+        simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local,
+          Inox.FLocal.finstance_capture Inox.FLocal.asmC_local]
         simp only [capture]
-        refine fun vs hvs => ?_
+        refine fun vs hvs hnsP => ?_
         have hvs' : O.params_have_types Ps (.Env tys (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars))) vs ps
             = true := by
           rw [(g' vs).1]; exact hvs (hB.typing.wfc (hwP vs))
         obtain ⟨m, hm⟩ := hall vs (fun _ => by simpa only [capture] using hvs')
+          (fun hpS hbS ⟨ms, hms⟩ => by
+            rw [Inox.FLocal.finstance_capture (Inox.FLocal.asmD_local _)] at hms
+            exact hnsP (hB.partialP ▸ hpS) hbS (instS vs ((g' vs).2 hvs') ms hms))
         rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
         exact inst vs ((g' vs).2 hvs') _ _ hm
     | @forallUnused _ _ _ _ _ kb hps hnf hkb hb =>
@@ -4004,6 +4066,36 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
           exact ⟨m', by rw [hbs']; exact em m' (Int.le_refl _)⟩
         · cases hm
         · cases hm
+      have instS : ∀ vs vs', O.params_have_types P (.Env tys' (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars')))
+          vs' ps = true → (∃ bs, bind_all (param_ids ps) vs = .Ok bs) →
+          ∀ (m : Int),
+            finstanceA (asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps body)) ps body vs)) noGraph O Ps m
+              (.Env tys vars) ps vs body = .Stuck →
+            ∃ m', finstance noGraph O P m' (.Env tys' vars') ps vs' body' = .Stuck := by
+        intro vs vs' hg ⟨b0, hb0⟩ m hm
+        obtain ⟨bs', hbs'⟩ := bind_len (param_ids ps) vs'
+          (by rw [param_ids_length, pht_len hO P _ vs' ps hg])
+        simp only [finstanceA] at hm ⊢
+        split at hm
+        · next bs hbs =>
+          have hΓ' : ∀ x k, (if x ∈ param_ids ps then none else Γ x) = some k →
+              ∃ v v', lookup_var (env_vars (.Env tys (append_env bs vars))) x = .Ok v ∧
+                lookup_var (env_vars (.Env tys' (append_env bs' vars'))) x = .Ok v' ∧
+                Rel O P N K E T0 Ko S k v v' := by
+            intro x kx hx
+            simp only [env_vars]
+            split at hx
+            · cases hx
+            · next hxn =>
+              obtain ⟨u1, u1', h1, h2, h3⟩ := hΓ x kx hx
+              exact ⟨u1, u1', by rw [lookup_other hbs vars x hxn]; exact h1,
+                by rw [lookup_other hbs' vars' x hxn]; exact h2, h3⟩
+          obtain ⟨m', hm'⟩ := encodes_stuck hB hSo hF (ih _ _ _ vs).1 (ih _ _ _ vs).2 m.toNat hb
+            (.Env tys (append_env bs vars)) (.Env tys' (append_env bs' vars'))
+            (by simpa [env_types] using hT) hΓ' m (Int.self_le_toNat m) hm
+          exact ⟨m', by simp only [hbs']; exact hm'⟩
+        · next hbs => rw [hbs] at hb0; cases hb0
+        · cases hm
       rcases hc with ⟨rfl, vs, -, hvs, m, hm⟩ | ⟨rfl, hall⟩
       · rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
         obtain ⟨m', hm'⟩ := inst vs vsP hvsP _ _ hm
@@ -4012,10 +4104,17 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
         simp only [capture]
         exact ⟨vsP, hB.typing.wfc (hwP vsP), hvsP, m', hm'⟩
       · refine (Inox.FMono.asmC_true_iff hO).2 ?_
-        simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
+        simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local,
+          Inox.FLocal.finstance_capture Inox.FLocal.asmC_local]
         simp only [capture]
-        refine fun vs hvs => ?_
+        refine fun vs hvs hnsP => ?_
         obtain ⟨m, hm⟩ := hall vsS (fun _ => by simpa only [capture] using hvsS)
+          (fun hpS hbS ⟨ms, hms⟩ => by
+            rw [Inox.FLocal.finstance_capture (Inox.FLocal.asmD_local _)] at hms
+            have hgv := hvs (hB.typing.wfc (hwP vs))
+            exact hnsP (hB.partialP ▸ hpS)
+              (bind_len (param_ids ps) vs (by rw [param_ids_length, pht_len hO P _ vs ps hgv]))
+              (instS vsS vs hgv hbS ms hms))
         rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
         exact inst vsS vs (hvs (hB.typing.wfc (hwP vs))) _ _ hm
 

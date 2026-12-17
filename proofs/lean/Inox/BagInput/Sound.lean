@@ -367,7 +367,8 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     sortsP := by
       simp only [InputRead.program, Inox.Typing.SortsIn]
       intro s tps ctors h
-      simp [CSig.sig, hs] at h }
+      simp [CSig.sig, hs] at h
+    partialP := by simp [InputRead.program, partialFns] }
 
 /-- A solution of the input with bags gives one of the encoded input, where the check holds. -/
 theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : InputRead}
