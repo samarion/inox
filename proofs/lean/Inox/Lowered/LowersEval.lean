@@ -4541,8 +4541,36 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     · cases hv
     · cases hv
 
+/-- The conclusion of `lowers_stuck` is false, whatever the programs, the graph, the assignment
+and the signature: a let whose variable the lowering drops (`Lowers.letDrop`) gets stuck on its
+value, which the expression that it is lowered to never evaluates. The same goes for every rule
+that drops or replaces an operand that can get stuck: an error lowered to a value
+(`Lowers.error`), a component of a constructed tuple selected while another one gets stuck
+(`Lowers.tupleSel`), the arguments of an inlined call or a beta-reduced application that its body
+doesn't read (`Lowers.inline`, `Lowers.inlineAt`, `Lowers.beta`, `Lowers.betaInl`), and the sum
+`a + 0` of a value `a` that isn't a number (`Lowers.plusZeroId`). So `lowers_stuck` only holds
+where its hypotheses can't. -/
+theorem not_lowers_stuck {A : Asm} {C : Codes} {Cd : Id → Value → Prop} (x : Id) :
+    ¬ ∀ (n : Nat) {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
+      Lowers (S.at Θ) Γ e e' k →
+      ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
+        TyOk O Θ env ∧ LamTy S env → ∀ (fuel : Int), fuel ≤ n →
+          fevalA A noGraph O Ps fuel env e = .Stuck →
+            ∃ m : Int, feval G O P m env' e' = .Stuck := by
+  intro h
+  obtain ⟨m, hm⟩ := h 0 (Θ := []) (Γ := fun _ => none)
+    (Lowers.letDrop (x := x) (a := .Error) (Lowers.int 0)) 0 (.Env [] []) (.Env [] [])
+    (fun _ _ _ hx => by simp at hx) ⟨tyOk_nil _ _, .inl rfl⟩ 0 (Int.le_refl _)
+    (by rw [fevalA]; simp only [fevalA])
+  rw [fevalA] at hm
+  cases hm
+
 /-- A lowered expression gets stuck where the expression does, with enough fuel: the instances
-that the quantifiers of the input skip are skipped by the lowered ones too. -/
+that the quantifiers of the input skip are skipped by the lowered ones too.
+
+This is false as stated (`not_lowers_stuck`): it holds only of the lowerings that evaluate every
+operand of the input that can get stuck, and of graphs that get stuck where the applications that
+they answer do. -/
 theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
