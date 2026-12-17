@@ -2733,7 +2733,7 @@ dependent, of function values, and of a result of `resTyOk`. -/
 def fnTyOk (tot : Bool) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .FunctionType Ts U => Ts.all (argFnOk tot cs ss) && resTyOk U ||
     Ts.all (argShapeOk cs ss) && resTyOk U
-  | .PiType ps U => (param_types ps).all (argFnOk tot cs ss) && resTyOk U
+  | .PiType ps U => (param_types ps).all (argShapeOk cs ss) && resTyOk U
   | _ => false
 
 theorem ofTy_res {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {vars : List Binding} {r : Value}
@@ -2851,6 +2851,24 @@ theorem pht_with {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) 
     simp only [Bool.and_eq_true, Bool.not_true, Bool.false_or, decide_eq_true_eq] at this
     exact this.2
 
+/-- The shape clause of `pi_has_type`, at the values of a function value with answers that agree
+with determination. -/
+theorem pht_shape_with {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : Env}
+    {f : Value} {ps : List Param} {U : Ty} (h : O.pi_has_type P env f ps U = true)
+    {qa : Question → Bool} (hqa : O.ConsistentC qa) {vs : List Value} {fuel : Int} {r : Value}
+    {bs : List Binding} (hbs : bind_all (param_ids ps) vs = .Ok bs)
+    (ha : apply_with O qa P true fuel f vs = .Ok r)
+    (hv : O.have_shapes P env vs (erase_params ps) = true) :
+    O.has_shape P env r (erase U) = true := by
+  have hd : O.DetC QEquiv.SQ (.pi_has_type P env f ps U) true := hTW.det hO h
+  refine hTW.detC (.has_shape P env r (erase U)) true
+    (det_of_apply_with hTW hd hqa ha (by simp [Question.IsAsm]) fun qa' hqa' hr ha' => ?_)
+  simp only [Oracle.rhsWith, decide_eq_true_eq] at hr
+  have := hr vs fuel r bs
+  rw [hqa'.2 _ _ (hTW.det hO (q := .have_shapes P env vs (erase_params ps)) hv)] at this
+  simp [ha', hbs] at this
+  exact this.1
+
 /-- A function value that Inox gives a type of `fnTyOk` is of it as `FunTyped` types it. -/
 theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {T : Ty} {v : Value}
     (hT : fnTyOk R.total R.ctors R.sorts T = true) {E : List Binding}
@@ -2884,9 +2902,9 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
       refine ⟨⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
       obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids qs) xs (by
         rw [Inox.Simplified.param_ids_length, ← param_types_len, hxs.length_eq])
-      have he := (pht_with hO hTW hf hqa hbs ha).1 (by
-        rw [erase_params_types]; exact have_types_argOf hO hTW hxs hTs)
-      exact ⟨ofTy_resE hO hTW hU he, fun hpt => ⟨bs, hbs, by
+      have he := pht_shape_with hO hTW hf hqa hbs ha (by
+        rw [erase_params_types]; exact have_shapes_argOf hO hTW hxs hTs)
+      exact ⟨ofTy_resS hO hTW hU he, fun hpt => ⟨bs, hbs, by
         have := (pht_with hO hTW hf hqa hbs ha).2 hpt
         simpa only [env_types, env_vars] using this⟩⟩
     | _ => simp at h
