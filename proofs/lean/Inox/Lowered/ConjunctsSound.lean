@@ -234,7 +234,7 @@ theorem ftruth_assume_inv {O : Oracle} {Ps : Program} {n : Int} {env : Env} {g p
     ∃ m : Int, ftruth noGraph O Ps lvl m env p = .Ok true := by
   rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (by simp [Inox.FMono.propForm])] at h
   rw [fevalA] at h
-  cases hg : feval_boolA (asmC noGraph O Ps lvl) noGraph O Ps lvl n env g with
+  cases hg : feval_boolA (asmC noGraph O Ps) noGraph O Ps lvl n env g with
   | Ok bg =>
     rw [hg] at h
     cases bg with
@@ -584,7 +584,7 @@ theorem asmOf_true {f : Int} {env : Env} {p : Expr}
     rw [fevalA] at h
     unfold feval_andA at h
     unfold feval_boolA at h
-    cases hv : fevalA (asmC G O P lvl) G O P lvl f env a with
+    cases hv : fevalA (asmC G O P) G O P lvl f env a with
     | Ok v =>
       rw [hv] at h
       cases v <;> simp at h

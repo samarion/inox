@@ -215,7 +215,7 @@ theorem piExpr_holds (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps l
   have hx : lookup_var (env_vars (.Env tys (.Binding x v :: vars))) x = .Ok v := by
     simp [env_vars, lookup_var]
   have haF := (Inox.FMono.feval_mono_all hO (le_max_left fuel 0) _ _).ok ha
-  have hap : fapplyA (asmC noGraph O Ps lvl) noGraph O Ps lvl fuel v [.IntV n] = .Ok r0 := by
+  have hap : fapplyA (asmC noGraph O Ps) noGraph O Ps lvl fuel v [.IntV n] = .Ok r0 := by
     rw [app_eval hx lit_eval] at ha; exact ha
   have happ := Inox.Truth.fapply_sound_guarded hO hTW hap
   cases a? with
@@ -256,7 +256,7 @@ theorem piExpr_holds (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps l
     have hx2 : lookup_var (env_vars (env_bind (.Env tys (.Binding x v :: vars)) a (.IntV n))) x =
         .Ok v := by
       simp [env_bind, env_vars, lookup_var, Ne.symm hax']
-    have hav : fevalA (asmC noGraph O Ps lvl) noGraph O Ps lvl (max fuel f0)
+    have hav : fevalA (asmC noGraph O Ps) noGraph O Ps lvl (max fuel f0)
         (env_bind (.Env tys (.Binding x v :: vars)) a (.IntV n)) (.Variable a) = .Ok (.IntV n) := by
       rw [fevalA]; simp [env_bind, env_vars, lookup_var]
     simp only [piExpr]

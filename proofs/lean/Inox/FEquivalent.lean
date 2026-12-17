@@ -1034,7 +1034,7 @@ theorem params_ev {rho : List IdPair} {v1 v2 : List Binding} (tys : List TypeBin
 same of a quantifier that matches it. -/
 theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
     (hX : ExtRespects O P) (hT : TypesRespect O P) :
-    ∀ d : Depth, AsmRespects (asmD Gr O P lvl d) (asmC Gr O P lvl) := by
+    ∀ d : Depth, AsmRespects (asmD Gr O P d) (asmC Gr O P) := by
   intro d
   induction d with
   | zero => intro rho v1 v2 tys ps qs b c r _ hr; simp [asmD] at hr
@@ -1052,7 +1052,7 @@ theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
         (.params_have_types P lvl (capture (.Env tys v2) (.Forall qs (.BooleanLiteral true))) vs qs) :=
       fun vs => .inr (.step (.params_have_types (values_refl' vs) lvl hEM))
     -- the instances of the quantifiers at the same values
-    have hinst : ∀ vs m r', ftinstanceA (asmD Gr O P lvl (g (capture (.Env tys v1) (.Forall ps b)) ps b vs))
+    have hinst : ∀ vs m r', ftinstanceA (asmD Gr O P (g (capture (.Env tys v1) (.Forall ps b)) ps b vs))
         Gr O P m (capture (.Env tys v1) (.Forall ps b)) ps vs b = .Ok r' →
         ftinstance Gr O P lvl m (capture (.Env tys v2) (.Forall qs c)) qs vs c = .Ok r' := by
       intro vs m r' hi
@@ -1098,7 +1098,7 @@ theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
 
 /-- The truth of quantifiers says the same of matching quantifiers. -/
 theorem asmC_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
-    (hX : ExtRespects O P) (hT : TypesRespect O P) : AsmRespects (asmC Gr O P lvl) (asmC Gr O P lvl) :=
+    (hX : ExtRespects O P) (hT : TypesRespect O P) : AsmRespects (asmC Gr O P) (asmC Gr O P) :=
   asmD_respects hO hR hG hX hT (dstar Gr O P lvl)
 
 end

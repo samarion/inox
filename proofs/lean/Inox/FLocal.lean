@@ -226,12 +226,12 @@ theorem flocal_all (hA : ALocal A) : ∀ s : Nat,
 
 
 /-- The truth of quantifiers at each depth reads only what they capture. -/
-theorem asmD_local (d : Depth) : ALocal (asmD G O P lvl d) := by
+theorem asmD_local (d : Depth) : ALocal (asmD G O P d) := by
   intro tys v1 v2 ps b hag
   rw [← asmD_capture, ← asmD_capture (env := .Env tys v2), hag.capture_eq tys]
 
 /-- The truth of quantifiers reads only what they capture. -/
-theorem asmC_local : ALocal (asmC G O P lvl) := asmD_local _
+theorem asmC_local : ALocal (asmC G O P) := asmD_local _
 
 theorem append_env_eq : ∀ (bs l : List Binding), append_env bs l = bs ++ l
   | [], _ => rfl

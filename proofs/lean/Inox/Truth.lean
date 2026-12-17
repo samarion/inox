@@ -204,12 +204,12 @@ theorem td_capture {env : Env} {e a : Expr} {r : Bool}
 
 /-- The assumption of a proposition is determined to hold where the proposition is, in what the
 proposition captures of the environment: the proposition is of its own class. -/
-theorem asm_of_td {env : Env} {p : Expr} (h : TD O P lvl env p true) :
+theorem asm_of_td {env : Env} {p : Expr} (hl : 0 ≤ lvl) (h : TD O P lvl env p true) :
     O.DetC QEquiv.SQ (.assumption_holds P lvl (capture env p) p) true :=
   (td_capture (e := p) (fun _ hz => hz) h).1.of_rhs_true fun _ hr => by
     simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true] at hr ⊢
     obtain ⟨fuel, v, he, hv⟩ := hr
-    exact ⟨[], _, p, fuel, v, by simp [equiv_chain, Inox.Equivalent.eqv_refl], he, hv⟩
+    exact ⟨[], _, p, fuel, v, ⟨hl, by simp [equiv_chain, Inox.Equivalent.eqv_refl]⟩, he, hv⟩
 
 /-- An expression whose value, with all answers that agree with determination, holds as `r` is
 determined to hold as `r`. -/
@@ -230,7 +230,7 @@ theorem td_of_feval (hO : O.Sound) (hT : O.TypingWF P') {A : Asm} {n : Int} {env
     {r : Bool} (hv : fevalA A noGraph O P lvl n env e = .Ok v)
     (hG : ∀ qa, O.ConsistentC qa → GuardBelow A O qa P n (sizeOf e)) (hd : VD O P lvl v r) :
     TD O P lvl env e r :=
-  td_of_eval hO hT (fun qa hqa => feval_sound_below (fun _ => hG qa hqa) hv) hd
+  td_of_eval hO hT (fun qa hqa => feval_sound_below (fun _ => rfl) (fun _ => hG qa hqa) hv) hd
 
 theorem eval_with_propForm {n : Int} {env : Env} {e : Expr} (h : propForm e = true) :
     eval_with O qa P (.Guarded lvl) n env e = .Ok (.PropV e (capture env e)) := by
@@ -452,10 +452,10 @@ theorem truth_step (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
               cases h
               have hl := fun qa hqa => (Inox.Local.eval_with_capture (e := .ExtEquals l q)
                 (fun z hz => by simp [occurs_free, hz]) _ _).trans
-                (feval_sound_below (fun _ => hG l (by omega) qa hqa) ha)
+                (feval_sound_below (fun _ => rfl) (fun _ => hG l (by omega) qa hqa) ha)
               have hr := fun qa hqa => (Inox.Local.eval_with_capture (e := .ExtEquals l q)
                 (fun z hz => by simp [occurs_free, hz]) _ _).trans
-                (feval_sound_below (fun _ => hG q (by omega) qa hqa) hb)
+                (feval_sound_below (fun _ => rfl) (fun _ => hG q (by omega) qa hqa) hb)
               exact ⟨hT.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
                   rw [ex_eval2_eq hO (hl qa hqa) (hr qa hqa)]
@@ -479,10 +479,10 @@ theorem truth_step (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
               cases h
               have hl := fun qa hqa => (Inox.Local.eval_with_capture (e := .ExtElementOfSet l q)
                 (fun z hz => by simp [occurs_free, hz]) _ _).trans
-                (feval_sound_below (fun _ => hG l (by omega) qa hqa) ha)
+                (feval_sound_below (fun _ => rfl) (fun _ => hG l (by omega) qa hqa) ha)
               have hr := fun qa hqa => (Inox.Local.eval_with_capture (e := .ExtElementOfSet l q)
                 (fun z hz => by simp [occurs_free, hz]) _ _).trans
-                (feval_sound_below (fun _ => hG q (by omega) qa hqa) hb)
+                (feval_sound_below (fun _ => rfl) (fun _ => hG q (by omega) qa hqa) hb)
               exact ⟨hT.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
                   rw [ex_eval_set_eq hO (hl qa hqa) (hr qa hqa)]
@@ -504,10 +504,10 @@ theorem truth_step (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
               cases h
               have hl := fun qa hqa => (Inox.Local.eval_with_capture (e := .ExtSubsetOf l q)
                 (fun z hz => by simp [occurs_free, hz]) _ _).trans
-                (feval_sound_below (fun _ => hG l (by omega) qa hqa) ha)
+                (feval_sound_below (fun _ => rfl) (fun _ => hG l (by omega) qa hqa) ha)
               have hr := fun qa hqa => (Inox.Local.eval_with_capture (e := .ExtSubsetOf l q)
                 (fun z hz => by simp [occurs_free, hz]) _ _).trans
-                (feval_sound_below (fun _ => hG q (by omega) qa hqa) hb)
+                (feval_sound_below (fun _ => rfl) (fun _ => hG q (by omega) qa hqa) hb)
               exact ⟨hT.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
                   rw [ex_eval_sets_eq hO (hl qa hqa) (hr qa hqa)]
@@ -535,7 +535,7 @@ theorem truth_det (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
 their instances is. -/
 theorem asmD_pd (hO : O.Sound) (hT : O.TypingWF P') :
     ∀ (d : Depth) (env : Env) (ps : List Param) (b : Expr) (r : Bool),
-      asmD noGraph O P lvl d env ps b = some r → PD O P lvl env (.Forall ps b) r
+      asmD noGraph O P d lvl env ps b = some r → PD O P lvl env (.Forall ps b) r
   | .zero, env, ps, b, r, h => by simp [asmD] at h
   | .node g, env0, ps, b, r, h => by
     have hc := asmD_node_inv h
@@ -553,7 +553,7 @@ theorem asmD_pd (hO : O.Sound) (hT : O.TypingWF P') :
         rw [hq] at this
         exact (hT.detC _ _ hw).trans this.symm
     -- What an instance says is determined, by the induction hypothesis.
-    have hinst : ∀ vs m x, ftinstanceA (asmD noGraph O P lvl (g env ps b vs)) noGraph O P lvl m env ps
+    have hinst : ∀ vs m x, ftinstanceA (asmD noGraph O P (g env ps b vs)) noGraph O P lvl m env ps
         vs b = .Ok x → ∃ tys vars bs, env = .Env tys vars ∧
           bind_all (param_ids ps) vs = .Ok bs ∧ TD O P lvl (.Env tys (append_env bs vars)) b x := by
       intro vs m x hm
@@ -679,7 +679,7 @@ theorem holds_iff_ftruth (hO : O.Sound) (hT : O.TypingWF P') {env : Env} {e : Ex
 hold: guarded evaluation goes through the assumptions that the evaluator of the proofs goes
 through. -/
 theorem guardOk_consistent (hO : O.Sound) (hT : O.TypingWF P') {qa : Question → Bool} (hqa : O.ConsistentC qa) :
-    GuardOk (asmC noGraph O P lvl) O qa P :=
+    GuardOk (asmC noGraph O P) O qa P :=
   fun _ _ _ h => hqa.2 _ _ (asm_of_td (ftruth_det hO hT h).1)
 
 /-- Without a graph, a value of the evaluator of the proofs is the value of guarded evaluation,
@@ -697,25 +697,25 @@ theorem feval_sound_guarded (hO : O.Sound) (hT : O.TypingWF P') {n : Int} {env :
 
 theorem fcall_sound_guarded_with (hO : O.Sound) (hT : O.TypingWF P') {qa : Question → Bool} (hqa : O.ConsistentC qa)
     {n : Int} {f : Id} {tps : List Ty} {tenv : List TypeBinding} {vs : List Value} {v : Value}
-    (h : fcallA (asmC noGraph O P lvl) noGraph O P lvl n f tps tenv vs = .Ok v) :
+    (h : fcallA (asmC noGraph O P) noGraph O P lvl n f tps tenv vs = .Ok v) :
     call_with O qa P (.Guarded lvl) n f tps tenv vs = .Ok v :=
   fcall_sound_with (fun _ => guardOk_consistent hO hT hqa) h
 
 theorem fcall_sound_guarded (hO : O.Sound) (hT : O.TypingWF P') {n : Int} {f : Id} {tps : List Ty}
     {tenv : List TypeBinding} {vs : List Value} {v : Value}
-    (h : fcallA (asmC noGraph O P lvl) noGraph O P lvl n f tps tenv vs = .Ok v) :
+    (h : fcallA (asmC noGraph O P) noGraph O P lvl n f tps tenv vs = .Ok v) :
     call O P (.Guarded lvl) n f tps tenv vs = .Ok v := by
   have := fcall_sound_guarded_with hO hT hT.consistentC h
   rwa [call_with_answer'] at this
 
 theorem fapply_sound_guarded_with (hO : O.Sound) (hT : O.TypingWF P') {qa : Question → Bool} (hqa : O.ConsistentC qa)
     {n : Int} {f : Value} {vs : List Value} {v : Value}
-    (h : fapplyA (asmC noGraph O P lvl) noGraph O P lvl n f vs = .Ok v) :
+    (h : fapplyA (asmC noGraph O P) noGraph O P lvl n f vs = .Ok v) :
     apply_with O qa P (.Guarded lvl) n f vs = .Ok v :=
   fapply_sound_with (fun _ => guardOk_consistent hO hT hqa) h
 
 theorem fapply_sound_guarded (hO : O.Sound) (hT : O.TypingWF P') {n : Int} {f : Value} {vs : List Value} {v : Value}
-    (h : fapplyA (asmC noGraph O P lvl) noGraph O P lvl n f vs = .Ok v) :
+    (h : fapplyA (asmC noGraph O P) noGraph O P lvl n f vs = .Ok v) :
     apply O P (.Guarded lvl) n f vs = .Ok v := by
   have := fapply_sound_guarded_with hO hT hT.consistentC h
   rwa [apply_with_answer'] at this

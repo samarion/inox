@@ -184,7 +184,7 @@ theorem chainPreds_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) 
     ∀ (pre rs : List (Id × Expr)) (gs : List Expr), chainPreds S lc n Γ x' pre rs = some gs →
       (∀ a ∈ pre, ∃ fu, feval noGraph O Ps lvl fu
         (Env.Env [] (Binding.Binding a.1 (.IntV i) :: vars0)) a.2 = .Ok (.BoolV true)) →
-      ∃ c N, (∀ f, N ≤ f → feval_andA (asmC G O P lvl) G O P lvl f
+      ∃ c N, (∀ f, N ≤ f → feval_andA (asmC G O P) G O P lvl f
           (.Env tys' (.Binding x' (.IntV i) :: vars')) gs = .Ok (.BoolV c)) ∧
         (c = true → ∀ a ∈ rs, ∃ fu, feval noGraph O Ps lvl fu
           (Env.Env [] (Binding.Binding a.1 (.IntV i) :: vars0)) a.2 = .Ok (.BoolV true))

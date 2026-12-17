@@ -563,7 +563,7 @@ theorem setForallN_members_depth {O : Oracle} (hO : O.Sound) {PW : Program} (hTW
       lookup_var bs x = .Ok v →
       OfTy cs ss (setTyN k) v →
       O.has_type P lvl (.Env [] []) v (setTyN k) = true →
-      ftruthA (asmD noGraph O P lvl d) noGraph O P lvl n (.Env [] bs) q = .Ok true →
+      ftruthA (asmD noGraph O P d) noGraph O P lvl n (.Env [] bs) q = .Ok true →
       NestV k [] y e v
   | 0, d, n, bs, x, y, q, e, v, hpred, hlook, hofty, htype, hft => by
     obtain ⟨A, ws, rfl, hws⟩ := ofTy_setTyN_zero hofty
@@ -589,7 +589,7 @@ theorem setForallN_members_depth {O : Oracle} (hO : O.Sound) {PW : Program} (hTW
             rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
             simp only [ftinstanceA, param_ids, bind_all, append_env] at hm
             rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (by simp [Inox.FMono.propForm]), Inox.FMono.leafT.eq_def] at hm
-            cases hev : fevalA (asmD noGraph O P lvl (g (capture (.Env [] bs) (.Forall [.Param y .IntegerType]
+            cases hev : fevalA (asmD noGraph O P (g (capture (.Env [] bs) (.Forall [.Param y .IntegerType]
                   (((Expr.Variable y).ElementOfSet (Expr.Variable x)).Implies e))) [.Param y .IntegerType]
                   (((Expr.Variable y).ElementOfSet (Expr.Variable x)).Implies e) [.IntV i])) noGraph O P m
                   (.Env [] (.Binding y (.IntV i) :: bs)) (((Expr.Variable y).ElementOfSet (Expr.Variable x)).Implies e) with
@@ -600,7 +600,7 @@ theorem setForallN_members_depth {O : Oracle} (hO : O.Sound) {PW : Program} (hTW
               rw [fevalA, feval_boolA, fevalA_elemOfSet_int_true hO hxy hlook hws hw] at hev'
               dsimp only at hev'
               simp only [↓reduceDIte] at hev'
-              cases heb : feval_boolA (asmD noGraph O P lvl (g (capture (.Env [] bs) (.Forall [.Param y .IntegerType]
+              cases heb : feval_boolA (asmD noGraph O P (g (capture (.Env [] bs) (.Forall [.Param y .IntegerType]
                   (((Expr.Variable y).ElementOfSet (Expr.Variable x)).Implies e))) [.Param y .IntegerType]
                   (((Expr.Variable y).ElementOfSet (Expr.Variable x)).Implies e) [.IntV i])) noGraph O P m
                   (.Env [] (.Binding y (.IntV i) :: bs)) e with
@@ -612,7 +612,7 @@ theorem setForallN_members_depth {O : Oracle} (hO : O.Sound) {PW : Program} (hTW
                 rw [hev] at hm
                 cases hm
                 rw [feval_boolA] at heb
-                cases hev2 : fevalA (asmD noGraph O P lvl (g (capture (.Env [] bs) (.Forall [.Param y .IntegerType]
+                cases hev2 : fevalA (asmD noGraph O P (g (capture (.Env [] bs) (.Forall [.Param y .IntegerType]
                     (((Expr.Variable y).ElementOfSet (Expr.Variable x)).Implies e))) [.Param y .IntegerType]
                     (((Expr.Variable y).ElementOfSet (Expr.Variable x)).Implies e) [.IntV i])) noGraph O P m
                     (.Env [] (.Binding y (.IntV i) :: bs)) e with
@@ -623,7 +623,7 @@ theorem setForallN_members_depth {O : Oracle} (hO : O.Sound) {PW : Program} (hTW
                   cases ve with
                   | BoolV b'' =>
                     cases heb
-                    have hguard : Inox.FMono.GuardOk (asmD noGraph O P lvl (g (capture (.Env [] bs) (.Forall [.Param y .IntegerType]
+                    have hguard : Inox.FMono.GuardOk (asmD noGraph O P (g (capture (.Env [] bs) (.Forall [.Param y .IntegerType]
                         (((Expr.Variable y).ElementOfSet (Expr.Variable x)).Implies e))) [.Param y .IntegerType]
                         (((Expr.Variable y).ElementOfSet (Expr.Variable x)).Implies e) [.IntV i])) O O.answer P :=
                       fun _ _ _ hq => hTW.consistentC.2 _ _ (Inox.Truth.asm_of_td
@@ -658,7 +658,7 @@ theorem setForallN_members_depth {O : Oracle} (hO : O.Sound) {PW : Program} (hTW
             rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
             simp only [ftinstanceA, param_ids, bind_all, append_env] at hm
             rw [ftruthA] at hm
-            cases hleft : ftruthA (asmD noGraph O P lvl (g (capture (.Env [] bs) (.Forall [.Param y .IntegerType]
+            cases hleft : ftruthA (asmD noGraph O P (g (capture (.Env [] bs) (.Forall [.Param y .IntegerType]
                 (((Expr.Variable y).ElementOfSet (Expr.Variable x)).PropImplies e))) [.Param y .IntegerType]
                 (((Expr.Variable y).ElementOfSet (Expr.Variable x)).PropImplies e) [.IntV i])) noGraph O P m
                 (.Env [] (.Binding y (.IntV i) :: bs)) ((Expr.Variable y).ElementOfSet (Expr.Variable x)) with
@@ -671,14 +671,14 @@ theorem setForallN_members_depth {O : Oracle} (hO : O.Sound) {PW : Program} (hTW
               dsimp only at hm
               simp only [↓reduceDIte] at hm
               rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (pShape_propForm_false hps), Inox.FMono.leafT.eq_def] at hm
-              cases hev : fevalA (asmD noGraph O P lvl (g (capture (.Env [] bs) (.Forall [.Param y .IntegerType]
+              cases hev : fevalA (asmD noGraph O P (g (capture (.Env [] bs) (.Forall [.Param y .IntegerType]
                     (((Expr.Variable y).ElementOfSet (Expr.Variable x)).PropImplies e))) [.Param y .IntegerType]
                     (((Expr.Variable y).ElementOfSet (Expr.Variable x)).PropImplies e) [.IntV i])) noGraph O P m
                     (.Env [] (.Binding y (.IntV i) :: bs)) e with
               | Stuck => rw [hev] at hm; cases hm
               | OutOfFuel => rw [hev] at hm; cases hm
               | Ok rv =>
-                have hguard : Inox.FMono.GuardOk (asmD noGraph O P lvl (g (capture (.Env [] bs) (.Forall [.Param y .IntegerType]
+                have hguard : Inox.FMono.GuardOk (asmD noGraph O P (g (capture (.Env [] bs) (.Forall [.Param y .IntegerType]
                     (((Expr.Variable y).ElementOfSet (Expr.Variable x)).PropImplies e))) [.Param y .IntegerType]
                     (((Expr.Variable y).ElementOfSet (Expr.Variable x)).PropImplies e) [.IntV i])) O O.answer P :=
                   fun _ _ _ hq => hTW.consistentC.2 _ _ (Inox.Truth.asm_of_td
@@ -736,7 +736,7 @@ theorem setForallN_members_depth {O : Oracle} (hO : O.Sound) {PW : Program} (hTW
             rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
             simp only [ftinstanceA, param_ids, bind_all, append_env] at hm
             rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (by simp [Inox.FMono.propForm]), Inox.FMono.leafT.eq_def] at hm
-            cases hev : fevalA (asmD noGraph O P lvl (g (capture (.Env [] bs) (.Forall [.Param s (setTyN k)]
+            cases hev : fevalA (asmD noGraph O P (g (capture (.Env [] bs) (.Forall [.Param s (setTyN k)]
                   (((Expr.Variable s).ElementOfSet (Expr.Variable x)).Implies rest))) [.Param s (setTyN k)]
                   (((Expr.Variable s).ElementOfSet (Expr.Variable x)).Implies rest) [w])) noGraph O P m
                   (.Env [] (.Binding s w :: bs)) (((Expr.Variable s).ElementOfSet (Expr.Variable x)).Implies rest) with
@@ -769,7 +769,7 @@ theorem setForallN_members_depth {O : Oracle} (hO : O.Sound) {PW : Program} (hTW
             rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
             simp only [ftinstanceA, param_ids, bind_all, append_env] at hm
             rw [ftruthA] at hm
-            cases hleft : ftruthA (asmD noGraph O P lvl (g (capture (.Env [] bs) (.Forall [.Param s (setTyN k)]
+            cases hleft : ftruthA (asmD noGraph O P (g (capture (.Env [] bs) (.Forall [.Param s (setTyN k)]
                 (((Expr.Variable s).ElementOfSet (Expr.Variable x)).PropImplies rest))) [.Param s (setTyN k)]
                 (((Expr.Variable s).ElementOfSet (Expr.Variable x)).PropImplies rest) [w])) noGraph O P m
                 (.Env [] (.Binding s w :: bs)) ((Expr.Variable s).ElementOfSet (Expr.Variable x)) with

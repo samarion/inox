@@ -411,8 +411,8 @@ theorem bodyRw_spec (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
       exact revCheck_equiv hP hr hq
     · cases ht) [] p b b' h1
   refine appSame_body hO (fun qa n env => ?_) hs hs' ho ho' env
-  rw [← feval_eval (qa := qa) hO hP 1000 b hf (asmC noGraph O P lvl),
-    ← feval_eval (qa := qa) hO hP 1000 b' hf' (asmC noGraph O P lvl)]
+  rw [← feval_eval (qa := qa) hO hP 1000 b hf (asmC noGraph O P),
+    ← feval_eval (qa := qa) hO hP 1000 b' hf' (asmC noGraph O P)]
   exact heq n env (by simp)
 
 theorem ftruth_all_replace {A : Asm} {G : Graph} {m : Int} {env : Env} {t t' : Expr}

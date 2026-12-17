@@ -381,7 +381,7 @@ theorem imp_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {a : Expr} 
     have hl := params_length hO hws0
     obtain ⟨E'', hE, htr⟩ := inst_env (P := P) hO hTW hly E hl
     rw [ftruthA] at h
-    cases hv : ftruthA (asmC noGraph O P lvl) noGraph O P lvl m E a with
+    cases hv : ftruthA (asmC noGraph O P) noGraph O P lvl m E a with
     | Ok d =>
       have hd := htr a m d ha hv
       cases d with
@@ -404,7 +404,7 @@ theorem imp_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {a : Expr} 
     | OutOfFuel => simp [hv] at h
   · intro m E h
     rw [ftruthA] at h
-    cases hv : ftruthA (asmC noGraph O P lvl) noGraph O P lvl m E a with
+    cases hv : ftruthA (asmC noGraph O P) noGraph O P lvl m E a with
     | Ok d =>
       cases d with
       | true =>
@@ -639,7 +639,7 @@ theorem allA_and {m : Int} {E : Env} : ∀ {es : List Expr},
     have ih := @allA_and m E es (fun x hx => hs x (List.mem_cons_of_mem _ hx))
     simp only [fevalA] at ih ⊢
     rw [feval_andA]
-    cases hv : ftruthA (asmC noGraph O P lvl) noGraph O P lvl m E a with
+    cases hv : ftruthA (asmC noGraph O P) noGraph O P lvl m E a with
     | Ok d =>
       have hb := hs a List.mem_cons_self d hv
       cases d with
@@ -666,7 +666,7 @@ theorem anyA_or {m : Int} {E : Env} : ∀ {es : List Expr},
     have ih := @anyA_or m E es (fun x hx => hs x (List.mem_cons_of_mem _ hx))
     simp only [fevalA] at ih ⊢
     rw [feval_orA]
-    cases hv : ftruthA (asmC noGraph O P lvl) noGraph O P lvl m E a with
+    cases hv : ftruthA (asmC noGraph O P) noGraph O P lvl m E a with
     | Ok d =>
       have hb := hs a List.mem_cons_self d hv
       cases d with
@@ -709,7 +709,7 @@ theorem toBool_truth {V : List Id} {e e' : Expr} (h : toBool V e = some e') {m :
       apply Inox.FMono.ftruth_of_bool
       rw [ftruthA] at ht
       simp only [fevalA]
-      cases hv : ftruthA (asmC noGraph O P lvl) noGraph O P lvl m E a with
+      cases hv : ftruthA (asmC noGraph O P) noGraph O P lvl m E a with
       | Ok d =>
         have ha := bsh_bool hV hs.1 hv
         cases d with

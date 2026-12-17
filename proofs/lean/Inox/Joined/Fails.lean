@@ -255,7 +255,7 @@ theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} 
   simp only [fevalA] at he
   split at he
   · next vs hvs =>
-    cases hc : fcallA (asmC noGraph O Ps lvl) noGraph O Ps lvl fuel f tps (env_types env) vs with
+    cases hc : fcallA (asmC noGraph O Ps) noGraph O Ps lvl fuel f tps (env_types env) vs with
     | Ok v =>
       rw [hc] at he
       obtain ⟨hpos, bs, hbs, hbody⟩ := fcall_inv rfl hFS hc

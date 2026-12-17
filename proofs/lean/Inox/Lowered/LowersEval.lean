@@ -670,7 +670,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         feval noGraph O Ps lvl fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
-    (hAle : A.Le (asmC noGraph O Ps lvl))
+    (hAle : A.Le (asmC noGraph O Ps))
     (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
       {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
       S.urefs = [] → Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
@@ -3969,7 +3969,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     simp only [fevalA] at hv
     split at hv
     · next vs hvs =>
-      have hvsC := (Inox.FMono.le_eval_list (A' := asmC noGraph O Ps lvl) (fun a _ =>
+      have hvsC := (Inox.FMono.le_eval_list (A' := asmC noGraph O Ps) (fun a _ =>
         Inox.FMono.feval_mono_allA hO hAle (Int.le_refl fuel) a env)).ok hvs
       have hu' : unintEval O Ps fuel f vs = .Ok v := by
         rw [← feval_unint hO hvsC]; exact hvC
@@ -4000,7 +4000,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     simp only [fevalA] at hv
     split at hv
     · next vs hvs =>
-      have hvsC := (Inox.FMono.le_eval_list (A' := asmC noGraph O Ps lvl) (fun a _ =>
+      have hvsC := (Inox.FMono.le_eval_list (A' := asmC noGraph O Ps) (fun a _ =>
         Inox.FMono.feval_mono_allA hO hAle (Int.le_refl fuel) a env)).ok hvs
       have hu' : unintEvalAt O Ps fuel f θ vs = .Ok v := by
         rw [← feval_unintAt (tysAt_resolve hO hTy.1 ht) hvsC]; exact hvC
@@ -4031,7 +4031,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     simp only [fevalA] at hv
     split at hv
     · next vs hvs =>
-      have hvsC := (Inox.FMono.le_eval_list (A' := asmC noGraph O Ps lvl) (fun a _ =>
+      have hvsC := (Inox.FMono.le_eval_list (A' := asmC noGraph O Ps) (fun a _ =>
         Inox.FMono.feval_mono_allA hO hAle (Int.le_refl fuel) a env)).ok hvs
       have hu' : unintEval O Ps fuel f vs = .Ok v := by
         rw [← feval_unint hO hvsC]; exact hvC
@@ -4587,7 +4587,7 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
       S.urefs = [] → Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
-        TyOk O Θ env ∧ LamTy S env → ∀ r, asmD noGraph O Ps lvl d env ps b = some r →
+        TyOk O Θ env ∧ LamTy S env → ∀ r, asmD noGraph O Ps d lvl env ps b = some r →
           asmC G O P lvl env' ps' b' = some r := by
   intro d
   induction d with
@@ -4603,14 +4603,14 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
     cases env' with
     | Env tys' vars' =>
     have inst : ∀ vs, PrimVs ps' vs → ∀ (c : Bool) (m : Int),
-        ftinstanceA (asmD noGraph O Ps lvl (g (capture (.Env tys vars) (.Forall ps b)) ps b vs)) noGraph O Ps lvl m
+        ftinstanceA (asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b vs)) noGraph O Ps lvl m
           (.Env tys vars) ps vs b = .Ok c →
         ∃ m', ftinstance G O P lvl m' (.Env tys' vars') ps' vs b' = .Ok c := by
       intro vs hv c m hm
       obtain ⟨bs, hbs⟩ := bind_all_prims hT hv
       obtain ⟨bs', hbs'⟩ := bind_all_prims (hT.right (Θ' := [])) hv
       simp only [ftinstanceA, hbs] at hm
-      have both := lowers_both (A := asmD noGraph O Ps lvl (g (capture (.Env tys vars) (.Forall ps b)) ps b vs))
+      have both := lowers_both (A := asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b vs))
         hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT (Inox.FMono.asmD_le_asmC hO _)
         (fun hT' hnr' hb' B' e1 e2 hΓ' hTy' r' hr' => ih _ _ _ vs hT' hnr' hb' B' e1 e2 hΓ' hTy' r' hr')
         m.toNat hb
@@ -4793,7 +4793,7 @@ theorem inline_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
   simp only [fevalA] at hr
   split at hr
   · next vs hvs =>
-    cases hc : fcallA (asmC noGraph O Ps lvl) noGraph O Ps lvl fuel f tps (env_types env) vs with
+    cases hc : fcallA (asmC noGraph O Ps) noGraph O Ps lvl fuel f tps (env_types env) vs with
     | Ok v =>
       rw [hc] at hr
       obtain ⟨hpos, bs, hbs, hbody⟩ := fcall_inv rfl hFS hc

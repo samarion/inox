@@ -50,8 +50,8 @@ theorem call_with_eq (qa : Question → Bool) : call_with O qa = call (O.withAns
 on equivalent values, where the oracle does. -/
 theorem respects_withAnswers (hR : O.Respects) {qa : Question → Bool}
     (hq : ∀ P lvl env p env2 q, equiv_value (.PropV p env) (.PropV q env2) = true →
-      qa (.assumption_holds P lvl env p) = qa (.assumption_holds P lvl env2 q) ∧
-        qa (.assumption_fails P lvl env p) = qa (.assumption_fails P lvl env2 q)) :
+      qa (.assumption_holds P env p) = qa (.assumption_holds P env2 q) ∧
+        qa (.assumption_fails P env p) = qa (.assumption_fails P env2 q)) :
     (O.withAnswers qa).Respects := by
   refine ⟨hR.value_eq, hR.set_contains, hR.subset, hR.bag_get, hR.map_get, fun P lvl env p env2 q => ?_⟩
   simp only [respects_assumption, Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true,
@@ -679,27 +679,27 @@ theorem value_fails_ev {P : Program} {v w : Value} (h : EV v w) :
 
 theorem rhs_holds {P : Program} {e1 e2 : Env} {p q : Expr}
     (h : EnvM (fun rho => pair_expr rho p q) e1 e2) :
-    O.rhsWith qa (.holds P lvl e1 p) = O.rhsWith qa (.holds P lvl e2 q) := by
+    O.rhsWith qa (.holds P e1 p) = O.rhsWith qa (.holds P e2 q) := by
   simp only [Oracle.rhsWith, decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq]
   exact ok_exists_iff (eval_rr hR hqa h) fun v w hvw => by rw [value_holds_ev hqa hvw]
 
 theorem rhs_fails {P : Program} {e1 e2 : Env} {p q : Expr}
     (h : EnvM (fun rho => pair_expr rho p q) e1 e2) :
-    O.rhsWith qa (.fails P lvl e1 p) = O.rhsWith qa (.fails P lvl e2 q) := by
+    O.rhsWith qa (.fails P e1 p) = O.rhsWith qa (.fails P e2 q) := by
   simp only [Oracle.rhsWith, decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq]
   exact ok_exists_iff (eval_rr hR hqa h) fun v w hvw => by rw [value_fails_ev hqa hvw]
 
 theorem rhs_invariant_holds {P : Program} {f : Id} {args : List Ty} {tenv : List TypeBinding}
     {v w : Value} (h : EV v w) :
-    O.rhsWith qa (.invariant_holds P lvl f args tenv v) =
-      O.rhsWith qa (.invariant_holds P lvl f args tenv w) := by
+    O.rhsWith qa (.invariant_holds P f args tenv v) =
+      O.rhsWith qa (.invariant_holds P f args tenv w) := by
   simp only [Oracle.rhsWith, decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq]
   exact ok_exists_iff (call_rr' hR hqa f args tenv (by show equiv_values [v] [w] = true; rw [values_cons, values_nil, h]; rfl)) fun v w hvw => by
     rw [value_holds_ev hqa hvw]
 
 theorem rhs_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Value} {t u : Ty}
     (hv : EV v w) (h : EnvM (fun rho => pair_type rho t u) e1 e2) :
-    O.rhsWith qa (.has_type P lvl e1 v t) = O.rhsWith qa (.has_type P lvl e2 w u) := by
+    O.rhsWith qa (.has_type P e1 v t) = O.rhsWith qa (.has_type P e2 w u) := by
   obtain ⟨tys, v1, v2, rho, rfl, rfl, hG⟩ := h
   have hG0 := hG
   cases t <;> cases u <;> simp only [pair_type] at hG <;> (try exact absurd hG G.not_none)
@@ -828,7 +828,7 @@ theorem rhs_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Value
 omit hR in
 theorem rhs_have_types {P : Program} {e1 e2 : Env} {vs ws : List Value} {ts us : List Ty}
     (hv : EVs vs ws) (h : EnvM (fun rho => pair_types rho ts us) e1 e2) :
-    O.rhsWith qa (.have_types P lvl e1 vs ts) = O.rhsWith qa (.have_types P lvl e2 ws us) := by
+    O.rhsWith qa (.have_types P e1 vs ts) = O.rhsWith qa (.have_types P e2 ws us) := by
   obtain ⟨tys, v1, v2, rho, rfl, rfl, hG⟩ := h
   change equiv_values _ _ = true at hv
   cases ts <;> cases us <;> simp only [pair_types] at hG <;> (try exact absurd hG G.not_none) <;>
@@ -836,13 +836,13 @@ theorem rhs_have_types {P : Program} {e1 e2 : Env} {vs ws : List Value} {ts us :
     simp only [Oracle.rhsWith] <;> (try rfl)
   obtain ⟨h1, h2⟩ := G.join_iff.1 hG
   simp only [values_cons, Bool.and_eq_true] at hv
-  rw [qe_eq hqa (.has_type hv.1 lvl ⟨tys, v1, v2, rho, rfl, rfl, h1⟩),
-    qe_eq hqa (.have_types hv.2 lvl ⟨tys, v1, v2, rho, rfl, rfl, h2⟩)]
+  rw [qe_eq hqa (.has_type hv.1 ⟨tys, v1, v2, rho, rfl, rfl, h1⟩),
+    qe_eq hqa (.have_types hv.2 ⟨tys, v1, v2, rho, rfl, rfl, h2⟩)]
 
 omit hR in
 theorem rhs_params_have_types {P : Program} {e1 e2 : Env} {vs ws : List Value}
     {ps qs : List Param} (hv : EVs vs ws) (h : EnvM (fun rho => pair_params rho ps qs) e1 e2) :
-    O.rhsWith qa (.params_have_types P lvl e1 vs ps) = O.rhsWith qa (.params_have_types P lvl e2 ws qs) := by
+    O.rhsWith qa (.params_have_types P e1 vs ps) = O.rhsWith qa (.params_have_types P e2 ws qs) := by
   obtain ⟨tys, v1, v2, rho, rfl, rfl, hG⟩ := h
   change equiv_values _ _ = true at hv
   cases ps <;> cases qs <;> simp only [pair_params] at hG <;> (try exact absurd hG G.not_none)
@@ -857,25 +857,25 @@ theorem rhs_params_have_types {P : Program} {e1 e2 : Env} {vs ws : List Value}
   obtain ⟨h1, h2⟩ := G.join_iff.1 hG
   simp only [values_cons, Bool.and_eq_true] at hv
   simp only [env_bind]
-  rw [qe_eq hqa (.has_type hv.1 lvl ⟨tys, v1, v2, rho, rfl, rfl, h1⟩),
-    qe_eq hqa (.params_have_types hv.2 lvl ⟨tys, _, _, _, rfl, rfl, h2.cons x y hv.1⟩)]
+  rw [qe_eq hqa (.has_type hv.1 ⟨tys, v1, v2, rho, rfl, rfl, h1⟩),
+    qe_eq hqa (.params_have_types hv.2 ⟨tys, _, _, _, rfl, rfl, h2.cons x y hv.1⟩)]
 
 omit hR in
 theorem rhs_all_have_type {P : Program} {e1 e2 : Env} {vs ws : List Value} {t u : Ty}
     (hv : EVs vs ws) (h : EnvM (fun rho => pair_type rho t u) e1 e2) :
-    O.rhsWith qa (.all_have_type P lvl e1 vs t) = O.rhsWith qa (.all_have_type P lvl e2 ws u) := by
+    O.rhsWith qa (.all_have_type P e1 vs t) = O.rhsWith qa (.all_have_type P e2 ws u) := by
   obtain ⟨tys, v1, v2, rho, rfl, rfl, hG⟩ := h
   change equiv_values _ _ = true at hv
   cases vs <;> cases ws <;> (try simp only [values_nil_cons, values_cons_nil, Bool.false_eq_true] at hv) <;>
     simp only [Oracle.rhsWith] <;> (try rfl)
   simp only [values_cons, Bool.and_eq_true] at hv
-  rw [qe_eq hqa (.has_type hv.1 lvl ⟨tys, v1, v2, rho, rfl, rfl, hG⟩),
-    qe_eq hqa (.all_have_type hv.2 lvl ⟨tys, v1, v2, rho, rfl, rfl, hG⟩)]
+  rw [qe_eq hqa (.has_type hv.1 ⟨tys, v1, v2, rho, rfl, rfl, hG⟩),
+    qe_eq hqa (.all_have_type hv.2 ⟨tys, v1, v2, rho, rfl, rfl, hG⟩)]
 
 omit hR in
 theorem rhs_bag_has_type {P : Program} {e1 e2 : Env} {xs ys : List BagEntry} {t u : Ty}
     (hv : EB xs ys) (h : EnvM (fun rho => pair_type rho t u) e1 e2) :
-    O.rhsWith qa (.bag_has_type P lvl e1 xs t) = O.rhsWith qa (.bag_has_type P lvl e2 ys u) := by
+    O.rhsWith qa (.bag_has_type P e1 xs t) = O.rhsWith qa (.bag_has_type P e2 ys u) := by
   obtain ⟨tys, v1, v2, rho, rfl, rfl, hG⟩ := h
   change equiv_bag _ _ = true at hv
   cases xs with
@@ -897,7 +897,7 @@ theorem rhs_bag_has_type {P : Program} {e1 e2 : Env} {xs ys : List BagEntry} {t 
 omit hR in
 theorem rhs_map_has_type {P : Program} {e1 e2 : Env} {xs ys : List MapEntry} {t u t' u' : Ty}
     (hv : EM xs ys) (h : EnvM (fun rho => pair_type rho (.MapType t u) (.MapType t' u')) e1 e2) :
-    O.rhsWith qa (.map_has_type P lvl e1 xs t u) = O.rhsWith qa (.map_has_type P lvl e2 ys t' u') := by
+    O.rhsWith qa (.map_has_type P e1 xs t u) = O.rhsWith qa (.map_has_type P e2 ys t' u') := by
   obtain ⟨tys, v1, v2, rho, rfl, rfl, hG⟩ := h
   have hG0 := hG
   simp only [pair_type] at hG
@@ -924,7 +924,7 @@ omit hR in
 theorem rhs_sigma_has_type {P : Program} {e1 e2 : Env} {vs ws : List Value} {ps qs : List Param}
     {a b : Ty} (hv : EVs vs ws)
     (h : EnvM (fun rho => pair_type rho (.SigmaType ps a) (.SigmaType qs b)) e1 e2) :
-    O.rhsWith qa (.sigma_has_type P lvl e1 vs ps a) = O.rhsWith qa (.sigma_has_type P lvl e2 ws qs b) := by
+    O.rhsWith qa (.sigma_has_type P e1 vs ps a) = O.rhsWith qa (.sigma_has_type P e2 ws qs b) := by
   obtain ⟨tys, v1, v2, rho, rfl, rfl, hG⟩ := h
   change equiv_values _ _ = true at hv
   simp only [pair_type] at hG
@@ -938,7 +938,7 @@ theorem rhs_sigma_has_type {P : Program} {e1 e2 : Env} {vs ws : List Value} {ps 
     simp only [values_cons, Bool.and_eq_true] at hv
     cases vs <;> cases ws <;>
       (try simp only [values_nil_cons, values_cons_nil, Bool.false_eq_true] at hv) <;> (try rfl)
-    · exact qe_eq hqa (.has_type hv.1 lvl ⟨tys, v1, v2, rho, rfl, rfl, hb⟩)
+    · exact qe_eq hqa (.has_type hv.1 ⟨tys, v1, v2, rho, rfl, rfl, hb⟩)
     · exact absurd hv.2 (by simp)
     · exact absurd hv.2 (by simp)
   all_goals (try (rename_i p _ _; cases p; simp only [pair_params] at hp; exact absurd hp G.not_none))
@@ -955,13 +955,13 @@ theorem rhs_sigma_has_type {P : Program} {e1 e2 : Env} {vs ws : List Value} {ps 
   rename_i v vs w ws
   simp only [values_cons, Bool.and_eq_true] at hv
   simp only [env_bind]
-  rw [qe_eq hqa (.has_type hv.1 lvl ⟨tys, v1, v2, rho, rfl, rfl, h1⟩),
-    qe_eq hqa (.sigma_has_type hv.2 lvl ⟨tys, _, _, _, rfl, rfl, by
+  rw [qe_eq hqa (.has_type hv.1 ⟨tys, v1, v2, rho, rfl, rfl, h1⟩),
+    qe_eq hqa (.sigma_has_type hv.2 ⟨tys, _, _, _, rfl, rfl, by
       simp only [pair_type]; exact G.join_iff.2 ⟨h2.cons x y hv.1, hb.cons x y hv.1⟩⟩)]
 
 theorem rhs_has_shape (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Value} {t u : Ty}
     (hv : EV v w) (h : SEnv (fun rho => pair_type rho t u) e1 e2) :
-    O.rhsWith qa (.has_shape P lvl e1 v t) = O.rhsWith qa (.has_shape P lvl e2 w u) := by
+    O.rhsWith qa (.has_shape P e1 v t) = O.rhsWith qa (.has_shape P e2 w u) := by
   obtain ⟨tys, v1, v2, rho, ps, rfl, rfl, hm⟩ := h
   have hm0 := hm
   cases t <;> cases u <;> simp only [pair_type] at hm <;> (try (exfalso; simp at hm; done))
@@ -1072,7 +1072,7 @@ theorem rhs_has_shape (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Valu
 omit hR in
 theorem rhs_have_shapes {P : Program} {e1 e2 : Env} {vs ws : List Value} {ts us : List Ty}
     (hv : EVs vs ws) (h : SEnv (fun rho => pair_types rho ts us) e1 e2) :
-    O.rhsWith qa (.have_shapes P lvl e1 vs ts) = O.rhsWith qa (.have_shapes P lvl e2 ws us) := by
+    O.rhsWith qa (.have_shapes P e1 vs ts) = O.rhsWith qa (.have_shapes P e2 ws us) := by
   obtain ⟨tys, v1, v2, rho, ps, rfl, rfl, hm⟩ := h
   change equiv_values _ _ = true at hv
   cases ts <;> cases us <;> simp only [pair_types] at hm <;> (try (exfalso; simp at hm; done)) <;>
@@ -1081,26 +1081,26 @@ theorem rhs_have_shapes {P : Program} {e1 e2 : Env} {vs ws : List Value} {ts us 
     simp only [Oracle.rhsWith] <;> (try rfl)
   obtain ⟨_, _, h1, h2, -⟩ := join_some hm
   simp only [values_cons, Bool.and_eq_true] at hv
-  rw [qe_eq hqa (.has_shape hv.1 lvl ⟨tys, v1, v2, rho, _, rfl, rfl, h1⟩),
-    qe_eq hqa (.have_shapes hv.2 lvl ⟨tys, v1, v2, rho, _, rfl, rfl, h2⟩)]
+  rw [qe_eq hqa (.has_shape hv.1 ⟨tys, v1, v2, rho, _, rfl, rfl, h1⟩),
+    qe_eq hqa (.have_shapes hv.2 ⟨tys, v1, v2, rho, _, rfl, rfl, h2⟩)]
 
 omit hR in
 theorem rhs_all_have_shape {P : Program} {e1 e2 : Env} {vs ws : List Value} {t u : Ty}
     (hv : EVs vs ws) (h : SEnv (fun rho => pair_type rho t u) e1 e2) :
-    O.rhsWith qa (.all_have_shape P lvl e1 vs t) = O.rhsWith qa (.all_have_shape P lvl e2 ws u) := by
+    O.rhsWith qa (.all_have_shape P e1 vs t) = O.rhsWith qa (.all_have_shape P e2 ws u) := by
   obtain ⟨tys, v1, v2, rho, ps, rfl, rfl, hm⟩ := h
   change equiv_values _ _ = true at hv
   cases vs <;> cases ws <;>
     (try simp only [values_nil_cons, values_cons_nil, Bool.false_eq_true] at hv) <;>
     simp only [Oracle.rhsWith] <;> (try rfl)
   simp only [values_cons, Bool.and_eq_true] at hv
-  rw [qe_eq hqa (.has_shape hv.1 lvl ⟨tys, v1, v2, rho, _, rfl, rfl, hm⟩),
-    qe_eq hqa (.all_have_shape hv.2 lvl ⟨tys, v1, v2, rho, _, rfl, rfl, hm⟩)]
+  rw [qe_eq hqa (.has_shape hv.1 ⟨tys, v1, v2, rho, _, rfl, rfl, hm⟩),
+    qe_eq hqa (.all_have_shape hv.2 ⟨tys, v1, v2, rho, _, rfl, rfl, hm⟩)]
 
 omit hR in
 theorem rhs_bag_has_shape {P : Program} {e1 e2 : Env} {xs ys : List BagEntry} {t u : Ty}
     (hv : EB xs ys) (h : SEnv (fun rho => pair_type rho t u) e1 e2) :
-    O.rhsWith qa (.bag_has_shape P lvl e1 xs t) = O.rhsWith qa (.bag_has_shape P lvl e2 ys u) := by
+    O.rhsWith qa (.bag_has_shape P e1 xs t) = O.rhsWith qa (.bag_has_shape P e2 ys u) := by
   obtain ⟨tys, v1, v2, rho, ps, rfl, rfl, hm⟩ := h
   change equiv_bag _ _ = true at hv
   cases xs with
@@ -1122,7 +1122,7 @@ theorem rhs_bag_has_shape {P : Program} {e1 e2 : Env} {xs ys : List BagEntry} {t
 omit hR in
 theorem rhs_map_has_shape {P : Program} {e1 e2 : Env} {xs ys : List MapEntry} {t u t' u' : Ty}
     (hv : EM xs ys) (h : SEnv (fun rho => pair_type rho (.MapType t u) (.MapType t' u')) e1 e2) :
-    O.rhsWith qa (.map_has_shape P lvl e1 xs t u) = O.rhsWith qa (.map_has_shape P lvl e2 ys t' u') := by
+    O.rhsWith qa (.map_has_shape P e1 xs t u) = O.rhsWith qa (.map_has_shape P e2 ys t' u') := by
   obtain ⟨tys, v1, v2, rho, ps, rfl, rfl, hm⟩ := h
   have hm0 := hm
   simp only [pair_type] at hm
@@ -1148,8 +1148,8 @@ theorem rhs_map_has_shape {P : Program} {e1 e2 : Env} {xs ys : List MapEntry} {t
 theorem rhs_function_has_shape {P : Program} {e1 e2 : Env} {f g : Value} {ts us : List Ty}
     {a b : Ty} (hf : EV f g)
     (h : SEnv (fun rho => pair_type rho (.FunctionType ts a) (.FunctionType us b)) e1 e2) :
-    O.rhsWith qa (.function_has_shape P lvl e1 f ts a) =
-      O.rhsWith qa (.function_has_shape P lvl e2 g us b) := by
+    O.rhsWith qa (.function_has_shape P e1 f ts a) =
+      O.rhsWith qa (.function_has_shape P e2 g us b) := by
   obtain ⟨tys, v1, v2, rho, ps, rfl, rfl, hm⟩ := h
   simp only [pair_type] at hm
   obtain ⟨_, _, h1, h2, -⟩ := join_some hm
@@ -1158,10 +1158,10 @@ theorem rhs_function_has_shape {P : Program} {e1 e2 : Env} {f g : Value} {ts us 
   refine forall_congr' fun vs => ?_
   have hs := qe_eq hqa (.have_shapes (P := P) lvl (values_refl' vs) ⟨tys, v1, v2, rho, _, rfl, rfl, h1⟩)
   rw [hs]
-  have := ok_forall_iff (p := fun r => qa (.have_shapes P lvl (.Env tys v2) vs us) = false ∨
-      qa (.has_shape P lvl (.Env tys v1) r a) = true)
-    (p' := fun r => qa (.have_shapes P lvl (.Env tys v2) vs us) = false ∨
-      qa (.has_shape P lvl (.Env tys v2) r b) = true)
+  have := ok_forall_iff (p := fun r => qa (.have_shapes P (.Env tys v2) vs us) = false ∨
+      qa (.has_shape P (.Env tys v1) r a) = true)
+    (p' := fun r => qa (.have_shapes P (.Env tys v2) vs us) = false ∨
+      qa (.has_shape P (.Env tys v2) r b) = true)
     (fun n => apply_rr' hR hqa (P := P) (gd := true) hf (values_refl' vs) n)
     (fun r r' hr => by rw [qe_eq hqa (.has_shape hr ⟨tys, v1, v2, rho, _, rfl, rfl, h2⟩)])
   simpa only [not_or_iff_imp] using this
@@ -1169,8 +1169,8 @@ theorem rhs_function_has_shape {P : Program} {e1 e2 : Env} {f g : Value} {ts us 
 theorem rhs_function_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {f g : Value}
     {ts us : List Ty} {a b : Ty} (hf : EV f g)
     (h : EnvM (fun rho => pair_type rho (.FunctionType ts a) (.FunctionType us b)) e1 e2) :
-    O.rhsWith qa (.function_has_type P lvl e1 f ts a) =
-      O.rhsWith qa (.function_has_type P lvl e2 g us b) := by
+    O.rhsWith qa (.function_has_type P e1 f ts a) =
+      O.rhsWith qa (.function_has_type P e2 g us b) := by
   have h0 := h
   obtain ⟨tys, v1, v2, rho, rfl, rfl, hG⟩ := h
   simp only [pair_type] at hG
@@ -1196,7 +1196,7 @@ theorem rhs_function_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {f 
 theorem rhs_pi_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {f g : Value}
     {ps1 ps2 : List Param} {a b : Ty} (hf : EV f g)
     (h : EnvM (fun rho => pair_type rho (.PiType ps1 a) (.PiType ps2 b)) e1 e2) :
-    O.rhsWith qa (.pi_has_type P lvl e1 f ps1 a) = O.rhsWith qa (.pi_has_type P lvl e2 g ps2 b) := by
+    O.rhsWith qa (.pi_has_type P e1 f ps1 a) = O.rhsWith qa (.pi_has_type P e2 g ps2 b) := by
   have h0 := h
   obtain ⟨tys, v1, v2, rho, rfl, rfl, hG⟩ := h
   simp only [pair_type] at hG
@@ -1229,8 +1229,8 @@ theorem rhs_pi_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {f g : Va
 
 theorem rhs_function_terminates {P : Program} {e1 e2 : Env} {f g : Value} {ts us : List Ty}
     (hf : EV f g) (h : EnvM (fun rho => pair_types rho ts us) e1 e2) :
-    O.rhsWith qa (.function_terminates P lvl e1 f ts) =
-      O.rhsWith qa (.function_terminates P lvl e2 g us) := by
+    O.rhsWith qa (.function_terminates P e1 f ts) =
+      O.rhsWith qa (.function_terminates P e2 g us) := by
   obtain ⟨n, cs, ss, fs, eq, ft⟩ := P
   cases ft
   · rfl
@@ -1242,7 +1242,7 @@ theorem rhs_function_terminates {P : Program} {e1 e2 : Env} {f g : Value} {ts us
 
 theorem rhs_pi_terminates {P : Program} {e1 e2 : Env} {f g : Value} {ps qs : List Param}
     (hf : EV f g) (h : EnvM (fun rho => pair_params rho ps qs) e1 e2) :
-    O.rhsWith qa (.pi_terminates P lvl e1 f ps) = O.rhsWith qa (.pi_terminates P lvl e2 g qs) := by
+    O.rhsWith qa (.pi_terminates P e1 f ps) = O.rhsWith qa (.pi_terminates P e2 g qs) := by
   obtain ⟨n, cs, ss, fs, eq, ft⟩ := P
   cases ft
   · rfl
@@ -1336,12 +1336,12 @@ theorem ext_subset_eq {P : Program} {ys ys' : List Value} (hy : EVs ys ys') :
 
 omit hR hqa in
 theorem prop_holds_default {P : Program} {e : Env} {t : Expr} (h : pk t = 0) :
-    O.rhsWith qa (.prop_holds P lvl e t) = false := by
+    O.rhsWith qa (.prop_holds P e t) = false := by
   cases t <;> (try simp [pk] at h) <;> rfl
 
 omit hR hqa in
 theorem prop_fails_default {P : Program} {e : Env} {t : Expr} (h : pk t = 0) :
-    O.rhsWith qa (.prop_fails P lvl e t) = false := by
+    O.rhsWith qa (.prop_fails P e t) = false := by
   cases t <;> (try simp [pk] at h) <;> rfl
 
 omit hR hqa in
@@ -1386,7 +1386,7 @@ theorem pk_of_ev {t u : Expr} {e1 e2 : Env} (h : EV (.PropV t e1) (.PropV u e2))
 
 theorem rhs_prop_holds {P : Program} {e1 e2 : Env} {t u : Expr}
     (h : EV (.PropV t e1) (.PropV u e2)) :
-    O.rhsWith qa (.prop_holds P lvl e1 t) = O.rhsWith qa (.prop_holds P lvl e2 u) := by
+    O.rhsWith qa (.prop_holds P e1 t) = O.rhsWith qa (.prop_holds P e2 u) := by
   have hpk := pk_of_ev h
   by_cases h0 : pk t = 0
   · rw [prop_holds_default h0, prop_holds_default (hpk ▸ h0)]
@@ -1480,7 +1480,7 @@ theorem rhs_prop_holds {P : Program} {e1 e2 : Env} {t u : Expr}
 
 theorem rhs_prop_fails {P : Program} {e1 e2 : Env} {t u : Expr}
     (h : EV (.PropV t e1) (.PropV u e2)) :
-    O.rhsWith qa (.prop_fails P lvl e1 t) = O.rhsWith qa (.prop_fails P lvl e2 u) := by
+    O.rhsWith qa (.prop_fails P e1 t) = O.rhsWith qa (.prop_fails P e2 u) := by
   have hpk := pk_of_ev h
   by_cases h0 : pk t = 0
   · rw [prop_fails_default h0, prop_fails_default (hpk ▸ h0)]
@@ -1567,7 +1567,7 @@ theorem rhs_prop_fails {P : Program} {e1 e2 : Env} {t u : Expr}
 omit hR in
 theorem rhs_assumption_holds {P : Program} {e1 e2 : Env} {p q : Expr}
     (h : EV (.PropV p e1) (.PropV q e2)) :
-    O.rhsWith qa (.assumption_holds P lvl e1 p) = O.rhsWith qa (.assumption_holds P lvl e2 q) := by
+    O.rhsWith qa (.assumption_holds P e1 p) = O.rhsWith qa (.assumption_holds P e2 q) := by
   have hc := equiv_chain_class h
   simp only [Oracle.rhsWith, decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq]
   constructor
@@ -1581,7 +1581,7 @@ theorem rhs_assumption_holds {P : Program} {e1 e2 : Env} {p q : Expr}
 omit hR in
 theorem rhs_assumption_fails {P : Program} {e1 e2 : Env} {p q : Expr}
     (h : EV (.PropV p e1) (.PropV q e2)) :
-    O.rhsWith qa (.assumption_fails P lvl e1 p) = O.rhsWith qa (.assumption_fails P lvl e2 q) := by
+    O.rhsWith qa (.assumption_fails P e1 p) = O.rhsWith qa (.assumption_fails P e2 q) := by
   have hc := equiv_chain_class h
   simp only [Oracle.rhsWith, decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq]
   constructor
@@ -1602,7 +1602,7 @@ theorem all_ext_eq {P : Program} : ∀ (xs xs' ys ys' : List Value), EVs xs xs' 
     change equiv_values _ _ = true at hx hy
     simp only [values_cons, Bool.and_eq_true] at hx hy
     simp only [all_ext_equal_with]
-    rw [qe_eq hqa (.ext_equal hx.1 lvl hy.1), all_ext_eq xs xs' ys ys' hx.2 hy.2]
+    rw [qe_eq hqa (.ext_equal hx.1 hy.1), all_ext_eq xs xs' ys ys' hx.2 hy.2]
   | [], _ :: _, _, _, hx, _ => by change equiv_values _ _ = true at hx; simp at hx
   | _ :: _, [], _, _, hx, _ => by change equiv_values _ _ = true at hx; simp at hx
   | _, _, [], _ :: _, _, hy => by change equiv_values _ _ = true at hy; simp at hy
@@ -1610,7 +1610,7 @@ theorem all_ext_eq {P : Program} : ∀ (xs xs' ys ys' : List Value), EVs xs xs' 
 
 theorem rhs_ext_equal (hO : O.SoundRest) {P : Program} {a a' b b' : Value} (ha : EV a a')
     (hb : EV b b') :
-    O.rhsWith qa (.ext_equal P lvl a b) = O.rhsWith qa (.ext_equal P lvl a' b') := by
+    O.rhsWith qa (.ext_equal P a b) = O.rhsWith qa (.ext_equal P a' b') := by
   have hve : ∀ n, O.value_eq P n a b = O.value_eq P n a' b' := fun n => value_eq_eq hR ha hb
   revert hve
   apply eqv_elim _ _ ha <;> intros <;> rename_i hve <;> simp only [Oracle.rhsWith]

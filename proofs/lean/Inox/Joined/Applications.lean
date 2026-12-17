@@ -5912,7 +5912,7 @@ theorem ftruth_propNot_true {G : Graph} {O : Oracle} {P : Program} {n : Int} {en
     {a : Expr} (h : ftruth G O P lvl n env (.PropNot a) = .Ok true) :
     ftruth G O P lvl n env a = .Ok false := by
   rw [ftruthA] at h
-  cases hb : ftruthA (asmC G O P lvl) G O P lvl n env a with
+  cases hb : ftruthA (asmC G O P) G O P lvl n env a with
   | Ok b => rw [hb] at h; cases b <;> simp_all
   | Stuck => rw [hb] at h; cases h
   | OutOfFuel => rw [hb] at h; cases h
@@ -8681,7 +8681,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) e e' k = true ∨
           fkX R L (dataOf r) (sigsR r)
             (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) e e' k = true) → ∀ v,
-          fevalA (asmC noGraph O R.program lvl) noGraph O R.program lvl (max f0 0) (Env.Env [] bs) e =
+          fevalA (asmC noGraph O R.program) noGraph O R.program lvl (max f0 0) (Env.Env [] bs) e =
             .Ok v →
           ∃ v', RelK O R.program (kindTys R L) k v v' ∧ ∃ N : Int, ∀ m, N ≤ m →
             feval (appGraph cd O R L (codes cd)) O (linkProgram R r L0) lvl m (Env.Env [] bs') e' =
@@ -8801,7 +8801,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       have hB : ∀ e e', holdsCheck (L.sig R) R.sorted (qdOf R r L)
             (if dataLinkCheck R L (linkProgram R r L0) L.sortPairs = true then L.sortPairs else [])
             (L.ctx R) (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 e (lamSub L e') = true →
-          ftruthA (asmC noGraph O R.program lvl) noGraph O R.program lvl (max f0 0) (Env.Env [] bs) e =
+          ftruthA (asmC noGraph O R.program) noGraph O R.program lvl (max f0 0) (Env.Env [] bs) e =
             .Ok true →
           ∃ N : Int, ∀ m, N ≤ m →
             feval (appGraph cd O R L (codes cd)) O (linkProgram R r L0) lvl m (Env.Env [] bs') e' =
@@ -8833,7 +8833,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       have hHF : ∀ e e', (R.extEq && (Link.exs R).any (Inox.Lowered.exprEq 1000 e) &&
             falseQ (L.sig R) R L (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (L.wg R) (L.ω ++ L.ωg) 1000 (L.ctx R) [] e e' &&
             (L.gkeys R).all fun (y, _) => !occurs_free y e') = true →
-          ftruthA (asmC noGraph O R.program lvl) noGraph O R.program lvl (max f0 0) (Env.Env [] bs) e =
+          ftruthA (asmC noGraph O R.program) noGraph O R.program lvl (max f0 0) (Env.Env [] bs) e =
             .Ok false →
           ∃ N, ∀ m, N ≤ m → NF O (appGraph cd O R L (codes cd)) (linkProgram R r L0) (dataOf r)
             (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs') m e' := by
@@ -8843,12 +8843,12 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         have hE : IsExt R.program := by simp [IsExt, InputRead.program, hx]
         -- the operands of extensional equalities outside quantifiers
         have hL0 : ∀ e e' k, fkA R L (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) e e' k = true → ∀ v,
-            fevalA (asmC noGraph O R.program lvl) noGraph O R.program lvl 0 (Env.Env [] bs) e = .Ok v →
+            fevalA (asmC noGraph O R.program) noGraph O R.program lvl 0 (Env.Env [] bs) e = .Ok v →
             ∃ v', RelK O R.program (kindTys R L) k v v' ∧ ∃ N : Int, ∀ m, N ≤ m →
               feval (appGraph cd O R L (codes cd)) O (linkProgram R r L0) lvl m (Env.Env [] bs') e' = .Ok v' := by
           intro e e' k hk v hv
           refine hL e e' k (.inl (by simp [fkX, hx, hk])) v ?_
-          rw [fevalA_outside (A' := asmC noGraph O R.program lvl) (G' := noGraph) (O' := O)
+          rw [fevalA_outside (A' := asmC noGraph O R.program) (G' := noGraph) (O' := O)
             (P' := R.program) (f' := 0) (X := []) (vars0 := bs) (fun _ _ => rfl)
             (fun x hx => by cases hx) (fkA_shape hk)]
           exact hv
@@ -8930,7 +8930,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
               · cases hs
               · obtain ⟨⟨_, _, hfs⟩ | ⟨_, _, hfs⟩, -⟩ := hwv <;> cases hfs
         have hL0G : ∀ e e' k, fkA R L (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) e e' k = true → ∀ v,
-            fevalA (asmC noGraph O R.program lvl) noGraph O R.program lvl 0 (Env.Env [] bs) e = .Ok v →
+            fevalA (asmC noGraph O R.program) noGraph O R.program lvl 0 (Env.Env [] bs) e = .Ok v →
             ∃ v', RelK O R.program (kindTys R L) k v v' ∧ ∃ N : Int, ∀ m, N ≤ m →
               feval (appGraph cd O R L (codes cd)) O (linkProgram R r L0) lvl m (Env.Env [] (bs' ++ gb)) e' = .Ok v' := by
           intro e e' k hk v hv

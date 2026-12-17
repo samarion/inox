@@ -56,17 +56,17 @@ open Classical
 calls of `f` to the values `vs`. -/
 abbrev Graph := Id → Option (List Value → Result Value)
 
-/-- A truth assignment says of some quantifiers, of an environment, parameters and a body, whether
-they hold. -/
-abbrev Asm := Env → List Param → Expr → Option Bool
+/-- A truth assignment says of some quantifiers, at a level, of an environment, parameters and a
+body, whether they hold. -/
+abbrev Asm := Int → Env → List Param → Expr → Option Bool
 
 /-- An assignment says what another one does, where that one says something. -/
-def Asm.Le (A A' : Asm) : Prop := ∀ env ps b r, A env ps b = some r → A' env ps b = some r
+def Asm.Le (A A' : Asm) : Prop := ∀ l env ps b r, A l env ps b = some r → A' l env ps b = some r
 
-theorem Asm.Le.refl (A : Asm) : A.Le A := fun _ _ _ _ h => h
+theorem Asm.Le.refl (A : Asm) : A.Le A := fun _ _ _ _ _ h => h
 
 theorem Asm.Le.trans {A B C : Asm} (h : A.Le B) (h' : B.Le C) : A.Le C :=
-  fun _ _ _ _ e => h' _ _ _ _ (h _ _ _ _ e)
+  fun _ _ _ _ _ e => h' _ _ _ _ _ (h _ _ _ _ _ e)
 
 mutual
 /-- The oracle's answers to `ext_equal` of `a` and each element of `xs` are determined. -/
@@ -143,14 +143,17 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (lvl : Int) (fuel : 
   | (Expr.ExtElementOfSet _ _) => (Result.Ok (Value.PropV e (capture env e)))
   | (Expr.ExtSubsetOf _ _) => (Result.Ok (Value.PropV e (capture env e)))
   | (Expr.PropAssume pred body) =>
-    (match (ftruthA A G O P lvl fuel env pred) with
+    (if _h : lvl ≤ (0 : Int) then
+      Result.OutOfFuel
+    else
+    (match (ftruthA A G O P (lvl - 1) fuel env pred) with
     | Result.Ok b =>
       (if _h : b = true then
         (fevalA A G O P lvl fuel env body)
       else
         Result.Stuck)
     | Result.Stuck => Result.Stuck
-    | Result.OutOfFuel => Result.OutOfFuel)
+    | Result.OutOfFuel => Result.OutOfFuel))
   | (Expr.UninterpretedCall f tps args) =>
     (match (feval_listA A G O P lvl fuel env args) with
     | Result.Ok vs =>
@@ -1358,7 +1361,7 @@ elements are determined (`ExtSubDet`). -/
 def ftruthA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (lvl : Int) (fuel : Int) (env : Env) (e : Expr) : Result Bool :=
   match e with
   | (Expr.Forall params body) =>
-    (match A env params body with
+    (match A lvl env params body with
     | Option.some r => Result.Ok r
     | Option.none => Result.OutOfFuel)
   | (Expr.PropAnd es) => (ftruth_allA A G O P lvl fuel env es)
@@ -1506,10 +1509,10 @@ def finstanceA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (lvl : Int) (fue
 /-! ## The truth of quantifiers -/
 
 /-- The depths of the truth of quantifiers: at `node g`, the instance at `vs` of the quantifier
-`env`, `ps`, `b` is evaluated with the truth at the depth `g env ps b vs`. -/
+`env`, `ps`, `b` at the level `lvl` is evaluated with the truth at the depth `g lvl env ps b vs`. -/
 inductive Depth : Type where
   | zero : Depth
-  | node (g : Env → List Param → Expr → List Value → Depth) : Depth
+  | node (g : Int → Env → List Param → Expr → List Value → Depth) : Depth
 
 /-- The truth of quantifiers at a depth: none at `zero`, and at `node g`, a quantifier is false
 when an instance at values that are determined (by answers that answer equivalent questions
@@ -1519,55 +1522,55 @@ true when the instances at all values that aren't so determined to be of other t
 when its body holds whatever the answers of the questions of types that its definitions leave
 open. The instances are evaluated in the environment that the quantifier captures, and the types
 of its parameters in the one that they capture. -/
-def asmD (G : Graph) (O : Oracle) (P : Program) (lvl : Int) : Depth → Asm
-  | .zero => fun _ _ _ => none
-  | .node g => fun env0 ps b =>
+def asmD (G : Graph) (O : Oracle) (P : Program) : Depth → Asm
+  | .zero => fun _ _ _ _ => none
+  | .node g => fun lvl env0 ps b =>
     let env := capture env0 (.Forall ps b)
     let penv := capture env0 (.Forall ps (.BooleanLiteral true))
     if ∃ vs, O.WFC (.params_have_types P lvl penv vs ps) ∧ O.params_have_types P lvl penv vs ps = true ∧
-        ∃ m, ftinstanceA (asmD G O P lvl (g env ps b vs)) G O P lvl m env ps vs b = .Ok false then
+        ∃ m, ftinstanceA (asmD G O P (g lvl env ps b vs)) G O P lvl m env ps vs b = .Ok false then
       some false
     else if ∀ vs, (O.WFC (.params_have_types P lvl penv vs ps) → O.params_have_types P lvl penv vs ps = true) →
-        ∃ m, ftinstanceA (asmD G O P lvl (g env ps b vs)) G O P lvl m env ps vs b = .Ok true then
+        ∃ m, ftinstanceA (asmD G O P (g lvl env ps b vs)) G O P lvl m env ps vs b = .Ok true then
       some true
     else none
 
 /-- A depth at which the truth of a quantifier is what it is at any depth that gives it one. -/
-def dstar (G : Graph) (O : Oracle) (P : Program) (lvl : Int) : Depth :=
-  .node fun env ps b vs =>
-    if h : ∃ d, asmD G O P lvl d env ps b ≠ none then
+def dstar (G : Graph) (O : Oracle) (P : Program) : Depth :=
+  .node fun lvl env ps b vs =>
+    if h : ∃ d, asmD G O P d lvl env ps b ≠ none then
       match choose h with
-      | .node g => g env ps b vs
+      | .node g => g lvl env ps b vs
       | .zero => .zero
     else .zero
 
 /-- The truth of quantifiers. -/
-def asmC (G : Graph) (O : Oracle) (P : Program) (lvl : Int) : Asm := asmD G O P lvl (dstar G O P lvl)
+def asmC (G : Graph) (O : Oracle) (P : Program) : Asm := asmD G O P (dstar G O P)
 
 end
 
 end Inox.Semantics
 
 namespace Inox.Semantics
-notation:max "feval_bag_entries " G:max O:max P:max L:max => feval_bag_entriesA (asmC G O P L) G O P L
-notation:max "feval_map_entries " G:max O:max P:max L:max => feval_map_entriesA (asmC G O P L) G O P L
-notation:max "feval_string " G:max O:max P:max L:max => feval_stringA (asmC G O P L) G O P L
-notation:max "feval_list " G:max O:max P:max L:max => feval_listA (asmC G O P L) G O P L
-notation:max "feval_bool " G:max O:max P:max L:max => feval_boolA (asmC G O P L) G O P L
-notation:max "feval_int " G:max O:max P:max L:max => feval_intA (asmC G O P L) G O P L
-notation:max "feval_and " G:max O:max P:max L:max => feval_andA (asmC G O P L) G O P L
-notation:max "feval_or " G:max O:max P:max L:max => feval_orA (asmC G O P L) G O P L
-notation:max "feval_rm " G:max O:max P:max L:max => feval_rmA (asmC G O P L) G O P L
-notation:max "feval_set " G:max O:max P:max L:max => feval_setA (asmC G O P L) G O P L
-notation:max "feval_bag " G:max O:max P:max L:max => feval_bagA (asmC G O P L) G O P L
-notation:max "fconstruct " G:max O:max P:max L:max => fconstructA (asmC G O P L) G O P L
-notation:max "fapply " G:max O:max P:max L:max => fapplyA (asmC G O P L) G O P L
-notation:max "fcall " G:max O:max P:max L:max => fcallA (asmC G O P L) G O P L
-notation:max "feval " G:max O:max P:max L:max => fevalA (asmC G O P L) G O P L
-notation:max "finstance " G:max O:max P:max L:max => finstanceA (asmC G O P L) G O P L
-notation:max "ftruth " G:max O:max P:max L:max => ftruthA (asmC G O P L) G O P L
-notation:max "ftruth_all " G:max O:max P:max L:max => ftruth_allA (asmC G O P L) G O P L
-notation:max "ftruth_any " G:max O:max P:max L:max => ftruth_anyA (asmC G O P L) G O P L
-notation:max "ftinstance " G:max O:max P:max L:max => ftinstanceA (asmC G O P L) G O P L
+notation:max "feval_bag_entries " G:max O:max P:max L:max => feval_bag_entriesA (asmC G O P) G O P L
+notation:max "feval_map_entries " G:max O:max P:max L:max => feval_map_entriesA (asmC G O P) G O P L
+notation:max "feval_string " G:max O:max P:max L:max => feval_stringA (asmC G O P) G O P L
+notation:max "feval_list " G:max O:max P:max L:max => feval_listA (asmC G O P) G O P L
+notation:max "feval_bool " G:max O:max P:max L:max => feval_boolA (asmC G O P) G O P L
+notation:max "feval_int " G:max O:max P:max L:max => feval_intA (asmC G O P) G O P L
+notation:max "feval_and " G:max O:max P:max L:max => feval_andA (asmC G O P) G O P L
+notation:max "feval_or " G:max O:max P:max L:max => feval_orA (asmC G O P) G O P L
+notation:max "feval_rm " G:max O:max P:max L:max => feval_rmA (asmC G O P) G O P L
+notation:max "feval_set " G:max O:max P:max L:max => feval_setA (asmC G O P) G O P L
+notation:max "feval_bag " G:max O:max P:max L:max => feval_bagA (asmC G O P) G O P L
+notation:max "fconstruct " G:max O:max P:max L:max => fconstructA (asmC G O P) G O P L
+notation:max "fapply " G:max O:max P:max L:max => fapplyA (asmC G O P) G O P L
+notation:max "fcall " G:max O:max P:max L:max => fcallA (asmC G O P) G O P L
+notation:max "feval " G:max O:max P:max L:max => fevalA (asmC G O P) G O P L
+notation:max "finstance " G:max O:max P:max L:max => finstanceA (asmC G O P) G O P L
+notation:max "ftruth " G:max O:max P:max L:max => ftruthA (asmC G O P) G O P L
+notation:max "ftruth_all " G:max O:max P:max L:max => ftruth_allA (asmC G O P) G O P L
+notation:max "ftruth_any " G:max O:max P:max L:max => ftruth_anyA (asmC G O P) G O P L
+notation:max "ftinstance " G:max O:max P:max L:max => ftinstanceA (asmC G O P) G O P L
 
 end Inox.Semantics

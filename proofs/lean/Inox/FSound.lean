@@ -24,19 +24,19 @@ theorem Sub.stuck {α : Type} (r : Result α) : Sub .Stuck r := fun _ h => nomat
 
 theorem Sub.oof {α : Type} (r : Result α) : Sub .OutOfFuel r := fun _ h => nomatch h
 
-/-- The answers `qa` say that a proposition holds at the level below where `ftruthA A` says it
-does: guarded evaluation with these answers at a level goes through the assumptions that `fevalA A`
-at that level goes through. -/
+/-- The answers `qa` say that a proposition holds at a level where `ftruthA A` says it does there:
+guarded evaluation with these answers goes through the assumptions that `fevalA A` goes through,
+both reading them at the level below their own. -/
 def GuardOk (A : Asm) (O : Oracle) (qa : Question → Bool) (P : Program) : Prop :=
   ∀ lvl m env p, ftruthA A noGraph O P lvl m env p = .Ok true →
-    qa (.assumption_holds P (lvl - 1) (capture env p) p) = true
+    qa (.assumption_holds P lvl (capture env p) p) = true
 
 /-- `GuardOk` for the propositions that an evaluation with fuel `n` of an expression of size
 below `S` goes through: those below that size at that fuel, and all of them below that fuel. -/
 def GuardBelow (A : Asm) (O : Oracle) (qa : Question → Bool) (P : Program) (n : Int) (S : Nat) :
     Prop :=
   ∀ lvl m env p, ((0 < n ∧ m < n) ∨ (m = n ∧ sizeOf p < S)) → ftruthA A noGraph O P lvl m env p = .Ok true →
-    qa (.assumption_holds P (lvl - 1) (capture env p) p) = true
+    qa (.assumption_holds P lvl (capture env p) p) = true
 
 macro "sub_step " h:term : tactic => `(tactic| (split <;> rename_i heq <;> first
   | exact Sub.stuck _
@@ -220,6 +220,8 @@ theorem feval_sound_step {S : Nat} (hl : guarded g = true → guard_level g = lv
     replace ih := ih (by omega)
     cases e <;> (try simp at hs) <;> rw [fevalA, eval_with]
     case PropAssume p b =>
+      split
+      · exact Sub.oof _
       split
       · next c hc =>
         split

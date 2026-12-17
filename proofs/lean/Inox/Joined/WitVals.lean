@@ -449,7 +449,7 @@ open Classical in
 bound to `ws`. -/
 noncomputable def witArgs (O : Oracle) (P : Program) (bs : List Binding) (f g : Id)
     (ws : List Id) : List Bool :=
-  if h : ∃ cs : List Bool, cs.length = ws.length ∧ ∃ m, fevalA (asmC noGraph O P lvl) noGraph O P lvl m
+  if h : ∃ cs : List Bool, cs.length = ws.length ∧ ∃ m, fevalA (asmC noGraph O P) noGraph O P lvl m
       (.Env [] (witBinds ws cs ++ bs)) (witNe f g ws) = .Ok (.BoolV true) then h.choose
   else ws.map fun _ => false
 
@@ -461,9 +461,9 @@ theorem witArgs_length (O : Oracle) (P : Program) (bs : List Binding) (f g : Id)
   · simp
 
 theorem witArgs_spec {O : Oracle} {P : Program} {bs : List Binding} {f g : Id} {ws : List Id}
-    (h : ∃ cs : List Bool, cs.length = ws.length ∧ ∃ m, fevalA (asmC noGraph O P lvl) noGraph O P lvl m
+    (h : ∃ cs : List Bool, cs.length = ws.length ∧ ∃ m, fevalA (asmC noGraph O P) noGraph O P lvl m
       (.Env [] (witBinds ws cs ++ bs)) (witNe f g ws) = .Ok (.BoolV true)) :
-    ∃ m, fevalA (asmC noGraph O P lvl) noGraph O P lvl m
+    ∃ m, fevalA (asmC noGraph O P) noGraph O P lvl m
       (.Env [] (witBinds ws (witArgs O P bs f g ws) ++ bs)) (witNe f g ws) = .Ok (.BoolV true) := by
   unfold witArgs
   rw [dif_pos h]
@@ -773,7 +773,7 @@ theorem witArgs_true {O : Oracle} {R : InputRead} (hO : O.Sound) (hEC : O.ExtCoh
     (hrg : ∀ vs, O.have_types R.program lvl noEnv vs Ts = true → ∀ a, Has O R.program vg vs a → RT U a)
     (hne : neqIn R f g = true)
     (htf : totalIn R f ws.length = true) (htg : totalIn R g ws.length = true) :
-    ∃ m, fevalA (asmC noGraph O R.program lvl) noGraph O R.program lvl m
+    ∃ m, fevalA (asmC noGraph O R.program) noGraph O R.program lvl m
       (.Env [] (witBinds ws (witArgs O R.program bs f g ws) ++ bs)) (witNe f g ws) =
         .Ok (.BoolV true) := by
   refine witArgs_spec ?_

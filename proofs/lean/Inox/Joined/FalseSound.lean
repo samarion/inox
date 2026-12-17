@@ -336,7 +336,7 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
     feval G O Pq lvl m env' e' = .Ok v)
   -- the operands of extensional equalities outside the quantifiers
   (hL0 : ∀ e e' k, fkA R L D Sq Γq e e' k = true → ∀ v,
-    fevalA (asmC noGraph O Ps lvl) noGraph O Ps lvl 0 (.Env [] vars0) e = .Ok v →
+    fevalA (asmC noGraph O Ps) noGraph O Ps lvl 0 (.Env [] vars0) e = .Ok v →
     ∃ v', RelK O Ps (kindTys R L) k v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq lvl m env' e' = .Ok v')
   -- the lambdas that capture integers that are the values of the variables of the query
   (hLc : ∀ c ps b h as, L.lm.lookup c = some (ps, b, h) → L.la.lookup c = some as →
@@ -371,7 +371,7 @@ theorem falseQ_sound :
   | n + 1, Γ, X, vars, e, b', fuel, h0, hEo, hX, h, he, hw => by
     -- what the base check lowers
     have hFB : ∀ a a', falseB S L Γ a a' = true →
-        ftruthA (asmC noGraph O Ps lvl) noGraph O Ps lvl fuel (.Env [] vars) a = .Ok false →
+        ftruthA (asmC noGraph O Ps) noGraph O Ps lvl fuel (.Env [] vars) a = .Ok false →
         ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m a' := by
       intro a a' ha hh
       simp only [falseB, Bool.or_eq_true] at ha
@@ -421,7 +421,7 @@ theorem falseQ_sound :
       · cases h
     · -- a proposition
       have hL : ∀ a a' k, (fkQ R L D Sq Γq Γ X a a' k = true ∨ fkQ R L D Sq Γq Γ X a a' k = true) →
-          ∀ v, fevalA (asmC noGraph O Ps lvl) noGraph O Ps lvl fuel (.Env [] vars) a = .Ok v →
+          ∀ v, fevalA (asmC noGraph O Ps) noGraph O Ps lvl fuel (.Env [] vars) a = .Ok v →
           ∃ v', RelK O Ps (kindTys R L) k v v' ∧ ∃ N, ∀ m, N ≤ m →
             feval G O Pq lvl m env' a' = .Ok v' := by
         intro a a' k hk v hv
@@ -429,7 +429,7 @@ theorem falseQ_sound :
         simp only [fkQ, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true,
           Bool.not_eq_eq_eq_not, Bool.not_true] at hk
         rcases hk with (⟨hXf, hk⟩ | hk) | hk
-        · rw [fevalA_outside (A' := asmC noGraph O Ps lvl) (G' := noGraph) (O' := O) (P' := Ps)
+        · rw [fevalA_outside (A' := asmC noGraph O Ps) (G' := noGraph) (O' := O) (P' := Ps)
             (f' := 0) hX hXf (fkA_shape hk)] at hv
           exact hL0 a a' k hk v hv
         · obtain ⟨ps, b, c, h, as, rfl, rfl, rfl, hlm, hla, hcap, hfree, hTs, -⟩ := fkCap_spec hk
@@ -470,14 +470,14 @@ theorem falseQ_sound :
             simp only [fevalA] at this
             exact ⟨i, hu1, this⟩
       have hB : ∀ a a', lowersCheck S 1000 Γ a (lamSub L a') .prim = true →
-          ftruthA (asmC noGraph O Ps lvl) noGraph O Ps lvl fuel (.Env [] vars) a = .Ok true →
+          ftruthA (asmC noGraph O Ps) noGraph O Ps lvl fuel (.Env [] vars) a = .Ok true →
           ∃ N, ∀ m, N ≤ m → feval G O Pq lvl m env' a' = .Ok (.BoolV true) := by
         intro a a' ha hh
         obtain ⟨B', hB'⟩ := hLow Γ _ a (lamSub L a') fuel true h0 rfl hEo ha hh
         exact ⟨max B' 1, fun m hm => hσ _ _ _ (by omega) (hB' m (le_trans (le_max_left _ _) hm))⟩
       have hHF : ∀ a a', (falseB S L Γ a a' ||
             (wpath e).any (exprEq 1000 a) && falseQ S R L D Sq Γq cg ω n Γ X a a') = true →
-          ftruthA (asmC noGraph O Ps lvl) noGraph O Ps lvl fuel (.Env [] vars) a = .Ok false →
+          ftruthA (asmC noGraph O Ps) noGraph O Ps lvl fuel (.Env [] vars) a = .Ok false →
           ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m a' := by
         intro a a' ha hh
         simp only [Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true] at ha

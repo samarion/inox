@@ -1576,16 +1576,16 @@ theorem chainCheck_eval {S : LSig} {Γ : Id → Option (Expr × LK)} {W : Id →
         (uwctx Γ W ((y, k) :: ω) [.Param y .IntegerType]) as p g = true →
       (∀ a ∈ as, ∃ fa, feval noGraph O Ps lvl fa
         (Env.Env tys (Binding.Binding y (.IntV i) :: vars0)) a = .Ok (.BoolV true)) →
-      ∃ c N, (∀ f, N ≤ f → feval_boolA (asmC G O P lvl) G O P lvl f env' g = .Ok c) ∧
+      ∃ c N, (∀ f, N ≤ f → feval_boolA (asmC G O P) G O P lvl f env' g = .Ok c) ∧
         (c = true → ∃ fu, feval noGraph O Ps lvl fu
           (Env.Env tys (Binding.Binding y (.IntV i) :: vars0)) p = .Ok (.BoolV true))) :
     ∀ (pre : List (Id × Expr)) (pg : List Expr) (zs : List ((Id × Expr) × Expr)),
       chainCheck S Γ W ω k pre pg zs = true →
       (∀ a ∈ pre, ∃ fu, feval noGraph O Ps lvl fu
         (Env.Env tys (Binding.Binding a.1 (.IntV i) :: vars0)) a.2 = .Ok (.BoolV true)) →
-      (∀ g ∈ pg, ∃ N, ∀ f, N ≤ f → feval_boolA (asmC G O P lvl) G O P lvl f env' g = .Ok true) →
+      (∀ g ∈ pg, ∃ N, ∀ f, N ≤ f → feval_boolA (asmC G O P) G O P lvl f env' g = .Ok true) →
       ∃ c N, (∀ f, N ≤ f →
-          feval_andA (asmC G O P lvl) G O P lvl f env' (zs.map Prod.snd) = .Ok (.BoolV c)) ∧
+          feval_andA (asmC G O P) G O P lvl f env' (zs.map Prod.snd) = .Ok (.BoolV c)) ∧
         (c = true → ∀ a ∈ zs, ∃ fu, feval noGraph O Ps lvl fu
           (Env.Env tys (Binding.Binding a.1.1 (.IntV i) :: vars0)) a.1.2 = .Ok (.BoolV true))
   | _, _, [], _, _, _ => ⟨true, 0, fun f _ => by simp [feval_andA], by simp⟩
@@ -2242,7 +2242,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
                 (uwctx Γ S.wraps ((y, k) :: ω) [.Param y .IntegerType]) as p gy = true →
               (∀ a ∈ as, ∃ fa, feval noGraph O Ps lvl fa
                 (Env.Env tys (Binding.Binding y (.IntV i) :: vars0)) a = .Ok (.BoolV true)) →
-              ∃ c N, (∀ f, N ≤ f → feval_boolA (asmC G O P lvl) G O P lvl f env' gy = .Ok c) ∧
+              ∃ c N, (∀ f, N ≤ f → feval_boolA (asmC G O P) G O P lvl f env' gy = .Ok c) ∧
                 (c = true → ∃ fu, feval noGraph O Ps lvl fu
                   (Env.Env tys (Binding.Binding y (.IntV i) :: vars0)) p = .Ok (.BoolV true)) := by
             intro y p gy as hgc has
@@ -2282,7 +2282,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           have hfst : (rs.zip (chainGuards rs g)).map Prod.fst = rs :=
             List.map_fst_zip (by omega)
           rw [hsnd] at hand
-          have hg1 : ∀ f, N1 ≤ f → feval_boolA (asmC G O P lvl) G O P lvl f env' g = .Ok c := by
+          have hg1 : ∀ f, N1 ≤ f → feval_boolA (asmC G O P) G O P lvl f env' g = .Ok c := by
             intro f hf
             have ha := hand f hf
             by_cases h1 : rs.length = 1
@@ -2450,7 +2450,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           obtain ⟨tys, vars0⟩ := env
           -- each predicate is lowered to a guard of the same value
           have hgs : ∀ a ∈ parts.zip (chainGuards parts g), ∃ c N,
-              (∀ f, N ≤ f → feval_boolA (asmC G O P lvl) G O P lvl f env' a.2 = .Ok c) ∧
+              (∀ f, N ≤ f → feval_boolA (asmC G O P) G O P lvl f env' a.2 = .Ok c) ∧
               (c = true → O.DetC QEquiv.SQ (.holds Ps lvl (bindsEnv (Env.Env tys vars0) vs a.1.1) a.1.2)
                 true) := by
             rintro ⟨⟨bnd, p⟩, gy⟩ ha

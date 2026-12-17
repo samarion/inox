@@ -397,7 +397,7 @@ theorem foldEval_eval {O : Oracle} {P : Program} (hO : O.Sound) {fuel : Int} {en
 
 theorem foldAnd_eval {O : Oracle} {P : Program} (hO : O.Sound) {fuel : Int} {env : Env} :
     ∀ n es {b : Bool}, foldAnd n es = some b →
-      feval_andA (asmC noGraph O P lvl) noGraph O P lvl fuel env es = .Ok (.BoolV b)
+      feval_andA (asmC noGraph O P) noGraph O P lvl fuel env es = .Ok (.BoolV b)
   | _, [], _, h => by simp [foldAnd] at h; subst h; simp [feval_andA]
   | n, e :: es, b, h => by
     unfold foldAnd at h
@@ -414,7 +414,7 @@ theorem foldAnd_eval {O : Oracle} {P : Program} (hO : O.Sound) {fuel : Int} {env
 
 theorem foldOr_eval {O : Oracle} {P : Program} (hO : O.Sound) {fuel : Int} {env : Env} :
     ∀ n es {b : Bool}, foldOr n es = some b →
-      feval_orA (asmC noGraph O P lvl) noGraph O P lvl fuel env es = .Ok (.BoolV b)
+      feval_orA (asmC noGraph O P) noGraph O P lvl fuel env es = .Ok (.BoolV b)
   | _, [], _, h => by simp [foldOr] at h; subst h; simp [feval_orA]
   | n, e :: es, b, h => by
     unfold foldOr at h

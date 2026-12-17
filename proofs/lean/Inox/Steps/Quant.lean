@@ -288,7 +288,7 @@ theorem allA_rel {m m' : Int} {E E' : Env} : ∀ {es es' : List Expr},
     exact h
   | a :: es, a' :: es', .cons ha hes, r, h => by
     rw [ftruth_allA] at h ⊢
-    cases hv : ftruthA (asmC noGraph O P lvl) noGraph O P lvl m E a with
+    cases hv : ftruthA (asmC noGraph O P) noGraph O P lvl m E a with
     | Ok b =>
       have hb' := ha b hv
       cases b with
@@ -306,7 +306,7 @@ theorem anyA_rel {m m' : Int} {E E' : Env} : ∀ {es es' : List Expr},
     exact h
   | a :: es, a' :: es', .cons ha hes, r, h => by
     rw [ftruth_anyA] at h ⊢
-    cases hv : ftruthA (asmC noGraph O P lvl) noGraph O P lvl m E a with
+    cases hv : ftruthA (asmC noGraph O P) noGraph O P lvl m E a with
     | Ok b =>
       have hb' := ha b hv
       cases b with
@@ -320,7 +320,7 @@ theorem allA_true_mem {m : Int} {E : Env} : ∀ {es : List Expr},
   | [], _, _, hm => by simp at hm
   | e :: es, h, a, hm => by
     rw [ftruth_allA] at h
-    cases hv : ftruthA (asmC noGraph O P lvl) noGraph O P lvl m E e with
+    cases hv : ftruthA (asmC noGraph O P) noGraph O P lvl m E e with
     | Ok b =>
       cases b with
       | true =>
@@ -337,7 +337,7 @@ theorem anyA_false_mem {m : Int} {E : Env} : ∀ {es : List Expr},
   | [], _, _, hm => by simp at hm
   | e :: es, h, a, hm => by
     rw [ftruth_anyA] at h
-    cases hv : ftruthA (asmC noGraph O P lvl) noGraph O P lvl m E e with
+    cases hv : ftruthA (asmC noGraph O P) noGraph O P lvl m E e with
     | Ok b =>
       cases b with
       | false =>
@@ -355,7 +355,7 @@ theorem anyA_init {m : Int} {E : Env} : ∀ {pre : List Expr} {q : Expr},
       ftruth noGraph O P lvl m E q ≠ .Ok true → ftruth_any noGraph O P lvl m E pre = .Ok true
   | [], q, h, hq => by
     rw [List.nil_append, ftruth_anyA] at h
-    cases hv : ftruthA (asmC noGraph O P lvl) noGraph O P lvl m E q with
+    cases hv : ftruthA (asmC noGraph O P) noGraph O P lvl m E q with
     | Ok b =>
       cases b with
       | true => exact absurd hv hq
@@ -365,7 +365,7 @@ theorem anyA_init {m : Int} {E : Env} : ∀ {pre : List Expr} {q : Expr},
   | e :: pre, q, h, hq => by
     rw [List.cons_append, ftruth_anyA] at h
     rw [ftruth_anyA]
-    cases hv : ftruthA (asmC noGraph O P lvl) noGraph O P lvl m E e with
+    cases hv : ftruthA (asmC noGraph O P) noGraph O P lvl m E e with
     | Ok b =>
       cases b with
       | true => simp
@@ -379,7 +379,7 @@ theorem anyA_append_true {m : Int} {E : Env} : ∀ {pre : List Expr} (post : Lis
   | e :: pre, post, h => by
     rw [ftruth_anyA] at h
     rw [List.cons_append, ftruth_anyA]
-    cases hv : ftruthA (asmC noGraph O P lvl) noGraph O P lvl m E e with
+    cases hv : ftruthA (asmC noGraph O P) noGraph O P lvl m E e with
     | Ok b =>
       cases b with
       | true => simp

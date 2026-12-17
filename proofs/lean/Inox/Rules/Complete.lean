@@ -2050,7 +2050,7 @@ theorem no_agreeing_model_of_rulesCompleteWith (sound : LogosSound) (hO : O.Soun
     (hapart : apart D S Γ r = true) (hinc : intendedCheck r = true)
     (hD : D = dataOf r) (hS' : S = sigsR r)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, fevalA (asmC G O P lvl) G O P lvl n env q = .Ok v)
+      ∃ n v, fevalA (asmC G O P) G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
@@ -2062,7 +2062,7 @@ theorem no_agreeing_model_of_rulesCompleteWith (sound : LogosSound) (hO : O.Soun
     {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hPeq : P = programWithR D [] eqs extra fe)
     (hqev : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧
-      ∃ n v, fevalA (asmC G O P lvl) G O P lvl n env q = .Ok v)
+      ∃ n v, fevalA (asmC G O P) G O P lvl n env q = .Ok v)
     {K : SmtModel → Prop} (hK : ∀ st ∈ r.fresh, KeepsConst K st.const) {X : List SmtTerm}
     (hX : ∀ M, Intended G O P D S Γ env r M → K M → Satisfies M (extend r.base r.fresh) →
       ∀ c ∈ X, __smtx_model_eval M c = .Boolean true)
@@ -2100,7 +2100,7 @@ theorem no_agreeing_model_of_rulesComplete (sound : LogosSound) (hO : O.Sound) {
     (hapart : apart D S Γ r = true) (hinc : intendedCheck r = true)
     (hD : D = dataOf r) (hS' : S = sigsR r)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, fevalA (asmC G O P lvl) G O P lvl n env q = .Ok v)
+      ∃ n v, fevalA (asmC G O P) G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
@@ -2112,7 +2112,7 @@ theorem no_agreeing_model_of_rulesComplete (sound : LogosSound) (hO : O.Sound) {
     {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hPeq : P = programWithR D [] eqs extra fe)
     (hqev : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧
-      ∃ n v, fevalA (asmC G O P lvl) G O P lvl n env q = .Ok v)
+      ∃ n v, fevalA (asmC G O P) G O P lvl n env q = .Ok v)
     {K : SmtModel → Prop} (hK : ∀ st ∈ r.fresh, KeepsConst K st.const) {X : List SmtTerm}
     (hX : ∀ M, Intended G O P D S Γ env r M → K M → Satisfies M (extend r.base r.fresh) →
       ∀ c ∈ X, __smtx_model_eval M c = .Boolean true)
@@ -2136,7 +2136,7 @@ theorem no_agreeing_model_of_rulesCompleteExt (sound : LogosSound) (hO : O.Sound
     (hapart : apart D S Γ r = true) (hinc : intendedCheck r = true)
     (hD : D = dataOf r) (hS' : S = sigsR r)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, fevalA (asmC G O P lvl) G O P lvl n env q = .Ok v)
+      ∃ n v, fevalA (asmC G O P) G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
@@ -2148,7 +2148,7 @@ theorem no_agreeing_model_of_rulesCompleteExt (sound : LogosSound) (hO : O.Sound
     {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hPeq : P = programWithR D [] eqs extra fe)
     (hqev : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧
-      ∃ n v, fevalA (asmC G O P lvl) G O P lvl n env q = .Ok v)
+      ∃ n v, fevalA (asmC G O P) G O P lvl n env q = .Ok v)
     {K : SmtModel → Prop} (hK : ∀ st ∈ r.fresh, KeepsConst K st.const) {X : List SmtTerm}
     (hX : ∀ M, Intended G O P D S Γ env r M → K M → Satisfies M (extend r.base r.fresh) →
       ∀ c ∈ X, __smtx_model_eval M c = .Boolean true)
@@ -2183,7 +2183,7 @@ theorem no_agreeing_model_of_rulesComplete0 (sound : LogosSound) (hO : O.Sound) 
     (hapart : apart D S Γ r = true) (hinc : intendedCheck r = true)
     (hD : D = dataOf r) (hS' : S = sigsR r)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, fevalA (asmC G O P lvl) G O P lvl n env q = .Ok v)
+      ∃ n v, fevalA (asmC G O P) G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
@@ -2195,7 +2195,7 @@ theorem no_agreeing_model_of_rulesComplete0 (sound : LogosSound) (hO : O.Sound) 
     {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hPeq : P = programWithR D [] eqs extra fe)
     (hqev : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧
-      ∃ n v, fevalA (asmC G O P lvl) G O P lvl n env q = .Ok v)
+      ∃ n v, fevalA (asmC G O P) G O P lvl n env q = .Ok v)
     (hfacts : FactsHoldExcept (Intended G O P D S Γ env r)
       (fun t => coveredI r t || openJunctionB r t)
       (extend r.base r.fresh) r.facts) :

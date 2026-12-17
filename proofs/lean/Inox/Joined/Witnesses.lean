@@ -2118,7 +2118,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           have hpart : ∀ (a : Id × Expr) (g' : Expr), a ∈ rs →
               (heldE S.held a.2 && lowersCheck S 1000 (wctx Γ [] [(a.1, k)] [.Param a.1 .IntegerType])
                 (stripAssumes a.2) g' .prim) = true →
-              ∃ N, ∀ f, N ≤ f → feval_boolA (asmC G O P lvl) G O P lvl f env' g' = .Ok true := by
+              ∃ N, ∀ f, N ≤ f → feval_boolA (asmC G O P) G O P lvl f env' g' = .Ok true := by
             rintro ⟨y, p⟩ g' ha hc
             simp only [Bool.and_eq_true] at hc
             obtain ⟨hph, hτ⟩ := hc
@@ -2158,7 +2158,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
             List.map_snd_zip (by omega)
           rw [hsnd] at hall
           obtain ⟨B', hm⟩ : ∃ B' : Int, ∀ f, B' ≤ f →
-              feval_boolA (asmC G O P lvl) G O P lvl f env' τ = .Ok true := by
+              feval_boolA (asmC G O P) G O P lvl f env' τ = .Ok true := by
             by_cases h1 : rs.length = 1
             · exact hall τ (by simp [chainGuards, h1])
             · rw [show chainGuards rs τ = chainAnds τ by simp [chainGuards, h1]] at hall hlen

@@ -131,7 +131,7 @@ theorem oneArg_eq {args : List Expr} {a : Expr} (h : oneArg args = some a) : arg
 
 theorem andA_eval (hO : O.Sound) {Gs : Graph → Prop} {env : Env} : ∀ {es : List Expr},
     (∀ e ∈ es, ∃ n b, ∀ G, Gs G → feval G O P lvl n env e = .Ok (.BoolV b)) →
-      ∃ n b, ∀ G, Gs G → feval_andA (asmC G O P lvl) G O P lvl n env es = .Ok (.BoolV b)
+      ∃ n b, ∀ G, Gs G → feval_andA (asmC G O P) G O P lvl n env es = .Ok (.BoolV b)
   | [], _ => ⟨0, true, fun _ _ => by rw [feval_andA]⟩
   | e :: es, h => by
     obtain ⟨n0, b, he⟩ := h e (List.Mem.head _)
@@ -144,8 +144,8 @@ theorem andA_eval (hO : O.Sound) {Gs : Graph → Prop} {env : Env} : ∀ {es : L
     · simpa using (andA_mono hO (le_max_right n0 n1) (hr G hG))
 where
   andA_mono {G : Graph} (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {es : List Expr} {r : Value}
-      (h : feval_andA (asmC G O P lvl) G O P lvl n env es = .Ok r) :
-      feval_andA (asmC G O P lvl) G O P lvl m env es = .Ok r := by
+      (h : feval_andA (asmC G O P) G O P lvl n env es = .Ok r) :
+      feval_andA (asmC G O P) G O P lvl m env es = .Ok r := by
     have := ev_mono (G := G) (O := O) (P := P) hO hnm (env := env) (e := .And es) (r := r)
       (by rw [fevalA]; exact h)
     rw [fevalA] at this
@@ -153,7 +153,7 @@ where
 
 theorem orA_eval (hO : O.Sound) {Gs : Graph → Prop} {env : Env} : ∀ {es : List Expr},
     (∀ e ∈ es, ∃ n b, ∀ G, Gs G → feval G O P lvl n env e = .Ok (.BoolV b)) →
-      ∃ n b, ∀ G, Gs G → feval_orA (asmC G O P lvl) G O P lvl n env es = .Ok (.BoolV b)
+      ∃ n b, ∀ G, Gs G → feval_orA (asmC G O P) G O P lvl n env es = .Ok (.BoolV b)
   | [], _ => ⟨0, false, fun _ _ => by rw [feval_orA]⟩
   | e :: es, h => by
     obtain ⟨n0, b, he⟩ := h e (List.Mem.head _)

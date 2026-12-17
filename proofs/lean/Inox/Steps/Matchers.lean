@@ -56,10 +56,10 @@ theorem setAdds_eval {fuel : Int} {env : Env} {T : Ty} : ∀ (es : List Expr) (s
     exact hs
   | e :: es, s, xs, vs, zs, hs, hl, hi => by
     rw [feval_listA] at hl
-    cases he : fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel env e with
+    cases he : fevalA (asmC noGraph O P) noGraph O P lvl fuel env e with
     | Ok v =>
       rw [he] at hl
-      cases hl' : feval_listA (asmC noGraph O P lvl) noGraph O P lvl fuel env es with
+      cases hl' : feval_listA (asmC noGraph O P) noGraph O P lvl fuel env es with
       | Ok vs' =>
         rw [hl'] at hl
         simp at hl
@@ -85,7 +85,7 @@ theorem matchSet_refines {Fs : List Fact} {t t' : Expr} (h : matchSet Fs t t' = 
   · next es base =>
     rw [← exprEq_eq _ _ _ h]
     simp only [fevalA] at hv
-    cases hl : feval_listA (asmC noGraph O P lvl) noGraph O P lvl fuel env es with
+    cases hl : feval_listA (asmC noGraph O P) noGraph O P lvl fuel env es with
     | Ok vs =>
       rw [hl] at hv
       simp only at hv

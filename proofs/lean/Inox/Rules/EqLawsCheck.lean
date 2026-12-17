@@ -671,13 +671,13 @@ private theorem evalCtorCond_eval {G : Graph} {O : Oracle} {P : Program} {x y cx
       · simp only [hvx, ↓reduceIte, Option.some.injEq] at h
         have hvx' : v = x := beq_iff_eq.mp hvx
         subst hvx'; rw [← h, beq_eq_decide]
-        exact adtv_isCons (A := asmC G O P lvl) hx
+        exact adtv_isCons (A := asmC G O P) hx
       · simp only [hvx, Bool.false_eq_true, ↓reduceIte] at h
         by_cases hvy : v == y
         · simp only [hvy, ↓reduceIte, Option.some.injEq] at h
           have hvy' : v = y := beq_iff_eq.mp hvy
           subst hvy'; rw [← h, beq_eq_decide]
-          exact adtv_isCons (A := asmC G O P lvl) hy
+          exact adtv_isCons (A := asmC G O P) hy
         · simp [hvy] at h
     | _ => simp [evalCtorCond] at h
   | Not e =>
@@ -710,7 +710,7 @@ private theorem evalCtorCondAnd_eval {G : Graph} {O : Oracle} {P : Program} {x y
     (hx : lookup_var (env_vars env) x = .Ok (.ADTV cx tps1 vs))
     (hy : lookup_var (env_vars env) y = .Ok (.ADTV cy tps2 ws)) :
     ∀ (es : List Expr) {b : Bool}, evalCtorCondAnd x y cx cy es = some b →
-      ∀ (n : Int), feval_andA (asmC G O P lvl) G O P lvl n env es = .Ok (.BoolV b)
+      ∀ (n : Int), feval_andA (asmC G O P) G O P lvl n env es = .Ok (.BoolV b)
   | [], b, h, n => by
     simp only [evalCtorCondAnd, Option.some.injEq] at h
     subst h; simp [feval_andA]
@@ -730,7 +730,7 @@ private theorem evalCtorCondOr_eval {G : Graph} {O : Oracle} {P : Program} {x y 
     (hx : lookup_var (env_vars env) x = .Ok (.ADTV cx tps1 vs))
     (hy : lookup_var (env_vars env) y = .Ok (.ADTV cy tps2 ws)) :
     ∀ (es : List Expr) {b : Bool}, evalCtorCondOr x y cx cy es = some b →
-      ∀ (n : Int), feval_orA (asmC G O P lvl) G O P lvl n env es = .Ok (.BoolV b)
+      ∀ (n : Int), feval_orA (asmC G O P) G O P lvl n env es = .Ok (.BoolV b)
   | [], b, h, n => by
     simp only [evalCtorCondOr, Option.some.injEq] at h
     subst h; simp [feval_orA]
@@ -789,7 +789,7 @@ private theorem adtFalseAnd_eval {G : Graph} {O : Oracle} {P : Program} {x y cx 
     (hx : lookup_var (env_vars env) x = .Ok (.ADTV cx tps1 vs))
     (hy : lookup_var (env_vars env) y = .Ok (.ADTV cy tps2 ws)) :
     ∀ (es : List Expr), adtFalseAnd x y cx cy es = true →
-      ∀ (n : Int), feval_andA (asmC G O P lvl) G O P lvl n env es = .Ok (.BoolV false)
+      ∀ (n : Int), feval_andA (asmC G O P) G O P lvl n env es = .Ok (.BoolV false)
   | [], h, _ => by simp [adtFalseAnd] at h
   | e :: es, h, n => by
     simp only [adtFalseAnd] at h
@@ -809,7 +809,7 @@ private theorem adtFalseOr_eval {G : Graph} {O : Oracle} {P : Program} {x y cx c
     (hx : lookup_var (env_vars env) x = .Ok (.ADTV cx tps1 vs))
     (hy : lookup_var (env_vars env) y = .Ok (.ADTV cy tps2 ws)) :
     ∀ (es : List Expr), adtFalseOr x y cx cy es = true →
-      ∀ (n : Int), feval_orA (asmC G O P lvl) G O P lvl n env es = .Ok (.BoolV false)
+      ∀ (n : Int), feval_orA (asmC G O P) G O P lvl n env es = .Ok (.BoolV false)
   | [], _, _ => by rw [feval_orA]
   | e :: es, h, n => by
     simp only [adtFalseOr, Bool.and_eq_true] at h
@@ -822,7 +822,7 @@ private theorem adtFalseAll_eval {G : Graph} {O : Oracle} {P : Program} {x y cx 
     (hx : lookup_var (env_vars env) x = .Ok (.ADTV cx tps1 vs))
     (hy : lookup_var (env_vars env) y = .Ok (.ADTV cy tps2 ws)) :
     ∀ (es : List Expr), es.all (adtFalseCheck x y cx cy) = true →
-      ∀ (n : Int), feval_orA (asmC G O P lvl) G O P lvl n env es = .Ok (.BoolV false)
+      ∀ (n : Int), feval_orA (asmC G O P) G O P lvl n env es = .Ok (.BoolV false)
   | [], _, _ => by rw [feval_orA]
   | e :: es, h, n => by
     simp only [List.all_cons, Bool.and_eq_true] at h
@@ -1219,10 +1219,10 @@ private theorem adtEqCollectOr_spec {G : Graph} {O : Oracle} {P : Program}
         .Ok (.BoolV (decide (trV D w1 = trV D w2))))) :
     ∀ (es : List Expr) {covered : List Id},
       adtEqCollectOr D eqs valid x y cx fs es = some covered →
-      (∀ n v, feval_orA (asmC G O P lvl) G O P lvl n env es = .Ok v →
+      (∀ n v, feval_orA (asmC G O P) G O P lvl n env es = .Ok v →
         ∃ b : Bool, v = .BoolV b ∧ (b = true ↔ FieldsAgree D fs vs ws covered)) ∧
       (∃ m b, (b = true ↔ FieldsAgree D fs vs ws covered) ∧
-        feval_orA (asmC G O P lvl) G O P lvl m env es = .Ok (.BoolV b))
+        feval_orA (asmC G O P) G O P lvl m env es = .Ok (.BoolV b))
   | [], _, h => by simp [adtEqCollectOr] at h
   | e :: es, covered, h => by
     simp only [adtEqCollectOr] at h
@@ -1242,7 +1242,7 @@ private theorem adtEqCollectOr_spec {G : Graph} {O : Oracle} {P : Program}
         constructor
         · intro n v hev
           rw [feval_orA] at hev
-          cases hbe : feval_boolA (asmC G O P lvl) G O P lvl n env e with
+          cases hbe : feval_boolA (asmC G O P) G O P lvl n env e with
           | Stuck => rw [hbe] at hev; cases hev
           | OutOfFuel => rw [hbe] at hev; cases hev
           | Ok b1 =>
@@ -1289,10 +1289,10 @@ private theorem adtEqCollectAnd_spec {G : Graph} {O : Oracle} {P : Program}
         .Ok (.BoolV (decide (trV D w1 = trV D w2))))) :
     ∀ (es : List Expr) {covered : List Id},
       adtEqCollectAnd D eqs valid x y cx fs es = some covered →
-      (∀ n v, feval_andA (asmC G O P lvl) G O P lvl n env es = .Ok v →
+      (∀ n v, feval_andA (asmC G O P) G O P lvl n env es = .Ok v →
         ∃ b : Bool, v = .BoolV b ∧ (b = true ↔ FieldsAgree D fs vs ws covered)) ∧
       (∃ m b, (b = true ↔ FieldsAgree D fs vs ws covered) ∧
-        feval_andA (asmC G O P lvl) G O P lvl m env es = .Ok (.BoolV b))
+        feval_andA (asmC G O P) G O P lvl m env es = .Ok (.BoolV b))
   | [], covered, h => by
     simp only [adtEqCollectAnd, Option.some.injEq] at h
     subst h
@@ -1321,7 +1321,7 @@ private theorem adtEqCollectAnd_spec {G : Graph} {O : Oracle} {P : Program}
         constructor
         · intro n v hev
           rw [feval_andA] at hev
-          cases hbe : feval_boolA (asmC G O P lvl) G O P lvl n env e with
+          cases hbe : feval_boolA (asmC G O P) G O P lvl n env e with
           | Stuck => rw [hbe] at hev; cases hev
           | OutOfFuel => rw [hbe] at hev; cases hev
           | Ok b1 =>

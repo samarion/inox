@@ -328,7 +328,7 @@ theorem feval_linPAnd (hO : O.Sound) {G : Graph} {P : Program} {fuel : Int} {ev 
     {env : List (Id × (Int × Int))}
     (hρ : ∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) :
     ∀ (es : List Expr) (p : LP), linPAnd env es = some p →
-      feval_andA (asmC G O P lvl) G O P lvl fuel ev es = .Ok (.BoolV (evalLP i p)) := by
+      feval_andA (asmC G O P) G O P lvl fuel ev es = .Ok (.BoolV (evalLP i p)) := by
   intro es p h
   cases es with
   | nil => simp only [linPAnd, Option.some.injEq] at h; subst h; simp [feval_andA, evalLP]
@@ -348,7 +348,7 @@ theorem feval_linPOr (hO : O.Sound) {G : Graph} {P : Program} {fuel : Int} {ev :
     {env : List (Id × (Int × Int))}
     (hρ : ∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) :
     ∀ (es : List Expr) (p : LP), linPOr env es = some p →
-      feval_orA (asmC G O P lvl) G O P lvl fuel ev es = .Ok (.BoolV (evalLP i p)) := by
+      feval_orA (asmC G O P) G O P lvl fuel ev es = .Ok (.BoolV (evalLP i p)) := by
   intro es p h
   cases es with
   | nil => simp only [linPOr, Option.some.injEq] at h; subst h; simp [feval_orA, evalLP]
