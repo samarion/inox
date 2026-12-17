@@ -1186,6 +1186,10 @@ theorem codesAt_plain {CT : DCodes} (hp : CT.plain = true) (h : Id) (C : Codes) 
     codesAt CT h C = C := by
   funext j; simp [codesAt, hp]
 
+theorem codesAt_ct {CT : DCodes} {h : Id} {j : Int} (hj : CT.ct h j = true) (C : Codes) :
+    codesAt CT h C j = C j := by
+  simp [codesAt, hj]
+
 /-- Kinds of values without function values, where the datatypes of `S` have fields of such
 kinds. -/
 inductive NoCloK (S : Id → Prop) : LK → Prop where
@@ -1392,6 +1396,35 @@ theorem vk_adt_df {K : Id → Option Id} {c c' s : Id} {tps tps' : List Ty} {ks 
   cases hpl : CT.plain
   · exact .inr (.data (hfk hpl) (dfs_of_vks hpl hp h))
   · exact .inl rfl
+
+mutual
+/-- `VK` at some codes of the dispatchers is `VK` without checking the codes. -/
+theorem vk_all {K : Id → Option Id} {C : Codes} {CT : DCodes} :
+    ∀ {k : LK} {v v' : Value}, VK K C k v v' CT → VK K C k v v'
+  | .tuple ks, v, v', h => by
+    cases v <;> cases v' <;> first | exact vks_all h | exact (h : False).elim
+  | .data _, _, _, h => vk_data.mpr ⟨(vk_data.mp h).1, .inl rfl⟩
+  | .code _, _, _, h => vk_code.mpr ⟨(vk_code.mp h).1, .inl rfl⟩
+  | .fn g _, _, _, ⟨j, ps, hv, rest⟩ =>
+    ⟨j, ps, by rw [codesAt_plain rfl]; exact vr_mono (codesAt_le CT g C) hv, rest⟩
+  | .map _ _, v, v', h => by
+    cases v <;> cases v' <;> try exact (h : False).elim
+    simp only [VK] at h ⊢
+    cases hp : CT.plain <;> simp only [hp, Bool.cond_true, Bool.cond_false] at h <;>
+      first | exact h.1 | exact h
+  | .set _, v, v', h | .mset _, v, v', h => by
+    cases v <;> cases v' <;> first | exact h | exact (h : False).elim
+  | .int, _, _, h | .prim, _, _, h | .any, _, _, h | .wrap _, _, _, h | .bool, _, _, h
+  | .bv _ _, _, _, h | .real, _, _, h | .char, _, _, h
+  | .unit, _, _, h | .sbv _, _, _, h | .fp _ _, _, _, h | .rm, _, _, h => h
+/-- `vk_all` of each value. -/
+theorem vks_all {K : Id → Option Id} {C : Codes} {CT : DCodes} :
+    ∀ {ks : List LK} {vs vs' : List Value}, VKs K C ks vs vs' CT → VKs K C ks vs vs'
+  | [], [], [], h => h
+  | _ :: _, _ :: _, _ :: _, h => ⟨vk_all h.1, vks_all h.2⟩
+  | [], [], _ :: _, h | [], _ :: _, _, h | _ :: _, [], _, h | _ :: _, _ :: _, [], h =>
+    (h : False).elim
+end
 
 theorem vk_sub {K : Id → Option Id} {k k' : LK} (hs : Sub k k' = true)
     {v v' : Value} (h : VK K C k v v' CT) : VK K C k' v v' CT := by

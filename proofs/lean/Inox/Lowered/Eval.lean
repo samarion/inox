@@ -340,6 +340,15 @@ def EnvOk (G : Graph) (O : Oracle) (P : Program) (K : Id → Option Id)
   ∀ x y k, Γ x = some (y, k) → ∃ v, lookup_var (env_vars env) x = .Ok v ∧ Has T Cd k v ∧
     ∃ v' : Value, VK K C k v v' CT ∧ ∀ fuel : Int, B ≤ fuel → feval G O P fuel env' y = .Ok v'
 
+/-- `EnvOk` at some codes of the dispatchers is `EnvOk` without checking the codes. -/
+theorem envOk_all {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
+    {T : Id → Option (Id × List Ty × List LK)} {B : Int} {Γ : Id → Option (Expr × LK)}
+    {env env' : Env} {CT : DCodes} (h : EnvOk G O P K C T Cd B Γ env env' CT) :
+    EnvOk G O P K C T Cd B Γ env env' := by
+  intro x y k hx
+  obtain ⟨v, h1, h2, v', h3, h4⟩ := h x y k hx
+  exact ⟨v, h1, h2, v', vk_all h3, h4⟩
+
 theorem envOk_mono {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
     {T : Id → Option (Id × List Ty × List LK)} {B B' : Int} {Γ : Id → Option (Expr × LK)} {env
         env' : Env}
