@@ -460,14 +460,12 @@ theorem factsHold_of_setJustified (hty : LogosTyping) {G : Graph} {O : Oracle} {
     {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {r : TermSteps} {covered : Term → Bool}
     {bs : List Binding} {zs : List (SmtTerm × Id × Expr)}
     (hP : ∀ M, Agrees G O P D S Γ (Env.Env [] bs) M → model_wf M → SetPredsHold M zs)
-    (h : FactsHoldExcept (fun M => Agrees G O P D S Γ (Env.Env [] bs) M ∧
-      ∀ st ∈ r.fresh, st.Only M) (setJustCovered r zs covered) (extend r.base r.fresh) r.facts) :
-    FactsHoldExcept (fun M => Agrees G O P D S Γ (Env.Env [] bs) M ∧
-      ∀ st ∈ r.fresh, st.Only M) covered (extend r.base r.fresh) r.facts := by
+    (h : FactsHoldExcept (Inox.Rules.RulesGood G O P D S Γ (Env.Env [] bs) r) (setJustCovered r zs covered) (extend r.base r.fresh) r.facts) :
+    FactsHoldExcept (Inox.Rules.RulesGood G O P D S Γ (Env.Env [] bs) r) covered (extend r.base r.fresh) r.facts := by
   have := Inox.Justified.factsHoldExcept_weaken (cov1 := covered)
     (cov2 := setJustCovered r zs covered)
     (base := extend r.base r.fresh) (L := r.facts)
-    (Good := fun M => Agrees G O P D S Γ (Env.Env [] bs) M ∧ ∀ st ∈ r.fresh, st.Only M)
+    (Good := Inox.Rules.RulesGood G O P D S Γ (Env.Env [] bs) r)
     (fun t ht => by
       simp only [setJustCovered, Bool.or_eq_true] at ht
       rcases ht with ht | ht
@@ -517,12 +515,12 @@ that neither the check nor the clauses of the sets of refined integers of the in
 theorem inputTrusted_of_sets (hty : LogosTyping) {O : Oracle} {R : Joined.InputRead}
     {r : TermSteps} {L0 : Joined.Link}
     (h : ∀ L, Joined.linkCheckAt R r L = true →
-      TrustedFacts (Joined.appGraph (Joined.lamCode O R.program) O R L (Joined.codes (Joined.lamCode O R.program))) O
+      TrustedFacts (Joined.appGraph (Joined.lamCode O R.program) O R L (Joined.codes (Joined.lamCode O R.program)) (dataOf r)) O
         (Joined.linkProgram R r L0) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
         (setJustCovered r (setZs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L0)
-          (reachedCoveredT r (L0.refinements R) (Joined.resultRefsOf R r L0) L0.fnT.isEmpty
-            (Joined.appRefsOf R r L0) [] [] (Joined.witFlag R r L0)))) :
+          (Inox.Rules.coveredMix r (reachedCoveredT r (L0.refinements R) (Joined.resultRefsOf R r L0) L0.fnT.isEmpty
+            (Joined.appRefsOf R r L0) [] [] (Joined.witFlag R r L0))))) :
     Joined.InputTrusted O R r L0 :=
   fun L hL bs _ hset => factsHold_of_setJustified hty
     (fun _ hA _ => setPredsHold_of hA.2.1 hset) (h L hL bs)
@@ -532,13 +530,13 @@ theorem inputTrusted_of_sets (hty : LogosTyping) {O : Oracle} {R : Joined.InputR
 theorem inputTrusted_of_setsCx (hty : LogosTyping) {O : Oracle} {R : Joined.InputRead}
     {r : TermSteps} {L0 : Joined.Link} (hcx : Inox.Justified.cxCheck R r L0 = true)
     (h : ∀ L, Joined.linkCheckAt R r L = true →
-      TrustedFacts (Joined.appGraph (Joined.lamCode O R.program) O R L (Joined.codes (Joined.lamCode O R.program))) O
+      TrustedFacts (Joined.appGraph (Joined.lamCode O R.program) O R L (Joined.codes (Joined.lamCode O R.program)) (dataOf r)) O
         (Joined.linkProgram R r L0) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
         (setJustCovered r (setZs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L0)
           (Inox.Justified.justCovered r
-            (reachedCoveredT r (L0.refinements R) (Joined.resultRefsOf R r L0) L0.fnT.isEmpty
-              (Joined.appRefsOf R r L0) [] [] (Joined.witFlag R r L0))))) :
+            (Inox.Rules.coveredMix r (reachedCoveredT r (L0.refinements R) (Joined.resultRefsOf R r L0) L0.fnT.isEmpty
+              (Joined.appRefsOf R r L0) [] [] (Joined.witFlag R r L0)))))) :
     Joined.InputTrusted O R r L0 :=
   fun L hL bs hfree hset => Inox.Justified.factsHold_of_justified hty
     (fun _ hA hwf => Inox.Justified.cxOk_of_free hty hcx hfree hwf hA)
@@ -547,7 +545,7 @@ theorem inputTrusted_of_setsCx (hty : LogosTyping) {O : Oracle} {R : Joined.Inpu
 /-- `Joined.no_input_solution`, where each fact is covered by the check, or follows from the
 clauses of the sets of refined integers of the input (`setJustCovered`), or where the
 counterexamples are ones (`Inox.Justified.justCovered`, with `Inox.Justified.cxCheck`). -/
-theorem no_input_solution_sets {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hRsp : O.Respects)
+theorem no_input_solution_sets {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r)
@@ -557,8 +555,8 @@ theorem no_input_solution_sets {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
     (hplain : plainCheck r = true)
     (hall : r.facts.all (setJustCovered r
       (setZs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L)
-      (Inox.Justified.justCovered r (reachedCoveredT r (L.refinements R)
-        (Joined.resultRefsOf R r L) L.fnT.isEmpty (Joined.appRefsOf R r L) [] [] (Joined.witFlag R r L)))) = true)
+      (Inox.Justified.justCovered r (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements R)
+        (Joined.resultRefsOf R r L) L.fnT.isEmpty (Joined.appRefsOf R r L) [] [] (Joined.witFlag R r L))))) = true)
     (hcx : Inox.Justified.cxCheck R r L = true)
     {sk ms gd ps : Bool} (hR : Joined.readInput certificate sk ms gd ps = .ok R)
     (hlink : Joined.linkCheck R r L = true) (htyped : Joined.typedCheck R r L = true)
@@ -570,14 +568,14 @@ theorem no_input_solution_sets {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
   intro is hit hTW
   letI : Inox.Bridge.FunTyping := Joined.mkTyping (Joined.linkHs R r L)
   have e1 : L.refinements { R with interps := is } = L.refinements R := Joined.refs_interps R is L
-  refine Joined.no_input_solution_tr sound hO hRsp hty hAccept hr hcheck htrust hsrc L hapart hplain hR hlink
+  refine Joined.no_input_solution_tr sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L hapart hplain hR hlink
     htyped hft hfnT rfl hTQ is hit hTW (inputTrusted_of_setsCx hty hcx fun _ _ => trustedFacts_of_all ?_)
   rw [e1, Joined.witFlag_interps]
   exact hall
 
 /-- `no_input_solution_sets`, without the facts that follow where the counterexamples are ones,
 where `Inox.Justified.cxCheck` doesn't hold. -/
-theorem no_input_solution_setsNoCx {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hRsp : O.Respects)
+theorem no_input_solution_setsNoCx {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r)
@@ -587,8 +585,8 @@ theorem no_input_solution_setsNoCx {O : Oracle} (sound : LogosSound) (hO : O.Sou
     (hplain : plainCheck r = true)
     (hall : r.facts.all (setJustCovered r
       (setZs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L)
-      (reachedCoveredT r (L.refinements R)
-        (Joined.resultRefsOf R r L) L.fnT.isEmpty (Joined.appRefsOf R r L) [] [] (Joined.witFlag R r L))) = true)
+      (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements R)
+        (Joined.resultRefsOf R r L) L.fnT.isEmpty (Joined.appRefsOf R r L) [] [] (Joined.witFlag R r L)))) = true)
     {sk ms gd ps : Bool} (hR : Joined.readInput certificate sk ms gd ps = .ok R)
     (hlink : Joined.linkCheck R r L = true) (htyped : Joined.typedCheck R r L = true)
     (hft : R.funTysOk = true) (hfnT : Joined.fnTCheck R r L = true)
@@ -599,7 +597,7 @@ theorem no_input_solution_setsNoCx {O : Oracle} (sound : LogosSound) (hO : O.Sou
   intro is hit hTW
   letI : Inox.Bridge.FunTyping := Joined.mkTyping (Joined.linkHs R r L)
   have e1 : L.refinements { R with interps := is } = L.refinements R := Joined.refs_interps R is L
-  refine Joined.no_input_solution_tr sound hO hRsp hty hAccept hr hcheck htrust hsrc L hapart hplain hR hlink
+  refine Joined.no_input_solution_tr sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L hapart hplain hR hlink
     htyped hft hfnT rfl hTQ is hit hTW (inputTrusted_of_sets hty fun _ _ => trustedFacts_of_all ?_)
   rw [e1, Joined.witFlag_interps]
   exact hall
