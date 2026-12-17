@@ -1145,10 +1145,11 @@ kind `.code` of the dispatcher -/
 with the parameters and the body of the lambda and the dispatcher of the codes: the arguments
 of their calls are the variables of `lamArgs` -/
   lamsC : Id → Option (List Param × Expr × Id) := fun _ => none
-  /-- the variables of `lamArgs` of each constant of `lamsC` that are function values passed as
-their codes, with the dispatcher of their codes, which the function of the constant decodes; the
-others are integers -/
-  lamFn : Id → Id → Option Id := fun _ _ => none
+  /-- the kinds of the variables of `lamArgs` of each constant of `lamsC`, whose values its call
+takes (`lamK`): integers and values of the datatypes whose equality the lowering keeps, passed as
+their lowerings, and function values, passed as their codes, which the function of the constant
+decodes with their dispatcher -/
+  lamKind : Id → Id → LK := fun _ _ => .int
 
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/
@@ -1156,6 +1157,23 @@ def eqKind (E : Id → Bool) : LK → Bool
   | .int | .bool | .real | .bv _ _ => true
   | .data s => E s
   | _ => false
+
+/-- The kinds of the values that the lambdas of `lamsC` capture: those whose equality the lowering
+keeps (`eqKind`), and function values, passed as their codes. -/
+def lamK (E : Id → Bool) : LK → Bool
+  | .code _ => true
+  | k => eqKind E k
+
+/-- `eqKind` of the kind, or of each component of the tuple of components that it is. -/
+def eqKindT (E : Id → Bool) : LK → Bool
+  | .tuple ks => ks.all (eqKind E)
+  | k => eqKind E k
+
+theorem eqKindT_of {E : Id → Bool} {k : LK} (h : eqKind E k = true) : eqKindT E k = true := by
+  cases k <;> simp_all [eqKindT, eqKind]
+
+theorem lamK_plain {E : Id → Bool} {k : LK} (h : lamK E k = true) : k.plain = true := by
+  cases k <;> simp_all [lamK, eqKind, LK.plain]
 
 /-- `S` where the types of the type parameters in scope are `Θ`. -/
 def LSig.at (S : LSig) (Θ : List (Id × Ty)) : LSig := { S with tenv := Θ }

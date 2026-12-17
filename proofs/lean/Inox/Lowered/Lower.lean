@@ -377,13 +377,12 @@ def capArgs (Γ : Id → Option (Expr × LK)) (args : List (Id × Id)) : Option 
     | _ => none
 
 /-- The lowerings in `Γ` of the variables `args` captured by the lambda of the constant `c` of
-`lamsC`: of integers, or, where `lamFn` says so, of codes of function values. -/
+`lamsC`, of their kinds `lamKind`, of `lamK`. -/
 def capArgsC (S : LSig) (c : Id) (Γ : Id → Option (Expr × LK)) (args : List (Id × Id)) :
     Option (List Expr) :=
-  args.mapM fun p => match Γ p.1, S.lamFn c p.1 with
-    | some (a, .int), none => some a
-    | some (a, .code g), some g' => if g == g' then some a else none
-    | _, _ => none
+  args.mapM fun p => match Γ p.1 with
+    | some (a, k) => if k.eqB (S.lamKind c p.1) && lamK S.eqSorts k then some a else none
+    | none => none
 
 /-- An application of a function value lowered to `f'` of the kind `k`, to arguments that `rec`
 lowers: under a code, the call of the function that applies the function values of that code

@@ -321,16 +321,15 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
       simp only [fevalA, ih _ _ h1]
 
 /-- The value `w` of the variable `x` that the lambda of the constant `c` of `lamsC` captures, and
-the argument `v` of the call of `c` that stands for it: an integer, passed as itself, or, where
-`lamFn` says so, a function value of a code, passed as its code. -/
+the argument `v` of the call of `c` that stands for it: a value of the kind `lamKind` of `x`, one
+of `lamK`, and its lowering, which is the code of a function value. -/
 def LamArgV (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (c x : Id) (w v : Value) : Prop :=
-  S.lamFn c x = none ∧ (∃ i, w = .IntV i) ∧ v = w ∨
-    ∃ g, S.lamFn c x = some g ∧ Cd g w ∧ VR S.ctors C w v
+  lamK S.eqSorts (S.lamKind c x) = true ∧ Has S.kinds Cd (S.lamKind c x) w ∧ VR S.ctors C w v
 
 /-- The code `v` of the function value `w` that the lambda of the constant `c` captures at the
 variable `x` is one that `CT` accepts for the dispatcher of `x`. -/
 def LamCT (CT : DCodes) (S : LSig) (c x : Id) (w v : Value) : Prop :=
-  ∀ g, S.lamFn c x = some g → CT.plain = true ∨ DF CT (.code g) w v
+  ∀ g, S.lamKind c x = .code g → CT.plain = true ∨ DF CT (.code g) w v
 
 /-- The variables of `Γ` have values in `env` and `env'` that relate, of their kinds. -/
 def EnvOk (G : Graph) (O : Oracle) (P : Program) (K : Id → Option Id)
