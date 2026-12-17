@@ -1434,7 +1434,7 @@ theorem real_prim {n d : Int} {v : Value} (h : real n d = .Ok v) : IsPrim v = tr
   · cases h; rfl
 
 theorem estr_of {O : Oracle} {P : Program} {fuel : Int} {env : Env} {a : Expr} {cs : List Int}
-    (h : feval_stringA A noGraph O P fuel env a = .Ok cs) : fevalA A noGraph O P fuel env a = .Ok (.StringV cs) := by
+    (h : feval_stringA A noGraph O P lvl fuel env a = .Ok cs) : fevalA A noGraph O P lvl fuel env a = .Ok (.StringV cs) := by
   rw [feval_stringA] at h
   split at h
   · next v hv =>
@@ -1445,7 +1445,7 @@ theorem estr_of {O : Oracle} {P : Program} {fuel : Int} {env : Env} {a : Expr} {
   · cases h
 
 theorem eint_of {O : Oracle} {P : Program} {fuel : Int} {env : Env} {a : Expr} {i : Int}
-    (h : feval_intA A noGraph O P fuel env a = .Ok i) : fevalA A noGraph O P fuel env a = .Ok (.IntV i) := by
+    (h : feval_intA A noGraph O P lvl fuel env a = .Ok i) : fevalA A noGraph O P lvl fuel env a = .Ok (.IntV i) := by
   rw [feval_intA] at h
   split at h
   · next v hv =>
@@ -1465,8 +1465,8 @@ theorem arith_div_prim {a b v : Value} (h : arith_div a b = .Ok v) : IsPrim v = 
     | cases h
 
 theorem eval_set_ok {Q : Program} {fuel : Int} {env : Env} {e : Expr} {b : Value}
-    (h : feval_setA A noGraph O Q fuel env e = .Ok b) :
-    fevalA A noGraph O Q fuel env e = .Ok b ∧ ∃ t xs, b = .SetV t xs := by
+    (h : feval_setA A noGraph O Q lvl fuel env e = .Ok b) :
+    fevalA A noGraph O Q lvl fuel env e = .Ok b ∧ ∃ t xs, b = .SetV t xs := by
   rw [feval_setA] at h
   split at h
   · next v hv =>
@@ -1477,8 +1477,8 @@ theorem eval_set_ok {Q : Program} {fuel : Int} {env : Env} {e : Expr} {b : Value
   · cases h
 
 theorem eval_tuple_inv {Q : Program} {fuel : Int} {env : Env} {es : List Expr}
-    {vs : List Value} (h : fevalA A noGraph O Q fuel env (.Tuple es) = .Ok (.TupleV vs)) :
-    feval_listA A noGraph O Q fuel env es = .Ok vs := by
+    {vs : List Value} (h : fevalA A noGraph O Q lvl fuel env (.Tuple es) = .Ok (.TupleV vs)) :
+    feval_listA A noGraph O Q lvl fuel env es = .Ok vs := by
   simp only [fevalA] at h
   split at h
   · next ws hws => cases h; exact hws
@@ -1487,7 +1487,7 @@ theorem eval_tuple_inv {Q : Program} {fuel : Int} {env : Env} {es : List Expr}
 
 theorem construct_ctor {Q : Program} {c s : Id} {fs : List (Id × Kind)} (h : CtorIn c s fs Q)
     (fuel : Int) (env : Env) (tps : List Ty) (vs : List Value) :
-    fconstructA A noGraph O Q fuel env c tps vs = .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) := by
+    fconstructA A noGraph O Q lvl fuel env c tps vs = .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) := by
   cases Q with
   | Program fns cs ss is eqs _ =>
   obtain ⟨params, tparams, hc, _, hs⟩ := h
@@ -1495,8 +1495,8 @@ theorem construct_ctor {Q : Program} {c s : Id} {fs : List (Id × Kind)} (h : Ct
   simp only [hc, hs]
 
 theorem sel_inv {Q : Program} {fuel : Int} {env : Env} {e : Expr} {sel : Id} {v : Value}
-    (h : fevalA A noGraph O Q fuel env (.ADTSelector e sel) = .Ok v) :
-    ∃ w, fevalA A noGraph O Q fuel env e = .Ok w := by
+    (h : fevalA A noGraph O Q lvl fuel env (.ADTSelector e sel) = .Ok v) :
+    ∃ w, fevalA A noGraph O Q lvl fuel env e = .Ok w := by
   simp only [fevalA] at h
   split at h
   · next w hw => exact ⟨w, hw⟩
@@ -1527,9 +1527,9 @@ theorem fieldKind_subst (ks : List Kind) (sel : Id) :
 
 theorem sel_eval {Q : Program} {c s : Id} {fs : List (Id × Kind)} (h : CtorIn c s fs Q)
     {fuel : Int} {env : Env} {e : Expr} {tps : List Ty} {vs : List Value}
-    (he : fevalA A noGraph O Q fuel env e = .Ok (.ADTV c tps vs)) (sel : Id) :
+    (he : fevalA A noGraph O Q lvl fuel env e = .Ok (.ADTV c tps vs)) (sel : Id) :
     paramNames (fieldsOf Q c) = fs.map Prod.fst ∧
-      fevalA A noGraph O Q fuel env (.ADTSelector e sel) = select_field (fieldsOf Q c) vs sel := by
+      fevalA A noGraph O Q lvl fuel env (.ADTSelector e sel) = select_field (fieldsOf Q c) vs sel := by
   cases Q with
   | Program fns cs ss is eqs _ =>
   obtain ⟨params, tparams, hc, hp, hs⟩ := h
@@ -1537,9 +1537,9 @@ theorem sel_eval {Q : Program} {c s : Id} {fs : List (Id × Kind)} (h : CtorIn c
 
 theorem call_inv {Q : Program} {f : Id} {tparams params : List Id} {body : Expr}
     (h : FunIn f tparams params body Q) {fuel : Int} {tps : List Ty} {tenv : List TypeBinding}
-    {vs : List Value} {v : Value} (hc : fcallA A noGraph O Q fuel f tps tenv vs = .Ok v) :
+    {vs : List Value} {v : Value} (hc : fcallA A noGraph O Q lvl fuel f tps tenv vs = .Ok v) :
     0 < fuel ∧ ∃ bs, bind_all params vs = .Ok bs ∧
-      fevalA A noGraph O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body = .Ok v := by
+      fevalA A noGraph O Q lvl (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body = .Ok v := by
   cases Q with
   | Program fns cs ss is eqs _ =>
   have h : lookup_fun fns f = .Ok (.FunDef f tparams params body) := h
@@ -1558,8 +1558,8 @@ theorem call_fun {Q : Program} {f : Id} {tparams params : List Id} {body : Expr}
     (h : FunIn f tparams params body Q) {fuel : Int} (hf : 0 < fuel) (tps : List Ty)
     (tenv : List TypeBinding) {vs : List Value} {bs : List Binding}
     (hbs : bind_all params vs = .Ok bs) :
-    fcallA A noGraph O Q fuel f tps tenv vs =
-      fevalA A noGraph O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body := by
+    fcallA A noGraph O Q lvl fuel f tps tenv vs =
+      fevalA A noGraph O Q lvl (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body := by
   cases Q with
   | Program fns cs ss is eqs _ =>
   have h : lookup_fun fns f = .Ok (.FunDef f tparams params body) := h
@@ -1569,10 +1569,10 @@ theorem call_fun {Q : Program} {f : Id} {tparams params : List Id} {body : Expr}
 theorem uninterp_inv {Q : Program} {f : Id} {tps tps0 : List Ty} {params : List Id}
     {body : Expr} (h : InterpIn f tps0 params body Q) {fuel : Int} {env : Env}
     (hr : O.resolve_all (env_types env) tps = tps0) {es : List Expr} {v : Value}
-    (hc : fevalA A noGraph O Q fuel env (.UninterpretedCall f tps es) = .Ok v) :
-    ∃ vs, feval_listA A noGraph O Q fuel env es = .Ok vs ∧ 0 < fuel ∧
+    (hc : fevalA A noGraph O Q lvl fuel env (.UninterpretedCall f tps es) = .Ok v) :
+    ∃ vs, feval_listA A noGraph O Q lvl fuel env es = .Ok vs ∧ 0 < fuel ∧
       ∃ bs, bind_all params vs = .Ok bs ∧
-        fevalA A noGraph O Q (fuel - 1) (Env.Env [] bs) body = .Ok v := by
+        fevalA A noGraph O Q lvl (fuel - 1) (Env.Env [] bs) body = .Ok v := by
   cases Q with
   | Program fns cs ss is eqs _ =>
   have h : lookup_interpretation is f tps0 = .Ok (.Interpretation f tps0 params body) := h
@@ -1594,10 +1594,10 @@ theorem uninterp_inv {Q : Program} {f : Id} {tps tps0 : List Ty} {params : List 
 theorem uninterp_fun {Q : Program} {f : Id} {tps tps0 : List Ty} {params : List Id}
     {body : Expr} (h : InterpIn f tps0 params body Q) {fuel : Int} {env : Env}
     (hr : O.resolve_all (env_types env) tps = tps0) {es : List Expr} {vs : List Value}
-    (hvs : feval_listA A noGraph O Q fuel env es = .Ok vs) (hf : 0 < fuel) {bs : List Binding}
+    (hvs : feval_listA A noGraph O Q lvl fuel env es = .Ok vs) (hf : 0 < fuel) {bs : List Binding}
     (hbs : bind_all params vs = .Ok bs) :
-    fevalA A noGraph O Q fuel env (.UninterpretedCall f tps es) =
-      fevalA A noGraph O Q (fuel - 1) (Env.Env [] bs) body := by
+    fevalA A noGraph O Q lvl fuel env (.UninterpretedCall f tps es) =
+      fevalA A noGraph O Q lvl (fuel - 1) (Env.Env [] bs) body := by
   cases Q with
   | Program fns cs ss is eqs _ =>
   have h : lookup_interpretation is f tps0 = .Ok (.Interpretation f tps0 params body) := h
@@ -2111,24 +2111,24 @@ theorem params_inhab_wf (hO : O.Sound) (Q : Program) {Te T0 : Ty} (hs : SimpleTy
 `encodes_both` gives of it. -/
 theorem operand_truth {a a' : Expr} {ka : Kind} {u : Bool}
     (hka : ka = .bool ∨ Inox.FMono.propForm a = true) {n : Nat} {env env' : Env}
-    (h1 : ∀ (fuel : Int), fuel ≤ n → ∀ (v : Value), fevalA A noGraph O Ps fuel env a = .Ok v →
+    (h1 : ∀ (fuel : Int), fuel ≤ n → ∀ (v : Value), fevalA A noGraph O Ps lvl fuel env a = .Ok v →
       ∃ (v' : Value) (m : Int), (u = true → m ≤ max fuel 0) ∧
         Rel O P N K E T0 Ko S ka v v' ∧
-        ∀ fuel' : Int, m ≤ fuel' → feval noGraph O P fuel' env' a' = .Ok v')
+        ∀ fuel' : Int, m ≤ fuel' → feval noGraph O P lvl fuel' env' a' = .Ok v')
     (h2 : Inox.FMono.propForm a = true → ∀ (fuel : Int), fuel ≤ n → ∀ (r : Bool),
-      ftruthA A noGraph O Ps fuel env a = .Ok r →
+      ftruthA A noGraph O Ps lvl fuel env a = .Ok r →
         ∃ m : Int, (u = true → m ≤ max fuel 0) ∧
-          ∀ f : Int, m ≤ f → ftruth noGraph O P f env' a' = .Ok r) :
-    ∀ (fuel : Int), fuel ≤ n → ∀ (r : Bool), ftruthA A noGraph O Ps fuel env a = .Ok r →
+          ∀ f : Int, m ≤ f → ftruth noGraph O P lvl f env' a' = .Ok r) :
+    ∀ (fuel : Int), fuel ≤ n → ∀ (r : Bool), ftruthA A noGraph O Ps lvl fuel env a = .Ok r →
       ∃ m : Int, (u = true → m ≤ max fuel 0) ∧
-        ∀ f : Int, m ≤ f → ftruth noGraph O P f env' a' = .Ok r := by
+        ∀ f : Int, m ≤ f → ftruth noGraph O P lvl f env' a' = .Ok r := by
   intro fuel hfn r hr
   by_cases hf : Inox.FMono.propForm a = true
   · exact h2 hf fuel hfn r hr
   · have hf' : Inox.FMono.propForm a = false := by simpa using hf
     rcases hka with rfl | hka
     · rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hf'] at hr
-      cases hv : fevalA A noGraph O Ps fuel env a with
+      cases hv : fevalA A noGraph O Ps lvl fuel env a with
       | Ok v =>
         obtain ⟨v', m, bd, hR, e⟩ := h1 fuel hfn v hv
         rw [hv] at hr
@@ -2153,25 +2153,25 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         O.resolve_all (env_types env') [Te] = [T0] →
         (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
           lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N K E T0 Ko S k v v') →
-        ∀ r, A env ps body = some r → asmC noGraph O P env' ps body' = some r) :
+        ∀ r, A env ps body = some r → asmC noGraph O P lvl env' ps body' = some r) :
     ∀ (n : Nat) {Te : Ty} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool},
       Encodes N S Te Γ e e' k u →
       (∀ (env env' : Env), O.resolve_all (env_types env) [Te] = [T0] ∧
         O.resolve_all (env_types env') [Te] = [T0] →
         (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
           lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N K E T0 Ko S k v v') →
-        ∀ (fuel : Int), fuel ≤ n → ∀ (v : Value), fevalA A noGraph O Ps fuel env e = .Ok v →
+        ∀ (fuel : Int), fuel ≤ n → ∀ (v : Value), fevalA A noGraph O Ps lvl fuel env e = .Ok v →
           ∃ (v' : Value) (m : Int), (u = true → m ≤ max fuel 0) ∧
             Rel O P N K E T0 Ko S k v v' ∧
-            ∀ fuel' : Int, m ≤ fuel' → fevalA (asmC noGraph O P) noGraph O P fuel' env' e' = .Ok v') ∧
+            ∀ fuel' : Int, m ≤ fuel' → fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel' env' e' = .Ok v') ∧
       (Inox.FMono.propForm e = true → ∀ (env env' : Env),
         O.resolve_all (env_types env) [Te] = [T0] ∧
           O.resolve_all (env_types env') [Te] = [T0] →
         (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
           lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N K E T0 Ko S k v v') →
-        ∀ (fuel : Int), fuel ≤ n → ∀ (r : Bool), ftruthA A noGraph O Ps fuel env e = .Ok r →
+        ∀ (fuel : Int), fuel ≤ n → ∀ (r : Bool), ftruthA A noGraph O Ps lvl fuel env e = .Ok r →
           ∃ m : Int, (u = true → m ≤ max fuel 0) ∧
-            ∀ f : Int, m ≤ f → ftruth noGraph O P f env' e' = .Ok r) := by
+            ∀ f : Int, m ≤ f → ftruth noGraph O P lvl f env' e' = .Ok r) := by
   have hO := hB.sound
   intro n
   induction n using Nat.strongRecOn with
@@ -3036,7 +3036,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
                         fun (hu : false = true) => absurd hu Bool.false_ne_true,
                         .map kt vt zs d2 hk hv (fun k w hm => (hz k w hm).1)
                           (fun k w hm => (hz k w hm).2) hd2, fun f' hf' => ?_⟩
-                      have hargs : feval_listA (asmC noGraph O P) noGraph O P f' env' [m', a', b'] =
+                      have hargs : feval_listA (asmC noGraph O P lvl) noGraph O P lvl f' env' [m', a', b'] =
                           .Ok [.SetV t0 ks, .MapV kt1 vt1 xs d1, .MapV kt vt ys d2] := by
                         simp only [feval_listA, e1 f' (by omega), e2 f' (by omega),
                           e3 f' (by omega)]
@@ -3833,17 +3833,17 @@ theorem encodes_evalA (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.
         O.resolve_all (env_types env') [Te] = [T0] →
         (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
           lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N K E T0 Ko S k v v') →
-        ∀ r, A env ps body = some r → asmC noGraph O P env' ps body' = some r) :
+        ∀ r, A env ps body = some r → asmC noGraph O P lvl env' ps body' = some r) :
     ∀ (n : Nat) {Te : Ty} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool},
       Encodes N S Te Γ e e' k u →
       ∀ (env env' : Env), O.resolve_all (env_types env) [Te] = [T0] ∧
         O.resolve_all (env_types env') [Te] = [T0] →
         (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
           lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N K E T0 Ko S k v v') →
-        ∀ (fuel : Int), fuel ≤ n → ∀ (v : Value), fevalA A noGraph O Ps fuel env e = .Ok v →
+        ∀ (fuel : Int), fuel ≤ n → ∀ (v : Value), fevalA A noGraph O Ps lvl fuel env e = .Ok v →
           ∃ (v' : Value) (m : Int), (u = true → m ≤ max fuel 0) ∧
             Rel O P N K E T0 Ko S k v v' ∧
-            ∀ fuel' : Int, m ≤ fuel' → feval noGraph O P fuel' env' e' = .Ok v' :=
+            ∀ fuel' : Int, m ≤ fuel' → feval noGraph O P lvl fuel' env' e' = .Ok v' :=
   fun n _ _ _ _ _ _ h => (encodes_both hB hSo hF hA n h).1
 
 
@@ -3858,8 +3858,8 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
         O.resolve_all (env_types env') [Te] = [T0] →
         (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
           lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N K E T0 Ko S k v v') →
-        ∀ r, asmD noGraph O Ps d env ps body = some r →
-          asmC noGraph O P env' ps body' = some r := by
+        ∀ r, asmD noGraph O Ps lvl d env ps body = some r →
+          asmC noGraph O P lvl env' ps body' = some r := by
   have hO := hB.sound
   intro d
   induction d with
@@ -3882,15 +3882,15 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
         (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars')) hT.2
       have inst : ∀ vs, Rel O P N K E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs) →
           ∀ (c : Bool) (m : Int),
-            ftinstanceA (asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps body)) ps body vs)) noGraph O Ps m
+            ftinstanceA (asmD noGraph O Ps lvl (g (capture (.Env tys vars) (.Forall ps body)) ps body vs)) noGraph O Ps lvl m
               (.Env tys vars) ps vs body = .Ok c →
-            ∃ m', ftinstance noGraph O P m' (.Env tys' vars') ps vs body' = .Ok c := by
+            ∃ m', ftinstance noGraph O P lvl m' (.Env tys' vars') ps vs body' = .Ok c := by
         intro vs hg c m hm
         simp only [ftinstanceA] at hm ⊢
         split at hm
         · next bs hbs =>
           obtain ⟨bs', hbs', hl, hn⟩ := rel_bind_app vars vars' hg hbs
-          have both := encodes_both (A := asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps body)) ps body vs))
+          have both := encodes_both (A := asmD noGraph O Ps lvl (g (capture (.Env tys vars) (.Forall ps body)) ps body vs))
             hB hSo hF (ih _ _ _ vs) m.toNat hb
           have hΓ' : ∀ x k, (((param_ids ps).zip ks).lookup x).or (Γ x) = some k →
               ∃ v v', lookup_var (env_vars (.Env tys (append_env bs vars))) x = .Ok v ∧
@@ -3948,16 +3948,16 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
       have inst : ∀ vs vs', O.params_have_types P lvl (.Env tys' (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars')))
           vs' ps = true →
           ∀ (c : Bool) (m : Int),
-            ftinstanceA (asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps body)) ps body vs)) noGraph O Ps m
+            ftinstanceA (asmD noGraph O Ps lvl (g (capture (.Env tys vars) (.Forall ps body)) ps body vs)) noGraph O Ps lvl m
               (.Env tys vars) ps vs body = .Ok c →
-            ∃ m', ftinstance noGraph O P m' (.Env tys' vars') ps vs' body' = .Ok c := by
+            ∃ m', ftinstance noGraph O P lvl m' (.Env tys' vars') ps vs' body' = .Ok c := by
         intro vs vs' hg c m hm
         obtain ⟨bs', hbs'⟩ := bind_len (param_ids ps) vs'
           (by rw [param_ids_length, pht_len hO P _ vs' ps hg])
         simp only [ftinstanceA] at hm ⊢
         split at hm
         · next bs hbs =>
-          have both := encodes_both (A := asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps body)) ps body vs))
+          have both := encodes_both (A := asmD noGraph O Ps lvl (g (capture (.Env tys vars) (.Forall ps body)) ps body vs))
             hB hSo hF (ih _ _ _ vs) m.toNat hb
           have hΓ' : ∀ x k, (if x ∈ param_ids ps then none else Γ x) = some k →
               ∃ v v', lookup_var (env_vars (.Env tys (append_env bs vars))) x = .Ok v ∧
@@ -4006,11 +4006,11 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         O.resolve_all (env_types env') [Te] = [T0] →
         (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
           lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N K E T0 Ko S k v v') →
-        ∀ (fuel : Int), fuel ≤ n → ∀ (v : Value), feval noGraph O Ps fuel env e = .Ok v →
+        ∀ (fuel : Int), fuel ≤ n → ∀ (v : Value), feval noGraph O Ps lvl fuel env e = .Ok v →
           ∃ (v' : Value) (m : Int), (u = true → m ≤ max fuel 0) ∧
             Rel O P N K E T0 Ko S k v v' ∧
-            ∀ fuel' : Int, m ≤ fuel' → feval noGraph O P fuel' env' e' = .Ok v' :=
-  encodes_evalA hB hSo hF (encodes_asm hB hSo hF (dstar noGraph O Ps))
+            ∀ fuel' : Int, m ≤ fuel' → feval noGraph O P lvl fuel' env' e' = .Ok v' :=
+  encodes_evalA hB hSo hF (encodes_asm hB hSo hF (dstar noGraph O Ps lvl))
 
 /-- An encoded proposition holds where the proposition does, and fails where it does. -/
 theorem encodes_truth (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
@@ -4021,10 +4021,10 @@ theorem encodes_truth (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.
       O.resolve_all (env_types env') [Te] = [T0])
     (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
       lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N K E T0 Ko S k v v')
-    {fuel : Int} {r : Bool} (hr : ftruth noGraph O Ps fuel env e = .Ok r) :
-    ∃ m : Int, ∀ f : Int, m ≤ f → ftruth noGraph O P f env' e' = .Ok r := by
-  have both := encodes_both (A := asmC noGraph O Ps) hB hSo hF
-    (encodes_asm hB hSo hF (dstar noGraph O Ps)) fuel.toNat h
+    {fuel : Int} {r : Bool} (hr : ftruth noGraph O Ps lvl fuel env e = .Ok r) :
+    ∃ m : Int, ∀ f : Int, m ≤ f → ftruth noGraph O P lvl f env' e' = .Ok r := by
+  have both := encodes_both (A := asmC noGraph O Ps lvl) hB hSo hF
+    (encodes_asm hB hSo hF (dstar noGraph O Ps lvl)) fuel.toNat h
   obtain ⟨m, _, em⟩ := operand_truth hk (both.1 env env' hT hΓ)
     (fun hp => both.2 hp env env' hT hΓ) fuel (Int.self_le_toNat fuel) r hr
   exact ⟨m, em⟩

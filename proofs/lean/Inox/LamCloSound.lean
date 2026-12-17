@@ -186,7 +186,7 @@ theorem cloCmp_det (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} (hext : 
 end
 
 theorem intLits_eval {A G O P n env} : ∀ (es : List Expr) {ks : List Int}, intLits es = some ks →
-    feval_listA A G O P n env es = .Ok (ks.map .IntV) := by
+    feval_listA A G O P lvl n env es = .Ok (ks.map .IntV) := by
   intro es
   induction es with
   | nil =>
@@ -222,9 +222,9 @@ theorem bind_all_zip : ∀ (ps : List Id) (ks : List Int), ps.length = ks.length
   | _ :: _, [], h => by simp at h
 
 theorem selArg_eval {A G O P n env} : ∀ (fields : List Param) (es : List Expr) (vs : List Value)
-    (sel : Id) (e : Expr) (v : Value), feval_listA A G O P n env es = .Ok vs →
+    (sel : Id) (e : Expr) (v : Value), feval_listA A G O P lvl n env es = .Ok vs →
     selArg fields es sel = some e → select_field fields vs sel = .Ok v →
-    fevalA A G O P n env e = .Ok v := by
+    fevalA A G O P lvl n env e = .Ok v := by
   intro fields
   induction fields with
   | nil => intro es vs sel e v _ h; simp [selArg] at h
@@ -256,7 +256,7 @@ theorem selArg_eval {A G O P n env} : ∀ (fields : List Param) (es : List Expr)
 /-- An expression that `cloOf` reads evaluates to its closure. -/
 theorem cloOf_val {A : Asm} {O : Oracle} {R : InputRead} {n : Int} {bs : List Binding}
     {e : Expr} {c : Clo} {v : Value} (hc : cloOf R e = some c)
-    (h : fevalA A noGraph O R.program n (.Env [] bs) e = .Ok v) : v = c.val bs := by
+    (h : fevalA A noGraph O R.program lvl n (.Env [] bs) e = .Ok v) : v = c.val bs := by
   unfold cloOf at hc
   split at hc
   · cases hc; rw [fevalA] at h; cases h; rfl
@@ -336,7 +336,7 @@ theorem cloOf_val {A : Asm} {O : Oracle} {R : InputRead} {n : Int} {bs : List Bi
 /-- A set expression that `cloSet` reads evaluates to the set of its closures. -/
 theorem cloSet_val {A : Asm} {O : Oracle} {R : InputRead} {n : Int} {bs : List Binding} :
     ∀ {cs : List Clo} {s : Expr} {w : Value}, cloSet R s = some cs →
-      fevalA A noGraph O R.program n (.Env [] bs) s = .Ok w →
+      fevalA A noGraph O R.program lvl n (.Env [] bs) s = .Ok w →
       ∃ base, w = .SetV base (cs.map (·.val bs)) := by
   intro cs
   induction cs with
@@ -391,7 +391,7 @@ theorem cloSet_val {A : Asm} {O : Oracle} {R : InputRead} {n : Int} {bs : List B
 theorem ftruth_extEq {A : Asm} {O : Oracle} {R : InputRead} {n : Int} {bs : List Binding}
     {e1 e2 : Expr} {c1 c2 : Clo} {r : Bool} (h1 : cloOf R e1 = some c1)
     (h2 : cloOf R e2 = some c2)
-    (h : ftruthA A noGraph O R.program n (.Env [] bs) (.ExtEquals e1 e2) = .Ok r) :
+    (h : ftruthA A noGraph O R.program lvl n (.Env [] bs) (.ExtEquals e1 e2) = .Ok r) :
     O.ext_equal R.program lvl (c1.val bs) (c2.val bs) = r := by
   rw [ftruthA] at h
   split at h
@@ -413,7 +413,7 @@ theorem ftruth_extEq {A : Asm} {O : Oracle} {R : InputRead} {n : Int} {bs : List
 theorem ftruth_extMem {A : Asm} {O : Oracle} {R : InputRead} {n : Int} {bs : List Binding}
     {e s : Expr} {c : Clo} {cs : List Clo} {r : Bool} (h1 : cloOf R e = some c)
     (h2 : cloSet R s = some cs)
-    (h : ftruthA A noGraph O R.program n (.Env [] bs) (.ExtElementOfSet e s) = .Ok r) :
+    (h : ftruthA A noGraph O R.program lvl n (.Env [] bs) (.ExtElementOfSet e s) = .Ok r) :
     ext_member O R.program lvl (cs.map (·.val bs)) (c.val bs) = r := by
   rw [ftruthA] at h
   split at h
@@ -445,7 +445,7 @@ theorem no_input_solution_lamClo (hO : O.Sound) (hEC : O.ExtCoherent) {R : Input
   simp only [Bool.and_eq_true] at h
   obtain ⟨hext, h⟩ := h
   obtain ⟨_, _, bs, _, hs⟩ := hsol
-  have hq1 : ∀ q, R.query = [q] → ∃ n, ftruth noGraph O R.program n (.Env [] bs) q = .Ok true :=
+  have hq1 : ∀ q, R.query = [q] → ∃ n, ftruth noGraph O R.program lvl n (.Env [] bs) q = .Ok true :=
     fun q hq => hs q (by rw [hq]; exact List.mem_singleton_self _)
   split at h
   · -- that two functions differ: they are equal

@@ -627,8 +627,8 @@ variable {qa : Question → Bool} (hR : O.Respects) (hqa : Respecting SQ qa)
 include hR hqa
 
 theorem respects_qa : (O.withAnswers qa).Respects :=
-  respects_withAnswers hR fun _ _ _ _ _ h =>
-    ⟨qe_eq hqa (.assumption_holds h), qe_eq hqa (.assumption_fails h)⟩
+  respects_withAnswers (lvl := lvl) hR fun _ _ _ _ _ h =>
+    ⟨qe_eq hqa (.assumption_holds (lvl := lvl) h), qe_eq hqa (.assumption_fails (lvl := lvl) h)⟩
 
 /-- Evaluation with the answers gives equivalent results to matching expressions in related
 environments. -/

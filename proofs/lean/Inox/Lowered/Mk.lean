@@ -36,7 +36,7 @@ theorem bind_all_ok' : ∀ {ids : List Id} {vs : List Value}, ids.length = vs.le
 /-- Variables evaluate to their values. -/
 theorem feval_list_vars {env : Env} : ∀ {xs : List Id} {vs : List Value},
     List.Forall₂ (fun x v => lookup_var (env_vars env) x = .Ok v) xs vs →
-      feval_list G O P n env (xs.map .Variable) = .Ok vs
+      feval_list G O P lvl n env (xs.map .Variable) = .Ok vs
   | [], [], .nil => by rw [List.map_nil, feval_listA]
   | _ :: _, _ :: _, .cons h hs => by
     rw [List.map_cons, feval_listA, fevalA, h]
@@ -93,7 +93,7 @@ theorem lookup_append_left {bs E : List Binding} {x : Id} {w : Value}
 theorem fapply_mkClo {h : Id} {gh : List Value → Result Value} (hg : G h = some gh)
     {ps : List Param} (hnd : (param_ids ps).Nodup) (j : Int)
     {vs : List Value} (hlen : (param_ids ps).length = vs.length) (hn : 1 < n) :
-    fapply G O P n (mkClo h ps j) vs = gh (.IntV j :: vs) := by
+    fapply G O P lvl n (mkClo h ps j) vs = gh (.IntV j :: vs) := by
   obtain ⟨bs, hbs⟩ := bind_all_ok' hlen
   rw [mkClo, fapplyA, dite_eq_right_of_eq_false (eq_false (by omega)), hbs]
   simp only
@@ -107,7 +107,7 @@ theorem fapply_mkClo {h : Id} {gh : List Value → Result Value} (hg : G h = som
 
 /-- With too little fuel to call `h`, the closure `mkClo h ps j` has no value. -/
 theorem fapply_mkClo_fuel {h : Id} {ps : List Param} {j : Int} {vs : List Value} {v : Value}
-    (hv : fapply G O P n (mkClo h ps j) vs = .Ok v) : 1 < n := by
+    (hv : fapply G O P lvl n (mkClo h ps j) vs = .Ok v) : 1 < n := by
   refine Classical.byContradiction fun hn => ?_
   rw [mkClo, fapplyA] at hv
   split at hv

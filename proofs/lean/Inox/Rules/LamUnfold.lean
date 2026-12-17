@@ -46,8 +46,8 @@ function values that applying them tells apart. For the coding by classes of equ
 the two values are equivalent, not equal, which is why only their codes are the same. -/
 def AppInj (s : Sig) : Prop :=
   ∀ T f g, s.params.head?.map Prod.snd = some T → HasV D f T → HasV D g T →
-    trV D f = trV D g → ∀ vs a, (∃ n, fapply G O P n f vs = .Ok a) →
-      ∃ n a', fapply G O P n g vs = .Ok a' ∧ trV D a' = trV D a
+    trV D f = trV D g → ∀ vs a, (∃ n, fapply G O P lvl n f vs = .Ok a) →
+      ∃ n a', fapply G O P lvl n g vs = .Ok a' ∧ trV D a' = trV D a
 
 /-- **Unfold, of a lambda application.** Where the application of the dispatcher of the lambda of
 `e` to its code and the terms `us` gives a value (`Called`), and the code is that of the closure
@@ -155,7 +155,7 @@ theorem lam_fails (hO : O.Sound) {M : SmtModel}
     {bs : List Binding} (hbs : bind_all (xs.map Prod.fst) ws = .Ok bs) :
     ∃ b, applyAll M (__smtx_model_eval M (.UConst (nm sF.name) (sF.toDef D).ty))
         (__smtx_model_eval M (.UConst (nm c) (trT D C)) :: ws.map (trV D)) = .Boolean b ∧
-      (b = true ↔ ∀ k v, feval G O P k (.Env tys (append_env bs vars)) (bodyOf e) ≠ .Ok v) := by
+      (b = true ↔ ∀ k v, feval G O P lvl k (.Env tys (append_env bs vars)) (bodyOf e) ≠ .Ok v) := by
   obtain ⟨c0, C0, xs0, s0, hps0, -, -, -, -, -, -, -, -, -, -, -, hclo, hcM, -⟩ := hL
   rw [hps] at hps0
   simp only [List.cons.injEq, Prod.mk.injEq] at hps0

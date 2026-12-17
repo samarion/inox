@@ -28,18 +28,18 @@ theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
-        ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
+        ∀ fuel r, fapply noGraph O Ps lvl fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
-      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps lvl fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
-      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps lvl fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
       env_types env = [] → capture env (.Lambda ps b) = env →
-        (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
+        (∀ p ∈ caps, ∃ w fuel, fcall G O P lvl fuel p.2 [] [] [] = .Ok w ∧
         lookup_var (env_vars env) p.1 = .Ok w) →
       ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i) (S.lamArgs c) vs →
       Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
@@ -57,7 +57,7 @@ theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
       unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
-        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
+        feval noGraph O Ps lvl fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
     (hS0 : S.tenv = []) {cg : List (Ty × Id)} {ω : List (Id × Id)} {B : Int} {env' : Env}
@@ -66,9 +66,9 @@ theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
     {Γ : Id → Option (Expr × LK)} {env : Env} {qs : List Param} {b b' : Expr} {fuel : Int}
     (hty : env_types env = []) (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env')
     (hlow : Lowers S (wctx Γ cg ω qs) b b' .prim)
-    (he : ftruth noGraph O Ps fuel env (.Forall qs b) = .Ok false)
+    (he : ftruth noGraph O Ps lvl fuel env (.Forall qs b) = .Ok false)
     (hw : ∀ p ∈ wits O Ps cg ω env (.Forall qs b), WitL S.ctors C env' p) :
-    ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' b' = .Ok (.BoolV false) := by
+    ∃ B' : Int, ∀ f, B' ≤ f → feval G O P lvl f env' b' = .Ok (.BoolV false) := by
   obtain ⟨hp, Nw, -, hi⟩ := witness_spec hO (forall_false hO he)
   obtain ⟨hb, tys, vars, bs, rfl, hbs, hx⟩ := finst_ok hi
   simp only [wits, List.mem_append] at hw
@@ -109,7 +109,7 @@ theorem named_prim {cg cg' : List (Ty × Id)} {ω : List (Id × Id)} :
 
 theorem ftinstance_inst {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
     (Θ : List (Id × Ty)) (ps : List Param) (vs : List Value) (b : Expr) :
-    ftinstanceA A G O P n env (instParams Θ ps) vs b = ftinstanceA A G O P n env ps vs b := by
+    ftinstanceA A G O P lvl n env (instParams Θ ps) vs b = ftinstanceA A G O P lvl n env ps vs b := by
   unfold ftinstanceA; rw [param_ids_instParams]
 
 /-- A quantifier over parameters of the integers or the Booleans, at an instance of the type
@@ -117,8 +117,8 @@ parameters, fails where the quantifier fails. -/
 theorem forall_inst_false {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q)
     {P : Program} {Θ : List (Id × Ty)} {env : Env} (hTy : TyOk O Θ env) {qs : List Param}
     {ks : List LK} (hT : PrimPs Θ qs (instParams Θ qs) ks) {b : Expr} {n : Int}
-    (h : ftruth G O P n env (.Forall qs b) = .Ok false) :
-    ftruth G O P n env (.Forall (instParams Θ qs) b) = .Ok false := by
+    (h : ftruth G O P lvl n env (.Forall qs b) = .Ok false) :
+    ftruth G O P lvl n env (.Forall (instParams Θ qs) b) = .Ok false := by
   rw [Inox.FMono.ftruth_forall] at h ⊢
   obtain ⟨vs, -, hp, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 h
   have hTc : ∀ e, TyOk O Θ (capture env e) := fun e =>
@@ -137,18 +137,18 @@ theorem fails_lowered_at {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (h
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
-        ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
+        ∀ fuel r, fapply noGraph O Ps lvl fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
-      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps lvl fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
-      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps lvl fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
       env_types env = [] → capture env (.Lambda ps b) = env →
-        (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
+        (∀ p ∈ caps, ∃ w fuel, fcall G O P lvl fuel p.2 [] [] [] = .Ok w ∧
         lookup_var (env_vars env) p.1 = .Ok w) →
       ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i) (S.lamArgs c) vs →
       Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
@@ -166,7 +166,7 @@ theorem fails_lowered_at {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (h
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
       unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
-        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
+        feval noGraph O Ps lvl fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
     (hS0 : S.tenv = []) {cg : List (Ty × Id)} {ω : List (Id × Id)} {B : Int} {env' : Env}
@@ -176,9 +176,9 @@ theorem fails_lowered_at {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (h
     {ks : List LK} {b b' : Expr} {fuel : Int} (hT : PrimPs [] qs qs ks)
     (hTy : TyOk O Θ env ∧ LamTy S env) (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env')
     (hlow : Lowers (S.at Θ) (wctx Γ cg ω qs) b b' .prim)
-    (he : ftruth noGraph O Ps fuel env (.Forall qs b) = .Ok false)
+    (he : ftruth noGraph O Ps lvl fuel env (.Forall qs b) = .Ok false)
     (hw : ∀ p ∈ named cg ω qs (witness O Ps env qs b), WitL S.ctors C env' p) :
-    ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' b' = .Ok (.BoolV false) := by
+    ∃ B' : Int, ∀ f, B' ≤ f → feval G O P lvl f env' b' = .Ok (.BoolV false) := by
   obtain ⟨hp, Nw, -, hi⟩ := witness_spec hO (forall_false hO he)
   obtain ⟨hb, tys, vars, bs, rfl, hbs, hx⟩ := finst_ok hi
   have hp0 : O.params_have_types Ps lvl (.Env [] []) (witness O Ps (.Env tys vars) qs b) qs = true :=
@@ -203,18 +203,18 @@ theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} 
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
-        ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
+        ∀ fuel r, fapply noGraph O Ps lvl fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
-      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps lvl fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
-      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps lvl fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
       env_types env = [] → capture env (.Lambda ps b) = env →
-        (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
+        (∀ p ∈ caps, ∃ w fuel, fcall G O P lvl fuel p.2 [] [] [] = .Ok w ∧
         lookup_var (env_vars env) p.1 = .Ok w) →
       ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i) (S.lamArgs c) vs →
       Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
@@ -232,7 +232,7 @@ theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} 
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
       unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
-        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
+        feval noGraph O Ps lvl fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
     (hS0 : S.tenv = []) {cg : List (Ty × Id)} {ω : List (Id × Id)} {B : Int} {env' : Env}
@@ -245,9 +245,9 @@ theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} 
     (hty : env_types env = []) (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env')
     (hlow : Lowers (S.at (tparams.zip tps))
       (wctx (inlineCtx Γ ps es) cg ω (instParams (tparams.zip tps) qs)) b b' .prim)
-    (he : ftruth noGraph O Ps fuel env (.FunctionInvocation f tps es) = .Ok false)
+    (he : ftruth noGraph O Ps lvl fuel env (.FunctionInvocation f tps es) = .Ok false)
     (hW : ∀ p ∈ witsC O Ps cg ω env (.FunctionInvocation f tps es), WitL S.ctors C env' p) :
-    ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' b' = .Ok (.BoolV false) := by
+    ∃ B' : Int, ∀ f, B' ≤ f → feval G O P lvl f env' b' = .Ok (.BoolV false) := by
   obtain ⟨tparams', hFS, htp⟩ := hInl f ps _ hf
   have htp' : tparams = tparams' := htp tparams ht
   subst htp'
@@ -255,7 +255,7 @@ theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} 
   simp only [fevalA] at he
   split at he
   · next vs hvs =>
-    cases hc : fcallA (asmC noGraph O Ps) noGraph O Ps fuel f tps (env_types env) vs with
+    cases hc : fcallA (asmC noGraph O Ps lvl) noGraph O Ps lvl fuel f tps (env_types env) vs with
     | Ok v =>
       rw [hc] at he
       obtain ⟨hpos, bs, hbs, hbody⟩ := fcall_inv rfl hFS hc
@@ -297,18 +297,18 @@ theorem falseSound_of {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
-        ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
+        ∀ fuel r, fapply noGraph O Ps lvl fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
-      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps lvl fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
-      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps lvl fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
       env_types env = [] → capture env (.Lambda ps b) = env →
-        (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
+        (∀ p ∈ caps, ∃ w fuel, fcall G O P lvl fuel p.2 [] [] [] = .Ok w ∧
         lookup_var (env_vars env) p.1 = .Ok w) →
       ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i) (S.lamArgs c) vs →
       Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
@@ -326,7 +326,7 @@ theorem falseSound_of {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
       unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
-        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
+        feval noGraph O Ps lvl fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
     (hS0 : S.tenv = []) {cg : List (Ty × Id)} {ω : List (Id × Id)} {B : Int} {env' : Env}

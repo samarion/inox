@@ -4319,7 +4319,7 @@ private theorem urefs_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
         (Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L)) (.tuple ks) (.TupleV vs) →
       Inox.Lowered.unintEval O R.program fuel f vs = .Ok v →
         ∃ fuel0 bs, Inox.Semantics.bind_all xs vs = .Ok bs ∧
-          feval Inox.Semantics.noGraph O R.program fuel0
+          feval Inox.Semantics.noGraph O R.program lvl fuel0
             (.Env [] (.Binding y v :: bs)) pred = .Ok (.BoolV true) := by
   intro f xs y pred hr
   rcases hUr with h0 | hrr
@@ -5307,9 +5307,9 @@ private theorem hσ_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.E
         r.query).map Prod.fst, Inox.Semantics.lookup_var bsX y =
       .Ok (queryVal Inox.Classes.classCode R r L bs AW [] WD sk y)) :
     ∀ e' m v, 1 ≤ m →
-      feval (linkIntendedGraph O R L) O (linkProgram R r L0) m (.Env [] bsX)
+      feval (linkIntendedGraph O R L) O (linkProgram R r L0) lvl m (.Env [] bsX)
         (lamSub L e') = .Ok v →
-      feval (linkIntendedGraph O R L) O (linkProgram R r L0) m (.Env [] bsX) e' =
+      feval (linkIntendedGraph O R L) O (linkProgram R r L0) lvl m (.Env [] bsX) e' =
         .Ok v := by
   have hL := linkChecks_of hlink
   have hlmE : L.lm = [] := lm_nil_of_fnT_empty hlink hfn
@@ -5521,7 +5521,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
         exact ⟨v, hv1, primValue_of_typed hpT (typed_of_not_fun hv2 (by simp [hpT]))⟩
       · cases hpf
   have hFin : ∀ e ∈ R.final, ∃ m,
-      ftruth Inox.Semantics.noGraph O R.program m (.Env [] bs) e = .Ok true := by
+      ftruth Inox.Semantics.noGraph O R.program lvl m (.Env [] bs) e = .Ok true := by
     intro e he
     obtain ⟨e0, he0, hfe⟩ := List.mem_map.mp he
     obtain ⟨n1, hn1⟩ := hsol e0 he0
@@ -5671,7 +5671,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
       (hB' m (le_trans (le_max_left _ _) hm))⟩
   obtain ⟨Nt0, hNt0⟩ := fuel_all _ (typings_hold hO hTW hBI hIH hbs hvsI)
   have hNt : ∀ e ∈ typings R ++ R.final, ∃ m,
-      ftruth Inox.Semantics.noGraph O R.program m (.Env [] bs) e = .Ok true := by
+      ftruth Inox.Semantics.noGraph O R.program lvl m (.Env [] bs) e = .Ok true := by
     intro e he
     rcases List.mem_append.mp he with he | he
     · exact ⟨Nt0, Inox.FMono.ftruth_of_bool (hNt0 e he Nt0 (Int.le_refl _))⟩
@@ -5687,8 +5687,8 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
   have hCS := Inox.Lowered.truthSound_of_truth hO hTW hF hC hGf hApp hFun.unints_eval
     hFun.unintsT_eval hLam hLamC inl_intended hRef hMerge hBase hNT hEnv ⟨tyOk_nil _ _, .inl rfl⟩
   have hbl : ∀ e, boolExpr R.funs e = true → ∀ fuel,
-      ftruth Inox.Semantics.noGraph O R.program fuel (.Env [] bs) e = .Ok true →
-      feval Inox.Semantics.noGraph O R.program fuel (.Env [] bs) e =
+      ftruth Inox.Semantics.noGraph O R.program lvl fuel (.Env [] bs) e = .Ok true →
+      feval Inox.Semantics.noGraph O R.program lvl fuel (.Env [] bs) e =
         .Ok (.BoolV true) :=
     fun e he _ hf0 => Inox.FMono.ftruth_bool hf0 fun v hv =>
       boolExpr_eval hO he (Inox.Truth.feval_sound_guarded hO hTW hv)
@@ -5708,9 +5708,9 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
     fun {_ _} => refTruthSound_of hO hTW hF hC hGf hApp hFun.unints_eval hFun.unintsT_eval
       hLam hLamC inl_intended hRef hMerge hBase hNT rfl hEnv
   have hSol : ∀ q' ∈ Inox.Bridge.queryOf r.tuples (Inox.Bridge.appIds r) r.query,
-      ∃ N : ℤ, ftruth (linkIntendedGraph O R L) O (linkProgram R r L0) N
+      ∃ N : ℤ, ftruth (linkIntendedGraph O R L) O (linkProgram R r L0) lvl N
         (.Env [] bs') q' = .Ok true ∨
-      feval (linkIntendedGraph O R L) O (linkProgram R r L0) N
+      feval (linkIntendedGraph O R L) O (linkProgram R r L0) lvl N
         (.Env [] bs') q' = .Ok (.BoolV true) := by
     intro q' hq'
     have hqa := hqArms q' hq'
@@ -5814,7 +5814,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
         obtain ⟨j, rfl⟩ : ∃ j : ℤ, jv = .IntV j := by
           cases jv <;> simp [Inox.Bridge.HasV] at hHasInt
           exact ⟨_, rfl⟩
-        have hly : feval (linkIntendedGraph O R L) O (linkProgram R r L0) 0 (.Env [] bs')
+        have hly : feval (linkIntendedGraph O R L) O (linkProgram R r L0) lvl 0 (.Env [] bs')
             (.Variable y) = .Ok (.IntV j) := by
           simp only [Inox.Semantics.fevalA, Inox.Semantics.env_vars, hjv]
         refine ⟨0, .inr ?_⟩

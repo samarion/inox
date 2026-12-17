@@ -3146,7 +3146,7 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
       ∀ j B, (codes cd) j = some B → B w → ∀ xs xs',
         Has (L.sig R).kinds (CodeTy O R L) (.tuple ks)
         (.TupleV xs) → VKs (L.sig R).ctors (codes cd) ks xs xs' → ∀ fuel v,
-          fapply noGraph O R.program fuel w xs = .Ok v →
+          fapply noGraph O R.program lvl fuel w xs = .Ok v →
             Has (L.sig R).kinds (CodeTy O R L) k v ∧
             ∃ v', VK (L.sig R).ctors (codes cd) k v v' ∧ ∃ gg,
               appGraph cd O R L (codes cd) g' = some gg ∧
@@ -5535,7 +5535,7 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
       (L.sig R).unints f = some (c, g) → (L.sig R).apps g = some (ks, k) → ∀ fuel vs v,
       Has (L.sig R).kinds Cd (.tuple ks) (.TupleV vs) →
       unintEval O R.program fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
-        feval noGraph O R.program fuel0 (.Env [] (.Binding y v :: bs)) pred =
+        feval noGraph O R.program lvl fuel0 (.Env [] (.Binding y v :: bs)) pred =
           .Ok (.BoolV true) := by
   intro f xs y pred hr c g ks k hu hg fuel vs v hHas hv
   obtain ⟨f', ps, B, hfd, rfl, hpt, hbe, hhe⟩ := refsOf_spec hr
@@ -5909,17 +5909,17 @@ theorem setQs_spec {R : InputRead} {Γt : List (Id × Ty)} {L : Link} {q y : Id}
 
 /-- The proposition whose negation holds fails. -/
 theorem ftruth_propNot_true {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
-    {a : Expr} (h : ftruth G O P n env (.PropNot a) = .Ok true) :
-    ftruth G O P n env a = .Ok false := by
+    {a : Expr} (h : ftruth G O P lvl n env (.PropNot a) = .Ok true) :
+    ftruth G O P lvl n env a = .Ok false := by
   rw [ftruthA] at h
-  cases hb : ftruthA (asmC G O P) G O P n env a with
+  cases hb : ftruthA (asmC G O P lvl) G O P lvl n env a with
   | Ok b => rw [hb] at h; cases b <;> simp_all
   | Stuck => rw [hb] at h; cases h
   | OutOfFuel => rw [hb] at h; cases h
 
 theorem conjNegs_false {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env} :
-    ∀ {n : Nat} {q e : Expr}, ftruth G O P m env q = .Ok true → e ∈ conjNegs n q →
-      ∃ ps b, e = .Forall ps b ∧ ftruth G O P m env (.Forall ps b) = .Ok false
+    ∀ {n : Nat} {q e : Expr}, ftruth G O P lvl m env q = .Ok true → e ∈ conjNegs n q →
+      ∃ ps b, e = .Forall ps b ∧ ftruth G O P lvl m env (.Forall ps b) = .Ok false
   | 0, _, _, _, h => by simp [conjNegs] at h
   | n + 1, q, e, hq, h => by
     simp only [conjNegs] at h
@@ -5941,7 +5941,7 @@ theorem setForall_members {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.Ty
     {bs : List Binding} {x y : Id} {e : Expr} (hxy : x ≠ y) (hshape : pShape e = true)
     (hvars : ∀ z ∈ pVars e, z = y) {A : Ty} {xs : List Value}
     (hx : lookup_var bs x = .Ok (.SetV A xs)) (hints : ∀ w ∈ xs, ∃ a, w = .IntV a)
-    (h : ftruth noGraph O P n (.Env [] bs) (.Forall [.Param y .IntegerType]
+    (h : ftruth noGraph O P lvl n (.Env [] bs) (.Forall [.Param y .IntegerType]
       (.Implies (.ElementOfSet (.Variable y) (.Variable x)) e)) = .Ok true) :
     ∀ i, .IntV i ∈ xs → pevalE [(y, .IntV i)] e = some (.BoolV true) := by
   intro i hw
@@ -7627,7 +7627,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         (L.θs.lookup f).getD [] = θ → ∀ fuel vs r,
         unintEvalAt O R.program fuel f θ vs = .Ok r →
         ∃ w j B, CodeTy O R L g w ∧ (codes cd) j = some B ∧ B w ∧
-          fapply noGraph O R.program fuel w vs = .Ok r ∧
+          fapply noGraph O R.program lvl fuel w vs = .Ok r ∧
           ∃ gc, appGraph cd O R L (codes cd) c = some gc ∧ gc [] = .Ok (.IntV j) := by
       intro f c0 g θ hc hg hθ fuel vs r hr
       have hm := Inox.Lowered.mem_of_lookup hc
@@ -7694,7 +7694,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     have hUn : ∀ f c g, (L.sig R).unints f = some (c, g) → ∀ fuel vs r,
         unintEval O R.program fuel f vs = .Ok r →
         ∃ w j B, CodeTy O R L g w ∧ (codes cd) j = some B ∧ B w ∧
-          fapply noGraph O R.program fuel w vs = .Ok r ∧
+          fapply noGraph O R.program lvl fuel w vs = .Ok r ∧
           ∃ gc, appGraph cd O R L (codes cd) c = some gc ∧ gc [] = .Ok (.IntV j) := by
       intro f c g h fuel vs r hr
       simp only [Link.sig] at h
@@ -7708,7 +7708,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     have hUnT : ∀ f θ c g, (L.sig R).unintsT f = some (θ, c, g) → ∀ fuel vs r,
         unintEvalAt O R.program fuel f θ vs = .Ok r →
         ∃ w j B, CodeTy O R L g w ∧ (codes cd) j = some B ∧ B w ∧
-          fapply noGraph O R.program fuel w vs = .Ok r ∧
+          fapply noGraph O R.program lvl fuel w vs = .Ok r ∧
           ∃ gc, appGraph cd O R L (codes cd) c = some gc ∧ gc [] = .Ok (.IntV j) := by
       intro f θ c g h fuel vs r hr
       simp only [Link.sig] at h
@@ -7730,7 +7730,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       exact h'
     have hLam : ∀ {Pq : Program} c ps b h n caps, (L.sig R).lams c = some (ps, b, h, n, caps) →
         ∀ env, env_types env = [] → capture env (.Lambda ps b) = env →
-        (∀ p ∈ caps, ∃ w fuel, fcall (appGraph cd O R L (codes cd)) O Pq fuel
+        (∀ p ∈ caps, ∃ w fuel, fcall (appGraph cd O R L (codes cd)) O Pq lvl fuel
           p.2 [] [] [] = .Ok w ∧ lookup_var (env_vars env) p.1 = .Ok w) →
         ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i)
           ((L.sig R).lamArgs c) vs →
@@ -7995,7 +7995,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         · cases hpf
     -- the constraints of the input after their steps hold too, which the query may assume
     have hFin : ∀ e ∈ R.final, ∃ m,
-        ftruth noGraph O R.program m (.Env [] bs) e = .Ok true := by
+        ftruth noGraph O R.program lvl m (.Env [] bs) e = .Ok true := by
       intro e he
       obtain ⟨e0, he0, hfe⟩ := List.mem_map.mp he
       obtain ⟨n1, hn1⟩ := hsol e0 he0
@@ -8107,7 +8107,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         (L.sig R).unints f = some (c, g) → (L.sig R).apps g = some (ks, k) → ∀ fuel vs v,
         Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) →
         unintEval O R.program fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
-          feval noGraph O R.program fuel0 (.Env [] (.Binding y v :: bs)) pred =
+          feval noGraph O R.program lvl fuel0 (.Env [] (.Binding y v :: bs)) pred =
             .Ok (.BoolV true) := by
       intro f xs y pred hr
       rw [show (L.sig R).urefs = L.ur from rfl] at hr
@@ -8507,7 +8507,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     intro q' hq'
     obtain ⟨Nt0, hNt0⟩ := fuel_all _ (typings_hold hO hTW hBI hIH hbs hvsI)
     have hNt : ∀ e ∈ typings R ++ R.final, ∃ m,
-        ftruth noGraph O R.program m (.Env [] bs) e = .Ok true := by
+        ftruth noGraph O R.program lvl m (.Env [] bs) e = .Ok true := by
       intro e he
       rcases List.mem_append.mp he with he | he
       · exact ⟨Nt0, Inox.FMono.ftruth_of_bool (hNt0 e he Nt0 (Int.le_refl _))⟩
@@ -8619,7 +8619,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       · next c' hc' =>
         cases Inox.Lowered.exprEq_eq _ _ _ hlowC
         refine (fun ⟨N, hN⟩ => ⟨N, .inl (hN N (le_refl _))⟩ : (∃ N : Int, ∀ m, N ≤ m →
-          feval (appGraph cd O R L (codes cd)) O (linkProgram R r L0) m (Env.Env [] bs') q' =
+          feval (appGraph cd O R L (codes cd)) O (linkProgram R r L0) lvl m (Env.Env [] bs') q' =
             .Ok (.BoolV true)) → _) (hLS q' ?_)
         have hLow : Inox.Lowered.LowSound (L.sig R) (L.ctx R) O R.program (Env.Env [] bs)
             (appGraph cd O R L (codes cd)) (linkProgram R r L0) (Env.Env [] bs') := by
@@ -8632,8 +8632,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         have hCS := Inox.Lowered.truthSound_of_truth hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl hRef
           hMerge hBase hNT hEnv ⟨tyOk_nil _ _, .inl rfl⟩
         have hbl : ∀ e, boolExpr R.funs e = true → ∀ fuel,
-            ftruth noGraph O R.program fuel (Env.Env [] bs) e = .Ok true →
-            feval noGraph O R.program fuel (Env.Env [] bs) e = .Ok (.BoolV true) :=
+            ftruth noGraph O R.program lvl fuel (Env.Env [] bs) e = .Ok true →
+            feval noGraph O R.program lvl fuel (Env.Env [] bs) e = .Ok (.BoolV true) :=
           fun e he _ hf0 => Inox.FMono.ftruth_bool hf0 fun v hv =>
             boolExpr_eval hO he (Inox.Truth.feval_sound_guarded hO hTW hv)
         have hFS := falseSound_of hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT
@@ -8681,10 +8681,10 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) e e' k = true ∨
           fkX R L (dataOf r) (sigsR r)
             (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) e e' k = true) → ∀ v,
-          fevalA (asmC noGraph O R.program) noGraph O R.program (max f0 0) (Env.Env [] bs) e =
+          fevalA (asmC noGraph O R.program lvl) noGraph O R.program lvl (max f0 0) (Env.Env [] bs) e =
             .Ok v →
           ∃ v', RelK O R.program (kindTys R L) k v v' ∧ ∃ N : Int, ∀ m, N ≤ m →
-            feval (appGraph cd O R L (codes cd)) O (linkProgram R r L0) m (Env.Env [] bs') e' =
+            feval (appGraph cd O R L (codes cd)) O (linkProgram R r L0) lvl m (Env.Env [] bs') e' =
               .Ok v' := by
         intro e e' k hk v hv
         have hk' := hk.elim id id
@@ -8801,10 +8801,10 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       have hB : ∀ e e', holdsCheck (L.sig R) R.sorted (qdOf R r L)
             (if dataLinkCheck R L (linkProgram R r L0) L.sortPairs = true then L.sortPairs else [])
             (L.ctx R) (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 e (lamSub L e') = true →
-          ftruthA (asmC noGraph O R.program) noGraph O R.program (max f0 0) (Env.Env [] bs) e =
+          ftruthA (asmC noGraph O R.program lvl) noGraph O R.program lvl (max f0 0) (Env.Env [] bs) e =
             .Ok true →
           ∃ N : Int, ∀ m, N ≤ m →
-            feval (appGraph cd O R L (codes cd)) O (linkProgram R r L0) m (Env.Env [] bs') e' =
+            feval (appGraph cd O R L (codes cd)) O (linkProgram R r L0) lvl m (Env.Env [] bs') e' =
               .Ok (.BoolV true) := by
         intro e e' hH he
         exact hLS e' (holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hLam hLamC hInl
@@ -8819,8 +8819,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           EnvOk (appGraph cd O R L (codes cd)) O (linkProgram R r L0) (L.sig R).ctors (codes cd) (L.sig R).kinds
             (CodeTy O R L) 0 Γ env (Env.Env [] bs') →
           Inox.Lowered.lowersCheck (L.sig R) 1000 Γ e e' .prim = true →
-          ftruth noGraph O R.program fuel env e = .Ok r' →
-          ∃ B' : Int, ∀ m, B' ≤ m → feval (appGraph cd O R L (codes cd)) O (linkProgram R r L0) m (Env.Env [] bs') e' = .Ok (.BoolV r') := by
+          ftruth noGraph O R.program lvl fuel env e = .Ok r' →
+          ∃ B' : Int, ∀ m, B' ≤ m → feval (appGraph cd O R L (codes cd)) O (linkProgram R r L0) lvl m (Env.Env [] bs') e' = .Ok (.BoolV r') := by
         intro Γ env e e' fuel r' h0 hty hEo hlc he
         obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt he
         obtain ⟨hh, v', rv, B', -, hm⟩ := Inox.Lowered.lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT hLam hLamC
@@ -8833,7 +8833,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       have hHF : ∀ e e', (R.extEq && (Link.exs R).any (Inox.Lowered.exprEq 1000 e) &&
             falseQ (L.sig R) R L (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (L.wg R) (L.ω ++ L.ωg) 1000 (L.ctx R) [] e e' &&
             (L.gkeys R).all fun (y, _) => !occurs_free y e') = true →
-          ftruthA (asmC noGraph O R.program) noGraph O R.program (max f0 0) (Env.Env [] bs) e =
+          ftruthA (asmC noGraph O R.program lvl) noGraph O R.program lvl (max f0 0) (Env.Env [] bs) e =
             .Ok false →
           ∃ N, ∀ m, N ≤ m → NF O (appGraph cd O R L (codes cd)) (linkProgram R r L0) (dataOf r)
             (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs') m e' := by
@@ -8843,12 +8843,12 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         have hE : IsExt R.program := by simp [IsExt, InputRead.program, hx]
         -- the operands of extensional equalities outside quantifiers
         have hL0 : ∀ e e' k, fkA R L (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) e e' k = true → ∀ v,
-            fevalA (asmC noGraph O R.program) noGraph O R.program 0 (Env.Env [] bs) e = .Ok v →
+            fevalA (asmC noGraph O R.program lvl) noGraph O R.program lvl 0 (Env.Env [] bs) e = .Ok v →
             ∃ v', RelK O R.program (kindTys R L) k v v' ∧ ∃ N : Int, ∀ m, N ≤ m →
-              feval (appGraph cd O R L (codes cd)) O (linkProgram R r L0) m (Env.Env [] bs') e' = .Ok v' := by
+              feval (appGraph cd O R L (codes cd)) O (linkProgram R r L0) lvl m (Env.Env [] bs') e' = .Ok v' := by
           intro e e' k hk v hv
           refine hL e e' k (.inl (by simp [fkX, hx, hk])) v ?_
-          rw [fevalA_outside (A' := asmC noGraph O R.program) (G' := noGraph) (O' := O)
+          rw [fevalA_outside (A' := asmC noGraph O R.program lvl) (G' := noGraph) (O' := O)
             (P' := R.program) (f' := 0) (X := []) (vars0 := bs) (fun _ _ => rfl)
             (fun x hx => by cases hx) (fkA_shape hk)]
           exact hv
@@ -8930,9 +8930,9 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
               · cases hs
               · obtain ⟨⟨_, _, hfs⟩ | ⟨_, _, hfs⟩, -⟩ := hwv <;> cases hfs
         have hL0G : ∀ e e' k, fkA R L (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) e e' k = true → ∀ v,
-            fevalA (asmC noGraph O R.program) noGraph O R.program 0 (Env.Env [] bs) e = .Ok v →
+            fevalA (asmC noGraph O R.program lvl) noGraph O R.program lvl 0 (Env.Env [] bs) e = .Ok v →
             ∃ v', RelK O R.program (kindTys R L) k v v' ∧ ∃ N : Int, ∀ m, N ≤ m →
-              feval (appGraph cd O R L (codes cd)) O (linkProgram R r L0) m (Env.Env [] (bs' ++ gb)) e' = .Ok v' := by
+              feval (appGraph cd O R L (codes cd)) O (linkProgram R r L0) lvl m (Env.Env [] (bs' ++ gb)) e' = .Ok v' := by
           intro e e' k hk v hv
           obtain ⟨v', hR, N, hN⟩ := hL0 e e' k hk v hv
           obtain ⟨y, rfl⟩ := fkA_target hk
@@ -8945,8 +8945,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             EnvOk (appGraph cd O R L (codes cd)) O (linkProgram R r L0) (L.sig R).ctors (codes cd) (L.sig R).kinds
               (CodeTy O R L) 0 Γ env (Env.Env [] (bs' ++ gb)) →
             Inox.Lowered.lowersCheck (L.sig R) 1000 Γ e e' .prim = true →
-            ftruth noGraph O R.program fuel env e = .Ok r' →
-            ∃ B' : Int, ∀ m, B' ≤ m → feval (appGraph cd O R L (codes cd)) O (linkProgram R r L0) m (Env.Env [] (bs' ++ gb)) e' = .Ok (.BoolV r') := by
+            ftruth noGraph O R.program lvl fuel env e = .Ok r' →
+            ∃ B' : Int, ∀ m, B' ≤ m → feval (appGraph cd O R L (codes cd)) O (linkProgram R r L0) lvl m (Env.Env [] (bs' ++ gb)) e' = .Ok (.BoolV r') := by
           intro Γ env e e' fuel r' h0 hty hEo hlc he
           obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt he
           obtain ⟨hh, v', rv, B', -, hm⟩ := Inox.Lowered.lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT hLam hLamC
@@ -8975,7 +8975,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
               lookup_var (env_vars (Env.Env [] (bs' ++ gb))) p.2 = .Ok (.IntV i)) →
             ∃ v', RelK O R.program (kindTys R L) (.fn h ps.length)
                 (.ClosureV ps b (capture (.Env [] vars) (.Lambda ps b))) v' ∧
-              ∃ N : Int, ∀ m, N ≤ m → feval (appGraph cd O R L (codes cd)) O (linkProgram R r L0) m (Env.Env [] (bs' ++ gb)) (.Variable c) = .Ok v' := by
+              ∃ N : Int, ∀ m, N ≤ m → feval (appGraph cd O R L (codes cd)) O (linkProgram R r L0) lvl m (Env.Env [] (bs' ++ gb)) (.Variable c) = .Ok v' := by
           intro c ps b h as hlm hla _ vars hfree hvals
           have hmem := Inox.Lowered.mem_of_lookup hlm
           obtain ⟨⟨As, B, hcT⟩, hpre, hwk, -, -, -, -, -, -, -, hwit, hnd⟩ := lamFree_spec (hlmc _ hmem)
@@ -9051,7 +9051,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
               lookup_var (env_vars (Env.Env [] (bs' ++ gb))) p.2 = .Ok (.IntV i)) →
             ∃ v', RelK O R.program (kindTys R L) (.code h)
                 (.ClosureV ps b (capture (.Env [] vars) (.Lambda ps b))) v' ∧
-              ∃ N : Int, ∀ m, N ≤ m → feval (appGraph cd O R L (codes cd)) O (linkProgram R r L0) m (Env.Env [] (bs' ++ gb)) (.Variable c) = .Ok v' := by
+              ∃ N : Int, ∀ m, N ≤ m → feval (appGraph cd O R L (codes cd)) O (linkProgram R r L0) lvl m (Env.Env [] (bs' ++ gb)) (.Variable c) = .Ok v' := by
           intro c ps b h as hlm hla hψ _ vars hfree hvals
           have hmem := Inox.Lowered.mem_of_lookup hlm
           obtain ⟨hcT, hpre, hwk, -, -, -, -, -, -, -, -, -, hwit, hnd, hpi0, hsc, -, -, Ts, U, hT, hpe,
@@ -9256,7 +9256,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         obtain ⟨i, hi⟩ : ∃ i, g y = .IntV i := by
           revert ht; cases g y <;> simp
         rw [hi] at hl
-        have hly : feval (appGraph cd O R L (codes cd)) O (linkProgram R r L0) 0 (Env.Env [] bs')
+        have hly : feval (appGraph cd O R L (codes cd)) O (linkProgram R r L0) lvl 0 (Env.Env [] bs')
             (.Variable y) = .Ok (.IntV i) := by
           simp only [fevalA, env_vars] at hl ⊢; simp [hl]
         refine ⟨0, ?_⟩
@@ -9434,8 +9434,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         ∃ m fa fb vs ra rb, lookup_var (env_vars (Env.Env [] bs0)) a = .Ok fa ∧
           lookup_var (env_vars (Env.Env [] bs0)) b = .Ok fb ∧
           List.Forall₂ (fun w v => lookup_var (env_vars (Env.Env [] bs0)) w = .Ok v) ws vs ∧
-          fapply (appGraph cd O R L (codes cd)) O (linkProgram R r L0) m fa vs = .Ok ra ∧
-          fapply (appGraph cd O R L (codes cd)) O (linkProgram R r L0) m fb vs = .Ok rb := by
+          fapply (appGraph cd O R L (codes cd)) O (linkProgram R r L0) lvl m fa vs = .Ok ra ∧
+          fapply (appGraph cd O R L (codes cd)) O (linkProgram R r L0) lvl m fb vs = .Ok rb := by
       intro q hq hok d a b ws hp
       obtain ⟨d', a', b', ws', f, f', hp', -, -, -, -, -, hvars, -⟩ := witDefOk_spec hok
       rw [hp] at hp'

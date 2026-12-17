@@ -27,7 +27,7 @@ variable {A : Asm} {O : Oracle} {fs : List FunDef} {cs : List Constructor} {ss :
   {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} {B : List Id} {n : Int}
 
 local notation "P" => Program.Program fs cs ss is eqs ft
-local notation "F" => fevalA A noGraph O P n
+local notation "F" => fevalA A noGraph O P lvl n
 
 theorem held_body (hB : heldFuns fs B = true) {f g : Id} {tps ps} {body : Expr} (hf : B.contains f = true) (hl : lookup_fun fs f = .Ok (.FunDef g tps ps body)) :
     heldE B body = true := by
@@ -35,32 +35,32 @@ theorem held_body (hB : heldFuns fs B = true) {f g : Id} {tps ps} {body : Expr} 
   simpa [hl] using this
 
 theorem bool_held {env : Env} {e : Expr} (h : Sub (eval O P (.Guarded lvl) n env e) (F env e)) :
-    Sub (eval_bool O P (.Guarded lvl) n env e) (feval_boolA A noGraph O P n env e) := by
+    Sub (eval_bool O P (.Guarded lvl) n env e) (feval_boolA A noGraph O P lvl n env e) := by
   rw [feval_boolA, eval_bool]; sub_step h; exact Sub.refl _
 
 theorem set_held {env : Env} {e : Expr} (h : Sub (eval O P (.Guarded lvl) n env e) (F env e)) :
-    Sub (eval_set O P (.Guarded lvl) n env e) (feval_setA A noGraph O P n env e) := by
+    Sub (eval_set O P (.Guarded lvl) n env e) (feval_setA A noGraph O P lvl n env e) := by
   rw [feval_setA, eval_set]; sub_step h; exact Sub.refl _
 
 theorem int_held {env : Env} {e : Expr} (h : Sub (eval O P (.Guarded lvl) n env e) (F env e)) :
-    Sub (eval_int O P (.Guarded lvl) n env e) (feval_intA A noGraph O P n env e) := by
+    Sub (eval_int O P (.Guarded lvl) n env e) (feval_intA A noGraph O P lvl n env e) := by
   rw [feval_intA, eval_int]; sub_step h; exact Sub.refl _
 
 theorem rm_held {env : Env} {e : Expr} (h : Sub (eval O P (.Guarded lvl) n env e) (F env e)) :
-    Sub (eval_rm O P (.Guarded lvl) n env e) (feval_rmA A noGraph O P n env e) := by
+    Sub (eval_rm O P (.Guarded lvl) n env e) (feval_rmA A noGraph O P lvl n env e) := by
   rw [feval_rmA, eval_rm]; sub_step h; exact Sub.refl _
 
 theorem string_held {env : Env} {e : Expr} (h : Sub (eval O P (.Guarded lvl) n env e) (F env e)) :
-    Sub (eval_string O P (.Guarded lvl) n env e) (feval_stringA A noGraph O P n env e) := by
+    Sub (eval_string O P (.Guarded lvl) n env e) (feval_stringA A noGraph O P lvl n env e) := by
   rw [feval_stringA, eval_string]; sub_step h; exact Sub.refl _
 
 theorem bag_held {env : Env} {e : Expr} (h : Sub (eval O P (.Guarded lvl) n env e) (F env e)) :
-    Sub (eval_bag O P (.Guarded lvl) n env e) (feval_bagA A noGraph O P n env e) := by
+    Sub (eval_bag O P (.Guarded lvl) n env e) (feval_bagA A noGraph O P lvl n env e) := by
   rw [feval_bagA, eval_bag]; sub_step h; exact Sub.refl _
 
 theorem list_held {env : Env} {es : List Expr}
     (h : ∀ a ∈ es, Sub (eval O P (.Guarded lvl) n env a) (F env a)) :
-    Sub (eval_list O P (.Guarded lvl) n env es) (feval_listA A noGraph O P n env es) := by
+    Sub (eval_list O P (.Guarded lvl) n env es) (feval_listA A noGraph O P lvl n env es) := by
   induction es with
   | nil => rw [feval_listA, eval_list]; exact Sub.refl _
   | cons e rest ih =>
@@ -70,7 +70,7 @@ theorem list_held {env : Env} {es : List Expr}
     exact Sub.refl _
 
 theorem and_held {env : Env} {es : List Expr} (h : ∀ a ∈ es, Sub (eval O P (.Guarded lvl) n env a) (F env a)) :
-    Sub (eval_and O P (.Guarded lvl) n env es) (feval_andA A noGraph O P n env es) := by
+    Sub (eval_and O P (.Guarded lvl) n env es) (feval_andA A noGraph O P lvl n env es) := by
   induction es with
   | nil => rw [feval_andA, eval_and]; exact Sub.refl _
   | cons e rest ih =>
@@ -81,7 +81,7 @@ theorem and_held {env : Env} {es : List Expr} (h : ∀ a ∈ es, Sub (eval O P (
     · exact Sub.refl _
 
 theorem or_held {env : Env} {es : List Expr} (h : ∀ a ∈ es, Sub (eval O P (.Guarded lvl) n env a) (F env a)) :
-    Sub (eval_or O P (.Guarded lvl) n env es) (feval_orA A noGraph O P n env es) := by
+    Sub (eval_or O P (.Guarded lvl) n env es) (feval_orA A noGraph O P lvl n env es) := by
   induction es with
   | nil => rw [feval_orA, eval_or]; exact Sub.refl _
   | cons e rest ih =>
@@ -95,7 +95,7 @@ theorem bag_entries_held {env : Env} :
     ∀ {es : List ExprPair} (acc : List BagEntry),
       (∀ k c, ExprPair.ExprPair k c ∈ es →
         Sub (eval O P (.Guarded lvl) n env k) (F env k) ∧ Sub (eval O P (.Guarded lvl) n env c) (F env c)) →
-      Sub (eval_bag_entries O P (.Guarded lvl) n env acc es) (feval_bag_entriesA A noGraph O P n env acc es)
+      Sub (eval_bag_entries O P (.Guarded lvl) n env acc es) (feval_bag_entriesA A noGraph O P lvl n env acc es)
   | [], acc, _ => by rw [feval_bag_entriesA, eval_bag_entries]; exact Sub.refl _
   | .ExprPair k c :: rest, acc, h => by
     rw [feval_bag_entriesA, eval_bag_entries]
@@ -109,7 +109,7 @@ theorem map_entries_held {env : Env} :
     ∀ {es : List ExprPair} (acc : List MapEntry),
       (∀ k c, ExprPair.ExprPair k c ∈ es →
         Sub (eval O P (.Guarded lvl) n env k) (F env k) ∧ Sub (eval O P (.Guarded lvl) n env c) (F env c)) →
-      Sub (eval_map_entries O P (.Guarded lvl) n env acc es) (feval_map_entriesA A noGraph O P n env acc es)
+      Sub (eval_map_entries O P (.Guarded lvl) n env acc es) (feval_map_entriesA A noGraph O P lvl n env acc es)
   | [], acc, _ => by rw [feval_map_entriesA, eval_map_entries]; exact Sub.refl _
   | .ExprPair k c :: rest, acc, h => by
     rw [feval_map_entriesA, eval_map_entries]
@@ -121,9 +121,9 @@ theorem map_entries_held {env : Env} :
 
 theorem call_held_of (hB : heldFuns fs B = true)
     (hpred : 0 < n → ∀ e env, heldE B e = true →
-      Sub (eval O P (.Guarded lvl) (n - 1) env e) (fevalA A noGraph O P (n - 1) env e))
+      Sub (eval O P (.Guarded lvl) (n - 1) env e) (fevalA A noGraph O P lvl (n - 1) env e))
     (f : Id) (hf : B.contains f = true) (tps tenv vs) :
-    Sub (call O P (.Guarded lvl) n f tps tenv vs) (fcallA A noGraph O P n f tps tenv vs) := by
+    Sub (call O P (.Guarded lvl) n f tps tenv vs) (fcallA A noGraph O P lvl n f tps tenv vs) := by
   by_cases h0 : n ≤ 0
   · rw [call, dite_eq_left_of_eq_true (eq_true h0)]; exact Sub.oof _
   rw [fcallA, call, dite_eq_right_of_eq_false (eq_false h0),
@@ -142,9 +142,9 @@ theorem call_held_of (hB : heldFuns fs B = true)
 
 theorem construct_held (hI : (invNames ss).all B.contains = true)
     (hcall : ∀ f, B.contains f = true → ∀ tps tenv vs,
-      Sub (call O P (.Guarded lvl) n f tps tenv vs) (fcallA A noGraph O P n f tps tenv vs))
+      Sub (call O P (.Guarded lvl) n f tps tenv vs) (fcallA A noGraph O P lvl n f tps tenv vs))
     (env : Env) (c : Id) (tps : List Ty) (vs : List Value) :
-    Sub (construct O P (.Guarded lvl) n env c tps vs) (fconstructA A noGraph O P n env c tps vs) := by
+    Sub (construct O P (.Guarded lvl) n env c tps vs) (fconstructA A noGraph O P lvl n env c tps vs) := by
   rw [fconstructA, construct]
   dsimp only
   cases lookup_ctor cs c with
@@ -205,7 +205,7 @@ macro "held_auto" : tactic => `(tactic| repeat' (first
 set_option maxHeartbeats 1000000 in
 theorem eval_held_step (hB : heldFuns fs B = true) (hI : (invNames ss).all B.contains = true)
     (hpred : 0 < n → ∀ e env, heldE B e = true →
-      Sub (eval O P (.Guarded lvl) (n - 1) env e) (fevalA A noGraph O P (n - 1) env e)) :
+      Sub (eval O P (.Guarded lvl) (n - 1) env e) (fevalA A noGraph O P lvl (n - 1) env e)) :
     ∀ e env, heldE B e = true → Sub (eval O P (.Guarded lvl) n env e) (F env e) := by
   have hcall := call_held_of hB hpred
   suffices h : ∀ s, ∀ e : Expr, sizeOf e < s → heldE B e = true → ∀ env,
@@ -225,7 +225,7 @@ theorem eval_held_k {A : Asm} {O : Oracle} {fs cs ss is eqs ft} {B : List Id}
     (hB : heldFuns fs B = true) (hI : (invNames ss).all B.contains = true) :
     ∀ k : Nat, ∀ n : Int, n.toNat ≤ k → ∀ e env, heldE B e = true →
       Sub (eval O (.Program fs cs ss is eqs ft) (.Guarded lvl) n env e)
-        (fevalA A noGraph O (.Program fs cs ss is eqs ft) n env e)
+        (fevalA A noGraph O (.Program fs cs ss is eqs ft) lvl n env e)
   | 0 => fun _ hn => eval_held_step hB hI fun h => absurd h (by omega)
   | k + 1 => fun _ hn => eval_held_step hB hI fun _ => eval_held_k hB hI k _ (by omega)
 
@@ -236,7 +236,7 @@ theorem eval_held {A : Asm} {O : Oracle} {fs cs ss is eqs ft} {B : List Id}
     (hB : heldFuns fs B = true) (hI : (invNames ss).all B.contains = true) {n : Int} {env : Env}
     {e : Expr} (he : heldE B e = true) {v : Value}
     (h : eval O (.Program fs cs ss is eqs ft) (.Guarded lvl) n env e = .Ok v) :
-    fevalA A noGraph O (.Program fs cs ss is eqs ft) n env e = .Ok v :=
+    fevalA A noGraph O (.Program fs cs ss is eqs ft) lvl n env e = .Ok v :=
   eval_held_k hB hI _ n (Nat.le_refl _) e env he v h
 
 /-- A call of a function of `B` has the same value in both evaluators. -/
@@ -244,7 +244,7 @@ theorem call_held {A : Asm} {O : Oracle} {fs cs ss is eqs ft} {B : List Id}
     (hB : heldFuns fs B = true) (hI : (invNames ss).all B.contains = true) {n : Int} {f : Id}
     (hf : B.contains f = true) {tps : List Ty} {tenv : List TypeBinding} {vs : List Value}
     {v : Value} (h : call O (.Program fs cs ss is eqs ft) (.Guarded lvl) n f tps tenv vs = .Ok v) :
-    fcallA A noGraph O (.Program fs cs ss is eqs ft) n f tps tenv vs = .Ok v :=
+    fcallA A noGraph O (.Program fs cs ss is eqs ft) lvl n f tps tenv vs = .Ok v :=
   call_held_of hB (fun _ _ _ he _ h => eval_held hB hI he h) f hf tps tenv vs v h
 
 /-- Where `heldOk` holds of the functions and the sorts of a program, the invariants of its
@@ -269,7 +269,7 @@ that is held has the same values in both evaluators, at any value and in any env
 theorem refHeld_of_heldOk {O : Oracle} {fs cs ss is eqs ft} (h : heldOk fs ss = true)
     {p : Expr} (hp : heldE (heldSet fs) p = true) {E : Env} {fuel : Int} {w : Value}
     (he : eval O (.Program fs cs ss is eqs ft) (.Guarded lvl) fuel E p = .Ok w) :
-    feval noGraph O (.Program fs cs ss is eqs ft) fuel E p = .Ok w := by
+    feval noGraph O (.Program fs cs ss is eqs ft) lvl fuel E p = .Ok w := by
   simp only [heldOk, Bool.and_eq_true] at h
   exact eval_held h.1 h.2 hp he
 

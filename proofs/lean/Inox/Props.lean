@@ -168,8 +168,8 @@ variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {S : List Sig}
 truth of the proposition that it evaluates to. -/
 noncomputable def ptruth (G : Graph) (O : Oracle) (P : Program) (n : Int) (f : Id) (tenv : List TypeBinding)
     (vs : List Value) : Result Bool :=
-  leafT (fcall G O P n f [] tenv vs) fun t penv =>
-    if n ≤ 0 then .OutOfFuel else if propForm t then ftruth G O P (n - 1) penv t else .Stuck
+  leafT (fcall G O P lvl n f [] tenv vs) fun t penv =>
+    if n ≤ 0 then .OutOfFuel else if propForm t then ftruth G O P lvl (n - 1) penv t else .Stuck
 
 /-- The calls of the predicates of `S` with `n` fuel that hold or fail are true or false in `M`. -/
 def PCallsOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (n : Int)
@@ -180,19 +180,19 @@ def PCallsOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Si
       .Boolean b
 
 theorem ftruth_call (n : Int) (env : Env) (f : Id) (args : List Expr) :
-    ftruth G O P n env (.FunctionInvocation f [] args) =
-      match feval_list G O P n env args with
+    ftruth G O P lvl n env (.FunctionInvocation f [] args) =
+      match feval_list G O P lvl n env args with
       | .Ok vs => ptruth G O P n f (env_types env) vs
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel := by
   rw [ftruthA_leaf _ _ _ _ _ _ rfl, fevalA]
-  cases h : feval_list G O P n env args <;> simp only [h] <;> rfl
+  cases h : feval_list G O P lvl n env args <;> simp only [h] <;> rfl
 
 /-- Where a proposition of the fragment holds or fails with `n` fuel, its term is true or false
 in the models where the calls of the functions and of the predicates and the variables agree. -/
 theorem pev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hpl : ProgPlain D P) (hct : ∀ m, CallTy G O P D S m) {Γ : List (Id × Ty)} {e : Expr}
-    {pc : Bool} (h : PTy D S pc Γ e) : ∀ n env b, EnvTy D Γ env → ftruth G O P n env e = .Ok b →
+    {pc : Bool} (h : PTy D S pc Γ e) : ∀ n env b, EnvTy D Γ env → ftruth G O P lvl n env e = .Ok b →
       ∀ M, model_wf M → (∀ m, CallsOk G O P D S m M) → (pc = true → ∀ m, PCallsOk G O P D S m M) →
         VarsOk D Γ env M → __smtx_model_eval M (tr D S Γ e) = .Boolean b := by
   induction h with
@@ -336,7 +336,7 @@ theorem ptruth_tenv (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) (n : Int)
 theorem ptruth_body (hO : O.Sound) {s : Sig} {body : Expr} (hb : HasBody G P s body) {n : Int}
     {vs : List Value} {b : Bool} (h : ptruth G O P n s.name [] vs = .Ok b) :
     ∃ bs, bind_all (s.params.map Prod.fst) vs = .Ok bs ∧
-      ftruth G O P n (Env.Env (bind_types [] [] []) bs) body = .Ok b := by
+      ftruth G O P lvl n (Env.Env (bind_types [] [] []) bs) body = .Ok b := by
   unfold ptruth at h
   by_cases hn : n ≤ 0
   · rw [fcall_zero hn] at h; cases h
@@ -350,7 +350,7 @@ theorem ptruth_body (hO : O.Sound) {s : Sig} {body : Expr} (hb : HasBody G P s b
     refine ⟨bs, rfl, ?_⟩
     by_cases hf : propForm body = false
     · rw [ftruthA_leaf _ _ _ _ _ _ hf]; simp only [hn, ↓reduceIte]
-      cases hv : feval G O P (n - 1) (Env.Env (bind_types [] [] []) bs) body with
+      cases hv : feval G O P lvl (n - 1) (Env.Env (bind_types [] [] []) bs) body with
       | Ok v =>
         rw [(feval_mono_all hO (by omega : n - 1 ≤ n) body _).ok hv]
         rw [hv] at h; exact h

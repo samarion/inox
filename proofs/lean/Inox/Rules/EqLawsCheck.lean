@@ -584,20 +584,20 @@ private theorem selPairOk_cases {x y fname : Id} {a b : Expr}
 
 private theorem feval_not_eq {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int}
     {env : Env} {e : Expr} :
-    fevalA A G O P n env (.Not e) =
-      match feval_boolA A G O P n env e with
+    fevalA A G O P lvl n env (.Not e) =
+      match feval_boolA A G O P lvl n env e with
       | .Ok b => .Ok (.BoolV (!b))
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel := by
   simp only [fevalA]
-  cases feval_boolA A G O P n env e <;> rfl
+  cases feval_boolA A G O P lvl n env e <;> rfl
 
 private theorem feval_implies_eq {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int}
     {env : Env} {a b : Expr} :
-    fevalA A G O P n env (.Implies a b) =
-      match feval_boolA A G O P n env a with
+    fevalA A G O P lvl n env (.Implies a b) =
+      match feval_boolA A G O P lvl n env a with
       | .Ok true =>
-        match feval_boolA A G O P n env b with
+        match feval_boolA A G O P lvl n env b with
         | .Ok c => .Ok (.BoolV c)
         | .Stuck => .Stuck
         | .OutOfFuel => .OutOfFuel
@@ -605,35 +605,35 @@ private theorem feval_implies_eq {A : Asm} {G : Graph} {O : Oracle} {P : Program
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel := by
   simp only [fevalA]
-  cases feval_boolA A G O P n env a with
-  | Ok b' => cases b' <;> cases feval_boolA A G O P n env b <;> rfl
+  cases feval_boolA A G O P lvl n env a with
+  | Ok b' => cases b' <;> cases feval_boolA A G O P lvl n env b <;> rfl
   | Stuck => rfl
   | OutOfFuel => rfl
 
 private theorem feval_ite_eq {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int}
     {env : Env} {c t f : Expr} :
-    fevalA A G O P n env (.IfExpr c t f) =
-      match feval_boolA A G O P n env c with
-      | .Ok true => fevalA A G O P n env t
-      | .Ok false => fevalA A G O P n env f
+    fevalA A G O P lvl n env (.IfExpr c t f) =
+      match feval_boolA A G O P lvl n env c with
+      | .Ok true => fevalA A G O P lvl n env t
+      | .Ok false => fevalA A G O P lvl n env f
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel := by
   simp only [fevalA]
-  cases feval_boolA A G O P n env c with
+  cases feval_boolA A G O P lvl n env c with
   | Ok b' => cases b' <;> rfl
   | Stuck => rfl
   | OutOfFuel => rfl
 
 private theorem feval_boolA_of_bool {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int}
-    {env : Env} {e : Expr} {b : Bool} (h : fevalA A G O P n env e = .Ok (.BoolV b)) :
-    feval_boolA A G O P n env e = .Ok b := by
+    {env : Env} {e : Expr} {b : Bool} (h : fevalA A G O P lvl n env e = .Ok (.BoolV b)) :
+    feval_boolA A G O P lvl n env e = .Ok b := by
   rw [feval_boolA, h]
 
 private theorem feval_of_boolA {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int}
-    {env : Env} {e : Expr} {b : Bool} (h : feval_boolA A G O P n env e = .Ok b) :
-    fevalA A G O P n env e = .Ok (.BoolV b) := by
+    {env : Env} {e : Expr} {b : Bool} (h : feval_boolA A G O P lvl n env e = .Ok b) :
+    fevalA A G O P lvl n env e = .Ok (.BoolV b) := by
   rw [feval_boolA] at h
-  cases hr : fevalA A G O P n env e with
+  cases hr : fevalA A G O P lvl n env e with
   | Ok v =>
     rw [hr] at h
     cases v <;> simp at h
@@ -645,7 +645,7 @@ private theorem feval_of_boolA {A : Asm} {G : Graph} {O : Oracle} {P : Program} 
 private theorem adtv_isCons {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int}
     {env : Env} {v c : Id} {vs : List Value} {c' : Id} {tps : List Ty}
     (hv : lookup_var (env_vars env) v = .Ok (.ADTV c tps vs)) :
-    fevalA A G O P n env (.IsConstructor (.Variable v) c') = .Ok (.BoolV (decide (c' = c))) := by
+    fevalA A G O P lvl n env (.IsConstructor (.Variable v) c') = .Ok (.BoolV (decide (c' = c))) := by
   simp [fevalA, hv]
 
 private theorem beq_eq_decide (a b : Id) : (a == b) = decide (a = b) :=
@@ -657,7 +657,7 @@ private theorem evalCtorCond_eval {G : Graph} {O : Oracle} {P : Program} {x y cx
     (hx : lookup_var (env_vars env) x = .Ok (.ADTV cx tps1 vs))
     (hy : lookup_var (env_vars env) y = .Ok (.ADTV cy tps2 ws)) :
     ∀ (e : Expr) {b : Bool}, evalCtorCond x y cx cy e = some b →
-      ∀ (n : Int), feval G O P n env e = .Ok (.BoolV b) := by
+      ∀ (n : Int), feval G O P lvl n env e = .Ok (.BoolV b) := by
   intro e b h n
   cases e with
   | BooleanLiteral b0 =>
@@ -671,13 +671,13 @@ private theorem evalCtorCond_eval {G : Graph} {O : Oracle} {P : Program} {x y cx
       · simp only [hvx, ↓reduceIte, Option.some.injEq] at h
         have hvx' : v = x := beq_iff_eq.mp hvx
         subst hvx'; rw [← h, beq_eq_decide]
-        exact adtv_isCons (A := asmC G O P) hx
+        exact adtv_isCons (A := asmC G O P lvl) hx
       · simp only [hvx, Bool.false_eq_true, ↓reduceIte] at h
         by_cases hvy : v == y
         · simp only [hvy, ↓reduceIte, Option.some.injEq] at h
           have hvy' : v = y := beq_iff_eq.mp hvy
           subst hvy'; rw [← h, beq_eq_decide]
-          exact adtv_isCons (A := asmC G O P) hy
+          exact adtv_isCons (A := asmC G O P lvl) hy
         · simp [hvy] at h
     | _ => simp [evalCtorCond] at h
   | Not e =>
@@ -710,7 +710,7 @@ private theorem evalCtorCondAnd_eval {G : Graph} {O : Oracle} {P : Program} {x y
     (hx : lookup_var (env_vars env) x = .Ok (.ADTV cx tps1 vs))
     (hy : lookup_var (env_vars env) y = .Ok (.ADTV cy tps2 ws)) :
     ∀ (es : List Expr) {b : Bool}, evalCtorCondAnd x y cx cy es = some b →
-      ∀ (n : Int), feval_andA (asmC G O P) G O P n env es = .Ok (.BoolV b)
+      ∀ (n : Int), feval_andA (asmC G O P lvl) G O P lvl n env es = .Ok (.BoolV b)
   | [], b, h, n => by
     simp only [evalCtorCondAnd, Option.some.injEq] at h
     subst h; simp [feval_andA]
@@ -730,7 +730,7 @@ private theorem evalCtorCondOr_eval {G : Graph} {O : Oracle} {P : Program} {x y 
     (hx : lookup_var (env_vars env) x = .Ok (.ADTV cx tps1 vs))
     (hy : lookup_var (env_vars env) y = .Ok (.ADTV cy tps2 ws)) :
     ∀ (es : List Expr) {b : Bool}, evalCtorCondOr x y cx cy es = some b →
-      ∀ (n : Int), feval_orA (asmC G O P) G O P n env es = .Ok (.BoolV b)
+      ∀ (n : Int), feval_orA (asmC G O P lvl) G O P lvl n env es = .Ok (.BoolV b)
   | [], b, h, n => by
     simp only [evalCtorCondOr, Option.some.injEq] at h
     subst h; simp [feval_orA]
@@ -752,7 +752,7 @@ private theorem adtFalseCheck_eval {G : Graph} {O : Oracle} {P : Program} {x y c
     (hx : lookup_var (env_vars env) x = .Ok (.ADTV cx tps1 vs))
     (hy : lookup_var (env_vars env) y = .Ok (.ADTV cy tps2 ws)) :
     ∀ (e : Expr), adtFalseCheck x y cx cy e = true →
-      ∀ (n : Int), feval G O P n env e = .Ok (.BoolV false)
+      ∀ (n : Int), feval G O P lvl n env e = .Ok (.BoolV false)
   | e, h, n => by
     unfold adtFalseCheck at h
     cases hc : evalCtorCond x y cx cy e with
@@ -789,7 +789,7 @@ private theorem adtFalseAnd_eval {G : Graph} {O : Oracle} {P : Program} {x y cx 
     (hx : lookup_var (env_vars env) x = .Ok (.ADTV cx tps1 vs))
     (hy : lookup_var (env_vars env) y = .Ok (.ADTV cy tps2 ws)) :
     ∀ (es : List Expr), adtFalseAnd x y cx cy es = true →
-      ∀ (n : Int), feval_andA (asmC G O P) G O P n env es = .Ok (.BoolV false)
+      ∀ (n : Int), feval_andA (asmC G O P lvl) G O P lvl n env es = .Ok (.BoolV false)
   | [], h, _ => by simp [adtFalseAnd] at h
   | e :: es, h, n => by
     simp only [adtFalseAnd] at h
@@ -809,7 +809,7 @@ private theorem adtFalseOr_eval {G : Graph} {O : Oracle} {P : Program} {x y cx c
     (hx : lookup_var (env_vars env) x = .Ok (.ADTV cx tps1 vs))
     (hy : lookup_var (env_vars env) y = .Ok (.ADTV cy tps2 ws)) :
     ∀ (es : List Expr), adtFalseOr x y cx cy es = true →
-      ∀ (n : Int), feval_orA (asmC G O P) G O P n env es = .Ok (.BoolV false)
+      ∀ (n : Int), feval_orA (asmC G O P lvl) G O P lvl n env es = .Ok (.BoolV false)
   | [], _, _ => by rw [feval_orA]
   | e :: es, h, n => by
     simp only [adtFalseOr, Bool.and_eq_true] at h
@@ -822,7 +822,7 @@ private theorem adtFalseAll_eval {G : Graph} {O : Oracle} {P : Program} {x y cx 
     (hx : lookup_var (env_vars env) x = .Ok (.ADTV cx tps1 vs))
     (hy : lookup_var (env_vars env) y = .Ok (.ADTV cy tps2 ws)) :
     ∀ (es : List Expr), es.all (adtFalseCheck x y cx cy) = true →
-      ∀ (n : Int), feval_orA (asmC G O P) G O P n env es = .Ok (.BoolV false)
+      ∀ (n : Int), feval_orA (asmC G O P lvl) G O P lvl n env es = .Ok (.BoolV false)
   | [], _, _ => by rw [feval_orA]
   | e :: es, h, n => by
     simp only [List.all_cons, Bool.and_eq_true] at h
@@ -832,7 +832,7 @@ private theorem adtFalseAll_eval {G : Graph} {O : Oracle} {P : Program} {x y cx 
 private theorem sres_fcall {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) {body : Expr} (hb : HasBody G P s body)
     {n : Int} {vs : List Value} {v : Value} (hres : SRes G O P n s vs v) :
-    fcall G O P n s.name [] [] vs = .Ok v := by
+    fcall G O P lvl n s.name [] [] vs = .Ok v := by
   rcases sres_cases hP hs hres with ⟨-, -, h⟩ | ⟨ha, -⟩
   · exact h
   · cases P with
@@ -888,7 +888,7 @@ private theorem sel_eval_getElem {O : Oracle} {P : Program} {D : List Data} {S :
     (hvs : List.Forall₂ (HasV D) vs (fs.map Prod.snd))
     (hj : fs[j]? = some (fname, fT)) :
     ∃ w, vs[j]? = some w ∧ HasV D w fT ∧ sizeOf w < sizeOf (Value.ADTV c [] vs) ∧
-      (∀ (G : Graph) n, feval G O P n env (.ADTSelector (.Variable x) fname) = .Ok w) := by
+      (∀ (G : Graph) n, feval G O P lvl n env (.ADTSelector (.Variable x) fname) = .Ok w) := by
   obtain ⟨hd, hi⟩ := findCtor_spec hc
   have hfs := findSel_of hS.data hd hi hj
   have hlen : fs.length = vs.length := by simpa using hvs.length_eq.symm
@@ -910,7 +910,7 @@ private theorem sel_eval_getElem {O : Oracle} {P : Program} {D : List Data} {S :
     (hasV_adt hc hvs) hsel hfs
   have heq : select_field (fs.map fun f => Param.Param f.1 f.2) vs fname = .Ok w :=
     select_field_get fs vs j fname fT w hnd hlen hj hw
-  have hfe' : ∀ (G : Graph) n, feval G O P n env (.ADTSelector (.Variable x) fname) = .Ok w := by
+  have hfe' : ∀ (G : Graph) n, feval G O P lvl n env (.ADTSelector (.Variable x) fname) = .Ok w := by
     intro G n
     have h1 := hfe G n
     simp only [fevalA, hx] at h1 ⊢
@@ -1023,16 +1023,16 @@ private theorem adtEqCollect_spec {G : Graph} {O : Oracle} {P : Program}
        | some e' => tysBeq ((sigOf e').params.map Prod.snd) [fT, fT]
        | none => false) = true →
       HasV D w1 fT → HasV D w2 fT →
-      (∀ n v, fcall G O P n g [] (env_types env) [w1, w2] = .Ok v →
+      (∀ n v, fcall G O P lvl n g [] (env_types env) [w1, w2] = .Ok v →
         v = .BoolV (decide (trV D w1 = trV D w2))) ∧
-      (∃ m, fcall G O P m g [] (env_types env) [w1, w2] =
+      (∃ m, fcall G O P lvl m g [] (env_types env) [w1, w2] =
         .Ok (.BoolV (decide (trV D w1 = trV D w2))))) :
     ∀ (e : Expr) {covered : List Id},
       adtEqCollect D eqs valid x y cx fs e = some covered →
-      (∀ n v, feval G O P n env e = .Ok v →
+      (∀ n v, feval G O P lvl n env e = .Ok v →
         ∃ b : Bool, v = .BoolV b ∧ (b = true ↔ FieldsAgree D fs vs ws covered)) ∧
       (∃ m b, (b = true ↔ FieldsAgree D fs vs ws covered) ∧
-        feval G O P m env e = .Ok (.BoolV b)) := by
+        feval G O P lvl m env e = .Ok (.BoolV b)) := by
   intro e covered h
   unfold adtEqCollect at h
   cases hcc : evalCtorCond x y cx cx e with
@@ -1105,7 +1105,7 @@ private theorem adtEqCollect_spec {G : Graph} {O : Oracle} {P : Program}
               (List.mem_of_getElem? (findCtor_spec hc).2)
           have hiff := fieldsAgree_singleton_iff (D := D) hnd hj hw1 hw2
           have hEq : EqTy D fT := eqTy_of_check hS.data heqT
-          have hev_eq : ∀ n, feval G O P n env (.Equals a1 b1) =
+          have hev_eq : ∀ n, feval G O P lvl n env (.Equals a1 b1) =
               .Ok (.BoolV (decide (trV D w1 = trV D w2))) := by
             intro n
             rcases hcases with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
@@ -1162,9 +1162,9 @@ private theorem adtEqCollect_spec {G : Graph} {O : Oracle} {P : Program}
                       (List.mem_of_getElem? (findCtor_spec hc).2)
                   have hiff := fieldsAgree_singleton_iff (D := D) hnd hj hw1 hw2
                   have hfn : ∀ (k : Int) (u1 u2 : Value),
-                      feval G O P k env a1 = .Ok u1 → feval G O P k env a2 = .Ok u2 →
-                      feval G O P k env (.FunctionInvocation g [] [a1, a2]) =
-                        fcall G O P k g [] (env_types env) [u1, u2] := by
+                      feval G O P lvl k env a1 = .Ok u1 → feval G O P lvl k env a2 = .Ok u2 →
+                      feval G O P lvl k env (.FunctionInvocation g [] [a1, a2]) =
+                        fcall G O P lvl k g [] (env_types env) [u1, u2] := by
                     intro k u1 u2 ha1 ha2
                     simp [fevalA, feval_listA, ha1, ha2]
                   rcases hcases with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
@@ -1213,16 +1213,16 @@ private theorem adtEqCollectOr_spec {G : Graph} {O : Oracle} {P : Program}
        | some e' => tysBeq ((sigOf e').params.map Prod.snd) [fT, fT]
        | none => false) = true →
       HasV D w1 fT → HasV D w2 fT →
-      (∀ n v, fcall G O P n g [] (env_types env) [w1, w2] = .Ok v →
+      (∀ n v, fcall G O P lvl n g [] (env_types env) [w1, w2] = .Ok v →
         v = .BoolV (decide (trV D w1 = trV D w2))) ∧
-      (∃ m, fcall G O P m g [] (env_types env) [w1, w2] =
+      (∃ m, fcall G O P lvl m g [] (env_types env) [w1, w2] =
         .Ok (.BoolV (decide (trV D w1 = trV D w2))))) :
     ∀ (es : List Expr) {covered : List Id},
       adtEqCollectOr D eqs valid x y cx fs es = some covered →
-      (∀ n v, feval_orA (asmC G O P) G O P n env es = .Ok v →
+      (∀ n v, feval_orA (asmC G O P lvl) G O P lvl n env es = .Ok v →
         ∃ b : Bool, v = .BoolV b ∧ (b = true ↔ FieldsAgree D fs vs ws covered)) ∧
       (∃ m b, (b = true ↔ FieldsAgree D fs vs ws covered) ∧
-        feval_orA (asmC G O P) G O P m env es = .Ok (.BoolV b))
+        feval_orA (asmC G O P lvl) G O P lvl m env es = .Ok (.BoolV b))
   | [], _, h => by simp [adtEqCollectOr] at h
   | e :: es, covered, h => by
     simp only [adtEqCollectOr] at h
@@ -1242,7 +1242,7 @@ private theorem adtEqCollectOr_spec {G : Graph} {O : Oracle} {P : Program}
         constructor
         · intro n v hev
           rw [feval_orA] at hev
-          cases hbe : feval_boolA (asmC G O P) G O P n env e with
+          cases hbe : feval_boolA (asmC G O P lvl) G O P lvl n env e with
           | Stuck => rw [hbe] at hev; cases hev
           | OutOfFuel => rw [hbe] at hev; cases hev
           | Ok b1 =>
@@ -1283,16 +1283,16 @@ private theorem adtEqCollectAnd_spec {G : Graph} {O : Oracle} {P : Program}
        | some e' => tysBeq ((sigOf e').params.map Prod.snd) [fT, fT]
        | none => false) = true →
       HasV D w1 fT → HasV D w2 fT →
-      (∀ n v, fcall G O P n g [] (env_types env) [w1, w2] = .Ok v →
+      (∀ n v, fcall G O P lvl n g [] (env_types env) [w1, w2] = .Ok v →
         v = .BoolV (decide (trV D w1 = trV D w2))) ∧
-      (∃ m, fcall G O P m g [] (env_types env) [w1, w2] =
+      (∃ m, fcall G O P lvl m g [] (env_types env) [w1, w2] =
         .Ok (.BoolV (decide (trV D w1 = trV D w2))))) :
     ∀ (es : List Expr) {covered : List Id},
       adtEqCollectAnd D eqs valid x y cx fs es = some covered →
-      (∀ n v, feval_andA (asmC G O P) G O P n env es = .Ok v →
+      (∀ n v, feval_andA (asmC G O P lvl) G O P lvl n env es = .Ok v →
         ∃ b : Bool, v = .BoolV b ∧ (b = true ↔ FieldsAgree D fs vs ws covered)) ∧
       (∃ m b, (b = true ↔ FieldsAgree D fs vs ws covered) ∧
-        feval_andA (asmC G O P) G O P m env es = .Ok (.BoolV b))
+        feval_andA (asmC G O P lvl) G O P lvl m env es = .Ok (.BoolV b))
   | [], covered, h => by
     simp only [adtEqCollectAnd, Option.some.injEq] at h
     subst h
@@ -1321,7 +1321,7 @@ private theorem adtEqCollectAnd_spec {G : Graph} {O : Oracle} {P : Program}
         constructor
         · intro n v hev
           rw [feval_andA] at hev
-          cases hbe : feval_boolA (asmC G O P) G O P n env e with
+          cases hbe : feval_boolA (asmC G O P lvl) G O P lvl n env e with
           | Stuck => rw [hbe] at hev; cases hev
           | OutOfFuel => rw [hbe] at hev; cases hev
           | Ok b1 =>
@@ -1343,8 +1343,8 @@ private theorem adtEqCollectAnd_spec {G : Graph} {O : Oracle} {P : Program}
         · obtain ⟨m1, b1, hb1, hm1⟩ := hP2e
           obtain ⟨m2, b2, hb2, hm2⟩ := hP2es
           let m := max m1 m2
-          have hm1' : feval G O P m env e = .Ok (.BoolV b1) := ev_mono hO (le_max_left _ _) hm1
-          have hm2' : feval G O P m env (.And es) = .Ok (.BoolV b2) :=
+          have hm1' : feval G O P lvl m env e = .Ok (.BoolV b1) := ev_mono hO (le_max_left _ _) hm1
+          have hm2' : feval G O P lvl m env (.And es) = .Ok (.BoolV b2) :=
             ev_mono hO (le_max_right _ _) (by simpa [fevalA] using hm2)
           simp only [fevalA] at hm2'
           refine ⟨m, b1 && b2, ?_, ?_⟩
@@ -1407,7 +1407,7 @@ private theorem checkEqOne_sound_core {G : Graph} {O : Oracle} {P : Program}
                 refine ⟨T, by simp, fun a b hsz ha hb => ?_⟩
                 have evalBody_call :
                     ∀ {n : Int} {v : Value}, SRes G O P n (sigOf e) [a, b] v →
-                      feval G O P (n - 1) (.Env [] [.Binding x a, .Binding y b])
+                      feval G O P lvl (n - 1) (.Env [] [.Binding x a, .Binding y b])
                         (bodyOf e) = .Ok v := by
                   intro n v hsres
                   have hfc := sres_fcall hP hs hbody hsres
@@ -1418,7 +1418,7 @@ private theorem checkEqOne_sound_core {G : Graph} {O : Oracle} {P : Program}
                     exact hfc
                 have bodyCall_sres :
                     ∀ {m : Int} {v : Value},
-                      feval G O P m (.Env [] [.Binding x a, .Binding y b])
+                      feval G O P lvl m (.Env [] [.Binding x a, .Binding y b])
                         (bodyOf e) = .Ok v →
                       ∃ n, SRes G O P n (sigOf e) [a, b] v := by
                   intro m v hfev
@@ -1441,7 +1441,7 @@ private theorem checkEqOne_sound_core {G : Graph} {O : Oracle} {P : Program}
                   obtain ⟨hpair, hEqT⟩ := hbodyCheck
                   obtain ⟨_, hcases⟩ := varPairOk_cases hpair
                   have hEq : EqTy D T := eqTy_of_check hS.data hEqT
-                  have hev : ∀ m, feval G O P m env (bodyOf e) =
+                  have hev : ∀ m, feval G O P lvl m env (bodyOf e) =
                       .Ok (.BoolV (decide (trV D a = trV D b))) := by
                     intro m
                     rw [hbodyEq]
@@ -1552,9 +1552,9 @@ private theorem checkEqOne_sound_core {G : Graph} {O : Oracle} {P : Program}
                                  | some e' => tysBeq ((sigOf e').params.map Prod.snd) [fT, fT]
                                  | none => false) = true →
                                 HasV D w1 fT → HasV D w2 fT →
-                                (∀ n v, fcall G O P n g [] (env_types env) [w1, w2] = .Ok v →
+                                (∀ n v, fcall G O P lvl n g [] (env_types env) [w1, w2] = .Ok v →
                                   v = .BoolV (decide (trV D w1 = trV D w2))) ∧
-                                (∃ m, fcall G O P m g [] (env_types env) [w1, w2] =
+                                (∃ m, fcall G O P lvl m g [] (env_types env) [w1, w2] =
                                   .Ok (.BoolV (decide (trV D w1 = trV D w2)))) := by
                               intro g hgmem fT w1 w2 hwsz hfg hw1T hw2T
                               have hcg : checkEqOne D S eqs eqIds eqIds.length g = true :=
@@ -1687,19 +1687,19 @@ theorem no_agreeing_model_of_rulesEqChecked
     (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
     (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
+      ∃ n v, feval G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Inox.Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : WitsV G O P D S Γ env r)
     {eqs : List Equation} {extra : List Inox.Semantics.FunDef}
     {fe : Inox.Semantics.FunctionEquality}
     (hpw : P = programWithR D [] eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P lvl n env q = .Ok v)
     {eqIds : List Id} (heqCheck : eqLawsCheck D S (funEqs r) eqIds = true)
     (hfacts : FactsHoldExcept (Intended G O P D S Γ env r) (coveredIEq r eqIds)
       (extend r.base r.fresh) r.facts) :

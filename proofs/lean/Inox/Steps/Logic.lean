@@ -77,7 +77,7 @@ theorem letSubst_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Exp
     · next c c' hbc hbc' =>
       rw [← exprEq_eq _ _ _ hc] at hbc'
       simp only [fevalA] at hv ⊢
-      cases hva : fevalA (asmC noGraph O P) noGraph O P fuel env a with
+      cases hva : fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel env a with
       | Ok va =>
         simp only [hva] at hv ⊢
         rw [subst_eval hva 1000 b c hbc] at hv
@@ -121,11 +121,11 @@ def boolId (_ : List Fact) (t t' : Expr) : Bool :=
   | _ => false
 
 theorem feval_bool_not {O : Oracle} {P : Program} {fuel : Int} {env : Env} {e : Expr} {b : Bool}
-    (h : feval_bool noGraph O P fuel env (.Not e) = .Ok b) :
-    feval_bool noGraph O P fuel env e = .Ok (!b) := by
+    (h : feval_bool noGraph O P lvl fuel env (.Not e) = .Ok b) :
+    feval_bool noGraph O P lvl fuel env e = .Ok (!b) := by
   unfold feval_boolA at h
   rw [fevalA] at h
-  cases he : feval_boolA (asmC noGraph O P) noGraph O P fuel env e with
+  cases he : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env e with
   | Stuck => rw [he] at h; simp at h
   | OutOfFuel => rw [he] at h; simp at h
   | Ok b' =>
@@ -133,24 +133,24 @@ theorem feval_bool_not {O : Oracle} {P : Program} {fuel : Int} {env : Env} {e : 
     cases b <;> cases b' <;> simp_all
 
 theorem feval_not_bool {O : Oracle} {P : Program} {fuel : Int} {env : Env} {e : Expr} {b : Bool}
-    (h : feval_bool noGraph O P fuel env e = .Ok b) :
-    feval_bool noGraph O P fuel env (.Not e) = .Ok (!b) := by
+    (h : feval_bool noGraph O P lvl fuel env e = .Ok b) :
+    feval_bool noGraph O P lvl fuel env (.Not e) = .Ok (!b) := by
   unfold feval_boolA at h ⊢
   rw [fevalA]; unfold feval_boolA; rw [h]
 
 theorem feval_and_not_or {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     ∀ (es : List Expr) {b : Bool},
-      feval_andA (asmC noGraph O P) noGraph O P fuel env es = .Ok (.BoolV b) →
-      feval_orA (asmC noGraph O P) noGraph O P fuel env (es.map .Not) = .Ok (.BoolV (!b))
+      feval_andA (asmC noGraph O P lvl) noGraph O P lvl fuel env es = .Ok (.BoolV b) →
+      feval_orA (asmC noGraph O P lvl) noGraph O P lvl fuel env (es.map .Not) = .Ok (.BoolV (!b))
   | [], _, h => by simp [feval_andA] at h; subst h; simp [feval_orA]
   | e :: es, _, h => by
     simp only [feval_andA] at h
-    cases he : feval_boolA (asmC noGraph O P) noGraph O P fuel env e with
+    cases he : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env e with
     | Stuck => rw [he] at h; simp at h
     | OutOfFuel => rw [he] at h; simp at h
     | Ok be =>
       rw [he] at h
-      have hne : feval_boolA (asmC noGraph O P) noGraph O P fuel env (.Not e) = .Ok (!be) :=
+      have hne : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env (.Not e) = .Ok (!be) :=
         feval_not_bool he
       simp only [List.map_cons, feval_orA, hne]
       cases be
@@ -160,17 +160,17 @@ theorem feval_and_not_or {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
 
 theorem feval_or_not_and {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     ∀ (es : List Expr) {b : Bool},
-      feval_orA (asmC noGraph O P) noGraph O P fuel env es = .Ok (.BoolV b) →
-      feval_andA (asmC noGraph O P) noGraph O P fuel env (es.map .Not) = .Ok (.BoolV (!b))
+      feval_orA (asmC noGraph O P lvl) noGraph O P lvl fuel env es = .Ok (.BoolV b) →
+      feval_andA (asmC noGraph O P lvl) noGraph O P lvl fuel env (es.map .Not) = .Ok (.BoolV (!b))
   | [], _, h => by simp [feval_orA] at h; subst h; simp [feval_andA]
   | e :: es, _, h => by
     simp only [feval_orA] at h
-    cases he : feval_boolA (asmC noGraph O P) noGraph O P fuel env e with
+    cases he : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env e with
     | Stuck => rw [he] at h; simp at h
     | OutOfFuel => rw [he] at h; simp at h
     | Ok be =>
       rw [he] at h
-      have hne : feval_boolA (asmC noGraph O P) noGraph O P fuel env (.Not e) = .Ok (!be) :=
+      have hne : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env (.Not e) = .Ok (!be) :=
         feval_not_bool he
       simp only [List.map_cons, feval_andA, hne]
       cases be
@@ -188,14 +188,14 @@ theorem boolId_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
     · next x =>
       rw [← exprEq_eq _ _ _ h]
       simp only [fevalA] at hv ⊢
-      cases hxv : feval_boolA (asmC noGraph O P) noGraph O P fuel env (.Not x) with
+      cases hxv : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env (.Not x) with
       | Stuck => rw [hxv] at hv; cases hv
       | OutOfFuel => rw [hxv] at hv; cases hv
       | Ok bx =>
         rw [hxv] at hv; cases hv
         have hx := feval_bool_not hxv
         unfold feval_boolA at hx
-        cases hvx : fevalA (asmC noGraph O P) noGraph O P fuel env x with
+        cases hvx : fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel env x with
         | Stuck => rw [hvx] at hx; cases hx
         | OutOfFuel => rw [hvx] at hx; cases hx
         | Ok vx =>
@@ -209,7 +209,7 @@ theorem boolId_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
     · next p q =>
       rw [← exprEq_eq _ _ _ h]
       simp only [fevalA] at hv ⊢
-      cases hp : feval_boolA (asmC noGraph O P) noGraph O P fuel env p with
+      cases hp : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env p with
       | Stuck =>
         unfold feval_boolA at hv; simp [fevalA, hp] at hv
       | OutOfFuel =>
@@ -219,19 +219,19 @@ theorem boolId_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
         cases bp
         · simp at hv; subst hv
           simp [feval_andA, hp]
-        · cases hq : feval_boolA (asmC noGraph O P) noGraph O P fuel env q with
+        · cases hq : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env q with
           | Stuck => rw [hq] at hv; cases hv
           | OutOfFuel => rw [hq] at hv; cases hv
           | Ok bq =>
             rw [hq] at hv
             cases hv
-            have hnq : feval_boolA (asmC noGraph O P) noGraph O P fuel env (.Not q) = .Ok (!bq) :=
+            have hnq : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env (.Not q) = .Ok (!bq) :=
               feval_not_bool hq
             cases bq <;> simp [feval_andA, hp, hnq]
     · next es =>
       rw [← exprEq_eq _ _ _ h]
       simp only [fevalA, feval_boolA] at hv ⊢
-      cases ha : feval_andA (asmC noGraph O P) noGraph O P fuel env es with
+      cases ha : feval_andA (asmC noGraph O P lvl) noGraph O P lvl fuel env es with
       | Stuck => rw [ha] at hv; cases hv
       | OutOfFuel => rw [ha] at hv; cases hv
       | Ok val =>
@@ -241,7 +241,7 @@ theorem boolId_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
     · next es =>
       rw [← exprEq_eq _ _ _ h]
       simp only [fevalA, feval_boolA] at hv ⊢
-      cases ho : feval_orA (asmC noGraph O P) noGraph O P fuel env es with
+      cases ho : feval_orA (asmC noGraph O P lvl) noGraph O P lvl fuel env es with
       | Stuck => rw [ho] at hv; cases hv
       | OutOfFuel => rw [ho] at hv; cases hv
       | Ok val =>
@@ -255,7 +255,7 @@ theorem boolId_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
     · have ha' := exprEq_eq _ _ _ ha; subst ha'
       rw [← exprEq_eq _ _ _ hb]
       simp only [fevalA, feval_boolA, ↓reduceDIte] at hv ⊢
-      cases hbv : fevalA (asmC noGraph O P) noGraph O P fuel env b with
+      cases hbv : fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel env b with
       | Stuck => rw [hbv] at hv; simp at hv
       | OutOfFuel => rw [hbv] at hv; simp at hv
       | Ok vb =>
@@ -268,14 +268,14 @@ theorem boolId_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
     · have hb' := exprEq_eq _ _ _ hb; subst hb'
       rw [← exprEq_eq _ _ _ ht']
       simp only [fevalA] at hv ⊢
-      cases ha : feval_boolA (asmC noGraph O P) noGraph O P fuel env a with
+      cases ha : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env a with
       | Stuck => rw [ha] at hv; cases hv
       | OutOfFuel => rw [ha] at hv; cases hv
       | Ok ba => rw [ha] at hv; cases ba <;> simp [feval_boolA, fevalA] at hv <;> (subst hv; rfl)
     · have hb' := exprEq_eq _ _ _ hb; subst hb'
       rw [← exprEq_eq _ _ _ ht']
       simp only [fevalA] at hv ⊢
-      cases ha : feval_boolA (asmC noGraph O P) noGraph O P fuel env a with
+      cases ha : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env a with
       | Stuck => rw [ha] at hv; cases hv
       | OutOfFuel => rw [ha] at hv; cases hv
       | Ok ba =>
@@ -286,7 +286,7 @@ theorem boolId_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
     · have hab' := exprEq_eq _ _ _ hab; subst hab'
       rw [← exprEq_eq _ _ _ ht']
       simp only [fevalA] at hv ⊢
-      cases ha : feval_boolA (asmC noGraph O P) noGraph O P fuel env a with
+      cases ha : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env a with
       | Stuck => rw [ha] at hv; cases hv
       | OutOfFuel => rw [ha] at hv; cases hv
       | Ok ba => rw [ha] at hv; cases ba <;> simp at hv <;> (subst hv; rfl)
@@ -297,11 +297,11 @@ theorem boolId_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
       · next c0 =>
         rw [← exprEq_eq _ _ _ h]
         simp only [fevalA] at hv ⊢
-        cases hc0 : feval_boolA (asmC noGraph O P) noGraph O P fuel env c0 with
+        cases hc0 : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env c0 with
         | Stuck => rw [feval_boolA, fevalA] at hv; rw [hc0] at hv; cases hv
         | OutOfFuel => rw [feval_boolA, fevalA] at hv; rw [hc0] at hv; cases hv
         | Ok bc =>
-          have hnc : feval_boolA (asmC noGraph O P) noGraph O P fuel env (.Not c0) = .Ok (!bc) :=
+          have hnc : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env (.Not c0) = .Ok (!bc) :=
             feval_not_bool hc0
           rw [hnc] at hv
           cases bc <;> simpa using hv
@@ -310,7 +310,7 @@ theorem boolId_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
       have hb' := exprEq_eq _ _ _ hb; subst hb'
       rw [← exprEq_eq _ _ _ hc]
       simp only [fevalA, feval_boolA] at hv ⊢
-      cases hcv : fevalA (asmC noGraph O P) noGraph O P fuel env c with
+      cases hcv : fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel env c with
       | Stuck => rw [hcv] at hv; cases hv
       | OutOfFuel => rw [hcv] at hv; cases hv
       | Ok vc =>
@@ -321,7 +321,7 @@ theorem boolId_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
       have hb' := exprEq_eq _ _ _ hb; subst hb'
       rw [← exprEq_eq _ _ _ hc]
       simp only [fevalA, feval_boolA] at hv ⊢
-      cases hcv : fevalA (asmC noGraph O P) noGraph O P fuel env c with
+      cases hcv : fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel env c with
       | Stuck => rw [hcv] at hv; cases hv
       | OutOfFuel => rw [hcv] at hv; cases hv
       | Ok vc =>
@@ -332,7 +332,7 @@ theorem boolId_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
   · next x =>
     rw [← exprEq_eq _ _ _ h]
     simp only [fevalA, feval_andA, feval_boolA] at hv ⊢
-    cases hxv : fevalA (asmC noGraph O P) noGraph O P fuel env x with
+    cases hxv : fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel env x with
     | Stuck => rw [hxv] at hv; cases hv
     | OutOfFuel => rw [hxv] at hv; cases hv
     | Ok vx =>
@@ -343,7 +343,7 @@ theorem boolId_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
   · next x =>
     rw [← exprEq_eq _ _ _ h]
     simp only [fevalA, feval_orA, feval_boolA] at hv ⊢
-    cases hxv : fevalA (asmC noGraph O P) noGraph O P fuel env x with
+    cases hxv : fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel env x with
     | Stuck => rw [hxv] at hv; cases hv
     | OutOfFuel => rw [hxv] at hv; cases hv
     | Ok vx =>
@@ -426,14 +426,14 @@ def andOrCheck (_ : List Fact) (t t' : Expr) : Bool :=
 
 theorem feval_and_append {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     ∀ (es1 es2 : List Expr),
-      feval_andA (asmC noGraph O P) noGraph O P fuel env (es1 ++ es2) =
-        match feval_andA (asmC noGraph O P) noGraph O P fuel env es1 with
-        | .Ok (.BoolV true) => feval_andA (asmC noGraph O P) noGraph O P fuel env es2
+      feval_andA (asmC noGraph O P lvl) noGraph O P lvl fuel env (es1 ++ es2) =
+        match feval_andA (asmC noGraph O P lvl) noGraph O P lvl fuel env es1 with
+        | .Ok (.BoolV true) => feval_andA (asmC noGraph O P lvl) noGraph O P lvl fuel env es2
         | r => r
   | [], es2 => by simp [feval_andA]
   | e :: es1, es2 => by
     simp only [List.cons_append, feval_andA]
-    cases he : feval_boolA (asmC noGraph O P) noGraph O P fuel env e with
+    cases he : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env e with
     | Stuck => rfl
     | OutOfFuel => rfl
     | Ok b =>
@@ -443,14 +443,14 @@ theorem feval_and_append {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
 
 theorem feval_or_append {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     ∀ (es1 es2 : List Expr),
-      feval_orA (asmC noGraph O P) noGraph O P fuel env (es1 ++ es2) =
-        match feval_orA (asmC noGraph O P) noGraph O P fuel env es1 with
-        | .Ok (.BoolV false) => feval_orA (asmC noGraph O P) noGraph O P fuel env es2
+      feval_orA (asmC noGraph O P lvl) noGraph O P lvl fuel env (es1 ++ es2) =
+        match feval_orA (asmC noGraph O P lvl) noGraph O P lvl fuel env es1 with
+        | .Ok (.BoolV false) => feval_orA (asmC noGraph O P lvl) noGraph O P lvl fuel env es2
         | r => r
   | [], es2 => by simp [feval_orA]
   | e :: es1, es2 => by
     simp only [List.cons_append, feval_orA]
-    cases he : feval_boolA (asmC noGraph O P) noGraph O P fuel env e with
+    cases he : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env e with
     | Stuck => rfl
     | OutOfFuel => rfl
     | Ok b =>
@@ -460,11 +460,11 @@ theorem feval_or_append {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
 
 private theorem feval_andA_bool {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     ∀ {es : List Expr} {v : Value},
-      feval_andA (asmC noGraph O P) noGraph O P fuel env es = .Ok v → ∃ b : Bool, v = .BoolV b
+      feval_andA (asmC noGraph O P lvl) noGraph O P lvl fuel env es = .Ok v → ∃ b : Bool, v = .BoolV b
   | [], _, h => by simp [feval_andA] at h; exact ⟨true, h.symm⟩
   | e :: es, _, h => by
     simp only [feval_andA] at h
-    cases he : feval_boolA (asmC noGraph O P) noGraph O P fuel env e with
+    cases he : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env e with
     | Stuck => rw [he] at h; cases h
     | OutOfFuel => rw [he] at h; cases h
     | Ok b =>
@@ -475,9 +475,9 @@ private theorem feval_andA_bool {O : Oracle} {P : Program} {fuel : Int} {env : E
 
 private theorem feval_bool_singleton_and {O : Oracle} {P : Program} {fuel : Int} {env : Env}
     (e : Expr) :
-    feval_boolA (asmC noGraph O P) noGraph O P fuel env e =
-      feval_boolA (asmC noGraph O P) noGraph O P fuel env (.And [e]) := by
-  cases hev : feval_boolA (asmC noGraph O P) noGraph O P fuel env e with
+    feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env e =
+      feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env (.And [e]) := by
+  cases hev : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env e with
   | Stuck => unfold feval_boolA; simp [fevalA, feval_andA, hev]
   | OutOfFuel => unfold feval_boolA; simp [fevalA, feval_andA, hev]
   | Ok b =>
@@ -486,8 +486,8 @@ private theorem feval_bool_singleton_and {O : Oracle} {P : Program} {fuel : Int}
 
 mutual
 theorem feval_andFlat {O : Oracle} {P : Program} {fuel : Int} {env : Env} (e : Expr) :
-    feval_bool noGraph O P fuel env e =
-      feval_boolA (asmC noGraph O P) noGraph O P fuel env (.And (andFlat e)) := by
+    feval_bool noGraph O P lvl fuel env e =
+      feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env (.And (andFlat e)) := by
   cases e with
   | And es =>
     unfold feval_boolA
@@ -501,37 +501,37 @@ decreasing_by all_goals (simp_wf; try omega)
 
 theorem feval_andFlatL {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     ∀ (es : List Expr),
-      feval_andA (asmC noGraph O P) noGraph O P fuel env es =
-        feval_andA (asmC noGraph O P) noGraph O P fuel env (andFlatL es)
+      feval_andA (asmC noGraph O P lvl) noGraph O P lvl fuel env es =
+        feval_andA (asmC noGraph O P lvl) noGraph O P lvl fuel env (andFlatL es)
   | [] => rfl
   | e :: es => by
     simp only [andFlatL, feval_and_append, feval_andA]
     have h1 := feval_andFlat (O := O) (P := P) (fuel := fuel) (env := env) e
-    have h1R : feval_boolA (asmC noGraph O P) noGraph O P fuel env (.And (andFlat e)) =
-        match feval_andA (asmC noGraph O P) noGraph O P fuel env (andFlat e) with
+    have h1R : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env (.And (andFlat e)) =
+        match feval_andA (asmC noGraph O P lvl) noGraph O P lvl fuel env (andFlat e) with
         | .Ok v => match v with | .BoolV b => .Ok b | _ => .Stuck
         | .Stuck => .Stuck
         | .OutOfFuel => .OutOfFuel := by
       rw [feval_boolA, fevalA]
-      cases feval_andA (asmC noGraph O P) noGraph O P fuel env (andFlat e) with
+      cases feval_andA (asmC noGraph O P lvl) noGraph O P lvl fuel env (andFlat e) with
       | Stuck => rfl
       | OutOfFuel => rfl
       | Ok v => cases v <;> rfl
     rw [h1R] at h1
-    cases hfe : feval_andA (asmC noGraph O P) noGraph O P fuel env (andFlat e) with
+    cases hfe : feval_andA (asmC noGraph O P lvl) noGraph O P lvl fuel env (andFlat e) with
     | Stuck =>
-      cases hbe : feval_boolA (asmC noGraph O P) noGraph O P fuel env e with
+      cases hbe : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env e with
       | Stuck => rfl
       | OutOfFuel => rw [hbe, hfe] at h1; cases h1
       | Ok _ => rw [hbe, hfe] at h1; cases h1
     | OutOfFuel =>
-      cases hbe : feval_boolA (asmC noGraph O P) noGraph O P fuel env e with
+      cases hbe : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env e with
       | Stuck => rw [hbe, hfe] at h1; cases h1
       | OutOfFuel => rfl
       | Ok _ => rw [hbe, hfe] at h1; cases h1
     | Ok v =>
       obtain ⟨b, rfl⟩ := feval_andA_bool hfe
-      cases hbe : feval_boolA (asmC noGraph O P) noGraph O P fuel env e with
+      cases hbe : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env e with
       | Stuck => rw [hbe, hfe] at h1; cases h1
       | OutOfFuel => rw [hbe, hfe] at h1; cases h1
       | Ok be =>
@@ -545,11 +545,11 @@ end
 
 private theorem feval_orA_bool {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     ∀ {es : List Expr} {v : Value},
-      feval_orA (asmC noGraph O P) noGraph O P fuel env es = .Ok v → ∃ b : Bool, v = .BoolV b
+      feval_orA (asmC noGraph O P lvl) noGraph O P lvl fuel env es = .Ok v → ∃ b : Bool, v = .BoolV b
   | [], _, h => by simp [feval_orA] at h; exact ⟨false, h.symm⟩
   | e :: es, _, h => by
     simp only [feval_orA] at h
-    cases he : feval_boolA (asmC noGraph O P) noGraph O P fuel env e with
+    cases he : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env e with
     | Stuck => rw [he] at h; cases h
     | OutOfFuel => rw [he] at h; cases h
     | Ok b =>
@@ -560,9 +560,9 @@ private theorem feval_orA_bool {O : Oracle} {P : Program} {fuel : Int} {env : En
 
 private theorem feval_bool_singleton_or {O : Oracle} {P : Program} {fuel : Int} {env : Env}
     (e : Expr) :
-    feval_boolA (asmC noGraph O P) noGraph O P fuel env e =
-      feval_boolA (asmC noGraph O P) noGraph O P fuel env (.Or [e]) := by
-  cases hev : feval_boolA (asmC noGraph O P) noGraph O P fuel env e with
+    feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env e =
+      feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env (.Or [e]) := by
+  cases hev : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env e with
   | Stuck => unfold feval_boolA; simp [fevalA, feval_orA, hev]
   | OutOfFuel => unfold feval_boolA; simp [fevalA, feval_orA, hev]
   | Ok b =>
@@ -571,8 +571,8 @@ private theorem feval_bool_singleton_or {O : Oracle} {P : Program} {fuel : Int} 
 
 mutual
 theorem feval_orFlat {O : Oracle} {P : Program} {fuel : Int} {env : Env} (e : Expr) :
-    feval_bool noGraph O P fuel env e =
-      feval_boolA (asmC noGraph O P) noGraph O P fuel env (.Or (orFlat e)) := by
+    feval_bool noGraph O P lvl fuel env e =
+      feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env (.Or (orFlat e)) := by
   cases e with
   | Or es =>
     unfold feval_boolA
@@ -586,37 +586,37 @@ decreasing_by all_goals (simp_wf; try omega)
 
 theorem feval_orFlatL {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     ∀ (es : List Expr),
-      feval_orA (asmC noGraph O P) noGraph O P fuel env es =
-        feval_orA (asmC noGraph O P) noGraph O P fuel env (orFlatL es)
+      feval_orA (asmC noGraph O P lvl) noGraph O P lvl fuel env es =
+        feval_orA (asmC noGraph O P lvl) noGraph O P lvl fuel env (orFlatL es)
   | [] => rfl
   | e :: es => by
     simp only [orFlatL, feval_or_append, feval_orA]
     have h1 := feval_orFlat (O := O) (P := P) (fuel := fuel) (env := env) e
-    have h1R : feval_boolA (asmC noGraph O P) noGraph O P fuel env (.Or (orFlat e)) =
-        match feval_orA (asmC noGraph O P) noGraph O P fuel env (orFlat e) with
+    have h1R : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env (.Or (orFlat e)) =
+        match feval_orA (asmC noGraph O P lvl) noGraph O P lvl fuel env (orFlat e) with
         | .Ok v => match v with | .BoolV b => .Ok b | _ => .Stuck
         | .Stuck => .Stuck
         | .OutOfFuel => .OutOfFuel := by
       rw [feval_boolA, fevalA]
-      cases feval_orA (asmC noGraph O P) noGraph O P fuel env (orFlat e) with
+      cases feval_orA (asmC noGraph O P lvl) noGraph O P lvl fuel env (orFlat e) with
       | Stuck => rfl
       | OutOfFuel => rfl
       | Ok v => cases v <;> rfl
     rw [h1R] at h1
-    cases hfe : feval_orA (asmC noGraph O P) noGraph O P fuel env (orFlat e) with
+    cases hfe : feval_orA (asmC noGraph O P lvl) noGraph O P lvl fuel env (orFlat e) with
     | Stuck =>
-      cases hbe : feval_boolA (asmC noGraph O P) noGraph O P fuel env e with
+      cases hbe : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env e with
       | Stuck => rfl
       | OutOfFuel => rw [hbe, hfe] at h1; cases h1
       | Ok _ => rw [hbe, hfe] at h1; cases h1
     | OutOfFuel =>
-      cases hbe : feval_boolA (asmC noGraph O P) noGraph O P fuel env e with
+      cases hbe : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env e with
       | Stuck => rw [hbe, hfe] at h1; cases h1
       | OutOfFuel => rfl
       | Ok _ => rw [hbe, hfe] at h1; cases h1
     | Ok v =>
       obtain ⟨b, rfl⟩ := feval_orA_bool hfe
-      cases hbe : feval_boolA (asmC noGraph O P) noGraph O P fuel env e with
+      cases hbe : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env e with
       | Stuck => rw [hbe, hfe] at h1; cases h1
       | OutOfFuel => rw [hbe, hfe] at h1; cases h1
       | Ok be =>
@@ -631,9 +631,9 @@ end
 private theorem hasAndFalse_aux {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     ∀ (n : Nat),
       (∀ (e : Expr), sizeOf e ≤ n → hasAndFalse e = true →
-        ∀ {b : Bool}, feval_bool noGraph O P fuel env e = .Ok b → b = false) ∧
+        ∀ {b : Bool}, feval_bool noGraph O P lvl fuel env e = .Ok b → b = false) ∧
       (∀ (es : List Expr), sizeOf es ≤ n → hasAndFalseL es = true →
-        ∀ {v : Value}, feval_andA (asmC noGraph O P) noGraph O P fuel env es = .Ok v →
+        ∀ {v : Value}, feval_andA (asmC noGraph O P lvl) noGraph O P lvl fuel env es = .Ok v →
           v = .BoolV false)
   | 0 => ⟨fun e hn => by cases e <;> simp at hn, fun es hn => by cases es <;> simp at hn⟩
   | n + 1 =>
@@ -645,7 +645,7 @@ private theorem hasAndFalse_aux {O : Oracle} {P : Program} {fuel : Int} {env : E
         · simp [hasAndFalse] at hf
       | And es =>
         unfold feval_boolA at h; rw [fevalA] at h
-        cases hev : feval_andA (asmC noGraph O P) noGraph O P fuel env es with
+        cases hev : feval_andA (asmC noGraph O P lvl) noGraph O P lvl fuel env es with
         | Stuck => rw [hev] at h; cases h
         | OutOfFuel => rw [hev] at h; cases h
         | Ok val =>
@@ -659,7 +659,7 @@ private theorem hasAndFalse_aux {O : Oracle} {P : Program} {fuel : Int} {env : E
       | cons e es =>
         simp only [hasAndFalseL, Bool.or_eq_true] at hf
         simp only [feval_andA] at h
-        cases he : feval_boolA (asmC noGraph O P) noGraph O P fuel env e with
+        cases he : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env e with
         | Stuck => rw [he] at h; cases h
         | OutOfFuel => rw [he] at h; cases h
         | Ok be =>
@@ -673,21 +673,21 @@ private theorem hasAndFalse_aux {O : Oracle} {P : Program} {fuel : Int} {env : E
 
 theorem hasAndFalse_eval {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     ∀ (e : Expr), hasAndFalse e = true →
-      ∀ {b : Bool}, feval_bool noGraph O P fuel env e = .Ok b → b = false :=
+      ∀ {b : Bool}, feval_bool noGraph O P lvl fuel env e = .Ok b → b = false :=
   fun e hf _ h => (hasAndFalse_aux (sizeOf e)).1 e (Nat.le_refl _) hf h
 
 theorem hasAndFalseL_eval {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     ∀ (es : List Expr), hasAndFalseL es = true →
-      ∀ {v : Value}, feval_andA (asmC noGraph O P) noGraph O P fuel env es = .Ok v →
+      ∀ {v : Value}, feval_andA (asmC noGraph O P lvl) noGraph O P lvl fuel env es = .Ok v →
         v = .BoolV false :=
   fun es hf _ h => (hasAndFalse_aux (sizeOf es)).2 es (Nat.le_refl _) hf h
 
 private theorem hasOrTrue_aux {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     ∀ (n : Nat),
       (∀ (e : Expr), sizeOf e ≤ n → hasOrTrue e = true →
-        ∀ {b : Bool}, feval_bool noGraph O P fuel env e = .Ok b → b = true) ∧
+        ∀ {b : Bool}, feval_bool noGraph O P lvl fuel env e = .Ok b → b = true) ∧
       (∀ (es : List Expr), sizeOf es ≤ n → hasOrTrueL es = true →
-        ∀ {v : Value}, feval_orA (asmC noGraph O P) noGraph O P fuel env es = .Ok v → v = .BoolV true)
+        ∀ {v : Value}, feval_orA (asmC noGraph O P lvl) noGraph O P lvl fuel env es = .Ok v → v = .BoolV true)
   | 0 => ⟨fun e hn => by cases e <;> simp at hn, fun es hn => by cases es <;> simp at hn⟩
   | n + 1 =>
     ⟨fun e hn ht _ h => by
@@ -698,7 +698,7 @@ private theorem hasOrTrue_aux {O : Oracle} {P : Program} {fuel : Int} {env : Env
         · simp [feval_boolA, fevalA] at h; exact h
       | Or es =>
         unfold feval_boolA at h; rw [fevalA] at h
-        cases hev : feval_orA (asmC noGraph O P) noGraph O P fuel env es with
+        cases hev : feval_orA (asmC noGraph O P lvl) noGraph O P lvl fuel env es with
         | Stuck => rw [hev] at h; cases h
         | OutOfFuel => rw [hev] at h; cases h
         | Ok val =>
@@ -712,7 +712,7 @@ private theorem hasOrTrue_aux {O : Oracle} {P : Program} {fuel : Int} {env : Env
       | cons e es =>
         simp only [hasOrTrueL, Bool.or_eq_true] at ht
         simp only [feval_orA] at h
-        cases he : feval_boolA (asmC noGraph O P) noGraph O P fuel env e with
+        cases he : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env e with
         | Stuck => rw [he] at h; cases h
         | OutOfFuel => rw [he] at h; cases h
         | Ok be =>
@@ -726,20 +726,20 @@ private theorem hasOrTrue_aux {O : Oracle} {P : Program} {fuel : Int} {env : Env
 
 theorem hasOrTrue_eval {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     ∀ (e : Expr), hasOrTrue e = true →
-      ∀ {b : Bool}, feval_bool noGraph O P fuel env e = .Ok b → b = true :=
+      ∀ {b : Bool}, feval_bool noGraph O P lvl fuel env e = .Ok b → b = true :=
   fun e ht _ h => (hasOrTrue_aux (sizeOf e)).1 e (Nat.le_refl _) ht h
 
 theorem hasOrTrueL_eval {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     ∀ (es : List Expr), hasOrTrueL es = true →
-      ∀ {v : Value}, feval_orA (asmC noGraph O P) noGraph O P fuel env es = .Ok v → v = .BoolV true :=
+      ∀ {v : Value}, feval_orA (asmC noGraph O P lvl) noGraph O P lvl fuel env es = .Ok v → v = .BoolV true :=
   fun es ht _ h => (hasOrTrue_aux (sizeOf es)).2 es (Nat.le_refl _) ht h
 
 theorem andSeqOK_eval {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     ∀ (seen es rs : List Expr),
-      (∀ s ∈ seen, feval_bool noGraph O P fuel env s = .Ok true) →
+      (∀ s ∈ seen, feval_bool noGraph O P lvl fuel env s = .Ok true) →
       andSeqOK seen es rs = true →
-      feval_andA (asmC noGraph O P) noGraph O P fuel env es =
-        feval_andA (asmC noGraph O P) noGraph O P fuel env rs
+      feval_andA (asmC noGraph O P lvl) noGraph O P lvl fuel env es =
+        feval_andA (asmC noGraph O P lvl) noGraph O P lvl fuel env rs
   | _, [], [], _, _ => rfl
   | _, [], _ :: _, _, h => by simp [andSeqOK] at h
   | seen, e :: es, rs, hs, h => by
@@ -751,7 +751,7 @@ theorem andSeqOK_eval {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
       · cases hlit
     · obtain ⟨s, hsm, hse⟩ := List.any_eq_true.mp hmem
       have hse' := exprEq_eq _ _ _ hse; subst hse'
-      have hbs : feval_boolA (asmC noGraph O P) noGraph O P fuel env s = .Ok true := hs s hsm
+      have hbs : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env s = .Ok true := hs s hsm
       simp only [feval_andA, hbs, ↓reduceDIte]
       exact andSeqOK_eval seen es rs hs hrest
     · cases rs with
@@ -760,7 +760,7 @@ theorem andSeqOK_eval {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
         simp only [Bool.and_eq_true] at hstep
         have heq := exprEq_eq _ _ _ hstep.1; subst heq
         simp only [feval_andA]
-        cases he : feval_boolA (asmC noGraph O P) noGraph O P fuel env e with
+        cases he : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env e with
         | Stuck => rfl
         | OutOfFuel => rfl
         | Ok b =>
@@ -774,10 +774,10 @@ theorem andSeqOK_eval {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
 
 theorem orSeqOK_eval {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     ∀ (seen es rs : List Expr),
-      (∀ s ∈ seen, feval_bool noGraph O P fuel env s = .Ok false) →
+      (∀ s ∈ seen, feval_bool noGraph O P lvl fuel env s = .Ok false) →
       orSeqOK seen es rs = true →
-      feval_orA (asmC noGraph O P) noGraph O P fuel env es =
-        feval_orA (asmC noGraph O P) noGraph O P fuel env rs
+      feval_orA (asmC noGraph O P lvl) noGraph O P lvl fuel env es =
+        feval_orA (asmC noGraph O P lvl) noGraph O P lvl fuel env rs
   | _, [], [], _, _ => rfl
   | _, [], _ :: _, _, h => by simp [orSeqOK] at h
   | seen, e :: es, rs, hs, h => by
@@ -789,7 +789,7 @@ theorem orSeqOK_eval {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
       · cases hlit
     · obtain ⟨s, hsm, hse⟩ := List.any_eq_true.mp hmem
       have hse' := exprEq_eq _ _ _ hse; subst hse'
-      have hbs : feval_boolA (asmC noGraph O P) noGraph O P fuel env s = .Ok false := hs s hsm
+      have hbs : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env s = .Ok false := hs s hsm
       simp only [feval_orA, hbs, Bool.false_eq_true, ↓reduceDIte]
       exact orSeqOK_eval seen es rs hs hrest
     · cases rs with
@@ -798,7 +798,7 @@ theorem orSeqOK_eval {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
         simp only [Bool.and_eq_true] at hstep
         have heq := exprEq_eq _ _ _ hstep.1; subst heq
         simp only [feval_orA]
-        cases he : feval_boolA (asmC noGraph O P) noGraph O P fuel env e with
+        cases he : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env e with
         | Stuck => rfl
         | OutOfFuel => rfl
         | Ok b =>
@@ -829,7 +829,7 @@ theorem andOrCheck_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : E
         have hbt := feval_andFlat (O := O) (P := P) (fuel := fuel) (env := env) t'
         unfold feval_boolA at hbt
         rw [fevalA, hv] at hbt
-        cases htv : fevalA (asmC noGraph O P) noGraph O P fuel env t' with
+        cases htv : fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel env t' with
         | Stuck => rw [htv] at hbt; cases hbt
         | OutOfFuel => rw [htv] at hbt; cases hbt
         | Ok val =>
@@ -850,7 +850,7 @@ theorem andOrCheck_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : E
         have hbt := feval_orFlat (O := O) (P := P) (fuel := fuel) (env := env) t'
         unfold feval_boolA at hbt
         rw [fevalA, hv] at hbt
-        cases htv : fevalA (asmC noGraph O P) noGraph O P fuel env t' with
+        cases htv : fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel env t' with
         | Stuck => rw [htv] at hbt; cases hbt
         | OutOfFuel => rw [htv] at hbt; cases hbt
         | Ok val =>
@@ -880,7 +880,7 @@ def boolTyped (Fs : List Fact) : Expr → Bool
 theorem boolTyped_bool {O : Oracle} {P : Program} {Fs : List Fact} {fuel : Int} {env : Env}
     (hFs : ∀ f ∈ Fs, f.Holds O P fuel env) :
     ∀ {e : Expr} {v : Value}, boolTyped Fs e = true →
-      feval noGraph O P fuel env e = .Ok v → ∃ b : Bool, v = .BoolV b
+      feval noGraph O P lvl fuel env e = .Ok v → ∃ b : Bool, v = .BoolV b
   | .BooleanLiteral b, _, _, hv => by simp [fevalA] at hv; exact ⟨b, hv.symm⟩
   | .Variable x, v, h, hv => by
     obtain ⟨f, hf, hfx⟩ := List.any_eq_true.mp h
@@ -895,7 +895,7 @@ theorem boolTyped_bool {O : Oracle} {P : Program} {Fs : List Fact} {fuel : Int} 
     | _ => simp at hfx
   | .Not e, _, _, hv => by
     simp only [fevalA] at hv
-    cases he : feval_boolA (asmC noGraph O P) noGraph O P fuel env e with
+    cases he : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env e with
     | Stuck => rw [he] at hv; cases hv
     | OutOfFuel => rw [he] at hv; cases hv
     | Ok b => rw [he] at hv; cases hv; exact ⟨!b, rfl⟩
@@ -907,7 +907,7 @@ theorem boolTyped_bool {O : Oracle} {P : Program} {Fs : List Fact} {fuel : Int} 
     exact eval_or_bool fuel env es hv
   | .Implies a b, _, _, hv => by
     simp only [fevalA] at hv
-    cases ha : feval_boolA (asmC noGraph O P) noGraph O P fuel env a with
+    cases ha : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env a with
     | Stuck => rw [ha] at hv; cases hv
     | OutOfFuel => rw [ha] at hv; cases hv
     | Ok ba =>
@@ -915,18 +915,18 @@ theorem boolTyped_bool {O : Oracle} {P : Program} {Fs : List Fact} {fuel : Int} 
       cases ba
       · cases hv; exact ⟨true, rfl⟩
       · simp only [↓reduceDIte] at hv
-        cases hb : feval_boolA (asmC noGraph O P) noGraph O P fuel env b with
+        cases hb : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env b with
         | Stuck => rw [hb] at hv; cases hv
         | OutOfFuel => rw [hb] at hv; cases hv
         | Ok bb => rw [hb] at hv; cases hv; exact ⟨bb, rfl⟩
   | .Equals a b, _, _, hv => by
     simp only [fevalA] at hv
-    cases ha : fevalA (asmC noGraph O P) noGraph O P fuel env a with
+    cases ha : fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel env a with
     | Stuck => rw [ha] at hv; cases hv
     | OutOfFuel => rw [ha] at hv; cases hv
     | Ok va =>
       rw [ha] at hv
-      cases hb : fevalA (asmC noGraph O P) noGraph O P fuel env b with
+      cases hb : fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel env b with
       | Stuck => rw [hb] at hv; cases hv
       | OutOfFuel => rw [hb] at hv; cases hv
       | Ok vb =>
@@ -937,12 +937,12 @@ theorem boolTyped_bool {O : Oracle} {P : Program} {Fs : List Fact} {fuel : Int} 
         | Ok r => rw [heq] at hv; cases hv; exact ⟨r, rfl⟩
   | .LessThan a b, _, _, hv => by
     simp only [fevalA] at hv
-    cases ha : fevalA (asmC noGraph O P) noGraph O P fuel env a with
+    cases ha : fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel env a with
     | Stuck => rw [ha] at hv; cases hv
     | OutOfFuel => rw [ha] at hv; cases hv
     | Ok va =>
       rw [ha] at hv
-      cases hb : fevalA (asmC noGraph O P) noGraph O P fuel env b with
+      cases hb : fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel env b with
       | Stuck => rw [hb] at hv; cases hv
       | OutOfFuel => rw [hb] at hv; cases hv
       | Ok vb =>
@@ -953,12 +953,12 @@ theorem boolTyped_bool {O : Oracle} {P : Program} {Fs : List Fact} {fuel : Int} 
         | Ok r => rw [hlt] at hv; cases hv; exact ⟨r, rfl⟩
   | .GreaterThan a b, _, _, hv => by
     simp only [fevalA] at hv
-    cases ha : fevalA (asmC noGraph O P) noGraph O P fuel env a with
+    cases ha : fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel env a with
     | Stuck => rw [ha] at hv; cases hv
     | OutOfFuel => rw [ha] at hv; cases hv
     | Ok va =>
       rw [ha] at hv
-      cases hb : fevalA (asmC noGraph O P) noGraph O P fuel env b with
+      cases hb : fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel env b with
       | Stuck => rw [hb] at hv; cases hv
       | OutOfFuel => rw [hb] at hv; cases hv
       | Ok vb =>
@@ -969,12 +969,12 @@ theorem boolTyped_bool {O : Oracle} {P : Program} {Fs : List Fact} {fuel : Int} 
         | Ok r => rw [hlt] at hv; cases hv; exact ⟨r, rfl⟩
   | .LessEquals a b, _, _, hv => by
     simp only [fevalA] at hv
-    cases ha : fevalA (asmC noGraph O P) noGraph O P fuel env a with
+    cases ha : fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel env a with
     | Stuck => rw [ha] at hv; cases hv
     | OutOfFuel => rw [ha] at hv; cases hv
     | Ok va =>
       rw [ha] at hv
-      cases hb : fevalA (asmC noGraph O P) noGraph O P fuel env b with
+      cases hb : fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel env b with
       | Stuck => rw [hb] at hv; cases hv
       | OutOfFuel => rw [hb] at hv; cases hv
       | Ok vb =>
@@ -985,12 +985,12 @@ theorem boolTyped_bool {O : Oracle} {P : Program} {Fs : List Fact} {fuel : Int} 
         | Ok r => rw [hle] at hv; cases hv; exact ⟨r, rfl⟩
   | .GreaterEquals a b, _, _, hv => by
     simp only [fevalA] at hv
-    cases ha : fevalA (asmC noGraph O P) noGraph O P fuel env a with
+    cases ha : fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel env a with
     | Stuck => rw [ha] at hv; cases hv
     | OutOfFuel => rw [ha] at hv; cases hv
     | Ok va =>
       rw [ha] at hv
-      cases hb : fevalA (asmC noGraph O P) noGraph O P fuel env b with
+      cases hb : fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel env b with
       | Stuck => rw [hb] at hv; cases hv
       | OutOfFuel => rw [hb] at hv; cases hv
       | Ok vb =>
@@ -1038,7 +1038,7 @@ theorem boolLogic_refines {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List F
     · have hb' := exprEq_eq _ _ _ hb; subst hb'
       rw [← exprEq_eq _ _ _ ht']
       simp only [fevalA] at hv ⊢
-      cases hav : fevalA (asmC noGraph O P) noGraph O P fuel env a with
+      cases hav : fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel env a with
       | Stuck => rw [hav] at hv; cases hv
       | OutOfFuel => rw [hav] at hv; cases hv
       | Ok va =>
@@ -1050,7 +1050,7 @@ theorem boolLogic_refines {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List F
     · have ha' := exprEq_eq _ _ _ ha; subst ha'
       rw [← exprEq_eq _ _ _ ht']
       simp only [fevalA] at hv ⊢
-      cases hbv : fevalA (asmC noGraph O P) noGraph O P fuel env b with
+      cases hbv : fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel env b with
       | Stuck => rw [hbv] at hv; cases hv
       | OutOfFuel => rw [hbv] at hv; cases hv
       | Ok vb =>
@@ -1062,7 +1062,7 @@ theorem boolLogic_refines {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List F
     · have hb' := exprEq_eq _ _ _ hb; subst hb'
       rw [← exprEq_eq _ _ _ ht']
       simp only [fevalA, feval_boolA] at hv ⊢
-      cases hav : fevalA (asmC noGraph O P) noGraph O P fuel env a with
+      cases hav : fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel env a with
       | Stuck => rw [hav] at hv; cases hv
       | OutOfFuel => rw [hav] at hv; cases hv
       | Ok va =>
@@ -1074,7 +1074,7 @@ theorem boolLogic_refines {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List F
     · have ha' := exprEq_eq _ _ _ ha; subst ha'
       rw [← exprEq_eq _ _ _ ht']
       simp only [fevalA, feval_boolA] at hv ⊢
-      cases hbv : fevalA (asmC noGraph O P) noGraph O P fuel env b with
+      cases hbv : fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel env b with
       | Stuck => rw [hbv] at hv; cases hv
       | OutOfFuel => rw [hbv] at hv; cases hv
       | Ok vb =>
@@ -1089,7 +1089,7 @@ theorem boolLogic_refines {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List F
     · have ha' := exprEq_eq _ _ _ ha; subst ha'
       rw [← exprEq_eq _ _ _ ht']
       simp only [fevalA] at hv ⊢
-      cases hcv : feval_bool noGraph O P fuel env c with
+      cases hcv : feval_bool noGraph O P lvl fuel env c with
       | Stuck => rw [hcv] at hv; cases hv
       | OutOfFuel => rw [hcv] at hv; cases hv
       | Ok bc =>
@@ -1103,7 +1103,7 @@ theorem boolLogic_refines {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List F
     · have hb' := exprEq_eq _ _ _ hb; subst hb'
       rw [← exprEq_eq _ _ _ ht']
       simp only [fevalA] at hv ⊢
-      cases hcv : feval_bool noGraph O P fuel env c with
+      cases hcv : feval_bool noGraph O P lvl fuel env c with
       | Stuck => rw [hcv] at hv; cases hv
       | OutOfFuel => rw [hcv] at hv; cases hv
       | Ok bc =>
@@ -1117,7 +1117,7 @@ theorem boolLogic_refines {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List F
     · have hb' := exprEq_eq _ _ _ hb; subst hb'
       rw [← exprEq_eq _ _ _ ht']
       simp only [fevalA] at hv ⊢
-      cases hcv : feval_bool noGraph O P fuel env c with
+      cases hcv : feval_bool noGraph O P lvl fuel env c with
       | Stuck => rw [hcv] at hv; cases hv
       | OutOfFuel => rw [hcv] at hv; cases hv
       | Ok bc =>
@@ -1131,7 +1131,7 @@ theorem boolLogic_refines {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List F
     · have ha' := exprEq_eq _ _ _ ha; subst ha'
       rw [← exprEq_eq _ _ _ ht']
       simp only [fevalA] at hv ⊢
-      cases hcv : feval_bool noGraph O P fuel env c with
+      cases hcv : feval_bool noGraph O P lvl fuel env c with
       | Stuck => rw [hcv] at hv; cases hv
       | OutOfFuel => rw [hcv] at hv; cases hv
       | Ok bc =>

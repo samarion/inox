@@ -107,7 +107,7 @@ variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S :
 
 /-- The expression `e` has a value in `env`, with some fuel. -/
 def Val (G : Graph) (O : Oracle) (P : Program) (env : Env) (e : Expr) : Prop :=
-  ∃ n v, feval G O P n env e = .Ok v
+  ∃ n v, feval G O P lvl n env e = .Ok v
 
 /-- The term `t` is a Boolean in `M` that is false exactly where `p` holds. -/
 def FalseIff (M : SmtModel) (t : SmtTerm) (p : Prop) : Prop :=
@@ -206,14 +206,14 @@ variable (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D 
 include hO hty hS hP hE hwf hC hVars in
 /-- A value of an expression of the fragment is of its type, and is the value of its term. -/
 theorem val_ty {e : Expr} {T : Ty} (h : HasTy D S Γ e T) {n : Int} {v : Value}
-    (hv : feval G O P n env e = .Ok v) :
+    (hv : feval G O P lvl n env e = .Ok v) :
     HasV D v T ∧ __smtx_model_eval M (tr D S Γ e) = trV D v := by
   obtain ⟨hvT, hvM⟩ := ev hO hty hS hP.data (call_ty' hO hty hS hP n) h env v hE hv
   exact ⟨hvT, hvM M hwf (hC n) hVars⟩
 
 include hO hty hS hP hE hwf hC hVars in
 theorem val_bool {e : Expr} (h : HasTy D S Γ e .BooleanType) {n : Int} {v : Value}
-    (hv : feval G O P n env e = .Ok v) :
+    (hv : feval G O P lvl n env e = .Ok v) :
     ∃ b, v = .BoolV b ∧ __smtx_model_eval M (tr D S Γ e) = .Boolean b := by
   obtain ⟨hvT, hvM⟩ := val_ty hO hty hS hP hE hwf hC hVars h hv
   obtain ⟨b, rfl⟩ := hasV_bool hvT
@@ -221,7 +221,7 @@ theorem val_bool {e : Expr} (h : HasTy D S Γ e .BooleanType) {n : Int} {v : Val
 
 include hO hty hS hP hE hwf hC hVars in
 theorem val_int {e : Expr} (h : HasTy D S Γ e .IntegerType) {n : Int} {v : Value}
-    (hv : feval G O P n env e = .Ok v) : ∃ i, v = .IntV i :=
+    (hv : feval G O P lvl n env e = .Ok v) : ∃ i, v = .IntV i :=
   hasV_int (val_ty hO hty hS hP hE hwf hC hVars h hv).1
 
 include hty hS hwf in
@@ -229,14 +229,14 @@ theorem tr_bool {e : Expr} (h : HasTy D S Γ e .BooleanType) :
     ∃ b, __smtx_model_eval M (tr D S Γ e) = .Boolean b :=
   eval_bool hty hwf (tr_typeof hS h)
 
-theorem fbool_of {n : Int} {e : Expr} {b : Bool} (h : feval G O P n env e = .Ok (.BoolV b)) :
-    feval_bool G O P n env e = .Ok b := by
+theorem fbool_of {n : Int} {e : Expr} {b : Bool} (h : feval G O P lvl n env e = .Ok (.BoolV b)) :
+    feval_bool G O P lvl n env e = .Ok b := by
   rw [Semantics.feval_boolA, h]
 
 include hO in
 /-- Two values with some fuel are values with the same fuel. -/
 theorem val_both {a b : Expr} (ha : Val G O P env a) (hb : Val G O P env b) :
-    ∃ n va vb, feval G O P n env a = .Ok va ∧ feval G O P n env b = .Ok vb := by
+    ∃ n va vb, feval G O P lvl n env a = .Ok va ∧ feval G O P lvl n env b = .Ok vb := by
   obtain ⟨n, va, hva⟩ := ha
   obtain ⟨m, vb, hvb⟩ := hb
   rcases Int.le_total n m with hnm | hnm
@@ -246,13 +246,13 @@ theorem val_both {a b : Expr} (ha : Val G O P env a) (hb : Val G O P env b) :
 include hO in
 /-- A value with some fuel is one with more. -/
 theorem val_le {n m : Int} (hnm : n ≤ m) {e : Expr} {v : Value}
-    (h : feval G O P n env e = .Ok v) : feval G O P m env e = .Ok v :=
+    (h : feval G O P lvl n env e = .Ok v) : feval G O P lvl m env e = .Ok v :=
   (Inox.FMono.feval_mono_all hO hnm e env).ok h
 
 include hO hty hS hP hE hwf hC hVars in
 /-- The value of a Boolean expression is the Boolean of its term. -/
 theorem val_tr {e : Expr} (h : HasTy D S Γ e .BooleanType) {n : Int} {v : Value}
-    (hv : feval G O P n env e = .Ok v) {bc : Bool}
+    (hv : feval G O P lvl n env e = .Ok v) {bc : Bool}
     (hc : __smtx_model_eval M (tr D S Γ e) = .Boolean bc) : v = .BoolV bc := by
   obtain ⟨b, rfl, hb⟩ := val_bool hO hty hS hP hE hwf hC hVars h hv
   rw [hb] at hc
@@ -266,7 +266,7 @@ def CallSpec (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Si
   ∀ s ∈ S, ∀ {M : SmtModel}, model_wf M → (∀ m, CallsOk G O P D S m M) →
     ∀ (vs : List Value) (ts : List SmtTerm), List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
     ts.map (__smtx_model_eval M) = vs.map (trV D) → ∀ (tenv : List TypeBinding) {t : SmtTerm},
-    call s.name ts = some t → FalseIff M t (∃ n v, fcall G O P n s.name [] tenv vs = .Ok v)
+    call s.name ts = some t → FalseIff M t (∃ n v, fcall G O P lvl n s.name [] tenv vs = .Ok v)
 
 /-- What `app` is to be in `env`: the term that it gives an application of a function value of the
 variable `c` of `Γ` to arguments of the types of its parameters is a Boolean that is false exactly
@@ -277,7 +277,7 @@ def AppSpec (G : Graph) (O : Oracle) (P : Program) (D : List Data)
   ∀ (c : Id) (As : List Ty) (B : Ty) (ts : List SmtTerm) (vs : List Value) {t : SmtTerm},
     Γ.lookup c = some (.FunctionType As B) → List.Forall₂ (HasV D) vs As →
     ts.map (__smtx_model_eval M) = vs.map (trV D) → app c ts = some t →
-    FalseIff M t (∃ n w a, lookup_var (env_vars env) c = .Ok w ∧ fapply G O P n w vs = .Ok a)
+    FalseIff M t (∃ n w a, lookup_var (env_vars env) c = .Ok w ∧ fapply G O P lvl n w vs = .Ok a)
 
 /-- No application has a term of `app` where it gives none. -/
 theorem appSpec_none {G : Graph} {O : Oracle} {P : Program} {D : List Data}
@@ -443,7 +443,7 @@ theorem failOr_spec : ∀ (es : List Expr), (∀ e ∈ es, HasTy D S Γ e .Boole
 include hO in
 /-- The values of expressions with some fuel are their values with more. -/
 theorem list_le {n m : Int} (hnm : n ≤ m) {es : List Expr} {vs : List Value}
-    (h : feval_list G O P n env es = .Ok vs) : feval_list G O P m env es = .Ok vs :=
+    (h : feval_list G O P lvl n env es = .Ok vs) : feval_list G O P lvl m env es = .Ok vs :=
   (Inox.FMono.le_eval_list fun a _ => Inox.FMono.feval_mono_all hO hnm a env).ok h
 
 include hO in
@@ -454,7 +454,7 @@ theorem failArgs_spec : ∀ (es : List Expr) (Ts : List Ty), es.length = Ts.leng
     (∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v) →
     model_wf M → (∀ m, CallsOk G O P D S m M) → VarsOk D Γ env M → AppSpec G O P D app Γ env M →
     ∀ {t : SmtTerm}, failArgs D S call app Γ es = some t →
-      FalseIff M t (∃ n vs, feval_list G O P n env es = .Ok vs)
+      FalseIff M t (∃ n vs, feval_list G O P lvl n env es = .Ok vs)
   | [], _, _, _, env, M, hE, hV, hwf, hC, hVars, hAp, t, ht => by
     simp only [failArgs, Option.some.injEq] at ht
     subst ht
@@ -760,7 +760,7 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
       obtain ⟨bz, hbz, hzp⟩ := hAp c As B _ vs hc hvT hts hz
       refine ⟨bz, by simp only [__smtx_model_eval, hby, hbz]; rfl, hzp.trans ⟨?_, ?_⟩⟩
       · rintro ⟨n3, w, a, hw, ha⟩
-        have hfv : feval G O P 0 env (.Variable c) = .Ok w := by
+        have hfv : feval G O P lvl 0 env (.Variable c) = .Ok w := by
           rw [fevalA]
           exact hw
         refine ⟨max (max 0 n2) n3, a, ?_⟩
@@ -819,7 +819,7 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
     obtain ⟨hvT, hvM⟩ := ev_list hE args As vs hl
       (fun p hp => ev hO hty hS hP.data (call_ty' hO hty hS hP n2) (hargs p hp)) hvs
     obtain ⟨b, hb⟩ : ∃ b, decide (Fails G O P fv vs) = b := ⟨_, rfl⟩
-    have hbt : b = true ↔ ∀ n a, fapply G O P n fv vs ≠ .Ok a := hb ▸ decide_eq_true_iff
+    have hbt : b = true ↔ ∀ n a, fapply G O P lvl n fv vs ≠ .Ok a := hb ▸ decide_eq_true_iff
     have hcF := (hC 1).2.2 sF hFm hFp.1 fv vs (by rw [hFps]; exact .cons hfT hvT)
     rw [hb] at hcF
     have hev : __smtx_model_eval M (spine (.UConst (nm sF.name) (sF.toDef D).ty)
@@ -830,7 +830,7 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
       exact hcF
     refine ⟨b, by simp only [__smtx_model_eval, hbx, hby, hev]; rfl, ?_, ?_⟩
     · intro hbF
-      have hex : ∃ n a, fapply G O P n fv vs = .Ok a := by
+      have hex : ∃ n a, fapply G O P lvl n fv vs = .Ok a := by
         apply Classical.byContradiction
         intro hne
         have := hbt.mpr (fun n a h => hne ⟨n, a, h⟩)

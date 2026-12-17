@@ -492,18 +492,18 @@ def AppSig (G : Graph) (O : Oracle) (P : Program) (D : List Data) (s : Sig) : Pr
   (match P with
     | .Program fs _ _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd) ∧
   (∀ n f vs v, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
-    fapply G O P n f vs = .Ok v → HasV D v s.ret) ∧
+    fapply G O P lvl n f vs = .Ok v → HasV D v s.ret) ∧
   (∀ n f vs v f' vs', List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
     List.Forall₂ (HasV D) (f' :: vs') (s.params.map Prod.snd) →
     (f :: vs).map (trV D) = (f' :: vs').map (trV D) →
-    fapply G O P n f vs = .Ok v → ∃ m v', fapply G O P m f' vs' = .Ok v' ∧ trV D v = trV D v') ∧
+    fapply G O P lvl n f vs = .Ok v → ∃ m v', fapply G O P lvl m f' vs' = .Ok v' ∧ trV D v = trV D v') ∧
   ∀ fuel T f g c, s.params.head?.map Prod.snd = some T → HasV D f T → HasV D g T →
     O.value_eq P fuel f g = .Ok c → c = decide (trV D f = trV D g)
 
 /-- The application of the function value `f` to the arguments `vs` has no value, whatever the
 fuel. -/
 def Fails (G : Graph) (O : Oracle) (P : Program) (f : Value) (vs : List Value) : Prop :=
-  ∀ n a, fapply G O P n f vs ≠ .Ok a
+  ∀ n a, fapply G O P lvl n f vs ≠ .Ok a
 
 noncomputable instance (G : Graph) (O : Oracle) (P : Program) (f : Value) (vs : List Value) :
     Decidable (Fails G O P f vs) := Classical.propDecidable _
@@ -663,11 +663,11 @@ theorem ProgTy.ords {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P :
 section Calls
 variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {n : Int}
 
-theorem fcall_zero (hn : n ≤ 0) (f tps tenv vs) : fcall G O P n f tps tenv vs = .OutOfFuel := by
+theorem fcall_zero (hn : n ≤ 0) (f tps tenv vs) : fcall G O P lvl n f tps tenv vs = .OutOfFuel := by
   rw [fcallA, dite_eq_left_of_eq_true (eq_true hn)]
 
 theorem fcall_graph {f : Id} {g : List Value → Result Value} (h : G f = some g) (hn : ¬n ≤ 0)
-    (tps tenv vs) : fcall G O P n f tps tenv vs = g vs := by
+    (tps tenv vs) : fcall G O P lvl n f tps tenv vs = g vs := by
   rw [fcallA, dite_eq_right_of_eq_false (eq_false hn), h]
 
 /-- The closure that applies the function `fl` to itself twice and has a value exactly where
@@ -679,7 +679,7 @@ def liar (fl : Id) (T : Ty) : Value :=
 
 theorem fapply_liar {fl : Id} {g : List Value → Result Value} (hg : G fl = some g) (T : Ty)
     {b : Bool} (hb : g [liar fl T, liar fl T] = .Ok (.BoolV b)) (m : Int) (hm : 1 < m) :
-    fapply G O P m (liar fl T) [liar fl T] = if b then .Ok (.IntV 0) else .Stuck := by
+    fapply G O P lvl m (liar fl T) [liar fl T] = if b then .Ok (.IntV 0) else .Stuck := by
   rw [liar, fapplyA, dite_eq_right_of_eq_false (eq_false (by omega))]
   simp only [param_ids, bind_all, append_env]
   rw [fevalA]
@@ -694,7 +694,7 @@ evaluation with that graph: the closure `liar` applied to itself has a value exa
 graph says that it has none. So the functions of failures are not functions of the graph that
 evaluation uses, whose functions the closures may call (`FailSig`). -/
 theorem no_failure_graph (fl : Id) : ¬ ∃ g, G fl = some g ∧ ∀ f vs, ∃ b,
-    g (f :: vs) = .Ok (.BoolV b) ∧ (b = true ↔ ∀ n a, fapply G O P n f vs ≠ .Ok a) := by
+    g (f :: vs) = .Ok (.BoolV b) ∧ (b = true ↔ ∀ n a, fapply G O P lvl n f vs ≠ .Ok a) := by
   rintro ⟨g, hg, h⟩
   obtain ⟨b, hb, hiff⟩ := h (liar fl .IntegerType) [liar fl .IntegerType]
   have hl := fapply_liar (O := O) (P := P) hg .IntegerType hb
@@ -716,9 +716,9 @@ theorem no_failure_graph (fl : Id) : ¬ ∃ g, G fl = some g ∧ ∀ f vs, ∃ b
         cases ha
 
 theorem fcall_body {s : Sig} {body : Expr} (h : HasBody G P s body) (hn : ¬n ≤ 0)
-    (tps tenv vs) : fcall G O P n s.name tps tenv vs =
+    (tps tenv vs) : fcall G O P lvl n s.name tps tenv vs =
       match bind_all (s.params.map Prod.fst) vs with
-      | .Ok bs => feval G O P (n - 1) (Env.Env (bind_types [] tps tenv) bs) body
+      | .Ok bs => feval G O P lvl (n - 1) (Env.Env (bind_types [] tps tenv) bs) body
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel := by
   obtain ⟨hG, hl⟩ := h
@@ -730,7 +730,7 @@ theorem fcall_body {s : Sig} {body : Expr} (h : HasBody G P s body) (hn : ¬n �
 
 /-- What the applications of function values call is not called as a function. -/
 theorem AppSig.no_call {D : List Data} {s : Sig} (h : AppSig G O P D s) (tps tenv vs)
-    (v : Value) : fcall G O P n s.name tps tenv vs ≠ .Ok v := by
+    (v : Value) : fcall G O P lvl n s.name tps tenv vs ≠ .Ok v := by
   obtain ⟨-, hg, hp, -⟩ := h
   intro hc
   by_cases hn : n ≤ 0
@@ -747,7 +747,7 @@ theorem AppSig.no_call {D : List Data} {s : Sig} (h : AppSig G O P D s) (tps ten
 
 /-- What says where the applications of function values fail is not called as a function. -/
 theorem FailSig.no_call {D : List Data} {s : Sig} (h : FailSig G O P D s) (tps tenv vs)
-    (v : Value) : fcall G O P n s.name tps tenv vs ≠ .Ok v := by
+    (v : Value) : fcall G O P lvl n s.name tps tenv vs ≠ .Ok v := by
   obtain ⟨-, hg, hp, -⟩ := h
   intro hc
   by_cases hn : n ≤ 0
@@ -1716,8 +1716,8 @@ theorem str_extract_eq (cs : List Int) (b n : Int) :
 section Eval
 variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {n : Int}
 
-theorem eval_bool_ok {env : Env} {e : Expr} {b : Bool} (h : feval_bool G O P n env e = .Ok b) :
-    feval G O P n env e = .Ok (.BoolV b) := by
+theorem eval_bool_ok {env : Env} {e : Expr} {b : Bool} (h : feval_bool G O P lvl n env e = .Ok b) :
+    feval G O P lvl n env e = .Ok (.BoolV b) := by
   rw [Semantics.feval_boolA] at h
   ok_split h
   rename_i v hv
@@ -1725,8 +1725,8 @@ theorem eval_bool_ok {env : Env} {e : Expr} {b : Bool} (h : feval_bool G O P n e
   · cases h; exact hv
   · contradiction
 
-theorem eval_set_ok {env : Env} {e : Expr} {v : Value} (h : feval_set G O P n env e = .Ok v) :
-    feval G O P n env e = .Ok v := by
+theorem eval_set_ok {env : Env} {e : Expr} {v : Value} (h : feval_set G O P lvl n env e = .Ok v) :
+    feval G O P lvl n env e = .Ok v := by
   rw [Semantics.feval_setA] at h
   ok_split h
   rename_i w hw
@@ -1735,7 +1735,7 @@ theorem eval_set_ok {env : Env} {e : Expr} {v : Value} (h : feval_set G O P n en
   · contradiction
 
 theorem eval_string_ok {env : Env} {e : Expr} {cs : List Int}
-    (h : feval_string G O P n env e = .Ok cs) : feval G O P n env e = .Ok (.StringV cs) := by
+    (h : feval_string G O P lvl n env e = .Ok cs) : feval G O P lvl n env e = .Ok (.StringV cs) := by
   rw [Semantics.feval_stringA] at h
   ok_split h
   rename_i v hv
@@ -1743,8 +1743,8 @@ theorem eval_string_ok {env : Env} {e : Expr} {cs : List Int}
   · cases h; exact hv
   · contradiction
 
-theorem eval_int_ok {env : Env} {e : Expr} {i : Int} (h : feval_int G O P n env e = .Ok i) :
-    feval G O P n env e = .Ok (.IntV i) := by
+theorem eval_int_ok {env : Env} {e : Expr} {i : Int} (h : feval_int G O P lvl n env e = .Ok i) :
+    feval G O P lvl n env e = .Ok (.IntV i) := by
   rw [Semantics.feval_intA] at h
   ok_split h
   rename_i v hv
@@ -1812,9 +1812,9 @@ def VarsOk (Γ : List (Id × Ty)) (env : Env) (M : SmtModel) : Prop :=
 their types. -/
 def CallTy (n : Int) : Prop :=
   (∀ s ∈ S, s.prop = false → ∀ tenv vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
-    fcall G O P n s.name [] tenv vs = .Ok v → HasV D v s.ret) ∧
+    fcall G O P lvl n s.name [] tenv vs = .Ok v → HasV D v s.ret) ∧
   (∀ s ∈ S, s.app = true → ∀ f vs v, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
-    fapply G O P n f vs = .Ok v → HasV D v s.ret) ∧
+    fapply G O P lvl n f vs = .Ok v → HasV D v s.ret) ∧
   ∀ s ∈ S, s.app = true → ∀ fuel T f g c, s.params.head?.map Prod.snd = some T → HasV D f T →
     HasV D g T → O.value_eq P fuel f g = .Ok c → c = decide (trV D f = trV D g)
 
@@ -1822,11 +1822,11 @@ def CallTy (n : Int) : Prop :=
 `M`, and those that say where the applications of function values fail say so in `M`. -/
 def CallsOk (n : Int) (M : SmtModel) : Prop :=
   (∀ s ∈ S, s.prop = false → ∀ tenv vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
-    fcall G O P n s.name [] tenv vs = .Ok v →
+    fcall G O P lvl n s.name [] tenv vs = .Ok v →
     applyAll M (__smtx_model_eval M (.UConst (nm s.name) (s.toDef D).ty)) (vs.map (trV D)) =
       trV D v) ∧
   (∀ s ∈ S, s.app = true → ∀ f vs v, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
-    fapply G O P n f vs = .Ok v →
+    fapply G O P lvl n f vs = .Ok v →
     applyAll M (__smtx_model_eval M (.UConst (nm s.name) (s.toDef D).ty))
       ((f :: vs).map (trV D)) = trV D v) ∧
   ∀ s ∈ S, s.fail = true → ∀ f vs, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
@@ -1836,7 +1836,7 @@ def CallsOk (n : Int) (M : SmtModel) : Prop :=
 /-- What the agreement says of `e`: its values are of type `T`, and are those of its term in the
 models where the calls and the variables agree. -/
 def Ev (n : Int) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Prop :=
-  ∀ env v, EnvTy D Γ env → feval G O P n env e = .Ok v →
+  ∀ env v, EnvTy D Γ env → feval G O P lvl n env e = .Ok v →
     HasV D v T ∧ ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M →
       __smtx_model_eval M (tr D S Γ e) = trV D v
 
@@ -1855,7 +1855,7 @@ theorem CallsOk.of_same {n : Int} {M M' : SmtModel}
 
 theorem ev_list {n : Int} {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) :
     ∀ (args : List Expr) (Ts : List Ty) (vs : List Value), args.length = Ts.length →
-      (∀ p ∈ args.zip Ts, Ev G O P D S n Γ p.1 p.2) → feval_list G O P n env args = .Ok vs →
+      (∀ p ∈ args.zip Ts, Ev G O P D S n Γ p.1 p.2) → feval_list G O P lvl n env args = .Ok vs →
       List.Forall₂ (HasV D) vs Ts ∧ ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M →
         (args.map (tr D S Γ)).map (__smtx_model_eval M) = vs.map (trV D)
   | [], [], vs, _, _, h => by
@@ -1879,7 +1879,7 @@ theorem ev_and (hty : LogosTyping) {n : Int} {Γ : List (Id × Ty)} {env : Env}
     (hE : EnvTy D Γ env) :
     ∀ (es : List Expr) (v : Value), (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
       (∀ e ∈ es, Ev G O P D S n Γ e .BooleanType) → (hS : SigOk D S) →
-      feval_and G O P n env es = .Ok v →
+      feval_and G O P lvl n env es = .Ok v →
       HasV D v .BooleanType ∧ ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M →
         __smtx_model_eval M (andT (es.map (tr D S Γ))) = trV D v
   | [], v, _, _, _, h => by rw [feval_andA] at h; cases h; exact ⟨trivial, fun _ _ _ _ => rfl⟩
@@ -1913,7 +1913,7 @@ theorem ev_or (hty : LogosTyping) {n : Int} {Γ : List (Id × Ty)} {env : Env}
     (hE : EnvTy D Γ env) :
     ∀ (es : List Expr) (v : Value), (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
       (∀ e ∈ es, Ev G O P D S n Γ e .BooleanType) → (hS : SigOk D S) →
-      feval_or G O P n env es = .Ok v →
+      feval_or G O P lvl n env es = .Ok v →
       HasV D v .BooleanType ∧ ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M →
         __smtx_model_eval M (orT (es.map (tr D S Γ))) = trV D v
   | [], v, _, _, _, h => by rw [feval_orA] at h; cases h; exact ⟨trivial, fun _ _ _ _ => rfl⟩

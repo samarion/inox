@@ -42,28 +42,28 @@ mutual
 where equalities of function values compare them by their values. -/
 inductive QH (n : Int) (Γ : List (Id × Ty)) (env : Env) : Expr → Prop where
   | fnEq {a b : Expr} {x y : Value} (hT : arrowTyB (tyE D S Γ a) = true)
-      (ha : feval G O P n env a = .Ok x) (hb : feval G O P n env b = .Ok y)
+      (ha : feval G O P lvl n env a = .Ok x) (hb : feval G O P lvl n env b = .Ok y)
       (h : trV D x = trV D y) : QH n Γ env (.Equals a b)
   | not {a : Expr} (h : QF n Γ env a) : QH n Γ env (.Not a)
   | and {es : List Expr} (h : ∀ e ∈ es, QH n Γ env e) : QH n Γ env (.And es)
   | or {es : List Expr} {e : Expr} (he : e ∈ es) (h : QH n Γ env e) : QH n Γ env (.Or es)
   | impL {a b : Expr} (h : QF n Γ env a) : QH n Γ env (.Implies a b)
   | impR {a b : Expr} (h : QH n Γ env b) : QH n Γ env (.Implies a b)
-  | assume {p b : Expr} (hp : feval G O P n env p = .Ok (.BoolV true)) (h : QH n Γ env b) :
+  | assume {p b : Expr} (hp : feval G O P lvl n env p = .Ok (.BoolV true)) (h : QH n Γ env b) :
       QH n Γ env (.Assume p b)
-  | bool {e : Expr} (h : feval G O P n env e = .Ok (.BoolV true)) : QH n Γ env e
+  | bool {e : Expr} (h : feval G O P lvl n env e = .Ok (.BoolV true)) : QH n Γ env e
 /-- The Boolean constraint `e` of the query doesn't hold, as `QH`. -/
 inductive QF (n : Int) (Γ : List (Id × Ty)) (env : Env) : Expr → Prop where
   | fnEq {a b : Expr} {x y : Value} (hT : arrowTyB (tyE D S Γ a) = true)
-      (ha : feval G O P n env a = .Ok x) (hb : feval G O P n env b = .Ok y)
+      (ha : feval G O P lvl n env a = .Ok x) (hb : feval G O P lvl n env b = .Ok y)
       (h : trV D x ≠ trV D y) : QF n Γ env (.Equals a b)
   | not {a : Expr} (h : QH n Γ env a) : QF n Γ env (.Not a)
   | and {es : List Expr} {e : Expr} (he : e ∈ es) (h : QF n Γ env e) : QF n Γ env (.And es)
   | or {es : List Expr} (h : ∀ e ∈ es, QF n Γ env e) : QF n Γ env (.Or es)
   | imp {a b : Expr} (ha : QH n Γ env a) (hb : QF n Γ env b) : QF n Γ env (.Implies a b)
-  | assume {p b : Expr} (hp : feval G O P n env p = .Ok (.BoolV true)) (h : QF n Γ env b) :
+  | assume {p b : Expr} (hp : feval G O P lvl n env p = .Ok (.BoolV true)) (h : QF n Γ env b) :
       QF n Γ env (.Assume p b)
-  | bool {e : Expr} (h : feval G O P n env e = .Ok (.BoolV false)) : QF n Γ env e
+  | bool {e : Expr} (h : feval G O P lvl n env e = .Ok (.BoolV false)) : QF n Γ env e
 end
 
 theorem andT_true (M : SmtModel) : ∀ ts : List SmtTerm,
@@ -137,7 +137,7 @@ variable (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P
 include hO hty hS hPD hct hE hw hc hV
 
 theorem bool_sound {e : Expr} (ht : HasTy D S Γ e .BooleanType) {b : Bool}
-    (h : feval G O P n env e = .Ok (.BoolV b)) :
+    (h : feval G O P lvl n env e = .Ok (.BoolV b)) :
     __smtx_model_eval M (tr D S Γ e) = .Boolean b :=
   (ev hO hty hS hPD hct ht env _ hE h).2 M hw hc hV
 
@@ -146,8 +146,8 @@ theorem bool_is {e : Expr} (ht : HasTy D S Γ e .BooleanType) :
   Inox.Extend.eval_bool hty hw (tr_typeof hS ht)
 
 theorem fnEq_sound {a b : Expr} (ht : HasTy D S Γ (.Equals a b) .BooleanType)
-    (hT : arrowTyB (tyE D S Γ a) = true) {x y : Value} (ha : feval G O P n env a = .Ok x)
-    (hb : feval G O P n env b = .Ok y) :
+    (hT : arrowTyB (tyE D S Γ a) = true) {x y : Value} (ha : feval G O P lvl n env a = .Ok x)
+    (hb : feval G O P lvl n env b = .Ok y) :
     __smtx_model_eval M (tr D S Γ (.Equals a b)) = .Boolean (decide (trV D x = trV D y)) := by
   cases ht with
   | @equals _ _ _ T hta htb _ =>

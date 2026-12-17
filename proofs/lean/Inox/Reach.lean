@@ -244,7 +244,7 @@ def Through (Γ : List (Id × Ty)) (w : SmtTerm → SmtTerm) (N M : SmtModel) : 
 /-- What `called_of_reachesW` says of `e`: where it has a value, the calls that its term reaches
 give values. -/
 def Reach (n : Int) (Γ : List (Id × Ty)) (e : Expr) : Prop :=
-  ∀ env v, EnvTy D Γ env → feval G O P n env e = .Ok v →
+  ∀ env v, EnvTy D Γ env → feval G O P lvl n env e = .Ok v →
     ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M →
       ∀ N w, model_wf N → Through D S Γ w N M → ∀ K, KSound N K →
         ∀ c, reachesW w K c true (tr D S Γ e) = true → CalledW G O P D S N w c
@@ -284,7 +284,7 @@ include hE hw hc hV hN hT hK
 theorem reach_list :
     ∀ (args : List Expr) (Ts : List Ty) (vs : List Value),
       (∀ p ∈ args.zip Ts, Reach G O P D S n Γ p.1) → args.length = Ts.length →
-      feval_list G O P n env args = .Ok vs →
+      feval_list G O P lvl n env args = .Ok vs →
       (∃ u ∈ args.map (tr D S Γ), reachesW w K c true u = true) → CalledW G O P D S N w c
   | [], _, _, _, _, _, ⟨_, hu, _⟩ => by simp at hu
   | _ :: _, [], _, _, hl, _, _ => by simp at hl
@@ -303,7 +303,7 @@ theorem reach_list :
 theorem reach_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : CallTy G O P D S n) :
     ∀ (es : List Expr) (v : Value), (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
-      (∀ e ∈ es, Reach G O P D S n Γ e) → feval_and G O P n env es = .Ok v →
+      (∀ e ∈ es, Reach G O P D S n Γ e) → feval_and G O P lvl n env es = .Ok v →
       reachesW w K c true (andT (es.map (tr D S Γ))) = true → CalledW G O P D S N w c
   | [], _, _, _, _, hr => by simp [andT, reachesW] at hr
   | e :: es, v, hes, ih, h, hr => by
@@ -324,7 +324,7 @@ theorem reach_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : Pro
 theorem reach_or (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : CallTy G O P D S n) :
     ∀ (es : List Expr) (v : Value), (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
-      (∀ e ∈ es, Reach G O P D S n Γ e) → feval_or G O P n env es = .Ok v →
+      (∀ e ∈ es, Reach G O P D S n Γ e) → feval_or G O P lvl n env es = .Ok v →
       reachesW w K c true (orT (es.map (tr D S Γ))) = true → CalledW G O P D S N w c
   | [], _, _, _, _, hr => by simp [orT, reachesW] at hr
   | e :: es, v, hes, ih, h, hr => by
@@ -1428,7 +1428,7 @@ private theorem reach_app (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     · exact ihf
     · exact ih p hp
   have hlen : (f :: args).length = (Ty.FunctionType As B :: As).length := by simp [hl]
-  have hfl : feval_list G O P n env (f :: args) = .Ok (cv :: vs) := by
+  have hfl : feval_list G O P lvl n env (f :: args) = .Ok (cv :: vs) := by
     rw [feval_listA, hcv]; dsimp only; rw [hvs]
   simp only [tr, tyE_eq hf, hs, trs_eq] at hr
   rcases reaches_spine _ _ hr with hr | hr | hr
@@ -1680,7 +1680,7 @@ a value. -/
 theorem called_of_reaches (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : HasTy D S Γ e T) {env : Env} {v : Value} (hE : EnvTy D Γ env)
-    (he : feval G O P n env e = .Ok v) {M : SmtModel} (hw : model_wf M) (hc : CallsOk G O P D S n M)
+    (he : feval G O P lvl n env e = .Ok v) {M : SmtModel} (hw : model_wf M) (hc : CallsOk G O P D S n M)
     (hV : VarsOk D Γ env M) {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : SmtTerm}
     (hr : reaches K c true (tr D S Γ e) = true) : Called G O P D S M c :=
   called_of_reachesW hO hty hS hP hct h env v hE he M hw hc hV M id hw (fun _ _ _ => rfl) K hK c
@@ -1694,7 +1694,7 @@ have through `w` the values that they have in `M`. -/
 theorem called_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {s : Sig} {body : Expr} (hbody : HasBody G P s body) (hbty : HasTy D S s.params body s.ret)
     {vs : List Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) {n : Int} {v : Value}
-    (hcall : fcall G O P n s.name [] [] vs = .Ok v) {M : SmtModel} (hw : model_wf M)
+    (hcall : fcall G O P lvl n s.name [] [] vs = .Ok v) {M : SmtModel} (hw : model_wf M)
     (hc : ∀ m, CallsOk G O P D S m M)
     (hV : ∀ bs, bind_all (s.params.map Prod.fst) vs = .Ok bs →
       VarsOk D s.params (Env.Env (bind_types [] [] []) bs) M)
@@ -1729,16 +1729,16 @@ def AHolds (n : Int) (Γ : List (Id × Ty)) (env : Env) (w : SmtTerm → SmtTerm
   ((BinderFree w → noBinder φ = true) ∧ __smtx_model_eval N φ = SmtValue.Boolean true) ∨
     (∃ x T q, QBinder D S x T ∧ HasTy D S ((x, T) :: Γ) q .BooleanType ∧
       w (tr D S Γ (.Forall [.Param x T] q)) = φ ∧
-      asmC G O P env [.Param x T] q = some true) ∨
+      asmC G O P lvl env [.Param x T] q = some true) ∨
     ∃ ps q, 1 < ps.length ∧ (∀ p ∈ ps, QBinder D S p.1 p.2) ∧ (ps.map Prod.fst).Nodup ∧
       HasTy D S (ps ++ Γ) q .BooleanType ∧
       w (tr D S Γ (.Forall (ps.map fun p => .Param p.1 p.2) q)) = φ ∧
-      asmC G O P env (ps.map fun p => .Param p.1 p.2) q = some true
+      asmC G O P lvl env (ps.map fun p => .Param p.1 p.2) q = some true
 
 /-- What `holds_of_assumesW` says of `e`: where it has a value, the assumptions that its
 evaluation goes through hold. -/
 def Assumed (n : Int) (Γ : List (Id × Ty)) (e : Expr) : Prop :=
-  ∀ env v, EnvTy D Γ env → feval G O P n env e = .Ok v →
+  ∀ env v, EnvTy D Γ env → feval G O P lvl n env e = .Ok v →
     ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M →
       ∀ N w, model_wf N → Through D S Γ w N M → ∀ K, KSound N K →
         ∀ φ, assumesW D S Γ w K φ e = true → AHolds G O P D S n Γ env w N φ
@@ -1755,7 +1755,7 @@ include hE hw hc hV hN hT hK
 theorem assumed_list :
     ∀ (args : List Expr) (Ts : List Ty) (vs : List Value),
       (∀ p ∈ args.zip Ts, Assumed G O P D S n Γ p.1) → args.length = Ts.length →
-      feval_list G O P n env args = .Ok vs → assumesAny D S Γ w K φ args = true →
+      feval_list G O P lvl n env args = .Ok vs → assumesAny D S Γ w K φ args = true →
       AHolds G O P D S n Γ env w N φ
   | [], _, _, _, _, _, hr => by simp [assumesAny] at hr
   | _ :: _, [], _, _, hl, _, _ => by simp at hl
@@ -1773,7 +1773,7 @@ theorem assumed_list :
 theorem assumed_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : CallTy G O P D S n) :
     ∀ (es : List Expr) (v : Value), (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
-      (∀ e ∈ es, Assumed G O P D S n Γ e) → feval_and G O P n env es = .Ok v →
+      (∀ e ∈ es, Assumed G O P D S n Γ e) → feval_and G O P lvl n env es = .Ok v →
       assumesAnd D S Γ w K φ es = true → AHolds G O P D S n Γ env w N φ
   | [], _, _, _, _, hr => by simp [assumesAnd] at hr
   | e :: es, v, hes, ih, h, hr => by
@@ -1793,7 +1793,7 @@ theorem assumed_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : P
 theorem assumed_or (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : CallTy G O P D S n) :
     ∀ (es : List Expr) (v : Value), (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
-      (∀ e ∈ es, Assumed G O P D S n Γ e) → feval_or G O P n env es = .Ok v →
+      (∀ e ∈ es, Assumed G O P D S n Γ e) → feval_or G O P lvl n env es = .Ok v →
       assumesOr D S Γ w K φ es = true → AHolds G O P D S n Γ env w N φ
   | [], _, _, _, _, hr => by simp [assumesOr] at hr
   | e :: es, v, hes, ih, h, hr => by
@@ -2731,7 +2731,7 @@ true, with the models of `called_of_call`. -/
 theorem assumed_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {s : Sig} {body : Expr} (hbody : HasBody G P s body) (hbty : HasTy D S s.params body s.ret)
     {vs : List Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) {n : Int} {v : Value}
-    (hcall : fcall G O P n s.name [] [] vs = .Ok v) {M : SmtModel} (hw : model_wf M)
+    (hcall : fcall G O P lvl n s.name [] [] vs = .Ok v) {M : SmtModel} (hw : model_wf M)
     (hc : ∀ m, CallsOk G O P D S m M)
     (hV : ∀ bs, bind_all (s.params.map Prod.fst) vs = .Ok bs →
       VarsOk D s.params (Env.Env (bind_types [] [] []) bs) M)

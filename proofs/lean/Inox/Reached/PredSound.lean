@@ -42,8 +42,8 @@ section
 variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S : List Sig}
 
 theorem ftruth_all_mem {A : Asm} {n : Int} {env : Env} :
-    ∀ {es : List Expr}, ftruth_allA A G O P n env es = .Ok true →
-      ∀ e ∈ es, ftruthA A G O P n env e = .Ok true
+    ∀ {es : List Expr}, ftruth_allA A G O P lvl n env es = .Ok true →
+      ∀ e ∈ es, ftruthA A G O P lvl n env e = .Ok true
   | [], _, _, he => by cases he
   | e :: es, h, e', he' => by
     rw [ftruth_allA] at h
@@ -60,8 +60,8 @@ theorem ftruth_all_mem {A : Asm} {n : Int} {env : Env} :
 
 /-- A conjunct of a proposition that holds is a proposition that holds. -/
 theorem conj_holds {Γ : List (Id × Ty)} {pc : Bool} {n : Int} {env : Env} {q c : Expr}
-    (hq : PTy D S pc Γ q) (ht : ftruth G O P n env q = .Ok true) (hc : c ∈ conjuncts q) :
-    PTy D S pc Γ c ∧ ftruth G O P n env c = .Ok true := by
+    (hq : PTy D S pc Γ q) (ht : ftruth G O P lvl n env q = .Ok true) (hc : c ∈ conjuncts q) :
+    PTy D S pc Γ c ∧ ftruth G O P lvl n env c = .Ok true := by
   unfold conjuncts at hc
   split at hc
   · rename_i es
@@ -234,7 +234,7 @@ theorem predEq0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hpl : ProgPlain D P) (hPB : PredBodies G P D S)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, (sigOf e).prop = true → PredEq G P D S e)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {qs : List Expr}
-    (hQ : ∀ q ∈ qs, PTy D S true Γ q ∧ ∃ n, ftruth G O P n env q = .Ok true)
+    (hQ : ∀ q ∈ qs, PTy D S true Γ q ∧ ∃ n, ftruth G O P lvl n env q = .Ok true)
     {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M)
     (hpc : ∀ m, PCallsOk G O P D S m M) (hV : VarsOk D Γ env M) {fresh : List Step}
     (hfr : ∀ st ∈ fresh, ∀ t ∈ st.clauses, __smtx_model_eval M (__eo_to_smt t) = .Boolean true)
@@ -271,7 +271,7 @@ theorem predEq0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     rw [this, hp'] at hpr; cases hpr
   | @call s _ _ hs hp _ hl hargs =>
     rw [ftruth_call] at hct
-    cases hvs : feval_list G O P n env args with
+    cases hvs : feval_list G O P lvl n env args with
     | Stuck => simp only [hvs] at hct; cases hct
     | OutOfFuel => simp only [hvs] at hct; cases hct
     | Ok vs =>
@@ -306,7 +306,7 @@ theorem predEq_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hpl : ProgPlain D P) (hPB : PredBodies G P D S)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, (sigOf e).prop = true → PredEq G P D S e)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {qs : List Expr}
-    (hQ : ∀ q ∈ qs, PTy D S true Γ q ∧ ∃ n, ftruth G O P n env q = .Ok true)
+    (hQ : ∀ q ∈ qs, PTy D S true Γ q ∧ ∃ n, ftruth G O P lvl n env q = .Ok true)
     {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M)
     (hpc : ∀ m, PCallsOk G O P D S m M) (hV : VarsOk D Γ env M) {fresh : List Step}
     (hfr : ∀ st ∈ fresh, ∀ t ∈ st.clauses, __smtx_model_eval M (__eo_to_smt t) = .Boolean true)

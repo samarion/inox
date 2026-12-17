@@ -120,7 +120,7 @@ multiplicity of the element, with more fuel than the depth of the value. -/
 theorem get_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.Distinct)
     (hP : HasBags N P) {t x : Value} {d : Nat} {m : Int} (h : Mult O P N t x d m) :
     ∀ (fuel : Int) (tps : List Ty) (tenv : List TypeBinding), (d : Int) < fuel →
-      fcall noGraph O P fuel N.get tps tenv [t, x] = .Ok (.IntV m) := by
+      fcall noGraph O P lvl fuel N.get tps tenv [t, x] = .Ok (.IntV m) := by
   induction h with
   | leaf tps x =>
     intro fuel tps' tenv hf
@@ -169,8 +169,8 @@ theorem get_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.D
 theorem get_eval_any {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.Distinct)
     (hP : HasBags N P) {t x : Value} {d : Nat} {m : Int} (h : Mult O P N t x d m) :
     ∀ (fuel : Int) (tps : List Ty) (tenv : List TypeBinding),
-      fcall noGraph O P fuel N.get tps tenv [t, x] = .Ok (.IntV m) ∨
-        fcall noGraph O P fuel N.get tps tenv [t, x] = .OutOfFuel := by
+      fcall noGraph O P lvl fuel N.get tps tenv [t, x] = .Ok (.IntV m) ∨
+        fcall noGraph O P lvl fuel N.get tps tenv [t, x] = .OutOfFuel := by
   induction h with
   | leaf tps x =>
     intro fuel tps' tenv
@@ -271,7 +271,7 @@ theorem same_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.
     {t : Value} {dk : Nat} {ks : List Value} (h : Shape N K t dk ks) :
     ∀ (fuel : Int) (tps : List Ty) (tenv : List TypeBinding),
       (dk : Int) + max d1 d2 + 1 < fuel →
-      fcall noGraph O P fuel same tps tenv [t, a, b] = .Ok (.BoolV (decide (∀ k ∈ ks, f k = g k))) := by
+      fcall noGraph O P lvl fuel same tps tenv [t, a, b] = .Ok (.BoolV (decide (∀ k ∈ ks, f k = g k))) := by
   induction h with
   | leaf tps =>
     intro fuel tps' tenv hf
@@ -327,13 +327,13 @@ theorem equal_call {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N
     {ks1 ks2 : List Value} (sa : Shape N K a da ks1) (sb : Shape N K b db ks2)
     (ha : ∀ w, K w → Mult O P N a w d1 (f w)) (hb : ∀ w, K w → Mult O P N b w d2 (g w)) :
     (∀ fuel : Int,
-      fcall noGraph O P fuel eq tps [] [a, b] = .Ok (.BoolV (decide (∀ k ∈ ks1 ++ ks2, f k = g k))) ∨
-        fcall noGraph O P fuel eq tps [] [a, b] = .OutOfFuel) ∧
+      fcall noGraph O P lvl fuel eq tps [] [a, b] = .Ok (.BoolV (decide (∀ k ∈ ks1 ++ ks2, f k = g k))) ∨
+        fcall noGraph O P lvl fuel eq tps [] [a, b] = .OutOfFuel) ∧
     ∃ m : Int, ∀ fuel : Int, m ≤ fuel →
-      fcall noGraph O P fuel eq tps [] [a, b] = .Ok (.BoolV (decide (∀ k ∈ ks1 ++ ks2, f k = g k))) := by
+      fcall noGraph O P lvl fuel eq tps [] [a, b] = .Ok (.BoolV (decide (∀ k ∈ ks1 ++ ks2, f k = g k))) := by
   obtain ⟨same, keys, c1, c2, hk1, hk2, hc, hE⟩ := hE
   have key : ∀ fuel : Int, (max da db : Int) + max d1 d2 + 2 < fuel →
-      fcall noGraph O P fuel eq tps [] [a, b] = .Ok (.BoolV (decide (∀ k ∈ ks1 ++ ks2, f k = g k))) := by
+      fcall noGraph O P lvl fuel eq tps [] [a, b] = .Ok (.BoolV (decide (∀ k ∈ ks1 ++ ks2, f k = g k))) := by
     intro fuel hf
     have e1 := fun tenv' => same_eval hO hN hP hE hk1 hk2 hc ha hb sa (fuel - 1)
       [Ty.TypeParameter N.T] tenv' (by omega)
@@ -380,7 +380,7 @@ variable {O : Oracle} {P : Program} {lvl : Int} {N : Names} {inv bi eq : Id} {fu
 
 theorem construct_leaf (hN : N.Distinct) (hS : HasSort N inv bi eq P) {fuel : Int}
     (hf : 0 < fuel) (env : Env) (tps : List Ty) :
-    fconstruct noGraph O P fuel env N.leaf tps [] =
+    fconstruct noGraph O P lvl fuel env N.leaf tps [] =
       .Ok (.ADTV N.leaf (erase_all (O.resolve_all (env_types env) tps)) []) := by
   cases P with
   | Program fs cs ss is eqs _ =>
@@ -393,7 +393,7 @@ theorem construct_leaf (hN : N.Distinct) (hS : HasSort N inv bi eq P) {fuel : In
 
 theorem construct_node (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi eq P)
     {fuel : Int} (hf : 0 < fuel) (env : Env) (tps : List Ty) (vs : List Value) :
-    fconstruct noGraph O P fuel env N.node tps vs =
+    fconstruct noGraph O P lvl fuel env N.node tps vs =
       .Ok (.ADTV N.node (erase_all (O.resolve_all (env_types env) tps)) vs) := by
   cases P with
   | Program fs cs ss is eqs _ =>
@@ -408,7 +408,7 @@ theorem construct_node (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv 
 theorem construct_elem (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi eq P)
     {fuel : Int} (hf : 0 < fuel) (env : Env) (tps : List Ty) (k : Value) {n : Int}
     (hn : 0 ≤ n) :
-    fconstruct noGraph O P fuel env N.elem tps [k, .IntV n] =
+    fconstruct noGraph O P lvl fuel env N.elem tps [k, .IntV n] =
       .Ok (.ADTV N.elem (erase_all (O.resolve_all (env_types env) tps)) [k, .IntV n]) := by
   cases P with
   | Program fs cs ss is eqs _ =>
@@ -761,7 +761,7 @@ theorem enc_get (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hE : KeyEq 
     {xs : List BagEntry} (hxs : Canon E K xs) {t w : Value} (h : Enc O P N K E xs t) (hw : K w)
     (tps : List Ty) (tenv : List TypeBinding) :
     ∃ m, O.bag_get P fuel xs w = .Ok m ∧
-      ∃ fuel, fcall noGraph O P fuel N.get tps tenv [t, w] = .Ok (.IntV m) := by
+      ∃ fuel, fcall noGraph O P lvl fuel N.get tps tenv [t, w] = .Ok (.IntV m) := by
   obtain ⟨_, d, hd⟩ := h
   exact ⟨_, bag_get_eq hO hE hxs hw, d + 1, get_eval hO hN hP (hd w hw) _ tps tenv (by omega)⟩
 
@@ -913,9 +913,9 @@ theorem enc_equal (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) {eq b1 b2 
     {tps : List Ty} {xs ys : List BagEntry} (hxs : Canon E K xs) (hys : Canon E K ys)
     (ha : Enc O P N K E xs a) (hb : Enc O P N K E ys b) :
     let r := decide (∀ w, K w → mult E xs w = mult E ys w)
-    (∀ fuel : Int, fcall noGraph O P fuel eq tps [] [a, b] = .Ok (.BoolV r) ∨
-        fcall noGraph O P fuel eq tps [] [a, b] = .OutOfFuel) ∧
-    ∃ m : Int, ∀ fuel : Int, m ≤ fuel → fcall noGraph O P fuel eq tps [] [a, b] = .Ok (.BoolV r) := by
+    (∀ fuel : Int, fcall noGraph O P lvl fuel eq tps [] [a, b] = .Ok (.BoolV r) ∨
+        fcall noGraph O P lvl fuel eq tps [] [a, b] = .OutOfFuel) ∧
+    ∃ m : Int, ∀ fuel : Int, m ≤ fuel → fcall noGraph O P lvl fuel eq tps [] [a, b] = .Ok (.BoolV r) := by
   obtain ⟨⟨da, ks1, sa⟩, d1, h1⟩ := ha
   obtain ⟨⟨db, ks2, sb⟩, d2, h2⟩ := hb
   have e : (∀ k ∈ ks1 ++ ks2, mult E xs k = mult E ys k) ↔
@@ -955,8 +955,8 @@ section Expressions
 variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {N : Names} {K : Value → Prop} {E : Value → Value → Bool} {fuel : Int}
 
 theorem eval_bag_ok {fuel : Int} {env : Env} {e : Expr} {b : Value}
-    (h : feval_bagA A G O P fuel env e = .Ok b) :
-    fevalA A G O P fuel env e = .Ok b ∧ ∃ t xs, b = .BagV t xs := by
+    (h : feval_bagA A G O P lvl fuel env e = .Ok b) :
+    fevalA A G O P lvl fuel env e = .Ok b ∧ ∃ t xs, b = .BagV t xs := by
   rw [feval_bagA] at h
   split at h
   · next v hv =>
@@ -967,7 +967,7 @@ theorem eval_bag_ok {fuel : Int} {env : Env} {e : Expr} {b : Value}
   · cases h
 
 theorem eval_bool_ok {fuel : Int} {env : Env} {e : Expr} {b : Bool}
-    (h : feval_boolA A G O P fuel env e = .Ok b) : fevalA A G O P fuel env e = .Ok (.BoolV b) := by
+    (h : feval_boolA A G O P lvl fuel env e = .Ok b) : fevalA A G O P lvl fuel env e = .Ok (.BoolV b) := by
   rw [feval_boolA] at h
   split at h
   · next v hv =>

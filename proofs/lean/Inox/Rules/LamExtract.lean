@@ -1249,11 +1249,11 @@ theorem holds_dispatchedB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
+      ∃ n v, feval G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     {t : Term} (h : dispatchedB r t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (Intended G O P D S Γ env r) assums t := by
@@ -1295,11 +1295,11 @@ theorem holds_sameLambdaB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
+      ∃ n v, feval G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     {t : Term} (h : sameLambdaB r t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (Intended G O P D S Γ env r) assums t := by
@@ -1456,11 +1456,11 @@ theorem holds_witnessB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
+      ∃ n v, feval G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     (hWv : WitsV G O P D S Γ env r)
     {t : Term} (h : witnessB r t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
@@ -1527,11 +1527,11 @@ theorem holds_extraRulesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
+      ∃ n v, feval G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     (hWv : WitsV G O P D S Γ env r)
     {t : Term} (h : extraRulesB r t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
@@ -1668,12 +1668,12 @@ theorem holds_sameLambdaSitesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF P
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
+      ∃ n v, feval G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     {sites : List LamSite} (hSiteEnv : SiteEnvOk D sites) (hSiteTys : SiteTysOk sites)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     {t : Term} (h : sameLambdaSitesB r D sites t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
     (letI := FunCodes.classes;
@@ -1796,12 +1796,12 @@ theorem holds_extraRulesSitesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF P
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
+      ∃ n v, feval G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     {sites : List LamSite} (hSiteEnv : SiteEnvOk D sites) (hSiteTys : SiteTysOk sites)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     (hWv : (letI := FunCodes.classes; WitsV G O P D S Γ env r))
     {t : Term} (h : extraRulesSitesB r D sites t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
@@ -1837,18 +1837,18 @@ theorem no_agreeing_model_of_rulesKWith (sound : LogosSound) (hO : O.Sound) {PW 
     (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
     (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
+      ∃ n v, feval G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : WitsV G O P D S Γ env r)
     {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D [] eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P lvl n env q = .Ok v)
     {K : SmtModel → Prop} (hK : ∀ st ∈ r.fresh, KeepsConst K st.const) {X : List SmtTerm}
     (hX : ∀ M, Intended G O P D S Γ env r M → K M → Satisfies M (extend r.base r.fresh) →
       ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true)
@@ -1877,18 +1877,18 @@ theorem no_agreeing_model_of_rulesDispatched (sound : LogosSound) (hO : O.Sound)
     (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
     (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
+      ∃ n v, feval G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : WitsV G O P D S Γ env r)
     {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D [] eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P lvl n env q = .Ok v)
     (hfacts : FactsHoldExcept (Intended G O P D S Γ env r)
       (fun t => coveredI r t || dispatchedB r t) (extend r.base r.fresh) r.facts) :
     ∀ M, Agrees G O P D S Γ env M → ¬ Satisfies M r.base := fun M hA =>
@@ -1911,18 +1911,18 @@ theorem no_agreeing_model_of_rulesSameLambda (sound : LogosSound) (hO : O.Sound)
     (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
     (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
+      ∃ n v, feval G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : WitsV G O P D S Γ env r)
     {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D [] eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P lvl n env q = .Ok v)
     (hfacts : FactsHoldExcept (Intended G O P D S Γ env r)
       (fun t => coveredI r t || sameLambdaB r t) (extend r.base r.fresh) r.facts) :
     ∀ M, Agrees G O P D S Γ env M → ¬ Satisfies M r.base := fun M hA =>
@@ -1945,18 +1945,18 @@ theorem no_agreeing_model_of_rulesWitness (sound : LogosSound) (hO : O.Sound) {P
     (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
     (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
+      ∃ n v, feval G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : WitsV G O P D S Γ env r)
     {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D [] eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P lvl n env q = .Ok v)
     (hfacts : FactsHoldExcept (Intended G O P D S Γ env r)
       (fun t => coveredI r t || witnessB r t) (extend r.base r.fresh) r.facts) :
     ∀ M, Agrees G O P D S Γ env M → ¬ Satisfies M r.base := fun M hA =>
@@ -1979,18 +1979,18 @@ theorem no_agreeing_model_of_rulesKExt (sound : LogosSound) (hO : O.Sound) {PW :
     (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
     (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
+      ∃ n v, feval G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : WitsV G O P D S Γ env r)
     {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D [] eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P lvl n env q = .Ok v)
     {K : SmtModel → Prop} (hK : ∀ st ∈ r.fresh, KeepsConst K st.const) {X : List SmtTerm}
     (hX : ∀ M, Intended G O P D S Γ env r M → K M → Satisfies M (extend r.base r.fresh) →
       ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true)
@@ -2051,19 +2051,19 @@ theorem no_agreeing_model_of_rulesLLam (sound : LogosSound) (hO : O.Sound) {PW :
     (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
     (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
+      ∃ n v, feval G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     (hcx : ∀ M, (letI := FunCodes.classes; Intended G O P D S Γ env r M) →
       model_wf M → Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : (letI := FunCodes.classes; WitsV G O P D S Γ env r))
     {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D [] eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P lvl n env q = .Ok v)
     (hcodes : (letI := FunCodes.classes; CodesFresh D S Γ r (lamsOf r)))
     (hLc : (letI := FunCodes.classes;
       ∀ q ∈ lamEnvs Γ env (lamsOf r), LamEnvOk D S Γ env (lamsOf r) q.2.1 q.2.2 q.1))
@@ -2103,19 +2103,19 @@ theorem no_agreeing_model_of_rulesLLam0 (sound : LogosSound) (hO : O.Sound) {PW 
     (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
     (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
+      ∃ n v, feval G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     (hcx : ∀ M, (letI := FunCodes.classes; Intended G O P D S Γ env r M) →
       model_wf M → Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : (letI := FunCodes.classes; WitsV G O P D S Γ env r))
     {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D [] eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P lvl n env q = .Ok v)
     (hcodes : (letI := FunCodes.classes; CodesFresh D S Γ r (lamsOf r)))
     (hLc : (letI := FunCodes.classes;
       ∀ q ∈ lamEnvs Γ env (lamsOf r), LamEnvOk D S Γ env (lamsOf r) q.2.1 q.2.2 q.1))
@@ -2143,19 +2143,19 @@ theorem no_agreeing_model_of_rulesLEqLam (sound : LogosSound) (hO : O.Sound) {PW
     (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
     (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
+      ∃ n v, feval G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     (hcx : ∀ M, (letI := FunCodes.classes; Intended G O P D S Γ env r M) →
       model_wf M → Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : (letI := FunCodes.classes; WitsV G O P D S Γ env r))
     {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D [] eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P lvl n env q = .Ok v)
     (hcodes : (letI := FunCodes.classes; CodesFresh D S Γ r (lamsOf r)))
     (hLc : (letI := FunCodes.classes;
       ∀ q ∈ lamEnvs Γ env (lamsOf r), LamEnvOk D S Γ env (lamsOf r) q.2.1 q.2.2 q.1))
@@ -2195,19 +2195,19 @@ theorem no_agreeing_model_of_rulesLEqLam0 (sound : LogosSound) (hO : O.Sound) {P
     (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
     (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
+      ∃ n v, feval G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     (hcx : ∀ M, (letI := FunCodes.classes; Intended G O P D S Γ env r M) →
       model_wf M → Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : (letI := FunCodes.classes; WitsV G O P D S Γ env r))
     {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D [] eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P lvl n env q = .Ok v)
     (hcodes : (letI := FunCodes.classes; CodesFresh D S Γ r (lamsOf r)))
     (hLc : (letI := FunCodes.classes;
       ∀ q ∈ lamEnvs Γ env (lamsOf r), LamEnvOk D S Γ env (lamsOf r) q.2.1 q.2.2 q.1))
@@ -2237,19 +2237,19 @@ theorem no_agreeing_model_of_rulesLLamExt (sound : LogosSound) (hO : O.Sound) {P
     (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
     (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
+      ∃ n v, feval G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     (hcx : ∀ M, (letI := FunCodes.classes; Intended G O P D S Γ env r M) →
       model_wf M → Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : (letI := FunCodes.classes; WitsV G O P D S Γ env r))
     {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D [] eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P lvl n env q = .Ok v)
     (hcodes : (letI := FunCodes.classes; CodesFresh D S Γ r (lamsOf r)))
     (hLc : (letI := FunCodes.classes;
       ∀ q ∈ lamEnvs Γ env (lamsOf r), LamEnvOk D S Γ env (lamsOf r) q.2.1 q.2.2 q.1))
@@ -2296,19 +2296,19 @@ theorem no_agreeing_model_of_rulesLEqLamExt (sound : LogosSound) (hO : O.Sound) 
     (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
     (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
+      ∃ n v, feval G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     (hcx : ∀ M, (letI := FunCodes.classes; Intended G O P D S Γ env r M) →
       model_wf M → Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : (letI := FunCodes.classes; WitsV G O P D S Γ env r))
     {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D [] eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P lvl n env q = .Ok v)
     (hcodes : (letI := FunCodes.classes; CodesFresh D S Γ r (lamsOf r)))
     (hLc : (letI := FunCodes.classes;
       ∀ q ∈ lamEnvs Γ env (lamsOf r), LamEnvOk D S Γ env (lamsOf r) q.2.1 q.2.2 q.1))

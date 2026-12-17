@@ -186,8 +186,8 @@ variable (O : Oracle) (P : Program)
 
 /-- The fact holds in `env`. -/
 def Fact.Holds (fuel : Int) (env : Env) : Fact → Prop
-  | .holds e lvl => feval noGraph O P fuel env e = .Ok (.BoolV true)
-  | .binds x v => ∃ w, lookup_var (env_vars env) x = .Ok w ∧ feval noGraph O P fuel env v = .Ok w
+  | .holds e lvl => feval noGraph O P lvl fuel env e = .Ok (.BoolV true)
+  | .binds x v => ∃ w, lookup_var (env_vars env) x = .Ok w ∧ feval noGraph O P lvl fuel env v = .Ok w
   | .prim x => ∃ w, lookup_var (env_vars env) x = .Ok w ∧ primValue w = true
   | .typed x T => ∃ w, lookup_var (env_vars env) x = .Ok w ∧ OfTy (ctorsOf P) (sortsOf P) T w
 
@@ -195,7 +195,7 @@ def Fact.Holds (fuel : Int) (env : Env) : Fact → Prop
 `t` has a value, `t'` has the same value with the same fuel. -/
 def Refines (Fs : List Fact) (t t' : Expr) : Prop :=
   ∀ (fuel : Int) (env : Env) (v : Value), (∀ f ∈ Fs, f.Holds O P fuel env) →
-    feval noGraph O P fuel env t = .Ok v → feval noGraph O P fuel env t' = .Ok v
+    feval noGraph O P lvl fuel env t = .Ok v → feval noGraph O P lvl fuel env t' = .Ok v
 
 end
 
@@ -287,8 +287,8 @@ variable {O : Oracle} {P : Program} {lvl : Int}
 
 /-- What `aeval` gives a proposition where its atoms have their values in `env` is its value. -/
 theorem aeval_sound (fuel : Int) (env : Env) :
-    ∀ n e r, aeval (fun a => boolOf (feval noGraph O P fuel env a)) n e = some r →
-      boolOf (feval noGraph O P fuel env e) = r
+    ∀ n e r, aeval (fun a => boolOf (feval noGraph O P lvl fuel env a)) n e = some r →
+      boolOf (feval noGraph O P lvl fuel env e) = r
   | 0, _, _, h => by simp [aeval] at h
   | n + 1, e, r, h => by
     have ih := aeval_sound fuel env n
@@ -299,7 +299,7 @@ theorem aeval_sound (fuel : Int) (env : Env) :
       obtain ⟨r0, h0, rfl⟩ := Option.map_eq_some_iff.mp h
       rw [← ih a r0 h0]
       simp only [fevalA, feval_boolA]
-      cases feval noGraph O P fuel env a with
+      cases feval noGraph O P lvl fuel env a with
       | Ok v => cases v <;> simp [boolOf]
       | Stuck => simp [boolOf]
       | OutOfFuel => simp [boolOf]
@@ -324,7 +324,7 @@ theorem aeval_sound (fuel : Int) (env : Env) :
         rw [feval_andA]
         simp only [feval_boolA]
         revert ha
-        cases feval noGraph O P fuel env a with
+        cases feval noGraph O P lvl fuel env a with
         | Ok v => cases v <;> simp [boolOf]
         | Stuck => simp [boolOf]
         | OutOfFuel => simp [boolOf]
@@ -350,7 +350,7 @@ theorem aeval_sound (fuel : Int) (env : Env) :
         rw [feval_orA]
         simp only [feval_boolA]
         revert ha
-        cases feval noGraph O P fuel env a with
+        cases feval noGraph O P lvl fuel env a with
         | Ok v => cases v <;> simp [boolOf]
         | Stuck => simp [boolOf]
         | OutOfFuel => simp [boolOf]
@@ -361,7 +361,7 @@ theorem aeval_sound (fuel : Int) (env : Env) :
         have hb := ih b r h
         simp only [fevalA, feval_boolA, ok_of_boolOf (ih a _ h1)]
         revert hb
-        cases feval noGraph O P fuel env b with
+        cases feval noGraph O P lvl fuel env b with
         | Ok v => cases v <;> simp [boolOf]
         | Stuck => simp [boolOf]
         | OutOfFuel => simp [boolOf]
@@ -373,7 +373,7 @@ theorem aeval_sound (fuel : Int) (env : Env) :
         have ha := ih a _ h1
         simp only [fevalA, feval_boolA]
         revert ha
-        cases feval noGraph O P fuel env a with
+        cases feval noGraph O P lvl fuel env a with
         | Ok v => cases v <;> simp [boolOf]
         | Stuck => simp [boolOf]
         | OutOfFuel => simp [boolOf]
@@ -391,7 +391,7 @@ theorem aeval_sound (fuel : Int) (env : Env) :
         have hc := ih c _ h1
         simp only [fevalA, feval_boolA]
         revert hc
-        cases feval noGraph O P fuel env c with
+        cases feval noGraph O P lvl fuel env c with
         | Ok v => cases v <;> simp [boolOf]
         | Stuck => simp [boolOf]
         | OutOfFuel => simp [boolOf]
@@ -409,7 +409,7 @@ theorem aeval_sound (fuel : Int) (env : Env) :
         have hp := ih p _ h1
         simp only [fevalA, feval_boolA]
         revert hp
-        cases feval noGraph O P fuel env p with
+        cases feval noGraph O P lvl fuel env p with
         | Ok v => cases v <;> simp [boolOf]
         | Stuck => simp [boolOf]
         | OutOfFuel => simp [boolOf]
@@ -417,9 +417,9 @@ theorem aeval_sound (fuel : Int) (env : Env) :
     · next a b =>
       cases h
       simp only [fevalA, arith_le]
-      cases feval noGraph O P fuel env a with
+      cases feval noGraph O P lvl fuel env a with
       | Ok va =>
-        cases feval noGraph O P fuel env b with
+        cases feval noGraph O P lvl fuel env b with
         | Ok vb =>
           cases hx : arith_lt va vb <;> simp [boolOf, hx]
         | Stuck => simp [boolOf]
@@ -429,9 +429,9 @@ theorem aeval_sound (fuel : Int) (env : Env) :
     · next a b =>
       cases h
       simp only [fevalA, arith_le]
-      cases feval noGraph O P fuel env a with
+      cases feval noGraph O P lvl fuel env a with
       | Ok va =>
-        cases feval noGraph O P fuel env b with
+        cases feval noGraph O P lvl fuel env b with
         | Ok vb =>
           cases hx : arith_lt vb va <;> simp [boolOf, hx]
         | Stuck => simp [boolOf]
@@ -468,7 +468,7 @@ section
 variable {O : Oracle} {P : Program} {lvl : Int}
 
 theorem eval_and_bool (fuel : Int) (env : Env) :
-    ∀ (es : List Expr) {v : Value}, feval_and noGraph O P fuel env es = .Ok v → ∃ b, v = .BoolV b
+    ∀ (es : List Expr) {v : Value}, feval_and noGraph O P lvl fuel env es = .Ok v → ∃ b, v = .BoolV b
   | [], v, h => by simp [feval_andA] at h; exact ⟨true, h.symm⟩
   | a :: es, v, h => by
     rw [feval_andA] at h
@@ -480,7 +480,7 @@ theorem eval_and_bool (fuel : Int) (env : Env) :
     · cases h
 
 theorem eval_or_bool (fuel : Int) (env : Env) :
-    ∀ (es : List Expr) {v : Value}, feval_or noGraph O P fuel env es = .Ok v → ∃ b, v = .BoolV b
+    ∀ (es : List Expr) {v : Value}, feval_or noGraph O P lvl fuel env es = .Ok v → ∃ b, v = .BoolV b
   | [], v, h => by simp [feval_orA] at h; exact ⟨false, h.symm⟩
   | a :: es, v, h => by
     rw [feval_orA] at h
@@ -493,7 +493,7 @@ theorem eval_or_bool (fuel : Int) (env : Env) :
 
 /-- The values of an expression of Boolean shape are Booleans. -/
 theorem boolShaped_bool (fuel : Int) (env : Env) :
-    ∀ n e {v : Value}, boolShaped n e = true → feval noGraph O P fuel env e = .Ok v → ∃ b, v = .BoolV b
+    ∀ n e {v : Value}, boolShaped n e = true → feval noGraph O P lvl fuel env e = .Ok v → ∃ b, v = .BoolV b
   | 0, _, _, h, _ => by simp [boolShaped] at h
   | n + 1, e, v, h, hv => by
     have ih := boolShaped_bool fuel env n
@@ -599,7 +599,7 @@ theorem logicCheck_refines {Gs : List Fact} {t t' : Expr}
     (h : logicCheck (Gs.filterMap Fact.expr?) t t' = true) : Refines O P Gs t t' := by
   intro fuel env v hGs hv
   generalize hFs' : Gs.filterMap Fact.expr? = Fs at h
-  have hFs : ∀ f ∈ Fs, feval noGraph O P fuel env f = .Ok (.BoolV true) := by
+  have hFs : ∀ f ∈ Fs, feval noGraph O P lvl fuel env f = .Ok (.BoolV true) := by
     intro f hf
     rw [← hFs'] at hf
     obtain ⟨g, hg, he⟩ := List.mem_filterMap.mp hf
@@ -614,7 +614,7 @@ theorem logicCheck_refines {Gs : List Fact} {t t' : Expr}
   obtain ⟨b, rfl⟩ := boolShaped_bool fuel env _ _ hshape hv
   generalize hL : Fs.flatMap (atoms 1000) ++ atoms 1000 t ++ atoms 1000 t' = L at hall hvals
   generalize hA : dedup L = A at hall hvals
-  let val := fun a => boolOf (feval noGraph O P fuel env a)
+  let val := fun a => boolOf (feval noGraph O P lvl fuel env a)
   have hρ : ∀ a ∈ L, lookupAtom (A.zip (A.map val)) a = val a :=
     fun a ha => lookupAtom_zip (hall a ha)
   have hc := hvals (A.map val) (by have := mem_assigns (A.map val); rwa [List.length_map] at this)
@@ -629,7 +629,7 @@ theorem logicCheck_refines {Gs : List Fact} {t t' : Expr}
     simp only [List.mem_append, List.mem_flatMap]
     exact Or.inl (Or.inl ⟨f, hf, ha⟩)
   simp only [ht] at hc
-  have hb : boolOf (feval noGraph O P fuel env t) = some b := by rw [hv]; rfl
+  have hb : boolOf (feval noGraph O P lvl fuel env t) = some b := by rw [hv]; rfl
   split at hc
   · next b' hb' =>
     have := aeval_sound fuel env _ _ _ hb'
@@ -735,25 +735,25 @@ section
 variable {O : Oracle} {P : Program} {lvl : Int}
 
 theorem res4_bool (fuel : Int) (env : Env) (a : Expr) :
-    res4 (feval noGraph O P fuel env a) = match feval_bool noGraph O P fuel env a with
+    res4 (feval noGraph O P lvl fuel env a) = match feval_bool noGraph O P lvl fuel env a with
       | .Ok b => .val b
       | .Stuck => .stuck
       | .OutOfFuel => .oof := by
   unfold feval_boolA
-  cases feval noGraph O P fuel env a with
+  cases feval noGraph O P lvl fuel env a with
   | Ok v => cases v <;> rfl
   | Stuck => rfl
   | OutOfFuel => rfl
 
 /-- What `reval` gives a proposition where its atoms have their results in `env` is its result. -/
 theorem reval_sound (fuel : Int) (env : Env) :
-    ∀ n e r, reval (fun a => res4 (feval noGraph O P fuel env a)) n e = some r →
-      res4 (feval noGraph O P fuel env e) = r
+    ∀ n e r, reval (fun a => res4 (feval noGraph O P lvl fuel env a)) n e = some r →
+      res4 (feval noGraph O P lvl fuel env e) = r
   | 0, _, _, h => by simp [reval] at h
   | n + 1, e, r, h => by
     have ih := reval_sound fuel env n
-    have hb : ∀ a r, reval (fun a => res4 (feval noGraph O P fuel env a)) n a = some r →
-        (match feval_bool noGraph O P fuel env a with
+    have hb : ∀ a r, reval (fun a => res4 (feval noGraph O P lvl fuel env a)) n a = some r →
+        (match feval_bool noGraph O P lvl fuel env a with
           | .Ok b => Res4.val b
           | .Stuck => .stuck
           | .OutOfFuel => .oof) = r := fun a r h => by rw [← res4_bool]; exact ih a r h
@@ -765,7 +765,7 @@ theorem reval_sound (fuel : Int) (env : Env) :
       have := hb a r0 h0
       simp only [fevalA]
       revert this
-      cases feval_bool noGraph O P fuel env a <;> (intro h; subst h; rfl)
+      cases feval_bool noGraph O P lvl fuel env a <;> (intro h; subst h; rfl)
     · cases h; simp [fevalA, feval_andA, res4]
     · next a es =>
       have hr := hb a
@@ -777,20 +777,20 @@ theorem reval_sound (fuel : Int) (env : Env) :
         have hes := ih (.And es) r h
         simp only [fevalA] at hes
         revert this
-        cases feval_bool noGraph O P fuel env a with
+        cases feval_bool noGraph O P lvl fuel env a with
         | Ok x => cases x <;> simp_all
         | _ => simp
       · next h1 =>
         cases h
         have := hr _ h1
         revert this
-        cases feval_bool noGraph O P fuel env a with
+        cases feval_bool noGraph O P lvl fuel env a with
         | Ok x => cases x <;> simp [res4]
         | _ => simp
       · next r0 hr1 hr2 =>
         have := hr _ h
         revert this
-        cases feval_bool noGraph O P fuel env a with
+        cases feval_bool noGraph O P lvl fuel env a with
         | Ok x => cases x <;> (intro h'; subst h'; first | exact absurd h hr1 | exact absurd h hr2)
         | Stuck => intro h; subst h; rfl
         | OutOfFuel => intro h; subst h; rfl
@@ -804,7 +804,7 @@ theorem reval_sound (fuel : Int) (env : Env) :
         cases h
         have := hr _ h1
         revert this
-        cases feval_bool noGraph O P fuel env a with
+        cases feval_bool noGraph O P lvl fuel env a with
         | Ok x => cases x <;> simp [res4]
         | _ => simp
       · next h1 =>
@@ -812,13 +812,13 @@ theorem reval_sound (fuel : Int) (env : Env) :
         have hes := ih (.Or es) r h
         simp only [fevalA] at hes
         revert this
-        cases feval_bool noGraph O P fuel env a with
+        cases feval_bool noGraph O P lvl fuel env a with
         | Ok x => cases x <;> simp_all
         | _ => simp
       · next r0 hr1 hr2 =>
         have := hr _ h
         revert this
-        cases feval_bool noGraph O P fuel env a with
+        cases feval_bool noGraph O P lvl fuel env a with
         | Ok x => cases x <;> (intro h'; subst h'; first | exact absurd h hr1 | exact absurd h hr2)
         | Stuck => intro h; subst h; rfl
         | OutOfFuel => intro h; subst h; rfl
@@ -830,23 +830,23 @@ theorem reval_sound (fuel : Int) (env : Env) :
         have := hr _ h1
         have hbb := hb b r h
         revert this hbb
-        cases feval_bool noGraph O P fuel env a with
+        cases feval_bool noGraph O P lvl fuel env a with
         | Ok x =>
           cases x
           · simp
-          · cases feval_bool noGraph O P fuel env b <;> (intro _ h; subst h; rfl)
+          · cases feval_bool noGraph O P lvl fuel env b <;> (intro _ h; subst h; rfl)
         | _ => simp
       · next h1 =>
         cases h
         have := hr _ h1
         revert this
-        cases feval_bool noGraph O P fuel env a with
+        cases feval_bool noGraph O P lvl fuel env a with
         | Ok x => cases x <;> simp [res4]
         | _ => simp
       · next r0 hr1 hr2 =>
         have := hr _ h
         revert this
-        cases feval_bool noGraph O P fuel env a with
+        cases feval_bool noGraph O P lvl fuel env a with
         | Ok x => cases x <;> (intro h'; subst h'; first | exact absurd h hr1 | exact absurd h hr2)
         | Stuck => intro h; subst h; rfl
         | OutOfFuel => intro h; subst h; rfl
@@ -858,20 +858,20 @@ theorem reval_sound (fuel : Int) (env : Env) :
         have := hr _ h1
         have ha := ih a r h
         revert this
-        cases feval_bool noGraph O P fuel env c with
+        cases feval_bool noGraph O P lvl fuel env c with
         | Ok x => cases x <;> simp_all
         | _ => simp
       · next h1 =>
         have := hr _ h1
         have ha := ih b r h
         revert this
-        cases feval_bool noGraph O P fuel env c with
+        cases feval_bool noGraph O P lvl fuel env c with
         | Ok x => cases x <;> simp_all
         | _ => simp
       · next r0 hr1 hr2 =>
         have := hr _ h
         revert this
-        cases feval_bool noGraph O P fuel env c with
+        cases feval_bool noGraph O P lvl fuel env c with
         | Ok x => cases x <;> (intro h'; subst h'; first | exact absurd h hr1 | exact absurd h hr2)
         | Stuck => intro h; subst h; rfl
         | OutOfFuel => intro h; subst h; rfl
@@ -883,29 +883,29 @@ theorem reval_sound (fuel : Int) (env : Env) :
         have := hr _ h1
         have ha := ih a r h
         revert this
-        cases feval_bool noGraph O P fuel env p with
+        cases feval_bool noGraph O P lvl fuel env p with
         | Ok x => cases x <;> simp_all
         | _ => simp
       · next h1 =>
         cases h
         have := hr _ h1
         revert this
-        cases feval_bool noGraph O P fuel env p with
+        cases feval_bool noGraph O P lvl fuel env p with
         | Ok x => cases x <;> simp [res4]
         | _ => simp
       · next r0 hr1 hr2 =>
         have := hr _ h
         revert this
-        cases feval_bool noGraph O P fuel env p with
+        cases feval_bool noGraph O P lvl fuel env p with
         | Ok x => cases x <;> (intro h'; subst h'; first | exact absurd h hr1 | exact absurd h hr2)
         | Stuck => intro h; subst h; rfl
         | OutOfFuel => intro h; subst h; rfl
     · next a b =>
       cases h
       simp only [fevalA, arith_le]
-      cases feval noGraph O P fuel env a with
+      cases feval noGraph O P lvl fuel env a with
       | Ok va =>
-        cases feval noGraph O P fuel env b with
+        cases feval noGraph O P lvl fuel env b with
         | Ok vb =>
           cases hx : arith_lt va vb with
           | Ok x => simp [res4, Res4.not, hx]
@@ -918,9 +918,9 @@ theorem reval_sound (fuel : Int) (env : Env) :
     · next a b =>
       cases h
       simp only [fevalA, arith_le]
-      cases feval noGraph O P fuel env a with
+      cases feval noGraph O P lvl fuel env a with
       | Ok va =>
-        cases feval noGraph O P fuel env b with
+        cases feval noGraph O P lvl fuel env b with
         | Ok vb =>
           cases hx : arith_lt vb va with
           | Ok x => simp [res4, Res4.not, hx]
@@ -935,16 +935,16 @@ theorem reval_sound (fuel : Int) (env : Env) :
 /-- Results of expressions of Boolean shape that are alike as `Res4`s are the same. -/
 theorem res4_eq (fuel : Int) (env : Env) {t t' : Expr} (h : boolShaped 1000 t = true)
     (h' : boolShaped 1000 t' = true)
-    (he : res4 (feval noGraph O P fuel env t) = res4 (feval noGraph O P fuel env t')) :
-    feval noGraph O P fuel env t = feval noGraph O P fuel env t' := by
-  have hb : ∀ v, feval noGraph O P fuel env t = .Ok v → ∃ b, v = .BoolV b :=
+    (he : res4 (feval noGraph O P lvl fuel env t) = res4 (feval noGraph O P lvl fuel env t')) :
+    feval noGraph O P lvl fuel env t = feval noGraph O P lvl fuel env t' := by
+  have hb : ∀ v, feval noGraph O P lvl fuel env t = .Ok v → ∃ b, v = .BoolV b :=
     fun _ hv => boolShaped_bool fuel env 1000 t h hv
-  have hb' : ∀ v, feval noGraph O P fuel env t' = .Ok v → ∃ b, v = .BoolV b :=
+  have hb' : ∀ v, feval noGraph O P lvl fuel env t' = .Ok v → ∃ b, v = .BoolV b :=
     fun _ hv => boolShaped_bool fuel env 1000 t' h' hv
   revert he hb hb'
-  cases feval noGraph O P fuel env t with
+  cases feval noGraph O P lvl fuel env t with
   | Ok v =>
-    cases feval noGraph O P fuel env t' with
+    cases feval noGraph O P lvl fuel env t' with
     | Ok v' =>
       intro he hb hb'
       obtain ⟨b, rfl⟩ := hb _ rfl
@@ -960,7 +960,7 @@ theorem res4_eq (fuel : Int) (env : Env) {t t' : Expr} (h : boolShaped 1000 t = 
       obtain ⟨b, rfl⟩ := hb _ rfl
       simp [res4] at he
   | Stuck =>
-    cases feval noGraph O P fuel env t' with
+    cases feval noGraph O P lvl fuel env t' with
     | Ok v' =>
       intro he _ hb'
       obtain ⟨b, rfl⟩ := hb' _ rfl
@@ -968,7 +968,7 @@ theorem res4_eq (fuel : Int) (env : Env) {t t' : Expr} (h : boolShaped 1000 t = 
     | Stuck => intros; rfl
     | OutOfFuel => intro he; simp [res4] at he
   | OutOfFuel =>
-    cases feval noGraph O P fuel env t' with
+    cases feval noGraph O P lvl fuel env t' with
     | Ok v' =>
       intro he _ hb'
       obtain ⟨b, rfl⟩ := hb' _ rfl
@@ -1040,7 +1040,7 @@ variable (O : Oracle) (P : Program)
 no value in the same way, stuck or out of fuel. -/
 def Equiv (Fs : List Fact) (t t' : Expr) : Prop :=
   ∀ (fuel : Int) (env : Env), (∀ f ∈ Fs, f.Holds O P fuel env) →
-    feval noGraph O P fuel env t = feval noGraph O P fuel env t'
+    feval noGraph O P lvl fuel env t = feval noGraph O P lvl fuel env t'
 
 end
 
@@ -1051,7 +1051,7 @@ theorem equivCheck_equiv {Gs : List Fact} {t t' : Expr}
     (h : equivCheck (Gs.filterMap Fact.expr?) t t' = true) : Equiv O P Gs t t' := by
   intro fuel env hGs
   generalize hFs' : Gs.filterMap Fact.expr? = Fs at h
-  have hFs : ∀ f ∈ Fs, feval noGraph O P fuel env f = .Ok (.BoolV true) := by
+  have hFs : ∀ f ∈ Fs, feval noGraph O P lvl fuel env f = .Ok (.BoolV true) := by
     intro f hf
     rw [← hFs'] at hf
     obtain ⟨g, hg, he⟩ := List.mem_filterMap.mp hf
@@ -1065,7 +1065,7 @@ theorem equivCheck_equiv {Gs : List Fact} {t t' : Expr}
   obtain ⟨⟨⟨hshape, hshape'⟩, hall⟩, hvals⟩ := h
   generalize hL : Fs.flatMap (atoms 1000) ++ atoms 1000 t ++ atoms 1000 t' = L at hall hvals
   generalize hA : dedup L = A at hall hvals
-  let val := fun a => res4 (feval noGraph O P fuel env a)
+  let val := fun a => res4 (feval noGraph O P lvl fuel env a)
   have hρ : ∀ a ∈ L, lookupAtom4 (A.zip (A.map val)) a = val a :=
     fun a ha => lookupAtom4_zip (hall a ha)
   have hc := hvals (A.map val)
@@ -1196,15 +1196,15 @@ variable {O : Oracle} {P : Program} {lvl : Int}
 
 theorem construct_bind (fuel : Int) (env : Env) (x : Id) (v : Value) (c : Id) (tps : List Ty)
     (vs : List Value) :
-    fconstruct noGraph O P fuel (env_bind env x v) c tps vs = fconstruct noGraph O P fuel env c tps vs := by
+    fconstruct noGraph O P lvl fuel (env_bind env x v) c tps vs = fconstruct noGraph O P lvl fuel env c tps vs := by
   rw [fconstructA, fconstructA, env_types_bind]
 
 theorem subst_list {x : Id} {w : Expr} {n : Nat} {fuel : Int} {env env' : Env}
-    (ih : ∀ e e', subst x w n e = some e' → feval noGraph O P fuel env' e = feval noGraph O P fuel env e') :
+    (ih : ∀ e e', subst x w n e = some e' → feval noGraph O P lvl fuel env' e = feval noGraph O P lvl fuel env e') :
     ∀ (es es' : List Expr), es.mapM (subst x w n) = some es' →
-      feval_list noGraph O P fuel env' es = feval_list noGraph O P fuel env es' ∧
-      feval_and noGraph O P fuel env' es = feval_and noGraph O P fuel env es' ∧
-      feval_or noGraph O P fuel env' es = feval_or noGraph O P fuel env es'
+      feval_list noGraph O P lvl fuel env' es = feval_list noGraph O P lvl fuel env es' ∧
+      feval_and noGraph O P lvl fuel env' es = feval_and noGraph O P lvl fuel env es' ∧
+      feval_or noGraph O P lvl fuel env' es = feval_or noGraph O P lvl fuel env es'
   | [], es', h => by
     simp at h; subst h
     refine ⟨?_, ?_, ?_⟩
@@ -1224,16 +1224,16 @@ theorem subst_list {x : Id} {w : Expr} {n : Nat} {fuel : Int} {env env' : Env}
 
 theorem construct_types (fuel : Int) {env env' : Env} (h : env_types env' = env_types env)
     (c : Id) (tps : List Ty) (vs : List Value) :
-    fconstruct noGraph O P fuel env' c tps vs = fconstruct noGraph O P fuel env c tps vs := by
+    fconstruct noGraph O P lvl fuel env' c tps vs = fconstruct noGraph O P lvl fuel env c tps vs := by
   rw [fconstructA, fconstructA, h]
 
 /-- Where the variables of `env'` are those of `env`, other than `x`, which is the value of `w`
 in `env`, an expression has in `env'` the value of the expression where `x` is `w` in `env`. -/
 theorem subst_eval_gen {x : Id} {w : Expr} {fuel : Int} {env env' : Env}
     (htys : env_types env' = env_types env)
-    (hvar : ∀ y, feval noGraph O P fuel env' (.Variable y) =
-      feval noGraph O P fuel env (if y = x then w else .Variable y)) :
-    ∀ n e e', subst x w n e = some e' → feval noGraph O P fuel env' e = feval noGraph O P fuel env e'
+    (hvar : ∀ y, feval noGraph O P lvl fuel env' (.Variable y) =
+      feval noGraph O P lvl fuel env (if y = x then w else .Variable y)) :
+    ∀ n e e', subst x w n e = some e' → feval noGraph O P lvl fuel env' e = feval noGraph O P lvl fuel env e'
   | 0, _, _, h => by simp [subst] at h
   | n + 1, e, e', h => by
     have ih := subst_eval_gen (x := x) htys hvar n
@@ -1316,9 +1316,9 @@ theorem subst_eval_gen {x : Id} {w : Expr} {fuel : Int} {env env' : Env}
 /-- Where `w` has the value `vw`, an expression where the variable `x` is `vw` has the value of
 the expression where `x` is `w`. -/
 theorem subst_eval {x : Id} {w : Expr} {fuel : Int} {env : Env} {vw : Value}
-    (hw : feval noGraph O P fuel env w = .Ok vw) :
+    (hw : feval noGraph O P lvl fuel env w = .Ok vw) :
     ∀ n e e', subst x w n e = some e' →
-      feval noGraph O P fuel (env_bind env x vw) e = feval noGraph O P fuel env e' :=
+      feval noGraph O P lvl fuel (env_bind env x vw) e = feval noGraph O P lvl fuel env e' :=
   subst_eval_gen (env_types_bind env x vw) fun y => by
     by_cases hy : y = x
     · subst hy
@@ -1465,16 +1465,16 @@ section
 variable {O : Oracle} {P : Program} {lvl : Int}
 
 theorem eval_bool_ok {fuel : Int} {env : Env} {a : Expr} {b : Bool} :
-    feval_bool noGraph O P fuel env a = .Ok b ↔ feval noGraph O P fuel env a = .Ok (.BoolV b) := by
+    feval_bool noGraph O P lvl fuel env a = .Ok b ↔ feval noGraph O P lvl fuel env a = .Ok (.BoolV b) := by
   unfold feval_boolA
-  cases feval noGraph O P fuel env a with
+  cases feval noGraph O P lvl fuel env a with
   | Ok v => cases v <;> simp
   | Stuck => simp
   | OutOfFuel => simp
 
 theorem bool_refines {Fs : List Fact} {a a' : Expr} (h : Refines O P Fs a a') {fuel : Int}
     {env : Env} (hF : ∀ f ∈ Fs, f.Holds O P fuel env) {b : Bool}
-    (ha : feval_bool noGraph O P fuel env a = .Ok b) : feval_bool noGraph O P fuel env a' = .Ok b :=
+    (ha : feval_bool noGraph O P lvl fuel env a = .Ok b) : feval_bool noGraph O P lvl fuel env a' = .Ok b :=
   eval_bool_ok.mpr (h fuel env _ hF (eval_bool_ok.mp ha))
 
 theorem facts_append {fuel : Int} {env : Env} {Fs Gs : List Fact}
@@ -1759,7 +1759,7 @@ evaluation goes through the operand's result. -/
 local macro "fp_cong " h:term ", " x:term : tactic => `(tactic| (
   intro fuel env v hF hv
   simp only [fevalA] at hv ⊢
-  rcases hx : feval noGraph O P fuel env $x with vx | _ | _
+  rcases hx : feval noGraph O P lvl fuel env $x with vx | _ | _
   · rw [hx] at hv; rw [$h fuel env vx hF hx]; exact hv
   all_goals (simp only [hx] at hv; repeat' (first | (cases hv; done) | split at hv))))
 
@@ -2064,8 +2064,8 @@ theorem refines_Let_1 {Fs : List Fact} {x : Id} {v v' b : Expr} (h : Refines O P
 
 theorem refines_list {Fs : List Fact} {t t' : Expr} {post : List Expr} (h : Refines O P Fs t t')
     {fuel : Int} {env : Env} (hF : ∀ f ∈ Fs, f.Holds O P fuel env) :
-    ∀ (pre : List Expr) {vs : List Value}, feval_list noGraph O P fuel env (pre ++ t :: post) = .Ok vs →
-      feval_list noGraph O P fuel env (pre ++ t' :: post) = .Ok vs
+    ∀ (pre : List Expr) {vs : List Value}, feval_list noGraph O P lvl fuel env (pre ++ t :: post) = .Ok vs →
+      feval_list noGraph O P lvl fuel env (pre ++ t' :: post) = .Ok vs
   | [], vs, hv => by
     simp only [List.nil_append] at hv ⊢
     rw [feval_listA] at hv ⊢
@@ -2243,7 +2243,7 @@ theorem paramFacts_hold (hO : O.Sound) {ps : List Param} {vs : List Value} {bs :
 
 
 theorem letFacts_hold {fuel : Int} {env : Env} {x : Id} {v : Expr} {vv : Value}
-    (hvv : feval noGraph O P fuel env v = .Ok vv) :
+    (hvv : feval noGraph O P lvl fuel env v = .Ok vv) :
     ∀ f ∈ letFacts x v, f.Holds O P fuel (env_bind env x vv) := by
   unfold letFacts
   split
@@ -2265,8 +2265,8 @@ theorem refines_of_equiv {Fs : List Fact} {t t' : Expr} (h : Equiv O P Fs t t') 
 
 theorem equiv_list {Fs : List Fact} {t t' : Expr} {post : List Expr} (h : Equiv O P Fs t t')
     {fuel : Int} {env : Env} (hF : ∀ f ∈ Fs, f.Holds O P fuel env) :
-    ∀ pre : List Expr, feval_list noGraph O P fuel env (pre ++ t :: post) =
-      feval_list noGraph O P fuel env (pre ++ t' :: post)
+    ∀ pre : List Expr, feval_list noGraph O P lvl fuel env (pre ++ t :: post) =
+      feval_list noGraph O P lvl fuel env (pre ++ t' :: post)
   | [] => by simp only [List.nil_append]; rw [feval_listA, feval_listA, h fuel env hF]
   | q :: pre => by simp only [List.cons_append]; rw [feval_listA, feval_listA, equiv_list h hF pre]
 
@@ -2282,7 +2282,7 @@ theorem equiv_And {t t' : Expr} {post : List Expr} :
     intro fuel env hF
     simp only [fevalA, List.cons_append]
     rw [feval_andA, feval_andA]
-    cases hq : feval_bool noGraph O P fuel env q with
+    cases hq : feval_bool noGraph O P lvl fuel env q with
     | Ok x =>
       cases x
       · simp
@@ -2303,7 +2303,7 @@ theorem equiv_Or {t t' : Expr} {post : List Expr} :
     intro fuel env hF
     simp only [fevalA, List.cons_append]
     rw [feval_orA, feval_orA]
-    cases hq : feval_bool noGraph O P fuel env q with
+    cases hq : feval_bool noGraph O P lvl fuel env q with
     | Ok x =>
       cases x
       · have ih := equiv_Or (post := post) pre (Fs ++ [.holds (.Not q)]) (by simpa using h)
@@ -2316,7 +2316,7 @@ theorem equiv_Or {t t' : Expr} {post : List Expr} :
 
 /-- What `cond` gives a fact of in an environment, where it evaluates to `b`. -/
 theorem holds_cond {fuel : Int} {env : Env} {c : Expr} {b : Bool}
-    (h : feval_bool noGraph O P fuel env c = .Ok b) :
+    (h : feval_bool noGraph O P lvl fuel env c = .Ok b) :
     Fact.Holds O P fuel env (.holds (if b then c else .Not c)) := by
   cases b
   · simp [Fact.Holds, fevalA, h]
@@ -2397,7 +2397,7 @@ theorem equiv_EqLam (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' c : 
     Equiv O P Fs (.Equals (.Lambda ps b) c) (.Equals (.Lambda ps b') c) := by
   intro fuel env _
   simp only [fevalA]
-  cases feval noGraph O P fuel env c with
+  cases feval noGraph O P lvl fuel env c with
   | Ok d => simp only [value_eq_closure hO]
   | _ => rfl
 
@@ -2515,7 +2515,7 @@ theorem rewriteAt_equiv (hO : O.Sound) {r : List Fact → Expr → Option Expr}
       have ih := rewriteAt_equiv hO hr _ _ _ _ ht
       intro fuel env hF
       simp only [fevalA]
-      cases hc : feval_bool noGraph O P fuel env a with
+      cases hc : feval_bool noGraph O P lvl fuel env a with
       | Ok x =>
         cases x
         · simp
@@ -2530,7 +2530,7 @@ theorem rewriteAt_equiv (hO : O.Sound) {r : List Fact → Expr → Option Expr}
       have ih := rewriteAt_equiv hO hr _ _ _ _ ht
       intro fuel env hF
       simp only [fevalA]
-      cases hc : feval_bool noGraph O P fuel env c with
+      cases hc : feval_bool noGraph O P lvl fuel env c with
       | Ok x =>
         cases x
         · simp
@@ -2542,7 +2542,7 @@ theorem rewriteAt_equiv (hO : O.Sound) {r : List Fact → Expr → Option Expr}
       have ih := rewriteAt_equiv hO hr _ _ _ _ ht
       intro fuel env hF
       simp only [fevalA]
-      cases hc : feval_bool noGraph O P fuel env c with
+      cases hc : feval_bool noGraph O P lvl fuel env c with
       | Ok x =>
         cases x
         · simp only [Bool.false_eq_true, dite_false,
@@ -2557,7 +2557,7 @@ theorem rewriteAt_equiv (hO : O.Sound) {r : List Fact → Expr → Option Expr}
       have ih := rewriteAt_equiv hO hr _ _ _ _ ht
       intro fuel env hF
       simp only [fevalA]
-      cases hc : feval_bool noGraph O P fuel env q with
+      cases hc : feval_bool noGraph O P lvl fuel env q with
       | Ok x =>
         cases x
         · simp
@@ -2569,7 +2569,7 @@ theorem rewriteAt_equiv (hO : O.Sound) {r : List Fact → Expr → Option Expr}
       have ih := rewriteAt_equiv hO hr _ _ _ _ ht
       intro fuel env hF
       simp only [fevalA]
-      cases hvv : feval noGraph O P fuel env v with
+      cases hvv : feval noGraph O P lvl fuel env v with
       | Ok vv => exact ih fuel _ (letFacts_hold hvv)
       | _ => rfl
     · next x v b =>
@@ -3048,8 +3048,8 @@ section
 variable {O : Oracle} {P : Program} {lvl : Int}
 
 theorem eval_list_ok {fuel : Int} {env : Env} :
-    ∀ (es : List Expr) {vs : List Value}, feval_list noGraph O P fuel env es = .Ok vs →
-      ∀ k ∈ es, ∃ vk, feval noGraph O P fuel env k = .Ok vk
+    ∀ (es : List Expr) {vs : List Value}, feval_list noGraph O P lvl fuel env es = .Ok vs →
+      ∀ k ∈ es, ∃ vk, feval noGraph O P lvl fuel env k = .Ok vk
   | [], _, _, k, hk => by simp at hk
   | a :: es, vs, h, k, hk => by
     rw [feval_listA] at h
@@ -3066,8 +3066,8 @@ theorem eval_list_ok {fuel : Int} {env : Env} :
     · cases h
 
 theorem strictKids_eval {fuel : Int} {env : Env} {e : Expr} {v : Value}
-    (hv : feval noGraph O P fuel env e = .Ok v) :
-    ∀ k ∈ strictKids e, ∃ vk, feval noGraph O P fuel env k = .Ok vk := by
+    (hv : feval noGraph O P lvl fuel env e = .Ok v) :
+    ∀ k ∈ strictKids e, ∃ vk, feval noGraph O P lvl fuel env k = .Ok vk := by
   intro k hk
   unfold strictKids at hk
   split at hk
@@ -3256,8 +3256,8 @@ theorem strictKids_eval {fuel : Int} {env : Env} {e : Expr} {v : Value}
   · simp at hk
 
 theorem evaluated_eval {fuel : Int} {env : Env} {a : Expr} :
-    ∀ n e {v : Value}, evaluated a n e = true → feval noGraph O P fuel env e = .Ok v →
-      ∃ va, feval noGraph O P fuel env a = .Ok va
+    ∀ n e {v : Value}, evaluated a n e = true → feval noGraph O P lvl fuel env e = .Ok v →
+      ∃ va, feval noGraph O P lvl fuel env a = .Ok va
   | 0, _, _, h, _ => by simp [evaluated] at h
   | n + 1, e, v, h, hv => by
     simp only [evaluated, Bool.or_eq_true, List.any_eq_true] at h
@@ -3270,8 +3270,8 @@ theorem evaluated_eval {fuel : Int} {env : Env} {a : Expr} :
 at that position. -/
 theorem nthE_eval {fuel : Int} {env : Env} :
     ∀ (es : List Expr) {vs : List Value} {i : Int} {e : Expr} {v : Value},
-      feval_list noGraph O P fuel env es = .Ok vs → Inox.Lowered.nthE es i = some e → nth vs i = .Ok v →
-        feval noGraph O P fuel env e = .Ok v
+      feval_list noGraph O P lvl fuel env es = .Ok vs → Inox.Lowered.nthE es i = some e → nth vs i = .Ok v →
+        feval noGraph O P lvl fuel env e = .Ok v
   | [], _, _, _, _, _, he, _ => by simp [Inox.Lowered.nthE] at he
   | a :: es, vs, i, e, v, hl, he, hn => by
     rw [feval_listA] at hl
@@ -3441,8 +3441,8 @@ section
 variable {O : Oracle} {P : Program} {lvl : Int}
 
 theorem eval_plus_ok {fuel : Int} {env : Env} {a b : Expr} {v : Value}
-    (h : feval noGraph O P fuel env (.Plus a b) = .Ok v) :
-    ∃ x y, feval noGraph O P fuel env a = .Ok x ∧ feval noGraph O P fuel env b = .Ok y ∧ arith_plus x y = .Ok v := by
+    (h : feval noGraph O P lvl fuel env (.Plus a b) = .Ok v) :
+    ∃ x y, feval noGraph O P lvl fuel env a = .Ok x ∧ feval noGraph O P lvl fuel env b = .Ok y ∧ arith_plus x y = .Ok v := by
   rw [fevalA] at h
   split at h
   · next x hx =>
@@ -3454,8 +3454,8 @@ theorem eval_plus_ok {fuel : Int} {env : Env} {a b : Expr} {v : Value}
   · cases h
 
 theorem eval_minus_ok {fuel : Int} {env : Env} {a b : Expr} {v : Value}
-    (h : feval noGraph O P fuel env (.Minus a b) = .Ok v) :
-    ∃ x y, feval noGraph O P fuel env a = .Ok x ∧ feval noGraph O P fuel env b = .Ok y ∧ arith_minus x y = .Ok v := by
+    (h : feval noGraph O P lvl fuel env (.Minus a b) = .Ok v) :
+    ∃ x y, feval noGraph O P lvl fuel env a = .Ok x ∧ feval noGraph O P lvl fuel env b = .Ok y ∧ arith_minus x y = .Ok v := by
   rw [fevalA] at h
   split at h
   · next x hx =>
@@ -3467,8 +3467,8 @@ theorem eval_minus_ok {fuel : Int} {env : Env} {a b : Expr} {v : Value}
   · cases h
 
 theorem eval_times_ok {fuel : Int} {env : Env} {a b : Expr} {v : Value}
-    (h : feval noGraph O P fuel env (.Times a b) = .Ok v) :
-    ∃ x y, feval noGraph O P fuel env a = .Ok x ∧ feval noGraph O P fuel env b = .Ok y ∧ arith_times x y = .Ok v := by
+    (h : feval noGraph O P lvl fuel env (.Times a b) = .Ok v) :
+    ∃ x y, feval noGraph O P lvl fuel env a = .Ok x ∧ feval noGraph O P lvl fuel env b = .Ok y ∧ arith_times x y = .Ok v := by
   rw [fevalA] at h
   split at h
   · next x hx =>
@@ -3480,8 +3480,8 @@ theorem eval_times_ok {fuel : Int} {env : Env} {a b : Expr} {v : Value}
   · cases h
 
 theorem eval_equals_ok {fuel : Int} {env : Env} {a b : Expr} {v : Value}
-    (h : feval noGraph O P fuel env (.Equals a b) = .Ok v) :
-    ∃ x y s, feval noGraph O P fuel env a = .Ok x ∧ feval noGraph O P fuel env b = .Ok y ∧
+    (h : feval noGraph O P lvl fuel env (.Equals a b) = .Ok v) :
+    ∃ x y s, feval noGraph O P lvl fuel env a = .Ok x ∧ feval noGraph O P lvl fuel env b = .Ok y ∧
       O.value_eq P fuel x y = .Ok s ∧ v = .BoolV s := by
   rw [fevalA] at h
   split at h
@@ -3498,7 +3498,7 @@ theorem eval_equals_ok {fuel : Int} {env : Env} {a b : Expr} {v : Value}
   · cases h
 
 theorem eval_int {fuel : Int} {env : Env} {i : Int} {v : Value}
-    (h : feval noGraph O P fuel env (.IntegerLiteral i) = .Ok v) : v = .IntV i := by
+    (h : feval noGraph O P lvl fuel env (.IntegerLiteral i) = .Ok v) : v = .IntV i := by
   rw [fevalA] at h; cases h; rfl
 
 theorem arith_prim {x y v : Value} {f : Value → Value → Result Value}
@@ -3515,7 +3515,7 @@ theorem arith_prim {x y v : Value} {f : Value → Value → Result Value}
 
 theorem primShaped_prim {Fs : List Fact} {fuel : Int} {env : Env} {a : Expr} {v : Value}
     (hs : primShaped Fs a = true) (hF : ∀ f ∈ Fs, f.Holds O P fuel env)
-    (hv : feval noGraph O P fuel env a = .Ok v) : primValue v = true := by
+    (hv : feval noGraph O P lvl fuel env a = .Ok v) : primValue v = true := by
   cases a
   case Variable x =>
     obtain ⟨f, hf, hm⟩ := List.any_eq_true.mp hs
@@ -3799,7 +3799,7 @@ theorem okI_eq {r : Result Int} {i : Int} (h : okI r = some i) : r = .Ok i := by
   unfold okI at h; split at h <;> cases h; rfl
 
 theorem geval_eval (hO : O.Sound) {fuel : Int} {env : Env} :
-    ∀ n e {v : Value}, geval n e = some v → feval noGraph O P fuel env e = .Ok v
+    ∀ n e {v : Value}, geval n e = some v → feval noGraph O P lvl fuel env e = .Ok v
   | 0, _, _, h => by simp [geval] at h
   | n + 1, e, v, h => by
     have ih := @geval_eval hO fuel env n
@@ -4069,11 +4069,11 @@ variable {O : Oracle} {P : Program} {lvl : Int}
 that value at `i` wherever it has one, and with fuel. -/
 theorem apply_at (hO : O.Sound) {x : Id} {b : Expr} {i : Int} {w : Value} {tys : List TypeBinding}
     {vars : List Binding} (h : bodyAt x b i = some w) :
-    fapply noGraph O P 1 (.ClosureV [.Param x .IntegerType] b (.Env tys vars)) [.IntV i] = .Ok w ∧
-    ∀ fuel a, fapply noGraph O P fuel (.ClosureV [.Param x .IntegerType] b (.Env tys vars)) [.IntV i] =
+    fapply noGraph O P lvl 1 (.ClosureV [.Param x .IntegerType] b (.Env tys vars)) [.IntV i] = .Ok w ∧
+    ∀ fuel a, fapply noGraph O P lvl fuel (.ClosureV [.Param x .IntegerType] b (.Env tys vars)) [.IntV i] =
       .Ok a → a = w := by
   obtain ⟨e, he, hg⟩ := Option.bind_eq_some_iff.mp h
-  have key : ∀ fuel : Int, feval noGraph O P fuel (Env.Env tys (append_env [.Binding x (.IntV i)] vars)) b =
+  have key : ∀ fuel : Int, feval noGraph O P lvl fuel (Env.Env tys (append_env [.Binding x (.IntV i)] vars)) b =
       .Ok w := by
     intro fuel
     have hs := subst_eval (O := O) (P := P) (fuel := fuel) (env := .Env tys vars)
@@ -4122,8 +4122,8 @@ variable {O : Oracle} {P : Program} {lvl : Int}
 theorem alpha_eval {x y : Id} {b b' : Expr} {fuel : Int} {tys : List TypeBinding}
     {vars : List Binding} {v : Value} (h1 : subst x (.Variable y) 100 b = some b')
     (h2 : subst y (.Variable x) 100 b = some b) :
-    feval noGraph O P fuel (.Env tys (.Binding x v :: vars)) b =
-      feval noGraph O P fuel (.Env tys (.Binding y v :: vars)) b' := by
+    feval noGraph O P lvl fuel (.Env tys (.Binding x v :: vars)) b =
+      feval noGraph O P lvl fuel (.Env tys (.Binding y v :: vars)) b' := by
   have hA := subst_eval_gen (O := O) (P := P) (fuel := fuel)
     (env' := .Env tys (.Binding x v :: .Binding y v :: vars))
     (env := .Env tys (.Binding y v :: vars))
@@ -4232,7 +4232,7 @@ theorem witParams_length : ∀ Ts : List Ty, (witParams Ts).length = Ts.length
 
 theorem baseWitness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : baseWitness T = some w)
     (fuel : Int) (env : Env) :
-    ∃ v, feval noGraph O P fuel env w = .Ok v ∧ ∀ env', O.Det (.has_type P lvl env' v T) true := by
+    ∃ v, feval noGraph O P lvl fuel env w = .Ok v ∧ ∀ env', O.Det (.has_type P lvl env' v T) true := by
   have _ := hO
   unfold baseWitness at h
   split at h
@@ -4264,7 +4264,7 @@ open Classical in
 is evaluated. -/
 theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w)
     (fuel : Int) (env : Env) :
-    ∃ v, feval noGraph O P fuel env w = .Ok v ∧
+    ∃ v, feval noGraph O P lvl fuel env w = .Ok v ∧
       ∀ env', env_types env' = env_types env → O.Det (.has_type P lvl env' v T) true := by
   unfold witness at h
   split at h
@@ -4582,7 +4582,7 @@ theorem eval_sels {fuel : Int} {env : Env} {x c s : Id} {fs : List Param} {w : L
     ∀ (pre suf : List Param) (vpre vsuf : List Value) (es : List Expr), fs = pre ++ suf →
       w = vpre ++ vsuf → pre.length = vpre.length → es.length = suf.length →
       (es.zip suf).all (fun (e, p) => isSel x p e) = true →
-        feval_list noGraph O P fuel env es = .Ok vsuf
+        feval_list noGraph O P lvl fuel env es = .Ok vsuf
   | _, [], _, [], [], _, _, _, _, _ => by rw [feval_listA]
   | pre, .Param f T :: suf, vpre, v :: vsuf, e :: es, hfs, hw, hl, hle, hall => by
     simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at hall
@@ -4596,7 +4596,7 @@ theorem eval_sels {fuel : Int} {env : Env} {x c s : Id} {fs : List Param} {w : L
         rw [hfs] at hnd
         simp only [List.map_append, List.map_cons, fieldName] at hnd
         exact fun hm => (List.nodup_append.mp hnd).2.2 _ hm _ List.mem_cons_self rfl
-      have hsel : feval noGraph O P fuel env (.ADTSelector (.Variable y) g) = .Ok v := by
+      have hsel : feval noGraph O P lvl fuel env (.ADTSelector (.Variable y) g) = .Ok v := by
         cases P with
         | Program fns cs ss is eqm _ =>
         simp only [ctorsOf] at hcs
@@ -4822,39 +4822,39 @@ section
 variable {O : Oracle} {P : Program} {lvl : Int}
 
 theorem eval_and_map {fuel : Int} {env : Env} {f : Expr → Expr}
-    (hf : ∀ e, feval noGraph O P fuel env (f e) = feval noGraph O P fuel env e) :
-    ∀ es : List Expr, feval_and noGraph O P fuel env (es.map f) = feval_and noGraph O P fuel env es
+    (hf : ∀ e, feval noGraph O P lvl fuel env (f e) = feval noGraph O P lvl fuel env e) :
+    ∀ es : List Expr, feval_and noGraph O P lvl fuel env (es.map f) = feval_and noGraph O P lvl fuel env es
   | [] => by simp only [List.map_nil]
   | e :: es => by
     simp only [List.map_cons]
     rw [feval_andA, feval_andA, feval_boolA, feval_boolA, hf, eval_and_map hf es]
 
 theorem eval_or_map {fuel : Int} {env : Env} {f : Expr → Expr}
-    (hf : ∀ e, feval noGraph O P fuel env (f e) = feval noGraph O P fuel env e) :
-    ∀ es : List Expr, feval_or noGraph O P fuel env (es.map f) = feval_or noGraph O P fuel env es
+    (hf : ∀ e, feval noGraph O P lvl fuel env (f e) = feval noGraph O P lvl fuel env e) :
+    ∀ es : List Expr, feval_or noGraph O P lvl fuel env (es.map f) = feval_or noGraph O P lvl fuel env es
   | [] => by simp only [List.map_nil]
   | e :: es => by
     simp only [List.map_cons]
     rw [feval_orA, feval_orA, feval_boolA, feval_boolA, hf, eval_or_map hf es]
 
 theorem notNot_ok {fuel : Int} {env : Env} {b : Expr} {x : Bool} :
-    feval noGraph O P fuel env (.Not (.Not b)) = .Ok (.BoolV x) ↔ feval noGraph O P fuel env b = .Ok (.BoolV x) := by
+    feval noGraph O P lvl fuel env (.Not (.Not b)) = .Ok (.BoolV x) ↔ feval noGraph O P lvl fuel env b = .Ok (.BoolV x) := by
   simp only [fevalA, feval_boolA]
-  cases feval noGraph O P fuel env b with
+  cases feval noGraph O P lvl fuel env b with
   | Ok v => cases v <;> simp
   | _ => simp
 
 theorem notNot_oof {fuel : Int} {env : Env} {b : Expr} :
-    feval noGraph O P fuel env (.Not (.Not b)) = .OutOfFuel ↔ feval noGraph O P fuel env b = .OutOfFuel := by
+    feval noGraph O P lvl fuel env (.Not (.Not b)) = .OutOfFuel ↔ feval noGraph O P lvl fuel env b = .OutOfFuel := by
   simp only [fevalA, feval_boolA]
-  cases feval noGraph O P fuel env b with
+  cases feval noGraph O P lvl fuel env b with
   | Ok v => cases v <;> simp
   | _ => simp
 
 /-- `qnorm` keeps the values. -/
 theorem qnorm_eval (hO : O.Sound) :
     ∀ (n : Nat) (fuel : Int) (env : Env) (e : Expr),
-      feval noGraph O P fuel env (qnorm n e) = feval noGraph O P fuel env e
+      feval noGraph O P lvl fuel env (qnorm n e) = feval noGraph O P lvl fuel env e
   | 0, _, _, _ => rfl
   | n + 1, fuel, env, e => by
     have ih := qnorm_eval hO n fuel env
@@ -4941,7 +4941,7 @@ theorem nth_drop : ∀ {W : List Value} {k : Nat} {w : Value} {rest : List Value
 theorem sels_eval {fuel : Int} {env : Env} {x : Id} {W : List Value}
     (hx : lookup_var (env_vars env) x = .Ok (.TupleV W)) :
     ∀ (es : List Expr) (k : Nat) {vs : List Value}, selsFrom x ((k : Int) + 1) es = true →
-      feval_list noGraph O P fuel env es = .Ok vs → es.length = (W.drop k).length → vs = W.drop k
+      feval_list noGraph O P lvl fuel env es = .Ok vs → es.length = (W.drop k).length → vs = W.drop k
   | [], k, vs, _, hl, hn => by
     rw [feval_listA] at hl
     cases hl
@@ -5092,7 +5092,7 @@ section
 variable {O : Oracle} {P : Program} {lvl : Int}
 
 theorem eval_list_all {fuel : Int} {env : Env} : ∀ (es : List Expr),
-    (∀ a ∈ es, ∃ v, feval noGraph O P fuel env a = .Ok v) → ∃ vs, feval_list noGraph O P fuel env es = .Ok vs
+    (∀ a ∈ es, ∃ v, feval noGraph O P lvl fuel env a = .Ok v) → ∃ vs, feval_list noGraph O P lvl fuel env es = .Ok vs
   | [], _ => ⟨[], by rw [feval_listA]⟩
   | a :: es, h => by
     obtain ⟨v, hv⟩ := h a List.mem_cons_self
@@ -5102,7 +5102,7 @@ theorem eval_list_all {fuel : Int} {env : Env} : ∀ (es : List Expr),
 theorem closedLit_eval {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqm : FunctionEquality} {fuel : Int} {env : Env} :
     ∀ n e, closedLit cs ss n e = true →
-      ∃ v, feval noGraph O (.Program fns cs ss is eqm ft) fuel env e = .Ok v
+      ∃ v, feval noGraph O (.Program fns cs ss is eqm ft) lvl fuel env e = .Ok v
   | 0, _, h => by simp [closedLit] at h
   | n + 1, e, h => by
     cases e
@@ -5163,10 +5163,10 @@ theorem eval_list_noval {fns : List FunDef} {cs : List Constructor} {ss : List A
     {is : List Interpretation} {eqm : FunctionEquality} {fuel : Int} {env : Env} {t' : Expr} :
     ∀ (args : List Expr), (∀ a ∈ args, exprEq 1000 a t' = true ∨ closedLit cs ss 100 a = true) →
       t' ∈ args →
-      (feval noGraph O (.Program fns cs ss is eqm ft) fuel env t' = .Stuck →
-        feval_list noGraph O (.Program fns cs ss is eqm ft) fuel env args = .Stuck) ∧
-      (feval noGraph O (.Program fns cs ss is eqm ft) fuel env t' = .OutOfFuel →
-        feval_list noGraph O (.Program fns cs ss is eqm ft) fuel env args = .OutOfFuel)
+      (feval noGraph O (.Program fns cs ss is eqm ft) lvl fuel env t' = .Stuck →
+        feval_list noGraph O (.Program fns cs ss is eqm ft) lvl fuel env args = .Stuck) ∧
+      (feval noGraph O (.Program fns cs ss is eqm ft) lvl fuel env t' = .OutOfFuel →
+        feval_list noGraph O (.Program fns cs ss is eqm ft) lvl fuel env args = .OutOfFuel)
   | [], _, hm => by simp at hm
   | a :: args, hall, hm => by
     rcases hall a List.mem_cons_self with ha | hc
@@ -5204,7 +5204,7 @@ theorem selectRev_equiv {fns : List FunDef} {cs : List Constructor} {ss : List A
       rw [exprEq_eq _ _ _ he] at hp
       obtain ⟨h1, h2⟩ := eval_list_noval (O := O) (fns := fns) (is := is) (eqm := eqm) (ft := ft)
         (fuel := fuel) (env := env) args hall (pick_mem fields args sel hp)
-      cases ht : feval noGraph O (.Program fns cs ss is eqm ft) fuel env t' with
+      cases ht : feval noGraph O (.Program fns cs ss is eqm ft) lvl fuel env t' with
       | Ok v => exact hb fuel env v hF ht
       | Stuck => simp only [fevalA, h1 ht]
       | OutOfFuel => simp only [fevalA, h2 ht]

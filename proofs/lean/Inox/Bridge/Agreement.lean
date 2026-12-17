@@ -1545,8 +1545,8 @@ the application of the first value to the others, where the applications of func
 `s`. -/
 def SRes (G : Graph) (O : Oracle) (P : Program) (n : Int) (s : Sig) (vs : List Value)
     (v : Value) : Prop :=
-  (s.prop = false ∧ fcall G O P n s.name [] [] vs = .Ok v) ∨
-    (s.app = true ∧ ∃ f xs, vs = f :: xs ∧ fapply G O P n f xs = .Ok v)
+  (s.prop = false ∧ fcall G O P lvl n s.name [] [] vs = .Ok v) ∨
+    (s.app = true ∧ ∃ f xs, vs = f :: xs ∧ fapply G O P lvl n f xs = .Ok v)
 
 theorem SRes.mono {G : Graph} {O : Oracle} {P : Program} {n m : Int} {s : Sig}
     {vs : List Value} {v : Value} (hO : O.Sound) (h : SRes G O P n s vs v) (hnm : n ≤ m) :
@@ -1560,8 +1560,8 @@ applications of function values call it. -/
 theorem sres_cases {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) {n : Int} {vs : List Value} {v : Value}
     (h : SRes G O P n s vs v) :
-    (s.app = false ∧ s.prop = false ∧ fcall G O P n s.name [] [] vs = .Ok v) ∨
-      (AppSig G O P D s ∧ ∃ f xs, vs = f :: xs ∧ fapply G O P n f xs = .Ok v) := by
+    (s.app = false ∧ s.prop = false ∧ fcall G O P lvl n s.name [] [] vs = .Ok v) ∨
+      (AppSig G O P D s ∧ ∃ f xs, vs = f :: xs ∧ fapply G O P lvl n f xs = .Ok v) := by
   rcases h with ⟨hp, h⟩ | ⟨happ, h⟩
   · rcases hP.np hs hp with ⟨hf, -⟩ | ha
     · exact .inl ⟨hf, hp, h⟩
@@ -1571,7 +1571,7 @@ theorem sres_cases {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : L
 /-- A result of a function that is no dispatcher is that of its call. -/
 theorem SRes.call_of {G : Graph} {O : Oracle} {P : Program} {n : Int} {s : Sig}
     {vs : List Value} {v : Value} (h : SRes G O P n s vs v) (hf : s.app = false) :
-    fcall G O P n s.name [] [] vs = .Ok v := by
+    fcall G O P lvl n s.name [] [] vs = .Ok v := by
   rcases h with ⟨-, h⟩ | ⟨happ, -⟩
   · exact h
   · rw [hf] at happ; cases happ
@@ -1588,7 +1588,7 @@ theorem SRes.prop_of {G : Graph} {O : Oracle} {P : Program} {n : Int} {s : Sig}
 theorem SRes.call_of_head {G : Graph} {O : Oracle} {P : Program} {n : Int} {s : Sig}
     {w : Value} {vs : List Value} {v : Value} (h : SRes G O P n s (w :: vs) v)
     (hw : ∀ ps b E, w ≠ .ClosureV ps b E) :
-    fcall G O P n s.name [] [] (w :: vs) = .Ok v := by
+    fcall G O P lvl n s.name [] [] (w :: vs) = .Ok v := by
   rcases h with ⟨-, h⟩ | ⟨-, f, xs, he, h⟩
   · exact h
   · simp only [List.cons.injEq] at he
@@ -1601,7 +1601,7 @@ theorem SRes.call_of_head {G : Graph} {O : Oracle} {P : Program} {n : Int} {s : 
 theorem SRes.call {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     {n : Int} {s : Sig} {vs : List Value} {v : Value} (h : SRes G O P n s vs v)
     (hP : ProgTy G O D S P) (hs : s ∈ S) {body : Expr} (hb : HasBody G P s body) :
-    fcall G O P n s.name [] [] vs = .Ok v := by
+    fcall G O P lvl n s.name [] [] vs = .Ok v := by
   rcases sres_cases hP hs h with ⟨-, -, h⟩ | ⟨ha, -⟩
   · exact h
   · obtain ⟨-, -, hp, -⟩ := ha
@@ -1817,7 +1817,7 @@ variable {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {D : List Data} {S :
 
 theorem call_tenv (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) (n : Int)
     (tenv : List TypeBinding) (vs : List Value) :
-    fcall G O P n s.name [] tenv vs = fcall G O P n s.name [] [] vs := by
+    fcall G O P lvl n s.name [] tenv vs = fcall G O P lvl n s.name [] [] vs := by
   by_cases hn : n ≤ 0
   · rw [fcall_zero hn, fcall_zero hn]
   rcases hP.cases hs with ⟨-, ⟨-, ⟨body, hbody, _⟩ | ⟨g, hg, _⟩ | ⟨-, hg, hp, -⟩⟩ |
@@ -2026,7 +2026,7 @@ give a value with some fuel. -/
 def okCall (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (e : Equation)
     (ws : List SmtValue) : Prop :=
   ∀ s ∈ S, EqFor G P D S s e → ∀ vs, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
-    ws = vs.map (trV D) → ∃ n v, fcall G O P n s.name [] [] vs = .Ok v
+    ws = vs.map (trV D) → ∃ n v, fcall G O P lvl n s.name [] [] vs = .Ok v
 
 /-- The arguments `ws` of a defining equation are accepted when they are values of Inox to which
 the call of its function gives a value with some fuel. Unlike `okCall`, it refuses the arguments
@@ -2034,7 +2034,7 @@ that are not values of Inox: the reals that are not fractions. -/
 def okCallV (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (e : Equation)
     (ws : List SmtValue) : Prop :=
   ∀ s ∈ S, EqFor G P D S s e → ∃ vs, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) ∧
-    ws = vs.map (trV D) ∧ ∃ n v, fcall G O P n s.name [] [] vs = .Ok v
+    ws = vs.map (trV D) ∧ ∃ n v, fcall G O P lvl n s.name [] [] vs = .Ok v
 
 /-- No real is among the parameters of the functions and the fields of the datatypes: then every
 value of a model at their sorts is a value of Inox. -/
@@ -2124,7 +2124,7 @@ theorem call_eval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Prog
     (hbty : HasTy D S s.params body s.ret) {M : SmtModel} (hw : model_wf M) {n : Int}
     (hcalls0 : CallsOk G O P D S (n - 1) M) {vs : List Value} {v : Value}
     (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd))
-    (hc : fcall G O P n s.name [] [] vs = .Ok v) :
+    (hc : fcall G O P lvl n s.name [] [] vs = .Ok v) :
     HasV D v s.ret ∧
       __smtx_model_eval (setConsts M (bindValues (ptys D s.params) (vs.map (trV D))))
         (tr D S s.params body) = trV D v := by
@@ -2255,7 +2255,7 @@ theorem goodOn_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 fine: `GuardOk` holds for every clause. -/
 theorem guardOk_total
     (htot : ∀ s ∈ S, ∀ vs, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
-      ∃ n v, fcall G O P n s.name [] [] vs = .Ok v)
+      ∃ n v, fcall G O P lvl n s.name [] [] vs = .Ok v)
     (eqs : List Equation) (assums : List Term) (c : Term) :
     GuardOk (okCall G O P D S) eqs assums c :=
   fun _ _ _ _ _ _ _ _ _ _ _ s hs _ vs hvs _ => htot s hs vs hvs

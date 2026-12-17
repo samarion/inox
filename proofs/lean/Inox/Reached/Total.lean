@@ -41,7 +41,7 @@ theorem realFree_of {D : List Data} (h : realFreeB D = true) : RealFree D := by
   exact noRealB_sound (h d hd c hc f hf)
 
 theorem ev_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {e : Expr} {r : Value}
-    (h : feval G O P n env e = .Ok r) : feval G O P m env e = .Ok r :=
+    (h : feval G O P lvl n env e = .Ok r) : feval G O P lvl m env e = .Ok r :=
   (feval_mono_all hO hnm e env).ok h
 
 theorem select_field_get : ∀ (fs : List (Id × Ty)) (vs : List Value) (j : Nat) (x : Id) (T : Ty)
@@ -77,7 +77,7 @@ theorem sel_eval (hS : SigOk D S) (hPD : ProgData D P) {x s : Id} {env : Env} {v
     (hvk : v = .ADTV k [] vs) {dn : Id} (hv : HasV D v (.ADTType dn []))
     (hks : selOfCtor D k s = true) {T : Ty} {d : Data} {i j : Nat}
     (hfs : findSel D s = some (d, i, j, T)) :
-    ∃ w ∈ vs, (∀ (G : Graph) n, feval G O P n env (.ADTSelector (.Variable x) s) = .Ok w) ∧
+    ∃ w ∈ vs, (∀ (G : Graph) n, feval G O P lvl n env (.ADTSelector (.Variable x) s) = .Ok w) ∧
       HasV D w T := by
   subst hvk
   obtain ⟨c', vs', d', i', fs', hv', hc', hname, hvs⟩ := hasV_data hv
@@ -130,8 +130,8 @@ theorem oneArg_eq {args : List Expr} {a : Expr} (h : oneArg args = some a) : arg
   | [_], h => simp_all [oneArg]
 
 theorem andA_eval (hO : O.Sound) {Gs : Graph → Prop} {env : Env} : ∀ {es : List Expr},
-    (∀ e ∈ es, ∃ n b, ∀ G, Gs G → feval G O P n env e = .Ok (.BoolV b)) →
-      ∃ n b, ∀ G, Gs G → feval_andA (asmC G O P) G O P n env es = .Ok (.BoolV b)
+    (∀ e ∈ es, ∃ n b, ∀ G, Gs G → feval G O P lvl n env e = .Ok (.BoolV b)) →
+      ∃ n b, ∀ G, Gs G → feval_andA (asmC G O P lvl) G O P lvl n env es = .Ok (.BoolV b)
   | [], _ => ⟨0, true, fun _ _ => by rw [feval_andA]⟩
   | e :: es, h => by
     obtain ⟨n0, b, he⟩ := h e (List.Mem.head _)
@@ -144,16 +144,16 @@ theorem andA_eval (hO : O.Sound) {Gs : Graph → Prop} {env : Env} : ∀ {es : L
     · simpa using (andA_mono hO (le_max_right n0 n1) (hr G hG))
 where
   andA_mono {G : Graph} (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {es : List Expr} {r : Value}
-      (h : feval_andA (asmC G O P) G O P n env es = .Ok r) :
-      feval_andA (asmC G O P) G O P m env es = .Ok r := by
+      (h : feval_andA (asmC G O P lvl) G O P lvl n env es = .Ok r) :
+      feval_andA (asmC G O P lvl) G O P lvl m env es = .Ok r := by
     have := ev_mono (G := G) (O := O) (P := P) hO hnm (env := env) (e := .And es) (r := r)
       (by rw [fevalA]; exact h)
     rw [fevalA] at this
     exact this
 
 theorem orA_eval (hO : O.Sound) {Gs : Graph → Prop} {env : Env} : ∀ {es : List Expr},
-    (∀ e ∈ es, ∃ n b, ∀ G, Gs G → feval G O P n env e = .Ok (.BoolV b)) →
-      ∃ n b, ∀ G, Gs G → feval_orA (asmC G O P) G O P n env es = .Ok (.BoolV b)
+    (∀ e ∈ es, ∃ n b, ∀ G, Gs G → feval G O P lvl n env e = .Ok (.BoolV b)) →
+      ∃ n b, ∀ G, Gs G → feval_orA (asmC G O P lvl) G O P lvl n env es = .Ok (.BoolV b)
   | [], _ => ⟨0, false, fun _ _ => by rw [feval_orA]⟩
   | e :: es, h => by
     obtain ⟨n0, b, he⟩ := h e (List.Mem.head _)
@@ -194,7 +194,7 @@ theorem isCons_var_eval {x : Id} {A : Ty} {env : Env} {v : Value}
     (hx : lookup_var (env_vars env) x = .Ok v) (hv : HasV D v A) {k : Id}
     (h : HasTy D S [(x, A)] (.IsConstructor (.Variable x) k) .BooleanType) :
     ∃ k' vs, v = .ADTV k' [] vs ∧ ∀ (G : Graph) n,
-      feval G O P n env (.IsConstructor (.Variable x) k) = .Ok (.BoolV (decide (k = k'))) := by
+      feval G O P lvl n env (.IsConstructor (.Variable x) k) = .Ok (.BoolV (decide (k = k'))) := by
   cases h with
   | isCons hck hxT =>
     cases hxT with
@@ -212,11 +212,11 @@ theorem totR_eval (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {Gs : Gra
     {A : Ty} {env : Env} {v : Value} (hx : lookup_var (env_vars env) x = .Ok v) (hv : HasV D v A)
     (hcall : ∀ s ∈ S, s.name ∈ fs → ∀ k vs, v = .ADTV k [] vs → ∀ w ∈ vs, ∀ B,
       s.params.map Prod.snd = [B] → HasV D w B →
-      ∃ n r, (∀ G, Gs G → fcall G O P n s.name [] (env_types env) [w] = .Ok r) ∧
+      ∃ n r, (∀ G, Gs G → fcall G O P lvl n s.name [] (env_types env) [w] = .Ok r) ∧
         HasV D r s.ret)
     {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Γ e T) :
     Γ = [(x, A)] → ∀ c, totR D fs x c e = true → (∀ k, c = some k → ∃ vs, v = .ADTV k [] vs) →
-      ∃ n r, (∀ G, Gs G → feval G O P n env e = .Ok r) ∧ HasV D r T := by
+      ∃ n r, (∀ G, Gs G → feval G O P lvl n env e = .Ok r) ∧ HasV D r T := by
   induction h
   case var Γ y T hl _ =>
     intro hΓ c ht _
@@ -518,7 +518,7 @@ theorem total_call (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {eqs : L
     (hfs : ∀ f ∈ fs, ∃ e ∈ eqs, (sigOf e).name = f ∧ totEq D fs e = true) :
     ∀ (N : Nat) (v : Value), sizeOf v < N → ∀ s ∈ S, s.name ∈ fs → ∀ B,
       s.params.map Prod.snd = [B] → HasV D v B → ∀ tenv,
-      ∃ n r, (∀ G', (∀ f ∈ fs, G' f = none) → fcall G' O P n s.name [] tenv [v] = .Ok r) ∧
+      ∃ n r, (∀ G', (∀ f ∈ fs, G' f = none) → fcall G' O P lvl n s.name [] tenv [v] = .Ok r) ∧
         HasV D r s.ret
   | 0, _, h, _, _, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
   | N + 1, v, hN, s, hs, hfn, B, hB, hv, tenv => by
@@ -644,7 +644,7 @@ have values of their types. -/
 theorem flat_eval (hO : O.Sound) {Γ : List (Id × Ty)} {env : Env}
     (hE : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV D v T)
     {Δ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Δ e T) :
-    Δ = Γ → flatB Γ e = true → ∃ n r, (∀ G, feval G O P n env e = .Ok r) ∧ HasV D r T := by
+    Δ = Γ → flatB Γ e = true → ∃ n r, (∀ G, feval G O P lvl n env e = .Ok r) ∧ HasV D r T := by
   induction h
   case var Δ y T hl _ =>
     intro hΔ _
@@ -821,7 +821,7 @@ parameters. -/
 theorem flat_call (hO : O.Sound) (hS : SigOk D S) {eqs : List Equation}
     (hE : ∀ e ∈ eqs, EqBody G P D S e) {s : Sig} (hs : s ∈ S) (hfn : s.name ∈ flatFns eqs)
     {vs : List Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) :
-    s.prop = false ∧ ∃ n r, fcall G O P n s.name [] [] vs = .Ok r := by
+    s.prop = false ∧ ∃ n r, fcall G O P lvl n s.name [] [] vs = .Ok r := by
   obtain ⟨e, he, hname⟩ := List.mem_map.mp hfn
   obtain ⟨he', hfl⟩ := List.mem_filter.mp he
   have hb := hE e he'
@@ -1032,7 +1032,7 @@ theorem invRef_key (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : Dat
   have hrG := hr G hfree
   have hrN := hr noGraph fun _ _ => rfl
   -- the evaluator of the proofs without the graph gives the call the value of the semantics
-  have hfe : feval noGraph O (programWithR D R eqs extra fe) n (env_bind E' y vj)
+  have hfe : feval noGraph O (programWithR D R eqs extra fe) lvl n (env_bind E' y vj)
       (.FunctionInvocation g [] [.Variable y]) = .Ok r := by
     rw [fevalA]
     cases E'

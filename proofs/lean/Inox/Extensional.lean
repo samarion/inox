@@ -725,7 +725,7 @@ theorem trV_eq_of_fapply_eq (hO : O.Sound) {As : List Ty} {B : Ty} (hAb : ∀ T 
     (hBb : BaseTy B) {f g : Value}
     (hf : letI := oracleTyping O P; letI := extCodes O P; HasV D f (.FunctionType As B))
     (hg : letI := oracleTyping O P; letI := extCodes O P; HasV D g (.FunctionType As B))
-    (h : ∀ n vs, fapply noGraph O P n f vs = fapply noGraph O P n g vs) :
+    (h : ∀ n vs, fapply noGraph O P lvl n f vs = fapply noGraph O P lvl n g vs) :
     letI := oracleTyping O P; letI := extCodes O P; trV D f = trV D g := by
   letI := oracleTyping O P
   letI := extCodes O P

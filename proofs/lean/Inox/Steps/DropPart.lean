@@ -93,8 +93,8 @@ variable {O : Oracle} {P : Program} {lvl : Int}
 theorem drop1_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre post : List Param} {z : Id} {U : Ty} {b : Expr}
     (hs : simplePs (pre ++ .Param z U :: post) = true) (hin : inhab [.Param z U] = true)
     (hav : (avoids [z] b || offX [z] b) = true) {fuel : Int} {env : Env} {r : Bool}
-    (ht : ftruth noGraph O P fuel env (.Forall (pre ++ .Param z U :: post) b) = .Ok r) :
-    ∃ m, ftruth noGraph O P m env (.Forall (pre ++ post) b) = .Ok r := by
+    (ht : ftruth noGraph O P lvl fuel env (.Forall (pre ++ .Param z U :: post) b) = .Ok r) :
+    ∃ m, ftruth noGraph O P lvl m env (.Forall (pre ++ post) b) = .Ok r := by
   refine ⟨0, ?_⟩
   rw [Inox.FMono.ftruth_forall] at ht ⊢
   cases env with
@@ -124,9 +124,9 @@ theorem drop1_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre pos
     fun us1 us2 hl => pht_append hO pre post hpre hpost _ _ us1 us2 hl
   -- the instances, where `b` doesn't read `z`
   have hinst : ∀ us1 w us2 m c, us1.length = pre.length → us2.length = post.length →
-      ftinstance noGraph O P m (.Env tys vars) (pre ++ .Param z U :: post) (us1 ++ w :: us2) b =
+      ftinstance noGraph O P lvl m (.Env tys vars) (pre ++ .Param z U :: post) (us1 ++ w :: us2) b =
         .Ok c →
-      ftinstance noGraph O P m (.Env tys vars) (pre ++ post) (us1 ++ us2) b = .Ok c := by
+      ftinstance noGraph O P lvl m (.Env tys vars) (pre ++ post) (us1 ++ us2) b = .Ok c := by
     intro us1 w us2 m c hl1 hl2 hi
     obtain ⟨B1, hB1⟩ := bind_of_length (param_ids pre) us1 (by rw [param_ids_length]; exact hl1)
     obtain ⟨B2, hB2⟩ := bind_of_length (param_ids post) us2 (by rw [param_ids_length]; exact hl2)
@@ -197,8 +197,8 @@ theorem drop1_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre pos
 
 theorem dropNames_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {b : Expr} : ∀ (zs : List Id) (ps qs : List Param),
     dropNames b zs ps = some qs → ∀ (fuel : Int) (env : Env) (r : Bool),
-      ftruth noGraph O P fuel env (.Forall ps b) = .Ok r →
-        ∃ m, ftruth noGraph O P m env (.Forall qs b) = .Ok r
+      ftruth noGraph O P lvl fuel env (.Forall ps b) = .Ok r →
+        ∃ m, ftruth noGraph O P lvl m env (.Forall qs b) = .Ok r
   | [], ps, qs, h, fuel, _, _, ht => by
     simp only [dropNames, Option.some.injEq] at h
     subst h
@@ -223,7 +223,7 @@ end
 theorem dropSome_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {Fs : List Fact}
     {t t' : Expr} (h : dropSome Fs t t' = true) :
     ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
-      ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by
+      ftruth noGraph O P lvl fuel env t = .Ok r → ∃ m, ftruth noGraph O P lvl m env t' = .Ok r := by
   intro fuel env r _ ht
   unfold dropSome at h
   split at h
@@ -238,7 +238,7 @@ theorem dropSome_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Program} 
 theorem trueBody_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact}
     {t t' : Expr} (h : trueBody Fs t t' = true) :
     ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
-      ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by
+      ftruth noGraph O P lvl fuel env t = .Ok r → ∃ m, ftruth noGraph O P lvl m env t' = .Ok r := by
   intro fuel env r _ ht
   unfold trueBody at h
   split at h
@@ -251,7 +251,7 @@ theorem trueBody_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact
       cases hb : bind_all (param_ids ps) vs with
       | Ok bs =>
         simp only [ftinstanceA, hb] at hm
-        have h1 : ftruth noGraph O P m (.Env tys (append_env bs vars)) (.BooleanLiteral true) =
+        have h1 : ftruth noGraph O P lvl m (.Env tys (append_env bs vars)) (.BooleanLiteral true) =
             .Ok true := Inox.FMono.ftruth_of_bool (by simp [fevalA])
         rw [h1] at hm
         cases hm

@@ -58,7 +58,7 @@ theorem primEq_value_eq {O : Oracle} (hO : O.Sound) (P : Program) (fuel : Int) {
   cases a <;> cases b <;> simp only [primEq, reduceCtorEq] at h <;> rfl
 
 theorem litVal_eval {O : Oracle} {P : Program} (hO : O.Sound) {fuel : Int} {env : Env}
-    {e : Expr} {v : Value} (h : litVal e = some v) : feval noGraph O P fuel env e = .Ok v := by
+    {e : Expr} {v : Value} (h : litVal e = some v) : feval noGraph O P lvl fuel env e = .Ok v := by
   unfold litVal at h
   split at h
   · cases h; simp only [fevalA]
@@ -232,7 +232,7 @@ end
 
 mutual
 theorem foldEval_eval {O : Oracle} {P : Program} (hO : O.Sound) {fuel : Int} {env : Env} :
-    ∀ n e {v : Value}, foldEval n e = some v → feval noGraph O P fuel env e = .Ok v
+    ∀ n e {v : Value}, foldEval n e = some v → feval noGraph O P lvl fuel env e = .Ok v
   | 0, _, _, h => by simp [foldEval] at h
   | n + 1, e, v, h => by
     unfold foldEval at h
@@ -397,7 +397,7 @@ theorem foldEval_eval {O : Oracle} {P : Program} (hO : O.Sound) {fuel : Int} {en
 
 theorem foldAnd_eval {O : Oracle} {P : Program} (hO : O.Sound) {fuel : Int} {env : Env} :
     ∀ n es {b : Bool}, foldAnd n es = some b →
-      feval_andA (asmC noGraph O P) noGraph O P fuel env es = .Ok (.BoolV b)
+      feval_andA (asmC noGraph O P lvl) noGraph O P lvl fuel env es = .Ok (.BoolV b)
   | _, [], _, h => by simp [foldAnd] at h; subst h; simp [feval_andA]
   | n, e :: es, b, h => by
     unfold foldAnd at h
@@ -414,7 +414,7 @@ theorem foldAnd_eval {O : Oracle} {P : Program} (hO : O.Sound) {fuel : Int} {env
 
 theorem foldOr_eval {O : Oracle} {P : Program} (hO : O.Sound) {fuel : Int} {env : Env} :
     ∀ n es {b : Bool}, foldOr n es = some b →
-      feval_orA (asmC noGraph O P) noGraph O P fuel env es = .Ok (.BoolV b)
+      feval_orA (asmC noGraph O P lvl) noGraph O P lvl fuel env es = .Ok (.BoolV b)
   | _, [], _, h => by simp [foldOr] at h; subst h; simp [feval_orA]
   | n, e :: es, b, h => by
     unfold foldOr at h

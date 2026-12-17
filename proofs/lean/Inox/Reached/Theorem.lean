@@ -677,7 +677,7 @@ theorem no_solutionQ_of_reachedTrAtL_nf {G : Graph} {O : Oracle} (sound : LogosS
     exact ⟨n, SolutionQ.qh (feval_of_truth_q hO hty hS hP hq' hEnv) hn⟩
   have hsolP : ∀ q ∈ queryEv r, (∃ q', QTy (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q q') ∧
-      ∃ n, feval G O (programWithR (dataOf r) Rf r.equations extra fe) n (Env.Env [] bs) q =
+      ∃ n, feval G O (programWithR (dataOf r) Rf r.equations extra fe) lvl n (Env.Env [] bs) q =
         .Ok (.BoolV true) := by
     intro q hq
     obtain ⟨hq, hf⟩ := mem_queryEv.mp hq
@@ -689,7 +689,7 @@ theorem no_solutionQ_of_reachedTrAtL_nf {G : Graph} {O : Oracle} (sound : LogosS
   have hplainT : ∀ t ∈ baseEv r, ∃ q, HasTy (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q .BooleanType ∧
       __eo_to_smt t = tr (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q ∧
-      ∃ n, feval G O (programWithR (dataOf r) Rf r.equations extra fe) n
+      ∃ n, feval G O (programWithR (dataOf r) Rf r.equations extra fe) lvl n
         (Env.Env [] bs) q = .Ok (.BoolV true) := by
     intro t ht
     rcases mem_baseEv ht with ⟨ht, hne⟩ | hc
@@ -719,7 +719,7 @@ theorem no_solutionQ_of_reachedTrAtL_nf {G : Graph} {O : Oracle} (sound : LogosS
         (qh_conds (SolutionQ.qh (feval_of_truth_q hO hty hS hP hq0 hEnv) hn) p hp)⟩
   have hbase : ∀ t ∈ baseEv r, ∃ q, HasTy (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q
       .BooleanType ∧ __eo_to_smt t = tr (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q ∧
-      ∃ n v, feval G O (programWithR (dataOf r) Rf r.equations extra fe) n
+      ∃ n v, feval G O (programWithR (dataOf r) Rf r.equations extra fe) lvl n
         (Env.Env [] bs) q = .Ok v := fun t ht => by
     obtain ⟨q, hq, htr, n, hn⟩ := hplainT t ht
     exact ⟨q, hq, htr, n, _, hn⟩
@@ -732,7 +732,7 @@ theorem no_solutionQ_of_reachedTrAtL_nf {G : Graph} {O : Oracle} (sound : LogosS
         hasBody_of_eq Rf hD hF hS' he (hG e he), hq.1.1.1, hq.1.1.2⟩
   have hpq : ∀ q ∈ propQuery r, PTy (dataOf r) (sigsR r) true
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q ∧
-      ∃ n, ftruth G O (programWithR (dataOf r) Rf r.equations extra fe) n (Env.Env [] bs) q =
+      ∃ n, ftruth G O (programWithR (dataOf r) Rf r.equations extra fe) lvl n (Env.Env [] bs) q =
         .Ok true := by
     intro q hq
     obtain ⟨hq0, hni⟩ := List.mem_filter.mp hq
@@ -776,7 +776,7 @@ theorem no_solutionQ_of_reachedTrAtL_nf {G : Graph} {O : Oracle} (sound : LogosS
   have hcodes := lamCodes_of_vars hbs hvars2
   have hqs : ∀ q ∈ queryEv r, (∃ q', QTy (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q q') ∧
-      ∃ n v, feval G O (programWithR (dataOf r) Rf r.equations extra fe) n (Env.Env [] bs) q =
+      ∃ n v, feval G O (programWithR (dataOf r) Rf r.equations extra fe) lvl n (Env.Env [] bs) q =
         .Ok v := fun q hq => ⟨(hsolP q hq).1, (hsolP q hq).2.imp fun _ hn => ⟨_, hn⟩⟩
   refine Inox.Rules.no_agreeing_model_of_accept_rules sound hO hTW hty hS hP hEnv hAccept hr hcheck
     htrust hapart (keeps_codes (env := Env.Env [] bs) hLk) hbase
@@ -1182,7 +1182,7 @@ theorem base_true_of_solution {G : Graph} {O : Oracle} (hO : O.Sound) (hty : Log
     {vs : List Value} {bs : List Binding}
     (hvs : List.Forall₂ (HasV (dataOf r)) vs ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd))
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs)
-    (hsol : ∀ q ∈ queryOf r.tuples (appIds r) r.query, ∃ n, feval G O (programWithR (dataOf r) Rf r.equations extra fe)
+    (hsol : ∀ q ∈ queryOf r.tuples (appIds r) r.query, ∃ n, feval G O (programWithR (dataOf r) Rf r.equations extra fe) lvl
       n (Env.Env [] bs) q = .Ok (.BoolV true))
     {M : SmtModel} (hwf : model_wf M)
     (hA : (∀ m, CallsOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r)
@@ -1205,7 +1205,7 @@ theorem base_true_of_solution {G : Graph} {O : Oracle} (hO : O.Sound) (hty : Log
   obtain ⟨n, hn⟩ := hsol q hq
   have ⟨p, hpt, htr, hp⟩ : ∃ p, HasTy (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) p
       .BooleanType ∧ __eo_to_smt t = tr (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) p ∧
-      feval G O (programWithR (dataOf r) Rf r.equations extra fe) n (Env.Env [] bs) p =
+      feval G O (programWithR (dataOf r) Rf r.equations extra fe) lvl n (Env.Env [] bs) p =
         .Ok (.BoolV true) := by
     rcases h with ⟨q', hqq, htr⟩ | ⟨p, hp, hpt, htr⟩
     · exact ⟨q', hasTy_of_q hqq, htr.trans (tr_of_q hqq), eval_of_q hqq _ _ hn⟩
@@ -1225,7 +1225,7 @@ theorem base_true_of_solutionQR {G : Graph} {O : Oracle} (hO : O.Sound) (hty : L
     {vs : List Value} {bs : List Binding}
     (hvs : List.Forall₂ (HasV (dataOf r)) vs ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd))
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs)
-    (hsol : ∀ q ∈ queryOf r.tuples (appIds r) r.query, ∃ n, feval G O (programWithR (dataOf r) Rf r.equations extra fe)
+    (hsol : ∀ q ∈ queryOf r.tuples (appIds r) r.query, ∃ n, feval G O (programWithR (dataOf r) Rf r.equations extra fe) lvl
       n (Env.Env [] bs) q = .Ok (.BoolV true) ∨
       hasFnEq (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q = true ∧
       QH G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r) n

@@ -29,7 +29,7 @@ def boolE : Expr → Bool
   | _ => false
 
 theorem boolE_bool {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env} {e : Expr}
-    {v : Value} (hh : boolE e = true) (h : feval G O Q fuel env e = .Ok v) : ∃ b, v = .BoolV b := by
+    {v : Value} (hh : boolE e = true) (h : feval G O Q lvl fuel env e = .Ok v) : ∃ b, v = .BoolV b := by
   cases e <;> simp only [boolE, Bool.false_eq_true] at hh
   case And | Or | Not | BooleanLiteral => exact boolHead_bool (by rfl) h
   all_goals

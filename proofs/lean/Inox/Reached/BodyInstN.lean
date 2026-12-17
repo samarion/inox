@@ -1702,7 +1702,7 @@ private theorem bodyInstNRB_asmC_sound {G : Graph} {O : Oracle} {P PW : Program}
     (hφ' : substSmt (Inox.bindParams (ptys D s.params) us)
         (tr D S s.params (.Forall (psP.map fun p => .Param p.1 p.2) qA)) =
       substSmt (Inox.bindParams (ptys D s.params) us) (tr D S s.params (.Forall qps q)))
-    (hF : asmC G O P (Env.Env (bind_types [] [] []) bs0) (psP.map fun p => .Param p.1 p.2) qA =
+    (hF : asmC G O P lvl (Env.Env (bind_types [] [] []) bs0) (psP.map fun p => .Param p.1 p.2) qA =
       some true) :
     __smtx_model_eval M ψ = SmtValue.Boolean true := by
   let σ := Inox.bindParams (ptys D s.params) us
@@ -1751,7 +1751,7 @@ private theorem bodyInstNRB_asmC_sound {G : Graph} {O : Oracle} {P PW : Program}
     wf_bounds hw' (typedAll_usortDom_congr hDom ksP wsQ hTA)
   have hc'' : ∀ k, CallsOk G O P D S k M'' := fun k => callsOk_bounds hB (hc' k) wsQ
   have hev_m := ev hO hty hS (ProgTy.data hP) (call_ty' hO hty hS hP m) hqA
-  have hbools : ∀ v : Value, finstanceA (asmC G O P) G O P m envCap psA vsQ qA = Result.Ok v →
+  have hbools : ∀ v : Value, finstanceA (asmC G O P lvl) G O P lvl m envCap psA vsQ qA = Result.Ok v →
       ∃ c : Bool, v = .BoolV c := by
     intro v hv
     simp only [finstanceA, psA, param_ids_map_param] at hv
@@ -2017,12 +2017,12 @@ theorem holds_bodyInstNI {G : Graph} {O : Oracle} {P PW : Program} {D : List Dat
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, fevalA (asmC G O P) G O P n env q = Result.Ok v)
+      ∃ n v, fevalA (asmC G O P lvl) G O P lvl n env q = Result.Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     {M : SmtModel} (hM : Intended G O P D S Γ env r M)
     {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums) (hsat : Inox.Satisfies M assums)
     {t : Term} (h : bodyInstNI r Rf typed t = true) :
@@ -2050,19 +2050,19 @@ theorem no_agreeing_model_of_rulesIT_bodyN {G : Graph} {O : Oracle} {P : Program
     (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
     (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, fevalA (asmC G O P) G O P n env q = Result.Ok v)
+      ∃ n v, fevalA (asmC G O P lvl) G O P lvl n env q = Result.Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Inox.Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : WitsV G O P D S Γ env r)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧
-      ∃ n v, fevalA (asmC G O P) G O P n env q = Result.Ok v)
+      ∃ n v, fevalA (asmC G O P lvl) G O P lvl n env q = Result.Ok v)
     {Rr : List ResultRef} (hRr : RrOk G O P D S Rr) (hNA : Rr ≠ [] → NoApp S)
     {typed : Bool} (htys : typed = true → env_types env = [])
     (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →

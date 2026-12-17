@@ -891,9 +891,9 @@ theorem appCongr_classes (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hR
   obtain ⟨hks, hkk⟩ := hK g ks k hg
   have hw : Same w1 w2 := (hF.classes _ _ hj _ _ hB1).1 hB2
   have hv : Sames vs1 vs2 := vks_inj hF hvs1 hks hvs2 (hB g ks k hg vs1 vs2 hd1 hd2) hvk1 hvk2
-  have m1 : fapply noGraph O Ps (max fuel1 fuel2) w1 vs1 = .Ok r1 :=
+  have m1 : fapply noGraph O Ps lvl (max fuel1 fuel2) w1 vs1 = .Ok r1 :=
     (Inox.FMono.fapply_mono_all hO (Int.le_max_left _ _) w1 vs1).ok hr1
-  have m2 : fapply noGraph O Ps (max fuel1 fuel2) w2 vs2 = .Ok r2 :=
+  have m2 : fapply noGraph O Ps lvl (max fuel1 fuel2) w2 vs2 = .Ok r2 :=
     (Inox.FMono.fapply_mono_all hO (Int.le_max_right _ _) w2 vs2).ok hr2
   replace m1 := Inox.Truth.fapply_sound_guarded hO hTW m1
   replace m2 := Inox.Truth.fapply_sound_guarded hO hTW m2
@@ -1155,7 +1155,7 @@ theorem hApp_classes {G : Graph} (hO : O.Sound) (hR : O.Respects) (hTW : O.Typin
       ∀ vs vs', Has S.kinds (TypedCd O Ps env Tg) (.tuple ks) (.TupleV vs) →
         (∃ As U, Tg g = some (.FunctionType As U) ∧ O.have_types Ps lvl env vs As = true) →
         VKs S.ctors classCodes ks vs vs' →
-        ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r →
+        ∀ fuel r, fapply noGraph O Ps lvl fuel w vs = .Ok r →
           Has S.kinds (TypedCd O Ps env Tg) k r ∧ ∃ r', VK S.ctors classCodes k r r' ∧
             ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r' :=
   intended_hApp_dom hG (appTyped_dom hO hF hA hTW hD hKT)

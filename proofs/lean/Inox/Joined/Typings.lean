@@ -29,9 +29,9 @@ open Inox.Encoded (IsPrim)
 /-- A predicate on `y`, where `s` is the value of `y`, evaluates as the predicate at `s`. -/
 theorem feval_substVar {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q Q' : Program}
     {fuel : Int} {env : Env}
-    {s : Expr} {w : Value} (hs : fevalA A G O Q fuel env s = .Ok w) {y : Id} {p : Expr}
+    {s : Expr} {w : Value} (hs : fevalA A G O Q lvl fuel env s = .Ok w) {y : Id} {p : Expr}
     (h : Inox.Typing.PureExpr y p) (t : List TypeBinding) (vs : List Binding) :
-    fevalA A G O Q fuel env (substVar y s p) = eval O Q' (.Guarded lvl) fuel (.Env t (.Binding y w :: vs)) p := by
+    fevalA A G O Q lvl fuel env (substVar y s p) = eval O Q' (.Guarded lvl) fuel (.Env t (.Binding y w :: vs)) p := by
   induction h with
   | var => simp [substVar, hs, eval, env_vars, lookup_var]
   | int n => simp [substVar, fevalA, eval]
@@ -89,9 +89,9 @@ def IsK : Bool → Value → Prop
 /-- A predicate on `y` of a kind, where `s` evaluates to a value of the kind of `y`, evaluates to
 a value of its kind. -/
 theorem pkind_eval {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Program} {fuel : Int} {env : Env}
-    {s : Expr} {w : Value} {kb : Bool} (hs : fevalA A G O Q fuel env s = .Ok w) (hw : IsK kb w)
+    {s : Expr} {w : Value} {kb : Bool} (hs : fevalA A G O Q lvl fuel env s = .Ok w) (hw : IsK kb w)
     {y : Id} {p : Expr} (h : Inox.Typing.PureExpr y p) :
-    ∀ κ, pkind kb y p = some κ → ∃ w', fevalA A G O Q fuel env (substVar y s p) = .Ok w' ∧ IsK κ w' := by
+    ∀ κ, pkind kb y p = some κ → ∃ w', fevalA A G O Q lvl fuel env (substVar y s p) = .Ok w' ∧ IsK κ w' := by
   induction h with
   | var => intro κ hk; simp [pkind] at hk; subst hk
            exact ⟨w, by simp [substVar, hs], hw⟩
@@ -307,7 +307,7 @@ def FieldG (O : Oracle) (Ps Q : Program) (M : List (Id × List Ty × Id)) (A : L
   (∃ y B q, U = .RefinementType y B q ∧ intOrBool B = true ∧ Inox.Input.pureExprCheck y q = true ∧
     fieldPair (progFuns Ps) M B T' = true ∧ ∃ fuel, eval O Ps (.Guarded lvl) fuel (.Env [] [.Binding y w]) q = .Ok (.BoolV true)) ∨
   (∃ g s', typFnOf A U = some (g, s') ∧ T' = .ADTType s' [] ∧
-    ∃ fuel tenv, fcallA As G O Q fuel g [] tenv [w] = .Ok (.BoolV true))
+    ∃ fuel tenv, fcallA As G O Q lvl fuel g [] tenv [w] = .Ok (.BoolV true))
 
 /-- `FieldG` of each field. -/
 def FieldsG (O : Oracle) (Ps Q : Program) (M : List (Id × List Ty × Id)) (A : List (Ty × Id × Id))
@@ -341,7 +341,7 @@ theorem feval_sel {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int}
     {w : Value} (hp : lookup_var (env_vars env) p = .Ok (.ADTV c' tps (vpre ++ w :: vrest)))
     (hc : lookup_ctor (Inox.Simplified.ctorsOf Q) c' = .Ok (.Constructor c' s2 (pre ++ .Param f' T' :: rest)))
     (hpre : pre.length = vpre.length) (hn : f' ∉ paramNames pre) :
-    fevalA As G O Q fuel env (.ADTSelector (.Variable p) f') = .Ok w := by
+    fevalA As G O Q lvl fuel env (.ADTSelector (.Variable p) f') = .Ok w := by
   cases Q with
   | Program fns cs ss is eqs ft =>
   simp only [Inox.Simplified.ctorsOf] at hc
@@ -357,7 +357,7 @@ theorem guards_sem {As : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Ps Q : Pr
       lookup_ctor (Inox.Simplified.ctorsOf Q) c' = .Ok (.Constructor c' s2 (pre ++ fs')) →
       pre.length = vpre.length → (paramNames (pre ++ fs')).Nodup →
       guardsOk (progFuns Ps) A M p fs fs' cs = true →
-      (∀ e ∈ cs, fevalA As G O Q fuel env e = .Ok (.BoolV true)) →
+      (∀ e ∈ cs, fevalA As G O Q lvl fuel env e = .Ok (.BoolV true)) →
       fs'.length = vs.length →
       FieldsG O Ps Q M A As G fs fs' vs
   | [], [], _, _, [], _, _, _, _, _, _, _, _ => trivial
@@ -366,7 +366,7 @@ theorem guards_sem {As : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Ps Q : Pr
     obtain ⟨hnf, hn'⟩ := nodup_tail_names hn
     have hsel := feval_sel (As := As) (G := G) (O := O) (fuel := fuel) hp hc hpre hnf
     have hrec := fun cs' (h' : guardsOk (progFuns Ps) A M p fs fs' cs' = true)
-        (hcs' : ∀ e ∈ cs', fevalA As G O Q fuel env e = .Ok (.BoolV true)) =>
+        (hcs' : ∀ e ∈ cs', fevalA As G O Q lvl fuel env e = .Ok (.BoolV true)) =>
       guards_sem hO (Ps := Ps) fs fs' (pre ++ [.Param f' T']) (vpre ++ [w]) ws cs'
         (by simpa using hp) (by simpa using hc) (by simp [hpre]) hn' h' hcs' (by simpa using hl)
     simp only [guardsOk] at h
@@ -406,8 +406,8 @@ theorem guards_sem {As : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Ps Q : Pr
   | .Param _ _ :: _, .Param _ _ :: _, _, _, [], _, _, _, _, _, _, _, hl => by simp at hl
 
 theorem feval_boolA_true {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int}
-    {env : Env} {e : Expr} (h : feval_boolA As G O Q fuel env e = .Ok true) :
-    fevalA As G O Q fuel env e = .Ok (.BoolV true) := by
+    {env : Env} {e : Expr} (h : feval_boolA As G O Q lvl fuel env e = .Ok true) :
+    fevalA As G O Q lvl fuel env e = .Ok (.BoolV true) := by
   unfold feval_boolA at h
   split at h
   · next v hv => cases v <;> simp at h; subst h; exact hv
@@ -416,8 +416,8 @@ theorem feval_boolA_true {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel
 
 /-- Each conjunct of a conjunction that evaluates to `true` does. -/
 theorem andG_true {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env} :
-    ∀ {es : List Expr}, feval_andA As G O Q fuel env es = .Ok (.BoolV true) →
-      ∀ e ∈ es, fevalA As G O Q fuel env e = .Ok (.BoolV true)
+    ∀ {es : List Expr}, feval_andA As G O Q lvl fuel env es = .Ok (.BoolV true) →
+      ∀ e ∈ es, fevalA As G O Q lvl fuel env e = .Ok (.BoolV true)
   | [], _, _, he => by simp at he
   | e :: es, h, e', he => by
     unfold feval_andA at h
@@ -435,8 +435,8 @@ theorem andG_true {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int}
 
 /-- Each conjunct of a branch that evaluates to `true` does. -/
 theorem conjsG_true {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env}
-    {g : Expr} (h : fevalA As G O Q fuel env g = .Ok (.BoolV true)) :
-    ∀ e ∈ conjsOf g, fevalA As G O Q fuel env e = .Ok (.BoolV true) := by
+    {g : Expr} (h : fevalA As G O Q lvl fuel env g = .Ok (.BoolV true)) :
+    ∀ e ∈ conjsOf g, fevalA As G O Q lvl fuel env e = .Ok (.BoolV true) := by
   cases g with
   | And es =>
     simp only [conjsOf]
@@ -451,12 +451,12 @@ theorem branches_sem {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : I
     {σ : List (Id × Ty)} {tps : List Ty} {vs : List Value}
     (hp : lookup_var (env_vars env) p = .Ok (.ADTV c' tps vs)) :
     ∀ (cs : List Constructor) (e : Expr), branchesOk F A M L Q p σ cs e = true →
-      fevalA As G O Q fuel env e = .Ok (.BoolV true) →
+      fevalA As G O Q lvl fuel env e = .Ok (.BoolV true) →
       (cs.filterMap fun | .Constructor c _ _ => L.κ.lookup c).Nodup →
       ∀ c s fs, Constructor.Constructor c s fs ∈ cs → L.κ.lookup c = some c' →
       ∃ s2 fs', lookup_ctor (Inox.Simplified.ctorsOf Q) c' = .Ok (.Constructor c' s2 fs') ∧
         ∃ gs, guardsOk F A M p (Inox.Simplified.substParams σ fs) fs' gs = true ∧
-          ∀ e ∈ gs, fevalA As G O Q fuel env e = .Ok (.BoolV true)
+          ∀ e ∈ gs, fevalA As G O Q lvl fuel env e = .Ok (.BoolV true)
   | [], _, _, _, _, _, _, _, hm, _ => by simp at hm
   | .Constructor c1 s1 fs1 :: cs, e, h, he, hnd, c, s, fs, hm, hk => by
     simp only [List.filterMap_cons] at hnd
@@ -520,16 +520,16 @@ theorem typFnOf_mem {A : List (Ty × Id × Id)} {U : Ty} {g s' : Id}
 
 /-- `e` evaluates to a Boolean, the same with all fuel from some on. -/
 def Tot (As : Asm) (G : Graph) (O : Oracle) (Q : Program) (env : Env) (e : Expr) : Prop :=
-  ∃ b f0, ∀ f, f0 ≤ f → fevalA As G O Q f env e = .Ok (.BoolV b)
+  ∃ b f0, ∀ f, f0 ≤ f → fevalA As G O Q lvl f env e = .Ok (.BoolV b)
 
 theorem tot_of {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {env : Env} {e : Expr}
-    (hO : O.Sound) {f0 : Int} {b : Bool} (h : fevalA As G O Q f0 env e = .Ok (.BoolV b)) :
+    (hO : O.Sound) {f0 : Int} {b : Bool} (h : fevalA As G O Q lvl f0 env e = .Ok (.BoolV b)) :
     Tot As G O Q env e :=
   ⟨b, f0, fun _ hf => (Inox.FMono.feval_mono_all hO hf e env).ok h⟩
 
 theorem andA_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {env : Env} :
     ∀ {es : List Expr}, (∀ e ∈ es, Tot As G O Q env e) →
-      ∃ b f0, ∀ f, f0 ≤ f → feval_andA As G O Q f env es = .Ok (.BoolV b)
+      ∃ b f0, ∀ f, f0 ≤ f → feval_andA As G O Q lvl f env es = .Ok (.BoolV b)
   | [], _ => ⟨true, 0, fun f _ => by rw [feval_andA]⟩
   | e :: es, h => by
     obtain ⟨b, f0, he⟩ := h e (List.Mem.head _)
@@ -563,7 +563,7 @@ theorem guards_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O.S
       guardsOk F A M p fs fs' cs = true →
       O.params_have_types Q lvl E vs fs' = true →
       (∀ w ∈ vs, ∀ U g s'' E', (U, g, s'') ∈ A → O.has_type Q lvl E' w (.ADTType s'' []) = true →
-        ∃ b f0, ∀ f, f0 ≤ f → fcallA As G O Q f g [] (env_types env) [w] = .Ok (.BoolV b)) →
+        ∃ b f0, ∀ f, f0 ≤ f → fcallA As G O Q lvl f g [] (env_types env) [w] = .Ok (.BoolV b)) →
       ∀ e ∈ cs, Tot As G O Q env e
   | [], [], _, _, _, cs, _, _, _, _, _, h, _, _ => by
     simp only [guardsOk, List.isEmpty_iff] at h
@@ -572,7 +572,7 @@ theorem guards_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O.S
   | .Param x U :: fs, .Param f' T' :: fs', pre, vpre, w :: ws, cs, E, hp, hc, hpre, hn, h, ht,
       hih => by
     obtain ⟨hnf, hn'⟩ := nodup_tail_names hn
-    have hsel : ∀ fuel, fevalA As G O Q fuel env (.ADTSelector (.Variable p) f') = .Ok w :=
+    have hsel : ∀ fuel, fevalA As G O Q lvl fuel env (.ADTSelector (.Variable p) f') = .Ok w :=
       fun fuel => feval_sel hp hc hpre hnf
     (rw [(hTQ.so hO).params_have_types] at ht <;> try twf)
     simp only [Bool.and_eq_true] at ht
@@ -638,7 +638,7 @@ theorem branches_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O
     (hl : lookup_ctor (Inox.Simplified.ctorsOf Q) cv = .Ok (.Constructor cv sv fsv))
     (hn : (paramNames fsv).Nodup) (ht : O.params_have_types Q lvl E vs fsv = true)
     (hih : ∀ w ∈ vs, ∀ U g s'' E', (U, g, s'') ∈ A → O.has_type Q lvl E' w (.ADTType s'' []) = true →
-      ∃ b f0, ∀ f, f0 ≤ f → fcallA As G O Q f g [] (env_types env) [w] = .Ok (.BoolV b)) :
+      ∃ b f0, ∀ f, f0 ≤ f → fcallA As G O Q lvl f g [] (env_types env) [w] = .Ok (.BoolV b)) :
     ∀ (cs : List Constructor) (e : Expr), branchesOk F A M L Q p σ cs e = true →
       Tot As G O Q env e
   | [], e, h => by
@@ -692,7 +692,7 @@ theorem typing_total {As : Asm} {G : Graph} {O : Oracle} {R : InputRead} {L : Li
     (hG : ∀ T g s', (T, g, s') ∈ A → G g = none) :
     ∀ n v, sizeOf v < n → ∀ U g s' E tenv, (U, g, s') ∈ A →
       O.has_type Q lvl E v (.ADTType s' []) = true →
-      ∃ b f0, ∀ f, f0 ≤ f → fcallA As G O Q f g [] tenv [v] = .Ok (.BoolV b)
+      ∃ b f0, ∀ f, f0 ≤ f → fcallA As G O Q lvl f g [] tenv [v] = .Ok (.BoolV b)
   | 0, _, h, _, _, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
   | n + 1, v, hsz, U, g, s', E, tenv, hm, h => by
     have hc := List.all_eq_true.mp hA _ hm
@@ -788,7 +788,7 @@ def UpIHG (O : Oracle) (R : InputRead) (L : Link) (A : List (Ty × Id × Id)) (A
     (G : Graph) (C : Codes) (Cd : Id → Value → Prop) (Q : Program) (n : Nat) : Prop :=
   ∀ v, sizeOf v < n → ∀ s Ts g s' E E' args, (.ADTType s Ts, g, s') ∈ A →
     O.resolve_all (env_types E) args = Ts → O.has_type Q lvl E' v (.ADTType s' []) = true →
-    (∃ fuel tenv, fcallA As G O Q fuel g [] tenv [v] = .Ok (.BoolV true)) →
+    (∃ fuel tenv, fcallA As G O Q lvl fuel g [] tenv [v] = .Ok (.BoolV true)) →
       O.has_type R.program lvl E (upV L (L.targs R) v) (.ADTType s args) = true ∧
       VR (fun c => L.κ.lookup c) C (upV L (L.targs R) v) v ∧
       Has (L.sig R).kinds Cd (fieldKindOfTy (.ADTType s args)) (upV L (L.targs R) v)

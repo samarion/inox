@@ -25,7 +25,7 @@ section Input
 variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {lvl : Int}
 
 theorem ftruth_all_mem {n : Int} {env : Env} : ∀ {es : List Expr},
-    ftruth_allA A G O P n env es = .Ok true → ∀ e ∈ es, ftruthA A G O P n env e = .Ok true
+    ftruth_allA A G O P lvl n env es = .Ok true → ∀ e ∈ es, ftruthA A G O P lvl n env e = .Ok true
   | [], _, e, he => by cases he
   | e :: es, h, e', he' => by
     rw [ftruth_allA] at h
@@ -42,7 +42,7 @@ theorem ftruth_all_mem {n : Int} {env : Env} : ∀ {es : List Expr},
     · cases h
 
 theorem feval_list_bools {n : Int} {env : Env} :
-    ∀ cs : List Bool, feval_listA A G O P n env (cs.map .BooleanLiteral) = .Ok (cs.map .BoolV)
+    ∀ cs : List Bool, feval_listA A G O P lvl n env (cs.map .BooleanLiteral) = .Ok (cs.map .BoolV)
   | [] => by simp only [List.map_nil]; rw [feval_listA.eq_def]
   | c :: cs => by
     rw [List.map_cons, feval_listA.eq_def]
@@ -50,8 +50,8 @@ theorem feval_list_bools {n : Int} {env : Env} :
 
 /-- The applications that `appsE` collects have values where the expression has one. -/
 theorem appsE_ok {n : Int} {env : Env} (e : Expr) : ∀ (v : Value),
-    fevalA A G O P n env e = .Ok v → ∀ p ∈ appsE e, ∃ f r,
-      lookup_var (env_vars env) p.1 = .Ok f ∧ fapplyA A G O P n f (p.2.map .BoolV) = .Ok r := by
+    fevalA A G O P lvl n env e = .Ok v → ∀ p ∈ appsE e, ∃ f r,
+      lookup_var (env_vars env) p.1 = .Ok f ∧ fapplyA A G O P lvl n f (p.2.map .BoolV) = .Ok r := by
   induction e using appsE.induct with
   | case1 a b iha ihb =>
     intro v h p hp
@@ -91,7 +91,7 @@ theorem appsE_ok {n : Int} {env : Env} (e : Expr) : ∀ (v : Value),
     all_goals first | exact h1 | exact h2 | skip
 
 theorem feval_and_inv {n : Int} {env : Env} : ∀ {es : List Expr},
-    feval_andA A G O P n env es = .Ok (.BoolV true) → ∀ e ∈ es, fevalA A G O P n env e = .Ok (.BoolV true)
+    feval_andA A G O P lvl n env es = .Ok (.BoolV true) → ∀ e ∈ es, fevalA A G O P lvl n env e = .Ok (.BoolV true)
   | [], _, e, he => by cases he
   | e0 :: es, h, e, he => by
     rw [feval_andA] at h
@@ -134,7 +134,7 @@ theorem boolApps_eq (e : Expr) : Inox.Bridge.boolApps e = appsE e := by
 `QH` or in that of the evaluator, have values. -/
 theorem qh_apps {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {n : Int} {env : Env} {e : Expr}
     (h : QH G O P D S n Γ env e) : ∀ p ∈ appsE e, ∃ f r,
-      lookup_var (env_vars env) p.1 = .Ok f ∧ fapply G O P n f (p.2.map .BoolV) = .Ok r := by
+      lookup_var (env_vars env) p.1 = .Ok f ∧ fapply G O P lvl n f (p.2.map .BoolV) = .Ok r := by
   intro p hp
   cases h with
   | fnEq _ ha hb _ =>
@@ -146,12 +146,12 @@ theorem qh_apps {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {n : Int} 
   | _ => simp [appsE] at hp
 
 theorem query_apps {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {n : Int} {env : Env}
-    {q : Expr} (h : feval G O P n env q = .Ok (.BoolV true) ∨ QH G O P D S n Γ env q) :
+    {q : Expr} (h : feval G O P lvl n env q = .Ok (.BoolV true) ∨ QH G O P D S n Γ env q) :
     ∀ p ∈ Inox.Bridge.boolAppsT q, ∃ f r,
-      lookup_var (env_vars env) p.1 = .Ok f ∧ fapply G O P n f (p.2.map .BoolV) = .Ok r := by
+      lookup_var (env_vars env) p.1 = .Ok f ∧ fapply G O P lvl n f (p.2.map .BoolV) = .Ok r := by
   intro p hp
-  have hb : feval G O P n env q = .Ok (.BoolV true) →
-      ∃ f r, lookup_var (env_vars env) p.1 = .Ok f ∧ fapply G O P n f (p.2.map .BoolV) = .Ok r := by
+  have hb : feval G O P lvl n env q = .Ok (.BoolV true) →
+      ∃ f r, lookup_var (env_vars env) p.1 = .Ok f ∧ fapply G O P lvl n f (p.2.map .BoolV) = .Ok r := by
     intro hq
     cases q with
     | And es =>
@@ -178,8 +178,8 @@ theorem query_apps {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {n : In
 
 /-- The applications that `appsT` collects have values where the expression holds. -/
 theorem appsT_ok {n : Int} {env : Env} (e : Expr) :
-    ftruthA A G O P n env e = .Ok true → ∀ p ∈ appsT e, ∃ f m r,
-      lookup_var (env_vars env) p.1 = .Ok f ∧ fapplyA A G O P m f (p.2.map .BoolV) = .Ok r := by
+    ftruthA A G O P lvl n env e = .Ok true → ∀ p ∈ appsT e, ∃ f m r,
+      lookup_var (env_vars env) p.1 = .Ok f ∧ fapplyA A G O P lvl m f (p.2.map .BoolV) = .Ok r := by
   induction e using appsT.induct with
   | case1 es ih =>
     intro h p hp
@@ -209,7 +209,7 @@ theorem appsT_ok {n : Int} {env : Env} (e : Expr) :
 /-- The pairs that `neqT` collects are of function values that aren't extensionally equal, where
 the expression holds. -/
 theorem neqT_ok {n : Int} {env : Env} (e : Expr) :
-    ftruthA A G O P n env e = .Ok true → ∀ p ∈ neqT e, ∃ f g,
+    ftruthA A G O P lvl n env e = .Ok true → ∀ p ∈ neqT e, ∃ f g,
       lookup_var (env_vars env) p.1 = .Ok f ∧ lookup_var (env_vars env) p.2 = .Ok g ∧
       O.ext_equal P lvl f g = false := by
   induction e using neqT.induct with
@@ -254,19 +254,19 @@ theorem neqT_ok {n : Int} {env : Env} (e : Expr) :
 theorem feval_witNe {m : Int} {env : Env} {a b : Id} {ws : List Id} {fa fb ra rb : Value}
     {vs : List Value} {c : Bool}
     (ha : lookup_var (env_vars env) a = .Ok fa) (hb : lookup_var (env_vars env) b = .Ok fb)
-    (hws : feval_listA A G O P m env (ws.map .Variable) = .Ok vs)
-    (hra : fapplyA A G O P m fa vs = .Ok ra) (hrb : fapplyA A G O P m fb vs = .Ok rb)
+    (hws : feval_listA A G O P lvl m env (ws.map .Variable) = .Ok vs)
+    (hra : fapplyA A G O P lvl m fa vs = .Ok ra) (hrb : fapplyA A G O P lvl m fb vs = .Ok rb)
     (hv : O.value_eq P m ra rb = .Ok c) :
-    fevalA A G O P m env (witNe a b ws) = .Ok (.BoolV (!c)) := by
+    fevalA A G O P lvl m env (witNe a b ws) = .Ok (.BoolV (!c)) := by
   simp only [witNe, fevalA, feval_boolA, ha, hb, hws, hra, hrb, hv]
 
 /-- Where `¬(a(ws) = b(ws))` has a value, the applications have values. -/
 theorem feval_witNe_inv {m : Int} {env : Env} {a b : Id} {ws : List Id} {v : Value}
-    (h : fevalA A G O P m env (witNe a b ws) = .Ok v) :
+    (h : fevalA A G O P lvl m env (witNe a b ws) = .Ok v) :
     ∃ fa fb vs ra rb, lookup_var (env_vars env) a = .Ok fa ∧
       lookup_var (env_vars env) b = .Ok fb ∧
-      feval_listA A G O P m env (ws.map .Variable) = .Ok vs ∧
-      fapplyA A G O P m fa vs = .Ok ra ∧ fapplyA A G O P m fb vs = .Ok rb := by
+      feval_listA A G O P lvl m env (ws.map .Variable) = .Ok vs ∧
+      fapplyA A G O P lvl m fa vs = .Ok ra ∧ fapplyA A G O P lvl m fb vs = .Ok rb := by
   simp only [witNe, fevalA, feval_boolA] at h
   split at h
   · next c hc =>
@@ -320,12 +320,12 @@ theorem differ_at (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) (hTW : O.T
     {U : Ty} (hrf : ∀ vs, O.have_types P lvl noEnv vs Ts = true → ∀ a, Has O P vf vs a → RT U a)
     (hrg : ∀ vs, O.have_types P lvl noEnv vs Ts = true → ∀ a, Has O P vg vs a → RT U a)
     (htf : ∀ cs : List Bool, cs.length = Ts.length → ∃ m r,
-      fapply noGraph O P m vf (cs.map .BoolV) = .Ok r)
+      fapply noGraph O P lvl m vf (cs.map .BoolV) = .Ok r)
     (htg : ∀ cs : List Bool, cs.length = Ts.length → ∃ m r,
-      fapply noGraph O P m vg (cs.map .BoolV) = .Ok r) :
+      fapply noGraph O P lvl m vg (cs.map .BoolV) = .Ok r) :
     ∃ cs : List Bool, cs.length = Ts.length ∧ ∃ m ra rb,
-      fapply noGraph O P m vf (cs.map .BoolV) = .Ok ra ∧
-      fapply noGraph O P m vg (cs.map .BoolV) = .Ok rb ∧ O.value_eq P m ra rb = .Ok false := by
+      fapply noGraph O P lvl m vf (cs.map .BoolV) = .Ok ra ∧
+      fapply noGraph O P lvl m vg (cs.map .BoolV) = .Ok rb ∧ O.value_eq P m ra rb = .Ok false := by
   obtain ⟨hib, hpf, hbf⟩ := hvf
   have hpg := hvg.2.1
   cases vf <;> simp only [ptypes, reduceCtorEq] at hpf
@@ -367,15 +367,15 @@ theorem differ_at (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) (hTW : O.T
 evaluates to them. -/
 theorem feval_list_vars {m : Int} {env : Env} : ∀ {ws : List Id} {cs : List Bool},
     List.Forall₂ (fun w c => lookup_var (env_vars env) w = .Ok (.BoolV c)) ws cs →
-    feval_listA A G O P m env (ws.map .Variable) = .Ok (cs.map .BoolV)
+    feval_listA A G O P lvl m env (ws.map .Variable) = .Ok (cs.map .BoolV)
   | [], [], .nil => by simp only [List.map_nil]; rw [feval_listA.eq_def]
   | w :: ws, c :: cs, .cons h hs => by
     rw [List.map_cons, feval_listA.eq_def]
     simp only [fevalA, h, feval_list_vars hs, List.map_cons]
 
 theorem feval_equals_inv {m : Int} {env : Env} {a b : Expr} {v : Value}
-    (h : fevalA A G O P m env (.Equals a b) = .Ok v) :
-    ∃ x y, fevalA A G O P m env a = .Ok x ∧ fevalA A G O P m env b = .Ok y ∧
+    (h : fevalA A G O P lvl m env (.Equals a b) = .Ok v) :
+    ∃ x y, fevalA A G O P lvl m env a = .Ok x ∧ fevalA A G O P lvl m env b = .Ok y ∧
       O.value_eq P m x y = .Ok (match v with | .BoolV c => c | _ => false) ∧ ∃ c, v = .BoolV c := by
   rw [fevalA] at h
   split at h
@@ -391,7 +391,7 @@ theorem feval_equals_inv {m : Int} {env : Env} {a b : Expr} {v : Value}
   all_goals cases h
 
 theorem feval_list_vars_inv {m : Int} {env : Env} : ∀ {ws : List Id} {vs : List Value},
-    feval_listA A G O P m env (ws.map .Variable) = .Ok vs →
+    feval_listA A G O P lvl m env (ws.map .Variable) = .Ok vs →
     List.Forall₂ (fun w v => lookup_var (env_vars env) w = .Ok v) ws vs
   | [], vs, h => by
     simp only [List.map_nil] at h; rw [feval_listA.eq_def] at h; cases h; exact .nil
@@ -449,7 +449,7 @@ open Classical in
 bound to `ws`. -/
 noncomputable def witArgs (O : Oracle) (P : Program) (bs : List Binding) (f g : Id)
     (ws : List Id) : List Bool :=
-  if h : ∃ cs : List Bool, cs.length = ws.length ∧ ∃ m, fevalA (asmC noGraph O P) noGraph O P m
+  if h : ∃ cs : List Bool, cs.length = ws.length ∧ ∃ m, fevalA (asmC noGraph O P lvl) noGraph O P lvl m
       (.Env [] (witBinds ws cs ++ bs)) (witNe f g ws) = .Ok (.BoolV true) then h.choose
   else ws.map fun _ => false
 
@@ -461,9 +461,9 @@ theorem witArgs_length (O : Oracle) (P : Program) (bs : List Binding) (f g : Id)
   · simp
 
 theorem witArgs_spec {O : Oracle} {P : Program} {bs : List Binding} {f g : Id} {ws : List Id}
-    (h : ∃ cs : List Bool, cs.length = ws.length ∧ ∃ m, fevalA (asmC noGraph O P) noGraph O P m
+    (h : ∃ cs : List Bool, cs.length = ws.length ∧ ∃ m, fevalA (asmC noGraph O P lvl) noGraph O P lvl m
       (.Env [] (witBinds ws cs ++ bs)) (witNe f g ws) = .Ok (.BoolV true)) :
-    ∃ m, fevalA (asmC noGraph O P) noGraph O P m
+    ∃ m, fevalA (asmC noGraph O P lvl) noGraph O P lvl m
       (.Env [] (witBinds ws (witArgs O P bs f g ws) ++ bs)) (witNe f g ws) = .Ok (.BoolV true) := by
   unfold witArgs
   rw [dif_pos h]
@@ -728,7 +728,7 @@ theorem ofTys_bools {cs0 : List Constructor} {ss : List ADTSort} : ∀ {Ts : Lis
 theorem base_of_abase {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P)
     {Ts : List Ty} (hTs : ∀ T ∈ Ts, T = .BooleanType) {v : Value} (hv : ABase O P Ts v)
     {cs : List Bool} (hl : cs.length = Ts.length) {m : Int} {r : Value}
-    (h : fapply noGraph O P m v (cs.map .BoolV) = .Ok r) : BaseV r :=
+    (h : fapply noGraph O P lvl m v (cs.map .BoolV) = .Ok r) : BaseV r :=
   hv.2.2 _ (have_types_intOrBool (cs := []) (ss := []) hO hTW (ofTys_bools hTs hl) hv.1) r
     ⟨m, Inox.Truth.fapply_sound_guarded hO hTW h⟩
 
@@ -738,17 +738,17 @@ theorem rt_of_abase {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF 
     {Ts : List Ty} (hTs : ∀ T ∈ Ts, T = .BooleanType) {v : Value} (hv : ABase O P Ts v) {U : Ty}
     (hr : ∀ vs, O.have_types P lvl noEnv vs Ts = true → ∀ a, Has O P v vs a → RT U a)
     {cs : List Bool} (hl : cs.length = Ts.length) {m : Int} {r : Value}
-    (h : fapply noGraph O P m v (cs.map .BoolV) = .Ok r) : RT U r :=
+    (h : fapply noGraph O P lvl m v (cs.map .BoolV) = .Ok r) : RT U r :=
   hr _ (have_types_intOrBool (cs := []) (ss := []) hO hTW (ofTys_bools hTs hl) hv.1) r
     ⟨m, Inox.Truth.fapply_sound_guarded hO hTW h⟩
 
 /-- The applications that the input says have values do, for every list of Booleans of the
 length that `totalIn` checks. -/
 theorem total_of {O : Oracle} {R : InputRead} {bs : List Binding}
-    (hsol : ∀ q ∈ R.query, ∃ n, ftruth noGraph O R.program n (.Env [] bs) q = .Ok true)
+    (hsol : ∀ q ∈ R.query, ∃ n, ftruth noGraph O R.program lvl n (.Env [] bs) q = .Ok true)
     {f : Id} {vf : Value} (hlf : lookup_var bs f = .Ok vf) {k : Nat} (ht : totalIn R f k = true) :
     ∀ cs : List Bool, cs.length = k → ∃ m r,
-      fapply noGraph O R.program m vf (cs.map .BoolV) = .Ok r := by
+      fapply noGraph O R.program lvl m vf (cs.map .BoolV) = .Ok r := by
   intro cs hl
   simp only [totalIn, List.all_eq_true, List.any_eq_true, List.contains_iff_mem] at ht
   obtain ⟨q, hq, hm⟩ := ht cs (hl ▸ mem_boolVecs cs)
@@ -763,7 +763,7 @@ theorem total_of {O : Oracle} {R : InputRead} {bs : List Binding}
 differ at the arguments `witArgs`: `¬(f(ws) = g(ws))` holds where `ws` are bound to them. -/
 theorem witArgs_true {O : Oracle} {R : InputRead} (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt R.program)
     (hTW : O.TypingWF R.program) {bs : List Binding}
-    (hsol : ∀ q ∈ R.query, ∃ n, ftruth noGraph O R.program n (.Env [] bs) q = .Ok true)
+    (hsol : ∀ q ∈ R.query, ∃ n, ftruth noGraph O R.program lvl n (.Env [] bs) q = .Ok true)
     {f g : Id} {ws : List Id} (hnd : ws.Nodup) (hfw : f ∉ ws) (hgw : g ∉ ws)
     {vf vg : Value} {Ts : List Ty} (hlf : lookup_var bs f = .Ok vf)
     (hlg : lookup_var bs g = .Ok vg) (hTs : ∀ T ∈ Ts, T = .BooleanType)
@@ -773,7 +773,7 @@ theorem witArgs_true {O : Oracle} {R : InputRead} (hO : O.Sound) (hEC : O.ExtCoh
     (hrg : ∀ vs, O.have_types R.program lvl noEnv vs Ts = true → ∀ a, Has O R.program vg vs a → RT U a)
     (hne : neqIn R f g = true)
     (htf : totalIn R f ws.length = true) (htg : totalIn R g ws.length = true) :
-    ∃ m, fevalA (asmC noGraph O R.program) noGraph O R.program m
+    ∃ m, fevalA (asmC noGraph O R.program lvl) noGraph O R.program lvl m
       (.Env [] (witBinds ws (witArgs O R.program bs f g ws) ++ bs)) (witNe f g ws) =
         .Ok (.BoolV true) := by
   refine witArgs_spec ?_
@@ -787,8 +787,8 @@ theorem witArgs_true {O : Oracle} {R : InputRead} (hO : O.Sound) (hEC : O.ExtCoh
   simp only [env_vars] at hx hy
   -- arguments where their values differ, in either order
   obtain ⟨cs, hl, m, ra, rb, hra, hrb, hd⟩ : ∃ cs : List Bool, cs.length = Ts.length ∧
-      ∃ m ra rb, fapply noGraph O R.program m vf (cs.map .BoolV) = .Ok ra ∧
-        fapply noGraph O R.program m vg (cs.map .BoolV) = .Ok rb ∧ ra ≠ rb := by
+      ∃ m ra rb, fapply noGraph O R.program lvl m vf (cs.map .BoolV) = .Ok ra ∧
+        fapply noGraph O R.program lvl m vg (cs.map .BoolV) = .Ok rb ∧ ra ≠ rb := by
     rcases hpe with rfl | rfl
     · rw [hlf] at hx; rw [hlg] at hy
       cases hx; cases hy

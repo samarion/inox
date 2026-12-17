@@ -558,8 +558,8 @@ theorem refChain_has_type {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {Ps 
 conjunction as value. -/
 theorem andA_eval {α : Type} {A : Asm} {G : Graph} {O : Oracle} {P : Program} {env : Env}
     {Q : α → Prop} : ∀ (L : List (α × Expr)),
-    (∀ a ∈ L, ∃ c N, (∀ f, N ≤ f → feval_boolA A G O P f env a.2 = .Ok c) ∧ (c = true → Q a.1)) →
-    ∃ c N, (∀ f, N ≤ f → feval_andA A G O P f env (L.map Prod.snd) = .Ok (.BoolV c)) ∧
+    (∀ a ∈ L, ∃ c N, (∀ f, N ≤ f → feval_boolA A G O P lvl f env a.2 = .Ok c) ∧ (c = true → Q a.1)) →
+    ∃ c N, (∀ f, N ≤ f → feval_andA A G O P lvl f env (L.map Prod.snd) = .Ok (.BoolV c)) ∧
       (c = true → ∀ a ∈ L, Q a.1)
   | [], _ => ⟨true, 0, fun f _ => by simp [feval_andA], by simp⟩
   | a :: L, h => by
@@ -583,8 +583,8 @@ theorem chainGuard_eval {α : Type} {A : Asm} {G : Graph} {O : Oracle} {P : Prog
     {Q : α → Prop} {rs : List α} {g : Expr} (hne : rs ≠ [])
     (hlen : (chainGuards rs g).length = rs.length)
     (h : ∀ a ∈ rs.zip (chainGuards rs g),
-      ∃ c N, (∀ f, N ≤ f → feval_boolA A G O P f env a.2 = .Ok c) ∧ (c = true → Q a.1)) :
-    ∃ c N, (∀ f, N ≤ f → feval_boolA A G O P f env g = .Ok c) ∧ (c = true → ∀ a ∈ rs, Q a) := by
+      ∃ c N, (∀ f, N ≤ f → feval_boolA A G O P lvl f env a.2 = .Ok c) ∧ (c = true → Q a.1)) :
+    ∃ c N, (∀ f, N ≤ f → feval_boolA A G O P lvl f env g = .Ok c) ∧ (c = true → ∀ a ∈ rs, Q a) := by
   by_cases h1 : rs.length = 1
   · obtain ⟨r, rfl⟩ := List.length_eq_one_iff.1 h1
     have hg : chainGuards [r] g = [g] := by simp [chainGuards]
@@ -609,9 +609,9 @@ theorem chainGuard_eval {α : Type} {A : Asm} {G : Graph} {O : Oracle} {P : Prog
 hold. -/
 theorem forall_true {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
     {env : Env} {ps : List Param} {body : Expr}
-    (h : ftruth G O P fuel env (.Forall ps body) = .Ok true) :
+    (h : ftruth G O P lvl fuel env (.Forall ps body) = .Ok true) :
     ∀ vs, O.params_have_types P lvl (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true →
-      ∃ m, ftinstance G O P m env ps vs body = .Ok true := by
+      ∃ m, ftinstance G O P lvl m env ps vs body = .Ok true := by
   rw [Inox.FMono.ftruth_forall] at h
   exact fun vs hvs => (Inox.FLocal.asmC_true_iff hO).1 h vs fun _ => hvs
 
@@ -621,8 +621,8 @@ theorem forall_of_all {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
     {env : Env} {ps : List Param} {body : Expr}
     (hw : ∀ vs, O.WFC (.params_have_types P lvl (capture env (.Forall ps (.BooleanLiteral true))) vs ps))
     (h : ∀ vs, O.params_have_types P lvl (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true →
-      ∃ m, ftinstance G O P m env ps vs body = .Ok true) (fuel : Int) :
-    ftruth G O P fuel env (.Forall ps body) = .Ok true :=
+      ∃ m, ftinstance G O P lvl m env ps vs body = .Ok true) (fuel : Int) :
+    ftruth G O P lvl fuel env (.Forall ps body) = .Ok true :=
   (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).2
     ((Inox.FLocal.asmC_true_iff hO).2 fun vs hvs => h vs (hvs (hw vs)))
 
@@ -633,10 +633,10 @@ theorem forall_two_valued {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
     {env : Env} {ps : List Param} {body : Expr}
     (hw : ∀ vs, O.WFC (.params_have_types P lvl (capture env (.Forall ps (.BooleanLiteral true))) vs ps))
     (h : ∀ vs, O.params_have_types P lvl (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true →
-      ∃ m r, ftinstance G O P m env ps vs body = .Ok r) (fuel : Int) :
-    ∃ r, ftruth G O P fuel env (.Forall ps body) = .Ok r := by
+      ∃ m r, ftinstance G O P lvl m env ps vs body = .Ok r) (fuel : Int) :
+    ∃ r, ftruth G O P lvl fuel env (.Forall ps body) = .Ok r := by
   by_cases hall : ∀ vs, O.params_have_types P lvl (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true →
-      ∃ m, ftinstance G O P m env ps vs body = .Ok true
+      ∃ m, ftinstance G O P lvl m env ps vs body = .Ok true
   · exact ⟨true, forall_of_all hO hw hall fuel⟩
   · simp only [not_forall] at hall
     obtain ⟨vs, hvs, hn⟩ := hall
@@ -718,7 +718,7 @@ theorem wf_params_qd {O : Oracle} (hO : O.Sound) {P : Program} {qd : Id → Bool
     exact wf_params_cons (hO.det_answer hw) fun _ => wf_params_qd hO hQW ps _ vs h.2
 
 theorem feval_implies_bool {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
-    {a b : Expr} {v : Value} (h : feval G O P fuel env (.Implies a b) = .Ok v) :
+    {a b : Expr} {v : Value} (h : feval G O P lvl fuel env (.Implies a b) = .Ok v) :
     ∃ c, v = .BoolV c := by
   simp only [fevalA] at h
   repeat' (first | split at h | (cases h; exact ⟨_, rfl⟩) | (cases h; done))
@@ -790,12 +790,12 @@ structure UpOk (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
   tuple : ∀ vs, up (.TupleV vs) = .TupleV vs
   /-- the calls of the typing functions at values of their datatypes have Boolean values -/
   total : ∀ v' T g s' E tenv, (T, g, s') ∈ S.typFns → O.has_type P lvl E v' (.ADTType s' []) = true →
-    ∃ b f0, ∀ f, f0 ≤ f → fcall G O P f g [] tenv [v'] = .Ok (.BoolV b)
+    ∃ b f0, ∀ f, f0 ≤ f → fcall G O P lvl f g [] tenv [v'] = .Ok (.BoolV b)
   /-- a value of the datatype of a typing function that holds of it is lowered from one of the
   type of the typing function -/
   guarded : ∀ v' T g s' E E', (T, g, s') ∈ S.typFns → env_types E = [] →
     O.has_type P lvl E' v' (.ADTType s' []) = true →
-    (∃ f tenv, fcall G O P f g [] tenv [v'] = .Ok (.BoolV true)) →
+    (∃ f tenv, fcall G O P lvl f g [] tenv [v'] = .Ok (.BoolV true)) →
     O.has_type Ps lvl E (up v') T = true ∧ VR S.ctors C (up v') v' ∧
       Has S.kinds Cd (fieldKindOfTy T) (up v')
 
@@ -1085,9 +1085,9 @@ theorem envOk_shadow {G : Graph} {O : Oracle} {P : Program} {K : Id → Option I
 
 /-- A conjunction or a disjunction of Booleans is a Boolean. -/
 theorem andA_bool {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
-    ∀ es : List Expr, (∀ e ∈ es, ∃ c, fevalA A G O P fuel env e = .Ok (.BoolV c)) →
-      (∃ c, feval_andA A G O P fuel env es = .Ok (.BoolV c)) ∧
-      (∃ c, feval_orA A G O P fuel env es = .Ok (.BoolV c))
+    ∀ es : List Expr, (∀ e ∈ es, ∃ c, fevalA A G O P lvl fuel env e = .Ok (.BoolV c)) →
+      (∃ c, feval_andA A G O P lvl fuel env es = .Ok (.BoolV c)) ∧
+      (∃ c, feval_orA A G O P lvl fuel env es = .Ok (.BoolV c))
   | [], _ => ⟨⟨true, by simp [feval_andA]⟩, ⟨false, by simp [feval_orA]⟩⟩
   | e :: es, h => by
     obtain ⟨c, hc⟩ := h e (.head _)
@@ -1105,7 +1105,7 @@ theorem pureKindL_eval {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env 
     {kd : Id → Option Bool} (hO : O.Sound)
     (hy : ∀ z κ, kd z = some κ → ∃ w, lookup_var (env_vars env) z = .Ok w ∧
       (κ = true → ∃ c, w = .BoolV c) ∧ (κ = false → ∃ j, w = .IntV j)) :
-    ∀ (e : Expr) (κ : Bool), pureKindL kd e = some κ → ∃ w, feval G O P fuel env e = .Ok w ∧
+    ∀ (e : Expr) (κ : Bool), pureKindL kd e = some κ → ∃ w, feval G O P lvl fuel env e = .Ok w ∧
       (κ = true → ∃ c, w = .BoolV c) ∧ (κ = false → ∃ j, w = .IntV j)
   | e, κ, h => by
     cases e with
@@ -1218,7 +1218,7 @@ theorem pureKindL_eval {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env 
       · next hc =>
         cases h
         simp only [List.all_eq_true, beq_iff_eq] at hc
-        have hs : ∀ e ∈ es, ∃ c, feval G O P fuel env e = .Ok (.BoolV c) := fun e he => by
+        have hs : ∀ e ∈ es, ∃ c, feval G O P lvl fuel env e = .Ok (.BoolV c) := fun e he => by
           obtain ⟨w, hw, hw', -⟩ := pureKindL_eval (G := G) (O := O) (P := P) (fuel := fuel) hO hy e true (hc e he)
           obtain ⟨c, rfl⟩ := hw' rfl
           exact ⟨c, hw⟩
@@ -1231,7 +1231,7 @@ theorem pureKindL_eval {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env 
       · next hc =>
         cases h
         simp only [List.all_eq_true, beq_iff_eq] at hc
-        have hs : ∀ e ∈ es, ∃ c, feval G O P fuel env e = .Ok (.BoolV c) := fun e he => by
+        have hs : ∀ e ∈ es, ∃ c, feval G O P lvl fuel env e = .Ok (.BoolV c) := fun e he => by
           obtain ⟨w, hw, hw', -⟩ := pureKindL_eval (G := G) (O := O) (P := P) (fuel := fuel) hO hy e true (hc e he)
           obtain ⟨c, rfl⟩ := hw' rfl
           exact ⟨c, hw⟩
@@ -1247,7 +1247,7 @@ variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {fuel : In
 mutual
 theorem renV_eval (hτ : ∀ x p, τ x = some p →
       lookup_var (env_vars envC) p = lookup_var (env_vars envR) x) :
-    ∀ e e', renV τ e = some e' → fevalA A G O P fuel envC e' = fevalA A G O P fuel envR e
+    ∀ e e', renV τ e = some e' → fevalA A G O P lvl fuel envC e' = fevalA A G O P lvl fuel envR e
   | e, e', h => by
     cases e with
     | Variable x =>
@@ -1288,8 +1288,8 @@ theorem renV_eval (hτ : ∀ x p, τ x = some p →
 theorem renVL_eval (hτ : ∀ x p, τ x = some p →
       lookup_var (env_vars envC) p = lookup_var (env_vars envR) x) :
     ∀ es es', renVL τ es = some es' →
-      feval_andA A G O P fuel envC es' = feval_andA A G O P fuel envR es ∧
-      feval_orA A G O P fuel envC es' = feval_orA A G O P fuel envR es
+      feval_andA A G O P lvl fuel envC es' = feval_andA A G O P lvl fuel envR es ∧
+      feval_orA A G O P lvl fuel envC es' = feval_orA A G O P lvl fuel envR es
   | [], es', h => by
     simp only [renVL, Option.some.injEq] at h; subst h; simp only [feval_andA, feval_orA, and_self]
   | e :: es, es', h => by
@@ -1310,12 +1310,12 @@ theorem argValsK {O : Oracle} {Ps : Program} {env : Env} {kd : Id → Option Boo
     (hy : ∀ z κ, kd z = some κ → ∃ w, lookup_var (env_vars env) z = .Ok w ∧
       (κ = true → ∃ c, w = .BoolV c) ∧ (κ = false → ∃ j, w = .IntV j)) :
     ∀ es : List Expr, es.all (fun e => (argKd kd e).isSome) = true →
-      ∃ vs, vs.length = es.length ∧ ∀ f, feval_list noGraph O Ps f env es = .Ok vs
+      ∃ vs, vs.length = es.length ∧ ∀ f, feval_list noGraph O Ps lvl f env es = .Ok vs
   | [], _ => ⟨[], rfl, fun f => by simp [feval_listA]⟩
   | e :: es, h => by
     simp only [List.all_cons, Bool.and_eq_true] at h
     obtain ⟨vs, hl, hvs⟩ := argValsK (O := O) (Ps := Ps) hy es h.2
-    have hw : ∃ w, ∀ f, feval noGraph O Ps f env e = .Ok w := by
+    have hw : ∃ w, ∀ f, feval noGraph O Ps lvl f env e = .Ok w := by
       cases e with
       | Variable x =>
         simp only [argKd, Option.isSome_iff_exists] at h
@@ -1362,8 +1362,8 @@ theorem evalsB_eval {O : Oracle} {Ps : Program} {S : LSig} (hO : O.Sound)
       evalsB S n kd as e = some κ →
       (∀ z κ, kd z = some κ → ∃ w, lookup_var (env_vars env) z = .Ok w ∧
         (κ = true → ∃ c, w = .BoolV c) ∧ (κ = false → ∃ j, w = .IntV j)) →
-      (∀ a ∈ as, ∃ fa, feval noGraph O Ps fa env a = .Ok (.BoolV true)) →
-      ∃ fu w, (∀ f, fu ≤ f → feval noGraph O Ps f env e = .Ok w) ∧
+      (∀ a ∈ as, ∃ fa, feval noGraph O Ps lvl fa env a = .Ok (.BoolV true)) →
+      ∃ fu w, (∀ f, fu ≤ f → feval noGraph O Ps lvl f env e = .Ok w) ∧
         (κ = true → ∃ c, w = .BoolV c) ∧ (κ = false → ∃ j, w = .IntV j)
   | 0, _, _, _, _, _, h, _, _ => by simp [evalsB] at h
   | n + 1, kd, as, env, e, κ, h, hy, has => by
@@ -1405,7 +1405,7 @@ theorem evalsB_eval {O : Oracle} {Ps : Program} {S : LSig} (hO : O.Sound)
             obtain ⟨bs, hbs⟩ := bind_all_len ps vs (by omega)
             let envC := Env.Env (bind_types tparams [] (env_types env)) bs
             have hlk : ∀ p e, (ps.zip es).lookup p = some e → ∃ w,
-                lookup_var (env_vars envC) p = .Ok w ∧ ∀ f, feval noGraph O Ps f env e = .Ok w := by
+                lookup_var (env_vars envC) p = .Ok w ∧ ∀ f, feval noGraph O Ps lvl f env e = .Ok w := by
               intro p e hp
               obtain ⟨w, h1, h2⟩ := zip_lookup_eval (fuel := 0) ps es (hvs 0) hbs p e hp
               refine ⟨w, h1, fun f => ?_⟩
@@ -1447,7 +1447,7 @@ theorem evalsB_eval {O : Oracle} {Ps : Program} {S : LSig} (hO : O.Sound)
               simp only [fevalA] at this
               rw [h1, this]
             have has' : ∀ a ∈ as.filterMap (renV (paramOf ps es)), ∃ fa,
-                feval noGraph O Ps fa envC a = .Ok (.BoolV true) := by
+                feval noGraph O Ps lvl fa envC a = .Ok (.BoolV true) := by
               intro a' ha'
               obtain ⟨a, ha, hr⟩ := List.mem_filterMap.mp ha'
               obtain ⟨fa, hfa⟩ := has a ha
@@ -1469,18 +1469,18 @@ theorem gcheck_eval {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
-        ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
+        ∀ fuel r, fapply noGraph O Ps lvl fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
-      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps lvl fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
-      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps lvl fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
       env_types env = [] → capture env (.Lambda ps b) = env →
-        (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
+        (∀ p ∈ caps, ∃ w fuel, fcall G O P lvl fuel p.2 [] [] [] = .Ok w ∧
         lookup_var (env_vars env) p.1 = .Ok w) →
       ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i) (S.lamArgs c) vs →
       Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
@@ -1498,7 +1498,7 @@ theorem gcheck_eval {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
       unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
-        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
+        feval noGraph O Ps lvl fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
     (hS0 : S.tenv = []) (hNR : S.urefs = [])
@@ -1507,10 +1507,10 @@ theorem gcheck_eval {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
       (∀ z κ, kd z = some κ → ∃ w, lookup_var (env_vars env) z = .Ok w ∧
         (κ = true → ∃ c, w = .BoolV c) ∧ (κ = false → ∃ j, w = .IntV j)) →
       EnvOk G O P S.ctors C S.kinds Cd B Γ env env' → env_types env = [] →
-      (∀ a ∈ as, ∃ fa, feval noGraph O Ps fa env a = .Ok (.BoolV true)) →
+      (∀ a ∈ as, ∃ fa, feval noGraph O Ps lvl fa env a = .Ok (.BoolV true)) →
       gcheck S kd Γ as p g = true →
-      ∃ c N, (∀ f, N ≤ f → feval G O P f env' g = .Ok (.BoolV c)) ∧
-        (c = true → ∃ fuel, feval noGraph O Ps fuel env p = .Ok (.BoolV true))
+      ∃ c N, (∀ f, N ≤ f → feval G O P lvl f env' g = .Ok (.BoolV c)) ∧
+        (c = true → ∃ fuel, feval noGraph O Ps lvl fuel env p = .Ok (.BoolV true))
   | env, as, p, g, hy, hE, hty, has, h => by
     unfold gcheck at h
     simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
@@ -1534,7 +1534,7 @@ theorem gcheck_eval {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
           exact ⟨false, N1, fun f hf => by simp [fevalA, feval_boolA, h1 f hf], by simp⟩
         | true =>
           obtain ⟨f1, e1⟩ := hq1 rfl
-          have has' : ∀ a ∈ c :: as, ∃ fa, feval noGraph O Ps fa env a = .Ok (.BoolV true) := by
+          have has' : ∀ a ∈ c :: as, ∃ fa, feval noGraph O Ps lvl fa env a = .Ok (.BoolV true) := by
             intro a ha
             rcases List.mem_cons.mp ha with rfl | ha
             · exact ⟨f1, e1⟩
@@ -1574,25 +1574,25 @@ theorem chainCheck_eval {S : LSig} {Γ : Id → Option (Expr × LK)} {W : Id →
     (hpart : ∀ (y : Id) (p g : Expr) (as : List Expr),
       gcheck S (fun z => if z = y then some false else none)
         (uwctx Γ W ((y, k) :: ω) [.Param y .IntegerType]) as p g = true →
-      (∀ a ∈ as, ∃ fa, feval noGraph O Ps fa
+      (∀ a ∈ as, ∃ fa, feval noGraph O Ps lvl fa
         (Env.Env tys (Binding.Binding y (.IntV i) :: vars0)) a = .Ok (.BoolV true)) →
-      ∃ c N, (∀ f, N ≤ f → feval_boolA (asmC G O P) G O P f env' g = .Ok c) ∧
-        (c = true → ∃ fu, feval noGraph O Ps fu
+      ∃ c N, (∀ f, N ≤ f → feval_boolA (asmC G O P lvl) G O P lvl f env' g = .Ok c) ∧
+        (c = true → ∃ fu, feval noGraph O Ps lvl fu
           (Env.Env tys (Binding.Binding y (.IntV i) :: vars0)) p = .Ok (.BoolV true))) :
     ∀ (pre : List (Id × Expr)) (pg : List Expr) (zs : List ((Id × Expr) × Expr)),
       chainCheck S Γ W ω k pre pg zs = true →
-      (∀ a ∈ pre, ∃ fu, feval noGraph O Ps fu
+      (∀ a ∈ pre, ∃ fu, feval noGraph O Ps lvl fu
         (Env.Env tys (Binding.Binding a.1 (.IntV i) :: vars0)) a.2 = .Ok (.BoolV true)) →
-      (∀ g ∈ pg, ∃ N, ∀ f, N ≤ f → feval_boolA (asmC G O P) G O P f env' g = .Ok true) →
+      (∀ g ∈ pg, ∃ N, ∀ f, N ≤ f → feval_boolA (asmC G O P lvl) G O P lvl f env' g = .Ok true) →
       ∃ c N, (∀ f, N ≤ f →
-          feval_andA (asmC G O P) G O P f env' (zs.map Prod.snd) = .Ok (.BoolV c)) ∧
-        (c = true → ∀ a ∈ zs, ∃ fu, feval noGraph O Ps fu
+          feval_andA (asmC G O P lvl) G O P lvl f env' (zs.map Prod.snd) = .Ok (.BoolV c)) ∧
+        (c = true → ∀ a ∈ zs, ∃ fu, feval noGraph O Ps lvl fu
           (Env.Env tys (Binding.Binding a.1.1 (.IntV i) :: vars0)) a.1.2 = .Ok (.BoolV true))
   | _, _, [], _, _, _ => ⟨true, 0, fun f _ => by simp [feval_andA], by simp⟩
   | pre, pg, ((y, p), gi) :: rest, h, hpre, hpg => by
     simp only [chainCheck, Bool.and_eq_true] at h
     obtain ⟨h1, h2⟩ := h
-    have has : ∀ a ∈ pre.filterMap (renTo y), ∃ fa, feval noGraph O Ps fa
+    have has : ∀ a ∈ pre.filterMap (renTo y), ∃ fa, feval noGraph O Ps lvl fa
         (Env.Env tys (Binding.Binding y (.IntV i) :: vars0)) a = .Ok (.BoolV true) := by
       intro a ha
       obtain ⟨b, hb, hr⟩ := List.mem_filterMap.mp ha
@@ -1926,7 +1926,7 @@ theorem envOk_selCtx {G : Graph} {O : Oracle} {P : Program} {K : Id → Option I
       obtain ⟨v, hv, hwv⟩ := forall₂_getElem? hw (i - 1) U hTi
       rw [hTi] at hT
       have he : ∀ fuel : Int, B ≤ fuel →
-          feval G O P fuel env' (.TupleSelect (.Variable k) (i : Int)) = .Ok v := by
+          feval G O P lvl fuel env' (.TupleSelect (.Variable k) (i : Int)) = .Ok v := by
         intro fuel _
         simp only [fevalA, hk]
         exact nth_of_getElem? vs i v hi hv
@@ -2011,18 +2011,18 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
-        ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
+        ∀ fuel r, fapply noGraph O Ps lvl fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
-      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps lvl fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
-      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps lvl fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
       env_types env = [] → capture env (.Lambda ps b) = env →
-        (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
+        (∀ p ∈ caps, ∃ w fuel, fcall G O P lvl fuel p.2 [] [] [] = .Ok w ∧
         lookup_var (env_vars env) p.1 = .Ok w) →
       ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i) (S.lamArgs c) vs →
       Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
@@ -2040,7 +2040,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
       unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
-        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
+        feval noGraph O Ps lvl fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
     (hS0 : S.tenv = []) (hNR : S.urefs = [])
@@ -2051,8 +2051,8 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
     ∀ (n : Nat) (Γ : Id → Option (Expr × LK)) (env : Env) (e b' : Expr) (fuel : Int),
       env_types env = [] → EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
       trueCheck S M ω tps n Γ e b' = true →
-      ftruth noGraph O Ps fuel env e = .Ok true →
-      ∃ N : Int, ∀ f, N ≤ f → feval G O P f env' b' = .Ok (.BoolV true)
+      ftruth noGraph O Ps lvl fuel env e = .Ok true →
+      ∃ N : Int, ∀ f, N ≤ f → feval G O P lvl f env' b' = .Ok (.BoolV true)
   | 0, _, _, _, _, _, _, _, h, _ => by simp [trueCheck] at h
   | n + 1, Γ, env, e, b', fuel, hty, hE, h, he => by
     unfold trueCheck at h
@@ -2240,10 +2240,10 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           have hpart : ∀ (y : Id) (p gy : Expr) (as : List Expr),
               gcheck S (fun z => if z = y then some false else none)
                 (uwctx Γ S.wraps ((y, k) :: ω) [.Param y .IntegerType]) as p gy = true →
-              (∀ a ∈ as, ∃ fa, feval noGraph O Ps fa
+              (∀ a ∈ as, ∃ fa, feval noGraph O Ps lvl fa
                 (Env.Env tys (Binding.Binding y (.IntV i) :: vars0)) a = .Ok (.BoolV true)) →
-              ∃ c N, (∀ f, N ≤ f → feval_boolA (asmC G O P) G O P f env' gy = .Ok c) ∧
-                (c = true → ∃ fu, feval noGraph O Ps fu
+              ∃ c N, (∀ f, N ≤ f → feval_boolA (asmC G O P lvl) G O P lvl f env' gy = .Ok c) ∧
+                (c = true → ∃ fu, feval noGraph O Ps lvl fu
                   (Env.Env tys (Binding.Binding y (.IntV i) :: vars0)) p = .Ok (.BoolV true)) := by
             intro y p gy as hgc has
             have huy : uwitVar S.wraps ((y, k) :: ω) y .IntegerType = some (k, .int) := by
@@ -2282,7 +2282,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           have hfst : (rs.zip (chainGuards rs g)).map Prod.fst = rs :=
             List.map_fst_zip (by omega)
           rw [hsnd] at hand
-          have hg1 : ∀ f, N1 ≤ f → feval_boolA (asmC G O P) G O P f env' g = .Ok c := by
+          have hg1 : ∀ f, N1 ≤ f → feval_boolA (asmC G O P lvl) G O P lvl f env' g = .Ok c := by
             intro f hf
             have ha := hand f hf
             by_cases h1 : rs.length = 1
@@ -2420,7 +2420,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               obtain ⟨y, p⟩ := a
               have hp : p = .BooleanLiteral true := isTrueLit_eq (htriv _ ha)
               subst hp
-              have hev : feval noGraph O Ps fuel
+              have hev : feval noGraph O Ps lvl fuel
                   (Env.Env tys (Binding.Binding y (.IntV i) :: vars0)) (.BooleanLiteral true) =
                   .Ok (.BoolV true) := by simp [fevalA]
               obtain ⟨hhw, hhv⟩ := Inox.Truth.ftruth_holds hO hTW (Inox.FMono.ftruth_of_bool hev)
@@ -2450,7 +2450,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           obtain ⟨tys, vars0⟩ := env
           -- each predicate is lowered to a guard of the same value
           have hgs : ∀ a ∈ parts.zip (chainGuards parts g), ∃ c N,
-              (∀ f, N ≤ f → feval_boolA (asmC G O P) G O P f env' a.2 = .Ok c) ∧
+              (∀ f, N ≤ f → feval_boolA (asmC G O P lvl) G O P lvl f env' a.2 = .Ok c) ∧
               (c = true → O.DetC QEquiv.SQ (.holds Ps lvl (bindsEnv (Env.Env tys vars0) vs a.1.1) a.1.2)
                 true) := by
             rintro ⟨⟨bnd, p⟩, gy⟩ ha
@@ -2505,7 +2505,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               obtain ⟨bnd, p⟩ := a
               have hp : p = .BooleanLiteral true := isTrueLit_eq (htriv _ ha)
               subst hp
-              have hev : feval noGraph O Ps fuel (bindsEnv (Env.Env tys vars0) vs bnd)
+              have hev : feval noGraph O Ps lvl fuel (bindsEnv (Env.Env tys vars0) vs bnd)
                   (.BooleanLiteral true) = .Ok (.BoolV true) := by simp [fevalA]
               obtain ⟨hhw, hhv⟩ := Inox.Truth.ftruth_holds hO hTW (Inox.FMono.ftruth_of_bool hev)
               exact hTW.det hO hhv
@@ -2545,7 +2545,7 @@ theorem boolShaped_bool {O : Oracle} {Ps : Program} {S : LSig}
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams) :
     ∀ (n : Nat) (env : Env) (e : Expr) (fuel : Int) (v : Value), boolShaped S n e = true →
-      feval noGraph O Ps fuel env e = .Ok v → ∃ b, v = .BoolV b
+      feval noGraph O Ps lvl fuel env e = .Ok v → ∃ b, v = .BoolV b
   | 0, _, _, _, _, h, _ => by simp [boolShaped] at h
   | n + 1, env, e, fuel, v, h, he => by
     cases e with

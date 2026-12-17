@@ -17,7 +17,7 @@ noncomputable def unintEval (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (v
   match Ps with
   | .Program _ _ _ is _ _ => match lookup_interpretation is f [] with
     | .Ok (.Interpretation _ _ params body) => match bind_all params vs with
-      | .Ok bs => feval noGraph O Ps (fuel - 1) (.Env [] bs) body
+      | .Ok bs => feval noGraph O Ps lvl (fuel - 1) (.Env [] bs) body
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel
     | .Stuck => .Stuck
@@ -25,8 +25,8 @@ noncomputable def unintEval (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (v
 
 theorem feval_unint {O : Oracle} (hO : O.Sound) {Ps : Program} {fuel : Int} {env : Env}
     {f : Id} {es : List Expr} {vs : List Value}
-    (h : feval_list noGraph O Ps fuel env es = .Ok vs) :
-    feval noGraph O Ps fuel env (.UninterpretedCall f [] es) = unintEval O Ps fuel f vs := by
+    (h : feval_list noGraph O Ps lvl fuel env es = .Ok vs) :
+    feval noGraph O Ps lvl fuel env (.UninterpretedCall f [] es) = unintEval O Ps fuel f vs := by
   rw [fevalA, h]
   simp only [hO.resolve_all, unintEval]
   by_cases hf : fuel ≤ 0
@@ -49,7 +49,7 @@ noncomputable def unintEvalAt (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) 
   match Ps with
   | .Program _ _ _ is _ _ => match lookup_interpretation is f θ with
     | .Ok (.Interpretation _ _ params body) => match bind_all params vs with
-      | .Ok bs => feval noGraph O Ps (fuel - 1) (.Env [] bs) body
+      | .Ok bs => feval noGraph O Ps lvl (fuel - 1) (.Env [] bs) body
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel
     | .Stuck => .Stuck
@@ -61,8 +61,8 @@ theorem unintEval_at (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (vs : Lis
 theorem feval_unintAt {O : Oracle} {Ps : Program} {fuel : Int} {env : Env}
     {f : Id} {tps θ : List Ty} {es : List Expr} {vs : List Value}
     (ht : O.resolve_all (env_types env) tps = θ)
-    (h : feval_list noGraph O Ps fuel env es = .Ok vs) :
-    feval noGraph O Ps fuel env (.UninterpretedCall f tps es) = unintEvalAt O Ps fuel f θ vs := by
+    (h : feval_list noGraph O Ps lvl fuel env es = .Ok vs) :
+    feval noGraph O Ps lvl fuel env (.UninterpretedCall f tps es) = unintEvalAt O Ps fuel f θ vs := by
   rw [fevalA, h]
   simp only [ht, unintEvalAt]
   by_cases hf : fuel ≤ 0
@@ -81,8 +81,8 @@ variable {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig}
 
 theorem fpick_eval {Am : Asm} {fuel : Int} {env : Env} :
     ∀ (fields : List Param) (args : List Expr) (vs : List Value) (sel : Id) {v : Value}
-      {a : Expr}, select_field fields vs sel = .Ok v → feval_listA Am G O P fuel env args = .Ok vs →
-      pick fields args sel = some a → fevalA Am G O P fuel env a = .Ok v
+      {a : Expr}, select_field fields vs sel = .Ok v → feval_listA Am G O P lvl fuel env args = .Ok vs →
+      pick fields args sel = some a → fevalA Am G O P lvl fuel env a = .Ok v
   | .Param f _ :: fs, b :: bs, vs, sel, v, a, hs, hl, hp => by
     rw [feval_listA] at hl
     split at hl
@@ -169,7 +169,7 @@ theorem pick_eq {fuel : Int} {env : Env} :
 
 
 theorem fconstruct_ok {Am : Asm} {fuel : Int} {env : Env} {c : Id} {tps : List Ty} {vs : List Value}
-    {w : Value} (h : fconstructA Am G O P fuel env c tps vs = .Ok w) :
+    {w : Value} (h : fconstructA Am G O P lvl fuel env c tps vs = .Ok w) :
     w = .ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs := by
   rw [fconstructA] at h
   repeat' (split at h)
@@ -177,8 +177,8 @@ theorem fconstruct_ok {Am : Asm} {fuel : Int} {env : Env} {c : Id} {tps : List T
 
 theorem fpick_eq {Am : Asm} {fuel : Int} {env : Env} :
     ∀ (fields : List Param) (args : List Expr) (vs : List Value) (sel : Id) {a : Expr},
-      feval_listA Am G O P fuel env args = .Ok vs → pick fields args sel = some a →
-      fevalA Am G O P fuel env a = select_field fields vs sel
+      feval_listA Am G O P lvl fuel env args = .Ok vs → pick fields args sel = some a →
+      fevalA Am G O P lvl fuel env a = select_field fields vs sel
   | .Param f _ :: fs, b :: bs, vs, sel, a, hl, hp => by
     rw [feval_listA] at hl
     split at hl
@@ -202,10 +202,10 @@ theorem fpick_eq {Am : Asm} {fuel : Int} {env : Env} :
   | .Param _ _ :: _, [], _, _, _, _, hp => by simp [pick] at hp
 
 theorem eval_lists_eq {Am : Asm} {f1 f2 : Int} {env1 env2 : Env} {r : Expr → Option Expr}
-    (ih : ∀ e e', r e = some e' → fevalA Am G O P f1 env1 e = fevalA Am G O P f2 env2 e') :
+    (ih : ∀ e e', r e = some e' → fevalA Am G O P lvl f1 env1 e = fevalA Am G O P lvl f2 env2 e') :
     ∀ (es es' : List Expr), es.mapM r = some es' →
-      feval_andA Am G O P f1 env1 es = feval_andA Am G O P f2 env2 es' ∧
-      feval_orA Am G O P f1 env1 es = feval_orA Am G O P f2 env2 es'
+      feval_andA Am G O P lvl f1 env1 es = feval_andA Am G O P lvl f2 env2 es' ∧
+      feval_orA Am G O P lvl f1 env1 es = feval_orA Am G O P lvl f2 env2 es'
   | [], es', h => by
     simp at h; subst h
     exact ⟨by rw [feval_andA, feval_andA], by rw [feval_orA, feval_orA]⟩
@@ -221,16 +221,16 @@ theorem eval_lists_eq {Am : Asm} {f1 f2 : Int} {env1 env2 : Env} {r : Expr → O
 /-- Where `p` is a construction of `c` of the values `vs` of the arguments `args`, the body of
 an invariant has the value of what `instInv` makes of it, whatever the fuel and the types. -/
 theorem feval_cmpShaped {Am : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} {x : Expr}
-    {v : Value} (hx : cmpShaped x = true) (h : fevalA Am G O P f env x = .Ok v) : ∃ b, v = .BoolV b := by
+    {v : Value} (hx : cmpShaped x = true) (h : fevalA Am G O P lvl f env x = .Ok v) : ∃ b, v = .BoolV b := by
   cases x <;> simp only [cmpShaped, Bool.false_eq_true] at hx <;> simp only [fevalA] at h <;>
     (split at h <;> try cases h) <;> (split at h <;> try cases h) <;>
     (split at h <;> try cases h) <;> exact ⟨_, rfl⟩
 
 theorem feval_or_false {Am : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} {x : Expr}
     (hx : cmpShaped x = true) :
-    fevalA Am G O P f env (.Or [.BooleanLiteral false, x]) = fevalA Am G O P f env x := by
+    fevalA Am G O P lvl f env (.Or [.BooleanLiteral false, x]) = fevalA Am G O P lvl f env x := by
   simp only [fevalA, feval_orA, feval_boolA, Bool.false_eq_true, ↓reduceDIte]
-  cases h : fevalA Am G O P f env x with
+  cases h : fevalA Am G O P lvl f env x with
   | Ok v =>
     obtain ⟨b, rfl⟩ := feval_cmpShaped hx h
     cases b <;> simp [feval_orA]
@@ -242,8 +242,8 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
     (hp : lookup_var (env_vars env1) p = .Ok (.ADTV c tps vs))
     (hc : ∃ fns cs ss is eqm ft c0, P = .Program fns cs ss is eqm ft ∧
       lookup_ctor cs c = .Ok (.Constructor c0 s fields))
-    (ha : feval_listA Am G O P f2 env2 args = .Ok vs) (hf : f1 = f2) :
-    ∀ n e e', instInv c p fields args n e = some e' → fevalA Am G O P f1 env1 e = fevalA Am G O P f2 env2 e'
+    (ha : feval_listA Am G O P lvl f2 env2 args = .Ok vs) (hf : f1 = f2) :
+    ∀ n e e', instInv c p fields args n e = some e' → fevalA Am G O P lvl f1 env1 e = fevalA Am G O P lvl f2 env2 e'
   | 0, _, _, h => by simp [instInv] at h
   | n + 1, e, e', h => by
     subst hf
@@ -337,7 +337,7 @@ def EnvOk (G : Graph) (O : Oracle) (P : Program) (K : Id → Option Id)
         (B : Int)
     (Γ : Id → Option (Expr × LK)) (env env' : Env) : Prop :=
   ∀ x y k, Γ x = some (y, k) → ∃ v, lookup_var (env_vars env) x = .Ok v ∧ Has T Cd k v ∧
-    ∃ v' : Value, VK K C k v v' ∧ ∀ fuel : Int, B ≤ fuel → feval G O P fuel env' y = .Ok v'
+    ∃ v' : Value, VK K C k v v' ∧ ∀ fuel : Int, B ≤ fuel → feval G O P lvl fuel env' y = .Ok v'
 
 theorem envOk_mono {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
     {T : Id → Option (Id × List Ty × List LK)} {B B' : Int} {Γ : Id → Option (Expr × LK)} {env
@@ -375,7 +375,7 @@ theorem envOk_letIn {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id
     {T : Id → Option (Id × List Ty × List LK)}
     {Γ : Id → Option (Expr × LK)} {env env' : Env} {x : Id} {a' : Expr} {ka : LK} {va va' : Value}
     {B : Int} (h : EnvOk G O P K C T Cd B Γ env env') (hk : Has T Cd ka va) (hr : VK K C ka va va')
-    (he : ∀ fuel : Int, B ≤ fuel → feval G O P fuel env' a' = .Ok va') :
+    (he : ∀ fuel : Int, B ≤ fuel → feval G O P lvl fuel env' a' = .Ok va') :
     EnvOk G O P K C T Cd B (bindCtx Γ x (some (a', ka))) (env_bind env x va) env' := by
   intro z y k hz
   cases env with
@@ -405,8 +405,8 @@ theorem envOk_letDrop {G : Graph} {O : Oracle} {P : Program} {K : Id → Option 
     exact ⟨v, by simpa [env_bind, env_vars, lookup_var, hzx] using h1, h2, h3⟩
 
 theorem toSigned_inv {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {a : Expr} {v : Value}
-    (h : fevalA Am G O Q fuel env (.BVUnsignedToSigned a) = .Ok v) :
-    ∃ w x, v = .BVV true w x ∧ fevalA Am G O Q fuel env a = .Ok (.BVV false w x) := by
+    (h : fevalA Am G O Q lvl fuel env (.BVUnsignedToSigned a) = .Ok v) :
+    ∃ w x, v = .BVV true w x ∧ fevalA Am G O Q lvl fuel env a = .Ok (.BVV false w x) := by
   simp only [fevalA] at h
   split at h
   · next va ha =>
@@ -417,8 +417,8 @@ theorem toSigned_inv {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {a : Expr
   · cases h
 
 theorem toUnsigned_inv {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {a : Expr} {v : Value}
-    (h : fevalA Am G O Q fuel env (.BVSignedToUnsigned a) = .Ok v) :
-    ∃ w x, v = .BVV false w x ∧ fevalA Am G O Q fuel env a = .Ok (.BVV true w x) := by
+    (h : fevalA Am G O Q lvl fuel env (.BVSignedToUnsigned a) = .Ok v) :
+    ∃ w x, v = .BVV false w x ∧ fevalA Am G O Q lvl fuel env a = .Ok (.BVV true w x) := by
   simp only [fevalA] at h
   split at h
   · next va ha =>
@@ -431,8 +431,8 @@ theorem toUnsigned_inv {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {a : Ex
 /-- What is lowered to the signed view of `a'` is a signed bit-vector, whose unsigned view is the
 value of `a'`. -/
 theorem unsigned_of {Am : Asm} {Q : Program} {env : Env} {a' : Expr} {w x : Int} {m : Int}
-    (h : ∀ f : Int, m ≤ f → fevalA Am G O Q f env (.BVUnsignedToSigned a') = .Ok (.BVV true w x)) :
-    ∀ f : Int, m ≤ f → fevalA Am G O Q f env a' = .Ok (.BVV false w x) := by
+    (h : ∀ f : Int, m ≤ f → fevalA Am G O Q lvl f env (.BVUnsignedToSigned a') = .Ok (.BVV true w x)) :
+    ∀ f : Int, m ≤ f → fevalA Am G O Q lvl f env a' = .Ok (.BVV false w x) := by
   intro f hf
   obtain ⟨w', x', he, h'⟩ := toSigned_inv (h f hf)
   cases he
@@ -441,38 +441,38 @@ theorem unsigned_of {Am : Asm} {Q : Program} {env : Env} {a' : Expr} {w x : Int}
 /-! ### Bit-vectors -/
 
 theorem toSigned_ok {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {a : Expr} {w x : Int}
-    (h : fevalA Am G O Q fuel env a = .Ok (.BVV false w x)) :
-    fevalA Am G O Q fuel env (.BVUnsignedToSigned a) = .Ok (.BVV true w x) := by
+    (h : fevalA Am G O Q lvl fuel env a = .Ok (.BVV false w x)) :
+    fevalA Am G O Q lvl fuel env (.BVUnsignedToSigned a) = .Ok (.BVV true w x) := by
   simp only [fevalA, h]
 
 theorem toUnsigned_ok {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {a : Expr} {w x : Int}
-    (h : fevalA Am G O Q fuel env a = .Ok (.BVV true w x)) :
-    fevalA Am G O Q fuel env (.BVSignedToUnsigned a) = .Ok (.BVV false w x) := by
+    (h : fevalA Am G O Q lvl fuel env a = .Ok (.BVV true w x)) :
+    fevalA Am G O Q lvl fuel env (.BVSignedToUnsigned a) = .Ok (.BVV false w x) := by
   simp only [fevalA, h]
 
 theorem feval_bin {Am : Asm} {Q : Program} {fuel : Int} {env : Env} (o : BvBin) (a b : Expr) :
-    fevalA Am G O Q fuel env (o.e a b) =
-      match fevalA Am G O Q fuel env a with
+    fevalA Am G O Q lvl fuel env (o.e a b) =
+      match fevalA Am G O Q lvl fuel env a with
       | .Ok va =>
-        (match fevalA Am G O Q fuel env b with
+        (match fevalA Am G O Q lvl fuel env b with
         | .Ok vb => o.f va vb
         | .Stuck => .Stuck
         | .OutOfFuel => .OutOfFuel)
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel := by
   cases o <;> simp only [BvBin.e, BvBin.f, fevalA] <;>
-    (generalize fevalA Am G O Q fuel env a = ra
-     generalize fevalA Am G O Q fuel env b = rb
+    (generalize fevalA Am G O Q lvl fuel env a = ra
+     generalize fevalA Am G O Q lvl fuel env b = rb
      cases ra <;> cases rb <;> rfl)
 
 theorem feval_un {Am : Asm} {Q : Program} {fuel : Int} {env : Env} (o : BvUn) (a : Expr) :
-    fevalA Am G O Q fuel env (o.e a) =
-      match fevalA Am G O Q fuel env a with
+    fevalA Am G O Q lvl fuel env (o.e a) =
+      match fevalA Am G O Q lvl fuel env a with
       | .Ok va => o.f va
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel := by
   cases o <;> simp only [BvUn.e, BvUn.f, fevalA] <;>
-    (generalize fevalA Am G O Q fuel env a = ra
+    (generalize fevalA Am G O Q lvl fuel env a = ra
      cases ra with
      | Ok va => cases va <;> rfl
      | _ => rfl)
@@ -734,17 +734,17 @@ theorem un_bits {o : BvUn} {s : Bool} {u v x : Int} {r : Value} (hw : o.width u 
 
 theorem eval_bin_inv {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {a b : Expr} {v : Value}
     {F : Expr → Expr → Expr} {g : Value → Value → Result Value}
-    (hF : ∀ a b, fevalA Am G O Q fuel env (F a b) =
-      match fevalA Am G O Q fuel env a with
+    (hF : ∀ a b, fevalA Am G O Q lvl fuel env (F a b) =
+      match fevalA Am G O Q lvl fuel env a with
       | .Ok va =>
-        (match fevalA Am G O Q fuel env b with
+        (match fevalA Am G O Q lvl fuel env b with
         | .Ok vb => g va vb
         | .Stuck => .Stuck
         | .OutOfFuel => .OutOfFuel)
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel)
-    (h : fevalA Am G O Q fuel env (F a b) = .Ok v) :
-    ∃ va vb, fevalA Am G O Q fuel env a = .Ok va ∧ fevalA Am G O Q fuel env b = .Ok vb ∧ g va vb = .Ok v := by
+    (h : fevalA Am G O Q lvl fuel env (F a b) = .Ok v) :
+    ∃ va vb, fevalA Am G O Q lvl fuel env a = .Ok va ∧ fevalA Am G O Q lvl fuel env b = .Ok vb ∧ g va vb = .Ok v := by
   rw [hF] at h
   split at h
   · split at h
@@ -763,11 +763,11 @@ local macro "signed_res" h:ident : tactic => `(tactic| (
 
 /-- A conditional of signed views is the signed view of the conditional. -/
 theorem ite_signed {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {c a b : Expr} {v : Value}
-    (h : fevalA Am G O Q fuel env (.IfExpr c (.BVUnsignedToSigned a) (.BVUnsignedToSigned b)) =
+    (h : fevalA Am G O Q lvl fuel env (.IfExpr c (.BVUnsignedToSigned a) (.BVUnsignedToSigned b)) =
       .Ok v) :
-    fevalA Am G O Q fuel env (.BVUnsignedToSigned (.IfExpr c a b)) = .Ok v := by
+    fevalA Am G O Q lvl fuel env (.BVUnsignedToSigned (.IfExpr c a b)) = .Ok v := by
   simp only [fevalA] at h ⊢
-  generalize feval_boolA Am G O Q fuel env c = rc at h ⊢
+  generalize feval_boolA Am G O Q lvl fuel env c = rc at h ⊢
   cases rc with
   | Ok bc =>
     cases bc
@@ -780,27 +780,27 @@ theorem ite_signed {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {c a b : Ex
 
 /-- What `signedOut` says of an expression: its values are signed bit-vectors. -/
 theorem signedOut_val {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {e : Expr} {v : Value}
-    (hs : signedOut e = true) (h : fevalA Am G O Q fuel env e = .Ok v) : ∃ w x, v = .BVV true w x := by
+    (hs : signedOut e = true) (h : fevalA Am G O Q lvl fuel env e = .Ok v) : ∃ w x, v = .BVV true w x := by
   unfold signedOut at hs
   split at hs
   · obtain ⟨va, vb, ha, _, hv⟩ := eval_bin_inv (F := .Division) (g := arith_div) (fun a b => by
       simp only [fevalA]
-      generalize fevalA Am G O Q fuel env a = ra
-      generalize fevalA Am G O Q fuel env b = rb
+      generalize fevalA Am G O Q lvl fuel env a = ra
+      generalize fevalA Am G O Q lvl fuel env b = rb
       cases ra <;> cases rb <;> rfl) h
     obtain ⟨w, x, rfl, _⟩ := toSigned_inv ha
     simp only [arith_div] at hv; signed_res hv
   · obtain ⟨va, vb, ha, _, hv⟩ := eval_bin_inv (F := .Remainder) (g := arith_rem) (fun a b => by
       simp only [fevalA]
-      generalize fevalA Am G O Q fuel env a = ra
-      generalize fevalA Am G O Q fuel env b = rb
+      generalize fevalA Am G O Q lvl fuel env a = ra
+      generalize fevalA Am G O Q lvl fuel env b = rb
       cases ra <;> cases rb <;> rfl) h
     obtain ⟨w, x, rfl, _⟩ := toSigned_inv ha
     simp only [arith_rem] at hv; signed_res hv
   · obtain ⟨va, vb, ha, _, hv⟩ := eval_bin_inv (F := .Modulo) (g := arith_mod) (fun a b => by
       simp only [fevalA]
-      generalize fevalA Am G O Q fuel env a = ra
-      generalize fevalA Am G O Q fuel env b = rb
+      generalize fevalA Am G O Q lvl fuel env a = ra
+      generalize fevalA Am G O Q lvl fuel env b = rb
       cases ra <;> cases rb <;> rfl) h
     obtain ⟨w, x, rfl, _⟩ := toSigned_inv ha
     simp only [arith_mod] at hv; signed_res hv
@@ -820,7 +820,7 @@ theorem signedOut_val {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {e : Exp
 
 /-- What `widthE` says of an expression: the width of its values. -/
 theorem widthE_val {Am : Asm} {Q : Program} : ∀ {fuel : Int} {env : Env} {e : Expr} {u : Int} {s : Bool}
-    {w x : Int}, widthE e = some u → fevalA Am G O Q fuel env e = .Ok (.BVV s w x) → w = u
+    {w x : Int}, widthE e = some u → fevalA Am G O Q lvl fuel env e = .Ok (.BVV s w x) → w = u
   | fuel, env, .BVLiteral _ _ _, u, s, w, x, hw, h => by
     simp only [widthE, Option.some.injEq] at hw
     simp only [fevalA] at h
@@ -918,8 +918,8 @@ theorem envOk_forall {K : Id → Option Id} {T : Id → Option (Id × List Ty ×
 
 theorem instance_one {Am : Asm} {Q : Program} {fuel : Int} {tys : List TypeBinding} {vars : List Binding}
     {x : Id} {T : Ty} {w : Value} {b : Expr} :
-    finstanceA Am G O Q fuel (.Env tys vars) [.Param x T] [w] b =
-      fevalA Am G O Q fuel (.Env tys (.Binding x w :: vars)) b := by
+    finstanceA Am G O Q lvl fuel (.Env tys vars) [.Param x T] [w] b =
+      fevalA Am G O Q lvl fuel (.Env tys (.Binding x w :: vars)) b := by
   simp [finstanceA, param_ids, bind_all, append_env]
 
 /-- The value `w` is of the type `T`, of the integers or the Booleans. -/
@@ -1108,8 +1108,8 @@ theorem envOk_foralls {K : Id → Option Id} {T : Id → Option (Id × List Ty �
 
 theorem feval_list_cons_ok {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {a : Expr}
     {es : List Expr} {v : Value} {vs : List Value}
-    (h : feval_listA Am G O Q fuel env (a :: es) = .Ok (v :: vs)) :
-    fevalA Am G O Q fuel env a = .Ok v ∧ feval_listA Am G O Q fuel env es = .Ok vs := by
+    (h : feval_listA Am G O Q lvl fuel env (a :: es) = .Ok (v :: vs)) :
+    fevalA Am G O Q lvl fuel env a = .Ok v ∧ feval_listA Am G O Q lvl fuel env es = .Ok vs := by
   rw [feval_listA] at h
   split at h
   · next w hw =>
@@ -1126,9 +1126,9 @@ theorem bind_ref {Am : Asm} {K : Id → Option Id} {T : Id → Option (Id × Lis
     {env' : Env} :
     ∀ {xs : List Id} {es' : List Expr} {ks : List LK} {vs vs' : List Value} {bs : List Binding},
     Has T Cd (.tuple ks) (.TupleV vs) → VKs K C ks vs vs' →
-    (∀ f, B ≤ f → feval_listA Am G O P f env' es' = .Ok vs') → bind_all xs vs = .Ok bs →
+    (∀ f, B ≤ f → feval_listA Am G O P lvl f env' es' = .Ok vs') → bind_all xs vs = .Ok bs →
     ∀ x e k, (xs.zip (es'.zip ks)).lookup x = some (e, k) → ∃ u u', lookup_var bs x = .Ok u ∧
-      (∀ f, B ≤ f → fevalA Am G O P f env' e = .Ok u') ∧ VK K C k u u' ∧ Has T Cd k u
+      (∀ f, B ≤ f → fevalA Am G O P lvl f env' e = .Ok u') ∧ VK K C k u u' ∧ Has T Cd k u
   | [], _, _, _, _, _, _, _, _, _, x, e, k, h => by simp at h
   | _ :: _, [], _, _, _, _, _, _, _, _, x, e, k, h => by simp at h
   | _ :: _, _ :: _, [], _, _, _, _, _, _, _, x, e, k, h => by simp at h
@@ -1162,9 +1162,9 @@ theorem envOk_ref {K : Id → Option Id} {T : Id → Option (Id × List Ty × Li
     {call : Expr} {vs vs' : List Value} {bs : List Binding} {v v' : Value}
     {tys : List TypeBinding}
     (hHas : Has T Cd (.tuple ks) (.TupleV vs)) (hvrs : VKs K C ks vs vs')
-    (hes : ∀ f, B ≤ f → feval_list G O P f env' es' = .Ok vs') (hbs : bind_all xs vs = .Ok bs)
+    (hes : ∀ f, B ≤ f → feval_list G O P lvl f env' es' = .Ok vs') (hbs : bind_all xs vs = .Ok bs)
     (hk : Has T Cd k v) (hr : VK K C k v v')
-    (hc : ∀ f, B ≤ f → feval G O P f env' call = .Ok v') :
+    (hc : ∀ f, B ≤ f → feval G O P lvl f env' call = .Ok v') :
     EnvOk G O P K C T Cd B (refCtx xs ks es' r k call) (.Env tys (.Binding r v :: bs)) env' := by
   intro z y k' hz
   unfold refCtx at hz
@@ -1714,17 +1714,17 @@ def MergeOk (G : Graph) (O : Oracle) (P : Program) (g : Id) (kk : EK) : Prop :=
   ∀ w ks m1 m2 r, kk.key = true → w.key = true → SetLow kk ks → MapLow kk w m1 →
     MapLow kk w m2 →
     ∀ f0, mergeRes O P f0 ks m1 m2 = .Ok r → ∀ fuel, 2 ≤ fuel → ∀ tps tenv,
-      fcall G O P fuel g tps tenv [ks, m1, m2] = .Ok r
+      fcall G O P lvl fuel g tps tenv [ks, m1, m2] = .Ok r
 
 /-- The function `g` of the lowered program evaluates to the constant map of its argument, with
 the fuel `2` or more. -/
 def ConstOk (G : Graph) (O : Oracle) (P : Program) (g : Id) : Prop :=
-  ∀ v tps tenv, ∃ A B, ∀ fuel, 2 ≤ fuel → fcall G O P fuel g tps tenv [v] = .Ok (.MapV A B [] v)
+  ∀ v tps tenv, ∃ A B, ∀ fuel, 2 ≤ fuel → fcall G O P lvl fuel g tps tenv [v] = .Ok (.MapV A B [] v)
 
 /-- The function `g` of the lowered program evaluates to the operation `o` on floating-point
 numbers of the bits of its arguments, with the fuel `2` or more. -/
 def FpOk (G : Graph) (O : Oracle) (P : Program) (g : Id) (o : FpFn) : Prop :=
-  ∀ vs tps tenv fuel, 2 ≤ fuel → fcall G O P fuel g tps tenv vs = o.graph vs
+  ∀ vs tps tenv fuel, 2 ≤ fuel → fcall G O P lvl fuel g tps tenv vs = o.graph vs
 
 /-- The functions of `S` that merges of maps, constant maps and operations on floating-point
 numbers are lowered to calls of evaluate to these. -/
@@ -2395,8 +2395,8 @@ theorem setOf_extend {O : Oracle} {P : Program} {xs ys L M : List Value} (h1 : S
 /-- A set that is built of elements is a set of the values of these. -/
 theorem flat_eval {Am : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Program} {fuel : Int} {env : Env} :
     ∀ (t : Expr) {es : List Expr} {v : Value}, flat t = some es →
-      fevalA Am G O Q fuel env t = .Ok v →
-      ∃ vs A xs, feval_listA Am G O Q fuel env es = .Ok vs ∧ v = .SetV A xs ∧ SetOf O Q fuel xs vs
+      fevalA Am G O Q lvl fuel env t = .Ok v →
+      ∃ vs A xs, feval_listA Am G O Q lvl fuel env es = .Ok vs ∧ v = .SetV A xs ∧ SetOf O Q fuel xs vs
   | .FiniteSet es T, es0, v, hf, hv => by
     simp only [flat, Option.some.injEq] at hf
     subst hf
@@ -2447,7 +2447,7 @@ theorem flat_low {Am : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program
     ∀ (t' : Expr) {es' : List Expr} {ws : List Value}, flat t' = some es' →
       (∀ a ∈ ws, ∀ b ∈ ws, ∃ r, O.value_eq P fuel a b = .Ok r) →
       ∃ A zs, SetOf O P fuel zs ws ∧
-        ∀ f, feval_listA Am G O P f env es' = .Ok ws → fevalA Am G O P f env t' = .Ok (.SetV A zs)
+        ∀ f, feval_listA Am G O P lvl f env es' = .Ok ws → fevalA Am G O P lvl f env t' = .Ok (.SetV A zs)
   | .FiniteSet es T, es0, ws, hf, hw => by
     simp only [flat, Option.some.injEq] at hf
     subst hf
@@ -2492,8 +2492,8 @@ theorem flat_low {Am : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program
       simp only [fevalA, feval_setA, h3 f e2, e1, set_elems, hys', set_with]
 
 theorem list_pick {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {env : Env} {f0 : Int} :
-    ∀ {es : List Expr} {vs : List Value}, feval_listA Am G O Q f0 env es = .Ok vs →
-      ∀ x ∈ es, ∃ w ∈ vs, ∀ f, feval_listA Am G O Q f env es = .Ok vs → fevalA Am G O Q f env x = .Ok w
+    ∀ {es : List Expr} {vs : List Value}, feval_listA Am G O Q lvl f0 env es = .Ok vs →
+      ∀ x ∈ es, ∃ w ∈ vs, ∀ f, feval_listA Am G O Q lvl f env es = .Ok vs → fevalA Am G O Q lvl f env x = .Ok w
   | [], _, _, x, hx => by cases hx
   | a :: es, vs, h, x, hx => by
     cases vs with
@@ -2511,8 +2511,8 @@ theorem list_pick {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {env : Env} 
 
 /-- Each value of a list that evaluates is that of an expression of the list. -/
 theorem list_unpick {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {env : Env} {f0 : Int} :
-    ∀ {es : List Expr} {vs : List Value}, feval_listA Am G O Q f0 env es = .Ok vs →
-      ∀ w ∈ vs, ∃ x ∈ es, fevalA Am G O Q f0 env x = .Ok w
+    ∀ {es : List Expr} {vs : List Value}, feval_listA Am G O Q lvl f0 env es = .Ok vs →
+      ∀ w ∈ vs, ∃ x ∈ es, fevalA Am G O Q lvl f0 env x = .Ok w
   | [], vs, h, w, hw => by
     rw [feval_listA] at h
     cases h
@@ -2530,11 +2530,11 @@ theorem list_unpick {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {env : Env
 /-- A list of expressions of a list that evaluates evaluates to values of the list, with any
 fuel that the list evaluates with, and to all of them where it has all the expressions. -/
 theorem list_sub {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {env : Env} {f0 : Int}
-    {es1 : List Expr} {vs1 : List Value} (h0 : feval_listA Am G O Q f0 env es1 = .Ok vs1) :
+    {es1 : List Expr} {vs1 : List Value} (h0 : feval_listA Am G O Q lvl f0 env es1 = .Ok vs1) :
     ∀ (es : List Expr), (∀ x ∈ es, x ∈ es1) →
       ∃ ws, (∀ w ∈ ws, w ∈ vs1) ∧
-        (∀ f, feval_listA Am G O Q f env es1 = .Ok vs1 → feval_listA Am G O Q f env es = .Ok ws) ∧
-        ∀ x ∈ es, ∃ w ∈ ws, fevalA Am G O Q f0 env x = .Ok w
+        (∀ f, feval_listA Am G O Q lvl f env es1 = .Ok vs1 → feval_listA Am G O Q lvl f env es = .Ok ws) ∧
+        ∀ x ∈ es, ∃ w ∈ ws, fevalA Am G O Q lvl f0 env x = .Ok w
   | [], _ => ⟨[], fun _ h => (by cases h), fun f _ => (by rw [feval_listA]), fun _ h => (by cases h)⟩
   | x :: es, h => by
     obtain ⟨w, hw, hf⟩ := list_pick h0 x (h x (.head _))
@@ -2563,8 +2563,8 @@ def BaseSound (G : Graph) (O : Oracle) (Ps P : Program) (C : Codes)
     (Cd : Id → Value → Prop) (S : LSig) : Prop :=
   ∀ n Γ e e' k, lowersCheck S.base n Γ e e' k = true → ∀ B env env',
     EnvOk G O P S.ctors C S.kinds Cd B Γ env env' → LamTy S env → ∀ fuel v,
-      feval noGraph O Ps fuel env e = .Ok v → Has S.kinds Cd k v ∧ ∃ v', VK S.ctors C k v v' ∧
-        ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' e' = .Ok v'
+      feval noGraph O Ps lvl fuel env e = .Ok v → Has S.kinds Cd k v ∧ ∃ v', VK S.ctors C k v v' ∧
+        ∃ B' : Int, ∀ f, B' ≤ f → feval G O P lvl f env' e' = .Ok v'
 
 theorem append_nil : ∀ xs : List Int, append_chars xs [] = xs
   | [] => by unfold append_chars; rfl
@@ -2572,7 +2572,7 @@ theorem append_nil : ∀ xs : List Int, append_chars xs [] = xs
 
 theorem fstr_of {Am : Asm} {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program}
     {fuel : Int} {env : Env} {a : Expr} {cs : List Int}
-    (h : feval_stringA Am G O P fuel env a = .Ok cs) : fevalA Am G O P fuel env a = .Ok (.StringV cs) := by
+    (h : feval_stringA Am G O P lvl fuel env a = .Ok cs) : fevalA Am G O P lvl fuel env a = .Ok (.StringV cs) := by
   rw [feval_stringA] at h
   split at h
   · next v hv =>
@@ -2584,7 +2584,7 @@ theorem fstr_of {Am : Asm} {G : Id → Option (List Value → Result Value)} {O 
 
 theorem fint_of {Am : Asm} {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program}
     {fuel : Int} {env : Env} {a : Expr} {i : Int}
-    (h : feval_intA Am G O P fuel env a = .Ok i) : fevalA Am G O P fuel env a = .Ok (.IntV i) := by
+    (h : feval_intA Am G O P lvl fuel env a = .Ok i) : fevalA Am G O P lvl fuel env a = .Ok (.IntV i) := by
   rw [feval_intA] at h
   split at h
   · next v hv =>

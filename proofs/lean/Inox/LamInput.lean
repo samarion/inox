@@ -191,7 +191,7 @@ theorem feval_linE {G : Graph} {P : Program} {fuel : Int} {ev : Env}
     {env : List (Id × (Int × Int))}
     (hρ : ∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) :
     ∀ (e : Expr) (L : Int × Int), linE env e = some L →
-      feval G O P fuel ev e = .Ok (.IntV (at_ L i)) := by
+      feval G O P lvl fuel ev e = .Ok (.IntV (at_ L i)) := by
   intro e L h
   cases e <;> simp only [linE, reduceCtorEq] at h
   case Variable y => rw [fevalA]; exact hρ y L h
@@ -297,7 +297,7 @@ theorem feval_linP (hO : O.Sound) {G : Graph} {P : Program} {fuel : Int} {ev : E
     {env : List (Id × (Int × Int))}
     (hρ : ∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) :
     ∀ (c : Expr) (p : LP), linP env c = some p →
-      feval G O P fuel ev c = .Ok (.BoolV (evalLP i p)) := by
+      feval G O P lvl fuel ev c = .Ok (.BoolV (evalLP i p)) := by
   intro c p h
   cases c <;> simp only [linP, reduceCtorEq] at h
   case BooleanLiteral b => cases h; simp [fevalA, evalLP]
@@ -328,7 +328,7 @@ theorem feval_linPAnd (hO : O.Sound) {G : Graph} {P : Program} {fuel : Int} {ev 
     {env : List (Id × (Int × Int))}
     (hρ : ∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) :
     ∀ (es : List Expr) (p : LP), linPAnd env es = some p →
-      feval_andA (asmC G O P) G O P fuel ev es = .Ok (.BoolV (evalLP i p)) := by
+      feval_andA (asmC G O P lvl) G O P lvl fuel ev es = .Ok (.BoolV (evalLP i p)) := by
   intro es p h
   cases es with
   | nil => simp only [linPAnd, Option.some.injEq] at h; subst h; simp [feval_andA, evalLP]
@@ -348,7 +348,7 @@ theorem feval_linPOr (hO : O.Sound) {G : Graph} {P : Program} {fuel : Int} {ev :
     {env : List (Id × (Int × Int))}
     (hρ : ∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) :
     ∀ (es : List Expr) (p : LP), linPOr env es = some p →
-      feval_orA (asmC G O P) G O P fuel ev es = .Ok (.BoolV (evalLP i p)) := by
+      feval_orA (asmC G O P lvl) G O P lvl fuel ev es = .Ok (.BoolV (evalLP i p)) := by
   intro es p h
   cases es with
   | nil => simp only [linPOr, Option.some.injEq] at h; subst h; simp [feval_orA, evalLP]
@@ -536,8 +536,8 @@ theorem feval_out (hO : O.Sound) {G : Graph} {P : Program} {eqs : List Equation}
       (∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) →
       outOf (eqFun eqs) env e = some (p, V) →
       (evalLP i p = true → ∀ fuel, ¬ fuel ≤ 0 →
-        feval G O P fuel ev e = .Ok (.IntV (evalPV i V))) ∧
-      (∀ fuel v, feval G O P fuel ev e = .Ok v → evalLP i p = true ∧ v = .IntV (evalPV i V))
+        feval G O P lvl fuel ev e = .Ok (.IntV (evalPV i V))) ∧
+      (∀ fuel v, feval G O P lvl fuel ev e = .Ok v → evalLP i p = true ∧ v = .IntV (evalPV i V))
       := by
   intro e env ev p V hρ h
   rcases outOf_inv h with ⟨L, hl, rfl, rfl⟩ | ⟨y, v, b, L, he, hv, hb⟩ |
@@ -556,9 +556,9 @@ theorem feval_out (hO : O.Sound) {G : Graph} {P : Program} {eqs : List Equation}
   · obtain ⟨ef, hef, hname, hps, hbody⟩ := eqFun_spec hf
     have hBe := hB ef hef
     rw [hbody] at hBe
-    have hcall : ∀ fuel, feval G O P fuel ev (.FunctionInvocation f [] [arg]) =
+    have hcall : ∀ fuel, feval G O P lvl fuel ev (.FunctionInvocation f [] [arg]) =
         if fuel ≤ 0 then .OutOfFuel else
-          feval G O P (fuel - 1)
+          feval G O P lvl (fuel - 1)
             (.Env (bind_types [] [] (env_types ev)) [.Binding q (.IntV (at_ L i))])
             (.Assume c a) := by
       intro fuel
@@ -935,7 +935,7 @@ theorem hasVs_int2 {D : List Data} {vs : List Value}
     exact ⟨c, i, rfl⟩
 
 theorem fcall_lt {G : Graph} {O : Oracle} {P : Program} {n : Int} {f : Id} {vs : List Value}
-    {v : Value} (h : fcall G O P n f [] [] vs = .Ok v) : ¬ n ≤ 0 := fun hn => by
+    {v : Value} (h : fcall G O P lvl n f [] [] vs = .Ok v) : ¬ n ≤ 0 := fun hn => by
   rw [fcall_zero hn] at h; cases h
 
 theorem intInt_spec {sg : Sig} (h : intInt sg = true) :

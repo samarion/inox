@@ -282,8 +282,8 @@ theorem relK_code_eq (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {As : L
   exact ⟨lamCode_eq_of_ext hO hEC hE hv hw, ext_of_lamCode_eq hO hEC hE hv hw⟩
 
 theorem feval_equals_ok {G : Graph} {Q : Program} {m : Int} {env : Env} {a b : Expr} {x y : Value}
-    (ha : feval G O Q m env a = .Ok x) (hb : feval G O Q m env b = .Ok y) :
-    feval G O Q m env (.Equals a b) = (match O.value_eq Q m x y with
+    (ha : feval G O Q lvl m env a = .Ok x) (hb : feval G O Q lvl m env b = .Ok y) :
+    feval G O Q lvl m env (.Equals a b) = (match O.value_eq Q m x y with
       | .Ok same => .Ok (.BoolV same)
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel) := by
@@ -291,8 +291,8 @@ theorem feval_equals_ok {G : Graph} {Q : Program} {m : Int} {env : Env} {a b : E
 
 theorem feval_equals_int (hO : O.Sound) {G : Graph} {Q : Program} {m : Int} {env : Env}
     {a b : Expr} {i j : Int}
-    (ha : feval G O Q m env a = .Ok (.IntV i)) (hb : feval G O Q m env b = .Ok (.IntV j)) :
-    feval G O Q m env (.Equals a b) = .Ok (.BoolV (decide (i = j))) := by
+    (ha : feval G O Q lvl m env a = .Ok (.IntV i)) (hb : feval G O Q lvl m env b = .Ok (.IntV j)) :
+    feval G O Q lvl m env (.Equals a b) = .Ok (.BoolV (decide (i = j))) := by
   rw [feval_equals_ok ha hb]
   have : O.value_eq Q m (.IntV i) (.IntV j) = .Ok (decide (i = j)) := by rw [hO.value_eq]; simp
   rw [this]
@@ -308,8 +308,8 @@ variable {G : Graph} {Pq : Program} {D : List Data} {Sq : List Sig} {Γq : List 
 theorem extP_fkL (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {k : LK} {v w v' w' : Value} {a b a' b' : Expr}
     {m : Int} (hf : fkL R L D Sq Γq a a' k = true)
     (hv : RelK O P (kindTys R L) k v v') (hw : RelK O P (kindTys R L) k w w')
-    (h : O.ext_equal P lvl v w = true) (ha : feval G O Pq m env' a' = .Ok v')
-    (hb : feval G O Pq m env' b' = .Ok w') : PH O G Pq D Sq Γq env' m (.Equals a' b') := by
+    (h : O.ext_equal P lvl v w = true) (ha : feval G O Pq lvl m env' a' = .Ok v')
+    (hb : feval G O Pq lvl m env' b' = .Ok w') : PH O G Pq D Sq Γq env' m (.Equals a' b') := by
   have he := relK_eq hO hEC hE hv hw h
   subst he
   obtain ⟨x, y, Ts, U, rfl, rfl, -, -, -, -, -, hk⟩ := fkL_spec hf
@@ -327,8 +327,8 @@ theorem extN_fkL (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {k k' : LK}
     {a b a' b' : Expr} {m : Int} (hf : fkL R L D Sq Γq a a' k = true)
     (hf' : fkL R L D Sq Γq b b' k' = true) (hc : extCompat k k' = true)
     (hv : RelK O P (kindTys R L) k v v') (hw : RelK O P (kindTys R L) k' w w')
-    (h : O.ext_equal P lvl v w = false) (ha : feval G O Pq m env' a' = .Ok v')
-    (hb : feval G O Pq m env' b' = .Ok w') : NF O G Pq D Sq Γq env' m (.Equals a' b') := by
+    (h : O.ext_equal P lvl v w = false) (ha : feval G O Pq lvl m env' a' = .Ok v')
+    (hb : feval G O Pq lvl m env' b' = .Ok w') : NF O G Pq D Sq Γq env' m (.Equals a' b') := by
   obtain ⟨x, y, Ts, U, rfl, rfl, -, -, -, -, -, hk⟩ := fkL_spec hf
   obtain ⟨x', y', Ts', U', rfl, rfl, -, -, -, -, -, hk'⟩ := fkL_spec hf'
   obtain ⟨rfl, hv⟩ := hv
@@ -370,8 +370,8 @@ theorem fkA_kind {k : LK} {a a' : Expr} (hf : fkA R L D Sq Γq a a' k = true) :
 theorem extP_fkA (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {k : LK} {v w v' w' : Value} {a b a' b' : Expr}
     {m : Int} (hf : fkA R L D Sq Γq a a' k = true)
     (hv : RelK O P (kindTys R L) k v v') (hw : RelK O P (kindTys R L) k w w')
-    (h : O.ext_equal P lvl v w = true) (ha : feval G O Pq m env' a' = .Ok v')
-    (hb : feval G O Pq m env' b' = .Ok w') : PH O G Pq D Sq Γq env' m (.Equals a' b') := by
+    (h : O.ext_equal P lvl v w = true) (ha : feval G O Pq lvl m env' a' = .Ok v')
+    (hb : feval G O Pq lvl m env' b' = .Ok w') : PH O G Pq D Sq Γq env' m (.Equals a' b') := by
   have he := relK_eq hO hEC hE hv hw h
   subst he
   rcases fkA_kind hf with ⟨h, n, rfl, hT⟩ | ⟨g, rfl⟩
@@ -388,8 +388,8 @@ theorem extN_fkA (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {k k' : LK}
     {a b a' b' : Expr} {m : Int} (hf : fkA R L D Sq Γq a a' k = true)
     (hf' : fkA R L D Sq Γq b b' k' = true) (hc : extCompat k k' = true)
     (hv : RelK O P (kindTys R L) k v v') (hw : RelK O P (kindTys R L) k' w w')
-    (h : O.ext_equal P lvl v w = false) (ha : feval G O Pq m env' a' = .Ok v')
-    (hb : feval G O Pq m env' b' = .Ok w') : NF O G Pq D Sq Γq env' m (.Equals a' b') := by
+    (h : O.ext_equal P lvl v w = false) (ha : feval G O Pq lvl m env' a' = .Ok v')
+    (hb : feval G O Pq lvl m env' b' = .Ok w') : NF O G Pq D Sq Γq env' m (.Equals a' b') := by
   obtain ⟨rfl, hv⟩ := hv
   obtain ⟨rfl, hw⟩ := hw
   rcases fkA_kind hf with ⟨h1, n, rfl, hT⟩ | ⟨g, rfl⟩ <;>

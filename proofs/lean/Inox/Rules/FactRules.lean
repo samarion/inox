@@ -801,7 +801,7 @@ def AdtInvsOk [FunTyping] [FunCodes] (G : Graph) (O : Oracle) (P : Program) (D :
     (∃ x, s.params = [(x, .ADTType a [])]) ∧ s.ret = .BooleanType ∧
     ∀ v, HasV D v (.ADTType a []) →
       (∃ E, O.DetC QEquiv.SQ (.has_type P lvl E v (.ADTType a [])) true) →
-      ∃ n : Nat, fcallA (asmC G O P) G O P n inv [] [] [v] = .Ok (.BoolV true)
+      ∃ n : Nat, fcallA (asmC G O P lvl) G O P lvl n inv [] [] [v] = .Ok (.BoolV true)
 
 section AdtAndFieldProofs
 
@@ -901,10 +901,10 @@ private theorem eval_call_eq_fcall {A : Asm} {G : Graph} {O : Oracle} {P : Progr
     (ihK : ∀ (fuel : Int) (e : Expr) (env1 env2 : Env) (bound : List Id),
       fuel.toNat ≤ k → pureRefPredB eqSyms bound e = true →
       (∀ x ∈ bound, lookup_var (env_vars env1) x = lookup_var (env_vars env2) x) →
-      eval O P (.Guarded lvl) fuel env1 e = fevalA A G O P fuel (.Env [] (env_vars env2)) e) :
+      eval O P (.Guarded lvl) fuel env1 e = fevalA A G O P lvl fuel (.Env [] (env_vars env2)) e) :
     ∀ (fuel : Int) (f : Id) (tenv : List TypeBinding) (vs : List Value),
       fuel.toNat ≤ k + 1 → f ∈ eqSyms →
-      call O P (.Guarded lvl) fuel f [] tenv vs = fcallA A G O P fuel f [] [] vs := by
+      call O P (.Guarded lvl) fuel f [] tenv vs = fcallA A G O P lvl fuel f [] [] vs := by
   intro fuel f tenv vs hfuel hf
   by_cases hf0 : fuel ≤ 0
   · rw [Inox.Semantics.call]; simp only [hf0, ↓reduceDIte]
@@ -927,18 +927,18 @@ private theorem eval_call_eq_fcall {A : Asm} {G : Graph} {O : Oracle} {P : Progr
 private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} {O : Oracle} {P : Program}
     {eqSyms : List Id} {fuel : Int}
     (hCall : ∀ f tenv vs, f ∈ eqSyms →
-      call O P (.Guarded lvl) fuel f [] tenv vs = fcallA A G O P fuel f [] [] vs) :
+      call O P (.Guarded lvl) fuel f [] tenv vs = fcallA A G O P lvl fuel f [] [] vs) :
     ∀ (s : Nat) (e : Expr) (env1 env2 : Env) (bound : List Id),
       sizeOf e ≤ s → pureRefPredB eqSyms bound e = true →
       (∀ x ∈ bound, lookup_var (env_vars env1) x = lookup_var (env_vars env2) x) →
-      eval O P (.Guarded lvl) fuel env1 e = fevalA A G O P fuel (.Env [] (env_vars env2)) e := by
+      eval O P (.Guarded lvl) fuel env1 e = fevalA A G O P lvl fuel (.Env [] (env_vars env2)) e := by
   intro s
   induction s using Nat.strong_induction_on with
   | ind s ihS =>
     intro e env1 env2 bound hsize hp hvars
     have hlist : ∀ (es : List Expr), (∀ a ∈ es, sizeOf a < s) →
         (∀ a ∈ es, pureRefPredB eqSyms bound a = true) →
-        eval_list O P (.Guarded lvl) fuel env1 es = feval_listA A G O P fuel (.Env [] (env_vars env2)) es := by
+        eval_list O P (.Guarded lvl) fuel env1 es = feval_listA A G O P lvl fuel (.Env [] (env_vars env2)) es := by
       intro es hs ha
       induction es with
       | nil => simp [eval_list, feval_listA]
@@ -947,13 +947,13 @@ private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} {O : Oracle} {P : 
         rw [ihS (sizeOf a) (hs a (.head _)) a env1 env2 bound (Nat.le_refl _)
           (ha a (.head _)) hvars,
           ihE (fun b hb => hs b (.tail _ hb)) (fun b hb => ha b (.tail _ hb))]
-        cases fevalA A G O P fuel (.Env [] (env_vars env2)) a with
-        | Ok _ => cases feval_listA A G O P fuel (.Env [] (env_vars env2)) es <;> rfl
+        cases fevalA A G O P lvl fuel (.Env [] (env_vars env2)) a with
+        | Ok _ => cases feval_listA A G O P lvl fuel (.Env [] (env_vars env2)) es <;> rfl
         | Stuck => rfl
         | OutOfFuel => rfl
     have hand : ∀ (es : List Expr), (∀ a ∈ es, sizeOf a < s) →
         (∀ a ∈ es, pureRefPredB eqSyms bound a = true) →
-        eval_and O P (.Guarded lvl) fuel env1 es = feval_andA A G O P fuel (.Env [] (env_vars env2)) es := by
+        eval_and O P (.Guarded lvl) fuel env1 es = feval_andA A G O P lvl fuel (.Env [] (env_vars env2)) es := by
       intro es hs ha
       induction es with
       | nil => simp [eval_and, feval_andA]
@@ -961,7 +961,7 @@ private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} {O : Oracle} {P : 
         simp only [eval_and, feval_andA, Inox.Semantics.eval_bool, feval_boolA]
         rw [ihS (sizeOf a) (hs a (.head _)) a env1 env2 bound (Nat.le_refl _)
           (ha a (.head _)) hvars]
-        cases fevalA A G O P fuel (.Env [] (env_vars env2)) a with
+        cases fevalA A G O P lvl fuel (.Env [] (env_vars env2)) a with
         | Ok v =>
           cases v with
           | BoolV b =>
@@ -973,7 +973,7 @@ private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} {O : Oracle} {P : 
         | OutOfFuel => rfl
     have hor : ∀ (es : List Expr), (∀ a ∈ es, sizeOf a < s) →
         (∀ a ∈ es, pureRefPredB eqSyms bound a = true) →
-        eval_or O P (.Guarded lvl) fuel env1 es = feval_orA A G O P fuel (.Env [] (env_vars env2)) es := by
+        eval_or O P (.Guarded lvl) fuel env1 es = feval_orA A G O P lvl fuel (.Env [] (env_vars env2)) es := by
       intro es hs ha
       induction es with
       | nil => simp [eval_or, feval_orA]
@@ -981,7 +981,7 @@ private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} {O : Oracle} {P : 
         simp only [eval_or, feval_orA, Inox.Semantics.eval_bool, feval_boolA]
         rw [ihS (sizeOf a) (hs a (.head _)) a env1 env2 bound (Nat.le_refl _)
           (ha a (.head _)) hvars]
-        cases fevalA A G O P fuel (.Env [] (env_vars env2)) a with
+        cases fevalA A G O P lvl fuel (.Env [] (env_vars env2)) a with
         | Ok v =>
           cases v with
           | BoolV b =>
@@ -1004,7 +1004,7 @@ private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} {O : Oracle} {P : 
       simp only [pureRefPredB, Bool.and_eq_true] at hp
       simp only [Expr.Let.sizeOf_spec] at hsize
       rw [eval, fevalA, ihS (sizeOf v) (by omega) v env1 env2 bound (Nat.le_refl _) hp.1 hvars]
-      cases fevalA A G O P fuel (.Env [] (env_vars env2)) v with
+      cases fevalA A G O P lvl fuel (.Env [] (env_vars env2)) v with
       | Ok w =>
         dsimp only
         have hEb : Env.Env [] (env_vars (env_bind env2 x w)) =
@@ -1021,7 +1021,7 @@ private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} {O : Oracle} {P : 
       rw [eval, fevalA]
       simp only [Inox.Semantics.eval_bool, feval_boolA,
         ihS (sizeOf c) (by omega) c env1 env2 bound (Nat.le_refl _) hp.1.1 hvars]
-      cases fevalA A G O P fuel (.Env [] (env_vars env2)) c with
+      cases fevalA A G O P lvl fuel (.Env [] (env_vars env2)) c with
       | Ok v =>
         cases v with
         | BoolV b =>
@@ -1038,7 +1038,7 @@ private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} {O : Oracle} {P : 
       simp only [Expr.FunctionInvocation.sizeOf_spec] at hsize
       rw [eval, fevalA,
         hlist args (fun a haM => by have := List.sizeOf_lt_of_mem haM; omega) ha]
-      cases feval_listA A G O P fuel (.Env [] (env_vars env2)) args with
+      cases feval_listA A G O P lvl fuel (.Env [] (env_vars env2)) args with
       | Ok vs => exact hCall f (env_types env1) vs hfIn
       | Stuck => rfl
       | OutOfFuel => rfl
@@ -1057,7 +1057,7 @@ private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} {O : Oracle} {P : 
       simp only [Expr.Tuple.sizeOf_spec] at hsize
       rw [eval, fevalA,
         hlist es (fun a haM => by have := List.sizeOf_lt_of_mem haM; omega) hp]
-      cases feval_listA A G O P fuel (.Env [] (env_vars env2)) es <;> rfl
+      cases feval_listA A G O P lvl fuel (.Env [] (env_vars env2)) es <;> rfl
     | SubString a b c =>
       simp only [pureRefPredB, Bool.and_eq_true] at hp
       simp only [Expr.SubString.sizeOf_spec] at hsize
@@ -1066,15 +1066,15 @@ private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} {O : Oracle} {P : 
         ihS (sizeOf a) (by omega) a env1 env2 bound (Nat.le_refl _) hp.1.1 hvars,
         ihS (sizeOf b) (by omega) b env1 env2 bound (Nat.le_refl _) hp.1.2 hvars,
         ihS (sizeOf c) (by omega) c env1 env2 bound (Nat.le_refl _) hp.2 hvars]
-      cases fevalA A G O P fuel (.Env [] (env_vars env2)) a with
+      cases fevalA A G O P lvl fuel (.Env [] (env_vars env2)) a with
       | Ok va =>
         cases va with
         | StringV _ =>
-          cases fevalA A G O P fuel (.Env [] (env_vars env2)) b with
+          cases fevalA A G O P lvl fuel (.Env [] (env_vars env2)) b with
           | Ok vb =>
             cases vb with
             | IntV _ =>
-              cases fevalA A G O P fuel (.Env [] (env_vars env2)) c with
+              cases fevalA A G O P lvl fuel (.Env [] (env_vars env2)) c with
               | Ok vc => cases vc <;> rfl
               | Stuck => rfl
               | OutOfFuel => rfl
@@ -1089,7 +1089,7 @@ private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} {O : Oracle} {P : 
       rw [eval, fevalA]
       simp only [Inox.Semantics.eval_bool, feval_boolA,
         ihS (sizeOf a) (by simp at hsize; omega) a env1 env2 bound (Nat.le_refl _) hp hvars]
-      cases fevalA A G O P fuel (.Env [] (env_vars env2)) a with
+      cases fevalA A G O P lvl fuel (.Env [] (env_vars env2)) a with
       | Ok v => cases v <;> rfl
       | Stuck => rfl
       | OutOfFuel => rfl
@@ -1098,7 +1098,7 @@ private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} {O : Oracle} {P : 
       rw [eval, fevalA]
       simp only [Inox.Semantics.eval_string, feval_stringA,
         ihS (sizeOf a) (by simp at hsize; omega) a env1 env2 bound (Nat.le_refl _) hp hvars]
-      cases fevalA A G O P fuel (.Env [] (env_vars env2)) a with
+      cases fevalA A G O P lvl fuel (.Env [] (env_vars env2)) a with
       | Ok v => cases v <;> rfl
       | Stuck => rfl
       | OutOfFuel => rfl
@@ -1107,7 +1107,7 @@ private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} {O : Oracle} {P : 
       rw [eval, fevalA]
       simp only [Inox.Semantics.eval_int, feval_intA,
         ihS (sizeOf a) (by simp at hsize; omega) a env1 env2 bound (Nat.le_refl _) hp hvars]
-      cases fevalA A G O P fuel (.Env [] (env_vars env2)) a with
+      cases fevalA A G O P lvl fuel (.Env [] (env_vars env2)) a with
       | Ok v => cases v <;> rfl
       | Stuck => rfl
       | OutOfFuel => rfl
@@ -1117,14 +1117,14 @@ private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} {O : Oracle} {P : 
       simp only [pureRefPredB] at hp
       rw [eval, fevalA,
         ihS (sizeOf a) (by simp at hsize; omega) a env1 env2 bound (Nat.le_refl _) hp hvars]
-      cases fevalA A G O P fuel (.Env [] (env_vars env2)) a <;> rfl
+      cases fevalA A G O P lvl fuel (.Env [] (env_vars env2)) a <;> rfl
     | Implies a b =>
       simp only [pureRefPredB, Bool.and_eq_true] at hp
       simp only [Expr.Implies.sizeOf_spec] at hsize
       rw [eval, fevalA]
       simp only [Inox.Semantics.eval_bool, feval_boolA,
         ihS (sizeOf a) (by omega) a env1 env2 bound (Nat.le_refl _) hp.1 hvars]
-      cases fevalA A G O P fuel (.Env [] (env_vars env2)) a with
+      cases fevalA A G O P lvl fuel (.Env [] (env_vars env2)) a with
       | Ok va =>
         cases va with
         | BoolV ca =>
@@ -1132,7 +1132,7 @@ private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} {O : Oracle} {P : 
           | false => rfl
           | true =>
             rw [ihS (sizeOf b) (by omega) b env1 env2 bound (Nat.le_refl _) hp.2 hvars]
-            cases fevalA A G O P fuel (.Env [] (env_vars env2)) b <;> rfl
+            cases fevalA A G O P lvl fuel (.Env [] (env_vars env2)) b <;> rfl
         | _ => rfl
       | Stuck => rfl
       | OutOfFuel => rfl
@@ -1143,11 +1143,11 @@ private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} {O : Oracle} {P : 
       simp only [Inox.Semantics.eval_string, feval_stringA,
         ihS (sizeOf a) (by omega) a env1 env2 bound (Nat.le_refl _) hp.1 hvars,
         ihS (sizeOf b) (by omega) b env1 env2 bound (Nat.le_refl _) hp.2 hvars]
-      cases fevalA A G O P fuel (.Env [] (env_vars env2)) a with
+      cases fevalA A G O P lvl fuel (.Env [] (env_vars env2)) a with
       | Ok va =>
         cases va with
         | StringV _ =>
-          cases fevalA A G O P fuel (.Env [] (env_vars env2)) b with
+          cases fevalA A G O P lvl fuel (.Env [] (env_vars env2)) b with
           | Ok vb => cases vb <;> rfl
           | Stuck => rfl
           | OutOfFuel => rfl
@@ -1160,10 +1160,10 @@ private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} {O : Oracle} {P : 
       simp only [pureRefPredB, Bool.and_eq_true] at hp
       rw [eval, fevalA,
         ihS (sizeOf a) (by simp at hsize; omega) a env1 env2 bound (Nat.le_refl _) hp.1 hvars]
-      cases fevalA A G O P fuel (.Env [] (env_vars env2)) a with
+      cases fevalA A G O P lvl fuel (.Env [] (env_vars env2)) a with
       | Ok _ =>
         rw [ihS (sizeOf b) (by simp at hsize; omega) b env1 env2 bound (Nat.le_refl _) hp.2 hvars]
-        cases fevalA A G O P fuel (.Env [] (env_vars env2)) b <;> rfl
+        cases fevalA A G O P lvl fuel (.Env [] (env_vars env2)) b <;> rfl
       | Stuck => rfl
       | OutOfFuel => rfl
     | _ => simp [pureRefPredB] at hp
@@ -1176,7 +1176,7 @@ private theorem eval_eq_feval_pure_Aux {A : Asm} {G : Graph} {O : Oracle} {P : P
       fuel.toNat ≤ k → sizeOf e ≤ s →
       pureRefPredB eqSyms bound e = true →
       (∀ x ∈ bound, lookup_var (env_vars env1) x = lookup_var (env_vars env2) x) →
-      eval O P (.Guarded lvl) fuel env1 e = fevalA A G O P fuel (.Env [] (env_vars env2)) e := by
+      eval O P (.Guarded lvl) fuel env1 e = fevalA A G O P lvl fuel (.Env [] (env_vars env2)) e := by
   intro k
   induction k with
   | zero =>
@@ -1197,7 +1197,7 @@ theorem eval_eq_feval_pure {A : Asm} {G : Graph} {O : Oracle} {P : Program}
     {fuel : Int} {e : Expr} {env1 env2 : Env} {bound : List Id}
     (hp : pureRefPredB eqSyms bound e = true)
     (hvars : ∀ x ∈ bound, lookup_var (env_vars env1) x = lookup_var (env_vars env2) x) :
-    eval O P (.Guarded lvl) fuel env1 e = fevalA A G O P fuel (.Env [] (env_vars env2)) e :=
+    eval O P (.Guarded lvl) fuel env1 e = fevalA A G O P lvl fuel (.Env [] (env_vars env2)) e :=
   eval_eq_feval_pure_Aux hEq fuel.toNat (sizeOf e) fuel e env1 env2 bound
     (Nat.le_refl _) (Nat.le_refl _) hp hvars
 
@@ -1216,9 +1216,9 @@ private theorem eval_pure_bool_value {G : Graph} {O : Oracle} {P : Program}
     (hinf : infer D S [(y, A)] pred = some .bool)
     (hev : eval O P (.Guarded lvl) fuel (env_bind E y v) pred = .Ok w)
     (hvh : value_holds O P lvl w = true) :
-    w = .BoolV true ∧ feval G O P fuel (.Env [] [Binding.Binding y v]) pred = .Ok (.BoolV true) := by
-  have hfev : feval G O P fuel (.Env [] [Binding.Binding y v]) pred = .Ok w := by
-    have htmp := eval_eq_feval_pure (A := asmC G O P) (O := O) hEq (fuel := fuel) (e := pred)
+    w = .BoolV true ∧ feval G O P lvl fuel (.Env [] [Binding.Binding y v]) pred = .Ok (.BoolV true) := by
+  have hfev : feval G O P lvl fuel (.Env [] [Binding.Binding y v]) pred = .Ok w := by
+    have htmp := eval_eq_feval_pure (A := asmC G O P lvl) (O := O) hEq (fuel := fuel) (e := pred)
       (env1 := env_bind E y v) (env2 := .Env [] [Binding.Binding y v]) (bound := [y]) hpure
       (fun x hx => by
         simp only [List.mem_singleton] at hx
@@ -1391,14 +1391,14 @@ private theorem fevalA_env_equiv {A : Asm} {G : Graph} {O : Oracle} {P : Program
       sizeOf e ≤ sz → substSafeExpr x0 e = true →
       env_types env1 = env_types env2 →
       (∀ w, lookup_var (env_vars env1) w = lookup_var (env_vars env2) w) →
-      fevalA A G O P fuel env1 e = fevalA A G O P fuel env2 e := by
+      fevalA A G O P lvl fuel env1 e = fevalA A G O P lvl fuel env2 e := by
   intro sz
   induction sz using Nat.strong_induction_on with
   | ind sz ih =>
     intro e fuel env1 env2 hsz hsafe htys hvars
     have hlist : ∀ (es : List Expr), (∀ a ∈ es, sizeOf a < sz) →
         (∀ a ∈ es, substSafeExpr x0 a = true) →
-        feval_listA A G O P fuel env1 es = feval_listA A G O P fuel env2 es := by
+        feval_listA A G O P lvl fuel env1 es = feval_listA A G O P lvl fuel env2 es := by
       intro es hs ha
       induction es with
       | nil => simp [feval_listA]
@@ -1408,7 +1408,7 @@ private theorem fevalA_env_equiv {A : Asm} {G : Graph} {O : Oracle} {P : Program
           htys hvars, ihE (fun b hb => hs b (.tail _ hb)) (fun b hb => ha b (.tail _ hb))]
     have hand : ∀ (es : List Expr), (∀ a ∈ es, sizeOf a < sz) →
         (∀ a ∈ es, substSafeExpr x0 a = true) →
-        feval_andA A G O P fuel env1 es = feval_andA A G O P fuel env2 es := by
+        feval_andA A G O P lvl fuel env1 es = feval_andA A G O P lvl fuel env2 es := by
       intro es hs ha
       induction es with
       | nil => simp [feval_andA]
@@ -1416,7 +1416,7 @@ private theorem fevalA_env_equiv {A : Asm} {G : Graph} {O : Oracle} {P : Program
         simp only [feval_andA, feval_boolA]
         rw [ih (sizeOf a) (hs a (.head _)) a fuel env1 env2 (Nat.le_refl _) (ha a (.head _))
           htys hvars]
-        cases fevalA A G O P fuel env2 a with
+        cases fevalA A G O P lvl fuel env2 a with
         | Ok v =>
           cases v with
           | BoolV b =>
@@ -1428,7 +1428,7 @@ private theorem fevalA_env_equiv {A : Asm} {G : Graph} {O : Oracle} {P : Program
         | OutOfFuel => rfl
     have hor : ∀ (es : List Expr), (∀ a ∈ es, sizeOf a < sz) →
         (∀ a ∈ es, substSafeExpr x0 a = true) →
-        feval_orA A G O P fuel env1 es = feval_orA A G O P fuel env2 es := by
+        feval_orA A G O P lvl fuel env1 es = feval_orA A G O P lvl fuel env2 es := by
       intro es hs ha
       induction es with
       | nil => simp [feval_orA]
@@ -1436,7 +1436,7 @@ private theorem fevalA_env_equiv {A : Asm} {G : Graph} {O : Oracle} {P : Program
         simp only [feval_orA, feval_boolA]
         rw [ih (sizeOf a) (hs a (.head _)) a fuel env1 env2 (Nat.le_refl _) (ha a (.head _))
           htys hvars]
-        cases fevalA A G O P fuel env2 a with
+        cases fevalA A G O P lvl fuel env2 a with
         | Ok v =>
           cases v with
           | BoolV b =>
@@ -1458,7 +1458,7 @@ private theorem fevalA_env_equiv {A : Asm} {G : Graph} {O : Oracle} {P : Program
       simp only [Expr.Let.sizeOf_spec] at hsz
       rw [fevalA, fevalA,
         ih (sizeOf v) (by omega) v fuel env1 env2 (Nat.le_refl _) hsafe.1.2 htys hvars]
-      cases fevalA A G O P fuel env2 v with
+      cases fevalA A G O P lvl fuel env2 v with
       | Ok val =>
         have hbd := env_bind_eq_vars (y := y) (v := val) htys hvars
         exact ih (sizeOf b) (by omega) b fuel _ _ (Nat.le_refl _) hsafe.2 hbd.1 hbd.2
@@ -1470,7 +1470,7 @@ private theorem fevalA_env_equiv {A : Asm} {G : Graph} {O : Oracle} {P : Program
       rw [fevalA, fevalA]
       simp only [feval_boolA,
         ih (sizeOf c) (by omega) c fuel env1 env2 (Nat.le_refl _) hsafe.1.1 htys hvars]
-      cases fevalA A G O P fuel env2 c with
+      cases fevalA A G O P lvl fuel env2 c with
       | Ok v =>
         cases v with
         | BoolV b =>
@@ -1506,7 +1506,7 @@ private theorem fevalA_env_equiv {A : Asm} {G : Graph} {O : Oracle} {P : Program
       simp only [substSafeExpr, List.all_eq_true] at hsafe
       simp only [Expr.ADT.sizeOf_spec] at hsz
       rw [fevalA, fevalA, hlist es (fun a ha => by have := List.sizeOf_lt_of_mem ha; omega) hsafe]
-      cases feval_listA A G O P fuel env2 es with
+      cases feval_listA A G O P lvl fuel env2 es with
       | Ok _ => unfold fconstructA; rw [htys]
       | Stuck => rfl
       | OutOfFuel => rfl
@@ -1542,7 +1542,7 @@ private theorem fevalA_env_equiv {A : Asm} {G : Graph} {O : Oracle} {P : Program
       rw [fevalA, fevalA]
       simp only [feval_boolA,
         ih (sizeOf a) (by omega) a fuel env1 env2 (Nat.le_refl _) hsafe.1 htys hvars]
-      cases fevalA A G O P fuel env2 a with
+      cases fevalA A G O P lvl fuel env2 a with
       | Ok v =>
         cases v with
         | BoolV ca =>
@@ -1558,7 +1558,7 @@ private theorem fevalA_env_equiv {A : Asm} {G : Graph} {O : Oracle} {P : Program
       rw [fevalA, fevalA]
       simp only [feval_boolA,
         ih (sizeOf a) (by omega) a fuel env1 env2 (Nat.le_refl _) hsafe.1 htys hvars]
-      cases fevalA A G O P fuel env2 a with
+      cases fevalA A G O P lvl fuel env2 a with
       | Ok v =>
         cases v with
         | BoolV ca =>
@@ -1582,7 +1582,7 @@ private theorem fevalA_env_equiv {A : Asm} {G : Graph} {O : Oracle} {P : Program
       simp only [substSafeExpr, Bool.and_eq_true] at hsafe
       rw [fevalA, fevalA,
         ih (sizeOf a) (by simp at hsz; omega) a fuel env1 env2 (Nat.le_refl _) hsafe.1 htys hvars]
-      cases fevalA A G O P fuel env2 a with
+      cases fevalA A G O P lvl fuel env2 a with
       | Ok _ =>
         rw [ih (sizeOf b) (by simp at hsz; omega) b fuel env1 env2 (Nat.le_refl _) hsafe.2 htys hvars]
       | Stuck => rfl
@@ -1592,19 +1592,19 @@ private theorem fevalA_env_equiv {A : Asm} {G : Graph} {O : Oracle} {P : Program
 private theorem feval_substExpr_safe {A : Asm} {G : Graph} {O : Oracle} {P : Program}
     {x0 z : Id} {s : Expr} {v vs : Value}
     (hs : ∀ (fuel' : Int) (env' : Env),
-      lookup_var (env_vars env') x0 = .Ok v → fevalA A G O P fuel' env' s = .Ok vs) :
+      lookup_var (env_vars env') x0 = .Ok v → fevalA A G O P lvl fuel' env' s = .Ok vs) :
     ∀ (sz : Nat) (e : Expr) (fuel : Int) (env : Env),
       sizeOf e ≤ sz → substSafeExpr x0 e = true →
       lookup_var (env_vars env) x0 = .Ok v →
-      fevalA A G O P fuel env (substExpr z s e) = fevalA A G O P fuel (env_bind env z vs) e := by
+      fevalA A G O P lvl fuel env (substExpr z s e) = fevalA A G O P lvl fuel (env_bind env z vs) e := by
   intro sz
   induction sz using Nat.strong_induction_on with
   | ind sz ih =>
     intro e fuel env hsz hsafe hvx
     have hlist : ∀ (es : List Expr), (∀ a ∈ es, sizeOf a < sz) →
         (∀ a ∈ es, substSafeExpr x0 a = true) →
-        feval_listA A G O P fuel env (es.map (substExpr z s)) =
-          feval_listA A G O P fuel (env_bind env z vs) es := by
+        feval_listA A G O P lvl fuel env (es.map (substExpr z s)) =
+          feval_listA A G O P lvl fuel (env_bind env z vs) es := by
       intro es hsE ha
       induction es with
       | nil => simp [feval_listA]
@@ -1614,15 +1614,15 @@ private theorem feval_substExpr_safe {A : Asm} {G : Graph} {O : Oracle} {P : Pro
           ihE (fun b hb => hsE b (.tail _ hb)) (fun b hb => ha b (.tail _ hb))]
     have hand : ∀ (es : List Expr), (∀ a ∈ es, sizeOf a < sz) →
         (∀ a ∈ es, substSafeExpr x0 a = true) →
-        feval_andA A G O P fuel env (es.map (substExpr z s)) =
-          feval_andA A G O P fuel (env_bind env z vs) es := by
+        feval_andA A G O P lvl fuel env (es.map (substExpr z s)) =
+          feval_andA A G O P lvl fuel (env_bind env z vs) es := by
       intro es hsE ha
       induction es with
       | nil => simp [feval_andA]
       | cons a es ihE =>
         simp only [List.map_cons, feval_andA, feval_boolA]
         rw [ih (sizeOf a) (hsE a (.head _)) a fuel env (Nat.le_refl _) (ha a (.head _)) hvx]
-        cases fevalA A G O P fuel (env_bind env z vs) a with
+        cases fevalA A G O P lvl fuel (env_bind env z vs) a with
         | Ok v =>
           cases v with
           | BoolV b =>
@@ -1634,15 +1634,15 @@ private theorem feval_substExpr_safe {A : Asm} {G : Graph} {O : Oracle} {P : Pro
         | OutOfFuel => rfl
     have hor : ∀ (es : List Expr), (∀ a ∈ es, sizeOf a < sz) →
         (∀ a ∈ es, substSafeExpr x0 a = true) →
-        feval_orA A G O P fuel env (es.map (substExpr z s)) =
-          feval_orA A G O P fuel (env_bind env z vs) es := by
+        feval_orA A G O P lvl fuel env (es.map (substExpr z s)) =
+          feval_orA A G O P lvl fuel (env_bind env z vs) es := by
       intro es hsE ha
       induction es with
       | nil => simp [feval_orA]
       | cons a es ihE =>
         simp only [List.map_cons, feval_orA, feval_boolA]
         rw [ih (sizeOf a) (hsE a (.head _)) a fuel env (Nat.le_refl _) (ha a (.head _)) hvx]
-        cases fevalA A G O P fuel (env_bind env z vs) a with
+        cases fevalA A G O P lvl fuel (env_bind env z vs) a with
         | Ok v =>
           cases v with
           | BoolV b =>
@@ -1674,7 +1674,7 @@ private theorem feval_substExpr_safe {A : Asm} {G : Graph} {O : Oracle} {P : Pro
       simp only [Expr.Let.sizeOf_spec] at hsz
       rw [substExpr, fevalA, fevalA,
         ih (sizeOf val) (by omega) val fuel env (Nat.le_refl _) hsafe.1.2 hvx]
-      cases fevalA A G O P fuel (env_bind env z vs) val with
+      cases fevalA A G O P lvl fuel (env_bind env z vs) val with
       | Ok vw =>
         by_cases hwz : w = z
         · subst hwz
@@ -1712,7 +1712,7 @@ private theorem feval_substExpr_safe {A : Asm} {G : Graph} {O : Oracle} {P : Pro
       rw [substExpr, fevalA, fevalA]
       simp only [feval_boolA,
         ih (sizeOf c) (by omega) c fuel env (Nat.le_refl _) hsafe.1.1 hvx]
-      cases fevalA A G O P fuel (env_bind env z vs) c with
+      cases fevalA A G O P lvl fuel (env_bind env z vs) c with
       | Ok v =>
         cases v with
         | BoolV b =>
@@ -1750,7 +1750,7 @@ private theorem feval_substExpr_safe {A : Asm} {G : Graph} {O : Oracle} {P : Pro
       simp only [Expr.ADT.sizeOf_spec] at hsz
       rw [substExpr, fevalA, fevalA,
         hlist es (fun a ha => by have := List.sizeOf_lt_of_mem ha; omega) hsafe]
-      cases feval_listA A G O P fuel (env_bind env z vs) es with
+      cases feval_listA A G O P lvl fuel (env_bind env z vs) es with
       | Ok _ =>
         cases env
         unfold fconstructA
@@ -1790,7 +1790,7 @@ private theorem feval_substExpr_safe {A : Asm} {G : Graph} {O : Oracle} {P : Pro
       simp only [Expr.Assume.sizeOf_spec] at hsz
       rw [substExpr, fevalA, fevalA]
       simp only [feval_boolA, ih (sizeOf a) (by omega) a fuel env (Nat.le_refl _) hsafe.1 hvx]
-      cases fevalA A G O P fuel (env_bind env z vs) a with
+      cases fevalA A G O P lvl fuel (env_bind env z vs) a with
       | Ok v =>
         cases v with
         | BoolV ca =>
@@ -1805,7 +1805,7 @@ private theorem feval_substExpr_safe {A : Asm} {G : Graph} {O : Oracle} {P : Pro
       simp only [Expr.Implies.sizeOf_spec] at hsz
       rw [substExpr, fevalA, fevalA]
       simp only [feval_boolA, ih (sizeOf a) (by omega) a fuel env (Nat.le_refl _) hsafe.1 hvx]
-      cases fevalA A G O P fuel (env_bind env z vs) a with
+      cases fevalA A G O P lvl fuel (env_bind env z vs) a with
       | Ok v =>
         cases v with
         | BoolV ca =>
@@ -1828,7 +1828,7 @@ private theorem feval_substExpr_safe {A : Asm} {G : Graph} {O : Oracle} {P : Pro
       simp only [substSafeExpr, Bool.and_eq_true] at hsafe
       rw [substExpr, fevalA, fevalA,
         ih (sizeOf a) (by simp at hsz; omega) a fuel env (Nat.le_refl _) hsafe.1 hvx]
-      cases fevalA A G O P fuel (env_bind env z vs) a with
+      cases fevalA A G O P lvl fuel (env_bind env z vs) a with
       | Ok _ =>
         rw [ih (sizeOf b) (by simp at hsz; omega) b fuel env (Nat.le_refl _) hsafe.2 hvx]
       | Stuck => rfl
@@ -1847,8 +1847,8 @@ private theorem select_field_refineParams (Rf : List Refinement) :
 
 private theorem feval_andA_all_true {A : Asm} {G : Graph} {O : Oracle} {P : Program}
     {fuel : Int} {env : Env} : ∀ {es : List Expr},
-    (∀ e ∈ es, fevalA A G O P fuel env e = .Ok (.BoolV true)) →
-    feval_andA A G O P fuel env es = .Ok (.BoolV true)
+    (∀ e ∈ es, fevalA A G O P lvl fuel env e = .Ok (.BoolV true)) →
+    feval_andA A G O P lvl fuel env es = .Ok (.BoolV true)
   | [], _ => by simp [feval_andA]
   | e :: es, h => by
     simp only [feval_andA, feval_boolA, h e (.head _), ↓reduceDIte]
@@ -1878,7 +1878,7 @@ private theorem adtInv_sound_aux {G : Graph} {O : Oracle} {P : Program} {D : Lis
       HasV D v (.ADTType a []) →
       (∃ E, O.DetC QEquiv.SQ (.has_type P lvl E v (.ADTType a [])) true) →
       ∃ n : Nat, ∀ fuel : Int, (n : Int) ≤ fuel →
-        fcallA (asmC G O P) G O P fuel invId [] [] [v] = .Ok (.BoolV true) := by
+        fcallA (asmC G O P lvl) G O P lvl fuel invId [] [] [v] = .Ok (.BoolV true) := by
   have hD : DataOk D := dataOk_of_check hDc
   have hF : FoData D := foData_of_check hDc
   obtain ⟨hdD, rfl⟩ := findData_spec hda
@@ -1897,7 +1897,7 @@ private theorem adtInv_sound_aux {G : Graph} {O : Oracle} {P : Program} {D : Lis
         ∃ vf, vs[j]? = some vf ∧ HasV D vf A ∧
           (∃ E', O.DetC QEquiv.SQ (.has_type P lvl E' vf (refineTy Rf c f A)) true) ∧
           ∀ (fuel' : Int) (env' : Env), lookup_var (env_vars env') x0 = .Ok (.ADTV c [] vs) →
-            fevalA (asmC G O P) G O P fuel' env' (.ADTSelector (.Variable x0) f) = .Ok vf := by
+            fevalA (asmC G O P lvl) G O P lvl fuel' env' (.ADTSelector (.Variable x0) f) = .Ok vf := by
       intro f A j hfj
       have hlen : vs.length = fs.length := by simpa using hvs.length_eq
       have hjLt : j < fs.length := (List.getElem?_eq_some_iff.mp hfj).1
@@ -1922,14 +1922,14 @@ private theorem adtInv_sound_aux {G : Graph} {O : Oracle} {P : Program} {D : Lis
           env_types env = [] →
           lookup_var (env_vars env) x0 = .Ok (.ADTV c [] vs) →
           (n : Int) ≤ fuel →
-          fevalA (asmC G O P) G O P fuel env expr = .Ok (.BoolV true) := by
+          fevalA (asmC G O P lvl) G O P lvl fuel env expr = .Ok (.BoolV true) := by
       have hLeaf : ∀ (expr : Expr),
           symInvLeafOkB D S Rf (pureEqSyms eqs) invId d'.name x0 c fs expr = true →
           ∃ n : Nat, ∀ (fuel : Int) (env : Env),
             env_types env = [] →
             lookup_var (env_vars env) x0 = .Ok (.ADTV c [] vs) →
             (n : Int) ≤ fuel →
-            fevalA (asmC G O P) G O P fuel env expr = .Ok (.BoolV true) := by
+            fevalA (asmC G O P lvl) G O P lvl fuel env expr = .Ok (.BoolV true) := by
         have hRefLeaf : ∀ (expr : Expr),
             (fs.any fun (f, A) =>
               match Rf.find? (fun rf => rf.1 == c && rf.2.1 == f) with
@@ -1943,7 +1943,7 @@ private theorem adtInv_sound_aux {G : Graph} {O : Oracle} {P : Program} {D : Lis
               env_types env = [] →
               lookup_var (env_vars env) x0 = .Ok (.ADTV c [] vs) →
               (n : Int) ≤ fuel →
-              fevalA (asmC G O P) G O P fuel env expr = .Ok (.BoolV true) := by
+              fevalA (asmC G O P lvl) G O P lvl fuel env expr = .Ok (.BoolV true) := by
           intro expr hrf
           simp only [List.any_eq_true] at hrf
           obtain ⟨⟨f, A⟩, hmemF, hrf⟩ := hrf
@@ -1962,12 +1962,12 @@ private theorem adtInv_sound_aux {G : Graph} {O : Oracle} {P : Program} {D : Lis
             obtain ⟨fuel_ref, w, hev, hvh⟩ := has_type_refinement hO hTW hDetR
             obtain ⟨rfl, _⟩ := eval_pure_bool_value hO hty hS hP hF hEq hvfA hpure hinf hev hvh
             refine ⟨fuel_ref.toNat, fun fuel env htys hlu hle => ?_⟩
-            rw [heq, feval_substExpr_safe (A := asmC G O P) (x0 := x0) (z := y)
+            rw [heq, feval_substExpr_safe (A := asmC G O P lvl) (x0 := x0) (z := y)
               (v := .ADTV c [] vs) (vs := vf) hSel (sizeOf pred) pred fuel env (Nat.le_refl _)
               (substSafeExpr_of_pureRefPredB hpure hnol) hlu]
             have hEqEv : eval O P (.Guarded lvl) fuel_ref (env_bind E' y vf) pred =
-                fevalA (asmC G O P) G O P fuel_ref (env_bind env y vf) pred := by
-              have htmp := eval_eq_feval_pure (A := asmC G O P) (O := O) hEq
+                fevalA (asmC G O P lvl) G O P lvl fuel_ref (env_bind env y vf) pred := by
+              have htmp := eval_eq_feval_pure (A := asmC G O P lvl) (O := O) hEq
                 (fuel := fuel_ref) (e := pred) (env1 := env_bind E' y vf) (env2 := env_bind env y vf)
                 (bound := [y]) hpure (fun z hz => by
                   simp only [List.mem_singleton] at hz; subst hz
@@ -1979,9 +1979,9 @@ private theorem adtInv_sound_aux {G : Graph} {O : Oracle} {P : Program} {D : Lis
                   subst htys; rfl
               rwa [htyB] at htmp
             have hRefOk :
-                fevalA (asmC G O P) G O P fuel_ref (env_bind env y vf) pred = .Ok (.BoolV true) := by
+                fevalA (asmC G O P lvl) G O P lvl fuel_ref (env_bind env y vf) pred = .Ok (.BoolV true) := by
               rw [← hEqEv, hev]
-            exact (Inox.FMono.feval_mono_all (A := asmC G O P) (G := G) (O := O) (P := P) hO
+            exact (Inox.FMono.feval_mono_all (A := asmC G O P lvl) (G := G) (O := O) (P := P) hO
               (by omega) pred (env_bind env y vf)).ok hRefOk
           · cases hrf
         intro expr hl
@@ -2064,7 +2064,7 @@ private theorem adtInv_sound_aux {G : Graph} {O : Oracle} {P : Program} {D : Lis
             simp only [List.all_eq_true] at hr
             have hAll : ∀ e ∈ es, ∃ n : Nat, ∀ (fuel : Int) (env : Env),
                 env_types env = [] → lookup_var (env_vars env) x0 = .Ok (.ADTV c [] vs) →
-                (n : Int) ≤ fuel → fevalA (asmC G O P) G O P fuel env e = .Ok (.BoolV true) :=
+                (n : Int) ≤ fuel → fevalA (asmC G O P lvl) G O P lvl fuel env e = .Ok (.BoolV true) :=
               fun e he => ihK e (hr e he)
             clear hr ihK
             induction es with
@@ -2153,7 +2153,7 @@ private theorem adtInv_sound_aux {G : Graph} {O : Oracle} {P : Program} {D : Lis
                 refine ⟨nB, fun fuel env htys hlu hle => ?_⟩
                 rw [fevalA, hSel fuel env hlu]
                 dsimp only
-                rw [← feval_substExpr_safe (A := asmC G O P) (x0 := x0) (z := z)
+                rw [← feval_substExpr_safe (A := asmC G O P lvl) (x0 := x0) (z := z)
                   (v := .ADTV c [] vs) (vs := vf) hSel (sizeOf b) b fuel env (Nat.le_refl _)
                   hsafe hlu]
                 exact hnB fuel env htys hlu hle
@@ -2166,7 +2166,7 @@ private theorem adtInv_sound_aux {G : Graph} {O : Oracle} {P : Program} {D : Lis
               obtain ⟨nB, hnB⟩ := ihK _ hsubB
               have hVar : ∀ (fuel' : Int) (env' : Env),
                   lookup_var (env_vars env') x0 = .Ok (.ADTV c [] vs) →
-                  fevalA (asmC G O P) G O P fuel' env' (.Variable x0) = .Ok (.ADTV c [] vs) := by
+                  fevalA (asmC G O P lvl) G O P lvl fuel' env' (.Variable x0) = .Ok (.ADTV c [] vs) := by
                 intro _ env' hlu'
                 cases env'
                 simp only [fevalA, env_vars] at hlu' ⊢
@@ -2174,7 +2174,7 @@ private theorem adtInv_sound_aux {G : Graph} {O : Oracle} {P : Program} {D : Lis
               refine ⟨nB, fun fuel env htys hlu hle => ?_⟩
               rw [fevalA, hVar fuel env hlu]
               dsimp only
-              rw [← feval_substExpr_safe (A := asmC G O P) (x0 := x0) (z := z)
+              rw [← feval_substExpr_safe (A := asmC G O P lvl) (x0 := x0) (z := z)
                 (v := .ADTV c [] vs) (vs := .ADTV c [] vs) hVar (sizeOf b) b fuel env
                 (Nat.le_refl _) hsafe hlu]
               exact hnB fuel env htys hlu hle
@@ -2230,7 +2230,7 @@ theorem adtInv_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data}
       s.ret = .BooleanType ∧
       ∀ (v : Value), HasV D v (.ADTType a []) →
         (∃ E, O.DetC QEquiv.SQ (.has_type P lvl E v (.ADTType a [])) true) →
-        ∃ n : Nat, fcall G O P n invId [] [] [v] = .Ok (.BoolV true) := by
+        ∃ n : Nat, fcall G O P lvl n invId [] [] [v] = .Ok (.BoolV true) := by
   simp only [adtInvFunOkB, Bool.and_eq_true] at hok
   obtain ⟨hDc, hmatch⟩ := hok
   split at hmatch
@@ -2485,7 +2485,7 @@ theorem adtFactsUnder_sound {G : Graph} {O : Oracle} {P : Program} {D : List Dat
                 subst hinvEq
                 obtain ⟨hsgProp, hsgPars, _⟩ := isAdt1Sig_spec hsgCond
                 obtain ⟨hsgS, hsgName⟩ := findSig_spec hsg
-                have hCallTrue : ∃ n : Nat, fcall G O P n g [] [] [v] = .Ok (.BoolV true) := by
+                have hCallTrue : ∃ n : Nat, fcall G O P lvl n g [] [] [v] = .Ok (.BoolV true) := by
                   rcases List.mem_append.mp hallMem with hfun | hext
                   · simp only [List.mem_filterMap] at hfun
                     obtain ⟨e, he, heRes⟩ := hfun
@@ -2572,16 +2572,16 @@ theorem adtFactsUnder_sound {G : Graph} {O : Oracle} {P : Program} {D : List Dat
                                 have hPureCall : pureRefPredB (pureEqSyms eqs) [y']
                                     (.FunctionInvocation g [] [.Variable y']) = true := by
                                   simp [pureRefPredB, hgMem]
-                                have hfev : fevalA (asmC G O P) G O P fuel (.Env [] [Binding.Binding y' v])
+                                have hfev : fevalA (asmC G O P lvl) G O P lvl fuel (.Env [] [Binding.Binding y' v])
                                     (.FunctionInvocation g [] [.Variable y']) = .Ok w := by
-                                  have htmp := eval_eq_feval_pure (A := asmC G O P) (O := O) hEq
+                                  have htmp := eval_eq_feval_pure (A := asmC G O P lvl) (O := O) hEq
                                     (fuel := fuel) (e := .FunctionInvocation g [] [.Variable y'])
                                     (env1 := env_bind E y' v) (env2 := .Env [] [Binding.Binding y' v])
                                     (bound := [y']) hPureCall (fun z hz => by
                                       simp only [List.mem_singleton] at hz; subst hz
                                       cases E; simp [env_bind, env_vars, lookup_var])
                                   exact htmp.symm.trans hev
-                                have hcall : fcall G O P fuel g [] [] [v] = .Ok w := by
+                                have hcall : fcall G O P lvl fuel g [] [] [v] = .Ok w := by
                                   simpa [fevalA, feval_listA, env_vars, lookup_var, env_types] using hfev
                                 have hvs : List.Forall₂ (HasV D) [v] (sg.params.map Prod.snd) := by
                                   rw [hsgPars]; exact List.Forall₂.cons (by simpa [hITy] using hvT) .nil
@@ -2895,7 +2895,7 @@ theorem assumeQueryFactsUnder_sound {G : Graph} {O : Oracle} {P : Program} {D : 
     {M : SmtModel} (hwf : model_wf M) (hcalls : ∀ m, CallsOk G O P D S m M)
     (hvars : VarsOk D Γ env M)
     {qs : List Expr}
-    (hqs : ∀ q ∈ qs, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    (hqs : ∀ q ∈ qs, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P lvl n env q = .Ok v)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {ψ : SmtTerm}
     (hmem : ψ ∈ assumeQueryFactsUnder D S Γ qs K) :
     __smtx_model_eval M ψ = SmtValue.Boolean true := by
@@ -3003,7 +3003,7 @@ theorem rrEqDirectClauses_sound {G : Graph} {O : Oracle} {P : Program} {D : List
       have hsName : s.name = e.g := nm_inj (by simpa [decide_eq_true_eq] using hhead)
       have hNoApp := hNA (List.ne_nil_of_mem heRr) s hs
       rcases hres with ⟨hsProp, hfcall⟩ | ⟨happ, _⟩
-      · have hfc : fcall G O P n e.g [] [] vs = .Ok v := by rwa [← hsName]
+      · have hfc : fcall G O P lvl n e.g [] [] vs = .Ok v := by rwa [← hsName]
         have hlenVs : vs.length = e.xs.length := by
           have h1 : us.length = vs.length := by
             have := congrArg List.length hus
@@ -3118,7 +3118,7 @@ theorem pathContextClauses_sound {G : Graph} {O : Oracle} {P : Program} {D : Lis
     (hpw : P = programWithR D Rf eqsP extra fe)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P lvl n env q = .Ok v)
     {Rr : List ResultRef} (hRr : RrOk G O P D S Rr) (hNA : Rr ≠ [] → NoApp S)
     {typed : Bool}
     (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
@@ -3244,7 +3244,7 @@ theorem factTermWithFuelB_sound {G : Graph} {O : Oracle} {P : Program} {D : List
     (hpw : P = programWithR D Rf eqsP extra fe)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P lvl n env q = .Ok v)
     {Rr : List ResultRef} (hRr : RrOk G O P D S Rr) (hNA : Rr ≠ [] → NoApp S)
     {typed : Bool}
     (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
@@ -3354,7 +3354,7 @@ theorem factTermB_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data}
     (hpw : P = programWithR D Rf eqsP extra fe)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P lvl n env q = .Ok v)
     {Rr : List ResultRef} (hRr : RrOk G O P D S Rr) (hNA : Rr ≠ [] → NoApp S)
     {typed : Bool}
     (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
@@ -3415,15 +3415,15 @@ theorem holds_factRulesWithB {G : Graph} {O : Oracle} {P : Program} {D : List Da
     (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
+      ∃ n v, feval G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P lvl n env q = .Ok v)
     {Rr : List ResultRef} (hRr : RrOk G O P D S Rr) (hNA : Rr ≠ [] → NoApp S)
     {typed : Bool}
     (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
@@ -3452,15 +3452,15 @@ theorem holds_factRulesB {G : Graph} {O : Oracle} {P : Program} {D : List Data}
     (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
+      ∃ n v, feval G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P lvl n env q = .Ok v)
     {Rr : List ResultRef} (hRr : RrOk G O P D S Rr) (hNA : Rr ≠ [] → NoApp S)
     {typed : Bool}
     (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
@@ -3484,18 +3484,18 @@ theorem no_agreeing_model_of_rulesFactRulesWith (sound : LogosSound) (hO : O.Sou
     (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
     (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
+      ∃ n v, feval G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : WitsV G O P D S Γ env r)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P lvl n env q = .Ok v)
     {Rr : List ResultRef} (hRr : RrOk G O P D S Rr) (hNA : Rr ≠ [] → NoApp S)
     {typed : Bool}
     (htys : typed = true → env_types env = [])
@@ -3544,18 +3544,18 @@ theorem no_agreeing_model_of_rulesFactRules (sound : LogosSound) (hO : O.Sound)
     (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
     (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
+      ∃ n v, feval G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : WitsV G O P D S Γ env r)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P lvl n env q = .Ok v)
     {Rr : List ResultRef} (hRr : RrOk G O P D S Rr) (hNA : Rr ≠ [] → NoApp S)
     {typed : Bool}
     (htys : typed = true → env_types env = [])

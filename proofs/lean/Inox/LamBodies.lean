@@ -58,7 +58,7 @@ theorem construct_eval_noinv (_hO : O.Sound) {fns : List FunDef} {cs : List Cons
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {c : Id} (h : noInvCtor cs ss c = true) {tps : List Ty}
     (A : Asm) (fuel : Int) (env : Env) (vs : List Value) :
-    fconstructA A noGraph O P fuel env c tps vs = construct_with O qa P (.Guarded lvl) fuel env c tps vs := by
+    fconstructA A noGraph O P lvl fuel env c tps vs = construct_with O qa P (.Guarded lvl) fuel env c tps vs := by
   subst hP
   unfold noInvCtor at h
   cases hc : lookup_ctor cs c with
@@ -80,17 +80,17 @@ theorem feval_eval (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {s
     {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) :
     ∀ (n : Nat) (e : Expr), ffrag cs ss n e = true → ∀ (A : Asm) (fuel : Int) (env : Env),
-      fevalA A noGraph O P fuel env e = eval_with O qa P (.Guarded lvl) fuel env e
+      fevalA A noGraph O P lvl fuel env e = eval_with O qa P (.Guarded lvl) fuel env e
   | 0, _, h, _, _, _ => by simp [ffrag] at h
   | n + 1, e, h, A, fuel, env => by
     have ih := feval_eval hO hP n
     have hb : ∀ a, ffrag cs ss n a = true → ∀ env,
-        feval_boolA A noGraph O P fuel env a = eval_bool_with O qa P (.Guarded lvl) fuel env a := fun a ha env => by
+        feval_boolA A noGraph O P lvl fuel env a = eval_bool_with O qa P (.Guarded lvl) fuel env a := fun a ha env => by
       rw [feval_boolA, eval_bool_with, ih a ha]; mclose
     have hl : ∀ (es : List Expr), (∀ a ∈ es, ffrag cs ss n a = true) → ∀ env,
-        feval_listA A noGraph O P fuel env es = eval_list_with O qa P (.Guarded lvl) fuel env es ∧
-        feval_andA A noGraph O P fuel env es = eval_and_with O qa P (.Guarded lvl) fuel env es ∧
-        feval_orA A noGraph O P fuel env es = eval_or_with O qa P (.Guarded lvl) fuel env es := by
+        feval_listA A noGraph O P lvl fuel env es = eval_list_with O qa P (.Guarded lvl) fuel env es ∧
+        feval_andA A noGraph O P lvl fuel env es = eval_and_with O qa P (.Guarded lvl) fuel env es ∧
+        feval_orA A noGraph O P lvl fuel env es = eval_or_with O qa P (.Guarded lvl) fuel env es := by
       intro es
       induction es with
       | nil => intro _ env; rw [feval_listA, eval_list_with, feval_andA, eval_and_with, feval_orA, eval_or_with]
@@ -320,16 +320,16 @@ theorem lamEq_det (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b' : Ex
 /-- An equality of such lambdas holds. -/
 theorem lamEq_truth (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b' : Expr}
     (h : lamEq ps b ps' b' = true) (A : Asm) (G : Graph) (m : Int) (env : Env) :
-    ftruthA A G O P m env (.ExtEquals (.Lambda ps b) (.Lambda ps' b')) =
-      ftruthA A G O P m env (.BooleanLiteral true) := by
+    ftruthA A G O P lvl m env (.ExtEquals (.Lambda ps b) (.Lambda ps' b')) =
+      ftruthA A G O P lvl m env (.BooleanLiteral true) := by
   have hd := lamEq_det hO hE h env
   have h1 := hO.det hd
-  have e1 : fevalA A G O P m env (.Lambda ps b) =
+  have e1 : fevalA A G O P lvl m env (.Lambda ps b) =
       .Ok (.ClosureV ps b (capture env (.Lambda ps b))) := by rw [fevalA]
-  have e2 : fevalA A G O P m env (.Lambda ps' b') =
+  have e2 : fevalA A G O P lvl m env (.Lambda ps' b') =
       .Ok (.ClosureV ps' b' (capture env (.Lambda ps' b'))) := by rw [fevalA]
-  have e3 : fevalA A G O P m env (.BooleanLiteral true) = .Ok (.BoolV true) := by rw [fevalA]
-  have e4 : ftruthA A G O P m env (.BooleanLiteral true) = .Ok true := by
+  have e3 : fevalA A G O P lvl m env (.BooleanLiteral true) = .Ok (.BoolV true) := by rw [fevalA]
+  have e4 : ftruthA A G O P lvl m env (.BooleanLiteral true) = .Ok true := by
     rw [ftruthA.eq_def]; simp only [e3]
   rw [e4, ftruthA]
   simp only [e1, e2]
@@ -411,16 +411,16 @@ theorem bodyRw_spec (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
       exact revCheck_equiv hP hr hq
     · cases ht) [] p b b' h1
   refine appSame_body hO (fun qa n env => ?_) hs hs' ho ho' env
-  rw [← feval_eval (qa := qa) hO hP 1000 b hf (asmC noGraph O P),
-    ← feval_eval (qa := qa) hO hP 1000 b' hf' (asmC noGraph O P)]
+  rw [← feval_eval (qa := qa) hO hP 1000 b hf (asmC noGraph O P lvl),
+    ← feval_eval (qa := qa) hO hP 1000 b' hf' (asmC noGraph O P lvl)]
   exact heq n env (by simp)
 
 theorem ftruth_all_replace {A : Asm} {G : Graph} {m : Int} {env : Env} {t t' : Expr}
-    (ht : ftruthA A G O P m env t = ftruthA A G O P m env t') (post : List Expr) :
-    ∀ pre : List Expr, ftruth_allA A G O P m env (pre ++ t :: post) =
-      ftruth_allA A G O P m env (pre ++ t' :: post) ∧
-      ftruth_anyA A G O P m env (pre ++ t :: post) =
-      ftruth_anyA A G O P m env (pre ++ t' :: post)
+    (ht : ftruthA A G O P lvl m env t = ftruthA A G O P lvl m env t') (post : List Expr) :
+    ∀ pre : List Expr, ftruth_allA A G O P lvl m env (pre ++ t :: post) =
+      ftruth_allA A G O P lvl m env (pre ++ t' :: post) ∧
+      ftruth_anyA A G O P lvl m env (pre ++ t :: post) =
+      ftruth_anyA A G O P lvl m env (pre ++ t' :: post)
   | [] => by
     simp only [List.nil_append]
     rw [ftruth_allA, ftruth_allA, ftruth_anyA, ftruth_anyA, ht]
@@ -433,9 +433,9 @@ theorem ftruth_all_replace {A : Asm} {G : Graph} {m : Int} {env : Env} {t t' : E
 
 theorem ftruth_all_at {A : Asm} {G : Graph} {m : Int} {env : Env} {t t' : Expr}
     {es post : List Expr} {i : Nat} (hd : es.drop i = t :: post)
-    (ht : ftruthA A G O P m env t = ftruthA A G O P m env t') :
-    ftruth_allA A G O P m env es = ftruth_allA A G O P m env (es.take i ++ t' :: post) ∧
-    ftruth_anyA A G O P m env es = ftruth_anyA A G O P m env (es.take i ++ t' :: post) := by
+    (ht : ftruthA A G O P lvl m env t = ftruthA A G O P lvl m env t') :
+    ftruth_allA A G O P lvl m env es = ftruth_allA A G O P lvl m env (es.take i ++ t' :: post) ∧
+    ftruth_anyA A G O P lvl m env es = ftruth_anyA A G O P lvl m env (es.take i ++ t' :: post) := by
   have e : es.take i ++ t :: post = es := by rw [← hd, List.take_append_drop]
   have h := ftruth_all_replace ht post (es.take i)
   rw [e] at h
@@ -446,7 +446,7 @@ theorem stepL_truth (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = true → IsExt P) (s : Step) :
     ∀ (p : List Nat) (e e' : Expr), stepL cs ss fe s p e = some e' →
-      ∀ A G m env, ftruthA A G O P m env e = ftruthA A G O P m env e'
+      ∀ A G m env, ftruthA A G O P lvl m env e = ftruthA A G O P lvl m env e'
   | p, e, e', h => by
     unfold stepL at h
     split at h
@@ -494,7 +494,7 @@ theorem isExt_of_funEq (h : funEq P = true) : IsExt P := by
   cases eq <;> simp_all [funEq, IsExt]
 
 theorem refinesT_of_truth {Fs : List Fact} {e e' : Expr}
-    (h : ∀ A G m env, ftruthA A G O P m env e = ftruthA A G O P m env e') : RefinesT O P Fs e e' :=
+    (h : ∀ A G m env, ftruthA A G O P lvl m env e = ftruthA A G O P lvl m env e') : RefinesT O P Fs e e' :=
   fun fuel env _ _ ht => ⟨fuel, (h _ _ fuel env) ▸ ht⟩
 
 end

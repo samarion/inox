@@ -981,10 +981,10 @@ def RrOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
     (Rr : List ResultRef) : Prop :=
   ∀ e ∈ Rr, ∀ s ∈ S, s.name = e.g → ∀ n vs v,
     List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
-    fcall G O P n e.g [] [] vs = .Ok v → vs.length = e.xs.length →
+    fcall G O P lvl n e.g [] [] vs = .Ok v → vs.length = e.xs.length →
     match e.guard with
-    | some (x, h) => (∃ m w, fcall G O P m h [] [] [] = .Ok w) ∧
-        ∀ m w, fcall G O P m h [] [] [] = .Ok w → ∀ w', (e.xs.zip vs).lookup x = some w' →
+    | some (x, h) => (∃ m w, fcall G O P lvl m h [] [] [] = .Ok w) ∧
+        ∀ m w, fcall G O P lvl m h [] [] [] = .Ok w → ∀ w', (e.xs.zip vs).lookup x = some w' →
           trV D w' = trV D w → pevalE (e.xs.zip vs ++ [(e.y, v)]) e.p = some (.BoolV true)
     | none => pevalE (e.xs.zip vs ++ [(e.y, v)]) e.p = some (.BoolV true)
 

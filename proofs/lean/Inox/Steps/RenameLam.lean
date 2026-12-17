@@ -245,17 +245,17 @@ theorem relR_oof {R R' : Result Value} (h : RelR O P R R') (hv : R = .OutOfFuel)
 
 /-- An extensional equality of operands whose results are related holds or fails as the other. -/
 theorem ftruth_extEq_same (hO : O.Sound) {A : Asm} {G : Graph} {m : Int} {env : Env}
-    {l r l' r' : Expr} (hl : RelR O P (fevalA A G O P m env l) (fevalA A G O P m env l'))
-    (hr : RelR O P (fevalA A G O P m env r) (fevalA A G O P m env r')) :
-    ftruthA A G O P m env (.ExtEquals l r) = ftruthA A G O P m env (.ExtEquals l' r') := by
+    {l r l' r' : Expr} (hl : RelR O P (fevalA A G O P lvl m env l) (fevalA A G O P lvl m env l'))
+    (hr : RelR O P (fevalA A G O P lvl m env r) (fevalA A G O P lvl m env r')) :
+    ftruthA A G O P lvl m env (.ExtEquals l r) = ftruthA A G O P lvl m env (.ExtEquals l' r') := by
   rw [ftruthA, ftruthA]
-  cases hL : fevalA A G O P m env l with
+  cases hL : fevalA A G O P lvl m env l with
   | Stuck => rw [relR_stuck hl hL]
   | OutOfFuel => rw [relR_oof hl hL]
   | Ok a =>
   obtain ⟨a', hL', ha⟩ := relR_ok hl hL
   rw [hL']
-  cases hR : fevalA A G O P m env r with
+  cases hR : fevalA A G O P lvl m env r with
   | Stuck => rw [relR_stuck hr hR]
   | OutOfFuel => rw [relR_oof hr hR]
   | Ok c =>
@@ -302,7 +302,7 @@ variable {O : Oracle} {P : Program} {lvl : Int}
 theorem renV_rel (hO : O.Sound) {prs : List (Id × Id)} {tys : List TypeBinding}
     {V : List Binding} (hp : ∀ p ∈ prs, lookup_var V p.1 = lookup_var V p.2) {m : Int}
     {a a' : Expr} (h : renV prs a a' = true) :
-    RelR O P (feval noGraph O P m (.Env tys V) a) (feval noGraph O P m (.Env tys V) a') := by
+    RelR O P (feval noGraph O P lvl m (.Env tys V) a) (feval noGraph O P lvl m (.Env tys V) a') := by
   unfold renV at h
   split at h
   · next ps b ps' b' =>
@@ -320,15 +320,15 @@ theorem renV_rel (hO : O.Sound) {prs : List (Id × Id)} {tys : List TypeBinding}
 theorem renP_truth (hO : O.Sound) {prs : List (Id × Id)} {tys : List TypeBinding}
     {V : List Binding} (hp : ∀ p ∈ prs, lookup_var V p.1 = lookup_var V p.2) :
     ∀ (n : Nat) (e e' : Expr), renP prs n e e' = true → ∀ m,
-      ftruth noGraph O P m (.Env tys V) e = ftruth noGraph O P m (.Env tys V) e'
+      ftruth noGraph O P lvl m (.Env tys V) e = ftruth noGraph O P lvl m (.Env tys V) e'
   | 0, _, _, h, _ => by simp [renP] at h
   | n + 1, e, e', h, m => by
     have ih := renP_truth (tys := tys) hO hp n
     -- the connectives over lists of operands that are renamed position by position
     have hl : ∀ (es es' : List Expr), es.length = es'.length →
         (∀ p ∈ es.zip es', renP prs n p.1 p.2 = true) →
-        ftruth_all noGraph O P m (.Env tys V) es = ftruth_all noGraph O P m (.Env tys V) es' ∧
-        ftruth_any noGraph O P m (.Env tys V) es = ftruth_any noGraph O P m (.Env tys V) es' := by
+        ftruth_all noGraph O P lvl m (.Env tys V) es = ftruth_all noGraph O P lvl m (.Env tys V) es' ∧
+        ftruth_any noGraph O P lvl m (.Env tys V) es = ftruth_any noGraph O P lvl m (.Env tys V) es' := by
       intro es
       induction es with
       | nil => intro es' hlen _; cases es' with
@@ -422,7 +422,7 @@ doesn't depend on their values. -/
 theorem ftruth_offX {X : List Id} {e : Expr} (he : offX X e = true) {m : Int}
     {tys : List TypeBinding} {vs vs' : List Binding}
     (h : ∀ y, y ∉ X → lookup_var vs y = lookup_var vs' y) :
-    ftruth noGraph O P m (.Env tys vs) e = ftruth noGraph O P m (.Env tys vs') e :=
+    ftruth noGraph O P lvl m (.Env tys vs) e = ftruth noGraph O P lvl m (.Env tys vs') e :=
   (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 e (Nat.lt_succ_self _) m tys _ _
     fun z hz => h z fun hzX => by
       have := List.all_eq_true.mp he z hzX
@@ -430,8 +430,8 @@ theorem ftruth_offX {X : List Id} {e : Expr} (he : offX X e = true) {m : Int}
 
 theorem inst_renamesP (hO : O.Sound) {zs : List Param} {ys : List Id} {b b' : Expr}
     (hn : renamesP zs ys b b' = true) {E : Env} {ws : List Value} (hl : ws.length = zs.length)
-    {m : Int} {c : Bool} (h : ftinstance noGraph O P m E zs ws b = .Ok c) :
-    ftinstance noGraph O P m E (rn zs ys) ws b' = .Ok c := by
+    {m : Int} {c : Bool} (h : ftinstance noGraph O P lvl m E zs ws b = .Ok c) :
+    ftinstance noGraph O P lvl m E (rn zs ys) ws b' = .Ok c := by
   unfold renamesP at hn
   simp only [Bool.and_eq_true] at hn
   obtain ⟨⟨⟨⟨⟨⟨hly, hnd⟩, hnd'⟩, hdis⟩, hrn⟩, hof⟩, hof'⟩ := hn
@@ -449,29 +449,29 @@ theorem inst_renamesP (hO : O.Sound) {zs : List Param} {ys : List Id} {b b' : Ex
   have hk : bkeys cs = param_ids zs := bind_all_keys hcs
   have hk' : bkeys cs' = ys := bind_all_keys hcs'
   -- `b` holds or fails alike in the environment that binds both the parameters and their names
-  have h1 : ftruth noGraph O P m (.Env tys (append_env cs V)) b =
-      ftruth noGraph O P m (.Env tys (append_env cs (append_env cs' V))) b :=
+  have h1 : ftruth noGraph O P lvl m (.Env tys (append_env cs V)) b =
+      ftruth noGraph O P lvl m (.Env tys (append_env cs (append_env cs' V))) b :=
     ftruth_offX hof (lookup_append_congr (X := ys) (fun y hy =>
       (lookup_append_out cs' V y (by rw [hk']; exact hy)).symm) cs)
   -- where the parameters and their new names have the same values, `b` holds as `b'`
-  have h2 : ftruth noGraph O P m (.Env tys (append_env cs (append_env cs' V))) b =
-      ftruth noGraph O P m (.Env tys (append_env cs (append_env cs' V))) b' := by
+  have h2 : ftruth noGraph O P lvl m (.Env tys (append_env cs (append_env cs' V))) b =
+      ftruth noGraph O P lvl m (.Env tys (append_env cs (append_env cs' V))) b' := by
     refine renP_truth hO (fun p hp => ?_) 1000 b b' hrn m
     obtain ⟨w, hw1, hw2⟩ := zip_pair (by rw [param_ids_length]; exact hl.symm)
       (by rw [hly]; exact hl.symm) hp
     have hp2 : p.2 ∉ param_ids zs := hdis p.2 (List.of_mem_zip hp).2
     rw [lookup_bind_mem _ hcs hnd hw1, lookup_append_out cs _ _ (by rw [hk]; exact hp2),
       lookup_bind_mem _ hcs' hnd' hw2]
-  have h3 : ftruth noGraph O P m (.Env tys (append_env cs (append_env cs' V))) b' =
-      ftruth noGraph O P m (.Env tys (append_env cs' V)) b' :=
+  have h3 : ftruth noGraph O P lvl m (.Env tys (append_env cs (append_env cs' V))) b' =
+      ftruth noGraph O P lvl m (.Env tys (append_env cs' V)) b' :=
     ftruth_offX (X := param_ids zs) hof' (fun y hy => lookup_append_out cs _ y (by rw [hk]; exact hy))
   rw [← h3, ← h2, ← h1]
   exact h
 
 theorem inst_renOK (hO : O.Sound) {zs : List Param} {ys : List Id} {b b' : Expr}
     (hn : renOK zs ys b b' = true) {E : Env} {ws : List Value} (hl : ws.length = zs.length)
-    {m : Int} {c : Bool} (h : ftinstance noGraph O P m E zs ws b = .Ok c) :
-    ftinstance noGraph O P m E (rn zs ys) ws b' = .Ok c := by
+    {m : Int} {c : Bool} (h : ftinstance noGraph O P lvl m E zs ws b = .Ok c) :
+    ftinstance noGraph O P lvl m E (rn zs ys) ws b' = .Ok c := by
   rcases Bool.or_eq_true_iff.mp hn with hn | hn
   · exact inst_rename hn hl h
   · exact inst_renamesP hO hn hl h

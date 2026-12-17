@@ -40,7 +40,7 @@ def ArgTys (Ts : List Ty) : Prop := ∀ T ∈ Ts, ArgTy T
 the truth of quantifiers: the evaluator of the proofs, which gives quantifiers a truth value,
 applies it as the semantics does, to results that are such values too. -/
 def PureAt (O : Oracle) (P : Program) : Ty → Value → Prop
-  | .FunctionType _ B, f => (∀ n vs, fapply noGraph O P n f vs = apply O P (.Guarded lvl) n f vs) ∧
+  | .FunctionType _ B, f => (∀ n vs, fapply noGraph O P lvl n f vs = apply O P (.Guarded lvl) n f vs) ∧
       ∀ n vs r, apply O P (.Guarded lvl) n f vs = .Ok r → PureAt O P B r
   | _, _ => True
 
@@ -182,7 +182,7 @@ theorem pure_of_hasV (O : Oracle) (P : Program) {D : List Data} {f : Value} {As 
 
 theorem fapply_none_of_hasV (O : Oracle) (P : Program) {D : List Data} {f : Value}
     {As : List Ty} {B : Ty} (h : letI := oracleTyping O P; HasV D f (.FunctionType As B))
-    (n : Int) (vs : List Value) : fapply noGraph O P n f vs = apply O P (.Guarded lvl) n f vs :=
+    (n : Int) (vs : List Value) : fapply noGraph O P lvl n f vs = apply O P (.Guarded lvl) n f vs :=
   (pure_of_hasV O P h).1 n vs
 
 theorem has_type_of_hasV_arg' (hO : O.Sound) {v : Value} {T : Ty} (hT : ArgTy T)

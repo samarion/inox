@@ -50,7 +50,7 @@ some values of its parameters, as one with a precondition does, is stuck on them
 a model need not be a value of the semantics, which has the fractions. -/
 def Total (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) : Prop :=
   Discrete D S ∧ ∀ s ∈ S, ∀ vs, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
-    ∃ n v, fcall G O P n s.name [] [] vs = .Ok v
+    ∃ n v, fcall G O P lvl n s.name [] [] vs = .Ok v
 
 /-- When every call gives a value, the intended model satisfies the defining equations of the
 program for all the values of their parameters. -/
@@ -119,7 +119,7 @@ theorem satisfies_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs) (tenv : List TypeBinding)
     {base : List Term}
     (hbase : ∀ t ∈ base, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n, feval G O P n (Env.Env tenv bs) q = .Ok (.BoolV true)) :
+      ∃ n, feval G O P lvl n (Env.Env tenv bs) q = .Ok (.BoolV true)) :
     Satisfies (Model.star (defs D S) (interpOf G O P D S) M0 cd (varsModel D M0 Γ vs)) base := by
   have hw := wf_star (defs D S) (interpOf G O P D S) M0 cd hM0 (wf_varsModel hS.data hM0 hvs) rfl
   refine ⟨hw, fun t ht => ?_⟩
@@ -148,13 +148,13 @@ def Solution (G : Graph) (O : Oracle) (P : Program) (D : List Data) (Γ : List (
     (qs : List Expr) (vs : List Value) : Prop :=
   List.Forall₂ (HasV D) vs (Γ.map Prod.snd) ∧
     ∃ bs, bind_all (Γ.map Prod.fst) vs = .Ok bs ∧
-      ∀ q ∈ qs, ∃ n, ftruth G O P n (Env.Env [] bs) q = .Ok true
+      ∀ q ∈ qs, ∃ n, ftruth G O P lvl n (Env.Env [] bs) q = .Ok true
 
 /-- An expression of the query of `QTy` holds or fails as it evaluates to `true` or `false`. -/
 theorem feval_of_truth_q (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {q q' : Expr} (hq : QTy D S Γ q q') {env : Env}
-    (hE : EnvTy D Γ env) {n : Int} {b : Bool} (h : ftruth G O P n env q = .Ok b) :
-    feval G O P n env q = .Ok (.BoolV b) :=
+    (hE : EnvTy D Γ env) {n : Int} {b : Bool} (h : ftruth G O P lvl n env q = .Ok b) :
+    feval G O P lvl n env q = .Ok (.BoolV b) :=
   Inox.FMono.ftruth_bool h fun v hv =>
     bool_of_ev (ev hO hty hS hP.data (call_ty' hO hty hS hP n) (hasTy_of_q hq)) hE v
       (eval_of_q hq _ _ hv)

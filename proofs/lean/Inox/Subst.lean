@@ -266,28 +266,28 @@ theorem substCL_map {cs : List (Id × List Id)} : ∀ es : List Expr, substCL cs
   | e :: es => by simp only [substCL, List.map_cons, substCL_map es]
 
 theorem fsim_bool2 {env env' : Env} {e e' : Expr}
-    (h : Sim (feval G O P n env e) (feval G O P n env' e')) :
-    Sim (feval_bool G O P n env e) (feval_bool G O P n env' e') := by
+    (h : Sim (feval G O P lvl n env e) (feval G O P lvl n env' e')) :
+    Sim (feval_bool G O P lvl n env e) (feval_bool G O P lvl n env' e') := by
   rw [feval_boolA, feval_boolA]; sim_step h; exact Sim.refl _
 
 theorem fsim_int2 {env env' : Env} {e e' : Expr}
-    (h : Sim (feval G O P n env e) (feval G O P n env' e')) :
-    Sim (feval_int G O P n env e) (feval_int G O P n env' e') := by
+    (h : Sim (feval G O P lvl n env e) (feval G O P lvl n env' e')) :
+    Sim (feval_int G O P lvl n env e) (feval_int G O P lvl n env' e') := by
   rw [feval_intA, feval_intA]; sim_step h; exact Sim.refl _
 
 theorem fsim_rm2 {env env' : Env} {e e' : Expr}
-    (h : Sim (feval G O P n env e) (feval G O P n env' e')) :
-    Sim (feval_rm G O P n env e) (feval_rm G O P n env' e') := by
+    (h : Sim (feval G O P lvl n env e) (feval G O P lvl n env' e')) :
+    Sim (feval_rm G O P lvl n env e) (feval_rm G O P lvl n env' e') := by
   rw [feval_rmA, feval_rmA]; sim_step h; exact Sim.refl _
 
 theorem fsim_string2 {env env' : Env} {e e' : Expr}
-    (h : Sim (feval G O P n env e) (feval G O P n env' e')) :
-    Sim (feval_string G O P n env e) (feval_string G O P n env' e') := by
+    (h : Sim (feval G O P lvl n env e) (feval G O P lvl n env' e')) :
+    Sim (feval_string G O P lvl n env e) (feval_string G O P lvl n env' e') := by
   rw [feval_stringA, feval_stringA]; sim_step h; exact Sim.refl _
 
 theorem fsim_list_map {env env' : Env} {cs : List (Id × List Id)} :
-    ∀ {es : List Expr}, (∀ a ∈ es, Sim (feval G O P n env a) (feval G O P n env' (substC cs a))) →
-      Sim (feval_list G O P n env es) (feval_list G O P n env' (substCL cs es))
+    ∀ {es : List Expr}, (∀ a ∈ es, Sim (feval G O P lvl n env a) (feval G O P lvl n env' (substC cs a))) →
+      Sim (feval_list G O P lvl n env es) (feval_list G O P lvl n env' (substCL cs es))
   | [], _ => by rw [substCL, feval_listA, feval_listA]; exact Sim.refl _
   | e :: rest, h => by
     rw [substCL, feval_listA, feval_listA]
@@ -296,8 +296,8 @@ theorem fsim_list_map {env env' : Env} {cs : List (Id × List Id)} :
     exact Sim.refl _
 
 theorem fsim_list_map' {env env' : Env} {cs : List (Id × List Id)} :
-    ∀ {es : List Expr}, (∀ a ∈ es, Sim (feval G O P n env (substC cs a)) (feval G O P n env' a)) →
-      Sim (feval_list G O P n env (substCL cs es)) (feval_list G O P n env' es)
+    ∀ {es : List Expr}, (∀ a ∈ es, Sim (feval G O P lvl n env (substC cs a)) (feval G O P lvl n env' a)) →
+      Sim (feval_list G O P lvl n env (substCL cs es)) (feval_list G O P lvl n env' es)
   | [], _ => by rw [substCL, feval_listA, feval_listA]; exact Sim.refl _
   | e :: rest, h => by
     rw [substCL, feval_listA, feval_listA]
@@ -306,8 +306,8 @@ theorem fsim_list_map' {env env' : Env} {cs : List (Id × List Id)} :
     exact Sim.refl _
 
 theorem fsim_and_map {env env' : Env} {cs : List (Id × List Id)} :
-    ∀ {es : List Expr}, (∀ a ∈ es, Sim (feval G O P n env a) (feval G O P n env' (substC cs a))) →
-      Sim (feval_and G O P n env es) (feval_and G O P n env' (substCL cs es))
+    ∀ {es : List Expr}, (∀ a ∈ es, Sim (feval G O P lvl n env a) (feval G O P lvl n env' (substC cs a))) →
+      Sim (feval_and G O P lvl n env es) (feval_and G O P lvl n env' (substCL cs es))
   | [], _ => by rw [substCL, feval_andA, feval_andA]; exact Sim.refl _
   | e :: rest, h => by
     rw [substCL, feval_andA, feval_andA]
@@ -317,8 +317,8 @@ theorem fsim_and_map {env env' : Env} {cs : List (Id × List Id)} :
     · exact Sim.refl _
 
 theorem fsim_and_map' {env env' : Env} {cs : List (Id × List Id)} :
-    ∀ {es : List Expr}, (∀ a ∈ es, Sim (feval G O P n env (substC cs a)) (feval G O P n env' a)) →
-      Sim (feval_and G O P n env (substCL cs es)) (feval_and G O P n env' es)
+    ∀ {es : List Expr}, (∀ a ∈ es, Sim (feval G O P lvl n env (substC cs a)) (feval G O P lvl n env' a)) →
+      Sim (feval_and G O P lvl n env (substCL cs es)) (feval_and G O P lvl n env' es)
   | [], _ => by rw [substCL, feval_andA, feval_andA]; exact Sim.refl _
   | e :: rest, h => by
     rw [substCL, feval_andA, feval_andA]
@@ -328,8 +328,8 @@ theorem fsim_and_map' {env env' : Env} {cs : List (Id × List Id)} :
     · exact Sim.refl _
 
 theorem fsim_or_map {env env' : Env} {cs : List (Id × List Id)} :
-    ∀ {es : List Expr}, (∀ a ∈ es, Sim (feval G O P n env a) (feval G O P n env' (substC cs a))) →
-      Sim (feval_or G O P n env es) (feval_or G O P n env' (substCL cs es))
+    ∀ {es : List Expr}, (∀ a ∈ es, Sim (feval G O P lvl n env a) (feval G O P lvl n env' (substC cs a))) →
+      Sim (feval_or G O P lvl n env es) (feval_or G O P lvl n env' (substCL cs es))
   | [], _ => by rw [substCL, feval_orA, feval_orA]; exact Sim.refl _
   | e :: rest, h => by
     rw [substCL, feval_orA, feval_orA]
@@ -339,8 +339,8 @@ theorem fsim_or_map {env env' : Env} {cs : List (Id × List Id)} :
     · exact fsim_or_map fun a ha => h a (List.mem_cons_of_mem _ ha)
 
 theorem fsim_or_map' {env env' : Env} {cs : List (Id × List Id)} :
-    ∀ {es : List Expr}, (∀ a ∈ es, Sim (feval G O P n env (substC cs a)) (feval G O P n env' a)) →
-      Sim (feval_or G O P n env (substCL cs es)) (feval_or G O P n env' es)
+    ∀ {es : List Expr}, (∀ a ∈ es, Sim (feval G O P lvl n env (substC cs a)) (feval G O P lvl n env' a)) →
+      Sim (feval_or G O P lvl n env (substCL cs es)) (feval_or G O P lvl n env' es)
   | [], _ => by rw [substCL, feval_orA, feval_orA]; exact Sim.refl _
   | e :: rest, h => by
     rw [substCL, feval_orA, feval_orA]
@@ -351,15 +351,15 @@ theorem fsim_or_map' {env env' : Env} {cs : List (Id × List Id)} :
 
 theorem feval_vars {tys : List TypeBinding} {vs : List Binding} :
     ∀ {as : List Id} {ws : List Value}, List.Forall₂ (fun a u => lookup_var vs a = .Ok u) as ws →
-      feval_list G O P n (.Env tys vs) (as.map .Variable) = .Ok ws
+      feval_list G O P lvl n (.Env tys vs) (as.map .Variable) = .Ok ws
   | [], [], .nil => by simp [feval_listA]
   | _ :: _, _ :: _, .cons h1 h2 => by
     simp only [List.map_cons, feval_listA, fevalA, env_vars, h1, feval_vars h2]
 
 theorem fcall_const {cs : List (Id × List Id)} {vs : List Binding} (h : ConstsOk G cs vs)
     {c : Id} {as : List Id} (hc : (c, as) ∈ cs) (hn : 0 < n) (tys : List TypeBinding) :
-    feval G O P n (.Env tys vs) (.FunctionInvocation c [] (as.map .Variable)) =
-      feval G O P n (.Env tys vs) (.Variable c) := by
+    feval G O P lvl n (.Env tys vs) (.FunctionInvocation c [] (as.map .Variable)) =
+      feval G O P lvl n (.Env tys vs) (.Variable c) := by
   obtain ⟨gc, w, ws, h1, h2, h3, h4⟩ := h _ hc
   rw [fevalA, fevalA, feval_vars h2]
   simp only [env_vars, h4]
@@ -402,8 +402,8 @@ macro "subst_auto" : tactic => `(tactic| repeat' (first
 set_option maxHeartbeats 4000000 in
 theorem feval_substC_s {cs : List (Id × List Id)} (hn : 0 < n) : ∀ s, ∀ e : Expr, sizeOf e < s →
     subOk cs e = true → ∀ tys vs, ConstsOk G cs vs →
-      Sim (feval G O P n (.Env tys vs) e) (feval G O P n (.Env tys vs) (substC cs e)) ∧
-      Sim (feval G O P n (.Env tys vs) (substC cs e)) (feval G O P n (.Env tys vs) e) := by
+      Sim (feval G O P lvl n (.Env tys vs) e) (feval G O P lvl n (.Env tys vs) (substC cs e)) ∧
+      Sim (feval G O P lvl n (.Env tys vs) (substC cs e)) (feval G O P lvl n (.Env tys vs) e) := by
   intro s
   induction s with
   | zero => intro e hs; omega
@@ -463,7 +463,7 @@ theorem feval_substC_s {cs : List (Id × List Id)} (hn : 0 < n) : ∀ s, ∀ e :
 where the graph answers the calls of the names of `cs` with the values of their variables. -/
 theorem feval_substC {cs : List (Id × List Id)} (hn : 0 < n) {e : Expr} (hsc : subOk cs e = true)
     {tys : List TypeBinding} {vs : List Binding} (hv : ConstsOk G cs vs) (v : Value) :
-    feval G O P n (.Env tys vs) e = .Ok v ↔ feval G O P n (.Env tys vs) (substC cs e) = .Ok v :=
+    feval G O P lvl n (.Env tys vs) e = .Ok v ↔ feval G O P lvl n (.Env tys vs) (substC cs e) = .Ok v :=
   let h := feval_substC_s (O := O) (P := P) hn _ e (Nat.lt_succ_self _) hsc tys vs hv
   ⟨h.1 v, h.2 v⟩
 

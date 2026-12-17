@@ -621,7 +621,7 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
         intro z hz
         simp only [List.mem_cons, bIds, List.map_cons] at hz ⊢
         exact hz.imp_right (hx z)
-      have h2 := fE_holds (E := E) (P := P) hx' hp
+      have h2 := fE_holds (lvl := lvl) (E := E) (P := P) hx' hp
       simp only [List.cons_append] at h2
       simp only [Oracle.rhsWith, Function.comp, fE_has_type hx hB, env_bind, h2]
     | FunctionType Ts U =>
@@ -992,7 +992,7 @@ as an oracle that answers equivalent questions alike types it. -/
 theorem has_type_closedC {O : Oracle} {P' : Program} (hT : O.TypingWF P') {P : Program}
     {E : List Binding} {v : Value} {T : Ty} {n : Nat} (hc : closedIn n [] T = true)
     (ht : O.has_type P lvl (.Env [] E) v T = true) : O.has_type P lvl (.Env [] []) v T = true := by
-  have := hT.respecting _ _ (sq_has_type_closed (P := P) (v := v) (tys := []) (E := E) (E' := []) hc)
+  have := hT.respecting _ _ (sq_has_type_closed (lvl := lvl) (P := P) (v := v) (tys := []) (E := E) (E' := []) hc)
   simp only [Oracle.answer] at this
   rw [← this]; exact ht
 

@@ -44,10 +44,10 @@ theorem matchSame_refines {Fs : List Fact} {t t' : Expr} (h : matchSame Fs t t' 
 /-- Inserting the elements one after the other inserts their values in order. -/
 theorem setAdds_eval {fuel : Int} {env : Env} {T : Ty} : ∀ (es : List Expr) (s : Expr)
     (xs vs zs : List Value),
-    feval noGraph O P fuel env s = .Ok (.SetV T xs) →
-    feval_list noGraph O P fuel env es = .Ok vs →
+    feval noGraph O P lvl fuel env s = .Ok (.SetV T xs) →
+    feval_list noGraph O P lvl fuel env es = .Ok vs →
     set_insert_all O P fuel xs vs = .Ok zs →
-    feval noGraph O P fuel env (setAdds s es) = .Ok (.SetV T zs)
+    feval noGraph O P lvl fuel env (setAdds s es) = .Ok (.SetV T zs)
   | [], s, xs, vs, zs, hs, hl, hi => by
     simp [feval_listA] at hl
     subst hl
@@ -56,10 +56,10 @@ theorem setAdds_eval {fuel : Int} {env : Env} {T : Ty} : ∀ (es : List Expr) (s
     exact hs
   | e :: es, s, xs, vs, zs, hs, hl, hi => by
     rw [feval_listA] at hl
-    cases he : fevalA (asmC noGraph O P) noGraph O P fuel env e with
+    cases he : fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel env e with
     | Ok v =>
       rw [he] at hl
-      cases hl' : feval_listA (asmC noGraph O P) noGraph O P fuel env es with
+      cases hl' : feval_listA (asmC noGraph O P lvl) noGraph O P lvl fuel env es with
       | Ok vs' =>
         rw [hl'] at hl
         simp at hl
@@ -85,7 +85,7 @@ theorem matchSet_refines {Fs : List Fact} {t t' : Expr} (h : matchSet Fs t t' = 
   · next es base =>
     rw [← exprEq_eq _ _ _ h]
     simp only [fevalA] at hv
-    cases hl : feval_listA (asmC noGraph O P) noGraph O P fuel env es with
+    cases hl : feval_listA (asmC noGraph O P lvl) noGraph O P lvl fuel env es with
     | Ok vs =>
       rw [hl] at hv
       simp only at hv

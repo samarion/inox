@@ -359,8 +359,8 @@ theorem mergeCall_eval {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env 
     (hf : 0 < fuel) (hGh : G h = some mergeG) (hGc : G c = some gc) (hcv : gc [] = .Ok cv)
     (h1 : lookup_var (env_vars env) p1 = .Ok ks) (h2 : lookup_var (env_vars env) p2 = .Ok m1)
     (h3 : lookup_var (env_vars env) p3 = .Ok m2) :
-    feval G O P fuel env (mergeCall h c p1 p2 p3) = mergeG [cv, ks, m1, m2] := by
-  have ec : fcall G O P fuel c [] (env_types env) [] = .Ok cv := by
+    feval G O P lvl fuel env (mergeCall h c p1 p2 p3) = mergeG [cv, ks, m1, m2] := by
+  have ec : fcall G O P lvl fuel c [] (env_types env) [] = .Ok cv := by
     rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hGc]
     exact hcv
   simp only [mergeCall, fevalA, feval_listA, ec, h1, h2, h3]
@@ -635,7 +635,7 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O
       .Ok (.MapV kt vt ys d2) := by
     intro vars; simp [lookup_var, Ne.symm h13, Ne.symm h23]
   have hcall : ∀ (tys : List TypeBinding) (vars : List Binding),
-      feval G O P (fuel - 1) (.Env tys (.Binding p1 (.SetV A kl) ::
+      feval G O P lvl (fuel - 1) (.Env tys (.Binding p1 (.SetV A kl) ::
         .Binding p2 (.MapV A1 B1 xs d1) :: .Binding p3 (.MapV kt vt ys d2) :: vars))
         (mergeCall h c p1 p2 p3) =
         .Ok (.MapV kt vt (takeK xs d1 kl (withoutK kl ys)) d2) := by
@@ -646,7 +646,7 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O
     rfl
   -- each instance of the quantifier is true
   have hinst : ∀ u (E : Env), O.has_type P lvl E u T = true →
-      finstance G O P (fuel - 1) (.Env (bind_types [] tps tenv) [.Binding p1 (.SetV A kl),
+      finstance G O P lvl (fuel - 1) (.Env (bind_types [] tps tenv) [.Binding p1 (.SetV A kl),
         .Binding p2 (.MapV A1 B1 xs d1), .Binding p3 (.MapV kt vt ys d2)]) [.Param x T] [u]
         (.Equals (.MapApply (mergeCall h c p1 p2 p3) (.Variable x))
           (.IfExpr (.ElementOfSet (.Variable x) (.Variable p1))
@@ -695,7 +695,7 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O
       simp
   -- the quantifier is true, and the body is the result of the call
   have hq : ∀ E vs, O.params_have_types P lvl E vs [.Param x T] = true →
-      finstance G O P (fuel - 1) (.Env (bind_types [] tps tenv) [.Binding p1 (.SetV A kl),
+      finstance G O P lvl (fuel - 1) (.Env (bind_types [] tps tenv) [.Binding p1 (.SetV A kl),
         .Binding p2 (.MapV A1 B1 xs d1), .Binding p3 (.MapV kt vt ys d2)]) [.Param x T] vs
         (.Equals (.MapApply (mergeCall h c p1 p2 p3) (.Variable x))
           (.IfExpr (.ElementOfSet (.Variable x) (.Variable p1))

@@ -78,14 +78,14 @@ that doesn't hold. -/
 def InvsHeld (O : Oracle) : Program → Prop
   | P@(.Program _ _ ss _ _ _) => ∀ s s0 tps f eq,
       lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) → ∀ fuel targs tenv vs r,
-        call O P (.Guarded lvl) fuel f targs tenv vs = .Ok r → fcall noGraph O P fuel f targs tenv vs = .Ok r
+        call O P (.Guarded lvl) fuel f targs tenv vs = .Ok r → fcall noGraph O P lvl fuel f targs tenv vs = .Ok r
 
 /-- The predicates of refinements, where they are held with the functions of `B` (`heldE`),
 have, in the evaluator of the proofs and in any environment, the values that they have in the
 semantics. -/
 def RefsHeld (O : Oracle) (P : Program) (B : List Id) : Prop :=
   ∀ E p, heldE B p = true → ∀ fuel w,
-    eval O P (.Guarded lvl) fuel E p = .Ok w → feval noGraph O P fuel E p = .Ok w
+    eval O P (.Guarded lvl) fuel E p = .Ok w → feval noGraph O P lvl fuel E p = .Ok w
 
 variable {O : Oracle}
 

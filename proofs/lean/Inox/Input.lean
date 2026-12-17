@@ -2353,8 +2353,8 @@ theorem Coverage.encoded {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program
       O.resolve_all (env_types env') [C.elem] = [T0])
     (hΓ : ∀ x k, C.vars.lookup x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
       lookup_var (env_vars env') x = .Ok v' ∧ Rel O P C.names K E T0 Ko C.sig.sig k v v')
-    (hsol : ∀ p ∈ C.covered, ∃ n, ftruth noGraph O Ps n env p.1 = .Ok true) :
-    ∀ p ∈ C.covered, ∃ n, ftruth noGraph O P n env' p.2 = .Ok true := by
+    (hsol : ∀ p ∈ C.covered, ∃ n, ftruth noGraph O Ps lvl n env p.1 = .Ok true) :
+    ∀ p ∈ C.covered, ∃ n, ftruth noGraph O P lvl n env' p.2 = .Ok true := by
   have hF : Funs O Ps P C.names T0 C.sig.sig := by
     have hD := hC.2.1
     simp only [defsCheck, Bool.and_eq_true] at hD
@@ -2408,8 +2408,8 @@ theorem covers_encoded (certificate : Sexp) {O : Oracle} {Ps P : Program}
       lookup_var (env_vars env) x = .Ok v ∧ lookup_var (env_vars env') x = .Ok v' ∧
         Rel O P (covers certificate).names K E T0 Ko (covers certificate).sig.sig k v v')
     (hsol : ∀ p ∈ (covers certificate).covered,
-      ∃ n, ftruth noGraph O Ps n env p.1 = .Ok true) :
-    ∀ p ∈ (covers certificate).covered, ∃ n, ftruth noGraph O P n env' p.2 = .Ok true :=
+      ∃ n, ftruth noGraph O Ps lvl n env p.1 = .Ok true) :
+    ∀ p ∈ (covers certificate).covered, ∃ n, ftruth noGraph O P lvl n env' p.2 = .Ok true :=
   Coverage.encoded (covers_ok certificate) hB hdefs hints hinsts hT hΓ hsol
 
 end Inox.Input

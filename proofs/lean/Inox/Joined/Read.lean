@@ -884,7 +884,7 @@ theorem typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
     (hU : fieldTy fs sel = some (.ADTType s' []))
     (hs' : lookup_sort R.sorts s' = .Ok (.Sort s'0 tp' (some f) eq')) :
     ∃ N : Int, ∀ m, N ≤ m →
-      feval noGraph O R.program m (.Env [] bs) (invTyping x sel f) = .Ok (.BoolV true) := by
+      feval noGraph O R.program lvl m (.Env [] bs) (invTyping x sel f) = .Ok (.BoolV true) := by
   simp only [InputRead.program] at hv ⊢
   (rw [(hTW.so hO).has_type] at hv <;> try twf)
   cases v with
@@ -937,7 +937,7 @@ theorem var_typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Ty
     (hv : O.has_type R.program lvl (.Env [] []) v (.ADTType s tps) = true)
     (hs : lookup_sort R.sorts s = .Ok (.Sort s0 tparams (some f) eq)) :
     ∃ N : Int, ∀ m, N ≤ m →
-      feval noGraph O R.program m (.Env [] bs) (invVarTyping x f tps) = .Ok (.BoolV true) := by
+      feval noGraph O R.program lvl m (.Env [] bs) (invVarTyping x f tps) = .Ok (.BoolV true) := by
   simp only [InputRead.program] at hv ⊢
   have hv0 := hv
   (rw [(hTW.so hO).has_type] at hv <;> try twf)
@@ -1430,8 +1430,8 @@ theorem lookup_interpretation_mem : ∀ {is : List Interpretation} {f : Id} {tps
 theorem fapply_interp {O : Oracle} {P : Program} {fuel : Int} {T : Ty} {ps : List Id}
     {b : Expr} {vs : List Value} {bs : List Binding} (hpos : ¬ fuel ≤ 0)
     (hbs : bind_all ps vs = .Ok bs) :
-    fapply noGraph O P fuel (interpClosure T ps b) vs =
-      feval noGraph O P (fuel - 1) (.Env [] bs) b := by
+    fapply noGraph O P lvl fuel (interpClosure T ps b) vs =
+      feval noGraph O P lvl (fuel - 1) (.Env [] bs) b := by
   simp only [interpClosure]
   rw [fapplyA]
   simp only [hpos, dite_false, param_ids_interpParams, hbs, append_env_nil]
@@ -2686,7 +2686,7 @@ def InputSolution (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
     (R.vars.map fun p => R.tyOf p.1 p.2) ∧
     List.Forall₂ (fun v T => FieldFns O R T v) vs (R.vars.map Prod.snd) ∧
     ∃ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs ∧
-      ∀ q ∈ R.query, ∃ n, ftruth noGraph O R.program n (Env.Env [] bs) q = .Ok true
+      ∀ q ∈ R.query, ∃ n, ftruth noGraph O R.program lvl n (Env.Env [] bs) q = .Ok true
 
 /-- The types of `vars` are those of `funTys` without their refinements (`plainTy`). -/
 def InputRead.funTysOk (R : InputRead) : Bool :=
@@ -3000,7 +3000,7 @@ theorem pht_inhabitants {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typin
 
 theorem never_bool {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     ∀ (n : Nat) (b : Bool) (e : Expr), Inox.Closures.never n b e = true →
-      ∀ v, feval noGraph O P fuel env e = .Ok v → ∃ c, v = .BoolV c
+      ∀ v, feval noGraph O P lvl fuel env e = .Ok v → ∃ c, v = .BoolV c
   | 0, _, _, h => by simp [Inox.Closures.never] at h
   | n + 1, b, e, h => by
     unfold Inox.Closures.never at h
@@ -3026,13 +3026,13 @@ theorem never_bool {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
 /-- An expression of `never` doesn't hold, or doesn't fail. -/
 theorem never_truth {O : Oracle} {P : Program} {fuel : Int} {env : Env} {n : Nat} {b : Bool}
     {e : Expr} (h : Inox.Closures.never n b e = true) :
-    ftruth noGraph O P fuel env e ≠ .Ok b := fun ht =>
+    ftruth noGraph O P lvl fuel env e ≠ .Ok b := fun ht =>
   Inox.Closures.never_sound n b e h (Inox.FMono.ftruth_bool ht (never_bool n b e h))
 
 theorem neverTop_sound {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     (hPf : Inox.Typing.PartialFns P) :
     ∀ (n : Nat) (vars : List Binding) (e : Expr), neverTop n e = true →
-      ∀ fuel, ftruth noGraph O P fuel (.Env [] vars) e ≠ .Ok true
+      ∀ fuel, ftruth noGraph O P lvl fuel (.Env [] vars) e ≠ .Ok true
   | 0, _, _, h => by simp [neverTop] at h
   | n + 1, vars, e, h => by
     unfold neverTop at h
@@ -3154,7 +3154,7 @@ theorem neEmpty_sound {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
       (O.has_type R.program lvl (Env.Env [] (E T)) v T = true ∧ isFnTy T = true)) vs
       (R.vars.map fun p => R.tyOf p.1 p.2))
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) :
-    feval noGraph O R.program fuel (Env.Env [] bs) q ≠ .Ok (.BoolV true) := by
+    feval noGraph O R.program lvl fuel (Env.Env [] bs) q ≠ .Ok (.BoolV true) := by
   match q, hq with
   | .Not (.Equals (.Variable x) (.FiniteSet [] B)), hq =>
     simp only [InputRead.neEmpty] at hq

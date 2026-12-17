@@ -35,7 +35,7 @@ def SolutionQ (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List S
     (Γ : List (Id × Ty)) (qs : List Expr) (vs : List Value) : Prop :=
   List.Forall₂ (HasV D) vs (Γ.map Prod.snd) ∧
     ∃ bs, bind_all (Γ.map Prod.fst) vs = .Ok bs ∧
-      ∀ q ∈ qs, ∃ n, ftruth G O P n (Env.Env [] bs) q = .Ok true ∨
+      ∀ q ∈ qs, ∃ n, ftruth G O P lvl n (Env.Env [] bs) q = .Ok true ∨
         hasFnEq D S Γ q = true ∧ (inferQ D S Γ q).isSome ∧ QH G O P D S n Γ (Env.Env [] bs) q
 
 /-- A solution is one in the reading `QH`. -/
@@ -46,9 +46,9 @@ theorem solutionQ_of {Γ : List (Id × Ty)} {qs : List Expr} {vs : List Value}
 
 /-- An expression of a solution holds in the reading `QH`. -/
 theorem SolutionQ.qh {Γ : List (Id × Ty)} {bs : List Binding} {q : Expr} {n : Int}
-    (hb : ftruth G O P n (Env.Env [] bs) q = .Ok true →
-      feval G O P n (Env.Env [] bs) q = .Ok (.BoolV true))
-    (h : ftruth G O P n (Env.Env [] bs) q = .Ok true ∨
+    (hb : ftruth G O P lvl n (Env.Env [] bs) q = .Ok true →
+      feval G O P lvl n (Env.Env [] bs) q = .Ok (.BoolV true))
+    (h : ftruth G O P lvl n (Env.Env [] bs) q = .Ok true ∨
         hasFnEq D S Γ q = true ∧ (inferQ D S Γ q).isSome ∧ QH G O P D S n Γ (Env.Env [] bs) q) :
     QH G O P D S n Γ (Env.Env [] bs) q := by
   rcases h with h | ⟨_, _, h⟩
@@ -148,8 +148,8 @@ theorem qh_conds {n : Int} {Γ : List (Id × Ty)} {env : Env} {q : Expr}
 
 /-- The conjuncts (`atomsQ`) of an expression that evaluates to `true` evaluate to `true`. -/
 theorem atomsQ_eval_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
-    ∀ (k : Nat) (e : Expr), sizeOf e < k → feval G O P n env e = .Ok (.BoolV true) →
-      ∀ a ∈ atomsQ D S Γ e, feval G O P n env a = .Ok (.BoolV true)
+    ∀ (k : Nat) (e : Expr), sizeOf e < k → feval G O P lvl n env e = .Ok (.BoolV true) →
+      ∀ a ∈ atomsQ D S Γ e, feval G O P lvl n env a = .Ok (.BoolV true)
   | 0, _, hk, _, _, _ => absurd hk (Nat.not_lt_zero _)
   | k + 1, e, hk, h, a, ha => by
     cases e
@@ -191,7 +191,7 @@ a conjunct that is neither a connective nor an equality of function values holds
 only where it evaluates to `true`. -/
 theorem atomsQ_qh_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
     ∀ (k : Nat) (e : Expr), sizeOf e < k → QH G O P D S n Γ env e →
-      ∀ a ∈ atomsQ D S Γ e, feval G O P n env a = .Ok (.BoolV true)
+      ∀ a ∈ atomsQ D S Γ e, feval G O P lvl n env a = .Ok (.BoolV true)
   | 0, _, hk, _, _, _ => absurd hk (Nat.not_lt_zero _)
   | k + 1, e, hk, h, a, ha => by
     cases h with
@@ -230,7 +230,7 @@ theorem atomsQ_qh_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
 
 theorem atomsQ_qh {n : Int} {Γ : List (Id × Ty)} {env : Env} {e : Expr}
     (h : QH G O P D S n Γ env e) :
-    ∀ a ∈ atomsQ D S Γ e, feval G O P n env a = .Ok (.BoolV true) :=
+    ∀ a ∈ atomsQ D S Γ e, feval G O P lvl n env a = .Ok (.BoolV true) :=
   atomsQ_qh_lt _ e (Nat.lt_succ_self _) h
 
 /-- The base clauses are true in the models that agree with the calls and with a solution of the
@@ -239,7 +239,7 @@ theorem base_true_of_solutionQ (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D 
     (hPD : ProgData D P) (hct : ∀ n, CallTy G O P D S n) {Γ : List (Id × Ty)} {qs : List Expr}
     {base : List Term} (hB : BaseFor D S Γ qs base) {bs : List Binding}
     (hE : EnvTy D Γ (Env.Env [] bs))
-    (hsol : ∀ q ∈ qs, ∃ n, feval G O P n (Env.Env [] bs) q = .Ok (.BoolV true) ∨
+    (hsol : ∀ q ∈ qs, ∃ n, feval G O P lvl n (Env.Env [] bs) q = .Ok (.BoolV true) ∨
         hasFnEq D S Γ q = true ∧ QH G O P D S n Γ (Env.Env [] bs) q) {M : SmtModel}
     (hw : model_wf M) (hc : ∀ n, CallsOk G O P D S n M) (hV : VarsOk D Γ (Env.Env [] bs) M) :
     ∀ t ∈ base, __smtx_model_eval M (__eo_to_smt t) = .Boolean true := by

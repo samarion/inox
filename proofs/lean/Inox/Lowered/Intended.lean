@@ -29,7 +29,7 @@ dispatcher's result, which have lowerings. -/
 def AppTyped (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Id → Value → Prop)
     (Dm : Id → List Value → Prop) : Prop :=
   ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w → ∀ vs, Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-    Dm g vs → ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧ ∃ r', VK S.ctors C k r r'
+    Dm g vs → ∀ fuel r, fapply noGraph O Ps lvl fuel w vs = .Ok r → Has S.kinds Cd k r ∧ ∃ r', VK S.ctors C k r r'
 
 /-- The codes are a congruence for the applications through the dispatchers of `S`: two function
 values of one code, applied to arguments of one lowering in the domain `Dm`, give results of the
@@ -40,7 +40,7 @@ def AppCongr (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Id → Val
     ∀ w1 w2 vs1 vs2 vs' fuel1 fuel2 r1 r2, Cd g w1 → Cd g w2 → B w1 → B w2 →
       Has S.kinds Cd (.tuple ks) (.TupleV vs1) → Has S.kinds Cd (.tuple ks) (.TupleV vs2) →
       Dm g vs1 → Dm g vs2 → VKs S.ctors C ks vs1 vs' → VKs S.ctors C ks vs2 vs' →
-      fapply noGraph O Ps fuel1 w1 vs1 = .Ok r1 → fapply noGraph O Ps fuel2 w2 vs2 = .Ok r2 →
+      fapply noGraph O Ps lvl fuel1 w1 vs1 = .Ok r1 → fapply noGraph O Ps lvl fuel2 w2 vs2 = .Ok r2 →
       ∀ r', VK S.ctors C k r1 r' → VK S.ctors C k r2 r'
 
 /-- The lowered value `r'` is the lowering of the value of an application of a function value of
@@ -48,7 +48,7 @@ the code `j` of the dispatcher `g` to arguments lowered to `vs'` in its domain `
 def DispRes (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Id → Value → Prop)
     (Dm : Id → List Value → Prop) (g : Id) (ks : List LK) (k : LK) (j : Int) (vs' : List Value) (r' : Value) : Prop :=
   ∃ B w vs fuel r, C j = some B ∧ B w ∧ Cd g w ∧ Has S.kinds Cd (.tuple ks) (.TupleV vs) ∧
-    Dm g vs ∧ VKs S.ctors C ks vs vs' ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧ VK S.ctors C k r r'
+    Dm g vs ∧ VKs S.ctors C ks vs vs' ∧ fapply noGraph O Ps lvl fuel w vs = .Ok r ∧ VK S.ctors C k r r'
 
 open Classical in
 /-- The graph of the dispatcher `g` of arguments of the kinds `ks` and of results of the kind
@@ -67,7 +67,7 @@ theorem dispG_app (hT : AppTyped O Ps S C Cd Dm) (hQ : AppCongr O Ps S C Cd Dm) 
     {k : LK} (hg : S.apps g = some (ks, k)) {w : Value} (hw : Cd g w) {j : Int}
     {B : Value → Prop} (hj : C j = some B) (hB : B w) {vs vs' : List Value}
     (hvs : Has S.kinds Cd (.tuple ks) (.TupleV vs)) (hd : Dm g vs) (hvk : VKs S.ctors C ks vs vs')
-    {fuel : Int} {r : Value} (hr : fapply noGraph O Ps fuel w vs = .Ok r) :
+    {fuel : Int} {r : Value} (hr : fapply noGraph O Ps lvl fuel w vs = .Ok r) :
     Has S.kinds Cd k r ∧ ∃ r', VK S.ctors C k r r' ∧
       dispG O Ps S C Cd Dm g ks k (.IntV j :: vs') = .Ok r' := by
   obtain ⟨hk, r0, hr0⟩ := hT g ks k hg w hw vs hvs hd fuel r hr
@@ -92,7 +92,7 @@ theorem intended_hAppD {G : Graph} (hG : DispGraph G O Ps S C Cd Dm)
     ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → Dm g vs → VKs S.ctors C ks vs vs' →
-        ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
+        ∀ fuel r, fapply noGraph O Ps lvl fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r' := by
   intro g ks k hg w hw j B hj hB vs vs' hvs hdm hvk fuel r hr
   obtain ⟨hk, r', hr', hd⟩ := dispG_app hT hQ hg hw hj hB hvs hdm hvk hr
@@ -108,7 +108,7 @@ theorem intended_hApp {G : Graph} (hG : DispGraph G O Ps S C Cd anyDom)
     ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
-        ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
+        ∀ fuel r, fapply noGraph O Ps lvl fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r' :=
   fun g ks k hg w hw j B hj hB vs vs' hvs hvk =>
     intended_hAppD hG hT hQ g ks k hg w hw j B hj hB vs vs' hvs trivial hvk
@@ -131,7 +131,7 @@ theorem intended_hApp_dom {G : Graph} {env : Env} {Tg : Id → Option Ty}
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) →
         (∃ As U, Tg g = some (.FunctionType As U) ∧ O.have_types Ps lvl env vs As = true) →
         VKs S.ctors C ks vs vs' →
-        ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
+        ∀ fuel r, fapply noGraph O Ps lvl fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r' :=
   intended_hAppD hG hT hQ
 
@@ -151,7 +151,7 @@ theorem intended_lam_apply (hT : AppTyped O Ps S C Cd Dm) (hQ : AppCongr O Ps S 
     {vs vs' : List Value} (hvs : Has S.kinds Cd (.tuple ks) (.TupleV vs)) (hd : Dm g vs)
     (hvk : VKs S.ctors C ks vs vs') {bs : List Binding} (hbs : bind_all (param_ids ps) vs = .Ok bs)
     {fuel : Int} (hpos : 0 < fuel) {r : Value}
-    (hr : feval noGraph O Ps (fuel - 1) (.Env tys (append_env bs vars)) b = .Ok r) :
+    (hr : feval noGraph O Ps lvl (fuel - 1) (.Env tys (append_env bs vars)) b = .Ok r) :
     Has S.kinds Cd k r ∧ ∃ r', VK S.ctors C k r r' ∧
       dispG O Ps S C Cd Dm g ks k (.IntV j :: vs') = .Ok r' := by
   refine dispG_app hT hQ hg hw hj hB hvs hd hvk (fuel := fuel) ?_
@@ -242,13 +242,13 @@ agree with the calls of the uninterpreted function `f`. -/
 def UnCode (O : Oracle) (Ps : Program) (C : Codes) (Cd : Id → Value → Prop) (f g : Id)
     (j : Int) : Prop :=
   ∃ w B, Cd g w ∧ C j = some B ∧ B w ∧
-    ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r → fapply noGraph O Ps fuel w vs = .Ok r
+    ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r → fapply noGraph O Ps lvl fuel w vs = .Ok r
 
 /-- `UnCode` where the calls have the type arguments `θ`. -/
 def UnCodeAt (O : Oracle) (Ps : Program) (C : Codes) (Cd : Id → Value → Prop) (f : Id)
     (θ : List Ty) (g : Id) (j : Int) : Prop :=
   ∃ w B, Cd g w ∧ C j = some B ∧ B w ∧
-    ∀ fuel vs r, unintEvalAt O Ps fuel f θ vs = .Ok r → fapply noGraph O Ps fuel w vs = .Ok r
+    ∀ fuel vs r, unintEvalAt O Ps fuel f θ vs = .Ok r → fapply noGraph O Ps lvl fuel w vs = .Ok r
 
 open Classical in
 /-- The graph of the constant that gives the code of the interpretation of `f`. -/
@@ -279,7 +279,7 @@ def UnGraph (G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes)
 codes of uninterpreted functions by `unG`. -/
 theorem intended_hUn {G : Graph} (hG : UnGraph G O Ps S C Cd) (hU : UnCodes O Ps S C Cd) :
     ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
-      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps lvl fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) := by
   intro f c g hf fuel vs r hr
   have hex := hU.1 f c g hf
@@ -291,7 +291,7 @@ codes of uninterpreted functions by `unGAt`. -/
 theorem intended_hUnT {G : Graph} (hG : UnGraph G O Ps S C Cd) (hU : UnCodes O Ps S C Cd) :
     ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
-      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps lvl fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) := by
   intro f θ c g hf fuel vs r hr
   have hex := hU.2 f θ c g hf
@@ -314,7 +314,7 @@ called. -/
 theorem unintEvalAt_closure {f : Id} {θ : List Ty} {qs : List Param} {body : Expr}
     (hi : InterpOf Ps f θ (param_ids qs) body) :
     ∀ fuel vs r, unintEvalAt O Ps fuel f θ vs = .Ok r →
-      fapply noGraph O Ps fuel (.ClosureV qs body (.Env [] [])) vs = .Ok r := by
+      fapply noGraph O Ps lvl fuel (.ClosureV qs body (.Env [] [])) vs = .Ok r := by
   intro fuel vs r hr
   obtain ⟨_, _, _, is, _, _⟩ := Ps
   obtain ⟨n, tps, hl⟩ := hi

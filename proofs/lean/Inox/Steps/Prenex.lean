@@ -230,8 +230,8 @@ variable {O : Oracle} {P : Program} {lvl : Int}
 
 theorem inst_renStep (hO : O.Sound) {zs : List Param} {ys : List Id} {b b' : Expr}
     (hn : renStep zs ys b b' = true) {E : Env} {ws : List Value} (hl : ws.length = zs.length)
-    {m : Int} {c : Bool} (h : ftinstance noGraph O P m E zs ws b = .Ok c) :
-    ftinstance noGraph O P m E (rn zs ys) ws b' = .Ok c := by
+    {m : Int} {c : Bool} (h : ftinstance noGraph O P lvl m E zs ws b = .Ok c) :
+    ftinstance noGraph O P lvl m E (rn zs ys) ws b' = .Ok c := by
   unfold renStep at hn
   rcases Bool.or_eq_true_iff.mp hn with h1 | h2
   · simp only [Bool.and_eq_true, beq_iff_eq] at h1
@@ -242,12 +242,12 @@ theorem inst_renStep (hO : O.Sound) {zs : List Param} {ys : List Id} {b b' : Exp
 theorem and_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre post : List Expr} {zs : List Param} {ys : List Id}
     {b b' : Expr} (hn : renStep zs ys b b' = true) (hzs : simplePs zs = true)
     (hin : inhab zs = true) (hpp : ∀ a ∈ pre ++ post, tav ys a = true) :
-    (∀ m E, ftruth noGraph O P m E (.PropAnd (pre ++ .Forall zs b :: post)) = .Ok true → ∀ ws,
+    (∀ m E, ftruth noGraph O P lvl m E (.PropAnd (pre ++ .Forall zs b :: post)) = .Ok true → ∀ ws,
       O.params_have_types P lvl E ws (rn zs ys) = true →
-        ∃ m', ftinstance noGraph O P m' E (rn zs ys) ws (.PropAnd (pre ++ b' :: post)) = .Ok true) ∧
-    (∀ m E, ftruth noGraph O P m E (.PropAnd (pre ++ .Forall zs b :: post)) = .Ok false → ∃ ws,
+        ∃ m', ftinstance noGraph O P lvl m' E (rn zs ys) ws (.PropAnd (pre ++ b' :: post)) = .Ok true) ∧
+    (∀ m E, ftruth noGraph O P lvl m E (.PropAnd (pre ++ .Forall zs b :: post)) = .Ok false → ∃ ws,
       O.params_have_types P lvl E ws (rn zs ys) = true ∧
-        ∃ m', ftinstance noGraph O P m' E (rn zs ys) ws (.PropAnd (pre ++ b' :: post)) = .Ok false) := by
+        ∃ m', ftinstance noGraph O P lvl m' E (rn zs ys) ws (.PropAnd (pre ++ b' :: post)) = .Ok false) := by
   have hly := renStep_len hn
   constructor
   · intro m E h ws hws
@@ -276,9 +276,9 @@ theorem and_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre post :
     -- the values of the lifted parameters: where the quantifier fails, those where its body
     -- fails, and any otherwise
     have key : ∃ ws, O.params_have_types P lvl E ws zs = true ∧ ∃ m1, ∀ c,
-        ftruth noGraph O P m E (.Forall zs b) = .Ok c →
-          ftinstance noGraph O P m1 E zs ws b = .Ok c := by
-      cases hq : ftruth noGraph O P m E (.Forall zs b) with
+        ftruth noGraph O P lvl m E (.Forall zs b) = .Ok c →
+          ftinstance noGraph O P lvl m1 E zs ws b = .Ok c := by
+      cases hq : ftruth noGraph O P lvl m E (.Forall zs b) with
       | Ok d =>
         have hq' := hq
         rw [Inox.FMono.ftruth_forall] at hq'
@@ -311,12 +311,12 @@ theorem and_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre post :
 theorem or_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre : List Expr} {zs : List Param} {ys : List Id}
     {b b' : Expr} (hn : renStep zs ys b b' = true) (hzs : simplePs zs = true)
     (hpp : ∀ a ∈ pre, tav ys a = true) :
-    (∀ m E, ftruth noGraph O P m E (.PropOr (pre ++ [.Forall zs b])) = .Ok true → ∀ ws,
+    (∀ m E, ftruth noGraph O P lvl m E (.PropOr (pre ++ [.Forall zs b])) = .Ok true → ∀ ws,
       O.params_have_types P lvl E ws (rn zs ys) = true →
-        ∃ m', ftinstance noGraph O P m' E (rn zs ys) ws (.PropOr (pre ++ [b'])) = .Ok true) ∧
-    (∀ m E, ftruth noGraph O P m E (.PropOr (pre ++ [.Forall zs b])) = .Ok false → ∃ ws,
+        ∃ m', ftinstance noGraph O P lvl m' E (rn zs ys) ws (.PropOr (pre ++ [b'])) = .Ok true) ∧
+    (∀ m E, ftruth noGraph O P lvl m E (.PropOr (pre ++ [.Forall zs b])) = .Ok false → ∃ ws,
       O.params_have_types P lvl E ws (rn zs ys) = true ∧
-        ∃ m', ftinstance noGraph O P m' E (rn zs ys) ws (.PropOr (pre ++ [b'])) = .Ok false) := by
+        ∃ m', ftinstance noGraph O P lvl m' E (rn zs ys) ws (.PropOr (pre ++ [b'])) = .Ok false) := by
   have hly := renStep_len hn
   have hpp' : ∀ a ∈ pre ++ [], tav ys a = true := fun a ha => hpp a (by simpa using ha)
   constructor
@@ -326,7 +326,7 @@ theorem or_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre : List 
     have hl := params_length hO hws0
     obtain ⟨E'', hE, htr⟩ := inst_env (P := P) hO hTW hly E hl
     rw [ftruthA] at h
-    by_cases hq : ftruth noGraph O P m E (.Forall zs b) = .Ok true
+    by_cases hq : ftruth noGraph O P lvl m E (.Forall zs b) = .Ok true
     · have hq' := hq
       rw [Inox.FMono.ftruth_forall] at hq'
       obtain ⟨m1, hm1⟩ := (Inox.FLocal.asmC_true_iff hO).1 hq' ws
@@ -367,12 +367,12 @@ theorem or_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre : List 
 
 theorem imp_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {a : Expr} {zs : List Param} {ys : List Id} {b b' : Expr}
     (hn : renStep zs ys b b' = true) (hzs : simplePs zs = true) (ha : tav ys a = true) :
-    (∀ m E, ftruth noGraph O P m E (.PropImplies a (.Forall zs b)) = .Ok true → ∀ ws,
+    (∀ m E, ftruth noGraph O P lvl m E (.PropImplies a (.Forall zs b)) = .Ok true → ∀ ws,
       O.params_have_types P lvl E ws (rn zs ys) = true →
-        ∃ m', ftinstance noGraph O P m' E (rn zs ys) ws (.PropImplies a b') = .Ok true) ∧
-    (∀ m E, ftruth noGraph O P m E (.PropImplies a (.Forall zs b)) = .Ok false → ∃ ws,
+        ∃ m', ftinstance noGraph O P lvl m' E (rn zs ys) ws (.PropImplies a b') = .Ok true) ∧
+    (∀ m E, ftruth noGraph O P lvl m E (.PropImplies a (.Forall zs b)) = .Ok false → ∃ ws,
       O.params_have_types P lvl E ws (rn zs ys) = true ∧
-        ∃ m', ftinstance noGraph O P m' E (rn zs ys) ws (.PropImplies a b') = .Ok false) := by
+        ∃ m', ftinstance noGraph O P lvl m' E (rn zs ys) ws (.PropImplies a b') = .Ok false) := by
   have hly := renStep_len hn
   constructor
   · intro m E h ws hws
@@ -381,7 +381,7 @@ theorem imp_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {a : Expr} 
     have hl := params_length hO hws0
     obtain ⟨E'', hE, htr⟩ := inst_env (P := P) hO hTW hly E hl
     rw [ftruthA] at h
-    cases hv : ftruthA (asmC noGraph O P) noGraph O P m E a with
+    cases hv : ftruthA (asmC noGraph O P lvl) noGraph O P lvl m E a with
     | Ok d =>
       have hd := htr a m d ha hv
       cases d with
@@ -404,7 +404,7 @@ theorem imp_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {a : Expr} 
     | OutOfFuel => simp [hv] at h
   · intro m E h
     rw [ftruthA] at h
-    cases hv : ftruthA (asmC noGraph O P) noGraph O P m E a with
+    cases hv : ftruthA (asmC noGraph O P lvl) noGraph O P lvl m E a with
     | Ok d =>
       cases d with
       | true =>
@@ -427,8 +427,8 @@ theorem imp_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {a : Expr} 
 
 theorem lift1_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {ps : List Param} {body : Expr} {names : List Id}
     {ps' : List Param} {body' : Expr} (h : lift1 ps body names = some (ps', body')) :
-    ∀ fuel env r, ftruth noGraph O P fuel env (.Forall ps body) = .Ok r →
-      ∃ m, ftruth noGraph O P m env (.Forall ps' body') = .Ok r := by
+    ∀ fuel env r, ftruth noGraph O P lvl fuel env (.Forall ps body) = .Ok r →
+      ∃ m, ftruth noGraph O P lvl m env (.Forall ps' body') = .Ok r := by
   intro fuel env r ht
   unfold lift1 at h
   split at h
@@ -501,12 +501,12 @@ with `S` when every instance of `ps1` satisfies `R` where `S` holds and some ins
 `S` fails. -/
 theorem bare_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {ps1 : List Param}
     {S R : Expr} (hps : simplePs ps1 = true)
-    (hT : ∀ m E, ftruth noGraph O P m E S = .Ok true → ∀ ws,
-      O.params_have_types P lvl E ws ps1 = true → ∃ m', ftinstance noGraph O P m' E ps1 ws R = .Ok true)
-    (hF : ∀ m E, ftruth noGraph O P m E S = .Ok false → ∃ ws,
-      O.params_have_types P lvl E ws ps1 = true ∧ ∃ m', ftinstance noGraph O P m' E ps1 ws R = .Ok false) :
-    ∀ fuel env r, ftruth noGraph O P fuel env S = .Ok r →
-      ∃ m, ftruth noGraph O P m env (.Forall ps1 R) = .Ok r := by
+    (hT : ∀ m E, ftruth noGraph O P lvl m E S = .Ok true → ∀ ws,
+      O.params_have_types P lvl E ws ps1 = true → ∃ m', ftinstance noGraph O P lvl m' E ps1 ws R = .Ok true)
+    (hF : ∀ m E, ftruth noGraph O P lvl m E S = .Ok false → ∃ ws,
+      O.params_have_types P lvl E ws ps1 = true ∧ ∃ m', ftinstance noGraph O P lvl m' E ps1 ws R = .Ok false) :
+    ∀ fuel env r, ftruth noGraph O P lvl fuel env S = .Ok r →
+      ∃ m, ftruth noGraph O P lvl m env (.Forall ps1 R) = .Ok r := by
   intro fuel env r ht
   refine ⟨fuel, ?_⟩
   rw [Inox.FMono.ftruth_forall]
@@ -533,8 +533,8 @@ theorem bare_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {ps1 : Lis
 theorem liftBare1_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {body : Expr}
     {names : List Id} {ps' : List Param} {body' : Expr}
     (h : liftBare1 body names = some (ps', body')) :
-    ∀ fuel env r, ftruth noGraph O P fuel env body = .Ok r →
-      ∃ m, ftruth noGraph O P m env (.Forall ps' body') = .Ok r := by
+    ∀ fuel env r, ftruth noGraph O P lvl fuel env body = .Ok r →
+      ∃ m, ftruth noGraph O P lvl m env (.Forall ps' body') = .Ok r := by
   intro fuel env r ht
   unfold liftBare1 at h
   split at h
@@ -595,8 +595,8 @@ theorem liftBare1_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {bod
 
 theorem prenexGo_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) : ∀ (n : Nat) (ps : List Param) (body : Expr)
     (names : List Id) (fuel : Int) (env : Env) (r : Bool),
-    ftruth noGraph O P fuel env (.Forall ps body) = .Ok r →
-      ∃ m, ftruth noGraph O P m env
+    ftruth noGraph O P lvl fuel env (.Forall ps body) = .Ok r →
+      ∃ m, ftruth noGraph O P lvl m env
         (.Forall (prenexGo n ps body names).1 (prenexGo n ps body names).2) = .Ok r
   | 0, _, _, _, fuel, _, _, ht => ⟨fuel, ht⟩
   | n + 1, ps, body, names, fuel, env, r, ht => by
@@ -611,15 +611,15 @@ theorem prenexGo_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) : ∀
 has the Boolean value that says so. -/
 theorem bsh_bool {V : List Id} {m : Int} {E : Env}
     (hV : ∀ x ∈ V, ∃ w, lookup_var (env_vars E) x = .Ok w ∧ primValue w = true) {e : Expr}
-    (he : bsh V e = true) {d : Bool} (h : ftruth noGraph O P m E e = .Ok d) :
-    feval noGraph O P m E e = .Ok (.BoolV d) := by
+    (he : bsh V e = true) {d : Bool} (h : ftruth noGraph O P lvl m E e = .Ok d) :
+    feval noGraph O P lvl m E e = .Ok (.BoolV d) := by
   unfold bsh at he
   rcases Bool.or_eq_true_iff.mp he with hs | hv
   · exact (truth_bool hs).1 h
   · split at hv
     · next x =>
       obtain ⟨w, hl, hp⟩ := hV x (by simpa using hv)
-      have hf : feval noGraph O P m E (.Variable x) = .Ok w := by simp [fevalA, hl]
+      have hf : feval noGraph O P lvl m E (.Variable x) = .Ok w := by simp [fevalA, hl]
       rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (rfl : Inox.FMono.propForm (.Variable x) = false),
         hf] at h
       cases w <;> simp [primValue] at hp <;> simp [Inox.FMono.leafT] at h
@@ -627,9 +627,9 @@ theorem bsh_bool {V : List Id} {m : Int} {E : Env}
     · simp at hv
 
 theorem allA_and {m : Int} {E : Env} : ∀ {es : List Expr},
-    (∀ a ∈ es, ∀ d, ftruth noGraph O P m E a = .Ok d → feval noGraph O P m E a = .Ok (.BoolV d)) →
-    ∀ {c : Bool}, ftruth_all noGraph O P m E es = .Ok c →
-      feval noGraph O P m E (.And es) = .Ok (.BoolV c)
+    (∀ a ∈ es, ∀ d, ftruth noGraph O P lvl m E a = .Ok d → feval noGraph O P lvl m E a = .Ok (.BoolV d)) →
+    ∀ {c : Bool}, ftruth_all noGraph O P lvl m E es = .Ok c →
+      feval noGraph O P lvl m E (.And es) = .Ok (.BoolV c)
   | [], _, c, h => by
     rw [ftruth_allA] at h
     cases h
@@ -639,7 +639,7 @@ theorem allA_and {m : Int} {E : Env} : ∀ {es : List Expr},
     have ih := @allA_and m E es (fun x hx => hs x (List.mem_cons_of_mem _ hx))
     simp only [fevalA] at ih ⊢
     rw [feval_andA]
-    cases hv : ftruthA (asmC noGraph O P) noGraph O P m E a with
+    cases hv : ftruthA (asmC noGraph O P lvl) noGraph O P lvl m E a with
     | Ok d =>
       have hb := hs a List.mem_cons_self d hv
       cases d with
@@ -654,9 +654,9 @@ theorem allA_and {m : Int} {E : Env} : ∀ {es : List Expr},
     | OutOfFuel => simp [hv] at h
 
 theorem anyA_or {m : Int} {E : Env} : ∀ {es : List Expr},
-    (∀ a ∈ es, ∀ d, ftruth noGraph O P m E a = .Ok d → feval noGraph O P m E a = .Ok (.BoolV d)) →
-    ∀ {c : Bool}, ftruth_any noGraph O P m E es = .Ok c →
-      feval noGraph O P m E (.Or es) = .Ok (.BoolV c)
+    (∀ a ∈ es, ∀ d, ftruth noGraph O P lvl m E a = .Ok d → feval noGraph O P lvl m E a = .Ok (.BoolV d)) →
+    ∀ {c : Bool}, ftruth_any noGraph O P lvl m E es = .Ok c →
+      feval noGraph O P lvl m E (.Or es) = .Ok (.BoolV c)
   | [], _, c, h => by
     rw [ftruth_anyA] at h
     cases h
@@ -666,7 +666,7 @@ theorem anyA_or {m : Int} {E : Env} : ∀ {es : List Expr},
     have ih := @anyA_or m E es (fun x hx => hs x (List.mem_cons_of_mem _ hx))
     simp only [fevalA] at ih ⊢
     rw [feval_orA]
-    cases hv : ftruthA (asmC noGraph O P) noGraph O P m E a with
+    cases hv : ftruthA (asmC noGraph O P lvl) noGraph O P lvl m E a with
     | Ok d =>
       have hb := hs a List.mem_cons_self d hv
       cases d with
@@ -682,7 +682,7 @@ theorem anyA_or {m : Int} {E : Env} : ∀ {es : List Expr},
 
 theorem toBool_truth {V : List Id} {e e' : Expr} (h : toBool V e = some e') {m : Int} {E : Env}
     (hV : ∀ x ∈ V, ∃ w, lookup_var (env_vars E) x = .Ok w ∧ primValue w = true) {c : Bool}
-    (ht : ftruth noGraph O P m E e = .Ok c) : ftruth noGraph O P m E e' = .Ok c := by
+    (ht : ftruth noGraph O P lvl m E e = .Ok c) : ftruth noGraph O P lvl m E e' = .Ok c := by
   unfold toBool at h
   split at h
   · next es =>
@@ -709,7 +709,7 @@ theorem toBool_truth {V : List Id} {e e' : Expr} (h : toBool V e = some e') {m :
       apply Inox.FMono.ftruth_of_bool
       rw [ftruthA] at ht
       simp only [fevalA]
-      cases hv : ftruthA (asmC noGraph O P) noGraph O P m E a with
+      cases hv : ftruthA (asmC noGraph O P lvl) noGraph O P lvl m E a with
       | Ok d =>
         have ha := bsh_bool hV hs.1 hv
         cases d with
@@ -731,14 +731,14 @@ wherever its own does in the instances. -/
 theorem forall_body (hO : O.Sound) {ps : List Param} {B B' : Expr} {tys : List TypeBinding}
     {vars : List Binding}
     (h : ∀ bs m c, Inox.Scoped.bkeys bs = param_ids ps →
-      ftruth noGraph O P m (.Env tys (append_env bs vars)) B = .Ok c →
-        ftruth noGraph O P m (.Env tys (append_env bs vars)) B' = .Ok c)
+      ftruth noGraph O P lvl m (.Env tys (append_env bs vars)) B = .Ok c →
+        ftruth noGraph O P lvl m (.Env tys (append_env bs vars)) B' = .Ok c)
     {fuel : Int} {r : Bool}
-    (ht : ftruth noGraph O P fuel (.Env tys vars) (.Forall ps B) = .Ok r) :
-    ftruth noGraph O P fuel (.Env tys vars) (.Forall ps B') = .Ok r := by
+    (ht : ftruth noGraph O P lvl fuel (.Env tys vars) (.Forall ps B) = .Ok r) :
+    ftruth noGraph O P lvl fuel (.Env tys vars) (.Forall ps B') = .Ok r := by
   rw [Inox.FMono.ftruth_forall] at ht ⊢
-  have hi : ∀ vs m c, ftinstance noGraph O P m (.Env tys vars) ps vs B = .Ok c →
-      ftinstance noGraph O P m (.Env tys vars) ps vs B' = .Ok c := by
+  have hi : ∀ vs m c, ftinstance noGraph O P lvl m (.Env tys vars) ps vs B = .Ok c →
+      ftinstance noGraph O P lvl m (.Env tys vars) ps vs B' = .Ok c := by
     intro vs m c hm
     cases hb : bind_all (param_ids ps) vs with
     | Ok bs =>
@@ -758,8 +758,8 @@ theorem prenexFinish_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List 
     {r0 : List Param × Expr} {t' : Expr} (h : prenexFinish Fs r0 t' = true)
     {fuel0 : Int} {env : Env} (hFs : ∀ f ∈ Fs, f.Holds O P fuel0 env) :
     ∀ (m : Int) (r : Bool),
-      ftruth noGraph O P m env (.Forall r0.1 r0.2) = .Ok r →
-      ∃ m', ftruth noGraph O P m' env t' = .Ok r := by
+      ftruth noGraph O P lvl m env (.Forall r0.1 r0.2) = .Ok r →
+      ∃ m', ftruth noGraph O P lvl m' env t' = .Ok r := by
   intro m r hm
   unfold prenexFinish at h
   split at h
@@ -802,7 +802,7 @@ theorem prenexFinish_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List 
 theorem prenexCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {Fs : List Fact}
     {t t' : Expr} (h : prenexCheck Fs t t' = true) :
     ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
-      ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by
+      ftruth noGraph O P lvl fuel env t = .Ok r → ∃ m, ftruth noGraph O P lvl m env t' = .Ok r := by
   intro fuel env r hFs ht
   unfold prenexCheck at h
   split at h
@@ -814,7 +814,7 @@ theorem prenexCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Progra
 theorem prenexBare_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {Fs : List Fact}
     {t t' : Expr} (h : prenexBare Fs t t' = true) :
     ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
-      ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by
+      ftruth noGraph O P lvl fuel env t = .Ok r → ∃ m, ftruth noGraph O P lvl m env t' = .Ok r := by
   intro fuel env r hFs ht
   unfold prenexBare at h
   split at h

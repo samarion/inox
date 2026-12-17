@@ -75,7 +75,7 @@ as it takes `unused`. -/
 /-- `t'` holds or fails wherever `t` does, with some fuel, where the facts `Fs` hold. -/
 def TruthRefines (O : Oracle) (P : Program) (Fs : List Fact) (t t' : Expr) : Prop :=
   ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
-    ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r
+    ftruth noGraph O P lvl fuel env t = .Ok r → ∃ m, ftruth noGraph O P lvl m env t' = .Ok r
 
 /-- A check of the steps of a rule at the positions of propositions, with its lemma. -/
 structure TruthCheck where

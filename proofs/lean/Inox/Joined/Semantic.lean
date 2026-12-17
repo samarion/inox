@@ -39,7 +39,7 @@ def DecidedSolution (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
     ∃ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs ∧
       ∀ q ∈ R.query, O.WFC (.holds R.program lvl (Env.Env [] bs) q) ∧
         O.holds R.program lvl (Env.Env [] bs) q = true ∧
-        ∃ n r, ftruth noGraph O R.program n (Env.Env [] bs) q = .Ok r
+        ∃ n r, ftruth noGraph O R.program lvl n (Env.Env [] bs) q = .Ok r
 
 /-- The solutions of the input are the solutions of the semantics whose constraints the
 evaluator of the proofs decides. -/

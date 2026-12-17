@@ -86,24 +86,24 @@ section
 variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {lvl : Int} {n : Int}
 
 theorem andA_agree {env1 env2 : Env} : ∀ es : List Expr,
-    (∀ a ∈ es, fevalA A G O P n env1 a = fevalA A G O P n env2 a) →
-    feval_andA A G O P n env1 es = feval_andA A G O P n env2 es
+    (∀ a ∈ es, fevalA A G O P lvl n env1 a = fevalA A G O P lvl n env2 a) →
+    feval_andA A G O P lvl n env1 es = feval_andA A G O P lvl n env2 es
   | [], _ => by simp only [feval_andA]
   | a :: es, h => by
     simp only [feval_andA, feval_boolA, h a List.mem_cons_self,
       andA_agree es fun b hb => h b (List.mem_cons_of_mem _ hb)]
 
 theorem orA_agree {env1 env2 : Env} : ∀ es : List Expr,
-    (∀ a ∈ es, fevalA A G O P n env1 a = fevalA A G O P n env2 a) →
-    feval_orA A G O P n env1 es = feval_orA A G O P n env2 es
+    (∀ a ∈ es, fevalA A G O P lvl n env1 a = fevalA A G O P lvl n env2 a) →
+    feval_orA A G O P lvl n env1 es = feval_orA A G O P lvl n env2 es
   | [], _ => by simp only [feval_orA]
   | a :: es, h => by
     simp only [feval_orA, feval_boolA, h a List.mem_cons_self,
       orA_agree es fun b hb => h b (List.mem_cons_of_mem _ hb)]
 
 theorem listA_agree {env1 env2 : Env} : ∀ es : List Expr,
-    (∀ a ∈ es, fevalA A G O P n env1 a = fevalA A G O P n env2 a) →
-    feval_listA A G O P n env1 es = feval_listA A G O P n env2 es
+    (∀ a ∈ es, fevalA A G O P lvl n env1 a = fevalA A G O P lvl n env2 a) →
+    feval_listA A G O P lvl n env1 es = feval_listA A G O P lvl n env2 es
   | [], _ => by simp only [feval_listA]
   | a :: es, h => by
     simp only [feval_listA, h a List.mem_cons_self,
@@ -114,7 +114,7 @@ have the same values. -/
 theorem feval_avoids_gen {X : List Id} {tys : List TypeBinding} :
     ∀ e (vs vs' : List Binding), (∀ x, x ∉ X → lookup_var vs x = lookup_var vs' x) →
       avoids X e = true →
-        fevalA A G O P n (.Env tys vs) e = fevalA A G O P n (.Env tys vs') e := by
+        fevalA A G O P lvl n (.Env tys vs) e = fevalA A G O P lvl n (.Env tys vs') e := by
   intro e
   induction hn : sizeOf e using Nat.strongRecOn generalizing e with
   | _ m ih =>
@@ -184,8 +184,8 @@ theorem feval_avoids_gen {X : List Id} {tys : List TypeBinding} :
   | ADT c tps es =>
     intro hp
     simp only [avoids] at hp
-    have hc : ∀ vals, fconstructA A G O P n (.Env tys vs) c tps vals =
-        fconstructA A G O P n (.Env tys vs') c tps vals := by
+    have hc : ∀ vals, fconstructA A G O P lvl n (.Env tys vs) c tps vals =
+        fconstructA A G O P lvl n (.Env tys vs') c tps vals := by
       intro vals
       unfold fconstructA
       simp only [env_types]
@@ -202,14 +202,14 @@ theorem feval_avoids_gen {X : List Id} {tys : List TypeBinding} :
 
 theorem feval_avoids {X : List Id} {tys : List TypeBinding} {vs vs' : List Binding}
     (h : ∀ x, x ∉ X → lookup_var vs x = lookup_var vs' x) :
-    ∀ e, avoids X e = true → fevalA A G O P n (.Env tys vs) e = fevalA A G O P n (.Env tys vs') e :=
+    ∀ e, avoids X e = true → fevalA A G O P lvl n (.Env tys vs) e = fevalA A G O P lvl n (.Env tys vs') e :=
   fun e hp => feval_avoids_gen e vs vs' h hp
 
 /-- An expression of `avoids X` holds or fails alike in environments whose variables outside `X`
 have the same values. -/
 theorem ftruth_avoids {X : List Id} {tys : List TypeBinding} {vs vs' : List Binding}
     (h : ∀ x, x ∉ X → lookup_var vs x = lookup_var vs' x) {e : Expr} (hp : avoids X e = true) :
-    ftruthA A G O P n (.Env tys vs) e = ftruthA A G O P n (.Env tys vs') e := by
+    ftruthA A G O P lvl n (.Env tys vs) e = ftruthA A G O P lvl n (.Env tys vs') e := by
   have hf : Inox.FMono.propForm e = false := by
     cases e <;> simp_all [avoids, Inox.FMono.propForm]
   rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hf, Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hf,
@@ -426,8 +426,8 @@ theorem tr_mid {p : Id → Bool} {z : Id} {w : Value} (hz : p z = false) :
 bindings of the environment. -/
 theorem ftruth_off_mid {z : Id} {e : Expr} (h : occurs_free z e = false) {tys : List TypeBinding}
     (B1 l : List Binding) (w : Value) (n : Int) :
-    ftruth G O P n (.Env tys (append_env B1 (.Binding z w :: l))) e =
-      ftruth G O P n (.Env tys (append_env B1 l)) e := by
+    ftruth G O P lvl n (.Env tys (append_env B1 (.Binding z w :: l))) e =
+      ftruth G O P lvl n (.Env tys (append_env B1 l)) e := by
   refine (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 e (Nat.lt_succ_self _) n tys _ _ ?_
   refine Inox.Local.Agree.of_trim ?_
   rw [Inox.Local.trim_eq, Inox.Local.trim_eq, Inox.FLocal.append_env_eq, Inox.FLocal.append_env_eq]
@@ -437,7 +437,7 @@ theorem ftruth_off_mid {z : Id} {e : Expr} (h : occurs_free z e = false) {tys : 
 in front of the environment. -/
 theorem ftruth_off {X : List Id} {e : Expr} (h : offX X e = true) {tys : List TypeBinding}
     (bs vars : List Binding) (hk : ∀ x ∈ Inox.Scoped.bkeys bs, x ∈ X) (n : Int) :
-    ftruth G O P n (.Env tys (append_env bs vars)) e = ftruth G O P n (.Env tys vars) e :=
+    ftruth G O P lvl n (.Env tys (append_env bs vars)) e = ftruth G O P lvl n (.Env tys vars) e :=
   (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 e (Nat.lt_succ_self _) n tys _ _
     (agree_off h bs vars hk)
 
@@ -445,7 +445,7 @@ theorem ftruth_off {X : List Id} {e : Expr} (h : offX X e = true) {tys : List Ty
 in front of the environment. -/
 theorem feval_off {X : List Id} {e : Expr} (h : offX X e = true) {tys : List TypeBinding}
     (bs vars : List Binding) (hk : ∀ x ∈ Inox.Scoped.bkeys bs, x ∈ X) (n : Int) :
-    feval G O P n (.Env tys (append_env bs vars)) e = feval G O P n (.Env tys vars) e :=
+    feval G O P lvl n (.Env tys (append_env bs vars)) e = feval G O P lvl n (.Env tys vars) e :=
   Inox.FLocal.feval_local (agree_off h bs vars hk) n
 
 /-- `drop-variables`: a quantifier over parameters whose types have values, of a body that doesn't
@@ -459,7 +459,7 @@ def dropCheck (_ : List Fact) (t t' : Expr) : Bool :=
 theorem dropCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact}
     {t t' : Expr} (h : dropCheck Fs t t' = true) :
     ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
-      ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by
+      ftruth noGraph O P lvl fuel env t = .Ok r → ∃ m, ftruth noGraph O P lvl m env t' = .Ok r := by
   intro fuel env r _ ht
   unfold dropCheck at h
   split at h
@@ -469,7 +469,7 @@ theorem dropCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fac
     rw [← exprEq_eq _ _ _ hb]
     rw [Inox.FMono.ftruth_forall] at ht
     have key : ∀ vs m, O.params_have_types P lvl (capture env (.Forall ps (.BooleanLiteral true))) vs ps
-        = true → ftinstance noGraph O P m env ps vs b = ftruth noGraph O P m env b := by
+        = true → ftinstance noGraph O P lvl m env ps vs b = ftruth noGraph O P lvl m env b := by
       intro vs m hvs
       obtain ⟨bs, hbs⟩ := bind_of_length (param_ids ps) vs
         (by rw [param_ids_length]; exact params_length hO hvs)

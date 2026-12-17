@@ -34,7 +34,7 @@ theorem betaLet_refines {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fac
     rw [← exprEq_eq _ _ _ h]
     cases env with
     | Env tys vars =>
-    cases ha : fevalA (asmC noGraph O P) noGraph O P fuel (Env.Env tys vars) a with
+    cases ha : fevalA (asmC noGraph O P lvl) noGraph O P lvl fuel (Env.Env tys vars) a with
     | Ok va =>
       simp only [fevalA, feval_listA, ha, capture, fapplyA] at hv
       by_cases hf : fuel ≤ 0
@@ -46,7 +46,7 @@ theorem betaLet_refines {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fac
           Inox.Local.agree_capture _ tys vars
         rw [Inox.FLocal.feval_local (hcap.bind x va fun z hz hne => by
           simp [occurs_free, occurs_free_params, param_ids, mem_id, hz, hne])] at hv
-        have hm := (Inox.FMono.feval_mono_all (A := asmC noGraph O P) (G := noGraph) hO
+        have hm := (Inox.FMono.feval_mono_all (A := asmC noGraph O P lvl) (G := noGraph) hO
           (show fuel - 1 ≤ fuel by omega) b
           (Env.Env tys (append_env [Binding.Binding x va] vars))).ok (by simpa [append_env] using hv)
         simpa [fevalA, ha, env_bind, append_env] using hm

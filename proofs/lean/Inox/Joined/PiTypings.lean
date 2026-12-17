@@ -38,8 +38,8 @@ def appArgs (x : Id) : Expr → List Int
 /-- Where `e` has a value, so do the applications of `appArgs`. -/
 theorem appArgs_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
     {x : Id} {n : Int} (e : Expr) :
-    ∀ {w}, n ∈ appArgs x e → fevalA A G O P fuel env e = .Ok w →
-      ∃ r, fevalA A G O P fuel env (.Application (.Variable x) [.IntegerLiteral n]) = .Ok r := by
+    ∀ {w}, n ∈ appArgs x e → fevalA A G O P lvl fuel env e = .Ok w →
+      ∃ r, fevalA A G O P lvl fuel env (.Application (.Variable x) [.IntegerLiteral n]) = .Ok r := by
   fun_induction appArgs x e <;> intro w hn h <;>
     try simp only [List.mem_append, List.mem_singleton, List.not_mem_nil] at hn
   all_goals first
@@ -51,14 +51,14 @@ theorem appArgs_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int}
 
 theorem app_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
     {x : Id} {v a : Value} {arg : Expr} (hx : lookup_var (env_vars env) x = .Ok v)
-    (ha : fevalA A G O P fuel env arg = .Ok a) :
-    fevalA A G O P fuel env (.Application (.Variable x) [arg]) = fapplyA A G O P fuel v [a] := by
+    (ha : fevalA A G O P lvl fuel env arg = .Ok a) :
+    fevalA A G O P lvl fuel env (.Application (.Variable x) [arg]) = fapplyA A G O P lvl fuel v [a] := by
   rw [fevalA]
-  simp only [show fevalA A G O P fuel env (.Variable x) = .Ok v by rw [fevalA]; exact hx]
+  simp only [show fevalA A G O P lvl fuel env (.Variable x) = .Ok v by rw [fevalA]; exact hx]
   rw [feval_listA, ha, feval_listA]
 
 theorem lit_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
-    {n : Int} : fevalA A G O P fuel env (.IntegerLiteral n) = .Ok (.IntV n) := by
+    {n : Int} : fevalA A G O P lvl fuel env (.IntegerLiteral n) = .Ok (.IntV n) := by
   rw [fevalA]
 
 /-- `q` compares the variable `a` with an integer literal, and holds where `a` is `n`. -/
@@ -80,7 +80,7 @@ theorem litCmp_eval {O : Oracle} {P : Program} {a : Id} {n : Int} {q : Expr}
 
 theorem litCmp_feval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {a : Id} {n : Int} {q : Expr}
     (h : litCmp a n q = true) (fuel : Int) (tys : List TypeBinding) (vars : List Binding) :
-    fevalA A G O P fuel (.Env tys (.Binding a (.IntV n) :: vars)) q = .Ok (.BoolV true) := by
+    fevalA A G O P lvl fuel (.Env tys (.Binding a (.IntV n) :: vars)) q = .Ok (.BoolV true) := by
   unfold litCmp at h
   split at h <;> simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Bool.false_eq_true] at h
   all_goals
@@ -136,9 +136,9 @@ def piPairCheck (S : LSig) (Γx : Id → Option (Expr × LK)) (x : Id) (T : Ty) 
   | _ => false
 
 theorem implies_of_true {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env}
-    {a b : Expr} {β : Bool} (ha : feval G O P f env a = .Ok (.BoolV true))
-    (hb : feval G O P f env b = .Ok (.BoolV β)) :
-    feval G O P f env (.Implies a b) = .Ok (.BoolV β) := by
+    {a b : Expr} {β : Bool} (ha : feval G O P lvl f env a = .Ok (.BoolV true))
+    (hb : feval G O P lvl f env b = .Ok (.BoolV β)) :
+    feval G O P lvl f env (.Implies a b) = .Ok (.BoolV β) := by
   simp [fevalA, feval_boolA, ha, hb]
 
 /-- A closure of a type of function values of a refined result has, on an argument of the type
@@ -208,14 +208,14 @@ theorem piExpr_holds (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S
     (hheld : heldE S.held p = true) (hax : a? ≠ some x)
     (hT : O.has_type Ps lvl (.Env tys vars) v T = true)
     (hA : O.has_type Ps lvl (.Env tys vars) (.IntV n) A = true)
-    (ha : feval noGraph O Ps fuel (.Env tys (.Binding x v :: vars))
+    (ha : feval noGraph O Ps lvl fuel (.Env tys (.Binding x v :: vars))
       (.Application (.Variable x) [.IntegerLiteral n]) = .Ok r0) :
-    ∃ f0 w0, feval noGraph O Ps f0 (.Env tys (.Binding x v :: vars)) (piExpr x a? r p n) =
+    ∃ f0 w0, feval noGraph O Ps lvl f0 (.Env tys (.Binding x v :: vars)) (piExpr x a? r p n) =
       .Ok w0 ∧ value_holds O Ps lvl w0 = true := by
   have hx : lookup_var (env_vars (.Env tys (.Binding x v :: vars))) x = .Ok v := by
     simp [env_vars, lookup_var]
   have haF := (Inox.FMono.feval_mono_all hO (le_max_left fuel 0) _ _).ok ha
-  have hap : fapplyA (asmC noGraph O Ps) noGraph O Ps fuel v [.IntV n] = .Ok r0 := by
+  have hap : fapplyA (asmC noGraph O Ps lvl) noGraph O Ps lvl fuel v [.IntV n] = .Ok r0 := by
     rw [app_eval hx lit_eval] at ha; exact ha
   have happ := Inox.Truth.fapply_sound_guarded hO hTW hap
   cases a? with
@@ -256,7 +256,7 @@ theorem piExpr_holds (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S
     have hx2 : lookup_var (env_vars (env_bind (.Env tys (.Binding x v :: vars)) a (.IntV n))) x =
         .Ok v := by
       simp [env_bind, env_vars, lookup_var, Ne.symm hax']
-    have hav : fevalA (asmC noGraph O Ps) noGraph O Ps (max fuel f0)
+    have hav : fevalA (asmC noGraph O Ps lvl) noGraph O Ps lvl (max fuel f0)
         (env_bind (.Env tys (.Binding x v :: vars)) a (.IntV n)) (.Variable a) = .Ok (.IntV n) := by
       rw [fevalA]; simp [env_bind, env_vars, lookup_var]
     simp only [piExpr]
@@ -270,14 +270,14 @@ theorem piExpr_holds (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S
 /-- What `piTypCheck` lowers the typing of an application of `x` that has a value to holds. -/
 theorem piTyp_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S.held)
     (hL : ∀ e t (fl : Int) (w : Value), lowersCheck S 1000 Γx e t .prim = true →
-      feval noGraph O Ps fl (.Env tys (.Binding x v :: vars)) e = .Ok w →
+      feval noGraph O Ps lvl fl (.Env tys (.Binding x v :: vars)) e = .Ok w →
       (∀ a b, w ≠ .PropV a b) ∧ ∀ β, w = .BoolV β →
-        ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' t = .Ok (.BoolV β))
+        ∃ B' : Int, ∀ f, B' ≤ f → feval G O P lvl f env' t = .Ok (.BoolV β))
     {T : Ty} {n : Int} {τ : Expr} {fuel : Int} {r0 : Value}
     (hT : O.has_type Ps lvl (.Env tys vars) v T = true) (hc : piTypCheck S Γx x T n τ = true)
-    (ha : feval noGraph O Ps fuel (.Env tys (.Binding x v :: vars))
+    (ha : feval noGraph O Ps lvl fuel (.Env tys (.Binding x v :: vars))
       (.Application (.Variable x) [.IntegerLiteral n]) = .Ok r0) :
-    ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' τ = .Ok (.BoolV true) := by
+    ∃ B' : Int, ∀ f, B' ≤ f → feval G O P lvl f env' τ = .Ok (.BoolV true) := by
   unfold piTypCheck at hc
   split at hc
   · next a? A r U p hpr =>
@@ -296,7 +296,7 @@ theorem piTyp_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S.
       obtain ⟨f0, w0, hf0, hw0⟩ := hp (hTW.refinement_up hO hO.int_typed hq0)
       have h1 := hL _ _ _ _ hcp hf0
       obtain ⟨B1, hB1⟩ := h1.2 true (holds_true h1.1 hw0)
-      have hq : feval noGraph O Ps 0 (.Env tys (.Binding x v :: vars))
+      have hq : feval noGraph O Ps lvl 0 (.Env tys (.Binding x v :: vars))
           (.Let a' (.IntegerLiteral n) q) = .Ok (.BoolV true) := by
         rw [fevalA, lit_eval]
         exact litCmp_feval hlit 0 _ _
@@ -310,13 +310,13 @@ theorem piTyp_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S.
 value of what `piPairCheck` lowers it to. -/
 theorem piPair_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S.held)
     (hL : ∀ e t (fl : Int) (w : Value), lowersCheck S 1000 Γx e t .prim = true →
-      feval noGraph O Ps fl (.Env tys (.Binding x v :: vars)) e = .Ok w →
+      feval noGraph O Ps lvl fl (.Env tys (.Binding x v :: vars)) e = .Ok w →
       (∀ a b, w ≠ .PropV a b) ∧ ∀ β, w = .BoolV β →
-        ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' t = .Ok (.BoolV β))
+        ∃ B' : Int, ∀ f, B' ≤ f → feval G O P lvl f env' t = .Ok (.BoolV β))
     {T : Ty} {c b : Expr} {fuel : Int} {β : Bool}
     (hT : O.has_type Ps lvl (.Env tys vars) v T = true) (hc : piPairCheck S Γx x T c b = true)
-    (he : feval noGraph O Ps fuel (.Env tys (.Binding x v :: vars)) c = .Ok (.BoolV β)) :
-    ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' b = .Ok (.BoolV β) := by
+    (he : feval noGraph O Ps lvl fuel (.Env tys (.Binding x v :: vars)) c = .Ok (.BoolV β)) :
+    ∃ B' : Int, ∀ f, B' ≤ f → feval G O P lvl f env' b = .Ok (.BoolV β) := by
   unfold piPairCheck at hc
   split at hc
   · next τ b'' =>

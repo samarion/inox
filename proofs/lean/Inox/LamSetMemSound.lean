@@ -20,7 +20,7 @@ def intClo (bs : List Binding) (p : Id × Expr) : Value :=
   .ClosureV [.Param p.1 .IntegerType] p.2 (capture (.Env [] bs) (.Lambda [.Param p.1 .IntegerType] p.2))
 
 theorem lamSet_spec_some {A G O P n bs} {ls : List (Id × Expr)} :
-    ∀ {s : Expr}, lamSet s = some ls → ∃ base, fevalA A G O P n (.Env [] bs) s =
+    ∀ {s : Expr}, lamSet s = some ls → ∃ base, fevalA A G O P lvl n (.Env [] bs) s =
       .Ok (.SetV base (ls.map (intClo bs))) := by
   induction ls with
   | nil =>
@@ -69,11 +69,11 @@ theorem ext_member_of_all {O : Oracle} {P : Program} {xs : List Value} {a : Valu
 `ext_member` of their closures. -/
 theorem ftruth_lamSet {A G O P n bs} {x : Id} {b s : Expr} {ls : List (Id × Expr)}
     (hs : lamSet s = some ls) {r : Bool}
-    (h : ftruthA A G O P n (.Env [] bs) (.ExtElementOfSet (.Lambda [.Param x .IntegerType] b) s) =
+    (h : ftruthA A G O P lvl n (.Env [] bs) (.ExtElementOfSet (.Lambda [.Param x .IntegerType] b) s) =
       .Ok r) :
     ext_member O P lvl (ls.map (intClo bs)) (intClo bs (x, b)) = r := by
   obtain ⟨base, hb⟩ := lamSet_spec_some hs (A := A) (G := G) (O := O) (P := P) (n := n) (bs := bs)
-  have hl : fevalA A G O P n (.Env [] bs) (.Lambda [.Param x .IntegerType] b) =
+  have hl : fevalA A G O P lvl n (.Env [] bs) (.Lambda [.Param x .IntegerType] b) =
       .Ok (intClo bs (x, b)) := by rw [fevalA]; rfl
   rw [ftruthA, hl, hb] at h
   simp only at h

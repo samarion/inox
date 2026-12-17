@@ -116,7 +116,7 @@ theorem no_input_solution_rulesI_at {O : Oracle} (sound : LogosSound) (hO : O.So
     obtain ⟨n, hn⟩ := hsol' q hq0
     exact ⟨n, SolutionQ.qh (feval_of_truth_q hO hty hS_sig hP hq' hEnv) hn⟩
   have hsolQR : ∀ q ∈ queryOf r.tuples (appIds r) r.query,
-      ∃ n, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok (.BoolV true) ∨
+      ∃ n, feval G O (linkProgram R r L) lvl n (Env.Env [] bs) q = .Ok (.BoolV true) ∨
         hasFnEq (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q = true ∧
         QH G O (linkProgram R r L) (dataOf r) (sigsR r) n
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) q := by
@@ -126,7 +126,7 @@ theorem no_input_solution_rulesI_at {O : Oracle} (sound : LogosSound) (hO : O.So
     exact ⟨n, hn.imp (feval_of_truth_q hO hty hS_sig hP hq' hEnv) (fun h => ⟨h.1, h.2.2⟩)⟩
   have hsolP : ∀ q ∈ queryEv r, (∃ q', QTy (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q q') ∧
-      ∃ n v, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok v := by
+      ∃ n v, feval G O (linkProgram R r L) lvl n (Env.Env [] bs) q = .Ok v := by
     intro q hq
     obtain ⟨hq, hf⟩ := mem_queryEv.mp hq
     obtain ⟨hq0, q', hq'⟩ := query_ty_of_check hD hF q hq
@@ -137,7 +137,7 @@ theorem no_input_solution_rulesI_at {O : Oracle} (sound : LogosSound) (hO : O.So
   have hbase : ∀ t ∈ baseEv r, ∃ q, HasTy (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q .BooleanType ∧
       __eo_to_smt t = tr (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q ∧
-      ∃ n v, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok v := by
+      ∃ n v, feval G O (linkProgram R r L) lvl n (Env.Env [] bs) q = .Ok v := by
     intro t ht
     rcases mem_baseEv ht with ⟨ht, hne⟩ | hc
     swap
@@ -381,7 +381,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q .BooleanType ∧
         __eo_to_smt t = tr (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q ∧
-        ∃ n v, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok v) →
+        ∃ n v, feval G O (linkProgram R r L) lvl n (Env.Env [] bs) q = .Ok v) →
       (∀ e ∈ funEqs r, ∃ s ∈ sigsR r, EqFor G (linkProgram R r L) (dataOf r) (sigsR r) s e) →
       (∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e) →
       (∀ a ∈ (pathsOf r).alls, ∃ x T b,
@@ -390,7 +390,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
         (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder (dataOf r) (sigsR r) x T ∧
         HasTy (dataOf r) (sigsR r)
           ((x, T) :: varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) b .BooleanType ∧
-        asmC G O (linkProgram R r L) (Env.Env [] bs) [.Param x T] b = some true) →
+        asmC G O (linkProgram R r L) lvl (Env.Env [] bs) [.Param x T] b = some true) →
       (∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
         model_wf M → Inox.Justified.CxOk r M) →
@@ -398,7 +398,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r →
       (∀ q ∈ queryEv r, (∃ q', QTy (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q q') ∧
-        ∃ n v, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok v) →
+        ∃ n v, feval G O (linkProgram R r L) lvl n (Env.Env [] bs) q = .Ok v) →
       RrOk G O (linkProgram R r L) (dataOf r) (sigsR r) (resultRefsOf R r L) →
       (resultRefsOf R r L ≠ [] → NoApp (sigsR r)) →
       (L.fnT.isEmpty = true → ∀ x A, flatTy A = true →
@@ -463,7 +463,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
     obtain ⟨n, hn⟩ := hsol' q hq0
     exact ⟨n, SolutionQ.qh (feval_of_truth_q hO hty hS_sig hP hq' hEnv) hn⟩
   have hsolQR : ∀ q ∈ queryOf r.tuples (appIds r) r.query,
-      ∃ n, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok (.BoolV true) ∨
+      ∃ n, feval G O (linkProgram R r L) lvl n (Env.Env [] bs) q = .Ok (.BoolV true) ∨
         hasFnEq (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q = true ∧
         QH G O (linkProgram R r L) (dataOf r) (sigsR r) n
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) q := by
@@ -473,7 +473,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
     exact ⟨n, hn.imp (feval_of_truth_q hO hty hS_sig hP hq' hEnv) (fun h => ⟨h.1, h.2.2⟩)⟩
   have hsolP : ∀ q ∈ queryEv r, (∃ q', QTy (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q q') ∧
-      ∃ n v, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok v := by
+      ∃ n v, feval G O (linkProgram R r L) lvl n (Env.Env [] bs) q = .Ok v := by
     intro q hq
     obtain ⟨hq, hf⟩ := mem_queryEv.mp hq
     obtain ⟨hq0, q', hq'⟩ := query_ty_of_check hD hF q hq
@@ -484,7 +484,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
   have hbase : ∀ t ∈ baseEv r, ∃ q, HasTy (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q .BooleanType ∧
       __eo_to_smt t = tr (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q ∧
-      ∃ n v, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok v := by
+      ∃ n v, feval G O (linkProgram R r L) lvl n (Env.Env [] bs) q = .Ok v := by
     intro t ht
     rcases mem_baseEv ht with ⟨ht, hne⟩ | hc
     swap
@@ -743,7 +743,7 @@ private theorem holds_coveredITExt {G : Graph} {O : Oracle} (hO : O.Sound) (hty 
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q .BooleanType ∧
       __eo_to_smt t = tr (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q ∧
-      ∃ n v, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok v)
+      ∃ n v, feval G O (linkProgram R r L) lvl n (Env.Env [] bs) q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ sigsR r, EqFor G (linkProgram R r L) (dataOf r) (sigsR r) s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b,
@@ -752,7 +752,7 @@ private theorem holds_coveredITExt {G : Graph} {O : Oracle} (hO : O.Sound) (hty 
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder (dataOf r) (sigsR r) x T ∧
       HasTy (dataOf r) (sigsR r)
         ((x, T) :: varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) b .BooleanType ∧
-      asmC G O (linkProgram R r L) (Env.Env [] bs) [.Param x T] b = some true)
+      asmC G O (linkProgram R r L) lvl (Env.Env [] bs) [.Param x T] b = some true)
     (hWv : WitsV G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r)
     (hbound : L.fnT.isEmpty = true → ∀ x A, flatTy A = true →
@@ -1187,12 +1187,12 @@ theorem holds_lamCapINoUnfold {G : Graph} {O : Oracle} {P : Program}
     {Γ : List (Id × Ty)} {env : Env}
     {r : TermSteps} (hnd : (Inox.Rules.targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
+      ∃ n v, feval G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     {cs : List Inox.Rules.CapSite}
     (hSiteEnv : Inox.Rules.SiteEnvOk D (cs.map (·.site)))
     (hSiteTys : Inox.Rules.SiteTysOk (cs.map (·.site)))
@@ -1217,12 +1217,12 @@ theorem holds_lamINoUnfold {G : Graph} {O : Oracle} {P : Program}
     {Γ : List (Id × Ty)} {env : Env}
     {r : TermSteps} (hnd : (Inox.Rules.targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
+      ∃ n v, feval G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     {sites : List Inox.Rules.LamSite}
     (hSiteEnv : Inox.Rules.SiteEnvOk D sites) (hSiteTys : Inox.Rules.SiteTysOk sites)
     {t : Term} (h : lamINoUnfold r D S sites t = true) {assums : List Term}
@@ -1256,12 +1256,12 @@ theorem holds_bodyLamCap_gated {G : Graph} {O : Oracle} {P PW : Program}
     (hΓVals : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v)
     {r : TermSteps} (hnd : (Inox.Rules.targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
+      ∃ n v, feval G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     {specs : List Inox.Rules.BodyLamSpec} (hall : ∀ sp ∈ specs, sp.okB r D S Γ = true)
     {t : Term}
     (ht : (if withUnfold then Inox.Rules.lamCapI r D S (Inox.Rules.bodyCapSites0With Γ specs) t
@@ -1303,19 +1303,19 @@ theorem no_agreeing_model_of_rulesIT_lam (sound : LogosSound) (hO : O.Sound) {PW
     (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : Inox.Rules.intendedCheck r = true)
     (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
+      ∃ n v, feval G O P lvl n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P lvl env [.Param x T] b = some true)
     (hcx : ∀ M, (letI := Inox.Bridge.FunCodes.classes; Inox.Rules.Intended G O P D S Γ env r M) →
       model_wf M → Inox.Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : (letI := Inox.Bridge.FunCodes.classes; WitsV G O P D S Γ env r))
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P lvl n env q = .Ok v)
     {Rr : List ResultRef} (hRr : RrOk G O P D S Rr) (hNA : Rr ≠ [] → NoApp S)
     {typed : Bool} (htys : typed = true → env_types env = [])
     (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →

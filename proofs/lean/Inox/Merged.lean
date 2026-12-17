@@ -397,7 +397,7 @@ theorem simple_wf {Q : Program} :
   | .TupleType ts, h, env, v => by
     cases v
     case TupleV vs =>
-      have w := simples_wf (Q := Q) ts (by simpa [simpleTy] using h) env vs
+      have w := simples_wf (lvl := lvl) (Q := Q) ts (by simpa [simpleTy] using h) env vs
       wf_of [w]
     all_goals wf_leaf
   | .TypeParameter _, h, _, _ | .SetType _, h, _, _ | .BagType _, h, _, _
@@ -426,7 +426,7 @@ theorem simplePs_wf {Q : Program} :
     cases vs with
     | nil => wf_leaf
     | cons v rest =>
-      have w1 := simple_wf (O := O) (Q := Q) t h.1 env v
+      have w1 := simple_wf (lvl := lvl) (O := O) (Q := Q) t h.1 env v
       have w2 := simplePs_wf (Q := Q) ps h.2 (env_bind env x v) rest
       wf_of [w1, w2]
 
@@ -659,7 +659,7 @@ value, given that it does so at `n - 1`. -/
 theorem eval_ext_step (hO : O.Sound) (hX : Ext fs cs ss is fs' cs' ss')
     (hpred : 0 < n → SimAt O (prog fs cs ss is) (prog fs' cs' ss' is) (n - 1)) :
     SimAt O (prog fs cs ss is) (prog fs' cs' ss' is) n := by
-  have hcall := sim_call (O := O) hX hpred
+  have hcall := sim_call (lvl := lvl) (O := O) hX hpred
   suffices h : ∀ s, ∀ e : Expr, sizeOf e < s → fo e = true → ∀ tys vs vs',
       (∀ x, Sim (lookup_var vs x) (lookup_var vs' x)) →
       Sim (eval O (prog fs cs ss is) (.Guarded lvl) n (.Env tys vs) e)

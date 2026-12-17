@@ -639,7 +639,7 @@ theorem map_pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Program}
     cases e with
     | MapEntry k w =>
     have wk : O.WF (.has_type Q lvl (.Env tenv vars) k .IntegerType) := by wf_leaf
-    have ww := pure_wf hO hQ hW vars ht hC w
+    have ww := pure_wf (lvl := lvl) hO hQ hW vars ht hC w
     wf_of [wk, ww, ihy]
 
 macro "pty" : tactic => `(tactic| first | assumption | exact Cond.symm ‹_› | exact PureTy.int _ | exact PureTy.bool _ | exact PureTy.tparam ‹_› | exact PureTy.adt ‹_› ‹_› ‹_› ‹_› | exact PureTy.map ‹_› ‹_› | exact PureTy.refine ‹_› ‹_›)
@@ -772,7 +772,7 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Ps P : Prog
     all_goals (rw [hO.has_type, hO.has_type] <;> try pwf)
   | @refine x t p ht hp ih =>
     intro hC
-    have e := fun fuel => eval_pure (O := O) (Q := Ps) (Q' := P) (v := v) hO hp fuel tenv tenv'
+    have e := fun fuel => eval_pure (lvl := lvl) (O := O) (Q := Ps) (Q' := P) (v := v) hO hp fuel tenv tenv'
       vars vars'
     (rw [hO.has_type, hO.has_type] <;> try pwf)
     simp only [ih vars vars' hC, env_bind]

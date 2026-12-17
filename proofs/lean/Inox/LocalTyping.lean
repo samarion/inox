@@ -665,7 +665,7 @@ theorem has_type_uncapture {O : Oracle} {P' : Program} (_hO : O.Sound) (hT : O.T
       .Env tys (env_vars (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true)))) := by
     simp [capture, env_vars]
   rw [hc] at h
-  have := hT.respecting _ _ (sq_has_type_agree (P := Q) (v := v) (T := T) (tys := tys)
+  have := hT.respecting _ _ (sq_has_type_agree (lvl := lvl) (P := Q) (v := v) (T := T) (tys := tys)
     (v1 := env_vars (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))))
     (v2 := vars) (fun z hz => agree_capture _ tys vars z
       (by simp [occurs_free, occurs_free_params, hz])))
@@ -697,7 +697,7 @@ theorem pht_capture_iff {O : Oracle} {P' : Program} (_hO : O.Sound) (hT : O.Typi
       .Env tys (env_vars (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true)))) := by
     simp [capture, env_vars]
   rw [hc]
-  have := hT.respecting _ _ (sq_pht_agree (P := Q) (vs := vs) (tys := tys) heq)
+  have := hT.respecting _ _ (sq_pht_agree (lvl := lvl) (P := Q) (vs := vs) (tys := tys) heq)
   simp only [Oracle.answer] at this
   rw [this]
 

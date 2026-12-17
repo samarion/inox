@@ -551,7 +551,7 @@ theorem no_input_solution_lamExt (hO : O.Sound) (hEC : O.ExtCoherent) {R : Input
   have hext' : ∀ β, O.ext_equal R.program lvl
       (.ClosureV [.Param x1 .IntegerType] b1 (capture (.Env [] bs) (.Lambda [.Param x1 .IntegerType] b1)))
       (.ClosureV [.Param x2 .IntegerType] b2 (capture (.Env [] bs) (.Lambda [.Param x2 .IntegerType] b2))) = β →
-      ∀ m b, ftruth noGraph O R.program m (.Env [] bs)
+      ∀ m b, ftruth noGraph O R.program lvl m (.Env [] bs)
         (.ExtEquals (.Lambda [.Param x1 .IntegerType] b1) (.Lambda [.Param x2 .IntegerType] b2)) =
           .Ok b → b = β := by
     intro β hβ m b hm
@@ -650,8 +650,8 @@ def lamAppXCheck (R : InputRead) : Bool :=
   | _, _ => false
 
 theorem ftruth_all_pair {A : Asm} {G : Graph} {P : Program} {m : Int} {env : Env} {a b : Expr}
-    (h : ftruth_allA A G O P m env [a, b] = .Ok true) :
-    ftruthA A G O P m env a = .Ok true ∧ ftruthA A G O P m env b = .Ok true := by
+    (h : ftruth_allA A G O P lvl m env [a, b] = .Ok true) :
+    ftruthA A G O P lvl m env a = .Ok true ∧ ftruthA A G O P lvl m env b = .Ok true := by
   rw [ftruth_allA] at h
   split at h
   · next β hβ =>

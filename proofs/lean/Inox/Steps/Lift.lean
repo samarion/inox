@@ -28,7 +28,7 @@ theorem lift_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
   · next p f args =>
     rw [← exprEq_eq _ _ _ h]
     simp only [fevalA] at hv ⊢
-    cases hb : feval_boolA (asmC noGraph O P) noGraph O P fuel env p with
+    cases hb : feval_boolA (asmC noGraph O P lvl) noGraph O P lvl fuel env p with
     | Ok b => cases b <;> simp_all
     | Stuck => simp_all
     | OutOfFuel => simp_all

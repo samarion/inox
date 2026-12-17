@@ -129,14 +129,14 @@ def TypesRespect (O : Oracle) (P : Program) : Prop :=
       O.params_have_types P lvl penv1 vs ps = O.params_have_types P lvl penv2 vs qs
 
 theorem ext_mem_rl {O : Oracle} {P : Program} (hX : ExtRespects O P) {a a' : Value}
-    (ha : EV a a') : ∀ xs ys, EVs xs ys → ExtMemDet O P xs a →
-      ExtMemDet O P ys a' ∧ ext_member O P lvl ys a' = ext_member O P lvl xs a
+    (ha : EV a a') : ∀ xs ys, EVs xs ys → ExtMemDet O P lvl xs a →
+      ExtMemDet O P lvl ys a' ∧ ext_member O P lvl ys a' = ext_member O P lvl xs a
   | [], [], _, _ => ⟨(by unfold ExtMemDet; intro x hx; cases hx), rfl⟩
   | [], _ :: _, h, _ => by simp [EVs] at h
   | _ :: _, [], h, _ => by simp [EVs] at h
   | x :: xs, y :: ys, h, hd => by
     simp only [EVs, values_cons, Bool.and_eq_true] at h
-    unfold ExtMemDet at hd
+    unfold ExtMemDet at hd lvl
     have h1 := hX.ext_equal a a' x y ha h.1 (hd x List.mem_cons_self)
     have h2 := ext_mem_rl hX ha xs ys h.2 (by
       unfold ExtMemDet; exact fun z hz => hd z (List.mem_cons_of_mem _ hz))
@@ -149,14 +149,14 @@ theorem ext_mem_rl {O : Oracle} {P : Program} (hX : ExtRespects O P) {a a' : Val
     · simp only [ext_member, h1.2, h2.2]
 
 theorem ext_sub_rl {O : Oracle} {P : Program} (hX : ExtRespects O P) {ys ys' : List Value}
-    (hy : EVs ys ys') : ∀ xs xs', EVs xs xs' → ExtSubDet O P xs ys →
-      ExtSubDet O P xs' ys' ∧ ext_subset O P lvl xs' ys' = ext_subset O P lvl xs ys
+    (hy : EVs ys ys') : ∀ xs xs', EVs xs xs' → ExtSubDet O P lvl xs ys →
+      ExtSubDet O P lvl xs' ys' ∧ ext_subset O P lvl xs' ys' = ext_subset O P lvl xs ys
   | [], [], _, _ => ⟨(by unfold ExtSubDet; intro x hx; cases hx), rfl⟩
   | [], _ :: _, h, _ => by simp [EVs] at h
   | _ :: _, [], h, _ => by simp [EVs] at h
   | x :: xs, x' :: xs', h, hd => by
     simp only [EVs, values_cons, Bool.and_eq_true] at h
-    unfold ExtSubDet at hd
+    unfold ExtSubDet at hd lvl
     have h1 := ext_mem_rl hX h.1 ys ys' hy (hd x List.mem_cons_self)
     have h2 := ext_sub_rl hX hy xs xs' h.2 (by
       unfold ExtSubDet; exact fun z hz => hd z (List.mem_cons_of_mem _ hz))
@@ -202,40 +202,40 @@ section
 variable {A1 A2 : Asm} {Gr : Graph} {O : Oracle} {P : Program} {lvl : Int} {n : Int}
 
 theorem rl_bool {E E' : Env} {a a' : Expr}
-    (h : RL EV (fevalA A1 Gr O P n E a) (fevalA A2 Gr O P n E' a')) :
-    RL Eq (feval_boolA A1 Gr O P n E a) (feval_boolA A2 Gr O P n E' a') := by
+    (h : RL EV (fevalA A1 Gr O P lvl n E a) (fevalA A2 Gr O P lvl n E' a')) :
+    RL Eq (feval_boolA A1 Gr O P lvl n E a) (feval_boolA A2 Gr O P lvl n E' a') := by
   rw [feval_boolA, feval_boolA]
   rl_step' h with v w hw
   rl_scalar hw v w
   exact RL.refl (fun _ => rfl) _
 
 theorem rl_int {E E' : Env} {a a' : Expr}
-    (h : RL EV (fevalA A1 Gr O P n E a) (fevalA A2 Gr O P n E' a')) :
-    RL Eq (feval_intA A1 Gr O P n E a) (feval_intA A2 Gr O P n E' a') := by
+    (h : RL EV (fevalA A1 Gr O P lvl n E a) (fevalA A2 Gr O P lvl n E' a')) :
+    RL Eq (feval_intA A1 Gr O P lvl n E a) (feval_intA A2 Gr O P lvl n E' a') := by
   rw [feval_intA, feval_intA]
   rl_step' h with v w hw
   rl_scalar hw v w
   exact RL.refl (fun _ => rfl) _
 
 theorem rl_rm {E E' : Env} {a a' : Expr}
-    (h : RL EV (fevalA A1 Gr O P n E a) (fevalA A2 Gr O P n E' a')) :
-    RL Eq (feval_rmA A1 Gr O P n E a) (feval_rmA A2 Gr O P n E' a') := by
+    (h : RL EV (fevalA A1 Gr O P lvl n E a) (fevalA A2 Gr O P lvl n E' a')) :
+    RL Eq (feval_rmA A1 Gr O P lvl n E a) (feval_rmA A2 Gr O P lvl n E' a') := by
   rw [feval_rmA, feval_rmA]
   rl_step' h with v w hw
   rl_scalar hw v w
   exact RL.refl (fun _ => rfl) _
 
 theorem rl_string {E E' : Env} {a a' : Expr}
-    (h : RL EV (fevalA A1 Gr O P n E a) (fevalA A2 Gr O P n E' a')) :
-    RL Eq (feval_stringA A1 Gr O P n E a) (feval_stringA A2 Gr O P n E' a') := by
+    (h : RL EV (fevalA A1 Gr O P lvl n E a) (fevalA A2 Gr O P lvl n E' a')) :
+    RL Eq (feval_stringA A1 Gr O P lvl n E a) (feval_stringA A2 Gr O P lvl n E' a') := by
   rw [feval_stringA, feval_stringA]
   rl_step' h with v w hw
   rl_scalar hw v w
   exact RL.refl (fun _ => rfl) _
 
 theorem rl_set {E E' : Env} {a a' : Expr}
-    (h : RL EV (fevalA A1 Gr O P n E a) (fevalA A2 Gr O P n E' a')) :
-    RL EV (feval_setA A1 Gr O P n E a) (feval_setA A2 Gr O P n E' a') := by
+    (h : RL EV (fevalA A1 Gr O P lvl n E a) (fevalA A2 Gr O P lvl n E' a')) :
+    RL EV (feval_setA A1 Gr O P lvl n E a) (feval_setA A2 Gr O P lvl n E' a') := by
   rw [feval_setA, feval_setA]
   rl_step h with w hw
   apply eqv_elim _ _ hw <;> intros <;> first
@@ -243,8 +243,8 @@ theorem rl_set {E E' : Env} {a a' : Expr}
     | exact Or.inr (ev_set' ‹_› ‹_›)
 
 theorem rl_bag {E E' : Env} {a a' : Expr}
-    (h : RL EV (fevalA A1 Gr O P n E a) (fevalA A2 Gr O P n E' a')) :
-    RL EV (feval_bagA A1 Gr O P n E a) (feval_bagA A2 Gr O P n E' a') := by
+    (h : RL EV (fevalA A1 Gr O P lvl n E a) (fevalA A2 Gr O P lvl n E' a')) :
+    RL EV (feval_bagA A1 Gr O P lvl n E a) (feval_bagA A2 Gr O P lvl n E' a') := by
   rw [feval_bagA, feval_bagA]
   rl_step h with w hw
   apply eqv_elim _ _ hw <;> intros <;> first
@@ -255,9 +255,9 @@ variable {rho : List IdPair} {v1 v2 : List Binding} {tys : List TypeBinding}
 
 theorem rl_list : ∀ (es fs : List Expr),
     (∀ e ∈ es, ∀ f, G rho v1 v2 (pair_expr rho e f) →
-      RL EV (fevalA A1 Gr O P n (.Env tys v1) e) (fevalA A2 Gr O P n (.Env tys v2) f)) →
+      RL EV (fevalA A1 Gr O P lvl n (.Env tys v1) e) (fevalA A2 Gr O P lvl n (.Env tys v2) f)) →
     G rho v1 v2 (pair_exprs rho es fs) →
-    RL EVs (feval_listA A1 Gr O P n (.Env tys v1) es) (feval_listA A2 Gr O P n (.Env tys v2) fs)
+    RL EVs (feval_listA A1 Gr O P lvl n (.Env tys v1) es) (feval_listA A2 Gr O P lvl n (.Env tys v2) fs)
   | [], [], _, _ => by rw [feval_listA, feval_listA]; simp [RL, RR, EVs]
   | [], _ :: _, _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
   | _ :: _, [], _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
@@ -270,9 +270,9 @@ theorem rl_list : ∀ (es fs : List Expr),
 
 theorem rl_and : ∀ (es fs : List Expr),
     (∀ e ∈ es, ∀ f, G rho v1 v2 (pair_expr rho e f) →
-      RL EV (fevalA A1 Gr O P n (.Env tys v1) e) (fevalA A2 Gr O P n (.Env tys v2) f)) →
+      RL EV (fevalA A1 Gr O P lvl n (.Env tys v1) e) (fevalA A2 Gr O P lvl n (.Env tys v2) f)) →
     G rho v1 v2 (pair_exprs rho es fs) →
-    RL EV (feval_andA A1 Gr O P n (.Env tys v1) es) (feval_andA A2 Gr O P n (.Env tys v2) fs)
+    RL EV (feval_andA A1 Gr O P lvl n (.Env tys v1) es) (feval_andA A2 Gr O P lvl n (.Env tys v2) fs)
   | [], [], _, _ => by rw [feval_andA, feval_andA]; exact RL.refl_ev _
   | [], _ :: _, _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
   | _ :: _, [], _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
@@ -287,9 +287,9 @@ theorem rl_and : ∀ (es fs : List Expr),
 
 theorem rl_or : ∀ (es fs : List Expr),
     (∀ e ∈ es, ∀ f, G rho v1 v2 (pair_expr rho e f) →
-      RL EV (fevalA A1 Gr O P n (.Env tys v1) e) (fevalA A2 Gr O P n (.Env tys v2) f)) →
+      RL EV (fevalA A1 Gr O P lvl n (.Env tys v1) e) (fevalA A2 Gr O P lvl n (.Env tys v2) f)) →
     G rho v1 v2 (pair_exprs rho es fs) →
-    RL EV (feval_orA A1 Gr O P n (.Env tys v1) es) (feval_orA A2 Gr O P n (.Env tys v2) fs)
+    RL EV (feval_orA A1 Gr O P lvl n (.Env tys v1) es) (feval_orA A2 Gr O P lvl n (.Env tys v2) fs)
   | [], [], _, _ => by rw [feval_orA, feval_orA]; exact RL.refl_ev _
   | [], _ :: _, _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
   | _ :: _, [], _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
@@ -304,9 +304,9 @@ theorem rl_or : ∀ (es fs : List Expr),
 
 theorem rl_tall : ∀ (es fs : List Expr),
     (∀ e ∈ es, ∀ f, G rho v1 v2 (pair_expr rho e f) →
-      RL Eq (ftruthA A1 Gr O P n (.Env tys v1) e) (ftruthA A2 Gr O P n (.Env tys v2) f)) →
+      RL Eq (ftruthA A1 Gr O P lvl n (.Env tys v1) e) (ftruthA A2 Gr O P lvl n (.Env tys v2) f)) →
     G rho v1 v2 (pair_exprs rho es fs) →
-    RL Eq (ftruth_allA A1 Gr O P n (.Env tys v1) es) (ftruth_allA A2 Gr O P n (.Env tys v2) fs)
+    RL Eq (ftruth_allA A1 Gr O P lvl n (.Env tys v1) es) (ftruth_allA A2 Gr O P lvl n (.Env tys v2) fs)
   | [], [], _, _ => by rw [ftruth_allA, ftruth_allA]; exact RL.refl (fun _ => rfl) _
   | [], _ :: _, _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
   | _ :: _, [], _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
@@ -321,9 +321,9 @@ theorem rl_tall : ∀ (es fs : List Expr),
 
 theorem rl_tany : ∀ (es fs : List Expr),
     (∀ e ∈ es, ∀ f, G rho v1 v2 (pair_expr rho e f) →
-      RL Eq (ftruthA A1 Gr O P n (.Env tys v1) e) (ftruthA A2 Gr O P n (.Env tys v2) f)) →
+      RL Eq (ftruthA A1 Gr O P lvl n (.Env tys v1) e) (ftruthA A2 Gr O P lvl n (.Env tys v2) f)) →
     G rho v1 v2 (pair_exprs rho es fs) →
-    RL Eq (ftruth_anyA A1 Gr O P n (.Env tys v1) es) (ftruth_anyA A2 Gr O P n (.Env tys v2) fs)
+    RL Eq (ftruth_anyA A1 Gr O P lvl n (.Env tys v1) es) (ftruth_anyA A2 Gr O P lvl n (.Env tys v2) fs)
   | [], [], _, _ => by rw [ftruth_anyA, ftruth_anyA]; exact RL.refl (fun _ => rfl) _
   | [], _ :: _, _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
   | _ :: _, [], _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
@@ -339,12 +339,12 @@ theorem rl_tany : ∀ (es fs : List Expr),
 theorem rl_bag_entries (hR : O.Respects) : ∀ (es fs : List ExprPair) (acc acc' : List BagEntry),
     (∀ a b, ExprPair.ExprPair a b ∈ es →
       (∀ f, G rho v1 v2 (pair_expr rho a f) →
-        RL EV (fevalA A1 Gr O P n (.Env tys v1) a) (fevalA A2 Gr O P n (.Env tys v2) f)) ∧
+        RL EV (fevalA A1 Gr O P lvl n (.Env tys v1) a) (fevalA A2 Gr O P lvl n (.Env tys v2) f)) ∧
       (∀ f, G rho v1 v2 (pair_expr rho b f) →
-        RL EV (fevalA A1 Gr O P n (.Env tys v1) b) (fevalA A2 Gr O P n (.Env tys v2) f))) →
+        RL EV (fevalA A1 Gr O P lvl n (.Env tys v1) b) (fevalA A2 Gr O P lvl n (.Env tys v2) f))) →
     G rho v1 v2 (pair_entries rho es fs) → EB acc acc' →
-    RL EB (feval_bag_entriesA A1 Gr O P n (.Env tys v1) acc es)
-      (feval_bag_entriesA A2 Gr O P n (.Env tys v2) acc' fs)
+    RL EB (feval_bag_entriesA A1 Gr O P lvl n (.Env tys v1) acc es)
+      (feval_bag_entriesA A2 Gr O P lvl n (.Env tys v2) acc' fs)
   | [], [], _, _, _, _, ha => by
     rw [feval_bag_entriesA, feval_bag_entriesA]; exact Or.inr ha
   | [], _ :: _, _, _, _, h, _ => by simp only [pair_entries] at h; exact (G.not_none h).elim
@@ -363,12 +363,12 @@ theorem rl_bag_entries (hR : O.Respects) : ∀ (es fs : List ExprPair) (acc acc'
 theorem rl_map_entries (hR : O.Respects) : ∀ (es fs : List ExprPair) (acc acc' : List MapEntry),
     (∀ a b, ExprPair.ExprPair a b ∈ es →
       (∀ f, G rho v1 v2 (pair_expr rho a f) →
-        RL EV (fevalA A1 Gr O P n (.Env tys v1) a) (fevalA A2 Gr O P n (.Env tys v2) f)) ∧
+        RL EV (fevalA A1 Gr O P lvl n (.Env tys v1) a) (fevalA A2 Gr O P lvl n (.Env tys v2) f)) ∧
       (∀ f, G rho v1 v2 (pair_expr rho b f) →
-        RL EV (fevalA A1 Gr O P n (.Env tys v1) b) (fevalA A2 Gr O P n (.Env tys v2) f))) →
+        RL EV (fevalA A1 Gr O P lvl n (.Env tys v1) b) (fevalA A2 Gr O P lvl n (.Env tys v2) f))) →
     G rho v1 v2 (pair_entries rho es fs) → EM acc acc' →
-    RL EM (feval_map_entriesA A1 Gr O P n (.Env tys v1) acc es)
-      (feval_map_entriesA A2 Gr O P n (.Env tys v2) acc' fs)
+    RL EM (feval_map_entriesA A1 Gr O P lvl n (.Env tys v1) acc es)
+      (feval_map_entriesA A2 Gr O P lvl n (.Env tys v2) acc' fs)
   | [], [], _, _, _, _, ha => by
     rw [feval_map_entriesA, feval_map_entriesA]; exact Or.inr ha
   | [], _ :: _, _, _, _, h, _ => by simp only [pair_entries] at h; exact (G.not_none h).elim
@@ -412,11 +412,11 @@ section
 variable {A1 A2 : Asm} {Gr : Graph} {O : Oracle} {P : Program} {lvl : Int} {n : Int}
   (hpred : 0 < n → ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
     (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
-    RL EV (fevalA A1 Gr O P (n - 1) (.Env tys v1) e) (fevalA A2 Gr O P (n - 1) (.Env tys v2) f))
+    RL EV (fevalA A1 Gr O P lvl (n - 1) (.Env tys v1) e) (fevalA A2 Gr O P lvl (n - 1) (.Env tys v2) f))
 include hpred
 
 theorem fapply_rl {f g : Value} {vs ws : List Value} (hf : EV f g) (hv : EVs vs ws) :
-    RL EV (fapplyA A1 Gr O P n f vs) (fapplyA A2 Gr O P n g ws) := by
+    RL EV (fapplyA A1 Gr O P lvl n f vs) (fapplyA A2 Gr O P lvl n g ws) := by
   apply eqv_elim _ _ hf
   case scalar =>
     intro v hs; cases v <;> simp [scalar] at hs <;> (unfold fapplyA; exact Or.inr trivial)
@@ -441,7 +441,7 @@ theorem fapply_rl {f g : Value} {vs ws : List Value} (hf : EV f g) (hv : EVs vs 
 
 theorem fcall_rl (hG : GraphRespects Gr) (f : Id) (tps : List Ty) (tenv : List TypeBinding)
     {vs ws : List Value} (hv : EVs vs ws) :
-    RL EV (fcallA A1 Gr O P n f tps tenv vs) (fcallA A2 Gr O P n f tps tenv ws) := by
+    RL EV (fcallA A1 Gr O P lvl n f tps tenv vs) (fcallA A2 Gr O P lvl n f tps tenv ws) := by
   unfold fcallA
   split
   · exact Or.inl rfl
@@ -472,8 +472,8 @@ theorem fcall_rl (hG : GraphRespects Gr) (f : Id) (tps : List Ty) (tenv : List T
 
 theorem fconstruct_rl (hG : GraphRespects Gr) (c : Id) (tps : List Ty) (tys : List TypeBinding)
     (v1 v2 : List Binding) {vs ws : List Value} (hv : EVs vs ws) :
-    RL EV (fconstructA A1 Gr O P n (.Env tys v1) c tps vs)
-      (fconstructA A2 Gr O P n (.Env tys v2) c tps ws) := by
+    RL EV (fconstructA A1 Gr O P lvl n (.Env tys v1) c tps vs)
+      (fconstructA A2 Gr O P lvl n (.Env tys v2) c tps ws) := by
   unfold fconstructA
   cases P with
   | Program fs cs ss is eq _ =>
@@ -507,9 +507,9 @@ variable {A1 A2 : Asm} {Gr : Graph} {O : Oracle} {P : Program} {lvl : Int} {n : 
   (hG : GraphRespects Gr) (hA : AsmRespects A1 A2) (hX : ExtRespects O P)
   (hpred : 0 < n → ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
     (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
-    RL EV (fevalA A1 Gr O P (n - 1) (.Env tys v1) e) (fevalA A2 Gr O P (n - 1) (.Env tys v2) f) ∧
-    RL Eq (ftruthA A1 Gr O P (n - 1) (.Env tys v1) e)
-      (ftruthA A2 Gr O P (n - 1) (.Env tys v2) f))
+    RL EV (fevalA A1 Gr O P lvl (n - 1) (.Env tys v1) e) (fevalA A2 Gr O P lvl (n - 1) (.Env tys v2) f) ∧
+    RL Eq (ftruthA A1 Gr O P lvl (n - 1) (.Env tys v1) e)
+      (ftruthA A2 Gr O P lvl (n - 1) (.Env tys v2) f))
 include hR hG hA hX hpred
 
 set_option hygiene false in
@@ -629,14 +629,14 @@ set_option maxHeartbeats 8000000 in
 fail alike, given that they do with the fuel `n - 1`. -/
 theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
     (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
-    RL EV (fevalA A1 Gr O P n (.Env tys v1) e) (fevalA A2 Gr O P n (.Env tys v2) f) ∧
-    RL Eq (ftruthA A1 Gr O P n (.Env tys v1) e) (ftruthA A2 Gr O P n (.Env tys v2) f) := by
+    RL EV (fevalA A1 Gr O P lvl n (.Env tys v1) e) (fevalA A2 Gr O P lvl n (.Env tys v2) f) ∧
+    RL Eq (ftruthA A1 Gr O P lvl n (.Env tys v1) e) (ftruthA A2 Gr O P lvl n (.Env tys v2) f) := by
   have hpredE := fun h e f rho v1 v2 tys hm => (hpred h e f rho v1 v2 tys hm).1
   have hpredT := fun h e f rho v1 v2 tys hm => (hpred h e f rho v1 v2 tys hm).2
   suffices h : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ (f : Expr) (rho : List IdPair)
       (v1 v2 : List Binding) (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
-      RL EV (fevalA A1 Gr O P n (.Env tys v1) e) (fevalA A2 Gr O P n (.Env tys v2) f) ∧
-      RL Eq (ftruthA A1 Gr O P n (.Env tys v1) e) (ftruthA A2 Gr O P n (.Env tys v2) f) from
+      RL EV (fevalA A1 Gr O P lvl n (.Env tys v1) e) (fevalA A2 Gr O P lvl n (.Env tys v2) f) ∧
+      RL Eq (ftruthA A1 Gr O P lvl n (.Env tys v1) e) (ftruthA A2 Gr O P lvl n (.Env tys v2) f) from
     fun e => h _ e (Nat.lt_succ_self _)
   intro s
   induction s with
@@ -645,8 +645,8 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
     intro e hs f rho v1 v2 tys h
     have ihT := fun e hs f rho v1 v2 tys hm => (ih e hs f rho v1 v2 tys hm).2
     replace ih := fun e hs f rho v1 v2 tys hm => (ih e hs f rho v1 v2 tys hm).1
-    have hE : RL EV (fevalA A1 Gr O P n (.Env tys v1) e)
-        (fevalA A2 Gr O P n (.Env tys v2) f) := by
+    have hE : RL EV (fevalA A1 Gr O P lvl n (.Env tys v1) e)
+        (fevalA A2 Gr O P lvl n (.Env tys v2) f) := by
       cases e <;> (try simp at hs) <;> unfold pair_expr at h
       case Variable x =>
         feqv_pre
@@ -932,8 +932,8 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
         rl_step' (ih l (by omega) l' _ _ _ _ h.1) with a a' ha
         rcases ih r (by omega) r' _ _ _ _ h.2 with h0 | hS
         · rw [h0]; exact Or.inl rfl
-        cases hr : fevalA A1 Gr O P n (.Env tys v1) r <;>
-          cases hr' : fevalA A2 Gr O P n (.Env tys v2) r' <;>
+        cases hr : fevalA A1 Gr O P lvl n (.Env tys v1) r <;>
+          cases hr' : fevalA A2 Gr O P lvl n (.Env tys v2) r' <;>
           rw [hr, hr'] at hS <;> simp only [RR] at hS
         · rename_i v w
           apply eqv_elim _ _ hS
@@ -941,7 +941,7 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
           case set =>
             intro t u xs ys _ hxy
             dsimp only
-            by_cases hd : ExtMemDet O P xs a
+            by_cases hd : ExtMemDet O P lvl xs a
             · obtain ⟨hd', he⟩ := ext_mem_rl hX ha xs ys hxy hd
               rw [dif_pos hd, dif_pos hd', he]
               exact Or.inr rfl
@@ -955,8 +955,8 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
         rename_i l' r'
         rcases ih l (by omega) l' _ _ _ _ h.1 with h0 | hL
         · rw [h0]; exact Or.inl rfl
-        cases hl : fevalA A1 Gr O P n (.Env tys v1) l <;>
-          cases hl' : fevalA A2 Gr O P n (.Env tys v2) l' <;>
+        cases hl : fevalA A1 Gr O P lvl n (.Env tys v1) l <;>
+          cases hl' : fevalA A2 Gr O P lvl n (.Env tys v2) l' <;>
           rw [hl, hl'] at hL <;> simp only [RR] at hL
         · rename_i v w
           apply eqv_elim _ _ hL
@@ -966,8 +966,8 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
             dsimp only
             rcases ih r (by omega) r' _ _ _ _ h.2 with h0 | hS
             · rw [h0]; exact Or.inl rfl
-            cases hr : fevalA A1 Gr O P n (.Env tys v1) r <;>
-              cases hr' : fevalA A2 Gr O P n (.Env tys v2) r' <;>
+            cases hr : fevalA A1 Gr O P lvl n (.Env tys v1) r <;>
+              cases hr' : fevalA A2 Gr O P lvl n (.Env tys v2) r' <;>
               rw [hr, hr'] at hS <;> simp only [RR] at hS
             · rename_i v2 w2
               apply eqv_elim _ _ hS
@@ -975,7 +975,7 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
               case set =>
                 intro t2 u2 ys ys' _ hyy
                 dsimp only
-                by_cases hd : ExtSubDet O P xs ys
+                by_cases hd : ExtSubDet O P lvl xs ys
                 · obtain ⟨hd', he⟩ := ext_sub_rl hX hyy xs xs' hxx hd
                   rw [dif_pos hd, dif_pos hd', he]
                   exact Or.inr rfl
@@ -995,8 +995,8 @@ theorem feval_respects_k {A1 A2 : Asm} {Gr : Graph} {O : Oracle} {P : Program}
     (hR : O.Respects) (hG : GraphRespects Gr) (hA : AsmRespects A1 A2) (hX : ExtRespects O P) :
     ∀ (k : Nat) (n : Int), n.toNat ≤ k → ∀ (e f : Expr) (rho : List IdPair)
       (v1 v2 : List Binding) (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
-      RL EV (fevalA A1 Gr O P n (.Env tys v1) e) (fevalA A2 Gr O P n (.Env tys v2) f) ∧
-      RL Eq (ftruthA A1 Gr O P n (.Env tys v1) e) (ftruthA A2 Gr O P n (.Env tys v2) f)
+      RL EV (fevalA A1 Gr O P lvl n (.Env tys v1) e) (fevalA A2 Gr O P lvl n (.Env tys v2) f) ∧
+      RL Eq (ftruthA A1 Gr O P lvl n (.Env tys v1) e) (ftruthA A2 Gr O P lvl n (.Env tys v2) f)
   | 0, _, _ => feval_step hR hG hA hX fun h => absurd h (by omega)
   | k + 1, n, _ => feval_step hR hG hA hX fun _ => feval_respects_k hR hG hA hX k (n - 1) (by omega)
 
@@ -1005,7 +1005,7 @@ fuel. -/
 theorem fapply_respects {A1 A2 : Asm} {Gr : Graph} {O : Oracle} {P : Program}
     (hR : O.Respects) (hG : GraphRespects Gr) (hA : AsmRespects A1 A2) (hX : ExtRespects O P)
     (n : Int) {f g : Value} {vs ws : List Value} (hf : EV f g) (hv : EVs vs ws) :
-    RL EV (fapplyA A1 Gr O P n f vs) (fapplyA A2 Gr O P n g ws) :=
+    RL EV (fapplyA A1 Gr O P lvl n f vs) (fapplyA A2 Gr O P lvl n g ws) :=
   fapply_rl (fun _ e f rho v1 v2 tys hm =>
     (feval_respects_k hR hG hA hX _ (n - 1) (Nat.le_refl _) e f rho v1 v2 tys hm).1) hf hv
 
@@ -1034,7 +1034,7 @@ theorem params_ev {rho : List IdPair} {v1 v2 : List Binding} (tys : List TypeBin
 same of a quantifier that matches it. -/
 theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
     (hX : ExtRespects O P) (hT : TypesRespect O P) :
-    ∀ d : Depth, AsmRespects (asmD Gr O P d) (asmC Gr O P) := by
+    ∀ d : Depth, AsmRespects (asmD Gr O P lvl d) (asmC Gr O P lvl) := by
   intro d
   induction d with
   | zero => intro rho v1 v2 tys ps qs b c r _ hr; simp [asmD] at hr
@@ -1052,9 +1052,9 @@ theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
         (.params_have_types P lvl (capture (.Env tys v2) (.Forall qs (.BooleanLiteral true))) vs qs) :=
       fun vs => .inr (.step (.params_have_types (values_refl' vs) lvl hEM))
     -- the instances of the quantifiers at the same values
-    have hinst : ∀ vs m r', ftinstanceA (asmD Gr O P (g (capture (.Env tys v1) (.Forall ps b)) ps b vs))
+    have hinst : ∀ vs m r', ftinstanceA (asmD Gr O P lvl (g (capture (.Env tys v1) (.Forall ps b)) ps b vs))
         Gr O P m (capture (.Env tys v1) (.Forall ps b)) ps vs b = .Ok r' →
-        ftinstance Gr O P m (capture (.Env tys v2) (.Forall qs c)) qs vs c = .Ok r' := by
+        ftinstance Gr O P lvl m (capture (.Env tys v2) (.Forall qs c)) qs vs c = .Ok r' := by
       intro vs m r' hi
       have hEv := prop_ev tys hm
       simp only [capture] at hEv hi ⊢
@@ -1098,8 +1098,8 @@ theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
 
 /-- The truth of quantifiers says the same of matching quantifiers. -/
 theorem asmC_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
-    (hX : ExtRespects O P) (hT : TypesRespect O P) : AsmRespects (asmC Gr O P) (asmC Gr O P) :=
-  asmD_respects hO hR hG hX hT (dstar Gr O P)
+    (hX : ExtRespects O P) (hT : TypesRespect O P) : AsmRespects (asmC Gr O P lvl) (asmC Gr O P lvl) :=
+  asmD_respects hO hR hG hX hT (dstar Gr O P lvl)
 
 end
 
@@ -1119,17 +1119,17 @@ variable {Gr : Graph} {O : Oracle} {P : Program} {lvl : Int}
 /-- Equivalent closures applied with `fapply` to equivalent arguments have equivalent results, or
 the first is out of fuel. -/
 theorem fapply_ev (h : FRespects Gr O P) (n : Int) {f g : Value} {vs ws : List Value}
-    (hf : EV f g) (hv : EVs vs ws) : RL EV (fapply Gr O P n f vs) (fapply Gr O P n g ws) :=
+    (hf : EV f g) (hv : EVs vs ws) : RL EV (fapply Gr O P lvl n f vs) (fapply Gr O P lvl n g ws) :=
   fapply_respects h.oracle h.graph (asmC_respects h.sound h.oracle h.graph h.ext h.types) h.ext n
     hf hv
 
 /-- Closures of one class applied with `fapply` to values give results of one class, at the same
 fuel. -/
 theorem fapply_same (h : FRespects Gr O P) {f g : Value} (hfg : Inox.Classes.Same f g) :
-    (∀ n vs a, fapply Gr O P n f vs = .Ok a →
-      ∃ a', fapply Gr O P n g vs = .Ok a' ∧ Inox.Classes.Same a a') ∧
-    (∀ n vs a, fapply Gr O P n g vs = .Ok a →
-      ∃ a', fapply Gr O P n f vs = .Ok a' ∧ Inox.Classes.Same a a') := by
+    (∀ n vs a, fapply Gr O P lvl n f vs = .Ok a →
+      ∃ a', fapply Gr O P lvl n g vs = .Ok a' ∧ Inox.Classes.Same a a') ∧
+    (∀ n vs a, fapply Gr O P lvl n g vs = .Ok a →
+      ∃ a', fapply Gr O P lvl n f vs = .Ok a' ∧ Inox.Classes.Same a a') := by
   induction hfg with
   | step hab =>
     refine ⟨fun n vs r hr => ?_, fun n vs r hr => ?_⟩

@@ -245,7 +245,7 @@ variable {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Pro
 the values of `ρ`. -/
 theorem feval_pv (hO : O.Sound) {ρ : List (Id × Value)} {env : Env}
     (hρ : ∀ x w, ρ.lookup x = some w → lookup_var (env_vars env) x = .Ok w) :
-    ∀ (e : Expr) (v : Value), pv ρ e = some v → feval G O P n env e = .Ok v := by
+    ∀ (e : Expr) (v : Value), pv ρ e = some v → feval G O P lvl n env e = .Ok v := by
   intro e v h
   cases e <;> simp only [pv, reduceCtorEq] at h
   case Variable x => rw [fevalA]; exact hρ x v h
@@ -312,7 +312,7 @@ theorem fcall_assume (hO : O.Sound) {s : Sig} {c a : Expr}
     {m : Int} (hm : ¬ m ≤ 0) {bc : Bool} {va : Value} (tenv : List TypeBinding)
     (hc : pv ((s.params.map Prod.fst).zip vs) c = some (.BoolV bc))
     (ha : pv ((s.params.map Prod.fst).zip vs) a = some va) :
-    fcall G O P m s.name [] tenv vs = if bc then .Ok va else .Stuck := by
+    fcall G O P lvl m s.name [] tenv vs = if bc then .Ok va else .Stuck := by
   obtain ⟨bs, hbs⟩ := bind_all_ok (ids := s.params.map Prod.fst) (vs := vs) (by simpa using hlen)
   rw [fcall_body hB hm, hbs]
   simp only
@@ -326,7 +326,7 @@ theorem fcall_assume (hO : O.Sound) {s : Sig} {c a : Expr}
 theorem feval_list_pv (hO : O.Sound) {ρ : List (Id × Value)} {env : Env}
     (hρ : ∀ x w, ρ.lookup x = some w → lookup_var (env_vars env) x = .Ok w) :
     ∀ {args : List Expr} {vas : List Value},
-      List.Forall₂ (fun u v => pv ρ u = some v) args vas → feval_list G O P n env args = .Ok vas
+      List.Forall₂ (fun u v => pv ρ u = some v) args vas → feval_list G O P lvl n env args = .Ok vas
   | [], [], .nil => by rw [feval_listA]
   | u :: _, v :: _, .cons h hs => by
     rw [feval_listA, feval_pv hO hρ u v h, feval_list_pv hO hρ hs]
