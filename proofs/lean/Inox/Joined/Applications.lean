@@ -10,6 +10,7 @@ import Inox.Joined.Held
 import Inox.Joined.Mk
 import Inox.Joined.LamCodes
 import Inox.Joined.LamTy
+import Inox.Joined.PathTy
 import Inox.Joined.LamSame
 import Inox.Joined.LamSafe
 import Inox.Joined.LamExtEnv
@@ -7479,18 +7480,6 @@ theorem restOf_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {
     simp only [fevalA] at ha
     exact feval_and_all_true ha
 
-/-- What `piGuardCall` accepts: a call of a typing symbol on a variable that `hd` accepts. -/
-theorem piGuardCall_inv {hd : Id → Id → Bool} {e : Expr} (he : piGuardCall hd e = true) :
-    ∃ g tps y, e = .FunctionInvocation g tps [.Variable y] ∧ hd g y = true := by
-  cases e with
-  | FunctionInvocation g tps args =>
-    rcases args with _ | ⟨a, _ | ⟨b, l⟩⟩
-    · simp [piGuardCall] at he
-    · cases a <;> simp [piGuardCall] at he
-      exact ⟨g, tps, _, rfl, he⟩
-    · simp [piGuardCall] at he
-  | _ => simp [piGuardCall] at he
-
 /-- Where the conjuncts that `hd` accepts are `true`, the condition of an assumption is `true`
 where what `guardRest` leaves of it is. -/
 theorem guardRest_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
@@ -7539,6 +7528,74 @@ theorem guardStrip_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : In
         rw [fevalA_assume_of_true (by
           simp [feval_boolA, guardRest_true H hr (fun _ h => by cases h; exact ha')])]
         exact guardStrip_eval H k b v hb
+    · exact h
+
+/-- Where the conjuncts of `a` that `hd` accepts are `true`, the condition `a` of an assumption is
+`true` where what `guardRest` leaves of it is. -/
+theorem guardRest_true' {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
+    {hd : Expr → Bool} {a : Expr}
+    (H : ∀ e ∈ (condsOf a).filter hd, fevalA A G O P n env e = .Ok (.BoolV true))
+    {o : Option Expr} (h : guardRest hd a = o)
+    (ho : ∀ a', o = some a' → fevalA A G O P n env a' = .Ok (.BoolV true)) :
+    fevalA A G O P n env a = .Ok (.BoolV true) := by
+  unfold guardRest at h
+  split at h
+  · rename_i es
+    simp only [fevalA]
+    apply Inox.Lowered.feval_and_true
+    intro e he
+    by_cases hh : hd e = true
+    · exact H e (List.mem_filter.mpr ⟨by simpa [condsOf] using he, hh⟩)
+    · have hm : e ∈ es.filter (fun e => !hd e) := List.mem_filter.mpr ⟨he, by simpa using hh⟩
+      cases hr : restOf (es.filter fun e => !hd e) with
+      | none =>
+        have : es.filter (fun e => !hd e) = [] := by
+          revert hr; cases es.filter (fun e => !hd e) with
+          | nil => intro; rfl
+          | cons x l => cases l <;> simp [restOf]
+        rw [this] at hm; cases hm
+      | some a' => exact restOf_true hr (ho a' (h ▸ hr)) e hm
+  · next hna =>
+    split at h
+    · next hh => exact H _ (List.mem_filter.mpr ⟨self_mem_condsOf hna, hh⟩)
+    · exact ho _ h.symm
+
+/-- The conjuncts that `guardsOf` collects are accepted by `hd`. -/
+theorem guardsOf_hd {hd : Expr → Bool} : ∀ k q e, e ∈ guardsOf hd k q → hd e = true
+  | 0, _, _, h => by simp [guardsOf] at h
+  | k + 1, q, e, h => by
+    unfold guardsOf at h
+    split at h
+    · rcases List.mem_append.mp h with h | h
+      · exact (List.mem_filter.mp h).2
+      · exact guardsOf_hd k _ e h
+    · cases h
+
+/-- Where the conjuncts that `guardStrip` removes are `true`, an expression evaluates as what
+`guardStrip` leaves of it. -/
+theorem guardStrip_eval' {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
+    {hd : Expr → Bool} :
+    ∀ k q v, (∀ e ∈ guardsOf hd k q, fevalA A G O P n env e = .Ok (.BoolV true)) →
+      fevalA A G O P n env (guardStrip hd k q) = .Ok v → fevalA A G O P n env q = .Ok v
+  | 0, q, v, _, h => by simpa [guardStrip] using h
+  | k + 1, q, v, H, h => by
+    unfold guardStrip at h
+    split at h
+    · rename_i a b
+      have H1 : ∀ e ∈ (condsOf a).filter hd, fevalA A G O P n env e = .Ok (.BoolV true) :=
+        fun e he => H e (by simp only [guardsOf]; exact List.mem_append_left _ he)
+      have H2 : ∀ e ∈ guardsOf hd k b, fevalA A G O P n env e = .Ok (.BoolV true) :=
+        fun e he => H e (by simp only [guardsOf]; exact List.mem_append_right _ he)
+      split at h
+      · next hr =>
+        rw [fevalA_assume_of_true (by
+          simp [feval_boolA, guardRest_true' H1 hr (fun _ h => by cases h)])]
+        exact guardStrip_eval' k b v H2 h
+      · next a' hr =>
+        obtain ⟨ha', hb⟩ := fevalA_assume_inv h
+        rw [fevalA_assume_of_true (by
+          simp [feval_boolA, guardRest_true' H1 hr (fun _ h => by cases h; exact ha')])]
+        exact guardStrip_eval' k b v H2 hb
     · exact h
 
 /-- The values of the variables, of the types that `f` gives them from their names and types, by
@@ -10005,14 +10062,26 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     · -- a lowered conjunct that the typing of a function variable of the input guards: the input
       -- gives the variable a value of the closed type of the typing symbol, whose code is the
       -- value of the variable of the query
-      have hHead : ∀ m : Int, ¬m ≤ 0 → ∀ e, piGuardCall (piGuardHead R r L) e = true →
+      have hV : ∀ x T0, R.vars.lookup x = some T0 → closedIn 100 [] (R.tyOf x T0) = true →
+          ∃ v, lookup_var bs x = .Ok v ∧ O.has_type R.program (.Env [] []) v (R.tyOf x T0) = true := by
+        intro x T0 hx hc
+        obtain ⟨v1, hv1, hvT⟩ := bind_lookup_typedF R.tyOf R.vars vs bs hbs hvsC x T0 hx
+        refine ⟨v1, hv1, ?_⟩
+        rcases hvT with ⟨-, hT, -⟩ | ⟨hT, -⟩
+        · exact hT
+        · simpa [tyEnv, hc] using hT
+      have hHead1 : ∀ e, piGuardCall1 (piGuardHead R r L) (piPathHead R L) e = true →
+          ∃ N : Int, ∀ m, N ≤ m →
           feval (appGraph cd O R L (codes cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') e =
             .Ok (.BoolV true) := by
-        intro m hn e he
-        have hh := piGuardCall_inv he
+        intro e he
+        have hh := piGuardCall1_inv he
         clear he
-        obtain ⟨gs, tps, y, rfl, he⟩ := hh
-        · unfold piGuardHead at he
+        obtain ⟨gs, tps, s, rfl, hA⟩ := hh
+        rcases piGuardArg_inv hA with ⟨y, rfl, he⟩ | he
+        · refine ⟨1, fun m hm => ?_⟩
+          have hn : ¬m ≤ 0 := by omega
+          unfold piGuardHead at he
           split at he
           · next t0 k T x hf hpre =>
               split at he
@@ -10051,10 +10120,64 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
                 rw [feval_graph_call_var hG hn (by simpa [env_vars] using hly), hgy, hgt]
               · cases he
           · cases he
+        · -- the argument is the lowering of an expression of the input that selects components of
+          -- a variable of the input, of the closed type of the typing symbol
+          unfold piPathHead at he
+          split at he
+          · next t0 k T hf =>
+            simp only [Bool.and_eq_true] at he
+            obtain ⟨hcl, hex⟩ := he
+            obtain ⟨⟨x, T0⟩, -, hx⟩ := List.any_eq_true.mp hex
+            obtain ⟨p, -, hp⟩ := List.any_eq_true.mp hx
+            simp only [Bool.and_eq_true] at hp
+            obtain ⟨hpT, hlow⟩ := hp
+            cases hpt : pathTy R 4 p with
+            | none => simp [hpt] at hpT
+            | some T' =>
+              simp only [hpt, Option.any_some] at hpT
+              cases Inox.Lowered.tyEq_eq _ _ _ hpT
+              obtain ⟨-, v, hev, hvT⟩ := pathTy_eval hO hTW hV 4 p T hpt
+              obtain ⟨-, v', hvk, B', -, hev'⟩ := lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT hLam
+                hLamC hInl hRef hMerge hBase hNT rfl (1 : Int).toNat ((lowers_sound _ 1000).1 _ _ _ _ hlow)
+                _ _ _ hEnv (.inl rfl) 1 (Int.self_le_toNat 1) _ (hev _ _ 1)
+              have hfnd := List.mem_of_find?_eq_some hf
+              have he0 : t0 = gs := by simpa using List.find?_some hf
+              subst he0
+              obtain ⟨-, hT1, hυc, hmc, hcs0, hfp0, hlm0, hlc0, -, -⟩ := tysCheck_spec (htys _ hfnd)
+              have hG := typing_graph (cd := cd) (O := O) (C := codes cd) (D := dataOf r) hf hT1 hυc
+                hmc hcs0 hfp0 hlm0 hlc0
+              have hgt := typingGS_of (D := dataOf r) (O := O) (Ps := R.program) (K := (L.sig R).ctors)
+                (C := codes cd) (env := .Env [] []) (k := k) (T := T)
+                ⟨hvT, vk_of_vr (tysCheck_plain (htys _ hfnd)) (vr_of_vk rfl hvk)⟩
+              refine ⟨max 1 B', fun m hm => ?_⟩
+              have h1m : 1 ≤ m := le_trans (le_max_left _ _) hm
+              have hn : ¬m ≤ 0 := by omega
+              have hs := hσ s m v' h1m (hev' m hm)
+              rw [feval_graph_call_arg hG hn hs, hgt]
+          · cases he
+      have hHead : ∀ e, piGuardCall (piGuardHead R r L) (piPathHead R L) e = true →
+          ∃ N : Int, ∀ m, N ≤ m →
+          feval (appGraph cd O R L (codes cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') e =
+            .Ok (.BoolV true) := by
+        intro e he
+        unfold piGuardCall at he
+        rcases Bool.or_eq_true_iff.mp he with he | he
+        · exact hHead1 e he
+        · cases ht : iteTrue e with
+          | none => simp [ht] at he
+          | some t =>
+            simp only [ht, Option.any_some] at he
+            obtain ⟨e2, rfl⟩ := iteTrue_inv ht
+            obtain ⟨N, hN⟩ := hHead1 t he
+            exact ⟨N, fun m hm => by rw [fevalA_ite_true]; exact hN m hm⟩
       obtain ⟨k, -, hpg⟩ := List.any_eq_true.mp hpg
       obtain ⟨N, hN⟩ := hLowOk _ hpg
-      exact ⟨max N 1, guardStrip_eval (hHead (max N 1) (by omega)) k q' _
-        (hN _ (le_max_left _ _))⟩
+      obtain ⟨N', hN'⟩ := ev_all (Q := fun m e => feval (appGraph cd O R L (codes cd) (dataOf r)) O
+          (linkProgram R r L0) m (Env.Env [] bs') e = .Ok (.BoolV true)) _
+        (fun e he => hHead e (guardsOf_hd _ _ _ he))
+      exact ⟨max (max N N') 1, guardStrip_eval' k q' _
+        (hN' _ (le_trans (le_max_right N N') (le_max_left _ _)))
+        (hN _ (le_trans (le_max_left N N') (le_max_left _ _)))⟩
     pick_goal 3
     · -- a definition of whether two function values differ, at arguments where they do
       simp only [Bool.and_eq_true] at hwit
@@ -10743,9 +10866,10 @@ theorem piGuardOk_interps (R : InputRead) (is : List Interpretation) (r : TermSt
   have h1 : piGuardHead { R with interps := is } r L = piGuardHead R r L := rfl
   have h2 : lowerOk { R with interps := is } L (lowM { R with interps := is } r L) =
       lowerOk R L (lowM R r L) := rfl
+  have h3 : piPathHead { R with interps := is } L = piPathHead R L := rfl
   intro q
   unfold piGuardOk
-  rw [h1, h2]
+  rw [h1, h2, h3]
 
 theorem linkCheckAt_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
     (L : Link) : linkCheckAt { R with interps := is } r L = linkCheckAt R r L := by

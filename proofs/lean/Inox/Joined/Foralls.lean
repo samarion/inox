@@ -3502,6 +3502,79 @@ fields matched with them, and the graphs. -/
               (ψf ++ [(f, g)], wf ++ [(g, T)])
         | _ => (ψf, wf)) acc) ([], [])
 
+/-- The sort of a constructor. -/
+def pathCtorSort : Constructor → Id
+  | .Constructor _ d _ => d
+
+/-- The fields of a constructor. -/
+def pathCtorFields : Constructor → List Param
+  | .Constructor _ _ fs => fs
+
+/-- The type of the field `s` of the values of the sort `d` of the constructors `cs`: the type of
+the field of its first constructor, where each of its constructors has the field at that type. -/
+def pathSelTy (cs : List Constructor) (d s : Id) : Option Ty :=
+  match cs.find? (fun k => pathCtorSort k == d) with
+  | some k =>
+    match fieldTy (pathCtorFields k) s with
+    | some T =>
+      if cs.all (fun k => pathCtorSort k != d || (fieldTy (pathCtorFields k) s).any (Inox.Lowered.tyEq 1000 · T)) then
+        some T
+      else none
+    | none => none
+  | none => none
+
+/-- `T` where it is closed. -/
+def pathClosedTy (T : Ty) : Option Ty := if closedIn 100 [] T then some T else none
+
+/-- The type of an expression `e` of the input that selects components of a variable of the input,
+of tuples and of values of datatypes without type arguments, where it and the types of the
+expressions that it selects in are closed, in at most `n` steps. -/
+def pathTy (R : InputRead) : Nat → Expr → Option Ty
+  | 0, _ => none
+  | n + 1, e => match e with
+    | .Variable x => (R.vars.lookup x).bind fun T0 => pathClosedTy (R.tyOf x T0)
+    | .TupleSelect a i => match pathTy R n a with
+      | some (.TupleType ts) => if 1 ≤ i then (ts[(i - 1).toNat]?).bind pathClosedTy else none
+      | _ => none
+    | .ADTSelector a s => match pathTy R n a with
+      | some (.ADTType d []) => (pathSelTy R.ctors d s).bind pathClosedTy
+      | _ => none
+    | _ => none
+
+/-- The expressions that select components of `e`, of the type `T`, at most `n` deep. -/
+def pathsOfVar (R : InputRead) : Nat → Expr → Ty → List Expr
+  | 0, e, _ => [e]
+  | n + 1, e, T => e :: match T with
+    | .TupleType ts => (ts.zipIdx 1).flatMap fun (t, i) => pathsOfVar R n (.TupleSelect e i) t
+    | .ADTType d [] => match R.ctors.find? (fun k => pathCtorSort k == d) with
+      | some k => (pathCtorFields k).flatMap fun | .Param f t => pathsOfVar R n (.ADTSelector e f) t
+      | none => []
+    | _ => []
+
+/-- The call `g s` of a typing symbol `g` of a closed type `T`, where `s` is the lowering of an
+expression of the input of the type `T` that selects components of a variable of the input
+(`pathTy`): the input gives it a value of the type `T`, so that the call holds at its lowering. -/
+def piPathHead (R : InputRead) (L : Link) (g : Id) (s : Expr) : Bool :=
+  match L.tys.find? (·.1 == g) with
+  | some (_, k, T) => closedIn 100 [] T &&
+    R.vars.any fun (x, T0) => (pathsOfVar R 3 (.Variable x) (R.tyOf x T0)).any fun p =>
+      (pathTy R 4 p).any (Inox.Lowered.tyEq 1000 · T) &&
+        Inox.Lowered.lowersCheck (L.sig R) 1000 (L.ctx R) p (lamSub L s) .any
+  | none => false
+
+/-- The branch `t` of a conditional on `true`. -/
+def iteTrue : Expr → Option Expr
+  | .IfExpr (.BooleanLiteral true) t _ => some t
+  | _ => none
+
+/-- The closed type of an expression of the input that selects components of a variable of the
+input (`pathTy`) whose lowering is `s`. -/
+def piPathTy (R : InputRead) (L : Link) (s : Expr) : Option Ty :=
+  R.vars.findSome? fun (x, T0) => (pathsOfVar R 3 (.Variable x) (R.tyOf x T0)).findSome? fun p =>
+    (pathTy R 4 p).bind fun T =>
+      if Inox.Lowered.lowersCheck (L.sig R) 1000 (L.ctx R) p (lamSub L s) .any then some T
+      else none
+
 /-- The link that the checks are of: that of the certificate's lowering witness where it has
 one, and the one that `pairs` finds otherwise, with the witnesses of the parameters of quantifiers
 that the certificate gives (`readWitnesses`) in place of those that `pairs` finds. Any link will do for the theorem
@@ -3681,7 +3754,9 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
       let call : Expr → Option Ty := fun
         | .FunctionInvocation g' _ [.Variable y] =>
           if g' == g then (L.pre y).bind fun x => (R.vars.lookup x).map (R.tyOf x) else none
+        | .FunctionInvocation g' _ [s] => if g' == g then piPathTy R L s else none
         | _ => none
+      let call : Expr → Option Ty := fun e => call e <|> (iteTrue e).bind call
       (match a with
         | .And es => es.findSome? call
         | a => call a) <|> guardTy g n c
@@ -4126,10 +4201,22 @@ def piGuardHead (R : InputRead) (r : TermSteps) (L : Link) (g y : Id) : Bool :=
     | none => false
   | _, _ => false
 
-/-- The call `g y` of a typing symbol whose argument is a variable, where `hd g y` holds. -/
-def piGuardCall (hd : Id → Id → Bool) : Expr → Bool
-  | .FunctionInvocation g _ [.Variable y] => hd g y
+/-- The argument `s` of a call of the typing symbol `g` that `hd` accepts, where it is a variable,
+or that `hp` accepts. -/
+def piGuardArg (hd : Id → Id → Bool) (hp : Id → Expr → Bool) (g : Id) (s : Expr) : Bool :=
+  (match s with
+    | .Variable y => hd g y
+    | _ => false) || hp g s
+
+/-- The call `g s` of a typing symbol whose argument `piGuardArg` accepts. -/
+def piGuardCall1 (hd : Id → Id → Bool) (hp : Id → Expr → Bool) : Expr → Bool
+  | .FunctionInvocation g _ [s] => piGuardArg hd hp g s
   | _ => false
+
+/-- The call of a typing symbol that `piGuardCall1` accepts, alone or as the branch of a
+conditional on `true`. -/
+def piGuardCall (hd : Id → Id → Bool) (hp : Id → Expr → Bool) (e : Expr) : Bool :=
+  piGuardCall1 hd hp e || (iteTrue e).any (piGuardCall1 hd hp)
 
 /-- The conjunction of the expressions `es`: `none` where there are none, the expression where
 there is one. -/
@@ -4157,12 +4244,13 @@ def guardStrip (hd : Expr → Bool) : Nat → Expr → Expr
 /-- An expression `q` of the query, whose conditions of its assumptions, without the calls of the
 typing symbols of function variables of the input that hold (`hd`), down to some depth, are the
 conjunct that the constraints of the input are lowered to (`lo`). -/
-def piGuardWith (hd : Id → Id → Bool) (lo : Expr → Bool) (q : Expr) : Bool :=
-  (List.range 101).any fun k => lo (guardStrip (piGuardCall hd) k q)
+def piGuardWith (hd : Id → Id → Bool) (hp : Id → Expr → Bool) (lo : Expr → Bool) (q : Expr) :
+    Bool :=
+  (List.range 101).any fun k => lo (guardStrip (piGuardCall hd hp) k q)
 
 @[inherit_doc piGuardWith]
 def piGuardOk (R : InputRead) (r : TermSteps) (L : Link) (q : Expr) : Bool :=
-  piGuardWith (piGuardHead R r L) (lowerOk R L (lowM R r L)) q
+  piGuardWith (piGuardHead R r L) (piPathHead R L) (lowerOk R L (lowM R r L)) q
 
 /-- The ways an expression `q'` of the query may come from the input that `linkCheckAt` accepts:
 the conjunct that the constraints are lowered to (`lowerOk`), a literal of the solver (`litOk`),
