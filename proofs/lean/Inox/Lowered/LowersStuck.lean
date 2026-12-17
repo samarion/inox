@@ -41,21 +41,19 @@ theorem not_lowers_stuck {A : Asm} {C : Codes} {Cd : Id → Value → Prop} (x :
 bit-vectors at its head and at the head of its branches, since the rules that strip those views
 (`Lowers.toUnsigned`, `Lowers.eqSigned`, `Lowers.sbvOf`) need the bits to get stuck. -/
 def peel : Expr → Expr
-  | .BVUnsignedToSigned a => a
+  | .BVUnsignedToSigned a => peel a
   | .IfExpr c a b => .IfExpr c (peel a) (peel b)
   | e => e
 
-/-- `peel`, except of expressions of the bits of signed bit-vectors (`.sbv`), which are bits. -/
-def peelK : LK → Expr → Expr
-  | .sbv _, e => e
-  | _, e => peel e
+/-- `peel`, at any kind. -/
+def peelK (_ : LK) (e : Expr) : Expr := peel e
 
 theorem peel_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
     {e : Expr} (h : fevalA A G O P fuel env (peel e) = .Stuck) : fevalA A G O P fuel env e = .Stuck := by
   cases e with
   | BVUnsignedToSigned a =>
     simp only [peel] at h
-    rw [fevalA, h]
+    rw [fevalA, peel_stuck h]
   | IfExpr c a b =>
     simp only [peel] at h
     rw [fevalA] at h ⊢
@@ -71,8 +69,7 @@ theorem peel_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int}
 
 theorem peelK_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
     {k : LK} {e : Expr} (h : fevalA A G O P fuel env (peelK k e) = .Stuck) :
-    fevalA A G O P fuel env e = .Stuck := by
-  cases k <;> first | exact h | exact peel_stuck h
+    fevalA A G O P fuel env e = .Stuck := peel_stuck h
 
 theorem has_isPrim_opK {S : LSig} {Θ : List (Id × Ty)} (hSP : S.isPartial = true)
     {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {v : Value}
@@ -123,7 +120,7 @@ theorem bool_same {A : Asm} {G : Graph} {O : Oracle} {Ps P : Program} {K : Id �
 
 theorem peelK_plain {k : LK} {e : Expr} (h1 : ∀ a, e ≠ .BVUnsignedToSigned a)
     (h2 : ∀ c a b, e ≠ .IfExpr c a b) : peelK k e = e := by
-  cases k <;> simp only [peelK] <;> cases e <;> first | rfl | exact absurd rfl (h1 _) | exact absurd rfl (h2 _ _ _)
+  simp only [peelK]; cases e <;> first | rfl | exact absurd rfl (h1 _) | exact absurd rfl (h2 _ _ _)
 
 theorem peelK_ite {k : LK} {c a b : Expr} :
     peelK k (.IfExpr c a b) = .IfExpr c (peelK k a) (peelK k b) := by
@@ -182,8 +179,7 @@ theorem bool_of_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : I
     {e : Expr} (h : fevalA A G O P fuel env e = .Stuck) : feval_boolA A G O P fuel env e = .Stuck := by
   rw [feval_boolA, h]
 
-theorem peelK_sub {k k' : LK} (h : Sub k k' = true) (e : Expr) : peelK k' e = peelK k e := by
-  cases k <;> cases k' <;> simp [Sub] at h <;> rfl
+theorem peelK_sub {k k' : LK} (_ : Sub k k' = true) (e : Expr) : peelK k' e = peelK k e := rfl
 
 /-- A lowered expression gets stuck where the expression does, with enough fuel, under partial
 functions: the instances that the quantifiers of the input skip are skipped by the lowered ones
