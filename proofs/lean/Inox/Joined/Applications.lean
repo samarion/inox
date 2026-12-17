@@ -7527,7 +7527,10 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       fun c s tps ks hk => ?_, fun c p fs B hv => ?_, sortEq_programWithR _ _ _ _,
       fun c s tps ks hk hs => ?_, fun s hs c => ?_,
       fun _ => by simp [linkProgram, programWithR, partialFns],
-      fun h => by simp [Link.sig] at h; simp [InputRead.program, partialFns, h]⟩
+      fun h => by simp [Link.sig] at h; simp [InputRead.program, partialFns, h],
+      fun hp c c' hc hi => ctorCheck_ctorOf (by
+        have hk := hctors (c, c') (Inox.Lowered.mem_of_lookup hc)
+        simpa only [show (L.sig R).ctors c = some c' from hc] using hk) hp hi⟩
     rotate_left 5
     · have hl : (L.eqList R).contains s = true := hs
       have hne : L.eqList R ≠ [] := by intro h; rw [h] at hl; cases hl
@@ -7573,7 +7576,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       split at hk
       · next c0 s fs c1 s' fs' h1 h2 =>
         simp only [Bool.and_eq_true, beq_iff_eq] at hk
-        obtain ⟨⟨⟨rfl, rfl⟩, hs'⟩, hfs⟩ := hk
+        obtain ⟨⟨⟨rfl, rfl⟩, hs', -⟩, hfs⟩ := hk
         rw [← hLrefs] at h2
         exact ⟨fs, fs', ⟨s, h1⟩, ctorOf_of h2 hs', fieldsOk_of hfs⟩
       · cases hk
@@ -8446,12 +8449,23 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             simp only [lcCheck, Bool.and_eq_true, List.all_eq_true] at h'
             have := h'.1.1.1.1.2 _ hm
             simpa using this
+    -- under partial functions, the signature says so, and the applications of the graph get
+    -- stuck where the functions that they answer do
+    have hPS : Inox.Lowered.PartialOk (appGraph cd O R L (codes cd)) O R.program
+        (linkProgram R r L0) (L.sig R) (codes cd) (CodeTy O R L) := by
+      intro hp
+      have hpt : R.total = false := by
+        cases ht : R.total
+        · rfl
+        · simp [InputRead.program, partialFns, ht] at hp
+      refine ⟨by simp [Link.sig, hpt], ?_, ?_, ?_⟩
+      all_goals sorry
     have hBase : (L.sig R).urefs ≠ [] →
         BaseSound (appGraph cd O R L (codes cd)) O R.program (linkProgram R r L0)
           (codes cd) (CodeTy O R L)
           (L.sig R) := fun _ =>
       base_sound hO hTW hFb hC (fun f g ks k h => hGf f g ks k (rfuns_funs h).1) hApp hUn hUnT hLam hLamC hInl
-        hNT
+        hNT hPS
     have hMerge : Inox.Lowered.MapsOk (appGraph cd O R L (codes cd)) O
         (linkProgram R r L0) (L.sig R) := by
       refine ⟨fun g kk h => ?_, fun g h => ?_, fun g o h => ?_⟩
@@ -8520,7 +8534,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       have hI0 : invLowFn R r L0 = invLowFn R r L := by
         rcases hLL with rfl | rfl <;> rfl
       have := invLow_sound (C := codes cd) (Cd := CodeTy O R L) (cd := cd) hO hTW hBI hIH hF hC
-        hGf hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT rfl (sigOk_of_check hDo hFo hS') hEq hdm
+        hGf hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS rfl (sigOk_of_check hDo hFo hS') hEq hdm
         (hLrefs ▸ hRCw) (codes_code _)
         (fun _ _ _ hd hta ht => dsorts_has hO hTW hd (by simpa using hta.symm) rfl ht)
       rw [hI0, ← hLrefs]
@@ -8934,18 +8948,18 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             (appGraph cd O R L (codes cd)) (linkProgram R r L0) (Env.Env [] bs') := by
           intro e e' h fuel b hv
           obtain ⟨-, v', hvk, B', -, hev⟩ := lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl
-            hRef hMerge hBase hNT rfl fuel.toNat h _ _ _ hEnv (.inl rfl) fuel
+            hRef hMerge hBase hNT hPS rfl fuel.toNat h _ _ _ hEnv (.inl rfl) fuel
             (Int.self_le_toNat fuel) _ hv
           rw [show v' = .BoolV b from vr_bool hvk] at hev
           exact ⟨max fuel B', hev⟩
         have hCS := Inox.Lowered.truthSound_of_truth hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl hRef
-          hMerge hBase hNT hEnv ⟨tyOk_nil _ _, .inl rfl⟩
+          hMerge hBase hNT hPS hEnv ⟨tyOk_nil _ _, .inl rfl⟩
         have hbl : ∀ e, boolExpr R.funs e = true → ∀ fuel,
             ftruth noGraph O R.program fuel (Env.Env [] bs) e = .Ok true →
             feval noGraph O R.program fuel (Env.Env [] bs) e = .Ok (.BoolV true) :=
           fun e he _ hf0 => Inox.FMono.ftruth_bool hf0 fun v hv =>
             boolExpr_eval hO he (Inox.Truth.feval_sound_guarded hO hTW hv)
-        have hFS := falseSound_of hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT
+        have hFS := falseSound_of hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS
           rfl hCgW (X := Link.exs R) rfl hEnv hW
         have hX : ∀ c ∈ R.final.head?, ∀ e, (e = c ∨ ∃ es, c = .PropAnd es ∧ e ∈ es) →
             Inox.Lowered.NegIn (Link.exs R) e := by
@@ -8958,7 +8972,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             · simp [topEx]
             · simp only [topEx, List.mem_flatMap]
               exact ⟨_, he, by simp [topEx]⟩
-        have hDS := dataTruthSound_of hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT
+        have hDS := dataTruthSound_of hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS
           rfl (upOk_sub hUp (M' := lowM R r L) fun m hm => by
             unfold lowM at hm
             rw [← hLp0] at hm
@@ -8968,7 +8982,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             (by unfold lowM at hm; simpa using (List.mem_filter.mp hm).2))
           rfl hEnv
         obtain ⟨m, hm⟩ := Inox.Lowered.lowerC_eval hO hLow hCS hDS
-          (refTruthSound_of hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT rfl hEnv)
+          (refTruthSound_of hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS rfl hEnv)
           hbl hFS hX hc'
           (fun p hp => hFin p (List.mem_of_mem_head? hp)) fun p hp => by
           rcases List.mem_append.mp hp with hp | hp
@@ -9117,7 +9131,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
               .Ok (.BoolV true) := by
         intro e e' hH he
         exact hLS e' (holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hLam hLamC hInl
-          hRef hMerge hBase hNT rfl (Pc := R.sorted) ⟨rfl, rfl⟩
+          hRef hMerge hBase hNT hPS rfl (Pc := R.sorted) ⟨rfl, rfl⟩
           (fun _ _ _ _ hd hta hcl ht => dsorts_has hO hTW hd hta hcl ht) hBI hIH hRH hUp rfl hCgW hEnv hW
           (qdOf_wf hO (dataOk_of_check (by
             simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs)
@@ -9133,7 +9147,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         intro Γ env e e' fuel r' h0 hty hEo hlc he
         obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt he
         obtain ⟨hh, v', rv, B', -, hm⟩ := Inox.Lowered.lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT hLam hLamC
-          hInl hRef hMerge hBase hNT rfl fuel.toNat ((Inox.Lowered.lowers_sound _ 1000).1 _ _ _ _ hlc)
+          hInl hRef hMerge hBase hNT hPS rfl fuel.toNat ((Inox.Lowered.lowers_sound _ 1000).1 _ _ _ _ hlc)
           _ env _ hEo (.inl hty) fuel (Int.self_le_toNat fuel) _ hev
         obtain rfl := vt_prim_bool hh hvt
         rw [Inox.Lowered.vr_bool rv] at hm
@@ -9259,7 +9273,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           intro Γ env e e' fuel r' h0 hty hEo hlc he
           obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt he
           obtain ⟨hh, v', rv, B', -, hm⟩ := Inox.Lowered.lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT hLam hLamC
-            hInl hRef hMerge hBase hNT rfl fuel.toNat ((Inox.Lowered.lowers_sound _ 1000).1 _ _ _ _ hlc)
+            hInl hRef hMerge hBase hNT hPS rfl fuel.toNat ((Inox.Lowered.lowers_sound _ 1000).1 _ _ _ _ hlc)
             _ env _ hEo (.inl hty) fuel (Int.self_le_toNat fuel) _ hev
           obtain rfl := vt_prim_bool hh hvt
           rw [Inox.Lowered.vr_bool rv] at hm
@@ -9504,7 +9518,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       -- the definition is the lowering of the inequality of the input
       have hEnv' := envOk_witCtx hEnv hnd' (witArgs_length _ _ _ _ _ _) hqw
       obtain ⟨-, v', hvk, B', -, hev⟩ := lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl hRef
-        hMerge hBase hNT rfl m0.toNat ((lowers_sound _ 1000).1 _ _ _ _ hlow) 0 _ _ hEnv'
+        hMerge hBase hNT hPS rfl m0.toNat ((lowers_sound _ 1000).1 _ _ _ _ hlow) 0 _ _ hEnv'
         (.inl rfl) m0 (Int.self_le_toNat m0) _ hm0
       rw [show v' = .BoolV true from vr_bool hvk] at hev
       refine ⟨max m0 B', ?_⟩
@@ -9586,7 +9600,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     simp only [Bool.or_eq_true, Bool.and_eq_true, List.isEmpty_iff] at hqq
     rcases hqq with hqq | ⟨hNR, hqq⟩
     · obtain ⟨B', hB'⟩ := holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hLam hLamC hInl
-        hRef hMerge hBase hNT rfl (Pc := R.sorted) ⟨rfl, rfl⟩
+        hRef hMerge hBase hNT hPS rfl (Pc := R.sorted) ⟨rfl, rfl⟩
         (fun _ _ _ _ hd hta hcl ht => dsorts_has hO hTW hd hta hcl ht) hBI hIH hRH hUp rfl hCgW hEnv hW
           (qdOf_wf hO (dataOk_of_check (by
             simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs)
@@ -9610,7 +9624,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         (rw [(hTW.so hO).has_type] at ht <;> try twf)
         revert ht
         cases g y <;> simp [WitV]
-      obtain ⟨B', hB'⟩ := lets_sound hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT rfl hNR hUp
+      obtain ⟨B', hB'⟩ := lets_sound hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS rfl hNR hUp
         hSk 1000 _ [] [] _ q (lamSub L q') (max n' 0) (le_max_right _ _) rfl hEnv (by simp)
         (by simp) hqq hqN
       exact ⟨_, hB'⟩

@@ -1075,6 +1075,7 @@ def mergeEkMatch (τ τs : List (Id × Id)) : Ty → EK → Bool
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
   total := R.total
+  isPartial := !R.total
   eqSorts s := (L.eqList R).contains s
   funs f := match L.φ.lookup f, R.sigs.lookup f with
     | some g, some (ks, k) => some (g, L.instKinds R f ks k)
