@@ -1490,7 +1490,7 @@ theorem lower_eval_intended_dom {O : Oracle} {Ps P : Program} {S : LSig} {Tg : I
     (hMerge : MapsOk (intendedGraph O Ps S Tg env0 baseG) O P S)
     (hBase : S.urefs ≠ [] → BaseSound (intendedGraph O Ps S Tg env0 baseG) O Ps P classCodes
       (TypedCd O Ps env0 Tg) S)
-    (hNT : NoTP S Ps)
+    (hNT : NoTP S Ps) (hPS : PartialOk G O Ps P S C Cd)
     (hS0 : S.tenv = [])
     {lc : List Param → Expr → Option Id} (n : Nat) {m : Nat} {Γ : Id → Option (Expr × LK)}
     {e e' : Expr} {k : LK} (hl : lower S lc n Γ e = some (e', k))
@@ -1518,7 +1518,7 @@ theorem lower_eval_intended_dom {O : Oracle} {Ps P : Program} {S : LSig} {Tg : I
   have hFunTys := dispCheck_funTys hTg hDisp
   have hLC := intended_hLamC (baseG := baseG) hO hFunTys hCsL hLamsC hLamTy
   have hNone := intendedGraph_none (O := O) (Ps := Ps) (S := S) (Tg := Tg) (env := env0) hG
-  exact lowers_eval hO hTW hF hC hNone hApp hUn hUnT hLam hLC hInl hRef hMerge hBase hNT m hLow
+  exact lowers_eval hO hTW hF hC hNone hApp hUn hUnT hLam hLC hInl hRef hMerge hBase hNT hPS m hLow
     B env env' hE ⟨tyOk_nil _ _, hTy⟩ fuel hf v hv
 
 /-- Top-level soundness theorem composing `lower_lowers`, `lowers_eval`, and `hApp_classes` under
@@ -1572,7 +1572,7 @@ theorem lower_eval_intended {O : Oracle} {Ps P : Program} {S : LSig} {Tg : Id �
     (hMerge : MapsOk (intendedGraph O Ps S Tg env0 baseG) O P S)
     (hBase : S.urefs ≠ [] → BaseSound (intendedGraph O Ps S Tg env0 baseG) O Ps P classCodes
       (TypedCd O Ps env0 Tg) S)
-    (hNT : NoTP S Ps)
+    (hNT : NoTP S Ps) (hPS : PartialOk G O Ps P S C Cd)
     (hS0 : S.tenv = [])
     {lc : List Param → Expr → Option Id} (n : Nat) {m : Nat} {Γ : Id → Option (Expr × LK)}
     {e e' : Expr} {k : LK} (hl : lower S lc n Γ e = some (e', k))
@@ -1587,7 +1587,7 @@ theorem lower_eval_intended {O : Oracle} {Ps P : Program} {S : LSig} {Tg : Id �
           feval (intendedGraph O Ps S Tg env0 baseG) O P fuel' env' e' = .Ok v' := by
   simp only [dispPlainCheck, Bool.and_eq_true] at hDisp
   refine lower_eval_intended_dom hO hR hTW hF hC hDs hCsK hCsC hTg hGs hCsL hDisp.1.1 hLamsC
-    (fun g ks k hg vs hvs => ?_) hLamTy hG hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 n hl B env env'
+    (fun g ks k hg vs hvs => ?_) hLamTy hG hUn hUnT hLam hInl hRef hMerge hBase hNT hPS hS0 n hl B env env'
     hE hTy fuel hf v hv
   obtain ⟨As, U, hT, hktas⟩ := appsPlainCheck_sound hGs hDisp.2 g ks k hg
   exact ⟨As, U, hT, hO.det (have_typed hO (dataArgsCheck_sound hCsK hDisp.1.2) hktas hvs)⟩

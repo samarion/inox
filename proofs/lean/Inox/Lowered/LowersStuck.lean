@@ -884,6 +884,29 @@ theorem has_setV {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Val
     {w : Value} (h : Has T Cd (.set e) w ∨ Has T Cd (.mset e) w) : ∃ B xs, w = .SetV B xs := by
   rcases h with h | h <;> cases h <;> exact ⟨_, _, rfl⟩
 
+/-- What `lowers_stuck` needs under partial functions: where the input has partial functions,
+the signature lowers under partial functions, and the graphs of the lowered applications and
+the codes of the uninterpreted functions get stuck where the applications and the uninterpreted
+calls of the input do. -/
+def PartialOk (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
+    (Cd : Id → Value → Prop) : Prop :=
+  partialFns Ps = true → S.isPartial = true ∧
+    (∀ g ks k, S.apps g = some (ks, k) → ∀ w w', Cd g w → VR S.ctors C w w' →
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
+        ∀ fuel, fapply noGraph O Ps fuel w vs = .Stuck →
+          ∃ gg, G g = some gg ∧ gg (w' :: vs') = .Stuck) ∧
+    (∀ f c g, S.unints f = some (c, g) → ∃ gc w', G c = some gc ∧ gc [] = .Ok w' ∧
+      ∀ fuel vs, unintEval O Ps fuel f vs = .Stuck →
+        ∃ w, Cd g w ∧ VR S.ctors C w w' ∧ fapply noGraph O Ps fuel w vs = .Stuck) ∧
+    (∀ f θ c g, S.unintsT f = some (θ, c, g) → ∃ gc w', G c = some gc ∧
+      gc [] = .Ok w' ∧ ∀ fuel vs, unintEvalAt O Ps fuel f θ vs = .Stuck →
+        ∃ w, Cd g w ∧ VR S.ctors C w w' ∧ fapply noGraph O Ps fuel w vs = .Stuck)
+
+/-- Where the input has no partial functions, nothing is needed. -/
+theorem partialOk_total {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes}
+    {Cd : Id → Value → Prop} (h : partialFns Ps = false) : PartialOk G O Ps P S C Cd :=
+  fun hp => by rw [h] at hp; cases hp
+
 /-- A lowered expression gets stuck where the expression does, with enough fuel, under partial
 functions: the instances that the quantifiers of the input skip are skipped by the lowered ones
 too. The graphs of the lowered applications get stuck where the applications that they answer
