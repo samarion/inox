@@ -3855,6 +3855,24 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
             rw [hz] at hput
             cases hput
     · cases hs
+  case finiteMapLet ps d b' K V kk kf ws z es' ks k0 hok hkf hx hl hlk hw hfr ha hb ihk iha ihb =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    have hsl := map_stuck_list (D := fun v => ∃ v', VH S.kinds Cd S.ctors C kk v v')
+      (fun acc kv vv hacc hkv => so_map_put (hDom hok) hkv hacc)
+      (fun x y hm v hxv => by
+        obtain ⟨hkx, xv', rx, -⟩ := (both n (hkf x y hm)).1 Bf env env' hΓ hTy fuel hfn v hxv
+        exact ⟨_, lk_vh hkx rx⟩) hs
+    cases env' with
+    | Env tys' l' =>
+    obtain ⟨m, hm⟩ := iha Bf env _ hΓ hTy fuel hfn (tuple_stuck.mpr hsl)
+    have hpl : peel (lets (ws ++ [z]) es' b') = lets (ws ++ [z]) es' b' := by
+      obtain ⟨x0, xs0, hx0⟩ := List.exists_cons_of_ne_nil (by simp : ws ++ [z] ≠ [])
+      obtain ⟨e0, es0, he0⟩ := List.exists_cons_of_ne_nil (show es' ≠ [] by
+        intro h; simp [h] at hl)
+      rw [hx0, he0]; simp only [lets, peel]
+    exact ⟨m, fun f hf => by
+      simp only [peelK]; rw [hpl]
+      exact lets_stuck hfr hl (tuple_stuck.mp (peelK_stuck (hm f hf)))⟩
   case adtInvLet c c' p fields B I J n0 ks k0 tps tps' es es' xs hc hv0 hx hl hlk hfr hI hi ha hk0
       hp ihi iha =>
     intro Bf env env' hΓ hTy fuel hfn hs

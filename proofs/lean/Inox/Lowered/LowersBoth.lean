@@ -4432,6 +4432,36 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
+  | @finiteMapLet _ ps d b' K V kk kf ws z es' ks k0 hok hkf hx hl hlk hw hfr _ _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨vs, hvs⟩ := map_ok_list hv
+    obtain ⟨hks, t', rt, Ne2, Ue2, e2⟩ :=
+      iha Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
+    obtain ⟨vs', rfl, hvks⟩ := vk_tuple_inv rt
+    have hln := vks_length hvks
+    have hl1 := list_length hvs
+    cases env' with
+    | Env tys' l' =>
+    have hE : EnvOk G O P S.ctors C S.kinds Cd Bf (varsCtx (ws ++ [z]) ks)
+        (.Env (env_types env) (letEnv (ws ++ [z]) vs [])) (.Env tys' (letEnv (ws ++ [z]) vs' l')) :=
+      envOk_vars hx hlk hks hvks
+    have hTx : TyOk O Θ (.Env (env_types env) (letEnv (ws ++ [z]) vs [])) ∧
+        LamTy S (.Env (env_types env) (letEnv (ws ++ [z]) vs [])) :=
+      ⟨tyOk_types hTy.1 rfl, lamTy_types hTy.2 rfl⟩
+    have hv2 : fevalA A noGraph O Ps fuel (.Env (env_types env) (letEnv (ws ++ [z]) vs []))
+        (.FiniteMap (pairVars ws) (.Variable z) K V) = .Ok v := by
+      rw [← map_vars (env := env) (env' := .Env (env_types env) (letEnv (ws ++ [z]) vs []))
+        (by simp [env_types]) hvs
+        (letEnv_lookups (vs := vs) (l := []) hx (by simp [pairArgs_length] at hl1 ⊢; omega))]
+      exact hv
+    obtain ⟨hk, w', r1, Ne1, Ue1, e1⟩ := ihb Bf _ _ hE hTx fuel hfn _ hv2
+    refine ⟨hk, w', r1, max Bf (max Ne1 Ne2), fun hu => by have := Ue1 hu; have := Ue2 hu; omega,
+      fun f hf => ?_⟩
+    rw [lets_ok hfr hl (eval_tuple_inv (e2 f (by omega)))]
+    exact e1 f (by omega)
   | @adtInv _ c c' p fields B I J n0 ks k0 tps tps' es es' hc hv0 hI _ _ hk0 hp _ ihi iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihi := ihi.1

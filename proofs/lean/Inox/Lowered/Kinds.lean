@@ -2220,4 +2220,38 @@ lets bind, as the invariant or the refinement that the lowered expression checks
 def varsCtx (xs : List Id) (ks : List LK) : Id → Option (Expr × LK) :=
   fun z => ((xs.zip ks).lookup z).map fun k => (.Variable z, k)
 
+/-- The keys and values of key-value pairs, in the order in which a finite map evaluates them. -/
+def pairArgs : List ExprPair → List Expr
+  | [] => []
+  | .ExprPair x y :: ps => x :: y :: pairArgs ps
+
+/-- The keys of key-value pairs. -/
+def pairKeys : List ExprPair → List Expr
+  | [] => []
+  | .ExprPair x _ :: ps => x :: pairKeys ps
+
+/-- The kinds of the keys and values of key-value pairs, in the order of `pairArgs`. -/
+def pairKs (kk w : EK) : List ExprPair → List LK
+  | [] => []
+  | _ :: ps => kk.lk :: w.lk :: pairKs kk w ps
+
+/-- The key-value pairs of variables, taken two by two. -/
+def pairVars : List Id → List ExprPair
+  | x :: y :: ws => .ExprPair (.Variable x) (.Variable y) :: pairVars ws
+  | _ => []
+
+/-- The expressions at the even positions of a list. -/
+def evens : List Expr → List Expr
+  | x :: _ :: r => x :: evens r
+  | [x] => [x]
+  | [] => []
+
+theorem pairKs_length (kk w : EK) : ∀ ps : List ExprPair, (pairKs kk w ps).length = 2 * ps.length
+  | [] => rfl
+  | _ :: ps => by simp only [pairKs, List.length_cons, pairKs_length kk w ps]; omega
+
+theorem pairArgs_length : ∀ ps : List ExprPair, (pairArgs ps).length = 2 * ps.length
+  | [] => rfl
+  | .ExprPair _ _ :: ps => by simp only [pairArgs, List.length_cons, pairArgs_length ps]; omega
+
 end Inox.Lowered
