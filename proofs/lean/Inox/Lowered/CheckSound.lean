@@ -42,7 +42,8 @@ theorem foldArm_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {chk : EK →
     simp only [Bool.and_eq_true] at hc
     obtain ⟨es1, h1, h2, h3⟩ := foldOk_spec hc.2
     exact .weaken (.foldSet hc.1.1.2 hf (lowers_tuple (h el) h1) hf' h2 h3
-      (by simpa using hc.1.1.1)) hc.1.2
+      (fun hp a ha => varAt_spec (List.all_eq_true.mp (by simpa [hp] using hc.1.1.1) a ha)))
+      hc.1.2
   · cases hc
 
 /-- The checks of operands that the lowering drops or inlines under partial functions. -/
@@ -461,6 +462,55 @@ theorem unintRefLetArm_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {n : N
     · cases h
   · cases h
 
+theorem mem_pairKeys {x y : Expr} : ∀ {ps : List ExprPair}, ExprPair.ExprPair x y ∈ ps →
+    x ∈ pairKeys ps
+  | .ExprPair _ _ :: _, h => by
+    rcases List.mem_cons.mp h with h | h
+    · cases h; simp [pairKeys]
+    · simp [pairKeys, mem_pairKeys h]
+
+theorem mapLetArm_sound {S : LSig} {Γ : Id → Option (Expr × LK)}
+    {chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool}
+    {args : List Expr → List Expr → List LK → Bool} {k : LK} {ps : List ExprPair} {d : Expr}
+    {K V : Ty} {e' : Expr}
+    (hchk : ∀ Γ' a a' k', chk Γ' a a' k' = true → Lowers S Γ' a a' k')
+    (hargs : ∀ es es' ks, args es es' ks = true → Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks))
+    (h : mapLetArm S chk Γ args k ps d K V e' = true) : Lowers S Γ (.FiniteMap ps d K V) e' k := by
+  obtain ⟨-, he⟩ := unlets_spec e'
+  unfold mapLetArm at h
+  simp only [] at h
+  split at h
+  · next kk w z rws hK hV hr =>
+    simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
+    obtain ⟨⟨⟨⟨⟨hlo, hw⟩, hok⟩, ha⟩, hkf⟩, hb⟩ := h
+    obtain ⟨hnd, hlen, hf⟩ := letsOk_spec hlo
+    have e1 : (unlets e').1 = rws.reverse ++ [z] := by
+      rw [← List.reverse_reverse (unlets e').1, hr]; simp
+    rw [e1] at hnd hlen hf hb
+    rw [he, e1]
+    exact .finiteMapLet hok (fun x y hm => hchk _ _ _ _ (hkf x (mem_pairKeys hm))) hnd hlen
+      (by simp [pairKs_length]; omega) (by simpa using hw) hf (hargs _ _ _ ha) (hchk _ _ _ _ hb)
+  · cases h
+
+theorem setLetArm_sound {S : LSig} {Γ : Id → Option (Expr × LK)}
+    {chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool}
+    {args : List Expr → List Expr → List LK → Bool} {k : LK} {t e' : Expr}
+    (hchk : ∀ Γ' a a' k', chk Γ' a a' k' = true → Lowers S Γ' a a' k')
+    (hargs : ∀ es es' ks, args es es' ks = true → Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks))
+    (h : setLetArm S chk Γ args k t e' = true) : Lowers S Γ t e' k := by
+  obtain ⟨-, he⟩ := unlets_spec e'
+  unfold setLetArm at h
+  simp only [] at h
+  split at h
+  · next es el hs _ =>
+    simp only [Bool.and_eq_true, List.all_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨⟨⟨⟨hlo, hle⟩, hok⟩, ha⟩, hef⟩, hb⟩ := h
+    obtain ⟨hnd, hlen, hf⟩ := letsOk_spec hlo
+    rw [he]
+    exact .setLet hok hs (fun x hx => hchk _ _ _ _ (hef x hx)) hnd hlen
+      (by simp [hle]) hf (hargs _ _ _ ha) (hchk _ _ _ _ hb)
+  · cases h
+
 theorem lowers_sound (S : LSig) : ∀ n : Nat,
     (∀ Γ e e' k, lowersCheck S n Γ e e' k = true → Lowers S Γ e e' k) ∧
     (∀ Γ es es', lowersAll S n Γ es es' = true →
@@ -768,6 +818,9 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
             exact .weaken (.ofSbv (.call (by assumption) (finstOk_spec hi) (ihs _ _ _ _ ha))) hs
           · cases h
       · exact adtInvLetArm_sound (fun _ _ _ _ h => ih _ _ _ _ h) (fun _ _ _ h => ihs _ _ _ _ h) h
+      · exact setLetArm_sound (fun _ _ _ _ h => ih _ _ _ _ h) (fun _ _ _ h => ihs _ _ _ _ h) h
+      · exact setLetArm_sound (fun _ _ _ _ h => ih _ _ _ _ h) (fun _ _ _ h => ihs _ _ _ _ h) h
+      · exact mapLetArm_sound (fun _ _ _ _ h => ih _ _ _ _ h) (fun _ _ _ h => ihs _ _ _ _ h) h
       · exact unintRefLetArm_sound (fun _ _ _ h => ihs _ _ _ _ h) h
       · split at h
         · next hc =>

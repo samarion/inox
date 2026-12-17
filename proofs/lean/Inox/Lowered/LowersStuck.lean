@@ -3568,7 +3568,50 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, feval_setA, peelK_stuck (hm f hf)]⟩
     · cases hs
   case foldSet t t' es es1' es' e hok hf h hf' h1 h2 hnp ih =>
-    simp [LSig.at, hSP] at hnp
+    intro Bf env env' hΓ hTy fuel hfn hst
+    exfalso
+    have hv := hnp (by simpa [LSig.at] using hSP)
+    obtain ⟨es2, hs2, hmem⟩ := flat_setArgs hf
+    have hD : ∀ a ∈ es2, ∀ v, fevalA A noGraph O Ps fuel env a = .Ok v →
+        ∃ v', VH S.kinds Cd S.ctors C e v v' := by
+      intro a ha v hav
+      obtain ⟨x, y, rfl, hx⟩ := hv a ((hmem a).1 ha)
+      obtain ⟨w, hw, hk, w', rw', -⟩ := hΓ x y _ hx
+      rw [fevalA, hw] at hav
+      cases hav
+      exact ⟨w', lk_vh hk rw'⟩
+    have hok2 : ∀ a ∈ es2, ∃ v, fevalA A noGraph O Ps fuel env a = .Ok v := by
+      intro a ha
+      obtain ⟨x, y, rfl, hx⟩ := hv a ((hmem a).1 ha)
+      obtain ⟨w, hw, -⟩ := hΓ x y _ hx
+      exact ⟨w, by rw [fevalA]; exact hw⟩
+    obtain ⟨vs, hvs⟩ := list_all_ok hok2
+    have := set_stuck_list (fun xs0 v hx0 hv => so_insert hO (hDom hok) hx0 hv) hs2 hD hst
+    rw [hvs] at this
+    cases this
+  case setLet t b' es es' e ef xs ks k0 hok hs hef hx hl hlk hfr ha hb ihe iha ihb =>
+    intro Bf env env' hΓ hTy fuel hfn hst
+    have hsl := set_stuck_list (D := fun v => ∃ v', VH S.kinds Cd S.ctors C e v v')
+      (fun xs0 v hx0 hv => so_insert hO (hDom hok) hx0 hv) hs
+      (fun x hx v hxv => by
+        obtain ⟨hkx, xv', rx, -⟩ := (both n (hef x hx)).1 Bf env env' hΓ hTy fuel hfn v hxv
+        exact ⟨_, lk_vh hkx rx⟩) hst
+    cases env' with
+    | Env tys' l' =>
+    obtain ⟨m, hm⟩ := iha Bf env _ hΓ hTy fuel hfn (tuple_stuck.mpr hsl)
+    have hne : es' ≠ [] := by
+      intro h0
+      subst h0
+      have := tuple_stuck.mp (peelK_stuck (hm m (Int.le_refl _)))
+      simp [feval_listA] at this
+    have hpl : peel (lets xs es' b') = lets xs es' b' := by
+      obtain ⟨e0, es0, he0⟩ := List.exists_cons_of_ne_nil hne
+      obtain ⟨x0, xs0, hx0⟩ := List.exists_cons_of_ne_nil (show xs ≠ [] by
+        intro h; simp [h, he0] at hl)
+      rw [hx0, he0]; simp only [lets, peel]
+    exact ⟨m, fun f hf => by
+      simp only [peelK]; rw [hpl]
+      exact lets_stuck hfr hl (tuple_stuck.mp (peelK_stuck (hm f hf)))⟩
   case eqSetM a a' b b' e hok ha hb iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
     simp only [fevalA] at hs
@@ -3855,6 +3898,24 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
             rw [hz] at hput
             cases hput
     · cases hs
+  case finiteMapLet ps d b' K V kk kf ws z es' ks k0 hok hkf hx hl hlk hw hfr ha hb ihk iha ihb =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    have hsl := map_stuck_list (D := fun v => ∃ v', VH S.kinds Cd S.ctors C kk v v')
+      (fun acc kv vv hacc hkv => so_map_put (hDom hok) hkv hacc)
+      (fun x y hm v hxv => by
+        obtain ⟨hkx, xv', rx, -⟩ := (both n (hkf x y hm)).1 Bf env env' hΓ hTy fuel hfn v hxv
+        exact ⟨_, lk_vh hkx rx⟩) hs
+    cases env' with
+    | Env tys' l' =>
+    obtain ⟨m, hm⟩ := iha Bf env _ hΓ hTy fuel hfn (tuple_stuck.mpr hsl)
+    have hpl : peel (lets (ws ++ [z]) es' b') = lets (ws ++ [z]) es' b' := by
+      obtain ⟨x0, xs0, hx0⟩ := List.exists_cons_of_ne_nil (by simp : ws ++ [z] ≠ [])
+      obtain ⟨e0, es0, he0⟩ := List.exists_cons_of_ne_nil (show es' ≠ [] by
+        intro h; simp [h] at hl)
+      rw [hx0, he0]; simp only [lets, peel]
+    exact ⟨m, fun f hf => by
+      simp only [peelK]; rw [hpl]
+      exact lets_stuck hfr hl (tuple_stuck.mp (peelK_stuck (hm f hf)))⟩
   case adtInvLet c c' p fields B I J n0 ks k0 tps tps' es es' xs hc hv0 hx hl hlk hfr hI hi ha hk0
       hp ihi iha =>
     intro Bf env env' hΓ hTy fuel hfn hs

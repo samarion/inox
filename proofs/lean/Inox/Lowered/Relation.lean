@@ -593,6 +593,38 @@ def adtInvLetArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Exp
           chkI (es.map fun _ => .any) J))
   | _, _ => false
 
+/-- The check of a finite map that is lowered to lets of its keys, values and default
+(`finiteMapLet`), with the check `chk` of expressions and `args` of the lowered values. -/
+def mapLetArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
+    (Γ : Id → Option (Expr × LK)) (args : List Expr → List Expr → List LK → Bool) (k : LK)
+    (ps : List ExprPair) (d : Expr) (K V : Ty) (e' : Expr) : Bool :=
+  let u := unlets e'
+  match primEK K, primEK V, u.1.reverse with
+  | some kk, some w, z :: rws =>
+    let ks := pairKs kk w ps ++ [w.lk]
+    let kf := fun x => ((((pairKeys ps).zip (evens u.2.1)).find? fun q => exprEq 1000 q.1 x).map
+      Prod.snd).getD x
+    letsOk u.1 u.2.1 && rws.length == 2 * ps.length && kk.ok S.eqSorts &&
+      args (pairArgs ps ++ [d]) u.2.1 ks &&
+      (pairKeys ps).all (fun x => chk Γ x (kf x) kk.lk) &&
+      chk (varsCtx u.1 ks) (.FiniteMap (pairVars rws.reverse) (.Variable z) K V) u.2.2 k
+  | _, _, _ => false
+
+/-- The check of a set of elements that is lowered to lets of its elements (`setLet`), with
+the check `chk` of expressions and `args` of the lowered elements. -/
+def setLetArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
+    (Γ : Id → Option (Expr × LK)) (args : List Expr → List Expr → List LK → Bool) (k : LK)
+    (t e' : Expr) : Bool :=
+  let u := unlets e'
+  match setArgs t, elemKindOf S Γ 100 t with
+  | some es, some el =>
+    let ks := es.map fun _ => el.lk
+    let ef := fun x => ((((es.zip u.2.1).find? fun q => exprEq 1000 q.1 x).map Prod.snd).getD x)
+    letsOk u.1 u.2.1 && u.1.length == es.length && el.ok S.eqSorts && args es u.2.1 ks &&
+      es.all (fun x => chk Γ x (ef x) el.lk) &&
+      chk (varsCtx u.1 ks) (setFillR t u.1.reverse) u.2.2 k
+  | _, _ => false
+
 /-- The check of an uninterpreted call with a refinement that is lowered to lets of its
 arguments and of the call (`unintRefLet`), with the check `chkB` of the refinement and `args` of
 the arguments. -/
@@ -806,6 +838,12 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | _, _ => false)
     | .ADT c tps es, .Let x a b =>
       adtInvLetArm S (lowersCheck S n) (lowersArgs S n Γ) k c tps es (.Let x a b)
+    | .FiniteSet es T, .Let x a b =>
+      setLetArm S (lowersCheck S n) Γ (lowersArgs S n Γ) k (.FiniteSet es T) (.Let x a b)
+    | .SetAdd t c, .Let x a b =>
+      setLetArm S (lowersCheck S n) Γ (lowersArgs S n Γ) k (.SetAdd t c) (.Let x a b)
+    | .FiniteMap ps d K V, .Let x a b =>
+      mapLetArm S (lowersCheck S n) Γ (lowersArgs S n Γ) k ps d K V (.Let x a b)
     | .UninterpretedCall f tps es, .Let x a b =>
       unintRefLetArm S (lowersCheck S.base n) (lowersArgs S n Γ) k f tps es (.Let x a b)
     | .ADT c tps es, .ADT c' _ es' =>
@@ -1564,8 +1602,22 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (h : Lowers S Γ (.Tuple es) (.Tuple es1') (.tuple (es.map fun _ => e.lk)))
       (hf' : flat t' = some es')
       (h1 : ∀ x ∈ es', x ∈ es1') (h2 : ∀ x ∈ es1', x ∈ es')
-      (hnp : S.isPartial = false) :
+      (hnp : S.isPartial = true → ∀ a ∈ es, ∃ x y, a = .Variable x ∧ Γ x = some (y, e.lk)) :
       Lowers S Γ t t' (.mset e)
+  /-- A set of elements, lowered to lets of its lowered elements to the variables `xs`, in the
+  order in which the set evaluates them, around a lowering of the set of these variables
+  (`setFillR`): the lowered expression evaluates the elements in the order of the input, so the
+  set of variables may be reordered under partial functions (`foldSet`). The elements are
+  lowered at `e` (`ef`), whose values are compared without getting stuck. -/
+  | setLet {Γ : Id → Option (Expr × LK)} {t b' : Expr} {es es' : List Expr} {e : EK}
+      {ef : Expr → Expr} {xs : List Id} {ks : List LK} {k : LK}
+      (hok : e.ok S.eqSorts = true) (hs : setArgs t = some es)
+      (hef : ∀ x ∈ es, Lowers S Γ x (ef x) e.lk)
+      (hx : xs.Nodup) (hl : xs.length = es'.length) (hlk : xs.length = ks.length)
+      (hfr : ∀ x ∈ xs, occurs_free_exprs x es' = false)
+      (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks))
+      (hb : Lowers S (varsCtx xs ks) (setFillR t xs.reverse) b' k) :
+      Lowers S Γ t (lets xs es' b') k
   /-- The empty set with one more element is lowered to the set of that element. -/
   | addEmpty {Γ : Id → Option (Expr × LK)} {a a' : Expr} {T T' : Ty} {e : EK}
       (hok : e.ok S.eqSorts = true) (ha : Lowers S Γ a a' e.lk) :
@@ -1639,6 +1691,21 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hx : Lowers S Γ x x' kk.lk) (hy : Lowers S Γ y y' w.lk)
       (hd : S.isPartial = true → DefTotal S Γ d) :
       Lowers S Γ (.FiniteMap (ps ++ [.ExprPair x y]) d K V) (.MapUpdated m' x' y') (.map kk w)
+  /-- A finite map, lowered to lets of its lowered keys, values and default to the variables
+  `ws ++ [z]`, in the order in which the map evaluates them, around a lowering of the map of these
+  variables: the lowered expression evaluates them in the order of the input, so the default needs
+  no totality under partial functions. The keys are lowered at `kk` (`kf`), whose values are
+  compared without getting stuck. -/
+  | finiteMapLet {Γ : Id → Option (Expr × LK)} {ps : List ExprPair} {d b' : Expr} {K V : Ty}
+      {kk : EK} {kf : Expr → Expr} {ws : List Id} {z : Id} {es' : List Expr} {ks : List LK}
+      {k : LK} (hok : kk.ok S.eqSorts = true)
+      (hkf : ∀ x y, ExprPair.ExprPair x y ∈ ps → Lowers S Γ x (kf x) kk.lk)
+      (hx : (ws ++ [z]).Nodup) (hl : (ws ++ [z]).length = es'.length)
+      (hlk : (ws ++ [z]).length = ks.length) (hw : ws.length = 2 * ps.length)
+      (hfr : ∀ x ∈ ws ++ [z], occurs_free_exprs x es' = false)
+      (ha : Lowers S Γ (.Tuple (pairArgs ps ++ [d])) (.Tuple es') (.tuple ks))
+      (hb : Lowers S (varsCtx (ws ++ [z]) ks) (.FiniteMap (pairVars ws) (.Variable z) K V) b' k) :
+      Lowers S Γ (.FiniteMap ps d K V) (lets (ws ++ [z]) es' b') k
   /-- A floating-point literal, lowered to the bit-vector of its bits, as Logos reads
   floating-point numbers (`Inox/Opaque.lean`). -/
   | fpLit {Γ : Id → Option (Expr × LK)} {e s x : Int}
