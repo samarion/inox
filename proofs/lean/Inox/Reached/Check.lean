@@ -411,7 +411,7 @@ def pathsOf (r : TermSteps) : Paths where
     | _ => none
   K0 := r.baseLits
   alls := allBodies (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (queryEv r)
+    (queryEv r) r.guards
 
 /-- `pathsOf`, reading the shared definitions once and not at each definition. -/
 def pathsOfOnce (r : TermSteps) : Paths :=
@@ -430,7 +430,7 @@ def pathsOfOnce (r : TermSteps) : Paths :=
       | _ => none
     K0 := r.baseLits
     alls := allBodies (dataOf r) (sigsR r)
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryEv r) }
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryEv r) r.guards }
 
 omit [FunTyping] [FunCodes] in
 @[csimp] theorem pathsOf_eq_once : @pathsOf = @pathsOfOnce := rfl
