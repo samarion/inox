@@ -331,6 +331,35 @@ theorem not_cloFree_closure {ps : List Param} {b : Expr} {e : Env} :
   cases h with
   | prim hp => simp [IsPrim] at hp
 
+mutual
+/-- A value without function values, of a type by `valTy`, is related to itself there. -/
+theorem tr_of_cloFree {O : Oracle} {P : Program} : ∀ {v : Value}, CloFree v → ∀ {T : Ty},
+    valTy (pCs P) (pSs P) T v = true → TR O P T v v
+  | w, .prim hp, T, hT => .base (by
+      cases w <;> simp only [IsPrim, Bool.false_eq_true] at hp <;>
+        cases T <;> simp_all [valTy, baseV])
+  | .ADTV c tps vs, .adt h, T, hT => by
+    cases T <;> simp only [valTy, baseV, Bool.false_eq_true] at hT
+    split at hT
+    · next Fs hF => exact .adt hF (trl_of_cloFree h hT) fun _ => rfl
+    · cases hT
+  | .TupleV vs, .tuple h, T, hT => by
+    cases T <;> simp only [valTy, baseV, Bool.false_eq_true] at hT
+    exact .tuple (trl_of_cloFree h hT)
+
+theorem trl_of_cloFree {O : Oracle} {P : Program} : ∀ {xs : List Value}, (∀ x ∈ xs, CloFree x) →
+    ∀ {Ts : List Ty}, valTys (pCs P) (pSs P) Ts xs = true → TRL O P Ts xs xs
+  | [], _, Ts, h => by cases Ts <;> simp [valTys] at h; exact .nil
+  | x :: xs, hc, Ts, h => by
+    cases Ts with
+    | nil => simp [valTys] at h
+    | cons T Ts =>
+      simp only [valTys, Bool.and_eq_true] at h
+      exact .cons (tr_of_cloFree (hc x List.mem_cons_self) h.1)
+        (trl_of_cloFree (fun y hy => hc y (List.mem_cons_of_mem _ hy)) h.2)
+
+end
+
 /-- The results of the applications of the members of a class of one function value to the same
 arguments are the same. -/
 theorem det_single {O : Oracle} (hO : O.Sound) {P : Program} {w : Value} {xs : List Value}
