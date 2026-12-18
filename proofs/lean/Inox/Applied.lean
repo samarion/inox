@@ -111,7 +111,7 @@ theorem apply_has_type (hO : O.Sound) {env : Env} {f : Value} {As : List Ty} {B 
   have hf0 := hf
   rw [hO.has_type _ _ _ _ hfw] at hf
   cases f <;> simp only [Bool.and_eq_true, reduceCtorEq] at hf
-  have h := hf.1.2
+  have h := hf.2.1.2
   rw [hO.function_has_type _ _ _ _ _ (hO.wf_function_has_type hfw hf0)] at h
   simp only [decide_eq_true_eq] at h
   have h := h vs n r
@@ -257,7 +257,7 @@ theorem appSig_noGraph (hO : O.Sound) (hR : O.Respects) {s : Sig} {As : List Ty}
       cases f <;> try (simp [HasV] at hf; done)
       rw [hO.has_type _ _ _ _ ⟨_, hfD⟩] at hf0
       simp only [Bool.and_eq_true] at hf0
-      exact hf0.1.2
+      exact hf0.2.1.2
     have hfw : O.WF (.function_has_type P noEnv f As B) := by
       cases f <;> try (simp [HasV] at hf; done)
       exact hO.wf_function_has_type ⟨_, hfD⟩ (hO.det hfD)

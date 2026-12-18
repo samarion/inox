@@ -736,8 +736,8 @@ theorem args_of_has_fn {O : Oracle} (hO : O.Sound) {L : Link} {R : InputRead} (h
         subst hpT
         have hfp' := hfp
         obtain ⟨⟨ps, b, e, rfl, -⟩, -⟩ := hfp
-        exact ⟨.cons .fn ih1, .cons ⟨.fn, fun _ E =>
-          has_type_of_funPlain_erase hO hTW ⟨As, B, rfl, hAs, hB⟩ he hfp' E⟩ ih2⟩
+        exact ⟨.cons .fn ih1, .cons ⟨.fn, fun _ =>
+          has_type_of_funPlain_ground hO hTW ⟨As, B, rfl, hAs, hB⟩ he hfp'⟩ ih2⟩
       · obtain ⟨⟨g, hg⟩, As, B, rfl, hAs, hB⟩ := fnArg_spec hc
         cases hfg : fnTyGraph L.fg (.FunctionType As B) with
         | some g' =>
@@ -753,8 +753,8 @@ theorem args_of_has_fn {O : Oracle} (hO : O.Sound) {L : Link} {R : InputRead} (h
           subst hpT
           have hfp' := hfp
           obtain ⟨⟨ps, b, e, rfl, -⟩, -⟩ := hfp
-          exact ⟨.cons .fn ih1, .cons ⟨.fn, fun _ E =>
-            has_type_of_funPlain_erase hO hTW ⟨As, B, rfl, hAs, hB⟩ he hfp' E⟩ ih2⟩
+          exact ⟨.cons .fn ih1, .cons ⟨.fn, fun _ =>
+            has_type_of_funPlain_ground hO hTW ⟨As, B, rfl, hAs, hB⟩ he hfp'⟩ ih2⟩
         | none =>
           simp only [paramKind, hfg, hg] at h1
           cases h1 with
@@ -765,8 +765,8 @@ theorem args_of_has_fn {O : Oracle} (hO : O.Sound) {L : Link} {R : InputRead} (h
           cases hT''
           have hfp' := hfp
           obtain ⟨⟨ps, b, e, rfl, -⟩, -⟩ := hfp
-          exact ⟨.cons .fn ih1, .cons ⟨.fn, fun _ E =>
-            has_type_of_funPlain_erase hO hTW ⟨As, B, rfl, hAs, hB⟩ he hfp' E⟩ ih2⟩
+          exact ⟨.cons .fn ih1, .cons ⟨.fn, fun _ =>
+            has_type_of_funPlain_ground hO hTW ⟨As, B, rfl, hAs, hB⟩ he hfp'⟩ ih2⟩
 
 /-- Values of the types `Ts` that are related to the same values by the kinds `paramKind0` of
 these types are the same. -/
@@ -1413,7 +1413,7 @@ theorem has_type_argOkF {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typ
     (ha : ArgOf O R a T) : O.has_type R.program (.Env [] vars) a T = true := by
   cases hf : isFnTy T
   · exact has_type_arg hO hTW ha.1 (argTyOk_of (isFnTy_argOkF h hf))
-  · have h1 := ha.2 hf vars
+  · have h1 := (ha.2 hf).2 vars
     simp only [argOkF, Bool.or_eq_true] at h
     rcases h with h | h
     · cases T <;> simp_all [argOk, isIntTup, argOk0, fieldPlain, isFnTy]
@@ -3857,7 +3857,7 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O
   have ht0 := hth (have_types_intOrBool hO hTW hxs (hib Ts hTsI))
   (rw [(hTW.so hO).has_type] at ht0 <;> try twf)
   simp only [Bool.and_eq_true] at ht0
-  have hf := ht0.1.2
+  have hf := ht0.2.1.2
   replace hv' := hv'.call_of_head (by intro _ _ _ h; cases h)
   rw [hsn] at hv'
   have hn0 : ¬ n ≤ 0 := by
@@ -3866,11 +3866,11 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O
   obtain ⟨B2, w2, r1, xs2, hw2, hbw2, hvk2, hxs2, ⟨fuel1, ha1⟩, hr1⟩ := appFun_ok hv'
   rw [codes_eq] at hw2
   cases hw2
-  obtain ⟨fuel1, ha1⟩ := app_of_code hCB hbw2 (ptypes_args hO hTW (closure_unbound hO (E := []) ⟨ps0, b0, e0, rfl, by simpa using ht0.1.1⟩) hxs2) ha1
+  obtain ⟨fuel1, ha1⟩ := app_of_code hCB hbw2 (ptypes_args hO hTW (closure_unbound hO (E := []) ⟨ps0, b0, e0, rfl, by simpa using ht0.2.1.1⟩) hxs2) ha1
   rw [vks_unique_tys hK hxs2 hys (cloFree_ib (hib Ts' hTsI') hxs2) hvk2 hvk'] at ha1
   have ht1 := fht_typed hO hTW hf (have_types_intOrBool hO hTW hys (hib Ts' hTsI')) ha1
   rw [appFun_app hO hK (codes_eq _ _) rfl (fun _ hx => cloFree_ib (hib Ts' hTsI') hx)
-    (det_codes hO hCB (codes_eq _ _) rfl (ptypes_args hO hTW (closure_unbound hO (E := []) ⟨ps0, b0, e0, rfl, by simpa using ht0.1.1⟩) hys) ha1) hvk' (args_of_intOrBool hys (hib Ts' hTsI')) ha1 hr1] at hv'
+    (det_codes hO hCB (codes_eq _ _) rfl (ptypes_args hO hTW (closure_unbound hO (E := []) ⟨ps0, b0, e0, rfl, by simpa using ht0.2.1.1⟩) hys) ha1) hvk' (args_of_intOrBool hys (hib Ts' hTsI')) ha1 hr1] at hv'
   obtain ⟨hIB, hvr⟩ := lower_intOrBool hB hr1 (Result.Ok.inj hv').symm
   subst hvr
   -- the refinement of the result
@@ -5827,10 +5827,12 @@ theorem has_fn_fields {O : Oracle} {R : InputRead} {L : Link} {Cd : Id → Value
       OfTys R.ctors R.sorts (Inox.Simplified.substParams (tparams.zip Us) fs) vs →
       List.Forall₂ (fun p w => match p with
         | .Param _ T0 => isArrow T0 = true →
+          fnFieldOk R.ctors R.sorts (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) = true →
           FunPlain O R (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) w) fs vs →
       (∀ f T0, Param.Param f T0 ∈ fs →
         plainField S A (Inox.Simplified.substTy (tparams.zip (erase_all Us)) T0) = true ∨
         isArrow (Inox.Simplified.substTy (tparams.zip (erase_all Us)) T0) = true ∧
+          fnFieldOk R.ctors R.sorts (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) = true ∧
           ∃ g, L.fieldKind R (.Param f T0) = .code g ∧
             ∀ w, FunPlain O R (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) w → Cd g w) →
       Has K Cd (.tuple ((Inox.Simplified.substParams (tparams.zip (erase_all Us)) fs).map
@@ -5842,7 +5844,7 @@ theorem has_fn_fields {O : Oracle} {R : InputRead} {L : Link} {Cd : Id → Value
     | cons hv hr =>
     simp only [List.map_cons]
     refine .tupleCons ?_ (has_fn_fields hS hK hA hσ hr hws fun g U hm => hf g U (by simp [hm]))
-    rcases hf f T0 (by simp) with hp | ⟨harr, g, hg, hcd⟩
+    rcases hf f T0 (by simp) with hp | ⟨harr, hok, g, hg, hcd⟩
     · rw [fieldKind_nfn L R (nfn_of_plainField hp), fieldKindOf, fieldKindOfTy_subst_erase]
       refine has_data_of_ofTy hS hK hv ?_
       rw [plainFieldE_subst]
@@ -5853,7 +5855,7 @@ theorem has_fn_fields {O : Oracle} {R : InputRead} {L : Link} {Cd : Id → Value
       rw [hsub] 
       rw [hsub'] at hv
       rw [show L.fieldKind R (.Param f T0) = .code g from hg]
-      exact .code (hcd w (hw harr0))
+      exact .code (hcd w (hw harr0 hok))
   | [], _ :: _, hvs, _, _ => by cases hvs
   | .Param _ _ :: _, [], hvs, _, _ => by simp only [Inox.Simplified.substParams] at hvs; cases hvs
 
@@ -5900,13 +5902,14 @@ theorem has_fnSort {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
   rw [← hif] at hm'
   have := hfs _ hm'
   simp only [Bool.or_eq_true, Bool.and_eq_true] at this
-  rcases this with hp | ⟨⟨harr, hk⟩, hty⟩
+  rcases this with hp | ⟨⟨⟨harr, hok⟩, hk⟩, hty⟩
   · exact .inl hp
-  refine .inr ⟨harr, ?_⟩
   have hσ : ∀ p ∈ tparams.zip (erase_all Us), isArrow p.2 = false := fun p hp => by
     rw [htp] at hp; exact instTargs_nfn' L R s p.2 (zip_snd_mem hp)
   obtain ⟨hsub, harr0⟩ := arrow_of_subst hσ harr
-  rw [hsub] at hk hty
+  rw [hsub] at hk hty hok
+  rw [instArrow_eq hs, ← htp] at hok
+  refine .inr ⟨harr, hok, ?_⟩
   -- the field is matched with the function `g` that its applications call
   generalize hfk : L.fieldKind R (.Param f T0) = k at hk
   cases k with
@@ -8098,7 +8101,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup q = some T →
           isIntSetTy T = true →
           ∃ v v', lookup_var bsIn x = .Ok v ∧ lookup_var bsOut q = .Ok v' ∧ SameSetV v v') := by
-  intro vs ⟨hvsT, hff, bs, hbs, hsol⟩
+  intro vs ⟨hvsT, bs, hbs, hsol⟩
+  have hff := fieldFns_vars hO hTW hft R.vars vs (fun _ h => h) hvsT
   let cd := lamCode O R.program
   have hCB : CodesBeh O R.program cd := codesBeh_lamCode hO R.program
   replace hvsT := closed_vars hO hTW hft R.vars vs (fun _ h => h) hvsT
@@ -8441,11 +8445,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     intro U g hk vars v ht
     obtain ⟨hs, -, g', hg', hf⟩ := witFnKind_shape hk
     cases hg'
-    obtain ⟨Ts, W, happ, he, hTs, hW, hWF, -⟩ := fnTyGraph_wg hf
-    refine ⟨_, happ, funPlain_of_has_type hO hTW hs he hTs hW (fun r => ?_) ht⟩
-    cases W with
-    | FunctionType As W' => exact absurd rfl (hWF As W')
-    | _ => trivial
+    obtain ⟨Ts, W, happ, he, hTs, hW, -⟩ := fnTyGraph_wg hf
+    exact ⟨_, happ, funPlain_of_has_type hO hTW hs he hTs hW ht⟩
   -- the typing functions of the link
   have htyp' := htyp
   simp only [typFnsCheck, Bool.and_eq_true, List.all_eq_true, List.any_eq_true, beq_iff_eq]

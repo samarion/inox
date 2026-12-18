@@ -152,7 +152,7 @@ theorem fn_ref_holds {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingW
   cases f with
   | ClosureV ps b e =>
     simp only [Bool.and_eq_true] at hT
-    obtain ⟨⟨-, hf⟩, -⟩ := hT
+    obtain ⟨-, ⟨-, hf⟩, -⟩ := hT
     (rw [(hTW.so hO).function_has_type] at hf <;> try twf)
     simp only [decide_eq_true_eq] at hf
     have hAs : O.have_types Ps env [a] [A] = true :=
@@ -179,7 +179,7 @@ theorem pi_ref_holds {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingW
   cases f with
   | ClosureV ps b e =>
     simp only [Bool.and_eq_true] at hT
-    obtain ⟨⟨-, hf⟩, -⟩ := hT
+    obtain ⟨-, ⟨-, hf⟩, -⟩ := hT
     (rw [(hTW.so hO).pi_has_type] at hf <;> try twf)
     simp only [decide_eq_true_eq] at hf
     have hAs : O.params_have_types Ps (.Env tys vars) [a] [.Param y A] = true :=

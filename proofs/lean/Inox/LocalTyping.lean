@@ -68,6 +68,36 @@ theorem fv_erase_params (z : Id) : ∀ (ps : List Param), occurs_free_types z (e
     simp only [erase_params, occurs_free_types, fv_erase z t, fv_erase_params z ps, Bool.or_self]
 end
 
+mutual
+theorem fv_ground (z : Id) : ∀ (t : Ty), occurs_free_type z (ground t) = false
+  | .TupleType ts => by simp only [ground, occurs_free_type]; exact fv_ground_all z ts
+  | .SetType u => by simp only [ground, occurs_free_type]; exact fv_ground z u
+  | .BagType u => by simp only [ground, occurs_free_type]; exact fv_ground z u
+  | .MapType u w => by simp only [ground, occurs_free_type, fv_ground z u, fv_ground z w, Bool.or_self]
+  | .FunctionType ts u => by
+    simp only [ground, occurs_free_type, fv_ground_all z ts, fv_ground z u, Bool.or_self]
+  | .ADTType s ts => by simp only [ground, occurs_free_type]; exact fv_ground_all z ts
+  | .RefinementType _ u _ => by simp only [ground]; exact fv_ground z u
+  | .PiType ps u => by
+    simp only [ground, occurs_free_type, fv_ground_params z ps, fv_ground z u, Bool.or_self]
+  | .SigmaType ps u => by
+    simp only [ground, occurs_free_type, fv_append_types, fv_ground_params z ps, occurs_free_types,
+      fv_ground z u, Bool.or_self]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
+  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .PropType => by
+    simp [ground, occurs_free_type]
+
+theorem fv_ground_all (z : Id) : ∀ (ts : List Ty), occurs_free_types z (ground_all ts) = false
+  | [] => by simp [ground_all, occurs_free_types]
+  | t :: ts => by
+    simp only [ground_all, occurs_free_types, fv_ground z t, fv_ground_all z ts, Bool.or_self]
+
+theorem fv_ground_params (z : Id) : ∀ (ps : List Param), occurs_free_types z (ground_params ps) = false
+  | [] => by simp [ground_params, occurs_free_types]
+  | .Param _ t :: ps => by
+    simp only [ground_params, occurs_free_types, fv_ground z t, fv_ground_params z ps, Bool.or_self]
+end
+
 /-! ## The environments of questions -/
 
 /-- The variables that the question reads in its environment. -/
@@ -380,7 +410,8 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
       fun Q r U hs => gsw_sub h [] rfl (fun z hz _ => hs z hz)
     try rw [hga' qa]
     refine decide_eq_decide.mpr ?_
-    simp only [sh1, sh2, e1 _ _ (erase_all ts) (by simp [fv_erase_all]), e2 _ _ (erase u) (by simp [fv_erase]),
+    simp only [env_types, sh1, sh2, e1 _ _ (ground_all _) (by simp [fv_ground_all]),
+      e2 _ _ (ground _) (by simp [fv_ground]),
       e1 _ _ ts (by intro z hz; simp [occurs_free_type, hz]),
       e2 _ _ u (by intro z hz; simp [occurs_free_type, hz])]
   | pi_has_type P env f ps u =>
@@ -400,7 +431,8 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
       fun vs => gsw_sub h [] rfl (fun z hz _ => by simp_all [fvQ, occurs_free_type])
     try rw [hga' qa]
     refine decide_eq_decide.mpr ?_
-    simp only [sh1, sh2, e1 _ _ (erase_params ps) (by simp [fv_erase_params]), e2 _ _ (erase u) (by simp [fv_erase]), e3]
+    simp only [sh1, sh2, e1 _ _ (ground_params _) (by simp [fv_ground_params]),
+      e2 _ _ (ground _) (by simp [fv_ground]), e3]
     refine (forall_congr' fun vs => forall_congr' fun fuel =>
       forall_congr' fun r => forall_congr' fun bs => ?_)
     by_cases hb : bind_all (param_ids ps) vs = .Ok bs
@@ -635,8 +667,8 @@ theorem sq_has_type_agree {P : Program} {tys : List TypeBinding} {v1 v2 : List B
     {v : Value} {T : Ty}
     (ha : ∀ z, occurs_free_type z T = true → lookup_var v1 z = lookup_var v2 z) :
     QEquiv.SQ (.has_type P (.Env tys v1) v T) (.has_type P (.Env tys v2) v T) := by
-  obtain ⟨ps, h, hd⟩ := Equivalent.refl_type Equivalent.Diag.nil T
-  refine .inr (.step (.has_type (Equivalent.eqv_refl v) ⟨tys, v1, v2, [], rfl, rfl, ps, h, ?_⟩))
+  obtain ⟨ps, h, hd⟩ := Equivalent.refl_type (Equivalent.TEq.self tys) Equivalent.Diag.nil T
+  refine .inr (.step (.has_type (Equivalent.eqv_refl v) ⟨tys, tys, v1, v2, [], rfl, rfl, ps, h, ?_⟩))
   refine rel_agree hd (pe := fun z => occurs_free_type z T = true) (fun x y hm => ?_) ha
   exact ((Equivalent.fr_all _).2 T (Nat.lt_succ_self _) [] T ps h x y hm).2.2.1
 
@@ -647,10 +679,10 @@ theorem sq_pht_agree {P : Program} {tys : List TypeBinding} {v1 v2 : List Bindin
     (ha : ∀ z, occurs_free_params z ps = true → lookup_var v1 z = lookup_var v2 z) :
     QEquiv.SQ (.params_have_types P (.Env tys v1) vs ps)
       (.params_have_types P (.Env tys v2) vs ps) := by
-  obtain ⟨xs, h, hd⟩ := Equivalent.refl_params ps [] Equivalent.Diag.nil
-    fun _ t _ rho hd => Equivalent.refl_type hd t
+  obtain ⟨xs, h, hd⟩ := Equivalent.refl_params (tys1 := tys) (tys2 := tys) ps [] Equivalent.Diag.nil
+    fun _ t _ rho hd => Equivalent.refl_type (Equivalent.TEq.self tys) hd t
   refine .inr (.step (.params_have_types (Equivalent.values_refl' vs)
-    ⟨tys, v1, v2, [], rfl, rfl, xs, h, ?_⟩))
+    ⟨tys, tys, v1, v2, [], rfl, rfl, xs, h, ?_⟩))
   refine rel_agree hd (pe := fun z => occurs_free_params z ps = true) (fun x y hm => ?_) ha
   exact (Equivalent.fr_params ps ps [] (fun _ t _ pre u =>
     (Equivalent.fr_all _).2 t (Nat.lt_succ_self _) pre u) xs h x y hm).2.2.1

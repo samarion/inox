@@ -3840,16 +3840,16 @@ private theorem same_int_eq {v : Inox.Semantics.Value} {m : ℤ}
       refine ⟨?_, ?_⟩
       · exact Inox.Equivalent.eqv_elim (motive := fun u w => ∀ m, u = .IntV m → w = .IntV m) x y hev
           (fun _ _ _ h => h) (fun _ _ _ _ h => by cases h)
-          (fun _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
+          (fun _ _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
           (fun _ _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ h => by cases h)
           (fun _ _ _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
-          (fun _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ _ _ h => by cases h)
+          (fun _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ _ _ _ h => by cases h)
       · exact Inox.Equivalent.eqv_elim (motive := fun u w => ∀ m, w = .IntV m → u = .IntV m) x y hev
           (fun _ _ _ h => h) (fun _ _ _ _ h => by cases h)
-          (fun _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
+          (fun _ _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
           (fun _ _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ h => by cases h)
           (fun _ _ _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
-          (fun _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ _ _ h => by cases h)
+          (fun _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ _ _ _ h => by cases h)
     | symm _ ih => exact ⟨ih.2, ih.1⟩
     | trans _ _ ih1 ih2 =>
       exact ⟨fun m hm => ih2.1 m (ih1.1 m hm), fun m hm => ih1.2 m (ih2.2 m hm)⟩
@@ -5461,7 +5461,8 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
           (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
           (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
           (Inox.Bridge.queryOf r.tuples (Inox.Bridge.appIds r) r.query) vs' := by
-  intro vs ⟨hvsT, hff, bs, hbs, hsol⟩
+  intro vs ⟨hvsT, bs, hbs, hsol⟩
+  have hff := fieldFns_vars hO hTW hft R.vars vs (fun _ h => h) hvsT
   let : Inox.Bridge.FunTyping := mkTyping (linkHs R r L0)
   have hL := linkChecks_of hlink
   have hsrc' := hsrc
@@ -5674,11 +5675,8 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
     intro U g0 hk vars v ht
     obtain ⟨hs, -, g', hg', hf⟩ := witFnKind_shape hk
     cases hg'
-    obtain ⟨Ts, W, happ, he, hTs, hW, hWF, -⟩ := fnTyGraph_wg hf
-    exact hCode g0 v ⟨_, happ, funPlain_of_has_type hO hTW hs he hTs hW (fun r0 => by
-      cases W with
-      | FunctionType As W' => exact absurd rfl (hWF As W')
-      | _ => trivial) ht⟩
+    obtain ⟨Ts, W, happ, he, hTs, hW, -⟩ := fnTyGraph_wg hf
+    exact hCode g0 v ⟨_, happ, funPlain_of_has_type hO hTW hs he hTs hW ht⟩
   have hW : ∀ e ∈ Link.exs R, ∀ p ∈ witsC O R.program (L.wg R) L.ω (.Env [] bs) e,
       WitL (L.sig R).ctors Inox.Lowered.classCodes (.Env [] bs') p := by
     intro e he p hp

@@ -11,6 +11,7 @@ import Inox.LamBodies
 import Inox.Countable
 import Inox.ClassCodes
 import Inox.Joined.ClosedEnv
+import Inox.TypeSubst
 import Inox.TypingClass
 import Inox.PropRead
 import Inox.Extensional
@@ -989,10 +990,41 @@ theorem erase_baseTy : ∀ U : Ty, erase U = erase (baseTy U)
   | .FunctionType _ _ | .ADTType _ _ | .PropType | .PiType _ _
   | .SigmaType _ _ => rfl
 
+theorem ground_baseTy : ∀ U : Ty, ground U = ground (baseTy U)
+  | .RefinementType _ B _ => by rw [ground, baseTy]; exact ground_baseTy B
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType
+  | .StringType | .BVType _ _ | .FPType _ _ | .RoundingModeType
+  | .TypeParameter _ | .TupleType _ | .SetType _ | .BagType _ | .MapType _ _
+  | .FunctionType _ _ | .ADTType _ _ | .PropType | .PiType _ _
+  | .SigmaType _ _ => rfl
+
+/-- On refinements of the integers or the Booleans, grounding is erasing. -/
+theorem ground_intOrBool : ∀ {A : Ty}, intOrBool (baseTy A) = true → ground A = erase A
+  | .RefinementType _ B _, h => by
+    rw [ground, erase]; exact ground_intOrBool (by simpa [baseTy] using h)
+  | .IntegerType, _ | .BooleanType, _ => rfl
+  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h
+  | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h
+  | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
+  | .ADTType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
+    simp [baseTy, intOrBool] at h
+
+theorem ground_all_intOrBool : ∀ {As : List Ty}, (∀ A ∈ As, intOrBool (baseTy A) = true) →
+    ground_all As = erase_all As
+  | [], _ => by simp [ground_all, erase_all]
+  | A :: As, h => by
+    simp only [ground_all, erase_all, ground_intOrBool (h A List.mem_cons_self),
+      ground_all_intOrBool fun B hB => h B (List.mem_cons_of_mem _ hB)]
+
 theorem erase_all_map_baseTy : ∀ Ts : List Ty, erase_all (Ts.map baseTy) = erase_all Ts
   | [] => rfl
   | T :: Ts => by
     simp only [List.map_cons, erase_all, ← erase_baseTy T, erase_all_map_baseTy Ts]
+
+theorem ground_params_types : ∀ ps : List Param, ground_params ps = ground_all (param_types ps)
+  | [] => by simp [ground_params, ground_all, param_types]
+  | .Param _ T :: ps => by
+    simp [ground_params, ground_all, param_types, ground_params_types ps]
 
 theorem erase_params_types : ∀ ps : List Param, erase_params ps = erase_all (param_types ps)
   | [] => by simp [erase_params, erase_all, param_types]
@@ -1010,7 +1042,8 @@ it, and, where `T` is a type of function values, of its erasure as Inox types it
 environment of variables, which `OfTy` doesn't say of closures. -/
 def ArgOf (O : Oracle) (R : InputRead) (x : Value) (T : Ty) : Prop :=
   OfTy R.ctors R.sorts T x ∧
-    (isFnTy T = true → ∀ E, O.has_type R.program (.Env [] E) x (erase T) = true)
+    (isFnTy T = true →
+      ground T = erase T ∧ ∀ E, O.has_type R.program (.Env [] E) x (erase T) = true)
 
 theorem argOf_ofTy {O : Oracle} {R : InputRead} {T : Ty} {x : Value} (h : ArgOf O R x T) :
     OfTy R.ctors R.sorts T x := h.1
@@ -1293,31 +1326,31 @@ theorem fht_with {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) 
     {f : Value} {Ts : List Ty} {U : Ty} (h : O.function_has_type P env f Ts U = true)
     {qa : Question → Bool} (hqa : O.ConsistentC qa) {vs : List Value} {fuel : Int} {r : Value}
     (ha : apply_with O qa P true fuel f vs = .Ok r) :
-    (O.have_shapes P env vs (erase_all Ts) = true → O.has_shape P env r (erase U) = true) ∧
-    (O.have_types P env vs (erase_all Ts) = true → O.has_type P env r (erase U) = true) ∧
+    (O.have_shapes P env vs (ground_all (O.resolve_all (env_types env) Ts)) = true → O.has_shape P env r (ground (O.resolve (env_types env) U)) = true) ∧
+    (O.have_types P env vs (ground_all (O.resolve_all (env_types env) Ts)) = true → O.has_type P env r (ground (O.resolve (env_types env) U)) = true) ∧
     (O.have_types P env vs Ts = true → O.has_type P env r U = true) := by
   have hd : O.DetC QEquiv.SQ (.function_has_type P env f Ts U) true := hTW.det hO h
   have inst : ∀ qa' : Question → Bool, O.rhsWith qa' (.function_has_type P env f Ts U) = true →
       apply_with O qa' P true fuel f vs = .Ok r →
-      ((!qa' (.have_shapes P env vs (erase_all Ts))) || qa' (.has_shape P env r (erase U))) &&
-      (((!qa' (.have_types P env vs (erase_all Ts))) || qa' (.has_type P env r (erase U))) &&
+      ((!qa' (.have_shapes P env vs (ground_all (O.resolve_all (env_types env) Ts)))) || qa' (.has_shape P env r (ground (O.resolve (env_types env) U)))) &&
+      (((!qa' (.have_types P env vs (ground_all (O.resolve_all (env_types env) Ts)))) || qa' (.has_type P env r (ground (O.resolve (env_types env) U)))) &&
         ((!qa' (.have_types P env vs Ts)) || qa' (.has_type P env r U))) = true := by
     intro qa' hr ha'
     simp only [Oracle.rhsWith, decide_eq_true_eq] at hr
     have := hr vs fuel r
     simpa [ha'] using this
-  refine ⟨fun hv => hTW.detC (.has_shape P env r (erase U)) true
+  refine ⟨fun hv => hTW.detC (.has_shape P env r (ground (O.resolve (env_types env) U))) true
       (det_of_apply_with hTW hd hqa ha (by simp [Question.IsAsm]) fun qa' hqa' hr ha' => ?_),
-    fun hv => hTW.detC (.has_type P env r (erase U)) true
+    fun hv => hTW.detC (.has_type P env r (ground (O.resolve (env_types env) U))) true
       (det_of_apply_with hTW hd hqa ha (by simp [Question.IsAsm]) fun qa' hqa' hr ha' => ?_),
     fun hv => hTW.detC (.has_type P env r U) true
       (det_of_apply_with hTW hd hqa ha (by simp [Question.IsAsm]) fun qa' hqa' hr ha' => ?_)⟩
   · have := inst qa' hr ha'
-    rw [hqa'.2 _ _ (hTW.det hO (q := .have_shapes P env vs (erase_all Ts)) hv)] at this
+    rw [hqa'.2 _ _ (hTW.det hO (q := .have_shapes P env vs (ground_all (O.resolve_all (env_types env) Ts))) hv)] at this
     simp only [Bool.and_eq_true, Bool.not_true, Bool.false_or, decide_eq_true_eq] at this
     exact this.1
   · have := inst qa' hr ha'
-    rw [hqa'.2 _ _ (hTW.det hO (q := .have_types P env vs (erase_all Ts)) hv)] at this
+    rw [hqa'.2 _ _ (hTW.det hO (q := .have_types P env vs (ground_all (O.resolve_all (env_types env) Ts))) hv)] at this
     simp only [Bool.and_eq_true, Bool.not_true, Bool.false_or, decide_eq_true_eq] at this
     exact this.2.1
   · have := inst qa' hr ha'
@@ -1336,13 +1369,13 @@ theorem funInner_of {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
     | ClosureV ps b e =>
       simp only [Bool.and_eq_true] at hr
       refine ⟨⟨ps, b, e, rfl, by
-        have he := hr.1.1
+        have he := hr.2.1.1
         simp only [decide_eq_true_eq] at he
         rw [he, Inox.Bridge.resolve_all_base hO _ fun T hT => by
           have := hTs' T hT
           cases T <;> simp_all [intOrBool, BaseTy]]⟩, fun ys hys qa hqa n r' ha => ?_⟩
       exact ofTy_intOrBool hO hTW U' hU'
-        ((fht_with hO hTW hr.1.2 hqa ha).2.2 (have_types_intOrBool hO hTW hys hTs'))
+        ((fht_with hO hTW hr.2.1.2 hqa ha).2.2 (have_types_intOrBool hO hTW hys hTs'))
     | _ => simp at hr
   | _ => trivial
 
@@ -1663,7 +1696,7 @@ theorem argOfs_of_base {O : Oracle} {R : InputRead} :
   | [], _ :: _, h => by cases h
   | _ :: _, T :: _, .cons h hs =>
     .cons ⟨ofTy_of_base T h.1, fun hT => by
-        rw [erase_baseTy]; exact h.2 (by rw [isFnTy_baseTy]; exact hT)⟩
+        rw [ground_baseTy, erase_baseTy]; exact h.2 (by rw [isFnTy_baseTy]; exact hT)⟩
       (argOfs_of_base hs)
 
 /-- The type of function values without the refinements of its result, without the dependency
@@ -1878,6 +1911,25 @@ theorem erase_all_ground (ss : List ADTSort) : ∀ Ts : List Ty, groundsOk ss Ts
   | T :: Ts, h => by
     simp only [groundsOk, Bool.and_eq_true] at h
     simp only [erase_all, erase_ground ss T h.1, erase_all_ground ss Ts h.2]
+end
+
+mutual
+theorem ground_groundOk (ss : List ADTSort) : ∀ T : Ty, groundOk ss T = true → ground T = T
+  | .IntegerType, _ | .BooleanType, _ => by simp [ground]
+  | .ADTType s args, h => by
+    simp only [groundOk, Bool.and_eq_true] at h
+    simp only [ground, ground_all_groundsOk ss args h.2]
+  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h
+  | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h
+  | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
+  | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
+    simp [groundOk] at h
+theorem ground_all_groundsOk (ss : List ADTSort) : ∀ Ts : List Ty, groundsOk ss Ts = true →
+    ground_all Ts = Ts
+  | [], _ => by simp [ground_all]
+  | T :: Ts, h => by
+    simp only [groundsOk, Bool.and_eq_true] at h
+    simp only [ground_all, ground_groundOk ss T h.1, ground_all_groundsOk ss Ts h.2]
 end
 
 mutual
@@ -2236,6 +2288,75 @@ theorem erase_arg {cs : List Constructor} {ss : List ADTSort} {T : Ty}
     simp only [erase, erase_all_arg0 h]
   | _ => exact erase_arg0 (by simpa [argTyOk] using h)
 
+theorem det_has_type_arg0G {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} {vars : List Binding}
+    {x : Value} {T : Ty}
+    (h : OfTy cs ss T x) (hT : argTyOk0 cs ss T = true) :
+    O.Det (.has_type (.Program fns cs ss is eqs ft) (.Env [] vars) x (ground T)) true := by
+  cases T with
+  | IntegerType => exact det_has_type_arg0 hO h hT
+  | BooleanType => exact det_has_type_arg0 hO h hT
+  | TypeParameter a => cases h; exact Oracle.Det.int
+  | ADTType s args =>
+    have e : ground (.ADTType s args) = .ADTType s args := by
+      cases args with
+      | nil => simp [ground, ground_all]
+      | cons a as =>
+        simp only [argTyOk0, Bool.and_eq_true] at hT
+        exact ground_groundOk ss _ hT.1
+    rw [e]
+    exact det_has_type_arg0 hO h hT
+  | _ => simp [argTyOk0] at hT
+
+theorem det_have_types_tup0G {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} {vars : List Binding} :
+    ∀ {xs : List Value} {Ts : List Ty}, OfTys cs ss (Ts.map (Param.Param "")) xs →
+      (∀ T ∈ Ts, argTyOk0 cs ss T = true) →
+      O.Det (.have_types (.Program fns cs ss is eqs ft) (.Env [] vars) xs (ground_all Ts)) true
+  | [], [], _, _ => by simp only [ground_all]; exact Oracle.Det.have_types_nil
+  | [], _ :: _, h, _ => by cases h
+  | _ :: _, [], h, _ => by cases h
+  | _ :: _, T :: Ts, h, hT => by
+    cases h with
+    | cons h0 hs =>
+    simp only [ground_all]
+    exact Oracle.Det.have_types_cons (det_has_type_arg0G hO h0 (hT T List.mem_cons_self))
+      (det_have_types_tup0G hO hs fun U hU => hT U (List.mem_cons_of_mem _ hU))
+
+theorem det_has_type_argG {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} {vars : List Binding}
+    {x : Value} {T : Ty}
+    (h : OfTy cs ss T x) (hT : argTyOk cs ss T = true) :
+    O.Det (.has_type (.Program fns cs ss is eqs ft) (.Env [] vars) x (ground T)) true := by
+  cases T with
+  | TupleType Ts =>
+    simp only [argTyOk, List.all_eq_true] at hT
+    cases h with
+    | tuple h =>
+    have hd := det_have_types_tup0G (ft := ft) (fns := fns) (is := is) (eqs := eqs) (vars := vars) hO h hT
+    simp only [ground]
+    exact Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ hd]
+  | _ => exact det_has_type_arg0G hO h (by simpa [argTyOk] using hT)
+
+/-- `det_has_type_argE`, at the grounded type. -/
+theorem det_has_type_argEG {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} {vars : List Binding}
+    {x : Value} {T : Ty}
+    (h : OfTy cs ss T x) (hT : argTyOkR cs ss T = true) :
+    O.Det (.has_type (.Program fns cs ss is eqs ft) (.Env [] vars) x (ground T)) true := by
+  cases T with
+  | RefinementType y T0 q =>
+    simp only [argTyOkR] at hT
+    cases h with
+    | refine h0 =>
+    rw [ground]
+    exact det_has_type_argG hO h0 hT
+  | _ =>
+    simp only [argTyOkR] at hT
+    exact det_has_type_argG hO h hT
+
+theorem has_type_argEG {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} {vars : List Binding}
+    {x : Value} {T : Ty}
+    (h : OfTy cs ss T x) (hT : argTyOkR cs ss T = true) :
+    O.has_type (.Program fns cs ss is eqs ft) (.Env [] vars) x (ground T) = true :=
+  hO.det (det_has_type_argEG hO h hT)
+
 theorem det_has_type_argE {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} {vars : List Binding}
     {x : Value} {T : Ty}
     (h : OfTy cs ss T x) (hT : argTyOkR cs ss T = true) :
@@ -2283,24 +2404,26 @@ def argFnOk (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
 theorem have_types_argOf {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {vars : List Binding} :
     ∀ {xs : List Value} {Ts : List Ty}, List.Forall₂ (ArgOf O R) xs Ts →
       (∀ T ∈ Ts, argFnOk R.ctors R.sorts T = true) →
-      O.have_types R.program (.Env [] vars) xs (erase_all Ts) = true
-  | [], [], .nil, _ => by simp only [erase_all]; exact hO.have_types_of_det Oracle.Det.have_types_nil
+      O.have_types R.program (.Env [] vars) xs (ground_all Ts) = true
+  | [], [], .nil, _ => by simp only [ground_all]; exact hO.have_types_of_det Oracle.Det.have_types_nil
   | _ :: _, T :: _, .cons h hs, hT => by
-    simp only [erase_all]
+    simp only [ground_all]
     refine hTW.have_types_cons_up hO ?_ (have_types_argOf hO hTW hs fun U hU => hT U (List.mem_cons_of_mem _ hU))
     have h1 := hT T List.mem_cons_self
     simp only [argFnOk, Bool.or_eq_true] at h1
     by_cases hf : isFnTy T = true
-    · exact h.2 hf vars
-    · exact has_type_argE hO hTW h.1 (h1.resolve_right hf)
+    · rw [(h.2 hf).1]; exact (h.2 hf).2 vars
+    · exact has_type_argEG hO h.1 (h1.resolve_right hf)
 
 /-- A function value of a type of function values has, on arguments of the types of its
 parameters without their refinements, values of the type of its result without its
 refinements. -/
 theorem fht_erased {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : Env} {f : Value}
     {Ts : List Ty} {U : Ty} (h : O.function_has_type P env f Ts U = true) {vs : List Value}
-    {fuel : Int} {r : Value} (hvs : O.have_types P env vs (erase_all Ts) = true)
-    (ha : apply O P true fuel f vs = .Ok r) : O.has_type P env r (erase U) = true := by
+    {fuel : Int} {r : Value}
+    (hvs : O.have_types P env vs (ground_all (O.resolve_all (env_types env) Ts)) = true)
+    (ha : apply O P true fuel f vs = .Ok r) :
+    O.has_type P env r (ground (O.resolve (env_types env) U)) = true := by
   (rw [(hTW.so hO).function_has_type] at h <;> try twf)
   simp only [decide_eq_true_eq] at h
   have := h vs fuel r
@@ -2313,8 +2436,9 @@ refinements. -/
 theorem pht_erased {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : Env} {f : Value}
     {ps : List Param} {U : Ty} (h : O.pi_has_type P env f ps U = true) {vs : List Value}
     {fuel : Int} {r : Value} {bs : List Binding} (hbs : bind_all (param_ids ps) vs = .Ok bs)
-    (hvs : O.have_types P env vs (erase_params ps) = true) (ha : apply O P true fuel f vs = .Ok r) :
-    O.has_type P env r (erase U) = true := by
+    (hvs : O.have_types P env vs (ground_params (O.resolve_params (env_types env) ps)) = true)
+    (ha : apply O P true fuel f vs = .Ok r) :
+    O.has_type P env r (ground (O.resolve (env_types env) U)) = true := by
   (rw [(hTW.so hO).pi_has_type] at h <;> try twf)
   simp only [decide_eq_true_eq] at h
   have := h vs fuel r bs
@@ -2456,6 +2580,24 @@ theorem has_shape_ofTy_erase {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft}
   exact has_shape_ofTy hO hC _ v _ vars (Nat.lt_succ_self _) (fieldShape_baseTy hT)
     (ofTy_baseTy h)
 
+theorem ground_fieldShape {ss : List ADTSort} : ∀ {T : Ty}, fieldShape ss T = true →
+    ground T = erase T
+  | .IntegerType, _ | .BooleanType, _ => rfl
+  | .ADTType s [], _ => by simp [ground, ground_all, erase, erase_all]
+  | .RefinementType _ T _, h => by
+    rw [ground, erase]; exact ground_fieldShape (by simpa [fieldShape] using h)
+  | .ADTType _ (_ :: _), h | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
+  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h
+  | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
+  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by simp [fieldShape] at h
+
+theorem ground_all_fieldShape {ss : List ADTSort} : ∀ {Ts : List Ty},
+    (∀ T ∈ Ts, fieldShape ss T = true) → ground_all Ts = erase_all Ts
+  | [], _ => by simp [ground_all, erase_all]
+  | T :: Ts, h => by
+    simp only [ground_all, erase_all, ground_fieldShape (h T List.mem_cons_self),
+      ground_all_fieldShape fun U hU => h U (List.mem_cons_of_mem _ hU)]
+
 theorem have_shapes_ofTy {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft}
     (hC : ctorsShape cs ss = true) {vars : List Binding} :
     ∀ {xs : List Value} {Ts : List Ty}, List.Forall₂ (fun x T => OfTy cs ss T x) xs Ts →
@@ -2472,8 +2614,10 @@ of its parameters, values of the shape of the type of its result. -/
 theorem fht_shape {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : Env}
     {f : Value} {Ts : List Ty} {U : Ty}
     (h : O.function_has_type P env f Ts U = true) {vs : List Value}
-    {fuel : Int} {r : Value} (hvs : O.have_shapes P env vs (erase_all Ts) = true)
-    (ha : apply O P true fuel f vs = .Ok r) : O.has_shape P env r (erase U) = true := by
+    {fuel : Int} {r : Value}
+    (hvs : O.have_shapes P env vs (ground_all (O.resolve_all (env_types env) Ts)) = true)
+    (ha : apply O P true fuel f vs = .Ok r) :
+    O.has_shape P env r (ground (O.resolve (env_types env) U)) = true := by
   (rw [(hTW.so hO).function_has_type] at h <;> try twf)
   simp only [decide_eq_true_eq] at h
   have := h vs fuel r
@@ -2537,6 +2681,38 @@ theorem ofTy_resE {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
     exact ofTy_tparam hO h
   · cases hU
 
+theorem ofTy_resG {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {vars : List Binding} {r : Value}
+    {U : Ty} (hU : resTyOk U = true)
+    (h : O.has_type R.program (.Env [] vars) r (ground U) = true) :
+    OfTy R.ctors R.sorts (baseTy U) r := by
+  rw [ground_baseTy] at h
+  unfold resTyOk at hU
+  split at hU
+  · next he =>
+    rw [he] at h ⊢
+    simp only [ground] at h
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
+    cases r <;> simp at h
+    exact .int _
+  · next he =>
+    rw [he] at h ⊢
+    simp only [ground] at h
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
+    cases r <;> simp at h
+    exact .bool _
+  · next Ts U' he =>
+    rw [he] at h ⊢
+    (rw [ground, (hTW.so hO).has_type] at h <;> try twf)
+    cases r <;> simp at h
+    exact .fn
+  · next a he =>
+    rw [he] at h ⊢
+    simp only [ground] at h
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
+    cases r <;> simp at h
+    exact .tparam _ _
+  · cases hU
+
 /-- `pht_erased` and `pht_typed` at the values of a function value with answers that agree with
 determination. -/
 theorem pht_with {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : Env}
@@ -2544,13 +2720,13 @@ theorem pht_with {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) 
     {qa : Question → Bool} (hqa : O.ConsistentC qa) {vs : List Value} {fuel : Int} {r : Value}
     {bs : List Binding} (hbs : bind_all (param_ids ps) vs = .Ok bs)
     (ha : apply_with O qa P true fuel f vs = .Ok r) :
-    (O.have_types P env vs (erase_params ps) = true → O.has_type P env r (erase U) = true) ∧
+    (O.have_types P env vs (ground_params (O.resolve_params (env_types env) ps)) = true → O.has_type P env r (ground (O.resolve (env_types env) U)) = true) ∧
     (O.params_have_types P env vs ps = true →
       O.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r U = true) := by
   have hd : O.DetC QEquiv.SQ (.pi_has_type P env f ps U) true := hTW.det hO h
   have inst : ∀ qa' : Question → Bool, O.rhsWith qa' (.pi_has_type P env f ps U) = true →
       apply_with O qa' P true fuel f vs = .Ok r →
-      ((!qa' (.have_types P env vs (erase_params ps))) || qa' (.has_type P env r (erase U))) &&
+      ((!qa' (.have_types P env vs (ground_params (O.resolve_params (env_types env) ps)))) || qa' (.has_type P env r (ground (O.resolve (env_types env) U)))) &&
         ((!qa' (.params_have_types P env vs ps)) ||
           qa' (.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r U)) = true := by
     intro qa' hr ha'
@@ -2558,12 +2734,12 @@ theorem pht_with {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) 
     have := hr vs fuel r bs
     simp [ha', hbs] at this
     simp [this.2]
-  refine ⟨fun hv => hTW.detC (.has_type P env r (erase U)) true
+  refine ⟨fun hv => hTW.detC (.has_type P env r (ground (O.resolve (env_types env) U))) true
       (det_of_apply_with hTW hd hqa ha (by simp [Question.IsAsm]) fun qa' hqa' hr ha' => ?_),
     fun hv => hTW.detC (.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r U) true
       (det_of_apply_with hTW hd hqa ha (by simp [Question.IsAsm]) fun qa' hqa' hr ha' => ?_)⟩
   · have := inst qa' hr ha'
-    rw [hqa'.2 _ _ (hTW.det hO (q := .have_types P env vs (erase_params ps)) hv)] at this
+    rw [hqa'.2 _ _ (hTW.det hO (q := .have_types P env vs (ground_params (O.resolve_params (env_types env) ps))) hv)] at this
     simp only [Bool.and_eq_true, Bool.not_true, Bool.false_or, decide_eq_true_eq] at this
     exact this.1
   · have := inst qa' hr ha'
@@ -2583,20 +2759,22 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     cases v with
     | ClosureV ps b e =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      obtain ⟨⟨hps, hf⟩, -⟩ := h
+      obtain ⟨-, ⟨hps, hf⟩, -⟩ := h
       refine ⟨⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
+      have F := fht_with hO hTW hf hqa ha
+      simp only [env_types, resolve_all_empty hO, resolve_empty hO] at F
       rcases hT with ⟨hTs, hU⟩ | ⟨⟨hC, hTs⟩, hU⟩
-      · exact ⟨ofTy_resE hO hTW hU ((fht_with hO hTW hf hqa ha).2.1
-            (have_types_argOf hO hTW hxs hTs)),
-          fun hht => (fht_with hO hTW hf hqa ha).2.2 hht⟩
-      · have hargs : O.have_shapes R.program (Env.Env [] E) xs (erase_all Ts) = true :=
-          hO.det (have_shapes_ofTy hO hC (hxs.imp fun _ _ h => h.1) hTs)
-        have hr := (fht_with hO hTW hf hqa ha).1 hargs
-        rw [erase_baseTy] at hr
-        refine ⟨?_, fun hht => (fht_with hO hTW hf hqa ha).2.2 hht⟩
+      · exact ⟨ofTy_resG hO hTW hU (F.2.1 (have_types_argOf hO hTW hxs hTs)),
+          fun hht => F.2.2 hht⟩
+      · have hargs : O.have_shapes R.program (Env.Env [] E) xs (ground_all Ts) = true := by
+          rw [ground_all_fieldShape hTs]
+          exact hO.det (have_shapes_ofTy hO hC (hxs.imp fun _ _ h => h.1) hTs)
+        have hr := F.1 hargs
+        rw [ground_baseTy] at hr
+        refine ⟨?_, fun hht => F.2.2 hht⟩
         revert hr hU
         cases baseTy U <;> simp only [intOrBool, Bool.false_eq_true, IsEmpty.forall_iff,
-          forall_const] <;> intro hr <;> simp only [erase] at hr <;>
+          forall_const] <;> intro hr <;> simp only [ground] at hr <;>
           (rw [(hTW.so hO).has_shape] at hr <;> try twf) <;> cases r <;> simp [prim_has_type] at hr
         · exact .int _
         · exact .bool _
@@ -2607,22 +2785,23 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     cases v with
     | ClosureV ps b e =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      obtain ⟨⟨hps, hf⟩, -⟩ := h
+      obtain ⟨-, ⟨hps, hf⟩, -⟩ := h
       refine ⟨⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
       obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids qs) xs (by
         rw [Inox.Simplified.param_ids_length, ← param_types_len, hxs.length_eq])
       have he := (pht_with hO hTW hf hqa hbs ha).1 (by
-        rw [erase_params_types]; exact have_types_argOf hO hTW hxs hTs)
-      exact ⟨ofTy_resE hO hTW hU he, fun hpt => ⟨bs, hbs, by
+        simp only [env_types, resolve_params_empty hO, ground_params_types]
+        exact have_types_argOf hO hTW hxs hTs)
+      simp only [env_types, resolve_empty hO] at he
+      exact ⟨ofTy_resG hO hTW hU he, fun hpt => ⟨bs, hbs, by
         have := (pht_with hO hTW hf hqa hbs ha).2 hpt
         simpa only [env_types, env_vars] using this⟩⟩
     | _ => simp at h
 
-/-- The type of function values `T` where the type parameters are the types of `σ`. -/
-def arrowAt (σ : List (Id × Ty)) : Ty → Ty
-  | .FunctionType Ts U =>
-    .FunctionType (Inox.Simplified.substTys σ Ts) (Inox.Simplified.substTy σ U)
-  | T => T
+/-- The type of function values `T` where the type parameters are the types of `σ`, everywhere
+in it (`dsubst`). -/
+def arrowAt (σ : List (Id × Ty)) (T : Ty) : Ty :=
+  Inox.TypeSubst.dsubst (fun x => σ.lookup x) T
 
 /-- The type of the function values of a field of the type `T` of function values: `T`, or,
 for a dependent type, the type without its refinements and dependency (`plainTy`). -/
@@ -2630,9 +2809,15 @@ def fnFieldTy : Ty → Ty
   | T@(.PiType _ _) => plainTy T
   | T => T
 
+/-- A type of function values of parameters of `argFnOk` and a result of `resTyOk`, where
+`FunPlain` follows from the typing of Inox (`funPlain_of_has_type`). -/
+def fnFieldOk (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+  | .FunctionType Ts U => Ts.all (argFnOk cs ss) && resTyOk U
+  | _ => false
+
 /-- The function values of the fields of the value `v` of a datatype of the type `T` are of the
 types of their fields, where the type parameters of the sort are the type arguments of `T`
-without their refinements, as `FunPlain` types them. -/
+without their refinements, as `FunPlain` types them, where these types are of `fnFieldOk`. -/
 def FieldFns (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
   match T, v with
   | .ADTType s Us, .ADTV c _ vs =>
@@ -2640,6 +2825,7 @@ def FieldFns (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
       lookup_sort R.sorts s = .Ok (.Sort s tparams inv eq) →
       List.Forall₂ (fun p w => match p with
         | .Param _ T0 => isArrow T0 = true →
+          fnFieldOk R.ctors R.sorts (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) = true →
           FunPlain O R (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) w) fs vs
   | _, _ => True
 
@@ -2689,15 +2875,12 @@ theorem has_type_closed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typin
 /-- Values of the variables of the input, of their types, that make all its constraints hold
 in its program. A value is of its type as Inox types it (`has_type`), in the
 environment of the values of the solution, which the refinements of the type may mention. A
-value other than a function value is of its type as `OfTy` types it too, and the function values
-of the fields of the values of datatypes are of their types as `FunPlain` types them
-(`FieldFns`). -/
+value other than a function value is of its type as `OfTy` types it too. -/
 def InputSolution (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
   List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
       O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = false) ∨
       (O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = true)) vs
     (R.vars.map fun p => R.tyOf p.1 p.2) ∧
-    List.Forall₂ (fun v T => FieldFns O R T v) vs (R.vars.map Prod.snd) ∧
     ∃ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs ∧
       ∀ q ∈ R.query, ∃ n, ftruth noGraph O R.program n (Env.Env [] bs) q = .Ok true
 
@@ -2929,21 +3112,29 @@ theorem inhabitant_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typi
               simp only [bodyOf, hU, ↓reduceIte] at ha
               rw [hr] at ha
               cases ha
-              have hpl : erase U = U := by
-                cases U <;> simp [baseInhabited] at hU <;> first | rfl | simp [erase]
-              rw [hpl]
+              simp only [env_types, resolve_empty hO]
               have hq := hqa _ _ (ht P vars)
               have hq' := hqa _ _ (hts P vars)
-              exact ⟨.inr hq', .inr hq, .inr hq⟩
+              cases U <;> simp [baseInhabited] at hU
+              · exact ⟨.inr hq', .inr hq, .inr hq⟩
+              · exact ⟨.inr hq', .inr hq, .inr hq⟩
+              · have e := hr (fun _ => true) 1 vars
+                simp [literalOf, eval_with] at e
+                subst e
+                exact ⟨.inr (hqa _ _ Oracle.Det.hs_int), .inr (hqa _ _ Oracle.Det.int), .inr hq⟩
             · simp only [bodyOf, hU, Bool.false_eq_true, ↓reduceIte, eval_with] at ha
               cases ha
           · cases ha
           · cases ha
       · left; exact ha
+    have hadm : admissible O P (.ClosureV (Ts.map (.Param "$x")) (bodyOf U) (.Env [] [])) = true := by
+      unfold bodyOf; split
+      · cases U <;> simp [admissible, inert_expr, literalOf]
+      · simp [admissible, inert_expr]
     refine hO.has_type_of_det (Oracle.Det.step fun qa hqa => ?_)
     simp only [Oracle.rhsWith, inhabitant, param_types_map, env_types, decide_true,
       Bool.true_and, hqa _ _ hf, hqa _ _ (Inox.Typing.function_terminates_of_partial_det hPf),
-      Bool.and_self]
+      Bool.and_self, hadm]
   | TupleType Ts =>
     simp only [inhabited] at hT
     have h := inhabitants_typed hO hTW hPf hT vars
@@ -3208,7 +3399,7 @@ closures, so at a Boolean they keep them; or where one is that a variable of a t
 `emptySetTy` isn't the empty set. -/
 theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     (h : R.isFalse = true) : ∀ vs, ¬ InputSolution O R vs := by
-  intro vs ⟨hvs, _, bs, hbs, hsol⟩
+  intro vs ⟨hvs, bs, hbs, hsol⟩
   obtain ⟨q, hq, hn⟩ := List.any_eq_true.mp h
   obtain ⟨n, hv⟩ := hsol q hq
   rw [Bool.or_eq_true] at hn

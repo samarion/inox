@@ -237,6 +237,7 @@ theorem Oracle.extVariant_answer {q : Question} (hq : ¬q.IsExt) :
 
 theorem Oracle.extVariant_typingWF {P : Program} (hT : O.TypingWF P) :
     O.extVariant.TypingWF P where
+  admits v := by rw [Oracle.extVariant]; exact hT.admits v
   rhs_sq := by rw [Oracle.extVariant, Oracle.rhsWith_withAnswers]; exact hT.rhs_sq
   respecting := by rw [Oracle.extVariant, Oracle.answer_withAnswers]; exact extCoh_respecting hT
   detC := by
@@ -264,7 +265,8 @@ theorem Oracle.extVariant_respects (hR : O.Respects) : O.extVariant.Respects := 
     fun P env p => Oracle.extVariant_answer (q := .assumption_holds P env p) (by simp [Question.IsExt])
   have hf : ∀ P env p, O.extVariant.assumption_fails P env p = O.assumption_fails P env p :=
     fun P env p => Oracle.extVariant_answer (q := .assumption_fails P env p) (by simp [Question.IsExt])
-  refine ⟨hR.value_eq, hR.set_contains, hR.subset, hR.bag_get, hR.map_get, fun P env p env2 q => ?_⟩
+  refine ⟨hR.value_eq, hR.set_contains, hR.subset, hR.bag_get, hR.map_get, hR.resolve, hR.resolve_all, fun P env p env2 q => ?_,
+    hR.admits⟩
   have := hR.assumption P env p env2 q
   simp only [respects_assumption] at this ⊢
   rw [hh, hh, hf, hf]

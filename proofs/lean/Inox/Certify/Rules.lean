@@ -492,7 +492,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
       ¬ Satisfies M r.base) :
     False := by
-  have ⟨_, _, bs0, hbs0, _⟩ := hsol
+  have ⟨_, bs0, hbs0, _⟩ := hsol
   obtain ⟨G, vs', ⟨hG, hU, hRr, hGd, hNA, hT, hRa, hWv, _, hSS, hS⟩, hNest⟩ :=
     input_link_model_base_nest hO hEC hRsp hty hsrc hplain hlink htyped hft hfnT hinst hit hTW hTQ vs hsol
   have hsrc0 := hsrc
@@ -1362,7 +1362,7 @@ theorem holds_lamCapINoUnfold {G : Graph} {O : Oracle} {P : Program}
       M ⟨hI, hSV⟩ hsat
   · exact Inox.Rules.holds_lamEqExtCapB hty hnd hbase hE halls hSiteTys h hsub M ⟨hI, hCap⟩ hsat
   · exact Inox.Rules.holds_lamEqIntCapB hty hnd hbase hE halls hSiteTys h hsub M ⟨hI, hCap⟩ hsat
-  · exact Inox.Rules.holds_lamNeIntB hty hnd hbase hE halls h hsub M hI hsat
+  · exact Inox.Rules.holds_lamNeIntB hty hnd hbase hE halls hSiteTys h hsub M hI hsat
 
 theorem holds_lamINoUnfold {G : Graph} {O : Oracle} {P : Program}
     {D : List Data} {S : List Sig} (hO : O.Sound) (hty : LogosTyping)
