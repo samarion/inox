@@ -14,6 +14,12 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Classes
 
+/-- `erase_tsubst_zip` for the erasing substitution. -/
+theorem erase_esubst_zip (tps : List Id) (Us : List Ty) (T : Ty) :
+    erase (esubst (fun x => (tps.zip Us).lookup x) T) =
+      erase (esubst (fun x => (tps.zip (erase_all Us)).lookup x) T) :=
+  erase_tsubst_zip tps Us (erase T)
+
 section
 variable {O : Oracle} {P : Program}
 
@@ -254,7 +260,7 @@ theorem ctorTys_erase {cs : List Constructor} {ss : List ADTSort} {s c : Id} {tp
     · cases h
       refine ⟨_, by simp only [*, if_true]; rfl, ?_⟩
       rw [erase_all_map, erase_all_map]
-      exact List.map_congr_left fun T _ => (erase_tsubst_zip _ _ T).symm
+      exact List.map_congr_left fun T _ => (erase_esubst_zip _ _ T).symm
     · cases h
   · cases h
 
@@ -290,15 +296,15 @@ theorem selTy_ctor {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps : L
     {T : Ty} (h : selTy cs ss s tps sel = some T) {c : Id} {fs : List Param} {T0 : Ty}
     (hk : Constructor.Constructor c s fs ∈ cs) (hp : pTyOf sel fs = some T0) :
     ∃ nm tparams inv eqf, lookup_sort ss s = .Ok (.Sort nm tparams inv eqf) ∧
-      erase (Inox.Local.tsubst (fun x => (tparams.zip tps).lookup x) T0) = T := by
+      erase (esubst (fun x => (tparams.zip tps).lookup x) T0) = T := by
   unfold selTy at h
   split at h
   · rename_i nm tparams inv eqf hs
     refine ⟨nm, tparams, inv, eqf, hs, ?_⟩
-    have hmem : erase (Inox.Local.tsubst (fun x => (tparams.zip tps).lookup x) T0) ∈
+    have hmem : erase (esubst (fun x => (tparams.zip tps).lookup x) T0) ∈
         cs.filterMap (fun k => match k with
           | .Constructor _ s' fs => if s' == s then
-            (pTyOf sel fs).map (fun T0 => erase (Inox.Local.tsubst (fun x => (tparams.zip tps).lookup x) T0))
+            (pTyOf sel fs).map (fun T0 => erase (esubst (fun x => (tparams.zip tps).lookup x) T0))
             else none) :=
       List.mem_filterMap.mpr ⟨_, hk, by simp [hp]⟩
     dsimp only at h
@@ -761,7 +767,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                         selTy_ctor hok (lookup_ctor_mem' hk') hp
                       rw [hsrt] at hs'
                       cases hs'
-                      rw [← erase_tsubst_zip] at huv
+                      rw [← erase_esubst_zip] at huv
                       rw [← hT0, erase_erase]
                       exact closeV 0 u (fun m _ h1 => by
                         dsimp only at *; rw [eval, h1]; dsimp only; rw [hk]; exact hu) huv
