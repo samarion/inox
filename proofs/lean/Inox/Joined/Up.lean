@@ -84,7 +84,7 @@ def inlCall (fs : List FunDef) : Nat → Id → Expr → Option Expr
   | n + 1, y, .FunctionInvocation f [] [.Variable z] =>
     if z = y then
       match lookup_fun fs f with
-      | .Ok (.FunDef _ [] [a] body) => (inlCall fs n a body).map (substVar a (.Variable y))
+      | .Ok (.FunDef _ [] [a] _ _ body) => (inlCall fs n a body).map (substVar a (.Variable y))
       | _ => none
     else none
   | _, y, e => if Inox.Input.pureExprCheck y e then some e else none
@@ -92,7 +92,7 @@ def inlCall (fs : List FunDef) : Nat → Id → Expr → Option Expr
 theorem inlCall_pure {fs : List FunDef} {n : Nat} {y : Id} {e e' : Expr}
     (h : inlCall fs n y e = some e') : Inox.Typing.PureExpr y e' := by
   fun_induction inlCall fs n y e generalizing e' with
-  | case1 n f y fid a body hl ih =>
+  | case1 n f y fid a _ _ body hl ih =>
     simp only [Option.map_eq_some_iff] at h
     obtain ⟨b', hb, rfl⟩ := h
     exact pure_substVar_var (ih hb)
@@ -110,7 +110,7 @@ theorem eval_inlCall_of {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : Li
       eval O (.Program fns cs ss is eqm ft) true fuel (.Env t (.Binding y v :: vs)) e = .Ok w →
       ∀ (Q : Program) t' vs', eval O Q true fuel (.Env t' (.Binding y v :: vs')) e' = .Ok w := by
   fun_induction inlCall fns n y e generalizing e' with
-  | case1 n f y fid a body hl ih =>
+  | case1 n f y fid a _ _ body hl ih =>
     simp only [Option.map_eq_some_iff] at h
     obtain ⟨b', hb, rfl⟩ := h
     intro fuel t vs v w he Q t' vs'
@@ -141,7 +141,7 @@ theorem eval_of_inlCall {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : Li
         eval_with O qa (.Program fns cs ss is eqm ft) true fuel' (.Env t (.Binding y v :: vs)) e =
           .Ok w := by
   fun_induction inlCall fns n y e generalizing e' with
-  | case1 n f y fid a body hl ih =>
+  | case1 n f y fid a _ _ body hl ih =>
     simp only [Option.map_eq_some_iff] at h
     obtain ⟨b', hb, rfl⟩ := h
     intro Q fuel t' vs' v w he qa t vs

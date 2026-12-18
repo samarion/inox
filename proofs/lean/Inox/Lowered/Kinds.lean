@@ -19,7 +19,7 @@ theorem fcall_inv {Am : Asm} {Q : Program} {f : Id} {tparams params : List Id} {
       fevalA Am G O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body = .Ok v := by
   cases Q with
   | Program fns cs ss is eqs _ =>
-  have h : lookup_fun fns f = .Ok (.FunDef f tparams params body) := h
+  obtain ⟨_, _, h⟩ : ∃ pts r, lookup_fun fns f = .Ok (.FunDef f tparams params pts r body) := h
   rw [fcallA] at hc
   by_cases hf : fuel ≤ 0
   · rw [dite_eq_left_of_eq_true (eq_true hf)] at hc
@@ -39,7 +39,7 @@ theorem fcall_fun {Am : Asm} {Q : Program} {f : Id} {tparams params : List Id} {
       fevalA Am G O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body := by
   cases Q with
   | Program fns cs ss is eqs _ =>
-  have h : lookup_fun fns f = .Ok (.FunDef f tparams params body) := h
+  obtain ⟨_, _, h⟩ : ∃ pts r, lookup_fun fns f = .Ok (.FunDef f tparams params pts r body) := h
   rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hG]
   simp only [h, hbs]
 

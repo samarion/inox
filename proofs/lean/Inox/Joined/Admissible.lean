@@ -41,7 +41,7 @@ theorem instances_ok_mem {P : Program} {gt : List Instance} : ∀ {insts : List 
 /-- Instances that `semantics.md` accepts are instances whose bodies `tcE` accepts. -/
 theorem gtOk_of_instances_ok {P : Program} {gt : List Instance} (h : instances_ok P gt gt = true) :
     GTOk P (instL gt) := by
-  intro q hq nm tparams ids body hl
+  intro q hq nm tparams ids pts r body hl
   obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hq
   obtain ⟨g, tps, ts, u⟩ := i
   have hc := instances_ok_mem h _ hi
@@ -49,7 +49,7 @@ theorem gtOk_of_instances_ok {P : Program} {gt : List Instance} (h : instances_o
   | Program fs cs ss is eqs x =>
     simp only [progFuns] at hl
     simp only [instances_ok, Bool.and_true, hl, Bool.and_eq_true] at hc
-    obtain ⟨hlen, hty⟩ := hc
+    obtain ⟨⟨hlen, -⟩, hty⟩ := hc
     refine ⟨ids_fit_exactly_iff _ _ hlen, ?_⟩
     rw [is_type_eq (erase_erase u)] at hty
     have := isTy_inv hty

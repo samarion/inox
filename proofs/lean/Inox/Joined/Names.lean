@@ -160,7 +160,7 @@ def funPairs (R : InputRead) (P : List FunDef) : Nat → Names → Names
   | n + 1, N =>
     let more := N.funs.map fun (f, g) =>
       match lookup_fun R.funs f, lookup_fun P g with
-      | .Ok (.FunDef _ _ _ b), .Ok (.FunDef _ _ _ b') => pairs 1000 b b'
+      | .Ok (.FunDef _ _ _ _ _ b), .Ok (.FunDef _ _ _ _ _ b') => pairs 1000 b b'
       | _, _ => {}
     let N' := more.foldl Names.app N
     let φ' := N'.funs.eraseDups
@@ -323,7 +323,7 @@ def Link.found (R : InputRead) (r : TermSteps) : Names :=
     | _ => {}
   -- the functions of the input, which a constraint may call where the query has their bodies
   let I : Id → Option (List Id × Expr) := fun f => match lookup_fun R.funs f with
-    | .Ok (.FunDef f0 _ ps b) => if f0 = f then some (ps, b) else none
+    | .Ok (.FunDef f0 _ ps _ _ b) => if f0 = f then some (ps, b) else none
     | _ => none
   let N0 := ((R.final.zip Qc).map fun (q, q') => (pairsI I 1000 q q').app (under q q')).foldl
     Names.app {}
@@ -489,7 +489,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
     | _, _ => none
   let θf := N.funs.eraseDups.filterMap fun (f, g) =>
     match lookup_fun R.funs f, R.ptps.lookup f with
-    | .Ok (.FunDef _ tps@(_ :: _) _ b), some (pos, _) =>
+    | .Ok (.FunDef _ tps@(_ :: _) _ _ _ b), some (pos, _) =>
       match (sigsR r).find? (·.name == g) with
         | some s => (instOf tps pos (s.params.map Prod.snd)).map (f, ·)
         | none => none
@@ -988,7 +988,7 @@ if it has one: those of the types of the instance where they are type parameters
 def Link.instKinds (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) :
     List LK × LK :=
   match L.θs.lookup f, R.ptps.lookup f, lookup_fun R.funs f with
-  | some θ, some (pos, pk), .Ok (.FunDef _ tps _ _) =>
+  | some θ, some (pos, pk), .Ok (.FunDef _ tps _ _ _ _) =>
     let atK (k : LK) : Option Id → LK := fun
       | some a => (((tps.zip θ).lookup a).map kindOfTy).getD k
       | none => k
@@ -1108,7 +1108,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   invs c := match lookup_ctor R.ctors c with
     | .Ok (.Constructor _ s fs) => match lookup_sort R.sorts s with
       | .Ok (.Sort _ _ (some inv) _) => match lookup_fun R.funs inv with
-        | .Ok (.FunDef g _ [p] B) => if g = inv then some (p, fs, B) else none
+        | .Ok (.FunDef g _ [p] _ _ B) => if g = inv then some (p, fs, B) else none
         | _ => none
       | _ => none
     | _ => none
@@ -1121,10 +1121,10 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | some c, some g, some θ => some (θ, c, g)
     | _, _, _ => none
   inl f := match lookup_fun R.funs f with
-    | .Ok (.FunDef f0 _ ps b) => if f0 = f then some (ps, b) else none
+    | .Ok (.FunDef f0 _ ps _ _ b) => if f0 = f then some (ps, b) else none
     | _ => none
   inlT f := match lookup_fun R.funs f with
-    | .Ok (.FunDef f0 tps _ _) => if f0 = f then some tps else none
+    | .Ok (.FunDef f0 tps _ _ _ _) => if f0 = f then some tps else none
     | _ => none
   urefs := L.ur
   rfuns f := match L.rf.contains f, L.φ.lookup f, R.sigs.lookup f with

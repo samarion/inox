@@ -300,7 +300,7 @@ theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} 
       cases Ps with
       | Program fns cs ss is eqs ft =>
         intro hFS hav
-        have hl' : lookup_fun fns f = .Ok (.FunDef f tparams ps (.Forall qs b)) := hFS
+        obtain ⟨_, _, hl'⟩ : ∃ pts r, lookup_fun fns f = .Ok (.FunDef f tparams ps pts r (.Forall qs b)) := hFS
         simp only [witsC, hl', hav, hbs, instQ, wits, List.mem_append]
         refine .inl ?_
         split
