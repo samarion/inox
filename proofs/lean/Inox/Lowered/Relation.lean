@@ -844,6 +844,16 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           | some k0 => Sub k0 k && lowersCheck S n Γ a a' (.tuple ks)
           | none => false
         | none => false)
+    | .TupleSelect a i, .ADTSelector a' f' =>
+      match tupdKindOf S Γ a with
+      | some (c, ks) => match S.tctors c, nthK ks i with
+        | some fs, some k0 => nthI fs i == some f' && Sub k0 k && lowersCheck S n Γ a a' (.tupd c ks)
+        | _, _ => false
+      | none => false
+    | .Tuple es, .ADT c' _ es' =>
+      match k with
+      | .tupd c ks => c' == c && (S.tctors c).isSome && lowersArgs S n Γ es es' ks
+      | _ => false
     | .Tuple es, .Tuple es' =>
       (Sub .any k && lowersArgs S n Γ es es' (es.map fun _ => .any)) ||
         match k with
@@ -1433,6 +1443,19 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | tupSelK {Γ : Id → Option (Expr × LK)} {e e' : Expr} {i : Int} {ks : List LK} {k : LK}
       (he : Lowers S Γ e e' (.tuple ks)) (hk : nthK ks i = some k) :
       Lowers S Γ (.TupleSelect e i) (.TupleSelect e' i) k
+  /-- The selection of a component of a tuple that is lowered to a construction of the
+  constructor `c` (`tupd`): the selection of the field of `c` at the position of the
+  component. -/
+  | tdSel {Γ : Id → Option (Expr × LK)} {e e' : Expr} {i : Int} {c f' : Id} {fs : List Id}
+      {ks : List LK} {k : LK} (he : Lowers S Γ e e' (.tupd c ks)) (hc : S.tctors c = some fs)
+      (hf : nthI fs i = some f') (hk : nthK ks i = some k) :
+      Lowers S Γ (.TupleSelect e i) (.ADTSelector e' f') k
+  /-- A tuple of components of their kinds, lowered to the construction of a constructor of
+  `tctors` from the lowerings of the components. -/
+  | tdMk {Γ : Id → Option (Expr × LK)} {c : Id} {fs : List Id} {ks : List LK}
+      {es es' : List Expr} {tps' : List Ty} (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks))
+      (hc : S.tctors c = some fs) :
+      Lowers S Γ (.Tuple es) (.ADT c tps' es') (.tupd c ks)
   /-- A tuple of values of kinds that relate them as any values. -/
   | tupAny {Γ : Id → Option (Expr × LK)} {ks : List LK} {es es' : List Expr}
       (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) (hp : ks.all LK.plain = true) :
@@ -1797,5 +1820,9 @@ structure Ctors (Ps P : Program) (S : LSig) : Prop where
   /-- where the equality of a datatype is kept, the sorts of the input have no equalities of
   their own -/
   eqSrc : ∀ s, S.eqSorts s = true → ∀ c, sort_equality Ps c = none := by intros; simp_all
+  /-- the constructors that tuples are lowered to are those of `P`, with fields of distinct
+  names -/
+  tctor : ∀ c fs, S.tctors c = some fs → ∃ ps, CtorOf c ps P ∧ fieldNames ps = fs ∧ fs.Nodup :=
+    by intros; simp_all
 
 end Inox.Lowered

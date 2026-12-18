@@ -637,6 +637,7 @@ mutual
 def noFnLK : LK → Bool
   | .fn _ _ => false
   | .tuple ks => noFnLKs ks
+  | .tupd _ ks => noFnLKs ks
   | _ => true
 
 /-- `noFnLK` of each kind in `ks`. -/
@@ -943,6 +944,12 @@ theorem vk_ev {K : Id → Option Id} {C : Codes} :
     obtain rfl := ev_scalar_eq' (v := .BVV false 3 (rmCode m)) rfl hev
     exact ⟨m, rfl, rfl⟩
   | .fn _ _, _, _, _, hk, _, _ => by simp [noFnLK] at hk
+  | .tupd c ks, v, v', w', hk, hvk, hev => by
+    cases v <;> cases v' <;> simp only [VK] at hvk
+    obtain ⟨rfl, hvk⟩ := hvk
+    rw [EV, eqv_iff] at hev
+    obtain ⟨ws', rfl, hevs⟩ := hev
+    exact ⟨rfl, vks_ev (by simpa [noFnLK] using hk) hvk hevs⟩
 
 /-- `VKs` is stable under `EVs` on the lowered values whenever `noFnLKs ks = true`. -/
 theorem vks_ev {K : Id → Option Id} {C : Codes} :

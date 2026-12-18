@@ -1802,7 +1802,7 @@ theorem ctors_intended {qOk : Inox.Semantics.Expr → Bool} {R : InputRead}
     {r : Inox.TermSteps} {L : Link} (hL : linkCheckWith qOk R r L = true) :
     Inox.Lowered.Ctors R.program (linkProgram R r L) (L.sig R) := by
   have hc := linkChecks_of hL
-  refine Inox.Lowered.Ctors.mk ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+  refine Inox.Lowered.Ctors.mk ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
   · intro c c' hct
     have hmem := mem_of_lookup_eq_some hct
     have hchk := hc.ctors c c' hmem c' hct
@@ -1933,6 +1933,7 @@ theorem ctors_intended {qOk : Inox.Semantics.Expr → Bool} {R : InputRead}
       rw [Bool.and_eq_true] at hcnd
       exact Inox.Simplified.sort_equality_none hcnd.1 c
     · simp at hs
+  · intro c fs h; simp [Link.sig] at h
 
 private theorem all_of_pw_ve {K : Inox.Semantics.Id → Option Inox.Semantics.Id} {C : Inox.Lowered.Codes}
     {ek : Inox.Lowered.EK}
@@ -2111,6 +2112,7 @@ private theorem has_cd_mono
   | data hc _ ih => exact .data hc ih
   | code hc => exact .code (h _ _ hc)
   | wrap i => exact .wrap i
+  | tupd _ ih => exact .tupd ih
   | bool b => exact .bool b
   | set _ hA hn ih => exact .set (fun x hx => ih x hx) hA hn
   | map _ _ _ hA hB hn ih1 ih2 ih3 =>
@@ -2677,7 +2679,7 @@ private theorem dispG_hasV_of_noDataApp {O : Inox.Semantics.Oracle}
           simp [resOk, wrapTy, tupTyOk, convEq, sbvEq, collRes] at this
       | code g0 => exact .inr (.inr ⟨g0, rfl⟩)
       | prim | any | data _ | wrap _ | tuple _ | set _ | mset _ | mmap _ _ | map _ _ | bv _ _
-      | char | unit | real | sbv _ | fn _ _ | fp _ _ | rm | str => simp at hnd
+      | char | unit | real | sbv _ | fn _ _ | fp _ _ | rm | str | tupd _ _ => simp at hnd
     rcases hk_cases with ⟨i, rfl, rfl, rfl⟩ | ⟨b, rfl, rfl, rfl⟩ | ⟨g0, rfl⟩
     · have hr0 := hRes.1 (hResNoneOfPrim (.inl rfl))
       simp only [resOk, wrapTy, tupTyOk, convEq, sbvEq, collRes, Bool.false_and, Bool.or_false, Bool.and_true, Bool.and_false, Bool.or_self] at hr0
