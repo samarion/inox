@@ -172,6 +172,16 @@ def fieldsOf (cs : List Constructor) (c : Id) : List Id :=
   | .Ok (.Constructor _ _ fs) => fieldNames fs
   | _ => []
 
+/-- A map-merge function of the equations: `g` is defined by `Inox.MergeFn.mergeBody` calling the
+free function `h` and nullary code function `c`, merging maps from `keyTy` to `valTy` (in Logos
+types). -/
+structure MergeEntry where
+  g : Id
+  h : Id
+  c : Id
+  keyTy : Ty
+  valTy : Ty
+
 /-- The matching of the names of the input with those of the query of Logos. -/
 structure Link where
   /-- the variables of the input, with those of the query -/
@@ -213,7 +223,7 @@ structure Link where
   /-- the functions of the equations that merge maps (`Inox.MergeFn.mergeBody`), with the free
   functions whose results their bodies constrain and the free functions of no parameters of
   the codes that they pass them -/
-  mg : List (Id × Id × Id) := []
+  mg : List MergeEntry := []
   /-- the free functions that the constant maps of the input are lowered to calls of, which Logos
   reads where it doesn't read constant arrays, with the types of the keys and of the values of
   their maps, whose graph is the constant map of their argument (`Inox.Lowered.constG`) -/
@@ -265,6 +275,11 @@ variable with the code of the closure in the environment of the values of the va
   names for these witnesses: lambdas may capture them, and their closures then capture the
   witnesses. -/
   ωg : List (Id × Id) := []
+  /-- the typing symbols of the query, functions of one parameter to the Booleans without
+  definitions, with the kind and the type of the input whose typing they state: the graph answers
+  them with the typing of the lowered values of the type, up to the SMT values of the datatypes of
+  the query (`Inox.Joined.typingGS`) -/
+  tys : List (Id × LK × Ty) := []
 
 /-- The types without refinements of the function values that the graphs of `gt` apply, with
 these graphs. -/
@@ -274,17 +289,6 @@ def Link.fg (L : Link) : List (Ty × Id) := L.gt.map fun (h, T) => (erase T, h)
 def tpOf : Ty → Option Id
   | .TypeParameter a => some a
   | _ => none
-
-/-- Whether `e` calls an uninterpreted function with type arguments, `n` deep. -/
-def hasUnintT : Nat → Expr → Bool
-  | 0, _ => false
-  | n + 1, e => match e with
-    | .UninterpretedCall _ (_ :: _) _ => true
-    | .UninterpretedCall _ [] es | .FunctionInvocation _ _ es => es.any (hasUnintT n)
-    | .Let _ a b => hasUnintT n a || hasUnintT n b
-    | e => match Inox.Lowered.kids e with
-      | some (_, es) => es.any (hasUnintT n)
-      | none => false
 
 /-- The types of the type parameters `tps`, the integers or the Booleans, of the parameters of
 `pos` that are type parameters, which are those of `Ts'` at the same positions. -/
@@ -493,7 +497,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   ⟨ρ, N.funs.eraseDups, κ, σ, μ, N.apps.eraseDups,
     N.vars.eraseDups, ((τv ++ τf).eraseDups).map (fun (a, c, _) => (a, c)),
     ((τv ++ τf).eraseDups).map (fun (a, _, s) => (a, s)), N.unints.eraseDups, θu ++ θf, [], [],
-    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], [], [], []⟩
+    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], [], [], [], []⟩
 
 /-- The link of the input with the query that `pairs` finds. -/
 def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.found R r)
@@ -759,6 +763,7 @@ def topEx : Nat → Expr → List Expr
   | n + 1, .PropAnd qs => qs.flatMap (topEx n)
   | _ + 1, .PropNot (.Forall ps b) => [.Forall ps b]
   | _ + 1, .Not (.FunctionInvocation f tps es) => [.FunctionInvocation f tps es]
+  | _ + 1, .PropNot (.FunctionInvocation f tps es) => [.FunctionInvocation f tps es]
   | _ + 1, _ => []
 
 /-- The quantifiers of the constraints of the input whose negations may hold. -/
@@ -1043,6 +1048,24 @@ def Link.instCtorsOk (L : Link) (R : InputRead) : Bool :=
     | .Constructor _ s0 fs => !(L.dataSorts R).contains s0 || fs.all fun p => match p with
       | .Param _ T => instTy T
 
+/-- The type of a key or value of a constant map in Logos: without refinements, with unsigned
+bit-vectors, and with type parameters and datatypes replaced as in `lowTy`. -/
+def lowConstTy (τs : List (Id × Id)) (M : List (Ty × Id)) (T : Ty) : Ty :=
+  match erase T with
+  | .BVType _ w => .BVType false w
+  | U => lowTy τs M U
+
+/-- Whether a Logos type `T` of a map-merge function matches the element kind `e`: primitive types
+match their primitive kinds, and a wrapper datatype `s` matches `.wrap c` when `τ`/`τs` pair some
+type parameter with constructor `c` and datatype `s`. -/
+def mergeEkMatch (τ τs : List (Id × Id)) : Ty → EK → Bool
+  | .IntegerType, .prim .int => true
+  | .BooleanType, .prim .bool => true
+  | .RealType, .prim .real => true
+  | .BVType s w, .prim (.bv s' w') => s == s' && w == w'
+  | .ADTType s [], .wrap c => τ.any fun (a, c') => c' == c && τs.lookup a == some s
+  | _, _ => false
+
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
   eqSorts s := (L.eqList R).contains s
@@ -1050,9 +1073,18 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | some g, some (ks, k) => some (g, L.instKinds R f ks k)
     | _, _ => none
   finst f := L.θs.lookup f
-  merges g := L.mg.any (·.1 == g)
+  merges g kk := L.mg.any fun m => m.g == g && Inox.Lowered.mergeKeyMatch m.keyTy kk
   consts g := L.cs.any (·.1 == g)
   fps g := (L.fps.find? (·.1 == g)).map (·.2)
+  mergeOf kk w :=
+    ((L.mg.find? fun m => mergeEkMatch L.τ L.τs m.keyTy kk && mergeEkMatch L.τ L.τs m.valTy w) <|>
+     (L.mg.find? fun m => Inox.Lowered.mergeKeyMatch m.keyTy kk &&
+       Inox.Lowered.mergeKeyMatch m.valTy w) <|>
+     (L.mg.find? fun m => Inox.Lowered.mergeKeyMatch m.keyTy kk)).map (·.g)
+  constOf K V := (L.cs.find? fun p =>
+    Inox.Lowered.tyEq 100 p.2.1 (lowConstTy L.τs L.μ K) &&
+    Inox.Lowered.tyEq 100 p.2.2 (lowConstTy L.τs L.μ V)).map (·.1)
+  fpOf o := (L.fps.find? fun p => Inox.Lowered.fpFnEqB p.2 o).map (·.1)
   ctors c := L.κ.lookup c
   fields f := L.σ.lookup f
   kinds c := match L.κ.lookup c, lookup_ctor R.ctors c with
@@ -1085,6 +1117,9 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   inl f := match lookup_fun R.funs f with
     | .Ok (.FunDef f0 _ ps b) => if f0 = f then some (ps, b) else none
     | _ => none
+  inlT f := match lookup_fun R.funs f with
+    | .Ok (.FunDef f0 tps _ _) => if f0 = f then some tps else none
+    | _ => none
   urefs := L.ur
   rfuns f := match L.rf.contains f, L.φ.lookup f, R.sigs.lookup f with
     | true, some g, some (ks, k) => some (g, L.instKinds R f ks k)
@@ -1094,6 +1129,8 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   lams c := (L.lm.lookup c).map fun (ps, b, h) => (ps, b, h, ps.length, [])
   lamArgs c := (L.la.lookup c).getD []
   lcode c := (L.lc.lookup c).map fun (_, _, h) => h
+  lamsC c := L.lc.lookup c
+  lamFn _ x := L.ψ.lookup x
 
 /-- The variables of the query that name the closures of the lambdas of `lm` and the codes of
 those of `lc`, each with the variables of the query whose values the closures capture
@@ -1349,10 +1386,6 @@ def argL (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) (T : Ty) : Bo
     | .TupleType Us => Us.all (argW S A τ)
     | _ => false
 
-/-- What `argW` checks. -/
-def ArgW (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) (T : Ty) : Prop :=
-  plainField S A T = true ∨ (wrapTy τ T).isSome = true ∨ T = .BooleanType
-
 /-- What `argL` checks. -/
 def ArgL (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) (T : Ty) : Prop :=
   plainField S A T = true ∨ (wrapTy τ T).isSome = true ∨ T = .BooleanType ∨
@@ -1502,7 +1535,6 @@ theorem typedVar_spec {L : Link} {R : InputRead} {r : TermSteps} {x : Id} {T : T
     · next Ts U hT => exact ⟨As, B, h, Ts, U, rfl, hh, hn, hT, hv⟩
     · cases hv
   · cases hv
-
 
 /-- The applications of the variable `x` of the input are applications of a typed function
 variable of the query (the reading with the hints for function values), which the link lowers to

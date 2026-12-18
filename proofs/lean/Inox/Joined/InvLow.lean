@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Truth
 import Inox.Joined.Down
 import Inox.Lowered.Check
 import Inox.Reached.Total
@@ -25,7 +26,7 @@ open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Inox.Simplified (OfTy)
 open Inox.Encoded (FunIn IsPrim)
 
-variable {fe : FunctionEquality} {cd : Value → Int}
+variable {fe : FunctionEquality} {cd : Ty → Value → Int}
 
 /-- A value of a type that resolves to a datatype without type arguments is of that datatype. -/
 theorem has_type_adt_resolved {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
@@ -41,7 +42,7 @@ theorem has_type_adt_resolved {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O
       split at hr
       · next b u uenv hl =>
         have hs := lookup_type_size2 hl
-        (rw [hO.has_type] at h <;> try twf)
+        (rw [(hTW.so hO).has_type] at h <;> try twf)
         simp only [hl] at h
         exact has_type_adt_resolved hO hTW m u (.Env uenv []) v
           (by
@@ -88,7 +89,14 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
       Has (L.sig R).kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
         B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
         ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
-    (hInl : ∀ f ps b, (L.sig R).inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b R.program)
+    (hLamC : ∀ c ps b h, (L.sig R).lamsC c = some (ps, b, h) → ∀ env,
+      env_types env = [] → capture env (.Lambda ps b) = env →
+      ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
+        LamArgV (L.sig R) C Cd c p.1 w v) ((L.sig R).lamArgs c) vs →
+      Has (L.sig R).kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, C j = some B ∧
+        B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j))
+    (hInl : ∀ f ps b, (L.sig R).inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b R.program ∧
+      ∀ ts, (L.sig R).inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, (L.sig R).urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
       (L.sig R).unints f = some (c, g) → (L.sig R).apps g = some (ks, k) → ∀ fuel vs v,
       Has (L.sig R).kinds Cd (.tuple ks) (.TupleV vs) →
@@ -103,12 +111,12 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
       (dataOf r) (sigsR r) e)
     (hM : dataMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.μ = true)
     (hRC : RefCtors R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) Rf I L.μ)
-    (hCd : ∀ v, ∃ B, C (cd v) = some B ∧ B v)
+    (hCd : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v)
     (hDK : ∀ s E v, (L.sig R).dsorts s = true → (L.sig R).dtargs s = [] →
       O.has_type R.program E v (.ADTType s []) = true → Has (L.sig R).kinds Cd (.data s) v) :
     InvLow cd O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R).ctors
       (invLowFn R r L) := by
-  intro s g hg T E w hw hres E1 y
+  intro s g hg T E w hw hres w' hw' E1 y
   unfold invLowFn at hg
   split at hg
   · next s0 i eq hs =>
@@ -138,19 +146,19 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
           obtain ⟨N, hN⟩ := inv_true (fns := R.funs) (cs := R.ctors) (ss := R.sorts)
             (is := R.interps) hO hTW hBI hIH hwe hw2 hs
           -- the value is related to its lowering
-          obtain ⟨hvr, hvB⟩ := lower_vh (fns := R.funs) (is := R.interps) (eqm := _) hO hTW hM hRC
+          obtain ⟨hvr, hvB⟩ := lower_vhL (fns := R.funs) (is := R.interps) (eqm := _) hO hTW hM hRC
             hCd (sizeOf w + 1) w (Nat.lt_succ_self _) (sizeOf (env_types E) + sizeOf T + 1) T B E
-            (Nat.lt_succ_self _) hw (by rw [hres]; exact hsig)
+            (Nat.lt_succ_self _) hw (by rw [hres]; exact hsig) w' hw'
           have hEnv : EnvOk G O (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R).ctors C
               (L.sig R).kinds Cd 0 (invGamma (invKind R L s)) (.Env [] [.Binding invVar w])
-              (.Env [] [.Binding invVar (lowerV cd (L.sig R).ctors w)]) := by
+              (.Env [] [.Binding invVar (w')]) := by
             intro z y' k hz
             simp only [invGamma] at hz
             split at hz
             · next hzx =>
               cases hz
               subst hzx
-              refine ⟨w, by simp [lookup_var, env_vars], ?_, lowerV cd (L.sig R).ctors w,
+              refine ⟨w, by simp [lookup_var, env_vars], ?_, w',
                 vk_of_vr (by unfold invKind; split <;> rfl) hvr, ?_⟩
               · unfold invKind
                 split
@@ -161,13 +169,13 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
               · exact fun fuel _ => by simp [fevalA, lookup_var, env_vars]
             · cases hz
           -- the call of the function the invariant is lowered to gives `true`
-          obtain ⟨-, v', rv, B', -, hm⟩ := lowers_eval0 hO hF hC hG hApp hUn hUnT hLam hInl hRef
+          obtain ⟨-, v', rv, B', -, hm⟩ := lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef
             hMerge hBase hNT hS0 N.toNat hlow 0 _ _ hEnv
             (.inl rfl) N (Int.self_le_toNat N) _ (hN N (le_refl _))
           rw [vr_bool rv] at hm
           have hf := hm (max N B') (le_refl _)
           have hfc : fcall G O (programWithR (dataOf r) Rf r.equations extra fe) (max N B') g [] []
-              [lowerV cd (L.sig R).ctors w] = .Ok (.BoolV true) := by
+              [w'] = .Ok (.BoolV true) := by
             rw [fevalA] at hf
             simpa [feval_listA, fevalA, lookup_var, env_vars, env_types] using hf
           -- which it gives without the graph too, since the function is total
@@ -175,9 +183,9 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
           have hsgn : sg.name = g := by simpa using List.find?_some hsg
           obtain ⟨n, r0, hr, -⟩ := total_call hO hS (progData_programWithR (dataOf r) Rf
             r.equations extra fe) hEq (fun f hf => totalFns_spec hf)
-            (sizeOf (lowerV cd (L.sig R).ctors w) + 1) (lowerV cd (L.sig R).ctors w)
+            (sizeOf (w') + 1) (w')
             (Nat.lt_succ_self _) sg hsgS (hsgn ▸ hgT) B hps hvB (env_types (env_bind E1 y
-              (lowerV cd (L.sig R).ctors w)))
+              (w')))
           have hfree : ∀ f ∈ totalFns (dataOf r) (funEqs r), G f = none := fun f hf => by
             obtain ⟨e', he', hname', -⟩ := totalFns_spec hf
             exact hname' ▸ (hEq e' he').2.1.1
@@ -186,20 +194,20 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
           have hr0 : r0 = .BoolV true := by
             rw [Inox.Lowered.fcall_nil_tenv, hsgn] at hrG
             have h1 := (Inox.FMono.fcall_mono_all hO (le_max_left n (max N B')) g [] []
-              [lowerV cd (L.sig R).ctors w]).ok hrG
+              [w']).ok hrG
             have h2 := (Inox.FMono.fcall_mono_all hO (le_max_right n (max N B')) g [] []
-              [lowerV cd (L.sig R).ctors w]).ok hfc
+              [w']).ok hfc
             rw [h1] at h2
             cases h2; rfl
           subst hr0
           have hfe : feval noGraph O (programWithR (dataOf r) Rf r.equations extra fe) n
-              (env_bind E1 y (lowerV cd (L.sig R).ctors w))
+              (env_bind E1 y (w'))
               (.FunctionInvocation g [] [.Variable y]) = .Ok (.BoolV true) := by
             rw [fevalA]
             cases E1
             simp only [feval_listA, fevalA, env_bind, env_vars, lookup_var, ← hsgn]
             exact hrN
-          exact ⟨n, Inox.FMono.feval_sound hfe⟩
+          exact ⟨n, fun qa hqa => Inox.Truth.feval_sound_guarded_with hO hTW hqa hfe⟩
         · simp at hsig
       · cases hg
     · cases hg

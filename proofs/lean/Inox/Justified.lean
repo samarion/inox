@@ -489,13 +489,11 @@ theorem factsHold_of_justified (hty : LogosTyping) {G : Graph} {O : Oracle} {P :
     {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {r : TermSteps} {covered : Term → Bool}
     {bs : List Binding}
     (hcx : ∀ M, Agrees G O P D S Γ (Env.Env [] bs) M → model_wf M → CxOk r M)
-    (h : FactsHoldExcept (fun M => Agrees G O P D S Γ (Env.Env [] bs) M ∧
-      ∀ st ∈ r.fresh, st.Only M) (justCovered r covered) (extend r.base r.fresh) r.facts) :
-    FactsHoldExcept (fun M => Agrees G O P D S Γ (Env.Env [] bs) M ∧
-      ∀ st ∈ r.fresh, st.Only M) covered (extend r.base r.fresh) r.facts := by
+    (h : FactsHoldExcept (Inox.Rules.RulesGood G O P D S Γ (Env.Env [] bs) r) (justCovered r covered) (extend r.base r.fresh) r.facts) :
+    FactsHoldExcept (Inox.Rules.RulesGood G O P D S Γ (Env.Env [] bs) r) covered (extend r.base r.fresh) r.facts := by
   have := factsHoldExcept_weaken (cov1 := covered) (cov2 := justCovered r covered)
     (base := extend r.base r.fresh) (L := r.facts)
-    (Good := fun M => Agrees G O P D S Γ (Env.Env [] bs) M ∧ ∀ st ∈ r.fresh, st.Only M)
+    (Good := Inox.Rules.RulesGood G O P D S Γ (Env.Env [] bs) r)
     (fun t ht => by
       simp only [justCovered, Bool.or_eq_true] at ht
       rcases ht with ht | ht
@@ -516,7 +514,7 @@ theorem trustedFacts_of_justified (hty : LogosTyping) {G : Graph} {O : Oracle} {
   intro bs
   have := factsHoldExcept_weaken (cov1 := covered) (cov2 := justCovered r covered)
     (base := extend r.base r.fresh) (L := r.facts)
-    (Good := fun M => Agrees G O P D S Γ (Env.Env [] bs) M ∧ ∀ st ∈ r.fresh, st.Only M)
+    (Good := Inox.Rules.RulesGood G O P D S Γ (Env.Env [] bs) r)
     (fun t ht => by
       simp only [justCovered, Bool.or_eq_true] at ht
       rcases ht with ht | ht
@@ -599,10 +597,10 @@ query that the link gives any value and follows from the base clauses (`cxCheck`
 theorem inputTrusted_of_justified (hty : LogosTyping) {O : Oracle} {R : Joined.InputRead}
     {r : TermSteps} {L0 : Joined.Link} (hcx : cxCheck R r L0 = true)
     (h : ∀ L, Joined.linkCheckAt R r L = true →
-      TrustedFacts (Joined.appGraph (Joined.lamCode O R.program) O R L (Joined.codes (Joined.lamCode O R.program))) O
+      TrustedFacts (Joined.appGraph (fun _ => Joined.lamCode O R.program) O R L (Joined.codesT fun _ => Joined.lamCode O R.program) (dataOf r)) O
         (Joined.linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
-        (justCovered r (reachedCoveredT r (L0.refinements R) (Joined.resultRefsOf R r L0) L0.fnT.isEmpty
-          (Joined.appRefsOf R r L0) [] [] (Joined.witFlag R r L0)))) :
+        (justCovered r (Inox.Rules.coveredMix r (reachedCoveredT r (L0.refinements R) (Joined.resultRefsOf R r L0) L0.fnT.isEmpty
+          (Joined.appRefsOf R r L0) [] [] (Joined.witFlag R r L0) (Joined.typedVarsX R r L0))))) :
     Joined.InputTrusted O R r L0 :=
   fun L hL bs hfree _ => factsHold_of_justified hty
     (fun _ hA hwf => cxOk_of_free hty hcx hfree hwf hA) (h L hL bs)
@@ -611,29 +609,30 @@ theorem inputTrusted_of_justified (hty : LogosTyping) {O : Oracle} {R : Joined.I
 counterexamples are ones (`justCovered`), as they are where each counterexample instance is at a
 variable of the query that the link gives any value and follows from the base clauses
 (`cxCheck`). -/
-theorem no_input_solution_cx {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hRsp : O.Respects)
+theorem no_input_solution_cx {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r)
+    {gs : List String} (hr : termSteps checked tups fns gs = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R : Joined.InputRead} (L : Joined.Link)
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
     (hplain : plainCheck r = true)
-    (hall : r.facts.all (justCovered r (reachedCoveredT r (L.refinements R)
-      (Joined.resultRefsOf R r L) L.fnT.isEmpty (Joined.appRefsOf R r L) [] [] (Joined.witFlag R r L))) = true)
+    (hall : r.facts.all (justCovered r (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements R)
+      (Joined.resultRefsOf R r L) L.fnT.isEmpty (Joined.appRefsOf R r L) [] [] (Joined.witFlag R r L) (Joined.typedVarsX R r L)))) = true)
     (hcx : cxCheck R r L = true)
     {sk ms gd ps : Bool} (hR : Joined.readInput certificate sk ms gd ps = .ok R)
     (hlink : Joined.linkCheck R r L = true) (htyped : Joined.typedCheck R r L = true)
     (hft : R.funTysOk = true) (hfnT : Joined.fnTCheck R r L = true)
-    (hTQ : O.TypingWF (Joined.linkProgram R r L)) :
+    (hTQ : O.TypingWF (Joined.linkProgram R r L))
+    (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1)) :
     ∀ (is : List Interpretation), Joined.InputRead.InterpsTyped O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       ∀ vs, ¬ Joined.InputSolution O { R with interps := is } vs := by
   intro is hit hTW
   letI : Inox.Bridge.FunTyping := Joined.mkTyping (Joined.linkHs R r L)
   have e1 : L.refinements { R with interps := is } = L.refinements R := Joined.refs_interps R is L
-  refine Joined.no_input_solution_tr sound hO hRsp hty hAccept hr hcheck htrust hsrc L hapart hplain hR hlink
-    htyped hft hfnT rfl hTQ is hit hTW (inputTrusted_of_justified hty hcx fun _ _ => trustedFacts_of_all ?_)
+  refine Joined.no_input_solution_tr sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L hapart hplain hR hlink
+    htyped hft hfnT rfl hTQ hgL is hit hTW (inputTrusted_of_justified hty hcx fun _ _ => trustedFacts_of_all ?_)
   rw [e1, Joined.witFlag_interps]
   exact hall
 

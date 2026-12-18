@@ -28,17 +28,6 @@ def boolE : Expr → Bool
   | .LessEquals _ _ | .GreaterEquals _ _ => true
   | _ => false
 
-theorem boolE_bool {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env} {e : Expr}
-    {v : Value} (hh : boolE e = true) (h : feval G O Q fuel env e = .Ok v) : ∃ b, v = .BoolV b := by
-  cases e <;> simp only [boolE, Bool.false_eq_true] at hh
-  case And | Or | Not | BooleanLiteral => exact boolHead_bool (by rfl) h
-  all_goals
-    simp only [fevalA] at h
-    split at h <;> try cases h
-    split at h <;> try cases h
-    split at h <;> try cases h
-    exact ⟨_, rfl⟩
-
 /-- The types of the parameters of the function values of the kind `k`: those of the parameters
 of the type of its dispatcher. -/
 def kindTys (R : InputRead) (L : Link) : LK → List Ty

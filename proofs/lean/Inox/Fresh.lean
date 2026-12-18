@@ -24,14 +24,6 @@ namespace Inox.Fresh
 open SmtEval
 open Smtm
 
-/-- The constants of a proof, `Term.UConst i T`, are named `@u.i` by Logos. -/
-theorem unreserved_uconst_id (i : native_Nat) : Unreserved (native_uconst_id i) := by
-  simp [Unreserved, native_uconst_id, native_string_lit, reservedPrefixes]
-
-/-- The constants `@const`, named `@c.i` by Logos. -/
-theorem unreserved_const_id (i : native_Nat) : Unreserved (native_const_id i) := by
-  simp [Unreserved, native_const_id, native_string_lit, reservedPrefixes]
-
 /-- The model `M` with the constant `s` of sort `T` interpreted as `v`. -/
 def setConst (s : native_String) (T : SmtType) (M : SmtModel) (v : SmtValue) : SmtModel :=
   { M with values := fun k => if k = model_key s T then v else M.values k }
