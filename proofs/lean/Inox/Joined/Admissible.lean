@@ -100,7 +100,7 @@ theorem captured_vals {O : Oracle} {P : Program} {gt : List Instance} {e : Expr}
     simp only [captured_check] at hk
     split at hc
     · rename_i hy
-      simp only [hy, and_self, dite_true, Bool.and_eq_true] at hk
+      rw [dif_pos hy, Bool.and_eq_true] at hk
       split at hc
       · rename_i t ht
         split at hc
@@ -118,7 +118,7 @@ theorem captured_vals {O : Oracle} {P : Program} {gt : List Instance} {e : Expr}
         · cases hc
       · cases hc
     · rename_i hy
-      simp only [hy, dite_false] at hk
+      rw [dif_neg hy] at hk
       simp only [lookup_var] at ha
       by_cases hxy : x = y
       · exact absurd hx (by rw [captured_ctx_seen hc (by simp [mem_id, hxy])]; simp)
