@@ -3030,10 +3030,10 @@ def baseInhabited : Ty → Bool
 
 mutual
 /-- The types whose values `inhabitant` gives, at the top level of a constraint: those of
-`baseInhabited`, the types of function values, which all have values, as a function value
-is typed only where it has a value, and the tuples of such types. -/
+`baseInhabited`, the types of function values of integer or boolean results (a constant lambda,
+whose body the type check of closures accepts), and the tuples of such types. -/
 def inhabited : Ty → Bool
-  | .FunctionType _ _ => true
+  | .FunctionType _ .IntegerType | .FunctionType _ .BooleanType => true
   | .TupleType Ts => inhabitedAll Ts
   | .IntegerType | .BooleanType | .TypeParameter _ => true
   | _ => false
@@ -3098,6 +3098,8 @@ theorem inhabitant_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typi
     O.has_type P (.Env [] vars) (inhabitant T) T = true := by
   cases T with
   | FunctionType Ts U =>
+    have hUl : U = .IntegerType ∨ U = .BooleanType := by
+      cases U <;> simp [inhabited] at hT <;> simp
     have hf : O.Det (.function_has_type P (.Env [] vars)
         (.ClosureV (Ts.map (.Param "$x")) (bodyOf U) (.Env [] [])) Ts U) true := by
       refine Oracle.Det.step fun qa hqa => ?_
@@ -3127,10 +3129,27 @@ theorem inhabitant_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typi
           · cases ha
           · cases ha
       · left; exact ha
+    have hadm : admissible O P (O.resolve [] (.FunctionType Ts U))
+        (.ClosureV (Ts.map (.Param "$x")) (bodyOf U) (.Env [] [])) = true := by
+      unfold admissible
+      simp only [decide_eq_true_eq]
+      refine ⟨[], ?_⟩
+      have hU : O.resolve [] U = U := by
+        rw [hO.resolve]; rcases hUl with rfl | rfl <;> rfl
+      have hb : bodyOf U = literalOf U := by
+        rcases hUl with rfl | rfl <;> rfl
+      have hwt : ∀ ctx, type_of P [] (env_subst O []) ctx (literalOf U) = some U := by
+        intro ctx; rcases hUl with rfl | rfl <;> (unfold type_of; rfl)
+      have hpl : erase U = U := by rcases hUl with rfl | rfl <;> rfl
+      rw [hO.resolve, hb]
+      simp [instances_ok, erase, value_checks, value_type, captured_ctx, captured_check,
+        hwt, param_types_map, hU, hpl]
+      rw [erase_subst_resolve_all hO [] Ts]
+      simp [erase_erase, erase_all_erase_all]
     refine hO.has_type_of_det (Oracle.Det.step fun qa hqa => ?_)
     simp only [Oracle.rhsWith, inhabitant, param_types_map, env_types, decide_true,
       Bool.true_and, hqa _ _ hf, hqa _ _ (Inox.Typing.function_terminates_of_partial_det hPf),
-      Bool.and_self]
+      Bool.and_self, hadm]
   | TupleType Ts =>
     simp only [inhabited] at hT
     have h := inhabitants_typed hO hTW hPf hT vars
