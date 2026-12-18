@@ -2,6 +2,7 @@
 import Inox.FLocal
 import Inox.Reached.Fields
 import Inox.QuantSubst
+import Inox.TypingClass
 
 namespace Inox.Bridge
 
@@ -45,9 +46,10 @@ termination_by structural t
 sort gives back a bit vector or a tuple. -/
 theorem tyOfD_binder {D : List Data} {S : List Sig} {x : Id} {T A : Ty} (hD : DataOk D)
     (hB : QBinder D S x T) (hA : tyOfD D (trT D T) = some A) : A = T := by
-  rcases hB.data with (rfl | rfl | ⟨sg, wd, rfl⟩ | hsd) | ⟨A', rfl, -⟩
+  rcases hB.data with (rfl | rfl | ⟨sg, wd, rfl⟩ | rfl | hsd) | hq | hm | _
   · simp [trT, tyOfD] at hA; exact hA.symm
   · simp [trT, tyOfD] at hA; exact hA.symm
+  · simp [trT, tyOfD] at hA
   · simp [trT, tyOfD] at hA
   · have hT := hB.ty
     cases T
@@ -82,11 +84,13 @@ theorem tyOfD_binder {D : List Data} {S : List Sig} {x : Id} {T A : Ty} (hD : Da
       · cases h; rw [nm_inj this]
     all_goals first | (simp [trT, tyOfD] at hA; exact hA.symm) | (simp [simpleTy] at hsd)
   · simp [trT, tyOfD] at hA
+  · simp [trT, tyOfD] at hA
+  · simp [trT, tyOfD] at hA
 
 mutual
 theorem peval_sound {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int} {env : Env} {y : Id}
     {w : Value} (hy : lookup_var (env_vars env) y = .Ok w) (e : Expr) {v : Value}
-    (h : peval y w e = some v) : eval O P fuel env e = .Ok v := by
+    (h : peval y w e = some v) : eval O P true fuel env e = .Ok v := by
   cases e
   case IntegerLiteral => simp only [peval, Option.some.injEq] at h; subst h; rw [eval]
   case BooleanLiteral => simp only [peval, Option.some.injEq] at h; subst h; rw [eval]
@@ -167,7 +171,7 @@ termination_by structural e
 
 theorem pevalAnd_sound {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int} {env : Env} {y : Id}
     {w : Value} (hy : lookup_var (env_vars env) y = .Ok w) (es : List Expr) {v : Value}
-    (h : pevalAndV y w es = some v) : eval_and O P fuel env es = .Ok v := by
+    (h : pevalAndV y w es = some v) : eval_and O P true fuel env es = .Ok v := by
   cases es with
   | nil => simp only [pevalAndV, Option.some.injEq] at h; subst h; rw [eval_and]
   | cons e es =>
@@ -179,6 +183,106 @@ theorem pevalAnd_sound {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int} {e
       cases c
       · simp
       · simpa using pevalAnd_sound hO hy es hb
+    · cases h
+termination_by structural es
+end
+
+mutual
+theorem peval_with_sound {O : Oracle} {qa : Question → Bool} (hO : O.Sound) {P : Program} {fuel : Int} {env : Env} {y : Id}
+    {w : Value} (hy : lookup_var (env_vars env) y = .Ok w) (e : Expr) {v : Value}
+    (h : peval y w e = some v) : eval_with O qa P true fuel env e = .Ok v := by
+  cases e
+  case IntegerLiteral => simp only [peval, Option.some.injEq] at h; subst h; rw [eval_with]
+  case BooleanLiteral => simp only [peval, Option.some.injEq] at h; subst h; rw [eval_with]
+  case Variable x =>
+    simp only [peval] at h
+    split at h
+    · next hx => subst hx; cases h; rw [eval_with]; exact hy
+    · cases h
+  case LessThan a b =>
+    simp only [peval] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      rw [eval_with, peval_with_sound hO hy a ha, peval_with_sound hO hy b hb]
+      simp [arith_lt]
+    · cases h
+  case GreaterThan a b =>
+    simp only [peval] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      rw [eval_with, peval_with_sound hO hy a ha, peval_with_sound hO hy b hb]
+      simp [arith_lt]
+    · cases h
+  case LessEquals a b =>
+    simp only [peval] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      rw [eval_with, peval_with_sound hO hy a ha, peval_with_sound hO hy b hb]
+      simp [arith_le, arith_lt]
+    · cases h
+  case GreaterEquals a b =>
+    simp only [peval] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      rw [eval_with, peval_with_sound hO hy a ha, peval_with_sound hO hy b hb]
+      simp [arith_le, arith_lt]
+    · cases h
+  case Not a =>
+    simp only [peval] at h
+    split at h
+    · next b ha =>
+      cases h
+      rw [eval_with, Semantics.eval_bool_with, peval_with_sound hO hy a ha]
+    · cases h
+  case Plus a b | Minus a b | Times a b =>
+    simp only [peval] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      rw [eval_with, peval_with_sound hO hy a ha, peval_with_sound hO hy b hb]
+      simp [arith_plus, arith_minus, arith_times]
+    · cases h
+  case Equals a b =>
+    simp only [peval] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      rw [eval_with, peval_with_sound hO hy a ha, peval_with_sound hO hy b hb]
+      simp [hO.value_eq]
+    · cases h
+  case Implies a b =>
+    simp only [peval] at h
+    split at h
+    · next c d ha hb =>
+      cases h
+      rw [eval_with, Semantics.eval_bool_with, Semantics.eval_bool_with, peval_with_sound hO hy a ha, peval_with_sound hO hy b hb]
+      cases c <;> simp
+    · cases h
+  case And es =>
+    simp only [peval] at h
+    rw [eval_with]
+    exact pevalAnd_with_sound hO hy es h
+  all_goals simp [peval] at h
+termination_by structural e
+
+theorem pevalAnd_with_sound {O : Oracle} {qa : Question → Bool} (hO : O.Sound) {P : Program} {fuel : Int} {env : Env} {y : Id}
+    {w : Value} (hy : lookup_var (env_vars env) y = .Ok w) (es : List Expr) {v : Value}
+    (h : pevalAndV y w es = some v) : eval_and_with O qa P true fuel env es = .Ok v := by
+  cases es with
+  | nil => simp only [pevalAndV, Option.some.injEq] at h; subst h; rw [eval_and_with]
+  | cons e es =>
+    simp only [pevalAndV] at h
+    split at h
+    · next c d ha hb =>
+      cases h
+      rw [eval_and_with, Semantics.eval_bool_with, peval_with_sound hO hy e ha]
+      cases c
+      · simp
+      · simpa using pevalAnd_with_sound hO hy es hb
     · cases h
 termination_by structural es
 end
@@ -296,12 +400,15 @@ theorem has_type_refOk {O : Oracle} (hO : O.Sound) {P : Program} {R : List Refin
     simp only at h
     split at h
     · next hpe =>
-      have hev : eval O P 0 (env_bind env y v) q = .Ok (.BoolV true) := by
+      have hev : eval O P true 0 (env_bind env y v) q = .Ok (.BoolV true) := by
         cases env
         exact peval_sound hO (by simp [env_bind, env_vars, lookup_var]) q hpe
       have hh : O.Det (.holds P (env_bind env y v) q) true := Oracle.Det.step fun qa _ => by
         simp only [Oracle.rhsWith]
-        exact decide_eq_true ⟨0, .BoolV true, by simp [hev, value_holds_with]⟩
+        have hev' : eval_with O qa P true 0 (env_bind env y v) q = .Ok (.BoolV true) := by
+          cases env
+          exact peval_with_sound hO (by simp [env_bind, env_vars, lookup_var]) q hpe
+        exact decide_eq_true ⟨0, .BoolV true, by simp [hev', value_holds_with]⟩
       exact Oracle.Det.step fun qa hqa => by
         simp only [Oracle.rhsWith, hqa _ _ hv, hqa _ _ hh, Bool.and_self]
     · cases h
@@ -449,6 +556,38 @@ end Ground
 section Sound
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
+/-- What the guard `g` of a universal quantifier over `x` of type `T` asks: it has a Boolean value
+at each value of `T`, and where it is true, a value of the same SMT value is one that the
+program gives the type `T`, such as where `g` is the call of the typing function of a refined
+type. -/
+structure GuardOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (env : Env) (x : Id)
+    (T : Ty) (g : Expr) : Prop where
+  total : ∀ u, HasV D u T →
+    ∃ n bb, feval G O P n (.Env (env_types env) (.Binding x u :: env_vars env)) g = .Ok (.BoolV bb)
+  typed : ∀ u n, HasV D u T →
+    feval G O P n (.Env (env_types env) (.Binding x u :: env_vars env)) g = .Ok (.BoolV true) →
+    ∃ v, trV D v = trV D u ∧ HasV D v T ∧ ∀ env', O.has_type P env' v T = true
+
+/-- The body `b` of a universal quantifier over `x` of type `T` is guarded by a guard of
+`GuardOk`. -/
+def QGuarded (G : Graph) (O : Oracle) (P : Program) (D : List Data) (env : Env) (x : Id)
+    (T : Ty) (b : Expr) : Prop :=
+  ∃ g b', b = .Implies g b' ∧ GuardOk G O P D env x T g
+
+/-- The calls of the symbols of `gs` of one parameter are guards of `GuardOk` of the type of their
+parameter: what `allBodies` takes of the typing symbols that guard quantifiers. -/
+def GuardsOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (env : Env)
+    (gs : List Id) : Prop :=
+  ∀ s ∈ S, gs.contains s.name = true → ∀ y A, s.params = [(y, A)] → ∀ x,
+    GuardOk G O P D env x A (.FunctionInvocation s.name [] [.Variable x])
+
+theorem guardsOk_nil {env : Env} : GuardsOk G O P D S env [] := fun _ _ h => by simp at h
+
+/-- `GuardsOk` holds of fewer symbols. -/
+theorem guardsOk_mono {env : Env} {gs gs' : List Id} (h : GuardsOk G O P D S env gs)
+    (hs : ∀ g ∈ gs', g ∈ gs) : GuardsOk G O P D S env gs' := fun s hs' hc =>
+  h s hs' (List.contains_iff_mem.mpr (hs _ (List.contains_iff_mem.mp hc)))
+
 /-- What the check is about: a well-formed model where the calls and the variables of the query
 agree, the base clauses are expressions of the query that have values, the definitions and the
 known literals hold, and an activation literal holds only if one of its blockers does. -/
@@ -465,7 +604,7 @@ structure Ctx (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List S
   known : KSound M p.K0
   eqs : ∀ e ∈ p.eqs, ∃ s ∈ S, EqFor G P D S s e
   alls : ∀ a ∈ p.alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-    (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+    (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
     HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true
 
 /-- What a true constant makes true: its definition, or its only blocker. -/
@@ -613,42 +752,23 @@ theorem noVarB_tr {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | setOne _ _ ih => simpa [tr, trs, noVarB] using ih
   | _ => simp only [tr]; (try split) <;> (try split) <;> simp_all [noVarB]
 
-/-- A call that the body of a universal quantifier that holds reaches, with an argument of the
-call for the parameter, of the integers or the Booleans, gives a value. -/
-theorem called_of_reachesAll (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
-    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
-    {K : List (SmtTerm × Bool)} (hK : KSound M K) {x : Id} {T : Ty} {b : Expr}
-    (hT : T = .IntegerType ∨ T = .BooleanType) (hB : QBinder D S x T)
-    (hb : HasTy D S ((x, T) :: Γ) b .BooleanType) (ha : asmC G O P env [.Param x T] b = some true)
-    {u c : SmtTerm} (h : reachesAll K c (nm x, trT D T, tr D S ((x, T) :: Γ) b) u = true) :
+/-- A call that an expression `e` over `x` reaches, with an argument `u` of the call for `x` whose
+value is that of a value `u'` of the type of `x` where `e` has a value, gives a value. -/
+theorem called_of_reaches_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {tys : List TypeBinding} {vars : List Binding}
+    (hE : EnvTy D Γ (.Env tys vars))
+    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M)
+    (hV : VarsOk D Γ (.Env tys vars) M)
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) {x : Id} {T : Ty} (hB : QBinder D S x T)
+    {e : Expr} (he : HasTy D S ((x, T) :: Γ) e .BooleanType) {u' : Value} (huT : HasV D u' T)
+    {m : Int} {bv : Value} (hi : feval G O P m (.Env tys (.Binding x u' :: vars)) e = .Ok bv)
+    {u c : SmtTerm} (hp : paramsB [(nm x, trT D T)] [u] = true)
+    (hu' : trV D u' = __smtx_model_eval M u)
+    (hr : reachesW (substSmt (bindParams [(nm x, trT D T)] [u])) K c true
+      (tr D S ((x, T) :: Γ) e) = true) :
     Called G O P D S M c := by
-  cases env with
-  | Env tys vars =>
-  simp only [reachesAll, Bool.and_eq_true] at h
-  obtain ⟨hp, hr⟩ := h
-  obtain ⟨hσ, hty1⟩ := params_of_paramsB hty hw hp
-  obtain ⟨⟨hTy, hcan⟩, -⟩ := List.forall₂_cons.mp hty1
-  obtain ⟨u', hu', huT, -⟩ := value_of_typeof hS.data hB hTy hcan
-  obtain ⟨hwf, h⟩ := Inox.FLocal.asmC_inv hO ha
-  rcases h with ⟨e, -⟩ | ⟨-, h3⟩
-  · cases e
-  have hwp := hwf [u']
-  have hhas : O.has_type P (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true)))
-      u' T = true := by
-    rcases hT with rfl | rfl <;>
-      (rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u' <;> simp_all [HasV])
-  have hpu : O.params_have_types P
-      (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) [u'] [.Param x T]
-      = true := by
-    rw [hO.params_have_types _ _ _ _ hwp]
-    simp only [hhas, Bool.true_and]
-    rw [hO.params_have_types _ _ _ _ (by wf_leaf)]
-  obtain ⟨m, hi⟩ := h3 [u'] hpu
+  obtain ⟨hσ, -⟩ := params_of_paramsB hty hw hp
   have hct := call_ty' hO hty hS hP
-  replace hi := Inox.FMono.ftinstance_bool hi
-    (by rw [instance_one]; exact bool_of_ev (ev hO hty hS hP.data (hct m) hb) (envTy_bound hE huT))
-  rw [instance_one] at hi
   have hThr : Through D S ((x, T) :: Γ) (substSmt (bindParams [(nm x, trT D T)] [u])) M
       (boundModel D M x T (trV D u')) := by
     intro e T' h'
@@ -656,7 +776,7 @@ theorem called_of_reachesAll (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       eval_push_noVar _ _ _ _ _ (noVarB_tr h'), bindingValues_bindParams]
     simp [bindValues, hu']
   have hty2 := typed_trV hS.data M (nm x) huT
-  obtain ⟨s, hs, us, vs, hcs, hus, hvs, hres⟩ := called_of_reachesW hO hty hS hP (hct m) hb _ _
+  obtain ⟨s, hs, us, vs, hcs, hus, hvs, hres⟩ := called_of_reachesW hO hty hS hP (hct m) he _ _
     (envTy_bound hE huT) hi _ (wf_bound hw x T hty2.1 hty2.2) (callsOk_bound hB (hc m) _)
     (varsOk_bound hV x T u') M _ hw hThr K hK c hr
   refine ⟨s, hs, us.map (substSmt (bindParams [(nm x, trT D T)] [u])), vs, ?_, ?_, hvs, hres⟩
@@ -667,19 +787,191 @@ theorem called_of_reachesAll (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   · rw [List.map_map]
     exact hus
 
+/-- A call that the body of a universal quantifier that holds reaches, with an argument of the
+call for the parameter, gives a value, where the program gives the type of the parameter to its
+values (`QTyped`), or where the body is guarded by a guard that says so where it holds
+(`QGuarded`). -/
+theorem called_of_reachesAll (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
+    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) {x : Id} {T : Ty} {b : Expr}
+    (hT : QTyped O P D T ∨ QGuarded G O P D env x T b) (hB : QBinder D S x T)
+    (hb : HasTy D S ((x, T) :: Γ) b .BooleanType) (ha : asmC G O P env [.Param x T] b = some true)
+    {u c : SmtTerm} (h : reachesAll K c (nm x, trT D T, tr D S ((x, T) :: Γ) b) u = true) :
+    Called G O P D S M c := by
+  cases env with
+  | Env tys vars =>
+  simp only [reachesAll, Bool.and_eq_true] at h
+  obtain ⟨⟨hRT, hp⟩, hr⟩ := h
+  obtain ⟨hσ, hty1⟩ := params_of_paramsB hty hw hp
+  obtain ⟨⟨hTy, hcan⟩, -⟩ := List.forall₂_cons.mp hty1
+  obtain ⟨u', hu', huT, hnd⟩ := value_of_typeof hS.data hB hRT hTy hcan
+  rcases Inox.FLocal.asmC_inv hO ha with ⟨e, -⟩ | ⟨-, h3⟩
+  · cases e
+  have hct := call_ty' hO hty hS hP
+  -- the body holds at a value `v` of the type, of the value of `u`, that the program types
+  have hinst : ∀ v, HasV D v T → trV D v = __smtx_model_eval M u → (∀ env', O.has_type P env' v T = true) →
+      Called G O P D S M c := by
+    intro v hvT hv hhas
+    have hpu : O.WFC (.params_have_types P
+        (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) [v] [.Param x T]) →
+        O.params_have_types P
+        (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) [v] [.Param x T]
+        = true := fun hwp => by
+      rw [(hTW.so hO).params_have_types _ _ _ _ hwp]
+      simp only [hhas, Bool.true_and]
+      rw [hO.params_have_types _ _ _ _ (by wf_leaf)]
+    obtain ⟨m, hi⟩ := h3 [v] hpu
+    replace hi := Inox.FMono.ftinstance_bool hi
+      (by rw [instance_one]; exact bool_of_ev (ev hO hty hS hP.data (hct m) hb) (envTy_bound hE hvT))
+    rw [instance_one] at hi
+    exact called_of_reaches_at hO hty hS hP hE hw hc hV hK hB hb hvT hi hp hv hr
+  rcases hT with hQ | ⟨g, b', rfl, hG⟩
+  · exact hinst u' huT hu' fun env' => hQ env' u' huT hnd
+  · cases hb with
+    | implies hg hb' =>
+    obtain ⟨n, bb, hfe⟩ := hG.total u' huT
+    simp only [tr, reachesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
+    rcases hr with hrG | ⟨hred, -⟩
+    · exact called_of_reaches_at hO hty hS hP hE hw hc hV hK hB hg huT hfe hp hu' hrG
+    · -- the guard holds at `u`, so it does at `u'`, which gives a typed value of its SMT value
+      have hThr : Through D S ((x, T) :: Γ) (substSmt (bindParams [(nm x, trT D T)] [u])) M
+          (boundModel D M x T (trV D u')) := by
+        intro e T' h'
+        rw [eval_subst hσ M _ (noBinder_tr h'), boundModel, ← push_setConsts,
+          eval_push_noVar _ _ _ _ _ (noVarB_tr h'), bindingValues_bindParams]
+        simp [bindValues, hu']
+      have hty2 := typed_trV hS.data M (nm x) huT
+      have hev := ((ev hO hty hS hP.data (hct n) hg) _ _ (envTy_bound hE huT) hfe).2
+        _ (wf_bound hw x T hty2.1 hty2.2) (callsOk_bound hB (hc n) _) (varsOk_bound hV x T u')
+      have hgv : __smtx_model_eval M (substSmt (bindParams [(nm x, trT D T)] [u])
+          (tr D S ((x, T) :: Γ) g)) = trV D (.BoolV bb) := by
+        rw [hThr g _ hg, hev]
+      have hbb := red_agrees hty hw hK hgv hred
+      subst hbb
+      obtain ⟨v, hv, hvT, hhas⟩ := hG.typed u' n huT hfe
+      exact hinst v hvT (by rw [hv]; exact hu') hhas
+
+theorem eval_eq_true_eq {M : SmtModel} {x y : SmtTerm}
+    (h : __smtx_model_eval M (.eq x y) = SmtValue.Boolean true)
+    (hy : ∀ r, __smtx_model_eval M y ≠ .RegLan r) :
+    __smtx_model_eval M x = __smtx_model_eval M y := by
+  simp only [__smtx_model_eval] at h
+  unfold __smtx_model_eval_eq at h
+  split at h
+  · exfalso; apply hy; assumption
+  · simp only [native_veq, SmtValue.Boolean.injEq, decide_eq_true_eq] at h
+    exact h
+
+theorem trVs_ne_regLanV (D : List Data) :
+    ∀ (f : SmtValue) (vs : List Value), (∀ r, f ≠ .RegLan r) → ∀ r, trVs D f vs ≠ .RegLan r
+  | _, [], hf => hf
+  | _, _ :: vs, _ => trVs_ne_regLanV D _ vs (fun _ h => by cases h)
+
+/-- No value translates to a regular language. -/
+theorem trV_ne_regLanV (D : List Data) (v : Value) (r : SmtRegLan) : trV D v ≠ .RegLan r := by
+  cases v <;> simp only [trV] <;> (try split) <;>
+    first
+    | exact trVs_ne_regLanV D _ _ (fun _ h => by cases h) r
+    | exact fun h => by cases h
+
+set_option linter.internalConstructors false in
+theorem spine_head_args (t : SmtTerm) : spine (smtHead t) (smtArgs t) = t := by
+  cases t with
+  | Apply f a =>
+    simp only [smtHead, smtArgs]
+    rw [spine_snoc, spine_head_args f]
+  | _ => rfl
+termination_by structural t
+
+set_option linter.internalConstructors false in
+theorem smtArgs_smtHead (t : SmtTerm) : smtArgs (smtHead t) = [] := by
+  cases t with
+  | Apply f _ => simp only [smtHead]; exact smtArgs_smtHead f
+  | _ => rfl
+termination_by structural t
+
+set_option linter.internalConstructors false in
+theorem smtHead_smtHead (t : SmtTerm) : smtHead (smtHead t) = smtHead t := by
+  cases t with
+  | Apply f _ => simp only [smtHead]; exact smtHead_smtHead f
+  | _ => rfl
+termination_by structural t
+
+/-- A call that the literals `K` make the same as one that gives a value gives a value. -/
+theorem called_of_eqAlts {M : SmtModel} {K : List (SmtTerm × Bool)} (hK : KSound M K)
+    {c c' : SmtTerm} (hc' : c' ∈ eqAlts K c) (h : Called G O P D S M c') : Called G O P D S M c := by
+  unfold eqAlts at hc'
+  split at hc'
+  · next a us has =>
+    obtain ⟨p, hp, hpc⟩ := List.mem_filterMap.mp hc'
+    obtain ⟨s, hs, vs0, vs, hcs, hus, hvs, hres⟩ := h
+    -- the other side `b` of the equality, which has the value of `a`
+    obtain ⟨b, hb, rfl⟩ : ∃ b, ((∀ r, __smtx_model_eval M b ≠ .RegLan r) →
+        __smtx_model_eval M a = __smtx_model_eval M b) ∧
+        c' = spine (smtHead c) (b :: us) := by
+      rcases p with ⟨t, bl⟩
+      split at hpc
+      · next x y heq =>
+        simp only [Prod.mk.injEq] at heq
+        obtain ⟨rfl, rfl⟩ := heq
+        have hxy := hK _ hp
+        split at hpc
+        · next hxa =>
+          cases hpc
+          exact ⟨y, fun hy => by rw [← hxa]; exact eval_eq_true_eq hxy hy, rfl⟩
+        · split at hpc
+          · next hya =>
+            cases hpc
+            refine ⟨x, fun hx => ?_, rfl⟩
+            rw [← hya]
+            simp only [__smtx_model_eval] at hxy
+            unfold __smtx_model_eval_eq at hxy
+            split at hxy
+            · exfalso; apply hx; assumption
+            · simp only [native_veq, SmtValue.Boolean.injEq, decide_eq_true_eq] at hxy
+              exact hxy.symm
+          · cases hpc
+      · cases hpc
+    have hargs : vs0 = b :: us := by
+      have := congrArg smtArgs hcs
+      rw [smtArgs_spine, smtArgs_smtHead, smtArgs_spine] at this
+      simp only [List.nil_append] at this
+      have h2 : smtArgs (SmtTerm.UConst (nm s.name) (s.toDef D).ty) = [] := rfl
+      rw [h2, List.nil_append] at this
+      exact this.symm
+    have hhead : smtHead c = .UConst (nm s.name) (s.toDef D).ty := by
+      have := congrArg smtHead hcs
+      rw [smtHead_spine, smtHead_spine] at this
+      rw [smtHead_smtHead] at this
+      exact this
+    subst hargs
+    refine ⟨s, hs, a :: us, vs, ?_, ?_, hvs, hres⟩
+    · rw [← hhead, ← has, spine_head_args]
+    · have hbv : ∀ r, __smtx_model_eval M b ≠ .RegLan r := by
+        intro r hr
+        cases vs with
+        | nil => simp at hus
+        | cons v _ =>
+          simp only [List.map_cons, List.cons.injEq] at hus
+          exact trV_ne_regLanV D v r (hus.1.symm.trans hr)
+      rw [← hus]
+      simp only [List.map_cons, hb hbv]
+  · simp at hc'
+
 /-- A call that evaluation goes through, from the query or from a call that gives a value, gives
 a value. -/
-theorem called_of_reachedBy (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem called_of_reachedBy0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths}
     {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O P D S M J) {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : SmtTerm}
-    (h : reachedBy p.eqs p.base p.alls J K c = true) : Called G O P D S M c := by
-  simp only [reachedBy, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true,
+    (h : reachedBy0 p.eqs p.base p.alls J K c = true) : Called G O P D S M c := by
+  simp only [reachedBy0, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true,
     decide_eq_true_eq] at h
   rcases h with (⟨t, ht, h⟩ | ⟨a, ha, u, -, h⟩) | ⟨q, hq, hk, h⟩
   rotate_left
   · obtain ⟨x, T, b, rfl, hT, hB, hb, hasm⟩ := hM.alls a ha
-    exact called_of_reachesAll hO hty hS hP hE hM.wf hM.calls hM.vars hK hT hB hb hasm h
+    exact called_of_reachesAll hO hTW hty hS hP hE hM.wf hM.calls hM.vars hK hT hB hb hasm h
   rotate_right
   · obtain ⟨e, he, htr, n, v, hv⟩ := hM.base t ht
     rw [htr] at h
@@ -688,8 +980,20 @@ theorem called_of_reachedBy (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   · exact called_of_reachesBody hO hty hS hP hM.eqs hM.wf hM.calls hK
       (hJ q hq (hK _ (known_mem hk))) h
 
+/-- A call that evaluation goes through, or that the literals make the same as one that it goes
+through, gives a value. -/
+theorem called_of_reachedBy (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths}
+    {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)}
+    (hJ : Inv G O P D S M J) {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : SmtTerm}
+    (h : reachedBy p.eqs p.base p.alls J K c = true) : Called G O P D S M c := by
+  simp only [reachedBy, Bool.or_eq_true, List.any_eq_true] at h
+  rcases h with h | ⟨c', hc', h⟩
+  · exact called_of_reachedBy0 hO hTW hty hS hP hE hM hJ hK h
+  · exact called_of_eqAlts hK hc' (called_of_reachedBy0 hO hTW hty hS hP hE hM hJ hK h)
+
 /-- An activation literal that guards a call implies that the call gives a value. -/
-theorem inv_guards (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem inv_guards (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     {d c : SmtTerm} (h : p.guards J d c = true) : Inv G O P D S M ((d, c) :: J) := by
@@ -700,13 +1004,13 @@ theorem inv_guards (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
     obtain ⟨x, hx, ⟨hxd, hne⟩, hall⟩ := h
     subst hxd
     obtain ⟨b, hb, hbv⟩ := hM.enab x hx (by intro h0; simp [h0] at hne) hd
-    exact called_of_reachedBy hO hty hS hP hE hM hJ
+    exact called_of_reachedBy hO hTW hty hS hP hE hM hJ
       (kSound_under hty hM.wf
         (kSound_append (kSound_closeK hM.close (p.defs.length + p.ones.length)
           (lits_sound b true hbv)) hM.known)) (hall b hb)
   · exact hJ q hq hd
 
-theorem inv_calls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem inv_calls (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) (cands : List (SmtTerm × SmtTerm)) :
     Inv G O P D S M (p.calls cands) := by
@@ -719,7 +1023,7 @@ theorem inv_calls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Prog
       intro J hJ
       simp only [List.foldl_cons]
       split
-      · next hg => exact ih _ (inv_guards hO hty hS hP hE hM hJ hg)
+      · next hg => exact ih _ (inv_guards hO hTW hty hS hP hE hM hJ hg)
       · exact ih _ hJ
   exact this cands [] (fun _ h => by cases h)
 
@@ -887,7 +1191,7 @@ theorem total_eval {Γ : List (Id × Ty)} {env : Env}
 
 /-- An instance of an equation of the applications of a lambda whose body gets a value wherever
 its variables have values, at a call that gives a value, holds. -/
-theorem lamEq0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {Ls : List Equation} (hNA : Ls ≠ [] → NoApp S)
+theorem lamEq0_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {Ls : List Equation} (hNA : Ls ≠ [] → NoApp S)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     (hL : ∀ e ∈ Ls, LamBody G O P D S Γ env e) {φ : SmtTerm}
@@ -916,7 +1220,7 @@ theorem lamEq0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : P
     have hK := kSound_under hty hM.wf
       (kSound_append (kSound_closeK hM.close (p.defs.length + p.ones.length) (lits_sound g true hbg)) hM.known)
     obtain ⟨s', hs'S, us, vs, hl, hus, hvs, n, v, hcall⟩ :=
-      called_of_reachedBy hO hty hS hP hE hM hJ hK hreach
+      called_of_reachedBy hO hTW hty hS hP hE hM hJ hK hreach
     subst hl
     simp only [lhsOf, hterm, smtHead_spine, smtHead] at hhead
     have hss : s0 = s' :=
@@ -1018,15 +1322,16 @@ theorem bindValues_triples : ∀ (ks : List (native_String × SmtType)) (ws : Li
     simp only [bindValues] at this
     simp [bindValues, triples, this]
 
-/-- The equation `e` of the applications of a lambda is that of the closure of its body: its
-first parameter is a variable `c` of the query, of the type of the function values that a
-dispatcher `s` of `S` applies, the others are the parameters `xs` of the lambda, its body is typed
-with them and the variables of the query, the equation is that of the dispatcher at `c` and `xs`
-with the translation of the body, and the value of `c` in `env` is the same value of Logos as the
-closure of the body in `env`, which is of the type of `c`. -/
-def LamClos (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (env : Env) (e : Equation) :
+/-- The equation `e` of the applications of a lambda is that of the closure of its body, up to
+the value of its code: its first parameter is the code `c` of the lambda, of the type of the
+function values that a dispatcher `s` of `S` applies, the others are the parameters `xs` of the
+lambda, its body is typed with them and the variables of the query, the equation is that of the
+dispatcher at `c` and `xs` with the translation of the body, the closure of the body in `env` is
+of the type of `c`, and where `c` is a variable of the query, its value in `env` is the same value
+of Logos as that closure. -/
+def LamCore (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (env : Env) (e : Equation) :
     Prop :=
-  ∃ c C xs s, (sigOf e).params = (c, C) :: xs ∧ Γ.lookup c = some C ∧
+  ∃ c C xs s, (sigOf e).params = (c, C) :: xs ∧
     s ∈ S ∧ s.app = true ∧ s.name = (sigOf e).name ∧
     s.params.map Prod.snd = (sigOf e).params.map Prod.snd ∧ s.ret = (sigOf e).ret ∧
     ((sigOf e).params.map Prod.fst).Nodup ∧
@@ -1038,9 +1343,235 @@ def LamClos (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (env : Env) (e
         ((ptys D (sigOf e).params).map fun q => .UConst q.1 q.2))
       (tr D S (xs ++ Γ) (bodyOf e)) ∧
     (∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v) ∧
-    ∃ cv, lookup_var (env_vars env) c = .Ok cv ∧
-      HasV D (.ClosureV (lamParams xs) (bodyOf e) env) C ∧
+    HasV D (.ClosureV (lamParams xs) (bodyOf e) env) C ∧
+    ∀ C', Γ.lookup c = some C' → C' = C ∧ ∃ cv, lookup_var (env_vars env) c = .Ok cv ∧
       trV D cv = trV D (.ClosureV (lamParams xs) (bodyOf e) env)
+
+/-- The closure in `env` of the body of the lambda of the equation `e`. -/
+def closOf1 (env : Env) (e : Equation) : Value :=
+  match (sigOf e).params with
+  | _ :: xs => .ClosureV (lamParams xs) (bodyOf e) env
+  | [] => .ClosureV [] (bodyOf e) env
+
+/-- The environment `env` with the bindings `acc` after its own. -/
+def envAfter : Env → List Binding → Env
+  | .Env tys vars, acc => .Env tys (vars ++ acc)
+
+/-- `lamEnvs` from the codes `Λ` of the lambdas before, bound to their closures in `acc`. -/
+def lamEnvsFrom (Γ : List (Id × Ty)) (env : Env) : List (Id × Ty) → List Binding →
+    List Equation → List (Equation × List (Id × Ty) × Env)
+  | _, _, [] => []
+  | Λ, acc, e :: es =>
+    (e, Γ ++ Λ, envAfter env acc) :: lamEnvsFrom Γ env (Λ ++ (codeOf Γ e).toList)
+      (acc ++ (codeOf Γ e).toList.map fun p => .Binding p.1 (closOf1 (envAfter env acc) e)) es
+
+/-- Each lambda of `Lc` with its context (`lamCtxs`) and the environment of its closure: `env`,
+where the variables of the query `Γ` are bound, and the codes of the lambdas before it that are not
+variables of `Γ`, bound to the closures of their bodies in their own environments. -/
+def lamEnvs (Γ : List (Id × Ty)) (env : Env) (Lc : List Equation) :
+    List (Equation × List (Id × Ty) × Env) :=
+  lamEnvsFrom Γ env [] [] Lc
+
+theorem lamEnvsFrom_ctx (Γ : List (Id × Ty)) (env : Env) :
+    ∀ (Λ : List (Id × Ty)) (acc : List Binding) (es : List Equation),
+      (lamEnvsFrom Γ env Λ acc es).map (fun q => (q.1, q.2.1)) = lamCtxsFrom Γ Λ es
+  | _, _, [] => rfl
+  | Λ, acc, e :: es => by
+    simp only [lamEnvsFrom, lamCtxsFrom, List.map_cons]
+    rw [lamEnvsFrom_ctx Γ env]
+
+theorem lamEnvs_ctx (Γ : List (Id × Ty)) (env : Env) (Lc : List Equation) :
+    (lamEnvs Γ env Lc).map (fun q => (q.1, q.2.1)) = lamCtxs Γ Lc :=
+  lamEnvsFrom_ctx Γ env [] [] Lc
+
+theorem mem_lamEnvs_of_ctx {Γ : List (Id × Ty)} {env : Env} {Lc : List Equation}
+    {p : Equation × List (Id × Ty)} (h : p ∈ lamCtxs Γ Lc) :
+    ∃ enve, (p.1, p.2, enve) ∈ lamEnvs Γ env Lc := by
+  rw [← lamEnvs_ctx Γ env Lc] at h
+  obtain ⟨q, hq, rfl⟩ := List.mem_map.mp h
+  exact ⟨q.2.2, hq⟩
+
+theorem mem_lamEnvsFrom (Γ : List (Id × Ty)) (env : Env) :
+    ∀ (Λ : List (Id × Ty)) (acc : List Binding) (es : List Equation) (e : Equation), e ∈ es →
+      ∃ Γe enve, (e, Γe, enve) ∈ lamEnvsFrom Γ env Λ acc es
+  | _, _, [], _, h => by cases h
+  | Λ, acc, e0 :: es, e, h => by
+    rcases List.mem_cons.mp h with rfl | h
+    · exact ⟨_, _, List.mem_cons_self⟩
+    · obtain ⟨Γe, enve, hm⟩ := mem_lamEnvsFrom Γ env _ _ es e h
+      exact ⟨Γe, enve, List.mem_cons_of_mem _ hm⟩
+
+theorem mem_lamEnvs {Γ : List (Id × Ty)} {env : Env} {Lc : List Equation} {e : Equation}
+    (h : e ∈ Lc) : ∃ Γe enve, (e, Γe, enve) ∈ lamEnvs Γ env Lc :=
+  mem_lamEnvsFrom Γ env [] [] Lc e h
+
+/-- The codes of the lambdas of `Lc` that are not variables of `Γ`. -/
+def codesOf (Γ : List (Id × Ty)) (Lc : List Equation) : List (Id × Ty) :=
+  Lc.filterMap (codeOf Γ)
+
+/-- The bindings `acc` of the codes of the lambdas before, followed by those of the codes of the
+lambdas of `es` to the closures of their bodies in their environments, in the order of `lamEnvs`. -/
+def codeBindsFrom (Γ : List (Id × Ty)) (env : Env) : List Binding → List Equation → List Binding
+  | acc, [] => acc
+  | acc, e :: es => codeBindsFrom Γ env
+      (acc ++ (codeOf Γ e).toList.map fun p => .Binding p.1 (closOf1 (envAfter env acc) e)) es
+
+/-- The bindings of the codes of `codesOf` to the closures of the bodies of their lambdas in their
+environments of `lamEnvs`. -/
+def codeBinds (Γ : List (Id × Ty)) (env : Env) (Lc : List Equation) : List Binding :=
+  codeBindsFrom Γ env [] Lc
+
+/-- In the model `M`, the codes of the lambdas of `Lc` that are not variables of `Γ` are the
+closures of their bodies in their environments (`codeBinds`): what the intended model gives these
+symbols, which nothing else constrains. -/
+def LamCodes (D : List Data) (Γ : List (Id × Ty)) (env : Env) (Lc : List Equation)
+    (M : SmtModel) : Prop :=
+  VarsOk D (codesOf Γ Lc) (.Env [] (codeBinds Γ env Lc)) M
+
+/-- Where the code of the lambda of `e` has a value in `enve`, as a variable of the query, that
+value is the value of the lambda in `enve`: the closure of its body over what it captures. -/
+def LamCap (enve : Env) (e : Equation) : Prop :=
+  match (sigOf e).params with
+  | (c, _) :: xs => ∀ cv, lookup_var (env_vars enve) c = .Ok cv →
+      cv = .ClosureV (lamParams xs) (bodyOf e) (capture enve (.Lambda (lamParams xs) (bodyOf e)))
+  | [] => True
+
+/-- What holds of the lambda of `e` in its context `Γe` and its environment `enve` of `lamEnvs`,
+whatever the model: `LamCore`, the bound values are of their types, the variables of the query
+are bound as in `env`, and the other variables of `Γe` are codes, bound as in `codeBinds`, where
+the code of the lambda, if it is not a variable of the query, is bound to its closure, and if it
+is one, to the value of the lambda (`LamCap`). -/
+structure LamEnvOk (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (env : Env)
+    (Lc : List Equation) (Γe : List (Id × Ty)) (enve : Env) (e : Equation) : Prop where
+  core : LamCore D S Γe enve e
+  ty : EnvTy D Γe enve
+  sub : ∀ x T, Γ.lookup x = some T → Γe.lookup x = some T
+  agree : ∀ x T, Γ.lookup x = some T → lookup_var (env_vars enve) x = lookup_var (env_vars env) x
+  tys : ∃ tys vars vars', env = .Env tys vars ∧ enve = .Env tys vars'
+  codes : ∀ x T, Γe.lookup x = some T → Γ.lookup x = none →
+    (codesOf Γ Lc).lookup x = some T ∧
+    ∀ v, lookup_var (env_vars enve) x = .Ok v → lookup_var (codeBinds Γ env Lc) x = .Ok v
+  own : ∀ c C, codeOf Γ e = some (c, C) →
+    (codesOf Γ Lc).lookup c = some C ∧ lookup_var (codeBinds Γ env Lc) c = .Ok (closOf1 enve e)
+  cap : LamCap enve e
+
+/-- The context `Γe` of a lambda agrees with the model where the variables of the query and the
+codes do. -/
+theorem varsOk_lamEnv {Γ : List (Id × Ty)} {env : Env} {Lc : List Equation}
+    {Γe : List (Id × Ty)} {enve : Env} {e : Equation} {M : SmtModel}
+    (h : LamEnvOk D S Γ env Lc Γe enve e) (hV : VarsOk D Γ env M) (hk : LamCodes D Γ env Lc M) :
+    VarsOk D Γe enve M := by
+  intro x T hx w hw
+  cases hΓ : Γ.lookup x with
+  | some T' =>
+    have h1 := h.sub x T' hΓ
+    rw [hx] at h1
+    cases h1
+    rw [h.agree x T hΓ] at hw
+    exact hV x T hΓ w hw
+  | none =>
+    obtain ⟨h1, h2⟩ := h.codes x T hx hΓ
+    exact hk x T h1 w (h2 w hw)
+
+/-- What a lambda of `lamEnvs` has in a model: `LamCore` in its context and environment, where
+its code is the closure of its body (`LamClos`). -/
+def LamAt (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (env : Env) (M : SmtModel)
+    (e : Equation) : Prop :=
+  ∃ c C xs s, (sigOf e).params = (c, C) :: xs ∧
+    s ∈ S ∧ s.app = true ∧ s.name = (sigOf e).name ∧
+    s.params.map Prod.snd = (sigOf e).params.map Prod.snd ∧ s.ret = (sigOf e).ret ∧
+    ((sigOf e).params.map Prod.fst).Nodup ∧
+    (∀ p ∈ (sigOf e).params, ∀ s' ∈ S, p.1 ≠ s'.name) ∧
+    HasTy D S (xs ++ Γ) (bodyOf e) (sigOf e).ret ∧
+    e.params = ptys D (sigOf e).params ∧
+    __eo_to_smt e.term = .eq
+      (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)
+        ((ptys D (sigOf e).params).map fun q => .UConst q.1 q.2))
+      (tr D S (xs ++ Γ) (bodyOf e)) ∧
+    (∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v) ∧
+    HasV D (.ClosureV (lamParams xs) (bodyOf e) env) C ∧
+    __smtx_model_eval M (.UConst (nm c) (trT D C)) =
+      trV D (.ClosureV (lamParams xs) (bodyOf e) env) ∧
+    ∀ C', Γ.lookup c = some C' → C' = C ∧ ∃ cv, lookup_var (env_vars env) c = .Ok cv ∧
+      trV D cv = trV D (.ClosureV (lamParams xs) (bodyOf e) env)
+
+/-- How the context `Γe` and the environment `enve` of a lambda relate to those of the query, `Γ`
+and `env`, in the model `M`. -/
+structure LamIn (D : List Data) (Γ : List (Id × Ty)) (env : Env) (Γe : List (Id × Ty))
+    (enve : Env) (M : SmtModel) : Prop where
+  ty : EnvTy D Γe enve
+  vars : VarsOk D Γe enve M
+  sub : ∀ x T, Γ.lookup x = some T → Γe.lookup x = some T
+  agree : ∀ x T, Γ.lookup x = some T → lookup_var (env_vars enve) x = lookup_var (env_vars env) x
+  tys : ∃ tys vars vars', env = .Env tys vars ∧ enve = .Env tys vars'
+
+/-- The lambda of `e`, read in the context `Γe` and closed in the environment `enve`, is the
+closure of its body in the model `M` (`LamAt`), where `Γe` and `enve` extend the query `Γ` and its
+environment `env` (`LamIn`). -/
+def LamClos (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (env : Env) (M : SmtModel)
+    (Γe : List (Id × Ty)) (enve : Env) (e : Equation) : Prop :=
+  LamAt D S Γe enve M e ∧ LamIn D Γ env Γe enve M
+
+/-- The variables of the query have values in the environment of a lambda where they have values
+in its own. -/
+theorem LamIn.vals {Γ : List (Id × Ty)} {env : Env} {Γe : List (Id × Ty)} {enve : Env}
+    {M : SmtModel} (h : LamIn D Γ env Γe enve M)
+    (hvals : ∀ x T, Γe.lookup x = some T → ∃ v, lookup_var (env_vars enve) x = .Ok v) :
+    ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v := by
+  intro x T hx
+  rw [← h.agree x T hx]
+  exact hvals x T (h.sub x T hx)
+
+/-- The variables of the query agree with the model in the environment of a lambda where they do
+in their own. -/
+theorem LamIn.varsQ {Γ : List (Id × Ty)} {env : Env} {Γe : List (Id × Ty)} {enve : Env}
+    {M : SmtModel} (h : LamIn D Γ env Γe enve M) (hV : VarsOk D Γ env M) :
+    VarsOk D Γ enve M := by
+  intro x T hx w hw
+  rw [h.agree x T hx] at hw
+  exact hV x T hx w hw
+
+/-- The variables of the query are of their types in the environment of a lambda where they are in
+their own. -/
+theorem LamIn.tyQ {Γ : List (Id × Ty)} {env : Env} {Γe : List (Id × Ty)} {enve : Env}
+    {M : SmtModel} (h : LamIn D Γ env Γe enve M) (hE : EnvTy D Γ env) :
+    EnvTy D Γ enve := by
+  intro x T hx w hw
+  rw [h.agree x T hx] at hw
+  exact hE x T hx w hw
+
+/-- A lambda of `lamEnvs` is that of `LamClos` in a model where the variables of the query agree
+and the codes of the lambdas that are not variables are their closures. -/
+theorem lamClos_of {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} {Lc : List Equation}
+    {q : Equation × List (Id × Ty) × Env} (hq : q ∈ lamEnvs Γ env Lc)
+    (hc : LamEnvOk D S Γ env Lc q.2.1 q.2.2 q.1) (hV : VarsOk D Γ env M)
+    (hk : LamCodes D Γ env Lc M) : LamClos D S Γ env M q.2.1 q.2.2 q.1 := by
+  have hVe := varsOk_lamEnv hc hV hk
+  refine ⟨?_, ⟨hc.ty, hVe, hc.sub, hc.agree, hc.tys⟩⟩
+  obtain ⟨c, C, xs, s, hps, hs, happ, hsn, hsp, hsr, hnd, hfr, hty, hpe, hterm, hvals, hclo,
+    hcΓ⟩ := hc.core
+  refine ⟨c, C, xs, s, hps, hs, happ, hsn, hsp, hsr, hnd, hfr, hty, hpe, hterm, hvals, hclo,
+    ?_, hcΓ⟩
+  cases hl : q.2.1.lookup c with
+  | none =>
+    have hΓ : Γ.lookup c = none := by
+      cases hg : Γ.lookup c with
+      | none => rfl
+      | some T =>
+        have := hc.sub c T hg
+        rw [hl] at this
+        cases this
+    have hcode : codeOf Γ q.1 = some (c, C) := by
+      unfold codeOf
+      rw [hps]
+      simp [hΓ]
+    obtain ⟨h1, h2⟩ := hc.own c C hcode
+    have h := hk c C h1 _ h2
+    simp only [closOf1, hps] at h
+    exact h
+  | some C' =>
+    obtain ⟨rfl, cv, hcv, heq⟩ := hcΓ C' hl
+    exact (hVe c C' hl cv hcv).trans heq
 
 /-- Function values of the type of the first parameter of the dispatcher `s` that have the same
 results at every list of arguments and every fuel are the same value of Logos: the coding gives
@@ -1062,8 +1593,10 @@ closure, where the first parameter is the variable of the lambda. -/
 theorem varsOk_closure {Γ : List (Id × Ty)} {tys : List TypeBinding} {vars : List Binding}
     {M : SmtModel} (hVars : VarsOk D Γ (.Env tys vars) M) {c : Id} {C : Ty}
     {xs : List (Id × Ty)} (hpnd : c ∉ xs.map Prod.fst ∧ (xs.map Prod.fst).Nodup)
-    (hΓc : Γ.lookup c = some C) {cv w : Value} (hcv : lookup_var (env_vars (.Env tys vars)) c = .Ok cv)
-    (hwc : trV D w = trV D cv) {ws : List Value}
+    {k w : Value}
+    (hcΓ : ∀ C', Γ.lookup c = some C' → C' = C ∧ ∃ cv,
+      lookup_var (env_vars (.Env tys vars)) c = .Ok cv ∧ trV D cv = trV D k)
+    (hwc : trV D w = trV D k) {ws : List Value}
     (hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs) {bs : List Binding}
     (hbs : bind_all (xs.map Prod.fst) ws = .Ok bs) :
     VarsOk D (xs ++ Γ) (.Env tys (append_env bs vars))
@@ -1095,13 +1628,12 @@ theorem varsOk_closure {Γ : List (Id × Ty)} {tys : List TypeBinding} {vars : L
     rw [lookup_bind_not vars hbs h2] at hu'
     by_cases hyc : y = c
     · subst hyc
-      rw [hΓc] at hy
-      cases hy
+      obtain ⟨rfl, cv, hcv, hck⟩ := hcΓ U hy
       simp only [env_vars] at hcv
       rw [hcv] at hu'
       cases hu'
       simp only [beq_self_eq_true, Bool.and_self]
-      exact hwc
+      exact hwc.trans hck.symm
     · have hne : (nm c == nm y) = false := by
         simp only [beq_eq_false_iff_ne, ne_eq]
         exact fun h => hyc (nm_inj h).symm
@@ -1121,19 +1653,20 @@ set_option maxHeartbeats 1000000 in
 that evaluation goes through, holds: the application is one of a value that is the same value of
 Logos as the closure, so the closure has a result at the arguments, the value of its body, which
 is the same value of Logos. -/
-theorem lamClos0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem lamClos0_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Lc : List Equation}
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
-    (hL : ∀ e ∈ Lc, LamClos D S Γ env e) {φ : SmtTerm}
+    (hL : ∀ q ∈ lamEnvs Γ env Lc, LamClos D S Γ env M q.2.1 q.2.2 q.1) {φ : SmtTerm}
     (h : p.lamClos0 J Lc φ = true) : __smtx_model_eval M φ = SmtValue.Boolean true := by
   unfold Paths.lamClos0 at h
   split at h
   · next g lhs rhs =>
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at h
     obtain ⟨⟨hg, hreach⟩, e, he, ⟨hinst, hhead⟩, hfirst⟩ := h
-    obtain ⟨c, C, xs, s0, hps, hΓc, hs0, happ, hs0n, hs0p, hs0r, hpnd, hfr, hbty, hpe, hterm,
-      -, cv, hcv, hclo, hcveq⟩ := hL e he
+    obtain ⟨Γe, enve, hqm⟩ := mem_lamEnvs (env := env) (Γ := Γ) he
+    obtain ⟨⟨c, C, xs, s0, hps, hs0, happ, hs0n, hs0p, hs0r, hpnd, hfr, hbty, hpe, hterm,
+      -, hclo, hcM, hcΓ⟩, hI⟩ := hL _ hqm
     simp only [eqInstB, Bool.and_eq_true, decide_eq_true_eq] at hinst
     obtain ⟨⟨hparams, hb⟩, hsubst⟩ := hinst
     obtain ⟨hσ, _⟩ := params_of_paramsB hty hM.wf hparams
@@ -1152,7 +1685,7 @@ theorem lamClos0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     have hK := kSound_under hty hM.wf
       (kSound_append (kSound_closeK hM.close (p.defs.length + p.ones.length) (lits_sound g true hbg)) hM.known)
     obtain ⟨s', hs'S, us, vs, hl, hus, hvs, n, v, hcall⟩ :=
-      called_of_reachedBy hO hty hS hP hE hM hJ hK hreach
+      called_of_reachedBy hO hTW hty hS hP hE hM hJ hK hreach
     subst hl
     simp only [lhsOf, hterm, smtHead_spine, smtHead] at hhead
     have hss : s0 = s' :=
@@ -1189,17 +1722,19 @@ theorem lamClos0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     | cons u us =>
     simp only [ptys, List.map_cons, decide_eq_true_eq] at hfirst
     simp only [List.map_cons, List.cons.injEq] at hus
-    have hwc : trV D w = trV D cv := by
+    have hwc : trV D w = trV D (.ClosureV (lamParams xs) (bodyOf e) enve) := by
       rw [← hus.1, hfirst]
-      exact hM.vars c C hΓc cv hcv
+      exact hcM
     rw [hps] at hvs
     simp only [List.map_cons] at hvs
     cases hvs with
     | cons hwC hws =>
-    obtain ⟨m, v0, hv0, hvv⟩ := hA.2.2.2.2.1 n w ws v (.ClosureV (lamParams xs) (bodyOf e) env) ws
+    obtain ⟨m, v0, hv0, hvv⟩ := hA.2.2.2.2.1 n w ws v (.ClosureV (lamParams xs) (bodyOf e) enve) ws
       hvs0 (hs0p ▸ hps ▸ List.Forall₂.cons hclo hws)
-      (by show trV D w :: ws.map (trV D) = _ :: ws.map (trV D); rw [hwc.trans hcveq]) hca
-    cases env with
+      (by show trV D w :: ws.map (trV D) = _ :: ws.map (trV D); rw [hwc]) hca
+    have hEe := hI.ty
+    have hVe := hI.vars
+    cases enve with
     | Env tys vars =>
     rw [fapplyA] at hv0
     split at hv0
@@ -1211,10 +1746,10 @@ theorem lamClos0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     next bs hbs =>
     have hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs :=
       List.forall₂_map_right_iff.mp hws
-    have hEb := envTy_bounds hE hxs hbs
+    have hEb := envTy_bounds hEe hxs hbs
     rw [hps] at hpnd
     simp only [List.map_cons, List.nodup_cons] at hpnd
-    have hV1 : VarsOk D (xs ++ Γ) (.Env tys (append_env bs vars))
+    have hV1 : VarsOk D (xs ++ Γe) (.Env tys (append_env bs vars))
         (setConsts M (bindValues (ptys D (sigOf e).params) ((w :: ws).map (trV D)))) := by
       intro y U hy u' hu'
       simp only [env_vars] at hu'
@@ -1243,13 +1778,12 @@ theorem lamClos0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         rw [lookup_bind_not vars hbs h2] at hu'
         by_cases hyc : y = c
         · subst hyc
-          rw [hΓc] at hy
-          cases hy
+          obtain ⟨rfl, cv, hcv, hck⟩ := hcΓ U hy
           simp only [env_vars] at hcv
           rw [hcv] at hu'
           cases hu'
           simp only [beq_self_eq_true, Bool.and_self]
-          exact hwc
+          exact hwc.trans hck.symm
         · have hne : (nm c == nm y) = false := by
             simp only [beq_eq_false_iff_ne, ne_eq]
             exact fun h => hyc (nm_inj h).symm
@@ -1261,7 +1795,7 @@ theorem lamClos0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
           rw [← bindValues_triples] at hnone
           simp only [ptys, bindValues, bindingOf] at hnone
           rw [hnone]
-          have := hM.vars y U hy u' hu'
+          have := hVe y U hy u' hu'
           simpa only [__smtx_model_eval] using this
     obtain ⟨hvT, hvM⟩ := ev hO hty hS hP.data (call_ty' hO hty hS hP (m - 1)) hbty _ _ hEb hv0
     rw [hvM _ hwf' (hcallsT (m - 1) (hM.calls (m - 1))) hV1, hvv, eval_eq_self hS.data hvT]
@@ -1289,18 +1823,18 @@ theorem eval_imp_guard (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {g h
 
 /-- An instance of an equation of the applications of a lambda at a call that gives a value
 holds, guarded or not by whether the application fails. -/
-theorem lamEq_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {Ls : List Equation} (hNA : Ls ≠ [] → NoApp S)
+theorem lamEq_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {Ls : List Equation} (hNA : Ls ≠ [] → NoApp S)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     (hL : ∀ e ∈ Ls, LamBody G O P D S Γ env e) {φ : SmtTerm}
     (h : p.lamEq D Γ J Ls φ = true) : __smtx_model_eval M φ = SmtValue.Boolean true := by
   unfold Paths.lamEq at h
   rcases Bool.or_eq_true_iff.mp h with h | h
-  · exact lamEq0_sound hO hty hS hP hNA hE hM hJ hL h
+  · exact lamEq0_sound hO hTW hty hS hP hNA hE hM hJ hL h
   · split at h
     · next g k ψ =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      have h0 := lamEq0_sound hO hty hS hP hNA hE hM hJ hL h.2
+      have h0 := lamEq0_sound hO hTW hty hS hP hNA hE hM hJ hL h.2
       unfold Paths.lamEq0 at h
       split at h
       · next g' lhs rhs heq =>
@@ -1311,19 +1845,19 @@ theorem lamEq_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pr
     · simp at h
 
 /-- `lamClos0_sound`, also for the instances that only hold unless the application fails. -/
-theorem lamClos_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem lamClos_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Lc : List Equation}
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
-    (hL : ∀ e ∈ Lc, LamClos D S Γ env e) {φ : SmtTerm}
+    (hL : ∀ q ∈ lamEnvs Γ env Lc, LamClos D S Γ env M q.2.1 q.2.2 q.1) {φ : SmtTerm}
     (h : p.lamClos J Lc φ = true) : __smtx_model_eval M φ = SmtValue.Boolean true := by
   unfold Paths.lamClos at h
   rcases Bool.or_eq_true_iff.mp h with h | h
-  · exact lamClos0_sound hO hty hS hP hE hM hJ hL h
+  · exact lamClos0_sound hO hTW hty hS hP hE hM hJ hL h
   · split at h
     · next g k ψ =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      have h0 := lamClos0_sound hO hty hS hP hE hM hJ hL h.2
+      have h0 := lamClos0_sound hO hTW hty hS hP hE hM hJ hL h.2
       unfold Paths.lamClos0 at h
       split at h
       · next g' lhs rhs heq =>
@@ -1336,7 +1870,7 @@ theorem lamClos_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 /-- The literal of the failure of an application that evaluation goes through is false: the
 application has a value, and the function of the failures of applications is true only where
 they have none (`FailSig`). -/
-theorem failsAt_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem failsAt_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths}
     {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O P D S M J) {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : SmtTerm}
@@ -1345,7 +1879,7 @@ theorem failsAt_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   obtain ⟨d, hd, ⟨hdc, hsp⟩, sF, hsF, ⟨hfail, hhF⟩, s, hs, ⟨happ, hty'⟩, hreach⟩ := h
   have hps := tysBeq_eq _ _ hty'
   obtain ⟨s', hs'S, us, vs, hl, hus, hvs, n, v, hcall⟩ :=
-    called_of_reachedBy hO hty hS hP hE hM hJ hK hreach
+    called_of_reachedBy hO hTW hty hS hP hE hM hJ hK hreach
   have hhead := congrArg smtHead hl
   have hargs := congrArg smtArgs hl
   simp only [smtHead_spine, smtArgs_spine, smtHead, smtArgs, List.nil_append] at hhead hargs
@@ -1361,7 +1895,7 @@ theorem failsAt_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   exact Inox.eval_eq_bool (hM.defs d hd) hev
 
 /-- A fact that `Paths.unreach` accepts holds. -/
-theorem unreach_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem unreach_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths}
     {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O P D S M J) {φ : SmtTerm}
@@ -1379,14 +1913,14 @@ theorem unreach_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     have hK := kSound_under hty hM.wf
       (kSound_append (kSound_closeK hM.close (p.defs.length + p.ones.length)
         (lits_sound g true hbg)) hM.known)
-    have hf := failsAt_sound hO hty hS hP hE hM hJ hK h
+    have hf := failsAt_sound hO hTW hty hS hP hE hM hJ hK h
     simp only [__smtx_model_eval, hbg, hf]
     rfl
   · next c =>
     have hK := kSound_under hty hM.wf
       (kSound_append (kSound_closeK hM.close (p.defs.length + p.ones.length)
         (lits_sound (M := M) (.Boolean true) true rfl)) hM.known)
-    have hf := failsAt_sound hO hty hS hP hE hM hJ hK h
+    have hf := failsAt_sound hO hTW hty hS hP hE hM hJ hK h
     simp only [__smtx_model_eval, hf]
     rfl
   · cases h
@@ -1469,14 +2003,15 @@ theorem bodyForall_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
     (hpl : ProgPlain D P) {s : Sig} (hs : s ∈ S) {vs : List Value}
     (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) {bs : List Binding}
     (hbs : bind_all (s.params.map Prod.fst) vs = .Ok bs) {x : Id} {T : Ty} {q : Expr}
-    (hB : QBinder D S x T) (hq : HasTy D S ((x, T) :: s.params) q .BooleanType)
+    (hB : QBinder D S x T) (hRT : smtNoReal (trT D T) = true)
+    (hq : HasTy D S ((x, T) :: s.params) q .BooleanType)
     (hF : asmC G O P (Env.Env (bind_types [] [] []) bs) [.Param x T] q = some true)
     {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) {w : SmtValue}
     (hwT : __smtx_typeof_value w = trT D T) {uc : SmtUSortDom}
     (hwc : __smtx_value_canonical uc w = true) :
     __smtx_model_eval (setConsts M (bindValues ((nm x, trT D T) :: ptys D s.params)
       (w :: vs.map (trV D)))) (tr D S ((x, T) :: s.params) q) = SmtValue.Boolean true := by
-  obtain ⟨u, rfl, huT, hun⟩ := value_of_typeof hS.data hB hwT hwc
+  obtain ⟨u, rfl, huT, hun⟩ := value_of_typeof hS.data hB hRT hwT hwc
   have hu := (has_type_iff hO hS.data hP.data hpl hB
     (capture (Env.Env (bind_types [] [] []) bs) (.Forall [.Param x T] (.BooleanLiteral true))) u).mpr
     ⟨huT, hun⟩
@@ -1484,10 +2019,9 @@ theorem bodyForall_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
     intro y U hy v hv
     obtain ⟨u', hu', hu'T⟩ := bind_lookup s.params vs bs hbs hvs y U hy
     rw [lookup_var_det hv hu']; exact hu'T
-  obtain ⟨_, hF⟩ := Inox.FLocal.asmC_inv hO hF
-  rcases hF with ⟨hF, _⟩ | ⟨_, h3⟩
+  rcases Inox.FLocal.asmC_inv hO hF with ⟨hF, _⟩ | ⟨_, h3⟩
   · cases hF
-  · obtain ⟨k, hi⟩ := h3 [u]
+  · obtain ⟨k, hi⟩ := h3 [u] fun _ =>
       ((pht_one hO P _ x T [u] (qbinder_wf hS.data hP.data hpl hB)).2 ⟨u, rfl, hu⟩)
     · replace hi := Inox.FMono.ftinstance_bool hi (by
         rw [instance_one]
@@ -1543,7 +2077,7 @@ theorem bodyInstB_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   split at hm
   · next s T b hφ =>
     simp only [List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hm
-    obtain ⟨kc, _, hpk, rfl⟩ := hm
+    obtain ⟨kc, _, ⟨hRT, hpk⟩, rfl⟩ := hm
     obtain ⟨bs, hbs, hA⟩ :=
       assumed_of_call hO hty hS hP hbody hbty hvs (hcall.call hP hs hbody) hw' hc' hV' hw hT hK hr
     rcases hA with ⟨hnb, _⟩ | ⟨x, T', q, hB, hq, hφ', hF⟩ | ⟨ps, q, hl, _, _, _, hφ', _⟩
@@ -1567,7 +2101,7 @@ theorem bodyInstB_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         simp only [bindingValues, bindValues] at this
         rw [this]
       rw [hbv]
-      exact bodyForall_at hO hty hS hP hpl hs hvs hbs hB hq hF hw hcalls hb.1.1 hb.1.2
+      exact bodyForall_at hO hty hS hP hpl hs hvs hbs hB hRT hq hF hw hcalls hb.1.1 hb.1.2
     · rw [hφ] at hφ'
       match ps, hl with
       | _ :: _ :: _, _ => simp [tr, exs, ptys, paramPairs, paramPairs_map, substSmt] at hφ'
@@ -1859,7 +2393,7 @@ theorem lookup_outer_vals {M : SmtModel} {D : List Data} {Γ : List (Id × Ty)} 
       exact hV _ _ hT _ hq.2
 
 /-- What `Paths.refined` accepts holds. -/
-theorem refined_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {Rr : List ResultRef} (hNA : Rr ≠ [] → NoApp S)
+theorem refined_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {Rr : List ResultRef} (hNA : Rr ≠ [] → NoApp S)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     (hRr : RrOk G O P D S Rr)
@@ -1879,7 +2413,7 @@ theorem refined_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
     · have hK := kSound_under hty hM.wf (kSound_append
         (kSound_closeK hM.close (p.defs.length + p.ones.length) (lits_sound g true hbg)) hM.known)
       obtain ⟨s, hs, us, vs, hc, hus, hvs, n, v, hv⟩ :=
-        called_of_reachedBy hO hty hS hP hEnv hM hJ hK hreach
+        called_of_reachedBy hO hTW hty hS hP hEnv hM hJ hK hreach
       rw [hc, smtHead_spine] at hhead
       simp only [smtHead, decide_eq_true_eq] at hhead
       have hname : s.name = e.g := nm_inj hhead
@@ -1967,7 +2501,7 @@ theorem refForm_sound (hty : LogosTyping) {M : SmtModel} (hw : model_wf M)
     · cases h
 
 /-- A term that `chainB` accepts has a value of its chain. -/
-theorem chain_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem chain_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths}
     {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O P D S M J) {K : List (SmtTerm × Bool)} (hK : KSound M K) {z : Id} {w0 : Value}
@@ -1995,7 +2529,7 @@ theorem chain_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     simp only [Bool.and_eq_true] at h
     obtain ⟨⟨hh, hreach⟩, harg⟩ := h
     obtain ⟨sh, hsh, us', vs', hc', hus', hvs', m, w, hw⟩ :=
-      called_of_reachedBy hO hty hS hP hEnv hM hJ hK hreach
+      called_of_reachedBy hO hTW hty hS hP hEnv hM hJ hK hreach
     rw [hc', smtHead_spine] at hh
     simp only [smtHead] at hh
     have hname' : sh.name = h' := nm_inj (of_decide_eq_true hh)
@@ -2009,7 +2543,7 @@ theorem chain_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         cases vs' with
         | nil => simp at hus'
         | cons a b => exact ⟨a, b, rfl⟩
-      obtain ⟨wi, hwi, hci⟩ := chain_sound hO hty hS hP hEnv hM hJ hK hw0 hs zc harg
+      obtain ⟨wi, hwi, hci⟩ := chain_sound hO hTW hty hS hP hEnv hM hJ hK hw0 hs zc harg
       simp only [List.map_cons, List.cons.injEq] at hus'
       have hucv : __smtx_model_eval M u = trV D w := by
         rw [hc', eval_spine M _ _ rfl]
@@ -2248,7 +2782,7 @@ theorem outer_keys {xs : List Id} {us : List SmtTerm} {y : Id} {D : List Data}
     · simp [ho x u hm]
 
 /-- What `Paths.refinedA` accepts holds. -/
-theorem refinedA_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem refinedA_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Ra : List AppRef} {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths}
     {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O P D S M J) (hRa : RaOk G O P D S env Ra)
@@ -2268,7 +2802,7 @@ theorem refinedA_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     · have hK := kSound_under hty hM.wf (kSound_append
         (kSound_closeK hM.close (p.defs.length + p.ones.length) (lits_sound g true hbg)) hM.known)
       obtain ⟨s, hs, us, vs, hc, hus, hvs, n, v, hv⟩ :=
-        called_of_reachedBy hO hty hS hP hEnv hM hJ hK hreach
+        called_of_reachedBy hO hTW hty hS hP hEnv hM hJ hK hreach
       rw [hc, smtHead_spine] at hhead
       simp only [smtHead] at hhead
       have hname : s.name = e.g := nm_inj (of_decide_eq_true hhead)
@@ -2282,7 +2816,7 @@ theorem refinedA_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       obtain ⟨⟨w0, hw0⟩, ρo, hρo, hall⟩ := hRa e he
       split at harg
       · next u hu =>
-        obtain ⟨w, huw, hch⟩ := chain_sound hO hty hS hP hEnv hM hJ hK hw0 e.hs u harg
+        obtain ⟨w, huw, hch⟩ := chain_sound hO hTW hty hS hP hEnv hM hJ hK hw0 e.hs u harg
         obtain ⟨⟨_, h2⟩, _⟩ := lookup_zip_vals (M := M) (D := D) e.x e.xs us vs hus
         obtain ⟨w', hw', hu'⟩ := h2 _ hu
         obtain ⟨htot, hp⟩ := hall s hs hname n vs v hvs hv hvlen w' hw'
@@ -2342,7 +2876,7 @@ theorem refinedA_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 
 set_option linter.internalConstructors false in
 /-- The instance at a ground term of a quantifier of one variable whose Inox quantifier is true. -/
-theorem groundInst_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) {R : List Refinement}
+theorem groundInst_at (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) {R : List Refinement}
     {eqs : List Equation} {extra : List FunDef} (hpw : P = programWithR D R eqs extra fe)
     (hct : ∀ m, CallTy G O P D S m) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
     {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
@@ -2372,13 +2906,13 @@ theorem groundInst_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) {R : L
   have hht := groundV_has_type (R := R) (fe := fe) hO hS.data eqs extra 64 _ _ _
     (capture env (.Forall [.Param x T] (.BooleanLiteral true))) hv
   rw [← hpw] at hht
-  have hat := forall_at hO hS hPD hB hb (fun m => ev hO hty hS hPD (hct m) hb) hE hp hht hw hc hV
+  have hat := forall_at hO hTW hS hPD hB hb (fun m => ev hO hty hS hPD (hct m) hb) hE hp hht hw hc hV
   apply himp
   rw [← hT, hvM, ← hF]
   exact hat
 
 /-- An instance at a ground term of a quantifier of one variable that holds as `QHolds` says. -/
-theorem groundInst_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem groundInst_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     (hpw : P = programWithR D R eqs extra fe) {n : Int} (hct : ∀ m, CallTy G O P D S m)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {M : SmtModel} (hw : model_wf M)
@@ -2402,19 +2936,19 @@ theorem groundInst_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         rw [htr] at this
         exact Inox.Instantiate.instanceOf_sound hw hi this
       | forall_ hB hb =>
-        exact groundInst_at hO hty hS hpw hct hE hw hc hV hB hb hpv htr hi hu hA hv
+        exact groundInst_at hO hTW hty hS hpw hct hE hw hc hV hB hb hpv htr hi hu hA hv
       | foralls hne hB hn hb =>
         rename_i ps b
         match ps, hne, hB, hb, hpv, htr with
         | [(x, T)], _, hB, hb, hpv, htr =>
-          exact groundInst_at hO hty hS hpw hct hE hw hc hV (hB _ (.head _)) hb hpv htr hi hu
+          exact groundInst_at hO hTW hty hS hpw hct hE hw hc hV (hB _ (.head _)) hb hpv htr hi hu
             hA hv
         | _ :: _ :: _, _, _, _, _, htr =>
           simp [tr, paramPairs, ptys, exs, __eo_to_smt, __eo_to_smt_exists] at htr
     · cases hg
   · cases h
 
-theorem groundInstW_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem groundInstW_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     (hpw : P = programWithR D R eqs extra fe) {n : Int} (hct : ∀ m, CallTy G O P D S m)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {M : SmtModel} (hw : model_wf M)
@@ -2423,7 +2957,7 @@ theorem groundInstW_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     __smtx_model_eval M (__eo_to_smt ψ) = SmtValue.Boolean true := by
   unfold groundInstW at h
   rcases Bool.or_eq_true_iff.mp h with h | h
-  · exact groundInst_sound hO hty hS hpw hct hE hw hc hV h hQ
+  · exact groundInst_sound hO hTW hty hS hpw hct hE hw hc hV h hQ
   · cases hi : impOf ψ with
     | none => rw [hi] at h; cases h
     | some q =>
@@ -2433,13 +2967,13 @@ theorem groundInstW_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       rw [impOf_eq hi]
       show __smtx_model_eval_imp (__smtx_model_eval M (__eo_to_smt τ))
         (__smtx_model_eval M (__eo_to_smt φ)) = _
-      rw [groundInst_sound hO hty hS hpw hct hE hw hc hV h.2 hQ]
+      rw [groundInst_sound hO hTW hty hS hpw hct hE hw hc hV h.2 hQ]
       exact eval_imp_true hty hw h.1
 
 set_option linter.internalConstructors false in
 /-- The instance at a variable of the query, of a value of its type in the program, of a
 quantifier of one variable whose Inox quantifier is true. -/
-theorem varInst_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) {R : List Refinement}
+theorem varInst_at (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) {R : List Refinement}
     {eqs : List Equation} {extra : List FunDef} (hpw : P = programWithR D R eqs extra fe)
     (hct : ∀ m, CallTy G O P D S m) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
     {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
@@ -2455,7 +2989,7 @@ theorem varInst_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) {R : List
       (.Apply (.Apply .__eo_List_cons (.Var (.String s) T')) .__eo_List_nil)) F) ψ = some u)
     {A : Ty} (hA : tyOfD D (__eo_to_smt_type T') = some A) {y : Id}
     (hy : Γ.lookup y = some A) (huy : __eo_to_smt u = .UConst (nm y) (trT D A))
-    {w : Value} (hwv : lookup_var (env_vars env) y = .Ok w) (hwt : O.Det (.has_type P env w A) true) :
+    {w : Value} (hwv : lookup_var (env_vars env) y = .Ok w) (hwt : O.DetC QEquiv.SQ (.has_type P env w A) true) :
     __smtx_model_eval M (__eo_to_smt ψ) = SmtValue.Boolean true := by
   have hPD : ProgData D P := hpw ▸ progData_programWithR D R eqs extra fe
   simp only [tr, paramPairs, ptys, exs, List.map, List.cons_append, List.nil_append,
@@ -2468,25 +3002,25 @@ theorem varInst_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) {R : List
   cases hu'
   have hvM : __smtx_model_eval M (__eo_to_smt u) = trV D w := by
     rw [huy]; exact hV y T hy w hwv
-  have hat := forall_at hO hS hPD hB hb (fun m => ev hO hty hS hPD (hct m) hb) hE hp
+  have hat := forall_at hO hTW hS hPD hB hb (fun m => ev hO hty hS hPD (hct m) hb) hE hp
     (by
       cases env with
       | Env tys vars =>
         simp only [capture]
-        exact hO.det (has_type_vars_det _ vars w (tyOfD_simple hA) hwt))
+        exact hTW.detC _ _ (has_type_vars_det _ vars w (tyOfD_simple hA) hwt))
     hw hc hV
   apply himp
   rw [← hT, hvM, ← hF]
   exact hat
 
 set_option linter.internalConstructors false in
-theorem varInst_core (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem varInst_core (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     (hpw : P = programWithR D R eqs extra fe) {n : Int} (hct : ∀ m, CallTy G O P D S m)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {M : SmtModel} (hw : model_wf M)
     (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
     (hTy : ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
-      lookup_var (env_vars env) x = .Ok w ∧ O.Det (.has_type P env w A) true)
+      lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P env w A) true)
     {s : native_String} {T' F ψ : Term}
     (hi : Inox.Instantiate.instanceOf (.Apply (.Apply (.UOp .forall)
       (.Apply (.Apply .__eo_List_cons (.Var (.String s) T')) .__eo_List_nil)) F) ψ = true)
@@ -2507,12 +3041,12 @@ theorem varInst_core (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     rw [htr] at this
     exact Inox.Instantiate.instanceOf_sound hw hi this
   | forall_ hB hb =>
-    exact varInst_at hO hty hS hpw hct hE hw hc hV hB hb hpv htr hi hu hA hy huy hwv hwt
+    exact varInst_at hO hTW hty hS hpw hct hE hw hc hV hB hb hpv htr hi hu hA hy huy hwv hwt
   | foralls hne hB hn hb =>
     rename_i ps b
     match ps, hne, hB, hb, hpv, htr with
     | [(x, T)], _, hB, hb, hpv, htr =>
-      exact varInst_at hO hty hS hpw hct hE hw hc hV (hB _ (.head _)) hb hpv htr hi hu
+      exact varInst_at hO hTW hty hS hpw hct hE hw hc hV (hB _ (.head _)) hb hpv htr hi hu
         hA hy huy hwv hwt
     | _ :: _ :: _, _, _, _, _, htr =>
       simp [tr, paramPairs, ptys, exs, __eo_to_smt, __eo_to_smt_exists] at htr
@@ -2520,13 +3054,13 @@ theorem varInst_core (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 set_option linter.internalConstructors false in
 /-- An instance at a variable of the query of a quantifier of one variable that holds as
 `QHolds` says, where the variables of the query are of their types in the program. -/
-theorem varInst_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem varInst_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     (hpw : P = programWithR D R eqs extra fe) {n : Int} (hct : ∀ m, CallTy G O P D S m)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {M : SmtModel} (hw : model_wf M)
     (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
     (hTy : ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
-      lookup_var (env_vars env) x = .Ok w ∧ O.Det (.has_type P env w A) true) {Q ψ : Term}
+      lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P env w A) true) {Q ψ : Term}
     (h : varInst D Γ Q ψ = true) (hQ : QHolds G O P D S n Γ env M (__eo_to_smt Q)) :
     __smtx_model_eval M (__eo_to_smt ψ) = SmtValue.Boolean true := by
   unfold varInst at h
@@ -2542,23 +3076,23 @@ theorem varInst_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         simp only [Bool.and_eq_true, decide_eq_true_eq] at hyd
         obtain ⟨hBA, huy⟩ := hyd
         have hy : Γ.lookup y = some A := by rw [hyB, simpleEq_eq hBA]
-        exact varInst_core hO hty hS hpw hct hE hw hc hV hTy hi hu hA hy huy hQ
+        exact varInst_core hO hTW hty hS hpw hct hE hw hc hV hTy hi hu hA hy huy hQ
       · cases hyd
     · cases hg
   · cases h
 
-theorem varInstW_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem varInstW_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     (hpw : P = programWithR D R eqs extra fe) {n : Int} (hct : ∀ m, CallTy G O P D S m)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {M : SmtModel} (hw : model_wf M)
     (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
     (hTy : ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
-      lookup_var (env_vars env) x = .Ok w ∧ O.Det (.has_type P env w A) true) {Q ψ : Term}
+      lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P env w A) true) {Q ψ : Term}
     (h : varInstW D Γ Q ψ = true) (hQ : QHolds G O P D S n Γ env M (__eo_to_smt Q)) :
     __smtx_model_eval M (__eo_to_smt ψ) = SmtValue.Boolean true := by
   unfold varInstW at h
   rcases Bool.or_eq_true_iff.mp h with h | h
-  · exact varInst_sound hO hty hS hpw hct hE hw hc hV hTy h hQ
+  · exact varInst_sound hO hTW hty hS hpw hct hE hw hc hV hTy h hQ
   · cases hi : impOf ψ with
     | none => rw [hi] at h; cases h
     | some q =>
@@ -2568,18 +3102,19 @@ theorem varInstW_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       rw [impOf_eq hi]
       show __smtx_model_eval_imp (__smtx_model_eval M (__eo_to_smt τ))
         (__smtx_model_eval M (__eo_to_smt φ)) = _
-      rw [varInst_sound hO hty hS hpw hct hE hw hc hV hTy h.2 hQ]
+      rw [varInst_sound hO hTW hty hS hpw hct hE hw hc hV hTy h.2 hQ]
       exact eval_imp_true hty hw h.1
 
 /-- What `QHolds` says, in a program without refinements. -/
 theorem qHolds_eval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hpl : ProgPlain D P) {n : Int} (hct : ∀ m, CallTy G O P D S m) {Γ : List (Id × Ty)} {env : Env}
     (hE : EnvTy D Γ env) {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M)
-    (hV : VarsOk D Γ env M) {φ : SmtTerm} (h : QHolds G O P D S n Γ env M φ) :
+    (hV : VarsOk D Γ env M) {φ : SmtTerm} (h : QHolds G O P D S n Γ env M φ)
+    (hR : qNoReal φ = true) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
   rcases h with h | ⟨p, hp, rfl, hp', _⟩
   · exact h
-  · exact ev_formula hO hty hS hPD hpl hct hp hE hp' hw hc hV
+  · exact ev_formula hO hty hS hPD hpl hct hp hR hE hp' hw hc hV
 
 theorem progPlain_programWithR_nil {D : List Data} {R : List Refinement} {eqs : List Equation}
     {extra : List FunDef} {P : Program} (hpw : P = programWithR D R eqs extra fe) (hR : R = []) :
@@ -2618,16 +3153,16 @@ theorem assumedQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
         rcases id hQ with hQ' | ⟨_, _, _, _, hiq⟩
         · exact hQ'
         · rw [hiq] at hpq
-          simp only [Bool.not_true, Bool.or_false, List.isEmpty_iff] at hpq
-          exact qHolds_eval hO hty hS hP.data (progPlain_programWithR_nil hpw hpq)
-            (fun m => call_ty' hO hty hS hP m) hEnv hM.wf hM.calls hM.vars hQ
+          simp only [Bool.not_true, Bool.or_false, Bool.and_eq_true, List.isEmpty_iff] at hpq
+          exact qHolds_eval hO hty hS hP.data (progPlain_programWithR_nil hpw hpq.1)
+            (fun m => call_ty' hO hty hS hP m) hEnv hM.wf hM.calls hM.vars hQ hpq.2
       rw [hψv]
       exact eval_imp_true hty hM.wf hg
   · simp at h
 
 /-- A clause that states an instance of a quantifier that is an assumption of the query is true,
 where the query has values. -/
-theorem instQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem instQuery_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     (hpw : P = programWithR D R eqs extra fe)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths} {M : SmtModel}
@@ -2635,7 +3170,7 @@ theorem instQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP 
     (hqs : ∀ q ∈ qs, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {typed : Bool}
     (hTy : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
-      lookup_var (env_vars env) x = .Ok w ∧ O.Det (.has_type P env w A) true)
+      lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P env w A) true)
     {Qs : List Term} {t : Term} (h : p.instQuery D S Γ qs Qs R typed t = true) :
     __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
   unfold Paths.instQuery at h
@@ -2661,12 +3196,12 @@ theorem instQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP 
         · rcases Bool.or_eq_true_iff.mp hi with hi | hi
           · simp only [Bool.and_eq_true, List.isEmpty_iff] at hi
             exact instanceOfW_sound hty hM.wf hi.2 (qHolds_eval hO hty hS hP.data
-              (progPlain_programWithR_nil hpw hi.1) (fun m => call_ty' hO hty hS hP m) hEnv hM.wf
-              hM.calls hM.vars hQ)
-          · exact groundInstW_sound hO hty hS hpw (fun m => call_ty' hO hty hS hP m) hEnv hM.wf
+              (progPlain_programWithR_nil hpw hi.1.1) (fun m => call_ty' hO hty hS hP m) hEnv hM.wf
+              hM.calls hM.vars hQ hi.1.2)
+          · exact groundInstW_sound hO hTW hty hS hpw (fun m => call_ty' hO hty hS hP m) hEnv hM.wf
               hM.calls hM.vars hi hQ
         · simp only [Bool.and_eq_true] at hi
-          exact varInstW_sound hO hty hS hpw (fun m => call_ty' hO hty hS hP m) hEnv hM.wf
+          exact varInstW_sound hO hTW hty hS hpw (fun m => call_ty' hO hty hS hP m) hEnv hM.wf
             hM.calls hM.vars (hTy hi.1) hi.2 hQ
       rw [hψv]
       exact eval_imp_true hty hM.wf hg
@@ -2722,69 +3257,80 @@ theorem eval_sel_of_tester {D : List Data} (hD : DataOk D) {M : SmtModel} {d : D
 
 /-- The fields of a value of a datatype in the program with the refinements `R` are of the types
 of their parameters. -/
-theorem has_type_fields {O : Oracle} (hO : O.Sound) {D : List Data}
+theorem has_type_fields {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {D : List Data}
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef} {E : Env} {c : Id}
     {vs : List Value} {d : Data} {i : Nat} {fs : List (Id × Ty)}
     (hc : findCtor D c = some (d, i, fs))
-    (h : O.Det (.has_type (programWithR D R eqs extra fe) E (.ADTV c [] vs) (.ADTType d.name []))
-      true) :
-    ∃ E', O.Det (.params_have_types (programWithR D R eqs extra fe) E' vs (refineParams R c fs))
-      true := by
+    (h : O.DetC QEquiv.SQ (.has_type (programWithR D R eqs extra fe) E (.ADTV c [] vs)
+      (.ADTType d.name [])) true) :
+    ∃ E', O.DetC QEquiv.SQ (.params_have_types (programWithR D R eqs extra fe) E' vs
+      (refineParams R c fs)) true := by
   have hdm := (findCtor_spec hc).1
-  have hw := h.wf
   have ht : O.has_type (programWithR D R eqs extra fe) E (.ADTV c [] vs) (.ADTType d.name []) =
-    true := hO.det h
+    true := hTW.detC _ _ h
   have h' := ht
-  rw [hO.has_type _ _ _ _ hw] at h'
-  simp only [programWithR] at h' hw ht
-  have hw' := hO.wf_adt_params hw ht (lookup_ctor_ofR R hc) (lookup_sort_of hdm)
+  rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) ht)] at h'
+  simp only [programWithR] at h'
   rw [lookup_ctor_ofR R hc, lookup_sort_of hdm] at h'
   simp only [decide_true, Bool.true_and, Bool.and_true, hO.resolve_all] at h'
-  exact ⟨_, hO.det_true hw' h'⟩
+  exact ⟨_, hTW.det hO (q := .params_have_types _ _ _ _) h'⟩
+
+theorem detC_params_cons {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program} {env : Env}
+    {v : Value} {rest : List Value} {x : Id} {t : Ty} {ps : List Param}
+    (h : O.DetC QEquiv.SQ (.params_have_types P env (v :: rest) (.Param x t :: ps)) true) :
+    O.DetC QEquiv.SQ (.has_type P env v t) true ∧
+      O.DetC QEquiv.SQ (.params_have_types P (env_bind env x v) rest ps) true := by
+  have ht : O.params_have_types P env (v :: rest) (.Param x t :: ps) = true := hTW.detC _ _ h
+  rw [(hTW.so hO).params_have_types _ _ _ _ (hTW.wf (q := .params_have_types _ _ _ _) ht),
+    Bool.and_eq_true] at ht
+  exact ⟨hTW.det hO (q := .has_type _ _ _ _) ht.1,
+    hTW.det hO (q := .params_have_types _ _ _ _) ht.2⟩
 
 /-- A value of fields of the types of their parameters has the field `j` of the type of the
 parameter `j`, in some environment. -/
-theorem params_field {O : Oracle} (hO : O.Sound) {P : Program} {R : List Refinement}
+theorem params_field {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program} {R : List Refinement}
     {c : Id} : ∀ {E : Env} {vs : List Value} {fs : List (Id × Ty)} {j : Nat} {v : Value} {f : Id}
-    {A : Ty}, O.Det (.params_have_types P E vs (refineParams R c fs)) true → vs[j]? = some v →
-    fs[j]? = some (f, A) → ∃ E', O.Det (.has_type P E' v (refineTy R c f A)) true
+    {A : Ty}, O.DetC QEquiv.SQ (.params_have_types P E vs (refineParams R c fs)) true →
+    vs[j]? = some v → fs[j]? = some (f, A) →
+      ∃ E', O.DetC QEquiv.SQ (.has_type P E' v (refineTy R c f A)) true
   | _, [], _, _, _, _, _, _, hv, _ => by cases hv
   | _, _ :: _, [], _, _, _, _, _, _, hf => by cases hf
   | E, w :: vs, g :: fs, 0, v, f, A, h, hv, hf => by
     simp only [List.getElem?_cons_zero, Option.some.injEq] at hv hf
     subst hv hf
     simp only [refineParams, List.map_cons] at h
-    exact ⟨E, (hO.det_params_cons h).1⟩
+    exact ⟨E, (detC_params_cons hO hTW h).1⟩
   | E, w :: vs, g :: fs, j + 1, v, f, A, h, hv, hf => by
     simp only [List.getElem?_cons_succ] at hv hf
     simp only [refineParams, List.map_cons] at h
-    exact params_field hO (hO.det_params_cons h).2 hv hf
+    exact params_field hO hTW (detC_params_cons hO hTW h).2 hv hf
 
 /-- A value of the type of a field with its refinement is of the type of the field. -/
-theorem has_type_unrefine {O : Oracle} (hO : O.Sound) {P : Program} {E : Env}
+theorem has_type_unrefine {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program} {E : Env}
     {R : List Refinement} {c f : Id} {A : Ty} {v : Value}
-    (h : O.Det (.has_type P E v (refineTy R c f A)) true) : O.Det (.has_type P E v A) true := by
+    (h : O.DetC QEquiv.SQ (.has_type P E v (refineTy R c f A)) true) :
+    O.DetC QEquiv.SQ (.has_type P E v A) true := by
   unfold refineTy at h
   split at h
-  · have ht : O.has_type P E v _ = true := hO.det h
+  · have ht : O.has_type P E v _ = true := hTW.detC _ _ h
     have h' := ht
-    rw [hO.has_type _ _ _ _ h.wf] at h'
-    exact hO.det_true (hO.wf_refinement_base h.wf ht) (Bool.and_eq_true _ _ ▸ h').1
+    rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) ht)] at h'
+    exact hTW.det hO (q := .has_type _ _ _ _) (Bool.and_eq_true _ _ ▸ h').1
   · exact h
 
 /-- The value of a selector of a term of a datatype that the tester of its constructor accepts
 is that of the field of its value, of the type of its parameter. -/
-theorem sel_sound {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk D)
+theorem sel_sound {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {D : List Data} (hD : DataOk D)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef} {M : SmtModel}
     {t : SmtTerm} {v : Value} {a : Id} {E : Env} (hv : __smtx_model_eval M t = trV D v)
     (hvT : HasV D v (.ADTType a []))
-    (hvt : O.Det (.has_type (programWithR D R eqs extra fe) E v (.ADTType a [])) true)
+    (hvt : O.DetC QEquiv.SQ (.has_type (programWithR D R eqs extra fe) E v (.ADTType a [])) true)
     {s : native_String} {dd : SmtDatatypeDecl} {d : Data} {i j : Nat} {c f : Id}
     {fs : List (Id × Ty)} {A : Ty} (hds : dataOfSort D s dd = some d)
     (hci : d.ctors[i]? = some (c, fs)) (hfj : fs[j]? = some (f, A))
     (htst : __smtx_model_eval M (.Apply (.DtTester s dd i) t) = .Boolean true) :
     ∃ vj E', __smtx_model_eval M (.Apply (.DtSel s dd i j) t) = trV D vj ∧ HasV D vj A ∧
-      O.Det (.has_type (programWithR D R eqs extra fe) E' vj (refineTy R c f A)) true := by
+      O.DetC QEquiv.SQ (.has_type (programWithR D R eqs extra fe) E' vj (refineTy R c f A)) true := by
   obtain ⟨hd, rfl, rfl⟩ := dataOfSort_spec hds
   obtain ⟨c', vs, d', i', fs', rfl, hc', hname, hvs⟩ := hasV_data hvT
   simp only [__smtx_model_eval, hv] at htst
@@ -2795,24 +3341,24 @@ theorem sel_sound {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk D)
   obtain ⟨vj, hvj, hselv⟩ := hsel f _ hfj
   have hvjT : HasV D vj A := forall₂_getElem? hvs hvj (by simp [hfj])
   subst hname
-  obtain ⟨E', hfs⟩ := has_type_fields hO hc' hvt
-  obtain ⟨E'', hft⟩ := params_field hO hfs hvj hfj
+  obtain ⟨E', hfs⟩ := has_type_fields hO hTW hc' hvt
+  obtain ⟨E'', hft⟩ := params_field hO hTW hfs hvj hfj
   refine ⟨vj, E'', ?_, hvjT, hft⟩
   simp only [__smtx_model_eval, hv]
   exact hselv
 
 set_option linter.internalConstructors false in
 /-- A term of `pathOf` whose testers hold has the value of a value of a datatype, of its type. -/
-theorem pathOf_sound {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk D)
+theorem pathOf_sound {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {D : List Data} (hD : DataOk D)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef} {Γ : List (Id × Ty)}
     {env : Env} {M : SmtModel} (hE : EnvTy D Γ env) (hV : VarsOk D Γ env M)
     (hTy : ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
       lookup_var (env_vars env) x = .Ok w ∧
-        O.Det (.has_type (programWithR D R eqs extra fe) env w A) true) :
+        O.DetC QEquiv.SQ (.has_type (programWithR D R eqs extra fe) env w A) true) :
     ∀ (n : Nat) (t : SmtTerm) (gs : List SmtTerm), pathOf D Γ n t = some gs →
       (∀ g ∈ gs, __smtx_model_eval M g = .Boolean true) →
       ∃ v a E, __smtx_model_eval M t = trV D v ∧ HasV D v (.ADTType a []) ∧
-        O.Det (.has_type (programWithR D R eqs extra fe) E v (.ADTType a [])) true
+        O.DetC QEquiv.SQ (.has_type (programWithR D R eqs extra fe) E v (.ADTType a [])) true
   | 0, _, _, h, _ => by simp [pathOf] at h
   | n + 1, t, gs, h, hg => by
     cases t with
@@ -2846,11 +3392,11 @@ theorem pathOf_sound {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk D)
               · next hA =>
                 cases h
                 obtain ⟨b, rfl⟩ := isData_eq hA
-                obtain ⟨v, a, E, hv, hvT, hvt⟩ := pathOf_sound hO hD hE hV hTy n t gs0 hp
+                obtain ⟨v, a, E, hv, hvT, hvt⟩ := pathOf_sound hO hTW hD hE hV hTy n t gs0 hp
                   (fun g hg' => hg g (List.mem_append_left _ hg'))
-                obtain ⟨vj, E', h1, h2, h3⟩ := sel_sound hO hD hv hvT hvt hds hci hfj
+                obtain ⟨vj, E', h1, h2, h3⟩ := sel_sound hO hTW hD hv hvT hvt hds hci hfj
                   (hg _ (List.mem_append_right _ (List.mem_singleton_self _)))
-                exact ⟨vj, b, E', h1, h2, has_type_unrefine hO h3⟩
+                exact ⟨vj, b, E', h1, h2, has_type_unrefine hO hTW h3⟩
               · cases h
             · cases h
           · cases h
@@ -2972,12 +3518,12 @@ theorem andAll_true {M : SmtModel} : ∀ {gs : List SmtTerm},
 
 /-- The refinement of the field that a selector reads, where the testers hold and the selector
 reads the field of the value of its term, as `peval` evaluates it. -/
-theorem fieldRef_key {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk D)
+theorem fieldRef_key {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {D : List Data} (hD : DataOk D)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef} {Γ : List (Id × Ty)}
     {env : Env} {M : SmtModel} (hE : EnvTy D Γ env) (hV : VarsOk D Γ env M)
     (hTy : ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
       lookup_var (env_vars env) x = .Ok w ∧
-        O.Det (.has_type (programWithR D R eqs extra fe) env w A) true)
+        O.DetC QEquiv.SQ (.has_type (programWithR D R eqs extra fe) env w A) true)
     {s : native_String} {dd : SmtDatatypeDecl} {d : Data} {i j : Nat} {t : SmtTerm}
     {gs : List SmtTerm} {c f c0 f0 y : Id} {p : Expr} {fs : List (Id × Ty)}
     (hp : pathOf D Γ 32 t = some gs) (hds : dataOfSort D s dd = some d)
@@ -2990,9 +3536,9 @@ theorem fieldRef_key {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk D)
         SmtValue.Boolean true := by
   intro hA
   have hg := andAll_true hA
-  obtain ⟨v, a, E, hv, hvT, hvt⟩ := pathOf_sound hO hD hE hV hTy 32 t gs hp
+  obtain ⟨v, a, E, hv, hvT, hvt⟩ := pathOf_sound hO hTW hD hE hV hTy 32 t gs hp
     (fun g hg' => hg g (List.mem_append_left _ hg'))
-  obtain ⟨vj, E', h1, h2, h3⟩ := sel_sound hO hD hv hvT hvt hds hci hfj
+  obtain ⟨vj, E', h1, h2, h3⟩ := sel_sound hO hTW hD hv hvT hvt hds hci hfj
     (hg _ (List.mem_append_right _ (List.mem_singleton_self _)))
   obtain ⟨k, rfl⟩ := hasV_int h2
   obtain ⟨pv, hpv, _, hpb⟩ := peval_of_kind y k p false hk
@@ -3000,15 +3546,15 @@ theorem fieldRef_key {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk D)
   unfold refineTy at h3
   rw [hR] at h3
   simp only at h3
-  have h3e : O.has_type _ _ _ _ = true := hO.det h3
-  have hwh := hO.wf_refinement_holds h3.wf h3e
-  rw [hO.has_type _ _ _ _ h3.wf] at h3e
+  have h3e : O.has_type _ _ _ _ = true := hTW.detC _ _ h3
+  have hwh := hTW.wf_refinement_holds hO h3e
+  rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) h3e)] at h3e
   simp only [Bool.and_eq_true] at h3e
   have h3h := h3e.2
-  rw [hO.holds _ _ _ hwh] at h3h
+  rw [(hTW.so hO).holds _ _ _ hwh] at h3h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h3h
   obtain ⟨fuel, w, hfuel, hwh⟩ := h3h
-  have hpe : eval O (programWithR D R eqs extra fe) fuel (env_bind E' y (.IntV k)) p =
+  have hpe : eval O (programWithR D R eqs extra fe) true fuel (env_bind E' y (.IntV k)) p =
       .Ok (.BoolV pb) := by
     cases E'
     exact peval_sound hO (by simp [env_bind, env_vars, lookup_var]) p hpv
