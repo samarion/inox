@@ -265,6 +265,7 @@ object LeanBackend {
       case Term.Var(x) => name(x)
       case Term.IntLit(v) => s"($v : Int)"
       case Term.BoolLit(v) => v.toString
+      case Term.StrLit(v) => "\"" + v + "\""
       case Term.Ctor(c, Seq()) => ctor(c)
       case Term.Ctor(c, args) => args.map(term(_, d)).mkString(s"(${ctor(c)} ", " ", ")")
       case Term.Call(f, args) if withAnswers && questions(f) =>

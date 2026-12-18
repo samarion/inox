@@ -6072,6 +6072,15 @@ def ext_subset (O : Oracle) (P : Program) (xs : List Value) (ys : List Value) : 
   | (List.cons x rest) =>
     ((ext_member O P ys x) && (ext_subset O P rest ys)))
 
+def member_env (v : Value) (s : Value) : Env :=
+  (Env.Env List.nil (List.cons (Binding.Binding "elem" v) (List.cons (Binding.Binding "set" s) List.nil)))
+
+def member_holds (O : Oracle) (P : Program) (s : Value) (v : Value) : Bool :=
+  (O.prop_holds P (member_env v s) (Expr.ExtElementOfSet (Expr.Variable "elem") (Expr.Variable "set")))
+
+def member_fails (O : Oracle) (P : Program) (s : Value) (v : Value) : Bool :=
+  (O.prop_fails P (member_env v s) (Expr.ExtElementOfSet (Expr.Variable "elem") (Expr.Variable "set")))
+
 def ext_member_set (O : Oracle) (P : Program) (s : Value) (v : Value) : Bool :=
   (match s with
   | (Value.SetV _ xs) =>
@@ -6083,9 +6092,24 @@ def ext_member_set (O : Oracle) (P : Program) (s : Value) (v : Value) : Bool :=
     | BagOp.UnionOp =>
       ((ext_member_set O P l v) || (ext_member_set O P r v))
     | BagOp.DifferenceOp =>
-      ((ext_member_set O P l v) && (!(ext_member_set O P r v))))
+      ((ext_member_set O P l v) && (member_fails O P r v)))
   | _ =>
     false)
+
+def ext_nonmember_set (O : Oracle) (P : Program) (s : Value) (v : Value) : Bool :=
+  (match s with
+  | (Value.SetV _ xs) =>
+    (!(ext_member O P xs v))
+  | (Value.SetOpV _ op l r) =>
+    (match op with
+    | BagOp.IntersectionOp =>
+      ((ext_nonmember_set O P l v) || (ext_nonmember_set O P r v))
+    | BagOp.UnionOp =>
+      ((ext_nonmember_set O P l v) && (ext_nonmember_set O P r v))
+    | BagOp.DifferenceOp =>
+      ((ext_nonmember_set O P l v) || (member_holds O P r v)))
+  | _ =>
+    true)
 
 def members_in (O : Oracle) (P : Program) (xs : List Value) (t : Value) : Bool :=
   (match xs with
@@ -6099,7 +6123,7 @@ def all_in (O : Oracle) (P : Program) (xs : List Value) (s : Value) (t : Value) 
   | List.nil =>
     true
   | (List.cons x rest) =>
-    (((!(ext_member_set O P s x)) || (ext_member_set O P t x)) && (all_in O P rest s t)))
+    (((member_fails O P s x) || (ext_member_set O P t x)) && (all_in O P rest s t)))
 
 def cands_in (O : Oracle) (P : Program) (c : Value) (s : Value) (t : Value) : Bool :=
   (match c with
@@ -6121,6 +6145,40 @@ def ext_subset_set (O : Oracle) (P : Program) (s : Value) (t : Value) : Bool :=
   | _ =>
     (cands_in O P s s t))
 
+def members_out (O : Oracle) (P : Program) (xs : List Value) (t : Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    false
+  | (List.cons x rest) =>
+    ((ext_nonmember_set O P t x) || (members_out O P rest t)))
+
+def some_out (O : Oracle) (P : Program) (xs : List Value) (s : Value) (t : Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    false
+  | (List.cons x rest) =>
+    (((member_holds O P s x) && (ext_nonmember_set O P t x)) || (some_out O P rest s t)))
+
+def cands_out (O : Oracle) (P : Program) (c : Value) (s : Value) (t : Value) : Bool :=
+  (match c with
+  | (Value.SetV _ xs) =>
+    (some_out O P xs s t)
+  | (Value.SetOpV _ op l r) =>
+    (match op with
+    | BagOp.UnionOp =>
+      ((cands_out O P l s t) || (cands_out O P r s t))
+    | _ =>
+      (cands_out O P l s t))
+  | _ =>
+    false)
+
+def ext_nonsubset_set (O : Oracle) (P : Program) (s : Value) (t : Value) : Bool :=
+  (match s with
+  | (Value.SetV _ xs) =>
+    (members_out O P xs t)
+  | _ =>
+    (cands_out O P s s t))
+
 def is_set (v : Value) : Bool :=
   (match v with
   | (Value.SetV _ _) =>
@@ -6135,6 +6193,12 @@ def prop_ext_equal (O : Oracle) (P : Program) (a : Value) (b : Value) : Bool :=
     ((ext_subset_set O P a b) && (ext_subset_set O P b a))
   else
     (O.ext_equal P a b))
+
+def prop_ext_unequal (O : Oracle) (P : Program) (a : Value) (b : Value) : Bool :=
+  (if _h : (((is_set a) = true) ∧ ((is_set b) = true)) ∧ (((set_op a) = true) ∨ ((set_op b) = true)) then
+    ((ext_nonsubset_set O P a b) || (ext_nonsubset_set O P b a))
+  else
+    (!(O.ext_equal P a b)))
 
 def equiv_result (r : Result Value) (s : Result Value) : Bool :=
   (match r with
@@ -7545,6 +7609,12 @@ def ext_subset_with (O : Oracle) (qa : Question → Bool) (P : Program) (xs : Li
   | (List.cons x rest) =>
     ((ext_member_with O qa P ys x) && (ext_subset_with O qa P rest ys)))
 
+def member_holds_with (O : Oracle) (qa : Question → Bool) (P : Program) (s : Value) (v : Value) : Bool :=
+  (qa (Question.prop_holds P (member_env v s) (Expr.ExtElementOfSet (Expr.Variable "elem") (Expr.Variable "set"))))
+
+def member_fails_with (O : Oracle) (qa : Question → Bool) (P : Program) (s : Value) (v : Value) : Bool :=
+  (qa (Question.prop_fails P (member_env v s) (Expr.ExtElementOfSet (Expr.Variable "elem") (Expr.Variable "set"))))
+
 def ext_member_set_with (O : Oracle) (qa : Question → Bool) (P : Program) (s : Value) (v : Value) : Bool :=
   (match s with
   | (Value.SetV _ xs) =>
@@ -7556,9 +7626,24 @@ def ext_member_set_with (O : Oracle) (qa : Question → Bool) (P : Program) (s :
     | BagOp.UnionOp =>
       ((ext_member_set_with O qa P l v) || (ext_member_set_with O qa P r v))
     | BagOp.DifferenceOp =>
-      ((ext_member_set_with O qa P l v) && (!(ext_member_set_with O qa P r v))))
+      ((ext_member_set_with O qa P l v) && (member_fails_with O qa P r v)))
   | _ =>
     false)
+
+def ext_nonmember_set_with (O : Oracle) (qa : Question → Bool) (P : Program) (s : Value) (v : Value) : Bool :=
+  (match s with
+  | (Value.SetV _ xs) =>
+    (!(ext_member_with O qa P xs v))
+  | (Value.SetOpV _ op l r) =>
+    (match op with
+    | BagOp.IntersectionOp =>
+      ((ext_nonmember_set_with O qa P l v) || (ext_nonmember_set_with O qa P r v))
+    | BagOp.UnionOp =>
+      ((ext_nonmember_set_with O qa P l v) && (ext_nonmember_set_with O qa P r v))
+    | BagOp.DifferenceOp =>
+      ((ext_nonmember_set_with O qa P l v) || (member_holds_with O qa P r v)))
+  | _ =>
+    true)
 
 def members_in_with (O : Oracle) (qa : Question → Bool) (P : Program) (xs : List Value) (t : Value) : Bool :=
   (match xs with
@@ -7572,7 +7657,7 @@ def all_in_with (O : Oracle) (qa : Question → Bool) (P : Program) (xs : List V
   | List.nil =>
     true
   | (List.cons x rest) =>
-    (((!(ext_member_set_with O qa P s x)) || (ext_member_set_with O qa P t x)) && (all_in_with O qa P rest s t)))
+    (((member_fails_with O qa P s x) || (ext_member_set_with O qa P t x)) && (all_in_with O qa P rest s t)))
 
 def cands_in_with (O : Oracle) (qa : Question → Bool) (P : Program) (c : Value) (s : Value) (t : Value) : Bool :=
   (match c with
@@ -7594,11 +7679,51 @@ def ext_subset_set_with (O : Oracle) (qa : Question → Bool) (P : Program) (s :
   | _ =>
     (cands_in_with O qa P s s t))
 
+def members_out_with (O : Oracle) (qa : Question → Bool) (P : Program) (xs : List Value) (t : Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    false
+  | (List.cons x rest) =>
+    ((ext_nonmember_set_with O qa P t x) || (members_out_with O qa P rest t)))
+
+def some_out_with (O : Oracle) (qa : Question → Bool) (P : Program) (xs : List Value) (s : Value) (t : Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    false
+  | (List.cons x rest) =>
+    (((member_holds_with O qa P s x) && (ext_nonmember_set_with O qa P t x)) || (some_out_with O qa P rest s t)))
+
+def cands_out_with (O : Oracle) (qa : Question → Bool) (P : Program) (c : Value) (s : Value) (t : Value) : Bool :=
+  (match c with
+  | (Value.SetV _ xs) =>
+    (some_out_with O qa P xs s t)
+  | (Value.SetOpV _ op l r) =>
+    (match op with
+    | BagOp.UnionOp =>
+      ((cands_out_with O qa P l s t) || (cands_out_with O qa P r s t))
+    | _ =>
+      (cands_out_with O qa P l s t))
+  | _ =>
+    false)
+
+def ext_nonsubset_set_with (O : Oracle) (qa : Question → Bool) (P : Program) (s : Value) (t : Value) : Bool :=
+  (match s with
+  | (Value.SetV _ xs) =>
+    (members_out_with O qa P xs t)
+  | _ =>
+    (cands_out_with O qa P s s t))
+
 def prop_ext_equal_with (O : Oracle) (qa : Question → Bool) (P : Program) (a : Value) (b : Value) : Bool :=
   (if _h : (((is_set a) = true) ∧ ((is_set b) = true)) ∧ (((set_op a) = true) ∨ ((set_op b) = true)) then
     ((ext_subset_set_with O qa P a b) && (ext_subset_set_with O qa P b a))
   else
     (qa (Question.ext_equal P a b)))
+
+def prop_ext_unequal_with (O : Oracle) (qa : Question → Bool) (P : Program) (a : Value) (b : Value) : Bool :=
+  (if _h : (((is_set a) = true) ∧ ((is_set b) = true)) ∧ (((set_op a) = true) ∨ ((set_op b) = true)) then
+    ((ext_nonsubset_set_with O qa P a b) || (ext_nonsubset_set_with O qa P b a))
+  else
+    (!(qa (Question.ext_equal P a b))))
 
 def respects_assumption_with (O : Oracle) (qa : Question → Bool) (P : Program) (env : Env) (p : Expr) (env2 : Env) (q : Expr) : Bool :=
   ((!(equiv_value (Value.PropV p env) (Value.PropV q env2))) || ((decide ((qa (Question.assumption_holds P env p)) = (qa (Question.assumption_holds P env2 q)))) && (decide ((qa (Question.assumption_fails P env p)) = (qa (Question.assumption_fails P env2 q))))))
@@ -8016,11 +8141,11 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Expr.PropIf c a b) =>
       (((qa (Question.holds P cenv c)) && (qa (Question.fails P cenv a))) || ((qa (Question.fails P cenv c)) && (qa (Question.fails P cenv b))))
     | (Expr.ExtEquals l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval_with O qa P true fuel cenv l) = (Result.Ok a))) && (decide ((eval_with O qa P true fuel cenv r) = (Result.Ok b)))) && (!(prop_ext_equal_with O qa P a b))) = true))
+      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval_with O qa P true fuel cenv l) = (Result.Ok a))) && (decide ((eval_with O qa P true fuel cenv r) = (Result.Ok b)))) && (prop_ext_unequal_with O qa P a b)) = true))
     | (Expr.ExtElementOfSet l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (s : Value), (((decide ((eval_with O qa P true fuel cenv l) = (Result.Ok a))) && (decide ((eval_with O qa P true fuel cenv r) = (Result.Ok s)))) && ((is_set s) && (!(ext_member_set_with O qa P s a)))) = true))
+      (decide (∃ (fuel : Int) (a : Value) (s : Value), (((decide ((eval_with O qa P true fuel cenv l) = (Result.Ok a))) && (decide ((eval_with O qa P true fuel cenv r) = (Result.Ok s)))) && ((is_set s) && (ext_nonmember_set_with O qa P s a))) = true))
     | (Expr.ExtSubsetOf l r) =>
-      (decide (∃ (fuel : Int) (s : Value) (u : Value), (((decide ((eval_with O qa P true fuel cenv l) = (Result.Ok s))) && (decide ((eval_with O qa P true fuel cenv r) = (Result.Ok u)))) && (((is_set s) && (is_set u)) && (!(ext_subset_set_with O qa P s u)))) = true))
+      (decide (∃ (fuel : Int) (s : Value) (u : Value), (((decide ((eval_with O qa P true fuel cenv l) = (Result.Ok s))) && (decide ((eval_with O qa P true fuel cenv r) = (Result.Ok u)))) && (((is_set s) && (is_set u)) && (ext_nonsubset_set_with O qa P s u))) = true))
     | _ =>
       false))
   | Question.fails P env prop =>
@@ -8836,11 +8961,11 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     | (Expr.PropIf c a b) =>
       (((O.holds P cenv c) && (O.fails P cenv a)) || ((O.fails P cenv c) && (O.fails P cenv b)))
     | (Expr.ExtEquals l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval O P true fuel cenv l) = (Result.Ok a))) && (decide ((eval O P true fuel cenv r) = (Result.Ok b)))) && (!(prop_ext_equal O P a b))) = true))
+      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval O P true fuel cenv l) = (Result.Ok a))) && (decide ((eval O P true fuel cenv r) = (Result.Ok b)))) && (prop_ext_unequal O P a b)) = true))
     | (Expr.ExtElementOfSet l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (s : Value), (((decide ((eval O P true fuel cenv l) = (Result.Ok a))) && (decide ((eval O P true fuel cenv r) = (Result.Ok s)))) && ((is_set s) && (!(ext_member_set O P s a)))) = true))
+      (decide (∃ (fuel : Int) (a : Value) (s : Value), (((decide ((eval O P true fuel cenv l) = (Result.Ok a))) && (decide ((eval O P true fuel cenv r) = (Result.Ok s)))) && ((is_set s) && (ext_nonmember_set O P s a))) = true))
     | (Expr.ExtSubsetOf l r) =>
-      (decide (∃ (fuel : Int) (s : Value) (u : Value), (((decide ((eval O P true fuel cenv l) = (Result.Ok s))) && (decide ((eval O P true fuel cenv r) = (Result.Ok u)))) && (((is_set s) && (is_set u)) && (!(ext_subset_set O P s u)))) = true))
+      (decide (∃ (fuel : Int) (s : Value) (u : Value), (((decide ((eval O P true fuel cenv l) = (Result.Ok s))) && (decide ((eval O P true fuel cenv r) = (Result.Ok u)))) && (((is_set s) && (is_set u)) && (ext_nonsubset_set O P s u))) = true))
     | _ =>
       false))
     )

@@ -56,6 +56,8 @@ object Spec {
     case Var(name: String)
     case IntLit(value: BigInt)
     case BoolLit(value: Boolean)
+    /** A string, written in double quotes: the name of an identifier. */
+    case StrLit(value: String)
     case Ctor(name: String, args: Seq[Term])
     case Call(name: String, args: Seq[Term])
     case Builtin(op: String, args: Seq[Term])
@@ -225,6 +227,8 @@ object Spec {
       case Atom("true") => Term.BoolLit(true)
       case Atom("false") => Term.BoolLit(false)
       case Atom(n) if n.forall(_.isDigit) => Term.IntLit(BigInt(n))
+      case Atom(q) if q.length >= 2 && q.head == '"' && q.last == '"' && q.init.tail.forall(_.isLetterOrDigit) =>
+        Term.StrLit(q.init.tail)
       case Atom(x) if scope(x) => Term.Var(x)
       case Atom(x) => fail(s"unbound variable $x")
       case Lst(Seq(Atom("let"), bs, body)) =>

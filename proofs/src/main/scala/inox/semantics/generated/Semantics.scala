@@ -10,6 +10,11 @@ import scala.language.unsafeNulls
 object Semantics {
   type Id = inox.Identifier
 
+  private val names = scala.collection.concurrent.TrieMap[String, Id]()
+
+  /** The identifier of a name that the semantics writes in double quotes, the same each time. */
+  def named(name: String): Id = names.getOrElseUpdate(name, inox.FreshIdentifier(name))
+
   /** The euclidean quotient and remainder, as `div` and `mod` in the semantics; 0 and `a` for a
     * zero `b`, where the semantics leaves them unused. */
   def ediv(a: BigInt, b: BigInt): BigInt = if (b == 0) BigInt(0) else (a - emod(a, b)) / b
@@ -4706,15 +4711,35 @@ object Semantics {
         case Cons(x, rest) => (ext_member(v_P, ys, x) && ext_subset(v_P, rest, ys))
       })
 
+    def member_env(v: Value, s: Value): Env =
+      Env(Nil(), Cons(Binding(named("elem"), v), Cons(Binding(named("set"), s), Nil())))
+
+    def member_holds(v_P: Program, s: Value, v: Value): Boolean =
+      prop_holds(v_P, member_env(v, s), ExtElementOfSet(Variable(named("elem")), Variable(named("set"))))
+
+    def member_fails(v_P: Program, s: Value, v: Value): Boolean =
+      prop_fails(v_P, member_env(v, s), ExtElementOfSet(Variable(named("elem")), Variable(named("set"))))
+
     def ext_member_set(v_P: Program, s: Value, v: Value): Boolean =
       ((s) match {
         case SetV(_, xs) => ext_member(v_P, xs, v)
         case SetOpV(_, op, l, r) => ((op) match {
             case IntersectionOp() => (ext_member_set(v_P, l, v) && ext_member_set(v_P, r, v))
             case UnionOp() => (ext_member_set(v_P, l, v) || ext_member_set(v_P, r, v))
-            case DifferenceOp() => (ext_member_set(v_P, l, v) && !(ext_member_set(v_P, r, v)))
+            case DifferenceOp() => (ext_member_set(v_P, l, v) && member_fails(v_P, r, v))
           })
         case _ => false
+      })
+
+    def ext_nonmember_set(v_P: Program, s: Value, v: Value): Boolean =
+      ((s) match {
+        case SetV(_, xs) => !(ext_member(v_P, xs, v))
+        case SetOpV(_, op, l, r) => ((op) match {
+            case IntersectionOp() => (ext_nonmember_set(v_P, l, v) || ext_nonmember_set(v_P, r, v))
+            case UnionOp() => (ext_nonmember_set(v_P, l, v) && ext_nonmember_set(v_P, r, v))
+            case DifferenceOp() => (ext_nonmember_set(v_P, l, v) || member_holds(v_P, r, v))
+          })
+        case _ => true
       })
 
     def ext_subset_set(v_P: Program, s: Value, t: Value): Boolean =
@@ -4742,7 +4767,35 @@ object Semantics {
     def all_in(v_P: Program, xs: List[Value], s: Value, t: Value): Boolean =
       ((xs) match {
         case Nil() => true
-        case Cons(x, rest) => ((!(ext_member_set(v_P, s, x)) || ext_member_set(v_P, t, x)) && all_in(v_P, rest, s, t))
+        case Cons(x, rest) => ((member_fails(v_P, s, x) || ext_member_set(v_P, t, x)) && all_in(v_P, rest, s, t))
+      })
+
+    def ext_nonsubset_set(v_P: Program, s: Value, t: Value): Boolean =
+      ((s) match {
+        case SetV(_, xs) => members_out(v_P, xs, t)
+        case _ => cands_out(v_P, s, s, t)
+      })
+
+    def members_out(v_P: Program, xs: List[Value], t: Value): Boolean =
+      ((xs) match {
+        case Nil() => false
+        case Cons(x, rest) => (ext_nonmember_set(v_P, t, x) || members_out(v_P, rest, t))
+      })
+
+    def cands_out(v_P: Program, c: Value, s: Value, t: Value): Boolean =
+      ((c) match {
+        case SetV(_, xs) => some_out(v_P, xs, s, t)
+        case SetOpV(_, op, l, r) => ((op) match {
+            case UnionOp() => (cands_out(v_P, l, s, t) || cands_out(v_P, r, s, t))
+            case _ => cands_out(v_P, l, s, t)
+          })
+        case _ => false
+      })
+
+    def some_out(v_P: Program, xs: List[Value], s: Value, t: Value): Boolean =
+      ((xs) match {
+        case Nil() => false
+        case Cons(x, rest) => ((member_holds(v_P, s, x) && ext_nonmember_set(v_P, t, x)) || some_out(v_P, rest, s, t))
       })
 
     def is_set(v: Value): Boolean =
@@ -4757,6 +4810,13 @@ object Semantics {
         (ext_subset_set(v_P, a, b) && ext_subset_set(v_P, b, a))
       } else {
         ext_equal(v_P, a, b)
+      })
+
+    def prop_ext_unequal(v_P: Program, a: Value, b: Value): Boolean =
+      (if (((is_set(a) && is_set(b)) && (set_op(a) || set_op(b)))) {
+        (ext_nonsubset_set(v_P, a, b) || ext_nonsubset_set(v_P, b, a))
+      } else {
+        !(ext_equal(v_P, a, b))
       })
 
     def mem_id(x: Id, xs: List[Id]): Boolean =

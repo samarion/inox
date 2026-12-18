@@ -3760,15 +3760,15 @@ proposition that quantifies over this refinement.
       ((ExtEquals l r)
         (exists ((fuel Int) (a Value) (b Value))
           (and (and (= (eval P true fuel cenv l) (Ok a)) (= (eval P true fuel cenv r) (Ok b)))
-            (not (prop-ext-equal P a b)))))
+            (prop-ext-unequal P a b))))
       ((ExtElementOfSet l r)
         (exists ((fuel Int) (a Value) (s Value))
           (and (and (= (eval P true fuel cenv l) (Ok a)) (= (eval P true fuel cenv r) (Ok s)))
-            (and (is-set s) (not (ext-member-set P s a))))))
+            (and (is-set s) (ext-nonmember-set P s a)))))
       ((ExtSubsetOf l r)
         (exists ((fuel Int) (s Value) (u Value))
           (and (and (= (eval P true fuel cenv l) (Ok s)) (= (eval P true fuel cenv r) (Ok u)))
-            (and (and (is-set s) (is-set u)) (not (ext-subset-set P s u))))))
+            (and (and (is-set s) (is-set u)) (ext-nonsubset-set P s u)))))
       (_ false))))
 
 ;; an expression fails when it has a value that does
@@ -3875,9 +3875,22 @@ the second, and fails when one isn't.
     ((Nil) true)
     ((Cons x rest) (and (ext-member P ys x) (ext-subset P rest ys)))))
 
+;; whether `v` is in `s` as a proposition of its own, with `v` and `s` bound
+;; to fresh variables: membership in the right operand of a difference, and in
+;; the set that a candidate comes from, is read through these questions, so
+;; that each definition reads `ext-equal` one way only
+(define (member-env (v Value) (s Value)) Env
+  (Env (Nil) (Cons (Binding "elem" v) (Cons (Binding "set" s) (Nil)))))
+
+(define (member-holds (P Program) (s Value) (v Value)) Bool
+  (prop-holds P (member-env v s) (ExtElementOfSet (Variable "elem") (Variable "set"))))
+
+(define (member-fails (P Program) (s Value) (v Value)) Bool
+  (prop-fails P (member-env v s) (ExtElementOfSet (Variable "elem") (Variable "set"))))
+
 ;; the extensional membership in a set of the operations on sets, which a
-;; proposition reads: it may read `ext-equal` negatively, as `ext-equal`
-;; itself doesn't
+;; proposition reads: it reads `ext-equal` positively, and the membership in
+;; the right operand of a difference through `member-fails`
 (define (ext-member-set (P Program) (s Value) (v Value)) Bool
   (match s
     ((SetV _ xs) (ext-member P xs v))
@@ -3885,12 +3898,26 @@ the second, and fails when one isn't.
       (match op
         ((IntersectionOp) (and (ext-member-set P l v) (ext-member-set P r v)))
         ((UnionOp) (or (ext-member-set P l v) (ext-member-set P r v)))
-        ((DifferenceOp) (and (ext-member-set P l v) (not (ext-member-set P r v))))))
+        ((DifferenceOp) (and (ext-member-set P l v) (member-fails P r v)))))
     (_ false)))
+
+;; the extensional non-membership, which the failure of a proposition reads:
+;; it reads `ext-equal` negatively, and the membership in the right operand of
+;; a difference through `member-holds`
+(define (ext-nonmember-set (P Program) (s Value) (v Value)) Bool
+  (match s
+    ((SetV _ xs) (not (ext-member P xs v)))
+    ((SetOpV _ op l r)
+      (match op
+        ((IntersectionOp) (or (ext-nonmember-set P l v) (ext-nonmember-set P r v)))
+        ((UnionOp) (and (ext-nonmember-set P l v) (ext-nonmember-set P r v)))
+        ((DifferenceOp) (or (ext-nonmember-set P l v) (member-holds P r v)))))
+    (_ true)))
 
 ;; each element of `s` is in `t`: for an operation, the candidates are the
 ;; elements of the sets that `s` is made of, those of the left operand of an
-;; intersection or a difference, and of both of a union, that are in `s`
+;; intersection or a difference, and of both of a union, and those that are in
+;; `s` must be in `t`
 (define (ext-subset-set (P Program) (s Value) (t Value)) Bool
   (match s
     ((SetV _ xs) (members-in P xs t))
@@ -3914,7 +3941,33 @@ the second, and fails when one isn't.
   (match xs
     ((Nil) true)
     ((Cons x rest)
-      (and (or (not (ext-member-set P s x)) (ext-member-set P t x)) (all-in P rest s t)))))
+      (and (or (member-fails P s x) (ext-member-set P t x)) (all-in P rest s t)))))
+
+;; some element of `s` isn't in `t`, which the failure of a proposition reads
+(define (ext-nonsubset-set (P Program) (s Value) (t Value)) Bool
+  (match s
+    ((SetV _ xs) (members-out P xs t))
+    (_ (cands-out P s s t))))
+
+(define (members-out (P Program) (xs (List Value)) (t Value)) Bool
+  (match xs
+    ((Nil) false)
+    ((Cons x rest) (or (ext-nonmember-set P t x) (members-out P rest t)))))
+
+(define (cands-out (P Program) (c Value) (s Value) (t Value)) Bool
+  (match c
+    ((SetV _ xs) (some-out P xs s t))
+    ((SetOpV _ op l r)
+      (match op
+        ((UnionOp) (or (cands-out P l s t) (cands-out P r s t)))
+        (_ (cands-out P l s t))))
+    (_ false)))
+
+(define (some-out (P Program) (xs (List Value)) (s Value) (t Value)) Bool
+  (match xs
+    ((Nil) false)
+    ((Cons x rest)
+      (or (and (member-holds P s x) (ext-nonmember-set P t x)) (some-out P rest s t)))))
 
 (define (is-set (v Value)) Bool
   (match v
@@ -3929,6 +3982,12 @@ the second, and fails when one isn't.
   (if (and (and (is-set a) (is-set b)) (or (set-op a) (set-op b)))
     (and (ext-subset-set P a b) (ext-subset-set P b a))
     (ext-equal P a b)))
+
+;; the failure of that equality
+(define (prop-ext-unequal (P Program) (a Value) (b Value)) Bool
+  (if (and (and (is-set a) (is-set b)) (or (set-op a) (set-op b)))
+    (or (ext-nonsubset-set P a b) (ext-nonsubset-set P b a))
+    (not (ext-equal P a b))))
 ```
 
 ## Captured environments
@@ -5113,7 +5172,8 @@ be compared for equality.
 
 A body is a term:
 
-- a variable, an integer numeral, `true` or `false`;
+- a variable, an integer numeral, `true` or `false`, or a name in double
+  quotes, of letters and digits: an `Id`;
 - `(Ctor t ...)`, a constructor applied to its fields, and `(f t ...)`, a call;
 - `(let ((x t) ...) body)`, binding in sequence;
 - `(let! ((x t) ...) body)`, where each `t` has a type `(Result T)`: if every

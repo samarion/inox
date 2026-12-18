@@ -109,6 +109,13 @@ theorem members_in_setV {qa : Question → Bool} {b : Ty} {ys : List Value} :
   | x :: xs => by
     simp only [members_in_with, ext_subset_with, ext_member_set_with, members_in_setV xs]
 
+theorem members_out_setV {qa : Question → Bool} {b : Ty} {ys : List Value} :
+    ∀ xs : List Value, members_out_with O qa P xs (.SetV b ys) = !ext_subset_with O qa P xs ys
+  | [] => rfl
+  | x :: xs => by
+    simp only [members_out_with, ext_subset_with, ext_nonmember_set_with, members_out_setV xs,
+      Bool.not_and]
+
 /-- Whether the value of an expression is in the set of another, for evaluations that have
 values: whether that value is in that set. -/
 theorem ex_eval_set_eq (hO : O.Sound) {n : Int} {env : Env} {l r : Expr} {a : Value} {base : Ty}
@@ -467,13 +474,18 @@ theorem truth_step (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
                 unfold prop_ext_equal_with
                 rw [dif_neg (by simp [hd.2.1, hd.2.2])]
                 exact hqa.2 _ _ (hT.detC_of_det hd.1)
+              have pu : ∀ qa : Question → Bool, O.ConsistentC qa →
+                  prop_ext_unequal_with O qa P a b = !O.ext_equal P a b := fun qa hqa => by
+                unfold prop_ext_unequal_with
+                rw [dif_neg (by simp [hd.2.1, hd.2.2])]
+                rw [hqa.2 _ _ (hT.detC_of_det hd.1)]
               exact ⟨hT.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
                   rw [ex_eval2_eq hO (hl qa hqa) (hr qa hqa)]
                   exact pe qa hqa,
                 hT.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
-                  rw [ex_eval2_eq hO (hl qa hqa) (hr qa hqa), pe qa hqa]⟩
+                  rw [ex_eval2_eq hO (hl qa hqa) (hr qa hqa), pu qa hqa]⟩
             · cases h
           · cases h
           · cases h
@@ -502,7 +514,7 @@ theorem truth_step (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
                 hT.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
                   rw [ex_eval2_eq hO (hl qa hqa) (hr qa hqa)]
-                  simp only [is_set, ext_member_set_with, Bool.true_and]
+                  simp only [is_set, ext_nonmember_set_with, Bool.true_and]
                   rw [ext_member_with_consistent hT hqa xs a hd]⟩
             · cases h
           all_goals cases h
@@ -530,7 +542,7 @@ theorem truth_step (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
                 hT.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
                   rw [ex_eval2_eq hO (hl qa hqa) (hr qa hqa)]
-                  simp only [is_set, ext_subset_set_with, members_in_setV, Bool.true_and]
+                  simp only [is_set, ext_nonsubset_set_with, members_out_setV, Bool.true_and]
                   rw [ext_subset_with_consistent hT hqa xs ys hd]⟩
             · cases h
           all_goals cases h
