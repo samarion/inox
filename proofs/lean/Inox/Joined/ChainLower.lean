@@ -34,6 +34,12 @@ theorem trl_inv {T : Ty} {Ts : List Ty} {x y : Value} {xs ys : List Value}
   cases h with
   | cons h t => exact ⟨h, t⟩
 
+theorem tr_refine_inv {x : Id} {T : Ty} {p : Expr} {a b : Value}
+    (h : TR O P (.RefinementType x T p) a b) : TR O P T a b := by
+  cases h with
+  | base h => simp [baseV] at h
+  | refine h => exact h
+
 section
 variable {cd : Ty → Value → Int} {K : Id → Option Id}
   (hF : ∀ Ts U a b, CStep O P (.FunctionType Ts U) a b →
@@ -66,6 +72,9 @@ theorem lowerT_cstep : ∀ {T : Ty} {a b : Value}, TR O P T a b → TR O P T b a
     simp only [lowerT]
     rw [hF _ _ _ _ ⟨h1, h2, h3, h4⟩]
   | _, _, _, h1@(.base _), h2, h3, h4 => rfl
+  | _, _, _, .refine h1, h2, h3, h4 => by
+    simp only [lowerT]
+    exact lowerT_cstep h1 (tr_refine_inv h2) (tr_refine_inv h3) (tr_refine_inv h4)
   | _, _, _, h1@(.prop ..), h2, h3, h4 => hX _ _ _ ⟨h1, h2, h3, h4⟩ (by simp) (by simp) (by simp)
   | _, _, _, h1@(.set _), h2, h3, h4 => hX _ _ _ ⟨h1, h2, h3, h4⟩ (by simp) (by simp) (by simp)
   | _, _, _, h1@(.bag _), h2, h3, h4 => hX _ _ _ ⟨h1, h2, h3, h4⟩ (by simp) (by simp) (by simp)

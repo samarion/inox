@@ -25,7 +25,7 @@ theorem tr_scalar {T : Ty} {a b : Value} (h : TR O P T a b)
   | tuple => rcases hT with h | h | h <;> cases h
   | adt => rcases hT with h | h | h <;> cases h
   | fo => rcases hT with h | h | h <;> cases h
-  | set _ | bag _ | map _ _ | clo | prop => rcases hT with h | h | h <;> cases h
+  | set _ | bag _ | map _ _ | clo | prop | refine _ => rcases hT with h | h | h <;> cases h
 
 theorem er_eq_of_tr {T : Ty} (hT : T = .IntegerType ∨ T = .BooleanType ∨ T = .UnitType)
     {r : Result Value} {g : Int → Result Value} (h : ER (TR O P T) r g) : ER Eq r g := by

@@ -109,28 +109,34 @@ def valTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Bool
   | .MapType K V, .MapV _ _ xs d => valMap cs ss K V xs && valTy cs ss V d
   | .FunctionType _ _, .ClosureV _ _ _ => true
   | .PropType, .PropV _ _ => true
+  | .RefinementType _ T _, v => valTy cs ss T v
   | T, v => baseV T v
+termination_by T v => (sizeOf v, sizeOf T)
 
 /-- `valTy` position by position. -/
 def valTys (cs : List Constructor) (ss : List ADTSort) : List Ty → List Value → Bool
   | [], [] => true
   | T :: Ts, x :: xs => valTy cs ss T x && valTys cs ss Ts xs
   | _, _ => false
+termination_by Ts xs => (sizeOf xs, sizeOf Ts)
 
 /-- `valTy` of each value. -/
 def valAll (cs : List Constructor) (ss : List ADTSort) (T : Ty) : List Value → Bool
   | [] => true
   | x :: xs => valTy cs ss T x && valAll cs ss T xs
+termination_by xs => (sizeOf xs, sizeOf T)
 
 /-- `valTy` of each element of a bag. -/
 def valBag (cs : List Constructor) (ss : List ADTSort) (T : Ty) : List BagEntry → Bool
   | [] => true
   | .BagEntry x _ :: xs => valTy cs ss T x && valBag cs ss T xs
+termination_by xs => (sizeOf xs, sizeOf T)
 
 /-- `valTy` of each key and value of a map. -/
 def valMap (cs : List Constructor) (ss : List ADTSort) (K V : Ty) : List MapEntry → Bool
   | [] => true
   | .MapEntry k v :: xs => valTy cs ss K k && valTy cs ss V v && valMap cs ss K V xs
+termination_by xs => (sizeOf xs, sizeOf K + sizeOf V)
 end
 
 /-- The scalar types: their values hold no other values, and related values are the same. -/
@@ -473,6 +479,9 @@ inductive TRg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value →
       TRg O P R d (.BagType T) (.BagV t xs) (.BagV t ys)
   | map {K V k t : Ty} {xs ys : List MapEntry} {a b : Value} (h : TRMg O P R d K V xs ys)
       (hd : TRg O P R d V a b) : TRg O P R d (.MapType K V) (.MapV k t xs a) (.MapV k t ys b)
+  /-- values of a refinement type: related at the type it refines -/
+  | refine {x : Id} {T : Ty} {p : Expr} {a b : Value} (h : TRg O P R d T a b) :
+      TRg O P R d (.RefinementType x T p) a b
   | clo {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding}
       (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
       (Γ : List (Id × Ty)) {U : Ty}
@@ -568,6 +577,9 @@ inductive TR (O : Oracle) (P : Program) : Ty → Value → Value → Prop where
       TR O P (.BagType T) (.BagV t xs) (.BagV t ys)
   | map {K V k t : Ty} {xs ys : List MapEntry} {d d' : Value} (h : TRM O P K V xs ys)
       (hd : TR O P V d d') : TR O P (.MapType K V) (.MapV k t xs d) (.MapV k t ys d')
+  /-- values of a refinement type: related at the type it refines -/
+  | refine {x : Id} {T : Ty} {p : Expr} {a b : Value} (h : TR O P T a b) :
+      TR O P (.RefinementType x T p) a b
   | clo {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding}
       (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
       (Γ : List (Id × Ty)) {U : Ty}
@@ -692,6 +704,9 @@ theorem tr_trk : ∀ {T : Ty} {a b : Value}, TR O P T a b → ∀ d, TRk O P d T
       have := tr_trk (hval x T a a' h1 h2 h3) d; rwa [trk_def] at this) hstk
   | _, _, _, .set h, d => by rw [trk_def]; exact .set (tre_trk h d)
   | _, _, _, .bag h, d => by rw [trk_def]; exact .bag (trb_trk h d)
+  | _, _, _, .refine h, d => by
+    rw [trk_def]
+    have := tr_trk h d; rw [trk_def] at this; exact .refine this
   | _, _, _, .map h hd, d => by
     rw [trk_def]; exact .map (trm_trk h d) (by have := tr_trk hd d; rwa [trk_def] at this)
   | _, _, _, .clo GT hGT σ Γ hb hdom hval hstk, d => by
@@ -868,6 +883,7 @@ theorem tr_eq : ∀ {T : Ty} {a b : Value}, TR O P T a b → eqTy (pSs P) (eqSor
     rw [trm_eq h hT.1 hT.2, tr_eq hd hT.2]
   | _, _, _, .fo .., hT | _, _, _, .clo .., hT => by simp [eqTy] at hT
   | _, _, _, .prop .., hT => by simp [eqTy] at hT
+  | _, _, _, .refine _, hT => by simp [eqTy] at hT
 
 theorem trl_eq : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
     eqTys (pSs P) (eqSorts (pCs P) (pSs P)) [] Ts = true → ys = xs
@@ -904,6 +920,7 @@ theorem tr_valTy : ∀ {T : Ty} {a b : Value}, TR O P T a b → valTy (pCs P) (p
   | _, _, _, .fo _ _ _ _ _ hf _ => by obtain ⟨_, _, _, rfl⟩ := hf; simp [valTy]
   | _, _, _, .clo .. => by simp [valTy]
   | _, _, _, .prop .. => by simp [valTy]
+  | _, _, _, .refine h => by simp only [valTy]; exact tr_valTy h
 
 theorem trl_valTys : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
     valTys (pCs P) (pSs P) Ts xs = true

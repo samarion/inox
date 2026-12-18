@@ -335,17 +335,27 @@ mutual
 /-- A value without function values, of a type by `valTy`, is related to itself there. -/
 theorem tr_of_cloFree {O : Oracle} {P : Program} : ∀ {v : Value}, CloFree v → ∀ {T : Ty},
     valTy (pCs P) (pSs P) T v = true → TR O P T v v
-  | w, .prim hp, T, hT => .base (by
-      cases w <;> simp only [IsPrim, Bool.false_eq_true] at hp <;>
-        cases T <;> simp_all [valTy, baseV])
+  | w, .prim hp, T, hT => by
+    cases T
+    case RefinementType _ B _ =>
+      exact .refine (tr_of_cloFree (.prim hp) (by simpa only [valTy] using hT))
+    all_goals exact .base (by
+      cases w <;> simp only [IsPrim, Bool.false_eq_true] at hp <;> simp_all [valTy, baseV])
   | .ADTV c tps vs, .adt h, T, hT => by
-    cases T <;> simp only [valTy, baseV, Bool.false_eq_true] at hT
+    cases T
+    case RefinementType _ B _ =>
+      exact .refine (tr_of_cloFree (.adt h) (by simpa only [valTy] using hT))
+    all_goals simp only [valTy, baseV, Bool.false_eq_true] at hT
     split at hT
     · next Fs hF => exact .adt hF (trl_of_cloFree h hT) fun _ => rfl
     · cases hT
   | .TupleV vs, .tuple h, T, hT => by
-    cases T <;> simp only [valTy, baseV, Bool.false_eq_true] at hT
+    cases T
+    case RefinementType _ B _ =>
+      exact .refine (tr_of_cloFree (.tuple h) (by simpa only [valTy] using hT))
+    all_goals simp only [valTy, baseV, Bool.false_eq_true] at hT
     exact .tuple (trl_of_cloFree h hT)
+termination_by v _ T => (sizeOf v, 1, sizeOf T)
 
 theorem trl_of_cloFree {O : Oracle} {P : Program} : ∀ {xs : List Value}, (∀ x ∈ xs, CloFree x) →
     ∀ {Ts : List Ty}, valTys (pCs P) (pSs P) Ts xs = true → TRL O P Ts xs xs
@@ -357,6 +367,7 @@ theorem trl_of_cloFree {O : Oracle} {P : Program} : ∀ {xs : List Value}, (∀ 
       simp only [valTys, Bool.and_eq_true] at h
       exact .cons (tr_of_cloFree (hc x List.mem_cons_self) h.1)
         (trl_of_cloFree (fun y hy => hc y (List.mem_cons_of_mem _ hy)) h.2)
+termination_by xs _ Ts => (sizeOf xs, 0, 0)
 
 end
 
