@@ -38,22 +38,16 @@ theorem alike_lamNorm (hO : O.Sound) {As : List Ty} {v w : Value}
       fun a ha => h2 a ((apply_lamNorm hO P w vs a).2 ha)⟩
   · exact .inr ⟨a, b, (apply_lamNorm hO P v vs a).1 ha, (apply_lamNorm hO P w vs b).1 hb, he⟩
 
-/-- The extensional equality of a closure of `ABase` to any value is well-founded. -/
-theorem wf_ext_abase (hO : O.Sound) {As : List Ty} {v : Value} (hv : ABase O P As v) (w : Value) :
-    O.WF (.ext_equal P v w) := by
-  obtain ⟨hib, hp, hf⟩ := hv
-  cases v <;> simp only [ptypes, Option.some.injEq, reduceCtorEq] at hp
-  case ClosureV ps b env =>
-    subst hp
-    exact wf_ext_equal_closure hO (intOrBool_base hib) fun vs hvs n x hx =>
-      hf vs hvs x ⟨n, hx⟩
+/-- Where the oracle's answers to extensional equalities are those of their definitions, it
+answers the extensional equality of any two values as its definition does. -/
+theorem wf_ext_abase (hEC : O.ExtCoherent) (v w : Value) : ExtEqn O P v w := hEC P v w
 
 /-- Extensionally equal closures of `ABase` of the same types have the same code. -/
-theorem lamCode_eq_of_ext (hO : O.Sound) (hE : IsExt P) {As : List Ty} {v w : Value}
+theorem lamCode_eq_of_ext (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {As : List Ty} {v w : Value}
     (hv : ABase O P As v) (hw : ABase O P As w) (h : O.ext_equal P v w = true) :
     lamCode O P v = lamCode O P w := by
   have hAs := intOrBool_base hv.1
-  have a1 := alike_of_ext_equal hO hE hAs hv.2.1 hv.2.2 (wf_ext_abase hO hv w) h
+  have a1 := alike_of_ext_equal hO hE hAs hv.2.1 hv.2.2 (wf_ext_abase hEC _ w) h
   have a2 := alike_symm hO hv.2.2 a1
   have hs : ASame O P (lamNorm P v) (lamNorm P w) :=
     .step ⟨As, lamNorm_abase hO hv, lamNorm_abase hO hw, alike_lamNorm hO a1,
@@ -62,7 +56,7 @@ theorem lamCode_eq_of_ext (hO : O.Sound) (hE : IsExt P) {As : List Ty} {v w : Va
   rw [if_pos ⟨hE, As, lamNorm_abase hO hv⟩, if_pos ⟨hE, As, lamNorm_abase hO hw⟩, arep_eq hs]
 
 /-- Closures of `ABase` of the same types with the same code are extensionally equal. -/
-theorem ext_of_lamCode_eq (hO : O.Sound) (hE : IsExt P) {As : List Ty} {v w : Value}
+theorem ext_of_lamCode_eq (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {As : List Ty} {v w : Value}
     (hv : ABase O P As v) (hw : ABase O P As w) (h : lamCode O P v = lamCode O P w) :
     O.ext_equal P v w = true := by
   have hAs := intOrBool_base hv.1
@@ -80,7 +74,7 @@ theorem ext_of_lamCode_eq (hO : O.Sound) (hE : IsExt P) {As : List Ty} {v w : Va
   cases v <;> simp only [ptypes, reduceCtorEq] at hpv
   cases w <;> simp only [ptypes, reduceCtorEq] at hpw
   rename_i ps b env ps' b' env'
-  rw [ext_equal_closure hO hE (wf_ext_abase hO hv _)]
+  rw [ext_equal_closure hO hE (wf_ext_abase hEC _ _)]
   intro vs hvs
   rw [Option.some.inj hpv] at hvs
   by_cases hx : ∃ a, Has O P (.ClosureV ps b env) vs a
@@ -92,7 +86,7 @@ theorem ext_of_lamCode_eq (hO : O.Sound) (hE : IsExt P) {As : List Ty} {v w : Va
 
 /-- The closures of a lambda that captures nothing, of `ABase`, have one code, whatever their
 environments. -/
-theorem lamCode_closed (hO : O.Sound) {As : List Ty} {ps : List Param} {b : Expr}
+theorem lamCode_closed (hO : O.Sound) (hEC : O.ExtCoherent) {As : List Ty} {ps : List Param} {b : Expr}
     (hp : (param_types ps).all intOrBool = true) (hcaps : capsOf ps b = [])
     (hs : Inox.Scoped.inScope (param_ids ps) b = true) {tys : List TypeBinding} {vs vs' : List Binding}
     (hv : ABase O P As (.ClosureV ps b (.Env tys vs)))
@@ -104,11 +98,11 @@ theorem lamCode_closed (hO : O.Sound) {As : List Ty} {ps : List Param} {b : Expr
     ⟨fun ⟨n, h⟩ => ⟨n, (Inox.Scoped.apply_scoped hO hs' (fun x hx => by cases hx) xs r).1 h⟩,
       fun ⟨n, h⟩ => ⟨n, (Inox.Scoped.apply_scoped hO hs' (fun x hx => by cases hx) xs r).2 h⟩⟩
   by_cases hE : IsExt P
-  · apply lamCode_eq_of_ext hO hE hv hw
+  · apply lamCode_eq_of_ext hO hEC hE hv hw
     have hAs := intOrBool_base hv.1
     have hpv := hv.2.1
     simp only [ptypes] at hpv
-    rw [ext_equal_closure hO hE (wf_ext_abase hO hv _)]
+    rw [ext_equal_closure hO hE (wf_ext_abase hEC _ _)]
     intro xs hxs
     rw [Option.some.inj hpv, have_types_base hO _ noEnv hAs] at hxs
     by_cases hx : ∃ a, Has O P (.ClosureV ps b (.Env tys vs)) xs a
@@ -134,22 +128,22 @@ at the types `As h` of the parameters of the function `h`. -/
 def RelMk (O : Oracle) (P : Program) (As : Id → List Ty) (k : LK) (v v' : Value) : Prop :=
   ∃ h n, k = .fn h n ∧ v' = mkClo h (fnParams n) (lamCode O P v) ∧ ABase O P (As h) v
 
-theorem extP_mk (hO : O.Sound) (hE : IsExt P) {As : Id → List Ty} {D : List Data} {k : LK}
+theorem extP_mk (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {As : Id → List Ty} {D : List Data} {k : LK}
     {v w v' w' : Value} (hv : RelMk O P As k v v') (hw : RelMk O P As k w w')
     (h : O.ext_equal P v w = true) : trV D v' = trV D w' := by
   obtain ⟨g, n, rfl, rfl, hv⟩ := hv
   obtain ⟨g', n', he, rfl, hw⟩ := hw
   cases he
-  rw [lamCode_eq_of_ext hO hE hv hw h]
+  rw [lamCode_eq_of_ext hO hEC hE hv hw h]
 
-theorem extN_mk (hO : O.Sound) (hE : IsExt P) {As : Id → List Ty} {D : List Data} {k k' : LK}
+theorem extN_mk (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {As : Id → List Ty} {D : List Data} {k k' : LK}
     {v w v' w' : Value} (hv : RelMk O P As k v v') (hw : RelMk O P As k' w w')
     (h : O.ext_equal P v w = false) : trV D v' ≠ trV D w' := by
   obtain ⟨g, n, rfl, rfl, hv⟩ := hv
   obtain ⟨g', n', rfl, rfl, hw⟩ := hw
   refine trV_mkClo_ne fun ⟨hg, hc⟩ => ?_
   subst hg
-  rw [ext_of_lamCode_eq hO hE hv hw hc] at h
+  rw [ext_of_lamCode_eq hO hEC hE hv hw hc] at h
   cases h
 
 /-! ## The kinds of the link -/
@@ -162,7 +156,7 @@ theorem abase_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} (hTW : O.Ty
     {Ts : List Ty} {U : Ty}
     {v : Value} (hTs : ∀ T ∈ Ts, intOrBool T = true) (hU : intOrBool U = true)
     (h : FunPlain O R (.FunctionType Ts U) v) : ABase O R.program Ts v := by
-  obtain ⟨⟨ps, b, e, rfl, hpe⟩, hr⟩ := h
+  obtain ⟨-, ⟨ps, b, e, rfl, hpe⟩, hr⟩ := h
   have hB := intOrBool_base hTs
   refine ⟨hTs, ?_, fun vs hvs a ⟨n, ha⟩ => ?_⟩
   · simp only [ptypes, hpe, erase_all_base hB]
@@ -172,7 +166,7 @@ theorem abase_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} (hTW : O.Ty
       (by rw [erase_all_base hB]; exact hvs)
     have hA := args_of_ofTy (O := O) (R := R) hof (fun T hT => by
       have := hTs T hT; cases T <;> simp_all [intOrBool, isFnTy])
-    have := (hr vs hA n a ha).1
+    have := (hr vs hA _ hTW.consistentC n a (by rw [apply_with_answer']; exact ha)).1
     cases U <;> simp only [intOrBool, Bool.false_eq_true] at hU <;> simp only [baseTy] at this <;>
       cases this <;> trivial
 
@@ -184,7 +178,7 @@ theorem rt_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} (hTW : O.Typin
     {v : Value} (hTs : ∀ T ∈ Ts, intOrBool T = true) (hU : intOrBool U = true)
     (h : FunPlain O R (.FunctionType Ts U) v) :
     ∀ vs, O.have_types R.program noEnv vs Ts = true → ∀ a, Has O R.program v vs a → RT U a := by
-  obtain ⟨⟨ps, b, e, rfl, hpe⟩, hr⟩ := h
+  obtain ⟨-, ⟨ps, b, e, rfl, hpe⟩, hr⟩ := h
   have hB := intOrBool_base hTs
   intro vs hvs a ⟨n, ha⟩
   have hib : ∀ T ∈ Ts, intOrBool (baseTy T) = true := fun T hT => by
@@ -193,7 +187,7 @@ theorem rt_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} (hTW : O.Typin
     (by rw [erase_all_base hB]; exact hvs)
   have hA := args_of_ofTy (O := O) (R := R) hof (fun T hT => by
     have := hTs T hT; cases T <;> simp_all [intOrBool, isFnTy])
-  have := (hr vs hA n a ha).1
+  have := (hr vs hA _ hTW.consistentC n a (by rw [apply_with_answer']; exact ha)).1
   cases U <;> simp only [intOrBool, Bool.false_eq_true] at hU <;> simp only [baseTy] at this <;>
     cases this
   · exact .inl ⟨rfl, _, rfl⟩
@@ -209,8 +203,8 @@ types of function values of the link. -/
 theorem isFunTy_intOrBool {Ts : List Ty} {U : Ty} (hib : ∀ T ∈ Ts, intOrBool T = true)
     (hU : intOrBool U = true) : isFunTy (.FunctionType Ts U) = true := by
   unfold isFunTy
-  rw [Bool.or_eq_true, Bool.and_eq_true]
-  left
+  rw [Bool.or_eq_true, Bool.or_eq_true, Bool.and_eq_true]
+  left; left
   refine ⟨List.all_eq_true.2 fun T hT => ?_, ?_⟩
   · have := hib T hT; cases T <;> simp_all [intOrBool]
   · cases U <;> simp_all [intOrBool]
@@ -222,7 +216,8 @@ theorem fkL_ctx {R : Inox.Joined.InputRead} {L : Inox.Joined.Link} {D : List Dat
     {Γt : List (Id × Ty)} {x y : Id} {k : LK}
     (hk : fkL R L D Sq Γt (.Variable x) (.Variable y) k = true)
     (hlc : Inox.Lowered.lowersCheck (L.sig R) 1000 (L.ctx R) (.Variable x) (.Variable y) k = true) :
-    L.ctx R x = some (.Variable y, k) ∧ ∀ j, L.fnVal x j = kindVal k j := by
+    L.ctx R x = some (.Variable y, k) ∧ (∀ j, L.fnVal x j = kindVal k j) ∧
+      ∃ g, L.ψ.lookup x = some g ∧ kindTy R L k = (L.appTy R g).getD .UnitType := by
   obtain ⟨x', y', Ts, U, hx, hy, -, hxT, -, hib, hU, hkk⟩ := fkL_spec hk
   have hft := isFunTy_intOrBool hib hU
   cases hx; cases hy
@@ -238,7 +233,7 @@ theorem fkL_ctx {R : Inox.Joined.InputRead} {L : Inox.Joined.Link} {D : List Dat
       rcases hkk with ⟨h, n, rfl, -⟩ | ⟨g, rfl⟩ <;> cases k0 <;>
         simp [Inox.Lowered.Sub] at hs <;> simp [hs]
     subst hk0
-    refine ⟨hΓ, fun j => ?_⟩
+    refine ⟨hΓ, ?_⟩
     unfold Inox.Joined.Link.ctx at hΓ
     rw [hxT] at hΓ
     cases hρ : L.ρ.lookup x with
@@ -248,22 +243,11 @@ theorem fkL_ctx {R : Inox.Joined.InputRead} {L : Inox.Joined.Link} {D : List Dat
       rw [if_pos hft] at hΓ
       simp only [Option.map_eq_some_iff, Prod.mk.injEq] at hΓ
       obtain ⟨g, hg, -, hk⟩ := hΓ
-      simp only [Inox.Joined.Link.fnVal, hg]
-      cases hn : L.fnT.lookup g <;> simp only [hn] at hk <;> subst hk <;> rfl
+      refine ⟨fun j => ?_, g, hg, ?_⟩
+      · simp only [Inox.Joined.Link.fnVal, hg]
+        cases hn : L.fnT.lookup g <;> simp only [hn] at hk <;> subst hk <;> rfl
+      · cases hn : L.fnT.lookup g <;> simp only [hn] at hk <;> subst hk <;> rfl
   · cases hlc
-
-/-- How the link relates the function values of the variables whose extensional equalities it
-lowers to their values in the query: the value of the kind of their code, where the value is of
-`ABase` at the types `As` of the kind. -/
-def RelK (O : Oracle) (P : Program) (As : LK → List Ty) (k : LK) (v v' : Value) : Prop :=
-  v' = kindVal k (lamCode O P v) ∧ ABase O P (As k) v
-
-theorem relK_eq (hO : O.Sound) (hE : IsExt P) {As : LK → List Ty} {k : LK} {v w v' w' : Value}
-    (hv : RelK O P As k v v') (hw : RelK O P As k w w') (h : O.ext_equal P v w = true) :
-    v' = w' := by
-  obtain ⟨rfl, hv⟩ := hv
-  obtain ⟨rfl, hw⟩ := hw
-  rw [lamCode_eq_of_ext hO hE hv hw h]
 
 theorem feval_equals_ok {G : Graph} {Q : Program} {m : Int} {env : Env} {a b : Expr} {x y : Value}
     (ha : feval G O Q m env a = .Ok x) (hb : feval G O Q m env b = .Ok y) :
@@ -280,122 +264,6 @@ theorem feval_equals_int (hO : O.Sound) {G : Graph} {Q : Program} {m : Int} {env
   rw [feval_equals_ok ha hb]
   have : O.value_eq Q m (.IntV i) (.IntV j) = .Ok (decide (i = j)) := by rw [hO.value_eq]; simp
   rw [this]
-
-/-- The kinds of the same function have the types of its parameters. -/
-theorem kindTys_fn {R : Inox.Joined.InputRead} {L : Inox.Joined.Link} {h : Id} {n n' : Nat} :
-    kindTys R L (.fn h n) = kindTys R L (.fn h n') := rfl
-
-variable {G : Graph} {Pq : Program} {D : List Data} {Sq : List Sig} {Γq : List (Id × Ty)}
-  {env' : Env} {R : Inox.Joined.InputRead} {L : Inox.Joined.Link}
-
-/-- `hEqP` of `plow_sound` for the kinds of `fkL`. -/
-theorem extP_fkL (hO : O.Sound) (hE : IsExt P) {k : LK} {v w v' w' : Value} {a b a' b' : Expr}
-    {m : Int} (hf : fkL R L D Sq Γq a a' k = true)
-    (hv : RelK O P (kindTys R L) k v v') (hw : RelK O P (kindTys R L) k w w')
-    (h : O.ext_equal P v w = true) (ha : feval G O Pq m env' a' = .Ok v')
-    (hb : feval G O Pq m env' b' = .Ok w') : PH O G Pq D Sq Γq env' m (.Equals a' b') := by
-  have he := relK_eq hO hE hv hw h
-  subst he
-  obtain ⟨x, y, Ts, U, rfl, rfl, -, -, -, -, -, hk⟩ := fkL_spec hf
-  rcases hk with ⟨h, n, rfl, hT⟩ | ⟨g, rfl⟩
-  · refine ⟨.fnEq hT ha hb rfl, fun h1 _ => ?_⟩
-    simp only [hasFnEq] at h1
-    rw [hT] at h1; cases h1
-  · obtain ⟨rfl, -⟩ := hv
-    have := feval_equals_int hO ha hb
-    simp only [decide_true] at this
-    exact ⟨.bool this, fun _ _ => this⟩
-
-/-- `hEqN` of `plow_sound` for the kinds of `fkL`. -/
-theorem extN_fkL (hO : O.Sound) (hE : IsExt P) {k k' : LK} {v w v' w' : Value}
-    {a b a' b' : Expr} {m : Int} (hf : fkL R L D Sq Γq a a' k = true)
-    (hf' : fkL R L D Sq Γq b b' k' = true) (hc : extCompat k k' = true)
-    (hv : RelK O P (kindTys R L) k v v') (hw : RelK O P (kindTys R L) k' w w')
-    (h : O.ext_equal P v w = false) (ha : feval G O Pq m env' a' = .Ok v')
-    (hb : feval G O Pq m env' b' = .Ok w') : NF O G Pq D Sq Γq env' m (.Equals a' b') := by
-  obtain ⟨x, y, Ts, U, rfl, rfl, -, -, -, -, -, hk⟩ := fkL_spec hf
-  obtain ⟨x', y', Ts', U', rfl, rfl, -, -, -, -, -, hk'⟩ := fkL_spec hf'
-  obtain ⟨rfl, hv⟩ := hv
-  obtain ⟨rfl, hw⟩ := hw
-  rcases hk with ⟨h1, n, rfl, hT⟩ | ⟨g, rfl⟩ <;> rcases hk' with ⟨h2, n', rfl, hT'⟩ | ⟨g', rfl⟩
-  · refine ⟨.fnEq hT ha hb (trV_mkClo_ne ?_), fun h1 _ => ?_⟩
-    · rintro ⟨rfl, hj⟩
-      rw [ext_of_lamCode_eq hO hE hv (kindTys_fn (n := n') (n' := n) ▸ hw) hj] at h
-      cases h
-    · simp only [hasFnEq] at h1
-      rw [hT] at h1; cases h1
-  · simp [extCompat, LK.eqB] at hc
-  · simp [extCompat, LK.eqB] at hc
-  · have hg : g = g' := by simpa [extCompat, LK.eqB] using hc
-    subst hg
-    have := feval_equals_int hO ha hb
-    have hne : decide (lamCode O P v = lamCode O P w) = false := by
-      rw [decide_eq_false_iff_not]
-      intro hj
-      rw [ext_of_lamCode_eq hO hE hv hw hj] at h
-      cases h
-    simp only [hne] at this
-    exact ⟨.bool this, fun _ _ => this⟩
-
-/-- The operands of `fkA`: variables of `fkL`, or lambdas of `fkLam` and `fkLamC`, at a kind
-`.fn` of a type of function values of the query, or at a kind `.code`. -/
-theorem fkA_kind {k : LK} {a a' : Expr} (hf : fkA R L D Sq Γq a a' k = true) :
-    (∃ h n, k = .fn h n ∧ arrowTyB (tyE D Sq Γq a') = true) ∨ ∃ g, k = .code g := by
-  simp only [fkA, Bool.or_eq_true, Bool.and_eq_true] at hf
-  rcases hf with (⟨hf, -⟩ | hf) | hf
-  · obtain ⟨_, _, _, _, -, -, -, -, -, -, -, hk⟩ := fkL_spec hf
-    exact hk
-  · obtain ⟨_, _, _, h, -, -, rfl, -, -, -, harr, -⟩ := fkLam_spec hf
-    exact .inl ⟨_, _, rfl, harr⟩
-  · obtain ⟨_, _, _, h, -, -, rfl, -⟩ := fkLamC_spec hf
-    exact .inr ⟨_, rfl⟩
-
-/-- `hEqP` of `plow_sound` for the kinds of `fkA`. -/
-theorem extP_fkA (hO : O.Sound) (hE : IsExt P) {k : LK} {v w v' w' : Value} {a b a' b' : Expr}
-    {m : Int} (hf : fkA R L D Sq Γq a a' k = true)
-    (hv : RelK O P (kindTys R L) k v v') (hw : RelK O P (kindTys R L) k w w')
-    (h : O.ext_equal P v w = true) (ha : feval G O Pq m env' a' = .Ok v')
-    (hb : feval G O Pq m env' b' = .Ok w') : PH O G Pq D Sq Γq env' m (.Equals a' b') := by
-  have he := relK_eq hO hE hv hw h
-  subst he
-  rcases fkA_kind hf with ⟨h, n, rfl, hT⟩ | ⟨g, rfl⟩
-  · refine ⟨.fnEq hT ha hb rfl, fun h1 _ => ?_⟩
-    simp only [hasFnEq] at h1
-    rw [hT] at h1; cases h1
-  · obtain ⟨rfl, -⟩ := hv
-    have := feval_equals_int hO ha hb
-    simp only [decide_true] at this
-    exact ⟨.bool this, fun _ _ => this⟩
-
-/-- `hEqN` of `plow_sound` for the kinds of `fkA`. -/
-theorem extN_fkA (hO : O.Sound) (hE : IsExt P) {k k' : LK} {v w v' w' : Value}
-    {a b a' b' : Expr} {m : Int} (hf : fkA R L D Sq Γq a a' k = true)
-    (hf' : fkA R L D Sq Γq b b' k' = true) (hc : extCompat k k' = true)
-    (hv : RelK O P (kindTys R L) k v v') (hw : RelK O P (kindTys R L) k' w w')
-    (h : O.ext_equal P v w = false) (ha : feval G O Pq m env' a' = .Ok v')
-    (hb : feval G O Pq m env' b' = .Ok w') : NF O G Pq D Sq Γq env' m (.Equals a' b') := by
-  obtain ⟨rfl, hv⟩ := hv
-  obtain ⟨rfl, hw⟩ := hw
-  rcases fkA_kind hf with ⟨h1, n, rfl, hT⟩ | ⟨g, rfl⟩ <;>
-    rcases fkA_kind hf' with ⟨h2, n', rfl, hT'⟩ | ⟨g', rfl⟩
-  · refine ⟨.fnEq hT ha hb (trV_mkClo_ne ?_), fun h1 _ => ?_⟩
-    · rintro ⟨rfl, hj⟩
-      rw [ext_of_lamCode_eq hO hE hv (kindTys_fn (n := n') (n' := n) ▸ hw) hj] at h
-      cases h
-    · simp only [hasFnEq] at h1
-      rw [hT] at h1; cases h1
-  · simp [extCompat, LK.eqB] at hc
-  · simp [extCompat, LK.eqB] at hc
-  · have hg : g = g' := by simpa [extCompat, LK.eqB] using hc
-    subst hg
-    have := feval_equals_int hO ha hb
-    have hne : decide (lamCode O P v = lamCode O P w) = false := by
-      rw [decide_eq_false_iff_not]
-      intro hj
-      rw [ext_of_lamCode_eq hO hE hv hw hj] at h
-      cases h
-    simp only [hne] at this
-    exact ⟨.bool this, fun _ _ => this⟩
 
 end Kinds
 
