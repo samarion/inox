@@ -3,6 +3,7 @@ import Inox.FLocal
 import Inox.Reached
 import Inox.Input
 import Inox.Lowered
+import Inox.Lowered.TypingOf
 import Inox.MergeFn
 import Inox.Joined.BoolInv
 import Inox.Simplified
@@ -1722,6 +1723,164 @@ theorem plainTy_pi_base {ps : List Param} {U : Ty} (h : ∀ T ∈ param_types ps
   · rfl
   · rw [List.map_congr_left h]; simp
 
+/-- The type of function values that `plainTy` gives has the erasure of the type. -/
+theorem erase_plainTy : ∀ T : Ty, erase (plainTy T) = erase T
+  | .FunctionType Ts U => by
+    simp only [plainTy, erase]
+    congr 1
+    · split <;> simp [erase_all_map_baseTy]
+    · unfold plainRes
+      rw [erase_baseTy U]
+      split
+      · next Ts' U' hb => rw [hb]; simp only [erase, ← erase_baseTy U']
+      · rfl
+  | .PiType ps U => by
+    simp only [plainTy, erase, erase_params_types, ← erase_baseTy U]
+    split <;> simp [erase_all_map_baseTy]
+  | .TypeParameter _ | .TupleType _ | .SetType _ | .BagType _ | .MapType _ _
+  | .ADTType _ _ | .RefinementType _ _ _ | .SigmaType _ _
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => rfl
+
+mutual
+/-- The type of tuples of the components of a dependent tuple, at any nesting, each without its
+refinements and of the type of `plainTy` where it is a type of function values. -/
+def sigComp : Ty → Ty
+  | .RefinementType _ T _ => sigComp T
+  | .SigmaType ps U => .TupleType (sigComps ps ++ [sigComp U])
+  | .TupleType Ts => .TupleType (sigCompAll Ts)
+  | T => plainTy T
+/-- `sigComp` of the types of parameters. -/
+def sigComps : List Param → List Ty
+  | [] => []
+  | .Param _ T :: ps => sigComp T :: sigComps ps
+/-- `sigComp` of each type. -/
+def sigCompAll : List Ty → List Ty
+  | [] => []
+  | T :: Ts => sigComp T :: sigCompAll Ts
+end
+
+/-- The type of a variable of the input of the type `T` as the checker reads it: `sigComp` of
+a dependent tuple, and `plainTy` otherwise. -/
+def varTy : Ty → Ty
+  | .SigmaType ps U => sigComp (.SigmaType ps U)
+  | T => plainTy T
+
+/-- The type that `OfTy` types a value of the type `T` at: `sigComp` of a dependent tuple, which
+`OfTy` doesn't type, and `T` otherwise. -/
+def sigPlain : Ty → Ty
+  | .SigmaType ps U => sigComp (.SigmaType ps U)
+  | T => T
+
+mutual
+/-- A value of the type `T`, as Inox types it without variables, at each component of a type of
+tuples, at any nesting, other than one of function values. -/
+def HasNA (O : Oracle) (P : Program) : Ty → Value → Prop
+  | .TupleType Ts, .TupleV vs => HasNAs O P Ts vs
+  | T, v => isArrow T = true ∨ O.has_type P (Env.Env [] []) v T = true
+/-- `HasNA` of each component. -/
+def HasNAs (O : Oracle) (P : Program) : List Ty → List Value → Prop
+  | [], [] => True
+  | T :: Ts, v :: vs => HasNA O P T v ∧ HasNAs O P Ts vs
+  | _, _ => False
+end
+
+theorem hasNA_of_not_tuple {O : Oracle} {P : Program} {T : Ty} {v : Value}
+    (hT : ∀ Ts, T ≠ .TupleType Ts) :
+    HasNA O P T v ↔ (isArrow T = true ∨ O.has_type P (Env.Env [] []) v T = true) := by
+  cases T <;> first | exact absurd rfl (hT _) | (cases v <;> simp [HasNA])
+
+theorem hasNA_has {O : Oracle} {P : Program} {T : Ty} {v : Value}
+    (hT : ∀ Ts, T ≠ .TupleType Ts) (hA : isArrow T = false) (h : HasNA O P T v) :
+    O.has_type P (Env.Env [] []) v T = true :=
+  ((hasNA_of_not_tuple hT).1 h).resolve_left (by simp [hA])
+
+mutual
+theorem hasNA_of_has_type {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    {P : Program} : ∀ (T : Ty) {v : Value}, O.has_type P (Env.Env [] []) v T = true → HasNA O P T v
+  | .TupleType Ts, v, h => by
+    obtain ⟨vs, rfl, hs⟩ := (has_type_tuple hO hTW).1 h
+    simp only [HasNA]
+    exact hasNAs_of_have_types hO hTW Ts hs
+  | .FunctionType _ _, _, h | .PiType _ _, _, h | .RefinementType _ _ _, _, h
+  | .SigmaType _ _, _, h | .IntegerType, _, h | .BooleanType, _, h | .UnitType, _, h
+  | .CharType, _, h | .RealType, _, h | .StringType, _, h | .BVType _ _, _, h
+  | .FPType _ _, _, h | .RoundingModeType, _, h | .TypeParameter _, _, h | .SetType _, _, h
+  | .BagType _, _, h | .MapType _ _, _, h | .ADTType _ _, _, h | .PropType, _, h =>
+    (hasNA_of_not_tuple (by simp)).2 (.inr h)
+theorem hasNAs_of_have_types {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    {P : Program} : ∀ (Ts : List Ty) {vs : List Value},
+    List.Forall₂ (fun v t => O.has_type P (Env.Env [] []) v t = true) vs Ts → HasNAs O P Ts vs
+  | [], [], _ => trivial
+  | T :: Ts, _ :: _, .cons h hs =>
+    ⟨hasNA_of_has_type hO hTW T h, hasNAs_of_have_types hO hTW Ts hs⟩
+end
+
+/-- A type without variables is its own `sigPlain`. -/
+theorem sigPlain_of_closed {n : Nat} {T : Ty} (h : closedIn n [] T = true) : sigPlain T = T := by
+  cases T <;> try rfl
+  cases n <;> simp [closedIn] at h
+
+/-- `OfTy` has no dependent tuples, so it is of `sigPlain` of a type where it is of the type. -/
+theorem ofTy_sigPlain {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : Value}
+    (h : OfTy cs ss T v) : OfTy cs ss (sigPlain T) v := by
+  cases T <;> first | exact h | cases h
+
+mutual
+/-- A value of a type, in an environment of variables, is of `HasNA` of its `sigComp` where that
+mentions no variable. -/
+theorem hasNA_sigComp {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    {P : Program} : ∀ (T : Ty) {n : Nat} {E : List Binding} {v : Value},
+    O.has_type P (Env.Env [] E) v T = true → closedIn n [] (sigComp T) = true →
+    HasNA O P (sigComp T) v
+  | .RefinementType _ B _, _, _, _, h, hc => by
+    rw [sigComp] at hc ⊢
+    exact hasNA_sigComp hO hTW B ((has_type_ref hO hTW).1 h).1 hc
+  | .SigmaType ps U, n + 1, E, v, h, hc => by
+    obtain ⟨vs, rfl, hs⟩ := (has_type_sigma hO hTW).1 h
+    simp only [sigComp, closedIn, List.all_eq_true] at hc ⊢
+    simp only [HasNA]
+    exact hasNAs_sigComps hO hTW ps U hs hc
+  | .SigmaType _ _, 0, _, _, _, hc => by simp [closedIn] at hc
+  | .TupleType Ts, n + 1, E, v, h, hc => by
+    obtain ⟨vs, rfl, hs⟩ := (has_type_tuple hO hTW).1 h
+    simp only [sigComp, closedIn, List.all_eq_true] at hc ⊢
+    simp only [HasNA]
+    exact hasNAs_sigCompAll hO hTW Ts hs hc
+  | .TupleType _, 0, _, _, _, hc => by simp [closedIn] at hc
+  | .FunctionType _ _, _, _, _, _, _ | .PiType _ _, _, _, _, _, _ =>
+    (hasNA_of_not_tuple (by simp [sigComp, plainTy])).2 (.inl (by simp [sigComp, plainTy, isArrow]))
+  | .IntegerType, _, _, _, h, hc | .BooleanType, _, _, _, h, hc | .UnitType, _, _, _, h, hc
+  | .CharType, _, _, _, h, hc | .RealType, _, _, _, h, hc | .StringType, _, _, _, h, hc
+  | .BVType _ _, _, _, _, h, hc | .FPType _ _, _, _, _, h, hc | .RoundingModeType, _, _, _, h, hc
+  | .TypeParameter _, _, _, _, h, hc | .SetType _, _, _, _, h, hc | .BagType _, _, _, _, h, hc
+  | .MapType _ _, _, _, _, h, hc | .ADTType _ _, _, _, _, h, hc | .PropType, _, _, _, h, hc => by
+    simp only [sigComp, plainTy] at hc ⊢
+    exact (hasNA_of_not_tuple (by simp)).2 (.inr (has_type_closedC hTW hc h))
+theorem hasNAs_sigComps {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    {P : Program} : ∀ (ps : List Param) (U : Ty) {n : Nat} {E : List Binding} {vs : List Value},
+    Inox.Lowered.SigmaTyped O P (Env.Env [] E) vs ps U → (∀ T ∈ sigComps ps ++ [sigComp U], closedIn n [] T = true) →
+    HasNAs O P (sigComps ps ++ [sigComp U]) vs
+  | [], U, _, _, [v], h, hc => by
+    simp only [sigComps, List.nil_append, HasNAs, and_true]
+    exact hasNA_sigComp hO hTW U h (hc _ (by simp [sigComps]))
+  | [], _, _, _, [], h, _ | [], _, _, _, _ :: _ :: _, h, _ | _ :: _, _, _, _, [], h, _ => by
+    simp [Inox.Lowered.SigmaTyped] at h
+  | .Param _ t :: ps, U, _, _, v :: vs, h, hc => by
+    simp only [Inox.Lowered.SigmaTyped, env_bind] at h
+    simp only [sigComps, List.cons_append, HasNAs]
+    exact ⟨hasNA_sigComp hO hTW t h.1 (hc _ (by simp [sigComps])),
+      hasNAs_sigComps hO hTW ps U h.2 fun T hT => hc T (by simp [sigComps] at hT ⊢; tauto)⟩
+theorem hasNAs_sigCompAll {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    {P : Program} : ∀ (Ts : List Ty) {n : Nat} {E : List Binding} {vs : List Value},
+    List.Forall₂ (fun v t => O.has_type P (Env.Env [] E) v t = true) vs Ts →
+    (∀ T ∈ sigCompAll Ts, closedIn n [] T = true) → HasNAs O P (sigCompAll Ts) vs
+  | [], _, _, [], _, _ => trivial
+  | T :: Ts, _, _, v :: vs, .cons h hs, hc =>
+    ⟨hasNA_sigComp hO hTW T h (hc _ (by simp [sigCompAll])),
+      hasNAs_sigCompAll hO hTW Ts hs fun T hT => hc T (by simp [sigCompAll, hT])⟩
+end
+
 theorem refHolds_base {O : Oracle} {R : InputRead} {env : Env} {r : Value} :
     ∀ U, RefHolds O R env (baseTy U) r
   | .RefinementType _ B _ => refHolds_base B
@@ -2901,64 +3060,60 @@ theorem has_type_closed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typin
 /-- Values of the variables of the input, of their types, that make all its constraints hold
 in its program. A value is of its type as Inox types it (`has_type`), in the
 environment of the values of the solution, which the refinements of the type may mention. A
-value other than a function value is of its type as `OfTy` types it too. -/
+value other than a function value is of its type as `OfTy` types it too, a value of a dependent
+tuple as a tuple of its components (`sigPlain`). -/
 def InputSolution (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
-  List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
+  List.Forall₂ (fun v T => (OfTy R.ctors R.sorts (sigPlain T) v ∧
       O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = false) ∨
       (O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = true)) vs
     (R.vars.map fun p => R.tyOf p.1 p.2) ∧
     ∃ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs ∧
       ∀ q ∈ R.query, ∃ n, ftruth noGraph O R.program n (Env.Env [] bs) q = .Ok true
 
-/-- The types of `vars` are those of `funTys` without their refinements (`plainTy`). -/
+/-- The types of `vars` are those of `funTys` as the checker reads them (`varTy`): without their
+refinements (`plainTy`), and a dependent tuple as a tuple of its components (`sigComp`); those of
+function values are of `fnTyOk`, and the others mention no variable. -/
 def InputRead.funTysOk (R : InputRead) : Bool :=
   (R.vars.all fun (x, T) => match R.funTys.lookup x with
-    | some T' => tyEq 100 (plainTy T') T
+    | some T' => tyEq 100 (varTy T') T
     | none => true) &&
   (R.vars.all fun (x, T) => !isFnTy (R.tyOf x T) || fnTyOk R.ctors R.sorts (R.tyOf x T)) &&
-  R.vars.all fun (x, T) => isFnTy (R.tyOf x T) || closedIn 100 [] (R.tyOf x T)
+  R.vars.all fun (x, T) => isFnTy (R.tyOf x T) || closedIn 100 [] T
 
 /-- Values of the types of the variables of the input in an environment of variables are of
-them in the one without variables, where their refinements mention no variable of it
-(`closedIn`), as those of the types of the values other than function values do
-(`funTysOk`). -/
-theorem closed_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) (hR : R.funTysOk = true)
+them in the one of `tyEnv`: the one without variables where their refinements mention no
+variable of the input (`closedIn`). -/
+theorem closed_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     {B : List Binding} :
-    ∀ (ps : List (Id × Ty)) (vs : List Value), (∀ p ∈ ps, p ∈ R.vars) →
-    List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
+    ∀ (Ts : List Ty) (vs : List Value),
+    List.Forall₂ (fun v T => (OfTy R.ctors R.sorts (sigPlain T) v ∧
       O.has_type R.program (Env.Env [] B) v T = true ∧ isFnTy T = false) ∨
-      (O.has_type R.program (Env.Env [] B) v T = true ∧ isFnTy T = true)) vs
-      (ps.map fun p => R.tyOf p.1 p.2) →
-    List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
-      O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
-      (O.has_type R.program (Env.Env [] (tyEnv T B)) v T = true ∧ isFnTy T = true)) vs
-      (ps.map fun p => R.tyOf p.1 p.2)
-  | [], _, _, h => by simpa using h
-  | (x, T) :: ps, v :: vs, hm, .cons h hs => by
-    refine .cons ?_ (closed_vars hO hTW hR ps vs (fun p hp => hm p (by simp [hp])) hs)
-    have hx := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hR).2 (x, T) (hm (x, T) (by simp))
-    simp only [Bool.or_eq_true] at hx
-    rcases h with ⟨ho, ht, hf⟩ | ⟨ht, hf⟩
-    · refine .inl ⟨ho, ?_, hf⟩
-      exact has_type_closed hO hTW (hx.resolve_left (by simp [hf])) ht
-    · refine .inr ⟨?_, hf⟩
+      (O.has_type R.program (Env.Env [] B) v T = true ∧ isFnTy T = true)) vs Ts →
+    List.Forall₂ (fun v T => (OfTy R.ctors R.sorts (sigPlain T) v ∧
+      O.has_type R.program (Env.Env [] (tyEnv T B)) v T = true ∧ isFnTy T = false) ∨
+      (O.has_type R.program (Env.Env [] (tyEnv T B)) v T = true ∧ isFnTy T = true)) vs Ts
+  | [], _, h => by simpa using h
+  | T :: Ts, v :: vs, .cons h hs => by
+    refine .cons ?_ (closed_vars hO hTW Ts vs hs)
+    have hE : O.has_type R.program (Env.Env [] B) v T = true →
+        O.has_type R.program (Env.Env [] (tyEnv T B)) v T = true := fun ht => by
       unfold tyEnv
       split
-      · next hc =>
-        exact has_type_closed hO hTW hc ht
+      · next hc => exact has_type_closed hO hTW hc ht
       · exact ht
+    exact h.imp (fun h => ⟨h.1, hE h.2.1, h.2.2⟩) (fun h => ⟨hE h.1, h.2⟩)
 
 /-- The function values of the variables of the input, of their types as Inox types them, are of
 them as `FunTyped` types them, where the types are of `fnTyOk` (`funTysOk`). -/
 theorem funTyped_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) (hR : R.funTysOk = true)
     {E : Ty → List Binding} :
     ∀ (ps : List (Id × Ty)) (vs : List Value), (∀ p ∈ ps, p ∈ R.vars) →
-    List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
-      O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
+    List.Forall₂ (fun v T => (OfTy R.ctors R.sorts (sigPlain T) v ∧
+      O.has_type R.program (Env.Env [] (E T)) v T = true ∧ isFnTy T = false) ∨
       (O.has_type R.program (Env.Env [] (E T)) v T = true ∧ isFnTy T = true)) vs
       (ps.map fun p => R.tyOf p.1 p.2) →
-    List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
-      O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
+    List.Forall₂ (fun v T => (OfTy R.ctors R.sorts (sigPlain T) v ∧
+      O.has_type R.program (Env.Env [] (E T)) v T = true ∧ isFnTy T = false) ∨
       FunTypedE O R (E T) T v) vs
       (ps.map fun p => R.tyOf p.1 p.2)
   | [], _, _, h => by simpa using h
@@ -2971,47 +3126,73 @@ theorem funTyped_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
     · exact .inl h
     · exact .inr (funTyped_of_has_type hO hTW (hx.resolve_left (by simp [hf])) ht)
 
+theorem varTy_of_not_sigma {T : Ty} (h : ∀ qs W, T ≠ .SigmaType qs W) :
+    varTy T = plainTy T ∧ sigPlain T = T := by
+  cases T <;> first | exact absurd rfl (h _ _) | exact ⟨rfl, rfl⟩
+
 theorem not_ofTy_fun {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : Value}
     (h : OfTy cs ss T v) (hT : plainTy T ≠ T) (hf : isFnTy T = false) : False := by
   cases h <;> simp_all [plainTy, isFnTy]
 
-/-- Values of the types of the variables of the input are values of the types of `vars`. -/
+/-- Values of the types of the variables of the input are values of the types of `vars`: those
+other than function values as `HasNA` types them, where the environment of the types that
+mention no variable, `E`, is the one without variables. -/
 theorem typed_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) (hR : R.funTysOk = true)
-    {E : Ty → List Binding} :
+    {E : Ty → List Binding} (hE : ∀ T, closedIn 100 [] T = true → E T = []) :
     ∀ (ps : List (Id × Ty)) (vs : List Value), (∀ p ∈ ps, p ∈ R.vars) →
-    List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
-      O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
+    List.Forall₂ (fun v T => (OfTy R.ctors R.sorts (sigPlain T) v ∧
+      O.has_type R.program (Env.Env [] (E T)) v T = true ∧ isFnTy T = false) ∨
       FunTypedE O R (E T) T v) vs
       (ps.map fun p => R.tyOf p.1 p.2) →
-    List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
-      O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
-      FunPlain O R T v) vs
+    List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧ HasNA O R.program T v ∧
+      isFnTy T = false) ∨ FunPlain O R T v) vs
       (ps.map Prod.snd)
   | [], _, _, h => by simpa using h
   | (x, T) :: ps, v :: vs, hm, .cons h hs => by
-    refine .cons ?_ (typed_vars hO hTW hR ps vs (fun p hp => hm p (by simp [hp])) hs)
-    have hx := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hR).1).1 (x, T)
-      (hm (x, T) (by simp))
-    change (OfTy R.ctors R.sorts (R.tyOf x T) v ∧
-      O.has_type R.program (Env.Env [] []) v (R.tyOf x T) = true ∧
+    refine .cons ?_ (typed_vars hO hTW hR hE ps vs (fun p hp => hm p (by simp [hp])) hs)
+    have hR' := hR
+    unfold InputRead.funTysOk at hR'
+    simp only [Bool.and_eq_true] at hR'
+    have hx := List.all_eq_true.mp hR'.1.1 (x, T) (hm (x, T) (by simp))
+    have h3 := List.all_eq_true.mp hR'.2 (x, T) (hm (x, T) (by simp))
+    simp only [Bool.or_eq_true] at h3
+    change (OfTy R.ctors R.sorts (sigPlain (R.tyOf x T)) v ∧
+      O.has_type R.program (Env.Env [] (E (R.tyOf x T))) v (R.tyOf x T) = true ∧
         isFnTy (R.tyOf x T) = false) ∨ FunTypedE O R (E (R.tyOf x T)) (R.tyOf x T) v at h
-    change (OfTy R.ctors R.sorts T v ∧ O.has_type R.program (Env.Env [] []) v T = true ∧
-      isFnTy T = false) ∨ FunPlain O R T v
-    unfold InputRead.tyOf at h
+    change (OfTy R.ctors R.sorts T v ∧ HasNA O R.program T v ∧ isFnTy T = false) ∨
+      FunPlain O R T v
+    unfold InputRead.tyOf at h h3
     cases hl : R.funTys.lookup x with
     | none =>
-      rw [hl, Option.getD_none] at h
-      exact h.imp id (funTyped_funPlain hO hTW)
+      rw [hl, Option.getD_none] at h h3
+      rcases h with ⟨ho, ht, hf⟩ | h
+      · have hc := h3.resolve_left (by simp [hf])
+        rw [sigPlain_of_closed hc] at ho
+        rw [hE T hc] at ht
+        exact .inl ⟨ho, hasNA_of_has_type hO hTW T ht, hf⟩
+      · exact .inr (funTyped_funPlain hO hTW h)
     | some T' =>
-      rw [hl, Option.getD_some] at h
+      rw [hl, Option.getD_some] at h h3
       simp only [hl] at hx
       have he := Inox.Lowered.tyEq_eq _ _ _ hx
       subst he
-      rcases h with h | h
-      · by_cases hp : plainTy T' = T'
-        · rw [hp]; exact .inl h
-        · exact absurd h.1 (fun h1 => not_ofTy_fun h1 hp h.2.2)
-      · exact .inr (funTyped_plain hO hTW h)
+      rcases h with ⟨ho, ht, hf⟩ | h
+      · have hc := h3.resolve_left (by simp [hf])
+        by_cases hσ : ∃ qs W, T' = .SigmaType qs W
+        · obtain ⟨qs, W, rfl⟩ := hσ
+          refine .inl ⟨ho, hasNA_sigComp hO hTW _ ht hc, ?_⟩
+          simp [varTy, sigComp, isFnTy]
+        · obtain ⟨h1, h2⟩ := varTy_of_not_sigma (fun qs W h => hσ ⟨qs, W, h⟩)
+          rw [h1] at hc ⊢
+          rw [h2] at ho
+          by_cases hp : plainTy T' = T'
+          · rw [hp] at hc ⊢
+            rw [hE _ hc] at ht
+            exact .inl ⟨ho, hasNA_of_has_type hO hTW _ ht, hf⟩
+          · exact absurd ho (fun h1 => not_ofTy_fun h1 hp hf)
+      · cases T' with
+        | SigmaType _ _ => simp [FunTypedE] at h
+        | _ => exact .inr (funTyped_plain hO hTW h)
 
 /-- What the constraint `q` is after the steps of its simplification, if they hold. -/
 def InputRead.finalOf (R : InputRead) (q : Expr) : Expr :=
@@ -3379,7 +3560,7 @@ their types. -/
 theorem neEmpty_sound {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {vs : List Value}
     {bs : List Binding} {fuel : Int} {q : Expr} (hq : R.neEmpty q = true)
     {E : Ty → List Binding}
-    (hvs : List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
+    (hvs : List.Forall₂ (fun v T => (OfTy R.ctors R.sorts (sigPlain T) v ∧
       O.has_type R.program (Env.Env [] (E T)) v T = true ∧ isFnTy T = false) ∨
       (O.has_type R.program (Env.Env [] (E T)) v T = true ∧ isFnTy T = true)) vs
       (R.vars.map fun p => R.tyOf p.1 p.2))
@@ -4143,12 +4324,17 @@ def readInputKinds (certificate : Sexp) :
         -- and a dependent function, whose refinements `readPiSort` reads where it can
         | some (.PiType ps U) => pure (x, plainTy (.PiType ps U))
         -- a dependent tuple is a tuple of the base types of its components, without their
-        -- refinements: the input is then that of more values
-        | some (.SigmaType ps U) =>
-          pure (x, .TupleType ((param_types ps ++ [U]).map fun T => plainTy (baseTy T)))
+        -- refinements and at any nesting (`sigComp`); its variable is of the dependent tuple
+        -- (`sigVarTys`)
+        | some (.SigmaType ps U) => pure (x, sigComp (.SigmaType ps U))
         | _ => match uninterpTy t s with
           | some T => pure (x, T)
           | none => throw s!"the variable {x} is of a sort that isn't read"
+  -- the variables of dependent tuples, of their types, which `vars` reads as tuples (`sigComp`)
+  let sigVarTys : List (Id × Ty) := (declared ++ unintVars).filterMap fun (x, s) =>
+    match primTy s, refinedVars.lookup x, Inox.Input.readSortTy c [] 100 s with
+    | none, none, some (.SigmaType ps U) => some (x, .SigmaType ps U)
+    | _, _, _ => none
   -- the types of the uninterpreted functions that definitions call, where they are read
   let unintTys : List (Id × List Id × Ty) := definitions0.filterMap fun d => do
     let (f, tps, ps, ret) ← match d with
@@ -4218,7 +4404,7 @@ def readInputKinds (certificate : Sexp) :
           | none => if invs.any (·.1 == s) then some (s ++ "$inv") else none) (eqs.lookup s)
       extEq
       simps := (readSimps certificate us c encs).map propSimp
-      funTys := (funTys ++ varFunTys).filter fun (_, T) => !tyEq 100 (plainTy T) T
+      funTys := (funTys ++ varFunTys ++ sigVarTys).filter fun (_, T) => !tyEq 100 (varTy T) T
       funSigs := (read.zip fs).filterMap fun (d, f) => match d with
         | .FunDef g _ ps _ =>
           (((ps.zip f.sorts).map (·.2)).mapM (Inox.Input.readSortTy f.ctx f.tparams 100)).bind

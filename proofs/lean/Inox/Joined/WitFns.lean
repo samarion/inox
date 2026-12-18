@@ -225,13 +225,84 @@ theorem compFns_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
     exact ⟨compFn_of_has_type hO hTW T v h, compFns_of_has_type hO hTW Ts vs hs⟩
 end
 
+/-- The type of function values of `plainTy` of a type of function values is of the erasures of
+the types of `FnPlainAt` of the type. -/
+theorem fnPlainAt_plainTy {O : Oracle} (hO : O.Sound) {R : InputRead}
+    (hTW : O.TypingWF R.program) {B : List Binding} {T : Ty} {v : Value} (hA : isArrow T = true)
+    (h : O.has_type R.program (.Env [] B) v T = true) : CompFn O R (plainTy T) v := by
+  match T, hA, h with
+  | .FunctionType As W, _, h =>
+    simp only [plainTy, CompFn]
+    exact fun Ts U he hA' hU => funPlain_of_has_type hO hTW (.inl ⟨_, _, rfl⟩)
+      (by rw [he, ← erase_plainTy (.FunctionType As W)]; rfl) hA' hU h
+  | .PiType qs W, _, h =>
+    simp only [plainTy, CompFn]
+    exact fun Ts U he hA' hU => funPlain_of_has_type hO hTW (.inr ⟨_, _, rfl⟩)
+      (by rw [he, ← erase_plainTy (.PiType qs W)]; rfl) hA' hU h
+
+mutual
+/-- The function values of the components of a value of a type, at any nesting of dependent
+tuples and tuples, as Inox types them, are of the types that `CompFn` of its `sigComp` gives
+them. -/
+theorem compFn_sigComp {O : Oracle} (hO : O.Sound) {R : InputRead}
+    (hTW : O.TypingWF R.program) :
+    ∀ (T : Ty) {B : List Binding} {v : Value}, O.has_type R.program (.Env [] B) v T = true →
+      CompFn O R (sigComp T) v
+  | .RefinementType _ T0 _, _, _, h => by
+    simp only [sigComp]
+    exact compFn_sigComp hO hTW T0 ((Inox.Lowered.has_type_ref hO hTW).1 h).1
+  | .SigmaType ps U, _, _, h => by
+    obtain ⟨vs, rfl, hs⟩ := (Inox.Lowered.has_type_sigma hO hTW).1 h
+    simp only [sigComp, CompFn]
+    exact compFns_sigComps hO hTW ps U hs
+  | .TupleType Ts, _, _, h => by
+    obtain ⟨vs, rfl, hs⟩ := (Inox.Lowered.has_type_tuple hO hTW).1 h
+    simp only [sigComp, CompFn]
+    exact compFns_sigCompAll hO hTW Ts hs
+  | .FunctionType _ _, _, _, h | .PiType _ _, _, _, h => by
+    simp only [sigComp]
+    exact fnPlainAt_plainTy hO hTW rfl h
+  | .IntegerType, _, _, _ | .BooleanType, _, _, _ | .UnitType, _, _, _ | .CharType, _, _, _
+  | .RealType, _, _, _ | .StringType, _, _, _ | .BVType .., _, _, _ | .FPType .., _, _, _
+  | .RoundingModeType, _, _, _ | .PropType, _, _, _ | .TypeParameter _, _, _, _
+  | .SetType _, _, _, _ | .BagType _, _, _, _ | .MapType .., _, _, _ | .ADTType .., _, _, _ => by
+    simp [sigComp, plainTy, CompFn]
+termination_by T => sizeOf T
+/-- `compFn_sigComp` of the components of a dependent tuple. -/
+theorem compFns_sigComps {O : Oracle} (hO : O.Sound) {R : InputRead}
+    (hTW : O.TypingWF R.program) :
+    ∀ (ps : List Param) (U : Ty) {B : List Binding} {vs : List Value},
+      Inox.Lowered.SigmaTyped O R.program (.Env [] B) vs ps U →
+      CompFns O R (sigComps ps ++ [sigComp U]) vs
+  | [], U, _, [v], h => by
+    simp only [sigComps, List.nil_append, CompFns, and_true]
+    exact compFn_sigComp hO hTW U h
+  | [], _, _, [], h | [], _, _, _ :: _ :: _, h | _ :: _, _, _, [], h => by
+    simp [Inox.Lowered.SigmaTyped] at h
+  | .Param _ t :: ps, U, _, v :: vs, h => by
+    simp only [Inox.Lowered.SigmaTyped, env_bind] at h
+    simp only [sigComps, List.cons_append, CompFns]
+    exact ⟨compFn_sigComp hO hTW t h.1, compFns_sigComps hO hTW ps U h.2⟩
+termination_by ps U => sizeOf ps + sizeOf U
+/-- `compFn_sigComp` of the components of a tuple. -/
+theorem compFns_sigCompAll {O : Oracle} (hO : O.Sound) {R : InputRead}
+    (hTW : O.TypingWF R.program) :
+    ∀ (Ts : List Ty) {B : List Binding} {vs : List Value},
+      List.Forall₂ (fun v t => O.has_type R.program (.Env [] B) v t = true) vs Ts →
+      CompFns O R (sigCompAll Ts) vs
+  | [], _, [], _ => by simp [sigCompAll, CompFns]
+  | T :: Ts, _, v :: vs, .cons h hs =>
+    ⟨compFn_sigComp hO hTW T h, compFns_sigCompAll hO hTW Ts hs⟩
+termination_by Ts => sizeOf Ts
+end
+
 /-- The function values of the fields of the values of the variables of the input, typed as
 `InputSolution` types them, are of the types that `FieldFns` gives them: the types of the values
 other than function values mention no variable (`funTysOk`). -/
 theorem fieldFns_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     (hR : R.funTysOk = true) {B : List Binding} :
     ∀ (ps : List (Id × Ty)) (vs : List Value), (∀ p ∈ ps, p ∈ R.vars) →
-    List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
+    List.Forall₂ (fun v T => (OfTy R.ctors R.sorts (sigPlain T) v ∧
       O.has_type R.program (Env.Env [] B) v T = true ∧ isFnTy T = false) ∨
       (O.has_type R.program (Env.Env [] B) v T = true ∧ isFnTy T = true)) vs
       (ps.map fun p => R.tyOf p.1 p.2) →
@@ -245,6 +316,8 @@ theorem fieldFns_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
     simp only [Bool.and_eq_true] at hR'
     have h1 := List.all_eq_true.mp hR'.1.1 (x, T) hx
     have h3 := List.all_eq_true.mp hR'.2 (x, T) hx
+    have ht : O.has_type R.program (Env.Env [] B) v (R.tyOf x T) = true := by
+      rcases h with ⟨-, ht, -⟩ | ⟨ht, -⟩ <;> exact ht
     cases T
     case ADTType s Us =>
       have hty : R.tyOf x (.ADTType s Us) = .ADTType s Us := by
@@ -254,30 +327,32 @@ theorem fieldFns_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
         · next T' hl =>
           rw [hl]
           have he := Inox.Lowered.tyEq_eq 100 _ _ h1
-          cases T' <;> simp [plainTy] at he
+          cases T' <;> simp [varTy, sigComp, plainTy] at he
           simp [he]
         · next hl => rw [hl]; rfl
-      simp only [hty] at h h3
+      simp only [hty] at ht h3
       have hc : closedIn 100 [] (.ADTType s Us) = true := by simpa [isFnTy] using h3
       have hc : ∀ U ∈ Us, closedIn 99 [] U = true := List.all_eq_true.mp (by unfold closedIn at hc; exact hc)
-      have ht : O.has_type R.program (Env.Env [] B) v (.ADTType s Us) = true := by
-        rcases h with ⟨-, ht, -⟩ | ⟨ht, -⟩ <;> exact ht
       exact fieldFns_of_has_type hO hTW (fun U hU => pair_closed (hc U hU)) ht
     case TupleType Ts =>
-      have hty : R.tyOf x (.TupleType Ts) = .TupleType Ts := by
-        unfold InputRead.tyOf
+      have hc : CompFn O R (.TupleType Ts) v := by
+        unfold InputRead.tyOf at ht
         simp only at h1
         split at h1
         · next T' hl =>
-          rw [hl]
+          rw [hl, Option.getD_some] at ht
           have he := Inox.Lowered.tyEq_eq 100 _ _ h1
-          cases T' <;> simp [plainTy] at he
-          simp [he]
-        · next hl => rw [hl]; rfl
-      simp only [hty] at h
-      have ht : O.has_type R.program (Env.Env [] B) v (.TupleType Ts) = true := by
-        rcases h with ⟨-, ht, -⟩ | ⟨ht, -⟩ <;> exact ht
-      have hc := compFn_of_has_type hO hTW _ _ ht
+          by_cases hσ : ∃ qs W, T' = .SigmaType qs W
+          · obtain ⟨qs, W, rfl⟩ := hσ
+            rw [← he]
+            exact compFn_sigComp hO hTW _ ht
+          · rw [(varTy_of_not_sigma (fun qs W h => hσ ⟨qs, W, h⟩)).1] at he
+            cases T' <;> simp [plainTy] at he
+            subst he
+            exact compFn_of_has_type hO hTW _ _ ht
+        · next hl =>
+          rw [hl, Option.getD_none] at ht
+          exact compFn_of_has_type hO hTW _ _ ht
       cases v <;> simp only [FieldFns] <;> first | trivial | simpa only [CompFn] using hc
     all_goals (cases v <;> simp [FieldFns])
 

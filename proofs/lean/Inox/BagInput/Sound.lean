@@ -109,7 +109,7 @@ variable {O : Oracle}
 
 theorem good_of_typed (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : Env}
     {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : Value}
-    (h : (Inox.Simplified.OfTy cs ss T v ∧ O.has_type P env v T = true ∧ isFnTy T = false) ∨
+    (h : (Inox.Simplified.OfTy cs ss (sigPlain T) v ∧ O.has_type P env v T = true ∧ isFnTy T = false) ∨
       (O.has_type P env v T = true ∧ isFnTy T = true)) :
     Good v T := by
   have ht : O.has_type P env v T = true := by
@@ -393,7 +393,7 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
     have hvt := vars_typed (O := O) hO hTW hN hP hS (encBinds L.N bs) _ _ _ vs hvars hgood
     refine ⟨vs.map (encVal L.N), ?_, encBinds L.N bs, hbind', ?_⟩
     · rw [htyOfE, bindsOf_eq hbind']
-      exact hvt
+      exact hvt.imp fun _ _ h => h.imp_left fun h => ⟨ofTy_sigPlain h.1, h.2⟩
     · intro q hq'
       obtain ⟨p, hp, rfl⟩ := queries_snd _ _ _ hqs q hq'
       exact henc p hp

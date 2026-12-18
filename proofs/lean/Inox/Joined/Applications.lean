@@ -5391,15 +5391,15 @@ theorem lower_tup_typed (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is 
     (hRC : RefCtors fns cs ss K D Rf I M)
     (hI : InvLow cd O (.Program fns cs ss is eqm ft) (programWithR D Rf eqs extra fe) K I) :
     ∀ {T : Ty} {v : Value} {T' : Ty}, OfTy cs ss T v →
-      O.has_type (.Program fns cs ss is eqm ft) (.Env [] []) v T = true →
+      HasNA O (.Program fns cs ss is eqm ft) T v →
       tupTyOk D M T T' = true →
       O.has_type (programWithR D Rf eqs extra fe) (.Env [] []) (lowerV cd K v) T' = true
   | _, _, _, @OfTy.tuple _ _ Ts vs hvs, h, hT => by
     obtain ⟨Ts0, Ts', he, rfl, hts, -⟩ := tupTyOk_tup hT
     cases he
-    (rw [(hTW.so hO).has_type] at h <;> try twf); (up_typing <;> try rfl)
+    (up_typing <;> try rfl)
     simp only [lowerV]
-    simp only at h
+    simp only [HasNA] at h
     rw [← map_paramTy Ts] at hts h
     exact lower_tups_typed hO hTW hTQ hM hRC hI hvs h hts
   | _, _, _, .int .., _, hT | _, _, _, .bool .., _, hT | _, _, _, .real .., _, hT
@@ -5412,7 +5412,7 @@ theorem lower_tups_typed (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is
     (hRC : RefCtors fns cs ss K D Rf I M)
     (hI : InvLow cd O (.Program fns cs ss is eqm ft) (programWithR D Rf eqs extra fe) K I) :
     ∀ {fs : List Param} {vs : List Value} {Ts' : List Ty}, OfTys cs ss fs vs →
-      O.have_types (.Program fns cs ss is eqm ft) (.Env [] []) vs (fs.map paramTy) = true →
+      HasNAs O (.Program fns cs ss is eqm ft) (fs.map paramTy) vs →
       tupTysOk D M (fs.map paramTy) Ts' = true →
       O.have_types (programWithR D Rf eqs extra fe) (.Env [] []) (lowerVs cd K vs) Ts' = true
   | _, _, [], .nil, _, _ => by (rw [(hTW.so hO).have_types] <;> try (first | twf | rfl)) <;> simp [lowerVs]
@@ -5420,14 +5420,16 @@ theorem lower_tups_typed (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is
   | _, _, [], .cons _ _, _, h => by simp [tupTysOk] at h
   | _, _, T' :: Ts', @OfTys.cons _ _ f T _ v _ hv hr, ht, h => by
     simp only [List.map_cons, paramTy, tupTysOk, Bool.and_eq_true, Bool.or_eq_true] at h
-    (rw [(hTW.so hO).have_types] at ht <;> try twf); (up_typing <;> try rfl)
-    simp only [List.map_cons, paramTy, Bool.and_eq_true] at ht
+    (up_typing <;> try rfl)
+    simp only [List.map_cons, paramTy, HasNAs] at ht
     simp only [lowerVs, Bool.and_eq_true]
     refine ⟨?_, lower_tups_typed hO hTW hTQ hM hRC hI hr ht.2 h.2⟩
     rcases h.1 with (h1 | h1) | ⟨h1a, h1b⟩
     · exact lower_typed hO hTW hTQ hM hRC hI (sizeOf v + 1) v (by omega)
         (sizeOf (env_types (Env.Env [] [])) + sizeOf T + 1) T T' (.Env [] []) (.Env [] [])
-        (by omega) ht.1
+        (by omega)
+        (hasNA_has (fun Ts hT => by subst hT; simp [fieldTyOk] at h1)
+          (by cases T <;> simp [fieldTyOk, isArrow] at h1 ⊢) ht.1)
         (by rw [show env_types (Env.Env [] []) = [] from rfl, resolve_nil hO]; exact h1)
     · exact lower_tup_typed hO hTW hTQ hM hRC hI hv ht.1 h1
     · cases T' <;> simp at h1b
@@ -7237,7 +7239,7 @@ private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L
     (hFb0 : freeBodies R r L0 = freeBodies R r L)
     (hg2 : ∀ x T y, R.vars.lookup x = some T → L.pre y = some x →
       ∃ v, lookup_var bs x = .Ok v ∧ ((OfTy R.ctors R.sorts T v ∧
-          O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
+          HasNA O R.program T v ∧ isFnTy T = false) ∨
         FunPlain O R T v) ∧
         queryVal cd R r L bs AW AWg WD sk y = if isFunTy T then L.fnVal x (cd v)
           else lowerQ cd (L.sig R).ctors L.τ L.τs (L.elemData R) L.μ T v)
@@ -7301,7 +7303,9 @@ private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L
           rw [hLrefs]
           exact lower_typed (fns := R.funs) (is := R.interps) (eqm := _) hO hTW hTQm hdm hRC hIL
             (sizeOf v + 1) v (by omega) (sizeOf (env_types (Env.Env [] [])) + sizeOf T' + 1)
-            T' p.2 (.Env [] []) (.Env [] []) (by omega) ht
+            T' p.2 (.Env [] []) (.Env [] []) (by omega)
+            (hasNA_has (fun Ts hTs => by subst hTs; simp [fieldTyOk] at hT)
+              (by cases T' <;> simp [fieldTyOk, isArrow] at hT ⊢) ht)
             (by rw [show env_types (Env.Env [] []) = [] from rfl, resolve_nil hO]; exact hT)
         · cases T' <;> simp [FunPlain] at hf <;> simp [fieldTyOk] at hT
       · simp only [hft, ↓reduceIte]
@@ -7349,7 +7353,9 @@ private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L
           refine sm_has_type hO hTW hTQm (fun a c hm => List.all_eq_true.mpr (hwr (a, c) hm)) hDH
             (E := (L.sig R).eqSorts) ?_
             (fun h => hP ▸ Inox.Lowered.vh_eq hO hC.ctorInj hC.eqKinds hC.eqSrc hC.noEq h)
-            (fun s hs => (elemData_spec hs).2.1) hT ho ht
+            (fun s hs => (elemData_spec hs).2.1) hT ho
+            (hasNA_has (fun Ts hTs => by subst hTs; simp [smKind] at hsk)
+              (by revert hsk; cases T' <;> simp [smKind, isArrow]) ht)
           intro s hs x hx htx
           exact lower_typed (fns := R.funs) (is := R.interps) (eqm := _) hO hTW hTQm hdm hRC hIL
             (sizeOf x + 1) x (by omega)
@@ -8665,10 +8671,10 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
   have hff := fieldFns_vars hO hTW hft R.vars vs (fun _ h => h) hvsT
   let cd := lamCode O R.program
   have hCB : CodesBeh O R.program cd := codesBeh_lamCode hO R.program
-  replace hvsT := closed_vars hO hTW hft R.vars vs (fun _ h => h) hvsT
+  replace hvsT := closed_vars hO hTW _ vs hvsT
   have hvsC := hvsT
   replace hvsT := funTyped_vars hO hTW hft R.vars vs (fun _ h => h) hvsT
-  have hvsI := typed_vars hO hTW hft R.vars vs (fun _ h => h) hvsT
+  have hvsI := typed_vars hO hTW hft (fun T hc => by simp [tyEnv, hc]) R.vars vs (fun _ h => h) hvsT
   have hvs := hvsI.imp fun {_ _} h => h.imp_left (And.imp_right And.right)
   -- the link that the check holds of: `L0`, or it with refinements of
   -- results of calls assumed, which differ in nothing else
@@ -9636,7 +9642,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     -- the values of the variables of the query are of their types in the program of Logos
     have hg2 : ∀ x T y, R.vars.lookup x = some T → L.pre y = some x →
         ∃ v, lookup_var bs x = .Ok v ∧ ((OfTy R.ctors R.sorts T v ∧
-          O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
+          HasNA O R.program T v ∧ isFnTy T = false) ∨
         FunPlain O R T v) ∧
           g y = if isFunTy T then L.fnVal x (cd v)
             else lowerQ cd (L.sig R).ctors L.τ L.τs (L.elemData R) L.μ T v := by
@@ -9876,8 +9882,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           simp only [hfun, ↓reduceIte, fnVal_typed hh hn] at hgv
           have hl := hl' z (List.mem_map.mpr ⟨y1, hy1, hy⟩)
           obtain ⟨v', hv1', hv2'⟩ := bind_lookup_typed
-            (Q := fun v T => (OfTy R.ctors R.sorts T v ∧
-              O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
+            (Q := fun v T => (OfTy R.ctors R.sorts (sigPlain T) v ∧
+              O.has_type R.program (Env.Env [] (tyEnv T (R.bindsOf vs))) v T = true ∧ isFnTy T = false) ∨
                 FunTypedE O R (tyEnv T (R.bindsOf vs)) T v)
             (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) vs bs (by rw [List.map_map]; exact hbs)
             (by simpa using hvsT) x (R.tyOf x (plainTy T'))
@@ -9938,8 +9944,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       simp only [hfun, ↓reduceIte, fnVal_code (L := L) (x := x) (by simp [hfE])] at hgv
       have hl := hl' z (List.mem_map.mpr ⟨y1, hy1, hy⟩)
       obtain ⟨v', hv1', hv2'⟩ := bind_lookup_typed
-        (Q := fun v T => (OfTy R.ctors R.sorts T v ∧
-          O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
+        (Q := fun v T => (OfTy R.ctors R.sorts (sigPlain T) v ∧
+          O.has_type R.program (Env.Env [] (tyEnv T (R.bindsOf vs))) v T = true ∧ isFnTy T = false) ∨
             FunTypedE O R (tyEnv T (R.bindsOf vs)) T v)
         (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) vs bs (by rw [List.map_map]; exact hbs)
         (by simpa using hvsT) x (R.tyOf x (plainTy T'))
@@ -10027,9 +10033,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         intro x T0 hx hc
         obtain ⟨v1, hv1, hvT⟩ := bind_lookup_typedF R.tyOf R.vars vs bs hbs hvsC x T0 hx
         refine ⟨v1, hv1, ?_⟩
-        rcases hvT with ⟨-, hT, -⟩ | ⟨hT, -⟩
-        · exact hT
-        · simpa [tyEnv, hc] using hT
+        rcases hvT with ⟨-, hT, -⟩ | ⟨hT, -⟩ <;> simpa [tyEnv, hc] using hT
       have hDr := dataOk_of_check hsrc'.1.1.1.1
       obtain ⟨bv, hbv, hlow⟩ := selPath_low hO hTW hDr hC.ctorInj hV 4 p T' b zp hpt hsp
       rw [hv1] at hbv
@@ -10772,9 +10776,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         intro x T0 hx hc
         obtain ⟨v1, hv1, hvT⟩ := bind_lookup_typedF R.tyOf R.vars vs bs hbs hvsC x T0 hx
         refine ⟨v1, hv1, ?_⟩
-        rcases hvT with ⟨-, hT, -⟩ | ⟨hT, -⟩
-        · exact hT
-        · simpa [tyEnv, hc] using hT
+        rcases hvT with ⟨-, hT, -⟩ | ⟨hT, -⟩ <;> simpa [tyEnv, hc] using hT
       have hHead1 : ∀ e, piGuardCall1 (piGuardHead R r L)
           (fun g s => piPathHead R L g s || piWitHead R L g s || piSigHead R L g s) e = true →
           ∃ N : Int, ∀ m, N ≤ m →
