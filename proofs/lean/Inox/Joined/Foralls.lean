@@ -2993,6 +2993,26 @@ theorem ctorOf_of {cs : List Constructor} {ss : List ADTSort} {c s : Id} {fs : L
     exact ⟨s0, tps, eq, hc, h⟩
   · cases hs
 
+/-- The constructor `c` of the program of Logos that variables of tuples of the input are lowered
+to constructions of (`Link.td`) has the fields `fs`, distinct, and its datatype no invariant. -/
+def tdCtorCheck (cs : List Constructor) (ss : List ADTSort) (c : Id) (fs : List Id) : Bool :=
+  match lookup_ctor cs c with
+  | .Ok (.Constructor c1 s ps) =>
+    c1 == c && noInv ss s && fieldNames ps == fs && decide fs.Nodup
+  | _ => false
+
+theorem tdCtorCheck_sound {cs : List Constructor} {ss : List ADTSort} {c : Id} {fs : List Id}
+    {fns : List FunDef} {is : List Interpretation} {eqm : FunctionEquality}
+    (h : tdCtorCheck cs ss c fs = true) :
+    ∃ ps, CtorOf c ps (.Program fns cs ss is eqm ft) ∧ fieldNames ps = fs ∧ fs.Nodup := by
+  unfold tdCtorCheck at h
+  split at h
+  · next c1 s ps hc =>
+    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+    obtain ⟨⟨⟨rfl, hs⟩, hf⟩, hn⟩ := h
+    exact ⟨ps, ctorOf_of hc hs, hf, hn⟩
+  · cases h
+
 /-- The uninterpreted functions that definitions call and the query calls, without type
 parameters, have the functions of no parameters `υ` gives, distinct, which give integers, which
 no equation defines and the lowering doesn't call otherwise, and the functions that `ψ` gives,
@@ -4395,14 +4415,16 @@ def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Lin
     Γt.all (fun (y, T) => match L.pre y with
       | some x =>
         (match R.vars.lookup x with
-          | some T' => primEq T' T || fieldTyOk L.μ T' T ||
-            (isFunTy T' && (T matches .IntegerType &&
-              (L.ψ.lookup x).all (fun g => (L.fnT.lookup g).isNone) || L.typedVar R r x T)) ||
-            (match wrapTy L.τ T', T with
-              | some c, .ADTType s [] => wrapOk D c s
-              | _, _ => false) ||
-            smTyOk D L.τ L.τs (L.elemData R) L.μ T' T || tupTyOk D L.μ T' T ||
-            convEq D L.μ T' T
+          | some T' => match L.td.lookup y with
+            | some (c, _) => L.tdOk R D c T' T
+            | none => primEq T' T || fieldTyOk L.μ T' T ||
+              (isFunTy T' && (T matches .IntegerType &&
+                (L.ψ.lookup x).all (fun g => (L.fnT.lookup g).isNone) || L.typedVar R r x T)) ||
+              (match wrapTy L.τ T', T with
+                | some c, .ADTType s [] => wrapOk D c s
+                | _, _ => false) ||
+              smTyOk D L.τ L.τs (L.elemData R) L.μ T' T || tupTyOk D L.μ T' T ||
+              convEq D L.μ T' T
           | none => false) &&
         (match Γ x with
           | some (e, _) => ctxVar e == some y
@@ -4447,7 +4469,10 @@ def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Lin
     L.wa.all (waCheck R r L) &&
     (heldOk R.funs R.sorts && typFnsCheck R r L) &&
     (decide ((L.wkeys R ++ L.gkeys R).map Prod.fst).Nodup &&
-      (L.gkeys R).all fun (y, T) => (T matches .IntegerType) && !Γt.any (·.1 == y))
+      (L.gkeys R).all (fun (y, T) => (T matches .IntegerType) && !Γt.any (·.1 == y)) &&
+      L.td.all fun (_, c, fs) => tdCtorCheck ((dataOf r).flatMap (ctorsOfDataR (L.refinements R)))
+        ((dataOf r).map fun d => .Sort d.name [] none none) c fs &&
+          (L.refinements R).all (·.1 != c))
 
 /-- `linkCheckWith` where each expression of the query comes from the input in one of the ways
 of `qArms`. -/
