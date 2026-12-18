@@ -135,17 +135,47 @@ partial def atomsS : Sexp → List String
   | .atom a => [a]
   | .expr es => es.flatMap atomsS
 
-/-- The type `T` with the variables of its refinements named by their depth, `_r0`, `_r1`, …:
-two types that are the same up to these names are then the same. -/
-partial def alphaType (n : Nat) : Sexp → Sexp
+/-- The type `T` with the variables of its refinements and of its named components named in the
+order they come, `_r!0`, `_r!1`, … from `_r!{n}`, and the next number: two types that are the same
+up to these names are then the same. The name of a component of a tuple or of a parameter of a
+function sort is in scope in the components and the sorts after it, which may depend on it. -/
+partial def alphaTypeGo (n : Nat) : Sexp → Sexp × Nat
   | .expr [.atom "!", B, .atom ":var", .atom y, .atom ":restrict", p] =>
-    let v := s!"_r{n}"
-    .expr [.atom "!", alphaType (n + 1) B, .atom ":var", .atom v, .atom ":restrict",
-      substAtom y (.atom v) p]
+    let v := s!"_r!{n}"
+    let (B', m) := alphaTypeGo (n + 1) B
+    (.expr [.atom "!", B', .atom ":var", .atom v, .atom ":restrict", substAtom y (.atom v) p], m)
   | .expr [.atom "!", B, .atom ":var", .atom _] =>
-    .expr [.atom "!", alphaType (n + 1) B, .atom ":var", .atom s!"_r{n}"]
-  | .expr es => .expr (es.map (alphaType n))
-  | a => a
+    let (B', m) := alphaTypeGo (n + 1) B
+    (.expr [.atom "!", B', .atom ":var", .atom s!"_r!{n}"], m)
+  | .expr (.atom h :: es) =>
+    let dep := h == "Tuple" || h == "->"
+    let rec go (n : Nat) : List Sexp → List Sexp × Nat
+      | [] => ([], n)
+      | e :: rest =>
+        let rest := match e with
+          | .expr (.atom "!" :: _ :: .atom ":var" :: .atom y :: _) =>
+            if dep then rest.map (substAtom y (.atom s!"_r!{n}")) else rest
+          | _ => rest
+        let (e', m) := alphaTypeGo n e
+        let (rest', k) := go m rest
+        (e' :: rest', k)
+    let (es', m) := go n es
+    (.expr (.atom h :: es'), m)
+  | .expr es =>
+    let rec go' (n : Nat) : List Sexp → List Sexp × Nat
+      | [] => ([], n)
+      | e :: rest =>
+        let (e', m) := alphaTypeGo n e
+        let (rest', k) := go' m rest
+        (e' :: rest', k)
+    let (es', m) := go' n es
+    (.expr es', m)
+  | a => (a, n)
+
+/-- The type `T` with the variables of its refinements and of its named components named in the
+order they come, `_r!0`, `_r!1`, … (`alphaTypeGo`): two types that are the same up to these names
+are then the same. -/
+def alphaType (n : Nat) (T : Sexp) : Sexp := (alphaTypeGo n T).1
 
 /-- A type of datatype, `(S T1 … Tn)`, whose type arguments are refined somewhere, such as
 `(List (! Int :var y :restrict (> y 0)))`: the typing of its values isn't a predicate of
