@@ -227,7 +227,7 @@ theorem tr_hv (T : Ty) : ∀ s, HVr O P (TR O P T) n s := fun s =>
   rr_value_eq_s hO structural_tr (fun i f c tps xs d tps2 ys a' b' hf ha hb v hv => by
     obtain ⟨s0, tps0, hT, hs, rfl⟩ := tr_adt_sortEq ha hf
     rw [tr_eq_sortEqU hb hT hs]
-    exact ⟨n, fun m hm => (call_mono_all hO hm _ _ _ _).ok hv⟩) s T
+    exact ⟨n, fun m hm => (value_eq_mono_all hO hm _ _).ok hv⟩) s T
 
 theorem tr_hc (T : Ty) : ∀ a b, TR O P T a b → has_closure a = has_closure b :=
   fun _ _ h => tr_has_closure h
