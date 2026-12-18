@@ -163,4 +163,35 @@ theorem chainCodeT_cstep {Ts : List Ty} {U : Ty} {a b : Value}
   have := chainCodeT_eq (O := O) (P := P) (Gen.step h)
   exact this
 
+/-- Codes by classes at erased types: of the values of one code, at types of one erasure, of one
+class there; and taken at the erasure of their type, of one code on the steps of a class at an
+erased function type. -/
+def ClassCd (O : Oracle) (P : Program) (cd : Ty → Value → Int) : Prop :=
+  ClassCodes O P cd ∧ ∃ c : Ty → Value → Int, cd = (fun T => c (erase T)) ∧
+    ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
+      CStep O P (.FunctionType Ts U) a b → c (.FunctionType Ts U) a = c (.FunctionType Ts U) b
+
+/-- The codes by classes are `ClassCd`. -/
+theorem classCd_chain : ClassCd O P (fun T => chainCodeT O P (erase T)) :=
+  ⟨classCodes_chain, _, rfl, fun _ _ _ _ hT h => chainCodeT_cstep hT h⟩
+
+/-- `lowerIn_csame` for `ClassCd`. -/
+theorem lowerIn_csame_cd {cd : Ty → Value → Int} (hC : ClassCd O P cd) {K : Id → Option Id}
+    {τ : List (Id × Id)} {U : Ty} {a b : Value} (h : CSame O P (erase U) a b) (hN : NoColl b) :
+    lowerIn (pCs P) (pSs P) cd K τ U a = lowerIn (pCs P) (pSs P) cd K τ U b := by
+  obtain ⟨-, c, rfl, hF⟩ := hC
+  exact lowerIn_csame hF h hN
+
+/-- With `ClassCd`, values of one class at an erased function type have one code there. -/
+theorem cd_cstep {cd : Ty → Value → Int} (hC : ClassCd O P cd) {Ts : List Ty} {U : Ty}
+    {a b : Value} (h : CSame O P (erase (.FunctionType Ts U)) a b) :
+    cd (.FunctionType Ts U) a = cd (.FunctionType Ts U) b := by
+  obtain ⟨-, c, rfl, hF⟩ := hC
+  have hE : erase (erase (.FunctionType Ts U)) = erase (.FunctionType Ts U) := erase_erase _
+  simp only [erase] at hE h ⊢
+  induction h with
+  | step h => exact hF _ _ _ _ hE h
+  | symm _ ih => exact ih.symm
+  | trans _ _ ih1 ih2 => exact ih1.trans ih2
+
 end Inox.Joined
