@@ -652,6 +652,20 @@ theorem type_of_pair_all : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ f rho ps c1
                   pair_params_length ‹pair_params _ _ _ = some _›])
                 (CRel.mono hc fun q hq => List.mem_append_right _ hq))])
 
+include hO in
+/-- The type of an expression reads only the types of its free variables. -/
+theorem type_of_ctx_congr (e : Expr) (c1 c2 : List Param)
+    (h : ∀ x, occurs_free x e = true → ctx_type c1 x = ctx_type c2 x) :
+    type_of P gt sub c1 e = type_of P gt sub c2 e := by
+  obtain ⟨ps, hps, hd⟩ := refl_expr Diag.nil e
+  refine type_of_pair_all hO P gt sub _ e (Nat.lt_succ_self _) e [] ps c1 c2 hps ?_
+  intro x y qs hq hm
+  simp only [pair_var] at hq
+  cases hq
+  have hm' := hm _ List.mem_cons_self
+  obtain rfl := hd x y hm'
+  exact h x (fr_expr hps hm').1
+
 end
 
 /-! ## The captured values that a term reads -/

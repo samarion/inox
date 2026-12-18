@@ -1770,6 +1770,14 @@ functions, with its free variables among its parameters and the integer variable
 captures (`Link.la`), applied through a function `h` of `fnT` of as many arguments, of a type
 whose parameters are those of the lambda and whose result is the type of its body of integer and
 Boolean operations (`ibTy`). -/
+/-- The body of a lambda checks, as `semantics.md` checks the bodies of closures (`type-of`,
+without instances of functions), at the result type without refinements, where its parameters
+have their types and the variables that it captures the types of `Γ`: then its closures are
+admissible (`admissible_int_lam`). -/
+def lamTyped (P : Program) (Γ : List (Id × Ty)) (ps : List Param) (b : Expr) (U : Ty) : Bool :=
+  type_of P [] [] (append_params (zip_params (param_ids ps) (param_types ps))
+    (Γ.map fun p => .Param p.1 p.2)) b == some (erase U)
+
 def lamCheck (R : InputRead) (L : Link) : Id × List Param × Expr × Id → Bool
   | (c, ps, b, h) =>
     (param_types ps).all intOrBool &&
@@ -1784,7 +1792,8 @@ def lamCheck (R : InputRead) (L : Link) : Id × List Param × Expr × Id → Boo
       (!R.extEq || Ts.all intOrBool && intOrBool U) &&
       match ibTy (ibCtx (param_ids ps) Ts ++
           ((L.la.lookup c).getD []).map fun p => (p.1, .IntegerType)) b with
-      | some T => tyEq 100 T (baseTy U)
+      | some T => tyEq 100 T (baseTy U) &&
+        lamTyped R.program (((L.la.lookup c).getD []).map fun p => (p.1, .IntegerType)) ps b U
       | none => false
     | _ => false
 
@@ -2056,7 +2065,7 @@ def lcCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × List Param × Exp
         fcOk (ibCtx (param_ids ps) Ts ++ L.laCtx R as) b ||
         tcOkB R.funs R.funSigs R.ctors R.sorts (L.laCtx R as) ps b) &&
       match ibTy (ibCtx (param_ids ps) Ts ++ L.laCtx R as) b with
-      | some T => tyEq 100 T (baseTy U)
+      | some T => tyEq 100 T (baseTy U) && lamTyped R.program (L.laCtx R as) ps b U
       | none => false
     | _ => false
 
@@ -2079,7 +2088,8 @@ theorem lcCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
         b = some (baseTy U) ∧
       (R.extEq = true → ((∀ p ∈ (L.la.lookup c).getD [], L.ψ.lookup p.1 = none) ∨
         fcOk (ibCtx (param_ids ps) Ts ++ L.laCtx R ((L.la.lookup c).getD [])) b = true) ∨
-        tcOkB R.funs R.funSigs R.ctors R.sorts (L.laCtx R ((L.la.lookup c).getD [])) ps b = true) := by
+        tcOkB R.funs R.funSigs R.ctors R.sorts (L.laCtx R ((L.la.lookup c).getD [])) ps b = true) ∧
+      lamTyped R.program (L.laCtx R ((L.la.lookup c).getD [])) ps b U = true := by
   simp only [lcCheck, Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq,
     Option.isNone_iff_eq_none, decide_eq_true_eq] at hc
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hv, h0⟩, h00⟩, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, hlm⟩, hfp⟩, h8⟩, h9⟩,
@@ -2097,8 +2107,10 @@ theorem lcCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
       obtain ⟨⟨⟨hpe, hexc⟩, hS⟩, hib⟩ := hty
       split at hib
       · next T0 hT0 =>
+        rw [Bool.and_eq_true] at hib
+        obtain ⟨hib, htyp⟩ := hib
         cases tyEq_eq _ _ _ hib
-        refine ⟨Ts, U, hT, hpe, hexc, hT0, fun hx => ?_⟩
+        refine ⟨Ts, U, hT, hpe, hexc, hT0, fun hx => ?_, htyp⟩
         simp only [hx, Bool.not_true, Bool.false_or, Bool.or_eq_true, List.all_eq_true,
           Option.isNone_iff_eq_none] at hS
         exact hS
@@ -8559,6 +8571,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           obtain ⟨⟨hpe, hexc⟩, hib⟩ := hty
           split at hib
           · next T0 hT0 =>
+            rw [Bool.and_eq_true] at hib
+            obtain ⟨hib, htyp⟩ := hib
             cases tyEq_eq _ _ _ hib
             refine ⟨.fn ⟨_, hT, funPlain_lam hO (by
                   rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe) (Γ := [])
@@ -8583,6 +8597,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           obtain ⟨⟨hpe, hexc⟩, hib⟩ := hty
           split at hib
           · next T0 hT0 =>
+            rw [Bool.and_eq_true] at hib
+            obtain ⟨hib, htyp⟩ := hib
             cases tyEq_eq _ _ _ hib
             -- the captured variables are integers
             have hIB : IBEnv (as.map fun p => (p.1, .IntegerType)) vs := by
@@ -9517,6 +9533,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             obtain ⟨⟨hpe, hexc⟩, hib'⟩ := hty
             split at hib'
             · next T0 hT0 =>
+              rw [Bool.and_eq_true] at hib'
+              obtain ⟨hib', htyp⟩ := hib'
               cases tyEq_eq _ _ _ hib'
               have hext' : R.extEq = true := by simpa [IsExt, InputRead.program] using hE
               have hexc' := hexc
@@ -9797,6 +9815,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             obtain ⟨⟨hpe, hexc⟩, hib⟩ := hty
             split at hib
             · next T0 hT0 =>
+              rw [Bool.and_eq_true] at hib
+              obtain ⟨hib, htyp⟩ := hib
               cases tyEq_eq _ _ _ hib
               -- the witnesses that the closures capture have their values in the query
               have hgv : ∀ q ∈ as, lookup_var (bs' ++ gb) q.2 = .Ok (awVal cd R L (AW ++ AWg) q.2) :=
