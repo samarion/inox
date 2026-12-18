@@ -163,6 +163,20 @@ theorem classCodes_csame {cd : Ty → Value → Int} (hC : ClassCodes O P cd) {T
   · subst h; exact .step ⟨hw, hw, hw, hw⟩
   · exact hT ▸ h
 
+/-- Two values whose codes are the code of `v` made at `T`: of one class at the erasure of `T`,
+the first related to itself there. -/
+theorem classCodes_join {cd : Ty → Value → Int} (hC : ClassCodes O P cd) {T Tu Tw : Ty}
+    {u w v : Value} (hu : cd Tu u = cd T v) (hw : cd Tw w = cd T v)
+    (hself : TR O P (erase T) u u) : CSame O P (erase T) u w := by
+  obtain ⟨e1, h1⟩ := hC hu
+  obtain ⟨e2, h2⟩ := hC hw
+  rw [e1] at h1; rw [e2] at h2
+  rcases h1 with rfl | h1 <;> rcases h2 with rfl | h2
+  · exact .step ⟨hself, hself, hself, hself⟩
+  · exact .symm h2
+  · exact h1
+  · exact .trans h1 (.symm h2)
+
 /-! ## Values of type-checked closures
 
 Admissible solutions give function values that are closures of type-checked bodies (`tcE`),
