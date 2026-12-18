@@ -850,12 +850,9 @@ theorem fnTyGraph_cg {L : Link} {R : InputRead} {T : Ty} {h : Id}
     · cases hq
 
 /-- The types of parameters and of the result of a type of function values that `wg` applies:
-parameters of `argFnOk` and a result of `resTyOk` that is no function value. -/
+parameters of `argFnOk` and a result of `resTyOk`. -/
 def wgOk (R : InputRead) (Ts : List Ty) (U : Ty) : Bool :=
-  Ts.all (argFnOk R.ctors R.sorts) && resTyOk U &&
-    match U with
-    | .FunctionType _ _ => false
-    | _ => true
+  Ts.all (argFnOk R.ctors R.sorts) && resTyOk U
 
 /-- The functions of `wa` at the types without refinements of the function values that they
 apply (`fnTyGraph`): a witness of a parameter of a quantifier of a type of these is the code of a
@@ -870,12 +867,12 @@ def Link.wg (L : Link) (R : InputRead) : List (Ty × Id) :=
 
 /-- The function that `wg` gives the function values of a type is a function of `wa` that
 applies function values of a type with the same erasure, of parameters of `argFnOk` and of a
-result of `resTyOk` that is no function value. -/
+result of `resTyOk`. -/
 theorem fnTyGraph_wg {L : Link} {R : InputRead} {T : Ty} {h : Id}
     (hf : fnTyGraph (L.wg R) T = some h) :
     ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧ erase (.FunctionType Ts U) = erase T ∧
       (∀ A ∈ Ts, argFnOk R.ctors R.sorts A = true) ∧ resTyOk U = true ∧
-      (∀ As W, U ≠ .FunctionType As W) ∧ ∃ T0, (h, T0) ∈ L.wa := by
+      ∃ T0, (h, T0) ∈ L.wa := by
   unfold fnTyGraph at hf
   obtain ⟨⟨T0, h0⟩, hp, rfl⟩ := Option.map_eq_some_iff.mp hf
   have hm := List.mem_of_find?_eq_some hp
@@ -888,9 +885,8 @@ theorem fnTyGraph_wg {L : Link} {R : InputRead} {T : Ty} {h : Id}
     · simp only [hc, ite_true, Option.some.injEq, Prod.mk.injEq] at hq
       obtain ⟨rfl, rfl⟩ := hq
       simp only [wgOk, Bool.and_eq_true, List.all_eq_true] at hc
-      obtain ⟨⟨hTs, hU⟩, hF⟩ := hc
-      refine ⟨Ts, U, hT, he, hTs, hU, ?_, T1, hg⟩
-      rintro As W rfl; simp at hF
+      obtain ⟨hTs, hU⟩ := hc
+      exact ⟨Ts, U, hT, he, hTs, hU, T1, hg⟩
     · simp [hc] at hq
   · cases hq
 

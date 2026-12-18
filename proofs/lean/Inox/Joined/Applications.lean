@@ -7487,7 +7487,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     intro U g hk vars v ht
     obtain ⟨hs, -, g', hg', hf⟩ := witFnKind_shape hk
     cases hg'
-    obtain ⟨Ts, W, happ, he, hTs, hW, -, -⟩ := fnTyGraph_wg hf
+    obtain ⟨Ts, W, happ, he, hTs, hW, -⟩ := fnTyGraph_wg hf
     exact ⟨_, happ, funPlain_of_has_type hO hTW hs he hTs hW ht⟩
   -- the typing functions of the link
   have htyp' := htyp
