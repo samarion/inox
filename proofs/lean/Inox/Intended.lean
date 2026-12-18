@@ -6,10 +6,11 @@ import Inox.Founded
 # The oracle of the semantics
 
 The theorems about certificates hold of any oracle that answers as the semantics defines
-(`Oracle.Sound`), alike on equivalent values (`Oracle.Respects`), and `true` only to well-founded
+(`Oracle.Sound`), alike on equivalent values (`Oracle.Respects`), and `true` only to determined
 questions (`Oracle.TypingWF`). This module builds the oracle that the semantics means,
-`Oracle.intended`, and proves that it has the three (`Oracle.intended_sound`,
-`Oracle.intended_respects`, `Oracle.intended_typingWF`), so that they are not hypotheses.
+`Oracle.intended`, and `IntendedClass.lean` proves that it has the three
+(`Oracle.intended_sound`, `Oracle.intended_respects`, `Oracle.intended_typingWF`), so that they
+are not hypotheses.
 
 The functions of the oracle that aren't questions are the equality of values, the lookups in
 sets, bags and maps that it makes, and the resolution of type parameters. The semantics doesn't
@@ -20,7 +21,7 @@ large), with the custom equalities called through oracles of smaller fuels (`Int
 What makes this the oracle that the semantics defines (`Oracle.base_soundRest`) is that
 evaluation at a fuel reads the oracle only at the fuels up to it (`eval_agree`), and a call
 evaluates below its fuel. Its answers to the questions are those that their definitions determine
-(`Oracle.detAnswer`), as `Founded.lean` has it.
+with answers that answer equivalent questions alike (`Oracle.detCAnswer`).
 
 It answers alike on equivalent values by induction on the fuel (`Oracle.base_respects`): a
 custom equality at a fuel evaluates below it, where an oracle that agrees with it answers alike,
@@ -134,16 +135,16 @@ section
 variable {O O' : Oracle} {P : Program} {n : Int}
 
 /-- Calling a function reads the oracle at the fuels below that of the call. -/
-theorem call_agree (hpred : 0 < n → ∀ env e, eval O P (n - 1) env e = eval O' P (n - 1) env e)
+theorem call_agree (hpred : 0 < n → ∀ env e, eval O P false (n - 1) env e = eval O' P false (n - 1) env e)
     (f : Id) (tps : List Ty) (tenv : List TypeBinding) (vs : List Value) :
-    call O P n f tps tenv vs = call O' P n f tps tenv vs := by
+    call O P false n f tps tenv vs = call O' P false n f tps tenv vs := by
   rw [call, call]
   split
   · rfl
   · next hn => simp only [hpred (by omega)]
 
-theorem apply_agree (hpred : 0 < n → ∀ env e, eval O P (n - 1) env e = eval O' P (n - 1) env e)
-    (f : Value) (vs : List Value) : apply O P n f vs = apply O' P n f vs := by
+theorem apply_agree (hpred : 0 < n → ∀ env e, eval O P false (n - 1) env e = eval O' P false (n - 1) env e)
+    (f : Value) (vs : List Value) : apply O P false n f vs = apply O' P false n f vs := by
   rw [apply.eq_def, apply.eq_def]
   split
   · split
@@ -152,56 +153,56 @@ theorem apply_agree (hpred : 0 < n → ∀ env e, eval O P (n - 1) env e = eval 
   · rfl
 
 theorem construct_agree (h : O.AgreeTo O' n)
-    (hpred : 0 < n → ∀ env e, eval O P (n - 1) env e = eval O' P (n - 1) env e)
+    (hpred : 0 < n → ∀ env e, eval O P false (n - 1) env e = eval O' P false (n - 1) env e)
     (env : Env) (c : Id) (tps : List Ty) (vs : List Value) :
-    construct O P n env c tps vs = construct O' P n env c tps vs := by
+    construct O P false n env c tps vs = construct O' P false n env c tps vs := by
   rw [construct, construct]
   simp only [h.resolve_all, call_agree hpred]
 
 
-theorem eval_list_agree : ∀ (es : List Expr), (∀ e ∈ es, ∀ env, eval O P n env e = eval O' P n env e) →
-    ∀ env, eval_list O P n env es = eval_list O' P n env es
+theorem eval_list_agree : ∀ (es : List Expr), (∀ e ∈ es, ∀ env, eval O P false n env e = eval O' P false n env e) →
+    ∀ env, eval_list O P false n env es = eval_list O' P false n env es
   | [], _, env => by rw [eval_list, eval_list]
   | e :: es, H, env => by
     rw [eval_list, eval_list, H e (by simp) env,
       eval_list_agree es (fun a ha => H a (List.mem_cons_of_mem _ ha)) env]
 
-theorem eval_bool_agree {e : Expr} (H : ∀ env, eval O P n env e = eval O' P n env e) (env : Env) :
-    eval_bool O P n env e = eval_bool O' P n env e := by rw [eval_bool, eval_bool, H]
+theorem eval_bool_agree {e : Expr} (H : ∀ env, eval O P false n env e = eval O' P false n env e) (env : Env) :
+    eval_bool O P false n env e = eval_bool O' P false n env e := by rw [eval_bool, eval_bool, H]
 
-theorem eval_int_agree {e : Expr} (H : ∀ env, eval O P n env e = eval O' P n env e) (env : Env) :
-    eval_int O P n env e = eval_int O' P n env e := by rw [eval_int, eval_int, H]
+theorem eval_int_agree {e : Expr} (H : ∀ env, eval O P false n env e = eval O' P false n env e) (env : Env) :
+    eval_int O P false n env e = eval_int O' P false n env e := by rw [eval_int, eval_int, H]
 
-theorem eval_rm_agree {e : Expr} (H : ∀ env, eval O P n env e = eval O' P n env e) (env : Env) :
-    eval_rm O P n env e = eval_rm O' P n env e := by rw [eval_rm, eval_rm, H]
+theorem eval_rm_agree {e : Expr} (H : ∀ env, eval O P false n env e = eval O' P false n env e) (env : Env) :
+    eval_rm O P false n env e = eval_rm O' P false n env e := by rw [eval_rm, eval_rm, H]
 
-theorem eval_string_agree {e : Expr} (H : ∀ env, eval O P n env e = eval O' P n env e) (env : Env) :
-    eval_string O P n env e = eval_string O' P n env e := by rw [eval_string, eval_string, H]
+theorem eval_string_agree {e : Expr} (H : ∀ env, eval O P false n env e = eval O' P false n env e) (env : Env) :
+    eval_string O P false n env e = eval_string O' P false n env e := by rw [eval_string, eval_string, H]
 
-theorem eval_set_agree {e : Expr} (H : ∀ env, eval O P n env e = eval O' P n env e) (env : Env) :
-    eval_set O P n env e = eval_set O' P n env e := by rw [eval_set, eval_set, H]
+theorem eval_set_agree {e : Expr} (H : ∀ env, eval O P false n env e = eval O' P false n env e) (env : Env) :
+    eval_set O P false n env e = eval_set O' P false n env e := by rw [eval_set, eval_set, H]
 
-theorem eval_bag_agree {e : Expr} (H : ∀ env, eval O P n env e = eval O' P n env e) (env : Env) :
-    eval_bag O P n env e = eval_bag O' P n env e := by rw [eval_bag, eval_bag, H]
+theorem eval_bag_agree {e : Expr} (H : ∀ env, eval O P false n env e = eval O' P false n env e) (env : Env) :
+    eval_bag O P false n env e = eval_bag O' P false n env e := by rw [eval_bag, eval_bag, H]
 
-theorem eval_and_agree : ∀ (es : List Expr), (∀ e ∈ es, ∀ env, eval O P n env e = eval O' P n env e) →
-    ∀ env, eval_and O P n env es = eval_and O' P n env es
+theorem eval_and_agree : ∀ (es : List Expr), (∀ e ∈ es, ∀ env, eval O P false n env e = eval O' P false n env e) →
+    ∀ env, eval_and O P false n env es = eval_and O' P false n env es
   | [], _, env => by rw [eval_and, eval_and]
   | e :: es, H, env => by
     rw [eval_and, eval_and, eval_bool_agree (H e (by simp)) env,
       eval_and_agree es (fun a ha => H a (List.mem_cons_of_mem _ ha)) env]
 
-theorem eval_or_agree : ∀ (es : List Expr), (∀ e ∈ es, ∀ env, eval O P n env e = eval O' P n env e) →
-    ∀ env, eval_or O P n env es = eval_or O' P n env es
+theorem eval_or_agree : ∀ (es : List Expr), (∀ e ∈ es, ∀ env, eval O P false n env e = eval O' P false n env e) →
+    ∀ env, eval_or O P false n env es = eval_or O' P false n env es
   | [], _, env => by rw [eval_or, eval_or]
   | e :: es, H, env => by
     rw [eval_or, eval_or, eval_bool_agree (H e (by simp)) env,
       eval_or_agree es (fun a ha => H a (List.mem_cons_of_mem _ ha)) env]
 
 theorem eval_bag_entries_agree (h : O.AgreeTo O' n) : ∀ (es : List ExprPair),
-    (∀ k c, ExprPair.ExprPair k c ∈ es → (∀ env, eval O P n env k = eval O' P n env k) ∧
-      (∀ env, eval O P n env c = eval O' P n env c)) →
-    ∀ env acc, eval_bag_entries O P n env acc es = eval_bag_entries O' P n env acc es
+    (∀ k c, ExprPair.ExprPair k c ∈ es → (∀ env, eval O P false n env k = eval O' P false n env k) ∧
+      (∀ env, eval O P false n env c = eval O' P false n env c)) →
+    ∀ env acc, eval_bag_entries O P false n env acc es = eval_bag_entries O' P false n env acc es
   | [], _, env, acc => by rw [eval_bag_entries, eval_bag_entries]
   | .ExprPair k c :: es, H, env, acc => by
     have hk := H k c (by simp)
@@ -210,9 +211,9 @@ theorem eval_bag_entries_agree (h : O.AgreeTo O' n) : ∀ (es : List ExprPair),
       eval_bag_entries_agree h es (fun a b hab => H a b (List.mem_cons_of_mem _ hab))]
 
 theorem eval_map_entries_agree (h : O.AgreeTo O' n) : ∀ (es : List ExprPair),
-    (∀ k c, ExprPair.ExprPair k c ∈ es → (∀ env, eval O P n env k = eval O' P n env k) ∧
-      (∀ env, eval O P n env c = eval O' P n env c)) →
-    ∀ env acc, eval_map_entries O P n env acc es = eval_map_entries O' P n env acc es
+    (∀ k c, ExprPair.ExprPair k c ∈ es → (∀ env, eval O P false n env k = eval O' P false n env k) ∧
+      (∀ env, eval O P false n env c = eval O' P false n env c)) →
+    ∀ env acc, eval_map_entries O P false n env acc es = eval_map_entries O' P false n env acc es
   | [], _, env, acc => by rw [eval_map_entries, eval_map_entries]
   | .ExprPair k c :: es, H, env, acc => by
     have hk := H k c (by simp)
@@ -223,9 +224,9 @@ theorem eval_map_entries_agree (h : O.AgreeTo O' n) : ∀ (es : List ExprPair),
 /-- One step of the induction on the fuel: evaluation at fuel `n` agrees where the oracles agree
 up to `n` and evaluation agrees below `n`. -/
 theorem eval_agree_step (h : O.AgreeTo O' n)
-    (hpred : 0 < n → ∀ env e, eval O P (n - 1) env e = eval O' P (n - 1) env e) :
-    ∀ e env, eval O P n env e = eval O' P n env e := by
-  suffices H : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, eval O P n env e = eval O' P n env e from
+    (hpred : 0 < n → ∀ env e, eval O P false (n - 1) env e = eval O' P false (n - 1) env e) :
+    ∀ e env, eval O P false n env e = eval O' P false n env e := by
+  suffices H : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, eval O P false n env e = eval O' P false n env e from
     fun e => H _ e (Nat.lt_succ_self _)
   intro s
   induction s with
@@ -233,70 +234,70 @@ theorem eval_agree_step (h : O.AgreeTo O' n)
   | succ s ih =>
     intro e hs env
     have hL : ∀ es : List Expr, sizeOf es < s → ∀ env,
-        eval_list O P n env es = eval_list O' P n env es := fun es hes =>
+        eval_list O P false n env es = eval_list O' P false n env es := fun es hes =>
       eval_list_agree es fun e he => ih e (by have := List.sizeOf_lt_of_mem he; omega)
     have hA : ∀ es : List Expr, sizeOf es < s → ∀ env,
-        eval_and O P n env es = eval_and O' P n env es := fun es hes =>
+        eval_and O P false n env es = eval_and O' P false n env es := fun es hes =>
       eval_and_agree es fun e he => ih e (by have := List.sizeOf_lt_of_mem he; omega)
     have hO : ∀ es : List Expr, sizeOf es < s → ∀ env,
-        eval_or O P n env es = eval_or O' P n env es := fun es hes =>
+        eval_or O P false n env es = eval_or O' P false n env es := fun es hes =>
       eval_or_agree es fun e he => ih e (by have := List.sizeOf_lt_of_mem he; omega)
     have hpair : ∀ es : List ExprPair, sizeOf es < s → ∀ k c, ExprPair.ExprPair k c ∈ es →
-        (∀ env, eval O P n env k = eval O' P n env k) ∧
-          (∀ env, eval O P n env c = eval O' P n env c) := fun es hes k c hm => by
+        (∀ env, eval O P false n env k = eval O' P false n env k) ∧
+          (∀ env, eval O P false n env c = eval O' P false n env c) := fun es hes k c hm => by
       have := List.sizeOf_lt_of_mem hm
       simp only [ExprPair.ExprPair.sizeOf_spec] at this
       exact ⟨ih k (by omega), ih c (by omega)⟩
     have hBE : ∀ es : List ExprPair, sizeOf es < s → ∀ env acc,
-        eval_bag_entries O P n env acc es = eval_bag_entries O' P n env acc es := fun es hes =>
+        eval_bag_entries O P false n env acc es = eval_bag_entries O' P false n env acc es := fun es hes =>
       eval_bag_entries_agree h es (hpair es hes)
     have hME : ∀ es : List ExprPair, sizeOf es < s → ∀ env acc,
-        eval_map_entries O P n env acc es = eval_map_entries O' P n env acc es := fun es hes =>
+        eval_map_entries O P false n env acc es = eval_map_entries O' P false n env acc es := fun es hes =>
       eval_map_entries_agree h es (hpair es hes)
-    have hb : ∀ e : Expr, sizeOf e < s → ∀ env, eval_bool O P n env e = eval_bool O' P n env e :=
+    have hb : ∀ e : Expr, sizeOf e < s → ∀ env, eval_bool O P false n env e = eval_bool O' P false n env e :=
       fun e he => eval_bool_agree (ih e he)
-    have hi : ∀ e : Expr, sizeOf e < s → ∀ env, eval_int O P n env e = eval_int O' P n env e :=
+    have hi : ∀ e : Expr, sizeOf e < s → ∀ env, eval_int O P false n env e = eval_int O' P false n env e :=
       fun e he => eval_int_agree (ih e he)
-    have hr : ∀ e : Expr, sizeOf e < s → ∀ env, eval_rm O P n env e = eval_rm O' P n env e :=
+    have hr : ∀ e : Expr, sizeOf e < s → ∀ env, eval_rm O P false n env e = eval_rm O' P false n env e :=
       fun e he => eval_rm_agree (ih e he)
     have hst : ∀ e : Expr, sizeOf e < s → ∀ env,
-        eval_string O P n env e = eval_string O' P n env e :=
+        eval_string O P false n env e = eval_string O' P false n env e :=
       fun e he => eval_string_agree (ih e he)
-    have hse : ∀ e : Expr, sizeOf e < s → ∀ env, eval_set O P n env e = eval_set O' P n env e :=
+    have hse : ∀ e : Expr, sizeOf e < s → ∀ env, eval_set O P false n env e = eval_set O' P false n env e :=
       fun e he => eval_set_agree (ih e he)
-    have hbg : ∀ e : Expr, sizeOf e < s → ∀ env, eval_bag O P n env e = eval_bag O' P n env e :=
+    have hbg : ∀ e : Expr, sizeOf e < s → ∀ env, eval_bag O P false n env e = eval_bag O' P false n env e :=
       fun e he => eval_bag_agree (ih e he)
-    have he : ∀ e : Expr, sizeOf e < s → ∀ env, eval O P n env e = eval O' P n env e := ih
+    have he : ∀ e : Expr, sizeOf e < s → ∀ env, eval O P false n env e = eval O' P false n env e := ih
     cases e <;> simp at hs <;> rw [eval, eval] <;>
       simp (disch := omega) only [he, hL, hA, hO, hBE, hME, hb, hi, hr, hst, hse, hbg,
         h.resolve, h.resolve_all, h.ve, h.sc, h.sb, h.bg, h.mg, h.set_insert_eq,
         h.set_insert_all_eq, h.set_filter_eq, h.bag_set_eq, h.bag_merge_eq,
         h.bag_add_all_eq, h.map_put_eq, h.map_without_eq, h.map_take_eq,
-        call_agree hpred, apply_agree hpred, construct_agree h hpred]
+        call_agree hpred, apply_agree hpred, construct_agree h hpred, Bool.false_eq_true, dite_false]
     -- an uninterpreted call evaluates the body of its interpretation below the fuel
     split <;> first | rfl | (split; rfl; simp only [hpred (by omega)])
 
 end
 
 theorem eval_agree_k {O O' : Oracle} {P : Program} : ∀ (k : Nat) (n : Int), n.toNat ≤ k →
-    O.AgreeTo O' n → ∀ env e, eval O P n env e = eval O' P n env e
+    O.AgreeTo O' n → ∀ env e, eval O P false n env e = eval O' P false n env e
   | 0, _, hk, h => fun env e => eval_agree_step h (fun hn => absurd hk (by omega)) e env
   | k + 1, n, hk, h => fun env e => eval_agree_step h (fun _ =>
     eval_agree_k k (n - 1) (by omega) (h.mono (by omega))) e env
 
 /-- Evaluation at fuel `n` reads the oracle only at the fuels up to `n`. -/
 theorem eval_agree {O O' : Oracle} {P : Program} {n : Int} (h : O.AgreeTo O' n) (env : Env)
-    (e : Expr) : eval O P n env e = eval O' P n env e :=
+    (e : Expr) : eval O P false n env e = eval O' P false n env e :=
   eval_agree_k _ n (Nat.le_refl _) h env e
 
 /-- A call at fuel `n` reads the oracle only at the fuels below `n`. -/
 theorem call_agree_of {O O' : Oracle} {P : Program} {n : Int} (h : O.AgreeTo O' (n - 1))
     (f : Id) (tps : List Ty) (tenv : List TypeBinding) (vs : List Value) :
-    call O P n f tps tenv vs = call O' P n f tps tenv vs :=
+    call O P false n f tps tenv vs = call O' P false n f tps tenv vs :=
   call_agree (fun _ => eval_agree h) f tps tenv vs
 
 theorem call_nonpos (O : Oracle) (P : Program) {n : Int} (hn : n ≤ 0) (f : Id) (tps : List Ty)
-    (tenv : List TypeBinding) (vs : List Value) : call O P n f tps tenv vs = .OutOfFuel := by
+    (tenv : List TypeBinding) (vs : List Value) : call O P false n f tps tenv vs = .OutOfFuel := by
   rw [call]; simp [hn]
 
 /-! ## The functions of the oracle that aren't questions
@@ -789,8 +790,11 @@ def mkOracle (C : Program → Int → Id → List Ty → List Value → Result V
   resolve := resolveT
   resolve_params := resolveP
   resolve_all := resolveA
+  admits := fun _ _ => true
   has_type := fun _ _ _ _ => false
   holds := fun _ _ _ => false
+  assumption_holds := fun _ _ _ => false
+  assumption_fails := fun _ _ _ => false
   invariant_holds := fun _ _ _ _ _ => false
   function_has_type := fun _ _ _ _ _ => false
   pi_has_type := fun _ _ _ _ _ => false
@@ -817,12 +821,12 @@ def mkOracle (C : Program → Int → Id → List Ty → List Value → Result V
 with the oracle of `k - 1`. -/
 def stage : Nat → Oracle
   | 0 => mkOracle fun _ _ _ _ _ => .OutOfFuel
-  | k + 1 => mkOracle fun P fuel f tps vs => call (stage k) P fuel f tps [] vs
+  | k + 1 => mkOracle fun P fuel f tps vs => call (stage k) P false fuel f tps [] vs
 
 /-- The calls of the custom equalities of the oracle of the semantics: at each fuel, those of the
 oracle of that fuel. -/
 def baseCall (P : Program) (fuel : Int) (f : Id) (tps : List Ty) (vs : List Value) : Result Value :=
-  call (stage fuel.toNat) P fuel f tps [] vs
+  call (stage fuel.toNat) P false fuel f tps [] vs
 
 end
 
@@ -846,7 +850,7 @@ theorem mk_agree {C C' : Program → Int → Id → List Ty → List Value → R
 
 /-- The oracles of larger fuels call the custom equalities at a fuel as that of the fuel does. -/
 theorem stage_call : ∀ (N : Nat) (j : Int), j.toNat = N → ∀ k, N ≤ k → ∀ P f tps tenv vs,
-    call (stage k) P j f tps tenv vs = call (stage N) P j f tps tenv vs := by
+    call (stage k) P false j f tps tenv vs = call (stage N) P false j f tps tenv vs := by
   intro N
   induction N using Nat.strongRecOn with
   | _ N ih =>
@@ -863,7 +867,7 @@ theorem stage_call : ∀ (N : Nat) (j : Int), j.toNat = N → ∀ k, N ≤ k →
 
 /-- The oracle of the semantics calls the custom equalities as the oracle of the fuel does. -/
 theorem base_call (P : Program) (j : Int) (f : Id) (tps : List Ty) (tenv : List TypeBinding)
-    (vs : List Value) : call Oracle.base P j f tps tenv vs = call (stage j.toNat) P j f tps tenv vs := by
+    (vs : List Value) : call Oracle.base P false j f tps tenv vs = call (stage j.toNat) P false j f tps tenv vs := by
   by_cases hj0 : j ≤ 0
   · rw [call_nonpos _ _ hj0, call_nonpos _ _ hj0]
   obtain ⟨N, hN⟩ : ∃ N', j.toNat = N' + 1 := ⟨j.toNat - 1, by omega⟩
@@ -1054,10 +1058,10 @@ theorem step_resp (P : Program) (ce : Id → List Ty → List Value → Result V
   case closure => intros; simp only [step]
   case prop => intros; simp only [step]
   case set =>
-    intro t xs xs2 hxs
+    intro t t' xs xs2 _ hxs
     apply eqv_elim _ _ eb
     case set =>
-      intro u ys ys2 hys ha hb
+      intro u u' ys ys2 _ hys ha hb
       simp only [Value.SetV.sizeOf_spec] at ha hb
       simp only [step]
       rw [subsetOf_resp H hys (by omega) _ _ hxs (by omega),
@@ -1065,10 +1069,10 @@ theorem step_resp (P : Program) (ce : Id → List Ty → List Value → Result V
     case scalar => intro w hw _ _; cases w <;> simp [scalar] at hw <;> simp only [step]
     all_goals (intros; simp only [step])
   case bag =>
-    intro t xs xs2 hxs
+    intro t t' xs xs2 _ hxs
     apply eqv_elim _ _ eb
     case bag =>
-      intro u ys ys2 hys ha hb
+      intro u u' ys ys2 _ hys ha hb
       simp only [Value.BagV.sizeOf_spec] at ha hb
       simp only [step]
       rw [subBag_resp H hys (by omega) _ _ hxs (by omega),
@@ -1076,10 +1080,10 @@ theorem step_resp (P : Program) (ce : Id → List Ty → List Value → Result V
     case scalar => intro w hw _ _; cases w <;> simp [scalar] at hw <;> simp only [step]
     all_goals (intros; simp only [step])
   case map =>
-    intro k t xs xs2 d d2 hxs hd
+    intro k t k2 t2 xs xs2 d d2 _ _ hxs hd
     apply eqv_elim _ _ eb
     case map =>
-      intro k' t' ys ys2 e e2 hys he ha hb
+      intro k' t' k2' t2' ys ys2 e e2 _ _ hys he ha hb
       simp only [Value.MapV.sizeOf_spec] at ha hb
       simp only [step]
       rw [H d e d2 e2 (by omega) (by omega) hd he,
@@ -1134,6 +1138,171 @@ theorem veq_resp (P : Program) (ce : Id → List Ty → List Value → Result Va
     refine step_resp (M := μ a b) ?_ P ce hce ea eb hm.1 hm.2
     intro x y x2 y2 hx hy ex ey
     exact ih x y x2 y2 (by unfold μ at *; omega) ex ey
+
+/-- An oracle of custom equalities answers `false` to the assumptions of all propositions alike. -/
+theorem mk_respects_assumption (C : Program → Int → Id → List Ty → List Value → Result Value)
+    (P : Program) (env : Env) (p : Expr) (env2 : Env) (q : Expr) :
+    respects_assumption (mkOracle C) P env p env2 q = true := by
+  simp [respects_assumption, mkOracle]
+
+/-! ### Matching types resolve to the same erased types -/
+
+theorem resolveT_tp_some {tys : List TypeBinding} {x a : Id} {u : Ty} {uenv : List TypeBinding}
+    (h : lookup_type tys x = some (.TypeBinding a u uenv)) :
+    resolveT tys (.TypeParameter x) = resolveT uenv u := by
+  rw [resolveT]
+  split
+  next _ _ _ h' => rw [h] at h'; cases h'; rfl
+  next h' => rw [h] at h'; cases h'
+
+theorem resolveT_tp_none {tys : List TypeBinding} {x : Id} (h : lookup_type tys x = none) :
+    resolveT tys (.TypeParameter x) = .TypeParameter x := by
+  rw [resolveT]
+  split
+  next _ _ _ h' => rw [h] at h'; cases h'
+  next => rfl
+
+theorem pairs_if_some {c : Bool} {ps : List IdPair} (h : pairs_if c = some ps) : c = true := by
+  unfold pairs_if at h; split at h
+  · assumption
+  · cases h
+
+theorem lookup_none_of_not_bound {tys : List TypeBinding} {x : Id}
+    (h : ¬bound tys (.TypeParameter x) = true) : lookup_type tys x = none := by
+  cases hl : lookup_type tys x with
+  | none => rfl
+  | some b => exact absurd (by simp [bound, hl]) h
+
+/-- Matching types, lists of types and parameters resolve to the same erased types. -/
+theorem pair_resolve_k : ∀ (n : Nat) (tys1 tys2 : List TypeBinding),
+    sizeOf tys1 + sizeOf tys2 < n → ∀ m : Nat,
+    (∀ (t u : Ty) rho ps, sizeOf t < m → pair_type tys1 tys2 rho t u = some ps →
+      erase (resolveT tys1 t) = erase (resolveT tys2 u)) ∧
+    (∀ (ts us : List Ty) rho ps, sizeOf ts < m → pair_types tys1 tys2 rho ts us = some ps →
+      erase_all (resolveA tys1 ts) = erase_all (resolveA tys2 us)) ∧
+    (∀ (ps qs : List Param) rho xs, sizeOf ps < m → pair_params tys1 tys2 rho ps qs = some xs →
+      erase_params (resolveP tys1 ps) = erase_params (resolveP tys2 qs))
+  | 0, _, _, h, _ => absurd h (Nat.not_lt_zero _)
+  | _ + 1, _, _, _, 0 =>
+    ⟨fun _ _ _ _ h => absurd h (Nat.not_lt_zero _), fun _ _ _ _ h => absurd h (Nat.not_lt_zero _),
+      fun _ _ _ _ h => absurd h (Nat.not_lt_zero _)⟩
+  | n + 1, tys1, tys2, hn, m + 1 => by
+    have ihO : ∀ a b, sizeOf a + sizeOf b < n → ∀ t u ps, pair_type a b [] t u = some ps →
+        erase (resolveT a t) = erase (resolveT b u) := fun a b h t u ps hp =>
+      (pair_resolve_k n a b h (sizeOf t + 1)).1 t u [] ps (Nat.lt_succ_self _) hp
+    have ihI := pair_resolve_k (n + 1) tys1 tys2 hn m
+    refine ⟨?_, ?_, ?_⟩
+    · intro t u rho ps ht hp
+      rw [pair_type_unfold] at hp
+      by_cases h1 : bound tys1 t = true
+      · obtain ⟨x, rfl⟩ := bound_tp h1
+        obtain ⟨a, t1, tenv, hl1⟩ := bound_iff.1 h1
+        rw [if_pos h1] at hp
+        rw [resolveT_tp_some hl1]
+        have s1 := Inox.Equivalent.lookup_type_size hl1
+        by_cases h2 : bound tys2 u = true
+        · obtain ⟨y, rfl⟩ := bound_tp h2
+          obtain ⟨b, u1, uenv, hl2⟩ := bound_iff.1 h2
+          have s2 := Inox.Equivalent.lookup_type_size hl2
+          rw [if_pos h2, bound_left_eq, hl1] at hp
+          dsimp only at hp
+          rw [bound_right_eq, hl2] at hp
+          dsimp only at hp
+          rw [resolveT_tp_some hl2]
+          cases hq : pair_type tenv uenv [] t1 u1 with
+          | none => rw [hq] at hp; cases hp
+          | some qs => exact ihO _ _ (by omega) _ _ _ hq
+        · rw [if_neg h2, unfold_left_eq, hl1] at hp
+          dsimp only at hp
+          cases hq : pair_type tenv tys2 [] t1 u with
+          | none => rw [hq] at hp; cases hp
+          | some qs => exact ihO _ _ (by omega) _ _ _ hq
+      · rw [if_neg h1] at hp
+        by_cases h2 : bound tys2 u = true
+        · obtain ⟨y, rfl⟩ := bound_tp h2
+          obtain ⟨b, u1, uenv, hl2⟩ := bound_iff.1 h2
+          have s2 := Inox.Equivalent.lookup_type_size hl2
+          rw [if_pos h2, unfold_right_eq, hl2] at hp
+          dsimp only at hp
+          rw [resolveT_tp_some hl2]
+          cases hq : pair_type tys1 uenv [] t u1 with
+          | none => rw [hq] at hp; cases hp
+          | some qs => exact ihO _ _ (by omega) _ _ _ hq
+        · rw [if_neg h2] at hp
+          cases t <;> cases u <;> simp only [pair_shape, reduceCtorEq] at hp
+          case TypeParameter.TypeParameter x y =>
+            have e := pairs_if_some hp
+            simp only [decide_eq_true_eq] at e
+            subst e
+            rw [resolveT_tp_none (lookup_none_of_not_bound h1),
+              resolveT_tp_none (lookup_none_of_not_bound h2)]
+          all_goals simp only [resolveT, erase]
+          all_goals (try simp only [Ty.TupleType.sizeOf_spec, Ty.SetType.sizeOf_spec,
+            Ty.BagType.sizeOf_spec, Ty.MapType.sizeOf_spec, Ty.FunctionType.sizeOf_spec,
+            Ty.ADTType.sizeOf_spec, Ty.RefinementType.sizeOf_spec, Ty.PiType.sizeOf_spec,
+            Ty.SigmaType.sizeOf_spec] at ht)
+          all_goals first
+            | rfl
+            | rw [ihI.1 _ _ _ _ (by omega) hp]
+            | rw [ihI.2.1 _ _ _ _ (by omega) hp]
+            | (obtain ⟨xs, ys, h1', h2', -⟩ := join_some hp
+               first
+               | (have e1 := pairs_if_some h1'; have e2 := pairs_if_some h2'
+                  simp only [decide_eq_true_eq] at e1 e2; subst e1; subst e2; rfl)
+               | (have e1 := pairs_if_some h1'; simp only [decide_eq_true_eq] at e1; subst e1
+                  rw [ihI.2.1 _ _ _ _ (by omega) h2'])
+               | rw [ihI.1 _ _ _ _ (by omega) h1', ihI.1 _ _ _ _ (by omega) h2']
+               | rw [ihI.2.1 _ _ _ _ (by omega) h1', ihI.1 _ _ _ _ (by omega) h2']
+               | rw [ihI.2.2 _ _ _ _ (by omega) h1', ihI.1 _ _ _ _ (by omega) h2']
+               | rw [ihI.1 _ _ _ _ (by omega) h1'])
+    · intro ts us rho ps ht hp
+      cases ts with
+      | nil => cases us with
+        | nil => simp only [resolveA, erase_all]
+        | cons _ _ => simp [pair_types] at hp
+      | cons t ts => cases us with
+        | nil => simp [pair_types] at hp
+        | cons u us =>
+          simp only [pair_types] at hp
+          obtain ⟨xs, ys, h1, h2, -⟩ := join_some hp
+          simp only [List.cons.sizeOf_spec] at ht
+          simp only [resolveA, erase_all]
+          rw [ihI.1 t u rho xs (by omega) h1, ihI.2.1 ts us rho ys (by omega) h2]
+    · intro ps qs rho xs ht hp
+      cases ps with
+      | nil => cases qs with
+        | nil => simp only [resolveP, erase_params]
+        | cons _ _ => simp [pair_params] at hp
+      | cons p ps => cases qs with
+        | nil => obtain ⟨_, _⟩ := p; simp [pair_params] at hp
+        | cons q qs =>
+          obtain ⟨x, t⟩ := p
+          obtain ⟨y, u⟩ := q
+          simp only [pair_params] at hp
+          obtain ⟨as, bs, h1, h2, -⟩ := join_some hp
+          simp only [List.cons.sizeOf_spec, Param.Param.sizeOf_spec] at ht
+          simp only [resolveP, erase_params]
+          rw [ihI.1 t u rho as (by omega) h1, ihI.2.2 ps qs _ bs (by omega) h2]
+
+theorem mk_respects_resolve (C : Program → Int → Id → List Ty → List Value → Result Value)
+    (tys1 : List TypeBinding) (t : Ty) (tys2 : List TypeBinding) (u : Ty) :
+    respects_resolve (mkOracle C) tys1 t tys2 u = true := by
+  simp only [respects_resolve]
+  split
+  · rfl
+  · next ps hp =>
+    simp only [decide_eq_true_eq]
+    exact (pair_resolve_k _ tys1 tys2 (Nat.lt_succ_self _) _).1 t u [] ps (Nat.lt_succ_self _) hp
+
+theorem mk_respects_resolve_all (C : Program → Int → Id → List Ty → List Value → Result Value)
+    (tys1 : List TypeBinding) (ts : List Ty) (tys2 : List TypeBinding) (us : List Ty) :
+    respects_resolve_all (mkOracle C) tys1 ts tys2 us = true := by
+  simp only [respects_resolve_all]
+  split
+  · rfl
+  · next ps hp =>
+    simp only [decide_eq_true_eq]
+    exact (pair_resolve_k _ tys1 tys2 (Nat.lt_succ_self _) _).2.1 ts us [] ps (Nat.lt_succ_self _) hp
 
 /-- The oracle of the semantics with custom equalities `C` answers alike on equivalent values at
 a fuel where its custom equalities do. -/
@@ -1203,10 +1372,14 @@ theorem baseCall_resp : ∀ (N : Nat) (j : Int), j.toNat = N → ∀ P f tps vs 
         fun P m => (mk_respects_at _ P m fun f tps vs ws h =>
           ih (Min.min m (j - 1)).toNat (hlt m) _ rfl P f tps vs ws h).2.2.2.1,
         fun P m => (mk_respects_at _ P m fun f tps vs ws h =>
-          ih (Min.min m (j - 1)).toNat (hlt m) _ rfl P f tps vs ws h).2.2.2.2⟩
+          ih (Min.min m (j - 1)).toNat (hlt m) _ rfl P f tps vs ws h).2.2.2.2,
+        fun _ _ _ _ => mk_respects_resolve _ _ _ _ _,
+        fun _ _ _ _ => mk_respects_resolve_all _ _ _ _ _,
+        fun _ _ _ _ _ => mk_respects_assumption _ _ _ _ _ _,
+        fun _ _ _ => by simp [respects_admits, clamped, mkOracle]⟩
     have hA : (clamped (j - 1)).AgreeTo Oracle.base (j - 1) :=
       mk_agree fun P m hm => by funext f tps vs; simp only [Int.min_eq_left hm]
-    have e : ∀ vs, baseCall P j f tps vs = call (clamped (j - 1)) P j f tps [] vs := fun vs => by
+    have e : ∀ vs, baseCall P j f tps vs = call (clamped (j - 1)) P false j f tps [] vs := fun vs => by
       rw [call_agree_of hA, base_call]; rfl
     rw [e, e]
     exact (eqr_iff _ _).1 (call_respects hR j f tps [] hvs)
@@ -1219,32 +1392,57 @@ open Intended
 theorem Oracle.base_respects : Oracle.base.Respects :=
   have h := fun P j => mk_respects_at baseCall P j (baseCall_resp _ j rfl P)
   ⟨fun P j => (h P j).1, fun P j => (h P j).2.1, fun P j => (h P j).2.2.1,
-    fun P j => (h P j).2.2.2.1, fun P j => (h P j).2.2.2.2⟩
+    fun P j => (h P j).2.2.2.1, fun P j => (h P j).2.2.2.2,
+    fun _ _ _ _ => mk_respects_resolve _ _ _ _ _,
+    fun _ _ _ _ => mk_respects_resolve_all _ _ _ _ _,
+    fun _ _ _ _ _ => mk_respects_assumption _ _ _ _ _ _,
+    fun _ _ _ => by simp [respects_admits, Oracle.base, mkOracle]⟩
 
 /-! ## The oracle of the semantics -/
 
 /-- The oracle of the semantics: its functions that aren't questions are those that the semantics
-defines (`Oracle.base`), and it answers each question as its definition determines, `false` where
-its definition determines no answer (`Oracle.detAnswer`). -/
-noncomputable def Oracle.intended : Oracle := Oracle.base.withAnswers Oracle.base.detAnswer
+defines (`Oracle.base`), and it answers each question as its definition determines with answers
+that answer equivalent questions alike, `false` where that determines no answer
+(`Oracle.detCAnswer`). `IntendedClass.lean` proves that it answers as the semantics defines. -/
+noncomputable def Oracle.intended : Oracle :=
+  Oracle.base.withAnswers (Oracle.base.detCAnswer QEquiv.SQ)
 
-/-- The oracle of the semantics answers as the semantics defines. -/
-theorem Oracle.intended_sound : Oracle.intended.Sound :=
-  Oracle.sound_detAnswer Oracle.base_soundRest
+/-- A chain of equivalences joins with a chain from its end. -/
+theorem equiv_chain_trans {a b c : Value} {vs ws : List Value} (h1 : equiv_chain a vs b = true)
+    (h2 : equiv_chain b ws c = true) : equiv_chain a (vs ++ b :: ws) c = true := by
+  induction vs generalizing a with
+  | nil => simp only [equiv_chain, List.nil_append, Bool.and_eq_true] at h1 ⊢; exact ⟨h1, h2⟩
+  | cons u rest ih =>
+    simp only [equiv_chain, List.cons_append, Bool.and_eq_true] at h1 ⊢
+    exact ⟨h1.1, ih h1.2⟩
 
-/-- The oracle of the semantics answers alike on equivalent values. -/
-theorem Oracle.intended_respects : Oracle.intended.Respects :=
-  ⟨Oracle.base_respects.value_eq, Oracle.base_respects.set_contains, Oracle.base_respects.subset,
-    Oracle.base_respects.bag_get, Oracle.base_respects.map_get⟩
+/-- A chain of equivalences read backwards. -/
+theorem equiv_chain_symm {a b : Value} {vs : List Value} (h : equiv_chain a vs b = true) :
+    ∃ ws, equiv_chain b ws a = true := by
+  induction vs generalizing a with
+  | nil => exact ⟨[], by simp only [equiv_chain, Bool.or_eq_true] at h ⊢; exact h.symm⟩
+  | cons u rest ih =>
+    simp only [equiv_chain, Bool.and_eq_true] at h
+    obtain ⟨ws, hw⟩ := ih h.2
+    refine ⟨ws ++ [u], ?_⟩
+    exact equiv_chain_trans hw (by simp only [equiv_chain, Bool.or_eq_true] at h ⊢; exact h.1.symm)
 
-/-- The oracle of the semantics answers `true` only to well-founded questions. -/
-theorem Oracle.intended_typingWF (P : Program) : Oracle.intended.TypingWF P :=
-  Oracle.typingWF_detAnswer P
+/-- The propositions of a class: those that a chain joins to it. -/
+theorem equiv_chain_class {a b : Value} (hab : equiv_value a b = true) (c : Value) :
+    (∃ vs, equiv_chain a vs c = true) ↔ (∃ vs, equiv_chain b vs c = true) := by
+  have hba : equiv_chain b [] a = true := by simp [equiv_chain, hab]
+  have hab' : equiv_chain a [] b = true := by simp [equiv_chain, hab]
+  exact ⟨fun ⟨_, h⟩ => ⟨_, equiv_chain_trans hba h⟩, fun ⟨_, h⟩ => ⟨_, equiv_chain_trans hab' h⟩⟩
 
-/-- An oracle has the three properties that the theorems take of theirs. -/
-theorem Oracle.exists_sound_respects :
-    ∃ O : Oracle, O.Sound ∧ O.Respects ∧ ∀ P, O.TypingWF P :=
-  ⟨_, Oracle.intended_sound, Oracle.intended_respects, Oracle.intended_typingWF⟩
+/-- Questions with the same definitions are given the same answer by determination. -/
+theorem Oracle.detAnswer_of_rhs {O : Oracle} {q q' : Question}
+    (e : ∀ qa, O.rhsWith qa q' = O.rhsWith qa q) : O.detAnswer q' = O.detAnswer q := by
+  by_cases h : ∃ β, O.Det q β
+  · obtain ⟨β, hb⟩ := h
+    rw [Oracle.detAnswer_eq hb, Oracle.detAnswer_eq (hb.of_rhs e)]
+  · have h' : ¬∃ β, O.Det q' β := fun ⟨β, hb⟩ => h ⟨β, hb.of_rhs fun qa => (e qa).symm⟩
+    unfold Oracle.detAnswer
+    rw [dif_neg h, dif_neg h']
 
 namespace Intended
 
@@ -1331,6 +1529,21 @@ theorem soundRest_resolve_all_eq : O.resolve_all = resolveA := by
   | nil => rw [hO.resolve_all, resolveA]
   | cons t ts ih => rw [hO.resolve_all, resolveA]; simp only [ih, soundRest_resolve_eq hO]
 
+theorem erase_resolveA_param_types (tys : List TypeBinding) : ∀ ps : List Param,
+    erase_all (resolveA tys (param_types ps)) = erase_params (resolveP tys ps)
+  | [] => by simp [param_types, resolveA, resolveP, erase_all, erase_params]
+  | .Param _ t :: ps => by
+    simp only [param_types, resolveA, resolveP, erase_all, erase_params,
+      erase_resolveA_param_types tys ps]
+
+/-- Matching parameters resolve to the same erased types. -/
+theorem resolve_params_pair {tys1 tys2 : List TypeBinding} {rho l : List IdPair}
+    {ps qs : List Param} (h : pair_params tys1 tys2 rho ps qs = some l) :
+    erase_all (O.resolve_all tys1 (param_types ps)) =
+      erase_all (O.resolve_all tys2 (param_types qs)) := by
+  rw [soundRest_resolve_all_eq hO, erase_resolveA_param_types hO, erase_resolveA_param_types hO]
+  exact (pair_resolve_k _ tys1 tys2 (Nat.lt_succ_self _) _).2.2 ps qs rho l (Nat.lt_succ_self _) h
+
 theorem soundRest_resolve_params_eq : O.resolve_params = resolveP := by
   funext tenv ps
   induction ps with
@@ -1388,7 +1601,7 @@ theorem soundRest_value_eq : ∀ (N : Nat) (j : Int), j.toNat = N → ∀ P,
   induction N using Nat.strongRecOn with
   | _ N ih =>
     intro j hj P
-    have hc : ∀ f tps vs, call O P j f tps [] vs = baseCall P j f tps vs := fun f tps vs => by
+    have hc : ∀ f tps vs, call O P false j f tps [] vs = baseCall P j f tps vs := fun f tps vs => by
       by_cases hj0 : j ≤ 0
       · simp only [baseCall, call_nonpos _ _ hj0]
       have e : ∀ P m, m ≤ j - 1 → O.value_eq P m = Oracle.base.value_eq P m := fun P m hm =>
@@ -1418,9 +1631,10 @@ end Intended
 
 open Intended
 
-/-- An oracle that gives the functions that aren't questions as the semantics defines them is the
-oracle of the semantics with answers to the questions. -/
-theorem Oracle.SoundRest.eq_base {O : Oracle} (hO : O.SoundRest) :
+/-- An oracle that gives the functions that aren't questions as the semantics defines them, and
+admits the closures that the oracle of the semantics admits, is the oracle of the semantics with
+answers to the questions. -/
+theorem Oracle.SoundRest.eq_base {O : Oracle} (hO : O.SoundRest) (ha : O.admits = Oracle.base.admits) :
     O = Oracle.base.withAnswers O.answer := by
   have hv := fun P j => soundRest_value_eq hO _ j rfl P
   have hl := soundRest_lists hO
@@ -1429,6 +1643,7 @@ theorem Oracle.SoundRest.eq_base {O : Oracle} (hO : O.SoundRest) :
   have hrp := soundRest_resolve_params_eq hO
   cases O
   simp only [Oracle.withAnswers, Oracle.mk.injEq]
+  simp only at ha
   refine ⟨funext fun P => funext fun j => hv P j,
     funext fun P => funext fun j => (hl P j).1.trans (congrArg valuesEq (hv P j)),
     funext fun P => funext fun j => (hl P j).2.1.trans (congrArg contains (hv P j)),
@@ -1438,15 +1653,7 @@ theorem Oracle.SoundRest.eq_base {O : Oracle} (hO : O.SoundRest) :
     funext fun P => funext fun j => (hl P j).2.2.2.2.2.1.trans (congrArg mapGet (hv P j)),
     funext fun P => funext fun j => (hl P j).2.2.2.2.2.2.trans (congrArg sameEntries (hv P j)),
     hr, hrp, hra, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-
-/-- A sound oracle gives each well-founded question the answer of the oracle of the semantics. -/
-theorem Oracle.Sound.answer_intended {O : Oracle} (hO : O.Sound) {q : Question} (hq : O.WF q) :
-    O.answer q = Oracle.intended.answer q := by
-  have e : O.rhsWith = Oracle.intended.rhsWith := by
-    rw [hO.toSoundRest.eq_base, Oracle.intended, Oracle.rhsWith_withAnswers,
-      Oracle.rhsWith_withAnswers]
-  exact hO.unique Oracle.intended_sound e.symm hq
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ha⟩
 
 namespace Intended
 

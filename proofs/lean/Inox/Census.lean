@@ -226,6 +226,10 @@ def ppE : Nat → Inox.Semantics.Expr → String
       | some (_, es) => s!"({headName e}{String.join (es.map fun a => " " ++ ppE n a)})"
       | none => headName e
 
+def ekStr : Inox.Lowered.EK → String
+  | .prim _ => "prim" | .wrap c => s!"wrap {c}" | .data s => s!"data {s}"
+  | .set e => s!"set ({ekStr e})"
+
 def lkStr : Inox.Lowered.LK → String
   | .int => "int" | .prim => "prim" | .any => "any" | .bool => "bool"
   | .tuple _ => "tuple" | .data s => s!"data {s}" | .code g => s!"code {g}"
@@ -297,7 +301,7 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
     ((freeSigs r).zip (freeBodies R r L)).all (fun (s, b) => if s.fail then failSigOk r L s else
       if s.app then appSigOk r L s else
       (S.apps s.name).isSome ||
-      L.υ.any (·.2 == s.name) || L.mg.any (fun m => m.2.1 == s.name || m.2.2 == s.name) ||
+      L.υ.any (·.2 == s.name) || L.mg.any (fun m => m.h == s.name || m.c == s.name) ||
         L.cs.any (·.1 == s.name) || L.fps.any (·.1 == s.name) ||
         (kind D s.ret).isSome && infer D (sigsR r) s.params b == kind D s.ret)),
    ("the variables of the input are primitive, of datatypes, of functions or of tuples",
@@ -464,7 +468,7 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
           | _ => "")
         | .ElementOfSet x t => match a' with
           | .ElementOfSet x' t' => match Inox.Lowered.elemKindOf S Γ 100 t with
-            | some e => s!" [elem {match e with | .prim _ => "prim" | .wrap c => s!"wrap {c}" | .data s => s!"data {s}"} ok {e.ok S.eqSorts} a {Inox.Lowered.lowersCheck S 1000 Γ x x' e.lk} set {Inox.Lowered.lowersCheck S 1000 Γ t t' (.set e)} mset {Inox.Lowered.lowersCheck S 1000 Γ t t' (.mset e)}]"
+            | some e => s!" [elem {ekStr e} ok {e.ok S.eqSorts} a {Inox.Lowered.lowersCheck S 1000 Γ x x' e.lk} set {Inox.Lowered.lowersCheck S 1000 Γ t t' (.set e)} mset {Inox.Lowered.lowersCheck S 1000 Γ t t' (.mset e)}]"
             | none => s!" [elem none: {shape t}]"
           | _ => ""
         | _ => ""
@@ -491,19 +495,19 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
       Inox.Joined.typedCheck R r L), ("the types of function variables are read", R.funTysOk),
     (s!"the types of the variables are those of their refined types: " ++
       s!"{(R.vars.filter fun (x, T) => match R.funTys.lookup x with
-        | some T' => !tyEq 100 (plainTy T') T
+        | some T' => !tyEq 100 (varTy T') T
         | none => false).map fun (x, T) => s!"{x} : {ppT 4 T} for {(R.funTys.lookup x).map (ppT 4)}"}",
       R.vars.all fun (x, T) => match R.funTys.lookup x with
-        | some T' => tyEq 100 (plainTy T') T
+        | some T' => tyEq 100 (varTy T') T
         | none => true),
     (s!"the function types are read (fnTyOk): {(R.vars.filter fun (x, T) =>
         isFnTy (R.tyOf x T) && !fnTyOk R.ctors R.sorts (R.tyOf x T)).map fun (x, T) =>
           s!"{x} : {ppT 4 (R.tyOf x T)}"}",
       R.vars.all fun (x, T) => !isFnTy (R.tyOf x T) || fnTyOk R.ctors R.sorts (R.tyOf x T)),
     (s!"the other types are closed: {(R.vars.filter fun (x, T) =>
-        !isFnTy (R.tyOf x T) && !closedIn 100 [] (R.tyOf x T)).map fun (x, T) =>
-          s!"{x} : {ppT 4 (R.tyOf x T)}"}",
-      R.vars.all fun (x, T) => isFnTy (R.tyOf x T) || closedIn 100 [] (R.tyOf x T)),
+        !isFnTy (R.tyOf x T) && !closedIn 100 [] T).map fun (x, T) =>
+          s!"{x} : {ppT 4 T}"}",
+      R.vars.all fun (x, T) => isFnTy (R.tyOf x T) || closedIn 100 [] T),
     (s!"no refinements of results where functions apply function values " ++
       s!"({(L.appRefs R r).length} of applications, {(L.resultRefs R r).length} of calls; " ++
       s!"{((freeSigs r).filter (·.fail)).length} failure functions, " ++
