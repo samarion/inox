@@ -637,9 +637,17 @@ partial def unusedLets : Sexp → Sexp
   | .expr (.atom "and" :: cs) => .expr (.atom "and" :: cs.map unusedLets)
   | e => e
 
+/-- `e` binds a variable: a quantifier, a lambda or a `let`. -/
+partial def binds : Sexp → Bool
+  | .expr (.atom h :: rest) =>
+    h == "forall" || h == "exists" || h == "lambda" || h == "let" || rest.any binds
+  | .expr items => items.any binds
+  | .atom _ => false
+
 /-- What the checker in Lean states of the expression of a lowered source of kind `expression`,
 which an instance of `expression` kind asserts: the expression, with the meanings that the source
-gives to its markers in place of the markers, the typings of the elements of domains of
+gives to its markers in place of the markers, and those of its local symbols that have no marker
+left and bind no variable in place of these symbols, the typings of the elements of domains of
 refinements of the integers and the Booleans as their predicates (`domainTypings`), its unused
 bindings evaluated (`unusedLets`),
 without the conjuncts that have markers left and without the assumptions that `strip` drops; nothing if a marker is left outside of them. The
@@ -650,7 +658,15 @@ template. -/
 def statement : Source → Option Sexp
   | .expression e meanings =>
     let terms := meanings.filter fun (l, _) => match l with | .expr _ => true | _ => false
-    let stated := t.strip (unusedLets (t.domainTypings (unmark terms [] e)))
+    -- the local symbols whose meanings have no marker left and bind no variable, such as the
+    -- components of a value that the meaning of its typing names, stand for their meanings: the
+    -- statement is about the parameters of the source only
+    let locals := meanings.filterMap fun (l, r) => match l with
+      | .atom _ =>
+        let r := unmark meanings [l] r
+        if t.hasMarker r || binds r then none else some (l, r)
+      | _ => none
+    let stated := t.strip (unusedLets (t.domainTypings (unmark (terms ++ locals) [] e)))
     if t.hasMarker stated then none else some stated
   | _ => none
 
