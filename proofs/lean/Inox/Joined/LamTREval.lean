@@ -52,11 +52,9 @@ def tyOfV : Value → Ty
   | .RoundingModeV _ => .RoundingModeType
   | _ => .UnitType
 
-theorem baseV_ty {T : Ty} {v : Value} (h : baseV T v = true) : T = tyOfV v := by
-  cases T <;> cases v <;> simp_all [baseV, tyOfV]
-
-theorem baseV_tyOfV {v : Value} (h : baseV T v = true) : baseV (tyOfV v) v = true := by
-  rw [← baseV_ty h]; exact h
+theorem baseV_ty {T : Ty} {v : Value} (h : baseV T v = true) (hs : scalarTy T = true) :
+    T = tyOfV v := by
+  cases T <;> cases v <;> simp_all [baseV, tyOfV, scalarTy]
 
 /-- A scalar value that the first evaluation finds is eventually the value of the second. -/
 theorem ev_sc {T : Ty} {r : Result Value} {g : Int → Result Value} (h : ER (TR O P T) r g)
@@ -473,9 +471,9 @@ set_option hygiene false in
 /-- The result of a scalar operator is a value of its type, given its operands' (`hbx`, `hby`,
 `hbz`) and its evaluation (`hv`): cases on the operands and the operator's definition. -/
 macro "sc_fin" : tactic => `(tactic| (
-  have hTx := baseV_ty hbx
-  (try have hTy := baseV_ty hby)
-  (try have hTz := baseV_ty hbz)
+  have hTx := baseV_ty hbx (by first | assumption | rfl)
+  (try have hTy := baseV_ty hby (by first | assumption | rfl))
+  (try have hTz := baseV_ty hbz (by first | assumption | rfl))
   clear hbx; (try clear hby); (try clear hbz)
   cases x <;> (try cases y) <;> (try cases z) <;>
     (try simp only [tyOfV, Ty.BVType.injEq, Ty.FPType.injEq] at hTx) <;>

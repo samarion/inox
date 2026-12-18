@@ -209,6 +209,8 @@ inductive TCV (O : Oracle) (P : Program) : Ty → Value → Prop where
   | bag {T t : Ty} {xs : List BagEntry} (h : TCVB O P T xs) : TCV O P (.BagType T) (.BagV t xs)
   | map {K V k t : Ty} {xs : List MapEntry} {d : Value} (h : TCVM O P K V xs) (hd : TCV O P V d) :
       TCV O P (.MapType K V) (.MapV k t xs d)
+  | refine {x : Id} {T : Ty} {p : Expr} {v : Value} (h : TCV O P T v) :
+      TCV O P (.RefinementType x T p) v
   | clo {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs : List Binding}
       (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
       (Γ : List (Id × Ty)) {U : Ty}
@@ -251,6 +253,7 @@ theorem tcv_tr : ∀ {T : Ty} {v : Value}, TCV O P T v → TR O P T v v
   | _, _, .set h => .set (tcve_tr h)
   | _, _, .bag h => .bag (tcvb_tr h)
   | _, _, .map h hd => .map (tcvm_tr h) (tcv_tr hd)
+  | _, _, .refine h => .refine (tcv_tr h)
   | _, _, .clo GT hGT σ Γ hb hval => .clo GT hGT σ Γ hb (fun _ _ _ _ ha => by simp [ha])
       (fun x T a a' hx ha ha' => by rw [ha] at ha'; cases ha'; exact tcv_tr (hval x T a hx ha))
       (fun _ _ _ h => h)

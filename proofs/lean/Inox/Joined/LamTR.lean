@@ -36,6 +36,7 @@ open Inox.Semantics Inox.Bridge Inox.Classes
 def baseV : Ty → Value → Bool
   | .IntegerType, .IntV _ | .BooleanType, .BoolV _ | .UnitType, .UnitV | .CharType, .CharV _
   | .RealType, .RealV _ _ | .StringType, .StringV _ | .RoundingModeType, .RoundingModeV _ => true
+  | .TypeParameter _, .IntV _ => true
   | .BVType s w, .BVV s' w' _ => s == s' && w == w'
   | .FPType e m, .FPV e' m' _ => e == e' && m == m'
   | _, _ => false
