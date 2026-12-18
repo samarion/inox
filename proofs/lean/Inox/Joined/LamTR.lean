@@ -937,6 +937,43 @@ theorem eqTys_map_tsubst {ss : List ADTSort} {E V : List Id} {σ : Id → Option
     simp only [List.map_cons, eqTys, Bool.and_eq_true]
     exact ⟨eqTy_tsubst hσ T h.1, eqTys_map_tsubst hσ Ts h.2⟩
 
+mutual
+theorem eqTy_erase {ss : List ADTSort} {E V : List Id} : ∀ {T : Ty}, eqTy ss E V T = true →
+    eqTy ss E V (erase T) = true
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
+  | .TypeParameter _, h => by simpa [erase] using h
+  | .TupleType Ts, h => by simp only [eqTy, erase] at h ⊢; exact eqTys_erase h
+  | .SetType T, h => by simp only [eqTy, erase] at h ⊢; exact eqTy_erase h
+  | .BagType T, h => by simp only [eqTy, erase] at h ⊢; exact eqTy_erase h
+  | .MapType K W, h => by
+    simp only [eqTy, erase, Bool.and_eq_true] at h ⊢; exact ⟨eqTy_erase h.1, eqTy_erase h.2⟩
+  | .ADTType s tps, h => by
+    simp only [eqTy, erase, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+    rcases h with h | ⟨⟨hE, ha⟩, ht⟩
+    · exact .inl h
+    · refine .inr ⟨⟨hE, ?_⟩, eqTys_erase ht⟩
+      simpa [sortArity, eraseAll_length] using ha
+  | .FunctionType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h
+  | .RefinementType _ _ _, h => by simp [eqTy] at h
+theorem eqTys_erase {ss : List ADTSort} {E V : List Id} : ∀ {Ts : List Ty},
+    eqTys ss E V Ts = true → eqTys ss E V (erase_all Ts) = true
+  | [], _ => rfl
+  | T :: Ts, h => by
+    simp only [eqTys, erase_all_cons, Bool.and_eq_true] at h ⊢
+    exact ⟨eqTy_erase h.1, eqTys_erase h.2⟩
+end
+
+theorem eqTys_map_esubst {ss : List ADTSort} {E V : List Id} {σ : Id → Option Ty}
+    (hσ : ∀ x ∈ V, ∃ u, σ x = some u ∧ eqTy ss E [] u = true) :
+    ∀ Ts : List Ty, Ts.all (eqTy ss E V) = true →
+      eqTys ss E [] (Ts.map (esubst σ)) = true
+  | [], _ => rfl
+  | T :: Ts, h => by
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    simp only [List.map_cons, eqTys, Bool.and_eq_true, esubst]
+    exact ⟨eqTy_tsubst hσ _ (eqTy_erase h.1), eqTys_map_esubst hσ Ts h.2⟩
+
 theorem lookup_zip_eqTy {ss : List ADTSort} {E : List Id} :
     ∀ {tparams : List Id} {tps : List Ty} {x : Id}, x ∈ tparams →
       tparams.length ≤ tps.length → eqTys ss E [] tps = true →
@@ -984,37 +1021,11 @@ theorem ctorTys_eqTys {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps 
       simp only [beq_iff_eq] at hss
       simp only [hss, bne_self_eq_false, Bool.false_or] at this
       simp only [sortArity, hsr, decide_eq_true_eq] at ha
-      exact eqTys_map_tsubst (fun x hx => lookup_zip_eqTy hx ha ht) _ this
+      exact eqTys_map_esubst (fun x hx => lookup_zip_eqTy hx ha ht) _ this
     · cases hF
   | .Ok (.Constructor ..), .Stuck | .Ok (.Constructor ..), .OutOfFuel
   | .Stuck, _ | .OutOfFuel, _ => simp [ctorTys, hk, hsr] at hF
 
-mutual
-theorem eqTy_erase {ss : List ADTSort} {E V : List Id} : ∀ {T : Ty}, eqTy ss E V T = true →
-    eqTy ss E V (erase T) = true
-  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
-  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
-  | .TypeParameter _, h => by simpa [erase] using h
-  | .TupleType Ts, h => by simp only [eqTy, erase] at h ⊢; exact eqTys_erase h
-  | .SetType T, h => by simp only [eqTy, erase] at h ⊢; exact eqTy_erase h
-  | .BagType T, h => by simp only [eqTy, erase] at h ⊢; exact eqTy_erase h
-  | .MapType K W, h => by
-    simp only [eqTy, erase, Bool.and_eq_true] at h ⊢; exact ⟨eqTy_erase h.1, eqTy_erase h.2⟩
-  | .ADTType s tps, h => by
-    simp only [eqTy, erase, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
-    rcases h with h | ⟨⟨hE, ha⟩, ht⟩
-    · exact .inl h
-    · refine .inr ⟨⟨hE, ?_⟩, eqTys_erase ht⟩
-      simpa [sortArity, eraseAll_length] using ha
-  | .FunctionType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h
-  | .RefinementType _ _ _, h => by simp [eqTy] at h
-theorem eqTys_erase {ss : List ADTSort} {E V : List Id} : ∀ {Ts : List Ty},
-    eqTys ss E V Ts = true → eqTys ss E V (erase_all Ts) = true
-  | [], _ => rfl
-  | T :: Ts, h => by
-    simp only [eqTys, erase_all_cons, Bool.and_eq_true] at h ⊢
-    exact ⟨eqTy_erase h.1, eqTys_erase h.2⟩
-end
 
 mutual
 /-- At the types of `eqTy`, related values are the same. -/
