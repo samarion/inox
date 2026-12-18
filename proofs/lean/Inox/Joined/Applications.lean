@@ -2717,6 +2717,40 @@ theorem appFun_app_classN {O : Oracle} (hO : O.Sound) {R : InputRead} {K : Id �
     subst this hcd
     exact lowerIn_csame (P := R.program) hF hab hN) hvr hxs ha hr
 
+/-- With codes of classes, a value of the code of a function value `w` made at a type of the
+erasure of `T`, where `w` is related to itself, is of the class of `w` there. -/
+theorem csame_of_codesT {O : Oracle} {P : Program} (hC : ClassCodes O P cd) {j : Int}
+    {B : Value → Prop} {w w0 : Value} (hw : codesT cd j = some B) {T : Ty}
+    (hjT : ∃ T0, erase T0 = erase T ∧ cd T0 w = j) (hwS : TR O P (erase T) w w) (hb0 : B w0) :
+    CSame O P (erase T) w0 w := by
+  obtain ⟨T1, h1⟩ := codes_some hw hb0
+  obtain ⟨T0, hT0, h0⟩ := hjT
+  obtain ⟨he, hc⟩ := hC (h1.trans h0.symm)
+  rcases hc with rfl | h
+  · exact .step ⟨hwS, hwS, hwS, hwS⟩
+  · rwa [he, hT0] at h
+
+/-- With codes of classes, the applications of the values of the code of `w` to arguments
+related to themselves have results of the class of the result of `w`; where it holds no function
+values, they are that result. -/
+theorem class_app {O : Oracle} (hO : O.Sound) {P : Program} (hC : ClassCodes O P cd) {j : Int}
+    {B : Value → Prop} {w : Value} (hw : codesT cd j = some B) {Ts : List Ty} {U : Ty}
+    (hjT : ∃ T0, erase T0 = erase (.FunctionType Ts U) ∧ cd T0 w = j)
+    (hwS : TR O P (erase (.FunctionType Ts U)) w w) {xs : List Value}
+    (hxs : TRL O P (erase_all Ts) xs xs) {n : Int} {r : Value}
+    (ha : apply O P true n w xs = .Ok r) {w0 : Value} (hb0 : B w0) :
+    (∃ m r0, apply O P true m w0 xs = .Ok r0 ∧ CSame O P (erase U) r0 r) ∧
+      (∀ m r0, apply O P true m w0 xs = .Ok r0 → CSame O P (erase U) r0 r) := by
+  have hfs := csame_of_codesT hC hw hjT hwS hb0
+  simp only [erase] at hfs
+  have h := csame_apply_fun hO hxs hfs
+  refine ⟨?_, fun m r0 hm => ?_⟩
+  · obtain ⟨m, r0, hm, hab⟩ := h.2 n r ha
+    exact ⟨m, r0, hm, hab⟩
+  · obtain ⟨m', b, hb, hab⟩ := h.1 m r0 hm
+    rw [Inox.Bridge.apply_ok_unique hO hb ha] at hab
+    exact hab
+
 theorem eq_of_nodup_map {α β : Type} {f : α → β} : ∀ {l : List α}, (l.map f).Nodup →
     ∀ {a b : α}, a ∈ l → b ∈ l → f a = f b → a = b
   | [], _, _, _, ha, _, _ => by simp at ha
