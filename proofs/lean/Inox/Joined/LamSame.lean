@@ -7,7 +7,8 @@ import Inox.Classes
 
 A body in scope of some variables (`inScope X`) matches itself (`pair_expr`) pairing only free
 variables of `X`, each with itself, that the match doesn't bind (`pairs_scoped`). So two closures
-of a lambda whose parameters are integers or Booleans and whose body is in scope of its
+of a lambda whose parameters are integers or Booleans, possibly refined by predicates of the
+refined value only, and whose body is in scope of its
 parameters and of what it captures, in environments of the same types that give the captured
 variables the same values, are equivalent (`equiv_value`): `ev_scoped_clo`. Evaluation can't tell
 them apart where the oracle answers alike on equivalent values (`Inox.Equivalent`), and they are of
@@ -139,15 +140,35 @@ theorem pairs_scoped : ∀ s : Nat, ∀ e : Expr, sizeOf e < s → ∀ X rho,
       at hs <;> (try simp at hsz) <;> (try contradiction) <;> (try casesm* _ ∧ _) <;>
       (try subst_vars) <;> unfold pair_expr <;> po_auto
 
-/-- Parameters of integers and Booleans match themselves with no pairs. -/
-theorem pair_params_prim : ∀ (ps : List Param) (rho : List IdPair),
-    (∀ T ∈ param_types ps, Inox.Joined.intOrBool T = true) → pair_params rho ps ps = some []
-  | [], _, _ => by simp [pair_params]
-  | .Param x T :: ps, rho, h => by
-    simp only [param_types, List.mem_cons, forall_eq_or_imp] at h
+/-- A type of `ibParam` matches itself with no pairs. -/
+theorem pair_type_ibParam {rho : List IdPair} (hd : Diag rho) {T : Ty}
+    (h : Inox.Joined.ibParam T = true) : pair_type rho T T = some [] := by
+  cases T <;> simp_all [Inox.Joined.ibParam, Inox.Joined.intOrBool, pair_type]
+  rename_i x B p
+  obtain ⟨hB, hs⟩ := h
+  obtain ⟨qs, hq, -⟩ := refl_expr (Diag.cons x hd) p
+  have hpo := pairs_scoped _ p (Nat.lt_succ_self _) [x] (.IdPair x x :: rho) hs qs hq
+  have hqs : qs = [] := by
+    cases qs with
+    | nil => rfl
+    | cons q qs' =>
+      obtain ⟨a, b⟩ := q
+      obtain ⟨-, ha, hr⟩ := hpo a b List.mem_cons_self
+      simp only [List.mem_singleton] at ha
+      exact absurd ha (hr x x List.mem_cons_self)
+  subst hqs
+  rw [hq]
+  cases B <;> simp_all [Inox.Joined.intOrBool, pair_type, join_pairs]
+
+/-- Parameters of `ibParam` types match themselves with no pairs. -/
+theorem pair_params_prim : ∀ (ps : List Param) (rho : List IdPair), Diag rho →
+    (∀ T ∈ param_types ps, Inox.Joined.ibParam T = true) → pair_params rho ps ps = some []
+  | [], _, _, _ => by simp [pair_params]
+  | .Param x T :: ps, rho, hd, h => by
+    simp only [param_types, List.map_cons, List.mem_cons, forall_eq_or_imp] at h
     simp only [pair_params]
-    rw [pair_params_prim ps _ h.2]
-    cases T <;> simp_all [Inox.Joined.intOrBool, pair_type, join_pairs]
+    rw [pair_params_prim ps _ (Diag.cons x hd) h.2, pair_type_ibParam hd h.1]
+    simp [join_pairs]
 
 theorem bind_pairs_self_mem : ∀ (ps : List Param) {a b : Id},
     IdPair.IdPair a b ∈ bind_pairs ps ps [] → a ∈ param_ids ps
@@ -168,11 +189,11 @@ theorem self_mem_bind_pairs : ∀ (ps : List Param) {a : Id}, a ∈ param_ids ps
     · exact .inl ⟨rfl, rfl⟩
     · exact .inr (self_mem_bind_pairs ps h)
 
-/-- Two closures of a lambda of parameters of integers and Booleans whose body is in scope of its
+/-- Two closures of a lambda of parameters of `ibParam` types whose body is in scope of its
 parameters and of what it captures, in environments of the same types that give the captured
 variables the same values, are equivalent. -/
 theorem ev_scoped_clo {ps : List Param} {b : Expr}
-    (hp : ∀ T ∈ param_types ps, Inox.Joined.intOrBool T = true)
+    (hp : ∀ T ∈ param_types ps, Inox.Joined.ibParam T = true)
     (hs : inScope (param_ids ps ++ capsOf ps b) b = true) {tys : List TypeBinding}
     {vs vs' : List Binding} (hv : ∀ x ∈ capsOf ps b, lookup_var vs x = lookup_var vs' x) :
     equiv_value (.ClosureV ps b (.Env tys vs)) (.ClosureV ps b (.Env tys vs')) = true := by
@@ -180,7 +201,7 @@ theorem ev_scoped_clo {ps : List Param} {b : Expr}
     exact (bind_pairs_diag ps h)) b
   have hpo := pairs_scoped _ b (Nat.lt_succ_self _) _ (bind_pairs ps ps []) hs
   unfold equiv_value
-  simp only [decide_true, Bool.true_and, pair_params_prim ps [] hp, hq, join_some_some,
+  simp only [decide_true, Bool.true_and, pair_params_prim ps [] Diag.nil hp, hq, join_some_some,
     List.nil_append]
   rw [captures_iff]
   intro x y hm

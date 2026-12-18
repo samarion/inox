@@ -168,6 +168,29 @@ def intOrBool : Ty → Bool
   | .IntegerType | .BooleanType => true
   | _ => false
 
+/-- The integers or the Booleans, possibly refined by a predicate of the refined value only. -/
+def ibParam : Ty → Bool
+  | .IntegerType | .BooleanType => true
+  | .RefinementType x B p => intOrBool B && Inox.Scoped.inScope [x] p
+  | _ => false
+
+theorem ibParam_of_intOrBool {T : Ty} (h : intOrBool T = true) : ibParam T = true := by
+  cases T <;> simp_all [intOrBool, ibParam]
+
+theorem intOrBool_erase_ibParam {T : Ty} (h : ibParam T = true) : intOrBool (erase T) = true := by
+  cases T <;> simp_all [intOrBool, ibParam, erase]
+  rename_i B _
+  cases B <;> simp_all [intOrBool, erase]
+
+theorem occurs_ibParam {z : Id} {T : Ty} (h : ibParam T = true) : occurs_free_type z T = false := by
+  cases T <;> simp_all [intOrBool, ibParam, occurs_free_type]
+  rename_i x B p
+  obtain ⟨hB, hs⟩ := h
+  refine ⟨by cases B <;> simp_all [intOrBool, occurs_free_type], fun hzx => ?_⟩
+  cases hz : occurs_free z p
+  · rfl
+  · exact absurd (Inox.Scoped.free_of_inScope hs hz) (by simpa using hzx)
+
 /-- A type of function values of integers and Booleans to function values of integers and
 Booleans to integers or Booleans. -/
 def isCurried : Ty → Bool

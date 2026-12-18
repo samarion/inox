@@ -422,7 +422,7 @@ theorem ibfEnv_ints {O : Oracle} {qa : Question → Bool} {P : Program} (as : Li
 
 /-- The types whose erasures are those of parameters of integers and Booleans aren't types of
 functions, without their refinements. -/
-theorem noFn_of_params : ∀ {l Ts : List Ty}, (∀ T ∈ l, intOrBool T = true) →
+theorem noFn_of_params : ∀ {l Ts : List Ty}, (∀ T ∈ l, intOrBool (erase T) = true) →
     erase_all l = erase_all Ts → ∀ T ∈ Ts, NoFnTy (baseTy T)
   | [], [], _, _, _, h => by cases h
   | [], _ :: _, _, h, _, _ => by simp [erase_all] at h
@@ -434,7 +434,8 @@ theorem noFn_of_params : ∀ {l Ts : List Ty}, (∀ T ∈ l, intOrBool T = true)
       have ha := hl a (.head _)
       have h1 : erase T = erase (.FunctionType As B) := by rw [erase_baseTy, hb]
       rw [← he.1] at h1
-      cases a <;> simp [intOrBool, erase] at ha h1
+      rw [h1] at ha
+      simp [intOrBool, erase] at ha
     · exact noFn_of_params (fun U hU => hl U (.tail _ hU)) he.2 T hT
 
 /-- A closure of a lambda whose body is of the type of the result of a type of function values,

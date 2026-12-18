@@ -87,7 +87,7 @@ theorem ext_of_lamCode_eq (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {A
 /-- The closures of a lambda that captures nothing, of `ABase`, have one code, whatever their
 environments. -/
 theorem lamCode_closed (hO : O.Sound) (hEC : O.ExtCoherent) {As : List Ty} {ps : List Param} {b : Expr}
-    (hp : (param_types ps).all intOrBool = true) (hcaps : capsOf ps b = [])
+    (hp : (param_types ps).all ibParam = true) (hcaps : capsOf ps b = [])
     (hs : Inox.Scoped.inScope (param_ids ps) b = true) {tys : List TypeBinding} {vs vs' : List Binding}
     (hv : ABase O P As (.ClosureV ps b (.Env tys vs)))
     (hw : ABase O P As (.ClosureV ps b (.Env tys vs'))) :
