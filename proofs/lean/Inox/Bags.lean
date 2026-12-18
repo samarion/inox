@@ -126,7 +126,7 @@ theorem get_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.D
     intro fuel tps' tenv hf
     cases P with
     | Program fs cs ss is eq _ =>
-    obtain ⟨hget, hnode, helem⟩ := hP
+    obtain ⟨⟨_, _, hget⟩, hnode, helem⟩ := hP
     rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
     simp only [hget, bind_all, getBody]
     simp [fevalA, feval_boolA, feval_andA, lookup_var, env_vars, hN.node_leaf, hN.elem_leaf]
@@ -134,7 +134,7 @@ theorem get_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.D
     intro fuel tps' tenv hf
     cases P with
     | Program fs cs ss is eq _ =>
-    obtain ⟨hget, hnode, helem⟩ := hP
+    obtain ⟨⟨_, _, hget⟩, hnode, helem⟩ := hP
     rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
     simp only [hget, bind_all, getBody]
     cases same <;>
@@ -146,7 +146,7 @@ theorem get_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.D
     have hf2 : (d2 : Int) < fuel - 1 := by omega
     cases P with
     | Program fs cs ss is eq _ =>
-    obtain ⟨hget, hnode, helem⟩ := hP
+    obtain ⟨⟨_, _, hget⟩, hnode, helem⟩ := hP
     rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
     simp only [hget, bind_all, getBody]
     have e1 := fun tenv' => ih1 (fuel - 1) [Ty.TypeParameter N.T] tenv' hf1
@@ -189,7 +189,7 @@ theorem get_eval_any {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN :
     · right; rw [fcallA, dite_eq_left_of_eq_true (eq_true hf)]
     cases P with
     | Program fs cs ss is eq _ =>
-    obtain ⟨hget, hnode, helem⟩ := hP
+    obtain ⟨⟨_, _, hget⟩, hnode, helem⟩ := hP
     rw [fcallA, dite_eq_right_of_eq_false (eq_false hf)]
     simp only [hget, bind_all, getBody]
     rcases ih1 (fuel - 1) [Ty.TypeParameter N.T] (bind_types [N.T] tps' tenv) with e1 | e1 <;>
@@ -277,8 +277,8 @@ theorem same_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.
     intro fuel tps' tenv hf
     cases P with
     | Program fs cs ss is eqm _ =>
-    obtain ⟨hget, hnode, helem⟩ := hP
-    obtain ⟨_, hsame⟩ := hE
+    obtain ⟨⟨_, _, hget⟩, hnode, helem⟩ := hP
+    obtain ⟨_, ⟨_, _, hsame⟩⟩ := hE
     rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
     simp only [hsame, bind_all, sameBody]
     simp [fevalA, feval_boolA, feval_andA, lookup_var, env_vars, hN.node_leaf, hN.elem_leaf]
@@ -290,8 +290,8 @@ theorem same_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.
       (by omega)
     cases P with
     | Program fs cs ss is eqm _ =>
-    obtain ⟨hget, hnode, helem⟩ := hP
-    obtain ⟨_, hsame⟩ := hE
+    obtain ⟨⟨_, _, hget⟩, hnode, helem⟩ := hP
+    obtain ⟨_, ⟨_, _, hsame⟩⟩ := hE
     rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
     simp only [hsame, bind_all, sameBody]
     simp [fevalA, feval_boolA, feval_andA, feval_listA, lookup_var, env_vars, env_types, hN.node_elem,
@@ -303,8 +303,8 @@ theorem same_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.
     have e2 := fun tenv' => ih2 (fuel - 1) [Ty.TypeParameter N.T] tenv' (by omega)
     cases P with
     | Program fs cs ss is eqm _ =>
-    obtain ⟨hget, hnode, helem⟩ := hP
-    obtain ⟨_, hsame⟩ := hE
+    obtain ⟨⟨_, _, hget⟩, hnode, helem⟩ := hP
+    obtain ⟨_, ⟨_, _, hsame⟩⟩ := hE
     rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
     simp only [hsame, bind_all, sameBody]
     have hd : decide (∀ k ∈ ks1 ++ ks2, f k = g k) =
@@ -341,7 +341,7 @@ theorem equal_call {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N
       [Ty.TypeParameter N.T] tenv' (by omega)
     cases P with
     | Program fs cs ss is eqm _ =>
-    obtain ⟨heq, _⟩ := hE
+    obtain ⟨⟨_, _, heq⟩, _⟩ := hE
     rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
     simp only [heq, bind_all, equalsBody]
     have hd : decide (∀ k ∈ ks1 ++ ks2, f k = g k) =
@@ -384,7 +384,7 @@ theorem construct_leaf (hN : N.Distinct) (hS : HasSort N inv bi eq P) {fuel : In
       .Ok (.ADTV N.leaf (erase_all (O.resolve_all (env_types env) tps)) []) := by
   cases P with
   | Program fs cs ss is eqs _ =>
-  obtain ⟨hinv, hsort, hleaf⟩ := hS
+  obtain ⟨⟨_, _, hinv⟩, hsort, hleaf⟩ := hS
   rw [fconstructA]
   simp only [hleaf, hsort]
   rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
@@ -397,8 +397,8 @@ theorem construct_node (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv 
       .Ok (.ADTV N.node (erase_all (O.resolve_all (env_types env) tps)) vs) := by
   cases P with
   | Program fs cs ss is eqs _ =>
-  obtain ⟨hinv, hsort, hleaf⟩ := hS
-  obtain ⟨hget, hnode, helem⟩ := hP
+  obtain ⟨⟨_, _, hinv⟩, hsort, hleaf⟩ := hS
+  obtain ⟨⟨_, _, hget⟩, hnode, helem⟩ := hP
   rw [fconstructA]
   simp only [hnode, hsort]
   rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
@@ -412,8 +412,8 @@ theorem construct_elem (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv 
       .Ok (.ADTV N.elem (erase_all (O.resolve_all (env_types env) tps)) [k, .IntV n]) := by
   cases P with
   | Program fs cs ss is eqs _ =>
-  obtain ⟨hinv, hsort, hleaf⟩ := hS
-  obtain ⟨hget, hnode, helem⟩ := hP
+  obtain ⟨⟨_, _, hinv⟩, hsort, hleaf⟩ := hS
+  obtain ⟨⟨_, _, hget⟩, hnode, helem⟩ := hP
   rw [fconstructA]
   simp only [helem, hsort]
   rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
@@ -981,8 +981,8 @@ theorem sort_equality_bag {inv bi eq : Id} (hP : HasBags N P) (hS : HasSort N in
     {c : Id} (hc : c = N.node ∨ c = N.elem ∨ c = N.leaf) : sort_equality P c = some eq := by
   cases P with
   | Program fs cs ss is eqs _ =>
-  obtain ⟨hinv, hsort, hleaf⟩ := hS
-  obtain ⟨hget, hnode, helem⟩ := hP
+  obtain ⟨⟨_, _, hinv⟩, hsort, hleaf⟩ := hS
+  obtain ⟨⟨_, _, hget⟩, hnode, helem⟩ := hP
   rcases hc with rfl | rfl | rfl <;> simp [sort_equality, hnode, helem, hleaf, hsort]
 
 end Expressions

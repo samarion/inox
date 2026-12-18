@@ -1429,7 +1429,7 @@ theorem callCheck_refinesX (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none
   split at h
   · next f args =>
     split at h
-    · next params body vals hf hvals =>
+    · next params _ _ body vals hf hvals =>
       simp only [Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨_, hvf⟩ := h
       simp only [fevalA] at hv

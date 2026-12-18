@@ -727,7 +727,7 @@ theorem typing_total {As : Asm} {G : Graph} {O : Oracle} {R : InputRead} {L : Li
             · simp only [Bool.and_eq_true, decide_eq_true_eq] at hcc
               obtain ⟨⟨⟨-, -⟩, hnodup⟩, -⟩ := hcc
               split at hfn
-              · rename_i g0 p body s4 tps4 eq4 hlf hls4
+              · rename_i g0 p _ _ body s4 tps4 eq4 hlf hls4
                 simp only [Bool.and_eq_true, beq_iff_eq] at hfn
                 obtain ⟨⟨⟨hg0, -⟩, -⟩, hbr⟩ := hfn
                 subst g0
@@ -968,7 +968,7 @@ theorem up_guarded (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
               obtain ⟨⟨⟨hc0, hs0⟩, hl⟩, hfs⟩ := hcc
               subst c0 s0
               split at hfn
-              · rename_i g0 p body s4 tps4 eq4 hlf hls4
+              · rename_i g0 p _ _ body s4 tps4 eq4 hlf hls4
                 simp only [Bool.and_eq_true, beq_iff_eq] at hfn
                 obtain ⟨⟨⟨hg0, hs4⟩, hlen⟩, hbr⟩ := hfn
                 subst g0 s4

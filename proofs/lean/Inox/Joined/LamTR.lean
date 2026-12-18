@@ -1199,7 +1199,7 @@ theorem tr_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {
           dsimp only at hr
           split at hr
           · rename_i bs hbs
-            obtain ⟨-, hok⟩ := hGT q hmem nm tparams params body (by rw [hq1]; exact hfd)
+            obtain ⟨-, hok⟩ := hGT q hmem nm tparams params _ _ body (by rw [hq1]; exact hfd)
             rw [hqe] at hok
             obtain ⟨bs', hbs', hE⟩ := tenv_bind (tenv_nil (O := O) (P := .Program fs cs ss is eq x)
               [] []) hxy hbs

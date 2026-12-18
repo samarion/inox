@@ -2006,8 +2006,8 @@ def tcGtCheck (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (GT
 
 theorem tcGtCheck_ok {R : InputRead} {GT : List (Id × List Ty × List Ty × Ty)}
     (h : tcGtCheck R.funs R.ctors R.sorts GT = true) : GTOk R.program GT := by
-  intro q hq nm tparams ids body hl
-  have hl' : lookup_fun R.funs q.1 = .Ok (.FunDef nm tparams ids _ _ body) := hl
+  intro q hq nm tparams ids pts r body hl
+  have hl' : lookup_fun R.funs q.1 = .Ok (.FunDef nm tparams ids pts r body) := hl
   have := List.all_eq_true.mp h q hq
   simp only [hl', Bool.and_eq_true, beq_iff_eq] at this
   obtain ⟨hlen, hty⟩ := this
@@ -2917,7 +2917,7 @@ theorem mergeCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {m : MergeEnt
   · simp only [sigsOf, List.any_map, List.any_eq_true, Function.comp, beq_iff_eq] at hg
     exact hg
   · split at hb
-    · next g0 tps ps b hl =>
+    · next g0 tps ps pts rt b hl =>
       simp only [Bool.and_eq_true, beq_iff_eq] at hb
       obtain ⟨rfl, hb⟩ := hb
       split at hb
@@ -2927,7 +2927,7 @@ theorem mergeCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {m : MergeEnt
         obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, hK⟩, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, hmk⟩, s, hs, hsn, hsh⟩ := hb
         cases Inox.Lowered.tyEq_eq _ _ _ hK
         obtain ⟨hD, hcs⟩ := mergeKeyCheck_spec hmk
-        refine ⟨p1, p2, p3, x, hl, h1, h2, h3, h4, h5, h6, hD, hcs, s, hs, hsn, ?_⟩
+        refine ⟨p1, p2, p3, x, ⟨_, _, hl⟩, h1, h2, h3, h4, h5, h6, hD, hcs, s, hs, hsn, ?_⟩
         revert hsh
         split
         · next K1 K2 B1 K3 B2 K4 B3 hp hr =>
@@ -8031,10 +8031,10 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       simp only [hf] at hc
       unfold funCheck at hc
       split at hc
-      · next f0 tp ps b g1 tp' ps' b' hb hb' =>
+      · next f0 tp ps _ _ b g1 tp' ps' _ _ b' hb hb' =>
         simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at hc
         obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, hl⟩ := hc
-        exact ⟨tp, ps, ps', b, b', hb, hb', hnd, hl1, hl2, funBodyCheck_sound hl⟩
+        exact ⟨tp, ps, ps', b, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2, funBodyCheck_sound hl⟩
       · cases hc
     · cases hf'
   have hFb : Funs R.program (linkProgram R r L0) (L.sig R).base := by
@@ -8044,10 +8044,10 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     simp only [show (L.sig R).rfuns f = some (g, ks, k) from hf] at hc
     unfold funCheck at hc
     split at hc
-    · next f0 tp ps b g1 tp' ps' b' hb hb' =>
+    · next f0 tp ps _ _ b g1 tp' ps' _ _ b' hb hb' =>
       simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at hc
       obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, hl⟩ := hc
-      exact ⟨tp, ps, ps', b, b', hb, hb', hnd, hl1, hl2, funBodyCheck_sound hl⟩
+      exact ⟨tp, ps, ps', b, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2, funBodyCheck_sound hl⟩
     · cases hc
   clear hrfuns
   have hC : Ctors R.program (linkProgram R r L0) (L.sig R) := by
@@ -8138,13 +8138,13 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         split at hv
         · next s0 tps inv eq h2 =>
           split at hv
-          · next g tps' p0 B0 h3 =>
+          · next g tps' p0 _ _ B0 h3 =>
             split at hv
             · next hg =>
               subst hg
               simp only [Option.some.injEq, Prod.mk.injEq] at hv
               obtain ⟨rfl, rfl, rfl⟩ := hv
-              exact ⟨_, _, _, _, _, _, c0, s, s0, tps, eq, g, tps', rfl, h1, h2, h3⟩
+              exact ⟨_, _, _, _, _, _, c0, s, s0, tps, eq, g, tps', rfl, h1, h2, ⟨_, _, h3⟩⟩
             · cases hv
           · cases hv
         · cases hv
@@ -8344,13 +8344,13 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     intro f ps b h
     simp only [Link.sig] at h
     split at h
-    · next f0 tps ps0 b0 hl =>
+    · next f0 tps ps0 _ _ b0 hl =>
       split at h
       · next he =>
         subst he
         simp only [Option.some.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, rfl⟩ := h
-        exact ⟨tps, hl⟩
+        exact ⟨tps, _, _, hl⟩
       · cases h
     · cases h
   have hInl : ∀ f ps b, (L.sig R).inl f = some (ps, b) →
@@ -8359,7 +8359,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     intro f ps b h
     obtain ⟨tparams, hf⟩ := hInl0 f ps b h
     refine ⟨tparams, hf, fun ts ht => ?_⟩
-    have hf' : lookup_fun R.funs f = .Ok (.FunDef f tparams ps _ _ b) := hf
+    obtain ⟨_, _, hf'⟩ : ∃ pts r, lookup_fun R.funs f = .Ok (.FunDef f tparams ps pts r b) := hf
     simp only [Link.sig, hf'] at ht
     simpa using ht.symm
   -- the values of the variables of the query: those of the variables of the input, as Logos
@@ -8960,7 +8960,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       by_cases hnil : L.lm = [] ∧ L.lc = []
       · exact .inl fun c => by simp [Link.sig, hnil.1, hnil.2]
       · refine .inr fun f tparams ps' b' hf => ?_
-        have hm := Inox.Bridge.lookup_fun_mem (show lookup_fun R.funs f = _ from hf)
+        have hm := Inox.Bridge.lookup_fun_mem hf.choose_spec.choose_spec
         cases hlm : L.lm with
         | cons p ps =>
           have h' := hlc p (by rw [hlm]; exact List.mem_cons_self)

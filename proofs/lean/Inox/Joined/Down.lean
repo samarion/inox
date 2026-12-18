@@ -1971,7 +1971,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
               cases Ps with
               | Program fns cs ss is eqs ft =>
                 intro hFS hav
-                have hl' : lookup_fun fns f = .Ok (.FunDef f tparams ps _ _ body) := hFS
+                obtain ⟨_, _, hl'⟩ : ∃ pts r, lookup_fun fns f = .Ok (.FunDef f tparams ps pts r body) := hFS
                 simp only [witsC, hl', hav, hbs, if_true, List.zip_nil_right, instQ_nil]
                 exact hp
             have hk : KeysIn CT (witKeys cg ω body) := by
@@ -1980,7 +1980,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
               cases Ps with
               | Program fns cs ss is eqs ft =>
                 intro hFS this
-                have hl' : lookup_fun fns f = .Ok (.FunDef f tparams ps _ _ body) := hFS
+                obtain ⟨_, _, hl'⟩ : ∃ pts r, lookup_fun fns f = .Ok (.FunDef f tparams ps pts r body) := hFS
                 simpa only [witKeysP, witKeysC, hl', if_true, List.zip_nil_right, instQ_nil] using this
             obtain ⟨B1, h1⟩ :=
               false_sound hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hDk hS0 hPc hDK hBI hIH hRH hCg 1000 _ _ body b'

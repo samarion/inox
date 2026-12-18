@@ -3055,8 +3055,8 @@ def mergeCheck (R : InputRead) (r : TermSteps) (L : Link) (m : MergeEntry) : Boo
   let D := dataOf r
   (sigsOf r.equations).any (·.name == m.g) &&
   (match lookup_fun (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) m.g with
-   | .Ok (.FunDef g0 tps ps _ _ b) => g0 == m.g &&
-     match Inox.MergeFn.mergeShape (.FunDef g0 tps ps _ _ b) with
+   | .Ok (.FunDef g0 tps ps pts rt b) => g0 == m.g &&
+     match Inox.MergeFn.mergeShape (.FunDef g0 tps ps pts rt b) with
      | some (h', c', p1, p2, p3, x, K) =>
        h' == m.h && c' == m.c && Inox.Lowered.tyEq 100 K m.keyTy &&
        x != p1 && x != p2 && x != p3 && p1 != p2 && p1 != p3 && p2 != p3 &&

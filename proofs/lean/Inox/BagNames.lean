@@ -53,12 +53,13 @@ def funIs (d : Result FunDef) (f : Id) (tps ps : List Id) (b : Expr) : Bool :=
   | _ => false
 
 theorem funIs_sound {d : Result FunDef} {f : Id} {tps ps : List Id} {b : Expr}
-    (h : funIs d f tps ps b = true) : d = .Ok (.FunDef f tps ps _ _ b) := by
+    (h : funIs d f tps ps b = true) : ∃ pts r, d = .Ok (.FunDef f tps ps pts r b) := by
   unfold funIs at h
   split at h
-  · simp only [Bool.and_eq_true, beq_iff_eq] at h
+  · next _ _ _ pts r _ =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, hb⟩ := h
-    rw [exprEq_eq _ _ _ hb]
+    exact ⟨pts, r, by rw [exprEq_eq _ _ _ hb]⟩
   · cases h
 
 /-- Whether the fields are those of the names and types `fs`. -/

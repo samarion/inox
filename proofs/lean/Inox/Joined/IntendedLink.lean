@@ -2496,7 +2496,7 @@ private theorem baseSound_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
     intro f ps b h
     obtain ⟨tparams, hf⟩ := hInl0 f ps b h
     refine ⟨tparams, hf, fun ts ht => ?_⟩
-    have hf' : Inox.Semantics.lookup_fun R.funs f = .Ok (.FunDef f tparams ps _ _ b) := hf
+    obtain ⟨_, _, hf'⟩ : ∃ pts r, Inox.Semantics.lookup_fun R.funs f = .Ok (.FunDef f tparams ps pts r b) := hf
     simp only [Link.sig, hf'] at ht
     simpa using ht.symm
   refine Inox.Lowered.base_sound hO hTW (hLp0 ▸ rfuns_intended hlink) (hLp0 ▸ ctors_intended hlink)
