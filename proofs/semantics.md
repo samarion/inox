@@ -3335,7 +3335,8 @@ they capture and read checked at the types that `value-type` gives them.
       (and (and (is-type k (type-of P gt sub ctx a)) (is-type v (type-of P gt sub ctx b)))
         (type-of-pairs P gt sub ctx k v rest)))))
 
-;; the bodies of the instances of `gt` type check at their result types
+;; the instances of `gt` are of functions of the program, at their declared types, and their
+;; bodies type check at their result types
 (define (instances-ok (P Program) (gt (List Instance)) (insts (List Instance))) Bool
   (match insts
     ((Nil) true)
@@ -3351,7 +3352,7 @@ they capture and read checked at the types that `value-type` gives them.
                       (and (= (erase-all ts) (erase-all (subst-types sub pts)))
                         (= (erase u) (erase (subst-type sub r)))))
                     (is-type (erase u) (type-of P gt sub (zip-params ids ts) body)))))
-              (_ true))))
+              (_ false))))
         (instances-ok P gt rest)))))
 
 (define (ids-fit-exactly (xs (List Id)) (ts (List Type))) Bool

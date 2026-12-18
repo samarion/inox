@@ -477,7 +477,7 @@ theorem eval_out (hO : O.Sound) {fs : List FunDef} {x1 x2 x3 x4 x5} :
     refine ⟨fun hp fuel hf => ?_, fun fuel w hw => ?_⟩
     · rw [eval, eval_linE hρ v L hv]; exact h1 hp fuel hf
     · rw [eval, eval_linE hρ v L hv] at hw; exact h2 fuel w hw
-  · obtain ⟨g, -, -, hg⟩ := inFun_spec hf
+  · obtain ⟨g, _, _, hg⟩ := inFun_spec hf
     have hcall : ∀ fuel, eval O (.Program fs x1 x2 x3 x4 x5) true fuel ev
         (.FunctionInvocation f [] [arg]) = if fuel ≤ 0 then .OutOfFuel else
           eval O (.Program fs x1 x2 x3 x4 x5) true (fuel - 1)

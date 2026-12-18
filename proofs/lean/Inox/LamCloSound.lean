@@ -284,7 +284,7 @@ theorem cloOf_val {A : Asm} {O : Oracle} {R : InputRead} {n : Int} {bs : List Bi
         lookup_fun R.funs f = .Ok (.FunDef g tpars ps pts rt (.ADT c0 tps' es)) := by
       unfold adtFun at hf
       split at hf
-      · cases hf; exact ⟨_, _, _, by assumption⟩
+      · cases hf; exact ⟨_, _, _, _, _, by assumption⟩
       · cases hf
     obtain ⟨c', s, T1, T2, T3, hct, hst⟩ : ∃ c' s T1 T2 T3,
         lookup_ctor R.ctors c0 = .Ok (.Constructor c' s fields) ∧

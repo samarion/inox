@@ -4334,7 +4334,7 @@ object Semantics {
                     val sub = zip_params(tparams, tps)
                     ((ids_fit_exactly(ids, ts) && ((erase_all(ts) == erase_all(subst_types(sub, pts))) && (erase(u) == erase(subst_type(sub, r))))) && is_type(erase(u), type_of(v_P, gt, sub, zip_params(ids, ts), body)))
                   }
-                case _ => true
+                case _ => false
               })
           }) && instances_ok(v_P, gt, rest))
       })

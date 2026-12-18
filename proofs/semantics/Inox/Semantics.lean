@@ -4544,7 +4544,7 @@ def instances_ok (P : Program) (gt : List Instance) (insts : List Instance) : Bo
         (let sub := (zip_params tparams tps)
         (((ids_fit_exactly ids ts) && ((decide ((erase_all ts) = (erase_all (subst_types sub pts)))) && (decide ((erase u) = (erase (subst_type sub r)))))) && (is_type (erase u) (type_of P gt sub (zip_params ids ts) body))))
       | _ =>
-        true)) && (instances_ok P gt rest)))
+        false)) && (instances_ok P gt rest)))
 
 def env_subst (O : Oracle) (tys : List TypeBinding) : List Param :=
   (match tys with

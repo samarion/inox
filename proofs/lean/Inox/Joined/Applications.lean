@@ -1744,18 +1744,18 @@ def Link.appRefs (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
 
 /-- The body of a lambda checks, as `semantics.md` checks the bodies of closures (`type-of`,
 without instances of functions), at the result type without refinements, where its parameters
-have their types and the variables that it captures the types of `Γ`: then its closures are
+have their types and the variables that it captures the types of `Γ`, erased: then its closures are
 admissible (`admissible_int_lam`). -/
 def lamTyped (R : InputRead) (Γ : List (Id × Ty)) (ps : List Param) (b : Expr) (U : Ty) : Bool :=
   match tcE R.ctors R.sorts [] [] (ctxL (append_params (zip_params (param_ids ps) (param_types ps))
-      (Γ.map fun p => .Param p.1 p.2))) b with
+      (Γ.map fun p => .Param p.1 (erase p.2)))) b with
   | some T => ebeq T (erase U)
   | none => false
 
 theorem lamTyped_eq {R : InputRead} {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {U : Ty}
     (h : lamTyped R Γ ps b U = true) :
     type_of R.program [] [] (append_params (zip_params (param_ids ps) (param_types ps))
-      (Γ.map fun p => .Param p.1 p.2)) b = some (erase U) := by
+      (Γ.map fun p => .Param p.1 (erase p.2))) b = some (erase U) := by
   unfold lamTyped at h
   rw [InputRead.program, type_of_eq _ _ _ _ _ _ [] _ b (Nat.lt_succ_self _)]
   split at h
@@ -1784,7 +1784,7 @@ theorem lamTyped_ints {O : Oracle} (hO : O.Sound) {R : InputRead} {ps : List Par
       ∃ i, lookup_var vs x = .Ok (.IntV i))
     (htyp : lamTyped R (as.map fun p => (p.1, .IntegerType)) ps b U = true) :
     admissible O R.program (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true :=
-  admissible_int_lam hO hpi hsc hpe hb (by simpa [List.map_map, Function.comp_def] using lamTyped_eq htyp)
+  admissible_int_lam hO hpi hsc hpe hb (by simpa [List.map_map, Function.comp_def, erase] using lamTyped_eq htyp)
 
 /-- A lambda that the link names by a constant (`Link.lm`): outside programs that compare
 functions, with its free variables among its parameters and the integer variables that it

@@ -1745,8 +1745,8 @@ theorem funs_intended {qOk : Inox.Semantics.Expr → Bool} {R : InputRead}
             simp only [hf1, hf2, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at hfc
             rcases hfc with ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hlen1⟩, hlen2⟩, hbody⟩
             refine ⟨tp, ps, ps', b, b', ?_, ?_, hnd, hlen1, hlen2, funBodyCheck_sound hbody⟩
-            · exact hf1
-            · exact hf2
+            · exact ⟨_, _, hf1⟩
+            · exact ⟨_, _, hf2⟩
 
 theorem rfuns_intended {qOk : Inox.Semantics.Expr → Bool} {R : InputRead}
     {r : Inox.TermSteps} {L : Link} (hL : linkCheckWith qOk R r L = true) :
@@ -1772,8 +1772,8 @@ theorem rfuns_intended {qOk : Inox.Semantics.Expr → Bool} {R : InputRead}
           simp only [hf1, hf2, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at hfc
           rcases hfc with ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hlen1⟩, hlen2⟩, hbody⟩
           refine ⟨tp, ps, ps', b, b', ?_, ?_, hnd, hlen1, hlen2, funBodyCheck_sound hbody⟩
-          · exact hf1
-          · exact hf2
+          · exact ⟨_, _, hf1⟩
+          · exact ⟨_, _, hf2⟩
 
 theorem ctors_intended {qOk : Inox.Semantics.Expr → Bool} {R : InputRead}
     {r : Inox.TermSteps} {L : Link} (hL : linkCheckWith qOk R r L = true) :
@@ -1879,7 +1879,7 @@ theorem ctors_intended {qOk : Inox.Semantics.Expr → Bool} {R : InputRead}
                         exact ⟨R.funs, R.ctors, R.sorts, R.interps,
                           (if R.extEq = true then Inox.Semantics.FunctionEquality.ExtensionalEquality
                            else Inox.Semantics.FunctionEquality.NoFunctionEquality),
-                          Inox.Semantics.FunctionTypes.PartialFunctions, c0, s, s0, tps, eq, inv, tp, rfl, h1, h2, h3⟩
+                          Inox.Semantics.FunctionTypes.PartialFunctions, c0, s, s0, tps, eq, inv, tp, rfl, h1, h2, ⟨_, _, h3⟩⟩
                       · simp [hginv] at hinv
   · intro c; exact sortEq_programWithR _ _ _ _ c
   · intro c s tps ks hk hs
@@ -2189,7 +2189,7 @@ private theorem noTP_intended {R : InputRead}
   by_cases hnil : L.lm = [] ∧ L.lc = []
   · exact .inl fun c => by simp [Link.sig, hnil.1, hnil.2]
   · refine .inr fun f tparams ps' b' hf => ?_
-    have hm := Inox.Bridge.lookup_fun_mem (show Inox.Semantics.lookup_fun R.funs f = _ from hf)
+    have hm := Inox.Bridge.lookup_fun_mem hf.choose_spec.choose_spec
     have hfn := hfnT
     simp only [fnTCheck, Bool.and_eq_true, List.all_eq_true] at hfn
     cases hlm : L.lm with
@@ -2258,6 +2258,7 @@ private theorem merge_ok_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
     intro G0 hG0
     cases P
     simp only [Inox.Encoded.FunIn] at hfun
+    obtain ⟨_, _, hfun⟩ := hfun
     rw [Inox.Semantics.fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hG0]
     simp only [hfun, Inox.Semantics.bind_all]
   rw [hfn G' (by simp [G', hne_gh, hGg]), Inox.MergeFn.mergeBody,
@@ -2481,13 +2482,13 @@ private theorem baseSound_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
     intro f ps b h
     simp only [Link.sig] at h
     split at h
-    · next f0 tps ps0 b0 hl =>
+    · next f0 tps ps0 _ _ b0 hl =>
       split at h
       · next he =>
         subst he
         simp only [Option.some.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, rfl⟩ := h
-        exact ⟨tps, hl⟩
+        exact ⟨tps, _, _, hl⟩
       · cases h
     · cases h
   have hInl : ∀ f ps b, (L.sig R).inl f = some (ps, b) →
@@ -4308,7 +4309,7 @@ private theorem inl_intended {R : InputRead} {L : Link} :
       · next heq =>
         cases h
         subst heq
-        refine ⟨tps, by simpa [Inox.Encoded.FunIn, InputRead.program] using hl,
+        refine ⟨tps, ⟨_, _, by simpa [InputRead.program] using hl⟩,
           fun ts hts => ?_⟩
         simp only [Link.sig, hl, beq_self_eq_true, ite_true, Option.some.injEq] at hts
         exact hts.symm
