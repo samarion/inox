@@ -3646,7 +3646,12 @@ def lamFree (R : InputRead) (r : TermSteps) (L : Link) (c : Id) : Bool :=
     ((L.la.lookup c).getD []).all (fun p => (L.pre p.2).isNone &&
       ((L.wkeys R).lookup p.2 matches some .IntegerType) &&
       ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2).isSome ||
-      L.ωg.any (·.2 == p.2) && ((L.gkeys R).lookup p.2 matches some .IntegerType)) &&
+      L.ωg.any (·.2 == p.2) && ((L.gkeys R).lookup p.2 matches some .IntegerType) ||
+      -- or integer variables of the input, which the query has as the variables that they are
+      -- lowered to
+      L.pre p.2 == some p.1 && (R.vars.lookup p.1 matches some .IntegerType) &&
+      ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2).isSome &&
+      !L.ωg.any (·.2 == p.2)) &&
     decide (((L.la.lookup c).getD []).map Prod.fst).Nodup
 
 theorem laOk_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Id}
@@ -3677,15 +3682,31 @@ theorem lamFree_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id}
     L.appTy R c = none ∧ (∀ p ∈ L.υ, p.2 ≠ c) ∧
     (∀ m ∈ L.mg, m.h ≠ c ∧ m.c ≠ c) ∧ (∀ p ∈ L.cs, p.1 ≠ c) ∧ (∀ p ∈ L.φ, p.2 ≠ c) ∧
     (∀ e ∈ r.equations, (sigOf e).name ≠ c) ∧ (∀ s ∈ freeSigs r, s.name ≠ c) ∧
-    (∀ p ∈ (L.la.lookup c).getD [], (L.pre p.2 = none ∧
+    (∀ p ∈ (L.la.lookup c).getD [], ((L.pre p.2 = none ∧
       (L.wkeys R).lookup p.2 = some .IntegerType ∧
       ∃ T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2 = some T) ∨
-      (∃ q ∈ L.ωg, q.2 = p.2) ∧ (L.gkeys R).lookup p.2 = some .IntegerType) ∧
+      (∃ q ∈ L.ωg, q.2 = p.2) ∧ (L.gkeys R).lookup p.2 = some .IntegerType) ∨
+      L.pre p.2 = some p.1 ∧ R.vars.lookup p.1 = some .IntegerType ∧
+      (∃ T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2 = some T) ∧
+      ∀ q ∈ L.ωg, q.2 ≠ p.2) ∧
     (((L.la.lookup c).getD []).map Prod.fst).Nodup := by
   simp only [lamFree, Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq,
     Option.isNone_iff_eq_none, decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hv, h0⟩, h00⟩, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h
-  refine ⟨?_, h0, h00, h1, h2, h3, h4, h5, h6, h7, fun p hp => laOk_spec (h8 p hp), h9⟩
+  refine ⟨?_, h0, h00, h1, h2, h3, h4, h5, h6, h7, fun p hp => ?_, h9⟩
+  rotate_left
+  · have h := h8 p hp
+    rw [Bool.or_eq_true] at h
+    rcases h with h | h
+    · exact .inl (laOk_spec h)
+    · simp only [Bool.and_eq_true, beq_iff_eq, Option.isSome_iff_exists, Bool.not_eq_true',
+        List.any_eq_false] at h
+      refine .inr ⟨h.1.1.1, ?_, h.1.2, fun q hq he => h.2 q hq (by simp [he])⟩
+      have h2 := h.1.1.2
+      revert h2
+      cases R.vars.lookup p.1 with
+      | none => simp
+      | some T => cases T <;> simp
   split at hv
   · next As B hl => exact ⟨As, B, hl⟩
   · cases hv
