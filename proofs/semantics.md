@@ -3363,8 +3363,8 @@ they capture and read checked at the types that `value-type` gives them.
     ((Nil) (Nil))
     ((Cons (TypeBinding x u uenv) rest) (Cons (Param x (resolve uenv u)) (env-subst rest)))))
 
-;; the type of a value as far as the check goes: of a closure, its parameter types and the type of
-;; its body, in the context of the types of the captured values that it reads
+;; the type of a value as far as the check goes, without refinements: of a closure, its parameter
+;; types and the type of its body, in the context of the types of the captured values that it reads
 (define (value-type (P Program) (gt (List Instance)) (v Value)) (Option Type)
   (match v
     ((IntV _) (Some (IntegerType)))
@@ -3386,9 +3386,9 @@ they capture and read checked at the types that `value-type` gives them.
                 ((Some u) (Some (FunctionType (erase-all ts) u)))
                 ((None) (None))))
             ((None) (None))))))
-    ((SetV t _) (Some (SetType t)))
-    ((BagV t _) (Some (BagType t)))
-    ((MapV k t _ _) (Some (MapType k t)))
+    ((SetV t _) (Some (SetType (erase t))))
+    ((BagV t _) (Some (BagType (erase t))))
+    ((MapV k t _ _) (Some (MapType (erase k) (erase t))))
     ((ADTV c tps _)
       (match P
         ((Program _ cs _ _ _ _)

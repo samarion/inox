@@ -459,8 +459,9 @@ macro "cv_auto" : tactic => `(tactic| repeat' (first
 /-- One step of `cv_all`: the match, then the free variables. -/
 macro "cv_step" : tactic => `(tactic| first
   | exact Cv.none
-  | (refine Cv.iff ?_ (fun z => ?_) (fun w => ?_)
+  | (apply Cv.iff
      · cv_auto
+     all_goals intro z
      all_goals simp [occurs_free, occurs_free_type, or_assoc, and_assoc]))
 
 set_option maxHeartbeats 8000000 in
@@ -478,5 +479,179 @@ theorem cv_all : ∀ s : Nat,
       cases e <;> (try simp at hs) <;> unfold pair_expr <;> split <;> cv_step
     · intro t hs pre u
       cases t <;> (try simp at hs) <;> unfold pair_type <;> split <;> cv_step
+
+/-- The free variables of a match are paired by it: under `rho`, with free pairs among those of
+the match. -/
+theorem cv_expr {rho ps : List IdPair} {e f : Expr} (h : pair_expr rho e f = some ps) :
+    (∀ z, occurs_free z e = true → ∃ w qs, pair_var rho z w = some qs ∧ (∀ q ∈ qs, q ∈ ps) ∧
+      occurs_free w f = true) ∧
+    (∀ w, occurs_free w f = true → ∃ z qs, pair_var rho z w = some qs ∧ (∀ q ∈ qs, q ∈ ps) ∧
+      occurs_free z e = true) :=
+  (cv_all _).1 e (Nat.lt_succ_self _) rho f ps h
+
+/-! ## The type check respects matches -/
+
+theorem join_iff {a b : Option (List IdPair)} {ps : List IdPair} :
+    join_pairs a b = some ps ↔ ∃ xs ys, a = some xs ∧ b = some ys ∧ ps = xs ++ ys :=
+  ⟨join_some, by rintro ⟨xs, ys, rfl, rfl, rfl⟩; simp⟩
+
+theorem pairs_if_iff {c : Bool} {ps : List IdPair} : pairs_if c = some ps ↔ c = true ∧ ps = [] :=
+  ⟨pairs_if_some, by rintro ⟨rfl, rfl⟩; simp⟩
+
+/-- What a context says of the free variables of an expression, it says of those of a matching
+one, in a related context. -/
+theorem vars_pair (F : Option Ty → Bool) {rho ps : List IdPair} {e f : Expr} {c1 c2 : List Param}
+    (h : pair_expr rho e f = some ps) (hc : CRel rho ps c1 c2) :
+    (∀ z, ((!(occurs_free z e)) || F (ctx_type c1 z)) = true) ↔
+      (∀ z, ((!(occurs_free z f)) || F (ctx_type c2 z)) = true) := by
+  obtain ⟨h1, h2⟩ := cv_expr h
+  constructor
+  · intro H w
+    cases hw : occurs_free w f
+    · rfl
+    · obtain ⟨z, qs, hp, hq, hz⟩ := h2 w hw
+      have := H z
+      rw [hz, hc z w qs hp hq] at this
+      simpa using this
+  · intro H z
+    cases hz : occurs_free z e
+    · rfl
+    · obtain ⟨w, qs, hp, hq, hw⟩ := h1 z hz
+      have := H w
+      rw [hw, ← hc z w qs hp hq] at this
+      simpa using this
+
+theorem ctx_vars_pair {rho ps : List IdPair} {e f : Expr} {c1 c2 : List Param}
+    (h : pair_expr rho e f = some ps) (hc : CRel rho ps c1 c2) : ctx_vars c1 e = ctx_vars c2 f := by
+  simp only [ctx_vars]
+  exact decide_eq_decide.2 (vars_pair (fun o => is_some_type o) h hc)
+
+theorem eq_vars_pair (cs : List Constructor) (ss : List ADTSort) {rho ps : List IdPair}
+    {e f : Expr} {c1 c2 : List Param} (h : pair_expr rho e f = some ps) (hc : CRel rho ps c1 c2) :
+    eq_vars cs ss c1 e = eq_vars cs ss c2 f := by
+  simp only [eq_vars]
+  exact decide_eq_decide.2 (vars_pair (fun o => match o with
+    | some t => eq_type ss (eq_sorts cs ss) [] t
+    | none => false) h hc)
+
+theorem is_error_pair {rho ps : List IdPair} {e f : Expr} (h : pair_expr rho e f = some ps) :
+    is_error e = is_error f := by
+  cases e <;> unfold pair_expr at h <;> split at h <;> first | rfl | (simp at h; done) | (cases h; rfl)
+
+section
+variable (hO : O.SoundRest) (P : Program) (gt : List Instance) (sub : List Param)
+
+/-- A pair of some of the matches is one of all of them. -/
+macro "mem_tac" : tactic => `(tactic| first
+  | assumption
+  | (simp only [List.mem_append, List.nil_append, List.append_nil, List.append_assoc] at *; simp_all))
+
+set_option hygiene false in
+open Lean Elab Tactic Meta in
+/-- Rewrites the types of the subterms that the hypotheses match, in the contexts `c1` and `c2`. -/
+elab "pair_rw" : tactic => withMainContext do
+  for ldecl in (← getLCtx) do
+    if ldecl.isImplementationDetail then continue
+    let ty ← instantiateMVars ldecl.type
+    let some (_, lhs, _) := ty.eq? | continue
+    let fv ← Term.exprToSyntax (mkFVar ldecl.fvarId)
+    if lhs.isAppOfArity ``Inox.Semantics.pair_expr 3 then
+      try evalTactic (← `(tactic| simp only [IHE _ (by omega) _ _ _ c1 c2 $fv
+        (CRel.mono hc (fun q hq => by mem_tac))])) catch _ => pure ()
+      try evalTactic (← `(tactic| simp only [is_error_pair $fv])) catch _ => pure ()
+      try evalTactic (← `(tactic| simp only [ctx_vars_pair $fv (CRel.mono hc (fun q hq => by mem_tac))]))
+        catch _ => pure ()
+      try evalTactic (← `(tactic| simp only [eq_vars_pair _ _ $fv (CRel.mono hc (fun q hq => by mem_tac))]))
+        catch _ => pure ()
+    else if lhs.isAppOfArity ``Inox.Semantics.pair_var 3 then
+      try evalTactic (← `(tactic| simp only [hc _ _ _ $fv (fun q hq => by mem_tac)])) catch _ => pure ()
+    else if lhs.isAppOfArity ``Inox.Semantics.pair_exprs 3 then
+      try evalTactic (← `(tactic| simp only [IHL _ (by omega) _ _ $fv c1 c2
+        (CRel.mono hc (fun q hq => by mem_tac))])) catch _ => pure ()
+    else if lhs.isAppOfArity ``Inox.Semantics.pair_entries 3 then
+      try evalTactic (← `(tactic| simp only [IHP _ (by omega) _ _ $fv c1 c2
+        (CRel.mono hc (fun q hq => by mem_tac))])) catch _ => pure ()
+
+include hO in
+set_option maxHeartbeats 8000000 in
+/-- Matching expressions have one type, in contexts that give the variables that the match pairs
+the same types. -/
+theorem type_of_pair_all : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ f rho ps c1 c2,
+    pair_expr rho e f = some ps → CRel rho ps c1 c2 →
+      type_of P gt sub c1 e = type_of P gt sub c2 f := by
+  intro s
+  induction s with
+  | zero => intro e hs; omega
+  | succ s IHE =>
+    intro e hs f rho ps c1 c2 h hc
+    have IHL : ∀ es : List Expr, sizeOf es < s → ∀ fs xs, pair_exprs rho es fs = some xs →
+        ∀ c1 c2, CRel rho xs c1 c2 → type_of_list P gt sub c1 es = type_of_list P gt sub c2 fs := by
+      intro es
+      induction es with
+      | nil =>
+        intro _ fs xs h c1 c2 _
+        cases fs
+        · simp [type_of_list]
+        · simp [pair_exprs] at h
+      | cons a es ihl =>
+        intro hes fs xs h c1 c2 hc
+        cases fs with
+        | nil => simp [pair_exprs] at h
+        | cons b fs =>
+          simp only [pair_exprs, join_iff] at h
+          obtain ⟨xs1, ys1, h1, h2, rfl⟩ := h
+          simp only [List.cons.sizeOf_spec] at hes
+          simp only [type_of_list,
+            IHE a (by omega) b rho xs1 c1 c2 h1 (hc.mono fun q hq => by simp [hq]),
+            ihl (by omega) fs ys1 h2 c1 c2 (hc.mono fun q hq => by simp [hq])]
+    have IHP : ∀ es : List ExprPair, sizeOf es < s → ∀ fs xs, pair_entries rho es fs = some xs →
+        ∀ c1 c2, CRel rho xs c1 c2 → ∀ k v,
+          type_of_pairs P gt sub c1 k v es = type_of_pairs P gt sub c2 k v fs := by
+      intro es
+      induction es with
+      | nil =>
+        intro _ fs xs h c1 c2 _ k v
+        cases fs
+        · simp [type_of_pairs]
+        · simp [pair_entries] at h
+      | cons p es ihp =>
+        intro hes fs xs h c1 c2 hc k v
+        obtain ⟨a, b⟩ := p
+        cases fs with
+        | nil => simp [pair_entries] at h
+        | cons q fs =>
+          obtain ⟨a', b'⟩ := q
+          simp only [pair_entries, join_iff] at h
+          obtain ⟨xs1, ys1, ⟨xa, xb, ha, hb, rfl⟩, h2, rfl⟩ := h
+          simp only [List.cons.sizeOf_spec, ExprPair.ExprPair.sizeOf_spec] at hes
+          simp only [type_of_pairs,
+            IHE a (by omega) a' rho xa c1 c2 ha (hc.mono fun q hq => by simp [hq]),
+            IHE b (by omega) b' rho xb c1 c2 hb (hc.mono fun q hq => by simp [hq]),
+            ihp (by omega) fs ys1 h2 c1 c2 (hc.mono fun q hq => by simp [hq]) k v]
+    have h0 := h
+    cases e <;> (try simp at hs) <;> unfold pair_expr at h <;> (try split at h) <;> (try (cases h; done))
+    all_goals (try simp only [join_iff, pairs_if_iff, decide_eq_true_eq, Option.some.injEq] at h)
+    all_goals (try casesm* ∃ _, _, _ ∧ _)
+    all_goals (try subst_vars)
+    all_goals unfold type_of
+    all_goals (try dsimp only)
+    all_goals pair_rw
+    all_goals first
+      | rfl
+      | (rw [IHP _ (by omega) _ _ ‹pair_entries _ _ _ = some _› c1 c2
+          (CRel.mono hc fun q hq => List.mem_append_left _ hq)])
+      | (split
+         · rename_i t _
+           exact IHE _ (by omega) _ _ _ _ _ ‹pair_expr (IdPair.IdPair _ _ :: _) _ _ = some _›
+             (CRel.cons (CRel.mono hc fun q hq => List.mem_append_right _ hq) _ _ t)
+         · rfl)
+      | (rw [subst_params_eq sub (ep_params' hO [] ‹pair_params _ _ _ = some _›).1,
+            IHE _ (by omega) _ _ _ _ _ ‹pair_expr (bind_pairs _ _ _) _ _ = some _›
+              (CRel.binds _ _ _ (pair_params_length ‹pair_params _ _ _ = some _›)
+                (by simp [subst_types_length, param_types_length,
+                  pair_params_length ‹pair_params _ _ _ = some _›])
+                (CRel.mono hc fun q hq => List.mem_append_right _ hq))])
+
+end
 
 end Inox.QEquiv

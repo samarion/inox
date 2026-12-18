@@ -4379,9 +4379,9 @@ object Semantics {
               })
             }
           }
-        case SetV(t, _) => Some(SetType(t))
-        case BagV(t, _) => Some(BagType(t))
-        case MapV(k, t, _, _) => Some(MapType(k, t))
+        case SetV(t, _) => Some(SetType(erase(t)))
+        case BagV(t, _) => Some(BagType(erase(t)))
+        case MapV(k, t, _, _) => Some(MapType(erase(k), erase(t)))
         case ADTV(c, tps, _) => ((v_P) match {
             case Program(_, cs, _, _, _, _) => ((ctor_sort(cs, c)) match {
                 case Some(s) => Some(ADTType(s, tps))

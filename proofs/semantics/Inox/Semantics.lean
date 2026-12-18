@@ -4588,11 +4588,11 @@ def value_type (O : Oracle) (P : Program) (gt : List Instance) (v : Value) : Opt
     | Option.none =>
       Option.none)))
   | (Value.SetV t _) =>
-    (Option.some (Ty.SetType t))
+    (Option.some (Ty.SetType (erase t)))
   | (Value.BagV t _) =>
-    (Option.some (Ty.BagType t))
+    (Option.some (Ty.BagType (erase t)))
   | (Value.MapV k t _ _) =>
-    (Option.some (Ty.MapType k t))
+    (Option.some (Ty.MapType (erase k) (erase t)))
   | (Value.ADTV c tps _) =>
     (match P with
     | (Program.Program _ cs _ _ _ _) =>
