@@ -243,6 +243,7 @@ theorem ofTy_closure_fn {cs : List Constructor} {ss : List ADTSort} {T : Ty} {ps
   cases h with
   | refine h => simpa [isFnTy] using ofTy_closure_fn h
   | fn => rfl
+  | pi => rfl
 
 /-- A primitive value of a type is not of a type of function values. -/
 theorem ofTy_prim_nfn {cs : List Constructor} {ss : List ADTSort} :
@@ -6569,6 +6570,10 @@ theorem comp_has_vk {O : Oracle} {L : Link} {R : InputRead} {Cd : Id → Value �
     rw [← map_paramTy Ts] at hks hF
     exact comps_has_vk hcf hvs hF hks hr
   | _, _, _, _, .fn, hF, hk, h => by
+    simp only [compKind] at hk
+    obtain ⟨g, hg, rfl⟩ := Option.map_eq_some_iff.mp hk
+    exact ⟨.code (hcf _ g _ hg hF), h⟩
+  | _, _, _, _, .pi, hF, hk, h => by
     simp only [compKind] at hk
     obtain ⟨g, hg, rfl⟩ := Option.map_eq_some_iff.mp hk
     exact ⟨.code (hcf _ g _ hg hF), h⟩

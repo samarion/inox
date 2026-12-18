@@ -133,6 +133,10 @@ inductive OfTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Pr
   /-- A function value: a closure. What its applications are is what `has_type` checks. -/
   | fn {Ts : List Ty} {U : Ty} {ps : List Param} {b : Expr} {e : Env} :
       OfTy cs ss (.FunctionType Ts U) (.ClosureV ps b e)
+  /-- A function value of a dependent type: a closure. What its applications are is what
+  `has_type` checks. -/
+  | pi {qs : List Param} {U : Ty} {ps : List Param} {b : Expr} {e : Env} :
+      OfTy cs ss (.PiType qs U) (.ClosureV ps b e)
   /-- A set: of elements of the type of its elements. -/
   | set {A A' : Ty} {xs : List Value} (h : ∀ x ∈ xs, OfTy cs ss A x) :
       OfTy cs ss (.SetType A) (.SetV A' xs)
@@ -4501,6 +4505,7 @@ theorem typed_refl (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
   | _, _, .str _, _ => by rw [hO.value_eq]; simp
   | _, _, .tparam _ _, _ => by rw [hO.value_eq]; simp
   | _, _, .fn, hT => by simp [noFnTy] at hT
+  | _, _, .pi, hT => by simp [noFnTy] at hT
   | _, _, .refine h, hT => typed_refl hO hEq hcs h (by simpa [noFnTy] using hT)
   | _, _, .tuple h, hT => by
     rw [hO.value_eq]
@@ -4545,7 +4550,7 @@ theorem ofTy_base {cs : List Constructor} {ss : List ADTSort} :
   | _, _, .refine h => ofTy_base h
   | _, _, h@(.int _) | _, _, h@(.bool _) | _, _, h@(.real _) | _, _, h@(.bv _)
   | _, _, h@(.char _) | _, _, h@.unit | _, _, h@(.str _) | _, _, h@(.fp _) | _, _, h@(.rm _)
-  | _, _, h@(.tparam _ _) | _, _, h@.fn => ⟨_, h, rfl⟩
+  | _, _, h@(.tparam _ _) | _, _, h@.fn | _, _, h@.pi => ⟨_, h, rfl⟩
   | _, _, .adt hc hs hl hvs he => ⟨_, .adt hc hs hl hvs he, rfl⟩
   | _, _, .set h => ⟨_, .set h, rfl⟩
   | _, _, .map hk hw hd => ⟨_, .map hk hw hd, rfl⟩
@@ -4741,6 +4746,7 @@ theorem etaCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Construct
           | str _ => simp at hw0
           | tparam _ _ => simp at hw0
           | fn => simp at hw0
+          | pi => simp at hw0
           | set _ => simp at hw0
           | map _ _ _ => simp at hw0
           | tuple _ => simp at hw0
