@@ -218,7 +218,7 @@ theorem distinct_eq (hR : O.Respects) {P : Program} {n : Int} :
     change equiv_values _ _ = true at h
     simp only [values_cons, Bool.and_eq_true] at h
     simp only [distinct_values]
-    rw [set_contains_eq hR h.2 h.1, distinct_eq hR h.2]
+    rw [has_closure_eqv h.1, set_contains_eq hR h.2 h.1, distinct_eq hR h.2]
 
 theorem distinct_eq' (hR : O.Respects) (P : Program) {xs ys : List Value} (h : EVs xs ys) :
     ∀ n, distinct_values O P n xs = distinct_values O P n ys := fun _ => distinct_eq hR h
@@ -1495,7 +1495,12 @@ theorem rhs_ext_equal (hO : O.SoundRest) {P : Program} {a a' b b' : Value} (ha :
     apply eqv_elim _ _ hb <;> intros <;> (try rfl)
     case scalar v hsc => cases v <;> (try simp [scalar] at hsc) <;> rfl
     case tuple ys ys' hys => exact all_ext_eq hqa vs ws ys ys' hvs hys
-  case set => simp only [decide_eq_decide, decide_eq_true_eq, hve]
+  case set t u xs ys _ hxs =>
+    apply eqv_elim _ _ hb <;> intros <;> (try rfl)
+    case scalar v hsc => cases v <;> (try simp [scalar] at hsc) <;> rfl
+    case set _ _ zs zs' _ hzs =>
+      simp only
+      rw [ext_subset_eq hqa hzs xs ys hxs, ext_subset_eq hqa hxs zs zs' hzs]
   case bag => simp only [decide_eq_decide, decide_eq_true_eq, hve]
   case map => simp only [decide_eq_decide, decide_eq_true_eq, hve]
   case prop => simp only [decide_eq_decide, decide_eq_true_eq, hve]

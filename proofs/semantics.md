@@ -1779,8 +1779,9 @@ empty string when `start` is out of bounds or `end` isn't after it.
 Elements and keys are compared with `value-eq`, so a bag or a map of closures
 gets stuck as soon as two of them are compared. A set doesn't compare an
 element that contains a closure with the others when it is built: it keeps
-it, even if an equal one is already in, and checking whether such an element
-is in a set is the proposition `ExtElementOfSet`, and whether a set of such
+it, even if an equal one is already in, so the elements of a set must be
+distinct only among those without closures (`distinct-values`). Checking
+whether such an element is in a set is the proposition `ExtElementOfSet`, and whether a set of such
 elements is a subset of another the proposition `ExtSubsetOf` (see below). The
 other set operations still compare such elements with `value-eq`, and get
 stuck on them. The arguments of an operation are
@@ -2542,8 +2543,10 @@ its negation.
   (match xs
     ((Nil) (Ok true))
     ((Cons x rest)
-      (let! ((in (set-contains P fuel rest x)))
-        (if in (Ok false) (distinct-values P fuel rest))))))
+      (if (has-closure x)
+        (distinct-values P fuel rest)
+        (let! ((in (set-contains P fuel rest x)))
+          (if in (Ok false) (distinct-values P fuel rest)))))))
 
 (define (bag-elems (xs (List BagEntry))) (List Value)
   (match xs
@@ -3744,7 +3747,8 @@ value, whatever the fuel, or both have equal values, for some fuel. They
 differ on an input on which one of them gets stuck and the other has a value,
 as in Inox. Under `NoFunctionEquality`, no two closures are equal. Tuples, and
 values of sorts without an equality of their own, are equal when their parts
-are, and other values when `value-eq` says so.
+are, sets when each is `ext-subset` of the other (see below), and other values
+when `value-eq` says so.
 
 ```inox-sem
 (case eval (ExtEquals lhs rhs) (Ok (PropV e (capture env e))))
@@ -3770,6 +3774,7 @@ are, and other values when `value-eq` says so.
                             (ext-equal P x y)))))))))))
         (_ false)))
     ((TupleV xs) (match b ((TupleV ys) (all-ext-equal P xs ys)) (_ false)))
+    ((SetV _ xs) (match b ((SetV _ ys) (and (ext-subset P xs ys) (ext-subset P ys xs))) (_ false)))
     ((ADTV c _ xs)
       (match (sort-equality P c)
         ((Some _) (exists ((fuel Int)) (= (value-eq P fuel a b) (Ok true))))
