@@ -950,7 +950,8 @@ def subExprs : Expr → List Expr
 /-- The lambdas of `e`, each with its parameters, its body and the path of conditions under which
 `e` creates it, where `e` is evaluated under the conditions `ρ`: the condition of a conditional for
 its then branch and its negation for its else branch, the assumption of an assumption, and the
-premise of an implication for its conclusion. A let keeps the conditions that do not read its
+premise of an implication for its conclusion, and the operands of a conjunction before each
+operand (their negations for a disjunction), as their evaluation stops early. A let keeps the conditions that do not read its
 variable, and the bodies of lambdas and quantifiers start from no condition. `n` bounds the
 depth. -/
 def lamPathsOf : Nat → List Expr → Expr → List (List Expr × List Param × Expr)
@@ -963,6 +964,10 @@ def lamPathsOf : Nat → List Expr → Expr → List (List Expr × List Param ×
     | .Assume p a => lamPathsOf n ρ p ++ lamPathsOf n (p :: ρ) a
     | .Implies a b => lamPathsOf n ρ a ++ lamPathsOf n (a :: ρ) b
     | .Let x a b => lamPathsOf n ρ a ++ lamPathsOf n (dropVars [x] ρ) b
+    | .And es => (es.foldl (fun (r : List (List Expr × List Param × Expr) × List Expr) a =>
+        (r.1 ++ lamPathsOf n r.2 a, a :: r.2)) ([], ρ)).1
+    | .Or es => (es.foldl (fun (r : List (List Expr × List Param × Expr) × List Expr) a =>
+        (r.1 ++ lamPathsOf n r.2 a, .Not a :: r.2)) ([], ρ)).1
     | e => (subExprs e).flatMap (lamPathsOf n ρ)
 
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans

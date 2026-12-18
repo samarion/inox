@@ -65,20 +65,24 @@ def argsAt (rec : Expr → Option (Expr × LK)) : List Expr → List LK → Opti
     pure (e' :: es')
   | _, _ => none
 
-/-- The arguments `es`, lowered by `rec` at any kind. -/
-def anyAll (rec : Expr → Option (Expr × LK)) : List Expr → Option (List Expr)
+/-- The operands `es` of a conjunction (`o = false`) or a disjunction (`o = true`), lowered by
+`rec` at any kind, each under the path `ρ` extended by the operands before it. -/
+def anyAll (o : Bool) (rec : List Expr → Expr → Option (Expr × LK)) (ρ : List Expr) :
+    List Expr → Option (List Expr)
   | [] => some []
   | e :: es => do
-    let e' ← atK (rec e) .any
-    let es' ← anyAll rec es
+    let e' ← atK (rec ρ e) .any
+    let es' ← anyAll o rec ((if o then .Not e else e) :: ρ) es
     pure (e' :: es')
 
-/-- The negations of `es`, lowered by `rec` at any kind. -/
-def negAll (rec : Expr → Option (Expr × LK)) : List Expr → Option (List Expr)
+/-- The negations of the operands `es` of a conjunction, lowered by `rec` at any kind, each under
+the path `ρ` extended by the operands before it. -/
+def negAll (rec : List Expr → Expr → Option (Expr × LK)) (ρ : List Expr) :
+    List Expr → Option (List Expr)
   | [] => some []
   | e :: es => do
-    let e' ← atK (rec (.Not e)) .any
-    let es' ← negAll rec es
+    let e' ← atK (rec ρ (.Not e)) .any
+    let es' ← negAll rec (e :: ρ) es
     pure (e' :: es')
 
 /-- What an error of the kind `k` is lowered to: an assumption that never holds of a value that
@@ -183,16 +187,17 @@ def timesRealE (b : Expr) (a' b' : Expr) : Expr :=
 /-- The negation of `a`, as Logos reads it back: the opposite comparison, the disjunction of the
 negations of a conjunction, and the conjunction of the premise and the negation of the
 conclusion of an implication. -/
-def lowerNot (rec : Expr → Option (Expr × LK)) (ko : LK) : Expr → Option (Expr × LK)
-  | .LessThan x y => bin2 (rec x) (rec y) ko ko .GreaterEquals .prim
-  | .GreaterThan x y => bin2 (rec x) (rec y) ko ko .LessEquals .prim
-  | .LessEquals x y => bin2 (rec x) (rec y) ko ko .GreaterThan .prim
-  | .GreaterEquals x y => bin2 (rec x) (rec y) ko ko .LessThan .prim
+def lowerNot (rec : List Expr → Expr → Option (Expr × LK)) (ρ : List Expr) (ko : LK) :
+    Expr → Option (Expr × LK)
+  | .LessThan x y => bin2 (rec ρ x) (rec ρ y) ko ko .GreaterEquals .prim
+  | .GreaterThan x y => bin2 (rec ρ x) (rec ρ y) ko ko .LessEquals .prim
+  | .LessEquals x y => bin2 (rec ρ x) (rec ρ y) ko ko .GreaterThan .prim
+  | .GreaterEquals x y => bin2 (rec ρ x) (rec ρ y) ko ko .LessThan .prim
   | .And es => do
-    let es' ← negAll rec es
+    let es' ← negAll rec ρ es
     pure (.Or es', .prim)
-  | .Implies x y => bin2 (rec x) (rec (.Not y)) .any .any (fun x' ny => .And [x', ny]) .prim
-  | a => un1 (rec a) .any .Not .prim
+  | .Implies x y => bin2 (rec ρ x) (rec (x :: ρ) (.Not y)) .any .any (fun x' ny => .And [x', ny]) .prim
+  | a => un1 (rec ρ a) .any .Not .prim
 
 /-- A conditional, its condition lowered to `c'`: its branches, an error of the kind of the other
 branch, or of the kind of both. -/
@@ -634,12 +639,12 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → List Exp
             else none
           | _, _ => bin2 ra rb .prim .prim .Equals .prim
         | _, _ => none
-    | .Not a => lowerNot (lower S lc n ρ Γ) (opK S) a
+    | .Not a => lowerNot (fun ρ' => lower S lc n ρ' Γ) ρ (opK S) a
     | .And es => do
-      let es' ← anyAll (lower S lc n ρ Γ) es
+      let es' ← anyAll false (fun ρ' => lower S lc n ρ' Γ) ρ es
       pure (.And es', .prim)
     | .Or es => do
-      let es' ← anyAll (lower S lc n ρ Γ) es
+      let es' ← anyAll true (fun ρ' => lower S lc n ρ' Γ) ρ es
       pure (.Or es', .prim)
     | .Implies a b => bin2 (lower S lc n ρ Γ a) (lower S lc n (a :: ρ) Γ b) .any .any .Implies .prim
     | .IfExpr c a b => do

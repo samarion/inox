@@ -775,8 +775,8 @@ def lowersCheck (S : LSig) : Nat → List Expr → (Id → Option (Expr × LK)) 
     | .Implies a b, .Implies a' b' =>
       Sub .prim k && lowersCheck S n ρ Γ a a' .any && lowersCheck S n (a :: ρ) Γ b b' .any ||
       Sub .prim k && isTrueLit a' && lowersCheck S n ρ Γ (.Implies a b) b' .any
-    | .And es, .And es' => Sub .prim k && lowersAll S n ρ Γ es es'
-    | .Or es, .Or es' => Sub .prim k && lowersAll S n ρ Γ es es'
+    | .And es, .And es' => Sub .prim k && lowersAll S n false ρ Γ es es'
+    | .Or es, .Or es' => Sub .prim k && lowersAll S n true ρ Γ es es'
     | .IfExpr c a b, .IfExpr c' a' b' =>
       lowersCheck S n ρ Γ c c' .any && lowersCheck S n (.Not c :: ρ) Γ b b' k &&
         (lowersCheck S n (c :: ρ) Γ a a' k || match c with
@@ -934,14 +934,14 @@ def lowersCheck (S : LSig) : Nat → List Expr → (Id → Option (Expr × LK)) 
     | .Not (.And []), .Or [] => Sub .prim k
     | .Not (.And (a :: es)), .Or (a' :: es') =>
       Sub .prim k && lowersCheck S n ρ Γ (.Not a) a' .any &&
-        lowersCheck S n ρ Γ (.Not (.And es)) (.Or es') .prim
+        lowersCheck S n (a :: ρ) Γ (.Not (.And es)) (.Or es') .prim
     | .Implies a b, .Or [na, b'] =>
       Sub .prim k && lowersCheck S n ρ Γ (.Not a) na .any && lowersCheck S n (a :: ρ) Γ b b' .any
     | .IfExpr c a (.BooleanLiteral true), .Or [nc, a'] =>
       Sub .prim k && boolHead a && lowersCheck S n ρ Γ (.Not c) nc .any &&
         lowersCheck S n (c :: ρ) Γ a a' .any
     | .Not (.Implies a b), .And [a', nb] =>
-      Sub .prim k && lowersCheck S n ρ Γ a a' .any && lowersCheck S n ρ Γ (.Not b) nb .any
+      Sub .prim k && lowersCheck S n ρ Γ a a' .any && lowersCheck S n (a :: ρ) Γ (.Not b) nb .any
     | .ElementOfSet a t, .ElementOfSet a' t' =>
       Sub .prim k && match elemKindOf S Γ 100 t with
         | some e => (lowersCheck S n ρ Γ a a' e.lk && lowersCheck S n ρ Γ t t' (.set e) &&
@@ -1056,12 +1056,14 @@ def lowersCheck (S : LSig) : Nat → List Expr → (Id → Option (Expr × LK)) 
         | _ => false)
 
 /-- Whether each of `es` is lowered to the expression of `es'` at its position, with any
-values. -/
-def lowersAll (S : LSig) : Nat → List Expr → (Id → Option (Expr × LK)) → List Expr → List Expr → Bool
-  | 0, _, _, _, _ => false
-  | _ + 1, _, _, [], [] => true
-  | n + 1, ρ, Γ, a :: es, a' :: es' => lowersCheck S n ρ Γ a a' .any && lowersAll S n ρ Γ es es'
-  | _ + 1, _, _, _, _ => false
+values, under the path of the operands before it: those of a conjunction (`or = false`) are
+true there, and those of a disjunction (`or = true`) false. -/
+def lowersAll (S : LSig) : Nat → Bool → List Expr → (Id → Option (Expr × LK)) → List Expr → List Expr → Bool
+  | 0, _, _, _, _, _ => false
+  | _ + 1, _, _, _, [], [] => true
+  | n + 1, o, ρ, Γ, a :: es, a' :: es' => lowersCheck S n ρ Γ a a' .any &&
+    lowersAll S n o ((if o then .Not a else a) :: ρ) Γ es es'
+  | _ + 1, _, _, _, _, _ => false
 
 /-- Whether each of the arguments `es` is lowered to that of `es'` at its position, of the kind
 of `ks` at its position. -/
@@ -1338,7 +1340,7 @@ inductive Lowers (S : LSig) : List Expr → (Id → Option (Expr × LK)) → Exp
   /-- The negation of an implication, as the conjunction of its premise and the negation of its
   conclusion. -/
   | notImpl {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {a b a' nb : Expr} (ha : Lowers S ρ Γ a a' .any)
-      (hb : Lowers S ρ Γ (.Not b) nb .any) : Lowers S ρ Γ (.Not (.Implies a b)) (.And [a', nb]) .prim
+      (hb : Lowers S (a :: ρ) Γ (.Not b) nb .any) : Lowers S ρ Γ (.Not (.Implies a b)) (.And [a', nb]) .prim
   /-- An implication, as what is implied by true. -/
   | implTrue {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {a b e' : Expr}
       (h : Lowers S ρ Γ (.Implies a b) e' .any) :
@@ -1346,17 +1348,17 @@ inductive Lowers (S : LSig) : List Expr → (Id → Option (Expr × LK)) → Exp
   /-- The negation of a conjunction, as the disjunction of the negations. -/
   | notAndNil {ρ : List Expr} {Γ : Id → Option (Expr × LK)} : Lowers S ρ Γ (.Not (.And [])) (.Or []) .prim
   | notAndCons {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {a a' : Expr} {es es' : List Expr}
-      (ha : Lowers S ρ Γ (.Not a) a' .any) (hr : Lowers S ρ Γ (.Not (.And es)) (.Or es') .prim) :
+      (ha : Lowers S ρ Γ (.Not a) a' .any) (hr : Lowers S (a :: ρ) Γ (.Not (.And es)) (.Or es') .prim) :
       Lowers S ρ Γ (.Not (.And (a :: es))) (.Or (a' :: es')) .prim
   | implies {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S ρ Γ a a' .any)
       (hb : Lowers S (a :: ρ) Γ b b' .any) : Lowers S ρ Γ (.Implies a b) (.Implies a' b') .prim
   | andNil {ρ : List Expr} {Γ : Id → Option (Expr × LK)} : Lowers S ρ Γ (.And []) (.And []) .prim
   | andCons {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {a a' : Expr} {es es' : List Expr}
-      (ha : Lowers S ρ Γ a a' .any) (hr : Lowers S ρ Γ (.And es) (.And es') .prim) :
+      (ha : Lowers S ρ Γ a a' .any) (hr : Lowers S (a :: ρ) Γ (.And es) (.And es') .prim) :
       Lowers S ρ Γ (.And (a :: es)) (.And (a' :: es')) .prim
   | orNil {ρ : List Expr} {Γ : Id → Option (Expr × LK)} : Lowers S ρ Γ (.Or []) (.Or []) .prim
   | orCons {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {a a' : Expr} {es es' : List Expr}
-      (ha : Lowers S ρ Γ a a' .any) (hr : Lowers S ρ Γ (.Or es) (.Or es') .prim) :
+      (ha : Lowers S ρ Γ a a' .any) (hr : Lowers S (.Not a :: ρ) Γ (.Or es) (.Or es') .prim) :
       Lowers S ρ Γ (.Or (a :: es)) (.Or (a' :: es')) .prim
   | ite {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {c c' a a' b b' : Expr} {k : LK}
       (hc : Lowers S ρ Γ c c' .any) (ha : Lowers S (c :: ρ) Γ a a' k) (hb : Lowers S (.Not c :: ρ) Γ b b' k) :

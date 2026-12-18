@@ -3367,7 +3367,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         simp only [dite_true] at hc
         split at hc
         · next d hd =>
-          obtain ⟨_, _, r2, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy hρ fuel hfn _
+          obtain ⟨_, _, r2, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy (pathOk_of hO hAle (eval_bool_ok hx) hρ) fuel hfn _
             (not_of (eval_bool_ok hd))
           rw [vr_bool r2] at e2
           have hcd : d = c := by cases hc; rfl
@@ -3434,7 +3434,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       cases b with
       | true =>
         simp only [dite_true] at hc
-        obtain ⟨_, v', r2, Ne2, Ue2, e2⟩ := ihr Bf env env' hΓ hTy hρ fuel hfn _
+        obtain ⟨_, v', r2, Ne2, Ue2, e2⟩ := ihr Bf env env' hΓ hTy (pathOk_of hO hAle (eval_bool_ok hb) hρ) fuel hfn _
           (not_of (by simp only [fevalA]; exact hc))
         rw [vr_bool r2] at e2
         refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
@@ -3505,7 +3505,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       cases b with
       | true =>
         simp only [dite_true] at hv
-        obtain ⟨hk, v', r2, Ne2, Ue2, e2⟩ := ihr Bf env env' hΓ hTy hρ fuel hfn v
+        obtain ⟨hk, v', r2, Ne2, Ue2, e2⟩ := ihr Bf env env' hΓ hTy (pathOk_of hO hAle (eval_bool_ok hb) hρ) fuel hfn v
             (by simp only [fevalA]; exact hv)
         refine ⟨hk, v', r2, (max Bf (max Ne1 Ne2)),
             fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
@@ -3545,7 +3545,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       cases b with
       | false =>
         simp at hv
-        obtain ⟨hk, v', r2, Ne2, Ue2, e2⟩ := ihr Bf env env' hΓ hTy hρ fuel hfn v
+        obtain ⟨hk, v', r2, Ne2, Ue2, e2⟩ := ihr Bf env env' hΓ hTy (pathOk_ofNot hO hAle (eval_bool_ok hb) hρ) fuel hfn v
             (by simp only [fevalA]; exact hv)
         refine ⟨hk, v', r2, (max Bf (max Ne1 Ne2)),
             fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩

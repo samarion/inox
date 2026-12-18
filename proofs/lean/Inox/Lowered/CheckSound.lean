@@ -517,15 +517,16 @@ theorem setLetArm_sound {S : LSig} {ρ : List Expr} {Γ : Id → Option (Expr ×
 
 theorem lowers_sound (S : LSig) : ∀ n : Nat,
     (∀ ρ Γ e e' k, lowersCheck S n ρ Γ e e' k = true → Lowers S ρ Γ e e' k) ∧
-    (∀ ρ Γ es es', lowersAll S n ρ Γ es es' = true →
-      Lowers S ρ Γ (.And es) (.And es') .prim ∧ Lowers S ρ Γ (.Or es) (.Or es') .prim) ∧
+    (∀ o ρ Γ es es', lowersAll S n o ρ Γ es es' = true →
+      (o = false → Lowers S ρ Γ (.And es) (.And es') .prim) ∧
+      (o = true → Lowers S ρ Γ (.Or es) (.Or es') .prim)) ∧
     (∀ ρ Γ es es' ks, lowersArgs S n ρ Γ es es' ks = true →
       Lowers S ρ Γ (.Tuple es) (.Tuple es') (.tuple ks))
-  | 0 => ⟨fun _ _ _ _ _ h => by simp [lowersCheck] at h, fun _ _ _ _ h => by simp [lowersAll] at h,
+  | 0 => ⟨fun _ _ _ _ _ h => by simp [lowersCheck] at h, fun _ _ _ _ _ h => by simp [lowersAll] at h,
       fun _ _ _ _ _ h => by simp [lowersArgs] at h⟩
   | n + 1 => by
     obtain ⟨ih, iha, ihs⟩ := lowers_sound S n
-    refine ⟨fun ρ Γ e e' k h => ?_, fun ρ Γ es es' h => ?_, fun ρ Γ es es' ks h => ?_⟩
+    refine ⟨fun ρ Γ e e' k h => ?_, fun o ρ Γ es es' h => ?_, fun ρ Γ es es' ks h => ?_⟩
     · unfold lowersCheck at h
       split at h
       · exact .error _ _ (chk_error h)
@@ -748,10 +749,10 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           exact .weaken (.implTrue (ih _ _ _ _ _ hb)) hs
       · simp only [Bool.and_eq_true] at h
         obtain ⟨hs, ha⟩ := h
-        exact .weaken (iha _ _ _ _ ha).1 hs
+        exact .weaken ((iha _ _ _ _ _ ha).1 rfl) hs
       · simp only [Bool.and_eq_true] at h
         obtain ⟨hs, ha⟩ := h
-        exact .weaken (iha _ _ _ _ ha).2 hs
+        exact .weaken ((iha _ _ _ _ _ ha).2 rfl) hs
       · simp only [Bool.and_eq_true, Bool.or_eq_true] at h
         obtain ⟨⟨hc, hb⟩, ha | ha⟩ := h
         · exact .ite (ih _ _ _ _ _ hc) (ih _ _ _ _ _ ha) (ih _ _ _ _ _ hb)
@@ -1072,7 +1073,7 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
     · cases es with
       | nil =>
         cases es' with
-        | nil => exact ⟨.andNil, .orNil⟩
+        | nil => exact ⟨fun _ => .andNil, fun _ => .orNil⟩
         | cons _ _ => simp [lowersAll] at h
       | cons a es =>
         cases es' with
@@ -1080,8 +1081,9 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         | cons a' es' =>
           simp only [lowersAll, Bool.and_eq_true] at h
           obtain ⟨ha, hr⟩ := h
-          exact ⟨.andCons (ih _ _ _ _ _ ha) (iha _ _ _ _ hr).1,
-            .orCons (ih _ _ _ _ _ ha) (iha _ _ _ _ hr).2⟩
+          refine ⟨fun ho => ?_, fun ho => ?_⟩ <;> subst ho
+          · exact .andCons (ih _ _ _ _ _ ha) ((iha _ _ _ _ _ hr).1 rfl)
+          · exact .orCons (ih _ _ _ _ _ ha) ((iha _ _ _ _ _ hr).2 rfl)
     · cases es with
       | nil =>
         cases es' with

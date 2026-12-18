@@ -120,29 +120,32 @@ theorem argsAt_lowers {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {rec : 
     exact .tupleCons (atK_lowers (hrec e) he) (argsAt_lowers hrec hes)
   | [], _ :: _, _, h | _ :: _, [], _, h => by cases h
 
-theorem anyAll_lowers {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {rec : Expr → Option (Expr × LK)}
-    (hrec : ∀ e e' k, rec e = some (e', k) → Lowers S ρ Γ e e' k) :
-    ∀ {es : List Expr} {es' : List Expr}, anyAll rec es = some es' →
-      Lowers S ρ Γ (.And es) (.And es') .prim ∧ Lowers S ρ Γ (.Or es) (.Or es') .prim
-  | [], es', h => by cases h; exact ⟨.andNil, .orNil⟩
-  | e :: es, es', h => by
+theorem anyAll_lowers {Γ : Id → Option (Expr × LK)} {rec : List Expr → Expr → Option (Expr × LK)}
+    (hrec : ∀ ρ e e' k, rec ρ e = some (e', k) → Lowers S ρ Γ e e' k) :
+    ∀ {o : Bool} {ρ : List Expr} {es : List Expr} {es' : List Expr}, anyAll o rec ρ es = some es' →
+      (o = false → Lowers S ρ Γ (.And es) (.And es') .prim) ∧
+      (o = true → Lowers S ρ Γ (.Or es) (.Or es') .prim)
+  | _, _, [], es', h => by cases h; exact ⟨fun _ => .andNil, fun _ => .orNil⟩
+  | o, ρ, e :: es, es', h => by
     simp only [anyAll, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq] at h
     obtain ⟨e', he, es'', hes, rfl⟩ := h
-    have ha := atK_lowers (hrec e) he
+    have ha := atK_lowers (hrec ρ e) he
     have hr := anyAll_lowers hrec hes
-    exact ⟨.andCons ha hr.1, .orCons ha hr.2⟩
+    refine ⟨fun ho => ?_, fun ho => ?_⟩ <;> subst ho
+    · exact .andCons ha (hr.1 rfl)
+    · exact .orCons ha (hr.2 rfl)
 
-theorem negAll_lowers {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {rec : Expr → Option (Expr × LK)}
-    (hrec : ∀ e e' k, rec e = some (e', k) → Lowers S ρ Γ e e' k) :
-    ∀ {es : List Expr} {es' : List Expr}, negAll rec es = some es' →
+theorem negAll_lowers {Γ : Id → Option (Expr × LK)} {rec : List Expr → Expr → Option (Expr × LK)}
+    (hrec : ∀ ρ e e' k, rec ρ e = some (e', k) → Lowers S ρ Γ e e' k) :
+    ∀ {ρ : List Expr} {es : List Expr} {es' : List Expr}, negAll rec ρ es = some es' →
       Lowers S ρ Γ (.Not (.And es)) (.Or es') .prim
-  | [], es', h => by cases h; exact .notAndNil
-  | e :: es, es', h => by
+  | _, [], es', h => by cases h; exact .notAndNil
+  | ρ, e :: es, es', h => by
     simp only [negAll, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq] at h
     obtain ⟨e', he, es'', hes, rfl⟩ := h
-    exact .notAndCons (atK_lowers (hrec _) he) (negAll_lowers hrec hes)
+    exact .notAndCons (atK_lowers (hrec _ _) he) (negAll_lowers hrec hes)
 
 theorem bin2_spec {ra rb : Option (Expr × LK)} {ka kb k0 k : LK} {mk : Expr → Expr → Expr}
     {e' : Expr} (h : bin2 ra rb ka kb mk k0 = some (e', k)) :
@@ -243,11 +246,12 @@ theorem lowerBvBin_lowers {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {ra
       cases h
   · exact hrest unit? hu h
 
-theorem lowerNot_lowers {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {rec : Expr → Option (Expr × LK)}
-    (hrec : ∀ e e' k, rec e = some (e', k) → Lowers S ρ Γ e e' k) {a e' : Expr} {k : LK}
-    (h : lowerNot rec (opK S) a = some (e', k)) : Lowers S ρ Γ (.Not a) e' k := by
-  have hk : ∀ {e e' k}, atK (rec e) k = some e' → Lowers S ρ Γ e e' k :=
-    fun h => atK_lowers (hrec _) h
+theorem lowerNot_lowers {ρ : List Expr} {Γ : Id → Option (Expr × LK)}
+    {rec : List Expr → Expr → Option (Expr × LK)}
+    (hrec : ∀ ρ e e' k, rec ρ e = some (e', k) → Lowers S ρ Γ e e' k) {a e' : Expr} {k : LK}
+    (h : lowerNot rec ρ (opK S) a = some (e', k)) : Lowers S ρ Γ (.Not a) e' k := by
+  have hk : ∀ {ρ e e' k}, atK (rec ρ e) k = some e' → Lowers S ρ Γ e e' k :=
+    fun h => atK_lowers (hrec _ _) h
   unfold lowerNot at h
   split at h
   · obtain ⟨_, _, hx, hy, rfl, rfl⟩ := bin2_spec h; exact .notLt (hk hx) (hk hy)
@@ -967,9 +971,9 @@ theorem lower_lowers : ∀ (n : Nat) {ρ : List Expr} {Γ : Id → Option (Expr 
           · obtain ⟨_, _, ha', hb', rfl, rfl⟩ := bin2_spec h
             exact .eq (ihk ha') (ihk hb')
         · cases h
-    case Not => exact lowerNot_lowers ihr h
-    case And => obtain ⟨_, hes, rfl, rfl⟩ := h; exact (anyAll_lowers ihr hes).1
-    case Or => obtain ⟨_, hes, rfl, rfl⟩ := h; exact (anyAll_lowers ihr hes).2
+    case Not => exact lowerNot_lowers (fun _ _ _ _ h => ih h) h
+    case And => obtain ⟨_, hes, rfl, rfl⟩ := h; exact (anyAll_lowers (fun _ _ _ _ h => ih h) hes).1 rfl
+    case Or => obtain ⟨_, hes, rfl, rfl⟩ := h; exact (anyAll_lowers (fun _ _ _ _ h => ih h) hes).2 rfl
     case Implies => obtain ⟨_, _, ha, hb, rfl, rfl⟩ := bin2_spec h; exact .implies (ihk ha) (atK_lowers (fun _ _ hr => ih hr) hb)
     case IfExpr => obtain ⟨_, hc, h⟩ := h; exact lowerIte_lowers (fun _ _ _ h => ih h) (fun _ _ _ h => ih h) (ihk hc) h
     case Assume => obtain ⟨_, hp, _, _, ha, rfl, rfl⟩ := h; exact .assume (ihk hp) (ih ha)

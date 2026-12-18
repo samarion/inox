@@ -1638,7 +1638,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       cases ca
       · simp at hs
       · simp only [dite_true] at hs
-        obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy hρ fuel hfn (by simp only [fevalA]; exact hs)
+        obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy (pathOk_of hO hAle (eval_bool_ok hb0) hρ) fuel hfn (by simp only [fevalA]; exact hs)
         exact ⟨max m0 m, fun f hf => by
           have h1 := hm f (by omega)
           simp only [peelK, peel, fevalA] at h1
@@ -1656,7 +1656,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       simp only [hb0] at hs
       cases ca
       · simp only [Bool.false_eq_true, dite_false] at hs
-        obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy hρ fuel hfn (by simp only [fevalA]; exact hs)
+        obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy (pathOk_ofNot hO hAle (eval_bool_ok hb0) hρ) fuel hfn (by simp only [fevalA]; exact hs)
         exact ⟨max m0 m, fun f hf => by
           have h1 := hm f (by omega)
           simp only [peelK, peel, fevalA] at h1
@@ -1677,7 +1677,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       cases ca
       · simp at hs'
       · simp only [dite_true] at hs'
-        obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy hρ fuel hfn (by simp only [fevalA, feval_boolA, hs'])
+        obtain ⟨m, hm⟩ := ihr Bf env env' hΓ hTy (pathOk_of hO hAle (eval_bool_ok hb0) hρ) fuel hfn (by simp only [fevalA, feval_boolA, hs'])
         obtain ⟨v', hv', B, e1⟩ := okAny ha Bf env env' hΓ hTy hρ fuel hfn (.BoolV false)
           (by simp [fevalA, hb0])
         rw [vr_bool hv'] at e1
@@ -1751,7 +1751,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         cases hb1 : feval_boolA A noGraph O Ps fuel env b with
         | Ok cb => simp only [hb1] at hs'; cases hs'
         | Stuck =>
-          obtain ⟨m1, hm1⟩ := st_of (ihb Bf env env' hΓ hTy hρ fuel hfn (by simp only [fevalA, hb1]))
+          obtain ⟨m1, hm1⟩ := st_of (ihb Bf env env' hΓ hTy (pathOk_of hO hAle (eval_bool_ok hb0) hρ) fuel hfn (by simp only [fevalA, hb1]))
           exact ⟨max m0 m1, fun f hf => by
             simp only [peelK, peel, fevalA, feval_andA, hm0 f (by omega), dite_true,
               bool_of_stuck (hm1 f (by omega))]⟩
