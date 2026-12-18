@@ -144,6 +144,25 @@ theorem chainCodeT_apply (hO : O.Sound) {Ts : List Ty} {U : Ty} {f g : Value}
   rw [apply_ok_unique hO hb' hb] at hab
   exact hab
 
+/-- Codes that tell the erased type they were made at, and the class there of the values that
+have them. -/
+def ClassCodes (O : Oracle) (P : Program) (cd : Ty → Value → Int) : Prop :=
+  ∀ {T T' : Ty} {u w : Value}, cd T u = cd T' w →
+    erase T = erase T' ∧ (u = w ∨ CSame O P (erase T) u w)
+
+/-- The codes by classes at the erased type. -/
+theorem classCodes_chain : ClassCodes O P (fun T => chainCodeT O P (erase T)) :=
+  fun h => chainCodeT_inv h
+
+/-- Function values of one code made at the erased type of a function, the second related to
+itself there: of one class at that type. -/
+theorem classCodes_csame {cd : Ty → Value → Int} (hC : ClassCodes O P cd) {T T' T'' : Ty}
+    {u w : Value} (hu : cd T u = cd T'' w) (hT : erase T = erase T')
+    (hw : TR O P (erase T') w w) : CSame O P (erase T') u w := by
+  obtain ⟨-, h | h⟩ := hC hu
+  · subst h; exact .step ⟨hw, hw, hw, hw⟩
+  · exact hT ▸ h
+
 /-! ## Values of type-checked closures
 
 Admissible solutions give function values that are closures of type-checked bodies (`tcE`),
