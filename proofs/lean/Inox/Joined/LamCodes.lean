@@ -99,7 +99,7 @@ captures, outside programs that compare functions: the closure in the environmen
 of these variables only. -/
 noncomputable def lamNorm (P : Program) : Value → Value
   | .ClosureV ps b (.Env tys vs) => open Classical in
-    if ¬IsExt P ∧ (param_types ps).all intOrBool = true ∧
+    if ¬IsExt P ∧ (param_types ps).all ibParam = true ∧
         inScope (param_ids ps ++ capsOf ps b) b = true then
       .ClosureV ps b (.Env tys (canon (capsOf ps b) vs))
     else .ClosureV ps b (.Env tys vs)
@@ -140,7 +140,7 @@ theorem codesBeh_lamCode {O : Oracle} (hO : O.Sound) (P : Program) :
 /-- The closures of a lambda whose captured variables have the same values have one code,
 outside programs that compare functions. -/
 theorem lamCode_clo {O : Oracle} {P : Program} {ps : List Param} {b : Expr} (hE : ¬IsExt P)
-    (hp : (param_types ps).all intOrBool = true)
+    (hp : (param_types ps).all ibParam = true)
     (hs : inScope (param_ids ps ++ capsOf ps b) b = true) {tys : List TypeBinding}
     {vs vs' : List Binding} (hv : ∀ x ∈ capsOf ps b, lookup_var vs x = lookup_var vs' x) :
     lamCode O P (.ClosureV ps b (.Env tys vs)) = lamCode O P (.ClosureV ps b (.Env tys vs')) := by

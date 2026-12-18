@@ -903,6 +903,35 @@ theorem appCongr_classes (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hR
   exact vk_same hF (hT g ks k hg w1 hw1 vs1 hvs1 hd1 fuel1 r1 hr1).1 hkk
     (hT g ks k hg w2 hw2 vs2 hvs2 hd2 fuel2 r2 hr2).1 hs' hrr
 
+/-- Where the codes are classes, a dispatcher gets stuck at the lowerings of a function value and
+of arguments in its domain at which the application gets stuck: no function value of the class
+of the code has a value at arguments of the lowerings of the arguments, since it would be of the
+class of the application that gets stuck. -/
+theorem dispG_stuck_classes (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    (hR : O.Respects) (hF : Faithful S.kinds Cd S.ctors C)
+    (hK : ∀ g ks k, S.apps g = some (ks, k) → FKs ks = true)
+    (hB : ∀ g ks k, S.apps g = some (ks, k) → ∀ vs1 vs2, Dm g vs1 → Dm g vs2 → BAs ks vs1 vs2)
+    {g : Id} {ks : List LK} {k : LK} (hg : S.apps g = some (ks, k)) {w w' : Value}
+    (hw : Cd g w) (hvr : VR S.ctors C w w') {vs vs' : List Value}
+    (hvs : Has S.kinds Cd (.tuple ks) (.TupleV vs)) (hd : Dm g vs)
+    (hvk : VKs S.ctors C ks vs vs') {fuel : Int}
+    (hst : fapply noGraph O Ps fuel w vs = .Stuck) :
+    dispG O Ps S C Cd Dm g ks k (w' :: vs') = .Stuck := by
+  obtain ⟨ps, b, env, hwc⟩ := hF.closures g w hw
+  obtain ⟨j, B, rfl, hj, hbj⟩ := vr_closure hvr hwc
+  have hno := Inox.Truth.fapply_stuck_no_apply hO hTW hst
+  simp only [dispG]
+  refine dite_eq_right_of_eq_false (eq_false ?_)
+  rintro ⟨r', B1, w1, vs1, fuel1, r1, hj1, hB1, hw1, hvs1, hd1, hvk1, hr1, -⟩
+  rw [hj] at hj1
+  cases hj1
+  have hs : Same w w1 := (hF.classes _ _ hj _ _ hbj).1 hB1
+  have hv : Sames vs vs1 := vks_inj hF hvs (hK g ks k hg) hvs1 (hB g ks k hg vs vs1 hd hd1) hvk hvk1
+  have m1 := Inox.Truth.fapply_sound_guarded hO hTW hr1
+  obtain ⟨r0, h0, -⟩ := (Inox.Classes.rr_same_symm
+    (Inox.Classes.apply_same (P := Ps) hR fuel1 hs hv).rr).ok m1
+  exact hno fuel1 r0 h0
+
 end Congruence
 
 section Faithfulness
@@ -1131,6 +1160,31 @@ theorem appCongr_typed (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF Ps) {e
     AppCongr O Ps S classCodes (TypedCd O Ps env Tg) (typedDom O Ps env Tg) := by
   refine appCongr_classes hO hTW hR (faithful_typed hO hF hI hD hK) (appTyped_dom hO hF hA hTW hD hKT)
     hFK ?_
+  intro g ks k hg vs1 vs2 ⟨As, B, hT, h1⟩ ⟨As2, B2, hT2, h2⟩
+  rw [hT] at hT2
+  cases hT2
+  exact kbs_baC hO hTW (hKB g ks k hg As B hT) h1 h2
+
+/-- The dispatchers of the intended graph get stuck where the applications that they answer do,
+on arguments of the types of their parameters. -/
+theorem dispStuck_typed {G : Graph} (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF Ps)
+    {env : Env} (hG : DispGraph G O Ps S classCodes (TypedCd O Ps env Tg)
+      (typedDom O Ps env Tg))
+    (hF : FunTys Tg)
+    (hI : ∀ c d c', S.ctors c = some c' → S.ctors d = some c' → c = d)
+    (hD : DataKinds Ps S Tg D Ta) (hK : KindsIn Ps S D)
+    (hFK : ∀ g ks k, S.apps g = some (ks, k) → FKs ks = true ∧ FK k = true)
+    (hKB : ∀ g ks k, S.apps g = some (ks, k) → ∀ As B, Tg g = some (.FunctionType As B) →
+      KBs ks As) :
+    ∀ g ks k, S.apps g = some (ks, k) → ∀ w w', TypedCd O Ps env Tg g w →
+      VR S.ctors classCodes w w' →
+      ∀ vs vs', Has S.kinds (TypedCd O Ps env Tg) (.tuple ks) (.TupleV vs) →
+        typedDom O Ps env Tg g vs → VKs S.ctors classCodes ks vs vs' →
+        ∀ fuel, fapply noGraph O Ps fuel w vs = .Stuck →
+          ∃ gg, G g = some gg ∧ gg (w' :: vs') = .Stuck := by
+  intro g ks k hg w w' hw hvr vs vs' hvs hd hvk fuel hst
+  refine ⟨_, hG g ks k hg, dispG_stuck_classes hO hTW hR (faithful_typed hO hF hI hD hK)
+    (fun g ks k hg => (hFK g ks k hg).1) ?_ hg hw hvr hvs hd hvk hst⟩
   intro g ks k hg vs1 vs2 ⟨As, B, hT, h1⟩ ⟨As2, B2, hT2, h2⟩
   rw [hT] at hT2
   cases hT2

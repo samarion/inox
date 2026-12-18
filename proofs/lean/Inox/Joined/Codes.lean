@@ -192,6 +192,22 @@ theorem det_codes {cd : Value → Int} (hO : O.Sound) (hD : CodesBeh O P cd) {j 
     exact apply_ok_unique hO hm ha
   · cases hj
 
+/-- A value of the class of a code applied to arguments has the value of any value of the class
+applied to them. -/
+theorem ok_codes {cd : Value → Int} (hD : CodesBeh O P cd) {j : Int}
+    {B : Value → Prop} {w : Value} (hj : codes cd j = some B) (hbj : B w) {xs : List Value}
+    (hxs : ∀ As, (∀ T ∈ As, intOrBool T = true) → ptypes O w = some As →
+      O.have_types P noEnv xs As = true) {w0 : Value} {n0 : Int} {r0 : Value} (h : B w0)
+    (h0 : apply O P true n0 w0 xs = .Ok r0) : ∃ m, apply O P true m w xs = .Ok r0 := by
+  unfold codes at hj
+  split at hj
+  · cases hj
+    rcases hD (h.trans hbj.symm) with rfl | ⟨As, hA, -, hw, hb⟩ | hb
+    · exact ⟨n0, h0⟩
+    · exact (hb xs (hxs As hA hw) r0).mp ⟨n0, h0⟩
+    · exact (hb xs r0).mp ⟨n0, h0⟩
+  · cases hj
+
 /-- `CodesBeh` of codes at types: function values of the same code, at any types, are the same,
 behave the same at arguments of the types of their parameters, or behave the same. -/
 def CodesBehT (O : Oracle) (P : Program) (cd : Ty → Value → Int) : Prop :=
@@ -215,6 +231,23 @@ theorem app_of_codeT {cd : Ty → Value → Int} (hD : CodesBehT O P cd) {T : Ty
   · exact ⟨n, ha⟩
   · exact (hb xs (hxs As hA hv) r).mp ⟨n, ha⟩
   · exact (hb xs r).mp ⟨n, ha⟩
+
+/-- `ok_codes` of codes at types. -/
+theorem ok_codesT {cd : Ty → Value → Int} (hD : CodesBehT O P cd) {j : Int}
+    {B : Value → Prop} {w : Value} (hj : codesT cd j = some B) (hbj : B w) {xs : List Value}
+    (hxs : ∀ As, (∀ T ∈ As, intOrBool T = true) → ptypes O w = some As →
+      O.have_types P noEnv xs As = true) {w0 : Value} {n0 : Int} {r0 : Value} (h : B w0)
+    (h0 : apply O P true n0 w0 xs = .Ok r0) : ∃ m, apply O P true m w xs = .Ok r0 := by
+  unfold codesT at hj
+  split at hj
+  · cases hj
+    obtain ⟨T0, h⟩ := h
+    obtain ⟨T1, hbj⟩ := hbj
+    rcases hD (h.trans hbj.symm) with rfl | ⟨As, hA, -, hw, hb⟩ | hb
+    · exact ⟨n0, h0⟩
+    · exact (hb xs (hxs As hA hw) r0).mp ⟨n0, h0⟩
+    · exact (hb xs r0).mp ⟨n0, h0⟩
+  · cases hj
 
 /-- `det_codes` of codes at types. -/
 theorem det_codesT {cd : Ty → Value → Int} (hO : O.Sound) (hD : CodesBehT O P cd) {j : Int}

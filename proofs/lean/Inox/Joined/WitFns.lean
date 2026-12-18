@@ -24,13 +24,13 @@ theorem erase_all_length : ∀ Ts : List Ty, (erase_all Ts).length = Ts.length
   | _ :: Ts => by simp only [erase_all, List.length_cons, erase_all_length Ts]
 
 /-- A value that Inox gives, without variables of types, a type of function values `T` is a
-function value of a type of function values with the same erasure, of parameters of `argFnOk`
+function value of a type of function values with the same erasure, of parameters of `argShapeOk`
 and of a result of `resTyOk`, as `FunPlain` types it, where `FunInner` holds of the results. -/
 theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hTW : O.TypingWF R.program) {vars : List Binding} {T : Ty} {Ts : List Ty} {U : Ty}
     {v : Value} (hT : (∃ As W, T = .FunctionType As W) ∨ ∃ qs W, T = .PiType qs W)
     (he : erase (.FunctionType Ts U) = erase T)
-    (hTs : ∀ A ∈ Ts, argFnOk R.ctors R.sorts A = true) (hU : resTyOk U = true)
+    (hTs : ∀ A ∈ Ts, argShapeOk R.ctors R.sorts A = true) (hU : resTyOk U = true)
     (hI : ∀ r, FunInner O R U r)
     (h : O.has_type R.program (.Env [] vars) v T = true) :
     FunPlain O R (.FunctionType Ts U) v := by
@@ -46,11 +46,11 @@ theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
       rw [show env_types (.Env [] vars) = [] from rfl, resolve_all_empty hO] at hps
       rw [show env_types (.Env [] vars) = [] from rfl, resolve_empty hO] at hadm
       refine ⟨(admissible_of_erase hE).trans hadm, ⟨ps, b, e, rfl, by rw [hps, hA]⟩, fun xs hxs qa hqa n r ha => ⟨?_, fun _ => hI r⟩⟩
-      have hvs := have_types_argOf hO hTW (vars := vars) hxs hTs
+      have hvs := have_shapes_argOf hO hTW (vars := vars) hxs hTs
       rw [hA] at hvs
-      have hr := (fht_with hO hTW hf hqa ha).2.1 hvs
+      have hr := (fht_with hO hTW hf hqa ha).1 hvs
       rw [← hW] at hr
-      exact ofTy_resE hO hTW hU hr
+      exact ofTy_resS hO hTW hU hr
     | _ => simp at h
   · simp only [erase, Ty.FunctionType.injEq] at he
     obtain ⟨hA, hW⟩ := he
@@ -62,7 +62,7 @@ theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
       rw [show env_types (.Env [] vars) = [] from rfl, resolve_params_empty hO] at hps
       rw [show env_types (.Env [] vars) = [] from rfl, resolve_empty hO] at hadm
       refine ⟨(admissible_of_erase hE).trans hadm, ⟨ps, b, e, rfl, by rw [hps, hA]⟩, fun xs hxs qa hqa n r ha => ⟨?_, fun _ => hI r⟩⟩
-      have hvs := have_types_argOf hO hTW (vars := vars) hxs hTs
+      have hvs := have_shapes_argOf hO hTW (vars := vars) hxs hTs
       rw [hA] at hvs
       have hlen : xs.length = (param_ids qs).length := by
         have := congrArg List.length hA
@@ -70,9 +70,9 @@ theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
         simp only [erase_all_length] at this
         rw [Inox.Simplified.param_ids_length, ← param_types_len, ← this]; exact hxs.length_eq
       obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids qs) xs hlen
-      have hr := (pht_with hO hTW hf hqa hbs ha).1 hvs
+      have hr := pht_shape_with hO hTW hf hqa hbs ha hvs
       rw [← hW] at hr
-      exact ofTy_resE hO hTW hU hr
+      exact ofTy_resS hO hTW hU hr
     | _ => simp at h
 
 end Inox.Joined

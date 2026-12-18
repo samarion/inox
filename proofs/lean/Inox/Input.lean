@@ -702,7 +702,7 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
   | Γ, .BagIntersection a b, .ADT c [t] [.IntegerLiteral op, a', b'], .bag, false =>
     c == N.node && sameTy t Te && op == 2 &&
       encodesCheck N S Te g Γ a a' .bag false && encodesCheck N S Te g Γ b b' .bag false
-  | Γ, .MultiplicityInBag e b, .FunctionInvocation f [t] [b', e'], .int, false =>
+  | Γ, .MultiplicityInBag e b, .FunctionInvocation f [t] [e', b'], .int, false =>
     f == N.get && sameTy t Te && bagKindCheck S.elemKind (g Γ e) &&
       encodesCheck N S Te g Γ e e' (g Γ e) false && encodesCheck N S Te g Γ b b' .bag false
   | _, .Tuple [], .Tuple [], .tuple [], _ => true

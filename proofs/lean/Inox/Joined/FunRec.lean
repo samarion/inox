@@ -31,7 +31,7 @@ def FunRec (O : Oracle) (R : InputRead) : Ty → Value → Prop
 
 /-- A value that Inox gives the erasure of a type of `recOk` is of it as `FunRec` types it. -/
 theorem funRec_of_erase {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    {E : List Binding} : ∀ (T : Ty) (v : Value), recOk R.ctors R.sorts T = true →
+    {E : List Binding} : ∀ (T : Ty) (v : Value), recOk R.total R.ctors R.sorts T = true →
       O.has_type R.program (.Env [] E) v (erase T) = true → FunRec O R T v
   | .FunctionType Ts U, v, hT, h => by
     simp only [recOk, Bool.and_eq_true, List.all_eq_true] at hT
@@ -90,7 +90,7 @@ theorem funInner_of_funRec {O : Oracle} {R : InputRead} :
 `FunPlain` types it. -/
 theorem funPlain_of_erase {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     {E : List Binding} {Ts : List Ty} {U : Ty} {v : Value}
-    (hT : recOk R.ctors R.sorts (.FunctionType Ts U) = true)
+    (hT : recOk R.total R.ctors R.sorts (.FunctionType Ts U) = true)
     (h : O.has_type R.program (.Env [] E) v (erase (.FunctionType Ts U)) = true) :
     FunPlain O R (.FunctionType Ts U) v := by
   obtain ⟨hadm, hcl, happ⟩ := funRec_of_erase hO hTW _ v hT h
@@ -101,7 +101,7 @@ theorem funPlain_of_erase {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.T
 of the types of its parameters, are of the erasure of its result type, in every environment
 without types where the function value is of its type. -/
 theorem res_erase {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    {Ts : List Ty} {U : Ty} {v : Value} (hTs : ∀ T ∈ Ts, argFnOk R.ctors R.sorts T = true)
+    {Ts : List Ty} {U : Ty} {v : Value} (hTs : ∀ T ∈ Ts, argFnOk R.total R.ctors R.sorts T = true)
     {E : List Binding} (h : O.has_type R.program (.Env [] E) v (erase (.FunctionType Ts U)) = true)
     {xs : List Value} (hxs : List.Forall₂ (ArgOf O R) xs Ts) :
     ResAll O R.program v xs fun r => O.has_type R.program (.Env [] E) r (erase U) = true := by

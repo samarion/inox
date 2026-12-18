@@ -22,7 +22,7 @@ The check knows the encoders `propositions`, which changes no term, `bags` and `
     (bag.union a b)             is  (Node 0 a b)
     (bag.difference a b)        is  (Node 1 a b)
     (bag.intersection a b)      is  (Node 2 a b)
-    (bag.multiplicity e b)      is  (get b e)
+    (bag.multiplicity e b)      is  (get e b)
     (bag.singleton k v)         is  (ite false Leaf (Node 0 Leaf <elem>))
 
 where `<elem>` is `(Elem k v)` when `v` is a positive literal, `Leaf` when it is another literal,
@@ -160,7 +160,7 @@ partial def relate (r : Relation) (i o : Sexp) (bound : List (String × String))
       | _, _ => no i o
     else if bags && h == "bag.multiplicity" then
       match args, outs with
-      | [e, b], [.expr [.atom "as", g, .expr [_]], b2, e2] =>
+      | [e, b], [.expr [.atom "as", g, .expr [_]], e2, b2] =>
         if r.theory g "function" "get" then do r.relate b b2 bound; r.relate e e2 bound
         else no i o
       | _, _ => no i o
@@ -219,10 +219,10 @@ def bagDatatype : Sexp := pattern ("(par (?T) ((?Node (?op Int) (?left (?Bag ?T)
   "(?right (?Bag ?T))) (?Elem (?key ?T) (?value Int)) (?Leaf)))")
 
 /-- The sort parameters, the parameters, the sort and the body of `get`. -/
-def bagGet : Sexp := pattern ("((?T) ((?b (?Bag ?T)) (?x ?T)) Int " ++
+def bagGet : Sexp := pattern ("((?T) ((?x ?T) (?b (?Bag ?T))) Int " ++
   "(ite ((as (_ is ?Node) (?Bag ?T)) ?b) " ++
-  "(let ((?v1 ((as ?get (?T)) ((as ?left (?Bag ?T)) ?b) ?x))) " ++
-  "(let ((?v2 ((as ?get (?T)) ((as ?right (?Bag ?T)) ?b) ?x))) " ++
+  "(let ((?v1 ((as ?get (?T)) ?x ((as ?left (?Bag ?T)) ?b)))) " ++
+  "(let ((?v2 ((as ?get (?T)) ?x ((as ?right (?Bag ?T)) ?b)))) " ++
   "(ite (= ((as ?op (?Bag ?T)) ?b) 0) (+ ?v1 ?v2) " ++
   "(ite (= ((as ?op (?Bag ?T)) ?b) 1) (ite (<= ?v1 ?v2) 0 (- ?v1 ?v2)) " ++
   "(ite (<= ?v1 ?v2) ?v1 ?v2))))) " ++

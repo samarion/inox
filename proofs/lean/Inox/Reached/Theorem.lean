@@ -685,6 +685,10 @@ theorem no_solutionQ_of_reachedTrAtL_nfX {G : Graph} {O : Oracle} (sound : Logos
     intro x T hx w hw'
     obtain ⟨u, hu, huT⟩ := bind_lookup _ vs bs hbs hvs x T hx
     rw [lookup_var_det hw' hu]; exact huT
+  have hBd : EnvBd (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) :=
+    fun x T hx => by
+      obtain ⟨u, hu, -⟩ := bind_lookup _ vs bs hbs hvs x T hx
+      exact ⟨u, hu⟩
   -- an expression of the plain query holds in the reading `QH`
   have hqhP : ∀ q ∈ plainQuery r, ∃ n, QH G O (programWithR (dataOf r) Rf r.equations extra fe)
       (dataOf r) (sigsR r) n (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
@@ -734,7 +738,7 @@ theorem no_solutionQ_of_reachedTrAtL_nfX {G : Graph} {O : Oracle} (sound : Logos
           eval_of_q hqq _ _ (feval_of_truth_q hO hty hS hP hq0 hEnv hn)⟩
       · exact absurd htr (hne q hq hf)
     · exact ⟨p, hpt, htr, n, eval_of_pHolds hpt
-        (qh_conds (SolutionQ.qh (feval_of_truth_q hO hty hS hP hq0 hEnv) hn) p hp)⟩
+        (qh_conds hO (SolutionQ.qh (feval_of_truth_q hO hty hS hP hq0 hEnv) hn) p hp)⟩
   have hbase : ∀ t ∈ baseEv r, ∃ q, HasTy (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q
       .BooleanType ∧ __eo_to_smt t = tr (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q ∧
       ∃ n v, feval G O (programWithR (dataOf r) Rf r.equations extra fe) n
@@ -800,8 +804,8 @@ theorem no_solutionQ_of_reachedTrAtL_nfX {G : Graph} {O : Oracle} (sound : Logos
     htrust hapart (keeps_codes (env := Env.Env [] bs) hLk) hbase
     (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1,
       (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
-    (allBodies_ok hO hS.data hP.data (hgs _) hqs)
-    (fun _ h _ hsub => holds_reachedCovered hO hTW hty hS hP hNA rfl hEnv hbase rfl rfl hE rfl
+    ⟨hBd, allBodies_ok hO hS.data hP.data (hgs _) hqs⟩
+    (fun _ h _ hsub => holds_reachedCovered hO hTW hty hS hP hNA rfl hEnv hBd hbase rfl rfl hE rfl
         hqs (hgs _) hPB hEP hpq hRr hTy
         (hRa bs hbs) (hLs bs hbs) (hFs bs hbs) (hWs bs hbs)
         (lamEnvOk_of hbs hvs hLk.nodup hcore hcap) (hWvs bs hbs) hX (hXs bs hbs) h hsub)
@@ -816,7 +820,7 @@ theorem no_solutionQ_of_reachedTrAtL_nfX {G : Graph} {O : Oracle} (sound : Logos
         ((qh_of_q hqq).1 hn) (hasTy_of_q hqq)
     · rw [htr]
       exact bool_sound hO hty hS hP.data (call_ty' hO hty hS hP n) hEnv hw (hcalls n) hvars hpt
-        (eval_of_pHolds hpt (qh_conds hn p hp))
+        (eval_of_pHolds hpt (qh_conds hO hn p hp))
   · rcases base_of_check hD hF hB' t ht with h | ⟨q, hq, hpt, htr⟩
     · exact absurd h hpb
     obtain ⟨n, hn⟩ := hsol q hq
@@ -825,7 +829,7 @@ theorem no_solutionQ_of_reachedTrAtL_nfX {G : Graph} {O : Oracle} (sound : Logos
         simp only [plainCheck, Bool.and_eq_false_iff, List.all_eq_false]
         exact .inr ⟨t, ht, by simpa using hpb⟩)
       rw [htr]
-      exact pev hO hty hS hP.data hpl' (fun m => call_ty' hO hty hS hP m) hpt n _ true hEnv hn _ hw
+      exact pev hO hty hS hP.data hpl' (fun m => call_ty' hO hty hS hP m) hpt n _ true hEnv hBd hn _ hw
         hcalls (fun _ => hpcalls) hvars
     · obtain ⟨-, q', hq'⟩ := query_ty_of_check hD hF q (List.mem_filter.mpr ⟨hq, hqi⟩)
       rw [htr, tr_of_q hq']
@@ -1287,7 +1291,7 @@ theorem base_true_of_solution {G : Graph} {O : Oracle} (hO : O.Sound) (hty : Log
         .Ok (.BoolV true) := by
     rcases h with ⟨q', hqq, htr⟩ | ⟨p, hp, hpt, htr⟩
     · exact ⟨q', hasTy_of_q hqq, htr.trans (tr_of_q hqq), eval_of_q hqq _ _ hn⟩
-    · exact ⟨p, hpt, htr, eval_of_pHolds hpt (cond_eval q hn p hp)⟩
+    · exact ⟨p, hpt, htr, eval_of_pHolds hpt (cond_eval hO q hn p hp)⟩
   obtain ⟨_, hM⟩ := ev hO hty hS hP.data (call_ty' hO hty hS hP n) hpt _ _ hEnv hp
   rw [htr, hM _ hwf (hA.1 n) hA.2]
   rfl
@@ -1338,7 +1342,7 @@ theorem base_true_of_solutionQR {G : Graph} {O : Oracle} (hO : O.Sound) (hty : L
       ((qh_of_q hqq).1 hqh) (hasTy_of_q hqq)
   · rw [htr]
     exact bool_sound hO hty hS hP.data (call_ty' hO hty hS hP n) hEnv hwf (hA.1 n) hA.2 hpt
-      (eval_of_pHolds hpt (qh_conds hqh p hp))
+      (eval_of_pHolds hpt (qh_conds hO hqh p hp))
 
 /-- `no_solution_of_reachedTr`, requiring oracle typing only on non-function query variables. -/
 theorem no_solution_of_reachedTr_nf {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
@@ -1514,6 +1518,11 @@ theorem bind_lookup_val : ∀ (ps : List (Id × Ty)) (vs : List Value) (bs : Lis
       exact ⟨w, by
         simp only [env_vars] at hw ⊢
         rw [lookup_var, dite_eq_right_of_eq_false (eq_false hxy)]; exact hw⟩
+
+/-- The variables bound to values have values. -/
+theorem envBd_of_bind {ps : List (Id × Ty)} {vs : List Value} {bs : List Binding}
+    (h : bind_all (ps.map Prod.fst) vs = .Ok bs) : EnvBd ps (Env.Env [] bs) :=
+  bind_lookup_val ps vs bs h
 
 /-- The closure in `env` of the body of the equation `e` is of the type of the code of its lambda,
 its first parameter, and where the code has a value in `env`, as a variable of the query, that

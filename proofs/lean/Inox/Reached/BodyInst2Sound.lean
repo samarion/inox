@@ -113,7 +113,7 @@ theorem bodyInst2B_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     · next s1 T1 s2 T2 b heq => exact ⟨s1, T1, s2, T2, b, heq⟩
     · cases hm
   obtain ⟨s1, T1, s2, T2, b, hφ⟩ := hshape
-  rcases hA with ⟨hnb, _⟩ | ⟨x, T', q, hB, hq, hφ', hF⟩ | ⟨ps, q, hl, hB, hn, hq, hφ', hF⟩
+  rcases hA with ⟨hnb, _⟩ | ⟨x, T', q, hB, hq, _, hφ', hF⟩ | ⟨ps, q, hl, hB, hn, hq, hsq, hφ', hF⟩
   · have := hnb hWB
     rw [hφ] at this
     simp [noBinder] at this
@@ -124,11 +124,15 @@ theorem bodyInst2B_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       intro y U hy v hv
       obtain ⟨u', hu', hu'T⟩ := bind_lookup (sigOf e).params vs bs hbs hvs y U hy
       rw [lookup_var_det hv hu']; exact hu'T
+    have hBd : EnvBd (sigOf e).params (Env.Env (bind_types [] [] []) bs) := fun y U hy => by
+      obtain ⟨u', hu', -⟩ := bind_lookup (sigOf e).params vs bs hbs hvs y U hy
+      exact ⟨u', hu'⟩
     have hR' := qNoReal_forall (qNoReal_substSmt _ _ (hφ' ▸ hRq))
     have hQ := ev_foralls hO hS hP.data hpl hne hB
       (fun p hp => hR' p (by simpa [paramPairs_map] using hp)) hn hq
-      (fun m => ev hO hty hS hP.data (call_ty' hO hty hS hP m) hq) _ _ hEnv hF _ hw' hc'
-      (hV' _ hbs)
+      (fun m => ev hO hty hS hP.data (call_ty' hO hty hS hP m) hq)
+      (fun _ m => noStuck hO hty hS hP.data (call_ty' hO hty hS hP m) hq hsq) _ _ hEnv hBd hF _
+      hw' hc' (hV' _ hbs)
     rw [← hφ', eval_substQ (fun b hb => ⟨(hσ b hb).1, (hσ b hb).2, hnvσ b hb⟩) M _
       (quantOnly_tr_foralls hq), hM']
     exact hQ

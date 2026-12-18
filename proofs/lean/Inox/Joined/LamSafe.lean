@@ -123,16 +123,25 @@ theorem lamCode_same (hE : ¬IsExt P) {u w : Value} (hS : SafeClass O P u) (h : 
   rw [Inox.Classes.classCode_eq_iff.2
     ((same_lamNorm P u).symm.trans (h.trans (same_lamNorm P w)))]
 
-/-- A closure of a lambda of `ibTy` whose parameters are integers and Booleans, where the
+theorem ib_erase_all' : ∀ l : List Ty, (∀ T ∈ l, intOrBool (erase T) = true) →
+    ∀ T ∈ erase_all l, intOrBool T = true
+  | [], _, T, hT => by simp [erase_all] at hT
+  | U :: l, h, T, hT => by
+    simp only [erase_all, List.mem_cons] at hT
+    rcases hT with rfl | hT
+    · exact h U List.mem_cons_self
+    · exact ib_erase_all' l (fun V hV => h V (List.mem_cons_of_mem _ hV)) T hT
+
+/-- A closure of a lambda of `ibTy` whose parameters are integers and Booleans, possibly refined, where the
 variables that it captures have values of their types (`IBEnv`, `IBFEnv`), is of `SafeClass`. -/
 theorem safeClass_lam (hO : O.Sound) (hR : O.Respects) {Γ : List (Id × Ty)} {Ts : List Ty}
     {U : Ty} {ps : List Param} {b : Expr} {vs : List Binding}
-    (hpi : ∀ T ∈ param_types ps, intOrBool T = true)
+    (hpi : ∀ T ∈ param_types ps, intOrBool (erase T) = true)
     (hpe : erase_all (param_types ps) = erase_all Ts)
     (hU : ibTy (ibCtx (param_ids ps) Ts ++ Γ) b = some (baseTy U))
     (hE : IBEnv Γ vs) (hF : IBFEnv O O.answer P Γ vs) (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T)) :
     SafeClass O P (.ClosureV ps b (.Env [] vs)) := by
-  have hA : ∀ T ∈ erase_all (param_types ps), intOrBool T = true := ib_erase_all _ hpi
+  have hA : ∀ T ∈ erase_all (param_types ps), intOrBool T = true := ib_erase_all' _ hpi
   refine safeClass_of_scalar hO hR hA (by simp [ptypes, env_types, resolve_all_empty hO]) ?_
   intro n xs r hxs hr
   have hib := ibv_of_have_types hO noEnv hA hxs
