@@ -5317,12 +5317,19 @@ theorem lower_tups_typed (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is
     simp only [List.map_cons, paramTy, Bool.and_eq_true] at ht
     simp only [lowerVs, Bool.and_eq_true]
     refine ⟨?_, lower_tups_typed hO hTW hTQ hM hRC hI hr ht.2 h.2⟩
-    rcases h.1 with h1 | h1
+    rcases h.1 with (h1 | h1) | ⟨h1a, h1b⟩
     · exact lower_typed hO hTW hTQ hM hRC hI (sizeOf v + 1) v (by omega)
         (sizeOf (env_types (Env.Env [] [])) + sizeOf T + 1) T T' (.Env [] []) (.Env [] [])
         (by omega) ht.1
         (by rw [show env_types (Env.Env [] []) = [] from rfl, resolve_nil hO]; exact h1)
     · exact lower_tup_typed hO hTW hTQ hM hRC hI hv ht.1 h1
+    · cases T' <;> simp at h1b
+      cases T <;> simp [isArrow] at h1a
+      all_goals
+        cases hv
+        all_goals
+          simp only [lowerV]
+          (up_typing <;> try rfl)
 
 end
 

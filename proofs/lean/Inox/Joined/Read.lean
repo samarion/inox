@@ -330,15 +330,18 @@ theorem map_paramTy (Ts : List Ty) : (Ts.map (Param.Param "")).map paramTy = Ts 
 
 mutual
 /-- A variable of the input of the type of tuples `T` is lowered to a variable of Logos of the
-type of tuples `T'`: their components are of types that `fieldTyOk` lowers, or tuples of such
-types, position by position, and `D` has a datatype for the tuples of `T'`. -/
+type of tuples `T'`: their components are of types that `fieldTyOk` lowers, tuples of such
+types, or types of function values lowered to the integers of their codes, position by position,
+and `D` has a datatype for the tuples of `T'`. -/
 def tupTyOk (D : List Data) (M : List (Ty × Id)) : Ty → Ty → Bool
   | .TupleType Ts, .TupleType Ts' => tupTysOk D M Ts Ts' && (findTuple D (trTs D Ts')).isSome
   | _, _ => false
 /-- `tupTyOk` of the components, position by position. -/
 def tupTysOk (D : List Data) (M : List (Ty × Id)) : List Ty → List Ty → Bool
   | [], [] => true
-  | T :: Ts, T' :: Ts' => (fieldTyOk M T T' || tupTyOk D M T T') && tupTysOk D M Ts Ts'
+  | T :: Ts, T' :: Ts' =>
+    (fieldTyOk M T T' || tupTyOk D M T T' || isArrow T && (T' matches .IntegerType)) &&
+      tupTysOk D M Ts Ts'
   | _, _ => false
 end
 

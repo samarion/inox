@@ -45,7 +45,8 @@ open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox Inox.Bridge Inox.Semantics Inox
 
 /-- The hints of the readings of the script: none, and, where the certificate's tables name
 datatypes of tuples or function values, these, with the names that Logos reads the symbols of
-the function values with. -/
+the function values with, and, where they name both, the tuples alone, whose components of
+types of function values are then the integers of their codes. -/
 def hintsOf (certificate : Logos.Sexp) (checked : Checked) :
     List (List SmtEval.native_String × FnHints) :=
   let tups := tupleNames certificate
@@ -56,9 +57,12 @@ def hintsOf (certificate : Logos.Sexp) (checked : Checked) :
     ((fns.vars ++ fns.apps ++ fns.fails ++ fns.ords).map fun p => String.ofList (p.1.map Char.ofNat))
   let named (l : List (SmtEval.native_String × FnTy)) := l.filterMap fun p =>
     (names.lookup (String.ofList (p.1.map Char.ofNat))).map fun y => (y.toList.map Char.toNat, p.2)
-  [([], {}), (tups.map fun s => s.toList.map Char.toNat,
+  let tups' := tups.map fun s => s.toList.map Char.toNat
+  let unhinted : FnHints := {}
+  [([], unhinted), (tups',
     { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails,
-      ords := named fns.ords, fields := fns.fields })]
+      ords := named fns.ords, fields := fns.fields })] ++ (if tups.isEmpty || fns.vars.isEmpty && fns.apps.isEmpty && fns.ords.isEmpty &&
+      fns.fields.isEmpty then [] else [(tups', unhinted)])
 
 /-- The kinds of the readings of the input other than the default one (`readInput`): those of
 sets and maps for the parameters and the results of its functions, of sets related member by
