@@ -102,7 +102,8 @@ theorem inputSolution_sigs {O : Oracle} {R : InputRead} {sigs : List (Id × List
 /-- Nor does the typing of the interpretations of its uninterpreted functions. -/
 theorem interpsTyped_sigs {O : Oracle} {R : InputRead} {sigs : List (Id × List Inox.Lowered.LK × Inox.Lowered.LK)}
     {simps : List (Expr × List Simplified.Step)} :
-    InputRead.InterpsTyped O { R with sigs, simps } ↔ R.InterpsTyped O := Iff.rfl
+    InputRead.Hyps O { R with sigs, simps } ↔ R.Hyps O :=
+  ⟨fun h => ⟨h.1, h.2⟩, fun h => ⟨h.1, h.2⟩⟩
 
 /-! ## The guard symbols of the steps
 
@@ -154,7 +155,7 @@ theorem linkedWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : Term
     (hsrc : sourceCheck r = true) {R : InputRead} {sk ms gd ps : Bool}
     (hR : readInput certificate sk ms gd ps = .ok R)
     (h : (linkedWhy certificate checked r R).isSome = true) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R with interps := is } →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is hit
   unfold linkedWhy at h
@@ -285,7 +286,7 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
     (hr : termSteps checked tups fns = .ok r)
     (h : (termsWhy certificate checked r).isSome = true) {R0 : InputRead}
     (hR0 : readInput certificate = .ok R0) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R0 with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R0 with interps := is } →
       ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   intro is hit
   unfold termsWhy at h
@@ -312,7 +313,7 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
           rw [hsigs]
         intro vs hs
         refine linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr hcheck htrust hsrc hread hR is ?_ vs ?_
-        · rw [e]; exact hit
+        · rw [e]; exact ⟨hit.1, hit.2⟩
         · rw [e]; exact hs
       · exact bagsWhy_sound sound hty hO hEC hRsp hTW hAccept hr hcheck htrust hsrc hR0 h is
     · simp at h
@@ -322,7 +323,7 @@ theorem foldsWhy_sound {certificate : Logos.Sexp} {checked : Checked}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (h : (foldsWhy certificate checked tups fns).isSome = true) {R0 : InputRead}
     (hR0 : readInput certificate = .ok R0) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R0 with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R0 with interps := is } →
       ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   unfold foldsWhy at h
   split at h
@@ -341,7 +342,7 @@ theorem hintedWhy_sound {certificate : Logos.Sexp} {checked : Checked}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (h : (hintedWhy certificate checked tups fns).isSome = true) {R0 : InputRead}
     (hR0 : readInput certificate = .ok R0) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R0 with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R0 with interps := is } →
       ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   unfold hintedWhy at h
   rcases isSome_orElse h with h | h
@@ -378,7 +379,7 @@ theorem cycleLinkedWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r :
     (hsrc : sourceCheck r = true) {R : InputRead} {sk ms gd ps : Bool}
     (hR : readInput certificate sk ms gd ps = .ok R)
     (h : (cycleLinkedWhy certificate checked r R).isSome = true) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R with interps := is } →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is hit
   unfold cycleLinkedWhy at h
@@ -410,7 +411,7 @@ theorem cycleTermsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : 
     (hr : termSteps checked tups fns = .ok r)
     (h : (cycleTermsWhy certificate checked r).isSome = true) {R0 : InputRead}
     (hR0 : readInput certificate = .ok R0) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R0 with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R0 with interps := is } →
       ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   intro is hit
   unfold cycleTermsWhy at h
@@ -436,7 +437,7 @@ theorem cycleTermsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : 
         rw [hsigs]
       intro vs hs
       refine cycleLinkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust hsrc hread hR is ?_ vs ?_
-      · rw [e]; exact hit
+      · rw [e]; exact ⟨hit.1, hit.2⟩
       · rw [e]; exact hs
     · simp at h
 
@@ -445,7 +446,7 @@ theorem cycleWhy_sound {certificate : Logos.Sexp} {checked : Checked}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (h : (cycleWhy certificate checked tups fns).isSome = true) {R0 : InputRead}
     (hR0 : readInput certificate = .ok R0) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R0 with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R0 with interps := is } →
       ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   unfold cycleWhy at h
   split at h
@@ -499,7 +500,7 @@ theorem certify_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Logos
     (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
     {certificate : Logos.Sexp} (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R with interps := is } →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is hit
   unfold certify certifyWhy inputSolutionWhy at h
@@ -524,7 +525,7 @@ theorem certify_sound_sem {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.L
     (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
     {certificate : Logos.Sexp} (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R with interps := is } →
       ∀ vs, ¬ DecidedSolution O { R with interps := is } vs :=
   fun is hit =>
     no_decided_solution hO (hTW R.program) (certify_sound sound hty hO hEC hRsp hTW h hR is hit)
@@ -533,7 +534,7 @@ theorem certify_sound_sem {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.L
 theorem certify_sound_intended (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
     {certificate : Logos.Sexp} (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped Oracle.intended.extVariant { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps Oracle.intended.extVariant { R with interps := is } →
       ∀ vs, ¬ InputSolution Oracle.intended.extVariant { R with interps := is } vs :=
   certify_sound sound hty
     (Oracle.extVariant_sound Oracle.intended_sound (Oracle.intended_typingWF R.program))
@@ -545,7 +546,7 @@ theorem certify_sound_intended (sound : LogosSound) (hty : Inox.Extend.LogosTypi
 theorem certify_sound_intended_sem (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
     {certificate : Logos.Sexp} (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped Oracle.intended.extVariant { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps Oracle.intended.extVariant { R with interps := is } →
       ∀ vs, ¬ DecidedSolution Oracle.intended.extVariant { R with interps := is } vs :=
   certify_sound_sem sound hty
     (Oracle.extVariant_sound Oracle.intended_sound (Oracle.intended_typingWF R.program))

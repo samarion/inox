@@ -626,7 +626,7 @@ theorem ibFuns_ok (P : Program) : ibFunsOk P (ibFuns P) = true := by
 
 /-- The types whose erasures are those of parameters of integers and Booleans aren't types of
 functions, without their refinements. -/
-theorem noFn_of_params : ∀ {l Ts : List Ty}, (∀ T ∈ l, intOrBool T = true) →
+theorem noFn_of_params : ∀ {l Ts : List Ty}, (∀ T ∈ l, intOrBool (erase T) = true) →
     erase_all l = erase_all Ts → ∀ T ∈ Ts, NoFnTy (baseTy T)
   | [], [], _, _, _, h => by cases h
   | [], _ :: _, _, h, _, _ => by simp [erase_all] at h
@@ -638,8 +638,15 @@ theorem noFn_of_params : ∀ {l Ts : List Ty}, (∀ T ∈ l, intOrBool T = true)
       have ha := hl a (.head _)
       have h1 : erase T = erase (.FunctionType As B) := by rw [erase_baseTy, hb]
       rw [← he.1] at h1
-      cases a <;> simp [intOrBool, erase] at ha h1
+      rw [h1] at ha
+      simp [intOrBool, erase] at ha
     · exact noFn_of_params (fun U hU => hl U (.tail _ hU)) he.2 T hT
+
+/-- `noFn_of_params` where the parameters are of integer and Boolean types. -/
+theorem noFn_of_params_ib {l Ts : List Ty} (hl : ∀ T ∈ l, intOrBool T = true)
+    (he : erase_all l = erase_all Ts) : ∀ T ∈ Ts, NoFnTy (baseTy T) :=
+  noFn_of_params (fun T hT => by have := hl T hT; revert this; cases T <;> simp [intOrBool, erase])
+    he
 
 /-- A closure of a lambda whose body is of the type of the result of a type of function values,
 where its parameters have the types of the parameters of that type and the variables it captures

@@ -175,9 +175,7 @@ theorem holds_enablesI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty 
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {t : Term} (ht : enablesI r t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (Intended G O P D S Γ env r) assums t := by
@@ -310,9 +308,7 @@ theorem no_agreeing_model_of_rulesK (sound : LogosSound) (hO : O.Sound) {PW : Pr
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M →
       (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) →
       Justified.CxOk r M)
@@ -345,9 +341,7 @@ theorem no_agreeing_model_of_rulesI (sound : LogosSound) (hO : O.Sound) {PW : Pr
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M →
       (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) →
       Justified.CxOk r M)

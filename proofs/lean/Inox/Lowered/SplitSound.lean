@@ -59,7 +59,7 @@ theorem guarded_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : In
 
 /-- Where a quantifier whose body is a conjunction holds, so does each of its conjuncts guarded by
 any of them. -/
-theorem forall_guarded_true (hO : O.Sound) {fuel fuel' : Int} {env : Env} {ps : List Param}
+theorem forall_guarded_true (hO : O.Sound) (hpf : partialFns Ps = false) {fuel fuel' : Int} {env : Env} {ps : List Param}
     {es : List Expr} {k : Nat} {bs : List Expr} {c : Expr}
     (hbs : ∀ b ∈ bs, b ∈ topAnds k (.And es)) (hc : c ∈ topAnds k (.And es))
     (h : ftruth noGraph O Ps fuel env (.Forall ps (.And es)) = .Ok true) :
@@ -68,9 +68,9 @@ theorem forall_guarded_true (hO : O.Sound) {fuel fuel' : Int} {env : Env} {ps : 
   split at h
   · next r hr =>
     cases h
-    rw [(Inox.FLocal.asmC_true_iff hO).mpr]
+    rw [(Inox.FLocal.asmC_true_iff_total hO hpf).mpr]
     intro vs hvs
-    obtain ⟨m, hm⟩ := (Inox.FLocal.asmC_true_iff hO).mp hr vs hvs
+    obtain ⟨m, hm⟩ := (Inox.FLocal.asmC_true_iff_total hO hpf).mp hr vs hvs
     refine ⟨m, ?_⟩
     cases env with
     | Env tys vars =>
@@ -115,7 +115,7 @@ theorem lowerQuant_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : 
   unfold lowerQuant at h
   rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
   · rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
-    · exact hCS.1 _ _ (lowerForall_lowers h) (by simp [Inox.FMono.propForm]) fuel hg
+    · exact hCS.1 [] _ _ (lowerForall_lowers h) pathOk_nil (by simp [Inox.FMono.propForm]) fuel hg
     · unfold lowerForallD at h
       split at h
       · next hnr =>
@@ -123,8 +123,8 @@ theorem lowerQuant_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : 
         split at h
         · next ps' ks hdp =>
           obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp h
-          exact hDS hnr.2 ps g ps' ks b' (dataParams_spec hdp).1 hnr.1
-            (atK_lowers (fun _ _ h => lower_lowers n h) hb') fuel hg
+          exact hDS hnr.2 [] ps g ps' ks b' (dataParams_spec hdp).1 hnr.1
+            (atK_lowers (fun _ _ h => lower_lowers n h) hb') pathOk_nil fuel hg
         · cases h
       · cases h
   · exact hRS ps g xs q h fuel hg
@@ -186,14 +186,14 @@ theorem from_some_fuel {Q : Int → Expr → Prop} :
     · exact h2 f (Int.max_le.mp hf).2 r' hr'
 
 /-- Where a quantifier without parameters holds, so does its body. -/
-theorem forall_nil_true (hO : O.Sound) {fuel : Int} {env : Env} {g : Expr}
+theorem forall_nil_true (hO : O.Sound) (hpf : partialFns Ps = false) {fuel : Int} {env : Env} {g : Expr}
     (h : ftruth noGraph O Ps fuel env (.Forall [] g) = .Ok true) :
     ∃ m : Int, ftruth noGraph O Ps m env g = .Ok true := by
   rw [ftruthA] at h
   split at h
   · next r hr =>
     cases h
-    obtain ⟨m, hm⟩ := (Inox.FLocal.asmC_true_iff hO).mp hr [] (fun _ => Inox.Steps.Quant.pht_nil hO _)
+    obtain ⟨m, hm⟩ := (Inox.FLocal.asmC_true_iff_total hO hpf).mp hr [] (fun _ => Inox.Steps.Quant.pht_nil hO _)
     cases env with
     | Env tys vars =>
       simp only [ftinstanceA, param_ids, bind_all, append_env] at hm
@@ -202,7 +202,7 @@ theorem forall_nil_true (hO : O.Sound) {fuel : Int} {env : Env} {g : Expr}
 
 /-- What `lowerConj` lowers a conjunct of a quantifier to is `true` where the guarded conjunct
 holds at each instance of the quantifier. -/
-theorem lowerConj_true (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {n : Nat}
+theorem lowerConj_true (hO : O.Sound) (hpf : partialFns Ps = false) {PW : Program} (hTW : O.TypingWF PW) {n : Nat}
     {Γ : Id → Option (Expr × LK)} {env env' : Env}
     (hCS : TruthSound S Γ O Ps env G P env') (hDS : S.tenv = [] → DataTruthSound S M Γ O Ps env G P env')
     (hRS : RefTruthSound rf Γ O Ps env G P env') (hL : LowSound S Γ O Ps env G P env')
@@ -232,8 +232,8 @@ theorem lowerConj_true (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {n : 
       split at h
       · next hs =>
         obtain ⟨m, hm⟩ := Inox.Steps.DropPart.dropNames_sound hO hTW _ ps [] hd fuel env true hg
-        obtain ⟨m', hm'⟩ := forall_nil_true hO hm
-        refine hL _ _ (atK_lowers (fun _ _ h => lower_lowers n h) h) m' true ?_
+        obtain ⟨m', hm'⟩ := forall_nil_true hO hpf hm
+        refine hL [] _ _ (atK_lowers (fun _ _ h => lower_lowers n h) h) pathOk_nil m' true ?_
         rcases Bool.or_eq_true_iff.mp hs with hs | hs
         · exact (Inox.Steps.Quant.truth_bool hs).mp hm'
         · exact hbl g hs m' hm'
@@ -242,7 +242,7 @@ theorem lowerConj_true (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {n : 
 
 /-- `RefTruthSound` of `splitRf`: what it lowers a quantifier to holds where the quantifier does,
 given that of the quantifiers that `lowerHolds` lowers. -/
-theorem splitRf_sound (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : Env}
+theorem splitRf_sound (hO : O.Sound) (hpf : S.isPartial = false → partialFns Ps = false) {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : Env}
     {hint : Expr → Option Expr} {mt : Expr → Expr → Bool}
     (hCS : TruthSound S Γ O Ps env G P env') (hDS : S.tenv = [] → DataTruthSound S M Γ O Ps env G P env')
     (hRS : RefTruthSound rf Γ O Ps env G P env') (hL : LowSound S Γ O Ps env G P env')
@@ -255,14 +255,16 @@ theorem splitRf_sound (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × LK)}
   split at h
   · next qs es _ =>
     split at h
-    · obtain ⟨rs, hrs, rfl⟩ := Option.map_eq_some_iff.mp h
+    · next hc =>
+      have hpf' : partialFns Ps = false := hpf (by simp at hc; exact hc.2)
+      obtain ⟨rs, hrs, rfl⟩ := Option.map_eq_some_iff.mp h
       have hall := splitConjs_spec (C := topAnds 100 (.And es)) hrs (by simp) (by simp)
         (fun c hc => hc)
       obtain ⟨m, hm⟩ := from_some_fuel (Q := fun f r => feval G O P f env' r = .Ok (.BoolV true))
         (rs := rs) fun r hr => by
           obtain ⟨bs', c, q0, hbs', hc, hlow⟩ := hall r hr
-          exact lowerConj_true hO hTW hCS hDS hRS hL hbl hlow
-            (forall_guarded_true (fuel' := fuel) hO hbs' hc hb)
+          exact lowerConj_true hO hpf' hTW hCS hDS hRS hL hbl hlow
+            (forall_guarded_true (fuel' := fuel) hO hpf' hbs' hc hb)
       exact ⟨m, fun f hf => Inox.FMono.ftruth_of_bool (by rw [fevalA]; exact feval_and_true (hm f hf))⟩
     · exact hRS _ _ _ _ h fuel hb
   · exact hRS _ _ _ _ h fuel hb
@@ -281,7 +283,7 @@ theorem tenvRf_sound {rfm : LSig → (Id → Option (Expr × LK)) → List Param
 /-- `CallRefSound` of `callRc`, given that, where such a call holds, its body holds in an
 environment where the lowerings of the body are sound (`hIn`), as in the environment of the call
 (`inline_env`). -/
-theorem callRc_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {n : Nat}
+theorem callRc_sound (hO : O.Sound) (hpf : S.isPartial = false → partialFns Ps = false) {PW : Program} (hTW : O.TypingWF PW) {n : Nat}
     {Γ : Id → Option (Expr × LK)} {env env' : Env} {hint : Expr → Option Expr}
     {mt : Expr → Expr → Bool} {bl : Expr → Bool}
     {rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr}
@@ -308,11 +310,11 @@ theorem callRc_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {n : Na
       split at h
       · next ps' ks hdp =>
         obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp h
-        exact (hDR hnr.2).1 qs b ps' ks b' (dataParams_spec hdp).1 hnr.1
-          (atK_lowers (fun _ _ h => lower_lowers n h) hb') m hb
+        exact (hDR hnr.2).1 [] qs b ps' ks b' (dataParams_spec hdp).1 hnr.1
+          (atK_lowers (fun _ _ h => lower_lowers n h) hb') pathOk_nil m hb
       · cases h
     · cases h
-  · exact splitRf_sound hO hCS' (fun h0 => (hDR h0).1) (tenvRf_sound fun h0 => (hDR h0).2) hL' hTW
+  · exact splitRf_sound (S := S.at (tparams.zip tps)) hO hpf hCS' (fun h0 => (hDR h0).1) (tenvRf_sound fun h0 => (hDR h0).2) hL' hTW
       hbl' qs b xs q h m hb
 
 end

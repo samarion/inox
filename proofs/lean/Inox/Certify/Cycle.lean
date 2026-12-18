@@ -346,7 +346,7 @@ theorem no_input_solution_cycleSyntax_at {O : Oracle} (sound : LogosSound) (hO :
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) [Inox.Bridge.FunTyping]
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L))
     (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1)) :
     ∀ vs, ¬ InputSolution O R vs := by
@@ -386,7 +386,7 @@ theorem no_input_solution_cycleSyntax {O : Oracle} (sound : LogosSound) (hO : O.
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) (hTQ : O.TypingWF (linkProgram R r L))
     (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1)) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is hit hTW
@@ -540,9 +540,7 @@ theorem extend_sat_stages_sem [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {cyc : List SmtTerm} :
     ∀ (stages : List Inox.Rules.CycleStage) (curAssums acc : List Term)
       (names : Std.HashSet native_String) (doneSteps : List Step),
@@ -856,15 +854,8 @@ private theorem cycleSemBaseCov_sound [FunTyping] [FunCodes] {G : Graph} {O : Or
       ∃ n v, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ sigsR r, EqFor G (linkProgram R r L) (dataOf r) (sigsR r) s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b,
-      a = (nm x, trT (dataOf r) T,
-        tr (dataOf r) (sigsR r) ((x, T) :: varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) b) ∧
-      (QTyped O (linkProgram R r L) (dataOf r) T ∨
-        QGuarded G O (linkProgram R r L) (dataOf r) (Env.Env [] bs) x T b) ∧
-      QBinder (dataOf r) (sigsR r) x T ∧
-      HasTy (dataOf r) (sigsR r)
-        ((x, T) :: varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) b .BooleanType ∧
-      asmC G O (linkProgram R r L) (Env.Env [] bs) [.Param x T] b = some true)
+    (halls : AllsOk G O (linkProgram R r L) (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) (pathsOf r).alls)
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q q') ∧
       ∃ n v, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok v)
@@ -902,7 +893,7 @@ theorem no_input_solution_cycleSem_at {O : Oracle} (sound : LogosSound) (hO : O.
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) [Inox.Bridge.FunTyping]
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L))
     (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1)) :
     ∀ vs, ¬ InputSolution O R vs := by
@@ -1009,7 +1000,7 @@ theorem no_input_solution_cycleSem {O : Oracle} (sound : LogosSound) (hO : O.Sou
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) (hTQ : O.TypingWF (linkProgram R r L))
     (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1)) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is hit hTW

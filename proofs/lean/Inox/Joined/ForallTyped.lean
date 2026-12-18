@@ -54,6 +54,21 @@ theorem implies_guard_false {A : Asm} {m : Int} {env : Env}
   simp only [feval_boolA, hc]
   rfl
 
+/-- The implication from the call of a symbol of the graph at a variable, which is `true`, gets
+stuck where its conclusion does. -/
+theorem implies_guard_stuck {A : Asm} {m : Int} {env : Env}
+    {sym w : Id} {gs : List Value → Result Value} {v : Value} {b : Expr}
+    (hG : G sym = some gs) (hgs : gs [v] = .Ok (.BoolV true)) (hm : 0 < m)
+    (hw : lookup_var (env_vars env) w = .Ok v) (hb : fevalA A G O P m env b = .Stuck) :
+    fevalA A G O P m env (.Implies (.FunctionInvocation sym [] [.Variable w]) b) = .Stuck := by
+  have hc : fevalA A G O P m env (.FunctionInvocation sym [] [.Variable w]) = .Ok (.BoolV true) := by
+    rw [fevalA]
+    simp only [feval_listA, fevalA, hw]
+    rw [fcallA]
+    simp only [show ¬ m ≤ 0 by omega, dite_false, hG, hgs]
+  rw [fevalA]
+  simp [feval_boolA, hc, hb]
+
 /-- `RefTruthSound` of `lowerForallT`: where the quantifier of the input over a closed chain of
 refinements of the integers holds, the quantifier of the query over the integers, guarded by the
 typing symbol of its type, holds. -/
@@ -78,7 +93,7 @@ theorem refTruthSoundT_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
+      env_types env = [] → capture env (.Lambda ps b) = env → LamPath O Ps S ps b env →
         (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
         lookup_var (env_vars env) p.1 = .Ok w) →
       ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i) (S.lamArgs c) vs →
@@ -86,7 +101,7 @@ theorem refTruthSoundT_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
         B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
         ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
     (hLamC : ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
+      env_types env = [] → capture env (.Lambda ps b) = env → LamPath O Ps S ps b env →
       ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
           LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
         List.Forall₂ (fun p v => ∀ w, lookup_var (env_vars env) p.1 = .Ok w → LamCT CT S c p.1 w v)
@@ -105,6 +120,7 @@ theorem refTruthSoundT_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT) (hNT : NoTP S Ps)
     (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
+    (hPS : PartialOk G O Ps P S C Cd CT)
     {lc : List Param → Expr → Option Id} {n : Nat}
     {D : List Inox.Bridge.Data} {K : Id → Option Id} {Cg : Codes} {tys : List (Id × LK × Ty)}
     (hTys : ∀ g g0 k T, tys.find? (·.1 == g) = some (g0, k, T) →
@@ -147,7 +163,7 @@ theorem refTruthSoundT_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
         have hq' := pht_prims (Q := P) hO hT
           (capture (.Env tys' vars') (.Forall [.Param x' .IntegerType] (.BooleanLiteral true)))
           (tyOk_nil _ _)
-        refine (Inox.FLocal.asmC_true_iff hO).2 fun vs hvs => ?_
+        refine (Inox.FLocal.asmC_true_iff hO).2 fun vs hvs hns => ?_
         have hpv := ((hq' vs).2).mp (hvs (hTW.wfc (hq' vs).1))
         obtain ⟨w, rfl, hw⟩ : ∃ w, vs = [w] ∧ primOf .IntegerType w = true := by
           match vs, hpv with
@@ -184,14 +200,33 @@ theorem refTruthSoundT_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
             hTW.answer_of_step (q := .params_have_types _ _ _ _) fun qa hqa => by
               simp only [Oracle.rhsWith, hqa.2 _ _ hrtC,
                 hqa.2 _ _ (hTW.detC_of_det Oracle.Det.params_nil), Bool.and_self]
-          obtain ⟨m, hm2⟩ := forall_true hO ht _ ((Inox.Local.pht_capture_iff hO hTW).2 hpr)
-          simp only [ftinstanceA, param_ids, bind_all, append_env] at hm2
-          obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hm2
           have hEx : EnvOk G O P S.ctors C S.kinds Cd B (forallCtx Γ x x' .int)
               (.Env [] (.Binding x (.IntV i) :: vars0)) (.Env tys' (.Binding x' (.IntV i) :: vars')) CT :=
             envOk_forall hΓ (.int i) rfl rfl
+          have hgt : typingGS D O Ps K Cg (.Env [] []) .int T [.IntV i] = .Ok (.BoolV true) := by
+            simp only [typingGS, Result.Ok.injEq, Value.BoolV.injEq, decide_eq_true_eq]
+            exact ⟨_, rfl, _, hvT, hvk⟩
+          -- an instance that gets stuck is lowered to one that gets stuck, under the guard, which
+          -- holds there: the lowered quantifier skips it too
+          obtain ⟨m, hm2⟩ := forall_true hO ht _ ((Inox.Local.pht_capture_iff hO hTW).2 hpr) (by
+            rintro hpf ⟨bs, hbs⟩ ⟨ms, hms⟩
+            simp only [param_ids, bind_all] at hbs
+            cases hbs
+            simp only [finstanceA, param_ids, bind_all, append_env] at hms
+            have hS : S.at S.tenv = S := by cases S; rfl
+            have hb'' := atK_lowers (fun _ _ h => lower_lowers n h) hb'
+            rw [← hS] at hb''
+            obtain ⟨m', hm'⟩ := lowers_stuckC hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef
+              hMerge hBase hNT hDk (Θ := S.tenv) hPS hpf hb'' hEx
+              ⟨by rw [hS0]; exact tyOk_nil _ _, .inl rfl⟩ pathOk_nil hms
+            refine hns (hC.partialP hpf) ⟨_, rfl⟩ ⟨max m' 1, ?_⟩
+            simp only [finstanceA, param_ids, bind_all, append_env]
+            exact implies_guard_stuck hGg hgt (by omega) hlk
+              ((Inox.FMono.feval_mono_all hO (le_max_left m' 1) _ _).stuck hm'))
+          simp only [ftinstanceA, param_ids, bind_all, append_env] at hm2
+          obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hm2
           obtain ⟨hh, v', rv, hm⟩ :=
-            lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hNT hDk hS0 hNR m.toNat
+            lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hNT hDk hPS hS0 hNR m.toNat
               (atK_lowers (fun _ _ h => lower_lowers n h) hb') B _ _ hEx (.inl rfl) m
               (Int.self_le_toNat m) _ hev
           obtain rfl := vt_prim_bool hh hvt

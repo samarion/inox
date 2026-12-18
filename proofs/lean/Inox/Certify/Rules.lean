@@ -80,7 +80,7 @@ theorem no_input_solution_rulesI_at {O : Oracle} (sound : LogosSound) (hO : O.So
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) [Inox.Bridge.FunTyping]
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L))
     (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1)) :
     ∀ vs, ¬ InputSolution O R vs := by
@@ -211,7 +211,7 @@ theorem no_input_solution_rulesI_at {O : Oracle} (sound : LogosSound) (hO : O.So
   have hpcalls := fun m => pcalls_starP hO hty hS_sig hP hPB hplS cd hM0 hN rfl m
   have hvars := varsOk_starP (G := G) (O := O) (P := linkProgram R r L) hΓ M0 cd hbs []
   exact Inox.Rules.no_agreeing_model_of_rulesI sound hO hTQ hty hS_sig hP hEnv hAccept hr hcheck htrust
-    hapart hin rfl rfl hbase hE hEB (allBodies_ok hO hS_sig.data hP.data (guardsOk_mono (hGd (Env.Env [] bs)) hgL) hsolP) hcx rfl (hWv bs hbs hwit) hpw hsolP
+    hapart hin rfl rfl hbase hE hEB ⟨envBd_of_bind hbs, allBodies_ok hO hS_sig.data hP.data (guardsOk_mono (hGd (Env.Env [] bs)) hgL) hsolP⟩ hcx rfl (hWv bs hbs hwit) hpw hsolP
     (factsHoldExcept_of_all hall) M ⟨hcalls, hvars, hpcalls⟩
     ⟨hw, base_true_of_solutionQR hO hty hsrc hplain hG hU hvs hbs hsolQR hw ⟨hcalls, hvars⟩⟩
 
@@ -235,7 +235,7 @@ theorem no_input_solution_rulesI {O : Oracle} (sound : LogosSound) (hO : O.Sound
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) (hTQ : O.TypingWF (linkProgram R r L))
     (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1)) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is hit hTW
@@ -352,15 +352,8 @@ def TagSound (check : TermSteps → Term → Bool) : Prop :=
       ∃ n v, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok v)
     (_hE : ∀ e ∈ funEqs r, ∃ s ∈ sigsR r, EqFor G (linkProgram R r L) (dataOf r) (sigsR r) s e)
     (_hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e)
-    (_halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b,
-      a = (nm x, trT (dataOf r) T,
-        tr (dataOf r) (sigsR r) ((x, T) :: varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) b) ∧
-      (QTyped O (linkProgram R r L) (dataOf r) T ∨
-        QGuarded G O (linkProgram R r L) (dataOf r) (Env.Env [] bs) x T b) ∧
-      QBinder (dataOf r) (sigsR r) x T ∧
-      HasTy (dataOf r) (sigsR r)
-        ((x, T) :: varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) b .BooleanType ∧
-      asmC G O (linkProgram R r L) (Env.Env [] bs) [.Param x T] b = some true)
+    (_halls : AllsOk G O (linkProgram R r L) (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) (pathsOf r).alls)
     (_hWv : WitsV G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r)
     (_hbound : L.fnT.isEmpty = true → ∀ x A, flatTy A = true →
@@ -709,7 +702,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) [Inox.Bridge.FunTyping]
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) {vs : List Value} (hsol : InputSolution O R vs)
     (k : ∀ {G : Graph} {bs : List Binding},
       SigOk (dataOf r) (sigsR r) →
@@ -722,15 +715,8 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
         ∃ n v, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok v) →
       (∀ e ∈ funEqs r, ∃ s ∈ sigsR r, EqFor G (linkProgram R r L) (dataOf r) (sigsR r) s e) →
       (∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e) →
-      (∀ a ∈ (pathsOf r).alls, ∃ x T b,
-        a = (nm x, trT (dataOf r) T,
-          tr (dataOf r) (sigsR r) ((x, T) :: varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) b) ∧
-        (QTyped O (linkProgram R r L) (dataOf r) T ∨
-          QGuarded G O (linkProgram R r L) (dataOf r) (Env.Env [] bs) x T b) ∧
-        QBinder (dataOf r) (sigsR r) x T ∧
-        HasTy (dataOf r) (sigsR r)
-          ((x, T) :: varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) b .BooleanType ∧
-        asmC G O (linkProgram R r L) (Env.Env [] bs) [.Param x T] b = some true) →
+      AllsOk G O (linkProgram R r L) (dataOf r) (sigsR r)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) (pathsOf r).alls →
       (∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
         model_wf M →
@@ -884,7 +870,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
   have hcalls := fun m => callsOk_starP hO hty hS_sig hP cd hM0 hN rfl m
   have hpcalls := fun m => pcalls_starP hO hty hS_sig hP hPB hplS cd hM0 hN rfl m
   have hvars := varsOk_starP (G := G) (O := O) (P := linkProgram R r L) hΓ M0 cd hbs []
-  exact k hS_sig hP hEnv hbase hE hEB (allBodies_ok hO hS_sig.data hP.data (guardsOk_mono (hGd (Env.Env [] bs)) hgL) hsolP) hcx (hWv bs hbs hwit) hsolP
+  exact k hS_sig hP hEnv hbase hE hEB ⟨envBd_of_bind hbs, allBodies_ok hO hS_sig.data hP.data (guardsOk_mono (hGd (Env.Env [] bs)) hgL) hsolP⟩ hcx (hWv bs hbs hwit) hsolP
     hRr (fun h => hNA (.inl h)) (fun x A hx => Inox.Bridge.bind_lookup_val _ _ _ hbs x A hx)
     (fun hfn => Inox.AdtTypings.adtOk_of_forall₂ (hT hfn) hbs) (hRa bs hbs) hSetN hTysG (hTVs bs hbs)
     M ⟨hcalls, hvars, hpcalls⟩
@@ -901,7 +887,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) [Inox.Bridge.FunTyping]
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) {vs : List Value} (hsol : InputSolution O R vs)
     (k : ∀ {G : Graph} {bs : List Binding},
       SigOk (dataOf r) (sigsR r) →
@@ -915,15 +901,8 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
         ∃ n v, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok v) →
       (∀ e ∈ funEqs r, ∃ s ∈ sigsR r, EqFor G (linkProgram R r L) (dataOf r) (sigsR r) s e) →
       (∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e) →
-      (∀ a ∈ (pathsOf r).alls, ∃ x T b,
-        a = (nm x, trT (dataOf r) T,
-          tr (dataOf r) (sigsR r) ((x, T) :: varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) b) ∧
-        (QTyped O (linkProgram R r L) (dataOf r) T ∨
-          QGuarded G O (linkProgram R r L) (dataOf r) (Env.Env [] bs) x T b) ∧
-        QBinder (dataOf r) (sigsR r) x T ∧
-        HasTy (dataOf r) (sigsR r)
-          ((x, T) :: varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) b .BooleanType ∧
-        asmC G O (linkProgram R r L) (Env.Env [] bs) [.Param x T] b = some true) →
+      AllsOk G O (linkProgram R r L) (dataOf r) (sigsR r)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) (pathsOf r).alls →
       (∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
         model_wf M →
@@ -1226,15 +1205,8 @@ private theorem holds_coveredITExt {G : Graph} {O : Oracle} (hO : O.Sound) (hty 
       ∃ n v, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ sigsR r, EqFor G (linkProgram R r L) (dataOf r) (sigsR r) s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b,
-      a = (nm x, trT (dataOf r) T,
-        tr (dataOf r) (sigsR r) ((x, T) :: varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) b) ∧
-      (QTyped O (linkProgram R r L) (dataOf r) T ∨
-        QGuarded G O (linkProgram R r L) (dataOf r) (Env.Env [] bs) x T b) ∧
-      QBinder (dataOf r) (sigsR r) x T ∧
-      HasTy (dataOf r) (sigsR r)
-        ((x, T) :: varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) b .BooleanType ∧
-      asmC G O (linkProgram R r L) (Env.Env [] bs) [.Param x T] b = some true)
+    (halls : AllsOk G O (linkProgram R r L) (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) (pathsOf r).alls)
     (hWv : WitsV G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r)
     (hbound : L.fnT.isEmpty = true → ∀ x A, flatTy A = true →
@@ -1259,20 +1231,16 @@ private theorem holds_coveredITExt {G : Graph} {O : Oracle} (hO : O.Sound) (hty 
       ∀ assums, extend r.base r.fresh ⊆ assums →
         Holds (Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r) assums t := by
-  have hallsAny : noFunSigsCheck (dataOf r) (sigsR r) = true → ∀ a ∈ (pathsOf r).alls,
-      ∃ x T b, a = (nm x, trT (dataOf r) T,
-        tr (dataOf r) (sigsR r) ((x, T) :: varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) b) ∧
-      (@QTyped FunTyping.any _ O (linkProgram R r L) (dataOf r) T ∨
-        @QGuarded FunTyping.any _ G O (linkProgram R r L) (dataOf r) (Env.Env [] bs) x T b) ∧
-      QBinder (dataOf r) (sigsR r) x T ∧
-      HasTy (dataOf r) (sigsR r)
-        ((x, T) :: varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) b .BooleanType ∧
-      asmC G O (linkProgram R r L) (Env.Env [] bs) [.Param x T] b = some true := by
-    intro hNF a ha
-    obtain ⟨x, T, b, h1, h2, h3, h4⟩ := halls a ha
+  have hallsAny : noFunSigsCheck (dataOf r) (sigsR r) = true →
+      @AllsOk FunTyping.any _ G O (linkProgram R r L) (dataOf r) (sigsR r)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)
+        (pathsOf r).alls := by
+    intro hNF
     simp only [noFunSigsCheck, Bool.and_eq_true] at hNF
+    refine ⟨halls.1, fun a ha => ?_⟩
+    obtain ⟨x, T, b, h1, h2, h3, h4, h5, h6⟩ := halls.2 a ha
     exact ⟨x, T, b, h1, h2.imp (qTyped_toFunAny inst hNF.1 (noFunTy_of_binder h3))
-      (qGuarded_toFunAny inst hNF.1 (noFunTy_of_binder h3)), h3, h4⟩
+      (qGuarded_toFunAny inst hNF.1 (noFunTy_of_binder h3)), h3, h4, h5, h6⟩
   simp only [coveredITExt, Bool.or_eq_true, Bool.and_eq_true] at ht
   rcases ht with (((((hcov | hext) | ⟨hNF, hbi | hee⟩) | hoj) | heq) | hfr) | htag
   · exact .inl hcov
@@ -1321,7 +1289,7 @@ theorem no_input_solution_rulesIT_at {O : Oracle} (sound : LogosSound) (hO : O.S
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) [Inox.Bridge.FunTyping]
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L))
     (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1)) :
     ∀ vs, ¬ InputSolution O R vs := by
@@ -1387,7 +1355,7 @@ theorem no_input_solution_rulesIT {O : Oracle} (sound : LogosSound) (hO : O.Soun
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) (hTQ : O.TypingWF (linkProgram R r L))
     (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1)) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is hit hTW
@@ -1420,7 +1388,7 @@ theorem no_input_solution_rulesIT_sets_at {O : Oracle} (sound : LogosSound) (hO 
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) [Inox.Bridge.FunTyping]
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hit : R.Hyps O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L))
     (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1)) :
     ∀ vs, ¬ InputSolution O R vs := by
@@ -1490,7 +1458,7 @@ theorem no_input_solution_rulesIT_sets {O : Oracle} (sound : LogosSound) (hO : O
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) (hTQ : O.TypingWF (linkProgram R r L))
     (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1)) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is hit hTW
@@ -1773,9 +1741,7 @@ theorem holds_lamCapINoUnfold {G : Graph} {O : Oracle} {P : Program}
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {cs : List Inox.Rules.CapSite}
     (hSiteEnv : Inox.Rules.SiteEnvOk D (cs.map (·.site)))
     (hSiteTys : Inox.Rules.SiteTysOk (cs.map (·.site)))
@@ -1803,9 +1769,7 @@ theorem holds_lamINoUnfold {G : Graph} {O : Oracle} {P : Program}
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {sites : List Inox.Rules.LamSite}
     (hSiteEnv : Inox.Rules.SiteEnvOk D sites) (hSiteTys : Inox.Rules.SiteTysOk sites)
     {t : Term} (h : lamINoUnfold r D S sites t = true) {assums : List Term}
@@ -1842,9 +1806,7 @@ theorem holds_bodyLamCap_gated {G : Graph} {O : Oracle} {P PW : Program}
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {specs : List Inox.Rules.BodyLamSpec} (hall : ∀ sp ∈ specs, sp.okB r D S Γ = true)
     {t : Term}
     (ht : (if withUnfold then Inox.Rules.lamCapI r D S (Inox.Rules.bodyCapSites0With Γ specs) t

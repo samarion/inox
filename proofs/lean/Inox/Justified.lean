@@ -883,7 +883,7 @@ theorem no_input_solution_cx {O : Oracle} (sound : LogosSound) (hO : O.Sound) (h
     (hft : R.funTysOk = true) (hfnT : Joined.fnTCheck R r L = true)
     (hTQ : O.TypingWF (Joined.linkProgram R r L))
     (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1)) :
-    ∀ (is : List Interpretation), Joined.InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), Joined.InputRead.Hyps O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       ∀ vs, ¬ Joined.InputSolution O { R with interps := is } vs := by
   intro is hit hTW

@@ -87,7 +87,7 @@ theorem ext_of_lamCode_eq (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {A
 /-- The closures of a lambda that captures nothing, of `ABase`, have one code, whatever their
 environments. -/
 theorem lamCode_closed (hO : O.Sound) (hEC : O.ExtCoherent) {As : List Ty} {ps : List Param} {b : Expr}
-    (hp : (param_types ps).all intOrBool = true) (hcaps : capsOf ps b = [])
+    (hp : (param_types ps).all ibParam = true) (hcaps : capsOf ps b = [])
     (hs : Inox.Scoped.inScope (param_ids ps) b = true) {tys : List TypeBinding} {vs vs' : List Binding}
     (hv : ABase O P As (.ClosureV ps b (.Env tys vs)))
     (hw : ABase O P As (.ClosureV ps b (.Env tys vs'))) :
@@ -215,7 +215,7 @@ the kind `k`: the context has it at that kind, and the value of the query of its
 theorem fkL_ctx {R : Inox.Joined.InputRead} {L : Inox.Joined.Link} {D : List Data} {Sq : List Sig}
     {Γt : List (Id × Ty)} {x y : Id} {k : LK}
     (hk : fkL R L D Sq Γt (.Variable x) (.Variable y) k = true)
-    (hlc : Inox.Lowered.lowersCheck (L.sig R) 1000 (L.ctx R) (.Variable x) (.Variable y) k = true) :
+    (hlc : Inox.Lowered.lowersCheck (L.sig R) 1000 [] (L.ctx R) (.Variable x) (.Variable y) k = true) :
     L.ctx R x = some (.Variable y, k) ∧ (∀ j, L.fnVal x j = kindVal k j) ∧
       ∃ g, L.ψ.lookup x = some g ∧ kindTy R L k = (L.appTy R g).getD .UnitType := by
   obtain ⟨x', y', Ts, U, hx, hy, -, hxT, -, hib, hU, hkk⟩ := fkL_spec hk

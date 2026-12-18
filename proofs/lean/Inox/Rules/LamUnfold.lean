@@ -307,7 +307,7 @@ theorem lam_assumed (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pr
     rw [eval_subst hσ M _ (noBinder_tr h'), bindingValues_bindParams, hpe, hps]
     simp only [List.map_cons]
     rw [hcM, hmap]
-  obtain h | ⟨x, T, q, _, _, rfl, _⟩ | ⟨ps, q, hl, _, _, _, rfl, _⟩ :=
+  obtain h | ⟨x, T, q, _, _, _, rfl, _⟩ | ⟨ps, q, hl, _, _, _, _, rfl, _⟩ :=
     holds_of_assumesW hO hty hS hP.data (call_ty' hO hty hS hP (m - 1)) hbty _ a' hEb hfa' _ hwf'
       (hcallsT (m - 1) (hC (m - 1))) hV1 M _ hw hT K hK ψ hr
   · exact h.2
