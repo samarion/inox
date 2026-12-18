@@ -44,13 +44,6 @@ structure Def where
 def lookup (P : List Def) (s : native_String) (T : SmtType) : Option Def :=
   P.find? fun d => d.name == s && d.ty == T
 
-theorem lookup_spec {P : List Def} {s : native_String} {T : SmtType} {d : Def}
-    (h : lookup P s T = some d) : d ∈ P ∧ d.name = s ∧ d.ty = T := by
-  have hm := List.mem_of_find?_eq_some h
-  have hp := List.find?_some h
-  simp only [Bool.and_eq_true, beq_iff_eq] at hp
-  exact ⟨hm, hp.1, hp.2⟩
-
 /-- The function type from the types of `ps` to `R`. -/
 def arrow : List (native_String × SmtType) → SmtType → SmtType
   | [], R => R

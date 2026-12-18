@@ -226,18 +226,6 @@ theorem lookup_zip_params {β : Type} {R : β → Ty → Prop} :
       obtain ⟨w, hw, hR⟩ := lookup_zip_params hrs x T h
       exact ⟨w, by simp [List.lookup, beq_false_of_ne hxy, hw], hR⟩
 
-/-- The type of a pure expression is that of integers or that of Booleans. -/
-theorem pTy_simple {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : pTy Γ e = some T) :
-    simpleT T = true := by
-  cases e <;> simp only [pTy, reduceCtorEq] at h
-  case Variable x =>
-    split at h
-    · split at h
-      · cases h; assumption
-      · cases h
-    · cases h
-  all_goals (first | (cases h; rfl) | (split at h <;> cases h <;> rfl))
-
 section Eval
 variable {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program} {n : Int}
 

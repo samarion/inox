@@ -149,15 +149,6 @@ theorem pair_params_prim : ∀ (ps : List Param) (rho : List IdPair),
     rw [pair_params_prim ps _ h.2]
     cases T <;> simp_all [Inox.Joined.intOrBool, pair_type, join_pairs]
 
-theorem bind_pairs_self_mem : ∀ (ps : List Param) {a b : Id},
-    IdPair.IdPair a b ∈ bind_pairs ps ps [] → a ∈ param_ids ps
-  | [], a, b, h => by simp [bind_pairs] at h
-  | .Param x T :: ps, a, b, h => by
-    simp only [bind_pairs, List.mem_cons, IdPair.IdPair.injEq] at h
-    rcases h with ⟨rfl, -⟩ | h
-    · simp [param_ids]
-    · simp [param_ids, bind_pairs_self_mem ps h]
-
 theorem self_mem_bind_pairs : ∀ (ps : List Param) {a : Id}, a ∈ param_ids ps →
     IdPair.IdPair a a ∈ bind_pairs ps ps []
   | [], a, h => by simp [param_ids] at h
@@ -218,7 +209,14 @@ class. -/
 theorem same_of_lamCode {O : Oracle} {P : Program} (hE : ¬IsExt P) {u w : Value}
     (h : lamCode O P u = lamCode O P w) : Inox.Classes.Same u w := by
   simp only [lamCode, linkCode, hE, false_and, if_false] at h
-  have hn := vcode_inj h
-  exact .trans (same_lamNorm P u) (hn ▸ .symm (same_lamNorm P w))
+  have hn : Inox.Classes.Same (lamNorm P u) (lamNorm P w) := by
+    by_cases hu : SafeClass O P (lamNorm P u) <;> by_cases hw : SafeClass O P (lamNorm P w)
+    · rw [if_pos hu, if_pos hw] at h; exact Inox.Classes.classCode_eq_iff.1 (by omega)
+    · rw [if_pos hu, if_neg hw] at h; simp only [vcode] at h; omega
+    · rw [if_neg hu, if_pos hw] at h; simp only [vcode] at h; omega
+    · rw [if_neg hu, if_neg hw] at h
+      have := vcode_inj (show vcode (lamNorm P u) = vcode (lamNorm P w) by omega)
+      rw [this]; exact Inox.Classes.Same.refl _
+  exact .trans (same_lamNorm P u) (.trans hn (.symm (same_lamNorm P w)))
 
 end Inox.Joined

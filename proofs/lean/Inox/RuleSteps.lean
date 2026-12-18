@@ -54,7 +54,7 @@ def TermSteps.TrustedHold (r : TermSteps) : Prop :=
   ∀ t ∈ r.trusted, ∀ M, model_wf M → __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true
 
 theorem termSteps_parse {checked : Checked} {r : TermSteps} {tups : List SmtEval.native_String} {fns : FnHints}
-    (h : termSteps checked tups fns = .ok r) :
+    {gs : List String} (h : termSteps checked tups fns gs = .ok r) :
     ∃ cmds, parseProof checked.proof = .ok (r.assums, cmds) := by
   unfold termSteps at h
   cases hp : parseProof checked.proof with
@@ -414,11 +414,6 @@ theorem stepsOk_derived (hty : LogosTyping) (Good : SmtModel → Prop) {defs : L
       stepsOk_derived hty Good (fun t ht => List.mem_append_left _ (hsub t ht))
         fun d' h => hds d' (List.mem_cons_of_mem _ h)⟩
 
-/-- No model satisfies a list that contains every formula of a list that has no model. -/
-theorem no_model_of_mem {assums all : List Term} (hno : ∀ M, ¬ Satisfies M assums)
-    (hmem : ∀ a ∈ assums, a ∈ all) : ∀ M, ¬ Satisfies M all :=
-  fun M ⟨hwf, h⟩ => hno M ⟨hwf, fun a ha => h a (hmem a ha)⟩
-
 /-- A fact that holds in the models that `Good` selects holds in those among them that `Good'`
 selects. -/
 theorem factsHold_mono {Good Good' : SmtModel → Prop} (h : ∀ M, Good' M → Good M) :
@@ -431,8 +426,8 @@ constant of each `Enables` step holds only if one of its blockers does (`Step.On
 that the fresh-symbol steps build is one. -/
 theorem no_good_model_of_accept_only (sound : LogosSound) (hty : LogosTyping)
     (Good : SmtModel → Prop) {certificate : Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints} {gs : List String}
+    (hr : termSteps checked tups fns gs = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold)
     (hkeep : ∀ st ∈ r.fresh, KeepsConst Good st.const)
     (hfacts : FactsHold (fun M => Good M ∧ ∀ st ∈ r.fresh, st.Only M) (extend r.base r.fresh)
@@ -474,8 +469,8 @@ selects satisfies the assumptions of the query, as Logos reads them, given:
   about the semantics, and of the completeness assumptions. -/
 theorem no_good_model_of_accept (sound : LogosSound) (hty : LogosTyping)
     (Good : SmtModel → Prop) {certificate : Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints} {gs : List String}
+    (hr : termSteps checked tups fns gs = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold)
     (hkeep : ∀ st ∈ r.fresh, KeepsConst Good st.const)
     (hfacts : FactsHold Good (extend r.base r.fresh) r.facts) :

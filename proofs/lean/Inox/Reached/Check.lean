@@ -1,5 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Reach
+import Inox.Input
+import Inox.ExprEq
 import Inox.Quant
 import Inox.Source
 import Inox.FnEq
@@ -131,22 +133,26 @@ def assumedAlls : Expr → List Expr
   | .Not a => assumedAlls a
   | _ => []
 
-/-- The type is that of the integers or of the Booleans. -/
-def paramIntOrBool : Ty → Bool
-  | .IntegerType | .BooleanType => true
+/-- The body `b` of a quantifier over `x : T` is guarded by the call at `x` of a symbol of `gs`, a
+typing symbol whose parameter is of the type `T`: `(=> (g x) b')`. -/
+def guardedBy (S : List Sig) (gs : List Id) (x : Id) (T : Ty) : Expr → Bool
+  | .Implies (.FunctionInvocation g [] [.Variable y]) _ =>
+    y == x && gs.contains g &&
+      S.any fun s => s.name == g && match s.params with
+        | [(_, A)] => Inox.Input.tyEq A T
+        | _ => false
   | _ => false
 
-theorem paramIntOrBool_spec {T : Ty} (h : paramIntOrBool T = true) :
-    T = .IntegerType ∨ T = .BooleanType := by
-  cases T <;> simp_all [paramIntOrBool]
-
-/-- The bodies of the universal quantifiers of one integer or Boolean parameter that the
-expressions `qs` of the query assume, with the constant of the parameter. -/
-def allBodies (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (qs : List Expr) :
-    List (native_String × SmtType × SmtTerm) :=
+/-- The bodies of the universal quantifiers of one parameter that the expressions `qs` of the
+query assume, with the constant of the parameter, where the typing of the parameter's type reads
+no constructor (`dataFree`): the refinements of the program's fields then don't restrict the
+values the quantifier ranges over. Or where the body is guarded by the call of a typing symbol of
+`gs` at the parameter (`guardedBy`), which holds only of the values of the type. -/
+def allBodies (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (qs : List Expr)
+    (gs : List Id := []) : List (native_String × SmtType × SmtTerm) :=
   qs.flatMap fun q => (assumedAlls q).filterMap fun f => match f with
     | .Forall [.Param x T] b =>
-      if paramIntOrBool T then some (nm x, trT D T, tr D S ((x, T) :: Γ) b)
+      if dataFree T || guardedBy S gs x T b then some (nm x, trT D T, tr D S ((x, T) :: Γ) b)
       else none
     | _ => none
 
@@ -155,17 +161,37 @@ query assumes, with body `a.2.2` and parameter `(a.1, a.2.1)`: the body, with `u
 parameter, reaches `c`. -/
 def reachesAll (K : List (SmtTerm × Bool)) (c : SmtTerm) (a : native_String × SmtType × SmtTerm)
     (u : SmtTerm) : Bool :=
-  paramsB [(a.1, a.2.1)] [u] && reachesW (substSmt (bindParams [(a.1, a.2.1)] [u])) K c true a.2.2
+  smtNoReal a.2.1 && paramsB [(a.1, a.2.1)] [u] &&
+    reachesW (substSmt (bindParams [(a.1, a.2.1)] [u])) K c true a.2.2
 
 /-- Evaluation goes through the call `c`, under the literals `K`: a base clause reaches it, a
 universal quantifier that the query assumes does at an argument of `c`, or a call of `J` whose
 guard `K` makes true does. -/
-def reachedBy (eqs : List Equation) (base : List Term)
+def reachedBy0 (eqs : List Equation) (base : List Term)
     (alls : List (native_String × SmtType × SmtTerm)) (J : List (SmtTerm × SmtTerm))
     (K : List (SmtTerm × Bool)) (c : SmtTerm) : Bool :=
   base.any (fun t => reaches K c true (__eo_to_smt t)) ||
     alls.any (fun a => (smtArgs c).any fun u => reachesAll K c a u) ||
     J.any fun p => decide (known K p.1 = some true) && reachesBody eqs K c p.2
+
+/-- The calls that the equalities of `K` make the call `c` the same as: `c` with the other side
+of an equality of `K` that holds in place of its first argument, such as the application of a
+function value that a literal equates with the code of a lambda. -/
+def eqAlts (K : List (SmtTerm × Bool)) (c : SmtTerm) : List SmtTerm :=
+  match smtArgs c with
+  | a :: us => K.filterMap fun p => match p with
+    | (.eq x y, true) =>
+      if x = a then some (spine (smtHead c) (y :: us))
+      else if y = a then some (spine (smtHead c) (x :: us)) else none
+    | _ => none
+  | [] => []
+
+/-- Evaluation goes through the call `c`, under the literals `K` (`reachedBy0`), or through a call
+that `K` makes the same as `c` (`eqAlts`). -/
+def reachedBy (eqs : List Equation) (base : List Term)
+    (alls : List (native_String × SmtType × SmtTerm)) (J : List (SmtTerm × SmtTerm))
+    (K : List (SmtTerm × Bool)) (c : SmtTerm) : Bool :=
+  reachedBy0 eqs base alls J K c || (eqAlts K c).any (reachedBy0 eqs base alls J K)
 
 /-- What the check reads from the steps: the base clauses, the definitions of constants, the
 activation literals with their blockers, and the literals that the base makes known. -/
@@ -359,6 +385,18 @@ def sharedBindings (r : TermSteps) : List (native_String × SmtType × SmtTerm) 
   let ctx := Std.HashSet.ofList (extend r.base r.fresh)
   (r.shared.filter ctx.contains).filterMap defBinding
 
+/-- The targets of the `Enables` steps of `r` that a fact `(=> b c)` also has: those of the
+`Enables` rules after the first of their target (`ruleSteps`). Such a target holds where the calls
+that it guards give values (`Inox/Rules/Mixed.lean`), not only where its first blocker does, so
+`Paths` doesn't read it as its blocker's. -/
+def cycTargets (r : TermSteps) : List SmtTerm :=
+  let ends := r.facts.filterMap fun t => match t with
+    | .Apply (.Apply (.UOp .imp) _) c => some (__eo_to_smt c)
+    | _ => none
+  r.fresh.filterMap fun st => match st with
+    | .enables c _ => if ends.contains (__eo_to_smt c) then some (__eo_to_smt c) else none
+    | _ => none
+
 /-- What `Paths` reads from the steps of `r`: a definition is read with the shared definitions in
 place, as the clauses of the instances are. -/
 def pathsOf (r : TermSteps) : Paths where
@@ -370,31 +408,43 @@ def pathsOf (r : TermSteps) : Paths where
         substSmt (sharedBindings r) (__eo_to_smt rhs) else __eo_to_smt rhs)
     | _ => none
   enab := r.fresh.filterMap fun st => match st with
-    | .enables c bs => some (__eo_to_smt c, bs.map __eo_to_smt)
+    | .enables c bs =>
+      if (cycTargets r).contains (__eo_to_smt c) then none else some (__eo_to_smt c, bs.map __eo_to_smt)
     | _ => none
   K0 := r.baseLits
   alls := allBodies (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (queryEv r)
+    (queryEv r) r.guards
 
-/-- `pathsOf`, reading the shared definitions once and not at each definition. -/
+/-- `pathsOf`, reading the shared definitions once and not at each definition, and the
+datatypes, the signatures, the variables and the expressions of the query once and not at each
+expression of the query. -/
 def pathsOfOnce (r : TermSteps) : Paths :=
   let sb := sharedBindings r
+  let cyc := cycTargets r
+  let D := dataOf r
+  let S := sigsR r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  let al := appIds r
+  let qx := queryOf r.tuples al r.query
+  let pq := plainQueryW D S Γ qx
   { eqs := funEqs r
-    base := baseEv r
+    base := baseEvW r al D S Γ qx pq
     defs := r.fresh.filterMap fun st => match st with
       | .define c rhs =>
         some (__eo_to_smt c, if noBinder (__eo_to_smt rhs) then
           substSmt sb (__eo_to_smt rhs) else __eo_to_smt rhs)
       | _ => none
     enab := r.fresh.filterMap fun st => match st with
-      | .enables c bs => some (__eo_to_smt c, bs.map __eo_to_smt)
+      | .enables c bs =>
+        if cyc.contains (__eo_to_smt c) then none else some (__eo_to_smt c, bs.map __eo_to_smt)
       | _ => none
     K0 := r.baseLits
-    alls := allBodies (dataOf r) (sigsR r)
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryEv r) }
+    alls := allBodies D S Γ (pq.filter fun q => !hasFnEq D S Γ q) r.guards }
 
 omit [FunTyping] [FunCodes] in
-@[csimp] theorem pathsOf_eq_once : @pathsOf = @pathsOfOnce := rfl
+@[csimp] theorem pathsOf_eq_once : @pathsOf = @pathsOfOnce := by
+  funext r
+  simp only [pathsOf, pathsOfOnce, baseEv_eq_W, queryEv, fnEqOf, plainQuery, plainQueryW]
 
 /-! ## The functions whose calls give values
 
@@ -834,7 +884,7 @@ def bodyInstB (D : List Data) (S : List Sig) (eqs : List Equation) (K : List (Sm
         assumesW D S (sigOf e).params (substSmt σ) K φ (bodyOf e) &&
           match φ with
           | .not (.exists s T (.not b)) => (consts ψ).any fun kc =>
-            paramsB ((s, T) :: e.params) (.UConst kc.1 kc.2 :: smtArgs c') &&
+            smtNoReal T && paramsB ((s, T) :: e.params) (.UConst kc.1 kc.2 :: smtArgs c') &&
               decide (ψ = substVar s T (.UConst kc.1 kc.2) b)
           | _ => false
 
@@ -1167,7 +1217,7 @@ def Paths.assumedQuery (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id
     (qs : List Expr) (plain : Bool) : SmtTerm → Bool
   | .imp g ψ =>
     decide (__smtx_typeof g = .Bool) && decide (__smtx_typeof ψ = .Bool) &&
-      (plain || !isQuant ψ) && qs.any fun q =>
+      (plain && qNoReal ψ || !isQuant ψ) && qs.any fun q =>
         assumesW D S Γ (fun t => t) (p.under g) ψ q
   | _ => false
 
@@ -1176,7 +1226,7 @@ def Paths.assumedQueryOnce (p : Paths) (D : List Data) (S : List Sig) (Γ : List
     (qs : List Expr) (plain : Bool) : SmtTerm → Bool
   | .imp g ψ =>
     decide (__smtx_typeof g = .Bool) && decide (__smtx_typeof ψ = .Bool) &&
-      (plain || !isQuant ψ) &&
+      (plain && qNoReal ψ || !isQuant ψ) &&
         (let K := p.under g
          qs.any fun q => assumesW D S Γ (fun t => t) K ψ q)
   | _ => false
@@ -1320,8 +1370,8 @@ theorem has_type_vars {O : Oracle} (hO : O.Sound) {P : Program} {tys : List Type
 the variables. -/
 theorem has_type_vars_det {O : Oracle} {P : Program} {tys : List TypeBinding}
     (vs vs' : List Binding) (v : Value) {A : Ty} (hA : flatTy A = true) {β : Bool}
-    (h : O.Det (.has_type P (Env.Env tys vs') v A) β) :
-    O.Det (.has_type P (Env.Env tys vs) v A) β :=
+    (h : O.DetC QEquiv.SQ (.has_type P (Env.Env tys vs') v A) β) :
+    O.DetC QEquiv.SQ (.has_type P (Env.Env tys vs) v A) β :=
   h.of_rhs fun qa => by
     cases A <;> simp only [flatTy] at hA <;> (try cases hA) <;> rfl
 
@@ -1398,32 +1448,16 @@ theorem simpleEq_eq {A B : Ty} (h : simpleEq A B = true) : A = B := by
   unfold simpleEq at h
   split at h <;> simp_all
 
-/-- `A` and `B` are the same type of the fragment. -/
-def tyEqB (D : List Data) (A B : Ty) : Bool :=
-  match kind D A, kind D B with
-  | some a, some b => decide (a = b)
-  | _, _ => false
+/-- `A` and `B` are the same type (`tyBeq`). The data types `D` are no longer used. -/
+@[irreducible] def tyEqB (_ : List Data) (A B : Ty) : Bool := tyBeq A B
 
 theorem tyEqB_eq {D : List Data} {A B : Ty} (h : tyEqB D A B = true) : A = B := by
-  unfold tyEqB at h
-  split at h
-  · next a b ha hb =>
-    simp only [decide_eq_true_eq] at h
-    rw [kind_spec ha, kind_spec hb, h]
-  · cases h
+  unfold tyEqB at h; exact tyBeq_eq A B h
 
 /-- `tyEqB` of the types of two lists. -/
-def tysEqB (D : List Data) : List Ty → List Ty → Bool
-  | [], [] => true
-  | A :: As, B :: Bs => tyEqB D A B && tysEqB D As Bs
-  | _, _ => false
+@[irreducible] def tysEqB (_ : List Data) (As Bs : List Ty) : Bool := tysBeq As Bs
 
-theorem tysEqB_eq {D : List Data} : ∀ {As Bs : List Ty}, tysEqB D As Bs = true → As = Bs
-  | [], [], _ => rfl
-  | [], _ :: _, h => by cases h
-  | _ :: _, [], h => by cases h
-  | A :: As, B :: Bs, h => by
-    simp only [tysEqB, Bool.and_eq_true] at h
-    rw [tyEqB_eq h.1, tysEqB_eq h.2]
+theorem tysEqB_eq {D : List Data} {As Bs : List Ty} (h : tysEqB D As Bs = true) : As = Bs := by
+  unfold tysEqB at h; exact tysBeq_eq As Bs h
 
 end Inox.Bridge
