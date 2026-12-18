@@ -62,14 +62,14 @@ value, to arguments of the types `As`, has a value of the type `B`. -/
 theorem typed_apply {P : Program} {env : Env} {f : Value} {As : List Ty} {B : Ty}
     (h : Typed O P env f (.FunctionType As B)) {vs : List Value}
     (hvs : O.have_types P env vs As = true) {n : Int} {r : Value}
-    (ha : apply O P n f vs = .Ok r) : Typed O P env r B := by
+    (ha : apply O P true n f vs = .Ok r) : Typed O P env r B := by
   obtain ⟨ps, b, cenv, rfl⟩ := typed_fn_closure hO h
   obtain ⟨hw, ht⟩ := h
   have hfw := hO.wf_function_has_type hw ht
   have hf : O.function_has_type P env (.ClosureV ps b cenv) As B = true := by
     have ht' := ht
-    rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at ht'
-    exact ht'.1.2
+    rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at ht'
+    exact ht'.2.1.2
   refine ⟨hO.wf_apply_result hfw hf hvs ha, ?_⟩
   have e := hO.function_has_type _ _ _ _ _ hfw
   rw [e] at hf
@@ -85,8 +85,8 @@ theorem _root_.Inox.Semantics.Oracle.Sound.wf_pi_has_type {P : Program} {env : E
     (h : O.has_type P env (.ClosureV qs body cenv) (.PiType ps B) = true) :
     O.WF (.pi_has_type P env (.ClosureV qs body cenv) ps B) := by
   have h' := h
-  rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
-  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2, h])
+  rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at h'
+  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1, h'.2.1.1, h'.2.1.2, h'.2.2, h])
 
 open Classical in
 /-- The typing of the result of a function value of a dependent type applied to arguments of its
@@ -95,7 +95,7 @@ theorem _root_.Inox.Semantics.Oracle.Sound.wf_apply_pi_result {P : Program} {env
     {B : Ty} (hw : O.WF (.pi_has_type P env f ps B)) (h : O.pi_has_type P env f ps B = true)
     {vs : List Value} (hvs : O.params_have_types P env vs ps = true) {bs : List Binding}
     (hbs : bind_all (param_ids ps) vs = .Ok bs) {n : Int} {r : Value}
-    (ha : apply O P n f vs = .Ok r) :
+    (ha : apply O P true n f vs = .Ok r) :
     O.WF (.has_type P (.Env (env_types env) (append_env bs (env_vars env))) r B) := by
   have e := hO.pi_has_type _ _ _ _ _ hw
   have hr : O.has_type P (.Env (env_types env) (append_env bs (env_vars env))) r B = true := by
@@ -109,6 +109,7 @@ theorem _root_.Inox.Semantics.Oracle.Sound.wf_apply_pi_result {P : Program} {env
   rw [h]
   intro hc
   have := of_decide_eq_true hc vs n r bs
+  rw [apply_with_congr' (fun _ => agreeGuard_flipAt (by simp) (by simp)), apply_with_answer'] at this
   simp [flipAt, ha, hbs, hvs, hr, Oracle.answer] at this
 
 open Classical in
@@ -120,15 +121,15 @@ theorem typed_apply_pi {P : Program} {env : Env} {f : Value} {ps : List Param} {
     (h : Typed O P env f (.PiType ps B)) {vs : List Value}
     (hvs : O.params_have_types P env vs ps = true) {bs : List Binding}
     (hbs : bind_all (param_ids ps) vs = .Ok bs) {n : Int} {r : Value}
-    (ha : apply O P n f vs = .Ok r) :
+    (ha : apply O P true n f vs = .Ok r) :
     Typed O P (.Env (env_types env) (append_env bs (env_vars env))) r B := by
   obtain ⟨qs, b, cenv, rfl⟩ := typed_pi_closure hO h
   obtain ⟨hw, ht⟩ := h
   have hfw := hO.wf_pi_has_type hw ht
   have hf : O.pi_has_type P env (.ClosureV qs b cenv) ps B = true := by
     have ht' := ht
-    rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at ht'
-    exact ht'.1.2
+    rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at ht'
+    exact ht'.2.1.2
   refine ⟨hO.wf_apply_pi_result hfw hf hvs hbs ha, ?_⟩
   have e := hO.pi_has_type _ _ _ _ _ hfw
   rw [e] at hf
@@ -142,7 +143,7 @@ arguments of the types `As` is a value of `U` of which `p` holds. -/
 theorem typed_apply_refined {P : Program} {env : Env} {f : Value} {As : List Ty} {y : Id}
     {U : Ty} {p : Expr} (h : Typed O P env f (.FunctionType As (.RefinementType y U p)))
     {vs : List Value} (hvs : O.have_types P env vs As = true) {n : Int} {r : Value}
-    (ha : apply O P n f vs = .Ok r) :
+    (ha : apply O P true n f vs = .Ok r) :
     Typed O P env r U ∧ O.WF (.holds P (env_bind env y r) p) ∧
       O.holds P (env_bind env y r) p = true :=
   typed_refinement hO (typed_apply hO h hvs ha)
@@ -153,7 +154,7 @@ theorem typed_apply_refined {P : Program} {env : Env} {f : Value} {As : List Ty}
 theorem typed_apply_curried {P : Program} {env : Env} {f : Value} {As As' : List Ty} {B : Ty}
     (h : Typed O P env f (.FunctionType As (.FunctionType As' B))) {vs vs' : List Value}
     (hvs : O.have_types P env vs As = true) (hvs' : O.have_types P env vs' As' = true)
-    {n m : Int} {g r : Value} (ha : apply O P n f vs = .Ok g) (ha' : apply O P m g vs' = .Ok r) :
+    {n m : Int} {g r : Value} (ha : apply O P true n f vs = .Ok g) (ha' : apply O P true m g vs' = .Ok r) :
     Typed O P env r B :=
   typed_apply hO (typed_apply hO h hvs ha) hvs' ha'
 
