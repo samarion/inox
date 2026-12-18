@@ -619,4 +619,36 @@ theorem admissible_lam {O : Oracle} (hO : O.Sound) {P : Program} {ps : List Para
   refine @decide_eq_true _ (Classical.propDecidable _) ?_
   rw [hpe]
 
+
+theorem ctx_type_ints (x : Id) : ∀ (xs : List Id), x ∈ xs →
+    ctx_type (xs.map fun y => Param.Param y .IntegerType) x = some .IntegerType
+  | [], h => by simp at h
+  | y :: xs, h => by
+    by_cases hy : x = y
+    · subst hy; simp [ctx_type]
+    · have h' : x ∈ xs := by simpa [hy] using h
+      simp [ctx_type, hy, ctx_type_ints x xs h']
+
+/-- The closure of a lambda of integer and Boolean parameters that captures integers, whose body
+type checks, without instances, at the erased result type, with the captured variables at the
+integers, is admissible. -/
+theorem admissible_int_lam {O : Oracle} (hO : O.Sound) {P : Program} {ps : List Param}
+    {b : Expr} {Ts : List Ty} {U : Ty} {vs : List Binding} {xs : List Id}
+    (hpi : (param_types ps).all intOrBool = true)
+    (hsc : Inox.Scoped.inScope (param_ids ps ++ xs) b = true)
+    (hpe : erase_all (param_types ps) = erase_all Ts)
+    (hb : ∀ x, x ∈ xs → x ∉ param_ids ps → occurs_free x b = true →
+      ∃ i, lookup_var vs x = .Ok (.IntV i))
+    (hty : type_of P [] [] (append_params (zip_params (param_ids ps) (param_types ps))
+      (xs.map fun y => Param.Param y .IntegerType)) b = some (erase U)) :
+    admissible O P (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true := by
+  refine admissible_lam hO hpi hpe (fun x hxp hxb => ?_) hty
+  have hx : x ∈ xs := by
+    have := Inox.Scoped.free_of_inScope hsc hxb
+    simp only [List.mem_append] at this
+    exact this.resolve_left hxp
+  obtain ⟨i, hi⟩ := hb x hx hxp hxb
+  refine ⟨.IntV i, .IntegerType, hi, by simp [value_type], ctx_type_ints x xs hx, ?_⟩
+  simp [Inox.QEquiv.capOk, value_type, value_checks, erase, base_value]
+
 end Inox.Joined
