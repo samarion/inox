@@ -647,20 +647,8 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
-    (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
-        (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
-        lookup_var (env_vars env) p.1 = .Ok w) →
-      ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i) (S.lamArgs c) vs →
-      Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
-        B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
-        ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
-    (hLamC : ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
-      ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
-          LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
-      Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, C j = some B ∧
-        B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j))
+    (hLam : LamOk S C Cd G O P)
+    (hLamC : LamCodeOk S C Cd G)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -3097,10 +3085,6 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     obtain ⟨vs, hvs, hvsE⟩ := hargs ((S.at Θ).lamArgs c) _ hvar hfreeA
     obtain ⟨hHas, j, B, ps', hC, hB, hnd, hlen, gc, hgc, hgcv⟩ :=
       hLam c ps b h n caps hl (capture env (.Lambda ps b))
-        (by
-          cases env
-          simpa [capture, env_types] using
-            (hTy.2.resolve_right fun hn => by simp [LSig.at, (hn c).1] at hl))
         (Inox.Local.capture_capture (fun _ h => h) env)
         (fun p hp => by
           obtain ⟨w, f, h1, h2⟩ := hcaps p hp
@@ -3147,10 +3131,6 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     obtain ⟨vs, hvs, hvsE⟩ := hargs ((S.at Θ).lamArgs c) _ hvar hfreeA
     obtain ⟨hHas, j, B, hC, hB, gc, hgc, hgcv⟩ :=
       hLamC c ps b h hl (capture env (.Lambda ps b))
-        (by
-          cases env
-          simpa [capture, env_types] using
-            (hTy.2.resolve_right fun hn => by simp [LSig.at, (hn c).2] at hl))
         (Inox.Local.capture_capture (fun _ h => h) env)
         vs hvs
     refine ⟨hHas, .IntV j, .code hC hB, max Bf 1, fun _ => by omega, fun f' hf' => ?_⟩
@@ -4547,20 +4527,8 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
-    (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
-        (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
-        lookup_var (env_vars env) p.1 = .Ok w) →
-      ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i) (S.lamArgs c) vs →
-      Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
-        B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
-        ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
-    (hLamC : ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
-      ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
-          LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
-      Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, C j = some B ∧
-        B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j))
+    (hLam : LamOk S C Cd G O P)
+    (hLamC : LamCodeOk S C Cd G)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -4641,20 +4609,8 @@ theorem lowers_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fu
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
-    (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
-        (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
-        lookup_var (env_vars env) p.1 = .Ok w) →
-      ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i) (S.lamArgs c) vs →
-      Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
-        B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
-        ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
-    (hLamC : ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
-      ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
-          LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
-      Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, C j = some B ∧
-        B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j))
+    (hLam : LamOk S C Cd G O P)
+    (hLamC : LamCodeOk S C Cd G)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -4691,20 +4647,8 @@ theorem lowers_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
-    (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
-        (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
-        lookup_var (env_vars env) p.1 = .Ok w) →
-      ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i) (S.lamArgs c) vs →
-      Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
-        B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
-        ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
-    (hLamC : ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
-      ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
-          LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
-      Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, C j = some B ∧
-        B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j))
+    (hLam : LamOk S C Cd G O P)
+    (hLamC : LamCodeOk S C Cd G)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -4743,20 +4687,8 @@ theorem inline_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
-    (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
-        (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
-        lookup_var (env_vars env) p.1 = .Ok w) →
-      ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i) (S.lamArgs c) vs →
-      Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
-        B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
-        ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
-    (hLamC : ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
-      ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
-          LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
-      Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, C j = some B ∧
-        B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j))
+    (hLam : LamOk S C Cd G O P)
+    (hLamC : LamCodeOk S C Cd G)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,

@@ -80,21 +80,8 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
       unintEvalAt O R.program fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O R.program fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
-    (hLam : ∀ c ps b h n caps, (L.sig R).lams c = some (ps, b, h, n, caps) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env → (∀ p ∈ caps, ∃ w fuel,
-        fcall G O (programWithR (dataOf r) Rf r.equations extra fe) fuel p.2 [] [] [] = .Ok w ∧
-        lookup_var (env_vars env) p.1 = .Ok w) →
-      ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i)
-        ((L.sig R).lamArgs c) vs →
-      Has (L.sig R).kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
-        B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
-        ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
-    (hLamC : ∀ c ps b h, (L.sig R).lamsC c = some (ps, b, h) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
-      ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
-        LamArgV (L.sig R) C Cd c p.1 w v) ((L.sig R).lamArgs c) vs →
-      Has (L.sig R).kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, C j = some B ∧
-        B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j))
+    (hLam : LamOk (L.sig R) C Cd G O (programWithR (dataOf r) Rf r.equations extra fe))
+    (hLamC : Inox.Lowered.LamCodeOk (L.sig R) C Cd G)
     (hInl : ∀ f ps b, (L.sig R).inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b R.program ∧
       ∀ ts, (L.sig R).inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, (L.sig R).urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,

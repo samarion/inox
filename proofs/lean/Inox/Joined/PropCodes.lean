@@ -27,7 +27,7 @@ variable {O : Oracle} {P : Program}
 
 theorem lamNorm_abase (hO : O.Sound) {As : List Ty} {v : Value} (hv : ABase O P As v) :
     ABase O P As (lamNorm P v) :=
-  ⟨hv.1, (ptypes_lamNorm P v).trans hv.2.1, fun vs hvs a ha =>
+  ⟨hv.1, (ptypes_lamNorm hO P v).trans hv.2.1, fun vs hvs a ha =>
     hv.2.2 vs hvs a ((apply_lamNorm hO P v vs a).2 ha)⟩
 
 theorem alike_lamNorm (hO : O.Sound) {As : List Ty} {v w : Value}
@@ -84,19 +84,20 @@ theorem ext_of_lamCode_eq (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {A
       ⟨0, (value_eq_base hO (hv.2.2 vs hvs a ha) a).2 rfl⟩
   · exact .inl ⟨fun a ha => hx ⟨a, ha⟩, fun a ha => hx ⟨a, (hR vs hvs a).2 ha⟩⟩
 
-/-- The closures of a lambda that captures nothing, of `ABase`, have one code, whatever their
-environments. -/
-theorem lamCode_closed (hO : O.Sound) (hEC : O.ExtCoherent) {As : List Ty} {ps : List Param} {b : Expr}
-    (hp : (param_types ps).all intOrBool = true) (hcaps : capsOf ps b = [])
-    (hs : Inox.Scoped.inScope (param_ids ps) b = true) {tys : List TypeBinding} {vs vs' : List Binding}
+/-- The closures of a lambda in scope of its parameters and of the variables it captures, of
+`ABase`, whose captured variables have the same values, have one code, whatever types their
+environments bind. -/
+theorem lamCode_scoped (hO : O.Sound) (hEC : O.ExtCoherent) {As : List Ty} {ps : List Param} {b : Expr}
+    (hp : (param_types ps).all intOrBool = true)
+    (hs' : Inox.Scoped.inScope (param_ids ps ++ capsOf ps b) b = true) {tys tys' : List TypeBinding}
+    {vs vs' : List Binding} (hvv : ∀ x ∈ capsOf ps b, lookup_var vs x = lookup_var vs' x)
     (hv : ABase O P As (.ClosureV ps b (.Env tys vs)))
-    (hw : ABase O P As (.ClosureV ps b (.Env tys vs'))) :
-    lamCode O P (.ClosureV ps b (.Env tys vs)) = lamCode O P (.ClosureV ps b (.Env tys vs')) := by
-  have hs' : Inox.Scoped.inScope (param_ids ps ++ []) b = true := by rw [List.append_nil]; exact hs
+    (hw : ABase O P As (.ClosureV ps b (.Env tys' vs'))) :
+    lamCode O P (.ClosureV ps b (.Env tys vs)) = lamCode O P (.ClosureV ps b (.Env tys' vs')) := by
   have hR : ∀ xs r, Has O P (.ClosureV ps b (.Env tys vs)) xs r ↔
-      Has O P (.ClosureV ps b (.Env tys vs')) xs r := fun xs r =>
-    ⟨fun ⟨n, h⟩ => ⟨n, (Inox.Scoped.apply_scoped hO hs' (fun x hx => by cases hx) xs r).1 h⟩,
-      fun ⟨n, h⟩ => ⟨n, (Inox.Scoped.apply_scoped hO hs' (fun x hx => by cases hx) xs r).2 h⟩⟩
+      Has O P (.ClosureV ps b (.Env tys' vs')) xs r := fun xs r =>
+    ⟨fun ⟨n, h⟩ => ⟨n, (Inox.Scoped.apply_scoped hO hs' hvv xs r).1 h⟩,
+      fun ⟨n, h⟩ => ⟨n, (Inox.Scoped.apply_scoped hO hs' hvv xs r).2 h⟩⟩
   by_cases hE : IsExt P
   · apply lamCode_eq_of_ext hO hEC hE hv hw
     have hAs := intOrBool_base hv.1
@@ -111,7 +112,18 @@ theorem lamCode_closed (hO : O.Sound) (hEC : O.ExtCoherent) {As : List Ty} {ps :
       exact (ext_equal_base hO (hv.2.2 xs hxs a ha) a).2
         ⟨0, (value_eq_base hO (hv.2.2 xs hxs a ha) a).2 rfl⟩
     · exact .inl ⟨fun a ha => hx ⟨a, ha⟩, fun a ha => hx ⟨a, (hR xs a).2 ha⟩⟩
-  · exact lamCode_clo hE hp (by rw [hcaps]; exact hs') (fun x hx => by rw [hcaps] at hx; cases hx)
+  · exact lamCode_clo hE hp hs' hvv
+
+/-- The closures of a lambda that captures nothing, of `ABase`, have one code, whatever their
+environments. -/
+theorem lamCode_closed (hO : O.Sound) (hEC : O.ExtCoherent) {As : List Ty} {ps : List Param} {b : Expr}
+    (hp : (param_types ps).all intOrBool = true) (hcaps : capsOf ps b = [])
+    (hs : Inox.Scoped.inScope (param_ids ps) b = true) {tys tys' : List TypeBinding}
+    {vs vs' : List Binding} (hv : ABase O P As (.ClosureV ps b (.Env tys vs)))
+    (hw : ABase O P As (.ClosureV ps b (.Env tys' vs'))) :
+    lamCode O P (.ClosureV ps b (.Env tys vs)) = lamCode O P (.ClosureV ps b (.Env tys' vs')) :=
+  lamCode_scoped hO hEC hp (by rw [hcaps, List.append_nil]; exact hs)
+    (fun x hx => by rw [hcaps] at hx; cases hx) hv hw
 
 /-- Closures `mkClo` of distinct functions or codes have distinct integers. -/
 theorem trV_mkClo_ne {D : List Data} {h h' : Id} {ps qs : List Param} {j k : Int}

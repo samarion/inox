@@ -873,12 +873,16 @@ private theorem lamsCCheck_lam_props {S : LSig} {Tg : Id → Option Ty} {csL : L
     {c : Id} {ps : List Param} {b : Expr} {h0 : Id}
     (hc : c ∈ csL) (hl : lamsCCheck S Tg csL = true) (hS : S.lamsC c = some (ps, b, h0)) :
     ((S.lamArgs c).map Prod.fst).Nodup ∧
-      ∀ z, occurs_free z (.Lambda ps b) = true → z ∈ (S.lamArgs c).map Prod.fst := by
+      (∀ z, occurs_free z (.Lambda ps b) = true → z ∈ (S.lamArgs c).map Prod.fst) ∧
+      Inox.TypeSubst.psubst Inox.TypeSubst.unitS ps = ps ∧
+      Inox.TypeSubst.esubst Inox.TypeSubst.unitS b = b := by
   have h1 := List.all_eq_true.mp hl c hc
   rw [hS] at h1
   simp only [Bool.and_eq_true] at h1
-  exact ⟨nodupB_spec h1.1.1.1.2,
-    fun z hz => Inox.Lowered.free_lam_noDep_scoped h1.1.1.2 h1.1.2 hz⟩
+  obtain ⟨⟨⟨⟨⟨_, hnd⟩, hnp⟩, hpl⟩, hsc⟩, _⟩ := h1
+  exact ⟨nodupB_spec hnd, fun z hz => Inox.Lowered.free_lam_noDep_scoped hnp hsc hz,
+    Inox.TypeSubst.psubst_plain _ hpl,
+    Inox.TypeSubst.esubst_scoped _ _ b _ (Nat.lt_succ_self _) hsc⟩
 
 theorem graphRespects_intendedGraph (O : Oracle) {R : InputRead} {L : Link}
     (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF R.program)
@@ -922,7 +926,7 @@ theorem graphRespects_intendedGraph (O : Oracle) {R : InputRead} {L : Link}
         rw [hg] at hf
         exact (Option.some.inj hf).symm
       subst hf'
-      obtain ⟨hnd, hfr⟩ := lamsCCheck_lam_props (sig_lamsC_mem hLam) hLamsC hLam
+      obtain ⟨hnd, hfr, hpp, hbs⟩ := lamsCCheck_lam_props (sig_lamsC_mem hLam) hLamsC hLam
       have hG : Inox.FEquivalent.GraphRespects
           (fun y => if y = f then some (lamG classCodes (lamCE (L.sig R) classCodes
             (TypedCd O R.program (.Env [] []) (intendedTg R L)) f ps b)) else none) := by
@@ -931,8 +935,8 @@ theorem graphRespects_intendedGraph (O : Oracle) {R : InputRead} {L : Link}
         · next hgf =>
           subst hgf
           refine ⟨_, (Option.some.inj hg).symm,
-            lamCongr_lamCE hO hFunTys hI hnd hfr, lamClass_lamCE, fun vs ws w hvs hw => ?_⟩
-          obtain ⟨env, rfl, het, hcap, hc⟩ := hw
+            lamCongr_lamCE hO hFunTys hI hnd hfr hpp hbs, lamClass_lamCE, fun vs ws w hvs hw => ?_⟩
+          obtain ⟨env, rfl, hcap, hc⟩ := hw
           have hAll : vs.all isIntV = true := by
             refine List.all_eq_true.mpr fun v hv => ?_
             obtain ⟨k, hk, hmem⟩ := List.mem_iff_getElem.mp hv
@@ -944,7 +948,7 @@ theorem graphRespects_intendedGraph (O : Oracle) {R : InputRead} {L : Link}
             rw [← hmem, hi]
             rfl
           obtain rfl := (evs_all_isIntV hvs).2 hAll
-          exact ⟨.ClosureV ps b env, ⟨env, rfl, het, hcap, hc⟩, Inox.Classes.Same.refl _⟩
+          exact ⟨.ClosureV ps b env, ⟨env, rfl, hcap, hc⟩, Inox.Classes.Same.refl _⟩
         · cases hg
       exact hG f _ (by simp)
     | none =>
@@ -1130,7 +1134,6 @@ structure IntendedFunHyps (O : Inox.Semantics.Oracle) (R : InputRead) (L : Link)
   lamsC_typed : ∀ (c : Inox.Semantics.Id) (ps : List Inox.Semantics.Param)
       (b : Inox.Semantics.Expr) (h : Inox.Semantics.Id) (env : Inox.Semantics.Env),
       (L.sig R).lamsC c = some (ps, b, h) →
-      Inox.Semantics.env_types env = [] →
       Inox.Semantics.capture env (.Lambda ps b) = env →
       (∀ p ∈ (L.sig R).lamArgs c,
         ∃ w v, Inox.Semantics.lookup_var (Inox.Semantics.env_vars env) p.1 = .Ok w ∧
@@ -1157,29 +1160,8 @@ structure IntendedFunHyps (O : Inox.Semantics.Oracle) (R : InputRead) (L : Link)
           Inox.Semantics.fapplyA (Inox.Semantics.asmC Inox.Semantics.noGraph O R.program)
             Inox.Semantics.noGraph O R.program fuel w vs = .Ok r ∧
           ∃ gc, linkIntendedGraph O R L c = some gc ∧ gc [] = .Ok (.IntV j)
-  lams_eval : ∀ (P : Inox.Semantics.Program) (c : Inox.Semantics.Id)
-      (ps : List Inox.Semantics.Param) (b : Inox.Semantics.Expr) (h : Inox.Semantics.Id)
-      (n : ℕ) (caps : List (Inox.Semantics.Id × Inox.Semantics.Id)),
-      (L.sig R).lams c = some (ps, b, h, n, caps) →
-      ∀ (env : Inox.Semantics.Env),
-        Inox.Semantics.env_types env = [] →
-        Inox.Semantics.capture env (.Lambda ps b) = env →
-        (∀ p ∈ caps, ∃ w fuel,
-          Inox.Semantics.fcallA (Inox.Semantics.asmC (linkIntendedGraph O R L) O P)
-            (linkIntendedGraph O R L) O P fuel p.2 [] [] [] = .Ok w ∧
-          Inox.Semantics.lookup_var (Inox.Semantics.env_vars env) p.1 = .Ok w) →
-        ∀ (vs : List Inox.Semantics.Value),
-          List.Forall₂
-            (fun p w => Inox.Semantics.lookup_var (Inox.Semantics.env_vars env) p.1 = .Ok w ∧
-              ∃ i, w = .IntV i)
-            ((L.sig R).lamArgs c) vs →
-          Inox.Lowered.Has (L.sig R).kinds
-              (Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L)) (.fn h n)
-              (.ClosureV ps b env) ∧
-            ∃ j B ps',
-              Inox.Lowered.classCodes j = some B ∧ B (.ClosureV ps b env) ∧
-              (Inox.Semantics.param_ids ps').Nodup ∧ (Inox.Semantics.param_ids ps').length = n ∧
-              ∃ gc, linkIntendedGraph O R L c = some gc ∧ gc vs = .Ok (Inox.Lowered.mkClo h ps' j)
+  lams_eval : ∀ (P : Inox.Semantics.Program), Inox.Lowered.LamOk (L.sig R) Inox.Lowered.classCodes
+      (Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L)) (linkIntendedGraph O R L) O P
 
 theorem IntendedFunHyps.empty {O : Inox.Semantics.Oracle} {R : InputRead} {L : Link}
     (hlc : L.lc = []) (hυ : L.υ = []) (hlm : L.lm = []) (hlf : L.lf = []) :
@@ -2165,16 +2147,8 @@ private theorem hLamC_intended {O : Inox.Semantics.Oracle} {R : InputRead} {L : 
     (hO : O.Sound) (hDisp : intendedDispCheck R L = true)
     (hLamsC : intendedLamsCCheck R L = true) (hFun : IntendedFunHyps O R L)
     (hI : Inox.Lowered.CapInj (L.sig R)) :
-    ∀ c ps b h, (L.sig R).lamsC c = some (ps, b, h) → ∀ env,
-      Inox.Semantics.env_types env = [] → Inox.Semantics.capture env (.Lambda ps b) = env →
-      ∀ vs, List.Forall₂ (fun p v => ∃ w, Inox.Semantics.lookup_var (Inox.Semantics.env_vars env) p.1 = .Ok w ∧
-          Inox.Lowered.LamArgV (L.sig R) Inox.Lowered.classCodes
-            (Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L)) c p.1 w v)
-          ((L.sig R).lamArgs c) vs →
-      Inox.Lowered.Has (L.sig R).kinds
-          (Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L)) (.code h) (.ClosureV ps b env) ∧
-        ∃ j B, Inox.Lowered.classCodes j = some B ∧ B (.ClosureV ps b env) ∧
-          ∃ gc, linkIntendedGraph O R L c = some gc ∧ gc vs = .Ok (.IntV j) := by
+    Inox.Lowered.LamCodeOk (L.sig R) Inox.Lowered.classCodes
+      (Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L)) (linkIntendedGraph O R L) := by
   exact Inox.Lowered.intended_hLamC (baseG := intendedBaseG R L) hO
     (Inox.Lowered.dispCheck_funTys (fun _ _ => intendedTg_mem) hDisp) hI
     (fun _ _ _ _ => sig_lamsC_mem) hLamsC hFun.lamsC_typed
@@ -4403,19 +4377,9 @@ private theorem invLow_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
       have hnone := linkIntendedGraph_fun_none hlink hfn hlc hlf f g ks k hf
       Inox.Lowered.intendedGraph_eq_none hnone.1 hnone.2.1 hnone.2.2
   have hApp := hApp_intended hO hRsp hTW hDisp (.inl hDom')
-  have hLam : ∀ c ps b h n caps, (L.sig R).lams c = some (ps, b, h, n, caps) → ∀ env,
-      Inox.Semantics.env_types env = [] → Inox.Semantics.capture env (.Lambda ps b) = env →
-      (∀ p ∈ caps, ∃ w fuel, fcall (linkIntendedGraph O R L) O
-          (linkProgram R r L0) fuel p.2 [] [] [] = .Ok w ∧
-        Inox.Semantics.lookup_var (Inox.Semantics.env_vars env) p.1 = .Ok w) →
-      ∀ vs, List.Forall₂ (fun p w => Inox.Semantics.lookup_var (Inox.Semantics.env_vars env) p.1 = .Ok w ∧
-          ∃ i, w = .IntV i) ((L.sig R).lamArgs c) vs →
-        Inox.Lowered.Has (L.sig R).kinds
-            (Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L))
-            (.fn h n) (.ClosureV ps b env) ∧
-          ∃ j B ps', Inox.Lowered.classCodes j = some B ∧ B (.ClosureV ps b env) ∧
-            (Inox.Semantics.param_ids ps').Nodup ∧ (Inox.Semantics.param_ids ps').length = n ∧
-            ∃ gc, linkIntendedGraph O R L c = some gc ∧ gc vs = .Ok (Inox.Lowered.mkClo h ps' j) :=
+  have hLam : Inox.Lowered.LamOk (L.sig R) Inox.Lowered.classCodes
+      (Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L)) (linkIntendedGraph O R L) O
+      (linkProgram R r L0) :=
     fun c ps b h n caps hl => hFun.lams_eval (linkProgram R r L0) c ps b h n caps hl
   have hLamC := hLamC_intended hO hDisp hLamsC hFun (ctors_intended hlink).capInj
   have hRef := urefs_intended hO hTW hIT hLink.held hLink.unints hLink.ψ hUr
@@ -4431,19 +4395,9 @@ private theorem invLow_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
         Inox.Bridge.EqBody (linkIntendedGraph O R L) (linkProgram R r L)
           (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r) e := by
       rw [← hLp0]; exact hEq
-    have hLam' : ∀ c ps b h n caps, (L.sig R).lams c = some (ps, b, h, n, caps) → ∀ env,
-        Inox.Semantics.env_types env = [] → Inox.Semantics.capture env (.Lambda ps b) = env →
-        (∀ p ∈ caps, ∃ w fuel, fcall (linkIntendedGraph O R L) O
-            (linkProgram R r L) fuel p.2 [] [] [] = .Ok w ∧
-          Inox.Semantics.lookup_var (Inox.Semantics.env_vars env) p.1 = .Ok w) →
-        ∀ vs, List.Forall₂ (fun p w => Inox.Semantics.lookup_var (Inox.Semantics.env_vars env) p.1 = .Ok w ∧
-            ∃ i, w = .IntV i) ((L.sig R).lamArgs c) vs →
-          Inox.Lowered.Has (L.sig R).kinds
-              (Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L))
-              (.fn h n) (.ClosureV ps b env) ∧
-            ∃ j B ps', Inox.Lowered.classCodes j = some B ∧ B (.ClosureV ps b env) ∧
-              (Inox.Semantics.param_ids ps').Nodup ∧ (Inox.Semantics.param_ids ps').length = n ∧
-              ∃ gc, linkIntendedGraph O R L c = some gc ∧ gc vs = .Ok (Inox.Lowered.mkClo h ps' j) := by
+    have hLam' : Inox.Lowered.LamOk (L.sig R) Inox.Lowered.classCodes
+        (Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L)) (linkIntendedGraph O R L) O
+        (linkProgram R r L) := by
       rw [← hLp0]; exact hLam
     have hMerge' : Inox.Lowered.MapsOk (linkIntendedGraph O R L) O (linkProgram R r L) (L.sig R) := by
       rw [← hLp0]; exact hMerge
@@ -5269,7 +5223,6 @@ private theorem intended_lc_graph {O : Inox.Semantics.Oracle} {qOk : Inox.Semant
         exact .cons hsm hFS
   obtain ⟨wsA, hFA, hFS⟩ := hBuild as fun _ h => h
   let envA := Inox.Semantics.Env.Env [] (capEnv ps b (as.map Prod.fst) wsA)
-  have hEnvTy : Inox.Semantics.env_types envA = [] := rfl
   have hLookupFA : ∀ p ∈ as, ∃ w,
       Inox.Semantics.lookup_var (Inox.Semantics.env_vars envA) p.1 = .Ok w ∧
       Inox.Lowered.LamArgV (L.sig R) Inox.Lowered.classCodes
@@ -5311,7 +5264,7 @@ private theorem intended_lc_graph {O : Inox.Semantics.Oracle} {qOk : Inox.Semant
         exact .cons ⟨w, hw1, hw2⟩ (ih fun q hq => hl q (.tail _ hq))
     exact this as fun _ h => h
   obtain ⟨-, j, B, hj, hB, gc, hgc, hev⟩ :=
-    hLamC_intended hO hDisp hLamsC hFun (ctors_intended hlink).capInj c' ps b h hS_lamC envA hEnvTy hCap ws hFA'
+    hLamC_intended hO hDisp hLamsC hFun (ctors_intended hlink).capInj c' ps b h hS_lamC envA hCap ws hFA'
   have hSameClo : Inox.Classes.Same (.ClosureV ps b envA)
       (.ClosureV ps b (.Env [] (capEnv ps b (as.map Prod.fst)
         (decArgs Inox.Classes.classCode (L.laFlags as) ws)))) := by
@@ -5658,19 +5611,9 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
     have hnone := linkIntendedGraph_fun_none hlink hfn hlc hlf f g0 ks k hf
     Inox.Lowered.intendedGraph_eq_none hnone.1 hnone.2.1 hnone.2.2
   have hApp := hApp_intended hO hRsp hTW hDisp (.inl hDom')
-  have hLam : ∀ c ps b h n caps, (L.sig R).lams c = some (ps, b, h, n, caps) → ∀ env,
-      Inox.Semantics.env_types env = [] → Inox.Semantics.capture env (.Lambda ps b) = env →
-      (∀ p ∈ caps, ∃ w fuel, fcall (linkIntendedGraph O R L) O
-          (linkProgram R r L0) fuel p.2 [] [] [] = .Ok w ∧
-        Inox.Semantics.lookup_var (Inox.Semantics.env_vars env) p.1 = .Ok w) →
-      ∀ vs, List.Forall₂ (fun p w => Inox.Semantics.lookup_var (Inox.Semantics.env_vars env) p.1 = .Ok w ∧
-          ∃ i, w = .IntV i) ((L.sig R).lamArgs c) vs →
-        Inox.Lowered.Has (L.sig R).kinds
-            (Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L))
-            (.fn h n) (.ClosureV ps b env) ∧
-          ∃ j B ps', Inox.Lowered.classCodes j = some B ∧ B (.ClosureV ps b env) ∧
-            (Inox.Semantics.param_ids ps').Nodup ∧ (Inox.Semantics.param_ids ps').length = n ∧
-            ∃ gc, linkIntendedGraph O R L c = some gc ∧ gc vs = .Ok (Inox.Lowered.mkClo h ps' j) :=
+  have hLam : Inox.Lowered.LamOk (L.sig R) Inox.Lowered.classCodes
+      (Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L)) (linkIntendedGraph O R L) O
+      (linkProgram R r L0) :=
     fun c ps b h n caps hl => hFun.lams_eval (linkProgram R r L0) c ps b h n caps hl
   have hLamC := hLamC_intended hO hDisp hLamsC hFun (ctors_intended hlink).capInj
   have hRef := urefs_intended hO hTW hit hL.held hL.unints hL.ψ hUr

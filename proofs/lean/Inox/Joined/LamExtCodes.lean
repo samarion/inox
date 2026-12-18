@@ -73,7 +73,7 @@ theorem ext_decode_agrees (hO : O.Sound) (hE : IsExt P) {As : List Ty} {w d : Va
       (arep_same hO hwn).trans (harep ▸ (arep_same hO hdn).symm)
     have hag : AgreesAt O P As (lamNorm P w) (lamNorm P d) :=
       (asame_agrees hO hwn hs).1 ⟨hwn.2.1, fun _ _ _ => Iff.rfl⟩
-    refine ⟨(ptypes_lamNorm P d).symm.trans hag.1, fun xs hxs a => ?_⟩
+    refine ⟨(ptypes_lamNorm hO P d).symm.trans hag.1, fun xs hxs a => ?_⟩
     exact (apply_lamNorm hO P d xs a).trans ((hag.2 xs hxs a).symm.trans
       (apply_lamNorm hO P w xs a).symm)
   · exfalso

@@ -330,6 +330,31 @@ of `lamK`, and its lowering, which is the code of a function value. -/
 def LamArgV (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (c x : Id) (w v : Value) : Prop :=
   lamK S.eqSorts (S.lamKind c x) = true ∧ Has S.kinds Cd (S.lamKind c x) w ∧ VR S.ctors C w v
 
+/-- The lambdas that `S` lowers to closures of function graphs (`LSig.lams`) are of their kinds
+and have codes of `C` that the graph `G` of their constants gives at the values of the variables
+they capture, in any environment of these values. -/
+def LamOk (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (G : Graph) (O : Oracle) (P : Program) :
+    Prop :=
+  ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
+    capture env (.Lambda ps b) = env →
+    (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
+      lookup_var (env_vars env) p.1 = .Ok w) →
+    ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i)
+      (S.lamArgs c) vs →
+    Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
+      B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
+      ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j)
+
+/-- A lambda that captures code values: in any environment that it captures, of any type
+environment, it has its kind and its code, which the graph gives from its arguments. -/
+def LamCodeOk (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (G : Graph) : Prop :=
+  ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
+    capture env (.Lambda ps b) = env →
+    ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
+        LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
+    Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, C j = some B ∧
+      B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j)
+
 /-- The variables of `Γ` have values in `env` and `env'` that relate, of their kinds. -/
 def EnvOk (G : Graph) (O : Oracle) (P : Program) (K : Id → Option Id)
     (C : Codes) (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop)

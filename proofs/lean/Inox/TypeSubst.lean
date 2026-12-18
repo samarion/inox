@@ -437,6 +437,109 @@ theorem pair_esubst (hS : TSub σ tys1 tys2) (rho : List IdPair) (e : Expr) :
     pair_expr tys1 tys2 rho e (esubst σ e) = pair_expr tys1 tys1 rho e e :=
   (sub_all hS _).1 e (Nat.lt_succ_self _) rho
 
+
+/-! ## Expressions without type parameters -/
+
+/-- The substitution that replaces each type parameter by the unit type: an expression that it
+leaves alone has no type parameter. -/
+def unitS : Id → Option Ty := fun _ => some .UnitType
+
+theorem free_exprs : ∀ (es : List Expr) (rho : List IdPair), esubsts unitS es = es →
+    (∀ e ∈ es, esubst unitS e = e → ∀ rho,
+      pair_expr tys1 tys2 rho e e = pair_expr tys1 tys1 rho e e) →
+    pair_exprs tys1 tys2 rho es es = pair_exprs tys1 tys1 rho es es
+  | [], _, _, _ => by simp only [pair_exprs]
+  | e :: es, rho, hs, h => by
+    simp only [esubsts, List.cons.injEq] at hs
+    simp only [pair_exprs]
+    rw [h e List.mem_cons_self hs.1 rho,
+      free_exprs es rho hs.2 fun a ha => h a (List.mem_cons_of_mem _ ha)]
+
+theorem free_types : ∀ (ts : List Ty) (rho : List IdPair), dsubsts unitS ts = ts →
+    (∀ t ∈ ts, dsubst unitS t = t → ∀ rho,
+      pair_type tys1 tys2 rho t t = pair_type tys1 tys1 rho t t) →
+    pair_types tys1 tys2 rho ts ts = pair_types tys1 tys1 rho ts ts
+  | [], _, _, _ => by simp only [pair_types]
+  | t :: ts, rho, hs, h => by
+    simp only [dsubsts, List.cons.injEq] at hs
+    simp only [pair_types]
+    rw [h t List.mem_cons_self hs.1 rho,
+      free_types ts rho hs.2 fun a ha => h a (List.mem_cons_of_mem _ ha)]
+
+theorem free_params : ∀ (ps : List Param) (rho : List IdPair), psubst unitS ps = ps →
+    (∀ x t, Param.Param x t ∈ ps → dsubst unitS t = t → ∀ rho,
+      pair_type tys1 tys2 rho t t = pair_type tys1 tys1 rho t t) →
+    pair_params tys1 tys2 rho ps ps = pair_params tys1 tys1 rho ps ps
+  | [], _, _, _ => by simp only [pair_params]
+  | .Param x t :: ps, rho, hs, h => by
+    simp only [psubst, List.cons.injEq, Param.Param.injEq, true_and] at hs
+    simp only [pair_params]
+    rw [h x t List.mem_cons_self hs.1 rho,
+      free_params ps _ hs.2 fun a b ha => h a b (List.mem_cons_of_mem _ ha)]
+
+theorem free_entries : ∀ (es : List ExprPair) (rho : List IdPair), epsubst unitS es = es →
+    (∀ a b, ExprPair.ExprPair a b ∈ es →
+      (esubst unitS a = a → ∀ rho, pair_expr tys1 tys2 rho a a = pair_expr tys1 tys1 rho a a) ∧
+      (esubst unitS b = b → ∀ rho, pair_expr tys1 tys2 rho b b = pair_expr tys1 tys1 rho b b)) →
+    pair_entries tys1 tys2 rho es es = pair_entries tys1 tys1 rho es es
+  | [], _, _, _ => by simp only [pair_entries]
+  | .ExprPair a b :: es, rho, hs, h => by
+    simp only [epsubst, List.cons.injEq, ExprPair.ExprPair.injEq] at hs
+    simp only [pair_entries]
+    have h1 := h a b List.mem_cons_self
+    rw [h1.1 hs.1.1 rho, h1.2 hs.1.2 rho,
+      free_entries es rho hs.2 fun a b ha => h a b (List.mem_cons_of_mem _ ha)]
+
+set_option hygiene false in
+/-- One step of `free_all`: the subterms are smaller than `s`. -/
+macro "free_auto" : tactic => `(tactic| repeat' (first
+  | exact ih.1 _ (by omega) (by assumption) _
+  | exact ih.2 _ (by omega) (by assumption) _
+  | exact free_exprs _ _ (by assumption)
+      fun a ha => ih.1 a (by have := List.sizeOf_lt_of_mem ha; omega)
+  | exact free_types _ _ (by assumption)
+      fun a ha => ih.2 a (by have := List.sizeOf_lt_of_mem ha; omega)
+  | exact free_params _ _ (by assumption)
+      fun x t ha => ih.2 t (by have := Equivalent.param_size ha; omega)
+  | exact free_entries _ _ (by assumption) fun a b ha =>
+      ⟨ih.1 a (by have := Equivalent.pair_size_left ha; omega),
+       ih.1 b (by have := Equivalent.pair_size_left ha; omega)⟩
+  | apply join_congr
+  | rfl))
+
+theorem free_all : ∀ s : Nat,
+    (∀ e : Expr, sizeOf e < s → esubst unitS e = e → ∀ rho,
+      pair_expr tys1 tys2 rho e e = pair_expr tys1 tys1 rho e e) ∧
+    (∀ t : Ty, sizeOf t < s → dsubst unitS t = t → ∀ rho,
+      pair_type tys1 tys2 rho t t = pair_type tys1 tys1 rho t t) := by
+  intro s
+  induction s with
+  | zero => exact ⟨fun e hs => by omega, fun t hs => by omega⟩
+  | succ s ih =>
+    constructor
+    · intro e hs he rho
+      cases e <;> (try simp at hs) <;> simp only [esubst] at he <;> (try injections) <;>
+        unfold pair_expr <;> free_auto
+    · intro t hs ht rho
+      by_cases htp : ∃ x, t = .TypeParameter x
+      · obtain ⟨x, rfl⟩ := htp
+        simp [dsubst, unitS] at ht
+      have ht' : ∀ x, t ≠ .TypeParameter x := fun x h => htp ⟨x, h⟩
+      rw [Equivalent.pair_type_shape ht' (Equivalent.not_bound ht'),
+        Equivalent.pair_type_shape ht' (Equivalent.not_bound ht')]
+      cases t <;> (try simp at hs) <;> (try exact absurd ⟨_, rfl⟩ htp) <;>
+        simp only [dsubst] at ht <;> (try injections) <;>
+        unfold pair_shape <;> dsimp only <;> free_auto
+
+/-- An expression without type parameters matches itself in any type environments as in one. -/
+theorem pair_free {e : Expr} (he : esubst unitS e = e) (rho : List IdPair) :
+    pair_expr tys1 tys2 rho e e = pair_expr tys1 tys1 rho e e :=
+  (free_all _).1 e (Nat.lt_succ_self _) he rho
+
+theorem pair_free_params {ps : List Param} (hp : psubst unitS ps = ps) (rho : List IdPair) :
+    pair_params tys1 tys2 rho ps ps = pair_params tys1 tys1 rho ps ps :=
+  free_params ps rho hp fun _ t _ ht rho => (free_all _).2 t (Nat.lt_succ_self _) ht rho
+
 end
 
 /-! ## Substitutions of the types that an environment binds -/
@@ -686,5 +789,51 @@ theorem bindS_bind_types_lookup : ∀ (tparams : List Id) (Us : List Ty) (x : Id
     · rw [dif_neg hxy, ← ih]
       have : (x == y) = false := by simpa using hxy
       rw [this]
+
+/-! ## Closures up to instantiation -/
+
+/-- A closure whose environment binds type parameters to closed types is equivalent to the closure
+of the lambda with these replaced, in an environment that binds none, with the same captures. -/
+theorem closure_esubst {σ : Id → Option Ty} {tenv : List TypeBinding} (hE : ERc σ tenv)
+    (ps : List Param) (b : Expr) (vars : List Binding) :
+    EV (.ClosureV ps b (.Env tenv vars)) (.ClosureV (psubst σ ps) (esubst σ b) (.Env [] vars)) := by
+  have hS := tsub_of_erc hE
+  obtain ⟨xs, hx, dx⟩ := Equivalent.refl_params ps [] Equivalent.Diag.nil fun x t _ rho hd =>
+    Equivalent.refl_type (Equivalent.TEq.self tenv) hd t
+  obtain ⟨ys, hy, dy⟩ :=
+    Equivalent.refl_expr (Equivalent.TEq.self tenv) (Equivalent.Diag.bind Equivalent.Diag.nil ps) b
+  refine Equivalent.ev_closure (pairs := xs ++ ys) ?_ ?_
+  · rw [sub_params ps [] fun x t _ rho => pair_dsubst hS rho t, bind_pairs_psubst,
+      pair_esubst hS, hx, hy]
+    simp [join_pairs]
+  · rw [Equivalent.captures_iff]
+    intro x y hm
+    have hxy : x = y := by
+      rcases List.mem_append.1 hm with hm | hm
+      · exact dx x y hm
+      · exact dy x y hm
+    subst hxy
+    exact Equivalent.lookup_refl _ _ fun v _ => Equivalent.eqv_refl v
+
+/-- A lambda without type parameters has equivalent closures in any type environments. -/
+theorem closure_free {ps : List Param} {b : Expr} (h : esubst unitS (.Lambda ps b) = .Lambda ps b)
+    (tys1 tys2 : List TypeBinding) (vars : List Binding) :
+    EV (.ClosureV ps b (.Env tys1 vars)) (.ClosureV ps b (.Env tys2 vars)) := by
+  simp only [esubst, Expr.Lambda.injEq] at h
+  obtain ⟨xs, hx, dx⟩ := Equivalent.refl_params ps [] Equivalent.Diag.nil fun x t _ rho hd =>
+    Equivalent.refl_type (Equivalent.TEq.self tys1) hd t
+  obtain ⟨ys, hy, dy⟩ :=
+    Equivalent.refl_expr (Equivalent.TEq.self tys1) (Equivalent.Diag.bind Equivalent.Diag.nil ps) b
+  refine Equivalent.ev_closure (pairs := xs ++ ys) ?_ ?_
+  · rw [pair_free_params h.1, pair_free h.2, hx, hy]
+    simp [join_pairs]
+  · rw [Equivalent.captures_iff]
+    intro x y hm
+    have hxy : x = y := by
+      rcases List.mem_append.1 hm with hm | hm
+      · exact dx x y hm
+      · exact dy x y hm
+    subst hxy
+    exact Equivalent.lookup_refl _ _ fun v _ => Equivalent.eqv_refl v
 
 end Inox.TypeSubst

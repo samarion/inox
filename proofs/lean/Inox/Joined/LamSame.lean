@@ -1,6 +1,8 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.LamCodes
 import Inox.Classes
+import Inox.TypeSubst
+import Inox.ScopedSubst
 
 /-!
 ## The closures of a lambda that agree on what it captures are equivalent
@@ -170,18 +172,33 @@ theorem self_mem_bind_pairs : ∀ (ps : List Param) {a : Id}, a ∈ param_ids ps
     · exact .inl ⟨rfl, rfl⟩
     · exact .inr (self_mem_bind_pairs ps h)
 
+/-- Parameters of integers and Booleans name no type parameter. -/
+theorem psubst_prim (σ : Id → Option Ty) : ∀ (ps : List Param),
+    (∀ U ∈ param_types ps, Inox.Joined.intOrBool U = true) → Inox.TypeSubst.psubst σ ps = ps
+  | [], _ => rfl
+  | Param.Param x U :: ps, h => by
+    simp only [param_types, List.mem_cons, forall_eq_or_imp] at h
+    simp only [Inox.TypeSubst.psubst, psubst_prim σ ps h.2]
+    cases U <;> simp_all [Inox.Joined.intOrBool, Inox.TypeSubst.dsubst]
+
 /-- Two closures of a lambda of parameters of integers and Booleans whose body is in scope of its
 parameters and of what it captures, in environments of the same types that give the captured
-variables the same values, are equivalent. -/
+variables the same values, are equivalent, whatever types the environments bind: the lambda names
+none. -/
 theorem ev_scoped_clo {ps : List Param} {b : Expr}
     (hp : ∀ T ∈ param_types ps, Inox.Joined.intOrBool T = true)
-    (hs : inScope (param_ids ps ++ capsOf ps b) b = true) {tys : List TypeBinding}
+    (hs : inScope (param_ids ps ++ capsOf ps b) b = true) {tys tys' : List TypeBinding}
     {vs vs' : List Binding} (hv : ∀ x ∈ capsOf ps b, lookup_var vs x = lookup_var vs' x) :
-    equiv_value (.ClosureV ps b (.Env tys vs)) (.ClosureV ps b (.Env tys vs')) = true := by
+    equiv_value (.ClosureV ps b (.Env tys vs)) (.ClosureV ps b (.Env tys' vs')) = true := by
+  have hb : Inox.TypeSubst.esubst Inox.TypeSubst.unitS b = b :=
+    Inox.TypeSubst.esubst_scoped _ _ b _ (Nat.lt_succ_self _) hs
+  have hpp : Inox.TypeSubst.psubst Inox.TypeSubst.unitS ps = ps := psubst_prim _ ps hp
   obtain ⟨qs, hq, -⟩ := refl_expr (TEq.self tys) (rho := bind_pairs ps ps []) (fun x y h => by
     exact (bind_pairs_diag ps h)) b
   have hpo := pairs_scoped (T := tys) _ b (Nat.lt_succ_self _) _ (bind_pairs ps ps []) hs
   unfold equiv_value
+  dsimp only
+  rw [Inox.TypeSubst.pair_free_params (tys2 := tys') hpp, Inox.TypeSubst.pair_free (tys2 := tys') hb]
   simp only [decide_true, Bool.true_and, pair_params_prim (T := tys) ps [] hp, hq, join_some_some,
     List.nil_append]
   rw [captures_iff]
