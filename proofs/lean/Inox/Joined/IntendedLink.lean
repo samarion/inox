@@ -4192,7 +4192,7 @@ private theorem rrOk_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
                         (fun T' hT' => hprs T' (by simp [Inox.Semantics.param_types, hT']))
                         (by simpa using hl))
               exact hall (.Env [] []) vs' ps hvs'_ints hps_int hlen'
-            have hres_r1 := hFT.2 vs' hArgVs O.answer hTW.consistentC fuel r1
+            have hres_r1 := hFT.2.2 vs' hArgVs O.answer hTW.consistentC fuel r1
               (by simpa [Inox.Semantics.apply_with_answer'] using hap_i)
             obtain ⟨hof, hht_r1⟩ := hres_r1
             obtain ⟨bs, hbs, hty_r1⟩ := hht_r1 hpht
@@ -4510,7 +4510,7 @@ private theorem intended_env {O : Inox.Semantics.Oracle} {G : Inox.Semantics.Gra
       rw [xTy_fv (fvTy_var hT)] at hxT
       cases hxT
       have hcd0 : CodeTy O R L g0 v := ⟨_, hgT, hv2F⟩
-      obtain ⟨⟨ps, b, e, rfl, -⟩, -⟩ := hv2F
+      obtain ⟨-, ⟨ps, b, e, rfl, -⟩, -⟩ := hv2F
       obtain ⟨B, hj, hB⟩ := hcsh (.ClosureV ps b e)
       exact ⟨_, hv1, .code hcd0, .IntV (Inox.Classes.classCode (.ClosureV ps b e)),
         .code (by simpa using hj) hB,
@@ -4549,7 +4549,7 @@ private theorem intended_env {O : Inox.Semantics.Oracle} {G : Inox.Semantics.Gra
           have hv2T : Inox.Simplified.OfTy R.ctors R.sorts (.TypeParameter a) v := by
             rcases hv2 with h2 | h2
             · exact h2.1
-            · cases h2
+            · exact h2.2.elim
           cases hv2T with
           | tparam _ i =>
             have hlv : Inox.Semantics.lookup_var bs' y = .Ok (.ADTV c0 [] [.IntV i]) := by
@@ -5196,7 +5196,7 @@ private theorem intended_lc_graph {O : Inox.Semantics.Oracle} {qOk : Inox.Semant
         cases hxT
         have hcd : Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L) g v :=
           hCode g v ⟨_, hgT, hv2F⟩
-        obtain ⟨⟨ps0, b0, e0, rfl, -⟩, -⟩ := hv2F
+        obtain ⟨-, ⟨ps0, b0, e0, rfl, -⟩, -⟩ := hv2F
         obtain ⟨B, hj, hB⟩ := classCodes_hit (.ClosureV ps0 b0 e0)
         have hvr : Inox.Lowered.VR (L.sig R).ctors Inox.Lowered.classCodes (.ClosureV ps0 b0 e0)
             (laVal Inox.Classes.classCodeT R L bs AW p) := by
