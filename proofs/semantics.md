@@ -2674,8 +2674,9 @@ of itself, negatively.
 
 A closure's body *type checks* when `type-of` gives it a type, in the context
 of the types of the closure's parameters and of the values it captures. The
-check is of types without refinements: it reads a refinement type as the type
-it refines, and it never evaluates a predicate. It covers the forms whose
+check is of types without refinements: the types it gives have none (it erases
+those of variables, fields, parameters and results), and it never evaluates a
+predicate. It covers the forms whose
 values the proofs relate by their types; on any other form it gives no type.
 The functions of a program carry no types, so the check takes them as
 *instances*: a function at type arguments, with the types of its parameters and
@@ -2738,6 +2739,11 @@ they capture checked at the types that `value-type` gives them.
   (match a
     ((Some _) true)
     ((None) false)))
+
+(define (erase-type (a (Option Type))) (Option Type)
+  (match a
+    ((Some t) (Some (erase t)))
+    ((None) (None))))
 
 ;; the type of the variable `x` in the context `ctx`, the first binding of `x`
 (define (ctx-type (ctx (List Param)) (x Id)) (Option Type)
@@ -2928,7 +2934,7 @@ they capture checked at the types that `value-type` gives them.
     ((Nil) (None))
     ((Cons i rest)
       (match i
-        ((Instance h us _ _) (if (and (= h g) (= us tps)) (Some i) (find-instance rest g tps)))))))
+        ((Instance h us _ _) (if (and (= h g) (= (erase-all us) tps)) (Some i) (find-instance rest g tps)))))))
 
 ;; the sort `s` has no invariant, or one with an instance at `tps` from the sort to Booleans
 (define (invariant-ok (ss (List Sort)) (gt (List Instance)) (s Id) (tps (List Type))) Bool
@@ -2939,7 +2945,7 @@ they capture checked at the types that `value-type` gives them.
         ((Some f)
           (match (find-instance gt f tps)
             ((Some (Instance _ _ ts r))
-              (and (= r (BooleanType)) (= ts (Cons (ADTType s tps) (Nil)))))
+              (and (= (erase r) (BooleanType)) (= (erase-all ts) (Cons (ADTType s tps) (Nil)))))
             ((None) false)))))
     (_ false)))
 
@@ -2988,7 +2994,7 @@ they capture checked at the types that `value-type` gives them.
         ((IntegerLiteral _) (Some (IntegerType)))
         ((BooleanLiteral _) (Some (BooleanType)))
         ((UnitLiteral) (Some (UnitType)))
-        ((Variable x) (ctx-type ctx x))
+        ((Variable x) (erase-type (ctx-type ctx x)))
         ((Let y v b)
           (match (type-of P gt sub ctx v)
             ((Some t) (type-of P gt sub (Cons (Param y t) ctx) b))
@@ -3016,7 +3022,7 @@ they capture checked at the types that `value-type` gives them.
             ((None) (None))))
         ((ADTSelector a sel)
           (match (type-of P gt sub ctx a)
-            ((Some (ADTType s tps)) (selector-type cs ss s tps sel))
+            ((Some (ADTType s tps)) (erase-type (selector-type cs ss s tps sel)))
             (_ (None))))
         ((CharLiteral _) (Some (CharType)))
         ((BVLiteral sg w _) (Some (BVType sg w)))
@@ -3143,14 +3149,14 @@ they capture checked at the types that `value-type` gives them.
             ((Some (TupleType ts)) (if (<= 1 i) (type-at ts i) (None)))
             (_ (None))))
         ((ADT c tps args)
-          (let ((tps2 (subst-types sub tps)))
+          (let ((tps2 (erase-all (subst-types sub tps))))
             (match (ctor-sort cs c)
               ((Some s)
                 (match (field-types cs ss s tps2 c)
                   ((Some fs)
                     (match (type-of-list P gt sub ctx args)
                       ((Some ats)
-                        (if (and (and (invariant-ok ss gt s tps2) (= ats fs))
+                        (if (and (and (invariant-ok ss gt s tps2) (= ats (erase-all fs)))
                               (or (not (sort-has-equality ss s)) (eq-types ss (eq-sorts cs ss) (Nil) fs)))
                           (Some (ADTType s tps2)) (None)))
                       ((None) (None))))
@@ -3163,7 +3169,7 @@ they capture checked at the types that `value-type` gives them.
         ((Lambda ps b)
           (let ((ts (subst-types sub (param-types ps))))
             (match (type-of P gt sub (append-params (zip-params (param-ids ps) ts) ctx) b)
-              ((Some u) (Some (FunctionType ts u)))
+              ((Some u) (Some (FunctionType (erase-all ts) u)))
               ((None) (None)))))
         ((Application f args)
           (match (type-of P gt sub ctx f)
@@ -3173,14 +3179,14 @@ they capture checked at the types that `value-type` gives them.
                 ((None) (None))))
             (_ (None))))
         ((FunctionInvocation g tps args)
-          (match (find-instance gt g (subst-types sub tps))
+          (match (find-instance gt g (erase-all (subst-types sub tps)))
             ((Some (Instance _ _ ts u))
               (match (type-of-list P gt sub ctx args)
-                ((Some ats) (if (= ats ts) (Some u) (None)))
+                ((Some ats) (if (= ats (erase-all ts)) (Some (erase u)) (None)))
                 ((None) (None))))
             ((None) (None))))
         ((FiniteSet es base)
-          (let ((t (subst-type sub base)))
+          (let ((t (erase (subst-type sub base))))
             (match (type-of-list P gt sub ctx es)
               ((Some ats) (if (all-same-type t ats) (Some (SetType t)) (None)))
               ((None) (None)))))
@@ -3209,7 +3215,7 @@ they capture checked at the types that `value-type` gives them.
         ((SetUnion a b) (set-op-type (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
         ((SetDifference a b) (set-op-type (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
         ((FiniteBag es base)
-          (let ((t (subst-type sub base)))
+          (let ((t (erase (subst-type sub base))))
             (if (type-of-pairs P gt sub ctx t (IntegerType) es) (Some (BagType t)) (None))))
         ((BagAdd a b)
           (match (type-of P gt sub ctx a)
@@ -3229,7 +3235,7 @@ they capture checked at the types that `value-type` gives them.
         ((BagUnion a b) (bag-op-type (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
         ((BagDifference a b) (bag-op-type (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
         ((FiniteMap es d kt vt)
-          (let ((k (subst-type sub kt)) (v (subst-type sub vt)))
+          (let ((k (erase (subst-type sub kt))) (v (erase (subst-type sub vt))))
             (match (type-of P gt sub ctx d)
               ((Some v2) (if (and (type-of-pairs P gt sub ctx k v es) (= v2 v)) (Some (MapType k v)) (None)))
               ((None) (None)))))
@@ -3320,7 +3326,7 @@ they capture checked at the types that `value-type` gives them.
             (match (lookup-fun fs g)
               ((Ok (FunDef _ tparams ids body))
                 (and (ids-fit-exactly ids ts)
-                  (is-type u (type-of P gt (zip-params tparams tps) (zip-params ids ts) body))))
+                  (is-type (erase u) (type-of P gt (zip-params tparams tps) (zip-params ids ts) body))))
               (_ true))))
         (instances-ok P gt rest)))))
 
@@ -3360,7 +3366,7 @@ they capture checked at the types that `value-type` gives them.
           (match (captured-ctx P gt vars)
             ((Some ctx)
               (match (type-of P gt sub (append-params (zip-params (param-ids ps) ts) ctx) b)
-                ((Some u) (Some (FunctionType ts u)))
+                ((Some u) (Some (FunctionType (erase-all ts) u)))
                 ((None) (None))))
             ((None) (None))))))
     ((SetV t _) (Some (SetType t)))

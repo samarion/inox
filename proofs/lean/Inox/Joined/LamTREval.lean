@@ -96,7 +96,7 @@ theorem sc2_inv {r1 r2 : Option Ty} {T : Ty} (h : sc2 r1 r2 = some T) :
     · rename_i hc
       cases h
       simp only [Bool.and_eq_true] at hc
-      have := Inox.Lowered.tyEq_eq _ _ _ hc.2
+      have := ebeq_sound hc.2
       subst this
       exact ⟨rfl, rfl, hc.1⟩
     · cases h
@@ -104,7 +104,7 @@ theorem sc2_inv {r1 r2 : Option Ty} {T : Ty} (h : sc2 r1 r2 = some T) :
 
 theorem isTy_inv {U : Ty} {r : Option Ty} (h : isTy U r = true) : r = some U := by
   unfold isTy at h; split at h
-  · rw [Inox.Lowered.tyEq_eq _ _ _ h]
+  · rw [ebeq_sound h]
   · cases h
 
 theorem er_string {n : Int} {e1 e2 : Env} {a : Expr}
@@ -311,7 +311,7 @@ theorem selTy_ctor {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps : L
         cases h
         rcases List.mem_cons.mp hmem with h1 | h1
         · exact h1
-        · exact Inox.Lowered.tyEq_eq _ _ _ (List.all_eq_true.mp hall _ h1)
+        · exact ebeq_sound (List.all_eq_true.mp hall _ h1)
       · cases h
     · cases h
   · cases h
@@ -402,14 +402,14 @@ theorem er_tlist {GT : List (Id × List Ty × List Ty × Ty)} {σ : List (Id × 
 
 /-- Lists related at types that are all `T` are related at `T`. -/
 theorem trl_all {T : Ty} : ∀ {As : List Ty} {xs ys : List Value}, TRL O P (erase_all As) xs ys →
-    As.all (fun A => Inox.Lowered.tyEq 100 A T) = true → RL (TR O P (erase T)) xs ys
+    As.all (fun A => ebeq A T) = true → RL (TR O P (erase T)) xs ys
   | [], _, _, h, _ => by cases h; exact .nil
   | A :: As, _, _, h, hA => by
     simp only [erase_all_cons] at h
     cases h with
     | cons h t =>
     simp only [List.all_cons, Bool.and_eq_true] at hA
-    have := Inox.Lowered.tyEq_eq _ _ _ hA.1
+    have := ebeq_sound hA.1
     subst this
     exact .cons h (trl_all t hA.2)
 
@@ -422,10 +422,10 @@ theorem tcP_cons {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × L
   obtain ⟨⟨h1, h2⟩, h3⟩ := h
   refine ⟨?_, ?_, h3⟩
   · split at h1
-    · rename_i K' hK; rw [hK, Inox.Lowered.tyEq_eq _ _ _ h1]
+    · rename_i K' hK; rw [hK, ebeq_sound h1]
     · cases h1
   · split at h2
-    · rename_i V' hV; rw [hV, Inox.Lowered.tyEq_eq _ _ _ h2]
+    · rename_i V' hV; rw [hV, ebeq_sound h2]
     · cases h2
 
 variable (hO : O.Sound) {n : Int}
@@ -586,6 +586,9 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
       cases hok; rw [eval] at hv; cases hv
       exact ⟨0, _, .base rfl, fun m _ => by dsimp only; rw [eval]⟩
     case Variable x =>
+      obtain ⟨T, hok', rfl⟩ := Option.map_eq_some_iff.mp hok
+      clear hok; have hok := hok'
+      rw [erase_erase]
       rw [eval] at hv
       simp only [env_vars] at hv
       have hne := hE.1 x T v hok hv
@@ -658,7 +661,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                 split at hok
                 · rename_i hTU
                   cases hok
-                  have hUT := Inox.Lowered.tyEq_eq _ _ _ hTU
+                  have hUT := ebeq_sound hTU
                   subst hUT
                   by_cases hbt : b = true
                   · exact br t (by omega) ht (hT hbt) (kt hbt)
@@ -694,7 +697,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
           rw [eval] at hv
           refine absorbV (er_and (e2 := .Env tys vs2) (fun a ha => ?_) v hv) ?_
           · obtain ⟨A, hA, hA'⟩ := tcL_mem hAs a ha
-            have := Inox.Lowered.tyEq_eq _ _ _ (List.all_eq_true.mp hall A hA)
+            have := ebeq_sound (List.all_eq_true.mp hall A hA)
             subst this
             exact er_bool (er_eq_of_tr (by simp)
               (IH a _ (by have := List.sizeOf_lt_of_mem ha; omega) hA'))
@@ -711,7 +714,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
           rw [eval] at hv
           refine absorbV (er_or (e2 := .Env tys vs2) (fun a ha => ?_) v hv) ?_
           · obtain ⟨A, hA, hA'⟩ := tcL_mem hAs a ha
-            have := Inox.Lowered.tyEq_eq _ _ _ (List.all_eq_true.mp hall A hA)
+            have := ebeq_sound (List.all_eq_true.mp hall A hA)
             subst this
             exact er_bool (er_eq_of_tr (by simp)
               (IH a _ (by have := List.sizeOf_lt_of_mem ha; omega) hA'))
@@ -722,6 +725,9 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
     case ADTSelector a sel =>
       split at hok
       · rename_i s0 tps0 hT
+        obtain ⟨T, hok', rfl⟩ := Option.map_eq_some_iff.mp hok
+        clear hok; have hok := hok'
+        rw [erase_erase]
         rw [eval] at hv
         split at hv
         · rename_i w hw
@@ -1715,6 +1721,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
       rw [eval] at hv; cases hv
       simp only [capture]
       have hE' := tenv_trim hE (.Lambda ps b)
+      simp only [erase, erase_all_erase_all]
       exact ⟨0, _, .clo GT hGT σ Γ hU hE'.1 hE'.2.1 hE'.2.2, fun m _ => by
         rw [eval]; simp only [capture]⟩
     case Application f args =>
@@ -1723,7 +1730,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
         split at hok
         · rename_i hsame
           cases hok
-          have hAT := Inox.Lowered.tysEqB_eq hsame
+          have hAT := ebeqs_sound hsame
           subst hAT
           rw [eval] at hv
           split at hv
@@ -1748,13 +1755,15 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
         split at hok
         · rename_i hsame
           cases hok
-          have hAT := Inox.Lowered.tysEqB_eq hsame
+          have hAT := ebeqs_sound hsame
           subst hAT
+          rw [erase_erase]
           rw [eval] at hv
           split at hv
           · rename_i xs hxs
             refine absorbV (er_tlist hAs (IHL args (by omega)) xs hxs) ?_
             intro ys hys
+            rw [erase_all_erase_all] at hys
             simp only [env_types] at hv
             refine absorbV (tr_call hpred hGT hg tps tys hys v hv) ?_
             intro w hw
@@ -1773,13 +1782,14 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             cases hok
             simp only [Bool.and_eq_true, Bool.or_eq_true] at hc
             obtain ⟨⟨hni, hsame⟩, hce⟩ := hc
-            have hAF := Inox.Lowered.tysEqB_eq hsame
+            have hAF := ebeqs_sound hsame
             subst hAF
             rw [eval] at hv
             split at hv
             · rename_i xs hxs
               refine absorbV (er_tlist hAs (IHL args (by omega)) xs hxs) ?_
               intro ys hys
+              rw [erase_all_erase_all] at hys
               have hyx : sortEq (pSs P) s0 = true → ys = xs := fun hne => by
                 rcases hce with h | h
                 · simp [hne] at h
@@ -1812,15 +1822,19 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                       | some inv =>
                         dsimp only at hni hv
                         split at hni
-                        · rename_i Ts hfi
-                          have hTs := Inox.Lowered.tysEqB_eq hni
-                          subst hTs
+                        · rename_i Ts B hfi
+                          simp only [Bool.and_eq_true] at hni
+                          have hB := ebeq_sound hni.1
+                          have hTs := ebeqs_sound hni.2
                           split at hv
                           · rename_i holds hh
+                            have hta := tr_adt_erase (t := erase_all (O.resolve_all tys tps)) hF hys hyx
+                            rw [erase_all_erase_all] at hta
                             refine absorbV (tr_call hpred hGT hfi _ _
-                              (.cons (tr_adt_erase (t := erase_all (O.resolve_all tys tps)) hF hys hyx) .nil)
+                              (by rw [hTs]; exact .cons hta .nil)
                               holds hh) ?_
                             intro holds' hhh
+                            rw [hB] at hhh
                             have hb := tr_eq hhh rfl
                             subst hb
                             split at hv
@@ -1847,7 +1861,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
         split at hok
         · rename_i hUT
           cases hok
-          have := Inox.Lowered.tyEq_eq _ _ _ hUT; subst this
+          have := ebeq_sound hUT; subst this
           rw [eval] at hv
           split at hv
           · rename_i x hx
@@ -1900,7 +1914,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
         split at hok
         · rename_i hUT
           cases hok
-          have := Inox.Lowered.tyEq_eq _ _ _ hUT; subst this
+          have := ebeq_sound hUT; subst this
           rw [eval] at hv
           split at hv
           · rename_i u hu
@@ -1930,7 +1944,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
         split at hok
         · rename_i hUT
           cases hok
-          have := Inox.Lowered.tyEq_eq _ _ _ hUT; subst this
+          have := ebeq_sound hUT; subst this
           rw [eval] at hv
           split at hv
           · rename_i w hw
@@ -1960,7 +1974,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
         split at hok
         · rename_i hUT
           cases hok
-          have := Inox.Lowered.tyEq_eq _ _ _ hUT; subst this
+          have := ebeq_sound hUT; subst this
           rw [eval] at hv
           split at hv
           · rename_i u hu
@@ -1990,7 +2004,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
         split at hok
         · rename_i hUT
           cases hok
-          have := Inox.Lowered.tyEq_eq _ _ _ hUT; subst this
+          have := ebeq_sound hUT; subst this
           rw [eval] at hv
           split at hv
           · rename_i u hu
@@ -2019,7 +2033,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
         split at hok
         · rename_i hUT
           cases hok
-          have := Inox.Lowered.tyEq_eq _ _ _ hUT; subst this
+          have := ebeq_sound hUT; subst this
           rw [eval] at hv
           split at hv
           · rename_i u hu
@@ -2048,7 +2062,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
         split at hok
         · rename_i hUT
           cases hok
-          have := Inox.Lowered.tyEq_eq _ _ _ hUT; subst this
+          have := ebeq_sound hUT; subst this
           rw [eval] at hv
           split at hv
           · rename_i u hu
@@ -2077,7 +2091,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
         split at hok
         · rename_i hUT
           cases hok
-          have := Inox.Lowered.tyEq_eq _ _ _ hUT; subst this
+          have := ebeq_sound hUT; subst this
           rw [eval] at hv
           split at hv
           · rename_i u hu
@@ -2106,7 +2120,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
         split at hok
         · rename_i hUT
           cases hok
-          have := Inox.Lowered.tyEq_eq _ _ _ hUT; subst this
+          have := ebeq_sound hUT; subst this
           rw [eval] at hv
           split at hv
           · rename_i u hu
@@ -2135,7 +2149,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
         split at hok
         · rename_i hUT
           cases hok
-          have := Inox.Lowered.tyEq_eq _ _ _ hUT; subst this
+          have := ebeq_sound hUT; subst this
           rw [eval] at hv
           split at hv
           · rename_i u hu
@@ -2187,7 +2201,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
         split at hok
         · rename_i hUT
           cases hok
-          have := Inox.Lowered.tyEq_eq _ _ _ hUT; subst this
+          have := ebeq_sound hUT; subst this
           rw [eval] at hv
           split at hv
           · rename_i u hu
@@ -2221,7 +2235,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
         split at hok
         · rename_i hUT
           cases hok
-          have := Inox.Lowered.tyEq_eq _ _ _ hUT; subst this
+          have := ebeq_sound hUT; subst this
           rw [eval] at hv
           split at hv
           · rename_i w hw
@@ -2253,7 +2267,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
           cases hok
           simp only [Bool.and_eq_true] at hc
           obtain ⟨hP, hVV⟩ := hc
-          have := Inox.Lowered.tyEq_eq _ _ _ hVV; subst this
+          have := ebeq_sound hVV; subst this
           have IHP : ∀ k c, ExprPair.ExprPair k c ∈ es → ∀ a ∈ [k, c], ∀ U,
               tcE (pCs P) (pSs P) GT σ Γ a = some U →
               ER (TR O P (erase U)) (eval O P true n (.Env tys vs1) a) (fun m => eval O P true m (.Env tys vs2) a) := by
@@ -2286,7 +2300,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
         split at hok
         · rename_i hKK
           cases hok
-          have := Inox.Lowered.tyEq_eq _ _ _ hKK; subst this
+          have := ebeq_sound hKK; subst this
           rw [eval] at hv
           split at hv
           · rename_i u hu
@@ -2316,8 +2330,8 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
         · rename_i hKV
           cases hok
           simp only [Bool.and_eq_true] at hKV
-          have h1 := Inox.Lowered.tyEq_eq _ _ _ hKV.1; subst h1
-          have h2 := Inox.Lowered.tyEq_eq _ _ _ hKV.2; subst h2
+          have h1 := ebeq_sound hKV.1; subst h1
+          have h2 := ebeq_sound hKV.2; subst h2
           rw [eval] at hv
           split at hv
           · rename_i u hu
@@ -2358,9 +2372,9 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
           cases hok
           simp only [Bool.and_eq_true] at hKV
           obtain ⟨⟨hK0, hK2⟩, hV2⟩ := hKV
-          have h1 := Inox.Lowered.tyEq_eq _ _ _ hK0; subst h1
-          have h2 := Inox.Lowered.tyEq_eq _ _ _ hK2; subst h2
-          have h3 := Inox.Lowered.tyEq_eq _ _ _ hV2; subst h3
+          have h1 := ebeq_sound hK0; subst h1
+          have h2 := ebeq_sound hK2; subst h2
+          have h3 := ebeq_sound hV2; subst h3
           rw [eval] at hv
           split at hv
           · rename_i u hu

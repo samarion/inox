@@ -3518,6 +3518,12 @@ object Semantics {
         case None() => false
       })
 
+    def erase_type(a: Option[Type]): Option[Type] =
+      ((a) match {
+        case Some(t) => Some(erase(t))
+        case None() => None()
+      })
+
     def ctx_type(ctx: List[Param], x: Id): Option[Type] =
       ((ctx) match {
         case Nil() => None()
@@ -3739,7 +3745,7 @@ object Semantics {
       ((gt) match {
         case Nil() => None()
         case Cons(i, rest) => ((i) match {
-            case Instance(h, us, _, _) => (if (((h == g) && (us == tps))) {
+            case Instance(h, us, _, _) => (if (((h == g) && (erase_all(us) == tps))) {
                 Some(i)
               } else {
                 find_instance(rest, g, tps)
@@ -3752,7 +3758,7 @@ object Semantics {
         case Ok(Sort(_, _, inv, _)) => ((inv) match {
             case None() => true
             case Some(f) => ((find_instance(gt, f, tps)) match {
-                case Some(Instance(_, _, ts, r)) => ((r == BooleanType()) && (ts == Cons(ADTType(s, tps), Nil())))
+                case Some(Instance(_, _, ts, r)) => ((erase(r) == BooleanType()) && (erase_all(ts) == Cons(ADTType(s, tps), Nil())))
                 case None() => false
               })
           })
@@ -3805,7 +3811,7 @@ object Semantics {
             case IntegerLiteral(_) => Some(IntegerType())
             case BooleanLiteral(_) => Some(BooleanType())
             case UnitLiteral() => Some(UnitType())
-            case Variable(x) => ctx_type(ctx, x)
+            case Variable(x) => erase_type(ctx_type(ctx, x))
             case Let(y, v, b) => ((type_of(v_P, gt, sub, ctx, v)) match {
                 case Some(t) => type_of(v_P, gt, sub, Cons(Param(y, t), ctx), b)
                 case None() => None()
@@ -3855,7 +3861,7 @@ object Semantics {
                 case None() => None()
               })
             case ADTSelector(a, sel) => ((type_of(v_P, gt, sub, ctx, a)) match {
-                case Some(ADTType(s, tps)) => selector_type(cs, ss, s, tps, sel)
+                case Some(ADTType(s, tps)) => erase_type(selector_type(cs, ss, s, tps, sel))
                 case _ => None()
               })
             case CharLiteral(_) => Some(CharType())
@@ -4027,11 +4033,11 @@ object Semantics {
                 case _ => None()
               })
             case ADT(c, tps, args) => {
-                val tps2 = subst_types(sub, tps)
+                val tps2 = erase_all(subst_types(sub, tps))
                 ((ctor_sort(cs, c)) match {
                   case Some(s) => ((field_types(cs, ss, s, tps2, c)) match {
                       case Some(fs) => ((type_of_list(v_P, gt, sub, ctx, args)) match {
-                          case Some(ats) => (if (((invariant_ok(ss, gt, s, tps2) && (ats == fs)) && (!(sort_has_equality(ss, s)) || eq_types(ss, eq_sorts(cs, ss), Nil(), fs)))) {
+                          case Some(ats) => (if (((invariant_ok(ss, gt, s, tps2) && (ats == erase_all(fs))) && (!(sort_has_equality(ss, s)) || eq_types(ss, eq_sorts(cs, ss), Nil(), fs)))) {
                               Some(ADTType(s, tps2))
                             } else {
                               None()
@@ -4050,7 +4056,7 @@ object Semantics {
             case Lambda(ps, b) => {
                 val ts = subst_types(sub, param_types(ps))
                 ((type_of(v_P, gt, sub, append_params(zip_params(param_ids(ps), ts), ctx), b)) match {
-                  case Some(u) => Some(FunctionType(ts, u))
+                  case Some(u) => Some(FunctionType(erase_all(ts), u))
                   case None() => None()
                 })
               }
@@ -4065,10 +4071,10 @@ object Semantics {
                   })
                 case _ => None()
               })
-            case FunctionInvocation(g, tps, args) => ((find_instance(gt, g, subst_types(sub, tps))) match {
+            case FunctionInvocation(g, tps, args) => ((find_instance(gt, g, erase_all(subst_types(sub, tps)))) match {
                 case Some(Instance(_, _, ts, u)) => ((type_of_list(v_P, gt, sub, ctx, args)) match {
-                    case Some(ats) => (if ((ats == ts)) {
-                        Some(u)
+                    case Some(ats) => (if ((ats == erase_all(ts))) {
+                        Some(erase(u))
                       } else {
                         None()
                       })
@@ -4077,7 +4083,7 @@ object Semantics {
                 case None() => None()
               })
             case FiniteSet(es, base) => {
-                val t = subst_type(sub, base)
+                val t = erase(subst_type(sub, base))
                 ((type_of_list(v_P, gt, sub, ctx, es)) match {
                   case Some(ats) => (if (all_same_type(t, ats)) {
                       Some(SetType(t))
@@ -4124,7 +4130,7 @@ object Semantics {
             case SetUnion(a, b) => set_op_type(type_of(v_P, gt, sub, ctx, a), type_of(v_P, gt, sub, ctx, b))
             case SetDifference(a, b) => set_op_type(type_of(v_P, gt, sub, ctx, a), type_of(v_P, gt, sub, ctx, b))
             case FiniteBag(es, base) => {
-                val t = subst_type(sub, base)
+                val t = erase(subst_type(sub, base))
                 (if (type_of_pairs(v_P, gt, sub, ctx, t, IntegerType(), es)) {
                   Some(BagType(t))
                 } else {
@@ -4157,8 +4163,8 @@ object Semantics {
             case BagUnion(a, b) => bag_op_type(type_of(v_P, gt, sub, ctx, a), type_of(v_P, gt, sub, ctx, b))
             case BagDifference(a, b) => bag_op_type(type_of(v_P, gt, sub, ctx, a), type_of(v_P, gt, sub, ctx, b))
             case FiniteMap(es, d, kt, vt) => {
-                val k = subst_type(sub, kt)
-                val v = subst_type(sub, vt)
+                val k = erase(subst_type(sub, kt))
+                val v = erase(subst_type(sub, vt))
                 ((type_of(v_P, gt, sub, ctx, d)) match {
                   case Some(v2) => (if ((type_of_pairs(v_P, gt, sub, ctx, k, v, es) && (v2 == v))) {
                       Some(MapType(k, v))
@@ -4315,7 +4321,7 @@ object Semantics {
         case Nil() => true
         case Cons(Instance(g, tps, ts, u), rest) => (((v_P) match {
             case Program(fs, _, _, _, _, _) => ((lookup_fun(fs, g)) match {
-                case Ok(FunDef(_, tparams, ids, body)) => (ids_fit_exactly(ids, ts) && is_type(u, type_of(v_P, gt, zip_params(tparams, tps), zip_params(ids, ts), body)))
+                case Ok(FunDef(_, tparams, ids, body)) => (ids_fit_exactly(ids, ts) && is_type(erase(u), type_of(v_P, gt, zip_params(tparams, tps), zip_params(ids, ts), body)))
                 case _ => true
               })
           }) && instances_ok(v_P, gt, rest))
@@ -4357,7 +4363,7 @@ object Semantics {
               val ts = subst_types(sub, param_types(ps))
               ((captured_ctx(v_P, gt, vars)) match {
                 case Some(ctx) => ((type_of(v_P, gt, sub, append_params(zip_params(param_ids(ps), ts), ctx), b)) match {
-                    case Some(u) => Some(FunctionType(ts, u))
+                    case Some(u) => Some(FunctionType(erase_all(ts), u))
                     case None() => None()
                   })
                 case None() => None()

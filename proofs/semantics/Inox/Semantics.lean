@@ -3545,6 +3545,13 @@ def is_some_type (a : Option Ty) : Bool :=
   | Option.none =>
     false)
 
+def erase_type (a : Option Ty) : Option Ty :=
+  (match a with
+  | (Option.some t) =>
+    (Option.some (erase t))
+  | Option.none =>
+    Option.none)
+
 def ctx_type (ctx : List Param) (x : Id) : Option Ty :=
   (match ctx with
   | List.nil =>
@@ -3814,7 +3821,7 @@ def find_instance (gt : List Instance) (g : Id) (tps : List Ty) : Option Instanc
   | (List.cons i rest) =>
     (match i with
     | (Instance.Instance h us _ _) =>
-      (if _h : (h = g) ∧ (us = tps) then
+      (if _h : (h = g) ∧ ((erase_all us) = tps) then
         (Option.some i)
       else
         (find_instance rest g tps))))
@@ -3828,7 +3835,7 @@ def invariant_ok (ss : List ADTSort) (gt : List Instance) (s : Id) (tps : List T
     | (Option.some f) =>
       (match (find_instance gt f tps) with
       | (Option.some (Instance.Instance _ _ ts r)) =>
-        ((decide (r = Ty.BooleanType)) && (decide (ts = (List.cons (Ty.ADTType s tps) List.nil))))
+        ((decide ((erase r) = Ty.BooleanType)) && (decide ((erase_all ts) = (List.cons (Ty.ADTType s tps) List.nil))))
       | Option.none =>
         false))
   | _ =>
@@ -3922,7 +3929,7 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
     | Expr.UnitLiteral =>
       (Option.some Ty.UnitType)
     | (Expr.Variable x) =>
-      (ctx_type ctx x)
+      (erase_type (ctx_type ctx x))
     | (Expr.Let y v b) =>
       (match (type_of P gt sub ctx v) with
       | (Option.some t) =>
@@ -3977,7 +3984,7 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
     | (Expr.ADTSelector a sel) =>
       (match (type_of P gt sub ctx a) with
       | (Option.some (Ty.ADTType s tps)) =>
-        (selector_type cs ss s tps sel)
+        (erase_type (selector_type cs ss s tps sel))
       | _ =>
         Option.none)
     | (Expr.CharLiteral _) =>
@@ -4209,14 +4216,14 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
       | _ =>
         Option.none)
     | (Expr.ADT c tps args) =>
-      (let tps2 := (subst_types sub tps)
+      (let tps2 := (erase_all (subst_types sub tps))
       (match (ctor_sort cs c) with
       | (Option.some s) =>
         (match (field_types cs ss s tps2 c) with
         | (Option.some fs) =>
           (match (type_of_list P gt sub ctx args) with
           | (Option.some ats) =>
-            (if _h : (((invariant_ok ss gt s tps2) = true) ∧ (ats = fs)) ∧ ((¬ ((sort_has_equality ss s) = true)) ∨ ((eq_types ss (eq_sorts cs ss) List.nil fs) = true)) then
+            (if _h : (((invariant_ok ss gt s tps2) = true) ∧ (ats = (erase_all fs))) ∧ ((¬ ((sort_has_equality ss s) = true)) ∨ ((eq_types ss (eq_sorts cs ss) List.nil fs) = true)) then
               (Option.some (Ty.ADTType s tps2))
             else
               Option.none)
@@ -4236,7 +4243,7 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
       (let ts := (subst_types sub (param_types ps))
       (match (type_of P gt sub (append_params (zip_params (param_ids ps) ts) ctx) b) with
       | (Option.some u) =>
-        (Option.some (Ty.FunctionType ts u))
+        (Option.some (Ty.FunctionType (erase_all ts) u))
       | Option.none =>
         Option.none))
     | (Expr.Application f args) =>
@@ -4253,12 +4260,12 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
       | _ =>
         Option.none)
     | (Expr.FunctionInvocation g tps args) =>
-      (match (find_instance gt g (subst_types sub tps)) with
+      (match (find_instance gt g (erase_all (subst_types sub tps))) with
       | (Option.some (Instance.Instance _ _ ts u)) =>
         (match (type_of_list P gt sub ctx args) with
         | (Option.some ats) =>
-          (if _h : ats = ts then
-            (Option.some u)
+          (if _h : ats = (erase_all ts) then
+            (Option.some (erase u))
           else
             Option.none)
         | Option.none =>
@@ -4266,7 +4273,7 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
       | Option.none =>
         Option.none)
     | (Expr.FiniteSet es base) =>
-      (let t := (subst_type sub base)
+      (let t := (erase (subst_type sub base))
       (match (type_of_list P gt sub ctx es) with
       | (Option.some ats) =>
         (if _h : (all_same_type t ats) = true then
@@ -4321,7 +4328,7 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
     | (Expr.SetDifference a b) =>
       (set_op_type (type_of P gt sub ctx a) (type_of P gt sub ctx b))
     | (Expr.FiniteBag es base) =>
-      (let t := (subst_type sub base)
+      (let t := (erase (subst_type sub base))
       (if _h : (type_of_pairs P gt sub ctx t Ty.IntegerType es) = true then
         (Option.some (Ty.BagType t))
       else
@@ -4359,8 +4366,8 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
     | (Expr.BagDifference a b) =>
       (bag_op_type (type_of P gt sub ctx a) (type_of P gt sub ctx b))
     | (Expr.FiniteMap es d kt vt) =>
-      (let k := (subst_type sub kt)
-      (let v := (subst_type sub vt)
+      (let k := (erase (subst_type sub kt))
+      (let v := (erase (subst_type sub vt))
       (match (type_of P gt sub ctx d) with
       | (Option.some v2) =>
         (if _h : ((type_of_pairs P gt sub ctx k v es) = true) ∧ (v2 = v) then
@@ -4521,7 +4528,7 @@ def instances_ok (P : Program) (gt : List Instance) (insts : List Instance) : Bo
     | (Program.Program fs _ _ _ _ _) =>
       (match (lookup_fun fs g) with
       | (Result.Ok (FunDef.FunDef _ tparams ids body)) =>
-        ((ids_fit_exactly ids ts) && (is_type u (type_of P gt (zip_params tparams tps) (zip_params ids ts) body)))
+        ((ids_fit_exactly ids ts) && (is_type (erase u) (type_of P gt (zip_params tparams tps) (zip_params ids ts) body)))
       | _ =>
         true)) && (instances_ok P gt rest)))
 
@@ -4562,7 +4569,7 @@ def value_type (O : Oracle) (P : Program) (gt : List Instance) (v : Value) : Opt
     | (Option.some ctx) =>
       (match (type_of P gt sub (append_params (zip_params (param_ids ps) ts) ctx) b) with
       | (Option.some u) =>
-        (Option.some (Ty.FunctionType ts u))
+        (Option.some (Ty.FunctionType (erase_all ts) u))
       | Option.none =>
         Option.none)
     | Option.none =>

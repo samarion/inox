@@ -1929,14 +1929,14 @@ def tcCallsE (cs : List Constructor) (ss : List ADTSort) (σ : List (Id × Ty)) 
   | .ADT c tps args =>
     let inv := match ctorSortP cs c with
       | some s => match lookup_sort ss s with
-        | .Ok (.Sort _ _ (some g) _) => [(g, tps.map (Inox.Local.tsubst fun x => σ.lookup x))]
+        | .Ok (.Sort _ _ (some g) _) => [(g, erase_all (tps.map (Inox.Local.tsubst fun x => σ.lookup x)))]
         | _ => []
       | none => []
     inv ++ tcCallsL cs ss σ args
   | .Lambda _ b => tcCallsE cs ss σ b
   | .Application f args => tcCallsE cs ss σ f ++ tcCallsL cs ss σ args
   | .FunctionInvocation g tps args =>
-    (g, tps.map (Inox.Local.tsubst fun x => σ.lookup x)) :: tcCallsL cs ss σ args
+    (g, erase_all (tps.map (Inox.Local.tsubst fun x => σ.lookup x))) :: tcCallsL cs ss σ args
   | _ => []
 /-- `tcCallsE` of each expression. -/
 def tcCallsL (cs : List Constructor) (ss : List ADTSort) (σ : List (Id × Ty)) (es : List Expr) : List (Id × List Ty) :=
@@ -1977,7 +1977,7 @@ def tcGtCheck (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (GT
     | .Ok (.FunDef _ tparams ids body) =>
       ids.length == q.2.2.1.length && match tcE cs ss GT (tparams.zip q.2.1)
           (ids.zip q.2.2.1) body with
-        | some U => Inox.Lowered.tyEq 100 U q.2.2.2
+        | some U => ebeq U (erase q.2.2.2)
         | none => false
     | _ => true
 
@@ -1991,7 +1991,7 @@ theorem tcGtCheck_ok {R : InputRead} {GT : List (Id × List Ty × List Ty × Ty)
   refine ⟨hlen, ?_⟩
   split at hty
   · rename_i U hU
-    rw [Inox.Lowered.tyEq_eq _ _ _ hty] at hU
+    rw [ebeq_sound hty] at hU
     exact hU
   · cases hty
 
