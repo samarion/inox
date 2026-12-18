@@ -3517,7 +3517,14 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
   let la := (L.lm ++ lm ++ L.lc ++ lc).filterMap fun (y, ps, b, _) =>
     let xs := (ω ++ ωg).filter fun (x, _) => occurs_free x (.Lambda ps b)
     if xs.isEmpty then none else some (y, xs)
-  let L := { L with mg := mergesOf r, cs, μ := L.μ ++ μw, ω, fnT, lm := L.lm ++ lm, lc := L.lc ++ lc, la, gt, fps, wa, ωg }
+  -- the parameters of function values of the functions of the input, lowered to the closures
+  -- that apply their codes through the graph of their type
+  let fpk := L.φ.filterMap fun (f, g) => ((sigsR r).find? (·.name == g)).bind fun s =>
+    let ps := s.params.zipIdx.filterMap fun ((_, T), i) => match T with
+      | .FunctionType As B => (fnTyGraph fg (.FunctionType As B)).map fun h => (i, LK.fn h As.length)
+      | _ => none
+    if ps.isEmpty then none else some (f, ps)
+  let L := { L with mg := mergesOf r, cs, μ := L.μ ++ μw, ω, fnT, lm := L.lm ++ lm, lc := L.lc ++ lc, la, gt, fps, wa, ωg, fpk }
   -- the datatypes of Logos of instances guarded by typing functions are matched with their
   -- instances without refinements, as their fields have none
   let ns := typingFunNames checked

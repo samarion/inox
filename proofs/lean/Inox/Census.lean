@@ -255,6 +255,14 @@ def funNote (S : LSig) (Γ : Id → Option (Expr × LK)) (a' : Expr) : Expr → 
         | none => "unbound"
       | _ => "?"
     s!" [fieldKinds {f} = {fk}, fields {S.fields f}, var kind {ak}]"
+  | .Application (.Variable x) es =>
+    match Γ x with
+    | some (_, k) =>
+      let h := match k with
+        | .fn h _ | .code h => some h
+        | _ => none
+      s!" [{x} : {lkStr k}, {es.length} args, apps {h.map fun h => (S.apps h).map fun (ks, k0) => (ks.map lkStr, lkStr k0)}]"
+    | none => s!" [{x} unbound]"
   | _ => ""
 
 /-- The check of `linkCheckAt` that the variable `y` of the query, of type `T`, is typed as the
