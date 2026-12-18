@@ -2803,14 +2803,15 @@ they capture checked at the types that `value-type` gives them.
     ((Nil) (None))
     ((Cons (Param f t) rest) (if (= f sel) (Some t) (field-type sel rest)))))
 
-;; the types of the field `sel` in the constructors of the sort `s` that have it
+;; the types of the field `sel` in the constructors of the sort `s` that have it, without
+;; refinements
 (define (selector-types (cs (List Constructor)) (s Id) (sub (List Param)) (sel Id)) (List Type)
   (match cs
     ((Nil) (Nil))
     ((Cons (Constructor _ s2 fs) rest)
       (if (= s2 s)
         (match (field-type sel fs)
-          ((Some t) (Cons (subst-type sub t) (selector-types rest s sub sel)))
+          ((Some t) (Cons (erase (subst-type sub t)) (selector-types rest s sub sel)))
           ((None) (selector-types rest s sub sel)))
         (selector-types rest s sub sel)))))
 
@@ -3022,7 +3023,7 @@ they capture checked at the types that `value-type` gives them.
             ((None) (None))))
         ((ADTSelector a sel)
           (match (type-of P gt sub ctx a)
-            ((Some (ADTType s tps)) (erase-type (selector-type cs ss s tps sel)))
+            ((Some (ADTType s tps)) (selector-type cs ss s tps sel))
             (_ (None))))
         ((CharLiteral _) (Some (CharType)))
         ((BVLiteral sg w _) (Some (BVType sg w)))

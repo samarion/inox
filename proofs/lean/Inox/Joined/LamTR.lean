@@ -310,7 +310,8 @@ def pTyOf (sel : Id) : List Param → Option Ty
   | [] => none
   | .Param f T :: fs => if f = sel then some T else pTyOf sel fs
 
-/-- The type of the field `sel` of the sort `s` at the type arguments `tps`: the same in every
+/-- The type of the field `sel` of the sort `s` at the type arguments `tps`, without refinements:
+the same in every
 constructor of the sort that has the field (a selection in the others is stuck). -/
 def selTy (cs : List Constructor) (ss : List ADTSort) (s : Id) (tps : List Ty) (sel : Id) :
     Option Ty :=
@@ -318,7 +319,8 @@ def selTy (cs : List Constructor) (ss : List ADTSort) (s : Id) (tps : List Ty) (
   | .Ok (.Sort _ tparams _ _) =>
     let Ts := cs.filterMap fun k => match k with
       | .Constructor _ s' fs => if s' == s then
-          (pTyOf sel fs).map (Inox.Local.tsubst fun x => (tparams.zip tps).lookup x) else none
+          (pTyOf sel fs).map (fun T0 => erase (Inox.Local.tsubst (fun x => (tparams.zip tps).lookup x) T0))
+          else none
     match Ts with
     | T :: rest => if rest.all (fun U => ebeq U T) then some T else none
     | [] => none
@@ -367,7 +369,7 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
       else none
     | none => none
   | .ADTSelector a sel => match tcE cs ss GT σ Γ a with
-    | some (.ADTType s tps) => (selTy cs ss s tps sel).map erase
+    | some (.ADTType s tps) => selTy cs ss s tps sel
     | _ => none
   | .CharLiteral _ => some .CharType
   | .BVLiteral sg w _ => some (.BVType sg w)

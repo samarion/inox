@@ -3651,7 +3651,7 @@ def selector_types (cs : List Constructor) (s : Id) (sub : List Param) (sel : Id
     (if _h : s2 = s then
       (match (field_type sel fs) with
       | (Option.some t) =>
-        (List.cons (subst_type sub t) (selector_types rest s sub sel))
+        (List.cons (erase (subst_type sub t)) (selector_types rest s sub sel))
       | Option.none =>
         (selector_types rest s sub sel))
     else
@@ -3984,7 +3984,7 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
     | (Expr.ADTSelector a sel) =>
       (match (type_of P gt sub ctx a) with
       | (Option.some (Ty.ADTType s tps)) =>
-        (erase_type (selector_type cs ss s tps sel))
+        (selector_type cs ss s tps sel)
       | _ =>
         Option.none)
     | (Expr.CharLiteral _) =>

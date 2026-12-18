@@ -3604,7 +3604,7 @@ object Semantics {
         case Nil() => Nil()
         case Cons(Constructor(_, s2, fs), rest) => (if ((s2 == s)) {
             ((field_type(sel, fs)) match {
-              case Some(t) => Cons(subst_type(sub, t), selector_types(rest, s, sub, sel))
+              case Some(t) => Cons(erase(subst_type(sub, t)), selector_types(rest, s, sub, sel))
               case None() => selector_types(rest, s, sub, sel)
             })
           } else {
@@ -3861,7 +3861,7 @@ object Semantics {
                 case None() => None()
               })
             case ADTSelector(a, sel) => ((type_of(v_P, gt, sub, ctx, a)) match {
-                case Some(ADTType(s, tps)) => erase_type(selector_type(cs, ss, s, tps, sel))
+                case Some(ADTType(s, tps)) => selector_type(cs, ss, s, tps, sel)
                 case _ => None()
               })
             case CharLiteral(_) => Some(CharType())
