@@ -23,53 +23,212 @@ theorem erase_all_length : ∀ Ts : List Ty, (erase_all Ts).length = Ts.length
   | [] => rfl
   | _ :: Ts => by simp only [erase_all, List.length_cons, erase_all_length Ts]
 
+/-- A type whose base is of integers or Booleans is its base once without refinements. -/
+theorem ground_baseTy_ib : ∀ U : Ty, intOrBool (baseTy U) = true → ground U = baseTy U
+  | .RefinementType _ B _, h => by
+    simp only [ground, baseTy] at h ⊢; exact ground_baseTy_ib B h
+  | .IntegerType, _ | .BooleanType, _ => rfl
+  | .TypeParameter _, h | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
+  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h | .SetType _, h
+  | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .ADTType _ _, h | .PropType, h
+  | .PiType _ _, h | .SigmaType _ _, h => by simp [baseTy, intOrBool] at h
+
+theorem ground_all_ib : ∀ Ts : List Ty, (∀ T ∈ Ts, intOrBool T = true) → ground_all Ts = Ts
+  | [], _ => by simp [ground_all]
+  | T :: Ts, h => by
+    have h1 := h T List.mem_cons_self
+    simp only [ground_all, ground_all_ib Ts fun U hU => h U (List.mem_cons_of_mem _ hU)]
+    cases T <;> simp_all [intOrBool, ground]
+
+/-- `FunInner` only reads the types of integers and Booleans of a type of function values, which
+are the same without refinements. -/
+theorem funInner_ground {O : Oracle} {R : InputRead} {U : Ty} {r : Value}
+    (h : FunInner O R (ground U) r) : FunInner O R U r := by
+  cases U with
+  | FunctionType Ts U' =>
+    intro hTs hU
+    have hg := ground_all_ib Ts hTs
+    have hU' := ground_baseTy_ib U' hU
+    simp only [ground, hg, hU'] at h
+    have hb : baseTy (baseTy U') = baseTy U' := by
+      generalize hB : baseTy U' = B at hU
+      cases B <;> simp_all [intOrBool, baseTy]
+    simp only [FunInner, hb] at h
+    exact h hTs hU
+  | _ => trivial
+
 /-- A value that Inox gives, without variables of types, a type of function values `T` is a
 function value of a type of function values with the same erasure, of parameters of `argFnOk`
-and of a result of `resTyOk`, as `FunPlain` types it, where `FunInner` holds of the results. -/
+and of a result of `resTyOk`, as `FunPlain` types it. -/
 theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hTW : O.TypingWF R.program) {vars : List Binding} {T : Ty} {Ts : List Ty} {U : Ty}
     {v : Value} (hT : (∃ As W, T = .FunctionType As W) ∨ ∃ qs W, T = .PiType qs W)
     (he : erase (.FunctionType Ts U) = erase T)
     (hTs : ∀ A ∈ Ts, argFnOk R.ctors R.sorts A = true) (hU : resTyOk U = true)
-    (hI : ∀ r, FunInner O R U r)
     (h : O.has_type R.program (.Env [] vars) v T = true) :
     FunPlain O R (.FunctionType Ts U) v := by
   rcases hT with ⟨As, W, rfl⟩ | ⟨qs, W, rfl⟩
   · simp only [erase, Ty.FunctionType.injEq] at he
     obtain ⟨hA, hW⟩ := he
-    (rw [hO.has_type] at h <;> try twf)
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
     cases v with
     | ClosureV ps b e =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      obtain ⟨⟨hps, hf⟩, -⟩ := h
+      obtain ⟨-, ⟨hps, hf⟩, -⟩ := h
       rw [show env_types (.Env [] vars) = [] from rfl, resolve_all_empty hO] at hps
-      refine ⟨⟨ps, b, e, rfl, by rw [hps, hA]⟩, fun xs hxs n r ha => ⟨?_, fun _ => hI r⟩⟩
+      refine ⟨⟨ps, b, e, rfl, by rw [hps, hA]⟩, fun xs hxs qa hqa n r ha => ?_⟩
       have hvs := have_types_argOf hO hTW (vars := vars) hxs hTs
-      rw [hA] at hvs
-      have hr := fht_erased hO hTW hf hvs ha
-      rw [← hW] at hr
-      exact ofTy_resE hO hTW hU hr
+      have F := fht_with hO hTW hf hqa ha
+      simp only [env_types, resolve_all_empty hO, resolve_empty hO] at F
+      have hr := F.2.1 (by
+        rw [← Inox.Equivalent.ground_erase_all As, ← hA, Inox.Equivalent.ground_erase_all]; exact hvs)
+      rw [← Inox.Equivalent.ground_erase W, ← hW, Inox.Equivalent.ground_erase] at hr
+      exact ⟨ofTy_resG hO hTW hU hr, fun _ => funInner_ground (funInner_of hO hTW hr)⟩
     | _ => simp at h
   · simp only [erase, Ty.FunctionType.injEq] at he
     obtain ⟨hA, hW⟩ := he
-    (rw [hO.has_type] at h <;> try twf)
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
     cases v with
     | ClosureV ps b e =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      obtain ⟨⟨hps, hf⟩, -⟩ := h
+      obtain ⟨-, ⟨hps, hf⟩, -⟩ := h
       rw [show env_types (.Env [] vars) = [] from rfl, resolve_params_empty hO] at hps
-      refine ⟨⟨ps, b, e, rfl, by rw [hps, hA]⟩, fun xs hxs n r ha => ⟨?_, fun _ => hI r⟩⟩
+      refine ⟨⟨ps, b, e, rfl, by rw [hps, hA]⟩, fun xs hxs qa hqa n r ha => ?_⟩
       have hvs := have_types_argOf hO hTW (vars := vars) hxs hTs
-      rw [hA] at hvs
       have hlen : xs.length = (param_ids qs).length := by
         have := congrArg List.length hA
         rw [erase_params_types] at this
         simp only [erase_all_length] at this
         rw [Inox.Simplified.param_ids_length, ← param_types_len, ← this]; exact hxs.length_eq
       obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids qs) xs hlen
-      have hr := pht_erased hO hTW hf hbs hvs ha
-      rw [← hW] at hr
-      exact ofTy_resE hO hTW hU hr
+      have F := pht_with hO hTW hf hqa hbs ha
+      simp only [env_types, resolve_params_empty hO, resolve_empty hO] at F
+      have hr := F.1 (by
+        rw [← Inox.Equivalent.ground_erase_params', ← hA, Inox.Equivalent.ground_erase_all]; exact hvs)
+      rw [← Inox.Equivalent.ground_erase W, ← hW, Inox.Equivalent.ground_erase] at hr
+      exact ⟨ofTy_resG hO hTW hU hr, fun _ => funInner_ground (funInner_of hO hTW hr)⟩
     | _ => simp at h
+
+/-- The lookup of type parameters zipped with the erasures of types agrees, up to erasure, with
+the substitution that binds them to the types. -/
+theorem zip_erase_lookup (tparams : List Id) (Us : List Ty) (x : Id) :
+    ((tparams.zip (erase_all Us)).lookup x).map erase =
+      (Inox.TypeSubst.bindS Inox.TypeSubst.noS (bind_types tparams Us []) x).map erase := by
+  rw [Inox.TypeSubst.bindS_bind_types_lookup]
+  induction tparams generalizing Us with
+  | nil => simp
+  | cons y ids ih =>
+    cases Us with
+    | nil => simp [erase_all]
+    | cons U Us =>
+      simp only [erase_all, List.zip_cons_cons, List.lookup_cons]
+      split <;> simp_all [Inox.Semantics.erase_erase]
+
+/-- A type that mentions no variable pairs with itself without pairing variables. -/
+theorem pair_closed {n : Nat} {T : Ty} (h : closedIn n [] T = true) :
+    pair_type [] [] [] T T = some [] := by
+  obtain ⟨ps, hps, -⟩ :=
+    Inox.Equivalent.refl_type (Inox.Equivalent.TEq.self []) Inox.Equivalent.Diag.nil T
+  rw [hps]
+  cases ps with
+  | nil => rfl
+  | cons p ps =>
+    obtain ⟨x, y⟩ := p
+    have hf := ((Inox.Equivalent.fr_all (tys1 := []) (tys2 := []) (sizeOf T + 1)).2 T
+      (Nat.lt_succ_self _) [] T) _ hps x y List.mem_cons_self
+    exact absurd (fv_closedIn n [] T h hf.2.2.1) (by simp)
+
+/-- The type that `fnFieldTy` gives a type has its erasure. -/
+theorem erase_fnFieldTy : ∀ T : Ty, erase (fnFieldTy T) = erase T
+  | .PiType ps U => by
+    simp only [fnFieldTy, plainTy, erase, erase_params_types, ← erase_baseTy U]
+    split <;> simp [erase_all_map_baseTy]
+  | .FunctionType _ _ | .TypeParameter _ | .TupleType _ | .SetType _ | .BagType _ | .MapType _ _
+  | .ADTType _ _ | .RefinementType _ _ _ | .SigmaType _ _
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => rfl
+
+/-- A function value of a field of a value of a datatype, of the type of the field with the type
+arguments of the datatype substituted (as Inox types the fields), is of the type that `FieldFns`
+gives it where that type is of `fnFieldOk`. -/
+theorem fieldFn_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
+    (hTW : O.TypingWF R.program) {tparams : List Id} {Us : List Ty} {T0 : Ty}
+    {w' : List Binding} {v : Value} (hA : isArrow T0 = true)
+    (hok : fnFieldOk R.ctors R.sorts (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) = true)
+    (h : O.has_type R.program (.Env [] w') v
+      (Inox.TypeSubst.dsubst (Inox.TypeSubst.bindS Inox.TypeSubst.noS
+        (bind_types tparams Us [])) T0) = true) :
+    FunPlain O R (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) v := by
+  have he : erase (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) =
+      erase (Inox.TypeSubst.dsubst (Inox.TypeSubst.bindS Inox.TypeSubst.noS
+        (bind_types tparams Us [])) T0) := by
+    rw [erase_fnFieldTy, arrowAt]
+    exact Inox.TypeSubst.erase_dsubst_congr (zip_erase_lookup tparams Us) T0
+  generalize fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0) = F at hok he ⊢
+  cases F with
+  | FunctionType Ts U =>
+    simp only [fnFieldOk, Bool.and_eq_true, List.all_eq_true] at hok
+    refine funPlain_of_has_type hO hTW ?_ he hok.1 hok.2 h
+    cases T0 <;> simp [isArrow] at hA <;> simp [Inox.TypeSubst.dsubst]
+  | _ => simp [fnFieldOk] at hok
+
+/-- The function values of the fields of a value of a datatype of closed type arguments, as Inox
+types it, are of the types that `FieldFns` gives them. -/
+theorem fieldFns_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
+    (hTW : O.TypingWF R.program) {E : List Binding} {s : Id} {Us : List Ty} {v : Value}
+    (hU : ∀ U ∈ Us, pair_type [] [] [] U U = some [])
+    (h : O.has_type R.program (.Env [] E) v (.ADTType s Us) = true) :
+    FieldFns O R (.ADTType s Us) v := by
+  cases v with
+  | ADTV c tps vs =>
+    unfold FieldFns
+    intro fs tparams inv eq hc hs
+    have hf := Inox.TypeSubst.adt_fields_dsubst hTW rfl hc hs hU h
+    refine hf.imp fun {p w} hp => ?_
+    cases p with
+    | Param _ T0 =>
+      obtain ⟨w', hw⟩ := hp
+      exact fun hA hok => fieldFn_of_has_type hO hTW hA hok hw
+  | _ => unfold FieldFns; trivial
+
+/-- The function values of the fields of the values of the variables of the input, typed as
+`InputSolution` types them, are of the types that `FieldFns` gives them: the types of the values
+other than function values mention no variable (`funTysOk`). -/
+theorem fieldFns_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hR : R.funTysOk = true) {B : List Binding} :
+    ∀ (ps : List (Id × Ty)) (vs : List Value), (∀ p ∈ ps, p ∈ R.vars) →
+    List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
+      O.has_type R.program (Env.Env [] B) v T = true ∧ isFnTy T = false) ∨
+      (O.has_type R.program (Env.Env [] B) v T = true ∧ isFnTy T = true)) vs
+      (ps.map fun p => R.tyOf p.1 p.2) →
+    List.Forall₂ (fun v T => FieldFns O R T v) vs (ps.map Prod.snd)
+  | [], _, _, h => by simpa using h
+  | (x, T) :: ps, v :: vs, hm, .cons h hs => by
+    refine .cons ?_ (fieldFns_vars hO hTW hR ps vs (fun p hp => hm p (by simp [hp])) hs)
+    have hx := hm (x, T) (by simp)
+    have hR' := hR
+    unfold InputRead.funTysOk at hR'
+    simp only [Bool.and_eq_true] at hR'
+    have h1 := List.all_eq_true.mp hR'.1.1 (x, T) hx
+    have h3 := List.all_eq_true.mp hR'.2 (x, T) hx
+    cases T
+    case ADTType s Us =>
+      have hty : R.tyOf x (.ADTType s Us) = .ADTType s Us := by
+        unfold InputRead.tyOf
+        simp only at h1
+        split at h1
+        · next T' hl =>
+          rw [hl]
+          have he := Inox.Lowered.tyEq_eq 100 _ _ h1
+          cases T' <;> simp [plainTy] at he
+          simp [he]
+        · next hl => rw [hl]; rfl
+      simp only [hty] at h h3
+      have hc : closedIn 100 [] (.ADTType s Us) = true := by simpa [isFnTy] using h3
+      have hc : ∀ U ∈ Us, closedIn 99 [] U = true := List.all_eq_true.mp (by unfold closedIn at hc; exact hc)
+      have ht : O.has_type R.program (Env.Env [] B) v (.ADTType s Us) = true := by
+        rcases h with ⟨-, ht, -⟩ | ⟨ht, -⟩ <;> exact ht
+      exact fieldFns_of_has_type hO hTW (fun U hU => pair_closed (hc U hU)) ht
+    all_goals (cases v <;> simp [FieldFns])
 
 end Inox.Joined
