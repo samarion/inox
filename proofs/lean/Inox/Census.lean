@@ -471,6 +471,12 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
             | some e => s!" [elem {ekStr e} ok {e.ok S.eqSorts} a {Inox.Lowered.lowersCheck S 1000 [] Γ x x' e.lk} set {Inox.Lowered.lowersCheck S 1000 [] Γ t t' (.set e)} mset {Inox.Lowered.lowersCheck S 1000 [] Γ t t' (.mset e)}]"
             | none => s!" [elem none: {shape t}]"
           | _ => ""
+        | .Lambda ps b => match a' with
+          | .FunctionInvocation c _ _ => match S.lams c with
+            | some (ps', b', _, _, caps) =>
+              s!" [lams {c}: params {paramsEq 1000 ps ps'} body {exprEq 1000 b b'} lamOk {S.lamOk [] ps b} caps {capsOk Γ caps} free {freeOk (.Lambda ps b) (caps ++ S.lamArgs c)} args {argsOk Γ (S.lamArgs c)} paths {R.lamPaths.length}]"
+            | none => s!" [lams {c} none, lamsC {(S.lamsC c).isSome}]"
+          | _ => ""
         | _ => ""
       s!"stops at {shape a} lowered to {shape a'}: {ppE 6 a} ~> {ppE 6 a'}{ctx}\n    in {ppE 12 q}\n    ~> {ppE 12 q'}"
   let unmatched := if Qt.length == R.final.length then [] else
