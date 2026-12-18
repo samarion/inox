@@ -463,14 +463,38 @@ theorem lower_tups (hM : dataMapOk cs ss K D M = true)
   | _, _, [], .nil, _ => ⟨.nil, by simp [lowerVs, HasVs]⟩
   | _, _, _ :: _, .nil, h => by simp [tupTysOk] at h
   | _, _, [], .cons _ _, h => by simp [tupTysOk] at h
-  | _, _, _ :: _, .cons hv hr, h => by
+  | _, _, T' :: _, @OfTys.cons _ _ _ T _ _ _ hv hr, h => by
     simp only [List.map_cons, paramTy, tupTysOk, Bool.and_eq_true, Bool.or_eq_true] at h
     obtain ⟨h3, h4⟩ := lower_tups hM hC hr h.2
-    rcases h.1 with h1 | h1
+    rcases h.1 with (h1 | h1) | ⟨h1a, h1b⟩
     · obtain ⟨h1, h2⟩ := lower_ty hM hC hv h1
       exact ⟨.cons h1 h3, by simp only [lowerVs, HasVs]; exact ⟨h2, h4⟩⟩
     · obtain ⟨h1, h2⟩ := lower_tup hM hC hv h1
       exact ⟨.cons h1 h3, by simp only [lowerVs, HasVs]; exact ⟨h2, h4⟩⟩
+    · cases T' <;> simp at h1b
+      cases T <;> simp [isArrow] at h1a
+      all_goals
+        cases hv
+        all_goals
+          refine ⟨.cons (.code (hC _).choose_spec.1 (hC _).choose_spec.2) h3, ?_⟩
+          simp only [lowerVs, lowerV, HasVs]
+          exact ⟨trivial, h4⟩
+
+/-- An input tuple lowered to the construction `c` of a datatype (`tdTyOk`): its components are
+lowered as those of a tuple, and the construction of them is of the type of the datatype. -/
+theorem lower_td (hM : dataMapOk cs ss K D M = true)
+    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) {c : Id} {fs : List Id} {T : Ty} {v : Value}
+    {T' : Ty} (hv : OfTy cs ss T v) (hT : tdTyOk D M c T T' = true) :
+    ∃ Ts vs, T = .TupleType Ts ∧ v = .TupleV vs ∧ VR K C v (lowerV cd K v) ∧
+      HasV D (tdWrap (some (c, fs)) T (lowerV cd K v)) T' := by
+  obtain ⟨Ts, s, d, i, fs', rfl, rfl, hfc, hdn, hts⟩ := tdTyOk_spec hT
+  cases hv with
+  | tuple h =>
+    rw [← map_paramTy Ts] at hts
+    obtain ⟨hr, hv⟩ := lower_tups hM hC h hts
+    refine ⟨_, _, rfl, rfl, .tuple hr, ?_⟩
+    simp only [lowerV, tdWrap, HasV]
+    exact ⟨by trivial, d, i, fs', hfc, hdn, hv⟩
 
 end
 
