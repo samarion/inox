@@ -133,6 +133,17 @@ private theorem noExt_ext_wf_aux (O : Oracle) {P : Program} (hNE : NoExt P) :
             ih (sizeOf y + sizeOf x) (by have := hsx x hx; have := hsy y hy; omega) y x
               (Nat.le_refl _)]
       | _ => wf_leaf
+    | SetOpV t op l r =>
+      cases b with
+      | SetOpV u op2 l2 r2 =>
+        refine Oracle.WF.intro fun qa hqa => ?_
+        simp only [Oracle.rhsWith]
+        simp only [Value.SetOpV.sizeOf_spec] at hsz
+        rw [(ih (sizeOf l + sizeOf l2) (by omega) l l2 (Nat.le_refl _)).agree hqa
+            Oracle.consistent_detAnswer,
+          (ih (sizeOf r + sizeOf r2) (by omega) r r2 (Nat.le_refl _)).agree hqa
+            Oracle.consistent_detAnswer]
+      | _ => wf_leaf
     | ADTV c tps xs =>
       cases hse : sort_equality P c with
       | some _ =>
@@ -335,6 +346,10 @@ private theorem noExt_ext_equal_ev_aux {O : Oracle} (hO : O.Sound) (hR : O.Respe
             first | (simp only [Oracle.rhsWith]; done) |
               (simp only [Oracle.rhsWith]; congr 1; funext fuel; exact hvalEq fuel)
           | ClosureV p1 b1 e1 => exact absurd ⟨p1, b1, e1, rfl⟩ hcb
+          | SetOpV _ _ _ _ =>
+            rw [EV, eqv_iff] at hb; obtain ⟨_, _, _, rfl, _, _, _⟩ := hb
+            first | (simp only [Oracle.rhsWith]; done) |
+              (simp only [Oracle.rhsWith]; congr 1; funext fuel; exact hvalEq fuel)
           | ADTV _ _ _ =>
             obtain ⟨ys', rfl, _⟩ := ev_adt_inv hb
             first | (simp only [Oracle.rhsWith]; done) |
@@ -397,6 +412,10 @@ private theorem noExt_ext_equal_ev_aux {O : Oracle} (hO : O.Sound) (hR : O.Respe
           cases env0; rw [EV, eqv_iff] at hb; obtain ⟨_, _, _, rfl, _, _⟩ := hb
           first | (simp only [Oracle.rhsWith]; done) |
             (simp only [Oracle.rhsWith]; congr 1; funext fuel; exact hvalEq fuel)
+        | SetOpV _ _ _ _ =>
+          rw [EV, eqv_iff] at hb; obtain ⟨_, _, _, rfl, _, _, _⟩ := hb
+          first | (simp only [Oracle.rhsWith]; done) |
+            (simp only [Oracle.rhsWith]; congr 1; funext fuel; exact hvalEq fuel)
     | ADTV c tps xs =>
       obtain ⟨xs', rfl, hxs'⟩ := ev_adt_inv ha
       cases hse : sort_equality P c with
@@ -444,6 +463,10 @@ private theorem noExt_ext_equal_ev_aux {O : Oracle} (hO : O.Sound) (hR : O.Respe
             cases env0; rw [EV, eqv_iff] at hb; obtain ⟨_, _, _, rfl, _, _⟩ := hb
             first | (simp only [Oracle.rhsWith, hse]; done) |
               (simp only [Oracle.rhsWith, hse]; congr 1; funext fuel; exact hvalEq fuel)
+          | SetOpV _ _ _ _ =>
+            rw [EV, eqv_iff] at hb; obtain ⟨_, _, _, rfl, _, _, _⟩ := hb
+            first | (simp only [Oracle.rhsWith, hse]; done) |
+              (simp only [Oracle.rhsWith, hse]; congr 1; funext fuel; exact hvalEq fuel)
     | IntV _ | BoolV _ | UnitV | CharV _ | RealV _ _ | StringV _ | BVV _ _ _
     | FPV _ _ _ | RoundingModeV _ =>
       obtain rfl := ev_scalar_eq' rfl ha
@@ -479,6 +502,23 @@ private theorem noExt_ext_equal_ev_aux {O : Oracle} (hO : O.Sound) (hR : O.Respe
       rw [EV, eqv_iff] at ha
       obtain ⟨q, vars2, pairs, rfl, _, _⟩ := ha
       simp only [Oracle.rhsWith, decide_eq_decide, decide_eq_true_eq, hvalEq]
+    | SetOpV t op l r =>
+      rw [EV, eqv_iff] at ha
+      obtain ⟨t2, l', r', rfl, _, hl, hr⟩ := ha
+      by_cases hbs : ∃ u op2 l2 r2, b = .SetOpV u op2 l2 r2
+      · obtain ⟨u, op2, l2, r2, rfl⟩ := hbs
+        rw [EV, eqv_iff] at hb
+        obtain ⟨u2, l2', r2', rfl, _, hl2, hr2⟩ := hb
+        simp only [Value.SetOpV.sizeOf_spec] at hsz
+        have e1 := ih (sizeOf l + sizeOf l2) (by omega) l l' l2 l2' (Nat.le_refl _) hl hl2
+        have e2 := ih (sizeOf r + sizeOf r2) (by omega) r r' r2 r2' (Nat.le_refl _) hr hr2
+        change O.answer (.ext_equal P l' l2') = O.answer (.ext_equal P l l2) at e1
+        change O.answer (.ext_equal P r' r2') = O.answer (.ext_equal P r r2) at e2
+        simp only [Oracle.rhsWith]
+        rw [e1, e2]
+      · have hso := set_op_ev hb
+        cases b <;> cases b' <;> first | rfl | exact absurd ⟨_, _, _, _, rfl⟩ hbs |
+          (simp [set_op] at hso)
 
 /-- Derives `ExtRespects O P` unconditionally from `O.Sound`, `O.Respects`, and `NoExt P`. -/
 theorem extRespects_of_noExt {O : Oracle} (hO : O.Sound) (hR : O.Respects) {P : Program}

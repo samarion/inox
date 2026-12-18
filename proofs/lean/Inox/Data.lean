@@ -1060,7 +1060,7 @@ theorem trV_equiv_k (D : List Data) : ∀ (k : Nat) (v w : Value), sizeOf v < k 
             ihl ys (by omega) h.2]
     revert hs
     refine eqv_elim (motive := fun v w => sizeOf v < k + 1 → trV D v = trV D w) v w h
-      ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+      ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
     · intro v _ _; rfl
     · intro vs ws h hs
       simp only [Value.TupleV.sizeOf_spec] at hs
@@ -1085,6 +1085,7 @@ theorem trV_equiv_k (D : List Data) : ∀ (k : Nat) (v w : Value), sizeOf v < k 
       · exact hf vs ws (by omega) h _
       · rfl
     · intros; simp only [trV]
+    · intros; rfl
 
 /-- Equivalent values are the same value of Logos. -/
 theorem trV_equiv (D : List Data) {v w : Value} (h : equiv_value v w = true) :
@@ -2446,7 +2447,7 @@ theorem no_closure_k {D : List Data} :
         have hfo := hFD.1 _ hdm hn (c, fs) (List.mem_of_getElem? hcm) f hf
         exact ⟨hfo.1, .inr ⟨hFD.1, hfo.2⟩⟩) hxU
     · obtain ⟨Ba, xs, rfl, -⟩ := hasV_set ha; simp [has_closure]
-    · obtain ⟨xs, d, rfl, -⟩ := hasV_map ha; simp [has_closure]
+    · obtain ⟨A1, B1, xs, d, rfl, -⟩ := hasV_map ha; simp [has_closure]
     · exact absurd hE.1 id
     · obtain ⟨xs, rfl, hxs⟩ := hasV_tuple ha
       simp only [has_closure]

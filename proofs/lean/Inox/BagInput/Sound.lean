@@ -345,6 +345,8 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     sound := hO, typing := hTW, names := hN, bags := hP, sort := hS, equals := hQ,
     h12 := h12, keyS := keyEq_int hO _, key := keyEq_int hO _, keyOS := keyEq_none _,
     keyO := keyEq_none _
+    noCloK := fun v h => by obtain ⟨n, rfl⟩ := h; rfl
+    noCloO := fun _ h => h.elim
     elems := elems_int hO hTW
     ctorS := fun c s fs h => by simp [CSig.sig, hc] at h
     ctor := fun c s fs h => by simp [CSig.sig, hc] at h

@@ -563,12 +563,14 @@ theorem ftruth_extSubsetOf {A : Asm} {O : Oracle} {P : Program} {f : Int} {env :
 
 theorem feval_setA_eq {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
     {e : Expr} {s : Value} (h : feval_setA A G O P fuel env e = .Ok s) :
-    ∃ base xs, s = .SetV base xs ∧ fevalA A G O P fuel env e = .Ok (.SetV base xs) := by
+    (∃ base xs, s = .SetV base xs ∧ fevalA A G O P fuel env e = .Ok (.SetV base xs)) ∨
+      set_op s = true := by
   rw [feval_setA] at h
   split at h
   · next v hv =>
     split at h
-    · cases h; exact ⟨_, _, rfl, hv⟩
+    · cases h; exact .inl ⟨_, _, rfl, hv⟩
+    · cases h; exact .inr rfl
     · cases h
   · cases h
   · cases h
@@ -701,7 +703,7 @@ theorem extSetLow_sound (hO : O.Sound) {A : Asm} {f : Int} {Fk : Expr → Expr �
         rw [fevalA, hN m hm]; dsimp only
         rw [show ([] : List Value) = ([] : List Int).map Value.IntV from rfl, hksi]
   · rw [fevalA, feval_setA_empty] at hs
-    dsimp only [set_elems] at hs
+    simp only [set_elems, set_op, Bool.false_eq_true, ↓reduceDIte, dite_false, or_self] at hs
     cases hve : fevalA A noGraph O P f env e with
     | Stuck => simp [hve] at hs
     | OutOfFuel => simp [hve] at hs
@@ -755,7 +757,7 @@ theorem extSetLow_sound (hO : O.Sound) {A : Asm} {f : Int} {Fk : Expr → Expr �
         subst hki'
         exact ⟨v, by simp, hr⟩
       · refine ⟨O.resolve (env_types env') b1, ?_⟩
-        rw [fevalA, feval_setA_empty]; dsimp only [set_elems, set_with]
+        rw [fevalA, feval_setA_empty]; simp only [set_elems, set_with, set_op, Bool.false_eq_true, ↓reduceDIte, dite_false, or_self]
         rw [hN m hm]; dsimp only
         rw [show ([] : List Value) = ([] : List Int).map Value.IntV from rfl, hki]
   · have hwf : sizeOf s0 < sizeOf s := by rw [heqs]; simp +arith
@@ -765,8 +767,11 @@ theorem extSetLow_sound (hO : O.Sound) {A : Asm} {f : Int} {Fk : Expr → Expr �
     | Stuck => simp [hs0] at hs
     | OutOfFuel => simp [hs0] at hs
     | Ok sv =>
-      obtain ⟨b0, xs0, rfl, hsv⟩ := feval_setA_eq hs0
-      rw [hs0] at hs; dsimp only [set_elems] at hs
+      rcases feval_setA_eq hs0 with ⟨b0, xs0, rfl, hsv⟩ | hop
+      swap
+      · rw [hs0] at hs
+        cases hve : fevalA A noGraph O P f env e <;> simp [hve, hop] at hs
+      rw [hs0] at hs; simp only [set_elems, set_op, Bool.false_eq_true, ↓reduceDIte, dite_false, or_self] at hs
       cases hve : fevalA A noGraph O P f env e with
       | Stuck => simp [hve] at hs
       | OutOfFuel => simp [hve] at hs
@@ -792,7 +797,7 @@ theorem extSetLow_sound (hO : O.Sound) {A : Asm} {f : Int} {Fk : Expr → Expr �
             exact ⟨w, List.mem_cons_of_mem _ hw, hrw⟩
         · obtain ⟨b', hb'⟩ := h1 m (le_trans (le_max_left _ _) hm)
           refine ⟨b', ?_⟩
-          rw [fevalA, feval_setA_of_ok hb']; dsimp only [set_elems, set_with]
+          rw [fevalA, feval_setA_of_ok hb']; simp only [set_elems, set_with, set_op, Bool.false_eq_true, ↓reduceDIte, dite_false, or_self]
           rw [h2 m (le_trans (le_max_right _ _) hm)]; dsimp only
           rw [hki]
   · have hwf1 : sizeOf s1 < sizeOf s := by rw [heqs]; simp +arith
@@ -807,15 +812,19 @@ theorem extSetLow_sound (hO : O.Sound) {A : Asm} {f : Int} {Fk : Expr → Expr �
       | Stuck => simp [hs1, hs2] at hs
       | OutOfFuel => simp [hs1, hs2] at hs
       | Ok sv2 =>
-        obtain ⟨b1, xs1, rfl, hsv1⟩ := feval_setA_eq hs1
-        obtain ⟨b2, xs2, rfl, hsv2⟩ := feval_setA_eq hs2
+        rcases feval_setA_eq hs1 with ⟨b1, xs1, rfl, hsv1⟩ | hop1
+        swap
+        · rw [hs1, hs2] at hs; simp [hop1] at hs
+        rcases feval_setA_eq hs2 with ⟨b2, xs2, rfl, hsv2⟩ | hop2
+        swap
+        · rw [hs1, hs2] at hs; simp [hop2] at hs
         obtain ⟨is1, hr1, hne1, N1, h1⟩ := extSetLow_sound hO hL hCode s1 s1' hsLow1 hsv1
         obtain ⟨is2, hr2, hne2, N2, h2⟩ := extSetLow_sound hO hL hCode s2 s2' hsLow2 hsv2
         have hclo2 : ∀ v ∈ xs2, has_closure v = true := by
           intro v hv
           obtain ⟨j, _, hj⟩ := hr2.1 v hv
           exact (hCode v (.IntV j) hj).1
-        rw [hs1, hs2] at hs; dsimp only [set_elems] at hs
+        rw [hs1, hs2] at hs; simp only [set_elems, set_op, Bool.false_eq_true, ↓reduceDIte, dite_false, or_self] at hs
         rw [set_insert_all_closures (xs := xs1) hclo2] at hs
         simp only [set_with, Result.Ok.injEq, Value.SetV.injEq] at hs
         obtain ⟨_, rfl⟩ := hs
@@ -839,7 +848,7 @@ theorem extSetLow_sound (hO : O.Sound) {A : Asm} {f : Int} {Fk : Expr → Expr �
         · obtain ⟨b1', hb1'⟩ := h1 m (le_trans (le_max_left _ _) hm)
           obtain ⟨b2', hb2'⟩ := h2 m (le_trans (le_max_right _ _) hm)
           refine ⟨b1', ?_⟩
-          rw [fevalA, feval_setA_of_ok hb1', feval_setA_of_ok hb2']; dsimp only [set_elems, set_with]
+          rw [fevalA, feval_setA_of_ok hb1', feval_setA_of_ok hb2']; simp only [set_elems, set_with, set_op, Bool.false_eq_true, ↓reduceDIte, dite_false, or_self]
           rw [hksi]
 termination_by sizeOf s
 decreasing_by all_goals assumption
@@ -881,7 +890,7 @@ theorem extMemLow_eval (hO : O.Sound) {A : Asm} {f : Int} {Fk : Expr → Expr �
       refine ⟨max N1 N2, fun m hm => ?_⟩
       obtain ⟨base', hb'⟩ := h2 m (le_trans (le_max_right _ _) hm)
       rw [fevalA, h1 m (le_trans (le_max_left _ _) hm), feval_setA_of_ok hb']
-      dsimp only [set_elems]
+      simp only [set_elems, set_op, Bool.false_eq_true, ↓reduceDIte, dite_false, or_self]
       rw [set_contains_ints hO is i, hdec]
     | _ => simp [hk] at hq
 
@@ -925,7 +934,7 @@ theorem extSubLow_eval (hO : O.Sound) {A : Asm} {f : Int} {Fk : Expr → Expr �
   obtain ⟨b1', hb1'⟩ := hN1 m (le_trans (le_max_left _ _) hm)
   obtain ⟨b2', hb2'⟩ := hN2 m (le_trans (le_max_right _ _) hm)
   rw [fevalA, feval_setA_of_ok hb1', feval_setA_of_ok hb2']
-  dsimp only [set_elems]
+  simp only [set_elems, set_op, Bool.false_eq_true, ↓reduceDIte, dite_false, or_self]
   rw [subset_ints hO is js, hall]
 
 variable {A : Asm} {f : Int}

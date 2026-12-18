@@ -637,7 +637,9 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
       | tup hTs => simp only [Oracle.rhsWith, Function.comp, fE_have_types hx hTs]
     | SetType A =>
       cases hT with
-      | set hA => simp only [Oracle.rhsWith, Function.comp, env_types, fE_nil hE, fE_all hx hA]; rfl
+      | set hA =>
+        simp only [Oracle.rhsWith, Function.comp, env_types, fE_nil hE, fE_all hx hA,
+          fE_all hx (Cl.set hA)]; rfl
     | BagType A =>
       cases hT with
       | bag hA => simp only [Oracle.rhsWith, Function.comp, env_types, fE_nil hE, fE_bag hx hA]; rfl

@@ -131,6 +131,9 @@ theorem shapeSame_ev {v w : Value} (h : EV v w) : ShapeSame v w := by
   · intro t tys vars u vars2 pairs _ _
     exact ⟨fun _ e => (by cases e), fun _ e => (by cases e), fun _ _ _ e => (by cases e),
       fun _ _ _ e => (by cases e), by simp⟩
+  · intros
+    exact ⟨fun _ e => (by cases e), fun _ e => (by cases e), fun _ _ _ e => (by cases e),
+      fun _ _ _ e => (by cases e), by simp⟩
 
 theorem shapeSame {v w : Value} (h : Same v w) : ShapeSame v w := by
   induction h with
@@ -1029,10 +1032,8 @@ theorem kb_ba {env : Env} : ∀ {k : LK} {T : Ty}, KB k T → ∀ {v w : Value},
   | _, _, .set, v, w, ⟨hw1, ht1⟩, ⟨hw2, ht2⟩ => by
     rw [hO.has_type _ _ _ _ hw1] at ht1
     rw [hO.has_type _ _ _ _ hw2] at ht2
-    cases v <;> simp at ht1
-    cases w <;> simp at ht2
-    simp only [BA]
-    exact ht1.1.trans ht2.1.symm
+    cases v <;> simp at ht1 <;> cases w <;> simp at ht2 <;> simp only [BA] <;>
+      exact ht1.1.trans ht2.1.symm
   | _, _, .map, v, w, ⟨hw1, ht1⟩, ⟨hw2, ht2⟩ => by
     rw [hO.has_type _ _ _ _ hw1] at ht1
     rw [hO.has_type _ _ _ _ hw2] at ht2
@@ -1078,10 +1079,8 @@ theorem kb_baC {env : Env} : ∀ {k : LK} {T : Ty}, KB k T → ∀ {v w : Value}
   | _, _, .set, v, w, ht1, ht2 => by
     rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) ht1)] at ht1
     rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) ht2)] at ht2
-    cases v <;> simp at ht1
-    cases w <;> simp at ht2
-    simp only [BA]
-    exact ht1.1.trans ht2.1.symm
+    cases v <;> simp at ht1 <;> cases w <;> simp at ht2 <;> simp only [BA] <;>
+      exact ht1.1.trans ht2.1.symm
   | _, _, .map, v, w, ht1, ht2 => by
     rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) ht1)] at ht1
     rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) ht2)] at ht2

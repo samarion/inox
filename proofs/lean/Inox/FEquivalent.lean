@@ -241,6 +241,7 @@ theorem rl_set {E E' : Env} {a a' : Expr}
   apply eqv_elim _ _ hw <;> intros <;> first
     | exact RL.refl_ev _
     | exact Or.inr (ev_set' ‹_› ‹_›)
+    | exact Or.inr (ev_setop ‹_› ‹_› ‹_›)
 
 theorem rl_bag {E E' : Env} {a a' : Expr}
     (h : RL EV (fevalA A1 Gr O P n E a) (fevalA A2 Gr O P n E' a')) :
@@ -577,6 +578,7 @@ macro "feqv_auto" : tactic => `(tactic| repeat' (first
      case map => intros; repeat' (first | exact Or.inr trivial | split)
      case adt => intros; repeat' (first | exact Or.inr trivial | split)
      case prop => intros; repeat' (first | exact Or.inr trivial | split)
+     case setop => intros; repeat' (first | exact Or.inr trivial | split)
      intro _ _)
   | split))
 
@@ -756,39 +758,53 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
         feqv_pre
         rl_step (rl_set fih_sub) with s' hs'
         rl_step fih_sub with w hw
-        rl_step (Or.inr (set_insert_rr hR (set_elems_ev hs') hw)) with zs hz
-        exact Or.inr (set_with_ev hs' hz)
+        rw [set_op_ev hs']
+        split
+        · exact Or.inr (ev_setop (set_base_ev hs') hs' (ev_set' (set_base_ev hs') (evs_single hw)))
+        · rl_step (Or.inr (set_insert_rr hR (set_elems_ev hs') hw)) with zs hz
+          exact Or.inr (set_with_ev hs' hz)
       case ElementOfSet a b =>
         feqv_pre
         rl_step fih_sub with w hw
         rl_step (rl_set fih_sub) with s' hs'
-        rw [set_contains_eq hR (set_elems_ev hs') hw]
+        rw [set_op_ev hs', set_contains_eq hR (set_elems_ev hs') hw]
         exact RL.refl_ev _
       case SubsetOf a b =>
         feqv_pre
         rl_step (rl_set fih_sub) with s1 h1
         rl_step (rl_set fih_sub) with s2 h2
-        rw [subset_eq hR (set_elems_ev h1) (set_elems_ev h2)]
+        rw [set_op_ev h1, set_op_ev h2, subset_eq hR (set_elems_ev h1) (set_elems_ev h2)]
         exact RL.refl_ev _
       case SetIntersection a b =>
         feqv_pre
         rl_step (rl_set fih_sub) with s1 h1
         rl_step (rl_set fih_sub) with s2 h2
-        rl_step (Or.inr (set_filter_rr hR _ (set_elems_ev h2) _ _ (set_elems_ev h1))) with zs hz
-        exact Or.inr (set_with_ev h1 hz)
+        rw [set_op_ev h1, set_op_ev h2, any_closure_ev (set_elems_ev h1),
+          any_closure_ev (set_elems_ev h2)]
+        split
+        · exact Or.inr (ev_setop (set_base_ev h1) h1 h2)
+        · rl_step (Or.inr (set_filter_rr hR _ (set_elems_ev h2) _ _ (set_elems_ev h1))) with zs hz
+          exact Or.inr (set_with_ev h1 hz)
       case SetDifference a b =>
         feqv_pre
         rl_step (rl_set fih_sub) with s1 h1
         rl_step (rl_set fih_sub) with s2 h2
-        rl_step (Or.inr (set_filter_rr hR _ (set_elems_ev h2) _ _ (set_elems_ev h1))) with zs hz
-        exact Or.inr (set_with_ev h1 hz)
+        rw [set_op_ev h1, set_op_ev h2, any_closure_ev (set_elems_ev h1),
+          any_closure_ev (set_elems_ev h2)]
+        split
+        · exact Or.inr (ev_setop (set_base_ev h1) h1 h2)
+        · rl_step (Or.inr (set_filter_rr hR _ (set_elems_ev h2) _ _ (set_elems_ev h1))) with zs hz
+          exact Or.inr (set_with_ev h1 hz)
       case SetUnion a b =>
         feqv_pre
         rl_step (rl_set fih_sub) with s1 h1
         rl_step (rl_set fih_sub) with s2 h2
-        rl_step (Or.inr (set_insert_all_rr hR _ _ _ _ (set_elems_ev h1) (set_elems_ev h2)))
-          with zs hz
-        exact Or.inr (set_with_ev h1 hz)
+        rw [set_op_ev h1, set_op_ev h2]
+        split
+        · exact Or.inr (ev_setop (set_base_ev h1) h1 h2)
+        · rl_step (Or.inr (set_insert_all_rr hR _ _ _ _ (set_elems_ev h1) (set_elems_ev h2)))
+            with zs hz
+          exact Or.inr (set_with_ev h1 hz)
       case FiniteBag es base =>
         feqv_pre
         rl_step (rl_bag_entries hR _ _ _ _ fih_pairs (by assumption)
@@ -920,9 +936,11 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
         ftruth_pre
         rl_step' (ih l (by omega) _ _ _ _ _ h.1) with a a' ha
         rl_step' (ih r (by omega) _ _ _ _ _ h.2) with b b' hb
-        by_cases hd : O.Det (.ext_equal P a b) (O.ext_equal P a b)
-        · obtain ⟨hd', he⟩ := hX.ext_equal a a' b b' ha hb hd
-          rw [dif_pos hd, dif_pos hd', he]
+        by_cases hd : O.Det (.ext_equal P a b) (O.ext_equal P a b) ∧ set_op a = false ∧
+            set_op b = false
+        · obtain ⟨hd', he⟩ := hX.ext_equal a a' b b' ha hb hd.1
+          rw [dif_pos hd, dif_pos ⟨hd', by rw [← set_op_ev ha]; exact hd.2.1,
+            by rw [← set_op_ev hb]; exact hd.2.2⟩, he]
           exact Or.inr rfl
         · rw [dif_neg hd]
           exact Or.inl rfl

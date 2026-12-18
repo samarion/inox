@@ -423,10 +423,12 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       refine .inl ⟨gb σ tenv t2 w2, hg, fun qa => ?_⟩
       have e1 : ∀ vs, gb σ tenv t2 w2 (.all_have_type P (.Env tenv w) vs u) =
           .all_have_type P (.Env t2 w2) vs (tsubst σ u) := by bmove
+      have e2 : ∀ vs, gb σ tenv t2 w2 (.all_have_type P (.Env tenv w) vs (.SetType u)) =
+          .all_have_type P (.Env t2 w2) vs (.SetType (tsubst σ u)) := by bmove
       simp only [tsubst, tyClosed] at hc
       simp only [tsubst]
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith,
-        Function.comp, e1, env_types]
+        Function.comp, e1, e2, env_types]
       all_goals (try simp only [resolve_ers hO hE hc, resolve_closed hO t2 hc])
     | BagType u =>
       refine .inl ⟨gb σ tenv t2 w2, hg, fun qa => ?_⟩
@@ -510,7 +512,9 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       refine .inl ⟨gb σ tenv t2 w2, hg, fun qa => ?_⟩
       have e1 : ∀ vs, gb σ tenv t2 w2 (.all_have_shape P (.Env tenv w) vs u) =
           .all_have_shape P (.Env t2 w2) vs (tsubst σ u) := by bmove
-      simp only [tsubst, Oracle.rhsWith, Function.comp, e1]
+      have e2 : ∀ vs, gb σ tenv t2 w2 (.all_have_shape P (.Env tenv w) vs (.SetType u)) =
+          .all_have_shape P (.Env t2 w2) vs (.SetType (tsubst σ u)) := by bmove
+      simp only [tsubst, Oracle.rhsWith, Function.comp, e1, e2]
     | BagType u =>
       refine .inl ⟨gb σ tenv t2 w2, hg, fun qa => ?_⟩
       have e1 : ∀ xs, gb σ tenv t2 w2 (.bag_has_shape P (.Env tenv w) xs u) =
@@ -939,15 +943,31 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       simp only [tsubst, Oracle.rhsWith, Function.comp, e1]
     | SetType u =>
       refine .inl fun qa => ⟨hinv (fun vs => .all_have_type P (.Env t2 w2) vs (tsubst σ u))
-        (fun vs => .all_have_type P (.Env tenv w) vs u) id, hinv_rel (by rrel) hid, ?_⟩
+        (fun vs => .all_have_type P (.Env tenv w) vs u)
+        (hinv (fun vs => .all_have_type P (.Env t2 w2) vs (.SetType (tsubst σ u)))
+          (fun vs => .all_have_type P (.Env tenv w) vs (.SetType u)) id),
+        hinv_rel (by rrel) (hinv_rel (by rrel) hid), ?_⟩
       have e1 : ∀ vs, hinv (fun vs => .all_have_type P (.Env t2 w2) vs (tsubst σ u))
-          (fun vs => .all_have_type P (.Env tenv w) vs u) id
+          (fun vs => .all_have_type P (.Env tenv w) vs u)
+          (hinv (fun vs => .all_have_type P (.Env t2 w2) vs (.SetType (tsubst σ u)))
+            (fun vs => .all_have_type P (.Env tenv w) vs (.SetType u)) id)
           (.all_have_type P (.Env t2 w2) vs (tsubst σ u)) = .all_have_type P (.Env tenv w) vs u :=
-        hinv_of (by finj) id
+        hinv_of (by finj) _
+      have e2 : ∀ vs, hinv (fun vs => .all_have_type P (.Env t2 w2) vs (tsubst σ u))
+          (fun vs => .all_have_type P (.Env tenv w) vs u)
+          (hinv (fun vs => .all_have_type P (.Env t2 w2) vs (.SetType (tsubst σ u)))
+            (fun vs => .all_have_type P (.Env tenv w) vs (.SetType u)) id)
+          (.all_have_type P (.Env t2 w2) vs (.SetType (tsubst σ u))) =
+            .all_have_type P (.Env tenv w) vs (.SetType u) := by
+        intro vs
+        rw [hinv_ne (fun x e => by
+          simp only [Question.all_have_type.injEq] at e
+          have := congrArg sizeOf e.2.2.2; simp at this)]
+        exact hinv_of (by finj) id vs
       simp only [tsubst, tyClosed] at hc
       simp only [tsubst]
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith,
-        Function.comp, e1, env_types]
+        Function.comp, e1, e2, env_types]
       all_goals (try simp only [resolve_ers hO hE hc, resolve_closed hO t2 hc])
     | BagType u =>
       refine .inl fun qa => ⟨hinv (fun xs => .bag_has_type P (.Env t2 w2) xs (tsubst σ u))
@@ -1064,13 +1084,28 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       simp only [tsubst, Oracle.rhsWith, Function.comp, e1]
     | SetType u =>
       refine .inl fun qa => ⟨hinv (fun vs => .all_have_shape P (.Env t2 w2) vs (tsubst σ u))
-        (fun vs => .all_have_shape P (.Env tenv w) vs u) id, hinv_rel (by rrel) hid, ?_⟩
+        (fun vs => .all_have_shape P (.Env tenv w) vs u)
+        (hinv (fun vs => .all_have_shape P (.Env t2 w2) vs (.SetType (tsubst σ u)))
+          (fun vs => .all_have_shape P (.Env tenv w) vs (.SetType u)) id),
+        hinv_rel (by rrel) (hinv_rel (by rrel) hid), ?_⟩
       have e1 : ∀ vs, hinv (fun vs => .all_have_shape P (.Env t2 w2) vs (tsubst σ u))
-          (fun vs => .all_have_shape P (.Env tenv w) vs u) id
-          (.all_have_shape P (.Env t2 w2) vs (tsubst σ u)) =
-          .all_have_shape P (.Env tenv w) vs u :=
-        hinv_of (by finj) id
-      simp only [tsubst, Oracle.rhsWith, Function.comp, e1]
+          (fun vs => .all_have_shape P (.Env tenv w) vs u)
+          (hinv (fun vs => .all_have_shape P (.Env t2 w2) vs (.SetType (tsubst σ u)))
+            (fun vs => .all_have_shape P (.Env tenv w) vs (.SetType u)) id)
+          (.all_have_shape P (.Env t2 w2) vs (tsubst σ u)) = .all_have_shape P (.Env tenv w) vs u :=
+        hinv_of (by finj) _
+      have e2 : ∀ vs, hinv (fun vs => .all_have_shape P (.Env t2 w2) vs (tsubst σ u))
+          (fun vs => .all_have_shape P (.Env tenv w) vs u)
+          (hinv (fun vs => .all_have_shape P (.Env t2 w2) vs (.SetType (tsubst σ u)))
+            (fun vs => .all_have_shape P (.Env tenv w) vs (.SetType u)) id)
+          (.all_have_shape P (.Env t2 w2) vs (.SetType (tsubst σ u))) =
+            .all_have_shape P (.Env tenv w) vs (.SetType u) := by
+        intro vs
+        rw [hinv_ne (fun x e => by
+          simp only [Question.all_have_shape.injEq] at e
+          have := congrArg sizeOf e.2.2.2; simp at this)]
+        exact hinv_of (by finj) id vs
+      simp only [tsubst, Oracle.rhsWith, Function.comp, e1, e2]
     | BagType u =>
       refine .inl fun qa => ⟨hinv (fun xs => .bag_has_shape P (.Env t2 w2) xs (tsubst σ u))
         (fun xs => .bag_has_shape P (.Env tenv w) xs u) id, hinv_rel (by rrel) hid, ?_⟩

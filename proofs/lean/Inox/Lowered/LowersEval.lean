@@ -1945,21 +1945,22 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     simp only [fevalA] at hv
     split at hv
     · next sv hsv =>
-      split at hv
-      · next va ha =>
-        split at hv
-        · next ys hys =>
-          cases hv
-          obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
-          simp only [feval_setA] at hsv
-          split at hsv
-          · next w hw =>
-            split at hsv
-            · next A xs =>
-              cases hsv
-              obtain ⟨hsw, w', rs, Ne2, Ue2, e2⟩ := iht Bf env env' hΓ hTy fuel hfn _ hw
-              cases w' <;> simp only [VK] at rs
-              next A' xs' =>
+      simp only [feval_setA] at hsv
+      split at hsv
+      · next w hw =>
+        obtain ⟨hsw, w', rs, Ne2, Ue2, e2⟩ := iht Bf env env' hΓ hTy fuel hfn _ hw
+        split at hsv
+        · next A xs =>
+          cases hsv
+          cases w' <;> simp only [VK] at rs
+          next A' xs' =>
+          simp only [set_op, Bool.false_eq_true, ↓reduceDIte, dite_false] at hv
+          split at hv
+          · next va ha =>
+            split at hv
+            · next ys hys =>
+              cases hv
+              obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
               simp only [set_elems] at hys
               obtain ⟨ys', hys', hy⟩ :=
                 set_insert_pw (Ps := Ps) (P := P) hO (hQ hok) (hNC hok) (lk_vh hka ra)
@@ -1969,11 +1970,13 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                 (max Bf (max Ne1 Ne2)),
                 fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
               simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hys',
+                set_op, Bool.false_eq_true, ↓reduceDIte, dite_false,
                 set_with, Inox.Bridge.set_insert_fuel hO hC.noEq f fuel]
-            · cases hsv
-          all_goals cases hsv
-        all_goals cases hv
-      all_goals cases hv
+            all_goals cases hv
+          all_goals cases hv
+        · cases hsw
+        · cases hsv
+      all_goals cases hsv
     all_goals cases hv
   | @setUnion _ a a' b b' e hok _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
@@ -1985,27 +1988,27 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     · next sa hsa =>
       split at hv
       · next sb hsb =>
-        split at hv
-        · next zs hzs =>
-          cases hv
-          simp only [feval_setA] at hsa hsb
+        simp only [feval_setA] at hsa hsb
+        split at hsa
+        · next wa hwa =>
+          obtain ⟨hsa', wa', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ hwa
           split at hsa
-          · next wa hwa =>
-            split at hsa
-            · next A xs =>
-              cases hsa
+          · next A xs =>
+            cases hsa
+            split at hsb
+            · next wb hwb =>
+              obtain ⟨hsb', wb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ hwb
               split at hsb
-              · next wb hwb =>
-                split at hsb
-                · next B ys =>
-                  cases hsb
-                  obtain ⟨hsa', wa', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ hwa
-                  obtain ⟨hsb', wb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ hwb
-                  cases wa' <;> simp only [VK] at ra
-                  next A' xs' =>
-                  cases wb' <;> simp only [VK] at rb
-                  next B' ys' =>
-                  simp only [set_elems] at hzs
+              · next B ys =>
+                cases hsb
+                cases wa' <;> simp only [VK] at ra
+                next A' xs' =>
+                cases wb' <;> simp only [VK] at rb
+                next B' ys' =>
+                simp only [set_op, set_elems, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false] at hv
+                split at hv
+                · next zs hzs =>
+                  cases hv
                   obtain ⟨zs', hzs', hz⟩ :=
                     set_insert_all_pw (Ps := Ps) (P := P) hO (hQ hok) (hNC hok) (set_vh hsb' rb)
                       (set_vh hsa' ra) hzs
@@ -2013,13 +2016,16 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                   refine ⟨.set (vh_has hz), .SetV A' zs', by simp only [VK]; exact vh_ves hz,
                     (max Bf (max Ne1 Ne2)),
                     fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
-                  simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hzs',
+                  simp only [fevalA, feval_setA, set_op, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false,
+                    e1 f (by omega), e2 f (by omega), set_elems, hzs',
                     set_with, Inox.Bridge.set_insert_all_fuel hO hC.noEq f fuel]
-                · cases hsb
-              all_goals cases hsb
-            · cases hsa
-          all_goals cases hsa
-        all_goals cases hv
+                all_goals cases hv
+              · cases hsb'
+              · cases hsb
+            all_goals cases hsb
+          · cases hsa'
+          · cases hsa
+        all_goals cases hsa
       all_goals cases hv
     all_goals cases hv
   | @setInter _ a a' b b' e hok _ _ iha ihb =>
@@ -2032,27 +2038,29 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     · next sa hsa =>
       split at hv
       · next sb hsb =>
-        split at hv
-        · next zs hzs =>
-          cases hv
-          simp only [feval_setA] at hsa hsb
+        simp only [feval_setA] at hsa hsb
+        split at hsa
+        · next wa hwa =>
+          obtain ⟨hsa', wa', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ hwa
           split at hsa
-          · next wa hwa =>
-            split at hsa
-            · next A xs =>
-              cases hsa
+          · next A xs =>
+            cases hsa
+            split at hsb
+            · next wb hwb =>
+              obtain ⟨hsb', wb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ hwb
               split at hsb
-              · next wb hwb =>
-                split at hsb
-                · next B ys =>
-                  cases hsb
-                  obtain ⟨hsa', wa', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ hwa
-                  obtain ⟨hsb', wb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ hwb
-                  cases wa' <;> simp only [VK] at ra
-                  next A' xs' =>
-                  cases wb' <;> simp only [VK] at rb
-                  next B' ys' =>
-                  simp only [set_elems] at hzs
+              · next B ys =>
+                cases hsb
+                cases wa' <;> simp only [VK] at ra
+                next A' xs' =>
+                cases wb' <;> simp only [VK] at rb
+                next B' ys' =>
+                obtain ⟨hca, hca'⟩ := pw_no_closure (hNC hok) (set_vh hsa' ra)
+                obtain ⟨hcb, hcb'⟩ := pw_no_closure (hNC hok) (set_vh hsb' rb)
+                simp only [set_op, set_elems, hca, hcb, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false] at hv
+                split at hv
+                · next zs hzs =>
+                  cases hv
                   obtain ⟨zs', hzs', hz⟩ :=
                     set_filter_pw (Ps := Ps) (P := P) hO (hQ hok) (set_vh hsa' ra)
                       (set_vh hsb' rb) hzs
@@ -2060,13 +2068,16 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                   refine ⟨.set (vh_has hz), .SetV A' zs', by simp only [VK]; exact vh_ves hz,
                     (max Bf (max Ne1 Ne2)),
                     fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
-                  simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hzs',
+                  simp only [fevalA, feval_setA, set_op, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false, hca', hcb',
+                    e1 f (by omega), e2 f (by omega), set_elems, hzs',
                     set_with, Inox.Bridge.set_filter_fuel hO hC.noEq f fuel]
-                · cases hsb
-              all_goals cases hsb
-            · cases hsa
-          all_goals cases hsa
-        all_goals cases hv
+                all_goals cases hv
+              · cases hsb'
+              · cases hsb
+            all_goals cases hsb
+          · cases hsa'
+          · cases hsa
+        all_goals cases hsa
       all_goals cases hv
     all_goals cases hv
   | @setDiff _ a a' b b' e hok _ _ iha ihb =>
@@ -2079,27 +2090,29 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     · next sa hsa =>
       split at hv
       · next sb hsb =>
-        split at hv
-        · next zs hzs =>
-          cases hv
-          simp only [feval_setA] at hsa hsb
+        simp only [feval_setA] at hsa hsb
+        split at hsa
+        · next wa hwa =>
+          obtain ⟨hsa', wa', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ hwa
           split at hsa
-          · next wa hwa =>
-            split at hsa
-            · next A xs =>
-              cases hsa
+          · next A xs =>
+            cases hsa
+            split at hsb
+            · next wb hwb =>
+              obtain ⟨hsb', wb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ hwb
               split at hsb
-              · next wb hwb =>
-                split at hsb
-                · next B ys =>
-                  cases hsb
-                  obtain ⟨hsa', wa', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ hwa
-                  obtain ⟨hsb', wb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ hwb
-                  cases wa' <;> simp only [VK] at ra
-                  next A' xs' =>
-                  cases wb' <;> simp only [VK] at rb
-                  next B' ys' =>
-                  simp only [set_elems] at hzs
+              · next B ys =>
+                cases hsb
+                cases wa' <;> simp only [VK] at ra
+                next A' xs' =>
+                cases wb' <;> simp only [VK] at rb
+                next B' ys' =>
+                obtain ⟨hca, hca'⟩ := pw_no_closure (hNC hok) (set_vh hsa' ra)
+                obtain ⟨hcb, hcb'⟩ := pw_no_closure (hNC hok) (set_vh hsb' rb)
+                simp only [set_op, set_elems, hca, hcb, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false] at hv
+                split at hv
+                · next zs hzs =>
+                  cases hv
                   obtain ⟨zs', hzs', hz⟩ :=
                     set_filter_pw (Ps := Ps) (P := P) hO (hQ hok) (set_vh hsa' ra)
                       (set_vh hsb' rb) hzs
@@ -2107,13 +2120,16 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                   refine ⟨.set (vh_has hz), .SetV A' zs', by simp only [VK]; exact vh_ves hz,
                     (max Bf (max Ne1 Ne2)),
                     fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
-                  simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hzs',
+                  simp only [fevalA, feval_setA, set_op, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false, hca', hcb',
+                    e1 f (by omega), e2 f (by omega), set_elems, hzs',
                     set_with, Inox.Bridge.set_filter_fuel hO hC.noEq f fuel]
-                · cases hsb
-              all_goals cases hsb
-            · cases hsa
-          all_goals cases hsa
-        all_goals cases hv
+                all_goals cases hv
+              · cases hsb'
+              · cases hsb
+            all_goals cases hsb
+          · cases hsa'
+          · cases hsa
+        all_goals cases hsa
       all_goals cases hv
     all_goals cases hv
   | @finiteSet _ es es' T T' e hok _ ih =>
@@ -2147,33 +2163,30 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     · next va ha =>
       split at hv
       · next sv hsv =>
-        split at hv
-        · next r hr =>
-          cases hv
-          obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
-          simp only [feval_setA] at hsv
+        obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        simp only [feval_setA] at hsv
+        split at hsv
+        · next w hw =>
+          obtain ⟨hsw, w', rs, Ne2, Ue2, e2⟩ := iht Bf env env' hΓ hTy fuel hfn _ hw
           split at hsv
-          · next w hw =>
-            split at hsv
-            · next A xs =>
-              cases hsv
-              obtain ⟨hsw, w', rs, Ne2, Ue2, e2⟩ := iht Bf env env' hΓ hTy fuel hfn _ hw
-              cases w' <;> simp only [VK] at rs
-              next A' xs' =>
+          · next A xs =>
+            cases hsv
+            cases w' <;> simp only [VK] at rs
+            next A' xs' =>
+            simp only [set_elems, set_op, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false] at hv
+            split at hv
+            · next r hr =>
+              cases hv
               have hc := set_contains_pw (fuel := fuel) (Ps := Ps) hO (hQ hok) (lk_vh hka ra) (set_vh hsw rs)
-              simp only [set_elems] at hr
               refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
                   fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
-              simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, ← hc, hr, Inox.Bridge.set_contains_fuel hO hC.noEq f fuel]
-            · cases hsv
+              simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, ← hc, hr, set_op, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false, Inox.Bridge.set_contains_fuel hO hC.noEq f fuel]
+            all_goals cases hv
+          · cases hsw
           · cases hsv
-          · cases hsv
-        · cases hv
-        · cases hv
-      · cases hv
-      · cases hv
-    · cases hv
-    · cases hv
+        all_goals cases hsv
+      all_goals cases hv
+    all_goals cases hv
   | @memberM _ a a' t t' e hok _ _ iha iht =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
@@ -2184,35 +2197,32 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     · next va ha =>
       split at hv
       · next sv hsv =>
-        split at hv
-        · next r hr =>
-          cases hv
-          obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
-          simp only [feval_setA] at hsv
+        obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        simp only [feval_setA] at hsv
+        split at hsv
+        · next w hw =>
+          obtain ⟨hsw, w', rs, Ne2, Ue2, e2⟩ := iht Bf env env' hΓ hTy fuel hfn _ hw
           split at hsv
-          · next w hw =>
-            split at hsv
-            · next A xs =>
-              cases hsv
-              obtain ⟨hsw, w', rs, Ne2, Ue2, e2⟩ := iht Bf env env' hΓ hTy fuel hfn _ hw
-              cases w' <;> simp only [VK] at rs
-              next A' xs' =>
-              cases hsw with
-              | mset hxs =>
+          · next A xs =>
+            cases hsv
+            cases w' <;> simp only [VK] at rs
+            next A' xs' =>
+            cases hsw with
+            | mset hxs =>
+            simp only [set_elems, set_op, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false] at hv
+            split at hv
+            · next r hr =>
+              cases hv
               have hc := set_contains_pm (fuel := fuel) (Ps := Ps) hO (hQ hok) (lk_vh hka ra) (pm_vh hxs rs)
-              simp only [set_elems] at hr
               refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
                   fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
-              simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, ← hc, hr, Inox.Bridge.set_contains_fuel hO hC.noEq f fuel]
-            · cases hsv
+              simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, ← hc, hr, set_op, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false, Inox.Bridge.set_contains_fuel hO hC.noEq f fuel]
+            all_goals cases hv
+          · cases hsw
           · cases hsv
-          · cases hsv
-        · cases hv
-        · cases hv
-      · cases hv
-      · cases hv
-    · cases hv
-    · cases hv
+        all_goals cases hsv
+      all_goals cases hv
+    all_goals cases hv
   | @subsetM _ a a' b b' e hok _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
@@ -2223,40 +2233,42 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     · next sa hsa =>
       split at hv
       · next sb hsb =>
-        split at hv
-        · next r hr =>
-          cases hv
-          simp only [feval_setA] at hsa hsb
+        simp only [feval_setA] at hsa hsb
+        split at hsa
+        · next wa hwa =>
+          obtain ⟨hsa', wa', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ hwa
           split at hsa
-          · next wa hwa =>
-            split at hsa
-            · next A xs =>
-              cases hsa
+          · next A xs =>
+            cases hsa
+            split at hsb
+            · next wb hwb =>
+              obtain ⟨hsb', wb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ hwb
               split at hsb
-              · next wb hwb =>
-                split at hsb
-                · next B ys =>
-                  cases hsb
-                  obtain ⟨hsa', wa', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ hwa
-                  obtain ⟨hsb', wb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ hwb
-                  cases wa' <;> simp only [VK] at ra
-                  next A' xs' =>
-                  cases wb' <;> simp only [VK] at rb
-                  next B' ys' =>
-                  cases hsa' with
-                  | mset hxa =>
-                  cases hsb' with
-                  | mset hxb =>
-                  simp only [set_elems] at hr
+              · next B ys =>
+                cases hsb
+                cases wa' <;> simp only [VK] at ra
+                next A' xs' =>
+                cases wb' <;> simp only [VK] at rb
+                next B' ys' =>
+                cases hsa' with
+                | mset hxa =>
+                cases hsb' with
+                | mset hxb =>
+                simp only [set_elems, set_op, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false] at hv
+                split at hv
+                · next r hr =>
+                  cases hv
                   rw [subset_pm hO (hQ hok) (pm_vh hxa ra) (pm_vh hxb rb)] at hr
                   refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
                     fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
-                  simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hr, Inox.Bridge.subset_fuel hO hC.noEq f fuel]
-                · cases hsb
-              all_goals cases hsb
-            · cases hsa
-          all_goals cases hsa
-        all_goals cases hv
+                  simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hr, set_op, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false, Inox.Bridge.subset_fuel hO hC.noEq f fuel]
+                all_goals cases hv
+              · cases hsb'
+              · cases hsb
+            all_goals cases hsb
+          · cases hsa'
+          · cases hsa
+        all_goals cases hsa
       all_goals cases hv
     all_goals cases hv
   | @eqSetM _ a a' b b' e hok _ _ iha ihb =>
@@ -2333,23 +2345,24 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     simp only [fevalA] at hv
     split at hv
     · next sv hsv =>
-      split at hv
-      · next va ha =>
-        split at hv
-        · next ys hys =>
-          cases hv
-          obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
-          simp only [feval_setA] at hsv
-          split at hsv
-          · next w hw =>
-            split at hsv
-            · next A xs =>
-              cases hsv
-              obtain ⟨hsw, w', rs, Ne2, Ue2, e2⟩ := iht Bf env env' hΓ hTy fuel hfn _ hw
-              cases w' <;> simp only [VK] at rs
-              next A' xs' =>
-              cases hsw with
-              | mset hxs =>
+      simp only [feval_setA] at hsv
+      split at hsv
+      · next w hw =>
+        obtain ⟨hsw, w', rs, Ne2, Ue2, e2⟩ := iht Bf env env' hΓ hTy fuel hfn _ hw
+        split at hsv
+        · next A xs =>
+          cases hsv
+          cases w' <;> simp only [VK] at rs
+          next A' xs' =>
+          cases hsw with
+          | mset hxs =>
+          simp only [set_op, Bool.false_eq_true, ↓reduceDIte, dite_false] at hv
+          split at hv
+          · next va ha =>
+            split at hv
+            · next ys hys =>
+              cases hv
+              obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
               simp only [set_elems] at hys
               obtain ⟨ys', hys', hy⟩ :=
                 set_insert_pm (Ps := Ps) (P := P) hO (hQ hok) (hNC hok) (lk_vh hka ra)
@@ -2360,11 +2373,13 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                 (max Bf (max Ne1 Ne2)),
                 fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
               simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hys',
+                set_op, Bool.false_eq_true, ↓reduceDIte, dite_false,
                 set_with, Inox.Bridge.set_insert_fuel hO hC.noEq f fuel]
-            · cases hsv
-          all_goals cases hsv
-        all_goals cases hv
-      all_goals cases hv
+            all_goals cases hv
+          all_goals cases hv
+        · cases hsw
+        · cases hsv
+      all_goals cases hsv
     all_goals cases hv
   | @setUnionM _ a a' b b' e hok _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
@@ -2378,31 +2393,31 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     · next sa hsa =>
       split at hv
       · next sb hsb =>
-        split at hv
-        · next zs hzs =>
-          cases hv
-          simp only [feval_setA] at hsa hsb
+        simp only [feval_setA] at hsa hsb
+        split at hsa
+        · next wa hwa =>
+          obtain ⟨hsa', wa', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ hwa
           split at hsa
-          · next wa hwa =>
-            split at hsa
-            · next A xs =>
-              cases hsa
+          · next A xs =>
+            cases hsa
+            split at hsb
+            · next wb hwb =>
+              obtain ⟨hsb', wb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ hwb
               split at hsb
-              · next wb hwb =>
-                split at hsb
-                · next B ys =>
-                  cases hsb
-                  obtain ⟨hsa', wa', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ hwa
-                  obtain ⟨hsb', wb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ hwb
-                  cases wa' <;> simp only [VK] at ra
-                  next A' xs' =>
-                  cases wb' <;> simp only [VK] at rb
-                  next B' ys' =>
-                  cases hsa' with
-                  | mset hxa =>
-                  cases hsb' with
-                  | mset hxb =>
-                  simp only [set_elems] at hzs
+              · next B ys =>
+                cases hsb
+                cases wa' <;> simp only [VK] at ra
+                next A' xs' =>
+                cases wb' <;> simp only [VK] at rb
+                next B' ys' =>
+                cases hsa' with
+                | mset hxa =>
+                cases hsb' with
+                | mset hxb =>
+                simp only [set_op, set_elems, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false] at hv
+                split at hv
+                · next zs hzs =>
+                  cases hv
                   obtain ⟨zs', hzs', hz⟩ :=
                     set_insert_all_pm (Ps := Ps) (P := P) hO (hQ hok) hcl
                       (fun x hx => (List.mem_append.mp hx).elim (hxa x) (hxb x)) (pm_vh hxa ra)
@@ -2412,13 +2427,16 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                       simp only [VK, MS]; exact pm_mono (fun _ _ h => h.2) hz,
                     (max Bf (max Ne1 Ne2)),
                     fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
-                  simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hzs',
+                  simp only [fevalA, feval_setA, set_op, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false,
+                    e1 f (by omega), e2 f (by omega), set_elems, hzs',
                     set_with, Inox.Bridge.set_insert_all_fuel hO hC.noEq f fuel]
-                · cases hsb
-              all_goals cases hsb
-            · cases hsa
-          all_goals cases hsa
-        all_goals cases hv
+                all_goals cases hv
+              · cases hsb'
+              · cases hsb
+            all_goals cases hsb
+          · cases hsa'
+          · cases hsa
+        all_goals cases hsa
       all_goals cases hv
     all_goals cases hv
   | @setInterM _ a a' b b' e hok _ _ iha ihb =>
@@ -2433,31 +2451,33 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     · next sa hsa =>
       split at hv
       · next sb hsb =>
-        split at hv
-        · next zs hzs =>
-          cases hv
-          simp only [feval_setA] at hsa hsb
+        simp only [feval_setA] at hsa hsb
+        split at hsa
+        · next wa hwa =>
+          obtain ⟨hsa', wa', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ hwa
           split at hsa
-          · next wa hwa =>
-            split at hsa
-            · next A xs =>
-              cases hsa
+          · next A xs =>
+            cases hsa
+            split at hsb
+            · next wb hwb =>
+              obtain ⟨hsb', wb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ hwb
               split at hsb
-              · next wb hwb =>
-                split at hsb
-                · next B ys =>
-                  cases hsb
-                  obtain ⟨hsa', wa', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ hwa
-                  obtain ⟨hsb', wb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ hwb
-                  cases wa' <;> simp only [VK] at ra
-                  next A' xs' =>
-                  cases wb' <;> simp only [VK] at rb
-                  next B' ys' =>
-                  cases hsa' with
-                  | mset hxa =>
-                  cases hsb' with
-                  | mset hxb =>
-                  simp only [set_elems] at hzs
+              · next B ys =>
+                cases hsb
+                cases wa' <;> simp only [VK] at ra
+                next A' xs' =>
+                cases wb' <;> simp only [VK] at rb
+                next B' ys' =>
+                cases hsa' with
+                | mset hxa =>
+                cases hsb' with
+                | mset hxb =>
+                obtain ⟨hca, hca'⟩ := pm_no_closure (hNC hok) (pm_vh hxa ra)
+                obtain ⟨hcb, hcb'⟩ := pm_no_closure (hNC hok) (pm_vh hxb rb)
+                simp only [set_op, set_elems, hca, hcb, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false] at hv
+                split at hv
+                · next zs hzs =>
+                  cases hv
                   obtain ⟨zs', hzs', hz⟩ :=
                     set_filter_pm (Ps := Ps) (P := P) hO (hQ hok) (pm_vh hxa ra) (pm_vh hxb rb) hzs
                   simp only [set_with]
@@ -2465,13 +2485,16 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                       simp only [VK, MS]; exact pm_mono (fun _ _ h => h.2) hz,
                     (max Bf (max Ne1 Ne2)),
                     fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
-                  simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hzs',
+                  simp only [fevalA, feval_setA, set_op, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false, hca', hcb',
+                    e1 f (by omega), e2 f (by omega), set_elems, hzs',
                     set_with, Inox.Bridge.set_filter_fuel hO hC.noEq f fuel]
-                · cases hsb
-              all_goals cases hsb
-            · cases hsa
-          all_goals cases hsa
-        all_goals cases hv
+                all_goals cases hv
+              · cases hsb'
+              · cases hsb
+            all_goals cases hsb
+          · cases hsa'
+          · cases hsa
+        all_goals cases hsa
       all_goals cases hv
     all_goals cases hv
   | @setDiffM _ a a' b b' e hok _ _ iha ihb =>
@@ -2486,31 +2509,33 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     · next sa hsa =>
       split at hv
       · next sb hsb =>
-        split at hv
-        · next zs hzs =>
-          cases hv
-          simp only [feval_setA] at hsa hsb
+        simp only [feval_setA] at hsa hsb
+        split at hsa
+        · next wa hwa =>
+          obtain ⟨hsa', wa', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ hwa
           split at hsa
-          · next wa hwa =>
-            split at hsa
-            · next A xs =>
-              cases hsa
+          · next A xs =>
+            cases hsa
+            split at hsb
+            · next wb hwb =>
+              obtain ⟨hsb', wb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ hwb
               split at hsb
-              · next wb hwb =>
-                split at hsb
-                · next B ys =>
-                  cases hsb
-                  obtain ⟨hsa', wa', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ hwa
-                  obtain ⟨hsb', wb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ hwb
-                  cases wa' <;> simp only [VK] at ra
-                  next A' xs' =>
-                  cases wb' <;> simp only [VK] at rb
-                  next B' ys' =>
-                  cases hsa' with
-                  | mset hxa =>
-                  cases hsb' with
-                  | mset hxb =>
-                  simp only [set_elems] at hzs
+              · next B ys =>
+                cases hsb
+                cases wa' <;> simp only [VK] at ra
+                next A' xs' =>
+                cases wb' <;> simp only [VK] at rb
+                next B' ys' =>
+                cases hsa' with
+                | mset hxa =>
+                cases hsb' with
+                | mset hxb =>
+                obtain ⟨hca, hca'⟩ := pm_no_closure (hNC hok) (pm_vh hxa ra)
+                obtain ⟨hcb, hcb'⟩ := pm_no_closure (hNC hok) (pm_vh hxb rb)
+                simp only [set_op, set_elems, hca, hcb, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false] at hv
+                split at hv
+                · next zs hzs =>
+                  cases hv
                   obtain ⟨zs', hzs', hz⟩ :=
                     set_filter_pm (Ps := Ps) (P := P) hO (hQ hok) (pm_vh hxa ra) (pm_vh hxb rb) hzs
                   simp only [set_with]
@@ -2518,13 +2543,16 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                       simp only [VK, MS]; exact pm_mono (fun _ _ h => h.2) hz,
                     (max Bf (max Ne1 Ne2)),
                     fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
-                  simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hzs',
+                  simp only [fevalA, feval_setA, set_op, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false, hca', hcb',
+                    e1 f (by omega), e2 f (by omega), set_elems, hzs',
                     set_with, Inox.Bridge.set_filter_fuel hO hC.noEq f fuel]
-                · cases hsb
-              all_goals cases hsb
-            · cases hsa
-          all_goals cases hsa
-        all_goals cases hv
+                all_goals cases hv
+              · cases hsb'
+              · cases hsb
+            all_goals cases hsb
+          · cases hsa'
+          · cases hsa
+        all_goals cases hsa
       all_goals cases hv
     all_goals cases hv
   | @addEmpty _ a a' T T' e hok _ iha =>
@@ -2534,14 +2562,15 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     simp only [fevalA] at hv
     split at hv
     · next sv hsv =>
+      simp only [feval_setA, fevalA, feval_listA, set_insert_all] at hsv
+      cases hsv
+      simp only [set_op, Bool.false_eq_true, ↓reduceDIte, dite_false] at hv
       split at hv
       · next va ha =>
         split at hv
         · next ys hys =>
           cases hv
           obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
-          simp only [feval_setA, fevalA, feval_listA, set_insert_all] at hsv
-          cases hsv
           simp only [set_elems] at hys
           obtain ⟨ys', hys', hy⟩ :=
             set_insert_pw (Ps := Ps) (P := P) (xs := []) (xs' := []) hO (hQ hok) (hNC hok)
@@ -2550,7 +2579,8 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
           simp only [set_with]
           refine ⟨.set (vh_has hy), .SetV (O.resolve (env_types env') T') ys',
             by simp only [VK]; exact vh_ves hy, Ne1, Ue1, fun f hf => ?_⟩
-          simp only [fevalA, feval_listA, e1 f hf, set_insert_all, hys', Inox.Bridge.set_insert_fuel hO hC.noEq f fuel]
+          simp only [fevalA, feval_listA, e1 f hf, set_insert_all, hys', set_op, set_elems,
+            Bool.false_eq_true, ↓reduceDIte, dite_false, Inox.Bridge.set_insert_fuel hO hC.noEq f fuel]
         all_goals cases hv
       all_goals cases hv
     all_goals cases hv
@@ -2703,6 +2733,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                       exact hMerge.1 g kk hg w _ _ _ _ hkk hwk ⟨_, _, A', xs0, xs0', rfl, ru⟩
                         ⟨_, _, A1', B1', xs, xs', d1, d1', rfl, r11, r12⟩
                         ⟨_, _, kt', vt', ys, ys', d2, d2', rfl, r21, r22⟩ fuel hm f (by omega) _ _
+                    · exact absurd (iht Bf env env' hΓ hTy fuel hfn _ hu).1 (fun h => by cases h)
                     · cases hks
                   · cases hks
                   · cases hks

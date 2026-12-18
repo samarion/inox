@@ -685,48 +685,66 @@ theorem eval_bnd_SetAdd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int)
     eval O P guarded fuel env (Expr.SetAdd set elem) =
     (bnd (eval_set O P guarded fuel env set) (fun s =>
       (bnd (eval O P guarded fuel env elem) (fun v =>
-        (bnd (set_insert O P fuel (set_elems s) v) (fun ys =>
-          (Result.Ok (set_with s ys)))))))) := by
+        (if _h : (set_op s) = true then
+          (Result.Ok (Value.SetOpV (set_base s) BagOp.UnionOp s (Value.SetV (set_base s) (List.cons v List.nil))))
+        else
+          (bnd (set_insert O P fuel (set_elems s) v) (fun ys =>
+            (Result.Ok (set_with s ys))))))))) := by
   rw [eval]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem eval_bnd_ElementOfSet (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (elem) (set) :
     eval O P guarded fuel env (Expr.ElementOfSet elem set) =
     (bnd (eval O P guarded fuel env elem) (fun v =>
       (bnd (eval_set O P guarded fuel env set) (fun s =>
-        (bnd (O.set_contains P fuel (set_elems s) v) (fun in_ =>
-          (Result.Ok (Value.BoolV in_)))))))) := by
+        (if _h : (set_op s) = true then
+          Result.Stuck
+        else
+          (bnd (O.set_contains P fuel (set_elems s) v) (fun in_ =>
+            (Result.Ok (Value.BoolV in_))))))))) := by
   rw [eval]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem eval_bnd_SubsetOf (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (lhs) (rhs) :
     eval O P guarded fuel env (Expr.SubsetOf lhs rhs) =
     (bnd (eval_set O P guarded fuel env lhs) (fun s =>
       (bnd (eval_set O P guarded fuel env rhs) (fun u =>
-        (bnd (O.subset P fuel (set_elems s) (set_elems u)) (fun sub =>
-          (Result.Ok (Value.BoolV sub)))))))) := by
+        (if _h : ((set_op s) = true) ∨ ((set_op u) = true) then
+          Result.Stuck
+        else
+          (bnd (O.subset P fuel (set_elems s) (set_elems u)) (fun sub =>
+            (Result.Ok (Value.BoolV sub))))))))) := by
   rw [eval]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem eval_bnd_SetIntersection (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (lhs) (rhs) :
     eval O P guarded fuel env (Expr.SetIntersection lhs rhs) =
     (bnd (eval_set O P guarded fuel env lhs) (fun s =>
       (bnd (eval_set O P guarded fuel env rhs) (fun u =>
-        (bnd (set_filter O P fuel (set_elems s) (set_elems u) true) (fun zs =>
-          (Result.Ok (set_with s zs)))))))) := by
+        (if _h : (((set_op s) = true) ∨ ((set_op u) = true)) ∨ (((any_closure (set_elems s)) = true) ∨ ((any_closure (set_elems u)) = true)) then
+          (Result.Ok (Value.SetOpV (set_base s) BagOp.IntersectionOp s u))
+        else
+          (bnd (set_filter O P fuel (set_elems s) (set_elems u) true) (fun zs =>
+            (Result.Ok (set_with s zs))))))))) := by
   rw [eval]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem eval_bnd_SetUnion (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (lhs) (rhs) :
     eval O P guarded fuel env (Expr.SetUnion lhs rhs) =
     (bnd (eval_set O P guarded fuel env lhs) (fun s =>
       (bnd (eval_set O P guarded fuel env rhs) (fun u =>
-        (bnd (set_insert_all O P fuel (set_elems s) (set_elems u)) (fun zs =>
-          (Result.Ok (set_with s zs)))))))) := by
+        (if _h : ((set_op s) = true) ∨ ((set_op u) = true) then
+          (Result.Ok (Value.SetOpV (set_base s) BagOp.UnionOp s u))
+        else
+          (bnd (set_insert_all O P fuel (set_elems s) (set_elems u)) (fun zs =>
+            (Result.Ok (set_with s zs))))))))) := by
   rw [eval]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem eval_bnd_SetDifference (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (lhs) (rhs) :
     eval O P guarded fuel env (Expr.SetDifference lhs rhs) =
     (bnd (eval_set O P guarded fuel env lhs) (fun s =>
       (bnd (eval_set O P guarded fuel env rhs) (fun u =>
-        (bnd (set_filter O P fuel (set_elems s) (set_elems u) false) (fun zs =>
-          (Result.Ok (set_with s zs)))))))) := by
+        (if _h : (((set_op s) = true) ∨ ((set_op u) = true)) ∨ (((any_closure (set_elems s)) = true) ∨ ((any_closure (set_elems u)) = true)) then
+          (Result.Ok (Value.SetOpV (set_base s) BagOp.DifferenceOp s u))
+        else
+          (bnd (set_filter O P fuel (set_elems s) (set_elems u) false) (fun zs =>
+            (Result.Ok (set_with s zs))))))))) := by
   rw [eval]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem eval_bnd_FiniteBag (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (es) (base) :

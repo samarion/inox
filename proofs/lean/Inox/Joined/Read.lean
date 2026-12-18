@@ -276,7 +276,7 @@ theorem lowerV_noClo (cd cd' : Value → Int) (K : Id → Option Id) :
     simp only [has_closure] at h; simp only [lowerV, lowerVs_noClo cd cd' K vs h]
   | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _ | .StringV _, _
   | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ | .SetV _ _, _ | .BagV _ _, _
-  | .MapV _ _ _ _, _ | .PropV _ _, _ => by simp [lowerV]
+  | .MapV _ _ _ _, _ | .PropV _ _, _ | .SetOpV _ _ _ _, _ => by simp [lowerV]
 
 theorem lowerVs_noClo (cd cd' : Value → Int) (K : Id → Option Id) :
     ∀ vs : List Value, any_has_closure vs = false → lowerVs cd K vs = lowerVs cd' K vs
@@ -328,7 +328,7 @@ theorem lowerV_low (cd : Ty → Value → Int) (K : Id → Option Id) (T : Ty) :
   | .TupleV vs => by simp only [lowerV]; exact .tuple (lowerVs_low cd K T vs)
   | .ADTV c t vs => by simp only [lowerV]; exact .adt (lowerVs_low cd K T vs)
   | .IntV _ | .BoolV _ | .UnitV | .CharV _ | .RealV _ _ | .StringV _ | .BVV _ _ _ | .FPV _ _ _
-  | .RoundingModeV _ | .SetV _ _ | .BagV _ _ | .MapV _ _ _ _ | .PropV _ _ => by
+  | .RoundingModeV _ | .SetV _ _ | .BagV _ _ | .MapV _ _ _ _ | .PropV _ _ | .SetOpV _ _ _ _ => by
     rw [lowerV_other (cd' := cd .UnitType) (by simp) (by simp) (by simp)]
     exact .other (by simp) (by simp) (by simp)
 theorem lowerVs_low (cd : Ty → Value → Int) (K : Id → Option Id) (T : Ty) :
@@ -3419,13 +3419,59 @@ theorem bind_all_lookup : ∀ {xs : List Id} {as : List Value} {bs : List Bindin
     · cases h
     · cases h
 
+/-- A set of the empty type holds no closure, in its sets of elements or in those of its
+operations. -/
+theorem empty_set_no_clo {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+    {env : Env} {y : Id} {U : Ty} : ∀ (v : Value),
+    O.has_type P env v (.SetType (.RefinementType y U (.BooleanLiteral false))) = true →
+    set_has_closure v = false := by
+  intro v h
+  (rw [(hTW.so hO).has_type] at h <;> try twf)
+  cases v with
+  | SetV A xs =>
+    cases xs with
+    | nil => rfl
+    | cons x xs =>
+      simp only [Bool.and_eq_true] at h
+      have h1 := h.2.1
+      (rw [(hTW.so hO).all_have_type] at h1 <;> try twf)
+      simp only [Bool.and_eq_true] at h1
+      have h2 := h1.1
+      (rw [(hTW.so hO).has_type] at h2 <;> try twf)
+      simp only [Bool.and_eq_true] at h2
+      have h3 := h2.2
+      rw [(hTW.so hO).holds _ _ _ (hTW.wf h3)] at h3
+      simp [eval, value_holds] at h3
+  | SetOpV B op l r =>
+    simp only [Bool.and_eq_true] at h
+    have h1 := h.2.2
+    (rw [(hTW.so hO).all_have_type] at h1 <;> try twf)
+    simp only [Bool.and_eq_true] at h1
+    have hl := empty_set_no_clo hO hTW l h1.1
+    have h1' := h1.2
+    (rw [(hTW.so hO).all_have_type] at h1' <;> try twf)
+    simp only [Bool.and_eq_true] at h1'
+    have hr := empty_set_no_clo hO hTW r h1'.1
+    have hc := h.2.1
+    rw [hl, hr] at hc
+    cases hc
+  | _ => simp at h
+
 theorem empty_of_has_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : Env} {v : Value}
     {T : Ty} (hT : emptySetTy T = true) (h : O.has_type P env v T = true) :
     ∃ A, v = .SetV A [] := by
   match T, hT with
   | .SetType (.RefinementType y U (.BooleanLiteral false)), _ =>
+    have h0 := h
     (rw [(hTW.so hO).has_type] at h <;> try twf)
     cases v with
+    | SetOpV B op l r =>
+      have hc := empty_set_no_clo hO hTW _ h0
+      simp only [Bool.and_eq_true] at h
+      have h1 := h.2.1
+      simp only [set_has_closure] at hc
+      rw [hc] at h1
+      cases h1
     | SetV A xs =>
       cases xs with
       | nil => exact ⟨A, rfl⟩

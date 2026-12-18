@@ -282,6 +282,12 @@ theorem ve_step (k : Nat) (IH : ∀ x y : Value, sizeOf x < k → sizeOf y < k �
     obtain ⟨_, rfl, _⟩ := hv_prop hbb
     simp (config := {singlePass := true}) only [value_eq_sbnd hS]
     exact er2_rfl _
+  | SetOpV t op l r =>
+    cases b <;> simp [vkind] at hk
+    obtain ⟨_, _, rfl, _⟩ := hv_setop haa
+    obtain ⟨_, _, rfl, _⟩ := hv_setop hbb
+    simp (config := {singlePass := true}) only [value_eq_sbnd hS]
+    exact er2_rfl _
   | _ => simp [scalar] at hsa
 
 theorem ve_all : ∀ k : Nat, ∀ x y : Value, sizeOf x < k → sizeOf y < k → VE O P n x y

@@ -323,6 +323,34 @@ theorem all_have_type_detC {O : Oracle} {PW : Program} (hTW : O.TypingWF PW)
     hTW.step (q := .all_have_type P env (x :: xs) T) fun qa hqa => by
       simp only [Oracle.rhsWith, hqa.2 _ _ hx, hqa.2 _ _ hxs, Bool.and_self]
 
+theorem set_no_clo_ofW {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    {P : Program} {env : Env}
+    {A : Ty} (hel : ∀ w, O.has_type P env w A = true → Inox.Equivalent.isClo w = false) :
+    ∀ v : Value, O.has_type P env v (.SetType A) = true → set_has_closure v = false := by
+  intro v h
+  (rw [(hTW.so hO).has_type] at h <;> try twf)
+  cases v with
+  | SetV B xs =>
+    simp only [Bool.and_eq_true] at h
+    simp only [set_has_closure]
+    exact any_closure_false_of fun x hx => hel x (all_have_type_mem hO hTW h.2.1 x hx)
+  | SetOpV B op l r =>
+    simp only [Bool.and_eq_true] at h
+    have hl := set_no_clo_ofW hO hTW hel l (all_have_type_mem hO hTW h.2.2 l (by simp))
+    have hr := set_no_clo_ofW hO hTW hel r (all_have_type_mem hO hTW h.2.2 r (by simp))
+    have hc := h.2.1
+    rw [hl, hr] at hc
+    cases hc
+  | _ => simp at h
+
+theorem setTyN_not_clo {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program} {env : Env}
+    (k : Nat) (w : Value) (hw : O.has_type P env w (setTyN k) = true) :
+    Inox.Equivalent.isClo w = false := by
+  cases w <;> first | rfl | skip
+  cases k <;>
+  · (rw [(hTW.so hO).has_type] at hw <;> try twf)
+    simp [setTyN] at hw
+
 theorem has_type_setTyN_env {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {P : Program} :
     ∀ k {vars₁ vars₂ : List Binding} {v : Value},
@@ -331,6 +359,7 @@ theorem has_type_setTyN_env {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.
   | 0, vars₁, vars₂, v, h => by
     have hw := hTW.wf (q := .has_type P (.Env [] vars₁) v (.SetType .IntegerType)) h (by simp [Question.IsExt])
     change O.has_type P (.Env [] vars₁) v (.SetType .IntegerType) = true at h
+    have h0 := h
     rw [(hTW.so hO).has_type _ _ _ _ hw] at h
     cases v with
     | SetV base xs =>
@@ -348,10 +377,22 @@ theorem has_type_setTyN_env {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.
         fun qa hqa => by
           simp only [Oracle.rhsWith, env_types, Bool.and_eq_true, decide_eq_true_eq]
           exact ⟨herase, hqa.2 _ _ hdet, hfuel, hdist⟩
+    | SetOpV B op l r =>
+      have hn := set_no_clo_ofW hO hTW (fun w hw => by
+          cases w <;> first | rfl | skip
+          (rw [(hTW.so hO).has_type] at hw <;> try twf)
+          simp at hw)
+        (.SetOpV B op l r) h0
+      simp only [Bool.and_eq_true] at h
+      have hc := h.2.1
+      simp only [set_has_closure] at hn
+      rw [hn] at hc
+      cases hc
     | _ => simp at h
   | k + 1, vars₁, vars₂, v, h => by
     have hw := hTW.wf (q := .has_type P (.Env [] vars₁) v (.SetType (setTyN k))) h (by simp [Question.IsExt])
     change O.has_type P (.Env [] vars₁) v (.SetType (setTyN k)) = true at h
+    have h0 := h
     rw [(hTW.so hO).has_type _ _ _ _ hw] at h
     cases v with
     | SetV base xs =>
@@ -364,6 +405,14 @@ theorem has_type_setTyN_env {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.
         fun qa hqa => by
           simp only [Oracle.rhsWith, env_types, Bool.and_eq_true, decide_eq_true_eq]
           exact ⟨herase, hqa.2 _ _ hdet, hfuel, hdist⟩
+    | SetOpV B op l r =>
+      have hn := set_no_clo_ofW hO hTW (fun w hw => setTyN_not_clo hO hTW k w hw)
+        (.SetOpV B op l r) h0
+      simp only [Bool.and_eq_true] at h
+      have hc := h.2.1
+      simp only [set_has_closure] at hn
+      rw [hn] at hc
+      cases hc
     | _ => simp at h
 
 theorem mem_of_lookup_some {α : Type} {x : Id} {v : α} :
@@ -425,7 +474,7 @@ theorem fevalA_elemOfSet_true {O : Oracle} (hO : O.Sound) {cs : List Constructor
       simp only [lookup_var, hne, ↓reduceDIte]
     simp [env_vars, hvars, hlook]
   rw [fevalA, hs, hx]
-  dsimp only [set_elems]
+  simp only [set_elems, set_op, Bool.false_eq_true, ↓reduceDIte]
   rw [set_contains_refl_setTyN hO hxs hw hmem]
 
 open Classical in
@@ -449,7 +498,7 @@ theorem fevalA_elemOfSet_int_true {O : Oracle} (hO : O.Sound) {A : Asm} {P : Pro
       exact ⟨_, rfl⟩)]
     rw [decide_eq_true ⟨.IntV j, hmem, by rw [hO.value_eq]; simp⟩]
   rw [fevalA, hy, hx]
-  dsimp only [set_elems]
+  simp only [set_elems, set_op, Bool.false_eq_true, ↓reduceDIte]
   rw [hcon]
 
 theorem ftruthA_elemOfSet_true {O : Oracle} (hO : O.Sound) {cs : List Constructor}

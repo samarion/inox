@@ -689,7 +689,8 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O
     have hv1 := lookK_keyV (w := u) (keyV_of_ve hwk hd1) hxv
     have hv2 := lookK_keyV (w := u) (keyV_of_ve hwk hd2) hyv
     simp only [fevalA, feval_boolA, feval_setA, env_vars] at ec ⊢
-    simp only [ec, mergeG, lx, lp1, lp2, lp3, set_elems, sc, g0, g1, g2, lookK_merge]
+    simp only [ec, mergeG, lx, lp1, lp2, lp3, set_elems, set_op, Bool.false_eq_true, ↓reduceDIte,
+      dite_false, sc, g0, g1, g2, lookK_merge]
     by_cases hc : ∃ y ∈ kl, κ y = κ u
     · simp only [hc, if_true, decide_true, dite_true, key_eq hO hne hv1 hv1]
     · simp only [hc, ite_false, decide_false, Bool.false_eq_true, dite_false,

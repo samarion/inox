@@ -251,6 +251,34 @@ theorem tr_set_with {T : Ty} {s s' : Value} {xs ys : List Value} (h : TR O P (.S
   | base h => simp [baseV] at h
   | set _ => exact .set (rl_tre hx)
 
+/-- Sets of the typed relation are sets of elements, not symbolic sets. -/
+theorem tr_set_op {T : Ty} {s s' : Value} (h : TR O P (.SetType T) s s') :
+    set_op s = false ∧ set_op s' = false := by
+  cases h with
+  | base h => simp [baseV] at h
+  | set _ => exact ⟨rfl, rfl⟩
+
+/-- Values of the typed relation at a type other than that of functions aren't closures. -/
+theorem tr_isClo {T : Ty} {a b : Value} (h : TR O P T a b) (hT : notFnTy T = true) :
+    Inox.Equivalent.isClo a = false ∧ Inox.Equivalent.isClo b = false := by
+  cases h with
+  | base h =>
+    have : Inox.Equivalent.isClo a = false := by
+      cases a <;> simp [Inox.Equivalent.isClo] <;> cases T <;> simp [baseV] at h
+    exact ⟨this, this⟩
+  | fo => simp [notFnTy] at hT
+  | clo => simp [notFnTy] at hT
+  | _ => exact ⟨rfl, rfl⟩
+
+theorem rl_no_clo {T : Ty} (hT : notFnTy T = true) :
+    ∀ {xs ys : List Value}, RL (TR O P T) xs ys → any_closure xs = false ∧ any_closure ys = false
+  | [], [], .nil => ⟨rfl, rfl⟩
+  | _ :: _, _ :: _, .cons h t => by
+    have h1 := tr_isClo h hT
+    have h2 := rl_no_clo hT t
+    rw [Inox.Equivalent.any_closure_cons, Inox.Equivalent.any_closure_cons, h1.1, h1.2, h2.1, h2.2]
+    exact ⟨rfl, rfl⟩
+
 theorem tr_bag_entries {T : Ty} {s s' : Value} (h : TR O P (.BagType T) s s') :
     RB (TR O P T) (bag_entries s) (bag_entries s') := by
   cases h with
@@ -286,6 +314,9 @@ theorem er_tset {a : Expr} {T : Ty}
       cases hww with
       | base h => simp [baseV] at h
       | set h' => exact ⟨N, _, .set h', fun m hm => by dsimp only at hN ⊢; rw [eval_set, hN m hm]⟩
+    · cases hv
+      cases hww with
+      | base h => simp [baseV] at h
     · cases hv
   all_goals cases hv
 

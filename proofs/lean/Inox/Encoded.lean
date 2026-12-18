@@ -629,6 +629,8 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (K : Value → Prop)
   noFunEq : S.extEq = false → ∃ fns cs ss is ft, Ps = .Program fns cs ss is .NoFunctionEquality ft
   sortsS : SortsIn S.sorts Ps
   sortsP : SortsIn S.sorts P
+  noCloK : ∀ v, K v → has_closure v = false
+  noCloO : ∀ v, Ko v → has_closure v = false
 
 theorem simple_leaf_wf {O : Oracle} {P : Program} {T0 : Ty} (hs : SimpleTy T0) (v : Value) :
     O.WF (.has_type P (.Env [] []) v T0) := by
@@ -730,6 +732,30 @@ theorem set_insert_rel {Q : Program} {k : Kind} {v : Value} (hv : Rel O P N K E 
       | inr e => exact h y e
   · cases hi
   · cases hi
+
+theorem rel_set_no_closure (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k : Kind}
+    (hk : setKind k = true) {x : Value} (h : Rel O P N K E T0 Ko S k x x) :
+    has_closure x = false := by
+  cases h with
+  | elem _ hv => exact hB.noCloK _ hv
+  | int => rfl
+  | bool => rfl
+  | prim _ hp => cases x <;> simp_all [IsPrim, has_closure]
+  | other _ _ hv => exact hB.noCloO _ hv
+  | _ => simp [setKind] at hk
+
+theorem rels_no_closure (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k : Kind}
+    (hk : setKind k = true) : ∀ {xs : List Value}, (∀ x ∈ xs, Rel O P N K E T0 Ko S k x x) →
+    any_has_closure xs = false
+  | [], _ => rfl
+  | x :: xs, h => by
+    simp only [any_has_closure, rel_set_no_closure hB hk (h x (List.mem_cons_self ..)),
+      rels_no_closure hB hk (fun y hy => h y (List.mem_cons_of_mem _ hy)), Bool.or_false]
+
+theorem rels_no_clo (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k : Kind}
+    (hk : setKind k = true) {xs : List Value} (h : ∀ x ∈ xs, Rel O P N K E T0 Ko S k x x) :
+    any_closure xs = false :=
+  Inox.Equivalent.any_closure_of_has (rels_no_closure hB hk h)
 
 theorem set_insert_all_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k : Kind}
     (hk : setKind k = true) :
@@ -1463,12 +1489,13 @@ theorem arith_div_prim {a b v : Value} (h : arith_div a b = .Ok v) : IsPrim v = 
 
 theorem eval_set_ok {Q : Program} {fuel : Int} {env : Env} {e : Expr} {b : Value}
     (h : feval_setA A noGraph O Q fuel env e = .Ok b) :
-    fevalA A noGraph O Q fuel env e = .Ok b ∧ ∃ t xs, b = .SetV t xs := by
+    fevalA A noGraph O Q fuel env e = .Ok b ∧ is_set b = true := by
   rw [feval_setA] at h
   split at h
   · next v hv =>
     split at h
-    · next t xs => cases h; exact ⟨hv, t, xs, rfl⟩
+    · next t xs => cases h; exact ⟨hv, rfl⟩
+    · next t op l r => cases h; exact ⟨hv, rfl⟩
     · cases h
   · cases h
   · cases h
@@ -3015,6 +3042,8 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
             · cases hv'
           · cases hv'
           · cases hv'
+        · obtain ⟨_, _, _, hR1, _⟩ := ihm env env' hT hΓ fuel hfn _ hsv0
+          cases hR1
         · cases hsv
       · cases hsv
       · cases hsv
@@ -3145,7 +3174,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         | set t xs hk hxs =>
         cases hR2 with
         | set t2 ys _ hys =>
-        simp only [set_elems, set_with] at hv
+        simp only [set_elems, set_with, set_op, Bool.false_eq_true, or_self, false_or, or_false, dite_false, ↓reduceDIte] at hv
         split at hv
         · next zs hzs =>
           cases hv
@@ -3154,7 +3183,8 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
             .set t zs hk (set_insert_all_rel hxs hys hzs), fun f hf => by
               have hzs := (Inox.Bridge.le_set_insert_all hO (ve_up hO (by omega : fuel ≤ f))).ok hzs
               simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hzs,
-                set_with]⟩
+                set_with, set_op, rels_no_clo hB hk hxs, rels_no_clo hB hk hys,
+                Bool.false_eq_true, or_self, false_or, or_false, dite_false, ↓reduceDIte]⟩
         · cases hv
         · cases hv
       · cases hv
@@ -3179,7 +3209,8 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         | set t xs hk hxs =>
         cases hR2 with
         | set t2 ys _ hys =>
-        simp only [set_elems, set_with] at hv
+        simp only [set_elems, set_with, set_op, rels_no_clo hB hk hxs,
+          rels_no_clo hB hk hys, Bool.false_eq_true, or_self, false_or, or_false, dite_false, ↓reduceDIte] at hv
         split at hv
         · next zs hzs =>
           cases hv
@@ -3188,7 +3219,8 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
             .set t zs hk (set_filter_rel hxs hzs), fun f hf => by
               have hzs := (Inox.Bridge.le_set_filter hO (ve_up hO (by omega : fuel ≤ f))).ok hzs
               simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hzs,
-                set_with]⟩
+                set_with, set_op, rels_no_clo hB hk hxs, rels_no_clo hB hk hys,
+                Bool.false_eq_true, or_self, false_or, or_false, dite_false, ↓reduceDIte]⟩
         · cases hv
         · cases hv
       · cases hv
@@ -3213,14 +3245,14 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         | set t xs hk hxs =>
         cases hR2 with
         | set t2 ys _ hys =>
-        simp only [set_elems] at hv
+        simp only [set_elems, set_op, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false] at hv
         split at hv
         · next b hsb =>
           cases hv
           rw [subset_same hB hk hys hxs] at hsb
           exact ⟨_, max (max n1 n2) fuel, fun hu => by bnd hu, .bool b, fun f hf => by
             have hsb := (Inox.Bridge.le_subset' hO (ve_up hO (by omega : fuel ≤ f))).ok hsb
-            simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hsb]⟩
+            simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hsb, set_op, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false]⟩
         · cases hv
         · cases hv
       · cases hv
@@ -3245,7 +3277,8 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         | set t xs hk hxs =>
         cases hR2 with
         | set t2 ys _ hys =>
-        simp only [set_elems, set_with] at hv
+        simp only [set_elems, set_with, set_op, rels_no_clo hB hk hxs,
+          rels_no_clo hB hk hys, Bool.false_eq_true, or_self, false_or, or_false, dite_false, ↓reduceDIte] at hv
         split at hv
         · next zs hzs =>
           cases hv
@@ -3254,7 +3287,8 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
             .set t zs hk (set_filter_rel hxs hzs), fun f hf => by
               have hzs := (Inox.Bridge.le_set_filter hO (ve_up hO (by omega : fuel ≤ f))).ok hzs
               simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hzs,
-                set_with]⟩
+                set_with, set_op, rels_no_clo hB hk hxs, rels_no_clo hB hk hys,
+                Bool.false_eq_true, or_self, false_or, or_false, dite_false, ↓reduceDIte]⟩
         · cases hv
         · cases hv
       · cases hv
@@ -3514,7 +3548,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         | set t xs hk hxs =>
         have hR2' : ve' = ve := rel_set_elem hk hR2
         subst hR2'
-        simp only [set_elems, set_with] at hv
+        simp only [set_elems, set_with, set_op, Bool.false_eq_true, or_self, false_or, or_false, dite_false, ↓reduceDIte] at hv
         split at hv
         · next zs hzs =>
           cases hv
@@ -3523,7 +3557,8 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
             .set t zs hk (set_insert_rel hR2 hxs hzs), fun f hf => by
               have hzs := (Inox.Bridge.le_set_insert hO (ve_up hO (by omega : fuel ≤ f))).ok hzs
               simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hzs,
-                set_with]⟩
+                set_with, set_op, rels_no_clo hB hk hxs,
+                Bool.false_eq_true, or_self, false_or, or_false, dite_false, ↓reduceDIte]⟩
         · cases hv
         · cases hv
       · cases hv
@@ -3547,14 +3582,14 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         | set t xs hk hxs =>
         have hR2' : ve' = ve := rel_set_elem hk hR2
         subst hR2'
-        simp only [set_elems] at hv
+        simp only [set_elems, set_op, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false] at hv
         split at hv
         · next b hb =>
           cases hv
           rw [set_contains_same hB hk hR2 hxs] at hb
           exact ⟨_, max (max n1 n2) fuel, fun hu => by bnd hu, .bool b, fun f hf => by
             have hb := (Inox.Bridge.le_set_contains' hO (ve_up hO (by omega : fuel ≤ f))).ok hb
-            simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hb]⟩
+            simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hb, set_op, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false]⟩
         · cases hv
         · cases hv
       · cases hv

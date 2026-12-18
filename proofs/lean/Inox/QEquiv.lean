@@ -601,6 +601,9 @@ theorem rhs_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Value
       rw [e, qe_eq hqa (.all_have_type hxs ⟨tys, v1, v2, rho, rfl, rfl, hG⟩)]
       rw [Bool.eq_iff_iff]
       simp only [Bool.and_eq_true, decide_eq_true_eq, distinct_eq' hR P hxs, hb]
+    case setop t u op l l2 r r2 hb hl hr =>
+      rw [e, qe_eq hqa (.all_have_type (evs_pair hl hr) ⟨tys, v1, v2, rho, rfl, rfl, hG0⟩),
+        set_has_closure_ev hl, set_has_closure_ev hr, hb]
   case BagType.BagType a b =>
     obtain ⟨ps, hps, -⟩ := id hG
     have e : erase (O.resolve (env_types (.Env tys v1)) a) =
@@ -870,6 +873,8 @@ theorem rhs_has_shape (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Valu
       rw [qe_eq hqa (.all_have_shape hxs ⟨tys, v1, v2, rho, _, rfl, rfl, hm⟩)]
       rw [Bool.eq_iff_iff]
       simp only [Bool.and_eq_true, decide_eq_true_eq, distinct_eq' hR P hxs]
+    case setop t u op l l2 r r2 hb hl hr =>
+      exact qe_eq hqa (.all_have_shape (evs_pair hl hr) ⟨tys, v1, v2, rho, _, rfl, rfl, hm0⟩)
   case BagType.BagType a b =>
     apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
     case scalar => scalar_tac
@@ -1209,6 +1214,98 @@ theorem ext_subset_eq {P : Program} {ys ys' : List Value} (hy : EVs ys ys') :
     rw [ext_member_eq hqa h.1 ys ys' hy, ext_subset_eq hy xs xs' h.2]
 
 omit hR hqa in
+theorem is_set_ev {s s' : Value} (h : EV s s') : is_set s = is_set s' := by
+  apply eqv_elim _ _ h <;> intros <;> rfl
+
+omit hR hqa in
+theorem member_not_set {P : Program} {s a : Value} (h : is_set s = false) :
+    ext_member_set_with O qa P s a = false := by
+  cases s <;> simp_all [is_set, ext_member_set_with]
+
+omit hR hqa in
+theorem cands_not_set {P : Program} {c s t : Value} (h : is_set c = false) :
+    cands_in_with O qa P c s t = true := by
+  cases c <;> simp_all [is_set, cands_in_with]
+
+omit hR in
+theorem ext_member_set_eq {P : Program} {a b : Value} (hab : EV a b) {s s' : Value}
+    (h : EV s s') : ext_member_set_with O qa P s a = ext_member_set_with O qa P s' b := by
+  have h' := (eqv_iff _ _).1 h
+  cases s with
+  | SetV t xs =>
+    obtain ⟨u, ys, rfl, -, hxs⟩ := h'
+    simp only [ext_member_set_with]; exact ext_member_eq hqa hab xs ys hxs
+  | SetOpV t op l r =>
+    obtain ⟨u, l2, r2, rfl, -, hl, hr⟩ := h'
+    cases op <;> simp only [ext_member_set_with, ext_member_set_eq hab hl, ext_member_set_eq hab hr]
+  | _ => rw [member_not_set rfl, member_not_set (by rw [← is_set_ev h]; rfl)]
+
+omit hR in
+theorem all_in_eq {P : Program} {s s' t t' : Value} (hs : EV s s') (ht : EV t t') :
+    ∀ (xs ys : List Value), EVs xs ys → all_in_with O qa P xs s t = all_in_with O qa P ys s' t'
+  | [], [], _ => rfl
+  | [], _ :: _, h => by change equiv_values _ _ = true at h; simp at h
+  | _ :: _, [], h => by change equiv_values _ _ = true at h; simp at h
+  | x :: xs, y :: ys, h => by
+    change equiv_values _ _ = true at h
+    simp only [values_cons, Bool.and_eq_true] at h
+    simp only [all_in_with]
+    rw [ext_member_set_eq hqa h.1 hs, ext_member_set_eq hqa h.1 ht, all_in_eq hs ht xs ys h.2]
+
+omit hR in
+theorem cands_in_eq {P : Program} {s s' t t' : Value} (hs : EV s s') (ht : EV t t') {c c' : Value}
+    (h : EV c c') : cands_in_with O qa P c s t = cands_in_with O qa P c' s' t' := by
+  have h' := (eqv_iff _ _).1 h
+  cases c with
+  | SetV _ xs =>
+    obtain ⟨u, ys, rfl, -, hxs⟩ := h'
+    simp only [cands_in_with]; exact all_in_eq hqa hs ht xs ys hxs
+  | SetOpV _ op l r =>
+    obtain ⟨u, l2, r2, rfl, -, hl, hr⟩ := h'
+    cases op <;> simp only [cands_in_with, cands_in_eq hs ht hl, cands_in_eq hs ht hr]
+  | _ => rw [cands_not_set rfl, cands_not_set (by rw [← is_set_ev h]; rfl)]
+
+omit hR in
+theorem members_in_eq {P : Program} {t t' : Value} (ht : EV t t') :
+    ∀ (xs ys : List Value), EVs xs ys → members_in_with O qa P xs t = members_in_with O qa P ys t'
+  | [], [], _ => rfl
+  | [], _ :: _, h => by change equiv_values _ _ = true at h; simp at h
+  | _ :: _, [], h => by change equiv_values _ _ = true at h; simp at h
+  | x :: xs, y :: ys, h => by
+    change equiv_values _ _ = true at h
+    simp only [values_cons, Bool.and_eq_true] at h
+    simp only [members_in_with]
+    rw [ext_member_set_eq hqa h.1 ht, members_in_eq ht xs ys h.2]
+
+omit hR hqa in
+theorem subset_not_setv {P : Program} {s t : Value} (hn : ∀ b xs, s ≠ .SetV b xs) :
+    ext_subset_set_with O qa P s t = cands_in_with O qa P s s t := by
+  cases s <;> simp_all [ext_subset_set_with]
+
+omit hR in
+theorem ext_subset_set_eq {P : Program} {s s' t t' : Value} (hs : EV s s') (ht : EV t t') :
+    ext_subset_set_with O qa P s t = ext_subset_set_with O qa P s' t' := by
+  by_cases hv : ∃ b xs, s = .SetV b xs
+  · obtain ⟨b, xs, rfl⟩ := hv
+    obtain ⟨u, ys, rfl, -, hxs⟩ := (eqv_iff _ _).1 hs
+    simp only [ext_subset_set_with]; exact members_in_eq hqa ht xs ys hxs
+  · have hn : ∀ b xs, s ≠ .SetV b xs := fun b xs he => hv ⟨b, xs, he⟩
+    have hn' : ∀ b xs, s' ≠ .SetV b xs := fun b xs he => by
+      subst he; obtain ⟨_, _, rfl, _⟩ := ev_set_left hs; exact hn _ _ rfl
+    rw [subset_not_setv hn, subset_not_setv hn']
+    exact cands_in_eq hqa hs ht hs
+
+omit hR in
+theorem prop_ext_equal_eq {P : Program} {a a' b b' : Value} (ha : EV a a') (hb : EV b b') :
+    prop_ext_equal_with O qa P a b = prop_ext_equal_with O qa P a' b' := by
+  unfold prop_ext_equal_with
+  by_cases h1 : (is_set a = true ∧ is_set b = true) ∧ (set_op a = true ∨ set_op b = true)
+  · rw [dif_pos h1, dif_pos (by rwa [← is_set_ev ha, ← is_set_ev hb, ← set_op_ev ha, ← set_op_ev hb]),
+      ext_subset_set_eq hqa ha hb, ext_subset_set_eq hqa hb ha]
+  · rw [dif_neg h1, dif_neg (by rwa [← is_set_ev ha, ← is_set_ev hb, ← set_op_ev ha, ← set_op_ev hb])]
+    exact qe_eq hqa (.ext_equal ha hb)
+
+omit hR hqa in
 theorem prop_holds_default {P : Program} {e : Env} {t : Expr} (h : pk t = 0) :
     O.rhsWith qa (.prop_holds P e t) = false := by
   cases t <;> (try simp [pk] at h) <;> rfl
@@ -1292,39 +1389,10 @@ theorem rhs_prop_holds {P : Program} {e1 e2 : Env} {t u : Expr}
        simp only [decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true']
        exact ok2_exists_iff (eval_rr hR hqa ⟨tys, c1, c2, rho, rfl, rfl, h1⟩)
          (eval_rr hR hqa ⟨tys, c1, c2, rho, rfl, rfl, h2⟩) fun a a' b b' ha hb => by
-           rw [qe_eq hqa (.ext_equal ha hb)])
-    | (obtain ⟨h1, h2⟩ := G.join_iff.1 hG
-       have r1 := eval_rr (P := P) (gd := true) hR hqa ⟨tys, c1, c2, rho, rfl, rfl, h1⟩
-       have r2 := eval_rr (P := P) (gd := true) hR hqa ⟨tys, c1, c2, rho, rfl, rfl, h2⟩
-       simp only [decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true']
-       constructor
-       · rintro ⟨n, a, base, xs, ⟨ha, hb⟩, hm⟩
-         obtain ⟨a', ha', haa⟩ := (r1 n).ok ha
-         obtain ⟨b', hb', hbb⟩ := (r2 n).ok hb
-         obtain ⟨base', ys, rfl, hxs⟩ := ev_set_right hbb
-         exact ⟨n, a', base', ys, ⟨ha', hb'⟩, by rwa [← ext_member_eq hqa haa xs ys hxs]⟩
-       · rintro ⟨n, a', base', ys, ⟨ha', hb'⟩, hm⟩
-         obtain ⟨a, ha, haa⟩ := rr_ok_rev (r1 n) ha'
-         obtain ⟨b, hb, hbb⟩ := rr_ok_rev (r2 n) hb'
-         obtain ⟨base, xs, rfl, hxs⟩ := ev_set_left hbb
-         exact ⟨n, a, base, xs, ⟨ha, hb⟩, by rwa [ext_member_eq hqa haa xs ys hxs]⟩)
-    | (obtain ⟨h1, h2⟩ := G.join_iff.1 hG
-       have r1 := eval_rr (P := P) (gd := true) hR hqa ⟨tys, c1, c2, rho, rfl, rfl, h1⟩
-       have r2 := eval_rr (P := P) (gd := true) hR hqa ⟨tys, c1, c2, rho, rfl, rfl, h2⟩
-       simp only [decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true']
-       constructor
-       · rintro ⟨n, b1, xs, b2, ys, ⟨ha, hb⟩, hm⟩
-         obtain ⟨a', ha', haa⟩ := (r1 n).ok ha
-         obtain ⟨b', hb', hbb⟩ := (r2 n).ok hb
-         obtain ⟨b1', xs', rfl, hxs⟩ := ev_set_right haa
-         obtain ⟨b2', ys', rfl, hys⟩ := ev_set_right hbb
-         exact ⟨n, b1', xs', b2', ys', ⟨ha', hb'⟩, by rwa [← ext_subset_eq hqa hys xs xs' hxs]⟩
-       · rintro ⟨n, b1', xs', b2', ys', ⟨ha', hb'⟩, hm⟩
-         obtain ⟨a, ha, haa⟩ := rr_ok_rev (r1 n) ha'
-         obtain ⟨b, hb, hbb⟩ := rr_ok_rev (r2 n) hb'
-         obtain ⟨b1, xs, rfl, hxs⟩ := ev_set_left haa
-         obtain ⟨b2, ys, rfl, hys⟩ := ev_set_left hbb
-         exact ⟨n, b1, xs, b2, ys, ⟨ha, hb⟩, by rwa [ext_subset_eq hqa hys xs xs' hxs]⟩)
+           first
+           | rw [prop_ext_equal_eq hqa ha hb]
+           | rw [is_set_ev hb, ext_member_set_eq hqa ha hb]
+           | rw [is_set_ev ha, is_set_ev hb, ext_subset_set_eq hqa ha hb])
     | skip
   rename_i ps b _ qs c
   simp only at hG
@@ -1386,39 +1454,10 @@ theorem rhs_prop_fails {P : Program} {e1 e2 : Env} {t u : Expr}
        simp only [decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true']
        exact ok2_exists_iff (eval_rr hR hqa ⟨tys, c1, c2, rho, rfl, rfl, h1⟩)
          (eval_rr hR hqa ⟨tys, c1, c2, rho, rfl, rfl, h2⟩) fun a a' b b' ha hb => by
-           rw [qe_eq hqa (.ext_equal ha hb)])
-    | (obtain ⟨h1, h2⟩ := G.join_iff.1 hG
-       have r1 := eval_rr (P := P) (gd := true) hR hqa ⟨tys, c1, c2, rho, rfl, rfl, h1⟩
-       have r2 := eval_rr (P := P) (gd := true) hR hqa ⟨tys, c1, c2, rho, rfl, rfl, h2⟩
-       simp only [decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true']
-       constructor
-       · rintro ⟨n, a, base, xs, ⟨ha, hb⟩, hm⟩
-         obtain ⟨a', ha', haa⟩ := (r1 n).ok ha
-         obtain ⟨b', hb', hbb⟩ := (r2 n).ok hb
-         obtain ⟨base', ys, rfl, hxs⟩ := ev_set_right hbb
-         exact ⟨n, a', base', ys, ⟨ha', hb'⟩, by rwa [← ext_member_eq hqa haa xs ys hxs]⟩
-       · rintro ⟨n, a', base', ys, ⟨ha', hb'⟩, hm⟩
-         obtain ⟨a, ha, haa⟩ := rr_ok_rev (r1 n) ha'
-         obtain ⟨b, hb, hbb⟩ := rr_ok_rev (r2 n) hb'
-         obtain ⟨base, xs, rfl, hxs⟩ := ev_set_left hbb
-         exact ⟨n, a, base, xs, ⟨ha, hb⟩, by rwa [ext_member_eq hqa haa xs ys hxs]⟩)
-    | (obtain ⟨h1, h2⟩ := G.join_iff.1 hG
-       have r1 := eval_rr (P := P) (gd := true) hR hqa ⟨tys, c1, c2, rho, rfl, rfl, h1⟩
-       have r2 := eval_rr (P := P) (gd := true) hR hqa ⟨tys, c1, c2, rho, rfl, rfl, h2⟩
-       simp only [decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true']
-       constructor
-       · rintro ⟨n, b1, xs, b2, ys, ⟨ha, hb⟩, hm⟩
-         obtain ⟨a', ha', haa⟩ := (r1 n).ok ha
-         obtain ⟨b', hb', hbb⟩ := (r2 n).ok hb
-         obtain ⟨b1', xs', rfl, hxs⟩ := ev_set_right haa
-         obtain ⟨b2', ys', rfl, hys⟩ := ev_set_right hbb
-         exact ⟨n, b1', xs', b2', ys', ⟨ha', hb'⟩, by rwa [← ext_subset_eq hqa hys xs xs' hxs]⟩
-       · rintro ⟨n, b1', xs', b2', ys', ⟨ha', hb'⟩, hm⟩
-         obtain ⟨a, ha, haa⟩ := rr_ok_rev (r1 n) ha'
-         obtain ⟨b, hb, hbb⟩ := rr_ok_rev (r2 n) hb'
-         obtain ⟨b1, xs, rfl, hxs⟩ := ev_set_left haa
-         obtain ⟨b2, ys, rfl, hys⟩ := ev_set_left hbb
-         exact ⟨n, b1, xs, b2, ys, ⟨ha, hb⟩, by rwa [ext_subset_eq hqa hys xs xs' hxs]⟩)
+           first
+           | rw [prop_ext_equal_eq hqa ha hb]
+           | rw [is_set_ev hb, ext_member_set_eq hqa ha hb]
+           | rw [is_set_ev ha, is_set_ev hb, ext_subset_set_eq hqa ha hb])
     | skip
   rename_i ps b _ qs c
   simp only at hG
@@ -1504,6 +1543,12 @@ theorem rhs_ext_equal (hO : O.SoundRest) {P : Program} {a a' b b' : Value} (ha :
   case bag => simp only [decide_eq_decide, decide_eq_true_eq, hve]
   case map => simp only [decide_eq_decide, decide_eq_true_eq, hve]
   case prop => simp only [decide_eq_decide, decide_eq_true_eq, hve]
+  case setop t u op l l2 r r2 _ hl hr =>
+    apply eqv_elim _ _ hb <;> intros <;> (try rfl)
+    case scalar v hsc => cases v <;> (try simp [scalar] at hsc) <;> rfl
+    case setop _ _ op' m m2 n n2 _ hm hn =>
+      simp only
+      rw [qe_eq hqa (.ext_equal hl hm), qe_eq hqa (.ext_equal hr hn)]
   case adt c tps vs ws hvs =>
     split
     · simp only [decide_eq_decide, decide_eq_true_eq, hve]

@@ -368,20 +368,20 @@ theorem cloSet_val {A : Asm} {O : Oracle} {R : InputRead} {n : Int} {bs : List B
         rw [feval_setA] at hs0
         split at hs0
         · rename_i v0 hv0
-          split at hs0
-          · cases hs0
-            obtain ⟨base, he⟩ := ih hs hv0
-            cases he
-            split at hw
-            · rename_i ve hve
-              have := cloOf_val hc hve
-              subst this
-              simp only [set_insert, set_elems, Clo.val, has_closure] at hw
-              cases hw
-              exact ⟨_, rfl⟩
-            · cases hw
-            · cases hw
-          · cases hs0
+          obtain ⟨base, he⟩ := ih hs hv0
+          cases he
+          dsimp only at hs0
+          cases hs0
+          simp only [set_op, Bool.false_eq_true, ↓reduceDIte] at hw
+          split at hw
+          · rename_i ve hve
+            have := cloOf_val hc hve
+            subst this
+            simp only [set_insert, set_elems, Clo.val, has_closure] at hw
+            cases hw
+            exact ⟨_, rfl⟩
+          · cases hw
+          · cases hw
         · cases hs0
         · cases hs0
       · cases hw

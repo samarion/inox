@@ -146,6 +146,11 @@ theorem eqv_symm_k : ∀ (s : Nat) (v w : Value), sizeOf v < s → equiv_value v
       have := List.sizeOf_lt_of_mem hv
       rw [MapEntry.MapEntry.sizeOf_spec] at this
       exact ⟨fun w => ih a w (by omega), fun w => ih b w (by omega)⟩
+    case SetOpV t op l r =>
+      simp only [Inv] at h
+      obtain ⟨u, l2, r2, rfl, htu, hl, hr⟩ := h
+      simp at hs
+      exact ⟨t, l, r, rfl, htu.symm, ih l l2 (by omega) hl, ih r r2 (by omega) hr⟩
     all_goals (simp only [Inv] at h; subst h; simp [Inv])
 
 /-- The equivalence of values is symmetric. -/

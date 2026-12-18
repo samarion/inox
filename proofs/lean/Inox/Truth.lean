@@ -103,6 +103,12 @@ theorem ex_eval2_eq (hO : O.Sound) {n : Int} {env : Env} {l r : Expr} {a b : Val
   · exact decide_eq_false fun h => by rw [key.1 h] at hf; cases hf
   · exact decide_eq_true (key.2 hf)
 
+theorem members_in_setV {qa : Question → Bool} {b : Ty} {ys : List Value} :
+    ∀ xs : List Value, members_in_with O qa P xs (.SetV b ys) = ext_subset_with O qa P xs ys
+  | [] => rfl
+  | x :: xs => by
+    simp only [members_in_with, ext_subset_with, ext_member_set_with, members_in_setV xs]
+
 /-- Whether the value of an expression is in the set of another, for evaluations that have
 values: whether that value is in that set. -/
 theorem ex_eval_set_eq (hO : O.Sound) {n : Int} {env : Env} {l r : Expr} {a : Value} {base : Ty}
@@ -456,13 +462,18 @@ theorem truth_step (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
               have hr := fun qa hqa => (Inox.Local.eval_with_capture (e := .ExtEquals l q)
                 (fun z hz => by simp [occurs_free, hz]) _ _).trans
                 (feval_sound_below (fun _ => hG q (by omega) qa hqa) hb)
+              have pe : ∀ qa : Question → Bool, O.ConsistentC qa →
+                  prop_ext_equal_with O qa P a b = O.ext_equal P a b := fun qa hqa => by
+                unfold prop_ext_equal_with
+                rw [dif_neg (by simp [hd.2.1, hd.2.2])]
+                exact hqa.2 _ _ (hT.detC_of_det hd.1)
               exact ⟨hT.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
                   rw [ex_eval2_eq hO (hl qa hqa) (hr qa hqa)]
-                  exact hqa.2 _ _ (hT.detC_of_det hd),
+                  exact pe qa hqa,
                 hT.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
-                  rw [ex_eval2_eq hO (hl qa hqa) (hr qa hqa), hqa.2 _ _ (hT.detC_of_det hd)]⟩
+                  rw [ex_eval2_eq hO (hl qa hqa) (hr qa hqa), pe qa hqa]⟩
             · cases h
           · cases h
           · cases h
@@ -485,11 +496,14 @@ theorem truth_step (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
                 (feval_sound_below (fun _ => hG q (by omega) qa hqa) hb)
               exact ⟨hT.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
-                  rw [ex_eval_set_eq hO (hl qa hqa) (hr qa hqa)]
+                  rw [ex_eval2_eq hO (hl qa hqa) (hr qa hqa)]
+                  simp only [is_set, ext_member_set_with, Bool.true_and]
                   exact ext_member_with_consistent hT hqa xs a hd,
                 hT.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
-                  rw [ex_eval_set_eq hO (hl qa hqa) (hr qa hqa), ext_member_with_consistent hT hqa xs a hd]⟩
+                  rw [ex_eval2_eq hO (hl qa hqa) (hr qa hqa)]
+                  simp only [is_set, ext_member_set_with, Bool.true_and]
+                  rw [ext_member_with_consistent hT hqa xs a hd]⟩
             · cases h
           all_goals cases h
         all_goals cases h
@@ -510,11 +524,14 @@ theorem truth_step (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
                 (feval_sound_below (fun _ => hG q (by omega) qa hqa) hb)
               exact ⟨hT.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
-                  rw [ex_eval_sets_eq hO (hl qa hqa) (hr qa hqa)]
+                  rw [ex_eval2_eq hO (hl qa hqa) (hr qa hqa)]
+                  simp only [is_set, ext_subset_set_with, members_in_setV, Bool.true_and]
                   exact ext_subset_with_consistent hT hqa xs ys hd,
                 hT.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
-                  rw [ex_eval_sets_eq hO (hl qa hqa) (hr qa hqa), ext_subset_with_consistent hT hqa xs ys hd]⟩
+                  rw [ex_eval2_eq hO (hl qa hqa) (hr qa hqa)]
+                  simp only [is_set, ext_subset_set_with, members_in_setV, Bool.true_and]
+                  rw [ext_subset_with_consistent hT hqa xs ys hd]⟩
             · cases h
           all_goals cases h
         all_goals cases h

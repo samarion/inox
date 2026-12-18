@@ -723,7 +723,7 @@ theorem flat_eval (hO : O.Sound) {Γ : List (Id × Ty)} {env : Env}
       simp only [ha G]
       unfold feval_setA
       rw [fevalA]
-      simp only [hsv, set_elems, hb]
+      simp only [hsv, set_elems, hb, set_op, Bool.false_eq_true, ↓reduceDIte, dite_false]
   case plus Δ a b _ _ iha ihb =>
     intro hΔ ht
     simp only [flatB, Bool.and_eq_true] at ht

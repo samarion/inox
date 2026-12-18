@@ -87,7 +87,10 @@ proposition is, in the same way, a propositional term and that part of its
 environment: evaluation doesn't decide whether it holds (see Propositions
 below).
 
-A set is the list of its elements, without repetitions, in any order. A bag
+A set is the list of its elements, without repetitions, in any order, or a
+symbolic set `SetOpV`: an intersection, union or difference of two sets that
+is kept as such because its elements can't be compared (see Sets, bags and
+maps below). A bag
 is a list of elements, without repetitions, each with its multiplicity, which
 is positive. A map is a list of keys, without repetitions, each with its
 value, and the default value of the other keys. Since their order is
@@ -108,6 +111,7 @@ Equality below).
   (TupleV (elems (List Value)))
   (ClosureV (params (List Param)) (body Expr) (env Env))
   (SetV (base Type) (elems (List Value)))
+  (SetOpV (base Type) (op BagOp) (lhs Value) (rhs Value))
   (BagV (base Type) (entries (List BagEntry)))
   (MapV (keys Type) (values Type) (entries (List MapEntry)) (default Value))
   (ADTV (ctor Id) (tps (List Type)) (args (List Value)))
@@ -644,6 +648,8 @@ environment of type parameters where it was built.
   (match b
     ((TupleV ys) (values-eq P fuel xs ys))
     (_ (Stuck))))
+
+(case value-eq (SetOpV _ _ _ _) (Stuck))
 
 (case value-eq (SetV _ xs)
   (match b
@@ -1782,9 +1788,18 @@ element that contains a closure with the others when it is built: it keeps
 it, even if an equal one is already in, so the elements of a set must be
 distinct only among those without closures (`distinct-values`). Checking
 whether such an element is in a set is the proposition `ExtElementOfSet`, and whether a set of such
-elements is a subset of another the proposition `ExtSubsetOf` (see below). The
-other set operations still compare such elements with `value-eq`, and get
-stuck on them. The arguments of an operation are
+elements is a subset of another the proposition `ExtSubsetOf` (see below).
+The intersection and the difference of sets with closures among their
+elements don't compare them either: they give a symbolic set `SetOpV`, which keeps the operation and
+its operands rather than its elements, as a proposition keeps its term. Once
+an operand is symbolic, the union and adding an element give a symbolic set
+too. A symbolic set is only observed through the propositions
+`ExtElementOfSet`, `ExtSubsetOf` and `ExtEquals`, which read membership in it
+from its operands; `ElementOfSet`, `SubsetOf` and `value-eq`, which would have to
+compare its elements, get stuck on it. The other set operations still compare
+elements with `value-eq`, and get stuck on closures, as the intersection and
+the difference do on elements that only contain closures, such as tuples or
+values of datatypes with closures in them. The arguments of an operation are
 evaluated from left to right, so `ElementOfSet` and `MultiplicityInBag`
 evaluate the element before the collection. A collection carries the types
 that its literal gives, with the type parameters in scope replaced by what
@@ -1843,7 +1858,35 @@ operand. Equality doesn't look at them.
   (let! ((v (eval P guarded fuel env e)))
     (match v
       ((SetV _ _) (Ok v))
+      ((SetOpV _ _ _ _) (Ok v))
       (_ (Stuck)))))
+
+;; a set of the operations on sets with closures, which keeps the operation
+;; rather than its elements, as a proposition keeps its term
+(define (set-op (v Value)) Bool
+  (match v
+    ((SetOpV _ _ _ _) true)
+    (_ false)))
+
+(define (any-closure (xs (List Value))) Bool
+  (match xs
+    ((Nil) false)
+    ((Cons x rest)
+      (match x
+        ((ClosureV _ _ _) true)
+        (_ (any-closure rest))))))
+
+(define (set-has-closure (v Value)) Bool
+  (match v
+    ((SetV _ xs) (any-closure xs))
+    ((SetOpV _ _ l r) (or (set-has-closure l) (set-has-closure r)))
+    (_ false)))
+
+(define (set-base (v Value)) Type
+  (match v
+    ((SetV base _) base)
+    ((SetOpV base _ _ _) base)
+    (_ (UnitType))))
 
 (define (set-elems (v Value)) (List Value)
   (match v
@@ -1862,39 +1905,51 @@ operand. Equality doesn't look at them.
 
 (case eval (SetAdd set elem)
   (let! ((s (eval-set P guarded fuel env set))
-         (v (eval P guarded fuel env elem))
-         (ys (set-insert P fuel (set-elems s) v)))
-    (Ok (set-with s ys))))
+         (v (eval P guarded fuel env elem)))
+    (if (set-op s)
+      (Ok (SetOpV (set-base s) (UnionOp) s (SetV (set-base s) (Cons v (Nil)))))
+      (let! ((ys (set-insert P fuel (set-elems s) v)))
+        (Ok (set-with s ys))))))
 
 (case eval (ElementOfSet elem set)
   (let! ((v (eval P guarded fuel env elem))
-         (s (eval-set P guarded fuel env set))
-         (in (set-contains P fuel (set-elems s) v)))
-    (Ok (BoolV in))))
+         (s (eval-set P guarded fuel env set)))
+    (if (set-op s)
+      (Stuck)
+      (let! ((in (set-contains P fuel (set-elems s) v)))
+        (Ok (BoolV in))))))
 
 (case eval (SubsetOf lhs rhs)
   (let! ((s (eval-set P guarded fuel env lhs))
-         (u (eval-set P guarded fuel env rhs))
-         (sub (subset P fuel (set-elems s) (set-elems u))))
-    (Ok (BoolV sub))))
+         (u (eval-set P guarded fuel env rhs)))
+    (if (or (set-op s) (set-op u))
+      (Stuck)
+      (let! ((sub (subset P fuel (set-elems s) (set-elems u))))
+        (Ok (BoolV sub))))))
 
 (case eval (SetIntersection lhs rhs)
   (let! ((s (eval-set P guarded fuel env lhs))
-         (u (eval-set P guarded fuel env rhs))
-         (zs (set-filter P fuel (set-elems s) (set-elems u) true)))
-    (Ok (set-with s zs))))
+         (u (eval-set P guarded fuel env rhs)))
+    (if (or (or (set-op s) (set-op u)) (or (any-closure (set-elems s)) (any-closure (set-elems u))))
+      (Ok (SetOpV (set-base s) (IntersectionOp) s u))
+      (let! ((zs (set-filter P fuel (set-elems s) (set-elems u) true)))
+        (Ok (set-with s zs))))))
 
 (case eval (SetUnion lhs rhs)
   (let! ((s (eval-set P guarded fuel env lhs))
-         (u (eval-set P guarded fuel env rhs))
-         (zs (set-insert-all P fuel (set-elems s) (set-elems u))))
-    (Ok (set-with s zs))))
+         (u (eval-set P guarded fuel env rhs)))
+    (if (or (set-op s) (set-op u))
+      (Ok (SetOpV (set-base s) (UnionOp) s u))
+      (let! ((zs (set-insert-all P fuel (set-elems s) (set-elems u))))
+        (Ok (set-with s zs))))))
 
 (case eval (SetDifference lhs rhs)
   (let! ((s (eval-set P guarded fuel env lhs))
-         (u (eval-set P guarded fuel env rhs))
-         (zs (set-filter P fuel (set-elems s) (set-elems u) false)))
-    (Ok (set-with s zs))))
+         (u (eval-set P guarded fuel env rhs)))
+    (if (or (or (set-op s) (set-op u)) (or (any-closure (set-elems s)) (any-closure (set-elems u))))
+      (Ok (SetOpV (set-base s) (DifferenceOp) s u))
+      (let! ((zs (set-filter P fuel (set-elems s) (set-elems u) false)))
+        (Ok (set-with s zs))))))
 ```
 
 A bag maps each element to its multiplicity, and leaves out the elements of
@@ -2385,6 +2440,10 @@ its negation.
     ((SetV base xs)
       (and (= (erase base) (erase (resolve (env-types env) u)))
         (and (all-have-type P env xs u) (exists ((fuel Int)) (= (distinct-values P fuel xs) (Ok true))))))
+    ((SetOpV base _ l r)
+      (and (= (erase base) (erase (resolve (env-types env) u)))
+        (and (or (set-has-closure l) (set-has-closure r))
+          (all-have-type P env (Cons l (Cons r (Nil))) (SetType u)))))
     (_ false)))
 
 (case has-type (BagType u)
@@ -2600,6 +2659,7 @@ of itself, negatively.
 (case has-shape (SetType u)
   (match v
     ((SetV _ xs) (and (all-have-shape P env xs u) (exists ((fuel Int)) (= (distinct-values P fuel xs) (Ok true)))))
+    ((SetOpV _ _ l r) (all-have-shape P env (Cons l (Cons r (Nil))) (SetType u)))
     (_ false)))
 
 (case has-shape (BagType u)
@@ -3398,6 +3458,7 @@ they capture and read checked at the types that `value-type` gives them.
                 ((None) (None))))
             ((None) (None))))))
     ((SetV t _) (Some (SetType (erase t))))
+    ((SetOpV t _ _ _) (Some (SetType (erase t))))
     ((BagV t _) (Some (BagType (erase t))))
     ((MapV k t _ _) (Some (MapType (erase k) (erase t))))
     ((ADTV c tps _)
@@ -3665,15 +3726,15 @@ proposition that quantifies over this refinement.
         (or (and (holds P cenv c) (holds P cenv a)) (and (fails P cenv c) (holds P cenv b))))
       ((ExtEquals l r)
         (exists ((fuel Int) (a Value) (b Value))
-          (and (and (= (eval P true fuel cenv l) (Ok a)) (= (eval P true fuel cenv r) (Ok b))) (ext-equal P a b))))
+          (and (and (= (eval P true fuel cenv l) (Ok a)) (= (eval P true fuel cenv r) (Ok b))) (prop-ext-equal P a b))))
       ((ExtElementOfSet l r)
-        (exists ((fuel Int) (a Value) (base Type) (xs (List Value)))
-          (and (and (= (eval P true fuel cenv l) (Ok a)) (= (eval P true fuel cenv r) (Ok (SetV base xs))))
-            (ext-member P xs a))))
+        (exists ((fuel Int) (a Value) (s Value))
+          (and (and (= (eval P true fuel cenv l) (Ok a)) (= (eval P true fuel cenv r) (Ok s)))
+            (and (is-set s) (ext-member-set P s a)))))
       ((ExtSubsetOf l r)
-        (exists ((fuel Int) (b1 Type) (xs (List Value)) (b2 Type) (ys (List Value)))
-          (and (and (= (eval P true fuel cenv l) (Ok (SetV b1 xs))) (= (eval P true fuel cenv r) (Ok (SetV b2 ys))))
-            (ext-subset P xs ys))))
+        (exists ((fuel Int) (s Value) (u Value))
+          (and (and (= (eval P true fuel cenv l) (Ok s)) (= (eval P true fuel cenv r) (Ok u)))
+            (and (and (is-set s) (is-set u)) (ext-subset-set P s u)))))
       (_ false))))
 
 (define (prop-fails (P Program) (env Env) (t Expr)) Bool
@@ -3699,15 +3760,15 @@ proposition that quantifies over this refinement.
       ((ExtEquals l r)
         (exists ((fuel Int) (a Value) (b Value))
           (and (and (= (eval P true fuel cenv l) (Ok a)) (= (eval P true fuel cenv r) (Ok b)))
-            (not (ext-equal P a b)))))
+            (not (prop-ext-equal P a b)))))
       ((ExtElementOfSet l r)
-        (exists ((fuel Int) (a Value) (base Type) (xs (List Value)))
-          (and (and (= (eval P true fuel cenv l) (Ok a)) (= (eval P true fuel cenv r) (Ok (SetV base xs))))
-            (not (ext-member P xs a)))))
+        (exists ((fuel Int) (a Value) (s Value))
+          (and (and (= (eval P true fuel cenv l) (Ok a)) (= (eval P true fuel cenv r) (Ok s)))
+            (and (is-set s) (not (ext-member-set P s a))))))
       ((ExtSubsetOf l r)
-        (exists ((fuel Int) (b1 Type) (xs (List Value)) (b2 Type) (ys (List Value)))
-          (and (and (= (eval P true fuel cenv l) (Ok (SetV b1 xs))) (= (eval P true fuel cenv r) (Ok (SetV b2 ys))))
-            (not (ext-subset P xs ys)))))
+        (exists ((fuel Int) (s Value) (u Value))
+          (and (and (= (eval P true fuel cenv l) (Ok s)) (= (eval P true fuel cenv r) (Ok u)))
+            (and (and (is-set s) (is-set u)) (not (ext-subset-set P s u))))))
       (_ false))))
 
 ;; an expression fails when it has a value that does
@@ -3775,6 +3836,8 @@ when `value-eq` says so.
         (_ false)))
     ((TupleV xs) (match b ((TupleV ys) (all-ext-equal P xs ys)) (_ false)))
     ((SetV _ xs) (match b ((SetV _ ys) (and (ext-subset P xs ys) (ext-subset P ys xs))) (_ false)))
+    ((SetOpV _ op l r)
+      (match b ((SetOpV _ op2 l2 r2) (and (= op op2) (and (ext-equal P l l2) (ext-equal P r r2)))) (_ false)))
     ((ADTV c _ xs)
       (match (sort-equality P c)
         ((Some _) (exists ((fuel Int)) (= (value-eq P fuel a b) (Ok true))))
@@ -3811,6 +3874,61 @@ the second, and fails when one isn't.
   (match xs
     ((Nil) true)
     ((Cons x rest) (and (ext-member P ys x) (ext-subset P rest ys)))))
+
+;; the extensional membership in a set of the operations on sets, which a
+;; proposition reads: it may read `ext-equal` negatively, as `ext-equal`
+;; itself doesn't
+(define (ext-member-set (P Program) (s Value) (v Value)) Bool
+  (match s
+    ((SetV _ xs) (ext-member P xs v))
+    ((SetOpV _ op l r)
+      (match op
+        ((IntersectionOp) (and (ext-member-set P l v) (ext-member-set P r v)))
+        ((UnionOp) (or (ext-member-set P l v) (ext-member-set P r v)))
+        ((DifferenceOp) (and (ext-member-set P l v) (not (ext-member-set P r v))))))
+    (_ false)))
+
+;; each element of `s` is in `t`: for an operation, the candidates are the
+;; elements of the sets that `s` is made of, those of the left operand of an
+;; intersection or a difference, and of both of a union, that are in `s`
+(define (ext-subset-set (P Program) (s Value) (t Value)) Bool
+  (match s
+    ((SetV _ xs) (members-in P xs t))
+    (_ (cands-in P s s t))))
+
+(define (members-in (P Program) (xs (List Value)) (t Value)) Bool
+  (match xs
+    ((Nil) true)
+    ((Cons x rest) (and (ext-member-set P t x) (members-in P rest t)))))
+
+(define (cands-in (P Program) (c Value) (s Value) (t Value)) Bool
+  (match c
+    ((SetV _ xs) (all-in P xs s t))
+    ((SetOpV _ op l r)
+      (match op
+        ((UnionOp) (and (cands-in P l s t) (cands-in P r s t)))
+        (_ (cands-in P l s t))))
+    (_ true)))
+
+(define (all-in (P Program) (xs (List Value)) (s Value) (t Value)) Bool
+  (match xs
+    ((Nil) true)
+    ((Cons x rest)
+      (and (or (not (ext-member-set P s x)) (ext-member-set P t x)) (all-in P rest s t)))))
+
+(define (is-set (v Value)) Bool
+  (match v
+    ((SetV _ _) true)
+    ((SetOpV _ _ _ _) true)
+    (_ false)))
+
+;; the equality of a proposition: two sets, one of them an operation, are
+;; equal when each is a subset of the other, and other values as `ext-equal`
+;; says
+(define (prop-ext-equal (P Program) (a Value) (b Value)) Bool
+  (if (and (and (is-set a) (is-set b)) (or (set-op a) (set-op b)))
+    (and (ext-subset-set P a b) (ext-subset-set P b a))
+    (ext-equal P a b)))
 ```
 
 ## Captured environments
@@ -4850,6 +4968,11 @@ read.
         (_ false)))))
 
 (case equiv-value (SetV t xs) (match w ((SetV u ys) (and (= (erase t) (erase u)) (equiv-values xs ys))) (_ false)))
+
+(case equiv-value (SetOpV t op l r)
+  (match w
+    ((SetOpV u op2 l2 r2) (and (and (= (erase t) (erase u)) (= op op2)) (and (equiv-value l l2) (equiv-value r r2))))
+    (_ false)))
 
 (case equiv-value (BagV t xs) (match w ((BagV u ys) (and (= (erase t) (erase u)) (equiv-bag xs ys))) (_ false)))
 

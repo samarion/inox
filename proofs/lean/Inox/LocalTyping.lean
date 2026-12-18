@@ -279,7 +279,9 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
       simp only [Oracle.rhsWith, Function.comp, env_types]
       have e1 : ∀ vs, gsw v1 v2 (.all_have_type P (.Env t (l ++ v1)) vs u) =
           .all_have_type P (.Env t (l ++ v2)) vs u := by gsub []
-      simp only [e1] <;> rfl
+      have e2 : ∀ vs, gsw v1 v2 (.all_have_type P (.Env t (l ++ v1)) vs (.SetType u)) =
+          .all_have_type P (.Env t (l ++ v2)) vs (.SetType u) := by gsub []
+      simp only [e1, e2] <;> rfl
     | BagType u =>
       refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
       simp only [Oracle.rhsWith, Function.comp, env_types]

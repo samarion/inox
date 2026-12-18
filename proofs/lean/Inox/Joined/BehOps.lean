@@ -205,8 +205,9 @@ theorem er2_set (h : EvH O P gd n e1 e2 a) :
     ER2 (HV O P) (eval_set O P gd n e1 a) (fun m => eval_set O P gd m e2 a) := by
   simp only [eval_set_bnd]
   refine er2_bnd h fun x y hxy => ?_
-  have := er2_pass hxy 11
-  cases x <;> cases y <;> simp only [vkind] at this ⊢ <;> simpa using this
+  have hk := hv_kind hxy
+  cases x <;> cases y <;> simp only [vkind] at hk <;> (try omega) <;>
+    first | exact er2_const hxy | exact er2_const trivial
 
 theorem er2_bag (h : EvH O P gd n e1 e2 a) :
     ER2 (HV O P) (eval_bag O P gd n e1 a) (fun m => eval_bag O P gd m e2 a) := by

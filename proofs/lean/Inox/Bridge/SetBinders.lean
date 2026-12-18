@@ -175,6 +175,13 @@ theorem wf_has_type_set {A : Ty} (h : ∀ xs, O.WF (.all_have_type P env xs A)) 
     O.WF (.has_type P env v (.SetType A)) := by
   cases v
   case SetV B xs => wf_of [h xs]
+  case SetOpV B op l r =>
+    have hl := wf_has_type_set h l
+    have hr := wf_has_type_set h r
+    have h0 : O.WF (.all_have_type P env [] (.SetType A)) := by wf_leaf
+    have h1 : O.WF (.all_have_type P env [r] (.SetType A)) := by wf_of [hr, h0]
+    have h2 : O.WF (.all_have_type P env [l, r] (.SetType A)) := by wf_of [hl, h1]
+    wf_of [h2]
   all_goals wf_leaf
 
 theorem wf_set_all (hO : O.Sound) {A B : Ty} {xs : List Value}
@@ -368,6 +375,100 @@ theorem map_has_type_memC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {t
     · exact h.1
     · exact map_has_type_memC hO hTW h.2 e he
 
+theorem any_has_closure_false : ∀ {xs : List Value}, (∀ x ∈ xs, has_closure x = false) →
+    any_has_closure xs = false
+  | [], _ => rfl
+  | x :: xs, h => by
+    simp only [any_has_closure, h x (by simp),
+      any_has_closure_false (fun y hy => h y (List.mem_cons_of_mem _ hy)), Bool.or_false]
+
+/-- A set whose elements the program gives a type whose values hold no closure holds no closure, so
+it isn't the operation of sets with closures. -/
+theorem set_no_closure_w (hO : O.Sound) {env : Env} {A : Ty} (hE : EqTy D A)
+    (hA : ∀ x, O.WF (.has_type P env x A) → O.has_type P env x A = true → HasV D x A) :
+    ∀ (v : Value), O.WF (.has_type P env v (.SetType A)) →
+      O.has_type P env v (.SetType A) = true → set_has_closure v = false
+  | .SetV B xs, hw, h => by
+    have hwA := wf_set_all hO hw h
+    have h' := h
+    rw [hO.has_type _ _ _ _ hw] at h'
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h'
+    have hall := all_have_type_mem_w hO hwA h'.2.1
+    simp only [set_has_closure]
+    exact Inox.Equivalent.any_closure_of_has <| any_has_closure_false fun x hx =>
+      no_closure_hasV hE (hA x (hall x hx).1 (hall x hx).2)
+  | .SetOpV B op l r, hw, h => by
+    have h' := h
+    rw [hO.has_type _ _ _ _ hw] at h'
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h'
+    have hw2 : O.WF (.all_have_type P env [l, r] (.SetType A)) :=
+      hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1, h'.2.1, h'.2.2, h])
+    have hall := all_have_type_mem_w hO hw2 h'.2.2
+    have e1 := set_no_closure_w hO hE hA l (hall l (by simp)).1 (hall l (by simp)).2
+    have e2 := set_no_closure_w hO hE hA r (hall r (by simp)).1 (hall r (by simp)).2
+    have := h'.2.1
+    simp [e1, e2] at this
+  | .IntV _, _, _ | .BoolV _, _, _ | .UnitV, _, _ | .CharV _, _, _ | .RealV _ _, _, _
+  | .StringV _, _, _ | .BVV _ _ _, _, _ | .FPV _ _ _, _, _ | .RoundingModeV _, _, _
+  | .TupleV _, _, _ | .BagV _ _, _, _ | .MapV _ _ _ _, _, _ | .ClosureV _ _ _, _, _
+  | .ADTV _ _ _, _, _ | .PropV _ _, _, _ => rfl
+
+/-- `set_no_closure_w`, for an oracle of `Oracle.TypingWF`. -/
+theorem set_no_closureC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {env : Env} {A : Ty}
+    (hE : EqTy D A) (hA : ∀ x, O.has_type P env x A = true → HasV D x A) :
+    ∀ (v : Value), O.has_type P env v (.SetType A) = true → set_has_closure v = false
+  | .SetV B xs, h => by
+    have h' := h
+    rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) h)] at h'
+    simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq] at h'
+    have hall := all_have_type_memC hO hTW h'.2.1
+    simp only [set_has_closure]
+    exact Inox.Equivalent.any_closure_of_has <| any_has_closure_false fun x hx =>
+      no_closure_hasV hE (hA x (hall x hx))
+  | .SetOpV B op l r, h => by
+    have h' := h
+    rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) h)] at h'
+    simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq] at h'
+    have hall := all_have_type_memC hO hTW h'.2.2
+    have e1 := set_no_closureC hO hTW hE hA l (hall l (by simp))
+    have e2 := set_no_closureC hO hTW hE hA r (hall r (by simp))
+    have := h'.2.1
+    simp [e1, e2] at this
+  | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _
+  | .StringV _, _ | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _
+  | .TupleV _, _ | .BagV _ _, _ | .MapV _ _ _ _, _ | .ClosureV _ _ _, _
+  | .ADTV _ _ _, _ | .PropV _ _, _ => rfl
+
+/-- A symbolic set isn't of a set type whose values hold no closure. -/
+theorem has_type_setop_w (hO : O.Sound) {env : Env} {A : Ty} (hE : EqTy D A)
+    (hA : ∀ x, O.WF (.has_type P env x A) → O.has_type P env x A = true → HasV D x A)
+    {B : Ty} {op : BagOp} {l r : Value} (hw : O.WF (.has_type P env (.SetOpV B op l r) (.SetType A))) :
+    O.has_type P env (.SetOpV B op l r) (.SetType A) = false := by
+  cases h : O.has_type P env (.SetOpV B op l r) (.SetType A)
+  · rfl
+  · have e := set_no_closure_w hO hE hA _ hw h
+    have h' := h
+    rw [hO.has_type _ _ _ _ hw] at h'
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h'
+    simp only [set_has_closure] at e
+    rw [e] at h'
+    exact absurd h'.2.1 (by simp)
+
+/-- `has_type_setop_w`, for an oracle of `Oracle.TypingWF`. -/
+theorem has_type_setopC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {env : Env} {A : Ty}
+    (hE : EqTy D A) (hA : ∀ x, O.has_type P env x A = true → HasV D x A)
+    {B : Ty} {op : BagOp} {l r : Value} :
+    O.has_type P env (.SetOpV B op l r) (.SetType A) = false := by
+  cases h : O.has_type P env (.SetOpV B op l r) (.SetType A)
+  · rfl
+  · have e := set_no_closureC hO hTW hE hA _ h
+    have h' := h
+    rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) h)] at h'
+    simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq] at h'
+    simp only [set_has_closure] at e
+    rw [e] at h'
+    exact absurd h'.2.1 (by simp)
+
 /-! ## The types of the parameters of quantifiers -/
 
 /-- The typing of values of a type of `QBindTy` is well-founded. -/
@@ -425,6 +526,11 @@ theorem QBindTy.has_type_iff (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
           (fun a ha => no_closure_hasV (eqTy_qty hT.2 hq) (hxs a ha))
           fun a ha b hb' => value_eq_hasV hD hO P hPD (eqTy_qty hT.2 hq) (hxs a ha) (hxs b hb')]
         exact congrArg _ (decide_eq_true (p := ((xs.map (trV D)).Nodup)) hn)
+    case SetOpV B op l r =>
+      have hf := has_type_setop_w (B := B) (op := op) (l := l) (r := r) hO (eqTy_qty hT.2 hq)
+        (fun x _ h => ((ih x).1 h).1) (wf_has_type_set (wf_all_have_type hwA) _)
+      rw [hO.has_type _ _ _ _ (wf_has_type_set (wf_all_have_type hwA) _)] at hf
+      simp only [hf]; simp [HasV]
     all_goals simp [HasV]
   | _, .real, _, env, u => by
     rw [real_has_type_iff hO]
@@ -522,6 +628,10 @@ theorem QBindTy.hasV_w (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {env 
       have hall := all_have_type_mem_w hO hwA h'.2.1
       exact hasV_set_of' h'.1 hT.1 hT.2 fun x hx =>
         QBindTy.hasV_w hO hD hPD hq hT.1 (hall x hx).1 (hall x hx).2
+    case SetOpV B op l r =>
+      rw [has_type_setop_w hO (eqTy_qty hT.2 hq)
+        (fun x hw h => QBindTy.hasV_w hO hD hPD hq hT.1 hw h) hw] at h
+      simp at h
     all_goals (rw [hO.has_type _ _ _ _ hw] at h; simp at h)
   | _, .real, _, _, _, h => (real_has_type_iff hO).mp h
   | .MapType A B, .map ha hb, hT, u, hw, h => by
@@ -555,6 +665,10 @@ theorem QBindTy.hasV_C (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD :
       rw [resolve_frag hO _ A hT.1, erase_frag hT.1] at h'
       have hall := all_have_type_memC hO hTW h'.2.1
       exact hasV_set_of' h'.1 hT.1 hT.2 fun x hx => QBindTy.hasV_C hO hTW hD hPD hq hT.1 (hall x hx)
+    case SetOpV B op l r =>
+      rw [has_type_setopC hO hTW (eqTy_qty hT.2 hq)
+        (fun x h => QBindTy.hasV_C hO hTW hD hPD hq hT.1 h)] at h
+      simp at h
     all_goals (rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; simp at h)
   | _, .real, _, _, h => (real_has_type_iff hO).mp h
   | .MapType A B, .map ha hb, hT, u, h => by

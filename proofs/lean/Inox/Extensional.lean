@@ -436,6 +436,7 @@ theorem ev_ptypes (hO : O.Sound) {h h' : Value} (hev : EV h h') {As : List Ty}
     (fun _ _ => Iff.rfl) (fun _ _ _ => by simp [ptypes]) ?_ (fun _ _ _ _ => by simp [ptypes])
     (fun _ _ _ _ => by simp [ptypes]) (fun _ _ _ _ _ _ _ _ => by simp [ptypes])
     (fun _ _ _ _ _ => by simp [ptypes]) (fun _ _ _ _ _ _ _ _ => by simp [ptypes])
+    (fun _ _ _ _ _ _ _ _ _ _ => by simp [ptypes])
   intro ps b tys vars qs c vars2 pairs h1 _
   cases hp : pair_params [] ps qs with
   | none => simp [hp, join_pairs] at h1

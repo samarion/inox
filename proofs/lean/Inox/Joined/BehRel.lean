@@ -57,7 +57,7 @@ def Alike (S : Value → Value → Prop) (F G : Int → Result Value) : Prop :=
 /-- The values that are their own observations: neither data with fields nor closures nor
 propositions. -/
 def scalarV : Value → Bool
-  | .TupleV _ | .ClosureV .. | .SetV .. | .BagV .. | .MapV .. | .ADTV .. | .PropV .. => false
+  | .TupleV _ | .ClosureV .. | .SetV .. | .SetOpV .. | .BagV .. | .MapV .. | .ADTV .. | .PropV .. => false
   | _ => true
 
 /-- One step of bisimulation, given the relation `S` of the components. -/
@@ -65,6 +65,7 @@ def BStep (O : Oracle) (P : Program) (S : Value → Value → Prop) : Value → 
   | .TupleV xs, .TupleV ys => LRel S xs ys
   | .ADTV c t xs, .ADTV c' t' ys => c = c' ∧ t = t' ∧ LRel S xs ys
   | .SetV t xs, .SetV t' ys => t = t' ∧ LRel S xs ys
+  | .SetOpV t op l r, .SetOpV t' op' l' r' => t = t' ∧ op = op' ∧ S l l' ∧ S r r'
   | .BagV t xs, .BagV t' ys => t = t' ∧ BagRel S xs ys
   | .MapV k t xs a, .MapV k' t' ys b => k = k' ∧ t = t' ∧ MapRel S xs ys ∧ S a b
   | .PropV e (.Env tys vs), .PropV e' (.Env tys' ws) => e = e' ∧ tys = tys' ∧ BindRel S vs ws
@@ -124,6 +125,7 @@ theorem bstep_mono {S S' : Value → Value → Prop} (h : ∀ a b, S a b → S' 
     | exact ⟨hs.1, bagRel_mono h hs.2⟩
     | exact ⟨hs.1, hs.2.1, mapRel_mono h hs.2.2.1, h _ _ hs.2.2.2⟩
     | exact ⟨hs.1, hs.2.1, bindRel_mono h hs.2.2⟩
+    | exact ⟨hs.1, hs.2.1, h _ _ hs.2.2.1, h _ _ hs.2.2.2⟩
     | exact fun gd xs => alike_mono h (hs gd xs)
 
 /-- Bisimilarity is a bisimulation. -/
@@ -162,6 +164,7 @@ theorem eq_isBisim : IsBisim O P (· = ·) := by
   | TupleV xs => exact lrel_refl hr xs
   | ADTV c t xs => exact ⟨rfl, rfl, lrel_refl hr xs⟩
   | SetV t xs => exact ⟨rfl, lrel_refl hr xs⟩
+  | SetOpV t op l r => exact ⟨rfl, rfl, rfl, rfl⟩
   | BagV t xs => exact ⟨rfl, bagRel_refl hr xs⟩
   | MapV k t xs a => exact ⟨rfl, rfl, mapRel_refl hr xs, rfl⟩
   | PropV e env => cases env with | Env tys vs => exact ⟨rfl, rfl, bindRel_refl hr vs⟩
@@ -283,6 +286,7 @@ theorem isBisim_comp {S T : Value → Value → Prop} (hS : IsBisim O P S) (hT :
         _, h1.2.2.2, h2.2.2.2⟩
     | exact ⟨h1.1.trans h2.1, h1.2.1.trans h2.2.1, bindRel_comp h1.2.2 h2.2.2⟩
     | exact fun gd xs => alike_comp (h1 gd xs) (h2 gd xs)
+    | exact ⟨h1.1.trans h2.1, h1.2.1.trans h2.2.1, ⟨_, h1.2.2.1, h2.2.2.1⟩, _, h1.2.2.2, h2.2.2.2⟩
     | exact ⟨fun xs => alike_comp (h1.1 xs) (h2.1 xs), fun xs => alike_comp (h1.2 xs) (h2.2 xs)⟩
 
 theorem bisim_trans {u v w : Value} (h1 : Bisim O P u v) (h2 : Bisim O P v w) :
@@ -308,6 +312,8 @@ inductive HC (O : Oracle) (P : Program) : Value → Value → Prop where
   | adt {c : Id} {t : List Ty} {xs ys : List Value} (h : HL O P xs ys) :
       HC O P (.ADTV c t xs) (.ADTV c t ys)
   | set {t : Ty} {xs ys : List Value} (h : HL O P xs ys) : HC O P (.SetV t xs) (.SetV t ys)
+  | setop {t : Ty} {op : BagOp} {l l2 r r2 : Value} (hl : HV O P l l2) (hr : HV O P r r2) :
+      HC O P (.SetOpV t op l r) (.SetOpV t op l2 r2)
   | bag {t : Ty} {xs ys : List BagEntry} (h : HB O P xs ys) : HC O P (.BagV t xs) (.BagV t ys)
   | map {k t : Ty} {xs ys : List MapEntry} {a b : Value} (h : HM O P xs ys) (hd : HV O P a b) :
       HC O P (.MapV k t xs a) (.MapV k t ys b)
@@ -359,6 +365,7 @@ theorem hc_refl : ∀ v : Value, HC O P v v
   | .TupleV xs => .tuple (hl_refl xs)
   | .ClosureV _ _ (.Env _ vs) => .clo (he_refl vs)
   | .SetV _ xs => .set (hl_refl xs)
+  | .SetOpV _ _ l r => .setop (hv_refl l) (hv_refl r)
   | .BagV _ xs => .bag (hb_refl xs)
   | .MapV _ _ xs a => .map (hm_refl xs) (hv_refl a)
   | .ADTV _ _ xs => .adt (hl_refl xs)

@@ -208,6 +208,9 @@ theorem rhs_ext_equal (hO : O.Sound) {a a' c c' : Value} (ha : AppSame O P a a')
 
 /-- The extensional equalities of values that it compares alike are determined alike, with the
 same answers. -/
+theorem app_same_set_op {a a' : Value} (h : AppSame O P a a') : set_op a = set_op a' := by
+  rcases h with rfl | ⟨_, _, _, _, _, _, rfl, rfl, _⟩ <;> rfl
+
 theorem ext_equal_same (hO : O.Sound) {a a' c c' : Value} (ha : AppSame O P a a')
     (hc : AppSame O P c c') :
     (O.Det (.ext_equal P a c) (O.ext_equal P a c) ↔
@@ -263,11 +266,12 @@ theorem ftruth_extEq_same (hO : O.Sound) {A : Asm} {G : Graph} {m : Int} {env : 
   rw [hR']
   simp only []
   obtain ⟨hiff, heq⟩ := ext_equal_same hO ha hc
+  rw [← app_same_set_op ha, ← app_same_set_op hc]
   by_cases hd : O.Det (.ext_equal P a c) (O.ext_equal P a c)
-  · rw [dite_eq_left_of_eq_true (eq_true hd), dite_eq_left_of_eq_true (eq_true (hiff.1 hd)),
-      heq hd]
-  · rw [dite_eq_right_of_eq_false (eq_false hd),
-      dite_eq_right_of_eq_false (eq_false (fun h => hd (hiff.2 h)))]
+  · by_cases hs : set_op a = false ∧ set_op c = false
+    · rw [dif_pos ⟨hd, hs⟩, dif_pos ⟨hiff.1 hd, hs⟩, heq hd]
+    · rw [dif_neg (fun h => hs h.2), dif_neg (fun h => hs h.2)]
+  · rw [dif_neg (fun h => hd h.1), dif_neg (fun h => hd (hiff.2 h.1))]
 
 end
 

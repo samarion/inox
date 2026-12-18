@@ -788,18 +788,71 @@ theorem typed_entries {env : Env} {U W : Ty} : ∀ {xs : List MapEntry},
     · cases e; exact ⟨⟨hw1, h'.1.1⟩, ⟨hw2, h'.1.2⟩⟩
     · exact typed_entries hw3 h'.2 a b hx
 
-/-- A typed set is a set of typed elements. -/
-theorem typed_set {env : Env} {r : Value} {U : Ty} (h : Typed O Ps env r (.SetType U)) :
-    ∃ A xs, r = .SetV A xs ∧ ∀ x ∈ xs, Typed O Ps env x U := by
+omit hO in
+theorem any_closure_mem : ∀ {xs : List Value}, any_closure xs = true →
+    ∃ ps b e, Value.ClosureV ps b e ∈ xs
+  | [], h => by simp [any_closure] at h
+  | x :: xs, h => by
+    rw [Inox.Equivalent.any_closure_cons] at h
+    cases x with
+    | ClosureV ps b e => exact ⟨ps, b, e, .head _⟩
+    | _ =>
+      simp only [Inox.Equivalent.isClo, Bool.false_or] at h
+      obtain ⟨ps, b, e, hm⟩ := any_closure_mem h
+      exact ⟨ps, b, e, .tail _ hm⟩
+
+/-- A typed set with a closure among the elements of its sets has a typed closure of the type of
+its elements. -/
+theorem typed_set_clo {env : Env} {U : Ty} (r : Value) (h : Typed O Ps env r (.SetType U))
+    (hc : set_has_closure r = true) : ∃ ps b e, Typed O Ps env (.ClosureV ps b e) U := by
   obtain ⟨hw, ht⟩ := h
   have ht' := ht
   rw [hO.has_type _ _ _ _ hw] at ht'
-  cases r <;> simp only [Bool.and_eq_true, decide_eq_true_eq, reduceCtorEq, Bool.false_eq_true]
-    at ht'
-  rename_i A xs
-  have hwa : O.WF (.all_have_type Ps env xs U) :=
-    hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, ht'.1, ht'.2.1, ht'.2.2, ht])
-  exact ⟨A, xs, rfl, typed_all hO hwa ht'.2.1⟩
+  cases r with
+  | SetV A xs =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at ht'
+    have hwa : O.WF (.all_have_type Ps env xs U) :=
+      hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, ht'.1, ht'.2.1, ht'.2.2, ht])
+    simp only [set_has_closure] at hc
+    obtain ⟨ps, b, e, hm⟩ := any_closure_mem hc
+    exact ⟨ps, b, e, typed_all hO hwa ht'.2.1 _ hm⟩
+  | SetOpV B op l r =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at ht'
+    have hwa : O.WF (.all_have_type Ps env [l, r] (.SetType U)) :=
+      hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, ht'.1, ht'.2.1, ht'.2.2, ht])
+    have hall := typed_all hO hwa ht'.2.2
+    simp only [set_has_closure, Bool.or_eq_true] at hc
+    rcases hc with hc | hc
+    · exact typed_set_clo l (hall l (by simp)) hc
+    · exact typed_set_clo r (hall r (by simp)) hc
+  | _ => simp [set_has_closure] at hc
+
+/-- A typed set of elements of a type without closures is a set of typed elements. -/
+theorem typed_set {env : Env} {r : Value} {U : Ty} (h : Typed O Ps env r (.SetType U))
+    (hU : ∀ ps b e, ¬ Typed O Ps env (.ClosureV ps b e) U) :
+    ∃ A xs, r = .SetV A xs ∧ ∀ x ∈ xs, Typed O Ps env x U := by
+  have h0 := h
+  obtain ⟨hw, ht⟩ := h
+  have ht' := ht
+  rw [hO.has_type _ _ _ _ hw] at ht'
+  cases r with
+  | SetV A xs =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at ht'
+    have hwa : O.WF (.all_have_type Ps env xs U) :=
+      hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, ht'.1, ht'.2.1, ht'.2.2, ht])
+    exact ⟨A, xs, rfl, typed_all hO hwa ht'.2.1⟩
+  | SetOpV B op l r =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at ht'
+    obtain ⟨ps, b, e, hc⟩ := typed_set_clo hO _ h0 (by simp only [set_has_closure]; exact ht'.2.1)
+    exact absurd hc (hU ps b e)
+  | _ => simp only [Bool.and_eq_true, decide_eq_true_eq, reduceCtorEq, Bool.false_eq_true] at ht'
+
+omit hO in
+theorem has_ek_clo {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {e : EK}
+    {ps : List Param} {b : Expr} {env : Env} (h : Has T Cd e.lk (.ClosureV ps b env)) : False := by
+  cases e with
+  | prim p => cases p <;> cases h
+  | _ => cases h
 
 /-- A typed map is a map of typed keys, values and default. -/
 theorem typed_map {env : Env} {r : Value} {U W : Ty} (h : Typed O Ps env r (.MapType U W)) :
@@ -857,6 +910,7 @@ theorem typed_elem {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : I
     exact ⟨hh, r', hr⟩
   | _, _, .set he, r, h => by
     obtain ⟨A, xs, rfl, hxs⟩ := typed_set hO h
+      (fun _ _ _ hc => has_ek_clo (typed_elem hF hA hTW hD he hc).1)
     have hx := fun x hx => typed_elem hF hA hTW hD he (hxs x hx)
     obtain ⟨zs, hz⟩ := pw_exists (fun x hx' => (hx x hx').2)
     exact ⟨.mset fun x hx' => (hx x hx').1, .SetV A zs, pw_pm hz⟩
@@ -924,6 +978,7 @@ theorem typed_kind {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : I
   | _, _, .ref hk, r, h => typed_kind hF hA hTW hD hk (typed_refinement hO h).1
   | _, _, .set he, r, h => by
     obtain ⟨A, xs, rfl, hxs⟩ := typed_set hO h
+      (fun _ _ _ hc => has_ek_clo (typed_elem hO hF hA hTW hD he hc).1)
     have hx := fun x hx => typed_elem hO hF hA hTW hD he (hxs x hx)
     obtain ⟨zs, hz⟩ := pw_exists (fun x hx' => (hx x hx').2)
     exact ⟨.set fun x hx' => (hx x hx').1, .SetV A zs, hz⟩
