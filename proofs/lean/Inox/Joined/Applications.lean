@@ -10400,20 +10400,6 @@ theorem lower_solution {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp :
   input_link_model hO hEC hRsp hty hsrc hplain htrustF (List.Subset.refl _) (lowerCheck_linkCheck hlow) htyped hft hfnT
     hinst hit hTW hTQ
 
-/-- `lower_solution`, yielding `LinkModelTyped` under `InputTrustedTyped` (no `L0.fnT.isEmpty` gate). -/
-theorem lower_solution_typed {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
-    (hty : Inox.Extend.LogosTyping) {r : TermSteps} (hsrc : sourceCheck r = true)
-    {R : InputRead} {L0 : Link}
-    (hplain : plainCheck r = true)
-    (htrustF : InputTrustedTyped O R r L0)
-    (hlow : lowerCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
-    (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
-    (hTQ : O.TypingWF (linkProgram R r L0)) :
-    ∀ vs, InputSolution O R vs → ∃ G vs', LinkModelTyped O R r L0 G vs' :=
-  input_link_model_typed hO hEC hRsp hty hsrc hplain htrustF (List.Subset.refl _) (lowerCheck_linkCheck hlow) htyped hft hfnT
-    hinst hit hTW hTQ
-
 /-- `no_input_solution_at`, where the facts that the check doesn't cover are trusted
 (`InputTrusted`): the input half (`input_link_model`) composed with the script half
 (`no_solutionQ_of_reachedTrAt`). -/
@@ -10443,37 +10429,6 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
     (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil
     (fun env => guardsOk_mono (hGd env) hgL) vs'
     (fun ht => (hT ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa
-    (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
-    (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h) hWv hXs hF hS
-
-/-- `no_input_solution_atTr`, without the `L0.fnT.isEmpty` gate: composes `input_link_model_typed`
-with `no_solutionQ_of_reachedTrAt_nf` at `typed := true`. -/
-theorem no_input_solution_atTr_typed {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
-    (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    {gs : List String} (hr : termSteps checked tups fns gs = .ok r)
-    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
-    {R : InputRead} {L0 : Link}
-    (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
-    (hplain : plainCheck r = true)
-    {X : List Smtm.SmtTerm} (htrustF : InputTrustedTypedWith O R r L0 X) (hX : X ⊆ typedVarsX R r L0)
-    (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
-    (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
-    (hTQ : O.TypingWF (linkProgram R r L0))
-    (hgL : ∀ g ∈ r.guards, g ∈ L0.tys.map (·.1)) :
-    ∀ vs, ¬ InputSolution O R vs := by
-  intro vs hsol
-  obtain ⟨G, vs', hG, hU, hRr, hGd, hNA, hT, hRa, hWv, hXs, hF, hS⟩ :=
-    input_link_model_typed hO hEC hRsp hty hsrc hplain htrustF hX hlink
-      htyped hft hfnT hinst hit hTW hTQ vs hsol
-  exact no_solutionQ_of_reachedTrAtL_nfX (Rf := L0.refinements R) (Rr := resultRefsOf R r L0)
-    (typed := true) (Ra := appRefsOf R r L0) (Ls := []) (Lc := []) (wit := witFlag R r L0)
-    (X := X) sound hO
-    hTQ hty hAccept hr hcheck htrust hsrc hapart (by simp [propsOk, hplain]) hG hU hRr hNA
-    (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil
-    (fun env => guardsOk_mono (hGd env) hgL) vs'
-    (fun _ => hT) hRa
     (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
     (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h) hWv hXs hF hS
 
@@ -10566,26 +10521,6 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound) (h
     hlink htyped hft hfnT hinst hit hTW hTQ
     (guards_sub_steps hr _)
 
-/-- `no_input_solution_at`, without the `L0.fnT.isEmpty` gate (`reachedCheckU ... true ...`). -/
-theorem no_input_solution_at_typed {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
-    (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r)
-    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
-    {R : InputRead} {L0 : Link}
-    (hreached : reachedCheckU r (L0.refinements R) (resultRefsOf R r L0) true
-      (appRefsOf R r L0) [] [] (witFlag R r L0) = true) (hplain : plainCheck r = true)
-    (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
-    (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
-    (hTQ : O.TypingWF (linkProgram R r L0)) :
-    ∀ vs, ¬ InputSolution O R vs := by
-  simp only [reachedCheckU, Bool.and_eq_true] at hreached
-  exact no_input_solution_atTr_typed sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc hreached.1.1 hplain
-    (X := []) (fun _ _ _ _ _ => factsHoldExcept_of_all (Inox.Rules.all_coveredMix hreached.2)) (List.nil_subset _)
-    hlink htyped hft hfnT hinst hit hTW hTQ
-    (guards_sub_steps hr _)
-
 /-- The input has no solution: where the theorem of `no_solution_of_reachedR` holds of a
 certificate, with the refinements of the fields of the input, and its input is lowered to the
 program and the query that Logos reads from it (`linkCheck`), no values of the variables of the
@@ -10625,41 +10560,6 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hEC 
     (by rw [e1]; exact hreached) hplain (by rw [e2]; exact hlink) (by rw [e4]; exact htyped)
     (by rw [e3]; exact hft) (by rw [fnTCheck_interps]; exact hfnT) hinst hit hTW (by rw [lp_interps]; exact hTQ)
 
-/-- `no_input_solution`, without the `L.fnT.isEmpty` gate (`reachedCheckU ... true ...`). -/
-theorem no_input_solution_typed {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
-    (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r)
-    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
-    {R : InputRead} (L : Link)
-    (hreached : reachedCheckU r (L.refinements R) (resultRefsOf R r L) true
-      (appRefsOf R r L) [] [] (witFlag R r L) = true) (hplain : plainCheck r = true)
-    {sk ms gd ps : Bool} (_hR : readInput certificate sk ms gd ps = .ok R)
-    (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
-    (hfnT : fnTCheck R r L = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
-    (hTQ : O.TypingWF (linkProgram R r L)) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
-      O.TypingWF { R with interps := is }.program →
-      ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
-  intro is hit hTW
-  have e1 : reachedCheckU r (L.refinements { R with interps := is })
-      (resultRefsOf { R with interps := is } r L) true (appRefsOf { R with interps := is } r L)
-      [] [] (witFlag { R with interps := is } r L) =
-      reachedCheckU r (L.refinements R) (resultRefsOf R r L) true (appRefsOf R r L) [] []
-        (witFlag R r L) := by
-    rw [refs_interps, witFlag_interps]
-    rfl
-  have e2 : linkCheck { R with interps := is } r L = linkCheck R r L := by
-    unfold linkCheck
-    simp only [withRefs_interps, refsOf_interps, linkCheckAt_interps]
-  have e3 : InputRead.funTysOk { R with interps := is } = R.funTysOk := rfl
-  have e4 : typedCheck { R with interps := is } r L = typedCheck R r L := by
-    unfold typedCheck
-    simp only [sig_interps, refs_interps, invLowFn_interps]
-  exact no_input_solution_at_typed sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc (R := { R with interps := is })
-    (by rw [e1]; exact hreached) hplain (by rw [e2]; exact hlink) (by rw [e4]; exact htyped)
-    (by rw [e3]; exact hft) (by rw [fnTCheck_interps]; exact hfnT) hinst hit hTW (by rw [lp_interps]; exact hTQ)
-
 /-- `no_input_solution`, where the facts that the check doesn't cover are trusted, whatever the
 interpretations of the uninterpreted functions (`InputTrusted`). -/
 theorem no_input_solution_tr {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
@@ -10690,35 +10590,5 @@ theorem no_input_solution_tr {O : Oracle} (sound : LogosSound) (hO : O.Sound) (h
   exact no_input_solution_atTr sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc
     (R := { R with interps := is }) hapart hplain htrustF (List.Subset.refl _) (by rw [e2]; exact hlink)
     (by rw [e4]; exact htyped) (by rw [e3]; exact hft) (by rw [fnTCheck_interps]; exact hfnT) hinst hit hTW (by rw [lp_interps]; exact hTQ) hgL
-
-/-- `no_input_solution_tr`, without the `L.fnT.isEmpty` gate (`InputTrustedTyped`). -/
-theorem no_input_solution_tr_typed {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
-    (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r)
-    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
-    {R : InputRead} (L : Link)
-    (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
-    (hplain : plainCheck r = true)
-    {sk ms gd ps : Bool} (_hR : readInput certificate sk ms gd ps = .ok R)
-    (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
-    (hfnT : fnTCheck R r L = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
-    (hTQ : O.TypingWF (linkProgram R r L)) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
-      O.TypingWF { R with interps := is }.program →
-      InputTrustedTyped O { R with interps := is } r L →
-      ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
-  intro is hit hTW htrustF
-  have e2 : linkCheck { R with interps := is } r L = linkCheck R r L := by
-    unfold linkCheck
-    simp only [withRefs_interps, refsOf_interps, linkCheckAt_interps]
-  have e3 : InputRead.funTysOk { R with interps := is } = R.funTysOk := rfl
-  have e4 : typedCheck { R with interps := is } r L = typedCheck R r L := by
-    unfold typedCheck
-    simp only [sig_interps, refs_interps, invLowFn_interps]
-  exact no_input_solution_atTr_typed sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc
-    (R := { R with interps := is }) hapart hplain htrustF (List.Subset.refl _) (by rw [e2]; exact hlink)
-    (by rw [e4]; exact htyped) (by rw [e3]; exact hft) (by rw [fnTCheck_interps]; exact hfnT) hinst hit hTW (by rw [lp_interps]; exact hTQ)
-    (guards_sub_steps hr _)
 
 end Inox.Joined

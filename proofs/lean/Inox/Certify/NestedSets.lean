@@ -16,9 +16,8 @@ induction on the nesting depth `k` (supporting both `Expr.Implies` and `Expr.Pro
 `setOkN_of_input` and `setOkN_of_input_same`, and composes `Inox.Joined.input_link_model_base_nest`
 with `Inox.SetTypings.factsHold_of_setJustifiedN`, `Inox.SetTypings.nHold_of_qs`,
 `Inox.Justified.factsHold_of_justified`, and `Inox.Bridge.no_solutionQ_of_reachedTrAt` to obtain
-unconditional `no_input_solution_setsN_linked` and `no_input_solution_setsNNoCx_linked` (with no
-`NestLinked` hypothesis), alongside the legacy `NestLinked`-parameterized `no_input_solution_setsN`
-and `no_input_solution_setsNNoCx`.
+`no_input_solution_setsN_linked` and `no_input_solution_setsNNoCx_linked`, with no `NestLinked`
+hypothesis.
 -/
 
 namespace Inox.Certify
@@ -1028,134 +1027,8 @@ private theorem factsHold_of_setJustifiedN_good
     factsHoldExcept_of_setJustifiedN_good hty hN (pre := []) rfl
       (by simpa [List.append_nil] using hEx)
 
-/-- Where the reachedness check holds modulo `setJustCoveredN r (nestZsOf (setNestQs R Γ L))` and
-`justCovered r`, and `NestLinked` holds of the nested set variables, the input has no solution
-under any type-respecting interpretations of its uninterpreted functions. -/
-theorem no_input_solution_setsN {O : Oracle} (sound : LogosSound) (hO : O.Sound)
-    (hEC : O.ExtCoherent) (hRsp : O.Respects) (hty : Extend.LogosTyping)
-    {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    {gs : List String} (hr : termSteps checked tups fns gs = .ok r)
-    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
-    {R : InputRead} (L : Link)
-    (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
-    (hplain : plainCheck r = true)
-    (hfacts : r.facts.all (setJustCoveredN r
-      (nestZsOf (setNestQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L))
-      (justCovered r (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements R) (resultRefsOf R r L)
-        L.fnT.isEmpty (appRefsOf R r L) [] [] (witFlag R r L) (typedVarsX R r L))))) = true)
-    (hcx : cxCheck R r L = true)
-    {sk ms gd ps : Bool} (_hR : readInput certificate sk ms gd ps = .ok R)
-    (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true)
-    (hft : R.funTysOk = true) (hfnT : fnTCheck R r L = true)
-    (hTQ : O.TypingWF (linkProgram R r L))
-    (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1)) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
-      O.TypingWF { R with interps := is }.program →
-      NestLinked O { R with interps := is } r L →
-      ∀ vs0, ¬ InputSolution O { R with interps := is } vs0 := by
-  intro is hit hTW hNest vs0 hsol
-  let _ : FunTyping := mkTyping (linkHs { R with interps := is } r L)
-  obtain ⟨bs0, hbs0, _⟩ := hsol.2.2
-  have hlink' : linkCheck { R with interps := is } r L = true := by
-    rw [linkCheck_interps_aux]; exact hlink
-  have htyped' : typedCheck { R with interps := is } r L = true := by
-    rw [typedCheck_interps_aux]; exact htyped
-  have hfnT' : fnTCheck { R with interps := is } r L = true := by
-    rw [fnTCheck_interps]; exact hfnT
-  have hTQ' : O.TypingWF (linkProgram { R with interps := is } r L) := by
-    rw [lp_interps]; exact hTQ
-  have ⟨G, vs', hbase⟩ := input_link_model_base hO hEC hRsp hty hsrc hplain hlink' htyped' hft hfnT'
-    rfl hit hTW hTQ' vs0 hsol
-  have ⟨hG, hU, hRr, hGd, hNA, hT, hRa, hWvs, ⟨_, _, _, hTysG, hTVs⟩, hSks, hSolQ⟩ := hbase
-  have hfacts' : r.facts.all (setJustCoveredN r
-      (nestZsOf (setNestQs { R with interps := is } (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L))
-      (justCovered r (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements { R with interps := is })
-        (resultRefsOf { R with interps := is } r L) L.fnT.isEmpty (appRefsOf { R with interps := is } r L)
-        [] [] (witFlag { R with interps := is } r L) (typedVarsX { R with interps := is } r L))))) = true := by
-    rw [setNestQs_interps, refs_interps, witFlag_interps, typedVarsX_interps]
-    exact hfacts
-  have hcx' : cxCheck { R with interps := is } r L = true := hcx
-  have hft' : { R with interps := is }.funTysOk = true := hft
-  refine no_solutionQ_of_reachedTrAtL_nfX (Ls := []) (Lc := [])
-    (X := typedVarsX { R with interps := is } r L) sound hO hTQ' hty hAccept hr hcheck htrust hsrc hapart
-    (by simp [propsOk, hplain]) hG hU hRr hNA (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil
-    (fun env => guardsOk_mono (hGd env) hgL) vs'
-    (fun ht => (hT ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa
-    (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
-    (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h) hWvs
-    (fun bs hbs M hM => Inox.Rules.typedVarClauses_hold hTysG (hTVs bs hbs) (hM.1 1) hM.2.1)
-    (fun bs hbs => ?_) hSolQ
-  refine factsHold_of_justified hty (fun M hAg hM => cxOk_of_free hty hcx' (hSks bs hbs).1 hM hAg) ?_
-  exact factsHold_of_setJustifiedN_good hty
-    (fun M hAg _ => nHold_of_qs hAg.1.2.1 (fun q k y e hq => setNestQs_Γ hq)
-      (setOkN_of_input hO hTW hft' hsol hbs0 (hNest hsol hbase hbs0 hbs)))
-    (factsHoldExcept_of_all hfacts')
-
-/-- Without `cxCheck`: where the reachedness check holds modulo
-`setJustCoveredN r (nestZsOf (setNestQs R Γ L))` and `NestLinked` holds of the nested set
-variables, the input has no solution under any type-respecting interpretations of its
-uninterpreted functions. -/
-theorem no_input_solution_setsNNoCx {O : Oracle} (sound : LogosSound) (hO : O.Sound)
-    (hEC : O.ExtCoherent) (hRsp : O.Respects) (hty : Extend.LogosTyping)
-    {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    {gs : List String} (hr : termSteps checked tups fns gs = .ok r)
-    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
-    {R : InputRead} (L : Link)
-    (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
-    (hplain : plainCheck r = true)
-    (hfacts : r.facts.all (setJustCoveredN r
-      (nestZsOf (setNestQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L))
-      (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements R) (resultRefsOf R r L)
-        L.fnT.isEmpty (appRefsOf R r L) [] [] (witFlag R r L) (typedVarsX R r L)))) = true)
-    {sk ms gd ps : Bool} (_hR : readInput certificate sk ms gd ps = .ok R)
-    (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true)
-    (hft : R.funTysOk = true) (hfnT : fnTCheck R r L = true)
-    (hTQ : O.TypingWF (linkProgram R r L))
-    (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1)) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
-      O.TypingWF { R with interps := is }.program →
-      NestLinked O { R with interps := is } r L →
-      ∀ vs0, ¬ InputSolution O { R with interps := is } vs0 := by
-  intro is hit hTW hNest vs0 hsol
-  let _ : FunTyping := mkTyping (linkHs { R with interps := is } r L)
-  obtain ⟨bs0, hbs0, _⟩ := hsol.2.2
-  have hlink' : linkCheck { R with interps := is } r L = true := by
-    rw [linkCheck_interps_aux]; exact hlink
-  have htyped' : typedCheck { R with interps := is } r L = true := by
-    rw [typedCheck_interps_aux]; exact htyped
-  have hfnT' : fnTCheck { R with interps := is } r L = true := by
-    rw [fnTCheck_interps]; exact hfnT
-  have hTQ' : O.TypingWF (linkProgram { R with interps := is } r L) := by
-    rw [lp_interps]; exact hTQ
-  have ⟨G, vs', hbase⟩ := input_link_model_base hO hEC hRsp hty hsrc hplain hlink' htyped' hft hfnT'
-    rfl hit hTW hTQ' vs0 hsol
-  have ⟨hG, hU, hRr, hGd, hNA, hT, hRa, hWvs, ⟨_, _, _, hTysG, hTVs⟩, _, hSolQ⟩ := hbase
-  have hfacts' : r.facts.all (setJustCoveredN r
-      (nestZsOf (setNestQs { R with interps := is } (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L))
-      (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements { R with interps := is })
-        (resultRefsOf { R with interps := is } r L) L.fnT.isEmpty (appRefsOf { R with interps := is } r L)
-        [] [] (witFlag { R with interps := is } r L) (typedVarsX { R with interps := is } r L)))) = true := by
-    rw [setNestQs_interps, refs_interps, witFlag_interps, typedVarsX_interps]
-    exact hfacts
-  have hft' : { R with interps := is }.funTysOk = true := hft
-  refine no_solutionQ_of_reachedTrAtL_nfX (Ls := []) (Lc := [])
-    (X := typedVarsX { R with interps := is } r L) sound hO hTQ' hty hAccept hr hcheck htrust hsrc hapart
-    (by simp [propsOk, hplain]) hG hU hRr hNA (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil
-    (fun env => guardsOk_mono (hGd env) hgL) vs'
-    (fun ht => (hT ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa
-    (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
-    (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h) hWvs
-    (fun bs hbs M hM => Inox.Rules.typedVarClauses_hold hTysG (hTVs bs hbs) (hM.1 1) hM.2.1)
-    (fun bs hbs => ?_) hSolQ
-  exact factsHold_of_setJustifiedN_good hty
-    (fun M hAg _ => nHold_of_qs hAg.1.2.1 (fun q k y e hq => setNestQs_Γ hq)
-      (setOkN_of_input hO hTW hft' hsol hbs0 (hNest hsol hbase hbs0 hbs)))
-    (factsHoldExcept_of_all hfacts')
-
-/-- Unconditional form of `no_input_solution_setsN`: discharges nested-set variable linking
-through `input_link_model_base_nest` (`setOkN_of_input_same`), with zero `NestLinked` hypothesis. -/
+/-- The input has no solution where the nested sets of refined integers satisfy their predicates:
+nested-set variable linking is discharged through `input_link_model_base_nest` (`setOkN_of_input_same`), with zero `NestLinked` hypothesis. -/
 theorem no_input_solution_setsN_linked {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hEC : O.ExtCoherent) (hRsp : O.Respects) (hty : Extend.LogosTyping)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
@@ -1216,8 +1089,8 @@ theorem no_input_solution_setsN_linked {O : Oracle} (sound : LogosSound) (hO : O
       (setOkN_of_input_same hO hTW hft' hsol hbs0 (hnestLink bs0 bs hbs0 hbs)))
     (factsHoldExcept_of_all hfacts')
 
-/-- Unconditional form of `no_input_solution_setsNNoCx` (without `cxCheck`): discharges
-nested-set variable linking through `input_link_model_base_nest` (`setOkN_of_input_same`), with
+/-- `no_input_solution_setsN_linked` without `cxCheck`: nested-set variable linking is discharged
+through `input_link_model_base_nest` (`setOkN_of_input_same`), with
 zero `NestLinked` hypothesis. -/
 theorem no_input_solution_setsNNoCx_linked {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hEC : O.ExtCoherent) (hRsp : O.Respects) (hty : Extend.LogosTyping)

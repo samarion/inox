@@ -12,7 +12,7 @@ integers, `(Set (! Int :var y :restrict p))`, the typing says that the members o
 `x` satisfy `p`. `srcSetQs` reads these typings, of the query's variables of sets of integers and
 of predicates that `pevalE` evaluates (`Joined.pShape`), from the clauses of the certificate. The
 theorem on the terms where the members of these sets satisfy their predicates
-(`Inox.SetTypings.no_solution_of_reachedSTr`) is in `Inox/SetTypings/Sound.lean`.
+(`Inox.SetTypings.no_solution_of_reachedTrAtLS_nf`) is in `Inox/SetTypings/Sound.lean`.
 -/
 
 namespace Inox.SetTypings

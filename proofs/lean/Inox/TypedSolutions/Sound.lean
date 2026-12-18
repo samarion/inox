@@ -148,32 +148,4 @@ theorem no_typed_solution_tr {G : Graph} {O : Oracle} (sound : LogosSound) (hO :
     no_typedNF_solution_tr sound hO hty L hAccept hr hcheck htrust hsrc hapart hRf hG hU hTW hRr
       hLc hX htrustF vs (typedNF_of_typed hT) hLv hWv
 
-/-- `no_typed_solution_tr` where the check covers every fact. -/
-theorem no_typed_solution {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
-    (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked}
-    {r : TermSteps} {R : InputRead} (L : Link) {Lc : List Equation} {wit : Bool}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
-    (hr : termSteps checked tups = .ok r)
-    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
-    (hapart : apart (dataOf r) (sigsR r) (varsR r) r = true)
-    (hRf : propsOk r (L.refinements R) = true)
-    (hall : r.facts.all (typedCovered R r L Lc wit) = true)
-    {extra : List FunDef} {fe : FunctionEquality}
-    (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
-    (hU : FreeOk G O (progT R r L extra fe) (dataOf r) (sigsR r) (freeSigs r))
-    (hTW : O.TypingWF (progT R r L extra fe))
-    (hRr : RrOk G O (progT R r L extra fe) (dataOf r) (sigsR r) (resultRefsOf R r L))
-    (hLc : lamsCheck r (dataOf r) (sigsR r) (varsR r) Lc = true)
-    (hX : lamEqClauses (dataOf r) (varsR r) Lc wit (r.facts.map __eo_to_smt) ≠ [] →
-        AppExts G O (progT R r L extra fe) (dataOf r) (sigsR r)) :
-    ∀ vs, Typed G O R r L extra fe vs →
-      (∀ bs, bind_all ((varsR r).map Prod.fst) vs = .Ok bs →
-        ∀ q ∈ lamEnvs (varsR r) (Env.Env [] bs) Lc, LamVal (dataOf r) q.2.2 q.1) →
-      (∀ bs, bind_all ((varsR r).map Prod.fst) vs = .Ok bs → wit = true →
-        WitsV G O (progT R r L extra fe) (dataOf r) (sigsR r) (varsR r) (Env.Env [] bs) r) →
-      ¬ Solution G O (progT R r L extra fe) (dataOf r) (varsR r)
-        (queryOf r.tuples (appIds r) r.query) vs :=
-  no_typed_solution_tr sound hO hty L hAccept hr hcheck htrust hsrc hapart hRf hG hU hTW hRr hLc hX
-    (trustedFacts_of_all hall)
-
 end Inox.TypedSolutions

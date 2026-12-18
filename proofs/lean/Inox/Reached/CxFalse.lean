@@ -14,8 +14,7 @@ counterexample that a skolem step makes fresh is one where the clauses of the st
 
 Where each counterexample of the query is one or the other (`cxFalseCheck`), the counterexamples
 are ones in every model of `TrustedFacts`, so the facts that follow where they are ones
-(`Justified.justCovered`) need no trust (`trustedFacts_of_cxFalse`), and the query has no solution
-where each fact is covered by the check or follows so (`no_solution_of_reachedLCx`).
+(`Justified.justCovered`) need no trust (`trustedFacts_of_cxFalse`).
 -/
 
 namespace Inox.Bridge
@@ -94,34 +93,5 @@ theorem trustedFacts_of_cxFalse (hty : LogosTyping) {G : Graph} {O : Oracle}
           (fun a ha => List.mem_append_left _ ha) ht)
     [] r.facts (by simp) (by simpa using h bs)
   simpa using this
-
-/-- `no_solution_of_reachedLTr` where each fact is covered by the check or follows where the
-counterexamples are ones (`justCovered`), as they are by `cxFalseCheck`: nothing is trusted. -/
-theorem no_solution_of_reachedLCx {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    {Rf : List Refinement} {Lc : List Equation} {wit : Bool}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r)
-    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
-    (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
-    (hRf : propsOk r Rf = true)
-    (hall : r.facts.all (justCovered r (Inox.Rules.coveredMix r (reachedCoveredT r Rf [] false [] [] Lc wit))) = true)
-    (hcb : cxFalseCheck r = true)
-    {extra : List FunDef}
-    (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
-    (hU : FreeOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
-      (freeSigs r))
-    (hLc : lamsCheck r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc = true)
-    (hX : lamEqClauses (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc
-      wit (r.facts.map __eo_to_smt) ≠ [] → AppExts G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)) :
-    ∀ vs, (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
-        ∀ q ∈ lamEnvs (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) Lc, LamVal (dataOf r) q.2.2 q.1) →
-      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs → wit = true →
-        WitsV G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
-          (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r) →
-      ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra fe)
-        (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
-  no_solution_of_reachedLTr sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf hG hU hLc hX
-    (trustedFacts_of_cxFalse hty hcb (trustedFacts_of_all hall))
 
 end Inox.Bridge
