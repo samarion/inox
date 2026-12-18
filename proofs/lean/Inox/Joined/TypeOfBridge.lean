@@ -154,7 +154,7 @@ theorem selTy_erased {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps :
     dsimp only at h
     have key : ∀ U ∈ cs.filterMap (fun k => match k with
         | .Constructor _ s' fs => if s' == s then
-          (pTyOf sel fs).map (fun T0 => erase (Inox.Local.tsubst (fun x => (tparams.zip tps).lookup x) T0))
+          (pTyOf sel fs).map (fun T0 => erase (esubst (fun x => (tparams.zip tps).lookup x) T0))
           else none), erase U = U := by
       intro U hU
       obtain ⟨k, -, hk⟩ := List.mem_filterMap.mp hU
@@ -354,28 +354,46 @@ theorem eq_vars_eq (cs : List Constructor) (ss : List ADTSort) (ctx : List Param
       simp only [Bool.not_true, Bool.false_or, ctx_type_eq]
       cases hT : ibVarTy (ctxL ctx) z <;> simp_all [eq_type_eq, eq_sorts_eq]
 
+theorem tsubsts_append (σ : Id → Option Ty) : ∀ a b : List Ty,
+    Inox.Local.tsubsts σ (append_types a b) = append_types (Inox.Local.tsubsts σ a) (Inox.Local.tsubsts σ b)
+  | [], _ => rfl
+  | t :: a, b => by simp only [append_types, Inox.Local.tsubsts, tsubsts_append σ a b]
+
 mutual
 theorem subst_type_eq (s : List Param) :
-    ∀ t : Ty, subst_type s t = Inox.Local.tsubst (fun x => (ctxL s).lookup x) t
+    ∀ t : Ty, subst_type s t = esubst (fun x => (ctxL s).lookup x) t
   | .TypeParameter x => by
-    simp only [subst_type, Inox.Local.tsubst, ctx_type_lookup]; rfl
-  | .TupleType ts => by simp only [subst_type, Inox.Local.tsubst, subst_types_eq s ts]
-  | .SetType u => by simp only [subst_type, Inox.Local.tsubst, subst_type_eq s u]
-  | .BagType u => by simp only [subst_type, Inox.Local.tsubst, subst_type_eq s u]
+    simp only [subst_type, esubst, erase, Inox.Local.tsubst, ctx_type_lookup]; rfl
+  | .TupleType ts => by simp only [subst_type, esubst, erase, Inox.Local.tsubst, subst_types_eq s ts]
+  | .SetType u => by simp only [subst_type, esubst, erase, Inox.Local.tsubst, subst_type_eq s u]
+  | .BagType u => by simp only [subst_type, esubst, erase, Inox.Local.tsubst, subst_type_eq s u]
   | .MapType u w => by
-    simp only [subst_type, Inox.Local.tsubst, subst_type_eq s u, subst_type_eq s w]
+    simp only [subst_type, esubst, erase, Inox.Local.tsubst, subst_type_eq s u, subst_type_eq s w]
   | .FunctionType ts u => by
-    simp only [subst_type, Inox.Local.tsubst, subst_types_eq s ts, subst_type_eq s u]
-  | .ADTType srt ts => by simp only [subst_type, Inox.Local.tsubst, subst_types_eq s ts]
+    simp only [subst_type, esubst, erase, Inox.Local.tsubst, subst_types_eq s ts, subst_type_eq s u]
+  | .ADTType srt ts => by
+    simp only [subst_type, esubst, erase, Inox.Local.tsubst, subst_types_eq s ts]
+  | .RefinementType _ u _ => by simp only [subst_type, esubst, erase, subst_type_eq s u]
+  | .PiType ps u => by
+    simp only [subst_type, esubst, erase, Inox.Local.tsubst, subst_params_eq s ps, subst_type_eq s u]
+  | .SigmaType ps u => by
+    simp only [subst_type, esubst, erase, Inox.Local.tsubst, subst_params_eq s ps, subst_type_eq s u,
+      tsubsts_append, Inox.Local.tsubsts]
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .RefinementType _ _ _ | .PropType
-  | .PiType _ _ | .SigmaType _ _ => by simp only [subst_type, Inox.Local.tsubst]
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => by
+    simp only [subst_type, esubst, erase, Inox.Local.tsubst]
 
 theorem subst_types_eq (s : List Param) :
-    ∀ ts : List Ty, subst_types s ts = Inox.Local.tsubsts (fun x => (ctxL s).lookup x) ts
+    ∀ ts : List Ty, subst_types s ts = Inox.Local.tsubsts (fun x => (ctxL s).lookup x) (erase_all ts)
   | [] => rfl
   | t :: ts => by
-    simp only [subst_types, Inox.Local.tsubsts, subst_type_eq s t, subst_types_eq s ts]
+    simp only [subst_types, erase_all, Inox.Local.tsubsts, subst_type_eq s t, subst_types_eq s ts, esubst]
+
+theorem subst_params_eq (s : List Param) :
+    ∀ ps : List Param, subst_params s ps = Inox.Local.tsubsts (fun x => (ctxL s).lookup x) (erase_params ps)
+  | [] => rfl
+  | .Param _ t :: ps => by
+    simp only [subst_params, erase_params, Inox.Local.tsubsts, subst_type_eq s t, subst_params_eq s ps, esubst]
 end
 
 theorem tsubsts_map (σ : Id → Option Ty) :
@@ -383,9 +401,14 @@ theorem tsubsts_map (σ : Id → Option Ty) :
   | [] => rfl
   | t :: ts => by simp [Inox.Local.tsubsts, tsubsts_map σ ts]
 
+theorem tsubsts_erase_all (σ : Id → Option Ty) :
+    ∀ ts : List Ty, Inox.Local.tsubsts σ (erase_all ts) = ts.map (esubst σ)
+  | [] => rfl
+  | t :: ts => by simp [erase_all, Inox.Local.tsubsts, esubst, tsubsts_erase_all σ ts]
+
 theorem subst_types_map (s : List Param) (ts : List Ty) :
-    subst_types s ts = ts.map (Inox.Local.tsubst fun x => (ctxL s).lookup x) := by
-  rw [subst_types_eq, tsubsts_map]
+    subst_types s ts = ts.map (esubst fun x => (ctxL s).lookup x) := by
+  rw [subst_types_eq, tsubsts_erase_all]
 
 theorem field_types_eq (cs : List Constructor) (ss : List ADTSort) (s : Id) (tps : List Ty)
     (c : Id) : field_types cs ss s tps c = ctorTys cs ss s tps c := by
@@ -403,7 +426,7 @@ theorem field_type_eq (sel : Id) : ∀ fs : List Param, field_type sel fs = pTyO
 theorem selector_types_eq (s : Id) (sub : List Param) (sel : Id) : ∀ cs : List Constructor,
     selector_types cs s sub sel = cs.filterMap (fun k => match k with
       | .Constructor _ s' fs => if s' == s then
-        (pTyOf sel fs).map (fun T0 => erase (Inox.Local.tsubst (fun x => (ctxL sub).lookup x) T0))
+        (pTyOf sel fs).map (fun T0 => erase (esubst (fun x => (ctxL sub).lookup x) T0))
         else none)
   | [] => rfl
   | .Constructor c s2 fs :: cs => by
@@ -423,7 +446,7 @@ theorem selector_type_eq (cs : List Constructor) (ss : List ADTSort) (s : Id) (t
     rw [selector_types_eq, ctxL_zip]
     have key : ∀ U ∈ cs.filterMap (fun k => match k with
         | .Constructor _ s' fs => if s' == s then
-          (pTyOf sel fs).map (fun T0 => erase (Inox.Local.tsubst (fun x => (tparams.zip tps).lookup x) T0))
+          (pTyOf sel fs).map (fun T0 => erase (esubst (fun x => (tparams.zip tps).lookup x) T0))
           else none), erase U = U := by
       intro U hU
       obtain ⟨k, -, hk⟩ := List.mem_filterMap.mp hU
@@ -616,7 +639,7 @@ theorem type_of_eq (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort
       rcases hc : ctorSortP cs c with _ | s0
       · rfl
       · dsimp only
-        rcases hF : ctorTys cs ss s0 (erase_all (List.map (Inox.Local.tsubst fun x => List.lookup x (ctxL sub)) tps)) c with _ | Fs
+        rcases hF : ctorTys cs ss s0 (erase_all (List.map (esubst fun x => List.lookup x (ctxL sub)) tps)) c with _ | Fs
         · cases tcL cs ss (instL gt) (ctxL sub) (ctxL ctx) args <;> rfl
         · rcases hA : tcL cs ss (instL gt) (ctxL sub) (ctxL ctx) args with _ | As
           · rfl

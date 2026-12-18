@@ -65,31 +65,65 @@ theorem lookup_var_size : ∀ {vars : List Binding} {x : Id} {a : Value},
     · cases h; simp; omega
     · have := lookup_var_size h; simp; omega
 
-/-- The values that a closure or a proposition captures are checked at the types of the context
-that the semantics gives them. -/
-theorem captured_vals {O : Oracle} {P : Program} {gt : List Instance} :
-    ∀ {vars : List Binding} {ctx : List Param}, captured_ctx O P gt vars = some ctx →
-    captured_check O P gt vars = true → ∀ x T a, ibVarTy (ctxL ctx) x = some T →
-    lookup_var vars x = .Ok a → value_checks O P gt (erase T) a = true
-  | [], ctx, hc, _, x, T, a, _, ha => by simp [lookup_var] at ha
-  | .Binding y w :: rest, ctx, hc, hk, x, T, a, hx, ha => by
+/-- A variable already seen is not in the context of the captured values. -/
+theorem captured_ctx_seen {O : Oracle} {P : Program} {gt : List Instance} {e : Expr} {x : Id} :
+    ∀ {seen : List Id} {vars : List Binding} {ctx : List Param},
+    captured_ctx O P gt e seen vars = some ctx → mem_id x seen = true →
+    ibVarTy (ctxL ctx) x = none
+  | _, [], ctx, hc, _ => by simp only [captured_ctx, Option.some.injEq] at hc; subst hc; rfl
+  | seen, .Binding y w :: rest, ctx, hc, hx => by
+    have hx' : mem_id x (y :: seen) = true := by simp [mem_id, hx]
     simp only [captured_ctx] at hc
     split at hc
-    · rename_i t ht
+    · rename_i hy
       split at hc
-      · rename_i ctx' hctx
-        cases hc
-        simp only [captured_check, ht, Bool.and_eq_true] at hk
-        simp only [ctxL_cons, ibVarTy] at hx
-        simp only [lookup_var] at ha
-        by_cases hxy : x = y
-        · simp only [hxy, ite_true, dite_true, Option.some.injEq, Result.Ok.injEq] at hx ha
-          subst hx; subst ha
-          exact hk.1
-        · simp only [hxy, ite_false, dite_false] at hx ha
-          exact captured_vals hctx hk.2 x T a hx ha
+      · split at hc
+        · rename_i ctx' hctx
+          cases hc
+          have hxy : x ≠ y := fun h => hy.2 (h ▸ hx)
+          simp only [ctxL_cons, ibVarTy, hxy, if_false]
+          exact captured_ctx_seen hctx hx'
+        · cases hc
       · cases hc
-    · cases hc
+    · exact captured_ctx_seen hc hx'
+
+/-- The values that a closure or a proposition captures and reads are checked at the types of the
+context that the semantics gives them. -/
+theorem captured_vals {O : Oracle} {P : Program} {gt : List Instance} {e : Expr} :
+    ∀ {seen : List Id} {vars : List Binding} {ctx : List Param},
+    captured_ctx O P gt e seen vars = some ctx →
+    captured_check O P gt e seen vars = true → ∀ x T a, ibVarTy (ctxL ctx) x = some T →
+    lookup_var vars x = .Ok a → value_checks O P gt (erase T) a = true
+  | _, [], ctx, hc, _, x, T, a, _, ha => by simp [lookup_var] at ha
+  | seen, .Binding y w :: rest, ctx, hc, hk, x, T, a, hx, ha => by
+    simp only [captured_ctx] at hc
+    simp only [captured_check] at hk
+    split at hc
+    · rename_i hy
+      simp only [hy, and_self, dite_true, Bool.and_eq_true] at hk
+      split at hc
+      · rename_i t ht
+        split at hc
+        · rename_i ctx' hctx
+          cases hc
+          simp only [ht] at hk
+          simp only [ctxL_cons, ibVarTy] at hx
+          simp only [lookup_var] at ha
+          by_cases hxy : x = y
+          · simp only [hxy, ite_true, dite_true, Option.some.injEq, Result.Ok.injEq] at hx ha
+            subst hx; subst ha
+            exact hk.1
+          · simp only [hxy, ite_false, dite_false] at hx ha
+            exact captured_vals hctx hk.2 x T a hx ha
+        · cases hc
+      · cases hc
+    · rename_i hy
+      simp only [hy, dite_false] at hk
+      simp only [lookup_var] at ha
+      by_cases hxy : x = y
+      · exact absurd hx (by rw [captured_ctx_seen hc (by simp [mem_id, hxy])]; simp)
+      · simp only [hxy, ite_false, dite_false] at ha
+        exact captured_vals hc hk x T a hx ha
 
 theorem tcvl_of_checks {O : Oracle} {P : Program} {gt : List Instance} :
     ∀ {ts : List Ty} {xs : List Value},

@@ -26,6 +26,15 @@ theorem tsubsts_ib (σ : Id → Option Ty) : ∀ {Ts : List Ty}, (∀ T ∈ Ts, 
   | T :: Ts, h => by
     rw [List.map_cons, tsubst_ib σ (h T (.head _)), tsubsts_ib σ fun U hU => h U (.tail _ hU)]
 
+theorem esubst_ib (σ : Id → Option Ty) {T : Ty} (h : intOrBool T = true) : esubst σ T = T := by
+  cases T <;> simp_all [intOrBool, esubst, erase, Inox.Local.tsubst]
+
+theorem esubsts_ib (σ : Id → Option Ty) : ∀ {Ts : List Ty}, (∀ T ∈ Ts, intOrBool T = true) →
+    Ts.map (esubst σ) = Ts
+  | [], _ => rfl
+  | T :: Ts, h => by
+    rw [List.map_cons, esubst_ib σ (h T (.head _)), esubsts_ib σ fun U hU => h U (.tail _ hU)]
+
 theorem erase_all_ib : ∀ {Ts : List Ty}, (∀ T ∈ Ts, intOrBool T = true) → erase_all Ts = Ts
   | [], _ => rfl
   | T :: Ts, h => by
@@ -70,11 +79,11 @@ theorem lamCode_tc_congr (hO : O.Sound) (hX : IsExt P) {GT : List (Id × List Ty
         (.ClosureV ps b (.Env [] vs')) := by
     intro vs vs' h
     have hb' : tcE (pCs P) (pSs P) GT [] ((param_ids ps).zip ((param_types ps).map
-        (Inox.Local.tsubst fun x => ([] : List (Id × Ty)).lookup x)) ++ Γ) b = some U := by
-      rw [tsubsts_ib _ hpi]; exact hb
+        (esubst fun x => ([] : List (Id × Ty)).lookup x)) ++ Γ) b = some U := by
+      rw [esubsts_ib _ hpi]; exact hb
     have := TR.clo (O := O) (tys := []) (vs1 := vs) (vs2 := vs') GT hGT [] Γ hb' h.1 h.2.1 h.2.2
     have hUe : erase U = U := by cases U <;> simp_all [intOrBool, erase]
-    rwa [tsubsts_ib _ hpi, erase_all_ib hpi, hUe] at this
+    rwa [esubsts_ib _ hpi, erase_all_ib hpi, hUe] at this
   have key : ∀ vs vs', TEnv O P Γ vs vs' → ∀ xs,
       O.have_types P noEnv xs (erase_all (param_types ps)) = true → ∀ a,
       Inox.Bridge.Has O P (.ClosureV ps b (.Env [] vs)) xs a →

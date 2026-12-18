@@ -1929,14 +1929,14 @@ def tcCallsE (cs : List Constructor) (ss : List ADTSort) (σ : List (Id × Ty)) 
   | .ADT c tps args =>
     let inv := match ctorSortP cs c with
       | some s => match lookup_sort ss s with
-        | .Ok (.Sort _ _ (some g) _) => [(g, erase_all (tps.map (Inox.Local.tsubst fun x => σ.lookup x)))]
+        | .Ok (.Sort _ _ (some g) _) => [(g, erase_all (tps.map (esubst fun x => σ.lookup x)))]
         | _ => []
       | none => []
     inv ++ tcCallsL cs ss σ args
   | .Lambda _ b => tcCallsE cs ss σ b
   | .Application f args => tcCallsE cs ss σ f ++ tcCallsL cs ss σ args
   | .FunctionInvocation g tps args =>
-    (g, erase_all (tps.map (Inox.Local.tsubst fun x => σ.lookup x))) :: tcCallsL cs ss σ args
+    (g, erase_all (tps.map (esubst fun x => σ.lookup x))) :: tcCallsL cs ss σ args
   | _ => []
 /-- `tcCallsE` of each expression. -/
 def tcCallsL (cs : List Constructor) (ss : List ADTSort) (σ : List (Id × Ty)) (es : List Expr) : List (Id × List Ty) :=
