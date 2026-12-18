@@ -35,11 +35,11 @@ theorem esubsts_ib (σ : Id → Option Ty) : ∀ {Ts : List Ty}, (∀ T ∈ Ts, 
   | T :: Ts, h => by
     rw [List.map_cons, esubst_ib σ (h T (.head _)), esubsts_ib σ fun U hU => h U (.tail _ hU)]
 
-theorem erase_all_ib : ∀ {Ts : List Ty}, (∀ T ∈ Ts, intOrBool T = true) → erase_all Ts = Ts
+theorem erase_all_ibs : ∀ {Ts : List Ty}, (∀ T ∈ Ts, intOrBool T = true) → erase_all Ts = Ts
   | [], _ => rfl
   | T :: Ts, h => by
     have hT := h T (.head _)
-    rw [erase_all_cons, erase_all_ib fun U hU => h U (.tail _ hU)]
+    rw [erase_all_cons, erase_all_ibs fun U hU => h U (.tail _ hU)]
     cases T <;> simp_all [intOrBool]
 
 section
@@ -73,7 +73,7 @@ theorem lamCode_tc_congr (hO : O.Sound) (hX : IsExt P) {GT : List (Id × List Ty
     (h12 : TEnv O P Γ vs1 vs2) (h21 : TEnv O P Γ vs2 vs1) :
     lamCode O P (.ClosureV ps b (.Env [] vs1)) = lamCode O P (.ClosureV ps b (.Env [] vs2)) := by
   have hA := ib_erase_all _ hpi
-  have hpe := erase_all_ib hpi
+  have hpe := erase_all_ibs hpi
   have hcl : ∀ vs vs', TEnv O P Γ vs vs' →
       TR O P (.FunctionType (param_types ps) U) (.ClosureV ps b (.Env [] vs))
         (.ClosureV ps b (.Env [] vs')) := by
@@ -83,7 +83,7 @@ theorem lamCode_tc_congr (hO : O.Sound) (hX : IsExt P) {GT : List (Id × List Ty
       rw [esubsts_ib _ hpi]; exact hb
     have := TR.clo (O := O) (tys := []) (vs1 := vs) (vs2 := vs') GT hGT [] Γ hb' h.1 h.2.1 h.2.2
     have hUe : erase U = U := by cases U <;> simp_all [intOrBool, erase]
-    rwa [esubsts_ib _ hpi, erase_all_ib hpi, hUe] at this
+    rwa [esubsts_ib _ hpi, erase_all_ibs hpi, hUe] at this
   have key : ∀ vs vs', TEnv O P Γ vs vs' → ∀ xs,
       O.have_types P noEnv xs (erase_all (param_types ps)) = true → ∀ a,
       Inox.Bridge.Has O P (.ClosureV ps b (.Env [] vs)) xs a →
@@ -196,7 +196,7 @@ theorem ext_env_tr (hO : O.Sound) (hX : IsExt P) {τ : Id → Ty} {as : List (Id
       have hcu := clo_of_ptypes hA.2.1
       have hcd := clo_of_ptypes (ext_decode_agrees hO hX hA hc).1
       have hUe : erase U = U := by cases U <;> simp_all [intOrBool, erase]
-      simp only [erase, erase_all_ib hA.1, hUe]
+      simp only [erase, erase_all_ibs hA.1, hUe]
       exact ⟨tr_fo_ib hA.1 hF hag hcu hcd, tr_fo_ib hA.1 hFd hga hcd hcu⟩
   refine ⟨⟨fun x T a hx hw => ?_, fun x T a b hx hw hw' => ?_,
       fun x T hx hw => lookup_trim_stuck (fun hs => by
