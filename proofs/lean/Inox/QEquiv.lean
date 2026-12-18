@@ -638,9 +638,15 @@ theorem rhs_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Value
       have ec : erase_all (O.resolve_all (env_types (.Env ctys vars)) (param_types ps1)) =
           erase_all (O.resolve_all (env_types (.Env ctys vars2)) (param_types ps2)) :=
         closure_params hO ctys hj
+      obtain ⟨_, hpw, -⟩ := id hG
+      have eT : erase (O.resolve (env_types (.Env tys v1)) (.FunctionType ts a)) =
+          erase (O.resolve (env_types (.Env tys v2)) (.FunctionType us b)) :=
+        (ep_type hO tys (t := .FunctionType ts a) (u := .FunctionType us b)
+          (by unfold pair_type; exact hpw)).2
       rw [ec, e1,
         qe_eq hqa (.function_has_type hv' ⟨tys, v1, v2, rho, rfl, rfl, hG0⟩),
-        qe_eq hqa (.function_terminates hv' ⟨tys, v1, v2, rho, rfl, rfl, h1⟩)]
+        qe_eq hqa (.function_terminates hv' ⟨tys, v1, v2, rho, rfl, rfl, h1⟩),
+        admissible_erase eT, admissible_ev hO P _ hv']
   case PiType.PiType ps1 a ps2 b =>
     obtain ⟨h1, -⟩ := G.join_iff.1 hG
     obtain ⟨_, hp1, -⟩ := id h1
@@ -653,9 +659,15 @@ theorem rhs_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Value
       have ec : erase_all (O.resolve_all (env_types (.Env ctys vars)) (param_types qs1)) =
           erase_all (O.resolve_all (env_types (.Env ctys vars2)) (param_types qs2)) :=
         closure_params hO ctys hj
+      obtain ⟨_, hpw, -⟩ := id hG
+      have eT : erase (O.resolve (env_types (.Env tys v1)) (.PiType ps1 a)) =
+          erase (O.resolve (env_types (.Env tys v2)) (.PiType ps2 b)) :=
+        (ep_type hO tys (t := .PiType ps1 a) (u := .PiType ps2 b)
+          (by unfold pair_type; exact hpw)).2
       rw [ec, e1,
         qe_eq hqa (.pi_has_type hv' ⟨tys, v1, v2, rho, rfl, rfl, hG0⟩),
-        qe_eq hqa (.pi_terminates hv' ⟨tys, v1, v2, rho, rfl, rfl, h1⟩)]
+        qe_eq hqa (.pi_terminates hv' ⟨tys, v1, v2, rho, rfl, rfl, h1⟩),
+        admissible_erase eT, admissible_ev hO P _ hv']
   case SigmaType.SigmaType ps1 a ps2 b =>
     apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
     case scalar => scalar_tac
