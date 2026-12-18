@@ -186,11 +186,12 @@ theorem self_mem_condsOf {a : Expr} (h : ∀ es, a = .And es → False) : a ∈ 
   cases a <;> simp_all [condsOf]
 
 /-- The conjuncts that `hd` accepts of the conditions of the assumptions of `q` that `guardStrip`
-removes, at most `n` deep. -/
+removes, at most `n` deep, and those of the conditions of negated implications. -/
 def guardsOf (hd : Expr → Bool) : Nat → Expr → List Expr
   | 0, _ => []
   | n + 1, e => match e with
     | .Assume a b => (condsOf a).filter hd ++ guardsOf hd n b
+    | .Not (.Implies a b) => (condsOf a).filter hd ++ guardsOf hd n b
     | _ => []
 
 /-- Where each of finitely many expressions eventually holds, they all eventually do. -/

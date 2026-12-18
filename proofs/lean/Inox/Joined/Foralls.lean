@@ -3576,6 +3576,19 @@ def piPathTy (R : InputRead) (L : Link) (s : Expr) : Option Ty :=
       if Inox.Lowered.lowersCheck (L.sig R) 1000 (L.ctx R) p (lamSub L s) .any then some T
       else none
 
+/-- The closed type of an expression of the input that selects components of a witness of a
+quantifier of a sort (`Link.wkeys`) whose lowering is `s`: a guess of the type of the typing
+symbol that guards `s`, which `piWitHead` checks. -/
+def piWitTy (R : InputRead) (L : Link) (s : Expr) : Option Ty :=
+  (L.wkeys R).findSome? fun (y, Ty) =>
+    if !(Ty matches .ADTType _ _) then none else
+    let R' : InputRead := { R with vars := [(y, Ty)], funTys := [] }
+    (pathsOfVar R' 3 (.Variable y) Ty).findSome? fun p =>
+      (pathTy R' 4 p).bind fun T =>
+        if Inox.Lowered.lowersCheck (L.sig R) 1000
+            (wctxK (fun _ _ => true) (L.ctx R) (L.wg R) [(y, y)] [.Param y Ty]) p (lamSub L s) .any
+        then some T else none
+
 /-- The link that the checks are of: that of the certificate's lowering witness where it has
 one, and the one that `pairs` finds otherwise, with the witnesses of the parameters of quantifiers
 that the certificate gives (`readWitnesses`) in place of those that `pairs` finds. Any link will do for the theorem
@@ -3756,12 +3769,14 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
       let call : Expr → Option Ty := fun
         | .FunctionInvocation g' _ [.Variable y] =>
           if g' == g then (L.pre y).bind fun x => (R.vars.lookup x).map (R.tyOf x) else none
-        | .FunctionInvocation g' _ [s] => if g' == g then piPathTy R L s else none
+        | .FunctionInvocation g' _ [s] => if g' == g then piPathTy R L s <|> piWitTy R L s else none
         | _ => none
       let call : Expr → Option Ty := fun e => call e <|> (iteTrue e).bind call
       (match a with
         | .And es => es.findSome? call
         | a => call a) <|> guardTy g n c
+    -- the negated guarded implication (`guardStrip`) guards its conclusion in the same way
+    | n + 1, .Not (.Implies a c) => guardTy g n (.Assume a (.Not c))
     | _, _ => none
   let Qt := queryOf r.tuples (appIds r) r.query
   let tys := (typingSymbolNames checked).filterMap fun (g, n) =>
@@ -4259,13 +4274,17 @@ def guardRest (hd : Expr → Bool) : Expr → Option Expr
   | a => if hd a then none else some a
 
 /-- The expression `q` of the query without the conjuncts that `hd` accepts of the conditions of
-its assumptions, at most `n` deep. -/
+its assumptions, at most `n` deep. The condition of a negated implication is dropped where all of
+its conjuncts are accepted. -/
 def guardStrip (hd : Expr → Bool) : Nat → Expr → Expr
   | 0, e => e
   | n + 1, e => match e with
     | .Assume a b => match guardRest hd a with
       | none => guardStrip hd n b
       | some a' => .Assume a' (guardStrip hd n b)
+    | .Not (.Implies a b) => match guardRest hd a with
+      | none => .Not (guardStrip hd n b)
+      | some _ => .Not (.Implies a (guardStrip hd n b))
     | e => e
 
 /-- An expression `q` of the query, whose conditions of its assumptions, without the calls of the
@@ -4275,9 +4294,25 @@ def piGuardWith (hd : Id → Id → Bool) (hp : Id → Expr → Bool) (lo : Expr
     Bool :=
   (List.range 101).any fun k => lo (guardStrip (piGuardCall hd hp) k q)
 
+/-- The call `g s` of a typing symbol `g` of a closed type `T`, where `s` is the lowering of an
+expression that selects components of a variable `y` of the query, of the type `T`, where `y`
+witnesses a parameter of a sort of closed type of a negated quantifier of a constraint of the
+input (`adtWitOk`): the witness is a value of the sort, so that the call holds at its lowering. -/
+def piWitHead (R : InputRead) (L : Link) (g : Id) (s : Expr) : Bool :=
+  match L.tys.find? (·.1 == g) with
+  | some (_, _, T) => closedIn 100 [] T &&
+    (L.wkeys R).any fun (y, Ty) =>
+      adtWitOk R L y && (Ty matches .ADTType _ _) && closedIn 100 [] Ty &&
+      (pathsOfVar { R with vars := [(y, Ty)], funTys := [] } 3 (.Variable y) Ty).any fun p =>
+        (pathTy { R with vars := [(y, Ty)], funTys := [] } 4 p).any (Inox.Lowered.tyEq 1000 · T) &&
+          Inox.Lowered.lowersCheck (L.sig R) 1000
+            (wctxK (L.witDK R) (L.ctx R) (L.wg R) [(y, y)] [.Param y Ty]) p (lamSub L s) .any
+  | none => false
+
 @[inherit_doc piGuardWith]
 def piGuardOk (R : InputRead) (r : TermSteps) (L : Link) (q : Expr) : Bool :=
-  piGuardWith (piGuardHead R r L) (piPathHead R L) (lowerOk R L (lowM R r L)) q
+  piGuardWith (piGuardHead R r L) (fun g s => piPathHead R L g s || piWitHead R L g s)
+    (lowerOk R L (lowM R r L)) q
 
 /-- The ways an expression `q'` of the query may come from the input that `linkCheckAt` accepts:
 the conjunct that the constraints are lowered to (`lowerOk`), a literal of the solver (`litOk`),
