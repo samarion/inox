@@ -1274,6 +1274,84 @@ theorem witsC_app (O : Oracle) (P : Program) (cg : List (Ty × Id)) (ω ωg : Li
     all_goals first | exact wits_app O P cg ω ωg _ _ | exact wits_app O P [] ω ωg _ _ | simp
   all_goals exact wits_app O P cg ω ωg env _
 
+theorem moreKeys_nfn {ω : List (Id × Id)} {ps : List Param} {k : Id × Ty} (h : k ∈ moreKeys ω ps) :
+    ¬ FnShape k.2 := by
+  unfold moreKeys at h
+  split at h
+  · next x T =>
+    split at h
+    · next kk hk =>
+      simp only [List.mem_map] at h
+      obtain ⟨y, -, rfl⟩ := h
+      rintro (⟨As, W, hA⟩ | ⟨qs, W, hA⟩) <;> dsimp only at hA <;> rw [hA] at hk <;> simp [witKind] at hk
+    · simp at h
+  · simp at h
+
+theorem keysOf_app {cg : List (Ty × Id)} {ω ωg : List (Id × Id)} {k : Id × Ty} : ∀ (ps : List Param),
+    k ∈ keysOf cg (ω ++ ωg) ps → k ∈ keysOf cg ω ps ∨ k ∈ keysOf cg ωg ps
+  | [], h => by simp [keysOf] at h
+  | .Param x T :: ps, h => by
+    simp only [keysOf, List.mem_append] at h ⊢
+    rcases h with h | h
+    · cases hw : witVar cg (ω ++ ωg) x T with
+      | none => rw [hw] at h; simp at h
+      | some q =>
+        obtain ⟨y, k'⟩ := q
+        rw [hw] at h
+        simp only [Option.map_some, Option.toList_some, List.mem_singleton] at h
+        subst h
+        rcases witVar_app hw with hw' | hw'
+        · exact .inl (.inl (by rw [hw']; simp))
+        · exact .inr (.inl (by rw [hw']; simp))
+    · rcases keysOf_app ps h with h | h
+      · exact .inl (.inr h)
+      · exact .inr (.inr h)
+
+/-- The keys of function types of `witKeys` at `ω ++ ωg` are those at `ω` or at `ωg`. -/
+theorem witKeys_app (cg : List (Ty × Id)) (ω ωg : List (Id × Id)) (e : Expr) :
+    ∀ k ∈ witKeys cg (ω ++ ωg) e, FnShape k.2 → k ∈ witKeys cg ω e ∨ k ∈ witKeys cg ωg e := by
+  fun_induction witKeys cg (ω ++ ωg) e
+  next ps body ih =>
+    intro k hk hF
+    simp only [witKeys, List.mem_append] at hk ⊢
+    rcases hk with hk | hk | hk
+    · rcases keysOf_app ps hk with h | h
+      · exact .inl (.inl h)
+      · exact .inr (.inl h)
+    · exact absurd hF (moreKeys_nfn hk)
+    · rcases ih k hk hF with h | h
+      · exact .inl (.inr (.inr h))
+      · exact .inr (.inr (.inr h))
+  next e ih => intro k hk hF; simpa only [witKeys] using ih k hk hF
+  next _ r ih => intro k hk hF; simpa only [witKeys] using ih k hk hF
+  next ps ih =>
+    intro k hk hF
+    simp only [List.mem_flatMap, List.mem_attach, true_and, Subtype.exists] at hk
+    obtain ⟨q, hq, hk⟩ := hk
+    simp only [witKeys, List.mem_flatMap, List.mem_attach, true_and, Subtype.exists]
+    rcases ih q hq k hk hF with h | h
+    · exact .inl ⟨q, hq, h⟩
+    · exact .inr ⟨q, hq, h⟩
+  next ps ih =>
+    intro k hk hF
+    simp only [List.mem_flatMap, List.mem_attach, true_and, Subtype.exists] at hk
+    obtain ⟨q, hq, hk⟩ := hk
+    simp only [witKeys, List.mem_flatMap, List.mem_attach, true_and, Subtype.exists]
+    rcases ih q hq k hk hF with h | h
+    · exact .inl ⟨q, hq, h⟩
+    · exact .inr ⟨q, hq, h⟩
+  next => intro k hk; simp at hk
+
+theorem witKeysC_app (fns : List FunDef) (cg : List (Ty × Id)) (ω ωg : List (Id × Id)) (e : Expr) :
+    ∀ k ∈ witKeysC fns cg (ω ++ ωg) e, FnShape k.2 →
+      k ∈ witKeysC fns cg ω e ∨ k ∈ witKeysC fns cg ωg e := by
+  cases e
+  case FunctionInvocation f tps es =>
+    simp only [witKeysC]
+    repeat' split
+    all_goals first | exact witKeys_app _ ω ωg _ | simp
+  all_goals exact witKeys_app cg ω ωg _
+
 open Classical in
 theorem argVals_eq {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {es : List Expr} {fuel : Int}
     {vs : List Value} (h0 : 0 ≤ fuel)

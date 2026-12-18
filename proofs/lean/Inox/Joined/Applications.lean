@@ -6194,6 +6194,42 @@ theorem dsorts_noClo {O : Oracle} (hO : O.Sound) {L : Link} {R : InputRead}
   obtain ⟨⟨hsS, hS⟩, -⟩ := hdk
   exact has_noClo (S := (· ∈ L.dataSorts R)) (dataSorts_kinds_noClo hS) hH (.data hsS)
 
+/-- The variables of the query that witness function values are of their types of `wkeys` in
+the link codes. -/
+theorem keysIn_link {cd : Ty → Value → Int} {R : InputRead} {L : Link}
+    (hnd : ((L.wkeys R).map Prod.fst).Nodup) :
+    ∀ e ∈ Link.exs R, KeysIn (linkCT cd R L) (witKeysP R.program (L.wg R) L.ω e) := by
+  intro e he
+  refine .inr fun k hk _ => ?_
+  have hm : k ∈ L.wkeys R := List.mem_flatMap.mpr ⟨e, he, hk⟩
+  exact lookup_nodup hnd hm
+
+/-- `keysIn_link` where the query also witnesses the parameters `ωg` gives, of the integers. -/
+theorem keysIn_linkG {cd : Ty → Value → Int} {R : InputRead} {L : Link}
+    (hnd : ((L.wkeys R).map Prod.fst).Nodup) (hgk : ∀ k ∈ L.gkeys R, ¬ FnShape k.2) :
+    ∀ e ∈ Link.exs R, KeysIn (linkCT cd R L) (witKeysP R.program (L.wg R) (L.ω ++ L.ωg) e) := by
+  intro e he
+  refine .inr fun k hk hF => ?_
+  rcases witKeysC_app R.funs (L.wg R) L.ω L.ωg e k hk hF with h | h
+  · exact lookup_nodup hnd (List.mem_flatMap.mpr ⟨e, he, h⟩)
+  · exact absurd hF (hgk k (List.mem_flatMap.mpr ⟨e, he, h⟩))
+
+/-- A witness of a function value, of a type of `wkeys`, lowered to its code at that type, is a
+code that the dispatcher of the type takes. -/
+theorem df_witFn {cd : Ty → Value → Int} {R : InputRead} {L : Link} {K : Id → Option Id}
+    {y : Id} {v : Value} {T : Ty} {g : Id} (hT : (linkCT cd R L).wk.lookup y = some T)
+    (hg : witFnKind (L.wg R) T = some (.code g)) :
+    DF (linkCT cd R L) (.code g) v (lowerV (cd (L.witCodeTy R y)) K v) := by
+  have hT' : (L.wkeys R).lookup y = some T := hT
+  obtain ⟨-, -, g', hgg, hf⟩ := witFnKind_shape hg
+  cases hgg
+  obtain ⟨Ts, U, hap, her, -⟩ := fnTyGraph_wg hf
+  refine .code fun ps b env j hv hj => ?_
+  subst hv
+  simp only [lowerV, Link.witCodeTy, hT', Option.getD_some, Value.IntV.injEq] at hj
+  subst hj
+  exact linkCT_ct (by simp only [Link.dTy, hap, Option.getD_some]; exact her.symm) _
+
 /-- A value of a sort of `dsorts`, at closed type arguments matching `dtargs`, has no function
 values in it. -/
 theorem dsorts_noCloT {O : Oracle} (hO : O.Sound) {L : Link} {R : InputRead}
