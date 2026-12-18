@@ -441,24 +441,24 @@ from `true` is false where its conclusion is, and one from the typing of a varia
 that witnesses a parameter of a sort, of the program `Pi` of the input, where its conclusion is
 (`typIn`). -/
 def falseCheck (S : LSig) (Pi : Program) (cg : List (Ty × Id)) (ω : List (Id × Id)) :
-    Nat → (Id → Option (Expr × LK)) → Expr → Expr → Bool
-  | 0, _, _, _ => false
-  | n + 1, Γ, e, b' => lowersCheck S 1000 [] Γ e b' .prim ||
+    Nat → List Expr → (Id → Option (Expr × LK)) → Expr → Expr → Bool
+  | 0, _, _, _, _ => false
+  | n + 1, ρ, Γ, e, b' => lowersCheck S 1000 ρ Γ e b' .prim ||
     (match e with
-    | .Forall ps body => falseCheck S Pi cg ω n (wctx Γ cg ω ps) body b'
-    | .Not (.Not e) => falseCheck S Pi cg ω n Γ e b'
+    | .Forall ps body => falseCheck S Pi cg ω n (dropVars (param_ids ps) ρ) (wctx Γ cg ω ps) body b'
+    | .Not (.Not e) => falseCheck S Pi cg ω n ρ Γ e b'
     | _ => false) ||
     (match e, b' with
     | .Forall [.Param x (.RefinementType y U p)] body, .Implies τ b'' =>
       match witVar cg ω x (.RefinementType y U p) with
       | some (k, _) => lowersCheck S 1000 [] (wctx Γ [] [(y, k)] [.Param y U]) p τ .prim &&
           heldE S.held p &&
-          falseCheck S Pi cg ω n (wctx Γ cg ω [.Param x (.RefinementType y U p)]) body b''
+          falseCheck S Pi cg ω n (dropVars [x] ρ) (wctx Γ cg ω [.Param x (.RefinementType y U p)]) body b''
       | none => false
     | .Forall [.Param x (.SigmaType [.Param a A] U)] body, .Implies τ b'' =>
       match witVar cg ω x (.SigmaType [.Param a A] U) with
       | some (k, .tuple [ka, kb]) => sigGuardOk S Γ k ka kb a A U τ &&
-          falseCheck S Pi cg ω n (wctx Γ cg ω [.Param x (.SigmaType [.Param a A] U)]) body b''
+          falseCheck S Pi cg ω n (dropVars [x] ρ) (wctx Γ cg ω [.Param x (.SigmaType [.Param a A] U)]) body b''
       | _ => false
     | .Forall [.Param x T] body, .And bs =>
       match stripNN 1000 body with
@@ -466,7 +466,7 @@ def falseCheck (S : LSig) (Pi : Program) (cg : List (Ty × Id)) (ω : List (Id �
       | _ => false
     | _, _ => false) ||
     (match b' with
-    | .Implies (.BooleanLiteral true) b'' => falseCheck S Pi cg ω n Γ e b''
+    | .Implies (.BooleanLiteral true) b'' => falseCheck S Pi cg ω n ρ Γ e b''
     | _ => false) ||
     (match e, b' with
     | .Forall [.Param x (.ADTType s tps)] body, .Implies τ b'' =>
@@ -475,8 +475,8 @@ def falseCheck (S : LSig) (Pi : Program) (cg : List (Ty × Id)) (ω : List (Id �
         | some τi => lowersCheck S 1000 [] (wctx Γ cg ω [.Param x (.ADTType s tps)]) τi τ .prim ||
           (dataWit S s tps && lowersCheck S 1000 [] (dataCtx Γ ω x s) τi τ .prim)
         | none => false) &&
-      (falseCheck S Pi cg ω n (wctx Γ cg ω [.Param x (.ADTType s tps)]) body b'' ||
-        dataWit S s tps && falseCheck S Pi cg ω n (dataCtx Γ ω x s) body b'')
+      (falseCheck S Pi cg ω n (dropVars [x] ρ) (wctx Γ cg ω [.Param x (.ADTType s tps)]) body b'' ||
+        dataWit S s tps && falseCheck S Pi cg ω n (dropVars [x] ρ) (dataCtx Γ ω x s) body b'')
     | _, _ => false) ||
     -- a quantifier over a chain of refinements of the integers, whose guard is the conjunction
     -- of what their predicates, without the assumptions at their top, are lowered to, each maybe
@@ -488,7 +488,7 @@ def falseCheck (S : LSig) (Pi : Program) (cg : List (Ty × Id)) (ω : List (Id �
           chainAll (fun a g' => heldE S.held a.2 &&
             lowersCheck S 1000 [] (wctx Γ [] [(a.1, k)] [.Param a.1 .IntegerType]) (stripAssumes a.2) g'
               .prim) [] (rs.zip (chainGuards rs τ)) &&
-          falseCheck S Pi cg ω n (wctx Γ cg ω [.Param x T]) body b''
+          falseCheck S Pi cg ω n (dropVars [x] ρ) (wctx Γ cg ω [.Param x T]) body b''
       | _, _ => false
     | _, _ => false) ||
     match e, b' with
@@ -1800,14 +1800,14 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
     {cg : List (Ty × Id)} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
       O.has_type Ps (.Env [] vars) v U = true → Cd g v) :
-    ∀ (n : Nat) (Γ : Id → Option (Expr × LK)) (env : Env) (e b' : Expr) (fuel : Int),
+    ∀ (n : Nat) (ρ : List Expr) (Γ : Id → Option (Expr × LK)) (env : Env) (e b' : Expr) (fuel : Int),
       0 ≤ fuel → env_types env = [] → EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
-      falseCheck S Pc cg ω n Γ e b' = true →
+      PathOk O Ps ρ env → falseCheck S Pc cg ω n ρ Γ e b' = true →
       ftruth noGraph O Ps fuel env e = .Ok false →
       (∀ p ∈ wits O Ps cg ω env e, WitL S.ctors C env' p) →
       ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' b' = .Ok (.BoolV false)
-  | 0, _, _, _, _, _, _, _, _, h, _, _ => by simp [falseCheck] at h
-  | n + 1, Γ, env, e, b', fuel, h0, hty, hE, h, he, hw => by
+  | 0, _, _, _, _, _, _, _, _, _, _, h, _, _ => by simp [falseCheck] at h
+  | n + 1, ρ, Γ, env, e, b', fuel, h0, hty, hE, hρ, h, he, hw => by
     unfold falseCheck at h
     simp only [Bool.or_eq_true] at h
     rcases h with (((((h | h) | h) | h) | h) | h) | h
@@ -1816,7 +1816,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
         lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 fuel.toNat ((lowers_sound _
             1000).1 _ _ _
             _ _ h)
-        B env env' hE (.inl hty) fuel (Int.self_le_toNat fuel) _ hev
+        B env env' hE (.inl hty) fuel (Int.self_le_toNat fuel) _ hev (hρ := hρ)
       obtain rfl := vt_prim_bool hh hvt
       rw [vr_bool rv] at hm
       exact ⟨max fuel B', fun f hf => hm f hf⟩
@@ -1827,11 +1827,11 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
         simp only [wits, List.mem_append] at hw
         have hE' := envOk_wctx (ω := ω) hO hTW hCg (by simpa [capture, env_types] using hty) hE hp hbs (fun p hp' => hw p (.inl hp'))
         rw [hx] at hb hw
-        exact false_sound hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 hPc hDK hBI hIH hRH hCg n _ _ body b' Nw hNw (by ety) hE'
+        exact false_sound hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 hPc hDK hBI hIH hRH hCg n _ _ _ body b' Nw hNw (by ety) hE' (pathOk_bindAll hρ hbs)
             h hb
           (fun p hp' => hw p (.inr (.inr hp')))
       · next e =>
-        exact false_sound hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 hPc hDK hBI hIH hRH hCg n _ _ e b' fuel h0 hty hE h
+        exact false_sound hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 hPc hDK hBI hIH hRH hCg n ρ _ _ e b' fuel h0 hty hE hρ h
             (Inox.FMono.ftruth_of_bool
               (not_not_false (Inox.FMono.ftruth_bool he fun _ hv => feval_not_bool hv)))
           (by simpa [wits] using hw)
@@ -1879,8 +1879,8 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           obtain rfl := holds_true (fun a b h => by (subst h; rcases Inox.Lowered.has_prop_any hh with h | ⟨g, h⟩ | ⟨g, n, h⟩ <;> cases h)) hw0
           rw [vr_bool rv] at hm
           rw [hx] at hb hw
-          obtain ⟨B1, h1⟩ := false_sound hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 hPc hDK hBI hIH hRH hCg n _ _
-            body b'' Nw hNw (by ety) hE' hb'' hb (fun p hp' => hw p (.inr (.inr hp')))
+          obtain ⟨B1, h1⟩ := false_sound hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 hPc hDK hBI hIH hRH hCg n _ _ _
+            body b'' Nw hNw (by ety) hE' (pathOk_bindAll hρ hbs) hb'' hb (fun p hp' => hw p (.inr (.inr hp')))
           exact ⟨max (max f0 B') B1, fun f hf =>
             implies_false_of (hm f (by omega)) (h1 f (by omega))⟩
         · cases h
@@ -1949,7 +1949,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
               obtain ⟨B', hg⟩ := sigGuard_sound hO hTW hRH hL hE (by ety) hτ hvt'.1 hvb hka hkb hra hrb hkv
               rw [hx] at hb hw
               obtain ⟨B1, h1⟩ := false_sound hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 hPc hDK hBI hIH hRH
-                hCg n _ _ body b'' Nw hNw (by ety) hE' hb'' hb (fun p hp' => hw p (.inr (.inr hp')))
+                hCg n _ _ _ body b'' Nw hNw (by ety) hE' (pathOk_bindAll hρ hbs) hb'' hb (fun p hp' => hw p (.inr (.inr hp')))
               exact ⟨max B' B1, fun f hf =>
                 implies_false_of (hg f (by omega)) (h1 f (by omega))⟩
             | [], hvt', _, _, _ => simp at hvt'
@@ -2036,8 +2036,8 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
       · cases h
     · split at h
       · next b'' =>
-        obtain ⟨B1, h1⟩ := false_sound hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 hPc hDK hBI hIH hRH hCg n Γ env
-          e b'' fuel h0 hty hE h he hw
+        obtain ⟨B1, h1⟩ := false_sound hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 hPc hDK hBI hIH hRH hCg n ρ Γ env
+          e b'' fuel h0 hty hE hρ h he hw
         exact ⟨B1, fun f hf => implies_false_of (by simp [fevalA]) (h1 f hf)⟩
       · cases h
     · split at h
@@ -2052,6 +2052,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           have hE' := envOk_wctx (ω := ω) hO hTW hCg (by simpa [capture, env_types] using hty) hE hp hbs (fun p hp' => hw p (.inl hp'))
           obtain ⟨v, hvs, hvt⟩ := one_param hO hTW hp
           have hvt := Inox.Local.has_type_uncapture hO hTW hvt
+          have hρ' := pathOk_bindAll hρ hbs
           rw [hvs] at hbs
           simp only [param_ids, bind_all, Result.Ok.injEq] at hbs
           subst hbs
@@ -2091,10 +2092,10 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           simp only [Bool.or_eq_true, Bool.and_eq_true] at hb''
           obtain ⟨B1, h1⟩ : ∃ B1 : Int, ∀ f, B1 ≤ f → feval G O P f env' b'' = .Ok (.BoolV false) := by
             rcases hb'' with hb'' | ⟨hdw, hb''⟩
-            · exact false_sound hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 hPc hDK hBI hIH hRH hCg n _ _
-                body b'' Nw hNw (by ety) hE' hb'' hb (fun p hp' => hw p (.inr (.inr hp')))
-            · exact false_sound hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 hPc hDK hBI hIH hRH hCg n _ _
-                body b'' Nw hNw (by ety) (hdE hdw) hb'' hb (fun p hp' => hw p (.inr (.inr hp')))
+            · exact false_sound hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 hPc hDK hBI hIH hRH hCg n _ _ _
+                body b'' Nw hNw (by ety) hE' hρ' hb'' hb (fun p hp' => hw p (.inr (.inr hp')))
+            · exact false_sound hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 hPc hDK hBI hIH hRH hCg n _ _ _
+                body b'' Nw hNw (by ety) (hdE hdw) hρ' hb'' hb (fun p hp' => hw p (.inr (.inr hp')))
           exact ⟨max (max fuel B') B1, fun f hf =>
             implies_false_of (hm f (by omega)) (h1 f (by omega))⟩
         · cases hτ
@@ -2170,8 +2171,8 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
                 simp [chainAnds] at hlen
                 exact absurd (List.length_eq_zero_iff.1 hlen.symm) (by simpa using hne)
           rw [hx] at hb hw
-          obtain ⟨B1, h1⟩ := false_sound hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 hPc hDK hBI hIH hRH hCg n _ _
-            body b'' Nw hNw (by ety) hE' hb'' hb (fun p hp' => hw p (.inr (.inr hp')))
+          obtain ⟨B1, h1⟩ := false_sound hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 hPc hDK hBI hIH hRH hCg n _ _ _
+            body b'' Nw hNw (by ety) hE' (pathOk_bindAll hρ hbs) hb'' hb (fun p hp' => hw p (.inr (.inr hp')))
           exact ⟨max B' B1, fun f hf =>
             implies_false_of (Inox.Lowered.eval_bool_ok (hm f (by omega))) (h1 f (by omega))⟩
         · cases h

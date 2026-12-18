@@ -9413,7 +9413,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       -- the Boolean expressions under the propositions are lowered as the other constraints
       have hB : ∀ e e', holdsCheck (L.sig R) R.sorted (qdOf R r L)
             (if dataLinkCheck R L (linkProgram R r L0) L.sortPairs = true then L.sortPairs else [])
-            (L.ctx R) (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 e (lamSub L e') = true →
+            (L.ctx R) (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 [] e (lamSub L e') = true →
           ftruthA (asmC noGraph O R.program) noGraph O R.program (max f0 0) (Env.Env [] bs) e =
             .Ok true →
           ∃ N : Int, ∀ m, N ≤ m →
@@ -9425,7 +9425,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           (fun _ _ _ _ hd hta hcl ht => dsorts_has hO hTW hd hta hcl ht) hBI hIH hRH hUp rfl hCgW hEnv hW
           (qdOf_wf hO (dataOk_of_check (by
             simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs)
-          1000 e (lamSub L e') (max f0 0) (le_max_right _ _) hNt hH he)
+          1000 [] e (lamSub L e') (max f0 0) (le_max_right _ _) hNt pathOk_nil hH he)
       -- the Boolean expressions are lowered soundly
       have hLow : ∀ (Γ : Id → Option (Expr × LK)) env e e' fuel r', 0 ≤ fuel →
           env_types env = [] →
@@ -9894,9 +9894,9 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         (fun _ _ _ _ hd hta hcl ht => dsorts_has hO hTW hd hta hcl ht) hBI hIH hRH hUp rfl hCgW hEnv hW
           (qdOf_wf hO (dataOk_of_check (by
             simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs)
-            1000 q (lamSub L q')
+            1000 [] q (lamSub L q')
         (max n' 0)
-        (le_max_right _ _) hNt
+        (le_max_right _ _) hNt pathOk_nil
         hqq hqN
       exact ⟨_, hB'⟩
     · -- the skolems of the quantifiers of the input that hold are integers
@@ -9915,7 +9915,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         revert ht
         cases g y <;> simp [WitV]
       obtain ⟨B', hB'⟩ := lets_sound hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS rfl hNR hUp
-        hSk 1000 _ [] [] _ q (lamSub L q') (max n' 0) (le_max_right _ _) rfl hEnv (by simp)
+        hSk 1000 [] _ [] [] _ q (lamSub L q') (max n' 0) (le_max_right _ _) rfl hEnv pathOk_nil (by simp)
         (by simp) hqq hqN
       exact ⟨_, hB'⟩
   obtain ⟨bs0, hbs0, hl0, hvs0, hvsT0, hRa0, hsol0, hFree, hRr⟩ := key fun _ => 0

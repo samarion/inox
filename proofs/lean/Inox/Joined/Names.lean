@@ -48,6 +48,24 @@ def conjs : Nat → Expr → List Expr
   | n + 1, .Not (.Implies a b) => conjs n a ++ conjs n (.Not b)
   | _ + 1, q => [q]
 
+mutual
+/-- `conjs`, each with the path of conditions it is under, where `q` is under `ρ`: an operand of a
+conjunction is under the operands before it, and the negation of the conclusion of a negated
+implication under its premise. -/
+def conjsP : Nat → List Expr → Expr → List (List Expr × Expr)
+  | 0, ρ, q => [(ρ, q)]
+  | n + 1, ρ, .And qs => conjsPL n ρ qs
+  | n + 1, ρ, .PropAnd qs => qs.flatMap (conjsP n ρ)
+  | n + 1, ρ, .Not (.Implies a b) => conjsP n ρ a ++ conjsP n (a :: ρ) (.Not b)
+  | _ + 1, ρ, q => [(ρ, q)]
+termination_by n => (n, 0)
+/-- `conjsP` of the operands of a conjunction, each under the operands before it. -/
+def conjsPL : Nat → List Expr → List Expr → List (List Expr × Expr)
+  | _, _, [] => []
+  | n, ρ, a :: qs => conjsP n ρ a ++ conjsPL n (a :: ρ) qs
+termination_by n _ qs => (n, qs.length + 1)
+end
+
 /-- Whether there are no names. -/
 def Names.isEmpty (N : Names) : Bool :=
   N.vars.isEmpty && N.funs.isEmpty && N.ctors.isEmpty && N.fields.isEmpty && N.apps.isEmpty &&
