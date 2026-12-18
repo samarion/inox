@@ -142,7 +142,7 @@ def outOf (funs : Id → Option Fn) (env : List (Id × (Int × Int))) (e : Expr)
 is an assumption. -/
 def inFun (fs : List FunDef) (f : Id) : Option Fn :=
   match lookup_fun fs f with
-  | .Ok (.FunDef _ [] [q] (.Assume c a)) => some (q, c, a)
+  | .Ok (.FunDef _ [] [q] _ _ (.Assume c a)) => some (q, c, a)
   | _ => none
 
 /-- The function `f` of the equations, if it has one integer parameter and its body is an
@@ -368,7 +368,7 @@ end
 
 theorem inFun_spec {fs : List FunDef} {f q : Id} {c a : Expr}
     (h : inFun fs f = some (q, c, a)) :
-    ∃ g, lookup_fun fs f = .Ok (.FunDef g [] [q] (.Assume c a)) := by
+    ∃ g, lookup_fun fs f = .Ok (.FunDef g [] [q] _ _ (.Assume c a)) := by
   unfold inFun at h
   split at h
   · next g q' c' a' hl => cases h; exact ⟨g, hl⟩

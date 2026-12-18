@@ -279,7 +279,8 @@ refinement type `{x: base | prop}` holds the values of `base` for which
   (ExprPair (fst Expr) (snd Expr)))
 ```
 
-A program gives each function its type parameters, parameters and body, each
+A program gives each function its type parameters, parameters, the declared
+types of its parameters and of its result, and its body, each
 constructor its sort and fields, and each sort its type parameters and its
 invariant, a function of one argument, if it has one, and its equality, a
 function of two arguments, if it has one (Inox's `HasADTEquality`). It also
@@ -295,7 +296,7 @@ terminate on their domains) it has a value on each of them.
 
 ```inox-sem
 (datatype FunDef
-  (FunDef (id Id) (tparams (List Id)) (params (List Id)) (body Expr)))
+  (FunDef (id Id) (tparams (List Id)) (params (List Id)) (ptypes (List Type)) (result Type) (body Expr)))
 
 (datatype Constructor
   (Constructor (id Id) (sort Id) (fields (List Param))))
@@ -401,7 +402,7 @@ program never does.
     ((Nil) (Stuck))
     ((Cons fd rest)
       (match fd
-        ((FunDef g _ _ _) (if (= f g) (Ok fd) (lookup-fun rest f)))))))
+        ((FunDef g _ _ _ _ _) (if (= f g) (Ok fd) (lookup-fun rest f)))))))
 
 (define (lookup-ctor (cs (List Constructor)) (c Id)) (Result Constructor)
   (match cs
@@ -441,7 +442,7 @@ variables other than their parameters.
       ((Program fs _ _ _ _ _)
         (let! ((fd (lookup-fun fs f)))
           (match fd
-            ((FunDef _ tparams params body)
+            ((FunDef _ tparams params _ _ body)
               (let! ((bs (bind-all params vs)))
                 (eval P guarded (- fuel 1) (Env (bind-types tparams tps tenv) bs) body)))))))))
 ```
@@ -2685,13 +2686,15 @@ check is of types without refinements: the types it gives have none (it erases
 those of variables, fields, parameters and results), and it never evaluates a
 predicate. It covers the forms whose
 values the proofs relate by their types; on any other form it gives no type.
-The functions of a program carry no types, so the check takes them as
+The check takes the functions of a program as
 *instances*: a function at type arguments, with the types of its parameters and
 of its result. A call type checks at an instance whose parameter types are
-those of the arguments, and the instances are consistent when the body of each
-type checks at its result type, in the context of its parameter types, with
-its type parameters standing for the instance's type arguments
-(`instances-ok`). A type parameter of the closure's environment stands for the
+those of the arguments, and the instances are consistent when their types are
+the declared types of the function's parameters and result, with its type
+parameters standing for the instance's type arguments, and the body of each
+type checks at its result type, in the context of its parameter types
+(`instances-ok`). An instance is thus determined by the function and its type
+arguments, so that consistent instances of different values agree. A type parameter of the closure's environment stands for the
 type it is bound to (`subst-type`, which also erases the type, as the check never
 looks inside refinements and dependent types: a type parameter in the base of a
 refinement stands for its type as well).
@@ -3341,9 +3344,13 @@ they capture and read checked at the types that `value-type` gives them.
         (match P
           ((Program fs _ _ _ _ _)
             (match (lookup-fun fs g)
-              ((Ok (FunDef _ tparams ids body))
-                (and (ids-fit-exactly ids ts)
-                  (is-type (erase u) (type-of P gt (zip-params tparams tps) (zip-params ids ts) body))))
+              ((Ok (FunDef _ tparams ids pts r body))
+                (let ((sub (zip-params tparams tps)))
+                  (and
+                    (and (ids-fit-exactly ids ts)
+                      (and (= (erase-all ts) (erase-all (subst-types sub pts)))
+                        (= (erase u) (erase (subst-type sub r)))))
+                    (is-type (erase u) (type-of P gt sub (zip-params ids ts) body)))))
               (_ true))))
         (instances-ok P gt rest)))))
 

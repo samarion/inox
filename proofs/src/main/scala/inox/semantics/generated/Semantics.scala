@@ -192,7 +192,7 @@ object Semantics {
 
   final case class ExprPair(fst: Expr, snd: Expr)
 
-  final case class FunDef(id: Id, tparams: List[Id], params: List[Id], body: Expr)
+  final case class FunDef(id: Id, tparams: List[Id], params: List[Id], ptypes: List[Type], result: Type, body: Expr)
 
   final case class Constructor(id: Id, sort: Id, fields: List[Param])
 
@@ -339,7 +339,7 @@ object Semantics {
       ((fs) match {
         case Nil() => Stuck()
         case Cons(fd, rest) => ((fd) match {
-            case FunDef(g, _, _, _) => (if ((f == g)) {
+            case FunDef(g, _, _, _, _, _) => (if ((f == g)) {
                 Ok(fd)
               } else {
                 lookup_fun(rest, f)
@@ -391,7 +391,7 @@ object Semantics {
         ((v_P) match {
           case Program(fs, _, _, _, _, _) => lookup_fun(fs, f) match {
               case Ok(fd) => ((fd) match {
-                case FunDef(_, tparams, params, body) => bind_all(params, vs) match {
+                case FunDef(_, tparams, params, _, _, body) => bind_all(params, vs) match {
                     case Ok(bs) => eval(v_P, guarded, (fuel - BigInt(1)), Env(bind_types(tparams, tps, tenv), bs), body)
                     case Stuck() => Stuck()
                     case OutOfFuel() => OutOfFuel()
@@ -4330,7 +4330,10 @@ object Semantics {
         case Nil() => true
         case Cons(Instance(g, tps, ts, u), rest) => (((v_P) match {
             case Program(fs, _, _, _, _, _) => ((lookup_fun(fs, g)) match {
-                case Ok(FunDef(_, tparams, ids, body)) => (ids_fit_exactly(ids, ts) && is_type(erase(u), type_of(v_P, gt, zip_params(tparams, tps), zip_params(ids, ts), body)))
+                case Ok(FunDef(_, tparams, ids, pts, r, body)) => {
+                    val sub = zip_params(tparams, tps)
+                    ((ids_fit_exactly(ids, ts) && ((erase_all(ts) == erase_all(subst_types(sub, pts))) && (erase(u) == erase(subst_type(sub, r))))) && is_type(erase(u), type_of(v_P, gt, sub, zip_params(ids, ts), body)))
+                  }
                 case _ => true
               })
           }) && instances_ok(v_P, gt, rest))

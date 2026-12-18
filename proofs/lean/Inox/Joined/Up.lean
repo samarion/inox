@@ -84,7 +84,7 @@ def inlCall (fs : List FunDef) : Nat → Id → Expr → Option Expr
   | n + 1, y, .FunctionInvocation f [] [.Variable z] =>
     if z = y then
       match lookup_fun fs f with
-      | .Ok (.FunDef _ [] [a] body) => (inlCall fs n a body).map (substVar a (.Variable y))
+      | .Ok (.FunDef _ [] [a] _ _ body) => (inlCall fs n a body).map (substVar a (.Variable y))
       | _ => none
     else none
   | _, y, e => if Inox.Input.pureExprCheck y e then some e else none

@@ -582,7 +582,7 @@ def CtorIn (c s : Id) (fs : List (Id × Kind)) : Program → Prop
 
 /-- The program has the function `f`. -/
 def FunIn (f : Id) (tparams params : List Id) (body : Expr) : Program → Prop
-  | .Program fs _ _ _ _ _ => lookup_fun fs f = .Ok (.FunDef f tparams params body)
+  | .Program fs _ _ _ _ _ => lookup_fun fs f = .Ok (.FunDef f tparams params _ _ body)
 
 /-- The program interprets the uninterpreted function `f` at the type arguments `tps`. -/
 def InterpIn (f : Id) (tps : List Ty) (params : List Id) (body : Expr) : Program → Prop
@@ -1539,7 +1539,7 @@ theorem call_inv {Q : Program} {f : Id} {tparams params : List Id} {body : Expr}
       fevalA A noGraph O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body = .Ok v := by
   cases Q with
   | Program fns cs ss is eqs _ =>
-  have h : lookup_fun fns f = .Ok (.FunDef f tparams params body) := h
+  have h : lookup_fun fns f = .Ok (.FunDef f tparams params _ _ body) := h
   rw [fcallA] at hc
   by_cases hf : fuel ≤ 0
   · rw [dite_eq_left_of_eq_true (eq_true hf)] at hc
@@ -1559,7 +1559,7 @@ theorem call_fun {Q : Program} {f : Id} {tparams params : List Id} {body : Expr}
       fevalA A noGraph O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body := by
   cases Q with
   | Program fns cs ss is eqs _ =>
-  have h : lookup_fun fns f = .Ok (.FunDef f tparams params body) := h
+  have h : lookup_fun fns f = .Ok (.FunDef f tparams params _ _ body) := h
   rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
   simp only [h, hbs]
 

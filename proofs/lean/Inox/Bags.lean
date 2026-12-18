@@ -88,7 +88,7 @@ def getBody (N : Names) : Expr :=
 /-- The program has the constructors of the encoder's datatype and its function `get`. -/
 def HasBags (N : Names) : Program → Prop
   | .Program fs cs _ _ _ _ =>
-    lookup_fun fs N.get = .Ok (.FunDef N.get [N.T] [N.b, N.x] (getBody N)) ∧
+    (∃ pts r, lookup_fun fs N.get = .Ok (.FunDef N.get [N.T] [N.b, N.x] pts r (getBody N))) ∧
     lookup_ctor cs N.node = .Ok (.Constructor N.node N.bag
       [.Param N.op .IntegerType, .Param N.left (.ADTType N.bag [.TypeParameter N.T]),
        .Param N.right (.ADTType N.bag [.TypeParameter N.T])]) ∧
@@ -252,8 +252,8 @@ def equalsBody (N : Names) (same b1 b2 : Id) : Expr :=
 /-- The program defines `equals` and `sameOn` as the encoder does. -/
 def HasEqualsAt (N : Names) (eq b1 b2 same keys c1 c2 : Id) : Program → Prop
   | .Program fs _ _ _ _ _ =>
-    lookup_fun fs eq = .Ok (.FunDef eq [N.T] [b1, b2] (equalsBody N same b1 b2)) ∧
-    lookup_fun fs same = .Ok (.FunDef same [N.T] [keys, c1, c2] (sameBody N same keys c1 c2))
+    (∃ pts r, lookup_fun fs eq = .Ok (.FunDef eq [N.T] [b1, b2] pts r (equalsBody N same b1 b2))) ∧
+    (∃ pts r, lookup_fun fs same = .Ok (.FunDef same [N.T] [keys, c1, c2] pts r (sameBody N same keys c1 c2)))
 
 /-- The program defines `equals` as the encoder does, with a function `sameOn` of distinct
 parameters. -/
@@ -371,7 +371,7 @@ def invBody (N : Names) (bi : Id) : Expr :=
 and the constructor `Leaf`. -/
 def HasSort (N : Names) (inv bi eq : Id) : Program → Prop
   | .Program fs cs ss _ _ _ =>
-    lookup_fun fs inv = .Ok (.FunDef inv [N.T] [bi] (invBody N bi)) ∧
+    (∃ pts r, lookup_fun fs inv = .Ok (.FunDef inv [N.T] [bi] pts r (invBody N bi))) ∧
     lookup_sort ss N.bag = .Ok (.Sort N.bag [N.T] (some inv) (some eq)) ∧
     lookup_ctor cs N.leaf = .Ok (.Constructor N.leaf N.bag [])
 

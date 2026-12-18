@@ -2760,7 +2760,7 @@ def renameE (fs : List FunDef) (κ σ φ : List (Id × Id)) (d : Nat) : Nat → 
       -- a function of the input that no function of Logos is matched with is inlined, as the
       -- lowering checks inline it (`Inox.Lowered.LSig.inl`), `d` deep
       match d, φ.lookup f, lookup_fun fs f with
-      | d + 1, none, .Ok (.FunDef _ [] ps b) =>
+      | d + 1, none, .Ok (.FunDef _ [] ps _ _ b) =>
         if ps.length == es.length then
           match (ps.zip es).foldlM (m := Option)
               (fun e (x, a) => Inox.Simplified.subst x a 1000 e) b with
@@ -2797,7 +2797,7 @@ def inlineE (funs : List FunDef) (φ : List (Id × Id)) : Nat → Expr → Expr
       let es' := es.map r
       if (φ.lookup f).isSome || !tps.isEmpty then .FunctionInvocation f tps es' else
       match lookup_fun funs f with
-      | .Ok (.FunDef _ [] ps b) =>
+      | .Ok (.FunDef _ [] ps _ _ b) =>
         let xs := ps
         let vs := es'.filterMap fun | .Variable y => some y | _ => none
         if xs.length == es'.length && vs.length == es'.length && vs.all (!xs.contains ·) then
@@ -2823,7 +2823,7 @@ functions that no function of Logos is matched with inlined. -/
 def freeBody (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
   match L.φ.find? (·.2 == s.name) with
   | some (f, _) => match lookup_fun R.funs f with
-    | .Ok (.FunDef _ _ ps b) =>
+    | .Ok (.FunDef _ _ ps _ _ b) =>
       if ps.length == s.params.length then
         ((ps.zip s.params).foldlM (m := Option)
           (fun e (x, y, _) => Inox.Simplified.subst x (.Variable y) 1000 e)
@@ -2918,7 +2918,7 @@ theorem funBodyCheck_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {b b' : 
 /-- The function `f` of the input is lowered to the function `g` of `P`. -/
 def funCheck (S : LSig) (fs P : List FunDef) (f g : Id) (ks : List LK) (k : LK) : Bool :=
   match lookup_fun fs f, lookup_fun P g with
-  | .Ok (.FunDef f0 tp ps b), .Ok (.FunDef g0 tp' ps' b') =>
+  | .Ok (.FunDef f0 tp ps _ _ b), .Ok (.FunDef g0 tp' ps' _ _ b') =>
     f0 == f && g0 == g && tp'.isEmpty && decide ps'.Nodup &&
       ps.length == ks.length && ps'.length == ks.length &&
       funBodyCheck (S.scope f tp) (paramsCtx ps ps' ks) b b' k
@@ -3029,7 +3029,7 @@ def Link.prune (R : InputRead) (r : TermSteps) (L : Link) : Link :=
 and the key and value types of the maps they merge. -/
 def mergesOf (r : TermSteps) : List MergeEntry :=
   (r.equations.map funOf).filterMap fun fd => match fd with
-    | .FunDef g _ _ _ => (Inox.MergeFn.mergeShape fd).bind fun (h, c, _, _, _, _, keyTy) =>
+    | .FunDef g _ _ _ _ _ => (Inox.MergeFn.mergeShape fd).bind fun (h, c, _, _, _, _, keyTy) =>
       match (freeSigs r).find? (·.name == h) with
       | some s => match s.ret with
         | .MapType _ valTy => some { g, h, c, keyTy, valTy }
@@ -3055,8 +3055,8 @@ def mergeCheck (R : InputRead) (r : TermSteps) (L : Link) (m : MergeEntry) : Boo
   let D := dataOf r
   (sigsOf r.equations).any (·.name == m.g) &&
   (match lookup_fun (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) m.g with
-   | .Ok (.FunDef g0 tps ps b) => g0 == m.g &&
-     match Inox.MergeFn.mergeShape (.FunDef g0 tps ps b) with
+   | .Ok (.FunDef g0 tps ps _ _ b) => g0 == m.g &&
+     match Inox.MergeFn.mergeShape (.FunDef g0 tps ps _ _ b) with
      | some (h', c', p1, p2, p3, x, K) =>
        h' == m.h && c' == m.c && Inox.Lowered.tyEq 100 K m.keyTy &&
        x != p1 && x != p2 && x != p3 && p1 != p2 && p1 != p3 && p2 != p3 &&
@@ -3282,7 +3282,7 @@ to their indices, which the simplification renames. -/
 def negWits (R : InputRead) (ω : List (Id × Id)) : List (Id × Id) :=
   (Link.exs R).flatMap fun
     | .FunctionInvocation f _ _ => match lookup_fun R.funs f with
-      | .Ok (.FunDef _ _ _ (.Forall qs _)) =>
+      | .Ok (.FunDef _ _ _ _ _ (.Forall qs _)) =>
         if (param_ids qs).all (fun x => (ω.lookup x).isNone) then windowOf (param_ids qs) ω
         else []
       | _ => []

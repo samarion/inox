@@ -838,9 +838,6 @@ structure InputRead where
   /-- the functions, with the type parameters that their parameters and their results are, if
   they are type parameters -/
   ptps : List (Id × List (Option Id) × Option Id) := []
-  /-- the types of the parameters and of the result of the functions, as their definitions give
-  them: the check of the bodies of lambdas takes them as annotations, which it type checks -/
-  funSigs : List (Id × List Ty × Ty) := []
 
 /-- The type of the variable `x` of the input, of the type `T` in `vars`. -/
 def InputRead.tyOf (R : InputRead) (x : Id) (T : Ty) : Ty := (R.funTys.lookup x).getD T
@@ -4047,7 +4044,11 @@ def readInputKinds (certificate : Sexp) :
     -- elements
     let body ← (readExpr { f.ctx with ints := f.tparams.isEmpty } 1000 f.body).mapError
       (s!"the body of {f.name} has `{·}`")
-    pure (FunDef.FunDef f.name f.tparams f.params body)
+    -- the declared types of the parameters and the result; a sort that isn't read declares the
+    -- unit type, at which the body of the function doesn't type check
+    let ty := Inox.Input.readSortTy f.ctx f.tparams 100
+    let pts := ((f.params.zip f.sorts).map (·.2)).map fun s => (ty s).getD .UnitType
+    pure (FunDef.FunDef f.name f.tparams f.params pts ((ty f.ret).getD .UnitType) body)
   -- a refined parameter or result has the kind of its base: the program of the semantics
   -- doesn't type its functions, so that the refinement is a fact about the calls that the
   -- encoders state (the typing of a call), which the link doesn't derive from the program
@@ -4066,7 +4067,7 @@ def readInputKinds (certificate : Sexp) :
     if fs.any (·.name == s ++ "$inv") || (invs.filter (·.1 == s)).length != 1 then
       throw s!"the invariant of {s} has the name of another function"
     let b ← (readExpr c 1000 body).mapError (s!"the invariant of {s} has `{·}`")
-    pure (FunDef.FunDef (s ++ "$inv") tps [p] b)
+    pure (FunDef.FunDef (s ++ "$inv") tps [p] [.ADTType s (tps.map .TypeParameter)] .BooleanType b)
   let query ← constraints.mapM fun i =>
     (readExpr c 1000 i).mapError (s!"a constraint has `{·}`")
   let declared : List (String × Sexp) := symbols.filterMap fun
@@ -4232,14 +4233,14 @@ def readInputKinds (certificate : Sexp) :
   -- the functions whose bodies are propositions, whose calls are then propositions too
   let props := Inox.PropRead.propFuns extEq ctors fnRets
     ((read.zip fs).map fun (d, f) => match d with
-      | .FunDef g _ ps b => (g, paramTys ps f, b)) (fs.length + 1) []
+      | .FunDef g _ ps _ _ b => (g, paramTys ps f, b)) (fs.length + 1) []
   -- every expression is read with the connectives over propositions as propositional ones, and
   -- with extensional equalities where `extEq`
   let prop (Γ : List (Id × Ty)) (e : Expr) : Expr :=
     Inox.PropRead.propify extEq ctors fnRets props 1000 Γ e
   let Γq := vars ++ funTys.map fun (f, T) => (f, plainTy T)
   let read := (read.zip fs).map fun (d, f) => match d with
-    | .FunDef g tps ps b => FunDef.FunDef g tps ps (prop (paramTys ps f) b)
+    | .FunDef g tps ps pts r b => FunDef.FunDef g tps ps pts r (prop (paramTys ps f) b)
   -- the steps of a simplification are read as the constraint is, the variables that their
   -- quantifiers and lambdas bind of the types of their parameters
   let propSimp : Expr × List Step → Expr × List Step := fun (e, ss) =>
@@ -4262,11 +4263,7 @@ def readInputKinds (certificate : Sexp) :
           | none => if invs.any (·.1 == s) then some (s ++ "$inv") else none) (eqs.lookup s)
       extEq
       simps := (readSimps certificate us c encs).map propSimp
-      funTys := (funTys ++ varFunTys).filter fun (_, T) => !tyEq 100 (plainTy T) T
-      funSigs := (read.zip fs).filterMap fun (d, f) => match d with
-        | .FunDef g _ ps _ =>
-          (((ps.zip f.sorts).map (·.2)).mapM (Inox.Input.readSortTy f.ctx f.tparams 100)).bind
-            fun Ts => (Inox.Input.readSortTy f.ctx f.tparams 100 f.ret).map fun U => (g, Ts, U) },
+      funTys := (funTys ++ varFunTys).filter fun (_, T) => !tyEq 100 (plainTy T) T },
     sigsAt, readSimps certificate us c encs)
 
 /-- The input of the certificate (`readInputKinds`), with the kinds of the reading `setKinds`,

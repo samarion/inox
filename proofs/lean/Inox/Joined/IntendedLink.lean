@@ -1739,9 +1739,9 @@ theorem funs_intended {qOk : Inox.Semantics.Expr → Bool} {R : InputRead}
       | OutOfFuel => simp [hf1, hf2] at hfc
       | Ok gd =>
         cases fd with
-        | FunDef f0 tp ps b =>
+        | FunDef f0 tp ps _ _ b =>
           cases gd with
-          | FunDef g0 tp' ps' b' =>
+          | FunDef g0 tp' ps' _ _ b' =>
             simp only [hf1, hf2, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at hfc
             rcases hfc with ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hlen1⟩, hlen2⟩, hbody⟩
             refine ⟨tp, ps, ps', b, b', ?_, ?_, hnd, hlen1, hlen2, funBodyCheck_sound hbody⟩
@@ -1766,9 +1766,9 @@ theorem rfuns_intended {qOk : Inox.Semantics.Expr → Bool} {R : InputRead}
     | OutOfFuel => simp [hf1, hf2] at hfc
     | Ok gd =>
       cases fd with
-      | FunDef f0 tp ps b =>
+      | FunDef f0 tp ps _ _ b =>
         cases gd with
-        | FunDef g0 tp' ps' b' =>
+        | FunDef g0 tp' ps' _ _ b' =>
           simp only [hf1, hf2, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at hfc
           rcases hfc with ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hlen1⟩, hlen2⟩, hbody⟩
           refine ⟨tp, ps, ps', b, b', ?_, ?_, hnd, hlen1, hlen2, funBodyCheck_sound hbody⟩
@@ -1864,7 +1864,7 @@ theorem ctors_intended {qOk : Inox.Semantics.Expr → Bool} {R : InputRead}
               | OutOfFuel => simp [h3] at hinv
               | Ok fd =>
                 cases fd with
-                | FunDef g tp ps b =>
+                | FunDef g tp ps _ _ b =>
                   cases ps with
                   | nil => simp [h3] at hinv
                   | cons q rest =>
@@ -2496,7 +2496,7 @@ private theorem baseSound_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
     intro f ps b h
     obtain ⟨tparams, hf⟩ := hInl0 f ps b h
     refine ⟨tparams, hf, fun ts ht => ?_⟩
-    have hf' : Inox.Semantics.lookup_fun R.funs f = .Ok (.FunDef f tparams ps b) := hf
+    have hf' : Inox.Semantics.lookup_fun R.funs f = .Ok (.FunDef f tparams ps _ _ b) := hf
     simp only [Link.sig, hf'] at ht
     simpa using ht.symm
   refine Inox.Lowered.base_sound hO hTW (hLp0 ▸ rfuns_intended hlink) (hLp0 ▸ ctors_intended hlink)
@@ -4302,7 +4302,7 @@ private theorem inl_intended {R : InputRead} {L : Link} :
   cases hl : Inox.Semantics.lookup_fun R.funs f with
   | Ok d =>
     cases d with
-    | FunDef f0 tps ps0 b0 =>
+    | FunDef f0 tps ps0 _ _ b0 =>
       simp only [hl] at h
       split at h
       · next heq =>

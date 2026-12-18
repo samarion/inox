@@ -1220,7 +1220,7 @@ end
 integers of the variables `xs` (`pIntIn`). -/
 def pCallIn (fs : List FunDef) (xs : List Id) : Expr → Bool
   | .FunctionInvocation f _ args => match lookup_fun fs f with
-    | .Ok (.FunDef _ _ params body) =>
+    | .Ok (.FunDef _ _ params _ _ body) =>
       args.length == params.length && args.all (pIntIn xs) && pBoolIn params body
     | _ => false
   | _ => false
@@ -1228,7 +1228,7 @@ def pCallIn (fs : List FunDef) (xs : List Id) : Expr → Bool
 /-- The body of the function of `fs` that `e` calls, at its arguments, where `e` is a call. -/
 def inlineP (fs : List FunDef) : Expr → Expr
   | .FunctionInvocation f tps args => match lookup_fun fs f with
-    | .Ok (.FunDef _ _ params body) => substI (params.zip args) body
+    | .Ok (.FunDef _ _ params _ _ body) => substI (params.zip args) body
     | _ => .FunctionInvocation f tps args
   | e => e
 
@@ -1338,7 +1338,7 @@ theorem pDomIn_eval {O : Oracle} {fs : List FunDef} {cs : List Constructor} {ss 
     cases hfd : lookup_fun fs f with
     | Ok fd =>
       cases fd with
-      | FunDef g tparams params body =>
+      | FunDef g tparams params _ _ body =>
       simp only [pCallIn, hfd, Bool.and_eq_true, beq_iff_eq] at hq
       obtain ⟨⟨hl, ha⟩, hb⟩ := hq
       obtain ⟨vs, hvs, evs⟩ := pIntIn_list (O := O) (P := .Program fs cs ss is eqs ft) hρ args ha
@@ -1794,7 +1794,7 @@ Boolean operations (`ibTy`). -/
 def lamCheck (R : InputRead) (L : Link) : Id × List Param × Expr × Id → Bool
   | (c, ps, b, h) =>
     (param_types ps).all intOrBool &&
-    R.funs.all (fun fd => match fd with | .FunDef _ tps _ _ => tps.isEmpty) &&
+    R.funs.all (fun fd => match fd with | .FunDef _ tps _ _ _ _ => tps.isEmpty) &&
     (match L.la.lookup c with
       | none => (capsOf ps b).isEmpty && Inox.Scoped.inScope (param_ids ps) b
       | some as => Inox.Scoped.inScope (param_ids ps ++ as.map Prod.fst) b) &&
@@ -1972,31 +1972,32 @@ def tcCallsP (cs : List Constructor) (ss : List ADTSort) (σ : List (Id × Ty)) 
   | .ExprPair a b :: rest => tcCallsE cs ss σ a ++ tcCallsE cs ss σ b ++ tcCallsP cs ss σ rest
 end
 
-/-- The instance of the function `g` at the type arguments `tps`, from its signature. -/
-def tcInstOf (fs : List FunDef) (sigs : List (Id × List Ty × Ty)) (g : Id) (tps : List Ty) : Option ((Id × List Ty × List Ty × Ty) × Expr × List (Id × Ty)) :=
-  match lookup_fun fs g, sigs.lookup g with
-  | .Ok (.FunDef _ tparams _ body), some (Ts, U) =>
+/-- The instance of the function `g` at the type arguments `tps`, from its declared types, as
+`instances-ok` takes them (`esubst`). -/
+def tcInstOf (fs : List FunDef) (g : Id) (tps : List Ty) : Option ((Id × List Ty × List Ty × Ty) × Expr × List (Id × Ty)) :=
+  match lookup_fun fs g with
+  | .Ok (.FunDef _ tparams _ pts r body) =>
     let σ := tparams.zip tps
-    let s := Inox.Local.tsubst fun x => σ.lookup x
-    some ((g, tps, Ts.map s, s U), body, σ)
-  | _, _ => none
+    let s := esubst fun x => σ.lookup x
+    some ((g, tps, pts.map s, s r), body, σ)
+  | _ => none
 
 /-- `k` rounds of adding the instances of the calls of the bodies of the instances. -/
-def tcInstIter (fs : List FunDef) (sigs : List (Id × List Ty × Ty)) (cs : List Constructor)
+def tcInstIter (fs : List FunDef) (cs : List Constructor)
     (ss : List ADTSort) : Nat → List (Id × List Ty × List Ty × Ty) → List (Id × List Ty) →
     List (Id × List Ty × List Ty × Ty)
   | 0, GT, _ => GT
   | k + 1, GT, todo =>
     let new := todo.filter fun (g, tps) => !GT.any fun q => q.1 == g && Inox.Lowered.tysEqB q.2.1 tps
-    let insts := new.filterMap fun (g, tps) => tcInstOf fs sigs g tps
+    let insts := new.filterMap fun (g, tps) => tcInstOf fs g tps
     if insts.isEmpty then GT
-    else tcInstIter fs sigs cs ss k (GT ++ insts.map (·.1))
+    else tcInstIter fs cs ss k (GT ++ insts.map (·.1))
       (insts.flatMap fun (_, body, σ) => tcCallsE cs ss σ body)
 
 /-- The instances of `GT` have bodies that type check at their result types. -/
 def tcGtCheck (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty)) : Bool :=
   GT.all fun q => match lookup_fun fs q.1 with
-    | .Ok (.FunDef _ tparams ids body) =>
+    | .Ok (.FunDef _ tparams ids _ _ body) =>
       ids.length == q.2.2.1.length && match tcE cs ss GT (tparams.zip q.2.1)
           (ids.zip q.2.2.1) body with
         | some U => ebeq U (erase q.2.2.2)
@@ -2006,7 +2007,7 @@ def tcGtCheck (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (GT
 theorem tcGtCheck_ok {R : InputRead} {GT : List (Id × List Ty × List Ty × Ty)}
     (h : tcGtCheck R.funs R.ctors R.sorts GT = true) : GTOk R.program GT := by
   intro q hq nm tparams ids body hl
-  have hl' : lookup_fun R.funs q.1 = .Ok (.FunDef nm tparams ids body) := hl
+  have hl' : lookup_fun R.funs q.1 = .Ok (.FunDef nm tparams ids _ _ body) := hl
   have := List.all_eq_true.mp h q hq
   simp only [hl', Bool.and_eq_true, beq_iff_eq] at this
   obtain ⟨hlen, hty⟩ := this
@@ -2018,13 +2019,13 @@ theorem tcGtCheck_ok {R : InputRead} {GT : List (Id × List Ty × List Ty × Ty)
   · cases hty
 
 /-- The instances that the body `b` of a lambda calls, if their bodies type check. -/
-def gtOf (fs : List FunDef) (sigs : List (Id × List Ty × Ty)) (cs : List Constructor)
+def gtOf (fs : List FunDef) (cs : List Constructor)
     (ss : List ADTSort) (b : Expr) : List (Id × List Ty × List Ty × Ty) :=
-  let GT := tcInstIter fs sigs cs ss (fs.length * 4 + 8) [] (tcCallsE cs ss [] b)
+  let GT := tcInstIter fs cs ss (fs.length * 4 + 8) [] (tcCallsE cs ss [] b)
   if tcGtCheck fs cs ss GT then GT else []
 
 theorem gtOf_ok (R : InputRead) (b : Expr) :
-    GTOk R.program (gtOf R.funs R.funSigs R.ctors R.sorts b) := by
+    GTOk R.program (gtOf R.funs R.ctors R.sorts b) := by
   unfold gtOf
   dsimp only
   split
@@ -2033,15 +2034,15 @@ theorem gtOf_ok (R : InputRead) (b : Expr) :
 
 /-- The body of a lambda type checks at an integer or Boolean type (`tcE`), in the context of
 its parameters and of the variables it captures, with the instances of the functions it calls. -/
-def tcOkB (fs : List FunDef) (sigs : List (Id × List Ty × Ty)) (cs : List Constructor)
+def tcOkB (fs : List FunDef) (cs : List Constructor)
     (ss : List ADTSort) (Γ0 : List (Id × Ty)) (ps : List Param) (b : Expr) : Bool :=
-  match tcE cs ss (gtOf fs sigs cs ss b) [] ((param_ids ps).zip (param_types ps) ++ Γ0) b with
+  match tcE cs ss (gtOf fs cs ss b) [] ((param_ids ps).zip (param_types ps) ++ Γ0) b with
   | some T => intOrBool T
   | none => false
 
 theorem tcOkB_spec {R : InputRead} {L : Link} {ps : List Param} {b : Expr} {as : List (Id × Id)}
-    (h : tcOkB R.funs R.funSigs R.ctors R.sorts (L.laCtx R as) ps b = true) : ∃ T,
-    tcE R.ctors R.sorts (gtOf R.funs R.funSigs R.ctors R.sorts b) [] ((param_ids ps).zip (param_types ps) ++ L.laCtx R as) b =
+    (h : tcOkB R.funs R.ctors R.sorts (L.laCtx R as) ps b = true) : ∃ T,
+    tcE R.ctors R.sorts (gtOf R.funs R.ctors R.sorts b) [] ((param_ids ps).zip (param_types ps) ++ L.laCtx R as) b =
       some T ∧ intOrBool T = true := by
   unfold tcOkB at h
   split at h
@@ -2066,7 +2067,7 @@ def lcCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × List Param × Exp
     as.all (laCheck R r L) &&
     decide (as.map Prod.fst).Nodup &&
     (param_types ps).all intOrBool &&
-    R.funs.all (fun fd => match fd with | .FunDef _ tps _ _ => tps.isEmpty) &&
+    R.funs.all (fun fd => match fd with | .FunDef _ tps _ _ _ _ => tps.isEmpty) &&
     Inox.Scoped.inScope (param_ids ps ++ as.map Prod.fst) b &&
     ((L.la.lookup c).isSome || (capsOf ps b).isEmpty) &&
     (L.fnT.lookup h).isNone &&
@@ -2076,7 +2077,7 @@ def lcCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × List Param × Exp
       (!R.extEq || Ts.all intOrBool && intOrBool U) &&
       (!R.extEq || as.all (fun p => (L.ψ.lookup p.1).isNone) ||
         fcOk (ibCtx (param_ids ps) Ts ++ L.laCtx R as) b ||
-        tcOkB R.funs R.funSigs R.ctors R.sorts (L.laCtx R as) ps b) &&
+        tcOkB R.funs R.ctors R.sorts (L.laCtx R as) ps b) &&
       match ibTy (ibCtx (param_ids ps) Ts ++ L.laCtx R as) b with
       | some T => tyEq 100 T (baseTy U) && lamTyped R (L.laCtx R as) ps b U
       | none => false
@@ -2101,7 +2102,7 @@ theorem lcCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
         b = some (baseTy U) ∧
       (R.extEq = true → ((∀ p ∈ (L.la.lookup c).getD [], L.ψ.lookup p.1 = none) ∨
         fcOk (ibCtx (param_ids ps) Ts ++ L.laCtx R ((L.la.lookup c).getD [])) b = true) ∨
-        tcOkB R.funs R.funSigs R.ctors R.sorts (L.laCtx R ((L.la.lookup c).getD [])) ps b = true) ∧
+        tcOkB R.funs R.ctors R.sorts (L.laCtx R ((L.la.lookup c).getD [])) ps b = true) ∧
       lamTyped R (L.laCtx R ((L.la.lookup c).getD [])) ps b U = true := by
   simp only [lcCheck, Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq,
     Option.isNone_iff_eq_none, decide_eq_true_eq] at hc
@@ -8358,7 +8359,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     intro f ps b h
     obtain ⟨tparams, hf⟩ := hInl0 f ps b h
     refine ⟨tparams, hf, fun ts ht => ?_⟩
-    have hf' : lookup_fun R.funs f = .Ok (.FunDef f tparams ps b) := hf
+    have hf' : lookup_fun R.funs f = .Ok (.FunDef f tparams ps _ _ b) := hf
     simp only [Link.sig, hf'] at ht
     simpa using ht.symm
   -- the values of the variables of the query: those of the variables of the input, as Logos

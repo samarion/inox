@@ -276,7 +276,7 @@ def typFnEntryOk (R : InputRead) (L : Link) (Q : Program) (M : List (Id × List 
       | _ => false) &&
     ((instCtors R s).filterMap fun | .Constructor c _ _ => L.κ.lookup c).Nodup &&
     (match lookup_fun (progFuns Q) g, lookup_sort R.sorts s with
-    | .Ok (.FunDef g0 [] [p] body), .Ok (.Sort s0 tps none _) =>
+    | .Ok (.FunDef g0 [] [p] _ _ body), .Ok (.Sort s0 tps none _) =>
       g0 == g && s0 == s && tps.length == Ts.length &&
         branchesOk R.funs A M L Q p (tps.zip Ts) (instCtors R s) body
     | _, _ => false) &&

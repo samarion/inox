@@ -271,7 +271,11 @@ object Embedding {
     val candidates = symbols.functions.values.flatMap { fd =>
       if (!inFragment(fd.fullBody) ||
           !(fd.params.map(_.tpe) :+ fd.returnType).forall(supported)) None
-      else expr(fd.fullBody).map(b => fd.id -> S.FunDef(fd.id, list(fd.tparams.map(_.id)), list(fd.params.map(_.id)), b))
+      else for {
+        b <- expr(fd.fullBody)
+        pts <- types(fd.params.map(_.tpe))
+        r <- tpe(fd.returnType)
+      } yield fd.id -> S.FunDef(fd.id, list(fd.tparams.map(_.id)), list(fd.params.map(_.id)), pts, r, b)
     }.toMap
     var covered = candidates
     var changed = true

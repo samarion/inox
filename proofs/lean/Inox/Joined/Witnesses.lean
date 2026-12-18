@@ -186,7 +186,7 @@ noncomputable def witsC (O : Oracle) (P : Program) (cg : List (Ty × Id)) (ω : 
     Expr → List (Id × Value)
   | .FunctionInvocation f tps es => match P with
     | .Program fns _ _ _ _ _ => match lookup_fun fns f with
-      | .Ok (.FunDef _ tparams ps body) => match bind_all ps (argVals O P env es) with
+      | .Ok (.FunDef _ tparams ps _ _ body) => match bind_all ps (argVals O P env es) with
         | .Ok bs => wits O P (if tps = [] then cg else []) ω
           (.Env (bind_types tparams tps (env_types env)) bs) (instQ (tparams.zip tps) body)
         | _ => []
@@ -196,7 +196,7 @@ noncomputable def witsC (O : Oracle) (P : Program) (cg : List (Ty × Id)) (ω : 
 /-- `witKeys`, where a call of a function of `fns` is its body. -/
 def witKeysC (fns : List FunDef) (cg : List (Ty × Id)) (ω : List (Id × Id)) : Expr → List (Id × Ty)
   | .FunctionInvocation f tps _ => match lookup_fun fns f with
-    | .Ok (.FunDef _ tparams _ body) =>
+    | .Ok (.FunDef _ tparams _ _ _ body) =>
       witKeys (if tps = [] then cg else []) ω (instQ (tparams.zip tps) body)
     | _ => []
   | e => witKeys cg ω e

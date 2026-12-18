@@ -957,7 +957,7 @@ def callCheck (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (t
   match t with
   | .FunctionInvocation f [] args =>
     match lookup_fun fns f, args.mapM (geval 100) with
-    | .Ok (.FunDef _ [] params body), some _ =>
+    | .Ok (.FunDef _ [] params _ _ body), some _ =>
       params.length == args.length && vfCheck cs ss (params.zip args) 100 body t'
     | _, _ => false
   | _ => false

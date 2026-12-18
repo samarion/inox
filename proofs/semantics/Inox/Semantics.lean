@@ -205,7 +205,7 @@ inductive Env : Type where
 end
 
 inductive FunDef : Type where
-  | FunDef (id : Id) (tparams : List Id) (params : List Id) (body : Expr) : FunDef
+  | FunDef (id : Id) (tparams : List Id) (params : List Id) (ptypes : List Ty) (result : Ty) (body : Expr) : FunDef
 
 inductive Constructor : Type where
   | Constructor (id : Id) (sort : Id) (fields : List Param) : Constructor
@@ -425,7 +425,7 @@ def lookup_fun (fs : List FunDef) (f : Id) : Result FunDef :=
     Result.Stuck
   | (List.cons fd rest) =>
     (match fd with
-    | (FunDef.FunDef g _ _ _) =>
+    | (FunDef.FunDef g _ _ _ _ _) =>
       (if _h : f = g then
         (Result.Ok fd)
       else
@@ -2105,7 +2105,7 @@ def call (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (f : Id) (tps 
       (match (lookup_fun fs f) with
       | Result.Ok fd =>
         (match fd with
-        | (FunDef.FunDef _ tparams params body) =>
+        | (FunDef.FunDef _ tparams params _ _ body) =>
           (match (bind_all params vs) with
           | Result.Ok bs =>
             (eval O P guarded (fuel - (1 : Int)) (Env.Env (bind_types tparams tps tenv) bs) body)
@@ -4540,8 +4540,9 @@ def instances_ok (P : Program) (gt : List Instance) (insts : List Instance) : Bo
     ((match P with
     | (Program.Program fs _ _ _ _ _) =>
       (match (lookup_fun fs g) with
-      | (Result.Ok (FunDef.FunDef _ tparams ids body)) =>
-        ((ids_fit_exactly ids ts) && (is_type (erase u) (type_of P gt (zip_params tparams tps) (zip_params ids ts) body)))
+      | (Result.Ok (FunDef.FunDef _ tparams ids pts r body)) =>
+        (let sub := (zip_params tparams tps)
+        (((ids_fit_exactly ids ts) && ((decide ((erase_all ts) = (erase_all (subst_types sub pts)))) && (decide ((erase u) = (erase (subst_type sub r)))))) && (is_type (erase u) (type_of P gt sub (zip_params ids ts) body))))
       | _ =>
         true)) && (instances_ok P gt rest)))
 
@@ -6052,7 +6053,7 @@ def call_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
       (match (lookup_fun fs f) with
       | Result.Ok fd =>
         (match fd with
-        | (FunDef.FunDef _ tparams params body) =>
+        | (FunDef.FunDef _ tparams params _ _ body) =>
           (match (bind_all params vs) with
           | Result.Ok bs =>
             (eval_with O qa P guarded (fuel - (1 : Int)) (Env.Env (bind_types tparams tps tenv) bs) body)
