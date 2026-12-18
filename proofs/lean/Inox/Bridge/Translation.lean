@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Data
+import Inox.ExprEq
 import Inox.Bits
 import Inox.Relative
 import Inox.FMono
@@ -60,65 +61,6 @@ def Sig.toDef (D : List Data) (s : Sig) : Def where
   ty := arrow (ptys D s.params) (trT D s.ret)
   params := ptys D s.params
   ret := trT D s.ret
-
-mutual
-/-- An equality of the types of the bridge. -/
-def tyBeq : Ty → Ty → Bool
-  | .IntegerType, .IntegerType | .BooleanType, .BooleanType | .RealType, .RealType => true
-  | .BVType s w, .BVType s' w' => s == s' && w == w'
-  | .SetType a, .SetType b => tyBeq a b
-  | .MapType a b, .MapType a' b' => tyBeq a a' && tyBeq b b'
-  | .ADTType s [], .ADTType s' [] => s == s'
-  | .FunctionType ts t, .FunctionType ts' t' => tysBeq ts ts' && tyBeq t t'
-  | .TupleType ts, .TupleType ts' => tysBeq ts ts'
-  | _, _ => false
-/-- `tyBeq` of each type. -/
-def tysBeq : List Ty → List Ty → Bool
-  | [], [] => true
-  | t :: ts, t' :: ts' => tyBeq t t' && tysBeq ts ts'
-  | _, _ => false
-end
-
-theorem tyBeq_eq_k : ∀ (k : Nat) (a b : Ty), sizeOf a < k → tyBeq a b = true → a = b := by
-  intro k
-  induction k with
-  | zero => intro a b h; omega
-  | succ k ih =>
-    intro a b hk h
-    have hl : ∀ (as bs : List Ty), sizeOf as ≤ k → tysBeq as bs = true → as = bs := by
-      intro as
-      induction as with
-      | nil => intro bs _ h; cases bs <;> simp [tysBeq] at h; rfl
-      | cons x as ihl =>
-        intro bs hs h
-        cases bs with
-        | nil => simp [tysBeq] at h
-        | cons y bs =>
-          simp only [tysBeq, Bool.and_eq_true] at h
-          simp only [List.cons.sizeOf_spec] at hs
-          rw [ih x y (by omega) h.1, ihl bs (by omega) h.2]
-    cases a <;> cases b <;> try (simp [tyBeq] at h; done)
-    case IntegerType.IntegerType | BooleanType.BooleanType | RealType.RealType => rfl
-    case BVType.BVType s w s' w' =>
-      simp only [tyBeq, Bool.and_eq_true, beq_iff_eq] at h; rw [h.1, h.2]
-    case SetType.SetType a b =>
-      simp only [tyBeq] at h; simp only [Ty.SetType.sizeOf_spec] at hk
-      rw [ih a b (by omega) h]
-    case MapType.MapType a b a' b' =>
-      simp only [tyBeq, Bool.and_eq_true] at h; simp only [Ty.MapType.sizeOf_spec] at hk
-      rw [ih a a' (by omega) h.1, ih b b' (by omega) h.2]
-    case ADTType.ADTType s as s' bs =>
-      cases as <;> cases bs <;> simp [tyBeq] at h
-      rw [h]
-    case FunctionType.FunctionType ts t ts' t' =>
-      simp only [tyBeq, Bool.and_eq_true] at h; simp only [Ty.FunctionType.sizeOf_spec] at hk
-      rw [hl ts ts' (by omega) h.1, ih t t' (by omega) h.2]
-    case TupleType.TupleType ts ts' =>
-      simp only [tyBeq] at h; simp only [Ty.TupleType.sizeOf_spec] at hk
-      rw [hl ts ts' (by omega) h]
-
-theorem tyBeq_eq (a b : Ty) (h : tyBeq a b = true) : a = b :=
-  tyBeq_eq_k _ a b (Nat.lt_succ_self _) h
 
 theorem tysBeq_eq : ∀ (a b : List Ty), tysBeq a b = true → a = b
   | [], [], _ => rfl
@@ -207,14 +149,63 @@ theorem simpleTy_field {D : List Data} (h : simpleData D = true) {d : Data} (hd 
 Boolean, a bit vector or a datatype whose fields, as those of the datatypes they mention, are
 integers, Booleans or datatypes (`simpleTy`). -/
 def QBaseTy (D : List Data) (T : Ty) : Prop :=
-  T = .IntegerType ∨ T = .BooleanType ∨ (∃ sg w, T = .BVType sg w) ∨
+  T = .IntegerType ∨ T = .BooleanType ∨ (∃ sg w, T = .BVType sg w) ∨ T = .StringType ∨
     (simpleTy T = true ∧ simpleData D = true)
 
-/-- What a quantifier asks of its parameter: of a type of `QBaseTy` or a set of such, not named
-after a function, with a name that Logos doesn't reserve. -/
+/-- Whether the typing of the values of `T` reads no constructor of a datatype, so that the
+refinements of the fields of a program's constructors don't change it: `T` is built from the
+primitive types with sets and maps. -/
+def dataFree : Ty → Bool
+  | .IntegerType | .BooleanType | .RealType | .StringType | .BVType _ _ => true
+  | .SetType A => dataFree A
+  | .MapType A B => dataFree A && dataFree B
+  | _ => false
+
+/-- The integers, the Booleans and the bit-vectors, whose values the typing of a program reads off
+their kind. -/
+def QPrimTy (T : Ty) : Prop :=
+  T = .IntegerType ∨ T = .BooleanType ∨ (∃ sg w, T = .BVType sg w) ∨ T = .StringType
+
+theorem QPrimTy.base {D : List Data} {T : Ty} (h : QPrimTy T) : QBaseTy D T := by
+  rcases h with rfl | rfl | ⟨sg, w, rfl⟩ | rfl
+  · exact .inl rfl
+  · exact .inr (.inl rfl)
+  · exact .inr (.inr (.inl ⟨sg, w, rfl⟩))
+  · exact .inr (.inr (.inr (.inl rfl)))
+
+/-- The types of `QBaseTy` whose typing reads no constructor are of `QPrimTy`. -/
+theorem QBaseTy.prim {D : List Data} {T : Ty} (hb : QBaseTy D T) (hf : dataFree T = true) :
+    QPrimTy T := by
+  rcases hb with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hs, -⟩
+  · exact .inl rfl
+  · exact .inr (.inl rfl)
+  · exact .inr (.inr (.inl ⟨sg, w, rfl⟩))
+  · exact .inr (.inr (.inr rfl))
+  · cases T <;> simp_all [simpleTy, dataFree, QPrimTy]
+
+/-- The types of the parameters of quantifiers: the types of `QBaseTy`, and the sets of such
+types, nested to any depth. -/
+inductive QBindTy (D : List Data) : Ty → Prop
+  | base {T : Ty} : QBaseTy D T → QBindTy D T
+  | set {A : Ty} : QBindTy D A → QBindTy D (.SetType A)
+  | map {A B : Ty} : QBindTy D A → QBindTy D B → QBindTy D (.MapType A B)
+  /-- The reals: Inox's are fractions, and an SMT real needn't be one, so a quantifier over the
+  reals holds only at its instances at fractions (`NoReal` where it must hold at every SMT value). -/
+  | real : QBindTy D .RealType
+
+/-- A sort without the reals, in its sets and maps: the sort of a type of `QBindTy` each of whose
+SMT values is that of a value of Inox (`QBindTy.value_of_typeof`). -/
+def smtNoReal : SmtType → Bool
+  | .Real => false
+  | .Set A => smtNoReal A
+  | .Map A B => smtNoReal A && smtNoReal B
+  | _ => true
+
+/-- What a quantifier asks of its parameter: of a type of `QBindTy`, not named after a function, with
+a name that Logos doesn't reserve. -/
 structure QBinder (D : List Data) (S : List Sig) (x : Id) (T : Ty) : Prop where
   ty : FragTy D T
-  data : QBaseTy D T ∨ ∃ A, T = .SetType A ∧ QBaseTy D A
+  data : QBindTy D T
   fresh : ∀ s ∈ S, x ≠ s.name
   unreserved : Unreserved (nm x)
 

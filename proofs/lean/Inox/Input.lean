@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Sexp
 import Inox.Encoded
+import Inox.ExprEq
 
 /-!
 # The input of a certificate in the semantics
@@ -113,79 +114,16 @@ structure CSig where
   pctors : List (Id × Id × List (Id × Kind)) := []
   merge : Option (Id × Id) := none
 
-mutual
-/-- The equality of types of `PureTy`. -/
-def tyEq : Ty → Ty → Bool
-  | .IntegerType, .IntegerType => true
-  | .BooleanType, .BooleanType => true
-  | .TypeParameter a, .TypeParameter b => a == b
-  | .ADTType s as, .ADTType s' bs => s == s' && tysEq as bs
-  | .RefinementType x t p, .RefinementType x' t' p' => x == x' && tyEq t t' && exprEq p p'
-  | .FunctionType ts t, .FunctionType ts' t' => tysEq ts ts' && tyEq t t'
-  | .MapType k v, .MapType k' v' => tyEq k k' && tyEq v v'
-  | _, _ => false
-def tysEq : List Ty → List Ty → Bool
-  | [], [] => true
-  | t :: ts, t' :: ts' => tyEq t t' && tysEq ts ts'
-  | _, _ => false
-/-- The equality of the predicates of `PureExpr`. -/
-def exprEq : Expr → Expr → Bool
-  | .Variable x, .Variable y => x == y
-  | .IntegerLiteral n, .IntegerLiteral m => n == m
-  | .BooleanLiteral a, .BooleanLiteral b => a == b
-  | .Plus a b, .Plus a' b' => exprEq a a' && exprEq b b'
-  | .Minus a b, .Minus a' b' => exprEq a a' && exprEq b b'
-  | .LessThan a b, .LessThan a' b' => exprEq a a' && exprEq b b'
-  | .GreaterThan a b, .GreaterThan a' b' => exprEq a a' && exprEq b b'
-  | .LessEquals a b, .LessEquals a' b' => exprEq a a' && exprEq b b'
-  | .GreaterEquals a b, .GreaterEquals a' b' => exprEq a a' && exprEq b b'
-  | .Not a, .Not a' => exprEq a a'
-  | _, _ => false
-end
+/-- The equality of types of `PureTy` (`tyBeq`). -/
+def tyEq (a b : Ty) : Bool := tyBeq a b
+/-- The equality of lists of types (`tysBeq`). -/
+def tysEq (as bs : List Ty) : Bool := tysBeq as bs
+/-- The equality of the predicates of `PureExpr` (`exprBeq`). -/
+def exprEq (a b : Expr) : Bool := exprBeq a b
 
-set_option maxHeartbeats 1000000 in
-mutual
-theorem tyEq_eq : ∀ {a b : Ty}, tyEq a b = true → a = b
-  | .IntegerType, .IntegerType, _ => rfl
-  | .BooleanType, .BooleanType, _ => rfl
-  | .TypeParameter a, .TypeParameter b, h => by
-    simp only [tyEq, beq_iff_eq] at h
-    rw [h]
-  | .ADTType s as, .ADTType s' bs, h => by
-    simp only [tyEq, Bool.and_eq_true, beq_iff_eq] at h
-    rw [h.1, tysEq_eq h.2]
-  | .RefinementType x t p, .RefinementType x' t' p', h => by
-    simp only [tyEq, Bool.and_eq_true, beq_iff_eq] at h
-    rw [h.1.1, tyEq_eq h.1.2, exprEq_eq h.2]
-  | .FunctionType ts t, .FunctionType ts' t', h => by
-    simp only [tyEq, Bool.and_eq_true] at h
-    rw [tysEq_eq h.1, tyEq_eq h.2]
-  | .MapType k v, .MapType k' v', h => by
-    simp only [tyEq, Bool.and_eq_true] at h
-    rw [tyEq_eq h.1, tyEq_eq h.2]
-theorem tysEq_eq : ∀ {a b : List Ty}, tysEq a b = true → a = b
-  | [], [], _ => rfl
-  | t :: ts, t' :: ts', h => by
-    simp only [tysEq, Bool.and_eq_true] at h
-    rw [tyEq_eq h.1, tysEq_eq h.2]
-theorem exprEq_eq : ∀ {a b : Expr}, exprEq a b = true → a = b
-  | .Variable x, .Variable y, h => by simp only [exprEq, beq_iff_eq] at h; rw [h]
-  | .IntegerLiteral n, .IntegerLiteral m, h => by simp only [exprEq, beq_iff_eq] at h; rw [h]
-  | .BooleanLiteral a, .BooleanLiteral b, h => by simp only [exprEq, beq_iff_eq] at h; rw [h]
-  | .Plus a b, .Plus a' b', h => by
-    simp only [exprEq, Bool.and_eq_true] at h; rw [exprEq_eq h.1, exprEq_eq h.2]
-  | .Minus a b, .Minus a' b', h => by
-    simp only [exprEq, Bool.and_eq_true] at h; rw [exprEq_eq h.1, exprEq_eq h.2]
-  | .LessThan a b, .LessThan a' b', h => by
-    simp only [exprEq, Bool.and_eq_true] at h; rw [exprEq_eq h.1, exprEq_eq h.2]
-  | .GreaterThan a b, .GreaterThan a' b', h => by
-    simp only [exprEq, Bool.and_eq_true] at h; rw [exprEq_eq h.1, exprEq_eq h.2]
-  | .LessEquals a b, .LessEquals a' b', h => by
-    simp only [exprEq, Bool.and_eq_true] at h; rw [exprEq_eq h.1, exprEq_eq h.2]
-  | .GreaterEquals a b, .GreaterEquals a' b', h => by
-    simp only [exprEq, Bool.and_eq_true] at h; rw [exprEq_eq h.1, exprEq_eq h.2]
-  | .Not a, .Not a', h => by simp only [exprEq] at h; rw [exprEq_eq h]
-end
+theorem tyEq_eq {a b : Ty} (h : tyEq a b = true) : a = b := tyBeq_eq a b h
+theorem tysEq_eq {a b : List Ty} (h : tysEq a b = true) : a = b := tysBeq_eq a b h
+theorem exprEq_eq {a b : Expr} (h : exprEq a b = true) : a = b := exprBeq_eq a b h
 
 /-- The entry of `funsAt` of `f` at the type arguments `tps`. -/
 def CSig.inst (S : CSig) (f : Id) (tps : List Ty) : Option (Ty × List Kind × Kind) :=
@@ -1167,21 +1105,30 @@ The semantics has terms of their own for the propositions, which evaluation does
 quantifiers, and the connectives, conditions, equalities and assumptions of propositions. The
 reader makes them as the embedding of Inox in the semantics does (`Embedding.isProposition`). -/
 
-/-- Whether an expression that is read is a proposition. -/
-def isProp : Expr → Bool
+/-- Whether an expression that is read is a proposition, where the functions of `props` are
+those whose bodies are propositions, so that their calls are too. -/
+def isProp (e : Expr) (props : List Id := []) : Bool := match e with
   | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
   | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
-  | .IfExpr _ t f | .PropIf _ t f => isProp t || isProp f
-  | .Assume _ b | .PropAssume _ b | .Let _ _ b => isProp b
+  | .FunctionInvocation f _ _ => props.contains f
+  | .IfExpr _ t f | .PropIf _ t f => isProp t props || isProp f props
+  | .Assume _ b | .PropAssume _ b | .Let _ _ b => isProp b props
   | _ => false
 
-def mkNot (a : Expr) : Expr := if isProp a then .PropNot a else .Not a
-def mkAnd (es : List Expr) : Expr := if es.any isProp then .PropAnd es else .And es
-def mkOr (es : List Expr) : Expr := if es.any isProp then .PropOr es else .Or es
-def mkImplies (a b : Expr) : Expr := if isProp a || isProp b then .PropImplies a b else .Implies a b
-def mkEquals (a b : Expr) : Expr := if isProp a || isProp b then .PropEquals a b else .Equals a b
-def mkIte (c a b : Expr) : Expr := if isProp c then .PropIf c a b else .IfExpr c a b
-def mkAssume (p b : Expr) : Expr := if isProp p then .PropAssume p b else .Assume p b
+def mkNot (a : Expr) (props : List Id := []) : Expr :=
+  if isProp a props then .PropNot a else .Not a
+def mkAnd (es : List Expr) (props : List Id := []) : Expr :=
+  if es.any (isProp · props) then .PropAnd es else .And es
+def mkOr (es : List Expr) (props : List Id := []) : Expr :=
+  if es.any (isProp · props) then .PropOr es else .Or es
+def mkImplies (a b : Expr) (props : List Id := []) : Expr :=
+  if isProp a props || isProp b props then .PropImplies a b else .Implies a b
+def mkEquals (a b : Expr) (props : List Id := []) : Expr :=
+  if isProp a props || isProp b props then .PropEquals a b else .Equals a b
+def mkIte (c a b : Expr) (props : List Id := []) : Expr :=
+  if isProp c props then .PropIf c a b else .IfExpr c a b
+def mkAssume (p b : Expr) (props : List Id := []) : Expr :=
+  if isProp p props then .PropAssume p b else .Assume p b
 
 /-! ## Reading the input -/
 
