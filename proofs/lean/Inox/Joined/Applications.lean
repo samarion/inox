@@ -438,9 +438,9 @@ theorem cloFree_plain {cs : List Constructor} {ss : List ADTSort} {S : List Id}
     simp only [plainSort, hs, Bool.and_eq_true] at hps
     have hcm := (Inox.Simplified.lookup_ctor_mem hc).1
     have hc' := List.all_eq_true.mp hps.2 _ hcm
-    simp only [bne_self_eq_false, Bool.false_or] at hc'
+    simp only [bne_self_eq_false, Bool.false_or, Bool.and_eq_true] at hc'
     rw [← htps'] at hc'
-    exact .adt (cloFrees_plain hS hvs hc')
+    exact .adt (cloFrees_plain hS hvs hc'.1)
   | _, _, .real _, hp | _, _, .bv _, hp | _, _, .tparam _ _, hp
   | _, _, .fn, hp | _, _, .set _, hp | _, _, .map _ _ _, hp => by simp [plainField] at hp
   | _, _, .bool _, _ | _, _, .char _, _ | _, _, .unit, _ => .prim rfl
@@ -458,6 +458,68 @@ theorem cloFrees_plain {cs : List Constructor} {ss : List ADTSort} {S : List Id}
       rcases List.mem_cons.mp hx with rfl | hx
       exacts [h1, h2 x hx]
 end
+
+mutual
+/-- A value of a type of `plainField S A` is of its erased type by `valTy`. -/
+theorem valTy_plain {cs : List Constructor} {ss : List ADTSort} {S : List Id}
+    {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true) :
+    ∀ {T : Ty} {v : Value}, OfTy cs ss T v → plainField S A T = true →
+      valTy cs ss (erase T) v = true
+  | _, _, .int _, _ => by simp [erase, valTy, baseV]
+  | _, _, .bool _, _ => by simp [erase, valTy, baseV]
+  | _, _, .refine h, hp => by
+    rw [erase_refinement]; exact valTy_plain hS h (by simpa [plainField] using hp)
+  | _, _, @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs _ hvs _ he, hp => by
+    subst he
+    simp only [plainField, Bool.and_eq_true, List.contains_iff_mem] at hp
+    obtain ⟨hmem, htps⟩ := hp
+    have htps' := tysEqB_eq htps
+    subst htps'
+    have hps := List.all_eq_true.mp hS _ hmem
+    obtain ⟨tparams', inv', eq', hls, -, herase, hcs⟩ := plainSort_spec hps
+    rw [hs] at hls
+    cases hls
+    have hcm := (Inox.Simplified.lookup_ctor_mem hc).1
+    have hfp := hcs c s fs hcm rfl
+    rw [erase_adt, herase, valTy]
+    simp only [ctorTys, hc, hs, beq_self_eq_true, if_true]
+    exact valTys_plain hS hvs hfp fs rfl fun f T hf => plainSort_erase hps hs hcm hf
+  | _, _, .real _, hp | _, _, .bv _, hp | _, _, .tparam _ _, hp
+  | _, _, .fn, hp | _, _, .set _, hp | _, _, .map _ _ _, hp
+  | _, _, .char _, hp | _, _, .unit, hp | _, _, .fp _, hp | _, _, .rm _, hp
+  | _, _, .str _, hp => by simp [plainField] at hp
+/-- `valTy_plain` of the fields of a constructor. -/
+theorem valTys_plain {cs : List Constructor} {ss : List ADTSort} {S : List Id}
+    {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true) {σ : List (Id × Ty)} :
+    ∀ {gs : List Param} {vs : List Value}, OfTys cs ss gs vs →
+      (gs.all fun | .Param _ T => plainField S A T) = true →
+      ∀ fs : List Param, Inox.Simplified.substParams σ fs = gs →
+      (∀ f T, Param.Param f T ∈ fs → erase (Inox.Simplified.substTy σ T) =
+        erase (esubst (fun x => σ.lookup x) T)) →
+      valTys cs ss (erase_all ((param_types fs).map (esubst fun x => σ.lookup x))) vs = true
+  | _, _, .nil, _, fs, hfs, _ => by
+    cases fs with
+    | nil => simp [param_types, valTys]
+    | cons f fs => obtain ⟨g, T0⟩ := f; simp [Inox.Simplified.substParams] at hfs
+  | _, _, .cons h hr, hp, fs, hfs, he => by
+    cases fs with
+    | nil => simp [Inox.Simplified.substParams] at hfs
+    | cons f fs =>
+      obtain ⟨g, T0⟩ := f
+      simp only [Inox.Simplified.substParams, List.cons.injEq, Param.Param.injEq] at hfs
+      obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hfs
+      simp only [List.all_cons, Bool.and_eq_true] at hp
+      simp only [param_types, List.map_cons, erase_all_cons, valTys, Bool.and_eq_true]
+      refine ⟨?_, valTys_plain hS hr hp.2 fs rfl fun f T hf => he f T (List.mem_cons_of_mem _ hf)⟩
+      rw [← he g T0 List.mem_cons_self]
+      exact valTy_plain hS h hp.1
+end
+
+/-- A value of a type of `plainField S A` is related to itself at its erased type. -/
+theorem tr_self_plain {O : Oracle} {P : Program} {S : List Id} {A : Id → List Ty}
+    (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {T : Ty} {v : Value}
+    (h : OfTy (pCs P) (pSs P) T v) (hp : plainField S A T = true) : TR O P (erase T) v v :=
+  tr_of_cloFree (cloFree_plain hS h hp) (valTy_plain hS h hp)
 
 theorem ofTys_of_forall {cs : List Constructor} {ss : List ADTSort} :
     ∀ {vs : List Value} {Ts : List Ty}, List.Forall₂ (fun x T => OfTy cs ss T x) vs Ts →

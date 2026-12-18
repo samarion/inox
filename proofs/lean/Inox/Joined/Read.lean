@@ -704,8 +704,12 @@ def plainSort (cs : List Constructor) (ss : List ADTSort) (S : List Id) (A : Id 
     tysEqB (erase_all (A s)) (A s) &&
     cs.all fun
       | .Constructor _ s0 fs => s0 != s ||
-        (Inox.Simplified.substParams (tparams.zip (A s)) fs).all fun
-          | .Param _ T => plainField S A T
+        (Inox.Simplified.substParams (tparams.zip (A s)) fs).all (fun
+          | .Param _ T => plainField S A T) &&
+        fs.all fun
+          | .Param _ T => Inox.Lowered.tyEq 100
+              (erase (Inox.Simplified.substTy (tparams.zip (A s)) T))
+              (erase (esubst (fun x => (tparams.zip (A s)).lookup x) T))
   | _ => false
 
 /-- The fields `fs` of a constructor of the sort `s` at the type arguments `A s`. -/
@@ -735,8 +739,25 @@ theorem plainSort_spec {cs : List Constructor} {ss : List ADTSort} {S : List Id}
     refine ⟨tparams, inv, eq, hls, hl, tysEqB_eq he, fun c s0 fs hm hs => ?_⟩
     have := hcs _ hm
     subst hs
-    simpa using this
+    simp only [bne_self_eq_false, Bool.false_or, Bool.and_eq_true] at this
+    exact this.1
   · cases h
+
+/-- The fields of the constructors of a sort that `plainSort` holds of have the same erasure
+with their type parameters replaced as `ctorTys` replaces them. -/
+theorem plainSort_erase {cs : List Constructor} {ss : List ADTSort} {S : List Id}
+    {A : Id → List Ty} {s : Id} (h : plainSort cs ss S A s = true) {tparams : List Id}
+    {s' : Id} {inv eq : Option Id} (hls : lookup_sort ss s = .Ok (.Sort s' tparams inv eq))
+    {c : Id} {fs : List Param} (hm : Constructor.Constructor c s fs ∈ cs) {f : Id} {T : Ty}
+    (hf : Param.Param f T ∈ fs) :
+    erase (Inox.Simplified.substTy (tparams.zip (A s)) T) =
+      erase (esubst (fun x => (tparams.zip (A s)).lookup x) T) := by
+  unfold plainSort at h
+  rw [hls] at h
+  simp only [Bool.and_eq_true, List.all_eq_true] at h
+  have := h.2 _ hm
+  simp only [bne_self_eq_false, Bool.false_or, Bool.and_eq_true, List.all_eq_true] at this
+  exact Inox.Lowered.tyEq_eq _ _ _ (this.2 _ hf)
 
 /-- The sorts of `S` that remain where those that `plainSort` doesn't hold of are left out, at
 most `n` times. -/
