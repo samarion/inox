@@ -1853,7 +1853,8 @@ def InputRead.InterpsTyped (O : Oracle) (R : InputRead) : Prop :=
   ∀ f tparams T, (f, tparams, T) ∈ R.unintTys → ∀ tps ps b,
     Interpretation.Interpretation f tps ps b ∈ R.interps → tparams.length = tps.length →
       let T' := tyAt (tparams.zip tps) T
-      FunTyped O R T' (interpClosure T' ps b)
+      FunTyped O R T' (interpClosure T' ps b) ∧
+        O.has_type R.program (.Env [] []) (interpClosure T' ps b) T' = true
 
 /-- The type of the result of a type of function values without its refinements, and without
 those of its own result where it is a type of function values. -/
@@ -2899,7 +2900,8 @@ theorem erase_fnFieldTy (T : Ty) : erase (fnFieldTy T) = erase T := by
 
 /-- The function values of the fields of the value `v` of a datatype of the type `T` are of the
 types of their fields, where the type parameters of the sort are the type arguments of `T`
-without their refinements, as `FunPlain` types them. -/
+without their refinements, as `FunPlain` types them, and Inox types them at the erasure of these
+types. -/
 def FieldFns (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
   match T, v with
   | .ADTType s Us, .ADTV c _ vs =>
@@ -2907,7 +2909,9 @@ def FieldFns (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
       lookup_sort R.sorts s = .Ok (.Sort s tparams inv eq) →
       List.Forall₂ (fun p w => match p with
         | .Param _ T0 => isArrow T0 = true →
-          FunPlain O R (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) w) fs vs
+          FunPlain O R (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) w ∧
+            ∀ E, O.has_type R.program (.Env [] E) w
+              (erase (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0))) = true) fs vs
   | _, _ => True
 
 /-- The variables in which a value of the type `T` of function values is typed: none where its

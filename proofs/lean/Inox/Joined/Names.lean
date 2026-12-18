@@ -1434,23 +1434,18 @@ theorem argL_spec {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {T :
     · cases h
 
 /-- A type of a parameter of function values whose arguments are function values that a graph
-of `fg` applies, of integer and Boolean parameters and result. -/
+of `fg` applies: a type of function values, of any parameters and result. -/
 def fnArg (fg : List (Ty × Id)) (T : Ty) : Bool :=
-  (fnTyGraph fg T).isSome && match T with
-    | .FunctionType As B => As.all (fun A => intOrBool (baseTy A)) && intOrBool (baseTy B)
-    | _ => false
+  (fnTyGraph fg T).isSome && T matches .FunctionType _ _
 
 theorem fnArg_spec {fg : List (Ty × Id)} {T : Ty} (h : fnArg fg T = true) :
-    (∃ g, fnTyGraph fg T = some g) ∧ ∃ As B, T = .FunctionType As B ∧
-      (∀ A ∈ As, intOrBool (baseTy A) = true) ∧ intOrBool (baseTy B) = true := by
+    (∃ g, fnTyGraph fg T = some g) ∧ ∃ As B, T = .FunctionType As B := by
   unfold fnArg at h
   simp only [Bool.and_eq_true, Option.isSome_iff_exists] at h
   refine ⟨h.1, ?_⟩
   have h2 := h.2
   split at h2
-  · next As B =>
-    simp only [Bool.and_eq_true, List.all_eq_true] at h2
-    exact ⟨As, B, rfl, h2.1, h2.2⟩
+  · next As B => exact ⟨As, B, rfl⟩
   · cases h2
 
 /-- The applications of the variable `x` of the input call the function `g` of Logos: `x` is of
@@ -1470,8 +1465,8 @@ def appCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
       let SD := plainDatas (dataOf r)
       S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
       (Ts.all (argL S (L.instTargs R) L.τ) ||
-        Ts.all (fun T => argL S (L.instTargs R) L.τ T || fnArg (L.cg R) T) && !R.extEq &&
-          intOrBool (baseTy U)) &&
+        Ts.all (fun T => argL S (L.instTargs R) L.τ T || fnArg (L.cg R) T) &&
+          (L.resCode g).isNone) &&
       SD.all (plainData (dataOf r) SD) &&
       (((freeSigs r).any fun s => s.name == g &&
         (match L.resCode g with
@@ -1563,8 +1558,8 @@ def appCheckT (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
       let SD := plainDatas (dataOf r)
       S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
       (Ts.all (argL S (L.instTargs R) L.τ) ||
-        Ts.all (fun T => argL S (L.instTargs R) L.τ T || fnArg L.fg T) && !R.extEq &&
-          intOrBool (baseTy U)) &&
+        Ts.all (fun T => argL S (L.instTargs R) L.τ T || fnArg L.fg T) &&
+          (L.resCode g).isNone) &&
       SD.all (plainData (dataOf r) SD) &&
       (sigsR r).all (·.name != g) && (L.resCode g).isNone &&
       L.fnT.lookup g == some Ts.length &&
