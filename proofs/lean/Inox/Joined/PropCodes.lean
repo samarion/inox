@@ -156,7 +156,7 @@ theorem abase_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} (hTW : O.Ty
     {Ts : List Ty} {U : Ty}
     {v : Value} (hTs : ∀ T ∈ Ts, intOrBool T = true) (hU : intOrBool U = true)
     (h : FunPlain O R (.FunctionType Ts U) v) : ABase O R.program Ts v := by
-  obtain ⟨⟨ps, b, e, rfl, hpe⟩, hr⟩ := h
+  obtain ⟨-, ⟨ps, b, e, rfl, hpe⟩, hr⟩ := h
   have hB := intOrBool_base hTs
   refine ⟨hTs, ?_, fun vs hvs a ⟨n, ha⟩ => ?_⟩
   · simp only [ptypes, hpe, erase_all_base hB]
@@ -178,7 +178,7 @@ theorem rt_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} (hTW : O.Typin
     {v : Value} (hTs : ∀ T ∈ Ts, intOrBool T = true) (hU : intOrBool U = true)
     (h : FunPlain O R (.FunctionType Ts U) v) :
     ∀ vs, O.have_types R.program noEnv vs Ts = true → ∀ a, Has O R.program v vs a → RT U a := by
-  obtain ⟨⟨ps, b, e, rfl, hpe⟩, hr⟩ := h
+  obtain ⟨-, ⟨ps, b, e, rfl, hpe⟩, hr⟩ := h
   have hB := intOrBool_base hTs
   intro vs hvs a ⟨n, ha⟩
   have hib : ∀ T ∈ Ts, intOrBool (baseTy T) = true := fun T hT => by

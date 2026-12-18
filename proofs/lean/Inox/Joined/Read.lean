@@ -1246,6 +1246,7 @@ the results are of the type of the result as Inox types them (`has_type`), refin
 those nested in it too, where those of a dependent type of function values have the parameters
 bound to the arguments. -/
 def FunTypedE (O : Oracle) (R : InputRead) (E : List Binding) (T : Ty) (v : Value) : Prop :=
+  admissible O R.program T v = true ∧
   match T with
   | .FunctionType Ts U => (∃ ps b e, v = .ClosureV ps b e ∧
       erase_all (O.resolve_all (env_types e) (param_types ps)) =
@@ -1284,6 +1285,7 @@ a closure that, applied to values of the types of its parameters, has values of 
 result, as `OfTy` types them, which, where the parameters are integers or Booleans, are
 function values of their type as `FunInner` types them. -/
 def FunPlain (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
+  admissible O R.program T v = true ∧
   match T with
   | .FunctionType Ts U => (∃ ps b e, v = .ClosureV ps b e ∧
       erase_all (O.resolve_all (env_types e) (param_types ps)) = erase_all Ts) ∧
@@ -1540,6 +1542,8 @@ theorem closure_of_typed {v : Value} {p : List Param → Env → Prop}
 theorem funTyped_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {T : Ty} {v : Value}
     {E : List Binding} (h : FunTypedE O R E T v) : FunPlain O R T v := by
   unfold FunTypedE at h; unfold FunPlain
+  obtain ⟨hadm, h⟩ := h
+  refine ⟨hadm, ?_⟩
   split at h
   · obtain ⟨ps, b, e, hv, he⟩ := h.1
     simp only [env_types] at he
@@ -1815,6 +1819,19 @@ def plainRes (U : Ty) : Ty :=
   | .FunctionType Ts U' => .FunctionType Ts (baseTy U')
   | B => B
 
+/-- The plain result type erases to the result type. -/
+theorem erase_plainRes (U : Ty) : erase (plainRes U) = erase U := by
+  rw [erase_baseTy U]
+  unfold plainRes
+  split
+  · next Ts U' h => rw [h]; simp only [erase, ← erase_baseTy U']
+  · rfl
+
+/-- Admissibility reads only the erasure of the type. -/
+theorem admissible_of_erase {O : Oracle} {P : Program} {t u : Ty} {v : Value}
+    (h : erase t = erase u) : admissible O P t v = admissible O P u v := by
+  unfold admissible; rw [h]
+
 /-- A value of a type without its refinements is one of the type. -/
 theorem ofTy_of_base {cs : List Constructor} {ss : List ADTSort} {x : Value} :
     ∀ T : Ty, OfTy cs ss (baseTy T) x → OfTy cs ss T x
@@ -1864,6 +1881,23 @@ def plainTy : Ty → Ty
       (baseTy U)
   | T => T
 
+/-- The plain type of a type of function values erases to it. -/
+theorem erase_plainTy : ∀ T : Ty, erase (plainTy T) = erase T
+  | .FunctionType Ts U => by
+    simp only [plainTy, erase]
+    split
+    · rw [erase_plainRes]
+    · rw [erase_all_map_baseTy, erase_plainRes]
+  | .PiType ps U => by
+    simp only [plainTy, erase, erase_params_types, ← erase_baseTy U]
+    split
+    · rfl
+    · rw [erase_all_map_baseTy]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .TupleType _
+  | .SetType _ | .BagType _ | .MapType _ _ | .ADTType _ _ | .RefinementType _ _ _ | .PropType
+  | .SigmaType _ _ => rfl
+
 /-- The dependent type of function values of parameters without refinements is lowered with
 their types. -/
 theorem plainTy_pi_base {ps : List Param} {U : Ty} (h : ∀ T ∈ param_types ps, baseTy T = T) :
@@ -1907,6 +1941,8 @@ theorem plainRes_of {O : Oracle} {R : InputRead} {U : Ty} {r : Value}
 
 theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {T : Ty} {v : Value}
     {E : List Binding} (h : FunTypedE O R E T v) : FunPlain O R (plainTy T) v := by
+  obtain ⟨hadm, h⟩ := h
+  refine ⟨(admissible_of_erase (erase_plainTy T)).trans hadm, ?_⟩
   cases T
   case FunctionType Ts U =>
     refine ⟨?_, fun xs hxs qa hqa n r ha => ?_⟩
@@ -2770,8 +2806,9 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     cases v with
     | ClosureV ps b e =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      obtain ⟨⟨hps, hf⟩, -⟩ := h
-      refine ⟨⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
+      obtain ⟨⟨hps, hf⟩, -, hadm⟩ := h
+      simp only [env_types, Inox.Bridge.resolve_empty hO] at hadm
+      refine ⟨hadm, ⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
       rcases hT with ⟨hTs, hU⟩ | ⟨⟨hC, hTs⟩, hU⟩
       · exact ⟨ofTy_resE hO hTW hU ((fht_with hO hTW hf hqa ha).2.1
             (have_types_argOf hO hTW hxs hTs)),
@@ -2794,8 +2831,9 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     cases v with
     | ClosureV ps b e =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      obtain ⟨⟨hps, hf⟩, -⟩ := h
-      refine ⟨⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
+      obtain ⟨⟨hps, hf⟩, -, hadm⟩ := h
+      simp only [env_types, Inox.Bridge.resolve_empty hO] at hadm
+      refine ⟨hadm, ⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
       obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids qs) xs (by
         rw [Inox.Simplified.param_ids_length, ← param_types_len, hxs.length_eq])
       have he := (pht_with hO hTW hf hqa hbs ha).1 (by
