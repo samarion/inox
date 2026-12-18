@@ -11,6 +11,7 @@ import Inox.LamBodies
 import Inox.Countable
 import Inox.ClassCodes
 import Inox.Joined.ClosedEnv
+import Inox.TypeSubst
 import Inox.TypingClass
 import Inox.PropRead
 import Inox.Extensional
@@ -2784,11 +2785,10 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
         simpa only [env_types, env_vars] using this⟩⟩
     | _ => simp at h
 
-/-- The type of function values `T` where the type parameters are the types of `σ`. -/
-def arrowAt (σ : List (Id × Ty)) : Ty → Ty
-  | .FunctionType Ts U =>
-    .FunctionType (Inox.Simplified.substTys σ Ts) (Inox.Simplified.substTy σ U)
-  | T => T
+/-- The type of function values `T` where the type parameters are the types of `σ`, everywhere
+in it (`dsubst`). -/
+def arrowAt (σ : List (Id × Ty)) (T : Ty) : Ty :=
+  Inox.TypeSubst.dsubst (fun x => σ.lookup x) T
 
 /-- The type of the function values of a field of the type `T` of function values: `T`, or,
 for a dependent type, the type without its refinements and dependency (`plainTy`). -/
@@ -2796,9 +2796,15 @@ def fnFieldTy : Ty → Ty
   | T@(.PiType _ _) => plainTy T
   | T => T
 
+/-- A type of function values of parameters of `argFnOk` and a result of `resTyOk`, where
+`FunPlain` follows from the typing of Inox (`funPlain_of_has_type`). -/
+def fnFieldOk (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+  | .FunctionType Ts U => Ts.all (argFnOk cs ss) && resTyOk U
+  | _ => false
+
 /-- The function values of the fields of the value `v` of a datatype of the type `T` are of the
 types of their fields, where the type parameters of the sort are the type arguments of `T`
-without their refinements, as `FunPlain` types them. -/
+without their refinements, as `FunPlain` types them, where these types are of `fnFieldOk`. -/
 def FieldFns (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
   match T, v with
   | .ADTType s Us, .ADTV c _ vs =>
@@ -2806,6 +2812,7 @@ def FieldFns (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
       lookup_sort R.sorts s = .Ok (.Sort s tparams inv eq) →
       List.Forall₂ (fun p w => match p with
         | .Param _ T0 => isArrow T0 = true →
+          fnFieldOk R.ctors R.sorts (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) = true →
           FunPlain O R (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) w) fs vs
   | _, _ => True
 
@@ -2855,15 +2862,12 @@ theorem has_type_closed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typin
 /-- Values of the variables of the input, of their types, that make all its constraints hold
 in its program. A value is of its type as Inox types it (`has_type`), in the
 environment of the values of the solution, which the refinements of the type may mention. A
-value other than a function value is of its type as `OfTy` types it too, and the function values
-of the fields of the values of datatypes are of their types as `FunPlain` types them
-(`FieldFns`). -/
+value other than a function value is of its type as `OfTy` types it too. -/
 def InputSolution (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
   List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
       O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = false) ∨
       (O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = true)) vs
     (R.vars.map fun p => R.tyOf p.1 p.2) ∧
-    List.Forall₂ (fun v T => FieldFns O R T v) vs (R.vars.map Prod.snd) ∧
     ∃ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs ∧
       ∀ q ∈ R.query, ∃ n, ftruth noGraph O R.program n (Env.Env [] bs) q = .Ok true
 
@@ -3382,7 +3386,7 @@ closures, so at a Boolean they keep them; or where one is that a variable of a t
 `emptySetTy` isn't the empty set. -/
 theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     (h : R.isFalse = true) : ∀ vs, ¬ InputSolution O R vs := by
-  intro vs ⟨hvs, _, bs, hbs, hsol⟩
+  intro vs ⟨hvs, bs, hbs, hsol⟩
   obtain ⟨q, hq, hn⟩ := List.any_eq_true.mp h
   obtain ⟨n, hv⟩ := hsol q hq
   rw [Bool.or_eq_true] at hn

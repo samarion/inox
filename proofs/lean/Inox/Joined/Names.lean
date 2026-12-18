@@ -1242,7 +1242,8 @@ def Link.fnSort (L : Link) (R : InputRead) (s : Id) : Bool :=
     | .Constructor c s0 fs => s0 != s || (L.κ.lookup c).isSome &&
       (L.instFields R s fs).all fun
         | .Param f T => plainField S (L.instTargs R) T ||
-          isArrow T && (L.fieldKind R (.Param f T) matches .code _) &&
+          isArrow T && fnFieldOk R.ctors R.sorts (fnFieldTy (L.instArrow R s T)) &&
+            (L.fieldKind R (.Param f T) matches .code _) &&
             match L.fieldFnTy R f with
             | some U => tyEq 100 U (fnFieldTy (L.instArrow R s T))
             | none => false
