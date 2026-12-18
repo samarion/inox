@@ -847,7 +847,7 @@ section
 variable {O : Oracle} {P : Program} {gt : List Instance}
 
 /-- Two values have one type and check alike, as far as the check goes. -/
-def VE (O : Oracle) (P : Program) (gt : List Instance) (v w : Value) : Prop :=
+def CVE (O : Oracle) (P : Program) (gt : List Instance) (v w : Value) : Prop :=
   value_type O P gt v = value_type O P gt w ∧ ∀ t, value_checks O P gt t v = value_checks O P gt t w
 
 theorem value_checks_ref (x : Id) (u : Ty) (p : Expr) (v : Value) :
@@ -865,10 +865,10 @@ theorem vc_lift {v w : Value}
   | .BagType _ | .MapType _ _ | .FunctionType _ _ | .ADTType _ _ | .PropType | .PiType _ _
   | .SigmaType _ _ => h _ (by intros; simp)
 
-theorem capOk_eq {v w : Value} (h : VE O P gt v w) : capOk O P gt v = capOk O P gt w := by
+theorem capOk_eq {v w : Value} (h : CVE O P gt v w) : capOk O P gt v = capOk O P gt w := by
   unfold capOk; rw [h.1]; cases value_type O P gt w <;> simp [h.2]
 
-theorem vs_rel {n : Nat} (IH : ∀ v w, sizeOf v < n → EV v w → VE O P gt v w) :
+theorem vs_rel {n : Nat} (IH : ∀ v w, sizeOf v < n → EV v w → CVE O P gt v w) :
     ∀ xs ys : List Value, sizeOf xs < n → EVs xs ys →
       value_types O P gt xs = value_types O P gt ys ∧
       (∀ ts, values_check O P gt ts xs = values_check O P gt ts ys) ∧
@@ -890,7 +890,7 @@ theorem vs_rel {n : Nat} (IH : ∀ v w, sizeOf v < n → EV v w → VE O P gt v 
       | cons t ts => rw [values_check, values_check, h1.2, h2.2.1]
     · rw [all_check, all_check, h1.2, h2.2.2]
 
-theorem bag_rel {n : Nat} (IH : ∀ v w, sizeOf v < n → EV v w → VE O P gt v w) :
+theorem bag_rel {n : Nat} (IH : ∀ v w, sizeOf v < n → EV v w → CVE O P gt v w) :
     ∀ xs ys : List BagEntry, sizeOf xs < n → EB xs ys →
       ∀ t, bag_check O P gt t xs = bag_check O P gt t ys
   | [], [], _, _, _ => rfl
@@ -901,7 +901,7 @@ theorem bag_rel {n : Nat} (IH : ∀ v w, sizeOf v < n → EV v w → VE O P gt v
     simp only [List.cons.sizeOf_spec, BagEntry.BagEntry.sizeOf_spec] at hs
     rw [bag_check, bag_check, (IH x y (by omega) h.1.2).2, bag_rel IH xs ys (by omega) h.2]
 
-theorem map_rel {n : Nat} (IH : ∀ v w, sizeOf v < n → EV v w → VE O P gt v w) :
+theorem map_rel {n : Nat} (IH : ∀ v w, sizeOf v < n → EV v w → CVE O P gt v w) :
     ∀ xs ys : List MapEntry, sizeOf xs < n → EM xs ys →
       ∀ k t, map_check O P gt k t xs = map_check O P gt k t ys
   | [], [], _, _, _, _ => rfl
@@ -921,7 +921,7 @@ include hO
 
 /-- The variables that a closure's lambda reads have values that check alike, by those of
 smaller values. -/
-theorem lk_rel {n : Nat} (IH : ∀ v w, sizeOf v < n → EV v w → VE O P gt v w)
+theorem lk_rel {n : Nat} (IH : ∀ v w, sizeOf v < n → EV v w → CVE O P gt v w)
     {pairs : List IdPair} {vars1 vars2 : List Binding} (hs : sizeOf vars1 < n)
     (hc : equiv_captures pairs vars1 vars2 = true) : LkRel O P gt pairs vars1 vars2 := by
   intro x y hxy
@@ -936,12 +936,12 @@ theorem lk_rel {n : Nat} (IH : ∀ v w, sizeOf v < n → EV v w → VE O P gt v 
 
 set_option maxHeartbeats 1000000 in
 /-- Equivalent values have one type and check alike, as far as the check goes. -/
-theorem ev_ve_k : ∀ n v w, sizeOf v < n → EV v w → VE O P gt v w
+theorem ev_ve_k : ∀ n v w, sizeOf v < n → EV v w → CVE O P gt v w
   | 0, _, _, hs, _ => absurd hs (Nat.not_lt_zero _)
   | n + 1, v, w, hs, h => by
     have IH := ev_ve_k n
     revert hs
-    refine eqv_elim (motive := fun v w => sizeOf v < n + 1 → VE O P gt v w) v w h ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+    refine eqv_elim (motive := fun v w => sizeOf v < n + 1 → CVE O P gt v w) v w h ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
     · intro v _ _; exact ⟨rfl, fun _ => rfl⟩
     · intro vs ws hvs hs
       simp only [Value.TupleV.sizeOf_spec] at hs
@@ -1023,7 +1023,7 @@ theorem ev_ve_k : ∀ n v w, sizeOf v < n → EV v w → VE O P gt v w
             simp only [ctx_vars_pair hm (crel C1 C2 h1 h2), cck]
 
 /-- Equivalent values have one type and check alike, as far as the check goes. -/
-theorem ev_ve {v w : Value} (h : EV v w) : VE O P gt v w :=
+theorem ev_ve {v w : Value} (h : EV v w) : CVE O P gt v w :=
   ev_ve_k hO P gt _ v w (Nat.lt_succ_self _) h
 
 end
