@@ -3142,7 +3142,7 @@ def tysCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Boo
   (freeSigs r).all (fun s => s.name != g ||
     s.params.length == 1 && (s.ret matches .BooleanType) && !s.app && !s.fail &&
       (match s.params.map Prod.snd with
-        | [A] => fieldTyOk L.μ T A || piTyOk T A
+        | [A] => fieldTyOk L.μ T A && (L.tyDep.lookup g).isNone || piTyOk T A
         | _ => false)) &&
   (freeSigs r).any (·.name == g) &&
   (L.appTy R g).isNone && L.υ.all (·.2 != g) &&
@@ -3576,6 +3576,41 @@ def piPathTy (R : InputRead) (L : Link) (s : Expr) : Option Ty :=
       if Inox.Lowered.lowersCheck (L.sig R) 1000 (L.ctx R) p (lamSub L s) .any then some T
       else none
 
+/-- The parameter `a` of a dependent pair of one parameter and the type `U` of its second
+component, which depends on its first. -/
+def sigDep : Ty → Option (Id × Ty)
+  | .SigmaType [.Param a _] U => some (a, U)
+  | _ => none
+
+theorem sigDep_some {T : Ty} {a : Id} {U : Ty} (h : sigDep T = some (a, U)) :
+    ∃ A, T = .SigmaType [.Param a A] U := by
+  unfold sigDep at h
+  split at h
+  · simp only [Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact ⟨_, rfl⟩
+  · cases h
+
+/-- The type `U` of the second component of a dependent pair of the input that depends on its
+first, the parameter `a` of the pair, and the expression `p` of the input that selects the pair from
+a variable of the input (`pathTy`), where the second component of `p` is lowered to `s`. -/
+def piSigTy (R : InputRead) (L : Link) (s : Expr) : Option (Ty × Id × Expr) :=
+  R.vars.findSome? fun (x, T0) => (pathsOfVar R 3 (.Variable x) (R.tyOf x T0)).findSome? fun p =>
+    ((pathTy R 4 p).bind sigDep).bind fun (a, U) =>
+      if Inox.Lowered.lowersCheck (L.sig R) 1000 (L.ctx R) (.TupleSelect p 2) (lamSub L s) .any
+      then some (U, a, p) else none
+
+/-- The call `g s` of a typing symbol `g` of the type `T` of the second component of a dependent
+pair of the input that depends on its first (`Link.tyDep`), where `s` is the lowering of the second
+component of the pair: the input gives it a value of `T` where the parameter is the first
+component, so that the call holds at its lowering (`Link.tyEnv`). -/
+def piSigHead (R : InputRead) (L : Link) (g : Id) (s : Expr) : Bool :=
+  match L.tys.find? (·.1 == g), L.tyDep.lookup g with
+  | some (_, _, T), some (a, p) => ((pathTy R 4 p).bind sigDep).any fun (a', U) =>
+    a' == a && Inox.Lowered.tyEq 1000 U T &&
+      Inox.Lowered.lowersCheck (L.sig R) 1000 (L.ctx R) (.TupleSelect p 2) (lamSub L s) .any
+  | _, _ => false
+
 /-- The closed type of an expression of the input that selects components of a witness of a
 quantifier of a sort (`Link.wkeys`) whose lowering is `s`: a guess of the type of the typing
 symbol that guards `s`, which `piWitHead` checks. -/
@@ -3763,15 +3798,23 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   -- which the graph answers by the typing of these types (`typingGraph`)
   -- where the name of the symbol doesn't read as a type, the type of the input of the variable
   -- that it guards in the query (`piGuardOk`), which the check compares it with
-  let rec guardTy (g : Id) : Nat → Expr → Option Ty
+  -- with the parameter of the dependent pair and the expression that selects it where the type is
+  -- that of the second component of a pair of the input (`piSigHead`)
+  let rec guardTy (g : Id) : Nat → Expr → Option (Ty × Option (Id × Expr))
     | 0, _ => none
     | n + 1, .Assume a c =>
-      let call : Expr → Option Ty := fun
+      let call : Expr → Option (Ty × Option (Id × Expr)) := fun
         | .FunctionInvocation g' _ [.Variable y] =>
-          if g' == g then (L.pre y).bind fun x => (R.vars.lookup x).map (R.tyOf x) else none
-        | .FunctionInvocation g' _ [s] => if g' == g then piPathTy R L s <|> piWitTy R L s else none
+          if g' == g then
+            ((L.pre y).bind fun x => (R.vars.lookup x).map fun T => (R.tyOf x T, none)) <|>
+              (piSigTy R L (.Variable y)).map fun (U, a, p) => (U, some (a, p))
+          else none
+        | .FunctionInvocation g' _ [s] =>
+          if g' == g then ((piPathTy R L s <|> piWitTy R L s).map (·, none)) <|>
+            (piSigTy R L s).map fun (U, a, p) => (U, some (a, p))
+          else none
         | _ => none
-      let call : Expr → Option Ty := fun e => call e <|> (iteTrue e).bind call
+      let call : Expr → Option (Ty × Option (Id × Expr)) := fun e => call e <|> (iteTrue e).bind call
       (match a with
         | .And es => es.findSome? call
         | a => call a) <|> guardTy g n c
@@ -3779,13 +3822,16 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
     | n + 1, .Not (.Implies a c) => guardTy g n (.Assume a (.Not c))
     | _, _ => none
   let Qt := queryOf r.tuples (appIds r) r.query
-  let tys := (typingSymbolNames checked).filterMap fun (g, n) =>
+  let tys : List (Id × LK × Ty × Option (Id × Expr)) :=
+   (typingSymbolNames checked).filterMap fun (g, n) =>
     let T? : Option Ty := do
       let txt ← Inox.typingSymbolType n
       let .ok s := Logos.Sexp.Parser.sexp.run txt | none
       R.sortTy s
-    (T? <|> Qt.findSome? (guardTy g 1000)).map fun T => (g, kindOfTy T, T)
-  { L with tys := tys.filter (tysCheck R r L) }
+    ((T?.map fun T => ((T, none) : Ty × Option (Id × Expr))) <|> Qt.findSome? (guardTy g 1000)).map
+      fun (T, d) => (g, kindOfTy T, T, d)
+  let L := { L with tyDep := tys.filterMap fun (t : Id × LK × Ty × Option (Id × Expr)) => t.2.2.2.map fun ap => (t.1, ap) }
+  { L with tys := (tys.map fun (t : Id × LK × Ty × Option (Id × Expr)) => (t.1, t.2.1, t.2.2.1)).filter (tysCheck R r L) }
 
 /-- The function `s` of Logos applies the function values of a type (a dispatcher of the
 reading with the hints for function values): the link answers it with no graph, its parameters
@@ -4311,7 +4357,8 @@ def piWitHead (R : InputRead) (L : Link) (g : Id) (s : Expr) : Bool :=
 
 @[inherit_doc piGuardWith]
 def piGuardOk (R : InputRead) (r : TermSteps) (L : Link) (q : Expr) : Bool :=
-  piGuardWith (piGuardHead R r L) (fun g s => piPathHead R L g s || piWitHead R L g s)
+  piGuardWith (piGuardHead R r L)
+    (fun g s => piPathHead R L g s || piWitHead R L g s || piSigHead R L g s)
     (lowerOk R L (lowM R r L)) q
 
 /-- The ways an expression `q'` of the query may come from the input that `linkCheckAt` accepts:

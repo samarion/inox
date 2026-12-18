@@ -732,6 +732,27 @@ theorem witT_spec {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.T
     obtain ⟨h1, h2⟩ := ewitKind_has (Kt := T) (Cd := Cd) hO hk ht
     exact ⟨by rw [hw]; exact ewitKind_awit hO hk ht, h1, fun hr => vk_of_vr h2 hr⟩
 
+/-- A value of a dependent pair of one parameter is a pair whose second component is of the type
+of the second component where the parameter is the first. -/
+theorem sigma_dep_has_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+    {E : Env} {v : Value} {a : Id} {A U : Ty}
+    (ht : O.has_type P E v (.SigmaType [.Param a A] U) = true) :
+    ∃ va vb, v = .TupleV [va, vb] ∧ O.has_type P (env_bind E a va) vb U = true := by
+  (rw [(hTW.so hO).has_type] at ht <;> try twf)
+  cases v <;> simp at ht
+  next vs =>
+  (rw [(hTW.so hO).sigma_has_type] at ht <;> try twf)
+  match vs, ht with
+  | [va, vb], ht =>
+    simp only [Bool.and_eq_true] at ht
+    refine ⟨va, vb, rfl, ?_⟩
+    have := ht.2
+    (rw [(hTW.so hO).sigma_has_type] at this <;> try twf) <;>
+    simpa using this
+  | [], ht => simp at ht
+  | [_], ht => simp (disch := twf) [(hTW.so hO).sigma_has_type] at ht
+  | _ :: _ :: _ :: _, ht => simp (disch := twf) [(hTW.so hO).sigma_has_type] at ht
+
 theorem awit_witV {O : Oracle} {Q : Program} {v : Value} {T : Ty} (h : AWitV O Q v T)
     (hT : T = .IntegerType ∨ T = .BooleanType) : WitV v T := by
   rcases h with h | ⟨s, tps, E, rfl, _⟩ | ⟨hs, -⟩
