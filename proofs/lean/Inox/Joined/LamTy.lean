@@ -477,11 +477,11 @@ theorem subst_types_nil_ib : ∀ ts : List Ty, ts.all intOrBool = true → subst
     simp only [subst_types, subst_types_nil_ib ts h.2]
     cases t <;> simp [intOrBool] at h <;> rfl
 
-theorem erase_all_ib : ∀ ts : List Ty, ts.all intOrBool = true → erase_all ts = ts
+theorem erase_all_ib' : ∀ ts : List Ty, ts.all intOrBool = true → erase_all ts = ts
   | [], _ => rfl
   | t :: ts, h => by
     simp only [List.all_cons, Bool.and_eq_true] at h
-    simp only [erase_all, erase_all_ib ts h.2]
+    simp only [erase_all, erase_all_ib' ts h.2]
     cases t <;> simp [intOrBool] at h <;> rfl
 
 theorem append_params_nil' : ∀ ps : List Param, append_params ps [] = ps
@@ -521,12 +521,12 @@ theorem admissible_closed_lam {O : Oracle} (hO : O.Sound) {P : Program} {ps : Li
   refine ⟨[], ?_⟩
   simp only [instances_ok, Bool.true_and]
   simp only [erase, value_checks, value_type, env_subst, hcc, append_params_nil',
-    subst_types_nil_ib _ hpi, hty, hck, erase_all_ib _ hpi]
+    subst_types_nil_ib _ hpi, hty, hck, erase_all_ib' _ hpi]
   simp only [Bool.and_true]
   refine @decide_eq_true _ (Classical.propDecidable _) ?_
   show Ty.FunctionType (erase_all (param_types ps)) (erase (erase U)) =
     Ty.FunctionType (erase_all (erase_all Ts)) (erase (erase U))
-  rw [← hpe, erase_all_ib _ hpi, erase_all_ib _ hpi]
+  rw [← hpe, erase_all_ib' _ hpi, erase_all_ib' _ hpi]
 
 
 

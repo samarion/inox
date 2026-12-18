@@ -1274,6 +1274,7 @@ function value whose applications to values of the types of its parameters have 
 type of its result, as `OfTy` types them without its refinements. -/
 def FunInner (O : Oracle) (R : InputRead) : Ty → Value → Prop
   | .FunctionType Ts U, r => (∀ T ∈ Ts, intOrBool T = true) → intOrBool (baseTy U) = true →
+    admissible O R.program (.FunctionType Ts U) r = true ∧
     (∃ ps b e, r = .ClosureV ps b e ∧
       erase_all (O.resolve_all (env_types e) (param_types ps)) = erase_all Ts) ∧
     ∀ xs, List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts →
@@ -1514,6 +1515,22 @@ theorem fht_with {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) 
     simp only [Bool.and_eq_true, Bool.not_true, Bool.false_or, decide_eq_true_eq] at this
     exact this.2.2
 
+/-- Admissibility reads only the erasure of the type. -/
+theorem admissible_of_erase {O : Oracle} {P : Program} {t u : Ty} {v : Value}
+    (h : erase t = erase u) : admissible O P t v = admissible O P u v := by
+  unfold admissible; rw [h]
+
+theorem erase_resolve_ib {O : Oracle} (hO : O.Sound) (tys : List TypeBinding) :
+    ∀ U : Ty, intOrBool (baseTy U) = true → erase (O.resolve tys U) = erase U
+  | .RefinementType x B p, h => by
+    rw [hO.resolve]; simp only [erase]; exact erase_resolve_ib hO tys B h
+  | .IntegerType, _ => by rw [hO.resolve]
+  | .BooleanType, _ => by rw [hO.resolve]
+  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h
+  | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h
+  | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .ADTType _ _, h
+  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by simp [baseTy, intOrBool] at h
+
 /-- A value that Inox gives its type is of it as `FunInner` types it. -/
 theorem funInner_of {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {env : Env} {U : Ty}
     {r : Value} (hr : O.has_type R.program env r U = true) : FunInner O R U r := by
@@ -1524,14 +1541,22 @@ theorem funInner_of {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
     cases r with
     | ClosureV ps b e =>
       simp only [Bool.and_eq_true] at hr
-      refine ⟨⟨ps, b, e, rfl, by
+      refine ⟨?_, ⟨ps, b, e, rfl, by
         have he := hr.1.1
         simp only [decide_eq_true_eq] at he
         rw [he, Inox.Bridge.resolve_all_base hO _ fun T hT => by
           have := hTs' T hT
           cases T <;> simp_all [intOrBool, BaseTy]]⟩, fun ys hys qa hqa n r' ha => ?_⟩
-      exact ofTy_intOrBool hO hTW U' hU'
-        ((fht_with hO hTW hr.1.2 hqa ha).2.2 (have_types_intOrBool hO hTW hys hTs'))
+      · have ha := hr.2.2
+        rw [admissible_of_erase (u := .FunctionType Ts' U')] at ha
+        · exact ha
+        rw [hO.resolve]
+        simp only [erase]
+        rw [Inox.Bridge.resolve_all_base hO _ fun T hT => by
+          have := hTs' T hT
+          cases T <;> simp_all [intOrBool, BaseTy], erase_resolve_ib hO _ U' hU']
+      · exact ofTy_intOrBool hO hTW U' hU'
+          ((fht_with hO hTW hr.1.2 hqa ha).2.2 (have_types_intOrBool hO hTW hys hTs'))
     | _ => simp at hr
   | _ => trivial
 
@@ -1827,11 +1852,6 @@ theorem erase_plainRes (U : Ty) : erase (plainRes U) = erase U := by
   · next Ts U' h => rw [h]; simp only [erase, ← erase_baseTy U']
   · rfl
 
-/-- Admissibility reads only the erasure of the type. -/
-theorem admissible_of_erase {O : Oracle} {P : Program} {t u : Ty} {v : Value}
-    (h : erase t = erase u) : admissible O P t v = admissible O P u v := by
-  unfold admissible; rw [h]
-
 /-- A value of a type without its refinements is one of the type. -/
 theorem ofTy_of_base {cs : List Constructor} {ss : List ADTSort} {x : Value} :
     ∀ T : Ty, OfTy cs ss (baseTy T) x → OfTy cs ss T x
@@ -1936,7 +1956,9 @@ theorem plainRes_of {O : Oracle} {R : InputRead} {U : Ty} {r : Value}
     cases h1
     refine ⟨.fn, fun h2 hTs hU => ?_⟩
     rw [baseTy_baseTy] at hU ⊢
-    exact h2 hTs hU
+    obtain ⟨ha, h3⟩ := h2 hTs hU
+    refine ⟨(admissible_of_erase ?_).trans ha, h3⟩
+    simp only [erase, ← erase_baseTy U']
   · exact ⟨by rw [baseTy_baseTy]; exact h1, id⟩
 
 theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {T : Ty} {v : Value}
@@ -2843,17 +2865,19 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
         simpa only [env_types, env_vars] using this⟩⟩
     | _ => simp at h
 
-/-- The type of function values `T` where the type parameters are the types of `σ`, also inside
-its components (as `ctorTys` instantiates fields). -/
-def arrowAt (σ : List (Id × Ty)) : Ty → Ty
-  | T@(.FunctionType _ _) => Inox.Local.tsubst (fun x => σ.lookup x) T
-  | T => T
+/-- The type of function values `T` where the type parameters are the types of `σ`, as
+`ctorTys` instantiates fields (`esubst`): without refinements and dependency. -/
+def arrowAt (σ : List (Id × Ty)) (T : Ty) : Ty :=
+  if isArrow T then esubst (fun x => σ.lookup x) T else T
 
 /-- The type of the function values of a field of the type `T` of function values: `T`, or,
 for a dependent type, the type without its refinements and dependency (`plainTy`). -/
 def fnFieldTy : Ty → Ty
   | T@(.PiType _ _) => plainTy T
   | T => T
+
+theorem erase_fnFieldTy (T : Ty) : erase (fnFieldTy T) = erase T := by
+  cases T <;> simp only [fnFieldTy, erase_plainTy]
 
 /-- The function values of the fields of the value `v` of a datatype of the type `T` are of the
 types of their fields, where the type parameters of the sort are the type arguments of `T`
