@@ -3575,6 +3575,12 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
                 gg (.IntV j :: xs') = .Ok v' := by
   intro g' ks k hk w ⟨T, hT, hw⟩ j B hjC hbj xs xs' hxs hvr fuel v hv
   have hj := codesAt_le _ _ _ _ _ hjC
+  -- with the link codes, the code is one of a function value made at a type of the erasure of
+  -- the function's type
+  have hjT : CT = linkCT cd R L → ∃ T1 v1, erase T1 = erase T ∧ cd T1 v1 = j := by
+    rintro rfl
+    obtain ⟨T1, v1, hT1, hj1⟩ := linkCT_ct_inv (codesAt_ct_of rfl hjC)
+    exact ⟨T1, v1, by simpa [Link.dTy, hT] using hT1, hj1⟩
   replace hvr := vks_all hvr
   have hk' : (L.appTy R g').bind (fun T => (funKinds L.τ L.fg (L.cg R) T).map fun (ks, k) =>
       (ks, ((L.resCode g').map LK.code).getD k)) = some (ks, k) := hk

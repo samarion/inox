@@ -1192,6 +1192,14 @@ theorem codesAt_ct {CT : DCodes} {h : Id} {j : Int} (hj : CT.ct h j = true) (C :
     codesAt CT h C j = C j := by
   simp [codesAt, hj]
 
+/-- A code that `codesAt` keeps for a dispatcher, with codes checked, is one that `CT` accepts. -/
+theorem codesAt_ct_of {CT : DCodes} {h : Id} {C : Codes} {j : Int} {B : Value → Prop}
+    (hp : CT.plain = false) (hj : codesAt CT h C j = some B) : CT.ct h j = true := by
+  unfold codesAt at hj
+  split at hj
+  · next hc => simpa [hp] using hc
+  · cases hj
+
 /-- Kinds of values without function values, where the datatypes of `S` have fields of such
 kinds. -/
 inductive NoCloK (S : Id → Prop) : LK → Prop where
