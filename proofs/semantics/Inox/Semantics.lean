@@ -3601,6 +3601,12 @@ def subst_type (s : List Param) (t : Ty) : Ty :=
     (Ty.FunctionType (subst_types s ts) (subst_type s u))
   | (Ty.ADTType srt ts) =>
     (Ty.ADTType srt (subst_types s ts))
+  | (Ty.RefinementType _ u _) =>
+    (subst_type s u)
+  | (Ty.PiType ps u) =>
+    (Ty.FunctionType (subst_params s ps) (subst_type s u))
+  | (Ty.SigmaType ps u) =>
+    (Ty.TupleType (append_types (subst_params s ps) (List.cons (subst_type s u) List.nil)))
   | _ =>
     t)
 
@@ -3610,6 +3616,13 @@ def subst_types (s : List Param) (ts : List Ty) : List Ty :=
     List.nil
   | (List.cons t rest) =>
     (List.cons (subst_type s t) (subst_types s rest)))
+
+def subst_params (s : List Param) (ps : List Param) : List Ty :=
+  (match ps with
+  | List.nil =>
+    List.nil
+  | (List.cons (Param.Param _ t) rest) =>
+    (List.cons (subst_type s t) (subst_params s rest)))
 end
 
 def ctor_sort (cs : List Constructor) (c : Id) : Option Id :=
@@ -4565,7 +4578,7 @@ def value_type (O : Oracle) (P : Program) (gt : List Instance) (v : Value) : Opt
   | (Value.ClosureV ps b (Env.Env tys vars)) =>
     (let sub := (env_subst O tys)
     (let ts := (subst_types sub (param_types ps))
-    (match (captured_ctx O P gt vars) with
+    (match (captured_ctx O P gt (Expr.Lambda ps b) List.nil vars) with
     | (Option.some ctx) =>
       (match (type_of P gt sub (append_params (zip_params (param_ids ps) ts) ctx) b) with
       | (Option.some u) =>
@@ -4606,20 +4619,23 @@ def value_types (O : Oracle) (P : Program) (gt : List Instance) (vs : List Value
     | Option.none =>
       Option.none))
 
-def captured_ctx (O : Oracle) (P : Program) (gt : List Instance) (bs : List Binding) : Option (List Param) :=
+def captured_ctx (O : Oracle) (P : Program) (gt : List Instance) (e : Expr) (seen : List Id) (bs : List Binding) : Option (List Param) :=
   (match bs with
   | List.nil =>
     (Option.some List.nil)
   | (List.cons (Binding.Binding x v) rest) =>
-    (match (value_type O P gt v) with
-    | (Option.some t) =>
-      (match (captured_ctx O P gt rest) with
-      | (Option.some ctx) =>
-        (Option.some (List.cons (Param.Param x t) ctx))
+    (if _h : ((occurs_free x e) = true) ∧ (¬ ((mem_id x seen) = true)) then
+      (match (value_type O P gt v) with
+      | (Option.some t) =>
+        (match (captured_ctx O P gt e (List.cons x seen) rest) with
+        | (Option.some ctx) =>
+          (Option.some (List.cons (Param.Param x t) ctx))
+        | Option.none =>
+          Option.none)
       | Option.none =>
         Option.none)
-    | Option.none =>
-      Option.none))
+    else
+      (captured_ctx O P gt e (List.cons x seen) rest)))
 end
 
 def base_value (t : Ty) (v : Value) : Bool :=
@@ -4711,9 +4727,9 @@ def value_checks (O : Oracle) (P : Program) (gt : List Instance) (t : Ty) (v : V
   | Ty.PropType =>
     (match v with
     | (Value.PropV e (Env.Env _ vars)) =>
-      (match (captured_ctx O P gt vars) with
+      (match (captured_ctx O P gt e List.nil vars) with
       | (Option.some ctx) =>
-        ((ctx_vars ctx e) && (captured_check O P gt vars))
+        ((ctx_vars ctx e) && (captured_check O P gt e List.nil vars))
       | Option.none =>
         false)
     | _ =>
@@ -4743,7 +4759,7 @@ def value_checks (O : Oracle) (P : Program) (gt : List Instance) (t : Ty) (v : V
     | (Value.ClosureV ps b (Env.Env tys vars)) =>
       (match (value_type O P gt v) with
       | (Option.some ft) =>
-        ((decide ((erase ft) = (erase t))) && (captured_check O P gt vars))
+        ((decide ((erase ft) = (erase t))) && (captured_check O P gt (Expr.Lambda ps b) List.nil vars))
       | Option.none =>
         false)
     | _ =>
@@ -4792,16 +4808,19 @@ def map_check (O : Oracle) (P : Program) (gt : List Instance) (k : Ty) (w : Ty) 
     (((value_checks O P gt k a) && (value_checks O P gt w b)) && (map_check O P gt k w rest)))
 termination_by (sizeOf xs, 0)
 
-def captured_check (O : Oracle) (P : Program) (gt : List Instance) (bs : List Binding) : Bool :=
+def captured_check (O : Oracle) (P : Program) (gt : List Instance) (e : Expr) (seen : List Id) (bs : List Binding) : Bool :=
   (match bs with
   | List.nil =>
     true
-  | (List.cons (Binding.Binding _ v) rest) =>
-    ((match (value_type O P gt v) with
-    | (Option.some t) =>
-      (value_checks O P gt (erase t) v)
-    | Option.none =>
-      false) && (captured_check O P gt rest)))
+  | (List.cons (Binding.Binding x v) rest) =>
+    (if _h : ((occurs_free x e) = true) ∧ (¬ ((mem_id x seen) = true)) then
+      ((match (value_type O P gt v) with
+      | (Option.some t) =>
+        (value_checks O P gt (erase t) v)
+      | Option.none =>
+        false) && (captured_check O P gt e (List.cons x seen) rest))
+    else
+      (captured_check O P gt e (List.cons x seen) rest)))
 termination_by (sizeOf bs, 0)
 end
 
@@ -7465,7 +7484,7 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Ty.FunctionType from_ to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_type P env v from_ to))) && (qa (Question.function_terminates P env v from_)))
+        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_type P env v from_ to))) && ((qa (Question.function_terminates P env v from_)) && (admissible O P (O.resolve (env_types env) t) v)))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
@@ -7501,7 +7520,7 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Ty.PiType ps to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.pi_has_type P env v ps to))) && (qa (Question.pi_terminates P env v ps)))
+        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.pi_has_type P env v ps to))) && ((qa (Question.pi_terminates P env v ps)) && (admissible O P (O.resolve (env_types env) t) v)))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>
@@ -8245,7 +8264,7 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     | (Ty.FunctionType from_ to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (O.function_has_type P env v from_ to)) && (O.function_terminates P env v from_))
+        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (O.function_has_type P env v from_ to)) && ((O.function_terminates P env v from_) && (admissible O P (O.resolve (env_types env) t) v)))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
@@ -8281,7 +8300,7 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     | (Ty.PiType ps to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (O.pi_has_type P env v ps to)) && (O.pi_terminates P env v ps))
+        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (O.pi_has_type P env v ps to)) && ((O.pi_terminates P env v ps) && (admissible O P (O.resolve (env_types env) t) v)))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>

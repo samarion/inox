@@ -3561,6 +3561,9 @@ object Semantics {
         case MapType(u, w) => MapType(subst_type(s, u), subst_type(s, w))
         case FunctionType(ts, u) => FunctionType(subst_types(s, ts), subst_type(s, u))
         case ADTType(srt, ts) => ADTType(srt, subst_types(s, ts))
+        case RefinementType(_, u, _) => subst_type(s, u)
+        case PiType(ps, u) => FunctionType(subst_params(s, ps), subst_type(s, u))
+        case SigmaType(ps, u) => TupleType(append_types(subst_params(s, ps), Cons(subst_type(s, u), Nil())))
         case _ => t
       })
 
@@ -3568,6 +3571,12 @@ object Semantics {
       ((ts) match {
         case Nil() => Nil()
         case Cons(t, rest) => Cons(subst_type(s, t), subst_types(s, rest))
+      })
+
+    def subst_params(s: List[Param], ps: List[Param]): List[Type] =
+      ((ps) match {
+        case Nil() => Nil()
+        case Cons(Param(_, t), rest) => Cons(subst_type(s, t), subst_params(s, rest))
       })
 
     def ctor_sort(cs: List[Constructor], c: Id): Option[Id] =
@@ -4361,7 +4370,7 @@ object Semantics {
             val sub = env_subst(tys)
             {
               val ts = subst_types(sub, param_types(ps))
-              ((captured_ctx(v_P, gt, vars)) match {
+              ((captured_ctx(v_P, gt, Lambda(ps, b), Nil(), vars)) match {
                 case Some(ctx) => ((type_of(v_P, gt, sub, append_params(zip_params(param_ids(ps), ts), ctx), b)) match {
                     case Some(u) => Some(FunctionType(erase_all(ts), u))
                     case None() => None()
@@ -4394,15 +4403,19 @@ object Semantics {
           })
       })
 
-    def captured_ctx(v_P: Program, gt: List[Instance], bs: List[Binding]): Option[List[Param]] =
+    def captured_ctx(v_P: Program, gt: List[Instance], e: Expr, seen: List[Id], bs: List[Binding]): Option[List[Param]] =
       ((bs) match {
         case Nil() => Some(Nil())
-        case Cons(Binding(x, v), rest) => ((value_type(v_P, gt, v)) match {
-            case Some(t) => ((captured_ctx(v_P, gt, rest)) match {
-                case Some(ctx) => Some(Cons(Param(x, t), ctx))
-                case None() => None()
-              })
-            case None() => None()
+        case Cons(Binding(x, v), rest) => (if ((occurs_free(x, e) && !(mem_id(x, seen)))) {
+            ((value_type(v_P, gt, v)) match {
+              case Some(t) => ((captured_ctx(v_P, gt, e, Cons(x, seen), rest)) match {
+                  case Some(ctx) => Some(Cons(Param(x, t), ctx))
+                  case None() => None()
+                })
+              case None() => None()
+            })
+          } else {
+            captured_ctx(v_P, gt, e, Cons(x, seen), rest)
           })
       })
 
@@ -4467,8 +4480,8 @@ object Semantics {
             case _ => false
           })
         case PropType() => ((v) match {
-            case PropV(e, Env(_, vars)) => ((captured_ctx(v_P, gt, vars)) match {
-                case Some(ctx) => (ctx_vars(ctx, e) && captured_check(v_P, gt, vars))
+            case PropV(e, Env(_, vars)) => ((captured_ctx(v_P, gt, e, Nil(), vars)) match {
+                case Some(ctx) => (ctx_vars(ctx, e) && captured_check(v_P, gt, e, Nil(), vars))
                 case None() => false
               })
             case _ => false
@@ -4488,7 +4501,7 @@ object Semantics {
         case RefinementType(_, u, _) => value_checks(v_P, gt, u, v)
         case FunctionType(ts, u) => ((v) match {
             case ClosureV(ps, b, Env(tys, vars)) => ((value_type(v_P, gt, v)) match {
-                case Some(ft) => ((erase(ft) == erase(t)) && captured_check(v_P, gt, vars))
+                case Some(ft) => ((erase(ft) == erase(t)) && captured_check(v_P, gt, Lambda(ps, b), Nil(), vars))
                 case None() => false
               })
             case _ => false
@@ -4526,13 +4539,17 @@ object Semantics {
         case Cons(MapEntry(a, b), rest) => ((value_checks(v_P, gt, k, a) && value_checks(v_P, gt, w, b)) && map_check(v_P, gt, k, w, rest))
       })
 
-    def captured_check(v_P: Program, gt: List[Instance], bs: List[Binding]): Boolean =
+    def captured_check(v_P: Program, gt: List[Instance], e: Expr, seen: List[Id], bs: List[Binding]): Boolean =
       ((bs) match {
         case Nil() => true
-        case Cons(Binding(_, v), rest) => (((value_type(v_P, gt, v)) match {
-            case Some(t) => value_checks(v_P, gt, erase(t), v)
-            case None() => false
-          }) && captured_check(v_P, gt, rest))
+        case Cons(Binding(x, v), rest) => (if ((occurs_free(x, e) && !(mem_id(x, seen)))) {
+            (((value_type(v_P, gt, v)) match {
+              case Some(t) => value_checks(v_P, gt, erase(t), v)
+              case None() => false
+            }) && captured_check(v_P, gt, e, Cons(x, seen), rest))
+          } else {
+            captured_check(v_P, gt, e, Cons(x, seen), rest)
+          })
       })
 
     /** `admissible` in the semantics, which quantifies over values: an oracle gives it. */

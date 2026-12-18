@@ -2266,6 +2266,12 @@ therefore always has values, also when its result type has none: the closure
 that has no value on any input is one. An expression that applies a function
 value where it has no value has no value either.
 
+A value of a function type or of a dependent function type is also a closure
+whose body type checks (`admissible`, under "Type-checked closures"), at the
+type with its type parameters resolved, as do the closures it captures and
+reads: quantifiers and free variables range over the closures that a program
+can write, at their types without refinements.
+
 Under `TotalFunctions`, termination is part of the type: a value of a function
 type also has a value, for some fuel, on every input of its parameter types,
 refinements included, which is then of its result type. Quantifiers and free
@@ -2399,7 +2405,7 @@ its negation.
     ((ClosureV params _ cenv)
       (and (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-all (resolve-all (env-types env) from)))
                 (function-has-type P env v from to))
-        (function-terminates P env v from)))
+        (and (function-terminates P env v from) (admissible P (resolve (env-types env) t) v))))
     (_ false)))
 
 (case has-type (PiType ps to)
@@ -2407,7 +2413,7 @@ its negation.
     ((ClosureV params _ cenv)
       (and (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-params (resolve-params (env-types env) ps)))
                 (pi-has-type P env v ps to))
-        (pi-terminates P env v ps)))
+        (and (pi-terminates P env v ps) (admissible P (resolve (env-types env) t) v))))
     (_ false)))
 
 (case has-type (SigmaType ps to)
@@ -2673,7 +2679,8 @@ of itself, negatively.
 ### Type-checked closures
 
 A closure's body *type checks* when `type-of` gives it a type, in the context
-of the types of the closure's parameters and of the values it captures. The
+of the types of the closure's parameters and of the captured values that it
+reads (those that `trim-vars` keeps, under "Captured environments"), so that equivalent closures check alike. The
 check is of types without refinements: the types it gives have none (it erases
 those of variables, fields, parameters and results), and it never evaluates a
 predicate. It covers the forms whose
@@ -2685,8 +2692,9 @@ those of the arguments, and the instances are consistent when the body of each
 type checks at its result type, in the context of its parameter types, with
 its type parameters standing for the instance's type arguments
 (`instances-ok`). A type parameter of the closure's environment stands for the
-type it is bound to (`subst-type`, which substitutes outside of refinements and
-dependent types only, as the check never looks inside these).
+type it is bound to (`subst-type`, which also erases the type, as the check never
+looks inside refinements and dependent types: a type parameter in the base of a
+refinement stands for its type as well).
 
 Two forms are checked more strictly than their values need, as the proofs
 relate the values of a type by their parts. A constructor of a sort with an
@@ -2699,7 +2707,7 @@ proposition is checked only for its free variables being in the context.
 scalar of the type, data, tuples and collections whose parts check at the
 types of their parts, propositions whose captured values check, and closures
 whose bodies type check, at the type that `type-of` gives them, with the values
-they capture checked at the types that `value-type` gives them.
+they capture and read checked at the types that `value-type` gives them.
 
 ```inox-sem
 (define (scalar-type (t Type)) Bool
@@ -2776,12 +2784,20 @@ they capture checked at the types that `value-type` gives them.
     ((MapType u w) (MapType (subst-type s u) (subst-type s w)))
     ((FunctionType ts u) (FunctionType (subst-types s ts) (subst-type s u)))
     ((ADTType srt ts) (ADTType srt (subst-types s ts)))
+    ((RefinementType _ u _) (subst-type s u))
+    ((PiType ps u) (FunctionType (subst-params s ps) (subst-type s u)))
+    ((SigmaType ps u) (TupleType (append-types (subst-params s ps) (Cons (subst-type s u) (Nil)))))
     (_ t)))
 
 (define (subst-types (s (List Param)) (ts (List Type))) (List Type)
   (match ts
     ((Nil) (Nil))
     ((Cons t rest) (Cons (subst-type s t) (subst-types s rest)))))
+
+(define (subst-params (s (List Param)) (ps (List Param))) (List Type)
+  (match ps
+    ((Nil) (Nil))
+    ((Cons (Param _ t) rest) (Cons (subst-type s t) (subst-params s rest)))))
 
 (define (ctor-sort (cs (List Constructor)) (c Id)) (Option Id)
   (match (lookup-ctor cs c)
@@ -3348,7 +3364,7 @@ they capture checked at the types that `value-type` gives them.
     ((Cons (TypeBinding x u uenv) rest) (Cons (Param x (resolve uenv u)) (env-subst rest)))))
 
 ;; the type of a value as far as the check goes: of a closure, its parameter types and the type of
-;; its body, in the context of the types of the values it captures
+;; its body, in the context of the types of the captured values that it reads
 (define (value-type (P Program) (gt (List Instance)) (v Value)) (Option Type)
   (match v
     ((IntV _) (Some (IntegerType)))
@@ -3364,7 +3380,7 @@ they capture checked at the types that `value-type` gives them.
     ((ClosureV ps b (Env tys vars))
       (let ((sub (env-subst tys)))
         (let ((ts (subst-types sub (param-types ps))))
-          (match (captured-ctx P gt vars)
+          (match (captured-ctx P gt (Lambda ps b) (Nil) vars)
             ((Some ctx)
               (match (type-of P gt sub (append-params (zip-params (param-ids ps) ts) ctx) b)
                 ((Some u) (Some (FunctionType (erase-all ts) u)))
@@ -3392,17 +3408,20 @@ they capture checked at the types that `value-type` gives them.
             ((None) (None))))
         ((None) (None))))))
 
-;; the context of the types of captured values, when each has one
-(define (captured-ctx (P Program) (gt (List Instance)) (bs (List Binding))) (Option (List Param))
+;; the context of the types of the captured values that `e` reads, when each has one: those that
+;; `trim-vars e seen` keeps
+(define (captured-ctx (P Program) (gt (List Instance)) (e Expr) (seen (List Id)) (bs (List Binding))) (Option (List Param))
   (match bs
     ((Nil) (Some (Nil)))
     ((Cons (Binding x v) rest)
-      (match (value-type P gt v)
-        ((Some t)
-          (match (captured-ctx P gt rest)
-            ((Some ctx) (Some (Cons (Param x t) ctx)))
-            ((None) (None))))
-        ((None) (None))))))
+      (if (and (occurs-free x e) (not (mem-id x seen)))
+        (match (value-type P gt v)
+          ((Some t)
+            (match (captured-ctx P gt e (Cons x seen) rest)
+              ((Some ctx) (Some (Cons (Param x t) ctx)))
+              ((None) (None))))
+          ((None) (None)))
+        (captured-ctx P gt e (Cons x seen) rest)))))
 
 ;; the values of the scalar types, and integers at type parameters
 (define (base-value (t Type) (v Value)) Bool
@@ -3434,8 +3453,8 @@ they capture checked at the types that `value-type` gives them.
     ((PropType)
       (match v
         ((PropV e (Env _ vars))
-          (match (captured-ctx P gt vars)
-            ((Some ctx) (and (ctx-vars ctx e) (captured-check P gt vars)))
+          (match (captured-ctx P gt e (Nil) vars)
+            ((Some ctx) (and (ctx-vars ctx e) (captured-check P gt e (Nil) vars)))
             ((None) false)))
         (_ false)))
     ((SetType u) (match v ((SetV _ xs) (all-check P gt u xs)) (_ false)))
@@ -3446,7 +3465,7 @@ they capture checked at the types that `value-type` gives them.
       (match v
         ((ClosureV ps b (Env tys vars))
           (match (value-type P gt v)
-            ((Some ft) (and (= (erase ft) (erase t)) (captured-check P gt vars)))
+            ((Some ft) (and (= (erase ft) (erase t)) (captured-check P gt (Lambda ps b) (Nil) vars)))
             ((None) false)))
         (_ false)))
     (_ (base-value t v))))
@@ -3475,16 +3494,18 @@ they capture checked at the types that `value-type` gives them.
     ((Cons (MapEntry a b) rest)
       (and (and (value-checks P gt k a) (value-checks P gt w b)) (map-check P gt k w rest)))))
 
-;; each captured value checks at the erasure of its type
-(define (captured-check (P Program) (gt (List Instance)) (bs (List Binding))) Bool
+;; each captured value that `e` reads checks at the erasure of its type
+(define (captured-check (P Program) (gt (List Instance)) (e Expr) (seen (List Id)) (bs (List Binding))) Bool
   (match bs
     ((Nil) true)
-    ((Cons (Binding _ v) rest)
-      (and
-        (match (value-type P gt v)
-          ((Some t) (value-checks P gt (erase t) v))
-          ((None) false))
-        (captured-check P gt rest)))))
+    ((Cons (Binding x v) rest)
+      (if (and (occurs-free x e) (not (mem-id x seen)))
+        (and
+          (match (value-type P gt v)
+            ((Some t) (value-checks P gt (erase t) v))
+            ((None) false))
+          (captured-check P gt e (Cons x seen) rest))
+        (captured-check P gt e (Cons x seen) rest)))))
 
 ;; `v` checks at the erasure of `t`, under instances whose bodies type check
 (define (admissible (P Program) (t Type) (v Value)) Bool

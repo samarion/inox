@@ -319,7 +319,7 @@ def selTy (cs : List Constructor) (ss : List ADTSort) (s : Id) (tps : List Ty) (
   | .Ok (.Sort _ tparams _ _) =>
     let Ts := cs.filterMap fun k => match k with
       | .Constructor _ s' fs => if s' == s then
-          (pTyOf sel fs).map (fun T0 => erase (Inox.Local.tsubst (fun x => (tparams.zip tps).lookup x) T0))
+          (pTyOf sel fs).map (fun T0 => erase (esubst (fun x => (tparams.zip tps).lookup x) T0))
           else none
     match Ts with
     | T :: rest => if rest.all (fun U => ebeq U T) then some T else none
@@ -439,7 +439,7 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
     | some (.TupleType Ts) => if 1 ≤ i then Ts[(i - 1).toNat]? else none
     | _ => none
   | .ADT c tps args =>
-    let tps' := erase_all (tps.map (Inox.Local.tsubst fun x => σ.lookup x))
+    let tps' := erase_all (tps.map (esubst fun x => σ.lookup x))
     match ctorSortP cs c with
     | some s => match ctorTys cs ss s tps' c, tcL cs ss GT σ Γ args with
       | some Fs, some As => if invOk ss GT s tps' && tysSame As (erase_all Fs) && (!sortEq ss s || eqTys ss (eqSorts cs ss) [] Fs) then
@@ -451,18 +451,18 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
     | some (.ADTType _ _) => some .BooleanType
     | _ => none
   | .Lambda ps b =>
-    let Ts := (param_types ps).map (Inox.Local.tsubst fun x => σ.lookup x)
+    let Ts := (param_types ps).map (esubst fun x => σ.lookup x)
     (tcE cs ss GT σ ((param_ids ps).zip Ts ++ Γ) b).map (.FunctionType (erase_all Ts))
   | .Application f args => match tcE cs ss GT σ Γ f, tcL cs ss GT σ Γ args with
     | some (.FunctionType Ts U), some As => if tysSame As Ts then some U else none
     | _, _ => none
   | .FunctionInvocation g tps args =>
-    let tps' := erase_all (tps.map (Inox.Local.tsubst fun x => σ.lookup x))
+    let tps' := erase_all (tps.map (esubst fun x => σ.lookup x))
     match findInst GT g tps', tcL cs ss GT σ Γ args with
     | some (Ts, U), some As => if tysSame As (erase_all Ts) then some (erase U) else none
     | _, _ => none
   | .FiniteSet es base =>
-    let T := erase (Inox.Local.tsubst (fun x => σ.lookup x) base)
+    let T := erase (esubst (fun x => σ.lookup x) base)
     match tcL cs ss GT σ Γ es with
     | some As => if As.all (fun A => ebeq A T) then some (.SetType T) else none
     | none => none
@@ -482,7 +482,7 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
       if ebeq U T then some (.SetType T) else none
     | _, _ => none
   | .FiniteBag es base =>
-    let T := erase (Inox.Local.tsubst (fun x => σ.lookup x) base)
+    let T := erase (esubst (fun x => σ.lookup x) base)
     if tcP cs ss GT σ Γ T .IntegerType es then some (.BagType T) else none
   | .BagAdd a b => match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
     | some (.BagType T), some U => if ebeq U T then some (.BagType T) else none
@@ -496,8 +496,8 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
       if ebeq U T then some (.BagType T) else none
     | _, _ => none
   | .FiniteMap es d kt vt =>
-    let K := erase (Inox.Local.tsubst (fun x => σ.lookup x) kt)
-    let V := erase (Inox.Local.tsubst (fun x => σ.lookup x) vt)
+    let K := erase (esubst (fun x => σ.lookup x) kt)
+    let V := erase (esubst (fun x => σ.lookup x) vt)
     match tcE cs ss GT σ Γ d with
     | some V' => if tcP cs ss GT σ Γ K V es && ebeq V' V then
         some (.MapType K V) else none
@@ -607,14 +607,14 @@ inductive TRg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value →
       (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
       (Γ : List (Id × Ty)) {U : Ty}
       (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
-        ((param_types ps).map (Inox.Local.tsubst fun x => σ.lookup x)) ++ Γ) b = some U)
+        ((param_types ps).map (esubst fun x => σ.lookup x)) ++ Γ) b = some U)
       (hdom : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
         lookup_var vs2 x ≠ .Stuck)
       (hval : ∀ x T a a', ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
         lookup_var vs2 x = .Ok a' → TRg O P R d (erase T) a a')
       (hstk : ∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck →
         lookup_var vs2 x = .Stuck) :
-      TRg O P R d (.FunctionType (erase_all ((param_types ps).map (Inox.Local.tsubst fun x => σ.lookup x))) (erase U))
+      TRg O P R d (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
         (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2))
 
 /-- `TRg` position by position. -/
@@ -705,14 +705,14 @@ inductive TR (O : Oracle) (P : Program) : Ty → Value → Value → Prop where
       (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
       (Γ : List (Id × Ty)) {U : Ty}
       (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
-        ((param_types ps).map (Inox.Local.tsubst fun x => σ.lookup x)) ++ Γ) b = some U)
+        ((param_types ps).map (esubst fun x => σ.lookup x)) ++ Γ) b = some U)
       (hdom : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
         lookup_var vs2 x ≠ .Stuck)
       (hval : ∀ x T a a', ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
         lookup_var vs2 x = .Ok a' → TR O P (erase T) a a')
       (hstk : ∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck →
         lookup_var vs2 x = .Stuck) :
-      TR O P (.FunctionType (erase_all ((param_types ps).map (Inox.Local.tsubst fun x => σ.lookup x))) (erase U))
+      TR O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
         (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2))
 
 /-- Lists of values related at their types, position by position. -/

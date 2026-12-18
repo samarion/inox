@@ -223,13 +223,19 @@ components of tuples and the fields of data values are lowered at their types (`
 the type doesn't match the value, the value is lowered as `lowerV` lowers it, with codes at that
 type. Values without function values are lowered alike with any codes (`lowerV_noClo`). -/
 
-/-- The types of the fields of the constructor `c` of the sort `s` at the type arguments `tps`. -/
+/-- The type `T` without refinements and dependent types, with the type parameters that `σ` binds
+replaced by their types: the substitution of the type check, which never looks inside refinements,
+so that a type parameter in the base of a refinement stands for its type as well. -/
+def esubst (σ : Id → Option Ty) (T : Ty) : Ty := Inox.Local.tsubst σ (erase T)
+
+/-- The types of the fields of the constructor `c` of the sort `s` at the type arguments `tps`,
+without refinements. -/
 def ctorTys (cs : List Constructor) (ss : List ADTSort) (s : Id) (tps : List Ty) (c : Id) :
     Option (List Ty) :=
     match lookup_ctor cs c, lookup_sort ss s with
     | .Ok (.Constructor _ s' fs), .Ok (.Sort _ tparams _ _) =>
       if s' == s then
-        some ((param_types fs).map (Inox.Local.tsubst fun x => (tparams.zip tps).lookup x))
+        some ((param_types fs).map (esubst fun x => (tparams.zip tps).lookup x))
       else none
     | _, _ => none
 
