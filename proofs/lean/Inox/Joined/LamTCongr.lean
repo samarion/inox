@@ -62,6 +62,29 @@ theorem flip_ib : ∀ {Ts : List Ty} {xs : List Value}, (∀ T ∈ Ts, intOrBool
     rw [hb] at hx
     exact .cons hx (flip_ib (fun U hU => h U (.tail _ hU)) t)
 
+/-- The closures of a lambda of integer and Boolean parameters whose body type checks at an
+integer or Boolean type, in environments of `TEnv`, have eventually the same values at integers
+and Booleans. -/
+theorem lam_tc_has (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
+    (hGT : GTOk P GT) {Γ : List (Id × Ty)} {U : Ty} {ps : List Param} {b : Expr}
+    {vs1 vs2 : List Binding}
+    (hpi : ∀ T ∈ param_types ps, intOrBool T = true) (hU : intOrBool U = true)
+    (hb : tcE (pCs P) (pSs P) GT [] ((param_ids ps).zip (param_types ps) ++ Γ) b = some U)
+    (h12 : TEnv O P Γ vs1 vs2) {xs : List Value} (hib : List.Forall₂ IBV (param_types ps) xs)
+    {a : Value} (ha : Inox.Bridge.Has O P (.ClosureV ps b (.Env [] vs1)) xs a) :
+    Inox.Bridge.Has O P (.ClosureV ps b (.Env [] vs2)) xs a := by
+  obtain ⟨n, ha⟩ := ha
+  have hb' : tcE (pCs P) (pSs P) GT [] ((param_ids ps).zip ((param_types ps).map
+      (esubst fun x => ([] : List (Id × Ty)).lookup x)) ++ Γ) b = some U := by
+    rw [esubsts_ib _ hpi]; exact hb
+  have hcl := TR.clo (O := O) (tys := []) (vs1 := vs1) (vs2 := vs2) GT hGT [] Γ hb' h12.1 h12.2.1
+    h12.2.2
+  have hUe : erase U = U := by cases U <;> simp_all [intOrBool, erase]
+  rw [esubsts_ib _ hpi, erase_all_ibs hpi, hUe] at hcl
+  obtain ⟨N, a', hTR, hN⟩ := tr_apply (fun _ => tr_congr hO (n - 1)) hcl (trl_of_ibv hib) a ha
+  obtain ⟨rfl, -⟩ := tr_scalar hTR (by cases U <;> simp_all [intOrBool])
+  exact ⟨N, hN N le_rfl⟩
+
 /-- In a program that compares functions by their values, the closures of a lambda of integer and
 Boolean parameters whose body type checks at an integer or Boolean type, in environments of
 `TEnv` either way, have the same code. -/
@@ -167,7 +190,7 @@ theorem clo_of_ptypes {v : Value} {As : List Ty} (h : ptypes O v = some As) :
   cases v <;> simp [ptypes] at h
   exact ⟨_, _, _, rfl⟩
 
-theorem ext_env_tr (hO : O.Sound) (hX : IsExt P) {τ : Id → Ty} {as : List (Id × Id)} {e : Expr}
+theorem ext_env_tr (hO : O.Sound) {τ : Id → Ty} {as : List (Id × Id)} {e : Expr}
     {l1 l2 : List Binding}
     (hl : ∀ p ∈ as, ∃ u d, lookup_var l1 p.1 = .Ok u ∧ lookup_var l2 p.1 = .Ok d ∧
       ExtCap O P τ u d p.1)
@@ -192,9 +215,9 @@ theorem ext_env_tr (hO : O.Sound) (hX : IsExt P) {τ : Id → Ty} {as : List (Id
       have hb := ibv_baseV (hE1 x .IntegerType hx rfl u hu)
       exact ⟨.base hb, .base hb⟩
     · rw [hTf] at hT; subst hT
-      obtain ⟨hFd, hag, hga⟩ := ext_decode_ib hO hX hA hF hc
+      obtain ⟨hFd, hag, hga⟩ := agree_ib hF hc
       have hcu := clo_of_ptypes hA.2.1
-      have hcd := clo_of_ptypes (ext_decode_agrees hO hX hA hc).1
+      have hcd := hc.1
       have hUe : erase U = U := by cases U <;> simp_all [intOrBool, erase]
       simp only [erase, erase_all_ibs hA.1, hUe]
       exact ⟨tr_fo_ib hA.1 hF hag hcu hcd, tr_fo_ib hA.1 hFd hga hcd hcu⟩

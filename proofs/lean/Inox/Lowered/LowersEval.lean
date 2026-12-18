@@ -659,6 +659,8 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       env_types env = [] → capture env (.Lambda ps b) = env →
       ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
           LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
+        List.Forall₂ (fun p v => ∀ w, lookup_var (env_vars env) p.1 = .Ok w → LamCT CT S c p.1 w v)
+          (S.lamArgs c) vs →
       Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, codesAt CT h C j = some B ∧
         B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
@@ -3155,12 +3157,16 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         occurs_free p.1 (.Lambda ps b) = true) →
         ∃ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars (capture env (.Lambda ps b))) p.1 =
           .Ok w ∧ LamArgV S C Cd c p.1 w v) l vs ∧ ∀ f : Int, feval_list G O P f env'
-            (l.map fun p => .Variable p.2) = .Ok vs := by
+            (l.map fun p => .Variable p.2) = .Ok vs ∧
+          List.Forall₂ (fun p v => ∀ w, lookup_var (env_vars (capture env (.Lambda ps b))) p.1 =
+            .Ok w → LamCT CT S c p.1 w v) l vs := by
       intro l hl
       induction l with
-      | nil => exact ⟨[], .nil, fun f => by simp [feval_listA]⟩
+      | nil => exact ⟨[], .nil, fun f => ⟨by simp [feval_listA], .nil⟩⟩
       | cons p l ih =>
         obtain ⟨vs, h1, h2⟩ := ih fun q hq => hl q (.tail _ hq)
+        have h3 := (h2 0).2
+        replace h2 := fun f => (h2 f).1
         obtain ⟨hk, hf⟩ := hl p (.head _)
         have hlk : ∀ {k : LK}, Γ p.1 = some (.Variable p.2, k) → ∃ w, lookup_var (env_vars
             (capture env (.Lambda ps b))) p.1 = .Ok w ∧ Has S.kinds Cd k w ∧ ∃ w', VK S.ctors C k w w' CT ∧
@@ -3177,13 +3183,20 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         · obtain ⟨w, hw, hH, w', hr, he'⟩ := hlk hk
           have hi : ∃ i, w = .IntV i := by cases hH; exact ⟨_, rfl⟩
           have hw' : w' = w := by cases hH; exact vr_prim hr rfl
-          refine ⟨w' :: vs, .cons ⟨w, hw, .inl ⟨hfn0, hi, hw'⟩⟩ h1, fun f => ?_⟩
+          refine ⟨w' :: vs, .cons ⟨w, hw, .inl ⟨hfn0, hi, hw'⟩⟩ h1, fun f => ⟨?_,
+            .cons (fun _ _ g hg => by rw [hfn0] at hg; cases hg) h3⟩⟩
           simp only [List.map_cons, feval_listA, fevalA, he', h2]
         · obtain ⟨w, hw, hH, w', hr, he'⟩ := hlk hk
           have hCd : Cd g w := by cases hH with | code h => exact h
-          refine ⟨w' :: vs, .cons ⟨w, hw, .inr ⟨g, hfn1, hCd, (vk_code.mp hr).1⟩⟩ h1, fun f => ?_⟩
+          refine ⟨w' :: vs, .cons ⟨w, hw, .inr ⟨g, hfn1, hCd, (vk_code.mp hr).1⟩⟩ h1, fun f => ⟨?_,
+            .cons (fun w0 hw0 g0 hg0 => by
+              rw [hw] at hw0; cases hw0
+              rw [hfn1] at hg0; cases hg0
+              exact (vk_code.mp hr).2) h3⟩⟩
           simp only [List.map_cons, feval_listA, fevalA, he', h2]
     obtain ⟨vs, hvs, hvsE⟩ := hargs ((S.at Θ).lamArgs c) fun p hp => ⟨hvar p hp, hfreeA p hp⟩
+    have hvsC := (hvsE 0).2
+    replace hvsE := fun f => (hvsE f).1
     obtain ⟨hHas, j, B, hC, hB, gc, hgc, hgcv⟩ :=
       hLamC c ps b h hl (capture env (.Lambda ps b))
         (by
@@ -3191,7 +3204,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
           simpa [capture, env_types] using
             (hTy.2.resolve_right fun hn => by simp [LSig.at, (hn c).2] at hl))
         (Inox.Local.capture_capture (fun _ h => h) env)
-        vs hvs
+        vs hvs hvsC
     refine ⟨hHas, .IntV j, vk_code_of hC hB, max Bf 1, fun _ => by omega, fun f' hf' => ?_⟩
     simp only [fevalA, hvsE]
     rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgc]
@@ -4616,6 +4629,8 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
       env_types env = [] → capture env (.Lambda ps b) = env →
       ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
           LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
+        List.Forall₂ (fun p v => ∀ w, lookup_var (env_vars env) p.1 = .Ok w → LamCT CT S c p.1 w v)
+          (S.lamArgs c) vs →
       Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, codesAt CT h C j = some B ∧
         B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
@@ -4711,6 +4726,8 @@ theorem lowers_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fu
       env_types env = [] → capture env (.Lambda ps b) = env →
       ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
           LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
+        List.Forall₂ (fun p v => ∀ w, lookup_var (env_vars env) p.1 = .Ok w → LamCT CT S c p.1 w v)
+          (S.lamArgs c) vs →
       Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, codesAt CT h C j = some B ∧
         B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
@@ -4762,6 +4779,8 @@ theorem lowers_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
       env_types env = [] → capture env (.Lambda ps b) = env →
       ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
           LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
+        List.Forall₂ (fun p v => ∀ w, lookup_var (env_vars env) p.1 = .Ok w → LamCT CT S c p.1 w v)
+          (S.lamArgs c) vs →
       Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, codesAt CT h C j = some B ∧
         B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
@@ -4815,6 +4834,8 @@ theorem inline_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
       env_types env = [] → capture env (.Lambda ps b) = env →
       ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
           LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
+        List.Forall₂ (fun p v => ∀ w, lookup_var (env_vars env) p.1 = .Ok w → LamCT CT S c p.1 w v)
+          (S.lamArgs c) vs →
       Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, codesAt CT h C j = some B ∧
         B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧

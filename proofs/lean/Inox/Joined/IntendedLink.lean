@@ -2152,9 +2152,13 @@ private theorem hLamC_intended {O : Inox.Semantics.Oracle} {R : InputRead} {L : 
           Inox.Lowered.LamArgV (L.sig R) Inox.Lowered.classCodes
             (Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L)) c p.1 w v)
           ((L.sig R).lamArgs c) vs →
+      List.Forall₂ (fun p v => ∀ w,
+          Inox.Semantics.lookup_var (Inox.Semantics.env_vars env) p.1 = .Ok w →
+          Inox.Lowered.LamCT Inox.Lowered.DCodes.all (L.sig R) c p.1 w v)
+          ((L.sig R).lamArgs c) vs →
       Inox.Lowered.Has (L.sig R).kinds
           (Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L)) (.code h) (.ClosureV ps b env) ∧
-        ∃ j B, Inox.Lowered.classCodes j = some B ∧ B (.ClosureV ps b env) ∧
+        ∃ j B, Inox.Lowered.codesAt Inox.Lowered.DCodes.all h Inox.Lowered.classCodes j = some B ∧ B (.ClosureV ps b env) ∧
           ∃ gc, linkIntendedGraph O R L c = some gc ∧ gc vs = .Ok (.IntV j) := by
   exact Inox.Lowered.intended_hLamC (baseG := intendedBaseG R L) hO
     (Inox.Lowered.dispCheck_funTys (fun _ _ => intendedTg_mem) hDisp)
@@ -5276,6 +5280,7 @@ private theorem intended_lc_graph {O : Inox.Semantics.Oracle} {qOk : Inox.Semant
     exact this as fun _ h => h
   obtain ⟨-, j, B, hj, hB, gc, hgc, hev⟩ :=
     hLamC_intended hO hDisp hLamsC hFun c' ps b h hS_lamC envA hEnvTy hCap ws hFA'
+      (hFA'.imp fun _ _ _ _ _ _ _ => .inl rfl)
   have hSameClo : Inox.Classes.Same (.ClosureV ps b envA)
       (.ClosureV ps b (.Env [] (capEnv ps b (as.map Prod.fst)
         (decArgs Inox.Classes.classCodeT (L.laFlags as) ws)))) := by
@@ -5284,7 +5289,8 @@ private theorem intended_lc_graph {O : Inox.Semantics.Oracle} {qOk : Inox.Semant
   have hjEq : j = Inox.Classes.classCode (.ClosureV ps b (.Env [] (capEnv ps b (as.map Prod.fst)
       (decArgs Inox.Classes.classCodeT (L.laFlags as) ws)))) := by
     have hbA : Inox.Classes.classCode (.ClosureV ps b envA) = j := by
-      simp only [Inox.Lowered.classCodes] at hj
+      simp only [Inox.Lowered.codesAt, Inox.Lowered.DCodes.all, Bool.true_or, if_true,
+        Inox.Lowered.classCodes] at hj
       split at hj
       · cases hj; exact hB
       · cases hj

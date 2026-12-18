@@ -331,6 +331,11 @@ def LamArgV (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (c x : Id) (w v 
   S.lamFn c x = none ∧ (∃ i, w = .IntV i) ∧ v = w ∨
     ∃ g, S.lamFn c x = some g ∧ Cd g w ∧ VR S.ctors C w v
 
+/-- The code `v` of the function value `w` that the lambda of the constant `c` captures at the
+variable `x` is one that `CT` accepts for the dispatcher of `x`. -/
+def LamCT (CT : DCodes) (S : LSig) (c x : Id) (w v : Value) : Prop :=
+  ∀ g, S.lamFn c x = some g → CT.plain = true ∨ DF CT (.code g) w v
+
 /-- The variables of `Γ` have values in `env` and `env'` that relate, of their kinds. -/
 def EnvOk (G : Graph) (O : Oracle) (P : Program) (K : Id → Option Id)
     (C : Codes) (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop)

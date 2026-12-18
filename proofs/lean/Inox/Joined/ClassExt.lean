@@ -57,6 +57,28 @@ def IbFun (O : Oracle) (P : Program) (As : List Ty) (U : Ty) (v : Value) : Prop 
 theorem baseV_of_ibv {U : Ty} {a : Value} (h : IBV U a) : BaseV a := by
   cases U <;> cases a <;> simp_all [IBV, BaseV]
 
+/-- A value related at a type of function values is a closure. -/
+theorem clo_of_tr_fn {As : List Ty} {U : Ty} {a b : Value} (h : TR O P (.FunctionType As U) a b) :
+    ∃ ps bd e, a = .ClosureV ps bd e := by
+  cases h with
+  | base h => cases a <;> simp [baseV] at h
+  | fo _ _ _ _ _ hf _ => exact hf
+  | clo => exact ⟨_, _, _, rfl⟩
+
+/-- A closure and a value of its class at a type of functions of integers and Booleans to integers
+or Booleans have eventually the same values at such arguments (`IbAgree`). -/
+theorem ibAgree_of_csame (hO : O.Sound) {Ts : List Ty} {U : Ty} (hU : intOrBool U = true)
+    {u d : Value} (hu : ∃ ps b e, u = .ClosureV ps b e)
+    (h : d = u ∨ CSame O P (.FunctionType Ts U) d u) : IbAgree O P Ts u d := by
+  have ev : ∀ {f : Value} {xs : List Value} {r : Value}, Inox.Bridge.Has O P f xs r →
+      ∃ N, ∀ m, N ≤ m → apply O P true m f xs = .Ok r := fun ⟨N, hN⟩ =>
+    ⟨N, fun m hm => (apply_mono_all hO hm _ _).ok hN⟩
+  rcases h with rfl | h
+  · exact ⟨hu, fun n xs r _ hr => ev ⟨n, hr⟩, fun n xs r _ hr => ev ⟨n, hr⟩⟩
+  · refine ⟨clo_of_tr_fn (csame_self h).1, fun n xs r hxs hr => ev ?_, fun n xs r hxs hr => ev ?_⟩
+    · exact (csame_ib_has hO hU h hxs r).2 ⟨n, hr⟩
+    · exact (csame_ib_has hO hU h hxs r).1 ⟨n, hr⟩
+
 section
 variable (hO : O.Sound)
 include hO
