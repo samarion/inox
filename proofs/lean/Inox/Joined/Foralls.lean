@@ -3445,6 +3445,23 @@ def negWits (R : InputRead) (ω : List (Id × Id)) : List (Id × Id) :=
       | _ => []
     | _ => []
 
+mutual
+/-- The type of the input that a type of the query stands for: the sorts of the query that `μ`
+gives to types of the input are those types. -/
+def unTyμ (μ : List (Ty × Id)) : Ty → Ty
+  | .ADTType s [] => match μ.find? (·.2 == s) with
+    | some (T, _) => T
+    | none => .ADTType s []
+  | .FunctionType Ts U => .FunctionType (unTysμ μ Ts) (unTyμ μ U)
+  | .TupleType Ts => .TupleType (unTysμ μ Ts)
+  | T => T
+
+/-- `unTyμ` of each type. -/
+def unTysμ (μ : List (Ty × Id)) : List Ty → List Ty
+  | [] => []
+  | T :: Ts => unTyμ μ T :: unTysμ μ Ts
+end
+
 /-- The link that the checks are of: that of the certificate's lowering witness where it has
 one, and the one that `pairs` finds otherwise, with the witnesses of the parameters of quantifiers
 that the certificate gives (`readWitnesses`) in place of those that `pairs` finds. Any link will do for the theorem
@@ -3531,7 +3548,7 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
   let gTys : List Ty := (L.ψ.flatMap fun (x, g) =>
       if (fnT.lookup g).isNone then [] else match L.xTy R x with
       | some (.FunctionType Ts _) => (Ts.filter (· matches .FunctionType _ _)).map plainTy
-      | _ => []) ++ lamsF.filterMap fun (y, _, _) => Γt.lookup y
+      | _ => []) ++ lamsF.filterMap fun (y, _, _) => (Γt.lookup y).map (unTyμ L.μ)
   let gTys := gTys.foldl (fun acc T =>
     if acc.any (fun U => tyEq 100 (erase U) (erase T)) then acc else acc ++ [T]) []
   let gt := gTys.zipIdx.map fun (T, i) => ("fnT$" ++ toString i, T)
@@ -3539,13 +3556,13 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
   -- the closures of a lambda are applied through the graph of a typed function variable of its
   -- type, where there is one, so that their function values are equal where they are
   -- extensionally
-  let fnVarGraph (y : Id) : Option Id := (Γt.lookup y).bind fun T =>
+  let fnVarGraph (y : Id) : Option Id := ((Γt.lookup y).map (unTyμ L.μ)).bind fun T =>
     (L.ψ.find? fun (x, g) => (fnT.lookup g).isSome &&
       (L.xTy R x).any fun U => tyEq 100 (erase U) (erase T)).map (·.2)
   let lm := lamsF.foldl (fun acc (y, ps, b) =>
     if L.lm.any (·.1 == y) || acc.any (·.1 == y) then acc
     else acc ++ [(y, ps, b, (fnVarGraph y).getD
-      (((Γt.lookup y).bind (fnTyGraph fg)).getD (fnGraph y)))]) []
+      (((Γt.lookup y).bind (fnTyGraph fg ∘ unTyμ L.μ)).getD (fnGraph y)))]) []
   let fnT := fnT ++ gt.filterMap fun (h, T) => match T with
     | .FunctionType Ts _ => some (h, Ts.length)
     | _ => none
@@ -3570,7 +3587,7 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
   -- that apply their codes through the graph of their type
   let fpk := L.φ.filterMap fun (f, g) => ((sigsR r).find? (·.name == g)).bind fun s =>
     let ps := s.params.zipIdx.filterMap fun ((_, T), i) => match T with
-      | .FunctionType As B => (fnTyGraph fg (.FunctionType As B)).map fun h => (i, LK.fn h As.length)
+      | .FunctionType As B => (fnTyGraph fg (unTyμ L.μ (.FunctionType As B))).map fun h => (i, LK.fn h As.length)
       | _ => none
     if ps.isEmpty then none else some (f, ps)
   let L := { L with mg := mergesOf r, cs, μ := L.μ ++ μw, ω, fnT, lm := L.lm ++ lm, lc := L.lc ++ lc, la, gt, fps, wa, ωg, fpk }
