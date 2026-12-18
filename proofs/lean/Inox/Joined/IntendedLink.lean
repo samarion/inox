@@ -3093,8 +3093,7 @@ private theorem apps_trV_ext {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.E
     · obtain ⟨_, Ts', U', _, hEq', _, hTss, -⟩ := rappCheck_spec hrappChk
       rw [hApp0] at hEq'; cases hEq'
       intro T hT
-      have := hTss T hT
-      exact .inl (.inl (by cases T <;> simp_all [intOrBool, plainField]))
+      exact (hTss T hT).imp id .inr
     · obtain ⟨Ts', U', hEq', _, hA, -⟩ := waCheck_spec hwa
       cases hEq'
       intro T hT; exact .inl (hA T hT)

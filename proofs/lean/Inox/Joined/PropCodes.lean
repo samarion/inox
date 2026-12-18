@@ -203,8 +203,8 @@ types of function values of the link. -/
 theorem isFunTy_intOrBool {Ts : List Ty} {U : Ty} (hib : ∀ T ∈ Ts, intOrBool T = true)
     (hU : intOrBool U = true) : isFunTy (.FunctionType Ts U) = true := by
   unfold isFunTy
-  rw [Bool.or_eq_true, Bool.and_eq_true]
-  left
+  rw [Bool.or_eq_true, Bool.or_eq_true, Bool.and_eq_true]
+  left; left
   refine ⟨List.all_eq_true.2 fun T hT => ?_, ?_⟩
   · have := hib T hT; cases T <;> simp_all [intOrBool]
   · cases U <;> simp_all [intOrBool]

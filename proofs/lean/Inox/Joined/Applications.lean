@@ -20,6 +20,7 @@ import Inox.Joined.LamFCongr
 import Inox.Joined.LamTCongr
 import Inox.Joined.FnArgs
 import Inox.Joined.FnTyErase
+import Inox.Joined.FunRec
 import Inox.Joined.FnClo
 import Inox.Joined.PropCodes
 import Inox.Joined.FalseSound
@@ -3311,7 +3312,9 @@ theorem rappCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
     (h : rappCheck R r L x g = true) : ∃ Ts0 Ts U,
       L.xTy R x = some (.FunctionType Ts0 (.FunctionType Ts U)) ∧
       L.appTy R g = some (.FunctionType Ts U) ∧
-      (∀ T ∈ Ts0, intOrBool T = true) ∧ (∀ T ∈ Ts, intOrBool T = true) ∧ intOrBool U = true ∧
+      (∀ T ∈ Ts0, argFnOk R.ctors R.sorts T = true) ∧
+      (∀ T ∈ Ts, ArgL (L.plainSorts R) (L.instTargs R) L.τ T ∨ fnArg (L.cg R) T = true) ∧
+      recOk R.ctors R.sorts (.FunctionType Ts U) = true ∧
       (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) = true ∧
       (∀ e ∈ r.equations, (sigOf e).name ≠ g) ∧
       (∀ p ∈ L.φ, p.2 ≠ g) ∧ (∀ p ∈ L.ψ, p.2 ≠ g) ∧
@@ -3322,9 +3325,10 @@ theorem rappCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
   unfold rappCheck at h
   split at h
   · next Ts0 Ts U T' hx hg =>
-    simp only [isCurried, Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq,
-      List.any_eq_true, beq_iff_eq] at h
+    simp only [Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq,
+      List.any_eq_true, beq_iff_eq, Bool.or_eq_true] at h
     obtain ⟨⟨⟨⟨⟨⟨⟨hc0, hc1⟩, hc2⟩, he⟩, hs⟩, hφ⟩, hψ⟩, ⟨hS, hSD⟩, s, hs', ⟨hn, hr⟩, hp⟩ := h
+    replace hc1 := fun T hT => (hc1 T hT).imp argL_spec id
     have hTT := Inox.Lowered.tyEq_eq _ _ _ he
     subst hTT
     split at hp
@@ -4243,22 +4247,15 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
         Option.some.injEq, Prod.mk.injEq] at hk'
       obtain ⟨rfl, rfl⟩ := hk'
       have hxs1 := args_of_has_wrap hS hTs hxs
-      obtain ⟨hr1, hr2⟩ := (hw.2.2 xs (args_of_ofTy hxs1 fun T h => argL_isFnTy (hTs T h))).answer hTW fuel v hv
-      have hbU : baseTy U1 = U1 := by cases U1 <;> simp [intOrBool] at hc2 <;> rfl
+      have hxa := args_of_ofTy (O := O) hxs1 fun T h => argL_isFnTy (hTs T h)
+      have hr1 := ((hw.2.2 xs hxa).answer hTW fuel v hv).1
+      have hrE : ∀ E, O.has_type R.program (.Env [] E) v (erase (.FunctionType Ts1 U1)) = true :=
+        fun E => (res_erase hO hTW hc0 (hwE E) hxa).answer hTW fuel v hv
       have hr1' : OfTy R.ctors R.sorts (.FunctionType Ts1 U1) v := hr1
       cases hr1' with
       | @fn _ _ ps b e =>
-      have hcd : CodeTy O R L g0 (.ClosureV ps b e) := by
-        have hin := hr2 hc0 hc1 (by rw [hbU]; exact hc2)
-        obtain ⟨ps', b', e', hpe, hpt⟩ := hin.2.1
-        cases hpe
-        have hfp : FunPlain O R (.FunctionType Ts1 U1) (.ClosureV ps b e) :=
-          ⟨hin.1, ⟨ps, b, e, rfl, hpt⟩, fun ys hys qa hqa n r' ha =>
-            ⟨hin.2.2 ys (args_ofTy hys) qa hqa n r' ha, fun _ => by
-              cases U1 <;> simp [intOrBool] at hc2 <;> trivial⟩⟩
-        have hc1' : ∀ T ∈ Ts1, intOrBool (baseTy T) = true := fun T hT => by
-          have h := hc1 T hT; cases T <;> simp only [intOrBool, baseTy] at h ⊢ <;> first | exact h | cases h
-        exact ⟨_, hgT0, hfp, fun E => has_type_of_funPlain hO hTW hc1' (by rw [hbU]; exact hc2) hfp E⟩
+      have hcd : CodeTy O R L g0 (.ClosureV ps b e) :=
+        ⟨_, hgT0, funPlain_of_erase hO hTW hc2 (hrE []), hrE⟩
       have hvr0 : VR (L.sig R).ctors (codesT cd) (.ClosureV ps b e)
           (.IntV (cd (.FunctionType Ts1 U1) (.ClosureV ps b e))) :=
         .code (codesT_eq _ (.FunctionType Ts1 U1) _) ⟨_, rfl⟩
@@ -4278,11 +4275,11 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
       rappCheck_spec (hψr _ (List.mem_of_find?_eq_some hf))
     rw [hgT0] at hT
     cases hT
-    exact plain Ts1 U1 rfl (by simp [Link.resCode, hf0]) hS (hib Ts1 hc1) ⟨_, hU⟩
+    exact cls Ts1 U1 rfl (by simp [Link.resCode, hf0]) hS (fun T h => (hc1 T h).imp id .inr) ⟨_, hU⟩
 
 theorem isFunTy_of_curried {T : Ty} (h : isCurried T = true) : isFunTy T = true := by
   cases T with
-  | FunctionType Ts U => simp only [isFunTy, h, Bool.or_true]
+  | FunctionType Ts U => simp [isFunTy, h]
   | _ => simp [isCurried] at h
 
 theorem isFnTy_of_curried {T : Ty} (h : isCurried (plainTy T) = true) : isFnTy T = true := by
@@ -5409,7 +5406,7 @@ theorem fnRefM_shape {L : Link} {R : InputRead} {r : TermSteps} {x g1 z : Id} {T
   have hfun : isFunTy (plainTy (.FunctionType Ts (.RefinementType y B p))) = true := by
     rw [plainTy_refIB _ _ _ hB]
     simp only [isFunTy, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true]
-    refine .inl ⟨fun T hT => ?_, by revert hB; cases B <;> simp [intOrBool]⟩
+    refine .inl (.inl ⟨fun T hT => ?_, by revert hB; cases B <;> simp [intOrBool]⟩)
     obtain ⟨T0, hT0, rfl⟩ := List.mem_map.mp hT
     have := hbase T0 hT0
     revert this
@@ -5517,7 +5514,7 @@ theorem raOk_link1 {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes 
   have hfun : isFunTy (plainTy (.FunctionType Ts' (.RefinementType y B p))) = true := by
     rw [plainTy_refIB _ _ _ hB]
     simp only [isFunTy, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true]
-    refine .inl ⟨fun T hT => ?_, by revert hB; cases B <;> simp [intOrBool]⟩
+    refine .inl (.inl ⟨fun T hT => ?_, by revert hB; cases B <;> simp [intOrBool]⟩)
     obtain ⟨T0, hT0, rfl⟩ := List.mem_map.mp hT
     have := hbase T0 hT0
     revert this
@@ -5577,7 +5574,7 @@ theorem raOk_linkPi {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes
   have hfun : isFunTy (plainTy (.PiType ps0 (.RefinementType y B p))) = true := by
     rw [plainTy_piIB _ _ _ hB]
     simp only [isFunTy, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true]
-    refine .inl ⟨fun T hT => ?_, by revert hB; cases B <;> simp [intOrBool]⟩
+    refine .inl (.inl ⟨fun T hT => ?_, by revert hB; cases B <;> simp [intOrBool]⟩)
     obtain ⟨T0, hT0, rfl⟩ := List.mem_map.mp hT
     have := hbase T0 hT0
     revert this

@@ -177,14 +177,18 @@ def isCurried : Ty → Bool
 
 /-- The type of function values that are read: of parameters that are integers, Booleans, of
 datatypes, of type parameters, tuples or function values, and of an integer, Boolean, type
-parameter or datatype without type arguments result, or curried (`isCurried`). -/
+parameter or datatype without type arguments result, or curried (`isCurried`), or of such
+parameters and of a result of such a type in turn. -/
 def isFunTy : Ty → Bool
   | .FunctionType Ts U =>
     Ts.all (fun T => T matches .IntegerType || T matches .BooleanType ||
       T matches .ADTType _ _ || T matches .TypeParameter _ || T matches .TupleType _ ||
       T matches .FunctionType _ _) &&
       (U matches .IntegerType || U matches .BooleanType || U matches .TypeParameter _ ||
-        U matches .ADTType _ []) || isCurried (.FunctionType Ts U)
+        U matches .ADTType _ []) || isCurried (.FunctionType Ts U) ||
+    Ts.all (fun T => T matches .IntegerType || T matches .BooleanType ||
+      T matches .ADTType _ _ || T matches .TypeParameter _ || T matches .TupleType _ ||
+      T matches .FunctionType _ _) && (U matches .FunctionType _ _) && isFunTy U
   | _ => false
 
 /-- The code of a value: an even integer, by `valueCode`, an injection of the values into the
@@ -2543,6 +2547,13 @@ theorem have_types_argE {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} (_hTW : O
 Inox types them: those of `argTyOkR`, and the types of function values. -/
 def argFnOk (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
   argTyOkR cs ss T || isFnTy T
+
+/-- The types of function values whose values `FunRec` reads from their erased typing: of
+parameters of `argFnOk`, and of results of `resTyOk`, of such types in turn. -/
+def recOk (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+  | .FunctionType Ts U => Ts.all (argFnOk cs ss) && resTyOk U && recOk cs ss U
+  | .RefinementType _ B _ => recOk cs ss B
+  | _ => true
 
 theorem have_types_argOf {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {vars : List Binding} :
     ∀ {xs : List Value} {Ts : List Ty}, List.Forall₂ (ArgOf O R) xs Ts →

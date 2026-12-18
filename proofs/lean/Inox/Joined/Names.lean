@@ -1580,10 +1580,15 @@ def appCheckL (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
 the function `g` of Logos: the results are of the type of function values of `g`, and `g` is
 a function that no equation defines and that the lowering doesn't call otherwise, whose
 parameters are the code of the function value, an integer, and its arguments, and whose result
-is of the type of the result of the function value, as `appCheck` checks. -/
+is of the type of the result of the function value, as `appCheck` checks. The parameters of the
+curried function value are of `argFnOk`, and its results are function values of `recOk` whose
+arguments are as `appCheck` asks. -/
 def rappCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
   match L.xTy R x, L.appTy R g with
-  | some T@(.FunctionType _ (.FunctionType Ts U)), some T' => isCurried T &&
+  | some (.FunctionType Ts0 (.FunctionType Ts U)), some T' =>
+    Ts0.all (argFnOk R.ctors R.sorts) &&
+    Ts.all (fun T => argL (L.plainSorts R) (L.instTargs R) L.τ T || fnArg (L.cg R) T) &&
+    recOk R.ctors R.sorts (.FunctionType Ts U) &&
     tyEq 100 (.FunctionType Ts U) T' &&
     (sigsOf r.equations).all (·.name != g) && L.φ.all (·.2 != g) && L.ψ.all (·.2 != g) &&
     let S := L.plainSorts R
