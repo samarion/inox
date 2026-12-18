@@ -914,7 +914,7 @@ theorem lowSound_of_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
     (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env') (hTy : TyOk O Θ env ∧ LamTy S env) :
     LowSound (S.at Θ) Γ O Ps env G P env' := by
   intro e e' h fuel b hv
-  obtain ⟨_, v', hvk, B', _, hf⟩ := lowers_eval hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge
+  obtain ⟨_, v', hvk, B', _, hf⟩ := lowers_eval (CT := DCodes.all) hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge
     hBase hNT (fun h => nomatch h) fuel.toNat h B env env' hΓ hTy fuel (Int.self_le_toNat fuel) _ hv
   have : v' = .BoolV b := vr_prim (K := S.ctors) (C := C) hvk rfl
   subst this
@@ -925,16 +925,16 @@ theorem lowSound_of_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
 theorem truthSound_of_truth {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
-      ∀ j B, C j = some B → B w →
+      ∀ j B, codesAt CT g C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
         ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.ctors C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
-      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
-      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
       env_types env = [] → capture env (.Lambda ps b) = env →

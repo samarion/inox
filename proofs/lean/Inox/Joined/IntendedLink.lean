@@ -4427,7 +4427,7 @@ private theorem invLow_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
     have hRC' : Inox.Joined.RefCtors R.funs R.ctors R.sorts (L.sig R).ctors (Inox.Bridge.dataOf r)
         (L.refinements R) (invLowFn R r L) L.μ := by
       rw [← hInvEq]; exact hRC
-    exact Inox.Joined.invLow_sound (C := Inox.Lowered.classCodes)
+    exact Inox.Joined.invLow_sound (C := Inox.Lowered.classCodes) (CT := Inox.Lowered.DCodes.all)
       (Cd := Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L))
       (cd := Inox.Classes.classCodeT) (I := invLowFn R r L) hO hTW
       (invsBool_sound (cs := R.ctors) (is := R.interps)
