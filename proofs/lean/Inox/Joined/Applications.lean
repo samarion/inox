@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Truth
+import Inox.Joined.ChainLower
 import Inox.Joined.Down
 import Inox.Joined.Fails
 import Inox.Joined.ForallData
@@ -2358,6 +2359,55 @@ theorem sames_of_vks {K : Id → Option Id} (hK : ∀ c d c', K c = some c' → 
           (by simpa [VKs] using h1.1) (by simpa [VKs] using h2.1)
         cases this
         exact Inox.Classes.Same.refl _
+
+theorem codesAt_some {CT : DCodes} {h : Id} {C : Codes} {j : Int} {B : Value → Prop}
+    (hj : codesAt CT h C j = some B) : (CT.plain = true ∨ CT.ct h j = true) ∧ C j = some B := by
+  unfold codesAt at hj
+  split at hj
+  · next hc => simp only [Bool.or_eq_true] at hc; exact ⟨hc, hj⟩
+  · cases hj
+
+open Classical in
+theorem linkCT_ct_inv {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id} {j : Int}
+    (hj : (linkCT cd R L).ct h j = true) : ∃ T v, erase T = erase (L.dTy R h) ∧ cd T v = j := by
+  simpa [linkCT] using hj
+
+/-- A function value at a kind of a dispatcher `h`, related at the link codes to a lowered value
+that another function value is related to by the default codes: the two are of one class at the
+erased type of `h`, with codes by classes, where the first is related to itself there. -/
+theorem csame_of_vk {K : Id → Option Id} {cd : Ty → Value → Int} {R : InputRead} {L : Link}
+    {O : Oracle} (hC : ClassCodes O R.program cd) {k : LK} {h : Id}
+    (hk : k = .code h ∨ ∃ n, k = .fn h n) {u w u' : Value}
+    (hu : VK K (codesT cd) k u u' (linkCT cd R L)) (hw : VK K (codesT cd) k w u')
+    (hcu : ∃ ps b e, u = .ClosureV ps b e) (hcw : ∃ ps b e, w = .ClosureV ps b e)
+    (hself : TR O R.program (erase (L.dTy R h)) u u) :
+    CSame O R.program (erase (L.dTy R h)) u w := by
+  obtain ⟨ps, b, e, rfl⟩ := hcu
+  obtain ⟨qs, c, f, rfl⟩ := hcw
+  -- the code of each, and the class the link codes give the code of the first
+  obtain ⟨j, Tu, Tw, hju, hjw, hct⟩ : ∃ j Tu Tw, cd Tu (.ClosureV ps b e) = j ∧
+      cd Tw (.ClosureV qs c f) = j ∧ (linkCT cd R L).ct h j = true := by
+    rcases hk with rfl | ⟨n, rfl⟩
+    · obtain ⟨j, B, rfl, hj, hb⟩ := vk_code_clo hu
+      obtain ⟨hp, hj⟩ := codesAt_some hj
+      obtain ⟨Tu, hu⟩ := codes_some hj hb
+      obtain ⟨Tw, hw⟩ := vr_closure_code (vk_code.mp hw).1
+      exact ⟨j, Tu, Tw, hu, hw, hp.resolve_left (by simp [linkCT])⟩
+    · obtain ⟨j, ps', hv, rfl, -⟩ := hu
+      obtain ⟨j', qs', hv', he, -⟩ := hw
+      cases mkClo_inj he
+      cases hv with
+      | code hj hb =>
+      obtain ⟨hp, hj⟩ := codesAt_some hj
+      obtain ⟨Tu, hu⟩ := codes_some hj hb
+      cases hv' with
+      | code hj' hb' =>
+      obtain ⟨-, hj'⟩ := codesAt_some hj'
+      obtain ⟨Tw, hw⟩ := codes_some hj' hb'
+      exact ⟨_, Tu, Tw, hu, hw, hp.resolve_left (by simp [linkCT])⟩
+  obtain ⟨T, v, hT, hv⟩ := linkCT_ct_inv hct
+  have h := classCodes_join hC (T := T) (hju.trans hv.symm) (hjw.trans hv.symm) (hT ▸ hself)
+  exact hT ▸ h
 
 /-- `appFun_app` where the function values of the code `j` are of one class with the closures of
 its code, and arguments of function types are closures of their codes: the results of
