@@ -50,12 +50,12 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
     (hPS : PartialOk G O Ps P S C Cd) :
-    ∀ (d : Depth), (∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
+    ∀ (d : Depth), (∀ {Θ : List (Id × Ty)} {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
       {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
-      S.urefs = [] → Lowers (S.at Θ) [] (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
+      S.urefs = [] → Lowers (S.at Θ) (dropVars (param_ids ps) ρ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
-        TyOk O Θ env ∧ LamTy S env → ∀ r, asmD noGraph O Ps d env ps b = some r →
+        TyOk O Θ env ∧ LamTy S env → PathOk O Ps ρ env → ∀ r, asmD noGraph O Ps d env ps b = some r →
           asmC G O P env' ps' b' = some r) ∧
     (∀ {Θ : List (Id × Ty)} {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {p p' : Expr},
       Lowers (S.at Θ) ρ Γ p p' (propK p) →
@@ -65,7 +65,7 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
   intro d
   induction d with
   | zero =>
-    exact ⟨fun _ _ _ _ _ _ _ _ r hr => by simp [asmD] at hr,
+    exact ⟨fun _ _ _ _ _ _ _ _ _ r hr => by simp [asmD] at hr,
       fun _ _ _ _ _ _ _ r hr => by simp [asmD] at hr⟩
   | node g ih =>
     refine ⟨?fa, ?as⟩
@@ -79,7 +79,7 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
       obtain ⟨B', _, em⟩ := operand_truth (both.1 B _ _ hΓ hTy hρ)
         (fun hp => both.2 hp B _ _ hΓ hTy hρ) m (Int.self_le_toNat m) r hm
       exact (Inox.FMono.asmC_as_iff hO).2 ⟨_, em _ (Int.le_refl _)⟩
-    intro Θ Γ ps ps' ks b b' hT hnr hb B env env' hΓ hTy r hr
+    intro Θ ρ Γ ps ps' ks b b' hT hnr hb B env env' hΓ hTy hρ r hr
     have hc := Inox.FMono.asmD_node_inv hr
     cases env with
     | Env tys vars =>
@@ -95,12 +95,12 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
       simp only [ftinstanceA, hbs] at hm
       have both := lowers_both (A := asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b vs))
         hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT (Inox.FMono.asmD_le_asmC hO _)
-        (fun hT' hnr' hb' B' e1 e2 hΓ' hTy' r' hr' => (ih _ _ _ vs).1 hT' hnr' hb' B' e1 e2 hΓ' hTy' r' hr')
+        (fun hT' hnr' hb' B' e1 e2 hΓ' hTy' hρ' r' hr' => (ih _ _ _ vs).1 hT' hnr' hb' B' e1 e2 hΓ' hTy' hρ' r' hr')
         (ih _ _ _ vs).2
         m.toNat hb
       have hΓ' := envOk_foralls hΓ hT hv hbs hbs'
-      obtain ⟨B', _, em⟩ := operand_truth (both.1 B _ _ hΓ' hTy pathOk_nil)
-        (fun hp => both.2 hp B _ _ hΓ' hTy pathOk_nil) m (Int.self_le_toNat m) c hm
+      obtain ⟨B', _, em⟩ := operand_truth (both.1 B _ _ hΓ' hTy (pathOk_bindAll hρ hbs))
+        (fun hp => both.2 hp B _ _ hΓ' hTy (pathOk_bindAll hρ hbs)) m (Int.self_le_toNat m) c hm
       exact ⟨max m B', by simp only [ftinstanceA, hbs']; exact em _ (Int.le_refl _)⟩
     have instS : partialFns Ps = true → ∀ vs, PrimVs ps' vs → ∀ (m : Int),
         finstanceA (asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b vs)) noGraph O Ps m
@@ -114,9 +114,9 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
       have hΓ' := envOk_foralls hΓ hT hv hbs hbs'
       obtain ⟨m', hm'⟩ := lowers_stuck (A := asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b vs))
         hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT (Inox.FMono.asmD_le_asmC hO _)
-        (fun hT' hnr' hb' B' e1 e2 hΓ' hTy' r' hr' => (ih _ _ _ vs).1 hT' hnr' hb' B' e1 e2 hΓ' hTy' r' hr')
+        (fun hT' hnr' hb' B' e1 e2 hΓ' hTy' hρ' r' hr' => (ih _ _ _ vs).1 hT' hnr' hb' B' e1 e2 hΓ' hTy' hρ' r' hr')
         (ih _ _ _ vs).2 hSP hAppS hUnS hUnTS
-        m.toNat hb B _ _ hΓ' hTy pathOk_nil m (Int.self_le_toNat m) hm
+        m.toNat hb B _ _ hΓ' hTy (pathOk_bindAll hρ hbs) m (Int.self_le_toNat m) hm
       exact ⟨m', by simp only [finstanceA, hbs']; exact peelK_stuck (hm' m' (Int.le_refl _))⟩
     have hcT : TyOk O Θ (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) := by
       simpa [capture, TyOk, env_types] using hTy.1

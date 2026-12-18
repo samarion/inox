@@ -233,7 +233,7 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} (hE : env_types env = [])
     (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env') :
     DataTruthSound S M Γ O Ps env G P env' := by
-  intro qs b qs' ks b' hD hnr hb fuel ht
+  intro ρ qs b qs' ks b' hD hnr hb hρ fuel ht
   cases env with
   | Env tys vars =>
   cases env' with
@@ -260,7 +260,7 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
     rw [← hS] at hb
     simp only [finstanceA, hbs] at hms
     obtain ⟨m', hm'⟩ := lowers_stuckC hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase
-      hNT (Θ := S.tenv) hPS hpf hb hΓ' ⟨by rw [hS0]; exact tyOk_nil _ _, .inl rfl⟩ pathOk_nil hms
+      hNT (Θ := S.tenv) hPS hpf hb hΓ' ⟨by rw [hS0]; exact tyOk_nil _ _, .inl rfl⟩ (pathOk_bindAll hρ hbs) hms
     exact hns' (hC.partialP hpf) ⟨bs', hbs'⟩ ⟨m', by simp only [finstanceA, hbs']; exact hm'⟩)
   simp only [ftinstanceA] at hm
   split at hm
@@ -272,7 +272,7 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
     have hS : S.at S.tenv = S := by cases S; rfl
     rw [← hS] at hb
     obtain ⟨m', hm'⟩ := lowers_truth hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT
-      (Θ := S.tenv) hPS hb hΓ' ⟨by rw [hS0]; exact tyOk_nil _ _, .inl rfl⟩ pathOk_nil hm
+      (Θ := S.tenv) hPS hb hΓ' ⟨by rw [hS0]; exact tyOk_nil _ _, .inl rfl⟩ (pathOk_bindAll hρ hbs) hm
     exact ⟨m', by simp only [ftinstanceA, hbs']; exact hm' m' (Int.le_refl _)⟩
   · cases hm
   · cases hm

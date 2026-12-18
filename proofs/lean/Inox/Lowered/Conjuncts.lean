@@ -41,12 +41,12 @@ def renameParams (Θ : List (Id × Ty)) : List Param → List Id → List Param
 
 /-- The quantifier `∀ ps. b` of the input, lowered with the names `xs` for its parameters: any
 names do, since the lowering relates a parameter to any name (`forallsCtx`). -/
-def lowerForall (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat)
+def lowerForall (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat) (ρ : List Expr)
     (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (xs : List Id) : Option Expr :=
   if S.urefs.isEmpty then
     match primKs S.tenv ps (renameParams S.tenv ps xs) with
     | some ks =>
-      (atK (lower S lc n [] (forallsCtx Γ (param_ids ps) (param_ids (renameParams S.tenv ps xs)) ks) b)
+      (atK (lower S lc n (dropVars (param_ids ps) ρ) (forallsCtx Γ (param_ids ps) (param_ids (renameParams S.tenv ps xs)) ks) b)
         (propK b)).map (.Forall (renameParams S.tenv ps xs) ·)
     | none => none
   else none
@@ -73,12 +73,12 @@ def dataParams (M : List (Id × List Ty × Id)) : List Param → List Id → Opt
 /-- A quantifier of the input over integers, Booleans and instances of datatypes of `M`,
 lowered with the names `xs` for its parameters, where the type parameters have no instance. -/
 def lowerForallD (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
-    (n : Nat) (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (xs : List Id) :
+    (n : Nat) (ρ : List Expr) (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (xs : List Id) :
     Option Expr :=
   if S.urefs.isEmpty && S.tenv.isEmpty then
     match dataParams M ps xs with
     | some (ps', ks) =>
-      (atK (lower S lc n [] (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b) (propK b)).map
+      (atK (lower S lc n (dropVars (param_ids ps) ρ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b) (propK b)).map
         (.Forall ps' ·)
     | none => none
   else none
@@ -93,8 +93,8 @@ variables of the query that witness them (`wx ps Γ`), under the negation of an 
 `true`, as the query states it. -/
 def lowerFails (S : LSig) (lc : List Param → Expr → Option Id)
     (wx : List Param → (Id → Option (Expr × LK)) → Id → Option (Expr × LK)) (n : Nat)
-    (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) : Option Expr :=
-  (atK (lower S lc n [] (wx ps Γ) b) .prim).map fun b' => .Not (.Implies (.BooleanLiteral true) b')
+    (ρ : List Expr) (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) : Option Expr :=
+  (atK (lower S lc n (dropVars (param_ids ps) ρ) (wx ps Γ) b) .prim).map fun b' => .Not (.Implies (.BooleanLiteral true) b')
 
 /-- Flattens a lowered nested `.PropAnd` operand into the enclosing `.And` list while keeping
 non-`.PropAnd` operands (such as Boolean `.And` expressions) unflattened. -/
@@ -113,13 +113,13 @@ def lowerPropPos (S : LSig) (lc : List Param → Expr → Option Id) (M : List (
   match e with
   | .Forall qs b => do
     let xs ← bn e
-    let q ← ((lowerForall S lc n Γ qs b xs).or (lowerForallD S lc M n Γ qs b xs)).or (rf Γ qs b xs)
+    let q ← ((lowerForall S lc n ρ Γ qs b xs).or (lowerForallD S lc M n ρ Γ qs b xs)).or (rf Γ qs b xs)
     pure (.PropAssume q (.BooleanLiteral true))
   | .FunctionInvocation f tps es => match S.inl f, S.inlT f with
     | some (ps, .Forall qs b), some tparams =>
       if tysAtB S.tenv tps tps && ps.length == es.length then do
         let xs ← bn e
-        let q ← lowerForall (S.at (tparams.zip tps)) lc n (inlineCtx Γ ps es) qs b xs
+        let q ← lowerForall (S.at (tparams.zip tps)) lc n [] (inlineCtx Γ ps es) qs b xs
         pure (.PropAssume q (.BooleanLiteral true))
       else none
     | _, _ => lowerBool S lc bl n ρ Γ e
@@ -162,22 +162,22 @@ def lowerHolds (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id
   match e with
   | .Forall qs b => do
     let xs ← bn e
-    let q ← ((lowerForall S lc n Γ qs b xs).or (lowerForallD S lc M n Γ qs b xs)).or (rf Γ qs b xs)
+    let q ← ((lowerForall S lc n ρ Γ qs b xs).or (lowerForallD S lc M n ρ Γ qs b xs)).or (rf Γ qs b xs)
     pure (.PropAssume q (.BooleanLiteral true))
   | .FunctionInvocation f tps es => match S.inl f, S.inlT f with
     | some (ps, .Forall qs b), some tparams =>
       if tysAtB S.tenv tps tps && ps.length == es.length then do
         let xs ← bn e
-        let q ← lowerForall (S.at (tparams.zip tps)) lc n (inlineCtx Γ ps es) qs b xs
+        let q ← lowerForall (S.at (tparams.zip tps)) lc n [] (inlineCtx Γ ps es) qs b xs
         pure (.PropAssume q (.BooleanLiteral true))
       else none
     | _, _ => lowerBool S lc bl n ρ Γ e
-  | .PropNot (.Forall qs b) => lowerFails S lc wx n Γ qs b
+  | .PropNot (.Forall qs b) => lowerFails S lc wx n ρ Γ qs b
   | .PropNot (.FunctionInvocation f tps es) => match S.inl f, S.inlT f with
     | some (ps, .Forall qs b), some tparams =>
       if tysAtB S.tenv tps tps && ps.length == es.length &&
           (primKs (tparams.zip tps) qs (instParams (tparams.zip tps) qs)).isSome then
-        lowerFails (S.at (tparams.zip tps)) lc wx n (inlineCtx Γ ps es)
+        lowerFails (S.at (tparams.zip tps)) lc wx n [] (inlineCtx Γ ps es)
           (instParams (tparams.zip tps) qs) b
       else none
     | _, _ => lowerBool S lc bl n ρ Γ e
@@ -232,22 +232,22 @@ def lowerHoldsEx (S : LSig) (lc : List Param → Expr → Option Id) (M : List (
   match e with
   | .Forall qs b => do
     let xs ← bn e
-    let q ← ((lowerForall S lc n Γ qs b xs).or (lowerForallD S lc M n Γ qs b xs)).or (rf Γ qs b xs)
+    let q ← ((lowerForall S lc n ρ Γ qs b xs).or (lowerForallD S lc M n ρ Γ qs b xs)).or (rf Γ qs b xs)
     pure (.PropAssume q (.BooleanLiteral true))
   | .FunctionInvocation f tps es => match S.inl f, S.inlT f with
     | some (ps, .Forall qs b), some tparams =>
       if tysAtB S.tenv tps tps && ps.length == es.length then do
         let xs ← bn e
-        let q ← lowerForall (S.at (tparams.zip tps)) lc n (inlineCtx Γ ps es) qs b xs
+        let q ← lowerForall (S.at (tparams.zip tps)) lc n [] (inlineCtx Γ ps es) qs b xs
         pure (.PropAssume q (.BooleanLiteral true))
       else none
     | _, _ => lowerBool S lc bl n ρ Γ e
-  | .PropNot (.Forall qs b) => lowerFails S lc wx n Γ qs b
+  | .PropNot (.Forall qs b) => lowerFails S lc wx n ρ Γ qs b
   | .PropNot (.FunctionInvocation f tps es) => match S.inl f, S.inlT f with
     | some (ps, .Forall qs b), some tparams =>
       if tysAtB S.tenv tps tps && ps.length == es.length &&
           (primKs (tparams.zip tps) qs (instParams (tparams.zip tps) qs)).isSome then
-        lowerFails (S.at (tparams.zip tps)) lc wx n (inlineCtx Γ ps es)
+        lowerFails (S.at (tparams.zip tps)) lc wx n [] (inlineCtx Γ ps es)
           (instParams (tparams.zip tps) qs) b
       else none
     | _, _ => lowerBool S lc bl n ρ Γ e

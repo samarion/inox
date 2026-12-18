@@ -802,7 +802,7 @@ def lowersCheck (S : LSig) : Nat → List Expr → (Id → Option (Expr × LK)) 
       | _ => false
     | .Application (.Lambda ps b) es, e' =>
       (!S.isPartial || (ps.length == es.length && es.all (totalB 1000 Γ · .any))) &&
-      lowersCheck S n [] (betaCtx Γ (param_ids ps) es (.Lambda ps b)) b e' k
+      lowersCheck S n (lamBodyPath ρ ps b) (betaCtx Γ (param_ids ps) es (.Lambda ps b)) b e' k
     | .Application (.FunctionInvocation f _ []) es, e' =>
       match S.inl f with
       | some ([], .Lambda ps b) =>
@@ -888,7 +888,7 @@ def lowersCheck (S : LSig) : Nat → List Expr → (Id → Option (Expr × LK)) 
       Sub .any k && S.urefs.isEmpty &&
         match primKs S.tenv ps ps' with
         | some ks =>
-          lowersCheck S n [] (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b' (propK b)
+          lowersCheck S n (dropVars (param_ids ps) ρ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b' (propK b)
         | none => false
     | .PropAssume p a, .PropAssume p' a' =>
       lowersCheck S n ρ Γ p p' (propK p) && lowersCheck S n ρ Γ a a' k
@@ -1376,7 +1376,7 @@ inductive Lowers (S : LSig) : List Expr → (Id → Option (Expr × LK)) → Exp
   | forallQ {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param} {ks : List LK} {b b' : Expr}
       (hT : PrimPs S.tenv ps ps' ks)
       (hnr : S.urefs = [])
-      (hb : Lowers S [] (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b' (propK b)) :
+      (hb : Lowers S (dropVars (param_ids ps) ρ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b' (propK b)) :
       Lowers S ρ Γ (.Forall ps b) (.Forall ps' b') .any
   /-- An assumption of a proposition. -/
   | propAssume {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK}
@@ -1433,7 +1433,7 @@ inductive Lowers (S : LSig) : List Expr → (Id → Option (Expr × LK)) → Exp
   /-- The application of a lambda: its body, where its parameters are its arguments, variables
   or integers, and the variables that it captures are those of `Γ`. -/
   | beta {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr} {es : List Expr} {e' : Expr}
-      {k : LK} (hb : Lowers S [] (betaCtx Γ (param_ids ps) es (.Lambda ps b)) b e' k)
+      {k : LK} (hb : Lowers S (lamBodyPath ρ ps b) (betaCtx Γ (param_ids ps) es (.Lambda ps b)) b e' k)
       (ht : ArgsTotal S Γ es) (hl : S.isPartial = true → ps.length = es.length) :
       Lowers S ρ Γ (.Application (.Lambda ps b) es) e' k
   /-- The application of a call of a function of the input without parameters whose body is a

@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Encoded
+import Inox.ExprIds
 import Inox.FMono
 import Inox.Lowered.Mk
 
@@ -918,6 +919,13 @@ where these are bound to other values. -/
 def dropVars (xs : List Id) (ρ : List Expr) : List Expr :=
   ρ.filter fun c => xs.all fun x => !occurs_free x c
 
+/-- The conditions of the path `ρ` that hold in the body of the lambda of the parameters `ps` and
+the body `b` created under `ρ`: those whose variables are all variables that the lambda captures,
+which have the same values there. -/
+def lamBodyPath (ρ : List Expr) (ps : List Param) (b : Expr) : List Expr :=
+  ρ.filter fun c => (Inox.Rules.exprIds c).all fun x =>
+    !(param_ids ps).contains x && occurs_free x (.Lambda ps b)
+
 /-- The operands of an expression, other than those of the forms whose operands are under more
 conditions or other variables (`lamPathsOf`): lambdas, quantifiers, conditionals, assumptions,
 implications and lets. -/
@@ -952,14 +960,15 @@ def subExprs : Expr → List Expr
 its then branch and its negation for its else branch, the assumption of an assumption, and the
 premise of an implication for its conclusion, and the operands of a conjunction before each
 operand (their negations for a disjunction), as their evaluation stops early. A let keeps the conditions that do not read its
-variable, and the bodies of lambdas and quantifiers start from no condition. `n` bounds the
+variable, and so does a quantifier for its
+parameters; the body of a lambda keeps those on the variables that it captures (`lamBodyPath`). `n` bounds the
 depth. -/
 def lamPathsOf : Nat → List Expr → Expr → List (List Expr × List Param × Expr)
   | 0, _, _ => []
   | n + 1, ρ, e =>
     match e with
-    | .Lambda ps b => (ρ, ps, b) :: lamPathsOf n [] b
-    | .Forall _ b => lamPathsOf n [] b
+    | .Lambda ps b => (ρ, ps, b) :: lamPathsOf n (lamBodyPath ρ ps b) b
+    | .Forall ps b => lamPathsOf n (dropVars (param_ids ps) ρ) b
     | .IfExpr c a b => lamPathsOf n ρ c ++ lamPathsOf n (c :: ρ) a ++ lamPathsOf n (.Not c :: ρ) b
     | .Assume p a => lamPathsOf n ρ p ++ lamPathsOf n (p :: ρ) a
     | .Implies a b => lamPathsOf n ρ a ++ lamPathsOf n (a :: ρ) b

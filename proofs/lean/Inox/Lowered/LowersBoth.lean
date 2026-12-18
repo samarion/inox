@@ -686,12 +686,12 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
     (hAle : A.Le (asmC noGraph O Ps))
-    (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
+    (hA : ∀ {Θ : List (Id × Ty)} {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
       {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
-      S.urefs = [] → Lowers (S.at Θ) [] (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
+      S.urefs = [] → Lowers (S.at Θ) (dropVars (param_ids ps) ρ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
-        TyOk O Θ env ∧ LamTy S env → ∀ r, A env ps b = some r →
+        TyOk O Θ env ∧ LamTy S env → PathOk O Ps ρ env → ∀ r, A env ps b = some r →
           asmC G O P env' ps' b' = some r)
     (hAs : ∀ {Θ : List (Id × Ty)} {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {p p' : Expr},
       Lowers (S.at Θ) ρ Γ p p' (propK p) →
@@ -3661,7 +3661,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       | some c =>
         rw [hq] at hr
         cases hr
-        have := hA hT hnr hb Bf env env' hΓ hTy r hq
+        have := hA hT hnr hb Bf env env' hΓ hTy hρ r hq
         exact ⟨Bf, fun _ => by omega, fun f _ => by rw [ftruthA, this]⟩
   | @propNot _ Γ a a' _ iha =>
     refine ⟨?_, fun _ => ?_⟩
@@ -4226,7 +4226,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                 rw [lookup_append_not _ hbs hmem, Inox.Canon.lookup_sort_trim hfr]
                 exact h1
               · cases hp
-          obtain ⟨hk, v', rv, Ne2, Ue2, e2⟩ := ihb Bf _ env' hE hTy pathOk_nil (fuel - 1) (by omega) v hv
+          obtain ⟨hk, v', rv, Ne2, Ue2, e2⟩ := ihb Bf _ env' hE hTy (pathOk_lamBody hρ hbs) (fuel - 1) (by omega) v hv
           exact ⟨hk, v', rv, (max Bf Ne2), fun hu => by have := Ue2 hu; omega, fun f' hf' => e2 f'
               (by omega)⟩
         · cases hv

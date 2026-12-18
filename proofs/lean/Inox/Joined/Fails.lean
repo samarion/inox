@@ -65,7 +65,8 @@ theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
       O.has_type Ps (.Env [] vars) v U = true → Cd g v)
     {Γ : Id → Option (Expr × LK)} {env : Env} {qs : List Param} {b b' : Expr} {fuel : Int}
     (hty : env_types env = []) (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env')
-    (hlow : Lowers S [] (wctx Γ cg ω qs) b b' .prim)
+    {ρ : List Expr} (hlow : Lowers S (dropVars (param_ids qs) ρ) (wctx Γ cg ω qs) b b' .prim)
+    (hρ : PathOk O Ps ρ env)
     (he : ftruth noGraph O Ps fuel env (.Forall qs b) = .Ok false)
     (hw : ∀ p ∈ wits O Ps cg ω env (.Forall qs b), WitL S.ctors C env' p) :
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' b' = .Ok (.BoolV false) := by
@@ -78,6 +79,7 @@ theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
   obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hb
   obtain ⟨hh, v', rv, B', -, hm⟩ := lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 Nw.toNat hlow
     B _ env' hE' (.inl (by simpa [env_types] using hty)) Nw (Int.self_le_toNat Nw) _ hev
+    (pathOk_bindAll hρ hbs)
   obtain rfl := vt_prim_bool hh hvt
   rw [vr_bool rv] at hm
   exact ⟨max Nw B', fun f hf => hm f hf⟩
@@ -336,7 +338,7 @@ theorem falseSound_of {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
     (hty : env_types env = []) (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env')
     (hW : ∀ e ∈ X, ∀ p ∈ witsC O Ps cg ω env e, WitL S.ctors C env' p) :
     FalseSound S Γ (fun qs Γ => wctx Γ cg ω qs) O Ps env G P env' X :=
-  ⟨fun _ _ _ hx hlow _ he => fails_lowered hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 hCg hty hE hlow he
+  ⟨fun _ _ _ _ hx hlow hρ _ he => fails_lowered hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 hCg hty hE hlow hρ he
       fun p hp => hW _ hx p (by simpa [witsC] using hp),
     fun _ _ _ _ _ _ _ _ _ hx hf ht hθ hT hlow _ he => fails_call_lowered hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hPS hS0 hCg hf ht
       (hS0 ▸ hθ) hT hty hE hlow he (hW _ hx)⟩
