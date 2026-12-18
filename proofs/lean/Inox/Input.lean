@@ -906,13 +906,12 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
       (match x with
         | .ADT c2 [t2] [e', .IntegerLiteral n'] =>
           c2 == N.elem && sameTy t2 Te &&
-            (match m with | .IntegerLiteral n => n' == n && decide (0 < n) | _ => false) &&
+            (match m with
+              | .IntegerLiteral n => (n' == n && decide (0 < n)) || (n' == 0 && decide (n ≤ 0))
+              | _ => false) &&
             bagKindCheck S.elemKind (g Γ e) && encodesCheck N S Te g Γ e e' (g Γ e) false
-        | .ADT c2 [t2] [] => c2 == N.leaf && sameTy t2 Te &&
-            (match m with | .IntegerLiteral n => decide (n ≤ 0) | _ => false)
-        | .IfExpr (.GreaterThan m' (.IntegerLiteral z)) (.ADT c2 [t2] [e', m''])
-            (.ADT c3 [t3] []) =>
-          z == 0 && c2 == N.elem && sameTy t2 Te && c3 == N.leaf && sameTy t3 Te &&
+        | .ADT c2 [t2] [e', .IfExpr (.GreaterThan m' (.IntegerLiteral z)) m'' (.IntegerLiteral z')] =>
+          z == 0 && z' == 0 && c2 == N.elem && sameTy t2 Te &&
             bagKindCheck S.elemKind (g Γ e) && encodesCheck N S Te g Γ e e' (g Γ e) false &&
             encodesCheck N S Te g Γ m m' .int false && encodesCheck N S Te g Γ m m'' .int false
         | _ => false)
@@ -930,7 +929,7 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
   | Γ, .BagIntersection a b, .ADT c [t] [.IntegerLiteral op, a', b'], .bag, false =>
     c == N.node && sameTy t Te && op == 2 &&
       encodesCheck N S Te g Γ a a' .bag false && encodesCheck N S Te g Γ b b' .bag false
-  | Γ, .MultiplicityInBag e b, .FunctionInvocation f [t] [b', e'], .int, false =>
+  | Γ, .MultiplicityInBag e b, .FunctionInvocation f [t] [e', b'], .int, false =>
     f == N.get && sameTy t Te && bagKindCheck S.elemKind (g Γ e) &&
       encodesCheck N S Te g Γ e e' (g Γ e) false && encodesCheck N S Te g Γ b b' .bag false
   | _, .Tuple [], .Tuple [], .tuple [], _ => true
@@ -1236,20 +1235,14 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
       obtain ⟨⟨⟨⟨rfl, ht2⟩, hm⟩, hk⟩, he⟩ := hx
       cases sameTy_eq ht2
       split at hm
-      · simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hm
-        obtain ⟨rfl, hn⟩ := hm
-        exact .single _ _ hn (bagKindCheck_sound hk) (ihe _ he)
+      · simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hm
+        rcases hm with ⟨rfl, hn⟩ | ⟨rfl, hn⟩
+        · exact .single _ _ hn (bagKindCheck_sound hk) (ihe _ he)
+        · exact .singleZero _ _ hn (bagKindCheck_sound hk) (ihe _ he)
       · cases hm
     · simp only [Bool.and_eq_true, beq_iff_eq] at hx
-      obtain ⟨⟨rfl, ht2⟩, hm⟩ := hx
+      obtain ⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, ht2⟩, hk⟩, he⟩, hm⟩, hm2⟩ := hx
       cases sameTy_eq ht2
-      split at hm
-      · exact .singleZero _ _ (by simpa using hm)
-      · cases hm
-    · simp only [Bool.and_eq_true, beq_iff_eq] at hx
-      obtain ⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, ht2⟩, rfl⟩, ht3⟩, hk⟩, he⟩, hm⟩, hm2⟩ := hx
-      cases sameTy_eq ht2
-      cases sameTy_eq ht3
       exact .singleIf _ (bagKindCheck_sound hk) (ihe _ he) (ihm _ hm) (ihm _ hm2)
     · cases hx
   · next ihb ihe =>

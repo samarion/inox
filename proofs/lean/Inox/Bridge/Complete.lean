@@ -87,9 +87,9 @@ omit hO in
 theorem ansLe_good : AnsLe P qa (qaOf (asmC noGraph O P)) := by
   intro env p
   refine ⟨fun h => ?_, fun _ h2 => ?_⟩
-  · have hg : (asmC noGraph O P).as env p = some true := hG _ (by simp [Question.IsExt]) (by exact rfl) h
+  · have hg : (asmC noGraph O P).as (capture env p) p = some true := hG _ (by simp [Question.IsExt]) (by exact rfl) h
     simp [qaOf, hg]
-  · have hg : (asmC noGraph O P).as env p = some false := hG _ (by simp [Question.IsExt]) (by exact rfl) h2
+  · have hg : (asmC noGraph O P).as (capture env p) p = some false := hG _ (by simp [Question.IsExt]) (by exact rfl) h2
     simp [qaOf, hg]
 
 /-- What evaluates with such answers evaluates alike in the evaluator of the proofs. -/
@@ -610,7 +610,7 @@ theorem forall_holds_good_total {env : Env} {ps : List Param} {b : Expr}
   simp only [Oracle.rhsWith, decide_eq_true_eq] at h
   refine ⟨rfl, 0, (ftruth_forall _ _ _ _ _ _ _ _).2 ((asmC_true_iff hO).2 ?_)⟩
   rw [capture_params]
-  intro vs hvs
+  intro vs hvs _
   have hi := h vs 0 (.BoolV true)
   rw [hP vs hvs] at hi
   rw [capture_idem]

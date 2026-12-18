@@ -179,7 +179,7 @@ def witDefOk (R : InputRead) (L : Link) (W Γt : List (Id × Ty)) (Qt : List Exp
           | q => witDefParts q == some (d, a, b, ws) ||
             (witDefVars q).all fun z => !(d :: ws).contains z) &&
         totalIn R f ws.length && totalIn R g ws.length &&
-        lowersCheck (L.sig R) 1000 (witCtx (L.ctx R) ws) (witNe f g ws) (witNe a b ws) .prim &&
+        lowersCheck (L.sig R) 1000 [] (witCtx (L.ctx R) ws) (witNe f g ws) (witNe a b ws) .prim &&
         decide (fnResB R f = fnResB R g)
     | _, _ => false
   | none => false

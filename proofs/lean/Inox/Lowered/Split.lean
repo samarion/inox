@@ -64,7 +64,7 @@ over integers and Booleans (`lowerForall`), over datatypes (`lowerForallD`), or 
 def lowerQuant (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
     (rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr) (n : Nat)
     (Γ : Id → Option (Expr × LK)) (ps : List Param) (g : Expr) (xs : List Id) : Option Expr :=
-  ((lowerForall S lc n Γ ps g xs).or (lowerForallD S lc M n Γ ps g xs)).or (rf Γ ps g xs)
+  ((lowerForall S lc n [] Γ ps g xs).or (lowerForallD S lc M n [] Γ ps g xs)).or (rf Γ ps g xs)
 
 /-- The names of the parameters `ps` of a quantifier that its conjunct `g` doesn't read, of types
 that have values (`Drop.inhabTy`): those that Inox leaves out of the quantifier for the conjunct. -/
@@ -92,20 +92,22 @@ def lowerConj (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id 
     pure (.PropAssume r (.BooleanLiteral true))
   | _ =>
     match Inox.Steps.DropPart.dropNames g (param_ids ps) ps with
-    | some [] => if Inox.Simplified.boolShaped 1000 g || bl g then atK (lower S lc n Γ g) .any else none
+    | some [] => if Inox.Simplified.boolShaped 1000 g || bl g then atK (lower S lc n [] Γ g) .any else none
     | _ => none
 
 /-- The quantifiers `rf` lowers, and those that the query splits at their conjuncts: where `b` is a
 conjunction and the expression of the query for `∀ ps. b` (`hint`) a conjunction of at least two
 expressions, one for each conjunct of `b`, the conjunction of the guarded conjuncts (`splitConjs`),
-each lowered as `lowerConj` lowers it. -/
+each lowered as `lowerConj` lowers it. Only where the functions are total: under partial functions
+the quantifier skips the instances that get stuck, so a conjunct holds only under guards that get
+stuck where the conjuncts before it do, which the guards read off the query need not. -/
 def splitRf (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
     (rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
     (bl : Expr → Bool) (n : Nat) (hint : Expr → Option Expr) (mt : Expr → Expr → Bool)
     (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (xs : List Id) : Option Expr :=
   match hint (.Forall ps b), b with
   | some (.And qs), .And _ =>
-    if 2 ≤ qs.length then
+    if 2 ≤ qs.length && !S.isPartial then
       (splitConjs (lowerConj S lc M rf bl n Γ ps) mt [] none (topAnds 100 b) qs).map .And
     else rf Γ ps b xs
   | _, _ => rf Γ ps b xs
@@ -120,7 +122,7 @@ def callRc (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × 
     (bl : Expr → Bool) (n : Nat) (hint : Expr → Option Expr) (mt : Expr → Expr → Bool)
     (S : LSig) (Γ : Id → Option (Expr × LK)) (e : Expr) (ps : List Param) (b : Expr)
     (xs : List Id) : Option Expr :=
-  (lowerForallD S lc M n Γ ps b xs).or
+  (lowerForallD S lc M n [] Γ ps b xs).or
     (splitRf S lc M (fun Γ ps b xs => if S.tenv.isEmpty then rfm S Γ ps b xs else none) bl n
       (fun _ => hint e) mt Γ ps b xs)
 

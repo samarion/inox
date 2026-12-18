@@ -19,7 +19,7 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Lowered
 
 theorem boolHead_val {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
-    {b : Expr} {v : Value} (hb : boolHead b = true) (h : fevalA A G O P n env b = .Ok v) :
+    {b : Expr} {v : Value} (hb : boolHeadQ b = true) (h : fevalA A G O P n env b = .Ok v) :
     ∃ bb, v = .BoolV bb := by
   cases b with
   | Equals l r =>
@@ -51,7 +51,7 @@ theorem boolHead_val {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} 
       · cases h; exact ⟨_, rfl⟩
     · cases h
     · cases h
-  | _ => simp [boolHead] at hb
+  | _ => simp [boolHeadQ] at hb
 
 /-- The implication from the call of a symbol of the graph, of Boolean values, at a variable that
 has a value, to an expression that is `true`, is `true`. -/
@@ -76,25 +76,59 @@ theorem implies_guard_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m :
 the call of a symbol of the graph of Boolean values at the parameter. -/
 theorem forall_guard {G : Graph} {O : Oracle} {P : Program} (hO : O.Sound) {n : Int} {env : Env}
     {w sym : Id} {T : Ty} {b : Expr} {gs : List Value → Result Value}
-    (hbh : boolHead b = true) (hG : G sym = some gs) (hgs : ∀ v, ∃ bb, gs [v] = .Ok (.BoolV bb))
+    (hbh : boolHeadQ b = true) (hG : G sym = some gs) (hgs : ∀ v, ∃ bb, gs [v] = .Ok (.BoolV bb))
     (h : ftruth G O P n env (.Forall [.Param w T] b) = .Ok true) :
     ftruth G O P n env (.Forall [.Param w T] (.Implies (.FunctionInvocation sym [] [.Variable w]) b)) =
       .Ok true := by
   rw [Inox.FMono.ftruth_forall] at h ⊢
   rw [Inox.FLocal.asmC_true_iff hO] at h ⊢
-  intro vs hvs
-  obtain ⟨m0, hm0⟩ := h vs hvs
-  refine ⟨max m0 1, ?_⟩
-  have hm1 := (Inox.FMono.ftinstance_mono hO (Asm.Le.refl _) (le_max_left m0 1) env
-    [.Param w T] vs b).ok hm0
-  have hpos : 0 < max m0 1 := by omega
+  intro vs hvs hns
   cases env with
   | Env tys vars =>
+  by_cases hst : partialFns P = true ∧ (∃ bs, bind_all (param_ids [Param.Param w T]) vs = .Ok bs) ∧
+      ∃ m, finstanceA (asmC G O P) G O P m (.Env tys vars) [.Param w T] vs b = .Stuck
+  · -- the instance gets stuck: the guard is false there, as the guarded instance doesn't
+    obtain ⟨hp, ⟨bs, hbs⟩, ms, hms⟩ := hst
+    obtain ⟨v, rfl, rfl⟩ : ∃ v, vs = [v] ∧ bs = [.Binding w v] := by
+      simp only [param_ids, bind_all] at hbs
+      match vs, hbs with
+      | [v], hbs =>
+        cases hbs
+        exact ⟨v, rfl, rfl⟩
+      | [], hbs => simp at hbs
+      | _ :: _ :: _, hbs => simp at hbs
+    have hm1 := (Inox.FMono.finstance_mono hO (Asm.Le.refl _) (le_max_left ms 1) _
+      [.Param w T] [v] b).stuck hms
+    simp only [finstanceA, hbs] at hm1
+    obtain ⟨bb, hbb⟩ := hgs v
+    have hc : fevalA (asmC G O P) G O P (max ms 1) (Env.Env tys (append_env [.Binding w v] vars))
+        (.FunctionInvocation sym [] [.Variable w]) = .Ok (.BoolV bb) := by
+      have hw : lookup_var (env_vars (Env.Env tys (append_env [.Binding w v] vars))) w = .Ok v := by
+        simp [env_vars, append_env, lookup_var]
+      rw [fevalA]
+      simp only [feval_listA, fevalA, hw]
+      rw [fcallA]
+      simp only [show ¬ max ms 1 ≤ 0 by omega, dite_false, hG, hbb]
+    cases bb
+    · refine ⟨max ms 1, ?_⟩
+      simp only [ftinstanceA, hbs]
+      rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (by simp [Inox.FMono.propForm]), fevalA]
+      simp [feval_boolA, hc, Inox.FMono.leafT]
+    · exfalso
+      refine hns hp ⟨_, hbs⟩ ⟨max ms 1, ?_⟩
+      simp only [finstanceA, hbs]
+      rw [fevalA]
+      simp [feval_boolA, hc, hm1]
+  obtain ⟨m0, hm0⟩ := h vs hvs fun hp hb hm => hst ⟨hp, hb, hm⟩
+  refine ⟨max m0 1, ?_⟩
+  have hm1 := (Inox.FMono.ftinstance_mono hO (Asm.Le.refl _) (le_max_left m0 1) _
+    [.Param w T] vs b).ok hm0
+  have hpos : 0 < max m0 1 := by omega
   simp only [ftinstanceA] at hm1 ⊢
   split at hm1
   · next bs hbs =>
     have hpb : Inox.FMono.propForm b = false := by
-      cases b <;> simp_all [boolHead, Inox.FMono.propForm]
+      cases b <;> simp_all [boolHeadQ, Inox.FMono.propForm]
     rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hpb] at hm1
     rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (by simp [Inox.FMono.propForm])]
     cases hfe : fevalA (asmC G O P) G O P (max m0 1) (Env.Env tys (append_env bs vars)) b with

@@ -998,10 +998,10 @@ theorem eval_with_hasV (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     split at he
     · exact ihb env v hE he
     · cases he
-  | assumeAll _ _ _ _ ihb =>
+  | assumeAll _ _ _ _ _ ihb =>
     intro env v hE he
     exact ihb env v hE (eval_with_propAssume_inv he)
-  | assumeAlls _ _ _ _ _ _ ihb =>
+  | assumeAlls _ _ _ _ _ _ _ ihb =>
     intro env v hE he
     exact ihb env v hE (eval_with_propAssume_inv he)
   | @adt Γ c d i fs args hc hl _ ih =>

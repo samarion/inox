@@ -232,7 +232,7 @@ predicates and the variables agree. -/
 theorem predEq0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hpl : ProgPlain D P) (hPB : PredBodies G P D S)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, (sigOf e).prop = true → PredEq G P D S e)
-    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {qs : List Expr}
+    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) (hBd : EnvBd Γ env) {qs : List Expr}
     (hQ : ∀ q ∈ qs, PTy D S true Γ q ∧ ∃ n, ftruth G O P n env q = .Ok true)
     {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M)
     (hpc : ∀ m, PCallsOk G O P D S m M) (hV : VarsOk D Γ env M) {fresh : List Step}
@@ -254,7 +254,7 @@ theorem predEq0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   obtain ⟨hPc, hct⟩ := conj_holds hPq hn hc'
   have hlhs : __smtx_model_eval M lhs = .Boolean true := by
     rw [← htr]
-    exact pev hO hty hS hP.data hpl (fun m => call_ty' hO hty hS hP m) hPc n env true hEnv hct M
+    exact pev hO hty hS hP.data hpl (fun m => call_ty' hO hty hS hP m) hPc n env true hEnv hBd hct M
       hw hc (fun _ => hpc) hV
   obtain ⟨hsS, hb, hpe, hterm⟩ := hE e he hpr
   have hlhsOf : smtHead (lhsOf e) = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty := by
@@ -304,7 +304,7 @@ theorem predEq0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 theorem predEq_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hpl : ProgPlain D P) (hPB : PredBodies G P D S)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, (sigOf e).prop = true → PredEq G P D S e)
-    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {qs : List Expr}
+    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) (hBd : EnvBd Γ env) {qs : List Expr}
     (hQ : ∀ q ∈ qs, PTy D S true Γ q ∧ ∃ n, ftruth G O P n env q = .Ok true)
     {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M)
     (hpc : ∀ m, PCallsOk G O P D S m M) (hV : VarsOk D Γ env M) {fresh : List Step}
@@ -321,10 +321,10 @@ theorem predEq_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     · obtain ⟨b, hb⟩ := eval_eq_bool' (__smtx_model_eval M lhs) (__smtx_model_eval M rhs)
       rw [hbg, show __smtx_model_eval M (.eq lhs rhs) = _ from hb]
       cases b <;> rfl
-    · rw [predEq0_sound hO hty hS hP hpl hPB hE hEnv hQ hw hc hpc hV hfr (lits_sound _ true hbg)
+    · rw [predEq0_sound hO hty hS hP hpl hPB hE hEnv hBd hQ hw hc hpc hV hfr (lits_sound _ true hbg)
         h.2]
       exact eval_imp_true hty hw h.1
-  · exact predEq0_sound hO hty hS hP hpl hPB hE hEnv hQ hw hc hpc hV hfr (fun _ hp => by cases hp) h
+  · exact predEq0_sound hO hty hS hP hpl hPB hE hEnv hBd hQ hw hc hpc hV hfr (fun _ hp => by cases hp) h
   · cases h
 
 end Sound

@@ -32,11 +32,12 @@ body has `pShape e = true` and free variables among `{y}`. Accepts both `.Implie
 def nestPredOfExpr (x : Id) : Expr → Option (Nat × Id × Expr)
   | .Forall [.Param y .IntegerType] (.Implies (.ElementOfSet (.Variable y') (.Variable x')) e)
   | .Forall [.Param y .IntegerType] (.PropImplies (.ElementOfSet (.Variable y') (.Variable x')) e) =>
-    if y' == y && x' == x && x != y && pShape e && (pVars e).all (· == y) then
+    if y' == y && x' == x && x != y && pShape e && pBoolT e && (pVars e).all (· == y) then
       some (0, y, e)
     else
       none
-  | .Forall [.Param s (.SetType T)] (.Implies (.ElementOfSet (.Variable s') (.Variable x')) rest)
+  -- a conditional over a proposition gets stuck where it holds: under `PartialFunctions`, its
+  -- instances would be skipped, so only the propositional implication constrains the members
   | .Forall [.Param s (.SetType T)] (.PropImplies (.ElementOfSet (.Variable s') (.Variable x')) rest) =>
     if s' == s && x' == x && x != s then
       match nestPredOfExpr s rest with
@@ -476,7 +477,7 @@ theorem ftruthA_elemOfSet_int_true {O : Oracle} (hO : O.Sound) {A : Asm} {P : Pr
 
 theorem nestPredOfExpr_zero_inv {x y : Id} {q e : Expr}
     (hpred : nestPredOfExpr x q = some (0, y, e)) :
-    x ≠ y ∧ pShape e = true ∧ (pVars e).all (· == y) = true ∧
+    x ≠ y ∧ pShape e = true ∧ pBoolT e = true ∧ (pVars e).all (· == y) = true ∧
       (q = .Forall [.Param y .IntegerType] (((Expr.Variable y).ElementOfSet (Expr.Variable x)).Implies e) ∨
        q = .Forall [.Param y .IntegerType] (((Expr.Variable y).ElementOfSet (Expr.Variable x)).PropImplies e)) := by
   unfold nestPredOfExpr at hpred
@@ -484,21 +485,18 @@ theorem nestPredOfExpr_zero_inv {x y : Id} {q e : Expr}
   · split at hpred
     · next hc =>
       simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hc
-      rcases hc with ⟨⟨⟨⟨rfl, rfl⟩, hxy⟩, hps⟩, hpv⟩
+      rcases hc with ⟨⟨⟨⟨⟨rfl, rfl⟩, hxy⟩, hps⟩, hbt⟩, hpv⟩
       simp only [Option.some.injEq, Prod.mk.injEq] at hpred
       rcases hpred with ⟨_, rfl, rfl⟩
-      exact ⟨hxy, hps, hpv, .inl rfl⟩
+      exact ⟨hxy, hps, hbt, hpv, .inl rfl⟩
     · cases hpred
   · split at hpred
     · next hc =>
       simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hc
-      rcases hc with ⟨⟨⟨⟨rfl, rfl⟩, hxy⟩, hps⟩, hpv⟩
+      rcases hc with ⟨⟨⟨⟨⟨rfl, rfl⟩, hxy⟩, hps⟩, hbt⟩, hpv⟩
       simp only [Option.some.injEq, Prod.mk.injEq] at hpred
       rcases hpred with ⟨_, rfl, rfl⟩
-      exact ⟨hxy, hps, hpv, .inr rfl⟩
-    · cases hpred
-  · split at hpred
-    · split at hpred <;> [split at hpred <;> cases hpred; cases hpred]
+      exact ⟨hxy, hps, hbt, hpv, .inr rfl⟩
     · cases hpred
   · split at hpred
     · split at hpred <;> [split at hpred <;> cases hpred; cases hpred]
@@ -508,8 +506,7 @@ theorem nestPredOfExpr_zero_inv {x y : Id} {q e : Expr}
 theorem nestPredOfExpr_succ_inv {k : Nat} {x y : Id} {q e : Expr}
     (hpred : nestPredOfExpr x q = some (k + 1, y, e)) :
     ∃ s rest, x ≠ s ∧ nestPredOfExpr s rest = some (k, y, e) ∧
-      (q = .Forall [.Param s (setTyN k)] (((Expr.Variable s).ElementOfSet (Expr.Variable x)).Implies rest) ∨
-       q = .Forall [.Param s (setTyN k)] (((Expr.Variable s).ElementOfSet (Expr.Variable x)).PropImplies rest)) := by
+      q = .Forall [.Param s (setTyN k)] (((Expr.Variable s).ElementOfSet (Expr.Variable x)).PropImplies rest) := by
   unfold nestPredOfExpr at hpred
   split at hpred
   · split at hpred <;> cases hpred
@@ -530,29 +527,21 @@ theorem nestPredOfExpr_succ_inv {k : Nat} {x y : Id} {q e : Expr}
           have heq : Ty.SetType T = setTyN k' := by simpa using isSetN_eq hT
           simp only [Option.some.injEq, Prod.mk.injEq, Nat.succ.injEq] at hpred
           rcases hpred with ⟨rfl, rfl, rfl⟩
-          exact ⟨s', rest, hxs, hrest, .inl (by rw [heq])⟩
-        · cases hpred
-    · cases hpred
-  · next s0 T s' x' rest =>
-    split at hpred
-    · next hc =>
-      simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hc
-      rcases hc with ⟨⟨rfl, rfl⟩, hxs⟩
-      cases hrest : nestPredOfExpr s' rest with
-      | none => rw [hrest] at hpred; cases hpred
-      | some p =>
-        rcases p with ⟨k', y', e'⟩
-        rw [hrest] at hpred
-        dsimp only at hpred
-        split at hpred
-        · next hT =>
-          have heq : Ty.SetType T = setTyN k' := by simpa using isSetN_eq hT
-          simp only [Option.some.injEq, Prod.mk.injEq, Nat.succ.injEq] at hpred
-          rcases hpred with ⟨rfl, rfl, rfl⟩
-          exact ⟨s', rest, hxs, hrest, .inr (by rw [heq])⟩
+          exact ⟨s', rest, hxs, hrest, by rw [heq]⟩
         · cases hpred
     · cases hpred
   · cases hpred
+
+/-- An instance of a propositional body never gets stuck: it evaluates to itself. -/
+theorem finstA_prop_ns {A : Asm} {G : Graph} {O : Oracle} {P : Program} {env : Env}
+    {ps : List Param} {vs : List Value} {b : Expr} (hb : Inox.FMono.propForm b = true) :
+    partialFns P = true → (∃ bs, bind_all (param_ids ps) vs = .Ok bs) →
+      ¬ ∃ m, finstanceA A G O P m env ps vs b = .Stuck := by
+  rintro - ⟨bs, hbs⟩ ⟨m, hm⟩
+  obtain ⟨tys, vars⟩ := env
+  simp only [finstanceA, hbs] at hm
+  rw [Inox.FMono.feval_propForm hb] at hm
+  cases hm
 
 open Classical in
 theorem setForallN_members_depth {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
@@ -570,7 +559,7 @@ theorem setForallN_members_depth {O : Oracle} (hO : O.Sound) {PW : Program} (hTW
     refine ⟨A, ws, rfl, fun w hw => ?_⟩
     obtain ⟨i, rfl⟩ := hws w hw
     refine ⟨⟨i, rfl⟩, ?_⟩
-    obtain ⟨hxy, hps, hpv, rfl | rfl⟩ := nestPredOfExpr_zero_inv hpred
+    obtain ⟨hxy, hps, hbt, hpv, rfl | rfl⟩ := nestPredOfExpr_zero_inv hpred
     · -- `.Implies` case
       rw [ftruthA] at hft
       split at hft
@@ -585,6 +574,18 @@ theorem setForallN_members_depth {O : Oracle} (hO : O.Sound) {PW : Program} (hTW
                 [.IntV i] [.Param y .IntegerType] = true :=
               params_have_types_one hTW (has_type_int_any hTW P _ i)
             obtain ⟨m, hm⟩ := hall [.IntV i] (fun _ => hpht)
+              (fun _ _ ⟨m0, hm0⟩ => by
+                rw [Inox.FLocal.finstance_capture (Inox.FLocal.asmD_local _)] at hm0
+                simp only [finstanceA, param_ids, bind_all, append_env] at hm0
+                rw [fevalA, feval_boolA, fevalA_elemOfSet_int_true hO hxy hlook hws hw] at hm0
+                dsimp only at hm0
+                simp only [↓reduceDIte] at hm0
+                obtain ⟨c, hc⟩ := pBoolT_eval (A := asmD noGraph O P _) (G := noGraph) (O := O)
+                  (P := P) (fuel := m0) (env := .Env [] (.Binding y (.IntV i) :: bs)) (y := y) (i := i)
+                  (by simp [env_vars, lookup_var]) hbt
+                  (fun z hz => beq_iff_eq.mp (List.all_eq_true.mp hpv z hz))
+                rw [feval_boolA, hc] at hm0
+                cases hm0)
             rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
             simp only [ftinstanceA, param_ids, bind_all, append_env] at hm
             rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (by simp [Inox.FMono.propForm]), Inox.FMono.leafT.eq_def] at hm
@@ -653,6 +654,7 @@ theorem setForallN_members_depth {O : Oracle} (hO : O.Sound) {PW : Program} (hTW
                 [.IntV i] [.Param y .IntegerType] = true :=
               params_have_types_one hTW (has_type_int_any hTW P _ i)
             obtain ⟨m, hm⟩ := hall [.IntV i] (fun _ => hpht)
+              (finstA_prop_ns (by simp [Inox.FMono.propForm]))
             rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
             simp only [ftinstanceA, param_ids, bind_all, append_env] at hm
             rw [ftruthA] at hm
@@ -712,75 +714,43 @@ theorem setForallN_members_depth {O : Oracle} (hO : O.Sound) {PW : Program} (hTW
     refine ⟨A, ws, rfl, fun w hw => ?_⟩
     obtain ⟨s, rest, hxs, hrest, hq⟩ := nestPredOfExpr_succ_inv hpred
     obtain ⟨p', b', hrfl⟩ := nestPredOfExpr_isForall hrest
-    rcases hq with rfl | rfl
-    · -- `.Implies _ (.Forall ...)` yields `Result.Stuck` in `feval_boolA`, contradicting `hft`.
-      rw [ftruthA] at hft
-      split at hft
-      · next r hr =>
-        cases hft
-        cases d with
-        | zero => rw [asmD] at hr; cases hr
-        | node g =>
-          obtain ⟨hf, _⟩ | ⟨_, hall⟩ := Inox.FMono.asmD_node_inv hr
-          · cases hf
-          · have htype_cap : O.has_type P (capture (.Env [] bs) (.Forall [.Param s (setTyN k)] (.BooleanLiteral true)))
-                w (setTyN k) = true :=
-              has_type_setTyN_env hO hTW k (htype_w w hw)
-            have hpht : O.params_have_types P (capture (.Env [] bs) (.Forall [.Param s (setTyN k)] (.BooleanLiteral true)))
-                [w] [.Param s (setTyN k)] = true :=
-              params_have_types_one hTW htype_cap
-            obtain ⟨m, hm⟩ := hall [w] (fun _ => hpht)
-            rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
-            simp only [ftinstanceA, param_ids, bind_all, append_env] at hm
-            rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (by simp [Inox.FMono.propForm]), Inox.FMono.leafT.eq_def] at hm
-            cases hev : fevalA (asmD noGraph O P (g (capture (.Env [] bs) (.Forall [.Param s (setTyN k)]
-                  (((Expr.Variable s).ElementOfSet (Expr.Variable x)).Implies rest))) [.Param s (setTyN k)]
-                  (((Expr.Variable s).ElementOfSet (Expr.Variable x)).Implies rest) [w])) noGraph O P m
-                  (.Env [] (.Binding s w :: bs)) (((Expr.Variable s).ElementOfSet (Expr.Variable x)).Implies rest) with
-            | Stuck => rw [hev] at hm; cases hm
-            | OutOfFuel => rw [hev] at hm; cases hm
-            | Ok rv =>
-              rw [fevalA, feval_boolA, fevalA_elemOfSet_true hO hxs hlook hws (hws w hw) hw] at hev
-              dsimp only at hev
-              simp only [↓reduceDIte] at hev
-              rw [feval_boolA, hrfl, fevalA] at hev
-              cases hev
-      · cases hft
-    · -- `.PropImplies _ rest` recurses at depth `k`.
-      rw [ftruthA] at hft
-      split at hft
-      · next r hr =>
-        cases hft
-        cases d with
-        | zero => rw [asmD] at hr; cases hr
-        | node g =>
-          obtain ⟨hf, _⟩ | ⟨_, hall⟩ := Inox.FMono.asmD_node_inv hr
-          · cases hf
-          · have htype_cap : O.has_type P (capture (.Env [] bs) (.Forall [.Param s (setTyN k)] (.BooleanLiteral true)))
-                w (setTyN k) = true :=
-              has_type_setTyN_env hO hTW k (htype_w w hw)
-            have hpht : O.params_have_types P (capture (.Env [] bs) (.Forall [.Param s (setTyN k)] (.BooleanLiteral true)))
-                [w] [.Param s (setTyN k)] = true :=
-              params_have_types_one hTW htype_cap
-            obtain ⟨m, hm⟩ := hall [w] (fun _ => hpht)
-            rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
-            simp only [ftinstanceA, param_ids, bind_all, append_env] at hm
-            rw [ftruthA] at hm
-            cases hleft : ftruthA (asmD noGraph O P (g (capture (.Env [] bs) (.Forall [.Param s (setTyN k)]
-                (((Expr.Variable s).ElementOfSet (Expr.Variable x)).PropImplies rest))) [.Param s (setTyN k)]
-                (((Expr.Variable s).ElementOfSet (Expr.Variable x)).PropImplies rest) [w])) noGraph O P m
-                (.Env [] (.Binding s w :: bs)) ((Expr.Variable s).ElementOfSet (Expr.Variable x)) with
-            | Stuck => rw [hleft] at hm; cases hm
-            | OutOfFuel => rw [hleft] at hm; cases hm
-            | Ok lb =>
-              have hltrue : lb = true := ftruthA_elemOfSet_true hO hxs hlook hws (hws w hw) hw hleft
-              subst hltrue
-              rw [hleft] at hm
-              dsimp only at hm
-              simp only [↓reduceDIte] at hm
-              exact setForallN_members_depth hO hTW k hrest
-                (by simp [lookup_var]) (hws w hw) (htype_w w hw) hm
-      · cases hft
+    subst hq
+    -- `.PropImplies _ rest` recurses at depth `k`.
+    rw [ftruthA] at hft
+    split at hft
+    · next r hr =>
+      cases hft
+      cases d with
+      | zero => rw [asmD] at hr; cases hr
+      | node g =>
+        obtain ⟨hf, _⟩ | ⟨_, hall⟩ := Inox.FMono.asmD_node_inv hr
+        · cases hf
+        · have htype_cap : O.has_type P (capture (.Env [] bs) (.Forall [.Param s (setTyN k)] (.BooleanLiteral true)))
+              w (setTyN k) = true :=
+            has_type_setTyN_env hO hTW k (htype_w w hw)
+          have hpht : O.params_have_types P (capture (.Env [] bs) (.Forall [.Param s (setTyN k)] (.BooleanLiteral true)))
+              [w] [.Param s (setTyN k)] = true :=
+            params_have_types_one hTW htype_cap
+          obtain ⟨m, hm⟩ := hall [w] (fun _ => hpht)
+            (finstA_prop_ns (by simp [Inox.FMono.propForm]))
+          rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
+          simp only [ftinstanceA, param_ids, bind_all, append_env] at hm
+          rw [ftruthA] at hm
+          cases hleft : ftruthA (asmD noGraph O P (g (capture (.Env [] bs) (.Forall [.Param s (setTyN k)]
+              (((Expr.Variable s).ElementOfSet (Expr.Variable x)).PropImplies rest))) [.Param s (setTyN k)]
+              (((Expr.Variable s).ElementOfSet (Expr.Variable x)).PropImplies rest) [w])) noGraph O P m
+              (.Env [] (.Binding s w :: bs)) ((Expr.Variable s).ElementOfSet (Expr.Variable x)) with
+          | Stuck => rw [hleft] at hm; cases hm
+          | OutOfFuel => rw [hleft] at hm; cases hm
+          | Ok lb =>
+            have hltrue : lb = true := ftruthA_elemOfSet_true hO hxs hlook hws (hws w hw) hw hleft
+            subst hltrue
+            rw [hleft] at hm
+            dsimp only at hm
+            simp only [↓reduceDIte] at hm
+            exact setForallN_members_depth hO hTW k hrest
+              (by simp [lookup_var]) (hws w hw) (htype_w w hw) hm
+    · cases hft
 
 theorem setForallN_members {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {P : Program} {cs : List Constructor} {ss : List ADTSort}

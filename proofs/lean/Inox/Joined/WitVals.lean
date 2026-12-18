@@ -502,7 +502,7 @@ theorem witDefOk_spec {R : InputRead} {L : Link} {W Γt : List (Id × Ty)} {Qt :
       (∀ q ∈ Qt, (∀ z, (q = .Variable z ∨ q = .Not (.Variable z)) → z ∉ d :: ws) ∧
         (witDefParts q = some (d, a, b, ws) ∨ ∀ z ∈ witDefVars q, z ∉ d :: ws)) ∧
       totalIn R f ws.length = true ∧ totalIn R g ws.length = true ∧
-      lowersCheck (L.sig R) 1000 (witCtx (L.ctx R) ws) (witNe f g ws) (witNe a b ws) .prim =
+      lowersCheck (L.sig R) 1000 [] (witCtx (L.ctx R) ws) (witNe f g ws) (witNe a b ws) .prim =
         true ∧ fnResB R f = fnResB R g := by
   unfold witDefOk at h
   split at h
