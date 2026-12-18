@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Truth
 import Inox.Joined.ChainLower
+import Inox.Joined.ClassLower
 import Inox.Joined.Down
 import Inox.Joined.Fails
 import Inox.Joined.ForallData
@@ -732,6 +733,60 @@ theorem resOk_vk {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
         vk_of_vr (kindOfTy_plain U) (.prim hp)⟩
     · cases U <;> try (simp at hU; done)
       exact ⟨.any r, (lower_tyL hM hC hr hf (lowerT_low _ _ _ _ _ _)).1⟩
+
+mutual
+/-- Values of the types that data maps lower hold no collections outside closures. -/
+theorem noColl_fieldTy {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
+    {ss : List ADTSort} {K : Id → Option Id} (hM : dataMapOk cs ss K D M = true) :
+    ∀ {T : Ty} {v : Value} {T' : Ty}, OfTy cs ss T v → fieldTyOk M T T' = true → NoColl v
+  | _, _, _, .int _, _ | _, _, _, .bool _, _ | _, _, _, .real _, _ => by simp [NoColl]
+  | _, _, T', .bv _, h | _, _, T', .char _, h | _, _, T', .unit, h | _, _, T', .fp _, h
+  | _, _, T', .rm _, h | _, _, T', .str _, h | _, _, T', .tparam _ _, h | _, _, T', .fn, h
+  | _, _, T', .set _, h | _, _, T', .map _ _ _, h => by cases T' <;> simp [fieldTyOk] at h
+  | _, _, T', .refine hv, h => noColl_fieldTy hM hv (by rw [fieldTyOk] at h; exact h)
+  | _, _, T', @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs _ hvs vtps he, h => by
+    obtain ⟨s', rfl, hm⟩ := fieldTyOk_adt h
+    have hd := List.all_eq_true.mp hM _ hm
+    simp only [hs] at hd
+    have hk := List.all_eq_true.mp hd _ (lookup_ctor_mem hc).1
+    simp only [bne_self_eq_false, Bool.false_or] at hk
+    split at hk
+    · split at hk
+      · simp only [Bool.and_eq_true] at hk
+        simp only [NoColl]
+        exact noColls_fieldsMatch hM hvs hk.2
+      · cases hk
+    · cases hk
+/-- `noColl_fieldTy` of each field. -/
+theorem noColls_fieldsMatch {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
+    {ss : List ADTSort} {K : Id → Option Id} (hM : dataMapOk cs ss K D M = true) :
+    ∀ {fs : List Param} {vs : List Value} {fs' : List (Id × Ty)}, OfTys cs ss fs vs →
+      fieldsMatch M fs fs' = true → NoColls vs
+  | _, _, _, .nil, _ => by simp [NoColls]
+  | _, _, [], .cons _ _, h => by simp [fieldsMatch] at h
+  | _, _, (_, _) :: _, @OfTys.cons _ _ _ T _ _ _ hv hr, h => by
+    simp only [fieldsMatch, Bool.and_eq_true, Bool.or_eq_true] at h
+    refine ⟨?_, noColls_fieldsMatch hM hr h.2⟩
+    rcases h.1 with h1 | ⟨h1, -⟩
+    · exact noColl_fieldTy hM hv h1
+    · cases T <;> simp [isArrow] at h1
+      all_goals cases hv <;> simp [NoColl]
+end
+
+/-- Results of the types that `resOk` accepts hold no collections outside closures. -/
+theorem noColl_resOk {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
+    {ss : List ADTSort} {K : Id → Option Id} {τ : List (Id × Id)} {U T' : Ty}
+    (hM : dataMapOk cs ss K D M = true) (h : resOk D M τ U T' = true) {r : Value}
+    (hr : OfTy cs ss U r) : NoColl r := by
+  unfold resOk at h
+  split at h
+  · next c hw =>
+    cases U <;> simp [wrapTy] at hw
+    cases hr; simp [NoColl]
+  · simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with h | ⟨hU, hf⟩
+    · rcases h.2 with hU | hU <;> cases U <;> simp at hU <;> cases hr <;> simp [NoColl]
+    · exact noColl_fieldTy hM hr hf
 
 theorem paramKind_nt {τ : List (Id × Id)} {fg cg : List (Ty × Id)} {T : Ty}
     (h : ∀ Us, T ≠ .TupleType Us) (hf : ∀ As B, T ≠ .FunctionType As B) :
@@ -2626,6 +2681,41 @@ theorem appGraph_ty {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD 
     rw [hv] at hv'
     cases hv'
     rfl
+
+/-- `appFun_app_class` for results without collections outside closures: with codes at erased
+types that give the function values of one class one code, results of one class are lowered
+alike (`lowerIn_csame`), function values in their fields included. -/
+theorem appFun_app_classN {O : Oracle} (hO : O.Sound) {R : InputRead} {K : Id → Option Id}
+    {c : Ty → Value → Int} (hcd : cd = fun T => c (erase T)) (hC : ClassCodes O R.program cd)
+    (hF : ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
+      CStep O R.program (.FunctionType Ts U) a b →
+        c (.FunctionType Ts U) a = c (.FunctionType Ts U) b)
+    {τ : List (Id × Id)} {fg cg : List (Ty × Id)} {Ts : List Ty} {U : Ty} {j : Int} {w : Value}
+    {B : Value → Prop} {xs xs' : List Value} {n : Int} {r : Value} (hw : codesT cd j = some B)
+    (hbw : B w) (hjT : ∃ T0, erase T0 = erase (.FunctionType Ts U) ∧ cd T0 w = j)
+    (hwS : TR O R.program (erase (.FunctionType Ts U)) w w)
+    (hargs : ∀ xs0, VKs K (codesT cd) (Ts.map (paramKind τ fg cg)) xs0 xs' →
+      List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs0 Ts →
+      RelTs (CSame O R.program) (erase_all Ts) xs0 xs)
+    (hvr : VKs K (codesT cd) (Ts.map (paramKind τ fg cg)) xs xs')
+    (hxs : List.Forall₂ (ArgOf O R) xs Ts)
+    (ha : apply O R.program true n w xs = .Ok r) (hr : OfTy R.ctors R.sorts U r)
+    (hN : NoColl r) :
+    appFun cd O R K (codesT cd) τ fg cg Ts U (.IntV j :: xs') =
+      .Ok (lowerIn R.ctors R.sorts cd K τ U r) :=
+  appFun_appL hw hbw (fun w0 xs0 n0 r0 hb0 hvr0 hxs0 hm => by
+    obtain ⟨T1, h1⟩ := codes_some hw hb0
+    obtain ⟨T0, hT0, h0⟩ := hjT
+    obtain ⟨he, hc⟩ := hC (h1.trans h0.symm)
+    have hfs : CSame O R.program (erase (.FunctionType Ts U)) w0 w := by
+      rcases hc with rfl | h
+      · exact .step ⟨hwS, hwS, hwS, hwS⟩
+      · rwa [he, hT0] at h
+    simp only [erase] at hfs
+    obtain ⟨m, b, hb, hab⟩ := csame_apply hO hfs (hargs xs0 hvr0 hxs0) hm
+    have := Inox.Bridge.apply_ok_unique hO hb ha
+    subst this hcd
+    exact lowerIn_csame (P := R.program) hF hab hN) hvr hxs ha hr
 
 theorem eq_of_nodup_map {α β : Type} {f : α → β} : ∀ {l : List α}, (l.map f).Nodup →
     ∀ {a b : α}, a ∈ l → b ∈ l → f a = f b → a = b
