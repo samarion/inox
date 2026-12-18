@@ -2657,6 +2657,59 @@ theorem appFun_app_class {O : Oracle} (hO : O.Sound) {R : InputRead} {K : Id →
     subst this
     exact ((csame_cloFree_eq hab).2 ((csame_cloFree_eq hab).1.mpr hcf))) hvr hxs ha hr
 
+/-- An admissible value is related to itself at its erased type. -/
+theorem tr_self_of_admissible {O : Oracle} {P : Program} {t : Ty} {v : Value}
+    (h : admissible O P t v = true) : TR O P (erase t) v v := by
+  obtain ⟨_, _, hv⟩ := tcv_of_admissible h
+  exact tcv_tr hv
+
+/-- A function value of the input is related to itself at its erased type. -/
+theorem tr_self_of_funPlain {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
+    (h : FunPlain O R T v) : TR O R.program (erase T) v v :=
+  tr_self_of_admissible h.1
+
+/-- Arguments of the types `Ts`, at the link codes, and other values of those types related by
+their kinds to the same lowered values with the default codes, are of one class at the erased
+types, where each argument is related to itself: function values of a type with a dispatcher whose
+type has the same erasure are of one class by their codes (`csame_of_vk`), and closure-free values
+are the same. -/
+theorem csames_of_vks {K : Id → Option Id} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
+    {cd : Ty → Value → Int} {R : InputRead} {L : Link} {O : Oracle}
+    (hC : ClassCodes O R.program cd) {τ : List (Id × Id)} {fg cg : List (Ty × Id)} :
+    ∀ {Ts : List Ty} {xs xs0 xs' : List Value},
+      List.Forall₂ (fun v T => OfTy R.ctors R.sorts T v) xs Ts →
+      List.Forall₂ (fun v T => OfTy R.ctors R.sorts T v) xs0 Ts →
+      (∀ T ∈ Ts, (∃ As B h, T = .FunctionType As B ∧
+          (paramKind τ fg cg T = .code h ∨ ∃ n, paramKind τ fg cg T = .fn h n) ∧
+          erase (L.dTy R h) = erase T) ∨
+        ∀ x, OfTy R.ctors R.sorts T x → CloFree x) →
+      List.Forall₂ (fun v T => TR O R.program (erase T) v v) xs Ts →
+      VKs K (codesT cd) (Ts.map (paramKind τ fg cg)) xs xs' (linkCT cd R L) →
+      VKs K (codesT cd) (Ts.map (paramKind τ fg cg)) xs0 xs' →
+      RelTs (CSame O R.program) (erase_all Ts) xs0 xs
+  | _, _, _, _, .nil, .nil, _, _, _, _ => trivial
+  | T :: Ts, x :: xs, x0 :: xs0, xs', .cons h hr, .cons h0 hr0, hT, .cons hs hsr, h1, h2 => by
+    cases xs' with
+    | nil => simp [VKs] at h1
+    | cons v' xs' =>
+      simp only [List.map_cons, VKs] at h1 h2
+      simp only [erase_all, RelTs]
+      refine ⟨?_, csames_of_vks hK hC hr hr0 (fun U hU => hT U (List.mem_cons_of_mem _ hU)) hsr
+        h1.2 h2.2⟩
+      rcases hT T List.mem_cons_self with ⟨As, B, g, rfl, hk, hdT⟩ | hcf
+      · cases h with
+        | @fn _ _ ps b e =>
+        cases h0 with
+        | @fn _ _ ps' b' e' =>
+        have := csame_of_vk hC hk h1.1 h2.1 ⟨_, _, _, rfl⟩ ⟨_, _, _, rfl⟩ (by rw [hdT]; exact hs)
+        rw [hdT] at this
+        exact .symm this
+      · have := vks_unique_tys hK (Ts := [T]) (vs := [x]) (us := [x0]) (vs' := [v'])
+          (.cons h .nil) (.cons h0 .nil) (fun y hy => by simp at hy; subst hy; exact hcf _ h)
+          (by simpa [VKs] using vk_all h1.1) (by simpa [VKs] using h2.1)
+        cases this
+        exact .step ⟨hs, hs, hs, hs⟩
+
 theorem appGraph_ty {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D)
     {C : Codes} {s : Sig} {Ts Ts' : List Ty} {U : Ty} {SD : List Id}
     (hT : L.appTy R s.name = some (.FunctionType Ts U)) (hSD : SD.all (plainData D SD) = true)
