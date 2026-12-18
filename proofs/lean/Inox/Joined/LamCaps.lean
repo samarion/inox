@@ -23,8 +23,8 @@ theorem ctx_type_map_mem {f : Ty → Ty} {x : Id} {T : Ty} : ∀ {cs : List (Id 
     simp only [List.map_cons, ctx_type]
     rcases List.mem_cons.mp h with h | h
     · cases h; simp
-    · have hxy : x ≠ y := fun e => hnd.1 (by subst e; exact List.mem_map.mpr ⟨_, h, rfl⟩)
-      simp only [hxy, if_false]
+    · have hxy : x ≠ y := fun e => hnd.1 (by rw [← e]; exact List.mem_map.mpr ⟨(x, T), h, rfl⟩)
+      simp only [hxy, ite_false]
       exact ctx_type_map_mem hnd.2 h
 
 /-- An integer checks at the integers, without instances. -/
@@ -33,6 +33,28 @@ theorem int_checks {O : Oracle} {P : Program} (i : Int) :
       value_checks O P gt (erase .IntegerType) (.IntV i) = true :=
   ⟨[], by simp [instances_ok], fun _ _ _ _ h => by simp at h, by
     simp [erase, value_checks, base_value]⟩
+
+/-- Consistent instances are of functions of the program. -/
+theorem funsOk_of_ok {P : Program} {gt : List Instance} (h : instances_ok P gt gt = true) :
+    FunsOk P gt := by
+  intro g tps ts u hi
+  have hc := instances_ok_mem h _ hi
+  cases P with
+  | Program fs cs ss is eqs x =>
+  simp only [instances_ok, Bool.and_true] at hc
+  simp only [instFuns]
+  split at hc
+  · exact ⟨_, ‹lookup_fun fs g = _›⟩
+  · cases hc
+
+/-- An admissible value checks under consistent instances of functions of the program. -/
+theorem checks_of_admissible {O : Oracle} {P : Program} {T : Ty} {v : Value}
+    (h : admissible O P T v = true) :
+    ∃ gt, instances_ok P gt gt = true ∧ FunsOk P gt ∧ value_checks O P gt (erase T) v = true := by
+  unfold admissible at h
+  simp only [decide_eq_true_eq, Bool.and_eq_true] at h
+  obtain ⟨gt, h1, h2⟩ := h
+  exact ⟨gt, h1, funsOk_of_ok h1, h2⟩
 
 variable [Inox.Bridge.FunTyping]
 
@@ -88,9 +110,10 @@ theorem admissible_lam_caps {O : Oracle} (hO : O.Sound) {P : Program} {ps : List
       simp only [erase, value_checks] at hc ⊢
       split at hc
       · rename_i ft hft
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-        rw [hft, ← value_type_closure_erased hft, hc.1]
-        simp only [erase, erase_all_erase_all, erase_erase]
+        rw [Bool.and_eq_true] at hc
+        have he := @of_decide_eq_true _ (Classical.propDecidable _) hc.1
+        rw [hft, ← value_type_closure_erased hft, he]
+        simp only [erase_all_erase_all, erase_erase]
       · cases hc
   refine ⟨v, erase p.2, hl, hvt, ctx_type_map_mem hnd hp, ?_⟩
   simp only [Inox.QEquiv.capOk, hvt, erase_erase, hc]

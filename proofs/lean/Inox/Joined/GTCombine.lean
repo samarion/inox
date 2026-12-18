@@ -120,7 +120,7 @@ theorem instances_ok_mono {P : Program} {gt gt' : List Instance}
     refine ⟨?_, instances_ok_mono hA rest h.2⟩
     have h1 := h.1
     rcases hl : lookup_fun fs g with ⟨⟨nm, tparams, ids, pts, r, body⟩⟩ | _ | _ <;>
-      simp only [hl, Bool.and_eq_true] at h1 ⊢
+      simp only [hl, Bool.and_eq_true, Bool.false_eq_true] at h1 ⊢
     refine ⟨h1.1, ?_⟩
     have h12 := h1.2
     cases ht : type_of (.Program fs cs ss is eqs x) gt (zip_params tparams tps) (zip_params ids ts)

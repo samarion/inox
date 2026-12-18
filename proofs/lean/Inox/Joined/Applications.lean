@@ -25,6 +25,7 @@ import Inox.Joined.PiDepSound
 import Inox.Joined.WitFns
 import Inox.Joined.TupleSel
 import Inox.Joined.TypeOfBridge
+import Inox.Joined.LamCaps
 
 namespace Inox.Joined
 
@@ -8737,9 +8738,33 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         refine ⟨.code ⟨_, hT, funPlain_lam hO (by
               rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe)
             (Γ := L.laCtx R as) hT0 hIB hIBF hTs
-            -- TODO(admissible captures): the captured function values are admissible each under
-            -- their own instances; combining them needs instances fixed by declared types.
-            sorry⟩,
+            (by
+              have hnd' : ((L.laCtx R as).map Prod.fst).Nodup := by
+                simpa [Link.laCtx, List.map_map, Function.comp_def] using hnd
+              refine admissible_lam_caps hO hpi (Inox.Lowered.tysEqB_eq hpe) hnd'
+                (fun x hxp hxb => ?_) (fun p hp => ?_) (by simpa [hla] using lamTyped_eq htyp)
+              · have := Inox.Scoped.free_of_inScope hsc hxb
+                simp only [List.mem_append] at this
+                simpa [Link.laCtx, List.map_map, Function.comp_def] using this.resolve_left hxp
+              · obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
+                obtain ⟨v, u, hu, hl⟩ := forall₂_mem hws q hq
+                simp only [env_vars] at hu
+                refine ⟨u, hu, ?_⟩
+                rcases hl with ⟨hn, ⟨i, rfl⟩, -⟩ | ⟨g, hs, hcd, -⟩
+                · have hn' : L.ψ.lookup q.1 = none := hn
+                  exact .inl ⟨by simp [Link.laTy, hn'], i, rfl⟩
+                · rcases hwit q hq with ⟨hn', -⟩ | ⟨g', Ts', U', hg', hA, -, -, -, hlt, -⟩
+                  · exact absurd (show L.ψ.lookup q.1 = some g from hs) (by rw [hn']; simp)
+                  · have hgg : g = g' :=
+                      Option.some.inj ((show L.ψ.lookup q.1 = some g from hs).symm.trans hg')
+                    subst hgg
+                    obtain ⟨T, hAT, hfp⟩ := hcd
+                    rw [hA] at hAT
+                    cases hAT
+                    refine .inr ⟨⟨Ts', U', by simp [hlt]⟩, ?_, by
+                      simpa [hlt] using checks_of_admissible hfp.1⟩
+                    obtain ⟨-, ⟨qs, bq, e, rfl, -⟩, -⟩ := hfp
+                    exact ⟨qs, bq, e, rfl⟩)⟩,
           cd (L.dTy R h0) (.ClosureV ps0 b0 (.Env [] (capEnv ps0 b0 (as.map Prod.fst)
             (decArgs cd (L.laFlags as) ws)))), _, ((codesAt_ct (linkCT_ct rfl _) _).trans (codesT_eq cd (L.dTy R h0) _)), ⟨L.dTy R h0, ?_⟩, _, hgr, rfl⟩
         show cd (L.dTy R h0) _ = cd (L.dTy R h0) _
