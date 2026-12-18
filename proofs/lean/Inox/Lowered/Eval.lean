@@ -3157,11 +3157,98 @@ theorem lamTy_types {S : LSig} {env env' : Env} (h : LamTy S env)
     (he : env_types env' = env_types env) : LamTy S env' := by
   rw [LamTy, he]; exact h
 
+/-- The conditions of the path `ρ` hold in the environment `env`: each evaluates to `true` in the
+program `Ps`, with some fuel. The lowering of a lambda checks its path (`LSig.lamOk`), which is what
+the termination of the lambda may rely on. -/
+def PathOk (O : Oracle) (Ps : Program) (ρ : List Expr) (env : Env) : Prop :=
+  ∀ c ∈ ρ, ∃ fuel, feval noGraph O Ps fuel env c = .Ok (.BoolV true)
+
+theorem pathOk_nil {O : Oracle} {Ps : Program} {env : Env} : PathOk O Ps [] env :=
+  fun _ h => by cases h
+
+theorem pathOk_cons {O : Oracle} {Ps : Program} {ρ : List Expr} {env : Env} {c : Expr}
+    (hc : ∃ fuel, feval noGraph O Ps fuel env c = .Ok (.BoolV true)) (h : PathOk O Ps ρ env) :
+    PathOk O Ps (c :: ρ) env := fun d hd => by
+  rcases List.mem_cons.mp hd with rfl | hd
+  · exact hc
+  · exact h d hd
+
+theorem pathOk_sub {O : Oracle} {Ps : Program} {ρ ρ' : List Expr} {env : Env}
+    (h : PathOk O Ps ρ' env) (hs : ρ ⊆ ρ') : PathOk O Ps ρ env := fun c hc => h c (hs hc)
+
+/-- The environment `env` of a closure of the lambda `λ ps. b` is captured from one, `env0`, where
+holds a path on which the signature accepts the lambda (`LSig.lamOk`). -/
+def LamPath (O : Oracle) (Ps : Program) (S : LSig) (ps : List Param) (b : Expr) (env : Env) : Prop :=
+  ∃ ρ env0, S.lamOk ρ ps b = true ∧ PathOk O Ps ρ env0 ∧ capture env0 (.Lambda ps b) = env
+
+/-- The conditions of a path that do not mention a variable hold where it is bound. -/
+theorem pathOk_bind {O : Oracle} {Ps : Program} {ρ : List Expr} {env : Env} {x : Id} {v : Value}
+    (h : PathOk O Ps ρ env) : PathOk O Ps (dropVars [x] ρ) (env_bind env x v) := by
+  intro c hc
+  simp only [dropVars, List.mem_filter, List.all_cons, List.all_nil, Bool.and_true,
+    Bool.not_eq_true'] at hc
+  obtain ⟨fuel, hf⟩ := h c hc.1
+  refine ⟨fuel, ?_⟩
+  cases env with
+  | Env tys vs =>
+    simp only [env_bind]
+    rw [Inox.FLocal.feval_local (e := c) (v2 := vs) (fun z hz => by
+      have hzx : z ≠ x := fun e => by subst e; rw [hc.2] at hz; cases hz
+      simp [lookup_var, hzx])]
+    exact hf
+
+theorem lookup_var_append_skip {z : Id} {vars : List Binding} : ∀ {xs : List Id} {vs : List Value}
+    {bs : List Binding}, bind_all xs vs = .Ok bs → z ∉ xs →
+    lookup_var (append_env bs vars) z = lookup_var vars z
+  | [], [], bs, h, _ => by simp [bind_all] at h; subst h; rfl
+  | [], _ :: _, _, h, _ => by simp [bind_all] at h
+  | _ :: _, [], _, h, _ => by simp [bind_all] at h
+  | x :: xs, v :: vs, bs, h, hz => by
+    simp only [bind_all] at h
+    split at h
+    · next bs' hb =>
+      cases h
+      have hzx : z ≠ x := fun e => hz (e ▸ List.mem_cons_self ..)
+      simp only [append_env, lookup_var, hzx, dite_false]
+      exact lookup_var_append_skip hb (fun hm => hz (List.mem_cons_of_mem _ hm))
+    · cases h
+    · cases h
+
+/-- The conditions of a path that do not mention the parameters of a quantifier hold where they
+are bound. -/
+theorem pathOk_bindAll {O : Oracle} {Ps : Program} {ρ : List Expr} {tys : List TypeBinding}
+    {vars : List Binding} {xs : List Id} {vs : List Value} {bs : List Binding}
+    (h : PathOk O Ps ρ (.Env tys vars)) (hb : bind_all xs vs = .Ok bs) :
+    PathOk O Ps (dropVars xs ρ) (.Env tys (append_env bs vars)) := by
+  intro c hc
+  simp only [dropVars, List.mem_filter, List.all_eq_true, Bool.not_eq_true'] at hc
+  obtain ⟨fuel, hf⟩ := h c hc.1
+  refine ⟨fuel, ?_⟩
+  rw [Inox.FLocal.feval_local (e := c) (v2 := vars) (fun z hz => by
+    have hzx : z ∉ xs := fun hm => by rw [hc.2 z hm] at hz; cases hz
+    rw [lookup_var_append_skip hb hzx])]
+  exact hf
+
+/-- The conditions of a path on the variables that a lambda captures hold in its body. -/
+theorem pathOk_lamBody {O : Oracle} {Ps : Program} {ρ : List Expr} {tys : List TypeBinding}
+    {vars : List Binding} {ps : List Param} {b : Expr} {vs : List Value} {bs : List Binding}
+    (h : PathOk O Ps ρ (.Env tys vars)) (hb : bind_all (param_ids ps) vs = .Ok bs) :
+    PathOk O Ps (lamBodyPath ρ ps b)
+      (.Env tys (append_env bs (sort_bindings (trim_vars (.Lambda ps b) [] vars)))) := by
+  intro c hc
+  simp only [lamBodyPath, List.mem_filter, List.all_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hc
+  obtain ⟨fuel, hf⟩ := h c hc.1
+  refine ⟨fuel, ?_⟩
+  rw [Inox.FLocal.feval_local (e := c) (v2 := vars) (fun z hz => by
+    have hz' := hc.2 z (Inox.Rules.occurs_free_mem_exprIds z c hz)
+    rw [lookup_var_append_skip hb (by simpa using hz'.1), Inox.Canon.lookup_sort_trim hz'.2])]
+  exact hf
+
 /-- The lowering of `S.base` is sound: what it lowers an expression to has the value of the
 expression, with enough fuel. -/
 def BaseSound (G : Graph) (O : Oracle) (Ps P : Program) (C : Codes)
     (Cd : Id → Value → Prop) (S : LSig) (CT : DCodes := DCodes.all) : Prop :=
-  ∀ n Γ e e' k, lowersCheck S.base n Γ e e' k = true → ∀ B env env',
+  ∀ n Γ e e' k, lowersCheck S.base n [] Γ e e' k = true → ∀ B env env',
     EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT → LamTy S env → ∀ fuel v,
       feval noGraph O Ps fuel env e = .Ok v → Has S.kinds Cd k v ∧ ∃ v', VK S.ctors C k v v' CT ∧
         ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' e' = .Ok v'

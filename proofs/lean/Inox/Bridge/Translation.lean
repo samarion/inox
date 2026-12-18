@@ -267,6 +267,99 @@ structure QBinder (D : List Data) (S : List Sig) (x : Id) (T : Ty) : Prop where
   fresh : ∀ s ∈ S, x ≠ s.name
   unreserved : Unreserved (nm x)
 
+/-- The type of the values of a type of maps. -/
+def _root_.Inox.Semantics.Ty.valTy : Ty → Ty
+  | .MapType _ B => B
+  | _ => .UnitType
+
+/-- The type of the results of the functions of a type of functions. -/
+def _root_.Inox.Semantics.Ty.res : Ty → Ty
+  | .FunctionType _ B => B
+  | _ => .UnitType
+
+/-- The type of the component of index `i`, from one, of a type of tuples. -/
+def _root_.Inox.Semantics.Ty.comp : Ty → Int → Ty
+  | .TupleType Ts, i => (Ts[(i - 1).toNat]?).getD .UnitType
+  | _, _ => .UnitType
+
+mutual
+/-- The type of the expression `e` of the fragment: the type of a tuple chooses the datatype of
+its term, and that of a component the operators of the terms over it. -/
+def tyE (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Ty
+  | .Variable x => (Γ.lookup x).getD .UnitType
+  | .IntegerLiteral _ | .BVToInt _ | .StringLength _ => .IntegerType
+  | .IntToBV w s _ => .BVType s w
+  | .StringLiteral _ | .StringConcat _ _ | .SubString _ _ _ => .StringType
+  | .BooleanLiteral _ | .And _ | .Or _ | .Not _ | .Implies _ _ | .Equals _ _ | .LessThan _ _
+  | .GreaterThan _ _ | .LessEquals _ _ | .GreaterEquals _ _ | .IsConstructor _ _
+  | .ElementOfSet _ _ | .SubsetOf _ _ | .Forall _ _ => .BooleanType
+  | .BVLiteral s w _ => .BVType s w
+  | .FractionLiteral _ _ => .RealType
+  | .IfExpr _ a _ => tyE D S Γ a
+  | .Plus a _ | .Minus a _ | .Times a _ | .Division a _ | .Remainder a _ | .Modulo a _
+  | .UMinus a | .BVNot a | .BVAnd a _ | .BVOr a _ | .BVXor a _ | .BVShiftLeft a _
+  | .BVAShiftRight a _ | .BVLShiftRight a _ => tyE D S Γ a
+  | .BVUnsignedToSigned a =>
+    match tyE D S Γ a with
+    | .BVType _ w => .BVType true w
+    | _ => .UnitType
+  | .BVSignedToUnsigned a =>
+    match tyE D S Γ a with
+    | .BVType _ w => .BVType false w
+    | _ => .UnitType
+  | .BVNarrowingCast a v | .BVWideningCast a v =>
+    match tyE D S Γ a with
+    | .BVType s _ => .BVType s v
+    | _ => .UnitType
+  | .FunctionInvocation f _ _ =>
+    match findSig S f with
+    | some s => s.ret
+    | none => .UnitType
+  | .Assume _ b | .PropAssume _ b => tyE D S Γ b
+  | .Let x a b => tyE D S ((x, tyE D S Γ a) :: Γ) b
+  | .ADT c _ _ =>
+    match findCtor D c with
+    | some (d, _, _) => .ADTType d.name []
+    | none => .UnitType
+  | .ADTSelector _ x =>
+    match findSel D x with
+    | some (_, _, _, T) => T
+    | none => .UnitType
+  | .FiniteSet _ A => .SetType A
+  | .SetAdd s _ | .SetUnion s _ | .SetIntersection s _ | .SetDifference s _ => tyE D S Γ s
+  | .MapApply m _ => (tyE D S Γ m).valTy
+  | .MapUpdated m _ _ => tyE D S Γ m
+  | .Tuple es => .TupleType (tyEs D S Γ es)
+  | .Application f _ => (tyE D S Γ f).res
+  | .TupleSelect e i => (tyE D S Γ e).comp i
+  | _ => .UnitType
+
+/-- The types of the expressions `es`. -/
+def tyEs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List Expr → List Ty
+  | [] => []
+  | e :: es => tyE D S Γ e :: tyEs D S Γ es
+end
+
+/-- The expressions whose evaluation can't get stuck where their operands have values of their
+types: no division, remainder or modulo, selector, call, application or assumption, and equalities
+only at the types whose values the semantics compares (`EqTy`, where `tyE` gives the type of the
+operands in `Γ`). The operations on sets and maps compare their elements and keys, and are left out
+with the rest. -/
+def safeB (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
+  | .Variable _ | .IntegerLiteral _ | .BooleanLiteral _ | .BVLiteral _ _ _ | .StringLiteral _
+  | .FractionLiteral _ _ => true
+  | .Equals a b => safeB D S Γ a && safeB D S Γ b && eqTyCheck D (tyE D S Γ a)
+  | .Implies a b | .Plus a b | .Minus a b | .Times a b | .LessThan a b
+  | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b | .StringConcat a b | .BVAnd a b
+  | .BVOr a b | .BVXor a b | .BVShiftLeft a b | .BVAShiftRight a b | .BVLShiftRight a b =>
+    safeB D S Γ a && safeB D S Γ b
+  | .IfExpr c a b | .SubString c a b => safeB D S Γ c && safeB D S Γ a && safeB D S Γ b
+  | .Not a | .UMinus a | .BVNot a | .StringLength a | .IsConstructor a _ | .TupleSelect a _
+  | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVUnsignedToSigned a | .BVSignedToUnsigned a
+  | .BVToInt a | .IntToBV _ _ a => safeB D S Γ a
+  | .And es | .Or es | .Tuple es | .ADT _ _ es => es.all (safeB D S Γ)
+  | _ => false
+
 /-- `e` is an expression of type `T` of the fragment that the bridge covers, where the functions
 have the signatures `S` and the variables the types `Γ`. -/
 inductive HasTy (D : List Data) (S : List Sig) : List (Id × Ty) → Expr → Ty → Prop where
@@ -480,14 +573,20 @@ inductive HasTy (D : List Data) (S : List Sig) : List (Id × Ty) → Expr → Ty
   /-- An assumption that is a universal quantifier, of one parameter of `QBinder`, over a Boolean
   of the fragment. The term of an assumption is that of its body, so the quantifier has none. -/
   | assumeAll {Γ : List (Id × Ty)} {x : Id} {T U : Ty} {q b : Expr} : QBinder D S x T →
-      HasTy D S ((x, T) :: Γ) q .BooleanType → HasTy D S Γ b U →
+      HasTy D S ((x, T) :: Γ) q .BooleanType → safeB D S ((x, T) :: Γ) q = true → HasTy D S Γ b U →
       HasTy D S Γ (.PropAssume (.Forall [.Param x T] q) b) U
   /-- An assumption that is a universal quantifier of several parameters of `QBinder` of distinct
   names, over a Boolean of the fragment. The term of an assumption is that of its body. -/
   | assumeAlls {Γ : List (Id × Ty)} {ps : List (Id × Ty)} {U : Ty} {q b : Expr} : 1 < ps.length →
       (∀ p ∈ ps, QBinder D S p.1 p.2) → (ps.map Prod.fst).Nodup →
-      HasTy D S (ps ++ Γ) q .BooleanType → HasTy D S Γ b U →
+      HasTy D S (ps ++ Γ) q .BooleanType → safeB D S (ps ++ Γ) q = true → HasTy D S Γ b U →
       HasTy D S Γ (.PropAssume (.Forall (ps.map fun p => .Param p.1 p.2) q) b) U
+  /-- A binding of a value of the fragment to a variable that no function is named after and
+  whose constant Logos doesn't reserve. Its term is that of its body, where the term of the value
+  replaces the constant of the variable, as Logos reads a `let`. -/
+  | letIn {Γ : List (Id × Ty)} {x : Id} {a b : Expr} {T U : Ty} : (∀ s ∈ S, x ≠ s.name) →
+      Unreserved (nm x) → HasTy D S Γ a T → HasTy D S ((x, T) :: Γ) b U →
+      HasTy D S Γ (.Let x a b) U
 
 theorem HasTy.fragTy {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : HasTy D S Γ e T) : FragTy D T := by
@@ -497,8 +596,8 @@ theorem HasTy.fragTy {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e :
   | invoke hs _ _ _ => exact hS.ret _ (findSig_spec hs).1
   | app _ _ _ _ ihf _ => exact ihf.2
   | assume _ _ _ ihb => exact ihb
-  | assumeAll _ _ _ _ ihb => exact ihb
-  | assumeAlls _ _ _ _ _ _ ihb => exact ihb
+  | assumeAll _ _ _ _ _ ihb => exact ihb
+  | assumeAlls _ _ _ _ _ _ _ ihb => exact ihb
   | adt hc _ _ _ => exact fragTy_data hS.data (findCtor_spec hc).1
   | tupSel _ _ hT ih => exact (fragTy_tuple ih).1 _ (List.mem_of_getElem? hT)
   | sel hx _ _ =>
@@ -831,77 +930,6 @@ def orT : List SmtTerm → SmtTerm
   | [] => .Boolean false
   | t :: ts => .or t (orT ts)
 
-/-- The type of the values of a type of maps. -/
-def _root_.Inox.Semantics.Ty.valTy : Ty → Ty
-  | .MapType _ B => B
-  | _ => .UnitType
-
-/-- The type of the results of the functions of a type of functions. -/
-def _root_.Inox.Semantics.Ty.res : Ty → Ty
-  | .FunctionType _ B => B
-  | _ => .UnitType
-
-/-- The type of the component of index `i`, from one, of a type of tuples. -/
-def _root_.Inox.Semantics.Ty.comp : Ty → Int → Ty
-  | .TupleType Ts, i => (Ts[(i - 1).toNat]?).getD .UnitType
-  | _, _ => .UnitType
-
-mutual
-/-- The type of the expression `e` of the fragment: the type of a tuple chooses the datatype of
-its term, and that of a component the operators of the terms over it. -/
-def tyE (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Ty
-  | .Variable x => (Γ.lookup x).getD .UnitType
-  | .IntegerLiteral _ | .BVToInt _ | .StringLength _ => .IntegerType
-  | .IntToBV w s _ => .BVType s w
-  | .StringLiteral _ | .StringConcat _ _ | .SubString _ _ _ => .StringType
-  | .BooleanLiteral _ | .And _ | .Or _ | .Not _ | .Implies _ _ | .Equals _ _ | .LessThan _ _
-  | .GreaterThan _ _ | .LessEquals _ _ | .GreaterEquals _ _ | .IsConstructor _ _
-  | .ElementOfSet _ _ | .SubsetOf _ _ | .Forall _ _ => .BooleanType
-  | .BVLiteral s w _ => .BVType s w
-  | .FractionLiteral _ _ => .RealType
-  | .IfExpr _ a _ => tyE D S Γ a
-  | .Plus a _ | .Minus a _ | .Times a _ | .Division a _ | .Remainder a _ | .Modulo a _
-  | .UMinus a | .BVNot a | .BVAnd a _ | .BVOr a _ | .BVXor a _ | .BVShiftLeft a _
-  | .BVAShiftRight a _ | .BVLShiftRight a _ => tyE D S Γ a
-  | .BVUnsignedToSigned a =>
-    match tyE D S Γ a with
-    | .BVType _ w => .BVType true w
-    | _ => .UnitType
-  | .BVSignedToUnsigned a =>
-    match tyE D S Γ a with
-    | .BVType _ w => .BVType false w
-    | _ => .UnitType
-  | .BVNarrowingCast a v | .BVWideningCast a v =>
-    match tyE D S Γ a with
-    | .BVType s _ => .BVType s v
-    | _ => .UnitType
-  | .FunctionInvocation f _ _ =>
-    match findSig S f with
-    | some s => s.ret
-    | none => .UnitType
-  | .Assume _ b | .PropAssume _ b => tyE D S Γ b
-  | .ADT c _ _ =>
-    match findCtor D c with
-    | some (d, _, _) => .ADTType d.name []
-    | none => .UnitType
-  | .ADTSelector _ x =>
-    match findSel D x with
-    | some (_, _, _, T) => T
-    | none => .UnitType
-  | .FiniteSet _ A => .SetType A
-  | .SetAdd s _ | .SetUnion s _ | .SetIntersection s _ | .SetDifference s _ => tyE D S Γ s
-  | .MapApply m _ => (tyE D S Γ m).valTy
-  | .MapUpdated m _ _ => tyE D S Γ m
-  | .Tuple es => .TupleType (tyEs D S Γ es)
-  | .Application f _ => (tyE D S Γ f).res
-  | .TupleSelect e i => (tyE D S Γ e).comp i
-  | _ => .UnitType
-
-/-- The types of the expressions `es`. -/
-def tyEs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List Expr → List Ty
-  | [] => []
-  | e :: es => tyE D S Γ e :: tyEs D S Γ es
-end
 
 theorem tyEs_eq (S : List Sig) (Γ : List (Id × Ty)) :
     ∀ es : List Expr, tyEs D S Γ es = es.map (tyE D S Γ)
@@ -939,6 +967,7 @@ def mapTyE (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Ty
     | some s => s.ret
     | none => .UnitType
   | .Assume _ b | .PropAssume _ b => mapTyE D S Γ b
+  | .Let x a b => mapTyE D S ((x, tyE D S Γ a) :: Γ) b
   | .ADTSelector _ x =>
     match findSel D x with
     | some (_, _, _, T) => T
@@ -957,8 +986,9 @@ theorem mapTyE_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | invoke hs _ _ _ => intro _ _ _; simp only [mapTyE, hs]
   | app _ hf _ _ _ _ => intro _ _ _; simp only [mapTyE, tyE_eq hf, Ty.res]
   | assume _ _ _ ihb => intro _ _ h; simpa only [mapTyE] using ihb h
-  | assumeAll _ _ _ _ ihb => intro _ _ h; simpa only [mapTyE] using ihb h
-  | assumeAlls _ _ _ _ _ _ ihb => intro _ _ h; simpa only [mapTyE] using ihb h
+  | assumeAll _ _ _ _ _ ihb => intro _ _ h; simpa only [mapTyE] using ihb h
+  | assumeAlls _ _ _ _ _ _ _ ihb => intro _ _ h; simpa only [mapTyE] using ihb h
+  | letIn _ _ ha _ _ ihb => intro _ _ h; simpa only [mapTyE, tyE_eq ha] using ihb h
   | sel hx _ _ => intro _ _ _; simp only [mapTyE, hx]
   | tupSel he _ hT _ => intro _ _ _; simp only [mapTyE, tyE_eq he, Ty.comp, hT, Option.getD_some]
   | mapApply _ _ ihm _ => intro _ _ _; simp only [mapTyE, ihm rfl, Ty.valTy]
@@ -989,6 +1019,7 @@ def isBv (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
     | some s => s.ret.isBv
     | none => false
   | .Assume _ b | .PropAssume _ b => isBv D S Γ b
+  | .Let x a b => isBv D S ((x, tyE D S Γ a) :: Γ) b
   | .MapApply m _ => (mapTyE D S Γ m).valTy.isBv
   | .ADTSelector _ x =>
     match findSel D x with
@@ -1006,8 +1037,9 @@ theorem isBv_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | invoke hs _ _ _ => simp only [isBv, hs]
   | app _ hf _ _ _ _ => simp only [isBv, tyE_eq hf, Ty.res]
   | assume _ _ _ ihb => simpa only [isBv] using ihb
-  | assumeAll _ _ _ _ ihb => simpa only [isBv] using ihb
-  | assumeAlls _ _ _ _ _ _ ihb => simpa only [isBv] using ihb
+  | assumeAll _ _ _ _ _ ihb => simpa only [isBv] using ihb
+  | assumeAlls _ _ _ _ _ _ _ ihb => simpa only [isBv] using ihb
+  | letIn _ _ ha _ _ ihb => simpa only [isBv, tyE_eq ha] using ihb
   | mapApply hm _ _ _ => simp only [isBv, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [isBv, hx]
   | tupSel he _ hT _ => simp only [isBv, tyE_eq he, Ty.comp, hT, Option.getD_some]
@@ -1045,6 +1077,7 @@ def isSigned (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bo
     | some s => s.ret.isSigned
     | none => false
   | .Assume _ b | .PropAssume _ b => isSigned D S Γ b
+  | .Let x a b => isSigned D S ((x, tyE D S Γ a) :: Γ) b
   | .MapApply m _ => (mapTyE D S Γ m).valTy.isSigned
   | .ADTSelector _ x =>
     match findSel D x with
@@ -1062,8 +1095,9 @@ theorem isSigned_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | invoke hs _ _ _ => simp only [isSigned, hs]
   | app _ hf _ _ _ _ => simp only [isSigned, tyE_eq hf, Ty.res]
   | assume _ _ _ ihb => simpa only [isSigned] using ihb
-  | assumeAll _ _ _ _ ihb => simpa only [isSigned] using ihb
-  | assumeAlls _ _ _ _ _ _ ihb => simpa only [isSigned] using ihb
+  | assumeAll _ _ _ _ _ ihb => simpa only [isSigned] using ihb
+  | assumeAlls _ _ _ _ _ _ _ ihb => simpa only [isSigned] using ihb
+  | letIn _ _ ha _ _ ihb => simpa only [isSigned, tyE_eq ha] using ihb
   | mapApply hm _ _ _ => simp only [isSigned, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [isSigned, hx]
   | tupSel he _ hT _ => simp only [isSigned, tyE_eq he, Ty.comp, hT, Option.getD_some]
@@ -1105,6 +1139,7 @@ def width (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Int
     | some s => s.ret.width
     | none => 0
   | .Assume _ b | .PropAssume _ b => width D S Γ b
+  | .Let x a b => width D S ((x, tyE D S Γ a) :: Γ) b
   | .MapApply m _ => (mapTyE D S Γ m).valTy.width
   | .ADTSelector _ x =>
     match findSel D x with
@@ -1122,8 +1157,9 @@ theorem width_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | invoke hs _ _ _ => simp only [width, hs]
   | app _ hf _ _ _ _ => simp only [width, tyE_eq hf, Ty.res]
   | assume _ _ _ ihb => simpa only [width] using ihb
-  | assumeAll _ _ _ _ ihb => simpa only [width] using ihb
-  | assumeAlls _ _ _ _ _ _ ihb => simpa only [width] using ihb
+  | assumeAll _ _ _ _ _ ihb => simpa only [width] using ihb
+  | assumeAlls _ _ _ _ _ _ _ ihb => simpa only [width] using ihb
+  | letIn _ _ ha _ _ ihb => simpa only [width, tyE_eq ha] using ihb
   | mapApply hm _ _ _ => simp only [width, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [width, hx]
   | tupSel he _ hT _ => simp only [width, tyE_eq he, Ty.comp, hT, Option.getD_some]
@@ -1159,6 +1195,7 @@ def isReal (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
     | some s => s.ret.isReal
     | none => false
   | .Assume _ b | .PropAssume _ b => isReal D S Γ b
+  | .Let x a b => isReal D S ((x, tyE D S Γ a) :: Γ) b
   | .MapApply m _ => (mapTyE D S Γ m).valTy.isReal
   | .ADTSelector _ x =>
     match findSel D x with
@@ -1176,8 +1213,9 @@ theorem isReal_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | invoke hs _ _ _ => simp only [isReal, hs]
   | app _ hf _ _ _ _ => simp only [isReal, tyE_eq hf, Ty.res]
   | assume _ _ _ ihb => simpa only [isReal] using ihb
-  | assumeAll _ _ _ _ ihb => simpa only [isReal] using ihb
-  | assumeAlls _ _ _ _ _ _ ihb => simpa only [isReal] using ihb
+  | assumeAll _ _ _ _ _ ihb => simpa only [isReal] using ihb
+  | assumeAlls _ _ _ _ _ _ _ ihb => simpa only [isReal] using ihb
+  | letIn _ _ ha _ _ ihb => simpa only [isReal, tyE_eq ha] using ihb
   | mapApply hm _ _ _ => simp only [isReal, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [isReal, hx]
   | tupSel he _ hT _ => simp only [isReal, tyE_eq he, Ty.comp, hT, Option.getD_some]
@@ -1310,6 +1348,8 @@ def tr (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → SmtTerm
       | none => .Boolean false
     | _ => .Boolean false
   | .Assume _ b | .PropAssume _ b => tr D S Γ b
+  | .Let x a b =>
+    substSmt [(nm x, trT D (tyE D S Γ a), tr D S Γ a)] (tr D S ((x, tyE D S Γ a) :: Γ) b)
   | .ADT c _ args =>
     match findCtor D c with
     | some (d, i, _) => spine (.DtCons (nm d.name) d.decl i) (trs D S Γ args)
@@ -1492,11 +1532,388 @@ theorem forall₂_left_of_mem {α β : Type} {R : α → β → Prop} : ∀ {l :
     · obtain ⟨b, hb, hr⟩ := forall₂_left_of_mem hs a ha
       exact ⟨b, .tail _ hb, hr⟩
 
+set_option linter.internalConstructors false in
+/-- Whether the indices of the operators of a term whose sort depends on them (the widths of
+the extractions, extensions and conversions to bit-vectors) are numerals, and the term has no
+repetitions, rotations or loops: substituting terms for constants then keeps its sort. -/
+def idxLit : SmtTerm → Bool
+  | .None => true
+  | .Boolean _ => true
+  | .Numeral _ => true
+  | .Rational _ => true
+  | .String _ => true
+  | .Binary _ _ => true
+  | .Apply x1 x2 => idxLit x1 && idxLit x2
+  | .Var _ _ => true
+  | .DtCons _ _ _ => true
+  | .DtSel _ _ _ _ => true
+  | .DtTester _ _ _ => true
+  | .UConst _ _ => true
+  | .ite x1 x2 x3 => idxLit x1 && idxLit x2 && idxLit x3
+  | .not x1 => idxLit x1
+  | .or x1 x2 => idxLit x1 && idxLit x2
+  | .and x1 x2 => idxLit x1 && idxLit x2
+  | .imp x1 x2 => idxLit x1 && idxLit x2
+  | .xor x1 x2 => idxLit x1 && idxLit x2
+  | .eq x1 x2 => idxLit x1 && idxLit x2
+  | ._at_purify x1 => idxLit x1
+  | .plus x1 x2 => idxLit x1 && idxLit x2
+  | .neg x1 x2 => idxLit x1 && idxLit x2
+  | .mult x1 x2 => idxLit x1 && idxLit x2
+  | .lt x1 x2 => idxLit x1 && idxLit x2
+  | .leq x1 x2 => idxLit x1 && idxLit x2
+  | .gt x1 x2 => idxLit x1 && idxLit x2
+  | .geq x1 x2 => idxLit x1 && idxLit x2
+  | .to_real x1 => idxLit x1
+  | .to_int x1 => idxLit x1
+  | .is_int x1 => idxLit x1
+  | .abs x1 => idxLit x1
+  | .uneg x1 => idxLit x1
+  | .div x1 x2 => idxLit x1 && idxLit x2
+  | .mod x1 x2 => idxLit x1 && idxLit x2
+  | .divisible x1 x2 => idxLit x1 && idxLit x2
+  | .int_pow2 x1 => idxLit x1
+  | .int_log2 x1 => idxLit x1
+  | .div_total x1 x2 => idxLit x1 && idxLit x2
+  | .mod_total x1 x2 => idxLit x1 && idxLit x2
+  | .select x1 x2 => idxLit x1 && idxLit x2
+  | .store x1 x2 x3 => idxLit x1 && idxLit x2 && idxLit x3
+  | .map_diff x1 x2 => idxLit x1 && idxLit x2
+  | .concat x1 x2 => idxLit x1 && idxLit x2
+  | .extract (.Numeral _) (.Numeral _) x3 => idxLit x3
+  | .extract _ _ _ => false
+  | .repeat _ _ => false
+  | .bvnot x1 => idxLit x1
+  | .bvand x1 x2 => idxLit x1 && idxLit x2
+  | .bvor x1 x2 => idxLit x1 && idxLit x2
+  | .bvnand x1 x2 => idxLit x1 && idxLit x2
+  | .bvnor x1 x2 => idxLit x1 && idxLit x2
+  | .bvxor x1 x2 => idxLit x1 && idxLit x2
+  | .bvxnor x1 x2 => idxLit x1 && idxLit x2
+  | .bvcomp x1 x2 => idxLit x1 && idxLit x2
+  | .bvneg x1 => idxLit x1
+  | .bvadd x1 x2 => idxLit x1 && idxLit x2
+  | .bvmul x1 x2 => idxLit x1 && idxLit x2
+  | .bvudiv x1 x2 => idxLit x1 && idxLit x2
+  | .bvurem x1 x2 => idxLit x1 && idxLit x2
+  | .bvsub x1 x2 => idxLit x1 && idxLit x2
+  | .bvsdiv x1 x2 => idxLit x1 && idxLit x2
+  | .bvsrem x1 x2 => idxLit x1 && idxLit x2
+  | .bvsmod x1 x2 => idxLit x1 && idxLit x2
+  | .bvult x1 x2 => idxLit x1 && idxLit x2
+  | .bvule x1 x2 => idxLit x1 && idxLit x2
+  | .bvugt x1 x2 => idxLit x1 && idxLit x2
+  | .bvuge x1 x2 => idxLit x1 && idxLit x2
+  | .bvslt x1 x2 => idxLit x1 && idxLit x2
+  | .bvsle x1 x2 => idxLit x1 && idxLit x2
+  | .bvsgt x1 x2 => idxLit x1 && idxLit x2
+  | .bvsge x1 x2 => idxLit x1 && idxLit x2
+  | .bvshl x1 x2 => idxLit x1 && idxLit x2
+  | .bvlshr x1 x2 => idxLit x1 && idxLit x2
+  | .bvashr x1 x2 => idxLit x1 && idxLit x2
+  | .zero_extend (.Numeral _) x2 => idxLit x2
+  | .zero_extend _ _ => false
+  | .sign_extend (.Numeral _) x2 => idxLit x2
+  | .sign_extend _ _ => false
+  | .rotate_left _ _ => false
+  | .rotate_right _ _ => false
+  | .bvuaddo x1 x2 => idxLit x1 && idxLit x2
+  | .bvnego x1 => idxLit x1
+  | .bvsaddo x1 x2 => idxLit x1 && idxLit x2
+  | .bvumulo x1 x2 => idxLit x1 && idxLit x2
+  | .bvsmulo x1 x2 => idxLit x1 && idxLit x2
+  | .bvusubo x1 x2 => idxLit x1 && idxLit x2
+  | .bvssubo x1 x2 => idxLit x1 && idxLit x2
+  | .bvsdivo x1 x2 => idxLit x1 && idxLit x2
+  | .seq_empty _ => true
+  | .str_len x1 => idxLit x1
+  | .str_concat x1 x2 => idxLit x1 && idxLit x2
+  | .str_substr x1 x2 x3 => idxLit x1 && idxLit x2 && idxLit x3
+  | .str_contains x1 x2 => idxLit x1 && idxLit x2
+  | .str_replace x1 x2 x3 => idxLit x1 && idxLit x2 && idxLit x3
+  | .str_indexof x1 x2 x3 => idxLit x1 && idxLit x2 && idxLit x3
+  | .str_at x1 x2 => idxLit x1 && idxLit x2
+  | .str_prefixof x1 x2 => idxLit x1 && idxLit x2
+  | .str_suffixof x1 x2 => idxLit x1 && idxLit x2
+  | .str_rev x1 => idxLit x1
+  | .str_update x1 x2 x3 => idxLit x1 && idxLit x2 && idxLit x3
+  | .str_to_lower x1 => idxLit x1
+  | .str_to_upper x1 => idxLit x1
+  | .str_to_code x1 => idxLit x1
+  | .str_from_code x1 => idxLit x1
+  | .str_is_digit x1 => idxLit x1
+  | .str_to_int x1 => idxLit x1
+  | .str_from_int x1 => idxLit x1
+  | .str_lt x1 x2 => idxLit x1 && idxLit x2
+  | .str_leq x1 x2 => idxLit x1 && idxLit x2
+  | .str_replace_all x1 x2 x3 => idxLit x1 && idxLit x2 && idxLit x3
+  | .str_replace_re x1 x2 x3 => idxLit x1 && idxLit x2 && idxLit x3
+  | .str_replace_re_all x1 x2 x3 => idxLit x1 && idxLit x2 && idxLit x3
+  | .str_indexof_re x1 x2 x3 => idxLit x1 && idxLit x2 && idxLit x3
+  | .re_allchar => true
+  | .re_none => true
+  | .re_all => true
+  | .str_to_re x1 => idxLit x1
+  | .re_mult x1 => idxLit x1
+  | .re_plus x1 => idxLit x1
+  | .re_exp _ _ => false
+  | .re_opt x1 => idxLit x1
+  | .re_comp x1 => idxLit x1
+  | .re_range x1 x2 => idxLit x1 && idxLit x2
+  | .re_concat x1 x2 => idxLit x1 && idxLit x2
+  | .re_inter x1 x2 => idxLit x1 && idxLit x2
+  | .re_union x1 x2 => idxLit x1 && idxLit x2
+  | .re_diff x1 x2 => idxLit x1 && idxLit x2
+  | .re_loop _ _ _ => false
+  | .str_in_re x1 x2 => idxLit x1 && idxLit x2
+  | .seq_unit x1 => idxLit x1
+  | .seq_nth x1 x2 => idxLit x1 && idxLit x2
+  | .str_indexof_re_split x1 x2 x3 => idxLit x1 && idxLit x2 && idxLit x3
+  | .seq_diff x1 x2 => idxLit x1 && idxLit x2
+  | ._at_strings_occur_index x1 x2 x3 => idxLit x1 && idxLit x2 && idxLit x3
+  | ._at_strings_occur_index_re x1 x2 x3 => idxLit x1 && idxLit x2 && idxLit x3
+  | .choice _ _ _ => false
+  | .set_empty _ => true
+  | .set_singleton x1 => idxLit x1
+  | .set_union x1 x2 => idxLit x1 && idxLit x2
+  | .set_inter x1 x2 => idxLit x1 && idxLit x2
+  | .set_minus x1 x2 => idxLit x1 && idxLit x2
+  | .set_member x1 x2 => idxLit x1 && idxLit x2
+  | .set_subset x1 x2 => idxLit x1 && idxLit x2
+  | .qdiv x1 x2 => idxLit x1 && idxLit x2
+  | .qdiv_total x1 x2 => idxLit x1 && idxLit x2
+  | .«forall» _ _ _ => false
+  | .«exists» _ _ _ => false
+  | .bind _ _ _ _ => false
+  | .int_to_bv (.Numeral _) x2 => idxLit x2
+  | .int_to_bv _ _ => false
+  | .ubv_to_int x1 => idxLit x1
+  | .sbv_to_int x1 => idxLit x1
+
+theorem plainHead_substSmt {σ : List (native_String × SmtType × SmtTerm)}
+    (hσ : ∀ e ∈ σ, plainHead e.2.2 = true) {t : SmtTerm} (ht : plainHead t = true) :
+    plainHead (substSmt σ t) = true := by
+  cases t
+  case UConst s T =>
+    simp only [substSmt, substConst]
+    split
+    · next e he => exact hσ e (List.mem_of_find?_eq_some he)
+    · rfl
+  all_goals first | (simp [plainHead] at ht; done) | rfl
+
+set_option maxHeartbeats 2000000 in
+/-- Substituting terms of the sorts of the constants they replace, none of them a selector or a
+tester, keeps the sort of a term. -/
+theorem typeof_substSmt {σ : List (native_String × SmtType × SmtTerm)}
+    (hσ : ∀ e ∈ σ, plainHead e.2.2 = true ∧
+      __smtx_typeof e.2.2 = __smtx_typeof (.UConst e.1 e.2.1)) (t : SmtTerm)
+    (ht : idxLit t = true) :
+    __smtx_typeof (substSmt σ t) = __smtx_typeof t := by
+  cases t
+  case UConst s T =>
+    simp only [substSmt, substConst]
+    split
+    · next e he =>
+      have hk := List.find?_some he
+      simp only [Bool.and_eq_true, beq_iff_eq] at hk
+      rw [(hσ e (List.mem_of_find?_eq_some he)).2, hk.1, hk.2]
+    · rfl
+  case Apply f x =>
+    simp only [idxLit, Bool.and_eq_true] at ht
+    have ihf := typeof_substSmt hσ f ht.1
+    have ihx := typeof_substSmt hσ x ht.2
+    by_cases hsel : (∃ a b c d, f = .DtSel a b c d) ∨ ∃ a b c, f = .DtTester a b c
+    · rcases hsel with ⟨a, b, c, d, rfl⟩ | ⟨a, b, c, rfl⟩ <;>
+        simp only [substSmt, __smtx_typeof, ihx]
+    · have hp : plainHead f = true := by cases f <;> simp_all [plainHead]
+      have hpf := plainHead_substSmt (fun e he => (hσ e he).1) hp
+      show __smtx_typeof (.Apply (substSmt σ f) (substSmt σ x)) = _
+      rw [typeof_apply_plain hpf, typeof_apply_plain hp, ihf, ihx]
+  case extract a b c =>
+    obtain ⟨i, rfl⟩ : ∃ i, a = .Numeral i := by cases a <;> simp_all [idxLit]
+    obtain ⟨j, rfl⟩ : ∃ j, b = .Numeral j := by cases b <;> simp_all [idxLit]
+    simp only [idxLit] at ht
+    simp only [substSmt, __smtx_typeof, typeof_substSmt hσ c ht]
+  case zero_extend a c =>
+    obtain ⟨i, rfl⟩ : ∃ i, a = .Numeral i := by cases a <;> simp_all [idxLit]
+    simp only [idxLit] at ht
+    simp only [substSmt, __smtx_typeof, typeof_substSmt hσ c ht]
+  case sign_extend a c =>
+    obtain ⟨i, rfl⟩ : ∃ i, a = .Numeral i := by cases a <;> simp_all [idxLit]
+    simp only [idxLit] at ht
+    simp only [substSmt, __smtx_typeof, typeof_substSmt hσ c ht]
+  case int_to_bv a c =>
+    obtain ⟨i, rfl⟩ : ∃ i, a = .Numeral i := by cases a <;> simp_all [idxLit]
+    simp only [idxLit] at ht
+    simp only [substSmt, __smtx_typeof, typeof_substSmt hσ c ht]
+  all_goals
+    simp only [idxLit, Bool.and_eq_true] at ht
+    first
+    | exact absurd ht Bool.false_ne_true
+    | (try casesm* _ ∧ _
+       simp (disch := assumption) only [substSmt, __smtx_typeof, typeof_substSmt hσ])
+termination_by structural t
+
+theorem all_of_zip {α β : Type} {Q : α → Prop} : ∀ {l : List α} {m : List β},
+    l.length = m.length → (∀ p ∈ l.zip m, Q p.1) → ∀ a ∈ l, Q a
+  | [], _, _, _, _, ha => by cases ha
+  | _ :: _, [], hl, _, _, _ => by simp at hl
+  | a :: l, b :: m, hl, h, x, hx => by
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact h (x, b) (.head _)
+    · exact all_of_zip (by simpa using hl) (fun p hp => h p (.tail _ hp)) x hx
+
+set_option maxHeartbeats 2000000 in
+theorem idxLit_substSmt {σ : List (native_String × SmtType × SmtTerm)}
+    (hσ : ∀ e ∈ σ, idxLit e.2.2 = true) (t : SmtTerm) (ht : idxLit t = true) :
+    idxLit (substSmt σ t) = true := by
+  cases t
+  case UConst s T =>
+    simp only [substSmt, substConst]
+    split
+    · next e he => exact hσ e (List.mem_of_find?_eq_some he)
+    · rfl
+  case extract a b c =>
+    obtain ⟨i, rfl⟩ : ∃ i, a = .Numeral i := by cases a <;> simp_all [idxLit]
+    obtain ⟨j, rfl⟩ : ∃ j, b = .Numeral j := by cases b <;> simp_all [idxLit]
+    simp only [idxLit] at ht
+    simp only [substSmt, idxLit, idxLit_substSmt hσ c ht]
+  case zero_extend a c =>
+    obtain ⟨i, rfl⟩ : ∃ i, a = .Numeral i := by cases a <;> simp_all [idxLit]
+    simp only [idxLit] at ht
+    simp only [substSmt, idxLit, idxLit_substSmt hσ c ht]
+  case sign_extend a c =>
+    obtain ⟨i, rfl⟩ : ∃ i, a = .Numeral i := by cases a <;> simp_all [idxLit]
+    simp only [idxLit] at ht
+    simp only [substSmt, idxLit, idxLit_substSmt hσ c ht]
+  case int_to_bv a c =>
+    obtain ⟨i, rfl⟩ : ∃ i, a = .Numeral i := by cases a <;> simp_all [idxLit]
+    simp only [idxLit] at ht
+    simp only [substSmt, idxLit, idxLit_substSmt hσ c ht]
+  all_goals
+    simp only [idxLit, Bool.and_eq_true] at ht
+    first
+    | exact absurd ht Bool.false_ne_true
+    | (try casesm* _ ∧ _
+       simp (disch := assumption) only [substSmt, idxLit, idxLit_substSmt hσ, Bool.and_self])
+termination_by structural t
+
+theorem idxLit_andT : ∀ ts : List SmtTerm, (∀ t ∈ ts, idxLit t = true) →
+    idxLit (andT ts) = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [andT, idxLit, Bool.and_eq_true]
+    exact ⟨h t (.head _), idxLit_andT ts fun u hu => h u (.tail _ hu)⟩
+
+theorem idxLit_orT : ∀ ts : List SmtTerm, (∀ t ∈ ts, idxLit t = true) →
+    idxLit (orT ts) = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [orT, idxLit, Bool.and_eq_true]
+    exact ⟨h t (.head _), idxLit_orT ts fun u hu => h u (.tail _ hu)⟩
+
+theorem idxLit_spine : ∀ (us : List SmtTerm) (f : SmtTerm), idxLit f = true →
+    (∀ u ∈ us, idxLit u = true) → idxLit (spine f us) = true
+  | [], _, hf, _ => hf
+  | a :: as, f, hf, h =>
+    idxLit_spine as (.Apply f a) (by simp [idxLit, hf, h a (.head _)])
+      fun u hu => h u (.tail _ hu)
+
+theorem spine_plain : ∀ (us : List SmtTerm) (f : SmtTerm), plainHead f = true →
+    plainHead (spine f us) = true
+  | [], _, h => h
+  | a :: as, f, _ => spine_plain as (.Apply f a) rfl
+
+/-- The term of an expression of the fragment is not a bare selector or tester. -/
+theorem plainHead_tr {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+    (h : HasTy D S Γ e T) : plainHead (tr D S Γ e) = true := by
+  induction h with
+  | letIn _ _ ha _ iha ihb =>
+    simp only [tr, tyE_eq ha]
+    exact plainHead_substSmt (fun e he => by simp only [List.mem_singleton] at he; subst he; exact iha) ihb
+  | assume _ _ _ ihb => simpa only [tr] using ihb
+  | assumeAll _ _ _ _ _ ihb => simpa only [tr] using ihb
+  | assumeAlls _ _ _ _ _ _ _ ihb => simpa only [tr] using ihb
+  | and _ _ => simp only [tr]; generalize trs _ _ _ _ = l; cases l <;> rfl
+  | @invoke Γ s args hs _ _ _ _ => simp only [tr, hs]; exact spine_plain _ _ rfl
+  | @app Γ f args As B s hs hf _ _ _ _ => simp only [tr, tyE_eq hf, hs]; exact spine_plain _ _ rfl
+  | @adt Γ c d i fs args hc _ _ _ => simp only [tr, hc]; exact spine_plain _ _ rfl
+  | @tuple Γ es Ts hT hl hes _ =>
+    obtain ⟨_, d, _, _, _, hT'⟩ := fragTy_tuple hT
+    simp only [tr, tyEs_of hl hes, hT']
+    exact spine_plain _ _ rfl
+  | or _ _ => simp only [tr]; generalize trs _ _ _ _ = l; cases l <;> rfl
+  | _ =>
+    simp only [tr]; (repeat' split) <;> simp [plainHead, lit, spine_plain] <;> (try split) <;>
+      simp_all [plainHead]
+
+/-- The indices of the term of an expression of the fragment are numerals. -/
+theorem idxLit_tr {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+    (h : HasTy D S Γ e T) : idxLit (tr D S Γ e) = true := by
+  induction h with
+  | var hx hT => simp [tr, hx, idxLit]
+  | int i => rfl
+  | bool b => rfl
+  | @and Γ es _ ih =>
+    simp only [tr, trs_eq]
+    exact idxLit_andT _ fun t ht => by
+      obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
+      exact ih e he
+  | @or Γ es _ ih =>
+    simp only [tr, trs_eq]
+    exact idxLit_orT _ fun t ht => by
+      obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
+      exact ih e he
+  | @invoke Γ s args hs hl _ _ ih =>
+    simp only [tr, hs, trs_eq]
+    refine idxLit_spine _ _ rfl fun t ht => ?_
+    obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
+    exact all_of_zip (Q := fun a => idxLit (tr D S Γ a) = true) (by simpa using hl) ih e he
+  | @app Γ f args As B s hs hf hl _ ihf ih =>
+    simp only [tr, tyE_eq hf, hs, trs_eq]
+    refine idxLit_spine _ _ rfl fun t ht => ?_
+    rcases List.mem_cons.mp ht with rfl | ht
+    · exact ihf
+    · obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
+      exact all_of_zip (Q := fun a => idxLit (tr D S Γ a) = true) hl ih e he
+  | assume _ _ _ ihb => simpa [tr] using ihb
+  | assumeAll _ _ _ _ _ ihb => simpa [tr] using ihb
+  | assumeAlls _ _ _ _ _ _ _ ihb => simpa [tr] using ihb
+  | letIn _ _ ha _ iha ihb =>
+    simp only [tr, tyE_eq ha]
+    exact idxLit_substSmt (fun e he => by simp only [List.mem_singleton] at he; subst he; exact iha)
+      _ ihb
+  | @adt Γ c d i fs args hc hl _ ih =>
+    simp only [tr, hc, trs_eq]
+    refine idxLit_spine _ _ rfl fun t ht => ?_
+    obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
+    exact all_of_zip (Q := fun a => idxLit (tr D S Γ a) = true) (by simpa using hl) ih e he
+  | @tuple Γ es Ts hT hl hes ih =>
+    obtain ⟨_, d, _, _, _, hT'⟩ := fragTy_tuple hT
+    simp only [tr, tyEs_of hl hes, hT', trs_eq]
+    refine idxLit_spine _ _ rfl fun t ht => ?_
+    obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
+    exact all_of_zip (Q := fun a => idxLit (tr D S Γ a) = true) hl ih e he
+  | tupSel _ _ _ ih => simp only [tr]; split <;> simp_all [idxLit]
+  | isCons hc _ ih => simpa [tr, hc, idxLit] using ih
+  | sel hx _ ih => simpa [tr, hx, idxLit] using ih
+  | frac _ => simp only [tr, lit, idxLit]; split <;> (try split) <;> (try split) <;> simp [idxLit]
+  | setEmpty _ => simp [tr, trs, idxLit]
+  | setOne _ _ ih => simpa [tr, trs, idxLit] using ih
+  | _ => simp only [tr]; (try split) <;> (try split) <;> simp_all [idxLit]
+
 /-- The translation of an expression of type `T` is a term of the sort of `T`. -/
 theorem tr_typeof {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : HasTy D S Γ e T) : __smtx_typeof (tr D S Γ e) = trT D T := by
   induction h with
   | var hx hT => simp only [tr, hx]; exact typeof_uconst_wf (trT_wf hS.data hT)
+  | letIn _ _ ha hb iha ihb =>
+    simp only [tr, tyE_eq ha]
+    rw [typeof_substSmt _ _ (idxLit_tr hb), ihb]
+    intro e he
+    simp only [List.mem_singleton] at he
+    subst he
+    exact ⟨plainHead_tr ha, by rw [iha, typeof_uconst_wf (trT_wf hS.data (ha.fragTy hS))]⟩
   | int i => rfl
   | bool b => rfl
   | ite hc ha hb ihc iha ihb =>
@@ -1610,8 +2027,8 @@ theorem tr_typeof {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Ex
     · exact ihf
     · exact ih p hp
   | assume _ _ _ ihb => simpa only [tr] using ihb
-  | assumeAll _ _ _ _ ihb => simpa only [tr] using ihb
-  | assumeAlls _ _ _ _ _ _ ihb => simpa only [tr] using ihb
+  | assumeAll _ _ _ _ _ ihb => simpa only [tr] using ihb
+  | assumeAlls _ _ _ _ _ _ _ ihb => simpa only [tr] using ihb
   | @adt Γ c d i fs args hc hl _ ih =>
     obtain ⟨hd, hi⟩ := findCtor_spec hc
     simp only [tr, hc, trs_eq]

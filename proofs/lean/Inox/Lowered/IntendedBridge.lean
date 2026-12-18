@@ -957,6 +957,57 @@ theorem dispPlainCheck_hApp {G : Graph} {O : Oracle} {Ps : Program} {S : LSig}
   exact dispCheck_hApp_classes hO hR hTW hG hDs hCsK hCsC hTg hGs h.1.1 g ks k hg w hw j B hj hB
     vs vs' hvs ⟨As, U, hT, hO.det (have_typed hO hDA hktas hvs)⟩ hvk fuel r hr
 
+/-- Under `dispCheck`, the dispatchers get stuck where the applications that they answer do, on
+arguments of the types of their parameters. -/
+theorem dispCheck_stuck {G : Graph} {O : Oracle} {Ps : Program} {S : LSig}
+    {Tg : Id → Option Ty} {D : Id → Bool} {Ta : Id → List Ty} {ds csK csC gsT gsA : List Id}
+    {env : Env}
+    (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF Ps)
+    (hG : DispGraph G O Ps S classCodes (TypedCd O Ps env Tg) (typedDom O Ps env Tg))
+    (hDs : ∀ s, D s = true → s ∈ ds)
+    (hCsK : ∀ c s tps ks, S.kinds c = some (s, tps, ks) → c ∈ csK)
+    (hCsC : ∀ c c', S.ctors c = some c' → c ∈ csC)
+    (hTg : ∀ g T, Tg g = some T → g ∈ gsT)
+    (hGs : ∀ g ks k, S.apps g = some (ks, k) → g ∈ gsA)
+    (h : dispCheck Ps S Tg D Ta ds csK csC gsT gsA = true) :
+    ∀ g ks k, S.apps g = some (ks, k) → ∀ w w', TypedCd O Ps env Tg g w →
+      VR S.ctors classCodes w w' →
+      ∀ vs vs', Has S.kinds (TypedCd O Ps env Tg) (.tuple ks) (.TupleV vs) →
+        typedDom O Ps env Tg g vs → VKs S.ctors classCodes ks vs vs' →
+        ∀ fuel, fapply noGraph O Ps fuel w vs = .Stuck →
+          ∃ gg, G g = some gg ∧ gg (w' :: vs') = .Stuck := by
+  simp only [dispCheck, Bool.and_eq_true] at h
+  exact dispStuck_typed hO hR hTW hG (funTysCheck_sound hTg h.1.1.2)
+    (ctorsInjCheck_sound hCsC h.1.2) (dataKindsCheck_sound hDs h.1.1.1.1)
+    (kindsInCheck_sound hCsK h.1.1.1.2) (appsCheck_fk hGs h.2) (appsCheck_kb hGs h.2)
+
+/-- Under `dispPlainCheck`, the dispatchers get stuck where the applications that they answer
+do, on all arguments of their kinds. -/
+theorem dispPlainCheck_stuck {G : Graph} {O : Oracle} {Ps : Program} {S : LSig}
+    {Tg : Id → Option Ty} {D : Id → Bool} {Ta : Id → List Ty} {ds csK csC gsT gsA : List Id}
+    {env : Env}
+    (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF Ps)
+    (hG : DispGraph G O Ps S classCodes (TypedCd O Ps env Tg) (typedDom O Ps env Tg))
+    (hDs : ∀ s, D s = true → s ∈ ds)
+    (hCsK : ∀ c s tps ks, S.kinds c = some (s, tps, ks) → c ∈ csK)
+    (hCsC : ∀ c c', S.ctors c = some c' → c ∈ csC)
+    (hTg : ∀ g T, Tg g = some T → g ∈ gsT)
+    (hGs : ∀ g ks k, S.apps g = some (ks, k) → g ∈ gsA)
+    (h : dispPlainCheck Ps S Tg D Ta ds csK csC gsT gsA = true) :
+    ∀ g ks k, S.apps g = some (ks, k) → ∀ w w', TypedCd O Ps env Tg g w →
+      VR S.ctors classCodes w w' →
+      ∀ vs vs', Has S.kinds (TypedCd O Ps env Tg) (.tuple ks) (.TupleV vs) →
+        VKs S.ctors classCodes ks vs vs' →
+        ∀ fuel, fapply noGraph O Ps fuel w vs = .Stuck →
+          ∃ gg, G g = some gg ∧ gg (w' :: vs') = .Stuck := by
+  simp only [dispPlainCheck, Bool.and_eq_true] at h
+  have hDA := dataArgsCheck_sound hCsK h.1.2
+  have hPlain := appsPlainCheck_sound hGs h.2
+  intro g ks k hg w w' hw hvr vs vs' hvs hvk fuel hst
+  obtain ⟨As, U, hT, hktas⟩ := hPlain g ks k hg
+  exact dispCheck_stuck hO hR hTW hG hDs hCsK hCsC hTg hGs h.1.1 g ks k hg w w' hw hvr
+    vs vs' hvs ⟨As, U, hT, hO.det (have_typed hO hDA hktas hvs)⟩ hvk fuel hst
+
 end Checks
 
 /-! ## Lambda codes and the combined intended graph -/
@@ -1316,9 +1367,10 @@ theorem lower_eval_intended_dom {O : Oracle} {Ps P : Program} {S : LSig} {Tg : I
     (hBase : S.urefs ≠ [] → BaseSound (intendedGraph O Ps S Tg env0 baseG) O Ps P classCodes
       (TypedCd O Ps env0 Tg) S)
     (hNT : NoTP S Ps)
+    (hPS : PartialOk (intendedGraph O Ps S Tg env0 baseG) O Ps P S classCodes (TypedCd O Ps env0 Tg))
     (hS0 : S.tenv = [])
     {lc : List Param → Expr → Option Id} (n : Nat) {m : Nat} {Γ : Id → Option (Expr × LK)}
-    {e e' : Expr} {k : LK} (hl : lower S lc n Γ e = some (e', k))
+    {e e' : Expr} {k : LK} (hl : lower S lc n [] Γ e = some (e', k))
     (B : Int) (env env' : Env)
     (hE : EnvOk (intendedGraph O Ps S Tg env0 baseG) O P S.ctors classCodes S.kinds
       (TypedCd O Ps env0 Tg) B Γ env env')
@@ -1329,7 +1381,7 @@ theorem lower_eval_intended_dom {O : Oracle} {Ps P : Program} {S : LSig} {Tg : I
         ∀ fuel' : Int, max fuel B' ≤ fuel' →
           feval (intendedGraph O Ps S Tg env0 baseG) O P fuel' env' e' = .Ok v' := by
   have hS : S.at [] = S := by cases S; simp only [LSig.at] at hS0 ⊢; rw [hS0]
-  have hLow : Lowers (S.at []) Γ e e' k := by rw [hS]; exact lower_lowers n hl
+  have hLow : Lowers (S.at []) [] Γ e e' k := by rw [hS]; exact lower_lowers n hl
   have hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, TypedCd O Ps env0 Tg g w →
       ∀ j B, classCodes j = some B → B w →
       ∀ vs vs', Has S.kinds (TypedCd O Ps env0 Tg) (.tuple ks) (.TupleV vs) →
@@ -1343,8 +1395,10 @@ theorem lower_eval_intended_dom {O : Oracle} {Ps P : Program} {S : LSig} {Tg : I
   have hFunTys := dispCheck_funTys hTg hDisp
   have hLC := intended_hLamC (baseG := baseG) hO hFunTys hCsL hLamsC hLamTy
   have hNone := intendedGraph_none (O := O) (Ps := Ps) (S := S) (Tg := Tg) (env := env0) hG
-  exact lowers_eval hO hTW hF hC hNone hApp hUn hUnT hLam hLC hInl hRef hMerge hBase hNT (fun h => nomatch h) m hLow
-    B env env' hE ⟨tyOk_nil _ _, hTy⟩ fuel hf v hv
+  exact lowers_eval hO hTW hF hC hNone hApp hUn hUnT
+    (fun c ps b h n caps hl env ht hc _ => hLam c ps b h n caps hl env ht hc)
+    (fun c ps b h hl env ht hc _ => hLC c ps b h hl env ht hc) hInl hRef hMerge hBase hNT (fun h => nomatch h) hPS m hLow
+    B env env' hE ⟨tyOk_nil _ _, hTy⟩ pathOk_nil fuel hf v hv
 
 /-- Top-level soundness theorem composing `lower_lowers`, `lowers_eval`, and `hApp_classes` under
 `intendedGraph` when `dispPlainCheck` verifies plain argument kinds (`KTA`/`DataArgs`). -/
@@ -1398,9 +1452,10 @@ theorem lower_eval_intended {O : Oracle} {Ps P : Program} {S : LSig} {Tg : Id �
     (hBase : S.urefs ≠ [] → BaseSound (intendedGraph O Ps S Tg env0 baseG) O Ps P classCodes
       (TypedCd O Ps env0 Tg) S)
     (hNT : NoTP S Ps)
+    (hPS : PartialOk (intendedGraph O Ps S Tg env0 baseG) O Ps P S classCodes (TypedCd O Ps env0 Tg))
     (hS0 : S.tenv = [])
     {lc : List Param → Expr → Option Id} (n : Nat) {m : Nat} {Γ : Id → Option (Expr × LK)}
-    {e e' : Expr} {k : LK} (hl : lower S lc n Γ e = some (e', k))
+    {e e' : Expr} {k : LK} (hl : lower S lc n [] Γ e = some (e', k))
     (B : Int) (env env' : Env)
     (hE : EnvOk (intendedGraph O Ps S Tg env0 baseG) O P S.ctors classCodes S.kinds
       (TypedCd O Ps env0 Tg) B Γ env env')
@@ -1412,7 +1467,7 @@ theorem lower_eval_intended {O : Oracle} {Ps P : Program} {S : LSig} {Tg : Id �
           feval (intendedGraph O Ps S Tg env0 baseG) O P fuel' env' e' = .Ok v' := by
   simp only [dispPlainCheck, Bool.and_eq_true] at hDisp
   refine lower_eval_intended_dom hO hR hTW hF hC hDs hCsK hCsC hTg hGs hCsL hDisp.1.1 hLamsC
-    (fun g ks k hg vs hvs => ?_) hLamTy hG hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 n hl B env env'
+    (fun g ks k hg vs hvs => ?_) hLamTy hG hUn hUnT hLam hInl hRef hMerge hBase hNT hPS hS0 n hl B env env'
     hE hTy fuel hf v hv
   obtain ⟨As, U, hT, hktas⟩ := appsPlainCheck_sound hGs hDisp.2 g ks k hg
   exact ⟨As, U, hT, hO.det (have_typed hO (dataArgsCheck_sound hCsK hDisp.1.2) hktas hvs)⟩

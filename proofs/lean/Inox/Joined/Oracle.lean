@@ -32,7 +32,7 @@ theorem no_input_solution_intended (sound : LogosSound) (hty : Inox.Extend.Logos
     {sk ms gd : Bool} (hR : readInput certificate sk ms gd = .ok R)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L)) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped Oracle.intended.extVariant { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.Hyps Oracle.intended.extVariant { R with interps := is } →
       ∀ vs, ¬ InputSolution Oracle.intended.extVariant { R with interps := is } vs := fun is hit =>
   no_input_solution sound
     (Oracle.extVariant_sound Oracle.intended_sound (Oracle.intended_typingWF R.program))

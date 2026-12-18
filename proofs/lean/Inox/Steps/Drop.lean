@@ -424,6 +424,15 @@ theorem tr_mid {p : Id → Bool} {z : Id} {w : Value} (hz : p z = false) :
 
 /-- An expression in which `z` is not free holds or fails alike with a binding of `z` among the
 bindings of the environment. -/
+theorem feval_off_mid {z : Id} {e : Expr} (h : occurs_free z e = false) {tys : List TypeBinding}
+    (B1 l : List Binding) (w : Value) (n : Int) :
+    feval G O P n (.Env tys (append_env B1 (.Binding z w :: l))) e =
+      feval G O P n (.Env tys (append_env B1 l)) e := by
+  refine (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).1 e (Nat.lt_succ_self _) n tys _ _ ?_
+  refine Inox.Local.Agree.of_trim ?_
+  rw [Inox.Local.trim_eq, Inox.Local.trim_eq, Inox.FLocal.append_env_eq, Inox.FLocal.append_env_eq]
+  exact tr_mid h B1 [] l
+
 theorem ftruth_off_mid {z : Id} {e : Expr} (h : occurs_free z e = false) {tys : List TypeBinding}
     (B1 l : List Binding) (w : Value) (n : Int) :
     ftruth G O P n (.Env tys (append_env B1 (.Binding z w :: l))) e =
@@ -449,14 +458,16 @@ theorem feval_off {X : List Id} {e : Expr} (h : offX X e = true) {tys : List Typ
   Inox.FLocal.feval_local (agree_off h bs vars hk) n
 
 /-- `drop-variables`: a quantifier over parameters whose types have values, of a body that doesn't
-read them, is its body. -/
+read them, is its body. Where the functions are partial, the quantifier holds where its body is
+stuck while the body doesn't, so Inox keeps it, and so does the checker (`TruthCheck.total`). -/
 def dropCheck (_ : List Fact) (t t' : Expr) : Bool :=
   match t with
   | .Forall ps b => exprEq 1000 b t' && (avoids (param_ids ps) b || offX (param_ids ps) b) &&
     inhab ps
   | _ => false
 
-theorem dropCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact}
+theorem dropCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : partialFns P = false)
+    {Fs : List Fact}
     {t t' : Expr} (h : dropCheck Fs t t' = true) :
     ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
       ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by
@@ -485,7 +496,7 @@ theorem dropCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fac
       obtain ⟨vs, -, hvs, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 ht
       exact ⟨m, (key vs m hvs) ▸ hm⟩
     | true =>
-      have hall := (Inox.FLocal.asmC_true_iff hO).1 ht
+      have hall := (Inox.FLocal.asmC_true_iff_total hO hpf).1 ht
       obtain ⟨vs, hvs⟩ := inhab_vals hO ps hin (capture env (.Forall ps (.BooleanLiteral true)))
       obtain ⟨m, hm⟩ := hall vs fun _ => hvs
       exact ⟨m, (key vs m hvs) ▸ hm⟩

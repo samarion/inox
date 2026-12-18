@@ -1388,14 +1388,35 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
       obtain ⟨hv, hM⟩ := ihb env v hE he
       exact ⟨hv, fun M hw hc hV => by simp only [tr]; exact hM M hw hc hV⟩
-  | assumeAll _ _ _ _ ihb =>
+  | assumeAll _ _ _ _ _ ihb =>
     intro env v hE he
-    obtain ⟨hv, hM⟩ := ihb env v hE (Inox.FMono.feval_propAssume_inv he).2
+    obtain ⟨hv, hM⟩ := ihb env v hE (Inox.FMono.feval_propAssume_body he)
     exact ⟨hv, fun M hw hc hV => by simp only [tr]; exact hM M hw hc hV⟩
-  | assumeAlls _ _ _ _ _ _ ihb =>
+  | assumeAlls _ _ _ _ _ _ _ ihb =>
     intro env v hE he
-    obtain ⟨hv, hM⟩ := ihb env v hE (Inox.FMono.feval_propAssume_inv he).2
+    obtain ⟨hv, hM⟩ := ihb env v hE (Inox.FMono.feval_propAssume_body he)
     exact ⟨hv, fun M hw hc hV => by simp only [tr]; exact hM M hw hc hV⟩
+  | @letIn Γ x a b T U hfr hun ha hb iha ihb =>
+    intro env v hE he
+    rw [fevalA] at he
+    ok_split he
+    rename_i va hva
+    obtain ⟨hvaT, haM⟩ := iha env va hE hva
+    obtain ⟨tys, vars⟩ := env
+    simp only [env_bind] at he
+    obtain ⟨hv, hbM⟩ := ihb _ v (envTy_bound hE hvaT) he
+    refine ⟨hv, fun M hw hc hV => ?_⟩
+    simp only [tr, tyE_eq ha]
+    rw [eval_subst _ _ _ (noBinder_tr hb)]
+    · have hbv : bindingValues M [(nm x, trT D T, tr D S Γ a)] = [(nm x, trT D T, trV D va)] := by
+        simp [bindingValues, haM M hw hc hV]
+      have hty := typed_trV hS.data M (nm x) hvaT
+      rw [hbv, ← letModel]
+      exact hbM _ (wf_let hw x T hty.1 hty.2) (callsOk_let hfr hc _) (varsOk_let hV x T va)
+    · intro e he
+      simp only [List.mem_singleton] at he
+      subst he
+      exact ⟨hun, plainHead_tr ha⟩
   | @adt Γ c d i fs args hc hl _ ih =>
     exact ev_adt hO hS hPD hc hl ih
   | @tuple Γ es Ts hT hl hes ih =>

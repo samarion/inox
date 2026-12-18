@@ -460,10 +460,14 @@ theorem tav_transfer (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {X : Li
         exact (Inox.FLocal.asmC_false_iff hO).2 ⟨us, hTW.wfc (hw us), by rw [hty]; exact hus, n, hinst us n _ hus hn⟩
       | true =>
         have hall := (Inox.FLocal.asmC_true_iff hO).1 ht
-        refine (Inox.FLocal.asmC_true_iff hO).2 fun us hus => ?_
+        refine (Inox.FLocal.asmC_true_iff hO).2 fun us hus hns => ?_
         have hus := hus (hTW.wfc (hw us))
         rw [hty] at hus
-        obtain ⟨n, hn⟩ := hall us fun _ => hus
+        obtain ⟨n, hn⟩ := hall us (fun _ => hus) fun hp hbd ⟨k, hk⟩ => hns hp hbd ⟨k, by
+          obtain ⟨cs, hcs⟩ := hbd
+          simp only [finstanceA, hcs] at hk ⊢
+          rw [← feval_avoids (lookup_append_congr h cs) _ hb]
+          exact hk⟩
         exact ⟨n, hinst us n _ hus hn⟩
     · simp at hf
 
@@ -489,7 +493,11 @@ theorem qext (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {x : Id} {T : T
     (hd : ∀ y ∈ param_ids (.Param x T :: xr), y ∉ param_ids zs)
     (hR : EnvInv O P R)
     (hT : ∀ m E, ftruth noGraph O P m E S = .Ok true → ∀ ws,
-      O.params_have_types P E ws zs = true → ∃ m', ftinstance noGraph O P m' E zs ws R = .Ok true)
+      O.params_have_types P E ws zs = true →
+      (partialFns P = true → ¬ ∃ k, finstance noGraph O P k E zs ws R = .Stuck) →
+      ∃ m', ftinstance noGraph O P m' E zs ws R = .Ok true)
+    (hSt : partialFns P = true → ∀ m E, feval noGraph O P m E S = .Stuck → ∀ ws,
+      O.params_have_types P E ws zs = true → ∃ k, finstance noGraph O P k E zs ws R = .Stuck)
     (hF : ∀ m E, ftruth noGraph O P m E S = .Ok false → ∃ ws,
       O.params_have_types P E ws zs = true ∧ ∃ m', ftinstance noGraph O P m' E zs ws R = .Ok false)
     {fuel : Int} {env : Env} {r : Bool}
@@ -543,6 +551,25 @@ theorem qext (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {x : Id} {T : T
     rw [Inox.Scoped.bind_all_keys hB] at hy
     rw [Inox.Scoped.bind_all_keys hcs]
     exact hd y hy
+  have hinstF : ∀ u vs ws B m, bind_all (param_ids (.Param x T :: xr)) (u :: vs) = .Ok B →
+      ws.length = zs.length →
+      finstance noGraph O P m (.Env tys vars) (.Param x T :: (xr ++ zs)) (u :: (vs ++ ws)) R =
+        finstance noGraph O P m (.Env tys (append_env B vars)) zs ws R ∧
+      ∃ bs, bind_all (param_ids (.Param x T :: (xr ++ zs))) (u :: (vs ++ ws)) = .Ok bs := by
+    intro u vs ws B m hB hl
+    obtain ⟨cs, hcs⟩ := bind_of_length (param_ids zs) ws (by rw [param_ids_length]; exact hl)
+    have hb : bind_all (param_ids (.Param x T :: (xr ++ zs))) (u :: (vs ++ ws)) = .Ok (B ++ cs) := by
+      have h := bind_all_append hB hcs
+      simpa [param_ids, param_ids_append] using h
+    refine ⟨?_, _, hb⟩
+    simp only [finstanceA, hcs, hb]
+    rw [append_env_append]
+    refine (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).1 R (Nat.lt_succ_self _) m tys _ _
+      (fun y _ => ?_)
+    refine lookup_append_comm vars B cs (fun y hy => ?_) y
+    rw [Inox.Scoped.bind_all_keys hB] at hy
+    rw [Inox.Scoped.bind_all_keys hcs]
+    exact hd y hy
   rcases hcase with ⟨rfl, us, hwus, hus, m, hm⟩ | ⟨rfl, hall⟩
   · have hl := params_length hO hus
     cases us with
@@ -558,7 +585,7 @@ theorem qext (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {x : Id} {T : T
       refine (Inox.FLocal.asmC_false_iff hO).2 ⟨u :: (vs ++ ws), by rw [heq]; exact hwn, ?_, m',
         hinst u vs ws B m' false hB hlw hm'⟩
       rw [heq, hty u vs ws hl' (.Env tys (append_env B vars)) hwn hwus, hus, hws, Bool.and_self]
-  · refine (Inox.FLocal.asmC_true_iff hO).2 fun us hus => ?_
+  · refine (Inox.FLocal.asmC_true_iff hO).2 fun us hus hns => ?_
     rw [heq] at hus
     cases us with
     | nil =>
@@ -579,7 +606,7 @@ theorem qext (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {x : Id} {T : T
         · rfl
       have hlr := params_length hO hTN
       simp only [List.length_append] at hlr
-      rw [← List.take_append_drop xr.length rest] at hTN hus ⊢
+      rw [← List.take_append_drop xr.length rest] at hTN hus hns ⊢
       have hl1 : (rest.take xr.length).length = xr.length := by
         rw [List.length_take]; omega
       have hl2 : (rest.drop xr.length).length = zs.length := by
@@ -606,9 +633,14 @@ theorem qext (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {x : Id} {T : T
                 (env_bind E x u) (rest.take xr.length)))
               simp only [Oracle.answer, hTN.1] at hd
               cases hTW.detC_functional hd hf
-      obtain ⟨m, hm⟩ := hall _ hsrc
+      have hF0 := fun k => hinstF u _ _ B k hB hl2
+      obtain ⟨m, hm⟩ := hall _ hsrc fun hp _ ⟨k, hk⟩ => by
+        simp only [finstanceA, hB] at hk
+        obtain ⟨k', hk'⟩ := hSt hp k _ hk _ hTN.2
+        exact hns hp (hF0 k').2 ⟨k', (hF0 k').1.trans hk'⟩
       simp only [ftinstanceA, hB] at hm
-      obtain ⟨m', hm'⟩ := hT m _ hm _ hTN.2
+      obtain ⟨m', hm'⟩ := hT m _ hm _ hTN.2 fun hp ⟨k, hk⟩ =>
+        hns hp (hF0 k).2 ⟨k, (hF0 k).1.trans hk⟩
       exact ⟨m', hinst u _ _ B m' true hB hl2 hm'⟩
 
 /-! ## Renaming the parameters of a quantifier -/
