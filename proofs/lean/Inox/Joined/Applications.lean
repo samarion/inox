@@ -6461,19 +6461,29 @@ theorem has_fnSort_ht {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
     · cases hty
   | _ => simp at hk
 
+/-- A function value of a type of `FnPlainAt` whose function `compFn` gives is of the type of the
+function values that it applies (`CodeTy`). -/
+theorem compFn_codeTy {O : Oracle} {L : Link} {R : InputRead} {T : Ty} {g : Id} {w : Value}
+    (h : L.compFn R T = some g) (hF : FnPlainAt O R T w) : CodeTy O R L g w := by
+  obtain ⟨Ts, U, ha, he, hA, hU⟩ := compFn_spec h
+  exact ⟨_, ha, hF Ts U he hA hU⟩
+
 mutual
 /-- A component of a tuple of a type of `compKind` is of its kind, and relates to the value it
-is lowered to at that kind. -/
-theorem comp_has_vk {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {K : Id → Option Id}
-    {C : Codes} : ∀ {T : Ty} {v v' : Value} {k : LK}, OfTy R.ctors R.sorts T v →
-      compKind (L.dataArg R) T = some k → VR K C v v' → Has (L.sig R).kinds Cd k v ∧ VK K C k v v'
-  | _, _, _, _, .int _, hk, h => by
+is lowered to as its kind does. -/
+theorem comp_has_vk {O : Oracle} {L : Link} {R : InputRead} {Cd : Id → Value → Prop}
+    {K : Id → Option Id} {C : Codes}
+    (hcf : ∀ T g w, L.compFn R T = some g → FnPlainAt O R T w → Cd g w) :
+    ∀ {T : Ty} {v v' : Value} {k : LK}, OfTy R.ctors R.sorts T v → CompFn O R T v →
+      compKind (L.dataArg R) (L.compFn R) T = some k → VR K C v v' →
+      Has (L.sig R).kinds Cd k v ∧ VK K C k v v'
+  | _, _, _, _, .int _, _, hk, h => by
     simp only [compKind, Option.some.injEq] at hk; subst hk; exact ⟨.int _, h⟩
-  | _, _, _, _, .bool _, hk, h => by
+  | _, _, _, _, .bool _, _, hk, h => by
     simp only [compKind, Option.some.injEq] at hk; subst hk; exact ⟨.prim rfl, h⟩
-  | _, _, _, _, .real _, hk, h => by
+  | _, _, _, _, .real _, _, hk, h => by
     simp only [compKind, Option.some.injEq] at hk; subst hk; exact ⟨.prim rfl, h⟩
-  | _, _, _, _, @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs hl hvs vtps he, hk, h => by
+  | _, _, _, _, @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs hl hvs vtps he, _, hk, h => by
     simp only [compKind] at hk
     split at hk
     · next hd =>
@@ -6481,34 +6491,44 @@ theorem comp_has_vk {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {K :
       simp only [Link.dataArg, Bool.and_eq_true] at hd
       exact ⟨has_dataKind hd.1 hd.2 (OfTy.adt hc hs hl hvs he), h⟩
     · cases hk
-  | _, _, _, _, @OfTy.tuple _ _ Ts vs hvs, hk, h => by
+  | _, _, _, _, @OfTy.tuple _ _ Ts vs hvs, hF, hk, h => by
     simp only [compKind] at hk
     obtain ⟨ks, hks, rfl⟩ := Option.map_eq_some_iff.mp hk
     obtain ⟨vs', rfl, hr⟩ := vr_tuple_inv h
-    rw [← map_paramTy Ts] at hks
-    exact comps_has_vk hvs hks hr
-  | _, _, _, _, .bv .., hk, _ | _, _, _, _, .tparam .., hk, _ | _, _, _, _, .refine .., hk, _
-  | _, _, _, _, .fn .., hk, _ | _, _, _, _, .set .., hk, _ | _, _, _, _, .map .., hk, _
-  | _, _, _, _, .char .., hk, _ | _, _, _, _, .unit, hk, _ => by
+    simp only [CompFn] at hF
+    rw [← map_paramTy Ts] at hks hF
+    exact comps_has_vk hcf hvs hF hks hr
+  | _, _, _, _, .fn, hF, hk, h => by
+    simp only [compKind] at hk
+    obtain ⟨g, hg, rfl⟩ := Option.map_eq_some_iff.mp hk
+    exact ⟨.code (hcf _ g _ hg hF), h⟩
+  | _, _, _, _, .bv .., _, hk, _ | _, _, _, _, .tparam .., _, hk, _
+  | _, _, _, _, .refine .., _, hk, _ | _, _, _, _, .set .., _, hk, _
+  | _, _, _, _, .map .., _, hk, _ | _, _, _, _, .char .., _, hk, _
+  | _, _, _, _, .unit, _, hk, _ => by
     simp [compKind] at hk
 /-- `comp_has_vk` of each component. -/
-theorem comps_has_vk {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {K : Id → Option Id}
-    {C : Codes} : ∀ {fs : List Param} {vs vs' : List Value} {ks : List LK},
-      OfTys R.ctors R.sorts fs vs → compKinds (L.dataArg R) (fs.map paramTy) = some ks →
+theorem comps_has_vk {O : Oracle} {L : Link} {R : InputRead} {Cd : Id → Value → Prop}
+    {K : Id → Option Id} {C : Codes}
+    (hcf : ∀ T g w, L.compFn R T = some g → FnPlainAt O R T w → Cd g w) :
+    ∀ {fs : List Param} {vs vs' : List Value} {ks : List LK},
+      OfTys R.ctors R.sorts fs vs → CompFns O R (fs.map paramTy) vs →
+      compKinds (L.dataArg R) (L.compFn R) (fs.map paramTy) = some ks →
       VRs K C vs vs' →
       Has (L.sig R).kinds Cd (.tuple ks) (.TupleV vs) ∧
         VK K C (.tuple ks) (.TupleV vs) (.TupleV vs')
-  | _, _, _, _, .nil, hk, .nil => by
+  | _, _, _, _, .nil, _, hk, .nil => by
     simp only [List.map_nil, compKinds, Option.some.injEq] at hk
     subst hk
     exact ⟨.tupleNil, by simp [VK, VKs]⟩
-  | _, _, _, _, .cons hv hr, hk, .cons h1 hs => by
+  | _, _, _, _, .cons hv hr, hF, hk, .cons h1 hs => by
     simp only [List.map_cons, paramTy, compKinds] at hk
+    simp only [List.map_cons, paramTy, CompFns] at hF
     split at hk
     · next k ks' h1' h2' =>
       cases hk
-      obtain ⟨ha, va⟩ := comp_has_vk hv h1' h1
-      obtain ⟨hb, vb⟩ := comps_has_vk hr h2' hs
+      obtain ⟨ha, va⟩ := comp_has_vk hcf hv hF.1 h1' h1
+      obtain ⟨hb, vb⟩ := comps_has_vk hcf hr hF.2 h2' hs
       refine ⟨.tupleCons ha hb, ?_⟩
       simp only [VK, VKs] at vb ⊢
       exact ⟨va, vb⟩
@@ -6916,8 +6936,14 @@ private theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L :
       · -- a variable of a type of tuples, of the kinds of its components
         rw [he] at hyk
         cases hyk
+        obtain ⟨v', hv1', hF⟩ := bind_lookup_typed R.vars vs bs hbs hff x _ h2
+        rw [hv1] at hv1'
+        cases hv1'
+        have hF' : CompFn O R (.TupleType Ts) v := by
+          cases hv2; simpa only [FieldFns, CompFn] using hF
         obtain ⟨hh, hvk⟩ := comp_has_vk (L := L) (R := R) (Cd := CodeTy O R L)
-          (T := .TupleType Ts) hv2 (by simp only [compKind, hks]; rfl) (hvr rfl rfl)
+          (fun _ _ _ hg hw => compFn_codeTy hg hw) (T := .TupleType Ts) hv2 hF'
+          (by simp only [compKind, hks]; rfl) (hvr rfl rfl)
         exact ⟨hh, lowerV cd (L.sig R).ctors v, hvk, fun _ _ => by simp only [fevalA, hlv]⟩
   · cases hx'
 /-- The values of the variables of the query are of the types of the query in the data of the

@@ -2815,9 +2815,31 @@ def fnFieldOk (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .FunctionType Ts U => Ts.all (argFnOk cs ss) && resTyOk U
   | _ => false
 
+/-- A function value `w` of the type `T` of function values is of each type of function values of
+the erasure of `T` whose parameters are of `argFnOk` and whose result is of `resTyOk`, as
+`FunPlain` types them. -/
+def FnPlainAt (O : Oracle) (R : InputRead) (T : Ty) (w : Value) : Prop :=
+  ∀ Ts U, erase (.FunctionType Ts U) = erase T → (∀ A ∈ Ts, argFnOk R.ctors R.sorts A = true) →
+    resTyOk U = true → FunPlain O R (.FunctionType Ts U) w
+
+mutual
+/-- The function values of the components of a value of a type of tuples, at any nesting, are of
+the types of `FnPlainAt` of the types of their components. -/
+def CompFn (O : Oracle) (R : InputRead) : Ty → Value → Prop
+  | .TupleType Ts, .TupleV vs => CompFns O R Ts vs
+  | .FunctionType As W, w => FnPlainAt O R (.FunctionType As W) w
+  | .PiType qs W, w => FnPlainAt O R (.PiType qs W) w
+  | _, _ => True
+/-- `CompFn` of each component. -/
+def CompFns (O : Oracle) (R : InputRead) : List Ty → List Value → Prop
+  | T :: Ts, v :: vs => CompFn O R T v ∧ CompFns O R Ts vs
+  | _, _ => True
+end
+
 /-- The function values of the fields of the value `v` of a datatype of the type `T` are of the
 types of their fields, where the type parameters of the sort are the type arguments of `T`
-without their refinements, as `FunPlain` types them, where these types are of `fnFieldOk`. -/
+without their refinements, as `FunPlain` types them, where these types are of `fnFieldOk`; and
+those of the components of a value of a type of tuples are of `CompFns`. -/
 def FieldFns (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
   match T, v with
   | .ADTType s Us, .ADTV c _ vs =>
@@ -2827,6 +2849,7 @@ def FieldFns (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
         | .Param _ T0 => isArrow T0 = true →
           fnFieldOk R.ctors R.sorts (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) = true →
           FunPlain O R (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) w) fs vs
+  | .TupleType Ts, .TupleV vs => CompFns O R Ts vs
   | _, _ => True
 
 /-- The variables in which a value of the type `T` of function values is typed: none where its

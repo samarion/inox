@@ -1311,20 +1311,52 @@ def Link.dataArg (L : Link) (R : InputRead) (s : Id) (Us : List Ty) : Bool :=
 
 mutual
 /-- The kind of a component of a variable of a type of tuples: the integers, the Booleans and
-the reals, the values of a sort that `dk` holds of at its type arguments, and tuples of these. -/
-def compKind (dk : Id → List Ty → Bool) : Ty → Option LK
+the reals, the values of a sort that `dk` holds of at its type arguments, the codes of the function
+values of a type that `cf` gives a function of, and tuples of these. -/
+def compKind (dk : Id → List Ty → Bool) (cf : Ty → Option Id) : Ty → Option LK
   | .IntegerType => some .int
   | .BooleanType | .RealType => some .prim
   | .ADTType s Us => if dk s Us then some (.data s) else none
-  | .TupleType Ts => (compKinds dk Ts).map .tuple
+  | .TupleType Ts => (compKinds dk cf Ts).map .tuple
+  | .FunctionType As W => (cf (.FunctionType As W)).map .code
+  | .PiType qs W => (cf (.PiType qs W)).map .code
   | _ => none
 /-- `compKind` of each component. -/
-def compKinds (dk : Id → List Ty → Bool) : List Ty → Option (List LK)
+def compKinds (dk : Id → List Ty → Bool) (cf : Ty → Option Id) : List Ty → Option (List LK)
   | [] => some []
-  | T :: Ts => match compKind dk T, compKinds dk Ts with
+  | T :: Ts => match compKind dk cf T, compKinds dk cf Ts with
     | some k, some ks => some (k :: ks)
     | _, _ => none
 end
+
+/-- Whether the function `g` applies, as codes, the function values of a type with the erasure of
+`T`: no graph of a typed function variable (`fnT`), applying function values (`appTy`) of a type
+of function values with the erasure of `T`, whose parameters are of `argFnOk` and whose result is
+of `resTyOk`. -/
+def Link.codeFor (L : Link) (R : InputRead) (T : Ty) (g : Id) : Bool :=
+  (L.fnT.lookup g).isNone && match L.appTy R g with
+    | some (.FunctionType Ts U) => tyEq 100 (erase (.FunctionType Ts U)) (erase T) &&
+      Ts.all (argFnOk R.ctors R.sorts) && resTyOk U
+    | _ => false
+
+/-- The function that applies the codes of the function values of the type `T` of a component of
+a tuple: the first of the functions of the link applying function values (`wa`, `ψ`, `gt`) of
+`codeFor`. -/
+def Link.compFn (L : Link) (R : InputRead) (T : Ty) : Option Id :=
+  (L.wa.map (·.1) ++ L.ψ.map (·.2) ++ L.gt.map (·.1)).find? (L.codeFor R T)
+
+theorem compFn_spec {L : Link} {R : InputRead} {T : Ty} {g : Id} (h : L.compFn R T = some g) :
+    ∃ Ts U, L.appTy R g = some (.FunctionType Ts U) ∧
+      erase (.FunctionType Ts U) = erase T ∧ (∀ A ∈ Ts, argFnOk R.ctors R.sorts A = true) ∧
+      resTyOk U = true := by
+  have hc := List.find?_some h
+  simp only [Link.codeFor, Bool.and_eq_true] at hc
+  obtain ⟨-, hc⟩ := hc
+  split at hc
+  · next Ts U ha =>
+    simp only [Bool.and_eq_true, List.all_eq_true] at hc
+    exact ⟨Ts, U, ha, Inox.Lowered.tyEq_eq _ _ _ hc.1.1, hc.1.2, hc.2⟩
+  · cases hc
 
 /-- What a variable of the input of the type `T` is lowered to, where it is matched with the
 variable `y` of the query: of the kind of the values of its sort for a sort of `dataKind` or of
@@ -1335,7 +1367,7 @@ def Link.ctxD (L : Link) (R : InputRead) (y : Id) (T : Ty) : Expr × LK :=
     if (L.dataKind R s || L.fnSort R s) && tysEqB (erase_all Us) (L.instTargs R s) then
       (.Variable y, .data s)
     else ctxOf y T
-  | .TupleType Ts => match compKinds (L.dataArg R) Ts with
+  | .TupleType Ts => match compKinds (L.dataArg R) (L.compFn R) Ts with
     | some ks => (.Variable y, .tuple ks)
     | none => ctxOf y T
   | _ => ctxOf y T
@@ -1356,7 +1388,7 @@ theorem ctxD_cases (L : Link) (R : InputRead) (y : Id) (T : Ty) :
       (∃ s Us, T = .ADTType s Us ∧ (L.dataKind R s || L.fnSort R s) = true ∧
         tysEqB (erase_all Us) (L.instTargs R s) = true ∧
         L.ctxD R y T = (.Variable y, .data s)) ∨
-      ∃ Ts ks, T = .TupleType Ts ∧ compKinds (L.dataArg R) Ts = some ks ∧
+      ∃ Ts ks, T = .TupleType Ts ∧ compKinds (L.dataArg R) (L.compFn R) Ts = some ks ∧
         L.ctxD R y T = (.Variable y, .tuple ks) := by
   unfold Link.ctxD; split
   · split

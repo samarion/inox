@@ -4674,8 +4674,14 @@ private theorem intended_env {O : Inox.Semantics.Oracle} {G : Inox.Semantics.Gra
               fun _ _ => by simp only [Inox.Semantics.fevalA, Inox.Semantics.env_vars, hlv]⟩
           · rw [he] at hyk
             cases hyk
+            obtain ⟨v', hv1', hF⟩ := bind_lookup_typed R.vars vs bs hbs hff x _ hT
+            rw [hv1] at hv1'
+            cases hv1'
+            have hF' : CompFn O R (.TupleType Ts) v := by
+              cases hv2O; simpa only [FieldFns, CompFn] using hF
             obtain ⟨hh, hvk⟩ := comp_has_vk (L := L) (R := R) (Cd := CodeTy O R L)
-              (T := .TupleType Ts) hv2O (by simp only [compKind, hks]; rfl) (hvr rfl rfl)
+              (fun _ _ _ hg hw => compFn_codeTy hg hw) (T := .TupleType Ts) hv2O hF'
+              (by simp only [compKind, hks]; rfl) (hvr rfl rfl)
             exact ⟨_, hv1, hh, lowerV Inox.Classes.classCode (L.sig R).ctors v, hvk,
               fun _ _ => by simp only [Inox.Semantics.fevalA, Inox.Semantics.env_vars, hlv]⟩
   · cases hx
