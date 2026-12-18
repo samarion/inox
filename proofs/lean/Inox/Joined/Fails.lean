@@ -63,16 +63,19 @@ theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
     (hS0 : S.tenv = []) {cg : List (Ty × Id)} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
       O.has_type Ps (.Env [] vars) v U = true → Cd g v)
+    {dk : Id → List Ty → Bool}
+    (hDK : ∀ s tps vars v, dk s tps = true → closedTys tps = true →
+      O.has_type Ps (.Env [] vars) v (.ADTType s tps) = true → Has S.kinds Cd (.data s) v)
     {Γ : Id → Option (Expr × LK)} {env : Env} {qs : List Param} {b b' : Expr} {fuel : Int}
     (hty : env_types env = []) (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env')
-    (hlow : Lowers S (wctx Γ cg ω qs) b b' .prim)
+    (hlow : Lowers S (wctxK dk Γ cg ω qs) b b' .prim)
     (he : ftruth noGraph O Ps fuel env (.Forall qs b) = .Ok false)
     (hw : ∀ p ∈ wits O Ps cg ω env (.Forall qs b), WitL S.ctors C env' p) :
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' b' = .Ok (.BoolV false) := by
   obtain ⟨hp, Nw, -, hi⟩ := witness_spec hO (forall_false hO he)
   obtain ⟨hb, tys, vars, bs, rfl, hbs, hx⟩ := finst_ok hi
   simp only [wits, List.mem_append] at hw
-  have hE' := envOk_wctx (ω := ω) hO hTW hCg (by simpa [capture, env_types] using hty) hE hp hbs
+  have hE' := envOk_wctxK (ω := ω) hO hTW hCg hDK (by simpa [capture, env_types] using hty) hE hp hbs
     (fun p hp' => hw p (.inl hp'))
   rw [hx] at hb
   obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hb
@@ -289,8 +292,73 @@ theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} 
   · simp [Inox.FMono.leafT] at he
   · simp [Inox.FMono.leafT] at he
 
+theorem wctxK_prim {dk : Id → List Ty → Bool} {cg : List (Ty × Id)} {ω : List (Id × Id)}
+    {Γ : Id → Option (Expr × LK)} :
+    ∀ {ps : List Param} {ks : List LK}, PrimPs [] ps ps ks → wctxK dk Γ cg ω ps = wctx Γ cg ω ps
+  | [], [], _ => rfl
+  | .Param x T :: ps, _ :: _, ⟨_, hT, h⟩ => by
+    simp only [wctxK, wctx]
+    rw [wctxK_prim h, witVarK_noADT (by rcases hT with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> simp [baseTy])]
+
 /-- `fails_lowered` and `fails_call_lowered` give `FalseSound` for the quantifiers and calls `X`
 whose witnesses are the values of the variables of the query that witness them. -/
+theorem falseSound_ofK {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
+    (hF : Funs Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
+    (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
+      ∀ j B, C j = some B → B w →
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
+        ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
+          ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
+    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
+      unintEvalAt O Ps fuel f θ vs = .Ok r →
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
+      env_types env = [] → capture env (.Lambda ps b) = env →
+        (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
+        lookup_var (env_vars env) p.1 = .Ok w) →
+      ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i) (S.lamArgs c) vs →
+      Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
+        B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
+        ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
+    (hLamC : ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
+      env_types env = [] → capture env (.Lambda ps b) = env →
+      ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
+          LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
+      Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, C j = some B ∧
+        B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j))
+    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
+      ∀ ts, S.inlT f = some ts → ts = tparams)
+    (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
+      S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
+      Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+      unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
+        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
+    (hMerge : MapsOk G O P S)
+    (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
+    (hS0 : S.tenv = []) {cg : List (Ty × Id)} {ω : List (Id × Id)} {B : Int} {env' : Env}
+    (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
+      O.has_type Ps (.Env [] vars) v U = true → Cd g v)
+    {dk : Id → List Ty → Bool}
+    (hDK : ∀ s tps vars v, dk s tps = true → closedTys tps = true →
+      O.has_type Ps (.Env [] vars) v (.ADTType s tps) = true → Has S.kinds Cd (.data s) v)
+    {Γ : Id → Option (Expr × LK)} {env : Env} {X : List Expr}
+    (hty : env_types env = []) (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env')
+    (hW : ∀ e ∈ X, ∀ p ∈ witsC O Ps cg ω env e, WitL S.ctors C env' p) :
+    FalseSound S Γ (fun qs Γ => wctxK dk Γ cg ω qs) O Ps env G P env' X :=
+  ⟨fun _ _ _ hx hlow _ he => fails_lowered hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hS0 hCg hDK hty hE hlow he
+      fun p hp => hW _ hx p (by simpa [witsC] using hp),
+    fun _ _ _ _ _ _ _ _ _ hx hf ht hθ hT hlow _ he => by
+      beta_reduce at hlow
+      rw [wctxK_prim hT.right] at hlow
+      exact fails_call_lowered hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hS0 hCg hf ht
+        (hS0 ▸ hθ) hT hty hE hlow he (hW _ hx)⟩
+
+/-- `falseSound_ofK` at `wctx`: where no sort is witnessed by its kind. -/
 theorem falseSound_of {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
@@ -335,10 +403,10 @@ theorem falseSound_of {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
     {Γ : Id → Option (Expr × LK)} {env : Env} {X : List Expr}
     (hty : env_types env = []) (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env')
     (hW : ∀ e ∈ X, ∀ p ∈ witsC O Ps cg ω env e, WitL S.ctors C env' p) :
-    FalseSound S Γ (fun qs Γ => wctx Γ cg ω qs) O Ps env G P env' X :=
-  ⟨fun _ _ _ hx hlow _ he => fails_lowered hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hS0 hCg hty hE hlow he
-      fun p hp => hW _ hx p (by simpa [witsC] using hp),
-    fun _ _ _ _ _ _ _ _ _ hx hf ht hθ hT hlow _ he => fails_call_lowered hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hS0 hCg hf ht
-      (hS0 ▸ hθ) hT hty hE hlow he (hW _ hx)⟩
+    FalseSound S Γ (fun qs Γ => wctx Γ cg ω qs) O Ps env G P env' X := by
+  have h := falseSound_ofK (dk := fun _ _ => false) hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl
+    hRef hMerge hBase hNT hS0 hCg (fun _ _ _ _ h => by cases h) hty hE hW
+  rwa [show (fun qs Γ => wctxK (fun _ _ => false) Γ cg ω qs) = (fun qs Γ => wctx Γ cg ω qs) from
+    funext fun _ => funext fun _ => wctxK_false] at h
 
 end Inox.Joined

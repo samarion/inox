@@ -205,7 +205,7 @@ def lowerExOk (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : 
   R.final.tail.all (boolExpr R.funs) &&
     match lowerCEx (L.sig R) L.lamCode M (lowerForallR (L.sig R) L.lamCode 1000)
       (Link.binders (R.final.headD (.BooleanLiteral true)) q') (boolExpr R.funs)
-      (fun qs Γ => wctx Γ (L.wg R) L.ω qs) 1000 (L.ctx R) (typings R) R.final with
+      (fun qs Γ => wctxK (L.witDK R) Γ (L.wg R) L.ω qs) 1000 (L.ctx R) (typings R) R.final with
     | some c' => exprEq 1000 c' (lamSub L q')
     | none => false
 
@@ -3116,7 +3116,9 @@ private theorem apps_trV_ext {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.E
       exact .inl (.inl (by cases T <;> simp_all [intOrBool, plainField]))
     · obtain ⟨Ts', U', hEq', _, hA, -⟩ := waCheck_spec hwa
       cases hEq'
-      intro T hT; exact .inl (hA T hT)
+      rcases hA with hA | ⟨hA, -⟩
+      · intro T hT; exact .inl (hA T hT)
+      · exact hA
   have hPks : PlainDispKs ks := by
     rw [happs.2]
     exact plainDispKs_map hArgs (by rw [← happs.2]; exact hFKs)
@@ -5725,8 +5727,15 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
         .Ok (.BoolV true) :=
     fun e he _ hf0 => Inox.FMono.ftruth_bool hf0 fun v hv =>
       boolExpr_eval hO he (Inox.Truth.feval_sound_guarded hO hTW hv)
-  have hFS := falseSound_of hO hTW hF hC hGf hApp hFun.unints_eval hFun.unintsT_eval
-    hLam hLamC inl_intended hRef hMerge hBase hNT rfl hCgW (X := Link.exs R) rfl hEnv hW
+  have hFS := falseSound_ofK hO hTW hF hC hGf hApp hFun.unints_eval hFun.unintsT_eval
+    hLam hLamC inl_intended hRef hMerge hBase hNT rfl hCgW (dk := L.witDK R)
+    (fun s tps vars v hd hcl ht => by
+      unfold Link.witDK at hd
+      simp only [Bool.or_eq_true, Bool.and_eq_true] at hd
+      rcases hd with ⟨hd, hta⟩ | ⟨⟨⟨⟨hfn, htp⟩, hci⟩, hfi⟩, hcl'⟩
+      · exact dsorts_has hO hTW hd (tysEqB_eq hta) hcl ht
+      · exact has_fnSort_ht hO hTW hCode hL.ψ hfn htp hci hfi hcl' ht)
+    (X := Link.exs R) rfl hEnv hW
   have hDS := dataTruthSound_of hO hTW hF hC hGf hApp hFun.unints_eval hFun.unintsT_eval
     hLam hLamC inl_intended hRef hMerge hBase hNT rfl
     (upOk_sub hUp (M' := lowM R r L) fun m hm => by
