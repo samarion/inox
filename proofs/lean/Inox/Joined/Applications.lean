@@ -1009,6 +1009,123 @@ theorem args_of_has_fn {O : Oracle} (hO : O.Sound) {L : Link} {R : InputRead} (h
           exact ⟨.cons .fn ih1, .cons ⟨.fn, fun _ E =>
             has_type_of_funPlain_erase hO hTW ⟨As, B, rfl, hAs, hB⟩ he hfp' E⟩ ih2⟩
 
+/-- A value of a type of `ArgW` is related to itself at its erased type. -/
+theorem tr_self_argW {O : Oracle} {P : Program} {S : List Id} {A : Id → List Ty}
+    (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {τ : List (Id × Id)} {T : Ty} {x : Value}
+    (hT : plainField S A T = true ∨ (wrapTy τ T).isSome = true ∨ T = .BooleanType)
+    (hx : OfTy (pCs P) (pSs P) T x) : TR O P (erase T) x x := by
+  rcases hT with hp | hw | rfl
+  · exact tr_self_plain hS hx hp
+  · cases T <;> simp [wrapTy] at hw
+    cases hx
+    exact .base rfl
+  · cases hx
+    exact .base rfl
+
+theorem trl_self_argW {O : Oracle} {P : Program} {S : List Id} {A : Id → List Ty}
+    (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {τ : List (Id × Id)} :
+    ∀ {Us : List Ty} {xs : List Value},
+      (∀ U ∈ Us, plainField S A U = true ∨ (wrapTy τ U).isSome = true ∨ U = .BooleanType) →
+      List.Forall₂ (fun x T => OfTy (pCs P) (pSs P) T x) xs Us → TRL O P (erase_all Us) xs xs
+  | _, _, _, .nil => .nil
+  | U :: _, _, hU, .cons h t => .cons (tr_self_argW hS (hU U List.mem_cons_self) h)
+      (trl_self_argW hS (fun V hV => hU V (List.mem_cons_of_mem _ hV)) t)
+
+/-- A value of a type of `ArgL` is related to itself at its erased type. -/
+theorem tr_self_argL {O : Oracle} {P : Program} {S : List Id} {A : Id → List Ty}
+    (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {τ : List (Id × Id)} {T : Ty} {x : Value}
+    (hT : ArgL S A τ T) (hx : OfTy (pCs P) (pSs P) T x) : TR O P (erase T) x x := by
+  rcases hT with hp | hw | hb | ⟨Us, rfl, hUs⟩
+  · exact tr_self_argW (τ := τ) hS (.inl hp) hx
+  · exact tr_self_argW (τ := τ) hS (.inr (.inl hw)) hx
+  · exact tr_self_argW (τ := τ) hS (.inr (.inr hb)) hx
+  · cases hx with
+    | tuple h => exact .tuple (trl_self_argW hS hUs (forall_of_ofTys h))
+
+/-- The types of the parameters of an application that `appCheckL` accepts, as
+`csames_of_vks` asks: function types of a dispatcher of the same erasure, or types of values
+without function values. -/
+theorem argCase {L : Link} {R : InputRead} {r : TermSteps}
+    (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) =
+      true)
+    (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true) {T : Ty}
+    (hT : ArgL (L.plainSorts R) (L.instTargs R) L.τ T ∨ fnArg L.fg T = true ∨
+      fnArg (L.cg R) T = true) :
+    (∃ As B h, T = .FunctionType As B ∧
+      (paramKind L.τ L.fg (L.cg R) T = .code h ∨ ∃ n, paramKind L.τ L.fg (L.cg R) T = .fn h n) ∧
+      erase (L.dTy R h) = erase T) ∨ ∀ x, OfTy R.ctors R.sorts T x → CloFree x := by
+  have viaFg : ∀ As B g, fnTyGraph L.fg (.FunctionType As B) = some g →
+      ∃ As' B' h, Ty.FunctionType As B = .FunctionType As' B' ∧
+        (paramKind L.τ L.fg (L.cg R) (.FunctionType As B) = .code h ∨
+          ∃ n, paramKind L.τ L.fg (L.cg R) (.FunctionType As B) = .fn h n) ∧
+        erase (L.dTy R h) = erase (.FunctionType As B) := by
+    intro As B g hg
+    obtain ⟨T', hT', he, -⟩ := fnTyGraph_gt hgt hg
+    exact ⟨As, B, g, rfl, .inr ⟨As.length, by simp [paramKind, hg]⟩, by
+      simp only [Link.dTy, hT', Option.getD_some]; exact he⟩
+  rcases hT with ha | hf | hc
+  · exact .inr fun x hx => cloFree_wrap hS (Ts := [T]) (xs := [x])
+      (fun U0 hU0 => by simp only [List.mem_singleton] at hU0; subst hU0; exact ha)
+      (.cons hx .nil) x List.mem_cons_self
+  · obtain ⟨⟨g, hg⟩, As, B, rfl, -⟩ := fnArg_spec hf
+    exact .inl (viaFg As B g hg)
+  · obtain ⟨⟨g, hg⟩, As, B, rfl, -⟩ := fnArg_spec hc
+    cases hfg : fnTyGraph L.fg (.FunctionType As B) with
+    | some g' => exact .inl (viaFg As B g' hfg)
+    | none =>
+      obtain ⟨Ts', U', hT', he, -⟩ := fnTyGraph_cg hg
+      exact .inl ⟨As, B, g, rfl, .inl (by simp [paramKind, hfg, hg]), by
+        simp only [Link.dTy, hT', Option.getD_some]; exact he⟩
+
+/-- The arguments of an application that `appCheckL` accepts are related to themselves at their
+erased types: values of plain types, and function values by `FunPlain`. -/
+theorem args_self_of_has {O : Oracle} {L : Link} {R : InputRead} {r : TermSteps}
+    (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) =
+      true)
+    (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true) :
+    ∀ {Ts : List Ty} {xs : List Value},
+      (∀ T ∈ Ts, ArgL (L.plainSorts R) (L.instTargs R) L.τ T ∨ fnArg L.fg T = true ∨
+        fnArg (L.cg R) T = true) →
+      Has (L.sig R).kinds (CodeTy O R L) (.tuple (Ts.map (paramKind L.τ L.fg (L.cg R)))) (.TupleV xs) →
+      List.Forall₂ (fun v T => TR O R.program (erase T) v v) xs Ts
+  | [], [], _, _ => .nil
+  | [], _ :: _, _, h => by cases h
+  | _ :: _, [], _, h => by cases h
+  | T :: Ts, x :: xs, hT, h => by
+    simp only [List.map_cons] at h
+    cases h with
+    | tupleCons h1 hr =>
+      have ih := args_self_of_has hS hgt (fun U hU => hT U (List.mem_cons_of_mem _ hU)) hr
+      refine .cons ?_ ih
+      rcases argCase hS hgt (hT T List.mem_cons_self) with ⟨As, B, g, rfl, hk, he⟩ | hcf
+      · rcases hk with hk | ⟨n, hk⟩ <;> rw [hk] at h1
+        · cases h1 with
+          | code hc =>
+          obtain ⟨T'', hT'', hfp⟩ := hc
+          have := (fun ⟨_, _, h⟩ => tcv_tr h : (∃ GT, GTOk R.program GT ∧ TCV O R.program (erase T'') x) →
+            TR O R.program (erase T'') x x) (tcv_of_admissible hfp.1)
+          simp only [Link.dTy, hT'', Option.getD_some] at he
+          rwa [he] at this
+        · cases h1 with
+          | fn hc =>
+          obtain ⟨T'', hT'', hfp⟩ := hc
+          have := (fun ⟨_, _, h⟩ => tcv_tr h : (∃ GT, GTOk R.program GT ∧ TCV O R.program (erase T'') x) →
+            TR O R.program (erase T'') x x) (tcv_of_admissible hfp.1)
+          simp only [Link.dTy, hT'', Option.getD_some] at he
+          rwa [he] at this
+      · rcases hT T List.mem_cons_self with ha | hf | hc
+        · have h0 := args_of_has_wrap hS (Ts := [T]) (xs := [x])
+            (fun U hU => by simp only [List.mem_singleton] at hU; subst hU; exact ha)
+            (by simpa using Has.tupleCons h1 .tupleNil)
+          cases h0 with
+          | cons h0 _ => exact tr_self_argL (P := R.program) hS ha h0
+        · obtain ⟨-, As, B, rfl, -⟩ := fnArg_spec hf
+          exact absurd (hcf (.ClosureV [] (.Variable "") (.Env [] [])) .fn)
+            not_cloFree_closure
+        · obtain ⟨-, As, B, rfl, -⟩ := fnArg_spec hc
+          exact absurd (hcf (.ClosureV [] (.Variable "") (.Env [] [])) .fn)
+            not_cloFree_closure
+
 /-- Values of the types `Ts` that are related to the same values by the kinds `paramKind0` of
 these types are the same. -/
 theorem vks_unique_tys0 {K : Id → Option Id} {C : Codes} {cs : List Constructor}
