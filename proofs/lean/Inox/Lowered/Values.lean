@@ -134,6 +134,35 @@ theorem nth_vks {K : Id → Option Id} {T : Id → Option (Id × List Ty × List
   | _ :: _, [], _, _, _, _, hh, _, _, _ => by cases hh
   | _ :: _, _ :: _, [], _, _, _, _, hv, _, _ => by simp [VKs] at hv
 
+theorem nthI_mem : ∀ {fs : List Id} {i : Int} {f : Id}, nthI fs i = some f → f ∈ fs
+  | [], _, _, h => by simp [nthI] at h
+  | f0 :: fs, i, f, h => by
+    simp only [nthI] at h
+    by_cases hi : i = 1
+    · simp only [hi, ↓reduceIte, Option.some.injEq] at h
+      subst h; exact .head _
+    · simp only [hi, ↓reduceIte] at h
+      exact .tail _ (nthI_mem h)
+
+/-- Selecting the field of distinct fields at the position of a component selects the
+component. -/
+theorem select_nth : ∀ {ps : List Param} {vs : List Value} {i : Int} {f : Id} {v : Value},
+    (fieldNames ps).Nodup → nthI (fieldNames ps) i = some f → nth vs i = .Ok v →
+      select_field ps vs f = .Ok v
+  | [], _, _, _, _, _, hf, _ => by simp [fieldNames, nthI] at hf
+  | .Param _ _ :: _, [], _, _, _, _, _, hn => by simp [nth] at hn
+  | .Param f0 _ :: ps, v0 :: vs, i, f, v, hd, hf, hn => by
+    simp only [fieldNames, nthI, List.nodup_cons] at hd hf
+    rw [nth] at hn
+    by_cases hi : i = 1
+    · simp only [hi, ↓reduceIte, Option.some.injEq, ↓reduceDIte, Result.Ok.injEq] at hf hn
+      subst hf hn; simp [select_field]
+    · simp only [hi, ↓reduceIte, ↓reduceDIte] at hf hn
+      have hne : f0 ≠ f := fun h => hd.1 (h ▸ nthI_mem hf)
+      rw [select_field]
+      simp only [hne, ↓reduceDIte]
+      exact select_nth hd.2 hf hn
+
 /-- Selecting a field of the values `vs` and the field of `S` of the lowered values `vs'`. -/
 theorem select_lowered {S : LSig} (hinj : ∀ f g f', S.fields f = some f' → S.fields g = some f' →
     f = g) : ∀ {fs fs' : List Param} {vs vs' : List Value},

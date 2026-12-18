@@ -426,6 +426,7 @@ theorem vr_inj (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k v
     FK k = true → ∀ {v2 v' : Value}, Has T Cd k v2 → VR K C v1 v' → VR K C v2 v' →
       Same v1 v2 := by
   induction h1 with
+  | tupd _ _ => intro hk; simp [FK] at hk
   | int n =>
     intro _ v2 v' h2 r1 r2
     rw [vr_prim r1 rfl] at r2
@@ -555,13 +556,14 @@ theorem vr_inj_eq {E : Id → Bool} (hK : ∀ c1 c2 c', K c1 = some c' → K c2 
     rw [vr_prim r1 (by simp [IsPrim])] at r2
     exact vr_prim r2 (has_prim_of h2 (by simp))
   | any _ | code _ | wrap _ | set _ | map _ _ _ | mset _ | char _ | unit | sbv _ | fn _ | fp _
-  | rm _ => intro hk; simp [eqKindT, eqKind] at hk
+  | rm _ | tupd _ _ => intro hk; simp [eqKindT, eqKind] at hk
 
 /-- Values of one class of a kind of `FK` have the same lowerings. -/
 theorem vr_same (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k v1) :
     FK k = true → ∀ {v2 v' : Value}, Has T Cd k v2 → Same v1 v2 → VR K C v1 v' →
       VR K C v2 v' := by
   induction h1 with
+  | tupd _ _ => intro hk; simp [FK] at hk
   | int n =>
     intro _ v2 v' _ hs r1
     rw [hs.scalar rfl]; exact r1
@@ -762,6 +764,7 @@ theorem vk_inj (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k v
       VK K C k v2 v' →
       Same v1 v2 := by
   induction h1 with
+  | tupd _ _ => intro hk; simp [FK] at hk
   | int n => intro hk v2 v' h2 _ r1 r2; exact vr_inj hF (.int n) hk h2 r1 r2
   | prim hp => intro hk v2 v' h2 _ r1 r2; exact vr_inj hF (.prim hp) hk h2 r1 r2
   | any _ => intro hk; simp [FK] at hk
@@ -862,6 +865,7 @@ theorem vk_same (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k 
     FK k = true → ∀ {v2 v' : Value}, Has T Cd k v2 → Same v1 v2 → VK K C k v1 v' →
       VK K C k v2 v' := by
   induction h1 with
+  | tupd _ _ => intro hk; simp [FK] at hk
   | int n => intro hk v2 v' h2 hs r1; exact vr_same hF (.int n) hk h2 hs r1
   | prim hp => intro hk v2 v' h2 hs r1; exact vr_same hF (.prim hp) hk h2 hs r1
   | any _ => intro hk; simp [FK] at hk
@@ -1065,7 +1069,7 @@ theorem ba_free : ∀ {k : LK}, BaseFree k = true → ∀ v w, BA k v w
   | .int, _, _, _ | .prim, _, _, _ | .any, _, _, _ | .data _, _, _, _ | .code _, _, _, _
   | .wrap _, _, _, _ | .bool, _, _, _ | .mset _, _, _, _
   | .bv _ _, _, _, _ | .char, _, _, _ | .real, _, _, _ | .unit, _, _, _ | .sbv _, _, _, _
-  | .fn _ _, _, _, _ | .fp _ _, _, _, _ | .rm, _, _, _ => by simp [BA]
+  | .fn _ _, _, _, _ | .fp _ _, _, _, _ | .rm, _, _, _ | .tupd _ _, _, _, _ => by simp [BA]
 theorem bas_free : ∀ {k : List LK}, BaseFrees k = true → ∀ vs ws, BAs k vs ws
   | [], _, _, _ => by simp [BAs]
   | k :: ks, h, v :: vs, w :: ws => by

@@ -646,6 +646,9 @@ inductive LK where
   | fp (e s : Int)
   /-- rounding modes, lowered to the unsigned bit-vectors of 3 bits of their codes (`rmCode`) -/
   | rm
+  /-- tuples of components of the kinds `ks`, lowered to the constructions of the constructor
+  `c` of a datatype of the lowered program, the fields of which are the components -/
+  | tupd (c : Id) (ks : List LK)
 
 mutual
 /-- The equality of kinds. -/
@@ -653,6 +656,7 @@ def LK.eqB : LK → LK → Bool
   | .int, .int | .prim, .prim | .any, .any | .bool, .bool | .char, .char | .unit, .unit
   | .real, .real => true
   | .tuple ks, .tuple ks' => LK.eqBs ks ks'
+  | .tupd c ks, .tupd c' ks' => c == c' && LK.eqBs ks ks'
   | .data s, .data s' | .code s, .code s' | .wrap s, .wrap s' => s == s'
   | .set e, .set e' | .mset e, .mset e' => decide (e = e')
   | .map k w, .map k' w' => decide (k = k') && decide (w = w')
@@ -680,6 +684,12 @@ theorem LK.eqB_eq : ∀ (a b : LK), LK.eqB a b = true → a = b
     cases b with
     | tuple ks' => rw [LK.eqBs_eq ks ks' (by simpa [LK.eqB] using h)]
     | _ => simp [LK.eqB] at h
+  | .tupd c ks, b, h => by
+    cases b with
+    | tupd c' ks' =>
+      simp only [LK.eqB, Bool.and_eq_true, beq_iff_eq] at h
+      rw [h.1, LK.eqBs_eq ks ks' h.2]
+    | _ => simp [LK.eqB] at h
 theorem LK.eqBs_eq : ∀ (ks ks' : List LK), LK.eqBs ks ks' = true → ks = ks'
   | [], [], _ => rfl
   | k :: ks, k' :: ks', h => by
@@ -702,6 +712,11 @@ def EK.lk : EK → LK
 def nthK : List LK → Int → Option LK
   | [], _ => none
   | k :: ks, i => if i = 1 then some k else nthK ks (i - 1)
+
+/-- The `i`th name (from 1). -/
+def nthI : List Id → Int → Option Id
+  | [], _ => none
+  | f :: fs, i => if i = 1 then some f else nthI fs (i - 1)
 
 /-- The value `v` is of the kind `k`, where the constructors of `T` construct values of their
 datatypes from fields of their kinds. -/
@@ -737,11 +752,13 @@ inductive Has (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value 
   | fn {h : Id} {n : Nat} {v : Value} (hc : Cd h v) : Has T Cd (.fn h n) v
   | fp {e s x : Int} (h : 0 ≤ x ∧ x < 2 ^ (e + s).toNat) : Has T Cd (.fp e s) (.FPV e s x)
   | rm (m : RoundingMode) : Has T Cd .rm (.RoundingModeV m)
+  | tupd {c : Id} {ks : List LK} {vs : List Value} (h : Has T Cd (.tuple ks) (.TupleV vs)) :
+      Has T Cd (.tupd c ks) (.TupleV vs)
 
 /-- The kinds that `VK` takes as `VR`: other than tuples and uninterpreted sorts. -/
 def LK.plain : LK → Bool
   | .tuple _ | .wrap _ | .set _ | .map _ _ | .mset _ | .char | .unit | .sbv _ | .fn _ _
-  | .fp _ _ | .rm => false
+  | .fp _ _ | .rm | .tupd _ _ => false
   | _ => true
 
 /-- The kind `k` is in the kind `k'`: a tuple of components of kinds that `VK` takes as `VR` is
@@ -768,6 +785,7 @@ def Sub : LK → LK → Bool
   | .rm, .rm => true
   | .tuple ks, .any => ks.all LK.plain
   | .tuple ks, .tuple ks' => LK.eqBs ks ks'
+  | .tupd c ks, .tupd c' ks' => c == c' && LK.eqBs ks ks'
   | _, _ => false
 
 theorem has_sub {T : Id → Option (Id × List Ty × List LK)} {k k' : LK} (hs : Sub k k' = true) {v : Value}
@@ -781,6 +799,7 @@ theorem has_sub {T : Id → Option (Id × List Ty × List LK)} {k k' : LK} (hs :
     | (obtain ⟨rfl, rfl⟩ := hs; exact h)
     | (subst hs; cases h with | set h => exact .mset h)
     | (obtain rfl := LK.eqBs_eq _ _ hs; exact h)
+    | (obtain ⟨rfl, hs⟩ := hs; obtain rfl := LK.eqBs_eq _ _ hs; exact h)
 
 /-- What the lowering does with the names of the input: each function with the function that
 it is lowered to, the kinds of its parameters and the kind of its result, each constructor
@@ -887,6 +906,9 @@ takes (`lamK`): integers and values of the datatypes whose equality the lowering
 their lowerings, and function values, passed as their codes, which the function of the constant
 decodes with their dispatcher -/
   lamKind : Id → Id → LK := fun _ _ => .int
+  /-- the names of the fields of each constructor of the lowered program that tuples may be
+  lowered to (kind `tupd`) -/
+  tctors : Id → Option (List Id) := fun _ => none
 
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/
@@ -1125,6 +1147,8 @@ def VK (K : Id → Option Id) (C : Codes) : LK → Value → Value → Prop
   | .bool, v, v' => VR K C v v'
   | .tuple ks, .TupleV vs, .TupleV vs' => VKs K C ks vs vs'
   | .tuple _, _, _ => False
+  | .tupd c ks, .TupleV vs, .ADTV c' _ vs' => c' = c ∧ VKs K C ks vs vs'
+  | .tupd _ _, _, _ => False
   | .set e, .SetV _ xs, .SetV _ xs' => VEs K C e xs xs'
   | .set _, _, _ => False
   | .map k w, .MapV _ _ xs d, .MapV _ _ xs' d' => VEntries K C k w xs xs' ∧ VE K C w d d'
@@ -1193,6 +1217,7 @@ theorem vk_sub {K : Id → Option Id} {k k' : LK} (hs : Sub k k' = true) {v v' :
     | (subst hs
        cases v <;> cases v' <;> simp only [VK, MS] at h ⊢ <;> first | exact h | exact pw_pm h)
     | (obtain rfl := LK.eqBs_eq _ _ hs; exact h)
+    | (obtain ⟨rfl, hs⟩ := hs; obtain rfl := LK.eqBs_eq _ _ hs; exact h)
     | (cases v <;> cases v' <;> simp only [VK] at h ⊢ <;>
         exact .tuple (vks_vrs (List.all_eq_true.mpr hs) h))
 
@@ -1946,6 +1971,23 @@ def tupKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option (Li
   | .TupleSelect a i => match tupKindOf S Γ a with
     | some ks => match nthK ks i with
       | some (.tuple ks') => some ks'
+      | _ => none
+    | none => none
+  | _ => none
+
+/-- The tuple datatype and the component kinds of the tuple `e` lowered to a construction of that
+datatype: those of a variable or of the result of a function of `S` of such a kind, or of a
+component of such a tuple of such a kind. -/
+def tupdKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option (Id × List LK)
+  | .Variable x => match Γ x with
+    | some (_, .tupd c ks) => some (c, ks)
+    | _ => none
+  | .FunctionInvocation f _ _ => match S.funs f with
+    | some (_, _, .tupd c ks) => some (c, ks)
+    | _ => none
+  | .TupleSelect a i => match (tupKindOf S Γ a).orElse fun _ => (tupdKindOf S Γ a).map (·.2) with
+    | some ks => match nthK ks i with
+      | some (.tupd c ks') => some (c, ks')
       | _ => none
     | none => none
   | _ => none
