@@ -24,7 +24,7 @@ theorem tr_tuple_inv {Ts : List Ty} {xs ys : List Value}
 
 theorem tr_adt_inv {s : Id} {tps : List Ty} {c c' : Id} {t t' : List Ty} {xs ys : List Value}
     (h : TR O P (.ADTType s tps) (.ADTV c t xs) (.ADTV c' t' ys)) :
-    c = c' ∧ t = t' ∧ ∃ Fs, ctorTys (pCs P) (pSs P) s tps c = some Fs ∧ TRL O P Fs xs ys := by
+    c = c' ∧ t = t' ∧ ∃ Fs, ctorTys (pCs P) (pSs P) s tps c = some Fs ∧ TRL O P (erase_all Fs) xs ys := by
   cases h with
   | base h => simp [baseV] at h
   | adt hF h _ => exact ⟨rfl, rfl, _, hF, h⟩
@@ -40,30 +40,105 @@ theorem tr_refine_inv {x : Id} {T : Ty} {p : Expr} {a b : Value}
   | base h => simp [baseV] at h
   | refine h => exact h
 
+/-! ## Lowering along erased types -/
+
+/-- The type and value shapes along which `lowerT` does not lower as `lowerV` with the codes of
+the type. -/
+def lowSpec : Ty → Value → Bool
+  | .TupleType _, .TupleV _ | .ADTType _ _, .ADTV _ _ _ | .FunctionType _ _, .ClosureV _ _ _
+  | .RefinementType _ _ _, _ | .SigmaType _ _, .TupleV _ | .PiType _ _, .ClosureV _ _ _ => true
+  | _, _ => false
+
+theorem lowerT_dflt {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
+    {K : Id → Option Id} {T : Ty} {v : Value} (h : lowSpec T v = false) :
+    lowerT cs ss cd K T v = lowerV (cd T) K v := by
+  cases T <;> cases v <;> simp_all [lowSpec, lowerT]
+
+theorem lowSpec_erase {T : Ty} {v : Value} (h : lowSpec T v = false) : lowSpec (erase T) v = false := by
+  cases T <;> cases v <;> simp_all [lowSpec, erase]
+
 section
-variable {cd : Ty → Value → Int} {K : Id → Option Id}
+variable {cs : List Constructor} {ss : List ADTSort} {c : Ty → Value → Int} {K : Id → Option Id}
+
+theorem ctorTys_erase_none {s d : Id} {tps : List Ty} (h : ctorTys cs ss s tps d = none) :
+    ctorTys cs ss s (erase_all tps) d = none := by
+  unfold ctorTys at h ⊢
+  split at h
+  · split at h
+    · cases h
+    · simp_all
+  · first | rfl | (split <;> simp_all)
+
+mutual
+/-- With codes that read only the erased type, lowering along a type is lowering along its
+erasure. -/
+theorem lowerT_erase (T : Ty) (v : Value) :
+    lowerT cs ss (fun T => c (erase T)) K T v = lowerT cs ss (fun T => c (erase T)) K (erase T) v := by
+  by_cases hs : lowSpec T v = true
+  · cases T
+    case RefinementType x T p =>
+      rw [show erase (Ty.RefinementType x T p) = erase T from rfl]
+      simp only [lowerT]
+      exact lowerT_erase T v
+    all_goals cases v <;> simp [lowSpec] at hs
+    case TupleType.TupleV Ts vs =>
+      simp only [lowerT, erase]; rw [lowerTs_erase Ts vs]
+    case SigmaType.TupleV ps U vs => simp only [lowerT, erase]
+    case FunctionType.ClosureV Ts U ps b e => simp only [lowerT, erase, erase_erase, erase_all_erase_all]
+    case PiType.ClosureV qs U ps b e => simp only [lowerT, erase, lowerV, erase_erase, erase_all_erase_params]
+    case ADTType.ADTV s tps d t vs =>
+      simp only [erase]
+      cases h : ctorTys cs ss s tps d with
+      | some Fs =>
+        obtain ⟨Fs', h', he⟩ := ctorTys_erase h
+        simp only [lowerT, h, h']
+        rw [lowerTs_erase Fs vs, lowerTs_erase Fs' vs, he]
+      | none =>
+        simp only [lowerT, h, ctorTys_erase_none h, erase, erase_all_erase_all]
+  · simp only [Bool.not_eq_true] at hs
+    rw [lowerT_dflt hs, lowerT_dflt (lowSpec_erase hs)]
+    simp only [erase_erase]
+termination_by (sizeOf v, sizeOf T)
+decreasing_by all_goals simp_wf <;> (try simp only [Value.TupleV.sizeOf_spec, Value.ADTV.sizeOf_spec]) <;> omega
+
+theorem lowerTs_erase (Ts : List Ty) (vs : List Value) :
+    lowerTs cs ss (fun T => c (erase T)) K Ts vs =
+      lowerTs cs ss (fun T => c (erase T)) K (erase_all Ts) vs := by
+  match Ts, vs with
+  | T :: Ts, v :: vs =>
+    simp only [erase_all_cons, lowerTs]; rw [lowerT_erase T v, lowerTs_erase Ts vs]
+  | [], vs => rfl
+  | _ :: _, [] => simp [lowerTs]
+termination_by (sizeOf vs, 0)
+decreasing_by all_goals simp_wf <;> omega
+end
+
+end
+
+section
+variable {c : Ty → Value → Int} {K : Id → Option Id}
   (hF : ∀ Ts U a b, CStep O P (.FunctionType Ts U) a b →
-    cd (.FunctionType Ts U) a = cd (.FunctionType Ts U) b)
+    c (erase (.FunctionType Ts U)) a = c (erase (.FunctionType Ts U)) b)
   (hX : ∀ T a b, CStep O P T a b → (∀ Ts, T ≠ .TupleType Ts) → (∀ s tps, T ≠ .ADTType s tps) →
     (∀ Ts U, T ≠ .FunctionType Ts U) →
-    lowerT (pCs P) (pSs P) cd K T a = lowerT (pCs P) (pSs P) cd K T b)
+    lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T a = lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T b)
 include hF hX
 
 mutual
 /-- Values of one step of a class at `T` are lowered alike at `T`. -/
 theorem lowerT_cstep : ∀ {T : Ty} {a b : Value}, TR O P T a b → TR O P T b a → TR O P T a a →
-    TR O P T b b → lowerT (pCs P) (pSs P) cd K T a = lowerT (pCs P) (pSs P) cd K T b
+    TR O P T b b → lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T a = lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T b
   | _, _, _, .tuple h1, h2, h3, h4 => by
     simp only [lowerT]
     rw [lowerTs_cstep h1 (tr_tuple_inv h2) (tr_tuple_inv h3) (tr_tuple_inv h4)]
-  | _, _, _, .adt hF1 h1 _, h2, h3, h4 => by
+  | _, _, _, .adt (Fs := Fs) (xs := xs) (ys := ys) hF1 h1 _, h2, h3, h4 => by
     obtain ⟨-, -, Fs2, hF2, h2⟩ := tr_adt_inv h2
     obtain ⟨-, -, Fs3, hF3, h3⟩ := tr_adt_inv h3
     obtain ⟨-, -, Fs4, hF4, h4⟩ := tr_adt_inv h4
     rw [hF1] at hF2 hF3 hF4
     cases hF2; cases hF3; cases hF4
     simp only [lowerT, hF1]
-    rw [lowerTs_cstep h1 h2 h3 h4]
+    rw [lowerTs_erase Fs xs, lowerTs_erase Fs ys, lowerTs_cstep h1 h2 h3 h4]
   | _, _, _, .fo hlev res bnd hrel hev ⟨ps, b, e, hf⟩ ⟨ps', b', e', hg⟩, h2, h3, h4 => by
     subst hf hg
     simp only [lowerT]
@@ -82,7 +157,7 @@ theorem lowerT_cstep : ∀ {T : Ty} {a b : Value}, TR O P T a b → TR O P T b a
 /-- `lowerT_cstep` position by position. -/
 theorem lowerTs_cstep : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
     TRL O P Ts ys xs → TRL O P Ts xs xs → TRL O P Ts ys ys →
-    lowerTs (pCs P) (pSs P) cd K Ts xs = lowerTs (pCs P) (pSs P) cd K Ts ys
+    lowerTs (pCs P) (pSs P) (fun T => c (erase T)) K Ts xs = lowerTs (pCs P) (pSs P) (fun T => c (erase T)) K Ts ys
   | _, _, _, .nil, _, _, _ => rfl
   | _, _, _, .cons h t, h2, h3, h4 => by
     obtain ⟨h2, t2⟩ := trl_inv h2
@@ -94,7 +169,7 @@ end
 
 /-- Values of one class at `T` are lowered alike at `T`. -/
 theorem lowerT_csame {T : Ty} {a b : Value} (h : CSame O P T a b) :
-    lowerT (pCs P) (pSs P) cd K T a = lowerT (pCs P) (pSs P) cd K T b := by
+    lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T a = lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T b := by
   induction h with
   | step h => exact lowerT_cstep hF hX h.1 h.2.1 h.2.2.1 h.2.2.2
   | symm _ ih => exact ih.symm
@@ -199,11 +274,11 @@ inductive TCV (O : Oracle) (P : Program) : Ty → Value → Prop where
   | base {T : Ty} {v : Value} (h : baseV T v = true) : TCV O P T v
   | tuple {Ts : List Ty} {xs : List Value} (h : TCVL O P Ts xs) : TCV O P (.TupleType Ts) (.TupleV xs)
   | adt {s : Id} {tps : List Ty} {c : Id} {t : List Ty} {xs : List Value} {Fs : List Ty}
-      (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TCVL O P Fs xs) :
+      (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TCVL O P (erase_all Fs) xs) :
       TCV O P (.ADTType s tps) (.ADTV c t xs)
   | prop {e : Expr} {tys : List TypeBinding} {vs : List Binding} (Γ : List (Id × Ty))
       (hfv : ∀ z ∈ fvE e, (ibVarTy Γ z).isSome = true)
-      (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCV O P T a) :
+      (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCV O P (erase T) a) :
       TCV O P .PropType (.PropV e (.Env tys vs))
   | set {T t : Ty} {xs : List Value} (h : TCVE O P T xs) : TCV O P (.SetType T) (.SetV t xs)
   | bag {T t : Ty} {xs : List BagEntry} (h : TCVB O P T xs) : TCV O P (.BagType T) (.BagV t xs)
@@ -216,8 +291,9 @@ inductive TCV (O : Oracle) (P : Program) : Ty → Value → Prop where
       (Γ : List (Id × Ty)) {U : Ty}
       (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
         ((param_types ps).map (Inox.Local.tsubst fun x => σ.lookup x)) ++ Γ) b = some U)
-      (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCV O P T a) :
-      TCV O P (.FunctionType ((param_types ps).map (Inox.Local.tsubst fun x => σ.lookup x)) U)
+      (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCV O P (erase T) a) :
+      TCV O P (.FunctionType (erase_all ((param_types ps).map (Inox.Local.tsubst fun x => σ.lookup x)))
+        (erase U))
         (.ClosureV ps b (.Env tys vs))
 /-- `TCV` position by position. -/
 inductive TCVL (O : Oracle) (P : Program) : List Ty → List Value → Prop where

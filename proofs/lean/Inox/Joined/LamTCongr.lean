@@ -73,7 +73,8 @@ theorem lamCode_tc_congr (hO : O.Sound) (hX : IsExt P) {GT : List (Id × List Ty
         (Inox.Local.tsubst fun x => ([] : List (Id × Ty)).lookup x)) ++ Γ) b = some U := by
       rw [tsubsts_ib _ hpi]; exact hb
     have := TR.clo (O := O) (tys := []) (vs1 := vs) (vs2 := vs') GT hGT [] Γ hb' h.1 h.2.1 h.2.2
-    rwa [tsubsts_ib _ hpi] at this
+    have hUe : erase U = U := by cases U <;> simp_all [intOrBool, erase]
+    rwa [tsubsts_ib _ hpi, erase_all_ib hpi, hUe] at this
   have key : ∀ vs vs', TEnv O P Γ vs vs' → ∀ xs,
       O.have_types P noEnv xs (erase_all (param_types ps)) = true → ∀ a,
       Inox.Bridge.Has O P (.ClosureV ps b (.Env [] vs)) xs a →
@@ -174,7 +175,7 @@ theorem ext_env_tr (hO : O.Sound) (hX : IsExt P) {τ : Id → Ty} {as : List (Id
   -- the related values of a variable, either way
   have rel : ∀ {x T u d}, ibVarTy (as.map fun p => (p.1, τ p.1)) x = some T →
       lookup_var (sort_bindings (trim_vars e [] l1)) x = .Ok u → ExtCap O P τ u d x →
-      TR O P T u d ∧ TR O P T d u := by
+      TR O P (erase T) u d ∧ TR O P (erase T) d u := by
     intro x T u d hx hu hc
     obtain ⟨hT, -⟩ := var hx
     rcases hc with ⟨hi, rfl⟩ | ⟨Ts, U, hTf, hU, hA, hF, hc⟩
@@ -185,6 +186,8 @@ theorem ext_env_tr (hO : O.Sound) (hX : IsExt P) {τ : Id → Ty} {as : List (Id
       obtain ⟨hFd, hag, hga⟩ := ext_decode_ib hO hX hA hF hc
       have hcu := clo_of_ptypes hA.2.1
       have hcd := clo_of_ptypes (ext_decode_agrees hO hX hA hc).1
+      have hUe : erase U = U := by cases U <;> simp_all [intOrBool, erase]
+      simp only [erase, erase_all_ib hA.1, hUe]
       exact ⟨tr_fo_ib hA.1 hF hag hcu hcd, tr_fo_ib hA.1 hFd hga hcd hcu⟩
   refine ⟨⟨fun x T a hx hw => ?_, fun x T a b hx hw hw' => ?_,
       fun x T hx hw => lookup_trim_stuck (fun hs => by

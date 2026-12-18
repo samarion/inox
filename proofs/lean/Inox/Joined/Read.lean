@@ -244,6 +244,8 @@ noncomputable def lowerT (cs : List Constructor) (ss : List ADTSort) (cd : Ty �
     | some Fs => .ADTV ((K c).getD c) [] (lowerTs cs ss cd K Fs vs)
     | none => lowerV (cd (.ADTType s tps)) K (.ADTV c t vs)
   | .RefinementType _ T _, v => lowerT cs ss cd K T v
+  | .SigmaType ps U, .TupleV vs =>
+    .TupleV (lowerTs cs ss cd K (append_types (erase_params ps) [erase U]) vs)
   | T, v => lowerV (cd T) K v
 
 /-- `lowerT` position by position. -/
@@ -279,7 +281,7 @@ end
 theorem lowerT_base {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
     {K : Id → Option Id} {T : Ty} (hf : ∀ Ts U, T ≠ .FunctionType Ts U)
     (ht : ∀ Ts, T ≠ .TupleType Ts) (ha : ∀ s tps, T ≠ .ADTType s tps)
-    (hr : ∀ x U p, T ≠ .RefinementType x U p) (v : Value) :
+    (hr : ∀ x U p, T ≠ .RefinementType x U p) (hs : ∀ ps U, T ≠ .SigmaType ps U) (v : Value) :
     lowerT cs ss cd K T v = lowerV (cd T) K v := by
   cases T <;> simp_all <;> cases v <;> simp [lowerT]
 

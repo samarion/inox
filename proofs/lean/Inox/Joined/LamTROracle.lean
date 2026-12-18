@@ -44,7 +44,7 @@ def valI : Ty → Ty
 
 /-- The types of the fields of the constructor `c` at a data type. -/
 def adtI (P : Program) : Ty → Id → List Ty
-  | .ADTType s tps, c => (ctorTys (pCs P) (pSs P) s tps c).getD []
+  | .ADTType s tps, c => erase_all ((ctorTys (pCs P) (pSs P) s tps c).getD [])
   | .RefinementType _ T _, c => adtI P T c
   | _, _ => []
 termination_by T => sizeOf T

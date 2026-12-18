@@ -6845,7 +6845,8 @@ private theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L :
           have hu : lowerT R.ctors R.sorts cd (L.sig R).ctors T v = v := by
             rw [lowerT_base (by cases T <;> simp [isPrimTy] at hTp ⊢)
               (by cases T <;> simp [isPrimTy] at hTp ⊢) (by cases T <;> simp [isPrimTy] at hTp ⊢)
-              (by cases T <;> simp [isPrimTy] at hTp ⊢), lowerV_prim hTp hv2]
+              (by cases T <;> simp [isPrimTy] at hTp ⊢) (by cases T <;> simp [isPrimTy] at hTp ⊢),
+              lowerV_prim hTp hv2]
             cases hv2 <;>
               first | rfl | (simp [isSignedTy] at hs; subst hs; rfl) | simp [isPrimTy] at hTp
           rw [hu]
