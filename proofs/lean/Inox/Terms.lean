@@ -1862,20 +1862,26 @@ def statedCounterexample (names : Std.HashSet SmtEval.native_String) (fresh : Li
   | none => none
 
 /-- The steps `fresh` with, before each definition `(=> g (= c u))` of a local symbol `c` of the
-counterexamples `cs` of quantifiers, a step that makes the constant `k` of `u` a counterexample of
-the quantifier of which `u` is the instance at `k` (`statedCounterexample`), if it can be fresh there.
+counterexamples `cs` of quantifiers `(c, k, q, ψ)`, or before the first step that mentions `k`, a
+step that makes the constant `k` a counterexample of the quantifier `q` of which `ψ` is the
+instance at `k` (`statedCounterexample`), if it can be fresh there.
 Nothing relies on this: the check decides it. -/
-def withSkolems (base : List Term) (cs : List (Term × Term × Term)) (fresh : List Step) :
+def withSkolems (base : List Term) (cs : List (Term × Term × Term × Term)) (fresh : List Step) :
     List Step := Id.run do
   let mut names := addClauseNames {} base
   let mut out : Array Step := #[]
+  let mut placed : List Term := []
   for st in fresh do
-    if let .defineGuarded c _ u := st then
-      if let some (_, k, q) := cs.find? (·.1 == c) then
-        let sk := Step.skolem k q (Instantiate.unguard u)
-        if freshB sk names then
-          out := out.push sk
-          names := addClauseNames names sk.clauses
+    -- before the definition of `c`, or before the first step that mentions `k`, such as the
+    -- definition of a local symbol of the body of the instance
+    let due := cs.filter fun (c, k, _, _) => !placed.contains k && (st.const == c ||
+      st.clauses.any fun t => (constTerms [] t).contains k)
+    for (_, k, q, ψ) in due do
+      let sk := Step.skolem k q ψ
+      if freshB sk names then
+        out := out.push sk
+        names := addClauseNames names sk.clauses
+      placed := k :: placed
     out := out.push st
     names := addClauseNames names st.clauses
   return out.toList
@@ -2048,10 +2054,18 @@ def termStepsOf (checked : Checked) (terms : List Term)
     let queryNames := addClauseNames {}
       (terms.take nq ++ completeTerms ++ rest.drop (nrules + nc + ndefs.sum))
     let statedSkolems := checked.skolems.map (·.filterMap fun k => numbers.get? (text k))
+    -- the instance is read with the definitions of the local symbols of its body in place
+    -- (`closeAll`, `closeDefs`), such as those of a short-circuit encoding of its body, whose
+    -- symbols are only defined on their paths
+    let closed := closeAll cxs
     let sks := (cxDefsAt counts ruleTerms).filterMap fun (i, c, u, _) =>
-      (match statedSkolems[i]? with
+      let tryAt (u : Term) := match statedSkolems[i]? with
         | some [n] => statedCounterexample queryNames fresh n u
-        | _ => none).map fun (k, q) => (c, k, q)
+        | _ => none
+      let uc := closeDefs defs 8 ((closed.lookup c).getD u)
+      match tryAt u with
+      | some (k, q) => some (c, k, q, Instantiate.unguard u)
+      | none => (tryAt uc).map fun (k, q) => (c, k, q, Instantiate.unguard uc)
     -- the instance at a counterexample where the evaluation of its body may fail holds unless it
     -- fails, `(=> tp (or body f))`, with a failure literal `f` that a definition `(=> g (= f m))`
     -- under the guard `g` of the instance defines: the source expressions have `m`, with `g` true,
@@ -2228,7 +2242,7 @@ def termStepsOf (checked : Checked) (terms : List Term)
             (completeFacts.map fun _ => none) ++ (cyclic.map fun _ => none) ++
             strict.map fun _ => none,
           cxInst := cxs.map fun (_, u, g) => .Apply (.Apply (.UOp .imp) g) u,
-          skolems := sks.filterMap fun (c, k, q) => (cxs.find? (·.1 == c)).map fun (_, u, _) =>
+          skolems := sks.filterMap fun (c, k, q, _) => (cxs.find? (·.1 == c)).map fun (_, u, _) =>
             (c, k, q, Instantiate.unguard u) }
 
 /-- The marked assumption `(ite (xor c false) b b)` (`markAssumes`) is in `t`. -/
