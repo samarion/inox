@@ -9,6 +9,7 @@ import Inox.Joined.FalseProps
 import Inox.Joined.WitDefs
 import Inox.Truth
 import Inox.Lowered.Conjuncts
+import Inox.ArgTyping
 
 namespace Inox.Joined
 
@@ -3984,11 +3985,29 @@ def refTypingOk (R : InputRead) (L : Link) (es : Expr) (T : Ty) (c : Expr) : Boo
   | none => false
 
 /-- The type of a field of the declared type `U` of a datatype at the type arguments that `σ`
-binds to its type parameters: the type argument of a type parameter, or `U` itself where the
-datatype has no type arguments. -/
-def fieldTyAt (σ : List (Id × Ty)) : Ty → Option Ty
+binds to its type parameters: the type argument of a type parameter, `U` itself where the
+datatype has no type arguments, or `U` with its type parameters replaced by their type arguments
+where it is plain over the sorts of `ok` (`Inox.Local.plainTy`). -/
+def fieldTyAt (ok : Id → Bool) (σ : List (Id × Ty)) : Ty → Option Ty
   | .TypeParameter a => σ.lookup a
-  | U => if σ.isEmpty then some U else none
+  | U => if σ.isEmpty then some U
+    else if Inox.Local.plainTy ok (fun a => (σ.lookup a).isSome) U then
+      some (Inox.Local.tsubst (fun a => σ.lookup a) U)
+    else none
+
+/-- The sorts of the input without invariants whose fields are plain over them, up to `n` rounds
+of removing those whose fields are not. -/
+def plainSortsN (cs : List Constructor) : Nat → List Id → List Id
+  | 0, S => S
+  | n + 1, S => plainSortsN cs n (S.filter fun s => cs.all fun
+      | .Constructor _ s' fs => s' != s || Inox.Local.plainPs (S.contains ·) fs)
+
+/-- The sorts over which the types of the fields of the unfolded typings may be plain: those that
+`plainSortsCheck` accepts, or none. -/
+def plainOk (R : InputRead) : Id → Bool :=
+  let S := plainSortsN R.ctors R.sorts.length
+    (R.sorts.filterMap fun | .Sort s _ inv _ => if inv.isNone then some s else none)
+  if Inox.Local.plainSortsCheck R.sorted S then (S.contains ·) else fun _ => false
 
 /-- A conjunct `c` of the typing of the variable `x` of the input, a construction of a constructor
 of the fields `fs` of a datatype at the type arguments of `σ`, unfolded, at a field `sel` of type
@@ -4000,7 +4019,7 @@ with an invariant, the call of the invariant at the selection, lowered. -/
 def fieldTypingOk (R : InputRead) (L : Link) (x : Id) (σ : List (Id × Ty)) (fs : List Param)
     (c : Expr) : Bool :=
   fs.any fun
-    | .Param sel _ => match (fieldTy fs sel).bind (fieldTyAt σ) with
+    | .Param sel _ => match (fieldTy fs sel).bind (fieldTyAt (plainOk R) σ) with
       | some T =>
         let es := Expr.ADTSelector (.Variable x) sel
         (match c with

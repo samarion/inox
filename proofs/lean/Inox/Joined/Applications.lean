@@ -3712,7 +3712,7 @@ typing symbol of `T` at the lowering of the selection, or the predicate of `T`, 
 the selection, lowered. -/
 theorem fieldTypingOk_spec {R : InputRead} {L : Link} {x : Id} {σ : List (Id × Ty)}
     {fs : List Param} {c : Expr} (h : fieldTypingOk R L x σ fs c = true) :
-    ∃ sel T, (fieldTy fs sel).bind (fieldTyAt σ) = some T ∧
+    ∃ sel T, (fieldTy fs sel).bind (fieldTyAt (plainOk R) σ) = some T ∧
       ((∃ g e' k g0, c = .FunctionInvocation g [] [e'] ∧ closedIn 100 [] T = true ∧
           Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R) (.ADTSelector (.Variable x) sel) =
             some (e', k) ∧ vkSame .any k = true ∧ L.tys.find? (·.1 == g) = some (g0, .any, T)) ∨
@@ -3794,12 +3794,23 @@ theorem bind_types_zip_nil : ∀ {tparams : List Id} {tps : List Ty} (tenv : Lis
   | _ :: _, [], _, _ => by simp [bind_types]
   | _ :: _, _ :: _, _, h => by simp at h
 
+/-- The sorts of `plainOk` are plain (`Inox.Local.PlainSorts`). -/
+theorem plainOk_plain (R : InputRead) : Inox.Local.PlainSorts R.program (plainOk R) := by
+  unfold plainOk
+  simp only
+  split
+  · next h => exact Inox.Local.plainSorts_of_check (P := R.sorted) h
+  · generalize R.program = P
+    cases P
+    exact ⟨fun _ _ _ _ _ h => by simp at h, fun _ _ _ _ h => by simp at h⟩
+
 /-- A field of the declared type `U`, typed where the type parameters of its datatype are bound
 to the type arguments `tps`, is of its type at these type arguments (`fieldTyAt`). -/
 theorem fieldTyAt_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+    {ok : Id → Bool} (hP : Inox.Local.PlainSorts P ok)
     {tparams : List Id} {tps : List Ty} {E : Env} {u : Value} {U T : Ty}
     (hE : env_types E = bind_types tparams tps [])
-    (hT : fieldTyAt (tparams.zip tps) U = some T) (hu : O.has_type P E u U = true) :
+    (hT : fieldTyAt ok (tparams.zip tps) U = some T) (hu : O.has_type P E u U = true) :
     ∃ E', env_types E' = [] ∧ O.has_type P E' u T = true := by
   cases U with
   | TypeParameter a =>
@@ -3813,7 +3824,14 @@ theorem fieldTyAt_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typin
     · next hz =>
       cases hT
       exact ⟨E, by rw [hE, bind_types_zip_nil _ (List.isEmpty_iff.mp hz)], hu⟩
-    · cases hT
+    · split at hT
+      · next hF =>
+        cases hT
+        obtain ⟨te, w⟩ := E
+        simp only [env_types] at hE
+        subst hE
+        exact ⟨_, rfl, Inox.Local.has_type_argsC hO hTW hP hF hu⟩
+      · cases hT
 
 /-- The invariant of a datatype holds of a value of the datatype: its call at an expression of
 that value is `true`. -/
@@ -11018,7 +11036,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         | @adt _ c'' _ tps' _ vs' hK _ =>
         -- the selections of the fields of the value of `x`, in the input
         have hsel : ∀ (sel : Id) (T' : Ty),
-            (fieldTy fs0 sel).bind (fieldTyAt (sortSub R.sorts s tps)) = some T' → ∃ u E',
+            (fieldTy fs0 sel).bind (fieldTyAt (plainOk R) (sortSub R.sorts s tps)) = some T' → ∃ u E',
             (∀ (A : Asm) (n : Int), fevalA A noGraph O R.program n (Env.Env [] bs)
               (.ADTSelector (.Variable x) sel) = .Ok u) ∧
             env_types E' = [] ∧ O.has_type R.program E' u T' = true := by
@@ -11029,7 +11047,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           simp only [hU, Option.bind_some] at hT'
           obtain ⟨u, E'', hu, hE'', ht⟩ := select_field_ty hO hTW hp0 hU
           rw [show sortSub R.sorts s tps = tparams.zip tps from hσ] at hT'
-          obtain ⟨E', hE', ht'⟩ := fieldTyAt_typed hO hTW (by rw [hE'']; rfl) hT' ht
+          obtain ⟨E', hE', ht'⟩ := fieldTyAt_typed hO hTW (plainOk_plain R) (by rw [hE'']; rfl) hT' ht
           refine ⟨u, E', fun A n => ?_, hE', ht'⟩
           simp only [InputRead.program, fevalA, env_vars, hv0, hc0, hu]
         by_cases hcc : c' = c''
@@ -12407,7 +12425,7 @@ theorem ctx_interps (R : InputRead) (is : List Interpretation) (L : Link) :
 theorem typedAsm_interps (R : InputRead) (is : List Interpretation) (L : Link) :
     typedAsm { R with interps := is } L = typedAsm R L := by
   funext a
-  unfold typedAsm fnTypedAsm fieldTypingOk refTypingOk
+  unfold typedAsm fnTypedAsm fieldTypingOk refTypingOk plainOk InputRead.sorted
   rfl
 
 theorem typedAsmsOk_interps (R : InputRead) (is : List Interpretation) (L : Link)
