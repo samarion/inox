@@ -1928,6 +1928,8 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             · rename_i w hw
               refine absorbV (IH b _ (by omega) hb w hw) ?_
               intro w' hww
+              obtain ⟨hs0, hs0'⟩ := tr_set_op huu
+              simp only [hs0, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false] at hv
               split at hv
               · rename_i zs hzs
                 cases hv
@@ -1935,7 +1937,8 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                   zs hzs) ?_
                 intro zs' hzz
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
-                  dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
+                  dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only
+                  simp only [hs0', Bool.false_eq_true, or_self, ↓reduceDIte, dite_false]; rw [h3])
                   (tr_set_with huu hzz)
               all_goals cases hv
             all_goals cases hv
@@ -1958,6 +1961,8 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             · rename_i u hu
               refine absorbV (er_tset (IH b _ (by omega) hb) u hu) ?_
               intro u' huu
+              obtain ⟨hs0, hs0'⟩ := tr_set_op huu
+              simp only [hs0, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false] at hv
               split at hv
               · rename_i inn hin
                 cases hv
@@ -1965,7 +1970,8 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                   (tr_set_elems huu) hww inn hin) ?_
                 intro c hc; subst hc
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
-                  dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
+                  dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only
+                  simp only [hs0', Bool.false_eq_true, or_self, ↓reduceDIte, dite_false]; rw [h3])
                   (.base rfl)
               all_goals cases hv
             all_goals cases hv
@@ -1988,6 +1994,9 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             · rename_i w hw
               refine absorbV (er_tset (IH b _ (by omega) hb) w hw) ?_
               intro w' hww
+              obtain ⟨hs0, hs0'⟩ := tr_set_op huu
+              obtain ⟨ht0, ht0'⟩ := tr_set_op hww
+              simp only [hs0, ht0, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false] at hv
               split at hv
               · rename_i sub hsub
                 cases hv
@@ -1995,7 +2004,8 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                   (tr_set_elems huu) (tr_set_elems hww) sub hsub) ?_
                 intro c hc; subst hc
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
-                  dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
+                  dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only
+                  simp only [hs0', ht0', Bool.false_eq_true, or_self, ↓reduceDIte, dite_false]; rw [h3])
                   (.base rfl)
               all_goals cases hv
             all_goals cases hv
@@ -2008,6 +2018,8 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
         split at hok
         · rename_i hUT
           cases hok
+          simp only [Bool.and_eq_true] at hUT
+          obtain ⟨hUT, hnf⟩ := hUT
           have := ebeq_sound hUT; subst this
           rw [eval] at hv
           split at hv
@@ -2018,13 +2030,19 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             · rename_i w hw
               refine absorbV (er_tset (IH b _ (by omega) hb) w hw) ?_
               intro w' hww
+              obtain ⟨hs0, hs0'⟩ := tr_set_op huu
+              obtain ⟨ht0, ht0'⟩ := tr_set_op hww
+              obtain ⟨hc0, hc0'⟩ := rl_no_clo (notFnTy_erase hnf) (tr_set_elems huu)
+              obtain ⟨hd0, hd0'⟩ := rl_no_clo (notFnTy_erase hnf) (tr_set_elems hww)
+              simp only [hs0, ht0, hc0, hd0, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false] at hv
               split at hv
               · rename_i zs hzs
                 cases hv
                 refine absorbV (rr_set_filter hO (tr_hv hO _) (tr_hc hO _) true (tr_set_elems hww) (tr_set_elems huu) zs hzs) ?_
                 intro zs' hzz
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
-                  dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
+                  dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only
+                  simp only [hs0', ht0', hc0', hd0', Bool.false_eq_true, or_self, ↓reduceDIte, dite_false]; rw [h3])
                   (tr_set_with huu hzz)
               all_goals cases hv
             all_goals cases hv
@@ -2037,6 +2055,8 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
         split at hok
         · rename_i hUT
           cases hok
+          simp only [Bool.and_eq_true] at hUT
+          obtain ⟨hUT, hnf⟩ := hUT
           have := ebeq_sound hUT; subst this
           rw [eval] at hv
           split at hv
@@ -2047,13 +2067,19 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             · rename_i w hw
               refine absorbV (er_tset (IH b _ (by omega) hb) w hw) ?_
               intro w' hww
+              obtain ⟨hs0, hs0'⟩ := tr_set_op huu
+              obtain ⟨ht0, ht0'⟩ := tr_set_op hww
+              obtain ⟨hc0, hc0'⟩ := rl_no_clo (notFnTy_erase hnf) (tr_set_elems huu)
+              obtain ⟨hd0, hd0'⟩ := rl_no_clo (notFnTy_erase hnf) (tr_set_elems hww)
+              simp only [hs0, ht0, hc0, hd0, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false] at hv
               split at hv
               · rename_i zs hzs
                 cases hv
                 refine absorbV (rr_set_filter hO (tr_hv hO _) (tr_hc hO _) false (tr_set_elems hww) (tr_set_elems huu) zs hzs) ?_
                 intro zs' hzz
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
-                  dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
+                  dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only
+                  simp only [hs0', ht0', hc0', hd0', Bool.false_eq_true, or_self, ↓reduceDIte, dite_false]; rw [h3])
                   (tr_set_with huu hzz)
               all_goals cases hv
             all_goals cases hv
@@ -2076,13 +2102,17 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             · rename_i w hw
               refine absorbV (er_tset (IH b _ (by omega) hb) w hw) ?_
               intro w' hww
+              obtain ⟨hs0, hs0'⟩ := tr_set_op huu
+              obtain ⟨ht0, ht0'⟩ := tr_set_op hww
+              simp only [hs0, ht0, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false] at hv
               split at hv
               · rename_i zs hzs
                 cases hv
                 refine absorbV (rr_set_insert_all hO (tr_hv hO _) (tr_hc hO _) (tr_set_elems huu) (tr_set_elems hww) zs hzs) ?_
                 intro zs' hzz
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
-                  dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
+                  dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only
+                  simp only [hs0', ht0', Bool.false_eq_true, or_self, ↓reduceDIte, dite_false]; rw [h3])
                   (tr_set_with huu hzz)
               all_goals cases hv
             all_goals cases hv

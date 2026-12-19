@@ -98,6 +98,9 @@ theorem hc_symm : ∀ {a b : Value}, HC O P a b → HS O P b a
   | _, _, .tuple h => hs_lrel (fun as => .TupleV as) (fun _ _ hl => hv_hc (.tuple hl)) (hl_symm h)
   | _, _, .adt h => hs_lrel (fun as => .ADTV _ _ as) (fun _ _ hl => hv_hc (.adt hl)) (hl_symm h)
   | _, _, .set h => hs_lrel (fun as => .SetV _ as) (fun _ _ hl => hv_hc (.set hl)) (hl_symm h)
+  | _, _, .setop hl hr =>
+    (HS.map (fun a => .SetOpV _ _ a _) (fun _ _ h => hv_hc (.setop h (hv_refl _))) (hv_symm hl)).trans
+      (HS.map (fun b => .SetOpV _ _ _ b) (fun _ _ h => hv_hc (.setop (hv_refl _) h)) (hv_symm hr))
   | _, _, .bag h => hs_bag (fun as => .BagV _ as) (fun _ _ hl => hv_hc (.bag hl)) (hb_symm h)
   | _, _, .map h hd =>
     (hs_map (fun as => .MapV _ _ as _) (fun _ _ hl => hv_hc (.map hl (hv_refl _)))
@@ -213,6 +216,17 @@ theorem hs_set {t : Ty} {xs : List Value} {w : Value}
     obtain ⟨zs, rfl, hz⟩ := hv_set h
     exact ⟨zs, rfl, lrel_hs_tail hl hz⟩
 
+theorem hs_setop {t : Ty} {op : BagOp} {l r w : Value}
+    (h : HS O P (.SetOpV t op l r) w) :
+    ∃ l2 r2, w = .SetOpV t op l2 r2 ∧ HS O P l l2 ∧ HS O P r r2 := by
+  generalize hv : Value.SetOpV t op l r = v at h
+  induction h generalizing l r with
+  | single h => subst hv; obtain ⟨l2, r2, rfl, h1, h2⟩ := hv_setop h; exact ⟨l2, r2, rfl, .single h1, .single h2⟩
+  | tail _ h ih =>
+    obtain ⟨l2, r2, rfl, h1, h2⟩ := ih hv
+    obtain ⟨l3, r3, rfl, h3, h4⟩ := hv_setop h
+    exact ⟨l3, r3, rfl, .tail h1 h3, .tail h2 h4⟩
+
 theorem hs_bag_inv {t : Ty} {xs : List BagEntry} {w : Value}
     (h : HS O P (.BagV t xs) w) : ∃ ys, w = .BagV t ys ∧ BagRel (HS O P) xs ys := by
   generalize hv : Value.BagV t xs = v at h
@@ -307,6 +321,7 @@ theorem hs_isBisim : IsBisim O P (HS O P) := by
   | TupleV xs => obtain ⟨ys, rfl, hl⟩ := hs_tuple h; exact hl
   | ADTV c t xs => obtain ⟨ys, rfl, hl⟩ := hs_adt h; exact ⟨rfl, rfl, hl⟩
   | SetV t xs => obtain ⟨ys, rfl, hl⟩ := hs_set h; exact ⟨rfl, hl⟩
+  | SetOpV t op l r => obtain ⟨l2, r2, rfl, h1, h2⟩ := hs_setop h; exact ⟨rfl, rfl, h1, h2⟩
   | BagV t xs => obtain ⟨ys, rfl, hl⟩ := hs_bag_inv h; exact ⟨rfl, hl⟩
   | MapV k t xs d => obtain ⟨ys, e, rfl, hl, hd⟩ := hs_map_inv h; exact ⟨rfl, rfl, hl, hd⟩
   | PropV e env =>

@@ -486,7 +486,7 @@ theorem distinct_ints_ok (hO : O.Sound) {Q : Program} {f : Int} :
     have hks : ∀ k ∈ ks, ∃ n, k = .IntV n := fun k hk => h k (List.mem_cons_of_mem _ hk)
     obtain ⟨b, hb⟩ := hc ks hks n
     obtain ⟨b', hb'⟩ := distinct_ints_ok hO (Q := Q) (f := f) hks
-    simp only [distinct_values, hb, hb']
+    simp only [distinct_values, has_closure, Bool.false_eq_true, dite_false, hb, hb']
     cases b <;> simp
 
 theorem map_keys_int (hO : O.Sound) {Q : Program} {env : Env} {t : Ty} :

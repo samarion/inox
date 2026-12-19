@@ -852,6 +852,7 @@ theorem rr_value_eq_s : ∀ s i, HVr O P (R i) n s := by
       · cases hr
     case ClosureV => cases hr
     case PropV => cases hr
+    case SetOpV => cases hr
     all_goals
       have ha := hS.leaf ha rfl
       subst ha

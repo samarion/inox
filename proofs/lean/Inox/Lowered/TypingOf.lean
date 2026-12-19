@@ -220,7 +220,7 @@ theorem has_type_sigma {P : Program} {env : Env} {v : Value} {ps : List Param} {
     up_typing
     exact (sigma_has_type_iff hO hTW).mpr h
 
-theorem has_type_set {P : Program} {env : Env} {v : Value} {u : Ty} :
+theorem has_type_set {P : Program} {env : Env} {v : Value} {u : Ty} (hv : set_op v = false) :
     O.has_type P env v (.SetType u) = true ↔
       ∃ b xs, v = .SetV b xs ∧ erase b = erase (O.resolve (env_types env) u) ∧
         (∀ x ∈ xs, O.has_type P env x u = true) ∧
@@ -229,6 +229,7 @@ theorem has_type_set {P : Program} {env : Env} {v : Value} {u : Ty} :
   · intro h
     (rw [(hTW.so hO).has_type] at h <;> try twf)
     cases v <;> simp only [Bool.false_eq_true] at h
+    case SetOpV => simp [set_op] at hv
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     exact ⟨_, _, rfl, h.1, (all_have_type_iff hO hTW).mp h.2.1, h.2.2⟩
   · rintro ⟨b, xs, rfl, h1, h2, h3⟩
@@ -531,6 +532,14 @@ theorem vk_of_ve {K : Id → Option Id} {C : Codes} :
 
 /-- The lowering of a set is a set, whose elements are the lowerings of its elements, member by
 member. -/
+theorem vk_set_op {K : Id → Option Id} {C : Codes} {k : LK} {v v' : Value}
+    (h : VK K C k v v') : set_op v = false := by
+  cases v <;> try rfl
+  exfalso
+  cases k <;> simp only [VK] at h <;> (try simp at h) <;> (try (cases h; simp_all [IsPrim]))
+  obtain ⟨j, hr, -⟩ := h
+  cases hr
+
 theorem vk_set {K : Id → Option Id} {C : Codes} {k : LK} {b : Ty} {xs : List Value}
     {v' : Value} (h : VK K C k (.SetV b xs) v') :
     ∃ e b' xs', (k = .set e ∨ k = .mset e) ∧ v' = .SetV b' xs' ∧ Pm (VK K C e.lk) xs xs' := by
@@ -723,7 +732,7 @@ theorem typed_unfold {P : Program} {K : Id → Option Id} {C : Codes} {env : Env
     obtain ⟨vs', rfl, hks⟩ := vk_tuple hk
     exact ⟨vs, vs', rfl, rfl, lTypedSigma_of hs hks⟩
   | .SetType u, v, v', ⟨h, hk⟩ => by
-    obtain ⟨b, xs, rfl, he, hxs, hd⟩ := (has_type_set hO hTW).mp h
+    obtain ⟨b, xs, rfl, he, hxs, hd⟩ := (has_type_set hO hTW (vk_set_op hk)).mp h
     obtain ⟨e, b', xs', hke, rfl, hm⟩ := vk_set hk
     exact ⟨e, b, xs, b', xs', hke, rfl, rfl, he, hd, pm_typed hxs hm⟩
   | .MapType u w, v, v', ⟨h, hk⟩ => by
@@ -835,7 +844,7 @@ theorem typed_fold {P : Program} {K : Id → Option Id} {C : Codes} {env : Env} 
     exact ⟨(has_type_sigma hO hTW).mpr ⟨vs, rfl, sigmaTyped_of_lTypedSigma hs⟩, hk⟩
   | .SetType u, v, v', hk, h => by
     obtain ⟨_, b, xs, _, _, _, rfl, rfl, he, hd, hm⟩ := h
-    exact ⟨(has_type_set hO hTW).mpr ⟨b, xs, rfl, he, fun x hx => (hm.1 x hx).choose_spec.2.1, hd⟩, hk⟩
+    exact ⟨(has_type_set hO hTW rfl).mpr ⟨b, xs, rfl, he, fun x hx => (hm.1 x hx).choose_spec.2.1, hd⟩, hk⟩
   | .MapType u w, v, v', hk, h => by
     obtain ⟨_, _, kt, vt, xs, d, _, _, _, _, rfl, rfl, rfl, hu, hw, hdist, hes, hd⟩ := h
     exact ⟨(has_type_map hO hTW).mpr ⟨kt, vt, xs, d, rfl, hu, hw, hd.1, entries_of_pwE hes, hdist⟩, hk⟩

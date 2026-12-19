@@ -303,9 +303,11 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       refine ⟨gt t t2, hg, fun qa => ?_⟩
       have e1 : ∀ vs, gt t t2 (.all_have_type P (.Env t w) vs u) =
           .all_have_type P (.Env t2 w) vs u := by gmove
+      have e2 : ∀ vs, gt t t2 (.all_have_type P (.Env t w) vs (.SetType u)) =
+          .all_have_type P (.Env t2 w) vs (.SetType u) := by gmove
       simp only [tyClosed] at hc
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith, Function.comp,
-        e1, env_types]
+        e1, e2, env_types]
       all_goals (try simp only [resolve_closed hO t hc, resolve_closed hO t2 hc])
     | BagType u =>
       refine ⟨gt t t2, hg, fun qa => ?_⟩
@@ -369,7 +371,9 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       refine ⟨gt t t2, hg, fun qa => ?_⟩
       have e1 : ∀ vs, gt t t2 (.all_have_shape P (.Env t w) vs u) =
           .all_have_shape P (.Env t2 w) vs u := by gmove
-      simp only [Oracle.rhsWith, Function.comp, e1]
+      have e2 : ∀ vs, gt t t2 (.all_have_shape P (.Env t w) vs (.SetType u)) =
+          .all_have_shape P (.Env t2 w) vs (.SetType u) := by gmove
+      simp only [Oracle.rhsWith, Function.comp, e1, e2]
     | BagType u =>
       refine ⟨gt t t2, hg, fun qa => ?_⟩
       have e1 : ∀ xs, gt t t2 (.bag_has_shape P (.Env t w) xs u) =

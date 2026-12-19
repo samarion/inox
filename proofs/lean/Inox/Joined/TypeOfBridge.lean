@@ -14,6 +14,14 @@ namespace Inox.Joined
 
 open Inox.Semantics
 
+/-- The semantics' check that a type isn't that of functions is the lambda typing's. -/
+theorem not_fn_type_eq : ∀ t : Ty, not_fn_type t = notFnTy t
+  | .RefinementType _ u _ => by rw [not_fn_type, notFnTy]; exact not_fn_type_eq u
+  | .FunctionType _ _ | .PiType _ _ => by simp [not_fn_type, notFnTy]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
+  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .TupleType _ | .SetType _ | .BagType _
+  | .MapType _ _ | .ADTType _ _ | .PropType | .SigmaType _ _ => by simp [not_fn_type, notFnTy]
+
 /-- A context of the semantics as a list of pairs. -/
 def ctxL (ctx : List Param) : List (Id × Ty) := ctx.map fun | .Param x t => (x, t)
 
@@ -626,7 +634,7 @@ theorem type_of_eq (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort
       boolean_of_eq, map_tuple_type_eq, is_error_eq, is_some_type_eq, all_boolean_eq,
       selector_type_eq, ctor_sort_eq, field_types_eq, invariant_ok_eq, sort_has_equality_eq,
       eq_types_eq, eq_sorts_eq, subst_types_map, subst_type_eq, ctx_vars_eq, eq_vars_eq,
-      ← find_instance_eq, set_op_type, bag_op_type, dite_eq_ite, is_type_eq (u := Ty.BooleanType) rfl, is_type_eq (u := Ty.IntegerType) rfl,
+      ← find_instance_eq, set_op_type, set_op_fo_type, not_fn_type_eq, bag_op_type, dite_eq_ite, is_type_eq (u := Ty.BooleanType) rfl, is_type_eq (u := Ty.IntegerType) rfl,
       is_type_eq (u := Ty.StringType) rfl, is_type_eq (u := Ty.RoundingModeType) rfl]
     all_goals clear ih IHL
     case succ.FiniteMap ps d kt vt =>

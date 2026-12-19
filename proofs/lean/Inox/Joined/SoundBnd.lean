@@ -84,6 +84,8 @@ theorem value_eq_sbnd (hS : O.SoundRest) (P : Program) (fuel : Int) (a : Value) 
             (Result.Ok false))))
       | _ =>
         Result.Stuck)
+    | (Value.SetOpV _ _ _ _) =>
+      Result.Stuck
     | (Value.BagV _ xs) =>
       (match b with
       | (Value.BagV _ ys) =>

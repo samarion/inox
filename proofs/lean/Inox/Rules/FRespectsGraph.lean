@@ -62,6 +62,26 @@ private theorem all_ext_equal_with_agree {O : Oracle} {P : Program} {qa : Questi
       all_ext_equal_with_agree hqa fun x' hx' y' hy' =>
         hwf x' (by simp [hx']) y' (by simp [hy'])]
 
+private theorem ext_member_with_agree {O : Oracle} {P : Program} {qa : Question → Bool}
+    (hqa : O.Consistent qa) {v : Value} :
+    ∀ {ys : List Value}, (∀ y ∈ ys, O.WF (.ext_equal P v y)) →
+      ext_member_with O qa P ys v = ext_member_with O O.detAnswer P ys v
+  | [], _ => rfl
+  | y :: ys, hwf => by
+    simp only [ext_member_with]
+    rw [(hwf y (by simp)).agree hqa Oracle.consistent_detAnswer,
+      ext_member_with_agree hqa fun y' hy' => hwf y' (by simp [hy'])]
+
+private theorem ext_subset_with_agree {O : Oracle} {P : Program} {qa : Question → Bool}
+    (hqa : O.Consistent qa) {ys : List Value} :
+    ∀ {xs : List Value}, (∀ x ∈ xs, ∀ y ∈ ys, O.WF (.ext_equal P x y)) →
+      ext_subset_with O qa P xs ys = ext_subset_with O O.detAnswer P xs ys
+  | [], _ => rfl
+  | x :: xs, hwf => by
+    simp only [ext_subset_with]
+    rw [ext_member_with_agree hqa fun y hy => hwf x (by simp) y hy,
+      ext_subset_with_agree hqa fun x' hx' y hy => hwf x' (by simp [hx']) y hy]
+
 private theorem noExt_ext_wf_aux (O : Oracle) {P : Program} (hNE : NoExt P) :
     ∀ (n : Nat) (a b : Value), sizeOf a + sizeOf b ≤ n → O.WF (.ext_equal P a b) := by
   intro n
@@ -93,6 +113,37 @@ private theorem noExt_ext_wf_aux (O : Oracle) {P : Program} (hNE : NoExt P) :
           omega
         exact ih (sizeOf x + sizeOf y) (by omega) x y (Nat.le_refl _)
       | _ => wf_leaf
+    | SetV t xs =>
+      cases b with
+      | SetV u ys =>
+        refine Oracle.WF.intro fun qa hqa => ?_
+        simp only [Oracle.rhsWith]
+        have hsx : ∀ x ∈ xs, sizeOf x < sizeOf (Value.SetV t xs) := fun x hx => by
+          have := List.sizeOf_lt_of_mem hx
+          simp only [Value.SetV.sizeOf_spec]
+          omega
+        have hsy : ∀ y ∈ ys, sizeOf y < sizeOf (Value.SetV u ys) := fun y hy => by
+          have := List.sizeOf_lt_of_mem hy
+          simp only [Value.SetV.sizeOf_spec]
+          omega
+        rw [ext_subset_with_agree hqa fun x hx y hy =>
+            ih (sizeOf x + sizeOf y) (by have := hsx x hx; have := hsy y hy; omega) x y
+              (Nat.le_refl _),
+          ext_subset_with_agree hqa fun y hy x hx =>
+            ih (sizeOf y + sizeOf x) (by have := hsx x hx; have := hsy y hy; omega) y x
+              (Nat.le_refl _)]
+      | _ => wf_leaf
+    | SetOpV t op l r =>
+      cases b with
+      | SetOpV u op2 l2 r2 =>
+        refine Oracle.WF.intro fun qa hqa => ?_
+        simp only [Oracle.rhsWith]
+        simp only [Value.SetOpV.sizeOf_spec] at hsz
+        rw [(ih (sizeOf l + sizeOf l2) (by omega) l l2 (Nat.le_refl _)).agree hqa
+            Oracle.consistent_detAnswer,
+          (ih (sizeOf r + sizeOf r2) (by omega) r r2 (Nat.le_refl _)).agree hqa
+            Oracle.consistent_detAnswer]
+      | _ => wf_leaf
     | ADTV c tps xs =>
       cases hse : sort_equality P c with
       | some _ =>
@@ -116,7 +167,7 @@ private theorem noExt_ext_wf_aux (O : Oracle) {P : Program} (hNE : NoExt P) :
           exact ih (sizeOf x + sizeOf y) (by omega) x y (Nat.le_refl _)
         | _ => wf_leaf
     | IntV _ | BoolV _ | UnitV | CharV _ | RealV _ _ | StringV _ | BVV _ _ _
-    | FPV _ _ _ | RoundingModeV _ | SetV _ _ | BagV _ _ | MapV _ _ _ _ | PropV _ _ =>
+    | FPV _ _ _ | RoundingModeV _ | BagV _ _ | MapV _ _ _ _ | PropV _ _ =>
       wf_leaf
 
 /-- Under `NoExt P`, every extensional equality question `.ext_equal P a b` is well-founded. -/
@@ -161,6 +212,51 @@ private theorem ev_scalar_eq' {v w : Value} (hs : scalar v = true) (h : EV v w) 
   rcases eqv_scalar_or h with rfl | ⟨h1, _⟩
   · rfl
   · rw [hs] at h1; cases h1
+
+private theorem ev_set_inv {t : Ty} {xs : List Value} {w : Value} (h : EV (.SetV t xs) w) :
+    ∃ u ys, w = .SetV u ys ∧ EVs xs ys := by
+  rw [EV, eqv_iff] at h
+  obtain ⟨u, ys, rfl, _, h⟩ := h
+  exact ⟨u, ys, rfl, h⟩
+
+private theorem ev_not_set {v w : Value} (h : EV v w) :
+    (∃ t xs, v = .SetV t xs) ↔ (∃ u ys, w = .SetV u ys) :=
+  ⟨fun ⟨_, _, hv⟩ => let ⟨u, ys, hw, _⟩ := ev_set_inv (hv ▸ h); ⟨u, ys, hw⟩,
+   fun ⟨_, _, hw⟩ => let ⟨t, xs, hv, _⟩ := ev_set_inv (hw ▸ eqv_symm h); ⟨t, xs, hv⟩⟩
+
+private theorem ext_member_with_congr {O : Oracle} {qa : Question → Bool} {P : Program}
+    {v v' : Value} : ∀ {zs zs' : List Value}, EVs zs zs' →
+      (∀ z ∈ zs, ∀ z', EV z z' → qa (.ext_equal P v' z') = qa (.ext_equal P v z)) →
+      ext_member_with O qa P zs' v' = ext_member_with O qa P zs v
+  | [], zs', h, _ => by
+    cases zs' with
+    | nil => rfl
+    | cons _ _ => simp [EVs] at h
+  | z :: zs, zs', h, hq => by
+    cases zs' with
+    | nil => simp [EVs] at h
+    | cons z' zs' =>
+      simp only [EVs, equiv_values, Bool.and_eq_true] at h
+      simp only [ext_member_with]
+      rw [hq z (by simp) z' h.1, ext_member_with_congr h.2 fun y hy y' => hq y (by simp [hy]) y']
+
+private theorem ext_subset_with_congr {O : Oracle} {qa : Question → Bool} {P : Program}
+    {ys ys' : List Value} (hy : EVs ys ys') : ∀ {xs xs' : List Value}, EVs xs xs' →
+      (∀ x ∈ xs, ∀ y ∈ ys, ∀ x' y', EV x x' → EV y y' →
+        qa (.ext_equal P x' y') = qa (.ext_equal P x y)) →
+      ext_subset_with O qa P xs' ys' = ext_subset_with O qa P xs ys
+  | [], xs', h, _ => by
+    cases xs' with
+    | nil => rfl
+    | cons _ _ => simp [EVs] at h
+  | x :: xs, xs', h, hq => by
+    cases xs' with
+    | nil => simp [EVs] at h
+    | cons x' xs' =>
+      simp only [EVs, equiv_values, Bool.and_eq_true] at h
+      simp only [ext_subset_with]
+      rw [ext_member_with_congr hy fun y hy y' hyy => hq x (by simp) y hy x' y' h.1 hyy,
+        ext_subset_with_congr hy h.2 fun u hu => hq u (by simp [hu])]
 
 private theorem evs_cons_inv {x : Value} {xs ys : List Value} (h : EVs (x :: xs) ys) :
     ∃ y ys', ys = y :: ys' ∧ EV x y ∧ EVs xs ys' := by
@@ -250,6 +346,10 @@ private theorem noExt_ext_equal_ev_aux {O : Oracle} (hO : O.Sound) (hR : O.Respe
             first | (simp only [Oracle.rhsWith]; done) |
               (simp only [Oracle.rhsWith]; congr 1; funext fuel; exact hvalEq fuel)
           | ClosureV p1 b1 e1 => exact absurd ⟨p1, b1, e1, rfl⟩ hcb
+          | SetOpV _ _ _ _ =>
+            rw [EV, eqv_iff] at hb; obtain ⟨_, _, _, rfl, _, _, _⟩ := hb
+            first | (simp only [Oracle.rhsWith]; done) |
+              (simp only [Oracle.rhsWith]; congr 1; funext fuel; exact hvalEq fuel)
           | ADTV _ _ _ =>
             obtain ⟨ys', rfl, _⟩ := ev_adt_inv hb
             first | (simp only [Oracle.rhsWith]; done) |
@@ -312,6 +412,10 @@ private theorem noExt_ext_equal_ev_aux {O : Oracle} (hO : O.Sound) (hR : O.Respe
           cases env0; rw [EV, eqv_iff] at hb; obtain ⟨_, _, _, _, rfl, _, _⟩ := hb
           first | (simp only [Oracle.rhsWith]; done) |
             (simp only [Oracle.rhsWith]; congr 1; funext fuel; exact hvalEq fuel)
+        | SetOpV _ _ _ _ =>
+          rw [EV, eqv_iff] at hb; obtain ⟨_, _, _, rfl, _, _, _⟩ := hb
+          first | (simp only [Oracle.rhsWith]; done) |
+            (simp only [Oracle.rhsWith]; congr 1; funext fuel; exact hvalEq fuel)
     | ADTV c tps xs =>
       obtain ⟨xs', rfl, hxs'⟩ := ev_adt_inv ha
       cases hse : sort_equality P c with
@@ -359,14 +463,32 @@ private theorem noExt_ext_equal_ev_aux {O : Oracle} (hO : O.Sound) (hR : O.Respe
             cases env0; rw [EV, eqv_iff] at hb; obtain ⟨_, _, _, _, rfl, _, _⟩ := hb
             first | (simp only [Oracle.rhsWith, hse]; done) |
               (simp only [Oracle.rhsWith, hse]; congr 1; funext fuel; exact hvalEq fuel)
+          | SetOpV _ _ _ _ =>
+            rw [EV, eqv_iff] at hb; obtain ⟨_, _, _, rfl, _, _, _⟩ := hb
+            first | (simp only [Oracle.rhsWith, hse]; done) |
+              (simp only [Oracle.rhsWith, hse]; congr 1; funext fuel; exact hvalEq fuel)
     | IntV _ | BoolV _ | UnitV | CharV _ | RealV _ _ | StringV _ | BVV _ _ _
     | FPV _ _ _ | RoundingModeV _ =>
       obtain rfl := ev_scalar_eq' rfl ha
       simp only [Oracle.rhsWith, decide_eq_decide, decide_eq_true_eq, hvalEq]
     | SetV t xs =>
-      rw [EV, eqv_iff] at ha
-      obtain ⟨t2, xs2, rfl, _, _⟩ := ha
-      simp only [Oracle.rhsWith, decide_eq_decide, decide_eq_true_eq, hvalEq]
+      obtain ⟨t2, xs2, rfl, hxs2⟩ := ev_set_inv ha
+      by_cases hbs : ∃ u ys, b = .SetV u ys
+      · obtain ⟨u, ys, rfl⟩ := hbs
+        obtain ⟨u2, ys2, rfl, hys2⟩ := ev_set_inv hb
+        simp only [Oracle.rhsWith]
+        simp only [Value.SetV.sizeOf_spec] at hsz
+        rw [ext_subset_with_congr hys2 hxs2 fun x hx y hy x' y' h1 h2 =>
+            ih (sizeOf x + sizeOf y)
+              (by have := List.sizeOf_lt_of_mem hx; have := List.sizeOf_lt_of_mem hy; omega)
+              x x' y y' (Nat.le_refl _) h1 h2,
+          ext_subset_with_congr hxs2 hys2 fun y hy x hx y' x' h1 h2 =>
+            ih (sizeOf y + sizeOf x)
+              (by have := List.sizeOf_lt_of_mem hx; have := List.sizeOf_lt_of_mem hy; omega)
+              y y' x x' (Nat.le_refl _) h1 h2]
+      · have hbs' : ¬∃ u ys, b' = .SetV u ys := fun h => hbs ((ev_not_set hb).mpr h)
+        cases b <;> cases b' <;> first | rfl | exact absurd ⟨_, _, rfl⟩ hbs |
+          exact absurd ⟨_, _, rfl⟩ hbs'
     | BagV t xs =>
       rw [EV, eqv_iff] at ha
       obtain ⟨t2, xs2, rfl, _, _⟩ := ha
@@ -380,6 +502,23 @@ private theorem noExt_ext_equal_ev_aux {O : Oracle} (hO : O.Sound) (hR : O.Respe
       rw [EV, eqv_iff] at ha
       obtain ⟨q, _, vars2, pairs, rfl, _, _⟩ := ha
       simp only [Oracle.rhsWith, decide_eq_decide, decide_eq_true_eq, hvalEq]
+    | SetOpV t op l r =>
+      rw [EV, eqv_iff] at ha
+      obtain ⟨t2, l', r', rfl, _, hl, hr⟩ := ha
+      by_cases hbs : ∃ u op2 l2 r2, b = .SetOpV u op2 l2 r2
+      · obtain ⟨u, op2, l2, r2, rfl⟩ := hbs
+        rw [EV, eqv_iff] at hb
+        obtain ⟨u2, l2', r2', rfl, _, hl2, hr2⟩ := hb
+        simp only [Value.SetOpV.sizeOf_spec] at hsz
+        have e1 := ih (sizeOf l + sizeOf l2) (by omega) l l' l2 l2' (Nat.le_refl _) hl hl2
+        have e2 := ih (sizeOf r + sizeOf r2) (by omega) r r' r2 r2' (Nat.le_refl _) hr hr2
+        change O.answer (.ext_equal P l' l2') = O.answer (.ext_equal P l l2) at e1
+        change O.answer (.ext_equal P r' r2') = O.answer (.ext_equal P r r2) at e2
+        simp only [Oracle.rhsWith]
+        rw [e1, e2]
+      · have hso := set_op_ev hb
+        cases b <;> cases b' <;> first | rfl | exact absurd ⟨_, _, _, _, rfl⟩ hbs |
+          (simp [set_op] at hso)
 
 /-- Derives `ExtRespects O P` unconditionally from `O.Sound`, `O.Respects`, and `NoExt P`. -/
 theorem extRespects_of_noExt {O : Oracle} (hO : O.Sound) (hR : O.Respects) {P : Program}

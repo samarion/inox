@@ -338,7 +338,7 @@ theorem lamEq_truth (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b' : 
       (O.ext_equal P (.ClosureV ps b (capture env (.Lambda ps b)))
         (.ClosureV ps' b' (capture env (.Lambda ps' b')))) := by
     simp only [Oracle.answer] at h1 ⊢; rw [h1]; exact hd
-  rw [dite_eq_left_of_eq_true (eq_true hd')]
+  rw [dite_eq_left_of_eq_true (eq_true ⟨hd', rfl, rfl⟩)]
   simp only [Oracle.answer] at h1 ⊢
   rw [h1]
 

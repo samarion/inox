@@ -535,10 +535,13 @@ theorem le_distinct_values : ∀ {xs : List Value},
   | [] => by rw [distinct_values, distinct_values]; exact Le.refl _
   | x :: rest => by
     rw [distinct_values, distinct_values]
-    le_step (le_set_contains' hO hve (xs := rest) (v := x))
-    split
-    · exact Le.refl _
-    · exact le_distinct_values
+    by_cases hc : has_closure x = true
+    · rw [dif_pos hc, dif_pos hc]; exact le_distinct_values
+    · rw [dif_neg hc, dif_neg hc]
+      le_step (le_set_contains' hO hve (xs := rest) (v := x))
+      split
+      · exact Le.refl _
+      · exact le_distinct_values
 
 
 end
@@ -639,19 +642,29 @@ theorem frag_mono (hO : O.Sound)
     le_step (le_set_insert_all hO hve); exact Le.refl _
   | setAdd _ _ ihs iha =>
     intro env; rw [eval, eval]; le_step (le_set (ihs env)); le_step (iha env)
-    le_step (le_set_insert hO hve); exact Le.refl _
+    split
+    · exact Le.refl _
+    · le_step (le_set_insert hO hve); exact Le.refl _
   | elementOf _ _ iha ihs =>
     intro env; rw [eval, eval]; le_step (iha env); le_step (le_set (ihs env))
-    le_step (le_set_contains' hO hve); exact Le.refl _
+    split
+    · exact Le.refl _
+    · le_step (le_set_contains' hO hve); exact Le.refl _
   | subsetOf _ _ iha ihb =>
     intro env; rw [eval, eval]; le_step (le_set (iha env)); le_step (le_set (ihb env))
-    le_step (le_subset' hO hve); exact Le.refl _
+    split
+    · exact Le.refl _
+    · le_step (le_subset' hO hve); exact Le.refl _
   | setUnion _ _ iha ihb =>
     intro env; rw [eval, eval]; le_step (le_set (iha env)); le_step (le_set (ihb env))
-    le_step (le_set_insert_all hO hve); exact Le.refl _
+    split
+    · exact Le.refl _
+    · le_step (le_set_insert_all hO hve); exact Le.refl _
   | setInter _ _ iha ihb | setDiff _ _ iha ihb =>
     intro env; rw [eval, eval]; le_step (le_set (iha env)); le_step (le_set (ihb env))
-    le_step (le_set_filter hO hve); exact Le.refl _
+    split
+    · exact Le.refl _
+    · le_step (le_set_filter hO hve); exact Le.refl _
   | mapApply _ _ ihm ihk =>
     intro env; rw [eval, eval]; le_step (ihm env); le_step (ihk env)
     repeat' (first | exact Le.refl _ | exact Or.inl rfl | exact le_map_get' hO hve | split)

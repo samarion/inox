@@ -924,10 +924,15 @@ def infer (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Optio
     | some (.set k), some (.set k') =>
       if k = k' ∧ (k.isFoD (foNames D) || fnEqB S k) = true then some .bool else none
     | _, _ => none
-  | .SetUnion s u | .SetIntersection s u | .SetDifference s u =>
+  | .SetUnion s u =>
     match infer D S Γ s, infer D S Γ u with
     | some (.set k), some (.set k') =>
       if k = k' ∧ (k.isFoD (foNames D) || fnEqB S k) = true then some (.set k) else none
+    | _, _ => none
+  | .SetIntersection s u | .SetDifference s u =>
+    match infer D S Γ s, infer D S Γ u with
+    | some (.set k), some (.set k') =>
+      if k = k' ∧ k.isFoD (foNames D) = true then some (.set k) else none
     | _, _ => none
   | .MapApply m k =>
     match infer D S Γ m, infer D S Γ k with
@@ -1518,7 +1523,7 @@ private theorem infer_sound_setIntersection (hF : FoData D) (S : List Sig) (Γ :
       simp only [Option.some.injEq] at h; subst h
       exact .setInter (ih.sInfer Γ s (by simp; omega) (.set k1) hs)
           (ih.sInfer Γ u (by simp) (.set k1) hu)
-        (cmp_of_kind hF hcmp)
+        ⟨(K.foD _ hcmp).1, .inr ⟨hF, (K.foD _ hcmp).2⟩⟩
     · cases h
   · cases h
 
@@ -1538,7 +1543,7 @@ private theorem infer_sound_setDifference (hF : FoData D) (S : List Sig) (Γ : L
       simp only [Option.some.injEq] at h; subst h
       exact .setDiff (ih.sInfer Γ s (by simp; omega) (.set k1) hs)
           (ih.sInfer Γ u (by simp) (.set k1) hu)
-        (cmp_of_kind hF hcmp)
+        ⟨(K.foD _ hcmp).1, .inr ⟨hF, (K.foD _ hcmp).2⟩⟩
     · cases h
   · cases h
 

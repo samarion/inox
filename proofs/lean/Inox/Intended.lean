@@ -509,6 +509,8 @@ def step (P : Program) (ce : Id → List Ty → List Value → Result Value) (a 
         | Result.OutOfFuel => Result.OutOfFuel)
       | _ =>
         Result.Stuck)
+    | (Value.SetOpV _ _ _ _) =>
+      Result.Stuck
     | (Value.BagV _ xs) =>
       (match b with
       | (Value.BagV _ ys) =>
@@ -1057,6 +1059,7 @@ theorem step_resp (P : Program) (ce : Id → List Ty → List Value → Result V
     all_goals (intros; simp only [step])
   case closure => intros; simp only [step]
   case prop => intros; simp only [step]
+  case setop => intros; simp only [step]
   case set =>
     intro t t' xs xs2 _ hxs
     apply eqv_elim _ _ eb

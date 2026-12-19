@@ -174,6 +174,18 @@ theorem hv_set {t : Ty} {xs : List Value} {w : Value}
     obtain ⟨rfl, h3⟩ := this
     exact ⟨_, rfl, hl_bisim hl h3⟩
 
+theorem hv_setop {t : Ty} {op : BagOp} {l r w : Value}
+    (h : HV O P (.SetOpV t op l r) w) :
+    ∃ l2 r2, w = .SetOpV t op l2 r2 ∧ HV O P l l2 ∧ HV O P r r2 := by
+  obtain ⟨hc, hb⟩ := h
+  cases hc with
+  | scalar h => simp [scalarV] at h
+  | setop hl hr =>
+    have := bisim_step hb
+    cases w <;> simp [BStep, scalarV] at this
+    obtain ⟨rfl, rfl, h3, h4⟩ := this
+    exact ⟨_, _, rfl, hv_bisim hl h3, hv_bisim hr h4⟩
+
 theorem hv_bag {t : Ty} {xs : List BagEntry} {w : Value}
     (h : HV O P (.BagV t xs) w) : ∃ ys, w = .BagV t ys ∧ HB O P xs ys := by
   obtain ⟨hc, hb⟩ := h
@@ -234,6 +246,7 @@ theorem hv_has_closure : ∀ (v : Value) {w : Value}, HV O P v w → has_closure
   | .ClosureV _ _ (.Env _ _), _, h => by
     obtain ⟨_, _, _, _, _, _, rfl⟩ := hv_clo h; simp [has_closure]
   | .SetV _ _, _, h => by obtain ⟨_, rfl, _⟩ := hv_set h; simp [has_closure]
+  | .SetOpV _ _ _ _, _, h => by obtain ⟨_, _, rfl, _⟩ := hv_setop h; simp [has_closure]
   | .BagV _ _, _, h => by obtain ⟨_, rfl, _⟩ := hv_bag h; simp [has_closure]
   | .MapV _ _ _ _, _, h => by obtain ⟨_, _, rfl, _⟩ := hv_map h; simp [has_closure]
   | .PropV _ (.Env _ _), _, h => by obtain ⟨_, rfl, _⟩ := hv_prop h; simp [has_closure]
@@ -255,7 +268,7 @@ def vkind : Value → Nat
   | .IntV _ => 0 | .BoolV _ => 1 | .UnitV => 2 | .CharV _ => 3 | .RealV _ _ => 4
   | .StringV _ => 5 | .BVV _ _ _ => 6 | .FPV _ _ _ => 7 | .RoundingModeV _ => 8
   | .TupleV _ => 9 | .ClosureV _ _ _ => 10 | .SetV _ _ => 11 | .BagV _ _ => 12
-  | .MapV _ _ _ _ => 13 | .ADTV _ _ _ => 14 | .PropV _ _ => 15
+  | .MapV _ _ _ _ => 13 | .ADTV _ _ _ => 14 | .PropV _ _ => 15 | .SetOpV _ _ _ _ => 16
 
 /-- Related values have the same constructor. -/
 theorem hv_kind {v w : Value} (h : HV O P v w) : vkind w = vkind v := by
@@ -263,10 +276,25 @@ theorem hv_kind {v w : Value} (h : HV O P v w) : vkind w = vkind v := by
   | TupleV _ => obtain ⟨_, rfl, _⟩ := hv_tuple h; rfl
   | ADTV _ _ _ => obtain ⟨_, rfl, _⟩ := hv_adt h; rfl
   | SetV _ _ => obtain ⟨_, rfl, _⟩ := hv_set h; rfl
+  | SetOpV _ _ _ _ => obtain ⟨_, _, rfl, _⟩ := hv_setop h; rfl
   | BagV _ _ => obtain ⟨_, rfl, _⟩ := hv_bag h; rfl
   | MapV _ _ _ _ => obtain ⟨_, _, rfl, _⟩ := hv_map h; rfl
   | PropV _ env => cases env; obtain ⟨_, rfl, _⟩ := hv_prop h; rfl
   | ClosureV _ _ env => cases env; obtain ⟨_, _, _, _, _, _, rfl⟩ := hv_clo h; rfl
   | _ => rcases hv_scalar_or h with rfl | ⟨h1, _⟩ <;> simp_all [scalar]
+
+theorem isClo_vkind (v : Value) : Inox.Equivalent.isClo v = (vkind v == 10) := by
+  cases v <;> rfl
+
+theorem hv_isClo {v w : Value} (h : HV O P v w) :
+    Inox.Equivalent.isClo w = Inox.Equivalent.isClo v := by
+  rw [isClo_vkind, isClo_vkind, hv_kind h]
+
+theorem hl_any_clo : ∀ (xs : List Value) {ys : List Value}, HL O P xs ys →
+    any_closure ys = any_closure xs
+  | [], _, .nil => rfl
+  | x :: xs, _, .cons h t => by
+    rw [Inox.Equivalent.any_closure_cons, Inox.Equivalent.any_closure_cons, hv_isClo h,
+      hl_any_clo xs t]
 
 end Inox.Joined

@@ -63,6 +63,8 @@ theorem eval_set_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (e
     (match v with
     | (Value.SetV _ _) =>
       (Result.Ok v)
+    | (Value.SetOpV _ _ _ _) =>
+      (Result.Ok v)
     | _ =>
       Result.Stuck))) := by
   rw [eval_set.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, dif_pos, dif_neg, *]) <;> (try rfl))

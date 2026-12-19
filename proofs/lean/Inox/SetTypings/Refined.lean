@@ -128,6 +128,42 @@ theorem mirror_bind {env : Env} {ρ : List (Id × Value)} {Δ : List Id} {y : Id
     simp only [List.lookup, show (x == y) = false from by simpa using hxy]
     exact this
 
+/-- No closure meets the refinements of a type. -/
+theorem refOk_not_clo : ∀ {ρ : List (Id × Value)} {T : Ty} {ps : List Param} {b : Expr} {e : Env},
+    RefOk ρ T (.ClosureV ps b e) → False
+  | _, _, _, _, _, .refine h _ => refOk_not_clo h
+
+theorem any_closure_false_of : ∀ {xs : List Value},
+    (∀ x ∈ xs, Inox.Equivalent.isClo x = false) → any_closure xs = false
+  | [], _ => by simp [any_closure]
+  | x :: xs, h => by
+    rw [Inox.Equivalent.any_closure_cons, h x (.head _),
+      any_closure_false_of (fun y hy => h y (.tail _ hy))]
+    rfl
+
+/-- A set of a type whose values aren't closures holds no closure in its sets of elements. -/
+theorem set_no_clo_of {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : Env}
+    {A : Ty} (hel : ∀ w, O.has_type P env w A = true → Inox.Equivalent.isClo w = false) :
+    ∀ v : Value, O.has_type P env v (.SetType A) = true → set_has_closure v = false := by
+  intro v h
+  (rw [(hTW.so hO).has_type] at h <;> try twf)
+  cases v with
+  | SetV B xs =>
+    simp only [Bool.and_eq_true] at h
+    simp only [set_has_closure]
+    exact any_closure_false_of fun x hx => hel x
+      (Inox.Joined.all_have_type_mem hO hTW h.2.1 x hx)
+  | SetOpV B op l r =>
+    simp only [Bool.and_eq_true] at h
+    have hl := set_no_clo_of hO hTW hel l
+      (Inox.Joined.all_have_type_mem hO hTW h.2.2 l (by simp))
+    have hr := set_no_clo_of hO hTW hel r
+      (Inox.Joined.all_have_type_mem hO hTW h.2.2 r (by simp))
+    have hc := h.2.1
+    rw [hl, hr] at hc
+    cases hc
+  | _ => simp at h
+
 section
 variable {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
 include hO hTW
@@ -158,12 +194,22 @@ theorem refOk_of_has_type : ∀ (T : Ty) {Δ : List Id} {env : Env} {ρ : List (
       (List.contains_iff_mem.mp (hvars x hx)) w' hw'
   | .SetType A, Δ, env, ρ, v, hs, hm, h => by
     simp only [refScoped] at hs
+    have h0 := h
     (rw [(hTW.so hO).has_type] at h <;> try twf)
     cases v with
     | SetV base xs =>
       simp only [Bool.and_eq_true] at h
       exact .set fun w hw =>
         refOk_of_has_type A hs hm (all_have_type_mem hO hTW h.2.1 w hw)
+    | SetOpV B op l r =>
+      have hn := set_no_clo_of hO hTW (fun w hw => by
+          cases w <;> first | rfl | exact (refOk_not_clo (refOk_of_has_type A hs hm hw)).elim)
+        (.SetOpV B op l r) h0
+      simp only [Bool.and_eq_true] at h
+      have hc := h.2.1
+      simp only [set_has_closure] at hn
+      rw [hn] at hc
+      cases hc
     | _ => simp at h
   | .TupleType Ts, Δ, env, ρ, v, hs, hm, h => by
     simp only [refScoped] at hs

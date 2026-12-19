@@ -23,6 +23,23 @@ theorem hv_set_with {s s' : Value} {xs ys : List Value} (h : HV O P s s') (hl : 
   | SetV t _ => obtain ⟨_, rfl, _⟩ := hv_set h; exact hv_hc (HC.set hl)
   | _ => cases s' <;> simp [vkind] at hk <;> exact h
 
+theorem hv_set_op {s s' : Value} (h : HV O P s s') : set_op s' = set_op s := by
+  have hk := hv_kind h
+  cases s with
+  | SetOpV => obtain ⟨_, _, rfl, _⟩ := hv_setop h; rfl
+  | _ => cases s' <;> simp [vkind] at hk <;> rfl
+
+theorem hv_set_base {s s' : Value} (h : HV O P s s') : set_base s' = set_base s := by
+  have hk := hv_kind h
+  cases s with
+  | SetV => obtain ⟨_, rfl, _⟩ := hv_set h; rfl
+  | SetOpV => obtain ⟨_, _, rfl, _⟩ := hv_setop h; rfl
+  | _ => cases s' <;> simp [vkind] at hk <;> rfl
+
+theorem hv_any_closure {s s' : Value} (h : HV O P s s') :
+    any_closure (set_elems s') = any_closure (set_elems s) :=
+  hl_any_clo _ (hl_set_elems h)
+
 theorem hb_bag_entries {s s' : Value} (h : HV O P s s') :
     HB O P (bag_entries s) (bag_entries s') := by
   have hk := hv_kind h
@@ -176,8 +193,13 @@ theorem hv_case_SetAdd (set elem : Expr)
     (ih_elem : EvH O P gd n (.Env tys vs) (.Env tys ws) elem) :
     EvH O P gd n (.Env tys vs) (.Env tys ws) (Expr.SetAdd set elem) := by
   simp only [EvH, eval_bnd_SetAdd]
-  exact er2_bnd (er2_set ih_set) fun s s' hs => er2_bnd ih_elem fun v v' hv =>
-    er2_bnd (er2_set_insert hR (hl_set_elems hs) hv) fun a b hab =>
+  refine er2_bnd (er2_set ih_set) fun s s' hs => er2_bnd ih_elem fun v v' hv => ?_
+  rw [hv_set_op hs, hv_set_base hs]
+  by_cases hc : set_op s = true
+  · simp only [hc, ↓reduceDIte, dite_true, dite_false]
+    exact er2_const (hv_hc (HC.setop hs (hv_hc (HC.set (.cons hv .nil)))))
+  · simp only [hc, ↓reduceDIte, dite_true, dite_false]
+    exact er2_bnd (er2_set_insert hR (hl_set_elems hs) hv) fun a b hab =>
       er2_const (hv_set_with hs hab)
 
 include hR in
@@ -186,8 +208,13 @@ theorem hv_case_ElementOfSet (elem set : Expr)
     (ih_set : EvH O P gd n (.Env tys vs) (.Env tys ws) set) :
     EvH O P gd n (.Env tys vs) (.Env tys ws) (Expr.ElementOfSet elem set) := by
   simp only [EvH, eval_bnd_ElementOfSet]
-  exact er2_bnd ih_elem fun v v' hv => er2_bnd (er2_set ih_set) fun s s' hs =>
-    er2_eq_bnd (hR.set_contains _ _ _ _ (hl_set_elems hs) hv) fun b => er2_const (hv_refl _)
+  refine er2_bnd ih_elem fun v v' hv => er2_bnd (er2_set ih_set) fun s s' hs => ?_
+  rw [hv_set_op hs]
+  by_cases hc : set_op s = true
+  · simp only [hc, ↓reduceDIte]
+    exact er2_const trivial
+  · simp only [hc, ↓reduceDIte, Bool.false_eq_true]
+    exact er2_eq_bnd (hR.set_contains _ _ _ _ (hl_set_elems hs) hv) fun b => er2_const (hv_refl _)
 
 include hR in
 theorem hv_case_SubsetOf (lhs rhs : Expr)
@@ -195,8 +222,13 @@ theorem hv_case_SubsetOf (lhs rhs : Expr)
     (ih_rhs : EvH O P gd n (.Env tys vs) (.Env tys ws) rhs) :
     EvH O P gd n (.Env tys vs) (.Env tys ws) (Expr.SubsetOf lhs rhs) := by
   simp only [EvH, eval_bnd_SubsetOf]
-  exact er2_bnd (er2_set ih_lhs) fun s s' hs => er2_bnd (er2_set ih_rhs) fun u u' hu =>
-    er2_eq_bnd (hR.subset _ _ _ _ (hl_set_elems hs) (hl_set_elems hu)) fun b =>
+  refine er2_bnd (er2_set ih_lhs) fun s s' hs => er2_bnd (er2_set ih_rhs) fun u u' hu => ?_
+  rw [hv_set_op hs, hv_set_op hu]
+  by_cases hc : set_op s = true ∨ set_op u = true
+  · simp only [hc, ↓reduceDIte]
+    exact er2_const trivial
+  · simp only [hc, ↓reduceDIte]
+    exact er2_eq_bnd (hR.subset _ _ _ _ (hl_set_elems hs) (hl_set_elems hu)) fun b =>
       er2_const (hv_refl _)
 
 include hR in
@@ -205,8 +237,14 @@ theorem hv_case_SetIntersection (lhs rhs : Expr)
     (ih_rhs : EvH O P gd n (.Env tys vs) (.Env tys ws) rhs) :
     EvH O P gd n (.Env tys vs) (.Env tys ws) (Expr.SetIntersection lhs rhs) := by
   simp only [EvH, eval_bnd_SetIntersection]
-  exact er2_bnd (er2_set ih_lhs) fun s s' hs => er2_bnd (er2_set ih_rhs) fun u u' hu =>
-    er2_bnd (er2_set_filter hR (hl_set_elems hu) (hl_set_elems hs)) fun a b hab =>
+  refine er2_bnd (er2_set ih_lhs) fun s s' hs => er2_bnd (er2_set ih_rhs) fun u u' hu => ?_
+  rw [hv_set_op hs, hv_set_op hu, hv_any_closure hs, hv_any_closure hu, hv_set_base hs]
+  by_cases hc : (set_op s = true ∨ set_op u = true) ∨
+      (any_closure (set_elems s) = true ∨ any_closure (set_elems u) = true)
+  · simp only [hc, ↓reduceDIte, dite_true, dite_false]
+    exact er2_const (hv_hc (HC.setop hs hu))
+  · simp only [hc, ↓reduceDIte, dite_true, dite_false]
+    exact er2_bnd (er2_set_filter hR (hl_set_elems hu) (hl_set_elems hs)) fun a b hab =>
       er2_const (hv_set_with hs hab)
 
 include hR in
@@ -215,8 +253,14 @@ theorem hv_case_SetDifference (lhs rhs : Expr)
     (ih_rhs : EvH O P gd n (.Env tys vs) (.Env tys ws) rhs) :
     EvH O P gd n (.Env tys vs) (.Env tys ws) (Expr.SetDifference lhs rhs) := by
   simp only [EvH, eval_bnd_SetDifference]
-  exact er2_bnd (er2_set ih_lhs) fun s s' hs => er2_bnd (er2_set ih_rhs) fun u u' hu =>
-    er2_bnd (er2_set_filter hR (hl_set_elems hu) (hl_set_elems hs)) fun a b hab =>
+  refine er2_bnd (er2_set ih_lhs) fun s s' hs => er2_bnd (er2_set ih_rhs) fun u u' hu => ?_
+  rw [hv_set_op hs, hv_set_op hu, hv_any_closure hs, hv_any_closure hu, hv_set_base hs]
+  by_cases hc : (set_op s = true ∨ set_op u = true) ∨
+      (any_closure (set_elems s) = true ∨ any_closure (set_elems u) = true)
+  · simp only [hc, ↓reduceDIte, dite_true, dite_false]
+    exact er2_const (hv_hc (HC.setop hs hu))
+  · simp only [hc, ↓reduceDIte, dite_true, dite_false]
+    exact er2_bnd (er2_set_filter hR (hl_set_elems hu) (hl_set_elems hs)) fun a b hab =>
       er2_const (hv_set_with hs hab)
 
 include hR in
@@ -225,8 +269,13 @@ theorem hv_case_SetUnion (lhs rhs : Expr)
     (ih_rhs : EvH O P gd n (.Env tys vs) (.Env tys ws) rhs) :
     EvH O P gd n (.Env tys vs) (.Env tys ws) (Expr.SetUnion lhs rhs) := by
   simp only [EvH, eval_bnd_SetUnion]
-  exact er2_bnd (er2_set ih_lhs) fun s s' hs => er2_bnd (er2_set ih_rhs) fun u u' hu =>
-    er2_bnd (er2_set_insert_all hR (hl_set_elems hu) (hl_set_elems hs)) fun a b hab =>
+  refine er2_bnd (er2_set ih_lhs) fun s s' hs => er2_bnd (er2_set ih_rhs) fun u u' hu => ?_
+  rw [hv_set_op hs, hv_set_op hu, hv_set_base hs]
+  by_cases hc : set_op s = true ∨ set_op u = true
+  · simp only [hc, ↓reduceDIte, dite_true, dite_false]
+    exact er2_const (hv_hc (HC.setop hs hu))
+  · simp only [hc, ↓reduceDIte, dite_true, dite_false]
+    exact er2_bnd (er2_set_insert_all hR (hl_set_elems hu) (hl_set_elems hs)) fun a b hab =>
       er2_const (hv_set_with hs hab)
 
 include hR in

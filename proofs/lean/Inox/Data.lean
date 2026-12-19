@@ -1060,7 +1060,7 @@ theorem trV_equiv_k (D : List Data) : ∀ (k : Nat) (v w : Value), sizeOf v < k 
             ihl ys (by omega) h.2]
     revert hs
     refine eqv_elim (motive := fun v w => sizeOf v < k + 1 → trV D v = trV D w) v w h
-      ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+      ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
     · intro v _ _; rfl
     · intro vs ws h hs
       simp only [Value.TupleV.sizeOf_spec] at hs
@@ -1085,6 +1085,7 @@ theorem trV_equiv_k (D : List Data) : ∀ (k : Nat) (v w : Value), sizeOf v < k 
       · exact hf vs ws (by omega) h _
       · rfl
     · intros; simp only [trV]
+    · intros; rfl
 
 /-- Equivalent values are the same value of Logos. -/
 theorem trV_equiv (D : List Data) {v w : Value} (h : equiv_value v w = true) :
@@ -2405,6 +2406,60 @@ theorem value_eq_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Progra
     {T : Ty} (hE : EqTy D T) (ha : HasV D a T) (hb : HasV D b T) :
     O.value_eq P fuel a b = .Ok (decide (trV D a = trV D b)) :=
   value_eq_k hD hO P hPD (sizeOf a + sizeOf b + 1) a b T (by omega) (by omega) hE ha hb
+
+theorem hasVs_no_closure {D : List Data} : ∀ {xs : List Value} {Ts : List Ty},
+    List.Forall₂ (HasV D) xs Ts → (∀ x ∈ xs, ∀ U ∈ Ts, HasV D x U → has_closure x = false) →
+      any_has_closure xs = false
+  | [], [], _, _ => by simp [any_has_closure]
+  | x :: xs, T :: Ts, .cons h1 h2, hc => by
+    simp only [any_has_closure, Bool.or_eq_false_iff]
+    exact ⟨hc x (.head _) T (.head _) h1,
+      hasVs_no_closure h2 fun y hy U hU => hc y (.tail _ hy) U (.tail _ hU)⟩
+
+theorem no_closure_k {D : List Data} :
+    ∀ (k : Nat) (a : Value) (T : Ty), sizeOf a < k → EqTy D T → HasV D a T →
+      has_closure a = false
+  | 0, _, _, h, _, _ => by omega
+  | k + 1, a, T, hka, hE, ha => by
+    rcases fragTy_cases (hasV_fragTy ha) with
+      rfl | rfl | rfl | ⟨sg, w, _, rfl⟩ | rfl | ⟨d, hd, rfl⟩ | ⟨A, hA, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
+        ⟨As, B, rfl⟩ | ⟨Ts, rfl⟩
+    · obtain ⟨i, rfl⟩ := hasV_int ha; simp [has_closure]
+    · obtain ⟨i, rfl⟩ := hasV_bool ha; simp [has_closure]
+    · obtain ⟨p, rfl⟩ := hasV_real ha; simp [has_closure]
+    · obtain ⟨x, rfl, _⟩ := hasV_bv ha; simp [has_closure]
+    · cases a <;> try no_hasV ha
+      simp [has_closure]
+    · obtain ⟨c, xs, d1, i, fs, rfl, hc, hs, hxs⟩ := hasV_data ha
+      simp only [has_closure]
+      exact hasVs_no_closure hxs fun x hx U hU hxU => no_closure_k k x U (by
+        have h1 := List.sizeOf_lt_of_mem hx
+        simp only [Value.ADTV.sizeOf_spec] at hka
+        omega) (by
+        have hFD := hE.2.resolve_left id
+        obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hU
+        have hdm := (findCtor_spec hc).1
+        have hcm := (findCtor_spec hc).2
+        have hn : d1.name ∈ foNames D := by
+          have := hFD.2
+          simp only [FoIn] at this
+          rw [hs]; exact this
+        have hfo := hFD.1 _ hdm hn (c, fs) (List.mem_of_getElem? hcm) f hf
+        exact ⟨hfo.1, .inr ⟨hFD.1, hfo.2⟩⟩) hxU
+    · obtain ⟨Ba, xs, rfl, -⟩ := hasV_set ha; simp [has_closure]
+    · obtain ⟨A1, B1, xs, d, rfl, -⟩ := hasV_map ha; simp [has_closure]
+    · exact absurd hE.1 id
+    · obtain ⟨xs, rfl, hxs⟩ := hasV_tuple ha
+      simp only [has_closure]
+      exact hasVs_no_closure hxs fun x hx U hU hxU => no_closure_k k x U (by
+        have h1 := List.sizeOf_lt_of_mem hx
+        simp only [Value.TupleV.sizeOf_spec] at hka
+        omega) (eqTy_tuple hE U hU) hxU
+
+/-- The values of a type that the semantics compares have no closures. -/
+theorem no_closure_hasV {D : List Data} {a : Value} {T : Ty} (hE : EqTy D T) (ha : HasV D a T) :
+    has_closure a = false :=
+  no_closure_k _ a T (Nat.lt_succ_self _) hE ha
 
 open Classical in
 /-- The value of a key in a map of a type: its first entry of the key, else the default. -/

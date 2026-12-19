@@ -434,13 +434,13 @@ private theorem isPrim_ev {v w : Value} (h : Inox.Equivalent.EV v w) :
       (Inox.Encoded.IsPrim v = true → v = w) := by
   refine Inox.Equivalent.eqv_elim (motive := fun a b =>
     Inox.Encoded.IsPrim a = Inox.Encoded.IsPrim b ∧ (Inox.Encoded.IsPrim a = true → a = b))
-    v w h (fun _ _ => ⟨rfl, fun _ => rfl⟩) ?_ ?_ ?_ ?_ ?_ ?_ ?_
+    v w h (fun _ _ => ⟨rfl, fun _ => rfl⟩) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
   all_goals intros; exact ⟨rfl, fun h' => by cases h'⟩
 
 private theorem isIntV_ev {v w : Value} (h : Inox.Equivalent.EV v w) :
     isIntV v = isIntV w ∧ (isIntV v = true → v = w) := by
   refine Inox.Equivalent.eqv_elim (motive := fun a b =>
-    isIntV a = isIntV b ∧ (isIntV a = true → a = b)) v w h ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+    isIntV a = isIntV b ∧ (isIntV a = true → a = b)) v w h ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
   · intro u _; cases u <;> simp [isIntV]
   all_goals intros; exact ⟨rfl, fun h' => by cases h'⟩
 
@@ -451,7 +451,7 @@ private theorem ev_int_eq {i : Int} {w : Value} (h : Inox.Equivalent.EV (.IntV i
 private theorem isSafeKey_ev {v w : Value} (h : Inox.Equivalent.EV v w) :
     isSafeKey v = isSafeKey w ∧ (isSafeKey v = true → v = w) := by
   refine Inox.Equivalent.eqv_elim (motive := fun a b =>
-    isSafeKey a = isSafeKey b ∧ (isSafeKey a = true → a = b)) v w h ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+    isSafeKey a = isSafeKey b ∧ (isSafeKey a = true → a = b)) v w h ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
   · intro u _; cases u <;> simp [isSafeKey, Inox.Encoded.IsPrim]
   · intros; exact ⟨rfl, fun h' => by cases h'⟩
   · intros; exact ⟨rfl, fun h' => by cases h'⟩
@@ -484,6 +484,7 @@ private theorem isSafeKey_ev {v w : Value} (h : Inox.Equivalent.EV v w) :
             have hy : isSafeKey (.ADTV c tps [y]) = isIntV y := by cases y <;> rfl
             obtain ⟨hi, he⟩ := isIntV_ev hvs.1
             exact ⟨by rw [hx, hy, hi], fun h' => by rw [hx] at h'; rw [he h']⟩
+  · intros; exact ⟨rfl, fun h' => by cases h'⟩
   · intros; exact ⟨rfl, fun h' => by cases h'⟩
 
 private theorem evs_all_isPrim : ∀ {vs ws : List Value}, Inox.Equivalent.EVs vs ws →
@@ -613,11 +614,12 @@ private theorem ev_setV_inv {A : Ty} {ks : List Value} {w : Value}
   refine Inox.Equivalent.eqv_elim (motive := fun a b =>
     match a with
     | .SetV _ ks => ∃ A' ks', b = .SetV A' ks' ∧ Inox.Equivalent.EVs ks ks'
-    | _ => True) (.SetV A ks) w h ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+    | _ => True) (.SetV A ks) w h ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
   · intro u _; cases u <;> trivial
   · intros; trivial
   · intros; trivial
   · intro _ u _ ys _ hxs; exact ⟨u, ys, rfl, hxs⟩
+  · intros; trivial
   · intros; trivial
   · intros; trivial
   · intros; trivial
@@ -633,13 +635,14 @@ private theorem ev_mapV_inv {K V : Ty} {xs : List MapEntry} {d w : Value}
     | .MapV K V xs d => ∃ K' V' xs' d', b = .MapV K' V' xs' d' ∧
         erase K = erase K' ∧ erase V = erase V' ∧
         Inox.Equivalent.EM xs xs' ∧ Inox.Equivalent.EV d d'
-    | _ => True) (.MapV K V xs d) w h ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+    | _ => True) (.MapV K V xs d) w h ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
   · intro u _; cases u <;> trivial
   · intros; trivial
   · intros; trivial
   · intros; trivial
   · intros; trivial
   · intro _ _ K' V' _ ys _ d' hK hV hys hd; exact ⟨K', V', ys, d', rfl, hK, hV, hys, hd⟩
+  · intros; trivial
   · intros; trivial
   · intros; trivial
 
@@ -3823,12 +3826,14 @@ private theorem same_int_eq {v : Inox.Semantics.Value} {m : ℤ}
           (fun _ _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ h => by cases h)
           (fun _ _ _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
           (fun _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ _ _ _ h => by cases h)
+          (fun _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
       · exact Inox.Equivalent.eqv_elim (motive := fun u w => ∀ m, w = .IntV m → u = .IntV m) x y hev
           (fun _ _ _ h => h) (fun _ _ _ _ h => by cases h)
           (fun _ _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
           (fun _ _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ h => by cases h)
           (fun _ _ _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
           (fun _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ _ _ _ h => by cases h)
+          (fun _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
     | symm _ ih => exact ⟨ih.2, ih.1⟩
     | trans _ _ ih1 ih2 =>
       exact ⟨fun m hm => ih2.1 m (ih1.1 m hm), fun m hm => ih1.2 m (ih2.2 m hm)⟩
@@ -5001,6 +5006,7 @@ private theorem intended_typed {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics
               rw [hLrefs]
               refine sm_has_type hO hTW hTQm hwr'' hDH (E := (L.sig R).eqSorts) ?_
                 (fun h => hP ▸ Inox.Lowered.vh_eq hO hC.ctorInj hC.eqKinds hC.eqSrc hC.noEq h)
+                (fun h => Inox.Lowered.vh_no_closure hC.eqKinds h)
                 (fun s hs => (elemData_spec hs).2.1) hT ho ht
               intro s hs x hx htx
               exact lower_typed (fns := R.funs) (is := R.interps) (eqm := _) hO hTW hTQm hdm hRC hIL
@@ -5175,7 +5181,7 @@ private theorem intended_lc_graph {O : Inox.Semantics.Oracle} {qOk : Inox.Semant
             | IntV i => exact ⟨i, rfl⟩
             | BoolV _ | RealV _ _ | BVV _ _ _ | CharV _ | UnitV | FPV _ _ _ | RoundingModeV _
             | StringV _ | ADTV _ _ _ | SetV _ _ | BagV _ _ | MapV _ _ _ _ | ClosureV _ _ _
-            | PropV _ _ | TupleV _ =>
+            | PropV _ _ | TupleV _ | SetOpV _ _ _ _ =>
               simp [hval, Inox.Bridge.HasV] at hhv
           · exact absurd hqe (hNoWg p hp q hq)
       obtain ⟨i, hi⟩ := hInt

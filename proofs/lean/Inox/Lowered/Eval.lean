@@ -1431,7 +1431,20 @@ theorem pw_vh {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value 
     ⟨⟨h x (.head _), h1⟩, pw_vh (fun y hy => h y (.tail _ hy)) h2⟩
   | [], _ :: _, _, h | _ :: _, [], _, h => by simp [Pw] at h
 
-/-- The set of the elements `xs` of a value of a kind of sets that is lowered. -/
+theorem pw_no_closure' {R : Value → Value → Prop} (hn : NoClo R) :
+    ∀ {xs xs' : List Value}, Pw R xs xs' → any_has_closure xs = false ∧ any_has_closure xs' = false
+  | [], [], _ => ⟨rfl, rfl⟩
+  | _ :: _, _ :: _, ⟨h, hs⟩ => by
+    have h1 := hn h
+    have h2 := pw_no_closure' hn hs
+    simp only [any_has_closure, h1.1, h1.2, h2.1, h2.2, Bool.or_self, and_self]
+  | [], _ :: _, h | _ :: _, [], h => by simp [Pw] at h
+
+theorem pw_no_closure {R : Value → Value → Prop} (hn : NoClo R) {xs xs' : List Value}
+    (h : Pw R xs xs') : any_closure xs = false ∧ any_closure xs' = false :=
+  ⟨Inox.Equivalent.any_closure_of_has (pw_no_closure' hn h).1,
+    Inox.Equivalent.any_closure_of_has (pw_no_closure' hn h).2⟩
+
 theorem set_vh {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
     {K : Id → Option Id} {C : Codes} {e : EK} {A : Ty} {xs xs' : List Value}
     (h : Has T Cd (.set e) (.SetV A xs)) (r : VEs K C e xs xs') : Pw (VH T Cd K C e) xs xs' := by
@@ -1898,6 +1911,18 @@ theorem pm_vh {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value 
     (hx : ∀ x ∈ xs, Has T Cd e.lk x) (h : Pm (VE K C e) xs xs') : Pm (VH T Cd K C e) xs xs' :=
   ⟨fun x hm => let ⟨x', hx', r⟩ := h.1 x hm; ⟨x', hx', hx x hm, r⟩,
     fun x' hx' => let ⟨x, hm, r⟩ := h.2 x' hx'; ⟨x, hm, hx x hm, r⟩⟩
+
+theorem any_no_closure_of : ∀ {xs : List Value}, (∀ x ∈ xs, has_closure x = false) →
+    any_has_closure xs = false
+  | [], _ => rfl
+  | x :: xs, h => by
+    simp only [any_has_closure, h x (.head _), any_no_closure_of (fun y hy => h y (.tail _ hy)),
+      Bool.or_self]
+
+theorem pm_no_closure {R : Value → Value → Prop} (hn : NoClo R) {xs xs' : List Value}
+    (h : Pm R xs xs') : any_closure xs = false ∧ any_closure xs' = false :=
+  ⟨Inox.Equivalent.any_closure_of_has <| any_no_closure_of fun x hx => let ⟨_, _, r⟩ := h.1 x hx; (hn r).1,
+    Inox.Equivalent.any_closure_of_has <| any_no_closure_of fun x' hx' => let ⟨_, _, r⟩ := h.2 x' hx'; (hn r).2⟩
 
 open Classical in
 /-- Whether a value is in a list whose elements the equality compares with it. -/
@@ -2468,29 +2493,25 @@ theorem flat_eval {Am : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Progra
     simp only [fevalA] at hv
     split at hv
     · next sv hsv =>
-      split at hv
-      · next va ha =>
+      simp only [feval_setA] at hsv
+      split at hsv
+      · next w hw =>
+        obtain ⟨vs, A, xs, hl, rfl, hm⟩ := flat_eval hO t hes hw
+        cases hsv
         split at hv
-        · next ys hys =>
-          cases hv
-          simp only [feval_setA] at hsv
-          split at hsv
-          · next w hw =>
-            split at hsv
-            · next A xs =>
-              cases hsv
-              obtain ⟨vs, A', xs', hl, hw', hm⟩ := flat_eval hO t hes hw
-              cases hw'
-              simp only [set_elems] at hys
-              have h1 : set_insert_all O Q fuel xs [va] = .Ok ys := by
-                simp only [set_insert_all, hys]
-              obtain ⟨hsub, h2⟩ := insert_all_setOf hO h1
-              exact ⟨va :: vs, A, ys, by rw [feval_listA]; simp only [ha, hl], rfl,
-                setOf_extend hm hsub h2 (M := [va])⟩
-            · cases hsv
-          all_goals cases hsv
+        · next va ha =>
+          simp only [set_op, set_elems, Bool.false_eq_true, dite_false, ↓reduceDIte] at hv
+          split at hv
+          · next ys hys =>
+            cases hv
+            have h1 : set_insert_all O Q fuel xs [va] = .Ok ys := by
+              simp only [set_insert_all, hys]
+            obtain ⟨hsub, h2⟩ := insert_all_setOf hO h1
+            exact ⟨va :: vs, A, ys, by rw [feval_listA]; simp only [ha, hl], rfl,
+              setOf_extend hm hsub h2 (M := [va])⟩
+          all_goals cases hv
         all_goals cases hv
-      all_goals cases hv
+      all_goals cases hsv
     all_goals cases hv
 
 /-- A set that is built of elements whose values the equality compares has, with any fuel that
@@ -2542,7 +2563,8 @@ theorem flat_low {Am : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program
         split at hys
         · next ys' hy => cases hys; exact hy
         all_goals cases hys
-      simp only [fevalA, feval_setA, h3 f e2, e1, set_elems, hys', set_with]
+      simp only [fevalA, feval_setA, h3 f e2, e1, set_elems, hys', set_with, set_op,
+        Bool.false_eq_true, dite_false, ↓reduceDIte]
 
 theorem list_pick {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {env : Env} {f0 : Int} :
     ∀ {es : List Expr} {vs : List Value}, feval_listA Am G O Q f0 env es = .Ok vs →

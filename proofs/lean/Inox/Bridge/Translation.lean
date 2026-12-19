@@ -460,10 +460,10 @@ inductive HasTy (D : List Data) (S : List Sig) : List (Id × Ty) → Expr → Ty
       EqTy D A ∨ FunEq S A →
       HasTy D S Γ (.SetUnion s u) (.SetType A)
   | setInter {Γ : List (Id × Ty)} {s u : Expr} {A : Ty} : HasTy D S Γ s (.SetType A) → HasTy D S Γ u (.SetType A) →
-      EqTy D A ∨ FunEq S A →
+      EqTy D A →
       HasTy D S Γ (.SetIntersection s u) (.SetType A)
   | setDiff {Γ : List (Id × Ty)} {s u : Expr} {A : Ty} : HasTy D S Γ s (.SetType A) → HasTy D S Γ u (.SetType A) →
-      EqTy D A ∨ FunEq S A →
+      EqTy D A →
       HasTy D S Γ (.SetDifference s u) (.SetType A)
   | mapApply {Γ : List (Id × Ty)} {m k : Expr} {A B : Ty} : HasTy D S Γ m (.MapType A B) → HasTy D S Γ k A →
       HasTy D S Γ (.MapApply m k) B
@@ -1781,6 +1781,7 @@ theorem eval_set_ok {env : Env} {e : Expr} {v : Value} (h : feval_set G O P n en
   ok_split h
   rename_i w hw
   split at h
+  · cases h; exact hw
   · cases h; exact hw
   · contradiction
 

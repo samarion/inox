@@ -127,7 +127,7 @@ theorem good_of_typed (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : E
     refine ⟨t, xs, rfl, ?_⟩
     obtain ⟨f, hf⟩ := ht.2.2
     exact canon_of_typed hO hTW (keyEq_int hO P) (fun w hw => (has_type_int hO P env w).1 hw)
-      ht.2.1 hf
+      (fun w ⟨n, hn⟩ => by subst hn; rfl) ht.2.1 hf
   · trivial
 
 /-- A value of a variable of the input with bags relates to its encoding. -/
@@ -345,6 +345,8 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     sound := hO, typing := hTW, names := hN, bags := hP, sort := hS, equals := hQ,
     h12 := h12, keyS := keyEq_int hO _, key := keyEq_int hO _, keyOS := keyEq_none _,
     keyO := keyEq_none _
+    noCloK := fun v h => by obtain ⟨n, rfl⟩ := h; rfl
+    noCloO := fun _ h => h.elim
     elems := elems_int hO hTW
     ctorS := fun c s fs h => by simp [CSig.sig, hc] at h
     ctor := fun c s fs h => by simp [CSig.sig, hc] at h

@@ -903,11 +903,14 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Ok s =>
       (match (fevalA A G O P fuel env elem) with
       | Result.Ok v =>
-        (match (set_insert O P fuel (set_elems s) v) with
-        | Result.Ok ys =>
-          (Result.Ok (set_with s ys))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
+        (if _h : (set_op s) = true then
+          (Result.Ok (Value.SetOpV (set_base s) BagOp.UnionOp s (Value.SetV (set_base s) (List.cons v List.nil))))
+        else
+          (match (set_insert O P fuel (set_elems s) v) with
+          | Result.Ok ys =>
+            (Result.Ok (set_with s ys))
+          | Result.Stuck => Result.Stuck
+          | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -917,11 +920,14 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Ok v =>
       (match (feval_setA A G O P fuel env set) with
       | Result.Ok s =>
-        (match (O.set_contains P fuel (set_elems s) v) with
-        | Result.Ok in_ =>
-          (Result.Ok (Value.BoolV in_))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
+        (if _h : (set_op s) = true then
+          Result.Stuck
+        else
+          (match (O.set_contains P fuel (set_elems s) v) with
+          | Result.Ok in_ =>
+            (Result.Ok (Value.BoolV in_))
+          | Result.Stuck => Result.Stuck
+          | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -931,11 +937,14 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Ok s =>
       (match (feval_setA A G O P fuel env rhs) with
       | Result.Ok u =>
-        (match (O.subset P fuel (set_elems s) (set_elems u)) with
-        | Result.Ok sub =>
-          (Result.Ok (Value.BoolV sub))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
+        (if _h : ((set_op s) = true) ∨ ((set_op u) = true) then
+          Result.Stuck
+        else
+          (match (O.subset P fuel (set_elems s) (set_elems u)) with
+          | Result.Ok sub =>
+            (Result.Ok (Value.BoolV sub))
+          | Result.Stuck => Result.Stuck
+          | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -945,11 +954,14 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Ok s =>
       (match (feval_setA A G O P fuel env rhs) with
       | Result.Ok u =>
-        (match (set_filter O P fuel (set_elems s) (set_elems u) true) with
-        | Result.Ok zs =>
-          (Result.Ok (set_with s zs))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
+        (if _h : (((set_op s) = true) ∨ ((set_op u) = true)) ∨ (((any_closure (set_elems s)) = true) ∨ ((any_closure (set_elems u)) = true)) then
+          (Result.Ok (Value.SetOpV (set_base s) BagOp.IntersectionOp s u))
+        else
+          (match (set_filter O P fuel (set_elems s) (set_elems u) true) with
+          | Result.Ok zs =>
+            (Result.Ok (set_with s zs))
+          | Result.Stuck => Result.Stuck
+          | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -959,11 +971,14 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Ok s =>
       (match (feval_setA A G O P fuel env rhs) with
       | Result.Ok u =>
-        (match (set_insert_all O P fuel (set_elems s) (set_elems u)) with
-        | Result.Ok zs =>
-          (Result.Ok (set_with s zs))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
+        (if _h : ((set_op s) = true) ∨ ((set_op u) = true) then
+          (Result.Ok (Value.SetOpV (set_base s) BagOp.UnionOp s u))
+        else
+          (match (set_insert_all O P fuel (set_elems s) (set_elems u)) with
+          | Result.Ok zs =>
+            (Result.Ok (set_with s zs))
+          | Result.Stuck => Result.Stuck
+          | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -973,11 +988,14 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Ok s =>
       (match (feval_setA A G O P fuel env rhs) with
       | Result.Ok u =>
-        (match (set_filter O P fuel (set_elems s) (set_elems u) false) with
-        | Result.Ok zs =>
-          (Result.Ok (set_with s zs))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
+        (if _h : (((set_op s) = true) ∨ ((set_op u) = true)) ∨ (((any_closure (set_elems s)) = true) ∨ ((any_closure (set_elems u)) = true)) then
+          (Result.Ok (Value.SetOpV (set_base s) BagOp.DifferenceOp s u))
+        else
+          (match (set_filter O P fuel (set_elems s) (set_elems u) false) with
+          | Result.Ok zs =>
+            (Result.Ok (set_with s zs))
+          | Result.Stuck => Result.Stuck
+          | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -1285,6 +1303,8 @@ def feval_setA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (en
     (match v with
     | (Value.SetV _ _) =>
       (Result.Ok v)
+    | (Value.SetOpV _ _ _ _) =>
+      (Result.Ok v)
     | _ =>
       Result.Stuck)
   | Result.Stuck => Result.Stuck
@@ -1400,7 +1420,8 @@ def ftruthA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env :
     | Result.Ok a =>
       (match (fevalA A G O P fuel env rhs) with
       | Result.Ok b =>
-        (if _h : O.Det (.ext_equal P a b) (O.ext_equal P a b) then
+        (if _h : O.Det (.ext_equal P a b) (O.ext_equal P a b) ∧ set_op a = false ∧
+            set_op b = false then
           Result.Ok (O.ext_equal P a b)
         else
           Result.OutOfFuel)

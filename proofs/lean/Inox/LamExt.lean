@@ -736,7 +736,7 @@ theorem no_input_solution_lamAppX (hO : O.Sound) {R : InputRead} (hTW : O.Typing
   case isFalse => cases h1
   rename_i hd
   simp only [Result.Ok.injEq] at h1
-  have hw := hd.wf
+  have hw := hd.1.wf
   have hht : O.have_types R.program noEnv [.IntV k]
       (erase_all (O.resolve_all (env_types ef) (param_types ps))) = true := by
     rw [hps]
