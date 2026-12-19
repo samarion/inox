@@ -2064,8 +2064,8 @@ def termStepsOf (checked : Checked) (terms : List Term)
         | _ => none
       let uc := closeDefs defs 8 ((closed.lookup c).getD u)
       match tryAt u with
-      | some (k, q) => some (c, k, q, Instantiate.unguard u)
-      | none => (tryAt uc).map fun (k, q) => (c, k, q, Instantiate.unguard uc)
+      | some (k, q) => some (c, k, q, Instantiate.unguard u, true)
+      | none => (tryAt uc).map fun (k, q) => (c, k, q, Instantiate.unguard uc, false)
     -- the instance at a counterexample where the evaluation of its body may fail holds unless it
     -- fails, `(=> tp (or body f))`, with a failure literal `f` that a definition `(=> g (= f m))`
     -- under the guard `g` of the instance defines: the source expressions have `m`, with `g` true,
@@ -2223,7 +2223,7 @@ def termStepsOf (checked : Checked) (terms : List Term)
     let falses := unreachedDefs fresh defs unreached
     let facts := facts ++ cyclic ++ strict
     .ok { assums := [], base,
-          fresh := withSkolems base sks
+          fresh := withSkolems base (sks.map fun (c, k, q, ψ, _) => (c, k, q, ψ))
             (addDefinitions eqs base fresh (defs ++ copies ++ falses)),
           facts, derived, equations := eqs, tuples := tups,
           lambdas := lams,
@@ -2242,8 +2242,10 @@ def termStepsOf (checked : Checked) (terms : List Term)
             (completeFacts.map fun _ => none) ++ (cyclic.map fun _ => none) ++
             strict.map fun _ => none,
           cxInst := cxs.map fun (_, u, g) => .Apply (.Apply (.UOp .imp) g) u,
-          skolems := sks.filterMap fun (c, k, q, _) => (cxs.find? (·.1 == c)).map fun (_, u, _) =>
-            (c, k, q, Instantiate.unguard u) }
+          -- those of the instances read with their definitions in place are only steps: their
+          -- counterexamples are fresh, and no source expression has their instances
+          skolems := (sks.filter (·.2.2.2.2)).filterMap fun (c, k, q, _) =>
+            (cxs.find? (·.1 == c)).map fun (_, u, _) => (c, k, q, Instantiate.unguard u) }
 
 /-- The marked assumption `(ite (xor c false) b b)` (`markAssumes`) is in `t`. -/
 def hasMark : Term → Bool
