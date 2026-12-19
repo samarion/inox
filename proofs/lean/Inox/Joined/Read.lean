@@ -4223,10 +4223,18 @@ def readInputKinds (certificate : Sexp) :
     -- elements
     let body ← (readExpr { f.ctx with ints := f.tparams.isEmpty } 1000 f.body).mapError
       (s!"the body of {f.name} has `{·}`")
+    -- a call checks that its result is of the refinements of the result sort: the body binds
+    -- the result to the variable of each refinement, innermost first, and assumes its predicate
+    let refs := (peelRefs 100 f.ret).2
+    let body ← refs.foldlM (init := body) fun b (y, p) => do
+      let q ← (readExpr { f.ctx with ints := f.tparams.isEmpty } 1000 p).mapError
+        (s!"the refinement of the result of {f.name} has `{·}`")
+      pure (Expr.Let y b (.Assume q (.Variable y)))
     pure (FunDef.FunDef f.name f.tparams f.params body)
   -- a refined parameter or result has the kind of its base: the program of the semantics
-  -- doesn't type its functions, so that the refinement is a fact about the calls that the
-  -- encoders state (the typing of a call), which the link doesn't derive from the program
+  -- doesn't type its functions. The refinements of a result are checked by the calls (the body
+  -- assumes them of its result, above), and those of a parameter are facts about the calls that
+  -- the encoders state (the typing of a call), which the link doesn't derive from the program
   let sigsAt : SigsAt := fun setKinds msets genData => do
     let sigs ← fs.mapM fun f => do
       let ks ← f.sorts.mapM fun s =>

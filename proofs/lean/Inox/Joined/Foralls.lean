@@ -2911,6 +2911,8 @@ def qdOf (R : InputRead) (r : TermSteps) (L : Link) (s : Id) : Bool :=
 `let y = b in assume(p, y)` (`readInput`), which the functions of the certificate leave out. -/
 def peelResultRefs : Expr → Expr
   | .Let y a (.Assume p (.Variable y')) => if y = y' then peelResultRefs a else .Let y a (.Assume p (.Variable y'))
+  | .Let y a (.PropAssume p (.Variable y')) =>
+    if y = y' then peelResultRefs a else .Let y a (.PropAssume p (.Variable y'))
   | b => b
 
 /-- Where its body without the checks of the refinements of its result is lowered to `b'`, so is
@@ -2926,20 +2928,34 @@ theorem lowers_of_peelResultRefs {S : LSig} {Γ : Id → Option (Expr × LK)} {b
         simp only [ite_true] at h
         exact .letIn (lowers_of_peelResultRefs h) (.dropAssume (.var (by simp [bindCtx])))
       · simpa [hy] using h
+    · rename_i y a p y'
+      by_cases hy : y = y'
+      · subst hy
+        simp only [ite_true] at h
+        exact .letIn (lowers_of_peelResultRefs h) (.dropPropAssume (.var (by simp [bindCtx])))
+      · simpa [hy] using h
     · exact h
 
 /-- The body `b` is lowered to the body `b'` of the kind of the result `k`: a signed bit-vector
 to the unsigned bits of its signed view. -/
 def funBodyCheck (S : LSig) (Γ : Id → Option (Expr × LK)) (b b' : Expr) : LK → Bool
-  | .sbv w => lowersCheck S 1000 Γ (peelResultRefs b) (.BVUnsignedToSigned b') (.bv true w)
-  | k => lowersCheck S 1000 Γ (peelResultRefs b) b' k
+  | .sbv w => lowersCheck S 1000 Γ b (.BVUnsignedToSigned b') (.bv true w) ||
+      lowersCheck S 1000 Γ (peelResultRefs b) (.BVUnsignedToSigned b') (.bv true w)
+  | k => lowersCheck S 1000 Γ b b' k || lowersCheck S 1000 Γ (peelResultRefs b) b' k
 
+/-- The body of a function of the input lowers to that of its function in the program, with the
+checks of its result where the program has them too, else without them. -/
 theorem funBodyCheck_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {b b' : Expr} {k : LK}
     (h : funBodyCheck S Γ b b' k = true) : Lowers S Γ b b' k := by
-  apply lowers_of_peelResultRefs
   cases k
-  case sbv w => exact .sbvOf ((lowers_sound _ 1000).1 _ _ _ _ h)
-  all_goals exact (lowers_sound _ 1000).1 _ _ _ _ h
+  case sbv w =>
+    rcases Bool.or_eq_true_iff.mp h with h | h
+    · exact .sbvOf ((lowers_sound _ 1000).1 _ _ _ _ h)
+    · exact lowers_of_peelResultRefs (.sbvOf ((lowers_sound _ 1000).1 _ _ _ _ h))
+  all_goals
+    rcases Bool.or_eq_true_iff.mp h with h | h
+    · exact (lowers_sound _ 1000).1 _ _ _ _ h
+    · exact lowers_of_peelResultRefs ((lowers_sound _ 1000).1 _ _ _ _ h)
 
 /-- The function `f` of the input is lowered to the function `g` of `P`. -/
 def funCheck (S : LSig) (fs P : List FunDef) (f g : Id) (ks : List LK) (k : LK) : Bool :=
