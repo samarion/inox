@@ -19,6 +19,7 @@ import Inox.Justified
 import Inox.Certify.NestedSets
 import Inox.Rules.FailOk
 import Inox.Rules.RefCall
+import Inox.Rules.RefFacts
 
 /-!
 # The rules theorem on an input
@@ -335,9 +336,16 @@ be lifted cleanly to `FunTyping.any` for `BodyInstN` and `CycleBlock`. -/
 def noFunSigsCheck (D : List Data) (S : List Sig) : Bool :=
   noFunData D && S.all noFunSig
 
+/-- What the checks of the facts know of the program besides the steps: whether its datatypes
+have no refinements (`ProgPlain`), and the checks of the results of functions that no equation
+defines (`Inox.Rules.ChecksOk`). -/
+structure TagEnv where
+  plain : Bool := false
+  frees : Inox.Rules.ResultChecks := []
+
 /-- The soundness of a check of facts: every fact that it accepts holds in the intended model of
 the steps, under the hypotheses that `no_input_solution_rulesIT_at` has of that model. -/
-def TagSound (check : TermSteps → Term → Bool) : Prop :=
+def TagSound (check : TermSteps → TagEnv → Term → Bool) : Prop :=
   ∀ {G : Graph} {O : Oracle} (_hO : O.Sound) (_hty : LogosTyping)
     {R : InputRead} {r : TermSteps} {L : Link} {bs : List Binding}
     (_hTQ : O.TypingWF (linkProgram R r L)) [Inox.Bridge.FunTyping]
@@ -374,7 +382,10 @@ def TagSound (check : TermSteps → Term → Bool) : Prop :=
       ∃ n v, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok v)
     (_htot : ∀ x A, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some A →
       ∃ w, lookup_var (env_vars (Env.Env [] bs)) x = .Ok w)
-    {t : Term}, check r t = true →
+    {te : TagEnv}
+    (_hpl : te.plain = true → ProgPlain (dataOf r) (linkProgram R r L))
+    (_hfr : Inox.Rules.ChecksOk G (linkProgram R r L) (sigsR r) te.frees)
+    {t : Term}, check r te t = true →
       ∀ assums, extend r.base r.fresh ⊆ assums →
         Holds (Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r) assums t
@@ -383,7 +394,7 @@ def TagSound (check : TermSteps → Term → Bool) : Prop :=
 its role in it), with its soundness in the intended model. -/
 structure TagCheck where
   tag : ClauseTag
-  check : TermSteps → Term → Bool
+  check : TermSteps → TagEnv → Term → Bool
   sound : TagSound check
 
 /-- The terms of where the expressions of the query fail (`failO`), negated: each expression of the
@@ -396,11 +407,11 @@ def noFailClauses (r : TermSteps) : List SmtTerm :=
 /-- A fact that follows from the clauses of the steps and of the base, and from the expressions of
 the query having values (`noFailClauses`): such as the fact of the template of an expression of the
 query that its failure literal is false (the tag `(root no-failure)`). -/
-def noFailCheck (r : TermSteps) (t : Term) : Bool :=
+def noFailCheck (r : TermSteps) (_ : TagEnv) (t : Term) : Bool :=
   entailedBy [] (Inox.Rules.baseCtx r ++ noFailClauses r) [] (__eo_to_smt t)
 
 theorem holds_noFailCheck : TagSound noFailCheck := by
-  intro G O hO hty R r L bs hTQ _ hS_sig hP hEnv _ _ _ _ _ _ _ _ hqs htot t ht assums hsub M hM hsat
+  intro G O hO hty R r L bs hTQ _ hS_sig hP hEnv _ _ _ _ _ _ _ _ hqs htot te _ _ t ht assums hsub M hM hsat
   refine entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 ?_
     (fun _ h => absurd h List.not_mem_nil) ht
   intro u hu
@@ -439,7 +450,7 @@ def callNoFailClauses (r : TermSteps) : List SmtTerm :=
 instances start where they give values not failing (`callNoFailClauses`): such as the fact of the
 rule `Unreachable` that the failure literal of the instance of a call that a start reaches is
 false. -/
-def callNoFailCheck (r : TermSteps) (t : Term) : Bool :=
+def callNoFailCheck (r : TermSteps) (_ : TagEnv) (t : Term) : Bool :=
   entailedBy [] (Inox.Rules.baseCtx r ++ callNoFailClauses r) [] (__eo_to_smt t)
 
 theorem enables_of_mem_targetsOf {c : Term} {sts : List Step}
@@ -528,7 +539,7 @@ theorem eval_callNoFail {G : Graph} {O : Oracle} {P : Program} {D : List Data} {
   rfl
 
 theorem holds_callNoFailCheck : TagSound callNoFailCheck := by
-  intro G O hO hty R r L bs hTQ _ hS_sig hP hEnv _ _ _ hEB _ _ _ _ _ _ t ht assums hsub M hM hsat
+  intro G O hO hty R r L bs hTQ _ hS_sig hP hEnv _ _ _ hEB _ _ _ _ _ _ te _ _ t ht assums hsub M hM hsat
   refine entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 ?_
     (fun _ h => absurd h List.not_mem_nil) ht
   intro u hu
@@ -552,30 +563,67 @@ theorem holds_callNoFailCheck : TagSound callNoFailCheck := by
     simp only [Inox.Rules.SemOnly] at hsem
     exact hsem.mp (hcq ▸ htrue) q hq hcq.symm
 
+/-- A fact that follows from the clauses of the steps and of the base, and from the checks of the
+results of the calls of the fact that the query reaches (`Inox.Rules.refFactClauses`): such as
+the typing by truth of a call of a Boolean function whose result is a universal quantifier, at a
+counterexample of the quantifier. -/
+def refFactCheck (r : TermSteps) (te : TagEnv) (t : Term) : Bool :=
+  te.plain && dataCheck (dataOf r) &&
+    entailedBy [] (Inox.Rules.baseCtx r ++
+      Inox.Rules.refFactClauses r (Inox.Rules.eqChecks r ++ te.frees) (__eo_to_smt t)) []
+      (__eo_to_smt t)
+
+theorem holds_refFactCheck : TagSound refFactCheck := by
+  intro G O hO hty R r L bs hTQ _ hS_sig hP hEnv hnd hbase hE hEB halls _ _ _ _ _ te hpl hfr t ht
+    assums hsub M hM hsat
+  simp only [refFactCheck, Bool.and_eq_true] at ht
+  obtain ⟨⟨hplain, hDc⟩, ht⟩ := ht
+  have hcs : Inox.Rules.ChecksOk G (linkProgram R r L) (sigsR r)
+      (Inox.Rules.eqChecks r ++ te.frees) := by
+    intro s ws hsw
+    rcases List.mem_append.mp hsw with hsw | hsw
+    · obtain ⟨e, he, heq⟩ := List.mem_map.mp hsw
+      simp only [Prod.mk.injEq] at heq
+      obtain ⟨rfl, rfl⟩ := heq
+      exact ⟨(hEB e he).1, _, (hEB e he).2.1⟩
+    · exact hfr s ws hsw
+  have hC := Inox.Rules.ctx_intended hM hnd hsub hsat hbase hE halls
+  have hJ := Inox.Rules.inv_intended hM
+  refine entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 ?_
+    (fun _ h => absurd h List.not_mem_nil) ht
+  intro u hu
+  rcases List.mem_append.mp hu with hu | hu
+  · exact Inox.Rules.eval_baseCtx hsat hsub u hu
+  · exact Inox.Rules.eval_refFactClauses hO hTQ hty hS_sig hP (hpl hplain) hDc hcs hEnv hC hJ
+      (fun st hst cl hcl => hsat.2 cl (hsub (clause_mem_extend hst hcl))) _ u hu
+
 /-- The checks of the facts by the tags of their clauses. -/
 def tagCheckList : List TagCheck :=
   [{ tag := some ("root", "no-failure"), check := noFailCheck, sound := holds_noFailCheck },
-   { tag := none, check := callNoFailCheck, sound := holds_callNoFailCheck }]
+   { tag := none, check := callNoFailCheck, sound := holds_callNoFailCheck },
+   { tag := some ("function-invocation", "typing-by-truth"), check := refFactCheck,
+     sound := holds_refFactCheck }]
 
 /-- The dispatch of a fact by the tag of its clause: the checks of that tag first, then every check,
 for facts that the generator doesn't tag or tags in a way that no check knows (so that a change of
 the tags of the generator loses no fact). -/
-def tagChecks (r : TermSteps) (tag : ClauseTag) (t : Term) : Bool :=
-  (tagCheckList.filter (·.tag == tag)).any (·.check r t) || tagCheckList.any (·.check r t)
+def tagChecks (r : TermSteps) (te : TagEnv) (tag : ClauseTag) (t : Term) : Bool :=
+  (tagCheckList.filter (·.tag == tag)).any (·.check r te t) || tagCheckList.any (·.check r te t)
 
 /-- The facts that a check of the tag of one of their clauses accepts. -/
-def tagI (r : TermSteps) (t : Term) : Bool :=
-  (r.facts.zip r.tags).any fun (u, tag) => u == t && tagChecks r tag t
+def tagI (r : TermSteps) (te : TagEnv) (t : Term) : Bool :=
+  (r.facts.zip r.tags).any fun (u, tag) => u == t && tagChecks r te tag t
 
 theorem holds_tagI : TagSound tagI := by
-  intro G O hO hty R r L bs hTQ _ hS_sig hP hEnv hnd hbase hE hEB halls hWv hbound hAdt hqs htot t ht
+  intro G O hO hty R r L bs hTQ _ hS_sig hP hEnv hnd hbase hE hEB halls hWv hbound hAdt hqs htot
+    te hpl hfr t ht
   simp only [tagI, tagChecks, List.any_eq_true, Bool.and_eq_true, Bool.or_eq_true,
     List.mem_filter] at ht
   obtain ⟨_, _, _, ht⟩ := ht
-  have : ∃ c ∈ tagCheckList, c.check r t = true := by
+  have : ∃ c ∈ tagCheckList, c.check r te t = true := by
     rcases ht with ⟨c, ⟨hc, _⟩, h⟩ | ⟨c, hc, h⟩ <;> exact ⟨c, hc, h⟩
   obtain ⟨c, _, hc⟩ := this
-  exact c.sound hO hty hTQ hS_sig hP hEnv hnd hbase hE hEB halls hWv hbound hAdt hqs htot hc
+  exact c.sound hO hty hTQ hS_sig hP hEnv hnd hbase hE hEB halls hWv hbound hAdt hqs htot hpl hfr hc
 
 /-- The facts covered by `Inox.Rules.coveredIT`, `Inox.Rules.extraRulesB` (`Dispatched`,
 `SameLambda`, `Witness`), N-ary/refined body instantiation (`Inox.Rules.bodyInstNI`), open-junction
@@ -584,7 +632,8 @@ computable structural equality laws (`Inox.Rules.equalityI`), and path-sensitive
 assumption/unreachable/root/uninterpreted-call rules (`Inox.Rules.factRulesWithB`, currently with
 `invs := []`). -/
 def coveredITExt (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (typed : Bool)
-    (Ra : List AppRef) (t : Term) (X : List SmtTerm := []) : Bool :=
+    (Ra : List AppRef) (t : Term) (X : List SmtTerm := []) (te : TagEnv := { plain := Rf.isEmpty }) :
+    Bool :=
   Inox.Rules.coveredITX r Rf Rr typed Ra X t ||
   Inox.Rules.extraRulesB r t ||
   (noFunSigsCheck (dataOf r) (sigsR r) &&
@@ -592,7 +641,7 @@ def coveredITExt (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (t
   Inox.Rules.openJunctionB r t ||
   Inox.Rules.equalityI r (eqIdsOf r) t ||
   Inox.Rules.factRulesWithB r Rf Rr typed Ra [] t ||
-  tagI r t
+  tagI r te t
 
 /-- `coveredITExt` wrapped with nested-set refinement entailment (`Inox.SetTypings.setJustCoveredN`)
 over arbitrary-depth refined integer sets of the input linked with the query (`setNestQs`). -/
@@ -625,20 +674,21 @@ recognizers read of it (`k`), whether its signatures are first-order (`fo`) and 
 (`ids`). -/
 def coveredITExtWith (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (fo : Bool) (ids : List Id)
     (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (typed : Bool) (Ra : List AppRef)
-    (t : Term) : Bool :=
+    (t : Term) (te : TagEnv := { plain := Rf.isEmpty }) : Bool :=
   c.covers r t ||
   Inox.Rules.extraRulesBP k r t ||
   (fo && (Inox.Rules.bodyInstNIP k Rf typed t || Inox.Rules.enablesEqBC k r t)) ||
   Inox.Rules.openJunctionB r t ||
   Inox.Rules.equalityIP k ids t ||
   Inox.Rules.factRulesWithB r Rf Rr typed Ra [] t ||
-  tagI r t
+  tagI r te t
 
 theorem coveredITExtWith_eq (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef)
-    (typed : Bool) (Ra : List AppRef) (t : Term) (X : List SmtTerm := []) :
+    (typed : Bool) (Ra : List AppRef) (t : Term) (X : List SmtTerm := [])
+    (te : TagEnv := { plain := Rf.isEmpty }) :
     coveredITExtWith (Inox.Rules.coverITX r Rf Rr typed Ra X) (Inox.Rules.ruleCtx r)
-      (noFunSigsCheck (dataOf r) (sigsR r)) (eqIdsOf r) r Rf Rr typed Ra t =
-      coveredITExt r Rf Rr typed Ra t X := by
+      (noFunSigsCheck (dataOf r) (sigsR r)) (eqIdsOf r) r Rf Rr typed Ra t te =
+      coveredITExt r Rf Rr typed Ra t X te := by
   simp only [coveredITExtWith, Inox.Rules.coverITX_covers, coveredITExt,
     ← Inox.Rules.extraRulesB_eq_P, ← Inox.Rules.bodyInstNI_eq_P, ← Inox.Rules.enablesEqB_eq_P,
     ← Inox.Rules.equalityI_eq_P]
@@ -1239,8 +1289,14 @@ private theorem holds_coveredITExt {G : Graph} {O : Oracle} (hO : O.Sound) (hty 
         halls (eqs := r.equations) (extra := freeDefs (freeSigs r) (freeBodies R r L))
         (fe := .NoFunctionEquality) rfl hqs hRr hNA hbound hAdt hRa (invs := [])
         (fun _ _ h => by cases h) hfr hsub
-  · exact .inr (holds_tagI hO hty hTQ hS_sig hP hEnv hnd hbase hE hEB halls hWv hbound hAdt hqs htot
-      htag)
+  · have hpl : ({ plain := (L.refinements R).isEmpty } : TagEnv).plain = true →
+        ProgPlain (dataOf r) (linkProgram R r L) := by
+      intro h
+      simp only [List.isEmpty_iff] at h
+      simp only [linkProgram, h, programWithR_nil]
+      exact progPlain_programWith _ _ _
+    exact .inr (holds_tagI hO hty hTQ hS_sig hP hEnv hnd hbase hE hEB halls hWv hbound hAdt hqs htot
+      hpl (fun _ _ h => absurd h List.not_mem_nil) htag)
 
 /-- `no_input_solution_rulesIT`, at a fixed input `R`. -/
 theorem no_input_solution_rulesIT_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
