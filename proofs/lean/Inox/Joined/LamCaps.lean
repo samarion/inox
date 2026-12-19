@@ -64,7 +64,7 @@ their own, and whose body type checks without instances, in the context of the e
 `cs`, is admissible. -/
 theorem admissible_lam_caps {O : Oracle} (hO : O.Sound) {P : Program} {ps : List Param}
     {b : Expr} {Ts : List Ty} {U : Ty} {vs : List Binding} {cs : List (Id × Ty)}
-    (hpi : (param_types ps).all intOrBool = true)
+    (hpi : (param_types ps).all ibParam = true)
     (hpe : erase_all (param_types ps) = erase_all Ts)
     (hnd : (cs.map Prod.fst).Nodup)
     (hfree : ∀ x, x ∉ param_ids ps → occurs_free x b = true → x ∈ cs.map Prod.fst)
@@ -73,7 +73,7 @@ theorem admissible_lam_caps {O : Oracle} (hO : O.Sound) {P : Program} {ps : List
        ((∃ As B, p.2 = .FunctionType As B) ∧ (∃ qs bq e, v = .ClosureV qs bq e) ∧
         ∃ gt, instances_ok P gt gt = true ∧ FunsOk P gt ∧
           value_checks O P gt (erase p.2) v = true)))
-    (hty : type_of P [] [] (append_params (zip_params (param_ids ps) (param_types ps))
+    (hty : type_of P [] [] (append_params (zip_params (param_ids ps) (erase_all (param_types ps)))
       (cs.map fun p => .Param p.1 (erase p.2))) b = some (erase U)) :
     admissible O P (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true := by
   let valOf : Id → Value := fun x => match lookup_var vs x with

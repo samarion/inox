@@ -178,6 +178,9 @@ def ibParam : Ty → Bool
 theorem ibParam_of_intOrBool {T : Ty} (h : intOrBool T = true) : ibParam T = true := by
   cases T <;> simp_all [intOrBool, ibParam]
 
+theorem ibParams_of_ib {Ts : List Ty} (h : Ts.all intOrBool = true) : Ts.all ibParam = true :=
+  List.all_eq_true.mpr fun T hT => ibParam_of_intOrBool (List.all_eq_true.mp h T hT)
+
 theorem intOrBool_erase_ibParam {T : Ty} (h : ibParam T = true) : intOrBool (erase T) = true := by
   cases T <;> simp_all [intOrBool, ibParam, erase]
   rename_i B _
