@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Rules.FailOk
 import Inox.Reached.Fields
+import Inox.QuantSubst
 
 /-!
 # A predicate of a call and its result, where the call gives a value
@@ -115,6 +116,107 @@ theorem eval_ref_of_called {G : Graph} {O : Oracle} {P : Program} {D : List Data
     simp only [List.map_append, List.map_cons, List.map_nil, hus, hcv]
   simp only [refAt]
   rw [eval_subst hσ M _ hnb, bindingValues_bindParams, hvals]
+  exact hev
+
+theorem mem_bindParams_term : ∀ {ps : List (native_String × SmtType)} {us : List SmtTerm}
+    {e : native_String × SmtType × SmtTerm}, e ∈ bindParams ps us → e.2.2 ∈ us
+  | [], _, _, h => by simp [bindParams] at h
+  | _ :: _, [], _, h => by simp [bindParams] at h
+  | p :: ps, u :: us, e, h => by
+    simp only [bindParams, List.zipWith_cons_cons, List.mem_cons] at h
+    rcases h with rfl | h
+    · exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (mem_bindParams_term (ps := ps) (by simpa [bindParams] using h))
+
+theorem noVarB_spine' : ∀ (us : List SmtTerm) (f : SmtTerm), noVarB f = true →
+    (∀ u ∈ us, noVarB u = true) → noVarB (spine f us) = true
+  | [], _, hf, _ => hf
+  | a :: as, f, hf, h =>
+    noVarB_spine' as (.Apply f a) (by simp [noVarB, hf, h a (.head _)])
+      fun u hu => h u (.tail _ hu)
+
+/-- `eval_ref_of_called` for a predicate that may be a universal quantifier (`Formula`), such as
+the refinement `forall x. mem x ys ==> x > 0` of the result of a Boolean function at `true`: its
+term at the arguments of a call and at the call holds wherever the call gives a value and the
+predicate holds of the values. The arguments have no variables, as the terms of the clauses. -/
+theorem eval_formula_of_called {G : Graph} {O : Oracle} {P : Program} {D : List Data}
+    {S : List Sig} (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hpl : ProgPlain D P)
+    {s : Sig} (hs : s ∈ S) (happ : s.app = false) {y : Id} (hy : ∀ s' ∈ S, y ≠ s'.name)
+    {p : Expr} (hp : Formula D S (withResult s y) p)
+    (href : ∀ n vs v bs, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
+      fcall G O P n s.name [] [] vs = .Ok v →
+      bind_all ((withResult s y).map Prod.fst) (vs ++ [v]) = .Ok bs →
+      ∃ m, PHolds G O P m (Env.Env (bind_types [] [] []) bs) p)
+    {M : SmtModel} (hwf : model_wf M) (hC : ∀ m, CallsOk G O P D S m M)
+    {us : List SmtTerm}
+    (hpar : paramsB (ptys D (withResult s y))
+      (us ++ [spine (.UConst (nm s.name) (s.toDef D).ty) us]) = true)
+    (hnv : ∀ u ∈ us, noVarB u = true)
+    (hq : quantOnly (tr D S (withResult s y) p) = true)
+    (hcalled : Called G O P D S M (spine (.UConst (nm s.name) (s.toDef D).ty) us)) :
+    __smtx_model_eval M (refAt D S s y us p) = .Boolean true := by
+  obtain ⟨s', hs', us', vs, hc, hus, hvs, n, v, hres⟩ := hcalled
+  have hhead := congrArg smtHead hc
+  simp only [smtHead_spine] at hhead
+  have hn : nm s.name = nm s'.name := by
+    simp only [smtHead] at hhead
+    injection hhead
+  have hss : s = s' := sig_eq_of_name hS.nodup hs hs' (nm_inj hn)
+  subst hss
+  have hargs : us = us' := by
+    have := congrArg smtArgs hc
+    rw [smtArgs_spine, smtArgs_spine] at this
+    simpa [smtArgs] using this
+  subst hargs
+  rcases hres with ⟨hprop, hres⟩ | ⟨happ', -⟩
+  swap
+  · rw [happ'] at happ
+    cases happ
+  have hvT : HasV D v s.ret := (call_ty' hO hty hS hP n).1 s hs hprop [] vs v hvs hres
+  have hcv : __smtx_model_eval M (spine (.UConst (nm s.name) (s.toDef D).ty) us) = trV D v := by
+    rw [eval_spine M _ us rfl, hus]
+    exact (hC n).1 s hs hprop [] vs v hvs hres
+  let s₁ : Sig := { s with params := withResult s y }
+  have hfr : ∀ q ∈ s₁.params, ∀ s'' ∈ S, q.1 ≠ s''.name := by
+    intro q hq s'' hs''
+    rcases List.mem_append.mp hq with hq | hq
+    · exact hS.fresh s hs q hq s'' hs''
+    · simp only [List.mem_singleton] at hq
+      subst hq
+      exact hy s'' hs''
+  have hvs₁ : List.Forall₂ (HasV D) (vs ++ [v]) (s₁.params.map Prod.snd) := by
+    simp only [s₁, withResult, List.map_append, List.map_cons, List.map_nil]
+    exact forall₂_append_one hvs hvT
+  obtain ⟨hwf', hcallsT, hVgen⟩ := bound_model' (G := G) (O := O) (P := P) hS hfr hwf hvs₁
+  obtain ⟨bs, hbs⟩ := bind_all_ok (ids := s₁.params.map Prod.fst) (vs := vs ++ [v])
+    (by simpa using hvs₁.length_eq.symm)
+  have hE : EnvTy D s₁.params (Env.Env (bind_types [] [] []) bs) := by
+    intro x T hx w hw
+    obtain ⟨u, hu, huT⟩ := bind_lookup s₁.params (vs ++ [v]) bs hbs hvs₁ x T hx
+    rw [lookup_var_det hw hu]
+    exact huT
+  obtain ⟨m, hm⟩ := href n vs v bs hvs hres hbs
+  have hev := ev_formula hO hty hS hP.data hpl (call_ty' hO hty hS hP) hp hE hm hwf'
+    (fun k => hcallsT k (hC k)) (hVgen bs hbs)
+  obtain ⟨hσ, -⟩ := params_of_paramsB hty hwf hpar
+  have hσ' : ∀ e ∈ bindParams (ptys D (withResult s y))
+      (us ++ [spine (.UConst (nm s.name) (s.toDef D).ty) us]),
+      Unreserved e.1 ∧ plainHead e.2.2 = true ∧ noVarB e.2.2 = true := by
+    intro e he
+    refine ⟨(hσ e he).1, (hσ e he).2, ?_⟩
+    have hmem : e.2.2 ∈ us ++ [spine (.UConst (nm s.name) (s.toDef D).ty) us] := by
+      exact mem_bindParams_term he
+    rcases List.mem_append.mp hmem with hu | hu
+    · exact hnv _ hu
+    · simp only [List.mem_singleton] at hu
+      rw [hu]
+      exact noVarB_spine' us _ rfl hnv
+  have hvals : (us ++ [spine (.UConst (nm s.name) (s.toDef D).ty) us]).map (__smtx_model_eval M) =
+      (vs ++ [v]).map (trV D) := by
+    simp only [List.map_append, List.map_cons, List.map_nil, hus, hcv]
+  simp only [refAt]
+  rw [eval_substQ hσ' M _ hq, bindingValues_bindParams, hvals]
   exact hev
 
 end Inox.Bridge
