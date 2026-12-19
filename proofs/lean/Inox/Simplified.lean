@@ -4293,7 +4293,7 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
                 (Env.Env tys (append_env bs (sort_bindings (trim_vars (.Lambda (witParams Ts) wu) [] []))))
             rw [hr] at ha
             cases ha
-            have hg : ground (O.resolve (env_types env') U) = U := by
+            have hg : erase (O.resolve (env_types env') U) = U := by
               cases U <;> simp [baseWitness] at hu <;> rw [hO.resolve] <;> rfl
             rw [hg]
             have hq := hqa _ _ (hrt P env')

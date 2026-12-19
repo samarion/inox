@@ -456,24 +456,14 @@ theorem cl_erase_all_of {ys : List Id} : ∀ {Ts : List Ty}, (∀ T ∈ Ts, Cl y
     · exact cl_erase_all_of (fun T hT => h T (List.mem_cons_of_mem _ hT)) U hU
 end
 
-theorem cl_ground_all_of {ys : List Id} : ∀ {Ts : List Ty}, (∀ T ∈ Ts, Cl ys (ground T)) →
-    ∀ T ∈ ground_all Ts, Cl ys T
-  | [], _ => by simp [ground_all]
-  | T :: Ts, h => by
-    intro U hU
-    simp only [ground_all, List.mem_cons] at hU
-    rcases hU with rfl | hU
-    · exact h T List.mem_cons_self
-    · exact cl_ground_all_of (fun T hT => h T (List.mem_cons_of_mem _ hT)) U hU
-
-theorem mem_ground_params {T : Ty} : ∀ {ps : List Param}, T ∈ ground_params ps →
-    ∃ x U, Param.Param x U ∈ ps ∧ T = ground U
-  | [], h => by simp [ground_params] at h
+theorem mem_erase_params {T : Ty} : ∀ {ps : List Param}, T ∈ erase_params ps →
+    ∃ x U, Param.Param x U ∈ ps ∧ T = erase U
+  | [], h => by simp [erase_params] at h
   | .Param x U :: ps, h => by
-    simp only [ground_params, List.mem_cons] at h
+    simp only [erase_params, List.mem_cons] at h
     rcases h with rfl | h
     · exact ⟨x, U, List.mem_cons_self, rfl⟩
-    · obtain ⟨y, V, hm, rfl⟩ := mem_ground_params h
+    · obtain ⟨y, V, hm, rfl⟩ := mem_erase_params h
       exact ⟨y, V, List.mem_cons_of_mem _ hm, rfl⟩
 
 theorem mem_append_types_g : ∀ {xs ys : List Ty} {t : Ty}, t ∈ append_types xs ys → t ∈ xs ∨ t ∈ ys
@@ -486,52 +476,52 @@ theorem mem_append_types_g : ∀ {xs ys : List Ty} {t : Ty}, t ∈ append_types 
       · exact .inl (List.mem_cons_of_mem _ h)
       · exact .inr h
 
-/-- An groundd type has no refinement, so that it is closed in any variables. -/
-theorem cl_ground_any_k (ys : List Id) : ∀ (n : Nat) (T : Ty), sizeOf T < n → Cl ys (ground T)
+/-- An erased type has no refinement, so that it is closed in any variables. -/
+theorem cl_erase_any_k (ys : List Id) : ∀ (n : Nat) (T : Ty), sizeOf T < n → Cl ys (erase T)
   | 0, _, h => absurd h (Nat.not_lt_zero _)
   | n + 1, T, h => by
-    have ihL : ∀ {Ts : List Ty}, sizeOf Ts < n + 1 → ∀ T ∈ ground_all Ts, Cl ys T := fun hs =>
-      cl_ground_all_of fun T hT => cl_ground_any_k ys n T (by
+    have ihL : ∀ {Ts : List Ty}, sizeOf Ts < n + 1 → ∀ T ∈ erase_all Ts, Cl ys T := fun hs =>
+      cl_erase_all_of fun T hT => cl_erase_any_k ys n T (by
         have := List.sizeOf_lt_of_mem hT; omega)
-    have ihP : ∀ {ps : List Param}, sizeOf ps < n + 1 → ∀ T ∈ ground_params ps, Cl ys T :=
+    have ihP : ∀ {ps : List Param}, sizeOf ps < n + 1 → ∀ T ∈ erase_params ps, Cl ys T :=
       fun hs T hT => by
-        obtain ⟨x, U, hm, rfl⟩ := mem_ground_params hT
+        obtain ⟨x, U, hm, rfl⟩ := mem_erase_params hT
         have := List.sizeOf_lt_of_mem hm
         simp only [Param.Param.sizeOf_spec] at this
-        exact cl_ground_any_k ys n U (by omega)
+        exact cl_erase_any_k ys n U (by omega)
     cases T with
     | RefinementType y B p =>
       simp only [Ty.RefinementType.sizeOf_spec] at h
-      rw [ground]; exact cl_ground_any_k ys n B (by omega)
+      rw [erase]; exact cl_erase_any_k ys n B (by omega)
     | FunctionType Ts U =>
       simp only [Ty.FunctionType.sizeOf_spec] at h
-      rw [ground]; exact .fn (ihL (by omega)) (cl_ground_any_k ys n U (by omega))
+      rw [erase]; exact .fn (ihL (by omega)) (cl_erase_any_k ys n U (by omega))
     | PiType ps U =>
       simp only [Ty.PiType.sizeOf_spec] at h
-      rw [ground]; exact .fn (ihP (by omega)) (cl_ground_any_k ys n U (by omega))
+      rw [erase]; exact .fn (ihP (by omega)) (cl_erase_any_k ys n U (by omega))
     | SigmaType ps U =>
       simp only [Ty.SigmaType.sizeOf_spec] at h
-      rw [ground]
+      rw [erase]
       refine .tup fun T hT => ?_
       rcases mem_append_types_g hT with hT | hT
       · exact ihP (by omega) T hT
       · simp only [List.mem_cons, List.not_mem_nil, or_false] at hT
-        subst hT; exact cl_ground_any_k ys n U (by omega)
+        subst hT; exact cl_erase_any_k ys n U (by omega)
     | TupleType Ts =>
       simp only [Ty.TupleType.sizeOf_spec] at h
-      rw [ground]; exact .tup (ihL (by omega))
+      rw [erase]; exact .tup (ihL (by omega))
     | SetType A =>
       simp only [Ty.SetType.sizeOf_spec] at h
-      rw [ground]; exact .set (cl_ground_any_k ys n A (by omega))
+      rw [erase]; exact .set (cl_erase_any_k ys n A (by omega))
     | BagType A =>
       simp only [Ty.BagType.sizeOf_spec] at h
-      rw [ground]; exact .bag (cl_ground_any_k ys n A (by omega))
+      rw [erase]; exact .bag (cl_erase_any_k ys n A (by omega))
     | MapType K V =>
       simp only [Ty.MapType.sizeOf_spec] at h
-      rw [ground]; exact .map (cl_ground_any_k ys n K (by omega)) (cl_ground_any_k ys n V (by omega))
+      rw [erase]; exact .map (cl_erase_any_k ys n K (by omega)) (cl_erase_any_k ys n V (by omega))
     | ADTType s Ts =>
       simp only [Ty.ADTType.sizeOf_spec] at h
-      rw [ground]; exact .adt (ihL (by omega))
+      rw [erase]; exact .adt (ihL (by omega))
     | IntegerType => exact .int
     | BooleanType => exact .bool
     | UnitType => exact .unit
@@ -541,19 +531,19 @@ theorem cl_ground_any_k (ys : List Id) : ∀ (n : Nat) (T : Ty), sizeOf T < n �
     | BVType => exact .bv
     | FPType => exact .fp
     | RoundingModeType => exact .rm
-    | TypeParameter => exact .int
+    | TypeParameter => exact .tparam
     | PropType => exact .prop
 
-theorem cl_ground_any (ys : List Id) (T : Ty) : Cl ys (ground T) :=
-  cl_ground_any_k ys _ T (Nat.lt_succ_self _)
+theorem cl_erase_any (ys : List Id) (T : Ty) : Cl ys (erase T) :=
+  cl_erase_any_k ys _ T (Nat.lt_succ_self _)
 
-theorem cl_ground_all_any (ys : List Id) (Ts : List Ty) : ∀ T ∈ ground_all Ts, Cl ys T :=
-  cl_ground_all_of fun T _ => cl_ground_any ys T
+theorem cl_erase_all_any (ys : List Id) (Ts : List Ty) : ∀ T ∈ erase_all Ts, Cl ys T :=
+  cl_erase_all_of fun T _ => cl_erase_any ys T
 
-theorem cl_ground_params_any (ys : List Id) (ps : List Param) : ∀ T ∈ ground_params ps, Cl ys T :=
+theorem cl_erase_params_any (ys : List Id) (ps : List Param) : ∀ T ∈ erase_params ps, Cl ys T :=
   fun T hT => by
-    obtain ⟨x, U, -, rfl⟩ := mem_ground_params hT
-    exact cl_ground_any ys U
+    obtain ⟨x, U, -, rfl⟩ := mem_erase_params hT
+    exact cl_erase_any ys U
 
 theorem bIds_bind_all : ∀ {ids : List Id} {vs : List Value} {bs : List Binding},
     bind_all ids vs = .Ok bs → bIds bs = ids
@@ -795,7 +785,7 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     simp only [Oracle.rhsWith, Function.comp, env_types, env_vars]
     refine decide_eq_decide.mpr ?_
     try rw [apply_with_fE_eq]
-    simp only [fE_have_types hx (cl_ground_all_any _ _), fE_has_type hx (cl_ground_any _ _),
+    simp only [fE_have_types hx (cl_erase_all_any _ _), fE_has_type hx (cl_erase_any _ _),
       fE_have_types hx hTs, fE_has_type hx hU, fE_hss, fE_hs, apply_with_fE, apply_with_fE']
   | function_terminates P env f Ts =>
     obtain ⟨xs, ⟨pre, rfl, hx⟩, hT⟩ := hq
@@ -812,7 +802,7 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     simp only [Oracle.rhsWith, Function.comp, env_types, env_vars]
     refine decide_eq_decide.mpr ?_
     try rw [apply_with_fE_eq]
-    simp only [fE_have_types hx (cl_ground_params_any _ _), fE_has_type hx (cl_ground_any _ _), fE_hss, fE_hs,
+    simp only [fE_have_types hx (cl_erase_params_any _ _), fE_has_type hx (cl_erase_any _ _), fE_hss, fE_hs,
       fE_params hx hT, env_types, env_vars, append_env_eq, apply_with_fE, apply_with_fE']
     refine forall_congr' fun vs => forall_congr' fun fuel => forall_congr' fun r =>
       forall_congr' fun bs => ?_

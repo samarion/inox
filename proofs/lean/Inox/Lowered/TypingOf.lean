@@ -275,21 +275,15 @@ theorem has_type_tparam_bound {P : Program} {env : Env} {v : Value} {x y : Id} {
     O.has_type P env v (.TypeParameter x) = true ↔ O.has_type P (Env.Env uenv []) v u = true := by
   constructor
   · intro h
-    (rw [(hTW.so hO).has_type] at h <;> try twf)
-    split at h
-    next _ _ _ hm =>
-      rw [hl] at hm; cases hm
-      (rw [(hTW.so hO).has_type] <;> try twf)
-      exact h
-    next hm => rw [hl] at hm; cases hm
+    have h' := h
+    (rw [(hTW.so hO).has_type] at h' <;> try twf)
+    rw [Oracle.rhs_has_type_eq, Oracle.rhsWith_tparam _ hl, ← Oracle.rhs_has_type_eq] at h'
+    exact hTW.has_type_up hO (by rw [← Oracle.rhs_has_type_eq]; exact h')
   · intro h
     up_typing
-    split
-    next _ _ _ hm =>
-      rw [hl] at hm; cases hm
-      (rw [(hTW.so hO).has_type] at h <;> try twf)
-      exact h
-    next hm => rw [hl] at hm; cases hm
+    rw [Oracle.rhsWith_tparam _ hl, ← Oracle.rhs_has_type_eq]
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
+    exact h
 
 theorem has_type_tparam_free {P : Program} {env : Env} {v : Value} {x : Id}
     (hl : lookup_type (env_types env) x = none) :
@@ -297,14 +291,11 @@ theorem has_type_tparam_free {P : Program} {env : Env} {v : Value} {x : Id}
   constructor
   · intro h
     (rw [(hTW.so hO).has_type] at h <;> try twf)
-    split at h
-    next _ _ _ hm => rw [hl] at hm; cases hm
-    next => cases v <;> simp_all
+    rw [Oracle.rhs_has_type_eq, Oracle.rhsWith_tparam_none _ hl] at h
+    cases v <;> simp_all
   · rintro ⟨i, rfl⟩
     up_typing
-    split
-    next _ _ _ hm => rw [hl] at hm; cases hm
-    next => rfl
+    rw [Oracle.rhsWith_tparam_none _ hl]
 
 theorem has_type_adt {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes} {env : Env}
