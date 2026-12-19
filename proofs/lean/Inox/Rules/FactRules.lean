@@ -2905,9 +2905,9 @@ theorem assumeQueryFactsUnder_sound {G : Graph} {O : Oracle} {P : Program} {D : 
   obtain ⟨_, ⟨⟨_, hnq⟩, q, hqMem, hass⟩⟩ := hmem
   obtain ⟨⟨q', hqt⟩, n, v, hn⟩ := hqs q hqMem
   have hct : ∀ m, CallTy G O P D S m := fun m => call_ty' hO hty hS hP m
-  have hQ := q_assumes hO hty hS hP.data (hct n) hqt env v hEnv hn M hwf (hcalls n) hvars _ hK
-    _ hass
-  rcases hQ with hT | ⟨_, _, _, _, hq⟩
+  have hQ := q_assumes (QF := qForalls q) hO hty hS hP.data (hct n) hqt (fun _ h => h) env v hEnv
+    hn M hwf (hcalls n) hvars _ hK _ hass
+  rcases hQ with hT | ⟨_, _, _, _, hq, _⟩
   · exact hT
   · exact absurd hq (by simp [hnq])
 

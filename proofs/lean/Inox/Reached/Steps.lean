@@ -81,13 +81,13 @@ theorem assumedAlls_hasTy (hO : O.Sound) {Γ : List (Id × Ty)} {env : Env} : �
       obtain ⟨hasm, he⟩ := Inox.FMono.feval_assume_inv hO he
       simp only [assumedAlls, List.singleton_append, List.mem_cons] at hf
       rcases hf with rfl | hf
-      · exact ⟨_, _, rfl, .forall_ hB hq hsq, hasm⟩
+      · exact ⟨_, _, rfl, .forall_ hB hq, hasm⟩
       · exact ih hb he f hf
     | @assumeAlls _ ps _ q _ hl hB hn hq hsq hb =>
       obtain ⟨hasm, he⟩ := Inox.FMono.feval_assume_inv hO he
       simp only [assumedAlls, List.singleton_append, List.mem_cons] at hf
       rcases hf with rfl | hf
-      · exact ⟨_, _, rfl, .foralls (List.ne_nil_of_length_pos (by omega)) hB hn hq hsq, hasm⟩
+      · exact ⟨_, _, rfl, .foralls (List.ne_nil_of_length_pos (by omega)) hB hn hq, hasm⟩
       · exact ih hb he f hf
   | case2 p b ih =>
     intro T h n v he f hf
@@ -230,24 +230,26 @@ theorem allBodies_ok (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {Γ : L
   obtain ⟨ps, b, rfl, hF, hasm⟩ := assumedAlls_sound hO hq'' hv f hf
   cases hF with
   | leaf h => cases h
-  | @forall_ x T b' hB hb hsb =>
+  | @forall_ x T b' hB hb =>
     dsimp only at ha
     split at ha
     · next hT =>
+      simp only [Bool.and_eq_true] at hT
       cases ha
-      exact ⟨_, _, _, rfl, hq _ _ _ hB hT, hB, hb, hsb, hasm⟩
+      exact ⟨_, _, _, rfl, hq _ _ _ hB hT.1, hB, hb, hT.2, hasm⟩
     · cases ha
-  | @foralls ps' b' hne hB hn hb hsb =>
-    match ps', hne, hB, hb, hsb, hasm, ha with
-    | [(x, T)], _, hB, hb, hsb, hasm, ha =>
+  | @foralls ps' b' hne hB hn hb =>
+    match ps', hne, hB, hb, hasm, ha with
+    | [(x, T)], _, hB, hb, hasm, ha =>
       simp only [List.map_cons, List.map_nil] at ha hasm
       have hB1 := hB (x, T) (List.mem_singleton_self _)
       split at ha
       · next hT =>
+        simp only [Bool.and_eq_true] at hT
         cases ha
-        exact ⟨_, _, _, rfl, hq _ _ _ hB1 hT, hB1, hb, hsb, hasm⟩
+        exact ⟨_, _, _, rfl, hq _ _ _ hB1 hT.1, hB1, by simpa using hb, by simpa using hT.2, hasm⟩
       · cases ha
-    | _ :: _ :: _, _, _, _, _, _, ha => simp at ha
+    | _ :: _ :: _, _, _, _, _, ha => simp at ha
 
 /-- The steps of `r` whose targets are not of `cycTargets r` have `Step.Only` in `M`: the targets
 of cyclic `Enables` facts hold where the calls that they guard give values (`Inox/Rules`). -/

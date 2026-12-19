@@ -151,7 +151,8 @@ def allBodies (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (qs : List E
     (gs : List Id := []) : List (native_String × SmtType × SmtTerm) :=
   qs.flatMap fun q => (assumedAlls q).filterMap fun f => match f with
     | .Forall [.Param x T] b =>
-      if dataFree T || guardedBy S gs x T b then some (nm x, trT D T, tr D S ((x, T) :: Γ) b)
+      if (dataFree T || guardedBy S gs x T b) && safeB D S ((x, T) :: Γ) b then
+        some (nm x, trT D T, tr D S ((x, T) :: Γ) b)
       else none
     | _ => none
 
@@ -1210,14 +1211,14 @@ def Paths.refinedA (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × 
 
 /-- `φ` is `(=> g ψ)`, where `ψ` is an assumption that the evaluation of an expression of the
 query `qs` goes through, or that a divisor of it is not zero, under the literals that `g` makes
-known. Unless the program has no refinements (`plain`), `ψ` is not a quantifier, whose term
+known, and whose quantifiers of that term can't get stuck (`qSafeB`). Unless the program has no refinements (`plain`), `ψ` is not a quantifier, whose term
 agrees with it only there. -/
 def Paths.assumedQuery (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     (qs : List Expr) (plain : Bool) : SmtTerm → Bool
   | .imp g ψ =>
     decide (__smtx_typeof g = .Bool) && decide (__smtx_typeof ψ = .Bool) &&
       (plain && qNoReal ψ || !isQuant ψ) && qs.any fun q =>
-        assumesW D S Γ (fun t => t) (p.under g) ψ q
+        assumesW D S Γ (fun t => t) (p.under g) ψ q && qSafeB D S Γ q ψ
   | _ => false
 
 /-- `Paths.assumedQuery`, reading the literals that `g` makes known once. -/
@@ -1227,7 +1228,7 @@ def Paths.assumedQueryOnce (p : Paths) (D : List Data) (S : List Sig) (Γ : List
     decide (__smtx_typeof g = .Bool) && decide (__smtx_typeof ψ = .Bool) &&
       (plain && qNoReal ψ || !isQuant ψ) &&
         (let K := p.under g
-         qs.any fun q => assumesW D S Γ (fun t => t) K ψ q)
+         qs.any fun q => assumesW D S Γ (fun t => t) K ψ q && qSafeB D S Γ q ψ)
   | _ => false
 
 omit [FunTyping] [FunCodes] in
