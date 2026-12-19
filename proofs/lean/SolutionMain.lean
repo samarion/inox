@@ -860,7 +860,7 @@ def main (args : List String) : IO UInt32 := do
               Inox.Rules.extraRulesB r t ||
               (firstOrder && (Inox.Rules.bodyInstNI r [] true t || Inox.Rules.enablesEqB r t)) ||
               Inox.Rules.openJunctionB r t || Inox.Rules.equalityI r eqIds t ||
-              Inox.Certify.tagI r t)
+              Inox.Certify.tagI r { plain := true } t)
           let kindsIT := (leftIT.map (·.2.1)).eraseDups
           let countsIT := kindsIT.map fun k => s!"{k} {leftIT.countP (·.2.1 == k)}"
           IO.println (s!"  rulesIT: {r.facts.length - leftIT.length} of {r.facts.length} facts covered, " ++
