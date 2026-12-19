@@ -620,12 +620,12 @@ theorem holds_tagI : TagSound tagI := by
   exact c.sound hO hty hTQ hS_sig hP hEnv hnd hbase hE hEB halls hWv hbound hAdt hqs htot hpl hfr hc
 
 /-- The checks of the refinements of their results that the bodies of the functions of the query
-that no equation defines make (`Inox.Rules.splitRefs`), for those whose calls the graph of the
+that no equation defines make (`Inox.Bridge.splitRefs`), for those whose calls the graph of the
 link model doesn't answer (`Link.answers`). -/
 def freeChecks (R : InputRead) (r : TermSteps) (L : Link) : Inox.Rules.ResultChecks :=
   ((freeSigs r).zip (freeBodies R r L)).filterMap fun (s, b) =>
-    if !s.app && !s.fail && !L.answers s.name && !(Inox.Rules.splitRefs b).1.isEmpty then
-      some (s, (Inox.Rules.splitRefs b).1)
+    if !s.app && !s.fail && !L.answers s.name && !(Inox.Bridge.splitRefs b).1.isEmpty then
+      some (s, (Inox.Bridge.splitRefs b).1)
     else none
 
 /-- What the tag checks know of the program of the link. -/
@@ -645,9 +645,9 @@ theorem checksOk_freeChecks {G : Graph} {R : InputRead} {r : TermSteps} {L : Lin
     cases he
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
     obtain ⟨⟨⟨hA, hFl⟩, hans⟩, -⟩ := hc
-    refine ⟨List.mem_append_right _ (List.of_mem_zip hp).1, (Inox.Rules.splitRefs b).2,
+    refine ⟨List.mem_append_right _ (List.of_mem_zip hp).1, (Inox.Bridge.splitRefs b).2,
       hAns _ hans, ?_⟩
-    rw [Inox.Rules.wrapRefs_splitRefs]
+    rw [Inox.Bridge.wrapRefs_splitRefs]
     have hsrc' := hsrc
     simp only [sourceCheck, Bool.and_eq_true] at hsrc'
     obtain ⟨⟨⟨⟨hD', hS'⟩, -⟩, -⟩, -⟩ := hsrc'

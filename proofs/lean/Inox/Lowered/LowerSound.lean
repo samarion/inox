@@ -133,6 +133,19 @@ theorem anyAll_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Option (
     have hr := anyAll_lowers hrec hes
     exact ⟨.andCons ha hr.1, .orCons ha hr.2⟩
 
+theorem propAll_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Option (Expr × LK)}
+    (hrec : ∀ e e' k, rec e = some (e', k) → Lowers S Γ e e' k) :
+    ∀ {es : List Expr} {es' : List Expr}, propAll rec es = some es' →
+      Lowers S Γ (.PropAnd es) (.PropAnd es') .any ∧ Lowers S Γ (.PropOr es) (.PropOr es') .any
+  | [], es', h => by cases h; exact ⟨.propAndNil, .propOrNil⟩
+  | e :: es, es', h => by
+    simp only [propAll, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+      Option.some.injEq] at h
+    obtain ⟨e', he, es'', hes, rfl⟩ := h
+    have ha := atK_lowers (hrec e) he
+    have hr := propAll_lowers hrec hes
+    exact ⟨.propAndCons ha hr.1, .propOrCons ha hr.2⟩
+
 theorem negAll_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Option (Expr × LK)}
     (hrec : ∀ e e' k, rec e = some (e', k) → Lowers S Γ e e' k) :
     ∀ {es : List Expr} {es' : List Expr}, negAll rec es = some es' →
@@ -1610,5 +1623,18 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
       · cases h
     case PropAssume =>
       obtain ⟨_, hp, _, _, ha, rfl, rfl⟩ := h; exact .propAssume (ihk hp) (ih ha)
+    case PropNot => obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .propNot (ihk ha)
+    case PropImplies =>
+      obtain ⟨_, _, ha, hb, rfl, rfl⟩ := bin2_spec h; exact .propImplies (ihk ha) (ihk hb)
+    case PropEquals =>
+      obtain ⟨_, _, ha, hb, rfl, rfl⟩ := bin2_spec h; exact .propEquals (ihk ha) (ihk hb)
+    case PropIf =>
+      obtain ⟨_, hc, _, ha, _, hb, rfl, rfl⟩ := h; exact .propIf (ihk hc) (ihk ha) (ihk hb)
+    case PropAnd =>
+      obtain ⟨_, hes, he⟩ := Option.map_eq_some_iff.mp h
+      cases he; exact (propAll_lowers ihr hes).1
+    case PropOr =>
+      obtain ⟨_, hes, he⟩ := Option.map_eq_some_iff.mp h
+      cases he; exact (propAll_lowers ihr hes).2
 
 end Inox.Lowered
