@@ -772,6 +772,70 @@ theorem assignAll_sound {M : SmtModel} {T : Nodes} : ∀ (l : List (Nat × Bool)
 def PState.visit (T : Nodes) (s : PState) (m : Nat) : PState :=
   s.assignAll (implied T s.V m)
 
+/-- `s` with the value `b` of the node `i` where `o` is `some b`, and `s` otherwise. -/
+@[inline] def PState.assignO (s : PState) (i : Nat) : Option Bool → PState
+  | some b => s.assign i b
+  | none => s
+
+/-- `PState.visit`, assigning the values that the rule gives as it reads them, without making
+their list (`visitF_eq`). -/
+def PState.visitF (T : Nodes) (s : PState) (n : Nat) : PState :=
+  match T[n]? with
+  | none => s
+  | some nd => match nd.kind with
+    | .lit b => s.assign n b
+    | .not a =>
+      if boolAt T a then
+        let r := rNot (valAt s.V n) (valAt s.V a)
+        (s.assignO n r.1).assignO a r.2
+      else s
+    | .and a b =>
+      if boolAt T a && boolAt T b then
+        let r := rAnd (valAt s.V n) (valAt s.V a) (valAt s.V b)
+        ((s.assignO n r.1).assignO a r.2.1).assignO b r.2.2
+      else s
+    | .or a b =>
+      if boolAt T a && boolAt T b then
+        let r := rOr (valAt s.V n) (valAt s.V a) (valAt s.V b)
+        ((s.assignO n r.1).assignO a r.2.1).assignO b r.2.2
+      else s
+    | .imp a b =>
+      if boolAt T a && boolAt T b then
+        let r := rImp (valAt s.V n) (valAt s.V a) (valAt s.V b)
+        ((s.assignO n r.1).assignO a r.2.1).assignO b r.2.2
+      else s
+    | .iff a b =>
+      let r := rIff (valAt s.V n) (valAt s.V a) (valAt s.V b)
+      ((s.assignO n r.1).assignO a r.2.1).assignO b r.2.2
+    | .ite c a b =>
+      let r := rIte (valAt s.V n) (valAt s.V c) (valAt s.V a) (valAt s.V b)
+      (((s.assignO n r.1).assignO c r.2.1).assignO a r.2.2.1).assignO b r.2.2.2
+    | .case c a b =>
+      let r := rIte (valAt s.V n) (valAt s.V c) (valAt s.V a) (valAt s.V b)
+      (((s.assignO n r.1).assignO c r.2.1).assignO a r.2.2.1).assignO b r.2.2.2
+    | .atom => s
+
+theorem assignAll_outs (s : PState) :
+    ∀ l : List (Nat × Option Bool), s.assignAll (outs l) = l.foldl (fun s p => s.assignO p.1 p.2) s
+  | [] => rfl
+  | (i, none) :: l => by
+    simp only [outs, List.filterMap_cons, Option.map_none, List.foldl_cons, PState.assignO]
+    exact assignAll_outs s l
+  | (i, some b) :: l => by
+    simp only [outs, List.filterMap_cons, Option.map_some, List.foldl_cons, PState.assignO]
+    exact assignAll_outs (s.assign i b) l
+
+theorem visitF_eq (T : Nodes) (s : PState) (n : Nat) : s.visitF T n = s.visit T n := by
+  unfold PState.visitF PState.visit implied
+  split
+  · rfl
+  · split <;> (try split) <;> (try rw [assignAll_outs]) <;>
+      simp only [PState.assignAll, List.foldl_cons, List.foldl_nil] <;> rfl
+
+@[csimp] theorem visit_eq_F : @PState.visit = @PState.visitF := by
+  funext T s n
+  exact (visitF_eq T s n).symm
+
 theorem visit_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T : Nodes}
     (hT : Wf T) {s : PState} (hs : SoundS M T s) (m : Nat) : SoundS M T (s.visit T m) :=
   assignAll_sound _ hs (implied_sound hty hwf hT hs.1 m)
@@ -905,6 +969,42 @@ theorem step_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T : No
   · exact visits_sound hty hwf hT _ hs
   · exact assignAll_sound _ (visits_sound hty hwf hT _ hs)
       (exclVals_sound (visits_sound hty hwf hT _ hs).1 _ _)
+
+/-- `s.assignAll (exclVals T X s.V n)`, assigning the values as it reads them. -/
+def PState.exclAssign (T : Nodes) (X : Array (List Nat)) (s : PState) (n : Nat) : PState :=
+  match valAt s.V n with
+  | some b => (X.getD n []).foldl (fun s m => s.assignO m (linkVal (termAt T n) (termAt T m) b)) s
+  | none => s
+
+theorem exclAssign_eq (T : Nodes) (X : Array (List Nat)) (s : PState) (n : Nat) :
+    s.exclAssign T X n = s.assignAll (exclVals T X s.V n) := by
+  unfold PState.exclAssign exclVals
+  split
+  · next b _ =>
+    rw [show (X.getD n []).filterMap (fun m =>
+          (linkVal (termAt T n) (termAt T m) b).map fun b' => (m, b')) =
+        outs ((X.getD n []).map fun m => (m, linkVal (termAt T n) (termAt T m) b)) by
+      simp only [outs, List.filterMap_map]; rfl,
+      assignAll_outs, List.foldl_map]
+  · rfl
+
+/-- `PState.step`, assigning the values that the rules give as it reads them (`stepF_eq`). -/
+def PState.stepF (T : Nodes) (P : Adj) (s : PState) (n : Nat) : PState :=
+  match P.X.getD n [] with
+  | [] => (P.P.getD n []).foldl (PState.visitF T) (s.visitF T n)
+  | _ =>
+    let s := (P.P.getD n []).foldl (PState.visitF T) (s.visitF T n)
+    s.exclAssign T P.X n
+
+theorem stepF_eq (T : Nodes) (P : Adj) (s : PState) (n : Nat) : s.stepF T P n = s.step T P n := by
+  have hv : PState.visitF T = PState.visit T := by
+    funext s n; exact visitF_eq T s n
+  unfold PState.stepF PState.step
+  split <;> simp only [hv, exclAssign_eq, List.foldl_cons]
+
+@[csimp] theorem step_eq_F : @PState.step = @PState.stepF := by
+  funext T P s n
+  exact (stepF_eq T P s n).symm
 
 /-- The rules of the nodes that got a value are read until none is left, a node got both values,
 or `fuel` nodes were read. -/
@@ -1314,6 +1414,37 @@ theorem refuteCache_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hp
     exact hC c hc) hK)
 
+/-- The nodes that the search splits on (`decisions`), those that the node `f` reaches through
+the operands and the parents of the nodes first, nearest first, and the others after them. The
+search tries them in this order before that of the table: the atoms of the clauses that `f` shares
+atoms with are then split on before those of other clauses, which the search would otherwise split
+on first wherever they come first in the table. Nothing is proved about it: `refutes` checks the
+tree that the search finds. -/
+def nearFirst (T : Nodes) (P : Adj) (f : Nat) : List Nat := Id.run do
+  let mut seen := (Array.replicate T.size false).setIfInBounds f true
+  let mut q : Array Nat := #[f]
+  let mut i := 0
+  let mut out : Array Nat := #[]
+  for _ in [0:T.size] do
+    if h : i < q.size then
+      let n := q[i]
+      i := i + 1
+      if (match T[n]? with | some ⟨_, .atom, true⟩ => true | _ => false) then
+        out := out.push n
+      let kids := match T[n]? with
+        | some nd => nd.kind.kids
+        | none => []
+      for m in kids ++ P.P.getD n [] do
+        if !seen.getD m true then
+          seen := seen.set! m true
+          q := q.push m
+    else break
+  -- then the other nodes of `decisions T`, in their order, read in one pass
+  for n in [0:T.size] do
+    if !seen.getD n false && (match T[n]? with | some ⟨_, .atom, true⟩ => true | _ => false) then
+      out := out.push n
+  return out.toList
+
 /-- The splits that the search may make for a fact. -/
 def budgetOf (T : Nodes) : Nat := T.size + 1024
 
@@ -1385,7 +1516,10 @@ def entailsAt (T : Nodes) (P : Adj) (s0 : PState) (f : Nat) (lf : Vals → Bool)
   let s := propagate T P fuel s0
   let s1 := propagate T P fuel (s.assign f false)
   boolAt T f &&
-    ((match (search T P fuel (decisions T) s1 (budgetOf T)).1 with
+    ((match (search T P fuel (nearFirst T P f) s1 (budgetOf T)).1 with
+      | some t => refutes T P fuel s f t
+      | none => false) ||
+     (match (search T P fuel (decisions T) s1 (budgetOf T)).1 with
       | some t => refutes T P fuel s f t
       | none => false) || lf s1.V)
 
@@ -1398,7 +1532,10 @@ theorem entailsAt_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T
     __smtx_model_eval M (termAt T f) = SmtValue.Boolean true := by
   simp only [entailsAt, Bool.and_eq_true, Bool.or_eq_true] at h
   obtain ⟨hb, hm⟩ := h
-  rcases hm with hm | hm
+  rcases hm with (hm | hm) | hm
+  · split at hm
+    · exact refutes_sound hty hwf hT (propagate_sound hty hwf hT P _ hs) hm
+    · cases hm
   · split at hm
     · exact refutes_sound hty hwf hT (propagate_sound hty hwf hT P _ hs) hm
     · cases hm
