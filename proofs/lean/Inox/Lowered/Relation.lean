@@ -762,12 +762,12 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           | none => false) ||
           (Sub .any k && lowersCheck S n Γ a a' .any))
       | none => false
-    | .Forall [.Param x T] b, .Forall [.Param x' T'] b' =>
+    | .Forall ps b, .Forall ps' b' =>
       Sub .any k && S.urefs.isEmpty &&
-        match T, T' with
-        | .IntegerType, .IntegerType => lowersCheck S n (forallCtx Γ x x' .int) b b' (propK b)
-        | .BooleanType, .BooleanType => lowersCheck S n (forallCtx Γ x x' .prim) b b' (propK b)
-        | _, _ => false
+        match primKs S.tenv ps ps' with
+        | some ks =>
+          lowersCheck S n (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b' (propK b)
+        | none => false
     | .PropAssume p a, .PropAssume p' a' =>
       lowersCheck S n Γ p p' (propK p) && lowersCheck S n Γ a a' k
     | .PropNot a, .PropNot a' => Sub .any k && lowersCheck S n Γ a a' (propK a)
@@ -884,14 +884,25 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .MapMerge t a b, .FunctionInvocation g _ [t', a', b'] =>
       match mapKindOf Γ 100 a with
       | some (kk, w) =>
-        S.merges g && Sub (.map kk w) k && lowersCheck S n Γ t t' (.set kk) &&
+        S.merges g kk && Sub (.map kk w) k && lowersCheck S n Γ t t' (.set kk) &&
           lowersCheck S n Γ a a' (.map kk w) && lowersCheck S n Γ b b' (.map kk w) &&
-          kk.isWrap && w.key
+          kk.key && w.key
       | none => false
     | .FiniteMap [] d K V, .FunctionInvocation g _ [d'] =>
       match primEK K, primEK V with
       | some kk, some w => S.consts g && Sub (.map kk w) k && lowersCheck S n Γ d d' w.lk
       | _, _ => false
+    | .FiniteMap (p :: ps) d K V, .MapUpdated m' x' y' =>
+      match (p :: ps).reverse with
+      | .ExprPair x y :: revInit =>
+        match primEK K, primEK V with
+        | some kk, some w =>
+          kk.ok S.eqSorts && Sub (.map kk w) k &&
+          lowersCheck S n Γ (.FiniteMap revInit.reverse d K V) m' (.map kk w) &&
+          lowersCheck S n Γ x x' kk.lk &&
+          lowersCheck S n Γ y y' w.lk
+        | _, _ => false
+      | [] => false
     | .SetAdd t a, .FiniteSet es' T' =>
       (match t, es', elemKindOf S Γ 100 (.SetAdd t a) with
         | .FiniteSet [] _, [a'], some e =>
@@ -1227,13 +1238,13 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | assume {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK}
       (hp : Lowers S Γ p p' .any) (ha : Lowers S Γ a a' k) :
       Lowers S Γ (.Assume p a) (.Assume p' a') k
-  /-- A universal quantifier over the integers or the Booleans: a proposition, whose body is
+  /-- A universal quantifier over the integers and the Booleans: a proposition, whose body is
   one or has a primitive value. -/
-  | forallQ {Γ : Id → Option (Expr × LK)} {x x' : Id} {T : Ty} {k : LK} {b b' : Expr}
-      (hT : (T = .IntegerType ∧ k = .int) ∨ (T = .BooleanType ∧ k = .prim))
+  | forallQ {Γ : Id → Option (Expr × LK)} {ps ps' : List Param} {ks : List LK} {b b' : Expr}
+      (hT : PrimPs S.tenv ps ps' ks)
       (hnr : S.urefs = [])
-      (hb : Lowers S (forallCtx Γ x x' k) b b' (propK b)) :
-      Lowers S Γ (.Forall [.Param x T] b) (.Forall [.Param x' T] b') .any
+      (hb : Lowers S (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b' (propK b)) :
+      Lowers S Γ (.Forall ps b) (.Forall ps' b') .any
   /-- An assumption of a proposition. -/
   | propAssume {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK}
       (hp : Lowers S Γ p p' (propK p)) (ha : Lowers S Γ a a' k) :
@@ -1334,6 +1345,15 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       {k : LK} {ps : List Id} {body : Expr} (hf : S.inl f = some (ps, body))
       (h0 : S.tenv = []) (hl : ps.length = es.length)
       (hb : Lowers S (inlineCtx Γ ps es) body e' k) :
+      Lowers S Γ (.FunctionInvocation f tps es) e' k
+  /-- A call of a function of the input that is inlined at an instance: its body, where its
+  parameters are its arguments and its type parameters `tparams` the types `θ` of the type
+  arguments, lowered as the check `lowersCheck` lowers it at that instance. -/
+  | inlineAt {Γ : Id → Option (Expr × LK)} {f : Id} {tps θ : List Ty} {es : List Expr}
+      {e' : Expr} {k : LK} {ps tparams : List Id} {body : Expr} (n : Nat)
+      (hf : S.inl f = some (ps, body)) (ht : S.inlT f = some tparams)
+      (hθ : TysAt S.tenv tps θ) (hl : ps.length = es.length)
+      (hb : lowersCheck (S.at (tparams.zip θ)) n (inlineCtx Γ ps es) body e' k = true) :
       Lowers S Γ (.FunctionInvocation f tps es) e' k
   /-- The selection of a component of a tuple that is constructed: the component. -/
   | tupleSel {Γ : Id → Option (Expr × LK)} {es : List Expr} {i : Int} {e e' : Expr} {k : LK}
@@ -1475,7 +1495,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- A merge of maps, lowered to a call of a function that evaluates to the merge of its
   arguments (`MergeOk`). -/
   | mapMerge {Γ : Id → Option (Expr × LK)} {t t' a a' b b' : Expr} {kk w : EK} {g : Id}
-      {tps : List Ty} (hg : S.merges g = true) (hkk : kk.isWrap = true) (hw : w.key = true)
+      {tps : List Ty} (hg : S.merges g kk = true) (hkk : kk.key = true) (hw : w.key = true)
       (ht : Lowers S Γ t t' (.set kk)) (ha : Lowers S Γ a a' (.map kk w))
       (hb : Lowers S Γ b b' (.map kk w)) :
       Lowers S Γ (.MapMerge t a b) (.FunctionInvocation g tps [t', a', b']) (.map kk w)
@@ -1484,6 +1504,13 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | constMap {Γ : Id → Option (Expr × LK)} {d d' : Expr} {K V : Ty} {kk w : EK} {g : Id}
       {tps : List Ty} (hg : S.consts g = true) (hd : Lowers S Γ d d' w.lk) :
       Lowers S Γ (.FiniteMap [] d K V) (.FunctionInvocation g tps [d']) (.map kk w)
+  /-- A non-empty finite map, updating a finite map prefix with each key-value pair
+  left-to-right (matching `eval_map_entries`). -/
+  | finiteMapCons {Γ : Id → Option (Expr × LK)} {ps : List ExprPair} {d x y m' x' y' : Expr}
+      {K V : Ty} {kk w : EK} (hok : kk.ok S.eqSorts = true)
+      (hm : Lowers S Γ (.FiniteMap ps d K V) m' (.map kk w))
+      (hx : Lowers S Γ x x' kk.lk) (hy : Lowers S Γ y y' w.lk) :
+      Lowers S Γ (.FiniteMap (ps ++ [.ExprPair x y]) d K V) (.MapUpdated m' x' y') (.map kk w)
   /-- A floating-point literal, lowered to the bit-vector of its bits, as Logos reads
   floating-point numbers (`Inox/Opaque.lean`). -/
   | fpLit {Γ : Id → Option (Expr × LK)} {e s x : Int}
@@ -1603,6 +1630,16 @@ variable of the query, which the call takes as its argument. -/
       (hfreeA : ∀ p ∈ S.lamArgs c, occurs_free p.1 (.Lambda ps b) = true) :
       Lowers S Γ (.Lambda ps b) (.FunctionInvocation c tps ((S.lamArgs c).map fun p => .Variable p.2))
         (.fn h n)
+  /-- A lambda whose closures' codes the query names by the constant `c`: the call of `c` on the
+variables of the query of the integers that the lambda captures (`S.lamArgs c`) is the code of the
+closure, which the dispatcher `h` applies. -/
+  | lamC {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr} {c h : Id}
+      (hl : S.lamsC c = some (ps, b, h))
+      (hvar : ∀ p ∈ S.lamArgs c, S.lamFn c p.1 = none ∧ Γ p.1 = some (.Variable p.2, .int) ∨
+        ∃ g, S.lamFn c p.1 = some g ∧ Γ p.1 = some (.Variable p.2, .code g))
+      (hfreeA : ∀ p ∈ S.lamArgs c, occurs_free p.1 (.Lambda ps b) = true) :
+      Lowers S Γ (.Lambda ps b) (.FunctionInvocation c [] ((S.lamArgs c).map fun p => .Variable p.2))
+        (.code h)
 
 /-- The variables of the body of a function: its parameters `params`, which are the parameters
 `params'` of the function that it is lowered to, of the kinds `ks`. -/
