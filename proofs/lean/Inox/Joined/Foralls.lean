@@ -2964,6 +2964,11 @@ def peelResultRefs : Expr → Expr
     if y = y' then peelResultRefs a else .Let y a (.PropAssume p (.Variable y'))
   | b => b
 
+/-- The program's variables that no parameter of a function is, where no parameter is a signed
+bit-vector, whose context entry isn't a variable. -/
+def paramsFresh (ps' : List Id) (ks : List LK) (x' : Id) : Bool :=
+  ks.all (fun k => !(k matches .sbv _)) && !ps'.contains x'
+
 /-- The body of the function of the program of Logos that the function `s` of the query, which
 no equation defines, is: the body of `freeBodyRen` where the body of the function of the input is
 lowered to it, and otherwise the lowering of that body (`lower`), with its lets inlined and its
@@ -2985,7 +2990,21 @@ def freeBody (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
             | some (.BVUnsignedToSigned b') => some b'
             | _ => none
           | k => atK (lower S lc 1000 Γ b) k
-        let low : Option Expr := lowAt b <|> lowAt (peelResultRefs b)
+        -- the body with the check of its result as a let of a variable that no parameter is
+        -- (`letLetCheck`), else with the check inlined, else without it
+        let ps' := s.params.map Prod.fst
+        let y' : Id := match b with
+          | .Let y _ _ => if ps'.contains y then y ++ "$r" else y
+          | _ => ""
+        let lowLet : Option Expr := match b, k with
+          | .Let y a c, .bool | .Let y a c, .prim | .Let y a c, .int | .Let y a c, .any =>
+            if paramsFresh ps' ks y' then do
+              let a' ← atK (lower S lc 1000 Γ a) k
+              let c' ← atK (lower S lc 1000 (bindCtx Γ y (some (.Variable y', k))) c) k
+              pure (.Let y' a' c')
+            else none
+          | _, _ => none
+        let low : Option Expr := lowLet <|> lowAt b <|> lowAt (peelResultRefs b)
         match freeBodyRen R L0 s with
         | some b' =>
           let ok := match k with
@@ -3155,11 +3174,6 @@ theorem funBodyCheck_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {b b' : 
     · exact (lowers_sound _ 1000).1 _ _ _ _ h
     · exact lowers_of_peelResultRefs ((lowers_sound _ 1000).1 _ _ _ _ h)
     · exact letLetCheck_sound hfr h
-
-/-- The program's variables that no parameter of a function is, where no parameter is a signed
-bit-vector, whose context entry isn't a variable. -/
-def paramsFresh (ps' : List Id) (ks : List LK) (x' : Id) : Bool :=
-  ks.all (fun k => !(k matches .sbv _)) && !ps'.contains x'
 
 theorem paramsCtx_fresh (ps ps' : List Id) (ks : List LK) :
     CtxFresh (paramsCtx ps ps' ks) (paramsFresh ps' ks) := by
@@ -4873,7 +4887,7 @@ def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Lin
     (S.apps s.name).isSome ||
     L.υ.any (·.2 == s.name) || L.mg.any (fun m => m.h == s.name || m.c == s.name) ||
       L.cs.any (·.1 == s.name) || L.fps.any (·.1 == s.name) || L.lf.any (·.1 == s.name) ||
-      (kind D s.ret).isSome && infer D (sigsR r) s.params b == kind D s.ret) &&
+      (kind D s.ret).isSome && infer D (sigsR r) s.params (splitRefs b).2 == kind D s.ret) &&
     R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunTy p.2 ||
       (smKind L.τ (L.elemData R) p.2).isSome || isTupTy p.2 || isConvTy p.2) &&
     Qt.all qOk &&

@@ -3317,7 +3317,8 @@ theorem freeOk_of_bodiesApp (R : List Refinement) (hD : DataOk D) (hF : FoData D
     {eqs : List Equation} {U : List Sig} {bodies : List Expr}
     (hS : sigCheck D (sigsOf eqs ++ U) = true) {fe : FunctionEquality}
     (hB : bodies.length = U.length ∧ ∀ p ∈ U.zip bodies, p.1.app = false → p.1.fail = false →
-      (G p.1.name = none ∧ HasTy D (sigsOf eqs ++ U) p.1.params p.2 p.1.ret) ∨ GraphTy G D p.1)
+      (G p.1.name = none ∧ HasTy D (sigsOf eqs ++ U) p.1.params (splitRefs p.2).2 p.1.ret) ∨
+        GraphTy G D p.1)
     (hApp : ∀ s ∈ U, s.app = true →
       AppSig G O (programWithR D R eqs (freeDefs U bodies) fe) D s)
     (hFail : ∀ s ∈ U, s.fail = true →
@@ -3340,7 +3341,8 @@ theorem freeOk_of_bodiesApp (R : List Refinement) (hD : DataOk D) (hF : FoData D
   rcases hB.2 _ hp hA hFl with ⟨hG, hty⟩ | hgr
   swap
   · exact .inr (.inl hgr)
-  refine .inl ⟨[], b, ⟨hG, ?_⟩, hty⟩
+  refine .inl ⟨(splitRefs b).1, (splitRefs b).2, ⟨hG, ?_⟩, hty⟩
+  rw [wrapRefs_splitRefs]
   show lookup_fun (eqs.map funOf ++ freeDefs U bodies) s.name = _
   rw [lookup_fun_append_right _ (fun fd hfd heq => by
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp hfd

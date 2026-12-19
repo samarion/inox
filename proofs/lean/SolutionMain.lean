@@ -502,9 +502,15 @@ def exprHead : Inox.Semantics.Expr → String
   | .Or _ => "or"
   | .Not _ => "not"
   | .Equals _ _ => "equals"
-  | .Forall _ _ => "forall"
+  | .Forall _ b => s!"forall({exprHead b})"
   | .Lambda _ _ => "lambda"
   | .Application _ _ => "app"
+  | .Implies _ _ => "implies"
+  | .PropImplies a b => s!"pimplies({exprHead a}, {exprHead b})"
+  | .PropEquals a b => s!"pequals({exprHead a}, {exprHead b})"
+  | .PropAnd _ => "pand"
+  | .PropOr _ => "por"
+  | .PropNot a => s!"pnot({exprHead a})"
   | _ => "?"
 
 /-- Whether `no_input_solution` applies to `certificate`, of which Logos reads the terms `r`, how
@@ -1021,19 +1027,68 @@ def main (args : List String) : IO UInt32 := do
           if links then
             if let some (checked, r) := terms d then
               IO.println s!"  result checks: {checked.resultChecks.map fun (f, _, cs) => (f, cs.length)}, read for {(r.equations.filter (!·.refs.isEmpty)).length} equations"
-              if let .ok R := d.inputSets.get then
+              for (rd, inp) in [("input", d.input), ("plain", d.inputPlain.get), ("sets", d.inputSets.get), ("gen", d.inputGen.get)] do
+               if let .ok R := inp then
+                IO.println s!"  reading {rd}:"
                 let L := Inox.Joined.Link.choose certificate checked R r
                 let te := Inox.Certify.teOf R r L
                 let left := r.facts.filter fun t => !Inox.Certify.tagI r te t
                 IO.println (s!"  free result checks: {te.frees.map fun (s, ws) => (s.name, ws.length)}, " ++
                   s!"linkCheck {Inox.Joined.linkCheck R r L}, tag checks leave {left.length}")
+                if rd == "gen" then
+                  for t in left do
+                    let st := __eo_to_smt t
+                    let p := Inox.Rules.pathsI r
+                    let calls := Inox.Rules.refCands r st
+                    let reached := calls.filter fun c =>
+                      Inox.Bridge.reachedBy p.eqs p.base p.alls (Inox.Rules.callsI r) [] c
+                    IO.println s!"    left fact: calls {calls.length}, reached {reached.length}"
+                    for c in reached do
+                      for (sg, ws) in te.frees do
+                        let us := Inox.smtArgs c
+                        let D := dataOf r
+                        let S := sigsR r
+                        let sp := decide (Inox.Bridge.spine (.UConst (nm sg.name) (sg.toDef D).ty) us = c)
+                        IO.println s!"      {sg.name}: spine {sp}, noVar {us.all Inox.Fresh.noVarB}"
+                        for (y, q) in ws do
+                          IO.println (s!"        pinfer {Inox.Bridge.pinfer D S false (Inox.Bridge.resultFirst sg y) q}, " ++
+                            s!"fresh {S.all (fun s' => y != s'.name)}, params {Inox.paramsB (ptys D (Inox.Bridge.resultFirst sg y)) (c :: us)}, " ++
+                            s!"quantOnly {Inox.Fresh.quantOnly (tr D S (Inox.Bridge.resultFirst sg y) q)}")
+                    let cl := Inox.Rules.refFactClauses r te.frees st
+                    IO.println s!"    clauses {cl.length}, cx {(r.fresh.filter fun | .skolem .. => true | _ => false).length} skolem steps"
                 for (s, b) in (freeSigs r).zip (Inox.Joined.freeBodies R r L) do
                   IO.println (s!"  free body {s.name}: app {s.app} fail {s.fail} answers {L.answers s.name} " ++
-                    s!"checks {(Inox.Rules.splitRefs b).1.length}: {exprHead b}")
+                    s!"checks {(Inox.Bridge.splitRefs b).1.length}: {exprHead b}")
                   IO.println s!"    renamed: {(Inox.Joined.freeBodyRen R L s).map exprHead}"
                   match L.φ.find? (·.2 == s.name) with
                   | some (f, _) => match Inox.Semantics.lookup_fun R.funs f with
-                    | .Ok (.FunDef _ _ _ b0) => IO.println s!"    input {f}: {exprHead b0}"
+                    | .Ok (.FunDef _ tp ps b0) =>
+                      IO.println s!"    input {f}: {exprHead b0}"
+                      let L0 : Inox.Joined.Link := { L with ur := [], rf := [] }
+                      let lc : List Inox.Semantics.Param → Inox.Semantics.Expr → Option Inox.Semantics.Id :=
+                        fun ps b => ((L0.lm ++ L0.lc ++ L0.lf).find? fun m =>
+                          Inox.Lowered.paramsEq 1000 m.2.1 ps && Inox.Lowered.exprEq 1000 m.2.2.1 b).map (·.1)
+                      match (L0.sig R).funs f with
+                      | some (_, ks, k) =>
+                        let S := (L0.sig R).scope f tp
+                        let Γ := Inox.Lowered.paramsCtx ps (s.params.map Prod.fst) ks
+                        match b0 with
+                        | .Let y a (.PropAssume q _) | .Let y a (.Assume q _) =>
+                          let la := Inox.Lowered.lower S lc 1000 Γ a
+                          IO.println s!"    lower body: {la.isSome}, urefs empty {S.urefs.isEmpty}, check {exprHead q}"
+                          if let some (a', ka) := la then
+                            let Γ' := Inox.Lowered.bindCtx Γ y (some (a', ka))
+                            IO.println s!"    lower check: {(Inox.Lowered.lower S lc 1000 Γ' q).isSome}"
+                            match q with
+                            | .Implies c d | .PropImplies c d =>
+                              IO.println s!"    lower lhs {(Inox.Lowered.lower S lc 1000 Γ' c).isSome} {exprHead c}, rhs {(Inox.Lowered.lower S lc 1000 Γ' d).isSome} {exprHead d}"
+                              match d with
+                              | .Forall qs e =>
+                                IO.println s!"    forall prim kinds {(Inox.Lowered.primKs S.tenv qs (Inox.Lowered.renameParams S.tenv qs (Inox.Semantics.param_ids qs))).isSome}, body {exprHead e}"
+                              | _ => pure ()
+                            | _ => pure ()
+                        | _ => pure ()
+                      | none => IO.println "    no sig"
                     | _ => pure ()
                   | none => IO.println "    no input function"
                 let L' := Inox.Joined.Link.of R r
