@@ -80,8 +80,8 @@ def asmClauses (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     if p.assumedQuery D S Γ qs plain (.imp (.Boolean true) ψ) then smtConjuncts ψ else []
 
 /-- The clauses that the lemmas of the query decide in the intended model, generalized to arbitrary
-refinements `Rf` and `typed`: `instQuery` directly or via `substitutedE ++ foldedE`, and
-`assumedQuery`. -/
+refinements `Rf` and `typed`: `instQuery` (and, where `typed`, `orFailQuery`) directly or via
+`substitutedE ++ foldedE`, and `assumedQuery`. -/
 def queryIT (r : TermSteps) (Rf : List Refinement) (typed : Bool) (t : Term) : Bool :=
   let p := pathsI r
   let D := dataOf r
@@ -89,9 +89,12 @@ def queryIT (r : TermSteps) (Rf : List Refinement) (typed : Bool) (t : Term) : B
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
   let qs := queryEv r
   let Qs := r.query.flatMap Inox.Instantiate.foralls
-  p.instQuery D S Γ qs Qs Rf typed t ||
+  let iq := fun t => p.instQuery D S Γ qs Qs Rf typed t ||
+    typed && p.orFailQuery D S Γ qs Qs ((funEqs r).map fun e => (sigOf e, bodyOf e))
+      ((extend r.base r.fresh).map __eo_to_smt) t
+  iq t ||
     ((substitutedE r ++ foldedE r).filter fun q =>
-      decide (__eo_to_smt q.2.2 = q.2.1) && p.instQuery D S Γ qs Qs Rf typed q.2.2).any
+      decide (__eo_to_smt q.2.2 = q.2.1) && iq q.2.2).any
         (fun q => decide (q.1 = t)) ||
     p.assumedQuery D S Γ qs Rf.isEmpty (__eo_to_smt t)
 
@@ -361,9 +364,17 @@ theorem holds_queryIT_nf (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
     fun ht => hTy_of_adtOkNF (htys ht) (hbound ht) (hAdt ht)
   simp only [queryIT, Bool.or_eq_true, List.any_eq_true, List.mem_filter, Bool.and_eq_true,
     decide_eq_true_eq] at h
-  rcases h with (h | ⟨q, ⟨hmem, he, hi⟩, rfl⟩) | h
+  rcases h with (H | ⟨q, ⟨hmem, he, H⟩, rfl⟩) | h
   · subst hDr hSr hΓr
-    exact instQuery_sound hO hTW hty hS hP hpw hEnv hC hqs hTy h
+    rcases H with h | H
+    · exact instQuery_sound hO hTW hty hS hP hpw hEnv hC hqs hTy h
+    · refine orFailQuery_sound hO hTW hty hS hP hpw hEnv hC hqs (hTy H.1) ?_ ?_ H.2
+      · intro q hq
+        obtain ⟨e, he, rfl⟩ := List.mem_map.mp hq
+        exact ⟨(hEB e he).1, (hEB e he).2.1, (hEB e he).2.2.1⟩
+      · intro c hc
+        obtain ⟨t', ht', rfl⟩ := List.mem_map.mp hc
+        exact hsat.2 t' (hsub ht')
   · have hC' : Ctx G O P (dataOf r) (sigsR r) Γ env (pathsI r) M := hDr ▸ hSr ▸ hC
     have hs : __smtx_model_eval M (__eo_to_smt q.1) = __smtx_model_eval M q.2.1 := by
       rcases List.mem_append.mp hmem with hmem | hmem
@@ -372,7 +383,15 @@ theorem holds_queryIT_nf (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
         exact eval_of_foldedE_intended hO hty hS hP hEB hC' hsub hsat hmem
     rw [hs, ← he]
     subst hDr hSr hΓr
-    exact instQuery_sound hO hTW hty hS hP hpw hEnv hC hqs hTy hi
+    rcases H with hi | H
+    · exact instQuery_sound hO hTW hty hS hP hpw hEnv hC hqs hTy hi
+    · refine orFailQuery_sound hO hTW hty hS hP hpw hEnv hC hqs (hTy H.1) ?_ ?_ H.2
+      · intro q hq
+        obtain ⟨e, he, rfl⟩ := List.mem_map.mp hq
+        exact ⟨(hEB e he).1, (hEB e he).2.1, (hEB e he).2.2.1⟩
+      · intro c hc
+        obtain ⟨t', ht', rfl⟩ := List.mem_map.mp hc
+        exact hsat.2 t' (hsub ht')
   · subst hDr hSr hΓr
     exact assumedQuery_sound hO hty hS hP hpw hEnv hC hqs h
 
