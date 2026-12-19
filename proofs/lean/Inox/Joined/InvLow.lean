@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Truth
 import Inox.Joined.Down
 import Inox.Lowered.Check
 import Inox.Reached.Total
@@ -41,7 +42,7 @@ theorem has_type_adt_resolved {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O
       split at hr
       · next b u uenv hl =>
         have hs := lookup_type_size2 hl
-        (rw [hO.has_type] at h <;> try twf)
+        (rw [(hTW.so hO).has_type] at h <;> try twf)
         simp only [hl] at h
         exact has_type_adt_resolved hO hTW m u (.Env uenv []) v
           (by
@@ -79,16 +80,10 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
       unintEvalAt O R.program fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O R.program fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
-    (hLam : ∀ c ps b h n caps, (L.sig R).lams c = some (ps, b, h, n, caps) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env → (∀ p ∈ caps, ∃ w fuel,
-        fcall G O (programWithR (dataOf r) Rf r.equations extra fe) fuel p.2 [] [] [] = .Ok w ∧
-        lookup_var (env_vars env) p.1 = .Ok w) →
-      ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i)
-        ((L.sig R).lamArgs c) vs →
-      Has (L.sig R).kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
-        B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
-        ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
-    (hInl : ∀ f ps b, (L.sig R).inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b R.program)
+    (hLam : LamOk (L.sig R) C Cd G O (programWithR (dataOf r) Rf r.equations extra fe))
+    (hLamC : Inox.Lowered.LamCodeOk (L.sig R) C Cd G)
+    (hInl : ∀ f ps b, (L.sig R).inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b R.program ∧
+      ∀ ts, (L.sig R).inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, (L.sig R).urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
       (L.sig R).unints f = some (c, g) → (L.sig R).apps g = some (ks, k) → ∀ fuel vs v,
       Has (L.sig R).kinds Cd (.tuple ks) (.TupleV vs) →
@@ -97,7 +92,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     (hMerge : MapsOk G O (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
     (hBase : (L.sig R).urefs ≠ [] →
       BaseSound G O R.program (programWithR (dataOf r) Rf r.equations extra fe) C Cd (L.sig R))
-    (hNT : NoTP (L.sig R) R.program) (hS0 : (L.sig R).tenv = [])
+    (hS0 : (L.sig R).tenv = [])
     (hS : SigOk (dataOf r) (sigsR r))
     (hEq : ∀ e ∈ funEqs r, EqBody G (programWithR (dataOf r) Rf r.equations extra fe)
       (dataOf r) (sigsR r) e)
@@ -161,9 +156,9 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
               · exact fun fuel _ => by simp [fevalA, lookup_var, env_vars]
             · cases hz
           -- the call of the function the invariant is lowered to gives `true`
-          obtain ⟨-, v', rv, B', -, hm⟩ := lowers_eval0 hO hF hC hG hApp hUn hUnT hLam hInl hRef
-            hMerge hBase hNT hS0 N.toNat hlow 0 _ _ hEnv
-            (.inl rfl) N (Int.self_le_toNat N) _ (hN N (le_refl _))
+          obtain ⟨-, v', rv, B', -, hm⟩ := lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef
+            hMerge hBase hS0 N.toNat hlow 0 _ _ hEnv
+            N (Int.self_le_toNat N) _ (hN N (le_refl _))
           rw [vr_bool rv] at hm
           have hf := hm (max N B') (le_refl _)
           have hfc : fcall G O (programWithR (dataOf r) Rf r.equations extra fe) (max N B') g [] []
@@ -199,7 +194,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
             cases E1
             simp only [feval_listA, fevalA, env_bind, env_vars, lookup_var, ← hsgn]
             exact hrN
-          exact ⟨n, Inox.FMono.feval_sound hfe⟩
+          exact ⟨n, fun qa hqa => Inox.Truth.feval_sound_guarded_with hO hTW hqa hfe⟩
         · simp at hsig
       · cases hg
     · cases hg

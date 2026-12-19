@@ -109,7 +109,7 @@ variable {O : Oracle}
 
 theorem good_of_typed (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : Env}
     {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : Value}
-    (h : (Inox.Simplified.OfTy cs ss T v ∧ O.has_type P env v T = true ∧ isFnTy T = false) ∨
+    (h : (Inox.Simplified.OfTy cs ss (sigPlain T) v ∧ O.has_type P env v T = true ∧ isFnTy T = false) ∨
       (O.has_type P env v T = true ∧ isFnTy T = true)) :
     Good v T := by
   have ht : O.has_type P env v T = true := by
@@ -119,14 +119,14 @@ theorem good_of_typed (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : E
   unfold Good
   split
   · exact (has_type_int hO P env v).1 ht
-  · (rw [hO.has_type] at ht <;> try twf)
+  · (rw [(hTW.so hO).has_type] at ht <;> try twf)
     cases v <;> first | exact ⟨_, rfl⟩ | simp at ht
-  · (rw [hO.has_type] at ht <;> try twf)
+  · (rw [(hTW.so hO).has_type] at ht <;> try twf)
     cases v <;> try simp at ht
     rename_i t xs
     refine ⟨t, xs, rfl, ?_⟩
     obtain ⟨f, hf⟩ := ht.2.2
-    exact canon_of_typed hO (keyEq_int hO P) (fun w hw => (has_type_int hO P env w).1 hw) (hTW (.bag_has_type _ _ _ _) ht.2.1)
+    exact canon_of_typed hO hTW (keyEq_int hO P) (fun w hw => (has_type_int hO P env w).1 hw)
       ht.2.1 hf
   · trivial
 
@@ -192,15 +192,14 @@ theorem enc_typed (hO : O.Sound) {N : Inox.Bags.Names} {inv bi eq : Id} {Re : In
     (hN : N.Distinct) (hP : HasBags N Re.program) (hS : HasSort N inv bi eq Re.program)
     {T U : Ty} {k : Kind} (hk : varOk N T U k = true) {v : Value} (hv : Good v T)
     (B : List Binding) :
-    (Inox.Simplified.OfTy Re.ctors Re.sorts U (encVal N v) ∧
-      O.has_type Re.program (.Env [] B) (encVal N v) U = true ∧ isFnTy U = false) ∧
-    FieldFns O Re U (encVal N v) := by
+    Inox.Simplified.OfTy Re.ctors Re.sorts U (encVal N v) ∧
+      O.has_type Re.program (.Env [] B) (encVal N v) U = true ∧ isFnTy U = false := by
   unfold varOk at hk
   split at hk
   · obtain ⟨n, rfl⟩ := hv
-    exact ⟨⟨.int n, (has_type_int hO _ _ _).2 ⟨n, rfl⟩, rfl⟩, trivial⟩
+    exact ⟨.int n, (has_type_int hO _ _ _).2 ⟨n, rfl⟩, rfl⟩
   · obtain ⟨b, rfl⟩ := hv
-    refine ⟨⟨.bool b, ?_, rfl⟩, trivial⟩
+    refine ⟨.bool b, ?_, rfl⟩
     (rw [hO.has_type] <;> try (first | twf | rfl)) <;> rfl
   · rename_i b
     simp only [beq_iff_eq] at hk
@@ -210,24 +209,9 @@ theorem enc_typed (hO : O.Sound) {N : Inox.Bags.Names} {inv bi eq : Id} {Re : In
         (if Re.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions) := hP
     have hS' : HasSort N inv bi eq (.Program Re.funs Re.ctors Re.sorts Re.interps
         (if Re.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions) := hS
-    refine ⟨⟨ofTy_entries hP' hS' rfl (fun w hw => by obtain ⟨n, rfl⟩ := hw; exact .int n) hxs,
+    exact ⟨ofTy_entries hP' hS' rfl (fun w hw => by obtain ⟨n, rfl⟩ := hw; exact .int n) hxs,
       hO.det (has_type_entries hO hN hP hS (erase_int hO)
-        (fun w hw _ => by obtain ⟨n, rfl⟩ := hw; exact Oracle.Det.int) hxs .base B), rfl⟩, ?_⟩
-    obtain ⟨_, hnode, _⟩ := hP'
-    obtain ⟨_, _, hleaf⟩ := hS'
-    cases xs with
-    | nil =>
-      intro fs tparams inv' eq' hc _
-      rw [hleaf] at hc
-      cases hc
-      exact .nil
-    | cons e rest =>
-      cases e
-      intro fs tparams inv' eq' hc _
-      rw [hnode] at hc
-      cases hc
-      exact .cons (fun h => by simp [isArrow] at h) (.cons (fun h => by simp [isArrow] at h)
-        (.cons (fun h => by simp [isArrow] at h) .nil))
+        (fun w hw _ => by obtain ⟨n, rfl⟩ := hw; exact Oracle.Det.int) hxs .base B), rfl⟩
   · cases hk
 
 /-- The encodings of the values of the variables of the input with bags are values of their
@@ -241,16 +225,14 @@ theorem vars_typed (hO : O.Sound) {N : Inox.Bags.Names} {inv bi eq : Id} {Re : I
       List.Forall₂ (fun v T => (Inox.Simplified.OfTy Re.ctors Re.sorts T v ∧
           O.has_type Re.program (.Env [] B) v T = true ∧ isFnTy T = false) ∨
         (O.has_type Re.program (.Env [] B) v T = true ∧ isFnTy T = true))
-        (vs.map (encVal N)) (re.map Prod.snd) ∧
-      List.Forall₂ (fun v T => FieldFns O Re T v) (vs.map (encVal N)) (re.map Prod.snd)
-  | [], [], [], [], _, _ => ⟨.nil, .nil⟩
+        (vs.map (encVal N)) (re.map Prod.snd)
+  | [], [], [], [], _, _ => .nil
   | (x, T) :: r0, (y, U) :: re, (z, k) :: rc, v :: vs, h, hg => by
     simp only [varsOk, Bool.and_eq_true] at h
     cases hg with
     | cons hv hrest =>
-    obtain ⟨h1, h2⟩ := enc_typed hO hN hP hS h.1.2 hv B
-    obtain ⟨r1, r2⟩ := vars_typed hO hTW hN hP hS B r0 re rc vs h.2 hrest
-    exact ⟨.cons (.inl h1) r1, .cons h2 r2⟩
+    exact .cons (.inl (enc_typed hO hN hP hS h.1.2 hv B))
+      (vars_typed hO hTW hN hP hS B r0 re rc vs h.2 hrest)
   | [], [], _ :: _, _, h, _ => by simp [varsOk] at h
   | [], _ :: _, _, _, h, _ => by simp [varsOk] at h
   | _ :: _, [], _, _, h, _ => by simp [varsOk] at h
@@ -305,7 +287,7 @@ theorem elems_int (hO : O.Sound) {N : Inox.Bags.Names} {P : Program} (hTW : O.Ty
         (y := N.T) (by simp [bind_types, env_types, lookup_type])
         (Oracle.Det.leaf (β := prim_has_type v .IntegerType) fun _ _ => rfl)⟩ ?_
       cases rest <;> wf_leaf
-  rw [hO.params_have_types _ _ _ _ hw]
+  rw [(hTW.so hO).params_have_types _ _ _ _ (hTW.wfc hw)]
   cases vs with
   | nil => simp
   | cons v rest =>
@@ -313,7 +295,7 @@ theorem elems_int (hO : O.Sound) {N : Inox.Bags.Names} {P : Program} (hTW : O.Ty
     rw [chain_has_type hO (fun _ _ => by wf_leaf) (has_type_int_env hO P) (.step (N := N) .base) bs v]
     cases rest with
     | nil =>
-      (rw [hO.params_have_types] <;> try (first | twf | rfl))
+      (rw [(hTW.so hO).params_have_types] <;> try (first | twf | rfl))
       simp only [Bool.and_true]
       constructor
       · intro h
@@ -322,7 +304,7 @@ theorem elems_int (hO : O.Sound) {N : Inox.Bags.Names} {P : Program} (hTW : O.Ty
         cases hw
         exact (has_type_int hO P _ v).2 hi
     | cons w rest =>
-      (rw [hO.params_have_types] <;> try (first | twf | rfl))
+      (rw [(hTW.so hO).params_have_types] <;> try (first | twf | rfl))
       simp
 
 theorem elem_int {t : Ty} (h : (match t with | .IntegerType => true | _ => false) = true) :
@@ -342,7 +324,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
   simp only [sigEmpty, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hsig
   obtain ⟨⟨⟨⟨⟨⟨⟨hc, _⟩, _⟩, hs⟩, _⟩, hpc⟩, hm⟩, _⟩ := hsig
   exact {
-    sound := hO, names := hN, bags := hP, sort := hS, equals := hQ,
+    sound := hO, typing := hTW, names := hN, bags := hP, sort := hS, equals := hQ,
     h12 := h12, keyS := keyEq_int hO _, key := keyEq_int hO _, keyOS := keyEq_none _,
     keyO := keyEq_none _
     elems := elems_int hO hTW
@@ -385,7 +367,7 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
     simp only [sigEmpty, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hsig'
     obtain ⟨⟨⟨⟨⟨⟨⟨_, hf⟩, hu⟩, _⟩, hfa⟩, _⟩, _⟩, hel⟩ := hsig'
     have hel := elem_int hel
-    obtain ⟨hty, _, bs, hbind, hq⟩ := hs
+    obtain ⟨hty, bs, hbind, hq⟩ := hs
     have htyOf0 : R0.vars.map (fun p => R0.tyOf p.1 p.2) = R0.vars.map Prod.snd := by
       simp [InputRead.tyOf, hft0]
     have htyOfE : Re.vars.map (fun p => Re.tyOf p.1 p.2) = Re.vars.map Prod.snd := by
@@ -409,9 +391,9 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
       (fun x k hk => by rw [hnames]; exact vars_rel hO _ _ _ vs bs hvars hbind hgood x k hk)
       (fun p hp => hq p.1 (queries_fst _ _ _ hqs p hp))
     have hvt := vars_typed (O := O) hO hTW hN hP hS (encBinds L.N bs) _ _ _ vs hvars hgood
-    refine ⟨vs.map (encVal L.N), ?_, hvt.2, encBinds L.N bs, hbind', ?_⟩
+    refine ⟨vs.map (encVal L.N), ?_, encBinds L.N bs, hbind', ?_⟩
     · rw [htyOfE, bindsOf_eq hbind']
-      exact hvt.1
+      exact hvt.imp fun _ _ h => h.imp_left fun h => ⟨ofTy_sigPlain h.1, h.2⟩
     · intro q hq'
       obtain ⟨p, hp, rfl⟩ := queries_snd _ _ _ hqs q hq'
       exact henc p hp
@@ -419,9 +401,14 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
 
 end
 
+section
+-- the typing of function values that the theorems on the encoded input are of: without it, `hinst`
+-- would be of the instance `FunTyping.any`
+variable [FunTyping]
+
 /-- The input with bags has no solution, whatever the interpretations of its uninterpreted
 functions, where its encoding `Re` has none (`no_input_solution_at`) and the check holds. -/
-theorem no_input_solution_bags {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hRsp : O.Respects)
+theorem no_input_solution_bags {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r)
@@ -433,7 +420,7 @@ theorem no_input_solution_bags {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
     (_hRe : readInput (encodedInput certificate) sk ms true ps = .ok Re)
     (hlink : linkCheck Re r L0 = true) (htyped : typedCheck Re r L0 = true)
     (hft : Re.funTysOk = true) (hfnT : fnTCheck Re r L0 = true)
-    (hinst : (inferInstance : FunTyping) = mkTyping (linkHs Re r L0)) (hbags : check certificate R0 Re = true)
+    (hinst : ‹FunTyping› = mkTyping (linkHs Re r L0)) (hbags : check certificate R0 Re = true)
     (hTW : O.TypingWF Re.program) (hTQ : O.TypingWF (linkProgram Re r L0)) :
     ∀ (is : List Interpretation), O.TypingWF { R0 with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
@@ -447,7 +434,7 @@ theorem no_input_solution_bags {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
   have hit : Re.InterpsTyped O :=
     ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩
   obtain ⟨vs', hs'⟩ := solution_encoded hO (R0 := { R0 with interps := is }) hTW0 hTW hbags hs
-  exact no_input_solution_at sound hO hRsp hty hAccept hr hcheck htrust hsrc hreached hplain hlink htyped hft
+  exact no_input_solution_at sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc hreached hplain hlink htyped hft
     hfnT hinst hit hTW hTQ vs' hs'
 
 theorem unintTys_of_check {certificate : Logos.Sexp} {R0 Re : InputRead}
@@ -460,7 +447,7 @@ theorem unintTys_of_check {certificate : Logos.Sexp} {R0 Re : InputRead}
 
 /-- `no_input_solution_bags`, where the facts that the check doesn't cover are trusted, of the
 encoded input (`InputTrusted`). -/
-theorem no_input_solution_bagsTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hRsp : O.Respects)
+theorem no_input_solution_bagsTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r)
@@ -473,7 +460,7 @@ theorem no_input_solution_bagsTr {O : Oracle} (sound : LogosSound) (hO : O.Sound
     (_hRe : readInput (encodedInput certificate) sk ms true ps = .ok Re)
     (hlink : linkCheck Re r L0 = true) (htyped : typedCheck Re r L0 = true)
     (hft : Re.funTysOk = true) (hfnT : fnTCheck Re r L0 = true)
-    (hinst : (inferInstance : FunTyping) = mkTyping (linkHs Re r L0)) (hbags : check certificate R0 Re = true)
+    (hinst : ‹FunTyping› = mkTyping (linkHs Re r L0)) (hbags : check certificate R0 Re = true)
     (hTW : O.TypingWF Re.program) (hTQ : O.TypingWF (linkProgram Re r L0)) :
     ∀ (is : List Interpretation), O.TypingWF { R0 with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
@@ -482,7 +469,9 @@ theorem no_input_solution_bagsTr {O : Oracle} (sound : LogosSound) (hO : O.Sound
   have hit : Re.InterpsTyped O :=
     ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩
   obtain ⟨vs', hs'⟩ := solution_encoded hO (R0 := { R0 with interps := is }) hTW0 hTW hbags hs
-  exact no_input_solution_atTr sound hO hRsp hty hAccept hr hcheck htrust hsrc hapart hplain htrustF hlink
-    htyped hft hfnT hinst hit hTW hTQ vs' hs'
+  exact no_input_solution_atTr sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc hapart hplain htrustF hlink
+    htyped hft hfnT hinst hit hTW hTQ (guards_sub_steps hr _) vs' hs'
+
+end
 
 end Inox.BagInput
