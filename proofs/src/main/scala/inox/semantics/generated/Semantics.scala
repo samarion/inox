@@ -4201,9 +4201,9 @@ object Semantics {
                   })
                 case _ => None()
               })
-            case SetIntersection(a, b) => set_op_type(type_of(v_P, gt, sub, ctx, a), type_of(v_P, gt, sub, ctx, b))
+            case SetIntersection(a, b) => set_op_fo_type(type_of(v_P, gt, sub, ctx, a), type_of(v_P, gt, sub, ctx, b))
             case SetUnion(a, b) => set_op_type(type_of(v_P, gt, sub, ctx, a), type_of(v_P, gt, sub, ctx, b))
-            case SetDifference(a, b) => set_op_type(type_of(v_P, gt, sub, ctx, a), type_of(v_P, gt, sub, ctx, b))
+            case SetDifference(a, b) => set_op_fo_type(type_of(v_P, gt, sub, ctx, a), type_of(v_P, gt, sub, ctx, b))
             case FiniteBag(es, base) => {
                 val t = erase(subst_type(sub, base))
                 (if (type_of_pairs(v_P, gt, sub, ctx, t, IntegerType(), es)) {
@@ -4351,6 +4351,27 @@ object Semantics {
       ((a) match {
         case Some(SetType(t)) => ((b) match {
             case Some(SetType(u)) => (if ((u == t)) {
+                Some(SetType(t))
+              } else {
+                None()
+              })
+            case _ => None()
+          })
+        case _ => None()
+      })
+
+    def not_fn_type(t: Type): Boolean =
+      ((t) match {
+        case FunctionType(_, _) => false
+        case PiType(_, _) => false
+        case RefinementType(_, u, _) => not_fn_type(u)
+        case _ => true
+      })
+
+    def set_op_fo_type(a: Option[Type], b: Option[Type]): Option[Type] =
+      ((a) match {
+        case Some(SetType(t)) => ((b) match {
+            case Some(SetType(u)) => (if (((u == t) && not_fn_type(t))) {
                 Some(SetType(t))
               } else {
                 None()

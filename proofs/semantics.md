@@ -3294,9 +3294,9 @@ they capture and read checked at the types that `value-type` gives them.
                 ((Some (SetType u)) (if (= u t) (Some (BooleanType)) (None)))
                 (_ (None))))
             (_ (None))))
-        ((SetIntersection a b) (set-op-type (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
+        ((SetIntersection a b) (set-op-fo-type (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
         ((SetUnion a b) (set-op-type (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
-        ((SetDifference a b) (set-op-type (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
+        ((SetDifference a b) (set-op-fo-type (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
         ((FiniteBag es base)
           (let ((t (erase (subst-type sub base))))
             (if (type-of-pairs P gt sub ctx t (IntegerType) es) (Some (BagType t)) (None))))
@@ -3368,6 +3368,24 @@ they capture and read checked at the types that `value-type` gives them.
     ((Some (SetType t))
       (match b
         ((Some (SetType u)) (if (= u t) (Some (SetType t)) (None)))
+        (_ (None))))
+    (_ (None))))
+
+;; the type check of closures types the intersection and the difference of sets
+;; only at elements other than functions, where they evaluate to sets of elements
+;; rather than symbolic sets, as the typed relation of lambdas relates only those
+(define (not-fn-type (t Type)) Bool
+  (match t
+    ((FunctionType _ _) false)
+    ((PiType _ _) false)
+    ((RefinementType _ u _) (not-fn-type u))
+    (_ true)))
+
+(define (set-op-fo-type (a (Option Type)) (b (Option Type))) (Option Type)
+  (match a
+    ((Some (SetType t))
+      (match b
+        ((Some (SetType u)) (if (and (= u t) (not-fn-type t)) (Some (SetType t)) (None)))
         (_ (None))))
     (_ (None))))
 

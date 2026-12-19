@@ -2032,8 +2032,8 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
               intro w' hww
               obtain ⟨hs0, hs0'⟩ := tr_set_op huu
               obtain ⟨ht0, ht0'⟩ := tr_set_op hww
-              obtain ⟨hc0, hc0'⟩ := rl_no_clo hnf (tr_set_elems huu)
-              obtain ⟨hd0, hd0'⟩ := rl_no_clo hnf (tr_set_elems hww)
+              obtain ⟨hc0, hc0'⟩ := rl_no_clo (notFnTy_erase hnf) (tr_set_elems huu)
+              obtain ⟨hd0, hd0'⟩ := rl_no_clo (notFnTy_erase hnf) (tr_set_elems hww)
               simp only [hs0, ht0, hc0, hd0, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false] at hv
               split at hv
               · rename_i zs hzs
@@ -2069,8 +2069,8 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
               intro w' hww
               obtain ⟨hs0, hs0'⟩ := tr_set_op huu
               obtain ⟨ht0, ht0'⟩ := tr_set_op hww
-              obtain ⟨hc0, hc0'⟩ := rl_no_clo hnf (tr_set_elems huu)
-              obtain ⟨hd0, hd0'⟩ := rl_no_clo hnf (tr_set_elems hww)
+              obtain ⟨hc0, hc0'⟩ := rl_no_clo (notFnTy_erase hnf) (tr_set_elems huu)
+              obtain ⟨hd0, hd0'⟩ := rl_no_clo (notFnTy_erase hnf) (tr_set_elems hww)
               simp only [hs0, ht0, hc0, hd0, Bool.false_eq_true, or_self, ↓reduceDIte, dite_false] at hv
               split at hv
               · rename_i zs hzs

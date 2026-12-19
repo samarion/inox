@@ -258,17 +258,35 @@ theorem tr_set_op {T : Ty} {s s' : Value} (h : TR O P (.SetType T) s s') :
   | base h => simp [baseV] at h
   | set _ => exact ⟨rfl, rfl⟩
 
+theorem notFnTy_erase : ∀ {T : Ty}, notFnTy T = true → notFnTy (erase T) = true
+  | .RefinementType _ T _, h => by
+    simp only [erase]; exact notFnTy_erase (by simpa [notFnTy] using h)
+  | .FunctionType _ _, h | .PiType _ _, h => by simp [notFnTy] at h
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _
+  | .TupleType _, _ | .SetType _, _ | .BagType _, _ | .MapType _ _, _ | .ADTType _ _, _
+  | .PropType, _ | .SigmaType _ _, _ => by simp [erase, notFnTy]
+
+theorem tr_isClo_k : ∀ (n : Nat) {T : Ty} {a b : Value}, sizeOf T < n → TR O P T a b →
+    notFnTy T = true → Inox.Equivalent.isClo a = false ∧ Inox.Equivalent.isClo b = false
+  | 0, _, _, _, hs, _, _ => absurd hs (Nat.not_lt_zero _)
+  | n + 1, T, a, b, hs, h, hT => by
+    cases h with
+    | base h =>
+      have : Inox.Equivalent.isClo a = false := by
+        cases a <;> simp [Inox.Equivalent.isClo] <;> cases T <;> simp [baseV] at h
+      exact ⟨this, this⟩
+    | fo => simp [notFnTy] at hT
+    | clo => simp [notFnTy] at hT
+    | refine h =>
+      simp only [Ty.RefinementType.sizeOf_spec] at hs
+      exact tr_isClo_k n (by omega) h (by simpa [notFnTy] using hT)
+    | _ => exact ⟨rfl, rfl⟩
+
 /-- Values of the typed relation at a type other than that of functions aren't closures. -/
 theorem tr_isClo {T : Ty} {a b : Value} (h : TR O P T a b) (hT : notFnTy T = true) :
-    Inox.Equivalent.isClo a = false ∧ Inox.Equivalent.isClo b = false := by
-  cases h with
-  | base h =>
-    have : Inox.Equivalent.isClo a = false := by
-      cases a <;> simp [Inox.Equivalent.isClo] <;> cases T <;> simp [baseV] at h
-    exact ⟨this, this⟩
-  | fo => simp [notFnTy] at hT
-  | clo => simp [notFnTy] at hT
-  | _ => exact ⟨rfl, rfl⟩
+    Inox.Equivalent.isClo a = false ∧ Inox.Equivalent.isClo b = false :=
+  tr_isClo_k _ (Nat.lt_succ_self _) h hT
 
 theorem rl_no_clo {T : Ty} (hT : notFnTy T = true) :
     ∀ {xs ys : List Value}, RL (TR O P T) xs ys → any_closure xs = false ∧ any_closure ys = false

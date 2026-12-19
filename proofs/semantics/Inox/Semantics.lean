@@ -3962,6 +3962,31 @@ def boolean_of (a : Option Ty) : Option Ty :=
   | Option.none =>
     Option.none)
 
+def not_fn_type (t : Ty) : Bool :=
+  (match t with
+  | (Ty.FunctionType _ _) =>
+    false
+  | (Ty.PiType _ _) =>
+    false
+  | (Ty.RefinementType _ u _) =>
+    (not_fn_type u)
+  | _ =>
+    true)
+
+def set_op_fo_type (a : Option Ty) (b : Option Ty) : Option Ty :=
+  (match a with
+  | (Option.some (Ty.SetType t)) =>
+    (match b with
+    | (Option.some (Ty.SetType u)) =>
+      (if _h : (u = t) ∧ ((not_fn_type t) = true) then
+        (Option.some (Ty.SetType t))
+      else
+        Option.none)
+    | _ =>
+      Option.none)
+  | _ =>
+    Option.none)
+
 def set_op_type (a : Option Ty) (b : Option Ty) : Option Ty :=
   (match a with
   | (Option.some (Ty.SetType t)) =>
@@ -4395,11 +4420,11 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
       | _ =>
         Option.none)
     | (Expr.SetIntersection a b) =>
-      (set_op_type (type_of P gt sub ctx a) (type_of P gt sub ctx b))
+      (set_op_fo_type (type_of P gt sub ctx a) (type_of P gt sub ctx b))
     | (Expr.SetUnion a b) =>
       (set_op_type (type_of P gt sub ctx a) (type_of P gt sub ctx b))
     | (Expr.SetDifference a b) =>
-      (set_op_type (type_of P gt sub ctx a) (type_of P gt sub ctx b))
+      (set_op_fo_type (type_of P gt sub ctx a) (type_of P gt sub ctx b))
     | (Expr.FiniteBag es base) =>
       (let t := (erase (subst_type sub base))
       (if _h : (type_of_pairs P gt sub ctx t Ty.IntegerType es) = true then

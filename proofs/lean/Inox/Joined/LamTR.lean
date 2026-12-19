@@ -346,6 +346,8 @@ def ctxVars (Γ : List (Id × Ty)) (e : Expr) : Bool :=
 values don't make symbolic sets, as its values aren't closures. -/
 def notFnTy : Ty → Bool
   | .FunctionType _ _ => false
+  | .PiType _ _ => false
+  | .RefinementType _ T _ => notFnTy T
   | _ => true
 
 mutual
@@ -490,7 +492,7 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
   | .SetIntersection a b | .SetDifference a b =>
     match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
     | some (.SetType T), some (.SetType U) =>
-      if Inox.Lowered.tyEq 100 U T && notFnTy T then some (.SetType T) else none
+      if ebeq U T && notFnTy T then some (.SetType T) else none
     | _, _ => none
   | .FiniteBag es base =>
     let T := erase (esubst (fun x => σ.lookup x) base)
