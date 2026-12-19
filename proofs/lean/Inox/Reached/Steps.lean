@@ -3229,7 +3229,16 @@ theorem holds_reachedCovered0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW
         exact eval_of_foldedE hO hty hS hP hE hM hsub hsat hmem
     rw [hs, ← he]
     subst hSr hΓr
-    exact instQuery_sound hO hTW hty hS hP hpw hEnv hM hqs hTy hi
+    rcases Bool.or_eq_true_iff.mp hi with hi | hi
+    · exact instQuery_sound hO hTW hty hS hP hpw hEnv hM hqs hTy hi
+    · simp only [Bool.and_eq_true] at hi
+      refine orFailQuery_sound hO hTW hty hS hP hpw hEnv hM hqs (hTy hi.1) ?_ ?_ hi.2
+      · intro q hq
+        obtain ⟨e, he, rfl⟩ := List.mem_map.mp hq
+        exact ⟨(hE e he).1, (hE e he).2.1, (hE e he).2.2.1⟩
+      · intro c hc
+        obtain ⟨t', ht', rfl⟩ := List.mem_map.mp hc
+        exact hsat.2 t' (hsub ht')
 
 /-- The disjunction of the testers of the constructors `is` of a term whose value is the
 constructor of index `i` is whether `i` is one of them. -/
