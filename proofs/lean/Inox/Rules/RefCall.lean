@@ -219,4 +219,58 @@ theorem eval_formula_of_called {G : Graph} {O : Oracle} {P : Program} {D : List 
   rw [eval_substQ hσ' M _ hq, bindingValues_bindParams, hvals]
   exact hev
 
+/-- Where the body with the checks of its result has a value, so has the body, the same one. -/
+theorem feval_wrapRefs_ok {G : Graph} {O : Oracle} {P : Program} {n : Int} :
+    ∀ (ws : List (Id × Expr)) {b : Expr} {env : Env} {v : Value},
+      feval G O P n env (wrapRefs ws b) = .Ok v → feval G O P n env b = .Ok v
+  | [], _, _, _, h => h
+  | (y, p) :: ws, b, env, v, h => by
+    have h1 := feval_wrapRefs_ok ws h
+    rw [fevalA] at h1
+    split at h1
+    · next u hu =>
+      rw [fevalA] at h1
+      split at h1
+      · next c _ =>
+        cases c with
+        | true =>
+          simp only [dite_true] at h1
+          rw [fevalA, lookup_env_bind, if_pos rfl] at h1
+          cases h1
+          exact hu
+        | false => simp at h1
+      · cases h1
+      · cases h1
+    · cases h1
+    · cases h1
+
+/-- Where the body with the checks of its result has a value, the predicate of each check holds
+of it: with the result bound to the check's variable, the predicate is true. -/
+theorem feval_wrapRefs_checks {G : Graph} {O : Oracle} {P : Program} {n : Int} :
+    ∀ (ws : List (Id × Expr)) {b : Expr} {env : Env} {v : Value},
+      feval G O P n env (wrapRefs ws b) = .Ok v →
+        ∀ q ∈ ws, feval_bool G O P n (env_bind env q.1 v) q.2 = .Ok true
+  | [], _, _, _, _, q, hq => by cases hq
+  | (y, p) :: ws, b, env, v, h, q, hq => by
+    have h1 := feval_wrapRefs_ok ws h
+    rcases List.mem_cons.mp hq with rfl | hq
+    · rw [fevalA] at h1
+      split at h1
+      · next u hu =>
+        rw [fevalA] at h1
+        split at h1
+        · next c hc =>
+          cases c with
+          | true =>
+            simp only [dite_true] at h1
+            rw [fevalA, lookup_env_bind, if_pos rfl] at h1
+            cases h1
+            exact hc
+          | false => simp at h1
+        · cases h1
+        · cases h1
+      · cases h1
+      · cases h1
+    · exact feval_wrapRefs_checks ws h q hq
+
 end Inox.Bridge

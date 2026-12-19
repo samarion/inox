@@ -670,12 +670,23 @@ theorem HasTy.fragTy {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e :
   | mapUpdated _ _ _ ih _ _ => exact ih
   | _ => trivial
 
-/-- The body of `s` in `P` is `body`, and the graph `G` doesn't answer its calls. -/
-def HasBody (G : Graph) (P : Program) (s : Sig) (body : Expr) : Prop :=
+/-- The body `b` of a function with the checks of the refinements `ws` of its result, innermost
+first: each binds the result to its variable and assumes its predicate,
+`let y = b in assume(p, y)`. A call whose result breaks a refinement is stuck. -/
+def wrapRefs : List (Id × Expr) → Expr → Expr
+  | [], b => b
+  | (y, p) :: ws, b => wrapRefs ws (.Let y b (.Assume p (.Variable y)))
+
+/-- The body of `s` in `P` is `body` with the checks `ws` of its result (`wrapRefs`), and the
+graph `G` doesn't answer its calls. -/
+def HasBodyW (G : Graph) (P : Program) (s : Sig) (ws : List (Id × Expr)) (body : Expr) : Prop :=
   G s.name = none ∧ match P with
   | .Program fs _ _ _ _ _ =>
     lookup_fun fs s.name =
-      .Ok (.FunDef s.name [] (s.params.map Prod.fst) (s.params.map Prod.snd) s.ret body)
+      .Ok (.FunDef s.name [] (s.params.map Prod.fst) (s.params.map Prod.snd) s.ret (wrapRefs ws body))
+
+/-- The body of `s` in `P` is `body`, and the graph `G` doesn't answer its calls. -/
+def HasBody (G : Graph) (P : Program) (s : Sig) (body : Expr) : Prop := HasBodyW G P s [] body
 
 /-- The graph `G` answers the calls of `s` to values of the types of its parameters by values of
 its type, the same SMT value for arguments with the same SMT values. -/
@@ -916,6 +927,19 @@ theorem no_failure_graph (fl : Id) : ¬ ∃ g, G fl = some g ∧ ∀ f vs, ∃ b
         simp only [feval_listA, fevalA, lookup_var, env_vars, dite_true] at ha
         rw [fcall_zero (by omega)] at ha
         cases ha
+
+theorem fcall_bodyW {s : Sig} {ws : List (Id × Expr)} {body : Expr} (h : HasBodyW G P s ws body)
+    (hn : ¬n ≤ 0) (tps tenv vs) : fcall G O P n s.name tps tenv vs =
+      match bind_all (s.params.map Prod.fst) vs with
+      | .Ok bs => feval G O P (n - 1) (Env.Env (bind_types [] tps tenv) bs) (wrapRefs ws body)
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel := by
+  obtain ⟨hG, hl⟩ := h
+  cases P with
+  | Program fs _ _ _ _ _ =>
+  dsimp only at hl
+  rw [fcallA, dite_eq_right_of_eq_false (eq_false hn), hG]
+  simp only [hl]; rfl
 
 theorem fcall_body {s : Sig} {body : Expr} (h : HasBody G P s body) (hn : ¬n ≤ 0)
     (tps tenv vs) : fcall G O P n s.name tps tenv vs =
