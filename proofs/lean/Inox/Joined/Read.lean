@@ -3171,6 +3171,21 @@ theorem ofTy_resS {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
     exact .tparam _ _
   · cases hU
 
+/-- The shape clause of `function_has_shape`, at the values of a function value with answers
+that agree with determination. -/
+theorem fhs_with {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : Env}
+    {f : Value} {Ts : List Ty} {U : Ty} (h : O.function_has_shape P env f Ts U = true)
+    {qa : Question → Bool} (hqa : O.ConsistentC qa) {vs : List Value} {fuel : Int} {r : Value}
+    (ha : apply_with O qa P true fuel f vs = .Ok r)
+    (hv : O.have_shapes P env vs Ts = true) : O.has_shape P env r U = true := by
+  have hd : O.DetC QEquiv.SQ (.function_has_shape P env f Ts U) true := hTW.det hO h
+  refine hTW.detC (.has_shape P env r U) true
+    (det_of_apply_with hTW hd hqa ha (by simp [Question.IsAsm]) fun qa' hqa' hr ha' => ?_)
+  simp only [Oracle.rhsWith, decide_eq_true_eq] at hr
+  have := hr vs fuel r
+  rw [hqa'.2 _ _ (hTW.det hO (q := .have_shapes P env vs Ts) hv)] at this
+  simpa [ha'] using this
+
 /-- `pht_erased` and `pht_typed` at the values of a function value with answers that agree with
 determination. -/
 theorem pht_with {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : Env}

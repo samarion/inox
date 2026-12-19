@@ -1646,7 +1646,8 @@ arguments are as `appCheck` asks. -/
 def rappCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
   match L.xTy R x, L.appTy R g with
   | some (.FunctionType Ts0 (.FunctionType Ts U)), some T' =>
-    !R.total && Ts0.all (argFnOk R.total R.ctors R.sorts) &&
+    (!R.total || Ts0.all intOrBool && Ts.all intOrBool && intOrBool (baseTy U)) &&
+    Ts0.all (argFnOk R.total R.ctors R.sorts) &&
     Ts.all (fun T => argL (L.plainSorts R) (L.instTargs R) L.τ T || fnArg (L.cg R) T) &&
     recOk R.total R.ctors R.sorts (.FunctionType Ts U) &&
     tyEq 100 (.FunctionType Ts U) T' &&
