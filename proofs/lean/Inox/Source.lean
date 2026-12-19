@@ -2497,10 +2497,19 @@ def sigOf (e : Equation) : Sig :=
       prop := ({} : BackHints).propE (bodyOf e) }
   | _ => { name := "", params := [], ret := .UnitType }
 
-/-- The function that the equation `e` defines. -/
+/-- The checks of the refinements of the result of the function of `e`, as expressions of its
+parameters and of the variable of the result (`wrapRefs`). -/
+def refsOf (e : Equation) : List (Id × Expr) :=
+  e.refs.map fun (y, t) => (idOf y,
+    backG e.tuples
+      { apps := e.fns.apps.map fun p => idOf p.1
+        vars := (fnVars e.tuples e.fns).map fun p => (idOf p.1, p.2) }
+      ((globalsOf e).map Prod.fst) (__eo_to_smt t))
+
+/-- The function that the equation `e` defines: its body, with the checks of its result. -/
 def funOf (e : Equation) : FunDef :=
   .FunDef (sigOf e).name [] ((sigOf e).params.map Prod.fst) ((sigOf e).params.map Prod.snd)
-    (sigOf e).ret (bodyOf e)
+    (sigOf e).ret (wrapRefs (refsOf e) (bodyOf e))
 
 /-- The signatures of the functions that the equations define. -/
 def sigsOf (eqs : List Equation) : List Sig := eqs.map sigOf
@@ -2897,7 +2906,7 @@ def peqCheck (D : List Data) (S : List Sig) (e : Equation) : Bool :=
 
 /-- The equation `e` is the translation of the function or of the predicate read from it. -/
 def eqCheckP (D : List Data) (S : List Sig) (e : Equation) : Bool :=
-  if (sigOf e).prop then peqCheck D S e else eqCheck D S e
+  if (sigOf e).prop then peqCheck D S e && e.refs.isEmpty else eqCheck D S e
 
 /-- A function whose equation is checked as that of a function is not a predicate: its body
 reads as no proposition. -/
@@ -2952,6 +2961,11 @@ def sourceCheck (r : TermSteps) : Bool :=
 
 /-- The equations of `r` that define functions, and not predicates. -/
 def funEqs (r : TermSteps) : List Equation := r.equations.filter fun e => !(sigOf e).prop
+
+/-- The functions of `funEqs r` that check no result, with their bodies: the ones whose calls get
+the values of their bodies. -/
+abbrev failBodies (r : TermSteps) : List (Sig × Expr) :=
+  ((funEqs r).filter fun e => e.refs.isEmpty).map fun e => (sigOf e, bodyOf e)
 
 /-- The expressions of the query of `r` of `QTy`, which are Booleans with assumptions. -/
 def plainQuery (r : TermSteps) : List Expr :=
@@ -3097,7 +3111,7 @@ theorem eqCheck_specR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {eqs
   obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hk
   have hnd := (sigOk_of_check hD hF hS).nodup
   rw [List.map_append] at hnd
-  refine ⟨hpf, bodyOf e,
+  refine ⟨hpf, refsOf e, bodyOf e,
     ⟨hG, lookup_fun_append_left extra (lookup_funOf (List.nodup_append.mp hnd).1 e he)⟩, ?_, hp, ht⟩
   rw [kind_spec hk]
   exact infer_sound hD hF _ _ _ k (hi.trans hk)
@@ -3115,7 +3129,7 @@ the graph, interprets (`FailSig`), as those marked so do, and those that order f
 are answered by a rank that decreases along captures (`OrdOk`). -/
 def FreeOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S U : List Sig) : Prop :=
   (∀ s ∈ U, (s.app = false ∧
-    ((∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
+    ((∃ ws body, HasBodyW G P s ws body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
       FailSig G O P D s)) ∨
       AppSig G O P D s) ∧ (∀ s ∈ U, s.fail = true → FailSig G O P D s) ∧ OrdOk G U
 
@@ -3139,15 +3153,39 @@ theorem eqCheck_of_P {D : List Data} {S : List Sig} {e : Equation} (h : eqCheckP
 
 theorem peqCheck_of_P {D : List Data} {S : List Sig} {e : Equation} (h : eqCheckP D S e = true)
     (hp : (sigOf e).prop = true) : peqCheck D S e = true := by
-  simpa [eqCheckP, hp] using h
+  simp only [eqCheckP, hp, if_true, Bool.and_eq_true] at h
+  exact h.1
+
+/-- A predicate checks no result: its equation has no checks of its result. -/
+theorem refsOf_nil_of_P {D : List Data} {S : List Sig} {e : Equation} (h : eqCheckP D S e = true)
+    (hp : (sigOf e).prop = true) : refsOf e = [] := by
+  simp only [eqCheckP, hp, if_true, Bool.and_eq_true, List.isEmpty_iff] at h
+  simp [refsOf, h.2]
 
 theorem hasBody_of_eq (R : List Refinement) (hD : DataOk D) (hF : FoData D) {eqs : List Equation}
     {U : List Sig} {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true) {e : Equation}
     (he : e ∈ eqs) (hG : G (sigOf e).name = none) {fe : FunctionEquality} :
-    HasBody G (programWithR D R eqs extra fe) (sigOf e) (bodyOf e) := by
+    HasBodyW G (programWithR D R eqs extra fe) (sigOf e) (refsOf e) (bodyOf e) := by
   have hnd := (sigOk_of_check hD hF hS).nodup
   rw [List.map_append] at hnd
   exact ⟨hG, lookup_fun_append_left extra (lookup_funOf (List.nodup_append.mp hnd).1 e he)⟩
+
+/-- An equation whose function checks no result has the body read from it as its body. -/
+theorem refsOf_eq_nil {e : Equation} (h : e.refs = []) : refsOf e = [] := by
+  simp [refsOf, h]
+
+theorem hasBody_of_refs {G : Graph} {P : Program} {e : Equation} {ws : List (Id × Expr)}
+    {b : Expr} (hb : HasBodyW G P (sigOf e) ws b) (h : ws = []) : HasBody G P (sigOf e) b := by
+  subst h; exact hb
+
+/-- The body of a predicate, which checks no result. -/
+theorem hasBody_of_eqP (R : List Refinement) (hD : DataOk D) (hF : FoData D) {eqs : List Equation}
+    {U : List Sig} {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true) {e : Equation}
+    (he : e ∈ eqs) (hG : G (sigOf e).name = none) {fe : FunctionEquality}
+    (h : eqCheckP D (sigsOf eqs ++ U) e = true) (hp : (sigOf e).prop = true) :
+    HasBody G (programWithR D R eqs extra fe) (sigOf e) (bodyOf e) := by
+  have hb := hasBody_of_eq R hD hF hS he hG (extra := extra) (fe := fe)
+  rwa [refsOf_nil_of_P h hp] at hb
 
 theorem progTy_of_checkR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {eqs : List Equation} {U : List Sig}
     {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true)
@@ -3167,12 +3205,12 @@ theorem progTy_of_checkR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {
   · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hs
     have hc := List.all_eq_true.mp h e he
     cases hp : (sigOf e).prop
-    · obtain ⟨-, body, hb, hty, _⟩ := eqCheck_specR R hD hF hS he (eqCheck_of_P hc hp) (hG e he)
-      exact ⟨fun _ => .inl ⟨sigOf_app e, .inl ⟨body, hb, hty⟩⟩, fun hp' => by cases hp'⟩
+    · obtain ⟨-, ws, body, hb, hty, _⟩ := eqCheck_specR R hD hF hS he (eqCheck_of_P hc hp) (hG e he)
+      exact ⟨fun _ => .inl ⟨sigOf_app e, .inl ⟨ws, body, hb, hty⟩⟩, fun hp' => by cases hp'⟩
     · have hq := peqCheck_of_P hc hp
       simp only [peqCheck, Bool.and_eq_true] at hq
       exact ⟨(fun hp' => by cases hp'), fun _ => ⟨sigOf_app e, hp, sigOf_fail e,
-        isBoolTy_eq hq.1.2, bodyOf e, hasBody_of_eq R hD hF hS he (hG e he)⟩⟩
+        isBoolTy_eq hq.1.2, bodyOf e, hasBody_of_eqP R hD hF hS he (hG e he) hc hp⟩⟩
   · exact ⟨fun _ => hU.1 s hs, fun hp => by rw [hUp s hs] at hp; cases hp⟩
 
 
@@ -3203,7 +3241,7 @@ theorem freeOk_of_bodiesR (R : List Refinement) (hD : DataOk D) (hF : FoData D) 
   rcases hB.2 _ hp with ⟨hG, hty⟩ | hgr
   swap
   · exact .inr (.inl hgr)
-  refine .inl ⟨b, ⟨hG, ?_⟩, hty⟩
+  refine .inl ⟨[], b, ⟨hG, ?_⟩, hty⟩
   show lookup_fun (eqs.map funOf ++ freeDefs U bodies) s.name = _
   rw [lookup_fun_append_right _ (fun fd hfd heq => by
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp hfd
@@ -3258,7 +3296,7 @@ theorem freeOk_of_bodiesApp (R : List Refinement) (hD : DataOk D) (hF : FoData D
   rcases hB.2 _ hp hA hFl with ⟨hG, hty⟩ | hgr
   swap
   · exact .inr (.inl hgr)
-  refine .inl ⟨b, ⟨hG, ?_⟩, hty⟩
+  refine .inl ⟨[], b, ⟨hG, ?_⟩, hty⟩
   show lookup_fun (eqs.map funOf ++ freeDefs U bodies) s.name = _
   rw [lookup_fun_append_right _ (fun fd hfd heq => by
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp hfd
@@ -3445,7 +3483,7 @@ theorem predBodies_of_check (R : List Refinement) (hD : DataOk D) (hF : FoData D
   · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hs
     have hq := peqCheck_of_P (List.all_eq_true.mp h e he) hp
     simp only [peqCheck, Bool.and_eq_true] at hq
-    rw [hb.unique (hasBody_of_eq R hD hF hS he (hG e he))]
+    rw [hb.unique (hasBody_of_eqP R hD hF hS he (hG e he) (List.all_eq_true.mp h e he) hp)]
     exact pinfer_sound hD hF _ false _ _ hq.2
   · rw [hUp s hs] at hp; cases hp
 

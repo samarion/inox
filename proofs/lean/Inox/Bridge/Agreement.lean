@@ -1159,6 +1159,31 @@ theorem lookup_env_bind (env : Env) (x : Id) (w : Value) (y : Id) :
   cases env; simp only [env_bind, env_vars, lookup_var]
   by_cases h : y = x <;> simp [h]
 
+/-- Where the body with the checks of its result has a value, so has the body, the same one. -/
+theorem feval_wrapRefs_ok {G : Graph} {O : Oracle} {P : Program} {n : Int} :
+    ∀ (ws : List (Id × Expr)) {b : Expr} {env : Env} {v : Value},
+      feval G O P n env (wrapRefs ws b) = .Ok v → feval G O P n env b = .Ok v
+  | [], _, _, _, h => h
+  | (y, p) :: ws, b, env, v, h => by
+    have h1 := feval_wrapRefs_ok ws h
+    rw [fevalA] at h1
+    split at h1
+    · next u hu =>
+      rw [fevalA] at h1
+      split at h1
+      · next c _ =>
+        cases c with
+        | true =>
+          simp only [dite_true] at h1
+          rw [fevalA, lookup_env_bind, if_pos rfl] at h1
+          cases h1
+          exact hu
+        | false => simp at h1
+      · cases h1
+      · cases h1
+    · cases h1
+    · cases h1
+
 /-- Binding a variable to a value of its type keeps the variables of their types. -/
 theorem envTy_bind {Γ : List (Id × Ty)} {env : Env} {x : Id} {T : Ty} {w : Value}
     (hE : EnvTy D Γ env) (hwT : HasV D w T) : EnvTy D ((x, T) :: Γ) (env_bind env x w) := by
@@ -1538,13 +1563,14 @@ theorem call_ty (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy
     · exact (hP.app hs happ).2.2.2.1 n f vs v hvs hc
     intro s hs hp tenv vs v hvs hc
     have hn : ¬n ≤ 0 := by omega
-    rcases hP.np hs hp with ⟨-, ⟨body, hbody, hbty⟩ | ⟨g, hg, hgT⟩ | hfl⟩ | ha
+    rcases hP.np hs hp with ⟨-, ⟨ws, body, hbody, hbty⟩ | ⟨g, hg, hgT⟩ | hfl⟩ | ha
     rotate_left 2
     · exact absurd hc (hfl.no_call _ _ _ _)
     · exact absurd hc (ha.no_call _ _ _ _)
-    · rw [fcall_body hbody hn] at hc
+    · rw [fcall_bodyW hbody hn] at hc
       ok_split hc
       rename_i bs hbs
+      replace hc := feval_wrapRefs_ok ws hc
       have hE : EnvTy D s.params (Env.Env (bind_types [] [] tenv) bs) := by
         intro x T hx w hw
         obtain ⟨u, hu, huT⟩ := bind_lookup s.params vs bs hbs hvs x T hx
@@ -1688,7 +1714,8 @@ theorem SRes.call_of_head {G : Graph} {O : Oracle} {P : Program} {n : Int} {s : 
 /-- A result of a function that has a body is that of its call. -/
 theorem SRes.call {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     {n : Int} {s : Sig} {vs : List Value} {v : Value} (h : SRes G O P n s vs v)
-    (hP : ProgTy G O D S P) (hs : s ∈ S) {body : Expr} (hb : HasBody G P s body) :
+    (hP : ProgTy G O D S P) (hs : s ∈ S) {ws : List (Id × Expr)} {body : Expr}
+    (hb : HasBodyW G P s ws body) :
     fcall G O P n s.name [] [] vs = .Ok v := by
   rcases sres_cases hP hs h with ⟨-, -, h⟩ | ⟨ha, -⟩
   · exact h
@@ -1908,9 +1935,9 @@ theorem call_tenv (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) (n : Int)
     fcall G O P n s.name [] tenv vs = fcall G O P n s.name [] [] vs := by
   by_cases hn : n ≤ 0
   · rw [fcall_zero hn, fcall_zero hn]
-  rcases hP.cases hs with ⟨-, ⟨-, ⟨body, hbody, _⟩ | ⟨g, hg, _⟩ | ⟨-, hg, hp, -⟩⟩ |
+  rcases hP.cases hs with ⟨-, ⟨-, ⟨ws, body, hbody, _⟩ | ⟨g, hg, _⟩ | ⟨-, hg, hp, -⟩⟩ |
       ⟨-, hg, hp, -⟩⟩ | ⟨-, -, -, -, body, hbody⟩
-  · rw [fcall_body hbody hn, fcall_body hbody hn]; simp only [bind_types]
+  · rw [fcall_bodyW hbody hn, fcall_bodyW hbody hn]; simp only [bind_types]
   · rw [fcall_graph hg hn, fcall_graph hg hn]
   rotate_left 2
   · rw [fcall_body hbody hn, fcall_body hbody hn]; simp only [bind_types]
@@ -2104,7 +2131,7 @@ the body of `s`. -/
 def EqFor (G : Graph) (P : Program) (D : List Data) (S : List Sig) (s : Sig) (e : Equation) :
     Prop :=
   s.prop = false ∧
-  ∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret ∧ e.params = ptys D s.params ∧
+  ∃ ws body, HasBodyW G P s ws body ∧ HasTy D S s.params body s.ret ∧ e.params = ptys D s.params ∧
     __eo_to_smt e.term = .eq
       (spine (.UConst (nm s.name) (s.toDef D).ty) ((ptys D s.params).map fun q => .UConst q.1 q.2))
       (tr D S s.params body)
@@ -2208,7 +2235,7 @@ theorem toDef_ty_eq {s s' : Sig} (hp : s.params.map Prod.snd = s'.params.map Pro
 where the calls with less fuel agree and where the constants of the parameters are set to the
 arguments. -/
 theorem call_eval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {s : Sig} (hs : s ∈ S) {body : Expr} (hbody : HasBody G P s body)
+    {s : Sig} (hs : s ∈ S) {ws : List (Id × Expr)} {body : Expr} (hbody : HasBodyW G P s ws body)
     (hbty : HasTy D S s.params body s.ret) {M : SmtModel} (hw : model_wf M) {n : Int}
     (hcalls0 : CallsOk G O P D S (n - 1) M) {vs : List Value} {v : Value}
     (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd))
@@ -2221,9 +2248,10 @@ theorem call_eval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Prog
   generalize setConsts M (bindValues (ptys D s.params) (vs.map (trV D))) = M' at hwf' hcalls hVgen
   by_cases hn : n ≤ 0
   · rw [fcall_zero hn] at hc; cases hc
-  rw [fcall_body hbody hn] at hc
+  rw [fcall_bodyW hbody hn] at hc
   ok_split hc
   rename_i bs hbs
+  replace hc := feval_wrapRefs_ok ws hc
   have hE : EnvTy D s.params (Env.Env (bind_types [] [] []) bs) := by
     intro x T hx w hw
     obtain ⟨u, hu, huT⟩ := bind_lookup s.params vs bs hbs hvs x T hx
@@ -2265,7 +2293,7 @@ theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
         (Model.star (defs D S) (interpAt G O P D S (n - 1)) M0 cd N) :=
       callsOk_of hO hty hS hP _ M0 N cd (n - 1) (fun s hs vs v hvs hc => interpAt_eq hS hP ih hs hvs hc)
         fun s hs hfl f vs hvs => failInterp_fail hS hs hfl (hP.fails s hs hfl) hvs _
-    rcases hP.np hs hp with ⟨-, ⟨body, hlook, hbty⟩ | ⟨g, hg, hgT⟩ | hfl⟩ | ha
+    rcases hP.np hs hp with ⟨-, ⟨ws, body, hlook, hbty⟩ | ⟨g, hg, hgT⟩ | hfl⟩ | ha
     rotate_left 2
     · exact absurd hc (hfl.no_call _ _ _ _)
     · rw [ha.1] at hf; cases hf
@@ -2293,11 +2321,11 @@ theorem goodOn_callsV (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
     GoodOn (okCallV G O P D S) eqs M := by
   intro e he ws hws
   obtain ⟨s, hs, hfor⟩ := hE e he
-  obtain ⟨hp, body, hbody, hbty, hpe, hterm⟩ := hfor
+  obtain ⟨hp, wsb, body, hbody, hbty, hpe, hterm⟩ := hfor
   rw [hterm, eval_eq_term]
   refine ⟨eval_eq_bool _ _, fun hok => ?_⟩
   rw [hpe] at hws ⊢
-  obtain ⟨vs, hvs, rfl, n, v, hc⟩ := hok s hs ⟨hp, body, hbody, hbty, hpe, hterm⟩
+  obtain ⟨vs, hvs, rfl, n, v, hc⟩ := hok s hs ⟨hp, wsb, body, hbody, hbty, hpe, hterm⟩
   obtain ⟨hwf', hcallsT, hVgen⟩ := bound_model (G := G) (O := O) (P := P) hS hs hw hvs
   have hnd : ((ptys D s.params).map Prod.fst).Nodup := by
     have : (ptys D s.params).map Prod.fst = (s.params.map Prod.fst).map nm := by
@@ -2323,7 +2351,7 @@ theorem goodOn_calls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : P
   have hg := goodOn_callsV hO hty hS hP hE hw hcalls0 e he ws hws
   refine ⟨hg.1, fun hok => hg.2 fun s hs hfor => ?_⟩
   have hfor' := hfor
-  obtain ⟨_, _, _, _, hpe, _⟩ := hfor'
+  obtain ⟨_, _, _, _, _, hpe, _⟩ := hfor'
   rw [hpe] at hws
   obtain ⟨vs, hvs, rfl⟩ := typed_inv hS.data hdis.data (hS.params s hs) (hdis.params s hs) hws
   exact ⟨vs, hvs, rfl, hok s hs hfor vs hvs rfl⟩

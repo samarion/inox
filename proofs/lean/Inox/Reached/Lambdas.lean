@@ -318,7 +318,7 @@ def callClause (D : List Data) (eqs : List Equation) (t : SmtTerm) : Option SmtT
       let ts := smtArgs t
       let σ := (ps.map Prod.fst).zip ts
       if ps.length = ts.length ∧ (ps.zip ts).all (fun q => argOk q.1.2 q.2) ∧
-          tyIs (pTy ps c) .BooleanType ∧ (pTy ps a).isSome then
+          tyIs (pTy ps c) .BooleanType ∧ (pTy ps a).isSome ∧ e.refs = [] then
         some (.imp (trF σ c)
           (.eq (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty) ts) (trF σ a)))
       else none
@@ -349,7 +349,7 @@ def failClause (D : List Data) (eqs : List Equation) (w : Wit) (lv : Id × Ty) (
             simpleEqs (ps.map Prod.snd) (w.1.params.map Prod.snd) ∧
             simpleEqs (w.1.params.map Prod.snd) (lv.2 :: w.2.2.2.1.map Prod.snd) ∧
             qs.length = args.length ∧ (qs.zip args).all (fun q => tyIs (pTy ps q.2) q.1.2) ∧
-            tyIs (pTy qs c) .BooleanType ∧ (pTy qs a).isSome then
+            tyIs (pTy qs c) .BooleanType ∧ (pTy qs a).isSome ∧ ef.refs = [] then
           some (.eq (spine (.UConst (nm w.1.name) (w.1.toDef D).ty) us)
             (.not (trF ((qs.map Prod.fst).zip (args.map (trF σ))) c)))
         else none
@@ -435,8 +435,8 @@ def closFailClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (I
       fun t => S.any fun sF =>
         sF.fail && decide (smtHead t = .UConst (nm sF.name) (sF.toDef D).ty)).eraseDups.flatMap
     fun t => ((lamCtxs Γ Lc).filterMap fun q => closFailClause D S
-      (failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1))
-      (lamAppOf D S (failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1)) Γ Lc) Γ q.2 q.1
+      (failK D S (failBodies r) ((funEqs r).length + 1))
+      (lamAppOf D S (failK D S (failBodies r) ((funEqs r).length + 1)) Γ Lc) Γ q.2 q.1
         t).flatMap (guardedAt t)
 
 /-- The failure term `t` is false as it is written: a disjunction of `false`. -/
@@ -478,8 +478,8 @@ def closValClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id
       fun t => Lc.any fun e =>
         decide (smtHead t = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)).eraseDups.flatMap
     fun t => ((lamCtxs Γ Lc).filterMap fun q => closValClause D S
-      (failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1))
-      (lamAppOf D S (failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1)) Γ Lc) Γ q.2 q.1
+      (failK D S (failBodies r) ((funEqs r).length + 1))
+      (lamAppOf D S (failK D S (failBodies r) ((funEqs r).length + 1)) Γ Lc) Γ q.2 q.1
         t).flatMap (guardedAt t)
 
 /-- The term and the type of an atom of the body of a lambda with the parameters `ps`: a literal of
@@ -614,8 +614,8 @@ def closHoldClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (I
       let K := (pathsOf r).under g
       ts.flatMap fun t => (lamCtxs Γ Lc).filterMap fun q =>
         closHoldClause D S
-          (failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1))
-          (lamAppOf D S (failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1)) Γ Lc) q.2
+          (failK D S (failBodies r) ((funEqs r).length + 1))
+          (lamAppOf D S (failK D S (failBodies r) ((funEqs r).length + 1)) Γ Lc) q.2
           (reachedBy (pathsOf r).eqs (pathsOf r).base (pathsOf r).alls (guardedCalls r) K) K g q.1 t
     let U := under (.Boolean true)
     U ++ (factGuards r).flatMap fun g => (under g).filter fun c => match c with
@@ -630,7 +630,7 @@ def closHoldClausesOnce (r : TermSteps) (D : List Data) (S : List Sig) (Γ : Lis
   else
     let p := pathsOf r
     let J := guardedCalls r
-    let fk := failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1)
+    let fk := failK D S (failBodies r) ((funEqs r).length + 1)
     let ts := ((p.defs.map Prod.snd ++ (r.facts.map __eo_to_smt).flatMap appTerms ++
         (r.base.map __eo_to_smt).flatMap appTerms).filter
       fun t => Lc.any fun e =>

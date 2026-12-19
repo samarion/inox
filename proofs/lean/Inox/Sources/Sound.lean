@@ -142,7 +142,7 @@ theorem eqInstOk_of_inv (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     refine hgood.2 ?_
     intro s hs hfor
     obtain ⟨s', hs', us, vs, hl, hus, hvs, n, v, hcall⟩ := hcalled
-    obtain ⟨-, body, hbody, _, _, hterm⟩ := hfor
+    obtain ⟨-, _, body, hbody, _, _, hterm⟩ := hfor
     rw [hl] at hhead ⊢
     simp only [lhsOf, hterm, smtHead_spine, smtHead, smtArgs_spine, smtArgs,
       List.nil_append] at hhead ⊢
