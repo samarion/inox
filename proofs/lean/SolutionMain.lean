@@ -455,6 +455,24 @@ def appliesTyped (certificate : Logos.Sexp) (d : Read) : Option (Nat × String) 
         else s!"trusting {m} of {r.facts.length} facts [{kinds}]")
   | _, _ => none
 
+/-- The outer shape of an expression, for the diagnostics. -/
+def exprHead : Inox.Semantics.Expr → String
+  | .Let y _ b => s!"let {y} = _ in {exprHead b}"
+  | .Assume _ b => s!"assume(_, {exprHead b})"
+  | .PropAssume _ b => s!"passume(_, {exprHead b})"
+  | .Variable y => y
+  | .FunctionInvocation f _ _ => s!"call {f}"
+  | .BooleanLiteral b => toString b
+  | .IfExpr _ a b => s!"if _ then {exprHead a} else {exprHead b}"
+  | .And _ => "and"
+  | .Or _ => "or"
+  | .Not _ => "not"
+  | .Equals _ _ => "equals"
+  | .Forall _ _ => "forall"
+  | .Lambda _ _ => "lambda"
+  | .Application _ _ => "app"
+  | _ => "?"
+
 /-- Whether `no_input_solution` applies to `certificate`, of which Logos reads the terms `r`, how
 many facts it trusts (`no_input_solution_tr`), and what to say of it. -/
 def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.Joined.InputRead)
@@ -928,6 +946,23 @@ def main (args : List String) : IO UInt32 := do
           if links then
             if let some (checked, r) := terms d then
               IO.println s!"  result checks: {checked.resultChecks.map fun (f, _, cs) => (f, cs.length)}, read for {(r.equations.filter (!·.refs.isEmpty)).length} equations"
+              if let .ok R := d.inputSets.get then
+                let L := Inox.Joined.Link.choose certificate checked R r
+                let te := Inox.Certify.teOf R r L
+                let left := r.facts.filter fun t => !Inox.Certify.tagI r te t
+                IO.println (s!"  free result checks: {te.frees.map fun (s, ws) => (s.name, ws.length)}, " ++
+                  s!"linkCheck {Inox.Joined.linkCheck R r L}, tag checks leave {left.length}")
+                for (s, b) in (freeSigs r).zip (Inox.Joined.freeBodies R r L) do
+                  IO.println (s!"  free body {s.name}: app {s.app} fail {s.fail} answers {L.answers s.name} " ++
+                    s!"checks {(Inox.Rules.splitRefs b).1.length}: {exprHead b}")
+                  IO.println s!"    renamed: {(Inox.Joined.freeBodyRen R L s).map exprHead}"
+                  match L.φ.find? (·.2 == s.name) with
+                  | some (f, _) => match Inox.Semantics.lookup_fun R.funs f with
+                    | .Ok (.FunDef _ _ _ b0) => IO.println s!"    input {f}: {exprHead b0}"
+                    | _ => pure ()
+                  | none => IO.println "    no input function"
+                let L' := Inox.Joined.Link.of R r
+                IO.println s!"  Link.of: linkCheck {Inox.Joined.linkCheck R r L'}, frees {(Inox.Certify.freeChecks R r L').length}"
           if !holds || (links && k > 0) then
             if let (.ok R, some (checked, r)) := (d.inputSets.get, terms d) then
               for line in census certificate checked R r do IO.println s!"  census: {line}"
