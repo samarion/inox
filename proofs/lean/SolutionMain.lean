@@ -921,7 +921,7 @@ def main (args : List String) : IO UInt32 := do
             then (acc, c)
             else
               let (oj, c) := Inox.Rules.CompleteMemo.openJunctionWithBC r [] ojI c t
-              if oj.1 || Inox.Rules.equalityIP rk eqIds t || Inox.Certify.tagI r t then (acc, c) else ((t, k) :: acc, c))
+              if oj.1 || Inox.Rules.equalityIP rk eqIds t || Inox.Certify.tagI r { plain := true } t then (acc, c) else ((t, k) :: acc, c))
             ([], Inox.Rules.CompleteMemo.Cache.empty r ([] ++ Inox.Rules.baseCtx r))
           let leftIT := leftITr.reverse
           let kindsIT := (leftIT.map (·.2.1)).eraseDups
