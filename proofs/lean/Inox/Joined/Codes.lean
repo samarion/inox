@@ -28,8 +28,8 @@ the same values at all arguments. -/
 def CodesBeh (O : Oracle) (P : Program) (cd : Value → Int) : Prop :=
   ∀ {u w : Value}, cd u = cd w → u = w ∨ (∃ As, (∀ T ∈ As, intOrBool T = true) ∧
     ptypes O u = some As ∧ ptypes O w = some As ∧ ∀ xs, O.have_types P noEnv xs As = true →
-      ∀ r, (∃ n, apply O P n u xs = .Ok r) ↔ (∃ n, apply O P n w xs = .Ok r)) ∨
-    ∀ xs r, (∃ n, apply O P n u xs = .Ok r) ↔ (∃ n, apply O P n w xs = .Ok r)
+      ∀ r, (∃ n, apply O P true n u xs = .Ok r) ↔ (∃ n, apply O P true n w xs = .Ok r)) ∨
+    ∀ xs r, (∃ n, apply O P true n u xs = .Ok r) ↔ (∃ n, apply O P true n w xs = .Ok r)
 
 /-- The coding of each function value by a code of its own, as `vcode` gives it. -/
 theorem codesBeh_vcode (O : Oracle) (P : Program) : CodesBeh O P vcode :=
@@ -105,30 +105,59 @@ theorem asame_agrees (hO : O.Sound) {As : List Ty} {f : Value} (hf : ABase O P A
       subst hT
       exact agrees_alike hO hf.2.2 ha.2.1 h2 hag) h
 
+/-- The closures of the class of `v` (`Same`) have parameters of the same types `As` of integers
+and Booleans and the same values at the arguments of these types: the semantics can't tell them
+apart by applying them. -/
+def SafeClass (O : Oracle) (P : Program) (v : Value) : Prop :=
+  ∃ As, (∀ T ∈ As, intOrBool T = true) ∧ ptypes O v = some As ∧ ∀ w, Same v w →
+    ptypes O w = some As ∧ ∀ xs, O.have_types P noEnv xs As = true →
+      ∀ r, (∃ n, apply O P true n v xs = .Ok r) ↔ (∃ n, apply O P true n w xs = .Ok r)
+
+/-- The values of the class of a value of `SafeClass` are of `SafeClass`. -/
+theorem SafeClass.same {v w : Value} (h : SafeClass O P v) (hs : Same v w) : SafeClass O P w := by
+  obtain ⟨As, hA, -, hc⟩ := h
+  refine ⟨As, hA, (hc w hs).1, fun u hu => ⟨(hc u (hs.trans hu)).1, fun xs hxs r => ?_⟩⟩
+  exact ((hc w hs).2 xs hxs r).symm.trans ((hc u (hs.trans hu)).2 xs hxs r)
+
 open Classical in
 /-- The codes of the function values of the link of a program: where the program compares
-functions by their values, the odd integer of the class of a closure of `ABase`, and otherwise
-the even integer of the value (`vcode`). -/
+functions by their values, the odd integer of the class of a closure of `ABase`; otherwise the
+integer of the class of the value (`classCode`), twice an odd one, where the values of the class
+apply alike (`SafeClass`), and four times the integer of the value (`vcode`) otherwise. -/
 noncomputable def linkCode (O : Oracle) (P : Program) (v : Value) : Int :=
   if IsExt P ∧ ∃ As, ABase O P As v then 2 * Inox.Countable.valueCode (arep O P v) + 1
-  else vcode v
+  else if SafeClass O P v then 2 * (2 * classCode v + 1)
+  else 2 * vcode v
 
 theorem codesBeh_linkCode (hO : O.Sound) : CodesBeh O P (linkCode O P) := by
   intro u w h
   unfold linkCode at h
-  split at h <;> split at h
-  · next hu hw =>
-    obtain ⟨-, As, hA⟩ := hu
-    obtain ⟨-, Bs, hB⟩ := hw
-    have hr : arep O P u = arep O P w := Inox.Countable.valueCode_inj (by omega)
-    have hs : ASame O P u w :=
-      .trans (arep_same hO hA) (.symm (hr ▸ arep_same hO hB))
-    refine .inr (.inl ⟨As, hA.1, hA.2.1, (asame_ptypes hs) ▸ hA.2.1, fun xs hxs r => ?_⟩)
-    have hag : AgreesAt O P As u u := ⟨hA.2.1, fun _ _ _ => Iff.rfl⟩
-    exact ((asame_agrees hO hA hs).1 hag).2 xs hxs r
-  · simp only [vcode] at h; omega
-  · simp only [vcode] at h; omega
-  · exact .inl (vcode_inj h)
+  by_cases hu1 : IsExt P ∧ ∃ As, ABase O P As u
+  · by_cases hw1 : IsExt P ∧ ∃ As, ABase O P As w
+    · rw [if_pos hu1, if_pos hw1] at h
+      obtain ⟨-, As, hA⟩ := hu1
+      obtain ⟨-, Bs, hB⟩ := hw1
+      have hr : arep O P u = arep O P w := Inox.Countable.valueCode_inj (by omega)
+      have hs : ASame O P u w :=
+        .trans (arep_same hO hA) (.symm (hr ▸ arep_same hO hB))
+      refine .inr (.inl ⟨As, hA.1, hA.2.1, (asame_ptypes hs) ▸ hA.2.1, fun xs hxs r => ?_⟩)
+      have hag : AgreesAt O P As u u := ⟨hA.2.1, fun _ _ _ => Iff.rfl⟩
+      exact ((asame_agrees hO hA hs).1 hag).2 xs hxs r
+    · rw [if_pos hu1, if_neg hw1] at h
+      split at h <;> ((try simp only [vcode] at h); omega)
+  · rw [if_neg hu1] at h
+    by_cases hw1 : IsExt P ∧ ∃ As, ABase O P As w
+    · rw [if_pos hw1] at h
+      split at h <;> ((try simp only [vcode] at h); omega)
+    · rw [if_neg hw1] at h
+      by_cases hu2 : SafeClass O P u <;> by_cases hw2 : SafeClass O P w
+      · rw [if_pos hu2, if_pos hw2] at h
+        have hs : Same u w := classCode_eq_iff.1 (by omega)
+        obtain ⟨As, hA, hpu, hc⟩ := hu2
+        exact .inr (.inl ⟨As, hA, hpu, (hc w hs).1, fun xs hxs r => (hc w hs).2 xs hxs r⟩)
+      · rw [if_pos hu2, if_neg hw2] at h; simp only [vcode] at h; omega
+      · rw [if_neg hu2, if_pos hw2] at h; simp only [vcode] at h; omega
+      · rw [if_neg hu2, if_neg hw2] at h; exact .inl (vcode_inj (by omega))
 
 /-- An application of a function value with the code of `v` has its result as an application of
 `v`, at arguments of the types of the parameters of `v`. -/
@@ -136,7 +165,7 @@ theorem app_of_code {cd : Value → Int} (hD : CodesBeh O P cd) {v w : Value}
     (hw : (fun u => cd u = cd v) w) {xs : List Value}
     (hxs : ∀ As, (∀ T ∈ As, intOrBool T = true) → ptypes O v = some As →
       O.have_types P noEnv xs As = true) {n : Int} {r : Value}
-    (ha : apply O P n w xs = .Ok r) : ∃ n', apply O P n' v xs = .Ok r := by
+    (ha : apply O P true n w xs = .Ok r) : ∃ n', apply O P true n' v xs = .Ok r := by
   rcases hD hw with rfl | ⟨As, hA, -, hv, hb⟩ | hb
   · exact ⟨n, ha⟩
   · exact (hb xs (hxs As hA hv) r).mp ⟨n, ha⟩
@@ -148,13 +177,59 @@ theorem det_codes {cd : Value → Int} (hO : O.Sound) (hD : CodesBeh O P cd) {j 
     {B : Value → Prop} {w : Value} (hj : codes cd j = some B) (hbj : B w) {xs : List Value}
     (hxs : ∀ As, (∀ T ∈ As, intOrBool T = true) → ptypes O w = some As →
       O.have_types P noEnv xs As = true)
-    {n : Int} {r : Value} (ha : apply O P n w xs = .Ok r) :
-    ∀ w0 n0 r0, B w0 → apply O P n0 w0 xs = .Ok r0 → r0 = r := by
+    {n : Int} {r : Value} (ha : apply O P true n w xs = .Ok r) :
+    ∀ w0 n0 r0, B w0 → apply O P true n0 w0 xs = .Ok r0 → r0 = r := by
   intro w0 n0 r0 h h0
   unfold codes at hj
   split at hj
   · cases hj
-    have hm : ∃ m, apply O P m w xs = .Ok r0 := by
+    have hm : ∃ m, apply O P true m w xs = .Ok r0 := by
+      rcases hD (h.trans hbj.symm) with rfl | ⟨As, hA, -, hw, hb⟩ | hb
+      · exact ⟨n0, h0⟩
+      · exact (hb xs (hxs As hA hw) r0).mp ⟨n0, h0⟩
+      · exact (hb xs r0).mp ⟨n0, h0⟩
+    obtain ⟨m, hm⟩ := hm
+    exact apply_ok_unique hO hm ha
+  · cases hj
+
+/-- `CodesBeh` of codes at types: function values of the same code, at any types, are the same,
+behave the same at arguments of the types of their parameters, or behave the same. -/
+def CodesBehT (O : Oracle) (P : Program) (cd : Ty → Value → Int) : Prop :=
+  ∀ {T T' : Ty} {u w : Value}, cd T u = cd T' w → u = w ∨ (∃ As, (∀ T ∈ As, intOrBool T = true) ∧
+    ptypes O u = some As ∧ ptypes O w = some As ∧ ∀ xs, O.have_types P noEnv xs As = true →
+      ∀ r, (∃ n, apply O P true n u xs = .Ok r) ↔ (∃ n, apply O P true n w xs = .Ok r)) ∨
+    ∀ xs r, (∃ n, apply O P true n u xs = .Ok r) ↔ (∃ n, apply O P true n w xs = .Ok r)
+
+/-- Codes that don't depend on the type keep `CodesBeh`. -/
+theorem codesBehT_const {cd : Value → Int} (hD : CodesBeh O P cd) :
+    CodesBehT O P (fun _ => cd) := fun h => hD h
+
+/-- `app_of_code` of codes at types. -/
+theorem app_of_codeT {cd : Ty → Value → Int} (hD : CodesBehT O P cd) {T : Ty} {v w : Value}
+    (hw : ∃ T', cd T' w = cd T v) {xs : List Value}
+    (hxs : ∀ As, (∀ T ∈ As, intOrBool T = true) → ptypes O v = some As →
+      O.have_types P noEnv xs As = true) {n : Int} {r : Value}
+    (ha : apply O P true n w xs = .Ok r) : ∃ n', apply O P true n' v xs = .Ok r := by
+  obtain ⟨T', hw⟩ := hw
+  rcases hD hw with rfl | ⟨As, hA, -, hv, hb⟩ | hb
+  · exact ⟨n, ha⟩
+  · exact (hb xs (hxs As hA hv) r).mp ⟨n, ha⟩
+  · exact (hb xs r).mp ⟨n, ha⟩
+
+/-- `det_codes` of codes at types. -/
+theorem det_codesT {cd : Ty → Value → Int} (hO : O.Sound) (hD : CodesBehT O P cd) {j : Int}
+    {B : Value → Prop} {w : Value} (hj : codesT cd j = some B) (hbj : B w) {xs : List Value}
+    (hxs : ∀ As, (∀ T ∈ As, intOrBool T = true) → ptypes O w = some As →
+      O.have_types P noEnv xs As = true)
+    {n : Int} {r : Value} (ha : apply O P true n w xs = .Ok r) :
+    ∀ w0 n0 r0, B w0 → apply O P true n0 w0 xs = .Ok r0 → r0 = r := by
+  intro w0 n0 r0 h h0
+  unfold codesT at hj
+  split at hj
+  · cases hj
+    obtain ⟨T0, h⟩ := h
+    obtain ⟨T1, hbj⟩ := hbj
+    have hm : ∃ m, apply O P true m w xs = .Ok r0 := by
       rcases hD (h.trans hbj.symm) with rfl | ⟨As, hA, -, hw, hb⟩ | hb
       · exact ⟨n0, h0⟩
       · exact (hb xs (hxs As hA hw) r0).mp ⟨n0, h0⟩
@@ -172,7 +247,7 @@ theorem has_type_erase_ib (hO : O.Sound) {env : Env} {cs : List Constructor}
   | _, _, .bool _, _ => by simp only [erase]; (rw [hO.has_type] <;> try (first | twf | rfl))
   | _, _, .refine h, hT => by simp only [erase] at hT ⊢; exact has_type_erase_ib hO h hT
   | _, _, .real _, hT | _, _, .bv _, hT | _, _, .char _, hT | _, _, .unit, hT
-  | _, _, .tparam _ _, hT | _, _, .fn, hT | _, _, .set _, hT | _, _, .map _ _ _, hT
+  | _, _, .tparam _ _, hT | _, _, .fn, hT | _, _, .set _ _ _, hT | _, _, .map _ _ _ _ _ _, hT
   | _, _, .adt .., hT | _, _, .tuple _, hT => by simp [erase, intOrBool] at hT
 
 theorem have_types_erase_ib (hO : O.Sound) (hTW : O.TypingWF P) {env : Env} {cs : List Constructor}
