@@ -113,7 +113,7 @@ theorem lamCode_tc_congr (hO : O.Sound) (hX : IsExt P) {GT : List (Id × List Ty
       IBV U a ∧ Inox.Bridge.Has O P (.ClosureV ps b (.Env [] vs')) xs a := by
     intro vs vs' h xs hxs a ⟨n, ha⟩
     have hib : List.Forall₂ IBV (param_types ps) xs :=
-      flip_ib hpi (args_ib (Ts := param_types ps) hO hpi rfl hxs)
+      flip_ib hpi (args_ib (Ts := param_types ps) hO (ibE_of_ib hpi) rfl hxs)
     obtain ⟨N, a', hTR, hN⟩ := tr_apply (fun _ => tr_congr hO (n - 1)) (hcl vs vs' h)
       (trl_of_ibv hib) a ha
     obtain ⟨rfl, hba⟩ := tr_scalar hTR (by cases U <;> simp_all [intOrBool])

@@ -132,6 +132,10 @@ theorem ib_erase_all' : ∀ l : List Ty, (∀ T ∈ l, intOrBool (erase T) = tru
     · exact h U List.mem_cons_self
     · exact ib_erase_all' l (fun V hV => h V (List.mem_cons_of_mem _ hV)) T hT
 
+theorem ibE_of_ib {l : List Ty} (h : ∀ T ∈ l, intOrBool T = true) :
+    ∀ T ∈ l, intOrBool (erase T) = true := fun T hT => by
+  have := h T hT; revert this; cases T <;> simp [intOrBool, erase]
+
 /-- A closure of a lambda of `ibTy` whose parameters are integers and Booleans, possibly refined, where the
 variables that it captures have values of their types (`IBEnv`, `IBFEnv`), is of `SafeClass`. -/
 theorem safeClass_lam (hO : O.Sound) (hR : O.Respects) {Γ : List (Id × Ty)} {Ts : List Ty}

@@ -21,14 +21,14 @@ variable {O : Oracle} {P : Program}
 parameters are of the type of its body. -/
 theorem lam_ib_result (hO : O.Sound) {Γ : List (Id × Ty)} {Ts : List Ty} {U : Ty}
     {ps : List Param} {b : Expr} {vs : List Binding}
-    (hpi : ∀ T ∈ param_types ps, intOrBool T = true)
+    (hpi : ∀ T ∈ param_types ps, intOrBool (erase T) = true)
     (hpe : erase_all (param_types ps) = erase_all Ts)
     (hU : ibTy (ibCtx (param_ids ps) Ts ++ Γ) b = some (baseTy U))
     (hE : IBEnv Γ vs) (hF : IBFEnv O O.answer P Γ vs) (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T))
     {xs : List Value} (hxs : O.have_types P noEnv xs (erase_all (param_types ps)) = true)
     {n : Int} {r : Value} (hr : apply O P true n (.ClosureV ps b (.Env [] vs)) xs = .Ok r) :
     IBV (baseTy U) r := by
-  have hA := ib_erase_all _ hpi
+  have hA := ib_erase_all' _ hpi
   have hib := ibv_of_have_types hO noEnv hA hxs
   rw [hpe] at hA hib
   rw [apply] at hr
@@ -45,11 +45,11 @@ theorem lam_ib_result (hO : O.Sound) {Γ : List (Id × Ty)} {Ts : List Ty} {U : 
 /-- Integer and Boolean arguments of the erased types of the parameters of a closure of integer
 and Boolean parameters are of the types `Ts` without refinements. -/
 theorem args_ib (hO : O.Sound) {ps : List Param} {Ts : List Ty}
-    (hpi : ∀ T ∈ param_types ps, intOrBool T = true)
+    (hpi : ∀ T ∈ param_types ps, intOrBool (erase T) = true)
     (hpe : erase_all (param_types ps) = erase_all Ts) {xs : List Value}
     (hxs : O.have_types P noEnv xs (erase_all (param_types ps)) = true) :
     List.Forall₂ (fun x T => IBV (baseTy T) x) xs Ts := by
-  have hA := ib_erase_all _ hpi
+  have hA := ib_erase_all' _ hpi
   have hib := ibv_of_have_types hO noEnv hA hxs
   rw [hpe] at hA hib
   exact ibv_baseTy hA hib

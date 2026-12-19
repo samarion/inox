@@ -5363,7 +5363,7 @@ private theorem intended_lc_graph {O : Inox.Semantics.Oracle} {qOk : Inox.Semant
     exact hfnT.1.1.2
   have hc := lcCheck_spec (hlc _ (Inox.Lowered.mem_of_lookup hlk))
   obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, hLa, hnd, hpi, hsc, -⟩ := hc
-  have hPi : (Inox.Semantics.param_types ps).all ibParam = true := ibParams_of_ib (List.all_eq_true.mpr hpi)
+  have hPi : (Inox.Semantics.param_types ps).all ibParam = true := lamParamsOk_ib hpi
   have hS_lamC : (L.sig R).lamsC c' = some (ps, b, h) := by simpa [Link.sig] using hlk
   have hItem : ∀ p ∈ as, ∃ w,
       ((L.ψ.lookup p.1 = none →

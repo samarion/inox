@@ -3609,19 +3609,36 @@ def Link.appRefsT (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
 def Link.appRefs (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
   L.appRefsC R r ++ L.appRefsT R r
 
+/-- The parameters of a lambda that the link reads: integers and Booleans, possibly refined by
+predicates of the refined value only, and unrefined in programs that compare functions. -/
+def lamParamsOk (R : InputRead) (ps : List Param) : Bool :=
+  (param_types ps).all ibParam && (!R.extEq || (param_types ps).all intOrBool)
+
+theorem lamParamsOk_ib {R : InputRead} {ps : List Param} (h : lamParamsOk R ps = true) :
+    (param_types ps).all ibParam = true := by
+  simp only [lamParamsOk, Bool.and_eq_true] at h; exact h.1
+
+theorem lamParamsOk_erase {R : InputRead} {ps : List Param} (h : lamParamsOk R ps = true) :
+    ∀ T ∈ param_types ps, intOrBool (erase T) = true := fun T hT =>
+  intOrBool_erase_ibParam (List.all_eq_true.mp (lamParamsOk_ib h) T hT)
+
+theorem lamParamsOk_ext {R : InputRead} {ps : List Param} (h : lamParamsOk R ps = true)
+    (hx : R.extEq = true) : (param_types ps).all intOrBool = true := by
+  simp only [lamParamsOk, Bool.and_eq_true, hx, Bool.not_true, Bool.false_or] at h; exact h.2
+
 /-- The body of a lambda checks, as `semantics.md` checks the bodies of closures (`type-of`,
 without instances of functions), at the result type without refinements, where its parameters
-have their types and the variables that it captures the types of `Γ`, erased: then its closures are
+have their types erased and the variables that it captures the types of `Γ`, erased: then its closures are
 admissible (`admissible_int_lam`). -/
 def lamTyped (R : InputRead) (Γ : List (Id × Ty)) (ps : List Param) (b : Expr) (U : Ty) : Bool :=
-  match tcE R.ctors R.sorts [] [] (ctxL (append_params (zip_params (param_ids ps) (param_types ps))
+  match tcE R.ctors R.sorts [] [] (ctxL (append_params (zip_params (param_ids ps) (erase_all (param_types ps)))
       (Γ.map fun p => .Param p.1 (erase p.2)))) b with
   | some T => ebeq T (erase U)
   | none => false
 
 theorem lamTyped_eq {R : InputRead} {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {U : Ty}
     (h : lamTyped R Γ ps b U = true) :
-    type_of R.program [] [] (append_params (zip_params (param_ids ps) (param_types ps))
+    type_of R.program [] [] (append_params (zip_params (param_ids ps) (erase_all (param_types ps)))
       (Γ.map fun p => .Param p.1 (erase p.2))) b = some (erase U) := by
   unfold lamTyped at h
   rw [InputRead.program, type_of_eq _ _ _ _ _ _ [] _ b (Nat.lt_succ_self _)]
@@ -3633,7 +3650,7 @@ theorem lamTyped_eq {R : InputRead} {Γ : List (Id × Ty)} {ps : List Param} {b 
 
 /-- The closures of a lambda of `lamTyped` that reads only its parameters are admissible. -/
 theorem lamTyped_closed {O : Oracle} (hO : O.Sound) {R : InputRead} {ps : List Param} {b : Expr}
-    {Ts : List Ty} {U : Ty} {vs : List Binding} (hpi : (param_types ps).all intOrBool = true)
+    {Ts : List Ty} {U : Ty} {vs : List Binding} (hpi : (param_types ps).all ibParam = true)
     (hsc : Inox.Scoped.inScope (param_ids ps) b = true)
     (hpe : erase_all (param_types ps) = erase_all Ts) (htyp : lamTyped R [] ps b U = true) :
     admissible O R.program (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true :=
@@ -3644,7 +3661,7 @@ theorem lamTyped_closed {O : Oracle} (hO : O.Sound) {R : InputRead} {ps : List P
 admissible. -/
 theorem lamTyped_ints {O : Oracle} (hO : O.Sound) {R : InputRead} {ps : List Param} {b : Expr}
     {Ts : List Ty} {U : Ty} {vs : List Binding} {as : List (Id × Id)}
-    (hpi : (param_types ps).all intOrBool = true)
+    (hpi : (param_types ps).all ibParam = true)
     (hsc : Inox.Scoped.inScope (param_ids ps ++ as.map Prod.fst) b = true)
     (hpe : erase_all (param_types ps) = erase_all Ts)
     (hb : ∀ x, x ∈ as.map Prod.fst → x ∉ param_ids ps → occurs_free x b = true →
@@ -3660,7 +3677,7 @@ whose parameters are those of the lambda and whose result is the type of its bod
 Boolean operations (`ibTy`). -/
 def lamCheck (R : InputRead) (L : Link) : Id × List Param × Expr × Id → Bool
   | (c, ps, b, h) =>
-    (param_types ps).all intOrBool &&
+    lamParamsOk R ps &&
     R.funs.all (fun fd => match fd with | .FunDef _ tps _ _ _ _ => tps.isEmpty) &&
     (match L.la.lookup c with
       | none => (capsOf ps b).isEmpty && Inox.Scoped.inScope (param_ids ps) b
@@ -3933,7 +3950,7 @@ def lcCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × List Param × Exp
     (freeSigs r).all (·.name != c) && (L.lm.lookup c).isNone && L.fps.all (·.1 != c) &&
     as.all (laCheck R r L) &&
     decide (as.map Prod.fst).Nodup &&
-    (param_types ps).all intOrBool &&
+    lamParamsOk R ps &&
     R.funs.all (fun fd => match fd with | .FunDef _ tps _ _ _ _ => tps.isEmpty) &&
     Inox.Scoped.inScope (param_ids ps ++ as.map Prod.fst) b &&
     ((L.la.lookup c).isSome || (capsOf ps b).isEmpty) &&
@@ -3944,7 +3961,7 @@ def lcCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × List Param × Exp
       (!R.extEq || Ts.all intOrBool && intOrBool U) &&
       (as.all (fun p => (L.ψ.lookup p.1).isNone) ||
         fcOk (ibCtx (param_ids ps) Ts ++ L.laCtx R as) b ||
-        tcOkB R.funs R.ctors R.sorts (L.laCtx R as) ps b) &&
+        (param_types ps).all intOrBool && tcOkB R.funs R.ctors R.sorts (L.laCtx R as) ps b) &&
       match ibTy (ibCtx (param_ids ps) Ts ++ L.laCtx R as) b with
       | some T => tyEq 100 T (baseTy U) && lamTyped R (L.laCtx R as) ps b U
       | none => false
@@ -3959,7 +3976,7 @@ theorem lcCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
     L.lm.lookup c = none ∧ (∀ q ∈ L.fps, q.1 ≠ c) ∧
     (∀ p ∈ (L.la.lookup c).getD [], LaOk R r L p) ∧
     (((L.la.lookup c).getD []).map Prod.fst).Nodup ∧
-    (∀ x ∈ param_types ps, intOrBool x = true) ∧
+    lamParamsOk R ps = true ∧
     Inox.Scoped.inScope (param_ids ps ++ ((L.la.lookup c).getD []).map Prod.fst) b = true ∧
     (L.la.lookup c = none → capsOf ps b = []) ∧
     L.fnT.lookup h = none ∧ ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧
@@ -3969,7 +3986,8 @@ theorem lcCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
         b = some (baseTy U) ∧
       (((∀ p ∈ (L.la.lookup c).getD [], L.ψ.lookup p.1 = none) ∨
         fcOk (ibCtx (param_ids ps) Ts ++ L.laCtx R ((L.la.lookup c).getD [])) b = true) ∨
-        tcOkB R.funs R.ctors R.sorts (L.laCtx R ((L.la.lookup c).getD [])) ps b = true) ∧
+        (∀ x ∈ param_types ps, intOrBool x = true) ∧
+          tcOkB R.funs R.ctors R.sorts (L.laCtx R ((L.la.lookup c).getD [])) ps b = true) ∧
       lamTyped R (L.laCtx R ((L.la.lookup c).getD [])) ps b U = true := by
   simp only [lcCheck, Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq,
     Option.isNone_iff_eq_none, decide_eq_true_eq] at hc
@@ -3992,7 +4010,7 @@ theorem lcCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
         obtain ⟨hib, htyp⟩ := hib
         cases tyEq_eq _ _ _ hib
         refine ⟨Ts, U, hT, hpe, hexc, hT0, ?_, htyp⟩
-        simp only [Bool.or_eq_true, List.all_eq_true, Option.isNone_iff_eq_none] at hS
+        simp only [Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true, Option.isNone_iff_eq_none] at hS
         exact hS
       · cases hib
     · cases hty
@@ -4001,7 +4019,7 @@ theorem lcCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
 environments of `IBEnv` and `IBFEnv`, are of `IbFun`. -/
 theorem ibFun_lam {O : Oracle} (hO : O.Sound) {P : Program} {Γ : List (Id × Ty)} {Ts : List Ty}
     {U : Ty} {ps : List Param} {b : Expr} {vs : List Binding}
-    (hpi : ∀ T ∈ param_types ps, intOrBool T = true)
+    (hpi : ∀ T ∈ param_types ps, intOrBool (erase T) = true)
     (hpe : erase_all (param_types ps) = erase_all Ts)
     (hU : ibTy (ibCtx (param_ids ps) Ts ++ Γ) b = some (baseTy U))
     (hE : IBEnv Γ vs) (hF : IBFEnv O O.answer P Γ vs) (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T)) :
@@ -4039,24 +4057,23 @@ theorem tr_self_of_admissible {O : Oracle} {P : Program} {t : Ty} {v : Value}
 /-- The closures of a lambda of `lamCheck` have the code of its closure in the empty environment. -/
 theorem lamClosed_code {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link} {h : Id}
     {ps : List Param} {b : Expr} {Ts : List Ty} {U : Ty}
-    (hpi : (param_types ps).all intOrBool = true) (hcaps : capsOf ps b = [])
+    (hpi : ∀ T ∈ param_types ps, intOrBool (erase T) = true) (hcaps : capsOf ps b = [])
     (hsc : Inox.Scoped.inScope (param_ids ps) b = true)
     (hpe : erase_all (param_types ps) = erase_all Ts)
     (hT0 : ibTy (ibCtx (param_ids ps) Ts) b = some (baseTy U))
     (hT : L.appTy R h = some (.FunctionType Ts U)) (vs : List Binding) :
     linkCd O R.program (L.dTy R h) (.ClosureV ps b (.Env [] [])) =
       linkCd O R.program (L.dTy R h) (.ClosureV ps b (.Env [] vs)) := by
-  have hpi' : ∀ T ∈ param_types ps, intOrBool T = true := List.all_eq_true.mp hpi
   have hT0' : ibTy (ibCtx (param_ids ps) Ts ++ []) b = some (baseTy U) := by
     rw [List.append_nil]; exact hT0
   have hf : ∀ vs, IbFun O R.program (erase_all (param_types ps)) (baseTy U)
       (.ClosureV ps b (.Env [] vs)) := fun vs =>
-    ibFun_lam hO hpi' hpe hT0' (fun x T hx => by simp [ibVarTy] at hx)
-      (ibfEnv_of _ fun x T hx => by simp [ibVarTy] at hx) (noFn_of_params_ib hpi' hpe)
+    ibFun_lam hO hpi hpe hT0' (fun x T hx => by simp [ibVarTy] at hx)
+      (ibfEnv_of _ fun x T hx => by simp [ibVarTy] at hx) (noFn_of_params hpi hpe)
   have hs' : Inox.Scoped.inScope (param_ids ps ++ []) b = true := by
     rw [List.append_nil]; exact hsc
   refine linkCd_ib hO (by simp only [Link.dTy, hT, Option.getD_some, erase, ← hpe,
-      erase_of_ibTy hT0]) (ib_erase_all _ hpi') (ibTy_ib hT0) (hf []) (hf vs) fun xs _ a => ?_
+      erase_of_ibTy hT0]) (ib_erase_all' _ hpi) (ibTy_ib hT0) (hf []) (hf vs) fun xs _ a => ?_
   exact ⟨fun ⟨n, h⟩ => ⟨n, (Inox.Scoped.apply_scoped hO hs' (fun x hx => by cases hx) xs a).1 h⟩,
     fun ⟨n, h⟩ => ⟨n, (Inox.Scoped.apply_scoped hO hs' (fun x hx => by cases hx) xs a).2 h⟩⟩
 
@@ -5636,9 +5653,6 @@ theorem occurs_params_ib {z : Id} : ∀ {ps : List Param}, (param_types ps).all 
 
 /-- The free variables of a lambda of parameters of integers and Booleans whose body is in scope
 of its parameters and `X` are among `X`. -/
-theorem ibParams_of_ib {Ts : List Ty} (h : Ts.all intOrBool = true) : Ts.all ibParam = true :=
-  List.all_eq_true.mpr fun T hT => ibParam_of_intOrBool (List.all_eq_true.mp h T hT)
-
 theorem free_lam_scoped {ps : List Param} {b : Expr} {X : List Id} {z : Id}
     (hpi : (param_types ps).all ibParam = true)
     (hsc : Inox.Scoped.inScope (param_ids ps ++ X) b = true)
@@ -5732,7 +5746,7 @@ erasure of its type in every environment without types. -/
 theorem funPlainE_lam {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     {Γ : List (Id × Ty)} {Ts : List Ty} {U : Ty} {ps : List Param} {b : Expr}
     {tys : List TypeBinding} {vs : List Binding}
-    (hpi : ∀ T ∈ param_types ps, intOrBool T = true)
+    (hpi : ∀ T ∈ param_types ps, intOrBool (erase T) = true)
     (hpe0 : erase_all (param_types ps) = erase_all Ts)
     (hpe : erase_all (O.resolve_all tys (param_types ps)) = erase_all Ts)
     (hU : ibTy (ibCtx (param_ids ps) Ts ++ Γ) b = some (baseTy U)) (hE : IBEnv Γ vs)
@@ -5748,7 +5762,7 @@ theorem funPlainE_lam {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
   have hTs' : ∀ T ∈ Ts, intOrBool (baseTy T) = true := fun T hT => by
     obtain ⟨P, hP, hPe⟩ := mem_erase_all_inv (hpe0 ▸ mem_erase_all hT)
     apply intOrBool_baseTy_of_erase
-    rw [← hPe, erase_ib (hpi P hP)]
+    rw [← hPe]
     exact hpi P hP
   exact ⟨h, fun E ht => has_type_of_funPlain hO hTW ht hTs' (ibTy_ib hU) h E,
     fun E => has_shape_of_funPlain hO hTW hTs' (ibTy_ib hU) h E⟩
@@ -12142,18 +12156,18 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             rw [Bool.and_eq_true] at hib
             obtain ⟨hib, htyp⟩ := hib
             cases tyEq_eq _ _ _ hib
-            refine ⟨.fn ⟨_, hT, codeTy_mk (funPlainE_lam hO hTW (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi)
+            refine ⟨.fn ⟨_, hT, codeTy_mk (funPlainE_lam hO hTW (by first | exact lamParamsOk_erase hpi | exact lamParamsOk_erase hpi0 | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi)
                 (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe) (by
                   rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe) (Γ := [])
                 (by simpa using hT0) (fun x T hx => by simp [ibVarTy] at hx)
-                (fun _ _ => ibfEnv_of _ fun x T hx => by simp [ibVarTy] at hx) (noFn_of_params_ib (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe))
-                  (lamTyped_closed hO (by first | exact hpi | exact List.all_eq_true.mpr hpi | exact List.all_eq_true.mpr hpi0 | exact hpi') (by simpa [hla] using hsc) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe) (by simpa [hla, Link.laCtx] using htyp))) (fun ht => termFn_of_erase_ib (List.all_eq_true.mp (termG_lam (.inl hmem) ht)) (Inox.Lowered.tysEqB_eq hpe).symm (termFn_of_lamPath (L := L) hit.lamsTerm (termG_total ht) (erase_all_ib (List.all_eq_true.mp (termG_lam (.inl hmem) ht))) hpth (U := U)))⟩,
+                (fun _ _ => ibfEnv_of _ fun x T hx => by simp [ibVarTy] at hx) (noFn_of_params (by first | exact lamParamsOk_erase hpi | exact lamParamsOk_erase hpi0 | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe))
+                  (lamTyped_closed hO (by first | exact lamParamsOk_ib hpi | exact lamParamsOk_ib hpi0 | exact hpi | exact List.all_eq_true.mpr hpi | exact List.all_eq_true.mpr hpi0 | exact hpi') (by simpa [hla] using hsc) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe) (by simpa [hla, Link.laCtx] using htyp))) (fun ht => termFn_of_erase_ib (List.all_eq_true.mp (termG_lam (.inl hmem) ht)) (Inox.Lowered.tysEqB_eq hpe).symm (termFn_of_lamPath (L := L) hit.lamsTerm (termG_total ht) (erase_all_ib (List.all_eq_true.mp (termG_lam (.inl hmem) ht))) hpth (U := U)))⟩,
               cd (L.dTy R h0) (.ClosureV ps0 b0 (.Env [] [])), _, Inox.Lowered.fnParams ps0.length,
               ((codesAt_ct (linkCT_ct rfl _) _).trans (codesT_eq cd (L.dTy R h0) _)), ⟨L.dTy R h0, ?_⟩, Inox.Lowered.fnParams_nodup _, Inox.Lowered.fnParams_length _,
               _, hgr, by simp [hla, capEnv_nil]⟩
             have hT0' : ibTy (ibCtx (param_ids ps0) Ts) b0 = some (baseTy U) := by
               simpa using hT0
-            first | exact (lamClosed_code hO hpi hcaps hsc (Inox.Lowered.tysEqB_eq hpe) hT0' hT _).symm | exact lamClosed_code hO hpi hcaps hsc (Inox.Lowered.tysEqB_eq hpe) hT0' hT _
+            first | exact (lamClosed_code hO (lamParamsOk_erase hpi) hcaps hsc (Inox.Lowered.tysEqB_eq hpe) hT0' hT _).symm | exact lamClosed_code hO (lamParamsOk_erase hpi) hcaps hsc (Inox.Lowered.tysEqB_eq hpe) hT0' hT _
           · cases hib
         · cases hty
       | some as =>
@@ -12186,16 +12200,16 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
                 exact hcapt.2.symm
               rw [h1, capEnv]
               refine Inox.Canon.sort_trim_eq fun z hz => ?_
-              obtain ⟨p, hp, rfl⟩ := List.mem_map.mp (free_lam_scoped (ibParams_of_ib hpi) hsc hz)
+              obtain ⟨p, hp, rfl⟩ := List.mem_map.mp (free_lam_scoped (lamParamsOk_ib hpi) hsc hz)
               obtain ⟨w, ⟨hw1, -⟩, hw2⟩ := lookup_zipB hws hnd p hp
               simp only [env_vars] at hw1
               rw [hw1, hw2]
-            refine ⟨.fn ⟨_, hT, codeTy_mk (funPlainE_lam hO hTW (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi)
+            refine ⟨.fn ⟨_, hT, codeTy_mk (funPlainE_lam hO hTW (by first | exact lamParamsOk_erase hpi | exact lamParamsOk_erase hpi0 | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi)
                 (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe) (by
                   rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe)
                 (Γ := as.map fun p => (p.1, .IntegerType)) hT0 hIB
-                (fun _ _ => ibfEnv_ints _ _) (noFn_of_params_ib (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe))
-                  (lamTyped_ints hO (by first | exact hpi | exact List.all_eq_true.mpr hpi | exact List.all_eq_true.mpr hpi0 | exact hpi') (by simpa [hla] using hsc) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe) (fun x hx _ _ => by
+                (fun _ _ => ibfEnv_ints _ _) (noFn_of_params (by first | exact lamParamsOk_erase hpi | exact lamParamsOk_erase hpi0 | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe))
+                  (lamTyped_ints hO (by first | exact lamParamsOk_ib hpi | exact lamParamsOk_ib hpi0 | exact hpi | exact List.all_eq_true.mpr hpi | exact List.all_eq_true.mpr hpi0 | exact hpi') (by simpa [hla] using hsc) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe) (fun x hx _ _ => by
                     obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hx
                     obtain ⟨u, hu, i, rfl⟩ := forall₂_mem hws p hp
                     simp only [env_vars] at hu
@@ -12221,7 +12235,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       obtain ⟨-, -, -, hTn, hυc, hmc, hcsc', -, -, -, hlmn, hfpc, hwit, hnd, hpi0, hsc, hcapsN, -,
         Ts, U, hT, hpe, hexc, hT0, hSx, htyp⟩ := lcCheck_spec (hlcc _ hmem)
       have hgr := lc_graph (cd := cd) (O := O) (C := codesT cd) (D := dataOf r) hlk hTn hυc hmc hcsc' hlmn hfpc
-      have hpi : (param_types ps0).all intOrBool = true := List.all_eq_true.mpr hpi0
+      have hpi : lamParamsOk R ps0 = true := hpi0
       obtain ⟨tys, vs⟩ := env
       simp only [env_types] at hty0
       subst hty0
@@ -12234,17 +12248,17 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         subst hws0
         have hcaps := hcapsN hla
         simp only [hla, Option.getD_none, List.map_nil, List.append_nil, Link.laCtx] at hsc hT0
-        refine ⟨.code ⟨_, hT, codeTy_mk (funPlainE_lam hO hTW (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi)
+        refine ⟨.code ⟨_, hT, codeTy_mk (funPlainE_lam hO hTW (by first | exact lamParamsOk_erase hpi | exact lamParamsOk_erase hpi0 | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi)
                 (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe) (by
               rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe) (Γ := [])
             (by simpa using hT0) (fun x T hx => by simp [ibVarTy] at hx)
-                (fun _ _ => ibfEnv_of _ fun x T hx => by simp [ibVarTy] at hx) (noFn_of_params_ib (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe))
-                  (lamTyped_closed hO (by first | exact hpi | exact List.all_eq_true.mpr hpi | exact List.all_eq_true.mpr hpi0 | exact hpi') (by simpa [hla] using hsc) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe) (by simpa [hla, Link.laCtx] using htyp))) (fun ht => termFn_of_erase_ib (List.all_eq_true.mp (termG_lam (.inr hmem) ht)) (Inox.Lowered.tysEqB_eq hpe).symm (termFn_of_lamPath (L := L) hit.lamsTerm (termG_total ht) (erase_all_ib (List.all_eq_true.mp (termG_lam (.inr hmem) ht))) hpth (U := U)))⟩,
+                (fun _ _ => ibfEnv_of _ fun x T hx => by simp [ibVarTy] at hx) (noFn_of_params (by first | exact lamParamsOk_erase hpi | exact lamParamsOk_erase hpi0 | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe))
+                  (lamTyped_closed hO (by first | exact lamParamsOk_ib hpi | exact lamParamsOk_ib hpi0 | exact hpi | exact List.all_eq_true.mpr hpi | exact List.all_eq_true.mpr hpi0 | exact hpi') (by simpa [hla] using hsc) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe) (by simpa [hla, Link.laCtx] using htyp))) (fun ht => termFn_of_erase_ib (List.all_eq_true.mp (termG_lam (.inr hmem) ht)) (Inox.Lowered.tysEqB_eq hpe).symm (termFn_of_lamPath (L := L) hit.lamsTerm (termG_total ht) (erase_all_ib (List.all_eq_true.mp (termG_lam (.inr hmem) ht))) hpth (U := U)))⟩,
           cd (L.dTy R h0) (.ClosureV ps0 b0 (.Env [] [])), _, ((codesAt_ct (linkCT_ct rfl _) _).trans (codesT_eq cd (L.dTy R h0) _)), ⟨L.dTy R h0, ?_⟩, _, hgr,
           by simp [hla, capEnv_nil]⟩
         first
-          | exact (lamClosed_code hO hpi hcaps hsc (Inox.Lowered.tysEqB_eq hpe) hT0 hT _).symm
-          | exact lamClosed_code hO hpi hcaps hsc (Inox.Lowered.tysEqB_eq hpe) hT0 hT _
+          | exact (lamClosed_code hO (lamParamsOk_erase hpi) hcaps hsc (Inox.Lowered.tysEqB_eq hpe) hT0 hT _).symm
+          | exact lamClosed_code hO (lamParamsOk_erase hpi) hcaps hsc (Inox.Lowered.tysEqB_eq hpe) hT0 hT _
       | some as =>
         simp only [Link.sig, hla, Option.getD_some] at hws hwct
         simp only [hla, Option.getD_some] at hwit hnd hgr hsc hT0 hSx
@@ -12259,7 +12273,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             exact hcapt.2.symm
           rw [h1, capEnv]
           refine Inox.Canon.sort_trim_eq fun z hz => ?_
-          obtain ⟨p, hp, rfl⟩ := List.mem_map.mp (free_lam_scoped (ibParams_of_ib hpi) hsc hz)
+          obtain ⟨p, hp, rfl⟩ := List.mem_map.mp (free_lam_scoped (lamParamsOk_ib hpi) hsc hz)
           obtain ⟨w, hw1, hw2⟩ := lookup_zipB hus hnd p hp
           simp only [env_vars] at hw1
           rw [hw1, hw2]
@@ -12297,15 +12311,15 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
               rw [hA] at hAT
               cases hAT
               exact ibf_of_funPlain hTsI hUI hfp qa hqa n xs r hxs hr
-        have hTs := noFn_of_params_ib (List.all_eq_true.mp hpi) (Inox.Lowered.tysEqB_eq hpe)
-        refine ⟨.code ⟨_, hT, codeTy_mk (funPlainE_lam hO hTW (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi)
+        have hTs := noFn_of_params (lamParamsOk_erase hpi) (Inox.Lowered.tysEqB_eq hpe)
+        refine ⟨.code ⟨_, hT, codeTy_mk (funPlainE_lam hO hTW (by first | exact lamParamsOk_erase hpi | exact lamParamsOk_erase hpi0 | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi)
                 (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe) (by
               rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe)
             (Γ := L.laCtx R as) hT0 hIB hIBF hTs
             (by
               have hnd' : ((L.laCtx R as).map Prod.fst).Nodup := by
                 simpa [Link.laCtx, List.map_map, Function.comp_def] using hnd
-              refine admissible_lam_caps hO hpi (Inox.Lowered.tysEqB_eq hpe) hnd'
+              refine admissible_lam_caps hO (lamParamsOk_ib hpi) (Inox.Lowered.tysEqB_eq hpe) hnd'
                 (fun x hxp hxb => ?_) (fun p hp => ?_) (by simpa [hla] using lamTyped_eq htyp)
               · have := Inox.Scoped.free_of_inScope hsc hxb
                 simp only [List.mem_append] at this
@@ -12386,9 +12400,9 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           obtain ⟨hE2, hF2⟩ := ext_env_rel (τ := fun x => (L.laTy R x).getD .IntegerType)
             (e := .Lambda ps0 b0) hO hl hIB
           have hpe' := Inox.Lowered.tysEqB_eq hpe
-          have hf1 := ibFun_lam hO hpi0 hpe' hT0 hIB hIBF0 hTs
-          have hf2 := ibFun_lam hO hpi0 hpe' hT0 hE2 hF2 hTs
-          have hAs := ib_erase_all _ hpi0
+          have hf1 := ibFun_lam hO (lamParamsOk_erase hpi0) hpe' hT0 hIB hIBF0 hTs
+          have hf2 := ibFun_lam hO (lamParamsOk_erase hpi0) hpe' hT0 hE2 hF2 hTs
+          have hAs := ib_erase_all' _ (lamParamsOk_erase hpi0)
           -- the closures have the same values at integers and Booleans
           have hhas : ∀ xs, List.Forall₂ IBV (erase_all (param_types ps0)) xs → ∀ a,
               Inox.Bridge.Has O R.program (.ClosureV ps0 b0 (.Env []
@@ -12398,13 +12412,13 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
                   (zipB (as.map Prod.fst) (decArgs cd (L.laFlags as) ws)))))) xs a := by
             intro xs hxs a
             have hht := have_types_of_ibv (P := R.program) hO noEnv hxs
-            rcases hS3 with (hall' | hok) | htc
+            rcases hS3 with (hall' | hok) | ⟨hpib, htc⟩
             · exact absurd hall' hall
             · obtain ⟨hR12, hR21⟩ := ext_env_frel (τ := fun x => (L.laTy R x).getD .IntegerType)
                 (e := .Lambda ps0 b0) hO hl fun z hz => by
-                  obtain ⟨p, hp, rfl⟩ := List.mem_map.mp (free_lam_scoped (ibParams_of_ib hpi) hsc hz)
+                  obtain ⟨p, hp, rfl⟩ := List.mem_map.mp (free_lam_scoped (lamParamsOk_ib hpi) hsc hz)
                   exact ⟨p, hp, rfl⟩
-              have hxs' := args_ib hO hpi0 hpe' hht
+              have hxs' := args_ib hO (lamParamsOk_erase hpi0) hpe' hht
               refine ⟨fun ⟨n, ha⟩ => ?_, fun ⟨n, ha⟩ => ?_⟩
               · obtain ⟨N, hN⟩ := apply_fc_congr hO hok hIB hIBF0 hR12 hTs hxs' ha
                 exact ⟨N, hN N le_rfl⟩
@@ -12414,9 +12428,9 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
                 (e := .Lambda ps0 b0) hO hl hIB
               obtain ⟨T, hb, hTib⟩ := tcOkB_spec htc
               have hib : List.Forall₂ IBV (param_types ps0) xs := by
-                rwa [erase_all_ibs hpi0] at hxs
-              exact ⟨lam_tc_has hO (gtOf_ok R b0) hpi0 hTib hb h12 hib,
-                lam_tc_has hO (gtOf_ok R b0) hpi0 hTib hb h21 hib⟩
+                rwa [erase_all_ibs hpib] at hxs
+              exact ⟨lam_tc_has hO (gtOf_ok R b0) hpib hTib hb h12 hib,
+                lam_tc_has hO (gtOf_ok R b0) hpib hTib hb h21 hib⟩
           have key := linkCd_ib (T := L.dTy R h0) hO
             (by simp only [Link.dTy, hT, Option.getD_some, erase, ← hpe', erase_of_ibTy hT0])
             hAs (ibTy_ib hT0) hf1 hf2 hhas
@@ -13489,8 +13503,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
                 funPlain_lam hO (by
                 rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe) (Γ := []) (by simpa using hT0)
                   (fun x T hx => by simp [ibVarTy] at hx)
-                (fun _ _ => ibfEnv_of _ fun x T hx => by simp [ibVarTy] at hx) (noFn_of_params_ib (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe))
-                  (lamTyped_closed hO (by first | exact hpi | exact List.all_eq_true.mpr hpi | exact List.all_eq_true.mpr hpi0 | exact hpi') (by simpa [hla] using hsc) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe) (by simpa [hla, Link.laCtx] using htyp))
+                (fun _ _ => ibfEnv_of _ fun x T hx => by simp [ibVarTy] at hx) (noFn_of_params (by first | exact lamParamsOk_erase hpi | exact lamParamsOk_erase hpi0 | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe))
+                  (lamTyped_closed hO (by first | exact lamParamsOk_ib hpi | exact lamParamsOk_ib hpi0 | exact hpi | exact List.all_eq_true.mpr hpi | exact List.all_eq_true.mpr hpi0 | exact hpi') (by simpa [hla] using hsc) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe) (by simpa [hla, Link.laCtx] using htyp))
               have hcm : c ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map
                   Prod.fst := List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hcT, rfl⟩
               have hgc : g c = mkClo h (Inox.Lowered.fnParams ps.length)
@@ -13499,7 +13513,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
               refine ⟨g c, ⟨?_, (relK_of_funPlain (L := L) (k := .fn h ps.length) hO hTW (by simp [kindTy, hT]) hTsI hUI hfp).2⟩, 0, fun m _ => ?_⟩
               · rw [hgc]
                 simp only [kindVal]
-                exact congrArg _ (lamClosed_code hO hpi hcaps hsc (Inox.Lowered.tysEqB_eq hpe) hT0 hT
+                exact congrArg _ (lamClosed_code hO (lamParamsOk_erase hpi) hcaps hsc (Inox.Lowered.tysEqB_eq hpe) hT0 hT
                   (sort_bindings (trim_vars (.Lambda ps b) [] bs)))
               · simp only [fevalA, env_vars]
                 exact hl' c hcm
@@ -13514,7 +13528,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             hexc, hT0, -, htyp⟩ := lcCheck_spec (hlcc _ hmem)
           simp only [hla, Option.getD_none, List.map_nil, List.append_nil, Link.laCtx] at hsc hT0
           have hcaps := hcap hla
-          have hpi' : (param_types ps).all intOrBool = true := List.all_eq_true.mpr hpi
+          have hpi' : lamParamsOk R ps = true := hpi
           have hext' : R.extEq = true := by simpa [IsExt, InputRead.program] using hE
           have hexc' := hexc
           simp only [hext', Bool.not_true, Bool.false_or, Bool.and_eq_true,
@@ -13526,8 +13540,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             funPlain_lam hO (by
             rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe) (Γ := []) (by simpa using hT0)
               (fun x T hx => by simp [ibVarTy] at hx)
-                (fun _ _ => ibfEnv_of _ fun x T hx => by simp [ibVarTy] at hx) (noFn_of_params_ib (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe))
-                  (lamTyped_closed hO (by first | exact hpi | exact List.all_eq_true.mpr hpi | exact List.all_eq_true.mpr hpi0 | exact hpi') (by simpa [hla] using hsc) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe) (by simpa [hla, Link.laCtx] using htyp))
+                (fun _ _ => ibfEnv_of _ fun x T hx => by simp [ibVarTy] at hx) (noFn_of_params (by first | exact lamParamsOk_erase hpi | exact lamParamsOk_erase hpi0 | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe))
+                  (lamTyped_closed hO (by first | exact lamParamsOk_ib hpi | exact lamParamsOk_ib hpi0 | exact hpi | exact List.all_eq_true.mpr hpi | exact List.all_eq_true.mpr hpi0 | exact hpi') (by simpa [hla] using hsc) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe) (by simpa [hla, Link.laCtx] using htyp))
           have hcm : c ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map
               Prod.fst := List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hcT, rfl⟩
           have hgc : g c = .IntV (cd (L.dTy R h) (.ClosureV ps b (.Env [] []))) := by
@@ -13535,7 +13549,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           refine ⟨g c, ⟨?_, (relK_of_funPlain (L := L) (k := .code h) hO hTW (by simp [kindTy, hT]) hTsI hUI hfp).2⟩, 0, fun m _ => ?_⟩
           · rw [hgc]
             simp only [kindVal]
-            exact congrArg _ (lamClosed_code hO hpi' hcaps hsc (Inox.Lowered.tysEqB_eq hpe) hT0 hT
+            exact congrArg _ (lamClosed_code hO (lamParamsOk_erase hpi') hcaps hsc (Inox.Lowered.tysEqB_eq hpe) hT0 hT
               (sort_bindings (trim_vars (.Lambda ps b) [] bs)))
           · simp only [fevalA, env_vars]
             exact hl' c hcm
@@ -13799,7 +13813,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
                 simp only [capture, capEnv]
                 congr 1
                 refine Inox.Canon.sort_trim_eq fun z hz => ?_
-                obtain ⟨p, hp, rfl⟩ := List.mem_map.mp (free_lam_scoped (ibParams_of_ib hpi) hsc hz)
+                obtain ⟨p, hp, rfl⟩ := List.mem_map.mp (free_lam_scoped (lamParamsOk_ib hpi) hsc hz)
                 obtain ⟨w, ⟨hw1, -⟩, hw2⟩ := lookup_zipB hF2 hnd p hp
                 rw [hw1, hw2]
               have hIB : IBEnv (as.map fun p => (p.1, .IntegerType))
@@ -13822,8 +13836,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
                 funPlain_lam hO (by
                   rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe)
                   (Γ := as.map fun p => (p.1, .IntegerType)) hT0 hIB
-                (fun _ _ => ibfEnv_ints _ _) (noFn_of_params_ib (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe))
-                  (lamTyped_ints hO (by first | exact hpi | exact List.all_eq_true.mpr hpi | exact List.all_eq_true.mpr hpi0 | exact hpi') (by simpa [hla] using hsc) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe) (fun x hx _ _ => by
+                (fun _ _ => ibfEnv_ints _ _) (noFn_of_params (by first | exact lamParamsOk_erase hpi | exact lamParamsOk_erase hpi0 | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe))
+                  (lamTyped_ints hO (by first | exact lamParamsOk_ib hpi | exact lamParamsOk_ib hpi0 | exact hpi | exact List.all_eq_true.mpr hpi | exact List.all_eq_true.mpr hpi0 | exact hpi') (by simpa [hla] using hsc) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe) (fun x hx _ _ => by
                     obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hx
                     obtain ⟨w', ⟨-, i, rfl⟩, hw2⟩ := lookup_zipB hF2 hnd p hp
                     exact ⟨i, by rw [capEnv, Inox.Canon.lookup_sort_trim (hfree p hp)]; exact hw2⟩)
@@ -13852,7 +13866,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           obtain ⟨hcT, hpre, hwk, -, -, -, -, -, -, -, -, -, hwit, hnd, hpi0, hsc, -, -, Ts, U, hT, hpe,
             hexc, hT0, -, htyp⟩ := lcCheck_spec (hlcc _ hmem)
           simp only [hla, Option.getD_some] at hwit hnd hsc hT0
-          have hpi : (param_types ps).all intOrBool = true := List.all_eq_true.mpr hpi0
+          have hpi : lamParamsOk R ps = true := hpi0
           -- the witnesses that the closures capture have their values in the query
           rw [laCtx_ints hψ] at hT0
           simp only [hla, Option.getD_some] at htyp
@@ -13875,7 +13889,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             simp only [capture, capEnv]
             congr 1
             refine Inox.Canon.sort_trim_eq fun z hz => ?_
-            obtain ⟨p, hp, rfl⟩ := List.mem_map.mp (free_lam_scoped (ibParams_of_ib hpi) hsc hz)
+            obtain ⟨p, hp, rfl⟩ := List.mem_map.mp (free_lam_scoped (lamParamsOk_ib hpi) hsc hz)
             obtain ⟨w, ⟨hw1, -⟩, hw2⟩ := lookup_zipB hF2 hnd p hp
             rw [hw1, hw2]
           have hIB : IBEnv (as.map fun p => (p.1, .IntegerType))
@@ -13898,8 +13912,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             funPlain_lam hO (by
               rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe)
               (Γ := as.map fun p => (p.1, .IntegerType)) hT0 hIB
-                (fun _ _ => ibfEnv_ints _ _) (noFn_of_params_ib (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe))
-                  (lamTyped_ints hO (by first | exact hpi | exact List.all_eq_true.mpr hpi | exact List.all_eq_true.mpr hpi0 | exact hpi') (by simpa [hla] using hsc) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe) (fun x hx _ _ => by
+                (fun _ _ => ibfEnv_ints _ _) (noFn_of_params (by first | exact lamParamsOk_erase hpi | exact lamParamsOk_erase hpi0 | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe))
+                  (lamTyped_ints hO (by first | exact lamParamsOk_ib hpi | exact lamParamsOk_ib hpi0 | exact hpi | exact List.all_eq_true.mpr hpi | exact List.all_eq_true.mpr hpi0 | exact hpi') (by simpa [hla] using hsc) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe) (fun x hx _ _ => by
                     obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hx
                     obtain ⟨w', ⟨-, i, rfl⟩, hw2⟩ := lookup_zipB hF2 hnd p hp
                     exact ⟨i, by rw [capEnv, Inox.Canon.lookup_sort_trim (hfree p hp)]; exact hw2⟩)

@@ -830,7 +830,7 @@ theorem lamCode_fc_congr (hO : O.Sound) (hX : IsExt P) {Γ : List (Id × Ty)} {T
       ABase O P (erase_all (param_types ps)) (.ClosureV ps b (.Env [] vs)) := by
     intro vs hE hF
     refine ⟨hA, by simp [ptypes, env_types, resolve_all_empty hO], fun xs hxs a ⟨n, ha⟩ => ?_⟩
-    have := lam_ib_result hO hpi hpe hU hE hF hTs hxs ha
+    have := lam_ib_result hO (ibE_of_ib hpi) hpe hU hE hF hTs hxs ha
     generalize baseTy U = B at this
     cases B <;> cases a <;> simp_all [IBV, BaseV]
   have has : ∀ vs vs', IBEnv Γ vs → IBFEnv O O.answer P Γ vs → FRel O P Γ vs vs' → ∀ xs,
@@ -838,7 +838,7 @@ theorem lamCode_fc_congr (hO : O.Sound) (hX : IsExt P) {Γ : List (Id × Ty)} {T
       Inox.Bridge.Has O P (.ClosureV ps b (.Env [] vs)) xs a →
       Inox.Bridge.Has O P (.ClosureV ps b (.Env [] vs')) xs a := by
     intro vs vs' hE hF hR xs hxs a ⟨n, ha⟩
-    obtain ⟨N, hN⟩ := apply_fc_congr hO hok hE hF hR hTs (args_ib hO hpi hpe hxs) ha
+    obtain ⟨N, hN⟩ := apply_fc_congr hO hok hE hF hR hTs (args_ib hO (ibE_of_ib hpi) hpe hxs) ha
     exact ⟨N, hN N le_rfl⟩
   have alike : ∀ vs vs', IBEnv Γ vs → IBFEnv O O.answer P Γ vs → IBEnv Γ vs' → IBFEnv O O.answer P Γ vs' →
       FRel O P Γ vs vs' → FRel O P Γ vs' vs →
