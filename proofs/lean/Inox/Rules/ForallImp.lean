@@ -80,6 +80,29 @@ theorem forall_inst_const (hty : LogosTyping) {kn : native_String} {T : SmtType}
     cases h
   · exact hx
 
+/-- A universal quantifier holds at a term of the sort of its variable that mentions no
+variable. -/
+theorem forall_inst_term (hty : LogosTyping) {k : SmtTerm} {T : SmtType}
+    {s : native_String} {b : SmtTerm} (hk : noVarB k = true) (hkp : plainHead k = true)
+    (hkT : __smtx_typeof k = T) (hTn : T ≠ .None) (hb : noBinder b = true)
+    (hty1 : __smtx_typeof (substVar s T k b) = .Bool)
+    {M : SmtModel} (hwf : model_wf M)
+    (h : __smtx_model_eval M (.not (.exists s T (.not b))) = .Boolean true) :
+    __smtx_model_eval M (substVar s T k b) = .Boolean true := by
+  obtain ⟨x, hx⟩ := eval_bool hty hwf hty1
+  cases x
+  · exfalso
+    have hx' := hx
+    rw [eval_substVar s T hk hkp M b hb] at hx'
+    obtain ⟨hkT', hkc⟩ := hty.1 M k hwf (by rw [hkT]; exact hTn)
+    rw [hkT] at hkT'
+    have he : __smtx_model_eval M (.exists s T (.not b)) = .Boolean true :=
+      eval_exists_true' _ hkT' hkc (by
+        simp [__smtx_model_eval, hx', __smtx_model_eval_not, native_not])
+    rw [eval_not_def', he] at h
+    cases h
+  · exact hx
+
 /-- A quantifier of one variable implies another of the same sort where, in every model, the
 instance of the first at a constant that neither mentions implies the instance of the second at
 it. -/
