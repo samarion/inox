@@ -2233,8 +2233,7 @@ private theorem noTP_intended {R : InputRead}
     | cons p ps =>
       have h' := hfn.1.1.1 p (by rw [hlm]; exact List.mem_cons_self)
       obtain ⟨c0, ps0, b0, h0⟩ := p
-      simp only [lamCheck, Bool.and_eq_true, List.all_eq_true] at h'
-      have := h'.1.1.1.2 _ hm
+      have := lamCheck_funs h' _ hm
       simpa using this
     | nil =>
       cases hlcl : L.lc with

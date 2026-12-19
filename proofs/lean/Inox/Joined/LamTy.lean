@@ -696,4 +696,23 @@ theorem admissible_int_lam {O : Oracle} (hO : O.Sound) {P : Program} {ps : List 
   refine ⟨.IntV i, .IntegerType, hi, by simp [value_type], ctx_type_ints x xs hx, ?_⟩
   simp [Inox.QEquiv.capOk, value_type, value_checks, erase, base_value]
 
+/-- `admissible_int_lam` under consistent instances `gt`, where the free variables of the body
+that are not parameters are among `xs`. -/
+theorem admissible_int_lam_gt {O : Oracle} (hO : O.Sound) {P : Program} {ps : List Param}
+    {b : Expr} {Ts : List Ty} {U : Ty} {vs : List Binding} {xs : List Id} {gt : List Instance}
+    (hgt : instances_ok P gt gt = true)
+    (hpi : (param_types ps).all ibParam = true)
+    (hfree : ∀ x, x ∉ param_ids ps → occurs_free x b = true → x ∈ xs)
+    (hpe : erase_all (param_types ps) = erase_all Ts)
+    (hb : ∀ x, x ∈ xs → x ∉ param_ids ps → occurs_free x b = true →
+      ∃ i, lookup_var vs x = .Ok (.IntV i))
+    (hty : type_of P gt [] (append_params (zip_params (param_ids ps) (erase_all (param_types ps)))
+      (xs.map fun y => Param.Param y .IntegerType)) b = some (erase U)) :
+    admissible O P (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true := by
+  refine admissible_lam_gt hO hgt hpi hpe (fun x hxp hxb => ?_) hty
+  have hx := hfree x hxp hxb
+  obtain ⟨i, hi⟩ := hb x hx hxp hxb
+  refine ⟨.IntV i, .IntegerType, hi, by simp [value_type], ctx_type_ints x xs hx, ?_⟩
+  simp [Inox.QEquiv.capOk, value_type, value_checks, erase, base_value]
+
 end Inox.Joined
