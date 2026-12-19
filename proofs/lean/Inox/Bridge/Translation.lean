@@ -207,14 +207,63 @@ theorem simpleTy_field {D : List Data} (h : simpleData D = true) {d : Data} (hd 
 Boolean, a bit vector or a datatype whose fields, as those of the datatypes they mention, are
 integers, Booleans or datatypes (`simpleTy`). -/
 def QBaseTy (D : List Data) (T : Ty) : Prop :=
-  T = .IntegerType ∨ T = .BooleanType ∨ (∃ sg w, T = .BVType sg w) ∨
+  T = .IntegerType ∨ T = .BooleanType ∨ (∃ sg w, T = .BVType sg w) ∨ T = .StringType ∨
     (simpleTy T = true ∧ simpleData D = true)
 
-/-- What a quantifier asks of its parameter: of a type of `QBaseTy` or a set of such, not named
-after a function, with a name that Logos doesn't reserve. -/
+/-- Whether the typing of the values of `T` reads no constructor of a datatype, so that the
+refinements of the fields of a program's constructors don't change it: `T` is built from the
+primitive types with sets and maps. -/
+def dataFree : Ty → Bool
+  | .IntegerType | .BooleanType | .RealType | .StringType | .BVType _ _ => true
+  | .SetType A => dataFree A
+  | .MapType A B => dataFree A && dataFree B
+  | _ => false
+
+/-- The integers, the Booleans and the bit-vectors, whose values the typing of a program reads off
+their kind. -/
+def QPrimTy (T : Ty) : Prop :=
+  T = .IntegerType ∨ T = .BooleanType ∨ (∃ sg w, T = .BVType sg w) ∨ T = .StringType
+
+theorem QPrimTy.base {D : List Data} {T : Ty} (h : QPrimTy T) : QBaseTy D T := by
+  rcases h with rfl | rfl | ⟨sg, w, rfl⟩ | rfl
+  · exact .inl rfl
+  · exact .inr (.inl rfl)
+  · exact .inr (.inr (.inl ⟨sg, w, rfl⟩))
+  · exact .inr (.inr (.inr (.inl rfl)))
+
+/-- The types of `QBaseTy` whose typing reads no constructor are of `QPrimTy`. -/
+theorem QBaseTy.prim {D : List Data} {T : Ty} (hb : QBaseTy D T) (hf : dataFree T = true) :
+    QPrimTy T := by
+  rcases hb with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hs, -⟩
+  · exact .inl rfl
+  · exact .inr (.inl rfl)
+  · exact .inr (.inr (.inl ⟨sg, w, rfl⟩))
+  · exact .inr (.inr (.inr rfl))
+  · cases T <;> simp_all [simpleTy, dataFree, QPrimTy]
+
+/-- The types of the parameters of quantifiers: the types of `QBaseTy`, and the sets of such
+types, nested to any depth. -/
+inductive QBindTy (D : List Data) : Ty → Prop
+  | base {T : Ty} : QBaseTy D T → QBindTy D T
+  | set {A : Ty} : QBindTy D A → QBindTy D (.SetType A)
+  | map {A B : Ty} : QBindTy D A → QBindTy D B → QBindTy D (.MapType A B)
+  /-- The reals: Inox's are fractions, and an SMT real needn't be one, so a quantifier over the
+  reals holds only at its instances at fractions (`NoReal` where it must hold at every SMT value). -/
+  | real : QBindTy D .RealType
+
+/-- A sort without the reals, in its sets and maps: the sort of a type of `QBindTy` each of whose
+SMT values is that of a value of Inox (`QBindTy.value_of_typeof`). -/
+def smtNoReal : SmtType → Bool
+  | .Real => false
+  | .Set A => smtNoReal A
+  | .Map A B => smtNoReal A && smtNoReal B
+  | _ => true
+
+/-- What a quantifier asks of its parameter: of a type of `QBindTy`, not named after a function, with
+a name that Logos doesn't reserve. -/
 structure QBinder (D : List Data) (S : List Sig) (x : Id) (T : Ty) : Prop where
   ty : FragTy D T
-  data : QBaseTy D T ∨ ∃ A, T = .SetType A ∧ QBaseTy D A
+  data : QBindTy D T
   fresh : ∀ s ∈ S, x ≠ s.name
   unreserved : Unreserved (nm x)
 
@@ -411,10 +460,10 @@ inductive HasTy (D : List Data) (S : List Sig) : List (Id × Ty) → Expr → Ty
       EqTy D A ∨ FunEq S A →
       HasTy D S Γ (.SetUnion s u) (.SetType A)
   | setInter {Γ : List (Id × Ty)} {s u : Expr} {A : Ty} : HasTy D S Γ s (.SetType A) → HasTy D S Γ u (.SetType A) →
-      EqTy D A ∨ FunEq S A →
+      EqTy D A →
       HasTy D S Γ (.SetIntersection s u) (.SetType A)
   | setDiff {Γ : List (Id × Ty)} {s u : Expr} {A : Ty} : HasTy D S Γ s (.SetType A) → HasTy D S Γ u (.SetType A) →
-      EqTy D A ∨ FunEq S A →
+      EqTy D A →
       HasTy D S Γ (.SetDifference s u) (.SetType A)
   | mapApply {Γ : List (Id × Ty)} {m k : Expr} {A B : Ty} : HasTy D S Γ m (.MapType A B) → HasTy D S Γ k A →
       HasTy D S Γ (.MapApply m k) B
@@ -473,7 +522,8 @@ theorem HasTy.fragTy {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e :
 def HasBody (G : Graph) (P : Program) (s : Sig) (body : Expr) : Prop :=
   G s.name = none ∧ match P with
   | .Program fs _ _ _ _ _ =>
-    lookup_fun fs s.name = .Ok (.FunDef s.name [] (s.params.map Prod.fst) body)
+    lookup_fun fs s.name =
+      .Ok (.FunDef s.name [] (s.params.map Prod.fst) (s.params.map Prod.snd) s.ret body)
 
 /-- The graph `G` answers the calls of `s` to values of the types of its parameters by values of
 its type, the same SMT value for arguments with the same SMT values. -/
@@ -1731,6 +1781,7 @@ theorem eval_set_ok {env : Env} {e : Expr} {v : Value} (h : feval_set G O P n en
   ok_split h
   rename_i w hw
   split at h
+  · cases h; exact hw
   · cases h; exact hw
   · contradiction
 

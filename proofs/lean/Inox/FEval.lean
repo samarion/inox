@@ -90,7 +90,7 @@ def fcallA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (f : Id
       (match (lookup_fun fs f) with
       | Result.Ok fd =>
         (match fd with
-        | (FunDef.FunDef _ tparams params body) =>
+        | (FunDef.FunDef _ tparams params _ _ body) =>
           (match (bind_all params vs) with
           | Result.Ok bs =>
             (fevalA A G O P (fuel - (1 : Int)) (Env.Env (bind_types tparams tps tenv) bs) body)
@@ -903,11 +903,14 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Ok s =>
       (match (fevalA A G O P fuel env elem) with
       | Result.Ok v =>
-        (match (set_insert O P fuel (set_elems s) v) with
-        | Result.Ok ys =>
-          (Result.Ok (set_with s ys))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
+        (if _h : (set_op s) = true then
+          (Result.Ok (Value.SetOpV (set_base s) BagOp.UnionOp s (Value.SetV (set_base s) (List.cons v List.nil))))
+        else
+          (match (set_insert O P fuel (set_elems s) v) with
+          | Result.Ok ys =>
+            (Result.Ok (set_with s ys))
+          | Result.Stuck => Result.Stuck
+          | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -917,11 +920,14 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Ok v =>
       (match (feval_setA A G O P fuel env set) with
       | Result.Ok s =>
-        (match (O.set_contains P fuel (set_elems s) v) with
-        | Result.Ok in_ =>
-          (Result.Ok (Value.BoolV in_))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
+        (if _h : (set_op s) = true then
+          Result.Stuck
+        else
+          (match (O.set_contains P fuel (set_elems s) v) with
+          | Result.Ok in_ =>
+            (Result.Ok (Value.BoolV in_))
+          | Result.Stuck => Result.Stuck
+          | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -931,11 +937,14 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Ok s =>
       (match (feval_setA A G O P fuel env rhs) with
       | Result.Ok u =>
-        (match (O.subset P fuel (set_elems s) (set_elems u)) with
-        | Result.Ok sub =>
-          (Result.Ok (Value.BoolV sub))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
+        (if _h : ((set_op s) = true) ∨ ((set_op u) = true) then
+          Result.Stuck
+        else
+          (match (O.subset P fuel (set_elems s) (set_elems u)) with
+          | Result.Ok sub =>
+            (Result.Ok (Value.BoolV sub))
+          | Result.Stuck => Result.Stuck
+          | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -945,11 +954,14 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Ok s =>
       (match (feval_setA A G O P fuel env rhs) with
       | Result.Ok u =>
-        (match (set_filter O P fuel (set_elems s) (set_elems u) true) with
-        | Result.Ok zs =>
-          (Result.Ok (set_with s zs))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
+        (if _h : (((set_op s) = true) ∨ ((set_op u) = true)) ∨ (((any_closure (set_elems s)) = true) ∨ ((any_closure (set_elems u)) = true)) then
+          (Result.Ok (Value.SetOpV (set_base s) BagOp.IntersectionOp s u))
+        else
+          (match (set_filter O P fuel (set_elems s) (set_elems u) true) with
+          | Result.Ok zs =>
+            (Result.Ok (set_with s zs))
+          | Result.Stuck => Result.Stuck
+          | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -959,11 +971,14 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Ok s =>
       (match (feval_setA A G O P fuel env rhs) with
       | Result.Ok u =>
-        (match (set_insert_all O P fuel (set_elems s) (set_elems u)) with
-        | Result.Ok zs =>
-          (Result.Ok (set_with s zs))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
+        (if _h : ((set_op s) = true) ∨ ((set_op u) = true) then
+          (Result.Ok (Value.SetOpV (set_base s) BagOp.UnionOp s u))
+        else
+          (match (set_insert_all O P fuel (set_elems s) (set_elems u)) with
+          | Result.Ok zs =>
+            (Result.Ok (set_with s zs))
+          | Result.Stuck => Result.Stuck
+          | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -973,11 +988,14 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Ok s =>
       (match (feval_setA A G O P fuel env rhs) with
       | Result.Ok u =>
-        (match (set_filter O P fuel (set_elems s) (set_elems u) false) with
-        | Result.Ok zs =>
-          (Result.Ok (set_with s zs))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
+        (if _h : (((set_op s) = true) ∨ ((set_op u) = true)) ∨ (((any_closure (set_elems s)) = true) ∨ ((any_closure (set_elems u)) = true)) then
+          (Result.Ok (Value.SetOpV (set_base s) BagOp.DifferenceOp s u))
+        else
+          (match (set_filter O P fuel (set_elems s) (set_elems u) false) with
+          | Result.Ok zs =>
+            (Result.Ok (set_with s zs))
+          | Result.Stuck => Result.Stuck
+          | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -1285,6 +1303,8 @@ def feval_setA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (en
     (match v with
     | (Value.SetV _ _) =>
       (Result.Ok v)
+    | (Value.SetOpV _ _ _ _) =>
+      (Result.Ok v)
     | _ =>
       Result.Stuck)
   | Result.Stuck => Result.Stuck
@@ -1400,7 +1420,8 @@ def ftruthA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env :
     | Result.Ok a =>
       (match (fevalA A G O P fuel env rhs) with
       | Result.Ok b =>
-        (if _h : O.Det (.ext_equal P a b) (O.ext_equal P a b) then
+        (if _h : O.Det (.ext_equal P a b) (O.ext_equal P a b) ∧ set_op a = false ∧
+            set_op b = false then
           Result.Ok (O.ext_equal P a b)
         else
           Result.OutOfFuel)
@@ -1511,24 +1532,25 @@ inductive Depth : Type where
   | zero : Depth
   | node (g : Env → List Param → Expr → List Value → Depth) : Depth
 
-/-- The truth of quantifiers at a depth: none at `zero`, and at `node g`, a quantifier whose
-questions of types are well-founded is false when an instance at values of the types of its
-parameters evaluates to `false` with some fuel, and true when they all evaluate to `true`, each
-with some fuel. As in the semantics, the instances are evaluated in the environment that the
-quantifier captures, and the types of its parameters in the one that they capture. -/
+/-- The truth of quantifiers at a depth: none at `zero`, and at `node g`, a quantifier is false
+when an instance at values that are determined (by answers that answer equivalent questions
+alike, `Oracle.WFC`) to be of the types of its parameters evaluates to `false` with some fuel, and
+true when the instances at all values that aren't so determined to be of other types evaluate to
+`true`, each with some fuel: as in the semantics, a quantifier holds
+when its body holds whatever the answers of the questions of types that its definitions leave
+open. The instances are evaluated in the environment that the quantifier captures, and the types
+of its parameters in the one that they capture. -/
 def asmD (G : Graph) (O : Oracle) (P : Program) : Depth → Asm
   | .zero => fun _ _ _ => none
   | .node g => fun env0 ps b =>
     let env := capture env0 (.Forall ps b)
     let penv := capture env0 (.Forall ps (.BooleanLiteral true))
-    if ∀ vs, O.WF (.params_have_types P penv vs ps) then
-      if ∃ vs, O.params_have_types P penv vs ps = true ∧
-          ∃ m, ftinstanceA (asmD G O P (g env ps b vs)) G O P m env ps vs b = .Ok false then
-        some false
-      else if ∀ vs, O.params_have_types P penv vs ps = true →
-          ∃ m, ftinstanceA (asmD G O P (g env ps b vs)) G O P m env ps vs b = .Ok true then
-        some true
-      else none
+    if ∃ vs, O.WFC (.params_have_types P penv vs ps) ∧ O.params_have_types P penv vs ps = true ∧
+        ∃ m, ftinstanceA (asmD G O P (g env ps b vs)) G O P m env ps vs b = .Ok false then
+      some false
+    else if ∀ vs, (O.WFC (.params_have_types P penv vs ps) → O.params_have_types P penv vs ps = true) →
+        ∃ m, ftinstanceA (asmD G O P (g env ps b vs)) G O P m env ps vs b = .Ok true then
+      some true
     else none
 
 /-- A depth at which the truth of a quantifier is what it is at any depth that gives it one. -/

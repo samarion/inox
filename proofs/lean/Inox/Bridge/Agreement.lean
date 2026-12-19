@@ -953,12 +953,13 @@ private theorem ev_setAdd (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   rename_i sv hs'
   ok_split he
   rename_i x hx
-  ok_split he
-  rename_i zs hzs
-  cases he
   obtain ⟨hsT, hsM⟩ := ihs env _ hE (eval_set_ok hs')
   obtain ⟨hxT, hxM⟩ := iha env _ hE hx
   obtain ⟨B, xs, rfl, hB, hA, hxs⟩ := hasV_set hsT
+  simp only [set_op, Bool.false_eq_true, or_self, dite_false, ↓reduceDIte] at he
+  ok_split he
+  rename_i zs hzs
+  cases he
   have hEA : SetEl D A := (hasV_fragTy hsT).2
   simp only [set_elems] at hzs
   obtain ⟨hzT, hzm⟩ := set_insert_hasV hO P (cmpV_of hO hS hPD hct hCA) hxs hxT hzs
@@ -980,6 +981,8 @@ private theorem ev_elementOf (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P
   rename_i x hx
   ok_split he
   rename_i sv hs'
+  split at he
+  · cases he
   ok_split he
   rename_i b hb
   cases he
@@ -1005,6 +1008,8 @@ private theorem ev_subsetOf (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   rename_i sv hs'
   ok_split he
   rename_i uv hu'
+  split at he
+  · cases he
   ok_split he
   rename_i b hb
   cases he
@@ -1031,14 +1036,15 @@ private theorem ev_setUnion (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   rename_i sv hs'
   ok_split he
   rename_i uv hu'
-  ok_split he
-  rename_i zs hzs
-  cases he
   obtain ⟨hsT, hsM⟩ := ihs env _ hE (eval_set_ok hs')
   obtain ⟨huT, huM⟩ := ihu env _ hE (eval_set_ok hu')
   obtain ⟨B, xs, rfl, hB, hA, hxs⟩ := hasV_set hsT
   have hEA : SetEl D A := (hasV_fragTy hsT).2
   obtain ⟨B', ys, rfl, hB', _, hys⟩ := hasV_set huT
+  simp only [set_op, Bool.false_eq_true, or_self, dite_false, ↓reduceDIte] at he
+  ok_split he
+  rename_i zs hzs
+  cases he
   simp only [set_elems] at hzs
   obtain ⟨hzT, hzm⟩ := set_insert_all_hasV hO P (cmpV_of hO hS hPD hct hCA) ys xs zs hxs hys hzs
   refine ⟨hasV_set_of' hB hA hEA hzT, fun M hw hc hV => ?_⟩
@@ -1046,9 +1052,16 @@ private theorem ev_setUnion (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   rw [trV_retag xs hB hA, trV_retag ys hB' hA, trV_retag zs hB hA]
   exact trV_union hS.data hA hxs hys hzT hzm
 
+private theorem any_no_closure {A : Ty} (hE : EqTy D A) :
+    ∀ {xs : List Value}, (∀ x ∈ xs, HasV D x A) → any_has_closure xs = false
+  | [], _ => rfl
+  | x :: xs, h => by
+    simp only [any_has_closure, no_closure_hasV hE (h x (List.mem_cons_self ..)),
+      any_no_closure hE (fun y hy => h y (List.mem_cons_of_mem _ hy)), Bool.or_false]
+
 /-- The agreement for the intersection of sets. -/
 private theorem ev_setInter (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
-    (hct : CallTy G O P D S n) {s u : Expr} {A : Ty} (hCA : EqTy D A ∨ FunEq S A)
+    (hct : CallTy G O P D S n) {s u : Expr} {A : Ty} (hEq : EqTy D A)
     (ihs : Ev G O P D S n Γ s (.SetType A)) (ihu : Ev G O P D S n Γ u (.SetType A)) :
     Ev G O P D S n Γ (.SetIntersection s u) (.SetType A) := by
   intro env v hE he
@@ -1057,16 +1070,16 @@ private theorem ev_setInter (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   rename_i sv hs'
   ok_split he
   rename_i uv hu'
-  ok_split he
-  rename_i zs hzs
-  cases he
   obtain ⟨hsT, hsM⟩ := ihs env _ hE (eval_set_ok hs')
   obtain ⟨huT, huM⟩ := ihu env _ hE (eval_set_ok hu')
   obtain ⟨B, xs, rfl, hB, hA, hxs⟩ := hasV_set hsT
   have hEA : SetEl D A := (hasV_fragTy hsT).2
   obtain ⟨B', ys, rfl, hB', _, hys⟩ := hasV_set huT
-  simp only [set_elems] at hzs
-  have hz := set_filter_hasV hO P (cmpV_of hO hS hPD hct hCA) ys true hys xs zs hxs hzs
+  simp only [set_op, set_elems, Inox.Equivalent.any_closure_of_has (any_no_closure hEq hxs), Inox.Equivalent.any_closure_of_has (any_no_closure hEq hys), Bool.false_eq_true, or_self, dite_false, ↓reduceDIte] at he
+  ok_split he
+  rename_i zs hzs
+  cases he
+  have hz := set_filter_hasV hO P (cmpV_of hO hS hPD hct (.inl hEq)) ys true hys xs zs hxs hzs
   subst hz
   refine ⟨hasV_set_of' hB hA hEA fun z hz => hxs z (List.mem_filter.mp hz).1, fun M hw hc hV => ?_⟩
   simp only [tr, __smtx_model_eval, hsM M hw hc hV, huM M hw hc hV, set_with]
@@ -1075,7 +1088,7 @@ private theorem ev_setInter (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
 
 /-- The agreement for the difference of sets. -/
 private theorem ev_setDiff (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
-    (hct : CallTy G O P D S n) {s u : Expr} {A : Ty} (hCA : EqTy D A ∨ FunEq S A)
+    (hct : CallTy G O P D S n) {s u : Expr} {A : Ty} (hEq : EqTy D A)
     (ihs : Ev G O P D S n Γ s (.SetType A)) (ihu : Ev G O P D S n Γ u (.SetType A)) :
     Ev G O P D S n Γ (.SetDifference s u) (.SetType A) := by
   intro env v hE he
@@ -1084,16 +1097,16 @@ private theorem ev_setDiff (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   rename_i sv hs'
   ok_split he
   rename_i uv hu'
-  ok_split he
-  rename_i zs hzs
-  cases he
   obtain ⟨hsT, hsM⟩ := ihs env _ hE (eval_set_ok hs')
   obtain ⟨huT, huM⟩ := ihu env _ hE (eval_set_ok hu')
   obtain ⟨B, xs, rfl, hB, hA, hxs⟩ := hasV_set hsT
   have hEA : SetEl D A := (hasV_fragTy hsT).2
   obtain ⟨B', ys, rfl, hB', _, hys⟩ := hasV_set huT
-  simp only [set_elems] at hzs
-  have hz := set_filter_hasV hO P (cmpV_of hO hS hPD hct hCA) ys false hys xs zs hxs hzs
+  simp only [set_op, set_elems, Inox.Equivalent.any_closure_of_has (any_no_closure hEq hxs), Inox.Equivalent.any_closure_of_has (any_no_closure hEq hys), Bool.false_eq_true, or_self, dite_false, ↓reduceDIte] at he
+  ok_split he
+  rename_i zs hzs
+  cases he
+  have hz := set_filter_hasV hO P (cmpV_of hO hS hPD hct (.inl hEq)) ys false hys xs zs hxs hzs
   subst hz
   refine ⟨hasV_set_of' hB hA hEA fun z hz => hxs z (List.mem_filter.mp hz).1, fun M hw hc hV => ?_⟩
   simp only [tr, __smtx_model_eval, hsM M hw hc hV, huM M hw hc hV, set_with]
@@ -1112,7 +1125,7 @@ private theorem ev_mapApply (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   rename_i x hx
   obtain ⟨hmT, hmM⟩ := ihm env _ hE hm
   obtain ⟨hxT, hxM⟩ := ihk env _ hE hx
-  obtain ⟨xs, d, rfl, _, _, hkA, hd, hxs⟩ := hasV_map hmT
+  obtain ⟨A', B', xs, d, rfl, hA', -, hA, _, hkA, hd, hxs⟩ := hasV_map hmT
   have hEM := (hasV_fragTy hmT).2.2.2
   dsimp only at he
   obtain ⟨hget, hvT⟩ := map_get_hasV hS.data hO P hPD hEM.1 hxs hd hxT
@@ -1120,7 +1133,8 @@ private theorem ev_mapApply (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   cases he
   refine ⟨hvT, fun M hw hc hV => ?_⟩
   simp only [tr, __smtx_model_eval, hmM M hw hc hV, hxM M hw hc hV]
-  exact trV_select hS.data hkA hd hxs x
+  rw [trV_map_retag (B := B) xs d hA' hA]
+  exact trV_select hS.data hA hkA hd hxs x
 
 /-- The agreement for the update of a map. -/
 private theorem ev_mapUpdated (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {m k w : Expr}
@@ -1137,16 +1151,17 @@ private theorem ev_mapUpdated (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D 
   obtain ⟨hmT, hmM⟩ := ihm env _ hE hm
   obtain ⟨hxT, hxM⟩ := ihk env _ hE hx
   obtain ⟨hyT, hyM⟩ := ihw env _ hE hy
-  obtain ⟨xs, d, rfl, hA, hB, hkA, hd, hxs⟩ := hasV_map hmT
+  obtain ⟨A', B', xs, d, rfl, hA', hB', hA, hB, hkA, hd, hxs⟩ := hasV_map hmT
   have hEM := (hasV_fragTy hmT).2.2.2
   dsimp only at he
   ok_split he
   rename_i ys hys
   cases he
   obtain ⟨hysT, hl⟩ := map_put_hasV hS.data hO P hPD hEM.1 hxs hxT hyT hys
-  refine ⟨hasV_map_of hA hB hkA hEM.1 hEM.2 hd hysT, fun M hw hc hV => ?_⟩
+  refine ⟨hasV_map_of' hA' hB' hA hB hkA hEM.1 hEM.2 hd hysT, fun M hw hc hV => ?_⟩
   simp only [tr, __smtx_model_eval, hmM M hw hc hV, hxM M hw hc hV, hyM M hw hc hV]
-  exact trV_store hS.data hkA hd hxs hysT hxT hyT hl
+  rw [trV_map_retag (B := B) xs d hA' hA, trV_map_retag (B := B) ys d hA' hA]
+  exact trV_store hS.data hA hkA hd hxs hysT hxT hyT hl
 
 end EvCases
 
@@ -1422,10 +1437,10 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     exact ev_subsetOf hO hS hPD hct hCA ihs ihu
   | @setUnion Γ s u A _ _ hCA ihs ihu =>
     exact ev_setUnion hO hS hPD hct hCA ihs ihu
-  | @setInter Γ s u A _ _ hCA ihs ihu =>
-    exact ev_setInter hO hS hPD hct hCA ihs ihu
-  | @setDiff Γ s u A _ _ hCA ihs ihu =>
-    exact ev_setDiff hO hS hPD hct hCA ihs ihu
+  | @setInter Γ s u A _ _ hEq ihs ihu =>
+    exact ev_setInter hO hS hPD hct hEq ihs ihu
+  | @setDiff Γ s u A _ _ hEq ihs ihu =>
+    exact ev_setDiff hO hS hPD hct hEq ihs ihu
   | @mapApply Γ m k A B _ _ ihm ihk =>
     exact ev_mapApply hO hS hPD ihm ihk
   | @mapUpdated Γ m k w A B _ _ _ ihm ihk ihw =>

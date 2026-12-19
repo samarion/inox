@@ -76,6 +76,7 @@ object ScalaBackend {
     case Term.Var(x) => name(x)
     case Term.IntLit(v) => if (v.isValidInt) s"BigInt($v)" else s"""BigInt("$v")"""
     case Term.BoolLit(v) => v.toString
+    case Term.StrLit(v) => "named(\"" + v + "\")"
     case Term.Ctor(c, args) => args.map(term(_, d)).mkString(s"$c(", ", ", ")")
     case Term.Call(f, args) => args.map(term(_, d)).mkString(s"${name(f)}(", ", ", ")")
     case Term.Builtin(op, Seq(a)) =>
@@ -136,6 +137,9 @@ object ScalaBackend {
     b ++= "import scala.language.unsafeNulls\n\n"
     b ++= "object Semantics {\n"
     b ++= "  type Id = inox.Identifier\n\n"
+    b ++= "  private val names = scala.collection.concurrent.TrieMap[String, Id]()\n\n"
+    b ++= "  /** The identifier of a name that the semantics writes in double quotes, the same each time. */\n"
+    b ++= "  def named(name: String): Id = names.getOrElseUpdate(name, inox.FreshIdentifier(name))\n\n"
     b ++= "  /** The euclidean quotient and remainder, as `div` and `mod` in the semantics; 0 and `a` for a\n"
     b ++= "    * zero `b`, where the semantics leaves them unused. */\n"
     b ++= "  def ediv(a: BigInt, b: BigInt): BigInt = if (b == 0) BigInt(0) else (a - emod(a, b)) / b\n"

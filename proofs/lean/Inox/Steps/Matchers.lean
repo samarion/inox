@@ -69,7 +69,7 @@ theorem setAdds_eval {fuel : Int} {env : Env} {T : Ty} : ∀ (es : List Expr) (s
         | Ok ys =>
           rw [hy] at hi
           refine setAdds_eval es (.SetAdd s e) ys vs' zs ?_ hl' hi
-          simp [fevalA, feval_setA, hs, he, set_elems, hy, set_with]
+          simp [fevalA, feval_setA, hs, he, set_elems, hy, set_with, set_op]
         | Stuck => rw [hy] at hi; simp at hi
         | OutOfFuel => rw [hy] at hi; simp at hi
       | Stuck => rw [hl'] at hl; simp at hl

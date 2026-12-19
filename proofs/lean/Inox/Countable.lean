@@ -24,6 +24,7 @@ instance : Countable Char :=
 instance : Countable String :=
   Function.Injective.countable (f := String.toList) fun _ _ h => String.toList_inj.mp h
 deriving instance Countable for RoundingMode
+deriving instance Countable for BagOp
 
 mutual
 inductive MTy : Type where
@@ -649,6 +650,7 @@ inductive MValue : Type where
   | ClosureV : List Param → Expr → MEnv → MValue
   | PropV : Expr → MEnv → MValue
   | SetV : Ty → MLValue → MValue
+  | SetOpV : Ty → BagOp → MValue → MValue → MValue
   | BagV : Ty → MLBagEntry → MValue
   | MapV : Ty → Ty → MLMapEntry → MValue → MValue
   | ADTV : Id → List Ty → MLValue → MValue
@@ -692,6 +694,7 @@ def toValue : Value → MValue
   | .ClosureV x0 x1 x2 => .ClosureV (x0) (x1) (toEnv x2)
   | .PropV x0 x1 => .PropV (x0) (toEnv x1)
   | .SetV x0 x1 => .SetV (x0) (toLValue x1)
+  | .SetOpV x0 x1 x2 x3 => .SetOpV (x0) (x1) (toValue x2) (toValue x3)
   | .BagV x0 x1 => .BagV (x0) (toLBagEntry x1)
   | .MapV x0 x1 x2 x3 => .MapV (x0) (x1) (toLMapEntry x2) (toValue x3)
   | .ADTV x0 x1 x2 => .ADTV (x0) (x1) (toLValue x2)
@@ -732,6 +735,7 @@ def ofValue : MValue → Value
   | .ClosureV x0 x1 x2 => .ClosureV (x0) (x1) (ofEnv x2)
   | .PropV x0 x1 => .PropV (x0) (ofEnv x1)
   | .SetV x0 x1 => .SetV (x0) (ofLValue x1)
+  | .SetOpV x0 x1 x2 x3 => .SetOpV (x0) (x1) (ofValue x2) (ofValue x3)
   | .BagV x0 x1 => .BagV (x0) (ofLBagEntry x1)
   | .MapV x0 x1 x2 x3 => .MapV (x0) (x1) (ofLMapEntry x2) (ofValue x3)
   | .ADTV x0 x1 x2 => .ADTV (x0) (x1) (ofLValue x2)
@@ -772,6 +776,7 @@ theorem back_toValue : ∀ x : Value, ofValue (toValue x) = x
   | .ClosureV x0 x1 x2 => by simp only [toValue, ofValue, back_toEnv x2]
   | .PropV x0 x1 => by simp only [toValue, ofValue, back_toEnv x1]
   | .SetV x0 x1 => by simp only [toValue, ofValue, back_toLValue x1]
+  | .SetOpV x0 x1 x2 x3 => by simp only [toValue, ofValue, back_toValue x2, back_toValue x3]
   | .BagV x0 x1 => by simp only [toValue, ofValue, back_toLBagEntry x1]
   | .MapV x0 x1 x2 x3 => by simp only [toValue, ofValue, back_toLMapEntry x2, back_toValue x3]
   | .ADTV x0 x1 x2 => by simp only [toValue, ofValue, back_toLValue x2]
