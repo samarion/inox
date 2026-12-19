@@ -723,6 +723,55 @@ def varInstW (D : List Data) (Γ : List (Id × Ty)) (Q ψ : Term) : Bool :=
     | some (τ, φ) => decide (__smtx_typeof (__eo_to_smt τ) = .Bool) && varInst D Γ Q φ
     | none => false
 
+/-- The failure term (`failT`) of the body of the quantifier `p` of one parameter, with the term
+`u` for the parameter, where `B` gives the bodies of the functions that the body calls. -/
+def failAt (D : List Data) (S : List Sig) (B : List (Sig × Expr)) (Γ : List (Id × Ty))
+    (p : Expr) (u : SmtTerm) : Option SmtTerm :=
+  match p with
+  | .Forall [.Param x T] b =>
+    (failT D S (failK D S B (B.length + 1)) (fun _ _ => none) ((x, T) :: Γ) b).bind fun ft =>
+      if noBinder ft then some (substSmt (bindParams (ptys D [(x, T)]) [u]) ft) else none
+  | _ => none
+
+/-- `ψ` is `(or φ l)`, where `φ` is the instance of the quantifier `Q` at a variable of the query
+of the type of its parameter (`varInst`), and where, for each quantifier that the expression `q`
+of the query assumes, whose term is `Q` and whose body may get stuck, the failure term of the body
+at that variable (`failAt`) implies `l` by the clauses `C` under the literals `K`: the instance
+holds where the body has a value, and its failure term where it has none. -/
+def orFailInst (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (B : List (Sig × Expr))
+    (C : List SmtTerm) (K : List (SmtTerm × Bool)) (q : Expr) (Q ψ : Term) : Bool :=
+  match ψ with
+  | .Apply (.Apply (.UOp .or) φ) l =>
+    decide (__smtx_typeof (__eo_to_smt φ) = .Bool) && decide (__smtx_typeof (__eo_to_smt l) = .Bool) &&
+    varInst D Γ Q φ && match Inox.Instantiate.instTerm Q φ with
+    | some u => (qForalls q).all fun p =>
+        !decide (tr D S Γ p = __eo_to_smt Q) || fsafeB D S Γ p ||
+          match failAt D S B Γ p (__eo_to_smt u) with
+          | some f => entailedBy [] C K (.imp f (__eo_to_smt l))
+          | none => false
+    | none => false
+  | _ => false
+
+/-- `orFailInst`, maybe implied by a Boolean `τ`, `(=> τ ψ)`. -/
+def orFailInstW (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (B : List (Sig × Expr))
+    (C : List SmtTerm) (K : List (SmtTerm × Bool)) (q : Expr) (Q ψ : Term) : Bool :=
+  orFailInst D S Γ B C K q Q ψ || match impOf ψ with
+    | some (τ, φ) => decide (__smtx_typeof (__eo_to_smt τ) = .Bool) && orFailInst D S Γ B C K q Q φ
+    | none => false
+
+/-- `t` is `(=> g ψ)`, where `ψ` is an instance "body or failure" (`orFailInstW`) of a universal
+quantifier `Q` of `Qs` that is an assumption that the evaluation of an expression of the query
+`qs` goes through, under the literals that `g` makes known, by the clauses `C`. -/
+def Paths.orFailQuery (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
+    (qs : List Expr) (Qs : List Term) (B : List (Sig × Expr)) (C : List SmtTerm) : Term → Bool
+  | .Apply (.Apply (.UOp .imp) g) ψ =>
+    decide (__smtx_typeof (__eo_to_smt g) = .Bool) &&
+      decide (__smtx_typeof (__eo_to_smt ψ) = .Bool) &&
+      let K := p.under (__eo_to_smt g)
+      Qs.any fun Q => qs.any fun q =>
+        assumesW D S Γ (fun t => t) K (__eo_to_smt Q) q && orFailInstW D S Γ B C K q Q ψ
+  | _ => false
+
 /-- `t` is `(=> g ψ)`, where `ψ` is an instance of a universal quantifier `Q` of `Qs` that is an
 assumption that the evaluation of an expression of the query `qs` goes through, under the literals
 that `g` makes known, whose quantifiers of that term can't get stuck (`qSafeB`), maybe implied by
@@ -765,8 +814,11 @@ def reachedCovered0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
   let Qs := r.query.flatMap Inox.Instantiate.foralls
   let instE := Std.HashSet.ofList (((substitutedE r ++ foldedE r).filter fun q =>
     decide (__eo_to_smt q.2.2 = q.2.1) && p.instQuery D S Γ qs Qs R typed q.2.2).map (·.1))
+  let B := (funEqs r).map fun e => (sigOf e, bodyOf e)
   fun t => ({ r with equations := [] } : TermSteps).covered t || ok (__eo_to_smt t) ||
-    inst.contains t || p.instQuery D S Γ qs Qs R typed t || instE.contains t
+    inst.contains t || (p.instQuery D S Γ qs Qs R typed t ||
+      typed && p.orFailQuery D S Γ qs Qs B ((extend r.base r.fresh).map __eo_to_smt) t) ||
+    instE.contains t
 
 /-- `reachedCovered0T` where the variables of the query may not be of their types. -/
 def reachedCovered0X (r : TermSteps) (R : List Refinement) (Rr : List ResultRef) :

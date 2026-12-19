@@ -3393,8 +3393,18 @@ theorem holds_reachedCovered0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW
     obtain ⟨q, ⟨hmem, hg⟩, rfl⟩ := h
     rw [eval_of_substituted hty hsub hsat hmem]
     exact hok _ (by simpa using hg)
-  · subst hSr hΓr
-    exact instQuery_sound hO hTW hty hS hP hpw hEnv hM hqs hTy h
+  · rcases h with h | h
+    · subst hSr hΓr
+      exact instQuery_sound hO hTW hty hS hP hpw hEnv hM hqs hTy h
+    · simp only [Bool.and_eq_true] at h
+      subst hSr hΓr
+      refine orFailQuery_sound hO hTW hty hS hP hpw hEnv hM hqs (hTy h.1) ?_ ?_ h.2
+      · intro q hq
+        obtain ⟨e, he, rfl⟩ := List.mem_map.mp hq
+        exact ⟨(hE e he).1, (hE e he).2.1, (hE e he).2.2.1⟩
+      · intro c hc
+        obtain ⟨t', ht', rfl⟩ := List.mem_map.mp hc
+        exact hsat.2 t' (hsub ht')
   · simp only [List.mem_map, List.mem_filter, Bool.and_eq_true, decide_eq_true_eq] at h
     obtain ⟨q, ⟨hmem, he, hi⟩, rfl⟩ := h
     have hs : __smtx_model_eval M (__eo_to_smt q.1) = __smtx_model_eval M q.2.1 := by
