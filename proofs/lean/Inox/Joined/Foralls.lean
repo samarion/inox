@@ -2956,6 +2956,14 @@ def freeBodyRen (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
     | _ => none
   | none => none
 
+/-- The body of a function of the input without the checks of the refinements of its result,
+`let y = b in assume(p, y)` (`readInput`), which the functions of the certificate leave out. -/
+def peelResultRefs : Expr → Expr
+  | .Let y a (.Assume p (.Variable y')) => if y = y' then peelResultRefs a else .Let y a (.Assume p (.Variable y'))
+  | .Let y a (.PropAssume p (.Variable y')) =>
+    if y = y' then peelResultRefs a else .Let y a (.PropAssume p (.Variable y'))
+  | b => b
+
 /-- The body of the function of the program of Logos that the function `s` of the query, which
 no equation defines, is: the body of `freeBodyRen` where the body of the function of the input is
 lowered to it, and otherwise the lowering of that body (`lower`), with its lets inlined and its
@@ -2971,16 +2979,19 @@ def freeBody (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
       if ps.length == s.params.length && ks.length == ps.length then
         let S := (L0.sig R).scope f tp
         let Γ := paramsCtx ps (s.params.map Prod.fst) ks
-        let low : Option Expr := match k with
+        -- the body with the checks of its result, else without them (`peelResultRefs`)
+        let lowAt (b : Expr) : Option Expr := match k with
           | .sbv w => match atK (lower S lc 1000 Γ b) (.bv true w) with
             | some (.BVUnsignedToSigned b') => some b'
             | _ => none
           | k => atK (lower S lc 1000 Γ b) k
+        let low : Option Expr := lowAt b <|> lowAt (peelResultRefs b)
         match freeBodyRen R L0 s with
         | some b' =>
           let ok := match k with
-            | .sbv w => lowersCheck S 1000 Γ b (.BVUnsignedToSigned b') (.bv true w)
-            | k => lowersCheck S 1000 Γ b b' k
+            | .sbv w => lowersCheck S 1000 Γ b (.BVUnsignedToSigned b') (.bv true w) ||
+                lowersCheck S 1000 Γ (peelResultRefs b) (.BVUnsignedToSigned b') (.bv true w)
+            | k => lowersCheck S 1000 Γ b b' k || lowersCheck S 1000 Γ (peelResultRefs b) b' k
           if ok then some b' else low <|> some b'
         | none => low
       else freeBodyRen R L0 s
@@ -3066,13 +3077,6 @@ def qdOf (R : InputRead) (r : TermSteps) (L : Link) (s : Id) : Bool :=
     Inox.Bridge.simpleDataN (Inox.Bridge.simpleNames (dataOf r)) (dataOf r) &&
     (Inox.Bridge.simpleNames (dataOf r)).contains s && (findData (dataOf r) s).isSome
 
-/-- The body of a function of the input without the checks of the refinements of its result,
-`let y = b in assume(p, y)` (`readInput`), which the functions of the certificate leave out. -/
-def peelResultRefs : Expr → Expr
-  | .Let y a (.Assume p (.Variable y')) => if y = y' then peelResultRefs a else .Let y a (.Assume p (.Variable y'))
-  | .Let y a (.PropAssume p (.Variable y')) =>
-    if y = y' then peelResultRefs a else .Let y a (.PropAssume p (.Variable y'))
-  | b => b
 
 /-- Where its body without the checks of the refinements of its result is lowered to `b'`, so is
 the body: where the checks hold, the body has the value of the body without them. -/
