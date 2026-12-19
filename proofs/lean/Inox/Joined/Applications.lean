@@ -24,6 +24,7 @@ import Inox.Joined.FunRec
 import Inox.Joined.FnClo
 import Inox.Joined.PropCodes
 import Inox.Joined.TypingGraphTy
+import Inox.Joined.QueryGuards
 import Inox.Rules.TypingPaths
 import Inox.Joined.FalseSound
 import Inox.Joined.WitVals
@@ -10870,16 +10871,12 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       exact ⟨max B' 1, fun m hm => hσ e' m _ (le_trans (le_max_right _ _) hm)
         (hB' m (le_trans (le_max_left _ _) hm))⟩
     -- the conjunct that the constraints of the input are lowered to, under the typings
-    have hLowF : ∀ q', lowerOk R L (lowM R r L) q' = true → ∃ N : Int, ∀ m, N ≤ m →
-        feval (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') q' =
-          .Ok (.BoolV true) := by
-      intro q' hlowC
-      simp only [lowerOk, Bool.and_eq_true, List.all_eq_true] at hlowC
-      obtain ⟨hbool, hlowC⟩ := hlowC
-      split at hlowC
-      · next c' hc' =>
-        cases Inox.Lowered.exprEq_eq _ _ _ hlowC
-        refine hLS q' ?_
+    have hLowC : ∀ q' c', (∀ x ∈ R.final.tail, boolExpr R.funs x = true) →
+        Inox.Lowered.lowerC (L.sig R) L.lamCode (lowM R r L) (lowerForallR (L.sig R) L.lamCode 1000)
+          (Link.binders (R.final.headD (.BooleanLiteral true)) q') (boolExpr R.funs)
+          (fun qs Γ => wctx Γ (L.wg R) L.ω qs) 1000 (L.ctx R) (typings R) R.final = some c' →
+        ∃ N : Int, ∀ m, N ≤ m → feval (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') c' = .Ok (.BoolV true) := by
+        intro q' c' hbool hc'
         have hLow : Inox.Lowered.LowSound (L.sig R) (L.ctx R) O R.program (Env.Env [] bs)
             (appGraph cd O R L (codesT cd) (dataOf r)) (linkProgram R r L0) (Env.Env [] bs') := by
           intro e e' h fuel b hv
@@ -10927,6 +10924,29 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             obtain ⟨f0, hf0⟩ := hFin p hpR
             exact ⟨f0, hbl p (hbool p hp) f0 hf0⟩
         exact ⟨m, hm⟩
+    have hLowF : ∀ q', lowerOk R L (lowM R r L) q' = true → ∃ N : Int, ∀ m, N ≤ m →
+        feval (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') q' =
+          .Ok (.BoolV true) := by
+      intro q' hlowC
+      simp only [lowerOk, Bool.and_eq_true, List.all_eq_true] at hlowC
+      obtain ⟨hbool, hlowC⟩ := hlowC
+      split at hlowC
+      · next c' hc' =>
+        cases Inox.Lowered.exprEq_eq _ _ _ hlowC
+        exact hLS q' (hLowC _ _ hbool hc')
+      · cases hlowC
+    have hLowW : ∀ q', lowerOkW R L (lowM R r L) q' = true → ∃ N : Int, ∀ m, N ≤ m →
+        feval (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') q' =
+          .Ok (.BoolV true) := by
+      intro q' hlowC
+      simp only [lowerOkW, Bool.and_eq_true, List.all_eq_true] at hlowC
+      obtain ⟨hbool, hlowC⟩ := hlowC
+      split at hlowC
+      · next c' hc' =>
+        have hTG := tysGraph_appGraph (cd := cd) (D := dataOf r) (O := O) (C := codesT cd) htys
+        refine hLS q' (weakOk_true hO (fun g hs => ?_) 4 c' _ hlowC (hLowC _ _ hbool hc'))
+        obtain ⟨⟨g0, k, T⟩, hf⟩ := Option.isSome_iff_exists.mp hs
+        exact ⟨_, hTG g g0 k T hf, fun v => ⟨_, rfl⟩⟩
       · cases hlowC
     -- the assumptions of the typings of the variables hold
     have hAsm : ∀ a, typedAsm R L a = true → ∃ N : Int, ∀ m, N ≤ m →
@@ -11122,7 +11142,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         · refine ⟨0, fun m hm => ?_⟩
           have hym := hfe m hm
           simp [feval_boolA, fevalA, hym, hcc]
-    have hAsms : ∀ n q', typedAsmsOk R L (lowerOk R L (lowM R r L)) n q' = true → ∃ N : Int, ∀ m, N ≤ m →
+    have hAsms : ∀ n q', typedAsmsOk R L (lowerOkW R L (lowM R r L)) n q' = true → ∃ N : Int, ∀ m, N ≤ m →
         feval (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') q' =
           .Ok (.BoolV true) := by
       intro n
@@ -11137,7 +11157,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           · obtain ⟨Na, hNa⟩ := hAsm a ha
             obtain ⟨Nb, hNb⟩ : ∃ N : Int, ∀ m, N ≤ m →
                 feval (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) m
-                  (Env.Env [] bs') b = .Ok (.BoolV true) := hb.elim (hLowF b) (ih b)
+                  (Env.Env [] bs') b = .Ok (.BoolV true) := hb.elim (hLowW b) (ih b)
             refine ⟨max Na Nb, fun m hm => ?_⟩
             have hA' := hNa m (le_trans (le_max_left _ _) hm)
             have hB' := hNb m (le_trans (le_max_right _ _) hm)
@@ -11151,7 +11171,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
               obtain ⟨Nb, hNb⟩ : ∃ N : Int, ∀ m, N ≤ m →
                   feval (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) m
                     (Env.Env [] bs') (.Assume c b) = .Ok (.BoolV true) :=
-                hb.elim (hLowF _) (ih _)
+                hb.elim (hLowW _) (ih _)
               refine ⟨max Na Nb, fun m hm => ?_⟩
               have hA' := hNa m (le_trans (le_max_left _ _) hm)
               have hB' := hNb m (le_trans (le_max_right _ _) hm)
@@ -12403,6 +12423,10 @@ theorem lowerOk_interps (R : InputRead) (is : List Interpretation) (L : Link)
     (M : List (Id × List Ty × Id)) :
     lowerOk { R with interps := is } L M = lowerOk R L M := rfl
 
+theorem lowerOkW_interps (R : InputRead) (is : List Interpretation) (L : Link)
+    (M : List (Id × List Ty × Id)) :
+    lowerOkW { R with interps := is } L M = lowerOkW R L M := rfl
+
 theorem lowM_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     lowM { R with interps := is } r L = lowM R r L := rfl
 
@@ -12411,7 +12435,7 @@ theorem linkCheckAt_interps (R : InputRead) (is : List Interpretation) (r : Term
   unfold linkCheckAt linkCheckWith qArms
   simp only [sig_interps, ctx_interps, wkeys_interps, dlc_interps, lp_interps,
     fb_interps, final_interps, typings_interps, exs_interps, falseQ_interps, refs_interps, app_interps,
-    instFields_interps, unints_interps, fieldKind_interps, typedAsmsOk_interps, lowerOk_interps,
+    instFields_interps, unints_interps, fieldKind_interps, typedAsmsOk_interps, lowerOk_interps, lowerOkW_interps,
     lowM_interps]
   rfl
 

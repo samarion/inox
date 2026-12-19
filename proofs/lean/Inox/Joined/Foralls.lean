@@ -3332,6 +3332,16 @@ def negWits (R : InputRead) (ω : List (Id × Id)) : List (Id × Id) :=
       | _ => []
     | _ => []
 
+/-- The types of the parameters of the quantifiers of `e`, within `n` levels. -/
+def quantTys : Nat → Expr → List Ty
+  | 0, _ => []
+  | n + 1, e => match e with
+    | .Forall ps b => ps.map (fun | .Param _ T => T) ++ quantTys n b
+    | .PropAnd es | .PropOr es | .And es | .Or es => es.flatMap (quantTys n)
+    | .PropNot a | .Not a => quantTys n a
+    | .PropImplies a b | .Implies a b | .PropAssume a b | .Assume a b => quantTys n a ++ quantTys n b
+    | _ => []
+
 /-- The types that `T` is made of, `T` first. -/
 partial def subTys (T : Ty) : List Ty :=
   T :: match T with
@@ -3485,12 +3495,13 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
     let txt ← Inox.typingSymbolType n
     let .ok s := Logos.Sexp.Parser.sexp.run txt | none
     let T ← R.sortTy s
-    -- the type of a variable or a field of the input, or one they are made of, that is the
-    -- same up to the names of its refinements and parameters (`alphaTy`), which the name of the
-    -- symbol doesn't keep
+    -- the type of a variable, a field or a parameter of a quantifier of the input, or one they
+    -- are made of, that is the same up to the names of its refinements and parameters
+    -- (`alphaTy`), which the name of the symbol doesn't keep
     let cands := (R.vars.map (fun (x, U) => R.tyOf x U) ++
       R.ctors.flatMap (fun (c : Constructor) => match c with
-        | .Constructor _ _ fs => fs.map fun (p : Param) => match p with | .Param _ U => U)).flatMap subTys
+        | .Constructor _ _ fs => fs.map fun (p : Param) => match p with | .Param _ U => U) ++
+      R.final.flatMap (quantTys 20)).flatMap subTys
     let T := (cands.find? fun U => (alphaTy 100 0 U).any (tyEq 100 · T)).getD T
     pure (g, kindOfTy T, T)
   { L with tys := tys.filter (tysCheck R r L) }
@@ -3912,6 +3923,40 @@ def lowerOk (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Ex
     | some c' => Inox.Lowered.exprEq 1000 c' (lamSub L q')
     | none => false
 
+/-- The call `g` of a typing symbol of the link at the variable `w`. -/
+def symGuard (L : Link) (w : Id) : Expr → Bool
+  | .FunctionInvocation g [] [.Variable w'] => w' == w && (L.tys.find? (·.1 == g)).isSome
+  | _ => false
+
+/-- An expression whose value, if any, is a Boolean. -/
+def boolHead : Expr → Bool
+  | .Equals _ _ | .Not _ | .Implies _ _ => true
+  | _ => false
+
+/-- The conjunct `q` of the query is the lowering `c` of the input up to the guards of its
+quantifiers: `c` itself, a conjunction of conjuncts that are those of `c` up to their guards, or
+the assumption of a quantifier of one parameter whose body, of a Boolean value, is guarded in `q`
+by the call of a typing symbol of the link at the parameter. -/
+def weakOk (L : Link) : Nat → Expr → Expr → Bool
+  | 0, c, q => Inox.Lowered.exprEq 1000 c q
+  | n + 1, c, q => Inox.Lowered.exprEq 1000 c q || match c, q with
+    | .And cs, .And qs => cs.length == qs.length && (cs.zip qs).all fun (c, q) => weakOk L n c q
+    | .PropAssume (.Forall ps b) t, .PropAssume (.Forall ps' (.Implies g b')) t' =>
+      Inox.Lowered.exprEq 1000 (.PropAssume (.Forall ps b) t) (.PropAssume (.Forall ps' b') t') && boolHead b &&
+        (match ps with
+          | [.Param w _] => symGuard L w g
+          | _ => false)
+    | _, _ => false
+
+/-- `lowerOk` up to the guards of the quantifiers of the query (`weakOk`). -/
+def lowerOkW (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Expr) : Bool :=
+  R.final.tail.all (boolExpr R.funs) &&
+    match Inox.Lowered.lowerC (L.sig R) L.lamCode M (lowerForallR (L.sig R) L.lamCode 1000)
+      (Link.binders (R.final.headD (.BooleanLiteral true)) q') (boolExpr R.funs)
+      (fun qs Γ => wctx Γ (L.wg R) L.ω qs) 1000 (L.ctx R) (typings R) R.final with
+    | some c' => weakOk L 4 c' (lamSub L q')
+    | none => false
+
 /-- The typing symbol `g` of the link holds of the variable `q` of the query, a function value:
 `q` is the lowering of a variable of the input of a closed type of function values, to its code
 (`.code`), and `g` is the typing symbol of that type at the kind `.prim`, whose values are codes. -/
@@ -4047,7 +4092,7 @@ def qArms (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
           (L.gkeys R).all fun (y, _) => !occurs_free y e')
         (boolExpr R.funs) (fkX R L D (sigsR r) Γt) (fkX R L D (sigsR r) Γt) 1000 q q') ||
     R.extEq && witDefOk R L W Γt Qt q' ||
-    typedAsmsOk R L (lowerOk R L (lowM R r L)) 4 q'
+    typedAsmsOk R L (lowerOkW R L (lowM R r L)) 4 q'
 
 /-- The input is lowered to the program and the query that Logos reads from the certificate:
 the equations define every function that the query calls, each expression of the query is
