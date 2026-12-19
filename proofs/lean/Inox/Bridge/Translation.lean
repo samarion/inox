@@ -516,6 +516,47 @@ def wrapRefs : List (Id × Expr) → Expr → Expr
   | [], b => b
   | (y, p) :: ws, b => wrapRefs ws (.Let y b (refCheck p (.Variable y)))
 
+/-- The checks of the refinements of its result that a body makes (`wrapRefs`), innermost
+first, and the body under them. -/
+def splitRefs : Expr → List (Id × Expr) × Expr
+  | .Let y a (.Assume p (.Variable y')) =>
+    if y = y' ∧ Inox.FMono.propForm p = false then
+      ((splitRefs a).1 ++ [(y, p)], (splitRefs a).2)
+    else ([], .Let y a (.Assume p (.Variable y')))
+  | .Let y a (.PropAssume p (.Variable y')) =>
+    if y = y' ∧ Inox.FMono.propForm p = true then
+      ((splitRefs a).1 ++ [(y, p)], (splitRefs a).2)
+    else ([], .Let y a (.PropAssume p (.Variable y')))
+  | e => ([], e)
+
+theorem wrapRefs_append : ∀ (ws vs : List (Id × Expr)) (b : Expr),
+    wrapRefs (ws ++ vs) b = wrapRefs vs (wrapRefs ws b)
+  | [], _, _ => rfl
+  | _ :: ws, vs, _ => wrapRefs_append ws vs _
+
+/-- The split is exact: the checks wrap the body back to the whole. -/
+theorem wrapRefs_splitRefs : ∀ e, wrapRefs (splitRefs e).1 (splitRefs e).2 = e := by
+  intro e
+  induction e using splitRefs.induct with
+  | case1 y a p y' h ih =>
+    obtain ⟨rfl, hp⟩ := h
+    rw [splitRefs, if_pos ⟨rfl, hp⟩]
+    simp only [wrapRefs_append, wrapRefs, ih, refCheck, hp]
+    rfl
+  | case2 y a p y' h =>
+    rw [splitRefs, if_neg h]; rfl
+  | case3 y a p y' h ih =>
+    obtain ⟨rfl, hp⟩ := h
+    rw [splitRefs, if_pos ⟨rfl, hp⟩]
+    simp only [wrapRefs_append, wrapRefs, ih, refCheck, hp]
+    rfl
+  | case4 y a p y' h =>
+    rw [splitRefs, if_neg h]; rfl
+  | case5 e h1 h2 =>
+    rw [splitRefs]
+    · rfl
+    all_goals assumption
+
 /-- The body of `s` in `P` is `body` with the checks `ws` of its result (`wrapRefs`), and the
 graph `G` doesn't answer its calls. -/
 def HasBodyW (G : Graph) (P : Program) (s : Sig) (ws : List (Id × Expr)) (body : Expr) : Prop :=

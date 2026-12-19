@@ -83,55 +83,49 @@ def cxCallClauses (r : TermSteps) (checks : List (SmtTerm × SmtTerm)) : List Sm
       | _ => none
     | _ => []
 
+/-- The constants of the terms `ts`. -/
+def constsSmt (ts : List SmtTerm) : List SmtTerm :=
+  ((ts.flatMap subtermsSmt).filter fun | .UConst _ _ => true | _ => false).eraseDups
+
+/-- The clauses `(=> c b[k])` of the calls `c` whose checks state that they are a quantifier
+`(forall x b)`, at the constants `k` of the sort of its variable (`forall_inst_const`). -/
+def instCallClauses (ks : List SmtTerm) (checks : List (SmtTerm × SmtTerm)) : List SmtTerm :=
+  checks.flatMap fun (c, u) => match u with
+    | .eq c' Q =>
+      if c' = c then match forallParts Q with
+        | some (s, T, b) => ks.filterMap fun k => match k with
+          | .UConst kn K =>
+            if (decide (K = T) && __smtx_type_wf T && noBinder b &&
+                decide (__smtx_typeof (substVar s T (.UConst kn T) b) = .Bool)) = true then
+              some (.imp c (substVar s T (.UConst kn T) b))
+            else none
+          | _ => none
+        | none => []
+      else []
+    | _ => []
+
+/-- The terms `ts` with the clauses of the steps that define the symbols they mention, `n` times
+over: where a fact names calls by the symbols of the steps. -/
+def withDefs (r : TermSteps) : Nat → List SmtTerm → List SmtTerm
+  | 0, ts => ts
+  | n + 1, ts =>
+    let subs := ts.flatMap subtermsSmt
+    let more := r.fresh.flatMap fun st =>
+      if subs.contains (__eo_to_smt st.const) then st.clauses.map __eo_to_smt else []
+    if more.all ts.contains then ts else withDefs r n (ts ++ more.filter (!ts.contains ·))
+
+/-- The calls whose checks may tell of `t`: those of `t` and of the definitions of its symbols. -/
+def refCands (r : TermSteps) (t : SmtTerm) : List SmtTerm := callsInTerms (withDefs r 4 [t])
+
 /-- The clauses of the checks of the results of the calls of `t` that the query reaches, and of
 the counterexamples that make those calls true (`cxCallClauses`). -/
 def refFactClauses (r : TermSteps) (cs : ResultChecks) (t : SmtTerm) : List SmtTerm :=
   let p := pathsI r
-  let calls := (callsInTerms [t]).filter fun c => reachedBy p.eqs p.base p.alls (callsI r) [] c
+  let calls := (refCands r t).filter fun c => reachedBy p.eqs p.base p.alls (callsI r) [] c
   let checks := calls.flatMap fun c =>
     (callChecks (dataOf r) (sigsR r) cs c).map fun u => (c, u)
-  checks.map (·.2) ++ cxCallClauses r checks
-
-/-- The checks of the refinements of its result that a body makes (`wrapRefs`), innermost
-first, and the body under them. -/
-def splitRefs : Expr → List (Id × Expr) × Expr
-  | .Let y a (.Assume p (.Variable y')) =>
-    if y = y' ∧ Inox.FMono.propForm p = false then
-      ((splitRefs a).1 ++ [(y, p)], (splitRefs a).2)
-    else ([], .Let y a (.Assume p (.Variable y')))
-  | .Let y a (.PropAssume p (.Variable y')) =>
-    if y = y' ∧ Inox.FMono.propForm p = true then
-      ((splitRefs a).1 ++ [(y, p)], (splitRefs a).2)
-    else ([], .Let y a (.PropAssume p (.Variable y')))
-  | e => ([], e)
-
-theorem wrapRefs_append : ∀ (ws vs : List (Id × Expr)) (b : Expr),
-    wrapRefs (ws ++ vs) b = wrapRefs vs (wrapRefs ws b)
-  | [], _, _ => rfl
-  | _ :: ws, vs, _ => wrapRefs_append ws vs _
-
-/-- The split is exact: the checks wrap the body back to the whole. -/
-theorem wrapRefs_splitRefs : ∀ e, wrapRefs (splitRefs e).1 (splitRefs e).2 = e := by
-  intro e
-  induction e using splitRefs.induct with
-  | case1 y a p y' h ih =>
-    obtain ⟨rfl, hp⟩ := h
-    rw [splitRefs, if_pos ⟨rfl, hp⟩]
-    simp only [wrapRefs_append, wrapRefs, ih, refCheck, hp]
-    rfl
-  | case2 y a p y' h =>
-    rw [splitRefs, if_neg h]; rfl
-  | case3 y a p y' h ih =>
-    obtain ⟨rfl, hp⟩ := h
-    rw [splitRefs, if_pos ⟨rfl, hp⟩]
-    simp only [wrapRefs_append, wrapRefs, ih, refCheck, hp]
-    rfl
-  | case4 y a p y' h =>
-    rw [splitRefs, if_neg h]; rfl
-  | case5 e h1 h2 =>
-    rw [splitRefs]
-    · rfl
-    all_goals assumption
+  checks.map (·.2) ++ instCallClauses (constsSmt (withDefs r 4 [t])) checks ++
+    cxCallClauses r checks
 
 section Sound
 variable [FunTyping] {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
@@ -224,7 +218,7 @@ theorem eval_refFactClauses (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (t : SmtTerm) : ∀ u ∈ refFactClauses r cs t, __smtx_model_eval M u = .Boolean true := by
   have hK : KSound M [] := fun _ h => absurd h List.not_mem_nil
   -- the checks of the calls that the query reaches hold
-  have hchecks : ∀ c u, (c, u) ∈ ((callsInTerms [t]).filter fun c =>
+  have hchecks : ∀ c u, (c, u) ∈ ((refCands r t).filter fun c =>
         reachedBy (pathsI r).eqs (pathsI r).base (pathsI r).alls (callsI r) [] c).flatMap
         (fun c => (callChecks (dataOf r) (sigsR r) cs c).map fun u => (c, u)) →
       __smtx_model_eval M u = .Boolean true := by
@@ -238,8 +232,47 @@ theorem eval_refFactClauses (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       (called_of_reachedBy hO hTW hty hS hP hE hM hJ hK hr) _ hu'
   intro u hu
   simp only [refFactClauses, List.mem_append, List.mem_map] at hu
-  rcases hu with ⟨⟨c, u'⟩, hm, rfl⟩ | hu
+  rcases hu with (⟨⟨c, u'⟩, hm, rfl⟩ | hu) | hu
   · exact hchecks c u' hm
+  · -- an instance of the quantifier of a check, where the call holds
+    simp only [instCallClauses] at hu
+    obtain ⟨⟨c, u'⟩, hm, hu⟩ := List.mem_flatMap.mp hu
+    have hu'v := hchecks c u' hm
+    cases u' <;> simp only [List.not_mem_nil] at hu
+    rename_i c' Q
+    split at hu
+    swap
+    · simp at hu
+    rename_i hcc
+    subst hcc
+    cases hf : forallParts Q with
+    | none => rw [hf] at hu; simp at hu
+    | some p =>
+      obtain ⟨s, T, b⟩ := p
+      rw [hf] at hu
+      obtain ⟨k, -, hu⟩ := List.mem_filterMap.mp hu
+      cases k <;> simp only [reduceCtorEq] at hu
+      rename_i kn K
+      split at hu
+      swap
+      · cases hu
+      rename_i hk
+      cases hu
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hk
+      obtain ⟨⟨⟨rfl, hT⟩, hb⟩, hty1⟩ := hk
+      have hQ := forallParts_eq hf
+      obtain ⟨bq, hbq⟩ := exists_bool_not_exists M s K b
+      rw [← hQ] at hbq
+      have hcQ : __smtx_model_eval M c' = __smtx_model_eval M Q :=
+        eval_eq_true_eq hu'v (by rw [hbq]; intro r h; cases h)
+      simp only [__smtx_model_eval, __smtx_model_eval_imp]
+      rw [hcQ, hbq]
+      cases bq
+      · obtain ⟨x, hx⟩ := eval_bool hty hM.wf hty1
+        rw [hx]
+        simp [__smtx_model_eval_or, __smtx_model_eval_not, native_or, native_not]
+      · rw [Inox.Fresh.forall_inst_const hty hT hb hty1 hM.wf (hQ ▸ hbq)]
+        simp [__smtx_model_eval_or, __smtx_model_eval_not, native_or, native_not]
   simp only [cxCallClauses, List.mem_flatMap] at hu
   obtain ⟨st, hst, hu⟩ := hu
   cases st <;> simp only [List.not_mem_nil] at hu

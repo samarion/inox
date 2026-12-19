@@ -1188,7 +1188,7 @@ structure LinkChecks (qOk : Inox.Semantics.Expr → Bool) (R : InputRead)
         L.mg.any (fun m => m.h == x.1.name || m.c == x.1.name)) ||
         L.cs.any (·.1 == x.1.name)) || L.fps.any (·.1 == x.1.name) || L.lf.any (·.1 == x.1.name) ||
         ((Inox.Bridge.kind (Inox.Bridge.dataOf r) x.1.ret).isSome &&
-          Inox.Bridge.infer (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r) x.1.params x.2 ==
+          Inox.Bridge.infer (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r) x.1.params (Inox.Bridge.splitRefs x.2).2 ==
             Inox.Bridge.kind (Inox.Bridge.dataOf r) x.1.ret)) = true
   vars : R.vars.all (fun p =>
       isPrimTy p.2 || isDataTy p.2 || isFunTy p.2 ||
@@ -2807,7 +2807,7 @@ private structure LinkCheckParts (R : InputRead) (r : Inox.TermSteps) (L : Link)
        L.mg.any (fun m => m.h == p.1.name || m.c == p.1.name)) ||
        L.cs.any (·.1 == p.1.name)) || L.fps.any (·.1 == p.1.name) || L.lf.any (·.1 == p.1.name) ||
        (Inox.Bridge.kind (Inox.Bridge.dataOf r) p.1.ret).isSome &&
-         (Inox.Bridge.infer (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r) p.1.params p.2 ==
+         (Inox.Bridge.infer (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r) p.1.params (Inox.Bridge.splitRefs p.2).2 ==
            Inox.Bridge.kind (Inox.Bridge.dataOf r) p.1.ret)) = true
   dataMap : dataMapOk R.ctors R.sorts (L.sig R).ctors (Inox.Bridge.dataOf r) L.μ = true
   ψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true
@@ -3250,7 +3250,7 @@ private theorem apps_graphTy_of_mem {O : Inox.Semantics.Oracle} {qOk : Inox.Sema
       p.1.app = false → p.1.fail = false →
       (linkIntendedGraph O R L p.1.name = none ∧
         Inox.Bridge.HasTy (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
-          p.1.params p.2 p.1.ret) ∨
+          p.1.params (Inox.Bridge.splitRefs p.2).2 p.1.ret) ∨
         @Inox.Bridge.GraphTy (mkTyping (linkHs R r L0)) Inox.Bridge.FunCodes.classes
           (linkIntendedGraph O R L) (Inox.Bridge.dataOf r) p.1 := by
   rw [hHs]
@@ -3471,7 +3471,7 @@ private theorem apps_graphTy_of_mem {O : Inox.Semantics.Oracle} {qOk : Inox.Sema
       simp only [linkIntendedGraph, Inox.Lowered.intendedGraph, happs_none, hlamsC_none,
         intendedBaseG, hυ_none, hmg1_none, hmg2_none, hcs_none, hfps_none, hlm_none]
     have hty := @Inox.Bridge.infer_sound (mkTyping (linkHs R r L)) Inox.Bridge.FunCodes.classes
-      (Inox.Bridge.dataOf r) hD hFo (Inox.Bridge.sigsR r) p.1.params p.2 k0 hinfer
+      (Inox.Bridge.dataOf r) hD hFo (Inox.Bridge.sigsR r) p.1.params (Inox.Bridge.splitRefs p.2).2 k0 hinfer
     rw [kind_ty hk0] at hty
     exact ⟨hg_none, hty⟩
 

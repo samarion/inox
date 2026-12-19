@@ -7658,7 +7658,7 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
     (freeBodies R r L0).length = (freeSigs r).length ∧
       ∀ p ∈ (freeSigs r).zip (freeBodies R r L0), p.1.app = false → p.1.fail = false →
         (appGraph cd O R L (codes cd) (dataOf r) p.1.name = none ∧
-          HasTy (dataOf r) (sigsR r) p.1.params p.2 p.1.ret) ∨
+          HasTy (dataOf r) (sigsR r) p.1.params (splitRefs p.2).2 p.1.ret) ∨
         GraphTy (appGraph cd O R L (codes cd) (dataOf r)) (dataOf r) p.1 := by
   unfold linkCheckAt linkCheckWith qArms at hlink
   rw [← hLp0, ← hFb0] at hlink
