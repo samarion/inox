@@ -1301,6 +1301,10 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | assume {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK}
       (hp : Lowers S Γ p p' .any) (ha : Lowers S Γ a a' k) :
       Lowers S Γ (.Assume p a) (.Assume p' a') k
+  /-- An assumption that the lowering leaves out, such as the check of the refinement of a
+  function's result: where the assumption holds, the expression has the value of its body. -/
+  | dropAssume {Γ : Id → Option (Expr × LK)} {p a a' : Expr} {k : LK}
+      (ha : Lowers S Γ a a' k) : Lowers S Γ (.Assume p a) a' k
   /-- A universal quantifier over the integers and the Booleans: a proposition, whose body is
   one or has a primitive value. -/
   | forallQ {Γ : Id → Option (Expr × LK)} {ps ps' : List Param} {ks : List LK} {b b' : Expr}
