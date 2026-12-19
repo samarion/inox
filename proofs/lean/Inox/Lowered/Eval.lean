@@ -418,6 +418,36 @@ theorem envOk_letDrop {G : Graph} {O : Oracle} {P : Program} {K : Id → Option 
     obtain ⟨v, h1, h2, h3⟩ := h z y k hz
     exact ⟨v, by simpa [env_bind, env_vars, lookup_var, hzx] using h1, h2, h3⟩
 
+/-- A let of the input lowered to a let of the program: the variable of the input stands for that
+of the program, where the context's other variables stand for other variables of the program. -/
+theorem envOk_letLet {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
+    {T : Id → Option (Id × List Ty × List LK)}
+    {Γ : Id → Option (Expr × LK)} {env env' : Env} {x x' : Id} {ka : LK} {va va' : Value}
+    {B : Int} (h : EnvOk G O P K C T Cd B Γ env env')
+    (hfr : ∀ z e kz, Γ z = some (e, kz) → ∃ w, e = .Variable w ∧ w ≠ x')
+    (hk : Has T Cd ka va) (hr : VK K C ka va va') :
+    EnvOk G O P K C T Cd B (bindCtx Γ x (some (.Variable x', ka))) (env_bind env x va)
+      (env_bind env' x' va') := by
+  intro z y k hz
+  cases env with
+  | Env tys bs =>
+  cases env' with
+  | Env tys' bs' =>
+  by_cases hzx : z = x
+  · subst hzx
+    simp only [bindCtx, if_true, Option.some.injEq, Prod.mk.injEq] at hz
+    obtain ⟨rfl, rfl⟩ := hz
+    exact ⟨va, by simp [env_bind, env_vars, lookup_var], hk, va', hr,
+      fun _ _ => by simp [fevalA, env_bind, env_vars, lookup_var]⟩
+  · simp only [bindCtx, hzx, if_false] at hz
+    obtain ⟨w, rfl, hw⟩ := hfr z y k hz
+    obtain ⟨v, h1, h2, v', h3, h4⟩ := h z _ k hz
+    refine ⟨v, by simpa [env_bind, env_vars, lookup_var, hzx] using h1, h2, v', h3,
+      fun f hf => ?_⟩
+    have := h4 f hf
+    simp only [fevalA, env_vars] at this
+    simpa [fevalA, env_bind, env_vars, lookup_var, hw] using this
+
 theorem toSigned_inv {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {a : Expr} {v : Value}
     (h : fevalA Am G O Q fuel env (.BVUnsignedToSigned a) = .Ok v) :
     ∃ w x, v = .BVV true w x ∧ fevalA Am G O Q fuel env a = .Ok (.BVV false w x) := by

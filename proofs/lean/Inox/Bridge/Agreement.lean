@@ -1159,6 +1159,40 @@ theorem lookup_env_bind (env : Env) (x : Id) (w : Value) (y : Id) :
   cases env; simp only [env_bind, env_vars, lookup_var]
   by_cases h : y = x <;> simp [h]
 
+/-- The check `p` holds where `p` is one: true as a proposition, or as a Boolean. -/
+def CheckHolds (G : Graph) (O : Oracle) (P : Program) (n : Int) (env : Env) (p : Expr) : Prop :=
+  if Inox.FMono.propForm p then ftruth G O P n env p = .Ok true
+  else feval_bool G O P n env p = .Ok true
+
+/-- Where the check of `p` of a variable has a value, it is that of the variable, and the check
+holds. -/
+theorem feval_refCheck {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env} {p : Expr}
+    {y : Id} {v : Value} (h : feval G O P n env (refCheck p (.Variable y)) = .Ok v) :
+    feval G O P n env (.Variable y) = .Ok v ∧ CheckHolds G O P n env p := by
+  unfold refCheck at h
+  unfold CheckHolds
+  split at h
+  · next hp =>
+    rw [if_pos hp]
+    rw [fevalA] at h
+    split at h
+    · next c hc =>
+      cases c with
+      | true => simp only [dite_true] at h; exact ⟨h, hc⟩
+      | false => simp at h
+    · cases h
+    · cases h
+  · next hp =>
+    rw [if_neg hp]
+    rw [fevalA] at h
+    split at h
+    · next c hc =>
+      cases c with
+      | true => simp only [dite_true] at h; exact ⟨h, hc⟩
+      | false => simp at h
+    · cases h
+    · cases h
+
 /-- Where the body with the checks of its result has a value, so has the body, the same one. -/
 theorem feval_wrapRefs_ok {G : Graph} {O : Oracle} {P : Program} {n : Int} :
     ∀ (ws : List (Id × Expr)) {b : Expr} {env : Env} {v : Value},
@@ -1169,18 +1203,10 @@ theorem feval_wrapRefs_ok {G : Graph} {O : Oracle} {P : Program} {n : Int} :
     rw [fevalA] at h1
     split at h1
     · next u hu =>
-      rw [fevalA] at h1
-      split at h1
-      · next c _ =>
-        cases c with
-        | true =>
-          simp only [dite_true] at h1
-          rw [fevalA, lookup_env_bind, if_pos rfl] at h1
-          cases h1
-          exact hu
-        | false => simp at h1
-      · cases h1
-      · cases h1
+      have h2 := (feval_refCheck h1).1
+      rw [fevalA, lookup_env_bind, if_pos rfl] at h2
+      cases h2
+      exact hu
     · cases h1
     · cases h1
 

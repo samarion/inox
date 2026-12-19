@@ -2970,26 +2970,84 @@ theorem lowers_of_peelResultRefs {S : LSig} {Γ : Id → Option (Expr × LK)} {b
       · simpa [hy] using h
     · exact h
 
+/-- The variables of the program that the context `Γ` of a function's parameters doesn't
+mention, which a let of the program may bind: `x'` where `fresh x'`. -/
+def CtxFresh (Γ : Id → Option (Expr × LK)) (fresh : Id → Bool) : Prop :=
+  ∀ x', fresh x' = true → ∀ z e kz, Γ z = some (e, kz) → ∃ w, e = .Variable w ∧ w ≠ x'
+
+/-- The body of a function of the input lowered to the body of its function in the program, both
+checking their results: lets of the result whose values are lowered at a kind, the program's
+variable a fresh one, and whose bodies, the checks, are lowered. -/
+def letLetCheck (S : LSig) (Γ : Id → Option (Expr × LK)) (fresh : Id → Bool) (b b' : Expr)
+    (k : LK) : Bool :=
+  match b, b' with
+  | .Let x a c, .Let x' a' c' =>
+    fresh x' && [LK.bool, .prim, .int, .any].any fun ka =>
+      lowersCheck S 1000 Γ a a' ka &&
+        lowersCheck S 1000 (bindCtx Γ x (some (.Variable x', ka))) c c' k
+  | _, _ => false
+
+theorem letLetCheck_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {fresh : Id → Bool}
+    {b b' : Expr} {k : LK} (hfr : CtxFresh Γ fresh) (h : letLetCheck S Γ fresh b b' k = true) :
+    Lowers S Γ b b' k := by
+  unfold letLetCheck at h
+  split at h
+  · rename_i x a c x' a' c'
+    simp only [Bool.and_eq_true, List.any_eq_true] at h
+    obtain ⟨hf, ka, -, ha, hc⟩ := h
+    exact .letLet (hfr x' hf) ((lowers_sound _ 1000).1 _ _ _ _ ha)
+      ((lowers_sound _ 1000).1 _ _ _ _ hc)
+  · cases h
+
 /-- The body `b` is lowered to the body `b'` of the kind of the result `k`: a signed bit-vector
 to the unsigned bits of its signed view. -/
-def funBodyCheck (S : LSig) (Γ : Id → Option (Expr × LK)) (b b' : Expr) : LK → Bool
+def funBodyCheck (S : LSig) (Γ : Id → Option (Expr × LK)) (b b' : Expr) (k : LK)
+    (fresh : Id → Bool := fun _ => false) : Bool :=
+  match k with
   | .sbv w => lowersCheck S 1000 Γ b (.BVUnsignedToSigned b') (.bv true w) ||
       lowersCheck S 1000 Γ (peelResultRefs b) (.BVUnsignedToSigned b') (.bv true w)
-  | k => lowersCheck S 1000 Γ b b' k || lowersCheck S 1000 Γ (peelResultRefs b) b' k
+  | k => lowersCheck S 1000 Γ b b' k || lowersCheck S 1000 Γ (peelResultRefs b) b' k ||
+      letLetCheck S Γ fresh b b' k
 
 /-- The body of a function of the input lowers to that of its function in the program, with the
 checks of its result where the program has them too, else without them. -/
 theorem funBodyCheck_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {b b' : Expr} {k : LK}
-    (h : funBodyCheck S Γ b b' k = true) : Lowers S Γ b b' k := by
+    {fresh : Id → Bool} (h : funBodyCheck S Γ b b' k fresh = true) (hfr : CtxFresh Γ fresh) :
+    Lowers S Γ b b' k := by
+  unfold funBodyCheck at h
   cases k
   case sbv w =>
     rcases Bool.or_eq_true_iff.mp h with h | h
     · exact .sbvOf ((lowers_sound _ 1000).1 _ _ _ _ h)
     · exact lowers_of_peelResultRefs (.sbvOf ((lowers_sound _ 1000).1 _ _ _ _ h))
   all_goals
-    rcases Bool.or_eq_true_iff.mp h with h | h
+    simp only [Bool.or_eq_true] at h
+    rcases h with (h | h) | h
     · exact (lowers_sound _ 1000).1 _ _ _ _ h
     · exact lowers_of_peelResultRefs ((lowers_sound _ 1000).1 _ _ _ _ h)
+    · exact letLetCheck_sound hfr h
+
+/-- The program's variables that no parameter of a function is, where no parameter is a signed
+bit-vector, whose context entry isn't a variable. -/
+def paramsFresh (ps' : List Id) (ks : List LK) (x' : Id) : Bool :=
+  ks.all (fun k => !(k matches .sbv _)) && !ps'.contains x'
+
+theorem paramsCtx_fresh (ps ps' : List Id) (ks : List LK) :
+    CtxFresh (paramsCtx ps ps' ks) (paramsFresh ps' ks) := by
+  intro x' hf z e kz hz
+  simp only [paramsFresh, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true',
+    List.contains_eq_any_beq, List.any_eq_false, beq_iff_eq] at hf
+  obtain ⟨hks, hx⟩ := hf
+  simp only [paramsCtx, Option.map_eq_some_iff] at hz
+  obtain ⟨⟨y, ky⟩, hl, he⟩ := hz
+  have hm := Inox.Lowered.mem_of_lookup hl
+  have hm' := List.of_mem_zip hm
+  have hyk := List.of_mem_zip hm'.2
+  cases ky with
+  | sbv w => have := hks _ hyk.2; simp at this
+  | _ =>
+    simp only [paramEntry, Prod.mk.injEq] at he
+    exact ⟨y, he.1.symm, fun hy => hx y hyk.1 hy.symm⟩
 
 /-- The function `f` of the input is lowered to the function `g` of `P`. -/
 def funCheck (S : LSig) (fs P : List FunDef) (f g : Id) (ks : List LK) (k : LK) : Bool :=
@@ -2997,7 +3055,7 @@ def funCheck (S : LSig) (fs P : List FunDef) (f g : Id) (ks : List LK) (k : LK) 
   | .Ok (.FunDef f0 tp ps _ _ b), .Ok (.FunDef g0 tp' ps' _ _ b') =>
     f0 == f && g0 == g && tp'.isEmpty && decide ps'.Nodup &&
       ps.length == ks.length && ps'.length == ks.length &&
-      funBodyCheck (S.scope f tp) (paramsCtx ps ps' ks) b b' k
+      funBodyCheck (S.scope f tp) (paramsCtx ps ps' ks) b b' k (paramsFresh ps' ks)
   | _, _ => false
 
 /-- The fields `fs'` are those of `F` of the fields `fs`, position by position. -/

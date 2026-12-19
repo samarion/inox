@@ -1088,17 +1088,20 @@ theorem eval_with_wrapRefs_ok :
     rw [eval_with] at h1
     split at h1
     · next u hu =>
-      rw [eval_with] at h1
-      split at h1
-      · next c _ =>
-        cases c with
-        | true =>
-          simp only [dite_true] at h1
-          rw [eval_with, lookup_env_bind, if_pos rfl] at h1
-          cases h1
-          exact hu
-        | false => simp at h1
-      all_goals cases h1
+      have h2 : eval_with O qa P g n (env_bind env y u) (.Variable y) = .Ok v := by
+        unfold refCheck at h1
+        split at h1
+        · exact eval_with_propAssume_inv h1
+        · rw [eval_with] at h1
+          split at h1
+          · next c _ =>
+            cases c with
+            | true => simpa only [dite_true] using h1
+            | false => simp at h1
+          all_goals cases h1
+      rw [eval_with, lookup_env_bind, if_pos rfl] at h2
+      cases h2
+      exact hu
     all_goals cases h1
 
 /-- A function that isn't one of the program has no value. -/

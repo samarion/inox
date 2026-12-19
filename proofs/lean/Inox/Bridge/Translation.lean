@@ -524,12 +524,17 @@ theorem HasTy.fragTy {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e :
   | mapUpdated _ _ _ ih _ _ => exact ih
   | _ => trivial
 
+/-- The check that `p` holds, of the value of `b`: an assumption, of a proposition where `p` is
+one (`Inox.FMono.propForm`), which evaluation doesn't read as a Boolean. -/
+def refCheck (p b : Expr) : Expr :=
+  if Inox.FMono.propForm p then .PropAssume p b else .Assume p b
+
 /-- The body `b` of a function with the checks of the refinements `ws` of its result, innermost
 first: each binds the result to its variable and assumes its predicate,
 `let y = b in assume(p, y)`. A call whose result breaks a refinement is stuck. -/
 def wrapRefs : List (Id × Expr) → Expr → Expr
   | [], b => b
-  | (y, p) :: ws, b => wrapRefs ws (.Let y b (.Assume p (.Variable y)))
+  | (y, p) :: ws, b => wrapRefs ws (.Let y b (refCheck p (.Variable y)))
 
 /-- The body of `s` in `P` is `body` with the checks `ws` of its result (`wrapRefs`), and the
 graph `G` doesn't answer its calls. -/
