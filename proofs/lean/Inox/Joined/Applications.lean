@@ -2717,12 +2717,13 @@ def lcCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × List Param × Exp
     | some (.FunctionType Ts U) =>
       Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts) &&
       (!R.extEq || Ts.all intOrBool && intOrBool U) &&
-      (as.all (fun p => (L.ψ.lookup p.1).isNone) ||
+      (((as.all (fun p => (L.ψ.lookup p.1).isNone) ||
         fcOk (ibCtx (param_ids ps) Ts ++ L.laCtx R as) b ||
         (param_types ps).all intOrBool && tcOkB R.funs R.ctors R.sorts (L.laCtx R as) ps b) &&
       match ibTy (ibCtx (param_ids ps) Ts ++ L.laCtx R as) b with
       | some T => tyEq 100 T (baseTy U) && lamTyped R (L.laCtx R as) ps b U
-      | none => false
+      | none => false) ||
+      !R.extEq && as.all (fun p => (L.ψ.lookup p.1).isNone) && tcBodyOk R ps b Ts U (L.laCtx R as))
     | _ => false
 
 theorem lcCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : List Param}
@@ -2740,13 +2741,15 @@ theorem lcCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
     L.fnT.lookup h = none ∧ ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧
       Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts) = true ∧
       (!R.extEq || Ts.all intOrBool && intOrBool U) = true ∧
-      ibTy (ibCtx (param_ids ps) Ts ++ L.laCtx R ((L.la.lookup c).getD []))
+      ((ibTy (ibCtx (param_ids ps) Ts ++ L.laCtx R ((L.la.lookup c).getD []))
         b = some (baseTy U) ∧
       (((∀ p ∈ (L.la.lookup c).getD [], L.ψ.lookup p.1 = none) ∨
         fcOk (ibCtx (param_ids ps) Ts ++ L.laCtx R ((L.la.lookup c).getD [])) b = true) ∨
         (∀ x ∈ param_types ps, intOrBool x = true) ∧
           tcOkB R.funs R.ctors R.sorts (L.laCtx R ((L.la.lookup c).getD [])) ps b = true) ∧
-      lamTyped R (L.laCtx R ((L.la.lookup c).getD [])) ps b U = true := by
+      lamTyped R (L.laCtx R ((L.la.lookup c).getD [])) ps b U = true) ∨
+      R.extEq = false ∧ (∀ p ∈ (L.la.lookup c).getD [], L.ψ.lookup p.1 = none) ∧
+        tcBodyOk R ps b Ts U (L.laCtx R ((L.la.lookup c).getD [])) = true) := by
   simp only [lcCheck, Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq,
     Option.isNone_iff_eq_none, decide_eq_true_eq] at hc
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hv, h0⟩, h00⟩, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, hlm⟩, hfp⟩, h8⟩, h9⟩,
@@ -2761,16 +2764,24 @@ theorem lcCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
   · split at hty
     · next Ts U hT =>
       simp only [Bool.and_eq_true] at hty
-      obtain ⟨⟨⟨hpe, hexc⟩, hS⟩, hib⟩ := hty
-      split at hib
-      · next T0 hT0 =>
-        rw [Bool.and_eq_true] at hib
-        obtain ⟨hib, htyp⟩ := hib
-        cases tyEq_eq _ _ _ hib
-        refine ⟨Ts, U, hT, hpe, hexc, hT0, ?_, htyp⟩
-        simp only [Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true, Option.isNone_iff_eq_none] at hS
-        exact hS
-      · cases hib
+      obtain ⟨⟨hpe, hexc⟩, hty⟩ := hty
+      refine ⟨Ts, U, hT, hpe, hexc, ?_⟩
+      rw [Bool.or_eq_true] at hty
+      rcases hty with hty | hty
+      · rw [Bool.and_eq_true] at hty
+        obtain ⟨hS, hib⟩ := hty
+        split at hib
+        · next T0 hT0 =>
+          rw [Bool.and_eq_true] at hib
+          obtain ⟨hib, htyp⟩ := hib
+          cases tyEq_eq _ _ _ hib
+          refine .inl ⟨hT0, ?_, htyp⟩
+          simp only [Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true, Option.isNone_iff_eq_none] at hS
+          exact hS
+        · cases hib
+      · simp only [Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true,
+          Option.isNone_iff_eq_none] at hty
+        exact .inr ⟨hty.1.1, hty.1.2, hty.2⟩
     · cases hty
 
 /-- The closures of a lambda of parameters of integers and Booleans whose body is of `ibTy`, in
@@ -10921,9 +10932,78 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       have hlk : L.lc.lookup c = some (ps0, b0, h0) := hl
       have hmem := Inox.Lowered.mem_of_lookup hlk
       obtain ⟨-, -, -, hTn, hυc, hmc, hcsc', -, -, -, hlmn, hfpc, hwit, hnd, hpi0, hsc, hcapsN, -,
-        Ts, U, hT, hpe, hexc, hT0, hSx, htyp⟩ := lcCheck_spec (hlcc _ hmem)
+        Ts, U, hT, hpe, hexc, hbody⟩ := lcCheck_spec (hlcc _ hmem)
       have hgr := lc_graph (cd := cd) (O := O) (C := codesT cd) (D := dataOf r) hlk hTn hυc hmc hcsc' hlmn hfpc
       have hpi : lamParamsOk R ps0 = true := hpi0
+      rcases hbody with ⟨hT0, hSx, htyp⟩ | ⟨-, hallB, htc⟩
+      swap
+      · obtain ⟨tys, vs⟩ := env
+        simp only [env_types] at hty0
+        subst hty0
+        cases hla : L.la.lookup c with
+        | none =>
+          have hws0 : ws = [] := by
+            cases ws with
+            | nil => rfl
+            | cons _ _ => exact absurd hws (by simp [Link.sig, hla])
+          subst hws0
+          simp only [hla, Option.getD_none, List.map_nil, List.append_nil, Link.laCtx] at hsc htc
+          have hcl : ∀ z, occurs_free z (.Lambda ps0 b0) = false := fun z => by
+            cases hz : occurs_free z (.Lambda ps0 b0)
+            · rfl
+            · exact absurd (free_lam_scoped (X := []) (lamParamsOk_ib hpi) (by simpa using hsc) hz)
+                List.not_mem_nil
+          have hvs0 : vs = [] := vars_nil_of_closed hcapt hcl
+          subst hvs0
+          exact ⟨.code ⟨_, hT, codeTy_mk (funPlainE_tcBody hO hTW (xs := []) (by simpa using htc)
+              (Inox.Lowered.tysEqB_eq hpe)
+              (free_body_of_lam (lamParamsOk_ib hpi) fun z hz => by rw [hcl z] at hz; cases hz)
+              (fun x hx => by cases hx) (fun x hx => by cases hx))
+              (fun ht => termFn_of_erase_ib (List.all_eq_true.mp (termG_lam (.inr hmem) ht)) (Inox.Lowered.tysEqB_eq hpe).symm (termFn_of_lamPath (L := L) hit.lamsTerm (termG_total ht) (erase_all_ib (List.all_eq_true.mp (termG_lam (.inr hmem) ht))) hpth (U := U)))⟩,
+            cd (L.dTy R h0) (.ClosureV ps0 b0 (.Env [] [])), _, ((codesAt_ct (linkCT_ct rfl _) _).trans (codesT_eq cd (L.dTy R h0) _)), ⟨L.dTy R h0, rfl⟩, _, hgr,
+            by simp [hla, capEnv_nil]⟩
+        | some as =>
+          simp only [Link.sig, hla, Option.getD_some] at hws hwct
+          simp only [hla, Option.getD_some] at hwit hnd hgr hsc htc hallB
+          obtain ⟨us, hus, hud, hue⟩ := lamArgs_src (S := L.sig R) (cd := cd) (Cd := CodeTy O R L)
+            (fun _ _ h => codeTy_clo h) hws
+          have hvs : vs = capEnv ps0 b0 (as.map Prod.fst) us := by
+            have h1 : vs = sort_bindings (trim_vars (.Lambda ps0 b0) [] vs) := by
+              simp only [capture, Env.Env.injEq] at hcapt
+              exact hcapt.2.symm
+            rw [h1, capEnv]
+            refine Inox.Canon.sort_trim_eq fun z hz => ?_
+            obtain ⟨p, hp, rfl⟩ := List.mem_map.mp (free_lam_scoped (lamParamsOk_ib hpi) hsc hz)
+            obtain ⟨w, hw1, hw2⟩ := lookup_zipB hus hnd p hp
+            simp only [env_vars] at hw1
+            rw [hw1, hw2]
+          rw [laCtx_ints hallB] at htc
+          refine ⟨.code ⟨_, hT, codeTy_mk (funPlainE_tcBody hO hTW (xs := as.map Prod.fst)
+              (by simpa [List.map_map, Function.comp_def] using htc)
+              (Inox.Lowered.tysEqB_eq hpe)
+              (free_body_of_lam (lamParamsOk_ib hpi) fun z hz =>
+                free_lam_scoped (lamParamsOk_ib hpi) hsc hz)
+              (fun x hx w hw => by
+                obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hx
+                obtain ⟨v, u, hu, hl⟩ := forall₂_mem hws p hp
+                simp only [env_vars] at hu
+                rw [hu] at hw
+                cases hw
+                rcases hl with ⟨-, ⟨i, rfl⟩, -⟩ | ⟨g, hs, -, -⟩
+                · exact ⟨i, rfl⟩
+                · exact absurd (show L.ψ.lookup p.1 = some g from hs) (by rw [hallB p hp]; simp))
+              (fun x hx _ _ => by
+                obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hx
+                obtain ⟨v, u, hu, hl⟩ := forall₂_mem hws p hp
+                simp only [env_vars] at hu
+                rcases hl with ⟨-, ⟨i, rfl⟩, -⟩ | ⟨g, hs, -, -⟩
+                · exact ⟨i, hu⟩
+                · exact absurd (show L.ψ.lookup p.1 = some g from hs) (by rw [hallB p hp]; simp)))
+              (fun ht => termFn_of_erase_ib (List.all_eq_true.mp (termG_lam (.inr hmem) ht)) (Inox.Lowered.tysEqB_eq hpe).symm (termFn_of_lamPath (L := L) hit.lamsTerm (termG_total ht) (erase_all_ib (List.all_eq_true.mp (termG_lam (.inr hmem) ht))) hpth (U := U)))⟩,
+            cd (L.dTy R h0) (.ClosureV ps0 b0 (.Env [] (capEnv ps0 b0 (as.map Prod.fst)
+              (decArgs cd (L.laFlags as) ws)))), _, ((codesAt_ct (linkCT_ct rfl _) _).trans (codesT_eq cd (L.dTy R h0) _)), ⟨L.dTy R h0, ?_⟩, _, hgr, rfl⟩
+          show cd (L.dTy R h0) _ = cd (L.dTy R h0) _
+          rw [hvs, hue hallB, decArgs_false cd (laFlags_none hallB)]
       obtain ⟨tys, vs⟩ := env
       simp only [env_types] at hty0
       subst hty0
@@ -12097,7 +12177,10 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           cases hv
           have hmem := Inox.Lowered.mem_of_lookup hl
           obtain ⟨hcT, hpre, hwk, -, -, -, -, -, -, -, -, -, -, -, hpi, hsc, hcap, -, Ts, U, hT, hpe,
-            hexc, hT0, -, htyp⟩ := lcCheck_spec (hlcc _ hmem)
+            hexc, hbody⟩ := lcCheck_spec (hlcc _ hmem)
+          rcases hbody with ⟨hT0, -, htyp⟩ | ⟨hx0, -, -⟩
+          swap
+          · exact absurd hE (by simp [IsExt, InputRead.program, hx0])
           simp only [hla, Option.getD_none, List.map_nil, List.append_nil, Link.laCtx] at hsc hT0
           have hcaps := hcap hla
           have hpi' : lamParamsOk R ps = true := hpi
@@ -12439,7 +12522,12 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           intro c ps b h as hlm hla hψ _ vars hfree hvals
           have hmem := Inox.Lowered.mem_of_lookup hlm
           obtain ⟨hcT, hpre, hwk, -, -, -, -, -, -, -, -, -, hwit, hnd, hpi0, hsc, -, -, Ts, U, hT, hpe,
-            hexc, hT0, -, htyp⟩ := lcCheck_spec (hlcc _ hmem)
+            hexc, hbody⟩ := lcCheck_spec (hlcc _ hmem)
+          rcases hbody with ⟨hT0, -, htyp⟩ | ⟨hx0, -, -⟩
+          swap
+          · first
+              | (rw [hx] at hx0; cases hx0)
+              | exact absurd hE (by simp [IsExt, InputRead.program, hx0])
           simp only [hla, Option.getD_some] at hwit hnd hsc hT0
           have hpi : lamParamsOk R ps = true := hpi0
           -- the witnesses that the closures capture have their values in the query
