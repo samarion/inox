@@ -3976,6 +3976,17 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         simp at hv
     · cases hv
     · cases hv
+  | dropPropAssume _ iha =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · split at hv
+      · exact iha Bf env env' hΓ hTy fuel hfn v hv
+      · cases hv
+    · cases hv
+    · cases hv
   | @forallQ Γ ps ps' ks b b' hT hnr hb ihb =>
     refine ⟨?_, fun _ => ?_⟩
     · intro Bf env env' hΓ hTy fuel hfn v hv

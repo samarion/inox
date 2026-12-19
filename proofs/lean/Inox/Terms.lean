@@ -1073,6 +1073,12 @@ def callArgs : Term → Option (List Term)
   | .UConst _ _ => some []
   | _ => none
 
+/-- The function of a call, if it is one. -/
+def headOf : SmtTerm → Option SmtEval.native_String
+  | .Apply f _ => headOf f
+  | .UConst f _ => some f
+  | _ => none
+
 /-- The defining equation that `t` is, if it is `(= (f x1 … xn) body)`, where `f` and each
 `xi` are constants. -/
 def equationOf (t : Term) : Option Equation :=
@@ -1280,12 +1286,31 @@ def equations (checked : Checked) : List Equation :=
       if checked.query.any fun q => heads.any (mentionsAtomS · q) then ([], [])
       else (srcs, (readFrom srcs dropAssumes).getD [])
   let read (f : Sexp → Sexp) : List Equation := (readFrom readable f).getD []
-  if checked.sources.any hasAssume then
+  let eqs := if checked.sources.any hasAssume then
     let marked := read markAssumes
     if marked.length = plain.length then
       List.zipWith (fun e m => { e with source := some m.term }) plain marked
     else plain
   else plain
+  -- the checks of the refined results (`Checked.resultChecks`), read with the declarations of the
+  -- variables of the results; a function whose checks don't read checks nothing
+  let checks : List (SmtEval.native_String × List (SmtEval.native_String × Term)) :=
+    checked.resultChecks.filterMap fun (f, sort, cs) =>
+      let decls := declarations checked ++
+        cs.map fun (y, _) => Sexp.expr [.atom "declare-fun", .atom y, .expr [], sort]
+      match parseProof (equationText { checked with sources := cs.map (·.2) } decls) with
+      | .ok (terms, _) =>
+        if terms.length == cs.length then
+          some (f.toList.map Char.toNat,
+            List.zipWith (fun (y, _) t => (y.toList.map Char.toNat, t)) cs terms)
+        else none
+      | .error _ => none
+  if checks.isEmpty then eqs
+  else eqs.map fun e => match e.term with
+    | .Apply (.Apply (.UOp .eq) call) _ => match headOf (__eo_to_smt call) with
+      | some f => { e with refs := (checks.lookup f).getD [] }
+      | none => e
+    | _ => e
 
 /-- The equations of the applications of the lambdas of a certificate to their parameters, which
 their dispatch function states, read as `equations` reads those of the functions. -/
