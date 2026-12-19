@@ -619,6 +619,50 @@ theorem holds_tagI : TagSound tagI := by
   obtain ⟨c, _, hc⟩ := this
   exact c.sound hO hty hTQ hS_sig hP hEnv hnd hbase hE hEB halls hWv hbound hAdt hqs htot hpl hfr hc
 
+/-- The checks of the refinements of their results that the bodies of the functions of the query
+that no equation defines make (`Inox.Rules.splitRefs`), for those whose calls the graph of the
+link model doesn't answer (`Link.answers`). -/
+def freeChecks (R : InputRead) (r : TermSteps) (L : Link) : Inox.Rules.ResultChecks :=
+  ((freeSigs r).zip (freeBodies R r L)).filterMap fun (s, b) =>
+    if !s.app && !s.fail && !L.answers s.name && !(Inox.Rules.splitRefs b).1.isEmpty then
+      some (s, (Inox.Rules.splitRefs b).1)
+    else none
+
+/-- What the tag checks know of the program of the link. -/
+def teOf (R : InputRead) (r : TermSteps) (L : Link) : TagEnv :=
+  { plain := (L.refinements R).isEmpty, frees := freeChecks R r L }
+
+/-- The bodies of the functions without equations whose calls the graph doesn't answer have the
+checks that `freeChecks` reads off them. -/
+theorem checksOk_freeChecks {G : Graph} {R : InputRead} {r : TermSteps} {L : Link}
+    (hsrc : sourceCheck r = true) (hAns : ∀ g, L.answers g = false → G g = none) :
+    Inox.Rules.ChecksOk G (linkProgram R r L) (sigsR r) (freeChecks R r L) := by
+  intro s ws h
+  obtain ⟨⟨s', b⟩, hp, he⟩ := List.mem_filterMap.mp h
+  simp only at he
+  split at he
+  · next hc =>
+    cases he
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
+    obtain ⟨⟨⟨hA, hFl⟩, hans⟩, -⟩ := hc
+    refine ⟨List.mem_append_right _ (List.of_mem_zip hp).1, (Inox.Rules.splitRefs b).2,
+      hAns _ hans, ?_⟩
+    rw [Inox.Rules.wrapRefs_splitRefs]
+    have hsrc' := hsrc
+    simp only [sourceCheck, Bool.and_eq_true] at hsrc'
+    obtain ⟨⟨⟨⟨hD', hS'⟩, -⟩, -⟩, -⟩ := hsrc'
+    have hnd := (sigOk_of_check (dataOk_of_check hD') (foData_of_check hD') hS').nodup
+    unfold sigsR at hnd
+    rw [List.map_append] at hnd
+    obtain ⟨-, hnd2, hdis⟩ := List.nodup_append.mp hnd
+    show lookup_fun (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) s.name = _
+    rw [lookup_fun_append_right _ (fun fd hfd heq => by
+      obtain ⟨e, he, rfl⟩ := List.mem_map.mp hfd
+      exact hdis _ (List.mem_map_of_mem (List.mem_map_of_mem he)) _
+        (List.mem_map_of_mem (List.of_mem_zip hp).1) heq)]
+    exact lookup_freeDefs hnd2 (s, b) hp (by simp [hA, hFl])
+  · cases he
+
 /-- The facts covered by `Inox.Rules.coveredIT`, `Inox.Rules.extraRulesB` (`Dispatched`,
 `SameLambda`, `Witness`), N-ary/refined body instantiation (`Inox.Rules.bodyInstNI`), open-junction
 completeness (`Inox.Rules.openJunctionB`), equality-aware enables (`Inox.Rules.enablesEqB`), and
@@ -640,7 +684,7 @@ def coveredITExtSet (R : InputRead) (r : TermSteps) (L : Link) (t : Term) : Bool
   Inox.SetTypings.setJustCoveredN r
     (Inox.SetTypings.nestZsOf
       (setNestQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L))
-    (coveredITExt r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty (appRefsOf R r L)) t
+    (coveredITExt r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty (appRefsOf R r L) · (teOf R r L)) t
 
 /-- Whether the input linked with the query satisfies the generalized rules theorem in the intended
 model (`Inox.Rules.no_agreeing_model_of_rulesIT`), including field/result/application refinements,
@@ -650,7 +694,7 @@ def rulesITCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   Inox.Rules.intendedCheck r && witFlag R r L &&
     (r.skolems.isEmpty || Inox.Justified.cxCheck R r L || Inox.Justified.cxVacCheck r) &&
     r.facts.all (coveredITExt r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty
-      (appRefsOf R r L) · (typedVarsX R r L))
+      (appRefsOf R r L) · (typedVarsX R r L) (teOf R r L))
 
 /-- `rulesITCheck` where uncovered facts may also follow from the predicates of arbitrary-depth
 nested sets of refined integers of the input (`Inox.Rules.no_agreeing_model_of_rulesITN`). -/
@@ -692,7 +736,7 @@ def rulesITCheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
      let fo := noFunSigsCheck (dataOf r) (sigsR r)
      let k := Inox.Rules.ruleCtx r
      let ids := eqIdsOf r
-     r.facts.all fun t => coveredITExtWith c k fo ids r Rf typed t)
+     r.facts.all fun t => coveredITExtWith c k fo ids r Rf typed t (teOf R r L))
 
 @[csimp] theorem rulesITCheck_eq_once : @rulesITCheck = @rulesITCheckOnce := by
   funext R r L
@@ -711,7 +755,8 @@ def rulesITSetCheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
      let nzs := Inox.SetTypings.nestZsOf
        (setNestQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L)
      r.facts.all fun t =>
-       Inox.SetTypings.setJustCoveredN r nzs (fun t => coveredITExtWith c k fo ids r Rf typed t) t)
+       Inox.SetTypings.setJustCoveredN r nzs
+         (fun t => coveredITExtWith c k fo ids r Rf typed t (teOf R r L)) t)
 
 @[csimp] theorem rulesITSetCheck_eq_once : @rulesITSetCheck = @rulesITSetCheckOnce := by
   funext R r L
@@ -791,13 +836,14 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
       (codesT (linkCd O R.program))
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) L.tys
       (L.typedVars R) →
+    Inox.Rules.ChecksOk G (linkProgram R r L) (sigsR r) (freeChecks R r L) →
     ∀ M, Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
       ¬ Satisfies M r.base) :
     False := by
   have ⟨_, _, bs0, hbs0, _⟩ := hsol
-  obtain ⟨G, vs', ⟨hG, hU, hRr, hGd, hNA, hT, hRa, hWv, ⟨-, -, -, hTysG, hTVs⟩, hSS, hS⟩, hNest⟩ :=
-    input_link_model_base_nest hO hEC hRsp hty hsrc hplain hlink htyped hft hfnT hinst hit hTW hTQ vs hsol
+  obtain ⟨G, vs', ⟨hG, hU, hRr, hGd, hNA, hT, hRa, hWv, ⟨-, -, -, hTysG, hTVs⟩, hSS, hS⟩, hNest, hAns⟩ :=
+    input_link_model_base_nest_free hO hEC hRsp hty hsrc hplain hlink htyped hft hfnT hinst hit hTW hTQ vs hsol
   have hsrc0 := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc0
   obtain ⟨⟨⟨⟨hD', hS'⟩, hE'⟩, hΓ'⟩, _⟩ := hsrc0
@@ -925,7 +971,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
   exact k hS_sig hP hEnv hnd hbase hE hEB (allBodies_ok hO hS_sig.data hP.data (by rw [hgr]; exact guardsOk_nil) hsolP) hcx (hWv bs hbs hwit) hsolP
     hRr (fun h => hNA (.inl h)) (fun x A hx => Inox.Bridge.bind_lookup_val _ _ _ hbs x A hx)
     (fun hfn => Inox.AdtTypings.adtOk_of_forall₂ (hT hfn) hbs) (hRa bs hbs) hSetN hTysG (hTVs bs hbs)
-    M ⟨hcalls, hvars, hpcalls⟩
+    (checksOk_freeChecks hsrc hAns) M ⟨hcalls, hvars, hpcalls⟩
     ⟨hw, base_true_of_solutionQR hO hty hsrc hplain hG hU hvs hbs hsolQR hw ⟨hcalls, hvars⟩⟩
 
 mutual
@@ -1209,9 +1255,10 @@ private theorem holds_coveredITExt {G : Graph} {O : Oracle} (hO : O.Sound) (hty 
       ∃ n v, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok v)
     (htot : ∀ x A, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some A →
       ∃ w, lookup_var (env_vars (Env.Env [] bs)) x = .Ok w)
+    (hFC : Inox.Rules.ChecksOk G (linkProgram R r L) (sigsR r) (freeChecks R r L))
     {t : Term} {X : List SmtTerm}
     (ht : coveredITExt r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty (appRefsOf R r L) t X
-      = true) :
+      (teOf R r L) = true) :
     Inox.Rules.coveredITX r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty
       (appRefsOf R r L) X t = true ∨
       ∀ assums, extend r.base r.fresh ⊆ assums →
@@ -1256,14 +1303,14 @@ private theorem holds_coveredITExt {G : Graph} {O : Oracle} (hO : O.Sound) (hty 
       Inox.Rules.eqLaws_of_check hO hS_sig hP hEB (eqLawsCheck_eqIdsOf r)
     refine .inr fun assums hsub =>
       Inox.Rules.holds_equalityI hO hTQ hty hS_sig hP hEnv hnd hbase hE halls hlaws heq hsub
-  · have hpl : ({ plain := (L.refinements R).isEmpty } : TagEnv).plain = true →
+  · have hpl : (teOf R r L).plain = true →
         ProgPlain (dataOf r) (linkProgram R r L) := by
       intro h
-      simp only [List.isEmpty_iff] at h
+      simp only [teOf, List.isEmpty_iff] at h
       simp only [linkProgram, h, programWithR_nil]
       exact progPlain_programWith _ _ _
     exact .inr (holds_tagI hO hty hTQ hS_sig hP hEnv hnd hbase hE hEB halls hWv hbound hAdt hqs htot
-      hpl (fun _ _ h => absurd h List.not_mem_nil) htag)
+      hpl hFC htag)
 
 /-- `no_input_solution_rulesIT`, at a fixed input `R`. -/
 theorem no_input_solution_rulesIT_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
@@ -1287,7 +1334,7 @@ theorem no_input_solution_rulesIT_at {O : Oracle} (sound : LogosSound) (hO : O.S
   obtain ⟨⟨⟨hin, hwit⟩, hsk⟩, hall⟩ := hrules
   refine with_rulesIT_model hO hEC hRsp hty hsrc (Inox.termSteps_guards hr) L hplain hin hwit hsk hlink htyped hft hfnT hinst
     hit hTW hTQ hsol fun {G} {bs} hS_sig hP hEnv hnd hbase hE hEB halls hcx hWv hqs hRr hNA
-    htot hAdt hRa _ hTysG hTV => ?_
+    htot hAdt hRa _ hTysG hTV hFC => ?_
   have hbound : L.fnT.isEmpty = true → ∀ x A, flatTy A = true →
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some A →
       ∃ w, lookup_var (env_vars (Env.Env [] bs)) x = .Ok w := fun _ x A _ hx => htot x A hx
@@ -1301,13 +1348,13 @@ theorem no_input_solution_rulesIT_at {O : Oracle} (sound : LogosSound) (hO : O.S
       (cov1 := Inox.Rules.coveredITX r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty
         (appRefsOf R r L) (typedVarsX R r L))
       (cov2 := (coveredITExt r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty
-        (appRefsOf R r L) · (typedVarsX R r L)))
+        (appRefsOf R r L) · (typedVarsX R r L) (teOf R r L)))
       (base := extend r.base r.fresh) (L := r.facts)
       (Good := fun M => Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M ∧ True)
       (fun t ht => by
         rcases holds_coveredITExt hO hty hTQ hS_sig hP hEnv hnd hbase hE hEB halls hWv
-          hbound hAdt hqs htot ht with hcov | hhold
+          hbound hAdt hqs htot hFC ht with hcov | hhold
         · exact .inl hcov
         · exact .inr fun assums hsub M hM hsat =>
             hhold assums (fun a ha => hsub a (List.mem_append_left _ ha)) M hM.1 hsat)
@@ -1382,7 +1429,7 @@ theorem no_input_solution_rulesIT_sets_at {O : Oracle} (sound : LogosSound) (hO 
   obtain ⟨⟨⟨hin, hwit⟩, hsk⟩, hall⟩ := hrules
   refine with_rulesIT_model hO hEC hRsp hty hsrc (Inox.termSteps_guards hr) L hplain hin hwit hsk hlink htyped hft hfnT hinst
     hit hTW hTQ hsol fun {G} {bs} hS_sig hP hEnv hnd hbase hE hEB halls hcx hWv hqs hRr hNA
-    htot hAdt hRa hSetN _ _ => ?_
+    htot hAdt hRa hSetN _ _ hFC => ?_
   have hbound : L.fnT.isEmpty = true → ∀ x A, flatTy A = true →
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some A →
       ∃ w, lookup_var (env_vars (Env.Env [] bs)) x = .Ok w := fun _ x A _ hx => htot x A hx
@@ -1407,7 +1454,7 @@ theorem no_input_solution_rulesIT_sets_at {O : Oracle} (sound : LogosSound) (hO 
         simp only [coveredITExtSet, Inox.SetTypings.setJustCoveredN, Bool.or_eq_true] at ht
         rcases ht with ht | ht
         · rcases holds_coveredITExt hO hty hTQ hS_sig hP hEnv hnd hbase hE hEB halls hWv
-            hbound hAdt hqs htot ht with hcov | hhold
+            hbound hAdt hqs htot hFC ht with hcov | hhold
           · have hcov' : Inox.Rules.coveredIT r (L.refinements R) (resultRefsOf R r L)
                 L.fnT.isEmpty (appRefsOf R r L) t = true := hcov
             exact .inl (by simp [Inox.Rules.coveredITN, Inox.SetTypings.setJustCoveredN, hcov', qs])
@@ -1513,7 +1560,7 @@ def coveredITExtLam (R : InputRead) (r : TermSteps) (L : Link) (withUnfold : Boo
   Inox.SetTypings.setJustCoveredN r
     (Inox.SetTypings.nestZsOf (setNestQs R Γ L))
     (fun t =>
-      coveredITExt r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty (appRefsOf R r L) t ||
+      coveredITExt r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty (appRefsOf R r L) t (teOf R r L) ||
       Inox.Rules.extraRulesSitesB r (dataOf r) sites t ||
       (if withUnfold then
          Inox.Rules.lamI r (dataOf r) (sigsR r) sites t ||
