@@ -73,6 +73,77 @@ theorem erase_all_erase_params : ∀ ps : List Param, erase_all (erase_params ps
     show erase (erase t) :: erase_all (erase_params ps) = _
     rw [erase_erase t, erase_all_erase_params ps] <;> try rfl
 end
+/-- The closures admitted at a type, under a well-founded typing, are those that type check
+there. -/
+theorem Oracle.TypingWF.admitted {O : Oracle} {P : Program} (hT : O.TypingWF P) (t : Ty)
+    (ps : List Param) (b : Expr) (e : Env) :
+    Inox.Semantics.admitted O P t (.ClosureV ps b e) = Inox.Semantics.admissible O P t (.ClosureV ps b e) := by
+  simp [Inox.Semantics.admitted, hT.admits]
+
+
+/-- The substitution of the check, of the types of type parameters, gives them the types that
+`resolve` gives them. -/
+theorem ctx_type_env_subst {O : Oracle} : ∀ (tys : List TypeBinding) (x : Id),
+    ctx_type (env_subst O tys) x =
+      (lookup_type tys x).map (fun b => match b with | .TypeBinding _ u uenv => O.resolve uenv u)
+  | [], _ => rfl
+  | .TypeBinding y u uenv :: tys, x => by
+    by_cases h : x = y
+    · subst h; simp [env_subst, ctx_type, lookup_type]
+    · simp [env_subst, ctx_type, lookup_type, h, ctx_type_env_subst tys x]
+
+section
+variable {O : Oracle} (hO : O.Sound) (tys : List TypeBinding)
+include hO
+
+mutual
+/-- The substitution of the check erases to what `resolve` does. -/
+theorem erase_subst_resolve : ∀ t : Ty,
+    erase (subst_type (env_subst O tys) t) = erase (O.resolve tys t)
+  | .TypeParameter x => by
+    rw [hO.resolve]
+    simp only [subst_type, ctx_type_env_subst]
+    cases lookup_type tys x with
+    | none => rfl
+    | some b => cases b; rfl
+  | .TupleType ts => by
+    rw [hO.resolve]; simp only [subst_type, erase, erase_subst_resolve_all ts]
+  | .SetType u => by rw [hO.resolve]; simp only [subst_type, erase, erase_subst_resolve u]
+  | .BagType u => by rw [hO.resolve]; simp only [subst_type, erase, erase_subst_resolve u]
+  | .MapType u w => by
+    rw [hO.resolve]; simp only [subst_type, erase, erase_subst_resolve u, erase_subst_resolve w]
+  | .FunctionType ts u => by
+    rw [hO.resolve]; simp only [subst_type, erase, erase_subst_resolve_all ts, erase_subst_resolve u]
+  | .ADTType _ ts => by
+    rw [hO.resolve]; simp only [subst_type, erase, erase_subst_resolve_all ts]
+  | .RefinementType _ u _ => by
+    rw [hO.resolve]; simp only [subst_type, erase]; exact erase_subst_resolve u
+  | .PiType ps u => by
+    rw [hO.resolve]
+    simp only [subst_type, erase, erase_subst_resolve_params ps, erase_subst_resolve u]
+  | .SigmaType ps u => by
+    rw [hO.resolve]
+    simp only [subst_type, erase, erase_all_append, erase_subst_resolve_params ps, erase_all,
+      erase_subst_resolve u]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => by
+    rw [hO.resolve]; simp only [subst_type]
+theorem erase_subst_resolve_all : ∀ ts : List Ty,
+    erase_all (subst_types (env_subst O tys) ts) = erase_all (O.resolve_all tys ts)
+  | [] => by rw [hO.resolve_all]; rfl
+  | t :: ts => by
+    rw [hO.resolve_all]
+    simp only [subst_types, erase_all, erase_subst_resolve t, erase_subst_resolve_all ts]
+theorem erase_subst_resolve_params : ∀ ps : List Param,
+    erase_all (subst_params (env_subst O tys) ps) = erase_params (O.resolve_params tys ps)
+  | [] => by rw [hO.resolve_params]; rfl
+  | .Param _ t :: ps => by
+    rw [hO.resolve_params]
+    simp only [subst_params, erase_all, erase_params, erase_subst_resolve t,
+      erase_subst_resolve_params ps]
+end
+end
+
 
 end Inox.Semantics
 
@@ -124,7 +195,7 @@ variable {O : Oracle}
 
 /-- An expression of `scalarOut` evaluates to a value of `ScalarV`. -/
 theorem eval_scalarOut {Q : Program} {env : Env} {fuel : Int} {e : Expr} (h : scalarOut e = true)
-    {w : Value} (hw : eval O Q fuel env e = .Ok w) : ScalarV w := by
+    {w : Value} (hw : eval O Q true fuel env e = .Ok w) : ScalarV w := by
   cases e <;> (try simp [scalarOut] at h)
   all_goals
     simp only [eval, eval_bool] at hw
@@ -140,8 +211,8 @@ theorem eval_scalarOut {Q : Program} {env : Env} {fuel : Int} {e : Expr} (h : sc
 /-- A predicate on `x` evaluates alike in any program, whatever the other variables. -/
 theorem eval_pure (hO : O.Sound) {Q Q' : Program} {x : Id} {v : Value} {p : Expr}
     (h : PureExpr x p) (fuel : Int) (t t' : List TypeBinding) (vs vs' : List Binding) :
-    eval O Q fuel (.Env t (.Binding x v :: vs)) p =
-      eval O Q' fuel (.Env t' (.Binding x v :: vs')) p := by
+    eval O Q true fuel (.Env t (.Binding x v :: vs)) p =
+      eval O Q' true fuel (.Env t' (.Binding x v :: vs')) p := by
   induction h with
   | var => simp [eval, env_vars, lookup_var]
   | int n => simp [eval]
@@ -158,9 +229,9 @@ theorem eval_pure (hO : O.Sound) {Q Q' : Program} {x : Id} {v : Value} {p : Expr
   | assume _ _ iha ihb => simp only [eval, eval_bool, iha, ihb]
   | @eq a b _ _ hs iha ihb =>
     simp only [eval, ← iha, ← ihb]
-    cases ha : eval O Q fuel (.Env t (.Binding x v :: vs)) a with
+    cases ha : eval O Q true fuel (.Env t (.Binding x v :: vs)) a with
     | Ok wa =>
-      cases hb : eval O Q fuel (.Env t (.Binding x v :: vs)) b with
+      cases hb : eval O Q true fuel (.Env t (.Binding x v :: vs)) b with
       | Ok wb =>
         simp only
         rw [value_eq_scalar hO (P' := Q') (by
@@ -174,7 +245,7 @@ theorem eval_pure (hO : O.Sound) {Q Q' : Program} {x : Id} {v : Value} {p : Expr
 proposition. -/
 theorem eval_pure_np {Q : Program} {x : Id} {v : Value} {p : Expr} (h : PureExpr x p)
     (hv : ∀ t e, v ≠ .PropV t e) {fuel : Int} {t : List TypeBinding} {vs : List Binding}
-    {w : Value} (hw : eval O Q fuel (.Env t (.Binding x v :: vs)) p = .Ok w) :
+    {w : Value} (hw : eval O Q true fuel (.Env t (.Binding x v :: vs)) p = .Ok w) :
     ∀ t e, w ≠ .PropV t e := by
   induction h generalizing w with
   | var => simp [eval, env_vars, lookup_var] at hw; subst hw; exact hv
@@ -193,6 +264,12 @@ theorem eval_pure_np {Q : Program} {x : Id} {v : Value} {p : Expr} (h : PureExpr
     all_goals (try cases hw)
     all_goals (try (simp only [real] at hw; repeat' split at hw) <;> try cases hw)
     all_goals (intro _ _ h; cases h)
+
+/-- A predicate on `x` asks no question as it evaluates. -/
+theorem eval_with_pure {Q : Program} {x : Id} {p : Expr} (h : PureExpr x p) (qa : Question → Bool)
+    (g : Bool) (fuel : Int) (env : Env) : eval_with O qa Q g fuel env p = eval O Q g fuel env p := by
+  induction h <;>
+    simp only [eval_with, eval, eval_bool_with, eval_bool, eval_int_with, eval_int, *]
 
 /-- Sorts: their type parameters and their constructors, with their fields. -/
 abbrev Sorts := Id → Option (List Id × List (Id × List Param))
@@ -455,10 +532,7 @@ theorem has_type_prop_det {D : Sorts} {ok : Ty → Prop} {Q : Program} (t : Expr
     | zero => simp only [Cond] at hC; subst hC; simp at h
     | succ m =>
       obtain ⟨y, u, uenv, uenv', B', h1, h2, hu, _, hC'⟩ := hC a h
-      apply Oracle.Det.step; intro qa hqa
-      simp only [Oracle.rhsWith, env_types]
-      rw [h1]
-      exact hqa _ _ (ihn m (Nat.lt_succ_self m) [] hu hC')
+      exact Oracle.Det.tparam (env := .Env tenv vars) h1 (ihn m (Nat.lt_succ_self m) [] hu hC')
   | refine ht hp ih =>
     intro hC
     apply Oracle.Det.step; intro qa hqa
@@ -483,16 +557,16 @@ theorem holds_pure_wf (hO : O.Sound) {Q : Program} {x : Id} {v : Value} {p : Exp
     (vs : List Binding) : O.WF (.holds Q (.Env t (.Binding x v :: vs)) p) :=
   Oracle.WF.intro fun qa _ => by
     have key : ∀ (qa' : Question → Bool) (fuel : Int) (w : Value),
-        (decide (eval O Q fuel (.Env t (.Binding x v :: vs)) p = .Ok w) &&
+        (decide (eval O Q true fuel (.Env t (.Binding x v :: vs)) p = .Ok w) &&
           value_holds_with O qa' Q w) =
-        (decide (eval O Q fuel (.Env t (.Binding x v :: vs)) p = .Ok w) &&
+        (decide (eval O Q true fuel (.Env t (.Binding x v :: vs)) p = .Ok w) &&
           value_holds O Q w) := by
       intro qa' fuel w
-      by_cases he : eval O Q fuel (.Env t (.Binding x v :: vs)) p = .Ok w
+      by_cases he : eval O Q true fuel (.Env t (.Binding x v :: vs)) p = .Ok w
       · have hnw := eval_pure_np hp hv he
         cases w <;> first | rfl | exact absurd rfl (hnw _ _)
       · simp [he]
-    simp only [Oracle.rhsWith, key]
+    simp only [Oracle.rhsWith, eval_with_pure hp, key]
 
 /-- The typing of the values of a type of `PureTy` is well-founded. -/
 theorem pure_wf_k (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Program}
@@ -517,10 +591,8 @@ theorem pure_wf_k (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Program}
     | succ m =>
       obtain ⟨y, u, uenv, uenv', B', h1, _, hu, _, hC'⟩ := hC a h
       have w := ihn m (Nat.lt_succ_self m) (tenv := uenv) [] hu hC'
-      exact Oracle.WF.intro fun qa hqa => by
-        simp only [Oracle.rhsWith, env_types]
-        rw [h1]
-        exact w.agree hqa Oracle.consistent_detAnswer
+      obtain ⟨β, d⟩ := w
+      exact ⟨β, Oracle.Det.tparam (env := .Env tenv vars) h1 d⟩
   | @adt s args tps ctors hs hl ha hok iha =>
     intro hC
     cases v
@@ -842,21 +914,21 @@ theorem param_ids_length' : ∀ ps : List Param, (param_ids ps).length = ps.leng
 /-- A closure whose body has a value in every environment, with some fuel, has a value on every
 list of arguments as long as its parameters. -/
 theorem apply_ok_of_body {P : Program} {ps : List Param} {body : Expr} {cenv : Env}
-    (hb : ∀ env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval O P fuel env' body = .Ok r)
-    {vs : List Value} (hlen : vs.length = ps.length) :
-    ∃ fuel r, apply O P fuel (.ClosureV ps body cenv) vs = .Ok r := by
+    (hb : ∀ (qa : Question → Bool) env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval_with O qa P true fuel env' body = .Ok r)
+    (qa : Question → Bool) {vs : List Value} (hlen : vs.length = ps.length) :
+    ∃ fuel r, apply_with O qa P true fuel (.ClosureV ps body cenv) vs = .Ok r := by
   obtain ⟨bs, hbs⟩ := bind_all_of_length (param_ids ps) vs (by rw [param_ids_length']; exact hlen)
   obtain ⟨tys, vars⟩ := cenv
-  obtain ⟨fuel, hf, r, hr⟩ := hb (.Env tys (append_env bs vars))
+  obtain ⟨fuel, hf, r, hr⟩ := hb qa (.Env tys (append_env bs vars))
   refine ⟨fuel + 1, r, ?_⟩
   have h1 : ¬ fuel + 1 ≤ 0 := by omega
-  simp only [apply, h1, dite_false, hbs, Int.add_sub_cancel]
+  simp only [apply_with, h1, dite_false, hbs, Int.add_sub_cancel]
   exact hr
 
 /-- Such a closure is of the termination of any type of functions with as many parameters. -/
 theorem function_terminates_of_body_det {P : Program} {env : Env} {ps : List Param}
     {body : Expr} {cenv : Env} {Ts : List Ty} (hlen : ps.length = Ts.length)
-    (hb : ∀ env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval O P fuel env' body = .Ok r) :
+    (hb : ∀ (qa : Question → Bool) env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval_with O qa P true fuel env' body = .Ok r) :
     O.Det (.function_terminates P env (.ClosureV ps body cenv) Ts) true := by
   apply Oracle.Det.step; intro qa hqa
   simp only [Oracle.rhsWith]
@@ -865,13 +937,13 @@ theorem function_terminates_of_body_det {P : Program} {env : Env} {ps : List Par
   · simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true']
     intro vs
     by_cases hl : vs.length = Ts.length
-    · obtain ⟨fuel, r, h⟩ := apply_ok_of_body hb (vs := vs) (by rw [hl, hlen])
+    · obtain ⟨fuel, r, h⟩ := apply_ok_of_body hb qa (vs := vs) (by rw [hl, hlen])
       exact .inr ⟨fuel, r, by simpa using h⟩
     · exact .inl (hqa _ _ (have_types_len_det vs Ts hl))
 
 theorem function_terminates_of_body (hO : O.Sound) {P : Program} {env : Env} {ps : List Param}
     {body : Expr} {cenv : Env} {Ts : List Ty} (hlen : ps.length = Ts.length)
-    (hb : ∀ env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval O P fuel env' body = .Ok r) :
+    (hb : ∀ (qa : Question → Bool) env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval_with O qa P true fuel env' body = .Ok r) :
     O.function_terminates P env (.ClosureV ps body cenv) Ts = true :=
   hO.det (function_terminates_of_body_det hlen hb)
 
@@ -879,7 +951,7 @@ theorem function_terminates_of_body (hO : O.Sound) {P : Program} {env : Env} {ps
 parameters. -/
 theorem pi_terminates_of_body_det {P : Program} {env : Env} {ps : List Param}
     {body : Expr} {cenv : Env} {qs : List Param} (hlen : ps.length = qs.length)
-    (hb : ∀ env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval O P fuel env' body = .Ok r) :
+    (hb : ∀ (qa : Question → Bool) env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval_with O qa P true fuel env' body = .Ok r) :
     O.Det (.pi_terminates P env (.ClosureV ps body cenv) qs) true := by
   apply Oracle.Det.step; intro qa hqa
   simp only [Oracle.rhsWith]
@@ -888,13 +960,13 @@ theorem pi_terminates_of_body_det {P : Program} {env : Env} {ps : List Param}
   · simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true']
     intro vs
     by_cases hl : vs.length = qs.length
-    · obtain ⟨fuel, r, h⟩ := apply_ok_of_body hb (vs := vs) (by rw [hl, hlen])
+    · obtain ⟨fuel, r, h⟩ := apply_ok_of_body hb qa (vs := vs) (by rw [hl, hlen])
       exact .inr ⟨fuel, r, by simpa using h⟩
     · exact .inl (hqa _ _ (params_have_types_len_det vs qs hl))
 
 theorem pi_terminates_of_body (hO : O.Sound) {P : Program} {env : Env} {ps : List Param}
     {body : Expr} {cenv : Env} {qs : List Param} (hlen : ps.length = qs.length)
-    (hb : ∀ env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval O P fuel env' body = .Ok r) :
+    (hb : ∀ (qa : Question → Bool) env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval_with O qa P true fuel env' body = .Ok r) :
     O.pi_terminates P env (.ClosureV ps body cenv) qs = true :=
   hO.det (pi_terminates_of_body_det hlen hb)
 
