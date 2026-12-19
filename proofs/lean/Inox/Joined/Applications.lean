@@ -25,6 +25,7 @@ import Inox.Joined.FnClo
 import Inox.Joined.PropCodes
 import Inox.Joined.TypingGraphTy
 import Inox.Joined.QueryGuards
+import Inox.Joined.ForallTyped
 import Inox.Rules.TypingPaths
 import Inox.Joined.FalseSound
 import Inox.Joined.WitVals
@@ -10889,12 +10890,14 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       exact ⟨max B' 1, fun m hm => hσ e' m _ (le_trans (le_max_right _ _) hm)
         (hB' m (le_trans (le_max_left _ _) hm))⟩
     -- the conjunct that the constraints of the input are lowered to, under the typings
-    have hLowC : ∀ q' c', (∀ x ∈ R.final.tail, boolExpr R.funs x = true) →
-        Inox.Lowered.lowerC (L.sig R) L.lamCode (lowM R r L) (lowerForallR (L.sig R) L.lamCode 1000)
+    have hLowC : ∀ rf q' c', RefTruthSound rf (L.ctx R) O R.program (Env.Env [] bs)
+          (appGraph cd O R L (codesT cd) (dataOf r)) (linkProgram R r L0) (Env.Env [] bs') →
+        (∀ x ∈ R.final.tail, boolExpr R.funs x = true) →
+        Inox.Lowered.lowerC (L.sig R) L.lamCode (lowM R r L) rf
           (Link.binders (R.final.headD (.BooleanLiteral true)) q') (boolExpr R.funs)
           (fun qs Γ => wctx Γ (L.wg R) L.ω qs) 1000 (L.ctx R) (typings R) R.final = some c' →
         ∃ N : Int, ∀ m, N ≤ m → feval (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') c' = .Ok (.BoolV true) := by
-        intro q' c' hbool hc'
+        intro rf q' c' hRT hbool hc'
         have hLow : Inox.Lowered.LowSound (L.sig R) (L.ctx R) O R.program (Env.Env [] bs)
             (appGraph cd O R L (codesT cd) (dataOf r)) (linkProgram R r L0) (Env.Env [] bs') := by
           intro e e' h fuel b hv
@@ -10932,8 +10935,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs s'
             (by unfold lowM at hm; simpa using (List.mem_filter.mp hm).2))
           rfl hEnv
-        obtain ⟨m, hm⟩ := Inox.Lowered.lowerC_eval hLow hCS hDS
-          (refTruthSound_of hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT (fun _ _ => rfl) rfl hEnv)
+        obtain ⟨m, hm⟩ := Inox.Lowered.lowerC_eval hLow hCS hDS hRT
           hbl hFS hX hc'
           (fun p hp => hFin p (List.mem_of_mem_head? hp)) fun p hp => by
           rcases List.mem_append.mp hp with hp | hp
@@ -10951,21 +10953,36 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       split at hlowC
       · next c' hc' =>
         cases Inox.Lowered.exprEq_eq _ _ _ hlowC
-        exact hLS q' (hLowC _ _ hbool hc')
+        exact hLS q' (hLowC _ _ _ (refTruthSound_of hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl
+          hRef hMerge hBase hNT (fun _ _ => rfl) rfl hEnv) hbool hc')
       · cases hlowC
     have hLowW : ∀ q', lowerOkW R L (lowM R r L) q' = true → ∃ N : Int, ∀ m, N ≤ m →
         feval (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') q' =
           .Ok (.BoolV true) := by
-      intro q' hlowC
-      simp only [lowerOkW, Bool.and_eq_true, List.all_eq_true] at hlowC
-      obtain ⟨hbool, hlowC⟩ := hlowC
-      split at hlowC
-      · next c' hc' =>
-        have hTG := tysGraph_appGraph (cd := cd) (D := dataOf r) (O := O) (C := codesT cd) htys
-        refine hLS q' (weakOk_true hO (fun g hs => ?_) 4 c' _ hlowC (hLowC _ _ hbool hc'))
-        obtain ⟨⟨g0, k, T⟩, hf⟩ := Option.isSome_iff_exists.mp hs
-        exact ⟨_, hTG g g0 k T hf, fun v => ⟨_, rfl⟩⟩
-      · cases hlowC
+      intro q' hlowW
+      have hTG := tysGraph_appGraph (cd := cd) (D := dataOf r) (O := O) (C := codesT cd) htys
+      have hRS := refTruthSound_of (lc := L.lamCode) (n := 1000) hO hTW hF hC hGf hApp hUn hUnT hLam
+        hLamC hInl hRef hMerge hBase hNT (fun _ _ => rfl) rfl hEnv
+      have hTS := refTruthSoundT_of (lc := L.lamCode) (n := 1000) hO hTW hF hC hGf hApp hUn hUnT hLam
+        hLamC hInl hRef hMerge hBase hNT (fun _ _ => rfl) hTG rfl hEnv
+      have hBy : ∀ rf, RefTruthSound rf (L.ctx R) O R.program (Env.Env [] bs)
+          (appGraph cd O R L (codesT cd) (dataOf r)) (linkProgram R r L0) (Env.Env [] bs') →
+          lowerOkWBy rf R L (lowM R r L) q' = true → ∃ N : Int, ∀ m, N ≤ m →
+          feval (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') q' =
+            .Ok (.BoolV true) := by
+        intro rf hRT hlowC
+        simp only [lowerOkWBy, Bool.and_eq_true, List.all_eq_true] at hlowC
+        obtain ⟨hbool, hlowC⟩ := hlowC
+        split at hlowC
+        · next c' hc' =>
+          refine hLS q' (weakOk_true hO (fun g hs => ?_) 4 c' _ hlowC (hLowC _ _ _ hRT hbool hc'))
+          obtain ⟨⟨g0, k, T⟩, hf⟩ := Option.isSome_iff_exists.mp hs
+          exact ⟨_, hTG g g0 k T hf, fun v => ⟨_, rfl⟩⟩
+        · cases hlowC
+      simp only [lowerOkW, Bool.or_eq_true] at hlowW
+      rcases hlowW with h | h
+      · exact hBy _ hRS h
+      · exact hBy _ (refTruthSound_or hTS hRS) h
     -- the assumptions of the typings of the variables hold
     have hAsm : ∀ a, typedAsm R L a = true → ∃ N : Int, ∀ m, N ≤ m →
         feval_boolA (asmC (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0))

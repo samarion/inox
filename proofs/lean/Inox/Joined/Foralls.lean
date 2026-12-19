@@ -3905,6 +3905,33 @@ def lowerForallR (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat)
     else none
   | _, _, _ => none
 
+/-- The typing symbol `g` of `tys` is one of the type `T`, at a kind of the integers. -/
+def tyGuard (tys : List (Id × LK × Ty)) (T : Ty) (g : Id) : Bool :=
+  match tys.find? (·.1 == g) with
+  | some (_, .int, T') => Inox.Lowered.tyEq 100 T' T
+  | _ => false
+
+/-- A quantifier of one parameter of a closed chain of refinements of the integers, lowered to
+one over the integers whose body is guarded by the call of a typing symbol of `tys` of the type
+of the parameter at the parameter, as Inox states it (`lowerForallR` guards it by the predicates
+of the refinements instead). -/
+def lowerForallT (tys : List (Id × LK × Ty)) (S : LSig) (lc : List Param → Expr → Option Id)
+    (n : Nat) (Γ : Id → Option (Expr × LK)) : List Param → Expr → List Id → Option Expr
+  | [.Param x T], b, [x'] =>
+    if S.urefs.isEmpty && S.tenv.isEmpty && (refChain T).isSome && closedIn 100 [] T then
+      match (tys.map (·.1)).find? (tyGuard tys T) with
+      | some g => do
+        let b' ← atK (lower S lc n (forallCtx Γ x x' .int) b) .prim
+        pure (.Forall [.Param x' .IntegerType] (.Implies (.FunctionInvocation g [] [.Variable x']) b'))
+      | none => none
+    else none
+  | _, _, _ => none
+
+/-- The lowering of a quantifier by `rf`, or else by `rf'`. -/
+def orRf (rf rf' : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
+    (Γ : Id → Option (Expr × LK)) (qs : List Param) (b : Expr) (xs : List Id) : Option Expr :=
+  (rf Γ qs b xs).or (rf' Γ qs b xs)
+
 /-- The pairs of datatypes of the input and sorts of Logos that the lowering of a quantifier
 may take for one another (`lowerForallD`): those of the link, where their data agree, whose sorts
 have a well-founded typing in the program of Logos (`qdOf`). -/
@@ -3950,13 +3977,21 @@ def weakOk (L : Link) : Nat → Expr → Expr → Bool
     | _, _ => false
 
 /-- `lowerOk` up to the guards of the quantifiers of the query (`weakOk`). -/
-def lowerOkW (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Expr) : Bool :=
+def lowerOkWBy (rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
+    (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Expr) : Bool :=
   R.final.tail.all (boolExpr R.funs) &&
-    match Inox.Lowered.lowerC (L.sig R) L.lamCode M (lowerForallR (L.sig R) L.lamCode 1000)
+    match Inox.Lowered.lowerC (L.sig R) L.lamCode M rf
       (Link.binders (R.final.headD (.BooleanLiteral true)) q') (boolExpr R.funs)
       (fun qs Γ => wctx Γ (L.wg R) L.ω qs) 1000 (L.ctx R) (typings R) R.final with
     | some c' => weakOk L 4 c' (lamSub L q')
     | none => false
+
+/-- `lowerOkWBy` with quantifiers over refinements guarded by their predicates (`lowerForallR`),
+or by the typing symbols of their types where the link has them (`lowerForallT`). -/
+def lowerOkW (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Expr) : Bool :=
+  lowerOkWBy (lowerForallR (L.sig R) L.lamCode 1000) R L M q' ||
+    lowerOkWBy (orRf (lowerForallT L.tys (L.sig R) L.lamCode 1000)
+      (lowerForallR (L.sig R) L.lamCode 1000)) R L M q'
 
 /-- The typing symbol `g` of the link holds of the variable `q` of the query, a function value:
 `q` is the lowering of a variable of the input of a closed type of function values, to its code
