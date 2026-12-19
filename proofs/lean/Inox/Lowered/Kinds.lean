@@ -19,7 +19,7 @@ theorem fcall_inv {Am : Asm} {Q : Program} {f : Id} {tparams params : List Id} {
       fevalA Am G O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body = .Ok v := by
   cases Q with
   | Program fns cs ss is eqs _ =>
-  have h : lookup_fun fns f = .Ok (.FunDef f tparams params body) := h
+  obtain ⟨_, _, h⟩ : ∃ pts r, lookup_fun fns f = .Ok (.FunDef f tparams params pts r body) := h
   rw [fcallA] at hc
   by_cases hf : fuel ≤ 0
   · rw [dite_eq_left_of_eq_true (eq_true hf)] at hc
@@ -39,7 +39,7 @@ theorem fcall_fun {Am : Asm} {Q : Program} {f : Id} {tparams params : List Id} {
       fevalA Am G O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body := by
   cases Q with
   | Program fns cs ss is eqs _ =>
-  have h : lookup_fun fns f = .Ok (.FunDef f tparams params body) := h
+  obtain ⟨_, _, h⟩ : ∃ pts r, lookup_fun fns f = .Ok (.FunDef f tparams params pts r body) := h
   rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hG]
   simp only [h, hbs]
 
@@ -260,17 +260,20 @@ inductive EK where
   | prim (p : PK)
   | wrap (c : Id)
   | data (s : Id)
+  /-- sets of elements of the kind `e` -/
+  | set (e : EK)
 deriving DecidableEq
 
 /-- The kinds of elements whose equality the lowering keeps: those of a datatype are of `E`. -/
 def EK.ok (E : Id → Bool) : EK → Bool
   | .data s => E s
+  | .set e => e.ok E
   | _ => true
 
 /-- The kinds of elements that are lowered to keys of the merges of maps: primitive values and
 wrapped integers. -/
 def EK.key : EK → Bool
-  | .data _ => false
+  | .data _ | .set _ => false
   | _ => true
 
 theorem EK.ok_of_key {E : Id → Bool} {e : EK} (h : e.key = true) : e.ok E = true := by
@@ -284,6 +287,17 @@ def EK.isWrap : EK → Bool
 
 theorem EK.key_of_isWrap {e : EK} (h : e.isWrap = true) : e.key = true := by
   cases e <;> simp_all [EK.isWrap, EK.key]
+
+/-- Whether a lowered key type `T` of a map-merge function matches the key element kind `kk`:
+primitive types match their primitive kinds, and any nullary datatype matches a wrapped-integer
+kind. -/
+def mergeKeyMatch : Ty → EK → Bool
+  | .IntegerType, .prim .int => true
+  | .BooleanType, .prim .bool => true
+  | .RealType, .prim .real => true
+  | .BVType s w, .prim (.bv s' w') => s == s' && w == w'
+  | .ADTType _ [], .wrap _ => true
+  | _, _ => false
 
 
 /-- The lists `xs` and `xs'` are related by `R`, position by position. -/
@@ -346,6 +360,20 @@ def fpClassExpr : FPClass → Expr → Expr
   | .PositiveClass => .FPIsPositive
   | .NormalClass => .FPIsNormal
   | .SubnormalClass => .FPIsSubnormal
+
+/-- Boolean equality on floating-point classes. -/
+def fpClassEqB : FPClass → FPClass → Bool
+  | .ZeroClass, .ZeroClass => true
+  | .InfiniteClass, .InfiniteClass => true
+  | .NaNClass, .NaNClass => true
+  | .NegativeClass, .NegativeClass => true
+  | .PositiveClass, .PositiveClass => true
+  | .NormalClass, .NormalClass => true
+  | .SubnormalClass, .SubnormalClass => true
+  | _, _ => false
+
+theorem fpClassEqB_eq {a b : FPClass} (h : fpClassEqB a b = true) : a = b := by
+  cases a <;> cases b <;> first | rfl | cases h
 
 /-- The rounding mode of a code (`rmCode`). -/
 def rmOfCode : Int → Option RoundingMode
@@ -440,6 +468,33 @@ inductive FpFn where
   /-- the conversion of a floating-point number of the format to the bit-vectors of the signedness
   `sg` and of the width `w`, which saturates, as Inox's semantics has it -/
   | toBv (sg : Bool) (w e s : Int)
+
+/-- Boolean equality on `FpFn`. -/
+def fpFnEqB : FpFn → FpFn → Bool
+  | .cmp c e s, .cmp c' e' s' => decide (c = c') && e == e' && s == s'
+  | .cls c e s, .cls c' e' s' => fpClassEqB c c' && e == e' && s == s'
+  | .un u e s, .un u' e' s' => decide (u = u') && e == e' && s == s'
+  | .bin b e s, .bin b' e' s' => decide (b = b') && e == e' && s == s'
+  | .run u e s, .run u' e' s' => decide (u = u') && e == e' && s == s'
+  | .rbin b e s, .rbin b' e' s' => decide (b = b') && e == e' && s == s'
+  | .fma e s, .fma e' s' => e == e' && s == s'
+  | .cast e s e2 s2, .cast e' s' e2' s2' => e == e' && s == s' && e2 == e2' && s2 == s2'
+  | .ofBv sg w e s, .ofBv sg' w' e' s' => sg == sg' && w == w' && e == e' && s == s'
+  | .ofReal e s, .ofReal e' s' => e == e' && s == s'
+  | .fromBits e s, .fromBits e' s' => e == e' && s == s'
+  | .toReal e s, .toReal e' s' => e == e' && s == s'
+  | .toBv sg w e s, .toBv sg' w' e' s' => sg == sg' && w == w' && e == e' && s == s'
+  | _, _ => false
+
+theorem fpFnEqB_eq {a b : FpFn} (h : fpFnEqB a b = true) : a = b := by
+  cases a <;> cases b <;>
+    simp only [fpFnEqB, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h <;>
+    try contradiction
+  all_goals first
+    | (obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h; rfl)
+    | (obtain ⟨⟨hc, rfl⟩, rfl⟩ := h; rw [fpClassEqB_eq hc])
+    | (obtain ⟨rfl, rfl⟩ := h; rfl)
+    | (obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩ := h; rfl)
 
 /-- The types of the parameters of the function of Logos that stands for an operation on
 floating-point numbers: the bit-vectors of the code of its rounding mode and of the bits of its
@@ -641,6 +696,7 @@ def EK.lk : EK → LK
   | .prim (.bv s w) => .bv s w
   | .wrap c => .wrap c
   | .data s => .data s
+  | .set e => .mset e
 
 /-- The kind at the position `i` of `ks`, from 1, as `nth` finds a value. -/
 def nthK : List LK → Int → Option LK
@@ -755,6 +811,9 @@ structure LSig where
   unints : Id → Option (Id × Id) := fun _ => none
   /-- the parameters and the body of each function of the input that the lowering inlines -/
   inl : Id → Option (List Id × Expr) := fun _ => none
+  /-- the type parameters of each function of the input that the lowering inlines at an
+  instance -/
+  inlT : Id → Option (List Id) := fun _ => none
   /-- the constructor and the datatype that wrap the integers of each type parameter -/
   wraps : Id → Option (Id × Id) := fun _ => none
   /-- the types of the type parameters in scope: those of the instance of the function whose
@@ -776,8 +835,9 @@ structure LSig where
   of calls, which the lowering of these refinements calls -/
   rfuns : Id → Option (Id × List LK × LK) := fun _ => none
   /-- the functions of the lowered program that merges of maps are lowered to calls of, which
-  evaluate to the merge of their arguments (`MergeOk`) -/
-  merges : Id → Bool := fun _ => false
+  evaluate to the merge of their arguments (`MergeOk`), at the key kinds that their quantifiers
+  range over -/
+  merges : Id → EK → Bool := fun _ _ => false
   /-- the functions of the lowered program that constant maps are lowered to calls of, which
   evaluate to the constant map of their argument (`ConstOk`) -/
   consts : Id → Bool := fun _ => false
@@ -785,6 +845,15 @@ structure LSig where
   to calls of, which evaluate to the operation on the floating-point numbers of the bits of
   their arguments (`FpOk`) -/
   fps : Id → Option FpFn := fun _ => none
+  /-- the function of the lowered program that merges of maps of the given key and value kinds
+  are lowered to calls of -/
+  mergeOf : EK → EK → Option Id := fun _ _ => none
+  /-- the function of the lowered program that constant maps of the given key and value types
+  are lowered to calls of -/
+  constOf : Ty → Ty → Option Id := fun _ _ => none
+  /-- the function of the lowered program that an operation on floating-point numbers is lowered
+  to calls of -/
+  fpOf : FpFn → Option Id := fun _ => none
   /-- the datatypes of the input whose values the lowering keeps the equality of: those without
   an equality of their own, of fields of the kinds of `eqKind` -/
   eqSorts : Id → Bool := fun _ => false
@@ -809,6 +878,14 @@ whose values its call takes as arguments: each with the variable of the query th
 closures of lambdas are: the lowering compares these lambdas with the function values of the
 kind `.code` of the dispatcher -/
   lcode : Id → Option Id := fun _ => none
+  /-- the constants of the query that name the codes of the closures of lambdas of the input,
+with the parameters and the body of the lambda and the dispatcher of the codes: the arguments
+of their calls are the variables of `lamArgs` -/
+  lamsC : Id → Option (List Param × Expr × Id) := fun _ => none
+  /-- the variables of `lamArgs` of each constant of `lamsC` that are function values passed as
+their codes, with the dispatcher of their codes, which the function of the constant decodes; the
+others are integers -/
+  lamFn : Id → Id → Option Id := fun _ _ => none
 
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/
@@ -831,8 +908,9 @@ def LSig.scope (S : LSig) (f : Id) (tparams : List Id) : LSig :=
 no refinements of results of calls assumed, and no type parameters in scope. -/
 def LSig.base (S : LSig) : LSig :=
   { S with
-    funs := S.rfuns, urefs := [], tenv := [], merges := fun _ => false, consts := fun _ => false,
-    fps := fun _ => none }
+    funs := S.rfuns, urefs := [], tenv := [], merges := fun _ _ => false, consts := fun _ => false,
+    fps := fun _ => none, mergeOf := fun _ _ => none, constOf := fun _ _ => none,
+    fpOf := fun _ => none }
 
 /-- The types that are the same in all type environments: the integers and the Booleans. -/
 def atomTy : Ty → Bool
@@ -924,28 +1002,7 @@ inductive VRs (K : Id → Option Id) (C : Codes) : List Value → List Value →
       VRs K C (v :: vs) (v' :: vs')
 end
 
-/-- The value `v` is of the kind `e` of elements. -/
-abbrev HE (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop) (e : EK)
-    (v : Value) : Prop := Has T Cd e.lk v
-
-/-- The value `v` of the input of the kind `e` is lowered to `v'`. -/
-def VE (K : Id → Option Id) (C : Codes) : EK → Value → Value → Prop
-  | .prim p, v, v' => p.ofV v ∧ v' = v
-  | .wrap c, v, v' => ∃ i tps, v = .IntV i ∧ v' = .ADTV c tps [.IntV i]
-  | .data _, v, v' => VR K C v v'
-
-/-- The elements `xs` of a set of the input of the kind `e` are lowered to `xs'`, position by
-position. -/
-abbrev VEs (K : Id → Option Id) (C : Codes) (e : EK) : List Value → List Value → Prop :=
-  Pw (VE K C e)
-
-/-- The entries `xs` of a map of the input are lowered to `xs'`, position by position, their
-keys of the kind `k` and their values of the kind `w`. -/
-abbrev VEntries (K : Id → Option Id) (C : Codes) (k w : EK) :
-    List MapEntry → List MapEntry → Prop :=
-  PwE (VE K C k) (VE K C w)
-
-/-- The lists `xs` and `xs'` are related by `R` member by member: each of `xs` is related to one
+/-- The lists `xs` and `xs'` are related by `R`, member by member: each of `xs` is related to one
 of `xs'`, and each of `xs'` to one of `xs`. -/
 def Pm (R : Value → Value → Prop) (xs xs' : List Value) : Prop :=
   (∀ x ∈ xs, ∃ x' ∈ xs', R x x') ∧ ∀ x' ∈ xs', ∃ x ∈ xs, R x x'
@@ -971,6 +1028,29 @@ theorem pw_pm {R : Value → Value → Prop} :
   | [], [], _ => ⟨fun _ h => (by cases h), fun _ h => (by cases h)⟩
   | _ :: _, _ :: _, ⟨h1, h2⟩ => pm_cons h1 (pw_pm h2)
   | [], _ :: _, h | _ :: _, [], h => by simp [Pw] at h
+
+/-- The value `v` is of the kind `e` of elements. -/
+abbrev HE (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop) (e : EK)
+    (v : Value) : Prop := Has T Cd e.lk v
+
+/-- The value `v` of the input of the kind `e` is lowered to `v'`. -/
+def VE (K : Id → Option Id) (C : Codes) : EK → Value → Value → Prop
+  | .prim p, v, v' => p.ofV v ∧ v' = v
+  | .wrap c, v, v' => ∃ i tps, v = .IntV i ∧ v' = .ADTV c tps [.IntV i]
+  | .data _, v, v' => VR K C v v'
+  | .set e, .SetV _ xs, .SetV _ xs' => Pm (VE K C e) xs xs'
+  | .set _, _, _ => False
+
+/-- The elements `xs` of a set of the input of the kind `e` are lowered to `xs'`, position by
+position. -/
+abbrev VEs (K : Id → Option Id) (C : Codes) (e : EK) : List Value → List Value → Prop :=
+  Pw (VE K C e)
+
+/-- The entries `xs` of a map of the input are lowered to `xs'`, position by position, their
+keys of the kind `k` and their values of the kind `w`. -/
+abbrev VEntries (K : Id → Option Id) (C : Codes) (k w : EK) :
+    List MapEntry → List MapEntry → Prop :=
+  PwE (VE K C k) (VE K C w)
 
 /-- The elements `xs` of a set of the input of the kind `e` are lowered to `xs'`, member by
 member: each of `xs` is lowered to one of `xs'`, and each of `xs'` is what one of `xs` is lowered
@@ -1006,23 +1086,73 @@ theorem vr_has {K : Id → Option Id} {T : Id → Option (Id × List Ty × List 
   | _, .char _, hk | _, .unit, hk | _, .sbv _, hk | _, .real _, hk | _, .fp _, hk | _, .rm _, hk =>
     by simp at hk
 
+/-- The codes that the function values passed to each dispatcher may have (`ct`), checked also
+inside data, through the kinds of the fields of each constructor (`fk`); `plain` checks nothing,
+as by default. `wk` gives the types that the variables of the query that witness function values
+are coded at. -/
+structure DCodes where
+  ct : Id → Int → Bool
+  fk : Id → Option (List LK)
+  plain : Bool
+  wk : List (Id × Ty)
+
+/-- No check of the codes. -/
+def DCodes.all : DCodes := ⟨fun _ _ => true, fun _ => none, true, []⟩
+
+/-- The codes `C` of the dispatcher `h` that `CT` accepts: the codes that the function values
+passed where `h` applies them may have. -/
+def codesAt (CT : DCodes) (h : Id) (C : Codes) : Codes :=
+  fun j => if (CT.plain || CT.ct h j) = true then C j else none
+
+mutual
+/-- The codes of the function values of `v`, lowered to `v'`, at the positions of the kinds of a
+dispatcher, are codes that `CT` accepts for it, through tuples and the fields of data. -/
+inductive DF (CT : DCodes) : LK → Value → Value → Prop where
+  | code {h : Id} {v v' : Value}
+      (hj : ∀ ps b env j, v = .ClosureV ps b env → v' = .IntV j → CT.ct h j = true) :
+      DF CT (.code h) v v'
+  | tuple {ks : List LK} {v v' : Value}
+      (h : ∀ vs vs', v = .TupleV vs → v' = .TupleV vs' → DFs CT ks vs vs') : DF CT (.tuple ks) v v'
+  | data {s c c' : Id} {tps tps' : List Ty} {ks : List LK} {vs vs' : List Value}
+      (hc : CT.fk c = some ks) (h : DFs CT ks vs vs') :
+      DF CT (.data s) (.ADTV c tps vs) (.ADTV c' tps' vs')
+  | dataNo {s : Id} {v v' : Value}
+      (hv : ∀ c tps vs c' tps' vs', v = .ADTV c tps vs → v' = .ADTV c' tps' vs' → False) :
+      DF CT (.data s) v v'
+  | other {k : LK} {v v' : Value} (hc : ∀ h, k ≠ .code h) (ht : ∀ ks, k ≠ .tuple ks)
+      (hd : ∀ s, k ≠ .data s) : DF CT k v v'
+  /-- a value without closures, which has no codes -/
+  | noClo {k : LK} {v v' : Value} (h : has_closure v = false) : DF CT k v v'
+inductive DFs (CT : DCodes) : List LK → List Value → List Value → Prop where
+  | nil : DFs CT [] [] []
+  | cons {k : LK} {ks : List LK} {v v' : Value} {vs vs' : List Value} (h : DF CT k v v')
+      (hs : DFs CT ks vs vs') : DFs CT (k :: ks) (v :: vs) (v' :: vs')
+end
+
 mutual
 /-- The value `v` of the input is the value `v'` of the lowered program, of the kind `k`: as `VR`
 relates them, except that an integer of an uninterpreted sort is lowered to the construction of
-its wrapper, of any type arguments, and that the components of a tuple are of their kinds. -/
-def VK (K : Id → Option Id) (C : Codes) : LK → Value → Value → Prop
+its wrapper, of any type arguments, and that the components of a tuple are of their kinds. The
+codes of function values of the kinds of a dispatcher `h` are those of `C` that `CT` accepts for
+`h`, also in data (by default all codes). -/
+def VK (K : Id → Option Id) (C : Codes) (k : LK) (v v' : Value)
+    (CT : DCodes := DCodes.all) : Prop :=
+  match k, v, v' with
   | .int, v, v' => VR K C v v'
   | .prim, v, v' => VR K C v v'
   | .any, v, v' => VR K C v v'
-  | .data _, v, v' => VR K C v v'
-  | .code _, v, v' => VR K C v v'
+  | .data s, v, v' => bif CT.plain then VR K C v v' else VR K C v v' ∧ DF CT (.data s) v v'
+  | .code h, v, v' => bif CT.plain then VR K C v v' else VR K C v v' ∧ DF CT (.code h) v v'
   | .wrap c, v, v' => ∃ i tps, v = .IntV i ∧ v' = .ADTV c tps [.IntV i]
   | .bool, v, v' => VR K C v v'
-  | .tuple ks, .TupleV vs, .TupleV vs' => VKs K C ks vs vs'
+  | .tuple ks, .TupleV vs, .TupleV vs' => VKs K C ks vs vs' CT
   | .tuple _, _, _ => False
   | .set e, .SetV _ xs, .SetV _ xs' => VEs K C e xs xs'
   | .set _, _, _ => False
-  | .map k w, .MapV _ _ xs d, .MapV _ _ xs' d' => VEntries K C k w xs xs' ∧ VE K C w d d'
+  | .map k w, .MapV _ _ xs d, .MapV _ _ xs' d' => bif CT.plain
+    then VEntries K C k w xs xs' ∧ VE K C w d d'
+    else (VEntries K C k w xs xs' ∧ VE K C w d d') ∧
+      PwE (fun _ _ => True) (DF CT w.lk) xs xs' ∧ DF CT w.lk d d'
   | .map _ _, _, _ => False
   | .mset e, .SetV _ xs, .SetV _ xs' => MS K C e xs xs'
   | .mset _, _, _ => False
@@ -1031,15 +1161,91 @@ def VK (K : Id → Option Id) (C : Codes) : LK → Value → Value → Prop
   | .char, v, v' => ∃ c, v = .CharV c ∧ v' = .BVV false 16 c
   | .unit, v, v' => v = .UnitV ∧ v' = .TupleV []
   | .sbv w, v, v' => ∃ x, v = .BVV true w x ∧ v' = .BVV false w x
-  | .fn h n, v, v' => ∃ j ps, VR K C v (.IntV j) ∧ v' = mkClo h ps j ∧ (param_ids ps).Nodup ∧
-    (param_ids ps).length = n
+  | .fn h n, v, v' => ∃ j ps, VR K (codesAt CT h C) v (.IntV j) ∧ v' = mkClo h ps j ∧
+    (param_ids ps).Nodup ∧ (param_ids ps).length = n
   | .fp e s, v, v' => ∃ x, v = .FPV e s x ∧ v' = .BVV false (e + s) x
   | .rm, v, v' => ∃ m, v = .RoundingModeV m ∧ v' = .BVV false 3 (rmCode m)
 /-- `VK` of each value, of the kind at its position. -/
-def VKs (K : Id → Option Id) (C : Codes) : List LK → List Value → List Value → Prop
+def VKs (K : Id → Option Id) (C : Codes) (ks : List LK) (vs vs' : List Value)
+    (CT : DCodes := DCodes.all) : Prop :=
+  match ks, vs, vs' with
   | [], [], [] => True
-  | k :: ks, v :: vs, v' :: vs' => VK K C k v v' ∧ VKs K C ks vs vs'
+  | k :: ks, v :: vs, v' :: vs' => VK K C k v v' CT ∧ VKs K C ks vs vs' CT
   | _, _, _ => False
+end
+
+/-- The codes `C1` are among the codes `C2`. -/
+def CodesLe (C1 C2 : Codes) : Prop := ∀ j B, C1 j = some B → C2 j = some B
+
+theorem codesAt_le (CT : DCodes) (h : Id) (C : Codes) : CodesLe (codesAt CT h C) C := by
+  intro j B hj
+  unfold codesAt at hj
+  split at hj
+  · exact hj
+  · cases hj
+
+theorem codesAt_plain {CT : DCodes} (hp : CT.plain = true) (h : Id) (C : Codes) :
+    codesAt CT h C = C := by
+  funext j; simp [codesAt, hp]
+
+theorem codesAt_ct {CT : DCodes} {h : Id} {j : Int} (hj : CT.ct h j = true) (C : Codes) :
+    codesAt CT h C j = C j := by
+  simp [codesAt, hj]
+
+/-- A code that `codesAt` keeps for a dispatcher, with codes checked, is one that `CT` accepts. -/
+theorem codesAt_ct_of {CT : DCodes} {h : Id} {C : Codes} {j : Int} {B : Value → Prop}
+    (hp : CT.plain = false) (hj : codesAt CT h C j = some B) : CT.ct h j = true := by
+  unfold codesAt at hj
+  split at hj
+  · next hc => simpa [hp] using hc
+  · cases hj
+
+/-- Kinds of values without function values, where the datatypes of `S` have fields of such
+kinds. -/
+inductive NoCloK (S : Id → Prop) : LK → Prop where
+  | int : NoCloK S .int
+  | bool : NoCloK S .bool
+  | prim : NoCloK S .prim
+  | real : NoCloK S .real
+  | data {s : Id} (h : S s) : NoCloK S (.data s)
+  | tuple {ks : List LK} (h : ∀ k ∈ ks, NoCloK S k) : NoCloK S (.tuple ks)
+
+/-- A value of a kind of `NoCloK` has no function values in it. -/
+theorem has_noClo {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {S : Id → Prop} (hT : ∀ c s tps ks, T c = some (s, tps, ks) → S s → ∀ k ∈ ks, NoCloK S k)
+    {k : LK} {v : Value} (h : Has T Cd k v) (hg : NoCloK S k) : has_closure v = false := by
+  induction h with
+  | int => simp [has_closure]
+  | @prim w hp => cases w <;> simp_all [IsPrim, has_closure]
+  | tupleNil => simp [has_closure, any_has_closure]
+  | tupleCons _ _ ih ihr =>
+    cases hg with
+    | tuple hks =>
+      have h1 := ih (hks _ (by simp))
+      have h2 := ihr (.tuple fun k hk => hks k (by simp [hk]))
+      simp only [has_closure, any_has_closure] at h2 ⊢
+      simp [h1, h2]
+  | data hc _ ih =>
+    cases hg with
+    | data hs =>
+      have := ih (.tuple (hT _ _ _ _ hc hs))
+      simpa only [has_closure] using this
+  | bool => simp [has_closure]
+  | real => simp [has_closure]
+  | _ => cases hg
+
+mutual
+theorem vr_mono {K : Id → Option Id} {C1 C2 : Codes} (hle : CodesLe C1 C2) :
+    ∀ {v v' : Value}, VR K C1 v v' → VR K C2 v v'
+  | _, _, .prim h => .prim h
+  | _, _, .adt h hs => .adt h (vrs_mono hle hs)
+  | _, _, .tuple hs => .tuple (vrs_mono hle hs)
+  | _, _, .code h hb => .code (hle _ _ h) hb
+  | _, _, .prop p p' env env' => .prop p p' env env'
+theorem vrs_mono {K : Id → Option Id} {C1 C2 : Codes} (hle : CodesLe C1 C2) :
+    ∀ {vs vs' : List Value}, VRs K C1 vs vs' → VRs K C2 vs vs'
+  | _, _, .nil => .nil
+  | _, _, .cons h hs => .cons (vr_mono hle h) (vrs_mono hle hs)
 end
 
 theorem vk_plain {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v v' : Value} :
@@ -1049,11 +1255,112 @@ theorem vk_plain {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v v' : V
 theorem vk_of_vr {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v v' : Value}
     (h : VR K C v v') : VK K C k v v' := (vk_plain hk).mpr h
 
-theorem vr_of_vk {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v v' : Value}
-    (h : VK K C k v v') : VR K C v v' := (vk_plain hk).mp h
+/-- `vk_of_vr` at a plain kind of no dispatcher and no data, whatever the codes of the
+dispatchers. -/
+theorem vk_of_vr_nc {K : Id → Option Id} {k : LK} (hk : k.plain = true)
+    (hnc : ∀ h, k ≠ .code h) (hnd : ∀ s, k ≠ .data s) {v v' : Value} (h : VR K C v v') :
+    VK K C k v v' CT := by
+  cases k <;> simp [LK.plain] at hk
+  all_goals first
+    | exact h
+    | exact absurd rfl (hnc _)
+    | exact absurd rfl (hnd _)
+
+theorem vk_code {K : Id → Option Id} {g : Id} {v v' : Value} :
+    VK K C (.code g) v v' CT ↔ VR K C v v' ∧ (CT.plain = true ∨ DF CT (.code g) v v') := by
+  simp only [VK]
+  cases CT.plain <;> simp
+
+/-- A closure of the kind of a dispatcher has a code that `CT` accepts for it. -/
+theorem vk_code_clo {K : Id → Option Id} {g : Id} {ps : List Param} {b : Expr} {env : Env}
+    {v' : Value} (h : VK K C (.code g) (.ClosureV ps b env) v' CT) :
+    ∃ j B, v' = .IntV j ∧ codesAt CT g C j = some B ∧ B (.ClosureV ps b env) := by
+  obtain ⟨hr, hd⟩ := vk_code.mp h
+  cases hr with
+  | prim hp => simp [IsPrim] at hp
+  | @code _ _ _ j B hj hb =>
+    refine ⟨j, B, rfl, ?_, hb⟩
+    rcases hd with hp | hd
+    · simp [codesAt, hp, hj]
+    · cases hd with
+      | code hc => simp [codesAt, hc ps b env j rfl rfl, hj]
+      | other hc => exact absurd rfl (hc _)
+      | noClo hn => simp [has_closure] at hn
+
+/-- A closure with a code that `CT` accepts for a dispatcher is of its kind. -/
+theorem vk_code_of {K : Id → Option Id} {g : Id} {ps : List Param} {b : Expr} {env : Env}
+    {j : Int} {B : Value → Prop} (hj : codesAt CT g C j = some B) (hb : B (.ClosureV ps b env)) :
+    VK K C (.code g) (.ClosureV ps b env) (.IntV j) CT := by
+  refine vk_code.mpr ⟨.code (codesAt_le _ _ _ _ _ hj) hb, ?_⟩
+  cases hp : CT.plain
+  · refine .inr (.code fun ps' b' env' j' hv hv' => ?_)
+    cases hv; cases hv'
+    unfold codesAt at hj
+    split at hj
+    · next hc => simpa [hp] using hc
+    · cases hj
+  · exact .inl rfl
+
+theorem vk_map_iff {K : Id → Option Id} {k w : EK} {A B A' B' : Ty} {xs xs' : List MapEntry}
+    {d d' : Value} :
+    VK K C (.map k w) (.MapV A B xs d) (.MapV A' B' xs' d') CT ↔
+      (VEntries K C k w xs xs' ∧ VE K C w d d') ∧
+        (CT.plain = true ∨ PwE (fun _ _ => True) (DF CT w.lk) xs xs' ∧ DF CT w.lk d d') := by
+  simp only [VK]
+  cases CT.plain <;> simp
+
+theorem vk_data {K : Id → Option Id} {s : Id} {v v' : Value} :
+    VK K C (.data s) v v' CT ↔ VR K C v v' ∧ (CT.plain = true ∨ DF CT (.data s) v v') := by
+  simp only [VK]
+  cases CT.plain <;> simp
+
+/-- A value of a plain kind relates to its lowered value where it does by `VR` and its codes of
+the kinds of the dispatchers are codes that `CT` accepts for them. -/
+theorem vk_of_vr_df {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v v' : Value}
+    (h : VR K C v v') (hd : CT.plain = true ∨ DF CT k v v') : VK K C k v v' CT := by
+  cases k <;> simp [LK.plain] at hk
+  case data s => exact vk_data.mpr ⟨h, hd⟩
+  case code g => exact vk_code.mpr ⟨h, hd⟩
+  all_goals exact h
+
+/-- A primitive value relates to itself at every plain kind, whatever the codes. -/
+theorem vk_prim {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v : Value}
+    (hp : IsPrim v = true) : VK K C k v v CT := by
+  refine vk_of_vr_df hk (.prim hp) ?_
+  · cases hp' : CT.plain
+    · right
+      cases k
+      case code g => exact .code fun _ _ _ _ h => by subst h; simp [IsPrim] at hp
+      case data s => exact .dataNo fun _ _ _ _ _ _ h => by subst h; simp [IsPrim] at hp
+      case tuple ks => simp [LK.plain] at hk
+      all_goals exact .other (by simp) (by simp) (by simp)
+    · exact .inl rfl
+
+/-- A value of a plain kind relates to its lowered value as `VR` does, where the codes of each
+dispatcher are among the codes. -/
+theorem vr_of_vk {K : Id → Option Id} {k : LK} (hk : k.plain = true)
+    {v v' : Value} (h : VK K C k v v' CT) : VR K C v v' := by
+  cases k <;> simp [LK.plain] at hk
+  case data s => exact (vk_data.mp h).1
+  case code g => exact (vk_code.mp h).1
+  all_goals exact h
+
+/-- The codes of a value of a plain kind are codes that `CT` accepts. -/
+theorem df_of_vk {K : Id → Option Id} {k : LK} (hk : k.plain = true) (hp : CT.plain = false)
+    {v v' : Value} (h : VK K C k v v' CT) : DF CT k v v' := by
+  cases k <;> simp [LK.plain] at hk
+  case data s =>
+    rcases (vk_data.mp h).2 with h | h
+    · simp [hp] at h
+    · exact h
+  case code g =>
+    rcases (vk_code.mp h).2 with h | h
+    · simp [hp] at h
+    · exact h
+  all_goals exact .other (by simp) (by simp) (by simp)
 
 theorem vks_vrs {K : Id → Option Id} : ∀ {ks : List LK} {vs vs' : List Value},
-    ks.all LK.plain = true → VKs K C ks vs vs' → VRs K C vs vs'
+    ks.all LK.plain = true → VKs K C ks vs vs' CT → VRs K C vs vs'
   | [], [], [], _, _ => .nil
   | k :: ks, v :: vs, v' :: vs', hp, h => by
     simp only [List.all_cons, Bool.and_eq_true] at hp
@@ -1063,12 +1370,12 @@ theorem vks_vrs {K : Id → Option Id} : ∀ {ks : List LK} {vs vs' : List Value
   | _ :: _, _ :: _, [], _, h => by simp [VKs] at h
 
 theorem vk_tuple_inv {K : Id → Option Id} {ks : List LK} {vs : List Value} {t : Value}
-    (h : VK K C (.tuple ks) (.TupleV vs) t) : ∃ vs', t = .TupleV vs' ∧ VKs K C ks vs vs' := by
+    (h : VK K C (.tuple ks) (.TupleV vs) t CT) : ∃ vs', t = .TupleV vs' ∧ VKs K C ks vs vs' CT := by
   cases t <;> simp only [VK] at h
   exact ⟨_, rfl, h⟩
 
 theorem vks_length {K : Id → Option Id} : ∀ {ks : List LK} {vs vs' : List Value},
-    VKs K C ks vs vs' → vs.length = vs'.length ∧ ks.length = vs.length
+    VKs K C ks vs vs' CT → vs.length = vs'.length ∧ ks.length = vs.length
   | [], [], [], _ => ⟨rfl, rfl⟩
   | _ :: _, _ :: _, _ :: _, h => by
     simp only [VKs] at h
@@ -1078,11 +1385,64 @@ theorem vks_length {K : Id → Option Id} : ∀ {ks : List LK} {vs vs' : List Va
     simp [VKs] at h
 
 /-- A value of a kind that is in another relates to its lowered value at both. -/
-theorem vk_sub {K : Id → Option Id} {k k' : LK} (hs : Sub k k' = true) {v v' : Value}
-    (h : VK K C k v v') : VK K C k' v v' := by
+theorem dfs_of_vks {K : Id → Option Id} (hp : CT.plain = false) :
+    ∀ {ks : List LK} {vs vs' : List Value}, ks.all LK.plain = true → VKs K C ks vs vs' CT →
+      DFs CT ks vs vs'
+  | [], [], [], _, _ => .nil
+  | k :: ks, v :: vs, v' :: vs', hk, h => by
+    simp only [List.all_cons, Bool.and_eq_true] at hk
+    simp only [VKs] at h
+    exact .cons (df_of_vk hk.1 hp h.1) (dfs_of_vks hp hk.2 h.2)
+  | [], [], _ :: _, _, h | [], _ :: _, _, _, h | _ :: _, [], _, _, h
+  | _ :: _, _ :: _, [], _, h => by simp [VKs] at h
+
+/-- Data constructed from fields of their kinds relates to its lowering at the kind of its
+datatype, where `CT` reads the kinds of the fields of the constructor. -/
+theorem vk_adt_df {K : Id → Option Id} {c c' s : Id} {tps tps' : List Ty} {ks : List LK}
+    {vs vs' : List Value} (hc : K c = some c') (hp : ks.all LK.plain = true)
+    (hfk : CT.plain = false → CT.fk c = some ks) (h : VKs K C ks vs vs' CT) :
+    VK K C (.data s) (.ADTV c tps vs) (.ADTV c' tps' vs') CT := by
+  refine vk_data.mpr ⟨.adt hc (vks_vrs hp h), ?_⟩
+  cases hpl : CT.plain
+  · exact .inr (.data (hfk hpl) (dfs_of_vks hpl hp h))
+  · exact .inl rfl
+
+mutual
+/-- `VK` at some codes of the dispatchers is `VK` without checking the codes. -/
+theorem vk_all {K : Id → Option Id} {C : Codes} {CT : DCodes} :
+    ∀ {k : LK} {v v' : Value}, VK K C k v v' CT → VK K C k v v'
+  | .tuple ks, v, v', h => by
+    cases v <;> cases v' <;> first | exact vks_all h | exact (h : False).elim
+  | .data _, _, _, h => vk_data.mpr ⟨(vk_data.mp h).1, .inl rfl⟩
+  | .code _, _, _, h => vk_code.mpr ⟨(vk_code.mp h).1, .inl rfl⟩
+  | .fn g _, _, _, ⟨j, ps, hv, rest⟩ =>
+    ⟨j, ps, by rw [codesAt_plain rfl]; exact vr_mono (codesAt_le CT g C) hv, rest⟩
+  | .map _ _, v, v', h => by
+    cases v <;> cases v' <;> try exact (h : False).elim
+    simp only [VK] at h ⊢
+    cases hp : CT.plain <;> simp only [hp, Bool.cond_true, Bool.cond_false] at h <;>
+      first | exact h.1 | exact h
+  | .set _, v, v', h | .mset _, v, v', h => by
+    cases v <;> cases v' <;> first | exact h | exact (h : False).elim
+  | .int, _, _, h | .prim, _, _, h | .any, _, _, h | .wrap _, _, _, h | .bool, _, _, h
+  | .bv _ _, _, _, h | .real, _, _, h | .char, _, _, h
+  | .unit, _, _, h | .sbv _, _, _, h | .fp _ _, _, _, h | .rm, _, _, h => h
+/-- `vk_all` of each value. -/
+theorem vks_all {K : Id → Option Id} {C : Codes} {CT : DCodes} :
+    ∀ {ks : List LK} {vs vs' : List Value}, VKs K C ks vs vs' CT → VKs K C ks vs vs'
+  | [], [], [], h => h
+  | _ :: _, _ :: _, _ :: _, h => ⟨vk_all h.1, vks_all h.2⟩
+  | [], [], _ :: _, h | [], _ :: _, _, h | _ :: _, [], _, h | _ :: _, _ :: _, [], h =>
+    (h : False).elim
+end
+
+theorem vk_sub {K : Id → Option Id} {k k' : LK} (hs : Sub k k' = true)
+    {v v' : Value} (h : VK K C k v v' CT) : VK K C k' v v' CT := by
   cases k <;> cases k' <;> simp [Sub] at hs
   all_goals first
     | exact h
+    | exact (vk_code.mp h).1
+    | exact (vk_data.mp h).1
     | (subst hs; exact h)
     | (obtain ⟨rfl, rfl⟩ := hs; exact h)
     | (subst hs
@@ -1172,6 +1532,108 @@ def forallCtx (Γ : Id → Option (Expr × LK)) (x x' : Id) (k : LK) :
     | some (.Variable y, k') => if y = x' then none else some (.Variable y, k')
     | some (.IntegerLiteral i, k') => some (.IntegerLiteral i, k')
     | _ => none
+
+/-- `Γ` in the body of a universal quantifier of the parameters `xs`, of the kinds `ks`, lowered
+to the parameters `xs'`: `forallCtx` of each, the first outermost. -/
+def forallsCtx (Γ : Id → Option (Expr × LK)) : List Id → List Id → List LK →
+    Id → Option (Expr × LK)
+  | x :: xs, x' :: xs', k :: ks => forallCtx (forallsCtx Γ xs xs' ks) x x' k
+  | _, _, _ => Γ
+
+/-- The parameters `ps` of a quantifier of the input and those, `ps'`, of the quantifier of the
+query, of the kinds `ks`: each of `ps'` is of the integers or the Booleans, and the one of `ps`
+of the same type, or of a type parameter that is that type at the instance `Θ`. -/
+def PrimPs (Θ : List (Id × Ty)) : List Param → List Param → List LK → Prop
+  | [], [], [] => True
+  | .Param _ T :: ps, .Param _ T' :: ps', k :: ks =>
+    (T' = T ∨ ∃ a, T = .TypeParameter a ∧ Θ.lookup a = some T') ∧
+    ((T' = .IntegerType ∧ k = .int) ∨ (T' = .BooleanType ∧ k = .prim)) ∧ PrimPs Θ ps ps' ks
+  | _, _, _ => False
+
+/-- A type at the instance `Θ` of the type parameters. -/
+def tyAt (Θ : List (Id × Ty)) : Ty → Ty
+  | .TypeParameter a => (Θ.lookup a).getD (.TypeParameter a)
+  | T => T
+
+@[simp] theorem tyAt_nil (T : Ty) : tyAt [] T = T := by
+  cases T <;> rfl
+
+/-- The parameters `ps` at the instance `Θ` of the type parameters. -/
+def instParams (Θ : List (Id × Ty)) (ps : List Param) : List Param :=
+  ps.map fun | .Param x T => .Param x (tyAt Θ T)
+
+@[simp] theorem instParams_nil (ps : List Param) : instParams [] ps = ps := by
+  induction ps with
+  | nil => rfl
+  | cons p ps ih => cases p; simp only [instParams, List.map_cons, tyAt_nil] at ih ⊢; rw [ih]
+
+theorem param_ids_instParams (Θ : List (Id × Ty)) (ps : List Param) :
+    param_ids (instParams Θ ps) = param_ids ps := by
+  induction ps with
+  | nil => rfl
+  | cons p ps ih => cases p; simp_all [instParams, param_ids]
+
+/-- A quantifier at the instance `Θ` of the type parameters of its parameters. -/
+def instQ (Θ : List (Id × Ty)) : Expr → Expr
+  | .Forall ps b => .Forall (instParams Θ ps) b
+  | e => e
+
+@[simp] theorem instQ_nil (e : Expr) : instQ [] e = e := by
+  cases e <;> simp [instQ]
+
+/-- Whether the type `T` of a parameter of the input is `T'`, of the integers or the Booleans,
+itself or as a type parameter at the instance `Θ`. -/
+def isTyIn (Θ : List (Id × Ty)) : Ty → Ty → Bool
+  | .IntegerType, .IntegerType => true
+  | .BooleanType, .BooleanType => true
+  | .TypeParameter a, T' => match Θ.lookup a, T' with
+    | some .IntegerType, .IntegerType => true
+    | some .BooleanType, .BooleanType => true
+    | _, _ => false
+  | _, _ => false
+
+theorem isTyIn_spec {Θ : List (Id × Ty)} {T T' : Ty} (h : isTyIn Θ T T' = true) :
+    T' = T ∨ ∃ a, T = .TypeParameter a ∧ Θ.lookup a = some T' := by
+  unfold isTyIn at h
+  split at h
+  · exact .inl rfl
+  · exact .inl rfl
+  · next T0 a =>
+    split at h
+    · next hl => exact .inr ⟨a, rfl, hl⟩
+    · next hl => exact .inr ⟨a, rfl, hl⟩
+    · cases h
+  · cases h
+
+/-- The kinds of the parameters `ps'` of a quantifier of the query over the integers and the
+Booleans, where those of `ps` are of the same types at the instance `Θ`. -/
+def primKs (Θ : List (Id × Ty)) : List Param → List Param → Option (List LK)
+  | [], [] => some []
+  | .Param _ T :: ps, .Param _ .IntegerType :: ps' =>
+    if isTyIn Θ T .IntegerType then (primKs Θ ps ps').map (.int :: ·) else none
+  | .Param _ T :: ps, .Param _ .BooleanType :: ps' =>
+    if isTyIn Θ T .BooleanType then (primKs Θ ps ps').map (.prim :: ·) else none
+  | _, _ => none
+
+theorem primKs_spec {Θ : List (Id × Ty)} : ∀ {ps ps' : List Param} {ks : List LK},
+    primKs Θ ps ps' = some ks → PrimPs Θ ps ps' ks
+  | [], [], ks, h => by simp only [primKs, Option.some.injEq] at h; subst h; trivial
+  | [], _ :: _, _, h | _ :: _, [], _, h => by simp [primKs] at h
+  | .Param _ T :: ps, .Param _ T' :: ps', ks, h => by
+    have ih := @primKs_spec Θ ps ps'
+    cases T' <;> simp only [primKs, reduceCtorEq] at h
+    · split at h
+      · next hT =>
+        simp only [Option.map_eq_some_iff] at h
+        obtain ⟨ks0, h0, rfl⟩ := h
+        exact ⟨isTyIn_spec hT, .inl ⟨rfl, rfl⟩, ih h0⟩
+      · cases h
+    · split at h
+      · next hT =>
+        simp only [Option.map_eq_some_iff] at h
+        obtain ⟨ks0, h0, rfl⟩ := h
+        exact ⟨isTyIn_spec hT, .inr ⟨rfl, rfl⟩, ih h0⟩
+      · cases h
 
 /-- The variables of the body of a function that is inlined at a call of the arguments `es`:
 each of its parameters `ps` whose argument is a variable is what that variable is. -/
@@ -1750,6 +2212,18 @@ def dataKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option Id
 def dataElemOf (S : LSig) (Γ : Id → Option (Expr × LK)) (a : Expr) : Option EK :=
   (dataKindOf S Γ a).bind fun s => if S.eqSorts s then some (.data s) else none
 
+/-- The element kind of a type for `elemKindOf`. -/
+def tyElemOf (S : LSig) : Ty → Option EK
+  | .IntegerType => some (.prim .int)
+  | .BooleanType => some (.prim .bool)
+  | .RealType => some (.prim .real)
+  | .BVType s w => some (.prim (.bv s w))
+  | .TypeParameter a => (S.wraps a).map fun (c, _) => .wrap c
+  | .ADTType s _ => if S.eqSorts s then some (.data s) else none
+  | .SetType A => (tyElemOf S A).map .set
+  | .RefinementType _ U _ => tyElemOf S U
+  | _ => none
+
 /-- The kind of the elements of the set `e`, where it is a variable of a set, or of the type of
 its elements, or of an element of a datatype whose equality is kept. -/
 def elemKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Nat → Expr → Option EK
@@ -1767,6 +2241,8 @@ def elemKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Nat → Expr → O
     | .IntegerType => some (.prim .int)
     | .BooleanType => some (.prim .bool)
     | .ADTType s _ => if S.eqSorts s then some (.data s) else none
+    | .SetType A => (tyElemOf S A).map .set
+    | .RefinementType _ U _ => tyElemOf S U
     | _ => es.findSome? (dataElemOf S Γ)
   | _ + 1, _ => none
 
@@ -1807,5 +2283,183 @@ theorem nullaryOf_spec {e : Expr} {c : Id} (h : nullaryOf e = some c) :
   split at h
   · cases h; exact ⟨_, rfl⟩
   · cases h
+
+/-- Equality check for `EK`. -/
+def ekEqB : EK → EK → Bool
+  | .prim .int, .prim .int => true
+  | .prim .bool, .prim .bool => true
+  | .prim .real, .prim .real => true
+  | .prim (.bv s w), .prim (.bv s' w') => s == s' && w == w'
+  | .wrap c, .wrap c' => c == c'
+  | .data s, .data s' => s == s'
+  | .set e, .set e' => ekEqB e e'
+  | _, _ => false
+
+theorem ekEqB_eq : ∀ {a b : EK}, ekEqB a b = true → a = b := by
+  intro a b h
+  cases a with
+  | prim p1 =>
+    cases b with
+    | prim p2 =>
+      cases p1 <;> cases p2 <;> simp only [ekEqB, Bool.and_eq_true, beq_iff_eq] at h <;>
+        first | rfl | (rcases h with ⟨rfl, rfl⟩; rfl) | cases h
+    | wrap _ | data _ | set _ => simp [ekEqB] at h
+  | wrap c =>
+    cases b with
+    | wrap c' => simp only [ekEqB, beq_iff_eq] at h; rw [h]
+    | prim _ | data _ | set _ => simp [ekEqB] at h
+  | data s =>
+    cases b with
+    | data s' => simp only [ekEqB, beq_iff_eq] at h; rw [h]
+    | prim _ | wrap _ | set _ => simp [ekEqB] at h
+  | set e =>
+    cases b with
+    | set e' => simp only [ekEqB] at h; rw [ekEqB_eq h]
+    | prim _ | wrap _ | data _ => simp [ekEqB] at h
+
+/-- Equality check for `LK`. -/
+def lkEqB : LK → LK → Bool
+  | .int, .int => true
+  | .prim, .prim => true
+  | .any, .any => true
+  | .bool, .bool => true
+  | .bv s w, .bv s' w' => s == s' && w == w'
+  | .real, .real => true
+  | .char, .char => true
+  | .unit, .unit => true
+  | .sbv w, .sbv w' => w == w'
+  | .fp e s, .fp e' s' => e == e' && s == s'
+  | .rm, .rm => true
+  | .wrap c, .wrap c' => c == c'
+  | .code g, .code g' => g == g'
+  | .fn g n, .fn g' n' => g == g' && n == n'
+  | .data s, .data s' => s == s'
+  | .tuple ks, .tuple ks' => lksEqB ks ks'
+  | .set e, .set e' => ekEqB e e'
+  | .mset e, .mset e' => ekEqB e e'
+  | .map a b, .map a' b' => ekEqB a a' && ekEqB b b'
+  | _, _ => false
+where
+  lksEqB : List LK → List LK → Bool
+    | [], [] => true
+    | k :: ks, k' :: ks' => lkEqB k k' && lksEqB ks ks'
+    | _, _ => false
+
+mutual
+theorem lkEqB_eq : ∀ {a b : LK}, lkEqB a b = true → a = b
+  | .int, .int, _ => rfl
+  | .prim, .prim, _ => rfl
+  | .any, .any, _ => rfl
+  | .bool, .bool, _ => rfl
+  | .bv s w, .bv s' w', h => by
+    simp only [lkEqB, Bool.and_eq_true, beq_iff_eq] at h; rw [h.1, h.2]
+  | .real, .real, _ => rfl
+  | .char, .char, _ => rfl
+  | .unit, .unit, _ => rfl
+  | .sbv w, .sbv w', h => by
+    simp only [lkEqB, beq_iff_eq] at h; rw [h]
+  | .fp e s, .fp e' s', h => by
+    simp only [lkEqB, Bool.and_eq_true, beq_iff_eq] at h; rw [h.1, h.2]
+  | .rm, .rm, _ => rfl
+  | .wrap c, .wrap c', h => by
+    simp only [lkEqB, beq_iff_eq] at h; rw [h]
+  | .code g, .code g', h => by
+    simp only [lkEqB, beq_iff_eq] at h; rw [h]
+  | .fn g n, .fn g' n', h => by
+    simp only [lkEqB, Bool.and_eq_true, beq_iff_eq] at h; rw [h.1, h.2]
+  | .data s, .data s', h => by
+    simp only [lkEqB, beq_iff_eq] at h; rw [h]
+  | .tuple ks, .tuple ks', h => by
+    simp only [lkEqB] at h; rw [lksEqB_eq h]
+  | .set e, .set e', h => by
+    simp only [lkEqB] at h; rw [ekEqB_eq h]
+  | .mset e, .mset e', h => by
+    simp only [lkEqB] at h; rw [ekEqB_eq h]
+  | .map a b, .map a' b', h => by
+    simp only [lkEqB, Bool.and_eq_true] at h; rw [ekEqB_eq h.1, ekEqB_eq h.2]
+  | .int, .prim, h | .int, .any, h | .int, .bool, h | .int, .bv _ _, h | .int, .real, h
+  | .int, .char, h | .int, .unit, h | .int, .sbv _, h | .int, .fp _ _, h | .int, .rm, h
+  | .int, .wrap _, h | .int, .code _, h | .int, .fn _ _, h | .int, .data _, h | .int, .tuple _, h
+  | .int, .set _, h | .int, .mset _, h | .int, .map _ _, h => by simp [lkEqB] at h
+  | .prim, .int, h | .prim, .any, h | .prim, .bool, h | .prim, .bv _ _, h | .prim, .real, h
+  | .prim, .char, h | .prim, .unit, h | .prim, .sbv _, h | .prim, .fp _ _, h | .prim, .rm, h
+  | .prim, .wrap _, h | .prim, .code _, h | .prim, .fn _ _, h | .prim, .data _, h | .prim, .tuple _, h
+  | .prim, .set _, h | .prim, .mset _, h | .prim, .map _ _, h => by simp [lkEqB] at h
+  | .any, .int, h | .any, .prim, h | .any, .bool, h | .any, .bv _ _, h | .any, .real, h
+  | .any, .char, h | .any, .unit, h | .any, .sbv _, h | .any, .fp _ _, h | .any, .rm, h
+  | .any, .wrap _, h | .any, .code _, h | .any, .fn _ _, h | .any, .data _, h | .any, .tuple _, h
+  | .any, .set _, h | .any, .mset _, h | .any, .map _ _, h => by simp [lkEqB] at h
+  | .bool, .int, h | .bool, .prim, h | .bool, .any, h | .bool, .bv _ _, h | .bool, .real, h
+  | .bool, .char, h | .bool, .unit, h | .bool, .sbv _, h | .bool, .fp _ _, h | .bool, .rm, h
+  | .bool, .wrap _, h | .bool, .code _, h | .bool, .fn _ _, h | .bool, .data _, h | .bool, .tuple _, h
+  | .bool, .set _, h | .bool, .mset _, h | .bool, .map _ _, h => by simp [lkEqB] at h
+  | .bv _ _, .int, h | .bv _ _, .prim, h | .bv _ _, .any, h | .bv _ _, .bool, h | .bv _ _, .real, h
+  | .bv _ _, .char, h | .bv _ _, .unit, h | .bv _ _, .sbv _, h | .bv _ _, .fp _ _, h | .bv _ _, .rm, h
+  | .bv _ _, .wrap _, h | .bv _ _, .code _, h | .bv _ _, .fn _ _, h | .bv _ _, .data _, h | .bv _ _, .tuple _, h
+  | .bv _ _, .set _, h | .bv _ _, .mset _, h | .bv _ _, .map _ _, h => by simp [lkEqB] at h
+  | .real, .int, h | .real, .prim, h | .real, .any, h | .real, .bool, h | .real, .bv _ _, h
+  | .real, .char, h | .real, .unit, h | .real, .sbv _, h | .real, .fp _ _, h | .real, .rm, h
+  | .real, .wrap _, h | .real, .code _, h | .real, .fn _ _, h | .real, .data _, h | .real, .tuple _, h
+  | .real, .set _, h | .real, .mset _, h | .real, .map _ _, h => by simp [lkEqB] at h
+  | .char, .int, h | .char, .prim, h | .char, .any, h | .char, .bool, h | .char, .bv _ _, h
+  | .char, .real, h | .char, .unit, h | .char, .sbv _, h | .char, .fp _ _, h | .char, .rm, h
+  | .char, .wrap _, h | .char, .code _, h | .char, .fn _ _, h | .char, .data _, h | .char, .tuple _, h
+  | .char, .set _, h | .char, .mset _, h | .char, .map _ _, h => by simp [lkEqB] at h
+  | .unit, .int, h | .unit, .prim, h | .unit, .any, h | .unit, .bool, h | .unit, .bv _ _, h
+  | .unit, .real, h | .unit, .char, h | .unit, .sbv _, h | .unit, .fp _ _, h | .unit, .rm, h
+  | .unit, .wrap _, h | .unit, .code _, h | .unit, .fn _ _, h | .unit, .data _, h | .unit, .tuple _, h
+  | .unit, .set _, h | .unit, .mset _, h | .unit, .map _ _, h => by simp [lkEqB] at h
+  | .sbv _, .int, h | .sbv _, .prim, h | .sbv _, .any, h | .sbv _, .bool, h | .sbv _, .bv _ _, h
+  | .sbv _, .real, h | .sbv _, .char, h | .sbv _, .unit, h | .sbv _, .fp _ _, h | .sbv _, .rm, h
+  | .sbv _, .wrap _, h | .sbv _, .code _, h | .sbv _, .fn _ _, h | .sbv _, .data _, h | .sbv _, .tuple _, h
+  | .sbv _, .set _, h | .sbv _, .mset _, h | .sbv _, .map _ _, h => by simp [lkEqB] at h
+  | .fp _ _, .int, h | .fp _ _, .prim, h | .fp _ _, .any, h | .fp _ _, .bool, h | .fp _ _, .bv _ _, h
+  | .fp _ _, .real, h | .fp _ _, .char, h | .fp _ _, .unit, h | .fp _ _, .sbv _, h | .fp _ _, .rm, h
+  | .fp _ _, .wrap _, h | .fp _ _, .code _, h | .fp _ _, .fn _ _, h | .fp _ _, .data _, h | .fp _ _, .tuple _, h
+  | .fp _ _, .set _, h | .fp _ _, .mset _, h | .fp _ _, .map _ _, h => by simp [lkEqB] at h
+  | .rm, .int, h | .rm, .prim, h | .rm, .any, h | .rm, .bool, h | .rm, .bv _ _, h
+  | .rm, .real, h | .rm, .char, h | .rm, .unit, h | .rm, .sbv _, h | .rm, .fp _ _, h
+  | .rm, .wrap _, h | .rm, .code _, h | .rm, .fn _ _, h | .rm, .data _, h | .rm, .tuple _, h
+  | .rm, .set _, h | .rm, .mset _, h | .rm, .map _ _, h => by simp [lkEqB] at h
+  | .wrap _, .int, h | .wrap _, .prim, h | .wrap _, .any, h | .wrap _, .bool, h | .wrap _, .bv _ _, h
+  | .wrap _, .real, h | .wrap _, .char, h | .wrap _, .unit, h | .wrap _, .sbv _, h | .wrap _, .fp _ _, h
+  | .wrap _, .rm, h | .wrap _, .code _, h | .wrap _, .fn _ _, h | .wrap _, .data _, h | .wrap _, .tuple _, h
+  | .wrap _, .set _, h | .wrap _, .mset _, h | .wrap _, .map _ _, h => by simp [lkEqB] at h
+  | .code _, .int, h | .code _, .prim, h | .code _, .any, h | .code _, .bool, h | .code _, .bv _ _, h
+  | .code _, .real, h | .code _, .char, h | .code _, .unit, h | .code _, .sbv _, h | .code _, .fp _ _, h
+  | .code _, .rm, h | .code _, .wrap _, h | .code _, .fn _ _, h | .code _, .data _, h | .code _, .tuple _, h
+  | .code _, .set _, h | .code _, .mset _, h | .code _, .map _ _, h => by simp [lkEqB] at h
+  | .fn _ _, .int, h | .fn _ _, .prim, h | .fn _ _, .any, h | .fn _ _, .bool, h | .fn _ _, .bv _ _, h
+  | .fn _ _, .real, h | .fn _ _, .char, h | .fn _ _, .unit, h | .fn _ _, .sbv _, h | .fn _ _, .fp _ _, h
+  | .fn _ _, .rm, h | .fn _ _, .wrap _, h | .fn _ _, .code _, h | .fn _ _, .data _, h | .fn _ _, .tuple _, h
+  | .fn _ _, .set _, h | .fn _ _, .mset _, h | .fn _ _, .map _ _, h => by simp [lkEqB] at h
+  | .data _, .int, h | .data _, .prim, h | .data _, .any, h | .data _, .bool, h | .data _, .bv _ _, h
+  | .data _, .real, h | .data _, .char, h | .data _, .unit, h | .data _, .sbv _, h | .data _, .fp _ _, h
+  | .data _, .rm, h | .data _, .wrap _, h | .data _, .code _, h | .data _, .fn _ _, h | .data _, .tuple _, h
+  | .data _, .set _, h | .data _, .mset _, h | .data _, .map _ _, h => by simp [lkEqB] at h
+  | .tuple _, .int, h | .tuple _, .prim, h | .tuple _, .any, h | .tuple _, .bool, h | .tuple _, .bv _ _, h
+  | .tuple _, .real, h | .tuple _, .char, h | .tuple _, .unit, h | .tuple _, .sbv _, h | .tuple _, .fp _ _, h
+  | .tuple _, .rm, h | .tuple _, .wrap _, h | .tuple _, .code _, h | .tuple _, .fn _ _, h | .tuple _, .data _, h
+  | .tuple _, .set _, h | .tuple _, .mset _, h | .tuple _, .map _ _, h => by simp [lkEqB] at h
+  | .set _, .int, h | .set _, .prim, h | .set _, .any, h | .set _, .bool, h | .set _, .bv _ _, h
+  | .set _, .real, h | .set _, .char, h | .set _, .unit, h | .set _, .sbv _, h | .set _, .fp _ _, h
+  | .set _, .rm, h | .set _, .wrap _, h | .set _, .code _, h | .set _, .fn _ _, h | .set _, .data _, h
+  | .set _, .tuple _, h | .set _, .mset _, h | .set _, .map _ _, h => by simp [lkEqB] at h
+  | .mset _, .int, h | .mset _, .prim, h | .mset _, .any, h | .mset _, .bool, h | .mset _, .bv _ _, h
+  | .mset _, .real, h | .mset _, .char, h | .mset _, .unit, h | .mset _, .sbv _, h | .mset _, .fp _ _, h
+  | .mset _, .rm, h | .mset _, .wrap _, h | .mset _, .code _, h | .mset _, .fn _ _, h | .mset _, .data _, h
+  | .mset _, .tuple _, h | .mset _, .set _, h | .mset _, .map _ _, h => by simp [lkEqB] at h
+  | .map _ _, .int, h | .map _ _, .prim, h | .map _ _, .any, h | .map _ _, .bool, h | .map _ _, .bv _ _, h
+  | .map _ _, .real, h | .map _ _, .char, h | .map _ _, .unit, h | .map _ _, .sbv _, h | .map _ _, .fp _ _, h
+  | .map _ _, .rm, h | .map _ _, .wrap _, h | .map _ _, .code _, h | .map _ _, .fn _ _, h | .map _ _, .data _, h
+  | .map _ _, .tuple _, h | .map _ _, .set _, h | .map _ _, .mset _, h => by simp [lkEqB] at h
+
+theorem lksEqB_eq : ∀ {ks ks' : List LK}, lkEqB.lksEqB ks ks' = true → ks = ks'
+  | [], [], _ => rfl
+  | k :: ks, k' :: ks', h => by
+    simp only [lkEqB.lksEqB, Bool.and_eq_true] at h
+    rw [lkEqB_eq h.1, lksEqB_eq h.2]
+  | [], _ :: _, h | _ :: _, [], h => by simp [lkEqB.lksEqB] at h
+end
 
 end Inox.Lowered
