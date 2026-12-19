@@ -2867,21 +2867,51 @@ they capture and read checked at the types that `value-type` gives them.
     ((Cons p rest) (Cons p (append-params rest qs)))))
 
 (define (subst-type (s (List Param)) (t Type)) Type
-  (match t
-    ((TypeParameter x)
-      (match (ctx-type s x)
-        ((Some u) u)
-        ((None) t)))
-    ((TupleType ts) (TupleType (subst-types s ts)))
-    ((SetType u) (SetType (subst-type s u)))
-    ((BagType u) (BagType (subst-type s u)))
-    ((MapType u w) (MapType (subst-type s u) (subst-type s w)))
-    ((FunctionType ts u) (FunctionType (subst-types s ts) (subst-type s u)))
-    ((ADTType srt ts) (ADTType srt (subst-types s ts)))
-    ((RefinementType _ u _) (subst-type s u))
-    ((PiType ps u) (FunctionType (subst-params s ps) (subst-type s u)))
-    ((SigmaType ps u) (TupleType (append-types (subst-params s ps) (Cons (subst-type s u) (Nil)))))
-    (_ t)))
+  :cases t)
+
+(case subst-type (TypeParameter x)
+  (match (ctx-type s x)
+    ((Some u) u)
+    ((None) (TypeParameter x))))
+
+(case subst-type (TupleType ts) (TupleType (subst-types s ts)))
+
+(case subst-type (SetType u) (SetType (subst-type s u)))
+
+(case subst-type (BagType u) (BagType (subst-type s u)))
+
+(case subst-type (MapType u w) (MapType (subst-type s u) (subst-type s w)))
+
+(case subst-type (FunctionType ts u) (FunctionType (subst-types s ts) (subst-type s u)))
+
+(case subst-type (ADTType srt ts) (ADTType srt (subst-types s ts)))
+
+(case subst-type (RefinementType _ u _) (subst-type s u))
+
+(case subst-type (PiType ps u) (FunctionType (subst-params s ps) (subst-type s u)))
+
+(case subst-type (SigmaType ps u)
+  (TupleType (append-types (subst-params s ps) (Cons (subst-type s u) (Nil)))))
+
+(case subst-type (IntegerType) (IntegerType))
+
+(case subst-type (BooleanType) (BooleanType))
+
+(case subst-type (UnitType) (UnitType))
+
+(case subst-type (CharType) (CharType))
+
+(case subst-type (RealType) (RealType))
+
+(case subst-type (StringType) (StringType))
+
+(case subst-type (BVType sg w) (BVType sg w))
+
+(case subst-type (FPType ex m) (FPType ex m))
+
+(case subst-type (RoundingModeType) (RoundingModeType))
+
+(case subst-type (PropType) (PropType))
 
 (define (subst-types (s (List Param)) (ts (List Type))) (List Type)
   (match ts
@@ -5375,9 +5405,9 @@ path relative to it, and may then use two more forms:
 
 - `(extend-datatype Name (Ctor (field Type) ...) ...)` adds constructors to a
   datatype of an imported file; a function defined by `:cases` on it then
-  needs a case for each of them too. `eval` on expressions, `value-eq` on values
-  and `has-type`, `has-shape`, `erase` and `pair-type` on types are defined by `:cases`, so
-  that an extension can add expressions, values and types.
+  needs a case for each of them too. `eval` on expressions, `value-eq` and `value-type` on
+  values and `has-type`, `has-shape`, `resolve`, `erase`, `subst-type` and `pair-type` on types
+  are defined by `:cases`, so that an extension can add expressions, values and types.
 - Extending `Result` adds outcomes of evaluation, which `let!` propagates as it
   does `Stuck` and `OutOfFuel`. They can't hold a value of the result's type.
 
