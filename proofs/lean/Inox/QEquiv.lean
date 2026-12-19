@@ -54,12 +54,40 @@ theorem respects_withAnswers (hR : O.Respects) {qa : Question → Bool}
       qa (.assumption_holds P env p) = qa (.assumption_holds P env2 q) ∧
         qa (.assumption_fails P env p) = qa (.assumption_fails P env2 q)) :
     (O.withAnswers qa).Respects := by
-  refine ⟨hR.value_eq, hR.set_contains, hR.subset, hR.bag_get, hR.map_get, fun P env p env2 q => ?_⟩
+  refine ⟨hR.value_eq, hR.set_contains, hR.subset, hR.bag_get, hR.map_get, fun P env p env2 q => ?_,
+    hR.admits⟩
   simp only [respects_assumption, Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true,
     decide_eq_true_eq]
   by_cases h : equiv_value (.PropV p env) (.PropV q env2) = true
   · exact .inr (hq P env p env2 q h)
   · exact .inl (by simpa using h)
+
+/-- Expressions that pair are literals alike. -/
+theorem inert_expr_of_pair {rho : List IdPair} {e f : Expr} (h : pair_expr rho e f ≠ none) :
+    inert_expr e = inert_expr f := by
+  have l1 : inert_expr e = true → inert_expr f = true := fun he => by
+    cases e <;> simp only [inert_expr, reduceCtorEq] at he <;>
+      cases f <;> simp_all [pair_expr, inert_expr]
+  have l2 : inert_expr f = true → inert_expr e = true := fun hf => by
+    cases f <;> simp only [inert_expr, reduceCtorEq] at hf <;>
+      cases e <;> simp_all [pair_expr, inert_expr]
+  cases h1 : inert_expr e <;> cases h2 : inert_expr f <;> simp_all
+
+/-- Equivalent closures are admitted alike. -/
+theorem admitted_equiv (hO : O.SoundRest) (hR : O.Respects) {P : Program} {t : Ty}
+    {ps1 ps2 : List Param} {b1 b2 : Expr} {cenv1 cenv2 : Env} {X : Option (List IdPair)}
+    {rho pairs : List IdPair} (hj : join_pairs X (pair_expr rho b1 b2) = some pairs)
+    (hv : EV (.ClosureV ps1 b1 cenv1) (.ClosureV ps2 b2 cenv2)) :
+    admitted O P t (.ClosureV ps1 b1 cenv1) = admitted O P t (.ClosureV ps2 b2 cenv2) := by
+  have hp : pair_expr rho b1 b2 ≠ none := fun h => by
+    rw [h] at hj; cases X <;> simp [join_pairs] at hj
+  have ha := hR.admits P (erase t) (.ClosureV ps1 b1 cenv1) (.ClosureV ps2 b2 cenv2)
+  simp only [respects_admits, Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at ha
+  have ha' : O.admits P (erase t) (.ClosureV ps1 b1 cenv1) = O.admits P (erase t) (.ClosureV ps2 b2 cenv2) := by
+    rcases ha with ha | ha
+    · rw [hv] at ha; cases ha
+    · exact ha
+  simp only [admitted, admissible_ev hO P t hv, inert_expr_of_pair hp, ha']
 
 /-! ## Erased types read no variable -/
 
@@ -646,7 +674,7 @@ theorem rhs_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Value
       rw [ec, e1,
         qe_eq hqa (.function_has_type hv' ⟨tys, v1, v2, rho, rfl, rfl, hG0⟩),
         qe_eq hqa (.function_terminates hv' ⟨tys, v1, v2, rho, rfl, rfl, h1⟩),
-        admissible_erase eT, admissible_ev hO P _ hv']
+        admitted_erase eT, admitted_equiv hO hR hj hv']
   case PiType.PiType ps1 a ps2 b =>
     obtain ⟨h1, -⟩ := G.join_iff.1 hG
     obtain ⟨_, hp1, -⟩ := id h1
@@ -667,7 +695,7 @@ theorem rhs_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Value
       rw [ec, e1,
         qe_eq hqa (.pi_has_type hv' ⟨tys, v1, v2, rho, rfl, rfl, hG0⟩),
         qe_eq hqa (.pi_terminates hv' ⟨tys, v1, v2, rho, rfl, rfl, h1⟩),
-        admissible_erase eT, admissible_ev hO P _ hv']
+        admitted_erase eT, admitted_equiv hO hR hj hv']
   case SigmaType.SigmaType ps1 a ps2 b =>
     apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
     case scalar => scalar_tac
@@ -897,7 +925,11 @@ theorem rhs_has_shape (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Valu
       have ec : erase_all (O.resolve_all (env_types (.Env ctys vars)) (param_types ps1)) =
           erase_all (O.resolve_all (env_types (.Env ctys vars2)) (param_types ps2)) :=
         closure_params hO ctys hj
-      rw [ec, e1, qe_eq hqa (.function_has_shape hv' ⟨tys, v1, v2, rho, _, rfl, rfl, hm0⟩)]
+      have eT : erase (O.resolve (env_types (.Env tys v1)) (.FunctionType ts a)) =
+          erase (O.resolve (env_types (.Env tys v2)) (.FunctionType us b)) :=
+        (ep_type hO tys (t := .FunctionType ts a) (u := .FunctionType us b) hm0).2
+      rw [ec, e1, admitted_erase eT, admitted_equiv hO hR hj hv',
+        qe_eq hqa (.function_has_shape hv' ⟨tys, v1, v2, rho, _, rfl, rfl, hm0⟩)]
   case PiType.PiType ps1 a ps2 b =>
     obtain ⟨_, _, h1, h2, -⟩ := join_some hm
     have e1 : erase_params (O.resolve_params (env_types (.Env tys v1)) ps1) =
@@ -911,7 +943,10 @@ theorem rhs_has_shape (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Valu
       have ec : erase_all (O.resolve_all (env_types (.Env ctys vars)) (param_types qs1)) =
           erase_all (O.resolve_all (env_types (.Env ctys vars2)) (param_types qs2)) :=
         closure_params hO ctys hj
-      rw [ec, e1, ep, et,
+      have eT : erase (O.resolve (env_types (.Env tys v1)) (.PiType ps1 a)) =
+          erase (O.resolve (env_types (.Env tys v2)) (.PiType ps2 b)) :=
+        (ep_type hO tys (t := .PiType ps1 a) (u := .PiType ps2 b) hm0).2
+      rw [ec, e1, admitted_erase eT, ep, et, admitted_equiv hO hR hj hv',
         qe_eq hqa (.function_has_shape hv' (senv_refl_type tys v1 v2 _))]
   case SigmaType.SigmaType ps1 a ps2 b =>
     obtain ⟨_, _, h1, h2, -⟩ := join_some hm

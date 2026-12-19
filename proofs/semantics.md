@@ -2270,8 +2270,9 @@ value where it has no value has no value either.
 A value of a function type or of a dependent function type is also a closure
 whose body type checks (`admissible`, under "Type-checked closures"), at the
 type with its type parameters resolved, as do the closures it captures and
-reads: quantifiers and free variables range over the closures that a program
-can write, at their types without refinements.
+reads, and that the users of the semantics admit there (`admitted`, under
+"Admissible programs"): quantifiers and free variables range over the closures
+that a program can write, at their types without refinements.
 
 Under `TotalFunctions`, termination is part of the type: a value of a function
 type also has a value, for some fuel, on every input of its parameter types,
@@ -2324,6 +2325,18 @@ an equation without any function of the program: with
 not hold. Inox treats the first two alike: it finds the first satisfiable with
 `h(g)` true, and the second unsatisfiable with `h(g)` asserted as well as with
 its negation.
+
+A closure whose behaviour hangs on such a proposition can then have a
+function type and not have it: with `Q = exists g: Unit => Bool. g == f` and
+`f = (u => assume(Q) 0)`, `f` returns `0` and is not of `Unit => Bool` where
+`Q` holds, which makes `Q` fail, and gets stuck and is of it where `Q` fails,
+which makes `Q` hold. As a function type is contravariant, the type of a
+closure on inputs of a function type then can't be decided either, which is
+no closure of an actual program's concern. So the values of a function type
+are the closures that are admitted (`admitted`, see Admissible programs):
+the semantics declares the predicate and doesn't define it, and the proofs
+assume of it only that the questions that admitted closures make are
+well-founded.
 
 ```inox-sem
 ;; the values of the types without parameters, predicates or functions
@@ -2406,7 +2419,7 @@ its negation.
     ((ClosureV params _ cenv)
       (and (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-all (resolve-all (env-types env) from)))
                 (function-has-type P env v from to))
-        (and (function-terminates P env v from) (admissible P (resolve (env-types env) t) v))))
+        (and (function-terminates P env v from) (admitted P (resolve (env-types env) t) v))))
     (_ false)))
 
 (case has-type (PiType ps to)
@@ -2414,7 +2427,7 @@ its negation.
     ((ClosureV params _ cenv)
       (and (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-params (resolve-params (env-types env) ps)))
                 (pi-has-type P env v ps to))
-        (and (pi-terminates P env v ps) (admissible P (resolve (env-types env) t) v))))
+        (and (pi-terminates P env v ps) (admitted P (resolve (env-types env) t) v))))
     (_ false)))
 
 (case has-type (SigmaType ps to)
@@ -2614,15 +2627,17 @@ of itself, negatively.
 (case has-shape (FunctionType from to)
   (match v
     ((ClosureV params _ cenv)
-      (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-all (resolve-all (env-types env) from)))
-        (function-has-shape P env v from to)))
+      (and (admitted P (resolve (env-types env) t) v)
+        (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-all (resolve-all (env-types env) from)))
+          (function-has-shape P env v from to))))
     (_ false)))
 
 (case has-shape (PiType ps to)
   (match v
     ((ClosureV params _ cenv)
-      (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-params (resolve-params (env-types env) ps)))
-        (function-has-shape P env v (erase-params ps) (erase to))))
+      (and (admitted P (resolve (env-types env) t) v)
+        (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-params (resolve-params (env-types env) ps)))
+          (function-has-shape P env v (erase-params ps) (erase to)))))
     (_ false)))
 
 (case has-shape (SigmaType ps to)
@@ -4908,7 +4923,9 @@ satisfies them where the definitions have one solution, as these never tell
 equivalent values apart; where they have several, as for a refinement that
 quantifies over itself, they keep those that don't either. Guarded evaluation
 asks whether the assumptions of propositions hold, so one of them is about
-these questions; it asks nothing of the types, so none of them is about types.
+these questions; it asks nothing of the types, so none of them is about types. The closures that the users of the
+semantics admit as values of function types are also admitted alike when they
+are equivalent.
 
 ```inox-sem
 (define (equiv-result (r (Result Value)) (s (Result Value))) Bool
@@ -4944,6 +4961,85 @@ these questions; it asks nothing of the types, so none of them is about types.
   (or (not (equiv-value (PropV p env) (PropV q env2)))
     (and (= (assumption-holds P env p) (assumption-holds P env2 q))
       (= (assumption-fails P env p) (assumption-fails P env2 q)))))
+
+;; equivalent closures are admitted alike, as nothing tells them apart
+(define (respects-admits (P Program) (t Type) (v Value) (w Value)) Bool
+  (or (not (equiv-value v w)) (= (admits P t v) (admits P t w))))
+```
+
+## Admissible programs
+
+`admitted P t v` says that the closure `v` may be a value of the function type
+`t` in `P`: a closure whose body type checks, and that `admits P t v` admits,
+at the erasure of `t`: the closures of the programs `Q` such that `P` merged
+with `Q` is admissible, for a predicate `Admissible` on programs that their
+merging keeps. A closure whose body is a literal or an error needs only type
+check, so that every function type has values.
+The semantics declares it and leaves it to its users: whether the questions of
+a program are well-founded is a matter of termination, which no check
+decides, so Inox checks nothing, and the proofs assume of `Admissible` the one
+property that its users establish.
+
+The proofs assume of `admits` that equivalent closures are admitted alike
+(`respects-admits`), as nothing tells them apart, and that the reads of
+assumptions are well-founded in an admissible program. Inox's own proofs admit
+every closure that type checks, as Inox's solver quantifies over all of them.
+
+That the reads of assumptions are well-founded in an admissible program means
+that deciding whether a proposition that an assumption assumes holds, by evaluating it, the bodies of its quantifiers on the values of their
+types, and the closures that it applies, never leads back to the same
+assumption, nor down an infinite chain of other ones. A program whose
+evaluation diverges may well be admissible: a loop that assumes nothing reads
+no assumption. From the property follows that every question about the values
+of an admissible program is determined (`Oracle.Det`), the types of functions
+included, so that a closure of a type of functions has a value of the result
+type on every input of the parameter types where it has a value at all.
+
+A witness of `Admissible` is the measured programs, as Stainless checks them:
+
+- every function has a measure that decreases on each call within the
+  functions that call each other, those that the evaluation of an assumed
+  proposition makes included, such as that of `f(x - 1)` in the assumption of
+  `f`'s postcondition at a recursive call;
+- a lambda counts as a member of the functions in which it is written, and an
+  application of a value of a function type in an assumed proposition as a
+  call of every group whose lambdas it may be given, so that `h(x) = m(h)`,
+  with `m(f) = assume(forall x: Int. f(x) > 0) 0`, must decrease;
+- the sorts are strictly positive, so that a closure can't be applied to
+  itself.
+
+Its proof is by induction on the types and the measures.
+
+Open: a second witness that admits programs that don't terminate, to show that
+admissibility is not termination in disguise. Only the reads of assumptions
+need be well-founded, not evaluation: candidates are measures only on the
+calls that deciding an assumption makes, or programs in which no call cycle
+goes through an assumption, with an application of a function value or a
+quantifier over a type of functions in an assumed proposition read as a call
+of every function.
+
+```inox-sem
+;; whether the closure `v` may be a value of the type of functions `t` in `P`:
+;; a closure whose body type checks, and that the users of the semantics admit
+;; at the erasure of `t`, unless its body is a literal or an error, which reads
+;; no assumption, whatever its program
+(define (admitted (P Program) (t Type) (v Value)) Bool
+  (and (admissible P t v)
+    (match v
+      ((ClosureV _ body _) (or (inert-expr body) (admits P (erase t) v)))
+      (_ false))))
+
+(define (inert-expr (e Expr)) Bool
+  (match e
+    ((IntegerLiteral _) true)
+    ((BooleanLiteral _) true)
+    ((UnitLiteral) true)
+    ((Error) true)
+    (_ false)))
+
+;; the closures of the programs that, merged with `P`, are admissible, at the
+;; erased type `t`
+(declare (admits (P Program) (t Type) (v Value)) Bool)
 ```
 
 ## The language of the blocks
@@ -4951,13 +5047,16 @@ these questions; it asks nothing of the types, so none of them is about types.
 Every backend translates each construct below, so the language stays small,
 and the meaning of a generated definition should be plain from its text here.
 
-A block holds S-expressions of three kinds:
+A block holds S-expressions of four kinds:
 
 - `(datatype Name (Ctor (field Type) ...) ...)` declares an algebraic datatype,
   and `(datatype (Name T ...) ...)` one with type parameters. Constructor and
   type names start with a capital letter.
 - `(define (name (x Type) ...) Type body)` declares a function. Functions may
   call each other recursively, in any order.
+- `(declare (name (x Type) ...) Type)` declares a function that the semantics
+  doesn't define: a parameter, which its users give, and of which the proofs
+  assume only what they state.
 - `(define (name (x Type) ...) Type :cases x)` declares a function defined by
   one `(case name (Ctor y ...) body)` per constructor of the type of `x`, which
   binds the constructor's fields to `y ...`. Every constructor needs exactly

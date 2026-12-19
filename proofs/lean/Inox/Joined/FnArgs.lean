@@ -146,7 +146,7 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
       rw [Inox.Bridge.resolve_all_empty hO, erase_all_erase_all], hqa _ (hTW.detC _ _ hf)⟩,
       hqa _ (Inox.Typing.function_terminates_of_partial hO
         (by simp [InputRead.program, Inox.Typing.PartialFns])), by
-      simpa only [env_types] using hadm'⟩
+      rw [hTW.admitted]; simpa only [env_types] using hadm'⟩
 
 theorem intOrBool_baseTy_of_erase :
     ∀ (T : Ty), intOrBool (erase T) = true → intOrBool (baseTy T) = true

@@ -5928,5 +5928,26 @@ object Semantics {
 
     def respects_assumption(v_P: Program, env: Env, p: Expr, env2: Env, q: Expr): Boolean =
       (!(equiv_value(PropV(p, env), PropV(q, env2))) || ((assumption_holds(v_P, env, p) == assumption_holds(v_P, env2, q)) && (assumption_fails(v_P, env, p) == assumption_fails(v_P, env2, q))))
+
+    def respects_admits(v_P: Program, t: Type, v: Value, w: Value): Boolean =
+      (!(equiv_value(v, w)) || (admits(v_P, t, v) == admits(v_P, t, w)))
+
+    def admitted(v_P: Program, t: Type, v: Value): Boolean =
+      (admissible(v_P, t, v) && ((v) match {
+        case ClosureV(_, body, _) => (inert_expr(body) || admits(v_P, erase(t), v))
+        case _ => false
+      }))
+
+    def inert_expr(e: Expr): Boolean =
+      ((e) match {
+        case IntegerLiteral(_) => true
+        case BooleanLiteral(_) => true
+        case UnitLiteral() => true
+        case Error() => true
+        case _ => false
+      })
+
+    /** `admits` in the semantics, which declares it without defining it: its user gives it. */
+    def admits(v_P: Program, t: Type, v: Value): Boolean
   }
 }

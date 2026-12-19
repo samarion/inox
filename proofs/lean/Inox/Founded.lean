@@ -26,6 +26,17 @@ attribute [simp] prim_has_type
 /-- A relation that gives each question at most one answer. -/
 def Functional (D : Question → Bool → Prop) : Prop := ∀ q β β', D q β → D q β' → β = β'
 
+/-- Closures are admitted alike at types that erase alike. -/
+theorem admitted_erase {P : Program} {t u : Ty} {v : Value} (h : erase t = erase u) :
+    admitted O P t v = admitted O P u v := by
+  unfold admitted admissible; rw [h]
+
+/-- A closure whose body is a literal or an error is admitted where it type checks. -/
+theorem admitted_of_inert {P : Program} {t : Ty} {ps : List Param} {b : Expr} {e : Env}
+    (h : admissible O P t (.ClosureV ps b e) = true) (hb : inert_expr b = true) :
+    admitted O P t (.ClosureV ps b e) = true := by
+  simp [admitted, h, hb]
+
 /-- A step of the determination of answers, from a relation below `D`. -/
 def Oracle.step (O : Oracle) (D : Question → Bool → Prop) (q : Question) (β : Bool) : Prop :=
   ∃ E : Question → Bool → Prop, (∀ q β, E q β → D q β) ∧ Functional E ∧ O.detStep E q β
@@ -1031,12 +1042,15 @@ def Question.IsExt : Question → Prop
 /-- The oracle answers equivalent questions alike, as determination by answers that do so
 (`Oracle.DetC`) determines, and `true` only where it determines `true`, but possibly to
 extensional equalities, which the proofs answer as their definitions do where these aren't
-determined (see `Oracle.Sound.extCoherent`). -/
-structure Oracle.TypingWF (O : Oracle) (_P : Program) : Prop where
+determined (see `Oracle.Sound.extCoherent`). The proofs of Inox's answers admit every closure whose body type
+checks (`admits`, see Admissible programs in `semantics.md`): the quantifiers of Inox's solver
+range over all the closures that a program can write. -/
+structure Oracle.TypingWF (O : Oracle) (P : Program) : Prop where
   rhs_sq : ∀ q q' qa, QEquiv.SQ q q' → Respecting QEquiv.SQ qa → O.rhsWith qa q = O.rhsWith qa q'
   respecting : Respecting QEquiv.SQ O.answer
   detC : ∀ q β, O.DetC QEquiv.SQ q β → O.answer q = β
   true_detC : ∀ q, ¬q.IsExt → O.answer q = true → O.DetC QEquiv.SQ q true
+  admits : ∀ t v, O.admits P t v = true
 
 theorem Oracle.TypingWF.wf {P : Program} (hT : O.TypingWF P) {q : Question}
     (h : O.answer q = true) (hq : ¬q.IsExt := by simp [Question.IsExt]) : O.WFC q :=

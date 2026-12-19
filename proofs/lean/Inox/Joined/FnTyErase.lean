@@ -68,10 +68,10 @@ theorem has_type_erase_fun {O : Oracle} (hO : O.Sound) {R : InputRead}
       · simp only [ha, decide_true, Bool.not_true, Bool.false_or, Bool.and_eq_true] at this ⊢
         exact ⟨this.1, this.2.1, this.2.1⟩
       · simp [ha]
-    have hadm' : admissible O R.program (O.resolve [] (erase (.FunctionType As W)))
+    have hadm' : admitted O R.program (O.resolve [] (erase (.FunctionType As W)))
         (.ClosureV ps b e) = true := by
       rw [show env_types (.Env [] vars) = [] from rfl, Inox.Bridge.resolve_empty hO] at hadm
-      rw [Inox.Bridge.resolve_empty hO, admissible_of_erase (erase_erase _)]
+      rw [Inox.Bridge.resolve_empty hO, admitted_erase (erase_erase _)]
       exact hadm
     simp only [erase] at hadm' ⊢
     exact hTW.up_has_type hO fun qa hqa => by
@@ -139,10 +139,10 @@ theorem has_type_erase_pi {O : Oracle} (hO : O.Sound) {R : InputRead}
           Bool.false_or, Bool.and_eq_true] at this ⊢
         exact ⟨this.1, this.2.1⟩
       · simp [ha]
-    have hadm' : admissible O R.program (O.resolve [] (erase (.PiType qs W)))
+    have hadm' : admitted O R.program (O.resolve [] (erase (.PiType qs W)))
         (.ClosureV ps b e) = true := by
       rw [show env_types (.Env [] vars) = [] from rfl, Inox.Bridge.resolve_empty hO] at hadm
-      rw [Inox.Bridge.resolve_empty hO, admissible_of_erase (erase_erase _)]
+      rw [Inox.Bridge.resolve_empty hO, admitted_erase (erase_erase _)]
       exact hadm
     simp only [erase] at hadm' ⊢
     exact hTW.up_has_type hO fun qa hqa => by

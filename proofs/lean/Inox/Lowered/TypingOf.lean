@@ -332,7 +332,7 @@ theorem has_type_fn {P : Program} {env : Env} {v : Value} {As : List Ty} {B : Ty
         erase_all (O.resolve_all (env_types cenv) (param_types ps)) =
           erase_all (O.resolve_all (env_types env) As) ∧
         O.function_has_type P env v As B = true ∧ O.function_terminates P env v As = true ∧
-        admissible O P (O.resolve (env_types env) (.FunctionType As B)) v = true := by
+        admitted O P (O.resolve (env_types env) (.FunctionType As B)) v = true := by
   constructor
   · intro h
     (rw [(hTW.so hO).has_type] at h <;> try twf)
@@ -363,7 +363,7 @@ theorem has_type_pi {P : Program} {env : Env} {v : Value} {ps' : List Param} {B 
         erase_all (O.resolve_all (env_types cenv) (param_types ps)) =
           erase_params (O.resolve_params (env_types env) ps') ∧
         O.pi_has_type P env v ps' B = true ∧ O.pi_terminates P env v ps' = true ∧
-        admissible O P (O.resolve (env_types env) (.PiType ps' B)) v = true := by
+        admitted O P (O.resolve (env_types env) (.PiType ps' B)) v = true := by
   constructor
   · intro h
     (rw [(hTW.so hO).has_type] at h <;> try twf)
@@ -674,7 +674,7 @@ def Unfold (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (env : 
     (∀ vs fuel r, apply O P true fuel v vs = .Ok r → O.have_types P env vs As = true →
       O.has_type P env r B = true) ∧
     O.function_terminates P env v As = true ∧
-    admissible O P (O.resolve (env_types env) (.FunctionType As B)) v = true
+    admitted O P (O.resolve (env_types env) (.FunctionType As B)) v = true
   | .PiType ps' B, v, v' => VK K C k v v' ∧ ∃ ps body cenv, v = .ClosureV ps body cenv ∧
     erase_all (O.resolve_all (env_types cenv) (param_types ps)) =
       erase_params (O.resolve_params (env_types env) ps') ∧
@@ -683,7 +683,7 @@ def Unfold (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (env : 
       ParamsTyped O P env vs ps' →
       O.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r B = true) ∧
     O.pi_terminates P env v ps' = true ∧
-    admissible O P (O.resolve (env_types env) (.PiType ps' B)) v = true
+    admitted O P (O.resolve (env_types env) (.PiType ps' B)) v = true
   | T, v, v' => O.has_type P env v T = true ∧ VK K C k v v'
 
 section Unfold

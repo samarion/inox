@@ -42,6 +42,7 @@ theorem funRec_of_erase {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typ
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨⟨hps, hf⟩, -, hadm⟩ := h
       simp only [env_types, Inox.Bridge.resolve_empty hO] at hadm
+      rw [hTW.admitted] at hadm
       rw [env_types, Inox.Bridge.resolve_all_empty hO, erase_all_erase_all] at hps
       refine ⟨?_, ⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
       · rw [admissible_of_erase (t := .FunctionType Ts U) (u := erase (.FunctionType Ts U))

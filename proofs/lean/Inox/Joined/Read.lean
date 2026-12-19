@@ -1573,8 +1573,8 @@ theorem funInner_of {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
           have := hTs' T hT
           cases T <;> simp_all [intOrBool, BaseTy]]⟩, fun ys hys qa hqa n r' ha => ?_⟩
       · have ha := hr.2.2
-        rw [admissible_of_erase (u := .FunctionType Ts' U')] at ha
-        · exact ha
+        rw [admitted_erase (u := .FunctionType Ts' U')] at ha
+        · rw [hTW.admitted] at ha; exact ha
         rw [hO.resolve]
         simp only [erase]
         rw [Inox.Bridge.resolve_all_base hO _ fun T hT => by
@@ -2863,6 +2863,7 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨⟨hps, hf⟩, -, hadm⟩ := h
       simp only [env_types, Inox.Bridge.resolve_empty hO] at hadm
+      rw [hTW.admitted] at hadm
       refine ⟨hadm, ⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
       rcases hT with ⟨hTs, hU⟩ | ⟨⟨hC, hTs⟩, hU⟩
       · exact ⟨ofTy_resE hO hTW hU ((fht_with hO hTW hf hqa ha).2.1
@@ -2888,6 +2889,7 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨⟨hps, hf⟩, -, hadm⟩ := h
       simp only [env_types, Inox.Bridge.resolve_empty hO] at hadm
+      rw [hTW.admitted] at hadm
       refine ⟨hadm, ⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
       obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids qs) xs (by
         rw [Inox.Simplified.param_ids_length, ← param_types_len, hxs.length_eq])
@@ -3227,7 +3229,7 @@ theorem inhabitant_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typi
           · cases ha
           · cases ha
       · left; exact ha
-    have hadm : admissible O P (O.resolve [] (.FunctionType Ts U))
+    have hadm0 : admissible O P (O.resolve [] (.FunctionType Ts U))
         (.ClosureV (Ts.map (.Param "$x")) (bodyOf U) (.Env [] [])) = true := by
       unfold admissible
       simp only [decide_eq_true_eq]
@@ -3244,6 +3246,9 @@ theorem inhabitant_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typi
         hwt, param_types_map, hU, hpl]
       rw [erase_subst_resolve_all hO [] Ts]
       simp [erase_erase, erase_all_erase_all]
+    have hadm : admitted O P (O.resolve [] (.FunctionType Ts U))
+        (.ClosureV (Ts.map (.Param "$x")) (bodyOf U) (.Env [] [])) = true :=
+      admitted_of_inert hadm0 (by rcases hUl with rfl | rfl <;> rfl)
     refine hO.has_type_of_det (Oracle.Det.step fun qa hqa => ?_)
     simp only [Oracle.rhsWith, inhabitant, param_types_map, env_types, decide_true,
       Bool.true_and, hqa _ _ hf, hqa _ _ (Inox.Typing.function_terminates_of_partial_det hPf),

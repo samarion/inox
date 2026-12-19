@@ -4302,7 +4302,7 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
       · left; exact ha
     apply Oracle.Det.step; intro qa hqa
     have hc : env_types (capture (.Env tys []) (.Lambda (witParams Ts) wu)) = tys := rfl
-    have hadm : admissible O P (O.resolve tys (.FunctionType Ts U))
+    have hadm0 : admissible O P (O.resolve tys (.FunctionType Ts U))
         (.ClosureV (witParams Ts) wu (capture (.Env tys []) (.Lambda (witParams Ts) wu))) = true := by
       unfold admissible
       refine decide_eq_true ⟨[], ?_⟩
@@ -4315,6 +4315,9 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
         rw [hO.resolve]; cases U <;> simp [baseWitness] at hu <;> rfl
       rw [erase_subst_resolve_all hO tys Ts, hU, hpl, hpl]
       exact ⟨rfl, rfl⟩
+    have hadm : admitted O P (O.resolve tys (.FunctionType Ts U))
+        (.ClosureV (witParams Ts) wu (capture (.Env tys []) (.Lambda (witParams Ts) wu))) = true :=
+      admitted_of_inert hadm0 (by cases U <;> simp [baseWitness] at hu <;> subst hu <;> rfl)
     simp only [Oracle.rhsWith, param_types_wit, henv, hc, decide_true, Bool.true_and,
       hqa _ _ hfh, hqa _ _ hft, hadm]
   · obtain ⟨v, _, ht⟩ := baseWitness_typed (P := P) hO h 0 (.Env tys [])

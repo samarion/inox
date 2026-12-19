@@ -44,7 +44,7 @@ theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨⟨hps, hf⟩, -, hadm⟩ := h
       rw [show env_types (.Env [] vars) = [] from rfl, resolve_all_empty hO] at hps
-      rw [show env_types (.Env [] vars) = [] from rfl, resolve_empty hO] at hadm
+      rw [show env_types (.Env [] vars) = [] from rfl, resolve_empty hO, hTW.admitted] at hadm
       refine ⟨(admissible_of_erase hE).trans hadm, ⟨ps, b, e, rfl, by rw [hps, hA]⟩, fun xs hxs qa hqa n r ha => ⟨?_, fun _ => hI r⟩⟩
       have hvs := have_types_argOf hO hTW (vars := vars) hxs hTs
       rw [hA] at hvs
@@ -60,7 +60,7 @@ theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨⟨hps, hf⟩, -, hadm⟩ := h
       rw [show env_types (.Env [] vars) = [] from rfl, resolve_params_empty hO] at hps
-      rw [show env_types (.Env [] vars) = [] from rfl, resolve_empty hO] at hadm
+      rw [show env_types (.Env [] vars) = [] from rfl, resolve_empty hO, hTW.admitted] at hadm
       refine ⟨(admissible_of_erase hE).trans hadm, ⟨ps, b, e, rfl, by rw [hps, hA]⟩, fun xs hxs qa hqa n r ha => ⟨?_, fun _ => hI r⟩⟩
       have hvs := have_types_argOf hO hTW (vars := vars) hxs hTs
       rw [hA] at hvs

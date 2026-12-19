@@ -73,6 +73,13 @@ theorem erase_all_erase_params : ∀ ps : List Param, erase_all (erase_params ps
     show erase (erase t) :: erase_all (erase_params ps) = _
     rw [erase_erase t, erase_all_erase_params ps] <;> try rfl
 end
+/-- The closures admitted at a type, under a well-founded typing, are those that type check
+there. -/
+theorem Oracle.TypingWF.admitted {O : Oracle} {P : Program} (hT : O.TypingWF P) (t : Ty)
+    (ps : List Param) (b : Expr) (e : Env) :
+    Inox.Semantics.admitted O P t (.ClosureV ps b e) = Inox.Semantics.admissible O P t (.ClosureV ps b e) := by
+  simp [Inox.Semantics.admitted, hT.admits]
+
 
 /-- The substitution of the check, of the types of type parameters, gives them the types that
 `resolve` gives them. -/
