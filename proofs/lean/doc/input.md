@@ -110,16 +110,25 @@ encoded program.
 
 **What it covers.**
 
-- Variables, literals, sums, differences, comparisons, equalities, connectives,
-  conditionals, lets, assumptions and errors.
+- Variables, literals, the arithmetic of integers (sums, differences,
+  products, quotients, remainders, moduli and negations), comparisons,
+  equalities, connectives, conditionals, lets, assumptions and errors.
 - The bag operations above and multiplicities, where integers may be the
   elements of bags when the elements are integers.
 - The operations of sets of elements, integers or booleans, the inclusion of
   such sets in others, and the operations of maps from these to these, which
   the encoders keep.
 - The merges of maps, which the encoder of merges makes calls of its function.
-- The divisions of reals and of bitvectors and the casts of bitvectors between
-  signed and unsigned, which the encoders keep too.
+- The operators on primitive values, which the encoders keep: the literals of
+  characters, of the unit, of floating-point numbers and of rounding modes,
+  the arithmetic and the comparisons of reals and bit-vectors, the bitwise
+  operations, shifts and casts of bit-vectors and their conversions from and
+  to integers, and all the operations, comparisons and tests of floating-point
+  numbers. `PrimOp.lean` lists them (`PrimOp`) and proves that each is a
+  function of the values of its operands alone (`primOp_cong`), of the kind
+  of its result (`primOp_has`), so that one rule of `Encodes` covers them all.
+  The divisions of reals and of bitvectors and the casts of bitvectors between
+  signed and unsigned have rules of their own.
 - Tuples, and the constructors, selectors and testers of the sorts of the
   program, at any type arguments for sorts with type parameters, whose fields
   have the kinds of these.
@@ -132,6 +141,16 @@ encoded program.
   these or refinements of these by predicates on integers, which both programs
   define as the input does. [`Typing.lean`](../Inox/Typing.lean) proves that
   their values are typed alike in both.
+- Refinements whose predicates call functions of the program, such as
+  `{ x: BigInt | pre(x) }`, at the top of the type of a parameter as in the
+  arguments of its sorts (`List[{ x: BigInt | pre(x) }]`), in the values of its
+  maps and in the fields of the sorts, where the bodies of these functions are
+  the same in both programs and call only such functions (`Sig.calls`).
+  [`CallPred.lean`](../Inox/CallPred.lean) proves that such a predicate
+  evaluates alike in both programs, asking no question (`pred_wf`,
+  `pred_same`), and `Typing.lean` proves that the values of the types whose
+  refinements have predicates of a class with these two properties are typed
+  alike in both (`PureTy`, `PredWF`, `PredSame`).
 - Quantifiers whose bodies don't use their parameters, of types that have
   values in any program, such as functions to integers.
 - The connectives, conditionals and equalities of propositions, whose
@@ -1378,24 +1397,32 @@ hold, one that never evaluates to `true` (`never`):
 
 ## Solutions of the types of the input ([`TypedSolutions/`](../Inox/TypedSolutions/Sound.lean))
 
-The theorems on the terms read the typings of the query's variables as `true`
-(`typingsTrue`), so they don't cover the facts that follow from these typings:
-the clauses tagged `typing holds`, and the unrollings of the types that these
-reach. `no_typed_solution_tr` is about the solutions whose values have the
-types of the certificate's input instead (`Typed`), through the link of the
-input with the query: their types in the program with the refinements of the
-fields of the input, the refined results of the applications of the variables
-of function values, and members of the sets of refined integers that satisfy
-their predicates. The check covers these facts with the recognizers of the
-theorem on the input (`typedCovered`, in `Check.lean`), without the check that
-the input is lowered to the query; the link only selects the refinements.
+The checker reads each typing of a value, `((as typing!k T) mode x)`, as the
+call of its typing symbol at `x` (`typingSymbol`): a function of the query to
+the Booleans, `typing.` followed by the hexadecimal digits of `T`, and
+`typing.c` for the typings of contracts, which leave out the invariants of the
+datatypes. The query declares it and gives it no definition: the intended model
+interprets it as the typing of the input (`Inox.Lowered.typingG`), for every
+type. The theorems on the terms then don't cover the facts that state these
+typings (`Typed`, the clauses tagged `typing holds`) nor those that unfold them
+(`typing`, the unrollings of the types that these reach): they remain, as facts
+that hold where the typing symbols are the typings of the input.
+`no_typed_solution_tr` is about the solutions whose values have the types of
+the certificate's input (`Typed`), through the link of the input with the
+query: their types in the program with the refinements of the fields of the
+input, the refined results of the applications of the variables of function
+values, and members of the sets of refined integers that satisfy their
+predicates. The check covers these facts with the recognizers of the theorem on
+the input (`typedCovered`, in `Check.lean`), without the check that the input is
+lowered to the query; the link only selects the refinements.
 
 A typing of an element of a domain under a binder, such as the guard
 `((as typing!k T) "contract-domain" w)` of a quantifier, is part of the
-formula: where `T` is a refinement of the integers or the Booleans, the source
-expressions read it as its predicate at the element (`refinedPred`), and as
-`true` otherwise. The lowering then doesn't guard the body by the predicate of
-the parameter's refinement a second time (`guardedVars`).
+formula: it is the call of its typing symbol too, for every `T`. The lowering
+guards the body of a quantifier whose variables have refined sorts by the calls
+of their typing symbols (`typingGuard`), but not those that such a typing
+already guards (`guardedVars`). The typings of the captures of lambdas and the
+inhabitedness of types are still `true`.
 
 ## Inputs with bags ([`BagInput/`](../Inox/BagInput/Sound.lean))
 
