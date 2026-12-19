@@ -978,6 +978,10 @@ def main (args : List String) : IO UInt32 := do
           let countsIT := kindsIT.map fun k => s!"{k} {leftIT.countP (·.2.1 == k)}"
           IO.println (s!"  rulesIT: {r.facts.length - leftIT.length} of {r.facts.length} facts covered, " ++
             s!"leaving [{", ".intercalate countsIT}]")
+          for (t, _) in leftIT do
+            IO.println s!"    left IT {smtStr 30 (__eo_to_smt t)}"
+            for q in (substitutedE r ++ foldedE r).filter (fun q => decide (q.1 = t)) do
+              IO.println s!"      sub {decide (__eo_to_smt q.2.2 = q.2.1)} {pI.instQuery D S Γ qs Qs [] true q.2.2} {smtStr 30 (__eo_to_smt q.2.2)}"
           -- the facts left, by their kind and the tag of their clause
           let tagName : Inox.ClauseTag → String
             | some (c, role) => s!"{c}/{role}"
@@ -1060,6 +1064,10 @@ def main (args : List String) : IO UInt32 := do
                 IO.println (s!"  free result checks: {te.frees.map fun (s, ws) => (s.name, ws.length)}, " ++
                   s!"linkCheck {Inox.Joined.linkCheck R r L}, tag checks leave {left.length}")
                 if rd == "gen" then
+                  IO.println s!"    rulesITCheck {Inox.Certify.rulesITCheck R r L}, intended {Inox.Rules.intendedCheck r}, wit {Inox.Joined.witFlag R r L}, cx {r.skolems.isEmpty || Inox.Justified.cxCheck R r L || Inox.Justified.cxVacCheck r}"
+                  for t in r.facts do
+                    if !Inox.Certify.coveredITExt r (L.refinements R) (Inox.Joined.resultRefsOf R r L) L.fnT.isEmpty (Inox.Joined.appRefsOf R r L) t te then
+                      IO.println s!"    not coveredITExt {smtStr 30 (__eo_to_smt t)}"
                   for t in left do
                     let st := __eo_to_smt t
                     let p := Inox.Rules.pathsI r
@@ -1068,6 +1076,22 @@ def main (args : List String) : IO UInt32 := do
                       Inox.Bridge.reachedBy p.eqs p.base p.alls (Inox.Rules.callsI r) [] c
                     IO.println s!"    left fact: calls {calls.length}, reached {reached.length}"
                     IO.println s!"      fact {((repr t).pretty.replace "Eo.Term." "").replace "Eo.UserOp." ""}"
+                    let Qs := r.query.flatMap Inox.Instantiate.foralls
+                    let D := dataOf r
+                    let S := sigsR r
+                    let Γ := Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) S r.query
+                    let qs := Inox.Bridge.queryEv r
+                    for Q in Qs do
+                      IO.println s!"      Q {smtStr 30 (__eo_to_smt Q)}"
+                    let subs := ((Inox.Bridge.substitutedE r ++ Inox.Bridge.foldedE r).filter fun q => decide (q.1 = t)).map (·.2.2)
+                    for u in t :: subs do
+                      IO.println s!"      as {smtStr 30 (__eo_to_smt u)}"
+                      match u with
+                      | .Apply (.Apply (.UOp .imp) g) ψ =>
+                        for Q in Qs do
+                          IO.println (s!"        inst {Inox.Instantiate.instanceOf Q ψ} ground {Inox.Bridge.groundInstW D [] Q ψ} " ++
+                            s!"assumes {qs.any fun q => Inox.Bridge.assumesW D S Γ (fun t => t) (p.under (__eo_to_smt g)) (__eo_to_smt Q) q}")
+                      | _ => pure ()
                     for c in reached do
                       for (sg, ws) in te.frees do
                         let us := Inox.smtArgs c
