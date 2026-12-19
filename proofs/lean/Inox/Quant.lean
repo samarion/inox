@@ -208,6 +208,50 @@ theorem forall_at (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hS : SigO
     (varsOk_bound hV x T u)]
   rfl
 
+/-- `forall_at` for a body that may get stuck: at each value of its type, the body is true, or
+its instance gets stuck, which the quantifier skips where the functions are partial. -/
+theorem forall_at_or_stuck (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hS : SigOk D S)
+    (hPD : ProgData D P) {Γ : List (Id × Ty)} {x : Id} {T : Ty} {b : Expr} (hB : QBinder D S x T)
+    (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
+    (ih : ∀ m, Ev G O P D S m ((x, T) :: Γ) b .BooleanType) {env : Env}
+    (hE : EnvTy D Γ env)
+    (h : asmC G O P env [.Param x T] b = some true) {u : Value}
+    (hu : O.has_type P (capture env (.Forall [.Param x T] (.BooleanLiteral true))) u T = true)
+    {M : SmtModel} (hw : model_wf M)
+    (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) :
+    __smtx_model_eval (native_model_push M (nm x) (trT D T) (trV D u))
+      (substSmt (boundSubst (ptys D [(x, T)])) (tr D S ((x, T) :: Γ) b)) =
+        SmtValue.Boolean true ∨
+      ∃ m, feval G O P m (.Env (env_types env) (.Binding x u :: env_vars env)) b = .Stuck := by
+  cases env with
+  | Env tys vars =>
+  rcases Inox.FLocal.asmC_inv hO h with ⟨e, -⟩ | ⟨-, h3⟩
+  · cases e
+  have hpu : O.WFC (.params_have_types P
+      (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) [u] [.Param x T]) →
+      O.params_have_types P
+      (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) [u] [.Param x T]
+      = true := fun hwp => by
+    rw [(hTW.so hO).params_have_types _ _ _ _ hwp]
+    simp only [hu, Bool.true_and]
+    rw [hO.params_have_types _ _ _ _ (by wf_leaf)]
+  have huT : HasV D u T := hasV_of_has_typeC hO hTW hS.data hPD hB hu
+  by_cases hst : ∃ m, feval G O P m (.Env (env_types (.Env tys vars))
+      (.Binding x u :: env_vars (.Env tys vars))) b = .Stuck
+  · exact .inr hst
+  left
+  obtain ⟨m, hi⟩ := h3 [u] hpu fun _ _ ⟨m', hm'⟩ => by
+    rw [instance_one] at hm'
+    exact hst ⟨m', hm'⟩
+  replace hi := Inox.FMono.ftinstance_bool hi
+    (by rw [instance_one]; exact bool_of_ev (ih m) (envTy_bound hE huT))
+  rw [instance_one] at hi
+  obtain ⟨_, hM⟩ := ih m _ _ (envTy_bound hE huT) hi
+  have hty := typed_trV hS.data M (nm x) huT
+  rw [eval_bound hB M _ hb, hM _ (wf_bound hw x T hty.1 hty.2) (callsOk_bound hB (hc m) _)
+    (varsOk_bound hV x T u)]
+  rfl
+
 /-! ## Quantifiers of several parameters -/
 
 /-- The model `M` where the bound variables `ks` have the values `ws`, the first pushed first. -/
