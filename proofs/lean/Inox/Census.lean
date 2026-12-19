@@ -226,12 +226,16 @@ def ppE : Nat → Inox.Semantics.Expr → String
       | some (_, es) => s!"({headName e}{String.join (es.map fun a => " " ++ ppE n a)})"
       | none => headName e
 
+def ekStr : Inox.Lowered.EK → String
+  | .prim _ => "prim" | .wrap c => s!"wrap {c}" | .data s => s!"data {s}"
+  | .set e => s!"set ({ekStr e})"
+
 def lkStr : Inox.Lowered.LK → String
   | .int => "int" | .prim => "prim" | .any => "any" | .bool => "bool"
   | .tuple _ => "tuple" | .data s => s!"data {s}" | .code g => s!"code {g}"
   | .wrap c => s!"wrap {c}" | .set _ => "set" | .map _ _ => "map" | .mset _ => "mset"
   | .bv s w => s!"bv {s} {w}" | .char => "char" | .unit => "unit" | .sbv w => s!"sbv {w}"
-  | .fn h n => s!"fn {h} {n}" | .real => "real" | .fp e s => s!"fp {e} {s}" | .rm => "rm"
+  | .fn h n => s!"fn {h} {n}" | .real => "real" | .fp e s => s!"fp {e} {s}" | .rm => "rm" | .str => "str"
 
 def funNote (S : LSig) (Γ : Id → Option (Expr × LK)) (a' : Expr) : Expr → String
   | .FunctionInvocation h tps es =>
@@ -297,7 +301,7 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
     ((freeSigs r).zip (freeBodies R r L)).all (fun (s, b) => if s.fail then failSigOk r L s else
       if s.app then appSigOk r L s else
       (S.apps s.name).isSome ||
-      L.υ.any (·.2 == s.name) || L.mg.any (fun m => m.2.1 == s.name || m.2.2 == s.name) ||
+      L.υ.any (·.2 == s.name) || L.mg.any (fun m => m.h == s.name || m.c == s.name) ||
         L.cs.any (·.1 == s.name) || L.fps.any (·.1 == s.name) ||
         (kind D s.ret).isSome && infer D (sigsR r) s.params b == kind D s.ret)),
    ("the variables of the input are primitive, of datatypes, of functions or of tuples",
@@ -464,7 +468,7 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
           | _ => "")
         | .ElementOfSet x t => match a' with
           | .ElementOfSet x' t' => match Inox.Lowered.elemKindOf S Γ 100 t with
-            | some e => s!" [elem {match e with | .prim _ => "prim" | .wrap c => s!"wrap {c}" | .data s => s!"data {s}"} ok {e.ok S.eqSorts} a {Inox.Lowered.lowersCheck S 1000 Γ x x' e.lk} set {Inox.Lowered.lowersCheck S 1000 Γ t t' (.set e)} mset {Inox.Lowered.lowersCheck S 1000 Γ t t' (.mset e)}]"
+            | some e => s!" [elem {ekStr e} ok {e.ok S.eqSorts} a {Inox.Lowered.lowersCheck S 1000 Γ x x' e.lk} set {Inox.Lowered.lowersCheck S 1000 Γ t t' (.set e)} mset {Inox.Lowered.lowersCheck S 1000 Γ t t' (.mset e)}]"
             | none => s!" [elem none: {shape t}]"
           | _ => ""
         | _ => ""
@@ -481,7 +485,7 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
     | some (g, ks, k) =>
       if funCheck S R.funs P f g ks k then none
       else match lookup_fun R.funs f, lookup_fun P g with
-        | .Ok (.FunDef _ tp ps b), .Ok (.FunDef _ _ ps' b') =>
+        | .Ok (.FunDef _ tp ps _ _ b), .Ok (.FunDef _ _ ps' _ _ b') =>
           some (match blame (S.scope f tp) (paramsCtx ps ps' ks) 1000 b b' with
             | some (a, a') => s!"the body of {f} stops at {shape a} lowered to {shape a'}: {ppE 6 a} ~> {ppE 6 a'} {funNote (S.scope f tp) (paramsCtx ps ps' ks) a' a}"
             | none => s!"the body of {f} is lowered, but not at its kind or its parameters")
