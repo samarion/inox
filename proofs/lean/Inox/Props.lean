@@ -68,16 +68,18 @@ theorem HasBody.unique {G : Graph} {P : Program} {s : Sig} {b b' : Expr} (h : Ha
 
 /-- A formula of the fragment is a proposition of the fragment. -/
 theorem PTy.of_formula {pc : Bool} {Γ : List (Id × Ty)} {p : Expr} (h : Formula D S Γ p)
-    (hR : qNoReal (tr D S Γ p) = true) : PTy D S pc Γ p := by
+    (hR : qNoReal (tr D S Γ p) = true) (hs : FSafe D S Γ p) : PTy D S pc Γ p := by
   cases h with
   | leaf h => exact .bool h
-  | @forall_ x T b hb hq hsq =>
+  | @forall_ x T b hb hq =>
+    have hsq : safeB D S ((x, T) :: Γ) b = true := by simpa [FSafe, paramPairs] using hs
     have hR' := qNoReal_forall hR
     exact .all (ps := [(x, T)]) (by simp) (fun p hp => by
       simp only [List.mem_singleton] at hp; subst hp; exact hb) (fun p hp => by
       simp only [List.mem_singleton] at hp; subst hp; exact hR' _ (List.mem_singleton_self _))
       (by simp) hq hsq
-  | foralls hne hB hn hq hsq =>
+  | @foralls ps b hne hB hn hq =>
+    have hsq : safeB D S (ps ++ Γ) b = true := by simpa [FSafe, paramPairs_map] using hs
     have hR' := qNoReal_forall hR
     exact .all hne hB (fun p hp => hR' p (by simpa [paramPairs_map] using hp)) hn hq hsq
 

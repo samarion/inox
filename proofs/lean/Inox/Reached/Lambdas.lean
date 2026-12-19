@@ -725,7 +725,8 @@ def varInstW (D : List Data) (Γ : List (Id × Ty)) (Q ψ : Term) : Bool :=
 
 /-- `t` is `(=> g ψ)`, where `ψ` is an instance of a universal quantifier `Q` of `Qs` that is an
 assumption that the evaluation of an expression of the query `qs` goes through, under the literals
-that `g` makes known, maybe implied by the typing of its terms (`instanceOfW`). Where the program
+that `g` makes known, whose quantifiers of that term can't get stuck (`qSafeB`), maybe implied by
+the typing of its terms (`instanceOfW`). Where the program
 has the refinements `R`, the instance is at a ground term of a value of the program
 (`groundInstW`), or, where the variables of the query are of their types in the program
 (`typed`), at a variable of the query (`varInstW`). -/
@@ -738,7 +739,7 @@ def Paths.instQuery (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id ×
           groundInstW D R Q ψ ||
           typed && varInstW D Γ Q ψ) &&
         qs.any fun q => assumesW D S Γ (fun t => t)
-          (p.under (__eo_to_smt g)) (__eo_to_smt Q) q
+          (p.under (__eo_to_smt g)) (__eo_to_smt Q) q && qSafeB D S Γ q (__eo_to_smt Q)
   | _ => false
 
 /-- The fact `t` holds where the calls that evaluation goes through have values: it holds without
