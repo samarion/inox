@@ -747,7 +747,7 @@ theorem no_solutionQ_of_reachedTrAtL_nfX {G : Graph} {O : Oracle} (sound : Logos
       have hq := peqCheck_of_P (List.all_eq_true.mp hE' e he) hp
       simp only [peqCheck, Bool.and_eq_true, decide_eq_true_eq] at hq
       exact ⟨List.mem_append_left _ (List.mem_map_of_mem he),
-        hasBody_of_eq Rf hD hF hS' he (hG e he), hq.1.1.1, hq.1.1.2⟩
+        hasBody_of_eqP Rf hD hF hS' he (hG e he) (List.all_eq_true.mp hE' e he) hp, hq.1.1.1, hq.1.1.2⟩
   have hpq : ∀ q ∈ propQuery r, PTy (dataOf r) (sigsR r) true
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q ∧
       ∃ n, ftruth G O (programWithR (dataOf r) Rf r.equations extra fe) n (Env.Env [] bs) q =
@@ -798,7 +798,7 @@ theorem no_solutionQ_of_reachedTrAtL_nfX {G : Graph} {O : Oracle} (sound : Logos
         .Ok v := fun q hq => ⟨(hsolP q hq).1, (hsolP q hq).2.imp fun _ hn => ⟨_, hn⟩⟩
   refine Inox.Rules.no_agreeing_model_of_accept_rules sound hO hTW hty hS hP hEnv hAccept hr hcheck
     htrust hapart (keeps_codes (env := Env.Env [] bs) hLk) hbase
-    (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1,
+    (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, refsOf e, bodyOf e, (hE e he).2.1, (hE e he).2.2.1,
       (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
     (allBodies_ok hO hS.data hP.data (hgs _) hqs)
     (fun _ h _ hsub => holds_reachedCovered hO hTW hty hS hP hNA rfl hEnv hbase rfl rfl hE rfl

@@ -825,7 +825,7 @@ of a type call (`AppSig`), or it says where the applications of function values 
 (`OrdOk`). -/
 def ProgTy (G : Graph) (O : Oracle) (D : List Data) (S : List Sig) (P : Program) : Prop :=
   (∀ s ∈ S, (s.prop = false → (s.app = false ∧
-      ((∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
+      ((∃ ws body, HasBodyW G P s ws body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
         FailSig G O P D s)) ∨
     AppSig G O P D s) ∧ (s.prop = true → PredSig G P s)) ∧ ProgData D P ∧
     (∀ s ∈ S, s.fail = true → FailSig G O P D s) ∧ OrdOk G S
@@ -834,7 +834,7 @@ def ProgTy (G : Graph) (O : Oracle) (D : List Data) (S : List Sig) (P : Program)
 theorem ProgTy.np {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
     (h : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) (hp : s.prop = false) :
     (s.app = false ∧
-      ((∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
+      ((∃ ws body, HasBodyW G P s ws body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
         FailSig G O P D s)) ∨ AppSig G O P D s :=
   (h.1 s hs).1 hp
 
@@ -842,7 +842,7 @@ theorem ProgTy.np {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : P
 theorem ProgTy.cases {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
     (h : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) :
     (s.prop = false ∧ ((s.app = false ∧
-      ((∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
+      ((∃ ws body, HasBodyW G P s ws body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
         FailSig G O P D s)) ∨ AppSig G O P D s)) ∨ PredSig G P s := by
   cases hp : s.prop
   · exact .inl ⟨rfl, h.np hs hp⟩

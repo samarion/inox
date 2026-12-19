@@ -1886,7 +1886,7 @@ def lamAssumesB (r : TermSteps) (D : List Data) (S : List Sig) (sites : List Lam
 /-- The failure-call specification from the defining equations `funEqs r`. -/
 def failCall (r : TermSteps) (D : List Data) (S : List Sig) :
     Id → List SmtTerm → Option SmtTerm :=
-  failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1)
+  failK D S (failBodies r) ((funEqs r).length + 1)
 
 /-- Recognizes a lambda `DispatchFailure` clause `(=> prem (= (fail u0 us) rhs))` at site `q`. -/
 def lamFailsSiteB (p : Paths) (r : TermSteps) (D : List Data) (S : List Sig)
@@ -2286,10 +2286,12 @@ private theorem holds_lamFailsSiteB (hO : O.Sound) (hty : LogosTyping) (hS : Sig
             rw [lookup_bind_not vars hbs h2]
             exact hvals x T hx
         have hcallK : CallSpec G O P D S (failCall r D S) :=
-          failK_spec hO hty hS hP (B := (funEqs r).map fun e => (sigOf e, bodyOf e))
+          failK_spec hO hty hS hP (B := failBodies r)
             (fun p hp => by
               obtain ⟨e', he', rfl⟩ := List.mem_map.mp hp
-              exact ⟨(hEB e' he').1, (hEB e' he').2.1, (hEB e' he').2.2.1⟩)
+              obtain ⟨he', hr'⟩ := List.mem_filter.mp he'
+              exact ⟨(hEB e' he').1, hasBody_of_refs (hEB e' he').2.1
+                (refsOf_eq_nil (by simpa using hr')), (hEB e' he').2.2.1⟩)
             ((funEqs r).length + 1)
         obtain ⟨b', hb', hbf⟩ := failT_spec hO hty hS hP hcallK hbty hEb htot hwf'
           (fun m => hcallsT m (hI.1.1.1 m)) hV1 (appSpec_none) hftm

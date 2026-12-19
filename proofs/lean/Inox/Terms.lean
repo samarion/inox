@@ -1062,6 +1062,10 @@ structure Equation where
   /-- the names of the constants of the body that are variables and not functions of no
   parameters: the variables of the query that the body of a lambda captures -/
   locals : List String := []
+  /-- the checks of the refinements of the result of the function, innermost first: the variable
+  of the result and the predicate, a term of the parameters and of that variable. A call of the
+  function checks that its result satisfies them (`Inox.Bridge.wrapRefs`). -/
+  refs : List (SmtEval.native_String × Term) := []
 
 /-- The arguments of a call, if it is one. -/
 def callArgs : Term → Option (List Term)
