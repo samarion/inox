@@ -459,6 +459,51 @@ def K.isEl : K → Bool
   | .fn _ _ => true
   | k => k.isFo
 
+/-- `K.isFo`, where the datatypes are of `fo`: those whose values the semantics compares
+structurally (`foNames`). -/
+def K.isFoD (fo : List Id) : K → Bool
+  | .data s => fo.contains s
+  | .int | .bool | .real | .bv _ _ | .str | .nil => true
+  | .set k => k.isFoD fo
+  | .map a b => a.isFoD fo && b.isFoD fo
+  | .tuple ks => ks.isFoD fo
+  | .cons k ks => k.isFoD fo && ks.isFoD fo
+  | .fn _ _ => false
+
+/-- `K.isEl`, where the datatypes are of `fo`. -/
+def K.isElD (fo : List Id) : K → Bool
+  | .fn _ _ => true
+  | k => k.isFoD fo
+
+mutual
+theorem K.foD {fo : List Id} : ∀ k : K, k.isFoD fo = true → Fo k.ty ∧ FoIn fo k.ty
+  | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ => ⟨trivial, trivial⟩
+  | .data s, h => ⟨trivial, by simpa [K.isFoD, K.ty, FoIn] using h⟩
+  | .set k, h => by
+    have := K.foD k (by simpa [K.isFoD] using h)
+    exact ⟨this.1, this.2⟩
+  | .map a b, h => by
+    simp only [K.isFoD, Bool.and_eq_true] at h
+    have ha := K.foD a h.1
+    have hb := K.foD b h.2
+    exact ⟨⟨ha.1, hb.1⟩, ⟨ha.2, hb.2⟩⟩
+  | .tuple ks, h => by
+    have := K.fosD ks (by simpa [K.isFoD] using h)
+    exact ⟨this.1, this.2⟩
+  | .nil, _ | .cons _ _, _ => ⟨trivial, trivial⟩
+  | .fn _ _, h => by simp [K.isFoD] at h
+
+theorem K.fosD {fo : List Id} : ∀ ks : K, ks.isFoD fo = true → Fos (K.tys ks) ∧ FoIns fo (K.tys ks)
+  | .cons k ks, h => by
+    simp only [K.isFoD, Bool.and_eq_true] at h
+    have h1 := K.foD k h.1
+    have h2 := K.fosD ks h.2
+    exact ⟨⟨h1.1, h2.1⟩, ⟨h1.2, h2.2⟩⟩
+  | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .data _, _ | .set _, _ | .map _ _, _
+  | .nil, _
+  | .tuple _, _ | .fn _ _, _ => ⟨trivial, trivial⟩
+end
+
 mutual
 /-- The kind of a type of the fragment. -/
 def kind (D : List Data) : Ty → Option K
@@ -470,11 +515,11 @@ def kind (D : List Data) : Ty → Option K
   | .ADTType s [] => if (findData D s).isSome then some (.data s) else none
   | .SetType A =>
     match kind D A with
-    | some k => if k.isEl then some (.set k) else none
+    | some k => if k.isElD (foNames D) then some (.set k) else none
     | none => none
   | .MapType A B =>
     match kind D A, kind D B with
-    | some a, some b => if infSort (trT D A) ∧ a.isFo = true ∧ b.isFo = true then some (.map a b) else none
+    | some a, some b => if infSort (trT D A) ∧ a.isFoD (foNames D) = true ∧ b.isFoD (foNames D) = true then some (.map a b) else none
     | _, _ => none
   | .FunctionType As B =>
     match kinds D As, kind D B with
@@ -572,11 +617,12 @@ theorem fo_of_kind {D : List Data} {T : Ty} {k : K} (h : kind D T = some k)
   exact k.fo hfo
 
 theorem eqTy_of_kind {D : List Data} (hF : FoData D) {T : Ty} {k : K} (h : kind D T = some k)
-    (hfo : k.isFo = true) : EqTy D T :=
-  ⟨fo_of_kind h hfo, .inr hF⟩
+    (hfo : k.isFoD (foNames D) = true) : EqTy D T := by
+  rw [kind_spec h]
+  exact ⟨(k.foD hfo).1, .inr ⟨hF, (k.foD hfo).2⟩⟩
 
 theorem setEl_of_kind {D : List Data} (hF : FoData D) {T : Ty} {k : K} (h : kind D T = some k)
-    (hel : k.isEl = true) : SetEl D T := by
+    (hel : k.isElD (foNames D) = true) : SetEl D T := by
   cases k with
   | fn ks b => rw [kind_spec h]; exact .inr trivial
   | _ => exact .inl (eqTy_of_kind hF h hel)
@@ -658,12 +704,12 @@ theorem kind_data {D : List Data} (hD : DataOk D) {d : Data} (hd : d ∈ D) :
     kind D (.ADTType d.name []) = some (.data d.name) := by
   simp [kind, findData_of_mem hD.nodup hd]
 
-/-- Whether `T` is an integer, a Boolean, a bit vector, or a datatype of `D` when the fields of
-the datatypes of `D` are integers, Booleans or datatypes. -/
+/-- Whether `T` is an integer, a Boolean, a bit vector, a string, or a datatype or a tuple of
+these types when the fields of the datatypes it reaches are too (`simpleNames`). -/
 def qBaseB (D : List Data) (T : Ty) : Bool :=
   match T with
-    | .IntegerType | .BooleanType | .BVType _ _ => true
-    | _ => simpleTy T && simpleData D
+    | .IntegerType | .BooleanType | .BVType _ _ | .StringType => true
+    | _ => simpleTyN (simpleNames D) T && simpleDataN (simpleNames D) D
 
 theorem qBaseB_spec {D : List Data} {T : Ty} (h : qBaseB D T = true) : QBaseTy D T := by
   unfold qBaseB at h
@@ -671,24 +717,42 @@ theorem qBaseB_spec {D : List Data} {T : Ty} (h : qBaseB D T = true) : QBaseTy D
   · exact .inl rfl
   · exact .inr (.inl rfl)
   · exact .inr (.inr (.inl ⟨_, _, rfl⟩))
-  · exact .inr (.inr (.inr (by simpa only [Bool.and_eq_true] using h)))
+  · exact .inr (.inr (.inr (.inl rfl)))
+  · simp only [Bool.and_eq_true] at h
+    exact .inr (.inr (.inr (.inr ⟨_, h.1, h.2⟩)))
 
-/-- Whether `T` is the type of a parameter of a quantifier: a type of `qBaseB`, or a set of
-elements of such a type. -/
+/-- Whether `T` is a type of `qBaseB`, the reals, or a set or a map of such types, nested. -/
+def qTyB (D : List Data) : Ty → Bool
+  | .SetType A => qTyB D A
+  | .MapType A B => qTyB D A && qTyB D B
+  | .RealType => true
+  | T => qBaseB D T
+
+theorem qTyB_spec {D : List Data} : ∀ {T : Ty}, qTyB D T = true → QBindTy D T
+  | .SetType A, h => .set (qTyB_spec (by simpa [qTyB] using h))
+  | .MapType A B, h => by
+    simp only [qTyB, Bool.and_eq_true] at h
+    exact .map (qTyB_spec h.1) (qTyB_spec h.2)
+  | T, h => by
+    cases T
+    case SetType A => exact .set (qTyB_spec (by simpa [qTyB] using h))
+    case MapType A B =>
+      simp only [qTyB, Bool.and_eq_true] at h
+      exact .map (qTyB_spec h.1) (qTyB_spec h.2)
+    case RealType => exact .real
+    all_goals exact .base (qBaseB_spec (by simpa [qTyB] using h))
+
+/-- Whether `T` is the type of a parameter of a quantifier: a type of `qTyB` that the bridge
+has. -/
 def bindsTy (D : List Data) (T : Ty) : Bool :=
-  (kind D T).isSome && match T with
-    | .SetType A => qBaseB D A
-    | _ => qBaseB D T
+  (kind D T).isSome && qTyB D T
 
 theorem bindsTy_spec {D : List Data} (hF : FoData D) {S : List Sig} {x : Id} {T : Ty}
     (h : bindsTy D T = true)
     (hx : ∀ s ∈ S, x ≠ s.name) (hu : Unreserved (nm x)) : QBinder D S x T := by
   simp only [bindsTy, Bool.and_eq_true] at h
   obtain ⟨hk, hd⟩ := h
-  refine ⟨fragTy_of_kind hF hk, ?_, hx, hu⟩
-  split at hd
-  · exact .inr ⟨_, rfl, qBaseB_spec hd⟩
-  · exact .inl (qBaseB_spec hd)
+  exact ⟨fragTy_of_kind hF hk, qTyB_spec hd, hx, hu⟩
 
 /-- Whether the dispatchers of the script hold one for the functions of kind `k`: the
 equality of two such functions is then read against that dispatcher's condition. -/
@@ -704,9 +768,9 @@ def setFnEqB (S : List Sig) : K → Bool
 
 /-- The semantics compares the values of a kind that `infer` accepts in an equality. -/
 theorem cmp_of_kind {D : List Data} (hF : FoData D) {S : List Sig} {k : K}
-    (h : (k.isFo || fnEqB S k) = true) : EqTy D k.ty ∨ FunEq S k.ty := by
+    (h : (k.isFoD (foNames D) || fnEqB S k) = true) : EqTy D k.ty ∨ FunEq S k.ty := by
   rcases Bool.or_eq_true_iff.mp h with hfo | hfn
-  · exact .inl ⟨K.fo _ hfo, .inr hF⟩
+  · exact .inl ⟨(K.foD _ hfo).1, .inr ⟨hF, (K.foD _ hfo).2⟩⟩
   · cases k with
     | fn ks b => exact .inr ⟨_, _, rfl, hfn⟩
     | _ => cases hfn
@@ -729,7 +793,7 @@ def infer (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Optio
   | .Equals a b =>
     match infer D S Γ a, infer D S Γ b with
     | some k, some k' =>
-      if k = k' ∧ (k.isFo || fnEqB S k || setFnEqB S k) = true then some .bool
+      if k = k' ∧ (k.isFoD (foNames D) || fnEqB S k || setFnEqB S k) = true then some .bool
       else none
     | _, _ => none
   | .BVLiteral s w x =>
@@ -843,28 +907,28 @@ def infer (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Optio
   | .FiniteSet es A =>
     match kind D A with
     | some k =>
-      if (es.length ≤ 1 ∧ k.isEl = true) ∧ inferArgs D S Γ es (es.map fun _ => A) = true then
+      if (es.length ≤ 1 ∧ k.isElD (foNames D) = true) ∧ inferArgs D S Γ es (es.map fun _ => A) = true then
         some (.set k)
       else none
     | none => none
   | .SetAdd s a =>
     match infer D S Γ s, infer D S Γ a with
     | some (.set k), some k' =>
-      if k = k' ∧ (k.isFo || fnEqB S k) = true then some (.set k) else none
+      if k = k' ∧ (k.isFoD (foNames D) || fnEqB S k) = true then some (.set k) else none
     | _, _ => none
   | .ElementOfSet a s =>
     match infer D S Γ a, infer D S Γ s with
-    | some k', some (.set k) => if k = k' ∧ (k.isFo || fnEqB S k) = true then some .bool else none
+    | some k', some (.set k) => if k = k' ∧ (k.isFoD (foNames D) || fnEqB S k) = true then some .bool else none
     | _, _ => none
   | .SubsetOf s u =>
     match infer D S Γ s, infer D S Γ u with
     | some (.set k), some (.set k') =>
-      if k = k' ∧ (k.isFo || fnEqB S k) = true then some .bool else none
+      if k = k' ∧ (k.isFoD (foNames D) || fnEqB S k) = true then some .bool else none
     | _, _ => none
   | .SetUnion s u | .SetIntersection s u | .SetDifference s u =>
     match infer D S Γ s, infer D S Γ u with
     | some (.set k), some (.set k') =>
-      if k = k' ∧ (k.isFo || fnEqB S k) = true then some (.set k) else none
+      if k = k' ∧ (k.isFoD (foNames D) || fnEqB S k) = true then some (.set k) else none
     | _, _ => none
   | .MapApply m k =>
     match infer D S Γ m, infer D S Γ k with
@@ -1128,7 +1192,7 @@ private theorem infer_sound_equals (hF : FoData D) (S : List Sig) (Γ : List (Id
           | _ => cases hsn
         | _ => cases hsn
       rcases Bool.or_eq_true_iff.mp hfo with hfo | hfn
-      · exact .inl ⟨K.fo _ hfo, .inr hF⟩
+      · exact .inl ⟨(K.foD _ hfo).1, .inr ⟨hF, (K.foD _ hfo).2⟩⟩
       · cases k1 with
         | fn ks b => exact .inr (.inl ⟨_, _, rfl, hfn⟩)
         | _ => cases hfn
@@ -2140,30 +2204,49 @@ def typesOf : SmtTerm → List SmtType
   | .store a b c | .str_substr a b c => typesOf a ++ typesOf b ++ typesOf c
   | _ => []
 
+mutual
+/-- The type of a function value that the hints name. -/
+def fnTy (tl : List native_String) : FnTy → Ty
+  | .base T => tyOf tl T
+  | .fn as b => .FunctionType (fnTys tl as) (fnTy tl b)
+  | .set a => .SetType (fnTy tl a)
+/-- The types of `fnTy`. -/
+def fnTys (tl : List native_String) : List FnTy → List Ty
+  | [] => []
+  | a :: as => fnTy tl a :: fnTys tl as
+end
+
 /-- The fields of a constructor of the datatype `s`, of index `i`, from the field of index `j`
-on. -/
-def fieldsOfCons (tl : List native_String) (s : native_String) (i : Nat) :
-    SmtDatatypeCons → Nat → List (Id × Ty)
+on. A field that the hints `fh` give a type of function values has that type, whose values the
+script's sort of the field (the integers) codes; the check of the datatypes compares the sorts
+(`dataCheck`). -/
+def fieldsOfCons (tl : List native_String) (fh : List ((native_String × Nat × Nat) × FnTy))
+    (s : native_String) (i : Nat) : SmtDatatypeCons → Nat → List (Id × Ty)
   | .unit, _ => []
-  | .cons U c, j => (fieldName s i j, tyOf tl U) :: fieldsOfCons tl s i c (j + 1)
+  | .cons U c, j =>
+    (fieldName s i j, match fh.lookup (s, i, j) with
+      | some t => fnTy tl t
+      | none => tyOf tl U) :: fieldsOfCons tl fh s i c (j + 1)
 
 /-- The constructors of the datatype `s`, from the constructor of index `i` on. -/
-def ctorsOfDt (tl : List native_String) (s : native_String) :
-    SmtDatatype → Nat → List (Id × List (Id × Ty))
+def ctorsOfDt (tl : List native_String) (fh : List ((native_String × Nat × Nat) × FnTy))
+    (s : native_String) : SmtDatatype → Nat → List (Id × List (Id × Ty))
   | .null, _ => []
-  | .sum c d, i => (ctorName s i, fieldsOfCons tl s i c 0) :: ctorsOfDt tl s d (i + 1)
+  | .sum c d, i => (ctorName s i, fieldsOfCons tl fh s i c 0) :: ctorsOfDt tl fh s d (i + 1)
 
 /-- The datatype `p.1` of the declaration `p.2`, with the names that its constructors and their
-fields are read with. -/
-def dataOfDecl (tl : List native_String) (p : native_String × SmtDatatypeDecl) : Data where
+fields are read with, and the types of function values that the hints `fh` give its fields. -/
+def dataOfDecl (tl : List native_String) (fh : List ((native_String × Nat × Nat) × FnTy))
+    (p : native_String × SmtDatatypeDecl) : Data where
   name := idOf p.1
   decl := p.2
-  ctors := ctorsOfDt tl p.1 (__smtx_dt_resolve (__smtx_dd_lookup p.1 p.2) p.2) 0
+  ctors := ctorsOfDt tl fh p.1 (__smtx_dt_resolve (__smtx_dd_lookup p.1 p.2) p.2) 0
   tuple := tl.contains p.1
 
 /-- The datatypes that the terms `ts` and the sorts `Ts` mention. -/
-def datasOf (tl : List native_String) (ts : List SmtTerm) (Ts : List SmtType) : List Data :=
-  ((ts.flatMap typesOf ++ Ts).flatMap declsOfType).eraseDups.map (dataOfDecl tl)
+def datasOf (tl : List native_String) (fh : List ((native_String × Nat × Nat) × FnTy))
+    (ts : List SmtTerm) (Ts : List SmtType) : List Data :=
+  ((ts.flatMap typesOf ++ Ts).flatMap declsOfType).eraseDups.map (dataOfDecl tl fh)
 
 /-- The datatypes are as the bridge asks (`DataOk`). -/
 def dataCheck (D : List Data) : Bool :=
@@ -2171,7 +2254,7 @@ def dataCheck (D : List Data) : Bool :=
     decide (D.flatMap fun d => d.ctors.map (·.1)).Nodup &&
     decide (D.flatMap fun d => d.ctors.flatMap fun c => c.2.map (·.1)).Nodup &&
     (D.all fun d => d.ctors.all fun c => c.2.all fun f =>
-      (kind D f.2).isSome && (kind D f.2).all K.isFo) &&
+      (kind D f.2).isSome && (!(foNames D).contains d.name || foInB (foNames D) f.2)) &&
     D.all fun d =>
       decide (__smtx_dt_resolve (__smtx_dd_lookup (nm d.name) d.decl) d.decl =
         sumT D d.ctors) &&
@@ -2180,11 +2263,11 @@ def dataCheck (D : List Data) : Bool :=
 
 theorem foData_of_check {D : List Data} (h : dataCheck D = true) : FoData D := by
   simp only [dataCheck, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
-  intro d hd c hc f hf'
-  obtain ⟨h1, h2⟩ := h.1.2 d hd c hc f hf'
-  obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp h1
-  rw [hk] at h2
-  exact fo_of_kind hk h2
+  intro d hd hn c hc f hf'
+  have h2 := (h.1.2 d hd c hc f hf').2
+  have hmem : (foNames D).contains d.name = true := List.contains_iff_mem.mpr hn
+  rw [hmem, Bool.not_true, Bool.false_or] at h2
+  exact foInB_spec h2
 
 theorem dataOk_of_check {D : List Data} (h : dataCheck D = true) : DataOk D := by
   have hF := foData_of_check h
@@ -2363,17 +2446,6 @@ def resultTy : Nat → SmtType → SmtType
   | n + 1, .FunType _ R => resultTy n R
   | _ + 1, _ => .None
 
-mutual
-/-- The type of a function value that the hints name. -/
-def fnTy (tl : List native_String) : FnTy → Ty
-  | .base T => tyOf tl T
-  | .fn as b => .FunctionType (fnTys tl as) (fnTy tl b)
-  | .set a => .SetType (fnTy tl a)
-/-- The types of `fnTy`. -/
-def fnTys (tl : List native_String) : List FnTy → List Ty
-  | [] => []
-  | a :: as => fnTy tl a :: fnTys tl as
-end
 
 /-- The variables that the hints name as function values, with their types. -/
 def fnVars (tl : List native_String) (fns : FnHints) : List (native_String × Ty) :=
@@ -2428,7 +2500,8 @@ def sigOf (e : Equation) : Sig :=
 
 /-- The function that the equation `e` defines. -/
 def funOf (e : Equation) : FunDef :=
-  .FunDef (sigOf e).name [] ((sigOf e).params.map Prod.fst) (bodyOf e)
+  .FunDef (sigOf e).name [] ((sigOf e).params.map Prod.fst) ((sigOf e).params.map Prod.snd)
+    (sigOf e).ret (bodyOf e)
 
 /-- The signatures of the functions that the equations define. -/
 def sigsOf (eqs : List Equation) : List Sig := eqs.map sigOf
@@ -2513,15 +2586,24 @@ def ordHints (r : TermSteps) : List (native_String × SmtType) :=
     | .FunctionType _ _ => some (p.1, SmtType.Bool)
     | _ => none
 
+/-- The typing symbols that the typings of terms in the unrollings of typings (`r.typingCalls`)
+apply, as `c = g x`. Some, such as the typings of contract modes, which leave out the invariants
+of the datatypes, only these mention: they are free functions too, which the link can then answer
+with the typing of their type. -/
+def typingHeads (r : TermSteps) : List (native_String × SmtType) :=
+  r.typingCalls.filterMap fun t => match __eo_to_smt t with
+    | .eq _ (.Apply (.UConst s T) _) => some (s, T)
+    | _ => none
+
 /-- The signatures of the functions that the query and the equations of `r` call and that no
-equation defines, those that only the assumptions of a body call (in the equation's source)
-and those of no parameters that the bodies mention as constants included (`globalsOf`).
+equation defines, those that only the assumptions of a body call (in the equation's source),
+the typing symbols of the unrollings of typings (`typingHeads`), and those of no parameters that the bodies mention as constants included (`globalsOf`).
 Nothing is known of them: the theorems hold whatever their bodies or their graphs are, among
 those of their types. -/
 def freeSigs (r : TermSteps) : List Sig :=
   let hs := ((r.query.map __eo_to_smt ++ r.equations.flatMap fun e =>
         __eo_to_smt e.term :: (e.source.map __eo_to_smt).toList).flatMap heads ++
-      r.equations.flatMap globalsOf ++ failHeads r).eraseDups
+      r.equations.flatMap globalsOf ++ failHeads r ++ typingHeads r).eraseDups
   ((hs ++ (failHints r ++ appHints r ++ ordHints r).filter fun p => hs.all (·.1 != p.1)).filter fun h =>
     (sigsOf r.equations).all fun s => s.name != idOf h.1).map
       (freeSigH r.tuples (fnApps r.tuples r.fns) · (fnFails r.tuples r.fns) (fnOrds r.tuples r.fns))
@@ -2617,7 +2699,7 @@ def freeSorts (r : TermSteps) : List SmtType :=
 parameters, its base clauses and its query mention, and those of the sorts of the functions that
 no equation defines (`freeSorts`). -/
 def dataOf (r : TermSteps) : List Data :=
-  datasOf r.tuples
+  datasOf r.tuples r.fns.fields
     ((r.equations.flatMap fun e =>
         __eo_to_smt e.term :: (e.source.map __eo_to_smt).toList) ++
       (r.base ++ r.query).map __eo_to_smt)
@@ -2640,7 +2722,7 @@ theorem progData_programOf (D : List Data) (eqs : List Equation) :
 function values (`Sig.app`), which the semantics applies itself (`AppSig`). -/
 def freeDefs (U : List Sig) (bodies : List Expr) : List FunDef :=
   (U.zip bodies).filterMap fun p =>
-    if p.1.app || p.1.fail then none else some (.FunDef p.1.name [] (p.1.params.map Prod.fst) p.2)
+    if p.1.app || p.1.fail then none else some (.FunDef p.1.name [] (p.1.params.map Prod.fst) (p.1.params.map Prod.snd) p.1.ret p.2)
 
 /-- The bodies `bodies` of the functions of `U` are of their types, where the functions have the
 signatures `S`, or the graph `G` answers their calls with values of their types. -/
@@ -2783,7 +2865,7 @@ theorem isBoolTy_eq {T : Ty} (h : isBoolTy T = true) : T = .BooleanType := by
 mutual
 /-- `e` is a proposition of the fragment (`PTy`), which calls predicates where `pc` is set. -/
 def pinfer (D : List Data) (S : List Sig) (pc : Bool) (Γ : List (Id × Ty)) : Expr → Bool
-  | .Forall ps q => formulaCheck D S Γ (.Forall ps q)
+  | .Forall ps q => formulaCheck D S Γ (.Forall ps q) && qNoReal (tr D S Γ (.Forall ps q))
   | .PropAnd es => pinferAll D S pc Γ es
   | .PropOr es => pinferAll D S pc Γ es
   | .PropNot a => pinfer D S pc Γ a
@@ -2915,7 +2997,7 @@ theorem lookup_fun_append_left {f : Id} {fd : FunDef} :
     ∀ {l : List FunDef} (l' : List FunDef), lookup_fun l f = .Ok fd →
       lookup_fun (l ++ l') f = .Ok fd
   | [], _, h => by rw [lookup_fun] at h; cases h
-  | (.FunDef g _ _ _) :: l, l', h => by
+  | (.FunDef g _ _ _ _ _) :: l, l', h => by
     rw [List.cons_append, lookup_fun]
     rw [lookup_fun] at h
     split
@@ -2925,13 +3007,13 @@ theorem lookup_fun_append_left {f : Id} {fd : FunDef} :
 
 /-- The name of the function `fd`. -/
 def fdName : FunDef → Id
-  | .FunDef g _ _ _ => g
+  | .FunDef g _ _ _ _ _ => g
 
 theorem lookup_fun_append_right {f : Id} :
     ∀ {l : List FunDef} (l' : List FunDef), (∀ fd ∈ l, fdName fd ≠ f) →
       lookup_fun (l ++ l') f = lookup_fun l' f
   | [], _, _ => rfl
-  | (.FunDef g tps ps b) :: l, l', h => by
+  | (.FunDef g tps ps _ _ b) :: l, l', h => by
     rw [List.cons_append, lookup_fun]
     have hg : f ≠ g := fun hfg => h _ (.head _) (by simp [fdName, hfg])
     rw [dite_eq_right_of_eq_false (eq_false hg)]
@@ -2939,13 +3021,13 @@ theorem lookup_fun_append_right {f : Id} :
 
 theorem freeDefs_cons (t : Sig) (U : List Sig) (b : Expr) (bodies : List Expr) :
     freeDefs (t :: U) (b :: bodies) = if t.app || t.fail then freeDefs U bodies else
-      .FunDef t.name [] (t.params.map Prod.fst) b :: freeDefs U bodies := by
+      .FunDef t.name [] (t.params.map Prod.fst) (t.params.map Prod.snd) t.ret b :: freeDefs U bodies := by
   simp only [freeDefs, List.zip_cons_cons, List.filterMap_cons]
   cases t.app <;> cases t.fail <;> rfl
 
 theorem lookup_freeDefs : ∀ {U : List Sig} {bodies : List Expr}, (U.map Sig.name).Nodup →
     ∀ p ∈ U.zip bodies, (p.1.app || p.1.fail) = false → lookup_fun (freeDefs U bodies) p.1.name =
-      .Ok (.FunDef p.1.name [] (p.1.params.map Prod.fst) p.2)
+      .Ok (.FunDef p.1.name [] (p.1.params.map Prod.fst) (p.1.params.map Prod.snd) p.1.ret p.2)
   | [], _, _, p, hp, _ => by cases hp
   | _ :: _, [], _, p, hp, _ => by cases hp
   | s :: U, b :: bodies, hnd, p, hp, ha => by
@@ -3309,7 +3391,9 @@ theorem pinfer_sound_lt (hD : DataOk D) (hF : FoData D) (S : List Sig) (pc : Boo
   | k + 1, e, hk, h => by
     have ih := pinfer_sound_lt hD hF S pc Γ k
     cases e
-    case Forall ps q => exact .of_formula (formula_sound hD hF S Γ _ h)
+    case Forall ps q =>
+      simp only [pinfer, Bool.and_eq_true] at h
+      exact .of_formula (formula_sound hD hF S Γ _ h.1) h.2
     case PropAnd es =>
       exact .and fun e he => ih e (by have := List.sizeOf_lt_of_mem he; simp at hk; omega)
         ((pinferAll_iff D S pc Γ es).mp h e he)
