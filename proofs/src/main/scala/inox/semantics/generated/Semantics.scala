@@ -4444,43 +4444,61 @@ object Semantics {
         case Cons(TypeBinding(x, u, uenv), rest) => Cons(Param(x, resolve(uenv, u)), env_subst(rest))
       })
 
-    def value_type(v_P: Program, gt: List[Instance], v: Value): Option[Type] =
-      ((v) match {
-        case IntV(_) => Some(IntegerType())
-        case BoolV(_) => Some(BooleanType())
-        case UnitV() => Some(UnitType())
-        case CharV(_) => Some(CharType())
-        case RealV(_, _) => Some(RealType())
-        case StringV(_) => Some(StringType())
-        case BVV(sg, w, _) => Some(BVType(sg, w))
-        case FPV(ex, m, _) => Some(FPType(ex, m))
-        case RoundingModeV(_) => Some(RoundingModeType())
-        case TupleV(xs) => map_tuple_type(value_types(v_P, gt, xs))
-        case ClosureV(ps, b, Env(tys, vars)) => {
-            val sub = env_subst(tys)
-            {
-              val ts = subst_types(sub, param_types(ps))
-              ((captured_ctx(v_P, gt, Lambda(ps, b), Nil(), vars)) match {
-                case Some(ctx) => ((type_of(v_P, gt, sub, append_params(zip_params(param_ids(ps), erase_all(ts)), ctx), b)) match {
-                    case Some(u) => Some(FunctionType(erase_all(ts), u))
-                    case None() => None()
-                  })
-                case None() => None()
-              })
+    def value_type(v_P: Program, gt: List[Instance], v: Value): Option[Type] = v match {
+      case IntV(_) =>
+        Some(IntegerType())
+      case BoolV(_) =>
+        Some(BooleanType())
+      case UnitV() =>
+        Some(UnitType())
+      case CharV(_) =>
+        Some(CharType())
+      case RealV(_, _) =>
+        Some(RealType())
+      case StringV(_) =>
+        Some(StringType())
+      case BVV(sg, w, _) =>
+        Some(BVType(sg, w))
+      case FPV(ex, m, _) =>
+        Some(FPType(ex, m))
+      case RoundingModeV(_) =>
+        Some(RoundingModeType())
+      case TupleV(xs) =>
+        map_tuple_type(value_types(v_P, gt, xs))
+      case ClosureV(ps, b, env) =>
+        ((env) match {
+          case Env(tys, vars) => {
+              val sub = env_subst(tys)
+              {
+                val ts = subst_types(sub, param_types(ps))
+                ((captured_ctx(v_P, gt, Lambda(ps, b), Nil(), vars)) match {
+                  case Some(ctx) => ((type_of(v_P, gt, sub, append_params(zip_params(param_ids(ps), erase_all(ts)), ctx), b)) match {
+                      case Some(u) => Some(FunctionType(erase_all(ts), u))
+                      case None() => None()
+                    })
+                  case None() => None()
+                })
+              }
             }
-          }
-        case SetV(t, _) => Some(SetType(erase(t)))
-        case SetOpV(t, _, _, _) => Some(SetType(erase(t)))
-        case BagV(t, _) => Some(BagType(erase(t)))
-        case MapV(k, t, _, _) => Some(MapType(erase(k), erase(t)))
-        case ADTV(c, tps, _) => ((v_P) match {
-            case Program(_, cs, _, _, _, _) => ((ctor_sort(cs, c)) match {
-                case Some(s) => Some(ADTType(s, tps))
-                case None() => None()
-              })
-          })
-        case PropV(_, _) => Some(PropType())
-      })
+        })
+      case SetV(t, _) =>
+        Some(SetType(erase(t)))
+      case SetOpV(t, _, _, _) =>
+        Some(SetType(erase(t)))
+      case BagV(t, _) =>
+        Some(BagType(erase(t)))
+      case MapV(k, t, _, _) =>
+        Some(MapType(erase(k), erase(t)))
+      case ADTV(c, tps, _) =>
+        ((v_P) match {
+          case Program(_, cs, _, _, _, _) => ((ctor_sort(cs, c)) match {
+              case Some(s) => Some(ADTType(s, tps))
+              case None() => None()
+            })
+        })
+      case PropV(_, _) =>
+        Some(PropType())
+    }
 
     def value_types(v_P: Program, gt: List[Instance], vs: List[Value]): Option[List[Type]] =
       ((vs) match {

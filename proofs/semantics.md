@@ -3483,18 +3483,31 @@ they capture and read checked at the types that `value-type` gives them.
 ;; the type of a value as far as the check goes, without refinements: of a closure, its parameter
 ;; types and the type of its body, in the context of the types of the captured values that it reads
 (define (value-type (P Program) (gt (List Instance)) (v Value)) (Option Type)
-  (match v
-    ((IntV _) (Some (IntegerType)))
-    ((BoolV _) (Some (BooleanType)))
-    ((UnitV) (Some (UnitType)))
-    ((CharV _) (Some (CharType)))
-    ((RealV _ _) (Some (RealType)))
-    ((StringV _) (Some (StringType)))
-    ((BVV sg w _) (Some (BVType sg w)))
-    ((FPV ex m _) (Some (FPType ex m)))
-    ((RoundingModeV _) (Some (RoundingModeType)))
-    ((TupleV xs) (map-tuple-type (value-types P gt xs)))
-    ((ClosureV ps b (Env tys vars))
+  :cases v)
+
+(case value-type (IntV _) (Some (IntegerType)))
+
+(case value-type (BoolV _) (Some (BooleanType)))
+
+(case value-type (UnitV) (Some (UnitType)))
+
+(case value-type (CharV _) (Some (CharType)))
+
+(case value-type (RealV _ _) (Some (RealType)))
+
+(case value-type (StringV _) (Some (StringType)))
+
+(case value-type (BVV sg w _) (Some (BVType sg w)))
+
+(case value-type (FPV ex m _) (Some (FPType ex m)))
+
+(case value-type (RoundingModeV _) (Some (RoundingModeType)))
+
+(case value-type (TupleV xs) (map-tuple-type (value-types P gt xs)))
+
+(case value-type (ClosureV ps b env)
+  (match env
+    ((Env tys vars)
       (let ((sub (env-subst tys)))
         (let ((ts (subst-types sub (param-types ps))))
           (match (captured-ctx P gt (Lambda ps b) (Nil) vars)
@@ -3502,18 +3515,24 @@ they capture and read checked at the types that `value-type` gives them.
               (match (type-of P gt sub (append-params (zip-params (param-ids ps) (erase-all ts)) ctx) b)
                 ((Some u) (Some (FunctionType (erase-all ts) u)))
                 ((None) (None))))
-            ((None) (None))))))
-    ((SetV t _) (Some (SetType (erase t))))
-    ((SetOpV t _ _ _) (Some (SetType (erase t))))
-    ((BagV t _) (Some (BagType (erase t))))
-    ((MapV k t _ _) (Some (MapType (erase k) (erase t))))
-    ((ADTV c tps _)
-      (match P
-        ((Program _ cs _ _ _ _)
-          (match (ctor-sort cs c)
-            ((Some s) (Some (ADTType s tps)))
-            ((None) (None))))))
-    ((PropV _ _) (Some (PropType)))))
+            ((None) (None))))))))
+
+(case value-type (SetV t _) (Some (SetType (erase t))))
+
+(case value-type (SetOpV t _ _ _) (Some (SetType (erase t))))
+
+(case value-type (BagV t _) (Some (BagType (erase t))))
+
+(case value-type (MapV k t _ _) (Some (MapType (erase k) (erase t))))
+
+(case value-type (ADTV c tps _)
+  (match P
+    ((Program _ cs _ _ _ _)
+      (match (ctor-sort cs c)
+        ((Some s) (Some (ADTType s tps)))
+        ((None) (None))))))
+
+(case value-type (PropV _ _) (Some (PropType)))
 
 (define (value-types (P Program) (gt (List Instance)) (vs (List Value))) (Option (List Type))
   (match vs

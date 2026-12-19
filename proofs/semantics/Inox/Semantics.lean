@@ -4649,7 +4649,7 @@ def env_subst (O : Oracle) (tys : List TypeBinding) : List Param :=
 
 mutual
 def value_type (O : Oracle) (P : Program) (gt : List Instance) (v : Value) : Option Ty :=
-  (match v with
+  match v with
   | (Value.IntV _) =>
     (Option.some Ty.IntegerType)
   | (Value.BoolV _) =>
@@ -4670,18 +4670,20 @@ def value_type (O : Oracle) (P : Program) (gt : List Instance) (v : Value) : Opt
     (Option.some Ty.RoundingModeType)
   | (Value.TupleV xs) =>
     (map_tuple_type (value_types O P gt xs))
-  | (Value.ClosureV ps b (Env.Env tys vars)) =>
-    (let sub := (env_subst O tys)
-    (let ts := (subst_types sub (param_types ps))
-    (match (captured_ctx O P gt (Expr.Lambda ps b) List.nil vars) with
-    | (Option.some ctx) =>
-      (match (type_of P gt sub (append_params (zip_params (param_ids ps) (erase_all ts)) ctx) b) with
-      | (Option.some u) =>
-        (Option.some (Ty.FunctionType (erase_all ts) u))
+  | (Value.ClosureV ps b env) =>
+    (match env with
+    | (Env.Env tys vars) =>
+      (let sub := (env_subst O tys)
+      (let ts := (subst_types sub (param_types ps))
+      (match (captured_ctx O P gt (Expr.Lambda ps b) List.nil vars) with
+      | (Option.some ctx) =>
+        (match (type_of P gt sub (append_params (zip_params (param_ids ps) (erase_all ts)) ctx) b) with
+        | (Option.some u) =>
+          (Option.some (Ty.FunctionType (erase_all ts) u))
+        | Option.none =>
+          Option.none)
       | Option.none =>
-        Option.none)
-    | Option.none =>
-      Option.none)))
+        Option.none))))
   | (Value.SetV t _) =>
     (Option.some (Ty.SetType (erase t)))
   | (Value.SetOpV t _ _ _) =>
@@ -4699,7 +4701,7 @@ def value_type (O : Oracle) (P : Program) (gt : List Instance) (v : Value) : Opt
       | Option.none =>
         Option.none))
   | (Value.PropV _ _) =>
-    (Option.some Ty.PropType))
+    (Option.some Ty.PropType)
 
 def value_types (O : Oracle) (P : Program) (gt : List Instance) (vs : List Value) : Option (List Ty) :=
   (match vs with
