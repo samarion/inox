@@ -3938,14 +3938,24 @@ def refTypingOk (R : InputRead) (L : Link) (es : Expr) (T : Ty) (c : Expr) : Boo
     lowersCheck (L.sig R) 1000 (bindCtx (fun _ => none) r.1 (some (e', k))) r.2.2 c .prim
   | none => false
 
+/-- The type of a field of the declared type `U` of a datatype at the type arguments that `σ`
+binds to its type parameters: the type argument of a type parameter, or `U` itself where the
+datatype has no type arguments. -/
+def fieldTyAt (σ : List (Id × Ty)) : Ty → Option Ty
+  | .TypeParameter a => σ.lookup a
+  | U => if σ.isEmpty then some U else none
+
 /-- A conjunct `c` of the typing of the variable `x` of the input, a construction of a constructor
-of the fields `fs`, unfolded, at a field `sel` of type `T`: the call of the typing symbol of `T`,
-a closed type, at the kind `.any`, on the lowering of the selection of `sel` from `x`, or, where
-`T` is `{z: B | p}` with `p` a pure predicate on `z` (`pureExprCheck`), `p` at that selection,
-lowered. -/
-def fieldTypingOk (R : InputRead) (L : Link) (x : Id) (fs : List Param) (c : Expr) : Bool :=
+of the fields `fs` of a datatype at the type arguments of `σ`, unfolded, at a field `sel` of type
+`T` at these type arguments (`fieldTyAt`): the call of the typing symbol of `T`, a closed type, at
+the kind `.any`, on the lowering of the selection of `sel` from `x`, or, where `T` is
+`{z: B | p}` with `p` a pure predicate on `z` (`pureExprCheck`), `p` at that selection, lowered,
+or the predicate of one of the refinements of `T` (`refTypingOk`), or, where `T` is a datatype
+with an invariant, the call of the invariant at the selection, lowered. -/
+def fieldTypingOk (R : InputRead) (L : Link) (x : Id) (σ : List (Id × Ty)) (fs : List Param)
+    (c : Expr) : Bool :=
   fs.any fun
-    | .Param sel _ => match fieldTy fs sel with
+    | .Param sel _ => match (fieldTy fs sel).bind (fieldTyAt σ) with
       | some T =>
         let es := Expr.ADTSelector (.Variable x) sel
         (match c with
@@ -3964,29 +3974,39 @@ def fieldTypingOk (R : InputRead) (L : Link) (x : Id) (fs : List Param) (c : Exp
             (Inox.Lowered.atK (Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R)
               (substVar z es p)) .any).any (Inox.Lowered.exprEq 1000 · c)
         | _ => false) ||
-        refTypingOk R L es T c
+        refTypingOk R L es T c ||
+        (match T with
+        | .ADTType s' tps' => match lookup_sort R.sorts s' with
+          | .Ok (.Sort _ _ (some f) _) =>
+            (Inox.Lowered.atK (Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R)
+              (.FunctionInvocation f tps' [es])) .any).any (Inox.Lowered.exprEq 1000 · c)
+          | _ => false
+        | _ => false)
       | none => false
 
 /-- An assumption of the query that holds where its variables are the lowerings of those of a
 solution of the input: the call of a typing symbol on a variable that it types
 (`Link.typedVars`, `fnTypedAsm`), or the typing of a variable `x` of the input of a datatype
-without type arguments unfolded at a constructor `c'` of Logos, `(ite ((_ is c') x') (and cs)
-true)`, or `(ite ((_ is c') x') c true)` with a single conjunct (`conjsOf`), where each conjunct
-is one of the typing of the fields of each constructor of the input that `c'` lowers
-(`fieldTypingOk`). -/
+unfolded at a constructor `c'` of Logos, `(ite ((_ is c') x') (and cs) true)`, or
+`(ite ((_ is c') x') c true)` with a single conjunct (`conjsOf`), where each conjunct is one of
+the typing of the fields of each constructor of the input that `c'` lowers, at the type
+arguments of the type of `x` (`fieldTypingOk`). -/
 def typedAsm (R : InputRead) (L : Link) : Expr → Bool
   | .FunctionInvocation g [] [.Variable q] => (L.typedVars R).contains (q, g) || fnTypedAsm R L g q
   | .IfExpr (.IsConstructor y' c') b (.BooleanLiteral true) =>
     let cs := conjsOf b
     R.vars.any fun (x, _) =>
-      (match R.vars.lookup x with
-        | some T => (R.tyOf x T matches .ADTType _ [])
-        | none => false) &&
-      (match L.ctx R x with
-        | some (e, k) => Inox.Lowered.exprEq 1000 e y' && vkSame .any k
-        | none => false) &&
-      R.ctors.all fun
-        | .Constructor cI _ fs => (L.sig R).ctors cI != some c' || cs.all (fieldTypingOk R L x fs)
+      match R.vars.lookup x with
+      | some T => match R.tyOf x T with
+        | .ADTType s tps =>
+          (match L.ctx R x with
+            | some (e, k) => Inox.Lowered.exprEq 1000 e y' && vkSame .any k
+            | none => false) &&
+          R.ctors.all fun
+            | .Constructor cI _ fs => (L.sig R).ctors cI != some c' ||
+              cs.all (fieldTypingOk R L x (sortSub R.sorts s tps) fs)
+        | _ => false
+      | none => false
   | _ => false
 
 /-- The expression `q'` of the query is accepted by `ok` under assumptions that hold

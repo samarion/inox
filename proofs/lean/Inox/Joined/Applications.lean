@@ -3709,9 +3709,9 @@ theorem fnTypedAsm_spec {R : InputRead} {L : Link} {g q : Id} (h : fnTypedAsm R 
 /-- What `fieldTypingOk` says: the conjunct is, at a field `sel` of type `T`, the call of the
 typing symbol of `T` at the lowering of the selection, or the predicate of `T`, a refinement, at
 the selection, lowered. -/
-theorem fieldTypingOk_spec {R : InputRead} {L : Link} {x : Id} {fs : List Param} {c : Expr}
-    (h : fieldTypingOk R L x fs c = true) :
-    ∃ sel T, fieldTy fs sel = some T ∧
+theorem fieldTypingOk_spec {R : InputRead} {L : Link} {x : Id} {σ : List (Id × Ty)}
+    {fs : List Param} {c : Expr} (h : fieldTypingOk R L x σ fs c = true) :
+    ∃ sel T, (fieldTy fs sel).bind (fieldTyAt σ) = some T ∧
       ((∃ g e' k g0, c = .FunctionInvocation g [] [e'] ∧ closedIn 100 [] T = true ∧
           Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R) (.ADTSelector (.Variable x) sel) =
             some (e', k) ∧ vkSame .any k = true ∧ L.tys.find? (·.1 == g) = some (g0, .any, T)) ∨
@@ -3719,7 +3719,11 @@ theorem fieldTypingOk_spec {R : InputRead} {L : Link} {x : Id} {fs : List Param}
           Inox.Input.pureExprCheck z p = true ∧
           Inox.Lowered.atK (Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R)
             (substVar z (.ADTSelector (.Variable x) sel) p)) .any = some c) ∨
-       refTypingOk R L (.ADTSelector (.Variable x) sel) T c = true) := by
+       refTypingOk R L (.ADTSelector (.Variable x) sel) T c = true ∨
+       (∃ s' tps' s0 tp f eq, T = .ADTType s' tps' ∧
+          lookup_sort R.sorts s' = .Ok (.Sort s0 tp (some f) eq) ∧
+          Inox.Lowered.atK (Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R)
+            (.FunctionInvocation f tps' [.ADTSelector (.Variable x) sel])) .any = some c)) := by
   unfold fieldTypingOk at h
   obtain ⟨pr, -, hp⟩ := List.any_eq_true.mp h
   obtain ⟨sel, T0⟩ := pr
@@ -3728,7 +3732,7 @@ theorem fieldTypingOk_spec {R : InputRead} {L : Link} {x : Id} {fs : List Param}
   · next T hT =>
     refine ⟨sel, T, hT, ?_⟩
     simp only [Bool.or_eq_true] at hp
-    rcases hp with (hp | hp) | hp
+    rcases hp with ((hp | hp) | hp) | hp
     · left
       split at hp
       · next g e' =>
@@ -3763,8 +3767,87 @@ theorem fieldTypingOk_spec {R : InputRead} {L : Link} {x : Id} {fs : List Param}
           subst he'
           exact .inl ⟨z, B, p, rfl, hB, hpure, hc''⟩
       · cases hp
-    · exact .inr (.inr hp)
+    · exact .inr (.inr (.inl hp))
+    · right; right; right
+      split at hp
+      · next s' tps' =>
+        split at hp
+        · next s0 tp f eq hs =>
+          revert hp
+          cases hc'' : Inox.Lowered.atK (Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R)
+              (.FunctionInvocation f tps' [.ADTSelector (.Variable x) sel])) .any with
+          | none => simp
+          | some c'' =>
+            intro hl
+            simp only [Option.any_some] at hl
+            have he' := Inox.Lowered.exprEq_eq _ _ _ hl
+            subst he'
+            exact ⟨s', tps', s0, tp, f, eq, rfl, hs, hc''⟩
+        · cases hp
+      · cases hp
   · cases hp
+
+theorem bind_types_zip_nil : ∀ {tparams : List Id} {tps : List Ty} (tenv : List TypeBinding),
+    tparams.zip tps = [] → bind_types tparams tps tenv = []
+  | [], _, _, _ => by simp [bind_types]
+  | _ :: _, [], _, _ => by simp [bind_types]
+  | _ :: _, _ :: _, _, h => by simp at h
+
+/-- A field of the declared type `U`, typed where the type parameters of its datatype are bound
+to the type arguments `tps`, is of its type at these type arguments (`fieldTyAt`). -/
+theorem fieldTyAt_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+    {tparams : List Id} {tps : List Ty} {E : Env} {u : Value} {U T : Ty}
+    (hE : env_types E = bind_types tparams tps [])
+    (hT : fieldTyAt (tparams.zip tps) U = some T) (hu : O.has_type P E u U = true) :
+    ∃ E', env_types E' = [] ∧ O.has_type P E' u T = true := by
+  cases U with
+  | TypeParameter a =>
+    simp only [fieldTyAt] at hT
+    (rw [(hTW.so hO).has_type] at hu <;> try twf)
+    simp only [hE, lookup_type_bind [] tparams tps hT] at hu
+    exact ⟨_, rfl, hu⟩
+  | _ =>
+    simp only [fieldTyAt] at hT
+    split at hT
+    · next hz =>
+      cases hT
+      exact ⟨E, by rw [hE, bind_types_zip_nil _ (List.isEmpty_iff.mp hz)], hu⟩
+    · cases hT
+
+/-- The invariant of a datatype holds of a value of the datatype: its call at an expression of
+that value is `true`. -/
+theorem inv_call_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hBI : InvsBool O R.program) (hIH : InvsHeld O R.program) {bs : List Binding} {e : Expr}
+    {s f s0 : Id} {tps : List Ty} {tparams : List Id} {eq : Option Id} {v : Value}
+    (he : ∀ m, feval noGraph O R.program m (.Env [] bs) e = .Ok v)
+    {w : List Binding} (hv : O.has_type R.program (.Env [] w) v (.ADTType s tps) = true)
+    (hs : lookup_sort R.sorts s = .Ok (.Sort s0 tparams (some f) eq)) :
+    ∃ N : Int, ∀ m, N ≤ m →
+      feval noGraph O R.program m (.Env [] bs) (.FunctionInvocation f tps [e]) =
+        .Ok (.BoolV true) := by
+  simp only [InputRead.program] at hv he ⊢
+  have hv0 := hv
+  (rw [(hTW.so hO).has_type] at hv <;> try twf)
+  cases v with
+  | ADTV c tps0 vs =>
+    simp only at hv
+    split at hv
+    · next c' s2 fs2 hc' =>
+      rw [hs] at hv
+      have hwi := hTW.wf_adt_inv hO hv0 hc' hs
+      simp (disch := exact hwi) only [Bool.and_eq_true, (hTW.so hO).invariant_holds,
+        decide_eq_true_eq] at hv
+      obtain ⟨_, _, N, r, hN, hr⟩ := hv
+      obtain rfl := holds_bool (hBI _ _ _ _ _ hs _ _ _ _ _ hN) hr
+      simp only [env_types] at hN
+      refine ⟨N, fun m hm => ?_⟩
+      have hcall := (Inox.FMono.fcall_mono_all hO (G := noGraph) (O := O)
+        (P := .Program R.funs R.ctors R.sorts R.interps
+          (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions) hm f tps
+        [] [.ADTV c tps0 vs]).ok (hIH _ _ _ _ _ hs _ _ _ _ _ hN)
+      simp [fevalA, feval_listA, he m, hcall, env_types, env_vars]
+    · simp at hv
+  | _ => simp at hv
 
 /-- The conjuncts of an expression that isn't a conjunction are itself. -/
 theorem conjsOf_not_and {b : Expr} (h : ¬ ∃ cs, b = .And cs) : conjsOf b = [b] := by
@@ -3784,11 +3867,11 @@ theorem fevalA_of_boolA {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : In
 theorem typedAsm_spec {R : InputRead} {L : Link} {a : Expr} (h : typedAsm R L a = true) :
     (∃ g q, a = .FunctionInvocation g [] [.Variable q] ∧
       ((q, g) ∈ L.typedVars R ∨ fnTypedAsm R L g q = true)) ∨
-    (∃ y' c' b x T s k, a = .IfExpr (.IsConstructor y' c') b (.BooleanLiteral true) ∧
-      R.vars.lookup x = some T ∧ R.tyOf x T = .ADTType s [] ∧ L.ctx R x = some (y', k) ∧
+    (∃ y' c' b x T s tps k, a = .IfExpr (.IsConstructor y' c') b (.BooleanLiteral true) ∧
+      R.vars.lookup x = some T ∧ R.tyOf x T = .ADTType s tps ∧ L.ctx R x = some (y', k) ∧
       vkSame .any k = true ∧
       ∀ cI s' fs, Constructor.Constructor cI s' fs ∈ R.ctors → (L.sig R).ctors cI = some c' →
-        ∀ c ∈ conjsOf b, fieldTypingOk R L x fs c = true) := by
+        ∀ c ∈ conjsOf b, fieldTypingOk R L x (sortSub R.sorts s tps) fs c = true) := by
   unfold typedAsm at h
   split at h
   · next g q =>
@@ -3796,28 +3879,27 @@ theorem typedAsm_spec {R : InputRead} {L : Link} {a : Expr} (h : typedAsm R L a 
     exact .inl ⟨g, q, rfl, h⟩
   · next y' c' cs =>
     obtain ⟨⟨x, T0⟩, -, hx⟩ := List.any_eq_true.mp h
-    simp only [Bool.and_eq_true] at hx
-    obtain ⟨⟨hT, hctx⟩, hall⟩ := hx
-    split at hT
+    simp only at hx
+    split at hx
     · next T hTl =>
-      split at hctx
-      · next e k hek =>
-        simp only [Bool.and_eq_true] at hctx
-        obtain ⟨he, hk⟩ := hctx
-        have he' := Inox.Lowered.exprEq_eq _ _ _ he
-        subst he'
-        obtain ⟨s, hs⟩ : ∃ s, R.tyOf x T = .ADTType s [] := by
-          revert hT
-          cases R.tyOf x T with
-          | ADTType s tps => cases tps <;> simp
-          | _ => simp
-        refine .inr ⟨_, c', cs, x, T, s, k, rfl, hTl, hs, hek, hk, ?_⟩
-        intro cI s' fs hm hc c hcm
-        have := List.all_eq_true.mp hall _ hm
-        simp only [hc, bne_self_eq_false, Bool.false_or, List.all_eq_true] at this
-        exact this c hcm
-      · simp at hctx
-    · simp at hT
+      split at hx
+      · next s tps hs =>
+        simp only [Bool.and_eq_true] at hx
+        obtain ⟨hctx, hall⟩ := hx
+        split at hctx
+        · next e k hek =>
+          simp only [Bool.and_eq_true] at hctx
+          obtain ⟨he, hk⟩ := hctx
+          have he' := Inox.Lowered.exprEq_eq _ _ _ he
+          subst he'
+          refine .inr ⟨_, c', cs, x, T, s, tps, k, rfl, hTl, hs, hek, hk, ?_⟩
+          intro cI s' fs hm hc c hcm
+          have := List.all_eq_true.mp hall _ hm
+          simp only [hc, bne_self_eq_false, Bool.false_or, List.all_eq_true] at this
+          exact this c hcm
+        · simp at hctx
+      · simp at hx
+    · simp at hx
   · cases h
 
 /-- The call of a typing symbol of the graph at an expression whose value is the lowering of a
@@ -10870,7 +10952,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           (by rw [lookup_map_snd, hxT]; rfl)
         exact ⟨w, hw1, hw2.imp (fun h => ⟨h.2.1, h.2.2⟩) id⟩
       rcases typedAsm_spec ha with ⟨g, q, rfl, hqg⟩ |
-        ⟨y', c', b, x, T, s, k, rfl, hxT, hs, hctx, hk, hcs⟩
+        ⟨y', c', b, x, T, s, tps, k, rfl, hxT, hs, hctx, hk, hcs⟩
       · -- the typing symbol of a variable, called at its lowering
         obtain ⟨x, T, k, k', g0, hxT, hctx, hf, hfn, hvk'⟩ : ∃ x T k k' g0,
             R.vars.lookup x = some T ∧ L.ctx R x = some (.Variable q, k) ∧
@@ -10899,11 +10981,11 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       · -- the unfolded typing of a variable of a datatype
         obtain ⟨v0, hv0, hty⟩ := hTy x T hxT
         rw [hs] at hty
-        have hty1 : O.has_type R.program (Env.Env [] []) v0 (.ADTType s []) = true := by
+        have hty1 : O.has_type R.program (Env.Env [] []) v0 (.ADTType s tps) = true := by
           rcases hty with ⟨h, -⟩ | ⟨-, h⟩
           · exact h
           · simp [isFnTy] at h
-        obtain ⟨cI0, vtps, vs0, fs0, tparams, rfl, hc0, -, hp0⟩ :=
+        obtain ⟨cI0, vtps, vs0, fs0, tparams, rfl, hc0, hσ, hp0⟩ :=
           Inox.Joined.has_type_adt hO hTW hty1
         obtain ⟨v1, hv1, -, v', hvk, hfe⟩ := hEnv x _ _ hctx
         simp only [env_vars] at hv1
@@ -10915,15 +10997,21 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         | prim hp => simp [IsPrim] at hp
         | @adt _ c'' _ tps' _ vs' hK _ =>
         -- the selections of the fields of the value of `x`, in the input
-        have hsel : ∀ (sel : Id) (T' : Ty), fieldTy fs0 sel = some T' → ∃ u E',
+        have hsel : ∀ (sel : Id) (T' : Ty),
+            (fieldTy fs0 sel).bind (fieldTyAt (sortSub R.sorts s tps)) = some T' → ∃ u E',
             (∀ (A : Asm) (n : Int), fevalA A noGraph O R.program n (Env.Env [] bs)
               (.ADTSelector (.Variable x) sel) = .Ok u) ∧
             env_types E' = [] ∧ O.has_type R.program E' u T' = true := by
           intro sel T' hT'
-          obtain ⟨u, E', hu, hE', ht⟩ := select_field_ty hO hTW hp0 hT'
-          refine ⟨u, E', fun A n => ?_, ?_, ht⟩
-          · simp only [InputRead.program, fevalA, env_vars, hv0, hc0, hu]
-          · rw [hE']; exact Inox.Local.bind_types_nil _ _
+          cases hU : fieldTy fs0 sel with
+          | none => simp [hU] at hT'
+          | some U =>
+          simp only [hU, Option.bind_some] at hT'
+          obtain ⟨u, E'', hu, hE'', ht⟩ := select_field_ty hO hTW hp0 hU
+          rw [show sortSub R.sorts s tps = tparams.zip tps from hσ] at hT'
+          obtain ⟨E', hE', ht'⟩ := fieldTyAt_typed hO hTW (by rw [hE'']; rfl) hT' ht
+          refine ⟨u, E', fun A n => ?_, hE', ht'⟩
+          simp only [InputRead.program, fevalA, env_vars, hv0, hc0, hu]
         by_cases hcc : c' = c''
         · subst hcc
           have hm0 := (lookup_ctor_mem hc0).1
@@ -10935,7 +11023,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             obtain ⟨sel, T', hT', hcase⟩ := fieldTypingOk_spec (hcs cI0 s fs0 hm0 hK c hc)
             obtain ⟨u, E', hu, hE', htu⟩ := hsel sel T' hT'
             rcases hcase with ⟨g, e', k2, g0, rfl, hcl, hl, hk2, hf⟩ |
-              ⟨z, B, p, rfl, hB, hpure, hc'⟩ | hrt
+              ⟨z, B, p, rfl, hB, hpure, hc'⟩ | hrt | ⟨s', tps', s0', tp', f, eqf, rfl, hsl, hc'⟩
             · -- the typing symbol of the field, called at its selection
               obtain ⟨ts, bsE⟩ := E'
               simp only [env_types] at hE'
@@ -11004,6 +11092,17 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
                 rw [vr_bool rw'] at hm
                 exact ⟨max f0 B'', fun m hm' => by simp [feval_boolA, hm m hm']⟩
               · cases hrt
+            · -- the invariant of the datatype of the field, called at its selection
+              obtain ⟨ts, bsE⟩ := E'
+              simp only [env_types] at hE'
+              subst hE'
+              obtain ⟨N0, hN0⟩ := inv_call_holds hO hTW hBI hIH (bs := bs) (fun m => hu _ m) htu hsl
+              obtain ⟨-, b', hvkb, B', -, hev⟩ := lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT hLam
+                hLamC hInl hRef hMerge hBase hNT (fun _ _ => rfl) rfl N0.toNat
+                (Inox.Lowered.atK_lowers (fun _ _ hr => Inox.Lowered.lower_lowers 1000 hr) hc')
+                _ _ _ hEnv (.inl rfl) N0 (Int.self_le_toNat N0) _ (hN0 N0 (le_refl _))
+              rw [show b' = .BoolV true from vr_bool hvkb] at hev
+              exact ⟨max N0 B', fun m hm => by simp [feval_boolA, hev m hm]⟩
           obtain ⟨N, hN⟩ := fuel_all (Q := fun m c => feval_boolA
             (asmC (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0))
             (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) m
