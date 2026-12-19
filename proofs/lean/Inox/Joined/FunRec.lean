@@ -121,4 +121,21 @@ theorem res_erase {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
     rwa [erase_erase] at hr
   | _ => simp at h
 
+
+/-- The results of a function value of the shape of the erasure of a type of function values, on
+arguments of the types of its parameters, are of the shape of the erasure of its result type. -/
+theorem res_shape {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    {Ts : List Ty} {U : Ty} {v : Value} (hTs : ∀ T ∈ Ts, argShapeOk R.ctors R.sorts T = true)
+    {E : List Binding} (h : O.has_shape R.program (.Env [] E) v (erase (.FunctionType Ts U)) = true)
+    {xs : List Value} (hxs : List.Forall₂ (ArgOf O R) xs Ts) :
+    ResAll O R.program v xs fun r => O.has_shape R.program (.Env [] E) r (erase U) = true := by
+  (rw [erase, (hTW.so hO).has_shape] at h <;> try twf)
+  cases v with
+  | ClosureV ps b e =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨-, hf⟩ := h
+    intro qa hqa n r ha
+    exact fhs_with hO hTW hf hqa ha (have_shapes_argOf hO hTW hxs hTs)
+  | _ => simp at h
+
 end Inox.Joined

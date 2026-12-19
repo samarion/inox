@@ -5153,14 +5153,21 @@ theorem appCheckL_code {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
   unfold appCheckL at h
   simpa [hn] using h
 
-/-- The curried function values of `rappCheck` are those of inputs whose functions are partial:
-under total functions, the results of their applications are not known to be of the erasure of
-their type. -/
+/-- Under total functions, the curried function values of `rappCheck` are of integers and
+Booleans, and so are the function values that they give. -/
 theorem rappCheck_total {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
-    (h : rappCheck R r L x g = true) : R.total = false := by
+    (h : rappCheck R r L x g = true) (ht : R.total = true) : ∃ Ts0 Ts U,
+      L.xTy R x = some (.FunctionType Ts0 (.FunctionType Ts U)) ∧
+      (∀ T ∈ Ts0, intOrBool T = true) ∧ (∀ T ∈ Ts, intOrBool T = true) ∧
+      intOrBool (baseTy U) = true := by
   unfold rappCheck at h
   split at h
-  · revert h; cases R.total <;> simp
+  · next Ts0 Ts U T' hx hg =>
+    simp only [Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq,
+      List.any_eq_true, beq_iff_eq, Bool.or_eq_true, ht, Bool.not_true, Bool.false_eq_true,
+      false_or] at h
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hA, hB⟩, hC⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -, -⟩ := h
+    exact ⟨Ts0, Ts, U, hx, hA, hB, hC⟩
   · cases h
 
 /-- What `rappCheck` checks. -/
@@ -6702,15 +6709,40 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
       have hxs1 := args_of_has_wrap hS hTs hxs
       have hxa := args_of_ofTy (O := O) hxs1 fun T h => argL_isFnTy (hTs T h)
       have hr1 := ((hw.2.2 xs hxa).answer hTW fuel v hv).1
-      have hrE : ∀ E, O.has_type R.program (.Env [] E) v (erase (.FunctionType Ts1 U1)) = true :=
-        fun E => (res_erase hO hTW hc0 ((hwE E).1
-          (.inl (rappCheck_total (hψr _ (Inox.Lowered.mem_of_lookup hl))))) hxa).answer hTW fuel v hv
+      have hcd0 : CodeTy O R L g0 v := by
+        cases htot : R.total
+        · have hrE : ∀ E, O.has_type R.program (.Env [] E) v (erase (.FunctionType Ts1 U1)) = true :=
+            fun E => (res_erase hO hTW hc0 ((hwE E).1 (.inl htot)) hxa).answer hTW fuel v hv
+          exact ⟨_, hgT0, funPlain_of_erase hO hTW hc2 (hrE []),
+            codeTyE_of hO hTW (funPlain_of_erase hO hTW hc2 (hrE [])) hrE,
+            fun ht => (termG_ψr (Inox.Lowered.mem_of_lookup hl) ht).elim⟩
+        · obtain ⟨Ts0', Ts1', U1', hxT'', hTs0I, hTs1I, hU1I⟩ :=
+            rappCheck_total (hψr _ (Inox.Lowered.mem_of_lookup hl)) htot
+          rw [hx] at hxT''
+          simp only [Option.some.injEq, Ty.FunctionType.injEq] at hxT''
+          obtain ⟨e1, e2, e3⟩ := hxT''
+          subst e1 e2 e3
+          obtain ⟨hadm, hclo, hres⟩ := ((hw.2.2 xs hxa).answer hTW fuel v hv).2 hTs0I hTs1I hU1I
+          have hfp : FunPlain O R (.FunctionType Ts1 U1) v :=
+            ⟨hadm, hclo, fun xs' hxs' qa hqa n r' ha =>
+              ⟨hres xs' (args_ofTy hxs') qa hqa n r' ha, fun _ => by
+                revert hU1I; cases U1 <;> simp [FunInner, baseTy, intOrBool]⟩⟩
+          have hsh : ∀ E, O.has_shape R.program (.Env [] E) v (erase (.FunctionType Ts1 U1)) = true :=
+            fun E => (res_shape hO hTW (fun T hT => by
+              have := hc0 T hT
+              simp only [argFnOk, argShapeOk, Bool.or_eq_true, Bool.and_eq_true] at this ⊢
+              rcases this with h1 | ⟨h1, -⟩
+              · exact .inl (.inl h1)
+              · exact .inl (.inr h1)) ((hwE E).2) hxa).answer hTW fuel v hv
+          exact ⟨_, hgT0, hfp, fun E => ⟨fun c => by
+              rcases c with c | c
+              · exact absurd c (by simp [htot])
+              · exact (termG_ψr (Inox.Lowered.mem_of_lookup hl) c).elim, hsh E⟩,
+            fun ht => (termG_ψr (Inox.Lowered.mem_of_lookup hl) ht).elim⟩
       have hr1' : OfTy R.ctors R.sorts (.FunctionType Ts1 U1) v := hr1
       cases hr1' with
       | @fn _ _ ps b e =>
-      have hcd : CodeTy O R L g0 (.ClosureV ps b e) :=
-        ⟨_, hgT0, funPlain_of_erase hO hTW hc2 (hrE []), codeTyE_of hO hTW (funPlain_of_erase hO hTW hc2 (hrE [])) hrE,
-          fun ht => (termG_ψr (Inox.Lowered.mem_of_lookup hl) ht).elim⟩
+      have hcd : CodeTy O R L g0 (.ClosureV ps b e) := hcd0
       have hvr0 : VR (L.sig R).ctors (codesT cd) (.ClosureV ps b e)
           (.IntV (cd (.FunctionType Ts1 U1) (.ClosureV ps b e))) :=
         .code (codesT_eq _ (.FunctionType Ts1 U1) _) ⟨_, rfl⟩
