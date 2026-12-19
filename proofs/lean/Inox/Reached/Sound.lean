@@ -3042,6 +3042,30 @@ theorem refinedA_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty 
       · cases harg
   · simp at h
 
+theorem trT_tyOfD_prim {T : SmtType} {A : Ty} (hA : tyOfD D T = some A) (hp : intBoolTy A = true) :
+    trT D A = T := by
+  unfold tyOfD at hA
+  split at hA
+  · cases hA; rfl
+  · cases hA; rfl
+  · obtain ⟨d, _, h⟩ := Option.bind_eq_some_iff.mp hA
+    split at h
+    · cases h
+    · cases h; simp [intBoolTy] at hp
+  · cases hA
+
+/-- A term of the sort of an integer or a Boolean type evaluates to a value of that type, which
+every program types so. -/
+theorem prim_value (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {A : Ty}
+    (hA : intBoolTy A = true) {t : SmtTerm} (ht : __smtx_typeof t = trT D A) {P : Program} :
+    ∃ v, __smtx_model_eval M t = trV D v ∧ ∀ E, O.Det (.has_type P E v A) true := by
+  cases A <;> simp only [intBoolTy] at hA <;> try cases hA
+  · obtain ⟨h1, -⟩ := hty.1 M t hw (by rw [ht]; simp [trT])
+    obtain ⟨k, hk⟩ := Inox.Bridge.int_of_typeof (h1.trans ht)
+    exact ⟨.IntV k, hk, fun _ => Oracle.Det.leaf fun _ _ => rfl⟩
+  · obtain ⟨b, hb⟩ := eval_bool hty hw (t := t) (by rw [ht]; rfl)
+    exact ⟨.BoolV b, hb, fun _ => Oracle.Det.leaf fun _ _ => rfl⟩
+
 set_option linter.internalConstructors false in
 /-- The instance at a ground term of a quantifier of one variable whose Inox quantifier is true. -/
 theorem groundInst_at (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) {R : List Refinement}
@@ -3059,7 +3083,8 @@ theorem groundInst_at (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty :
     {u : Term} (hu : Inox.Instantiate.instTerm (.Apply (.Apply (.UOp .forall)
       (.Apply (.Apply .__eo_List_cons (.Var (.String s) T')) .__eo_List_nil)) F) ψ = some u)
     {A : Ty} (hA : tyOfD D (__eo_to_smt_type T') = some A) {v : Value}
-    (hv : groundV D R 64 (__eo_to_smt u) A = some v) :
+    (hvM : __smtx_model_eval M (__eo_to_smt u) = trV D v)
+    (hdet : ∀ E, O.Det (.has_type (programWithR D R eqs extra fe) E v A) true) :
     __smtx_model_eval M (__eo_to_smt ψ) = SmtValue.Boolean true := by
   have hPD : ProgData D P := hpw ▸ progData_programWithR D R eqs extra fe
   simp only [tr, paramPairs, ptys, exs, List.map, List.cons_append, List.nil_append,
@@ -3070,9 +3095,7 @@ theorem groundInst_at (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty :
   obtain ⟨u', hu', _, himp⟩ := Inox.Instantiate.instanceOf_eval hw hi
   rw [hu] at hu'
   cases hu'
-  obtain ⟨hvM, _⟩ := groundV_spec hS.data M 64 _ _ _ hv
-  have hht := groundV_has_type (R := R) (fe := fe) hO hS.data eqs extra 64 _ _ _
-    (capture env (.Forall [.Param x T] (.BooleanLiteral true))) hv
+  have hht := hO.det (hdet (capture env (.Forall [.Param x T] (.BooleanLiteral true))))
   rw [← hpw] at hht
   have hat := forall_at hO hTW hS hPD hB hb (fun m => ev hO hty hS hPD (hct m) hb) hE hp hht hw hc hV
   apply himp
@@ -3095,7 +3118,16 @@ theorem groundInst_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
     obtain ⟨hi, hg⟩ := h
     split at hg
     · next u A hu hA =>
-      obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp hg
+      obtain ⟨v, hvM, hdet⟩ : ∃ v, __smtx_model_eval M (__eo_to_smt u) = trV D v ∧
+          ∀ E, O.Det (.has_type (programWithR D R eqs extra fe) E v A) true := by
+        rcases Bool.or_eq_true_iff.mp hg with hg | hg
+        · obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp hg
+          exact ⟨v, (groundV_spec hS.data M 64 _ _ _ hv).1,
+            fun E => groundV_det hO hS.data eqs extra 64 _ _ _ E hv⟩
+        · exact prim_value hty hw hg (by
+            obtain ⟨u', hu', hut, -⟩ := Inox.Instantiate.instanceOf_eval hw hi
+            rw [hu] at hu'; cases hu'
+            rw [hut]; exact (trT_tyOfD_prim hA hg).symm)
       rcases hQ with hQ | ⟨p, hp, htr, hpv, _⟩
       · exact Inox.Instantiate.instanceOf_sound hw hi hQ
       cases hp with
@@ -3104,13 +3136,13 @@ theorem groundInst_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
         rw [htr] at this
         exact Inox.Instantiate.instanceOf_sound hw hi this
       | forall_ hB hb =>
-        exact groundInst_at hO hTW hty hS hpw hct hE hw hc hV hB hb hpv htr hi hu hA hv
+        exact groundInst_at hO hTW hty hS hpw hct hE hw hc hV hB hb hpv htr hi hu hA hvM hdet
       | foralls hne hB hn hb =>
         rename_i ps b
         match ps, hne, hB, hb, hpv, htr with
         | [(x, T)], _, hB, hb, hpv, htr =>
           exact groundInst_at hO hTW hty hS hpw hct hE hw hc hV (hB _ (.head _)) hb hpv htr hi hu
-            hA hv
+            hA hvM hdet
         | _ :: _ :: _, _, _, _, _, htr =>
           simp [tr, paramPairs, ptys, exs, __eo_to_smt, __eo_to_smt_exists] at htr
     · cases hg
