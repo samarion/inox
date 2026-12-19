@@ -3332,6 +3332,17 @@ def negWits (R : InputRead) (ω : List (Id × Id)) : List (Id × Id) :=
       | _ => []
     | _ => []
 
+/-- The types that `T` is made of, `T` first. -/
+partial def subTys (T : Ty) : List Ty :=
+  T :: match T with
+  | .RefinementType _ B _ => subTys B
+  | .FunctionType Ts U => (Ts ++ [U]).flatMap subTys
+  | .TupleType Ts | .ADTType _ Ts => Ts.flatMap subTys
+  | .PiType ps U | .SigmaType ps U => (ps.flatMap fun | .Param _ A => subTys A) ++ subTys U
+  | .SetType A | .BagType A => subTys A
+  | .MapType A B => subTys A ++ subTys B
+  | _ => []
+
 /-- The link that the checks are of: that of the certificate's lowering witness where it has
 one, and the one that `pairs` finds otherwise, with the witnesses of the parameters of quantifiers
 that the certificate gives (`readWitnesses`) in place of those that `pairs` finds. Any link will do for the theorem
@@ -3474,11 +3485,13 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
     let txt ← Inox.typingSymbolType n
     let .ok s := Logos.Sexp.Parser.sexp.run txt | none
     let T ← R.sortTy s
-    -- the type of a variable of the input that is the same up to the names of its refinements
-    -- and parameters (`alphaTy`), which the name of the symbol doesn't keep
-    let T := ((R.vars.filterMap fun (x, U) =>
-      let U := R.tyOf x U
-      if (alphaTy 100 0 U).any (tyEq 100 · T) then some U else none).head?).getD T
+    -- the type of a variable or a field of the input, or one they are made of, that is the
+    -- same up to the names of its refinements and parameters (`alphaTy`), which the name of the
+    -- symbol doesn't keep
+    let cands := (R.vars.map (fun (x, U) => R.tyOf x U) ++
+      R.ctors.flatMap (fun (c : Constructor) => match c with
+        | .Constructor _ _ fs => fs.map fun (p : Param) => match p with | .Param _ U => U)).flatMap subTys
+    let T := (cands.find? fun U => (alphaTy 100 0 U).any (tyEq 100 · T)).getD T
     pure (g, kindOfTy T, T)
   { L with tys := tys.filter (tysCheck R r L) }
 
@@ -3913,6 +3926,18 @@ def fnTypedAsm (R : InputRead) (L : Link) (g q : Id) : Bool :=
         | _ => false)
     | none => false
 
+/-- The conjunct `c` is the predicate of one of the refinements of the type `T` (`refsOf`), with
+its variable bound to the lowering of `es`, lowered (`lowersCheck`): where `es` has a value of
+`T`, the predicates of all its refinements hold of it, those of the functions that the
+evaluators agree on (`heldE`). -/
+def refTypingOk (R : InputRead) (L : Link) (es : Expr) (T : Ty) (c : Expr) : Bool :=
+  let rs := refsOf 100 T
+  rs.all (fun r => heldE (L.sig R).held r.2.2) &&
+  match Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R) es with
+  | some (e', k) => rs.any fun r =>
+    lowersCheck (L.sig R) 1000 (bindCtx (fun _ => none) r.1 (some (e', k))) r.2.2 c .prim
+  | none => false
+
 /-- A conjunct `c` of the typing of the variable `x` of the input, a construction of a constructor
 of the fields `fs`, unfolded, at a field `sel` of type `T`: the call of the typing symbol of `T`,
 a closed type, at the kind `.any`, on the lowering of the selection of `sel` from `x`, or, where
@@ -3933,23 +3958,26 @@ def fieldTypingOk (R : InputRead) (L : Link) (x : Id) (fs : List Param) (c : Exp
               | some (_, .any, T') => Inox.Lowered.tyEq 100 T' T
               | _ => false)
           | _ => false) ||
-        match T with
+        (match T with
         | .RefinementType z B p =>
           intOrBool B && Inox.Input.pureExprCheck z p &&
             (Inox.Lowered.atK (Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R)
               (substVar z es p)) .any).any (Inox.Lowered.exprEq 1000 · c)
-        | _ => false
+        | _ => false) ||
+        refTypingOk R L es T c
       | none => false
 
 /-- An assumption of the query that holds where its variables are the lowerings of those of a
 solution of the input: the call of a typing symbol on a variable that it types
 (`Link.typedVars`, `fnTypedAsm`), or the typing of a variable `x` of the input of a datatype
 without type arguments unfolded at a constructor `c'` of Logos, `(ite ((_ is c') x') (and cs)
-true)`, where each conjunct is one of the typing of the fields of each constructor of the input
-that `c'` lowers (`fieldTypingOk`). -/
+true)`, or `(ite ((_ is c') x') c true)` with a single conjunct (`conjsOf`), where each conjunct
+is one of the typing of the fields of each constructor of the input that `c'` lowers
+(`fieldTypingOk`). -/
 def typedAsm (R : InputRead) (L : Link) : Expr → Bool
   | .FunctionInvocation g [] [.Variable q] => (L.typedVars R).contains (q, g) || fnTypedAsm R L g q
-  | .IfExpr (.IsConstructor y' c') (.And cs) (.BooleanLiteral true) =>
+  | .IfExpr (.IsConstructor y' c') b (.BooleanLiteral true) =>
+    let cs := conjsOf b
     R.vars.any fun (x, _) =>
       (match R.vars.lookup x with
         | some T => (R.tyOf x T matches .ADTType _ [])

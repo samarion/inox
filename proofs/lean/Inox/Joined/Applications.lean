@@ -3718,7 +3718,8 @@ theorem fieldTypingOk_spec {R : InputRead} {L : Link} {x : Id} {fs : List Param}
        (∃ z B p, T = .RefinementType z B p ∧ intOrBool B = true ∧
           Inox.Input.pureExprCheck z p = true ∧
           Inox.Lowered.atK (Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R)
-            (substVar z (.ADTSelector (.Variable x) sel) p)) .any = some c)) := by
+            (substVar z (.ADTSelector (.Variable x) sel) p)) .any = some c) ∨
+       refTypingOk R L (.ADTSelector (.Variable x) sel) T c = true) := by
   unfold fieldTypingOk at h
   obtain ⟨pr, -, hp⟩ := List.any_eq_true.mp h
   obtain ⟨sel, T0⟩ := pr
@@ -3727,7 +3728,7 @@ theorem fieldTypingOk_spec {R : InputRead} {L : Link} {x : Id} {fs : List Param}
   · next T hT =>
     refine ⟨sel, T, hT, ?_⟩
     simp only [Bool.or_eq_true] at hp
-    rcases hp with hp | hp
+    rcases hp with (hp | hp) | hp
     · left
       split at hp
       · next g e' =>
@@ -3760,19 +3761,34 @@ theorem fieldTypingOk_spec {R : InputRead} {L : Link} {x : Id} {fs : List Param}
           simp only [Option.any_some] at hl
           have he' := Inox.Lowered.exprEq_eq _ _ _ hl
           subst he'
-          exact ⟨z, B, p, rfl, hB, hpure, hc''⟩
+          exact .inl ⟨z, B, p, rfl, hB, hpure, hc''⟩
       · cases hp
+    · exact .inr (.inr hp)
   · cases hp
+
+/-- The conjuncts of an expression that isn't a conjunction are itself. -/
+theorem conjsOf_not_and {b : Expr} (h : ¬ ∃ cs, b = .And cs) : conjsOf b = [b] := by
+  cases b <;> simp_all [conjsOf]
+
+/-- An expression whose Boolean evaluation is `true` evaluates to `true`. -/
+theorem fevalA_of_boolA {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
+    {e : Expr} (h : feval_boolA A G O P m env e = .Ok true) : fevalA A G O P m env e = .Ok (.BoolV true) := by
+  unfold feval_boolA at h
+  split at h
+  · next v hv =>
+    rw [hv]
+    cases v <;> simp_all
+  all_goals simp_all
 
 /-- What `typedAsm` says. -/
 theorem typedAsm_spec {R : InputRead} {L : Link} {a : Expr} (h : typedAsm R L a = true) :
     (∃ g q, a = .FunctionInvocation g [] [.Variable q] ∧
       ((q, g) ∈ L.typedVars R ∨ fnTypedAsm R L g q = true)) ∨
-    (∃ y' c' cs x T s k, a = .IfExpr (.IsConstructor y' c') (.And cs) (.BooleanLiteral true) ∧
+    (∃ y' c' b x T s k, a = .IfExpr (.IsConstructor y' c') b (.BooleanLiteral true) ∧
       R.vars.lookup x = some T ∧ R.tyOf x T = .ADTType s [] ∧ L.ctx R x = some (y', k) ∧
       vkSame .any k = true ∧
       ∀ cI s' fs, Constructor.Constructor cI s' fs ∈ R.ctors → (L.sig R).ctors cI = some c' →
-        ∀ c ∈ cs, fieldTypingOk R L x fs c = true) := by
+        ∀ c ∈ conjsOf b, fieldTypingOk R L x fs c = true) := by
   unfold typedAsm at h
   split at h
   · next g q =>
@@ -10854,7 +10870,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           (by rw [lookup_map_snd, hxT]; rfl)
         exact ⟨w, hw1, hw2.imp (fun h => ⟨h.2.1, h.2.2⟩) id⟩
       rcases typedAsm_spec ha with ⟨g, q, rfl, hqg⟩ |
-        ⟨y', c', cs, x, T, s, k, rfl, hxT, hs, hctx, hk, hcs⟩
+        ⟨y', c', b, x, T, s, k, rfl, hxT, hs, hctx, hk, hcs⟩
       · -- the typing symbol of a variable, called at its lowering
         obtain ⟨x, T, k, k', g0, hxT, hctx, hf, hfn, hvk'⟩ : ∃ x T k k' g0,
             R.vars.lookup x = some T ∧ L.ctx R x = some (.Variable q, k) ∧
@@ -10911,7 +10927,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         by_cases hcc : c' = c''
         · subst hcc
           have hm0 := (lookup_ctor_mem hc0).1
-          have hconj : ∀ c ∈ cs, ∃ N : Int, ∀ m, N ≤ m →
+          have hconj : ∀ c ∈ conjsOf b, ∃ N : Int, ∀ m, N ≤ m →
               feval_boolA (asmC (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0))
                 (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) m
                 (Env.Env [] bs') c = .Ok true := by
@@ -10919,7 +10935,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             obtain ⟨sel, T', hT', hcase⟩ := fieldTypingOk_spec (hcs cI0 s fs0 hm0 hK c hc)
             obtain ⟨u, E', hu, hE', htu⟩ := hsel sel T' hT'
             rcases hcase with ⟨g, e', k2, g0, rfl, hcl, hl, hk2, hf⟩ |
-              ⟨z, B, p, rfl, hB, hpure, hc'⟩
+              ⟨z, B, p, rfl, hB, hpure, hc'⟩ | hrt
             · -- the typing symbol of the field, called at its selection
               obtain ⟨ts, bsE⟩ := E'
               simp only [env_types] at hE'
@@ -10958,14 +10974,52 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
                 _ _ _ hEnv (.inl rfl) f0 (Int.self_le_toNat f0) _ hin
               rw [show b' = .BoolV true from vr_bool hvkb] at hev
               exact ⟨max f0 B', fun m hm => by simp [feval_boolA, hev m hm]⟩
+            · -- the predicate of one of the refinements of the field, with its variable bound to
+              -- the lowering of the selection
+              obtain ⟨ts, bsE⟩ := E'
+              simp only [env_types] at hE'
+              subst hE'
+              unfold refTypingOk at hrt
+              simp only [Bool.and_eq_true] at hrt
+              obtain ⟨hheld, hrt⟩ := hrt
+              split at hrt
+              · next e'' k2 hl =>
+                obtain ⟨r0, hr0, hlc⟩ := List.any_eq_true.mp hrt
+                obtain ⟨hhas, u', hvku, B', -, hev⟩ := lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT
+                  hLam hLamC hInl hRef hMerge hBase hNT (fun _ _ => rfl) rfl 0
+                  (Inox.Lowered.lower_lowers 1000 hl) _ _ _ hEnv (.inl rfl) 0 (le_refl _) _ (hu _ 0)
+                obtain ⟨-, f0, w, hf0, hw⟩ := refs_spec hO hTW hRH 100 T' htu
+                  (fun r hr => List.all_eq_true.mp hheld r hr) r0 hr0
+                have hE0 := envOk_letIn (B := max 0 B') (Γ := fun _ => none) (env := Env.Env [] bsE)
+                  (x := r0.1) (fun _ _ _ h => by cases h) hhas hvku (fun f hf => hev f hf)
+                simp only [env_bind] at hE0
+                obtain ⟨hh, w', rw', B'', -, hm⟩ := lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT
+                  hLam hLamC hInl hRef hMerge hBase hNT (fun _ _ => rfl) rfl f0.toNat
+                  ((lowers_sound _ 1000).1 _ _ _ _ hlc) _ _ _ hE0 (.inl rfl) f0
+                  (Int.self_le_toNat f0) _ hf0
+                have hnp : ∀ a b, w ≠ .PropV a b := fun a b h => by
+                  subst h
+                  rcases Inox.Lowered.has_prop_any hh with h | ⟨g, h⟩ | ⟨g, n, h⟩ <;> cases h
+                rw [holds_true hnp hw] at rw'
+                rw [vr_bool rw'] at hm
+                exact ⟨max f0 B'', fun m hm' => by simp [feval_boolA, hm m hm']⟩
+              · cases hrt
           obtain ⟨N, hN⟩ := fuel_all (Q := fun m c => feval_boolA
             (asmC (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0))
             (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) m
-            (Env.Env [] bs') c = .Ok true) cs hconj
+            (Env.Env [] bs') c = .Ok true) (conjsOf b) hconj
           refine ⟨max N 0, fun m hm => ?_⟩
           have hym := hfe m (by omega)
-          have hand := feval_andA_true fun c hc => hN c hc m (by omega)
-          simp [feval_boolA, fevalA, hym, hand]
+          have hbody : fevalA (asmC (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0))
+              (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) m
+              (Env.Env [] bs') b = .Ok (.BoolV true) := by
+            by_cases hA : ∃ cs, b = .And cs
+            · obtain ⟨cs, rfl⟩ := hA
+              rw [fevalA]
+              exact feval_andA_true fun c hc => hN c hc m (by omega)
+            · exact fevalA_of_boolA (hN b (by rw [conjsOf_not_and hA]; exact List.mem_singleton_self _)
+                m (by omega))
+          simp [feval_boolA, fevalA, hym, hbody]
         · refine ⟨0, fun m hm => ?_⟩
           have hym := hfe m hm
           simp [feval_boolA, fevalA, hym, hcc]
@@ -12234,7 +12288,7 @@ theorem ctx_interps (R : InputRead) (is : List Interpretation) (L : Link) :
 theorem typedAsm_interps (R : InputRead) (is : List Interpretation) (L : Link) :
     typedAsm { R with interps := is } L = typedAsm R L := by
   funext a
-  unfold typedAsm fnTypedAsm fieldTypingOk
+  unfold typedAsm fnTypedAsm fieldTypingOk refTypingOk
   rfl
 
 theorem typedAsmsOk_interps (R : InputRead) (is : List Interpretation) (L : Link)
