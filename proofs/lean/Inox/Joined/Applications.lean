@@ -1791,7 +1791,7 @@ theorem has_type_argOkF {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typ
     (ha : ArgOf O R a T) : O.has_type R.program (.Env [] vars) a T = true := by
   cases hf : isFnTy T
   · exact has_type_arg hO hTW ha.1 (argTyOk_of (isFnTy_argOkF h hf))
-  · have h1 := ha.2 hf vars
+  · have h1 := (ha.2 hf).2 vars
     simp only [argOkF, Bool.or_eq_true] at h
     rcases h with h | h
     · cases T <;> simp_all [argOk, isIntTup, argOk0, fieldPlain, isFnTy]

@@ -276,10 +276,20 @@ theorem has_type_tparam_bound {P : Program} {env : Env} {v : Value} {x y : Id} {
   constructor
   · intro h
     (rw [(hTW.so hO).has_type] at h <;> try twf)
-    simpa only [hl] using h
+    split at h
+    next _ _ _ hm =>
+      rw [hl] at hm; cases hm
+      (rw [(hTW.so hO).has_type] <;> try twf)
+      exact h
+    next hm => rw [hl] at hm; cases hm
   · intro h
     up_typing
-    simpa only [hl] using h
+    split
+    next _ _ _ hm =>
+      rw [hl] at hm; cases hm
+      (rw [(hTW.so hO).has_type] at h <;> try twf)
+      exact h
+    next hm => rw [hl] at hm; cases hm
 
 theorem has_type_tparam_free {P : Program} {env : Env} {v : Value} {x : Id}
     (hl : lookup_type (env_types env) x = none) :
@@ -287,11 +297,14 @@ theorem has_type_tparam_free {P : Program} {env : Env} {v : Value} {x : Id}
   constructor
   · intro h
     (rw [(hTW.so hO).has_type] at h <;> try twf)
-    simp only [hl] at h
-    cases v <;> simp_all
+    split at h
+    next _ _ _ hm => rw [hl] at hm; cases hm
+    next => cases v <;> simp_all
   · rintro ⟨i, rfl⟩
     up_typing
-    simp only [hl]
+    split
+    next _ _ _ hm => rw [hl] at hm; cases hm
+    next => rfl
 
 theorem has_type_adt {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes} {env : Env}
