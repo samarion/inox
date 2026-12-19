@@ -455,6 +455,30 @@ def appliesTyped (certificate : Logos.Sexp) (d : Read) : Option (Nat × String) 
         else s!"trusting {m} of {r.facts.length} facts [{kinds}]")
   | _, _ => none
 
+def nstr (x : SmtEval.native_String) : String := String.mk (x.map Char.ofNat)
+
+/-- An SMT term, for the diagnostics. -/
+def smtStr : Nat → Smtm.SmtTerm → String
+  | 0, _ => "…"
+  | n + 1, t => match t with
+    | .Boolean b => toString b
+    | .Numeral i => toString i
+    | .Var x _ => s!"?{nstr x}"
+    | .UConst x _ => nstr x
+    | .Apply f a => s!"({smtStr n f} {smtStr n a})"
+    | .DtCons c _ _ => nstr c
+    | .DtSel c _ _ _ => s!"sel:{nstr c}"
+    | .DtTester c _ _ => s!"is:{nstr c}"
+    | .not a => s!"(not {smtStr n a})"
+    | .and a b => s!"(and {smtStr n a} {smtStr n b})"
+    | .or a b => s!"(or {smtStr n a} {smtStr n b})"
+    | .imp a b => s!"(=> {smtStr n a} {smtStr n b})"
+    | .eq a b => s!"(= {smtStr n a} {smtStr n b})"
+    | .ite c a b => s!"(ite {smtStr n c} {smtStr n a} {smtStr n b})"
+    | .exists x _ b => s!"(exists {nstr x} {smtStr n b})"
+    | .gt a b => s!"(> {smtStr n a} {smtStr n b})"
+    | _ => "?"
+
 /-- The outer shape of an expression, for the diagnostics. -/
 def exprHead : Inox.Semantics.Expr → String
   | .Let y _ b => s!"let {y} = _ in {exprHead b}"
@@ -981,6 +1005,15 @@ def main (args : List String) : IO UInt32 := do
                             s!"fresh {S.all (fun s' => y != s'.name)}, params {Inox.paramsB (ptys D (Inox.Bridge.resultFirst sg y)) (c :: us)}, " ++
                             s!"quantOnly {Inox.Fresh.quantOnly (tr D S (Inox.Bridge.resultFirst sg y) q)}")
                     let cl := Inox.Rules.refFactClauses r te.frees st
+                    if calls.length > 10 then
+                      for d in Inox.Rules.withDefs r 4 [st] do
+                        IO.println s!"      def {(smtStr 30 d)}"
+                      for c in cl do
+                        IO.println s!"      clause {(smtStr 30 c)}"
+                      for b in Inox.Rules.baseCtx r do
+                        IO.println s!"      base {(smtStr 30 b)}"
+                      for c in Inox.Certify.baseInstClauses r st do
+                        IO.println s!"      inst {(smtStr 30 c)}"
                     IO.println s!"    clauses {cl.length}, cx {(r.fresh.filter fun | .skolem .. => true | _ => false).length} skolem steps"
                 for (s, b) in (freeSigs r).zip (Inox.Joined.freeBodies R r L) do
                   IO.println (s!"  free body {s.name}: app {s.app} fail {s.fail} answers {L.answers s.name} " ++

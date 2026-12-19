@@ -576,12 +576,98 @@ theorem holds_refFactCheck : TagSound refFactCheck := by
   · exact Inox.Rules.eval_refFactClauses hO hTQ hty hS_sig hP (hpl hplain) hDc hcs hEnv hC hJ
       (fun st hst cl hcl => hsat.2 cl (hsub (clause_mem_extend hst hcl))) _ u hu
 
+/-- The instances at the terms `ks` of a universal quantifier `q`, or of the quantifier that `q`
+states under premises `(=> g1 (=> … q'))`, under the same premises. -/
+def instsOf (ks : List SmtTerm) (q : SmtTerm) : List SmtTerm :=
+  (match Inox.Rules.forallParts q with
+    | some (s, T, b) => ks.filterMap fun k =>
+      if (decide (__smtx_typeof k = T) && decide (T ≠ .None) && noVarB k && plainHead k &&
+          noBinder b && decide (__smtx_typeof (substVar s T k b) = .Bool)) = true then
+        some (substVar s T k b)
+      else none
+    | none => []) ++
+  (match q with
+    | .imp g q' => ((instsOf ks q').filter fun v =>
+        decide (__smtx_typeof g = .Bool) && decide (__smtx_typeof q' = .Bool) &&
+          decide (__smtx_typeof v = .Bool)).map (.imp g ·)
+    | _ => [])
+
+set_option linter.internalConstructors false in
+theorem eval_instsOf (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) (ks : List SmtTerm) :
+    ∀ q, __smtx_model_eval M q = .Boolean true →
+      ∀ u ∈ instsOf ks q, __smtx_model_eval M u = .Boolean true
+  | q, hq, u, hu => by
+    unfold instsOf at hu
+    rcases List.mem_append.mp hu with hu | hu
+    · cases hf : Inox.Rules.forallParts q with
+      | none => rw [hf] at hu; simp at hu
+      | some p =>
+        obtain ⟨s, T, b⟩ := p
+        rw [hf] at hu
+        obtain ⟨k, -, hu⟩ := List.mem_filterMap.mp hu
+        split at hu
+        swap
+        · cases hu
+        rename_i hk
+        cases hu
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hk
+        obtain ⟨⟨⟨⟨⟨hkT, hTn⟩, hkv⟩, hkp⟩, hb⟩, hty1⟩ := hk
+        rw [Inox.Rules.forallParts_eq hf] at hq
+        exact Inox.Fresh.forall_inst_term hty hkv hkp hkT hTn hb hty1 hwf hq
+    · cases q with
+      | imp g q' =>
+        obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
+        obtain ⟨hv, hvb⟩ := List.mem_filter.mp hv
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hvb
+        obtain ⟨⟨hgB, hq'B⟩, hvB⟩ := hvb
+        obtain ⟨bg, hbg⟩ := eval_bool hty hwf hgB
+        obtain ⟨bq, hbq⟩ := eval_bool hty hwf hvB
+        cases bg
+        · simp only [__smtx_model_eval, hbg, hbq, __smtx_model_eval_imp, __smtx_model_eval_not,
+            __smtx_model_eval_or, native_not, native_or]
+          cases bq <;> rfl
+        · have hq' : __smtx_model_eval M q' = .Boolean true := by
+            obtain ⟨bq', hbq'⟩ := eval_bool hty hwf hq'B
+            cases bq'
+            · simp only [__smtx_model_eval, hbg, hbq', __smtx_model_eval_imp, __smtx_model_eval_not,
+                __smtx_model_eval_or, native_not, native_or] at hq
+              cases hq
+            · exact hbq'
+          have h := eval_instsOf hty hwf ks q' hq' v hv
+          simp only [__smtx_model_eval, hbg, h, __smtx_model_eval_imp, __smtx_model_eval_not,
+            __smtx_model_eval_or, native_not, native_or]
+          rfl
+      | _ => simp at hu
+
+/-- The instances of the quantifiers that the base clauses and the steps state, under their
+premises, at the terms of `t` and of the definitions of its symbols that mention no variable. -/
+def baseInstClauses (r : TermSteps) (t : SmtTerm) : List SmtTerm :=
+  (Inox.Rules.baseCtx r).flatMap
+    (instsOf (Inox.Rules.groundsSmt (Inox.Rules.withDefs r 4 [t])))
+
+/-- An instance of a quantifier that the query or a step states (`forall_inst_term`). -/
+def forallBodyCheck (r : TermSteps) (_ : TagEnv) (t : Term) : Bool :=
+  entailedBy [] (Inox.Rules.baseCtx r ++ baseInstClauses r (__eo_to_smt t)) [] (__eo_to_smt t)
+
+theorem holds_forallBodyCheck : TagSound forallBodyCheck := by
+  intro G O hO hty R r L bs hTQ _ hS_sig hP hEnv hnd hbase hE hEB halls _ _ _ _ _ te hpl hfr t ht
+    assums hsub M hM hsat
+  refine entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 ?_
+    (fun _ h => absurd h List.not_mem_nil) ht
+  have hbc := Inox.Rules.eval_baseCtx hsat hsub
+  intro u hu
+  rcases List.mem_append.mp hu with hu | hu
+  · exact hbc u hu
+  obtain ⟨q, hq, hu⟩ := List.mem_flatMap.mp hu
+  exact eval_instsOf hty hsat.1 _ q (hbc q hq) u hu
+
 /-- The checks of the facts by the tags of their clauses. -/
 def tagCheckList : List TagCheck :=
   [{ tag := some ("root", "no-failure"), check := noFailCheck, sound := holds_noFailCheck },
    { tag := none, check := callNoFailCheck, sound := holds_callNoFailCheck },
    { tag := some ("function-invocation", "typing-by-truth"), check := refFactCheck,
-     sound := holds_refFactCheck }]
+     sound := holds_refFactCheck },
+   { tag := some ("forall", "body"), check := forallBodyCheck, sound := holds_forallBodyCheck }]
 
 /-- The dispatch of a fact by the tag of its clause: the checks of that tag first, then every check,
 for facts that the generator doesn't tag or tags in a way that no check knows (so that a change of
