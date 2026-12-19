@@ -90,7 +90,7 @@ theorem no_input_solution_rulesI_at {O : Oracle} (sound : LogosSound) (hO : O.So
     exact eqBody_of_checkR (L.refinements R) (U := freeSigs r) hD hF hS' he
       (eqCheck_of_P (List.all_eq_true.mp hE' e he) hp) (hG e he)
   have hE : ∀ e ∈ funEqs r, ∃ s ∈ sigsR r, EqFor G (linkProgram R r L) (dataOf r) (sigsR r) s e :=
-    fun e he => ⟨sigOf e, (hEB e he).1, (hEB e he).prop, bodyOf e, (hEB e he).2.1,
+    fun e he => ⟨sigOf e, (hEB e he).1, (hEB e he).prop, Inox.Bridge.refsOf e, Inox.Bridge.bodyOf e, (hEB e he).2.1,
       (hEB e he).2.2.1, (hEB e he).2.2.2.1, (hEB e he).2.2.2.2.1⟩
   have hplS : (∃ s ∈ sigsR r, s.prop = true) → ProgPlain (dataOf r) (linkProgram R r L) := by
     rintro ⟨s, hs, hp⟩
@@ -494,8 +494,8 @@ theorem eval_callNoFail {G : Graph} {O : Oracle} {P : Program} {D : List Data} {
     by_cases hn : n ≤ 0
     · rw [fcall_zero hn] at hres
       cases hres
-    · rw [fcall_body hbody hn, hbs] at hres
-      exact ⟨_, _, hres⟩
+    · rw [fcall_bodyW hbody hn, hbs] at hres
+      exact ⟨_, _, feval_wrapRefs_ok _ hres⟩
   have hf := failO_ok hO hty hS hP callOk_false hbty hE htot hwf' (fun m => hcallsT m (hC m))
     (hVgen bs hbs) hval
   have hev : __smtx_model_eval M (substSmt (bindParams (ptys D (sigOf e).params) (smtArgs q.2))
@@ -687,7 +687,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
     exact eqBody_of_checkR (L.refinements R) (U := freeSigs r) hD hF hS' he
       (eqCheck_of_P (List.all_eq_true.mp hE' e he) hp) (hG e he)
   have hE : ∀ e ∈ funEqs r, ∃ s ∈ sigsR r, EqFor G (linkProgram R r L) (dataOf r) (sigsR r) s e :=
-    fun e he => ⟨sigOf e, (hEB e he).1, (hEB e he).prop, bodyOf e, (hEB e he).2.1,
+    fun e he => ⟨sigOf e, (hEB e he).1, (hEB e he).prop, Inox.Bridge.refsOf e, Inox.Bridge.bodyOf e, (hEB e he).2.1,
       (hEB e he).2.2.1, (hEB e he).2.2.2.1, (hEB e he).2.2.2.2.1⟩
   have hplS : (∃ s ∈ sigsR r, s.prop = true) → ProgPlain (dataOf r) (linkProgram R r L) := by
     rintro ⟨s, hs, hp⟩
