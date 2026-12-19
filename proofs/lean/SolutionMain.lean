@@ -8,11 +8,24 @@ import Inox.LamSetMemSound
 import Inox.LamCloSound
 import Inox.Trusted
 import Inox.Justified
+import Inox.JustifiedOnce
 import Inox.Reached.CxFalse
 import Inox.SetRefs
+import Inox.SetRefsOnce
 import Inox.Census
+import Inox.AdtTypings
 import Inox.TypedSolutions.Sound
 import Inox.BagInput
+import Inox.Rules.EnablesCheck
+import Inox.Rules.ModelCheck
+import Inox.Sources.Check
+import Inox.Sources.Axiom
+import Inox.Rules.Kinds
+import Inox.Rules.Theorem
+import Inox.SetTypings.Nested
+import Inox.SetTypings.Dependent
+import Inox.SetTypings.Calls
+import Inox.Certify.Sound
 
 /-!
 `inox-solution <file>...` says, for each certificate of each file, whether
@@ -38,7 +51,13 @@ These theorems read the typings of the query's variables as `true`, so it also s
 `Inox.TypedSolutions.no_typed_solution_tr` applies, of the solutions whose values have the types of
 the certificate's input, and how many facts it trusts.
 
-With `--input` it also says, for each certificate, how many constraints of its input the theorem on
+With `--input` it also says, for each certificate, whether its input has no solution: where
+`Inox.Certify.certify` holds of it, which makes every choice of readings, link and theorem, the input
+that `Inox.Joined.readInput` reads has no solution, given the soundness of Logos and an oracle of the
+semantics only (`Inox.Certify.certify_sound`), and it says which theorem applies. Elsewhere what
+follows, of the theorems that trust something, is a diagnostic.
+
+It also says how many constraints of its input the theorem on
 the encoders covers (`Inox.Input.covers_encoded`: where they all evaluate to `true`, so do their
 encoded terms), and what the first of the others has that isn't read, and whether the theorem on the
 input itself applies (`Inox.Joined.no_input_solution`: the input has no solution, or
@@ -64,7 +83,7 @@ It is an executable of the verification package, since the last two checks are d
 semantics of Inox: `lake build inox-solution` in `proofs/lean/verification`.
 -/
 
-open Inox Inox.Bridge
+open Inox Inox.Bridge Inox.Certify
 
 /-- The shape of the type `T`: its constructors, without the names of datatypes. -/
 partial def tyShape : Inox.Semantics.Ty → String
@@ -114,15 +133,87 @@ a check covers it. -/
 def unflagged (r : TermSteps) (flags : List Bool) :=
   ((r.facts.zip r.kinds).zip flags).filterMap fun (p, b) => if b then none else some p
 
+/-- The flags `flags` of the facts of `r`, where the cyclic facts of Enables that
+`Inox.Rules.cyclicFactB` shows count as covered when `Inox.Rules.enablesCheck r` holds
+(`Inox.Rules.coveredMix`): it reads `covered` at each fact only. -/
+def cyclicFlags (r : TermSteps) : Bool × List Bool :=
+  if Inox.Rules.enablesCheck r then (true,
+    -- `cyclicFactB`, reading the paths, the calls and the targets of `r` once
+    let cands := callCands r
+    let cyc := cycTargets r
+    let p := Inox.Rules.pathsSemP (pathsOf r) cyc r.fresh
+    let J := Inox.Rules.candsOf cands cyc r.fresh
+    r.facts.map (Inox.Rules.cyclicFactQ r p J cands cyc))
+  else (false, r.facts.map fun _ => false)
+
+/-- `flags`, or the flags `cyclicFlags` of the cyclic facts, which a reading computes once
+(`Read.cyclic`). -/
+def mixFlags (cyclic : List Bool) (flags : List Bool) : List Bool :=
+  (flags.zip cyclic).map fun (b, c) => b || c
+
 /-- For each fact of `r`, whether `Inox.Justified.justCovered r covered` holds of it, where `flags`
 says of which facts `covered` holds: `justCovered` reads `covered` at that fact only. -/
 def justFlags (r : TermSteps) (flags : List Bool) : List Bool :=
   (r.facts.zip flags).map fun (t, b) => Inox.Justified.justCovered r (fun _ => b) t
 
+/-- `justFlags` builds the table of the clauses once (`Inox.Justified.justFlagsOnce`). -/
+@[csimp] theorem justFlags_eq_once : @justFlags = @Inox.Justified.justFlagsOnce := by
+  funext r flags
+  rw [Inox.Justified.justFlagsOnce_eq]
+  rfl
+
 /-- For each fact of `r`, whether `Inox.SetRefs.setJustCovered r zs covered` holds of it, where
 `flags` says of which facts `covered` holds: `setJustCovered` reads `covered` at that fact only. -/
 def setFlags (r : TermSteps) (zs : List (Smtm.SmtTerm × Inox.Semantics.Id × Inox.Semantics.Expr)) (flags : List Bool) : List Bool :=
   (r.facts.zip flags).map fun (t, b) => Inox.SetRefs.setJustCovered r zs (fun _ => b) t
+
+/-- `setFlags` builds the table of the clauses once (`Inox.SetRefs.setFlagsOnce`). -/
+@[csimp] theorem setFlags_eq_once : @setFlags = @Inox.SetRefs.setFlagsOnce := by
+  funext r zs flags
+  rw [Inox.SetRefs.setFlagsOnce_eq]
+  rfl
+
+/-- The result types `res` of the source definitions (`srcResults`), of the functions as Logos
+names them (`logosNames`), which are the names of the calls in the facts. -/
+def logosResults (checked : Checked) (res : List (String × Nat × String × Logos.Sexp)) :
+    List (String × Nat × String × Logos.Sexp) :=
+  if res.isEmpty then [] else
+  let names := Inox.Joined.logosNames checked (res.map (·.1)).eraseDups
+  res.filterMap fun (f, k, y, p) => (names.lookup f).map fun g => (g, k, y, p)
+
+/-- The sets of refined integers, and the sets of sets of them at any depth, of the query of `r`
+that the source types (`srcNestQs`), and, for each fact, whether the check or the predicates of
+their members cover it (`Inox.SetTypings.no_solution_of_reachedNTr`), with the sets of refined
+integers of the dependent tuples that the source types (`srcDepQs`) when there are some
+(`Inox.SetTypings.no_solution_of_reachedDTr`), and those of the results of the calls of the
+functions whose result types are sets of refined integers (`srcCallQs`, of the result types `res`
+of `srcResults`), which their contracts type (`Inox.SetTypings.no_solution_of_reachedCTr`), where
+`flags` says which facts the check covers. -/
+def srcSetFlags (checked : Checked) (r : TermSteps) (flags : List Bool)
+    (res : List (String × Nat × String × Logos.Sexp) := []) : Nat × List Bool :=
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  let qs := Inox.SetTypings.srcNestQs checked Γ
+  let ds := Inox.SetTypings.srcDepQs checked Γ
+  let cs := Inox.SetTypings.srcCallQs (logosResults checked res) r Γ
+  let nzs := Inox.SetTypings.nestZsOf qs ++ Inox.SetTypings.depRefsOf (dataOf r) (sigsR r) Γ ds ++
+    Inox.SetTypings.callRefsOf (dataOf r) (sigsR r) Γ cs
+  (nzs.length, if nzs.isEmpty then flags else
+    (r.facts.zip flags).map fun (t, b) =>
+      Inox.SetTypings.setJustCoveredN r nzs (fun _ => b) t)
+
+/-- The number of the sets of `srcSetFlags` that are results of calls (`srcCallQs`). -/
+def srcCallCount (checked : Checked) (r : TermSteps)
+    (res : List (String × Nat × String × Logos.Sexp)) : Nat :=
+  (Inox.SetTypings.srcCallQs (logosResults checked res) r
+    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)).length
+
+/-- What to say of the sets of `srcSetFlags`, `c` of which are results of calls, whose typings
+are the contracts of their functions (`Inox.SetTypings.CallOk`). -/
+def setNote (n : Nat) (c : Nat := 0) : String :=
+  s!"where the members of {n} {if n == 1 then "set satisfy" else "sets satisfy"} the typings of " ++
+    "their elements" ++ (if c == 0 then "" else
+      s!" ({c} of them {if c == 1 then "result" else "results"} of calls, assuming the " ++
+        "contracts of their functions)")
 
 /-- Why `reachedCheck r` fails: a fresh symbol that is not apart, or the facts that are not
 covered, by the kinds of their rules, with their clauses if `remaining`. -/
@@ -153,6 +244,11 @@ structure Read where
   cover : Option CoverT
   /-- for each fact, whether `cover` covers it: the entailment is tried once per fact -/
   flags : Thunk (List Bool)
+  /-- `justFlags` of `flags`, computed once for the checks that ask it -/
+  just : Thunk (List Bool) := Thunk.mk fun _ => []
+  /-- for each fact, whether it is a cyclic fact of Enables that `cyclicFactB` shows where
+  `enablesCheck` holds (`cyclicFlags`) -/
+  cyclic : Thunk (Bool × List Bool) := Thunk.mk fun _ => (false, [])
   input : Except String Inox.Joined.InputRead
   /-- the input read with the kinds of sets and maps for the parameters and the results of its
   functions, which `no_input_solution` is also tried with -/
@@ -165,16 +261,25 @@ structure Read where
   /-- where `steps` closes the typings of the counterexamples through their unrolling, the terms
   as they are without, which `no_input_solution` is also tried with -/
   plainSteps : Option (Thunk (Except String TermSteps)) := none
+  /-- the result types of the source definitions of sets of refined integers
+  (`Inox.SetTypings.srcResults`) -/
+  results : List (String × Nat × String × Logos.Sexp) := []
 
 /-- The reading `d` with the terms `steps`, and what is checked of them. -/
 def Read.withSteps (d : Read) (steps : Except String TermSteps) : Read :=
   let cover := match steps with
     | .ok r => if r.check && sourceCheck r then some (coverT r [] [] false [] [] (lamsOf r) true) else none
     | .error _ => none
+  let cyclic := Thunk.mk fun _ => match steps with
+    | .ok r => cyclicFlags r
+    | .error _ => (false, [])
   let flags := Thunk.mk fun _ => match steps with
-    | .ok r => r.facts.map (cover.getD (coverT r [] [] false [] [] (lamsOf r) true)).covers
+    | .ok r => mixFlags cyclic.get.2 (r.facts.map (cover.getD (coverT r [] [] false [] [] (lamsOf r) true)).covers)
     | .error _ => []
-  { d with steps, cover, flags, plainSteps := none }
+  let just := Thunk.mk fun _ => match steps with
+    | .ok r => justFlags r flags.get
+    | .error _ => []
+  { d with steps, cover, flags, just, cyclic, plainSteps := none }
 
 /-- The reading `d` with the terms as they are without the typings of the counterexamples closed
 through their unrolling, where it has them. -/
@@ -182,165 +287,6 @@ def Read.plain (d : Read) : Read :=
   match d.plainSteps with
   | some s => d.withSteps s.get
   | none => d
-
-/-- The sorts of the script that the certificate's table of the solver's symbols gives a type of
-tuples: the names that the terms are read back with as tuples (`termSteps`), a hint that nothing
-relies on. -/
-def tupleNames : Logos.Sexp → List String
-  | .expr items => items.flatMap fun
-    | .expr (.atom "solver-symbols" :: symbols) => symbols.filterMap fun
-      | .expr [.atom name, .atom "sort", _, .expr (.atom "Tuple" :: _)] => some name
-      | .expr [.atom name, .atom "sort", _, .atom "UnitTuple"] => some name
-      | _ => none
-    | _ => []
-  | _ => []
-
-/-- The datatypes of the script that the table of the solver's symbols gives a type for, other
-than the tuples (`tupleNames`): each type as the table writes it, with the name of its
-datatype in the script. -/
-def dataSorts : Logos.Sexp → List (Logos.Sexp × String)
-  | .expr items => items.flatMap fun
-    | .expr (.atom "solver-symbols" :: symbols) => symbols.filterMap fun
-      | .expr [.atom name, .atom "sort", _, ty] => match ty with
-        | .atom "Int" | .atom "Bool" | .atom "Char" | .atom "UnitTuple"
-        | .expr (.atom "Tuple" :: _) | .expr (.atom "->" :: _)
-        | .expr (.atom "!" :: _) => none
-        | _ => if name == "Int" || name == "Bool" then none else some (ty, name)
-      | _ => none
-    | _ => []
-  | _ => []
-
-/-- The functions that the sexp `t` compares the values of, `(< (O a) (O' b))`. -/
-partial def comparedFns : Logos.Sexp → List String
-  | .expr [.atom "<", .expr [.atom o, _], .expr [.atom o', _]] => [o, o']
-  | .expr items => items.flatMap comparedFns
-  | .atom _ => []
-
-/-- The functions that the meanings of capture markers compare the values of: the orders of the
-function values that lambdas capture, `(((as typing S) "capture" x f) (assume (< (O x) (O f)) true))`. -/
-partial def captureOrders : Logos.Sexp → List String
-  | .expr [.expr (_ :: .atom q :: _), rhs] =>
-    if q == "\"capture\"" || q == "capture" then comparedFns rhs else captureOrders rhs
-  | .expr items => items.flatMap captureOrders
-  | .atom _ => []
-
-/-- The type that the table of the solver's symbols writes as `t`, where it is of integers, of
-Booleans, a datatype of `sorts` or of functions over such types. -/
-partial def hintTy (sorts : List (Logos.Sexp × String)) : Logos.Sexp → Option FnTy
-  | .atom "Int" => some (.base .Int)
-  | .atom "Bool" => some (.base .Bool)
-  | .expr (.atom "->" :: ts) =>
-    match ts.reverse with
-    | res :: args =>
-      match args.reverse.mapM (hintTy sorts), hintTy sorts res with
-      | some as, some b => some (.fn as b)
-      | _, _ => none
-    | [] => none
-  | .expr [.atom "Set", t] => (hintTy sorts t).map .set
-  -- a refinement of a type, read as the type
-  | .expr (.atom "!" :: t :: _) => hintTy sorts t
-  | t => (sorts.lookup t).map fun name => .base (.TypeRef (name.toList.map Char.toNat))
-
-/-- Whether a type of the hints has a type of functions in it. -/
-partial def hasFn : FnTy → Bool
-  | .base _ => false
-  | .fn _ _ => true
-  | .set a => hasFn a
-
-/-- The symbols that `t` applies a function of `apps` to, at the positions of function values,
-with the types of these positions. -/
-partial def appliedFns (apps : List (String × FnTy)) : Logos.Sexp →
-    List (String × FnTy)
-  | .atom _ => []
-  | .expr items =>
-    let here := match items with
-      | .atom d :: args => match apps.lookup d with
-        | some (.fn as b) =>
-          (args.zip (FnTy.fn as b :: as)).filterMap fun
-            | (.atom c, .fn as' b') => some (c, .fn as' b')
-            | _ => none
-        | _ => []
-      | _ => []
-    here ++ items.flatMap (appliedFns apps)
-
-/-- The function values of the script, from the certificate's table of the solver's symbols: the
-variables whose type the table gives a sort of functions, and the functions that apply the
-function values of a type. A hint that nothing relies on (`termSteps`). -/
-def fnHints : Logos.Sexp → FnHints
-  | .expr items =>
-    let sorts := dataSorts (.expr items)
-    let symbols := items.flatMap fun
-      | .expr (.atom "solver-symbols" :: symbols) => symbols
-      | _ => []
-    let tys := symbols.filterMap fun
-      | .expr [_, .atom "sort", text, ty] => match hintTy sorts ty with
-        | some (.fn as b) => some (text, FnTy.fn as b)
-        | _ => none
-      | _ => none
-    let nat (s : String) := s.toList.map Char.toNat
-    let apps := symbols.filterMap fun
-      | .expr [.atom name, .atom "application", _, ty] => match hintTy sorts ty with
-        | some (.fn as b) => some (name, FnTy.fn as b)
-        | _ => none
-      | _ => none
-    -- the symbols that the script applies as function values, where the table has the type of
-    -- a variable as a text only
-    let applied := (((items.flatMap (appliedFns apps)).foldl
-        (fun acc p => if acc.any (·.1 == p.1) then acc else acc ++ [p]) []).filter fun p =>
-      symbols.any fun
-        | .expr (.atom name :: .atom "variable" :: _) => name == p.1
-        | _ => false).map fun p => (nat p.1, p.2)
-    let vars := applied ++ symbols.filterMap fun
-        | .expr [.atom name, .atom "variable", _, text] => (tys.lookup text).map (nat name, ·)
-        | .expr [.atom name, .atom "variable", _, _, ty] => match hintTy sorts ty with
-          | some (.fn as b) => some (nat name, .fn as b)
-          | some (.set a) => if hasFn (.set a) then some (nat name, .set a) else none
-          | _ => none
-        | _ => none
-    -- the variables of the source whose type is a set of function values: the table of the
-    -- solver's symbols has their types as texts only
-    let sourced := (items.flatMap fun
-      | .expr (.atom "source-symbols" :: symbols) => symbols
-      | _ => []).filterMap fun
-        | .expr [.atom name, .atom "variable", _, _, ty] => match hintTy sorts ty with
-          | some (.set a) => if hasFn (.set a) then some (nat name, FnTy.set a) else none
-          | _ => none
-        | _ => none
-    let vars := vars ++ sourced.filter fun p => vars.all (·.1 != p.1)
-    -- the functions of the failures of applications: the uninterpreted symbols that a rule
-    -- defines a literal as the application of to a function value, of the type of that value
-    let rules := items.flatMap fun
-      | .expr (.atom "rules" :: rules) => rules
-      | _ => []
-    let fails := (rules.filterMap fun
-      | .expr (.atom "Define" :: .expr (.atom "args" :: args) :: _) =>
-        args.findSome? fun
-          | .expr [.atom "value", .expr (.atom f :: .atom l :: _)] =>
-            if symbols.any (fun
-                | .expr (.atom name :: .atom "uninterpreted" :: _) => name == f
-                | _ => false) then (vars.lookup (nat l)).map (nat f, ·) else none
-          | _ => none
-      | _ => none).foldl (fun acc p => if acc.any (·.1 == p.1) then acc else acc ++ [p]) []
-    -- the functions that order the function values that lambdas capture, at the types of their
-    -- parameters in the definitions of the sources
-    let decls := (items.flatMap fun
-      | .expr (.atom "source-definitions" :: ds) => ds
-      | _ => []).filterMap fun
-        | .expr [.atom "declare-fun", .atom name, .expr [ty], .atom "Int"] => match hintTy sorts ty with
-          | some (.fn as b) => some (name, FnTy.fn as b)
-          | _ => none
-        | _ => none
-    let ords := ((captureOrders (.expr items)).filterMap fun o => (decls.lookup o).map (nat o, ·)).foldl
-      (fun acc p => if acc.any (·.1 == p.1) then acc else acc ++ [p]) []
-    { vars
-      fails
-      ords
-      apps := symbols.filterMap fun
-        | .expr [.atom name, .atom "application", _, ty] => match hintTy sorts ty with
-          | some (.fn as b) => some (nat name, .fn as b)
-          | _ => none
-        | _ => none }
-  | _ => {}
 
 /-- The reading of the terms of a certificate that the checker accepts, with the datatypes of
 the names `tups` read back as tuples and the function values of `fns`. -/
@@ -357,7 +303,7 @@ def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
           (y.toList.map Char.toNat, p.2)
       let steps (fold : Bool) := termSteps checked (tups.map fun s => s.toList.map Char.toNat)
         { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails,
-          ords := named fns.ords, fold, negs }
+          ords := named fns.ords, fields := fns.fields, fold, negs }
       -- the typings of the counterexamples closed through their unrolling where that changes a
       -- source expression and the terms are then checked and in the fragment, and as they are
       -- otherwise
@@ -379,7 +325,8 @@ def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
       inputSets := Thunk.mk fun _ => Inox.Joined.readInput certificate true,
       inputMsets := Thunk.mk fun _ => Inox.Joined.readInput certificate true true,
       inputGen := Thunk.mk fun _ => Inox.Joined.readInput certificate true false true,
-      inputPlain := Thunk.mk fun _ => Inox.Joined.readInput certificate false false false false }
+      inputPlain := Thunk.mk fun _ => Inox.Joined.readInput certificate false false false false,
+      results := Inox.SetTypings.srcResults certificate }
   { d.withSteps steps with plainSteps }
 
 /-- The readings of a certificate: without tuples, and, where its table names datatypes of
@@ -395,7 +342,8 @@ def read (certificate : Logos.Sexp) (trusted : Bool) (negs : Bool := true) : Rea
   let names := tupleNames certificate
   let fns := fnHints certificate
   (readWith certificate logos accepted [] {} negs,
-    if names.isEmpty && fns.vars.isEmpty && fns.apps.isEmpty && fns.ords.isEmpty then none
+    if names.isEmpty && fns.vars.isEmpty && fns.apps.isEmpty && fns.ords.isEmpty &&
+        fns.fields.isEmpty then none
     else some (readWith certificate logos accepted names fns negs))
 
 /-- What to say where the check takes the equations of lambdas (`lamsOf`): the theorem is then
@@ -429,12 +377,25 @@ def applies (d : Read) (remaining : Bool) : Option TermSteps × String :=
       else
         -- `reachedCheckWith r cover`, with the facts that `cover` covers computed once
         let ap := apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
-        if ap && !d.flags.get.all id && (justFlags r d.flags.get).all id && cxFalseCheck r then
+        if ap && !d.flags.get.all id && d.just.get.all id && cxFalseCheck r then
           -- `no_solution_of_reachedLCx`: the other facts follow where the counterexamples are
           -- ones, as they are where the query makes their instances false
           (some r, s!"{r.equations.length} functions, {r.query.length} expressions of the " ++
             s!"query, {r.facts.length} facts; {(d.flags.get.filter (!·)).length} follow from the " ++
             s!"counterexamples of the quantifiers of the query{lamNote r}")
+        else if ap && !d.flags.get.all id && (match d.accepted with
+            | .ok checked => let (n, fl) := srcSetFlags checked r d.flags.get d.results; n > 0 && fl.all id
+            | .error _ => false) then
+          -- `Inox.SetTypings.no_solution_of_reachedN` (`no_solution_of_reachedD` with dependent
+          -- tuples, `no_solution_of_reachedC` with calls): the other facts follow where the members of
+          -- the sets of refined integers satisfy the typings of their elements
+          let (n, c) := match d.accepted with
+            | .ok checked =>
+              ((srcSetFlags checked r d.flags.get d.results).1, srcCallCount checked r d.results)
+            | .error _ => (0, 0)
+          (some r, s!"{r.equations.length} functions, {r.query.length} expressions of the " ++
+            s!"query, {r.facts.length} facts; {(d.flags.get.filter (!·)).length} follow " ++
+            s!"{setNote n c}{lamNote r}")
         else if !(ap && d.flags.get.all id) then
           (none, whyReached r remaining d.flags.get)
         else (some r, s!"{r.equations.length} functions, {r.query.length} expressions of the " ++
@@ -472,17 +433,23 @@ doesn't cover (`TrustedFacts`), which it says, with how many. -/
 def appliesTr (d : Read) : Option (Nat × String) :=
   match terms d with
   | none => none
-  | some (_, r) =>
+  | some (checked, r) =>
     let S := sigsR r
     if !apart (dataOf r) S (varsOf r.tuples (fnVars r.tuples r.fns) S r.query) r then none
     else
       let flags := d.flags.get
       let (m, kinds) := uncoveredTagged r flags
       -- those that follow where the counterexamples are ones (`trustedFacts_of_justified`)
-      let (m', kinds') := uncoveredTagged r (justFlags r flags)
+      let (m', kinds') := uncoveredTagged r d.just.get
       let cx := if m' < m then s!"; {m - m'} follow where the counterexamples are ones, " ++
         s!"leaving {m'} [{kinds'}]" else ""
-      some (m, s!"trusting {m} of {r.facts.length} facts [{kinds}]{cx}{lamNote r}")
+      -- those that follow where the members of the sets satisfy the typings of their elements
+      -- (`Inox.SetTypings.no_solution_of_reachedNTr`, `no_solution_of_reachedDTr`,
+      -- `no_solution_of_reachedCTr`)
+      let (n, sflags) := srcSetFlags checked r flags d.results
+      let (ms, kindsS) := uncoveredTagged r sflags
+      let st := if ms < m then s!"; {m - ms} follow {setNote n (srcCallCount checked r d.results)}, leaving {ms} [{kindsS}]" else ""
+      some (m, s!"trusting {m} of {r.facts.length} facts [{kinds}]{cx}{st}{lamNote r}")
 
 /-- Whether `Inox.TypedSolutions.no_typed_solution_tr` applies to `certificate`, read without
 the hints for function values (`d`): the query has no solution whose values have the types of the
@@ -502,7 +469,7 @@ def appliesTyped (certificate : Logos.Sexp) (d : Read) : Option (Nat × String) 
         (Inox.Joined.appRefsOf R r L) [] (lamsOf r) true
       let (m, kinds) := uncoveredTagged r
         (setFlags r (Inox.SetRefs.setZs R (Inox.TypedSolutions.varsR r) L)
-          (r.facts.map cover.covers))
+          (mixFlags d.cyclic.get.2 (r.facts.map cover.covers)))
       some (m, if m == 0 then "the query has no solution of the types of the input"
         else s!"trusting {m} of {r.facts.length} facts [{kinds}]")
   | _, _ => none
@@ -517,8 +484,8 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
     let L := if heuristic then Inox.Joined.Link.of R r
       else Inox.Joined.Link.choose certificate checked R r
     let cover := coverT r (L.refinements R) (Inox.Joined.resultRefsOf R r L) L.fnT.isEmpty
-      (Inox.Joined.appRefsOf R r L) [] [] (Inox.Joined.witFlag R r L)
-    let flags := r.facts.map cover.covers
+      (Inox.Joined.appRefsOf R r L) [] [] (Inox.Joined.witFlag R r L) (Inox.Joined.typedVarsX R r L)
+    let flags := mixFlags d.cyclic.get.2 (r.facts.map cover.covers)
     let apart := apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
     -- `no_input_solution` is of either reading: with the hints for function values, the
     -- functions that apply them are dispatchers (`Inox.Joined.appSigOk`, `Inox.Joined.fnTCheck`)
@@ -531,11 +498,14 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
     let cx := Inox.Justified.cxCheck R r L
     let zs := Inox.SetRefs.setZs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L
     if apart && linked && n == 0 then (true, 0, "the input has no solution")
-    else if apart && linked && (uncovered r (justFlags r flags)).1 == 0 && cx then
+    else
+    -- `justFlags r flags`, computed once for the two checks that ask it
+    let jf := Thunk.mk fun _ => justFlags r flags
+    if apart && linked && (uncovered r jf.get).1 == 0 && cx then
       (true, 0, "the input has no solution, where its counterexamples are ones")
     else
     let (ns, kindsS) := if !(apart && linked) || zs.isEmpty then (n, kinds)
-      else uncovered r (setFlags r zs (if cx then justFlags r flags else flags))
+      else uncovered r (setFlags r zs (if cx then jf.get else flags))
     if apart && linked && ns == 0 then
       (true, 0, "the input has no solution, where the members of its sets satisfy their refinements")
     else if R.isFalse then
@@ -572,6 +542,35 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
     else (false, 0, "the theorem on the terms doesn't apply")
   | .error _, none => (false, 0, "the theorem on the terms doesn't apply")
   | .error why, some _ => (false, 0, s!"the input isn't read: {why}")
+
+/-- Whether every expression of the query is the conjunct that the constraints of the input
+are lowered to (`Inox.Joined.lowerOk`), with the link of the certificate, on one of the readings
+of the input: the query is then the lowering of the input, with nothing searched. -/
+def loweredRead (certificate : Logos.Sexp) (d : Read) : Bool × String :=
+  match terms d with
+  | some (checked, r) =>
+    let Qt := queryOf r.tuples (appIds r) r.query
+    let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+    let atR (R : Inox.Joined.InputRead) : Nat × Nat × Nat :=
+      let L := { Inox.Joined.Link.choose certificate checked R r with ur := [] }
+      Qt.foldl (fun (a, b, c) q' => if Inox.Joined.lowerOk R L (Inox.Joined.lowM R r L) q' then (a + 1, b, c)
+        else if Inox.Joined.litOk L (L.wkeys R) Γt Qt q' then (a, b + 1, c) else (a, b, c + 1))
+        (0, 0, 0)
+    let counts := [d.input, d.inputPlain.get, d.inputSets.get].filterMap fun
+      | .ok R => some (atR R)
+      | .error _ => none
+    let checked' := [d.input, d.inputPlain.get, d.inputSets.get].any fun
+      | .ok R => Inox.Joined.lowerCheck R r (Inox.Joined.Link.choose certificate checked R r)
+      | .error _ => false
+    if checked' && !Qt.isEmpty then (true, "the query is the lowering of the input (lowerCheck)") else
+    match counts.find? (fun (a, b, _) => a + b == Qt.length) with
+    | some _ => (false, "every expression of the query is a lowered constraint or a literal of " ++
+        "the solver, but the rest of lowerCheck fails")
+    | none => match counts.head? with
+      | some (a, b, c) => (false, s!"{a} of {Qt.length} expressions of the query are lowered " ++
+          s!"constraints, {b} are literals of the solver, {c} are other")
+      | none => (false, "the input isn't read")
+  | none => (false, "the terms aren't read")
 
 /-- `joinedAt` of the input as it is read, or, where that trusts something, of the input read
 with the steps of its simplifications as they are written, where that trusts less or doesn't
@@ -735,10 +734,13 @@ def main (args : List String) : IO UInt32 := do
   let links := args.contains "--links"
   -- reads the datatypes of tuples as tuples whatever it shows: a diagnostic
   let tuples := args.contains "--tuples"
+  -- the coverage of the facts by the rules of `Inox/Rules` (`enables`, `intended`, `sources`, …,
+  -- `rulesIT`): a diagnostic, which takes about as long as the verdicts
+  let rules := args.contains "--rules"
   let files := args.filter fun a => a != "--remaining" && a != "--input" && a != "--compare" && a != "--links" && a != "--tuples" &&
-    a != "--trusted"
+    a != "--trusted" && a != "--rules"
   if files.isEmpty then
-    IO.eprintln "usage: inox-solution [--trusted] [--remaining] [--input [--compare]] <file>..."
+    IO.eprintln "usage: inox-solution [--trusted] [--remaining] [--rules] [--input [--compare]] <file>..."
     return 2
   let mut total := 0
   let mut proved := 0
@@ -748,6 +750,8 @@ def main (args : List String) : IO UInt32 := do
   let mut inputs := 0
   let mut trusting := 0
   let mut foundInputs := 0
+  let mut lowered := 0
+  let mut certifiedInputs := 0
   for file in files do
     let mut n := 0
     for parsed in certificates (← IO.FS.readFile file) do
@@ -756,10 +760,16 @@ def main (args : List String) : IO UInt32 := do
       let reads? := match parsed with
         | .error _ => none
         | .ok certificate => some (certificate, read certificate trusted)
+      -- the verdict on the input is `certify`'s (`Inox.Certify.certify_sound`): the choices of the
+      -- readings by what the input theorems say are only made where it doesn't hold
+      let certified := match parsed with
+        | .ok certificate => if input then certifyWhy certificate else none
+        | .error _ => none
+      let choose := input && certified.isNone
       let picked? := reads?.map fun (certificate, p) => match p with
         | (_, some t) => if tuples then (t, none)
-          else pickNegs certificate trusted remaining input (pickRead certificate remaining input p)
-        | p => pickNegs certificate trusted remaining input (pickRead certificate remaining input p)
+          else pickNegs certificate trusted remaining choose (pickRead certificate remaining choose p)
+        | p => pickNegs certificate trusted remaining choose (pickRead certificate remaining choose p)
       let read? := picked?.map (·.1)
       -- the reports on the terms are of the reading that shows the most of them
       let terms? := reads?.map fun (_, p) => match p with
@@ -772,6 +782,125 @@ def main (args : List String) : IO UInt32 := do
       let ok := r.isSome
       if ok then proved := proved + 1
       IO.println s!"{if ok then "no solution" else "not shown "} {file} {n}: {what}"
+      -- the Enables steps, which the rules of `Inox/Rules` mean as their calls where a cyclic fact
+      -- has their target (with `--rules`)
+      if let some d := if rules then terms? else none then
+        if let some (_, r) := terms d then
+          let cyc := cycTargets r
+          let cyclic := r.facts.filter fun t => match t with
+            | .Apply (.Apply (.UOp .imp) _) c => Inox.Rules.isCyc cyc c
+            | _ => false
+          -- shown: those that `cyclicFactB` shows where the check holds (`Read.cyclic`)
+          let (check, shown) := d.cyclic.get
+          IO.println (s!"  enables: check {check}, cyclic facts " ++
+            s!"{cyclic.length}, shown {shown.count true}")
+          -- the intended model of `Inox/Rules/Model.lean`, where every target means the calls of
+          -- the instances that it starts
+          let (late, unreached) := Inox.Rules.intendedFails r
+          IO.println (s!"  intended: check {Inox.Rules.intendedCheck r}, " ++
+            s!"{(Inox.Rules.targetsOf r.fresh).length} targets, {Inox.Rules.startedTargets r} " ++
+            s!"with starts ({r.starts.length} starts), {late} with later constants, " ++
+            s!"{unreached} not reached")
+          -- the clauses of the instances that hold in the intended model, by their sources
+          let (src, gained, lost) := Inox.Sources.sourceStats r
+          IO.println (s!"  sources: {src} facts, {gained} not without the equations, " ++
+            s!"{lost} only with the equations at any arguments")
+          -- the instances of the axioms whose enablers imply their counterexamples' instances
+          let (ax, axNew) := Inox.Sources.axiomStats r
+          IO.println s!"  axioms: {ax} facts, {axNew} not by cxCovers"
+          -- the clauses that the lemmas of the paths decide in the intended model
+          -- (`reachedIStats`, `coveredI`, with the sources, the axioms and the paths read once)
+          let src := Std.HashSet.ofList (Inox.Sources.sourceFacts r)
+          -- `reachedI` and `queryI` (`reachedI_eq_P`, `queryI_eq_P`), with what they read of `r`
+          -- read once
+          let pI := Inox.Rules.pathsI r
+          let D := dataOf r
+          let S := sigsR r
+          let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+          let qs := queryEv r
+          let Qs := r.query.flatMap Inox.Instantiate.foralls
+          let riL := r.facts.filter (Inox.Rules.reachedIP pI (Inox.Rules.callsI r) D S)
+          IO.println s!"  reachedI: {riL.length} facts, {(riL.filter fun t => !src.contains t).length} not by sources"
+          -- the facts that the rules theorem in the intended model leaves to trust
+          let ax := Std.HashSet.ofList (Inox.Sources.axiomFacts r)
+          let ri := Std.HashSet.ofList riL
+          -- `enablesI`, reading the paths and the calls of all the steps once
+          let p := Inox.Rules.pathsSemP (pathsOf r) (Inox.Rules.allTargets r) r.fresh
+          let J := Inox.Rules.candsOf (Inox.Rules.startCands r) (Inox.Rules.allTargets r) r.fresh
+          let enI := fun t => Inox.Rules.cyclicFactQ r p J (Inox.Rules.startCands r)
+            (Inox.Rules.allTargets r) t
+          -- `clausesI`, with the table of the clauses of the steps built once
+          let qiL := r.facts.filter (Inox.Rules.queryIP pI D S Γ qs Qs)
+          let qi := Std.HashSet.ofList qiL
+          let cov := fun t => src.contains t || ri.contains t || enI t || qi.contains t
+          let C := (Inox.Extend.extend r.base r.fresh ++ r.facts.filter cov).map __eo_to_smt ++
+            Inox.Rules.guardedTrueD r ++
+            exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
+            substClauses r cov ++
+            witClausesV r (dataOf r) (sigsR r)
+              (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) true
+          let ce := Inox.entailCache [] C r.baseLits
+          let left := (r.facts.zip r.kinds).filter fun (t, _) =>
+            !(src.contains t || ax.contains t || ri.contains t || enI t || qi.contains t ||
+              ce.entailedBy (__eo_to_smt t) || guardedSubstC r.fresh ce t ||
+              plainSubstC r.fresh ce t)
+          let kinds := (left.map (·.2.1)).eraseDups
+          let counts := kinds.map fun k => s!"{k} {left.countP (·.2.1 == k)}"
+          IO.println (s!"  rulesI: {r.facts.length - left.length} of {r.facts.length} facts covered, " ++
+            s!"leaving [{", ".intercalate counts}]")
+          -- with the clauses of the closures of the lambdas of the query (`coveredIL`)
+          let LX := Inox.Rules.lamClausesI r
+          if !LX.isEmpty then
+            let CL := C ++ LX
+            let ceL := Inox.entailCache [] CL r.baseLits
+            let leftL := left.filter fun (t, _) =>
+              !(ceL.entailedBy (__eo_to_smt t) || guardedSubstC r.fresh ceL t ||
+                plainSubstC r.fresh ceL t)
+            let kindsL := (leftL.map (·.2.1)).eraseDups
+            let countsL := kindsL.map fun k => s!"{k} {leftL.countP (·.2.1 == k)}"
+            IO.println (s!"  rulesL: {r.facts.length - leftL.length} of {r.facts.length} facts covered, " ++
+              s!"leaving [{", ".intercalate countsL}]")
+          -- with typed query, N-ary/equality/completeness rules, and extra intended-model rules (`coveredITExt r [] [] true []`)
+          let J := Inox.Rules.callsI r
+          let r0 := fun φ => pI.unreach D S J φ || guardedEq pI.eqs J φ || pI.assumed D S J φ ||
+            pI.bodyInst D S J φ || pI.bodyInst2 D S J φ
+          let subR := (substituted r).filter fun q => r0 q.2
+          let riIT := Std.HashSet.ofList (r.facts.filter fun t =>
+            r0 (__eo_to_smt t) || subR.any (fun q => decide (q.1 = t)))
+          let subQ := (substitutedE r ++ foldedE r).filter fun q =>
+            decide (__eo_to_smt q.2.2 = q.2.1) && pI.instQuery D S Γ qs Qs [] true q.2.2
+          let qiIT := Std.HashSet.ofList (r.facts.filter fun t =>
+            pI.instQuery D S Γ qs Qs [] true t || subQ.any (fun q => decide (q.1 = t)) ||
+              pI.assumedQuery D S Γ qs true (__eo_to_smt t))
+          let covIT := fun t => src.contains t || riIT.contains t || enI t || qiIT.contains t
+          let CIT := (Inox.Extend.extend r.base r.fresh ++ r.facts.filter covIT).map __eo_to_smt ++
+            Inox.Rules.guardedTrueD r ++
+            exhaustClauses D ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
+            substClauses r covIT ++ witClausesV r D S Γ true ++ fieldClauses r [] true
+          let ceIT := Inox.entailCache [] CIT r.baseLits
+          let firstOrder := Inox.Certify.noFunSigsCheck D S
+          let eqIds := Inox.Certify.eqIdsOf r
+          -- what the rule recognizers read of the certificate (`Inox.Rules.ruleCtx`)
+          let rk := Inox.Rules.ruleCtx r
+          -- `openJunctionB` (`openJunctionWithBC`), sharing the answers of the search among the
+          -- facts
+          let ojI := Inox.Rules.CompleteMemo.Ix.mk' r ([] ++ Inox.Rules.baseCtx r)
+          let (leftITr, _) := (r.facts.zip r.kinds).foldl (fun (acc, c) (t, k) =>
+            if src.contains t || ax.contains t || riIT.contains t || enI t || qiIT.contains t ||
+                ceIT.entailedBy (__eo_to_smt t) || guardedSubstC r.fresh ceIT t ||
+                typedFn r.fresh pI.defs r.baseLits [] t || plainSubstC r.fresh ceIT t ||
+                Inox.Rules.extraRulesBP rk r t ||
+                (firstOrder && (Inox.Rules.bodyInstNIP rk [] true t || Inox.Rules.enablesEqBC rk r t))
+            then (acc, c)
+            else
+              let (oj, c) := Inox.Rules.CompleteMemo.openJunctionWithBC r [] ojI c t
+              if oj.1 || Inox.Rules.equalityIP rk eqIds t then (acc, c) else ((t, k) :: acc, c))
+            ([], Inox.Rules.CompleteMemo.Cache.empty r ([] ++ Inox.Rules.baseCtx r))
+          let leftIT := leftITr.reverse
+          let kindsIT := (leftIT.map (·.2.1)).eraseDups
+          let countsIT := kindsIT.map fun k => s!"{k} {leftIT.countP (·.2.1 == k)}"
+          IO.println (s!"  rulesIT: {r.facts.length - leftIT.length} of {r.facts.length} facts covered, " ++
+            s!"leaving [{", ".intercalate countsIT}]")
       if !ok then
         if let some d := terms? then
           if let some (_, why) := appliesTr d then
@@ -786,15 +915,30 @@ def main (args : List String) : IO UInt32 := do
       if input then
         if let (.ok certificate, some d) := (parsed, read?) then
           let c := Inox.Input.covers certificate
+          -- the refinements of the fields of Logos that the typings of the query read
+          -- (`Inox.AdtTypings.AdtOk`)
+          if links then
+            if let some (checked, r) := terms d then
+              let Rf := Inox.AdtTypings.srcAdtRefs certificate checked r
+              IO.println s!"  field refinements: {Rf.map fun (c, f, y, _) => (c, f, y)}"
           constraints := constraints + c.constraints
           encoded := encoded + c.covered.length
           let first := match c.first with
             | some why => s!"; of the first other, {why}"
             | none => ""
           IO.println s!"  input: {c.covered.length} of {c.constraints} constraints{first}"
-          let (holds, k, why) := match picked?.bind (·.2) with
-            | some j => j
-            | none => joined certificate d
+          -- the verdict is `certify`'s (`Inox.Certify.certify_sound`); where it doesn't hold, what
+          -- the theorems that trust something say is a diagnostic
+          let (holds, k, why) := match certified with
+            | some why => (true, 0, why)
+            | none =>
+              let (h, k, w) := match picked?.bind (·.2) with
+                | some j => j
+                | none => joined certificate d
+              if h && k == 0 then
+                (false, 0, s!"no theorem that trusts nothing applies, though the diagnostics say: {w}")
+              else (h, k, w)
+          if certified.isSome then certifiedInputs := certifiedInputs + 1
           if holds then inputs := inputs + 1
           if holds && k > 0 then trusting := trusting + 1
           let hasWitness := match d.logos with
@@ -803,6 +947,9 @@ def main (args : List String) : IO UInt32 := do
           let witness := if hasWitness then "" else
             " (no lowering witness: the link is found by matching)"
           IO.println s!"  no_input_solution: {why}{witness}"
+          let (low, lwhy) := loweredRead certificate d
+          if low then lowered := lowered + 1
+          IO.println s!"  lowered: {lwhy}"
           if !holds || (links && k > 0) then
             if let (.ok R, some (checked, r)) := (d.inputSets.get, terms d) then
               for line in census certificate checked R r do IO.println s!"  census: {line}"
@@ -825,6 +972,8 @@ def main (args : List String) : IO UInt32 := do
     IO.println s!"covers_encoded covers {encoded} of {constraints} constraints of their inputs"
     IO.println (s!"no_input_solution applies to {inputs} of {total} certificates, " ++
       s!"of which {trusting} trust facts or the lowering")
+    IO.println s!"the query is the lowering of the input for {lowered} of {total} certificates"
+    IO.println s!"certify holds of {certifiedInputs} of {total} certificates (Inox.Certify.certify_sound, certify_sound_sem, certify_sound_intended, certify_sound_intended_sem)"
     if compare then
       IO.println s!"with the links found by matching, it applies to {foundInputs} of {total}"
   return if proved == total && total > 0 then 0 else 1

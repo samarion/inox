@@ -117,8 +117,10 @@ inductive OfTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Pr
   | char {c : Int} (h : 0 ≤ c ∧ c < 65536) : OfTy cs ss .CharType (.CharV c)
   /-- The value of the unit type. -/
   | unit : OfTy cs ss .UnitType .UnitV
-  /-- A floating-point number: of bits below `2 ^ (e + s)`. -/
-  | fp {e s x : Int} (h : 0 ≤ x ∧ x < 2 ^ (e + s).toNat) : OfTy cs ss (.FPType e s) (.FPV e s x)
+  /-- A floating-point number: of bits below `2 ^ (e + s)`, canonical (no NaN other than the
+  NaN of the semantics), as Inox types it. -/
+  | fp {e s x : Int} (h : 0 ≤ x ∧ x < 2 ^ (e + s).toNat) (hc : fp_canonical e s x = x) :
+      OfTy cs ss (.FPType e s) (.FPV e s x)
   /-- A rounding mode. -/
   | rm (m : RoundingMode) : OfTy cs ss .RoundingModeType (.RoundingModeV m)
   /-- A string: of characters of codes below `196608`, as Inox types them. -/
@@ -4240,9 +4242,15 @@ theorem baseWitness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : baseWitness T 
   · cases h; exact ⟨.BoolV true, by simp only [fevalA], fun env' => Oracle.Det.leaf fun _ _ => rfl⟩
   · cases h
 
+theorem baseWitness_eval_with {T : Ty} {w : Expr} (h : baseWitness T = some w)
+    (qa : Question → Bool) (fuel : Int) (env : Env) :
+    eval_with O qa P true fuel env w = eval O P true fuel env w := by
+  unfold baseWitness at h
+  split at h <;> cases h <;> simp only [eval_with, eval]
+
 theorem baseWitness_typed' (hO : O.Sound) {T : Ty} {w : Expr} (h : baseWitness T = some w)
     (fuel : Int) (env : Env) :
-    ∃ v, eval O P fuel env w = .Ok v ∧ (∀ Q env', O.Det (.has_type Q env' v T) true) ∧
+    ∃ v, eval O P true fuel env w = .Ok v ∧ (∀ Q env', O.Det (.has_type Q env' v T) true) ∧
       ∀ Q env', O.Det (.has_shape Q env' v T) true := by
   have _ := hO
   unfold baseWitness at h
@@ -4257,37 +4265,34 @@ open Classical in
 /-- A witness has a value of its type, where the type parameters stand for what they do where it
 is evaluated. -/
 theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w)
-    (fuel : Int) (env : Env) :
-    ∃ v, feval noGraph O P fuel env w = .Ok v ∧
-      ∀ env', env_types env' = env_types env → O.Det (.has_type P env' v T) true := by
+    (tys : List TypeBinding) :
+    ∃ v, ∀ env', env_types env' = tys → O.Det (.has_type P env' v T) true := by
   unfold witness at h
   split at h
   · next Ts U =>
     obtain ⟨wu, hu, rfl⟩ := Option.map_eq_some_iff.mp h
-    refine ⟨.ClosureV (witParams Ts) wu (capture env (.Lambda (witParams Ts) wu)), by simp only [fevalA], fun env' henv => ?_⟩
-    have hft : O.Det (.function_terminates P env' (.ClosureV (witParams Ts) wu (capture env (.Lambda (witParams Ts) wu))) Ts) true :=
-      Inox.Typing.function_terminates_of_body_det (witParams_length Ts) fun env'' =>
+    refine ⟨.ClosureV (witParams Ts) wu (capture (.Env tys []) (.Lambda (witParams Ts) wu)), fun env' henv => ?_⟩
+    have hft : O.Det (.function_terminates P env' (.ClosureV (witParams Ts) wu (capture (.Env tys []) (.Lambda (witParams Ts) wu))) Ts) true :=
+      Inox.Typing.function_terminates_of_body_det (witParams_length Ts) fun qa env'' =>
         have h0 := baseWitness_typed' (P := P) hO hu 0 env''
-        ⟨0, Int.le_refl 0, h0.choose, h0.choose_spec.1⟩
+        ⟨0, Int.le_refl 0, h0.choose, (baseWitness_eval_with hu qa 0 env'').trans h0.choose_spec.1⟩
     have hpl : erase U = U := by
       cases U <;> simp [baseWitness] at hu <;> first | rfl | simp [erase]
-    have hfh : O.Det (.function_has_type P env' (.ClosureV (witParams Ts) wu (capture env (.Lambda (witParams Ts) wu))) Ts U) true := by
+    have hfh : O.Det (.function_has_type P env' (.ClosureV (witParams Ts) wu (capture (.Env tys []) (.Lambda (witParams Ts) wu))) Ts U) true := by
       apply Oracle.Det.step; intro qa hqa
       simp only [Oracle.rhsWith]
       refine decide_eq_true (fun vs fuel' r => ?_)
       simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
-      by_cases ha : apply O P fuel' (.ClosureV (witParams Ts) wu (capture env (.Lambda (witParams Ts) wu))) vs = .Ok r
+      by_cases ha : apply_with O qa P true fuel' (.ClosureV (witParams Ts) wu (capture (.Env tys []) (.Lambda (witParams Ts) wu))) vs = .Ok r
       · right
-        cases env with
-        | Env tys vars =>
-        simp only [capture, apply] at ha
+        simp only [capture, apply_with, baseWitness_eval_with hu] at ha
         split at ha
         · cases ha
         · split at ha
           · next bs hbs =>
             obtain ⟨r', hr, hrt, hrs⟩ :=
               baseWitness_typed' (P := P) hO hu (fuel' - 1)
-                (Env.Env tys (append_env bs (sort_bindings (trim_vars (.Lambda (witParams Ts) wu) [] vars))))
+                (Env.Env tys (append_env bs (sort_bindings (trim_vars (.Lambda (witParams Ts) wu) [] []))))
             rw [hr] at ha
             cases ha
             rw [hpl]
@@ -4298,12 +4303,24 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
           · cases ha
       · left; exact ha
     apply Oracle.Det.step; intro qa hqa
-    have hc : env_types (capture env (.Lambda (witParams Ts) wu)) = env_types env := by
-      cases env; rfl
+    have hc : env_types (capture (.Env tys []) (.Lambda (witParams Ts) wu)) = tys := rfl
+    have hadm : admissible O P (O.resolve tys (.FunctionType Ts U))
+        (.ClosureV (witParams Ts) wu (capture (.Env tys []) (.Lambda (witParams Ts) wu))) = true := by
+      unfold admissible
+      refine decide_eq_true ⟨[], ?_⟩
+      have hwt : ∀ ctx, type_of P [] (env_subst O tys) ctx wu = some U := by
+        intro ctx; cases U <;> simp [baseWitness] at hu <;> subst hu <;> first | rfl | (unfold type_of; rfl) | (simp only [type_of])
+      rw [hO.resolve]
+      simp [instances_ok, erase, value_checks, value_type, capture, trim_vars, sort_bindings,
+        captured_ctx, captured_check, hwt, param_types_wit, hpl]
+      have hU : O.resolve tys U = U := by
+        rw [hO.resolve]; cases U <;> simp [baseWitness] at hu <;> rfl
+      rw [erase_subst_resolve_all hO tys Ts, hU, hpl, hpl]
+      exact ⟨rfl, rfl⟩
     simp only [Oracle.rhsWith, param_types_wit, henv, hc, decide_true, Bool.true_and,
-      hqa _ _ hfh, hqa _ _ hft]
-  · obtain ⟨v, hv, ht⟩ := baseWitness_typed (P := P) hO h fuel env
-    exact ⟨v, hv, fun env' _ => ht env'⟩
+      hqa _ _ hfh, hqa _ _ hft, hadm]
+  · obtain ⟨v, _, ht⟩ := baseWitness_typed (P := P) hO h 0 (.Env tys [])
+    exact ⟨v, fun env' _ => ht env'⟩
 
 /-- Parameters whose types have values have values of their types. -/
 theorem inhabited_vals_det (hO : O.Sound) : ∀ (ps : List Param), inhabited ps = true →
@@ -4312,7 +4329,7 @@ theorem inhabited_vals_det (hO : O.Sound) : ∀ (ps : List Param), inhabited ps 
   | .Param x T :: ps, h, env => by
     simp only [inhabited, Bool.and_eq_true, Option.isSome_iff_exists] at h
     obtain ⟨⟨w, hw⟩, hps⟩ := h
-    obtain ⟨v, _, hv⟩ := witness_typed (P := P) hO hw 0 env
+    obtain ⟨v, hv⟩ := witness_typed (P := P) hO hw (env_types env)
     obtain ⟨vs, hvs⟩ := inhabited_vals_det hO ps hps (env_bind env x v)
     exact ⟨v :: vs, Oracle.Det.step fun qa hqa => by
       simp only [Oracle.rhsWith, hqa _ _ (hv env rfl), hqa _ _ hvs, Bool.and_self]⟩
@@ -4487,7 +4504,7 @@ theorem typed_refl (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
   | _, _, .bv _, _ => by rw [hO.value_eq]; simp
   | _, _, .char _, _ => by rw [hO.value_eq]; simp
   | _, _, .unit, _ => by rw [hO.value_eq]; simp
-  | _, _, .fp _, hT | _, _, .rm _, hT => by simp [noFnTy] at hT
+  | _, _, .fp _ _, hT | _, _, .rm _, hT => by simp [noFnTy] at hT
   | _, _, .str _, _ => by rw [hO.value_eq]; simp
   | _, _, .tparam _ _, _ => by rw [hO.value_eq]; simp
   | _, _, .fn, hT => by simp [noFnTy] at hT
@@ -4534,7 +4551,7 @@ theorem ofTy_base {cs : List Constructor} {ss : List ADTSort} :
       ∃ T0, OfTy cs ss T0 v ∧ (T0 matches .RefinementType _ _ _) = false
   | _, _, .refine h => ofTy_base h
   | _, _, h@(.int _) | _, _, h@(.bool _) | _, _, h@(.real _) | _, _, h@(.bv _)
-  | _, _, h@(.char _) | _, _, h@.unit | _, _, h@(.str _) | _, _, h@(.fp _) | _, _, h@(.rm _)
+  | _, _, h@(.char _) | _, _, h@.unit | _, _, h@(.str _) | _, _, h@(.fp _ _) | _, _, h@(.rm _)
   | _, _, h@(.tparam _ _) | _, _, h@.fn => ⟨_, h, rfl⟩
   | _, _, .adt hc hs hl hvs he => ⟨_, .adt hc hs hl hvs he, rfl⟩
   | _, _, .set h => ⟨_, .set h, rfl⟩
@@ -4726,7 +4743,7 @@ theorem etaCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Construct
           | bv _ => simp at hw0
           | char _ => simp at hw0
           | unit => simp at hw0
-          | fp _ => simp at hw0
+          | fp _ _ => simp at hw0
           | rm _ => simp at hw0
           | str _ => simp at hw0
           | tparam _ _ => simp at hw0
