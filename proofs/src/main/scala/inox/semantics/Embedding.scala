@@ -72,8 +72,8 @@ object Embedding {
   def propEquality(t: Type)(using Symbols): Option[TypedFunDef] = propEquality(t, Set.empty)
 
   private def propEquality(t: Type, seen: Set[Identifier])(using symbols: Symbols): Option[TypedFunDef] = t match {
-    case adt: ADTType if adt.getSort.hasEquality =>
-      val tfd = adt.getSort.equality.get
+    case adt: ADTType if adt.getSort.definition.isQuotient =>
+      val tfd = adt.getSort.definition.quotient.get.typed(adt.tps)
       if (!seen(tfd.id) && isProposition(tfd.fd.fullBody, seen + tfd.id, Set.empty)) Some(tfd) else None
     case _ => None
   }
@@ -216,7 +216,10 @@ object Embedding {
       case ADTSelector(a, id) => expr(a).map(S.ADTSelector(_, id))
       case Equals(l, r) if !isProposition(l) && !isProposition(r) && propEquality(l.getType).isDefined =>
         val tfd = propEquality(l.getType).get
-        for (ts <- types(tfd.tps); a <- expr(l); b <- expr(r)) yield S.FunctionInvocation(tfd.id, ts, list(Seq(a, b)))
+        // the equivalence is of the representations of the two values
+        val rep = l.getType.asInstanceOf[ADTType].getSort.definition.representation.id
+        for (ts <- types(tfd.tps); a <- expr(l); b <- expr(r))
+          yield S.FunctionInvocation(tfd.id, ts, list(Seq(a, b).map(S.ADTSelector(_, rep))))
       case Equals(l, r) if !isProposition(l) && !isProposition(r) && hasFunctions(l.getType) =>
         two(l, r)(S.ExtEquals(_, _))
       case e @ Equals(l, r) if isProposition(e) => two(l, r)(S.PropEquals(_, _))
@@ -271,7 +274,11 @@ object Embedding {
     val candidates = symbols.functions.values.flatMap { fd =>
       if (!inFragment(fd.fullBody) ||
           !(fd.params.map(_.tpe) :+ fd.returnType).forall(supported)) None
-      else expr(fd.fullBody).map(b => fd.id -> S.FunDef(fd.id, list(fd.tparams.map(_.id)), list(fd.params.map(_.id)), b))
+      else for {
+        b <- expr(fd.fullBody)
+        pts <- types(fd.params.map(_.tpe))
+        r <- tpe(fd.returnType)
+      } yield fd.id -> S.FunDef(fd.id, list(fd.tparams.map(_.id)), list(fd.params.map(_.id)), pts, r, b)
     }.toMap
     var covered = candidates
     var changed = true
@@ -298,7 +305,7 @@ object Embedding {
         case scala.Some(id) => S.Some(id)
         case scala.None => S.None()
       }
-      S.Sort(s.id, list(s.tparams.map(_.id)), option(s.invariant.map(_.id)), option(s.equality.map(_.id)))
+      S.Sort(s.id, list(s.tparams.map(_.id)), option(s.invariant.map(_.id)), option(s.quotient.map(_.id)))
     }),
     S.Nil(),
     S.NoFunctionEquality(),
@@ -335,7 +342,7 @@ object Embedding {
           env match {
             case S.Env(tys, vars) => bind_all(param_ids(params), list(vs)) match {
               // as a function is in a pi type, an instance without a value holds
-              case S.Ok(bs) => eval(P, fuel, S.Env(tys, append_env(bs, vars)), body) match {
+              case S.Ok(bs) => eval(P, true, fuel, S.Env(tys, append_env(bs, vars)), body) match {
                 case S.Ok(r) => value_holds(P, r)
                 case S.Stuck() => true
                 case _ => throw Unsupported()
@@ -350,15 +357,15 @@ object Embedding {
       case S.PropNot(a) => fails(P, env, a)
       case S.PropEquals(l, r) =>
         (holds(P, env, l) && holds(P, env, r)) || (fails(P, env, l) && fails(P, env, r))
-      case S.ExtEquals(l, r) => (eval(P, fuel, env, l), eval(P, fuel, env, r)) match {
+      case S.ExtEquals(l, r) => (eval(P, true, fuel, env, l), eval(P, true, fuel, env, r)) match {
         case (S.Ok(a), S.Ok(b)) => ext_equal(P, a, b)
         case _ => false
       }
-      case S.ExtElementOfSet(l, r) => (eval(P, fuel, env, l), eval(P, fuel, env, r)) match {
+      case S.ExtElementOfSet(l, r) => (eval(P, true, fuel, env, l), eval(P, true, fuel, env, r)) match {
         case (S.Ok(a), S.Ok(S.SetV(_, xs))) => ext_member(P, xs, a)
         case _ => false
       }
-      case S.ExtSubsetOf(l, r) => (eval(P, fuel, env, l), eval(P, fuel, env, r)) match {
+      case S.ExtSubsetOf(l, r) => (eval(P, true, fuel, env, l), eval(P, true, fuel, env, r)) match {
         case (S.Ok(S.SetV(_, xs)), S.Ok(S.SetV(_, ys))) => ext_subset(P, xs, ys)
         case _ => false
       }
@@ -385,15 +392,15 @@ object Embedding {
       case S.PropNot(a) => holds(P, env, a)
       case S.PropEquals(l, r) =>
         (holds(P, env, l) && fails(P, env, r)) || (fails(P, env, l) && holds(P, env, r))
-      case S.ExtEquals(l, r) => (eval(P, fuel, env, l), eval(P, fuel, env, r)) match {
+      case S.ExtEquals(l, r) => (eval(P, true, fuel, env, l), eval(P, true, fuel, env, r)) match {
         case (S.Ok(a), S.Ok(b)) => !ext_equal(P, a, b)
         case _ => false
       }
-      case S.ExtElementOfSet(l, r) => (eval(P, fuel, env, l), eval(P, fuel, env, r)) match {
+      case S.ExtElementOfSet(l, r) => (eval(P, true, fuel, env, l), eval(P, true, fuel, env, r)) match {
         case (S.Ok(a), S.Ok(S.SetV(_, xs))) => !ext_member(P, xs, a)
         case _ => false
       }
-      case S.ExtSubsetOf(l, r) => (eval(P, fuel, env, l), eval(P, fuel, env, r)) match {
+      case S.ExtSubsetOf(l, r) => (eval(P, true, fuel, env, l), eval(P, true, fuel, env, r)) match {
         case (S.Ok(S.SetV(_, xs)), S.Ok(S.SetV(_, ys))) => !ext_subset(P, xs, ys)
         case _ => false
       }
@@ -402,23 +409,39 @@ object Embedding {
       case _ => false
     }
     // a predicate that doesn't evaluate with `fuel` doesn't fail either
-    def fails(P: S.Program, env: S.Env, prop: S.Expr): Boolean = eval(P, fuel, env, prop) match {
+    def fails(P: S.Program, env: S.Env, prop: S.Expr): Boolean = eval(P, true, fuel, env, prop) match {
       case S.Ok(v) => value_fails(P, v)
       case _ => false
     }
     // a predicate that doesn't evaluate with `fuel` doesn't hold
-    def holds(P: S.Program, env: S.Env, prop: S.Expr): Boolean = eval(P, fuel, env, prop) match {
+    def holds(P: S.Program, env: S.Env, prop: S.Expr): Boolean = eval(P, true, fuel, env, prop) match {
       case S.Ok(v) => value_holds(P, v)
       case _ => false
     }
+    def assumption_holds(P: S.Program, env: S.Env, prop: S.Expr): Boolean = holds(P, env, prop)
+    def assumption_fails(P: S.Program, env: S.Env, prop: S.Expr): Boolean = fails(P, env, prop)
     def invariant_holds(P: S.Program, f: Identifier, args: S.List[S.Type], tenv: S.List[S.TypeBinding], v: S.Value): Boolean =
-      call(P, fuel, f, args, tenv, S.Cons(v, S.Nil())) == S.Ok(S.BoolV(true))
+      call(P, true, fuel, f, args, tenv, S.Cons(v, S.Nil())) == S.Ok(S.BoolV(true))
     def function_has_type(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type], to: S.Type): Boolean = throw Unsupported()
     def pi_has_type(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param], to: S.Type): Boolean = throw Unsupported()
     def function_terminates(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type]): Boolean = throw Unsupported()
     def pi_terminates(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param]): Boolean = throw Unsupported()
     def function_has_shape(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type], to: S.Type): Boolean = throw Unsupported()
     def has_shape(P: S.Program, env: S.Env, v: S.Value, t: S.Type): Boolean = throw Unsupported()
+    def admissible(P: S.Program, t: S.Type, v: S.Value): Boolean = throw Unsupported()
+    // the variables of a term: those that occur free in it are among them
+    private def variables(x: Any): Set[Identifier] = x match {
+      case S.Variable(id) => Set(id)
+      case p: Product => p.productIterator.flatMap(variables).toSet
+      case _ => Set()
+    }
+    def ctx_vars(ctx: S.List[S.Param], e: S.Expr): Boolean =
+      variables(e).forall(z => !occurs_free(z, e) || is_some_type(ctx_type(ctx, z)))
+    def eq_vars(cs: S.List[S.Constructor], ss: S.List[S.Sort], ctx: S.List[S.Param], e: S.Expr): Boolean =
+      variables(e).forall(z => !occurs_free(z, e) || (ctx_type(ctx, z) match {
+        case S.Some(t) => eq_type(ss, eq_sorts(cs, ss), S.Nil(), t)
+        case _ => false
+      }))
     // `has-type`, where the distinctness of the elements of a collection is decided with `fuel`
     def has_type(v_P: S.Program, env: S.Env, v: S.Value, t: S.Type): Boolean = {
       import S.*

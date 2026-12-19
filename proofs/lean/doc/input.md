@@ -180,7 +180,7 @@ whether each encoded expression is what the encoder makes of its expression
 `covers_encoded` states the theorem for a certificate: where the constraints
 that are covered all evaluate to `true` in a program that has the functions of
 the input, so do their encoded terms in a program that has their bodies after
-the encoders and defines the encoder's datatype as the encoder does, on values
+the encoders and defines the encoder's datatypes as the encoder does, on values
 of the free variables that relate. `inox-solution --input` says how many
 constraints of each certificate that covers, and what the first of the others
 has that isn't read.
@@ -1378,28 +1378,36 @@ hold, one that never evaluates to `true` (`never`):
 
 ## Solutions of the types of the input ([`TypedSolutions/`](../Inox/TypedSolutions/Sound.lean))
 
-The theorems on the terms read the typings of the query's variables as `true`
-(`typingsTrue`), so they don't cover the facts that follow from these typings:
-the clauses tagged `typing holds`, and the unrollings of the types that these
-reach. `no_typed_solution_tr` is about the solutions whose values have the
-types of the certificate's input instead (`Typed`), through the link of the
-input with the query: their types in the program with the refinements of the
-fields of the input, the refined results of the applications of the variables
-of function values, and members of the sets of refined integers that satisfy
-their predicates. The check covers these facts with the recognizers of the
-theorem on the input (`typedCovered`, in `Check.lean`), without the check that
-the input is lowered to the query; the link only selects the refinements.
+The checker reads each typing of a value, `((as typing!k T) mode x)`, as the
+call of its typing symbol at `x` (`typingSymbol`): a function of the query to
+the Booleans, `typing.` followed by the hexadecimal digits of `T`, and
+`typing.c` for the typings of contracts, which leave out the invariants of the
+datatypes. The query declares it and gives it no definition: the intended model
+interprets it as the typing of the input (`Inox.Lowered.typingG`), for every
+type. The theorems on the terms then don't cover the facts that state these
+typings (`Typed`, the clauses tagged `typing holds`) nor those that unfold them
+(`typing`, the unrollings of the types that these reach): they remain, as facts
+that hold where the typing symbols are the typings of the input.
+`no_typed_solution_tr` is about the solutions whose values have the types of
+the certificate's input (`Typed`), through the link of the input with the
+query: their types in the program with the refinements of the fields of the
+input, the refined results of the applications of the variables of function
+values, and members of the sets of refined integers that satisfy their
+predicates. The check covers these facts with the recognizers of the theorem on
+the input (`typedCovered`, in `Check.lean`), without the check that the input is
+lowered to the query; the link only selects the refinements.
 
 A typing of an element of a domain under a binder, such as the guard
 `((as typing!k T) "contract-domain" w)` of a quantifier, is part of the
-formula: where `T` is a refinement of the integers or the Booleans, the source
-expressions read it as its predicate at the element (`refinedPred`), and as
-`true` otherwise. The lowering then doesn't guard the body by the predicate of
-the parameter's refinement a second time (`guardedVars`).
+formula: it is the call of its typing symbol too, for every `T`. The lowering
+guards the body of a quantifier whose variables have refined sorts by the calls
+of their typing symbols (`typingGuard`), but not those that such a typing
+already guards (`guardedVars`). The typings of the captures of lambdas and the
+inhabitedness of types are still `true`.
 
 ## Inputs with bags ([`BagInput/`](../Inox/BagInput/Sound.lean))
 
-The link doesn't relate the bags of the input to the encoder's datatype in the
+The link doesn't relate the bags of the input to the encoder's bags in the
 query. Instead, `encodedInput` reads the input as the encoder makes it: the
 definitions of the encoder, which the certificate names in its `encoders`
 witness, and the encoded terms of the constraints, which the link lowers to the
@@ -1413,9 +1421,11 @@ with no functions or datatypes of their own. `no_input_solution_bagsTr` is the
 variant that trusts the facts that the check on the terms doesn't cover.
 
 A bag literal of one element with a positive multiplicity, `(bag.singleton e
-n)`, is encoded as the `Node` of a `Leaf` and of the `Elem` of `e` and `n`, under
-an `ite` whose condition is `false` (the encoder's test for the elements before
-it, of which there are none): `Encodes.single`, which `encodesCheck` checks.
+n)`, is encoded as the bag of the `Node` of a `Leaf` and of the `Elem` of `e` and
+`n`, under an `ite` whose condition is `false` (the encoder's test for the
+elements before it, of which there are none): `Encodes.single`, which
+`encodesCheck` checks. The operand of an operation is the tree of a bag: the
+tree that a bag is built of, or the field `tree` of another bag (`IsOperand`).
 
 The constraints of `expressions/bags` with one bag operation, and those with
 bag literals of one element, have no solution so.

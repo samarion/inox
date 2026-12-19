@@ -344,12 +344,18 @@ trait SymbolOps extends TypeOps { self =>
   /** The invariant that the construction `adt` must satisfy, unless it trivially holds: the invariant
     * of its sort applied to it, where the tests and selections of the constructed value are those of
     * `adt`, which keeps constructions whose constructor the invariant doesn't constrain unguarded. */
-  def constructionInvariant(adt: ADT): Option[Expr] = adt.getConstructor.sort.invariant.flatMap { tfd =>
+  def constructionInvariant(adt: ADT): Option[Expr] = constructionInvariant(adt, adt.args.forall(isAlwaysPure))
+
+  /** The [[constructionInvariant]] of `adt`, whose fields are pure if `pureFields` holds: the
+    * simplifier, which knows it, doesn't check again the fields of each nested construction, such
+    * as the tail of a list, which made the simplification of nested constructions exponential. */
+  def constructionInvariant(adt: ADT, pureFields: => Boolean): Option[Expr] = adt.getConstructor.sort.invariant.flatMap { tfd =>
     val param = tfd.params.head.toVariable
     val cons = adt.getConstructor
+    lazy val pure = pureFields
     val inlined = exprOps.postMap {
       case IsConstructor(`param`, id) => Some(BooleanLiteral(id == adt.id))
-      case ADTSelector(`param`, sel) if cons.fields.exists(_.id == sel) && adt.args.forall(isAlwaysPure) =>
+      case ADTSelector(`param`, sel) if cons.fields.exists(_.id == sel) && pure =>
         Some(adt.args(cons.definition.selectorID2Index(sel)))
       case _ => None
     }(tfd.fullBody)
@@ -811,6 +817,10 @@ trait SymbolOps extends TypeOps { self =>
     case IntegerType() => IntegerLiteral(i)
     case BVType(signed, size) => BVLiteral(signed, i, size)
     case CharType() => CharLiteral(i.toChar)
+    case StringType() =>
+      // `i` is written in bijective base 26 over the letters, from the empty string up
+      def letters(n: Long): List[Int] = if (n == 0) Nil else letters((n - 1) / 26) :+ ('a' + ((n - 1) % 26).toInt)
+      StringLiteral(letters(Integer.toUnsignedLong(i)))
     case RealType() => FractionLiteral(i, 1)
     case UnitType() => UnitLiteral()
     case tp: TypeParameter => GenericValue(tp, i)
@@ -1417,6 +1427,17 @@ trait SymbolOps extends TypeOps { self =>
   }
 
 
+  /** Whether `e` selects a field of a value of a quotient (see [[Definitions.IsQuotient]]): the
+    * simplifiers neither select it from a construction nor evaluate it, and leave it to the
+    * solvers and the evaluator to say what the value is read as. */
+  def isQuotientRep(e: Expr): Boolean = e match {
+    case ADTSelector(adt, _) => adt.getType match {
+      case tpe: ADTType => lookupSort(tpe.id).exists(_.isQuotient)
+      case _ => false
+    }
+    case _ => false
+  }
+
   /** Simplifies the provided adt selector.
     * @see [[Expressions.ADTSelector ADTSelector]]
     */
@@ -1424,7 +1445,9 @@ trait SymbolOps extends TypeOps { self =>
     adt match {
       case a @ ADT(id, tps, fields) =>
         val cons = a.getConstructor
-        if (!cons.sort.hasInvariant && cons.fields.exists(_.id == selector) && fields.forall(isAlwaysPure)) {
+        // the representative of a quotient's class is only equivalent to the representation it was built from
+        if (!cons.sort.hasInvariant && !cons.sort.definition.isQuotient &&
+            cons.fields.exists(_.id == selector) && fields.forall(isAlwaysPure)) {
           fields(cons.definition.selectorID2Index(selector))
         } else {
           ADTSelector(adt, selector).copiedFrom(adt)

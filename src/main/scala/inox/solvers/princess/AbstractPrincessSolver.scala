@@ -21,6 +21,7 @@ import ap.parser.{Context => _, _}
 import ap.basetypes._
 import ap.theories.{ADT => PADT, _}
 import ap.theories.{ModuloArithmetic => Mod}
+import ap.theories.strings.{SeqStringTheory, StringTheory}
 import ap.types.UninterpretedSortTheory
 
 import utils._
@@ -67,6 +68,20 @@ abstract class AbstractPrincessSolver(override val program: Program,
     }
   )
 
+  /** The strings of Princess, whose characters are at most `maxChar`, as in SMT-LIB. The theory is
+    * added to the prover with the first string, and again after the pop of the scope that added it,
+    * as the symbols are (see `declared`). */
+  private lazy val maxChar = solvers.maxStringChar(options)
+  private lazy val strings: SeqStringTheory = SeqStringTheory(maxChar + 1)
+  private var stringsAdded = false
+  private def stringTheory: SeqStringTheory = {
+    if (!stringsAdded) {
+      p.addTheory(declared(strings)(p.addTheory(_)))
+      stringsAdded = true
+    }
+    strings
+  }
+
   // Internal maps storing created Constant, Variables, ADT and Function symbols
   private[princess] val variables = new IncrementalBijection[Variable, IExpression]
   private[princess] val functions = new IncrementalBijection[TypedFunDef, IFunction]
@@ -74,6 +89,8 @@ abstract class AbstractPrincessSolver(override val program: Program,
   // The symbols are named by the solver rather than with the identifiers' global ids
   private val symbolNames = new SymbolNames
   private[princess] val lambdas = new IncrementalBijection[FunctionType, IFunction]
+  // First-order uninterpreted functions, such as the `abs` of a quotient (see `unrolling.QuotientTemplates`)
+  private[princess] val uninterpreted = new IncrementalBijection[(Identifier, FunctionType), IFunction]
 
   private[princess] val constructors = new IncrementalBijection[ConsType, IFunction]
   private[princess] val selectors    = new IncrementalBijection[(ConsType, Int), IFunction]
@@ -91,6 +108,7 @@ abstract class AbstractPrincessSolver(override val program: Program,
     case IntegerType() => sorts.cached(tpe)(Sort.Integer)
     case ft: FunctionType => sorts.cached(ft)(Sort.createInfUninterpretedSort(ft.toString))
     case CharType() => sorts.cached(tpe)(Mod.UnsignedBVSort(16))
+    case StringType() => sorts.cached(tpe)(stringTheory.StringSort)
     case BVType(true, size) => sorts.cached(tpe)(Mod.SignedBVSort(size))
     case BVType(false, size) => sorts.cached(tpe)(Mod.UnsignedBVSort(size))
     case _ => unsupported(tpe)
@@ -211,7 +229,7 @@ abstract class AbstractPrincessSolver(override val program: Program,
         val (sort, tester) = testers.toB(ADTCons(id, tps))
         sort.hasCtor(parseTerm(expr), tester)
 
-      case (_: FunctionInvocation) | (_: Application) | (_: ADTSelector) | (_: TupleSelect) =>
+      case (_: FunctionInvocation) | (_: Application) | (_: ADTSelector) | (_: TupleSelect) | (_: UninterpretedCall) =>
         parseTerm(expr) === 0
 
       case IfExpr(cond, thenn, elze) =>
@@ -228,6 +246,12 @@ abstract class AbstractPrincessSolver(override val program: Program,
           }
           val pArgs = for (a <- args) yield parseTerm(a)
           IFunApp(f, pArgs)
+
+        case UninterpretedCall(id, Seq(), args, ft: FunctionType) =>
+          val f = uninterpreted.cachedB((id, ft)) {
+            declared(p.createFunction(symbolNames(id), args.size))(p.addFunction(_))
+          }
+          IFunApp(f, args.map(parseTerm))
 
         case Application(caller, args) =>
           val f = lambdas.cachedB(caller.getType.asInstanceOf[FunctionType]) {
@@ -293,6 +317,26 @@ abstract class AbstractPrincessSolver(override val program: Program,
 
         case CharLiteral(c) =>
           Mod.cast2UnsignedBV(16, c.toInt)
+
+        // STRINGS
+        case lit: StringLiteral =>
+          val cps = lit.value
+          if (cps.exists(_ > maxChar)) unsupported(expr, "string with characters outside of the alphabet (see --strings-bmp)")
+          val st = stringTheory
+          cps.foldRight(IFunApp(st.str_empty, Seq()): ITerm)((c, s) => IFunApp(st.str_cons, Seq(st.int2Char(IIntLit(IdealInt(c))), s)))
+
+        case StringConcat(lhs, rhs) =>
+          IFunApp(stringTheory.str_++, Seq(parseTerm(lhs), parseTerm(rhs)))
+
+        case StringLength(s) =>
+          IFunApp(stringTheory.str_len, Seq(parseTerm(s)))
+
+        // As in SMT-LIB, whose substrings are given by their length
+        case SubString(s, start, Plus(start2, length)) if start == start2 =>
+          IFunApp(stringTheory.str_substr, Seq(parseTerm(s), parseTerm(start), parseTerm(length)))
+
+        case SubString(s, start, end) =>
+          IFunApp(stringTheory.str_substr, Seq(parseTerm(s), parseTerm(start), parseTerm(Minus(end, start))))
 
         // INTEGER ARITHMETIC
         case Plus(lhs, rhs) => lhs.getType match {
@@ -392,7 +436,8 @@ abstract class AbstractPrincessSolver(override val program: Program,
         case BVType(true, bits) => Mod.cast2UnsignedBV(bits, res)
         // Princess functions are declared without sorts: their applications are integers, which the bit-vector
         // operations reject, so those of unsigned bit-vectors are cast as well
-        case BVType(false, bits) if expr.isInstanceOf[FunctionInvocation] || expr.isInstanceOf[Application] =>
+        case BVType(false, bits)
+            if expr.isInstanceOf[FunctionInvocation] || expr.isInstanceOf[Application] || expr.isInstanceOf[UninterpretedCall] =>
           Mod.cast2UnsignedBV(bits, res)
         case _ => res
       }
@@ -514,6 +559,12 @@ abstract class AbstractPrincessSolver(override val program: Program,
           case IIntLit(i) => BVLiteral(signed, i.bigIntValue, size)
         }
 
+        case StringType() => evalToTerm(iexpr)(ctx.model).flatMap { t =>
+          scala.util.Try(StringTheory.term2List(t.asInstanceOf[ITerm])).toOption
+            .filter(_.forall(_ <= maxChar))
+            .map(cps => StringLiteral(cps.map(_.toInt)))
+        }
+
         case CharType() => evalToTerm(iexpr)(ctx.model).collect {
           case IFunApp(Mod.mod_cast, Seq(_, _, IIntLit(i))) => CharLiteral(i.intValue.toChar)
           case IIntLit(i) => CharLiteral(i.intValue.toChar)
@@ -613,6 +664,9 @@ abstract class AbstractPrincessSolver(override val program: Program,
         case (IFunApp(fun, args), _) if functions `containsB` fun =>
           val tfd = functions.toA(fun)
           FunctionInvocation(tfd.id, tfd.tps, (args zip tfd.params).map(p => rec(p._1, p._2.getType)))
+        case (IFunApp(fun, args), _) if uninterpreted `containsB` fun =>
+          val (id, ft @ FunctionType(from, _)) = uninterpreted.toA(fun)
+          UninterpretedCall(id, Seq(), (args zip from).map(p => rec(p._1, p._2)), ft)
         case (IFunApp(fun, args), _) if lambdas `containsB` fun =>
           val ft @ FunctionType(from, _) = lambdas.toA(fun)
           Application(rec(args.head, ft), (args.tail zip from).map(p => rec(p._1, p._2)))
@@ -762,6 +816,7 @@ abstract class AbstractPrincessSolver(override val program: Program,
     variables.clear()
     functions.clear()
     lambdas.clear()
+    uninterpreted.clear()
 
     constructors.clear()
     selectors.clear()
@@ -771,6 +826,7 @@ abstract class AbstractPrincessSolver(override val program: Program,
 
     scopes = Nil
     p.reset
+    stringsAdded = false
     interruptCheckSat.set(false)
   }
 

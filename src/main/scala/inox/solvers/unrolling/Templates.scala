@@ -20,7 +20,7 @@ trait Templates
      with FunctionTemplates
      with LambdaTemplates
      with QuantificationTemplates
-     with EqualityTemplates
+     with QuotientTemplates
      with TypeTemplates
      with WitnessTemplates
      with BlockerGraph
@@ -89,7 +89,9 @@ trait Templates
   trait Manager extends IncrementalStateWrapper {
     def unrollGeneration: Option[Int]
 
-    def unroll: Clauses
+    /** Unrolls the items that are due at the current generation, or where `focus` isn't empty,
+      * the items of these blockers only, whatever their generation (see [[Templates.unroll]]). */
+    def unroll(focus: Set[Encoded] = OrderedSet.empty): Clauses
     def satisfactionAssumptions: Seq[Encoded]
     def refutationAssumptions: Seq[Encoded]
     def promoteBlocker(b: Encoded): Boolean
@@ -124,9 +126,13 @@ trait Templates
     def promote(key: K): Option[Pending[K, I]] =
       entries.get(key).map { case (_, items) => Pending(entries.updated(key, (currentGeneration, items))) }
 
-    /** The keys that are due at the current generation, with their items, and the keys left. */
-    def dequeue: (Seq[(K, Int, Set[I])], Pending[K, I]) = {
-      val (due, rest) = entries.partition(_._2._1 <= currentGeneration)
+    /** The keys that are due at the current generation, or where `focus` isn't empty, the keys
+      * whose blocker (see `blocker`) it holds, whatever their generation, with their items, and
+      * the keys left. */
+    def dequeue(focus: Set[Encoded], blocker: K => Encoded): (Seq[(K, Int, Set[I])], Pending[K, I]) = {
+      val (due, rest) =
+        if (focus.nonEmpty) entries.partition { case (k, _) => focus(blocker(k)) }
+        else entries.partition(_._2._1 <= currentGeneration)
       (due.toSeq.map { case (k, (gen, items)) => (k, gen, items) }, Pending(rest))
     }
   }
@@ -138,18 +144,34 @@ trait Templates
   private val managers: Seq[Manager] = Seq(
     functionsManager,
     typesManager,
-    equalityManager,
+    quotientManager,
     lambdasManager,
     quantificationsManager
   )
 
   protected def canUnroll: Boolean = managers.exists(_.unrollGeneration.isDefined)
-  protected def unroll: Clauses = {
-    assert(canUnroll, "Impossible to unroll further")
-    currentGen = managers.flatMap(_.unrollGeneration).min + 1
-    reporter.debug("Unrolling generation [" + currentGen + "]")
-    managers.flatMap(_.unroll)
+  /** Unrolls the items of the next generation, or where `focus` isn't empty, the items of these
+    * blockers only, whatever their generation, without starting a new generation. The
+    * instantiations of quantifiers that are due at the current generation are unrolled either way. */
+  protected def unroll(focus: Set[Encoded] = OrderedSet.empty): Clauses = {
+    if (focus.isEmpty) {
+      assert(canUnroll, "Impossible to unroll further")
+      currentGen = managers.flatMap(_.unrollGeneration).min + 1
+      reporter.debug("Unrolling generation [" + currentGen + "]")
+    } else {
+      reporter.debug("Unrolling the " + focus.size + " focused blockers")
+    }
+    managers.flatMap(_.unroll(focus))
   }
+
+  /** Whether unfoldings are deferred until a model needs them (see [[TemplateGenerator.exactlyTyped]]). */
+  protected def hasDeferred: Boolean = functionsManager.hasDeferred
+
+  /** Unfolds the deferred calls (see [[TemplateGenerator.exactlyTyped]]). */
+  protected def unrollDeferred(): Clauses = functionsManager.unrollDeferred()
+
+  /** The pending blockers. */
+  protected def pendingBlockers: Seq[Encoded] = managers.flatMap(_.satisfactionAssumptions).flatMap(b => extractNot(b))
 
   protected def satisfactionAssumptions: Seq[Encoded] = managers.flatMap(_.satisfactionAssumptions)
   protected def refutationAssumptions: Seq[Encoded] = managers.flatMap(_.refutationAssumptions)
@@ -241,7 +263,7 @@ trait Templates
   }
 
   /** Represents a named function call in the unfolding procedure */
-  case class Call(callee: Callee, args: Seq[Arg], tpSubst: Seq[Arg]) extends Item {
+  case class Call(callee: Callee, args: Seq[Arg], tpSubst: Seq[Arg], polarity: Option[Boolean] = None) extends Item {
     override def toString: String = {
       def pArgs(args: Seq[Arg]): String = args.map {
         case Right(m) => m.toString
@@ -314,23 +336,6 @@ trait Templates
     * the decomposition of each free collection with all the free collections of its type. */
   private[unrolling] val decompositionKeys: MutableSet[Expr] = LinkedHashSet.empty
 
-  /** Represents an equality relation between two instances of a given type. The clauses of the
-    * template that has a `defined` equality say what it is of its terms, and it is not unfolded
-    * (see the case of [[Equals]] in [[mkExprClauses]]). */
-  case class Equality(tpe: Type, e1: Encoded, e2: Encoded, defined: Boolean = false) extends Item {
-    override def toString: String =
-      s"${asString(e1)} == ${asString(e2)} (of type ${tpe.asString})"
-
-    def substitute(substituter: Encoded => Encoded): Equality = copy(
-      e1 = substituter(e1),
-      e2 = substituter(e2)
-    )
-
-    def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): Equality = substitute(substituter)
-
-    lazy val symbols: (Variable, Encoded) = equalitySymbol(tpe)
-  }
-
   /** Template instantiations
     *
     * [[Template]] instances, when provided with concrete arguments and a
@@ -380,7 +385,6 @@ trait Templates
   type Types      = Map[Encoded, Set[Typing]]
   type Matchers   = Map[Encoded, Set[Matcher]]
   type Reads = Map[Encoded, Set[Read]]
-  type Equalities = Map[Encoded, Set[Equality]]
   type Pointers   = Map[Encoded, Encoded]
 
   /** The items of a template under their blockers. The blockers and the items under each blocker
@@ -400,7 +404,6 @@ trait Templates
     def apps: Apps = ofKind { case a: App => a }
     def matchers: Matchers = ofKind { case m: Matcher => m }
     def reads: Reads = ofKind { case r: Read => r }
-    def equalities: Equalities = ofKind { case e: Equality => e }
     def typings: Types = ofKind { case t: Typing => t }
   }
 
@@ -504,7 +507,7 @@ trait Templates
 
     val clauses : Clauses,
 
-    /** The calls, applications, matchers, collection reads, equalities and typings under each blocker. */
+    /** The calls, applications, matchers, collection reads and typings under each blocker. */
     val items   : Items,
 
     val lambdas         : Seq[LambdaTemplate],
@@ -742,7 +745,6 @@ trait Templates
         val result = res.flatten.toOrderedMap
 
         result ++ (expr match {
-          case QuantificationMatcher(c, Seq(e1, _)) if c == equalitySymbol(e1.getType)._1 => None
           case QuantificationMatcher(c, args) =>
             // Note that we rely here on the fact that foldRight visits the matcher's arguments first,
             // so any Matcher in arguments will belong to the `result` map
@@ -769,11 +771,11 @@ trait Templates
         case None => Left(encoder(arg))
       }
 
-      // The items are collected in their order of occurrence rather than in hash order (see [[Items]])
+      // The items are collected in their order of occurrence rather than in hash order (see [[Items]]).
       val calls = exprOps.collectPreorder[Call] {
-        case FunctionInvocation(id, tps, args) =>
+        case fi @ FunctionInvocation(id, tps, args) =>
           val tpVars = tps.flatMap(variableSeq).distinct
-          Seq(Call(Defined(getFunction(id, tps)), args.map(encodeArg), tpVars.map(encodeArg)))
+          Seq(Call(Defined(getFunction(id, tps)), args.map(encodeArg), tpVars.map(encodeArg), polarizedCalls.get(fi)))
         // The applications of the free functions of interpreted uninterpreted functions unfold their
         // interpretations
         case Application(f: Variable, args) => interpretedFunctions.get(f) match {
@@ -781,17 +783,14 @@ trait Templates
           case None => Seq.empty
         }
         case _ => Seq.empty
-      } (expr).filter { case Call(callee, args, _) =>
+      } (expr).filter { case Call(callee, args, _, _) =>
         !optCall.exists(p => p._1 == callee && p._2 == args)
       }
 
       val apps = exprOps.collectPreorder[Application] {
         case app: Application => Seq(app)
         case _ => Seq.empty
-      } (expr).filter {
-        case Application(c, Seq(e1, e2)) => c != equalitySymbol(e1.getType)._1
-        case _ => true
-      }.map { case app @ Application(c, args) =>
+      } (expr).map { case app @ Application(c, args) =>
         val tpe = c.getType.asInstanceOf[FunctionType]
         App(encoder(c), tpe, args.map(encodeArg), encoder(app))
       }.filter(i => Some(i) != optApp)
@@ -855,7 +854,7 @@ trait Templates
                 substMap: Map[Variable, Encoded]): Map[Variable, Encoded] =
       tmplClauses.condVars ++ tmplClauses.exprVars + pathVar ++ arguments ++ substMap ++
         tmplClauses.lambdas.map(_.ids) ++ tmplClauses.quantifications.flatMap(_.mapping) ++
-        tmplClauses.equalities.flatMap(_._2.map(_.symbols)) ++ typeCaches.tpSubst ++ uninterpretedSubst
+        typeCaches.tpSubst ++ uninterpretedSubst
 
     def encode(
       pathVar: (Variable, Encoded),
@@ -867,7 +866,6 @@ trait Templates
       partial: Boolean = false
     ): Encoding = {
       import tmplClauses.{condVars, exprVars, guardedExprs, equations => eqs, lambdas, quantifications => quants, definitions}
-      val equals = tmplClauses.equalities
 
       val idToTrId : Map[Variable, Encoded] = symbols(pathVar, arguments, tmplClauses, substMap)
       val encoder: Expr => Encoded = mkEncoder(idToTrId)
@@ -879,7 +877,7 @@ trait Templates
 
       val (clauses, items, pointers) = {
         var clauses  : Clauses  = Seq.empty
-        var items    : Items    = asItems(tmplClauses.types) `merge` asItems(equals)
+        var items    : Items    = asItems(tmplClauses.types)
         var pointers : Pointers = OrderedMap.empty
 
         val pv = pathVar._1
@@ -998,7 +996,7 @@ trait Templates
     *
     * [[clauses]] then runs the item stage, which instantiates
     *  6. the calls and applications, which define whether the template fails, and then
-    *  7. the matchers, collection reads and equalities.
+    *  7. the matchers and collection reads.
     */
   final class Instantiation private[unrolling] (
     contents: TemplateContents,
@@ -1018,6 +1016,15 @@ trait Templates
       val freshSubst = contents.exprVars.map { case (v, vT) => vT -> encodeSymbol(v) } ++
                        freshConds(aVar, contents.condVars, contents.condTree)
       subst = freshSubst.view.mapValues(Left(_)).toOrderedMap ++ baseSubst
+      // The representative that is read of a value of a quotient has one symbol for the value,
+      // when the instance makes no part of the value: a symbol for each instance would be
+      // another term for each, which the matchers over it would never be done with.
+      val bound = mkSubstituter(baseSubst.view.mapValues(_.encoded).toOrderedMap)
+      val full = mkSubstituter(substitution)
+      for ((_, tps) <- contents.items.typings; case Typing(_, value, QuotientRead(rep)) <- tps
+           if !baseSubst.contains(rep) && bound(value) == full(value)) {
+        subst += rep -> Left(quotientReadSymbols.getOrElseUpdate(bound(value), full(rep)))
+      }
       made ++= freshSubst.keys.filterNot(baseSubst.contains)
     }
 
@@ -1102,22 +1109,20 @@ trait Templates
     def clauses(
       failure: Option[Encoded] = None,
       exempt: App => Boolean = _ => false,
-      onMatcher: (Encoded, Matcher) => Clauses = instantiateMatcher(_, _),
-      onEquality: (Encoded, Equality) => Clauses = instantiateEquality(_, _)
-    ): Clauses = substClauses ++ itemClauses(failure, exempt, onMatcher, onEquality)
+      onMatcher: (Encoded, Matcher) => Clauses = instantiateMatcher(_, _)
+    ): Clauses = substClauses ++ itemClauses(failure, exempt, onMatcher)
 
     /** Instantiates the clauses and the items of the contents under their blockers: first the calls
-      * and applications, then the matchers, collection reads and equalities.
+      * and applications, then the matchers and collection reads.
       *
       * The body of a function or lambda fails iff `failure` holds, while other templates assert
       * that their failure literals don't hold. The applications that `exempt` picks may fail. The
-      * templates that handle matchers or equalities differently pass `onMatcher` or `onEquality`,
-      * which receive these items under their substituted blockers. */
+      * templates that handle matchers differently pass `onMatcher`, which receives them under their
+      * substituted blockers. */
     def itemClauses(
       failure: Option[Encoded] = None,
       exempt: App => Boolean = _ => false,
-      onMatcher: (Encoded, Matcher) => Clauses = instantiateMatcher(_, _),
-      onEquality: (Encoded, Equality) => Clauses = instantiateEquality(_, _)
+      onMatcher: (Encoded, Matcher) => Clauses = instantiateMatcher(_, _)
     ): Clauses = {
       val literals = contents.failures.getOrElse(Seq.empty)
 
@@ -1166,10 +1171,6 @@ trait Templates
 
       each { case r: Read => r } { (bp, r) =>
         allClauses ++= instantiateRead(bp, r.substitute(substituter))
-      }
-
-      each { case e: Equality => e } { (bp, e) =>
-        allClauses ++= onEquality(bp, e.substitute(substituter))
       }
 
       allClauses.toSeq

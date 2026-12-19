@@ -17,8 +17,19 @@ trait SolverFacades { self: Templates =>
     /** Whether a manager has items left to unroll. */
     def canUnroll: Boolean = self.canUnroll
 
-    /** Unrolls the items of the next generation, and returns their clauses. */
-    def unroll: Clauses = self.unroll
+    /** Whether the unfolding of calls of exactly typed functions is still deferred, so that a
+      * model may not satisfy their bodies yet (see [[TemplateGenerator.exactlyTyped]]). */
+    def hasDeferred: Boolean = self.hasDeferred
+
+    /** Unfolds the deferred calls and equalities, and returns their clauses. */
+    def unrollDeferred(): Clauses = self.unrollDeferred()
+
+    /** Unrolls the items of the next generation, or where `focus` isn't empty, the items of these
+      * blockers only, and returns their clauses (see [[Templates.unroll]]). */
+    def unroll(focus: Set[Encoded] = inox.collections.OrderedSet.empty): Clauses = self.unroll(focus)
+
+    /** @see [[Templates.pendingBlockers]] */
+    def pendingBlockers: Seq[Encoded] = self.pendingBlockers
 
     /** The negations of the blockers of the items left to unroll, which a model must satisfy. */
     def satisfactionAssumptions: Seq[Encoded] = self.satisfactionAssumptions
@@ -39,13 +50,37 @@ trait SolverFacades { self: Templates =>
       self.instantiateVariable(v, bindings)
   }
 
-  /** The congruences of calls, which the models of the proof checks call for (see
-    * [[FunctionTemplates.modelCongruences]]). */
+  /** The congruences of calls, which the models of the proof checks call for. */
   object congruences {
-    def hasWaiting: Boolean = self.hasWaitingCongruences
+    /** @see [[FunctionTemplates.quotientCongruences]] */
+    def ofQuotients(holds: Encoded => Boolean, value: (Encoded, Type) => Option[Expr]): Clauses =
+      self.quotientCongruences(holds, value)
+  }
 
-    /** @see [[FunctionTemplates.modelCongruences]] */
-    def ofModel(holds: Encoded => Boolean): Clauses = self.modelCongruences(holds)
+  /** The relations of the values of quotients, which the models call for (see
+    * [[QuotientTemplates.modelQuotients]]). */
+  object quotients {
+    def hasWaiting: Boolean = self.hasWaitingQuotients
+
+    /** @see [[QuotientTemplates.modelQuotients]] */
+    def ofModel(holds: Encoded => Option[Boolean], value: (Encoded, Type) => Option[Expr],
+                equivalent: (ADTType, Expr, Expr) => Option[Boolean], evaluated: Expr => Option[Boolean]): Clauses =
+      self.modelQuotients(holds, value, equivalent, evaluated)
+
+    /** @see [[QuotientTemplates.equatedQuotients]] */
+    def equated(holds: Encoded => Option[Boolean], value: (Encoded, Type) => Option[Expr],
+                evaluated: Expr => Option[Boolean]): (Clauses, Seq[Encoded], Boolean) =
+      self.equatedQuotients(holds, value, evaluated)
+
+    /** @see [[QuotientTemplates.forcedQuotients]] */
+    def forced(literals: Set[Encoded]): Clauses = self.forcedQuotients(literals)
+
+    /** @see [[QuotientTemplates.modelTies]] */
+    def tiesOfModel(holds: Encoded => Option[Boolean], only: Set[Encoded]): Clauses = self.modelTies(holds, only)
+
+    /** @see [[QuotientTemplates.untiedQuotients]] */
+    def untied(holds: Encoded => Option[Boolean], evaluable: Boolean): (Clauses, Seq[(Encoded, Encoded)]) =
+      self.untiedQuotients(holds, evaluable)
   }
 
   /** The distinguishing inputs of first-class functions (see [[WitnessTemplates]]). */

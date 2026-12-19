@@ -691,6 +691,58 @@ equations of lambdas of that reading are those of closures (`lamsOf`), the
 reports are of `no_solution_of_reachedL` and say how many lambdas it takes as
 the closures of their bodies.
 
+With `--input`, the verdict on the input is `Inox.Certify.certify`
+([`Inox/Certify/Check.lean`](../Inox/Certify/Check.lean)), which makes every
+choice of the readings of the script and of the input, of the link and of the
+theorem that the reports above make, and holds only where a theorem that trusts
+nothing applies: `Inox.Certify.certify_sound`
+([`Inox/Certify/Sound.lean`](../Inox/Certify/Sound.lean)) says that the input
+that `readInput` reads then has no solution, given the soundness of Logos and an
+oracle of the semantics only, and `Inox.Certify.certify_sound_intended` says it for the oracle of the semantics,
+`Oracle.intended`, given the soundness and typing preservation of Logos only (and
+`Inox.Closed.certify_sound_closed` in [`Inox/Closed.lean`](../Inox/Closed.lean)
+discharges those Logos hypotheses against the trusted CPC kernel). The
+earlier `assumesNoPropOf` gate has been retired: `certify` now covers inputs
+that assume a proposition (`PropAssume`), since the proof-tree truth and
+joined-reading semantics guard `PropAssume` directly; `Inox.Certify.certify_sound_sem`,
+`Inox.Certify.certify_sound_intended_sem`, and `Inox.Closed.certify_sound_closed_sem`
+bridge directly to `DecidedSolution`. What `inox-solution` says of the theorems
+that trust something is a diagnostic.
+
+In [`Inox/Certify/Rules.lean`](../Inox/Certify/Rules.lean), `linkedWhy` and
+`linkedWhy_sound` wire the intended-model rules theorems directly into `certify`:
+alongside `rulesICheck` (`no_input_solution_rulesI`, without refinements),
+`rulesITCheck` (`no_input_solution_rulesIT`, using `coveredITExt`, which
+combines `Inox.Rules.coveredIT` with `Inox.Rules.extraRulesB` for `Dispatched`,
+`SameLambda`, and `Witness`, `Inox.Reached.BodyInstN.bodyInstNI` and
+`Inox.Rules.CycleBlock.enablesEqB` gated by the computable `noFunSigsCheck`
+bridge to `FunTyping.any`, `Inox.Rules.Complete.openJunctionB` for
+`OpenJunctions` completeness assumptions, and computable
+`Inox.Rules.EqualityCheck.equalityI` over `eqIdsOf` backed by
+`Inox.Rules.EqLawsCheck.eqLawsCheck`) lifts the `(L.refinements R).isEmpty`
+restriction and handles field, result, and application refinements as well as
+typed query variables (`AdtOk` via `adtOk_of_forall₂`), while
+`rulesITSetCheck` (`no_input_solution_rulesIT_sets`, using `coveredITExtSet` and
+`no_agreeing_model_of_rulesITN`) additionally uses arbitrary-depth nested
+refined integer sets (`setNestQs` / `SetOkN` via
+`Inox.Certify.NestedSets.input_link_model_base_nest` and
+`setOkN_of_input_same`). Separately inside `Inox/Certify/Rules.lean`, section
+`LambdaRules` (`coveredITExtLam`, `rulesITLamCheck`, `holds_bodyLamCap_gated`) checks `Inox.Rules.LamExtract`
+capture/equality sites, `Inox.Rules.BodyLam`, and
+`Inox.Rules.FRespectsGraph.fRespects_noGraph`, cleanly gating `lamUnfoldB`
+(which needs `AppInj` / `SQ`-preservation) and `LamSites` / `SiteVarsOk` so
+the base `certify_sound` theorem remains unconditional. For arbitrary-depth
+nested sets of refined integers directly via `setNAt`, `linkedWhy` and
+`linkedWhy_sound` also wire `no_input_solution_setsN_linked` and
+`no_input_solution_setsNNoCx_linked` (from
+[`Inox/Certify/NestedSets.lean`](../Inox/Certify/NestedSets.lean)).
+With `--rules`, `inox-solution` also prints how the rules of `Inox/Rules` cover
+the facts of each certificate (the lines `enables`, `intended`, `sources`,
+`axioms`, `reachedI`, `rulesI`, `rulesL` and `rulesIT`); the `rulesIT` line
+reports coverage under `coveredITExt` with empty refinements and typed query
+variables. These diagnostics take about as long as the verdicts, which don't
+depend on them.
+
 ```sh
 cd proofs/lean/verification && lake build inox-solution
 .lake/build/bin/inox-solution answers.txt
@@ -812,9 +864,7 @@ body with many nested assumptions is read slowly.
   base clauses of the certificate are the translations of its bodies and of the
   query (`EqFor`, `BaseFor`). `sourceCheck` decides them for the program and
   the query read from the certificate, so `no_solution_of_check` has
-  `sourceCheck r = true` in their place. A reflexivity axiom among the
-  equations is not the translation of a body, so the check refuses a
-  certificate that has one; the programs of the fragment have none.
+  `sourceCheck r = true` in their place.
 - That the program and the query read from the certificate are those that Inox
   answered about.
 - For `no_star_model`, `model_wf M0`, a well-formed model for the sorts and the
