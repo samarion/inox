@@ -80,7 +80,10 @@ object Spec {
   /** The built-in operations and their arities. */
   val builtins: Map[String, Int] = Map(
     "+" -> 2, "-" -> 2, "*" -> 2, "<" -> 2, "<=" -> 2, "div" -> 2, "mod" -> 2,
-    "and" -> 2, "or" -> 2, "not" -> 1, "=" -> 2)
+    "and" -> 2, "or" -> 2, "not" -> 1, "=" -> 2,
+    // `(transparent (q args))`: a question `q` that the definition of another question reads
+    // through, as the definition of `q`, rather than asking it
+    "transparent" -> 1)
 
   val builtinTypes: Map[String, Int] = Map("Int" -> 0, "Bool" -> 0, "Id" -> 0)
 

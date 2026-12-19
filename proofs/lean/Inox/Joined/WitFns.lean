@@ -48,7 +48,9 @@ theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
       refine ⟨(admissible_of_erase hE).trans hadm, ⟨ps, b, e, rfl, by rw [hps, hA]⟩, fun xs hxs qa hqa n r ha => ⟨?_, fun _ => hI r⟩⟩
       have hvs := have_types_argOf hO hTW (vars := vars) hxs hTs
       rw [hA] at hvs
-      have hr := (fht_with hO hTW hf hqa ha).2.1 hvs
+      have hr := (fht_with hO hTW hf hqa ha).2.1 (by
+        simp only [env_types, env_vars, resolve_all_empty hO]; exact hvs)
+      simp only [env_types, env_vars, resolve_empty hO] at hr
       rw [← hW] at hr
       exact ofTy_resE hO hTW hU hr
     | _ => simp at h
@@ -70,7 +72,9 @@ theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
         simp only [erase_all_length] at this
         rw [Inox.Simplified.param_ids_length, ← param_types_len, ← this]; exact hxs.length_eq
       obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids qs) xs hlen
-      have hr := (pht_with hO hTW hf hqa hbs ha).1 hvs
+      have hr := (pht_with hO hTW hf hqa hbs ha).1 (by
+        simp only [env_types, env_vars, resolve_params_empty hO]; exact hvs)
+      simp only [env_types, env_vars, resolve_empty hO] at hr
       rw [← hW] at hr
       exact ofTy_resE hO hTW hU hr
     | _ => simp at h

@@ -276,10 +276,23 @@ theorem has_type_tparam_bound {P : Program} {env : Env} {v : Value} {x y : Id} {
   constructor
   · intro h
     (rw [(hTW.so hO).has_type] at h <;> try twf)
-    simpa only [hl] using h
+    dsimp only at h
+    split at h
+    · rename_i hm
+      rw [hl] at hm; cases hm
+      exact h
+    · rename_i hm
+      rw [hl] at hm; cases hm
   · intro h
     up_typing
-    simpa only [hl] using h
+    split
+    · rename_i hm
+      rw [hl] at hm; cases hm
+      obtain ⟨β, d⟩ := hTW.has_type h
+      rw [Oracle.rhs_has_type_eq, d.rhs hTW.consistentC, ← d.agree hTW.consistentC]
+      exact h
+    · rename_i hm
+      rw [hl] at hm; cases hm
 
 theorem has_type_tparam_free {P : Program} {env : Env} {v : Value} {x : Id}
     (hl : lookup_type (env_types env) x = none) :
@@ -287,11 +300,17 @@ theorem has_type_tparam_free {P : Program} {env : Env} {v : Value} {x : Id}
   constructor
   · intro h
     (rw [(hTW.so hO).has_type] at h <;> try twf)
-    simp only [hl] at h
-    cases v <;> simp_all
+    dsimp only at h
+    split at h
+    · rename_i hm
+      rw [hl] at hm; cases hm
+    · cases v <;> simp_all
   · rintro ⟨i, rfl⟩
     up_typing
-    simp only [hl]
+    split
+    · rename_i hm
+      rw [hl] at hm; cases hm
+    · rfl
 
 theorem has_type_adt {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes} {env : Env}

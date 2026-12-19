@@ -532,10 +532,7 @@ theorem has_type_prop_det {D : Sorts} {ok : Ty → Prop} {Q : Program} (t : Expr
     | zero => simp only [Cond] at hC; subst hC; simp at h
     | succ m =>
       obtain ⟨y, u, uenv, uenv', B', h1, h2, hu, _, hC'⟩ := hC a h
-      apply Oracle.Det.step; intro qa hqa
-      simp only [Oracle.rhsWith, env_types]
-      rw [h1]
-      exact hqa _ _ (ihn m (Nat.lt_succ_self m) [] hu hC')
+      exact Oracle.Det.tparam (env := .Env tenv vars) h1 (ihn m (Nat.lt_succ_self m) [] hu hC')
   | refine ht hp ih =>
     intro hC
     apply Oracle.Det.step; intro qa hqa
@@ -594,10 +591,8 @@ theorem pure_wf_k (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Program}
     | succ m =>
       obtain ⟨y, u, uenv, uenv', B', h1, _, hu, _, hC'⟩ := hC a h
       have w := ihn m (Nat.lt_succ_self m) (tenv := uenv) [] hu hC'
-      exact Oracle.WF.intro fun qa hqa => by
-        simp only [Oracle.rhsWith, env_types]
-        rw [h1]
-        exact w.agree hqa Oracle.consistent_detAnswer
+      obtain ⟨β, d⟩ := w
+      exact ⟨β, Oracle.Det.tparam (env := .Env tenv vars) h1 d⟩
   | @adt s args tps ctors hs hl ha hok iha =>
     intro hC
     cases v

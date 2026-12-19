@@ -67,7 +67,8 @@ theorem Oracle.intended_respects_assumption : ∀ P env p env2 q,
 /-- The oracle of the semantics answers alike on equivalent values. -/
 theorem Oracle.intended_respects : Oracle.intended.Respects :=
   ⟨Oracle.base_respects.value_eq, Oracle.base_respects.set_contains, Oracle.base_respects.subset,
-    Oracle.base_respects.bag_get, Oracle.base_respects.map_get, Oracle.intended_respects_assumption,
+    Oracle.base_respects.bag_get, Oracle.base_respects.map_get, Oracle.base_respects.resolve,
+    Oracle.base_respects.resolve_all, Oracle.intended_respects_assumption,
     fun _ _ _ _ => by simp [respects_admits, Oracle.intended, Oracle.withAnswers, Oracle.base, Intended.mkOracle]⟩
 
 /-- An oracle has the three properties that the theorems take of theirs. -/

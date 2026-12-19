@@ -3819,16 +3819,16 @@ private theorem same_int_eq {v : Inox.Semantics.Value} {m : ℤ}
       refine ⟨?_, ?_⟩
       · exact Inox.Equivalent.eqv_elim (motive := fun u w => ∀ m, u = .IntV m → w = .IntV m) x y hev
           (fun _ _ _ h => h) (fun _ _ _ _ h => by cases h)
-          (fun _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
+          (fun _ _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
           (fun _ _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ h => by cases h)
           (fun _ _ _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
-          (fun _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ _ _ h => by cases h)
+          (fun _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ _ _ _ h => by cases h)
       · exact Inox.Equivalent.eqv_elim (motive := fun u w => ∀ m, w = .IntV m → u = .IntV m) x y hev
           (fun _ _ _ h => h) (fun _ _ _ _ h => by cases h)
-          (fun _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
+          (fun _ _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
           (fun _ _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ h => by cases h)
           (fun _ _ _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
-          (fun _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ _ _ h => by cases h)
+          (fun _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ _ _ _ h => by cases h)
     | symm _ ih => exact ⟨ih.2, ih.1⟩
     | trans _ _ ih1 ih2 =>
       exact ⟨fun m hm => ih2.1 m (ih1.1 m hm), fun m hm => ih1.2 m (ih2.2 m hm)⟩

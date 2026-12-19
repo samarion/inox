@@ -1068,7 +1068,7 @@ theorem trV_equiv_k (D : List Data) : ∀ (k : Nat) (v w : Value), sizeOf v < k 
       split
       · exact hf vs ws (by omega) h _
       · rfl
-    · intro ps b tys vars qs c vars2 pairs h1 h2 _
+    · intro ps b tys vars qs c tys2 vars2 pairs h1 h2 _
       simp only [trV]
       rw [funCode_same (.step (ev_closure h1 h2))]
     · intro t u xs ys hb h hs
