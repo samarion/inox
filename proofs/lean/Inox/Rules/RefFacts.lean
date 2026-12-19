@@ -83,26 +83,37 @@ def cxCallClauses (r : TermSteps) (checks : List (SmtTerm × SmtTerm)) : List Sm
       | _ => none
     | _ => []
 
-/-- The constants of the terms `ts`. -/
-def constsSmt (ts : List SmtTerm) : List SmtTerm :=
-  ((ts.flatMap subtermsSmt).filter fun | .UConst _ _ => true | _ => false).eraseDups
+/-- The subterms of the terms `ts` that mention no variable: the terms a quantifier may be
+instantiated at. -/
+def groundsSmt (ts : List SmtTerm) : List SmtTerm :=
+  ((ts.flatMap subtermsSmt).filter fun u => noVarB u && plainHead u).eraseDups
 
-/-- The clauses `(=> c b[k])` of the calls `c` whose checks state that they are a quantifier
-`(forall x b)`, at the constants `k` of the sort of its variable (`forall_inst_const`). -/
+/-- The quantifier `Q` that the check `u` of the call `c` makes it, `(= c Q)`, or that it makes
+hold where it does, `(=> c Q)`. -/
+def callQuant (c u : SmtTerm) : Option SmtTerm :=
+  match u with
+  | .eq c' Q => if c' = c then some Q else none
+  | .imp c' Q => if c' = c then some Q else none
+  | _ => none
+
+theorem callQuant_spec {c u Q : SmtTerm} (h : callQuant c u = some Q) :
+    u = .eq c Q ∨ u = .imp c Q := by
+  cases u <;> simp only [callQuant, reduceCtorEq] at h
+  all_goals (split at h <;> simp_all)
+
+/-- The clauses `(=> c b[k])` of the calls `c` whose checks state that they are, or imply, a
+quantifier `(forall x b)`, at the constants `k` of the sort of its variable
+(`forall_inst_const`). -/
 def instCallClauses (ks : List SmtTerm) (checks : List (SmtTerm × SmtTerm)) : List SmtTerm :=
-  checks.flatMap fun (c, u) => match u with
-    | .eq c' Q =>
-      if c' = c then match forallParts Q with
-        | some (s, T, b) => ks.filterMap fun k => match k with
-          | .UConst kn K =>
-            if (decide (K = T) && __smtx_type_wf T && noBinder b &&
-                decide (__smtx_typeof (substVar s T (.UConst kn T) b) = .Bool)) = true then
-              some (.imp c (substVar s T (.UConst kn T) b))
-            else none
-          | _ => none
-        | none => []
-      else []
-    | _ => []
+  checks.flatMap fun (c, u) => match callQuant c u with
+    | some Q => match forallParts Q with
+      | some (s, T, b) => ks.filterMap fun k =>
+          if (decide (__smtx_typeof k = T) && decide (T ≠ .None) && noVarB k && plainHead k &&
+              noBinder b && decide (__smtx_typeof (substVar s T k b) = .Bool)) = true then
+            some (.imp c (substVar s T k b))
+          else none
+      | none => []
+    | none => []
 
 /-- The terms `ts` with the clauses of the steps that define the symbols they mention, `n` times
 over: where a fact names calls by the symbols of the steps. -/
@@ -124,7 +135,7 @@ def refFactClauses (r : TermSteps) (cs : ResultChecks) (t : SmtTerm) : List SmtT
   let calls := (refCands r t).filter fun c => reachedBy p.eqs p.base p.alls (callsI r) [] c
   let checks := calls.flatMap fun c =>
     (callChecks (dataOf r) (sigsR r) cs c).map fun u => (c, u)
-  checks.map (·.2) ++ instCallClauses (constsSmt (withDefs r 4 [t])) checks ++
+  checks.map (·.2) ++ instCallClauses (groundsSmt (withDefs r 4 [t])) checks ++
     cxCallClauses r checks
 
 section Sound
@@ -238,41 +249,52 @@ theorem eval_refFactClauses (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     simp only [instCallClauses] at hu
     obtain ⟨⟨c, u'⟩, hm, hu⟩ := List.mem_flatMap.mp hu
     have hu'v := hchecks c u' hm
-    cases u' <;> simp only [List.not_mem_nil] at hu
-    rename_i c' Q
-    split at hu
-    swap
-    · simp at hu
-    rename_i hcc
-    subst hcc
+    simp only at hu
+    cases hq : callQuant c u' with
+    | none => rw [hq] at hu; simp at hu
+    | some Q =>
+    rw [hq] at hu
+    simp only at hu
     cases hf : forallParts Q with
     | none => rw [hf] at hu; simp at hu
     | some p =>
       obtain ⟨s, T, b⟩ := p
       rw [hf] at hu
       obtain ⟨k, -, hu⟩ := List.mem_filterMap.mp hu
-      cases k <;> simp only [reduceCtorEq] at hu
-      rename_i kn K
       split at hu
       swap
       · cases hu
       rename_i hk
       cases hu
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hk
-      obtain ⟨⟨⟨rfl, hT⟩, hb⟩, hty1⟩ := hk
+      obtain ⟨⟨⟨⟨⟨hkT, hTn⟩, hkv⟩, hkp⟩, hb⟩, hty1⟩ := hk
       have hQ := forallParts_eq hf
-      obtain ⟨bq, hbq⟩ := exists_bool_not_exists M s K b
+      obtain ⟨bq, hbq⟩ := exists_bool_not_exists M s T b
       rw [← hQ] at hbq
-      have hcQ : __smtx_model_eval M c' = __smtx_model_eval M Q :=
-        eval_eq_true_eq hu'v (by rw [hbq]; intro r h; cases h)
-      simp only [__smtx_model_eval, __smtx_model_eval_imp]
-      rw [hcQ, hbq]
-      cases bq
-      · obtain ⟨x, hx⟩ := eval_bool hty hM.wf hty1
-        rw [hx]
-        simp [__smtx_model_eval_or, __smtx_model_eval_not, native_or, native_not]
-      · rw [Inox.Fresh.forall_inst_const hty hT hb hty1 hM.wf (hQ ▸ hbq)]
-        simp [__smtx_model_eval_or, __smtx_model_eval_not, native_or, native_not]
+      obtain ⟨x, hx⟩ := eval_bool hty hM.wf hty1
+      have hinst : bq = true → __smtx_model_eval M (substVar s T k b) = .Boolean true :=
+        fun h => Inox.Fresh.forall_inst_term hty hkv hkp hkT hTn hb hty1 hM.wf (hQ ▸ h ▸ hbq)
+      rcases callQuant_spec hq with rfl | rfl
+      · -- `(= c Q)`
+        have hcQ : __smtx_model_eval M c = __smtx_model_eval M Q :=
+          eval_eq_true_eq hu'v (by rw [hbq]; intro r h; cases h)
+        simp only [__smtx_model_eval, __smtx_model_eval_imp]
+        rw [hcQ, hbq]
+        cases bq
+        · rw [hx]; simp [__smtx_model_eval_or, __smtx_model_eval_not, native_or, native_not]
+        · rw [hinst rfl]; simp [__smtx_model_eval_or, __smtx_model_eval_not, native_or, native_not]
+      · -- `(=> c Q)`
+        simp only [__smtx_model_eval, __smtx_model_eval_imp] at hu'v ⊢
+        rw [hbq] at hu'v
+        cases hc : __smtx_model_eval M c with
+        | Boolean y =>
+          cases y
+          · rw [hx]; simp [__smtx_model_eval_or, __smtx_model_eval_not, native_or, native_not]
+          · rw [hc] at hu'v
+            cases bq
+            · simp [__smtx_model_eval_or, __smtx_model_eval_not, native_or, native_not] at hu'v
+            · rw [hinst rfl]; simp [__smtx_model_eval_or, __smtx_model_eval_not, native_or, native_not]
+        | _ => rw [hc] at hu'v; simp [__smtx_model_eval_or, __smtx_model_eval_not] at hu'v
   simp only [cxCallClauses, List.mem_flatMap] at hu
   obtain ⟨st, hst, hu⟩ := hu
   cases st <;> simp only [List.not_mem_nil] at hu
