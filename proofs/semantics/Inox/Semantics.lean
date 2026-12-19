@@ -3591,13 +3591,31 @@ def append_params (ps : List Param) (qs : List Param) : List Param :=
 
 mutual
 def subst_type (s : List Param) (t : Ty) : Ty :=
-  (match t with
+  match t with
+  | Ty.IntegerType =>
+    Ty.IntegerType
+  | Ty.BooleanType =>
+    Ty.BooleanType
+  | Ty.UnitType =>
+    Ty.UnitType
+  | Ty.CharType =>
+    Ty.CharType
+  | Ty.RealType =>
+    Ty.RealType
+  | Ty.StringType =>
+    Ty.StringType
+  | (Ty.BVType sg w) =>
+    (Ty.BVType sg w)
+  | (Ty.FPType ex m) =>
+    (Ty.FPType ex m)
+  | Ty.RoundingModeType =>
+    Ty.RoundingModeType
   | (Ty.TypeParameter x) =>
     (match (ctx_type s x) with
     | (Option.some u) =>
       u
     | Option.none =>
-      t)
+      (Ty.TypeParameter x))
   | (Ty.TupleType ts) =>
     (Ty.TupleType (subst_types s ts))
   | (Ty.SetType u) =>
@@ -3612,12 +3630,12 @@ def subst_type (s : List Param) (t : Ty) : Ty :=
     (Ty.ADTType srt (subst_types s ts))
   | (Ty.RefinementType _ u _) =>
     (subst_type s u)
+  | Ty.PropType =>
+    Ty.PropType
   | (Ty.PiType ps u) =>
     (Ty.FunctionType (subst_params s ps) (subst_type s u))
   | (Ty.SigmaType ps u) =>
     (Ty.TupleType (append_types (subst_params s ps) (List.cons (subst_type s u) List.nil)))
-  | _ =>
-    t)
 
 def subst_types (s : List Param) (ts : List Ty) : List Ty :=
   (match ts with

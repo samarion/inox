@@ -3549,23 +3549,51 @@ object Semantics {
         case Cons(p, rest) => Cons(p, append_params(rest, qs))
       })
 
-    def subst_type(s: List[Param], t: Type): Type =
-      ((t) match {
-        case TypeParameter(x) => ((ctx_type(s, x)) match {
-            case Some(u) => u
-            case None() => t
-          })
-        case TupleType(ts) => TupleType(subst_types(s, ts))
-        case SetType(u) => SetType(subst_type(s, u))
-        case BagType(u) => BagType(subst_type(s, u))
-        case MapType(u, w) => MapType(subst_type(s, u), subst_type(s, w))
-        case FunctionType(ts, u) => FunctionType(subst_types(s, ts), subst_type(s, u))
-        case ADTType(srt, ts) => ADTType(srt, subst_types(s, ts))
-        case RefinementType(_, u, _) => subst_type(s, u)
-        case PiType(ps, u) => FunctionType(subst_params(s, ps), subst_type(s, u))
-        case SigmaType(ps, u) => TupleType(append_types(subst_params(s, ps), Cons(subst_type(s, u), Nil())))
-        case _ => t
-      })
+    def subst_type(s: List[Param], t: Type): Type = t match {
+      case IntegerType() =>
+        IntegerType()
+      case BooleanType() =>
+        BooleanType()
+      case UnitType() =>
+        UnitType()
+      case CharType() =>
+        CharType()
+      case RealType() =>
+        RealType()
+      case StringType() =>
+        StringType()
+      case BVType(sg, w) =>
+        BVType(sg, w)
+      case FPType(ex, m) =>
+        FPType(ex, m)
+      case RoundingModeType() =>
+        RoundingModeType()
+      case TypeParameter(x) =>
+        ((ctx_type(s, x)) match {
+          case Some(u) => u
+          case None() => TypeParameter(x)
+        })
+      case TupleType(ts) =>
+        TupleType(subst_types(s, ts))
+      case SetType(u) =>
+        SetType(subst_type(s, u))
+      case BagType(u) =>
+        BagType(subst_type(s, u))
+      case MapType(u, w) =>
+        MapType(subst_type(s, u), subst_type(s, w))
+      case FunctionType(ts, u) =>
+        FunctionType(subst_types(s, ts), subst_type(s, u))
+      case ADTType(srt, ts) =>
+        ADTType(srt, subst_types(s, ts))
+      case RefinementType(_, u, _) =>
+        subst_type(s, u)
+      case PropType() =>
+        PropType()
+      case PiType(ps, u) =>
+        FunctionType(subst_params(s, ps), subst_type(s, u))
+      case SigmaType(ps, u) =>
+        TupleType(append_types(subst_params(s, ps), Cons(subst_type(s, u), Nil())))
+    }
 
     def subst_types(s: List[Param], ts: List[Type]): List[Type] =
       ((ts) match {
