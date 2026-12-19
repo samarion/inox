@@ -3213,7 +3213,7 @@ set_option linter.internalConstructors false in
 quantifier of one variable whose Inox quantifier is true, or the failure term of the body there
 (`failAt`): the body's instance holds where it has a value (`forall_at_or_stuck`), and the
 failure term where it has none (`failT_spec`). -/
-theorem orFail_at (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem orFail_atV (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {B : List (Sig × Expr)}
     (hBs : ∀ q ∈ B, q.1 ∈ S ∧ HasBody G P q.1 q.2 ∧ HasTy D S q.1.params q.2 q.1.ret)
@@ -3229,10 +3229,10 @@ theorem orFail_at (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : Log
       (.Apply (.Apply .__eo_List_cons (.Var (.String s) T')) .__eo_List_nil)) F) φ = true)
     {u : Term} (hu : Inox.Instantiate.instTerm (.Apply (.Apply (.UOp .forall)
       (.Apply (.Apply .__eo_List_cons (.Var (.String s) T')) .__eo_List_nil)) F) φ = some u)
-    {A : Ty} (hA : tyOfD D (__eo_to_smt_type T') = some A) {y : Id}
-    (hy : Γ.lookup y = some A) (huy : __eo_to_smt u = .UConst (nm y) (trT D A))
-    {w : Value} (hwv : lookup_var (env_vars env) y = .Ok w)
-    (hwt : O.DetC QEquiv.SQ (.has_type P env w A) true)
+    {A : Ty} (hA : tyOfD D (__eo_to_smt_type T') = some A)
+    {w : Value} (hvM : __smtx_model_eval M (__eo_to_smt u) = trV D w)
+    (hph : plainHead (__eo_to_smt u) = true)
+    (hcap : O.has_type P (capture env (.Forall [.Param x T] (.BooleanLiteral true))) w A = true)
     {f : SmtTerm} (hf : failAt D S B Γ (.Forall [.Param x T] b) (__eo_to_smt u) = some f) :
     __smtx_model_eval M (__eo_to_smt φ) = SmtValue.Boolean true ∨
       __smtx_model_eval M f = SmtValue.Boolean true := by
@@ -3246,14 +3246,6 @@ theorem orFail_at (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : Log
   obtain ⟨u', hu', _, himp⟩ := Inox.Instantiate.instanceOf_eval hw hi
   rw [hu] at hu'
   cases hu'
-  have hvM : __smtx_model_eval M (__eo_to_smt u) = trV D w := by
-    rw [huy]; exact hV y T hy w hwv
-  have hcap : O.has_type P (capture env (.Forall [.Param x T] (.BooleanLiteral true))) w T =
-      true := by
-    cases env with
-    | Env tys vars =>
-      simp only [capture]
-      exact hTW.detC _ _ (has_type_vars_det _ vars w (tyOfD_simple hA) hwt)
   rcases forall_at_or_stuck hO hTW hS hPD hB hb (fun m => ev hO hty hS hPD (hct m) hb) hE hp hcap
       hw hc hV with hat | ⟨m, hst⟩
   · left
@@ -3308,11 +3300,48 @@ theorem orFail_at (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : Log
       simp only [bindParams, ptys, List.map, List.zipWith_cons_cons, List.zipWith_nil_right,
         List.mem_singleton] at he
       subst he
-      exact ⟨hB.unreserved, by rw [huy]; rfl⟩
+      exact ⟨hB.unreserved, hph⟩
     rw [eval_subst hσ M ft hnb, bindingValues_bindParams]
     simp only [ptys, List.map, hvM, bindValues, List.zipWith_cons_cons, List.zipWith_nil_right]
     show __smtx_model_eval (letModel D M x T (trV D w)) ft = _
     rw [hbb, hbT]
+
+
+set_option linter.internalConstructors false in
+/-- `orFail_atV` at a variable of the query. -/
+theorem orFail_at (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+    (hS : SigOk D S) (hP : ProgTy G O D S P)
+    {B : List (Sig × Expr)}
+    (hBs : ∀ q ∈ B, q.1 ∈ S ∧ HasBody G P q.1 q.2 ∧ HasTy D S q.1.params q.2 q.1.ret)
+    {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) (hBd : EnvBd Γ env)
+    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
+    {x : Id} {T : Ty} {b : Expr} (hB : QBinder D S x T)
+    (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
+    (hp : asmC G O P env [.Param x T] b = some true)
+    {s : native_String} {T' F φ : Term}
+    (htr : tr D S Γ (.Forall [.Param x T] b) = __eo_to_smt (.Apply (.Apply (.UOp .forall)
+      (.Apply (.Apply .__eo_List_cons (.Var (.String s) T')) .__eo_List_nil)) F))
+    (hi : Inox.Instantiate.instanceOf (.Apply (.Apply (.UOp .forall)
+      (.Apply (.Apply .__eo_List_cons (.Var (.String s) T')) .__eo_List_nil)) F) φ = true)
+    {u : Term} (hu : Inox.Instantiate.instTerm (.Apply (.Apply (.UOp .forall)
+      (.Apply (.Apply .__eo_List_cons (.Var (.String s) T')) .__eo_List_nil)) F) φ = some u)
+    {A : Ty} (hA : tyOfD D (__eo_to_smt_type T') = some A) {y : Id}
+    (hy : Γ.lookup y = some A) (huy : __eo_to_smt u = .UConst (nm y) (trT D A))
+    {w : Value} (hwv : lookup_var (env_vars env) y = .Ok w)
+    (hwt : O.DetC QEquiv.SQ (.has_type P env w A) true)
+    {f : SmtTerm} (hf : failAt D S B Γ (.Forall [.Param x T] b) (__eo_to_smt u) = some f) :
+    __smtx_model_eval M (__eo_to_smt φ) = SmtValue.Boolean true ∨
+      __smtx_model_eval M f = SmtValue.Boolean true := by
+  have hvM : __smtx_model_eval M (__eo_to_smt u) = trV D w := by
+    rw [huy]; exact hV y A hy w hwv
+  have hcap : O.has_type P (capture env (.Forall [.Param x T] (.BooleanLiteral true))) w A =
+      true := by
+    cases env with
+    | Env tys vars =>
+      simp only [capture]
+      exact hTW.detC _ _ (has_type_vars_det _ vars w (tyOfD_simple hA) hwt)
+  exact orFail_atV hO hTW hty hS hP hBs hE hBd hw hc hV hB hb hp htr hi hu hA hvM
+    (by rw [huy]; rfl) hcap hf
 
 set_option linter.internalConstructors false in
 theorem varInst_core (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
