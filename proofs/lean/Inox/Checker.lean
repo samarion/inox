@@ -539,11 +539,20 @@ def Checked.abstracted (c : Checked) : Checked :=
     let trusted ← c.trusted.mapM t
     let unconstrained ← c.unconstrained.mapM t
     let made ← c.made.mapM (·.mapM t)
+    let resultChecks ← c.resultChecks.mapM fun (f, sort, cs) => do
+      let a ← t (.atom f)
+      let d ← Opaque.absCommand (.expr [.atom "declare-fun", .atom "_", .expr [], sort])
+      let cs' ← cs.mapM fun (y, p) => do
+        let z ← t (.atom y)
+        pure ((match z with | .atom z => z | _ => y), ← t p)
+      pure ((match a with | .atom g => g | _ => f),
+        (match d with | .expr [_, _, _, S] => S | _ => sort), cs')
     pure { c with
       cpc := cpc, script := script, templateScript := templateScript,
       applied := applied, query := query, complete := complete, sources := sources,
       lambdaSources := lambdaSources, defined := defined, expressions := expressions,
-      skolems := skolems, trusted := trusted, unconstrained := unconstrained, made := made }
+      skolems := skolems, trusted := trusted, unconstrained := unconstrained, made := made,
+      resultChecks := resultChecks }
   let (a, st) := run.run {}
   -- the steps that became trusted ones conclude what they trust, which the proof assumes after
   -- its other assumptions, before its first step

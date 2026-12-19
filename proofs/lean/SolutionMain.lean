@@ -925,6 +925,9 @@ def main (args : List String) : IO UInt32 := do
           let (low, lwhy) := loweredRead certificate d
           if low then lowered := lowered + 1
           IO.println s!"  lowered: {lwhy}"
+          if links then
+            if let some (checked, r) := terms d then
+              IO.println s!"  result checks: {checked.resultChecks.map fun (f, _, cs) => (f, cs.length)}, read for {(r.equations.filter (!·.refs.isEmpty)).length} equations"
           if !holds || (links && k > 0) then
             if let (.ok R, some (checked, r)) := (d.inputSets.get, terms d) then
               for line in census certificate checked R r do IO.println s!"  census: {line}"

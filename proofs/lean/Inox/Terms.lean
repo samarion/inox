@@ -1157,16 +1157,33 @@ def keepsB (eqs : List Equation) (s : SmtEval.native_String) (T : SmtType) : Boo
 
 /-- The declarations of the clauses, followed by those of the templates' script that declare names
 they don't, and one `assume` per defining equation. -/
-def equationText (checked : Checked) (extra : List Sexp := []) : String :=
+def equationDecls (checked : Checked) (extra : List Sexp := []) : List Sexp :=
   let decls := declarations checked ++ extra
   let names : Std.HashSet String :=
     Std.HashSet.ofList (decls.flatMap fun c => (declaredNames c).getD [])
   let ofTemplates := checked.templateScript.filter fun c => match declaredNames c with
     | some ns => !ns.isEmpty && ns.all (!names.contains ·)
     | none => false
+  decls ++ ofTemplates
+
+def equationText (checked : Checked) (extra : List Sexp := []) : String :=
   let assumes := checked.sources.zipIdx.map fun (c, i) =>
     Sexp.expr [.atom "assume", .atom s!"inox.source.{i}", c]
-  "\n".intercalate ((decls ++ ofTemplates ++ assumes).map text) ++ "\n"
+  "\n".intercalate ((equationDecls checked extra ++ assumes).map text) ++ "\n"
+
+/-- The name that Logos reads the symbol `f` declared by `decls` with: `@u.i` for the `i`-th
+declared one. -/
+def logosName (decls : List Sexp) (f : String) : String := Id.run do
+  let mut i := 0
+  let mut out := f
+  for c in decls do
+    match c with
+    | .expr (.atom "declare-const" :: .atom n :: _)
+    | .expr (.atom "declare-fun" :: .atom n :: _) =>
+      i := i + 1
+      if n == f then out := s!"@u.{i}"
+    | _ => pure ()
+  return out
 
 /-- The function `f` that the defining equation `(= (f x…) body)` or `(= f body)` is that of. -/
 def sourceHead : Sexp → Option String
@@ -1295,14 +1312,20 @@ def equations (checked : Checked) : List Equation :=
   -- the checks of the refined results (`Checked.resultChecks`), read with the declarations of the
   -- variables of the results; a function whose checks don't read checks nothing
   let checks : List (SmtEval.native_String × List (SmtEval.native_String × Term)) :=
+    let (_, decls) := liftSources (declarations checked) readable
     checked.resultChecks.filterMap fun (f, sort, cs) =>
-      let decls := declarations checked ++
-        cs.map fun (y, _) => Sexp.expr [.atom "declare-fun", .atom y, .expr [], sort]
-      match parseProof (equationText { checked with sources := cs.map (·.2) } decls) with
+      -- the variables of the result are declared last, so that the other symbols have the names
+      -- that they have in the equations
+      let ck := { checked with
+        sources := cs.map (·.2)
+        templateScript := checked.templateScript ++
+          cs.map fun (y, _) => Sexp.expr [.atom "declare-fun", .atom y, .expr [], sort] }
+      let all := equationDecls ck decls
+      match parseProof (equationText ck decls) with
       | .ok (terms, _) =>
         if terms.length == cs.length then
-          some (f.toList.map Char.toNat,
-            List.zipWith (fun (y, _) t => (y.toList.map Char.toNat, t)) cs terms)
+          some ((logosName all f).toList.map Char.toNat,
+            List.zipWith (fun (y, _) t => ((logosName all y).toList.map Char.toNat, t)) cs terms)
         else none
       | .error _ => none
   if checks.isEmpty then eqs

@@ -1759,7 +1759,7 @@ theorem funs_intended {qOk : Inox.Semantics.Expr → Bool} {R : InputRead}
           | FunDef g0 tp' ps' b' =>
             simp only [hf1, hf2, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at hfc
             rcases hfc with ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hlen1⟩, hlen2⟩, hbody⟩
-            refine ⟨tp, ps, ps', b, b', ?_, ?_, hnd, hlen1, hlen2, funBodyCheck_sound hbody⟩
+            refine ⟨tp, ps, ps', b, b', ?_, ?_, hnd, hlen1, hlen2, funBodyCheck_sound hbody (paramsCtx_fresh _ _ _)⟩
             · exact hf1
             · exact hf2
 
@@ -1786,7 +1786,7 @@ theorem rfuns_intended {qOk : Inox.Semantics.Expr → Bool} {R : InputRead}
         | FunDef g0 tp' ps' b' =>
           simp only [hf1, hf2, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at hfc
           rcases hfc with ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hlen1⟩, hlen2⟩, hbody⟩
-          refine ⟨tp, ps, ps', b, b', ?_, ?_, hnd, hlen1, hlen2, funBodyCheck_sound hbody⟩
+          refine ⟨tp, ps, ps', b, b', ?_, ?_, hnd, hlen1, hlen2, funBodyCheck_sound hbody (paramsCtx_fresh _ _ _)⟩
           · exact hf1
           · exact hf2
 
