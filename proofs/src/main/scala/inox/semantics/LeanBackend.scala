@@ -141,7 +141,14 @@ object LeanBackend {
       "bit-and" -> "termination_by a.toNat\ndecreasing_by omega",
       "bit-or" -> "termination_by a.toNat\ndecreasing_by omega",
       "bit-xor" -> "termination_by a.toNat\ndecreasing_by omega",
-      "isqrt-from" -> "termination_by x.toNat\ndecreasing_by omega")
+      "isqrt-from" -> "termination_by x.toNat\ndecreasing_by omega",
+      "eq-sorts-iter" -> "termination_by k.toNat\ndecreasing_by omega",
+      "value-checks" -> "termination_by (sizeOf v, sizeOf t)",
+      "values-check" -> "termination_by (sizeOf vs, 0)",
+      "all-check" -> "termination_by (sizeOf vs, 0)",
+      "bag-check" -> "termination_by (sizeOf xs, 0)",
+      "map-check" -> "termination_by (sizeOf xs, 0)",
+      "captured-check" -> "termination_by (sizeOf bs, 0)")
   }
 
   /** The functions of Inox's semantics whose termination Lean isn't shown yet: the oracle gives
@@ -162,7 +169,7 @@ object LeanBackend {
   val questions: Set[String] = Set(
     "has-type", "params-have-types", "sigma-has-type", "map-has-type", "bag-has-type", "all-have-type", "have-types",
     "holds", "invariant-holds", "function-has-type", "pi-has-type", "function-terminates", "pi-terminates",
-    "prop-holds", "prop-fails", "fails", "ext-equal",
+    "prop-holds", "prop-fails", "fails", "ext-equal", "assumption-holds", "assumption-fails",
     "has-shape", "have-shapes", "function-has-shape", "all-have-shape", "bag-has-shape", "map-has-shape")
 
   private class Writer(spec: Spec, measures: Map[String, String], assumed: Set[String], questionNames: Set[String]) {
@@ -170,8 +177,12 @@ object LeanBackend {
     val oracle: Set[String] = {
       val groups = components[Function](spec.functions, f => calls(f).flatMap(spec.functionsByName.get))
       val recursive = groups.filter(g => g.size > 1 || calls(g.head).contains(g.head.name)).flatten.map(_.name).toSet
-      (spec.noncomputable & recursive) ++ assumed
+      (spec.noncomputable & recursive) ++ assumed ++ declared
     }
+
+    /** The parameters of the semantics: the functions that it declares without defining them. The
+      * oracle gives them too, and `Oracle.Sound` states nothing of them. */
+    def declared: Set[String] = spec.functions.filter(_.body == Body.Abstract).map(_.name).toSet
 
     /** The functions that depend on the oracle, which they take as their first parameter. */
     val relative: Set[String] = {
@@ -195,7 +206,7 @@ object LeanBackend {
       var changed = true
       while (changed) {
         changed = false
-        for (f <- spec.functions if !oracle(f.name) && !res(f.name) && calls(f).exists(g => questions(g) || res(g))) {
+        for (f <- spec.functions if !oracle(f.name) && !res(f.name) && liveCalls(f).exists(g => questions(g) || res(g))) {
           res += f.name; changed = true
         }
       }
@@ -204,7 +215,7 @@ object LeanBackend {
 
     // The other functions of the oracle, and so evaluation, must ask no question: the questions
     // that a question asks are those of its own definition.
-    for (f <- spec.functions if oracle(f.name) && !questions(f.name); g <- calls(f) if questions(g) || asking(g))
+    for (f <- spec.functions if oracle(f.name) && !questions(f.name); g <- liveCalls(f) if questions(g) || asking(g))
       throw SpecError(s"${f.name} asks the question ${g}, but isn't a question")
 
     private val builtinLists = spec.datatypes.filter(isLeanList).map(_.name).toSet
@@ -262,7 +273,7 @@ object LeanBackend {
       case Term.Ctor(c, args) => args.map(term(_, d)).mkString(s"(${ctor(c)} ", " ", ")")
       case Term.Call(f, args) if withAnswers && questions(f) =>
         (s"Question.${name(f)}" +: args.map(term(_, d))).mkString("(qa (", " ", "))")
-      case Term.Call(f, args) if withAnswers && asking(f) =>
+      case Term.Call(f, args) if withAnswers && asking(f) && !guardOff(f, args) =>
         (s"${name(f)}_with" +: (Seq("O", "qa") ++ args.map(term(_, d)))).mkString("(", " ", ")")
       case Term.Call(f, args) =>
         val head = if (oracle(f)) s"O.${name(f)}" else name(f)
@@ -308,7 +319,7 @@ object LeanBackend {
 
     /** Whether `t` asks a question. */
     private def asks(t: Term): Boolean = t match {
-      case Term.Call(g, args) => questions(g) || asking(g) || args.exists(asks)
+      case Term.Call(g, args) => (!guardOff(g, args) && (questions(g) || asking(g))) || args.exists(asks)
       case Term.Ctor(_, args) => args.exists(asks)
       case Term.Builtin(_, args) => args.exists(asks)
       case Term.Let(bs, b) => bs.exists(b => asks(b._2)) || asks(b)
@@ -330,10 +341,11 @@ object LeanBackend {
     /** A function outside the oracle that asks questions, with the answers `qa` instead. */
     def withFunction(f: Function): String = answered {
       val ps = f.params.map { case (x, t) => s" (${name(x)} : ${tpe(t)})" }.mkString
-      s"def ${name(f.name)}_with (O : Oracle) (qa : Question → Bool)$ps : ${tpe(f.result)} :=\n" + body(f, 1)
+      s"def ${name(f.name)}_with (O : Oracle) (qa : Question → Bool)$ps : ${tpe(f.result)} :=\n" + body(f, 1) +
+      measures.get(f.name).map(m => m.linesIterator.map(l => s"$l\n").mkString).getOrElse("")
     }
 
-    def askingCalls(f: Function): Seq[String] = calls(f).filter(asking)
+    def askingCalls(f: Function): Seq[String] = liveCalls(f).filter(asking)
 
     private def questionFunctions: Seq[Function] = oracleFunctions.filter(f => questions(f.name))
 
@@ -386,8 +398,20 @@ object LeanBackend {
       b.result()
     }
 
-    def calls(f: Function): Seq[String] = {
+    /** Whether the call of `g` to `args` passes `false` to its parameter `guarded`, if it has one:
+      * a guarded function asks questions only where it is guarded, so that such a call asks none. */
+    def guardOff(g: String, args: Seq[Term]): Boolean =
+      spec.functionsByName.get(g).exists { fd =>
+        val i = fd.params.indexWhere(_._1 == "guarded")
+        i >= 0 && i < args.size && args(i) == Term.BoolLit(false)
+      }
+
+    /** The functions that `f` calls, but those of the calls that pass `false` as `guarded`. */
+    def liveCalls(f: Function): Seq[String] = calls(f, live = true)
+
+    def calls(f: Function, live: Boolean = false): Seq[String] = {
       def go(t: Term): Seq[String] = t match {
+        case Term.Call(g, args) if live && guardOff(g, args) => args.flatMap(go)
         case Term.Call(g, args) => g +: args.flatMap(go)
         case Term.Ctor(_, args) => args.flatMap(go)
         case Term.Builtin(_, args) => args.flatMap(go)
@@ -401,6 +425,7 @@ object LeanBackend {
       (f.body match {
         case Body.Term(t) => go(t)
         case Body.Cases(_, cs) => cs.flatMap(c => go(c._2))
+        case Body.Abstract => Seq()
       }).distinct
     }
 
@@ -409,6 +434,7 @@ object LeanBackend {
       case Body.Cases(x, cases) =>
         val cs = cases.map { case (p, b) => s"${ind(d)}| ${pattern(p)} =>\n${ind(d + 1)}${term(b, d + 1)}\n" }.mkString
         s"${ind(d)}match ${name(x)} with\n$cs"
+      case Body.Abstract => throw SpecError(s"${f.name} is declared, not defined")
     }
 
     def function(f: Function): String = {
@@ -444,16 +470,19 @@ object LeanBackend {
       def field(f: Function): Unit = {
         val ps = f.params.map { case (x, t) => s" (${name(x)} : ${tpe(t)})" }.mkString
         val args = f.params.map(p => " " + name(p._1)).mkString
-        val wf = if (questions(f.name)) s" O.WF (Question.${name(f.name)}$args) →" else ""
+        val wf = if (questions(f.name)) s" W (Question.${name(f.name)}$args) →" else ""
         b ++= s"  ${name(f.name)} : ∀$ps,$wf O.${name(f.name)}$args = (\n${body(f, 2)}${ind(2)})\n"
       }
       b ++= "/-- The oracle gives each of its functions that isn't a question as the semantics defines it. -/\n"
       b ++= "structure Oracle.SoundRest (O : Oracle) : Prop where\n"
-      oracleFunctions.filterNot(f => questions(f.name)).foreach(field)
+      oracleFunctions.filterNot(f => questions(f.name) || declared(f.name)).foreach(field)
+      b ++= "\n/-- The oracle gives each of its functions as the semantics defines it, and answers each\n"
+      b ++= "question of `W` as the semantics defines it. -/\n"
+      b ++= "structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Oracle.SoundRest O where\n"
+      questionFunctions.foreach(field)
       b ++= "\n/-- The oracle gives each of its functions as the semantics defines it, and answers each\n"
       b ++= "well-founded question as the semantics defines it. -/\n"
-      b ++= "structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where\n"
-      questionFunctions.foreach(field)
+      b ++= "abbrev Oracle.Sound (O : Oracle) : Prop := O.SoundOn O.WF\n"
       b.result()
     }
 
