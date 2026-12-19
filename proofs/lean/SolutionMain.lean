@@ -1031,6 +1031,7 @@ def main (args : List String) : IO UInt32 := do
                     let reached := calls.filter fun c =>
                       Inox.Bridge.reachedBy p.eqs p.base p.alls (Inox.Rules.callsI r) [] c
                     IO.println s!"    left fact: calls {calls.length}, reached {reached.length}"
+                    IO.println s!"      fact {((repr t).pretty.replace "Eo.Term." "").replace "Eo.UserOp." ""}"
                     for c in reached do
                       for (sg, ws) in te.frees do
                         let us := Inox.smtArgs c

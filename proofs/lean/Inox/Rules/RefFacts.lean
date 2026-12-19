@@ -128,15 +128,31 @@ def withDefs (r : TermSteps) : Nat → List SmtTerm → List SmtTerm
 /-- The calls whose checks may tell of `t`: those of `t` and of the definitions of its symbols. -/
 def refCands (r : TermSteps) (t : SmtTerm) : List SmtTerm := callsInTerms (withDefs r 4 [t])
 
-/-- The clauses of the checks of the results of the calls of `t` that the query reaches, and of
-the counterexamples that make those calls true (`cxCallClauses`). -/
-def refFactClauses (r : TermSteps) (cs : ResultChecks) (t : SmtTerm) : List SmtTerm :=
+/-- The clauses of the checks of the results of the calls of `t` that the query reaches where
+the literals `K` hold, of their instances (`instCallClauses`), and of the counterexamples that
+make those calls true (`cxCallClauses`). -/
+def refClausesK (r : TermSteps) (cs : ResultChecks) (t : SmtTerm) (K : List (SmtTerm × Bool)) :
+    List SmtTerm :=
   let p := pathsI r
-  let calls := (refCands r t).filter fun c => reachedBy p.eqs p.base p.alls (callsI r) [] c
+  let calls := (refCands r t).filter fun c => reachedBy p.eqs p.base p.alls (callsI r) K c
   let checks := calls.flatMap fun c =>
     (callChecks (dataOf r) (sigsR r) cs c).map fun u => (c, u)
   checks.map (·.2) ++ instCallClauses (groundsSmt (withDefs r 4 [t])) checks ++
     cxCallClauses r checks
+
+/-- The premises of an implication, `(=> g1 (=> g2 ...))`. -/
+def premises : SmtTerm → List SmtTerm
+  | .imp g b => g :: premises b
+  | _ => []
+
+/-- `refClausesK` of the calls that the query reaches, and, under each premise `g` of `t`, of
+those that it reaches where `g` holds, as `(=> g u)`. -/
+def refFactClauses (r : TermSteps) (cs : ResultChecks) (t : SmtTerm) : List SmtTerm :=
+  refClausesK r cs t [] ++ (premises t).flatMap fun g =>
+    if decide (__smtx_typeof g = .Bool) then
+      ((refClausesK r cs t ((pathsI r).under g)).filter fun u =>
+        decide (__smtx_typeof u = .Bool)).map (.imp g ·)
+    else []
 
 section Sound
 variable [FunTyping] {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
@@ -218,7 +234,7 @@ theorem exists_bool_not_exists (M : SmtModel) (x : native_String) (T : SmtType) 
 /-- The clauses of `refFactClauses` hold in the models of the steps where the calls agree: a call
 that the query reaches gives a value, so its checks hold, and the counterexample of a quantifier
 that implies the quantifier of a check makes the call true where its instance holds. -/
-theorem eval_refFactClauses (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem eval_refClausesK (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) {r : TermSteps} (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) P) (hpl : ProgPlain (dataOf r) P)
     (hDc : dataCheck (dataOf r) = true) {cs : ResultChecks} (hcs : ChecksOk G P (sigsR r) cs)
@@ -226,11 +242,11 @@ theorem eval_refFactClauses (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hM : Ctx G O P (dataOf r) (sigsR r) Γ env (pathsI r) M)
     (hJ : Inv G O P (dataOf r) (sigsR r) M (callsI r))
     (hcl : ∀ st ∈ r.fresh, ∀ cl ∈ st.clauses, __smtx_model_eval M (__eo_to_smt cl) = .Boolean true)
-    (t : SmtTerm) : ∀ u ∈ refFactClauses r cs t, __smtx_model_eval M u = .Boolean true := by
-  have hK : KSound M [] := fun _ h => absurd h List.not_mem_nil
+    (t : SmtTerm) {K : List (SmtTerm × Bool)} (hK : KSound M K) :
+    ∀ u ∈ refClausesK r cs t K, __smtx_model_eval M u = .Boolean true := by
   -- the checks of the calls that the query reaches hold
   have hchecks : ∀ c u, (c, u) ∈ ((refCands r t).filter fun c =>
-        reachedBy (pathsI r).eqs (pathsI r).base (pathsI r).alls (callsI r) [] c).flatMap
+        reachedBy (pathsI r).eqs (pathsI r).base (pathsI r).alls (callsI r) K c).flatMap
         (fun c => (callChecks (dataOf r) (sigsR r) cs c).map fun u => (c, u)) →
       __smtx_model_eval M u = .Boolean true := by
     intro c u h
@@ -242,7 +258,7 @@ theorem eval_refFactClauses (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     exact eval_callChecks hO hty hS hP hpl hDc hcs hM.wf hM.calls
       (called_of_reachedBy hO hTW hty hS hP hE hM hJ hK hr) _ hu'
   intro u hu
-  simp only [refFactClauses, List.mem_append, List.mem_map] at hu
+  simp only [refClausesK, List.mem_append, List.mem_map] at hu
   rcases hu with (⟨⟨c, u'⟩, hm, rfl⟩ | hu) | hu
   · exact hchecks c u' hm
   · -- an instance of the quantifier of a check, where the call holds
@@ -343,6 +359,45 @@ theorem eval_refFactClauses (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     · rw [hψq hb]
       simp [__smtx_model_eval_or, __smtx_model_eval_not, native_or, native_not]
   | _ => rw [hb] at hsk; simp [__smtx_model_eval_or, __smtx_model_eval_not] at hsk
+
+/-- The clauses of `refFactClauses` hold in the models of the steps where the calls agree: those
+under a premise because, where it holds, its literals do (`kSound_under`). -/
+theorem eval_refFactClauses (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    (hty : LogosTyping) {r : TermSteps} (hS : SigOk (dataOf r) (sigsR r))
+    (hP : ProgTy G O (dataOf r) (sigsR r) P) (hpl : ProgPlain (dataOf r) P)
+    (hDc : dataCheck (dataOf r) = true) {cs : ResultChecks} (hcs : ChecksOk G P (sigsR r) cs)
+    {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy (dataOf r) Γ env) {M : SmtModel}
+    (hM : Ctx G O P (dataOf r) (sigsR r) Γ env (pathsI r) M)
+    (hJ : Inv G O P (dataOf r) (sigsR r) M (callsI r))
+    (hcl : ∀ st ∈ r.fresh, ∀ cl ∈ st.clauses, __smtx_model_eval M (__eo_to_smt cl) = .Boolean true)
+    (t : SmtTerm) : ∀ u ∈ refFactClauses r cs t, __smtx_model_eval M u = .Boolean true := by
+  intro u hu
+  simp only [refFactClauses, List.mem_append, List.mem_flatMap] at hu
+  rcases hu with hu | ⟨g, -, hu⟩
+  · exact eval_refClausesK hO hTW hty hS hP hpl hDc hcs hE hM hJ hcl t
+      (fun _ h => absurd h List.not_mem_nil) u hu
+  split at hu
+  swap
+  · cases hu
+  rename_i hg
+  simp only [decide_eq_true_eq] at hg
+  obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
+  obtain ⟨hv, hvb⟩ := List.mem_filter.mp hv
+  simp only [decide_eq_true_eq] at hvb
+  obtain ⟨bg, hbg⟩ := eval_bool hty hM.wf hg
+  obtain ⟨bv, hbv⟩ := eval_bool hty hM.wf hvb
+  cases bg
+  · simp only [__smtx_model_eval, hbg, hbv, __smtx_model_eval_imp, __smtx_model_eval_not,
+      __smtx_model_eval_or, native_not, native_or]
+    cases bv <;> rfl
+  · have hK : KSound M ((pathsI r).under g) :=
+      kSound_under hty hM.wf
+        (kSound_append (kSound_closeK hM.close ((pathsI r).defs.length + (pathsI r).ones.length)
+          (lits_sound g true hbg)) hM.known)
+    have h := eval_refClausesK hO hTW hty hS hP hpl hDc hcs hE hM hJ hcl t hK v hv
+    simp only [__smtx_model_eval, hbg, h, __smtx_model_eval_imp, __smtx_model_eval_not,
+      __smtx_model_eval_or, native_not, native_or]
+    rfl
 
 end Sound
 
