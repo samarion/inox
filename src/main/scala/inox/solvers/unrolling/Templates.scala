@@ -89,7 +89,9 @@ trait Templates
   trait Manager extends IncrementalStateWrapper {
     def unrollGeneration: Option[Int]
 
-    def unroll: Clauses
+    /** Unrolls the items that are due at the current generation, or where `focus` isn't empty,
+      * the items of these blockers only, whatever their generation (see [[Templates.unroll]]). */
+    def unroll(focus: Set[Encoded] = OrderedSet.empty): Clauses
     def satisfactionAssumptions: Seq[Encoded]
     def refutationAssumptions: Seq[Encoded]
     def promoteBlocker(b: Encoded): Boolean
@@ -124,9 +126,13 @@ trait Templates
     def promote(key: K): Option[Pending[K, I]] =
       entries.get(key).map { case (_, items) => Pending(entries.updated(key, (currentGeneration, items))) }
 
-    /** The keys that are due at the current generation, with their items, and the keys left. */
-    def dequeue: (Seq[(K, Int, Set[I])], Pending[K, I]) = {
-      val (due, rest) = entries.partition(_._2._1 <= currentGeneration)
+    /** The keys that are due at the current generation, or where `focus` isn't empty, the keys
+      * whose blocker (see `blocker`) it holds, whatever their generation, with their items, and
+      * the keys left. */
+    def dequeue(focus: Set[Encoded], blocker: K => Encoded): (Seq[(K, Int, Set[I])], Pending[K, I]) = {
+      val (due, rest) =
+        if (focus.nonEmpty) entries.partition { case (k, _) => focus(blocker(k)) }
+        else entries.partition(_._2._1 <= currentGeneration)
       (due.toSeq.map { case (k, (gen, items)) => (k, gen, items) }, Pending(rest))
     }
   }
@@ -144,12 +150,28 @@ trait Templates
   )
 
   protected def canUnroll: Boolean = managers.exists(_.unrollGeneration.isDefined)
-  protected def unroll: Clauses = {
-    assert(canUnroll, "Impossible to unroll further")
-    currentGen = managers.flatMap(_.unrollGeneration).min + 1
-    reporter.debug("Unrolling generation [" + currentGen + "]")
-    managers.flatMap(_.unroll)
+  /** Unrolls the items of the next generation, or where `focus` isn't empty, the items of these
+    * blockers only, whatever their generation, without starting a new generation. The
+    * instantiations of quantifiers that are due at the current generation are unrolled either way. */
+  protected def unroll(focus: Set[Encoded] = OrderedSet.empty): Clauses = {
+    if (focus.isEmpty) {
+      assert(canUnroll, "Impossible to unroll further")
+      currentGen = managers.flatMap(_.unrollGeneration).min + 1
+      reporter.debug("Unrolling generation [" + currentGen + "]")
+    } else {
+      reporter.debug("Unrolling the " + focus.size + " focused blockers")
+    }
+    managers.flatMap(_.unroll(focus))
   }
+
+  /** Whether unfoldings are deferred until a model needs them (see [[TemplateGenerator.exactlyTyped]]). */
+  protected def hasDeferred: Boolean = functionsManager.hasDeferred || equalityManager.hasDeferred
+
+  /** Unfolds the deferred calls and equalities (see [[TemplateGenerator.exactlyTyped]]). */
+  protected def unrollDeferred(): Clauses = functionsManager.unrollDeferred() ++ equalityManager.unrollDeferred()
+
+  /** The pending blockers. */
+  protected def pendingBlockers: Seq[Encoded] = managers.flatMap(_.satisfactionAssumptions).flatMap(b => extractNot(b))
 
   protected def satisfactionAssumptions: Seq[Encoded] = managers.flatMap(_.satisfactionAssumptions)
   protected def refutationAssumptions: Seq[Encoded] = managers.flatMap(_.refutationAssumptions)
@@ -317,7 +339,7 @@ trait Templates
   /** Represents an equality relation between two instances of a given type. The clauses of the
     * template that has a `defined` equality say what it is of its terms, and it is not unfolded
     * (see the case of [[Equals]] in [[mkExprClauses]]). */
-  case class Equality(tpe: Type, e1: Encoded, e2: Encoded, defined: Boolean = false) extends Item {
+  case class Equality(tpe: Type, e1: Encoded, e2: Encoded, defined: Boolean = false, deferred: Boolean = false) extends Item {
     override def toString: String =
       s"${asString(e1)} == ${asString(e2)} (of type ${tpe.asString})"
 
@@ -769,7 +791,7 @@ trait Templates
         case None => Left(encoder(arg))
       }
 
-      // The items are collected in their order of occurrence rather than in hash order (see [[Items]])
+      // The items are collected in their order of occurrence rather than in hash order (see [[Items]]).
       val calls = exprOps.collectPreorder[Call] {
         case FunctionInvocation(id, tps, args) =>
           val tpVars = tps.flatMap(variableSeq).distinct
