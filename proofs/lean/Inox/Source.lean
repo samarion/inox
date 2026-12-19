@@ -2896,18 +2896,17 @@ def varsCheck (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Bool :=
 
 /-- Whether `p` is an assumption of the query (`Formula`): a Boolean, or the universal
 quantifier of parameters of types of `bindsTy`, of distinct names, named after no function, over
-a Boolean that can't get stuck (`safeB`). -/
+a Boolean. The body may get stuck: `fsafeB` tells whether it can't. -/
 def formulaCheck (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
   | .Forall [.Param x T] b =>
     bindsTy D T && S.all (fun s => x != s.name) &&
-      decide (Unreserved (nm x)) && decide (infer D S ((x, T) :: Γ) b = some .bool) &&
-      safeB D S ((x, T) :: Γ) b
+      decide (Unreserved (nm x)) && decide (infer D S ((x, T) :: Γ) b = some .bool)
   | .Forall ps b =>
     let qs := paramPairs ps
     !qs.isEmpty && decide (qs.map Prod.fst).Nodup &&
       qs.all (fun p => bindsTy D p.2 && S.all (fun s => p.1 != s.name) &&
         decide (Unreserved (nm p.1))) &&
-      decide (infer D S (qs ++ Γ) b = some .bool) && safeB D S (qs ++ Γ) b
+      decide (infer D S (qs ++ Γ) b = some .bool)
   | p => decide (infer D S Γ p = some .bool)
 
 mutual
@@ -2949,7 +2948,8 @@ theorem isBoolTy_eq {T : Ty} (h : isBoolTy T = true) : T = .BooleanType := by
 mutual
 /-- `e` is a proposition of the fragment (`PTy`), which calls predicates where `pc` is set. -/
 def pinfer (D : List Data) (S : List Sig) (pc : Bool) (Γ : List (Id × Ty)) : Expr → Bool
-  | .Forall ps q => formulaCheck D S Γ (.Forall ps q) && qNoReal (tr D S Γ (.Forall ps q))
+  | .Forall ps q => formulaCheck D S Γ (.Forall ps q) && fsafeB D S Γ (.Forall ps q) &&
+      qNoReal (tr D S Γ (.Forall ps q))
   | .PropAnd es => pinferAll D S pc Γ es
   | .PropOr es => pinferAll D S pc Γ es
   | .PropNot a => pinfer D S pc Γ a
@@ -3370,17 +3370,16 @@ theorem formula_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List 
   split at h
   · rename_i x T b
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, bne_iff_ne] at h
-    obtain ⟨⟨⟨⟨hT, hx⟩, hu⟩, hb⟩, hsb⟩ := h
+    obtain ⟨⟨⟨hT, hx⟩, hu⟩, hb⟩ := h
     exact .forall_ (bindsTy_spec hF hT (fun s hs => hx s hs) hu) (infer_sound hD hF S _ b .bool hb)
-      hsb
   · next ps b _ =>
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, bne_iff_ne,
       Bool.not_eq_true', List.isEmpty_eq_false_iff] at h
-    obtain ⟨⟨⟨⟨hne, hn⟩, hall⟩, hb⟩, hsb⟩ := h
+    obtain ⟨⟨⟨hne, hn⟩, hall⟩, hb⟩ := h
     have hps : (paramPairs ps).map (fun p => Param.Param p.1 p.2) = ps := map_paramPairs ps
     rw [← hps]
     exact .foralls hne (fun p hp => bindsTy_spec hF (hall p hp).1.1 (fun s hs => (hall p hp).1.2 s hs)
-      (hall p hp).2) hn (infer_sound hD hF S _ b .bool hb) hsb
+      (hall p hp).2) hn (infer_sound hD hF S _ b .bool hb)
   · exact .leaf (infer_sound hD hF S Γ p .bool (by simpa using h))
 
 mutual
@@ -3478,7 +3477,7 @@ theorem pinfer_sound_lt (hD : DataOk D) (hF : FoData D) (S : List Sig) (pc : Boo
     cases e
     case Forall ps q =>
       simp only [pinfer, Bool.and_eq_true] at h
-      exact .of_formula (formula_sound hD hF S Γ _ h.1) h.2
+      exact .of_formula (formula_sound hD hF S Γ _ h.1.1) h.2 (fsafeB_spec h.1.2)
     case PropAnd es =>
       exact .and fun e he => ih e (by have := List.sizeOf_lt_of_mem he; simp at hk; omega)
         ((pinferAll_iff D S pc Γ es).mp h e he)
