@@ -113,14 +113,14 @@ def QAll (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
 theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     (hpl : ProgPlain D P)
     {Γ : List (Id × Ty)} {x : Id}
-    {T : Ty} {b : Expr} (hB : QBinder D S x T) (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
+    {T : Ty} {b : Expr} (hB : QBinder D S x T) (hR : smtNoReal (trT D T) = true)
+    (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
     (ih : ∀ m, Ev G O P D S m ((x, T) :: Γ) b .BooleanType) :
     QAll G O P D S Γ [.Param x T] b := by
   intro env r hE he M hw hc hV
   cases env with
   | Env tys vars =>
-  obtain ⟨_, he⟩ := Inox.FLocal.asmC_inv hO he
-  rcases he with ⟨rfl, vs, hp, m, hi⟩ | ⟨rfl, h3⟩
+  rcases Inox.FLocal.asmC_inv hO he with ⟨rfl, vs, -, hp, m, hi⟩ | ⟨rfl, h3⟩
   · obtain ⟨u, rfl, hu⟩ := (pht_one hO P _ x T vs (qbinder_wf hS.data hPD hpl hB)).1 hp
     have huT : HasV D u T := hasV_of_has_type hO hS.data hPD hpl hB hu
     replace hi := Inox.FMono.ftinstance_bool hi
@@ -136,12 +136,12 @@ theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   · rw [tr_forall, eval_not_def, eval_exists_false]
     · rfl
     intro w hwT hwc hwv
-    obtain ⟨u, rfl, huT, hun⟩ := value_of_typeof hS.data hB hwT hwc
+    obtain ⟨u, rfl, huT, hun⟩ := value_of_typeof hS.data hB hR hwT hwc
     have hu := (has_type_iff hO hS.data hPD hpl hB
       (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) u).mpr ⟨huT, hun⟩
     have hpu := (pht_one hO P (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true)))
       x T [u] (qbinder_wf hS.data hPD hpl hB)).2 ⟨u, rfl, hu⟩
-    obtain ⟨m, hi⟩ := h3 [u] hpu
+    obtain ⟨m, hi⟩ := h3 [u] fun _ => hpu
     replace hi := Inox.FMono.ftinstance_bool hi
       (by rw [instance_one]; exact bool_of_ev (ih m) (envTy_bound hE huT))
     rw [instance_one] at hi
@@ -153,29 +153,30 @@ theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
 /-- Where a universal quantifier is true, its body is true at each value of its type, in the
 program, in the models where the calls and the variables agree: whether or not the fields of the
 datatypes are refined, which `ev_forall` doesn't allow. -/
-theorem forall_at (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
+theorem forall_at (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hS : SigOk D S) (hPD : ProgData D P)
     {Γ : List (Id × Ty)} {x : Id} {T : Ty} {b : Expr} (hB : QBinder D S x T)
     (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
     (ih : ∀ m, Ev G O P D S m ((x, T) :: Γ) b .BooleanType) {env : Env} (hE : EnvTy D Γ env)
     (h : asmC G O P env [.Param x T] b = some true) {u : Value}
-    (hu : O.has_type P (capture env (.Forall [.Param x T] (.BooleanLiteral true))) u T = true) {M : SmtModel} (hw : model_wf M)
+    (hu : O.has_type P (capture env (.Forall [.Param x T] (.BooleanLiteral true))) u T = true)
+    {M : SmtModel} (hw : model_wf M)
     (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) :
     __smtx_model_eval (native_model_push M (nm x) (trT D T) (trV D u))
       (substSmt (boundSubst (ptys D [(x, T)])) (tr D S ((x, T) :: Γ) b)) =
         SmtValue.Boolean true := by
   cases env with
   | Env tys vars =>
-  obtain ⟨hwf, h⟩ := Inox.FLocal.asmC_inv hO h
-  rcases h with ⟨e, -⟩ | ⟨-, h3⟩
+  rcases Inox.FLocal.asmC_inv hO h with ⟨e, -⟩ | ⟨-, h3⟩
   · cases e
-  have hwp := hwf [u]
-  have hpu : O.params_have_types P
+  have hpu : O.WFC (.params_have_types P
+      (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) [u] [.Param x T]) →
+      O.params_have_types P
       (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) [u] [.Param x T]
-      = true := by
-    rw [hO.params_have_types _ _ _ _ hwp]
+      = true := fun hwp => by
+    rw [(hTW.so hO).params_have_types _ _ _ _ hwp]
     simp only [hu, Bool.true_and]
     rw [hO.params_have_types _ _ _ _ (by wf_leaf)]
-  have huT : HasV D u T := hasV_of_has_type_w hO hS.data hPD hB (hO.wf_params_head hwp hpu) hu
+  have huT : HasV D u T := hasV_of_has_typeC hO hTW hS.data hPD hB hu
   obtain ⟨m, hi⟩ := h3 [u] hpu
   replace hi := Inox.FMono.ftinstance_bool hi
     (by rw [instance_one]; exact bool_of_ev (ih m) (envTy_bound hE huT))
@@ -635,16 +636,18 @@ theorem typedAll_trV (hD : DataOk D) (M : SmtModel) : ∀ {us : List Value} {ps 
 theorem values_of_typedAll (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
     (hpl : ProgPlain D P)
     (M : SmtModel) : ∀ {ps : List (Id × Ty)} {ws : List SmtValue},
-    (∀ p ∈ ps, QBinder D S p.1 p.2) → TypedAll M (ptys D ps) ws →
+    (∀ p ∈ ps, QBinder D S p.1 p.2) → (∀ p ∈ ps, smtNoReal (trT D p.2) = true) →
+    TypedAll M (ptys D ps) ws →
     ∃ us, us.map (trV D) = ws ∧ List.Forall₂ (fun u p => HasV D u p.2 ∧ NodupV D u) us ps
-  | [], [], _, _ => ⟨[], rfl, .nil⟩
-  | (x, T) :: ps, w :: ws, hB, h => by
-    obtain ⟨u, hu, huT⟩ := value_of_typeof hD (hB _ List.mem_cons_self) h.1.1 h.1.2
-    obtain ⟨us, hus, hR⟩ := values_of_typedAll hO hD hPD hpl M
-      (fun p hp => hB p (List.mem_cons_of_mem _ hp)) h.2
-    exact ⟨u :: us, by simp [hu, hus], .cons huT hR⟩
-  | [], _ :: _, _, h => by cases h
-  | _ :: _, [], _, h => by cases h
+  | [], [], _, _, _ => ⟨[], rfl, .nil⟩
+  | (x, T) :: ps, w :: ws, hB, hR, h => by
+    obtain ⟨u, hu, huT⟩ := value_of_typeof hD (hB _ List.mem_cons_self) (hR _ List.mem_cons_self)
+      h.1.1 h.1.2
+    obtain ⟨us, hus, hR'⟩ := values_of_typedAll hO hD hPD hpl M
+      (fun p hp => hB p (List.mem_cons_of_mem _ hp)) (fun p hp => hR p (List.mem_cons_of_mem _ hp)) h.2
+    exact ⟨u :: us, by simp [hu, hus], .cons huT hR'⟩
+  | [], _ :: _, _, _, h => by cases h
+  | _ :: _, [], _, _, h => by cases h
 
 theorem forall₂_length {α β : Type} {R : α → β → Prop} :
     ∀ {l : List α} {m : List β}, List.Forall₂ R l m → l.length = m.length
@@ -655,7 +658,8 @@ theorem forall₂_length {α β : Type} {R : α → β → Prop} :
 theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     (hpl : ProgPlain D P)
     {Γ : List (Id × Ty)} {ps : List (Id × Ty)} {b : Expr} (hne : ps ≠ [])
-    (hB : ∀ p ∈ ps, QBinder D S p.1 p.2) (hn : (ps.map Prod.fst).Nodup)
+    (hB : ∀ p ∈ ps, QBinder D S p.1 p.2) (hR : ∀ p ∈ ps, smtNoReal (trT D p.2) = true)
+    (hn : (ps.map Prod.fst).Nodup)
     (hb : HasTy D S (ps ++ Γ) b .BooleanType)
     (ih : ∀ m, Ev G O P D S m (ps ++ Γ) b .BooleanType) :
     QAll G O P D S Γ (ps.map fun p => .Param p.1 p.2) b := by
@@ -665,8 +669,7 @@ theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   have htr : tr D S Γ (.Forall (ps.map fun p => .Param p.1 p.2) b) =
       .not (exs (ptys D ps) (.not (substSmt (boundSubst (ptys D ps)) (tr D S (ps ++ Γ) b)))) := by
     simp [tr, paramPairs_map]
-  obtain ⟨_, he⟩ := Inox.FLocal.asmC_inv hO he
-  rcases he with ⟨rfl, vs, hp, m, hi⟩ | ⟨rfl, h3⟩
+  rcases Inox.FLocal.asmC_inv hO he with ⟨rfl, vs, -, hp, m, hi⟩ | ⟨rfl, h3⟩
   · have hus := ((pht_bounds hO hS.data hPD hpl hB vs _).1 hp).imp fun _ _ h => h.1
     obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := vs)
       (by simp [forall₂_length hus])
@@ -688,11 +691,11 @@ theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     · rfl
     intro ws hws hwv
     rw [← hks] at hws hwv
-    obtain ⟨us, rfl, hus'⟩ := values_of_typedAll hO hS.data hPD hpl M hB hws
+    obtain ⟨us, rfl, hus'⟩ := values_of_typedAll hO hS.data hPD hpl M hB hR hws
     have hpu := (pht_bounds hO hS.data hPD hpl hB us
       (capture (.Env tys vars) (.Forall (ps.map fun p => .Param p.1 p.2) (.BooleanLiteral true)))).2 hus'
     have hus := hus'.imp fun _ _ h => h.1
-    obtain ⟨m, hi⟩ := h3 us hpu
+    obtain ⟨m, hi⟩ := h3 us fun _ => hpu
     obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := us)
       (by simp [forall₂_length hus])
     replace hi := Inox.FMono.ftinstance_bool hi
@@ -972,6 +975,64 @@ theorem eval_of_q {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e') :
 
 end Eval
 
+/-- The sorts of the variables of a chain of existential quantifiers have no reals. -/
+def exsNoReal : SmtTerm → Bool
+  | .exists _ T t => smtNoReal T && exsNoReal t
+  | _ => true
+
+/-- The term of a universal quantifier, `not (exists …)`, quantifies over sorts without reals:
+where it is true for Inox, it is true in the models, whose values of those sorts are all values of
+Inox (`ev_formula`). Any other term passes. -/
+def qNoReal : SmtTerm → Bool
+  | .not t => exsNoReal t
+  | _ => true
+
+theorem exsNoReal_exs : ∀ (ks : List (native_String × SmtType)) (t : SmtTerm),
+    exsNoReal (exs ks t) = true → ∀ k ∈ ks, smtNoReal k.2 = true
+  | [], _, _, _, hk => nomatch hk
+  | (s, T) :: ks, t, h, k, hk => by
+    simp only [exs, exsNoReal, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hk with rfl | hk
+    · exact h.1
+    · exact exsNoReal_exs ks t h.2 k hk
+
+theorem exsNoReal_cases (t : SmtTerm) :
+    (∃ s T u, t = .exists s T u) ∨ exsNoReal t = true := by
+  unfold exsNoReal
+  split
+  · exact .inl ⟨_, _, _, rfl⟩
+  · exact .inr rfl
+
+theorem exsNoReal_substSmt (σ : List (native_String × SmtType × SmtTerm)) (t : SmtTerm)
+    (h : exsNoReal (substSmt σ t) = true) : exsNoReal t = true := by
+  rcases exsNoReal_cases t with ⟨s, T, u, rfl⟩ | ht
+  · simp only [substSmt, exsNoReal, Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, exsNoReal_substSmt σ u h.2⟩
+  · exact ht
+termination_by sizeOf t
+
+/-- A substitution keeps the sorts of the variables of quantifiers. -/
+theorem qNoReal_substSmt (σ : List (native_String × SmtType × SmtTerm)) (t : SmtTerm)
+    (h : qNoReal (substSmt σ t) = true) : qNoReal t = true := by
+  have hc : (∃ u, t = .not u) ∨ qNoReal t = true := by
+    unfold qNoReal
+    split
+    · exact .inl ⟨_, rfl⟩
+    · exact .inr rfl
+  rcases hc with ⟨u, rfl⟩ | ht
+  · simp only [substSmt, qNoReal] at h ⊢
+    exact exsNoReal_substSmt σ u h
+  · exact ht
+
+/-- The parameters of a universal quantifier whose term is of `qNoReal` are of sorts without
+reals. -/
+theorem qNoReal_forall {S : List Sig} {Γ : List (Id × Ty)} {ps : List Param} {b : Expr}
+    (h : qNoReal (tr D S Γ (.Forall ps b)) = true) :
+    ∀ p ∈ paramPairs ps, smtNoReal (trT D p.2) = true := by
+  intro p hp
+  simp only [tr, qNoReal] at h
+  exact exsNoReal_exs _ _ h (nm p.1, trT D p.2) (List.mem_map.mpr ⟨p, hp, rfl⟩)
+
 section Assumed
 variable {G : Graph} {O : Oracle} {P : Program} {n : Int}
 
@@ -980,6 +1041,7 @@ models where the calls agree with every fuel. -/
 theorem ev_formula (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hpl : ProgPlain D P)
     (hct : ∀ m, CallTy G O P D S m) {Γ : List (Id × Ty)} {p : Expr} (h : Formula D S Γ p)
+    (hR : qNoReal (tr D S Γ p) = true)
     {env : Env} (hE : EnvTy D Γ env) (hp : PHolds G O P n env p) {M : SmtModel}
     (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) :
     __smtx_model_eval M (tr D S Γ p) = SmtValue.Boolean true := by
@@ -991,11 +1053,13 @@ theorem ev_formula (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : Pr
         | (cases h; done)
     exact (ev hO hty hS hPD (hct n) h env _ hE he).2 M hw (hc n) hV
   | forall_ hB hb =>
-    exact ev_forall hO hS hPD hpl hB hb (fun m => ev hO hty hS hPD (hct m) hb) env _ hE hp M hw
-      hc hV
+    have hR' := qNoReal_forall hR
+    exact ev_forall hO hS hPD hpl hB (hR' (_, _) (List.mem_singleton_self _)) hb
+      (fun m => ev hO hty hS hPD (hct m) hb) env _ hE hp M hw hc hV
   | foralls hne hB hn hb =>
-    exact ev_foralls hO hS hPD hpl hne hB hn hb (fun m => ev hO hty hS hPD (hct m) hb) env _ hE
-      hp M hw hc hV
+    have hR' := qNoReal_forall hR
+    exact ev_foralls hO hS hPD hpl hne hB (fun p hp => hR' p (by simpa [paramPairs_map] using hp))
+      hn hb (fun m => ev hO hty hS hPD (hct m) hb) env _ hE hp M hw hc hV
 
 /-- The term of a universal quantifier. -/
 def isQuant : SmtTerm → Bool
@@ -1191,12 +1255,13 @@ theorem q_holds_of_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     {e e' : Expr} (h : QTy D S Γ e e') (env : Env) (v : Value) (hE : EnvTy D Γ env)
     (he : feval G O P n env e = .Ok v) (M : SmtModel) (hw : model_wf M)
     (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) (K : List (SmtTerm × Bool))
-    (hK : KSound M K) (φ : SmtTerm) (hr : assumesW D S Γ (fun t => t) K φ e = true) :
+    (hK : KSound M K) (φ : SmtTerm) (hr : assumesW D S Γ (fun t => t) K φ e = true)
+    (hRφ : qNoReal φ = true) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
   rcases q_assumes hO hty hS hPD (hct n) h env v hE he M hw (hc n) hV K hK φ hr with
     h | ⟨p, hp, rfl, hp', _⟩
   · exact h
-  · exact ev_formula hO hty hS hPD hpl hct hp hE hp' hw hc hV
+  · exact ev_formula hO hty hS hPD hpl hct hp hRφ hE hp' hw hc hV
 
 end Assumed
 
