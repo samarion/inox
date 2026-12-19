@@ -112,6 +112,9 @@ structure CSig where
   position. -/
   pctors : List (Id × Id × List (Id × Kind)) := []
   merge : Option (Id × Id) := none
+  /-- The functions that the predicates of refined types of quantified parameters may call,
+  with their parameters and their bodies, the same on both sides of the encoders. -/
+  calls : List (Id × List Id × Expr) := []
 
 mutual
 /-- The equality of types of `PureTy`. -/
@@ -140,6 +143,11 @@ def exprEq : Expr → Expr → Bool
   | .LessEquals a b, .LessEquals a' b' => exprEq a a' && exprEq b b'
   | .GreaterEquals a b, .GreaterEquals a' b' => exprEq a a' && exprEq b b'
   | .Not a, .Not a' => exprEq a a'
+  | .Times a b, .Times a' b' => exprEq a a' && exprEq b b'
+  | .Implies a b, .Implies a' b' => exprEq a a' && exprEq b b'
+  | .Equals a b, .Equals a' b' => exprEq a a' && exprEq b b'
+  | .Assume a b, .Assume a' b' => exprEq a a' && exprEq b b'
+  | .IfExpr c a b, .IfExpr c' a' b' => exprEq c c' && exprEq a a' && exprEq b b'
   | _, _ => false
 end
 
@@ -185,6 +193,12 @@ theorem exprEq_eq : ∀ {a b : Expr}, exprEq a b = true → a = b
   | .GreaterEquals a b, .GreaterEquals a' b', h => by
     simp only [exprEq, Bool.and_eq_true] at h; rw [exprEq_eq h.1, exprEq_eq h.2]
   | .Not a, .Not a', h => by simp only [exprEq] at h; rw [exprEq_eq h]
+  | .Times a b, .Times a' b', h | .Implies a b, .Implies a' b', h | .Equals a b, .Equals a' b', h
+  | .Assume a b, .Assume a' b', h => by
+    simp only [exprEq, Bool.and_eq_true] at h; rw [exprEq_eq h.1, exprEq_eq h.2]
+  | .IfExpr c a b, .IfExpr c' a' b', h => by
+    simp only [exprEq, Bool.and_eq_true] at h
+    rw [exprEq_eq h.1.1, exprEq_eq h.1.2, exprEq_eq h.2]
 end
 
 /-- The entry of `funsAt` of `f` at the type arguments `tps`. -/
@@ -202,6 +216,7 @@ def CSig.sig (S : CSig) : Sig where
   funsAt f tps := S.inst f tps
   pctors c := S.pctors.lookup c
   merge := S.merge
+  calls f := S.calls.lookup f
 
 
 /-- Whether an expression is a predicate on `x` of `PureExpr`. -/
@@ -274,7 +289,7 @@ def pureCheck (S : CSig) (B : List Id) : Ty → Bool
     (match S.sorts.lookup s with
       | some (tps, _) => args.length == tps.length
       | none => false) && pureChecks S B args
-  | .RefinementType x t p => pureCheck S B t && pureExprCheck x p
+  | .RefinementType x t p => pureCheck S B t && Inox.CallPred.callCheck S.sig.calls [x] p p
   | .MapType .IntegerType t => pureCheck S B t && flatCheck t
   | _ => false
 def pureChecks (S : CSig) (B : List Id) : List Ty → Bool
@@ -284,7 +299,8 @@ end
 
 mutual
 theorem pureCheck_sound {S : CSig} {B : List Id} :
-    ∀ {t : Ty}, pureCheck S B t = true → PureTy S.sig.sorts S.sig.ok B t
+    ∀ {t : Ty}, pureCheck S B t = true →
+      PureTy S.sig.sorts S.sig.ok (Inox.CallPred.Pred S.sig.calls) B t
   | .IntegerType, _ => .int B
   | .BooleanType, _ => .bool B
   | .TypeParameter a, h => .tparam (by simpa [pureCheck] using h)
@@ -298,7 +314,7 @@ theorem pureCheck_sound {S : CSig} {B : List Id} :
     · cases h1
   | .RefinementType x t p, h => by
     simp only [pureCheck, Bool.and_eq_true] at h
-    exact .refine (pureCheck_sound h.1) (pureExprCheck_sound h.2)
+    exact .refine (pureCheck_sound h.1) (Inox.CallPred.callCheck_sound h.2).2
   | .MapType .IntegerType t, h => by
     simp only [pureCheck, Bool.and_eq_true] at h
     exact .map (pureCheck_sound h.1) (flatCheck_sound h.2)
@@ -306,7 +322,8 @@ termination_by t _ => sizeOf t
 decreasing_by all_goals simp_wf; all_goals omega
 theorem pureChecks_sound {S : CSig} {B : List Id} :
     ∀ {ts : List Ty}, pureChecks S B ts = true →
-      (∀ t ∈ ts, PureTy S.sig.sorts S.sig.ok B t) ∧ (∀ t ∈ ts, S.sig.ok t)
+      (∀ t ∈ ts, PureTy S.sig.sorts S.sig.ok (Inox.CallPred.Pred S.sig.calls) B t) ∧
+        (∀ t ∈ ts, S.sig.ok t)
   | [], _ => ⟨by simp, by simp⟩
   | t :: ts, h => by
     simp only [pureChecks, Bool.and_eq_true] at h
@@ -390,9 +407,6 @@ def inhabCheck (Te : Ty) : Ty → Bool
   | .TypeParameter a => match Te with
     | .TypeParameter b => a == b
     | _ => false
-  | .FunctionType _ t => match t with
-    | .IntegerType | .BooleanType => true
-    | t => tyEq t Te
   | _ => false
 
 theorem inhabCheck_sound {Te : Ty} : ∀ {t : Ty}, inhabCheck Te t = true → Inhab Te t
@@ -406,12 +420,10 @@ theorem inhabCheck_sound {Te : Ty} : ∀ {t : Ty}, inhabCheck Te t = true → In
       subst h
       exact .elem rfl
     · cases h
-  | .FunctionType ts t, h => by
-    simp only [inhabCheck] at h
-    split at h
-    · exact .fn (.inl rfl)
-    · exact .fn (.inr (.inl rfl))
-    · exact .fn (.inr (.inr (tyEq_eq h)))
+  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h | .FPType _ _, h
+  | .RoundingModeType, h | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
+  | .FunctionType _ _, h | .ADTType _ _, h | .RefinementType _ _ _, h | .PropType, h
+  | .PiType _ _, h | .SigmaType _ _, h => by simp [inhabCheck] at h
 
 /-- The variables other than `ids`. -/
 def dropIds (ids : List Id) (Γ : List (Id × Kind)) : List (Id × Kind) :=
@@ -439,15 +451,67 @@ theorem lookup_drop (ids : List Id) : ∀ (Γ : List (Id × Kind)) (x : Id),
       · have hb : (x == y) = false := by simpa using hxy
         simp only [List.lookup, hb, ih]
 
+mutual
+/-- Whether two types of quantified parameters are the same: equal types of `tyEq`, where
+refinements, also in the arguments of sorts and in maps, may have equal predicates of
+`CallExpr`. -/
+def paramTyEq (S : CSig) : Ty → Ty → Bool
+  | .RefinementType y b p, .RefinementType y' b' p' =>
+    y == y' && paramTyEq S b b' &&
+      (exprEq p p' || Inox.CallPred.callCheck S.sig.calls [y] p p')
+  | .ADTType s as, .ADTType s' bs => s == s' && paramTysEq S as bs
+  | .MapType k v, .MapType k' v' => paramTyEq S k k' && paramTyEq S v v'
+  | t, t' => tyEq t t'
+def paramTysEq (S : CSig) : List Ty → List Ty → Bool
+  | [], [] => true
+  | t :: ts, t' :: ts' => paramTyEq S t t' && paramTysEq S ts ts'
+  | _, _ => false
+end
+
+theorem paramTyEq_eq {S : CSig} {t t' : Ty} : paramTyEq S t t' = true → t = t' := by
+  induction t, t' using paramTyEq.induct (motive_2 := fun ts ts' =>
+      paramTysEq S ts ts' = true → ts = ts') with
+  | case1 y b p y' b' p' ih =>
+    intro h
+    simp only [paramTyEq, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨rfl, hb⟩, hp⟩ := h
+    rw [ih hb]
+    rcases hp with hp | hp
+    · rw [exprEq_eq hp]
+    · rw [(Inox.CallPred.callCheck_sound hp).1]
+  | case2 s as s' bs ih =>
+    intro h
+    simp only [paramTyEq, Bool.and_eq_true, beq_iff_eq] at h
+    rw [h.1, ih h.2]
+  | case3 k v k' v' ihk ihv =>
+    intro h
+    simp only [paramTyEq, Bool.and_eq_true] at h
+    rw [ihk h.1, ihv h.2]
+  | case4 =>
+    intro h
+    unfold paramTyEq at h
+    split at h <;> first | (exact tyEq_eq h) | (exfalso; solve_by_elim) | (simp at h; done)
+  | case5 => rfl
+  | case6 t ts t' ts' ih ihs =>
+    rename_i h
+    simp only [paramTysEq, Bool.and_eq_true] at h
+    rw [ih h.1, ihs h.2]
+  | case7 =>
+    rename_i h
+    unfold paramTysEq at h
+    split at h <;> first | (simp at h; done) | (exfalso; solve_by_elim)
+
+
 /-- The kinds of the parameters of a quantifier, the same on both sides, of the type of
-elements `Te` or of `PureTy`. -/
+elements `Te` or of `PureTy`, or refinements of these by predicates that call functions of `S.calls`. -/
 def paramsCheck (S : CSig) (Te : Ty) : List Param → List Param → Option (List Kind)
   | [], [] => some []
   | .Param x t :: ps, .Param x' t' :: ps' =>
-    if x == x' && tyEq t t' then
+    if x == x' && paramTyEq S t t' then
       let k : Option Kind := match t, Te with
         | .TypeParameter a, .TypeParameter b => if a == b then some .elem else none
-        | _, _ => if pureCheck S [] t then some (pureKind S.elemKind t) else none
+        | _, _ =>
+          if pureCheck S [] t then some (pureKind S.elemKind t) else none
       k.bind fun k => (paramsCheck S Te ps ps').map (k :: ·)
     else none
   | _, _ => none
@@ -464,7 +528,7 @@ theorem paramsCheck_sound {S : CSig} {Te : Ty} : ∀ {ps ps' : List Param} {ks :
     · next hc =>
       simp only [Bool.and_eq_true, beq_iff_eq] at hc
       obtain ⟨rfl, ht⟩ := hc
-      cases tyEq_eq ht
+      cases paramTyEq_eq ht
       obtain ⟨k, hk, h⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨ks', h', rfl⟩ := Option.map_eq_some_iff.1 h
       obtain ⟨rfl, hr⟩ := paramsCheck_sound h'
@@ -656,6 +720,15 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
     encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
   | Γ, .Minus a b, .Minus a' b', .int, u =>
     encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
+  | Γ, .Times a b, .Times a' b', .int, u =>
+    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
+  | Γ, .Division a b, .Division a' b', .int, u =>
+    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
+  | Γ, .Remainder a b, .Remainder a' b', .int, u =>
+    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
+  | Γ, .Modulo a b, .Modulo a' b', .int, u =>
+    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
+  | Γ, .UMinus a, .UMinus a', .int, u => encodesCheck N S Te g Γ a a' .int u
   | Γ, .LessThan a b, .LessThan a' b', .bool, u =>
     encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
   | Γ, .GreaterThan a b, .GreaterThan a' b', .bool, u =>
@@ -871,6 +944,19 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
     exact .minus (iha h.1) (ihb h.2)
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .times (iha h.1) (ihb h.2)
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .idiv (iha h.1) (ihb h.2)
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .irem (iha h.1) (ihb h.2)
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .imod (iha h.1) (ihb h.2)
+  · next iha => exact .uminus (iha h)
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
     exact .lt (iha h.1) (ihb h.2)
@@ -1167,21 +1253,30 @@ The semantics has terms of their own for the propositions, which evaluation does
 quantifiers, and the connectives, conditions, equalities and assumptions of propositions. The
 reader makes them as the embedding of Inox in the semantics does (`Embedding.isProposition`). -/
 
-/-- Whether an expression that is read is a proposition. -/
-def isProp : Expr → Bool
+/-- Whether an expression that is read is a proposition, where the functions of `props` are
+those whose bodies are propositions, so that their calls are too. -/
+def isProp (e : Expr) (props : List Id := []) : Bool := match e with
   | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
   | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
-  | .IfExpr _ t f | .PropIf _ t f => isProp t || isProp f
-  | .Assume _ b | .PropAssume _ b | .Let _ _ b => isProp b
+  | .FunctionInvocation f _ _ => props.contains f
+  | .IfExpr _ t f | .PropIf _ t f => isProp t props || isProp f props
+  | .Assume _ b | .PropAssume _ b | .Let _ _ b => isProp b props
   | _ => false
 
-def mkNot (a : Expr) : Expr := if isProp a then .PropNot a else .Not a
-def mkAnd (es : List Expr) : Expr := if es.any isProp then .PropAnd es else .And es
-def mkOr (es : List Expr) : Expr := if es.any isProp then .PropOr es else .Or es
-def mkImplies (a b : Expr) : Expr := if isProp a || isProp b then .PropImplies a b else .Implies a b
-def mkEquals (a b : Expr) : Expr := if isProp a || isProp b then .PropEquals a b else .Equals a b
-def mkIte (c a b : Expr) : Expr := if isProp c then .PropIf c a b else .IfExpr c a b
-def mkAssume (p b : Expr) : Expr := if isProp p then .PropAssume p b else .Assume p b
+def mkNot (a : Expr) (props : List Id := []) : Expr :=
+  if isProp a props then .PropNot a else .Not a
+def mkAnd (es : List Expr) (props : List Id := []) : Expr :=
+  if es.any (isProp · props) then .PropAnd es else .And es
+def mkOr (es : List Expr) (props : List Id := []) : Expr :=
+  if es.any (isProp · props) then .PropOr es else .Or es
+def mkImplies (a b : Expr) (props : List Id := []) : Expr :=
+  if isProp a props || isProp b props then .PropImplies a b else .Implies a b
+def mkEquals (a b : Expr) (props : List Id := []) : Expr :=
+  if isProp a props || isProp b props then .PropEquals a b else .Equals a b
+def mkIte (c a b : Expr) (props : List Id := []) : Expr :=
+  if isProp c props then .PropIf c a b else .IfExpr c a b
+def mkAssume (p b : Expr) (props : List Id := []) : Expr :=
+  if isProp p props then .PropAssume p b else .Assume p b
 
 /-! ## Reading the input -/
 
@@ -2096,10 +2191,22 @@ structure Coverage where
   constraints : Nat
   first : Option String
 
+/-- Whether each function that predicates may call is a function of the signature without
+type parameters, whose body is of `CallExpr` and the same before and after the encoders. -/
+def callsCheck (S : CSig) (defs : List (Id × List Id × Expr × Expr)) : Bool :=
+  S.calls.all fun (f, ps, body) =>
+    Inox.CallPred.callCheck S.sig.calls ps body body &&
+    (match S.funs.lookup f with | some ([], _, _, _) => true | _ => false) &&
+    match defs.lookup f with
+    | some (ps', b, b') =>
+      ps' == ps && Inox.CallPred.callCheck S.sig.calls ps body b &&
+        Inox.CallPred.callCheck S.sig.calls ps body b'
+    | none => false
+
 /-- Whether the body after the encoders of each function of the signature is what the
-encoder makes of its body in the input. -/
+encoder makes of its body in the input, and the functions that predicates may call are checked (`callsCheck`). -/
 def defsCheck (N : Names) (S : CSig) (defs : List (Id × List Id × Expr × Expr)) : Bool :=
-  (S.funs.all fun (f, _, Tf, ks, k) =>
+  ((S.funs.all fun (f, _, Tf, ks, k) =>
     match defs.lookup f with
     | some (params, body, body') =>
       encodesCheck N S Tf (kindOf S) (params.zip ks) body body' k (S.flat.contains f)
@@ -2108,7 +2215,8 @@ def defsCheck (N : Names) (S : CSig) (defs : List (Id × List Id × Expr × Expr
     match defs.lookup f with
     | some (params, body, body') =>
       encodesCheck N S Tf (kindOf S) (params.zip ks) body body' k false
-    | none => false
+    | none => false) &&
+  callsCheck S defs
 
 theorem inst_mem {S : CSig} {f : Id} {tps : List Ty} {x : Ty × List Kind × Kind}
     (h : S.inst f tps = some x) : (f, tps, x) ∈ S.funsAt := by
@@ -2129,7 +2237,7 @@ theorem inst_mem {S : CSig} {f : Id} {tps : List Ty} {x : Ty × List Kind × Kin
     exact hm
 
 def Coverage.none (n : Nat) (why : String) : Coverage :=
-  { names := namesOf ⟨[], []⟩, sig := ⟨[], [], [], [], [], .int, true, [], [], Option.none⟩, defs := [],
+  { names := namesOf ⟨[], []⟩, sig := ⟨[], [], [], [], [], .int, true, [], [], Option.none, []⟩, defs := [],
     elem := .UnitType, vars := [],
     covered := [], constraints := n, first := some why }
 
@@ -2159,7 +2267,7 @@ theorem gate_ok (N : Names) (S : CSig) (defs : List (Id × List Id × Expr × Ex
   · next h =>
     simp only [Bool.and_eq_true] at h
     exact ⟨h.1, h.2, fun p hp => (List.mem_filter.1 hp).2⟩
-  · exact ⟨by simp [Coverage.none, sigOk], by simp [Coverage.none, defsCheck],
+  · exact ⟨by simp [Coverage.none, sigOk], by simp [Coverage.none, defsCheck, callsCheck],
       fun p hp => by simp [Coverage.none] at hp⟩
 
 /-- `covers` where the elements are of the sort `top`, with the names `names` of the encoder
@@ -2193,7 +2301,7 @@ def coversAt (certificate : Sexp) (top : String) (names : Option Names := none) 
       List (Id × List Id × List (Id × List Param))
     | 0, ss => ss
     | n + 1, ss =>
-      let kept := ss.filter (sortOk ⟨ctors, [], [], [], ss, κ, true, [], pctors, none⟩)
+      let kept := ss.filter (sortOk ⟨ctors, [], [], [], ss, κ, true, [], pctors, none, []⟩)
       if kept.length == ss.length then ss else okSorts n kept
   let sorts := okSorts (definitions.length + 1) (sortsOf tin ints top definitions)
   let bodies := encodedBodies input
@@ -2227,7 +2335,7 @@ def coversAt (certificate : Sexp) (top : String) (names : Option Names := none) 
     | 0, fs, flat => (fs, flat)
     | n + 1, fs, flat =>
       let S : CSig :=
-        ⟨ctors, fs.map (fun (f, _, _) => f.entry), unints, flat, sorts, κ, extEq, [], pctors, merge⟩
+        ⟨ctors, fs.map (fun (f, _, _) => f.entry), unints, flat, sorts, κ, extEq, [], pctors, merge, []⟩
       let check (u : Bool) : Fun × Expr × Expr → Bool := fun (f, body, body') =>
         encodesCheck N S f.elem (kindOf S) (f.params.zip f.kinds) body body' f.kind u
       let flat' := unints.map (·.1) ++ (fs.filter (check true)).map (·.1.name)
@@ -2237,7 +2345,7 @@ def coversAt (certificate : Sexp) (top : String) (names : Option Names := none) 
   let (funs, flat) := keep (2 * read.length + 2) read
     (unints.map (·.1) ++ read.map fun (f, _, _) => f.name)
   let S0 : CSig :=
-    ⟨ctors, funs.map (fun (f, _, _) => f.entry), unints, flat, sorts, κ, extEq, [], pctors, merge⟩
+    ⟨ctors, funs.map (fun (f, _, _) => f.entry), unints, flat, sorts, κ, extEq, [], pctors, merge, []⟩
   let cin : Ctx := ⟨tin, top, ints, []⟩
   let Te := readTy (.atom top)
   -- the functions with a type parameter that the constraints call at other types than the
@@ -2262,7 +2370,18 @@ def coversAt (certificate : Sexp) (top : String) (names : Option Names := none) 
         encodesCheck N S' Tf (kindOf S') (params.zip ks) body body' k false
       if kept.length == is.length then is else keepAt n kept
   let insts := keepAt (insts.length + 1) insts
-  let S : CSig := { S0 with funsAt := insts.map (·.1) }
+  -- the functions that predicates may call: those without type parameters whose bodies are the
+  -- same on both sides and call only such functions, removing the others until none is removed
+  let rec keepCalls : Nat → List (Id × List Id × Expr) → List (Id × List Id × Expr)
+    | 0, cs => cs
+    | n + 1, cs =>
+      let kept := cs.filter fun (_, ps, body) =>
+        Inox.CallPred.callCheck (fun f => cs.lookup f) ps body body
+      if kept.length == cs.length then cs else keepCalls n kept
+  let calls := keepCalls (funs.length + 1) (funs.filterMap fun (f, body, body') =>
+    if f.tparams.isEmpty && Inox.CallPred.callCheck (fun _ => some ([], body)) f.params body body'
+    then some (f.name, f.params, body) else none)
+  let S : CSig := { S0 with funsAt := insts.map (·.1), calls := calls }
   let defs := funs.map (fun (f, body, body') => (f.name, f.params, body, body')) ++
     (insts.filter fun ((f, _), _) => !(funs.any fun (g, _, _) => g.name == f)).map
       fun ((f, _), params, body, body') => (f, params, body, body')
@@ -2349,15 +2468,42 @@ theorem Coverage.encoded {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program
   have hF : Funs O Ps P C.names T0 C.sig.sig := by
     have hD := hC.2.1
     simp only [defsCheck, Bool.and_eq_true] at hD
-    refine ⟨fun f tparams Tf ks k hf => ?_, hints, fun f tps Tf ks k hf => ?_⟩
-    · have hall := List.all_eq_true.1 hD.1 _ (mem_of_lookup hf)
+    refine ⟨fun f tparams Tf ks k hf => ?_, hints, fun f tps Tf ks k hf => ?_, ?_⟩
+    rotate_left 2
+    · have hc : ∀ f ps body, C.sig.sig.calls f = some (ps, body) →
+          Inox.CallPred.CallExpr C.sig.sig.calls ps body ∧ FunIn f [] ps body Ps ∧
+            FunIn f [] ps body P := by
+        intro f ps body hf
+        have hall := List.all_eq_true.1 hD.2 _ (mem_of_lookup hf)
+        simp only [Bool.and_eq_true] at hall
+        obtain ⟨⟨hb, hfun⟩, hdef⟩ := hall
+        have hcall := (Inox.CallPred.callCheck_sound hb).2
+        split at hfun
+        · next Tf ks k hl =>
+          split at hdef
+          · next ps' b b' hd =>
+            simp only [Bool.and_eq_true, beq_iff_eq] at hdef
+            obtain ⟨⟨rfl, h1⟩, h2⟩ := hdef
+            obtain ⟨rfl, -⟩ := Inox.CallPred.callCheck_sound h1
+            obtain ⟨rfl, -⟩ := Inox.CallPred.callCheck_sound h2
+            obtain ⟨g1, g2, -⟩ := hdefs f [] Tf ks k _ _ _ hl hd
+            exact ⟨hcall, g1, g2⟩
+          · cases hdef
+        · cases hfun
+      refine ⟨fun f ps body hf => ⟨(hc f ps body hf).1, ?_⟩,
+        fun f ps body hf => ⟨(hc f ps body hf).1, ?_⟩⟩
+      · have := (hc f ps body hf).2.1
+        cases Ps; exact this
+      · have := (hc f ps body hf).2.2
+        cases P; exact this
+    · have hall := List.all_eq_true.1 hD.1.1 _ (mem_of_lookup hf)
       simp only [] at hall
       split at hall
       · next params body body' hd =>
         obtain ⟨h1, h2, h3⟩ := hdefs f tparams Tf ks k params body body' hf hd
         exact ⟨params, body, body', h1, h2, encodesCheck_sound hall, h3⟩
       · cases hall
-    · have hall := List.all_eq_true.1 hD.2 _ (inst_mem (S := C.sig) (tps := tps) hf)
+    · have hall := List.all_eq_true.1 hD.1.2 _ (inst_mem (S := C.sig) (tps := tps) hf)
       simp only [] at hall
       split at hall
       · next params body body' hd =>
