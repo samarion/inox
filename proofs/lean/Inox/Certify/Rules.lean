@@ -14,6 +14,7 @@ import Inox.Joined
 import Inox.Justified
 import Inox.Certify.NestedSets
 import Inox.Rules.FailOk
+import Inox.Rules.RefCall
 
 /-!
 # The rules theorem on an input
