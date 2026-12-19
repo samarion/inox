@@ -394,15 +394,16 @@ def cover0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     R.isEmpty && p.bodyInst2 D S J φ
   let sub := (substituted r).filter fun q => ok q.2
   let Qs := r.query.flatMap Inox.Instantiate.foralls
+  let iq := fun t => p.instQuery D S Γ qs Qs R typed t ||
+    typed && p.orFailQuery D S Γ qs Qs ((funEqs r).map fun e => (sigOf e, bodyOf e))
+      ((extend r.base r.fresh).map __eo_to_smt) t
   { r0 := { r with equations := [] }
     inst0 := Std.HashSet.ofList ({ r with equations := [] } : TermSteps).instanceFacts
     ok
     inst := Std.HashSet.ofList (sub.map Prod.fst)
-    instQ := fun t => p.instQuery D S Γ qs Qs R typed t ||
-      typed && p.orFailQuery D S Γ qs Qs ((funEqs r).map fun e => (sigOf e, bodyOf e))
-        ((extend r.base r.fresh).map __eo_to_smt) t
+    instQ := iq
     instE := Std.HashSet.ofList (((substitutedE r ++ foldedE r).filter fun q =>
-      decide (__eo_to_smt q.2.2 = q.2.1) && p.instQuery D S Γ qs Qs R typed q.2.2).map (·.1)) }
+      decide (__eo_to_smt q.2.2 = q.2.1) && iq q.2.2).map (·.1)) }
 
 /-- `guardedSubst`, given what the entailment computes from the clauses alone. -/
 def guardedSubstC (fresh : List Step) (e : EntailCache) : Term → Bool

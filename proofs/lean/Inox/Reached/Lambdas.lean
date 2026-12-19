@@ -812,13 +812,13 @@ def reachedCovered0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
   let sub := (substituted r).filter fun q => ok q.2
   let inst := Std.HashSet.ofList (sub.map Prod.fst)
   let Qs := r.query.flatMap Inox.Instantiate.foralls
+  let iq := fun t => p.instQuery D S Γ qs Qs R typed t ||
+    typed && p.orFailQuery D S Γ qs Qs ((funEqs r).map fun e => (sigOf e, bodyOf e))
+      ((extend r.base r.fresh).map __eo_to_smt) t
   let instE := Std.HashSet.ofList (((substitutedE r ++ foldedE r).filter fun q =>
-    decide (__eo_to_smt q.2.2 = q.2.1) && p.instQuery D S Γ qs Qs R typed q.2.2).map (·.1))
-  let B := (funEqs r).map fun e => (sigOf e, bodyOf e)
+    decide (__eo_to_smt q.2.2 = q.2.1) && iq q.2.2).map (·.1))
   fun t => ({ r with equations := [] } : TermSteps).covered t || ok (__eo_to_smt t) ||
-    inst.contains t || (p.instQuery D S Γ qs Qs R typed t ||
-      typed && p.orFailQuery D S Γ qs Qs B ((extend r.base r.fresh).map __eo_to_smt) t) ||
-    instE.contains t
+    inst.contains t || iq t || instE.contains t
 
 /-- `reachedCovered0T` where the variables of the query may not be of their types. -/
 def reachedCovered0X (r : TermSteps) (R : List Refinement) (Rr : List ResultRef) :
