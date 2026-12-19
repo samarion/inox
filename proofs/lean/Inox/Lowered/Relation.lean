@@ -1077,6 +1077,13 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | letIn {Γ : Id → Option (Expr × LK)} {x : Id} {a a' b e' : Expr} {ka k : LK}
       (ha : Lowers S Γ a a' ka) (hb : Lowers S (bindCtx Γ x (some (a', ka))) b e' k) :
       Lowers S Γ (.Let x a b) e' k
+  /-- A let lowered to a let, whose variable stands for the input's, in a context whose variables
+  stand for other variables, such as the check of the result of a function at the top of its
+  body. -/
+  | letLet {Γ : Id → Option (Expr × LK)} {x x' : Id} {a a' b b' : Expr} {ka k : LK}
+      (hfr : ∀ z e kz, Γ z = some (e, kz) → ∃ w, e = .Variable w ∧ w ≠ x')
+      (ha : Lowers S Γ a a' ka) (hb : Lowers S (bindCtx Γ x (some (.Variable x', ka))) b b' k) :
+      Lowers S Γ (.Let x a b) (.Let x' a' b') k
   /-- A let whose variable the lowering drops. -/
   | letDrop {Γ : Id → Option (Expr × LK)} {x : Id} {a b e' : Expr} {k : LK}
       (hb : Lowers S (bindCtx Γ x none) b e' k) : Lowers S Γ (.Let x a b) e' k
