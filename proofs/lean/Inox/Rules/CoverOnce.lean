@@ -72,9 +72,12 @@ def coverITX (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (typed
   let enables := fun t => cyclicFactP r ep sc tg t
   let qs := queryEv r
   let Qs := r.query.flatMap Inox.Instantiate.foralls
+  let iq := fun t => p.instQuery D S Γ qs Qs Rf typed t ||
+    typed && p.orFailQuery D S Γ qs Qs ((funEqs r).map fun e => (sigOf e, bodyOf e))
+      ((extend r.base r.fresh).map __eo_to_smt) t
   let subQ := (substitutedE r ++ foldedE r).filter fun q =>
-    decide (__eo_to_smt q.2.2 = q.2.1) && p.instQuery D S Γ qs Qs Rf typed q.2.2
-  let query := fun t => p.instQuery D S Γ qs Qs Rf typed t ||
+    decide (__eo_to_smt q.2.2 = q.2.1) && iq q.2.2
+  let query := fun t => iq t ||
     subQ.any (fun q => decide (q.1 = t)) || p.assumedQuery D S Γ qs Rf.isEmpty (__eo_to_smt t)
   let cov := fun t => src.contains t || reached t || enables t || query t
   { src, reached, enables, query
