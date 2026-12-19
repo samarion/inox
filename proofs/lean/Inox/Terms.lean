@@ -1813,29 +1813,41 @@ def statedCounterexample (names : Std.HashSet SmtEval.native_String) (fresh : Li
     if others && skolemB k (abstractConst k ψ) ψ then some (k, abstractConst k ψ) else none
   | none => none
 
-/-- The steps `fresh` with, before each definition `(=> g (= c u))` of a local symbol `c` of the
-counterexamples `cs` of quantifiers `(c, k, q, ψ)`, or before the first step that mentions `k`, a
-step that makes the constant `k` a counterexample of the quantifier `q` of which `ψ` is the
-instance at `k` (`statedCounterexample`), if it can be fresh there.
+/-- The steps `fresh` with, for each counterexample `(c, k, q, ψ)` of a quantifier, a step that
+makes the constant `k` a counterexample of the quantifier `q` of which `ψ` is the instance at `k`
+(`statedCounterexample`): as early as the steps before it define every other symbol that its
+clause mentions and some step defines, and before the definition of `c` and before the first
+step that mentions `k`, if it can be fresh there.
 Nothing relies on this: the check decides it. -/
 def withSkolems (base : List Term) (cs : List (Term × Term × Term × Term)) (fresh : List Step) :
     List Step := Id.run do
   let mut names := addClauseNames {} base
   let mut out : Array Step := #[]
-  let mut placed : List Term := []
+  -- the number of steps still to come that define each symbol
+  let mut later : Std.HashMap Nat Nat := {}
   for st in fresh do
-    -- before the definition of `c`, or before the first step that mentions `k`, such as the
-    -- definition of a local symbol of the body of the instance
-    let due := cs.filter fun (c, k, _, _) => !placed.contains k && (st.const == c ||
-      st.clauses.any fun t => (constTerms [] t).contains k)
-    for (_, k, q, ψ) in due do
-      let sk := Step.skolem k q ψ
-      if freshB sk names then
+    if let some i := constNumber st.const then later := later.insert i (later.getD i 0 + 1)
+  let mut pending := cs.map fun (c, k, q, ψ) =>
+    (c, k, Step.skolem k q ψ, ((Step.skolem k q ψ).clauses.foldl uconsts {}).erase
+      ((constNumber k).getD 0))
+  for st in fresh do
+    let mut rest := []
+    for p@(c, k, sk, others) in pending do
+      let ready := others.toList.all fun i => (later.getD i 0) == 0
+      let due := st.const == c || st.clauses.any fun t => (constTerms [] t).contains k
+      if ready && freshB sk names then
         out := out.push sk
         names := addClauseNames names sk.clauses
-      placed := k :: placed
+      else if !due then
+        rest := p :: rest
+    pending := rest.reverse
+    if let some i := constNumber st.const then later := later.insert i (later.getD i 0 - 1)
     out := out.push st
     names := addClauseNames names st.clauses
+  for (_, _, sk, _) in pending do
+    if freshB sk names then
+      out := out.push sk
+      names := addClauseNames names sk.clauses
   return out.toList
 
 /-- The definitions `(= c l)` of the variables `c` of the lambdas of the equations `lams` that the
