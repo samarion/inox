@@ -3748,7 +3748,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
   rcases h with h | h
   · exact holds_reachedCovered0 hO hTW hty hS hP hNA hpw hEnv hbase hDr hSr hE hΓr hqs hgs hPB hEP hpq hRr hTy hRa hL hLc h
       hsub M hG hsat
-  · have hC : ∀ c ∈ (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter
+  · have hC : ∀ c ∈ (extend r.base r.fresh ++ (r.facts ++ r.cxInst ++ typInsts r).filter
         (reachedCovered0T r R Rr typed Ra Ls Lc)).map __eo_to_smt ++ guardedTrue r ++
         exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt) ++
         lamClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ls ++
