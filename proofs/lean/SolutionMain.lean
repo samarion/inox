@@ -1052,7 +1052,14 @@ def main (args : List String) : IO UInt32 := do
                 IO.println (s!"  free result checks: {te.frees.map fun (s, ws) => (s.name, ws.length)}, " ++
                   s!"linkCheck {Inox.Joined.linkCheck R r L}, tag checks leave {left.length}")
                 if rd == "gen" then
-                  IO.println s!"    rulesITCheck {Inox.Certify.rulesITCheck R r L}, intended {Inox.Rules.intendedCheck r}, wit {Inox.Joined.witFlag R r L}, cx {r.skolems.isEmpty || Inox.Justified.cxCheck R r L || Inox.Justified.cxVacCheck r}"
+                  IO.println s!"    rulesITCheck {Inox.Certify.rulesITCheck R r L}, intended {Inox.Rules.intendedCheck r}, wit {Inox.Joined.witFlag R r L}, cx {r.skolems.isEmpty || Inox.Justified.cxCheck R r L || Inox.Justified.cxVacCheck r}, cxAlls {Inox.Certify.cxAllsCheck r}"
+                  for (_, _, q, _) in r.skolems do
+                    IO.println s!"    skolem q {smtStr 30 (__eo_to_smt q)}"
+                    match __eo_to_smt q with
+                    | .not (.exists sv _ _) =>
+                      for a in (Inox.Bridge.pathsOf r).alls do
+                        IO.println s!"      alls params {Inox.paramsB [(a.1, a.2.1)] [.Var sv a.2.1]} {smtStr 30 (.not (.exists sv a.2.1 (.not (Inox.Fresh.substSmt (Inox.bindParams [(a.1, a.2.1)] [.Var sv a.2.1]) a.2.2))))}"
+                    | _ => IO.println "      not a quantifier"
                   for t in r.facts do
                     if !Inox.Certify.coveredITExt r (L.refinements R) (Inox.Joined.resultRefsOf R r L) L.fnT.isEmpty (Inox.Joined.appRefsOf R r L) t te then
                       IO.println s!"    not coveredITExt {smtStr 30 (__eo_to_smt t)}"

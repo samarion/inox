@@ -2024,7 +2024,11 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- (`closeAll`, `closeDefs`), such as those of a short-circuit encoding of its body, whose
     -- symbols are only defined on their paths
     let closed := closeAll cxs
-    let sks := (cxDefsAt counts ruleTerms).filterMap fun (i, c, u, _) =>
+    -- the counterexample of a rule is defined by its first clause, of the instance: the others
+    -- define the local symbols of the paths of its body, which aren't counterexamples
+    let cxAt := cxDefsAt counts ruleTerms
+    let cxFirst := cxAt.filter fun e => (cxAt.find? (·.1 == e.1)).map (·.2.1) == some e.2.1
+    let sks := cxFirst.filterMap fun (i, c, u, _) =>
       let tryAt (u : Term) := match statedSkolems[i]? with
         | some [n] => statedCounterexample queryNames fresh n u
         | _ => none

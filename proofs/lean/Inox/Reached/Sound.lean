@@ -1056,6 +1056,82 @@ theorem eval_allInst (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : 
     · obtain ⟨v, hv, hvT, hhas⟩ := hG.typed u' n huT hfe
       exact hinst v hvT (by rw [hv]; exact hu') hhas
 
+/-- A universal quantifier that holds, where the program gives the type of the parameter to its
+values (`QTyped`), or where the body is guarded by a guard that says so where it holds
+(`QGuarded`), has a true term, whether or not the fields of the datatypes are refined. -/
+theorem eval_allForall (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
+    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
+    {x : Id} {T : Ty} {b : Expr}
+    (hT : QTyped O P D T ∨ QGuarded G O P D env x T b) (hB : QBinder D S x T)
+    (hb : HasTy D S ((x, T) :: Γ) b .BooleanType) (ha : asmC G O P env [.Param x T] b = some true) :
+    __smtx_model_eval M (tr D S Γ (.Forall [.Param x T] b)) = SmtValue.Boolean true := by
+  have hct := call_ty' hO hty hS hP
+  have hev := fun m => ev hO hty hS hP.data (hct m) hb
+  rw [tr_forall, eval_not_def, eval_exists_false]
+  · rfl
+  intro w hwT hwc hwv
+  obtain ⟨u', rfl, huT, hnd⟩ := value_of_typeof hS.data hB hwT hwc
+  have hat : ∀ v, trV D v = trV D u' → (∀ env', O.has_type P env' v T = true) →
+      __smtx_model_eval (native_model_push M (nm x) (trT D T) (trV D u'))
+        (substSmt (boundSubst (ptys D [(x, T)])) (tr D S ((x, T) :: Γ) b)) =
+          SmtValue.Boolean true := fun v hv hhas => by
+    rw [← hv]
+    exact forall_at hO hTW hS hP.data hB hb hev hE ha (hhas _) hw hc hV
+  have htrue : __smtx_model_eval (native_model_push M (nm x) (trT D T) (trV D u'))
+      (substSmt (boundSubst (ptys D [(x, T)])) (tr D S ((x, T) :: Γ) b)) = SmtValue.Boolean true := by
+    rcases hT with hQ | ⟨g, b', rfl, hG⟩
+    · exact hat u' rfl fun env' => hQ env' u' huT hnd
+    · cases hb with
+      | implies hg hb' =>
+      cases env with
+      | Env tys vars =>
+      obtain ⟨n, bb, hfe⟩ := hG.total u' huT
+      cases bb
+      · have hty2 := typed_trV hS.data M (nm x) huT
+        have hgv := ((ev hO hty hS hP.data (hct n) hg) _ _ (envTy_bound hE huT) hfe).2
+          _ (wf_bound hw x T hty2.1 hty2.2) (callsOk_bound hB (hc n) _) (varsOk_bound hV x T u')
+        obtain ⟨cb, hcb⟩ := eval_bool hty (wf_bound hw x T hty2.1 hty2.2) (tr_typeof hS hb')
+        have hg' := (eval_bound hB M (trV D u') hg).trans hgv
+        have hb'' := (eval_bound hB M (trV D u') hb').trans hcb
+        simp only [tr, substSmt] at hg' hb'' ⊢
+        show __smtx_model_eval_imp _ _ = _
+        rw [hg', hb'']
+        cases cb <;> rfl
+      · obtain ⟨v, hv, -, hhas⟩ := hG.typed u' n huT hfe
+        exact hat v hv hhas
+  rw [eval_not_def, htrue] at hwv
+  simp [__smtx_model_eval_not, native_not] at hwv
+
+theorem varsOk_push {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} (hV : VarsOk D Γ env M)
+    (s : native_String) (T : SmtType) (w : SmtValue) :
+    VarsOk D Γ env (native_model_push M s T w) := by
+  intro y U hy v hv
+  rw [← hV y U hy v hv]
+  simp only [__smtx_model_eval]
+  rw [lookup_push]
+
+/-- `eval_allForall`, of the quantifier with any name `s` of its bound variable, which the body
+of `Paths.alls` has as the constant of the parameter (`eval_allInst` at the variable). -/
+theorem eval_allForallAs (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
+    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
+    {x : Id} {T : Ty} {b : Expr}
+    (hT : QTyped O P D T ∨ QGuarded G O P D env x T b) (hB : QBinder D S x T)
+    (hb : HasTy D S ((x, T) :: Γ) b .BooleanType) (ha : asmC G O P env [.Param x T] b = some true)
+    {s : native_String}
+    (hp : paramsB [(nm x, trT D T)] [.Var s (trT D T)] = true) :
+    __smtx_model_eval M (.not (.exists s (trT D T) (.not (substSmt
+      (bindParams [(nm x, trT D T)] [.Var s (trT D T)]) (tr D S ((x, T) :: Γ) b))))) =
+      SmtValue.Boolean true := by
+  rw [eval_not_def, eval_exists_false]
+  · rfl
+  intro w hwT hwc hwv
+  have h := eval_allInst hO hTW hty hS hP hE (wf_push hw s hwT hwc)
+    (fun m => callsOk_push (hc m) _ _ _) (varsOk_push hV _ _ _) hT hB hb ha hp
+  rw [eval_not_def, h] at hwv
+  simp [__smtx_model_eval_not, native_not] at hwv
+
 theorem eval_eq_true_eq {M : SmtModel} {x y : SmtTerm}
     (h : __smtx_model_eval M (.eq x y) = SmtValue.Boolean true)
     (hy : ∀ r, __smtx_model_eval M y ≠ .RegLan r) :
