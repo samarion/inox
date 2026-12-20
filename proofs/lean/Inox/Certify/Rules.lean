@@ -323,13 +323,21 @@ be lifted cleanly to `FunTyping.any` for `BodyInstN` and `CycleBlock`. -/
 def noFunSigsCheck (D : List Data) (S : List Sig) : Bool :=
   noFunData D && S.all noFunSig
 
+/-- The typing symbols of the input linked with the query with their guards, which the rule for
+quantifiers over refined domains reads (`Inox.Rules.TypingGuards`); none yet. -/
+def gdOf (_R : InputRead) (_r : TermSteps) (_L : Link) : List (Id × Id × Expr) := []
+
+theorem gdOf_ok {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    (R : InputRead) (r : TermSteps) (L : Link) : Inox.Rules.TypingGuards G O P D S (gdOf R r L) :=
+  Inox.Rules.typingGuards_nil
+
 /-- The facts covered by `Inox.Rules.coveredIT`, `Inox.Rules.extraRulesB` (`Dispatched`,
 `SameLambda`, `Witness`), N-ary/refined body instantiation (`Inox.Rules.bodyInstNI`), open-junction
 completeness (`Inox.Rules.openJunctionB`), equality-aware enables (`Inox.Rules.enablesEqB`), and
 computable structural equality laws (`Inox.Rules.equalityI`). -/
 def coveredITExt (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (typed : Bool)
-    (Ra : List AppRef) (t : Term) (X : List SmtTerm := []) : Bool :=
-  Inox.Rules.coveredITX r Rf Rr typed Ra X t ||
+    (Gd : List (Id × Id × Expr)) (Ra : List AppRef) (t : Term) (X : List SmtTerm := []) : Bool :=
+  Inox.Rules.coveredITX r Rf Rr typed Gd Ra X t ||
   Inox.Rules.extraRulesB r t ||
   (noFunSigsCheck (dataOf r) (sigsR r) &&
     (Inox.Rules.bodyInstNI r Rf typed t || Inox.Rules.enablesEqB r t)) ||
@@ -342,7 +350,7 @@ def coveredITExtSet (R : InputRead) (r : TermSteps) (L : Link) (t : Term) : Bool
   Inox.SetTypings.setJustCoveredN r
     (Inox.SetTypings.nestZsOf
       (setNestQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L))
-    (coveredITExt r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty (appRefsOf R r L)) t
+    (coveredITExt r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty (gdOf R r L) (appRefsOf R r L)) t
 
 /-- Whether the input linked with the query satisfies the generalized rules theorem in the intended
 model (`Inox.Rules.no_agreeing_model_of_rulesIT`), including field/result/application refinements,
@@ -352,7 +360,7 @@ def rulesITCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   Inox.Rules.intendedCheck r && witFlag R r L &&
     (r.skolems.isEmpty || Inox.Justified.cxCheck R r L) &&
     r.facts.all (coveredITExt r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty
-      (appRefsOf R r L) · (typedVarsX R r L))
+      (gdOf R r L) (appRefsOf R r L) · (typedVarsX R r L))
 
 /-- `rulesITCheck` where uncovered facts may also follow from the predicates of arbitrary-depth
 nested sets of refined integers of the input (`Inox.Rules.no_agreeing_model_of_rulesITN`). -/
@@ -373,10 +381,11 @@ def coveredITExtWith (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (fo : Boo
   Inox.Rules.equalityIP k ids t
 
 theorem coveredITExtWith_eq (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef)
-    (typed : Bool) (Ra : List AppRef) (t : Term) (X : List SmtTerm := []) :
-    coveredITExtWith (Inox.Rules.coverITX r Rf Rr typed Ra X) (Inox.Rules.ruleCtx r)
+    (typed : Bool) (Gd : List (Id × Id × Expr)) (Ra : List AppRef) (t : Term)
+    (X : List SmtTerm := []) :
+    coveredITExtWith (Inox.Rules.coverITX r Rf Rr typed Gd Ra X) (Inox.Rules.ruleCtx r)
       (noFunSigsCheck (dataOf r) (sigsR r)) (eqIdsOf r) r Rf typed t =
-      coveredITExt r Rf Rr typed Ra t X := by
+      coveredITExt r Rf Rr typed Gd Ra t X := by
   simp only [coveredITExtWith, Inox.Rules.coverITX_covers, coveredITExt,
     ← Inox.Rules.extraRulesB_eq_P, ← Inox.Rules.bodyInstNI_eq_P, ← Inox.Rules.enablesEqB_eq_P,
     ← Inox.Rules.equalityI_eq_P]
@@ -387,7 +396,7 @@ def rulesITCheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
     (r.skolems.isEmpty || Inox.Justified.cxCheck R r L) &&
     (let Rf := L.refinements R
      let typed := L.fnT.isEmpty
-     let c := Inox.Rules.coverITX r Rf (resultRefsOf R r L) typed (appRefsOf R r L) (typedVarsX R r L)
+     let c := Inox.Rules.coverITX r Rf (resultRefsOf R r L) typed (gdOf R r L) (appRefsOf R r L) (typedVarsX R r L)
      let fo := noFunSigsCheck (dataOf r) (sigsR r)
      let k := Inox.Rules.ruleCtx r
      let ids := eqIdsOf r
@@ -403,7 +412,7 @@ def rulesITSetCheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
     (r.skolems.isEmpty || Inox.Justified.cxCheck R r L) &&
     (let Rf := L.refinements R
      let typed := L.fnT.isEmpty
-     let c := Inox.Rules.coverITX r Rf (resultRefsOf R r L) typed (appRefsOf R r L) []
+     let c := Inox.Rules.coverITX r Rf (resultRefsOf R r L) typed (gdOf R r L) (appRefsOf R r L) []
      let fo := noFunSigsCheck (dataOf r) (sigsR r)
      let k := Inox.Rules.ruleCtx r
      let ids := eqIdsOf r
@@ -884,10 +893,10 @@ private theorem holds_coveredITExt {G : Graph} {O : Oracle} (hO : O.Sound) (hty 
     (hAdt : L.fnT.isEmpty = true → Inox.AdtTypings.AdtOk O (linkProgram R r L)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs))
     {t : Term} {X : List SmtTerm}
-    (ht : coveredITExt r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty (appRefsOf R r L) t X
+    (ht : coveredITExt r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty (gdOf R r L) (appRefsOf R r L) t X
       = true) :
     Inox.Rules.coveredITX r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty
-      (appRefsOf R r L) X t = true ∨
+      (gdOf R r L) (appRefsOf R r L) X t = true ∨
       ∀ assums, extend r.base r.fresh ⊆ assums →
         Holds (Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r) assums t := by
@@ -954,13 +963,13 @@ theorem no_input_solution_rulesIT_at {O : Oracle} (sound : LogosSound) (hO : O.S
       (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M ∧
         True)
       (Inox.Rules.coveredITX r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty
-        (appRefsOf R r L) (typedVarsX R r L))
+        (gdOf R r L) (appRefsOf R r L) (typedVarsX R r L))
       (extend r.base r.fresh) r.facts := by
     have := Inox.Justified.factsHoldExcept_weaken
       (cov1 := Inox.Rules.coveredITX r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty
-        (appRefsOf R r L) (typedVarsX R r L))
+        (gdOf R r L) (appRefsOf R r L) (typedVarsX R r L))
       (cov2 := (coveredITExt r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty
-        (appRefsOf R r L) · (typedVarsX R r L)))
+        (gdOf R r L) (appRefsOf R r L) · (typedVarsX R r L)))
       (base := extend r.base r.fresh) (L := r.facts)
       (Good := fun M => Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M ∧ True)
@@ -982,7 +991,7 @@ theorem no_input_solution_rulesIT_at {O : Oracle} (sound : LogosSound) (hO : O.S
       (hM.1.1 1) hM.1.2.1
   exact fun M hA => Inox.Rules.no_agreeing_model_of_rulesITK_nf sound hO hTQ hty hS_sig hP hEnv
     hAccept hr hcheck htrust hapart hin rfl rfl hbase hE hEB halls hcx rfl hWv rfl hqs hRr hNA
-    (fun _ => rfl) hbound (fun ht => Inox.AdtTypings.adtOkNF_of_adtOk (hAdt ht)) hRa (K := fun _ => True) (fun _ _ _ _ _ _ _ _ => trivial) hX hfacts
+    (fun _ => rfl) hbound (fun ht => Inox.AdtTypings.adtOkNF_of_adtOk (hAdt ht)) (gdOf_ok R r L) hRa (K := fun _ => True) (fun _ _ _ _ _ _ _ _ => trivial) hX hfacts
     M hA trivial
 
 /-- Where the input linked with the query (`linkCheck`) satisfies the generalized rules theorem
@@ -1050,11 +1059,11 @@ theorem no_input_solution_rulesIT_sets_at {O : Oracle} (sound : LogosSound) (hO 
   have hfacts : FactsHoldExcept (Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r)
       (Inox.Rules.coveredITN r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty
-        (appRefsOf R r L) qs)
+        (gdOf R r L) (appRefsOf R r L) qs)
       (extend r.base r.fresh) r.facts := by
     have := Inox.Justified.factsHoldExcept_weaken
       (cov1 := Inox.Rules.coveredITN r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty
-        (appRefsOf R r L) qs)
+        (gdOf R r L) (appRefsOf R r L) qs)
       (cov2 := coveredITExtSet R r L)
       (base := extend r.base r.fresh) (L := r.facts)
       (Good := Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
@@ -1065,7 +1074,7 @@ theorem no_input_solution_rulesIT_sets_at {O : Oracle} (sound : LogosSound) (hO 
         · rcases holds_coveredITExt hO hty hTQ hS_sig hP hEnv hnd hbase hE hEB halls hWv
             hbound hAdt ht with hcov | hhold
           · have hcov' : Inox.Rules.coveredIT r (L.refinements R) (resultRefsOf R r L)
-                L.fnT.isEmpty (appRefsOf R r L) t = true := hcov
+                L.fnT.isEmpty (gdOf R r L) (appRefsOf R r L) t = true := hcov
             exact .inl (by simp [Inox.Rules.coveredITN, Inox.SetTypings.setJustCoveredN, hcov', qs])
           · exact .inr fun assums hsub => hhold assums fun a ha => hsub a (List.mem_append_left _ ha)
         · exact .inl (by simp [Inox.Rules.coveredITN, Inox.SetTypings.setJustCoveredN, ht, qs]))
@@ -1073,7 +1082,7 @@ theorem no_input_solution_rulesIT_sets_at {O : Oracle} (sound : LogosSound) (hO 
     simpa using this
   exact Inox.Rules.no_agreeing_model_of_rulesITN sound hO hTQ hty hS_sig hP hEnv hAccept hr hcheck
     htrust hapart hin rfl rfl hbase hE hEB halls hcx rfl hWv rfl hqs hRr hNA (fun _ => rfl)
-    hbound hAdt hRa hqsN hSetN hfacts
+    hbound hAdt (gdOf_ok R r L) hRa hqsN hSetN hfacts
 
 /-- Where the input linked with the query (`linkCheck`) satisfies the generalized rules theorem
 with arbitrary-depth nested sets of refined integers (`rulesITSetCheck`), the input has no
@@ -1168,7 +1177,7 @@ def coveredITExtLam (R : InputRead) (r : TermSteps) (L : Link) (withUnfold : Boo
   Inox.SetTypings.setJustCoveredN r
     (Inox.SetTypings.nestZsOf (setNestQs R Γ L))
     (fun t =>
-      coveredITExt r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty (appRefsOf R r L) t ||
+      coveredITExt r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty (gdOf R r L) (appRefsOf R r L) t ||
       Inox.Rules.extraRulesSitesB r (dataOf r) sites t ||
       (if withUnfold then
          Inox.Rules.lamI r (dataOf r) (sigsR r) sites t ||
@@ -1194,7 +1203,7 @@ def rulesITLamCheckOnce (R : InputRead) (r : TermSteps) (L : Link) (withUnfold :
      let nzs := Inox.SetTypings.nestZsOf (setNestQs R Γ L)
      let Rf := L.refinements R
      let typed := L.fnT.isEmpty
-     let c := Inox.Rules.coverITX r Rf (resultRefsOf R r L) typed (appRefsOf R r L) []
+     let c := Inox.Rules.coverITX r Rf (resultRefsOf R r L) typed (gdOf R r L) (appRefsOf R r L) []
      let fo := noFunSigsCheck (dataOf r) (sigsR r)
      let k := Inox.Rules.ruleCtx r
      let ids := eqIdsOf r

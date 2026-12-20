@@ -723,13 +723,20 @@ def varInstW (D : List Data) (Γ : List (Id × Ty)) (Q ψ : Term) : Bool :=
     | some (τ, φ) => decide (__smtx_typeof (__eo_to_smt τ) = .Bool) && varInst D Γ Q φ
     | none => false
 
+/-- The failure terms of calls: `false` for the typing symbols of `Gd`, whose calls always have a
+value, and otherwise those of the bodies `B` (`failK`). -/
+def failKG (D : List Data) (S : List Sig) (B : List (Sig × Expr)) (Gd : List (Id × Id × Expr)) :
+    Id → List SmtTerm → Option SmtTerm := fun f ts =>
+  if Gd.any (·.1 == f) then some (.Boolean false) else failK D S B (B.length + 1) f ts
+
 /-- The failure term (`failT`) of the body of the quantifier `p` of one parameter, with the term
-`u` for the parameter, where `B` gives the bodies of the functions that the body calls. -/
-def failAt (D : List Data) (S : List Sig) (B : List (Sig × Expr)) (Γ : List (Id × Ty))
-    (p : Expr) (u : SmtTerm) : Option SmtTerm :=
+`u` for the parameter, where `B` gives the bodies of the functions that the body calls and `Gd` the
+typing symbols, whose calls don't fail. -/
+def failAt (D : List Data) (S : List Sig) (B : List (Sig × Expr)) (Gd : List (Id × Id × Expr))
+    (Γ : List (Id × Ty)) (p : Expr) (u : SmtTerm) : Option SmtTerm :=
   match p with
   | .Forall [.Param x T] b =>
-    (failT D S (failK D S B (B.length + 1)) (fun _ _ => none) ((x, T) :: Γ) b).bind fun ft =>
+    (failT D S (failKG D S B Gd) (fun _ _ => none) ((x, T) :: Γ) b).bind fun ft =>
       if noBinder ft then some (substSmt (bindParams (ptys D [(x, T)]) [u]) ft) else none
   | _ => none
 
@@ -746,7 +753,7 @@ def orFailInst (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (B : List (
     varInst D Γ Q φ && match Inox.Instantiate.instTerm Q φ with
     | some u => (qForalls q).all fun p =>
         !decide (tr D S Γ p = __eo_to_smt Q) || fsafeB D S Γ p ||
-          match failAt D S B Γ p (__eo_to_smt u) with
+          match failAt D S B [] Γ p (__eo_to_smt u) with
           | some f => entailedBy [] C K (.imp f (__eo_to_smt l))
           | none => false
     | none => false
@@ -770,6 +777,101 @@ def Paths.orFailQuery (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id 
       let K := p.under (__eo_to_smt g)
       Qs.any fun Q => qs.any fun q =>
         assumesW D S Γ (fun t => t) K (__eo_to_smt Q) q && orFailInstW D S Γ B C K q Q ψ
+  | _ => false
+
+theorem isIntTy_eq {o : Option Ty} (h : isIntTy o = true) : o = some .IntegerType := by
+  unfold isIntTy at h
+  split at h <;> first | rfl | cases h
+
+/-- The instance `φ` of the disjunction `(or φ l)` that `ψ` is, maybe implied by a Boolean. -/
+def orPart : Term → Option (Term × Term)
+  | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .or) φ) l) => some (φ, l)
+  | .Apply (.Apply (.UOp .or) φ) l => some (φ, l)
+  | _ => none
+
+/-- The equation of the call `(g u)` of the typing symbol of the entry `q` of guards with its guard
+at `u`, and the failure term of the guard at `u`. -/
+def guardOne (D : List Data) (S : List Sig) (B : List (Sig × Expr)) (q : Id × Id × Expr)
+    (gn : native_String) (gty : SmtType) (u : SmtTerm) : Option (SmtTerm × SmtTerm) :=
+  match S.find? (·.name == q.1) with
+  | some s =>
+    if (decide (gn = nm q.1) && decide (gty = (s.toDef D).ty) && !s.prop &&
+        S.all (fun s' => decide (q.2.1 ≠ s'.name)) && decide (Unreserved (nm q.2.1)) &&
+        plainHead u && noBinder (tr D S [(q.2.1, .IntegerType)] q.2.2)) = true then
+      (failT D S (failK D S B (B.length + 1)) (fun _ _ => none) [(q.2.1, .IntegerType)] q.2.2).bind
+        fun ft => if noBinder ft = true then
+          some (.eq (.Apply (.UConst gn gty) u)
+              (substSmt (bindParams (ptys D [(q.2.1, .IntegerType)]) [u])
+                (tr D S [(q.2.1, .IntegerType)] q.2.2)),
+            substSmt (bindParams (ptys D [(q.2.1, .IntegerType)]) [u]) ft)
+        else none
+    else none
+  | none => none
+
+/-- `guardOne` of the first entry of `Gd` that gives one, for the call `c` at `u`. -/
+def groundGuard (D : List Data) (S : List Sig) (B : List (Sig × Expr)) (Gd : List (Id × Id × Expr))
+    (c u : SmtTerm) : Option (SmtTerm × SmtTerm) :=
+  match c with
+  | .Apply (.UConst gn gty) u' => if u' = u then Gd.findSome? fun q => guardOne D S B q gn gty u
+    else none
+  | _ => none
+
+set_option linter.internalConstructors false in
+/-- An instance "body or failure" at a ground integer `u` (`orFailGInst`) of a quantifier
+`(forall ((x Int)) (=> (g x) H))` over a refined domain whose typing symbol `g` has a guard of `Gd`:
+`ψ` is `(or φ l)`, maybe implied by a Boolean, where `φ` is `H` at `u`; it follows by the clauses
+`C` under the literals `K` from the instance `ψQ` of the quantifier at `u`, or the failure of its
+body there (`failAt`, false where the body can't get stuck), and the equation of `(g u)` with its
+guard at `u`, or the failure of the guard. -/
+def orFailGInst (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (R : List Refinement)
+    (B : List (Sig × Expr)) (Gd : List (Id × Id × Expr)) (C : List SmtTerm)
+    (K : List (SmtTerm × Bool)) (q : Expr) (Q ψ : Term) : Bool :=
+  match Q with
+  | .Apply (.Apply (.UOp .forall)
+      (.Apply (.Apply .__eo_List_cons (.Var (.String s) T')) .__eo_List_nil))
+      (.Apply (.Apply (.UOp .imp) Gt) H) =>
+    let xs := Term.Apply (.Apply .__eo_List_cons (.Var (.String s) T')) .__eo_List_nil
+    match orPart ψ with
+    | some (φ, _) =>
+      match Inox.Instantiate.instTerm (.Apply (.Apply (.UOp .forall) xs) H) φ with
+      | some u =>
+        let ψQ := __substitute_simul_rec (.Boolean false) (.Apply (.Apply (.UOp .imp) Gt) H) xs
+          (Inox.Instantiate.mkList [u]) .__eo_List_nil
+        let c := __eo_to_smt (__substitute_simul_rec (.Boolean false) Gt xs
+          (Inox.Instantiate.mkList [u]) .__eo_List_nil)
+        isIntTy (tyOfD D (__eo_to_smt_type T')) &&
+          (groundV D R 64 (__eo_to_smt u) .IntegerType).isSome && plainHead (__eo_to_smt u) &&
+          Inox.Instantiate.instanceOf Q ψQ &&
+          decide (Inox.Instantiate.instTerm Q ψQ = some u) &&
+          decide (__smtx_typeof (__eo_to_smt ψQ) = .Bool) &&
+          decide (__smtx_typeof (__eo_to_smt ψ) = .Bool) &&
+          match groundGuard D S B Gd c (__eo_to_smt u) with
+          | some (E, fc) =>
+            decide (__smtx_typeof E = .Bool) && decide (__smtx_typeof fc = .Bool) &&
+              entailedBy [] C K (.imp (.and (.or (__eo_to_smt ψQ) (.Boolean false)) (.or E fc))
+                (__eo_to_smt ψ)) &&
+              (qForalls q).all fun p => !decide (tr D S Γ p = __eo_to_smt Q) || fsafeB D S Γ p ||
+                match failAt D S B Gd Γ p (__eo_to_smt u) with
+                | some fb => decide (__smtx_typeof fb = .Bool) &&
+                    entailedBy [] C K (.imp (.and (.or (__eo_to_smt ψQ) fb) (.or E fc))
+                      (__eo_to_smt ψ))
+                | none => false
+          | none => false
+      | none => false
+    | none => false
+  | _ => false
+
+/-- `t` is `(=> g ψ)`, where `ψ` is an instance "body or failure" at a ground integer
+(`orFailGInst`) of a quantifier over a refined domain that an expression of the query assumes. -/
+def Paths.orFailGQuery (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
+    (qs : List Expr) (Qs : List Term) (R : List Refinement) (B : List (Sig × Expr))
+    (Gd : List (Id × Id × Expr)) (C : List SmtTerm) : Term → Bool
+  | .Apply (.Apply (.UOp .imp) g) ψ =>
+    decide (__smtx_typeof (__eo_to_smt g) = .Bool) &&
+      decide (__smtx_typeof (__eo_to_smt ψ) = .Bool) &&
+      let K := p.under (__eo_to_smt g)
+      Qs.any fun Q => qs.any fun q =>
+        assumesW D S Γ (fun t => t) K (__eo_to_smt Q) q && orFailGInst D S Γ R B Gd C K q Q ψ
   | _ => false
 
 /-- `t` is `(=> g ψ)`, where `ψ` is an instance of a universal quantifier `Q` of `Qs` that is an
