@@ -2880,7 +2880,8 @@ def freeBody (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
           | .Let y _ _ => if ps'.contains y then y ++ "$r" else y
           | _ => ""
         let lowLet : Option Expr := match b, k with
-          | .Let y a c, .bool | .Let y a c, .prim | .Let y a c, .int | .Let y a c, .any =>
+          | .Let _ _ _, .sbv _ => none
+          | .Let y a c, _ =>
             if paramsFresh ps' ks y' then do
               let a' ← atK (lower S lc 1000 Γ a) k
               let c' ← atK (lower S lc 1000 (bindCtx Γ y (some (.Variable y', k))) c) k
@@ -3005,7 +3006,7 @@ def letLetCheck (S : LSig) (Γ : Id → Option (Expr × LK)) (fresh : Id → Boo
     (k : LK) : Bool :=
   match b, b' with
   | .Let x a c, .Let x' a' c' =>
-    fresh x' && [LK.bool, .prim, .int, .any].any fun ka =>
+    fresh x' && (k :: [LK.bool, .prim, .int, .any]).any fun ka =>
       lowersCheck S 1000 Γ a a' ka &&
         lowersCheck S 1000 (bindCtx Γ x (some (.Variable x', ka))) c c' k
   | _, _ => false
