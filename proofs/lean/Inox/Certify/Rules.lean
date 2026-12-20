@@ -682,13 +682,48 @@ theorem holds_forallBodyCheck : TagSound forallBodyCheck := by
   obtain ⟨q, hq, hu⟩ := List.mem_flatMap.mp hu
   exact eval_instsOf hty hsat.1 _ q (hbc q hq) u hu
 
+/-- The instances at the terms of `t` and of the definitions of its symbols that mention no
+variable of the bodies of the universal quantifiers that the query assumes (`Paths.alls`). -/
+def allInstClauses (r : TermSteps) (t : SmtTerm) : List SmtTerm :=
+  let ks := Inox.Rules.groundsSmt (Inox.Rules.withDefs r 4 [t])
+  (Inox.Rules.pathsI r).alls.flatMap fun a => ks.filterMap fun u =>
+    if paramsB [(a.1, a.2.1)] [u] = true then
+      some (substSmt (bindParams [(a.1, a.2.1)] [u]) a.2.2)
+    else none
+
+/-- An instance of a quantifier that the query assumes, at any term of the sort of its parameter
+(`eval_allInst`). -/
+def allInstCheck (r : TermSteps) (_ : TagEnv) (t : Term) : Bool :=
+  entailedBy [] (Inox.Rules.baseCtx r ++ allInstClauses r (__eo_to_smt t)) [] (__eo_to_smt t)
+
+theorem holds_allInstCheck : TagSound allInstCheck := by
+  intro G O hO hty R r L bs hTQ _ hS_sig hP hEnv hnd hbase hE hEB halls _ _ _ _ _ te hpl hfr t ht
+    assums hsub M hM hsat
+  have hC := Inox.Rules.ctx_intended hM hnd hsub hsat hbase hE halls
+  refine entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 ?_
+    (fun _ h => absurd h List.not_mem_nil) ht
+  intro u hu
+  rcases List.mem_append.mp hu with hu | hu
+  · exact Inox.Rules.eval_baseCtx hsat hsub u hu
+  obtain ⟨a, ha, hu⟩ := List.mem_flatMap.mp hu
+  obtain ⟨k, -, hu⟩ := List.mem_filterMap.mp hu
+  split at hu
+  swap
+  · cases hu
+  rename_i hp
+  cases hu
+  obtain ⟨x, T, b, rfl, hT, hB, hb, hasm⟩ := hC.alls a ha
+  exact eval_allInst hO hTQ hty hS_sig hP hEnv hC.wf hC.calls hC.vars hT hB hb hasm hp
+
 /-- The checks of the facts by the tags of their clauses. -/
 def tagCheckList : List TagCheck :=
   [{ tag := some ("root", "no-failure"), check := noFailCheck, sound := holds_noFailCheck },
    { tag := none, check := callNoFailCheck, sound := holds_callNoFailCheck },
    { tag := some ("function-invocation", "typing-by-truth"), check := refFactCheck,
      sound := holds_refFactCheck },
-   { tag := some ("forall", "body"), check := forallBodyCheck, sound := holds_forallBodyCheck }]
+   { tag := some ("forall", "body"), check := forallBodyCheck, sound := holds_forallBodyCheck },
+   { tag := some ("function-invocation", "typing-by-truth"), check := allInstCheck,
+     sound := holds_allInstCheck }]
 
 /-- The dispatch of a fact by the tag of its clause: the checks of that tag first, then every check,
 for facts that the generator doesn't tag or tags in a way that no check knows (so that a change of

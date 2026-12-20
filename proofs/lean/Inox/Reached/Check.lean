@@ -1492,23 +1492,16 @@ def groundVs (D : List Data) (R : List Refinement) (n : Nat) (c : Id) :
     | _, _ => none
   | _, _ => none
 end
-/-- The integers and the Booleans, whose terms of their sort are values of the type, whatever
-the refinements of the program. -/
-def intBoolTy : Ty → Bool
-  | .IntegerType | .BooleanType => true
-  | _ => false
-
 set_option linter.internalConstructors false in
 /-- `ψ` is an instance of `Q`, a quantifier of one variable, at a ground term of a value of the
-type of the variable in the program with the refinements `R` (`groundV`), or at any term where
-that type is `intBoolTy`. -/
+type of the variable in the program with the refinements `R` (`groundV`). -/
 def groundInst (D : List Data) (R : List Refinement) (Q ψ : Term) : Bool :=
   match Q with
   | .Apply (.Apply (.UOp .forall)
       (.Apply (.Apply .__eo_List_cons (.Var (.String _) T)) .__eo_List_nil)) _ =>
     Inox.Instantiate.instanceOf Q ψ &&
       match Inox.Instantiate.instTerm Q ψ, tyOfD D (__eo_to_smt_type T) with
-      | some u, some A => (groundV D R 64 (__eo_to_smt u) A).isSome || intBoolTy A
+      | some u, some A => (groundV D R 64 (__eo_to_smt u) A).isSome
       | _, _ => false
   | _ => false
 
