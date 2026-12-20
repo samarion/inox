@@ -74,7 +74,7 @@ theorem ctorTys_erase_none {s d : Id} {tps : List Ty} (h : ctorTys cs ss s tps d
   split at h
   · split at h
     · cases h
-    · simp_all
+    · simp_all [erase_all_len]
   · first | rfl
 
 mutual

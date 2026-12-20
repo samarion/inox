@@ -165,7 +165,8 @@ theorem sortEq_of_ctorTys {P : Program} {s : Id} {tps : List Ty} {c f : Id} {Fs 
       simp only [ctorTys, hk, hsr] at hF
       split at hF
       · rename_i hss
-        simp only [beq_iff_eq] at hss
+        simp only [Bool.and_eq_true, beq_iff_eq] at hss
+        replace hss := hss.1
         simp only [hk, hss, hsr] at hf
         simp [sortEq, hsr, hf]
       · cases hF

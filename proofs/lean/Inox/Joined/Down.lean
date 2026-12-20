@@ -2494,6 +2494,10 @@ theorem typed_of_not_fun' {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
   · exact h.1
   · cases T <;> simp_all [isPrimTy, isDataTy, isTupTy, isConvTy, FunPlain]
 
+theorem bpf_of_prim' {T : Ty} (h : (isPrimTy T || isDataTy T || isTupTy T || isConvTy T) = true) :
+    bagPropFree T = true := by
+  cases T <;> simp_all [isPrimTy, isDataTy, isTupTy, isConvTy, bagPropFree]
+
 theorem nfn_of_prim' {T : Ty} (h : (isPrimTy T || isDataTy T || isTupTy T || isConvTy T) = true) :
     isFnTy T = false := by
   cases T <;> simp_all [isPrimTy, isDataTy, isTupTy, isConvTy, isFnTy]

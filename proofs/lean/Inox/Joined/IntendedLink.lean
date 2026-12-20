@@ -4778,7 +4778,7 @@ private theorem intended_env {O : Inox.Semantics.Oracle} {G : Inox.Semantics.Gra
           have hc' := List.all_eq_true.mp hL.γt (y, T1) hy1
           simp only [hpre, hT, Bool.and_eq_true, Bool.or_eq_true] at hc'
           have hk := has_of_typed (K := (L.sig R).kinds) (Cd := CodeTy O R L) hv2O
-            (nfn_of_prim' (hpd x T hT hfnf hk0))
+            (nfn_of_prim' (hpd x T hT hfnf hk0)) (bpf_of_prim' (hpd x T hT hfnf hk0))
           have hvr : isSignedTy T = false → isConvTy T = false →
               Inox.Lowered.VR (L.sig R).ctors Inox.Lowered.classCodes v
                 (lowerV Inox.Classes.classCode (L.sig R).ctors v) := by
@@ -4813,7 +4813,7 @@ private theorem intended_env {O : Inox.Semantics.Oracle} {G : Inox.Semantics.Gra
               simp only [Inox.Semantics.fevalA, Inox.Semantics.env_vars, hlv, lowerV]
             · next hs =>
               cases hyk
-              refine ⟨_, hv1, has_var_of_typed hv2O (nfn_of_prim' (hpd x T hT hfnf hk0)),
+              refine ⟨_, hv1, has_var_of_typed hv2O (nfn_of_prim' (hpd x T hT hfnf hk0)) (bpf_of_prim' (hpd x T hT hfnf hk0)),
                 lowerV Inox.Classes.classCode (L.sig R).ctors v, ?_,
                 fun _ _ => by simp only [Inox.Semantics.fevalA, Inox.Semantics.env_vars, hlv]⟩
               cases hcf : isConvTy T

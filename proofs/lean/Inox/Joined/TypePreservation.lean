@@ -351,7 +351,7 @@ theorem ofTy_of_valTy {cs : List Constructor} {ss : List ADTSort} (hM : MonoSort
         · rename_i hss
           simp only [Option.some.injEq] at heq
           subst heq
-          have hss : s' = s := by simpa using hss
+          have hss : s' = s := by simp only [Bool.and_eq_true, beq_iff_eq] at hss; exact hss.1
           subst hss
           obtain ⟨-, k0, fs0, hk⟩ := Inox.Simplified.lookup_ctor_mem hc
           cases hk

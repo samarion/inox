@@ -3465,6 +3465,24 @@ def param_types (ps : List Param) : List Ty :=
   | (List.cons (Param.Param _ t) rest) =>
     (List.cons t (param_types rest)))
 
+def fp_format (e : Int) (s : Int) : Bool :=
+  ((decide ((1 : Int) ≤ e)) && (decide ((2 : Int) ≤ s)))
+
+def value_in_range (v : Value) : Bool :=
+  (match v with
+  | (Value.CharV c) =>
+    ((decide ((0 : Int) ≤ c)) && (decide (c < (65536 : Int))))
+  | (Value.RealV n d) =>
+    ((decide ((0 : Int) < d)) && (decide ((gcd (abs n) d) = (1 : Int))))
+  | (Value.StringV cs) =>
+    (valid_chars cs)
+  | (Value.BVV _ w x) =>
+    ((decide ((0 : Int) < w)) && ((decide ((0 : Int) ≤ x)) && (decide (x < (pow2 w)))))
+  | (Value.FPV e s x) =>
+    ((fp_format e s) && ((decide ((0 : Int) ≤ x)) && (decide (x < (pow2 (e + s))))))
+  | _ =>
+    true)
+
 def distinct_values (O : Oracle) (P : Program) (fuel : Int) (xs : List Value) : Result Bool :=
   (match xs with
   | List.nil =>
@@ -3662,12 +3680,27 @@ def ctor_sort (cs : List Constructor) (c : Id) : Option Id :=
   | _ =>
     Option.none)
 
+def same_arity (xs : List Id) (ts : List Ty) : Bool :=
+  (match xs with
+  | List.nil =>
+    (match ts with
+    | List.nil =>
+      true
+    | _ =>
+      false)
+  | (List.cons _ rest) =>
+    (match ts with
+    | List.nil =>
+      false
+    | (List.cons _ more) =>
+      (same_arity rest more)))
+
 def field_types (cs : List Constructor) (ss : List ADTSort) (s : Id) (tps : List Ty) (c : Id) : Option (List Ty) :=
   (match (lookup_ctor cs c) with
   | (Result.Ok (Constructor.Constructor _ s2 fields)) =>
     (match (lookup_sort ss s) with
     | (Result.Ok (ADTSort.Sort _ tparams _ _)) =>
-      (if _h : s2 = s then
+      (if _h : (s2 = s) ∧ ((same_arity tparams tps) = true) then
         (Option.some (subst_types (zip_params tparams tps) (param_types fields)))
       else
         Option.none)
@@ -4026,16 +4059,28 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
         (selector_type cs ss s tps sel)
       | _ =>
         Option.none)
-    | (Expr.CharLiteral _) =>
-      (Option.some Ty.CharType)
-    | (Expr.BVLiteral sg w _) =>
-      (Option.some (Ty.BVType sg w))
+    | (Expr.CharLiteral c) =>
+      (if _h : (value_in_range (Value.CharV c)) = true then
+        (Option.some Ty.CharType)
+      else
+        Option.none)
+    | (Expr.BVLiteral sg w x) =>
+      (if _h : (value_in_range (Value.BVV sg w x)) = true then
+        (Option.some (Ty.BVType sg w))
+      else
+        Option.none)
     | (Expr.FractionLiteral _ _) =>
       (Option.some Ty.RealType)
-    | (Expr.FPLiteral ex m _) =>
-      (Option.some (Ty.FPType ex m))
-    | (Expr.StringLiteral _) =>
-      (Option.some Ty.StringType)
+    | (Expr.FPLiteral ex m x) =>
+      (if _h : (value_in_range (Value.FPV ex m x)) = true then
+        (Option.some (Ty.FPType ex m))
+      else
+        Option.none)
+    | (Expr.StringLiteral cs) =>
+      (if _h : (value_in_range (Value.StringV cs)) = true then
+        (Option.some Ty.StringType)
+      else
+        Option.none)
     | Expr.RoundNearestTiesToEven =>
       (Option.some Ty.RoundingModeType)
     | Expr.RoundNearestTiesToAway =>
@@ -4117,13 +4162,19 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
     | (Expr.BVNarrowingCast a w) =>
       (match (type_of P gt sub ctx a) with
       | (Option.some (Ty.BVType sg _)) =>
-        (Option.some (Ty.BVType sg w))
+        (if _h : (0 : Int) < w then
+          (Option.some (Ty.BVType sg w))
+        else
+          Option.none)
       | _ =>
         Option.none)
     | (Expr.BVWideningCast a w) =>
       (match (type_of P gt sub ctx a) with
       | (Option.some (Ty.BVType sg _)) =>
-        (Option.some (Ty.BVType sg w))
+        (if _h : (0 : Int) < w then
+          (Option.some (Ty.BVType sg w))
+        else
+          Option.none)
       | _ =>
         Option.none)
     | (Expr.BVUnsignedToSigned a) =>
@@ -4145,7 +4196,7 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
       | _ =>
         Option.none)
     | (Expr.IntToBV w sg a) =>
-      (if _h : (is_type Ty.IntegerType (type_of P gt sub ctx a)) = true then
+      (if _h : ((0 : Int) < w) ∧ ((is_type Ty.IntegerType (type_of P gt sub ctx a)) = true) then
         (Option.some (Ty.BVType sg w))
       else
         Option.none)
@@ -4200,17 +4251,17 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
       else
         Option.none)
     | (Expr.FPCast ex m r a) =>
-      (if _h : ((is_type Ty.RoundingModeType (type_of P gt sub ctx r)) = true) ∧ ((is_some_type (scalar_1 (type_of P gt sub ctx a))) = true) then
+      (if _h : ((fp_format ex m) = true) ∧ (((is_type Ty.RoundingModeType (type_of P gt sub ctx r)) = true) ∧ ((is_some_type (scalar_1 (type_of P gt sub ctx a))) = true)) then
         (Option.some (Ty.FPType ex m))
       else
         Option.none)
     | (Expr.FPFromBinary ex m a) =>
-      (if _h : (is_some_type (scalar_1 (type_of P gt sub ctx a))) = true then
+      (if _h : ((fp_format ex m) = true) ∧ ((is_some_type (scalar_1 (type_of P gt sub ctx a))) = true) then
         (Option.some (Ty.FPType ex m))
       else
         Option.none)
     | (Expr.FPToBV w sg r a) =>
-      (if _h : ((is_type Ty.RoundingModeType (type_of P gt sub ctx r)) = true) ∧ ((is_some_type (scalar_1 (type_of P gt sub ctx a))) = true) then
+      (if _h : ((0 : Int) < w) ∧ (((is_type Ty.RoundingModeType (type_of P gt sub ctx r)) = true) ∧ ((is_some_type (scalar_1 (type_of P gt sub ctx a))) = true)) then
         (Option.some (Ty.BVType sg w))
       else
         Option.none)
@@ -4794,7 +4845,7 @@ def value_checks (O : Oracle) (P : Program) (gt : List Instance) (t : Ty) (v : V
     | _ =>
       false)
   | _ =>
-    (base_value t v))
+    ((base_value t v) && (value_in_range v)))
 termination_by (sizeOf v, sizeOf t)
 
 def values_check (O : Oracle) (P : Program) (gt : List Instance) (ts : List Ty) (vs : List Value) : Bool :=

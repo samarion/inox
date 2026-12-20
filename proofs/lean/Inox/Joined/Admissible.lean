@@ -15,8 +15,9 @@ namespace Inox.Joined
 
 open Inox.Semantics
 
-theorem base_value_eq (t : Ty) (v : Value) : base_value t v = baseV t v := by
-  cases t <;> cases v <;> simp [base_value, baseV] <;> rfl
+theorem base_value_eq (t : Ty) (v : Value) :
+    (base_value t v && value_in_range v) = baseV t v := by
+  cases t <;> cases v <;> simp [base_value, baseV, value_in_range] <;> rfl
 
 theorem ids_fit_exactly_iff : ∀ (xs : List Id) (ts : List Ty),
     ids_fit_exactly xs ts = true → xs.length = ts.length
@@ -317,7 +318,9 @@ theorem tcv_of_checks {O : Oracle} (hO : O.SoundRest) {P : Program} {gt : List I
         · cases h
       | _ =>
         dsimp only at h
-        exact .base (by simp_all [base_value_eq, baseV, erase])
+        exact .base (by
+          rw [← base_value_eq]
+          cases v <;> simp_all [erase, base_value])
 
 open Classical in
 /-- A value that the semantics admits at `t` is a value of `TCV` at the erased `t`, with instances

@@ -633,7 +633,7 @@ theorem ofTy_prim_nfn {cs : List Constructor} {ss : List ADTSort} :
   | _, _, .fn, hp => by simp [IsPrim] at hp
   | _, _, .int _, _ | _, _, .bool _, _ | _, _, .real _, _ | _, _, .bv _, _
   | _, _, .tparam _ _, _ | _, _, .adt _ _ _ _ _, _ | _, _, .char _, _ | _, _, .unit, _
-  | _, _, .str _, _ | _, _, .fp _ _, _ | _, _, .rm _, _ => rfl
+  | _, _, .str _, _ | _, _, .fp _ _ _, _ | _, _, .rm _, _ => rfl
 
 theorem vr_unique_prim {K : Id → Option Id} {C : Codes} {cs : List Constructor}
     {ss : List ADTSort} {T : Ty} {v u v' : Value} (hp : IsPrim v = true) (hv : OfTy cs ss T v)
@@ -820,18 +820,18 @@ theorem valTy_plain {cs : List Constructor} {ss : List ADTSort} {S : List Id}
     have htps' := tysEqB_eq htps
     subst htps'
     have hps := List.all_eq_true.mp hS _ hmem
-    obtain ⟨tparams', inv', eq', hls, -, herase, hcs⟩ := plainSort_spec hps
+    obtain ⟨tparams', inv', eq', hls, hlen, herase, hcs⟩ := plainSort_spec hps
     rw [hs] at hls
     cases hls
     have hcm := (Inox.Simplified.lookup_ctor_mem hc).1
     have hfp := hcs c s fs hcm rfl
     rw [erase_adt, herase, valTy]
-    simp only [ctorTys, hc, hs, beq_self_eq_true, ite_true, Bool.and_eq_true]
+    simp only [ctorTys, hc, hs, hlen, beq_self_eq_true, Bool.and_self, ite_true, Bool.and_eq_true]
     refine ⟨by cases A s <;> simp, ?_⟩
     exact valTys_plain hS hvs hfp fs rfl fun f T hf => plainSort_erase hps hs hcm hf
   | _, _, .real _, hp | _, _, .bv _, hp | _, _, .tparam _ _, hp
   | _, _, .fn, hp | _, _, .set _ _ _, hp | _, _, .map _ _ _ _ _ _, hp
-  | _, _, .char _, hp | _, _, .unit, hp | _, _, .fp _ _, hp | _, _, .rm _, hp
+  | _, _, .char _, hp | _, _, .unit, hp | _, _, .fp _ _ _, hp | _, _, .rm _, hp
   | _, _, .str _, hp => by simp [plainField] at hp
 /-- `valTy_plain` of the fields of a constructor. -/
 theorem valTys_plain {cs : List Constructor} {ss : List ADTSort} {S : List Id}
@@ -945,7 +945,7 @@ theorem vr_unique {K : Id → Option Id} {C : Codes} {cs : List Constructor}
   | _, _, _, _, hv@(.bv _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
   | _, _, _, _, hv@(.char _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
   | _, _, _, _, hv@.unit, hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
-  | _, _, _, _, hv@(.fp _ _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
+  | _, _, _, _, hv@(.fp _ _ _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
   | _, _, _, _, hv@(.rm _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
   | _, _, _, _, hv@(.str _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
   | _, _, _, _, hv@(.tparam _ _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
@@ -1558,13 +1558,14 @@ theorem collRes_res {D : List Data} {cs : List Constructor} {ss : List ADTSort}
         ⟨⟨(hkl a b hm').2.1, rfl⟩, ⟨(hwl a b hm').2.1, rfl⟩⟩), .inl rfl⟩
   | _ => simp [collRes] at hU
 
+
 mutual
 /-- Values of the types that data maps lower hold no collections outside closures. -/
 theorem noColl_fieldTy {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
     {ss : List ADTSort} {K : Id → Option Id} (hM : dataMapOk cs ss K D M = true) :
     ∀ {T : Ty} {v : Value} {T' : Ty}, OfTy cs ss T v → fieldTyOk M T T' = true → NoColl v
   | _, _, _, .int _, _ | _, _, _, .bool _, _ | _, _, _, .real _, _ => by simp [NoColl]
-  | _, _, T', .bv _, h | _, _, T', .char _, h | _, _, T', .unit, h | _, _, T', .fp _ _, h
+  | _, _, T', .bv _, h | _, _, T', .char _, h | _, _, T', .unit, h | _, _, T', .fp _ _ _, h
   | _, _, T', .rm _, h | _, _, T', .str _, h | _, _, T', .tparam _ _, h | _, _, T', .fn, h
   | _, _, T', .set _ _ _, h | _, _, T', .map _ _ _ _ _ _, h => by cases T' <;> simp [fieldTyOk] at h
   | _, _, T', .refine hv, h => noColl_fieldTy hM hv (by rw [fieldTyOk] at h; exact h)
@@ -2113,7 +2114,7 @@ theorem arg_of_has_wrap0 {L : Link} {R : InputRead} {Cd : Id → Value → Prop}
         · cases h1 with | sbv h => exact .bv h
       | CharType => cases h1 with | char h => exact .char h
       | UnitType => cases h1; exact .unit
-      | FPType e s => cases h1 with | fp h hc => exact .fp h hc
+      | FPType e s => cases h1 with | fp h hc => exact .fp h hc (by simpa [primArg] using hp)
       | RoundingModeType => cases h1 with | rm m => exact .rm m
       | StringType => cases h1 with | str h => exact .str h
       | _ => simp [primArg] at hp
@@ -2358,7 +2359,8 @@ theorem tr_self_argW {O : Oracle} {P : Program} {S : List Id} {A : Id → List T
   · cases T <;> simp [wrapTy] at hw
     cases hx
     exact .base rfl
-  · cases hx <;> first | exact .base rfl | (refine .base ?_; simp [baseV, erase]; done) |
+  · have hvr := vr_of_ofTy hx
+    cases hx <;> first | exact .base rfl | (refine .base ?_; simp_all [baseV, erase]; done) |
       simp [primArg] at hb
 
 theorem trl_self_argW {O : Oracle} {P : Program} {S : List Id} {A : Id → List Ty}
@@ -2377,12 +2379,13 @@ theorem tre_self_setEl {O : Oracle} {P : Program} {E : Ty} (hE : setArg (.SetTyp
   | x :: xs, h => by
     refine .cons ?_ (tre_self_setEl hE fun y hy => h y (List.mem_cons_of_mem _ hy))
     have hx := h x List.mem_cons_self
+    have hvr := vr_of_ofTy hx
     simp only [setArg] at hE
     cases E with
     | IntegerType => cases hx; exact .base rfl
     | BooleanType => cases hx; exact .base rfl
-    | RealType => cases hx; exact .base rfl
-    | BVType sg w => cases hx; exact .base (by simp [baseV, erase])
+    | RealType => cases hx; exact .base (by simpa [baseV, erase] using hvr)
+    | BVType sg w => cases hx; exact .base (by simpa [baseV, erase] using hvr)
     | _ => simp [setElArg] at hE
 
 /-- The kind of a parameter of a set type of `setArg`: sets of primitive elements, related to
@@ -2493,12 +2496,13 @@ theorem tr_self_mapArg {O : Oracle} {P : Program} {A B : Ty} (hE : mapArg (.MapT
   have hbase : ∀ {T : Ty} {r : PK} {v : Value}, primEK T = some r → OfTy (pCs P) (pSs P) T v →
       TR O P T v v := by
     intro T r v hT hv
+    have hvr := vr_of_ofTy hv
     refine .base ?_
     cases T with
     | IntegerType => cases hv; rfl
     | BooleanType => cases hv; rfl
-    | RealType => cases hv; rfl
-    | BVType sg w => cases hv; simp [baseV]
+    | RealType => cases hv; simpa [baseV] using hvr
+    | BVType sg w => cases hv; simpa [baseV] using hvr
     | _ => simp [primEK] at hT
   have hself : ∀ es : List MapEntry, (∀ k w, MapEntry.MapEntry k w ∈ es →
       OfTy (pCs P) (pSs P) A k ∧ OfTy (pCs P) (pSs P) B w) → TRM O P A B es es := by
@@ -2539,12 +2543,13 @@ theorem csame_mapArg {O : Oracle} {P : Program} {K : Id → Option Id} {C : Code
   have hbase : ∀ {T : Ty} {r : PK} {v : Value}, primEK T = some r → OfTy (pCs P) (pSs P) T v →
       TR O P T v v := by
     intro T r v hT hv
+    have hvr := vr_of_ofTy hv
     refine .base ?_
     cases T with
     | IntegerType => cases hv; rfl
     | BooleanType => cases hv; rfl
-    | RealType => cases hv; rfl
-    | BVType sg w => cases hv; simp [baseV]
+    | RealType => cases hv; simpa [baseV] using hvr
+    | BVType sg w => cases hv; simpa [baseV] using hvr
     | _ => simp [primEK] at hT
   have hself : ∀ {es : List MapEntry}, (∀ k w, MapEntry.MapEntry k w ∈ es →
       OfTy (pCs P) (pSs P) A k ∧ OfTy (pCs P) (pSs P) B w) → TRM O P A B es es := by
@@ -6955,7 +6960,8 @@ theorem resOk_vk {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
       have hk : resKindOfTy U = kindOfTy U := by
         rcases h.2 with (((hU | hU) | hU) | hU) | hU <;> cases U <;> (rename_i sg _; cases sg) <;> (simp at hU) <;> rfl
       rw [hl, hk]
-      exact ⟨has_of_typed hr (by cases hr <;> simp_all [IsPrim, isFnTy]),
+      exact ⟨has_of_typed hr (by cases hr <;> simp_all [IsPrim, isFnTy])
+        (by cases hr <;> simp_all [IsPrim, bagPropFree]),
         vk_of_vr (kindOfTy_plain U) (.prim hp)⟩
     · cases U <;> try (simp at hU; done)
       exact ⟨.any r, (lower_tyL hM hC hr hf (lowerT_low _ _ _ _ _ _)).1⟩
@@ -7396,7 +7402,7 @@ theorem cloFree_fp {cs : List Constructor} {ss : List ADTSort} (hc : ctorsPlain 
     exact .adt (cloFrees_fp hc hvs hc')
   | _, _, .real _, hp | _, _, .bv _, hp | _, _, .tparam _ _, hp | _, _, .refine _, hp
   | _, _, .fn, hp | _, _, .set _ _ _, hp | _, _, .map _ _ _ _ _ _, hp | _, _, .char _, hp
-  | _, _, .unit, hp | _, _, .fp _ _, hp | _, _, .rm _, hp | _, _, .str _, hp
+  | _, _, .unit, hp | _, _, .fp _ _ _, hp | _, _, .rm _, hp | _, _, .str _, hp
   | _, _, .tuple _, hp => by simp [fieldPlain] at hp
 theorem cloFrees_fp {cs : List Constructor} {ss : List ADTSort} (hc : ctorsPlain cs ss = true) :
     ∀ {fs : List Param} {vs : List Value}, OfTys cs ss fs vs →
@@ -8785,7 +8791,7 @@ theorem conv_typed {cd : Value → Int} (hO : O.Sound) (hTQ : O.TypingWF (progra
     up_typing
     simp only [lowerV]
     up_typing
-  · next e s x hx _ =>
+  · next e s x hx _ _ =>
     cases T' <;> simp at h
     obtain ⟨⟨rfl, rfl⟩, hw⟩ := h
     rw [(hTQ.so hO).has_type] <;> try twf
@@ -10191,7 +10197,7 @@ theorem df_fnSort {cd : Ty → Value → Int} {R : InputRead} {r : TermSteps} {L
     simp [Link.sig, hc', hc]
   have hct : ctorTys R.ctors R.sorts s Us c =
       some ((param_types fs).map (esubst fun x => (tparams.zip Us).lookup x)) := by
-    simp [ctorTys, hc, hs]
+    simp [ctorTys, hc, hs, hl]
   have hσ : ∀ p ∈ tparams.zip (erase_all Us), isArrow p.2 = false := fun p hp => by
     rw [htp] at hp; exact instTargs_nfn' L R s p.2 (zip_snd_mem hp)
   simp only [lowerT, hct]
@@ -10669,6 +10675,7 @@ private theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L :
         fun h => lowerT_noClo _ h
       have hk := has_of_typed (K := (L.sig R).kinds) (Cd := CodeTy O R L) hv2
         (nfn_of_prim' (hpd x T h2 (by simpa using hft) hsk))
+        (bpf_of_prim' (hpd x T h2 (by simpa using hft) hsk))
       have hvr : isSignedTy T = false → isConvTy T = false →
           VR (L.sig R).ctors (codesT cd) v (lowerT R.ctors R.sorts cd (L.sig R).ctors T v) := by
         intro hs hcf
@@ -10703,7 +10710,8 @@ private theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L :
           simp only [fevalA, hlv, hlv' rfl, lowerV]
         · next hs =>
           cases hyk
-          refine ⟨has_var_of_typed hv2 (nfn_of_prim' (hpd x T h2 (by simpa using hft) hsk)),
+          refine ⟨has_var_of_typed hv2 (nfn_of_prim' (hpd x T h2 (by simpa using hft) hsk))
+        (bpf_of_prim' (hpd x T h2 (by simpa using hft) hsk)),
             lowerT R.ctors R.sorts cd (L.sig R).ctors T v, ?_, fun _ _ => by simp only [fevalA, hlv]⟩
           cases hcf : isConvTy T
           · exact vk_of_vr_nc (varKindOfTy_plain hcf) (varKindOfTy_nc T).1 (varKindOfTy_nc T).2

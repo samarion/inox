@@ -191,6 +191,8 @@ theorem foTy_unref {ss : List ADTSort} {E : List Id} : ∀ {T : Ty} {s : Id} {tp
   | .BagType _, _, _, _, hu | .MapType .., _, _, _, hu | .FunctionType .., _, _, _, hu
   | .PropType, _, _, _, hu | .PiType .., _, _, _, hu | .SigmaType .., _, _, _, hu => by simp [unrefTy] at hu
 
+
+
 /-- A data value of a type is of a constructor of the sort under the type's refinements. -/
 theorem valTy_adt_unref {cs : List Constructor} {ss : List ADTSort} {c : Id} {t : List Ty}
     {xs : List Value} : ∀ {T : Ty}, valTy cs ss T (.ADTV c t xs) = true →

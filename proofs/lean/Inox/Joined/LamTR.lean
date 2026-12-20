@@ -35,11 +35,14 @@ open Inox.Semantics Inox.Bridge Inox.Classes
 
 /-- A value of the scalar type `T`. -/
 def baseV : Ty → Value → Bool
-  | .IntegerType, .IntV _ | .BooleanType, .BoolV _ | .UnitType, .UnitV | .CharType, .CharV _
-  | .RealType, .RealV _ _ | .StringType, .StringV _ | .RoundingModeType, .RoundingModeV _ => true
+  | .IntegerType, .IntV _ | .BooleanType, .BoolV _ | .UnitType, .UnitV
+  | .RoundingModeType, .RoundingModeV _ => true
+  | .CharType, .CharV c => value_in_range (.CharV c)
+  | .RealType, .RealV n d => value_in_range (.RealV n d)
+  | .StringType, .StringV cs => value_in_range (.StringV cs)
   | .TypeParameter _, .IntV _ => true
-  | .BVType s w, .BVV s' w' _ => s == s' && w == w'
-  | .FPType e m, .FPV e' m' _ => e == e' && m == m'
+  | .BVType s w, .BVV s' w' x => s == s' && w == w' && value_in_range (.BVV s' w' x)
+  | .FPType e m, .FPV e' m' x => e == e' && m == m' && value_in_range (.FPV e' m' x)
   | _, _ => false
 
 /-- The constructors of the program. -/
@@ -520,11 +523,11 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
   | .ADTSelector a sel => match tcE cs ss GT σ Γ a with
     | some (.ADTType s tps) => selTy cs ss s tps sel
     | _ => none
-  | .CharLiteral _ => some .CharType
-  | .BVLiteral sg w _ => some (.BVType sg w)
+  | .CharLiteral c => if value_in_range (.CharV c) then some .CharType else none
+  | .BVLiteral sg w x => if value_in_range (.BVV sg w x) then some (.BVType sg w) else none
   | .FractionLiteral _ _ => some .RealType
-  | .FPLiteral e m _ => some (.FPType e m)
-  | .StringLiteral _ => some .StringType
+  | .FPLiteral e m x => if value_in_range (.FPV e m x) then some (.FPType e m) else none
+  | .StringLiteral cs => if value_in_range (.StringV cs) then some .StringType else none
   | .RoundNearestTiesToEven | .RoundNearestTiesToAway | .RoundTowardPositive
   | .RoundTowardNegative | .RoundTowardZero => some .RoundingModeType
   | .Plus a b | .Minus a b | .Times a b | .Division a b | .Remainder a b | .Modulo a b
@@ -538,7 +541,7 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
   | .FPIsZero a | .FPIsInfinite a | .FPIsNaN a | .FPIsNegative a | .FPIsPositive a
   | .FPIsNormal a | .FPIsSubnormal a => (sc1 (tcE cs ss GT σ Γ a)).map fun _ => .BooleanType
   | .BVNarrowingCast a w | .BVWideningCast a w => match tcE cs ss GT σ Γ a with
-    | some (.BVType sg _) => some (.BVType sg w)
+    | some (.BVType sg _) => if 0 < w then some (.BVType sg w) else none
     | _ => none
   | .BVUnsignedToSigned a => match tcE cs ss GT σ Γ a with
     | some (.BVType _ w) => some (.BVType true w)
@@ -549,7 +552,7 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
   | .BVToInt a => match tcE cs ss GT σ Γ a with
     | some (.BVType _ _) => some .IntegerType
     | _ => none
-  | .IntToBV w sg a => if isTy .IntegerType (tcE cs ss GT σ Γ a) then some (.BVType sg w) else none
+  | .IntToBV w sg a => if decide (0 < w) && isTy .IntegerType (tcE cs ss GT σ Γ a) then some (.BVType sg w) else none
   | .StringConcat a b =>
     if isTy .StringType (tcE cs ss GT σ Γ a) && isTy .StringType (tcE cs ss GT σ Γ b) then
       some .StringType else none
@@ -567,11 +570,12 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
   | .FPRound r a | .Sqrt r a =>
     if isTy .RoundingModeType (tcE cs ss GT σ Γ r) then sc1 (tcE cs ss GT σ Γ a) else none
   | .FPCast e m r a =>
-    if isTy .RoundingModeType (tcE cs ss GT σ Γ r) && (sc1 (tcE cs ss GT σ Γ a)).isSome then
+    if fp_format e m && (isTy .RoundingModeType (tcE cs ss GT σ Γ r) && (sc1 (tcE cs ss GT σ Γ a)).isSome) then
       some (.FPType e m) else none
-  | .FPFromBinary e m a => if (sc1 (tcE cs ss GT σ Γ a)).isSome then some (.FPType e m) else none
+  | .FPFromBinary e m a =>
+    if fp_format e m && (sc1 (tcE cs ss GT σ Γ a)).isSome then some (.FPType e m) else none
   | .FPToBV w sg r a =>
-    if isTy .RoundingModeType (tcE cs ss GT σ Γ r) && (sc1 (tcE cs ss GT σ Γ a)).isSome then
+    if decide (0 < w) && (isTy .RoundingModeType (tcE cs ss GT σ Γ r) && (sc1 (tcE cs ss GT σ Γ a)).isSome) then
       some (.BVType sg w) else none
   | .FPToReal a => if (sc1 (tcE cs ss GT σ Γ a)).isSome then some .RealType else none
   | .Implies a b =>
@@ -702,6 +706,10 @@ type environment `tys` of the evaluation resolves them to; those that `σ` leave
 def TyAgree (σ : List (Id × Ty)) (tys : List TypeBinding) : Prop :=
   ∀ x, erase (Intended.resolveT tys (.TypeParameter x)) =
     erase (esubst (fun y => σ.lookup y) (.TypeParameter x))
+
+theorem erase_all_len : ∀ Ts : List Ty, (erase_all Ts).length = Ts.length
+  | [] => rfl
+  | _ :: Ts => by simp only [erase_all, List.length_cons, erase_all_len Ts]
 
 theorem erase_all_tsubsts_append (σ : Id → Option Ty) : ∀ (A B : List Ty),
     erase_all (Inox.Local.tsubsts σ (append_types A B)) =
@@ -1342,8 +1350,8 @@ theorem ctorTys_eqTys {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps 
       cases hF
       simp only [sortFieldsEq, hsr, List.all_eq_true] at hok
       have := hok _ (lookup_ctor_mem' hk)
-      simp only [beq_iff_eq] at hss
-      simp only [hss, bne_self_eq_false, Bool.false_or] at this
+      simp only [Bool.and_eq_true, beq_iff_eq] at hss
+      simp only [hss.1, bne_self_eq_false, Bool.false_or] at this
       simp only [sortArity, hsr, decide_eq_true_eq] at ha
       exact eqTys_map_esubst (fun x hx => lookup_zip_eqTy hx ha ht) _ this
     · cases hF
@@ -1444,7 +1452,8 @@ theorem ctorTys_foTys {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps 
     split at hF
     · rename_i hss
       cases hF
-      simp only [beq_iff_eq] at hss
+      simp only [Bool.and_eq_true, beq_iff_eq] at hss
+      replace hss := hss.1
       have hm := lookup_ctor_mem' hk
       have := List.all_eq_true.mp hf _ hm
       simp only [hss, bne_self_eq_false, Bool.false_or] at this
