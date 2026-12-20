@@ -817,13 +817,24 @@ def coveredITExtSet (R : InputRead) (r : TermSteps) (L : Link) (t : Term) : Bool
     (coveredITExt r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty (appRefsOf R r L) ·
       (typedVarsX R r L) (teOf R r L)) t
 
+/-- The quantifiers of the counterexamples are ones that the query assumes (`Paths.alls`): they
+hold in the models that agree with a solution (`eval_allForall`), whatever their instances. -/
+def cxAllsCheck (r : TermSteps) : Bool :=
+  r.skolems.all fun (_, _, q, _) => match __eo_to_smt q with
+    | .not (.exists s _ _) => (pathsOf r).alls.any fun a =>
+      paramsB [(a.1, a.2.1)] [.Var s a.2.1] &&
+        decide (__eo_to_smt q = .not (.exists s a.2.1 (.not
+          (substSmt (bindParams [(a.1, a.2.1)] [.Var s a.2.1]) a.2.2))))
+    | _ => false
+
 /-- Whether the input linked with the query satisfies the generalized rules theorem in the intended
 model (`Inox.Rules.no_agreeing_model_of_rulesIT`), including field/result/application refinements,
 typed query variables, the typings of the variables of the query (`typedVarsX`), `extraRulesB`, `bodyInstNI`, `openJunctionB`, `enablesEqB`,
 `equalityI`, and `factRulesWithB` (`invs := []`). -/
 def rulesITCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   Inox.Rules.intendedCheck r && witFlag R r L &&
-    (r.skolems.isEmpty || Inox.Justified.cxCheck R r L || Inox.Justified.cxVacCheck r) &&
+    (r.skolems.isEmpty || Inox.Justified.cxCheck R r L || Inox.Justified.cxVacCheck r ||
+      cxAllsCheck r) &&
     r.facts.all (coveredITExt r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty
       (appRefsOf R r L) · (typedVarsX R r L) (teOf R r L))
 
@@ -831,7 +842,8 @@ def rulesITCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
 nested sets of refined integers of the input (`Inox.Rules.no_agreeing_model_of_rulesITN`). -/
 def rulesITSetCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   Inox.Rules.intendedCheck r && witFlag R r L &&
-    (r.skolems.isEmpty || Inox.Justified.cxCheck R r L || Inox.Justified.cxVacCheck r) &&
+    (r.skolems.isEmpty || Inox.Justified.cxCheck R r L || Inox.Justified.cxVacCheck r ||
+      cxAllsCheck r) &&
     r.facts.all (coveredITExtSet R r L)
 
 /-- `coveredITExt`, given what `coveredITX` reads from the certificate (`c`), what the rule
@@ -920,8 +932,8 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
     {R : InputRead} (L : Link) (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1))
     (hplain : plainCheck r = true)
     (hin : Inox.Rules.intendedCheck r = true) (hwit : witFlag R r L = true)
-    (hsk : (r.skolems = [] ∨ Inox.Justified.cxCheck R r L = true) ∨
-      Inox.Justified.cxVacCheck r = true)
+    (hsk : ((r.skolems = [] ∨ Inox.Justified.cxCheck R r L = true) ∨
+      Inox.Justified.cxVacCheck r = true) ∨ cxAllsCheck r = true)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) [Inox.Bridge.FunTyping]
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
@@ -1080,7 +1092,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
       model_wf M →
       (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) →
       Inox.Justified.CxOk r M := by
-    rcases hsk with (hnil | hcxChk) | hvac
+    rcases hsk with ((hnil | hcxChk) | hvac) | hcxA
     · intro M _ _ _ c k q ψ hm
       rw [hnil] at hm
       cases hm
@@ -1088,6 +1100,20 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
       exact Inox.Justified.cxOk_of_free hty hcxChk (hSS bs hbs).1 hwf hM.1
     · intro M _ hwf hb
       exact Inox.Justified.cxOk_of_vac hty hwf hvac hb
+    · intro M hM hwf _ c k q ψ hm _
+      have halls := allBodies_ok (gs := r.guards) hO hS_sig.data hP.data
+        (by rw [hgr]; exact guardsOk_nil) hsolP
+      have hq := List.all_eq_true.mp hcxA _ hm
+      simp only at hq
+      split at hq
+      · rename_i s _ _ _
+        obtain ⟨a, ha, hq⟩ := List.any_eq_true.mp hq
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hq
+        obtain ⟨hp, hq⟩ := hq
+        obtain ⟨x, T, b, rfl, hT, hB, hb, hasm⟩ := halls a ha
+        rw [hq]
+        exact eval_allForallAs hO hTQ hty hS_sig hP hEnv hwf hM.1.1 hM.1.2.1 hT hB hb hasm hp
+      · cases hq
   have hnd : (Inox.Rules.targetsOf r.fresh).Nodup := by
     simp only [Inox.Rules.intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin
     exact hin.1
