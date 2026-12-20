@@ -133,7 +133,7 @@ theorem res_shape {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
   cases v with
   | ClosureV ps b e =>
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-    obtain ⟨-, hf⟩ := h
+    obtain ⟨-, -, hf⟩ := h
     intro qa hqa n r ha
     exact fhs_with hO hTW hf hqa ha (have_shapes_argOf hO hTW hxs hTs)
   | _ => simp at h

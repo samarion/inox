@@ -646,7 +646,8 @@ theorem admissible_lam_gt {O : Oracle} (hO : O.Sound) {P : Program} {ps : List P
   simp only [decide_eq_true_eq]
   refine ⟨gt, ?_⟩
   simp only [hgt, Bool.true_and]
-  simp only [erase, value_checks, value_type, env_subst, hC, subst_types_nil_ibp _ hpi, hty', hck]
+  simp only [erase, value_checks, value_type, env_subst, hC, subst_types_nil_ibp _ hpi,
+    erase_all_erase_all, hty', hck]
   simp only [Bool.and_true]
   refine @decide_eq_true _ (Classical.propDecidable _) ?_
   rw [hpe, erase_all_erase_all]

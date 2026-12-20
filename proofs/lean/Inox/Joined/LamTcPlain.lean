@@ -72,9 +72,10 @@ theorem funPlain_tc {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
   refine ⟨hA, ⟨ps, b, _, rfl, by simpa only [env_types] using hpe⟩, fun xs hxs qa hqa m r hr => ?_⟩
   have hO' := sound_withAnswersC hO hTW hqa
   rw [QEquiv.apply_with_eq] at hr
-  have hb' : tcE (pCs R.program) (pSs R.program) GT [] ((param_ids ps).zip ((param_types ps).map
-      (esubst fun x => ([] : List (Id × Ty)).lookup x)) ++ Γ) b = some (baseTy U) := by
-    rw [esubsts_ib _ hpi]; exact hb
+  have hb' : tcE (pCs R.program) (pSs R.program) GT [] ((param_ids ps).zip (erase_all
+      ((param_types ps).map (esubst fun x => ([] : List (Id × Ty)).lookup x))) ++ Γ) b =
+      some (baseTy U) := by
+    rw [esubsts_ib _ hpi, erase_all_ibs hpi]; exact hb
   have ht := tenv_ib (O := O.withAnswers qa) (P := R.program) hCap
   have hcl := TR.clo (O := O.withAnswers qa) (tys := []) (vs1 := vs) (vs2 := vs) GT hGT [] Γ hb'
     ht.1 ht.2.1 ht.2.2
