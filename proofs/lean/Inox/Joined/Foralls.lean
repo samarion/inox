@@ -4162,7 +4162,7 @@ def lowerForallT (tys : List (Id × LK × Ty)) (S : LSig) (lc : List Param → E
     if S.urefs.isEmpty && S.tenv.isEmpty && (refChain T).isSome && closedIn 100 [] T then
       match (tys.map (·.1)).find? (tyGuard tys T) with
       | some g => do
-        let b' ← atK (lower S lc n (forallCtx Γ x x' .int) b) .prim
+        let b' ← atK (lower S lc n [] (forallCtx Γ x x' .int) b) .prim
         pure (.Forall [.Param x' .IntegerType] (.Implies (.FunctionInvocation g [] [.Variable x']) b'))
       | none => none
     else none
@@ -4232,11 +4232,6 @@ def symGuard (L : Link) (w : Id) : Expr → Bool
   | .FunctionInvocation g [] [.Variable w'] => w' == w && (L.tys.find? (·.1 == g)).isSome
   | _ => false
 
-/-- An expression whose value, if any, is a Boolean. -/
-def boolHead : Expr → Bool
-  | .Equals _ _ | .Not _ | .Implies _ _ => true
-  | _ => false
-
 /-- The conjunct `q` of the query is the lowering `c` of the input up to the guards of its
 quantifiers: `c` itself, a conjunction of conjuncts that are those of `c` up to their guards, or
 the assumption of a quantifier of one parameter whose body, of a Boolean value, is guarded in `q`
@@ -4279,9 +4274,9 @@ evaluators agree on (`heldE`). -/
 def refTypingOk (R : InputRead) (L : Link) (es : Expr) (T : Ty) (c : Expr) : Bool :=
   let rs := refsOf 100 T
   rs.all (fun r => heldE (L.sig R).held r.2.2) &&
-  match Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R) es with
+  match Inox.Lowered.lower (L.sig R) L.lamCode 1000 [] (L.ctx R) es with
   | some (e', k) => rs.any fun r =>
-    lowersCheck (L.sig R) 1000 (bindCtx (fun _ => none) r.1 (some (e', k))) r.2.2 c .prim
+    lowersCheck (L.sig R) 1000 [] (bindCtx (fun _ => none) r.1 (some (e', k))) r.2.2 c .prim
   | none => false
 
 /-- The type of a field of the declared type `U` of a datatype at the type arguments that `σ`
@@ -4342,7 +4337,7 @@ def fieldTypingOk (R : InputRead) (L : Link) (x : Id) (σ : List (Id × Ty)) (fs
         (match T with
         | .ADTType s' tps' => match lookup_sort R.sorts s' with
           | .Ok (.Sort _ _ (some f) _) =>
-            (Inox.Lowered.atK (Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R)
+            (Inox.Lowered.atK (Inox.Lowered.lower (L.sig R) L.lamCode 1000 [] (L.ctx R)
               (.FunctionInvocation f tps' [es])) .any).any (Inox.Lowered.exprEq 1000 · c)
           | _ => false
         | _ => false)

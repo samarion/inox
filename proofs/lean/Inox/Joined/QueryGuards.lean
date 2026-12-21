@@ -20,38 +20,8 @@ open Inox.Semantics Inox.Lowered
 
 theorem boolHead_val {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
     {b : Expr} {v : Value} (hb : boolHead b = true) (h : fevalA A G O P n env b = .Ok v) :
-    ∃ bb, v = .BoolV bb := by
-  cases b with
-  | Equals l r =>
-    rw [fevalA] at h
-    split at h
-    · split at h
-      · split at h
-        · cases h; exact ⟨_, rfl⟩
-        · cases h
-        · cases h
-      · cases h
-      · cases h
-    · cases h
-    · cases h
-  | Not e =>
-    rw [fevalA] at h
-    split at h
-    · cases h; exact ⟨_, rfl⟩
-    · cases h
-    · cases h
-  | Implies l r =>
-    rw [fevalA] at h
-    split at h
-    · split at h
-      · split at h
-        · cases h; exact ⟨_, rfl⟩
-        · cases h
-        · cases h
-      · cases h; exact ⟨_, rfl⟩
-    · cases h
-    · cases h
-  | _ => simp [boolHead] at hb
+    ∃ bb, v = .BoolV bb :=
+  boolHead_bool hb h
 
 /-- The implication from the call of a symbol of the graph, of Boolean values, at a variable that
 has a value, to an expression that is `true`, is `true`. -/

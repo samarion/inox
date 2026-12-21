@@ -5635,7 +5635,7 @@ theorem fieldTypingOk_spec {R : InputRead} {L : Link} {x : Id} {σ : List (Id ×
         split at hp
         · next s0 tp f eq hs =>
           revert hp
-          cases hc'' : Inox.Lowered.atK (Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R)
+          cases hc'' : Inox.Lowered.atK (Inox.Lowered.lower (L.sig R) L.lamCode 1000 [] (L.ctx R)
               (.FunctionInvocation f tps' [.ADTSelector (.Variable x) sel])) .any with
           | none => simp
           | some c'' =>
