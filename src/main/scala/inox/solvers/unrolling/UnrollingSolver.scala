@@ -765,29 +765,50 @@ abstract class AbstractUnrollingSolver private
       rec(value, tpe)
     }
 
-    // The results of the uninterpreted calls of the constraints lie in their types, where the
-    // arguments of these calls are given by the model
-    val modelVars = model.vars.keySet.map(_.toVariable)
-    val callTypings = formulas.flatMap(exprOps.collect[UninterpretedCall] {
-      // The calls that the model doesn't interpret can't be evaluated, so validation fails on them
-      case uc: UninterpretedCall if exprOps.variablesOf(uc).subsetOf(modelVars) &&
-        model.interpretations.contains(uc.id -> uc.tps) => OrderedSet(uc)
-      case _ => OrderedSet.empty
-    }).distinct.map(uc => typing(uc, uc.getTpe(stripRefinements = false)))
-
-    val typingCond = andJoin(model.vars.toSeq.map { case (v, value) => typing(value, v.tpe) } ++ callTypings)
-
-    // we have to check case class constructors in model for ADT invariants
-    val newExpr = model.vars.toSeq.foldRight(and(typingCond, expr)) {
-      case ((v, value), e) => Let(v, value, e)
-    }
-
     val evaluator = evalCache.cached((silenceErrors, limits), semantics.getEvaluator(using context.copy(interruptManager = evaluatorInterrupts).withOpts(Seq(
       optSilentErrors(silenceErrors),
       optCheckModels(checkModels || feelingLucky)
     ) ++ limits*)))
 
     val evalModel = inox.Model(program)(OrderedMap.empty, partialModel.interpretations ++ model.interpretations, model.types)
+
+    def withVars(e: Expr): Expr = model.vars.toSeq.foldRight(e) { case ((v, value), e) => Let(v, value, e) }
+
+    // Whether the arguments of a call are known to lie outside of the types of the parameters of its
+    // function, where its result may be any value
+    def outsideDomain(uc: UninterpretedCall): Boolean = !templates.modes.assumeChecked && {
+      val params = uc.tpe match {
+        case PiType(params, _) => params
+        case FunctionType(from, _) => from.map(ValDef.fresh("x", _, true))
+        case _ => Seq.empty
+      }
+      val values = uc.args.map(arg => evaluator.eval(withVars(arg), evalModel).result)
+      values.forall(_.isDefined) && {
+        val domain = (params zip values.flatten).foldRight(BooleanLiteral(true): Expr) {
+          case ((vd, value), rest) => and(typing(value, vd.tpe), Let(vd, value, rest))
+        }
+        evaluator.eval(withVars(domain), evalModel).result.contains(BooleanLiteral(false))
+      }
+    }
+
+    // The results of the uninterpreted calls of the constraints lie in their types where their
+    // arguments, which are given by the model, lie in the types of the parameters
+    val modelVars = model.vars.keySet.map(_.toVariable)
+    val callTypings = formulas.flatMap(exprOps.collect[UninterpretedCall] {
+      // The calls that the model doesn't interpret can't be evaluated, so validation fails on them
+      case uc: UninterpretedCall if exprOps.variablesOf(uc).subsetOf(modelVars) &&
+        model.interpretations.contains(uc.id -> uc.tps) => OrderedSet(uc)
+      case _ => OrderedSet.empty
+    }).distinct.map(uc => typing(uc, uc.getTpe(stripRefinements = false)) match {
+      case BooleanLiteral(true) => BooleanLiteral(true)
+      case cond => if (outsideDomain(uc)) BooleanLiteral(true) else cond
+    })
+
+    val typingCond = andJoin(model.vars.toSeq.map { case (v, value) => typing(value, v.tpe) } ++ callTypings)
+
+    // we have to check case class constructors in model for ADT invariants
+    val newExpr = withVars(and(typingCond, expr))
+
     evaluator.eval(newExpr, evalModel) match {
       case EvaluationResults.Successful(BooleanLiteral(true)) =>
         reporter.debug("- Model validated.")
@@ -2220,7 +2241,9 @@ abstract class AbstractUnrollingSolver private
           CheckResult.cast(res)
 
         case SatWithModel(model) =>
-          lazy val luckyModel = if (!feelingLucky) None else {
+          // The evaluation doesn't check the results of the uninterpreted calls in functions, which
+          // are arbitrary until the arguments of these calls are typed
+          lazy val luckyModel = if (!feelingLucky || templates.checksUninterpretedDomains) None else {
             (try { Some(withEmptyTypes(extractSimpleModel(model), model)) } catch { case _: NoSimpleValue => None })
               .filter(exModel => luckyLimits match {
                 case Some(limits) => validateModel(exModel, assumptionsSeq, silenceErrors = true, limits)

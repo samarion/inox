@@ -238,6 +238,75 @@ class UninterpretedCallSuite extends UnrollingTestSuite {
     }
   }
 
+  /** Whether results are only known to lie in their types where the arguments do: under
+    * `optAssumeChecked`, the front-end has checked that they always do. */
+  def checksArguments(using ctx: Context): Boolean = !ctx.options.findOptionOrDefault(optAssumeChecked)
+
+  /** `clause`, which only has models where calls take arguments outside of their domains, is
+    * satisfiable, unless the front-end has checked the arguments. */
+  def outsideDomain(clause: Expr)(using Context): Unit =
+    if (checksArguments) modelOf(clause) else assert(SimpleSolverAPI(program.getSolver).solveSAT(clause).isUNSAT)
+
+  def int(n: Int): Expr = E(BigInt(n))
+  def positive = { val v = ValDef.fresh("v", IntegerType()); RefinementType(v, v.toVariable > int(0)) }
+  /** `(x: from) => {r: Int | pred(x, r)}` */
+  def calls(from: Type)(pred: (Expr, Expr) => Expr): Expr => Expr = {
+    val x = ValDef.fresh("x", from)
+    val r = ValDef.fresh("r", IntegerType())
+    val (f, tpe) = (FreshIdentifier("f"), PiType(Seq(x), RefinementType(r, pred(x.toVariable, r.toVariable))))
+    arg => UninterpretedCall(f, Seq(), Seq(arg), tpe)
+  }
+
+  test("results aren't refined at arguments outside of the parameter types") {
+    val x = Variable.fresh("x", IntegerType())
+    val f = calls(positive)((x, r) => r > x)
+    outsideDomain(f(int(-5)) <= int(-5))
+    assert(SimpleSolverAPI(program.getSolver).solveSAT(f(int(5)) <= int(5)).isUNSAT)
+    outsideDomain(f(x) <= x)
+    assert(SimpleSolverAPI(program.getSolver).solveSAT(x > int(3) && f(x) <= x).isUNSAT)
+    assert(SimpleSolverAPI(program.getSolver).solveSAT(f(x) === int(7) && Not(f(x) === int(7))).isUNSAT)
+  }
+
+  test("results aren't refined at arguments outside of dependent parameter types") {
+    val x = Variable.fresh("x", IntegerType())
+    def bounded(lo: Expr, hi: Expr) = UninterpretedCall(boundedU, Seq(), Seq(lo, hi), boundedT)
+    outsideDomain(bounded(int(5), int(0)) === int(9))
+    outsideDomain(bounded(x, x - int(1)) === x)
+  }
+
+  test("the refinement of a result may fail at arguments outside of the parameter types") {
+    // `10 / 0` fails, but the refinement doesn't apply at `0`
+    val f = calls(positive)((x, r) => int(10) / x < r)
+    if (checksArguments) modelOf(f(int(0)) === int(3))
+    assert(SimpleSolverAPI(program.getSolver).solveSAT(f(int(2)) === int(3)).isUNSAT)
+  }
+
+  test("results aren't refined at functions outside of the parameter types") {
+    val f = calls(FunctionType(Seq(IntegerType()), positive))((_, r) => r > int(0))
+    def const(n: Int) = { val y = ValDef.fresh("y", IntegerType()); Lambda(Seq(y), int(n)) }
+    if (checksArguments) assert(SimpleSolverAPI(program.getSolver).solveSAT(f(const(-1)) <= int(0)).isSAT)
+    assert(SimpleSolverAPI(program.getSolver).solveSAT(f(const(1)) <= int(0)).isUNSAT)
+  }
+
+  test("results aren't refined at datatypes and tuples outside of the parameter types") {
+    val f = calls(TupleType(Seq(positive, BooleanType())))((_, r) => r > int(0))
+    outsideDomain(f(Tuple(Seq(int(0), E(true)))) === int(0))
+    assert(SimpleSolverAPI(program.getSolver).solveSAT(f(Tuple(Seq(int(1), E(true)))) === int(0)).isUNSAT)
+    val g = calls(SetType(positive))((_, r) => r > int(0))
+    if (checksArguments) assert(!SimpleSolverAPI(program.getSolver).solveSAT(g(FiniteSet(Seq(int(0)), IntegerType())) === int(0)).isUNSAT)
+    assert(SimpleSolverAPI(program.getSolver).solveSAT(g(FiniteSet(Seq(int(1)), IntegerType())) === int(0)).isUNSAT)
+  }
+
+  test("results aren't refined at arguments outside of the parameter types in functions") {
+    val f = calls(positive)((x, r) => r > x)
+    val fun = mkFunDef(FreshIdentifier("fun"))()(_ => (Seq("x" :: IntegerType()), IntegerType(), { case Seq(x) => f(x) }))
+    val p = InoxProgram(NoSymbols.withFunctions(Seq(fun)))
+    def solve(e: Expr) = SimpleSolverAPI(p.getSolver).solveSAT(e)
+    val res = solve(fun(int(-5)) <= int(-5))
+    assert(if (checksArguments) res.isSAT else res.isUNSAT, res)
+    assert(solve(fun(int(5)) <= int(5)).isUNSAT)
+  }
+
   test("evaluating an uninterpreted call outside the model is an error") { ctx ?=>
     assert(program.getEvaluator.eval(incAny(IntegerLiteral(0))).result.isEmpty)
     assert(program.getEvaluator.eval(greater(IntegerLiteral(3))).result.isEmpty)
