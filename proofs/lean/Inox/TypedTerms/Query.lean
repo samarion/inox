@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.TypedTerms.Constraints
 import Inox.Joined.FreeVars
+import Inox.TypedTerms.Nullary
 
 /-!
 # The typed terms of a query
@@ -137,5 +138,71 @@ theorem varRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {vs : L
     · cases hr
 
 end Sound
+
+/-! ## The variables of a query -/
+
+/-- A variable `x` of the input, of the type `T`, and the variable `q` of the query, of the type
+`B`, whose value is, in Logos, that of the lowering of `x`, of the kind `k` and of the type `A`. The
+two types are the same but for a signed bit-vector, whose variable of the query is unsigned. -/
+structure QVar where
+  x : Id
+  q : Id
+  k : LK
+  T : Ty
+  B : Ty
+  A : Ty
+
+/-- The variable as one of a context: its term is the variable of the query. -/
+def QVar.cvar (D : List Data) (c : QVar) : CVar :=
+  ⟨c.x, c.k, c.T, c.A, .UConst (nm c.q) (trT D c.B)⟩
+
+/-- Where `E` gives the variables of the input their values, `env` gives those of the query, of
+the types `Γ`, the lowerings of these, each of the type of its variable. -/
+def QVarsTyped (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes)
+    (Γ : List (Id × Ty)) (E : List Binding) (env : Env) (qs : List QVar) : Prop :=
+  ∀ c ∈ qs, Γ.lookup c.q = some c.B ∧ ∃ v w u, lookup_var E c.x = .Ok v ∧
+    lookup_var (env_vars env) c.q = .Ok u ∧ trV D u = trV D w ∧ HasV D w c.A ∧
+    LTyped O Ps K C (.Env [] E) c.k c.T v w
+
+/-- What a solution of an input says of the variables of its query: the variables have values of
+their types, whose lowerings those of the query have, and the constraints of the input hold. -/
+def QueryTyped (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes)
+    (Γ : List (Id × Ty)) (env : Env) (qs : List QVar) (query : List Expr) : Prop :=
+  ∃ E, QVarsTyped D O Ps K C Γ E env qs ∧
+    ∀ q ∈ query, ∃ n, ftruth noGraph O Ps n (.Env [] E) q = .Ok true
+
+/-- The typed terms of a query: its variables, at their types and at those that the constraints of
+the input give them, and the constructors of no fields among the terms `ts`. -/
+def queryRefs (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id → Option Id)
+    (qs : List QVar) (query : List Expr) (ts : List SmtTerm) : List TRef :=
+  varRefs cs ss (qs.map (QVar.cvar D)) query ++ nullaryRefs D cs ss K ts
+
+section Query
+variable {D : List Data} {O : Oracle} {K : Id → Option Id} {C : Codes} {M : SmtModel}
+
+theorem varsHold_of {Ps : Program} {Γ : List (Id × Ty)} {E : List Binding} {env : Env}
+    {qs : List QVar} (h : QVarsTyped D O Ps K C Γ E env qs) (hvars : VarsOk D Γ env M) :
+    VarsHold D O Ps K C M E (qs.map (QVar.cvar D)) := by
+  intro c hc
+  obtain ⟨c, hc', rfl⟩ := List.mem_map.mp hc
+  obtain ⟨hB, v, w, u, hx, hu, he, hA, hT⟩ := h c hc'
+  exact ⟨v, w, hx, (hvars _ _ hB _ hu).trans he, hA, hT⟩
+
+/-- The typed terms of a query hold values of their types in each model where its variables have
+the values that a solution of the input gives them. -/
+theorem queryRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : List FunDef}
+    {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
+    {fe : FunctionEquality} {ft : FunctionTypes} {Γ : List (Id × Ty)} {env : Env}
+    {qs : List QVar} {query : List Expr}
+    (h : QueryTyped D O (.Program fns cs ss is fe ft) K C Γ env qs query)
+    (hvars : VarsOk D Γ env M) (ts : List SmtTerm) :
+    RefsHold D O (.Program fns cs ss is fe ft) K C M (queryRefs D cs ss K qs query ts) := by
+  obtain ⟨E, hE, hq⟩ := h
+  intro r hr
+  rcases List.mem_append.mp hr with hr | hr
+  · exact varRefs_hold hO hTW (varsHold_of hE hvars) hq r hr
+  · exact nullaryRefs_hold hO hTW r hr
+
+end Query
 
 end Inox.TypedTerms

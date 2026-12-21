@@ -80,13 +80,28 @@ def sameClosed (tenv : List TypeBinding) (T T' : Ty) : Bool :=
   | some [] => true
   | _ => false
 
+/-- The lowerings of a value of the kind `k` are lowerings of it of the kind `k'`. -/
+def kindLe (k k' : LK) : Bool :=
+  LK.eqB k k' || (k matches .any | .prim | .int | .bool | .data _ | .code _) &&
+    (k' matches .any | .prim | .int | .bool | .data _ | .code _)
+
+theorem kindLe_sound {K : Id → Option Id} {C : Codes} {k k' : LK} (h : kindLe k k' = true)
+    {v w : Value} (hv : VK K C k v w) : VK K C k' v w := by
+  unfold kindLe at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · rw [← LK.eqB_eq _ _ h]; exact hv
+  · simp only [Bool.and_eq_true] at h
+    have hr : VK K C k v w = VR K C v w := by cases k <;> first | rfl | simp at h
+    have hr' : VK K C k' v w = VR K C v w := by cases k' <;> first | rfl | simp at h
+    rw [hr']; rw [hr] at hv; exact hv
+
 /-- The calls of the typing symbols of `tys`, functions of `S`, on the term of `r`, of those of its
-type and of its kind. -/
+type and of a kind whose lowerings those of its kind are. -/
 def typingLeaf (D : List Data) (S : List Sig) (tys : List (Id × LK × Ty)) : Leaf := fun r =>
   tys.filterMap fun (g, _) => match tys.find? (·.1 == g), S.find? (fun s => s.name == g) with
     | some (_, k, T), some s => match s.params.map Prod.snd with
       | [B] =>
-        if !s.prop && tyBeq B r.A && LK.eqB k r.k && sameClosed r.tenv r.T T then
+        if !s.prop && tyBeq B r.A && kindLe r.k k && sameClosed r.tenv r.T T then
           some (.Apply (.UConst (nm s.name) (s.toDef D).ty) r.z)
         else none
       | _ => none
@@ -198,15 +213,14 @@ theorem typingLeaf_ok {PW : Program} (hTW : O.TypingWF PW) {G : Graph} {P : Prog
         obtain ⟨⟨⟨hprop, hBA⟩, hk⟩, hsame⟩ := hok
         have hBA := tyBeq_eq _ _ hBA
         subst hBA
-        have hk := LK.eqB_eq _ _ hk
-        subst hk
         have hsS := List.mem_of_find?_eq_some hs
         have hname : s.name = g := by simpa using List.find?_some hs
         obtain ⟨gg, hGg, hgg⟩ := hG _ _ _ _ hf
         rw [← hname] at hGg
         have hcall : fcall G O P 1 s.name [] [] [w] = .Ok (.BoolV true) := by
           rw [fcall_graph hGg (by decide)]
-          exact hgg w ⟨v, by rw [← has_type_sameClosed hTW hsame bs []]; exact hT.1, hT.2⟩
+          exact hgg w ⟨v, by rw [← has_type_sameClosed hTW hsame bs []]; exact hT.1,
+            kindLe_sound hk hT.2⟩
         have hF : List.Forall₂ (HasV D) [w] (s.params.map Prod.snd) := by
           rw [hB]; exact .cons hA .nil
         have happ := hcalls.1 s hsS hprop [] [w] _ hF hcall
