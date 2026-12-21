@@ -154,6 +154,7 @@ theorem eval_formula_of_called {G : Graph} {O : Oracle} {P : Program} {D : List 
       (us ++ [spine (.UConst (nm s.name) (s.toDef D).ty) us]) = true)
     (hnv : ∀ u ∈ us, noVarB u = true)
     (hq : quantOnly (tr D S (withResult s y) p) = true)
+    (hR : qNoReal (tr D S (withResult s y) p) = true)
     (hcalled : Called G O P D S M (spine (.UConst (nm s.name) (s.toDef D).ty) us)) :
     __smtx_model_eval M (refAt D S s y us p) = .Boolean true := by
   obtain ⟨s', hs', us', vs, hc, hus, hvs, n, v, hres⟩ := hcalled
@@ -197,7 +198,7 @@ theorem eval_formula_of_called {G : Graph} {O : Oracle} {P : Program} {D : List 
     rw [lookup_var_det hw hu]
     exact huT
   obtain ⟨m, hm⟩ := href n vs v bs hvs hres hbs
-  have hev := ev_formula hO hty hS hP.data hpl (call_ty' hO hty hS hP) hp hE hm hwf'
+  have hev := ev_formula hO hty hS hP.data hpl (call_ty' hO hty hS hP) hp hR hE hm hwf'
     (fun k => hcallsT k (hC k)) (hVgen bs hbs)
   obtain ⟨hσ, -⟩ := params_of_paramsB hty hwf hpar
   have hσ' : ∀ e ∈ bindParams (ptys D (withResult s y))
