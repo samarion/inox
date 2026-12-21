@@ -4724,6 +4724,12 @@ def pathSels (R : InputRead) (p : Expr) : List Expr :=
     | .Constructor _ s' fs => if s' == s then fs.map fun | .Param f _ => .ADTSelector p f else []
   | _ => []
 
+/-- The paths of the input from the path `p`: `p` and those that select components of it, within `n`
+selections. -/
+def pathsFrom (R : InputRead) : Nat → Expr → List Expr
+  | 0, p => [p]
+  | n + 1, p => p :: (pathSels R p).flatMap (pathsFrom R n)
+
 /-- The path `p` of the input is lowered to the expression `e` of the query, of a kind that `ok`
 accepts. -/
 def pathLowers (R : InputRead) (L : Link) (ok : LK → Bool) (p e : Expr) : Bool :=

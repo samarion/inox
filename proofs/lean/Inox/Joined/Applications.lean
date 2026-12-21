@@ -3600,7 +3600,7 @@ def Link.appRefs2 (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
             s.params.length == Ts.length + 1 && s.params.all (·.2 matches .IntegerType)) &&
             (s.name != g0 ||
               s.params.length == Ts'.length + 1 && s.params.all (·.2 matches .IntegerType))) then
-        some ⟨g0, "$code" :: Ts'.map (fun _ => "$arg"), y, "$code", [g1], z, p, none, [], []⟩
+        some ⟨g0, "$code" :: Ts'.map (fun _ => "$arg"), y, "$code", [g1], z, p, none, [], [], []⟩
       else none
     | _, _, _, _ => none
 
@@ -3708,14 +3708,25 @@ theorem fnPsAux_types : ∀ (i : Nat) (Ts : List Ty), param_types (fnPsAux i Ts)
   | _, [] => rfl
   | i, T :: Ts => by simp [fnPsAux, param_types, fnPsAux_types (i + 1) Ts]
 
-/-- The refinement of the results of the applications of `x`, a function value of a type `T'` of
+/-- The function `g` applies function values of the type `T` without its refinements and dependency
+(`plainTy`). -/
+def Link.appAt (L : Link) (R : InputRead) (g : Id) (T : Ty) : Bool :=
+  (L.appTy R g).any (tyEq 100 · (plainTy T))
+
+theorem appAt_appTy {L : Link} {R : InputRead} {g : Id} {T : Ty} (h : L.appAt R g T = true) :
+    L.appTy R g = some (plainTy T) := by
+  obtain ⟨A, hA, he⟩ := Option.any_eq_true_iff_get.mp h |> fun ⟨h1, h2⟩ => ⟨_, Option.some_get h1 |>.symm, h2⟩
+  rw [hA, Inox.Lowered.tyEq_eq _ _ _ he]
+
+/-- The refinement of the results of the applications of a function value of a type `T'` of
 parameters of `argOk` types to refined integers or Booleans that mentions no variable of the
-input: the applications call the function `g1` of `ψ` of `x` at the variable `z` of the query.
+input: the applications call the function `g1`, which applies function values of `T'`
+(`Link.appAt`), at the term down the path `zp` of selections from the variable `z` of the query.
 Where parameters are refined (`piNamesT` of `fnPsAux`), by predicates of them only, which may
 select components of tuples of integers (`rwT`), they hold of the applications to arguments of
 which the predicates hold. -/
-def Link.fnRefM (L : Link) (R : InputRead) (r : TermSteps) (x g1 : Id) (T' : Ty) (z : Id) :
-    Option AppRef :=
+def Link.fnRefM (L : Link) (R : InputRead) (r : TermSteps) (g1 : Id) (T' : Ty) (z : Id)
+    (zp : List SelStep) : Option AppRef :=
   match T' with
   | .FunctionType Ts (.RefinementType y B p) =>
     match piNamesT (argOkF R.ctors R.sorts) (fun ys q => piOkM R (fnPsAux 0 Ts)
@@ -3729,12 +3740,12 @@ def Link.fnRefM (L : Link) (R : InputRead) (r : TermSteps) (x g1 : Id) (T' : Ty)
           decide ((selsOf (tupsOf (fnPsAux 0 Ts))).map (·.1)).Nodup &&
           ((selsOf (tupsOf (fnPsAux 0 Ts))).map (·.1)).all (fun n => decide (n ≠ "$code") &&
             decide (n ∉ param_ids (fnPsAux 0 Ts))) &&
-          L.sameApp R g1 x && (L.ψ.lookup x == some g1 || L.wa.any (·.1 == g1)) &&
+          L.appAt R g1 T' &&
           (sigsR r).all (fun s => s.name != g1 || codeFirst s) then
         some ⟨g1, "$code" :: param_ids (fnPsAux 0 Ts), y, "$code", [], z, p,
           andD ((d.filterMap fun (_, q, ys) => rwT (zsIn (tupsOf (fnPsAux 0 Ts)) (ys.take 1))
             ((selsOf (tupsOf (fnPsAux 0 Ts))).map (·.1)) q).map (inlineP R.funs)),
-          [], selsOf (tupsOf (fnPsAux 0 Ts))⟩
+          [], selsOf (tupsOf (fnPsAux 0 Ts)), zp⟩
       else none
     | none => none
   | _ => none
@@ -3745,7 +3756,7 @@ def Link.appRefs1 (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
   L.ψ.filterMap fun (x, g1) =>
     match R.funTys.lookup x, R.vars.lookup x, L.ρ.lookup x with
     | some T', some T, some z =>
-      if tyEq 100 T (plainTy T') && L.ψ.lookup x == some g1 then L.fnRefM R r x g1 T' z else none
+      if tyEq 100 T (plainTy T') && L.ψ.lookup x == some g1 then L.fnRefM R r g1 T' z [] else none
     | _, _, _ => none
 
 /-- The integer variables of the input that the predicates of the type `T` of function values
@@ -3782,16 +3793,17 @@ theorem outerInts_spec {L : Link} {R : InputRead} {T : Ty} {avoid : List Id} {en
     simp only [tyEnv, hcl, Bool.false_eq_true, ↓reduceIte]
     exact ⟨hav, ho o z hz hT'⟩
 
-/-- The refinement of the results of the applications of the variables of function values of a
-dependent type of parameters of `argOk` types to refined integers or Booleans: the applications
-call the function `g1` of `ψ` of `x` at the variable `z` of the query. Where parameters are
+/-- The refinement of the results of the applications of a function value of a dependent type `T'`
+of parameters of `argOk` types to refined integers or Booleans: the applications call the function
+`g1`, which applies function values of `T'` (`Link.appAt`), at the term down the path `zp` of
+selections from the variable `z` of the query. Where parameters are
 refined (`piNamesT`), by predicates that may mention them and the parameters before them, they
 hold of the applications to arguments of which the predicates hold. The predicates are of the integer
 parameters and the components of the tuples of integers (`rwT`), and may mention integer
 variables of the input (`Link.outerInts`), which are those of the query that the link gives
 them. -/
-def Link.piRefM (L : Link) (R : InputRead) (r : TermSteps) (x g1 : Id) (T' : Ty) (z : Id) :
-    Option AppRef :=
+def Link.piRefM (L : Link) (R : InputRead) (r : TermSteps) (g1 : Id) (T' : Ty) (z : Id)
+    (zp : List SelStep) : Option AppRef :=
   match T' with
   | .PiType ps (.RefinementType y B p) =>
     match piNamesT (argOkF R.ctors R.sorts) (piOkM R ps ((selsOf (tupsOf ps)).map (·.1))
@@ -3809,12 +3821,12 @@ def Link.piRefM (L : Link) (R : InputRead) (r : TermSteps) (x g1 : Id) (T' : Ty)
           ((selsOf (tupsOf ps)).map (·.1)).all (fun n => decide (n ≠ "$code") &&
             decide (n ∉ param_ids ps) &&
             decide (n ∉ (L.outerInts R T' ("$code" :: param_ids ps)).map (·.1))) &&
-          L.sameApp R g1 x && (L.ψ.lookup x == some g1 || L.wa.any (·.1 == g1)) &&
+          L.appAt R g1 T' &&
           (sigsR r).all (fun s => s.name != g1 || codeFirst s) then
         some ⟨g1, "$code" :: param_ids ps, y, "$code", [], z, p',
           andD ((d.filterMap fun (_, q, ys) => rwT (zsIn (tupsOf ps) ys)
             ((selsOf (tupsOf ps)).map (·.1)) q).map (inlineP R.funs)),
-          L.outerInts R T' ("$code" :: param_ids ps), selsOf (tupsOf ps)⟩
+          L.outerInts R T' ("$code" :: param_ids ps), selsOf (tupsOf ps), zp⟩
       else none
     | _, _ => none
   | _ => none
@@ -3822,12 +3834,41 @@ def Link.piRefM (L : Link) (R : InputRead) (r : TermSteps) (x g1 : Id) (T' : Ty)
 /-- The refinements of the results of the applications of the variables of function values of a
 dependent type to refined integers, whose refinements may be of the parameters
 (`Link.piRefM`). -/
-def Link.appRefsPi (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
+def Link.appRefsPiV (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
   L.ψ.filterMap fun (x, g1) =>
     match R.funTys.lookup x, R.vars.lookup x, L.ρ.lookup x with
     | some T', some T, some z =>
-      if tyEq 100 T (plainTy T') && L.ψ.lookup x == some g1 then L.piRefM R r x g1 T' z else none
+      if tyEq 100 T (plainTy T') && L.ψ.lookup x == some g1 then L.piRefM R r g1 T' z []
+      else none
     | _, _, _ => none
+
+/-- The refinements of the results of the applications of the function values that are components
+of variables of the input, of tuples and of fields of datatypes at any nesting (`pathsFrom`,
+`pathTy`), to refined integers or Booleans (`Link.piRefM`, `Link.fnRefM`): the applications call
+a function that applies function values of the type of the component, at the term down the path of
+selections (`selPathOf`) from the variable of the query of the variable of the input, which the
+link lowers plainly. -/
+def Link.appRefsPath (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
+  let gs := L.ψ.map Prod.snd ++ L.wa.map Prod.fst
+  R.vars.flatMap fun (b, _) =>
+    match L.ρ.lookup b, R.vars.lookup b with
+    | some z, some T0 =>
+      if !isFunTy T0 && (smKind L.τ (L.elemData R) T0).isNone && (wrapTy L.τ T0).isNone then
+        (pathsFrom R 4 (.Variable b)).flatMap fun p =>
+          match pathTy R 1000 p, selPathOf R (L.sig R).ctors (dataOf r) 1000 p with
+          | some T', some (b', zp) =>
+            if b' == b && fnTyOk R.ctors R.sorts T' then
+              gs.filterMap fun g => (L.piRefM R r g T' z zp).or (L.fnRefM R r g T' z zp)
+            else []
+          | _, _ => []
+      else []
+    | _, _ => []
+
+/-- The refinements of the results of the applications of function values of a dependent type
+of variables of the input, and of function values of their components (`Link.appRefsPiV`,
+`Link.appRefsPath`). -/
+def Link.appRefsPi (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
+  L.appRefsPiV R r ++ L.appRefsPath R r
 
 /-- The refinements of the results of the applications of the witnesses of quantifiers over
 function values of a dependent type or not, to refined integers (`Link.piRefM`,
@@ -3847,7 +3888,7 @@ def Link.appRefsW (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
         if (L.pre z).isNone && adtWitOk R L z && closedIn 100 [] T' &&
             fnTyOk R.ctors R.sorts T' && tyEq 100 T (plainTy T') &&
             (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).any (·.1 == z) then
-          (L.piRefM R r x g1 T' z).or (L.fnRefM R r x g1 T' z)
+          (L.piRefM R r g1 T' z []).or (L.fnRefM R r g1 T' z [])
         else none
       | _, _ => none
     | none => none
@@ -3882,7 +3923,7 @@ def Link.appRefsT (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
     match L.fnT.lookup h, R.funTys.lookup x, R.vars.lookup x, L.ρ.lookup x with
     | some n, some T', some T, some z =>
       if tyEq 100 T (plainTy T') && L.ψ.lookup x == some h then
-        match L.fnRefM R r x h T' z with
+        match L.fnRefM R r h T' z [] with
         | some e =>
           let ss := (sigsR r).filter (·.app)
           (ss.filter fun s => (sigsR r).all fun s' => s'.name != s.name || dispOk R r L h n s').map
@@ -7322,7 +7363,8 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCC : ClassCd O 
   refine ⟨⟨_, hz0⟩, [], List.Forall₂.nil, ?_⟩
   simp only [List.append_nil]
   intro s hs hsn n vs v hvs hv' hlen w' hw' hch
-  obtain ⟨sh, hsh, hshn, m, w0', ws, w, hws, hw, htr', w00, hw00, htr⟩ := hch
+  obtain ⟨sh, hsh, hshn, m, w0', ws, w, hws, hw, htr', w00, hw00, w01, hp01, htr⟩ := hch
+  rw [show w01 = w00 from hp01] at htr
   rw [hz0] at hw00
   cases hw00
   obtain ⟨hlg0, hig0⟩ := ((hsg s hs).2.resolve_left (not_not.mpr hsn))
@@ -7689,6 +7731,31 @@ theorem vks_agree {cs : List Constructor} {ss : List ADTSort} {K : Id → Option
           simp [List.lookup_cons, show (x0 == z) = false from by simpa using hxz] <;> exact id
   | .Param _ _ :: _, [], _, h, _, _, _, _ => by cases h
 
+/-- The variable `z` of the query has a value, and the value down the path `zp` of selections from
+it is the code of a function value of the type `T`, at a type that is `T` or that of the function
+values that `g` applies, without refinements. -/
+def FnAt (cd : Ty → Value → Int) (O : Oracle) (R : InputRead) (L : Link) (D : List Data)
+    (E : List Binding) (env : Env) (g : Id) (T : Ty) (z : Id) (zp : List SelStep) : Prop :=
+  (∃ w0, lookup_var (env_vars env) z = .Ok w0) ∧ ∀ w0 w1,
+    lookup_var (env_vars env) z = .Ok w0 → SelPathV D zp w0 w1 →
+    ∃ v U, w1 = .IntV (cd U v) ∧ (erase U = erase T ∨ erase U = erase (L.dTy R g)) ∧
+      FunTypedE O R E T v
+
+/-- A variable of the query whose value is the code of a function value is its value down the empty
+path. -/
+theorem fnAt_nil {O : Oracle} {R : InputRead} {L : Link} {D : List Data} {E : List Binding}
+    {env : Env} {g : Id} {T : Ty} {z : Id}
+    (h : ∃ v U, lookup_var (env_vars env) z = .Ok (.IntV (cd U v)) ∧
+      (erase U = erase T ∨ erase U = erase (L.dTy R g)) ∧ FunTypedE O R E T v) :
+    FnAt cd O R L D E env g T z [] := by
+  obtain ⟨v, U, hz, hv⟩ := h
+  refine ⟨⟨_, hz⟩, fun w0 w1 h0 hp => ?_⟩
+  have hp' : w1 = w0 := hp
+  subst hp'
+  rw [hz] at h0
+  cases h0
+  exact ⟨v, U, rfl, hv⟩
+
 /-- The refinement of the results of the applications of a function value of a dependent type of
 parameters of `argOk` types (`Link.piRefM`) holds where its variable of the query is the code
 of a value of the type: an application that has a value has that of the application of the value,
@@ -7696,11 +7763,8 @@ which is of the type of its result, where the refinements of the refined paramet
 theorem raOk_piRefM {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes O R.program cd) {r : TermSteps} {L : Link}
     {P : Program} (hTW : O.TypingWF R.program) {env : Env} {bs0 : List Binding}
     (_hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d)
-    {x g1 z : Id} {T : Ty} {e : AppRef} (he : L.piRefM R r x g1 T z = some e)
-    (hxT0 : L.xTy R x = some (plainTy T))
-    (hz : ∃ v U, lookup_var (env_vars env) z = .Ok (.IntV (cd U v)) ∧
-        (erase U = erase T ∨ erase U = erase (L.dTy R g1)) ∧
-        FunTypedE O R (tyEnv T bs0) T v)
+    {g1 z : Id} {T : Ty} {zp : List SelStep} {e : AppRef} (he : L.piRefM R r g1 T z zp = some e)
+    (hz : FnAt cd O R L (dataOf r) (tyEnv T bs0) env g1 T z zp)
     (ho : ∀ o z, L.ρ.lookup o = some z → R.vars.lookup o = some .IntegerType → ∃ i,
       lookup_var (env_vars env) z = .Ok (.IntV i) ∧ lookup_var bs0 o = .Ok (.IntV i)) :
     RaOk (appGraph cd O R L (codesT cd) (dataOf r)) O P (dataOf r) (sigsR r) env [e] := by
@@ -7724,10 +7788,10 @@ theorem raOk_piRefM {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes
   subst he
   simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, beq_iff_eq,
     bne_iff_ne, ne_eq, Bool.or_eq_true] at hc
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hB, hp⟩, hpv⟩, hy1⟩, hy2⟩, hcn⟩, hnd⟩, hysn⟩, hsnd⟩, hsna⟩, hf1⟩, hg1⟩,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hB, hp⟩, hpv⟩, hy1⟩, hy2⟩, hcn⟩, hnd⟩, hysn⟩, hsnd⟩, hsna⟩, hf1⟩,
     hsg⟩ := hc
   have hbase := piNamesT_base (fun T h => argOkF_base h) hns
-  obtain ⟨hv, Uz, hz0, hUz, hvt⟩ := hz
+  obtain ⟨⟨w0z, hz0⟩, hzz⟩ := hz
   have hos := outerInts_spec (L := L) (R := R)
     (T := .PiType ps0 (.RefinementType y B p)) (avoid := "$code" :: param_ids ps0) ho
   generalize hOS : L.outerInts R (.PiType ps0 (.RefinementType y B p))
@@ -7738,13 +7802,13 @@ theorem raOk_piRefM {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes
     have := (hos q hq).1
     simp only [List.mem_cons, not_or] at this
     exact this
-  generalize tyEnv (.PiType ps0 (.RefinementType y B p)) bs0 = E at hvt hos
+  generalize tyEnv (.PiType ps0 (.RefinementType y B p)) bs0 = E at hzz hos
   obtain ⟨ρo, hρo, hEo⟩ := outerV_of _ (fun q hq => (hos q hq).2)
   refine ⟨⟨_, hz0⟩, ρo, hρo, ?_⟩
   intro s hs hsn n vs v hvs hv' hlen w' hw' hch
-  obtain ⟨w00, hw00, htr'⟩ := hch
-  rw [hz0] at hw00
-  cases hw00
+  obtain ⟨w00, hw00, w01, hp01, htr'⟩ := hch
+  obtain ⟨hv, Uz, hw01, hUz, hvt⟩ := hzz w00 w01 hw00 hp01
+  subst hw01
   have hsg' := (hsg s hs).resolve_left (not_not.mpr hsn)
   obtain ⟨c, as, rfl, hc0⟩ : ∃ c as, vs = c :: as ∧ HasV (dataOf r) c .IntegerType := by
     unfold codeFirst at hsg'
@@ -7759,10 +7823,8 @@ theorem raOk_piRefM {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes
   obtain ⟨k, rfl⟩ := hasV_int hc0
   simp only [trV] at htr'
   cases htr'
-  have hxT : L.xTy R x = some (.FunctionType ((param_types ps0).map baseTy) B) := by
-    rw [hxT0, plainTy_piIB _ _ _ hB]
-  have hg0T : L.appTy R g1 = some (.FunctionType ((param_types ps0).map baseTy) B) :=
-    sameApp_appTy hf1 hxT
+  have hg0T : L.appTy R g1 = some (.FunctionType ((param_types ps0).map baseTy) B) := by
+    rw [appAt_appTy hf1, plainTy_piIB _ _ _ hB]
   have hBe : erase B = B := by revert hB; cases B <;> simp [intOrBool, erase]
   have hUe : erase Uz = .FunctionType (erase_all (param_types ps0)) B := by
     rcases hUz with h | h <;> rw [h]
@@ -8070,8 +8132,8 @@ predicates of the parameters have values, and where they hold, the refinement ho
 don't mention the first parameter, so that it may have any value `c`. -/
 theorem fnRefM_res {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes O R.program cd)
     {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program) {bs0 : List Binding}
-    {x g1 z : Id} {T : Ty} {e : AppRef} (he : L.fnRefM R r x g1 T z = some e)
-    (hxT0 : L.xTy R x = some (plainTy T)) {hv : Value}
+    {g1 z : Id} {T : Ty} {zp : List SelStep} {e : AppRef} (he : L.fnRefM R r g1 T z zp = some e)
+    {hv : Value}
     (hvt : FunTypedE O R (tyEnv T bs0) T hv) {gh : List Value → Result Value}
     (hgh : appGraph cd O R L (codesT cd) (dataOf r) g1 = some gh) {c : Value} {as : List Value} {v : Value}
     {U : Ty} (hv' : gh (.IntV (cd U hv) :: as) = .Ok v)
@@ -8101,7 +8163,7 @@ theorem fnRefM_res {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes 
   subst he
   simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, beq_iff_eq,
     bne_iff_ne, ne_eq, Bool.or_eq_true] at hc
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hB, hcl⟩, hp⟩, hy1⟩, hy2⟩, hcn⟩, hnd⟩, hysn⟩, hsnd⟩, hsna⟩, hf1⟩, hg1⟩,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hB, hcl⟩, hp⟩, hy1⟩, hy2⟩, hcn⟩, hnd⟩, hysn⟩, hsnd⟩, hsna⟩, hf1⟩,
     hsg⟩ := hc
   have hTs := fnPsAux_types 0 Ts
   generalize fnPsAux 0 Ts = ps0 at hns hy2 hcn hnd hysn hsnd hsna hTs hlen ⊢
@@ -8110,10 +8172,8 @@ theorem fnRefM_res {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes 
   simp only [tyEnv, hcl, ↓reduceIte] at hvt
   generalize hE0 : ([] : List Binding) = E at hvt
   generalize hρo0 : ([] : List (Id × Value)) = ρo
-  have hxT : L.xTy R x = some (.FunctionType ((param_types ps0).map baseTy) B) := by
-    rw [hxT0, plainTy_refIB _ _ _ hB]
-  have hg0T : L.appTy R g1 = some (.FunctionType ((param_types ps0).map baseTy) B) :=
-    sameApp_appTy hf1 hxT
+  have hg0T : L.appTy R g1 = some (.FunctionType ((param_types ps0).map baseTy) B) := by
+    rw [appAt_appTy hf1, plainTy_refIB _ _ _ hB]
   have hBe : erase B = B := by revert hB; cases B <;> simp [intOrBool, erase]
   have hUe : erase U = .FunctionType (erase_all (param_types ps0)) B := by
     rcases hUz with h | h <;> rw [h]
@@ -8351,11 +8411,12 @@ theorem fnRefM_res {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes 
 
 
 /-- The shape of the refinements of `Link.fnRefM`: of the calls of `g1`, whose first parameter,
-the code, is `x`, from the variable `z` of the query, with no other variables of the query, at a
-function of the type of `x` that the functions of the query of its name take codes first. -/
-theorem fnRefM_shape {L : Link} {R : InputRead} {r : TermSteps} {x g1 z : Id} {T : Ty}
-    {e : AppRef} (he : L.fnRefM R r x g1 T z = some e) (hxT0 : L.xTy R x = some (plainTy T)) :
-    e.g = g1 ∧ e.xs = "$code" :: e.xs.tail ∧ e.x = "$code" ∧ e.hs = [] ∧ e.z = z ∧ e.os = [] ∧
+the code, is the term down the path `zp` of selections from the variable `z` of the query, with no
+other variables of the query, at a function that applies function values of the type `T` that the functions of the query of its name take codes first. -/
+theorem fnRefM_shape {L : Link} {R : InputRead} {r : TermSteps} {g1 z : Id} {T : Ty}
+    {zp : List SelStep} {e : AppRef} (he : L.fnRefM R r g1 T z zp = some e) :
+    e.g = g1 ∧ e.xs = "$code" :: e.xs.tail ∧ e.x = "$code" ∧ e.hs = [] ∧ e.zp = zp ∧ e.z = z ∧
+      e.os = [] ∧
       (∀ s ∈ sigsR r, s.name ≠ g1 ∨ codeFirst s = true) ∧
       (∃ Ts B, intOrBool B = true ∧ L.appTy R g1 = some (.FunctionType Ts B)) ∧
       isFunTy (plainTy T) = true ∧ isFnTy T = true := by
@@ -8376,7 +8437,7 @@ theorem fnRefM_shape {L : Link} {R : InputRead} {r : TermSteps} {x g1 z : Id} {T
   subst he
   simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, beq_iff_eq,
     bne_iff_ne, ne_eq, Bool.or_eq_true] at hc
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hB, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hf1⟩, -⟩, hsg⟩ := hc
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hB, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hf1⟩, hsg⟩ := hc
   have hbase := piNamesT_base (fun T h => argOkF_base h) hns
   rw [fnPsAux_types] at hbase
   have hfun : isFunTy (plainTy (.FunctionType Ts (.RefinementType y B p))) = true := by
@@ -8387,8 +8448,8 @@ theorem fnRefM_shape {L : Link} {R : InputRead} {r : TermSteps} {x g1 z : Id} {T
     have := hbase T0 hT0
     revert this
     cases baseTy T0 <;> simp [argOkF, fnArgOk, argOk, isIntTup, argOk0, fieldPlain, primArg]
-  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun s hs => ?_,
-    ⟨_, B, hB, sameApp_appTy hf1 (by rw [hxT0, plainTy_refIB _ _ _ hB])⟩, hfun, rfl⟩
+  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun s hs => ?_,
+    ⟨_, B, hB, by rw [appAt_appTy hf1, plainTy_refIB _ _ _ hB]⟩, hfun, rfl⟩
   rcases hsg s hs with h | h
   · exact .inl h
   · exact .inr h
@@ -8400,23 +8461,21 @@ which is of the type of its result, where the refinements of the refined paramet
 theorem raOk_fnRefM {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes O R.program cd) {r : TermSteps} {L : Link}
     {P : Program} (hTW : O.TypingWF R.program) {env : Env} {bs0 : List Binding}
     (_hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d)
-    {x g1 z : Id} {T : Ty} {e : AppRef} (he : L.fnRefM R r x g1 T z = some e)
-    (hxT0 : L.xTy R x = some (plainTy T))
-    (hz : ∃ v U, lookup_var (env_vars env) z = .Ok (.IntV (cd U v)) ∧
-        (erase U = erase T ∨ erase U = erase (L.dTy R g1)) ∧
-        FunTypedE O R (tyEnv T bs0) T v) :
+    {g1 z : Id} {T : Ty} {zp : List SelStep} {e : AppRef} (he : L.fnRefM R r g1 T z zp = some e)
+    (hz : FnAt cd O R L (dataOf r) (tyEnv T bs0) env g1 T z zp) :
     RaOk (appGraph cd O R L (codesT cd) (dataOf r)) O P (dataOf r) (sigsR r) env [e] := by
   intro e' he'
   rw [List.mem_singleton] at he'
   subst he'
-  obtain ⟨hv, Uz, hz0, hUz, hvt⟩ := hz
-  obtain ⟨hg, hxs, hx, hhs, hz', hos, hsg, ⟨Ts, B, -, hgT⟩, -⟩ := fnRefM_shape he hxT0
+  obtain ⟨⟨w0z, hz0⟩, hzz⟩ := hz
+  obtain ⟨hg, hxs, hx, hhs, hzp, hz', hos, hsg, ⟨Ts, B, -, hgT⟩, -⟩ := fnRefM_shape he
   refine ⟨⟨_, hz' ▸ hz0⟩, [], by rw [hos]; exact List.Forall₂.nil, ?_⟩
   intro s hs hsn n vs v hvs hv' hlen w' hw' hch
-  rw [hhs] at hch
-  obtain ⟨w00, hw00, htr'⟩ := hch
-  rw [hz', hz0] at hw00
-  cases hw00
+  rw [hhs, hzp] at hch
+  obtain ⟨w00, hw00, w01, hp01, htr'⟩ := hch
+  rw [hz'] at hw00
+  obtain ⟨hv, Uz, hw01, hUz, hvt⟩ := hzz w00 w01 hw00 hp01
+  subst hw01
   have hsg' := (hsg s hs).resolve_left (not_not.mpr (hsn.trans hg))
   obtain ⟨c, as, rfl, hc0⟩ : ∃ c as, vs = c :: as ∧ HasV (dataOf r) c .IntegerType := by
     unfold codeFirst at hsg'
@@ -8440,7 +8499,7 @@ theorem raOk_fnRefM {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes
       some (appFun cd O R (L.sig R).ctors (codesT cd) L.τ L.τs L.μ L.fg (L.cg R) Ts B) := by
     simp only [appGraph, hgT]
   rw [fcall_graph hgh hn0] at hv'
-  exact fnRefM_res hO hC hTW he hxT0 hvt hgh hv' hUz hlen
+  exact fnRefM_res hO hC hTW he hvt hgh hv' hUz hlen
 
 /-- The refinements of the results of the applications of the variables of function values
 hold where the variables of the query of those of the input are the codes of their values, of
@@ -8484,7 +8543,7 @@ theorem raOk_link1 {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes 
   · cases hpr
   next hc =>
   simp only [Bool.and_eq_true] at hc
-  have hB := hc.1.1.1.1.1.1.1.1.1.1.1.1
+  have hB := hc.1.1.1.1.1.1.1.1.1.1.1
   have hbase := piNamesT_base (fun T h => argOkF_base h) hns
   rw [fnPsAux_types] at hbase
   have hfun : isFunTy (plainTy (.FunctionType Ts' (.RefinementType y B p))) = true := by
@@ -8496,9 +8555,8 @@ theorem raOk_link1 {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes 
     revert this
     cases baseTy T0 <;> simp [argOkF, fnArgOk, argOk, isIntTup, argOk0, fieldPlain, primArg]
   obtain ⟨v, hz1, hz2⟩ := hz x z g1 _ hzx hg1 hfT hvT hfun rfl
-  exact raOk_fnRefM hO hC hTW hK he' (xTy_fv (fvTy_var hvT))
-    ⟨v, _, hz1, .inr (by simp only [Link.xCodeTy, hg1]), hz2⟩ e List.mem_cons_self
-
+  exact raOk_fnRefM hO hC hTW hK he'
+    (fnAt_nil ⟨v, _, hz1, .inr (by simp only [Link.xCodeTy, hg1]), hz2⟩) e List.mem_cons_self
 
 /-- The refinements of the results of the applications of the variables of function values
 hold where the variables of the query of those of the input are the codes of their values, of
@@ -8513,9 +8571,51 @@ theorem raOk_linkPi {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes
         lookup_var (env_vars env) z = .Ok (.IntV (cd (L.xCodeTy R x) v)) ∧
         FunTypedE O R (tyEnv T' bs0) T' v)
     (ho : ∀ o z, L.ρ.lookup o = some z → R.vars.lookup o = some .IntegerType → ∃ i,
-      lookup_var (env_vars env) z = .Ok (.IntV i) ∧ lookup_var bs0 o = .Ok (.IntV i)) :
+      lookup_var (env_vars env) z = .Ok (.IntV i) ∧ lookup_var bs0 o = .Ok (.IntV i))
+    (hF : ∀ b z T0, L.ρ.lookup b = some z → R.vars.lookup b = some T0 →
+      (smKind L.τ (L.elemData R) T0).isNone = true → (wrapTy L.τ T0).isNone = true →
+      isFunTy T0 = false → ∀ p T' zp g, pathTy R 1000 p = some T' →
+      selPathOf R (L.sig R).ctors (dataOf r) 1000 p = some (b, zp) →
+      fnTyOk R.ctors R.sorts T' = true →
+      FnAt cd O R L (dataOf r) (tyEnv T' bs0) env g T' z zp) :
     RaOk (appGraph cd O R L (codesT cd) (dataOf r)) O P (dataOf r) (sigsR r) env (L.appRefsPi R r) := by
   intro e he
+  rcases List.mem_append.mp he with he | he
+  swap
+  · -- a function value down a path of selections of a variable of the input
+    obtain ⟨⟨b, Tb⟩, -, he⟩ := List.mem_flatMap.mp he
+    simp only at he
+    split at he
+    swap
+    · cases he
+    next z T0 hzb hbT =>
+    split at he
+    swap
+    · cases he
+    next hc =>
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
+    obtain ⟨⟨hfun, hsk⟩, hw⟩ := hc
+    obtain ⟨p, -, he⟩ := List.mem_flatMap.mp he
+    split at he
+    swap
+    · cases he
+    next T' b' zp hpt hsp =>
+    split at he
+    swap
+    · cases he
+    next hc =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at hc
+    obtain ⟨rfl, hft⟩ := hc
+    obtain ⟨g1, -, hge⟩ := List.mem_filterMap.mp he
+    have hA := hF b' z T0 hzb hbT hsk hw hfun p T' zp g1 hpt hsp hft
+    cases hpi : L.piRefM R r g1 T' z zp with
+    | some e' =>
+      rw [hpi, Option.some_or] at hge
+      cases hge
+      exact raOk_piRefM hO hC hTW hK hpi hA ho e List.mem_cons_self
+    | none =>
+      rw [hpi, Option.none_or] at hge
+      exact raOk_fnRefM hO hC hTW hK hge hA e List.mem_cons_self
   obtain ⟨⟨x, g1⟩, hm, he'⟩ := List.mem_filterMap.mp he
   simp only at he'
   split at he'
@@ -8545,7 +8645,7 @@ theorem raOk_linkPi {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes
   · cases hpr
   next hc =>
   simp only [Bool.and_eq_true] at hc
-  have hB := hc.1.1.1.1.1.1.1.1.1.1.1.1
+  have hB := hc.1.1.1.1.1.1.1.1.1.1.1
   have hbase := piNamesT_base (fun T h => argOkF_base h) hns
   have hfun : isFunTy (plainTy (.PiType ps0 (.RefinementType y B p))) = true := by
     rw [plainTy_piIB _ _ _ hB]
@@ -8556,8 +8656,8 @@ theorem raOk_linkPi {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes
     revert this
     cases baseTy T0 <;> simp [argOkF, fnArgOk, argOk, isIntTup, argOk0, fieldPlain, primArg]
   obtain ⟨v, hz1, hz2⟩ := hz x z g1 _ hzx hg1 hfT hvT hfun rfl
-  exact raOk_piRefM hO hC hTW hK he' (xTy_fv (fvTy_var hvT))
-    ⟨v, _, hz1, .inr (by simp only [Link.xCodeTy, hg1]), hz2⟩ ho _ List.mem_cons_self
+  exact raOk_piRefM hO hC hTW hK he'
+    (fnAt_nil ⟨v, _, hz1, .inr (by simp only [Link.xCodeTy, hg1]), hz2⟩) ho _ List.mem_cons_self
 
 /-- The refinements of the results of the applications of the witnesses of quantifiers over
 function values hold where their variables of the query are the codes of values of their types. -/
@@ -8593,17 +8693,16 @@ theorem raOk_linkW {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes 
   have hTT' := Inox.Lowered.tyEq_eq _ _ _ hTT
   subst hTT'
   obtain ⟨wv, wU, hw1, hw2, hw3⟩ := hw x z T' hzx hT' hpre hadt hcl hft hq
-  have hwz : ∃ v U, lookup_var (env_vars env) z = .Ok (.IntV (cd U v)) ∧
-      (erase U = erase T' ∨ erase U = erase (L.dTy R g1)) ∧
-      FunTypedE O R (tyEnv T' bs0) T' v := ⟨wv, wU, hw1, .inl hw2, hw3⟩
-  cases hpi : L.piRefM R r x g1 T' z with
+  have hwz : FnAt cd O R L (dataOf r) (tyEnv T' bs0) env g1 T' z [] :=
+    fnAt_nil ⟨wv, wU, hw1, .inl hw2, hw3⟩
+  cases hpi : L.piRefM R r g1 T' z [] with
   | some e' =>
     rw [hpi, Option.some_or] at he'
     cases he'
-    exact raOk_piRefM hO hC hTW hK hpi hxT hwz ho e List.mem_cons_self
+    exact raOk_piRefM hO hC hTW hK hpi hwz ho e List.mem_cons_self
   | none =>
     rw [hpi, Option.none_or] at he'
-    exact raOk_fnRefM hO hC hTW hK he' hxT hwz e List.mem_cons_self
+    exact raOk_fnRefM hO hC hTW hK he' hwz e List.mem_cons_self
 
 /-- The refinements of the results of the applications of the variables of function values and
 of the applications of their results hold where the variables of the query of those of the
@@ -8623,14 +8722,20 @@ theorem raOk_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hCC : ClassCd O R
       fnTyOk R.ctors R.sorts T' = true →
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).any (·.1 == z) = true → ∃ v U,
         lookup_var (env_vars env) z = .Ok (.IntV (cd U v)) ∧ erase U = erase T' ∧
-        FunTypedE O R (tyEnv T' bs0) T' v) :
+        FunTypedE O R (tyEnv T' bs0) T' v)
+    (hF : ∀ b z T0, L.ρ.lookup b = some z → R.vars.lookup b = some T0 →
+      (smKind L.τ (L.elemData R) T0).isNone = true → (wrapTy L.τ T0).isNone = true →
+      isFunTy T0 = false → ∀ p T' zp g, pathTy R 1000 p = some T' →
+      selPathOf R (L.sig R).ctors (dataOf r) 1000 p = some (b, zp) →
+      fnTyOk R.ctors R.sorts T' = true →
+      FnAt cd O R L (dataOf r) (tyEnv T' bs0) env g T' z zp) :
     RaOk (appGraph cd O R L (codesT cd) (dataOf r)) O P (dataOf r) (sigsR r) env (L.appRefsC R r) := by
   intro e he
   rcases List.mem_append.mp he with h | h
   · rcases List.mem_append.mp h with h | h
     · rcases List.mem_append.mp h with h | h
       · exact raOk_link1 hO hCC.1 hTW hK hz e h
-      · exact raOk_linkPi hO hCC.1 hTW hK hz ho e h
+      · exact raOk_linkPi hO hCC.1 hTW hK hz ho hF e h
     · exact raOk_link2 hO hCC hTW hK hz e h
   · exact raOk_linkW hO hCC.1 hTW hK hw ho e h
 
@@ -8676,8 +8781,7 @@ theorem raOk_linkT {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes 
   next e hfe =>
   obtain ⟨s, hsm, rfl⟩ := List.mem_map.mp he'
   obtain ⟨-, hsall⟩ := List.mem_filter.mp hsm
-  have hxT0 := xTy_fv (L := L) (fvTy_var hvT)
-  obtain ⟨-, hxs, hx, hhs, hz', hos, -, ⟨Ts, B0, hB0, hgT⟩, hfun, hfn⟩ := fnRefM_shape hfe hxT0
+  obtain ⟨-, hxs, hx, hhs, hzp, hz', hos, -, ⟨Ts, B0, hB0, hgT⟩, hfun, hfn⟩ := fnRefM_shape hfe
   obtain ⟨v0, Uz, hz0, hUz, hvt⟩ := hzT x z h n T' hzx hh hn hfT hvT hfun hfn
   refine ⟨⟨_, hz' ▸ hz0⟩, [], by show List.Forall₂ _ e.os []; rw [hos]; exact .nil, ?_⟩
   intro s' hs' hsn' m vs v hvs hres hlen w' hw' hch
@@ -8724,9 +8828,10 @@ theorem raOk_linkT {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes 
   rw [hxs, hx] at hw'
   simp only [List.zip_cons_cons, List.lookup_cons, beq_self_eq_true, Option.some.injEq] at hw'
   subst hw'
-  change ChainV _ _ _ _ _ _ e.z e.hs f at hch
-  rw [hhs, hz'] at hch
-  obtain ⟨w0, hw0, htr⟩ := hch
+  change ChainV _ _ _ _ _ _ e.z e.zp e.hs f at hch
+  rw [hhs, hzp, hz'] at hch
+  obtain ⟨w0, hw0, w01, hp01, htr⟩ := hch
+  rw [show w01 = w0 from hp01] at htr
   rw [hz0] at hw0
   cases hw0
   have hvs0 := hvs
@@ -8760,7 +8865,7 @@ theorem raOk_linkT {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes 
   obtain ⟨i2, rfl⟩ := hasV_int hv2I
   simp only [trV] at htr2
   cases htr2
-  exact fnRefM_res hO hC hTW hfe hxT0 hvt hgh ha2 (.inr hUz) hlen
+  exact fnRefM_res hO hC hTW hfe hvt hgh ha2 (.inr hUz) hlen
 
 /-- The refinements of the fields of Logos, which the input gives the fields that they are
 lowered from, are of the predicates of those fields at the type arguments of the instance that is
@@ -13664,7 +13769,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         intro e he
         cases he
       refine raOk_filter ?_
-      refine raOk_link (bs0 := R.bindsOf vs) hO hCC hTW hC.ctorInj ?_ ?_ ?_
+      refine raOk_link (bs0 := R.bindsOf vs) hO hCC hTW hC.ctorInj ?_ ?_ ?_ ?_
       · -- an integer variable of the input has its value in the query
         intro o z hzo hoT
         have hc := hρ (o, z) (Inox.Lowered.mem_of_lookup hzo)
@@ -13767,6 +13872,62 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       rw [hl]
       have hpn : L.pre y' = none := by simpa using hpre
       simp only [g, queryVal, hpn, hAWl, lowerV]
+      -- a function value down a path of selections of a variable of the input that the link
+      -- lowers plainly is the code of the value of the path, of its type
+      intro b z T0 hzb hbT hsk hw hfun p T' zp g1 hpt hsp hfO
+      have hsk' : smKind L.τ (L.elemData R) T0 = none := Option.isNone_iff_eq_none.mp hsk
+      have hw' : wrapTy L.τ T0 = none := Option.isNone_iff_eq_none.mp hw
+      obtain ⟨y, k, hyk⟩ : ∃ y k, L.ctxD R z T0 = (y, k) := ⟨_, _, rfl⟩
+      have hctx : L.ctx R b = some (y, k) := by
+        simp [Link.ctx, hzb, hbT, hfun, hsk', hw', hyk]
+      have hyv : ctxVar y = some z := by
+        rw [show y = (L.ctxD R z T0).1 by rw [hyk]]; exact ctxVar_ctxD L R z _
+      have hc := hρ (b, z) (Inox.Lowered.mem_of_lookup hzb)
+      simp only [hctx, hyv, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at hc
+      obtain ⟨hpre, y1, hy1, hy⟩ := hc
+      obtain ⟨v, hv1, -, hgv⟩ := hg b _ z hbT hpre
+      have hl := hl' z (List.mem_map.mpr ⟨y1, hy1, hy⟩)
+      simp only [hfun, Bool.false_eq_true, ↓reduceIte] at hgv
+      rw [lowerQ_none hsk', lowerIn_none hw'] at hgv
+      have hzv := hl.trans (congrArg Result.Ok hgv)
+      have hV : ∀ x T0, R.vars.lookup x = some T0 → closedIn 100 [] (R.tyOf x T0) = true →
+          ∃ v, lookup_var bs x = .Ok v ∧ O.has_type R.program (.Env [] []) v (R.tyOf x T0) = true := by
+        intro x T0 hx hc
+        obtain ⟨v1, hv1, hvT⟩ := bind_lookup_typedF R.tyOf R.vars vs bs hbs hvsC x T0 hx
+        refine ⟨v1, hv1, ?_⟩
+        rcases hvT with ⟨-, hT, -⟩ | ⟨hT, -⟩
+        · exact hT
+        · simpa [tyEnv, hc] using hT
+      have hDr := dataOk_of_check hsrc'.1.1.1.1
+      obtain ⟨-, c, hcdE, -⟩ := hCC
+      obtain ⟨bv, T1, hbv, hbT1, hlow⟩ := selPath_low (c := c) hO hTW hDr hC.ctorInj hV 1000 p T' b
+        zp hpt hsp
+      rw [hv1] at hbv
+      cases hbv
+      rw [hbT] at hbT1
+      cases hbT1
+      obtain ⟨hcl, u, hu, huT⟩ := pathTy_eval hO hTW hV 1000 p T' hpt
+      have hft' := funTyped_of_has_type hO hTW hfO huT
+      have hte : tyEnv T' (R.bindsOf vs) = [] := by simp [tyEnv, hcl]
+      rw [hte]
+      refine ⟨⟨_, hzv⟩, fun w0 w1 h0 hp => ?_⟩
+      change lookup_var bs' z = _ at h0
+      rw [hzv] at h0
+      cases h0
+      rw [hcdE, lowerT_congr (erase_tyOf hft hbT)] at hp
+      have hw1 := hlow u hu w1 hp
+      refine ⟨u, T', ?_, .inl rfl, hft'⟩
+      rw [hw1, hcdE]
+      have hclo : ∃ qs b e, u = .ClosureV qs b e := by
+        revert hft'
+        cases T' <;> simp only [FunTypedE]
+        all_goals first
+          | (intro h; obtain ⟨-, ⟨qs, b, e, h1, -⟩, -⟩ := h; exact ⟨qs, b, e, h1⟩)
+          | (intro h; exact h.2.elim)
+      obtain ⟨qs, b, e, rfl⟩ := hclo
+      cases T' <;> first
+        | simp only [lowerT, lowerV]
+        | exact (hft'.2 : False).elim
     -- the functions that say where applications of function values fail do so in that typing
     have hFailS : ∀ s ∈ freeSigs r, s.fail = true →
         FailSig (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) (dataOf r) s := by
