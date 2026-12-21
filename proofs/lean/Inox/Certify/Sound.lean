@@ -107,11 +107,12 @@ query and of the link read neither. -/
 
 section
 variable (r : TermSteps) (gs : List String) (fs : List Step) (ts : List Term)
-  (ks : List (String × Logos.Sexp)) (tg : List ClauseTag) (R : InputRead) (L : Link)
+  (ks : List (String × Logos.Sexp)) (tg : List ClauseTag) (sk : List (Term × Term × Term × Term))
+  (R : InputRead) (L : Link)
 
-/-- `r` with other steps, facts and guard symbols. -/
+/-- `r` with other steps, facts, guard symbols and counterexamples. -/
 abbrev reread : TermSteps :=
-  { r with guards := gs, fresh := fs, facts := ts, kinds := ks, tags := tg }
+  { r with guards := gs, fresh := fs, facts := ts, kinds := ks, tags := tg, skolems := sk }
 
 theorem check_guards : ({ r with guards := gs } : TermSteps).check = r.check := by cases r; rfl
 theorem apart_guards :
@@ -120,25 +121,25 @@ theorem apart_guards :
       { r with guards := gs } =
     apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r := by
   cases r; rfl
-theorem trustedHold_reread : (reread r gs fs ts ks tg).TrustedHold ↔ r.TrustedHold := by
+theorem trustedHold_reread : (reread r gs fs ts ks tg sk).TrustedHold ↔ r.TrustedHold := by
   cases r; exact Iff.rfl
-theorem sourceCheck_reread : sourceCheck (reread r gs fs ts ks tg) = sourceCheck r := by
+theorem sourceCheck_reread : sourceCheck (reread r gs fs ts ks tg sk) = sourceCheck r := by
   cases r; rfl
-theorem plainCheck_reread : plainCheck (reread r gs fs ts ks tg) = plainCheck r := by cases r; rfl
-theorem typedCheck_reread : typedCheck R (reread r gs fs ts ks tg) L = typedCheck R r L := by
+theorem plainCheck_reread : plainCheck (reread r gs fs ts ks tg sk) = plainCheck r := by cases r; rfl
+theorem typedCheck_reread : typedCheck R (reread r gs fs ts ks tg sk) L = typedCheck R r L := by
   cases r; rfl
-theorem fnTCheck_reread : fnTCheck R (reread r gs fs ts ks tg) L = fnTCheck R r L := by cases r; rfl
-theorem linkCheckAt_reread : linkCheckAt R (reread r gs fs ts ks tg) L = linkCheckAt R r L := by
+theorem fnTCheck_reread : fnTCheck R (reread r gs fs ts ks tg sk) L = fnTCheck R r L := by cases r; rfl
+theorem linkCheckAt_reread : linkCheckAt R (reread r gs fs ts ks tg sk) L = linkCheckAt R r L := by
   cases r; rfl
-theorem freeBodies_reread : freeBodies R (reread r gs fs ts ks tg) L = freeBodies R r L := by
+theorem freeBodies_reread : freeBodies R (reread r gs fs ts ks tg sk) L = freeBodies R r L := by
   cases r; rfl
 theorem rfreeOf_reread :
-    ∀ n L, Link.rfreeOf R (reread r gs fs ts ks tg) n L = Link.rfreeOf R r n L
+    ∀ n L, Link.rfreeOf R (reread r gs fs ts ks tg sk) n L = Link.rfreeOf R r n L
   | 0, _ => rfl
   | n + 1, L => by
     simp only [Link.rfreeOf, freeBodies_reread, rfreeOf_reread n]
     rfl
-theorem linkCheck_reread : linkCheck R (reread r gs fs ts ks tg) L = linkCheck R r L := by
+theorem linkCheck_reread : linkCheck R (reread r gs fs ts ks tg sk) L = linkCheck R r L := by
   unfold linkCheck Link.withRefs; simp only [linkCheckAt_reread, rfreeOf_reread]
 end
 
@@ -149,12 +150,13 @@ variable {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping) (hO :
   (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
 include sound hty hO hEC hRsp hTW
 
-/-- The arms of an input linked with the query. -/
-theorem linkedWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+/-- The arms of an input linked with the query, which the link of any certificate `input` may give:
+the one that Logos accepts, or the one of its input with the bags encoded. -/
+theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r) (htrust : r.TrustedHold)
     (hsrc : sourceCheck r = true) {R : InputRead}
-    (h : (linkedWhy certificate checked r R).isSome = true) :
+    (h : (linkedWhy input checked r R).isSome = true) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is hit
@@ -165,52 +167,55 @@ theorem linkedWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : Term
   · next hc =>
     simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true] at hc
     obtain ⟨⟨⟨⟨hplain, hlink⟩, htyped⟩, hft⟩, hfnT⟩ := hc
-    let L := Link.choose certificate checked R r
+    let L := Link.choose input checked R r
     -- the arms are about `r` with other steps and guard symbols, which has the same other checks
-    have htrust' : ∀ gs fs ts ks tg, (reread r gs fs ts ks tg).TrustedHold := fun gs fs ts ks tg =>
-      (trustedHold_reread r gs fs ts ks tg).mpr htrust
-    have hsrc' : ∀ gs fs ts ks tg, sourceCheck (reread r gs fs ts ks tg) = true :=
-      fun gs fs ts ks tg => by rw [sourceCheck_reread]; exact hsrc
-    have hplain' : ∀ gs fs ts ks tg, plainCheck (reread r gs fs ts ks tg) = true :=
-      fun gs fs ts ks tg => by rw [plainCheck_reread]; exact hplain
-    have hlink' : ∀ gs fs ts ks tg, linkCheck R (reread r gs fs ts ks tg) L = true :=
-      fun gs fs ts ks tg => by rw [linkCheck_reread]; exact hlink
-    have htyped' : ∀ gs fs ts ks tg, typedCheck R (reread r gs fs ts ks tg) L = true :=
-      fun gs fs ts ks tg => by rw [typedCheck_reread]; exact htyped
-    have hfnT' : ∀ gs fs ts ks tg, fnTCheck R (reread r gs fs ts ks tg) L = true :=
-      fun gs fs ts ks tg => by rw [fnTCheck_reread]; exact hfnT
+    have htrust' : ∀ gs fs ts ks tg sk, (reread r gs fs ts ks tg sk).TrustedHold := fun gs fs ts ks tg sk =>
+      (trustedHold_reread r gs fs ts ks tg sk).mpr htrust
+    have hsrc' : ∀ gs fs ts ks tg sk, sourceCheck (reread r gs fs ts ks tg sk) = true :=
+      fun gs fs ts ks tg sk => by rw [sourceCheck_reread]; exact hsrc
+    have hplain' : ∀ gs fs ts ks tg sk, plainCheck (reread r gs fs ts ks tg sk) = true :=
+      fun gs fs ts ks tg sk => by rw [plainCheck_reread]; exact hplain
+    have hlink' : ∀ gs fs ts ks tg sk, linkCheck R (reread r gs fs ts ks tg sk) L = true :=
+      fun gs fs ts ks tg sk => by rw [linkCheck_reread]; exact hlink
+    have htyped' : ∀ gs fs ts ks tg sk, typedCheck R (reread r gs fs ts ks tg sk) L = true :=
+      fun gs fs ts ks tg sk => by rw [typedCheck_reread]; exact htyped
+    have hfnT' : ∀ gs fs ts ks tg sk, fnTCheck R (reread r gs fs ts ks tg sk) L = true :=
+      fun gs fs ts ks tg sk => by rw [fnTCheck_reread]; exact hfnT
     rcases isSome_orElse h with h | h
     · have hp := arm_isSome h
       simp only [Bool.and_eq_true] at hp
       obtain ⟨⟨hcheck, hapart⟩, hpaths⟩ := hp
       exact no_input_solution_paths sound hO hEC hRsp hty hAccept
         (Inox.termSteps_withGuards hr (L.tys.map (·.1))) (by rw [check_guards]; exact hcheck)
-        (htrust' _ _ _ _ _) (hsrc' _ _ _ _ _) L (by rw [apart_guards]; exact hapart)
-        (hplain' _ _ _ _ _) hpaths (hlink' _ _ _ _ _) (htyped' _ _ _ _ _) hft (hfnT' _ _ _ _ _)
+        (htrust' _ _ _ _ _ _) (hsrc' _ _ _ _ _ _) L (by rw [apart_guards]; exact hapart)
+        (hplain' _ _ _ _ _ _) hpaths (hlink' _ _ _ _ _ _) (htyped' _ _ _ _ _ _) hft (hfnT' _ _ _ _ _ _)
         (hTW _) (fun _ h => h) is hit (hTW _)
     · exact no_input_solution_rules sound hO hEC hRsp hty hAccept (termSteps_parse hr)
-        (htrust' _ _ _ _ _) (hsrc' _ _ _ _ _) L (hplain' _ _ _ _ _) (arm_isSome h)
-        (hlink' _ _ _ _ _) (htyped' _ _ _ _ _) hft (hfnT' _ _ _ _ _) (hTW _) (fun _ h => h) is hit
+        (htrust' _ _ _ _ _ _) (hsrc' _ _ _ _ _ _) L (hplain' _ _ _ _ _ _) (arm_isSome h)
+        (hlink' _ _ _ _ _ _) (htyped' _ _ _ _ _ _) hft (hfnT' _ _ _ _ _ _) (hTW _) (fun _ h => h) is hit
         (hTW _)
 
-/-- The arm of the input with bags. -/
+/-- The arms of the input with bags. -/
 theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r) (htrust : r.TrustedHold)
-    (hsrc : sourceCheck r = true) {R0 : InputRead} (hR0 : readInput certificate = .ok R0)
+    (hsrc : sourceCheck r = true) {R0 : InputRead}
     (h : (bagsWhy certificate checked r R0).isSome = true) :
     ∀ (is : List Interpretation), ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
-  intro is
+  intro is vs hs
   unfold bagsWhy at h
   simp only at h
   split at h
-  · next Re hRe =>
-    have hc := arm_isSome h
-    simp only [Bool.and_eq_true] at hc
-    obtain ⟨⟨⟨⟨⟨⟨⟨hcheck, hbags⟩, hreached⟩, hplain⟩, hlink⟩, htyped⟩, hft⟩, hfnT⟩ := hc
-    let _ : Inox.Bridge.FunTyping := mkTyping (linkHs Re r (Link.choose (encodedInput certificate) checked Re r))
-    exact Inox.BagInput.no_input_solution_bags sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc
-      hreached hplain hR0 hRe hlink htyped hft hfnT (by rfl) hbags (hTW _) (hTW _) is (hTW _)
+  · next Re _ =>
+    split at h
+    · next hbags =>
+      have hu := Inox.BagInput.unintTys_of_check hbags
+      obtain ⟨vs', hs'⟩ := Inox.BagInput.solution_encoded hO (R0 := { R0 with interps := is })
+        (hTW _) (hTW _) hbags hs
+      exact linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust hsrc
+        (by simpa using h) Re.interps
+        ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩ vs' hs'
+    · simp at h
   · simp at h
 
 /-- The arms of the terms that Logos reads from the certificate. -/
@@ -248,7 +253,7 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
         refine linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust hsrc hR is ?_ vs ?_
         · rw [e]; exact hit
         · rw [e]; exact hs
-      · exact bagsWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust hsrc hR0 h is
+      · exact bagsWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust hsrc h is
     · simp at h
 
 /-- The arms of a reading of the script, closing the typings of the counterexamples or not. -/

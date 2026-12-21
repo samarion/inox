@@ -68,7 +68,6 @@ structure RulesCtx (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : L
       (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) →
       Justified.CxOk r M
   hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
-  hWv : WitsV G O P D S Γ env r
   hpw : ∃ (eqs : List Equation) (extra : List FunDef) (fe : FunctionEquality),
     P = programWithR D Rf eqs extra fe
   hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v

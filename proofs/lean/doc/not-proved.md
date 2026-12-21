@@ -63,14 +63,11 @@ does.
   (`Oracle.Sound.answer_intended`); `no_input_solution_intended`
   ([`Inox/Joined/Oracle.lean`](../Inox/Joined/Oracle.lean)) is
   `no_input_solution` of that oracle, with no hypothesis on it.
-- **Longer cycles of `Enables` rules.** A cycle where a target reaches a
-  definition that enables it only through other definitions or targets
-  (`bs := (and d s)`, `(=> m s)`, `(=> bs2 m)`, `bs2 := (and d2 x)`,
-  `d2 := (or bs y)`) has no order in which each step is fresh. Its targets
-  would need to be introduced together, as the least model of the `Enables`
-  clauses of the cycle given the definitions, which are monotone in them. Until
-  then the clauses of such a cycle are facts that the check doesn't cover
-  (`Enables`), as in the first item.
+- **Cycles of `Enables` rules through a value.** Steps that depend on each other are
+  introduced together, as the least model of their definitions
+  ([`Inox/Rules/Blocks.lean`](../Inox/Rules/Blocks.lean)), where each of them defines a Boolean
+  and is monotone in the others. A cycle through a target that starts no call and the definition
+  of a value of another sort, or through a negation, isn't covered.
 - **The sources of the templates.** The checker lowers the source of every
   template to the syntax of the session, as the Scala checker does
   ([`Lowering.lean`](../Inox/Lowering.lean), a port of

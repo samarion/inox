@@ -80,7 +80,6 @@ theorem inv_intended {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {M : Smt
 
 /-! ## The intended model exists -/
 
-omit [FunTyping] [FunCodes] in
 theorem termsBefore_clauses {c : Term} {bs : List Term} {assums : List Term}
     (hsub : ∀ t ∈ (Step.enables c bs).clauses, t ∈ assums) : termsBefore bs assums = true := by
   simp only [termsBefore, List.all_eq_true, List.any_eq_true]
@@ -164,7 +163,7 @@ theorem extend_sat_blocks (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (h
           · exact hold st0 h0
           · rw [List.mem_singleton.mp h0]; exact ho
         · rw [List.mem_singleton.mp h0]; exact .inl hen
-      · simp only [Bool.and_eq_true, List.all_eq_true] at hb
+      · simp only [List.all_eq_true] at hb
         obtain ⟨hfb, hen⟩ := hb
         have hfresh := blockFresh_of_blockFreshB hcov hfb
         have hen' : ∀ c bks, Step.enables c bks ∈ b → isCyc cyc c = true →

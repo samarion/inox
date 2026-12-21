@@ -2,18 +2,16 @@
 import Inox.Rules.Typed
 
 /-!
-# `coveredIX` and `coveredITX`, reading the certificate once
+# `coveredITX`, reading the certificate once
 
 `coveredITX r Rf Rr typed Ra X t` asks of a fact `t` whether the lemmas cover it, and computes
 along the way what depends only on the certificate: the facts of the sources, the paths of the
 steps (`pathsI`), the clauses of `clausesOfIT`, which ask `baseCovIT` of every fact, and what the
 entailment computes from them. A check that asks it of every fact computes these once per fact,
 so that it costs the square of the number of facts, each time with the paths computed again.
-`coveredIX` does the same with `clausesOfI` and `baseCovI`.
 
-`coverITX` and `coverIX` compute them once, the clauses only when a fact needs them (`Thunk`),
-and `CoverIT.covers` asks of a fact what `coveredITX` does (`coverITX_covers`), `CoverI.covers`
-what `coveredIX` does (`coverIX_covers`).
+`coverITX` computes them once, the clauses only when a fact needs them (`Thunk`),
+and `CoverIT.covers` asks of a fact what `coveredITX` does (`coverITX_covers`).
 -/
 
 namespace Inox.Rules
@@ -82,9 +80,9 @@ def coverITX (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (typed
   { src, reached, enables, query
     clauses := Thunk.mk fun _ =>
       (entailCache []
-        ((extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter cov).map __eo_to_smt ++ guardedTrueD r ++
+        ((extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter cov).map __eo_to_smt ++ onlyClauses r ++
           exhaustClauses D ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
-          substClauses r cov ++ witClausesV r D S Γ true ++
+          substClauses r cov ++
           fieldClauses r Rf typed ++ refClausesI r Ra ++ asmClauses p D S Γ qs Rf.isEmpty ++ X)
           r.baseLits,
         refClausesI r Ra)
@@ -103,26 +101,5 @@ theorem coverITX_covers (r : TermSteps) (Rf : List Refinement) (Rr : List Result
   simp only [CoverIT.covers, coverITX, thunk_get_mk, guardedSubstC_eq, plainSubstC_eq,
     entailCache_entailedBy, coveredITX, reachedIT, reachedIT0, enablesI, queryIT, clausesIT,
     clausesOfIT, baseCovIT_fun, Bool.or_assoc]
-
-/-- What `coveredIX` reads from the certificate alone. -/
-structure CoverI where
-  /-- the facts of the sources -/
-  src : List Term
-  /-- `reachedI` -/
-  reached : Term → Bool
-  /-- `enablesI` -/
-  enables : Term → Bool
-  /-- `queryI` -/
-  query : Term → Bool
-  /-- what the entailment computes from the clauses of `clausesOfI` -/
-  clauses : Thunk EntailCache
-
-/-- `coveredIX`, given what it reads from the certificate. -/
-def CoverI.covers (c : CoverI) (r : TermSteps) (t : Term) : Bool :=
-  (c.src.contains t || Sources.axiomB r (Sources.axiomSubst r t) t) ||
-    (c.reached t ||
-      (c.enables t || (c.query t ||
-        (c.clauses.get.entailedBy (__eo_to_smt t) ||
-          (guardedSubstC r.fresh c.clauses.get t || plainSubstC r.fresh c.clauses.get t)))))
 
 end Inox.Rules

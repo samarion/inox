@@ -19,8 +19,10 @@ namespace Inox.Rules
 
 open Eo
 open SmtEval
+open Smtm
 open Inox.Fresh
 open Inox.Extend
+open Inox.Bridge
 
 /-- The name of the constant that a step introduces. -/
 def stepName (st : Step) : Option native_String :=

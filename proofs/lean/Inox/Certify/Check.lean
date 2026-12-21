@@ -92,23 +92,22 @@ def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R 
   arm (r.check && apart (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r && pathsCheck R rg L)
     "the input has no solution" <|>
-  arm (rulesCheck R (Inox.Rules.arranged rg) L)
+  -- the counterexamples of the query that aren't shown to be ones are read as any constants
+  let rk : TermSteps := { rg with skolems := if cxsOk R rg L then r.skolems else [] }
+  arm (rulesCheck R (Inox.Rules.arranged rk) L)
     "the input has no solution, where the rules hold in the intended model"
 
-/-- The arm of the input with bags: `Inox.BagInput.no_input_solution_bags`, where the encoded input
-`Re` is linked with the query of `r`, the check covers every fact, and a solution of the input
-`R0` gives one of `Re` (`Inox.BagInput.check`). -/
+/-- The arms of the input with bags: those of the encoded input `Re` (`linkedWhy`), where a solution
+of the input `R0` gives one of `Re` (`Inox.BagInput.check`). -/
 def bagsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
     Option String :=
   let encoded := encodedInput certificate
   match readInput encoded false false true with
   | .ok Re =>
-    let L := Link.choose encoded checked Re r
-    arm (r.check && Inox.BagInput.check certificate R0 Re &&
-      reachedCheckU r (L.refinements Re) (resultRefsOf Re r L) L.fnT.isEmpty (appRefsOf Re r L) [] []
-        (witFlag Re r L) && plainCheck r && linkCheck Re r L && typedCheck Re r L && Re.funTysOk &&
-        fnTCheck Re r L)
-      "the input has no solution, through the encoding of its bags"
+    if Inox.BagInput.check certificate R0 Re then
+      (linkedWhy encoded checked r Re).map fun _ =>
+        "the input has no solution, through the encoding of its bags"
+    else none
   | .error _ => none
 
 /-- The arms of the terms `r` that Logos reads from the certificate: those of each reading of the

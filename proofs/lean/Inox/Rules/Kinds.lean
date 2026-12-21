@@ -6,13 +6,13 @@ import Inox.Sources.Sound
 
 The lemmas of `Inox/Reached/Sound.lean` (`unreach_sound`, `guardedEq_sound`, `assumed_sound`, …)
 are about any model where the paths `p` have their meanings (`Ctx`) and the activation literals
-`J` imply that their calls give values (`Inv`). Their check reads the targets of the `Enables`
-steps as implying one of their blockers (`pathsOf`), which the intended model doesn't give: there,
-a target means that the calls of the instances that it starts give values (`StartMeans`).
+`J` imply that their calls give values (`Inv`). In the intended model, a target of an `Enables`
+step means that the calls of the instances that it starts give values, or that one of its blockers
+holds (`StartMeans`).
 
-The paths that the intended model gives are those of `Inox/Rules/Enables.lean` with every target
-of the cycles (`pathsSem`, `ctx_sem`): the definitions of the steps, the calls of the query, and,
-as `J`, the calls of the starts (`candsOf`, `inv_sem`). With them, these lemmas hold in the
+The paths of that model are those of `Inox/Rules/Enables.lean` for these meanings (`pathsI`,
+`ctx_sem`): the definitions of the steps, the calls of the query, and the blockers of the targets
+that mean them, and, as `J`, the calls of the starts of the others (`callsI`, `inv_sem`). With them, these lemmas hold in the
 intended models as they are (`ctx_intended`, `inv_intended`), and so do the clauses of the kinds
 that they decide (`reachedI`).
 -/

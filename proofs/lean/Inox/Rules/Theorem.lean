@@ -15,18 +15,18 @@ The kinds whose lemmas hold in the intended model of `Inox/Rules/Model.lean`, to
 - the clauses of the instances, by their sources (`Sources.sourceFacts`, `holds_sourceFact`);
 - the instances of the axioms, by the counterexamples of their quantifiers (`Sources.axiomB`,
   `holds_axiom`), where the counterexamples of the query are ones;
-- the clauses that the lemmas of the paths decide (`reachedI`, `holds_reachedI`): `Unreachable`,
+- the clauses that the lemmas of the paths decide (`reachedI`): `Unreachable`,
   the instances of defining equations whose guards guard their calls, the assumptions of calls;
 - the `Enables` facts `(=> b c)` of a target after its step, under whose blocker evaluation goes
-  through each call of the instances that the target starts (`enablesI`, `holds_enablesI`): every
-  target means its starts, so these hold by the lemma of the kind `Enables`
-  (`enables_fact_sem`);
+  through each call of the instances that the target starts (`enablesI`, `holds_enablesI`), where
+  the target means its starts, by the lemma of the kind `Enables` (`enables_fact_sem`);
 - the facts that follow from the clauses of the steps and the facts that the lemmas above cover
-  (`clausesI`, `holds_clausesI`), such as a `Dispatched` fact `(=> (not rest) (not b))` whose
+  (`clausesI`), such as a `Dispatched` fact `(=> (not rest) (not b))` whose
   `rest` the definitions of the steps and their roots make true.
 
-`no_agreeing_model_of_rulesI` concludes that an accepted certificate has no model where the calls
-and the variables agree with a solution, given that the other facts hold in the intended models.
+`Inox/Rules/Typed.lean` generalizes them to the refinements of the program, and concludes that an
+accepted certificate has no model where the calls and the variables agree with a solution
+(`no_agreeing_model_of_rulesITK_nf`).
 -/
 
 namespace Inox.Rules
@@ -48,48 +48,23 @@ every target means its starts). -/
 def enablesI (r : TermSteps) (t : Term) : Bool :=
   cyclicFactP r (pathsOf r) (startCands r) (semTargets r) t
 
-/-- The facts that the lemmas of the sources, the paths and `Enables` cover in the intended model,
-whatever the facts before them. -/
-def baseCovI (r : TermSteps) (t : Term) : Bool :=
-  (Sources.sourceFacts r).contains t || (reachedI r t || enablesI r t || queryI r t)
-
-/-- The guarded definitions `(=> g (= c rhs))` of Booleans as the clauses that their steps make
-true beyond their clauses (`Step.Only`): `c` is true where `g` is false, and so `c` itself where
-`rhs` is `true` (`guardedTrue` without the targets of `Enables` steps, which mean their starts in
-the intended model). -/
-def guardedTrueD (r : TermSteps) : List SmtTerm :=
+/-- What the intended model has that the clauses of the steps don't say (`SemOnly`), as clauses. A
+guarded definition `(=> g (= c rhs))` of a Boolean makes `c` true where `g` is false, and so `c`
+itself where `rhs` is `true`; and a target `c` that means its blockers holds only where one of them
+does, `(=> c (or b ...))`. -/
+def onlyClauses (r : TermSteps) : List SmtTerm :=
+  let sem := semTargets r
   r.fresh.filterMap fun st => match st with
+    | .enables c bs =>
+      if !isCyc sem c ∧ __smtx_typeof (__eo_to_smt c) = .Bool ∧
+          ∀ b ∈ bs, __smtx_typeof (__eo_to_smt b) = .Bool then
+        some (.imp (__eo_to_smt c) (orAll (bs.map __eo_to_smt)))
+      else none
     | .defineGuarded c g rhs =>
       if __smtx_typeof (__eo_to_smt c) = .Bool ∧ __smtx_typeof (__eo_to_smt g) = .Bool then
         some (if rhs = .Boolean true then __eo_to_smt c else .or (__eo_to_smt g) (__eo_to_smt c))
       else none
     | _ => none
-
-/-- The clauses that hold in the intended models of the clauses of the steps: these clauses, the
-facts that `baseCovI` covers, the guarded definitions as `guardedTrueD` reads them, that terms of
-datatypes are of their constructors (`exhaustClauses`), the clauses with the definitions of values
-and of the local symbols of instances in place (`valueClauses`, `substClauses`), and the clauses
-of the witnesses of the query (`witClausesV`). -/
-def clausesOfI (r : TermSteps) (X : List SmtTerm := []) : List SmtTerm :=
-  (extend r.base r.fresh ++ r.facts.filter (baseCovI r)).map __eo_to_smt ++ guardedTrueD r ++
-    exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
-    substClauses r (baseCovI r) ++
-    witClausesV r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) true ++
-    X
-
-/-- The facts that follow from `clausesOfI`, with the literals that the base clauses and the roots
-make known (`entailedBy`), also once the definitions of guards or of values are in place
-(`guardedSubst`, `plainSubst`). -/
-def clausesI (r : TermSteps) (X : List SmtTerm) (t : Term) : Bool :=
-  Inox.entailedBy [] (clausesOfI r X) r.baseLits (__eo_to_smt t) ||
-    (guardedSubst r.fresh (clausesOfI r X) r.baseLits t ||
-      plainSubst r.fresh (clausesOfI r X) r.baseLits t)
-
-/-- The facts that the lemmas of the kinds cover in the intended model, with the clauses `X` that
-hold in the models that the theorem is about. -/
-def coveredIX (r : TermSteps) (X : List SmtTerm) (t : Term) : Bool :=
-  ((Sources.sourceFacts r).contains t || Sources.axiomB r (Sources.axiomSubst r t) t) ||
-    (reachedI r t || (enablesI r t || (queryI r t || clausesI r X t)))
 
 /-- The clauses of the closures of the lambdas of the query (`lamsOf`) that hold where their codes
 are the closures of their bodies (`LamCodes`): the values and the failures of the applications
@@ -102,28 +77,47 @@ def lamClausesI (r : TermSteps) : List SmtTerm :=
     ordClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       (lamsOf r)
 
-/-- The facts that the lemmas of the kinds cover in the intended models where the codes of the
-lambdas of the query are the closures of their bodies. -/
-def coveredIL (r : TermSteps) (t : Term) : Bool := coveredIX r (lamClausesI r) t
-
 section Theorem
 variable [FunTyping] [FunCodes]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
-/-- The clauses of `guardedTrueD` hold in the models of the clauses of the steps where each guarded
-definition is as its step says (`Step.Only`). -/
-theorem guardedTrueD_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel} {assums : List Term}
+/-- The clauses of `onlyClauses` hold in the intended models of the clauses of the steps. -/
+theorem onlyClauses_sound (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
+    {M : SmtModel} {assums : List Term} (hnd : (targetsOf r.fresh).Nodup)
     (hsub : extend r.base r.fresh ⊆ assums) (hsat : Satisfies M assums)
-    (hO : ∀ st ∈ r.fresh, isEnablesStep st = false → st.Only M) :
-    ∀ c ∈ guardedTrueD r, __smtx_model_eval M c = SmtValue.Boolean true := by
+    (hI : Intended G O P D S Γ env r M) :
+    ∀ c ∈ onlyClauses r, __smtx_model_eval M c = SmtValue.Boolean true := by
   intro c hc
   obtain ⟨st, hst, hc⟩ := List.mem_filterMap.mp hc
+  have ho := hI.2 st hst
   cases st <;> simp only [reduceCtorEq] at hc
+  case enables a bs =>
+    split at hc
+    · next hT =>
+      cases hc
+      obtain ⟨hcy, hTa, hTb⟩ := hT
+      have hcy : isCyc (semTargets r) a = false := by simpa using hcy
+      obtain ⟨ba, hba⟩ := eval_bool hty hsat.1 hTa
+      have hTb' : ∀ b ∈ bs.map __eo_to_smt, ∃ v, __smtx_model_eval M b = .Boolean v := by
+        intro b hb
+        obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hb
+        exact eval_bool hty hsat.1 (hTb b hb)
+      obtain ⟨v, hv, hv'⟩ := eval_orAll _ hTb'
+      cases ba
+      · simp only [__smtx_model_eval, hba, hv]
+        cases v <;> rfl
+      · have hm := ho.mp hba
+        simp only [StartMeans, mixMeans, hcy, Bool.false_eq_true, ↓reduceIte] at hm
+        obtain ⟨b, hb, hbM⟩ := hm
+        rw [blockersOf_eq hnd hst] at hb
+        simp only [__smtx_model_eval, hba, hv, hv' ⟨_, List.mem_map_of_mem hb, hbM⟩]
+        rfl
+    · cases hc
   rename_i a g rhs
   split at hc
   · next hT =>
     cases hc
-    have ho := hO _ hst rfl hT.1
+    have ho := ho hT.1
     obtain ⟨bg, hbg⟩ := eval_bool hty hsat.1 hT.2
     obtain ⟨ba, hba⟩ := eval_bool hty hsat.1 hT.1
     split
@@ -175,24 +169,6 @@ theorem holds_enablesI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty 
         hM.2
   · cases ht
 
-/-- The equality rules (`equalityI`) of the functions `eqIds`, whose laws hold (`EqLaws`). -/
-def ruleEq {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinement}
-    {eqIds : List Id} (heq : EqLaws G O P D S eqIds) : FactRule G O P D S Γ env r Rf :=
-  .ofHolds (equalityI r eqIds) fun C _ ht _ hsub => by
-    obtain ⟨PW, hTW⟩ := C.hTW
-    exact holds_equalityI C.hO hTW C.hty C.hS C.hP C.hEnv C.nodup C.hbase C.hE C.halls heq ht hsub
-
 end Theorem
-
-section TheoremClasses
-
-set_option linter.unusedSectionVars false
-set_option linter.concreteInstances false
-set_option linter.style.haveILetI false
-
-variable [FunTyping]
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
-
-end TheoremClasses
 
 end Inox.Rules

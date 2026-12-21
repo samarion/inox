@@ -44,13 +44,6 @@ def MonotoneFn {k : Nat} (F : (Fin k → Bool) → (Fin k → Bool)) : Prop :=
 def lfp {k : Nat} (F : (Fin k → Bool) → (Fin k → Bool)) : Fin k → Bool :=
   Nat.iterate F k (botState k)
 
-theorem stateLe_refl {k : Nat} (u : Fin k → Bool) : stateLe u u :=
-  fun _ h => h
-
-theorem stateLe_trans {k : Nat} {u v w : Fin k → Bool}
-    (huv : stateLe u v) (hvw : stateLe v w) : stateLe u w :=
-  fun i hi => hvw i (huv i hi)
-
 theorem stateLe_antisymm {k : Nat} {u v : Fin k → Bool}
     (huv : stateLe u v) (hvu : stateLe v u) : u = v := by
   funext i
@@ -75,18 +68,6 @@ private theorem iter_step_le {k : Nat} {F : (Fin k → Bool) → (Fin k → Bool
   | n + 1 => by
     rw [iterate_succ_outer F n, iterate_succ_outer F (n + 1)]
     exact hmono _ _ (iter_step_le hmono n)
-
-theorem iter_mono {k : Nat} {F : (Fin k → Bool) → (Fin k → Bool)}
-    (hmono : MonotoneFn F) {m n : Nat} (hmn : m ≤ n) :
-    stateLe (Nat.iterate F m (botState k)) (Nat.iterate F n (botState k)) := by
-  induction n with
-  | zero =>
-    cases Nat.le_zero.mp hmn
-    exact stateLe_refl _
-  | succ n ih =>
-    rcases Nat.eq_or_lt_of_le hmn with rfl | hlt
-    · exact stateLe_refl _
-    · exact stateLe_trans (ih (Nat.lt_succ_iff.mp hlt)) (iter_step_le hmono n)
 
 /-- Number of indices below `m` where `v` is `true`. -/
 def countTrueFrom : {k : Nat} → Nat → (Fin k → Bool) → Nat
@@ -184,48 +165,6 @@ theorem lfp_is_fixpoint {k : Nat} {F : (Fin k → Bool) → (Fin k → Bool)}
     exact fun heq => hne heq.symm
   have hlt := iter_strict_weight hmono k hne'
   exact absurd hlt (Nat.not_lt_of_ge (countTrueFrom_le k _))
-
-/-- `lfp F` is below every pre-fixed point `w` (`F w ≤ w`). -/
-theorem lfp_least {k : Nat} {F : (Fin k → Bool) → (Fin k → Bool)}
-    (hmono : MonotoneFn F) {w : Fin k → Bool} (hpre : stateLe (F w) w) :
-    stateLe (lfp F) w := by
-  suffices h : ∀ n : Nat, stateLe (Nat.iterate F n (botState k)) w from h k
-  intro n
-  induction n with
-  | zero => exact botState_le w
-  | succ n ih =>
-    rw [iterate_succ_outer]
-    exact stateLe_trans (hmono _ _ ih) hpre
-
-/-- Corollary: `lfp F` is below every fixed point of `F`. -/
-theorem lfp_least_fixpoint {k : Nat} {F : (Fin k → Bool) → (Fin k → Bool)}
-    (hmono : MonotoneFn F) {w : Fin k → Bool} (hfix : F w = w) :
-    stateLe (lfp F) w :=
-  lfp_least hmono (fun _ hi => hfix ▸ hi)
-
-/-- Pointwise monotonicity of `lfp`: if `F ≤ G` and `G` is monotone, then `lfp F ≤ lfp G`. -/
-theorem lfp_mono {k : Nat} {F G : (Fin k → Bool) → (Fin k → Bool)}
-    (hle : ∀ u, stateLe (F u) (G u)) (hG : MonotoneFn G) :
-    stateLe (lfp F) (lfp G) := by
-  suffices h : ∀ n : Nat, stateLe (Nat.iterate F n (botState k)) (Nat.iterate G n (botState k)) from h k
-  intro n
-  induction n with
-  | zero => exact stateLe_refl _
-  | succ n ih =>
-    rw [iterate_succ_outer F n, iterate_succ_outer G n]
-    exact stateLe_trans (hle _) (hG _ _ ih)
-
-/-- Symmetric variant: if `F ≤ G` and `F` is monotone, then `lfp F ≤ lfp G`. -/
-theorem lfp_mono_left {k : Nat} {F G : (Fin k → Bool) → (Fin k → Bool)}
-    (hle : ∀ u, stateLe (F u) (G u)) (hF : MonotoneFn F) :
-    stateLe (lfp F) (lfp G) := by
-  suffices h : ∀ n : Nat, stateLe (Nat.iterate F n (botState k)) (Nat.iterate G n (botState k)) from h k
-  intro n
-  induction n with
-  | zero => exact stateLe_refl _
-  | succ n ih =>
-    rw [iterate_succ_outer F n, iterate_succ_outer G n]
-    exact stateLe_trans (hF _ _ ih) (hle _)
 
 end FiniteLfp
 

@@ -861,7 +861,7 @@ def main (args : List String) : IO UInt32 := do
           let qi := Std.HashSet.ofList qiL
           let cov := fun t => src.contains t || ri.contains t || enI t || qi.contains t
           let C := (Inox.Extend.extend r.base r.fresh ++ r.facts.filter cov).map __eo_to_smt ++
-            Inox.Rules.guardedTrueD r ++
+            Inox.Rules.onlyClauses r ++
             exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
             substClauses r cov ++
             witClausesV r (dataOf r) (sigsR r)
@@ -902,7 +902,7 @@ def main (args : List String) : IO UInt32 := do
               pI.assumedQuery D S Γ qs true (__eo_to_smt t))
           let covIT := fun t => src.contains t || riIT.contains t || enI t || qiIT.contains t
           let CIT := (Inox.Extend.extend r.base r.fresh ++ r.facts.filter covIT).map __eo_to_smt ++
-            Inox.Rules.guardedTrueD r ++
+            Inox.Rules.onlyClauses r ++
             exhaustClauses D ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
             substClauses r covIT ++ witClausesV r D S Γ true ++ fieldClauses r [] true
           let ceIT := Inox.entailCache [] CIT r.baseLits

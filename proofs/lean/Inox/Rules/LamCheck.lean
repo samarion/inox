@@ -2618,7 +2618,7 @@ private theorem holds_lamUnfoldSiteB (hO : O.Sound) {PW : Program} (hTW : O.Typi
             obtain ⟨hst', sc, hsc, hsc1, hsc2⟩ := hmatch
             have hstM := eval_of_termTrueIn hK hprem hst'
             exact lam_unfold_intended hO hty hS hP hctx.wf hI hq' hguardM hEe hVe hinj hps
-              hparams hnb hst hstM hsc hsc1 hsc2
+              hparams hnb hstM hsc hsc1 hsc2
           | _ => simp at hmatch
         · have hcalled := called_of_callReached hO hTW hty hS hP hEnv hctx hJ hprem hcreach
           exact lam_unfold hO hty hS hP hctx.wf hI.1.1.1 hLam hEe hVe hinj hps hparams hnb hcalled

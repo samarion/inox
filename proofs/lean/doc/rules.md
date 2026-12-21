@@ -155,7 +155,7 @@ the theorems differ only in the facts they cover and in the models they are abou
   variables agree with a solution, and that `R` is about, satisfies the base clauses, given that
   the facts that `R` doesn't cover hold.
 
-The kinds of the base theorems are rules: `ruleI` (`coveredIX`) and `ruleIT` (`coveredITX`), and so
+The kinds of the base theorem are a rule, `ruleIT` (`coveredITX`), and so
 are the families added to them: `ruleEq` (the equality rules, `equalityI`) and `ruleFacts`
 (`factRulesWithB`). A new family is one more `FactRule` from its soundness lemma (`holds_…`), not
 one more theorem with the shared hypotheses.
@@ -237,8 +237,8 @@ one more theorem with the shared hypotheses.
   the intended model to arbitrary field refinements `Rf`, result refinements `Rr`, application
   refinements `Ra`, typed queries (`typed`, `AdtOk`), `bodyInst`/`bodyInst2` (when `Rf = []`),
   `substituted`/`substitutedE`/`foldedE` wrappers, `fieldClauses`, `refClausesI`, `typedFn`, and
-  nested sets of refined integers (`SetOkN`, `coveredITN`), proving `no_agreeing_model_of_rulesITK_nf`
-  (through the rule `ruleIT`), `no_agreeing_model_of_rulesIT`, and `no_agreeing_model_of_rulesITN`.
+  proving `no_agreeing_model_of_rulesITK_nf` (through the rule `ruleIT`) and
+  `no_agreeing_model_of_rulesIT`.
 
 ### Next: Unfold of lambda applications
 
@@ -313,20 +313,23 @@ that of its closure (`LamAt`) and the dispatchers and failure functions are as `
 give: the extensional coding identifies closures with the same eventual values, and the classes
 coding gives equivalent, not equal, results.
 
-#### Longer `Enables` cycles and equality-aware `Enables` (`Inox/Rules/CycleBlock.lean`)
+#### Steps that depend on each other (`Inox/Rules/Blocks.lean`, `Inox/Rules/Arrange.lean`)
 
-- **Finite monotone least fixed points (`lfp`):** formalizes Knaster–Tarski least fixed points on
-  `Fin k → Bool` via `Nat.iterate F k (botState k)` (`lfp_is_fixpoint`, `lfp_least`, `lfp_mono`),
-  with zero Mathlib imports.
-- **Simultaneous `CycleBlock` extension:** computable syntactic positivity/antimonotonicity
-  recognizers (`posInConsts`, `negInConsts`, rejecting occurrences under `not`, `imp` antecedents,
-  `ite` conditions, equalities, etc.) validate mutually dependent Boolean `define`,
-  `defineGuarded`, and `enables` steps (`cycleBlockFreshB`). `extend_sat_cycleBlock` simultaneously
-  assigns `lfp F`, `extend_sat_semBlock` (and `extend_sat_startMeansBlock`) assigns semantic
-  `StartMeans` truth values to mutually dependent `Enables` targets alongside cyclic definitions,
-  and `no_good_model_of_accept_block` composes with `no_model_of_accept` (`LogosSound`).
-- **Equality-aware `Enables`:** computable `enablesEqB` closes call arguments under multi-step
-  equality chains and bounded `Apply` congruence in `p.under b` (`eqClose`, `termEqAltsK`,
+- **One meaning per target.** A target of an `Enables` step means that the calls that it starts give
+  values, or that one of its blockers holds (`StartMeans`). `semTargets` picks which: the first
+  where its blockers reach its calls, and the second elsewhere, such as for the target of an
+  instance of a quantifier, which starts no call.
+- **Blocks.** Steps that depend on each other are introduced together: `blocksOf` groups the steps
+  whose symbols earlier steps mention, and `extend_sat_block` gives the targets with a semantic
+  meaning theirs, and every other symbol of the block, a Boolean, its value in the least fixed point
+  of the definitions and of the disjunctions of blockers. `blockMonoB` checks that these are
+  monotone in the symbols of the block. A step alone is a block of its own, as before.
+- **The steps as arranged.** `arranged` gives a target that means its blockers all of them, those of
+  the clauses `(=> b c)` that a later `Enables` rule adds included, and puts the steps that then
+  depend on each other next to each other. `Inox/Rules/Model.lean` holds of any steps that have the
+  assumptions of the proof as clauses (`closedCheck`), so that nothing relies on the arrangement.
+- **Equality-aware `Enables` (`Inox/Rules/CycleBlock.lean`):** `enablesEqB` closes call arguments
+  under chains of equalities and bounded `Apply` congruence in `p.under b` (`eqClose`, `termEqAltsK`,
   `callEqAlts`), proved sound in `Intended G O P D S Γ env r` (`holds_enablesEqB`).
 
 #### Function-body lambda sites (`Inox/Rules/BodyLam.lean`)
