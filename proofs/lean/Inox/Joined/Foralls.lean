@@ -4686,15 +4686,86 @@ def setTypingAsm (R : InputRead) (L : Link) (Γs : List (Id × Ty)) : Expr → B
     | _, _ => false
   | _ => false
 
+/-- `T` where it mentions no variable (`closedIn`). -/
+def pathClosedTy (T : Ty) : Option Ty := if closedIn 100 [] T then some T else none
+
+/-- The type of the field `sel` of the values of the sort `s` at the type arguments `tps`: that
+of each of its constructors, at these type arguments (`fieldTyAt`), where they all have the field
+at one type. -/
+def pathSelTy (R : InputRead) (s : Id) (tps : List Ty) (sel : Id) : Option Ty :=
+  let tyOf : Constructor → Option Ty := fun
+    | .Constructor _ _ fs => (fieldTy fs sel).bind (fieldTyAt (plainOk R) (sortSub R.sorts s tps))
+  match R.ctors.findSome? (fun | k@(.Constructor _ s' _) => if s' == s then tyOf k else none) with
+  | some T =>
+    if R.ctors.all fun | k@(.Constructor _ s' _) =>
+      s' != s || (tyOf k).any (Inox.Lowered.tyEq 1000 · T) then some T else none
+  | none => none
+
+/-- The type of a path of the input, an expression `p` that selects components of a variable of
+the input, of tuples and of values of datatypes, refined or not, within `n` steps: that of the
+variable (`InputRead.tyOf`) or of the component, where it mentions no variable. -/
+def pathTy (R : InputRead) : Nat → Expr → Option Ty
+  | 0, _ => none
+  | n + 1, p => match p with
+    | .Variable x => (R.vars.lookup x).bind fun T0 => pathClosedTy (R.tyOf x T0)
+    | .TupleSelect a i => match (pathTy R n a).map stripRefs with
+      | some (.TupleType ts) => if 1 ≤ i then (ts[(i - 1).toNat]?).bind pathClosedTy else none
+      | _ => none
+    | .ADTSelector a sel => match (pathTy R n a).map stripRefs with
+      | some (.ADTType s tps) => (pathSelTy R s tps sel).bind pathClosedTy
+      | _ => none
+    | _ => none
+
+/-- The selections of the components of the path `p` of the input. -/
+def pathSels (R : InputRead) (p : Expr) : List Expr :=
+  match (pathTy R 1000 p).map stripRefs with
+  | some (.TupleType ts) => (List.range ts.length).map fun i => .TupleSelect p (i + 1)
+  | some (.ADTType s _) => R.ctors.flatMap fun
+    | .Constructor _ s' fs => if s' == s then fs.map fun | .Param f _ => .ADTSelector p f else []
+  | _ => []
+
+/-- The path `p` of the input is lowered to the expression `e` of the query, of a kind that `ok`
+accepts. -/
+def pathLowers (R : InputRead) (L : Link) (ok : LK → Bool) (p e : Expr) : Bool :=
+  match Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R) p with
+  | some (e', k) => Inox.Lowered.exprEq 1000 e' e && ok k
+  | none => false
+
+/-- The paths of the input that are lowered to the expression `e` of the query: the variables, and,
+where `e` is a selection, those of the components of the paths that what it selects from is the
+lowering of, within `n` selections. -/
+def pathsTo (R : InputRead) (L : Link) : Nat → Expr → List Expr
+  | 0, _ => []
+  | n + 1, e => ((R.vars.map fun (x, _) => Expr.Variable x) ++ (match e with
+    | .ADTSelector a _ | .TupleSelect a _ => (pathsTo R L n a).flatMap (pathSels R)
+    | _ => [])).filter fun p => pathLowers R L (fun _ => true) p e
+
+/-- The kind `k` of a typing symbol relates the values that the kind `k'` relates: they are the
+same (`vkSame`), or `k'` is that of the codes of function values, and `k` that of any of them. -/
+def symKind (k k' : LK) : Bool :=
+  vkSame k k' || (k matches .prim) && (k' matches .code _)
+
+/-- The typing symbol `g` of the link holds of the expression `e` of the query: `e` is the
+lowering of a path of the input (`pathTy`) of the type of `g`, which mentions no variable, at a
+kind that the kind of `g` relates values of (`symKind`). -/
+def pathTypedAsm (R : InputRead) (L : Link) (g : Id) (e : Expr) : Bool :=
+  match L.tys.find? (·.1 == g) with
+  | some (_, k, T) => (pathsTo R L 1000 e).any fun p =>
+    (pathTy R 1000 p).any (Inox.Lowered.tyEq 1000 · T) && pathLowers R L (symKind k) p e
+  | none => false
+
 /-- An assumption of the query that holds where its variables are the lowerings of those of a
 solution of the input: the call of a typing symbol on a variable that it types
-(`Link.typedVars`, `fnTypedAsm`), or the typing of a variable `x` of the input of a datatype
+(`Link.typedVars`, `fnTypedAsm`) or on the lowering of a path of the input of its type
+(`pathTypedAsm`), or the typing of a variable `x` of the input of a datatype
 unfolded at a constructor `c'` of Logos, `(ite ((_ is c') x') (and cs) true)`, or
 `(ite ((_ is c') x') c true)` with a single conjunct (`conjsOf`), where each conjunct is one of
 the typing of the fields of each constructor of the input that `c'` lowers, at the type
 arguments of the type of `x` (`fieldTypingOk`). -/
 def typedAsm (R : InputRead) (L : Link) (Γs : List (Id × Ty)) : Expr → Bool
-  | .FunctionInvocation g [] [.Variable q] => (L.typedVars R).contains (q, g) || fnTypedAsm R L g q
+  | .FunctionInvocation g [] [.Variable q] => (L.typedVars R).contains (q, g) || fnTypedAsm R L g q ||
+      pathTypedAsm R L g (.Variable q)
+  | .FunctionInvocation g [] [e] => pathTypedAsm R L g e
   | .IfExpr (.IsConstructor y' c') b (.BooleanLiteral true) =>
     let cs := conjsOf b
     R.vars.any fun (x, _) =>

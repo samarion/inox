@@ -14,6 +14,7 @@ import Inox.Joined.Held
 import Inox.Joined.Mk
 import Inox.Joined.LamCodes
 import Inox.Joined.LamTy
+import Inox.Joined.PathTy
 import Inox.Joined.LamTyBody
 import Inox.Joined.LamSame
 import Inox.Joined.LamSafe
@@ -5936,20 +5937,6 @@ theorem rtyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {
     · cases he
   · cases ht
 
-/-- Kinds that `vkSame` accepts relate values alike. -/
-theorem vk_of_vkSame {K : Id → Option Id} {C : Codes} {a b : LK} (h : vkSame a b = true)
-    {v v' : Value} (hv : VK K C b v v') : VK K C a v v' := by
-  unfold vkSame at h
-  rcases Bool.or_eq_true_iff.mp h with h | h
-  · rw [Inox.Lowered.lkEqB_eq h]; exact hv
-  · simp only [Bool.and_eq_true] at h
-    obtain ⟨ha, hb⟩ := h
-    have hr : VK K C b v v' = VR K C v v' := by
-      cases b <;> first | rfl | simp at hb
-    have hr' : VK K C a v v' = VR K C v v' := by
-      cases a <;> first | rfl | simp at ha
-    rw [hr']; rw [hr] at hv; exact hv
-
 /-- What `Link.typedVars` says of the variables of the query that it types: a variable of no
 function type, or one of a closed type of function values (`fnTypedAsm`). -/
 theorem typedVars_spec {R : InputRead} {L : Link} {q g : Id} (h : (q, g) ∈ L.typedVars R) :
@@ -6091,51 +6078,6 @@ theorem fieldTypingOk_spec {R : InputRead} {L : Link} {x : Id} {σ : List (Id ×
       · cases hp
   · cases hp
 
-theorem bind_types_zip_nil : ∀ {tparams : List Id} {tps : List Ty} (tenv : List TypeBinding),
-    tparams.zip tps = [] → bind_types tparams tps tenv = []
-  | [], _, _, _ => by simp [bind_types]
-  | _ :: _, [], _, _ => by simp [bind_types]
-  | _ :: _, _ :: _, _, h => by simp at h
-
-/-- The sorts of `plainOk` are plain (`Inox.Local.PlainSorts`). -/
-theorem plainOk_plain (R : InputRead) : Inox.Local.PlainSorts R.program (plainOk R) := by
-  unfold plainOk
-  simp only
-  split
-  · next h => exact Inox.Local.plainSorts_of_check (P := R.sorted) h
-  · generalize R.program = P
-    cases P
-    exact ⟨fun _ _ _ _ _ h => by simp at h, fun _ _ _ _ h => by simp at h⟩
-
-/-- A field of the declared type `U`, typed where the type parameters of its datatype are bound
-to the type arguments `tps`, is of its type at these type arguments (`fieldTyAt`). -/
-theorem fieldTyAt_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    {ok : Id → Bool} (hP : Inox.Local.PlainSorts P ok)
-    {tparams : List Id} {tps : List Ty} {E : Env} {u : Value} {U T : Ty}
-    (hE : env_types E = bind_types tparams tps [])
-    (hT : fieldTyAt ok (tparams.zip tps) U = some T) (hu : O.has_type P E u U = true) :
-    ∃ E', env_types E' = [] ∧ O.has_type P E' u T = true := by
-  cases U with
-  | TypeParameter a =>
-    simp only [fieldTyAt] at hT
-    (rw [(hTW.so hO).has_type] at hu <;> try twf)
-    simp only [hE, lookup_type_bind [] tparams tps hT] at hu
-    exact ⟨_, rfl, hu⟩
-  | _ =>
-    simp only [fieldTyAt] at hT
-    split at hT
-    · next hz =>
-      cases hT
-      exact ⟨E, by rw [hE, bind_types_zip_nil _ (List.isEmpty_iff.mp hz)], hu⟩
-    · split at hT
-      · next hF =>
-        cases hT
-        obtain ⟨te, w⟩ := E
-        simp only [env_types] at hE
-        subst hE
-        exact ⟨_, rfl, Inox.Local.has_type_argsC hO hTW hP hF hu⟩
-      · cases hT
-
 /-- The invariant of a datatype holds of a value of the datatype: its call at an expression of
 that value is `true`. -/
 theorem inv_call_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
@@ -6191,6 +6133,7 @@ theorem typedAsm_spec {R : InputRead} {L : Link} {Γs : List (Id × Ty)} {a : Ex
     (h : typedAsm R L Γs a = true) :
     (∃ g q, a = .FunctionInvocation g [] [.Variable q] ∧
       ((q, g) ∈ L.typedVars R ∨ fnTypedAsm R L g q = true)) ∨
+    (∃ g e, a = .FunctionInvocation g [] [e] ∧ pathTypedAsm R L g e = true) ∨
     (∃ y' c' b x T s tps k, a = .IfExpr (.IsConstructor y' c') b (.BooleanLiteral true) ∧
       R.vars.lookup x = some T ∧ R.tyOf x T = .ADTType s tps ∧ L.ctx R x = some (y', k) ∧
       vkSame .any k = true ∧
@@ -6201,7 +6144,8 @@ theorem typedAsm_spec {R : InputRead} {L : Link} {Γs : List (Id × Ty)} {a : Ex
   split at h
   · next g q =>
     simp only [Bool.or_eq_true, List.contains_iff_mem] at h
-    exact .inl ⟨g, q, rfl, h⟩
+    exact h.elim (fun h => .inl ⟨g, q, rfl, h⟩) fun h => .inr (.inl ⟨g, _, rfl, h⟩)
+  · next g e _ => exact .inr (.inl ⟨g, e, rfl, h⟩)
   · next y' c' cs =>
     obtain ⟨⟨x, T0⟩, -, hx⟩ := List.any_eq_true.mp h
     simp only at hx
@@ -6217,7 +6161,7 @@ theorem typedAsm_spec {R : InputRead} {L : Link} {Γs : List (Id × Ty)} {a : Ex
           obtain ⟨he, hk⟩ := hctx
           have he' := Inox.Lowered.exprEq_eq _ _ _ he
           subst he'
-          refine .inr (.inl ⟨_, c', cs, x, T, s, tps, k, rfl, hTl, hs, hek, hk, ?_⟩)
+          refine .inr (.inr (.inl ⟨_, c', cs, x, T, s, tps, k, rfl, hTl, hs, hek, hk, ?_⟩))
           intro cI s' fs hm hc c hcm
           have := List.all_eq_true.mp hall _ hm
           simp only [hc, bne_self_eq_false, Bool.false_or, List.all_eq_true] at this
@@ -6225,7 +6169,7 @@ theorem typedAsm_spec {R : InputRead} {L : Link} {Γs : List (Id × Ty)} {a : Ex
         · simp at hctx
       · simp at hx
     · simp at hx
-  · exact .inr (.inr h)
+  · exact .inr (.inr (.inr h))
 
 /-- What `setTypingAsm` says. -/
 theorem setTypingAsm_spec {R : InputRead} {L : Link} {Γs : List (Id × Ty)} {a : Expr}
@@ -14235,7 +14179,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           (by simpa using hvsC) x (R.tyOf x T)
           (by rw [lookup_map_snd, hxT]; rfl)
         exact ⟨w, hw1, hw2.imp (fun h => ⟨h.2.1, h.2.2⟩) id⟩
-      rcases typedAsm_spec ha with ⟨g, q, rfl, hqg⟩ |
+      rcases typedAsm_spec ha with ⟨g, q, rfl, hqg⟩ | ⟨g, e, rfl, hpa⟩ |
         ⟨y', c', b, x, T, s, tps, k, rfl, hxT, hs, hctx, hk, hcs⟩ | hset
       · -- the typing symbol of a variable, called at its lowering
         obtain ⟨x, T, k, k', g0, hxT, hctx, hf, hfn, hvk'⟩ : ∃ x T k k' g0,
@@ -14265,6 +14209,21 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             exact h
         refine ⟨1, fun m hm => typingSym_call hTG hf (by omega) (hfe m (by omega))
           ⟨hty0, hvk' _ _ (Inox.Lowered.vk_all hvk)⟩⟩
+      · -- the typing symbol of the type of a path of the input, called at its lowering
+        obtain ⟨g0, k, T, p, k', hf, hpT, hl, hkk⟩ := pathTypedAsm_spec hpa
+        obtain ⟨-, u, hu, hut⟩ := pathTy_eval hO hTW (fun x T0 hxT hcl => by
+          obtain ⟨v0, hv0, hty⟩ := hTy x T0 hxT
+          refine ⟨v0, hv0, ?_⟩
+          rcases hty with ⟨h, -⟩ | ⟨h, -⟩
+          · exact h
+          · unfold tyEnv at h
+            rw [ite_eq_left hcl] at h
+            exact h) 1000 p T hpT
+        obtain ⟨-, u', hvku, B', -, hev⟩ := lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT hGF hLam
+          hLamC hInl hRef hMerge hBase hNT (fun _ _ => rfl) rfl 0
+          (Inox.Lowered.lower_lowers 1000 hl) _ _ _ hEnv (.inl rfl) 0 (le_refl _) _ (hu _ _ 0)
+        exact ⟨max (max 0 B') 1, fun m hm => typingSym_call hTG hf (by omega)
+          (hev m (by omega)) ⟨hut, vk_of_symKind hkk (Inox.Lowered.vk_all hvku)⟩⟩
       · -- the unfolded typing of a variable of a datatype
         obtain ⟨v0, hv0, hty⟩ := hTy x T hxT
         rw [hs] at hty
@@ -15820,10 +15779,37 @@ theorem withRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSte
 theorem ctx_interps (R : InputRead) (is : List Interpretation) (L : Link) :
     L.ctx { R with interps := is } = L.ctx R := rfl
 
+theorem pathTy_interps (R : InputRead) (is : List Interpretation) :
+    ∀ n p, pathTy { R with interps := is } n p = pathTy R n p
+  | 0, _ => rfl
+  | n + 1, p => by
+    unfold pathTy
+    simp only [pathTy_interps R is n]
+    rfl
+
+theorem pathLowers_interps (R : InputRead) (is : List Interpretation) (L : Link)
+    (ok : LK → Bool) (p e : Expr) :
+    pathLowers { R with interps := is } L ok p e = pathLowers R L ok p e := rfl
+
+theorem pathsTo_interps (R : InputRead) (is : List Interpretation) (L : Link) :
+    ∀ n e, pathsTo { R with interps := is } L n e = pathsTo R L n e
+  | 0, _ => rfl
+  | n + 1, e => by
+    have h : pathSels { R with interps := is } = pathSels R := by
+      funext p; simp only [pathSels, pathTy_interps]
+    unfold pathsTo
+    simp only [pathsTo_interps R is L n, h, pathLowers_interps]
+
+theorem pathTypedAsm_interps (R : InputRead) (is : List Interpretation) (L : Link) :
+    pathTypedAsm { R with interps := is } L = pathTypedAsm R L := by
+  funext g e
+  simp only [pathTypedAsm, pathsTo_interps, pathTy_interps, pathLowers_interps]
+
 theorem typedAsm_interps (R : InputRead) (is : List Interpretation) (L : Link) (Γs : List (Id × Ty)) :
     typedAsm { R with interps := is } L Γs = typedAsm R L Γs := by
   funext a
   unfold typedAsm fnTypedAsm fieldTypingOk refTypingOk plainOk InputRead.sorted setTypingAsm refTypingAt
+  simp only [pathTypedAsm_interps]
   rfl
 
 theorem typedAsmsOk_interps (R : InputRead) (is : List Interpretation) (L : Link)
