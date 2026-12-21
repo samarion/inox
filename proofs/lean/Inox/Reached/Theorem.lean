@@ -635,6 +635,7 @@ theorem no_solutionQ_of_reachedTrAtL_nfX {G : Graph} {O : Oracle} (sound : Logos
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
         ∀ M, Agrees G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
+        Satisfies M (extend r.base r.fresh) →
         ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true) →
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
         FactsHoldExcept (Inox.Rules.RulesGood G O (programWithR (dataOf r) Rf r.equations extra fe)
@@ -886,7 +887,7 @@ theorem no_solutionQ_of_reachedTrAtL_nf {G : Graph} {O : Oracle} (sound : LogosS
         (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
   fun vs htv hRa hLs hFs hWs hLcs hWvs htrustF =>
     no_solutionQ_of_reachedTrAtL_nfX (X := []) sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf hG hU
-      hRr hNA hX hLk hgs vs htv hRa hLs hFs hWs hLcs hWvs (fun _ _ _ _ _ hc => by cases hc) htrustF
+      hRr hNA hX hLk hgs vs htv hRa hLs hFs hWs hLcs hWvs (fun _ _ _ _ _ _ hc => by cases hc) htrustF
 
 /-- `no_solution_of_reachedTrAt`, also with the equations `Lc` of the applications of lambdas
 that are the closures of their bodies at the values of the solution (`LamClos`), whose instances

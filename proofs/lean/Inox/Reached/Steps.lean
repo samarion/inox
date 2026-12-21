@@ -3746,7 +3746,8 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hWv : wit = true → WitsV G O P D S Γ env r)
     (hXv : lamEqClauses D Γ Lc wit (r.facts.map __eo_to_smt) ≠ [] → AppExts G O P D S)
     {X : List SmtTerm}
-    (hXc : ∀ M, Agrees G O P D S Γ env M → ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true)
+    (hXc : ∀ M, Agrees G O P D S Γ env M → Satisfies M (extend r.base r.fresh) →
+      ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true)
     (h : reachedCoveredT r R Rr typed Ra Ls Lc wit X t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (fun M => Agrees G O P D S Γ env M ∧ OnlyNC r M ∧ LamCodes D Γ env Lc M) assums t := by
@@ -3793,7 +3794,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
             subst hSr
             exact fieldClauses_sound hO hTW hty hS hpw hsat.1 hEnv hG.1.2.1 hTy hE hG.1.1 hc
           · rcases List.mem_append.mp hc with hc | hc
-            · exact hXc M hG.1 c hc
+            · exact hXc M hG.1 ⟨hsat.1, fun a ha => hsat.2 a (hsub ha)⟩ c hc
             · subst hDr hSr hΓr
               exact reflClauses_sound hO hty hS hP hE hG.1 hsat.1 hLcM hc
         · unfold refClauses at hc

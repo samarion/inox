@@ -486,10 +486,11 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
       (setNestQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L) →
     Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).ctors
       (codesT (linkCd O R.program)) L.tys →
-    Inox.Rules.TypedVars (dataOf r) O R.program (L.sig R).ctors
+    Inox.TypedTerms.QueryTyped (dataOf r) O R.program (L.sig R).ctors
       (codesT (linkCd O R.program))
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) L.tys
-      (L.typedVars R) →
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)
+      (Inox.TypedTerms.qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
+      R.query →
     ∀ M, Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
       ¬ Satisfies M r.base) :
@@ -679,10 +680,11 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
       (setNestQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L) →
     Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).ctors
       (codesT (linkCd O R.program)) L.tys →
-    Inox.Rules.TypedVars (dataOf r) O R.program (L.sig R).ctors
+    Inox.TypedTerms.QueryTyped (dataOf r) O R.program (L.sig R).ctors
       (codesT (linkCd O R.program))
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) L.tys
-      (L.typedVars R) →
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)
+      (Inox.TypedTerms.qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
+      R.query →
     ∀ M, Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
       ¬ Satisfies M r.base) :
@@ -1077,9 +1079,9 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       ∀ c ∈ intendedX R r L, __smtx_model_eval M c = SmtValue.Boolean true := by
     intro M hM hsat c hc
     rcases List.mem_append.mp hc with hc | hc
-    · exact typedVarsX_hold hO hTW (dataOk_of_check (by
+    · exact typedVarsX_hold hO hTW hty (dataOk_of_check (by
         simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hTysG hTV
-        (hM.1.1 1) hM.1.2.1 c hc
+        (hM.1.1 1) hM.1.2.1 hsat c hc
     · exact witClausesV_sound hS_sig hP hty hEnv hM.1 hsat.1 hWv c hc
   have hfacts : FactsHoldExcept (fun M => Inox.Rules.Intended G O (linkProgram R r L) (dataOf r)
       (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M ∧
