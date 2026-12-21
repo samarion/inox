@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Truth
+import Inox.Bridge.Complete
 import Inox.Joined.ChainLower
 import Inox.Joined.ClassLower
 import Inox.Joined.ClassExt
@@ -9754,10 +9755,46 @@ theorem pht_prims {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     refine ⟨?_, pht_prims hO hTW ps xs _ hr⟩
     rcases h with ⟨rfl, i, rfl⟩ | ⟨rfl, b, rfl⟩ <;> (up_typing; rfl)
 
+/-- In a program of total functions, an expression of any type that holds in the semantics holds
+in the truth evaluator of the proofs, with some fuel (`Complete.ftruth_of_detC_holds`). -/
+theorem ftruth_of_holds_total {O : Oracle} (hO : O.Sound) (hR : O.Respects) {PW : Program}
+    (hTW : O.TypingWF PW) {R : InputRead} (htot : R.total = true) {E : Env} {p : Expr}
+    (hh : O.holds R.program E p = true) :
+    ∃ n, ftruth noGraph O R.program n E p = .Ok true := by
+  have hd : O.DetC Inox.QEquiv.SQ (.holds R.program E p) true :=
+    hTW.true_detC _ (by simp [Question.IsExt]) hh
+  have hP : R.program = .Program R.funs R.ctors R.sorts R.interps
+      (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .TotalFunctions := by
+    simp [InputRead.program, htot]
+  rw [hP] at hd ⊢
+  exact Inox.Complete.ftruth_of_detC_holds hO hR hTW hd
+
+/-- In a program of total functions, an expression that holds in the semantics, of value `true`,
+has that value in the evaluator of the proofs, with some fuel (`Complete.ftruth_of_detC_holds`). -/
+theorem feval_of_holds_total {O : Oracle} (hO : O.Sound) (hR : O.Respects) {PW : Program}
+    (hTW : O.TypingWF PW) {R : InputRead} (htot : R.total = true) {E : Env} {p : Expr}
+    {fuel : Int} (hh : O.holds R.program E p = true)
+    (he : eval O R.program true fuel E p = .Ok (.BoolV true)) :
+    ∃ n, feval noGraph O R.program n E p = .Ok (.BoolV true) := by
+  obtain ⟨m, hm⟩ := ftruth_of_holds_total hO hR hTW htot hh
+  have hv : ∃ v, feval noGraph O R.program m E p = .Ok v := by
+    by_cases hpf : Inox.FMono.propForm p = false
+    · rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hpf] at hm
+      rcases hf : fevalA (asmC noGraph O R.program) noGraph O R.program m E p with v | _ | _ <;>
+        rw [hf] at hm <;> try cases hm
+      exact ⟨v, rfl⟩
+    · exact ⟨_, Inox.FMono.feval_propForm (by simpa using hpf)⟩
+  obtain ⟨v, hv⟩ := hv
+  have hs := Inox.Truth.feval_sound_guarded hO hTW hv
+  have := Inox.Bridge.eval_det hO (by rw [hs]; simp) (by rw [he]; simp) |>.symm.trans hs
+  rw [he] at this
+  cases this
+  exact ⟨m, hv⟩
+
 /-- The refinements of the results of the uninterpreted functions of `refsOf` hold of the
 results of their interpretations, with some fuel, where their arguments are of the kinds of the
 parameters of the functions that applications of their codes call. -/
-theorem ref_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {r : TermSteps} {L : Link}
+theorem ref_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead} (hTW : O.TypingWF R.program) {r : TermSteps} {L : Link}
     {Cd : Id → Value → Prop} (hRH : RefsHeld O R.program (heldSet R.funs)) (hit : R.InterpsTyped O) (hυ : unintsCheck R r L = true)
     (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true) :
     ∀ f xs y pred, (L.refsOf R).lookup f = some (xs, y, pred) → ∀ c g ks k,
@@ -9809,13 +9846,20 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
         obtain ⟨hof, hty⟩ := (hft.2.2 vs (argOfs_prims hpr)).answer hTW fuel v happ
         obtain ⟨bs, hbs, ht⟩ := hty (pht_prims hO hTW ps vs _ hpr)
         obtain ⟨hw_hh, hh⟩ := (refHolds_of_has_type hO hTW _ ht).1
+        have hh0 := hh
         rw [(hTW.so hO).holds _ _ _ hw_hh] at hh
         simp only [decide_eq_true_eq, Bool.and_eq_true] at hh
         obtain ⟨fuel0, w0, he, hw0⟩ := hh
         obtain rfl := holds_bool (by
           simp only [InputRead.program] at he
           exact boolExpr_eval hO hbe he) hw0
-        refine ⟨fuel0, bs, hbs, by simpa [env_bind, append_env_nil] using hRH _ _ hhe _ _ he,
+        obtain ⟨fuel1, hp1⟩ := (show ∀ {E : Env}, eval O R.program true fuel0 E pred =
+            .Ok (.BoolV true) → O.holds R.program E pred = true →
+            ∃ n, feval noGraph O R.program n E pred = .Ok (.BoolV true) from fun he hh => by
+          rcases hhe with hhe | htot
+          · exact ⟨_, hRH _ _ hhe _ _ he⟩
+          · exact feval_of_holds_total hO hR hTW htot hh he) he hh0
+        refine ⟨fuel1, bs, hbs, by simpa [env_bind, append_env_nil] using hp1,
           fun f'' ps'' U'' hfd'' => by
             rw [hfd] at hfd''
             cases hfd''
@@ -13244,7 +13288,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       · rw [h0] at hr
         intro c g ks k hu hg fuel vs v hHas hv
         have hr' := hr
-        obtain ⟨fuel0, bs, hbs, hp, hof⟩ := ref_holds hO hTW hRH hit hυ hψ f xs y pred hr c g ks k
+        obtain ⟨fuel0, bs, hbs, hp, hof⟩ := ref_holds hO _hRsp hTW hRH hit hυ hψ f xs y pred hr c g ks k
           hu hg fuel vs v hHas hv
         refine ⟨fuel0, bs, hbs, hp, fun t ht => ?_⟩
         obtain ⟨f', ps, B, hfd, -⟩ := refsOf_spec hr'
