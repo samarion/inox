@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.TypedTerms.PairTypes
 import Inox.TypedTerms.Steps
 import Inox.TypeSubst
 
@@ -78,13 +79,6 @@ def invLeaf (ss : List ADTSort) (pr : PredTr) : Leaf := fun r => match r.T with
     | _ => []
   | _ => []
 
-/-- `T`, in the type environment `tenv`, and `T'` are the same type, up to the names of bound
-variables, that reads no variable. -/
-def sameClosed (tenv : List TypeBinding) (T T' : Ty) : Bool :=
-  match pair_type tenv [] [] T T' with
-  | some [] => true
-  | _ => false
-
 /-- The lowerings of a value of the kind `k` are lowerings of it of the kind `k'`. -/
 def kindLe (k k' : LK) : Bool :=
   LK.eqB k k' || (k matches .any | .prim | .int | .bool | .data _ | .code _) &&
@@ -117,37 +111,37 @@ variable [FunTyping] [FunCodes]
 /-! ## They hold -/
 
 section Sound
-variable {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id} {C : Codes}
+variable {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id} {C : Codes} {CT : DCodes}
   {M : SmtModel}
 
 /-- What `leaf` gives of a term is true where it holds a value of its type. -/
-def LeafOk (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes)
+def LeafOk (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes) (CT : DCodes)
     (M : SmtModel) (leaf : Leaf) : Prop :=
-  ∀ r, RefHold D O Ps K C M r → ∀ c ∈ leaf r, __smtx_model_eval M c = .Boolean true
+  ∀ r, RefHold D O Ps K C CT M r → ∀ c ∈ leaf r, __smtx_model_eval M c = .Boolean true
 
 /-- What `pr` gives of a predicate is true where the predicate holds, where its variables have
 values whose lowerings the terms of `ctx` hold. -/
-def PredOk (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes)
+def PredOk (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes) (CT : DCodes)
     (M : SmtModel) (pr : PredTr) : Prop :=
-  ∀ tenv ctx bs p, CtxOk D O Ps K C M tenv ctx bs → O.holds Ps (.Env tenv bs) p = true →
+  ∀ tenv ctx bs p, CtxOk D O Ps K C CT M tenv ctx bs → O.holds Ps (.Env tenv bs) p = true →
     ∀ c ∈ pr tenv ctx p, __smtx_model_eval M c = .Boolean true
 
-theorem LeafOk.append {l1 l2 : Leaf} (h1 : LeafOk D O Ps K C M l1)
-    (h2 : LeafOk D O Ps K C M l2) : LeafOk D O Ps K C M fun r => l1 r ++ l2 r := by
+theorem LeafOk.append {l1 l2 : Leaf} (h1 : LeafOk D O Ps K C CT M l1)
+    (h2 : LeafOk D O Ps K C CT M l2) : LeafOk D O Ps K C CT M fun r => l1 r ++ l2 r := by
   intro r hr c hc
   rcases List.mem_append.mp hc with hc | hc
   · exact h1 r hr c hc
   · exact h2 r hr c hc
 
 theorem predLeaf_ok (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pr : PredTr}
-    (h : PredOk D O Ps K C M pr) : LeafOk D O Ps K C M (predLeaf pr) := by
-  rintro ⟨tenv, ctx, z, k, T, A⟩ ⟨bs, hc, v, w, he, hA, hT⟩ c hm
+    (h : PredOk D O Ps K C CT M pr) : LeafOk D O Ps K C CT M (predLeaf pr) := by
+  rintro ⟨tenv, ctx, z, k, T, A⟩ ⟨bs, hc, v, w, he, hA, hT, hV⟩ c hm
   unfold predLeaf at hm
-  simp only at hc he hA hT hm
+  simp only at hc he hA hT hV hm
   split at hm
   · next y U p =>
     obtain ⟨hU, hp⟩ := typed_unfold hO hTW hT
-    exact h tenv (⟨y, k, U, A, z⟩ :: ctx) (.Binding y v :: bs) p ⟨rfl, ⟨w, he, hA, hU⟩, hc⟩ hp c hm
+    exact h tenv (⟨y, k, U, A, z⟩ :: ctx) (.Binding y v :: bs) p ⟨rfl, ⟨w, he, hA, hU, hV⟩, hc⟩ hp c hm
   · cases hm
 
 /-- The invariant of a value holds where the call of its function at a variable of that value
@@ -167,8 +161,8 @@ theorem holds_call_of_invariant {PW : Program} (hTW : O.TypingWF PW) {P : Progra
 theorem invLeaf_ok (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation} {fe : FunctionEquality}
     {ft : FunctionTypes} {pr : PredTr}
-    (h : PredOk D O (.Program fns cs ss is fe ft) K C M pr) :
-    LeafOk D O (.Program fns cs ss is fe ft) K C M (invLeaf ss pr) := by
+    (h : PredOk D O (.Program fns cs ss is fe ft) K C CT M pr) :
+    LeafOk D O (.Program fns cs ss is fe ft) K C CT M (invLeaf ss pr) := by
   rintro ⟨tenv, ctx, z, k, T, A⟩ ⟨bs, hc, v, w, hv⟩ c hm
   unfold invLeaf at hm
   simp only at hc hv hm
@@ -177,7 +171,7 @@ theorem invLeaf_ok (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : Li
     split at hm
     · next s1 tps1 f eq1 hls =>
       obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hls', _, _, hi⟩ :=
-        typed_unfold hO hTW hv.2.2
+        typed_unfold hO hTW hv.2.2.1
       rw [hls] at hls'
       cases hls'
       exact h tenv (⟨invVar, k, _, A, z⟩ :: ctx) (.Binding invVar v :: bs) _
@@ -191,11 +185,7 @@ theorem has_type_sameClosed {PW : Program} (hTW : O.TypingWF PW) {P : Program}
     {tenv : List TypeBinding} {T T' : Ty} (h : sameClosed tenv T T' = true)
     (bs bs' : List Binding) (v : Value) :
     O.has_type P (.Env tenv bs) v T = O.has_type P (.Env [] bs') v T' := by
-  have hp : pair_type tenv [] [] T T' = some [] := by
-    unfold sameClosed at h
-    split at h
-    · assumption
-    · cases h
+  have hp := sameClosed_pairs h
   refine hTW.respecting (.has_type P (.Env tenv bs) v T) (.has_type P (.Env [] bs') v T')
     (.inr (Classes.Gen.step (QEquiv.QE.has_type (Equivalent.eqv_refl v)
       ⟨tenv, [], bs, bs', [], rfl, rfl, [], hp, ?_⟩)))
@@ -208,8 +198,8 @@ theorem typingLeaf_ok {PW : Program} (hTW : O.TypingWF PW) {G : Graph} {P : Prog
     {S : List Sig} {tys : List (Id × LK × Ty)}
     (hG : ∀ g g0 k T, tys.find? (·.1 == g) = some (g0, k, T) → ∃ gg, G g = some gg ∧
       ∀ w, TypingOf O Ps K C (.Env [] []) k T w → gg [w] = .Ok (.BoolV true))
-    (hcalls : CallsOk G O P D S 1 M) : LeafOk D O Ps K C M (typingLeaf D S tys) := by
-  rintro ⟨tenv, ctx, z, k, T, A⟩ ⟨bs, -, v, w, he, hA, hT⟩ c hm
+    (hcalls : CallsOk G O P D S 1 M) : LeafOk D O Ps K C CT M (typingLeaf D S tys) := by
+  rintro ⟨tenv, ctx, z, k, T, A⟩ ⟨bs, -, v, w, he, hA, hT, -⟩ c hm
   simp only at he hA hT
   obtain ⟨⟨g, k0, T0⟩, -, hm⟩ := List.mem_filterMap.mp hm
   simp only at hm
@@ -278,8 +268,8 @@ theorem orAll_true (hty : LogosTyping) (hwf : model_wf M) {c : SmtTerm} :
     · exact .inr (orAll_true hty hwf ht' (.inr h))
 
 theorem leafClauses_sound (hty : LogosTyping) (hwf : model_wf M) {leaf : Leaf}
-    (hl : LeafOk D O Ps K C M leaf) {gs : List (List SmtTerm × TRef)}
-    (hgs : GHold D O Ps K C M gs) :
+    (hl : LeafOk D O Ps K C CT M leaf) {gs : List (List SmtTerm × TRef)}
+    (hgs : GHold D O Ps K C CT M gs) :
     ∀ c ∈ leafClauses leaf gs, __smtx_model_eval M c = .Boolean true := by
   intro c hc
   obtain ⟨⟨G, r⟩, hgm, hc⟩ := List.mem_flatMap.mp hc
@@ -328,8 +318,8 @@ theorem chosenClauses_sound (hty : LogosTyping) (hwf : model_wf M) (sc : Scan) :
   · cases hc
 
 /-- The terms `rs` hold values of their types. -/
-def RefsHold (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes)
-    (M : SmtModel) (rs : List TRef) : Prop := ∀ r ∈ rs, RefHold D O Ps K C M r
+def RefsHold (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes) (CT : DCodes)
+    (M : SmtModel) (rs : List TRef) : Prop := ∀ r ∈ rs, RefHold D O Ps K C CT M r
 
 /-- The clauses that typings give hold where the clauses `Cs` of the script hold and where the
 typed terms hold values of their types, for every type: refinements, sets, bags, maps, tuples,
@@ -337,15 +327,15 @@ dependent tuples, datatypes, functions and type parameters, nested in any way. -
 theorem typingClauses_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
     (hty : LogosTyping) (hwf : model_wf M) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
-    {leaf : Leaf} (hl : LeafOk D O (.Program fns cs ss is fe ft) K C M leaf)
+    {leaf : Leaf} (hl : LeafOk D O (.Program fns cs ss is fe ft) K C CT M leaf)
     {Cs ts : List SmtTerm} (hC : ∀ c ∈ Cs, __smtx_model_eval M c = .Boolean true)
     {dflts : List (SmtTerm × SmtTerm)} (hdf : DfltsOk M dflts) {rs : List TRef}
-    (hrs : RefsHold D O (.Program fns cs ss is fe ft) K C M rs) (n : Nat) :
+    (hrs : RefsHold D O (.Program fns cs ss is fe ft) K C CT M rs) (n : Nat) :
     ∀ c ∈ typingClauses D cs ss K leaf n (scanOf Cs ts dflts) rs,
       __smtx_model_eval M c = .Boolean true := by
   intro c hc
   rcases List.mem_append.mp hc with hc | hc
-  · have h0 : GHold D O (.Program fns cs ss is fe ft) K C M (rs.map fun r => ([], r)) := by
+  · have h0 : GHold D O (.Program fns cs ss is fe ft) K C CT M (rs.map fun r => ([], r)) := by
       intro G r hm
       obtain ⟨r', hr', heq⟩ := List.mem_map.mp hm
       cases heq

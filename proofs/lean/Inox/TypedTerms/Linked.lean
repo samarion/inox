@@ -38,13 +38,13 @@ theorem lookup_tyOf (R : InputRead) (x : Id) (T : Ty) : ∀ {xs : List (Id × Ty
 variable [FunTyping] [FunCodes]
 
 theorem queryTyped_of_env {D : List Data} {G : Graph} {O : Oracle} {P : Program} {R : InputRead}
-    {L : Link} {K : Id → Option Id} {C : Codes} {N : Id → Option (Id × List Ty × List LK)}
-    {Cd : Id → Value → Prop} {n : Int} {CT : DCodes} {Γ : List (Id × Ty)} {vs : List Value}
+    {L : Link} {K : Id → Option Id} {C : Codes} {CT : DCodes} {N : Id → Option (Id × List Ty × List LK)}
+    {Cd : Id → Value → Prop} {n : Int} {Γ : List (Id × Ty)} {vs : List Value}
     {bs bs' : List Binding} (hsol : InputSolution O R vs)
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs)
     (hEnv : EnvOk G O P K C N Cd n (L.ctx R) (.Env [] bs) (.Env [] bs') CT)
     (hV : ∀ q A, Γ.lookup q = some A → ∃ w, lookup_var bs' q = .Ok w ∧ HasV D w A) :
-    QueryTyped D O R.program K C Γ (.Env [] bs') (qVars R L Γ) R.query := by
+    QueryTyped D O R.program K C CT Γ (.Env [] bs') (qVars R L Γ) R.query := by
   obtain ⟨hvs, -, bs0, hbs0, hq⟩ := hsol
   rw [hbs] at hbs0
   cases hbs0
@@ -79,7 +79,7 @@ theorem queryTyped_of_env {D : List Data} {G : Graph} {O : Oracle} {P : Program}
     simp only [env_vars] at hx0
     rw [hx] at hx0
     cases hx0
-    exact ⟨hB, v, _, _, hx, hu, rfl, hA, hv, vk_all hvk⟩
+    exact ⟨hB, v, _, _, hx, hu, rfl, hA, ⟨hv, vk_all hvk⟩, hvk⟩
   · next T q k hT hctx =>
     split at hc
     · next s w hB =>
@@ -98,7 +98,7 @@ theorem queryTyped_of_env {D : List Data} {G : Graph} {O : Oracle} {P : Program}
       | BVV s' w' x' =>
         obtain ⟨rfl, rfl, h⟩ := hA
         cases s' <;> cases hy
-        exact ⟨hB, v, .BVV true w' x', .BVV false w' x', hx, hu, rfl, ⟨rfl, rfl, h⟩, hv, vk_all hvk⟩
+        exact ⟨hB, v, .BVV true w' x', .BVV false w' x', hx, hu, rfl, ⟨rfl, rfl, h⟩, ⟨hv, vk_all hvk⟩, hvk⟩
       | _ => cases hy
     · cases hc
   · cases hc

@@ -487,7 +487,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
     Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).ctors
       (codesT (linkCd O R.program)) L.tys →
     Inox.TypedTerms.QueryTyped (dataOf r) O R.program (L.sig R).ctors
-      (codesT (linkCd O R.program))
+      (codesT (linkCd O R.program)) (linkCT (linkCd O R.program) R L)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)
       (Inox.TypedTerms.qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
       R.query →
@@ -681,7 +681,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
     Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).ctors
       (codesT (linkCd O R.program)) L.tys →
     Inox.TypedTerms.QueryTyped (dataOf r) O R.program (L.sig R).ctors
-      (codesT (linkCd O R.program))
+      (codesT (linkCd O R.program)) (linkCT (linkCd O R.program) R L)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)
       (Inox.TypedTerms.qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
       R.query →

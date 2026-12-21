@@ -35,7 +35,6 @@ theorem Reach.trans {step : TRef → List (List SmtTerm × TRef)} {m : Nat} :
     ∀ {n : Nat} {x y z : List SmtTerm × TRef}, Reach step n x y → Reach step m y z →
       Reach step (n + m) x z
   | n, _, _, _, .refl, h => by
-    clear * - h
     induction n with
     | zero => simpa using h
     | succ n ih =>

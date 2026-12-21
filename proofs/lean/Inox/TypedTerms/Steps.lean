@@ -52,30 +52,31 @@ structure TRef where
   A : Ty
 
 section Defs
-variable [FunTyping] [FunCodes] (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes)
+variable [FunTyping] [FunCodes] (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes) (CT : DCodes)
   (M : SmtModel)
 
-/-- The value of `t` in `M` is that of the lowering `w` of the value `v` of the type `T`. -/
+/-- The value of `t` in `M` is that of the lowering `w` of the value `v` of the type `T`, whose
+function values have codes that `CT` accepts for their kinds. -/
 def HoldsAt (E : Env) (t : SmtTerm) (k : LK) (T A : Ty) (v w : Value) : Prop :=
-  __smtx_model_eval M t = trV D w ∧ HasV D w A ∧ LTyped O Ps K C E k T v w
+  __smtx_model_eval M t = trV D w ∧ HasV D w A ∧ LTyped O Ps K C E k T v w ∧ VK K C k v w CT
 
 /-- The terms of `ctx` hold the lowerings of the values `bs` of their variables, each of its type
 where those before it are bound. -/
 def CtxOk (tenv : List TypeBinding) : List CVar → List Binding → Prop
   | [], [] => True
   | c :: cs, .Binding x v :: bs =>
-    x = c.x ∧ (∃ w, HoldsAt D O Ps K C M (.Env tenv bs) c.t c.k c.T c.A v w) ∧ CtxOk tenv cs bs
+    x = c.x ∧ (∃ w, HoldsAt D O Ps K C CT M (.Env tenv bs) c.t c.k c.T c.A v w) ∧ CtxOk tenv cs bs
   | _, _ => False
 
 /-- The term of `r` holds the lowering of a value of its type. -/
 def RefHold (r : TRef) : Prop :=
-  ∃ bs, CtxOk D O Ps K C M r.tenv r.ctx bs ∧
-    ∃ v w, HoldsAt D O Ps K C M (.Env r.tenv bs) r.z r.k r.T r.A v w
+  ∃ bs, CtxOk D O Ps K C CT M r.tenv r.ctx bs ∧
+    ∃ v w, HoldsAt D O Ps K C CT M (.Env r.tenv bs) r.z r.k r.T r.A v w
 
 /-- Each of the terms `gs` holds the lowering of a value of its type, unless one of its conditions
 holds. -/
 def GHold (gs : List (List SmtTerm × TRef)) : Prop :=
-  ∀ G r, (G, r) ∈ gs → (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨ RefHold D O Ps K C M r
+  ∀ G r, (G, r) ∈ gs → (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨ RefHold D O Ps K C CT M r
 
 end Defs
 
@@ -374,14 +375,20 @@ theorem setMembers_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {
 
 /-! ## The steps -/
 
+/-- The kind `k` without a check of the codes of functions, which nothing says of the elements of
+sets and of the keys of maps. -/
+def dropCodes : LK → LK
+  | .code _ | .data _ => .any
+  | k => k
+
 /-- The kind of the elements of a set of the kind `k`. -/
 def elemK : LK → LK
-  | .set e | .mset e => e.lk
+  | .set e | .mset e => dropCodes e.lk
   | _ => .any
 
 /-- The kind of the keys of a map of the kind `k`. -/
 def keyK : LK → LK
-  | .map a _ | .mmap a _ => a.lk
+  | .map a _ | .mmap a _ => dropCodes a.lk
   | _ => .any
 
 /-- The kind of the values of a map of the kind `k`. -/
@@ -486,7 +493,7 @@ def steps (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id �
 section Sound
 variable [FunTyping] [FunCodes] {D : List Data} {O : Oracle} {fns : List FunDef} {cs : List Constructor}
   {ss : List ADTSort} {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
-  {K : Id → Option Id} {C : Codes} {M : SmtModel}
+  {K : Id → Option Id} {C : Codes} {CT : DCodes} {M : SmtModel}
 
 /-- The component `j` of a tuple. -/
 theorem eval_tupSel (hD : DataOk D) {t : SmtTerm} {ws : List Value} {As : List Ty}
@@ -509,23 +516,61 @@ theorem eval_tupSel (hD : DataOk D) {t : SmtTerm} {ws : List Value} {As : List T
     (trV D w) (by simp [hj])
   simpa using this
 
+theorem vk_dropCodes {e : EK} {v w : Value} (h : VK K C e.lk v w) : VK K C (dropCodes e.lk) v w CT := by
+  rcases e with (_ | _ | _ | _ | _) | _ | _ | _
+  case data s => exact (vk_data.mp h).1
+  case set e => cases v <;> cases w <;> exact h
+  all_goals exact h
+
+/-- The lowering of a value of a map, whose codes `CT` accepts, is one of its kind. -/
+theorem vk_ek {e : EK} {v w : Value} (h : VK K C e.lk v w)
+    (hd : CT.plain = true ∨ DF CT e.lk v w) : VK K C e.lk v w CT := by
+  rcases e with (_ | _ | _ | _ | _) | _ | _ | _
+  case data s => exact vk_data.mpr ⟨(vk_data.mp h).1, hd⟩
+  case set e => cases v <;> cases w <;> exact h
+  all_goals exact h
+
+theorem vks_any : ∀ {n : Nat} {vs vs' : List Value}, VKs K C (List.replicate n .any) vs vs' →
+    VKs K C (List.replicate n .any) vs vs' CT
+  | 0, [], [], _ => trivial
+  | _ + 1, _ :: _, _ :: _, h => ⟨h.1, vks_any (n := _) h.2⟩
+  | 0, [], _ :: _, h | 0, _ :: _, _, h | _ + 1, [], _, h | _ + 1, _ :: _, [], h =>
+    (h : False).elim
+
+/-- The components of a lowered tuple are the lowerings of its components, of their kinds. -/
+theorem vk_comps {k : LK} {vs vs' : List Value} (h : VK K C k (.TupleV vs) (.TupleV vs') CT) :
+    VKs K C (k.comps vs.length) vs vs' CT := by
+  obtain ⟨_, he, h1⟩ := vk_tuple (vk_all h)
+  cases he
+  cases k
+  case tuple ks => exact h
+  all_goals exact vks_any h1
+
+theorem lTypedPs_vks {P : Program} : ∀ {ps : List Param} {E : Env} {ks : List LK}
+    {vs vs' : List Value}, LTypedPs O P K C E ks ps vs vs' → VKs K C ks vs vs'
+  | [], _, ks, vs, vs', h => by
+    cases ks <;> cases vs <;> cases vs' <;> simp_all [LTypedPs, VKs]
+  | .Param _ _ :: ps, _, ks, vs, vs', h => by
+    cases ks <;> cases vs <;> cases vs' <;> simp only [LTypedPs] at h
+    exact ⟨h.1.2, lTypedPs_vks h.2⟩
+
 theorem lTypedL_get {P : Program} {E : Env} : ∀ {ks : List LK} {Ts : List Ty}
-    {vs vs' : List Value}, LTypedL O P K C E ks Ts vs vs' → ∀ {j : Nat} {k : LK} {T : Ty},
-    ks[j]? = some k → Ts[j]? = some T →
-    ∃ v v', vs'[j]? = some v' ∧ LTyped O P K C E k T v v'
-  | k0 :: ks, T0 :: Ts, v0 :: vs, v0' :: vs', ⟨h, hs⟩, j, k, T, hk, hT => by
+    {vs vs' : List Value}, LTypedL O P K C E ks Ts vs vs' → VKs K C ks vs vs' CT →
+    ∀ {j : Nat} {k : LK} {T : Ty}, ks[j]? = some k → Ts[j]? = some T →
+    ∃ v v', vs'[j]? = some v' ∧ LTyped O P K C E k T v v' ∧ VK K C k v v' CT
+  | k0 :: ks, T0 :: Ts, v0 :: vs, v0' :: vs', ⟨h, hs⟩, ⟨hc, hcs⟩, j, k, T, hk, hT => by
     cases j with
     | zero =>
       simp only [List.getElem?_cons_zero, Option.some.injEq] at hk hT
       subst hk hT
-      exact ⟨v0, v0', rfl, h⟩
+      exact ⟨v0, v0', rfl, h, hc⟩
     | succ j =>
       simp only [List.getElem?_cons_succ] at hk hT ⊢
-      exact lTypedL_get hs hk hT
-  | [], _, _, _, _, j, _, _, hk, _ => by simp at hk
-  | _ :: _, [], _, _, _, j, _, _, _, hT => by simp at hT
-  | _ :: _, _ :: _, [], _, h, _, _, _, _, _ => by simp [LTypedL] at h
-  | _ :: _, _ :: _, _ :: _, [], h, _, _, _, _, _ => by simp [LTypedL] at h
+      exact lTypedL_get hs hcs hk hT
+  | [], _, _, _, _, _, j, _, _, hk, _ => by simp at hk
+  | _ :: _, [], _, _, _, _, j, _, _, _, hT => by simp at hT
+  | _ :: _, _ :: _, [], _, h, _, _, _, _, _, _ => by simp [LTypedL] at h
+  | _ :: _, _ :: _, _ :: _, [], h, _, _, _, _, _, _ => by simp [LTypedL] at h
 
 theorem lTypedL_length {P : Program} {E : Env} : ∀ {ks : List LK} {Ts : List Ty}
     {vs vs' : List Value}, LTypedL O P K C E ks Ts vs vs' → vs.length = Ts.length
@@ -553,12 +598,13 @@ theorem lTypedPs_of_sigma {P : Program} {U : Ty} : ∀ {ps : List Param} {E : En
 theorem paramRefs_sound {P : Program} {sel : Nat → SmtTerm} {As : List Ty}
     {tenv : List TypeBinding} : ∀ {ps : List Param} {j : Nat} {ctx : List CVar}
     {bs : List Binding} {ks : List LK} {vs vs' : List Value},
-    LTypedPs O P K C (.Env tenv bs) ks ps vs vs' → CtxOk D O P K C M tenv ctx bs →
+    LTypedPs O P K C (.Env tenv bs) ks ps vs vs' → VKs K C ks vs vs' CT →
+    CtxOk D O P K C CT M tenv ctx bs →
     (∀ i w A, vs'[i]? = some w → As[j + i]? = some A →
       __smtx_model_eval M (sel (j + i)) = trV D w ∧ HasV D w A) →
-    ∀ r ∈ paramRefs sel As tenv j ctx ks ps, RefHold D O P K C M r
-  | [], _, _, _, ks, _, _, _, _, _ => by cases ks <;> simp [paramRefs]
-  | .Param x T :: ps, j, ctx, bs, ks, vs, vs', h, hc, hs => by
+    ∀ r ∈ paramRefs sel As tenv j ctx ks ps, RefHold D O P K C CT M r
+  | [], _, _, _, ks, _, _, _, _, _, _ => by cases ks <;> simp [paramRefs]
+  | .Param x T :: ps, j, ctx, bs, ks, vs, vs', h, hk, hc, hs => by
     rcases ks with _ | ⟨k, ks⟩ <;> rcases vs with _ | ⟨v, vs⟩ <;>
       rcases vs' with _ | ⟨v', vs'⟩ <;> simp only [LTypedPs] at h
     intro r hr
@@ -566,10 +612,12 @@ theorem paramRefs_sound {P : Program} {sel : Nat → SmtTerm} {As : List Ty}
     split at hr
     · next A hA =>
       obtain ⟨he, hv⟩ := hs 0 v' A rfl hA
-      have h0 : HoldsAt D O P K C M (.Env tenv bs) (sel j) k T A v v' := ⟨he, hv, h.1⟩
+      have h0 : HoldsAt D O P K C CT M (.Env tenv bs) (sel j) k T A v v' :=
+        ⟨he, hv, h.1, hk.1⟩
       rcases List.mem_cons.mp hr with rfl | hr
       · exact ⟨bs, hc, v, v', h0⟩
       · refine paramRefs_sound (ctx := ⟨x, k, T, A, sel j⟩ :: ctx) (bs := .Binding x v :: bs) h.2
+          hk.2
           ⟨rfl, ⟨v', h0⟩, hc⟩
           (fun i w A hw hA => ?_) r hr
         have := hs (i + 1) w A (by simpa using hw) (by rw [← hA]; congr 1; omega)
@@ -580,13 +628,13 @@ theorem paramRefs_sound {P : Program} {sel : Nat → SmtTerm} {As : List Ty}
 theorem set_elems_typed (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program}
     {E : Env} {k : LK} {U : Ty} {v : Value} {B : Ty} {xs' : List Value}
     (h : LTyped O P K C E k (.SetType U) v (.SetV B xs')) :
-    ∀ w ∈ xs', ∃ u, LTyped O P K C E (elemK k) U u w := by
+    ∀ w ∈ xs', ∃ u, LTyped O P K C E (elemK k) U u w ∧ VK K C (elemK k) u w CT := by
   intro w hw
   rcases typed_unfold hO hTW h with ⟨e, b, xs, b', xs0, hk, rfl, he, -, -, hp⟩ | ⟨hk, -, hv⟩
   · cases he
     obtain ⟨u, -, hu⟩ := hp.2 w hw
     refine ⟨u, ?_⟩
-    rcases hk with rfl | rfl <;> exact hu
+    rcases hk with rfl | rfl <;> exact ⟨⟨hu.1, vk_dropCodes hu.2⟩, vk_dropCodes hu.2⟩
   · obtain ⟨b, xs, rfl, -, hxs, -⟩ := (has_type_set hO hTW).mp h.1
     have hr : VR K C (.SetV b xs) (.SetV B xs') ∧ elemK k = .any := by
       cases k <;> first
@@ -599,49 +647,92 @@ theorem set_elems_typed (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P :
     rw [hke]
     cases hr with
     | prim hp => simp [Inox.Encoded.IsPrim] at hp
-    | set _ hp => exact ⟨w, hxs w hw, .prim (hp w hw)⟩
+    | set _ hp => exact ⟨w, ⟨hxs w hw, .prim (hp w hw)⟩, .prim (hp w hw)⟩
 
 /-- The default, the keys and the values of the entries of a lowered map, at any kind, are
 lowerings of values of the types. -/
 theorem map_typed (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program}
     {E : Env} {k : LK} {U W : Ty} {v : Value} {A B : Ty} {es : List MapEntry} {d : Value}
-    (h : LTyped O P K C E k (.MapType U W) v (.MapV A B es d)) :
-    (∃ u, LTyped O P K C E (valK k) W u d) ∧
-      ∀ e ∈ es, (∃ u, LTyped O P K C E (keyK k) U u (entKey e)) ∧
-        ∃ u, LTyped O P K C E (valK k) W u (entVal e) := by
-  rcases typed_unfold hO hTW h with
-    ⟨a, b, kt, vt, xs, d0, kt', vt', xs0, d0', hk, rfl, he, -, -, -, -, ⟨ys, -, hp⟩, hd⟩ |
-    ⟨hk, -, hv⟩
-  · cases he
-    have hke : valK k = b.lk ∧ keyK k = a.lk := by rcases hk with rfl | rfl <;> exact ⟨rfl, rfl⟩
-    rw [hke.1, hke.2]
-    refine ⟨⟨_, hd⟩, ?_⟩
-    clear h hd hk hke
-    induction ys generalizing es with
-    | nil => cases es <;> simp [PwE] at hp ⊢
-    | cons y ys ih =>
-      rcases es with _ | ⟨⟨a', b'⟩, es⟩ <;> cases y <;> simp only [PwE] at hp
-      intro e he
-      rcases List.mem_cons.mp he with rfl | he
-      · exact ⟨⟨_, hp.1⟩, _, hp.2.1⟩
-      · exact ih hp.2.2 e he
-  · obtain ⟨kt, vt, xs, d0, rfl, -, -, hd, hxs, -⟩ := (has_type_map hO hTW).mp h.1
-    have hr : VR K C (.MapV kt vt xs d0) (.MapV A B es d) ∧ valK k = .any ∧ keyK k = .any := by
-      cases k <;> first
-        | (exfalso; exact hk ⟨_, _, .inl rfl⟩)
-        | (exfalso; exact hk ⟨_, _, .inr rfl⟩)
-        | (simp [VK] at hv; done)
-        | (simp only [VK] at hv; obtain ⟨_, _, _, he, _⟩ := hv; exact nomatch he)
-        | exact ⟨by simpa [VK, DCodes.all] using hv, rfl, rfl⟩
-    obtain ⟨hr, hke, hkk⟩ := hr
-    rw [hke, hkk]
-    cases hr with
-    | prim hp => simp [Inox.Encoded.IsPrim] at hp
-    | map _ _ hp hdp =>
-      refine ⟨⟨d, hd, .prim hdp⟩, fun e he => ?_⟩
-      cases e with
-      | MapEntry a b =>
-        exact ⟨⟨a, (hxs a b he).1, .prim (hp a b he).1⟩, b, (hxs a b he).2, .prim (hp a b he).2⟩
+    (h : LTyped O P K C E k (.MapType U W) v (.MapV A B es d))
+    (hc : VK K C k v (.MapV A B es d) CT) :
+    (∃ u, LTyped O P K C E (valK k) W u d ∧ VK K C (valK k) u d CT) ∧
+      ∀ e ∈ es, (∃ u, LTyped O P K C E (keyK k) U u (entKey e) ∧ VK K C (keyK k) u (entKey e) CT) ∧
+        ∃ u, LTyped O P K C E (valK k) W u (entVal e) ∧ VK K C (valK k) u (entVal e) CT := by
+  obtain ⟨kt, vt, xs, d0, rfl, -, -, hd, hxs, -⟩ := (has_type_map hO hTW).mp h.1
+  suffices hs : ∀ {ek ew : LK} {ys : List MapEntry}, ys ⊆ xs → VK K C ew d0 d CT →
+      PwE (fun a b => VK K C ek a b CT) (fun a b => VK K C ew a b CT) ys es →
+      (∃ u, LTyped O P K C E ew W u d ∧ VK K C ew u d CT) ∧
+        ∀ e ∈ es, (∃ u, LTyped O P K C E ek U u (entKey e) ∧ VK K C ek u (entKey e) CT) ∧
+          ∃ u, LTyped O P K C E ew W u (entVal e) ∧ VK K C ew u (entVal e) CT by
+    have hmap : ∀ {a b : EK} {ys : List MapEntry}, VE K C b d0 d → VEntries K C a b ys es →
+        (CT.plain = true ∨ PwE (fun _ _ => True) (DF CT b.lk) ys es ∧ DF CT b.lk d0 d) →
+        VK K C b.lk d0 d CT ∧
+          PwE (fun u w => VK K C (dropCodes a.lk) u w CT) (fun u w => VK K C b.lk u w CT) ys es := by
+      intro a b ys hd he hdf
+      refine ⟨vk_ek (vk_of_ve hd) (hdf.imp_right (·.2)), ?_⟩
+      have he' : PwE (VK K C a.lk) (VK K C b.lk) ys es :=
+        pwE_mono (fun _ _ => vk_of_ve) (fun _ _ => vk_of_ve) he
+      have hdf' : CT.plain = true ∨ PwE (fun _ _ => True) (DF CT b.lk) ys es := hdf.imp_right (·.1)
+      clear he hdf hd h hc hxs hs
+      induction ys generalizing es with
+      | nil => cases es <;> simp [PwE] at he' ⊢
+      | cons y ys ih =>
+        rcases es with _ | ⟨⟨a', b'⟩, es⟩ <;> cases y <;> simp only [PwE] at he' hdf' ⊢
+        exact ⟨vk_dropCodes he'.1, vk_ek he'.2.1 (hdf'.imp_right (·.2.1)),
+          ih he'.2.2 (hdf'.imp_right (·.2.2))⟩
+    have hany : VR K C (.MapV kt vt xs d0) (.MapV A B es d) → valK k = .any → keyK k = .any →
+        VK K C (valK k) d0 d CT ∧ ∃ ys, ys ⊆ xs ∧
+          PwE (fun u w => VK K C (keyK k) u w CT) (fun u w => VK K C (valK k) u w CT) ys es := by
+      intro hr hke hkk
+      rw [hke, hkk]
+      cases hr with
+      | prim hp => simp [Inox.Encoded.IsPrim] at hp
+      | map _ _ hp hdp =>
+        refine ⟨.prim hdp, es, List.Subset.refl _, ?_⟩
+        clear h hc hxs hs hmap
+        induction es with
+        | nil => trivial
+        | cons e xs ih =>
+          obtain ⟨a, b⟩ := e
+          exact ⟨.prim (hp a b List.mem_cons_self).1, .prim (hp a b List.mem_cons_self).2,
+            ih fun a b h => hp a b (List.mem_cons_of_mem _ h)⟩
+    cases k with
+    | map a b =>
+      obtain ⟨⟨he, hdv⟩, hdf⟩ := vk_map_iff.mp hc
+      obtain ⟨h1, h2⟩ := hmap hdv he hdf
+      exact hs (List.Subset.refl _) h1 h2
+    | mmap a b =>
+      simp only [VK] at hc
+      obtain ⟨hdv, ys, hys, -, he, hdf⟩ := hc
+      obtain ⟨h1, h2⟩ := hmap hdv he hdf
+      exact hs hys h1 h2
+    | tuple _ | set _ | mset _ => simp [VK] at hc
+    | wrap _ | char | unit | sbv _ | fp _ _ | rm => simp [VK] at hc
+    | fn _ _ =>
+      simp only [VK] at hc
+      obtain ⟨_, _, _, he, _⟩ := hc
+      exact nomatch he
+    | data s =>
+      obtain ⟨h1, ys, hys, h2⟩ := hany (vk_data.mp hc).1 rfl rfl
+      exact hs hys h1 h2
+    | code g =>
+      obtain ⟨h1, ys, hys, h2⟩ := hany (vk_code.mp hc).1 rfl rfl
+      exact hs hys h1 h2
+    | int | prim | any | bool | bv _ _ | real | str =>
+      obtain ⟨h1, ys, hys, h2⟩ := hany hc rfl rfl
+      exact hs hys h1 h2
+  intro ek ew ys hys h1 h2
+  refine ⟨⟨_, ⟨hd, vk_all h1⟩, h1⟩, ?_⟩
+  clear h hc hd h1
+  induction ys generalizing es with
+  | nil => cases es <;> simp [PwE] at h2 ⊢
+  | cons y ys ih =>
+    rcases es with _ | ⟨⟨a', b'⟩, es⟩ <;> cases y <;> simp only [PwE] at h2
+    intro e he
+    obtain ⟨hk, hw⟩ := hxs _ _ (hys List.mem_cons_self)
+    rcases List.mem_cons.mp he with rfl | he
+    · exact ⟨⟨_, ⟨hk, vk_all h2.1⟩, h2.1⟩, _, ⟨hw, vk_all h2.2.1⟩, h2.2.1⟩
+    · exact ih (fun _ h => hys (List.mem_cons_of_mem _ h)) h2.2.2 e he
 
 /-- The value of a map at a key is its default or that of one of its entries. -/
 theorem eval_select (hD : DataOk D) {t m : SmtTerm} {A B : Ty} {A' B' : Ty} {es : List MapEntry}
@@ -712,11 +803,11 @@ include hO hTW hD
 holds. -/
 theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
     (hdefs : DefsOk M sc.defs) (hdf : DfltsOk M sc.dflts) {r : TRef}
-    (hr : RefHold D O (.Program fns cs ss is fe ft) K C M r) :
-    GHold D O (.Program fns cs ss is fe ft) K C M (partSteps D cs ss K sc r) := by
+    (hr : RefHold D O (.Program fns cs ss is fe ft) K C CT M r) :
+    GHold D O (.Program fns cs ss is fe ft) K C CT M (partSteps D cs ss K sc r) := by
   obtain ⟨tenv, ctx, z, k, T, A⟩ := r
-  obtain ⟨bs, hc, v, w, he, hA, hT⟩ := hr
-  simp only at hc he hA hT
+  obtain ⟨bs, hc, v, w, he, hA, hT, hV⟩ := hr
+  simp only at hc he hA hT hV
   intro G r' hm
   unfold partSteps at hm
   simp only at hm
@@ -724,7 +815,7 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
   · -- a refinement
     simp only [List.mem_singleton, Prod.mk.injEq] at hm
     obtain ⟨rfl, rfl⟩ := hm
-    exact .inr ⟨bs, hc, v, w, he, hA, (typed_unfold hO hTW hT).1⟩
+    exact .inr ⟨bs, hc, v, w, he, hA, (typed_unfold hO hTW hT).1, hV⟩
   · -- a tuple
     next Ts =>
     obtain ⟨r0, hr0, heq⟩ := List.mem_map.mp hm
@@ -738,8 +829,9 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
       · next T A k' hTj hAj hkj =>
         cases hj
         obtain ⟨vs, vs', rfl, rfl, hl⟩ := typed_unfold hO hTW hT
-        rw [lTypedL_length hl] at hl
-        obtain ⟨v1, v1', hv', h1⟩ := lTypedL_get hl hkj hTj
+        have hks := vk_comps hV
+        rw [lTypedL_length hl] at hl hks
+        obtain ⟨v1, v1', hv', h1⟩ := lTypedL_get hl hks hkj hTj
         obtain ⟨_, hee, hvs⟩ := hasV_tuple hA
         cases hee
         exact .inr ⟨bs, hc, v1, v1', eval_tupSel hD he hA hTT hv', forall₂_getElem? hvs hv' hAj,
@@ -756,10 +848,11 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
     · next As s dd hTT =>
       obtain ⟨vs, vs', rfl, rfl, hl⟩ := typed_unfold hO hTW hT
       obtain ⟨hl, hlen⟩ := lTypedPs_of_sigma hl
-      rw [hlen] at hl
+      have hks := vk_comps hV
+      rw [hlen] at hl hks
       obtain ⟨_, hee, hvs⟩ := hasV_tuple hA
       cases hee
-      refine .inr (paramRefs_sound hl hc (fun i w A hw hAi => ?_) _ hr0)
+      refine .inr (paramRefs_sound hl hks hc (fun i w A hw hAi => ?_) _ hr0)
       rw [Nat.zero_add] at hAi ⊢
       exact ⟨eval_tupSel hD he hA hTT hw, forall₂_getElem? hvs hw hAi⟩
     · cases hr0
@@ -790,7 +883,7 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
     split at hm
     · next A' B =>
       obtain ⟨A1, B1, es, d, rfl, -, -, -, -, -, hdB, hesB⟩ := hasV_map hA
-      obtain ⟨⟨u, hu⟩, hes⟩ := map_typed hO hTW hT
+      obtain ⟨⟨u, hu⟩, hes⟩ := map_typed hO hTW hT hV
       rcases List.mem_append.mp hm with hm | hm
       · obtain ⟨⟨m, t⟩, -, hmt⟩ := List.mem_filterMap.mp hm
         split at hmt
@@ -878,9 +971,10 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
               rw [hcands] at hin
               simp only [List.mem_singleton, Constructor.Constructor.injEq] at hin
               obtain ⟨rfl, -, rfl⟩ := hin
-              rw [lTypedPs_length hps] at hps
+              have hks := vks_any (CT := CT) (lTypedPs_vks hps)
+              rw [lTypedPs_length hps] at hps hks
               refine paramRefs_sound (tenv := bind_types tparams args tenv) (ctx := [])
-                (bs := []) hps trivial (fun j w A hw hAj => ?_) _ hr0
+                (bs := []) hps hks trivial (fun j w A hw hAj => ?_) _ hr0
               rw [Nat.zero_add] at hAj ⊢
               refine ⟨?_, forall₂_getElem? hvs hw hAj⟩
               rw [List.getElem?_map] at hAj
@@ -904,7 +998,7 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
       have := typed_unfold hO hTW hT
       simp only [Unfold, env_types] at this
       rw [hl] at this
-      exact .inr ⟨[], trivial, v, w, he, hA, this⟩
+      exact .inr ⟨[], trivial, v, w, he, hA, this, hV⟩
     · cases hm
   · cases hm
 
@@ -912,8 +1006,8 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
 holds. -/
 theorem steps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
     (hdefs : DefsOk M sc.defs) (hdf : DfltsOk M sc.dflts) {r : TRef}
-    (hr : RefHold D O (.Program fns cs ss is fe ft) K C M r) :
-    GHold D O (.Program fns cs ss is fe ft) K C M (steps D cs ss K sc r) := by
+    (hr : RefHold D O (.Program fns cs ss is fe ft) K C CT M r) :
+    GHold D O (.Program fns cs ss is fe ft) K C CT M (steps D cs ss K sc r) := by
   intro G r' hm
   rcases List.mem_append.mp hm with hm | hm
   · obtain ⟨⟨c, d⟩, hcd, hm⟩ := List.mem_filterMap.mp hm
@@ -1010,15 +1104,15 @@ def close (step : TRef → List (List SmtTerm × TRef)) :
     close step n (seen ++ new) new
 
 /-- What `close` reaches from terms that hold values of their types are such terms. -/
-theorem close_sound [FunTyping] [FunCodes] {D : List Data} {O : Oracle} {P : Program} {K : Id → Option Id} {C : Codes}
+theorem close_sound [FunTyping] [FunCodes] {D : List Data} {O : Oracle} {P : Program} {K : Id → Option Id} {C : Codes} {CT : DCodes}
     {M : SmtModel} {step : TRef → List (List SmtTerm × TRef)}
-    (hs : ∀ r, RefHold D O P K C M r → GHold D O P K C M (step r)) :
-    ∀ (n : Nat) (seen front : List (List SmtTerm × TRef)), GHold D O P K C M seen →
-      GHold D O P K C M front → GHold D O P K C M (close step n seen front)
+    (hs : ∀ r, RefHold D O P K C CT M r → GHold D O P K C CT M (step r)) :
+    ∀ (n : Nat) (seen front : List (List SmtTerm × TRef)), GHold D O P K C CT M seen →
+      GHold D O P K C CT M front → GHold D O P K C CT M (close step n seen front)
   | 0, _, _, h, _ => h
   | _ + 1, _, [], h, _ => h
   | n + 1, seen, g :: gs, h, hf => by
-    have hnew : GHold D O P K C M (fresh seen ((g :: gs).flatMap fun (G, r) =>
+    have hnew : GHold D O P K C CT M (fresh seen ((g :: gs).flatMap fun (G, r) =>
         (step r).map fun (G', r') => ((G' ++ G).eraseDups, r'))) := by
       intro G1 r1 hm
       obtain ⟨⟨G, r⟩, hgr, hm⟩ := List.mem_flatMap.mp (fresh_sub _ hm)

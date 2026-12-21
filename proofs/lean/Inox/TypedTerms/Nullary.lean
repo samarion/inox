@@ -145,9 +145,9 @@ theorem typingOf_nullary (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
 /-- The terms that `nullaryRefs` gives hold values of the sorts that it gives them. -/
 theorem nullaryRefs_hold {D : List Data} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {fe : FunctionEquality} {ft : FunctionTypes} {K : Id → Option Id} {C : Codes} {M : SmtModel}
+    {fe : FunctionEquality} {ft : FunctionTypes} {K : Id → Option Id} {C : Codes} {CT : DCodes} {M : SmtModel}
     {ts : List SmtTerm} :
-    ∀ r ∈ nullaryRefs D cs ss K ts, RefHold D O (.Program fns cs ss is fe ft) K C M r := by
+    ∀ r ∈ nullaryRefs D cs ss K ts, RefHold D O (.Program fns cs ss is fe ft) K C CT M r := by
   intro r hr
   obtain ⟨t, -, hr⟩ := List.mem_flatMap.mp hr
   split at hr
@@ -167,7 +167,7 @@ theorem nullaryRefs_hold {D : List Data} (hO : O.Sound) {PW : Program} (hTW : O.
             cases hr
             obtain ⟨cI, hv⟩ := typingOf_nullary hO hTW (fns := fns) (is := is)
               (fe := fe) (ft := ft) (C := C) hnul
-            refine ⟨[], trivial, .ADTV cI [] [], .ADTV c' [] [], ?_, hasV_adt hfc (by simp), hv⟩
+            refine ⟨[], trivial, .ADTV cI [] [], .ADTV c' [] [], ?_, hasV_adt hfc (by simp), hv, hv.2⟩
             show __smtx_model_eval M t = _
             rw [litVal_eval M _ hlit]
             simp only [trV, hfc, trVs]
