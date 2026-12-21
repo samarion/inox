@@ -158,9 +158,6 @@ theorem ofTy_setTyN_succ {cs : List Constructor} {ss : List ADTSort} {k : Nat} {
   | set hmem => exact ⟨_, _, rfl, hmem⟩
 
 
-theorem typedVarsX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
-    typedVarsX { R with interps := is } r L = typedVarsX R r L := rfl
-
 open Classical in
 theorem subset_ok_of_value_eq {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int} :
     ∀ {xs ys : List Value}, (∀ y ∈ ys, ∀ x ∈ xs, ∃ b, O.value_eq P fuel y x = .Ok b) →
@@ -1082,7 +1079,7 @@ theorem no_input_solution_setsN {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (fun ht => (hT ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa
     (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
     (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h) hWvs
-    (fun bs hbs M hM => typedVarsX_hold hO hTW (dataOk_of_check (by
+    (fun bs hbs M hM => typedVarsX_hold hO hTW hTW hit (dataOk_of_check (by
       simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hTysG (hTVs bs hbs)
       (hM.1 1) hM.2.1)
     (fun bs hbs => ?_) hSolQ
@@ -1147,7 +1144,7 @@ theorem no_input_solution_setsNNoCx {O : Oracle} (sound : LogosSound) (hO : O.So
     (fun ht => (hT ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa
     (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
     (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h) hWvs
-    (fun bs hbs M hM => typedVarsX_hold hO hTW (dataOk_of_check (by
+    (fun bs hbs M hM => typedVarsX_hold hO hTW hTW hit (dataOk_of_check (by
       simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hTysG (hTVs bs hbs)
       (hM.1 1) hM.2.1)
     (fun bs hbs => ?_) hSolQ
@@ -1210,7 +1207,7 @@ theorem no_input_solution_setsN_linked {O : Oracle} (sound : LogosSound) (hO : O
     (fun ht => (hT ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa
     (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
     (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h) hWvs
-    (fun bs hbs M hM => typedVarsX_hold hO hTW (dataOk_of_check (by
+    (fun bs hbs M hM => typedVarsX_hold hO hTW hTW hit (dataOk_of_check (by
       simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hTysG (hTVs bs hbs)
       (hM.1 1) hM.2.1)
     (fun bs hbs => ?_) hSolQ
@@ -1273,7 +1270,7 @@ theorem no_input_solution_setsNNoCx_linked {O : Oracle} (sound : LogosSound) (hO
     (fun ht => (hT ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa
     (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
     (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h) hWvs
-    (fun bs hbs M hM => typedVarsX_hold hO hTW (dataOk_of_check (by
+    (fun bs hbs M hM => typedVarsX_hold hO hTW hTW hit (dataOk_of_check (by
       simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hTysG (hTVs bs hbs)
       (hM.1 1) hM.2.1)
     (fun bs hbs => ?_) hSolQ

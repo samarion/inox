@@ -686,13 +686,20 @@ def rulesITSetCheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
 theorem rulesITCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
     (L : Link) :
     rulesITCheck { R with interps := is } r L = rulesITCheck R r L := by
-  simp only [rulesITCheck, refs_interps, witFlag_interps]
+  simp only [rulesITCheck, refs_interps, witFlag_interps, typedVarsX_interps]
+  rfl
+
+theorem coveredITExtSet_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
+    (L : Link) :
+    coveredITExtSet { R with interps := is } r L = coveredITExtSet R r L := by
+  funext t
+  simp only [coveredITExtSet, typedVarsX_interps]
   rfl
 
 theorem rulesITSetCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
     (L : Link) :
     rulesITSetCheck { R with interps := is } r L = rulesITSetCheck R r L := by
-  simp only [rulesITSetCheck, witFlag_interps]
+  simp only [rulesITSetCheck, witFlag_interps, coveredITExtSet_interps]
   rfl
 
 section
@@ -1296,7 +1303,7 @@ theorem no_input_solution_rulesIT_at {O : Oracle} (sound : LogosSound) (hO : O.S
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M → True →
       Satisfies M (extend r.base r.fresh) →
       ∀ c ∈ typedVarsX R r L, __smtx_model_eval M c = SmtValue.Boolean true :=
-    fun M hM _ _ => typedVarsX_hold hO hTW (dataOk_of_check (by
+    fun M hM _ _ => typedVarsX_hold hO hTW hTW hit (dataOk_of_check (by
       simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hTysG hTV
       (hM.1.1 1) hM.1.2.1
   exact fun M hA => Inox.Rules.no_agreeing_model_of_rulesITK_nf sound hO hTQ hty hS_sig hP hEnv
@@ -1400,7 +1407,7 @@ theorem no_input_solution_rulesIT_sets_at {O : Oracle} (sound : LogosSound) (hO 
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
       Satisfies M (extend r.base r.fresh) →
       ∀ c ∈ typedVarsX R r L, __smtx_model_eval M c = SmtValue.Boolean true :=
-    fun M hM _ => typedVarsX_hold hO hTW (dataOk_of_check (by
+    fun M hM _ => typedVarsX_hold hO hTW hTW hit (dataOk_of_check (by
       simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hTysG hTV
       (hM.1.1 1) hM.1.2.1
   exact Inox.Rules.no_agreeing_model_of_rulesITN sound hO hTQ hty hS_sig hP hEnv hAccept hr hcheck
