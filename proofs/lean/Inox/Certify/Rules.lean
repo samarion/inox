@@ -995,7 +995,7 @@ theorem no_input_solution_rulesIT_at {O : Oracle} (sound : LogosSound) (hO : O.S
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M → True →
       Satisfies M (extend r.base r.fresh) →
       ∀ c ∈ typedVarsX R r L, __smtx_model_eval M c = SmtValue.Boolean true :=
-    fun M hM _ _ => typedVarsX_hold hO hTW (dataOk_of_check (by
+    fun M hM _ _ => typedVarsX_hold hO hTW hTW hit (dataOk_of_check (by
       simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hTysG hTV
       (hM.1.1 1) hM.1.2.1
   exact fun M hA => Inox.Rules.no_agreeing_model_of_rulesITK_nf sound hO hTQ hty hS_sig hP hEnv

@@ -8202,6 +8202,483 @@ theorem setForall_members {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.Ty
     · cases hi
     · cases hi
 
+/-- Whether the predicate `p` of a refinement of the Booleans by the variable `r` holds only where
+`r` is `true`: `r` itself, or a conjunction whose first operand is `r`. -/
+def forcesVar (r : Id) : Expr → Bool
+  | .Variable x => x == r
+  | .And (.Variable x :: _) => x == r
+  | _ => false
+
+theorem lookup_interpretation_of_mem : ∀ {is : List Interpretation} {f : Id} {tps : List Ty}
+    {ps : List Id} {b : Expr}, Interpretation.Interpretation f tps ps b ∈ is →
+      ∃ i, lookup_interpretation is f tps = .Ok i
+  | [], _, _, _, _, h => by simp at h
+  | .Interpretation g us qs c :: is, f, tps, ps, b, h => by
+    rw [lookup_interpretation]
+    split
+    · exact ⟨_, rfl⟩
+    · next hne =>
+      rcases List.mem_cons.mp h with h | h
+      · simp only [Interpretation.Interpretation.injEq] at h
+        exact absurd ⟨h.1, h.2.1⟩ hne
+      · exact lookup_interpretation_of_mem h
+
+/-- A Boolean of which a predicate that `forcesVar` holds is `true`. -/
+theorem forcesVar_true {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
+    {P : Program} {env : Env} {r : Id} {p : Expr} {c : Bool}
+    (hp : forcesVar r p = true) (hw : O.WFC (.holds P (env_bind env r (.BoolV c)) p))
+    (hh : O.holds P (env_bind env r (.BoolV c)) p = true) : c = true := by
+  rw [(hTW.so hO).holds _ _ _ hw] at hh
+  simp only [decide_eq_true_eq, Bool.and_eq_true] at hh
+  obtain ⟨fuel, w, he, hv⟩ := hh
+  have hl : lookup_var (env_vars (env_bind env r (.BoolV c))) r = .Ok (.BoolV c) := by
+    obtain ⟨tys, vars⟩ := env
+    simp [env_bind, env_vars, lookup_var]
+  cases p with
+  | Variable x =>
+    simp only [forcesVar, beq_iff_eq] at hp
+    subst hp
+    rw [eval] at he
+    rw [hl] at he
+    cases he
+    simpa [value_holds] using hv
+  | And es =>
+    cases es with
+    | nil => simp [forcesVar] at hp
+    | cons e rest =>
+      cases e with
+      | Variable x =>
+        simp only [forcesVar, beq_iff_eq] at hp
+        subst hp
+        cases c
+        · exfalso
+          rw [eval, eval_and] at he
+          simp only [eval_bool, eval, hl] at he
+          cases he
+          simp [value_holds] at hv
+        · rfl
+      | _ => simp [forcesVar] at hp
+  | _ => simp [forcesVar] at hp
+
+/-- Under total functions, the interpretation of an uninterpreted function of a dependent type
+of integer parameters to Booleans refined by a predicate that `forcesVar` is `true` at every
+list of integers. -/
+theorem interp_true {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hit : R.InterpsTyped O) (htot : R.total = true) {g : Id} {qs : List Param} {r : Id}
+    {p' : Expr}
+    (hg : (g, [], .PiType qs (.RefinementType r .BooleanType p')) ∈ R.unintTys)
+    (hq : ∀ T ∈ param_types qs, T = .IntegerType) (hp' : forcesVar r p' = true)
+    {vs : List Value}
+    (hvs : List.Forall₂ (fun v T => T = .IntegerType ∧ ∃ i, v = .IntV i) vs (param_types qs))
+    {i : Interpretation} (hl : lookup_interpretation R.interps g [] = .Ok i) :
+    ∃ ps b, i = .Interpretation g [] ps b ∧ ∃ F bs, ¬ F ≤ 0 ∧ bind_all ps vs = .Ok bs ∧
+      eval O R.program true (F - 1) (.Env [] bs) b = .Ok (.BoolV true) := by
+  obtain ⟨hmi, ps, b, rfl⟩ := lookup_interpretation_mem hl
+  refine ⟨ps, b, rfl, ?_⟩
+  have hft := hit.2 g [] _ hg [] ps b hmi rfl
+  simp only [List.zip_nil_left, tyAt_nil] at hft
+  obtain ⟨hFT, hty⟩ := hft
+  have hpr : List.Forall₂ (fun v T => (T = .IntegerType ∧ ∃ i, v = .IntV i) ∨
+      (T = .BooleanType ∧ ∃ b, v = .BoolV b)) vs (param_types qs) := hvs.imp fun {_ _} h => .inl h
+  have hqi : ∀ T ∈ param_types qs, intOrBool T = true := fun T hT => by rw [hq T hT]; rfl
+  have hterm : O.pi_terminates R.program (.Env [] [])
+      (interpClosure (.PiType qs (.RefinementType r .BooleanType p')) ps b) qs = true := by
+    have h := hty
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
+    simp only [interpClosure, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+    exact h.2.1
+  have hfterm := fterm_of_pterm hO hTW hqi hterm
+  have hd : O.DetC QEquiv.SQ (.function_terminates R.program (.Env [] [])
+      (interpClosure (.PiType qs (.RefinementType r .BooleanType p')) ps b) (param_types qs)) true :=
+    hTW.det hO hfterm
+  have hr := hd.rhs hTW.consistentC
+  have hht : O.have_types R.program (.Env [] []) vs (param_types qs) = true := by
+    rw [Inox.Lowered.have_types_iff hO hTW]
+    exact hvs.imp fun {_ _} ⟨hT, i, hv⟩ => by
+      subst hT hv; exact (Inox.Lowered.has_type_prim hO hTW (.inl rfl)).mpr rfl
+  obtain ⟨β, hβ⟩ := det_have_types_ib_any (O := O) (P := R.program) (env := .Env [] []) vs hqi
+  have hβt : β = true := by rw [← hO.det hβ]; exact hht
+  subst hβt
+  have hans : O.answer (.have_types R.program (.Env [] []) vs (param_types qs)) = true :=
+    hTW.consistentC.2 _ _ (hTW.detC_of_det hβ)
+  unfold InputRead.program at hr hans
+  simp only [htot, ite_true] at hans
+  simp only [htot, ite_true, Oracle.rhsWith, decide_eq_true_eq, Bool.or_eq_true,
+    Bool.not_eq_true'] at hr
+  rcases hr vs with h1 | ⟨fuel, res, ha⟩
+  · rw [hans] at h1; cases h1
+  rw [apply_with_answer'] at ha
+  by_cases hpos : fuel ≤ 0
+  · simp [interpClosure, apply, hpos] at ha
+  cases hbs : bind_all ps vs with
+  | Stuck => simp [interpClosure, apply, hpos, param_ids_interpParams, hbs] at ha
+  | OutOfFuel => simp [interpClosure, apply, hpos, param_ids_interpParams, hbs] at ha
+  | Ok bs =>
+    have ha' : apply O (InputRead.program R) true fuel
+        (interpClosure (.PiType qs (.RefinementType r .BooleanType p')) ps b) vs = .Ok res := by
+      simpa [InputRead.program, htot] using ha
+    unfold FunTyped at hFT
+    obtain ⟨-, htyr⟩ := (hFT.2.2 vs (argOfs_prims hpr)).answer hTW fuel res ha'
+    obtain ⟨bs', -, ht⟩ := htyr (pht_prims hO hTW qs vs _ hpr)
+    obtain ⟨hbool, -⟩ := (Inox.Lowered.has_type_ref hO hTW).mp ht
+    obtain ⟨⟨hw_hh, hh⟩, -⟩ := refHolds_of_has_type hO hTW _ ht
+    have hpb := (Inox.Lowered.has_type_prim hO hTW (.inr (.inl rfl))).mp hbool
+    cases res with
+    | BoolV c =>
+      have hc := forcesVar_true hO hTW hp' hw_hh hh
+      subst hc
+      refine ⟨fuel, bs, hpos, rfl, ?_⟩
+      rw [← apply_interp hpos hbs]
+      exact ha'
+    | _ => simp [prim_has_type] at hpb
+
+
+theorem eval_list_vars {O : Oracle} {P : Program} {g : Bool} {fuel : Int} {tys : List TypeBinding}
+    {bs : List Binding} : ∀ {xs : List Id} {vs : List Value},
+      List.Forall₂ (fun x v => lookup_var bs x = .Ok v) xs vs →
+      eval_list O P g fuel (.Env tys bs) (xs.map .Variable) = .Ok vs
+  | [], [], .nil => by rw [eval_list.eq_def]; rfl
+  | x :: xs, v :: vs, .cons h hr => by
+    rw [List.map_cons, eval_list.eq_def]
+    simp only
+    rw [eval]
+    simp only [env_vars, h, eval_list_vars hr]
+
+/-- Under total functions, a function whose body is the call of an uninterpreted function of
+`interp_true` on its parameters is `true` at every list of integers. -/
+theorem unint_call_true {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hit : R.InterpsTyped O) (htot : R.total = true) {f f' g : Id} {tparams xs : List Id}
+    {pts : List Ty} {rt : Ty} {qs : List Param} {r : Id} {p' : Expr}
+    (hfd : lookup_fun R.funs f =
+      .Ok (.FunDef f' tparams xs pts rt (.UninterpretedCall g [] (xs.map .Variable))))
+    (hnd : xs.Nodup) (hlen : xs.length = qs.length)
+    (hg : (g, [], .PiType qs (.RefinementType r .BooleanType p')) ∈ R.unintTys)
+    (hq : ∀ T ∈ param_types qs, T = .IntegerType) (hp' : forcesVar r p' = true)
+    {vs : List Value}
+    (hvs : List.Forall₂ (fun v T => T = .IntegerType ∧ ∃ i, v = .IntV i) vs (param_types qs))
+    (tps : List Ty) (tenv : List TypeBinding) :
+    ∃ F, call O R.program true F f tps tenv vs = .Ok (.BoolV true) := by
+  obtain ⟨ps0, b0, hmi⟩ := hit.1 g _ hg
+  obtain ⟨i, hl⟩ := lookup_interpretation_of_mem hmi
+  obtain ⟨ps, b, rfl, F, bs, hpos, hbs, he⟩ := interp_true hO hTW hit htot hg hq hp' hvs hl
+  obtain ⟨bs0, hbs0⟩ := Inox.Typing.bind_all_of_length xs vs (by
+    rw [hvs.length_eq, param_types_len, hlen])
+  have hargs := eval_list_vars (O := O) (P := R.program) (g := true) (fuel := F)
+    (tys := bind_types tparams tps tenv) (Inox.Lowered.bind_lookups hnd hbs0)
+  refine ⟨F + 1, ?_⟩
+  have h1 : ¬ F + 1 ≤ 0 := by omega
+  rw [call]
+  simp only [h1, dite_false, InputRead.program, hfd, hbs0, Int.add_sub_cancel]
+  rw [eval]
+  simp only [InputRead.program] at hargs hl he
+  simp only [hargs, hpos, dite_false, env_types, hO.resolve_all, hl, hbs]
+  exact he
+
+
+open Inox.Simplified (okB) in
+/-- The value of a predicate of integer and Boolean literals, of the variable `y`, negations,
+equalities and comparisons, where `y` is the integer `n`. -/
+def pevalAt (y : Id) (n : Int) : Expr → Option Value
+  | .IntegerLiteral i => some (.IntV i)
+  | .BooleanLiteral b => some (.BoolV b)
+  | .Variable x => if x = y then some (.IntV n) else none
+  | .Not a => match pevalAt y n a with
+    | some (.BoolV b) => some (.BoolV !b)
+    | _ => none
+  | .Equals a b => match pevalAt y n a, pevalAt y n b with
+    | some (.IntV i), some (.IntV j) => some (.BoolV (decide (i = j)))
+    | some (.BoolV i), some (.BoolV j) => some (.BoolV (decide (i = j)))
+    | _, _ => none
+  | .LessThan a b => (pevalAt y n a).bind fun u => (pevalAt y n b).bind fun w =>
+      (okB (arith_lt u w)).map .BoolV
+  | .GreaterThan a b => (pevalAt y n a).bind fun u => (pevalAt y n b).bind fun w =>
+      (okB (arith_lt w u)).map .BoolV
+  | .LessEquals a b => (pevalAt y n a).bind fun u => (pevalAt y n b).bind fun w =>
+      (okB (arith_le u w)).map .BoolV
+  | .GreaterEquals a b => (pevalAt y n a).bind fun u => (pevalAt y n b).bind fun w =>
+      (okB (arith_le w u)).map .BoolV
+  | _ => none
+
+/-- Where `y` is the integer `n`, a predicate has the value that `pevalAt` gives it, at any
+fuel. -/
+theorem eval_pevalAt {O : Oracle} (hO : O.Sound) {P : Program} {g : Bool} {fuel : Int}
+    {env : Env} {y : Id} {n : Int} (hy : lookup_var (env_vars env) y = .Ok (.IntV n))
+    (e : Expr) : ∀ v, pevalAt y n e = some v → eval O P g fuel env e = .Ok v := by
+  cases e with
+  | IntegerLiteral i => intro v h; simp only [pevalAt, Option.some.injEq] at h; subst h; rw [eval]
+  | BooleanLiteral b => intro v h; simp only [pevalAt, Option.some.injEq] at h; subst h; rw [eval]
+  | Variable x =>
+    intro v h
+    simp only [pevalAt] at h
+    split_ifs at h with hx
+    cases h; subst hx; rw [eval]; exact hy
+  | Not a =>
+    intro v h
+    simp only [pevalAt] at h
+    split at h
+    · next b hb =>
+      cases h
+      have ha := eval_pevalAt (P := P) (g := g) (fuel := fuel) hO hy a _ hb
+      rw [eval, eval_bool.eq_def]
+      simp only [ha]
+    · cases h
+  | Equals a b =>
+    intro v h
+    simp only [pevalAt] at h
+    split at h
+    · next i j ha hb =>
+      cases h
+      rw [eval]
+      simp only [eval_pevalAt hO hy a _ ha, eval_pevalAt hO hy b _ hb, hO.value_eq]
+      simp
+    · next i j ha hb =>
+      cases h
+      rw [eval]
+      simp only [eval_pevalAt hO hy a _ ha, eval_pevalAt hO hy b _ hb, hO.value_eq]
+      simp
+    · cases h
+  | LessThan a b | GreaterThan a b | LessEquals a b | GreaterEquals a b =>
+    intro v h
+    simp only [pevalAt, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+    obtain ⟨u, hu, w, hw, c, hc, rfl⟩ := h
+    rw [eval]
+    simp only [eval_pevalAt hO hy a _ hu, eval_pevalAt hO hy b _ hw]
+    simp only [Inox.Simplified.okB] at hc
+    split <;> simp_all
+  | _ => intro v h; simp [pevalAt] at h
+
+
+/-- Whether the expressions `es` are the variables `xs`. -/
+def varsIs : List Id → List Expr → Bool
+  | [], [] => true
+  | x :: xs, .Variable z :: es => z == x && varsIs xs es
+  | _, _ => false
+
+theorem varsIs_eq : ∀ {xs : List Id} {es : List Expr}, varsIs xs es = true → es = xs.map .Variable
+  | [], [], _ => rfl
+  | x :: xs, .Variable z :: es, h => by
+    simp only [varsIs, Bool.and_eq_true, beq_iff_eq] at h
+    rw [h.1, varsIs_eq h.2]; rfl
+  | [], _ :: _, h | _ :: _, [], h => by simp [varsIs] at h
+  | x :: xs, e :: es, h => by
+    cases e with
+    | Variable z =>
+      simp only [varsIs, Bool.and_eq_true, beq_iff_eq] at h
+      rw [h.1, varsIs_eq h.2]; rfl
+    | _ => simp [varsIs] at h
+
+/-- Whether the call `p` is of a function whose body is the call of an uninterpreted function of
+`unint_call_true` on its parameters, at integers, under total functions. -/
+def callTrueAt (R : InputRead) (y : Id) (n : Int) : Expr → Bool
+  | .FunctionInvocation f _ args =>
+    R.total && match lookup_fun R.funs f with
+    | .Ok (.FunDef _ _ xs _ _ (.UninterpretedCall g [] gargs)) =>
+      varsIs xs gargs && decide xs.Nodup &&
+        args.all (fun a => match pevalAt y n a with | some (.IntV _) => true | _ => false) &&
+        R.unintTys.any fun t => match t with
+          | (g', [], .PiType qs (.RefinementType r .BooleanType p')) =>
+            g' == g && xs.length == qs.length && args.length == qs.length &&
+              (param_types qs).all (fun T => T matches .IntegerType) && forcesVar r p'
+          | _ => false
+    | _ => false
+  | _ => false
+
+/-- Whether the predicate `p` holds where `y` is the integer `n`: its partial evaluation is
+`true`, or it is a call of `callTrueAt`. -/
+def refTrueAt (R : InputRead) (y : Id) (n : Int) (p : Expr) : Bool :=
+  (match pevalAt y n p with | some (.BoolV true) => true | _ => false) || callTrueAt R y n p
+
+theorem eval_list_pevalAt {O : Oracle} (hO : O.Sound) {P : Program} {g : Bool}
+    {env : Env} {y : Id} {n : Int} (hy : lookup_var (env_vars env) y = .Ok (.IntV n)) :
+    ∀ args : List Expr, (args.all fun a => match pevalAt y n a with
+        | some (.IntV _) => true | _ => false) = true →
+      ∃ vs, (∀ fuel, eval_list O P g fuel env args = .Ok vs) ∧ vs.length = args.length ∧
+        ∀ v ∈ vs, ∃ i, v = .IntV i
+  | [], _ => ⟨[], fun _ => by rw [eval_list.eq_def], rfl, by simp⟩
+  | a :: args, h => by
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    obtain ⟨vs, hvs, hl, hi⟩ := eval_list_pevalAt hO hy args h.2
+    have ha := h.1
+    split at ha
+    · next i hpa =>
+      refine ⟨.IntV i :: vs, ?_, by simp [hl], ?_⟩
+      · intro fuel
+        rw [eval_list.eq_def]
+        dsimp only
+        rw [eval_pevalAt (P := P) (g := g) (fuel := fuel) hO hy a _ hpa]
+        dsimp only
+        rw [hvs]
+      · intro v hv
+        rcases List.mem_cons.mp hv with rfl | hv
+        · exact ⟨i, rfl⟩
+        · exact hi v hv
+    · cases ha
+
+theorem forall₂_ints : ∀ {vs : List Value} {Ts : List Ty}, vs.length = Ts.length →
+    (∀ v ∈ vs, ∃ i, v = .IntV i) → (Ts.all fun T => T matches .IntegerType) = true →
+    List.Forall₂ (fun v T => T = .IntegerType ∧ ∃ i, v = .IntV i) vs Ts
+  | [], [], _, _, _ => .nil
+  | v :: vs, T :: Ts, hl, hv, hT => by
+    simp only [List.all_cons, Bool.and_eq_true] at hT
+    refine .cons ⟨by cases T <;> simp_all, hv v List.mem_cons_self⟩
+      (forall₂_ints (by simpa using hl) (fun w hw => hv w (List.mem_cons_of_mem _ hw)) hT.2)
+  | [], _ :: _, hl, _, _ | _ :: _, [], hl, _, _ => by simp at hl
+
+/-- A predicate of `refTrueAt` holds where `y` is the integer `n`. -/
+theorem refTrueAt_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hit : R.InterpsTyped O) {y : Id} {n : Int} {p : Expr} (h : refTrueAt R y n p = true) :
+    O.holds R.program (env_bind (.Env [] []) y (.IntV n)) p = true := by
+  have hy : lookup_var (env_vars (env_bind (.Env [] []) y (.IntV n))) y = .Ok (.IntV n) := by
+    simp [env_bind, env_vars, lookup_var]
+  simp only [refTrueAt, Bool.or_eq_true] at h
+  rcases h with h | h
+  · split at h
+    · next hp => exact hTW.holds_of_eval_true hO (fuel := 0) (eval_pevalAt hO hy p _ hp)
+    · cases h
+  · cases p with
+    | FunctionInvocation f tps args =>
+      simp only [callTrueAt, Bool.and_eq_true] at h
+      obtain ⟨htot, h⟩ := h
+      split at h
+      · next f' tparams xs pts rt g gargs hfd =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at h
+        obtain ⟨⟨⟨hvars, hnd⟩, hargs⟩, t, ht, hmt⟩ := h
+        obtain rfl := varsIs_eq hvars
+        split at hmt
+        · next g' qs r p' =>
+          simp only [Bool.and_eq_true, beq_iff_eq] at hmt
+          obtain ⟨⟨⟨⟨rfl, hlx⟩, hla⟩, hqs⟩, hp'⟩ := hmt
+          obtain ⟨vs, hvs, hl, hi⟩ := eval_list_pevalAt (P := R.program) (g := true)
+            hO hy args hargs
+          have hF := forall₂_ints (by rw [hl, hla, param_types_len]) hi hqs
+          obtain ⟨F, hc⟩ := unint_call_true hO hTW hit htot hfd hnd hlx ht
+            (fun T hT => by
+              have := List.all_eq_true.mp hqs T hT; cases T <;> simp_all) hp' hF tps
+            (env_types (env_bind (.Env [] []) y (.IntV n)))
+          refine hTW.holds_of_eval_true hO (fuel := F) ?_
+          rw [eval]
+          simp only [hvs F]
+          exact hc
+        · cases hmt
+      · cases h
+    | _ => simp [callTrueAt] at h
+
+
+/-- Whether a chain of refinements of the integers holds of the integer `n`, each predicate as
+`refTrueAt` decides it. -/
+def intChainOk (R : InputRead) (n : Int) : Ty → Bool
+  | .IntegerType => true
+  | .RefinementType y U p => intChainOk R n U && refTrueAt R y n p
+  | _ => false
+
+theorem chain_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hit : R.InterpsTyped O) {n : Int} :
+    ∀ T, intChainOk R n T = true → O.has_type R.program (.Env [] []) (.IntV n) T = true
+  | .IntegerType, _ => (Inox.Lowered.has_type_prim hO hTW (.inl rfl)).mpr rfl
+  | .RefinementType y U p, h => by
+    simp only [intChainOk, Bool.and_eq_true] at h
+    exact (Inox.Lowered.has_type_ref hO hTW).mpr
+      ⟨chain_has_type hO hTW hit U h.1, refTrueAt_holds hO hTW hit h.2⟩
+  | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
+  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h
+  | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
+  | .FunctionType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h
+  | .SigmaType _ _, h => by simp [intChainOk] at h
+
+/-- Whether the types are those of one integer parameter. -/
+def oneInt : List Ty → Bool
+  | [.IntegerType] => true
+  | _ => false
+
+/-- The kinds at which an integer is lowered to itself. -/
+def intKind : LK → Bool
+  | .int | .prim | .any => true
+  | _ => false
+
+theorem oneInt_eq : ∀ {Ts : List Ty}, oneInt Ts = true → Ts = [.IntegerType]
+  | [.IntegerType], _ => rfl
+  | [], h => by simp [oneInt] at h
+  | A :: As, h => by
+    cases As with
+    | nil => cases A <;> simp_all [oneInt]
+    | cons _ _ => cases A <;> simp_all [oneInt]
+
+open Eo SmtEval Smtm in
+/-- The calls of the typing symbols of the instances of `typInsts`, `(=> g (=> (t n) B))` at an
+integer literal `n`, where the type of `t` is a chain of refinements of the integers that hold of
+`n` (`intChainOk`): clauses that hold in the intended model. -/
+@[irreducible] def typInstX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
+  let D := dataOf r
+  (typInsts r).filterMap fun ψ => match ψ with
+    | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .imp) tu) _) =>
+      match __eo_to_smt tu with
+      | .Apply (.UConst t _) (.Numeral n) =>
+        match (sigsR r).find? (fun s => nm s.name == t) with
+        | some s =>
+          let c : SmtTerm := .Apply (.UConst (nm s.name) (s.toDef D).ty) (.Numeral n)
+          match L.tys.find? (·.1 == s.name) with
+          | some (_, k, T) =>
+            if !s.prop && oneInt (s.params.map Prod.snd) && decide (__eo_to_smt tu = c) &&
+                intKind k && intChainOk R n T then some c else none
+          | none => none
+        | none => none
+      | _ => none
+    | _ => none
+
+theorem callTrueAt_interps (R : InputRead) (is : List Interpretation) (y : Id) (n : Int)
+    (p : Expr) : callTrueAt { R with interps := is } y n p = callTrueAt R y n p := by
+  cases p <;> rfl
+
+theorem refTrueAt_interps (R : InputRead) (is : List Interpretation) (y : Id) (n : Int)
+    (p : Expr) : refTrueAt { R with interps := is } y n p = refTrueAt R y n p := by
+  simp only [refTrueAt, callTrueAt_interps]
+
+theorem intChainOk_interps (R : InputRead) (is : List Interpretation) (n : Int) :
+    ∀ T, intChainOk { R with interps := is } n T = intChainOk R n T
+  | .RefinementType y U p => by
+    simp only [intChainOk, intChainOk_interps R is n U, refTrueAt_interps]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _
+  | .TupleType _ | .SetType _ | .BagType _ | .MapType _ _
+  | .FunctionType _ _ | .ADTType _ _ | .PropType | .PiType _ _ | .SigmaType _ _ => rfl
+
+theorem typInstX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    typInstX { R with interps := is } r L = typInstX R r L := by
+  unfold typInstX; simp only [intChainOk_interps]
+
+open Eo SmtEval Smtm in
+theorem typInstX_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hit : R.InterpsTyped O) {r : TermSteps} {L : Link} {G : Graph} {P : Program} {C : Codes}
+    {M : SmtModel}
+    (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).ctors C L.tys)
+    (hcalls : CallsOk G O P (dataOf r) (sigsR r) 1 M) :
+    ∀ c ∈ typInstX R r L, __smtx_model_eval M c = SmtValue.Boolean true := by
+  intro c hc
+  unfold typInstX at hc
+  obtain ⟨ψ, -, hc⟩ := List.mem_filterMap.mp hc
+  split at hc
+  · next tu _ =>
+    split at hc
+    · next t ty0 n _ =>
+      split at hc
+      · next s hs =>
+        split at hc
+        · next g0 k T hT =>
+          simp only at hc
+          split_ifs at hc with hok
+          cases hc
+          simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hok
+          obtain ⟨⟨⟨⟨hprop, hps⟩, -⟩, hk⟩, hch⟩ := hok
+          have hsS := List.mem_of_find?_eq_some hs
+          have hB : s.params.map Prod.snd = [.IntegerType] := oneInt_eq hps
+          refine Inox.Rules.typLitClause_hold hG hcalls hsS hprop hB hT
+            ⟨.IntV n, chain_has_type hO hTW hit T hch, ?_⟩
+          cases k <;> simp [intKind] at hk <;> exact .prim rfl
+        · cases hc
+      · cases hc
+    · cases hc
+  · cases hc
+
 open Eo SmtEval Smtm in
 /-- The typings of the variables of the query that the link gives a typing symbol
 (`Link.typedVars`), as clauses (`Inox.Rules.typedVarClauses`): each is true in the models whose
@@ -8213,7 +8690,12 @@ def typedVarsX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
     (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L.tys (L.typedVars R)
     (r.typingCalls.map __eo_to_smt) ++
   Inox.Rules.nullaryClauses (dataOf r) (sigsR r) R.ctors R.sorts (L.sig R).ctors L.tys
-    (r.typingCalls.map __eo_to_smt)
+    (r.typingCalls.map __eo_to_smt) ++
+  typInstX R r L
+
+theorem typedVarsX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    typedVarsX { R with interps := is } r L = typedVarsX R r L := by
+  unfold typedVarsX; rw [typInstX_interps]; rfl
 
 open Eo SmtEval Smtm in
 /-- The clauses of `typedVarsX` hold in the models where the calls and the variables agree, where
@@ -8221,7 +8703,7 @@ the graph interprets the typing symbols by `typingGS` and the variables are lowe
 their types: the typings of the variables (`typedVarClauses_hold`), of their selections
 (`typedPathClauses_hold`), and of the terms of constructors of no fields (`nullaryClauses_hold`). -/
 theorem typedVarsX_hold {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program}
-    (hTW : O.TypingWF PW) {R : InputRead} {r : TermSteps} {L : Link} {C : Codes} {env : Env}
+    (hTW : O.TypingWF PW) {R : InputRead} (hTR : O.TypingWF R.program) (hit : R.InterpsTyped O) {r : TermSteps} {L : Link} {C : Codes} {env : Env}
     {P : Program} {M : SmtModel} (hD : DataOk (dataOf r))
     (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).ctors C L.tys)
     (hV : Inox.Rules.TypedVars (dataOf r) O R.program (L.sig R).ctors C
@@ -8232,9 +8714,11 @@ theorem typedVarsX_hold {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program}
   intro c hc
   rcases List.mem_append.mp hc with hc | hc
   · rcases List.mem_append.mp hc with hc | hc
-    · exact Inox.Rules.typedVarClauses_hold hG hV hcalls hvars c hc
-    · exact Inox.Rules.typedPathClauses_hold hO hTW hD hG hV hcalls hvars c hc
-  · exact Inox.Rules.nullaryClauses_hold hO hTW hG hcalls c hc
+    · rcases List.mem_append.mp hc with hc | hc
+      · exact Inox.Rules.typedVarClauses_hold hG hV hcalls hvars c hc
+      · exact Inox.Rules.typedPathClauses_hold hO hTW hD hG hV hcalls hvars c hc
+    · exact Inox.Rules.nullaryClauses_hold hO hTW hG hcalls c hc
+  · exact typInstX_hold hO hTR hit hG hcalls c hc
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
 /-- The facts that the check doesn't cover hold in the models that agree with the evaluation of
@@ -12778,7 +13262,7 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp
   obtain ⟨_, vs', hG, hU, hRr, hGd, hNA, hT, hRa, hWv, ⟨L, hlinkL, rfl, hTysG, hTVs⟩, hSS, hS⟩ :=
     input_link_model_base hO hEC hRsp hty hsrc hplain hlink htyped hft hfnT hinst hit hTW hTQ vs hsol
   exact ⟨_, vs', hG, hU, hRr, hGd, hNA, hT, hRa, hWv,
-    fun bs hbs M hM c hc => typedVarsX_hold hO hTW (dataOk_of_check (by
+    fun bs hbs M hM c hc => typedVarsX_hold hO hTW hTW hit (dataOk_of_check (by
       simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hTysG (hTVs bs hbs)
       (hM.1 1) hM.2.1 c (hX hc),
     fun bs hbs => htrustF L hlinkL bs (hSS bs hbs).1 (hSS bs hbs).2, hS⟩
@@ -12798,7 +13282,7 @@ theorem input_link_model_typed {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent)
   obtain ⟨_, vs', hG, hU, hRr, hGd, hNA, hT, hRa, hWv, ⟨L, hlinkL, rfl, hTysG, hTVs⟩, hSS, hS⟩ :=
     input_link_model_base_typed hO hEC hRsp hty hsrc hplain hlink htyped hft hfnT hinst hit hTW hTQ vs hsol
   exact ⟨_, vs', hG, hU, hRr, hGd, hNA, hT, hRa, hWv,
-    fun bs hbs M hM c hc => typedVarsX_hold hO hTW (dataOk_of_check (by
+    fun bs hbs M hM c hc => typedVarsX_hold hO hTW hTW hit (dataOk_of_check (by
       simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hTysG (hTVs bs hbs)
       (hM.1 1) hM.2.1 c (hX hc),
     fun bs hbs => htrustF L hlinkL bs (hSS bs hbs).1 (hSS bs hbs).2, hS⟩
